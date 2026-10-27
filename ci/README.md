@@ -12,6 +12,7 @@ for Plan **R8** (the cycle-3 `wasm_candidate.sh` needed a manual
 |---|---|---|---|
 | **quick** | `ci/run.sh quick` | `cargo fmt --check` (if available) + `cargo clippy -D warnings` (if available) + `cargo test` | the engineer runs this during work, on every change |
 | **full** | `ci/run.sh full` | **quick**, then per-target SNR-cluster parity vs the hvcc baseline for every slice target online today — **native** and **wasm32** (`test-osc.pd`, equal-length asserted first, `snr_cluster ≥ 90 dB`) | the **judge** runs this before ACCEPT; must not accept a red full |
+| **bench** | `ci/run.sh bench` | native **cycles/sample measurement** — pdlang's `pdlang_render` vs the hvcc Heavy renderer on `test-osc.pd`, steady-loop only (warmup discarded, N timed reps), median+min+spread, equal-geometry asserted. Prints a table + ratio. **A NUMBER, not a pass/fail** — exits non-zero only on a harness error | run to take/refresh the perf baseline (cycle 5+); see `docs/BENCH.md` |
 
 Add the **thumb** target to `full` once the ARM run path lands (Task 4.1 — today
 the ARM render is blocked on a missing `qemu-system-arm`; see `docs/TOOLCHAIN.md`).
@@ -41,3 +42,24 @@ up automatically — no script change needed.
 - Engineer: run `quick` while working; commit at cycle exit as
   `martin@rebeltech.org`.
 - Judge: run `full` before ACCEPT; a red `full` blocks acceptance (D10).
+
+## bench tier (cycle 5+) — MEASUREMENT, not a gate
+
+`ci/run.sh bench` is **self-contained** (sets its own env like `full`, via
+`harness/bench.sh`) and measures native **cycles/sample** for `test-osc.pd` on
+both engines: pdlang's `pdlang_render` LLVM-IR hot loop vs the hvcc Heavy
+renderer (the same one the parity oracle links). It times the **steady render
+loop only** (warmup discarded, N≥10 timed reps), reports **median + min +
+spread** in ns/sample and reference-TSC cycles/sample, **asserts equal 96000-
+sample geometry before timing** (Plan R5), and prints the pdlang/hvcc ratio.
+
+It is a **number, not a pass/fail** (C6): exit 0 on a clean run, non-zero **only**
+on a harness error (build/link/geometry/hvcc failure). It makes **no
+"faster/slower" claim** — that is a cycle-6+ conclusion (G4). Full method, clock
+justification, reproduce command, baseline numbers, and the (non-binding,
+parity-gated) cycle-6 optimization levers live in [`docs/BENCH.md`](../docs/BENCH.md).
+Override run length with `BENCH_WARMUP` / `BENCH_REPS` (defaults 50 / 200).
+
+```bash
+ci/run.sh bench      # fresh shell, nothing exported -> builds both, measures, prints a table
+```
