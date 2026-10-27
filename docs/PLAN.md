@@ -4,22 +4,19 @@
 > change** as we learn. Revised by the judge each cycle. Version it in the
 > heading.
 
-**Plan version:** 18 (judge, post-cycle-16)
-**Current phase:** **Phase 3 — breadth OPEN; SignalMath binops complete; first composite (`clip~`) DONE.**
+**Plan version:** 19 (judge, post-cycle-17)
+**Current phase:** **Phase 3 — breadth OPEN; SignalMath binops complete; `clip~` composite + standalone `phasor~` source DONE.**
 The native Pd patch parser (`src/src/pdparse.rs`, cycle 8/9) drives ONE graph-walking lowering pass
-(`slice0::build_module_from_graph`, cycle 11). Cycles 10–15 grew `*~`/`+~`/`-~`/`/~`/`sig~`/`max~`/`min~`.
-**Cycle 16 added `clip~` — the FIRST composite/abstraction object — as a hardcoded expansion to the
-cycle-15 arms, `max(min(x, hi), lo)`, which is hvcc's REAL `clip~.pd` nesting (`min~ $2` upper FIRST,
-then `max~ $1` lower; defaults 0/1). This corrects D40's `min(max(x,lo),hi)` wording (D41).** Judge
-reproduced on fresh patches of its own: DC, osc~-driven both-rails, inverted-bounds and no-arg `clip~`
-all inf dB native+wasm; discrimination 23.57 dB; test-osc.pd native+wasm IR byte-identical; 50/50 tests.
-**Next: cycle 17 adds a standalone `phasor~ <f>` SOURCE (D41)** — the constant-frequency sawtooth, whose
-kernel (hvcc `__hv_phasor_k_f`, HV_SIMD_NONE: `((phase>>9)|0x3F800000) as f32 − 1`, `phase += inc`) is
-the SAME bit-trick already inside pdlang's osc~ kernel — and proves it against a `phasor~ → dac~` patch.
-That is the prerequisite for hvcc's `test-wrap.pd` (`phasor~ 1 → *~ 2.5 → wrap~ → dac~`; `wrap~` = cycle 18).
+(`slice0::build_module_from_graph`, cycle 11). Cycles 10–16 grew `*~`/`+~`/`-~`/`/~`/`sig~`/`max~`/`min~`/`clip~`.
+**Cycle 17 added a standalone constant-frequency `phasor~ <f>` SOURCE (hvcc k-rate `__phasor_k~f`)** with its own
+uint32 phase slot per node and a separate `phasor_sample` emitter (osc~'s kernel untouched → test-osc.pd IR byte-identical).
+Judge reproduced on six FRESH patches (523 Hz, 3 Hz·1.7, two-slot `−~`, 0.1 Hz·1000, phasor→clip~, bipolar phasor beside osc~):
+all inf dB native+wasm; discrimination 524 vs 523 Hz = 3.01 dB; 56/56 tests; merged master `40da17f`. 11 signal objects cluster.
+**Next: cycle 18 adds `wrap~` (D42)** — hvcc `wrap~.pd` = `inlet~ → [__floor~f] → -~ (right)` with the input also on `-~` left,
+i.e. `x − floorf(x)`; this completes hvcc's `tests/pd/signal/test-wrap.pd` (`phasor~ 1 → *~ 2.5 → wrap~ → dac~`) end to end.
 Phase 2 stays CHARACTERIZED (D28); IR opt + LLVM-15 bump remain Phase 4; `expr` family Phase 5 (D26).
 APPROVALS queue EMPTY.
-**Last updated:** 2026-10-27 (cycle 16 judge ruling, Plan v18)
+**Last updated:** 2026-10-27 (cycle 17 judge ruling, Plan v19)
 
 > **Decision D40 (judge, cycle 15):** with the elementary SignalMath binop family complete
 > (`*~`/`+~`/`-~`/`/~`/`max~`/`min~`), the natural next step in hvcc dependency order is the **`clip~`
@@ -1036,26 +1033,20 @@ Ship the runtime as **bitcode**, LTO it with the patch. Gate everything on an
 
 ## Current focus (what the next cycle's tasks serve)
 
-**Phase 3 breadth — cycle 17: a standalone `phasor~ <f>` source (D41).**
-Cycle 16 landed `clip~` (ACCEPTED, judge-reproduced). The next object in hvcc dependency order whose
-prerequisites are met is **`phasor~`** with a constant-frequency creation arg: a SOURCE node like
-`osc~`/`sig~`. hvcc lowers `phasor~ <f>` (abstraction `pd2hv/libs/pd/phasor~.pd` → `@hv_obj phasor $1`)
-with nothing on its signal inlet to `SignalPhasor` k-rate: `sPhasor_k_init` zeroes the uint32 phase and
-sets `inc` from the frequency; `__hv_phasor_k_f` (HV_SIMD_NONE) outputs
-`bitcast<f32>((phase>>9)|0x3F800000) − 1.0` then `phase += inc` — the very bit-trick pdlang's osc~
-kernel already emits (slice0.rs `osc_sample`). The worker MUST verify against hvcc's real sources (the
-frequency→inc formula in `sPhasor_k_updateFrequency`, initial phase, output-then-advance order) rather
-than assume osc~'s numbers carry over. The test-osc.pd IR must stay BYTE-IDENTICAL, so any factoring of
-the shared phasor bit-trick must not perturb osc~'s emitted IR (if it would, duplicate the few lines
-instead of refactoring — byte-identity outranks DRY this cycle). Prove `phasor~ 440 → dac~`,
-`phasor~ 1 → *~ 2.5 → dac~` (the wrap-less prefix of hvcc's `test-wrap.pd`) and a two-phasor patch
-(two independent phase slots) against hvcc's render of the SAME patch (native+wasm ≥90 dB), with a
-discrimination check. Signal-rate frequency input (`osc~ → phasor~`) and the phase-reset control inlet
-are OUT of scope (hard error). K=1.
+**Phase 3 breadth — cycle 18: `wrap~` (D42), completing hvcc's `test-wrap.pd`.**
+Cycle 17 landed a standalone `phasor~ <f>` (ACCEPTED, judge-reproduced). hvcc's `wrap~` is an abstraction
+(`pd2hv/libs/pd/wrap~.pd`, judge-read): objects 0=`inlet~`, 1=sub-canvas `pd @hv_obj __floor~f`, 2=`-~`, 3=`outlet~`;
+connects `0→1`, `0→2:0`, `1→2:1`, `2→3` — so `wrap(x) = x − floor(x)`, with the SAME input fanned to both the
+floor and the subtract's left inlet. `__floor~f` on HV_SIMD_NONE is `hv_floor_f = floorf` (HvMath.h `__hv_floor_f`).
+In LLVM that is `llvm.floor.f32` (declared lazily like `llvm.fabs`/`maxnum`), then the existing two-signal `-~` arm.
+Like `clip~` (D41), lower it as a hardcoded COMPOSITE expansion in `resolve_signal` — NOT a general loader — reusing the
+`Signal::Sub` arm and a new elementary `Signal::Floor` (unary) node; the input node must be evaluated ONCE (memoised) so a
+`phasor~` feeding `wrap~` advances once per sample. Prove hvcc's own `tests/pd/signal/test-wrap.pd` verbatim plus
+negative-input and integer-boundary patches (native+wasm ≥90 dB) and a discrimination; test-osc.pd IR byte-identical. K=1.
 
-**Do NOT this cycle:** add `wrap~` (cycle 18, needs `__floor~f`) or any object beyond `phasor~`; build a
-general abstraction loader; touch `expr` (D26); IR opt / fast-math / LLVM bump (D28); libpd (D27); edit
-`ci/run.sh`/`harness/*.sh` (propose, D14/D18).
+**Do NOT this cycle:** a standalone `floor~` object surface beyond what `wrap~` needs (note: vanilla Pd has no `floor~`;
+hvcc reaches `__floor~f` only via abstractions), a general abstraction loader, signal-rate `phasor~`, `expr` (D26),
+IR opt / fast-math / LLVM bump (D28), libpd (D27), edits to `ci/run.sh`/`harness/*.sh` (propose, D14/D18).
 
 ---
 
@@ -1848,3 +1839,16 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   (runtime bounds) remain unsupported (hard error). **Cycle 17:** standalone `phasor~ <f>` (constant
   frequency, k-rate `SignalPhasor`) as a SOURCE node — the prerequisite for hvcc's `test-wrap.pd`; then
   cycle 18 = `wrap~` (`x − floor(x)` via hvcc's `__floor~f` + `-~`). K=1. Same scope fences as D40.
+- D42 (cycle 17, judge): **standalone `phasor~ <f>` ACCEPTED; cycle 18 = `wrap~`.** Judge independently re-read
+  hvcc `phasor~.pd` (`@hv_obj phasor $1`, default 0), `HLangPhasor.reduce` (`__phasor~f` iff inlet-0 connection format
+  `f_`/`fc`, else `__phasor_k~f`), `HvSignalPhasor.c` `sPhasor_k_init` (zero phase) + HV_SIMD_NONE `updateFrequency`
+  (`inc = (int32)(f*(2^32/sr))`) and `.h` `__hv_phasor_k_f` (output before advance) — the worker's account and the cycle-17
+  TASKS text both match (no C1 divergence this time; D41's read-the-oracle-first lesson worked). Note: hvcc keeps a CONTROL
+  edge into inlet 0 on the k-rate path (runtime frequency messages); pdlang errors on ANY edge into phasor~ — conservative
+  and honest, logged as not-yet-supported, not a parity defect. Judge-reproduced on six fresh patches (`phasor~ 523`,
+  `phasor~ 3 → *~ 1.7`, `phasor~ 100 −~ phasor~ 777`, `phasor~ 0.1 → *~ 1000`, `phasor~ 300 → clip~ 0.2 0.7`,
+  `phasor~ 300 → *~ 2 → -~ 1` + `osc~ 200` on R): all inf dB native+wasm, hvcc self-consistent; discrimination 524 vs 523 Hz
+  3.01 dB; IR ramp `lshr/or/bitcast/fsub/add`, 0 fast-math; test-osc.pd native+wasm IR byte-identical; `ci/run.sh full`
+  EXIT 0 on integration and on master post-merge (56/56). Merged master `40da17f`. **Cycle 18:** `wrap~` as a composite
+  `x − floor(x)` (new elementary unary `Signal::Floor` → `llvm.floor.f32` = hvcc `floorf`, + existing two-signal `-~`),
+  proven on hvcc's verbatim `test-wrap.pd`. K=1. Same scope fences as D40/D41.
