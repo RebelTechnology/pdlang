@@ -293,6 +293,15 @@ struct OscInstance<'ctx> {
 enum Signal {
     /// The output of an `osc~` node: `(source node index, OscInstance index)`.
     Osc(usize, usize),
+    /// A `sig~` node — a constant → signal SOURCE: `(source node index,
+    /// constant)`. Unlike a binop it has NO signal inlet and NO left operand;
+    /// unlike `osc~` it has NO phase accumulator (no per-sample state). It just
+    /// emits its creation-arg constant (no-arg default 0.0, matching hvcc's
+    /// `sig~`/`__var_k~f`) on every sample as a plain `ConstantFP` — no kernel
+    /// call, no arithmetic, 0 fast-math (C2). It is a leaf like `osc~` but
+    /// constant, so it can feed a `dac~` inlet directly OR be the second signal
+    /// of a binop (resolved through the same `resolve_signal` path).
+    Sig(usize, f32),
     /// A `*~` node: `(source node index, left signal, right operand)`. Left is
     /// always a signal; right is a scalar creation-arg or a second signal.
     Mul(usize, Box<Signal>, BinRight),
@@ -326,6 +335,7 @@ impl Signal {
     fn node_index(&self) -> usize {
         match self {
             Signal::Osc(ni, _) => *ni,
+            Signal::Sig(ni, _) => *ni,
             Signal::Mul(ni, _, _) => *ni,
             Signal::Add(ni, _, _) => *ni,
             Signal::Sub(ni, _, _) => *ni,
@@ -347,7 +357,7 @@ enum BinRight {
 /// `oscs_order` (node index, freq) in first-encounter order so the entry-block
 /// pre-pass can allocate one phase slot per oscillator in that order. Honesty
 /// discipline (C6): every unresolved/surprising endpoint is a hard error, never
-/// a silent default — scoped to the proven objects (osc~/*~/+~/dac~).
+/// a silent default — scoped to the proven objects (osc~/sig~/*~/+~/-~//~/dac~).
 fn resolve_signal(
     patch: &Patch,
     dst_node: usize,
@@ -379,6 +389,20 @@ fn resolve_signal(
                 }
             };
             Ok(Signal::Osc(src.index, idx))
+        }
+        "sig~" => {
+            // `sig~` is a constant SOURCE (a `SignalVar`), NOT a binop: it has
+            // NO signal inlet, just a creation-arg constant it emits every
+            // sample. The no-arg default is 0.0, matching hvcc (`sig~` with no
+            // arg → heavy `var`/`__var_k~f` with k=0, which emits `__hv_zero_f`
+            // = all zeros). A present arg is the constant. It is NOT routed
+            // through `resolve_binop_right` (it has no left operand); it is a
+            // leaf like `osc~` but with no phase accumulator. Because it is a
+            // first-class source here, it resolves identically whether it feeds
+            // a `dac~` inlet or a binop's inlet (the binop's `resolve_binop_right`
+            // recurses into `resolve_signal` on inlet 1, reaching this arm).
+            let k = src.args.first().and_then(|a| a.as_num()).unwrap_or(0.0) as f32;
+            Ok(Signal::Sig(src.index, k))
         }
         "*~" => {
             // Left (signal) inlet 0 — always a signal; recurse.
@@ -417,7 +441,7 @@ fn resolve_signal(
             Ok(Signal::Div(src.index, Box::new(left), right))
         }
         other => Err(format!(
-            "node {} inlet {} is driven by `{}`, expected osc~/*~/+~/-~//~ (osc~/*~/+~/-~//~/dac~ scope)",
+            "node {} inlet {} is driven by `{}`, expected osc~/sig~/*~/+~/-~//~ (osc~/sig~/*~/+~/-~//~/dac~ scope)",
             dst_node, dst_inlet, other
         )),
     }
@@ -477,6 +501,15 @@ fn eval_node<'ctx>(
         Signal::Osc(_, i) => {
             let o = &oscs[*i];
             osc_sample(module, builder, fma_fn, f32t, i32t, o.phase_ptr, o.inc)
+        }
+        Signal::Sig(_, k) => {
+            // `sig~`: a plain `ConstantFP` — the creation-arg constant, the same
+            // value on every sample (and every channel). NO kernel call, NO
+            // arithmetic op, 0 fast-math (C2). This is the whole lowering: a
+            // leaf constant source. hvcc's `sig~` fills the output block with
+            // the same constant (`__var_k~f` with step=0, or `__hv_zero_f` when
+            // k=0), so an f32 `const_float` per sample matches it exactly.
+            f32t.const_float(*k as f64)
         }
         Signal::Mul(_, left, right) => {
             let l = eval_node(left, module, builder, fma_fn, f32t, i32t, oscs, cache);
@@ -562,11 +595,11 @@ fn eval_node<'ctx>(
 /// chain builders. It finds the `dac~`, resolves the `Signal` feeding each of
 /// its inlets (0 = L, 1 = R) from the parsed edges, allocates one phase slot per
 /// `osc~` in first-encounter order, and in the inner loop evaluates each inlet's
-/// signal and stores it. Scope: `osc~`/`*~`/`+~`/`-~`/`/~`/`dac~` (both scalar
-/// and two-signal binops); any other object or missing endpoint is a hard error
-/// (C6). Reuses the existing `osc_sample` + plain `build_float_mul` /
-/// `build_float_add` / `build_float_sub` / `build_float_div` — no new kernel,
-/// 0 fast-math.
+/// signal and stores it. Scope: `osc~`/`sig~`/`*~`/`+~`/`-~`/`/~`/`dac~` (both
+/// scalar and two-signal binops; `sig~` a constant source); any other object or
+/// missing endpoint is a hard error (C6). Reuses the existing `osc_sample` +
+/// plain `build_float_mul` / `build_float_add` / `build_float_sub` /
+/// `build_float_div` and a `sig~` `ConstantFP` — no new kernel, 0 fast-math.
 ///
 /// Output geometry matches the osc~/dac~ slice: stereo, block-major,
 /// `[bs L][bs R]` within each block (see the module header + `render_driver.c`).
@@ -986,6 +1019,41 @@ mod tests {
         #X connect 1 0 2 1;\n\
         #X connect 2 0 3 0;\n\
         #X connect 2 0 3 1;\n";
+
+    /// The cycle-14 `sig~ → dac~` patch: `sig~ 0.25 → dac~` (a constant 0.25 to
+    /// BOTH output channels). `sig~` is a SOURCE node with NO signal inlet and
+    /// NO phase accumulator — just the creation-arg constant. hvcc compiles the
+    /// SAME patch (`sig~`/`__var_k~f`) as the parity reference.
+    const TEST_SIG_PD: &str = "#N canvas 0 0 300 200 10;\n\
+        #X obj 23 21 sig~ 0.25;\n\
+        #X obj 23 81 dac~;\n\
+        #X connect 0 0 1 0;\n\
+        #X connect 0 0 1 1;\n";
+
+    /// The cycle-14 `sig~`-into-a-binop patch: `osc~ 440 × sig~ 0.5 → dac~`. The
+    /// signal-×-signal `*~` where ONE operand (inlet 1) is a `sig~` source
+    /// instead of a scalar creation arg — proving `sig~` genuinely composes as a
+    /// signal source into another signal object's inlet, resolved as the "second
+    /// signal" exactly like a second `osc~`. hvcc compiles the SAME patch.
+    /// Parse: [0]osc~440 [1]sig~0.5 [2]*~ [3]dac~; edges 0:0->2:0 (left signal),
+    /// 1:0->2:1 (right = sig~ source), 2:0->3:0, 2:0->3:1.
+    const TEST_SIG_MUL_PD: &str = "#N canvas 0 0 300 200 10;\n\
+        #X obj 23 21 osc~ 440;\n\
+        #X obj 120 21 sig~ 0.5;\n\
+        #X obj 23 51 *~;\n\
+        #X obj 23 81 dac~;\n\
+        #X connect 0 0 2 0;\n\
+        #X connect 1 0 2 1;\n\
+        #X connect 2 0 3 0;\n\
+        #X connect 2 0 3 1;\n";
+
+    /// A no-arg `sig~ → dac~`: hvcc defaults the constant to 0 (all zeros). Used
+    /// to prove pdlang matches that no-arg default.
+    const TEST_SIG_NOARG_PD: &str = "#N canvas 0 0 300 200 10;\n\
+        #X obj 23 21 sig~;\n\
+        #X obj 23 81 dac~;\n\
+        #X connect 0 0 1 0;\n\
+        #X connect 0 0 1 1;\n";
 
     fn build_from_text<'c>(ctx: &'c Context, name: &str, text: &str) -> Module<'c> {
         let patch = pdparse::parse_patch(text).expect("patch must parse");
@@ -1568,5 +1636,185 @@ mod tests {
             .print_to_string()
             .to_string();
         assert_eq!(parsed, direct, "test-osc.pd IR must stay byte-identical");
+    }
+
+    // ===================== CYCLE 14: sig~ ==================================
+
+    /// CYCLE 14 CAPABILITY: `sig~` lowers through the graph walk as a constant
+    /// SOURCE — it emits a plain `ConstantFP` (`float 2.5e-01` for `sig~ 0.25`),
+    /// NOT a kernel call, NOT an arithmetic op, and carries NO phase accumulator
+    /// (unlike `osc~`). A pure `sig~ → dac~` chain has NO `%phase` slot and no
+    /// `llvm.fma`/`osc` math at all.
+    #[test]
+    fn sig_emits_constant_float_not_kernel() {
+        let ctx = Context::create();
+        let ir = build_from_text(&ctx, "sig", TEST_SIG_PD)
+            .print_to_string()
+            .to_string();
+        // the constant 0.25 is present as an f32 literal stored to the output…
+        assert!(
+            ir.contains("2.500000e-01"),
+            "sig~ 0.25 must emit the constant 0.25 as a ConstantFP:\n{}",
+            ir
+        );
+        // …and a pure sig~ -> dac~ chain uses NO oscillator machinery: no phase
+        // accumulator, no osc~ kernel call. sig~ is a leaf constant, not osc~.
+        assert!(
+            !ir.contains("%phase"),
+            "a pure sig~ -> dac~ chain must have NO phase accumulator (sig~ is stateless)"
+        );
+        // The `llvm.fma.f32` DECLARATION is always emitted by the builder, but a
+        // pure sig~ chain must never CALL it (no osc~ kernel runs).
+        assert!(
+            !ir.contains("call float @llvm.fma.f32"),
+            "a pure sig~ -> dac~ chain must NOT call the osc~ FMA kernel"
+        );
+        // and sig~ emits no arithmetic op by itself (it is a plain constant).
+        for op in ["fmul float", "fadd float", "fsub float", "fdiv float"] {
+            assert!(
+                !ir.contains(op),
+                "a pure sig~ -> dac~ chain must emit no `{}` (sig~ is a constant source)",
+                op
+            );
+        }
+        let m = build_from_text(&ctx, "sig_v", TEST_SIG_PD);
+        assert!(
+            m.verify().is_ok(),
+            "sig~ module invalid IR: {:?}",
+            m.verify().err().map(|e| e.to_string())
+        );
+        assert_eq!(
+            m.get_function("pdlang_render")
+                .expect("pdlang_render")
+                .count_params(),
+            4
+        );
+    }
+
+    /// `sig~` with NO creation arg defaults to the constant 0.0 — matching
+    /// hvcc's `sig~` (heavy `var`/`__var_k~f` with k=0, which emits all zeros).
+    /// The emitted IR stores `float 0.0...` to both output channels and carries
+    /// no other non-zero constant / arithmetic (a constant-0 source).
+    #[test]
+    fn sig_no_arg_defaults_to_zero() {
+        let ctx = Context::create();
+        let ir = build_from_text(&ctx, "sig0", TEST_SIG_NOARG_PD)
+            .print_to_string()
+            .to_string();
+        // The stored sample value is 0.0 (printed as `0.000000e+00`).
+        assert!(
+            ir.contains("store float 0.000000e+00"),
+            "no-arg sig~ must emit a constant 0.0 to the output (hvcc default):\n{}",
+            ir
+        );
+        // No other (non-zero) signal constant appears and no arithmetic op runs.
+        assert!(
+            !ir.contains("2.500000e-01") && !ir.contains("5.000000e-01"),
+            "no-arg sig~ must not carry a non-zero signal constant"
+        );
+        // And the no-arg form differs from the 0.25 form (the arg is LIVE).
+        let ir_025 = build_from_text(&ctx, "sig025", TEST_SIG_PD)
+            .print_to_string()
+            .to_string();
+        assert_ne!(
+            ir, ir_025,
+            "changing the sig~ creation arg must change the IR (the constant is live)"
+        );
+    }
+
+    /// CYCLE 14 KEY BAR: a `sig~` output feeds a binop inlet and resolves as the
+    /// SECOND SIGNAL — exactly as a second `osc~` does. In `osc~ 440 * sig~ 0.5`,
+    /// the `*~` is a two-signal `fmul` whose right operand is the `sig~`
+    /// constant (0.5), NOT a scalar creation arg folded into the `*~`. The `*~`
+    /// node carries no creation arg, so the right operand comes from inlet 1 =
+    /// the sig~ source. There is exactly ONE oscillator (ONE phase slot): the
+    /// sig~ adds no phase accumulator.
+    #[test]
+    fn sig_feeds_binop_as_second_signal() {
+        let ctx = Context::create();
+        let patch = pdparse::parse_patch(TEST_SIG_MUL_PD).expect("sig*osc patch must parse");
+        // The `*~` has NO creation arg — its right operand is the sig~ SIGNAL.
+        let mul = patch
+            .nodes
+            .iter()
+            .find(|n| n.name == "*~")
+            .expect("*~ node");
+        assert!(
+            mul.args.is_empty(),
+            "the *~ must have no scalar arg (its second operand is the sig~ signal)"
+        );
+        let ir = build_module_from_graph(&ctx, "sigmul", &patch)
+            .expect("sig~-into-binop must lower")
+            .print_to_string()
+            .to_string();
+        // The multiply is a two-operand fmul and the sig~ constant 0.5 is the
+        // right operand reaching the binop (the `*~` carries no 0.5 arg itself).
+        assert!(ir.contains("fmul float"), "the *~ emits an fmul");
+        assert!(
+            ir.contains("5.000000e-01"),
+            "the sig~ 0.5 constant must reach the binop as its operand:\n{}",
+            ir
+        );
+        // Exactly ONE oscillator: the left operand is osc~ 440 (one phase slot);
+        // sig~ is a stateless constant, so it adds no second phase accumulator.
+        assert!(ir.contains("%phase_l"), "the osc~ 440 phase slot");
+        assert!(
+            !ir.contains("%phase_r"),
+            "sig~ must NOT allocate a phase accumulator (only the one osc~ has one)"
+        );
+        assert!(
+            ir.contains("llvm.fma.f32"),
+            "the osc~ 440 operand still uses the true FMA kernel"
+        );
+        let m = build_module_from_graph(&ctx, "sigmul_v", &patch).expect("lowers");
+        assert!(
+            m.verify().is_ok(),
+            "sig~-into-binop module invalid IR: {:?}",
+            m.verify().err().map(|e| e.to_string())
+        );
+    }
+
+    /// `sig~` is DISTINCT from the `osc~` source: `sig~ 0.25 → dac~` and
+    /// `osc~ 0.25 → dac~` (nonsensical freq, but valid shape) emit different IR
+    /// — the sig~ path is a bare constant with no phase/FMA, the osc~ path the
+    /// full phasor+poly kernel. Proves sig~ is not silently treated as an osc~.
+    #[test]
+    fn sig_is_distinct_from_osc() {
+        let ctx = Context::create();
+        let sig_ir = build_from_text(&ctx, "s", TEST_SIG_PD)
+            .print_to_string()
+            .to_string();
+        // Same topology but an osc~ 0.25 source instead of sig~ 0.25.
+        let osc_pd = TEST_SIG_PD.replace("sig~ 0.25", "osc~ 0.25");
+        let osc_ir = build_from_text(&ctx, "o", &osc_pd)
+            .print_to_string()
+            .to_string();
+        assert_ne!(
+            sig_ir, osc_ir,
+            "sig~ 0.25 must emit different IR from osc~ 0.25 (constant vs phasor kernel)"
+        );
+        // Positive discriminators: sig~ has no phase/FMA call; osc~ has both.
+        assert!(!sig_ir.contains("%phase") && !sig_ir.contains("call float @llvm.fma.f32"));
+        assert!(osc_ir.contains("%phase") && osc_ir.contains("call float @llvm.fma.f32"));
+    }
+
+    /// C2: the sig~ paths carry ZERO fast-math flags (a plain ConstantFP has no
+    /// flags; the sig~-into-binop path keeps the plain fmul + true-FMA osc~).
+    #[test]
+    fn sig_has_no_fast_math() {
+        let ctx = Context::create();
+        for (name, pd) in [("sig", TEST_SIG_PD), ("sig_mul", TEST_SIG_MUL_PD)] {
+            let ir = build_from_text(&ctx, "c2sig", pd)
+                .print_to_string()
+                .to_string();
+            for flag in ["fast", "reassoc", "contract", "afn", "nnan", "ninf"] {
+                assert!(
+                    !ir.contains(flag),
+                    "C2 violation: fast-math flag `{}` in {} IR",
+                    flag,
+                    name
+                );
+            }
+        }
     }
 }
