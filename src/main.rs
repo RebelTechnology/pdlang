@@ -6,9 +6,11 @@
 //!   - probes native / wasm32 / thumbv7em TargetMachines and reports each.
 
 use inkwell::context::Context;
+use pdlang::pdparse;
+use pdlang::slice0::routing_from_patch;
 use pdlang::{
-    build_scale_module, build_slice0_module, emit_native_object, emit_object_for_triple,
-    init_all_targets, probe_triple,
+    build_module_from_patch, build_scale_module, build_slice0_module, emit_native_object,
+    emit_object_for_triple, init_all_targets, probe_triple,
 };
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -20,6 +22,15 @@ fn main() -> ExitCode {
     // Emits the osc~->dac~ `pdlang_render` object + (optionally) its .ll.
     if args.get(1).map(|s| s.as_str()) == Some("render-emit") {
         return render_emit(&args);
+    }
+
+    // Parser-driven codegen: `pdlang render-emit-patch <file.pd> <out.o> [out.ll]`
+    // PARSE a .pd file with pdlang's own native parser, derive the osc~
+    // frequencies + L/R routing from the parse, and emit the native
+    // `pdlang_render` object. Proves the parser drives codegen on an arbitrary
+    // file (cycle 8). Optional path; the gate drives build_slice0_module.
+    if args.get(1).map(|s| s.as_str()) == Some("render-emit-patch") {
+        return render_emit_patch(&args);
     }
 
     // Slice-0 wasm32 codegen: `pdlang render-emit-wasm <out.o> [out.ll]`
@@ -257,5 +268,92 @@ fn render_emit_arm(args: &[String]) -> ExitCode {
         println!("== wrote .ll to {} ==", llpath);
     }
 
+    ExitCode::SUCCESS
+}
+
+/// `pdlang render-emit-patch <file.pd> <out.o> [out.ll]`
+/// PARSE a `.pd` file with pdlang's own native parser (`pdparse`), dump the
+/// parsed graph, derive the osc~ frequencies + L/R routing from the parse, build
+/// the `pdlang_render` module FROM THE PARSE (`build_module_from_patch`), verify
+/// it, and emit a native object. This is the cycle-8 proof that the parser drives
+/// codegen on an arbitrary file; the parity gate itself drives
+/// `build_slice0_module` (which parses the embedded `test-osc.pd`).
+fn render_emit_patch(args: &[String]) -> ExitCode {
+    let pd = match args.get(2) {
+        Some(p) => p.clone(),
+        None => {
+            eprintln!("usage: pdlang render-emit-patch <file.pd> <out.o> [out.ll]");
+            return ExitCode::from(2);
+        }
+    };
+    let obj = match args.get(3) {
+        Some(p) => PathBuf::from(p),
+        None => {
+            eprintln!("usage: pdlang render-emit-patch <file.pd> <out.o> [out.ll]");
+            return ExitCode::from(2);
+        }
+    };
+
+    let text = match std::fs::read_to_string(&pd) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("could not read patch {}: {}", pd, e);
+            return ExitCode::from(13);
+        }
+    };
+    let patch = match pdparse::parse_patch(&text) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("PARSE FAILED: {}", e);
+            return ExitCode::from(14);
+        }
+    };
+    println!("== parsed {} ==", pd);
+    print!("{}", pdparse::dump(&patch));
+
+    let (freq_l, freq_r) = match routing_from_patch(&patch) {
+        Ok(fr) => fr,
+        Err(e) => {
+            eprintln!("ROUTING FAILED: {}", e);
+            return ExitCode::from(15);
+        }
+    };
+    println!(
+        "== derived from parse: L (dac~ inlet 0) = {} Hz, R (dac~ inlet 1) = {} Hz ==",
+        freq_l, freq_r
+    );
+
+    init_all_targets();
+    let ctx = Context::create();
+    let module = build_module_from_patch(&ctx, "pdlang_slice0_patch", freq_l, freq_r);
+
+    if let Err(e) = module.verify() {
+        eprintln!("MODULE VERIFY FAILED:\n{}", e.to_string());
+        return ExitCode::from(10);
+    }
+    println!("== module (parsed path) verified OK ==");
+
+    let ll = module.print_to_string().to_string();
+    println!("== pdlang_render .ll (built FROM THE PARSE) ==");
+    print!("{}", ll);
+    if let Some(llpath) = args.get(4) {
+        if let Err(e) = std::fs::write(llpath, &ll) {
+            eprintln!("could not write .ll to {}: {}", llpath, e);
+            return ExitCode::from(12);
+        }
+        println!("== wrote .ll to {} ==", llpath);
+    }
+
+    match emit_native_object(&module, &obj) {
+        Ok(triple) => println!(
+            "== emitted native object: {} (triple {}) ==",
+            obj.display(),
+            triple
+        ),
+        Err(e) => {
+            eprintln!("NATIVE EMIT FAILED: {}", e);
+            return ExitCode::from(11);
+        }
+    }
     ExitCode::SUCCESS
 }
