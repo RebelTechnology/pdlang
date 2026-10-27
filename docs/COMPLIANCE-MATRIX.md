@@ -11,7 +11,18 @@
 > `core/hv2ir/HLang*.py` set; "feature parity" (G1) = pdlang passes hvcc's
 > `tests/pd/**` vectors for these objects under the SNR-cluster oracle.
 >
-> Last updated: **cycle 8 (judge wake — ACCEPT of the Phase-3 parser-opening cycle).**
+> Last updated: **cycle 9 (judge wake — ACCEPT; parser node-index rule hardened).**
+> Cycle 9 hardened `pdparse.rs`'s node-index rule to count ALL node-creating records
+> (`#X obj`/`#X msg`/`#X floatatom`/`#X symbolatom`/`#X text`/`#X restore` + any
+> unrecognised `#X <class>` as a tracked placeholder, never skipped), proven by a new
+> mixed-node test that mis-wires under the OLD `#X obj`-only rule (judge-reproduced: the
+> test fails when the fix is reverted). `test-osc.pd` indices unchanged and its emitted
+> IR byte-identical (0 fast-math, judge-reproduced), `ci/run.sh full` exit 0 native+wasm
+> inf dB. So the `osc~`/`dac~` `parsed (test-osc.pd subset)` status is now **robust to
+> mixed-node indexing** — still a one-patch subset, NOT general-object parsing, and no
+> new object was emitted. The cycle-8 note below is retained.
+>
+> _(cycle 8 note, retained):_ **cycle 8 (judge wake — ACCEPT of the Phase-3 parser-opening cycle).**
 > Cycle 8 landed pdlang's FIRST native Pd patch parser (`src/src/pdparse.rs`) and wired
 > `build_slice0_module` to derive the osc~ frequencies + dac~ L/R routing from a PARSE of
 > `test-osc.pd` (literals gone) — judge-reproduced: parsed-path IR byte-identical to the

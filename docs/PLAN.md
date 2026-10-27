@@ -4,9 +4,78 @@
 > change** as we learn. Revised by the judge each cycle. Version it in the
 > heading.
 
-**Plan version:** 10 (judge, post-cycle-8)
-**Current phase:** **Phase 3 — OPEN.** The native Pd patch parser (G3's parser half, deferred since D4) now EXISTS and DRIVES codegen: cycle 8 landed `src/src/pdparse.rs` and wired `build_slice0_module` to parse `test-osc.pd` and derive the two oscillator frequencies + L/R routing FROM THE PARSE (literals gone), parity held native+wasm inf dB (judge-reproduced). Phase 2 stays CHARACTERIZED (perf measured, not maximized; D28 accepts the hvcc-`-O2`-vs-pdlang-unoptimised asymmetry; LLVM-15 bump + real IR optimization DEFERRED to Phase 4). APPROVALS queue EMPTY. `expr` is its own Phase 5 (D26); vanilla-Pd validation is Phase 4 (D27). Next: harden the parser's correctness (the worker-documented mixed-node-index gap) before widening object breadth.
-**Last updated:** 2026-10-27 (cycle 8 judge ruling, Plan v10)
+**Plan version:** 11 (judge, post-cycle-9)
+**Current phase:** **Phase 3 — OPEN, parser hardened; breadth begins.** The native Pd
+patch parser (`src/src/pdparse.rs`) exists and drives codegen (cycle 8), and its
+node-index rule is now CORRECT for mixed-node patches (cycle 9: counts every
+node-creating record, unrecognised class → tracked placeholder, proven by a mixed-node
+test that mis-wires under the old `#X obj`-only rule; `test-osc.pd` IR byte-identical,
+native+wasm inf dB — judge-reproduced). The correctness landmine is removed, so cycle 10
+opens OBJECT BREADTH: the first new signal object beyond the osc~/dac~ slice (`*~`),
+parser-driven on a real `osc~ → *~ → dac~` patch, parity-gated against hvcc. Phase 2
+stays CHARACTERIZED (perf measured not maximized; D28); real IR optimization + LLVM-15
+bump remain Phase 4. APPROVALS queue EMPTY.
+**Last updated:** 2026-10-27 (cycle 9 judge ruling, Plan v11)
+
+> **Cycle-9 status (judge):** ACCEPT. **The parser's node-index correctness landmine is
+> removed before any breadth — the index now follows Pd's real rule (every node-creating
+> record advances the ordinal), proven non-trivially.** Sole worker `w1-parser-index`
+> (K=1); I independently verified every claim on the reconciled tree, NOT trusting the
+> worker or collector:
+> - **Reconcile (D21/D32):** `cycle9/integration` lacked master's operator commits
+>   D31/D32/D33; I merged master → integration, resolving the ONLY conflict (D33's
+>   modify/delete on `progress/{STATE,FANOUT}.json`) per D33's intent — `git rm --cached`
+>   both, keeping the on-disk copies as the untracked single-copy control plane. Code
+>   merged clean (`9ddc78f`).
+> - **Full gate — judge-reproduced EXIT 0** on the reconciled tree and again on master
+>   post-merge: fmt+clippy clean, `cargo test` **13/13**, parity native inf dB + wasm inf
+>   dB (thr 90.0). The 13 include `slice0_has_no_fast_math` (C2) and the 3 new node tests.
+> - **IR byte-identical (C2):** I emitted the IR myself (hand-built AND parser-driven) —
+>   byte-identical to each other and to the committed cycle-8 `pdlang_render.ll`; 0
+>   fast-math, 5 `llvm.fma.f32`. osc~ math untouched (topology-only change).
+> - **The mixed-node test is NON-TRIVIAL:** in a throwaway worktree I reverted only the
+>   catch-all node arm to the old ignore-behaviour → `mixed_node_patch_wires_correctly_
+>   under_index_shift` FAILS (`left 3, right 5`: msg+floatatom skipped, connects would
+>   reference non-existent nodes). The fix is what makes it pass. Probe worktree removed.
+> - **Ownership/scope clean (D14/D22):** worker commit `a4bb78e` touched only
+>   `pdparse.rs` + its evidence + fragment + own FANOUT bit; no shared file, no gate
+>   edit, no new object, no Phase-4/5 move.
+> - **C6 EXEMPLARY:** fragment written, real gate tail pasted, cycle-8 lapses not
+>   repeated; worker even self-reported a harmless mid-task scratch-probe revert for
+>   transparency.
+>
+> **MERGE TO MASTER (D21/D22/D32).** ACCEPT ⇒ after reconcile, master was an ancestor of
+> integration → clean `--no-ff` merge → **master `1e2ab22`**; re-ran full gate on master
+> (exit 0, native+wasm inf dB). Rebased `session` onto new master (0 unique commits →
+> clean ff `e2e2da4 → 1e2ab22`); central worktree left on master. Pruned the cycle-9
+> worktree + deleted merged `cycle9/{w1-parser-index,integration}` (git worktree only,
+> C3); no force-push (D9/C5). Only `master` + `session` remain.
+>
+> **Per-goal movement:** **G3 — parser correctness HARDENED** (mixed-node indexing now
+> correct; unrecognised classes tracked, not dropped) — still a `test-osc.pd`-subset
+> parser (flat single canvas; sub-canvas depth / `$N` / escaped tokens / multi-line
+> joining out of scope, honestly reported). **G1/G2 HELD** (native+wasm inf dB; IR
+> byte-identical). **G4 — no movement** (no emit change → BENCH "no emit change", D19).
+> **G5 — the D21/D32 reconcile→merge→rebase invariant ran a FOURTH cycle**, this time
+> absorbing the D33 control-plane untracking that is itself why this scheduled wake
+> correctly resolved to `judge`.
+>
+> **Charter-constraint check (C1–C6): no violations.** C1 unchanged. C2 intact (0
+> fast-math, guard 4/4, IR byte-identical — reproduced). C3 git worktrees only. C5 no
+> force-push. C6 exemplary. **Verdict: ACCEPT, merged to master `1e2ab22`.**
+>
+> **CYCLE-10 FOCUS (authored by the cycle-9 judge).** With the parser's topology now
+> correct, Phase 3 BREADTH opens at the smallest honest increment: add the FIRST new
+> signal object beyond the osc~/dac~ slice — **`*~` (signal multiply)** — and prove it
+> parser-driven end-to-end on a real `osc~ → *~ → dac~` hvcc patch, clustered against
+> hvcc under the SNR oracle (native+wasm). `*~` is chosen because it is the simplest
+> breadth step (a signal binop, already emitted *inside* Slice 0 but never standalone),
+> it exercises the just-hardened mixed-node indexing on a genuine new topology, and hvcc
+> ships a test vector for it. `test-osc.pd` parity MUST stay green (regression anchor).
+> **Do NOT** add more than `*~` this cycle, touch `expr` (Phase 5, D26), or make any
+> Phase-4 move (IR opt/fast-math/LLVM bump, libpd). See Task 10.1 + D34. If no suitable
+> hvcc `*~` vector exists, fall back to a minimal hand-written `osc~ → *~ → dac~` patch
+> and say so — but the `*~` output MUST cluster with hvcc's render of the SAME patch.
 
 > **Cycle-8 status (judge):** ACCEPT (with a one-time judge fmt fixup + a recorded worker
 > C6 process gap). **Phase 3 is open: pdlang now has a native Pd patch parser that
@@ -562,15 +631,16 @@ Ship the runtime as **bitcode**, LTO it with the patch. Gate everything on an
   parity-gated (C2/G1, re-pass `ci/run.sh full`) and re-measured (`ci/run.sh bench`),
   under tightened methodology (comparable opt levels; PMU vs ref-TSC).
 - **Phase 3 — Object breadth + native Pd patch parser.** *(OPEN, cycle 8+)*. The
-  native Pd **parser** (G3's parser half) now EXISTS: cycle 8 landed `src/src/pdparse.rs`
-  and made `build_slice0_module` derive the osc~ frequencies + L/R routing from a parse
-  of `test-osc.pd` (not literals), byte-identical IR, native+wasm inf dB. Cycle 9 hardens
-  the parser's node-index rule (count all node-creating records, not just `#X obj`)
-  before widening object coverage. Then port objects in dependency order (signal math →
-  filters → tables/delays → control → MIDI), differential-testing each against hvcc,
-  until `tests/pd/**` passes = feature parity (G1), **excluding the `expr` family**
-  (`expr`, `expr~`, `fexpr~`), pulled out to its own Phase 5 (operator, D26). Grammar +
-  engine survey in `docs/RESEARCH-parsers-and-grammars.md` (Part A, patch EBNF).
+  native Pd **parser** (G3's parser half) now EXISTS (cycle 8) and its node-index rule
+  is now CORRECT for mixed-node patches (cycle 9: counts every node-creating record,
+  unrecognised class → tracked placeholder, proven by a mixed-node test). Cycle 10
+  opens BREADTH: the first new signal object (`*~`), parser-driven on a real
+  `osc~ → *~ → dac~` patch, clustered against hvcc. Then port objects in dependency
+  order (signal math → filters → tables/delays → control → MIDI), differential-testing
+  each against hvcc, until `tests/pd/**` passes = feature parity (G1), **excluding the
+  `expr` family** (`expr`, `expr~`, `fexpr~`), pulled out to its own Phase 5 (operator,
+  D26). Grammar + engine survey in `docs/RESEARCH-parsers-and-grammars.md` (Part A,
+  patch EBNF).
 - **Phase 4 — Harden.** Full benchmark matrix, reproducible build, docs, OwlProgram
   corpus on-device, **plus validation + benchmarking against VANILLA PURE DATA**
   (not just hvcc) — vanilla Pd is the ground-truth reference implementation, added
@@ -593,34 +663,39 @@ Ship the runtime as **bitcode**, LTO it with the patch. Gate everything on an
 
 ## Current focus (what the next cycle's tasks serve)
 
-**Phase 3 continues — cycle 9: HARDEN the parser's node-index correctness before any
-object breadth.** Cycle 8 landed the parser and proved it drives codegen on
-`test-osc.pd` (judge-reproduced, byte-identical IR, native+wasm inf dB). But the
-cycle-8 parser has a KNOWN correctness gap the worker documented itself: it assigns a
-node's index by counting only `#X obj` records, whereas Pd's real rule is that **every
-node-creating record** (`#X obj`, `#X msg`, `#X floatatom`, `#X symbolatom`, a
-`#X text` node, array/`#X restore` sub-patches, etc.) advances the node ordinal. On
-`test-osc.pd` (all nodes are `#X obj`) this is harmless, but the moment Phase-3 breadth
-adds an object on a patch that also has a message box or number box, the connection
-indices silently mis-wire — a latent G1 defect. Cycle 9 (D30) closes it: make the
-parser's node-index assignment follow Pd's real rule (count ALL node-creating records,
-recognized class or not; an unrecognized node class is a tracked placeholder node, not
-skipped), add unit tests that a MIXED-node patch (e.g. an `#X msg` interleaved before
-the osc~/dac~ objects) resolves connections to the correct nodes, and keep
-`test-osc.pd` parity GREEN (native+wasm inf dB) as the unchanged oracle. No new DSP
-object is emitted; the emitted IR for `test-osc.pd` must stay byte-identical (C2). This
-is still vertical-slice-first — the one proven patch remains the parity anchor — and it
-removes a correctness landmine that would otherwise hide inside the first breadth cycle.
-Grammar reference: `docs/RESEARCH-parsers-and-grammars.md` Part A (patch EBNF).
+**Phase 3 BREADTH opens — cycle 10: the first new signal object, `*~`, parser-driven
+and parity-gated.** Cycle 9 removed the node-index landmine (judge-reproduced: mixed-node
+patches now index + wire correctly, and the proving test fails under the old rule), so it
+is finally safe to add an object on a patch richer than the all-`#X obj` osc~ slice.
+Cycle 10 (D34) adds **`*~` (signal multiply)** — the simplest breadth step: it is a
+signal binop pdlang already emits *inside* Slice 0 (so the kernel exists) but has never
+driven standalone from a parse, and hvcc ships a signal-multiply test vector. The worker:
+(1) picks a real hvcc `*~` patch (an `osc~ → *~ → dac~` chain, or the closest hvcc
+`tests/pd/signal` vector) — or, only if none fits, a minimal hand-written
+`osc~ → *~ → dac~` patch, stated plainly; (2) extends the parser's lowering so `*~` is a
+recognised `NodeKind::Object` that emits a signal multiply (reusing the existing IR
+binop), with its inlets wired from the parse; (3) renders it and clusters against hvcc's
+render of the SAME patch under the SNR oracle (native + wasm, ≥90 dB — ideally inf for
+this deterministic chain); (4) keeps `test-osc.pd` parity GREEN as the regression anchor
+and its emitted IR byte-identical (C2 — the osc~/dac~ path is untouched). This is still
+vertical-slice-first — one new object on one proven-against-hvcc patch, not a breadth
+sweep.
 
-**K decision for cycle 9 — K=1 (serial).** One dependent change in one module
-(`pdparse.rs` node-index rule + tests), re-pass the parity gate. No independent second
-track; per D14 K=1 is the correct default.
+**K decision for cycle 10 — K=1 (serial).** One dependent chain: recognise+lower `*~` →
+wire it from the parse → cluster the new patch → keep the old patch green. No independent
+second track; per D14 K=1 is the correct default.
 
-**Do NOT this cycle:** emit any new DSP object (osc~/dac~ only — the patch is unchanged),
-touch `expr`/`expr~`/`fexpr~` (Phase 5, D26), pursue IR optimization / fast-math / the
-LLVM-15 bump (Phase 4, D28), wire in vanilla-Pd/libpd (Phase 4, D27), or edit
+**Do NOT this cycle:** add any object beyond `*~` (osc~/dac~/`*~` only), touch
+`expr`/`expr~`/`fexpr~` (Phase 5, D26), pursue IR optimization / fast-math / the LLVM-15
+bump (Phase 4, D28), wire in vanilla-Pd/libpd (Phase 4, D27), or edit
 `ci/run.sh`/`harness/*.sh` (propose, do not edit — D14/D18).
+
+> **(Superseded) CYCLE-9 FOCUS (authored by the cycle-8 judge).** Phase 3 continues —
+> HARDEN the parser's node-index correctness before any object breadth. DONE + ACCEPTED
+> (cycle 9): the index rule now counts all node-creating records; a mixed-node test
+> proves correct wiring under the index shift (and fails under the old rule);
+> `test-osc.pd` IR byte-identical, native+wasm inf dB. Superseded by the cycle-10 breadth
+> focus above.
 
 > **(Superseded) CYCLE-6b FOCUS (re-authored by the cycle-6 judge).** Cycle 6 as originally
 > authored (in-process IR `-O2` + per-kernel fast-math via inkwell) is **not
@@ -1167,3 +1242,24 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   STATE/FANOUT write, collector step 5, engineer status-flip step. Operator
   observation: this is the design flaw D31 exposed rather than created — the
   self-trigger had been masking it by carrying control implicitly across branches.
+- D34 (cycle 9, judge): **Phase 3 breadth opens with `*~` as the first new object;
+  parser topology is now trustworthy for mixed-node patches.** Cycle 9 hardened the
+  parser's node-index rule to Pd's real rule (every node-creating record advances the
+  ordinal; `#X obj`/`#X msg`/`#X floatatom`/`#X symbolatom`/`#X text`/`#X restore` +
+  any unrecognised `#X <class>` as a tracked `NodeKind::Placeholder`, never skipped;
+  `#N canvas`/`#X connect`/`#X coords`/`#X array`/`#A` are non-nodes), judge-reproduced:
+  a new `mixed_node_patch_wires_correctly_under_index_shift` test resolves connections
+  correctly and FAILS under the reverted old rule (`left 3, right 5`), so it is
+  non-trivial; `test-osc.pd` indices + emitted IR unchanged (byte-identical, 0
+  fast-math, native+wasm inf dB). With the mis-wire landmine gone, cycle 10 (K=1) adds
+  the FIRST breadth object **`*~` (signal multiply)** — chosen as the smallest honest
+  step: a signal binop already emitted inside Slice 0 but never standalone, with an
+  hvcc test vector, exercising the just-hardened mixed-node indexing on a real new
+  topology. Bar: parse a real `osc~ → *~ → dac~` hvcc patch (or a minimal hand-written
+  one, stated), lower `*~` as a recognised object reusing the existing IR binop, wire
+  its inlets from the parse, and cluster the render against hvcc's render of the SAME
+  patch (native+wasm, ≥90 dB); keep `test-osc.pd` parity green + IR byte-identical (C2).
+  No object beyond `*~`; no expr (Phase 5, D26); no Phase-4 move (IR opt/fast-math/LLVM
+  bump/libpd). Rationale: breadth now proceeds one object at a time against hvcc, each
+  on a patch whose correct output hvcc defines — the same prove-against-known-good
+  discipline that de-risked every prior slice, now that the topology under it is sound.
