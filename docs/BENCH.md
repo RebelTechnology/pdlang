@@ -118,3 +118,54 @@ that moves the osc~ output out of hvcc's SNR cluster is rejected.
 > on the osc~ slice, each parity-re-checked. Fusion (3) yields little on a 2-op
 > slice and is better demonstrated once the chain is longer. (4) waits for
 > transcendental-heavy objects (Phase 3).
+
+---
+
+## Cycle 6b — native backend `OptimizationLevel` Default → Aggressive (D24 option c)
+
+> **Honest scope first (C6, R12).** Cycle 6 as originally authored (in-process IR
+> `-O2` + per-kernel fast-math via inkwell) is **not implementable on the pinned
+> LLVM 11 toolchain** (R12: emit path runs no `PassManager`; the legacy-PM C-API
+> is a no-op through llvm-sys-110; `LLVMSetFastMathFlags` landed in LLVM 15). That
+> IR-mid-end / fast-math fork is **escalated to the operator as APPROVALS A4** and
+> was NOT touched this cycle — no `opt` shell-out, no LLVM bump, no fast-math.
+>
+> **The IR mid-end is STILL absent.** This cycle changed only the **backend**
+> `OptimizationLevel` on the native emit path (`emit_native_object` in
+> `src/src/lib.rs`), which governs SelectionDAG / instruction selection — **not**
+> the IR mid-end. So the number below is a **backend-codegen-only observation on
+> this one patch and host. It is NOT a G4 verdict** and does not close the
+> R9(d)/R12 baseline asymmetry.
+
+**Backend opt level now in force (native emit path):** `OptimizationLevel::Aggressive`
+(was `Default`). The wasm/ARM emit path (`emit_object_for_triple`) and the probe
+path (`probe_triple`) stay at `Default`.
+
+**The knob is live (not a no-op):** the emitted native render object changes —
+Default `2016 bytes` (md5 `aca41851…`) vs Aggressive `2032 bytes` (md5
+`db7c07a6…`) — so instruction selection genuinely changed.
+
+**Parity held (G1).** `ci/run.sh full` on the Aggressive tree: **PASS, exit 0** —
+native `inf dB` and wasm `inf dB` (threshold 90 dB), `slice0_has_no_fast_math`
+(C2 guard) still green. Aggressive did **not** perturb osc~ parity, so the change
+is **kept** (not reverted).
+
+**Bench (native, N=200, warmup=50 discarded), Default → Aggressive:**
+
+| engine | opt level | ns/sample (median) | ns/sample (spread) | ref-TSC cyc/sample (median) |
+|---|---|---|---|---|
+| pdlang | Default    | 1.0003 | 0.1406 | 2.5992 |
+| pdlang | Aggressive | 0.9929 / 0.9969 / 0.9972 (3 reps) | 0.13–0.17 | 2.5800 / 2.5903 / 2.5911 |
+| hvcc   | (ref -O2)  | 6.1455–6.4313 | 0.48–0.76 | 15.98–16.72 |
+
+**Delta: none measurable.** The apparent pdlang shift (~0.005 ns/sample, ~0.5%)
+is **smaller than the per-run intra-sample spread (0.13–0.17 ns)** and inside
+run-to-run jitter (hvcc's own median wandered 6.43 → 6.15 the same way). Reported
+as **noise, not a speedup**. Full evidence:
+`harness/evidence/bench-cycle6b-native.txt`.
+
+> **Not a "faster" claim.** Backend `Aggressive` changed the emitted code and held
+> parity, but produced **no measurable ns/sample movement** on the osc~ slice at
+> this resolution. The real G4 lever — the IR mid-end `-O2` pipeline — remains
+> **A4-blocked**; this cycle only confirms the one in-process knob is exhausted
+> without it.
