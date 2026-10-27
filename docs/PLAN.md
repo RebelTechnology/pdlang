@@ -520,3 +520,26 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   deploy — nothing is published. The judge cuts **M1 (Phase 1: three targets on the
   osc~ slice)** retroactively from the cycle-4/5 state on its next wake, then M2 at
   Phase-2 completion, from evidence it reproduced itself (C6).
+- D21 (operator, 2026-10-27): **The judge MERGES the accepted integration branch to
+  `master` on ACCEPT — the loop's missing invariant.** Root cause of the cycle-6
+  block: the loop had NO step that ever advanced `master` through accepted work. The
+  collector was told "do NOT merge to master" and the judge's accept only revised
+  docs + authored the next fanout, so `master` moved only via direct operator commits
+  (cycle-4 era + the A2/A3 commits). Cycle 5's entire deliverable lived solely on
+  `cycle5/integration`, never merged down. R11 then correctly said "base cycle 6 on
+  master HEAD" (to carry A2/A3 forward) — but master lacked cycle 5, so cycle 6 forked
+  off a base missing its own foundation, which `w1-opt` hit and honestly reported as
+  BLOCKED. **Fix:** on an ACCEPT verdict (and only then), the judge does
+  `git checkout master && git merge --no-ff cycleN/integration`, so master is always
+  the accepted tip and "base next cycle on master" (the FANOUT `base_branch` default)
+  becomes TRUE by construction. If master diverged (operator commits during the
+  cycle), the judge reconciles FIRST — merge master's unique commits into integration
+  (or rebase), re-run `ci/run.sh full` to confirm parity holds, then merge to master;
+  if reconciliation conflicts non-trivially or breaks parity, leave master untouched
+  and record a blocker (C5). PARTIAL/REJECT never merges. Local-only, no force-push,
+  no push (D9/C5). Worktree pruning moves to this same ACCEPT step. Wired into
+  `loop_dispatch.py` (JUDGE PART 1 merge step + COLLECT no-merge note). **Cycle 6 is
+  the first cycle this applies to:** its judge wake must reconcile cycle5/integration
+  (which carries cycle 5 + the D19/D20/D21 governance commit `3ed5a60`) with master's
+  A2/A3 commits, land the result on master, and re-base cycle 6 on that — before the
+  optimization task can run.
