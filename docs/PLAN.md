@@ -385,11 +385,25 @@ Ship the runtime as **bitcode**, LTO it with the patch. Gate everything on an
   parity-gated (C2/G1, re-pass `ci/run.sh full`) and re-measured (`ci/run.sh bench`),
   under tightened methodology (comparable opt levels; PMU vs ref-TSC).
 - **Phase 3 — Object breadth.** Port objects in dependency order (signal math →
-  filters → tables/delays → control → MIDI → expr), differential-testing each
-  against hvcc, until `tests/pd/**` passes = feature parity (G1). The native Pd
-  **parser** (G3's parser half) lands here — Slice 0/1 hand-construct the graph.
+  filters → tables/delays → control → MIDI), differential-testing each against
+  hvcc, until `tests/pd/**` passes = feature parity (G1), **excluding the `expr`
+  family** (`expr`, `expr~`, `fexpr~`), which is pulled out to its own Phase 5
+  (operator, D26) — it is a mini-language compiler, not an object port, so it does
+  not belong in the breadth sweep. The native Pd **parser** (G3's parser half, for
+  the *patch* grammar) lands here — Slice 0/1 hand-construct the graph.
 - **Phase 4 — Harden.** Full benchmark matrix, reproducible build, docs, OwlProgram
   corpus on-device.
+- **Phase 5 — The `expr` family (own phase, D26).** `expr`/`expr~`/`fexpr~` is an
+  embedded expression *language* with its own grammar, ~40 functions, typed slots
+  (`$f/$i/$v/$s`) and (for `fexpr~`) a per-sample feedback recurrence — a second
+  compiler inside pdlang. It gets a dedicated phase, built as pdlang's OWN parser +
+  LLVM-IR emitter. **Explicitly NOT** by integrating or wrapping hvcc's expr
+  compiler (no hvcc expr→C→bitcode stopgap, reversing the earlier "prebuilt bitcode
+  first" note): the deliverable is a native expression front end that lowers
+  straight to inkwell IR, same proven recipe as the osc~ slice, parity-gated by the
+  SNR oracle against hvcc's `tests/test_signal_expr.py` / `test_control_expr.py`
+  vectors. **First step is a RESEARCH SPIKE** (see D26) on existing Rust/LLVM
+  expression engines before any build.
 
 ## Current focus (what the next cycle's tasks serve)
 
@@ -801,3 +815,29 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   already like-for-like and only the named IR-mid-end asymmetry remains. If user
   resolves A4 before the cycle-7 fanout wake, re-author cycle 7 to the chosen
   IR-mid-end path instead. No new objects / no parser (Phase 3, D4); no A4-gated move.
+- D26 (operator, 2026-10-27): **The `expr` family gets its own Phase 5; build a
+  native parser + IR emitter, do NOT integrate hvcc's expr compiler; first step is a
+  research spike.** Three parts, per user:
+  (1) **Scope move.** `expr`/`expr~`/`fexpr~` is pulled OUT of Phase 3's object-breadth
+  sweep and given a dedicated **Phase 5** (after Phase 4 harden). Rationale: expr is an
+  embedded expression *language* with its own grammar, ~40 functions, typed slots
+  (`$f/$i/$v/$s`) and a per-sample feedback recurrence for `fexpr~` — a compiler inside
+  the compiler, not an object to port, so it does not belong in the breadth pass.
+  (2) **Approach change — reverses the earlier "prebuilt bitcode first" note.** Phase 5
+  is about building pdlang's OWN expr parser and LLVM-IR emitter. Do **NOT** integrate,
+  wrap, or shell out to hvcc's expr→C compiler as a bitcode stopgap. The deliverable is
+  a native Rust front end (grammar → AST → inkwell IR, scalar for `expr`/control, vector
+  per-sample for `expr~`, serial-recurrence for `fexpr~`), parity-gated by the SNR
+  oracle against hvcc's `tests/test_signal_expr.py` / `test_control_expr.py` vectors —
+  same proven recipe as the osc~ slice, one layer down. This supersedes the
+  COMPLIANCE-MATRIX note that said "keep as prebuilt bitcode initially"; the matrix
+  should be updated to reflect the native-from-the-start Phase-5 plan.
+  (3) **First step = RESEARCH SPIKE (before any build).** Phase 5 opens with a survey of
+  existing Rust and LLVM expression engines/parsers (e.g. Rust crates: `pest`, `lalrpop`,
+  `chumsky`, `nom`, `rhai`/`evalexpr`-style expression evaluators; LLVM-side: any
+  reusable expression-to-IR lowering, the Kaleidoscope pattern, MLIR affine/arith if ever
+  revisited) — evaluate fit, licensing, maintenance, and whether to reuse vs hand-write,
+  written up as a Phase-5 research note before committing to an implementation. The osc~
+  AST→IR recipe is the fallback baseline if nothing off-the-shelf fits.
+  Phase 3's object list no longer lists expr; its patch-grammar parser (G3) is unaffected
+  and still lands in Phase 3.
