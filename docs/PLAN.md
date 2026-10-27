@@ -4,9 +4,64 @@
 > change** as we learn. Revised by the judge each cycle. Version it in the
 > heading.
 
-**Plan version:** 7 (judge, post-cycle-6)
-**Current phase:** Phase 2 — Fusion + vectorized math, measured perf vs hvcc (benchmark harness EXISTS + baseline measured cycle 5; cycle 6 = first optimization attempt — BLOCKED on base defect + pinned-LLVM-11 optimizer limits, now reconciled + re-authored for cycle 6b)
-**Last updated:** 2026-10-27 (cycle 6 judge ruling)
+**Plan version:** 8 (judge, post-cycle-6b)
+**Current phase:** Phase 2 — Fusion + vectorized math, measured perf vs hvcc (benchmark harness + baseline exist; cycle 6b ACCEPT = backend `OptimizationLevel::Aggressive` on the native emit path, parity held, delta = noise; the in-process optimizer is now EXHAUSTED and the real G4 gate (IR mid-end, R12) is blocked on operator decision APPROVALS A4)
+**Last updated:** 2026-10-27 (cycle 6b judge ruling)
+
+> **Cycle-6b status (judge):** ACCEPT. **The last in-process optimizer knob on pinned
+> LLVM 11 was tried honestly and it is noise — so the G4 path now unambiguously
+> requires the operator's A4 decision; there is no autonomous move left on this
+> kernel.** The sole worker `w1-opt` executed D24 option (c) (backend
+> `OptimizationLevel::Default`→`Aggressive` on the native emit path ONLY) and
+> reported the null result without dressing it as a win (C6 exemplary). I verified
+> every claim myself, NOT trusting the worker or collector:
+> - **Scope is exactly D24(c).** `git diff master..integration -- '*.rs'` = a
+>   single-site edit in `emit_native_object` (`src/src/lib.rs`): `Default`→
+>   `Aggressive`. The probe path (line 75) and the wasm/ARM path
+>   `emit_object_for_triple` (line 123) stay `Default` — native-only. NO PassManager,
+>   NO IR edit, NO fast-math, NO `opt` shell-out, NO LLVM bump (all A4-gated).
+> - **Parity HELD (real G1 test).** Backend `Aggressive` changes instruction
+>   selection, so this was not a formality. I re-ran `ci/run.sh full` from a fresh
+>   `env -i` CI entry point on the merged tree: **exit 0, native inf dB + wasm inf
+>   dB.** C2 guard `slice0_has_no_fast_math` 4/4 (0 fast-math unchanged).
+> - **Delta is NOISE.** `ci/run.sh bench` (N=200, judge-reproduced): pdlang 0.9916
+>   ns/sample (spread 0.1092), hvcc 6.1782, ratio 0.1605 — the `Default`→`Aggressive`
+>   shift (~0.005 ns) is inside the 0.11–0.17 intra-run spread. The knob IS live
+>   (worker's probe: object 2016→2032 B, md5 differs) — it just doesn't move this
+>   kernel's time. Backend-codegen-only on one patch/host; NOT a G4 verdict.
+> - **MERGE TO MASTER (D21/D22).** ACCEPT, so I landed the work: master's unique
+>   loop-infra commit `8e4e538` (self-trigger via kirocrew cron CLI, disjoint from
+>   worker code) reconciled automatically in a clean `--no-ff` merge; I re-ran
+>   `ci/run.sh full` on the **reconciled staged tree** (exit 0, native+wasm inf dB)
+>   BEFORE committing → **master `0ffa1ed`** = accepted tip. Pruned the `cycle6-w1-opt`
+>   worktree + deleted merged `cycle6/{w1-opt,integration}` branches (git worktree
+>   only, C3). No force-push (D9/C5).
+>
+> **Per-goal movement:** **G4 — no numeric movement (expected); the in-process
+> optimizer path is now EXHAUSTED.** Backend `Aggressive` was the last knob reachable
+> without the operator; it is noise. The real gate (missing IR mid-end, R12/D24) is
+> blocked on **APPROVALS A4** (`opt -O2` shell-out vs LLVM≥15 bump). **G5 — the D21
+> accept-merge invariant ran end-to-end for the first time** (integration→master,
+> reconciled, parity re-verified, master=accepted tip, worktrees pruned). **G1/G2/G3
+> held** (native+wasm inf dB; IR unchanged, 0 fast-math).
+>
+> **Charter-constraint check (C1–C6): no violations.** C2 intact (0 fast-math, guard
+> 4/4); C3 git worktrees only (pruned, not cloned); C5 no force-push (clean reconciled
+> `--no-ff`); C6 exemplary (honest null, every claim reproduced). **Verdict: ACCEPT,
+> merged to master `0ffa1ed`.**
+>
+> **CYCLE-7 FOCUS (authored by the cycle-6b judge).** The optimizer is A4-blocked and
+> the in-process knob is spent, so cycle 7 does NOT chase perf. It does the ONE
+> A4-independent half of the R9(d) methodology cleanup available today: build pdlang's
+> benched object at a **rustc opt level comparable to hvcc's `-O2`** (or, if that does
+> not change the emitted LLVM object meaningfully because the DSP is pdlang IR not
+> rustc-compiled code, DOCUMENT+JUSTIFY precisely why the debug-vs-O2 label is about
+> the *shim/driver* not the DSP kernel) — so the moment A4 clears, the G4 measurement
+> is already like-for-like and the only remaining asymmetry is the named IR-mid-end
+> one. Parity-gated (`ci/run.sh full` must stay green), measured (`ci/run.sh bench`
+> before/after), K=1 serial. No new objects, no parser (Phase 3, D4), no A4-gated move.
+> If the operator resolves A4 before this wake, cycle 7 is re-authored to the chosen
+> IR-mid-end path instead. **APPROVALS A4 is OPEN — user notified (D15).**
 
 > **Cycle-6 status (judge):** PARTIAL — **no mergeable delta, but the cycle is not a
 > loss: it surfaced the real G4 gate and a loop-process defect, both now resolved by
@@ -724,3 +779,25 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   scheduled through the `LLVMAdd*Pass` C-API on LLVM 11) and must not be reported as an
   optimization. **No global `-ffast-math`, no `opt` shell-out, no LLVM bump until A4 is
   resolved.**
+- D25 (cycle 6b, judge): **The in-process optimizer is EXHAUSTED; G4 is now hard-gated
+  on A4; cycle 7 does the A4-independent methodology half, not perf.** Cycle 6b
+  executed D24 option (c) — backend `OptimizationLevel::Default`→`Aggressive` on the
+  native emit path only (judge-verified: single-site in `emit_native_object`, probe +
+  wasm/ARM paths stay `Default`). Parity HELD (native+wasm inf dB re-run on the merged
+  tree, C2 guard 4/4) and the knob is genuinely live (emitted object 2016→2032 B, md5
+  differs), but the ns/sample delta (~0.005) is **inside the 0.11–0.17 intra-run
+  spread → noise, not a speedup** (judge-reproduced bench: pdlang 0.9916, hvcc 6.1782,
+  ratio 0.1605). Accepted and merged to master `0ffa1ed` (D21 reconciled master's
+  disjoint loop-infra commit `8e4e538` cleanly; full gate re-verified on the
+  reconciled tree before commit). **Consequence:** `Aggressive` was the LAST optimizer
+  knob reachable in-process on pinned LLVM 11, and it does not move this kernel — so a
+  real G4 verdict now REQUIRES the IR mid-end, which is blocked on **APPROVALS A4**
+  (option a `opt -O2` shell-out vs option b LLVM≥15 bump). There is no remaining
+  autonomous optimizer move on this slice. **Cycle 7 (K=1):** rather than idle, do the
+  ONE A4-independent half of the R9(d) methodology cleanup — align the bench's pdlang
+  build/opt level to hvcc's `-O2` (or document precisely why the debug-vs-O2 label
+  concerns only the shim/driver, since the DSP kernel is pdlang IR not rustc-compiled
+  code), parity-gated and re-measured — so the moment A4 clears, the measurement is
+  already like-for-like and only the named IR-mid-end asymmetry remains. If user
+  resolves A4 before the cycle-7 fanout wake, re-author cycle 7 to the chosen
+  IR-mid-end path instead. No new objects / no parser (Phase 3, D4); no A4-gated move.
