@@ -4,25 +4,22 @@
 > change** as we learn. Revised by the judge each cycle. Version it in the
 > heading.
 
-**Plan version:** 17 (judge, post-cycle-15)
-**Current phase:** **Phase 3 — breadth OPEN; the elementary SignalMath binop family is now COMPLETE.**
-The native Pd patch parser (`src/src/pdparse.rs`, cycle 8) with correct mixed-node indexing (cycle 9)
-drives a SINGLE graph-walking lowering pass (`slice0::build_module_from_graph`, cycle 11). Cycles 10–13
-grew the +/−/×/÷ arithmetic family one binop per cycle; cycle 14 added `sig~` (constant → signal, a
-non-binop SOURCE); **cycle 15 added `max~` + `min~` — the two remaining elementary SignalMath binops, a
-genuinely NEW lowering KIND (comparison-min/max via `llvm.maxnum.f32`/`llvm.minnum.f32` = hvcc's scalar
-`fmaxf`/`fminf` on the `HV_SIMD_NONE` path, NOT an invented `fcmp+select`; C1 match-hvcc).** Judge-reproduced
-inf dB native+wasm on two-signal `osc~ a max~ osc~ b → dac~` and `min~`, plus scalar `max~ 0`/`min~ 0`;
-the emitted IR is `%max = call float @llvm.maxnum.f32(float %s2, float %s218)` (two SSA oscillator
-operands), 0 fast-math; `test-osc.pd` native IR byte-identical; 45/45 tests; `src` diff `slice0.rs` only.
-**This completes the SignalMath binop family (`*~`/`+~`/`-~`/`/~`/`max~`/`min~`) and unlocks the `clip~`
-abstraction** (hvcc `clip~.pd` = `min~ $2` → `max~ $1`, defaults lower=0/upper=1). **Next: cycle 16 takes
-the FIRST real step on the `clip~` abstraction (D40)** — hvcc's `clip~` is a sub-canvas abstraction with
-`$1`/`$2` creation-arg substitution and inlet/outlet pass-through, so cycle 16 adds the SMALLEST honest
-increment of that machinery needed to lower `clip~ <lo> <hi>` to its `max~`/`min~` expansion, proven
-against hvcc's `test-clip.pd`. Phase 2 stays CHARACTERIZED (perf measured not maximized; D28); real IR
-optimization + LLVM-15 bump remain Phase 4; `expr~`/`fexpr~` remain Phase 5 (D26). APPROVALS queue EMPTY.
-**Last updated:** 2026-10-27 (cycle 15 judge ruling, Plan v17)
+**Plan version:** 18 (judge, post-cycle-16)
+**Current phase:** **Phase 3 — breadth OPEN; SignalMath binops complete; first composite (`clip~`) DONE.**
+The native Pd patch parser (`src/src/pdparse.rs`, cycle 8/9) drives ONE graph-walking lowering pass
+(`slice0::build_module_from_graph`, cycle 11). Cycles 10–15 grew `*~`/`+~`/`-~`/`/~`/`sig~`/`max~`/`min~`.
+**Cycle 16 added `clip~` — the FIRST composite/abstraction object — as a hardcoded expansion to the
+cycle-15 arms, `max(min(x, hi), lo)`, which is hvcc's REAL `clip~.pd` nesting (`min~ $2` upper FIRST,
+then `max~ $1` lower; defaults 0/1). This corrects D40's `min(max(x,lo),hi)` wording (D41).** Judge
+reproduced on fresh patches of its own: DC, osc~-driven both-rails, inverted-bounds and no-arg `clip~`
+all inf dB native+wasm; discrimination 23.57 dB; test-osc.pd native+wasm IR byte-identical; 50/50 tests.
+**Next: cycle 17 adds a standalone `phasor~ <f>` SOURCE (D41)** — the constant-frequency sawtooth, whose
+kernel (hvcc `__hv_phasor_k_f`, HV_SIMD_NONE: `((phase>>9)|0x3F800000) as f32 − 1`, `phase += inc`) is
+the SAME bit-trick already inside pdlang's osc~ kernel — and proves it against a `phasor~ → dac~` patch.
+That is the prerequisite for hvcc's `test-wrap.pd` (`phasor~ 1 → *~ 2.5 → wrap~ → dac~`; `wrap~` = cycle 18).
+Phase 2 stays CHARACTERIZED (D28); IR opt + LLVM-15 bump remain Phase 4; `expr` family Phase 5 (D26).
+APPROVALS queue EMPTY.
+**Last updated:** 2026-10-27 (cycle 16 judge ruling, Plan v18)
 
 > **Decision D40 (judge, cycle 15):** with the elementary SignalMath binop family complete
 > (`*~`/`+~`/`-~`/`/~`/`max~`/`min~`), the natural next step in hvcc dependency order is the **`clip~`
@@ -1039,6 +1036,32 @@ Ship the runtime as **bitcode**, LTO it with the patch. Gate everything on an
 
 ## Current focus (what the next cycle's tasks serve)
 
+**Phase 3 breadth — cycle 17: a standalone `phasor~ <f>` source (D41).**
+Cycle 16 landed `clip~` (ACCEPTED, judge-reproduced). The next object in hvcc dependency order whose
+prerequisites are met is **`phasor~`** with a constant-frequency creation arg: a SOURCE node like
+`osc~`/`sig~`. hvcc lowers `phasor~ <f>` (abstraction `pd2hv/libs/pd/phasor~.pd` → `@hv_obj phasor $1`)
+with nothing on its signal inlet to `SignalPhasor` k-rate: `sPhasor_k_init` zeroes the uint32 phase and
+sets `inc` from the frequency; `__hv_phasor_k_f` (HV_SIMD_NONE) outputs
+`bitcast<f32>((phase>>9)|0x3F800000) − 1.0` then `phase += inc` — the very bit-trick pdlang's osc~
+kernel already emits (slice0.rs `osc_sample`). The worker MUST verify against hvcc's real sources (the
+frequency→inc formula in `sPhasor_k_updateFrequency`, initial phase, output-then-advance order) rather
+than assume osc~'s numbers carry over. The test-osc.pd IR must stay BYTE-IDENTICAL, so any factoring of
+the shared phasor bit-trick must not perturb osc~'s emitted IR (if it would, duplicate the few lines
+instead of refactoring — byte-identity outranks DRY this cycle). Prove `phasor~ 440 → dac~`,
+`phasor~ 1 → *~ 2.5 → dac~` (the wrap-less prefix of hvcc's `test-wrap.pd`) and a two-phasor patch
+(two independent phase slots) against hvcc's render of the SAME patch (native+wasm ≥90 dB), with a
+discrimination check. Signal-rate frequency input (`osc~ → phasor~`) and the phase-reset control inlet
+are OUT of scope (hard error). K=1.
+
+**Do NOT this cycle:** add `wrap~` (cycle 18, needs `__floor~f`) or any object beyond `phasor~`; build a
+general abstraction loader; touch `expr` (D26); IR opt / fast-math / LLVM bump (D28); libpd (D27); edit
+`ci/run.sh`/`harness/*.sh` (propose, D14/D18).
+
+---
+
+*(Cycle-16 focus below — DONE + ACCEPTED; its bound-order wording `min(max(x,lo),hi)` is corrected by D41
+to hvcc's real `max(min(x,hi),lo)`.)*
+
 **Phase 3 breadth — cycle 16: lower the `clip~` abstraction as a composite `max~ $1 → min~ $2` expansion (D40).**
 Cycle 15 completed the elementary SignalMath binop family by adding `max~` + `min~` as a new
 comparison-min/max lowering kind (judge-reproduced: two-signal `osc~ a max~ osc~ b → dac~` and `min~`,
@@ -1809,3 +1832,19 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   deliverable is then the smallest piece of the loader that lowers `test-clip.pd` with the gate green.
   No object beyond `clip~`, no GENERAL abstraction loader, no expr (Phase 5, D26), no Phase-4 move
   (D27/D28), no `ci/run.sh`/`harness/*.sh` edit (propose, don't edit — D14/D18). K=1 serial.
+- D41 (cycle 16, judge): **`clip~` ACCEPTED; D40's bound-order wording CORRECTED; cycle 17 adds a
+  standalone `phasor~ <f>` source.** The cycle-16 worker found — and the collector and judge each
+  independently re-read — that hvcc's real `pd2hv/libs/pd/clip~.pd` is `inlet~ → min~ $2 → max~ $1 →
+  outlet~` (`#X text` lines count as objects: 6=`min~ $2`, 7=`max~ $1`, connects `0→6→7→3`), i.e.
+  `clip(x,lo,hi) = max(min(x,hi),lo)`, NOT the `min(max(x,lo),hi)` D40/TASKS stated. They agree for
+  lo ≤ hi and differ for lo > hi (hvcc yields lo). The worker implemented hvcc's real order (C1 outranks
+  the task wording); the judge rules the two "max~ lower first" DoD bullets MET IN SUBSTANCE — the bar
+  was always hvcc parity, and the inverted-bounds patch proves it empirically (inf dB vs hvcc). Lesson for
+  task authoring: the judge must read the oracle file itself before writing an expected expansion into a
+  task (do not paraphrase from memory). Judge-reproduced on fresh patches (`sig~ 2 → clip~ -0.7 1.1`,
+  `osc~ 330 → clip~ -0.3 0.6`, `clip~ 0.4 -0.2`, no-arg `clip~`): all inf dB native+wasm; discrimination
+  (upper 0.55 vs 0.6) 23.57 dB; IR `minnum(%s2, hi)` → `maxnum(%min, lo)`; 0 fast-math; test-osc.pd
+  native+wasm IR byte-identical; 50/50 tests; merged to master `83c8292`. `clip~` control inlets
+  (runtime bounds) remain unsupported (hard error). **Cycle 17:** standalone `phasor~ <f>` (constant
+  frequency, k-rate `SignalPhasor`) as a SOURCE node — the prerequisite for hvcc's `test-wrap.pd`; then
+  cycle 18 = `wrap~` (`x − floor(x)` via hvcc's `__floor~f` + `-~`). K=1. Same scope fences as D40.
