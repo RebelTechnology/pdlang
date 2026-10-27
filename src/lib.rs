@@ -59,7 +59,12 @@ pub fn init_all_targets() {
 }
 
 /// Try to construct a TargetMachine for the given triple string.
-pub fn probe_triple(label: &'static str, triple_str: &str, cpu: &str, features: &str) -> TripleProbe {
+pub fn probe_triple(
+    label: &'static str,
+    triple_str: &str,
+    cpu: &str,
+    features: &str,
+) -> TripleProbe {
     let triple = TargetTriple::create(triple_str);
     match Target::from_triple(&triple) {
         Ok(target) => {
@@ -198,7 +203,10 @@ mod tests {
             );
         }
         // sanity: the kernel really does use true FMA (not fmul+fadd)
-        assert!(ir.contains("llvm.fma.f32"), "osc~ must use true llvm.fma.f32");
+        assert!(
+            ir.contains("llvm.fma.f32"),
+            "osc~ must use true llvm.fma.f32"
+        );
     }
 
     /// The trivial scale module (Phase-0 plumbing proof) still verifies.

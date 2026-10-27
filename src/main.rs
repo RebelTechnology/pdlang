@@ -6,7 +6,10 @@
 //!   - probes native / wasm32 / thumbv7em TargetMachines and reports each.
 
 use inkwell::context::Context;
-use pdlang::{build_scale_module, build_slice0_module, emit_native_object, emit_object_for_triple, init_all_targets, probe_triple};
+use pdlang::{
+    build_scale_module, build_slice0_module, emit_native_object, emit_object_for_triple,
+    init_all_targets, probe_triple,
+};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -55,7 +58,11 @@ fn main() -> ExitCode {
     print!("{}", module.print_to_string().to_string());
 
     match emit_native_object(&module, &out) {
-        Ok(triple) => println!("== emitted native object: {} (triple {}) ==", out.display(), triple),
+        Ok(triple) => println!(
+            "== emitted native object: {} (triple {}) ==",
+            out.display(),
+            triple
+        ),
         Err(e) => {
             eprintln!("NATIVE EMIT FAILED: {}", e);
             return ExitCode::from(11);
@@ -65,10 +72,21 @@ fn main() -> ExitCode {
     // Multi-target mechanism: one IR, many triples (G2).
     println!("== target triple probes ==");
     let probes = [
-        probe_triple("native", &inkwell::targets::TargetMachine::get_default_triple()
-            .as_str().to_string_lossy(), "generic", ""),
+        probe_triple(
+            "native",
+            &inkwell::targets::TargetMachine::get_default_triple()
+                .as_str()
+                .to_string_lossy(),
+            "generic",
+            "",
+        ),
         probe_triple("wasm32", "wasm32-unknown-unknown", "generic", ""),
-        probe_triple("thumbv7em (OWL/Cortex-M)", "thumbv7em-none-eabihf", "cortex-m4", "+fp-armv8"),
+        probe_triple(
+            "thumbv7em (OWL/Cortex-M)",
+            "thumbv7em-none-eabihf",
+            "cortex-m4",
+            "+fp-armv8",
+        ),
     ];
     let mut any_fail = false;
     for p in &probes {
@@ -84,7 +102,9 @@ fn main() -> ExitCode {
         }
     }
     if any_fail {
-        println!("NOTE: one or more triples are unavailable in this LLVM build; recorded for the plan.");
+        println!(
+            "NOTE: one or more triples are unavailable in this LLVM build; recorded for the plan."
+        );
     }
 
     ExitCode::SUCCESS
@@ -214,13 +234,7 @@ fn render_emit_arm(args: &[String]) -> ExitCode {
 
     // Cortex-M4 with the single-precision hard-float FPU (fpv4-sp-d16). The
     // llvm.fma.f32 in the osc~ kernel lowers to the VFP vfma on this CPU.
-    match emit_object_for_triple(
-        &module,
-        &obj,
-        "thumbv7em-none-eabihf",
-        "cortex-m4",
-        "+vfp4",
-    ) {
+    match emit_object_for_triple(&module, &obj, "thumbv7em-none-eabihf", "cortex-m4", "+vfp4") {
         Ok(triple) => println!(
             "== emitted thumbv7em object: {} (triple {}) ==",
             obj.display(),

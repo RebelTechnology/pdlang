@@ -25,6 +25,10 @@ use inkwell::IntPredicate;
 
 /// hvcc's exact literal constants for the osc~ sine polynomial
 /// (docs/SLICE0-OSC-NOTES.md §2). These MUST match hvcc bit-for-bit as f32.
+/// NB: this literal is INTENTIONALLY written as hvcc's own constant, not
+/// `std::f64::consts::TAU`, to preserve provenance against the parity oracle
+/// (it is bit-identical to TAU anyway: 0x401921fb54442d18). Hence the allow.
+#[allow(clippy::approx_constant)]
 const TWO_PI: f64 = 6.283185307179586;
 const C3: f64 = -0.166666666666667; // -1/6
 const C5: f64 = 0.007833333333333; // tuned minimax-ish x^5 coeff
@@ -93,7 +97,10 @@ pub fn build_slice0_module<'ctx>(ctx: &'ctx Context, name: &str) -> Module<'ctx>
     builder.build_unconditional_branch(bcheck).unwrap();
 
     builder.position_at_end(bcheck);
-    let b_cur = builder.build_load(b_slot, "b.cur").unwrap().into_int_value();
+    let b_cur = builder
+        .build_load(b_slot, "b.cur")
+        .unwrap()
+        .into_int_value();
     let b_lt = builder
         .build_int_compare(IntPredicate::ULT, b_cur, nblk64, "b.lt")
         .unwrap();
@@ -112,7 +119,10 @@ pub fn build_slice0_module<'ctx>(ctx: &'ctx Context, name: &str) -> Module<'ctx>
     builder.build_unconditional_branch(icheck).unwrap();
 
     builder.position_at_end(icheck);
-    let i_cur = builder.build_load(i_slot, "i.cur").unwrap().into_int_value();
+    let i_cur = builder
+        .build_load(i_slot, "i.cur")
+        .unwrap()
+        .into_int_value();
     let i_lt = builder
         .build_int_compare(IntPredicate::ULT, i_cur, bs64, "i.lt")
         .unwrap();
