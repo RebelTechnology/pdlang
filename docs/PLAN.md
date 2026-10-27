@@ -942,7 +942,7 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   worktree, lent by the judge) but never advances master. Codified in Charter C3,
   the dispatcher docstring, and all three role prompts in `loop_dispatch.py`. A role
   operating outside its owned refs is a C3 violation to report, not a shortcut.
-- D23 (operator, 2026-10-27): **Roles self-trigger the next wake (less waiting).**
+- D23 (operator, 2026-10-27; **SUPERSEDED by D31**): **Roles self-trigger the next wake (less waiting).**
   Previously each role STOPPED and the next role waited for the next hourly cron
   tick (~1h idle per hand-off). Now each role, as its FINAL step after stopping its
   own work, fires the loop cron once (`cron_trigger` job `773ba43e`) so the next
@@ -1105,3 +1105,20 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   emitted IR byte-identical (no new object, no Phase-4/Phase-5 move). Rationale:
   remove the known correctness landmine on the proven patch BEFORE the first breadth
   cycle can hide a defect inside it — vertical-slice-first, one patch stays the oracle.
+- D31 (operator, 2026-10-27): **No self-trigger; a fixed 10-minute schedule drives
+  every hand-off (supersedes D23).** D23's self-trigger (each role firing
+  `kirocrew cron trigger 773ba43e` as its last step) proved unreliable in practice —
+  wakes repeatedly fell back to the scheduled tick because a role either ran under a
+  pre-fix prompt or did not execute the final shell step, so the "less waiting" goal
+  was not actually met and the cadence was unpredictable. Operator decision: REMOVE
+  the self-trigger entirely. Every role now does its work, sets STATE.json to the
+  next stage, and STOPS — it never fires the cron and never continues into the next
+  role. The loop cron interval is set to **every 10 minutes** (was 23m), so each
+  hand-off advances on the next tick (≤10 min idle, bounded and predictable). The
+  independence guarantee is unchanged and in fact simpler: every role is a fresh
+  scheduled wake, no role continues in its own session. The dispatcher still has no
+  lock of its own; overlap is impossible because the cron session serializes one turn
+  at a time and a due tick that lands on a running wake is deferred, and the
+  dispatcher is idempotent (a redundant wake with no actionable stage resolves to
+  `idle` and does nothing). Wired: cron message + all three role prompts + dispatcher
+  docstring cadence note. NB D23's CLI-vs-MCP trigger analysis is now moot.
