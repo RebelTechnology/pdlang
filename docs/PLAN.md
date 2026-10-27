@@ -1122,3 +1122,27 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   dispatcher is idempotent (a redundant wake with no actionable stage resolves to
   `idle` and does nothing). Wired: cron message + all three role prompts + dispatcher
   docstring cadence note. NB D23's CLI-vs-MCP trigger analysis is now moot.
+- D32 (operator, 2026-10-27): **Operator/session changes go on a dedicated `session`
+  branch in a `session` worktree; the judge integrates it, no one commits on master
+  directly anymore.** Supersedes the earlier operator rule of committing
+  session-directed changes straight onto master. New flow: (1) when the operator
+  directs changes in a session, they are committed on the **`session`** branch in the
+  session worktree (/work/crew/workspace/pdlang-worktrees/session), NOT on master. (2) The judge, as its
+  **PART 0** (first action every wake, before verify/author), merges `session` ->
+  master, so operator changes land before anything else (ff-only when possible, else
+  a no-ff merge; a conflict is recorded as a blocker and master left untouched). (3)
+  After the judge merges the accepted worker/integration work to master in PART 1
+  (the D21 ACCEPT merge), it **rebases `session` onto the new master** so the next
+  operator commit sits on top of the latest accepted work. Because PART 0 already
+  merged session this wake, that rebase is normally a no-op ff of the session ref.
+  Rationale: with the judge the sole owner of master (D22), the operator committing
+  directly on master forced manual fast-forward dances and risked diverging master
+  from the integration lineage mid-cycle (the R11 class of bug). Routing operator
+  changes through a branch the judge integrates on a known schedule makes master
+  advance through exactly one role (the judge) from exactly two sources (accepted
+  cycles + the session branch), both merged by the same owner. The judge
+  merges/rebases `session` but never commits on it; the operator commits on it but
+  never merges it. Wired: judge prompt PART 0 + PART 1 rebase step + ownership block,
+  cron message judge bullet, and this decision. The `session` branch + worktree are
+  bootstrapped off master; this very D32 change is the first commit on `session`
+  (the next judge PART 0 lands it on master — dogfooding the new flow).
