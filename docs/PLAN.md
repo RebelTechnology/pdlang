@@ -543,3 +543,29 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   (which carries cycle 5 + the D19/D20/D21 governance commit `3ed5a60`) with master's
   A2/A3 commits, land the result on master, and re-base cycle 6 on that — before the
   optimization task can run.
+- D22 (operator, 2026-10-27): **Explicit branch/worktree ownership per role.** To
+  remove ambiguity about who may touch what: the **JUDGE** owns the `master` branch
+  and the **central worktree** (repo root) — the only role that checks out, commits,
+  or merges on master (this is where verify + merge-on-ACCEPT, D21, happen). Each
+  **ENGINEER worker** owns ONLY its own branch `cycleN/<id>` and its own worktree
+  under `../pdlang-worktrees/` — never master, integration, the central worktree, or
+  another worker's refs. The **COLLECTOR** owns the **integration branch**
+  `cycleN/integration` — it merges worker branches into integration (in the central
+  worktree, lent by the judge) but never advances master. Codified in Charter C3,
+  the dispatcher docstring, and all three role prompts in `loop_dispatch.py`. A role
+  operating outside its owned refs is a C3 violation to report, not a shortcut.
+- D23 (operator, 2026-10-27): **Roles self-trigger the next wake (less waiting).**
+  Previously each role STOPPED and the next role waited for the next hourly cron
+  tick (~1h idle per hand-off). Now each role, as its FINAL step after stopping its
+  own work, fires the loop cron once (`cron_trigger` job `773ba43e`) so the next
+  role starts IMMEDIATELY in a FRESH independent session: **judge -> engineer**
+  (after authoring the fanout), **sole engineer -> collect** (after flipping its
+  status; a multi-worker fanout triggers collect when the parallel batch completes),
+  **collect -> judge** (after setting awaiting_judge). A trigger starts a clean wake
+  exactly like a scheduled tick, so the independence guarantee (judge never sees the
+  engineer's chain of thought) is PRESERVED — a role must NEVER continue into the
+  next role inside its own session. The hourly schedule stays as a safety net if a
+  trigger is missed or fails. Wired in the cron message + all three role prompts.
+  NB: the cron runs `persistent_session=false` (fresh key per wake), which is
+  required for independence; `cron_trigger` only FIRES the job (it does not need the
+  owning session key, unlike pause/resume/remove), so a headless wake can trigger.

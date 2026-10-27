@@ -61,6 +61,12 @@ with a real compiler that emits LLVM IR directly.
   never inside the repo, and are pruned (`git worktree remove`) after the judge
   accepts. *(Relaxed from "one worktree, no parallels" by operator user,
   2026-10-27, to enable the parallel fan-out loop — see Plan D14.)*
+  **Branch/worktree ownership (Plan D22):** the **judge** owns the `master` branch
+  and the **central worktree** (the repo root) — only the judge checks out,
+  commits, or merges on master. Each **engineer worker** owns only its own branch
+  `cycleN/<id>` and its own worktree under `../pdlang-worktrees/`. The **collector**
+  owns the **integration branch** `cycleN/integration`. A role acting on refs it
+  does not own is a C3 violation.
 - **C4 — Every change builds and passes the harness before it counts as done.**
 - **C5 — Destructive operations require human confirmation; no force-push to
   protected branches.**
