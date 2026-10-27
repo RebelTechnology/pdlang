@@ -393,7 +393,12 @@ Ship the runtime as **bitcode**, LTO it with the patch. Gate everything on an
   the *patch* grammar) lands here — grammar + engine survey in
   `docs/RESEARCH-parsers-and-grammars.md` (Part A, patch EBNF) — Slice 0/1 hand-construct the graph.
 - **Phase 4 — Harden.** Full benchmark matrix, reproducible build, docs, OwlProgram
-  corpus on-device.
+  corpus on-device, **plus validation + benchmarking against VANILLA PURE DATA**
+  (not just hvcc) — vanilla Pd is the ground-truth reference implementation, added
+  as a THIRD renderer via libpd (`libpd_process_float` where the hvcc driver calls
+  `hv_processInline`) in the existing SNR-cluster oracle + bench harness, yielding a
+  ground-truth `snr(pd, pdlang)` and a `pd`-vs-`pdlang` cycles/sample number (D27).
+  How: `docs/RESEARCH-vanilla-pd-validation.md`.
 - **Phase 5 — The `expr` family (own phase, D26).** `expr`/`expr~`/`fexpr~` is an
   embedded expression *language* with its own grammar, ~40 functions, typed slots
   (`$f/$i/$v/$s`) and (for `fexpr~`) a per-sample feedback recurrence — a second
@@ -843,3 +848,21 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   AST→IR recipe is the fallback baseline if nothing off-the-shelf fits.
   Phase 3's object list no longer lists expr; its patch-grammar parser (G3) is unaffected
   and still lands in Phase 3.
+- D27 (operator, 2026-10-27): **Validate & benchmark against VANILLA PURE DATA, not
+  just hvcc (Phase 4).** hvcc is a reference *compiler* with its own numeric quirks;
+  vanilla Pd (Miller Puckette's `pd`) is the ground-truth reference implementation,
+  and hvcc↔Pd are not guaranteed to agree. Phase 4 (harden) adds vanilla Pd as a THIRD
+  reference renderer, preferably via **libpd** — whose per-block entry point
+  `libpd_process_float()` is the direct analog of hvcc's `hv_processInline()` (Bela
+  integration notes), so it plugs into the EXISTING SNR-cluster oracle + bench harness
+  as a sibling of `render_driver.c`, reusing the geometry assertion, warmup/median/
+  spread, and `ci/run.sh` tiers. Deliverables: a ground-truth `snr(pd, pdlang)`
+  validation (the real G1 fidelity number — expected below the hvcc↔pdlang `inf dB`,
+  since Pd and hvcc are different engines; that gap is the point), an informative
+  `snr(pd, hvcc)`, and a `pd`-vs-`pdlang` cycles/sample column in BENCH-HISTORY (the
+  comparison a Pd user actually cares about, G4). `pd -nogui -nrt` + `writesf~` is the
+  cross-check fallback. BSD-3; deterministic-by-SNR-cluster (Pd is not bitwise-stable
+  either); **Phase-4 scope only**, not a Phase-1/2 gate. Full method + caveats:
+  `docs/RESEARCH-vanilla-pd-validation.md`. (Charter Definition of Success already
+  names the OwlProgram corpus + SNR oracle; this makes vanilla Pd an explicit reference
+  alongside hvcc — no goal change, G1/G4 unchanged.)
