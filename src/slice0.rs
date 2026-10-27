@@ -348,12 +348,23 @@ enum Signal {
     /// → `hv_min_f` → `fminf`, `HV_SIMD_NONE`), non-NaN-propagating, NOT an
     /// `fcmp olt + select`. Commutative, 0 fast-math, no new kernel.
     Min(usize, Box<Signal>, BinRight),
+    /// A standalone `phasor~ <f>` node (cycle 17, D41) — a constant-frequency
+    /// SOURCE: `(source node index, phase-slot index)`. hvcc reduces a
+    /// `phasor~` with nothing on inlet 0 to `__phasor_k~f` (`HLangPhasor.py`),
+    /// whose `HV_SIMD_NONE` kernel (`HvSignalPhasor.h`) is
+    /// `out = bitcast<f32>((phase>>9)|0x3F800000) - 1.0f; phase += inc;` with
+    /// `phase` zeroed and `inc = (int32)(f*(2^32/sr))` at init
+    /// (`HvSignalPhasor.c` `sPhasor_k_init`/`sPhasor_k_updateFrequency`). It
+    /// owns its own uint32 phase slot (interned in the same per-node slot table
+    /// as `osc~`), and emits the ramp WITHOUT osc~'s polynomial (`phasor_sample`).
+    Phasor(usize, usize),
 }
 
 impl Signal {
     /// The parsed node index this signal is the output of (the memoisation key).
     fn node_index(&self) -> usize {
         match self {
+            Signal::Phasor(ni, _) => *ni,
             Signal::Osc(ni, _) => *ni,
             Signal::Sig(ni, _) => *ni,
             Signal::Mul(ni, _, _) => *ni,
@@ -411,6 +422,52 @@ fn resolve_signal(
                 }
             };
             Ok(Signal::Osc(src.index, idx))
+        }
+        "phasor~" => {
+            // Standalone `phasor~ <f>` (cycle 17, D41): hvcc's k-rate
+            // `__phasor_k~f`. hvcc's abstraction (pd2hv/libs/pd/phasor~.pd) is
+            // `inlet -~> (0) -> @hv_obj phasor $1 (inlet 0)`, `inlet phase (1) ->
+            // @hv_obj (inlet 1)`, `@hv_arg $1 frequency float 0`. HLangPhasor.py
+            // picks the SIGNAL-rate `__phasor~f` when inlet 0 carries a signal
+            // connection, else `__phasor_k~f`. Only the k-rate, constant-frequency
+            // form is in scope, so ANY edge into this node is an honest hard error
+            // (C6): inlet 0 (signal-rate frequency `__phasor~f`, or a control-rate
+            // frequency message) and inlet 1 (phase reset). Never silently ignored.
+            if let Some(e) = patch.edges.iter().find(|e| e.dst_node == src.index) {
+                let what = if e.dst_inlet == 0 {
+                    "inlet 0 (frequency) is connected: signal-rate __phasor~f / runtime \
+                     frequency changes are out of scope (only constant phasor~ <f>)"
+                } else {
+                    "inlet 1 (phase reset) is connected: control-rate phase reset is out of \
+                     scope"
+                };
+                return Err(format!(
+                    "phasor~ (node {}) {} (from node {}, edge into inlet {})",
+                    src.index, what, e.src_node, e.dst_inlet
+                ));
+            }
+            // Default frequency 0 (hvcc `@hv_arg $1 frequency float 0`); a
+            // non-numeric arg is a hard error. hvcc's frequency is a C `float`
+            // promoted to double in `f*(HV_PHASOR_2_32/r)`, so round the arg
+            // through f32 first (a no-op for exactly representable values such
+            // as 440/330/220/1).
+            let freq = match src.args.first() {
+                None => 0.0,
+                Some(a) => a.as_num().ok_or_else(|| {
+                    format!("phasor~ (node {}) frequency arg is not a number", src.index)
+                })?,
+            };
+            let freq = (freq as f32) as f64;
+            // One phase slot per phasor~ node, interned in the shared slot table
+            // (first-encounter order) exactly like osc~.
+            let idx = match oscs_order.iter().position(|(ni, _)| *ni == src.index) {
+                Some(i) => i,
+                None => {
+                    oscs_order.push((src.index, freq));
+                    oscs_order.len() - 1
+                }
+            };
+            Ok(Signal::Phasor(src.index, idx))
         }
         "sig~" => {
             // `sig~` is a constant SOURCE (a `SignalVar`), NOT a binop: it has
@@ -538,7 +595,7 @@ fn resolve_signal(
             ))
         }
         other => Err(format!(
-            "node {} inlet {} is driven by `{}`, expected osc~/sig~/*~/+~/-~//~/max~/min~/clip~ (osc~/sig~/*~/+~/-~//~/max~/min~/clip~/dac~ scope)",
+            "node {} inlet {} is driven by `{}`, expected osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~ (osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/dac~ scope)",
             dst_node, dst_inlet, other
         )),
     }
@@ -609,6 +666,11 @@ fn eval_node<'ctx>(
         Signal::Osc(_, i) => {
             let o = &oscs[*i];
             osc_sample(module, builder, fma_fn, f32t, i32t, o.phase_ptr, o.inc)
+        }
+        Signal::Phasor(_, i) => {
+            // `phasor~`: hvcc's `__hv_phasor_k_f` ramp — NO polynomial, NO fma.
+            let o = &oscs[*i];
+            phasor_sample(builder, f32t, i32t, o.phase_ptr, o.inc)
         }
         Signal::Sig(_, k) => {
             // `sig~`: a plain `ConstantFP` — the creation-arg constant, the same
@@ -1018,6 +1080,43 @@ fn osc_sample<'ctx>(
         .unwrap()
         .into_float_value();
     s2
+}
+
+/// Emit one sample of a standalone `phasor~` (hvcc `__hv_phasor_k_f`,
+/// `HV_SIMD_NONE`): `out = bitcast<f32>((phase>>9)|0x3F800000) - 1.0f;
+/// phase += inc;` — output BEFORE advance, i32 add wrapping mod 2^32 like the
+/// C `hv_uint32_t += hv_int32_t`. Deliberately a SEPARATE emitter from
+/// `osc_sample` (same bit-trick, but factoring it out would rename/reorder
+/// osc~'s SSA values and break test-osc.pd byte-identity — D41). The value
+/// names carry a `ph_` prefix so a phasor~ ramp is distinguishable in the IR.
+/// No polynomial, no fma, 0 fast-math (C2).
+fn phasor_sample<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    phase_ptr: PointerValue<'ctx>,
+    inc: IntValue<'ctx>,
+) -> FloatValue<'ctx> {
+    let phase = builder
+        .build_load(phase_ptr, "ph_phase")
+        .unwrap()
+        .into_int_value();
+    let shifted = builder
+        .build_right_shift(phase, i32t.const_int(9, false), false, "ph_sh")
+        .unwrap();
+    let ored = builder
+        .build_or(shifted, i32t.const_int(0x3F80_0000, false), "ph_or")
+        .unwrap();
+    let as_f32 = builder
+        .build_bitcast(ored, f32t, "ph_f")
+        .unwrap()
+        .into_float_value();
+    let out = builder
+        .build_float_sub(as_f32, f32t.const_float(1.0), "ph_out")
+        .unwrap();
+    let next = builder.build_int_add(phase, inc, "ph_next").unwrap();
+    builder.build_store(phase_ptr, next).unwrap();
+    out
 }
 
 /// Emit a call to a two-operand f32 LLVM intrinsic (`llvm.maxnum.f32` /
@@ -2436,5 +2535,223 @@ mod tests {
         let patch = pdparse::parse_patch(&sig_clip_pd("1", " lo 1")).expect("parses");
         let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
         assert!(err.contains("not a number"), "{}", err);
+    }
+
+    // ---------------- cycle 17: standalone phasor~ <f> (D41) ----------------
+
+    /// `phasor~ <args> → dac~` (both inlets).
+    fn phasor_pd(args: &str) -> String {
+        format!(
+            "#N canvas 0 0 300 200 10;\n\
+             #X obj 23 21 phasor~{};\n\
+             #X obj 23 81 dac~;\n\
+             #X connect 0 0 1 0;\n\
+             #X connect 0 0 1 1;\n",
+            args
+        )
+    }
+
+    /// Two independent phasors summed: `phasor~ 440 + phasor~ 330 → +~ → dac~`.
+    const TEST_PHASOR2_PD: &str = "#N canvas 0 0 300 200 10;\n\
+        #X obj 23 21 phasor~ 440;\n\
+        #X obj 120 21 phasor~ 330;\n\
+        #X obj 23 51 +~;\n\
+        #X obj 23 81 dac~;\n\
+        #X connect 0 0 2 0;\n\
+        #X connect 1 0 2 1;\n\
+        #X connect 2 0 3 0;\n\
+        #X connect 2 0 3 1;\n";
+
+    /// hvcc's `__hv_phasor_k_f` (HV_SIMD_NONE) reference, computed in Rust:
+    /// phase=0; inc=(int32)((double)(float)f * (2^32/sr)); out-then-advance.
+    fn hvcc_phasor_ref(freq: f64, n: usize) -> Vec<f32> {
+        let inc = ((freq as f32) as f64 * (4294967296.0 / 48000.0)) as i32;
+        let mut phase: u32 = 0;
+        (0..n)
+            .map(|_| {
+                let out = f32::from_bits((phase >> 9) | 0x3F80_0000) - 1.0;
+                phase = phase.wrapping_add(inc as u32);
+                out
+            })
+            .collect()
+    }
+
+    /// phasor~ lowers to the bare ramp: the `ph_` bit-trick + `fsub 1.0` +
+    /// i32 advance — NO polynomial, NO `llvm.fma`/`llvm.fabs` call of its own
+    /// (distinct from osc~), and a valid module.
+    #[test]
+    fn phasor_emits_ramp_without_polynomial() {
+        let ctx = Context::create();
+        let m = build_from_text(&ctx, "ph", &phasor_pd(" 440"));
+        assert!(m.verify().is_ok(), "{:?}", m.verify().err());
+        let ir = m.print_to_string().to_string();
+        for needle in [
+            "%ph_phase = load i32",
+            "%ph_sh = lshr i32 %ph_phase, 9",
+            "%ph_or = or i32 %ph_sh, 1065353216",
+            "%ph_f = bitcast i32 %ph_or to float",
+            "%ph_out = fsub float %ph_f, 1.000000e+00",
+            "%ph_next = add i32 %ph_phase, %inc",
+        ] {
+            assert!(ir.contains(needle), "missing `{}` in:\n{}", needle, ir);
+        }
+        // No kernel call at all in the body: no fma, no fabs, no polynomial.
+        assert!(
+            !ir.contains("call float"),
+            "phasor~ must not call any kernel:\n{}",
+            ir
+        );
+        for poly in ["%x2", "%x3", "%x5", "%absf", "%s1", "%s2"] {
+            assert!(
+                !ir.contains(poly),
+                "osc~ polynomial value `{}` leaked:\n{}",
+                poly,
+                ir
+            );
+        }
+        // Fan-out to both dac~ inlets advances the ONE phase once per sample.
+        assert_eq!(ir.matches("%ph_next = add").count(), 1);
+        // And it is not osc~'s IR.
+        let osc = build_from_text(&ctx, "o", &phasor_pd(" 440").replace("phasor~", "osc~"))
+            .print_to_string()
+            .to_string();
+        assert_ne!(osc, ir);
+    }
+
+    /// Two `phasor~` nodes get two independent phase slots and two advances.
+    #[test]
+    fn two_phasors_get_two_slots() {
+        let ctx = Context::create();
+        let m = build_from_text(&ctx, "ph2", TEST_PHASOR2_PD);
+        assert!(m.verify().is_ok(), "{:?}", m.verify().err());
+        let ir = m.print_to_string().to_string();
+        assert!(ir.contains("%phase_l = alloca i32"), "{}", ir);
+        assert!(ir.contains("%phase_r = alloca i32"), "{}", ir);
+        assert_eq!(ir.matches("= fptosi double").count(), 2, "{}", ir);
+        assert_eq!(ir.matches("= add i32 %ph_phase").count(), 2, "{}", ir);
+        assert_eq!(ir.matches("fadd float %ph_out").count(), 1, "{}", ir);
+        // JIT: the sum equals the two independent hvcc ramps summed (f32 add).
+        let out = jit_render(&m, 64);
+        let a = hvcc_phasor_ref(440.0, 64);
+        let b = hvcc_phasor_ref(330.0, 64);
+        for i in 0..64 {
+            let want = a[i] + b[i];
+            assert_eq!(out[i].to_bits(), want.to_bits(), "L sample {}", i);
+            assert_eq!(out[64 + i].to_bits(), want.to_bits(), "R sample {}", i);
+        }
+    }
+
+    /// No-arg `phasor~` is hvcc's default frequency 0 → inc 0 → DC 0.0.
+    #[test]
+    fn phasor_no_arg_is_freq_zero() {
+        let ctx = Context::create();
+        let m = build_from_text(&ctx, "ph0", &phasor_pd(""));
+        let ir = m.print_to_string().to_string();
+        assert!(
+            ir.contains("fmul double 0.000000e+00, %two32_over_sr"),
+            "no-arg phasor~ must use freq 0:\n{}",
+            ir
+        );
+        for v in jit_render(&m, 32) {
+            assert_eq!(v.to_bits(), 0.0f32.to_bits());
+        }
+    }
+
+    /// The EMITTED code is JIT-executed and matches hvcc's `__hv_phasor_k_f`
+    /// formula BIT-EXACTLY, incl. a high frequency that wraps the uint32
+    /// phase several times inside the block.
+    #[test]
+    fn phasor_jit_bit_exact_vs_hvcc_formula() {
+        for freq in [440.0, 1.0, 220.0, 7919.0, 0.5] {
+            let ctx = Context::create();
+            let m = build_from_text(&ctx, "phj", &phasor_pd(&format!(" {}", freq)));
+            let out = jit_render(&m, 64);
+            let want = hvcc_phasor_ref(freq, 64);
+            for i in 0..64 {
+                assert_eq!(
+                    out[i].to_bits(),
+                    want[i].to_bits(),
+                    "{} Hz L sample {}",
+                    freq,
+                    i
+                );
+                assert_eq!(
+                    out[64 + i].to_bits(),
+                    want[i].to_bits(),
+                    "{} Hz R sample {}",
+                    freq,
+                    i
+                );
+            }
+            // First sample is exactly 0 (phase zeroed, output before advance).
+            assert_eq!(out[0].to_bits(), 0.0f32.to_bits());
+        }
+    }
+
+    /// Out-of-scope phasor~ inputs are honest hard errors (C6): a signal into
+    /// inlet 0 (signal-rate `__phasor~f`), anything into inlet 1 (phase reset),
+    /// and a non-numeric frequency arg.
+    #[test]
+    fn phasor_out_of_scope_is_error() {
+        let ctx = Context::create();
+        let sig_in0 = "#N canvas 0 0 300 200 10;\n\
+                       #X obj 23 21 osc~ 2;\n\
+                       #X obj 23 51 phasor~ 440;\n\
+                       #X obj 23 81 dac~;\n\
+                       #X connect 0 0 1 0;\n\
+                       #X connect 1 0 2 0;\n\
+                       #X connect 1 0 2 1;\n";
+        let patch = pdparse::parse_patch(sig_in0).expect("parses");
+        let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
+        assert!(
+            err.contains("inlet 0 (frequency)") && err.contains("__phasor~f"),
+            "{}",
+            err
+        );
+        let reset_in1 = "#N canvas 0 0 300 200 10;\n\
+                         #X obj 120 21 sig~ 0.25;\n\
+                         #X obj 23 51 phasor~ 440;\n\
+                         #X obj 23 81 dac~;\n\
+                         #X connect 0 0 1 1;\n\
+                         #X connect 1 0 2 0;\n\
+                         #X connect 1 0 2 1;\n";
+        let patch = pdparse::parse_patch(reset_in1).expect("parses");
+        let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
+        assert!(err.contains("inlet 1 (phase reset)"), "{}", err);
+        let patch = pdparse::parse_patch(&phasor_pd(" fast")).expect("parses");
+        let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
+        assert!(err.contains("not a number"), "{}", err);
+    }
+
+    /// C2: phasor~ IR carries ZERO fast-math flags and declares nothing new.
+    #[test]
+    fn phasor_has_no_fast_math() {
+        let ctx = Context::create();
+        for pd in [
+            phasor_pd(" 440"),
+            phasor_pd(""),
+            TEST_PHASOR2_PD.to_string(),
+        ] {
+            let ir = build_from_text(&ctx, "c2ph", &pd)
+                .print_to_string()
+                .to_string();
+            for flag in [
+                " fast ", "reassoc", "contract", "afn", "nnan", "ninf", "nsz", "arcp",
+            ] {
+                assert!(
+                    !ir.contains(flag),
+                    "C2 violation: `{}` in phasor~ IR:\n{}",
+                    flag,
+                    ir
+                );
+            }
+            for decl in ir.lines().filter(|l| l.starts_with("declare")) {
+                assert!(
+                    decl.contains("@llvm.fma.f32"),
+                    "unexpected declaration: {}",
+                    decl
+                );
+            }
+        }
     }
 }
