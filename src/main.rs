@@ -7,10 +7,10 @@
 
 use inkwell::context::Context;
 use pdlang::pdparse;
-use pdlang::slice0::{mul_chain_from_patch, routing_from_patch};
+use pdlang::slice0::{build_module_from_graph, routing_from_patch};
 use pdlang::{
-    build_module_from_patch, build_mul_module_from_text, build_scale_module, build_slice0_module,
-    emit_native_object, emit_object_for_triple, init_all_targets, probe_triple,
+    build_module_from_patch, build_scale_module, build_slice0_module, emit_native_object,
+    emit_object_for_triple, init_all_targets, probe_triple,
 };
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -33,18 +33,17 @@ fn main() -> ExitCode {
         return render_emit_patch(&args);
     }
 
-    // Cycle-10 BREADTH: `pdlang render-emit-mul <file.pd> <out.o> [out.ll]`
-    // PARSE an `osc~ → *~ <scalar> → dac~` patch, derive the osc~ freq + `*~`
-    // scalar from the parse, build `pdlang_render` from the parse
-    // (`build_mul_module_from_text`), and emit a NATIVE object. The `*~` is the
-    // first signal object added beyond the osc~/dac~ slice.
+    // Cycle-11 GRAPH WALK: `pdlang render-emit-mul <file.pd> <out.o> [out.ll]`
+    // PARSE an in-scope patch (osc~/*~/dac~, scalar OR two-signal `*~`) and lower
+    // it through the SINGLE graph-walking pass (`build_module_from_graph`), then
+    // emit a NATIVE object. One lowering path for every object this slice proves.
     if args.get(1).map(|s| s.as_str()) == Some("render-emit-mul") {
         return render_emit_mul(&args, Target::Native);
     }
 
-    // Cycle-10 BREADTH (wasm): `pdlang render-emit-mul-wasm <file.pd> <out.o> [out.ll]`
-    // The SAME `*~` module emitted to a wasm32 object via pdlang's own inkwell
-    // TargetMachine (G2/G3/D8) — only the triple/data-layout changes.
+    // Cycle-11 GRAPH WALK (wasm): `pdlang render-emit-mul-wasm <file.pd> <out.o> [out.ll]`
+    // The SAME graph-walk module emitted to a wasm32 object via pdlang's own
+    // inkwell TargetMachine (G2/G3/D8) — only the triple/data-layout changes.
     if args.get(1).map(|s| s.as_str()) == Some("render-emit-mul-wasm") {
         return render_emit_mul(&args, Target::Wasm);
     }
@@ -381,12 +380,12 @@ enum Target {
 }
 
 /// `pdlang render-emit-mul[-wasm] <file.pd> <out.o> [out.ll]`
-/// PARSE an `osc~ → *~ <scalar> → dac~` patch, dump the parsed graph + the
-/// resolved chain (osc~ freq + `*~` scalar, derived FROM THE PARSE), build the
-/// `pdlang_render` module from it (`build_mul_module_from_text`), verify it, and
-/// emit a native OR wasm32 object. Cycle-10 breadth: the first signal object
-/// beyond the osc~/dac~ slice. Both targets use the SAME module (one IR, many
-/// targets, G2); only the triple/data-layout changes for wasm.
+/// PARSE an in-scope patch (osc~/*~/dac~, scalar OR two-signal `*~`), dump the
+/// parsed graph, lower it through the SINGLE graph-walking pass
+/// (`build_module_from_graph`), verify it, and emit a native OR wasm32 object.
+/// Cycle 11 drives both the scalar and two-signal `*~` forms from this one path
+/// (the cycle-10 chain builders are gone). Both targets use the SAME module (one
+/// IR, many targets, G2); only the triple/data-layout changes for wasm.
 fn render_emit_mul(args: &[String], target: Target) -> ExitCode {
     let pd = match args.get(2) {
         Some(p) => p.clone(),
@@ -420,26 +419,21 @@ fn render_emit_mul(args: &[String], target: Target) -> ExitCode {
     println!("== parsed {} ==", pd);
     print!("{}", pdparse::dump(&patch));
 
-    match mul_chain_from_patch(&patch) {
-        Ok(chain) => println!(
-            "== derived from parse: osc~ = {} Hz, *~ scalar = {} ==",
-            chain.osc_freq, chain.mul_scalar
-        ),
-        Err(e) => {
-            eprintln!("MUL CHAIN RESOLVE FAILED: {}", e);
-            return ExitCode::from(15);
-        }
-    }
-
     init_all_targets();
     let ctx = Context::create();
-    let module = build_mul_module_from_text(&ctx, "pdlang_mul", &text);
+    let module = match build_module_from_graph(&ctx, "pdlang_graph", &patch) {
+        Ok(m) => m,
+        Err(e) => {
+            eprintln!("GRAPH LOWERING FAILED: {}", e);
+            return ExitCode::from(15);
+        }
+    };
 
     if let Err(e) = module.verify() {
-        eprintln!("MUL MODULE VERIFY FAILED:\n{}", e.to_string());
+        eprintln!("MODULE VERIFY FAILED:\n{}", e.to_string());
         return ExitCode::from(10);
     }
-    println!("== mul module verified OK ==");
+    println!("== graph-walk module verified OK ==");
 
     let emit = match target {
         Target::Native => emit_native_object(&module, &obj),
@@ -464,7 +458,7 @@ fn render_emit_mul(args: &[String], target: Target) -> ExitCode {
     }
 
     let ll = module.print_to_string().to_string();
-    println!("== pdlang_render .ll (osc~ → *~ → dac~, built FROM THE PARSE) ==");
+    println!("== pdlang_render .ll (graph-walk lowering, built FROM THE PARSE) ==");
     print!("{}", ll);
     if let Some(llpath) = args.get(4) {
         if let Err(e) = std::fs::write(llpath, &ll) {
