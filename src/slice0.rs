@@ -255,126 +255,204 @@ pub fn build_module_from_patch<'ctx>(
 }
 
 // ===========================================================================
-// Cycle 10 (Phase 3 BREADTH) — the FIRST signal object beyond the osc~/dac~
-// slice: `*~` (signal multiply). This is a SEPARATE lowering path from the
-// osc~→dac~ one above; the osc~/dac~ codegen (`build_module_from_patch`) is
-// untouched, so `test-osc.pd` stays byte-identical (C2). `*~` reuses the EXISTING
-// osc~ kernel (`osc_sample`, byte-identical phasor+poly math) and the EXISTING
-// plain `build_float_mul` (0 fast-math, the same multiply the osc~ kernel and
-// `scale` already use) — NO new DSP kernel is invented.
+// Cycle 11 (Phase 3 CONSOLIDATION) — ONE graph-walking lowering pass.
+//
+// Cycle 10 added the first breadth object `*~` as a SECOND standalone builder
+// parallel to the osc~/dac~ builder, each walking a FIXED chain. Cycle 11 pays
+// that debt down: `build_module_from_graph` lowers whatever the parse gives —
+// node by node, inlet by inlet from the parsed edges — so `osc~`, `*~` and
+// `dac~` are driven from ONE path (the fixed per-chain `build_mul_module_*`
+// builders are DELETED). The two-signal `*~` form (`osc~ * osc~`, a hard error
+// in cycle 10) now works as a natural consequence of the graph walk.
+//
+// It reuses the EXISTING kernels only: `osc_sample` (byte-identical phasor+poly
+// math, two true FMAs) and the plain `build_float_mul` (0 fast-math, C2). NO new
+// DSP kernel is invented; NO fast-math flags. The osc~/dac~ `build_module_from_patch`
+// above is unchanged and stays the byte-identity anchor for `test-osc.pd`; the
+// graph walk reproduces its emission order exactly for that shape, so its IR
+// stays byte-identical (verified by `graph_walk_matches_handbuilt_osc_dac`).
 // ===========================================================================
 
-/// A resolved `osc~ → *~ scalar → dac~` chain, derived entirely from a parse.
-/// `osc_freq` is the oscillator's frequency arg; `mul_scalar` is the `*~`
-/// creation-arg (the scalar factor, e.g. `*~ 0.5`). This is the Phase-3 breadth
-/// shape: one oscillator through one scalar signal-multiply into a (mono-source)
-/// `dac~`. The resolver follows the parsed edges — it does not read literals
-/// (C6): the two numbers come from `patch`.
-#[derive(Debug, Clone, PartialEq)]
-pub struct MulChain {
-    pub osc_freq: f64,
-    pub mul_scalar: f64,
+/// One `osc~` instance resolved from the parse: its node index, its frequency
+/// arg, the phase-accumulator stack slot allocated for it, and its phase
+/// increment. Allocated once per `osc~` node in the entry block (a stateful
+/// oscillator needs its own phase across samples), then sampled in the loop.
+struct OscInstance<'ctx> {
+    node_index: usize,
+    phase_ptr: PointerValue<'ctx>,
+    inc: IntValue<'ctx>,
 }
 
-/// Resolve an `osc~ → *~ <scalar> → dac~` chain from a parsed patch.
+/// A signal expression the graph walk lowers per sample: the value feeding one
+/// `dac~` inlet (or one `*~` inlet), resolved from the parsed edges. Each node
+/// carries its **source node index** so evaluation can be MEMOISED per node:
+/// a node produces ONE value per sample, shared by every outgoing edge (correct
+/// Pd dataflow — a fan-out is one computation, not one per consumer). Getting
+/// this wrong double-advances a shared `osc~`'s phase. Evaluated in the inner
+/// loop by `eval_node`.
+enum Signal {
+    /// The output of an `osc~` node: `(source node index, OscInstance index)`.
+    Osc(usize, usize),
+    /// A `*~` node: `(source node index, left signal, right operand)`. Left is
+    /// always a signal; right is a scalar creation-arg or a second signal.
+    Mul(usize, Box<Signal>, MulRight),
+}
+
+impl Signal {
+    /// The parsed node index this signal is the output of (the memoisation key).
+    fn node_index(&self) -> usize {
+        match self {
+            Signal::Osc(ni, _) => *ni,
+            Signal::Mul(ni, _, _) => *ni,
+        }
+    }
+}
+
+/// The right operand of a `*~`: a scalar creation-arg, or a second signal.
+enum MulRight {
+    Scalar(f64),
+    Signal(Box<Signal>),
+}
+
+/// Resolve the `Signal` feeding `(dst_node, dst_inlet)` by walking the parsed
+/// edges back to the driving node. Each `osc~` encountered is interned into
+/// `oscs_order` (node index, freq) in first-encounter order so the entry-block
+/// pre-pass can allocate one phase slot per oscillator in that order. Honesty
+/// discipline (C6): every unresolved/surprising endpoint is a hard error, never
+/// a silent default — scoped to the three proven objects (osc~/*~/dac~).
+fn resolve_signal(
+    patch: &Patch,
+    dst_node: usize,
+    dst_inlet: usize,
+    oscs_order: &mut Vec<(usize, f64)>,
+) -> Result<Signal, String> {
+    let edge = patch
+        .edges
+        .iter()
+        .find(|e| e.dst_node == dst_node && e.dst_inlet == dst_inlet)
+        .ok_or_else(|| format!("no connection into node {} inlet {}", dst_node, dst_inlet))?;
+    let src = patch
+        .node(edge.src_node)
+        .ok_or_else(|| format!("edge src node {} not found", edge.src_node))?;
+    match src.name.as_str() {
+        "osc~" => {
+            let freq = src
+                .args
+                .first()
+                .and_then(|a| a.as_num())
+                .ok_or_else(|| format!("osc~ (node {}) has no numeric freq arg", src.index))?;
+            // Intern this oscillator in first-encounter order (so phase slots
+            // are allocated L-first, matching the hand-built osc~/dac~ order).
+            let idx = match oscs_order.iter().position(|(ni, _)| *ni == src.index) {
+                Some(i) => i,
+                None => {
+                    oscs_order.push((src.index, freq));
+                    oscs_order.len() - 1
+                }
+            };
+            Ok(Signal::Osc(src.index, idx))
+        }
+        "*~" => {
+            // Left (signal) inlet 0 — always a signal; recurse.
+            let left = resolve_signal(patch, src.index, 0, oscs_order)?;
+            // Right operand: a scalar creation-arg if present, else a second
+            // signal on inlet 1 (the two-signal form cycle 10 could not express).
+            let right = match src.args.first().and_then(|a| a.as_num()) {
+                Some(scalar) => MulRight::Scalar(scalar),
+                None => {
+                    let sig = resolve_signal(patch, src.index, 1, oscs_order).map_err(|e| {
+                        format!(
+                            "*~ (node {}) has no scalar arg and no signal on inlet 1: {}",
+                            src.index, e
+                        )
+                    })?;
+                    MulRight::Signal(Box::new(sig))
+                }
+            };
+            Ok(Signal::Mul(src.index, Box::new(left), right))
+        }
+        other => Err(format!(
+            "node {} inlet {} is driven by `{}`, expected osc~/*~ (osc~/*~/dac~ scope)",
+            dst_node, dst_inlet, other
+        )),
+    }
+}
+
+/// Evaluate a resolved `Signal` to an f32 value inside the inner loop, MEMOISED
+/// by source node index (`cache`): a node is lowered exactly ONCE per sample and
+/// its value reused by every consumer — so a shared `osc~` advances its phase
+/// once, and a shared `*~` multiplies once (correct Pd dataflow). Reuses ONLY
+/// the existing kernels: `osc_sample` for `osc~`, plain `build_float_mul` for
+/// `*~` (0 fast-math, C2). Pure codegen — no new kernel.
+#[allow(clippy::too_many_arguments)]
+fn eval_node<'ctx>(
+    sig: &Signal,
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    fma_fn: inkwell::values::FunctionValue<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    oscs: &[OscInstance<'ctx>],
+    cache: &mut std::collections::HashMap<usize, FloatValue<'ctx>>,
+) -> FloatValue<'ctx> {
+    // One value per node per sample: if this node was already lowered this
+    // sample, reuse it (do NOT re-advance an osc~ / re-multiply a *~).
+    if let Some(v) = cache.get(&sig.node_index()) {
+        return *v;
+    }
+    let val = match sig {
+        Signal::Osc(_, i) => {
+            let o = &oscs[*i];
+            osc_sample(module, builder, fma_fn, f32t, i32t, o.phase_ptr, o.inc)
+        }
+        Signal::Mul(_, left, right) => {
+            let l = eval_node(left, module, builder, fma_fn, f32t, i32t, oscs, cache);
+            match right {
+                MulRight::Scalar(s) => {
+                    let scalar = f32t.const_float(*s);
+                    builder.build_float_mul(l, scalar, "mul").unwrap()
+                }
+                MulRight::Signal(rs) => {
+                    let r = eval_node(rs, module, builder, fma_fn, f32t, i32t, oscs, cache);
+                    builder.build_float_mul(l, r, "mul").unwrap()
+                }
+            }
+        }
+    };
+    cache.insert(sig.node_index(), val);
+    val
+}
+
+/// Build the `pdlang_render` module for an arbitrary (in-scope) patch by WALKING
+/// THE PARSED GRAPH — the single lowering pass that replaces the two cycle-10
+/// chain builders. It finds the `dac~`, resolves the `Signal` feeding each of
+/// its inlets (0 = L, 1 = R) from the parsed edges, allocates one phase slot per
+/// `osc~` in first-encounter order, and in the inner loop evaluates each inlet's
+/// signal and stores it. Scope: `osc~`/`*~`/`dac~` (both scalar and two-signal
+/// `*~`); any other object or missing endpoint is a hard error (C6). Reuses the
+/// existing `osc_sample` + plain `build_float_mul` — no new kernel, 0 fast-math.
 ///
-/// Walks the edges: find the `dac~`, find the `*~` object feeding any dac~
-/// inlet, confirm that `*~` is fed by an `osc~`, and read the osc~'s numeric
-/// frequency arg and the `*~`'s numeric scalar creation-arg. Scoped to the
-/// cycle-10 breadth shape (a scalar-form `*~`, i.e. the `*~ 0.5` arg form a real
-/// hvcc vector uses); a `*~` with no numeric creation arg (the two-signal-inlet
-/// form) is a hard error here rather than a silent guess — that form is a later
-/// step. Any missing/surprising endpoint is a hard error, never a silent default
-/// (matches `routing_from_patch`'s honesty discipline).
-pub fn mul_chain_from_patch(patch: &Patch) -> Result<MulChain, String> {
+/// Output geometry matches the osc~/dac~ slice: stereo, block-major,
+/// `[bs L][bs R]` within each block (see the module header + `render_driver.c`).
+pub fn build_module_from_graph<'ctx>(
+    ctx: &'ctx Context,
+    name: &str,
+    patch: &Patch,
+) -> Result<Module<'ctx>, String> {
+    // Resolve the two dac~ inlets to signal trees, interning oscillators in
+    // first-encounter order (L inlet first, then R) so phase-slot allocation
+    // order matches the hand-built osc~/dac~ builder for test-osc.pd.
     let dac = patch
         .nodes
         .iter()
         .find(|n| n.name == "dac~")
         .ok_or_else(|| "patch has no dac~ node".to_string())?;
+    let dac_index = dac.index;
 
-    // The object feeding dac~ (any inlet). For this shape it must be a `*~`.
-    let into_dac = patch
-        .edges
-        .iter()
-        .find(|e| e.dst_node == dac.index)
-        .ok_or_else(|| "no connection into dac~".to_string())?;
-    let mul = patch
-        .node(into_dac.src_node)
-        .ok_or_else(|| format!("edge src node {} not found", into_dac.src_node))?;
-    if mul.name != "*~" {
-        return Err(format!(
-            "dac~ is driven by `{}`, expected `*~` (cycle-10 breadth scope)",
-            mul.name
-        ));
-    }
-    let mul_scalar = mul.args.first().and_then(|a| a.as_num()).ok_or_else(|| {
-        format!(
-            "*~ (node {}) has no numeric scalar creation arg (two-signal-inlet \
-                 form is out of cycle-10 scope)",
-            mul.index
-        )
-    })?;
+    let mut oscs_order: Vec<(usize, f64)> = Vec::new();
+    let sig_l = resolve_signal(patch, dac_index, 0, &mut oscs_order)?;
+    let sig_r = resolve_signal(patch, dac_index, 1, &mut oscs_order)?;
 
-    // The signal feeding the `*~`'s left (signal) inlet 0 must be an `osc~`.
-    let into_mul = patch
-        .edges
-        .iter()
-        .find(|e| e.dst_node == mul.index && e.dst_inlet == 0)
-        .ok_or_else(|| format!("no connection into *~ (node {}) signal inlet 0", mul.index))?;
-    let osc = patch
-        .node(into_mul.src_node)
-        .ok_or_else(|| format!("edge src node {} not found", into_mul.src_node))?;
-    if osc.name != "osc~" {
-        return Err(format!(
-            "*~ inlet 0 is driven by `{}`, expected `osc~` (cycle-10 breadth scope)",
-            osc.name
-        ));
-    }
-    let osc_freq = osc
-        .args
-        .first()
-        .and_then(|a| a.as_num())
-        .ok_or_else(|| format!("osc~ (node {}) has no numeric freq arg", osc.index))?;
-
-    Ok(MulChain {
-        osc_freq,
-        mul_scalar,
-    })
-}
-
-/// Build the `pdlang_render` module for an `osc~ → *~ <scalar> → dac~` patch by
-/// PARSING `text` and deriving the osc~ frequency and `*~` scalar from the parse
-/// (`mul_chain_from_patch`), then delegating to `build_mul_module_from_chain`.
-/// Panics on a parse/resolve error — callers pass the known-good breadth patch
-/// (the gate / CLI validate real input before this).
-pub fn build_mul_module_from_text<'ctx>(
-    ctx: &'ctx Context,
-    name: &str,
-    text: &str,
-) -> Module<'ctx> {
-    let patch =
-        pdparse::parse_patch(text).unwrap_or_else(|e| panic!("mul patch failed to parse: {}", e));
-    let chain = mul_chain_from_patch(&patch).unwrap_or_else(|e| panic!("mul chain resolve: {}", e));
-    build_mul_module_from_chain(ctx, name, chain.osc_freq, chain.mul_scalar)
-}
-
-/// Build the `pdlang_render` module for a stereo-out `osc~(freq) → *~ scalar →
-/// dac~` graph. The oscillator is the EXISTING `osc_sample` kernel (byte-identical
-/// phasor+poly math, two true FMAs, 0 fast-math); the `*~` is lowered as the
-/// EXISTING plain `build_float_mul` of the osc~ sample by the scalar constant —
-/// no fast-math flags (C2), no new kernel. Both dac~ inlets receive the SAME
-/// multiplied signal (the hand-written breadth patch wires `*~` to dac~ inlets 0
-/// and 1), so L and R are identical — matching hvcc's render of the same patch.
-///
-/// Output geometry is identical to the osc~/dac~ slice: stereo, block-major,
-/// `[bs L][bs R]` within each block (see the module header + `render_driver.c`).
-pub fn build_mul_module_from_chain<'ctx>(
-    ctx: &'ctx Context,
-    name: &str,
-    osc_freq: f64,
-    mul_scalar: f64,
-) -> Module<'ctx> {
     let module = ctx.create_module(name);
     let builder = ctx.create_builder();
 
@@ -385,7 +463,7 @@ pub fn build_mul_module_from_chain<'ctx>(
     let f32ptr = f32t.ptr_type(AddressSpace::default());
     let voidt = ctx.void_type();
 
-    // llvm.fma.f32 — same true FMA the osc~ kernel uses (SLICE0-OSC-NOTES §2).
+    // llvm.fma.f32 — the same true FMA the osc~ kernel uses (SLICE0-OSC-NOTES §2).
     let fma_ty = f32t.fn_type(&[f32t.into(), f32t.into(), f32t.into()], false);
     let fma_fn = module.add_function("llvm.fma.f32", fma_ty, None);
 
@@ -404,16 +482,44 @@ pub fn build_mul_module_from_chain<'ctx>(
     let bs = func.get_nth_param(2).unwrap().into_int_value();
     let nblk = func.get_nth_param(3).unwrap().into_int_value();
 
-    // phase increment for the single oscillator (freq FROM THE PARSE).
+    // --- phase increments: one per oscillator, in first-encounter order ------
+    // (Computed up front, exactly as the hand-built osc~/dac~ builder does, so
+    // the SSA naming sequence is identical for test-osc.pd → byte-identical IR.)
     let two32 = f64t.const_float(4294967296.0);
-    let inc = freq_to_inc(&builder, f64t, i32t, sr, two32, osc_freq);
+    let incs: Vec<IntValue> = oscs_order
+        .iter()
+        .map(|(_, freq)| freq_to_inc(&builder, f64t, i32t, sr, two32, *freq))
+        .collect();
 
-    // the `*~` scalar factor, as an f32 constant (FROM THE PARSE).
-    let scalar = f32t.const_float(mul_scalar);
+    // --- one phase accumulator (uint32) per oscillator -----------------------
+    // The first two slots keep the historical names phase_l / phase_r so the
+    // two-oscillator osc~/dac~ shape stays byte-identical; a third+ oscillator
+    // (not reachable in the osc~/*~/dac~ scope today) would get phaseN.
+    let phase_name = |i: usize| -> String {
+        match i {
+            0 => "phase_l".to_string(),
+            1 => "phase_r".to_string(),
+            n => format!("phase{}", n),
+        }
+    };
+    let phase_ptrs: Vec<PointerValue> = (0..oscs_order.len())
+        .map(|i| builder.build_alloca(i32t, &phase_name(i)).unwrap())
+        .collect();
+    for p in &phase_ptrs {
+        builder.build_store(*p, i32t.const_zero()).unwrap();
+    }
 
-    // one phase accumulator (single osc~).
-    let phase = builder.build_alloca(i32t, "phase").unwrap();
-    builder.build_store(phase, i32t.const_zero()).unwrap();
+    let oscs: Vec<OscInstance> = oscs_order
+        .iter()
+        .enumerate()
+        .map(|(i, (node_index, _))| OscInstance {
+            node_index: *node_index,
+            phase_ptr: phase_ptrs[i],
+            inc: incs[i],
+        })
+        .collect();
+    // node_index is retained for provenance/debuggability of the instance table.
+    debug_assert!(oscs.iter().all(|o| patch.node(o.node_index).is_some()));
 
     let bs64 = builder.build_int_z_extend(bs, i64t, "bs64").unwrap();
     let nblk64 = builder.build_int_z_extend(nblk, i64t, "nblk64").unwrap();
@@ -463,16 +569,25 @@ pub fn build_mul_module_from_chain<'ctx>(
     builder.build_conditional_branch(i_lt, ibody, iend).unwrap();
 
     builder.position_at_end(ibody);
-    // osc~ sample (EXISTING kernel), then `*~`: multiply by the scalar via the
-    // EXISTING plain float mul (0 fast-math, C2). The same multiplied value is
-    // written to both dac~ inlets (L and R), as the patch wires it.
-    let osc = osc_sample(&module, &builder, fma_fn, f32t, i32t, phase, inc);
-    let prod = builder.build_float_mul(osc, scalar, "mul").unwrap();
+    // One fresh value-cache per sample: every node is lowered at most once this
+    // sample and its value shared by all consumers (an osc~ advances its phase
+    // once; a *~ feeding both dac~ inlets multiplies once). L then R, matching
+    // the hand-built osc~/dac~ emission order for byte-identity on test-osc.pd.
+    let mut cache: std::collections::HashMap<usize, FloatValue> = std::collections::HashMap::new();
+    // L sample: evaluate the signal feeding dac~ inlet 0, store at idx_l.
+    let sample_l = eval_node(
+        &sig_l, &module, &builder, fma_fn, f32t, i32t, &oscs, &mut cache,
+    );
     let idx_l = builder.build_int_add(block_base, i_cur, "idx_l").unwrap();
-    store_at(&builder, f32t, out, idx_l, prod);
+    store_at(&builder, f32t, out, idx_l, sample_l);
+    // R sample: evaluate the signal feeding dac~ inlet 1 (reusing any node
+    // already lowered for L this sample), store at idx_r.
+    let sample_r = eval_node(
+        &sig_r, &module, &builder, fma_fn, f32t, i32t, &oscs, &mut cache,
+    );
     let idx_r0 = builder.build_int_add(block_base, bs64, "idx_r0").unwrap();
     let idx_r = builder.build_int_add(idx_r0, i_cur, "idx_r").unwrap();
-    store_at(&builder, f32t, out, idx_r, prod);
+    store_at(&builder, f32t, out, idx_r, sample_r);
     builder.build_unconditional_branch(iinc).unwrap();
 
     builder.position_at_end(iinc);
@@ -495,7 +610,19 @@ pub fn build_mul_module_from_chain<'ctx>(
     builder.position_at_end(bend);
     builder.build_return(None).unwrap();
 
-    module
+    Ok(module)
+}
+
+/// Build the `pdlang_render` module for a patch given as TEXT, by parsing it and
+/// driving the single graph-walking pass (`build_module_from_graph`). Panics on a
+/// parse/resolve error — callers pass a known-good in-scope patch (the gate / CLI
+/// validate real input before this). This is the one entry the `*~` CLI
+/// subcommands use.
+pub fn build_module_from_text<'ctx>(ctx: &'ctx Context, name: &str, text: &str) -> Module<'ctx> {
+    let patch =
+        pdparse::parse_patch(text).unwrap_or_else(|e| panic!("patch failed to parse: {}", e));
+    build_module_from_graph(ctx, name, &patch)
+        .unwrap_or_else(|e| panic!("graph lowering failed: {}", e))
 }
 
 /// inc = (i32)(freq * (2^32 / sr)), computed in f64 then truncated — matches
@@ -622,11 +749,9 @@ fn store_at<'ctx>(
 mod tests {
     use super::*;
 
-    /// The cycle-10 breadth patch: a minimal hand-written `osc~ 440 → *~ 0.5 →
-    /// dac~` (both dac~ inlets fed by the `*~`). hvcc compiles the SAME patch as
-    /// the parity reference (see the fragment / evidence). The authoritative copy
-    /// is written to `$KIROCREW_SCRATCH` by the harness; embedded here so the unit
-    /// test needs no external file and the parser is exercised on the real text.
+    /// The cycle-10 scalar-`*~` patch: `osc~ 440 → *~ 0.5 → dac~` (both dac~
+    /// inlets fed by the `*~`). hvcc compiles the SAME patch as the parity
+    /// reference. Now lowered through the single graph-walking pass.
     const TEST_MUL_PD: &str = "#N canvas 0 0 300 200 10;\n\
         #X obj 23 21 osc~ 440;\n\
         #X obj 23 51 *~ 0.5;\n\
@@ -635,12 +760,50 @@ mod tests {
         #X connect 1 0 2 0;\n\
         #X connect 1 0 2 1;\n";
 
-    /// `*~` is recognised by the parser as a lowerable `NodeKind::Object` with
-    /// its scalar creation arg — not a placeholder — and the chain resolver
-    /// derives both the osc~ freq and the `*~` scalar FROM THE PARSE (C6: the two
-    /// numbers come from the patch, not literals).
+    /// The NEW cycle-11 two-signal `*~` patch: `osc~ 440 → *~ ← osc~ 110`, the
+    /// product to both dac~ inlets. The `*~` has NO creation arg — both its
+    /// inlets are signals. This is the form cycle 10 rejected as a hard error;
+    /// the graph walk expresses it naturally. hvcc compiles the same patch.
+    const TEST_MUL2_PD: &str = "#N canvas 0 0 300 200 10;\n\
+        #X obj 23 21 osc~ 440;\n\
+        #X obj 120 21 osc~ 110;\n\
+        #X obj 23 51 *~;\n\
+        #X obj 23 81 dac~;\n\
+        #X connect 0 0 2 0;\n\
+        #X connect 1 0 2 1;\n\
+        #X connect 2 0 3 0;\n\
+        #X connect 2 0 3 1;\n";
+
+    fn build_from_text<'c>(ctx: &'c Context, name: &str, text: &str) -> Module<'c> {
+        let patch = pdparse::parse_patch(text).expect("patch must parse");
+        build_module_from_graph(ctx, name, &patch).expect("graph must lower")
+    }
+
+    /// The graph walk reproduces the hand-built osc~/dac~ builder's IR
+    /// BYTE-IDENTICAL for `test-osc.pd` — the consolidation does not perturb the
+    /// proven osc~/dac~ path (C2). This is the byte-identity anchor: the single
+    /// pass and the legacy `build_module_from_patch(440, 880)` must agree exactly.
     #[test]
-    fn mul_chain_resolves_from_parse() {
+    fn graph_walk_matches_handbuilt_osc_dac() {
+        let ctx = Context::create();
+        let walked = build_from_text(&ctx, "m", TEST_OSC_PD)
+            .print_to_string()
+            .to_string();
+        let handbuilt = build_module_from_patch(&ctx, "m", 440.0, 880.0)
+            .print_to_string()
+            .to_string();
+        assert_eq!(
+            walked, handbuilt,
+            "graph-walk IR for test-osc.pd must be byte-identical to the hand-built 440/880 IR"
+        );
+    }
+
+    /// `*~` is recognised by the parser as a lowerable `NodeKind::Object` with
+    /// its scalar creation arg, and the graph walk lowers the scalar-`*~` chain
+    /// from the parse (C6: the numbers come from the patch, not literals).
+    #[test]
+    fn scalar_mul_lowers_from_parse() {
+        let ctx = Context::create();
         let patch = pdparse::parse_patch(TEST_MUL_PD).expect("mul patch must parse");
         // the `*~` node is a lowerable Object carrying its scalar arg.
         let mul = patch
@@ -658,21 +821,11 @@ mod tests {
             vec![pdparse::Arg::Num(0.5)],
             "*~ carries its scalar"
         );
-
-        let chain = mul_chain_from_patch(&patch).expect("chain must resolve");
-        assert_eq!(chain.osc_freq, 440.0);
-        assert_eq!(chain.mul_scalar, 0.5);
-    }
-
-    /// The `*~` module builds valid LLVM IR (verifier-clean) and defines the
-    /// `pdlang_render` entry the shims call (void(float*, double, i32, i32)).
-    #[test]
-    fn mul_module_verifies_and_defines_render() {
-        let ctx = Context::create();
-        let module = build_mul_module_from_text(&ctx, "test_mul", TEST_MUL_PD);
+        // it lowers through the single pass to valid IR with pdlang_render.
+        let module = build_module_from_graph(&ctx, "test_mul", &patch).expect("lowers");
         assert!(
             module.verify().is_ok(),
-            "mul module invalid IR: {:?}",
+            "scalar *~ module invalid IR: {:?}",
             module.verify().err().map(|e| e.to_string())
         );
         let f = module
@@ -681,28 +834,64 @@ mod tests {
         assert_eq!(f.count_params(), 4);
     }
 
-    /// C2: the `*~` path carries ZERO fast-math flags — the multiply is the plain
-    /// `build_float_mul`, and the osc~ kernel is the existing one (true FMA, no
-    /// fast-math). Mirrors `slice0_has_no_fast_math` for the new breadth object.
+    /// CYCLE 11 CAPABILITY: the two-signal `*~` (`osc~ * osc~`, no scalar arg) —
+    /// a hard error in cycle 10 — now lowers through the graph walk to valid IR.
+    /// Two oscillators (two phase slots) feed the two signal inlets of `*~`, and
+    /// their product reaches dac~.
     #[test]
-    fn mul_module_has_no_fast_math() {
+    fn two_signal_mul_lowers_through_graph_walk() {
         let ctx = Context::create();
-        let module = build_mul_module_from_text(&ctx, "test_mul_c2", TEST_MUL_PD);
+        let patch = pdparse::parse_patch(TEST_MUL2_PD).expect("two-signal mul must parse");
+        let module = build_module_from_graph(&ctx, "test_mul2", &patch)
+            .expect("two-signal *~ must lower through the graph walk");
+        assert!(
+            module.verify().is_ok(),
+            "two-signal *~ module invalid IR: {:?}",
+            module.verify().err().map(|e| e.to_string())
+        );
         let ir = module.print_to_string().to_string();
-        for flag in ["fast", "reassoc", "contract", "afn", "nnan", "ninf"] {
+        // two oscillators -> two phase accumulators.
+        assert!(ir.contains("%phase_l"), "first osc~ phase slot");
+        assert!(ir.contains("%phase_r"), "second osc~ phase slot");
+        // the `*~` is a plain fmul of two SIGNALS (both operands are %s2-class
+        // SSA values, not a float constant) — no scalar constant multiply.
+        assert!(
+            ir.contains("fmul float %s2"),
+            "two-signal *~ multiplies two oscillator samples (fmul of two SSA values)"
+        );
+        let f = module.get_function("pdlang_render").expect("pdlang_render");
+        assert_eq!(f.count_params(), 4);
+    }
+
+    /// C2: every path the single pass emits carries ZERO fast-math flags — the
+    /// `*~` is the plain `build_float_mul`, the osc~ kernel the existing true-FMA
+    /// one. Checked on BOTH the scalar and the two-signal forms.
+    #[test]
+    fn graph_walk_has_no_fast_math() {
+        let ctx = Context::create();
+        for (name, pd) in [("scalar", TEST_MUL_PD), ("two_signal", TEST_MUL2_PD)] {
+            let ir = build_from_text(&ctx, "c2", pd)
+                .print_to_string()
+                .to_string();
+            for flag in ["fast", "reassoc", "contract", "afn", "nnan", "ninf"] {
+                assert!(
+                    !ir.contains(flag),
+                    "C2 violation: fast-math flag `{}` in {} *~ IR",
+                    flag,
+                    name
+                );
+            }
             assert!(
-                !ir.contains(flag),
-                "C2 violation: fast-math flag `{}` in *~ IR",
-                flag
+                ir.contains("llvm.fma.f32"),
+                "osc~ must use true llvm.fma.f32 ({})",
+                name
+            );
+            assert!(
+                ir.contains("fmul float"),
+                "*~ must lower to a plain fmul ({})",
+                name
             );
         }
-        // the osc~ kernel inside the chain still uses a true FMA, and the `*~`
-        // lowers to a plain fmul (no fast-math).
-        assert!(
-            ir.contains("llvm.fma.f32"),
-            "osc~ must use true llvm.fma.f32"
-        );
-        assert!(ir.contains("fmul float"), "*~ must lower to a plain fmul");
     }
 
     /// The scalar is LIVE in codegen (C6 negative control): changing the `*~`
@@ -711,10 +900,11 @@ mod tests {
     #[test]
     fn mul_scalar_is_live_in_codegen() {
         let ctx = Context::create();
-        let half = build_mul_module_from_chain(&ctx, "m", 440.0, 0.5)
+        let half = build_from_text(&ctx, "m", TEST_MUL_PD)
             .print_to_string()
             .to_string();
-        let quarter = build_mul_module_from_chain(&ctx, "m", 440.0, 0.25)
+        let quarter_pd = TEST_MUL_PD.replace("*~ 0.5", "*~ 0.25");
+        let quarter = build_from_text(&ctx, "m", &quarter_pd)
             .print_to_string()
             .to_string();
         assert_ne!(
@@ -723,27 +913,52 @@ mod tests {
         );
     }
 
-    /// A `*~` with no numeric scalar arg (the two-signal-inlet form) is an honest
-    /// hard error in cycle-10 scope, never a silent guess (C6).
+    /// The two-signal and scalar forms produce DIFFERENT IR — the graph walk
+    /// genuinely expresses two signal inlets, not a scalar in disguise (the exact
+    /// failure mode Task 11.1 warns against).
     #[test]
-    fn mul_two_signal_form_is_out_of_scope_error() {
+    fn two_signal_differs_from_scalar() {
+        let ctx = Context::create();
+        let scalar = build_from_text(&ctx, "m", TEST_MUL_PD)
+            .print_to_string()
+            .to_string();
+        let two_signal = build_from_text(&ctx, "m", TEST_MUL2_PD)
+            .print_to_string()
+            .to_string();
+        assert_ne!(
+            scalar, two_signal,
+            "two-signal *~ must differ from scalar *~ (a second oscillator + fmul of two signals)"
+        );
+    }
+
+    /// A `*~` with no scalar arg AND no signal on inlet 1 is an honest hard
+    /// error, never a silent guess (C6).
+    #[test]
+    fn mul_with_no_second_operand_is_error() {
         // osc~ 440 -> *~ (no arg), second inlet left unfed.
         let pd = "#N canvas 0 0 300 200 10;\n\
             #X obj 23 21 osc~ 440;\n\
             #X obj 23 51 *~;\n\
             #X obj 23 81 dac~;\n\
             #X connect 0 0 1 0;\n\
-            #X connect 1 0 2 0;\n";
+            #X connect 1 0 2 0;\n\
+            #X connect 1 0 2 1;\n";
+        let ctx = Context::create();
         let patch = pdparse::parse_patch(pd).expect("parses");
-        let err = mul_chain_from_patch(&patch).unwrap_err();
-        assert!(err.contains("no numeric scalar"), "{}", err);
+        let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
+        assert!(
+            err.contains("no signal on inlet 1") || err.contains("no connection into"),
+            "{}",
+            err
+        );
     }
 
-    /// Regression anchor (C2): the osc~/dac~ `test-osc.pd` path is UNTOUCHED by
-    /// the `*~` addition, so its emitted IR stays byte-identical to the hand-built
-    /// 440/880 graph — exactly as before cycle 10.
+    /// Regression anchor (C2): the osc~/dac~ `test-osc.pd` path through the
+    /// unified pass stays byte-identical to the hand-built 440/880 graph — the
+    /// consolidation does not perturb the proven path. (Kept from cycle 10 under
+    /// the new entry name.)
     #[test]
-    fn test_osc_ir_unchanged_by_mul_addition() {
+    fn test_osc_ir_unchanged_by_consolidation() {
         let ctx = Context::create();
         let parsed = build_slice0_module(&ctx, "m").print_to_string().to_string();
         let direct = build_module_from_patch(&ctx, "m", 440.0, 880.0)

@@ -25,8 +25,7 @@ use std::path::Path;
 pub mod pdparse;
 pub mod slice0;
 pub use slice0::{
-    build_module_from_patch, build_mul_module_from_chain, build_mul_module_from_text,
-    build_slice0_module, mul_chain_from_patch,
+    build_module_from_graph, build_module_from_patch, build_module_from_text, build_slice0_module,
 };
 
 /// Build a module defining `float scale(float x) { return x * 0.5; }` as IR.
