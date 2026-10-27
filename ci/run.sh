@@ -6,6 +6,8 @@
 #
 #   ci/run.sh quick   # fmt (if available) + clippy (if available) + cargo test
 #   ci/run.sh full    # quick, THEN per-target SNR-cluster parity (native + wasm)
+#   ci/run.sh bench   # native cycles/sample measurement (pdlang vs hvcc) — a
+#                     # NUMBER, not a pass/fail; exits non-zero only on a harness error
 #
 # Exit 0 iff the selected tier passes. Any failure exits non-zero.
 set -uo pipefail
@@ -114,8 +116,20 @@ full () {
   say "full tier: PASS (all online targets clustered with hvcc)"
 }
 
+# bench tier: MEASUREMENT (cycle 5). Not a pass/fail gate — runs the native
+# cycles/sample benchmark (pdlang vs hvcc, test-osc.pd) and prints the numbers.
+# Self-contained via harness/bench.sh (sets its own env like `full`). Exits
+# non-zero ONLY on a harness error, never on a perf verdict (there is none — C6).
+bench () {
+  say "bench tier: native cycles/sample (pdlang vs hvcc) — MEASUREMENT, not a claim"
+  "$HARNESS/bench.sh" "${BENCH_WARMUP:-50}" "${BENCH_REPS:-200}" \
+    || fail "benchmark harness error"
+  say "bench tier: done (raw baseline numbers above — no perf claim, C6)"
+}
+
 case "${1:-}" in
   quick) quick ;;
   full)  full ;;
-  *) echo "usage: ci/run.sh {quick|full}" >&2; exit 2 ;;
+  bench) bench ;;
+  *) echo "usage: ci/run.sh {quick|full|bench}" >&2; exit 2 ;;
 esac
