@@ -295,7 +295,12 @@ enum Signal {
     Osc(usize, usize),
     /// A `*~` node: `(source node index, left signal, right operand)`. Left is
     /// always a signal; right is a scalar creation-arg or a second signal.
-    Mul(usize, Box<Signal>, MulRight),
+    Mul(usize, Box<Signal>, BinRight),
+    /// A `+~` node — the sibling binop of `*~`. `(source node index, left
+    /// signal, right operand)`. Same shape as `Mul`: left is always a signal,
+    /// right is a scalar creation-arg (`+~ <k>`) or a second signal (two-signal
+    /// `+~`). Lowered to a plain `fadd` (0 fast-math, C2), not a new kernel.
+    Add(usize, Box<Signal>, BinRight),
 }
 
 impl Signal {
@@ -304,12 +309,15 @@ impl Signal {
         match self {
             Signal::Osc(ni, _) => *ni,
             Signal::Mul(ni, _, _) => *ni,
+            Signal::Add(ni, _, _) => *ni,
         }
     }
 }
 
-/// The right operand of a `*~`: a scalar creation-arg, or a second signal.
-enum MulRight {
+/// The right operand of a signal binop (`*~` or `+~`): a scalar creation-arg,
+/// or a second signal. Shared by `Mul` and `Add` — both have the identical
+/// two-signal / signal×scalar shape, differing only in the LLVM op emitted.
+enum BinRight {
     Scalar(f64),
     Signal(Box<Signal>),
 }
@@ -319,7 +327,7 @@ enum MulRight {
 /// `oscs_order` (node index, freq) in first-encounter order so the entry-block
 /// pre-pass can allocate one phase slot per oscillator in that order. Honesty
 /// discipline (C6): every unresolved/surprising endpoint is a hard error, never
-/// a silent default — scoped to the three proven objects (osc~/*~/dac~).
+/// a silent default — scoped to the proven objects (osc~/*~/+~/dac~).
 fn resolve_signal(
     patch: &Patch,
     dst_node: usize,
@@ -355,26 +363,49 @@ fn resolve_signal(
         "*~" => {
             // Left (signal) inlet 0 — always a signal; recurse.
             let left = resolve_signal(patch, src.index, 0, oscs_order)?;
-            // Right operand: a scalar creation-arg if present, else a second
-            // signal on inlet 1 (the two-signal form cycle 10 could not express).
-            let right = match src.args.first().and_then(|a| a.as_num()) {
-                Some(scalar) => MulRight::Scalar(scalar),
-                None => {
-                    let sig = resolve_signal(patch, src.index, 1, oscs_order).map_err(|e| {
-                        format!(
-                            "*~ (node {}) has no scalar arg and no signal on inlet 1: {}",
-                            src.index, e
-                        )
-                    })?;
-                    MulRight::Signal(Box::new(sig))
-                }
-            };
+            // Right operand: scalar creation-arg if present, else a second
+            // signal on inlet 1 (the two-signal form).
+            let right = resolve_binop_right(patch, src, "*~", oscs_order)?;
             Ok(Signal::Mul(src.index, Box::new(left), right))
         }
+        "+~" => {
+            // `+~` is the sibling of `*~`: identical two-signal / signal×scalar
+            // shape (left inlet 0 is a signal; right is a scalar `+~ <k>` arg or
+            // a second signal on inlet 1), lowered to a plain `fadd` in eval_node.
+            let left = resolve_signal(patch, src.index, 0, oscs_order)?;
+            let right = resolve_binop_right(patch, src, "+~", oscs_order)?;
+            Ok(Signal::Add(src.index, Box::new(left), right))
+        }
         other => Err(format!(
-            "node {} inlet {} is driven by `{}`, expected osc~/*~ (osc~/*~/dac~ scope)",
+            "node {} inlet {} is driven by `{}`, expected osc~/*~/+~ (osc~/*~/+~/dac~ scope)",
             dst_node, dst_inlet, other
         )),
+    }
+}
+
+/// Resolve the right operand of a signal binop (`*~` / `+~`) from the parse: a
+/// scalar creation-arg if the node carries one (`*~ 0.5`, `+~ 0.5`), else a
+/// second signal on inlet 1 (the two-signal form). A binop with neither is a
+/// hard error, never a silent guess (C6). `class` names the object for the
+/// error message. Shared by `*~` and `+~` — their operand resolution is
+/// identical; only the emitted LLVM op differs.
+fn resolve_binop_right(
+    patch: &Patch,
+    src: &pdparse::Node,
+    class: &str,
+    oscs_order: &mut Vec<(usize, f64)>,
+) -> Result<BinRight, String> {
+    match src.args.first().and_then(|a| a.as_num()) {
+        Some(scalar) => Ok(BinRight::Scalar(scalar)),
+        None => {
+            let sig = resolve_signal(patch, src.index, 1, oscs_order).map_err(|e| {
+                format!(
+                    "{} (node {}) has no scalar arg and no signal on inlet 1: {}",
+                    class, src.index, e
+                )
+            })?;
+            Ok(BinRight::Signal(Box::new(sig)))
+        }
     }
 }
 
@@ -383,7 +414,8 @@ fn resolve_signal(
 /// its value reused by every consumer — so a shared `osc~` advances its phase
 /// once, and a shared `*~` multiplies once (correct Pd dataflow). Reuses ONLY
 /// the existing kernels: `osc_sample` for `osc~`, plain `build_float_mul` for
-/// `*~` (0 fast-math, C2). Pure codegen — no new kernel.
+/// `*~`, plain `build_float_add` for `+~` (0 fast-math, C2). Pure codegen — no
+/// new kernel.
 #[allow(clippy::too_many_arguments)]
 fn eval_node<'ctx>(
     sig: &Signal,
@@ -408,13 +440,28 @@ fn eval_node<'ctx>(
         Signal::Mul(_, left, right) => {
             let l = eval_node(left, module, builder, fma_fn, f32t, i32t, oscs, cache);
             match right {
-                MulRight::Scalar(s) => {
+                BinRight::Scalar(s) => {
                     let scalar = f32t.const_float(*s);
                     builder.build_float_mul(l, scalar, "mul").unwrap()
                 }
-                MulRight::Signal(rs) => {
+                BinRight::Signal(rs) => {
                     let r = eval_node(rs, module, builder, fma_fn, f32t, i32t, oscs, cache);
                     builder.build_float_mul(l, r, "mul").unwrap()
+                }
+            }
+        }
+        Signal::Add(_, left, right) => {
+            // `+~`: a plain `fadd float` (0 fast-math, C2) — the sibling of the
+            // `*~` plain fmul. Two signals, or signal×scalar, exactly like `*~`.
+            let l = eval_node(left, module, builder, fma_fn, f32t, i32t, oscs, cache);
+            match right {
+                BinRight::Scalar(s) => {
+                    let scalar = f32t.const_float(*s);
+                    builder.build_float_add(l, scalar, "add").unwrap()
+                }
+                BinRight::Signal(rs) => {
+                    let r = eval_node(rs, module, builder, fma_fn, f32t, i32t, oscs, cache);
+                    builder.build_float_add(l, r, "add").unwrap()
                 }
             }
         }
@@ -428,9 +475,10 @@ fn eval_node<'ctx>(
 /// chain builders. It finds the `dac~`, resolves the `Signal` feeding each of
 /// its inlets (0 = L, 1 = R) from the parsed edges, allocates one phase slot per
 /// `osc~` in first-encounter order, and in the inner loop evaluates each inlet's
-/// signal and stores it. Scope: `osc~`/`*~`/`dac~` (both scalar and two-signal
-/// `*~`); any other object or missing endpoint is a hard error (C6). Reuses the
-/// existing `osc_sample` + plain `build_float_mul` — no new kernel, 0 fast-math.
+/// signal and stores it. Scope: `osc~`/`*~`/`+~`/`dac~` (both scalar and
+/// two-signal binops); any other object or missing endpoint is a hard error
+/// (C6). Reuses the existing `osc_sample` + plain `build_float_mul` /
+/// `build_float_add` — no new kernel, 0 fast-math.
 ///
 /// Output geometry matches the osc~/dac~ slice: stereo, block-major,
 /// `[bs L][bs R]` within each block (see the module header + `render_driver.c`).
@@ -774,6 +822,31 @@ mod tests {
         #X connect 2 0 3 0;\n\
         #X connect 2 0 3 1;\n";
 
+    /// The cycle-12 scalar-`+~` patch: `osc~ 440 → +~ 0.5 → dac~` (both dac~
+    /// inlets fed by the `+~`). The sibling of `TEST_MUL_PD`; a plain `fadd`
+    /// with a constant. hvcc compiles the SAME patch as the parity reference.
+    const TEST_ADD_PD: &str = "#N canvas 0 0 300 200 10;\n\
+        #X obj 23 21 osc~ 440;\n\
+        #X obj 23 51 +~ 0.5;\n\
+        #X obj 23 81 dac~;\n\
+        #X connect 0 0 1 0;\n\
+        #X connect 1 0 2 0;\n\
+        #X connect 1 0 2 1;\n";
+
+    /// The cycle-12 two-signal `+~` patch: `osc~ 440 → +~ ← osc~ 110`, the sum
+    /// to both dac~ inlets. The sibling of `TEST_MUL2_PD`: the `+~` has NO
+    /// creation arg — both its inlets are signals — so it lowers to a plain
+    /// `fadd` of two oscillator samples. hvcc compiles the same patch.
+    const TEST_ADD2_PD: &str = "#N canvas 0 0 300 200 10;\n\
+        #X obj 23 21 osc~ 440;\n\
+        #X obj 120 21 osc~ 110;\n\
+        #X obj 23 51 +~;\n\
+        #X obj 23 81 dac~;\n\
+        #X connect 0 0 2 0;\n\
+        #X connect 1 0 2 1;\n\
+        #X connect 2 0 3 0;\n\
+        #X connect 2 0 3 1;\n";
+
     fn build_from_text<'c>(ctx: &'c Context, name: &str, text: &str) -> Module<'c> {
         let patch = pdparse::parse_patch(text).expect("patch must parse");
         build_module_from_graph(ctx, name, &patch).expect("graph must lower")
@@ -869,14 +942,19 @@ mod tests {
     #[test]
     fn graph_walk_has_no_fast_math() {
         let ctx = Context::create();
-        for (name, pd) in [("scalar", TEST_MUL_PD), ("two_signal", TEST_MUL2_PD)] {
+        for (name, pd) in [
+            ("scalar_mul", TEST_MUL_PD),
+            ("two_signal_mul", TEST_MUL2_PD),
+            ("scalar_add", TEST_ADD_PD),
+            ("two_signal_add", TEST_ADD2_PD),
+        ] {
             let ir = build_from_text(&ctx, "c2", pd)
                 .print_to_string()
                 .to_string();
             for flag in ["fast", "reassoc", "contract", "afn", "nnan", "ninf"] {
                 assert!(
                     !ir.contains(flag),
-                    "C2 violation: fast-math flag `{}` in {} *~ IR",
+                    "C2 violation: fast-math flag `{}` in {} IR",
                     flag,
                     name
                 );
@@ -886,9 +964,16 @@ mod tests {
                 "osc~ must use true llvm.fma.f32 ({})",
                 name
             );
+            // The binop lowers to a PLAIN op: `*~` -> fmul, `+~` -> fadd.
+            let op = if name.contains("add") {
+                "fadd float"
+            } else {
+                "fmul float"
+            };
             assert!(
-                ir.contains("fmul float"),
-                "*~ must lower to a plain fmul ({})",
+                ir.contains(op),
+                "binop must lower to a plain `{}` ({})",
+                op,
                 name
             );
         }
@@ -928,6 +1013,131 @@ mod tests {
         assert_ne!(
             scalar, two_signal,
             "two-signal *~ must differ from scalar *~ (a second oscillator + fmul of two signals)"
+        );
+    }
+
+    /// CYCLE 12 CAPABILITY: `+~` is lowered through the graph walk and emits a
+    /// plain `fadd` (the sibling of `*~`'s fmul), 0 fast-math. Checked on both
+    /// the scalar `+~ 0.5` and the two-signal `osc~ + osc~` forms.
+    #[test]
+    fn add_emits_fadd_through_graph_walk() {
+        let ctx = Context::create();
+        // scalar +~ 0.5 -> `fadd float %s, 5.0e-01`
+        let scalar_ir = build_from_text(&ctx, "add_s", TEST_ADD_PD)
+            .print_to_string()
+            .to_string();
+        assert!(
+            scalar_ir.contains("fadd float"),
+            "+~ must lower to a plain fadd"
+        );
+        assert!(
+            scalar_ir.contains("5.000000e-01"),
+            "scalar +~ 0.5 must add the constant 0.5"
+        );
+        assert!(
+            !scalar_ir.contains("fmul float %s2, 5.000000e-01")
+                && !scalar_ir.contains("fmul float 5.000000e-01"),
+            "scalar +~ must be an add, not a multiply by the scalar"
+        );
+        // two-signal +~ -> `fadd float %sL, %sR` (both SSA signal values)
+        let two_ir = build_from_text(&ctx, "add_2", TEST_ADD2_PD)
+            .print_to_string()
+            .to_string();
+        assert!(
+            two_ir.contains("fadd float %s2"),
+            "two-signal +~ must add two oscillator samples (fadd of two SSA values)"
+        );
+        assert!(two_ir.contains("%phase_l"), "first osc~ phase slot");
+        assert!(two_ir.contains("%phase_r"), "second osc~ phase slot");
+        // both produce valid IR with the pdlang_render entry.
+        for pd in [TEST_ADD_PD, TEST_ADD2_PD] {
+            let m = build_from_text(&ctx, "add_v", pd);
+            assert!(
+                m.verify().is_ok(),
+                "+~ module invalid IR: {:?}",
+                m.verify().err().map(|e| e.to_string())
+            );
+            assert_eq!(
+                m.get_function("pdlang_render")
+                    .expect("pdlang_render")
+                    .count_params(),
+                4
+            );
+        }
+    }
+
+    /// The two-signal and scalar `+~` forms produce DIFFERENT IR — the graph
+    /// walk genuinely expresses two signal inlets for `+~`, not a scalar in
+    /// disguise (mirrors `two_signal_differs_from_scalar` for `*~`).
+    #[test]
+    fn two_signal_add_differs_from_scalar() {
+        let ctx = Context::create();
+        let scalar = build_from_text(&ctx, "m", TEST_ADD_PD)
+            .print_to_string()
+            .to_string();
+        let two_signal = build_from_text(&ctx, "m", TEST_ADD2_PD)
+            .print_to_string()
+            .to_string();
+        assert_ne!(
+            scalar, two_signal,
+            "two-signal +~ must differ from scalar +~ (a second oscillator + fadd of two signals)"
+        );
+    }
+
+    /// `+~` and `*~` of the same shape emit DIFFERENT IR — the dispatch arm
+    /// genuinely chooses `fadd` vs `fmul` from the parsed object class, not a
+    /// shared op. (Scalar forms: `+~ 0.5` vs `*~ 0.5`.)
+    #[test]
+    fn add_differs_from_mul() {
+        let ctx = Context::create();
+        let add = build_from_text(&ctx, "m", TEST_ADD_PD)
+            .print_to_string()
+            .to_string();
+        let mul = build_from_text(&ctx, "m", TEST_MUL_PD)
+            .print_to_string()
+            .to_string();
+        assert_ne!(add, mul, "+~ (fadd) must emit different IR from *~ (fmul)");
+        assert!(add.contains("fadd float") && !add.contains("fmul float %s2, 5"));
+        assert!(mul.contains("fmul float"));
+    }
+
+    /// The `+~` scalar is LIVE in codegen (C6 negative control): changing the
+    /// `+~` scalar MUST change the emitted IR.
+    #[test]
+    fn add_scalar_is_live_in_codegen() {
+        let ctx = Context::create();
+        let half = build_from_text(&ctx, "m", TEST_ADD_PD)
+            .print_to_string()
+            .to_string();
+        let quarter_pd = TEST_ADD_PD.replace("+~ 0.5", "+~ 0.25");
+        let quarter = build_from_text(&ctx, "m", &quarter_pd)
+            .print_to_string()
+            .to_string();
+        assert_ne!(
+            half, quarter,
+            "changing the +~ scalar must change the IR (scalar is live)"
+        );
+    }
+
+    /// A `+~` with no scalar arg AND no signal on inlet 1 is an honest hard
+    /// error, never a silent guess (C6) — same discipline as `*~`.
+    #[test]
+    fn add_with_no_second_operand_is_error() {
+        // osc~ 440 -> +~ (no arg), second inlet left unfed.
+        let pd = "#N canvas 0 0 300 200 10;\n\
+            #X obj 23 21 osc~ 440;\n\
+            #X obj 23 51 +~;\n\
+            #X obj 23 81 dac~;\n\
+            #X connect 0 0 1 0;\n\
+            #X connect 1 0 2 0;\n\
+            #X connect 1 0 2 1;\n";
+        let ctx = Context::create();
+        let patch = pdparse::parse_patch(pd).expect("parses");
+        let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
+        assert!(
+            err.contains("no signal on inlet 1") || err.contains("no connection into"),
+            "{}",
+            err
         );
     }
 
