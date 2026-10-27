@@ -301,6 +301,24 @@ enum Signal {
     /// right is a scalar creation-arg (`+~ <k>`) or a second signal (two-signal
     /// `+~`). Lowered to a plain `fadd` (0 fast-math, C2), not a new kernel.
     Add(usize, Box<Signal>, BinRight),
+    /// A `-~` node — the non-commutative sibling binop. `(source node index,
+    /// left signal, right operand)`. Same shape as `Mul`/`Add`: left (inlet 0)
+    /// is always a signal, right is a scalar creation-arg (`-~ <k>`) or a second
+    /// signal on inlet 1 (two-signal `-~`). Lowered to a plain `fsub` (0
+    /// fast-math, C2) — `left - right`; ORDER matters (a − b ≠ b − a). This
+    /// matches hvcc's `__hv_sub_f` (`bIn0 - bIn1`), no new kernel.
+    Sub(usize, Box<Signal>, BinRight),
+    /// A `/~` node — the non-commutative sibling binop. `(source node index,
+    /// left signal, right operand)`. Same shape as `Mul`/`Add`/`Sub`: left
+    /// (inlet 0) a signal, right a scalar creation-arg (`/~ <k>`) or a second
+    /// signal on inlet 1. Lowered to a plain `fdiv` (0 fast-math, C2) —
+    /// `left / right`, ORDER matters — WRAPPED in a divide-by-zero guard
+    /// `right == 0 ? 0 : left/right` to MATCH hvcc's `__hv_div_f` scalar path
+    /// (`(bIn1 != 0.0f) ? (bIn0/bIn1) : 0.0f`, compiled `-DHV_SIMD_NONE` by the
+    /// harness; the SIMD paths produce the identical 0-on-zero value via a mask).
+    /// This is parity-matching hvcc (C1), NOT an invented guard — a plain fdiv
+    /// would diverge wherever the divisor sample crosses zero. No new kernel.
+    Div(usize, Box<Signal>, BinRight),
 }
 
 impl Signal {
@@ -310,6 +328,8 @@ impl Signal {
             Signal::Osc(ni, _) => *ni,
             Signal::Mul(ni, _, _) => *ni,
             Signal::Add(ni, _, _) => *ni,
+            Signal::Sub(ni, _, _) => *ni,
+            Signal::Div(ni, _, _) => *ni,
         }
     }
 }
@@ -376,19 +396,39 @@ fn resolve_signal(
             let right = resolve_binop_right(patch, src, "+~", oscs_order)?;
             Ok(Signal::Add(src.index, Box::new(left), right))
         }
+        "-~" => {
+            // `-~` is the NON-COMMUTATIVE sibling: same operand shape as `*~`/`+~`
+            // (left inlet 0 a signal; right a scalar `-~ <k>` arg or a second
+            // signal on inlet 1). Lowered to a plain `fsub` (`left - right`) in
+            // eval_node — inlet 0 is the LEFT operand (minuend), the arg/inlet 1
+            // the RIGHT (subtrahend); order preserved to match hvcc's bIn0-bIn1.
+            let left = resolve_signal(patch, src.index, 0, oscs_order)?;
+            let right = resolve_binop_right(patch, src, "-~", oscs_order)?;
+            Ok(Signal::Sub(src.index, Box::new(left), right))
+        }
+        "/~" => {
+            // `/~` is the NON-COMMUTATIVE sibling: same operand shape. Lowered to
+            // a plain `fdiv` (`left / right`) WRAPPED in hvcc's divide-by-zero
+            // guard (`right == 0 ? 0 : left/right`) in eval_node — inlet 0 the
+            // LEFT operand (dividend), the arg/inlet 1 the RIGHT (divisor); order
+            // preserved to match hvcc's bIn0/bIn1.
+            let left = resolve_signal(patch, src.index, 0, oscs_order)?;
+            let right = resolve_binop_right(patch, src, "/~", oscs_order)?;
+            Ok(Signal::Div(src.index, Box::new(left), right))
+        }
         other => Err(format!(
-            "node {} inlet {} is driven by `{}`, expected osc~/*~/+~ (osc~/*~/+~/dac~ scope)",
+            "node {} inlet {} is driven by `{}`, expected osc~/*~/+~/-~//~ (osc~/*~/+~/-~//~/dac~ scope)",
             dst_node, dst_inlet, other
         )),
     }
 }
 
-/// Resolve the right operand of a signal binop (`*~` / `+~`) from the parse: a
-/// scalar creation-arg if the node carries one (`*~ 0.5`, `+~ 0.5`), else a
-/// second signal on inlet 1 (the two-signal form). A binop with neither is a
-/// hard error, never a silent guess (C6). `class` names the object for the
-/// error message. Shared by `*~` and `+~` — their operand resolution is
-/// identical; only the emitted LLVM op differs.
+/// Resolve the right operand of a signal binop (`*~` / `+~` / `-~` / `/~`) from
+/// the parse: a scalar creation-arg if the node carries one (`*~ 0.5`, `-~ 0.5`,
+/// `/~ 2.0`), else a second signal on inlet 1 (the two-signal form). A binop
+/// with neither is a hard error, never a silent guess (C6). `class` names the
+/// object for the error message. Shared by all four binops — their operand
+/// resolution is identical; only the emitted LLVM op differs.
 fn resolve_binop_right(
     patch: &Patch,
     src: &pdparse::Node,
@@ -414,8 +454,9 @@ fn resolve_binop_right(
 /// its value reused by every consumer — so a shared `osc~` advances its phase
 /// once, and a shared `*~` multiplies once (correct Pd dataflow). Reuses ONLY
 /// the existing kernels: `osc_sample` for `osc~`, plain `build_float_mul` for
-/// `*~`, plain `build_float_add` for `+~` (0 fast-math, C2). Pure codegen — no
-/// new kernel.
+/// `*~`, plain `build_float_add` for `+~`, plain `build_float_sub` for `-~`,
+/// plain `build_float_div` for `/~` (the last WRAPPED in hvcc's divide-by-zero
+/// guard) — all 0 fast-math, C2. Pure codegen — no new kernel.
 #[allow(clippy::too_many_arguments)]
 fn eval_node<'ctx>(
     sig: &Signal,
@@ -465,6 +506,52 @@ fn eval_node<'ctx>(
                 }
             }
         }
+        Signal::Sub(_, left, right) => {
+            // `-~`: a plain `fsub float` (0 fast-math, C2) — `left - right`.
+            // NON-COMMUTATIVE: `l` is the LEFT operand (inlet 0, minuend), the
+            // scalar/second-signal the RIGHT (subtrahend). Matches hvcc's
+            // `__hv_sub_f` (`bIn0 - bIn1`). No new kernel.
+            let l = eval_node(left, module, builder, fma_fn, f32t, i32t, oscs, cache);
+            match right {
+                BinRight::Scalar(s) => {
+                    let scalar = f32t.const_float(*s);
+                    builder.build_float_sub(l, scalar, "sub").unwrap()
+                }
+                BinRight::Signal(rs) => {
+                    let r = eval_node(rs, module, builder, fma_fn, f32t, i32t, oscs, cache);
+                    builder.build_float_sub(l, r, "sub").unwrap()
+                }
+            }
+        }
+        Signal::Div(_, left, right) => {
+            // `/~`: a plain `fdiv float` (0 fast-math, C2) — `left / right`,
+            // NON-COMMUTATIVE (`l` = inlet 0 dividend, right = divisor) — WRAPPED
+            // in hvcc's divide-by-zero guard. hvcc's `__hv_div_f` scalar path
+            // (`-DHV_SIMD_NONE`, what the harness compiles) is
+            // `(bIn1 != 0.0f) ? (bIn0/bIn1) : 0.0f`, so a bare fdiv would diverge
+            // wherever the divisor sample (an osc~ output) crosses zero. We MATCH
+            // hvcc: `is_zero = (right == 0); result = select(is_zero, 0.0, l/right)`
+            // (C1 parity — matching hvcc, not inventing a guard it lacks).
+            let l = eval_node(left, module, builder, fma_fn, f32t, i32t, oscs, cache);
+            let r = match right {
+                BinRight::Scalar(s) => f32t.const_float(*s),
+                BinRight::Signal(rs) => {
+                    eval_node(rs, module, builder, fma_fn, f32t, i32t, oscs, cache)
+                }
+            };
+            let quotient = builder.build_float_div(l, r, "div").unwrap();
+            let zero = f32t.const_float(0.0);
+            // `right == 0.0` — ordered-equal; matches C `!=`'s complement for the
+            // finite oscillator divisors here (no NaN divisor occurs).
+            let is_zero = builder
+                .build_float_compare(inkwell::FloatPredicate::OEQ, r, zero, "divzero")
+                .unwrap();
+            // select(is_zero, 0.0, quotient) == hvcc's `(d!=0) ? q : 0`.
+            builder
+                .build_select(is_zero, zero, quotient, "divguard")
+                .unwrap()
+                .into_float_value()
+        }
     };
     cache.insert(sig.node_index(), val);
     val
@@ -475,10 +562,11 @@ fn eval_node<'ctx>(
 /// chain builders. It finds the `dac~`, resolves the `Signal` feeding each of
 /// its inlets (0 = L, 1 = R) from the parsed edges, allocates one phase slot per
 /// `osc~` in first-encounter order, and in the inner loop evaluates each inlet's
-/// signal and stores it. Scope: `osc~`/`*~`/`+~`/`dac~` (both scalar and
-/// two-signal binops); any other object or missing endpoint is a hard error
+/// signal and stores it. Scope: `osc~`/`*~`/`+~`/`-~`/`/~`/`dac~` (both scalar
+/// and two-signal binops); any other object or missing endpoint is a hard error
 /// (C6). Reuses the existing `osc_sample` + plain `build_float_mul` /
-/// `build_float_add` — no new kernel, 0 fast-math.
+/// `build_float_add` / `build_float_sub` / `build_float_div` — no new kernel,
+/// 0 fast-math.
 ///
 /// Output geometry matches the osc~/dac~ slice: stereo, block-major,
 /// `[bs L][bs R]` within each block (see the module header + `render_driver.c`).
@@ -847,6 +935,58 @@ mod tests {
         #X connect 2 0 3 0;\n\
         #X connect 2 0 3 1;\n";
 
+    /// The cycle-13 scalar-`-~` patch: `osc~ 440 → -~ 0.5 → dac~`. The
+    /// NON-COMMUTATIVE sibling of `TEST_ADD_PD`; a plain `fsub` with a constant
+    /// (`osc − 0.5`, NOT `0.5 − osc`). hvcc compiles the SAME patch.
+    const TEST_SUB_PD: &str = "#N canvas 0 0 300 200 10;\n\
+        #X obj 23 21 osc~ 440;\n\
+        #X obj 23 51 -~ 0.5;\n\
+        #X obj 23 81 dac~;\n\
+        #X connect 0 0 1 0;\n\
+        #X connect 1 0 2 0;\n\
+        #X connect 1 0 2 1;\n";
+
+    /// The cycle-13 two-signal `-~` patch: `osc~ 440 − osc~ 110 → dac~`. The
+    /// `-~` has NO creation arg — both inlets are signals — so it lowers to a
+    /// plain `fsub` of two oscillator samples. ORDER matters: inlet 0 (osc~ 440)
+    /// is the minuend, inlet 1 (osc~ 110) the subtrahend. hvcc compiles it.
+    const TEST_SUB2_PD: &str = "#N canvas 0 0 300 200 10;\n\
+        #X obj 23 21 osc~ 440;\n\
+        #X obj 120 21 osc~ 110;\n\
+        #X obj 23 51 -~;\n\
+        #X obj 23 81 dac~;\n\
+        #X connect 0 0 2 0;\n\
+        #X connect 1 0 2 1;\n\
+        #X connect 2 0 3 0;\n\
+        #X connect 2 0 3 1;\n";
+
+    /// The cycle-13 scalar-`/~` patch: `osc~ 440 → /~ 2.0 → dac~`. The
+    /// NON-COMMUTATIVE sibling; a plain guarded `fdiv` (`osc / 2.0`). The
+    /// constant divisor 2.0 is never zero, so the divide-by-zero guard is inert
+    /// here but present. hvcc compiles the SAME patch.
+    const TEST_DIV_PD: &str = "#N canvas 0 0 300 200 10;\n\
+        #X obj 23 21 osc~ 440;\n\
+        #X obj 23 51 /~ 2.0;\n\
+        #X obj 23 81 dac~;\n\
+        #X connect 0 0 1 0;\n\
+        #X connect 1 0 2 0;\n\
+        #X connect 1 0 2 1;\n";
+
+    /// The cycle-13 two-signal `/~` patch: `osc~ 440 / osc~ 110 → dac~`. Both
+    /// inlets are signals — a plain guarded `fdiv` of two oscillator samples.
+    /// ORDER matters: inlet 0 (osc~ 440) is the dividend, inlet 1 (osc~ 110) the
+    /// divisor. The divisor osc~ 110 CROSSES ZERO, so the divide-by-zero guard
+    /// (matching hvcc's `(d!=0)?q:0`) is exercised. hvcc compiles it.
+    const TEST_DIV2_PD: &str = "#N canvas 0 0 300 200 10;\n\
+        #X obj 23 21 osc~ 440;\n\
+        #X obj 120 21 osc~ 110;\n\
+        #X obj 23 51 /~;\n\
+        #X obj 23 81 dac~;\n\
+        #X connect 0 0 2 0;\n\
+        #X connect 1 0 2 1;\n\
+        #X connect 2 0 3 0;\n\
+        #X connect 2 0 3 1;\n";
+
     fn build_from_text<'c>(ctx: &'c Context, name: &str, text: &str) -> Module<'c> {
         let patch = pdparse::parse_patch(text).expect("patch must parse");
         build_module_from_graph(ctx, name, &patch).expect("graph must lower")
@@ -947,6 +1087,10 @@ mod tests {
             ("two_signal_mul", TEST_MUL2_PD),
             ("scalar_add", TEST_ADD_PD),
             ("two_signal_add", TEST_ADD2_PD),
+            ("scalar_sub", TEST_SUB_PD),
+            ("two_signal_sub", TEST_SUB2_PD),
+            ("scalar_div", TEST_DIV_PD),
+            ("two_signal_div", TEST_DIV2_PD),
         ] {
             let ir = build_from_text(&ctx, "c2", pd)
                 .print_to_string()
@@ -964,9 +1108,14 @@ mod tests {
                 "osc~ must use true llvm.fma.f32 ({})",
                 name
             );
-            // The binop lowers to a PLAIN op: `*~` -> fmul, `+~` -> fadd.
+            // The binop lowers to a PLAIN op: `*~`->fmul, `+~`->fadd, `-~`->fsub,
+            // `/~`->fdiv (the last wrapped in a divide-by-zero select).
             let op = if name.contains("add") {
                 "fadd float"
+            } else if name.contains("sub") {
+                "fsub float"
+            } else if name.contains("div") {
+                "fdiv float"
             } else {
                 "fmul float"
             };
@@ -1117,6 +1266,250 @@ mod tests {
             half, quarter,
             "changing the +~ scalar must change the IR (scalar is live)"
         );
+    }
+
+    // ===================== CYCLE 13: -~ and /~ =============================
+
+    /// CYCLE 13 CAPABILITY: `-~` lowers through the graph walk and emits a plain
+    /// `fsub` (the non-commutative sibling of `*~`/`+~`), 0 fast-math. Checked
+    /// on both the scalar `-~ 0.5` and the two-signal `osc~ - osc~` forms.
+    #[test]
+    fn sub_emits_fsub_through_graph_walk() {
+        let ctx = Context::create();
+        // scalar -~ 0.5 -> `fsub float %s, 5.0e-01`
+        let scalar_ir = build_from_text(&ctx, "sub_s", TEST_SUB_PD)
+            .print_to_string()
+            .to_string();
+        assert!(
+            scalar_ir.contains("fsub float"),
+            "-~ must lower to a plain fsub"
+        );
+        assert!(
+            scalar_ir.contains("5.000000e-01"),
+            "scalar -~ 0.5 must subtract the constant 0.5"
+        );
+        // two-signal -~ -> `fsub float %sL, %sR` (both SSA signal values)
+        let two_ir = build_from_text(&ctx, "sub_2", TEST_SUB2_PD)
+            .print_to_string()
+            .to_string();
+        assert!(
+            two_ir.contains("fsub float %s2"),
+            "two-signal -~ must subtract two oscillator samples (fsub of two SSA values)"
+        );
+        assert!(two_ir.contains("%phase_l"), "first osc~ phase slot");
+        assert!(two_ir.contains("%phase_r"), "second osc~ phase slot");
+        for pd in [TEST_SUB_PD, TEST_SUB2_PD] {
+            let m = build_from_text(&ctx, "sub_v", pd);
+            assert!(
+                m.verify().is_ok(),
+                "-~ module invalid IR: {:?}",
+                m.verify().err().map(|e| e.to_string())
+            );
+            assert_eq!(
+                m.get_function("pdlang_render")
+                    .expect("pdlang_render")
+                    .count_params(),
+                4
+            );
+        }
+    }
+
+    /// CYCLE 13 CAPABILITY: `/~` lowers through the graph walk and emits a plain
+    /// `fdiv` WRAPPED in hvcc's divide-by-zero guard (an `fcmp oeq … 0` + a
+    /// `select`), 0 fast-math. Checked on scalar `/~ 2.0` and two-signal forms.
+    #[test]
+    fn div_emits_fdiv_through_graph_walk() {
+        let ctx = Context::create();
+        // scalar /~ 2.0 -> `fdiv float %s, 2.0e+00`
+        let scalar_ir = build_from_text(&ctx, "div_s", TEST_DIV_PD)
+            .print_to_string()
+            .to_string();
+        assert!(
+            scalar_ir.contains("fdiv float"),
+            "/~ must lower to a plain fdiv"
+        );
+        assert!(
+            scalar_ir.contains("2.000000e+00"),
+            "scalar /~ 2.0 must divide by the constant 2.0"
+        );
+        // the divide-by-zero guard (matches hvcc `(d!=0)?q:0`) is emitted as a
+        // `select`. For a CONSTANT non-zero divisor (2.0) LLVM constant-folds the
+        // `fcmp oeq 2.0, 0.0` to `false`, so the printed form is
+        // `select i1 false, float 0.0, float %div` — the guard is present but
+        // proven inert at compile time (correct: 2.0 is never zero). The live
+        // `fcmp oeq` is exercised in the two-signal form (div_has_hvcc_… test).
+        assert!(
+            scalar_ir.contains("select i1"),
+            "/~ must carry hvcc's divide-by-zero guard (a select): {}",
+            scalar_ir
+        );
+        // two-signal /~ -> `fdiv float %sL, %sR` (both SSA signal values)
+        let two_ir = build_from_text(&ctx, "div_2", TEST_DIV2_PD)
+            .print_to_string()
+            .to_string();
+        assert!(
+            two_ir.contains("fdiv float %s2"),
+            "two-signal /~ must divide two oscillator samples (fdiv of two SSA values)"
+        );
+        assert!(two_ir.contains("%phase_l"), "first osc~ phase slot");
+        assert!(two_ir.contains("%phase_r"), "second osc~ phase slot");
+        assert!(
+            two_ir.contains("fcmp oeq float") && two_ir.contains("select i1"),
+            "two-signal /~ must carry the divide-by-zero guard"
+        );
+        for pd in [TEST_DIV_PD, TEST_DIV2_PD] {
+            let m = build_from_text(&ctx, "div_v", pd);
+            assert!(
+                m.verify().is_ok(),
+                "/~ module invalid IR: {:?}",
+                m.verify().err().map(|e| e.to_string())
+            );
+            assert_eq!(
+                m.get_function("pdlang_render")
+                    .expect("pdlang_render")
+                    .count_params(),
+                4
+            );
+        }
+    }
+
+    /// The two-signal and scalar `-~` forms produce DIFFERENT IR — the graph
+    /// walk genuinely expresses two signal inlets for `-~`, not a scalar in
+    /// disguise (mirrors `two_signal_differs_from_scalar`).
+    #[test]
+    fn two_signal_sub_differs_from_scalar() {
+        let ctx = Context::create();
+        let scalar = build_from_text(&ctx, "m", TEST_SUB_PD)
+            .print_to_string()
+            .to_string();
+        let two_signal = build_from_text(&ctx, "m", TEST_SUB2_PD)
+            .print_to_string()
+            .to_string();
+        assert_ne!(
+            scalar, two_signal,
+            "two-signal -~ must differ from scalar -~ (a second oscillator + fsub of two signals)"
+        );
+    }
+
+    /// The two-signal and scalar `/~` forms produce DIFFERENT IR.
+    #[test]
+    fn two_signal_div_differs_from_scalar() {
+        let ctx = Context::create();
+        let scalar = build_from_text(&ctx, "m", TEST_DIV_PD)
+            .print_to_string()
+            .to_string();
+        let two_signal = build_from_text(&ctx, "m", TEST_DIV2_PD)
+            .print_to_string()
+            .to_string();
+        assert_ne!(
+            scalar, two_signal,
+            "two-signal /~ must differ from scalar /~ (a second oscillator + fdiv of two signals)"
+        );
+    }
+
+    /// The FOUR elementary arithmetic binops emit FOUR DISTINCT ops — the
+    /// dispatch arm genuinely chooses `fmul`/`fadd`/`fsub`/`fdiv` from the parsed
+    /// object class, not a shared op. (Scalar forms of the same osc~→bin→dac~
+    /// shape.) Extends `add_differs_from_mul` to the whole family.
+    #[test]
+    fn four_binops_emit_distinct_ops() {
+        let ctx = Context::create();
+        let mul = build_from_text(&ctx, "m", TEST_MUL_PD)
+            .print_to_string()
+            .to_string();
+        let add = build_from_text(&ctx, "m", TEST_ADD_PD)
+            .print_to_string()
+            .to_string();
+        let sub = build_from_text(&ctx, "m", TEST_SUB_PD)
+            .print_to_string()
+            .to_string();
+        let div = build_from_text(&ctx, "m", TEST_DIV_PD)
+            .print_to_string()
+            .to_string();
+        // each carries its own op.
+        assert!(mul.contains("fmul float"), "*~ emits fmul");
+        assert!(add.contains("fadd float"), "+~ emits fadd");
+        assert!(sub.contains("fsub float"), "-~ emits fsub");
+        assert!(div.contains("fdiv float"), "/~ emits fdiv");
+        // and the four IRs are pairwise distinct (distinct dispatch).
+        let all = [&mul, &add, &sub, &div];
+        for i in 0..all.len() {
+            for j in (i + 1)..all.len() {
+                assert_ne!(all[i], all[j], "binop IRs {} and {} must differ", i, j);
+            }
+        }
+    }
+
+    /// `/~` divide-by-zero MATCHES hvcc (C1): hvcc's `__hv_div_f` scalar path is
+    /// `(bIn1 != 0.0f) ? (bIn0/bIn1) : 0.0f`, so pdlang wraps the fdiv in an
+    /// `fcmp oeq …, 0` + `select` yielding 0 on a zero divisor. The guard must
+    /// be present; a bare fdiv would diverge where the divisor crosses zero.
+    #[test]
+    fn div_has_hvcc_divide_by_zero_guard() {
+        let ctx = Context::create();
+        let ir = build_from_text(&ctx, "m", TEST_DIV2_PD)
+            .print_to_string()
+            .to_string();
+        assert!(ir.contains("fdiv float"), "the division itself (fdiv)");
+        assert!(
+            ir.contains("fcmp oeq float"),
+            "the zero test (fcmp oeq against 0) — hvcc's `bIn1 != 0`"
+        );
+        assert!(
+            ir.contains("select i1"),
+            "the select that yields 0 on a zero divisor — hvcc's `? q : 0`"
+        );
+    }
+
+    /// The `-~`/`/~` scalars are LIVE in codegen (C6 negative control): changing
+    /// the creation arg MUST change the emitted IR.
+    #[test]
+    fn sub_div_scalars_are_live_in_codegen() {
+        let ctx = Context::create();
+        let sub_half = build_from_text(&ctx, "m", TEST_SUB_PD)
+            .print_to_string()
+            .to_string();
+        let sub_q = build_from_text(&ctx, "m", &TEST_SUB_PD.replace("-~ 0.5", "-~ 0.25"))
+            .print_to_string()
+            .to_string();
+        assert_ne!(sub_half, sub_q, "changing the -~ scalar must change the IR");
+        let div_two = build_from_text(&ctx, "m", TEST_DIV_PD)
+            .print_to_string()
+            .to_string();
+        let div_four = build_from_text(&ctx, "m", &TEST_DIV_PD.replace("/~ 2.0", "/~ 4.0"))
+            .print_to_string()
+            .to_string();
+        assert_ne!(
+            div_two, div_four,
+            "changing the /~ scalar must change the IR"
+        );
+    }
+
+    /// A `-~` / `/~` with no scalar arg AND no signal on inlet 1 is an honest
+    /// hard error, never a silent guess (C6) — same discipline as `*~`/`+~`.
+    #[test]
+    fn sub_div_with_no_second_operand_is_error() {
+        let ctx = Context::create();
+        for class in ["-~", "/~"] {
+            let pd = format!(
+                "#N canvas 0 0 300 200 10;\n\
+                 #X obj 23 21 osc~ 440;\n\
+                 #X obj 23 51 {};\n\
+                 #X obj 23 81 dac~;\n\
+                 #X connect 0 0 1 0;\n\
+                 #X connect 1 0 2 0;\n\
+                 #X connect 1 0 2 1;\n",
+                class
+            );
+            let patch = pdparse::parse_patch(&pd).expect("parses");
+            let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
+            assert!(
+                err.contains("no signal on inlet 1") || err.contains("no connection into"),
+                "{}: {}",
+                class,
+                err
+            );
+        }
     }
 
     /// A `+~` with no scalar arg AND no signal on inlet 1 is an honest hard
