@@ -4,9 +4,76 @@
 > change** as we learn. Revised by the judge each cycle. Version it in the
 > heading.
 
-**Plan version:** 4 (judge, post-cycle-3)
-**Current phase:** Phase 1 — Three targets on the slice (native DONE, wasm32 DONE; now OWL/thumbv7em)
-**Last updated:** 2026-10-27 (cycle 3 judge ruling)
+**Plan version:** 5 (judge, post-cycle-4)
+**Current phase:** Phase 2 — Fusion + vectorized math, measured perf vs hvcc (Phase 1 COMPLETE: native RUNs + wasm RUNs parity-clean + ARM thumbv7em EMITS+LINKS)
+**Last updated:** 2026-10-27 (cycle 4 judge ruling)
+
+> **Cycle-4 status (judge):** ACCEPT. **Phase 1 is COMPLETE — all three targets
+> are proven at the bar set by operator decision D16 (native+wasm RUN parity-clean;
+> ARM thumbv7em EMITS+LINKS from the same IR).** I independently reproduced every
+> cycle-4 claim:
+> - **B1 (git):** `git config user.email` = `martin@rebeltech.org`, HEAD author
+>   `Martin Klang <martin@rebeltech.org>`, `git status` clean (0 lines), all 11
+>   `harness/evidence/*` files tracked (incl. the ARM `.o`/`.ll`/`.objdump.txt`),
+>   `git log` = 4 commits. VERIFIED.
+> - **B2 (self-contained CI, closes R8):** in a shell with **`PDLANG_WASM` UNSET**
+>   I ran `ci/run.sh full` → native `snr_cluster(hvcc,pdlang)=inf dB PASS`
+>   (len 96000==96000, shim run bytes=384000), wasm `=inf dB PASS` (len
+>   96000==96000, ran under wasmtime, 384000 bytes), **full tier: PASS, exit 0** —
+>   the launcher sets its own env, no manual export. `ci/run.sh quick` → 4 unit
+>   tests pass incl. `slice0_has_no_fast_math` (the C2 guard). Clippy/fmt genuinely
+>   absent reproduced (`cargo clippy --version` → `'cargo-clippy' is not installed
+>   … run 'rustup component add clippy'`; no rustup) — honestly documented, not
+>   faked (A2 open).
+> - **4.1 (ARM link path):** `arm-none-eabi-gcc` = xPack 10.3.1, `arm-none-eabi-ld`
+>   = GNU ld 2.36.1 — both run on this host (reproduced `--version`). **RUN blocker
+>   confirmed real by me:** `yum --enablerepo='*' list qemu-system-arm` → no
+>   matching packages; `/usr/bin/qemu-*` ships only aarch64/i386/x86_64 static
+>   user-mode — **no `qemu-system-arm`, no 32-bit `qemu-arm`.** Honest-blocked, and
+>   descoped by D16.
+> - **4.2 (ARM emit via pdlang's OWN TargetMachine):** I re-ran `render-emit-arm`
+>   → `file` = `ELF 32-bit LSB relocatable, ARM`; `arm-none-eabi-objdump -t` shows
+>   `pdlang_render` **DEFINED** `g F .text` size 0x174 (not UND); `.ll` triple
+>   `thumbv7em-none-eabihf`, datalayout `p:32:32`, **0 fast-math flags** (C2),
+>   8× `llvm.fma/fabs.f32`; disassembly has real Thumb+VFP (`vfma.f32` ×4,
+>   `vmul`/`vsub`). I read `emit_object_for_triple` in `lib.rs`: it is
+>   `TargetMachine::write_to_file(FileType::Object)` — **pure inkwell, no clang/
+>   `process::Command` anywhere in codegen** (D8 honored). The thumb object is
+>   pdlang's own IR, same `build_slice0_module` as native+wasm, only the triple/
+>   cpu/features change — G2 "three targets from one IR" holds.
+> - **4.3 (ARM SNR):** correctly **not** attempted — no run → no number. No
+>   fabricated parity (C6 exemplary).
+>
+> **Per-goal movement:** **G2 MAJOR** — the third target (ARM) now emits+links a
+> real thumbv7em object from one IR; combined with native+wasm RUNs, "three targets
+> from one IR" is demonstrated at the D16 bar. **G1** holds on native+wasm
+> (bit-identical); no thumb parity by design (D16 descope) — not a gap. **G3**
+> sustained (DSP is pdlang inkwell IR on all three triples; parser still deferred,
+> D4). **G5 strong** — the CI gate is now one self-contained command (R8 closed),
+> real unit tests incl. a C2 regression guard, the tree is versioned (R7 closed).
+> **G4 none yet** — that is this cycle's and Phase 2's job.
+>
+> **Charter-constraint check (C1–C6): no violations.** C2 reproduced (0 fast-math
+> in the thumb IR + a unit-test guard); C3 honored (git worktrees/in-place init, no
+> clones; ARM toolchain lives at `$HOME/.local`, not a project copy); C6 exemplary
+> (ARM run honestly blocked, clippy honestly absent, no faked ARM number).
+>
+> **Verdict: ACCEPT.** Phase 1 complete at the D16 bar. **Focus advances to Phase 2
+> — prove the perf thesis on the slice vs hvcc (cycles/sample), fast-math opt-in per
+> kernel with parity held.** The honest prerequisite: there is **no benchmark
+> harness yet** (confirmed — `ci/`, `harness/`, `src/` contain no cycles/perf
+> measurement), so cycle 5's FIRST job is to BUILD a reproducible cycles/sample
+> benchmark (pdlang vs hvcc, native) and take the first HONEST measurement —
+> measurement before optimization. Kept **K=1 serial** for cycle 5 (see "Current
+> focus"): the perf track is a single dependent chain (harness → measure → report)
+> and splitting off object-breadth would violate vertical-slice-first (D4, brief §8).
+>
+> **Reproducibility nit (folded into cycle 5):** the judge build-env line points
+> `$HOME/.local/arm-toolchain/bin:$PATH`, but the ARM gcc actually lives at
+> `$HOME/.local/arm-toolchain/xpack-arm-none-eabi-gcc-10.3.1-2.3/bin` — so the
+> documented PATH does not expose `arm-none-eabi-gcc`. Low severity (ARM run is
+> descoped so the native perf work doesn't need it), but `docs/TOOLCHAIN.md`/the
+> env hint should name the real bin dir. Noted for whoever next touches ARM.
 
 > **Cycle-3 status (judge):** ACCEPT. **Slice 0 → wasm32 is independently
 > verified end-to-end — a SECOND target now actually RUNS pdlang's own IR.** I
@@ -77,13 +144,15 @@ Ship the runtime as **bitcode**, LTO it with the patch. Gate everything on an
   - Vertical Slice 0: `osc~→dac~` → native renderer emitted as real LLVM IR;
     `snr_cluster(hvcc, pdlang) = inf dB` (bit-identical), independently verified
     (cycle 2). First proof of G1 on pdlang's own output and G3's IR signal path.
-- **Phase 1 — Three targets on the slice** *(current)*. Same Slice-0 graph →
-  wasm32 *(DONE, cycle 3 — a real wasmtime run clusters with hvcc, inf dB;
-  independently verified)*, then **OWL/thumbv7em** *(current)* — needs an ARM
-  linker + the OwlProgram platform wrapper. Flush out the ARM wrapper + on-device
-  (or emulated) render early.
-- **Phase 2 — Fusion + vectorized math, measured.** Prove the perf thesis on the
-  slice vs hvcc (cycles/sample), with fast-math opt-in + parity held.
+- **Phase 1 — Three targets on the slice** *(DONE, cycles 3–4)*. Same Slice-0 graph →
+  wasm32 *(DONE, cycle 3 — a real wasmtime run clusters with hvcc, inf dB)*, then
+  **OWL/thumbv7em** *(DONE, cycle 4 — emits+links a real thumbv7em object from
+  pdlang's own TargetMachine; ARM RUN descoped by operator D16, native+wasm is the
+  bar)*. G2 "three targets from one IR" demonstrated: `emit_object_for_triple`
+  reuses the SAME `build_slice0_module` on all three triples.
+- **Phase 2 — Fusion + vectorized math, measured.** *(current)*. Prove the perf thesis
+  on the slice vs hvcc (cycles/sample), with fast-math opt-in + parity held. **No
+  benchmark harness exists yet** — build it FIRST, measure honestly, THEN optimize.
 - **Phase 3 — Object breadth.** Port objects in dependency order (signal math →
   filters → tables/delays → control → MIDI → expr), differential-testing each
   against hvcc, until `tests/pd/**` passes = feature parity (G1). The native Pd
@@ -93,29 +162,34 @@ Ship the runtime as **bitcode**, LTO it with the patch. Gate everything on an
 
 ## Current focus (what the next cycle's tasks serve)
 
-Phase 1, **Slice 0 → OWL/thumbv7em** (the third and last slice target), **plus
-the two standing infra tasks now that the tree has grown wasm files**. Native and
-wasm32 are both proven (G1 parity + G3 IR path on each; G2's one-IR-many-targets
-mechanism demonstrated by `emit_object_for_triple` reusing the SAME
-`build_slice0_module`). The honest ordering is unchanged and reconfirmed cycle 3:
-**codegen is not the blocker, link + run is.** The TargetMachine for
-`thumbv7em-none-eabihf` already constructs (cycle 1); what is ABSENT is
-`arm-none-eabi-*` (linker + newlib) and the OwlProgram platform wrapper, and
-there is no on-device target here — so a *run* likely means an emulator
-(`qemu-system-arm`/`qemu-arm`) or an on-device path if one can be reached. As with
-wasm, cycle 4's FIRST job is to establish an ARM **link-and-run** path and prove
-it on a trivial module BEFORE any DSP; only then emit Slice 0 to a thumbv7em
-object via pdlang's OWN TargetMachine (D8), link with the ARM wrapper, run, and
-feed the render to the candidate oracle (new target, same equal-length-first
-contract — R5 re-applies). **A blocked-at-install ARM result is an honest, valid
-outcome** (OWL is integration-heavy per R4); do NOT fake a thumb parity number or
-pass a wasm/native rebuild off as an ARM run (C6).
+**Phase 2, cycle 5 — the perf foundation: a cycles/sample benchmark, pdlang vs
+hvcc, on the slice (native), then the first HONEST measurement.** Phase 1 is
+complete: native + wasm RUN bit-identical to hvcc and ARM thumbv7em emits+links
+from the same IR (D16 bar). The one thing Phase 2 needs and does NOT have is a way
+to MEASURE: there is no benchmark harness in the tree today (`ci/`, `harness/`,
+`src/` carry no cycles/perf code — judge-confirmed). So the honest ordering,
+exactly mirroring how wasm/ARM began, is **measurement before optimization**:
+cycle 5 builds a reproducible cycles/sample benchmark that times pdlang's
+`pdlang_render` against hvcc's generated render on `test-osc.pd`, reports the raw
+numbers with variance (N runs, warm runs discarded), and makes NO optimization
+claim yet. Only once we can measure do we earn the right to a fusion/vectorization
+cycle (6+) — and every such kernel change is fast-math opt-in per kernel (C2) and
+MUST still pass the parity gate (G1). **Do NOT start object breadth or a Pd parser**
+— that is Phase 3 (D4, brief §8: vertical slice before breadth).
 
-Scheduled alongside: **Task B1 (git init in place)** must land this cycle BEFORE
-the ARM build matrix grows (closes R7; the tree now carries wasm artifacts that
-are unversioned), and **Task B2 (two-tier CI + first real unit test + clippy
-component)** — fixing the `PDLANG_WASM`-not-self-contained snag the judge found in
-`wasm_candidate.sh` by having the CI entry point set its own env.
+**K = 1 (serial) for cycle 5 — parallelism not yet earned.** The perf work is a
+single dependent chain (build the bench → run it → record honest numbers); there
+is no second genuinely-independent track that owns a disjoint file set without
+either (a) touching the same new benchmark files, or (b) pulling in deferred
+Phase-3 object-breadth against the vertical-slice-first rule. Per D14, K=1 is the
+default and parallelism must be EARNED by certifying disjoint ownership; I do not
+invent it here. Cycle 6 (optimize) may fan out once the benchmark exists and the
+hot kernels are separable into disjoint files.
+
+**Carried nit:** `docs/TOOLCHAIN.md`/the build-env hint should name the real ARM
+gcc bin dir (`$HOME/.local/arm-toolchain/xpack-arm-none-eabi-gcc-10.3.1-2.3/bin`,
+not `$HOME/.local/arm-toolchain/bin`). Not on the cycle-5 critical path (ARM run
+descoped), so it is a documentation fix to pick up opportunistically, not a task.
 
 ## Open risks (judge maintains)
 
@@ -126,13 +200,16 @@ component)** — fixing the `PDLANG_WASM`-not-self-contained snag the judge foun
   re-ran all three `--version` and linked+ran pdlang's own wasm object. *Note for
   reproducibility:* wasi-sdk 16/20 need glibc 2.27 (host is **2.26**), so
   **wasi-sdk-12 is the pinned working linker**; py-wasmtime must be 1.0.1 on
-  py3.7 (the standalone `wasmtime` CLI is the robust runner). **ARM is now the
-  live blocker:** `arm-none-eabi-gcc`/newlib ABSENT, no OWL SDK/platform wrapper,
-  and no on-device ARM target here. *Mitigation:* cycle 4 task 4.1 is an
-  install-ARM-linker-+-prove-a-trivial-thumb-module-runs step (likely via
-  `qemu-arm`/`qemu-system-arm` since there is no board) BEFORE any thumb parity
-  claim. Prefer user-space installs; record exactly what fails — a blocked ARM
-  cycle is an honest outcome (R4).
+  py3.7 (the standalone `wasmtime` CLI is the robust runner). **ARM (cycle 4):
+  RESOLVED at the D16 bar — emit+link proven, run descoped.** `arm-none-eabi-gcc`
+  (xPack 10.3.1) + `ld` 2.36.1 + newlib are installed user-space at
+  `$HOME/.local/arm-toolchain/xpack-arm-none-eabi-gcc-10.3.1-2.3/bin` (judge re-ran
+  both `--version`); pdlang's thumbv7em object emits via its own TargetMachine and
+  links. The ARM **run** needed `qemu-system-arm`/32-bit `qemu-arm`, which are
+  absent from every Amazon Linux 2 repo (judge-confirmed) — and operator D16
+  **descoped the ARM run**: native+wasm RUNs are the Phase-1 bar, so this is no
+  longer a blocker. The live focus is now **Phase 2 perf measurement** (R9), not
+  cross-target link+run.
 - **R2** *(CLOSED, cycle 2)* Matching hvcc's `osc~` numerically. Resolved: hvcc's
   osc~ is an integer-phase phasor + 5th-order polynomial sine with true `fmaf`
   (NOT a wavetable — Plan's original premise was wrong); pdlang reproduces it
@@ -141,33 +218,49 @@ component)** — fixing the `PDLANG_WASM`-not-self-contained snag the judge foun
   deterministic patch pdlang is bit-identical to hvcc; the oracle is proven to
   discriminate (60 dB on a 0.1% perturbation). Non-determinism re-opens only when
   a patch with RNG/`[random]` or a cross-target FP path enters (track per patch).
-- **R4** *(now LIVE, cycle 4)* Bare-metal/OWL integration-heavy — the current
-  target. Needs `arm-none-eabi-*` (+newlib), the OwlProgram platform wrapper, and
-  a way to actually RUN (no board here → likely `qemu`). Expect this to be the
-  hardest slice target; a diagnosed install-blocked result is acceptable (C6).
+- **R4** *(RESOLVED — descoped, cycle 4)* Bare-metal/OWL integration-heavy. The
+  thumbv7em object emits+links from pdlang's own TargetMachine (cycle 4), but no
+  emulator here can RUN a freestanding Cortex-M image (`qemu-system-arm` absent
+  from all repos; `qemu-user-static` has no 32-bit `qemu-arm` and runs Linux ELFs
+  anyway). Operator D16 descoped ARM-run validation ("native and wasm is fine for
+  now"). Re-open only if the operator re-prioritises OWL hardware; approval item
+  A1 is resolved-by-descope.
 - **R5** *(wasm CHECKED, cycle 3; re-applies to ARM)* Render-geometry contract.
   The candidate oracle asserts equal length before SNR; the **wasm** renderer
   matched 96000==96000 (judge-reproduced), and `wasm_candidate.sh` additionally
   asserts the requested geometry == the shim's compiled-in 48000/480/100 before
-  emitting (exit 7 on mismatch — never a mislabelled buffer). **The same
-  length-first assertion must be re-checked for the thumb/ARM renderer** — an ARM
-  run writing a different layout must fail as geometry, not pass as parity.
+  emitting (exit 7 on mismatch — never a mislabelled buffer). The thumb/ARM
+  re-check is **moot for now** (ARM run descoped, D16); the contract re-applies to
+  any NEW runnable target or input-fed patch. The benchmark harness (R9) must also
+  assert it renders the same 96000-sample geometry before timing, so a perf number
+  is never taken on a mis-sized buffer.
 - **R6** Input-less driver suffices for Slice 0/`osc~→dac~` — unchanged. Patches
   needing signal *inputs* still need an input-feeding driver (defer).
-- **R7** *(SCHEDULED into cycle 4 as Task B1)* Durability: still **no git repo
-  under `pdlang/`** — all artifacts (now including the new wasm files) are
-  on-disk only, unversioned, not portable. **Must land this cycle BEFORE the ARM
-  build matrix grows.** `git init` in place (C3, no clone), commit owner pinned to
-  `martin@rebeltech.org` (D9).
-- **R8** *(new, cycle 3)* **Harness reproducibility: `wasm_candidate.sh` is not
-  self-contained** — it requires an unexported env var `PDLANG_WASM` with no
-  default, so the harness candidate path silently fails (rc=1 → harness exit 5)
-  for any worker who hasn't exported it. The engineer's PASS was real, but a judge
-  running the documented command verbatim gets a false "candidate failed". *Fix:*
-  Task B2's CI entry point (`ci/run.sh full`) must set `PDLANG_WASM`/`WASMTIME`
-  itself (and the build env), so a fresh shell reproduces the gate with one
-  command. Low severity (no goal at risk) but it undermines the "every claim is a
-  re-runnable command" discipline, so close it with B2.
+- **R7** *(CLOSED, cycle 4)* Durability. `git init` landed in place (owner
+  `martin@rebeltech.org`, `.gitignore`, `harness/evidence/` tracked, 4 commits,
+  clean tree — judge-verified). All artifacts now versioned. Convention: each
+  cycle commits at exit as `martin@rebeltech.org`, local history only (no remote
+  unless the operator names one).
+- **R8** *(CLOSED, cycle 4)* Harness reproducibility. `ci/run.sh {quick|full}`
+  now sets its own env including `PDLANG_WASM`; the judge ran `ci/run.sh full` in
+  a **PDLANG_WASM-unset** shell → native inf dB + wasm inf dB, exit 0. The "every
+  claim is a one-command re-run" discipline holds.
+- **R9** *(NEW, cycle 5 — Phase 2's central risk)* **Perf is unmeasured and the
+  harness does not exist yet.** G4 ("≥ hvcc everywhere, meaningfully faster on
+  transcendental/DSP-bound") cannot be asserted until there is a reproducible
+  cycles/sample benchmark comparing pdlang's `pdlang_render` to hvcc's render on
+  the same patch. *Risks to guard:* (a) a noisy/one-shot timing read as a result —
+  require N runs, discard warmup, report median + spread; (b) measuring unequal
+  work — assert the same 96000-sample render (R5) and the same block geometry on
+  both sides; (c) an optimization that silently breaks parity — every fast-math/
+  fusion kernel stays opt-in (C2) and must re-pass `ci/run.sh full` (G1) in the
+  SAME cycle it lands. *Mitigation:* cycle 5 builds the benchmark and takes the
+  first HONEST baseline only — no optimization, no perf claim — exactly as wasm/ARM
+  started with "prove the path before the payload."
+- **R10** *(NEW, low severity, cycle 4)* Doc/env nit: the documented build-env PATH
+  (`$HOME/.local/arm-toolchain/bin`) does not contain `arm-none-eabi-gcc` (the real
+  dir is `.../xpack-arm-none-eabi-gcc-10.3.1-2.3/bin`). Harmless while ARM is
+  descoped; fix `docs/TOOLCHAIN.md`/the env hint when ARM is next touched.
 
 ## Decisions log (append-only; judge maintains)
 
@@ -265,3 +358,16 @@ component)** — fixing the `PDLANG_WASM`-not-self-contained snag the judge foun
   run, must NOT spend cycles chasing qemu/OWL, and may advance to Phase 2 (fusion +
   vectorized math, measured perf vs hvcc) once native+wasm are solid. Re-open ARM
   run only if the operator re-prioritises OWL hardware.
+- D17 (cycle 4, judge): **Phase 1 is COMPLETE at the D16 bar; Phase 2 opens with
+  measurement, not optimization.** All three targets are proven to their required
+  level — native + wasm RUN bit-identical to hvcc (inf dB, judge-reproduced), ARM
+  thumbv7em EMITS+LINKS from the same `build_slice0_module` via pdlang's own
+  inkwell TargetMachine (D8), ARM run descoped (D16). G2 "three targets from one
+  IR" holds. The next cycle (5) does NOT optimize: it BUILDS the cycles/sample
+  benchmark (pdlang `pdlang_render` vs hvcc render, native, N runs, median+spread,
+  same 96000-sample geometry asserted) and records the first HONEST baseline. Perf
+  claims (G4) and fast-math/fusion kernels (C2, parity-gated) come in cycle 6+,
+  each re-passing `ci/run.sh full` in the same cycle it lands. Rationale: the same
+  "prove the measurement path before the payload" discipline that de-risked wasm
+  and ARM — you cannot claim "≥ hvcc" without a reproducible way to measure it, and
+  there is no benchmark harness in the tree today.

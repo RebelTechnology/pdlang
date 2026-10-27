@@ -11,9 +11,13 @@
 > `core/hv2ir/HLang*.py` set; "feature parity" (G1) = pdlang passes hvcc's
 > `tests/pd/**` vectors for these objects under the SNR-cluster oracle.
 >
-> Last updated: **cycle 2 (seed — authored mid-cycle-4 by operator request; first
-> judge-owned refresh due next judge wake).** Reflects what is VERIFIED as of the
-> cycle-2 ACCEPT (native Slice 0) + cycle 3 ACCEPT (wasm32 Slice 0). pdlang has NO
+> Last updated: **cycle 4 (first judge-owned refresh — judge wake reviewing the
+> cycle-4 engineer).** Reflects what is VERIFIED as of the cycle-2 ACCEPT (native
+> Slice 0) + cycle 3 ACCEPT (wasm32 Slice 0) + cycle 4 ACCEPT (ARM thumbv7em
+> EMIT+LINK; ARM *run* descoped per Plan D16 — native+wasm is the Phase-1 bar). The
+> thumb cells below are therefore `emit-only` (object emitted via pdlang's own
+> inkwell TargetMachine + links with arm-none-eabi ld), NOT an audio-verified
+> target: there is no ARM SNR number and D16 drops the ARM run gate. pdlang has NO
 > Pd parser yet (D4: Slice 0 hand-builds the graph), so every "parser" cell is
 > `none` by construction until Phase 2 begins the parser — that is expected, not a
 > regression.
@@ -49,12 +53,12 @@ compliant for G3 — it is a slice proof, not language coverage.
 
 | Pd object | Role | Parser | Audio verification | Notes |
 |---|---|---|---|---|
-| `osc~` | cosine oscillator | n/a (hand-built) | native inf, wasm inf | Slice 0. hvcc impl = int-phase phasor + 5th-order poly sine + `fmaf`; pdlang matches op-graph exactly → bit-identical. thumb pending (Task 4.3). |
+| `osc~` | cosine oscillator | n/a (hand-built) | native inf, wasm inf; thumb emit-only | Slice 0. hvcc impl = int-phase phasor + 5th-order poly sine + `fmaf`; pdlang matches op-graph exactly → bit-identical. thumb object emitted via pdlang's own inkwell TargetMachine (true `vfma.f32`, 0 fast-math) + links; ARM *run* descoped (D16), so no thumb SNR. |
 | `phasor~` | sawtooth phase ramp | n/a (hand-built) | isolated (inside `osc~`) | Phase accumulator proven as part of Slice 0; no standalone `phasor~→dac~` cluster yet. |
 | `*~` | signal multiply | n/a (hand-built) | isolated (inside Slice 0) | Scalar/vector multiply emitted in IR; not yet clustered on its own patch. |
 | `+~` | signal add | none | none | Trivial once the binop path generalizes; not emitted standalone yet. |
 | `-~` `/~` | signal sub / divide | none | none | SignalMath family; not started. |
-| `dac~` | audio output sink | n/a (hand-built) | native, wasm | Output buffer write proven on Slice 0 (channel-major geometry). |
+| `dac~` | audio output sink | n/a (hand-built) | native, wasm; thumb emit-only | Output buffer write proven on Slice 0 (channel-major geometry). thumb emitted+linked (part of the slice object); ARM run descoped (D16). |
 | `adc~` | audio input source | none | none | Needs input-buffer plumbing in the render shim. |
 | `line~` | signal ramp generator | none | none | SignalLine — control→signal; needed early for envelopes. |
 | `noise~` | white noise | none | none | SignalNam; RNG determinism matters for the oracle (pin seed). |
@@ -104,10 +108,13 @@ compliant for G3 — it is a slice proof, not language coverage.
 | Control objects parsed (`full`) | 0 | ~25 |
 | Objects fully compliant (parser `full` + audio pass all targets) | **0** | — |
 
-**Reading this honestly:** pdlang has proven the *vertical pipeline* (one chain,
-native+wasm, bit-identical) — NOT breadth. Zero objects are "compliant" in the
-G3 sense because there is no parser yet (by design, D4). The matrix will stay
-mostly `none` until Phase 2 starts the Rust parser and object breadth in
+**Reading this honestly:** pdlang has proven the *vertical pipeline* across all
+three targets — native + wasm **RUN** bit-identical to hvcc (inf dB), and ARM
+thumbv7em **emits + links** from the same IR (run descoped, D16) — **NOT** object
+breadth. Zero objects are "compliant" in the G3 sense because there is no parser
+yet (by design, D4). Phase 1 (three targets on the slice) is COMPLETE; from here
+Phase 2 measures perf vs hvcc and only later (Phase 3) starts the Rust parser and
+object breadth, so the matrix will stay mostly `none` through Phase 2 and fill in
 dependency order; its job from here is to make that breadth — and any silent
 drift — impossible to miss.
 
