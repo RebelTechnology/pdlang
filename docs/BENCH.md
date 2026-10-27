@@ -169,3 +169,64 @@ as **noise, not a speedup**. Full evidence:
 > this resolution. The real G4 lever — the IR mid-end `-O2` pipeline — remains
 > **A4-blocked**; this cycle only confirms the one in-process knob is exhausted
 > without it.
+
+---
+
+## Cycle 7 — bench opt-level methodology, diagnosed and made explicit (A4-independent)
+
+**What this cycle is (and is not).** Cycle 6b exhausted the in-process optimizer
+(backend `Aggressive` = noise on osc~), so the real G4 lever — the IR mid-end — is
+blocked on operator decision **APPROVALS A4**. Rather than idle, cycle 7 does the
+one A4-*independent* half of the R9(d) "debug-vs-`-O2`" cleanup: pin down, with
+evidence, the exact build/opt posture of every piece of the native bench, so the
+only residual asymmetry is the named, A4-blocked IR mid-end. **No perf claim, no
+G4 verdict** (C6). No `opt` shell-out, no LLVM bump, no fast-math (A4-gated).
+
+**Per-piece opt-level posture (read from `ci/run.sh` + `harness/bench.sh`):**
+
+| piece | built by | opt level |
+|---|---|---|
+| pdlang DSP object `pdlang_render.o` | pdlang's OWN inkwell `TargetMachine.write_to_file`; **no IR mid-end** (`emit_native_object`, `src/src/lib.rs`) | backend `Aggressive` (native, cycle 6b) |
+| hvcc DSP objects (C/C++) | `gcc -c -O2` / `g++ -c -O2` | `-O2` (incl. IR mid-end) |
+| bench timing driver `bench_driver.o` → `bench` | `gcc -c -O2 bench_driver.c`, linked `g++ -O2` | `-O2` |
+| geometry self-check `bench_shim` | `gcc -O2 bench_shim.c` | `-O2` |
+| native parity shim | `gcc -O2 pdlang_render_shim.c` | `-O2` |
+
+**The timing harness is already symmetric.** `harness/bench_driver.c` is a single
+`-O2` compilation unit that times BOTH engines in the same binary — pdlang via
+`pdlang_render(...)` and hvcc via a per-block `hv_processInline(...)` loop — with
+the same `rdtscp`+`CLOCK_MONOTONIC` instrumentation and the same median/spread
+code. So loop overhead is identical by construction; **there is no shim/driver
+opt-level asymmetry left to align.**
+
+**The "debug" label does NOT concern the DSP kernel — proven.** pdlang's DSP is
+LLVM IR emitted by pdlang's own `TargetMachine`, not rustc-compiled code. Emitting
+the object from a **debug**-built CLI and a **release**-built CLI yields a
+**byte-identical** object (md5 `db7c07a6…` both ways) and byte-identical IR. The
+cycle-5 "debug pdlang" label was only ever about the rustc build of the *CLI
+wrapper*, which does not affect the measured object. (Evidence commands:
+`harness/evidence/method-cycle7-native.txt`.)
+
+**What was aligned:** nothing runnable — everything a worker controls is already
+like-for-like. `src/src/lib.rs` is unchanged; no `ci/run.sh`/`harness/*.sh` edit
+was needed (none proposed). The deliverable is the diagnosis above.
+
+**Residual asymmetry (the one named knob):** hvcc's `-O2` runs a full LLVM IR
+mid-end pipeline; pdlang's emit path runs **no IR mid-end** (F1/R12). Closing that
+is exactly **APPROVALS A4** (`opt -O2` shell-out vs LLVM ≥15 bump), an operator
+decision. **So the bench is now like-for-like EXCEPT for that single A4-blocked
+knob — and it remains NOT a G4 verdict.**
+
+**Re-measured under the clarified posture** (`ci/run.sh bench`, N=200, warmup=50,
+both clocks; `ci/run.sh full` = exit 0, native + wasm `inf dB`, C2 guard 4/4):
+
+| engine | ns/sample (median \| min \| spread) | ref-TSC cyc/sample (median \| spread) |
+|---|---|---|
+| pdlang | 0.9946 \| 0.9925 \| 0.1081 | 2.5843 \| 0.2809 |
+| hvcc   | 6.3564 \| 6.1259 \| 0.7676 | 16.5250 \| 1.9939 |
+| ratio pdlang/hvcc | 0.1565 (ns) / 0.1564 (ref-TSC) | |
+
+No runnable change → "before" == "after"; vs the cycle-6b accepted baseline
+(0.9916 ns, ratio 0.1605) the ~0.003 ns / 0.004-ratio difference is well inside
+the 0.11 intra-run spread and hvcc's own 0.77 drift — **run-to-run jitter, not a
+methodology effect.** Carried as-is, no "faster/slower" wording (C6).
