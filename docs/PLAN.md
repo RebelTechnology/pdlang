@@ -239,3 +239,29 @@ component)** — fixing the `PDLANG_WASM`-not-self-contained snag the judge foun
   wake, never one of N's workers — independence preserved. Charter C3 reworded
   accordingly (the one charter change, by operator escalation per the Charter's
   own amendment rule).
+- D15 (operator, 2026-10-27): **The judge bubbles operator-action blockers up to
+  user via an approval queue.** `progress/APPROVALS.md` is an append-only queue
+  (shared file — judge-only writes, per D14) of blockers that ONLY the human
+  operator can clear (an install the agent can't do, a host-env change, physical
+  hardware, a policy/security decision). STANDING judge duty, every cycle: (1) open
+  a new item for any such blocker this cycle, with needs / why-the-agent-can't /
+  blocks / smallest-next-step — never silently absorb an operator-action blocker as
+  merely "honest-blocked"; (2) if any item is open, actively `send_message` user
+  (dashboard notification) naming the open ids, so it reaches the bell and does not
+  sit unseen in a file; (3) mark items `resolved` (date + how) once cleared and
+  verified, never delete. Distinct from an ordinary engineering blocker the loop
+  can work through itself — only true operator actions go here. Seeded mid-cycle-4
+  by operator request with A1 (no `qemu-system-arm`), A2 (rustup/clippy absent),
+  A3 (security gate over-matches multi-line toolchain-download probes).
+- D16 (operator, 2026-10-27): **ARM-RUN validation descoped — native + wasm is the
+  bar for now.** user: "Going forward, skip QEMU validation: native and wasm is
+  fine for now." Effect: Phase 1 "all three targets on the slice" is **COMPLETE
+  when native RUNs + wasm RUNs parity-clean AND ARM (thumbv7em) EMITS + LINKS**
+  (all verified cycle 4) — the ARM *execution*/SNR step (old tasks 4.1-run/4.2-run/
+  4.3, approval item A1) is dropped and A1 is resolved-by-descope. Goals unchanged:
+  G2 "three targets from one IR" still holds (ARM is a real emitted+linked
+  thumbv7em object from pdlang's own TargetMachine); only the ARM *run*-based G1
+  parity check is deferred. The judge must NOT gate Phase-1 acceptance on an ARM
+  run, must NOT spend cycles chasing qemu/OWL, and may advance to Phase 2 (fusion +
+  vectorized math, measured perf vs hvcc) once native+wasm are solid. Re-open ARM
+  run only if the operator re-prioritises OWL hardware.
