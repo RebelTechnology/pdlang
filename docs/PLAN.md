@@ -223,3 +223,19 @@ component)** — fixing the `PDLANG_WASM`-not-self-contained snag the judge foun
   hvcc `core/hv2ir/HLang*.py` + `generators/ir2c/`. Seeded mid-cycle-4 by operator
   request; first judge-owned refresh due the next judge wake. It is the concrete,
   per-object scoreboard for G1+G3 breadth and for catching silent drift.
+- D14 (operator, 2026-10-27): **Parallel fan-out loop + C3 relaxed to git
+  worktrees.** user authorized the judge to fan out several INDEPENDENT workers
+  per cycle, each in its own `git worktree` (not a `cp` clone). Protocol: the judge
+  authors `progress/FANOUT.json` (K workers, each a DISJOINT `owns_files` set + a
+  `cycleN/<id>` branch + a worktree under `../pdlang-worktrees/`); `loop_dispatch.py`
+  is a state machine over `STATE.json.stage` ∈ {awaiting_judge, fanout,
+  awaiting_collect}; a COLLECTOR merges the branches to `cycleN/integration`, runs
+  the full gate on the merged tree, and writes the single PROGRESS entry; a fresh
+  judge then reviews. Invariants: (a) only the judge + collector write shared files
+  (PLAN/PROGRESS/STATE/TASKS/CHARTER/MATRIX/FANOUT); a worker writes only its
+  worktree + `progress/fragments/<id>.md` + its own FANOUT status. (b) K=1 serial
+  is the default; parallelism requires the judge to CERTIFY disjoint ownership.
+  (c) worktrees pruned after ACCEPT. (d) the judge reviewing cycle N is a fresh
+  wake, never one of N's workers — independence preserved. Charter C3 reworded
+  accordingly (the one charter change, by operator escalation per the Charter's
+  own amendment rule).

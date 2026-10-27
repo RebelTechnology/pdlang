@@ -19,29 +19,45 @@ The judge scores you against the charter, not against the plan.
 
 ## 2. How the work is organized (the loop)
 
-pdlang runs an autonomous **engineer → judge** loop:
+pdlang runs an autonomous loop with a **parallel fan-out** inner stage:
 
 ```
-          ┌───────────────────────────────────────────────┐
-          ▼                                                │
-   [ENGINEER cycle N]  do the next task(s) in TASKS.md     │
-          │            build + run harness, record results │
-          ▼                                                │
-   append to PROGRESS.md (durable; never overwrite)        │
-          │                                                │
-          ▼                                                │
-   [JUDGE cycle N]  independently verify the claims,       │
-          │         score vs CHARTER goals, update PLAN.md, │
-          │         write the next TASKS.md                 │
-          └────────────────────────────────────────────────┘
+   [JUDGE cycle N-1]  verify the finished cycle, then AUTHOR the next cycle as a
+          │           fan-out plan: TASKS.md + progress/FANOUT.json (K workers,
+          │           each with DISJOINT file ownership + its own git worktree)
+          ▼
+   [ENGINEER workers]  w1 ‖ w2 ‖ … ‖ wK  — run in parallel, ONE git worktree each
+          │            (branch cycleN/<id>), build + quick-gate, commit, write a
+          │            progress FRAGMENT + flip own status in FANOUT.json
+          ▼
+   [COLLECT / MERGE]  merge every worker branch to cycleN/integration, run the
+          │           FULL gate on the MERGED tree, append ONE combined entry to
+          │           PROGRESS.md, bump STATE.json → awaiting_judge
+          ▼
+   [JUDGE cycle N]  independently verify the merged result, score vs CHARTER,
+          │         refresh COMPLIANCE-MATRIX.md, update PLAN.md, author cycle N+1
+          └──────────────────────────────────────────────── (loop) ─────────────
 ```
 
-- **Engineer** executes the current `tasks/TASKS.md` to their definition of done,
-  then appends a cycle entry to `progress/PROGRESS.md`.
-- **Judge** does NOT trust the engineer's claims. It independently re-runs builds
-  / the harness, checks artifacts exist and behave, scores against the charter,
-  revises `docs/PLAN.md` if needed (goals never change), and writes the next
-  `tasks/TASKS.md`.
+The state machine lives in `progress/STATE.json` (`stage` ∈
+{`awaiting_judge`, `fanout`, `awaiting_collect`}); `loop_dispatch.py` reads it
++ `FANOUT.json` and tells each cron wake who to be. **K=1 (serial) is the default
+whenever tasks are not genuinely independent** — parallelism is an option the
+judge earns by certifying disjoint file ownership, never the default.
+
+- **Engineer worker** executes its OWN assigned task from `FANOUT.json` inside its
+  OWN git worktree, owning a DISJOINT set of files. It writes only its worktree +
+  its fragment `progress/fragments/<id>.md` + its own status in `FANOUT.json`.
+  It NEVER writes a shared file (PLAN/PROGRESS/STATE/TASKS/CHARTER/MATRIX/FANOUT).
+- **Collector** merges the worker branches, runs the full gate on the merged tree,
+  and writes the single durable PROGRESS entry. Only the judge and collector
+  touch shared files.
+- **Judge** does NOT trust any worker or the collector. It independently re-runs
+  builds / the harness on the merged tree, checks artifacts, scores against the
+  charter, refreshes the compliance matrix, revises `docs/PLAN.md` (goals never
+  change), and authors the next cycle's `TASKS.md` + `FANOUT.json`. The judge that
+  reviews cycle N is a FRESH wake, separate from that cycle's workers/collector —
+  independence preserved.
 - **Every cycle amends `progress/PROGRESS.md`** — append-only, durable. It is the
   source of truth for "where are we," and it survives restarts/compaction.
 
@@ -87,7 +103,10 @@ pdlang runs an autonomous **engineer → judge** loop:
    regression.
 4. **Fast-math is opt-in per kernel** (C2), never global; any kernel using it must
    still pass parity.
-5. **One worktree per repo, feature branches, no parallel clones** (C3). Commit
+5. **Git worktrees only, feature branches, NEVER `cp`/rsync clones** (C3). Each
+   parallel worker runs in its own `git worktree add` checkout on a
+   `cycleN/<id>` branch; the collector merges them. Duplicating the tree is still
+   banned. Commit
    working changes; never leave the tree dirty across cycles without recording why.
 6. **Build + harness green before "done"** (C4). If you can't run the build/tests
    (missing dep, environment), that is a finding to record, not a thing to skip.

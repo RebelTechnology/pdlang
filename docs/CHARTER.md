@@ -52,7 +52,15 @@ with a real compiler that emits LLVM IR directly.
 - **C1 — Parity oracle is SNR-cluster, per-target, never bitwise.**
 - **C2 — Fast-math is opt-in per kernel**, never a global `-ffast-math`; any
   kernel using `reassoc`/`contract`/`afn` must still pass G1.
-- **C3 — One worktree per repo, work on feature branches; no parallel clones.**
+- **C3 — Git worktrees only; NEVER `cp`/rsync clones.** Parallelism within a
+  cycle is allowed via `git worktree add` (shared object store, separate checkout
+  dirs — not a copy) on feature branches `cycleN/<worker-id>`; a collector merges
+  them back. What remains banned is DUPLICATING the tree (`cp -r`/rsync into
+  `pdlang-master`, per-variant dirs, a portable clone that drifts) — the pattern
+  that caused lost work. Worktrees live in the sibling dir `../pdlang-worktrees/`,
+  never inside the repo, and are pruned (`git worktree remove`) after the judge
+  accepts. *(Relaxed from "one worktree, no parallels" by operator user,
+  2026-10-27, to enable the parallel fan-out loop — see Plan D14.)*
 - **C4 — Every change builds and passes the harness before it counts as done.**
 - **C5 — Destructive operations require human confirmation; no force-push to
   protected branches.**
