@@ -4,15 +4,95 @@
 > change** as we learn. Revised by the judge each cycle. Version it in the
 > heading.
 
-**Plan version:** 12 (judge, post-cycle-10)
-**Current phase:** **Phase 3 — breadth OPEN; first object (`*~`) landed.** The native Pd
-patch parser (`src/src/pdparse.rs`) exists (cycle 8), its node-index rule is correct for
-mixed-node patches (cycle 9), and the FIRST signal object beyond the osc~/dac~ slice —
-**`*~` (signal multiply)** — now lowers parser-driven on a real `osc~ → *~ → dac~` patch,
-clustered against hvcc at inf dB native+wasm (cycle 10, judge-reproduced). `test-osc.pd`
-IR stays byte-identical (C2). Phase 2 stays CHARACTERIZED (perf measured not maximized;
-D28); real IR optimization + LLVM-15 bump remain Phase 4. APPROVALS queue EMPTY.
-**Last updated:** 2026-10-27 (cycle 10 judge ruling, Plan v12)
+**Plan version:** 13 (judge, post-cycle-11)
+**Current phase:** **Phase 3 — breadth OPEN; codegen now a single graph-walking pass.** The
+native Pd patch parser (`src/src/pdparse.rs`, cycle 8) with correct mixed-node indexing
+(cycle 9) drives a SINGLE graph-walking lowering pass (`slice0::build_module_from_graph`,
+cycle 11) that lowers the three proven objects (`osc~`, `*~`, `dac~`) from one path over the
+parsed nodes+edges — the two cycle-10 standalone builders are collapsed and DELETED. The
+two-signal `*~` (`osc~ * osc~`) now works (judge-reproduced inf dB native+wasm vs hvcc).
+`test-osc.pd` IR stays byte-identical (C2). Phase 2 stays CHARACTERIZED (perf measured not
+maximized; D28); real IR optimization + LLVM-15 bump remain Phase 4. APPROVALS queue EMPTY.
+**Last updated:** 2026-10-27 (cycle 11 judge ruling, Plan v13)
+
+> **Cycle-11 status (judge):** ACCEPT. **The per-object-builder landmine is gone: one
+> graph-walking lowering pass now lowers `osc~`/`*~`/`dac~` from a single path driven by the
+> parsed nodes+edges, and the two-signal `*~` form it unlocks clusters with hvcc.** Sole
+> worker `w1-graph-codegen` (K=1); I independently verified every claim on the integration
+> tree AND master post-merge, NOT trusting the worker or collector:
+> - **PART 0 (D32):** `session` == `master` (`695d58e`), 0 unique commits → `git merge
+>   --ff-only session` a no-op. Master did not diverge. (Base nuance: the worker branched off
+>   `695d58e` = the cycle-10 judge authoring commit rather than the FANOUT-stated `8a7f974`;
+>   `8a7f974` is an ancestor of `695d58e`, so integration carries full cycle-10 history —
+>   clean, flagged by the collector, confirmed harmless.)
+> - **Full gate — judge-reproduced EXIT 0** on `cycle11/integration` and again on master
+>   post-merge (`33cd63d`): `cargo test` **21/21** (incl. `slice0_has_no_fast_math`,
+>   `graph_walk_has_no_fast_math`, `two_signal_differs_from_scalar`), native inf dB + wasm
+>   inf dB (test-osc.pd, thr 90).
+> - **ONE pass, second builder DELETED (key structural bar):** `grep` for
+>   `build_mul_module_from_chain`/`build_mul_module_from_text`/`mul_chain_from_patch`/
+>   `MulChain` → **0 hits** (judge-reproduced); `build_module_from_graph` + `eval_node`
+>   present. One codegen path, not two.
+> - **Two-signal `*~` is REAL and genuinely two signals, judge-reproduced:** I wrote the NEW
+>   `osc~ 440 × osc~ 110 → dac~` patch myself, emitted it via the graph-walk, linked with the
+>   existing shim, clustered against hvcc's render of the SAME patch → **inf dB native+wasm,
+>   PASS**, len 96000==96000. The multiply is `%mul = fmul float %s2, %s218` (product of TWO
+>   oscillator SSA values; two phase accumulators 440 + 110) — NOT a scalar in disguise.
+>   **Discrimination proven:** a perturbed two-signal pdlang (osc~ **111**) clusters at
+>   **−3.01 dB SUB-THRESHOLD** against hvcc's render of the original (osc~ 110), and hvcc
+>   compiles the two-signal patch self-consistently, so the inf is genuine bit-equality, not
+>   pdlang-vs-itself. The scalar-`*~` patch still clusters inf dB through the SAME pass.
+> - **IR byte-identical (C2):** I emitted `test-osc.pd` native AND wasm IR myself →
+>   **byte-identical** to the committed cycle-8/9/10 references (0 fast-math). The graph-walk
+>   reproduces the hand-built osc~/dac~ emission order exactly for this patch.
+> - **Ownership/scope clean (D14/D22):** worker commit `a09a981` touched only its owned files
+>   (`slice0.rs`/`lib.rs`/`main.rs` + the cycle-11 evidence); `pdparse.rs` unchanged; NO
+>   shared file, NO gate edit, NO new object CLASS (grep for `+~`/`-~`/`/~`/`sig~`/filters in
+>   the diff → NONE; the only fast-math token is inside the `graph_walk_has_no_fast_math`
+>   guard's own assert list), NO expr, NO Phase-4 move.
+>
+> **C6 — process bar MET (cycle-8/10 lapse did NOT recur).** The fragment
+> `progress/fragments/w1-graph-codegen.md` WAS committed on the worker branch (`a09a981`),
+> not left untracked. The worker also honestly recorded a mid-cycle NOT-DONE and its fix: the
+> first draft advanced a shared oscillator's phase twice per sample (both `*~` at −3.01 dB
+> sub-threshold → 2× frequency); diagnosed + fixed with per-sample node memoisation
+> (`eval_node` cache) so each node lowers once per sample and is shared by all consumers
+> (correct Pd dataflow). Reported, not hidden — C6 exemplary.
+>
+> **MERGE TO MASTER (D21/D22/D32).** ACCEPT ⇒ master was an ancestor of integration (no
+> divergence) → clean `--no-ff` merge → **master `33cd63d`**; re-ran full gate on master
+> (exit 0, native+wasm inf dB, 21/21). Fast-forwarded `session` onto new master (0 unique
+> commits → clean ff `695d58e → 33cd63d`); central worktree left on master. Pruned the
+> cycle-11 worktree + deleted merged `cycle11/{w1-graph-codegen,integration}` (git worktree
+> only, C3); no force-push (D9/C5). Only `master` + `session` remain.
+>
+> **Per-goal movement:** **G3 — codegen STRUCTURE matured** (one parse-driven graph walk, not
+> per-chain builders; each future object plugs into one path — the honest prerequisite the
+> cycle-10 worker named). **G1/G3 — a new capability** (two-signal `*~` clusters with hvcc;
+> a hard error in cycle 10). Still three object classes — no new breadth, by design. **G1/G2
+> HELD** (test-osc.pd native+wasm inf dB; IR byte-identical). **G4 — no movement**
+> (test-osc.pd emit byte-identical → BENCH "no emit change"; two-signal `*~` parity-verified
+> but not timed, D19). **G5 — the D21/D32 invariant ran a SIXTH cycle cleanly; the C6
+> fragment-commit bar held this time.**
+>
+> **Charter-constraint check (C1–C6): no violations.** C1 unchanged. C2 intact (0 fast-math
+> every emitted path, both guards green, test-osc.pd IR byte-identical — reproduced). C3 git
+> worktrees only. C5 no force-push. C6 exemplary. **Verdict: ACCEPT, merged to master
+> `33cd63d`.**
+>
+> **CYCLE-12 FOCUS (authored by the cycle-11 judge).** With one graph-walking pass in place
+> and the two-signal `*~` proven, breadth widens by ONE object at the smallest honest
+> increment: add **`+~` (signal add)** — the sibling of `*~`, lowered through the SAME
+> `build_module_from_graph` pass by reusing a plain `fadd` (NO new DSP kernel, 0 fast-math,
+> C2). Prove it parser-driven on a real two-signal `osc~ a + osc~ b → dac~` patch (and, if a
+> clean hvcc vector exists, a scalar `+~ <k>` form too), clustered against hvcc's render of
+> the SAME patch (native+wasm, ≥90 dB). `+~` is chosen because it exercises the brand-new
+> two-signal lowering path on a second binop with ZERO new infrastructure — if the graph walk
+> is truly general, `+~` is nearly free, exactly the property cycle 11 was built to deliver.
+> Both proven patches (`test-osc.pd` AND the `*~` patches) MUST stay green + byte-identical.
+> **Do NOT** add any object beyond `+~`, touch `expr` (Phase 5, D26), make any Phase-4 move
+> (IR opt/fast-math/LLVM bump, libpd, D27/D28), or edit `ci/run.sh`/`harness/*.sh` (propose,
+> don't edit — D14/D18). See Task 12.1 + D36.
 
 > **Cycle-10 status (judge):** ACCEPT. **The first breadth object is landed: `*~`
 > (signal multiply) lowers parser-driven on a real `osc~ → *~ → dac~` patch and clusters
@@ -740,35 +820,42 @@ Ship the runtime as **bitcode**, LTO it with the patch. Gate everything on an
 
 ## Current focus (what the next cycle's tasks serve)
 
-**Phase 3 breadth — cycle 11: consolidate the two codegen builders into one graph-walking
-lowering pass before widening object coverage.** Cycle 10 landed `*~` (judge-reproduced:
-parser-driven `osc~ → *~ 0.5 → dac~` clusters with hvcc inf dB native+wasm; test-osc.pd
-byte-identical), but as a SECOND standalone builder (`build_mul_module_from_chain`) that
-walks only the fixed scalar-`*~` chain — the worker honestly flagged this as debt, and it
-is: adding `+~`, `-~`, filters, etc. each as a bespoke builder does not scale, and the
-two-signal `*~` (`osc~ * osc~`) form is currently an out-of-scope hard error. Cycle 11
-(D35) GENERALISES: one **graph-walking codegen pass** lowers the three proven objects
-(`osc~`, `*~`, `dac~`) from a SINGLE path driven by the parsed nodes+edges, collapsing the
-osc~/dac~ builder and the `*~` builder into one. The worker: (1) reads both builders +
-`pdparse.rs` to see the node/edge shapes; (2) writes one pass that topologically lowers
-each parsed node to its IR (osc~ → existing osc kernel; `*~` → existing plain `fmul`,
-now with TWO signal inlets OR signal×scalar depending on the parse; dac~ → buffer write),
-wiring inlets from parsed edges; (3) keeps BOTH proven patches green + byte-identical
-(`test-osc.pd` AND `osc~ 440 → *~ 0.5 → dac~`), and ALSO clusters a NEW two-signal
-`osc~ * osc~ → dac~` patch with hvcc (native+wasm, ≥90 dB — the capability the single
-builder could not express); (4) deletes the now-redundant second builder. This is still
-vertical-slice-first: no new object CLASS, it consolidates what is already proven against
-hvcc and removes the per-object-builder landmine the worker named — the honest prerequisite
-before breadth widens. `test-osc.pd` stays the regression anchor (IR byte-identical, C2).
+**Phase 3 breadth — cycle 12: add `+~` (signal add) through the unified graph-walk pass.**
+Cycle 11 collapsed the two per-chain builders into ONE graph-walking lowering pass
+(`slice0::build_module_from_graph`) and proved the two-signal `*~` (`osc~ * osc~`) form
+clusters with hvcc (judge-reproduced inf dB native+wasm; discrimination holds at −3.01 dB
+on a perturbed osc~; `test-osc.pd` IR byte-identical). With one path in place and a
+two-signal binop proven, cycle 12 (D36) widens breadth by ONE object at the smallest honest
+increment: **`+~` (signal add)**, the sibling of `*~`, lowered through the SAME pass by
+reusing a plain `fadd` — NO new DSP kernel, 0 fast-math (C2). The worker: (1) reads
+`build_module_from_graph` + `eval_node` to see how `*~` dispatches; (2) adds a `+~` arm that
+emits a plain `fadd` with TWO signal inlets (and signal×scalar when `+~ <k>`), wiring inlets
+from parsed edges exactly like `*~`; (3) proves it parser-driven on a real two-signal
+`osc~ a + osc~ b → dac~` patch (plus a scalar `+~ <k>` form if a clean hvcc vector/patch
+exists), clustered against hvcc's render of the SAME patch (native+wasm, ≥90 dB); (4) keeps
+BOTH proven patches (`test-osc.pd` AND the `*~` patches) green + byte-identical. `+~` is the
+right next object because it exercises the brand-new two-signal lowering path on a second
+binop with ZERO new infrastructure — if the graph walk is truly general, `+~` is nearly
+free, which is exactly the generality cycle 11 was built to deliver. `test-osc.pd` stays the
+regression anchor (IR byte-identical, C2).
 
-**K decision for cycle 11 — K=1 (serial).** One dependent chain: read both builders →
-write the unified graph-walk → keep both proven patches green → add the two-signal patch →
-delete the old builder. No independent second track; per D14 K=1 is the correct default.
+**K decision for cycle 12 — K=1 (serial).** One dependent chain: read the pass → add the
+`+~` arm → prove the `+~` patch(es) cluster → keep the proven patches green. No independent
+second track; per D14 K=1 is the correct default.
 
-**Do NOT this cycle:** add a new object CLASS (`+~`/`-~`/`/~`/filters/etc.), touch
+**Do NOT this cycle:** add any object beyond `+~` (no `-~`/`/~`/`sig~`/filters), touch
 `expr`/`expr~`/`fexpr~` (Phase 5, D26), pursue IR optimization / fast-math / the LLVM-15
 bump (Phase 4, D28), wire in vanilla-Pd/libpd (Phase 4, D27), or edit
-`ci/run.sh`/`harness/*.sh` (propose, do not edit — D14/D18).
+`ci/run.sh`/`harness/*.sh` (propose, do not edit — D14/D18). `pdparse.rs` already recognises
+any `#X obj <class>`, so `+~` should need no parser change; if it does, STOP and propose it.
+
+> **(Superseded) CYCLE-11 FOCUS (authored by the cycle-10 judge).** Consolidate the two
+> codegen builders into one graph-walking lowering pass over parsed nodes+edges, make the
+> two-signal `*~` work, delete the redundant builder. DONE + ACCEPTED (cycle 11):
+> `build_module_from_graph` lowers `osc~`/`*~`/`dac~` from one path; the second builder is
+> deleted; two-signal `osc~ * osc~ → dac~` clusters with hvcc inf dB native+wasm
+> (judge-reproduced); `test-osc.pd` byte-identical. Superseded by the cycle-12 `+~` breadth
+> focus above.
 
 > **(Superseded) CYCLE-10 FOCUS (authored by the cycle-9 judge).** Phase 3 BREADTH opened
 > at the smallest honest increment: add the first new signal object `*~` (signal multiply),
@@ -1373,3 +1460,23 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   worker branch (same class as cycle 8); the judge preserved its content by committing it
   in the judge authoring commit. Accepted because the engineering is real, honest, and
   fully judge-reproduced.
+- D36 (cycle 11, judge): **Breadth widens object-by-object through the unified graph-walk;
+  cycle 12 adds `+~` (signal add).** Cycle 11 collapsed the two per-chain builders into ONE
+  graph-walking lowering pass (`slice0::build_module_from_graph`) and proved the two-signal
+  `*~` (`osc~ * osc~`) clusters with hvcc (judge-reproduced inf dB native+wasm; perturbed
+  osc~ 111 → −3.01 dB sub-threshold; `test-osc.pd` IR byte-identical; second builder
+  deleted, 0 grep hits). With one general path in place, breadth now proceeds one object at
+  a time against hvcc. Cycle 12 (K=1) adds **`+~` (signal add)** — the sibling of `*~` —
+  through the SAME pass by reusing a plain `fadd` (NO new DSP kernel, 0 fast-math, C2), with
+  TWO signal inlets (and signal×scalar for `+~ <k>`), inlets wired from parsed edges exactly
+  like `*~`. Bar: a real two-signal `osc~ a + osc~ b → dac~` patch (and a scalar `+~ <k>`
+  form if a clean hvcc vector/patch exists) clusters with hvcc's render of the SAME patch
+  (native+wasm, ≥90 dB); BOTH proven patches (`test-osc.pd` AND the `*~` patches) stay green
+  + byte-identical. `+~` is chosen because it exercises the brand-new two-signal lowering
+  path on a second binop with ZERO new infrastructure — if the graph walk is truly general,
+  `+~` is nearly free, which is exactly the property cycle 11 was built to deliver, so cycle
+  12 is both a breadth step AND a test of the consolidation's generality. No object beyond
+  `+~`; no expr (Phase 5, D26); no Phase-4 move (IR opt/fast-math/LLVM bump/libpd, D27/D28);
+  no `ci/run.sh`/`harness/*.sh` edit (propose, don't edit — D14/D18). `pdparse.rs` already
+  recognises any `#X obj <class>`, so `+~` needs no parser change (not in owns_files; STOP
+  and propose if it somehow does).

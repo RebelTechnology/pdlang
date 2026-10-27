@@ -11,22 +11,29 @@
 > `core/hv2ir/HLang*.py` set; "feature parity" (G1) = pdlang passes hvcc's
 > `tests/pd/**` vectors for these objects under the SNR-cluster oracle.
 >
-> Last updated: **cycle 10 (judge wake — ACCEPT; FIRST breadth object `*~` landed).**
-> Cycle 10 added `*~` (signal multiply, scalar-arg form) as the first signal object
-> beyond the osc~/dac~ slice: the parser already recognised `#X obj ... *~ 0.5` as a
-> `NodeKind::Object` (cycle 8/9, pdparse.rs unchanged), and cycle 10 added the codegen
-> lowering (reusing the EXISTING plain `fmul` — no new kernel, 0 fast-math) driving a real
-> `osc~ -> *~ 0.5 -> dac~` patch. Judge-reproduced: my own render of that patch CLUSTERS
-> with hvcc's render of the SAME patch at inf dB (native), and a perturbed `*~ 0.501`
-> drops to 53.98 dB sub-threshold — so the inf is genuine and the parsed scalar is live
-> in codegen. `test-osc.pd` native+wasm IR BYTE-IDENTICAL to cycle 8/9 (the osc~/dac~
-> path is a separate, untouched builder), `ci/run.sh full` exit 0 (19 tests, 6 new `*~`
-> tests + C2 guard green). So `*~` moves from `n/a (hand-built) / isolated` to a real
-> `parsed (osc~→*~→dac~ subset) / native+wasm inf` status — the FIRST object added
-> beyond the opening slice. Honest scope: only the SCALAR-arg `*~ <k>` form in the
-> `osc~→*~→dac~` topology; the two-signal `*~` (osc~ * osc~) is an explicit out-of-scope
-> hard error, and the `*~` path is a SECOND standalone builder, not a general graph walk.
-> The cycle-9 note below is retained.
+> Last updated: **cycle 11 (judge wake — ACCEPT; codegen consolidated into ONE graph-walking pass; two-signal `*~` now works).**
+> Cycle 11 did NOT add a new object class — it paid down the cycle-10 debt. The two
+> cycle-10 standalone per-chain builders (`build_slice0_module` for osc~/dac~ and
+> `build_mul_module_from_chain` for osc~/`*~`/dac~) are replaced by ONE graph-walking
+> lowering pass, `slice0::build_module_from_graph`, lowering `osc~`/`*~`/`dac~` from a
+> single path driven by the parsed nodes+edges (resolve each dac~ inlet by walking parsed
+> edges back through `*~` to `osc~`; one phase accumulator per interned `osc~`; each node
+> evaluated once per sample via a memoised `eval_node` cache — correct Pd dataflow). The
+> redundant second builder (`build_mul_module_from_chain`/`build_mul_module_from_text`/
+> `mul_chain_from_patch`/`MulChain`) is DELETED (judge-reproduced: 0 grep hits). As a
+> natural consequence the **two-signal `*~` (`osc~ * osc~`), a hard error in cycle 10, now
+> works**: judge-reproduced on a NEW `osc~ 440 × osc~ 110 → dac~` patch, my render clusters
+> with hvcc's render of the SAME patch at **inf dB native+wasm**, the multiply is
+> `%mul = fmul float %s2, %s218` (product of TWO oscillator SSA values, two phase
+> accumulators — genuinely two signals, not a scalar in disguise), 0 fast-math. The
+> scalar-`*~` patch still clusters inf dB through the unified pass. Discrimination holds
+> (perturbed two-signal osc~ 111 → −3.01 dB sub-threshold). `test-osc.pd` native+wasm IR
+> **byte-identical** to cycle 8/9/10 (judge-reproduced), `ci/run.sh full` exit 0 (21 tests,
+> new `graph_walk_has_no_fast_math` + `two_signal_differs_from_scalar` + C2 guard green).
+> So `*~`'s status strengthens from `parsed (…scalar-arg) / native+wasm inf` (a standalone
+> builder) to **`parsed (osc~→*~→dac~ via general graph-walk; scalar AND two-signal forms)
+> / native+wasm inf`**. Still three objects (`osc~`, `*~`, `dac~`) — no new class — but now
+> lowered from ONE pass that future objects plug into. The cycle-10/9/8 notes below are retained.
 >
 > _(cycle 9 note, retained):_ Cycle 9 hardened `pdparse.rs`'s node-index rule to count ALL node-creating records
 > (`#X obj`/`#X msg`/`#X floatatom`/`#X symbolatom`/`#X text`/`#X restore` + any
@@ -107,9 +114,9 @@ compliant for G3 — it is a slice proof, not language coverage.
 
 | Pd object | Role | Parser | Audio verification | Notes |
 |---|---|---|---|---|
-| `osc~` | cosine oscillator | parsed (test-osc.pd subset) | native inf, wasm inf; thumb emit-only | Slice 0. **Cycle 8: graph for `test-osc.pd` now BUILT FROM A PARSE** (`pdparse.rs`→`build_slice0_module`; freq 440/880 + L/R routing derived from the parse, not literals; judge-reproduced byte-identical IR). Only this patch's `#X obj osc~` subset, NOT general `osc~` parsing. hvcc impl = int-phase phasor + 5th-order poly sine + `fmaf`; pdlang matches op-graph exactly → bit-identical. thumb object emitted via pdlang's own inkwell TargetMachine (true `vfma.f32`, 0 fast-math) + links; ARM *run* descoped (D16), so no thumb SNR. |
+| `osc~` | cosine oscillator | parsed (test-osc.pd subset) | native inf, wasm inf; thumb emit-only | Slice 0. **Cycle 11: now lowered via the general graph-walk** (`build_module_from_graph`), which reproduces the hand-built osc~/dac~ emission order for `test-osc.pd` exactly → emitted IR BYTE-IDENTICAL to cycle 8/9/10 (judge-reproduced). **Cycle 8: graph for `test-osc.pd` BUILT FROM A PARSE** (freq 440/880 + L/R routing derived from the parse, not literals). Only this patch's `#X obj osc~` subset, NOT general `osc~` parsing. hvcc impl = int-phase phasor + 5th-order poly sine + `fmaf`; pdlang matches op-graph exactly → bit-identical. thumb object emitted via pdlang's own inkwell TargetMachine (true `vfma.f32`, 0 fast-math) + links; ARM *run* descoped (D16), so no thumb SNR. |
 | `phasor~` | sawtooth phase ramp | n/a (hand-built) | isolated (inside `osc~`) | Phase accumulator proven as part of Slice 0; no standalone `phasor~→dac~` cluster yet. |
-| `*~` | signal multiply | parsed (osc~→*~→dac~ subset, scalar-arg) | native inf, wasm inf | **Cycle 10: FIRST breadth object.** Parser recognises `#X obj ... *~ <k>` as `NodeKind::Object` with its scalar creation arg (cycle 8/9, pdparse.rs unchanged); cycle 10 lowers it on the codegen path reusing the EXISTING plain `fmul` (no new kernel, 0 fast-math — C2). Judge-reproduced on a `osc~ 440 → *~ 0.5 → dac~` patch: my render clusters with hvcc's render of the SAME patch at inf dB native (and wasm via `ci/run.sh full`), perturbed `*~ 0.501` → 53.98 dB sub-threshold (parse scalar live, oracle discriminates). Scope: SCALAR-arg form only, in this topology; two-signal `*~` is an honest out-of-scope error; it is a SECOND standalone builder, not a general graph walk. |
+| `*~` | signal multiply | parsed (osc~→*~→dac~ via general graph-walk; scalar AND two-signal) | native inf, wasm inf | **Cycle 11: now lowered via the general graph-walk** (`build_module_from_graph`), not a standalone builder. Both forms work: scalar `*~ <k>` (`%mul = fmul float %s, <k>`) AND two-signal `osc~ * osc~` (`%mul = fmul float %sL, %sR`, two phase accumulators). Judge-reproduced: scalar patch (`osc~ 440 → *~ 0.5 → dac~`) and NEW two-signal patch (`osc~ 440 × osc~ 110 → dac~`) each cluster with hvcc's render of the SAME patch at inf dB native+wasm; perturbed two-signal (osc~ 111) → −3.01 dB sub-threshold (oracle discriminates). Reuses the EXISTING plain `fmul` (no new kernel, 0 fast-math — C2). _(cycle 10:_ first landed as scalar-arg via a second standalone builder, now consolidated.) |
 | `+~` | signal add | none | none | Trivial once the binop path generalizes; not emitted standalone yet. |
 | `-~` `/~` | signal sub / divide | none | none | SignalMath family; not started. |
 | `dac~` | audio output sink | parsed (test-osc.pd subset) | native, wasm; thumb emit-only | Output buffer write proven on Slice 0 (channel-major geometry). **Cycle 8: dac~ node + its two inlet connections now parsed** from `test-osc.pd` and used to route L/R (inlet 0→osc~440, inlet 1→osc~880); only this patch's `#X obj dac~`/`#X connect` subset. thumb emitted+linked (part of the slice object); ARM run descoped (D16). |
