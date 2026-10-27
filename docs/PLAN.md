@@ -1146,3 +1146,24 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   cron message judge bullet, and this decision. The `session` branch + worktree are
   bootstrapped off master; this very D32 change is the first commit on `session`
   (the next judge PART 0 lands it on master — dogfooding the new flow).
+- D33 (operator, 2026-10-27): **STATE.json + FANOUT.json become the untracked,
+  single-copy CONTROL PLANE; they live only in the central worktree and are never
+  committed or merged.** Root cause fixed: STATE/FANOUT were git-tracked, so each
+  branch carried its own copy. The collector wrote `awaiting_judge` on
+  `cycleN/integration`, but `loop_dispatch.py whoami` runs in the CENTRAL worktree on
+  master and read master's STALE copy — so after the D31 self-trigger was removed, a
+  scheduled wake never saw that the cycle had advanced to the judge, and the loop
+  STALLED at the collect->judge hand-off (observed on cycle 9: integration at
+  `awaiting_judge` while the central worktree still read cycle-8 `fanout`, and whoami
+  mis-resolved to an already-finished engineer). Fix: `.gitignore` both files,
+  `git rm --cached` them, and make every role read/write them IN PLACE at the central
+  absolute paths ({ROOT}/progress/STATE.json, {ROOT}/progress/FANOUT.json) with NO
+  git add/commit/merge. There is now exactly ONE copy, always current, readable from
+  any checked-out branch — so a scheduled wake always sees the true stage and the
+  no-trigger cadence (D31) actually works. PROGRESS.md and all source stay tracked and
+  versioned as before; only the two control files move off git. Parallel engineers
+  flip their own status with a read-modify-write on the single central FANOUT (race
+  note unchanged). Wired: .gitignore, dispatcher docstring + path block, judge PART 2
+  STATE/FANOUT write, collector step 5, engineer status-flip step. Operator
+  observation: this is the design flaw D31 exposed rather than created — the
+  self-trigger had been masking it by carrying control implicitly across branches.
