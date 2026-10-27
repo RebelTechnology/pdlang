@@ -11,7 +11,19 @@
 > `core/hv2ir/HLang*.py` set; "feature parity" (G1) = pdlang passes hvcc's
 > `tests/pd/**` vectors for these objects under the SNR-cluster oracle.
 >
-> Last updated: **cycle 13 (judge wake — ACCEPT; `-~` (signal subtract) + `/~` (signal divide) added through the unified graph-walk pass; the elementary +/−/×/÷ arithmetic family is now complete).**
+> Last updated: **cycle 14 (judge wake — ACCEPT; `sig~` (constant → signal) added through the unified graph-walk pass as the FIRST non-binop, non-oscillator signal object — a constant SOURCE node).**
+> Cycle 14 added `sig~` as a `Signal::Sig(node, k)` SOURCE variant lowered to a plain `ConstantFP`
+> (no signal inlet, no phase accumulator, no kernel, no arithmetic, 0 fast-math) — the
+> `master..integration` `src/` diff is `slice0.rs` only. No-arg default 0 matches hvcc's `SignalVar`.
+> Judge-reproduced on patches I emitted myself: `sig~ 0.25 → dac~` (bare constant store, no phase/FMA)
+> and `osc~ 440 * sig~ 0.5 → dac~` (one phase slot, `fmul` with the sig~ constant as inlet-1 operand —
+> genuinely a composed source, not a `*~ 0.5` scalar) each cluster with hvcc at **inf dB native+wasm**;
+> perturbed `sig~ 0.6` → 13.98 dB sub-threshold. `test-osc.pd` native+wasm IR byte-identical to cycle
+> 8…13; all eight arithmetic anchors green. `ci/run.sh full` exit 0 (39 tests: 34 + 5 new sig~ tests;
+> `slice0_has_no_fast_math` + `graph_walk_has_no_fast_math` green). C6 fragment-commit bar held a 4th
+> consecutive cycle. The cycle-13 note below is retained.
+>
+> _(cycle 13 note, retained):_ Cycle 13 added `-~` (signal subtract) + `/~` (signal divide).
 > Cycle 13 added the last two siblings of `*~`/`+~` — `-~` (plain `fsub`) and `/~` (plain `fdiv`) —
 > each a single new dispatch arm in `slice0::build_module_from_graph` reusing the shared
 > `resolve_binop_right`, finishing the four-operation SignalMath arithmetic family. NO new DSP
@@ -164,7 +176,7 @@ compliant for G3 — it is a slice proof, not language coverage.
 | `adc~` | audio input source | none | none | Needs input-buffer plumbing in the render shim. |
 | `line~` | signal ramp generator | none | none | SignalLine — control→signal; needed early for envelopes. |
 | `noise~` | white noise | none | none | SignalNam; RNG determinism matters for the oracle (pin seed). |
-| `sig~` | constant → signal | none | none | SignalVar. |
+| `sig~` | constant → signal | parsed (osc~/binop-adjacent via general graph-walk; constant SOURCE) | native inf, wasm inf | **Cycle 14: added as a NON-binop constant SOURCE node** in the unified `build_module_from_graph` pass — the FIRST non-oscillator, non-binop signal object. `Signal::Sig(node, k)`: emits its creation-arg constant as a plain `ConstantFP` (`store float <k>`) every sample/channel, NO signal inlet, NO phase accumulator, NO kernel call, NO arithmetic, 0 fast-math (C2). No-arg default = 0.0, matching hvcc's `SignalVar`/`__var_k~f` (k=0 → `__hv_zero_f` all zeros) — judge-reproduced by reading the hvcc source AND the no-arg cluster. Judge-reproduced on patches I emitted myself: `sig~ 0.25 → dac~` (pure constant store, no `%phase`/no `call llvm.fma`) and `osc~ 440 * sig~ 0.5 → dac~` (ONE phase slot — sig~ is stateless; `%mul = fmul float %s2, 0.5` where 0.5 is the sig~ source resolved on the `*~`'s inlet 1, the `*~` carrying no arg) each cluster with hvcc's render of the SAME patch at inf dB native+wasm; perturbed `sig~ 0.6` vs hvcc `sig~ 0.5` → 13.98 dB sub-threshold (oracle discriminates). Proves the graph-walk generalises to a leaf constant source that composes as a binop operand. |
 | `lop~` `hip~` | 1-pole lo/hi-pass | none | none | Pd `libs/` abstractions over `rpole~`-style cores. |
 | `rpole~` `cpole~` | raw 1-pole (real/complex) | none | none | SignalRPole/CPole — **feedback recurrence**, serial (G4: no SIMD win). |
 | `biquad~` | 2-pole/2-zero filter | none | none | SignalBiquad — feedback; the filter workhorse. |
@@ -205,9 +217,9 @@ compliant for G3 — it is a slice proof, not language coverage.
 | Metric | Count | Of surface |
 |---|---|---|
 | Signal objects parsed (`full`) | 0 | ~22 |
-| Signal objects parsed for a proven hvcc patch subset (cycle 8/10/12/13) | 6 (`osc~`, `dac~`, `*~`, `+~`, `-~`, `/~`) | — |
-| Signal objects hand-built & audio-verified ≥1 target | 6 (`osc~`, `*~`, `+~`, `-~`, `/~`, `dac~`) + `phasor~` isolated | — |
-| Signal objects audio-verified on ALL target(s) online (native+wasm) | 6 (`osc~`, `dac~`, `*~`, `+~`, `-~`, `/~`) | — |
+| Signal objects parsed for a proven hvcc patch subset (cycle 8/10/12/13/14) | 7 (`osc~`, `dac~`, `*~`, `+~`, `-~`, `/~`, `sig~`) | — |
+| Signal objects hand-built & audio-verified ≥1 target | 7 (`osc~`, `*~`, `+~`, `-~`, `/~`, `sig~`, `dac~`) + `phasor~` isolated | — |
+| Signal objects audio-verified on ALL target(s) online (native+wasm) | 7 (`osc~`, `dac~`, `*~`, `+~`, `-~`, `/~`, `sig~`) | — |
 | Control objects parsed (`full`) | 0 | ~25 |
 | Objects fully compliant (parser `full` + audio pass all targets) | **0** | — |
 

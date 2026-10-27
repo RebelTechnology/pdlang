@@ -4,6 +4,52 @@
 > change** as we learn. Revised by the judge each cycle. Version it in the
 > heading.
 
+**Plan version:** 16 (judge, post-cycle-14)
+**Current phase:** **Phase 3 — breadth OPEN; one graph-walking pass, now handling a non-binop
+constant source.** The native Pd patch parser (`src/src/pdparse.rs`, cycle 8) with correct
+mixed-node indexing (cycle 9) drives a SINGLE graph-walking lowering pass
+(`slice0::build_module_from_graph`, cycle 11). Cycles 10–13 grew the elementary +/−/×/÷ SignalMath
+arithmetic family one binop per cycle (`*~`/`+~`/`-~`/`/~`), then **cycle 14 moved OFF arithmetic to
+`sig~` (constant → signal, a `SignalVar`)** — the FIRST non-binop, non-oscillator signal object, a
+constant SOURCE node (a `ConstantFP` per sample, NO signal inlet, NO phase accumulator, NO new
+kernel, 0 fast-math) that composes as a binop operand. Judge-reproduced inf dB native+wasm on a NEW
+`sig~ 0.25 → dac~` AND `osc~ 440 * sig~ 0.5 → dac~`; sig~ no-arg default 0 matches hvcc; `test-osc.pd`
+IR byte-identical (C2); all eight arithmetic anchors green. **Next: cycle 15 adds `max~` + `min~`
+(D39) — the two remaining elementary SignalMath binops, a NEW lowering KIND (comparison-min/max via
+`llvm.maxnum`/`llvm.minnum` = hvcc's `fmaxf`/`fminf`, NOT an invented `fcmp+select`), completing the
+SignalMath binop family and unlocking `clip~`.** Phase 2 stays CHARACTERIZED (perf measured not
+maximized; D28); real IR optimization + LLVM-15 bump remain Phase 4; `expr~`/`fexpr~` remain Phase 5
+(D26). APPROVALS queue EMPTY.
+**Last updated:** 2026-10-27 (cycle 14 judge ruling, Plan v16)
+
+> **Decision D39 (judge, cycle 14):** the elementary +/−/×/÷ SignalMath arithmetic family is
+> complete and `sig~` has proven the unified graph-walk handles a non-binop constant source. Cycle 15
+> adds the two remaining elementary SignalMath binops **`max~` and `min~`** through the SAME
+> `build_module_from_graph` pass. These are deliberately NOT "more arithmetic" (which D38 said has no
+> value): `max~`/`min~` introduce a genuinely NEW lowering KIND — a comparison-based min/max. The
+> precise-parity point (C1): hvcc maps `max~`/`min~` → `SignalMath` "max"/"min" (`PdBinopObject.py`),
+> and the harness compiles the `HV_SIMD_NONE` path where `__hv_max_f`/`__hv_min_f` are scalar
+> `fmaxf`/`fminf` (`HvUtils.h`: `hv_max_f(a,b)=fmaxf`, `hv_min_f(a,b)=fminf`). The LLVM equivalent of
+> `fmaxf`/`fminf` is **`llvm.maxnum.f32` / `llvm.minnum.f32`** (which return the non-NaN operand when
+> one is NaN, exactly like `fmaxf`/`fminf`), NOT a naive `%c = fcmp ogt; select` (which differs on NaN
+> and on signed zero). The worker MUST use the intrinsic (or whatever pdlang's inkwell exposes that is
+> bit-equal to `fmaxf`/`fminf`), verify it against what hvcc emits, and prove it — do NOT invent a
+> compare-select hvcc does not have. Each reuses the shared `resolve_binop_right` (two-signal +
+> signal×scalar), adds NO new DSP kernel, 0 fast-math. Grouped because they are the identical
+> mechanical pattern, share `slice0.rs` + one operand-resolution path (two writers on one file → not
+> disjoint, so K=1 serial, both arms in one worker — exactly like cycle 13's `-~`/`/~`), and together
+> they finish the SignalMath binop family AND unlock the `clip~` abstraction (hvcc `clip~.pd` =
+> `min~ $2` → `max~ $1`, defaults lower=0/upper=1), the natural next composite once both exist. Prove
+> each parser-driven on a real two-signal `osc~ a max~ osc~ b → dac~` / `osc~ a min~ osc~ b → dac~`
+> patch (plus a scalar `max~ <k>` / `min~ <k>` form if a clean hvcc vector/patch exists), clustered
+> against hvcc's render of the SAME patch (native+wasm, ≥90 dB). ALL anchors (`test-osc.pd`, both
+> `*~`, both `+~`, `-~`, `/~`, `sig~ → dac~`, sig~-into-binop) MUST stay green + byte-identical. **Do
+> NOT** expand the `clip~` abstraction this cycle (that needs sub-canvas `$N`/inlet/outlet handling —
+> a separate step once `max~`/`min~` exist), add any object beyond `max~`/`min~`, touch `expr`
+> (Phase 5, D26), make any Phase-4 move (IR opt/fast-math/LLVM bump/libpd, D27/D28), or edit
+> `ci/run.sh`/`harness/*.sh` (propose, don't edit — D14/D18). `pdparse.rs` already recognises any
+> `#X obj <class>`, so no parser change is expected; STOP and propose if one is needed. K=1 (serial).
+
 **Plan version:** 13 (judge, post-cycle-11)
 **Current phase:** **Phase 3 — breadth OPEN; codegen now a single graph-walking pass.** The
 native Pd patch parser (`src/src/pdparse.rs`, cycle 8) with correct mixed-node indexing
@@ -957,34 +1003,54 @@ Ship the runtime as **bitcode**, LTO it with the patch. Gate everything on an
 
 ## Current focus (what the next cycle's tasks serve)
 
-**Phase 3 breadth — cycle 13: finish the elementary arithmetic family with `-~` and `/~`.**
-Cycle 12 added `+~` (signal add) as a single near-free dispatch arm in the unified graph-walk
-pass and proved both its scalar and two-signal forms cluster with hvcc (judge-reproduced inf dB
-native+wasm; two-signal `%add = fadd float %s2, %s218`; perturbed osc~ 111 → −0.00 dB
-sub-threshold; `test-osc.pd` IR byte-identical). That validated the cycle-11 consolidation as
-general: a new signal binop costs one dispatch arm + the shared `resolve_binop_right`. Cycle 13
-(D37) finishes the four-operation SignalMath arithmetic family by adding the last two siblings
-**`-~` (signal subtract) and `/~` (signal divide)** through the SAME `build_module_from_graph`
-pass. The worker: (1) reads the `*~`/`+~` dispatch arms + `resolve_binop_right`; (2) adds a `-~`
-arm emitting a plain `fsub` and a `/~` arm emitting a plain `fdiv` (NO new DSP kernel, 0
-fast-math — C2), two signal inlets + signal×scalar, inlets wired from parsed edges exactly like
-`*~`/`+~`; (3) for `/~`, checks what hvcc emits for divide-by-zero and MATCHES it (do NOT invent
-a guard hvcc lacks — C1); (4) proves each parser-driven on a real two-signal
-`osc~ a - osc~ b → dac~` and `osc~ a / osc~ b → dac~` patch (plus scalar `-~ <k>` / `/~ <k>` if
-a clean hvcc vector/patch exists), clustered against hvcc's render of the SAME patch
-(native+wasm, ≥90 dB); (5) keeps ALL proven patches (`test-osc.pd`, both `*~`, both `+~`) green
-+ byte-identical. Grouping `-~`+`/~` is honest because they are the identical mechanical pattern
-cycle 12 just proved general, and together they complete the arithmetic family in one step.
+**Phase 3 breadth — cycle 15: add `max~` + `min~` (a NEW comparison-min/max lowering kind).**
+Cycle 14 moved off arithmetic to `sig~` (constant → signal, a `SignalVar`) and proved the unified
+graph-walk handles a non-binop constant SOURCE node that composes as a binop operand
+(judge-reproduced: `sig~ 0.25 → dac~` and `osc~ 440 * sig~ 0.5 → dac~` both inf dB native+wasm;
+no-arg default 0 matches hvcc; `test-osc.pd` IR byte-identical; perturbed `sig~ 0.6` → 13.98 dB
+sub-threshold). Cycle 15 (D39) adds the two remaining elementary SignalMath binops **`max~` (signal
+maximum) and `min~` (signal minimum)** through the SAME `build_module_from_graph` pass. The worker:
+(1) reads the `*~`/`+~`/`-~`/`/~` dispatch arms + `resolve_binop_right`; (2) adds a `max~` arm and a
+`min~` arm, two signal inlets + signal×scalar, inlets wired from parsed edges exactly like the
+arithmetic binops; (3) lowers each with the **`fmaxf`/`fminf`-equivalent intrinsic** —
+`llvm.maxnum.f32` / `llvm.minnum.f32` — because hvcc's `max~`/`min~` map to scalar `fmaxf`/`fminf`
+(`HvUtils.h`: `hv_max_f=fmaxf`, `hv_min_f=fminf`; harness compiles the `HV_SIMD_NONE` path), and
+those return the non-NaN operand when one is NaN, which a naive `fcmp ogt + select` does NOT (it also
+differs on signed zero). This is the C1 match-hvcc point: VERIFY what hvcc emits and MATCH it, do NOT
+invent a compare-select; NO new DSP kernel, 0 fast-math — C2; (4) proves each parser-driven on a real
+two-signal `osc~ a max~ osc~ b → dac~` and `osc~ a min~ osc~ b → dac~` patch (plus a scalar
+`max~ <k>` / `min~ <k>` form if a clean hvcc vector/patch exists), clustered against hvcc's render of
+the SAME patch (native+wasm, ≥90 dB); (5) keeps ALL anchors (`test-osc.pd`, both `*~`, both `+~`,
+`-~`, `/~`, `sig~ → dac~`, sig~-into-binop) green + byte-identical. Grouping `max~`+`min~` is honest
+because they are the identical mechanical pattern (one comparison-min/max kind) and together they
+finish the SignalMath binop family and unlock the `clip~` abstraction (hvcc `clip~.pd` = `min~ $2` →
+`max~ $1`), the natural next composite once both exist.
 
-**K decision for cycle 13 — K=1 (serial).** `-~` and `/~` share the same operand-resolution
-code and both live in `slice0.rs` — two writers on one file is not disjoint ownership, so per
-D14 the correct choice is ONE worker doing both arms serially. K=1.
+**K decision for cycle 15 — K=1 (serial).** `max~` and `min~` share the same operand-resolution code
+and both live in `slice0.rs` — two writers on one file is not disjoint ownership, so per D14 the
+correct choice is ONE worker doing both arms serially. K=1.
 
-**Do NOT this cycle:** add any object beyond `-~`/`/~` (no `sig~`/filters/table/delay), touch
-`expr`/`expr~`/`fexpr~` (Phase 5, D26), pursue IR optimization / fast-math / the LLVM-15
-bump (Phase 4, D28), wire in vanilla-Pd/libpd (Phase 4, D27), or edit
-`ci/run.sh`/`harness/*.sh` (propose, do not edit — D14/D18). `pdparse.rs` already recognises
-any `#X obj <class>`, so `-~`/`/~` should need no parser change; if one is needed, STOP and propose it.
+**Do NOT this cycle:** expand the `clip~` abstraction (needs sub-canvas `$N`/inlet/outlet handling —
+a separate step once `max~`/`min~` exist), add any object beyond `max~`/`min~` (no filters/table/
+delay/`line~`/`adc~`), touch `expr`/`expr~`/`fexpr~` (Phase 5, D26), pursue IR optimization /
+fast-math / the LLVM-15 bump (Phase 4, D28), wire in vanilla-Pd/libpd (Phase 4, D27), or edit
+`ci/run.sh`/`harness/*.sh` (propose, do not edit — D14/D18). `pdparse.rs` already recognises any
+`#X obj <class>`, so `max~`/`min~` should need no parser change; if one is needed, STOP and propose it.
+
+> **(Superseded) CYCLE-13 FOCUS (authored by the cycle-12 judge).** Finish the elementary arithmetic
+> family with `-~` (signal subtract, `fsub`) and `/~` (signal divide, `fdiv` with hvcc's
+> divide-by-zero guard). DONE + ACCEPTED (cycle 13): both land as dispatch arms; two-signal
+> `osc~ a - osc~ b` and `osc~ a / osc~ b` cluster with hvcc inf dB native+wasm (judge-reproduced; `/~`
+> divide-by-zero matched via `fcmp oeq + select`; perturbed `/~` divisor → −0.03 dB); anchors
+> byte-identical/green. Superseded by the cycle-14 `sig~` focus, which is superseded by the cycle-15
+> `max~`/`min~` focus above.
+
+> **(Superseded) CYCLE-14 FOCUS (authored by the cycle-13 judge).** Move off arithmetic to `sig~`
+> (constant → signal, a `SignalVar`) — a non-binop constant SOURCE node. DONE + ACCEPTED (cycle 14):
+> `sig~` lands as a `ConstantFP` source (no inlet, no phase, no kernel, 0 fast-math); `sig~ 0.25 →
+> dac~` and `osc~ 440 * sig~ 0.5 → dac~` both cluster with hvcc inf dB native+wasm (judge-reproduced;
+> no-arg default 0 matches hvcc; perturbed `sig~ 0.6` → 13.98 dB sub-threshold); all anchors
+> byte-identical/green. Superseded by the cycle-15 `max~`/`min~` focus above.
 
 > **(Superseded) CYCLE-12 FOCUS (authored by the cycle-11 judge).** Add `+~` (signal add)
 > through the unified graph-walk pass reusing a plain `fadd`. DONE + ACCEPTED (cycle 12): `+~`
