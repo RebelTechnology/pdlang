@@ -942,7 +942,7 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   worktree, lent by the judge) but never advances master. Codified in Charter C3,
   the dispatcher docstring, and all three role prompts in `loop_dispatch.py`. A role
   operating outside its owned refs is a C3 violation to report, not a shortcut.
-- D23 (operator, 2026-10-27): **Roles self-trigger the next wake (less waiting).**
+- D23 (operator, 2026-10-27; **SUPERSEDED by D31**): **Roles self-trigger the next wake (less waiting).**
   Previously each role STOPPED and the next role waited for the next hourly cron
   tick (~1h idle per hand-off). Now each role, as its FINAL step after stopping its
   own work, fires the loop cron once (`cron_trigger` job `773ba43e`) so the next
@@ -1105,3 +1105,65 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   emitted IR byte-identical (no new object, no Phase-4/Phase-5 move). Rationale:
   remove the known correctness landmine on the proven patch BEFORE the first breadth
   cycle can hide a defect inside it — vertical-slice-first, one patch stays the oracle.
+- D31 (operator, 2026-10-27): **No self-trigger; a fixed 10-minute schedule drives
+  every hand-off (supersedes D23).** D23's self-trigger (each role firing
+  `kirocrew cron trigger 773ba43e` as its last step) proved unreliable in practice —
+  wakes repeatedly fell back to the scheduled tick because a role either ran under a
+  pre-fix prompt or did not execute the final shell step, so the "less waiting" goal
+  was not actually met and the cadence was unpredictable. Operator decision: REMOVE
+  the self-trigger entirely. Every role now does its work, sets STATE.json to the
+  next stage, and STOPS — it never fires the cron and never continues into the next
+  role. The loop cron interval is set to **every 10 minutes** (was 23m), so each
+  hand-off advances on the next tick (≤10 min idle, bounded and predictable). The
+  independence guarantee is unchanged and in fact simpler: every role is a fresh
+  scheduled wake, no role continues in its own session. The dispatcher still has no
+  lock of its own; overlap is impossible because the cron session serializes one turn
+  at a time and a due tick that lands on a running wake is deferred, and the
+  dispatcher is idempotent (a redundant wake with no actionable stage resolves to
+  `idle` and does nothing). Wired: cron message + all three role prompts + dispatcher
+  docstring cadence note. NB D23's CLI-vs-MCP trigger analysis is now moot.
+- D32 (operator, 2026-10-27): **Operator/session changes go on a dedicated `session`
+  branch in a `session` worktree; the judge integrates it, no one commits on master
+  directly anymore.** Supersedes the earlier operator rule of committing
+  session-directed changes straight onto master. New flow: (1) when the operator
+  directs changes in a session, they are committed on the **`session`** branch in the
+  session worktree (/work/crew/workspace/pdlang-worktrees/session), NOT on master. (2) The judge, as its
+  **PART 0** (first action every wake, before verify/author), merges `session` ->
+  master, so operator changes land before anything else (ff-only when possible, else
+  a no-ff merge; a conflict is recorded as a blocker and master left untouched). (3)
+  After the judge merges the accepted worker/integration work to master in PART 1
+  (the D21 ACCEPT merge), it **rebases `session` onto the new master** so the next
+  operator commit sits on top of the latest accepted work. Because PART 0 already
+  merged session this wake, that rebase is normally a no-op ff of the session ref.
+  Rationale: with the judge the sole owner of master (D22), the operator committing
+  directly on master forced manual fast-forward dances and risked diverging master
+  from the integration lineage mid-cycle (the R11 class of bug). Routing operator
+  changes through a branch the judge integrates on a known schedule makes master
+  advance through exactly one role (the judge) from exactly two sources (accepted
+  cycles + the session branch), both merged by the same owner. The judge
+  merges/rebases `session` but never commits on it; the operator commits on it but
+  never merges it. Wired: judge prompt PART 0 + PART 1 rebase step + ownership block,
+  cron message judge bullet, and this decision. The `session` branch + worktree are
+  bootstrapped off master; this very D32 change is the first commit on `session`
+  (the next judge PART 0 lands it on master — dogfooding the new flow).
+- D33 (operator, 2026-10-27): **STATE.json + FANOUT.json become the untracked,
+  single-copy CONTROL PLANE; they live only in the central worktree and are never
+  committed or merged.** Root cause fixed: STATE/FANOUT were git-tracked, so each
+  branch carried its own copy. The collector wrote `awaiting_judge` on
+  `cycleN/integration`, but `loop_dispatch.py whoami` runs in the CENTRAL worktree on
+  master and read master's STALE copy — so after the D31 self-trigger was removed, a
+  scheduled wake never saw that the cycle had advanced to the judge, and the loop
+  STALLED at the collect->judge hand-off (observed on cycle 9: integration at
+  `awaiting_judge` while the central worktree still read cycle-8 `fanout`, and whoami
+  mis-resolved to an already-finished engineer). Fix: `.gitignore` both files,
+  `git rm --cached` them, and make every role read/write them IN PLACE at the central
+  absolute paths ({ROOT}/progress/STATE.json, {ROOT}/progress/FANOUT.json) with NO
+  git add/commit/merge. There is now exactly ONE copy, always current, readable from
+  any checked-out branch — so a scheduled wake always sees the true stage and the
+  no-trigger cadence (D31) actually works. PROGRESS.md and all source stay tracked and
+  versioned as before; only the two control files move off git. Parallel engineers
+  flip their own status with a read-modify-write on the single central FANOUT (race
+  note unchanged). Wired: .gitignore, dispatcher docstring + path block, judge PART 2
+  STATE/FANOUT write, collector step 5, engineer status-flip step. Operator
+  observation: this is the design flaw D31 exposed rather than created — the
+  self-trigger had been masking it by carrying control implicitly across branches.
