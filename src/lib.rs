@@ -146,7 +146,12 @@ pub fn emit_native_object(module: &Module, out: &Path) -> Result<String, String>
             &triple,
             &TargetMachine::get_host_cpu_name().to_string(),
             &TargetMachine::get_host_cpu_features().to_string(),
-            OptimizationLevel::Default,
+            // cycle 6b (D24 option c): the ONE optimizer knob reachable in-process
+            // on pinned LLVM 11. Backend OptimizationLevel::Aggressive governs
+            // SelectionDAG / instruction selection only — it does NOT run the IR
+            // mid-end (there is still no PassManager here; R12). Native emit path
+            // only; the wasm/ARM path (emit_object_for_triple) stays at Default.
+            OptimizationLevel::Aggressive,
             RelocMode::PIC,
             CodeModel::Default,
         )
