@@ -15,7 +15,39 @@ two-signal `*~` (`osc~ * osc~`) now works (judge-reproduced inf dB native+wasm v
 maximized; D28); real IR optimization + LLVM-15 bump remain Phase 4. APPROVALS queue EMPTY.
 **Last updated:** 2026-10-27 (cycle 11 judge ruling, Plan v13)
 
-**Plan version:** 14 (judge, post-cycle-12)
+**Plan version:** 15 (judge, post-cycle-13)
+**Current phase:** **Phase 3 — breadth OPEN; the elementary +/−/×/÷ arithmetic family is now COMPLETE.** The
+native Pd patch parser (`src/src/pdparse.rs`, cycle 8) with correct mixed-node indexing
+(cycle 9) drives a SINGLE graph-walking lowering pass (`slice0::build_module_from_graph`,
+cycle 11) that lowers the proven objects from one path over the parsed nodes+edges. Breadth has
+grown one binop per cycle through that pass: `*~` (cycle 10, consolidated cycle 11), `+~`
+(cycle 12), and now **`-~` (plain `fsub`) + `/~` (plain `fdiv`, cycle 13)** — each a dispatch arm
+reusing the shared `resolve_binop_right`, no new kernel, 0 fast-math (C2). The one non-mechanical
+point this cycle was `/~` divide-by-zero: hvcc forces `(d!=0)?q:0`, so pdlang matches it with
+`fcmp oeq + select` (C1, match-hvcc not an invented guard; judge-reproduced in IR + inf dB on the
+zero-crossing two-signal patch). All two-signal forms cluster with hvcc (judge-reproduced inf dB
+native+wasm). `test-osc.pd` IR stays byte-identical (C2). **Next: the family is done — cycle 14
+should move OFF arithmetic to the next in-scope object in dependency order (D38; candidate: `sig~`
+constant→signal, the simplest non-arithmetic signal source, or a control→signal bridge), still one
+object through the same pass.** Phase 2 stays CHARACTERIZED (perf measured not maximized; D28);
+real IR optimization + LLVM-15 bump remain Phase 4; `expr~`/`fexpr~` remain Phase 5 (D26).
+APPROVALS queue EMPTY.
+**Last updated:** 2026-10-27 (cycle 13 judge ruling, Plan v15)
+
+> **Decision D38 (judge, cycle 13):** the elementary SignalMath arithmetic family
+> (`*~`/`+~`/`-~`/`/~`) is complete and proven general through the single graph-walk pass. The
+> near-free "one dispatch arm per binop" pattern has now run four times with zero new
+> infrastructure, so it is validated — there is no value in more arithmetic. Cycle 14 moves to the
+> next in-scope object in hvcc dependency order. **Chosen for cycle 14: `sig~` (constant → signal)**
+> — the simplest non-arithmetic signal object (a `SignalVar`: emit a constant float per sample, no
+> second operand, no kernel), which exercises a NEW shape in the pass (a source node with a creation
+> arg and no signal inlet, feeding a binop or dac~) rather than another binop arm. This keeps the
+> one-object-per-cycle discipline (D14) while deliberately testing the pass on a non-binop node. If
+> the engineer finds `sig~` needs a parser change (it should not — `#X obj sig~ <k>` already parses
+> as a `NodeKind::Object` with its arg), STOP and propose it. Still no expr (Phase 5), no Phase-4
+> move, no object beyond `sig~`.
+
+
 **Current phase:** **Phase 3 — breadth OPEN; one graph-walking pass, growing object-by-object.** The
 native Pd patch parser (`src/src/pdparse.rs`, cycle 8) with correct mixed-node indexing
 (cycle 9) drives a SINGLE graph-walking lowering pass (`slice0::build_module_from_graph`,

@@ -11,7 +11,29 @@
 > `core/hv2ir/HLang*.py` set; "feature parity" (G1) = pdlang passes hvcc's
 > `tests/pd/**` vectors for these objects under the SNR-cluster oracle.
 >
-> Last updated: **cycle 12 (judge wake — ACCEPT; `+~` (signal add) added through the unified graph-walk pass; two-signal `+~` clusters with hvcc).**
+> Last updated: **cycle 13 (judge wake — ACCEPT; `-~` (signal subtract) + `/~` (signal divide) added through the unified graph-walk pass; the elementary +/−/×/÷ arithmetic family is now complete).**
+> Cycle 13 added the last two siblings of `*~`/`+~` — `-~` (plain `fsub`) and `/~` (plain `fdiv`) —
+> each a single new dispatch arm in `slice0::build_module_from_graph` reusing the shared
+> `resolve_binop_right`, finishing the four-operation SignalMath arithmetic family. NO new DSP
+> kernel, NO new builder, NO `pdparse.rs`/`lib.rs`/`main.rs` change — the `master..integration`
+> `src/` diff is `slice0.rs` only. Judge-reproduced on patches I wrote myself: two-signal
+> `osc~ 440 − osc~ 110 → dac~` (`%sub = fsub float %s2, %s218`) AND `osc~ 440 / osc~ 110 → dac~`
+> (`%div = fdiv float %s2, %s218`) each cluster with hvcc's render of the SAME patch at **inf dB
+> native+wasm**; scalar `-~ 0.5` / `/~ 2.0` forms too. Both ops are NON-COMMUTATIVE and the
+> operand order is correct (inlet 0 = left, inlet 1/arg = right). **The one non-mechanical point —
+> `/~` divide-by-zero:** hvcc's `__hv_div_f` forces `(divisor != 0) ? (a/b) : 0`, NOT a bare
+> `fdiv`; pdlang MATCHES it via `fcmp oeq + select` (judge-reproduced in the emitted IR: a
+> `%divzero = fcmp oeq … 0` → branch → `phi [0.0],[%div]` block, 0 fast-math) — this is match-hvcc
+> (C1), not an invented guard. The two-signal `/~` patch's divisor (osc~ 110) crosses zero every
+> cycle, so the guard is genuinely exercised, and its inf dB cluster is the proof the match is
+> bit-exact. Discrimination holds (perturbed `/~` divisor osc~ 111 → −0.03 dB sub-threshold).
+> ALL five regression anchors (`test-osc.pd` native+wasm IR byte-identical to cycle 8…12, both
+> `*~`, both `+~`) still cluster inf dB through the unified pass (judge-reproduced). `ci/run.sh
+> full` exit 0 (34 tests: 26 + 8 new `-~`/`/~` tests; `graph_walk_has_no_fast_math` extended to
+> all eight `*~`/`+~`/`-~`/`/~` forms + `slice0_has_no_fast_math` green). The cycle-12 note below
+> is retained.
+>
+> _(cycle 12 note, retained):_
 > Cycle 12 added the FIRST object since the cycle-11 consolidation, and did so as a near-free
 > test of that consolidation's generality: `+~` (signal add) is a single new dispatch arm in
 > `slice0::build_module_from_graph` — the sibling of `*~`, a plain `fadd` instead of `fmul`,
@@ -136,7 +158,8 @@ compliant for G3 — it is a slice proof, not language coverage.
 | `phasor~` | sawtooth phase ramp | n/a (hand-built) | isolated (inside `osc~`) | Phase accumulator proven as part of Slice 0; no standalone `phasor~→dac~` cluster yet. |
 | `*~` | signal multiply | parsed (osc~→*~→dac~ via general graph-walk; scalar AND two-signal) | native inf, wasm inf | **Cycle 11: now lowered via the general graph-walk** (`build_module_from_graph`), not a standalone builder. Both forms work: scalar `*~ <k>` (`%mul = fmul float %s, <k>`) AND two-signal `osc~ * osc~` (`%mul = fmul float %sL, %sR`, two phase accumulators). Judge-reproduced: scalar patch (`osc~ 440 → *~ 0.5 → dac~`) and NEW two-signal patch (`osc~ 440 × osc~ 110 → dac~`) each cluster with hvcc's render of the SAME patch at inf dB native+wasm; perturbed two-signal (osc~ 111) → −3.01 dB sub-threshold (oracle discriminates). Reuses the EXISTING plain `fmul` (no new kernel, 0 fast-math — C2). _(cycle 10:_ first landed as scalar-arg via a second standalone builder, now consolidated.) |
 | `+~` | signal add | parsed (osc~→+~→dac~ via general graph-walk; scalar AND two-signal) | native inf, wasm inf | **Cycle 12: added as a single dispatch arm** in the unified `build_module_from_graph` pass — the sibling of `*~`, lowered to a plain `fadd` (scalar `%add = fadd float %s, <k>`; two-signal `%add = fadd float %sL, %sR`, two phase accumulators). Judge-reproduced on patches I wrote myself: scalar (`osc~ 440 → +~ 0.5 → dac~`) and two-signal (`osc~ 440 + osc~ 110 → dac~`) each cluster with hvcc's render of the SAME patch at inf dB native+wasm; perturbed two-signal (osc~ 111) → −0.00 dB sub-threshold (oracle discriminates); hvcc self-consistent on both. Reuses the osc~ kernel + plain `fadd` (NO new DSP kernel, 0 fast-math — C2). Confirmed class-driven: same-topology `+~` emits `fadd`, `*~` emits `fmul`, no `fmul`-of-two-signals in the `+~` IR. Near-free addition (one arm + shared operand resolution) — exactly the generality the cycle-11 single pass was built to deliver. |
-| `-~` `/~` | signal sub / divide | none | none | SignalMath family; not started. |
+| `-~` | signal subtract | parsed (osc~→-~→dac~ via general graph-walk; scalar AND two-signal) | native inf, wasm inf | **Cycle 13: added as a single dispatch arm** in the unified `build_module_from_graph` pass — the non-commutative sibling of `*~`/`+~`, lowered to a plain `fsub` (scalar `%sub = fsub float %s, <k>`; two-signal `%sub = fsub float %sL, %sR`, two phase accumulators). Operand ORDER correct (inlet 0 − inlet 1). Judge-reproduced on patches I wrote myself: scalar (`osc~ 440 → -~ 0.5 → dac~`) and two-signal (`osc~ 440 − osc~ 110 → dac~`) each cluster with hvcc's render of the SAME patch at inf dB native+wasm. Reuses osc~ kernel + plain `fsub` (NO new DSP kernel, 0 fast-math — C2). |
+| `/~` | signal divide | parsed (osc~→/~→dac~ via general graph-walk; scalar AND two-signal) | native inf, wasm inf | **Cycle 13: added as a single dispatch arm** lowered to a plain `fdiv` (operand order correct, inlet 0 / inlet 1). **Divide-by-zero MATCHES hvcc (C1):** hvcc's `__hv_div_f` emits `(divisor != 0) ? (a/b) : 0`, so pdlang wraps the `fdiv` in `fcmp oeq + select` (judge-reproduced in IR: `%divzero = fcmp oeq … 0` → branch → `phi [0.0],[%div]`, 0 fast-math) — match-hvcc, not an invented guard. Judge-reproduced: scalar (`osc~ 440 → /~ 2.0 → dac~`) and two-signal (`osc~ 440 / osc~ 110 → dac~`, divisor osc~ 110 crosses zero every cycle so the guard is exercised) each cluster with hvcc at inf dB native+wasm; perturbed divisor (osc~ 111) → −0.03 dB sub-threshold. NO new DSP kernel beyond the plain `fdiv`. This completes the +/−/×/÷ arithmetic family. |
 | `dac~` | audio output sink | parsed (test-osc.pd subset) | native, wasm; thumb emit-only | Output buffer write proven on Slice 0 (channel-major geometry). **Cycle 8: dac~ node + its two inlet connections now parsed** from `test-osc.pd` and used to route L/R (inlet 0→osc~440, inlet 1→osc~880); only this patch's `#X obj dac~`/`#X connect` subset. thumb emitted+linked (part of the slice object); ARM run descoped (D16). |
 | `adc~` | audio input source | none | none | Needs input-buffer plumbing in the render shim. |
 | `line~` | signal ramp generator | none | none | SignalLine — control→signal; needed early for envelopes. |
@@ -182,9 +205,9 @@ compliant for G3 — it is a slice proof, not language coverage.
 | Metric | Count | Of surface |
 |---|---|---|
 | Signal objects parsed (`full`) | 0 | ~22 |
-| Signal objects parsed for a proven hvcc patch subset (cycle 8/10/12) | 4 (`osc~`, `dac~`, `*~`, `+~`) | — |
-| Signal objects hand-built & audio-verified ≥1 target | 4 (`osc~`, `*~`, `+~`, `dac~`) + `phasor~` isolated | — |
-| Signal objects audio-verified on ALL target(s) online (native+wasm) | 4 (`osc~`, `dac~`, `*~`, `+~`) | — |
+| Signal objects parsed for a proven hvcc patch subset (cycle 8/10/12/13) | 6 (`osc~`, `dac~`, `*~`, `+~`, `-~`, `/~`) | — |
+| Signal objects hand-built & audio-verified ≥1 target | 6 (`osc~`, `*~`, `+~`, `-~`, `/~`, `dac~`) + `phasor~` isolated | — |
+| Signal objects audio-verified on ALL target(s) online (native+wasm) | 6 (`osc~`, `dac~`, `*~`, `+~`, `-~`, `/~`) | — |
 | Control objects parsed (`full`) | 0 | ~25 |
 | Objects fully compliant (parser `full` + audio pass all targets) | **0** | — |
 
