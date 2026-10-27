@@ -5,7 +5,7 @@
 > heading.
 
 **Plan version:** 8 (judge, post-cycle-6b)
-**Current phase:** Phase 2 — Fusion + vectorized math, measured perf vs hvcc (benchmark harness + baseline exist; cycle 6b ACCEPT = backend `OptimizationLevel::Aggressive` on the native emit path, parity held, delta = noise; the in-process optimizer is now EXHAUSTED and the real G4 gate (IR mid-end, R12) is blocked on operator decision APPROVALS A4)
+**Current phase:** Phase 2 — Fusion + vectorized math, measured perf vs hvcc (benchmark harness + baseline exist; cycle 6b ACCEPT = backend `OptimizationLevel::Aggressive` on the native emit path, parity held, delta = noise; the in-process optimizer is EXHAUSTED on pinned LLVM 11; operator (D28) ACCEPTS the hvcc-`-O2`-vs-pdlang-unoptimised asymmetry rather than chasing like-for-like, so G4 is NO LONGER gated — the IR mid-end / LLVM-15 bump is DEFERRED to Phase 4 hardening, not pursued now)
 **Last updated:** 2026-10-27 (cycle 6b judge ruling)
 
 > **Cycle-6b status (judge):** ACCEPT. **The last in-process optimizer knob on pinned
@@ -848,6 +848,23 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   AST→IR recipe is the fallback baseline if nothing off-the-shelf fits.
   Phase 3's object list no longer lists expr; its patch-grammar parser (G3) is unaffected
   and still lands in Phase 3.
+- D28 (operator, 2026-10-27): **Drop the like-for-like opt requirement; accept
+  hvcc-`-O2`-vs-pdlang-unoptimised; defer the LLVM-15 bump to Phase-4 hardening.**
+  Resolves the open A4 decision. Operator: *"I'm not interested in precise
+  like-for-like comparison, having hvcc -O2 against pdlang unoptimised is fine"* and
+  *"consider bumping to llvm 15 in a hardening / refinement phase, not now."*
+  Consequences: (1) the R9(d) debug-vs-`-O2` asymmetry is **accepted and documented,
+  not a blocker** — perf numbers are reported with the asymmetry stated plainly (C6),
+  and **G4 is no longer gated on an IR mid-end**. (2) R12 ("real G4 gate = IR mid-end,
+  A4-blocked") is **retired** as a blocker: there is no A4 gate anymore; perf work
+  proceeds on the current toolchain. (3) The **LLVM 11 -> ≥15 bump** (A4 option b —
+  gets the IR-pass C-API + `LLVMSetFastMathFlags`, which also unblocks the original
+  per-kernel fast-math lever) moves to **Phase 4 (harden/refine)** as a planned
+  refinement, NOT pursued in Phase 2. (4) `opt -O2` shell-out (A4 option a) is not
+  needed and may stay declined under D8. APPROVALS A4 -> resolved; queue empty. Net:
+  the loop is unblocked — Phase 2 can wind down (perf characterized, not maximized) and
+  the project can move toward Phase 3 breadth + the patch parser, with real
+  optimization revisited in Phase 4 after the LLVM bump.
 - D27 (operator, 2026-10-27): **Validate & benchmark against VANILLA PURE DATA, not
   just hvcc (Phase 4).** hvcc is a reference *compiler* with its own numeric quirks;
   vanilla Pd (Miller Puckette's `pd`) is the ground-truth reference implementation,
