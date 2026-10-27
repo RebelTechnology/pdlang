@@ -5,7 +5,7 @@
 > heading.
 
 **Plan version:** 8 (judge, post-cycle-6b)
-**Current phase:** Phase 2 — Fusion + vectorized math, measured perf vs hvcc (benchmark harness + baseline exist; cycle 6b ACCEPT = backend `OptimizationLevel::Aggressive` on the native emit path, parity held, delta = noise; the in-process optimizer is now EXHAUSTED and the real G4 gate (IR mid-end, R12) is blocked on operator decision APPROVALS A4)
+**Current phase:** Phase 2 — Fusion + vectorized math, measured perf vs hvcc (benchmark harness + baseline exist; cycle 6b ACCEPT = backend `OptimizationLevel::Aggressive` on the native emit path, parity held, delta = noise; the in-process optimizer is EXHAUSTED on pinned LLVM 11; operator (D28) ACCEPTS the hvcc-`-O2`-vs-pdlang-unoptimised asymmetry rather than chasing like-for-like, so G4 is NO LONGER gated — the IR mid-end / LLVM-15 bump is DEFERRED to Phase 4 hardening, not pursued now)
 **Last updated:** 2026-10-27 (cycle 6b judge ruling)
 
 > **Cycle-6b status (judge):** ACCEPT. **The last in-process optimizer knob on pinned
@@ -385,11 +385,32 @@ Ship the runtime as **bitcode**, LTO it with the patch. Gate everything on an
   parity-gated (C2/G1, re-pass `ci/run.sh full`) and re-measured (`ci/run.sh bench`),
   under tightened methodology (comparable opt levels; PMU vs ref-TSC).
 - **Phase 3 — Object breadth.** Port objects in dependency order (signal math →
-  filters → tables/delays → control → MIDI → expr), differential-testing each
-  against hvcc, until `tests/pd/**` passes = feature parity (G1). The native Pd
-  **parser** (G3's parser half) lands here — Slice 0/1 hand-construct the graph.
+  filters → tables/delays → control → MIDI), differential-testing each against
+  hvcc, until `tests/pd/**` passes = feature parity (G1), **excluding the `expr`
+  family** (`expr`, `expr~`, `fexpr~`), which is pulled out to its own Phase 5
+  (operator, D26) — it is a mini-language compiler, not an object port, so it does
+  not belong in the breadth sweep. The native Pd **parser** (G3's parser half, for
+  the *patch* grammar) lands here — grammar + engine survey in
+  `docs/RESEARCH-parsers-and-grammars.md` (Part A, patch EBNF) — Slice 0/1 hand-construct the graph.
 - **Phase 4 — Harden.** Full benchmark matrix, reproducible build, docs, OwlProgram
-  corpus on-device.
+  corpus on-device, **plus validation + benchmarking against VANILLA PURE DATA**
+  (not just hvcc) — vanilla Pd is the ground-truth reference implementation, added
+  as a THIRD renderer via libpd (`libpd_process_float` where the hvcc driver calls
+  `hv_processInline`) in the existing SNR-cluster oracle + bench harness, yielding a
+  ground-truth `snr(pd, pdlang)` and a `pd`-vs-`pdlang` cycles/sample number (D27).
+  How: `docs/RESEARCH-vanilla-pd-validation.md`.
+- **Phase 5 — The `expr` family (own phase, D26).** `expr`/`expr~`/`fexpr~` is an
+  embedded expression *language* with its own grammar, ~40 functions, typed slots
+  (`$f/$i/$v/$s`) and (for `fexpr~`) a per-sample feedback recurrence — a second
+  compiler inside pdlang. It gets a dedicated phase, built as pdlang's OWN parser +
+  LLVM-IR emitter. **Explicitly NOT** by integrating or wrapping hvcc's expr
+  compiler (no hvcc expr→C→bitcode stopgap, reversing the earlier "prebuilt bitcode
+  first" note): the deliverable is a native expression front end that lowers
+  straight to inkwell IR, same proven recipe as the osc~ slice, parity-gated by the
+  SNR oracle against hvcc's `tests/test_signal_expr.py` / `test_control_expr.py`
+  vectors. **First step is a RESEARCH SPIKE** (see D26) on existing Rust/LLVM
+  expression engines before any build — seeded by `docs/RESEARCH-parsers-and-grammars.md`
+  (Part B expr EBNF, Part C engine survey).
 
 ## Current focus (what the next cycle's tasks serve)
 
@@ -801,3 +822,64 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   already like-for-like and only the named IR-mid-end asymmetry remains. If user
   resolves A4 before the cycle-7 fanout wake, re-author cycle 7 to the chosen
   IR-mid-end path instead. No new objects / no parser (Phase 3, D4); no A4-gated move.
+- D26 (operator, 2026-10-27): **The `expr` family gets its own Phase 5; build a
+  native parser + IR emitter, do NOT integrate hvcc's expr compiler; first step is a
+  research spike.** Three parts, per user:
+  (1) **Scope move.** `expr`/`expr~`/`fexpr~` is pulled OUT of Phase 3's object-breadth
+  sweep and given a dedicated **Phase 5** (after Phase 4 harden). Rationale: expr is an
+  embedded expression *language* with its own grammar, ~40 functions, typed slots
+  (`$f/$i/$v/$s`) and a per-sample feedback recurrence for `fexpr~` — a compiler inside
+  the compiler, not an object to port, so it does not belong in the breadth pass.
+  (2) **Approach change — reverses the earlier "prebuilt bitcode first" note.** Phase 5
+  is about building pdlang's OWN expr parser and LLVM-IR emitter. Do **NOT** integrate,
+  wrap, or shell out to hvcc's expr→C compiler as a bitcode stopgap. The deliverable is
+  a native Rust front end (grammar → AST → inkwell IR, scalar for `expr`/control, vector
+  per-sample for `expr~`, serial-recurrence for `fexpr~`), parity-gated by the SNR
+  oracle against hvcc's `tests/test_signal_expr.py` / `test_control_expr.py` vectors —
+  same proven recipe as the osc~ slice, one layer down. This supersedes the
+  COMPLIANCE-MATRIX note that said "keep as prebuilt bitcode initially"; the matrix
+  should be updated to reflect the native-from-the-start Phase-5 plan.
+  (3) **First step = RESEARCH SPIKE (before any build).** Phase 5 opens with a survey of
+  existing Rust and LLVM expression engines/parsers (e.g. Rust crates: `pest`, `lalrpop`,
+  `chumsky`, `nom`, `rhai`/`evalexpr`-style expression evaluators; LLVM-side: any
+  reusable expression-to-IR lowering, the Kaleidoscope pattern, MLIR affine/arith if ever
+  revisited) — evaluate fit, licensing, maintenance, and whether to reuse vs hand-write,
+  written up as a Phase-5 research note before committing to an implementation. The osc~
+  AST→IR recipe is the fallback baseline if nothing off-the-shelf fits.
+  Phase 3's object list no longer lists expr; its patch-grammar parser (G3) is unaffected
+  and still lands in Phase 3.
+- D28 (operator, 2026-10-27): **Drop the like-for-like opt requirement; accept
+  hvcc-`-O2`-vs-pdlang-unoptimised; defer the LLVM-15 bump to Phase-4 hardening.**
+  Resolves the open A4 decision. Operator: *"I'm not interested in precise
+  like-for-like comparison, having hvcc -O2 against pdlang unoptimised is fine"* and
+  *"consider bumping to llvm 15 in a hardening / refinement phase, not now."*
+  Consequences: (1) the R9(d) debug-vs-`-O2` asymmetry is **accepted and documented,
+  not a blocker** — perf numbers are reported with the asymmetry stated plainly (C6),
+  and **G4 is no longer gated on an IR mid-end**. (2) R12 ("real G4 gate = IR mid-end,
+  A4-blocked") is **retired** as a blocker: there is no A4 gate anymore; perf work
+  proceeds on the current toolchain. (3) The **LLVM 11 -> ≥15 bump** (A4 option b —
+  gets the IR-pass C-API + `LLVMSetFastMathFlags`, which also unblocks the original
+  per-kernel fast-math lever) moves to **Phase 4 (harden/refine)** as a planned
+  refinement, NOT pursued in Phase 2. (4) `opt -O2` shell-out (A4 option a) is not
+  needed and may stay declined under D8. APPROVALS A4 -> resolved; queue empty. Net:
+  the loop is unblocked — Phase 2 can wind down (perf characterized, not maximized) and
+  the project can move toward Phase 3 breadth + the patch parser, with real
+  optimization revisited in Phase 4 after the LLVM bump.
+- D27 (operator, 2026-10-27): **Validate & benchmark against VANILLA PURE DATA, not
+  just hvcc (Phase 4).** hvcc is a reference *compiler* with its own numeric quirks;
+  vanilla Pd (Miller Puckette's `pd`) is the ground-truth reference implementation,
+  and hvcc↔Pd are not guaranteed to agree. Phase 4 (harden) adds vanilla Pd as a THIRD
+  reference renderer, preferably via **libpd** — whose per-block entry point
+  `libpd_process_float()` is the direct analog of hvcc's `hv_processInline()` (Bela
+  integration notes), so it plugs into the EXISTING SNR-cluster oracle + bench harness
+  as a sibling of `render_driver.c`, reusing the geometry assertion, warmup/median/
+  spread, and `ci/run.sh` tiers. Deliverables: a ground-truth `snr(pd, pdlang)`
+  validation (the real G1 fidelity number — expected below the hvcc↔pdlang `inf dB`,
+  since Pd and hvcc are different engines; that gap is the point), an informative
+  `snr(pd, hvcc)`, and a `pd`-vs-`pdlang` cycles/sample column in BENCH-HISTORY (the
+  comparison a Pd user actually cares about, G4). `pd -nogui -nrt` + `writesf~` is the
+  cross-check fallback. BSD-3; deterministic-by-SNR-cluster (Pd is not bitwise-stable
+  either); **Phase-4 scope only**, not a Phase-1/2 gate. Full method + caveats:
+  `docs/RESEARCH-vanilla-pd-validation.md`. (Charter Definition of Success already
+  names the OwlProgram corpus + SNR oracle; this makes vanilla Pd an explicit reference
+  alongside hvcc — no goal change, G1/G4 unchanged.)

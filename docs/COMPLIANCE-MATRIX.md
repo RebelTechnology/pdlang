@@ -77,7 +77,7 @@ compliant for G3 — it is a slice proof, not language coverage.
 | `delread~` `delwrite~` `vd~` | delay line read/write/variable | none | none | SignalDel1 + delay buffer; feedback-capable. |
 | `send~` `receive~` `throw~` `catch~` | signal bus | none | none | Signal routing, not arithmetic. |
 | `tabread~` `tabread4~` `tabwrite~` `tabplay~` `tabosc4~` | table signal I/O | none | none | SignalTabread/Tabwrite/Tabhead + HeavyTable. |
-| `expr~` `fexpr~` | signal expression | none | none | **LONG POLE** — a mini-compiler of its own (`generators/ir2c/expr/`). Keep as prebuilt bitcode initially, do NOT hand-lower early. |
+| `expr~` `fexpr~` | signal expression | none | none | **OWN PHASE 5** (operator D26), NOT in Phase-3 breadth. A mini-language compiler; Phase 5 builds pdlang's OWN parser + inkwell IR emitter (NOT hvcc's expr→C/bitcode — the earlier "prebuilt bitcode" note is superseded by D26), first step a Rust/LLVM expr-engine research spike. `fexpr~` has a per-sample feedback recurrence (serial). |
 | `env~` | envelope follower | none | none | SignalEnvelope. |
 | `lorenz~` | Lorenz attractor | none | none | SignalLorenz (OWL fork extension; check presence in mainline). |
 
@@ -102,7 +102,7 @@ compliant for G3 — it is a slice proof, not language coverage.
 | `loadbang` | init bang | none | n/a (control) | ControlSystem. |
 | `tabread` `tabwrite` `tabhead` (control) | table control I/O | none | n/a (control) | ControlTabread/Tabwrite/Tabhead. |
 | `midiin` `notein` `ctlin` `makenote` … | MIDI | none | n/a (control) | hvcc `libs/` abstractions — large, deferred. |
-| `if` / `expr` (control) | control expression | none | n/a (control) | ControlExpr / ControlIf — shares the `expr` grammar long pole. |
+| `if` / `expr` (control) | control expression | none | n/a (control) | ControlExpr / ControlIf — shares the `expr` grammar; part of the Phase-5 expr work (D26), not Phase-3 breadth. |
 
 ## Rollup
 
