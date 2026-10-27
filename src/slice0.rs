@@ -478,11 +478,80 @@ fn resolve_signal(
             let right = resolve_binop_right(patch, src, "min~", oscs_order)?;
             Ok(Signal::Min(src.index, Box::new(left), right))
         }
+        "clip~" => {
+            // `clip~` is hvcc's first COMPOSITE abstraction (cycle 16, D40). It is
+            // NOT a new lowering kind: it EXPANDS to the two proven cycle-15
+            // comparison arms. hvcc's real body (pd2hv/libs/pd/clip~.pd) is
+            //     inlet~ -> min~ $2 -> max~ $1 -> outlet~
+            // with `@hv_arg $1 lower_threshold float 0` and
+            //      `@hv_arg $2 upper_threshold float 1`
+            // i.e. clip(x, lo, hi) = max(min(x, hi), lo) — `min~` (UPPER) is applied
+            // FIRST, `max~` (LOWER) second. VERIFIED against the real patch (C1):
+            // this differs from min(max(x,lo),hi) exactly when lo > hi, where hvcc
+            // yields `lo`; we match hvcc's nesting, not the textbook one.
+            //
+            // Only the hardcoded clip~ expansion — NO general sub-canvas /
+            // abstraction / $N / inlet-outlet loader (D40 scope guard).
+            //
+            // hvcc's clip~ also has two CONTROL inlets (1 = lower, 2 = upper) that
+            // retune the bounds at runtime. Control-rate messages are out of this
+            // slice's scope, so a connection into them is an honest hard error
+            // (C6), never silently ignored.
+            if let Some(e) = patch
+                .edges
+                .iter()
+                .find(|e| e.dst_node == src.index && e.dst_inlet >= 1)
+            {
+                return Err(format!(
+                    "clip~ (node {}) control inlet {} is connected (from node {}); runtime \
+                     bound changes are out of the signal-graph scope",
+                    src.index, e.dst_inlet, e.src_node
+                ));
+            }
+            // $1 = lower (default 0), $2 = upper (default 1), per hvcc's @hv_arg
+            // defaults; a missing arg takes its default independently (clip~ 0.2
+            // -> lower 0.2, upper 1). A non-numeric arg is a hard error (C6).
+            let bound = |i: usize, default: f64, what: &str| -> Result<f64, String> {
+                match src.args.get(i) {
+                    None => Ok(default),
+                    Some(a) => a.as_num().ok_or_else(|| {
+                        format!("clip~ (node {}) {} arg is not a number", src.index, what)
+                    }),
+                }
+            };
+            let lo = bound(0, 0.0, "lower ($1)")?;
+            let hi = bound(1, 1.0, "upper ($2)")?;
+            let input = resolve_signal(patch, src.index, 0, oscs_order)?;
+            // Inner `min~ $2` gets a SYNTHETIC memo key distinct from the clip~
+            // node's own index (which the outer `max~ $1` — the clip~ output —
+            // keeps), so eval_node's per-node cache holds the two expanded
+            // values separately.
+            let inner_min = Signal::Min(
+                clip_inner_key(src.index),
+                Box::new(input),
+                BinRight::Scalar(hi),
+            );
+            Ok(Signal::Max(
+                src.index,
+                Box::new(inner_min),
+                BinRight::Scalar(lo),
+            ))
+        }
         other => Err(format!(
-            "node {} inlet {} is driven by `{}`, expected osc~/sig~/*~/+~/-~//~/max~/min~ (osc~/sig~/*~/+~/-~//~/max~/min~/dac~ scope)",
+            "node {} inlet {} is driven by `{}`, expected osc~/sig~/*~/+~/-~//~/max~/min~/clip~ (osc~/sig~/*~/+~/-~//~/max~/min~/clip~/dac~ scope)",
             dst_node, dst_inlet, other
         )),
     }
+}
+
+/// Memo key for the INNER `min~ $2` of a `clip~` composite expansion. The outer
+/// `max~ $1` keeps the clip~ node's own parsed index (it IS the clip~ output, so
+/// any consumer of the clip~ node shares it); the inner node is not a parsed node,
+/// so it needs a key that can never collide with a real node index. Real indices
+/// are small (line positions in a .pd file), so counting down from `usize::MAX`
+/// is collision-free in practice and deterministic.
+fn clip_inner_key(clip_index: usize) -> usize {
+    usize::MAX - clip_index
 }
 
 /// Resolve the right operand of a signal binop (`*~` / `+~` / `-~` / `/~` /
@@ -2158,5 +2227,214 @@ mod tests {
                 err
             );
         }
+    }
+
+    // ===================== CYCLE 16: clip~ (composite) =====================
+
+    /// hvcc's `tests/pd/signal/test-clip.pd` (`sig~ 2 → clip~ -0.7 1.1`) with
+    /// the clip~ output wired to BOTH dac~ inlets so it renders (hvcc's own test
+    /// file leaves the outlet unconnected). Expected DC level min(2,1.1) → max(·,
+    /// -0.7) = 1.1.
+    const TEST_CLIP_PD: &str = "#N canvas 0 0 300 200 10;\n\
+        #X obj 119 62 sig~ 2;\n\
+        #X obj 119 95 clip~ -0.7 1.1;\n\
+        #X obj 119 128 dac~;\n\
+        #X connect 0 0 1 0;\n\
+        #X connect 1 0 2 0;\n\
+        #X connect 1 0 2 1;\n";
+
+    /// NEW osc~-driven clip~: the ±1 cosine crosses BOTH rails of [-0.5, 0.5].
+    const TEST_CLIP_OSC_PD: &str = "#N canvas 0 0 300 200 10;\n\
+        #X obj 23 21 osc~ 440;\n\
+        #X obj 23 51 clip~ -0.5 0.5;\n\
+        #X obj 23 81 dac~;\n\
+        #X connect 0 0 1 0;\n\
+        #X connect 1 0 2 0;\n\
+        #X connect 1 0 2 1;\n";
+
+    /// `sig~ <k> → clip~ <args> → dac~` (both inlets).
+    fn sig_clip_pd(k: &str, clip_args: &str) -> String {
+        format!(
+            "#N canvas 0 0 300 200 10;\n\
+             #X obj 23 21 sig~ {};\n\
+             #X obj 23 51 clip~{};\n\
+             #X obj 23 81 dac~;\n\
+             #X connect 0 0 1 0;\n\
+             #X connect 1 0 2 0;\n\
+             #X connect 1 0 2 1;\n",
+            k, clip_args
+        )
+    }
+
+    /// JIT-execute the emitted `pdlang_render` for ONE block of `bs` samples and
+    /// return the block-major `[bs L][bs R]` output. Runs the real emitted code.
+    fn jit_render(m: &Module, bs: usize) -> Vec<f32> {
+        use inkwell::targets::{InitializationConfig, Target};
+        use inkwell::OptimizationLevel;
+        Target::initialize_native(&InitializationConfig::default()).expect("native target");
+        let ee = m
+            .create_jit_execution_engine(OptimizationLevel::None)
+            .expect("jit engine");
+        type RenderFn = unsafe extern "C" fn(*mut f32, f64, i32, i32);
+        let f = unsafe { ee.get_function::<RenderFn>("pdlang_render") }.expect("pdlang_render");
+        let mut out = vec![f32::NAN; 2 * bs];
+        unsafe { f.call(out.as_mut_ptr(), 48000.0, bs as i32, 1) };
+        out
+    }
+
+    /// CYCLE 16 CAPABILITY: `clip~ <lo> <hi>` expands to a min~-INSIDE-max~
+    /// composite — hvcc's clip~.pd order `max(min(x, hi), lo)` — reusing the
+    /// cycle-15 intrinsics. The `llvm.maxnum.f32` call's first operand is the
+    /// `llvm.minnum.f32` result (`%min`), and the bounds sit on the right arms.
+    #[test]
+    fn clip_emits_min_inside_max() {
+        let ctx = Context::create();
+        let ir = build_from_text(&ctx, "clip", TEST_CLIP_OSC_PD)
+            .print_to_string()
+            .to_string();
+        let min_line = ir
+            .lines()
+            .find(|l| l.contains("= call float @llvm.minnum.f32("))
+            .unwrap_or_else(|| panic!("clip~ must call llvm.minnum.f32:\n{}", ir));
+        let max_line = ir
+            .lines()
+            .find(|l| l.contains("= call float @llvm.maxnum.f32("))
+            .unwrap_or_else(|| panic!("clip~ must call llvm.maxnum.f32:\n{}", ir));
+        // inner: min(osc, hi=0.5); outer: max(%min, lo=-0.5)
+        assert!(
+            min_line.contains("%min = ") && min_line.contains("float 5.000000e-01)"),
+            "inner min~ $2 must clamp the UPPER bound 0.5: {}",
+            min_line
+        );
+        assert!(
+            max_line.contains("(float %min, float -5.000000e-01)"),
+            "outer max~ $1 must take the min~ result and the LOWER bound -0.5: {}",
+            max_line
+        );
+        // exactly one of each (one composite) and the min precedes the max.
+        assert_eq!(ir.matches("= call float @llvm.minnum.f32(").count(), 1);
+        assert_eq!(ir.matches("= call float @llvm.maxnum.f32(").count(), 1);
+        assert!(ir.find(min_line).unwrap() < ir.find(max_line).unwrap());
+        for pd in [TEST_CLIP_PD, TEST_CLIP_OSC_PD] {
+            let m = build_from_text(&ctx, "clip_v", pd);
+            assert!(
+                m.verify().is_ok(),
+                "clip~ module invalid IR: {:?}",
+                m.verify().err().map(|e| e.to_string())
+            );
+        }
+    }
+
+    /// The default form binds hvcc's `@hv_arg` defaults lower=0, upper=1, each
+    /// independently (`clip~ 0.2` keeps upper=1).
+    #[test]
+    fn clip_default_binds_0_1() {
+        let ctx = Context::create();
+        let none = build_from_text(&ctx, "c0", &sig_clip_pd("0.25", ""))
+            .print_to_string()
+            .to_string();
+        assert!(
+            none.contains("call float @llvm.minnum.f32(float 2.500000e-01, float 1.000000e+00)"),
+            "no-arg clip~ upper default must be 1:\n{}",
+            none
+        );
+        assert!(
+            none.contains("call float @llvm.maxnum.f32(float %min, float 0.000000e+00)"),
+            "no-arg clip~ lower default must be 0:\n{}",
+            none
+        );
+        let one = build_from_text(&ctx, "c1", &sig_clip_pd("0.25", " 0.125"))
+            .print_to_string()
+            .to_string();
+        assert!(one.contains("call float @llvm.minnum.f32(float 2.500000e-01, float 1.000000e+00)"));
+        assert!(one.contains("call float @llvm.maxnum.f32(float %min, float 1.250000e-01)"));
+    }
+
+    /// The clamp is numerically correct on known inputs — the EMITTED code is
+    /// JIT-executed. Includes the lo > hi case, which DISCRIMINATES hvcc's
+    /// max(min(x,hi),lo) order (→ lo) from min(max(x,lo),hi) (→ hi).
+    #[test]
+    fn clip_clamps_known_inputs() {
+        let cases: [(&str, &str, f32); 7] = [
+            ("2", " -0.7 1.1", 1.1_f32),     // hvcc test-clip.pd: above upper
+            ("-3", " -0.7 1.1", -0.7_f32),   // below lower
+            ("0.25", " -0.7 1.1", 0.25_f32), // inside: pass-through
+            ("5", "", 1.0_f32),              // default upper 1
+            ("-5", "", 0.0_f32),             // default lower 0
+            ("0.5", "", 0.5_f32),            // default inside
+            ("0", " 0.5 -0.5", 0.5_f32),     // lo > hi: hvcc order yields lo
+        ];
+        for (k, args, want) in cases {
+            let ctx = Context::create();
+            let m = build_from_text(&ctx, "jit", &sig_clip_pd(k, args));
+            let out = jit_render(&m, 8);
+            for (i, v) in out.iter().enumerate() {
+                assert_eq!(
+                    v.to_bits(),
+                    want.to_bits(),
+                    "sig~ {} -> clip~{}: sample {} = {} (want {})",
+                    k,
+                    args,
+                    i,
+                    v,
+                    want
+                );
+            }
+        }
+    }
+
+    /// C2 + no new intrinsic: clip~ IR carries ZERO fast-math flags and declares
+    /// nothing beyond the existing llvm.fma / llvm.fabs / llvm.maxnum / llvm.minnum.
+    #[test]
+    fn clip_has_no_fast_math_and_no_new_intrinsic() {
+        let ctx = Context::create();
+        for (name, pd) in [("clip", TEST_CLIP_PD), ("clip_osc", TEST_CLIP_OSC_PD)] {
+            let ir = build_from_text(&ctx, "c2clip", pd)
+                .print_to_string()
+                .to_string();
+            for flag in ["fast", "reassoc", "contract", "afn", "nnan", "ninf"] {
+                assert!(
+                    !ir.contains(flag),
+                    "C2 violation: fast-math flag `{}` in {} IR",
+                    flag,
+                    name
+                );
+            }
+            // fma + fabs are the pre-existing osc~ kernel; maxnum/minnum the
+            // cycle-15 comparison arms clip~ reuses. Anything else is new.
+            for decl in ir.lines().filter(|l| l.starts_with("declare")) {
+                assert!(
+                    decl.contains("@llvm.fma.f32")
+                        || decl.contains("@llvm.fabs.f32")
+                        || decl.contains("@llvm.maxnum.f32")
+                        || decl.contains("@llvm.minnum.f32"),
+                    "{}: unexpected declaration (new intrinsic/kernel?): {}",
+                    name,
+                    decl
+                );
+            }
+        }
+    }
+
+    /// Out-of-scope clip~ inputs are honest hard errors (C6): a connection into a
+    /// control (bound) inlet, and a non-numeric creation arg.
+    #[test]
+    fn clip_out_of_scope_is_error() {
+        let ctx = Context::create();
+        let ctl = "#N canvas 0 0 300 200 10;\n\
+                   #X obj 23 21 osc~ 440;\n\
+                   #X obj 23 51 clip~ -0.5 0.5;\n\
+                   #X obj 23 81 dac~;\n\
+                   #X obj 120 21 sig~ 0.1;\n\
+                   #X connect 0 0 1 0;\n\
+                   #X connect 3 0 1 1;\n\
+                   #X connect 1 0 2 0;\n\
+                   #X connect 1 0 2 1;\n";
+        let patch = pdparse::parse_patch(ctl).expect("parses");
+        let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
+        assert!(err.contains("control inlet 1"), "{}", err);
+        let patch = pdparse::parse_patch(&sig_clip_pd("1", " lo 1")).expect("parses");
+        let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
+        assert!(err.contains("not a number"), "{}", err);
     }
 }
