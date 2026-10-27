@@ -11,7 +11,25 @@
 > `core/hv2ir/HLang*.py` set; "feature parity" (G1) = pdlang passes hvcc's
 > `tests/pd/**` vectors for these objects under the SNR-cluster oracle.
 >
-> Last updated: **cycle 11 (judge wake — ACCEPT; codegen consolidated into ONE graph-walking pass; two-signal `*~` now works).**
+> Last updated: **cycle 12 (judge wake — ACCEPT; `+~` (signal add) added through the unified graph-walk pass; two-signal `+~` clusters with hvcc).**
+> Cycle 12 added the FIRST object since the cycle-11 consolidation, and did so as a near-free
+> test of that consolidation's generality: `+~` (signal add) is a single new dispatch arm in
+> `slice0::build_module_from_graph` — the sibling of `*~`, a plain `fadd` instead of `fmul`,
+> with the identical two-signal / signal×scalar operand shape (`MulRight` → shared `BinRight`,
+> operand resolution factored into `resolve_binop_right`). NO new DSP kernel, NO new builder,
+> NO `pdparse.rs` change. Judge-reproduced on patches I wrote myself: scalar
+> `osc~ 440 → +~ 0.5 → dac~` AND two-signal `osc~ 440 + osc~ 110 → dac~` each cluster with
+> hvcc's render of the SAME patch at **inf dB native+wasm**; the two-signal add is
+> `%add = fadd float %s2, %s218` (sum of TWO oscillator SSA values, two phase accumulators —
+> genuinely two signals, not a scalar in disguise), 0 fast-math; a same-topology `*~` emits
+> `fmul` and `+~` emits `fadd` (class-driven dispatch, confirmed). Discrimination holds
+> (perturbed two-signal osc~ 111 → −0.00 dB sub-threshold vs hvcc's original). BOTH `*~`
+> patches still cluster inf dB through the unified pass, and `test-osc.pd` native+wasm IR is
+> **byte-identical** to cycle 8/9/10/11 (judge-reproduced, 0 fast-math). `ci/run.sh full`
+> exit 0 (26 tests: 21 + 5 new `+~` tests; `graph_walk_has_no_fast_math` extended to the `+~`
+> forms + `slice0_has_no_fast_math` green). The cycle-11 note below is retained.
+>
+> _(cycle 11 note, retained):_
 > Cycle 11 did NOT add a new object class — it paid down the cycle-10 debt. The two
 > cycle-10 standalone per-chain builders (`build_slice0_module` for osc~/dac~ and
 > `build_mul_module_from_chain` for osc~/`*~`/dac~) are replaced by ONE graph-walking
@@ -117,7 +135,7 @@ compliant for G3 — it is a slice proof, not language coverage.
 | `osc~` | cosine oscillator | parsed (test-osc.pd subset) | native inf, wasm inf; thumb emit-only | Slice 0. **Cycle 11: now lowered via the general graph-walk** (`build_module_from_graph`), which reproduces the hand-built osc~/dac~ emission order for `test-osc.pd` exactly → emitted IR BYTE-IDENTICAL to cycle 8/9/10 (judge-reproduced). **Cycle 8: graph for `test-osc.pd` BUILT FROM A PARSE** (freq 440/880 + L/R routing derived from the parse, not literals). Only this patch's `#X obj osc~` subset, NOT general `osc~` parsing. hvcc impl = int-phase phasor + 5th-order poly sine + `fmaf`; pdlang matches op-graph exactly → bit-identical. thumb object emitted via pdlang's own inkwell TargetMachine (true `vfma.f32`, 0 fast-math) + links; ARM *run* descoped (D16), so no thumb SNR. |
 | `phasor~` | sawtooth phase ramp | n/a (hand-built) | isolated (inside `osc~`) | Phase accumulator proven as part of Slice 0; no standalone `phasor~→dac~` cluster yet. |
 | `*~` | signal multiply | parsed (osc~→*~→dac~ via general graph-walk; scalar AND two-signal) | native inf, wasm inf | **Cycle 11: now lowered via the general graph-walk** (`build_module_from_graph`), not a standalone builder. Both forms work: scalar `*~ <k>` (`%mul = fmul float %s, <k>`) AND two-signal `osc~ * osc~` (`%mul = fmul float %sL, %sR`, two phase accumulators). Judge-reproduced: scalar patch (`osc~ 440 → *~ 0.5 → dac~`) and NEW two-signal patch (`osc~ 440 × osc~ 110 → dac~`) each cluster with hvcc's render of the SAME patch at inf dB native+wasm; perturbed two-signal (osc~ 111) → −3.01 dB sub-threshold (oracle discriminates). Reuses the EXISTING plain `fmul` (no new kernel, 0 fast-math — C2). _(cycle 10:_ first landed as scalar-arg via a second standalone builder, now consolidated.) |
-| `+~` | signal add | none | none | Trivial once the binop path generalizes; not emitted standalone yet. |
+| `+~` | signal add | parsed (osc~→+~→dac~ via general graph-walk; scalar AND two-signal) | native inf, wasm inf | **Cycle 12: added as a single dispatch arm** in the unified `build_module_from_graph` pass — the sibling of `*~`, lowered to a plain `fadd` (scalar `%add = fadd float %s, <k>`; two-signal `%add = fadd float %sL, %sR`, two phase accumulators). Judge-reproduced on patches I wrote myself: scalar (`osc~ 440 → +~ 0.5 → dac~`) and two-signal (`osc~ 440 + osc~ 110 → dac~`) each cluster with hvcc's render of the SAME patch at inf dB native+wasm; perturbed two-signal (osc~ 111) → −0.00 dB sub-threshold (oracle discriminates); hvcc self-consistent on both. Reuses the osc~ kernel + plain `fadd` (NO new DSP kernel, 0 fast-math — C2). Confirmed class-driven: same-topology `+~` emits `fadd`, `*~` emits `fmul`, no `fmul`-of-two-signals in the `+~` IR. Near-free addition (one arm + shared operand resolution) — exactly the generality the cycle-11 single pass was built to deliver. |
 | `-~` `/~` | signal sub / divide | none | none | SignalMath family; not started. |
 | `dac~` | audio output sink | parsed (test-osc.pd subset) | native, wasm; thumb emit-only | Output buffer write proven on Slice 0 (channel-major geometry). **Cycle 8: dac~ node + its two inlet connections now parsed** from `test-osc.pd` and used to route L/R (inlet 0→osc~440, inlet 1→osc~880); only this patch's `#X obj dac~`/`#X connect` subset. thumb emitted+linked (part of the slice object); ARM run descoped (D16). |
 | `adc~` | audio input source | none | none | Needs input-buffer plumbing in the render shim. |
@@ -164,9 +182,9 @@ compliant for G3 — it is a slice proof, not language coverage.
 | Metric | Count | Of surface |
 |---|---|---|
 | Signal objects parsed (`full`) | 0 | ~22 |
-| Signal objects parsed for a proven hvcc patch subset (cycle 8/10) | 3 (`osc~`, `dac~`, `*~`) | — |
-| Signal objects hand-built & audio-verified ≥1 target | 3 (`osc~`, `*~`, `dac~`) + `phasor~` isolated | — |
-| Signal objects audio-verified on ALL target(s) online (native+wasm) | 3 (`osc~`, `dac~`, `*~`) | — |
+| Signal objects parsed for a proven hvcc patch subset (cycle 8/10/12) | 4 (`osc~`, `dac~`, `*~`, `+~`) | — |
+| Signal objects hand-built & audio-verified ≥1 target | 4 (`osc~`, `*~`, `+~`, `dac~`) + `phasor~` isolated | — |
+| Signal objects audio-verified on ALL target(s) online (native+wasm) | 4 (`osc~`, `dac~`, `*~`, `+~`) | — |
 | Control objects parsed (`full`) | 0 | ~25 |
 | Objects fully compliant (parser `full` + audio pass all targets) | **0** | — |
 
