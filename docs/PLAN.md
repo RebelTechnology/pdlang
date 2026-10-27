@@ -4,9 +4,90 @@
 > change** as we learn. Revised by the judge each cycle. Version it in the
 > heading.
 
-**Plan version:** 5 (judge, post-cycle-4)
-**Current phase:** Phase 2 — Fusion + vectorized math, measured perf vs hvcc (Phase 1 COMPLETE: native RUNs + wasm RUNs parity-clean + ARM thumbv7em EMITS+LINKS)
-**Last updated:** 2026-10-27 (cycle 4 judge ruling)
+**Plan version:** 6 (judge, post-cycle-5)
+**Current phase:** Phase 2 — Fusion + vectorized math, measured perf vs hvcc (benchmark harness now EXISTS; first native baseline measured cycle 5; optimization opens cycle 6)
+**Last updated:** 2026-10-27 (cycle 5 judge ruling)
+
+> **Cycle-5 status (judge):** ACCEPT. **The cycles/sample benchmark now exists and
+> the first HONEST native baseline is recorded — measurement before optimization,
+> as planned (D17, R9).** I independently verified every claim on the MERGED
+> `cycle5/integration` tree (HEAD `5d237f3`), not trusting the worker or collector:
+> - **Benchmark is real & reproducible:** ran `ci/run.sh bench` from a fresh `env -i`
+>   shell — self-contained, builds pdlang, emits+links both renderers, asserts EQUAL
+>   geometry (96000 samples / 384000 bytes on BOTH engines before timing, R5),
+>   warmup 50 discarded, N=200 timed, reports median+min+spread. **My run:** pdlang
+>   **1.0031 ns/sample** (ref-TSC 2.6065 cyc), hvcc **6.1807 ns/sample** (ref-TSC
+>   16.0683 cyc), ratio **0.162**. Consistent with the worker's committed 0.164 and
+>   its re-verify 0.156 (hvcc's spread is the run-to-run mover; pdlang stable ~1.00
+>   ns). **Reported as a measured BASELINE, explicitly NOT a G4 perf claim** — the
+>   worker and collector were correctly disciplined about this (C6 exemplary).
+> - **Clock method honest:** primary `CLOCK_MONOTONIC` ns/sample; cycles via
+>   `rdtscp`+`lfence` but LABELLED "reference-TSC" (invariant constant_tsc/nonstop_tsc
+>   = fixed-rate ticks, NOT guaranteed retired core cycles under DVFS) with the TSC
+>   rate printed vs CLOCK_MONOTONIC. No retired-uop claim made — correct.
+> - **Parity NOT perturbed (C4/G1):** the full gate aborts at fmt before parity, so
+>   I ran the parity oracle DIRECTLY: native `snr_cluster(hvcc,pdlang)=inf dB PASS`
+>   (len 96000==96000, 2ch/480/100), wasm `=inf dB PASS` (ran under wasmtime,
+>   384000 bytes). Both reproduced by me on the merged tree.
+> - **C2 intact:** `git diff master..integration` touched **0 `.rs` files**; the
+>   freshly-emitted native IR has **0 fast-math tokens** and is **byte-identical** to
+>   the committed cycle-4 evidence (`harness/evidence/pdlang_render.ll`). The osc~
+>   kernel was not touched by the benchmark — confirmed, not asserted.
+> - **cargo test:** 4/4 incl. `slice0_has_no_fast_math` (the C2 guard).
+> - **Docs:** `docs/BENCH.md` (method, exclusions, clock caveat, reproduce command,
+>   baseline) + a non-binding parity-gated cycle-6 lever list present; `ci/README.md`
+>   documents the `bench` tier. DoD 5.1 + 5.2 objectively met.
+>
+> **The fmt/clippy gate finding (collector flagged; judge resolved).** The collector
+> honestly reported `ci/run.sh full` exiting 1 at `cargo fmt --check` on 9
+> pre-existing style diffs in `src/src/{lib.rs,slice0.rs,main.rs}` — NOT caused by
+> cycle 5 (0 `.rs` diff; identical on master), but SURFACED because A2 was resolved
+> (rustfmt+clippy restored on master, `ad10cf7`) so the fmt step, which cycle 4 ran
+> as `[skip] rustfmt NOT installed`, now actually runs. I reproduced the red myself,
+> then as a **one-time judge shared-file fix (D14 — src/*.rs is neither a worker's
+> nor the collector's scope)** cleaned it in commit `852ee1a`:
+> (1) `cargo fmt` on the 3 files — mechanical line-wrapping, **0 logic change**;
+> (2) after fmt, clippy additionally flagged one `approx_constant` on the osc~
+> kernel's `TWO_PI` literal. I did NOT swap it to `std::f64::consts::TAU` (which is
+> bit-identical, `0x401921fb54442d18`) but added `#[allow(clippy::approx_constant)]`
+> with a comment, to **preserve the literal's provenance as hvcc's own constant**
+> (the parity oracle depends on it matching hvcc bit-for-bit).
+> **Proof the fix is parity-safe:** after the edit, the emitted osc~ IR is
+> byte-identical to the cycle-4 evidence (0 fast-math), and `ci/run.sh full` now
+> exits **0** (native inf dB + wasm inf dB, judge-reproduced from fresh env). The
+> gate is green again on real substance, not by weakening it — I did NOT make fmt
+> advisory (rejected option b) nor punt it to an approval item (option c); the
+> two-tier gate (D10) stays a hard gate, which G5 requires.
+>
+> **Stale integration base (noted for the collector / next cycle).** `cycle5/integration`
+> was forked off `a55de98` (cycle-4 judge), BEFORE master's operator commits
+> `ad10cf7` (A2) and `e619f4d` (A3 + PROJECT-BRIEF rule 11). So the integration
+> branch's `docs/PROJECT-BRIEF.md` lacks rule 11 and its APPROVALS predates the
+> resolutions. This is a merge-base artifact, not a worker edit (no commit in
+> `master..integration` touched the brief). **The next collector must merge/rebase
+> the cycle-6 integration branch onto master's current HEAD** so these operator
+> commits are carried forward, rather than off `a55de98` again. Recorded as R11.
+>
+> **Per-goal movement:** **G5 MAJOR** — a reproducible, self-contained cycles/sample
+> benchmark now exists and is wired as `ci/run.sh bench`, and the two-tier gate is
+> green again with lint/fmt actually enforced (A2/A3 resolved). **G4 FOUNDATION
+> laid** (not yet moved — no perf claim by design): we can now MEASURE, and the raw
+> baseline shows pdlang's slice renders at ~0.16× hvcc's ns/sample on this one patch
+> — a number to be earned into a defensible claim in cycle 6+ under controlled
+> methodology. **G1/G2/G3 held** (native+wasm inf dB re-verified; IR unchanged).
+>
+> **Charter-constraint check (C1–C6): no violations.** C2 reproduced (0 fast-math,
+> IR byte-identical); C3 honored (git worktree, no clone; collector merged via
+> `--no-ff` in the main repo); C4 the gate is green on the merged+fixed tree; C6
+> exemplary (baseline not dressed as a claim, fmt failure surfaced not hidden, TSC
+> caveat stated).
+>
+> **Verdict: ACCEPT.** The benchmark instrument is solid and honest; the gate is
+> green again on substance. **Cycle 6 is the FIRST optimization cycle** — per-kernel
+> fast-math / vectorization on the osc~ slice, each parity-gated (C2/G1) and
+> re-passing `ci/run.sh full` + `ci/run.sh bench` in the SAME cycle it lands. See
+> "Current focus". **K decision below.**
+
 
 > **Cycle-4 status (judge):** ACCEPT. **Phase 1 is COMPLETE — all three targets
 > are proven at the bar set by operator decision D16 (native+wasm RUN parity-clean;
@@ -151,8 +232,13 @@ Ship the runtime as **bitcode**, LTO it with the patch. Gate everything on an
   bar)*. G2 "three targets from one IR" demonstrated: `emit_object_for_triple`
   reuses the SAME `build_slice0_module` on all three triples.
 - **Phase 2 — Fusion + vectorized math, measured.** *(current)*. Prove the perf thesis
-  on the slice vs hvcc (cycles/sample), with fast-math opt-in + parity held. **No
-  benchmark harness exists yet** — build it FIRST, measure honestly, THEN optimize.
+  on the slice vs hvcc (cycles/sample), with fast-math opt-in + parity held.
+  **Benchmark harness BUILT + first native baseline measured (cycle 5)** — pdlang
+  ~0.16× hvcc ns/sample on test-osc.pd, reported as a baseline not a claim.
+  **Cycle 6 = first optimization cycle:** apply the lever list (per-kernel fast-math
+  on the poly sine, vectorize block loop, fuse phasor+poly) one at a time, each
+  parity-gated (C2/G1, re-pass `ci/run.sh full`) and re-measured (`ci/run.sh bench`),
+  under tightened methodology (comparable opt levels; PMU vs ref-TSC).
 - **Phase 3 — Object breadth.** Port objects in dependency order (signal math →
   filters → tables/delays → control → MIDI → expr), differential-testing each
   against hvcc, until `tests/pd/**` passes = feature parity (G1). The native Pd
@@ -162,34 +248,40 @@ Ship the runtime as **bitcode**, LTO it with the patch. Gate everything on an
 
 ## Current focus (what the next cycle's tasks serve)
 
-**Phase 2, cycle 5 — the perf foundation: a cycles/sample benchmark, pdlang vs
-hvcc, on the slice (native), then the first HONEST measurement.** Phase 1 is
-complete: native + wasm RUN bit-identical to hvcc and ARM thumbv7em emits+links
-from the same IR (D16 bar). The one thing Phase 2 needs and does NOT have is a way
-to MEASURE: there is no benchmark harness in the tree today (`ci/`, `harness/`,
-`src/` carry no cycles/perf code — judge-confirmed). So the honest ordering,
-exactly mirroring how wasm/ARM began, is **measurement before optimization**:
-cycle 5 builds a reproducible cycles/sample benchmark that times pdlang's
-`pdlang_render` against hvcc's generated render on `test-osc.pd`, reports the raw
-numbers with variance (N runs, warm runs discarded), and makes NO optimization
-claim yet. Only once we can measure do we earn the right to a fusion/vectorization
-cycle (6+) — and every such kernel change is fast-math opt-in per kernel (C2) and
-MUST still pass the parity gate (G1). **Do NOT start object breadth or a Pd parser**
-— that is Phase 3 (D4, brief §8: vertical slice before breadth).
+**Phase 2, cycle 6 — the FIRST optimization cycle: earn a measured perf delta on
+the osc~ slice, parity held.** Cycle 5 built the instrument and took the honest
+baseline (pdlang ~0.16× hvcc ns/sample on test-osc.pd native — a BASELINE of the
+two artifacts as the parity gate builds them, debug pdlang vs `-O2` hvcc, one
+patch, one host; NOT yet a G4 verdict). Cycle 6 turns the instrument on the kernel:
+apply the cycle-5 lever list (per-kernel fast-math `reassoc`/`contract` on the osc~
+polynomial sine; vectorize the block loop; fuse phasor+poly) **one lever at a
+time**, each (a) opt-in per kernel (C2 — never a global `-ffast-math`), (b)
+re-passing `ci/run.sh full` (native+wasm inf dB — G1) in the SAME cycle it lands,
+and (c) re-measured with `ci/run.sh bench` so the delta is a NUMBER, not a claim.
+**Methodology tightening is part of the task** (the worker/judge must address the
+cycle-5 self-flagged caveats): build pdlang at a comparable opt level to hvcc's
+`-O2` (or state and justify the asymmetry), and consider `perf`/PMU retired cycles
+vs the ref-TSC proxy. A perf CLAIM (G4) is earned only when the delta survives a
+controlled like-for-like measurement AND parity holds.
 
-**K = 1 (serial) for cycle 5 — parallelism not yet earned.** The perf work is a
-single dependent chain (build the bench → run it → record honest numbers); there
-is no second genuinely-independent track that owns a disjoint file set without
-either (a) touching the same new benchmark files, or (b) pulling in deferred
-Phase-3 object-breadth against the vertical-slice-first rule. Per D14, K=1 is the
-default and parallelism must be EARNED by certifying disjoint ownership; I do not
-invent it here. Cycle 6 (optimize) may fan out once the benchmark exists and the
-hot kernels are separable into disjoint files.
+**K decision for cycle 6 — K=1 (serial), parallelism still not earned.** The
+optimization chain is dependent and all lives in the SAME file set: the osc~ kernel
+is one file (`src/src/slice0.rs`), and each lever must re-pass the parity gate
+before the next is measured — they cannot run in parallel without racing the same
+kernel + the same bench evidence files. Per D14, K=1 is the default and I do not
+invent a disjoint second track. (A genuine fan-out becomes possible only once there
+are MULTIPLE independent kernels/objects to optimize — Phase 3 breadth, not now.)
+**Do NOT start object breadth or the Pd parser** — Phase 3 (D4, brief §8:
+vertical-slice-first).
 
-**Carried nit:** `docs/TOOLCHAIN.md`/the build-env hint should name the real ARM
-gcc bin dir (`$HOME/.local/arm-toolchain/xpack-arm-none-eabi-gcc-10.3.1-2.3/bin`,
-not `$HOME/.local/arm-toolchain/bin`). Not on the cycle-5 critical path (ARM run
-descoped), so it is a documentation fix to pick up opportunistically, not a task.
+**Collector note (R11): rebase cycle-6 integration onto master's current HEAD**
+(`e619f4d` or later), NOT off `a55de98`, so the A2/A3 operator commits and
+PROJECT-BRIEF rule 11 are carried forward. The cycle-5 integration branch was
+behind master on these; do not repeat it.
+
+**Carried nit (R10):** `docs/TOOLCHAIN.md`/the build-env hint should name the real
+ARM gcc bin dir (`$HOME/.local/arm-toolchain/xpack-arm-none-eabi-gcc-10.3.1-2.3/bin`).
+ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
 
 ## Open risks (judge maintains)
 
@@ -245,22 +337,37 @@ descoped), so it is a documentation fix to pick up opportunistically, not a task
   now sets its own env including `PDLANG_WASM`; the judge ran `ci/run.sh full` in
   a **PDLANG_WASM-unset** shell → native inf dB + wasm inf dB, exit 0. The "every
   claim is a one-command re-run" discipline holds.
-- **R9** *(NEW, cycle 5 — Phase 2's central risk)* **Perf is unmeasured and the
-  harness does not exist yet.** G4 ("≥ hvcc everywhere, meaningfully faster on
-  transcendental/DSP-bound") cannot be asserted until there is a reproducible
-  cycles/sample benchmark comparing pdlang's `pdlang_render` to hvcc's render on
-  the same patch. *Risks to guard:* (a) a noisy/one-shot timing read as a result —
-  require N runs, discard warmup, report median + spread; (b) measuring unequal
-  work — assert the same 96000-sample render (R5) and the same block geometry on
-  both sides; (c) an optimization that silently breaks parity — every fast-math/
-  fusion kernel stays opt-in (C2) and must re-pass `ci/run.sh full` (G1) in the
-  SAME cycle it lands. *Mitigation:* cycle 5 builds the benchmark and takes the
-  first HONEST baseline only — no optimization, no perf claim — exactly as wasm/ARM
-  started with "prove the path before the payload."
-- **R10** *(NEW, low severity, cycle 4)* Doc/env nit: the documented build-env PATH
+- **R9** *(cycle 5: harness BUILT, baseline MEASURED; Phase 2's central risk now
+  partly retired)* The cycles/sample benchmark now EXISTS (`ci/run.sh bench`,
+  self-contained, equal-geometry asserted, warmup discarded, N=200, median+spread),
+  and the first HONEST native baseline is on record: pdlang ~1.00 ns/sample vs hvcc
+  ~6.2, ratio ~0.16 on test-osc.pd (judge-reproduced). **This is a BASELINE, not a
+  G4 claim.** The remaining risk is now about EARNING a defensible perf verdict from
+  it: (a) a noisy/one-shot read — mitigated (median+spread over N≥10, enforced); (b)
+  measuring unequal work — mitigated (R5 geometry guard aborts on mismatch); (c) an
+  optimization silently breaking parity — the live guard for cycle 6: every
+  fast-math/fusion kernel stays opt-in (C2) and MUST re-pass `ci/run.sh full` (G1)
+  in the same cycle; (d) *(NEW, cycle 5)* **methodology asymmetry** — the baseline
+  compares a DEBUG pdlang build to `-O2` hvcc, one patch, one host, and uses
+  reference-TSC ticks (fixed-rate, not guaranteed retired core cycles) not PMU. A
+  G4 verdict needs a like-for-like opt level (or a justified asymmetry) and ideally
+  `perf`/PMU cycles — folded into cycle 6's task. *Mitigation held:* cycle 5 made NO
+  perf claim; the instrument is proven, the interpretation is deferred.
+- **R10** *(low severity, cycle 4)* Doc/env nit: the documented build-env PATH
   (`$HOME/.local/arm-toolchain/bin`) does not contain `arm-none-eabi-gcc` (the real
   dir is `.../xpack-arm-none-eabi-gcc-10.3.1-2.3/bin`). Harmless while ARM is
   descoped; fix `docs/TOOLCHAIN.md`/the env hint when ARM is next touched.
+- **R11** *(NEW, cycle 5 — process/merge hygiene)* **Stale integration base.** The
+  `cycle5/integration` branch was forked off `a55de98` (cycle-4 judge), BEFORE
+  master gained the operator commits `ad10cf7` (A2: rust toolchain restored) and
+  `e619f4d` (A3 resolved + PROJECT-BRIEF rule 11). So the integration branch lacks
+  rule 11 and its APPROVALS predates the resolutions — a merge-base artifact, not a
+  worker edit. *Mitigation:* the judge resolved A2/A3 in the integration APPROVALS
+  this cycle (verified against the restored toolchain), and the **cycle-6 collector
+  MUST base the integration branch on master's CURRENT HEAD** (merge/rebase forward)
+  so operator commits are never again stranded behind a stale fork. Guard this every
+  cycle: the integration base = master HEAD at fan-out time, not the last judge
+  commit.
 
 ## Decisions log (append-only; judge maintains)
 
@@ -371,3 +478,21 @@ descoped), so it is a documentation fix to pick up opportunistically, not a task
   "prove the measurement path before the payload" discipline that de-risked wasm
   and ARM — you cannot claim "≥ hvcc" without a reproducible way to measure it, and
   there is no benchmark harness in the tree today.
+- D18 (cycle 5, judge): **The benchmark instrument is accepted; the baseline is a
+  baseline, not a verdict; and a toolchain-surfaced style/lint gate is fixed at the
+  gate, not weakened.** Three sub-decisions from the cycle-5 ruling:
+  (a) `ci/run.sh bench` is the canonical cycles/sample instrument — self-contained,
+  equal-geometry asserted (R5), warmup discarded, N≥10 median+spread, labels the TSC
+  proxy honestly. The cycle-5 native baseline (pdlang ~0.16× hvcc on test-osc.pd) is
+  **recorded as a measurement of the two artifacts as the parity gate builds them**,
+  NOT a G4 claim; a perf verdict is earned only under a controlled like-for-like
+  methodology (comparable opt level, ideally PMU retired cycles) with parity held.
+  (b) When restoring a toolchain (A2/A3) surfaces PRE-EXISTING repo-wide style/lint
+  debt, the **judge fixes it at the gate** (cargo fmt + minimal, documented clippy
+  `#[allow]`) as a one-time shared-file change (D14 scope), re-proving parity after —
+  rather than making the gate advisory (weakens G5) or deferring it to an approval
+  item. The two-tier gate (D10) stays HARD. (c) A clippy `approx_constant` on a
+  constant that INTENTIONALLY mirrors hvcc's literal (parity-oracle provenance) is
+  suppressed with a commented `#[allow]`, NOT rewritten to `std::f64::consts::TAU`
+  (even though bit-identical), to keep the "this matches hvcc bit-for-bit" intent
+  explicit in the source.
