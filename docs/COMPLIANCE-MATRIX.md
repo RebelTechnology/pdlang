@@ -11,8 +11,24 @@
 > `core/hv2ir/HLang*.py` set; "feature parity" (G1) = pdlang passes hvcc's
 > `tests/pd/**` vectors for these objects under the SNR-cluster oracle.
 >
-> Last updated: **cycle 9 (judge wake — ACCEPT; parser node-index rule hardened).**
-> Cycle 9 hardened `pdparse.rs`'s node-index rule to count ALL node-creating records
+> Last updated: **cycle 10 (judge wake — ACCEPT; FIRST breadth object `*~` landed).**
+> Cycle 10 added `*~` (signal multiply, scalar-arg form) as the first signal object
+> beyond the osc~/dac~ slice: the parser already recognised `#X obj ... *~ 0.5` as a
+> `NodeKind::Object` (cycle 8/9, pdparse.rs unchanged), and cycle 10 added the codegen
+> lowering (reusing the EXISTING plain `fmul` — no new kernel, 0 fast-math) driving a real
+> `osc~ -> *~ 0.5 -> dac~` patch. Judge-reproduced: my own render of that patch CLUSTERS
+> with hvcc's render of the SAME patch at inf dB (native), and a perturbed `*~ 0.501`
+> drops to 53.98 dB sub-threshold — so the inf is genuine and the parsed scalar is live
+> in codegen. `test-osc.pd` native+wasm IR BYTE-IDENTICAL to cycle 8/9 (the osc~/dac~
+> path is a separate, untouched builder), `ci/run.sh full` exit 0 (19 tests, 6 new `*~`
+> tests + C2 guard green). So `*~` moves from `n/a (hand-built) / isolated` to a real
+> `parsed (osc~→*~→dac~ subset) / native+wasm inf` status — the FIRST object added
+> beyond the opening slice. Honest scope: only the SCALAR-arg `*~ <k>` form in the
+> `osc~→*~→dac~` topology; the two-signal `*~` (osc~ * osc~) is an explicit out-of-scope
+> hard error, and the `*~` path is a SECOND standalone builder, not a general graph walk.
+> The cycle-9 note below is retained.
+>
+> _(cycle 9 note, retained):_ Cycle 9 hardened `pdparse.rs`'s node-index rule to count ALL node-creating records
 > (`#X obj`/`#X msg`/`#X floatatom`/`#X symbolatom`/`#X text`/`#X restore` + any
 > unrecognised `#X <class>` as a tracked placeholder, never skipped), proven by a new
 > mixed-node test that mis-wires under the OLD `#X obj`-only rule (judge-reproduced: the
@@ -93,7 +109,7 @@ compliant for G3 — it is a slice proof, not language coverage.
 |---|---|---|---|---|
 | `osc~` | cosine oscillator | parsed (test-osc.pd subset) | native inf, wasm inf; thumb emit-only | Slice 0. **Cycle 8: graph for `test-osc.pd` now BUILT FROM A PARSE** (`pdparse.rs`→`build_slice0_module`; freq 440/880 + L/R routing derived from the parse, not literals; judge-reproduced byte-identical IR). Only this patch's `#X obj osc~` subset, NOT general `osc~` parsing. hvcc impl = int-phase phasor + 5th-order poly sine + `fmaf`; pdlang matches op-graph exactly → bit-identical. thumb object emitted via pdlang's own inkwell TargetMachine (true `vfma.f32`, 0 fast-math) + links; ARM *run* descoped (D16), so no thumb SNR. |
 | `phasor~` | sawtooth phase ramp | n/a (hand-built) | isolated (inside `osc~`) | Phase accumulator proven as part of Slice 0; no standalone `phasor~→dac~` cluster yet. |
-| `*~` | signal multiply | n/a (hand-built) | isolated (inside Slice 0) | Scalar/vector multiply emitted in IR; not yet clustered on its own patch. |
+| `*~` | signal multiply | parsed (osc~→*~→dac~ subset, scalar-arg) | native inf, wasm inf | **Cycle 10: FIRST breadth object.** Parser recognises `#X obj ... *~ <k>` as `NodeKind::Object` with its scalar creation arg (cycle 8/9, pdparse.rs unchanged); cycle 10 lowers it on the codegen path reusing the EXISTING plain `fmul` (no new kernel, 0 fast-math — C2). Judge-reproduced on a `osc~ 440 → *~ 0.5 → dac~` patch: my render clusters with hvcc's render of the SAME patch at inf dB native (and wasm via `ci/run.sh full`), perturbed `*~ 0.501` → 53.98 dB sub-threshold (parse scalar live, oracle discriminates). Scope: SCALAR-arg form only, in this topology; two-signal `*~` is an honest out-of-scope error; it is a SECOND standalone builder, not a general graph walk. |
 | `+~` | signal add | none | none | Trivial once the binop path generalizes; not emitted standalone yet. |
 | `-~` `/~` | signal sub / divide | none | none | SignalMath family; not started. |
 | `dac~` | audio output sink | parsed (test-osc.pd subset) | native, wasm; thumb emit-only | Output buffer write proven on Slice 0 (channel-major geometry). **Cycle 8: dac~ node + its two inlet connections now parsed** from `test-osc.pd` and used to route L/R (inlet 0→osc~440, inlet 1→osc~880); only this patch's `#X obj dac~`/`#X connect` subset. thumb emitted+linked (part of the slice object); ARM run descoped (D16). |
@@ -141,9 +157,9 @@ compliant for G3 — it is a slice proof, not language coverage.
 | Metric | Count | Of surface |
 |---|---|---|
 | Signal objects parsed (`full`) | 0 | ~22 |
-| Signal objects parsed for the `test-osc.pd` subset (cycle 8) | 2 (`osc~`, `dac~`) | — |
+| Signal objects parsed for a proven hvcc patch subset (cycle 8/10) | 3 (`osc~`, `dac~`, `*~`) | — |
 | Signal objects hand-built & audio-verified ≥1 target | 3 (`osc~`, `*~`, `dac~`) + `phasor~` isolated | — |
-| Signal objects audio-verified on ALL target(s) online (native+wasm) | 2 (`osc~`, `dac~`) | — |
+| Signal objects audio-verified on ALL target(s) online (native+wasm) | 3 (`osc~`, `dac~`, `*~`) | — |
 | Control objects parsed (`full`) | 0 | ~25 |
 | Objects fully compliant (parser `full` + audio pass all targets) | **0** | — |
 
