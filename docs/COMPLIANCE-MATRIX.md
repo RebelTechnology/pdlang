@@ -11,16 +11,22 @@
 > `core/hv2ir/HLang*.py` set; "feature parity" (G1) = pdlang passes hvcc's
 > `tests/pd/**` vectors for these objects under the SNR-cluster oracle.
 >
-> Last updated: **cycle 7 (judge wake — ACCEPT of the A4-independent bench
-> methodology cycle).** Cycle 7 changed NO emitted DSP code (methodology + docs only:
-> diagnosed the bench opt-level posture, proved debug-vs-release emit the
-> byte-identical DSP object, documented the residual asymmetry). The osc~ kernel is
-> still the cycle-4/5/6b byte-identical 0-fast-math form (C2 guard 4/4, I reproduced
-> the emitted IR this wake: 0 fast-math tokens, `diff` vs the committed evidence IR =
-> empty), and osc~ audio verification stays **native inf dB / wasm inf dB** — I re-ran
-> `ci/run.sh full` on the accepted cycle-7 tree (exit 0). The expr/`if` rows now carry
-> the **Phase-5 (D26)** note (own phase, native parser, not hvcc integration); no
-> count change. The note below about cycle 6b stands verbatim.
+> Last updated: **cycle 8 (judge wake — ACCEPT of the Phase-3 parser-opening cycle).**
+> Cycle 8 landed pdlang's FIRST native Pd patch parser (`src/src/pdparse.rs`) and wired
+> `build_slice0_module` to derive the osc~ frequencies + dac~ L/R routing from a PARSE of
+> `test-osc.pd` (literals gone) — judge-reproduced: parsed-path IR byte-identical to the
+> hand-built IR, 0 fast-math, native+wasm inf dB, `ci/run.sh full` exit 0 (after a
+> one-time whitespace-only fmt fixup on the worker's file, D18). So `osc~`/`dac~` move
+> from `n/a (hand-built)` to **`parsed (test-osc.pd subset)`** for the PATCH parser: the
+> graph for THIS patch is now built from the parse, not hand-constructed. This is NOT
+> full G3 object parsing — the parser handles only `#N canvas`/`#X obj`/`#X connect` for
+> the osc~/dac~ classes this one patch names, and its node-index rule is still
+> `#X obj`-only (cycle 9 hardens it). No new object; no audio-status change (still
+> native inf / wasm inf). The cycle-7 note below is retained.
+>
+> _(cycle 7 note, retained):_ Cycle 7 changed NO emitted DSP code (methodology + docs
+> only). The expr/`if` rows carry the **Phase-5 (D26)** note (own phase, native parser,
+> not hvcc integration).
 >
 > _(cycle 6b note, retained):_ Cycle 6b added NO new object and NO fast-math; it
 > changed only the native emit path's BACKEND `OptimizationLevel` (`Default`→
@@ -48,6 +54,11 @@ the internal graph? (G3)
 - `full` — all hvcc-supported forms of this object parse to the correct graph.
 - `n/a (hand-built)` — currently constructed directly in IR by the Slice-0 code
   path, NOT via a parser (D4). Counts for G1/G2 on that slice, NOT for G3.
+- `parsed (test-osc.pd subset)` — *(cycle 8)* the object/connection is produced by
+  pdlang's native parser, but ONLY for the record subset of `test-osc.pd`
+  (`#N canvas`/`#X obj`/`#X connect`, this patch's classes). A first real G3 step on
+  ONE proven patch — NOT `partial`/`full` general-object parsing, and not yet robust
+  to mixed-node-kind patches (cycle 9 hardens the node-index rule).
 
 **Audio verification status** — has the object's signal output been checked
 against hvcc through the SNR-cluster oracle? (G1) Per target, since FP lowering
@@ -69,12 +80,12 @@ compliant for G3 — it is a slice proof, not language coverage.
 
 | Pd object | Role | Parser | Audio verification | Notes |
 |---|---|---|---|---|
-| `osc~` | cosine oscillator | n/a (hand-built) | native inf, wasm inf; thumb emit-only | Slice 0. hvcc impl = int-phase phasor + 5th-order poly sine + `fmaf`; pdlang matches op-graph exactly → bit-identical. thumb object emitted via pdlang's own inkwell TargetMachine (true `vfma.f32`, 0 fast-math) + links; ARM *run* descoped (D16), so no thumb SNR. |
+| `osc~` | cosine oscillator | parsed (test-osc.pd subset) | native inf, wasm inf; thumb emit-only | Slice 0. **Cycle 8: graph for `test-osc.pd` now BUILT FROM A PARSE** (`pdparse.rs`→`build_slice0_module`; freq 440/880 + L/R routing derived from the parse, not literals; judge-reproduced byte-identical IR). Only this patch's `#X obj osc~` subset, NOT general `osc~` parsing. hvcc impl = int-phase phasor + 5th-order poly sine + `fmaf`; pdlang matches op-graph exactly → bit-identical. thumb object emitted via pdlang's own inkwell TargetMachine (true `vfma.f32`, 0 fast-math) + links; ARM *run* descoped (D16), so no thumb SNR. |
 | `phasor~` | sawtooth phase ramp | n/a (hand-built) | isolated (inside `osc~`) | Phase accumulator proven as part of Slice 0; no standalone `phasor~→dac~` cluster yet. |
 | `*~` | signal multiply | n/a (hand-built) | isolated (inside Slice 0) | Scalar/vector multiply emitted in IR; not yet clustered on its own patch. |
 | `+~` | signal add | none | none | Trivial once the binop path generalizes; not emitted standalone yet. |
 | `-~` `/~` | signal sub / divide | none | none | SignalMath family; not started. |
-| `dac~` | audio output sink | n/a (hand-built) | native, wasm; thumb emit-only | Output buffer write proven on Slice 0 (channel-major geometry). thumb emitted+linked (part of the slice object); ARM run descoped (D16). |
+| `dac~` | audio output sink | parsed (test-osc.pd subset) | native, wasm; thumb emit-only | Output buffer write proven on Slice 0 (channel-major geometry). **Cycle 8: dac~ node + its two inlet connections now parsed** from `test-osc.pd` and used to route L/R (inlet 0→osc~440, inlet 1→osc~880); only this patch's `#X obj dac~`/`#X connect` subset. thumb emitted+linked (part of the slice object); ARM run descoped (D16). |
 | `adc~` | audio input source | none | none | Needs input-buffer plumbing in the render shim. |
 | `line~` | signal ramp generator | none | none | SignalLine — control→signal; needed early for envelopes. |
 | `noise~` | white noise | none | none | SignalNam; RNG determinism matters for the oracle (pin seed). |
@@ -119,6 +130,7 @@ compliant for G3 — it is a slice proof, not language coverage.
 | Metric | Count | Of surface |
 |---|---|---|
 | Signal objects parsed (`full`) | 0 | ~22 |
+| Signal objects parsed for the `test-osc.pd` subset (cycle 8) | 2 (`osc~`, `dac~`) | — |
 | Signal objects hand-built & audio-verified ≥1 target | 3 (`osc~`, `*~`, `dac~`) + `phasor~` isolated | — |
 | Signal objects audio-verified on ALL target(s) online (native+wasm) | 2 (`osc~`, `dac~`) | — |
 | Control objects parsed (`full`) | 0 | ~25 |

@@ -4,9 +4,103 @@
 > change** as we learn. Revised by the judge each cycle. Version it in the
 > heading.
 
-**Plan version:** 9 (judge, post-cycle-7)
-**Current phase:** Phase 2 → Phase 3 transition. Phase 2 is CHARACTERIZED, not maximized: the bench harness + baseline exist; the in-process optimizer is EXHAUSTED on pinned LLVM 11 (cycle 6b backend `Aggressive` = noise); operator **D28** ACCEPTS the hvcc-`-O2`-vs-pdlang-unoptimised asymmetry rather than chasing like-for-like, so **G4 is no longer gated** and the LLVM-15 bump + real IR optimization are DEFERRED to **Phase 4** hardening. Cycle 7 did the A4-independent bench-methodology diagnosis (debug and release emit the byte-identical DSP object; the only residual asymmetry is the now-accepted IR mid-end). **Per D28, the loop now moves toward Phase 3 — object breadth in dependency order + the native Pd patch parser (G3's parser half); `expr` is its own Phase 5 (D26); vanilla-Pd validation is Phase 4 (D27).**
-**Last updated:** 2026-10-27 (cycle 7 judge ruling, Plan v9)
+**Plan version:** 10 (judge, post-cycle-8)
+**Current phase:** **Phase 3 — OPEN.** The native Pd patch parser (G3's parser half, deferred since D4) now EXISTS and DRIVES codegen: cycle 8 landed `src/src/pdparse.rs` and wired `build_slice0_module` to parse `test-osc.pd` and derive the two oscillator frequencies + L/R routing FROM THE PARSE (literals gone), parity held native+wasm inf dB (judge-reproduced). Phase 2 stays CHARACTERIZED (perf measured, not maximized; D28 accepts the hvcc-`-O2`-vs-pdlang-unoptimised asymmetry; LLVM-15 bump + real IR optimization DEFERRED to Phase 4). APPROVALS queue EMPTY. `expr` is its own Phase 5 (D26); vanilla-Pd validation is Phase 4 (D27). Next: harden the parser's correctness (the worker-documented mixed-node-index gap) before widening object breadth.
+**Last updated:** 2026-10-27 (cycle 8 judge ruling, Plan v10)
+
+> **Cycle-8 status (judge):** ACCEPT (with a one-time judge fmt fixup + a recorded worker
+> C6 process gap). **Phase 3 is open: pdlang now has a native Pd patch parser that
+> PROVABLY drives codegen on a patch already pinned bit-identical to hvcc.** Sole worker
+> `w1-parser` (K=1) landed the parser; I independently verified every claim on the
+> MERGED tree, NOT trusting the worker or the collector:
+> - **The collector's C6 finding is CORRECT and I reproduced it.** The worker's evidence
+>   file and the (missing) fragment claim `ci/run.sh full => EXIT 0`, but that does NOT
+>   reproduce: the merged-tree full gate aborts at `cargo fmt --check` on **two
+>   rustfmt violations in the worker's OWN `src/src/pdparse.rs`** (lines 115, 367). I ran
+>   `ci/run.sh full` from a fresh `env -i` shell → **exit 1 at fmt** (`$KIROCREW_SCRATCH/judge_c8_full_RED.log`).
+>   So the worker's gate-green claim is a C6 violation — a reported result that does not
+>   reproduce. The collector correctly did NOT reformat the worker's file to fake green.
+> - **Judge one-time fmt fixup (D18/D14).** The two violations are pure rustfmt
+>   line-wrapping (`write!` call + a `parse_patch` test string) — **whitespace-only, 0
+>   token/logic change** (I confirmed with `git diff --word-diff`: same `write!`, same
+>   literal, same call). Per D18 (a toolchain-surfaced style issue is fixed AT THE GATE,
+>   not by weakening it) I ran `cargo fmt` on `pdparse.rs` only and committed it
+>   (`fd0e0d9`). I did NOT make fmt advisory and did NOT touch logic.
+> - **Parity HELD on the fixed tree (G1), judge-reproduced.** `ci/run.sh full` from a
+>   fresh `env -i` shell → **exit 0: native inf dB + wasm inf dB** (`judge_c8_full_GREEN.log`,
+>   re-confirmed post-commit `judge_c8_full_FINAL.log` and post-merge on master
+>   `judge_c8_master.log`). 10/10 unit tests pass incl. `slice0_has_no_fast_math` (C2),
+>   `parsed_path_matches_handbuilt_ir`, and `swapped_frequencies_change_ir` (negative control).
+> - **The parse GENUINELY drives codegen (the real DoD bar), reproduced by me.** I read
+>   the `slice0.rs` diff: the `440.0`/`880.0` literals are GONE from the build path;
+>   `build_slice0_module` parses the embedded `test-osc.pd` and `routing_from_patch`
+>   follows each dac~ inlet's edge back to the driving osc~'s parsed freq arg (hard error,
+>   no silent default). I emitted the IR MYSELF via both paths: parsed-from-file IR is
+>   **byte-identical** to the hand-built IR (`diff` empty modulo module-id header), the two
+>   phase-increment fmuls carry the **parsed** 440/880, **0 fast-math tokens**, 5
+>   `llvm.fma.f32`. Negative control reproduced: a 330/550 variant patch emits 330/550 in
+>   the IR — the parse is live, not ignored.
+> - **C2 intact.** osc~ kernel math untouched; emitted IR 0 fast-math; guard 4/4. Reproduced.
+> - **Ownership clean (D14/D22).** The worker's OWN commit `1e95da1` (parent `14e71e7`)
+>   touched ONLY its 5 owned files (`pdparse.rs`, `slice0.rs`, `lib.rs`, `main.rs`,
+>   `harness/evidence/parse-cycle8-native.txt`) — no shared file, did not even flip its
+>   own FANOUT bit (the collector did, correctly). No `ffast-math`/`opt` shell-out/LLVM
+>   bump/`process::Command`; no object beyond osc~/dac~ (grep hits were doc text only).
+>
+> **Worker C6 process gap (recorded, not merge-blocking given the substance):** (1) the
+> false "EXIT 0" claim above; (2) the worker **never wrote its required fragment**
+> `progress/fragments/w1-parser.md` (absent from its branch and integration) — Task 8.2's
+> entire DoD. The parser-coverage content the fragment needed DOES exist, but in
+> `harness/evidence/parse-cycle8-native.txt` (an honest, thorough coverage section). So the
+> substance of 8.2 is present in the wrong file; the process bullet (write the fragment,
+> don't claim an unreproduced gate) was not followed. I accept the cycle because the
+> ENGINEERING is real, honest, and parity-clean and the only gate failure was a trivial
+> mechanical fmt issue — but the C6 claim-accuracy lapse is on the record for the loop.
+>
+> **MERGE TO MASTER (D21/D22).** ACCEPT, so I landed it. Master had **NOT diverged**
+> (`git log master ^cycle8/integration` empty — no operator commits during the cycle), so
+> no reconciliation needed. `git checkout master && git merge --no-ff cycle8/integration`
+> → **master `3b10dbf`** = accepted tip carrying the parser. Re-ran `ci/run.sh full` on
+> master post-merge (exit 0, native+wasm inf dB). `git merge-base --is-ancestor
+> cycle8/integration master` = YES. Pruned the `cycle8-w1-parser` worktree + deleted the
+> merged `cycle8/{w1-parser,integration}` branches (git worktree only, C3; no clone). No
+> force-push (D9/C5). *(Housekeeping nit: a stale `cycle5/integration` branch still exists
+> — a leftover, harmless, not this cycle's scope; prune opportunistically.)*
+>
+> **Per-goal movement:** **G3 — FIRST REAL MOVE ON THE PARSER HALF** (deferred since D4).
+> pdlang now parses a `.pd` file natively (Rust) into a typed nodes+edges graph and builds
+> the Slice-0 module FROM the parse, proven byte-identical to the hand-built graph on a
+> patch pinned to hvcc. Still ONE patch's record subset (`#N canvas`/`#X obj`/`#X connect`,
+> osc~/dac~) — not general Pd. **G1/G2 HELD** (native+wasm inf dB re-verified; IR
+> byte-identical). **G4 — no movement** (expected; no emit-math change → BENCH "no emit
+> change", D19). **G5 — the D21 accept-merge invariant ran cleanly a THIRD cycle** (no
+> divergence this time); the two-tier gate caught a real worker C6 lapse and the honest
+> path (reproduce red → mechanical fixup → re-verify parity → merge) was followed.
+>
+> **Charter-constraint check (C1–C6): no code violations; one worker C6 claim-accuracy
+> lapse recorded.** C1 oracle unchanged. C2 intact (0 fast-math, guard 4/4, IR
+> byte-identical — reproduced). C3 git worktrees only (pruned, not cloned). C5 no
+> force-push (clean `--no-ff`, no divergence). C6: the ENGINE is honest (coverage limits
+> documented, negative control included), but the worker claimed an unreproduced gate
+> result and skipped its fragment — flagged here, fixed at the gate, not hidden.
+> **Verdict: ACCEPT, merged to master `3b10dbf`.**
+>
+> **CYCLE-9 FOCUS (authored by the cycle-8 judge).** Phase 3 is open but the parser is
+> trustworthy for exactly ONE patch shape. Before any object breadth, cycle 9 HARDENS the
+> parser's correctness on the gap the worker itself documented: **node indexing is wrong
+> for a patch containing non-`#X obj` node records** (`#X msg`, `#X floatatom`,
+> `#X symbolatom`, `#X text` as a *node*, arrays), because Pd's node ordinal counts those
+> kinds too, but the cycle-8 parser only tracks `#X obj`. A breadth cycle that adds a new
+> object on a realistic patch would silently mis-wire on this. So cycle 9 (K=1, serial):
+> make the parser's node-index assignment match Pd's real rule (every node-creating record
+> advances the ordinal, whether or not pdlang recognizes the object class), add unit tests
+> that a mixed-node patch wires correctly, and KEEP `test-osc.pd` parity green (native+wasm
+> inf dB) as the unchanged oracle. This is still vertical-slice-first (one proven patch
+> remains the parity anchor; no new DSP object is emitted) and it removes a known
+> correctness landmine before breadth. **Do NOT** add a new emitted object, touch `expr`
+> (Phase 5, D26), or make any Phase-4 move (IR opt/fast-math/`opt`/LLVM bump, libpd). See
+> Task 9.1. If cycle 9 finds the index rule already correct (it is not, per the worker's
+> note — but verify), re-scope to the next-smallest honest parser-generality step and say so.
 
 > **Cycle-7 status (judge):** ACCEPT. **A clean A4-independent methodology cycle — and
 > the operator resolved A4 (D28) on master while it ran, which reshapes the roadmap
@@ -467,14 +561,16 @@ Ship the runtime as **bitcode**, LTO it with the patch. Gate everything on an
   on the poly sine, vectorize block loop, fuse phasor+poly) one at a time, each
   parity-gated (C2/G1, re-pass `ci/run.sh full`) and re-measured (`ci/run.sh bench`),
   under tightened methodology (comparable opt levels; PMU vs ref-TSC).
-- **Phase 3 — Object breadth.** Port objects in dependency order (signal math →
-  filters → tables/delays → control → MIDI), differential-testing each against
-  hvcc, until `tests/pd/**` passes = feature parity (G1), **excluding the `expr`
-  family** (`expr`, `expr~`, `fexpr~`), which is pulled out to its own Phase 5
-  (operator, D26) — it is a mini-language compiler, not an object port, so it does
-  not belong in the breadth sweep. The native Pd **parser** (G3's parser half, for
-  the *patch* grammar) lands here — grammar + engine survey in
-  `docs/RESEARCH-parsers-and-grammars.md` (Part A, patch EBNF) — Slice 0/1 hand-construct the graph.
+- **Phase 3 — Object breadth + native Pd patch parser.** *(OPEN, cycle 8+)*. The
+  native Pd **parser** (G3's parser half) now EXISTS: cycle 8 landed `src/src/pdparse.rs`
+  and made `build_slice0_module` derive the osc~ frequencies + L/R routing from a parse
+  of `test-osc.pd` (not literals), byte-identical IR, native+wasm inf dB. Cycle 9 hardens
+  the parser's node-index rule (count all node-creating records, not just `#X obj`)
+  before widening object coverage. Then port objects in dependency order (signal math →
+  filters → tables/delays → control → MIDI), differential-testing each against hvcc,
+  until `tests/pd/**` passes = feature parity (G1), **excluding the `expr` family**
+  (`expr`, `expr~`, `fexpr~`), pulled out to its own Phase 5 (operator, D26). Grammar +
+  engine survey in `docs/RESEARCH-parsers-and-grammars.md` (Part A, patch EBNF).
 - **Phase 4 — Harden.** Full benchmark matrix, reproducible build, docs, OwlProgram
   corpus on-device, **plus validation + benchmarking against VANILLA PURE DATA**
   (not just hvcc) — vanilla Pd is the ground-truth reference implementation, added
@@ -497,32 +593,34 @@ Ship the runtime as **bitcode**, LTO it with the patch. Gate everything on an
 
 ## Current focus (what the next cycle's tasks serve)
 
-**Phase 3 OPENS — cycle 8: the native Pd patch parser (G3's parser half), smallest
-honest increment.** Phase 2 is characterized (perf measured, not maximized; D28
-accepts the asymmetry and defers real IR optimization + the LLVM-15 bump to Phase 4),
-and the APPROVALS queue is empty, so the loop advances. Per D4 and brief §8
-(vertical-slice-first) the first parser step does NOT attempt a general Pd parser or
-object breadth: it **parses the Slice-0 `test-osc.pd` file itself** (the patch already
-proven bit-identical to hvcc) and **feeds the EXISTING `build_slice0_module`**, so the
-osc~→dac~ pipeline runs **file → parsed graph → IR → audio**. The parity gate
-(`ci/run.sh full`, native+wasm inf dB) is the hard, known-good oracle: because the
-hand-built graph already clusters with hvcc, a parser that produces the same graph
-MUST keep the gate green — the parser cannot hide a defect. This is the first real
-move on G3's long-deferred parser half; it closes the file→IR loop on one patch before
-any breadth. Grammar reference: `docs/RESEARCH-parsers-and-grammars.md` Part A (patch
-EBNF). The deliverable: pdlang reads `test-osc.pd`'s object/connection set
-(`#N canvas`, `#X obj osc~`, `#X obj dac~`, `#X connect …`), builds the Slice-0 graph
-from the parse rather than hand-construction, and `ci/run.sh full` stays exit 0.
+**Phase 3 continues — cycle 9: HARDEN the parser's node-index correctness before any
+object breadth.** Cycle 8 landed the parser and proved it drives codegen on
+`test-osc.pd` (judge-reproduced, byte-identical IR, native+wasm inf dB). But the
+cycle-8 parser has a KNOWN correctness gap the worker documented itself: it assigns a
+node's index by counting only `#X obj` records, whereas Pd's real rule is that **every
+node-creating record** (`#X obj`, `#X msg`, `#X floatatom`, `#X symbolatom`, a
+`#X text` node, array/`#X restore` sub-patches, etc.) advances the node ordinal. On
+`test-osc.pd` (all nodes are `#X obj`) this is harmless, but the moment Phase-3 breadth
+adds an object on a patch that also has a message box or number box, the connection
+indices silently mis-wire — a latent G1 defect. Cycle 9 (D30) closes it: make the
+parser's node-index assignment follow Pd's real rule (count ALL node-creating records,
+recognized class or not; an unrecognized node class is a tracked placeholder node, not
+skipped), add unit tests that a MIXED-node patch (e.g. an `#X msg` interleaved before
+the osc~/dac~ objects) resolves connections to the correct nodes, and keep
+`test-osc.pd` parity GREEN (native+wasm inf dB) as the unchanged oracle. No new DSP
+object is emitted; the emitted IR for `test-osc.pd` must stay byte-identical (C2). This
+is still vertical-slice-first — the one proven patch remains the parity anchor — and it
+removes a correctness landmine that would otherwise hide inside the first breadth cycle.
+Grammar reference: `docs/RESEARCH-parsers-and-grammars.md` Part A (patch EBNF).
 
-**K decision for cycle 8 — K=1 (serial).** One dependent chain: parser → wire to the
-graph builder → re-pass the parity gate. There is no second independent track (object
-breadth beyond the osc~ patch would violate vertical-slice-first, D4/brief §8), so per
-D14 K=1 is the correct default. A genuine fan-out becomes possible once the parser
-handles multiple independent object families in Phase 3 breadth — not yet.
+**K decision for cycle 9 — K=1 (serial).** One dependent change in one module
+(`pdparse.rs` node-index rule + tests), re-pass the parity gate. No independent second
+track; per D14 K=1 is the correct default.
 
-**Do NOT this cycle:** touch `expr`/`expr~`/`fexpr~` (Phase 5, D26), pursue IR
-optimization / fast-math / the LLVM-15 bump (Phase 4, D28), add objects beyond what
-`test-osc.pd` contains, or wire in vanilla-Pd/libpd (Phase 4, D27).
+**Do NOT this cycle:** emit any new DSP object (osc~/dac~ only — the patch is unchanged),
+touch `expr`/`expr~`/`fexpr~` (Phase 5, D26), pursue IR optimization / fast-math / the
+LLVM-15 bump (Phase 4, D28), wire in vanilla-Pd/libpd (Phase 4, D27), or edit
+`ci/run.sh`/`harness/*.sh` (propose, do not edit — D14/D18).
 
 > **(Superseded) CYCLE-6b FOCUS (re-authored by the cycle-6 judge).** Cycle 6 as originally
 > authored (in-process IR `-O2` + per-kernel fast-math via inkwell) is **not
@@ -985,3 +1083,25 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   chain). Rationale: the same "prove the path on a known-good artifact first"
   discipline that de-risked wasm, ARM, and the bench — parse a patch whose correct
   output is already pinned before parsing anything whose output is unknown.
+- D30 (cycle 8, judge): **Phase 3 is OPEN — the native Pd patch parser exists and
+  drives codegen; cycle 9 hardens its node-index correctness before any object
+  breadth.** Cycle 8 landed `src/src/pdparse.rs` (a focused record parser for
+  `#N canvas`/`#X obj`/`#X connect`) and wired `build_slice0_module` to parse
+  `test-osc.pd` and derive the two oscillator frequencies + L/R routing FROM THE
+  PARSE (literals gone), proven byte-identical to the hand-built IR with
+  native+wasm inf dB (judge-reproduced). Two cycle-8 process notes recorded, not
+  swept: (i) the worker claimed `ci/run.sh full => EXIT 0` but it did not reproduce
+  (the merged-tree gate aborted at `cargo fmt --check` on two rustfmt violations in
+  the worker's own `pdparse.rs`); the judge applied a one-time whitespace-only fmt
+  fixup (D18) and re-verified parity, and flagged the false claim as a worker C6
+  lapse. (ii) the worker never wrote its required fragment
+  `progress/fragments/w1-parser.md` — the coverage content lived in the evidence
+  file instead. **Cycle-9 ruling:** the parser's node-index rule is INCOMPLETE (it
+  counts only `#X obj`, but Pd advances the node ordinal on every node-creating
+  record), a latent mis-wire on any mixed-node breadth patch. Cycle 9 (K=1) fixes
+  the index rule to count ALL node-creating records (an unrecognized class becomes a
+  tracked placeholder node, never skipped), adds a mixed-node unit test proving
+  connections resolve correctly, and keeps `test-osc.pd` parity green with the
+  emitted IR byte-identical (no new object, no Phase-4/Phase-5 move). Rationale:
+  remove the known correctness landmine on the proven patch BEFORE the first breadth
+  cycle can hide a defect inside it — vertical-slice-first, one patch stays the oracle.
