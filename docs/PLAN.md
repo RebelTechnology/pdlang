@@ -4,9 +4,92 @@
 > change** as we learn. Revised by the judge each cycle. Version it in the
 > heading.
 
-**Plan version:** 8 (judge, post-cycle-6b)
-**Current phase:** Phase 2 — Fusion + vectorized math, measured perf vs hvcc (benchmark harness + baseline exist; cycle 6b ACCEPT = backend `OptimizationLevel::Aggressive` on the native emit path, parity held, delta = noise; the in-process optimizer is EXHAUSTED on pinned LLVM 11; operator (D28) ACCEPTS the hvcc-`-O2`-vs-pdlang-unoptimised asymmetry rather than chasing like-for-like, so G4 is NO LONGER gated — the IR mid-end / LLVM-15 bump is DEFERRED to Phase 4 hardening, not pursued now)
-**Last updated:** 2026-10-27 (cycle 6b judge ruling)
+**Plan version:** 9 (judge, post-cycle-7)
+**Current phase:** Phase 2 → Phase 3 transition. Phase 2 is CHARACTERIZED, not maximized: the bench harness + baseline exist; the in-process optimizer is EXHAUSTED on pinned LLVM 11 (cycle 6b backend `Aggressive` = noise); operator **D28** ACCEPTS the hvcc-`-O2`-vs-pdlang-unoptimised asymmetry rather than chasing like-for-like, so **G4 is no longer gated** and the LLVM-15 bump + real IR optimization are DEFERRED to **Phase 4** hardening. Cycle 7 did the A4-independent bench-methodology diagnosis (debug and release emit the byte-identical DSP object; the only residual asymmetry is the now-accepted IR mid-end). **Per D28, the loop now moves toward Phase 3 — object breadth in dependency order + the native Pd patch parser (G3's parser half); `expr` is its own Phase 5 (D26); vanilla-Pd validation is Phase 4 (D27).**
+**Last updated:** 2026-10-27 (cycle 7 judge ruling, Plan v9)
+
+> **Cycle-7 status (judge):** ACCEPT. **A clean A4-independent methodology cycle — and
+> the operator resolved A4 (D28) on master while it ran, which reshapes the roadmap
+> far more than the cycle's own delta.** Sole worker `w1-method` did the diagnosis
+> half of the R9(d) cleanup; I independently verified every claim on the MERGED tree,
+> not trusting the worker or collector:
+> - **Scope is methodology/docs only (verified).** `git diff 1b614b3..cycle7/integration`
+>   touched the worker's 3 owned files (`docs/BENCH.md` +61, `harness/evidence/method-cycle7-native.txt`
+>   new, `progress/fragments/w1-method.md`) + the collector's shared-file writes
+>   (FANOUT status bit, PROGRESS, STATE). **`src/src/lib.rs` UNCHANGED** (`git diff` empty) —
+>   correct for a methodology cycle.
+> - **Parity HELD (G1).** I re-ran `ci/run.sh full` from a fresh CI entry point on the
+>   merged `cycle7/integration` tree: **exit 0, native inf dB + wasm inf dB.** C2 guard
+>   intact: I emitted the native IR myself → **0 fast-math tokens**, and it is
+>   **byte-identical** to the committed cycle-6b evidence IR (`diff` = empty), so the
+>   osc~ kernel genuinely did not move.
+> - **Bench reproduced.** `ci/run.sh bench` (judge-run this wake): pdlang 0.9926
+>   ns/sample, hvcc 6.2028, ratio **0.1600** — consistent with the worker's 0.1565 and
+>   cycle 6b's 0.1605 (hvcc spread is the mover). No emit change → BENCH-HISTORY row 7
+>   is "no emit change" (D19).
+> - **Worker's diagnosis is correct and load-bearing:** debug and release pdlang CLI
+>   emit the **byte-identical DSP object** (`md5sum dbg.o == rel.o`), because the DSP is
+>   pdlang's own inkwell IR, not rustc-compiled code — so "debug pdlang vs `-O2` hvcc"
+>   was never about the kernel; the bench timing driver is one `-O2` unit timing both
+>   engines identically. The ONLY residual asymmetry was the IR mid-end (R12). Worker
+>   honored the scope guard (no `ci/run.sh`/`harness/*.sh` edit; none needed).
+>
+> **THE DECISIVE EVENT — operator resolved A4 (D28), master diverged (R11 situation).**
+> While cycle 7 ran, user landed FOUR commits on master the cycle base lacked:
+> **D28** (resolve A4), **D26** (expr → its own Phase 5, native parser not hvcc
+> integration), **D27** (validate against vanilla Pd via libpd in Phase 4), and the two
+> research docs. **D28 withdraws the like-for-like premise**: *"I'm not interested in
+> precise like-for-like comparison, having hvcc -O2 against pdlang unoptimised is
+> fine"* + *"consider bumping to LLVM 15 in a hardening/refinement phase, not now."* So
+> **G4 is no longer gated on an IR mid-end** (perf is reported WITH the asymmetry
+> stated, C6), **R12 is retired as a blocker**, and the LLVM-15 bump + real IR
+> optimization move to **Phase 4**. This means cycle 7's methodology diagnosis, while
+> honest and correct, is now moot as a *gate-opener* (the gate it was de-risking was
+> dissolved by the operator) — but it is still a valid accepted cycle: it holds parity,
+> documents the (now-accepted) asymmetry precisely, and cost nothing wrong.
+>
+> **MERGE TO MASTER (D21/D22) — reconciled, the R11 path exercised a second time.**
+> ACCEPT, so I landed it. Master had diverged (D26/D27/D28 + research), so I reconciled
+> FIRST: `git merge --no-ff master` into `cycle7/integration` (clean, no conflict —
+> operator touched PLAN/MATRIX/APPROVALS/research, cycle 7 touched BENCH/evidence/
+> fragment, fully disjoint), **re-ran `ci/run.sh full` on the reconciled tree (exit 0,
+> native+wasm inf dB)**, THEN `git checkout master && git merge --no-ff
+> cycle7/integration` → **master `14e71e7`** = accepted tip carrying BOTH cycle 7 AND
+> D26/D27/D28. `git merge-base --is-ancestor cycle7/integration master` = YES. Pruned
+> the `cycle7-w1-method` worktree + deleted merged `cycle7/{w1-method,integration}`
+> (git worktree only, C3; no clone). No force-push (D9/C5).
+>
+> **Per-goal movement:** **G4 — UNBLOCKED by operator (D28), not by code**: the perf
+> gate is dissolved (asymmetry accepted); no numeric movement this cycle (expected,
+> methodology only). **G5 — the D21 reconcile-then-merge invariant ran cleanly for the
+> second cycle in a row**, this time reconciling four operator commits. **G1/G2/G3
+> held** (native+wasm inf dB re-verified; IR byte-identical, 0 fast-math). **Roadmap
+> reshaped:** Phase 2 winds down (characterized), Phase 3 (breadth + patch parser)
+> opens, expr → Phase 5, vanilla-Pd → Phase 4.
+>
+> **Charter-constraint check (C1–C6): no violations.** C1 oracle unchanged. C2 intact
+> (0 fast-math, guard 4/4, IR byte-identical — judge-reproduced). C3 git worktrees only
+> (pruned, not cloned). C5 no force-push (clean reconciled `--no-ff` merges). C6
+> exemplary — worker reported the honest "nothing runnable to align, here is the
+> diagnosis" outcome, I reproduced every claim. **Verdict: ACCEPT, merged to master
+> `14e71e7`. APPROVALS queue is now EMPTY (A4 resolved by D28).**
+>
+> **CYCLE-8 FOCUS (authored by the cycle-7 judge).** With A4 resolved and Phase 2
+> characterized, cycle 8 OPENS PHASE 3 at the smallest honest vertical-slice-first
+> increment: **begin the native Pd patch parser (G3's parser half) by parsing the
+> Slice-0 `test-osc.pd` file itself and feeding the EXISTING `build_slice0_module`**,
+> so the osc~→dac~ pipeline runs **file → parsed graph → IR → audio**, parity-gated
+> against the already-proven hand-built graph (must stay native+wasm inf dB). This is
+> the first real step on G3's long-deferred parser half (D4), chosen because it closes
+> the file→IR loop on a patch ALREADY proven, so parity is a hard, known-good oracle
+> and the parser cannot hide a defect. K=1 serial (one dependent chain: parser → wire
+> to the graph builder → re-pass `ci/run.sh full`). **Do NOT** start object breadth
+> beyond what `test-osc.pd` already contains (`osc~`, `*~`/`sig~` as present, `dac~`),
+> do NOT touch `expr` (Phase 5, D26), do NOT pursue IR optimization or the LLVM bump
+> (Phase 4, D28). Grammar reference: `docs/RESEARCH-parsers-and-grammars.md` Part A
+> (patch EBNF). If the parser increment proves larger than one cycle, the honest
+> deliverable is a parser that handles the osc~ patch's exact object/connection set
+> with the parity gate green — not a general Pd parser.
 
 > **Cycle-6b status (judge):** ACCEPT. **The last in-process optimizer knob on pinned
 > LLVM 11 was tried honestly and it is noise — so the G4 path now unambiguously
@@ -414,33 +497,34 @@ Ship the runtime as **bitcode**, LTO it with the patch. Gate everything on an
 
 ## Current focus (what the next cycle's tasks serve)
 
-**Phase 2, cycle 6 — the FIRST optimization cycle: earn a measured perf delta on
-the osc~ slice, parity held.** Cycle 5 built the instrument and took the honest
-baseline (pdlang ~0.16× hvcc ns/sample on test-osc.pd native — a BASELINE of the
-two artifacts as the parity gate builds them, debug pdlang vs `-O2` hvcc, one
-patch, one host; NOT yet a G4 verdict). Cycle 6 turns the instrument on the kernel:
-apply the cycle-5 lever list (per-kernel fast-math `reassoc`/`contract` on the osc~
-polynomial sine; vectorize the block loop; fuse phasor+poly) **one lever at a
-time**, each (a) opt-in per kernel (C2 — never a global `-ffast-math`), (b)
-re-passing `ci/run.sh full` (native+wasm inf dB — G1) in the SAME cycle it lands,
-and (c) re-measured with `ci/run.sh bench` so the delta is a NUMBER, not a claim.
-**Methodology tightening is part of the task** (the worker/judge must address the
-cycle-5 self-flagged caveats): build pdlang at a comparable opt level to hvcc's
-`-O2` (or state and justify the asymmetry), and consider `perf`/PMU retired cycles
-vs the ref-TSC proxy. A perf CLAIM (G4) is earned only when the delta survives a
-controlled like-for-like measurement AND parity holds.
+**Phase 3 OPENS — cycle 8: the native Pd patch parser (G3's parser half), smallest
+honest increment.** Phase 2 is characterized (perf measured, not maximized; D28
+accepts the asymmetry and defers real IR optimization + the LLVM-15 bump to Phase 4),
+and the APPROVALS queue is empty, so the loop advances. Per D4 and brief §8
+(vertical-slice-first) the first parser step does NOT attempt a general Pd parser or
+object breadth: it **parses the Slice-0 `test-osc.pd` file itself** (the patch already
+proven bit-identical to hvcc) and **feeds the EXISTING `build_slice0_module`**, so the
+osc~→dac~ pipeline runs **file → parsed graph → IR → audio**. The parity gate
+(`ci/run.sh full`, native+wasm inf dB) is the hard, known-good oracle: because the
+hand-built graph already clusters with hvcc, a parser that produces the same graph
+MUST keep the gate green — the parser cannot hide a defect. This is the first real
+move on G3's long-deferred parser half; it closes the file→IR loop on one patch before
+any breadth. Grammar reference: `docs/RESEARCH-parsers-and-grammars.md` Part A (patch
+EBNF). The deliverable: pdlang reads `test-osc.pd`'s object/connection set
+(`#N canvas`, `#X obj osc~`, `#X obj dac~`, `#X connect …`), builds the Slice-0 graph
+from the parse rather than hand-construction, and `ci/run.sh full` stays exit 0.
 
-**K decision for cycle 6 — K=1 (serial), parallelism still not earned.** The
-optimization chain is dependent and all lives in the SAME file set: the osc~ kernel
-is one file (`src/src/slice0.rs`), and each lever must re-pass the parity gate
-before the next is measured — they cannot run in parallel without racing the same
-kernel + the same bench evidence files. Per D14, K=1 is the default and I do not
-invent a disjoint second track. (A genuine fan-out becomes possible only once there
-are MULTIPLE independent kernels/objects to optimize — Phase 3 breadth, not now.)
-**Do NOT start object breadth or the Pd parser** — Phase 3 (D4, brief §8:
-vertical-slice-first).
+**K decision for cycle 8 — K=1 (serial).** One dependent chain: parser → wire to the
+graph builder → re-pass the parity gate. There is no second independent track (object
+breadth beyond the osc~ patch would violate vertical-slice-first, D4/brief §8), so per
+D14 K=1 is the correct default. A genuine fan-out becomes possible once the parser
+handles multiple independent object families in Phase 3 breadth — not yet.
 
-> **CYCLE-6b FOCUS (re-authored by the cycle-6 judge).** Cycle 6 as originally
+**Do NOT this cycle:** touch `expr`/`expr~`/`fexpr~` (Phase 5, D26), pursue IR
+optimization / fast-math / the LLVM-15 bump (Phase 4, D28), add objects beyond what
+`test-osc.pd` contains, or wire in vanilla-Pd/libpd (Phase 4, D27).
+
+> **(Superseded) CYCLE-6b FOCUS (re-authored by the cycle-6 judge).** Cycle 6 as originally
 > authored (in-process IR `-O2` + per-kernel fast-math via inkwell) is **not
 > implementable on pinned LLVM 11** (verified: no IR mid-end in the emit path — F1;
 > no `LLVMSetFastMathFlags` before LLVM 15 — F3). The base defect is reconciled
@@ -559,8 +643,9 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   integration base = master HEAD at fan-out time, every cycle; the D21 accept-merge
   keeps that invariant true. Re-open only if a future cycle again forks off a
   non-master base.
-- **R12** *(NEW, cycle 6 — toolchain limit on the optimizer)* **Pinned LLVM 11 blocks
-  both the IR mid-end pipeline and per-instruction fast-math, in-process.** Verified:
+- **R12** *(RETIRED as a blocker, cycle 7 — operator D28; technical facts preserved
+  for Phase 4)* **Pinned LLVM 11 blocks both the IR mid-end pipeline and
+  per-instruction fast-math, in-process.** Verified:
   (F1) the emit path runs the `TargetMachine` at `OptimizationLevel::Default` and
   writes the raw module — no `PassManager`, so no IR optimization; (F2) an in-process
   `PassManagerBuilder` or hand-assembled explicit-pass pipeline is a NO-OP through
@@ -883,3 +968,20 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   `docs/RESEARCH-vanilla-pd-validation.md`. (Charter Definition of Success already
   names the OwlProgram corpus + SNR oracle; this makes vanilla Pd an explicit reference
   alongside hvcc — no goal change, G1/G4 unchanged.)
+- D29 (cycle 7, judge): **Phase 2 is CHARACTERIZED and winds down; Phase 3 opens with
+  the native Pd patch parser on the proven osc~ slice.** With A4 resolved (D28 — perf
+  asymmetry accepted, real IR optimization + LLVM-15 bump deferred to Phase 4) the
+  APPROVALS queue is empty and there is no autonomous perf work left on this toolchain
+  in Phase 2. Rather than idle, the loop advances to Phase 3 at the smallest honest
+  vertical-slice-first increment (D4/brief §8): cycle 8 builds the first slice of
+  pdlang's OWN Pd patch parser (G3's parser half, long deferred) by parsing the
+  Slice-0 `test-osc.pd` file and feeding the EXISTING `build_slice0_module`, so the
+  osc~→dac~ pipeline runs file→parsed-graph→IR→audio. The parity gate (`ci/run.sh
+  full`, native+wasm inf dB) is the hard known-good oracle — the hand-built graph
+  already clusters with hvcc, so a correct parser keeps the gate green and cannot hide
+  a defect. Scope-bounded: only the objects/connections `test-osc.pd` contains; NO
+  object breadth beyond it, NO expr (Phase 5, D26), NO IR optimization / fast-math /
+  LLVM bump (Phase 4, D28), NO libpd (Phase 4, D27). K=1 serial (single dependent
+  chain). Rationale: the same "prove the path on a known-good artifact first"
+  discipline that de-risked wasm, ARM, and the bench — parse a patch whose correct
+  output is already pinned before parsing anything whose output is unknown.

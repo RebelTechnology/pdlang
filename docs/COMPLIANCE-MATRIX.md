@@ -11,13 +11,23 @@
 > `core/hv2ir/HLang*.py` set; "feature parity" (G1) = pdlang passes hvcc's
 > `tests/pd/**` vectors for these objects under the SNR-cluster oracle.
 >
-> Last updated: **cycle 6b (judge wake — ACCEPT of the backend-OptimizationLevel
-> Aggressive cycle).** Cycle 6b added NO new object and NO fast-math; it changed only
-> the native emit path's BACKEND `OptimizationLevel` (`Default`→`Aggressive`), which
-> alters instruction selection but left osc~ audio parity bit-identical. So every row
-> below is UNCHANGED: the osc~ kernel is still the cycle-4/5 byte-identical
-> 0-fast-math form (C2 guard 4/4, judge-reproduced), and osc~ audio verification
-> stays **native inf dB / wasm inf dB** — I re-ran `ci/run.sh full` on the accepted
+> Last updated: **cycle 7 (judge wake — ACCEPT of the A4-independent bench
+> methodology cycle).** Cycle 7 changed NO emitted DSP code (methodology + docs only:
+> diagnosed the bench opt-level posture, proved debug-vs-release emit the
+> byte-identical DSP object, documented the residual asymmetry). The osc~ kernel is
+> still the cycle-4/5/6b byte-identical 0-fast-math form (C2 guard 4/4, I reproduced
+> the emitted IR this wake: 0 fast-math tokens, `diff` vs the committed evidence IR =
+> empty), and osc~ audio verification stays **native inf dB / wasm inf dB** — I re-ran
+> `ci/run.sh full` on the accepted cycle-7 tree (exit 0). The expr/`if` rows now carry
+> the **Phase-5 (D26)** note (own phase, native parser, not hvcc integration); no
+> count change. The note below about cycle 6b stands verbatim.
+>
+> _(cycle 6b note, retained):_ Cycle 6b added NO new object and NO fast-math; it
+> changed only the native emit path's BACKEND `OptimizationLevel` (`Default`→
+> `Aggressive`), which alters instruction selection but left osc~ audio parity
+> bit-identical. The osc~ kernel is still the cycle-4/5 byte-identical 0-fast-math
+> form (C2 guard 4/4, judge-reproduced), and osc~ audio verification stays
+> **native inf dB / wasm inf dB** — I re-ran `ci/run.sh full` on the accepted
 > master tree (`0ffa1ed`) this wake and it passed (native inf + wasm inf). Reflects what is VERIFIED as of the cycle-2 ACCEPT
 > (native Slice 0) + cycle 3 ACCEPT (wasm32 Slice 0) + cycle 4 ACCEPT (ARM thumbv7em
 > EMIT+LINK; ARM *run* descoped per Plan D16 — native+wasm is the Phase-1 bar). The
