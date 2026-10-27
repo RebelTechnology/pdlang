@@ -1,51 +1,67 @@
-//! pdlang native Pd patch parser — FIRST SLICE (Phase 3, cycle 8).
+//! pdlang native Pd patch parser — Phase 3.
 //!
-//! This is the very first increment of pdlang's OWN (Rust) `.pd` patch parser,
-//! the parser half of charter G3 (a real compiler, not the hvcc Python
-//! pipeline). It is deliberately **scoped to exactly the record types that
-//! `test-osc.pd` uses** — it is NOT a general Pd grammar (that is grown in later
-//! Phase-3 cycles, vertical-slice-first, brief §8 / Plan D4). The honest test of
-//! this slice is not breadth but that it DRIVES codegen: `build_slice0_module`
-//! builds the osc~→dac~ graph from THIS parse, not from hard-coded literals.
+//! This is pdlang's OWN (Rust) `.pd` patch parser, the parser half of charter
+//! G3 (a real compiler, not the hvcc Python pipeline). It is still deliberately
+//! scoped — it RECOGNISES and LOWERS only `osc~`/`dac~` (the `test-osc.pd`
+//! slice) — but as of cycle 9 its **node-index TOPOLOGY** is correct for the
+//! general Pd rule, not just the all-`#X obj` subset. The honest test of the
+//! slice remains that it DRIVES codegen: `build_slice0_module` builds the
+//! osc~→dac~ graph from THIS parse, not from hard-coded literals.
 //!
-//! ## What this parser HANDLES (and only this)
+//! ## Pd records: which create a node, which do not (cycle 9)
 //!
 //! Pd files are a flat, line-oriented list of **records**; each record is
 //! terminated by a semicolon `;` and split into tokens on spaces (see
 //! `docs/RESEARCH-parsers-and-grammars.md` Part A, grounded in hvcc's
-//! `PdParser.py`). This slice recognises three record chunk types:
+//! `PdParser.py` / `pd2hv` and the Pd file format). Objects are referenced in
+//! `#X connect` by their **0-based declaration-order index** — the ordinal that
+//! advances on every **node-creating** record. Getting that set exactly right is
+//! what makes `#X connect` resolve to the correct endpoints.
 //!
-//! - `#N canvas <x> <y> <w> <h> [fontsize]` — opens the patch. REQUIRED as the
-//!   first record (a `.pd` file must begin with `#N canvas`); its geometry args
-//!   are parsed positionally but otherwise unused by this slice.
-//! - `#X obj <x> <y> <class> [args…]` — declares an object node. The node's
-//!   **index** is its 0-based declaration order among node records (here:
-//!   `dac~`=0, `osc~ 440`=1, `osc~ 880`=2). The object class (e.g. `osc~`,
-//!   `dac~`) and its trailing args are captured; numeric args are parsed as
-//!   `f64` where they parse, otherwise kept as the raw string.
-//! - `#X connect <src-node> <src-outlet> <dst-node> <dst-inlet>` — one edge from
-//!   an object's outlet to another object's inlet, all four as integer indices.
+//! **Node-creating records (each advances the node ordinal):**
+//! - `#X obj <x> <y> <class> [args…]` — an object box. This is the ONLY record
+//!   this slice LOWERS: its class (e.g. `osc~`, `dac~`) and trailing args are
+//!   captured; numeric args are parsed as `f64` where they parse, else the raw
+//!   string. An `#X obj` with no class is a legal empty placeholder object in Pd
+//!   (it still occupies an index), so it is kept as an unnamed object node.
+//! - `#X msg <x> <y> …` — a message box.
+//! - `#X floatatom <x> <y> …` — a number box.
+//! - `#X symbolatom <x> <y> …` — a symbol box.
+//! - `#X text <x> <y> …` — a comment. In Pd a comment STILL occupies a node
+//!   ordinal (it is a patchable item), so it advances the index.
+//! - `#X restore …` — closes a sub-patch/graph; the resulting sub-patch is a
+//!   node in the PARENT canvas and occupies an index.
+//! - Any OTHER `#X <class>` record that is not one of the explicit non-node
+//!   records below is treated as an **unrecognised node class**: it still
+//!   occupies an index as a TRACKED PLACEHOLDER node (its raw class name, empty
+//!   args, `kind = Placeholder`) — NEVER silently skipped. A patch may
+//!   legitimately contain objects pdlang cannot lower yet; the parser's job here
+//!   is correct TOPOLOGY, not lowering.
 //!
-//! ## What this parser DOES NOT handle (reports as unknown / ignores)
+//! **Records that do NOT create a node (do not advance the ordinal):**
+//! - `#N canvas …` — opens the (sub)canvas; the opening canvas is required as
+//!   the first record. (A nested `#N canvas` opens a sub-patch whose eventual
+//!   node is produced by the matching `#X restore`; this slice does not yet model
+//!   sub-canvas nesting depth, but neither `#N canvas` nor `#X coords`/`#A`
+//!   advance the index, which is what matters for `connect` resolution.)
+//! - `#X connect <src> <src-outlet> <dst> <dst-inlet>` — an edge, not a node.
+//! - `#X coords …` — graph display coordinates, not a node.
+//! - `#X array …` — an array declaration header (the `#A` rows carry its data);
+//!   the array's own node is created by its sub-canvas `#X restore`, so the
+//!   `#X array` header itself does not advance the ordinal.
+//! - `#A …` — array data rows, not a node.
 //!
-//! - `#X msg`, `#X text`, `#X floatatom`, `#X symbolatom`, `#X restore`,
-//!   `#X coords`, `#X array`, `#A …`, abstractions, `$N`/`$0` argument
-//!   resolution, nested sub-canvases, escaped spaces/semicolons inside tokens,
-//!   and multi-physical-line records. These are **out of scope for this slice.**
-//!   Policy (documented, not silent): any `#X <other>` record is **ignored**
-//!   (tolerated, counted in `ignored_records`) so the parser does not choke on a
-//!   patch carrying comments/GUI props; a record that is positively malformed
-//!   for a type we DO handle (e.g. a `#X connect` without four integer fields,
-//!   or an `#X obj` missing its class) is a hard `ParseError` — we never
-//!   silently mis-parse a record we claim to support. `#N` chunks other than
-//!   `canvas` are an error (a `.pd` opens with `#N canvas`).
-//! - **Object-index counting caveat (honest scope):** only `#X obj` records
-//!   create nodes in this slice. Real Pd also counts `#X msg`, `#X floatatom`,
-//!   `#X symbolatom`, `#X text` etc. in the same per-canvas ordinal that
-//!   `connect` indexes into. `test-osc.pd` contains only `#X obj` nodes, so the
-//!   indices are correct here; a patch mixing node kinds would mis-wire until a
-//!   later cycle widens the node set. This limit is intentional and gated by the
-//!   parity oracle (a mis-wire breaks G1 immediately).
+//! ## What this parser still DOES NOT do (honest scope)
+//!
+//! It LOWERS only `osc~`/`dac~`; every other node kind is a tracked placeholder
+//! with no codegen. It does not resolve `$N`/`$0` abstraction args, model
+//! sub-canvas nesting depth (a flat single-canvas ordinal is assumed — correct
+//! for a flat patch like `test-osc.pd`), handle escaped spaces/semicolons inside
+//! tokens, or implement multi-physical-line record joining beyond the `;` split.
+//! A record that is positively malformed for a type we fully parse (an
+//! `#X connect` without four integer fields) is a hard `ParseError` — we never
+//! silently mis-parse a record we claim to support (C6). Widening lowering and
+//! nesting is later-cycle work (brief §8 / Plan D4), gated by the parity oracle.
 
 use std::fmt;
 
@@ -67,14 +83,35 @@ impl Arg {
     }
 }
 
-/// A parsed object node (`#X obj`). `index` is the 0-based declaration order
-/// among node records (the ordinal `#X connect` references).
+/// What kind of node this is, so the lowering path can tell a fully-parsed
+/// object (`#X obj <class>`, the only kind this slice lowers) from a node that
+/// merely holds its ordinal for correct `#X connect` resolution. A placeholder
+/// is a REAL node in the topology (it occupies an index) that pdlang does not
+/// (yet) lower — never a silently skipped record (C6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NodeKind {
+    /// An `#X obj …` object box. `name` is its class (possibly empty for a bare
+    /// placeholder object), `args` its creation args. The lowerable kind.
+    Object,
+    /// A node-creating record this slice records for topology but does not
+    /// lower: `#X msg`/`#X floatatom`/`#X symbolatom`/`#X text`/`#X restore`,
+    /// or an unrecognised `#X <class>`. `name` is the raw record kind / class.
+    Placeholder,
+}
+
+/// A parsed node. `index` is the 0-based declaration order among
+/// node-creating records (the ordinal `#X connect` references). `kind`
+/// distinguishes a lowerable object from a topology-only placeholder.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Node {
     pub index: usize,
-    /// Object class, e.g. "osc~", "dac~".
+    pub kind: NodeKind,
+    /// For an `Object`: the object class, e.g. "osc~", "dac~" (empty for a bare
+    /// placeholder object). For a `Placeholder`: the raw record kind / class,
+    /// e.g. "msg", "floatatom", "text", or an unrecognised object class.
     pub name: String,
-    /// Trailing creation args after the class (osc~'s freq, etc.).
+    /// Trailing creation args after the class (osc~'s freq, etc.). Captured for
+    /// `Object` nodes; empty for `Placeholder` nodes (topology only).
     pub args: Vec<Arg>,
 }
 
@@ -93,8 +130,10 @@ pub struct Edge {
 pub struct Patch {
     pub nodes: Vec<Node>,
     pub edges: Vec<Edge>,
-    /// Count of records tolerated-but-ignored (unknown `#X <other>`), for the
-    /// honest coverage line — a silent ignore is not acceptable (C6).
+    /// Count of records tolerated-but-ignored because they are explicitly NOT
+    /// nodes (`#X coords`, `#X array`, `#A` rows) — for the honest coverage
+    /// line. A node-creating record is NEVER "ignored"; it always becomes a
+    /// node (object or placeholder). A silent ignore is not acceptable (C6).
     pub ignored_records: usize,
 }
 
@@ -125,12 +164,22 @@ impl fmt::Display for ParseError {
 
 impl std::error::Error for ParseError {}
 
+/// Is this `#X <selector>` record an explicit NON-node record (graph coords or
+/// an array declaration header)? These do NOT advance the node ordinal.
+/// (`#X connect` is handled separately as an edge.) Everything else under `#X`
+/// is node-creating (see module docs).
+fn is_non_node_x_record(selector: &str) -> bool {
+    matches!(selector, "coords" | "array")
+}
+
 /// Parse a `.pd` patch's text into a typed node+edge graph.
 ///
-/// Scope: `#N canvas`, `#X obj`, `#X connect` (the `test-osc.pd` subset — see
-/// the module docs). Records are split on `;`; tokens on ASCII spaces. Blank
-/// segments (trailing newline after the last `;`) are skipped. The first record
-/// MUST be `#N canvas`.
+/// Node indices follow Pd's real rule: every node-creating record advances the
+/// 0-based ordinal (`#X obj`/`#X msg`/`#X floatatom`/`#X symbolatom`/`#X text`/
+/// `#X restore` and any unrecognised `#X <class>`), while `#N canvas`,
+/// `#X connect`, `#X coords`, `#X array` and `#A` rows do not. Records are split
+/// on `;`; tokens on ASCII spaces. Blank segments (trailing newline after the
+/// last `;`) are skipped. The first record MUST be `#N canvas`.
 pub fn parse_patch(text: &str) -> Result<Patch, ParseError> {
     let mut patch = Patch::default();
     let mut node_index: usize = 0;
@@ -139,8 +188,8 @@ pub fn parse_patch(text: &str) -> Result<Patch, ParseError> {
     // Records are ';'-terminated. Split on ';', trim each segment; a segment
     // that is empty after trimming (e.g. the tail after the final ';') is not a
     // record. NB (scope): this slice does not implement escaped-';' handling —
-    // none of the handled record types embed one, and a msg box (which can) is
-    // out of scope and ignored.
+    // a msg box can embed one, but msg is a topology-only placeholder here and
+    // its body is not parsed, so a stray split only adds an ignored tail.
     for (seg_no, raw) in text.split(';').enumerate() {
         let seg = raw.trim();
         if seg.is_empty() {
@@ -156,7 +205,10 @@ pub fn parse_patch(text: &str) -> Result<Patch, ParseError> {
 
         match toks[0] {
             "#N" => {
-                // Only `#N canvas` is valid; a `.pd` opens with it.
+                // Only `#N canvas` is valid to OPEN the patch; a `.pd` begins
+                // with it. A `#N canvas` is NOT a node (it does not advance the
+                // ordinal); a nested one opens a sub-patch whose node is the
+                // matching `#X restore`.
                 if toks.get(1) != Some(&"canvas") {
                     return Err(ParseError {
                         record,
@@ -177,33 +229,51 @@ pub fn parse_patch(text: &str) -> Result<Patch, ParseError> {
                         reason: "record before the opening `#N canvas`".to_string(),
                     });
                 }
-                match toks.get(1).copied() {
-                    Some("obj") => {
-                        // #X obj <x> <y> <class> [args…]
-                        // toks: [#X, obj, x, y, class, args…]
-                        if toks.len() < 5 {
+                let selector = match toks.get(1).copied() {
+                    Some(s) => s,
+                    None => {
+                        return Err(ParseError {
+                            record,
+                            reason: "`#X` record with no selector".to_string(),
+                        });
+                    }
+                };
+                match selector {
+                    "obj" => {
+                        // #X obj <x> <y> [<class> args…]
+                        // toks: [#X, obj, x, y, [class, args…]]
+                        // An #X obj needs at least x/y; the class is OPTIONAL in
+                        // Pd (a bare `#X obj x y;` is an empty placeholder object
+                        // that still occupies a node index).
+                        if toks.len() < 4 {
                             return Err(ParseError {
                                 record,
-                                reason: "`#X obj` missing x/y/class".to_string(),
+                                reason: "`#X obj` missing x/y".to_string(),
                             });
                         }
-                        let name = toks[4].to_string();
-                        let args = toks[5..]
-                            .iter()
-                            .map(|t| match t.parse::<f64>() {
-                                Ok(n) => Arg::Num(n),
-                                Err(_) => Arg::Sym((*t).to_string()),
-                            })
-                            .collect();
+                        let name = toks.get(4).copied().unwrap_or("").to_string();
+                        let args = if toks.len() > 5 {
+                            toks[5..]
+                                .iter()
+                                .map(|t| match t.parse::<f64>() {
+                                    Ok(n) => Arg::Num(n),
+                                    Err(_) => Arg::Sym((*t).to_string()),
+                                })
+                                .collect()
+                        } else {
+                            Vec::new()
+                        };
                         patch.nodes.push(Node {
                             index: node_index,
+                            kind: NodeKind::Object,
                             name,
                             args,
                         });
                         node_index += 1;
                     }
-                    Some("connect") => {
+                    "connect" => {
                         // #X connect <src-node> <src-outlet> <dst-node> <dst-inlet>
+                        // An edge, NOT a node — does not advance the ordinal.
                         if toks.len() < 6 {
                             return Err(ParseError {
                                 record,
@@ -227,16 +297,34 @@ pub fn parse_patch(text: &str) -> Result<Patch, ParseError> {
                             dst_inlet,
                         });
                     }
-                    _ => {
-                        // Any other `#X …` record (msg, text, floatatom, restore,
-                        // coords, array, …) is tolerated-but-ignored — DOCUMENTED,
-                        // not silent (counted). Out of scope for this slice.
+                    other if is_non_node_x_record(other) => {
+                        // `#X coords` / `#X array` — explicitly NOT nodes
+                        // (`connect` is handled above). Tolerated-but-ignored,
+                        // documented and counted. Does not advance the ordinal.
                         patch.ignored_records += 1;
+                    }
+                    other => {
+                        // Every OTHER `#X <class>` record is NODE-CREATING and
+                        // advances the ordinal (Pd's real rule): the recognised
+                        // node records `msg`/`floatatom`/`symbolatom`/`text`/
+                        // `restore`, AND any unrecognised class. We do not lower
+                        // any of these yet, so they are kept as TRACKED
+                        // PLACEHOLDER nodes (raw kind, empty args) — never
+                        // silently skipped (C6). This is what makes a later
+                        // `#X connect` resolve to the correct endpoints in a
+                        // mixed-node patch.
+                        patch.nodes.push(Node {
+                            index: node_index,
+                            kind: NodeKind::Placeholder,
+                            name: other.to_string(),
+                            args: Vec::new(),
+                        });
+                        node_index += 1;
                     }
                 }
             }
             "#A" => {
-                // Array data rows — out of scope, tolerated.
+                // Array data rows — NOT a node, tolerated and counted.
                 patch.ignored_records += 1;
             }
             other => {
@@ -277,10 +365,19 @@ pub fn dump(patch: &Patch) -> String {
                 Arg::Sym(x) => x.clone(),
             })
             .collect();
+        let kind = match n.kind {
+            NodeKind::Object => "obj",
+            NodeKind::Placeholder => "placeholder",
+        };
         s.push_str(&format!(
-            "  [{}] {} {}\n",
+            "  [{}] <{}> {} {}\n",
             n.index,
-            n.name,
+            kind,
+            if n.name.is_empty() {
+                "(empty)"
+            } else {
+                &n.name
+            },
             if args.is_empty() {
                 "(no args)".to_string()
             } else {
@@ -313,18 +410,23 @@ mod tests {
         #X connect 2 0 0 1;\n";
 
     /// DoD: parse test-osc.pd into the expected nodes (dac~ idx 0, osc~440 idx 1,
-    /// osc~880 idx 2) and the two connections.
+    /// osc~880 idx 2) and the two connections. This all-`#X obj` patch must be
+    /// UNCHANGED by the cycle-9 index-rule correction (the corrected rule gives
+    /// identical indices because every node here is an `#X obj`).
     #[test]
     fn parses_test_osc_nodes_and_edges() {
         let p = parse_patch(TEST_OSC_PD).expect("test-osc.pd must parse");
         assert_eq!(p.nodes.len(), 3, "three object nodes");
         assert_eq!(p.nodes[0].index, 0);
+        assert_eq!(p.nodes[0].kind, NodeKind::Object);
         assert_eq!(p.nodes[0].name, "dac~");
         assert!(p.nodes[0].args.is_empty(), "dac~ has no creation args");
         assert_eq!(p.nodes[1].index, 1);
+        assert_eq!(p.nodes[1].kind, NodeKind::Object);
         assert_eq!(p.nodes[1].name, "osc~");
         assert_eq!(p.nodes[1].args, vec![Arg::Num(440.0)]);
         assert_eq!(p.nodes[2].index, 2);
+        assert_eq!(p.nodes[2].kind, NodeKind::Object);
         assert_eq!(p.nodes[2].name, "osc~");
         assert_eq!(p.nodes[2].args, vec![Arg::Num(880.0)]);
 
@@ -368,12 +470,151 @@ mod tests {
         assert!(err.reason.contains("not an integer"), "{}", err);
     }
 
-    /// Unknown `#X` records are tolerated and counted, not fatal.
+    /// Non-node records (`#X coords`, `#X array`, `#A` rows) are tolerated,
+    /// counted, and do NOT create a node or advance the ordinal.
     #[test]
-    fn tolerates_unknown_records() {
-        let p = parse_patch("#N canvas 0 0 1 1 10;\n#X text 10 10 a comment;\n#X obj 0 0 dac~;\n")
-            .expect("should tolerate #X text");
-        assert_eq!(p.nodes.len(), 1);
+    fn tolerates_non_node_records() {
+        let p = parse_patch(
+            "#N canvas 0 0 1 1 10;\n\
+             #X obj 0 0 dac~;\n\
+             #X coords 0 1 1 0 20 20 1;\n",
+        )
+        .expect("should tolerate #X coords");
+        assert_eq!(p.nodes.len(), 1, "coords is not a node");
+        assert_eq!(p.nodes[0].name, "dac~");
         assert_eq!(p.ignored_records, 1);
+    }
+
+    /// CYCLE 9 — the core correctness test. A MIXED-node patch declares a
+    /// `#X msg` and a `#X floatatom` BEFORE the osc~/dac~ objects, so the osc~
+    /// and dac~ objects sit at HIGHER indices than they would under the old
+    /// `#X obj`-only counting rule. The `#X connect` records must resolve to the
+    /// correct osc~→dac~ endpoints under the corrected (all-node-creating) rule.
+    ///
+    /// Declaration order (correct Pd ordinal, every node-creating record counts):
+    ///   [0] #X msg        (placeholder)
+    ///   [1] #X floatatom  (placeholder)
+    ///   [2] #X obj dac~
+    ///   [3] #X obj osc~ 440
+    ///   [4] #X obj osc~ 880
+    /// Connections wire osc~440 (3) -> dac~ (2) inlet 0 and osc~880 (4) -> dac~
+    /// (2) inlet 1.
+    ///
+    /// Under the OLD rule (only `#X obj` advances the ordinal) the msg+floatatom
+    /// would be skipped, so dac~ would be index 0, osc~440 index 1, osc~880
+    /// index 2 — and the `#X connect 3 0 2 0` / `#X connect 4 0 2 1` below would
+    /// reference nodes 3 and 4 that DO NOT EXIST (only 0,1,2 were created),
+    /// i.e. the old rule MIS-RESOLVES this patch. So this test genuinely
+    /// exercises the index shift and would FAIL under the pre-cycle-9 rule
+    /// (verified: it panics "5 nodes: left 3 right 5" under the old rule).
+    #[test]
+    fn mixed_node_patch_wires_correctly_under_index_shift() {
+        let pd = "#N canvas 0 0 400 300 10;\n\
+            #X msg 10 10 bang;\n\
+            #X floatatom 10 40 5 0 0 0 - - -;\n\
+            #X obj 10 70 dac~;\n\
+            #X obj 10 100 osc~ 440;\n\
+            #X obj 100 100 osc~ 880;\n\
+            #X connect 3 0 2 0;\n\
+            #X connect 4 0 2 1;\n";
+        let p = parse_patch(pd).expect("mixed-node patch must parse");
+
+        // Five node-creating records -> five nodes, indices 0..4 in order.
+        assert_eq!(p.nodes.len(), 5, "msg+floatatom+dac~+osc~+osc~ = 5 nodes");
+
+        // The two GUI atoms are tracked placeholders occupying indices 0 and 1 —
+        // NOT skipped. This is exactly what shifts the objects' indices.
+        assert_eq!(p.nodes[0].index, 0);
+        assert_eq!(p.nodes[0].kind, NodeKind::Placeholder);
+        assert_eq!(p.nodes[0].name, "msg");
+        assert_eq!(p.nodes[1].index, 1);
+        assert_eq!(p.nodes[1].kind, NodeKind::Placeholder);
+        assert_eq!(p.nodes[1].name, "floatatom");
+
+        // The objects are shifted to indices 2,3,4 by the two leading atoms.
+        assert_eq!(p.nodes[2].kind, NodeKind::Object);
+        assert_eq!(p.nodes[2].name, "dac~");
+        assert_eq!(p.nodes[3].kind, NodeKind::Object);
+        assert_eq!(p.nodes[3].name, "osc~");
+        assert_eq!(p.nodes[3].args, vec![Arg::Num(440.0)]);
+        assert_eq!(p.nodes[4].kind, NodeKind::Object);
+        assert_eq!(p.nodes[4].name, "osc~");
+        assert_eq!(p.nodes[4].args, vec![Arg::Num(880.0)]);
+
+        // The connections must resolve to the SHIFTED object indices. The edge
+        // endpoints land on the osc~/dac~ nodes exactly — proving the index
+        // shift was honoured.
+        assert_eq!(p.edges.len(), 2, "two connections");
+        assert_eq!(
+            p.edges[0],
+            Edge {
+                src_node: 3, // osc~ 440
+                src_outlet: 0,
+                dst_node: 2,  // dac~
+                dst_inlet: 0, // L
+            }
+        );
+        assert_eq!(
+            p.edges[1],
+            Edge {
+                src_node: 4, // osc~ 880
+                src_outlet: 0,
+                dst_node: 2,  // dac~
+                dst_inlet: 1, // R
+            }
+        );
+
+        // And the endpoints the edges name are in fact the osc~/dac~ objects —
+        // the wiring is semantically correct, not just index-consistent.
+        assert_eq!(p.node(p.edges[0].src_node).unwrap().name, "osc~");
+        assert_eq!(p.node(p.edges[0].dst_node).unwrap().name, "dac~");
+        assert_eq!(p.node(p.edges[1].src_node).unwrap().name, "osc~");
+        assert_eq!(p.node(p.edges[1].dst_node).unwrap().name, "dac~");
+
+        // The GUI atoms are nodes, so nothing was "ignored".
+        assert_eq!(p.ignored_records, 0);
+    }
+
+    /// An unrecognised object class is kept as an (unlowered) object node that
+    /// occupies its index — never silently skipped — so connections around it
+    /// still resolve. Here a `#X obj trigger` (a class pdlang does not lower,
+    /// but still an `#X obj`) sits between dac~ and osc~.
+    #[test]
+    fn unrecognised_class_is_tracked_not_skipped() {
+        let pd = "#N canvas 0 0 400 300 10;\n\
+            #X obj 10 10 dac~;\n\
+            #X obj 10 40 trigger bang;\n\
+            #X obj 10 70 osc~ 440;\n\
+            #X connect 2 0 0 0;\n";
+        let p = parse_patch(pd).expect("must parse");
+        assert_eq!(p.nodes.len(), 3, "dac~ + trigger + osc~ all occupy indices");
+        // `trigger` is an #X obj, so it is an Object node (unlowered), index 1.
+        assert_eq!(p.nodes[1].index, 1);
+        assert_eq!(p.nodes[1].kind, NodeKind::Object);
+        assert_eq!(p.nodes[1].name, "trigger");
+        // osc~ is shifted to index 2 by the trigger object; the connect resolves.
+        assert_eq!(p.nodes[2].name, "osc~");
+        assert_eq!(p.edges[0].src_node, 2);
+        assert_eq!(p.node(p.edges[0].src_node).unwrap().name, "osc~");
+        assert_eq!(p.node(p.edges[0].dst_node).unwrap().name, "dac~");
+    }
+
+    /// A non-`#X obj` node record (`#X text` comment) IS a node and advances the
+    /// ordinal — exercising the recognised-node-record branch (not just the
+    /// unrecognised-class branch) as a Placeholder.
+    #[test]
+    fn text_comment_is_a_node() {
+        let p = parse_patch(
+            "#N canvas 0 0 1 1 10;\n\
+             #X text 10 10 a comment;\n\
+             #X obj 0 0 dac~;\n",
+        )
+        .expect("should parse");
+        assert_eq!(p.nodes.len(), 2, "text comment + dac~");
+        assert_eq!(p.nodes[0].kind, NodeKind::Placeholder);
+        assert_eq!(p.nodes[0].name, "text");
+        assert_eq!(p.nodes[1].kind, NodeKind::Object);
+        assert_eq!(p.nodes[1].name, "dac~");
+        assert_eq!(p.ignored_records, 0, "a comment is a node, not ignored");
     }
 }
