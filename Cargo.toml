@@ -1,0 +1,19 @@
+[package]
+name = "pdlang"
+version = "0.0.1"
+edition = "2021"
+description = "pdlang -- a native, LLVM-backed compiler for Pure Data patches (Phase 0 skeleton)."
+license = "GPL-3.0-or-later"
+
+[[bin]]
+name = "pdlang"
+path = "src/main.rs"
+
+[lib]
+name = "pdlang"
+path = "src/lib.rs"
+
+[dependencies]
+# inkwell feature flag MUST match the installed LLVM major (llvm-config --version => 11.1.0).
+# See docs/TOOLCHAIN.md. Change this flag only alongside the installed LLVM.
+inkwell = { version = "0.4", features = ["llvm11-0"] }

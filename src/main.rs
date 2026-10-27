@@ -1,0 +1,181 @@
+//! pdlang CLI (Phase 0 stub): runs the inkwell plumbing proof end-to-end.
+//!
+//! Usage: pdlang [out.o]
+//!   - builds the trivial `scale` module, verifies it, prints its .ll,
+//!   - emits a native object file (default: ./pdlang_scale.o),
+//!   - probes native / wasm32 / thumbv7em TargetMachines and reports each.
+
+use inkwell::context::Context;
+use pdlang::{build_scale_module, build_slice0_module, emit_native_object, emit_object_for_triple, init_all_targets, probe_triple};
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().collect();
+
+    // Slice-0 render codegen: `pdlang render-emit <out.o> [out.ll]`
+    // Emits the osc~->dac~ `pdlang_render` object + (optionally) its .ll.
+    if args.get(1).map(|s| s.as_str()) == Some("render-emit") {
+        return render_emit(&args);
+    }
+
+    // Slice-0 wasm32 codegen: `pdlang render-emit-wasm <out.o> [out.ll]`
+    // Emits the SAME build_slice0_module to a wasm32 object via pdlang's own
+    // inkwell TargetMachine (G2/G3/D8) — not clang.
+    if args.get(1).map(|s| s.as_str()) == Some("render-emit-wasm") {
+        return render_emit_wasm(&args);
+    }
+
+    let out = args
+        .get(1)
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("pdlang_scale.o"));
+
+    init_all_targets();
+
+    let ctx = Context::create();
+    let module = build_scale_module(&ctx, "pdlang_smoke");
+
+    // Verify the module -- a real compiler must never emit invalid IR.
+    if let Err(e) = module.verify() {
+        eprintln!("MODULE VERIFY FAILED:\n{}", e.to_string());
+        return ExitCode::from(10);
+    }
+    println!("== module verified OK ==");
+
+    println!("== pdlang .ll ==");
+    print!("{}", module.print_to_string().to_string());
+
+    match emit_native_object(&module, &out) {
+        Ok(triple) => println!("== emitted native object: {} (triple {}) ==", out.display(), triple),
+        Err(e) => {
+            eprintln!("NATIVE EMIT FAILED: {}", e);
+            return ExitCode::from(11);
+        }
+    }
+
+    // Multi-target mechanism: one IR, many triples (G2).
+    println!("== target triple probes ==");
+    let probes = [
+        probe_triple("native", &inkwell::targets::TargetMachine::get_default_triple()
+            .as_str().to_string_lossy(), "generic", ""),
+        probe_triple("wasm32", "wasm32-unknown-unknown", "generic", ""),
+        probe_triple("thumbv7em (OWL/Cortex-M)", "thumbv7em-none-eabihf", "cortex-m4", "+fp-armv8"),
+    ];
+    let mut any_fail = false;
+    for p in &probes {
+        println!(
+            "  [{}] {} -> {} ({})",
+            if p.ok { "OK " } else { "MISS" },
+            p.label,
+            p.triple,
+            p.detail
+        );
+        if !p.ok {
+            any_fail = true;
+        }
+    }
+    if any_fail {
+        println!("NOTE: one or more triples are unavailable in this LLVM build; recorded for the plan.");
+    }
+
+    ExitCode::SUCCESS
+}
+
+/// `pdlang render-emit <out.o> [out.ll]`
+/// Build the Slice-0 osc~->dac~ module, verify it, optionally write its .ll,
+/// and emit a native object exposing `pdlang_render`. Prints the DSP .ll to
+/// stdout so the evidence (real IR, not C) is visible.
+fn render_emit(args: &[String]) -> ExitCode {
+    let obj = match args.get(2) {
+        Some(p) => PathBuf::from(p),
+        None => {
+            eprintln!("usage: pdlang render-emit <out.o> [out.ll]");
+            return ExitCode::from(2);
+        }
+    };
+    init_all_targets();
+    let ctx = Context::create();
+    let module = build_slice0_module(&ctx, "pdlang_slice0");
+
+    if let Err(e) = module.verify() {
+        eprintln!("SLICE0 MODULE VERIFY FAILED:\n{}", e.to_string());
+        return ExitCode::from(10);
+    }
+    println!("== slice0 module verified OK ==");
+
+    let ll = module.print_to_string().to_string();
+    println!("== pdlang_render .ll (real IR DSP loop) ==");
+    print!("{}", ll);
+    if let Some(llpath) = args.get(3) {
+        if let Err(e) = std::fs::write(llpath, &ll) {
+            eprintln!("could not write .ll to {}: {}", llpath, e);
+            return ExitCode::from(12);
+        }
+        println!("== wrote .ll to {} ==", llpath);
+    }
+
+    match emit_native_object(&module, &obj) {
+        Ok(triple) => println!(
+            "== emitted native object: {} (triple {}) ==",
+            obj.display(),
+            triple
+        ),
+        Err(e) => {
+            eprintln!("NATIVE EMIT FAILED: {}", e);
+            return ExitCode::from(11);
+        }
+    }
+    ExitCode::SUCCESS
+}
+
+/// `pdlang render-emit-wasm <out.o> [out.ll]`
+/// Build the SAME Slice-0 osc~->dac~ module as `render-emit`, verify it, and
+/// emit it to a **wasm32** object via pdlang's OWN inkwell `TargetMachine`
+/// (triple `wasm32-unknown-unknown`) — NOT clang (charter G3/D8). Proves
+/// one-IR-many-targets (G2): only the triple/data-layout changes.
+fn render_emit_wasm(args: &[String]) -> ExitCode {
+    let obj = match args.get(2) {
+        Some(p) => PathBuf::from(p),
+        None => {
+            eprintln!("usage: pdlang render-emit-wasm <out.o> [out.ll]");
+            return ExitCode::from(2);
+        }
+    };
+    init_all_targets();
+    let ctx = Context::create();
+    let module = build_slice0_module(&ctx, "pdlang_slice0_wasm");
+
+    if let Err(e) = module.verify() {
+        eprintln!("SLICE0 WASM MODULE VERIFY FAILED:\n{}", e.to_string());
+        return ExitCode::from(10);
+    }
+    println!("== slice0 wasm module verified OK ==");
+
+    // Emit the object FIRST (stamps triple + data layout), then print the .ll
+    // so the printed IR reflects the wasm32 data layout actually used.
+    match emit_object_for_triple(&module, &obj, "wasm32-unknown-unknown", "generic", "") {
+        Ok(triple) => println!(
+            "== emitted wasm32 object: {} (triple {}) ==",
+            obj.display(),
+            triple
+        ),
+        Err(e) => {
+            eprintln!("WASM EMIT FAILED: {}", e);
+            return ExitCode::from(11);
+        }
+    }
+
+    let ll = module.print_to_string().to_string();
+    println!("== pdlang_render .ll (wasm32 target; real IR DSP loop) ==");
+    print!("{}", ll);
+    if let Some(llpath) = args.get(3) {
+        if let Err(e) = std::fs::write(llpath, &ll) {
+            eprintln!("could not write .ll to {}: {}", llpath, e);
+            return ExitCode::from(12);
+        }
+        println!("== wrote .ll to {} ==", llpath);
+    }
+
+    ExitCode::SUCCESS
+}

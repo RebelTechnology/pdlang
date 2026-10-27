@@ -1,0 +1,152 @@
+//! pdlang -- Phase 0 inkwell plumbing proof.
+//!
+//! This is NOT the compiler yet. It proves the LLVM plumbing that charter goals
+//! G3 (real compiler, LLVM IR -- not generated C) and G2 (one IR, many targets)
+//! rest on:
+//!   * build an LLVM module in memory via inkwell,
+//!   * define a trivial `scale(f32)->f32` as real IR,
+//!   * run the LLVM verifier,
+//!   * print the `.ll`,
+//!   * emit a native object file through a `TargetMachine`,
+//!   * construct `TargetMachine`s for native, wasm32, and thumbv7em triples
+//!     (the one-IR-many-targets mechanism), reporting any triple the installed
+//!     LLVM build cannot provide.
+//!
+//! No Pd parser is wired here on purpose (vertical-slice-first; that is cycle 2+).
+
+use inkwell::context::Context;
+use inkwell::module::Module;
+use inkwell::targets::{
+    CodeModel, FileType, InitializationConfig, RelocMode, Target, TargetMachine, TargetTriple,
+};
+use inkwell::OptimizationLevel;
+use std::path::Path;
+
+pub mod slice0;
+pub use slice0::build_slice0_module;
+
+/// Build a module defining `float scale(float x) { return x * 0.5; }` as IR.
+/// Returns the module; caller owns the context lifetime.
+pub fn build_scale_module<'ctx>(ctx: &'ctx Context, name: &str) -> Module<'ctx> {
+    let module = ctx.create_module(name);
+    let builder = ctx.create_builder();
+    let f32t = ctx.f32_type();
+
+    let fn_type = f32t.fn_type(&[f32t.into()], false);
+    let function = module.add_function("scale", fn_type, None);
+    let entry = ctx.append_basic_block(function, "entry");
+    builder.position_at_end(entry);
+
+    let x = function.get_nth_param(0).unwrap().into_float_value();
+    let half = f32t.const_float(0.5);
+    let scaled = builder.build_float_mul(x, half, "scaled").unwrap();
+    builder.build_return(Some(&scaled)).unwrap();
+
+    module
+}
+
+/// Result of attempting to make a TargetMachine for one triple.
+pub struct TripleProbe {
+    pub label: &'static str,
+    pub triple: String,
+    pub ok: bool,
+    pub detail: String,
+}
+
+/// Initialize every target backend LLVM was built with.
+pub fn init_all_targets() {
+    Target::initialize_all(&InitializationConfig::default());
+}
+
+/// Try to construct a TargetMachine for the given triple string.
+pub fn probe_triple(label: &'static str, triple_str: &str, cpu: &str, features: &str) -> TripleProbe {
+    let triple = TargetTriple::create(triple_str);
+    match Target::from_triple(&triple) {
+        Ok(target) => {
+            match target.create_target_machine(
+                &triple,
+                cpu,
+                features,
+                OptimizationLevel::Default,
+                RelocMode::PIC,
+                CodeModel::Default,
+            ) {
+                Some(_tm) => TripleProbe {
+                    label,
+                    triple: triple_str.to_string(),
+                    ok: true,
+                    detail: format!("target '{}' available", target.get_name().to_string_lossy()),
+                },
+                None => TripleProbe {
+                    label,
+                    triple: triple_str.to_string(),
+                    ok: false,
+                    detail: "target found but create_target_machine returned None".to_string(),
+                },
+            }
+        }
+        Err(e) => TripleProbe {
+            label,
+            triple: triple_str.to_string(),
+            ok: false,
+            detail: format!("from_triple failed: {}", e.to_string()),
+        },
+    }
+}
+
+/// Emit `module` to an object file at `out` for an ARBITRARY triple, via
+/// pdlang's OWN inkwell `TargetMachine` (charter G3/D8 — NOT clang). The module
+/// is stamped with the target's triple + data layout first, so pointer size and
+/// alignment are correct for the target (e.g. 32-bit pointers on wasm32). The
+/// SAME `module` (e.g. `build_slice0_module`) can thus be emitted for native and
+/// wasm32 with only the triple/CPU/features changing — the one-IR-many-targets
+/// mechanism (G2). Returns the triple string used.
+pub fn emit_object_for_triple(
+    module: &Module,
+    out: &Path,
+    triple_str: &str,
+    cpu: &str,
+    features: &str,
+) -> Result<String, String> {
+    let triple = TargetTriple::create(triple_str);
+    let target = Target::from_triple(&triple).map_err(|e| e.to_string())?;
+    let tm = target
+        .create_target_machine(
+            &triple,
+            cpu,
+            features,
+            OptimizationLevel::Default,
+            // wasm is not position-independent in the ELF sense; Static is the
+            // correct reloc model for a freestanding wasm object.
+            RelocMode::Static,
+            CodeModel::Default,
+        )
+        .ok_or_else(|| format!("could not create TargetMachine for {}", triple_str))?;
+    // Stamp the module with this target's triple + data layout so codegen uses
+    // the target's pointer size / alignment (critical for wasm32).
+    module.set_triple(&triple);
+    module.set_data_layout(&tm.get_target_data().get_data_layout());
+    tm.write_to_file(module, FileType::Object, out)
+        .map_err(|e| e.to_string())?;
+    Ok(triple_str.to_string())
+}
+
+/// Emit `module` to a native object file at `out` via the host TargetMachine.
+/// Returns the host triple used.
+pub fn emit_native_object(module: &Module, out: &Path) -> Result<String, String> {
+    let triple = TargetMachine::get_default_triple();
+    let target = Target::from_triple(&triple).map_err(|e| e.to_string())?;
+    let tm = target
+        .create_target_machine(
+            &triple,
+            &TargetMachine::get_host_cpu_name().to_string(),
+            &TargetMachine::get_host_cpu_features().to_string(),
+            OptimizationLevel::Default,
+            RelocMode::PIC,
+            CodeModel::Default,
+        )
+        .ok_or_else(|| "could not create host TargetMachine".to_string())?;
+    tm.write_to_file(module, FileType::Object, out)
+        .map_err(|e| e.to_string())?;
+    Ok(triple.as_str().to_string_lossy().to_string())
+}
