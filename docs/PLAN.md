@@ -696,8 +696,12 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   next role inside its own session. The hourly schedule stays as a safety net if a
   trigger is missed or fails. Wired in the cron message + all three role prompts.
   NB: the cron runs `persistent_session=false` (fresh key per wake), which is
-  required for independence; `cron_trigger` only FIRES the job (it does not need the
-  owning session key, unlike pause/resume/remove), so a headless wake can trigger.
+  required for independence. The trigger is issued via the SHELL CLI
+  `kirocrew cron trigger 773ba43e`, NOT a cron MCP tool: a headless cron wake may
+  not have the kirocrew-cron MCP tools loaded (observed on the first judge wake,
+  whose self-trigger did not fire and fell back to the hourly net), whereas the
+  `kirocrew` CLI is always on PATH. Triggering only FIRES the job and does not need
+  the owning session key (unlike pause/resume/remove), so a fresh-key wake can do it.
 - D24 (cycle 6, judge): **The optimizer path for G4 is gated on a pinned-LLVM-11
   limitation; the in-scope move is backend `Aggressive`, the IR-mid-end fork is
   escalated.** Cycle 6 established (judge-reproduced) that pdlang's emit path runs
