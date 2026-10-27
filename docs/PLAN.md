@@ -4,23 +4,59 @@
 > change** as we learn. Revised by the judge each cycle. Version it in the
 > heading.
 
-**Plan version:** 16 (judge, post-cycle-14)
-**Current phase:** **Phase 3 — breadth OPEN; one graph-walking pass, now handling a non-binop
-constant source.** The native Pd patch parser (`src/src/pdparse.rs`, cycle 8) with correct
-mixed-node indexing (cycle 9) drives a SINGLE graph-walking lowering pass
-(`slice0::build_module_from_graph`, cycle 11). Cycles 10–13 grew the elementary +/−/×/÷ SignalMath
-arithmetic family one binop per cycle (`*~`/`+~`/`-~`/`/~`), then **cycle 14 moved OFF arithmetic to
-`sig~` (constant → signal, a `SignalVar`)** — the FIRST non-binop, non-oscillator signal object, a
-constant SOURCE node (a `ConstantFP` per sample, NO signal inlet, NO phase accumulator, NO new
-kernel, 0 fast-math) that composes as a binop operand. Judge-reproduced inf dB native+wasm on a NEW
-`sig~ 0.25 → dac~` AND `osc~ 440 * sig~ 0.5 → dac~`; sig~ no-arg default 0 matches hvcc; `test-osc.pd`
-IR byte-identical (C2); all eight arithmetic anchors green. **Next: cycle 15 adds `max~` + `min~`
-(D39) — the two remaining elementary SignalMath binops, a NEW lowering KIND (comparison-min/max via
-`llvm.maxnum`/`llvm.minnum` = hvcc's `fmaxf`/`fminf`, NOT an invented `fcmp+select`), completing the
-SignalMath binop family and unlocking `clip~`.** Phase 2 stays CHARACTERIZED (perf measured not
-maximized; D28); real IR optimization + LLVM-15 bump remain Phase 4; `expr~`/`fexpr~` remain Phase 5
-(D26). APPROVALS queue EMPTY.
-**Last updated:** 2026-10-27 (cycle 14 judge ruling, Plan v16)
+**Plan version:** 17 (judge, post-cycle-15)
+**Current phase:** **Phase 3 — breadth OPEN; the elementary SignalMath binop family is now COMPLETE.**
+The native Pd patch parser (`src/src/pdparse.rs`, cycle 8) with correct mixed-node indexing (cycle 9)
+drives a SINGLE graph-walking lowering pass (`slice0::build_module_from_graph`, cycle 11). Cycles 10–13
+grew the +/−/×/÷ arithmetic family one binop per cycle; cycle 14 added `sig~` (constant → signal, a
+non-binop SOURCE); **cycle 15 added `max~` + `min~` — the two remaining elementary SignalMath binops, a
+genuinely NEW lowering KIND (comparison-min/max via `llvm.maxnum.f32`/`llvm.minnum.f32` = hvcc's scalar
+`fmaxf`/`fminf` on the `HV_SIMD_NONE` path, NOT an invented `fcmp+select`; C1 match-hvcc).** Judge-reproduced
+inf dB native+wasm on two-signal `osc~ a max~ osc~ b → dac~` and `min~`, plus scalar `max~ 0`/`min~ 0`;
+the emitted IR is `%max = call float @llvm.maxnum.f32(float %s2, float %s218)` (two SSA oscillator
+operands), 0 fast-math; `test-osc.pd` native IR byte-identical; 45/45 tests; `src` diff `slice0.rs` only.
+**This completes the SignalMath binop family (`*~`/`+~`/`-~`/`/~`/`max~`/`min~`) and unlocks the `clip~`
+abstraction** (hvcc `clip~.pd` = `min~ $2` → `max~ $1`, defaults lower=0/upper=1). **Next: cycle 16 takes
+the FIRST real step on the `clip~` abstraction (D40)** — hvcc's `clip~` is a sub-canvas abstraction with
+`$1`/`$2` creation-arg substitution and inlet/outlet pass-through, so cycle 16 adds the SMALLEST honest
+increment of that machinery needed to lower `clip~ <lo> <hi>` to its `max~`/`min~` expansion, proven
+against hvcc's `test-clip.pd`. Phase 2 stays CHARACTERIZED (perf measured not maximized; D28); real IR
+optimization + LLVM-15 bump remain Phase 4; `expr~`/`fexpr~` remain Phase 5 (D26). APPROVALS queue EMPTY.
+**Last updated:** 2026-10-27 (cycle 15 judge ruling, Plan v17)
+
+> **Decision D40 (judge, cycle 15):** with the elementary SignalMath binop family complete
+> (`*~`/`+~`/`-~`/`/~`/`max~`/`min~`), the natural next step in hvcc dependency order is the **`clip~`
+> abstraction** — the first composite whose only remaining prerequisite (both `max~` and `min~`) is now
+> met. hvcc's `clip~` is NOT a primitive: it is a Pd sub-canvas abstraction (`clip~.pd` in hvcc's
+> `libs/`) whose body is `[inlet~] → [max~ $1] → [min~ $2] → [outlet~]` with creation-arg substitution
+> (`clip~ -0.7 1.1` → `$1`=−0.7 lower bound via `max~`, `$2`=1.1 upper bound via `min~`; hvcc defaults
+> lower=0 upper=1 when args are absent). So lowering `clip~` needs THREE pieces of abstraction machinery
+> the parser does not yet have: (1) loading/expanding a sub-canvas abstraction referenced by object name,
+> (2) `$N` creation-arg substitution into the sub-patch, (3) inlet~/outlet~ pass-through wiring that
+> splices the sub-patch's signal graph into the parent at the `clip~` node's inlets/outlets. This is a
+> GENUINE new capability (the first abstraction, the first `$N`, the first sub-canvas), larger than one
+> binop arm — so cycle 16 (K=1) takes the SMALLEST honest first step and MUST NOT try to do all of it at
+> once. **Chosen cycle-16 scope: lower `clip~ <lo> <hi>` by EXPANDING it in the graph-walk to its known
+> `max~ $1 → min~ $2` form** — i.e. treat `clip~` as a recognised COMPOSITE object that the pass rewrites
+> into the already-proven `max~`/`min~` chain with the two creation args bound to lower/upper (defaults
+> 0/1), WITHOUT yet building a general sub-canvas/abstraction loader. This reuses cycle-15's `max~`/`min~`
+> arms directly, proves the composite end-to-end against hvcc's `test-clip.pd` (`sig~ 2 → clip~ -0.7 1.1`,
+> which clamps the constant 2 to 1.1 — a DC-level check; add an osc~-driven `clip~` patch for a signal
+> that actually exercises both bounds), and defers the general abstraction/`$N`/inlet-outlet loader to a
+> later cycle once this composite is proven. The worker MUST verify hvcc's actual `clip~.pd` expansion
+> (read `libs/pd/clip~.pd` or the hvcc-generated graph) and MATCH the bound order and defaults exactly
+> (C1) — do NOT guess which arg is lower vs upper. hvcc's `clip~`: `max~ $1` clamps the LOWER bound first,
+> then `min~ $2` the UPPER — so `clip(x,lo,hi) = min(max(x,lo),hi)`; VERIFY this against the real patch.
+> If expanding `clip~` as a hardcoded composite proves to need the general sub-canvas loader even for this
+> one object (e.g. the parser cannot represent the two-arg form without `$N` handling), STOP and report —
+> the honest deliverable is then the smallest piece of the loader that lowers `test-clip.pd`, with the
+> parity gate green. ALL anchors (`test-osc.pd`, `*~`×2, `+~`×2, `-~`, `/~`, `sig~`×2, `max~`×2, `min~`×2)
+> MUST stay green + byte-identical. **Do NOT** add any object beyond `clip~` (no filters/table/delay/
+> `line~`/`adc~`), build a GENERAL abstraction loader (only the `clip~`-specific composite expansion this
+> cycle), touch `expr` (Phase 5, D26), make any Phase-4 move (IR opt/fast-math/LLVM bump/libpd, D27/D28),
+> or edit `ci/run.sh`/`harness/*.sh` (propose, don't edit — D14/D18). If `clip~` genuinely needs a
+> `pdparse.rs` change (e.g. to carry both creation args on the node), that IS plausibly in scope this time
+> (unlike pure `#X obj` recognition) — but keep it minimal and STOP+propose if it grows. K=1 (serial).
 
 > **Decision D39 (judge, cycle 14):** the elementary +/−/×/÷ SignalMath arithmetic family is
 > complete and `sig~` has proven the unified graph-walk handles a non-binop constant source. Cycle 15
@@ -1003,39 +1039,49 @@ Ship the runtime as **bitcode**, LTO it with the patch. Gate everything on an
 
 ## Current focus (what the next cycle's tasks serve)
 
-**Phase 3 breadth — cycle 15: add `max~` + `min~` (a NEW comparison-min/max lowering kind).**
-Cycle 14 moved off arithmetic to `sig~` (constant → signal, a `SignalVar`) and proved the unified
-graph-walk handles a non-binop constant SOURCE node that composes as a binop operand
-(judge-reproduced: `sig~ 0.25 → dac~` and `osc~ 440 * sig~ 0.5 → dac~` both inf dB native+wasm;
-no-arg default 0 matches hvcc; `test-osc.pd` IR byte-identical; perturbed `sig~ 0.6` → 13.98 dB
-sub-threshold). Cycle 15 (D39) adds the two remaining elementary SignalMath binops **`max~` (signal
-maximum) and `min~` (signal minimum)** through the SAME `build_module_from_graph` pass. The worker:
-(1) reads the `*~`/`+~`/`-~`/`/~` dispatch arms + `resolve_binop_right`; (2) adds a `max~` arm and a
-`min~` arm, two signal inlets + signal×scalar, inlets wired from parsed edges exactly like the
-arithmetic binops; (3) lowers each with the **`fmaxf`/`fminf`-equivalent intrinsic** —
-`llvm.maxnum.f32` / `llvm.minnum.f32` — because hvcc's `max~`/`min~` map to scalar `fmaxf`/`fminf`
-(`HvUtils.h`: `hv_max_f=fmaxf`, `hv_min_f=fminf`; harness compiles the `HV_SIMD_NONE` path), and
-those return the non-NaN operand when one is NaN, which a naive `fcmp ogt + select` does NOT (it also
-differs on signed zero). This is the C1 match-hvcc point: VERIFY what hvcc emits and MATCH it, do NOT
-invent a compare-select; NO new DSP kernel, 0 fast-math — C2; (4) proves each parser-driven on a real
-two-signal `osc~ a max~ osc~ b → dac~` and `osc~ a min~ osc~ b → dac~` patch (plus a scalar
-`max~ <k>` / `min~ <k>` form if a clean hvcc vector/patch exists), clustered against hvcc's render of
-the SAME patch (native+wasm, ≥90 dB); (5) keeps ALL anchors (`test-osc.pd`, both `*~`, both `+~`,
-`-~`, `/~`, `sig~ → dac~`, sig~-into-binop) green + byte-identical. Grouping `max~`+`min~` is honest
-because they are the identical mechanical pattern (one comparison-min/max kind) and together they
-finish the SignalMath binop family and unlock the `clip~` abstraction (hvcc `clip~.pd` = `min~ $2` →
-`max~ $1`), the natural next composite once both exist.
+**Phase 3 breadth — cycle 16: lower the `clip~` abstraction as a composite `max~ $1 → min~ $2` expansion (D40).**
+Cycle 15 completed the elementary SignalMath binop family by adding `max~` + `min~` as a new
+comparison-min/max lowering kind (judge-reproduced: two-signal `osc~ a max~ osc~ b → dac~` and `min~`,
+plus scalar `max~ 0`/`min~ 0`, all inf dB native+wasm; `%max = call float @llvm.maxnum.f32(float %s2,
+float %s218)` matching hvcc's `fmaxf`, 0 fast-math; `test-osc.pd` IR byte-identical; 45/45 tests). With
+both `max~` and `min~` proven, the natural next step in hvcc dependency order is the **`clip~`
+abstraction** — the first composite whose only prerequisite is now met. hvcc's `clip~` is a Pd
+sub-canvas abstraction (`clip~.pd`): its body clamps `x` to `[lo, hi]` via `max~ $1` (lower) then
+`min~ $2` (upper), i.e. `clip(x,lo,hi) = min(max(x,lo),hi)`, defaults lower=0 upper=1. Cycle 16 (D40,
+K=1) takes the SMALLEST honest first step on abstraction machinery: lower `clip~ <lo> <hi>` by
+**EXPANDING it in the graph-walk to the already-proven `max~ <lo> → min~ <hi>` chain** (treat `clip~`
+as a recognised COMPOSITE the pass rewrites into two existing binop arms with the creation args bound
+to lower/upper), WITHOUT yet building a general sub-canvas/abstraction/`$N`/inlet-outlet loader. The
+worker: (1) reads hvcc's actual `clip~.pd` (or its generated graph) and MATCHES the bound order +
+defaults exactly (C1 — `max~` = lower first, `min~` = upper; verify, do not guess); (2) recognises
+`clip~ <lo> <hi>` (carrying BOTH creation args — a minimal `pdparse.rs` change IS plausibly in scope
+this time, unlike pure `#X obj` recognition; keep it minimal, STOP+propose if it grows) and expands it
+to the `max~`/`min~` composite in the pass; (3) proves it against hvcc's `test-clip.pd`
+(`sig~ 2 → clip~ -0.7 1.1`, a DC clamp to 1.1) AND an osc~-driven `clip~` patch whose signal actually
+crosses both bounds, clustered against hvcc's render of the SAME patch (native+wasm, ≥90 dB);
+(4) keeps ALL anchors green + byte-identical. If expanding `clip~` as a hardcoded composite turns out
+to need the general sub-canvas loader even for this one object, STOP and report — the honest deliverable
+is then the smallest piece of the loader that lowers `test-clip.pd` with the parity gate green.
 
-**K decision for cycle 15 — K=1 (serial).** `max~` and `min~` share the same operand-resolution code
-and both live in `slice0.rs` — two writers on one file is not disjoint ownership, so per D14 the
-correct choice is ONE worker doing both arms serially. K=1.
+**K decision for cycle 16 — K=1 (serial).** `clip~` is one dependent chain (recognise → expand to
+`max~`/`min~` → wire → prove) touching `slice0.rs` (+ possibly a minimal `pdparse.rs` arg-carry). One
+worker. K=1.
 
-**Do NOT this cycle:** expand the `clip~` abstraction (needs sub-canvas `$N`/inlet/outlet handling —
-a separate step once `max~`/`min~` exist), add any object beyond `max~`/`min~` (no filters/table/
-delay/`line~`/`adc~`), touch `expr`/`expr~`/`fexpr~` (Phase 5, D26), pursue IR optimization /
-fast-math / the LLVM-15 bump (Phase 4, D28), wire in vanilla-Pd/libpd (Phase 4, D27), or edit
-`ci/run.sh`/`harness/*.sh` (propose, do not edit — D14/D18). `pdparse.rs` already recognises any
-`#X obj <class>`, so `max~`/`min~` should need no parser change; if one is needed, STOP and propose it.
+**Do NOT this cycle:** build a GENERAL abstraction/sub-canvas/`$N`/inlet-outlet loader (only the
+`clip~`-specific composite expansion), add any object beyond `clip~` (no filters/table/delay/`line~`/
+`adc~`), touch `expr`/`expr~`/`fexpr~` (Phase 5, D26), pursue IR optimization / fast-math / the LLVM-15
+bump (Phase 4, D28), wire in vanilla-Pd/libpd (Phase 4, D27), or edit `ci/run.sh`/`harness/*.sh`
+(propose, do not edit — D14/D18). A minimal `pdparse.rs` change to carry both creation args on the node
+is plausibly in scope; keep it minimal and STOP+propose if it grows beyond that.
+
+> **(Superseded) CYCLE-15 FOCUS (authored by the cycle-14 judge).** Add `max~` + `min~` (comparison-min/max,
+> a NEW lowering kind) through the unified graph-walk pass via `llvm.maxnum.f32`/`llvm.minnum.f32` =
+> hvcc's `fmaxf`/`fminf`. DONE + ACCEPTED (cycle 15): both land as dispatch arms reusing
+> `resolve_binop_right`, no new kernel, 0 fast-math; two-signal `osc~ a max~ osc~ b` / `min~` and scalar
+> `max~ 0`/`min~ 0` cluster with hvcc inf dB native+wasm (judge-reproduced: `%max = call float
+> @llvm.maxnum.f32(float %s2, float %s218)`, two SSA operands; discrimination perturbed osc~ 441 → 0.92 dB
+> sub-threshold); `test-osc.pd` IR byte-identical, all 8 prior anchors green, 45/45 tests. Completes the
+> SignalMath binop family; unlocks `clip~`. Superseded by the cycle-16 `clip~` focus above.
 
 > **(Superseded) CYCLE-13 FOCUS (authored by the cycle-12 judge).** Finish the elementary arithmetic
 > family with `-~` (signal subtract, `fsub`) and `/~` (signal divide, `fdiv` with hvcc's
@@ -1715,3 +1761,51 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   <class>`; STOP and propose if a parser change is somehow needed). Also recorded: the C6
   fragment-commit process bar held a SECOND consecutive cycle (fragment committed on the worker
   branch `f38cd71`), the cycle-8/10 lapse remains closed.
+- D38 (cycle 13, judge): **The elementary +/−/×/÷ SignalMath arithmetic family is complete;
+  cycle 14 moves OFF arithmetic to `sig~`.** Cycle 13 added `-~`/`/~` as dispatch arms (DONE +
+  ACCEPTED: two-signal forms cluster with hvcc inf dB native+wasm, `/~` divide-by-zero matched via
+  `fcmp oeq + select`). The near-free one-arm-per-binop pattern has run four times — no value in more
+  arithmetic. Cycle 14 (K=1) adds `sig~` (constant → signal), the simplest non-arithmetic signal
+  object (a `SignalVar`: a `ConstantFP` per sample, no inlet, no kernel), exercising a NEW shape in the
+  pass (a source node with a creation arg and no signal inlet). No expr, no Phase-4 move, no object
+  beyond `sig~`.
+- D39 (cycle 14, judge): **`sig~` proved the graph-walk handles a non-binop constant source; cycle 15
+  adds `max~` + `min~`, a NEW comparison-min/max lowering kind.** Cycle 14 added `sig~` (DONE +
+  ACCEPTED: `sig~ 0.25 → dac~` and `osc~ 440 * sig~ 0.5 → dac~` cluster with hvcc inf dB native+wasm;
+  no-arg default 0 matches hvcc's `SignalVar`; `test-osc.pd` byte-identical, 39/39 tests). Cycle 15
+  (K=1) adds the two remaining elementary SignalMath binops `max~`/`min~` through the SAME
+  `build_module_from_graph` pass. These are NOT more arithmetic (D38) but a genuinely NEW lowering KIND:
+  comparison-min/max. hvcc maps `max~`/`min~` → `SignalMath` max/min (`PdBinopObject.py`); on the
+  `HV_SIMD_NONE` path the harness compiles, `__hv_max_f`/`__hv_min_f` are scalar `fmaxf`/`fminf`
+  (`HvUtils.h`). The LLVM equivalent is `llvm.maxnum.f32`/`llvm.minnum.f32` (return the non-NaN operand
+  when one is NaN, matching `fmaxf`/`fminf`), NOT a naive `fcmp+select` (differs on NaN + signed zero).
+  C1 = match hvcc: use the intrinsic, verify it, do NOT invent a compare-select; if the intrinsic is
+  unavailable through inkwell 0.4/llvm-sys-110, STOP. Each reuses the shared `resolve_binop_right`, no
+  new kernel, 0 fast-math. Grouped (identical mechanical pattern, share `slice0.rs` + one operand path
+  → two writers on one file not disjoint → K=1 serial). Completes the SignalMath binop family and
+  unlocks the `clip~` abstraction. No object beyond `max~`/`min~`, no `clip~` expansion yet, no expr
+  (Phase 5, D26), no Phase-4 move (D27/D28).
+- D40 (cycle 15, judge): **The SignalMath binop family is complete; cycle 16 takes the first real step
+  on the `clip~` abstraction by expanding it to its `max~ $1 → min~ $2` composite.** Cycle 15 added
+  `max~`/`min~` via `llvm.maxnum.f32`/`llvm.minnum.f32` (DONE + ACCEPTED, judge-reproduced: two-signal
+  + scalar forms cluster with hvcc inf dB native+wasm; `%max = call float @llvm.maxnum.f32(float %s2,
+  float %s218)`, two SSA operands; discrimination perturbed osc~ 441 → 0.92 dB sub-threshold;
+  `test-osc.pd` IR byte-identical, 45/45 tests; `src` diff `slice0.rs` only; C6 fragment-commit bar
+  held a 5th cycle). With both `max~` and `min~` proven, the natural next step in hvcc dependency order
+  is the **`clip~` abstraction** — hvcc's `clip~` is a Pd sub-canvas abstraction (`clip~.pd`) whose body
+  is `max~ $1` (lower) → `min~ $2` (upper), i.e. `clip(x,lo,hi) = min(max(x,lo),hi)`, defaults
+  lower=0/upper=1. A full abstraction loader needs three new capabilities (sub-canvas load, `$N`
+  creation-arg substitution, inlet~/outlet~ pass-through) — larger than one cycle. So cycle 16 (K=1)
+  takes the SMALLEST honest first step: lower `clip~ <lo> <hi>` by EXPANDING it in the graph-walk to the
+  already-proven `max~ <lo> → min~ <hi>` chain (treat `clip~` as a recognised COMPOSITE the pass
+  rewrites into the two existing binop arms with args bound to lower/upper), WITHOUT yet building a
+  general abstraction loader. The worker MUST verify hvcc's actual `clip~.pd` expansion and MATCH the
+  bound order + defaults exactly (C1: `max~` lower first, `min~` upper), prove it against hvcc's
+  `test-clip.pd` (`sig~ 2 → clip~ -0.7 1.1`, a DC clamp to 1.1) PLUS an osc~-driven `clip~` patch whose
+  signal crosses both bounds, and keep all anchors green + byte-identical. A minimal `pdparse.rs` change
+  to carry both creation args on the node is plausibly in scope this time (unlike pure `#X obj`
+  recognition); keep it minimal, STOP+propose if it grows. If the hardcoded composite expansion turns
+  out to need the general sub-canvas loader even for this one object, STOP and report — the honest
+  deliverable is then the smallest piece of the loader that lowers `test-clip.pd` with the gate green.
+  No object beyond `clip~`, no GENERAL abstraction loader, no expr (Phase 5, D26), no Phase-4 move
+  (D27/D28), no `ci/run.sh`/`harness/*.sh` edit (propose, don't edit — D14/D18). K=1 serial.

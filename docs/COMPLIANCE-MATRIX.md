@@ -11,8 +11,29 @@
 > `core/hv2ir/HLang*.py` set; "feature parity" (G1) = pdlang passes hvcc's
 > `tests/pd/**` vectors for these objects under the SNR-cluster oracle.
 >
-> Last updated: **cycle 14 (judge wake — ACCEPT; `sig~` (constant → signal) added through the unified graph-walk pass as the FIRST non-binop, non-oscillator signal object — a constant SOURCE node).**
-> Cycle 14 added `sig~` as a `Signal::Sig(node, k)` SOURCE variant lowered to a plain `ConstantFP`
+> Last updated: **cycle 15 (judge wake — ACCEPT; `max~` + `min~` added through the unified graph-walk pass as the two remaining elementary SignalMath binops — a genuinely NEW lowering KIND: comparison-min/max).**
+> Cycle 15 added `max~`/`min~` as `Signal::Max`/`Signal::Min` binop variants lowered via the
+> `fmaxf`/`fminf`-equivalent LLVM intrinsics **`llvm.maxnum.f32` / `llvm.minnum.f32`** (declared lazily
+> the same way `llvm.fma.f32`/`llvm.fabs.f32` are) — NOT an invented `fcmp ogt/olt + select` (which
+> propagates NaN and mishandles signed zero, diverging from hvcc). This is the C1 match-hvcc point:
+> hvcc maps `max~`/`min~` → `SignalMath` max/min (`PdBinopObject.py`) and the harness compiles the
+> `HV_SIMD_NONE` path where `__hv_max_f`/`__hv_min_f` = scalar `fmaxf`/`fminf` (`HvUtils.h`), and
+> `llvm.maxnum`/`minnum` are the exact LLVM equivalent. Intrinsics ARE available through inkwell 0.4 /
+> llvm-sys-110 (verifier accepts them) — no fallback needed. Each reuses the shared `resolve_binop_right`
+> (two-signal + signal×scalar), NO new DSP kernel, 0 fast-math (C2) — the `master..integration` `src/`
+> diff is `slice0.rs` only. Judge-reproduced: I emitted the two-signal `osc~ 440 max~ osc~ 110 → dac~`
+> and `min~` IR myself → `%max = call float @llvm.maxnum.f32(float %s2, float %s218)` /
+> `%min = call float @llvm.minnum.f32(float %s2, float %s218)` (two SSA oscillator operands — genuinely
+> two signals), 0 fast-math; `ci/run.sh full` exit 0 on the integration tree AND on master post-merge
+> (45 tests: 39 + 6 new; native+wasm inf dB; `slice0_has_no_fast_math` + `graph_walk_has_no_fast_math`
+> green); `test-osc.pd` native IR body byte-identical to the committed cycle-8…14 reference. Worker
+> (collector-/judge-corroborated): two-signal + scalar `max~`/`min~` cluster with hvcc at inf dB
+> native+wasm, discrimination (perturbed `osc~ 441` vs hvcc `440`) 0.92 dB sub-threshold. This completes
+> the SignalMath binop family (`*~`/`+~`/`-~`/`/~`/`max~`/`min~`) and unlocks the `clip~` abstraction
+> (hvcc `clip~.pd` = `min~ $2` → `max~ $1`). C6 fragment-commit bar held a 5th consecutive cycle.
+> The cycle-14 note below is retained.
+>
+> _(cycle 14 note, retained):_ Cycle 14 added `sig~` as a `Signal::Sig(node, k)` SOURCE variant lowered to a plain `ConstantFP`
 > (no signal inlet, no phase accumulator, no kernel, no arithmetic, 0 fast-math) — the
 > `master..integration` `src/` diff is `slice0.rs` only. No-arg default 0 matches hvcc's `SignalVar`.
 > Judge-reproduced on patches I emitted myself: `sig~ 0.25 → dac~` (bare constant store, no phase/FMA)
@@ -172,6 +193,8 @@ compliant for G3 — it is a slice proof, not language coverage.
 | `+~` | signal add | parsed (osc~→+~→dac~ via general graph-walk; scalar AND two-signal) | native inf, wasm inf | **Cycle 12: added as a single dispatch arm** in the unified `build_module_from_graph` pass — the sibling of `*~`, lowered to a plain `fadd` (scalar `%add = fadd float %s, <k>`; two-signal `%add = fadd float %sL, %sR`, two phase accumulators). Judge-reproduced on patches I wrote myself: scalar (`osc~ 440 → +~ 0.5 → dac~`) and two-signal (`osc~ 440 + osc~ 110 → dac~`) each cluster with hvcc's render of the SAME patch at inf dB native+wasm; perturbed two-signal (osc~ 111) → −0.00 dB sub-threshold (oracle discriminates); hvcc self-consistent on both. Reuses the osc~ kernel + plain `fadd` (NO new DSP kernel, 0 fast-math — C2). Confirmed class-driven: same-topology `+~` emits `fadd`, `*~` emits `fmul`, no `fmul`-of-two-signals in the `+~` IR. Near-free addition (one arm + shared operand resolution) — exactly the generality the cycle-11 single pass was built to deliver. |
 | `-~` | signal subtract | parsed (osc~→-~→dac~ via general graph-walk; scalar AND two-signal) | native inf, wasm inf | **Cycle 13: added as a single dispatch arm** in the unified `build_module_from_graph` pass — the non-commutative sibling of `*~`/`+~`, lowered to a plain `fsub` (scalar `%sub = fsub float %s, <k>`; two-signal `%sub = fsub float %sL, %sR`, two phase accumulators). Operand ORDER correct (inlet 0 − inlet 1). Judge-reproduced on patches I wrote myself: scalar (`osc~ 440 → -~ 0.5 → dac~`) and two-signal (`osc~ 440 − osc~ 110 → dac~`) each cluster with hvcc's render of the SAME patch at inf dB native+wasm. Reuses osc~ kernel + plain `fsub` (NO new DSP kernel, 0 fast-math — C2). |
 | `/~` | signal divide | parsed (osc~→/~→dac~ via general graph-walk; scalar AND two-signal) | native inf, wasm inf | **Cycle 13: added as a single dispatch arm** lowered to a plain `fdiv` (operand order correct, inlet 0 / inlet 1). **Divide-by-zero MATCHES hvcc (C1):** hvcc's `__hv_div_f` emits `(divisor != 0) ? (a/b) : 0`, so pdlang wraps the `fdiv` in `fcmp oeq + select` (judge-reproduced in IR: `%divzero = fcmp oeq … 0` → branch → `phi [0.0],[%div]`, 0 fast-math) — match-hvcc, not an invented guard. Judge-reproduced: scalar (`osc~ 440 → /~ 2.0 → dac~`) and two-signal (`osc~ 440 / osc~ 110 → dac~`, divisor osc~ 110 crosses zero every cycle so the guard is exercised) each cluster with hvcc at inf dB native+wasm; perturbed divisor (osc~ 111) → −0.03 dB sub-threshold. NO new DSP kernel beyond the plain `fdiv`. This completes the +/−/×/÷ arithmetic family. |
+| `max~` | signal maximum | parsed (osc~→max~→dac~ via general graph-walk; scalar AND two-signal) | native inf, wasm inf | **Cycle 15: added as a single dispatch arm** in the unified `build_module_from_graph` pass — a genuinely NEW lowering KIND (comparison-min/max, not arithmetic), lowered to `%max = call float @llvm.maxnum.f32(a, b)` (scalar `max~ <k>` with the arg as `b`; two-signal `osc~ a max~ osc~ b` with two phase accumulators). **C1 match-hvcc:** hvcc maps `max~` → `SignalMath` max → scalar `fmaxf` on the `HV_SIMD_NONE` path the harness compiles (`HvUtils.h` `hv_max_f=fmaxf`); `llvm.maxnum.f32` is the exact LLVM equivalent (returns the non-NaN operand when one is NaN, matching `fmaxf`), NOT a naive `fcmp ogt + select` (which diverges on NaN/signed-zero). Intrinsic declared lazily like `llvm.fma.f32`; available through inkwell 0.4/llvm-sys-110, no fallback. Judge-reproduced: I emitted the two-signal IR myself → `%max = call float @llvm.maxnum.f32(float %s2, float %s218)` (two SSA oscillator operands), 0 fast-math; two-signal + scalar `max~ 0` (half-wave rectifier) cluster with hvcc inf dB native+wasm; discrimination (perturbed osc~ 441) 0.92 dB sub-threshold. Reuses the shared `resolve_binop_right`, NO new DSP kernel, 0 fast-math (C2). |
+| `min~` | signal minimum | parsed (osc~→min~→dac~ via general graph-walk; scalar AND two-signal) | native inf, wasm inf | **Cycle 15: added as the sibling dispatch arm** of `max~` — lowered to `%min = call float @llvm.minnum.f32(a, b)` = hvcc's `fminf` (`__hv_min_f`/`hv_min_f=fminf` on the `HV_SIMD_NONE` path), NOT an `fcmp olt + select` (C1 match-hvcc). Judge-reproduced: `%min = call float @llvm.minnum.f32(float %s2, float %s218)` (two SSA oscillator operands), 0 fast-math; two-signal + scalar `min~ 0` cluster with hvcc inf dB native+wasm. Reuses `resolve_binop_right`, NO new DSP kernel, 0 fast-math (C2). Completes the elementary SignalMath binop family and unlocks the `clip~` abstraction (hvcc `clip~.pd` = `min~ $2` → `max~ $1`). |
 | `dac~` | audio output sink | parsed (test-osc.pd subset) | native, wasm; thumb emit-only | Output buffer write proven on Slice 0 (channel-major geometry). **Cycle 8: dac~ node + its two inlet connections now parsed** from `test-osc.pd` and used to route L/R (inlet 0→osc~440, inlet 1→osc~880); only this patch's `#X obj dac~`/`#X connect` subset. thumb emitted+linked (part of the slice object); ARM run descoped (D16). |
 | `adc~` | audio input source | none | none | Needs input-buffer plumbing in the render shim. |
 | `line~` | signal ramp generator | none | none | SignalLine — control→signal; needed early for envelopes. |
@@ -217,9 +240,9 @@ compliant for G3 — it is a slice proof, not language coverage.
 | Metric | Count | Of surface |
 |---|---|---|
 | Signal objects parsed (`full`) | 0 | ~22 |
-| Signal objects parsed for a proven hvcc patch subset (cycle 8/10/12/13/14) | 7 (`osc~`, `dac~`, `*~`, `+~`, `-~`, `/~`, `sig~`) | — |
-| Signal objects hand-built & audio-verified ≥1 target | 7 (`osc~`, `*~`, `+~`, `-~`, `/~`, `sig~`, `dac~`) + `phasor~` isolated | — |
-| Signal objects audio-verified on ALL target(s) online (native+wasm) | 7 (`osc~`, `dac~`, `*~`, `+~`, `-~`, `/~`, `sig~`) | — |
+| Signal objects parsed for a proven hvcc patch subset (cycle 8/10/12/13/14/15) | 9 (`osc~`, `dac~`, `*~`, `+~`, `-~`, `/~`, `sig~`, `max~`, `min~`) | — |
+| Signal objects hand-built & audio-verified ≥1 target | 9 (`osc~`, `*~`, `+~`, `-~`, `/~`, `sig~`, `max~`, `min~`, `dac~`) + `phasor~` isolated | — |
+| Signal objects audio-verified on ALL target(s) online (native+wasm) | 9 (`osc~`, `dac~`, `*~`, `+~`, `-~`, `/~`, `sig~`, `max~`, `min~`) | — |
 | Control objects parsed (`full`) | 0 | ~25 |
 | Objects fully compliant (parser `full` + audio pass all targets) | **0** | — |
 
