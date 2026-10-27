@@ -71,6 +71,8 @@ judge earns by certifying disjoint file ownership, never the default.
 | `tasks/TASKS.md` | rewritten each cycle | The next few tasks with explicit Definition of Done. |
 | `progress/PROGRESS.md` | **append-only** | One entry per cycle: what was done, measured results, judge ruling. |
 | `progress/STATE.json` | overwritten | Machine-readable cycle counter + phase + last ruling. |
+| `progress/BENCH-HISTORY.md` | **append-only** (judge) | Cross-revision benchmark record (one row per accepted revision). Regression is TRACKED + FLAGGED, **never blocked** (D19). |
+| `progress/RELEASES.md` | **append-only** (judge) | Milestone releases: each pins a revision SHA + benchmark snapshot + compliance rollup (D20). Cut per milestone, not per cycle. |
 
 ## 4. Resources you have
 
@@ -155,6 +157,12 @@ step" is worth more than a cycle that claimed success it can't demonstrate.
    Definition of Done, sized for one engineer cycle, vertical-slice-first.
 6. Append your ruling to `PROGRESS.md` (verdict, evidence you checked, what you
    changed in the plan and why). Update `STATE.json`. Stop.
+7. **Perf + compliance records (standing duties).** If emitted code changed,
+   append a `progress/BENCH-HISTORY.md` row from a bench run you reproduced, with
+   `Δ vs prev` and a `Regression?` flag — a regression is RECORDED, never a reason
+   to reject (D19). Refresh the `COMPLIANCE-MATRIX.md` rollup. At a phase boundary
+   or a human-named milestone, cut a release in `progress/RELEASES.md` pinning the
+   SHA + benchmark snapshot + compliance rollup (D20).
 
 ---
 

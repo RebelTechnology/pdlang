@@ -496,3 +496,27 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   suppressed with a commented `#[allow]`, NOT rewritten to `std::f64::consts::TAU`
   (even though bit-identical), to keep the "this matches hvcc bit-for-bit" intent
   explicit in the source.
+- D19 (operator, 2026-10-27): **Benchmark regression is TRACKED, not BLOCKED.** The
+  judge keeps an append-only cross-revision benchmark record at
+  `progress/BENCH-HISTORY.md` — one row per accepted revision (cycle + SHA) per
+  benchmarked patch, with `Δ vs prev` and a `Regression?` flag. A revision that is
+  measurably slower than the previous one for the same patch is **still accepted** if
+  it holds parity (G1) and meets its DoD; the slowdown is recorded and flagged with a
+  one-line cause, NEVER used to fail the cycle. The hard gate stays parity + DoD only
+  (C4/D10); perf is a tracked signal, not an enforced gate, until the Phase-4 G4
+  verdict. Rationale (operator): regressions must be *visible across revisions* so a
+  later cycle or the human can decide whether to pay one back — but an auto-block on
+  perf would fight the opt-in/parity-first discipline (a parity-preserving revert is
+  the right call even when it is slower). The judge maintains this every cycle that
+  changes emitted code; docs/infra-only cycles carry prior numbers forward.
+- D20 (operator, 2026-10-27): **Each milestone gets a RELEASE with a pinned benchmark
+  + compliance record.** The judge records milestone releases at
+  `progress/RELEASES.md` — cut at a **phase boundary or a human-named milestone**
+  (NOT every cycle). Each release pins: the revision (SHA + cycle, local annotated
+  tag `pdlang-m<N>`, `martin@rebeltech.org`, NO push — D9), a **benchmark snapshot**
+  (the BENCH-HISTORY rows as of that SHA), and a **compliance record** (the rollup
+  table copied from COMPLIANCE-MATRIX.md as of that SHA). A release is a durable
+  comparable RECORD ("at milestone M: covered X objects, ran at Y ns/sample"), not a
+  deploy — nothing is published. The judge cuts **M1 (Phase 1: three targets on the
+  osc~ slice)** retroactively from the cycle-4/5 state on its next wake, then M2 at
+  Phase-2 completion, from evidence it reproduced itself (C6).
