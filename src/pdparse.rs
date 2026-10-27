@@ -115,7 +115,11 @@ pub struct ParseError {
 
 impl fmt::Display for ParseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "pd parse error (record {}): {}", self.record, self.reason)
+        write!(
+            f,
+            "pd parse error (record {}): {}",
+            self.record, self.reason
+        )
     }
 }
 
@@ -367,10 +371,8 @@ mod tests {
     /// Unknown `#X` records are tolerated and counted, not fatal.
     #[test]
     fn tolerates_unknown_records() {
-        let p = parse_patch(
-            "#N canvas 0 0 1 1 10;\n#X text 10 10 a comment;\n#X obj 0 0 dac~;\n",
-        )
-        .expect("should tolerate #X text");
+        let p = parse_patch("#N canvas 0 0 1 1 10;\n#X text 10 10 a comment;\n#X obj 0 0 dac~;\n")
+            .expect("should tolerate #X text");
         assert_eq!(p.nodes.len(), 1);
         assert_eq!(p.ignored_records, 1);
     }
