@@ -328,6 +328,26 @@ enum Signal {
     /// This is parity-matching hvcc (C1), NOT an invented guard — a plain fdiv
     /// would diverge wherever the divisor sample crosses zero. No new kernel.
     Div(usize, Box<Signal>, BinRight),
+    /// A `max~` node — a comparison-min/max binop, a genuinely NEW lowering KIND
+    /// (not arithmetic). `(source node index, left signal, right operand)`. Same
+    /// operand shape as `Mul`/`Add` (left inlet 0 a signal; right a scalar
+    /// creation-arg `max~ <k>` or a second signal on inlet 1). Lowered to a call
+    /// to the `llvm.maxnum.f32` intrinsic — NOT an `fcmp ogt + select`. hvcc maps
+    /// `max~` → `SignalMath` "max" (`PdBinopObject.py`), and on the `HV_SIMD_NONE`
+    /// path the harness compiles `__hv_max_f(bIn0,bIn1)` = `hv_max_f` = `fmaxf`
+    /// (`HvUtils.h`). `llvm.maxnum.f32` is the exact LLVM equivalent of `fmaxf`:
+    /// it returns the non-NaN operand when one argument is NaN (and the standard
+    /// says −0 < +0 for the ordering), which a naive `fcmp ogt`+`select` does NOT
+    /// (it propagates NaN and mishandles signed zero). C1 = match hvcc, so the
+    /// intrinsic, not a compare-select. Commutative (`max(a,b)==max(b,a)`), 0
+    /// fast-math, no new kernel.
+    Max(usize, Box<Signal>, BinRight),
+    /// A `min~` node — the sibling comparison-min/max binop. `(source node index,
+    /// left signal, right operand)`. Identical operand shape; lowered to a call
+    /// to `llvm.minnum.f32` — the LLVM equivalent of hvcc's `fminf` (`__hv_min_f`
+    /// → `hv_min_f` → `fminf`, `HV_SIMD_NONE`), non-NaN-propagating, NOT an
+    /// `fcmp olt + select`. Commutative, 0 fast-math, no new kernel.
+    Min(usize, Box<Signal>, BinRight),
 }
 
 impl Signal {
@@ -340,6 +360,8 @@ impl Signal {
             Signal::Add(ni, _, _) => *ni,
             Signal::Sub(ni, _, _) => *ni,
             Signal::Div(ni, _, _) => *ni,
+            Signal::Max(ni, _, _) => *ni,
+            Signal::Min(ni, _, _) => *ni,
         }
     }
 }
@@ -440,19 +462,36 @@ fn resolve_signal(
             let right = resolve_binop_right(patch, src, "/~", oscs_order)?;
             Ok(Signal::Div(src.index, Box::new(left), right))
         }
+        "max~" => {
+            // `max~` is a comparison-min/max binop — the SAME operand shape as
+            // `*~`/`+~` (left inlet 0 a signal; right a scalar `max~ <k>` arg or a
+            // second signal on inlet 1), differing ONLY in how it lowers: a call
+            // to `llvm.maxnum.f32` (= hvcc's `fmaxf`), emitted in eval_node.
+            let left = resolve_signal(patch, src.index, 0, oscs_order)?;
+            let right = resolve_binop_right(patch, src, "max~", oscs_order)?;
+            Ok(Signal::Max(src.index, Box::new(left), right))
+        }
+        "min~" => {
+            // `min~` is the sibling comparison-min/max binop. Same operand shape;
+            // lowered to a call to `llvm.minnum.f32` (= hvcc's `fminf`).
+            let left = resolve_signal(patch, src.index, 0, oscs_order)?;
+            let right = resolve_binop_right(patch, src, "min~", oscs_order)?;
+            Ok(Signal::Min(src.index, Box::new(left), right))
+        }
         other => Err(format!(
-            "node {} inlet {} is driven by `{}`, expected osc~/sig~/*~/+~/-~//~ (osc~/sig~/*~/+~/-~//~/dac~ scope)",
+            "node {} inlet {} is driven by `{}`, expected osc~/sig~/*~/+~/-~//~/max~/min~ (osc~/sig~/*~/+~/-~//~/max~/min~/dac~ scope)",
             dst_node, dst_inlet, other
         )),
     }
 }
 
-/// Resolve the right operand of a signal binop (`*~` / `+~` / `-~` / `/~`) from
-/// the parse: a scalar creation-arg if the node carries one (`*~ 0.5`, `-~ 0.5`,
-/// `/~ 2.0`), else a second signal on inlet 1 (the two-signal form). A binop
-/// with neither is a hard error, never a silent guess (C6). `class` names the
-/// object for the error message. Shared by all four binops — their operand
-/// resolution is identical; only the emitted LLVM op differs.
+/// Resolve the right operand of a signal binop (`*~` / `+~` / `-~` / `/~` /
+/// `max~` / `min~`) from the parse: a scalar creation-arg if the node carries
+/// one (`*~ 0.5`, `-~ 0.5`, `/~ 2.0`, `max~ 0`), else a second signal on inlet 1
+/// (the two-signal form). A binop with neither is a hard error, never a silent
+/// guess (C6). `class` names the object for the error message. Shared by all six
+/// binops — their operand resolution is identical; only the emitted LLVM op
+/// differs.
 fn resolve_binop_right(
     patch: &Patch,
     src: &pdparse::Node,
@@ -584,6 +623,36 @@ fn eval_node<'ctx>(
                 .build_select(is_zero, zero, quotient, "divguard")
                 .unwrap()
                 .into_float_value()
+        }
+        Signal::Max(_, left, right) => {
+            // `max~`: a call to the `llvm.maxnum.f32` intrinsic — the LLVM
+            // equivalent of hvcc's `fmaxf` (`__hv_max_f` → `hv_max_f` → `fmaxf`,
+            // `HV_SIMD_NONE`). NOT an `fcmp ogt`+`select` (which propagates NaN
+            // and mishandles signed zero, diverging from `fmaxf`). C1 = match
+            // hvcc. Commutative, but keep `l` = inlet 0, `r` = arg/inlet 1 for
+            // provenance. 0 fast-math, no new kernel.
+            let l = eval_node(left, module, builder, fma_fn, f32t, i32t, oscs, cache);
+            let r = match right {
+                BinRight::Scalar(s) => f32t.const_float(*s),
+                BinRight::Signal(rs) => {
+                    eval_node(rs, module, builder, fma_fn, f32t, i32t, oscs, cache)
+                }
+            };
+            build_fp_binop_intrinsic(module, builder, f32t, "llvm.maxnum.f32", l, r, "max")
+        }
+        Signal::Min(_, left, right) => {
+            // `min~`: a call to the `llvm.minnum.f32` intrinsic — the LLVM
+            // equivalent of hvcc's `fminf` (`__hv_min_f` → `hv_min_f` → `fminf`,
+            // `HV_SIMD_NONE`). NOT an `fcmp olt`+`select`. C1 = match hvcc.
+            // Commutative, 0 fast-math, no new kernel.
+            let l = eval_node(left, module, builder, fma_fn, f32t, i32t, oscs, cache);
+            let r = match right {
+                BinRight::Scalar(s) => f32t.const_float(*s),
+                BinRight::Signal(rs) => {
+                    eval_node(rs, module, builder, fma_fn, f32t, i32t, oscs, cache)
+                }
+            };
+            build_fp_binop_intrinsic(module, builder, f32t, "llvm.minnum.f32", l, r, "min")
         }
     };
     cache.insert(sig.node_index(), val);
@@ -882,6 +951,33 @@ fn osc_sample<'ctx>(
     s2
 }
 
+/// Emit a call to a two-operand f32 LLVM intrinsic (`llvm.maxnum.f32` /
+/// `llvm.minnum.f32`), declaring it lazily the same way `llvm.fma.f32` /
+/// `llvm.fabs.f32` are declared. Used to lower `max~`/`min~` to the exact LLVM
+/// equivalent of hvcc's `fmaxf`/`fminf` (C1) — a real intrinsic call, NOT an
+/// `fcmp`+`select`. No fast-math flags (C2).
+fn build_fp_binop_intrinsic<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    intrinsic: &str,
+    a: FloatValue<'ctx>,
+    b: FloatValue<'ctx>,
+    name: &str,
+) -> FloatValue<'ctx> {
+    let func = module.get_function(intrinsic).unwrap_or_else(|| {
+        let ty = f32t.fn_type(&[f32t.into(), f32t.into()], false);
+        module.add_function(intrinsic, ty, None)
+    });
+    builder
+        .build_call(func, &[a.into(), b.into()], name)
+        .unwrap()
+        .try_as_basic_value()
+        .left()
+        .unwrap()
+        .into_float_value()
+}
+
 /// fabsf via llvm.fabs.f32 — matches hvcc's `fabsf` (SLICE0-OSC-NOTES §2).
 fn fabs_f32<'ctx>(
     module: &Module<'ctx>,
@@ -1055,6 +1151,57 @@ mod tests {
         #X connect 0 0 1 0;\n\
         #X connect 0 0 1 1;\n";
 
+    // ===================== CYCLE 15: max~ and min~ =========================
+
+    /// The NEW cycle-15 two-signal `max~` patch: `osc~ 440 max~ osc~ 110 → dac~`
+    /// (the per-sample maximum of two oscillators to both dac~ inlets). The
+    /// `max~` has NO creation arg — both its inlets are signals — so it lowers to
+    /// a two-operand `llvm.maxnum.f32` call. hvcc compiles the SAME patch
+    /// (`max~` → `SignalMath` max → `fmaxf` on the `HV_SIMD_NONE` path).
+    const TEST_MAX2_PD: &str = "#N canvas 0 0 300 200 10;\n\
+        #X obj 23 21 osc~ 440;\n\
+        #X obj 120 21 osc~ 110;\n\
+        #X obj 23 51 max~;\n\
+        #X obj 23 81 dac~;\n\
+        #X connect 0 0 2 0;\n\
+        #X connect 1 0 2 1;\n\
+        #X connect 2 0 3 0;\n\
+        #X connect 2 0 3 1;\n";
+
+    /// The NEW cycle-15 two-signal `min~` patch: `osc~ 440 min~ osc~ 110 → dac~`.
+    /// The sibling of `TEST_MAX2_PD`; lowers to a two-operand `llvm.minnum.f32`
+    /// call. hvcc compiles the SAME patch (`min~` → `fminf`).
+    const TEST_MIN2_PD: &str = "#N canvas 0 0 300 200 10;\n\
+        #X obj 23 21 osc~ 440;\n\
+        #X obj 120 21 osc~ 110;\n\
+        #X obj 23 51 min~;\n\
+        #X obj 23 81 dac~;\n\
+        #X connect 0 0 2 0;\n\
+        #X connect 1 0 2 1;\n\
+        #X connect 2 0 3 0;\n\
+        #X connect 2 0 3 1;\n";
+
+    /// The NEW cycle-15 scalar `max~ 0` patch: `osc~ 440 → max~ 0 → dac~`, a
+    /// half-wave rectifier (clamp the oscillator at 0 from below). hvcc compiles
+    /// the SAME patch (`max~ 0` → `__max~f`/`SignalMath` max with the scalar 0).
+    const TEST_MAX_SCALAR_PD: &str = "#N canvas 0 0 300 200 10;\n\
+        #X obj 23 21 osc~ 440;\n\
+        #X obj 23 51 max~ 0;\n\
+        #X obj 23 81 dac~;\n\
+        #X connect 0 0 1 0;\n\
+        #X connect 1 0 2 0;\n\
+        #X connect 1 0 2 1;\n";
+
+    /// The NEW cycle-15 scalar `min~ 0` patch: `osc~ 440 → min~ 0 → dac~`, the
+    /// sibling clamp (clamp the oscillator at 0 from above). hvcc compiles it.
+    const TEST_MIN_SCALAR_PD: &str = "#N canvas 0 0 300 200 10;\n\
+        #X obj 23 21 osc~ 440;\n\
+        #X obj 23 51 min~ 0;\n\
+        #X obj 23 81 dac~;\n\
+        #X connect 0 0 1 0;\n\
+        #X connect 1 0 2 0;\n\
+        #X connect 1 0 2 1;\n";
+
     fn build_from_text<'c>(ctx: &'c Context, name: &str, text: &str) -> Module<'c> {
         let patch = pdparse::parse_patch(text).expect("patch must parse");
         build_module_from_graph(ctx, name, &patch).expect("graph must lower")
@@ -1159,6 +1306,10 @@ mod tests {
             ("two_signal_sub", TEST_SUB2_PD),
             ("scalar_div", TEST_DIV_PD),
             ("two_signal_div", TEST_DIV2_PD),
+            ("scalar_max", TEST_MAX_SCALAR_PD),
+            ("two_signal_max", TEST_MAX2_PD),
+            ("scalar_min", TEST_MIN_SCALAR_PD),
+            ("two_signal_min", TEST_MIN2_PD),
         ] {
             let ir = build_from_text(&ctx, "c2", pd)
                 .print_to_string()
@@ -1176,23 +1327,24 @@ mod tests {
                 "osc~ must use true llvm.fma.f32 ({})",
                 name
             );
-            // The binop lowers to a PLAIN op: `*~`->fmul, `+~`->fadd, `-~`->fsub,
-            // `/~`->fdiv (the last wrapped in a divide-by-zero select).
+            // The binop lowers to its OWN op: `*~`->fmul, `+~`->fadd, `-~`->fsub,
+            // `/~`->fdiv (wrapped in a divide-by-zero select), `max~`->the
+            // llvm.maxnum.f32 intrinsic, `min~`->llvm.minnum.f32 (NOT arithmetic,
+            // NOT an fcmp+select).
             let op = if name.contains("add") {
                 "fadd float"
             } else if name.contains("sub") {
                 "fsub float"
             } else if name.contains("div") {
                 "fdiv float"
+            } else if name.contains("max") {
+                "llvm.maxnum.f32"
+            } else if name.contains("min") {
+                "llvm.minnum.f32"
             } else {
                 "fmul float"
             };
-            assert!(
-                ir.contains(op),
-                "binop must lower to a plain `{}` ({})",
-                op,
-                name
-            );
+            assert!(ir.contains(op), "binop must lower to `{}` ({})", op, name);
         }
     }
 
@@ -1815,6 +1967,196 @@ mod tests {
                     name
                 );
             }
+        }
+    }
+
+    // ===================== CYCLE 15: max~ and min~ =========================
+
+    /// CYCLE 15 CAPABILITY: `max~` lowers through the graph walk to a call to the
+    /// `llvm.maxnum.f32` intrinsic (= hvcc's `fmaxf`), NOT an `fcmp`+`select` or
+    /// an arithmetic op (C1 match-hvcc). Checked on both the scalar `max~ 0` and
+    /// the two-signal `osc~ max~ osc~` forms.
+    #[test]
+    fn max_emits_maxnum_through_graph_walk() {
+        let ctx = Context::create();
+        // scalar max~ 0 -> `call float @llvm.maxnum.f32(float %s, float 0.0)`
+        let scalar_ir = build_from_text(&ctx, "max_s", TEST_MAX_SCALAR_PD)
+            .print_to_string()
+            .to_string();
+        assert!(
+            scalar_ir.contains("call float @llvm.maxnum.f32"),
+            "max~ must lower to a call to llvm.maxnum.f32:\n{}",
+            scalar_ir
+        );
+        // it is NOT an fcmp+select and NOT an arithmetic op (C1). (The osc~
+        // kernel itself legitimately uses fsub/fmul/fadd for the phasor+poly
+        // math; the C1 risk is the max~ node being lowered as a compare-select
+        // instead of the intrinsic, so that is what we forbid.)
+        assert!(
+            !scalar_ir.contains("fcmp ogt") && !scalar_ir.contains("fcmp olt"),
+            "max~ must NOT be an fcmp compare-select (C1): use the intrinsic"
+        );
+        // two-signal max~ -> the intrinsic call on two SSA signal operands.
+        let two_ir = build_from_text(&ctx, "max_2", TEST_MAX2_PD)
+            .print_to_string()
+            .to_string();
+        assert!(
+            two_ir.contains("call float @llvm.maxnum.f32(float %s2"),
+            "two-signal max~ must call llvm.maxnum.f32 on two oscillator samples:\n{}",
+            two_ir
+        );
+        assert!(two_ir.contains("%phase_l"), "first osc~ phase slot");
+        assert!(two_ir.contains("%phase_r"), "second osc~ phase slot");
+        for pd in [TEST_MAX_SCALAR_PD, TEST_MAX2_PD] {
+            let m = build_from_text(&ctx, "max_v", pd);
+            assert!(
+                m.verify().is_ok(),
+                "max~ module invalid IR: {:?}",
+                m.verify().err().map(|e| e.to_string())
+            );
+            assert_eq!(
+                m.get_function("pdlang_render")
+                    .expect("pdlang_render")
+                    .count_params(),
+                4
+            );
+        }
+    }
+
+    /// CYCLE 15 CAPABILITY: `min~` lowers to a call to `llvm.minnum.f32`
+    /// (= hvcc's `fminf`), NOT an `fcmp`+`select` or arithmetic (C1). Checked on
+    /// the scalar `min~ 0` and the two-signal forms.
+    #[test]
+    fn min_emits_minnum_through_graph_walk() {
+        let ctx = Context::create();
+        let scalar_ir = build_from_text(&ctx, "min_s", TEST_MIN_SCALAR_PD)
+            .print_to_string()
+            .to_string();
+        assert!(
+            scalar_ir.contains("call float @llvm.minnum.f32"),
+            "min~ must lower to a call to llvm.minnum.f32:\n{}",
+            scalar_ir
+        );
+        assert!(
+            !scalar_ir.contains("fcmp ogt") && !scalar_ir.contains("fcmp olt"),
+            "min~ must NOT be an fcmp compare-select (C1): use the intrinsic"
+        );
+        // (The osc~ kernel legitimately uses fsub/fmul/fadd; see the max~ test.)
+        let two_ir = build_from_text(&ctx, "min_2", TEST_MIN2_PD)
+            .print_to_string()
+            .to_string();
+        assert!(
+            two_ir.contains("call float @llvm.minnum.f32(float %s2"),
+            "two-signal min~ must call llvm.minnum.f32 on two oscillator samples:\n{}",
+            two_ir
+        );
+        assert!(two_ir.contains("%phase_l"), "first osc~ phase slot");
+        assert!(two_ir.contains("%phase_r"), "second osc~ phase slot");
+        for pd in [TEST_MIN_SCALAR_PD, TEST_MIN2_PD] {
+            let m = build_from_text(&ctx, "min_v", pd);
+            assert!(
+                m.verify().is_ok(),
+                "min~ module invalid IR: {:?}",
+                m.verify().err().map(|e| e.to_string())
+            );
+        }
+    }
+
+    /// `max~` and `min~` emit DIFFERENT IR — the dispatch arm genuinely chooses
+    /// `llvm.maxnum.f32` vs `llvm.minnum.f32` from the parsed object class.
+    #[test]
+    fn max_differs_from_min() {
+        let ctx = Context::create();
+        let max = build_from_text(&ctx, "m", TEST_MAX2_PD)
+            .print_to_string()
+            .to_string();
+        let min = build_from_text(&ctx, "m", TEST_MIN2_PD)
+            .print_to_string()
+            .to_string();
+        assert_ne!(
+            max, min,
+            "max~ (maxnum) must emit different IR from min~ (minnum)"
+        );
+        assert!(max.contains("llvm.maxnum.f32") && !max.contains("llvm.minnum.f32"));
+        assert!(min.contains("llvm.minnum.f32") && !min.contains("llvm.maxnum.f32"));
+    }
+
+    /// The two-signal and scalar `max~`/`min~` forms produce DIFFERENT IR — the
+    /// graph walk genuinely expresses two signal inlets, not a scalar in
+    /// disguise (two phase slots + an intrinsic call on two SSA values).
+    #[test]
+    fn two_signal_minmax_differs_from_scalar() {
+        let ctx = Context::create();
+        for (scalar_pd, two_pd, which) in [
+            (TEST_MAX_SCALAR_PD, TEST_MAX2_PD, "max~"),
+            (TEST_MIN_SCALAR_PD, TEST_MIN2_PD, "min~"),
+        ] {
+            let scalar = build_from_text(&ctx, "m", scalar_pd)
+                .print_to_string()
+                .to_string();
+            let two = build_from_text(&ctx, "m", two_pd)
+                .print_to_string()
+                .to_string();
+            assert_ne!(
+                scalar, two,
+                "two-signal {} must differ from scalar {} (a second oscillator)",
+                which, which
+            );
+            // the two-signal form has two phase accumulators; the scalar one.
+            assert!(two.contains("%phase_l") && two.contains("%phase_r"));
+            assert!(scalar.contains("%phase_l") && !scalar.contains("%phase_r"));
+        }
+    }
+
+    /// `max~`/`min~` are DISTINCT from the arithmetic binops (`*~`/`+~`/`-~`/`/~`)
+    /// of the same osc~→bin→dac~ shape — the dispatch genuinely chooses the
+    /// intrinsic over an arithmetic op from the parsed class.
+    #[test]
+    fn minmax_distinct_from_arithmetic() {
+        let ctx = Context::create();
+        let max = build_from_text(&ctx, "m", TEST_MAX_SCALAR_PD)
+            .print_to_string()
+            .to_string();
+        let min = build_from_text(&ctx, "m", TEST_MIN_SCALAR_PD)
+            .print_to_string()
+            .to_string();
+        // scalar max~/min~ carry the intrinsic and no arithmetic binop on the signal.
+        assert!(max.contains("llvm.maxnum.f32"));
+        assert!(min.contains("llvm.minnum.f32"));
+        // pairwise distinct from the four arithmetic ops.
+        for arith_pd in [TEST_MUL_PD, TEST_ADD_PD, TEST_SUB_PD, TEST_DIV_PD] {
+            let a = build_from_text(&ctx, "m", arith_pd)
+                .print_to_string()
+                .to_string();
+            assert_ne!(max, a, "max~ IR must differ from an arithmetic binop");
+            assert_ne!(min, a, "min~ IR must differ from an arithmetic binop");
+        }
+    }
+
+    /// A `max~` / `min~` with no scalar arg AND no signal on inlet 1 is an honest
+    /// hard error, never a silent guess (C6) — same discipline as the other binops.
+    #[test]
+    fn minmax_with_no_second_operand_is_error() {
+        let ctx = Context::create();
+        for class in ["max~", "min~"] {
+            let pd = format!(
+                "#N canvas 0 0 300 200 10;\n\
+                 #X obj 23 21 osc~ 440;\n\
+                 #X obj 23 51 {};\n\
+                 #X obj 23 81 dac~;\n\
+                 #X connect 0 0 1 0;\n\
+                 #X connect 1 0 2 0;\n\
+                 #X connect 1 0 2 1;\n",
+                class
+            );
+            let patch = pdparse::parse_patch(&pd).expect("parses");
+            let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
+            assert!(
+                err.contains("no signal on inlet 1") || err.contains("no connection into"),
+                "{}: {}",
+                class,
+                err
+            );
         }
     }
 }
