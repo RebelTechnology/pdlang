@@ -22,8 +22,9 @@ use inkwell::targets::{
 use inkwell::OptimizationLevel;
 use std::path::Path;
 
+pub mod pdparse;
 pub mod slice0;
-pub use slice0::build_slice0_module;
+pub use slice0::{build_module_from_patch, build_slice0_module};
 
 /// Build a module defining `float scale(float x) { return x * 0.5; }` as IR.
 /// Returns the module; caller owns the context lifetime.
@@ -220,5 +221,41 @@ mod tests {
         let ctx = Context::create();
         let module = build_scale_module(&ctx, "test_scale");
         assert!(module.verify().is_ok(), "scale module must be valid IR");
+    }
+
+    /// Cycle 8 (G3 parser half): the parser DRIVES codegen. The module built by
+    /// `build_slice0_module` (which parses the embedded `test-osc.pd`) must emit
+    /// IR byte-identical to a direct `build_module_from_patch` with the known
+    /// 440/880 frequencies — i.e. the parser reproduces the known-good graph
+    /// exactly, and the frequencies are DERIVED from the parse, not literals.
+    #[test]
+    fn parsed_path_matches_handbuilt_ir() {
+        let ctx = Context::create();
+        let parsed = build_slice0_module(&ctx, "m").print_to_string().to_string();
+        let direct = build_module_from_patch(&ctx, "m", 440.0, 880.0)
+            .print_to_string()
+            .to_string();
+        assert_eq!(
+            parsed, direct,
+            "parsed-path IR must equal the hand-built 440/880 IR (byte-identical)"
+        );
+    }
+
+    /// Negative control: the parse is LIVE, not ignored. Swapping the two
+    /// frequencies MUST change the emitted IR — if codegen ignored the parsed
+    /// values this would wrongly stay identical.
+    #[test]
+    fn swapped_frequencies_change_ir() {
+        let ctx = Context::create();
+        let normal = build_module_from_patch(&ctx, "m", 440.0, 880.0)
+            .print_to_string()
+            .to_string();
+        let swapped = build_module_from_patch(&ctx, "m", 880.0, 440.0)
+            .print_to_string()
+            .to_string();
+        assert_ne!(
+            normal, swapped,
+            "swapping freqs must change the IR (proves the freq is live in codegen)"
+        );
     }
 }

@@ -1,10 +1,18 @@
 //! pdlang Slice 0 — native `osc~ -> dac~` renderer, emitted as real LLVM IR.
 //!
-//! This is the first actual *compilation* in pdlang: it hand-constructs the
-//! graph for `test-osc.pd` (two phasor+polynomial oscillators, 440 Hz L /
-//! 880 Hz R, into a stereo dac~) — allowed by Plan D4 (no general Pd parser
-//! yet) — and emits the DSP hot loop as LLVM IR via inkwell. No generated C,
-//! no Python (charter G3).
+//! This is the first actual *compilation* in pdlang: it builds the graph for
+//! `test-osc.pd` (two phasor+polynomial oscillators into a stereo dac~) and
+//! emits the DSP hot loop as LLVM IR via inkwell. No generated C, no Python
+//! (charter G3).
+//!
+//! **Cycle 8 (Phase 3):** the two oscillator frequencies and their L/R routing
+//! are no longer hard-coded literals — `build_slice0_module` now PARSES
+//! `test-osc.pd` with pdlang's own native parser (`crate::pdparse`) and derives
+//! the frequencies (440 Hz, 880 Hz here) and the dac~ channel mapping (osc~
+//! connected to dac~ inlet 0 → left, inlet 1 → right) FROM THE PARSE, via
+//! `build_module_from_patch`. The osc~ kernel math (phasor bit-trick +
+//! 5th-order polynomial, two true FMAs) is byte-identical to before (C2) —
+//! only the *source* of the two frequencies changed (literal → parsed).
 //!
 //! The recipe is a faithful reproduction of hvcc's generated C for this patch
 //! (see `docs/SLICE0-OSC-NOTES.md` for the cited derivation): an integer-phase
@@ -23,6 +31,8 @@ use inkwell::values::{FloatValue, IntValue, PointerValue};
 use inkwell::AddressSpace;
 use inkwell::IntPredicate;
 
+use crate::pdparse::{self, Patch};
+
 /// hvcc's exact literal constants for the osc~ sine polynomial
 /// (docs/SLICE0-OSC-NOTES.md §2). These MUST match hvcc bit-for-bit as f32.
 /// NB: this literal is INTENTIONALLY written as hvcc's own constant, not
@@ -33,9 +43,89 @@ const TWO_PI: f64 = 6.283185307179586;
 const C3: f64 = -0.166666666666667; // -1/6
 const C5: f64 = 0.007833333333333; // tuned minimax-ish x^5 coeff
 
-/// Build the Slice-0 module: a `pdlang_render` function implementing
-/// `osc~440 -> dac~ L`, `osc~880 -> dac~ R` as real IR. Returns the module.
+/// The canonical `test-osc.pd` patch (the authoritative copy lives at
+/// `../owl-hvcc-migration/upstream/hvcc/tests/pd/signal/test-osc.pd`). Embedded
+/// here so the Slice-0 build is self-contained and the parser is exercised on
+/// the real patch text without a file dependency at codegen time. Kept
+/// byte-faithful to the upstream patch.
+pub const TEST_OSC_PD: &str = "#N canvas 643 316 211 81 10;\n\
+    #X obj 23 47 dac~;\n\
+    #X obj 23 21 osc~ 440;\n\
+    #X obj 78 21 osc~ 880;\n\
+    #X connect 1 0 0 0;\n\
+    #X connect 2 0 0 1;\n";
+
+/// Given a parsed patch, resolve the frequency feeding each `dac~` inlet by
+/// following the connection list back to the driving `osc~`'s parsed freq arg.
+/// Returns `(freq_for_dac_inlet_0_left, freq_for_dac_inlet_1_right)`.
+///
+/// This is the proof the parse DRIVES codegen (C6): the two numbers handed to
+/// the IR builder come from `patch`, not from literals. It is scoped to the
+/// Slice-0 shape (`osc~ … → dac~` L/R); a dac~ inlet with no osc~ feeding it, or
+/// an osc~ with no numeric freq arg, is a hard error rather than a silent
+/// fallback to a default.
+pub fn routing_from_patch(patch: &Patch) -> Result<(f64, f64), String> {
+    // Locate the single dac~ node (Slice-0 has exactly one).
+    let dac = patch
+        .nodes
+        .iter()
+        .find(|n| n.name == "dac~")
+        .ok_or_else(|| "patch has no dac~ node".to_string())?;
+
+    // For a given dac~ inlet, find the osc~ whose outlet connects to it and
+    // return that osc~'s first (frequency) arg as a number.
+    let freq_for_inlet = |inlet: usize| -> Result<f64, String> {
+        let edge = patch
+            .edges
+            .iter()
+            .find(|e| e.dst_node == dac.index && e.dst_inlet == inlet)
+            .ok_or_else(|| format!("no connection into dac~ inlet {}", inlet))?;
+        let src = patch
+            .node(edge.src_node)
+            .ok_or_else(|| format!("edge src node {} not found", edge.src_node))?;
+        if src.name != "osc~" {
+            return Err(format!(
+                "dac~ inlet {} is driven by `{}`, expected `osc~` (Slice-0 scope)",
+                inlet, src.name
+            ));
+        }
+        src.args
+            .first()
+            .and_then(|a| a.as_num())
+            .ok_or_else(|| format!("osc~ (node {}) has no numeric freq arg", edge.src_node))
+    };
+
+    let freq_l = freq_for_inlet(0)?; // dac~ inlet 0 = left
+    let freq_r = freq_for_inlet(1)?; // dac~ inlet 1 = right
+    Ok((freq_l, freq_r))
+}
+
+/// Build the Slice-0 module (`pdlang_render`) by PARSING `test-osc.pd` with
+/// pdlang's own native parser and deriving the two oscillator frequencies and
+/// their L/R routing from the parse — then delegating to
+/// `build_module_from_patch`. This is the cycle-8 (G3 parser-half) wiring: the
+/// frequencies are no longer the literals `440.0`/`880.0` but the parsed values.
+///
+/// Panics only on a parse/routing error for the embedded, known-good patch (a
+/// programming error, not runtime input) — the gate parses this exact text.
 pub fn build_slice0_module<'ctx>(ctx: &'ctx Context, name: &str) -> Module<'ctx> {
+    let patch = pdparse::parse_patch(TEST_OSC_PD)
+        .unwrap_or_else(|e| panic!("embedded test-osc.pd failed to parse: {}", e));
+    let (freq_l, freq_r) =
+        routing_from_patch(&patch).unwrap_or_else(|e| panic!("test-osc.pd routing: {}", e));
+    build_module_from_patch(ctx, name, freq_l, freq_r)
+}
+
+/// Build the Slice-0 `pdlang_render` module for a stereo `osc~ → dac~` graph
+/// with the two oscillator frequencies supplied (L = dac~ inlet 0, R = inlet 1).
+/// The osc~ kernel math is byte-identical regardless of frequency — only the
+/// phase-increment constant differs. Returns the module.
+pub fn build_module_from_patch<'ctx>(
+    ctx: &'ctx Context,
+    name: &str,
+    freq_l: f64,
+    freq_r: f64,
+) -> Module<'ctx> {
     let module = ctx.create_module(name);
     let builder = ctx.create_builder();
 
@@ -68,9 +158,10 @@ pub fn build_slice0_module<'ctx>(ctx: &'ctx Context, name: &str) -> Module<'ctx>
 
     // --- phase increments: inc = (i32)(freq * 2^32 / sr), as uint32 ----------
     // Computed once in f64 then truncated to i32 (hvcc: (hv_int32_t)(f*(2^32/r))).
+    // The frequencies come FROM THE PARSED PATCH (L = dac~ inlet 0, R = inlet 1).
     let two32 = f64t.const_float(4294967296.0);
-    let inc440 = freq_to_inc(&builder, f64t, i32t, sr, two32, 440.0);
-    let inc880 = freq_to_inc(&builder, f64t, i32t, sr, two32, 880.0);
+    let inc440 = freq_to_inc(&builder, f64t, i32t, sr, two32, freq_l);
+    let inc880 = freq_to_inc(&builder, f64t, i32t, sr, two32, freq_r);
 
     // --- mutable state: phase accumulators (uint32) in stack slots -----------
     let phase_l = builder.build_alloca(i32t, "phase_l").unwrap();
