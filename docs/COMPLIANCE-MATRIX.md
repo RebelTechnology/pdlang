@@ -11,12 +11,13 @@
 > `core/hv2ir/HLang*.py` set; "feature parity" (G1) = pdlang passes hvcc's
 > `tests/pd/**` vectors for these objects under the SNR-cluster oracle.
 >
-> Last updated: **cycle 5 (judge wake reviewing the cycle-5 bench baseline).**
-> Cycle 5 added NO new object — it built the cycles/sample benchmark and took the
-> first native baseline (pdlang vs hvcc), so every row below is UNCHANGED from the
-> cycle-4 refresh. The osc~ kernel IR was independently re-verified byte-identical
-> to cycle 4 (0 fast-math, C2), so `osc~`/`dac~`/`*~`/`phasor~` audio status is
-> carried forward verbatim. Reflects what is VERIFIED as of the cycle-2 ACCEPT
+> Last updated: **cycle 6 (judge wake reviewing the blocked cycle-6 optimization
+> attempt).** Cycle 6 added NO new object and made NO emit change — the sole worker
+> was BLOCKED (pinned-LLVM-11 optimizer limits, R12) and committed nothing, and the
+> judge only reconciled the integration base + re-authored. So every row below is
+> UNCHANGED from the cycle-5 refresh; the osc~ kernel IR is still the cycle-4/5
+> byte-identical 0-fast-math form (C2), `master` full gate re-verified green by the
+> judge this wake (native inf dB + wasm inf dB). Reflects what is VERIFIED as of the cycle-2 ACCEPT
 > (native Slice 0) + cycle 3 ACCEPT (wasm32 Slice 0) + cycle 4 ACCEPT (ARM thumbv7em
 > EMIT+LINK; ARM *run* descoped per Plan D16 — native+wasm is the Phase-1 bar). The
 > thumb cells below are therefore `emit-only` (object emitted via pdlang's own

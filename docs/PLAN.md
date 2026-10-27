@@ -4,10 +4,100 @@
 > change** as we learn. Revised by the judge each cycle. Version it in the
 > heading.
 
-**Plan version:** 6 (judge, post-cycle-5)
-**Current phase:** Phase 2 — Fusion + vectorized math, measured perf vs hvcc (benchmark harness now EXISTS; first native baseline measured cycle 5; optimization opens cycle 6)
-**Last updated:** 2026-10-27 (cycle 5 judge ruling)
+**Plan version:** 7 (judge, post-cycle-6)
+**Current phase:** Phase 2 — Fusion + vectorized math, measured perf vs hvcc (benchmark harness EXISTS + baseline measured cycle 5; cycle 6 = first optimization attempt — BLOCKED on base defect + pinned-LLVM-11 optimizer limits, now reconciled + re-authored for cycle 6b)
+**Last updated:** 2026-10-27 (cycle 6 judge ruling)
 
+> **Cycle-6 status (judge):** PARTIAL — **no mergeable delta, but the cycle is not a
+> loss: it surfaced the real G4 gate and a loop-process defect, both now resolved by
+> me.** The sole worker `w1-opt` honestly reported BLOCKED with zero commits (C6
+> exemplary — no faked number, no emit passed off as a run). I independently
+> verified, NOT trusting the worker or collector:
+> - **Base defect was REAL but is now RESOLVED on master.** The collector's finding
+>   (cycle 5's deliverable never reached master; `cycle6/integration` pointed at a
+>   stale cycle-4 snapshot) was correct at the time. By this wake the master log
+>   shows the D21 reconciliation was executed: `2b43f7e` "reconcile: merge master
+>   (A2/A3) into cycle5/integration" then master advanced to `fc1b50e`, so **master
+>   now == the accepted cycle-5 tip** — `git merge-base --is-ancestor master
+>   cycle5/integration` = YES, master carries `docs/BENCH.md` + `harness/bench.sh` +
+>   the cycle-5 evidence + the fmt/clippy fix (all judge-verified PRESENT). I re-ran
+>   `ci/run.sh full` on master MYSELF from the CI entry point: **exit 0 — native
+>   `inf dB` PASS + wasm `inf dB` PASS.** And `ci/run.sh bench`: pdlang **1.0011
+>   ns/sample** (ref-TSC 2.6011) vs hvcc **6.4086** (ref-TSC 16.6610), ratio
+>   **0.156** — reproduces the cycle-5 baseline (hvcc spread is the mover). Master is
+>   healthy and current; the only thing still stale was `cycle6/integration`, which I
+>   fixed (below).
+> - **The stale cycle-6 branches were a fast-forward, not a divergence.** `cycle6/w1-opt`
+>   had ZERO unique commits over `cycle6/integration`, and `cycle6/integration`
+>   (`e619f4d`) had ZERO commits unique vs master — it was a pure stale ancestor.
+>   **Judge action (D22 — I own master + the central worktree):** pruned both stale
+>   worktrees (`git worktree remove`, both clean) + the merged `cycle5/w1-bench`
+>   worktree, deleted the stale `cycle6/{integration,w1-opt}` + `cycle5/w1-bench`
+>   branches, and recreated `cycle6/integration` at master HEAD `fc1b50e`. Verified
+>   the fresh base now carries the bench tier (`grep -c 'bench)' = 1`). **R11 is now
+>   satisfiable by construction:** base = master HEAD, which carries BOTH cycle 5 AND
+>   the operator commits.
+> - **The REAL G4 gate (findings I reproduced):** the worker's two engineering
+>   findings are correct and load-bearing:
+>   - **F1 — pdlang's emit path runs NO IR mid-end.** I read `src/src/lib.rs`:
+>     `emit_object_for_triple` / `emit_native_object` build the `TargetMachine` at
+>     `OptimizationLevel::Default` and `write_to_file` the **raw module** — there is
+>     NO `PassManager`/`populate*` anywhere. `OptimizationLevel` on a TargetMachine
+>     governs only backend codegen, not the IR mid-end (mem2reg/CSE/GVN/LICM/vectorize).
+>     **This is the concrete R9(d) asymmetry:** the cycle-5 baseline compared a
+>     zero-IR-mid-end pdlang object to gcc `-O2` hvcc. "Opt level in force" today =
+>     backend `Default`, IR mid-end = NONE.
+>   - **F3 — per-instruction fast-math is unreachable on pinned LLVM 11.** I confirmed
+>     `llvm-config --version` = **11.1.0** and `/usr/include/llvm-c/Core.h` has **0**
+>     `LLVMSetFastMathFlags` entries (that C API landed in LLVM 15). So lever (1) as
+>     authored (reassoc/contract on the osc~ kernel ops via inkwell) **cannot be
+>     implemented on this toolchain** — an honest negative result, C2 guard untouched
+>     (4/4 tests). F2 (in-process `PassManagerBuilder`/explicit-pass pipeline is a
+>     no-op through llvm-sys-110) is consistent with F1/F3: the legacy-PM analysis
+>     deps are not scheduled through the C-API path on LLVM 11.
+>
+> **JUDGE RULING ON THE OPTIMIZER PATH (D24 — the real G4-gating decision).** Cycle 6
+> as authored (in-process IR `-O2` + per-kernel fast-math) is **not implementable on
+> pinned LLVM 11**. Three options (worker's F2 a/b/c), my ruling:
+> - **(a) shell the IR stage to `/usr/bin/opt -O2` before codegen** — `opt` IS present
+>   on this host (LLVM 11, `/usr/bin/opt`). This would move the number but introduces
+>   an EXTERNAL tool into pdlang's compile path, in tension with **D8** ("pdlang emits
+>   via its OWN inkwell TargetMachine; clang/opt only for the non-DSP shim"). Whether
+>   the IR optimizer counts as a different stage than codegen (and is therefore
+>   D8-acceptable) is a genuine architecture call for the operator, not a worker
+>   default — **escalated as APPROVALS A4.**
+> - **(b) bump pinned LLVM (D3) to ≥15** — gets both the IR pass C-API AND the
+>   fast-math setters, the clean long-term fix, but a host-toolchain change only the
+>   operator can authorize — **escalated as APPROVALS A4** (same item: the operator
+>   chooses a vs b).
+> - **(c) raise backend `OptimizationLevel` to `Aggressive` ONLY** — the one knob that
+>   works in-process through these bindings today; does NOT touch the IR mid-end.
+>   **This is cycle 6b's in-scope task:** attempt it, re-pass `ci/run.sh full` (parity
+>   MUST hold — backend codegen changes instruction selection but should preserve FP
+>   on this kernel; the real test), and MEASURE whether it moves ns/sample. An honest
+>   "Aggressive changed nothing / broke parity → reverted" is a valid result.
+> So cycle 6 does **not idle** on the escalation: the loop makes the one honest,
+> measurable move available on LLVM 11 (c), while a vs b is decided by user (A4).
+>
+> **Per-goal movement:** **G4 — no numeric movement yet, but the gate is now DIAGNOSED
+> precisely** (the baseline asymmetry is the missing IR mid-end, not a code defect; the
+> path to close it is a named operator decision). **G5 — process hardened:** the
+> cycle-5→master merge invariant (D21) is now actually executed on master, the stale
+> cycle-6 base is reconciled, and the branch/worktree hygiene is clean. **G1/G2/G3
+> held** (master full gate green, judge-reproduced; no emit change this cycle).
+>
+> **Charter-constraint check (C1–C6): no violations.** C2 intact (0 fast-math, guard
+> 4/4); C3 honored (git worktrees only; stale ones pruned with `git worktree remove`,
+> never a clone); C5 (no force-push; master advanced only by clean merges already on
+> it); C6 exemplary throughout (worker blocked honestly, no faked delta, findings
+> reproduced not trusted). **Verdict: PARTIAL — nothing to merge to master (master is
+> already the accepted cycle-5 tip; cycle 6 produced no commit), base reconciled,
+> cycle 6b re-authored.** I did NOT merge to master (D21: PARTIAL never merges, and
+> there is no new accepted work to merge regardless). **M1 milestone cut this wake**
+> (Phase 1 complete, overdue — see RELEASES.md).
+>
+> ---
+>
 > **Cycle-5 status (judge):** ACCEPT. **The cycles/sample benchmark now exists and
 > the first HONEST native baseline is recorded — measurement before optimization,
 > as planned (D17, R9).** I independently verified every claim on the MERGED
@@ -274,10 +364,32 @@ are MULTIPLE independent kernels/objects to optimize — Phase 3 breadth, not no
 **Do NOT start object breadth or the Pd parser** — Phase 3 (D4, brief §8:
 vertical-slice-first).
 
-**Collector note (R11): rebase cycle-6 integration onto master's current HEAD**
-(`e619f4d` or later), NOT off `a55de98`, so the A2/A3 operator commits and
-PROJECT-BRIEF rule 11 are carried forward. The cycle-5 integration branch was
-behind master on these; do not repeat it.
+> **CYCLE-6b FOCUS (re-authored by the cycle-6 judge).** Cycle 6 as originally
+> authored (in-process IR `-O2` + per-kernel fast-math via inkwell) is **not
+> implementable on pinned LLVM 11** (verified: no IR mid-end in the emit path — F1;
+> no `LLVMSetFastMathFlags` before LLVM 15 — F3). The base defect is reconciled
+> (`cycle6/integration` recreated at master HEAD `fc1b50e`, carrying the full cycle-5
+> bench apparatus). **Cycle 6b's in-scope task (D24 option c):** raise ONLY the
+> backend `OptimizationLevel` on the emit `TargetMachine` from `Default` to
+> `Aggressive` — the one optimizer knob that works in-process through inkwell 0.4 /
+> llvm-sys-110 — then (1) re-pass `ci/run.sh full` (parity native+wasm MUST still
+> cluster ≥90 dB — backend codegen changes instruction selection, so this is a real
+> test, not a formality), and (2) `ci/run.sh bench` to MEASURE whether it moves
+> ns/sample. An honest "Aggressive moved nothing / broke parity → reverted" is a
+> valid, expected-possible result (C6). **The IR-mid-end / fast-math fork (option a
+> `opt -O2` shell-out vs option b LLVM≥15 bump) is escalated to the operator as
+> APPROVALS A4** — the loop does not pick between them autonomously (a touches D8, b
+> is a host-toolchain change). Still K=1 serial (one dependent kernel). **Do NOT**
+> shell out to `opt`, bump LLVM, or add a global `-ffast-math` this cycle — those
+> await A4.
+
+**Collector note (R11 — now SATISFIED, keep enforcing):** the cycle-6 judge recreated
+`cycle6/integration` at master's current HEAD `fc1b50e` (which carries BOTH cycle 5
+AND the A2/A3 operator commits + PROJECT-BRIEF rule 11), so the base is correct by
+construction. Every future cycle: integration base = master HEAD at fan-out time.
+The deeper fix (D21: judge merges accepted integration→master on ACCEPT) is now
+actually executed on master (log `2b43f7e`→`fc1b50e`), so "base on master HEAD" is
+safe going forward.
 
 **Carried nit (R10):** `docs/TOOLCHAIN.md`/the build-env hint should name the real
 ARM gcc bin dir (`$HOME/.local/arm-toolchain/xpack-arm-none-eabi-gcc-10.3.1-2.3/bin`).
@@ -351,23 +463,40 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   compares a DEBUG pdlang build to `-O2` hvcc, one patch, one host, and uses
   reference-TSC ticks (fixed-rate, not guaranteed retired core cycles) not PMU. A
   G4 verdict needs a like-for-like opt level (or a justified asymmetry) and ideally
-  `perf`/PMU cycles — folded into cycle 6's task. *Mitigation held:* cycle 5 made NO
-  perf claim; the instrument is proven, the interpretation is deferred.
+  `perf`/PMU cycles — folded into cycle 6's task. *Cycle 6 DIAGNOSED (d) precisely:*
+  the asymmetry is that pdlang's emit path runs **no IR mid-end at all** (R12/F1,
+  judge-reproduced), so the baseline is a zero-IR-optimization pdlang object vs
+  `-O2` hvcc. Closing it is now the named G4 task (D24), gated on A4. *Mitigation
+  held:* cycles 5 and 6 made NO perf claim; the instrument is proven, interpretation
+  deferred to a controlled like-for-like once the optimizer path is unblocked.
 - **R10** *(low severity, cycle 4)* Doc/env nit: the documented build-env PATH
   (`$HOME/.local/arm-toolchain/bin`) does not contain `arm-none-eabi-gcc` (the real
   dir is `.../xpack-arm-none-eabi-gcc-10.3.1-2.3/bin`). Harmless while ARM is
   descoped; fix `docs/TOOLCHAIN.md`/the env hint when ARM is next touched.
-- **R11** *(NEW, cycle 5 — process/merge hygiene)* **Stale integration base.** The
-  `cycle5/integration` branch was forked off `a55de98` (cycle-4 judge), BEFORE
-  master gained the operator commits `ad10cf7` (A2: rust toolchain restored) and
-  `e619f4d` (A3 resolved + PROJECT-BRIEF rule 11). So the integration branch lacks
-  rule 11 and its APPROVALS predates the resolutions — a merge-base artifact, not a
-  worker edit. *Mitigation:* the judge resolved A2/A3 in the integration APPROVALS
-  this cycle (verified against the restored toolchain), and the **cycle-6 collector
-  MUST base the integration branch on master's CURRENT HEAD** (merge/rebase forward)
-  so operator commits are never again stranded behind a stale fork. Guard this every
-  cycle: the integration base = master HEAD at fan-out time, not the last judge
-  commit.
+- **R11** *(RESOLVED, cycle 6 — process/merge hygiene)* **Stale integration base.**
+  Cycle 5's deliverable was initially unmerged to master, so the cycle-6 base forked
+  at a stale snapshot (the collector/worker correctly reported BLOCKED). *Resolution:*
+  by the cycle-6 judge wake the D21 reconciliation was executed on master
+  (`2b43f7e` merge → `fc1b50e`), so master now == the accepted cycle-5 tip (carries
+  bench + A2/A3 + rule 11, judge-verified). The judge recreated `cycle6/integration`
+  at master HEAD `fc1b50e` and pruned the stale worktrees/branches. *Standing guard:*
+  integration base = master HEAD at fan-out time, every cycle; the D21 accept-merge
+  keeps that invariant true. Re-open only if a future cycle again forks off a
+  non-master base.
+- **R12** *(NEW, cycle 6 — toolchain limit on the optimizer)* **Pinned LLVM 11 blocks
+  both the IR mid-end pipeline and per-instruction fast-math, in-process.** Verified:
+  (F1) the emit path runs the `TargetMachine` at `OptimizationLevel::Default` and
+  writes the raw module — no `PassManager`, so no IR optimization; (F2) an in-process
+  `PassManagerBuilder` or hand-assembled explicit-pass pipeline is a NO-OP through
+  inkwell 0.4 / llvm-sys-110 (legacy-PM analysis deps DominatorTree/LoopInfo not
+  scheduled via the `LLVMAdd*Pass` C-API on LLVM 11; standalone `opt` schedules them
+  and works); (F3) `LLVMSetFastMathFlags` landed in LLVM 15 — `/usr/include/llvm-c/
+  Core.h` on this host (LLVM 11.1.0) has 0 such entries, so lever (1) per-instruction
+  fast-math via inkwell is impossible. *Impact:* the authored cycle-6 optimization
+  task is not implementable as written. *Mitigation / path:* D24 — in-scope move is
+  backend `Aggressive` only (c); the IR-mid-end fork (a `opt -O2` shell-out vs b LLVM
+  ≥15 bump) is escalated to the operator as APPROVALS A4. This is the central open
+  risk to G4 now (supersedes R1 as the live blocker).
 
 ## Decisions log (append-only; judge maintains)
 
@@ -569,3 +698,25 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   NB: the cron runs `persistent_session=false` (fresh key per wake), which is
   required for independence; `cron_trigger` only FIRES the job (it does not need the
   owning session key, unlike pause/resume/remove), so a headless wake can trigger.
+- D24 (cycle 6, judge): **The optimizer path for G4 is gated on a pinned-LLVM-11
+  limitation; the in-scope move is backend `Aggressive`, the IR-mid-end fork is
+  escalated.** Cycle 6 established (judge-reproduced) that pdlang's emit path runs
+  **no IR mid-end** (`emit_object_for_triple`/`emit_native_object` build the
+  `TargetMachine` at `OptimizationLevel::Default` and `write_to_file` the raw module;
+  no `PassManager`/`populate*` — F1), so the cycle-5 baseline's debug-vs-`-O2`
+  asymmetry (R9(d)) is concretely the **missing IR optimization pipeline**, not a code
+  defect. Closing it has three options: **(a)** shell the IR stage to `/usr/bin/opt
+  -O2` before codegen (opt IS present, LLVM 11) — but an external tool in the compile
+  path is in tension with **D8**; **(b)** bump the pinned LLVM (D3) to ≥15 (gets the
+  IR-pass C-API *and* `LLVMSetFastMathFlags`, absent before 15 — F3) — a host-toolchain
+  change; **(c)** raise only the backend `OptimizationLevel` to `Aggressive` — the one
+  knob reachable in-process via inkwell 0.4 / llvm-sys-110, which does NOT touch the IR
+  mid-end. **Ruling:** (a) and (b) are operator decisions (D8 interpretation / toolchain
+  bump) — escalated together as **APPROVALS A4**, the loop does not pick between them
+  autonomously. (c) is cycle 6b's in-scope task: attempt it, re-pass `ci/run.sh full`
+  (parity MUST hold — backend codegen is the real test), measure with `ci/run.sh bench`;
+  an honest null/revert is a valid result. The in-process `PassManagerBuilder`/
+  explicit-pass route is a NO-OP on this toolchain (F2: legacy-PM analysis deps not
+  scheduled through the `LLVMAdd*Pass` C-API on LLVM 11) and must not be reported as an
+  optimization. **No global `-ffast-math`, no `opt` shell-out, no LLVM bump until A4 is
+  resolved.**
