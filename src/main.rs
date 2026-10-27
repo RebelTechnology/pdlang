@@ -7,10 +7,10 @@
 
 use inkwell::context::Context;
 use pdlang::pdparse;
-use pdlang::slice0::routing_from_patch;
+use pdlang::slice0::{mul_chain_from_patch, routing_from_patch};
 use pdlang::{
-    build_module_from_patch, build_scale_module, build_slice0_module, emit_native_object,
-    emit_object_for_triple, init_all_targets, probe_triple,
+    build_module_from_patch, build_mul_module_from_text, build_scale_module, build_slice0_module,
+    emit_native_object, emit_object_for_triple, init_all_targets, probe_triple,
 };
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -31,6 +31,22 @@ fn main() -> ExitCode {
     // file (cycle 8). Optional path; the gate drives build_slice0_module.
     if args.get(1).map(|s| s.as_str()) == Some("render-emit-patch") {
         return render_emit_patch(&args);
+    }
+
+    // Cycle-10 BREADTH: `pdlang render-emit-mul <file.pd> <out.o> [out.ll]`
+    // PARSE an `osc~ → *~ <scalar> → dac~` patch, derive the osc~ freq + `*~`
+    // scalar from the parse, build `pdlang_render` from the parse
+    // (`build_mul_module_from_text`), and emit a NATIVE object. The `*~` is the
+    // first signal object added beyond the osc~/dac~ slice.
+    if args.get(1).map(|s| s.as_str()) == Some("render-emit-mul") {
+        return render_emit_mul(&args, Target::Native);
+    }
+
+    // Cycle-10 BREADTH (wasm): `pdlang render-emit-mul-wasm <file.pd> <out.o> [out.ll]`
+    // The SAME `*~` module emitted to a wasm32 object via pdlang's own inkwell
+    // TargetMachine (G2/G3/D8) — only the triple/data-layout changes.
+    if args.get(1).map(|s| s.as_str()) == Some("render-emit-mul-wasm") {
+        return render_emit_mul(&args, Target::Wasm);
     }
 
     // Slice-0 wasm32 codegen: `pdlang render-emit-wasm <out.o> [out.ll]`
@@ -355,5 +371,108 @@ fn render_emit_patch(args: &[String]) -> ExitCode {
             return ExitCode::from(11);
         }
     }
+    ExitCode::SUCCESS
+}
+
+/// Which target `render_emit_mul` emits for.
+enum Target {
+    Native,
+    Wasm,
+}
+
+/// `pdlang render-emit-mul[-wasm] <file.pd> <out.o> [out.ll]`
+/// PARSE an `osc~ → *~ <scalar> → dac~` patch, dump the parsed graph + the
+/// resolved chain (osc~ freq + `*~` scalar, derived FROM THE PARSE), build the
+/// `pdlang_render` module from it (`build_mul_module_from_text`), verify it, and
+/// emit a native OR wasm32 object. Cycle-10 breadth: the first signal object
+/// beyond the osc~/dac~ slice. Both targets use the SAME module (one IR, many
+/// targets, G2); only the triple/data-layout changes for wasm.
+fn render_emit_mul(args: &[String], target: Target) -> ExitCode {
+    let pd = match args.get(2) {
+        Some(p) => p.clone(),
+        None => {
+            eprintln!("usage: pdlang render-emit-mul[-wasm] <file.pd> <out.o> [out.ll]");
+            return ExitCode::from(2);
+        }
+    };
+    let obj = match args.get(3) {
+        Some(p) => PathBuf::from(p),
+        None => {
+            eprintln!("usage: pdlang render-emit-mul[-wasm] <file.pd> <out.o> [out.ll]");
+            return ExitCode::from(2);
+        }
+    };
+
+    let text = match std::fs::read_to_string(&pd) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("could not read patch {}: {}", pd, e);
+            return ExitCode::from(13);
+        }
+    };
+    let patch = match pdparse::parse_patch(&text) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("PARSE FAILED: {}", e);
+            return ExitCode::from(14);
+        }
+    };
+    println!("== parsed {} ==", pd);
+    print!("{}", pdparse::dump(&patch));
+
+    match mul_chain_from_patch(&patch) {
+        Ok(chain) => println!(
+            "== derived from parse: osc~ = {} Hz, *~ scalar = {} ==",
+            chain.osc_freq, chain.mul_scalar
+        ),
+        Err(e) => {
+            eprintln!("MUL CHAIN RESOLVE FAILED: {}", e);
+            return ExitCode::from(15);
+        }
+    }
+
+    init_all_targets();
+    let ctx = Context::create();
+    let module = build_mul_module_from_text(&ctx, "pdlang_mul", &text);
+
+    if let Err(e) = module.verify() {
+        eprintln!("MUL MODULE VERIFY FAILED:\n{}", e.to_string());
+        return ExitCode::from(10);
+    }
+    println!("== mul module verified OK ==");
+
+    let emit = match target {
+        Target::Native => emit_native_object(&module, &obj),
+        Target::Wasm => {
+            emit_object_for_triple(&module, &obj, "wasm32-unknown-unknown", "generic", "")
+        }
+    };
+    match emit {
+        Ok(triple) => println!(
+            "== emitted {} object: {} (triple {}) ==",
+            match target {
+                Target::Native => "native",
+                Target::Wasm => "wasm32",
+            },
+            obj.display(),
+            triple
+        ),
+        Err(e) => {
+            eprintln!("EMIT FAILED: {}", e);
+            return ExitCode::from(11);
+        }
+    }
+
+    let ll = module.print_to_string().to_string();
+    println!("== pdlang_render .ll (osc~ → *~ → dac~, built FROM THE PARSE) ==");
+    print!("{}", ll);
+    if let Some(llpath) = args.get(4) {
+        if let Err(e) = std::fs::write(llpath, &ll) {
+            eprintln!("could not write .ll to {}: {}", llpath, e);
+            return ExitCode::from(12);
+        }
+        println!("== wrote .ll to {} ==", llpath);
+    }
+
     ExitCode::SUCCESS
 }
