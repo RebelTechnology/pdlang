@@ -108,3 +108,69 @@ glibc first.
 3. Run: `wasmtime run render.wasm > out.f32` (writes 2*bs*nblk f32).
 4. Oracle: `harness/wasm_candidate.sh` wraps step 3 to the harness
    `--candidate` contract.
+
+## ARM / thumb toolchain (added cycle 4, 2026-10-27)
+
+The ARM bare-metal **compile + link** path (Plan R4) is now established,
+**user-space**, in a durable location outside the project tree (mirrors the
+wasm toolchain): `$HOME/.local/arm-toolchain/`. **The RUN path is BLOCKED** —
+see the honest finding below.
+
+| Tool | Status | Version / notes |
+|---|---|---|
+| `arm-none-eabi-gcc` | **present** | `10.3.1 20210824 (release)` (xPack). Driver/`as`/`objcopy`/`objdump`/`cc1` all need only GLIBC_2.14 → run on this host. At `$HOME/.local/arm-toolchain/xpack-arm-none-eabi-gcc-10.3.1-2.3/bin/`. |
+| `arm-none-eabi-ld` | **present** | `GNU ld 2.36.1.20210621`. **Pinned to v10.3.1** on purpose (see glibc note). |
+| newlib (thumbv7em hard-float) | **present** | multilib incl. `thumb/v7e-m+fp/hard/libc.a`; `--specs=rdimon.specs` (semihosting) and `nosys.specs` both link. |
+| `qemu-system-arm` (Cortex-M run) | **ABSENT — not obtainable** | NOT in any Amazon Linux 2 repo (even `--enablerepo='*'`); only `qemu-system-aarch64` (64-bit) and `qemu-system-x86` exist. A `thumbv7em-none-eabihf` semihosting ELF needs `qemu-system-arm -M mps2-an385`/`lm3s6965evb` — unavailable. |
+| `qemu-arm` (32-bit user-mode) | **ABSENT** | `qemu-user-static` (installed) ships only `qemu-aarch64-static`, `qemu-i386-static`, `qemu-x86_64-static` — **no 32-bit ARM**. Would not run a freestanding Cortex-M binary anyway. |
+
+### Exact install commands (reproducible)
+
+```
+# ARM GNU bare-metal toolchain (xPack). v10.3.1 is the pinned version:
+# its arm-none-eabi-ld needs only GLIBC_2.14 (host is 2.26). v11.3.1's ld needs
+# GLIBC_2.27 and FAILS here — the same trap that killed wasi-sdk 16/20 (D11).
+curl -sL -o arm.tar.gz \
+  https://github.com/xpack-dev-tools/arm-none-eabi-gcc-xpack/releases/download/v10.3.1-2.3/xpack-arm-none-eabi-gcc-10.3.1-2.3-linux-x64.tar.gz
+tar xzf arm.tar.gz
+mkdir -p $HOME/.local/arm-toolchain
+cp -a xpack-arm-none-eabi-gcc-10.3.1-2.3 $HOME/.local/arm-toolchain/
+
+# user-mode qemu (installed, but see below — it has NO 32-bit ARM target)
+sudo yum install -y qemu-user-static
+```
+
+### Proof the compile+link path works (cycle 4)
+
+```
+BIN=$HOME/.local/arm-toolchain/xpack-arm-none-eabi-gcc-10.3.1-2.3/bin
+$BIN/arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 \
+    --specs=rdimon.specs -o tadd.elf tmain.c tadd.c   # rc=0
+file tadd.elf   # ELF 32-bit LSB executable, ARM, statically linked
+$BIN/arm-none-eabi-objdump -d tadd.elf   # <add>: push {r7}; sub sp,#12; ... (real Thumb)
+```
+
+### The RUN blocker (honest; Plan R4 — an acceptable OWL outcome per C6)
+
+**A real `thumbv7em-none-eabihf` RUN cannot be done on this host today.** The
+ARM compiler + linker + newlib are all installed and proven (a statically-linked
+Thumb ELF is produced). What is missing is an **emulator that can execute a
+freestanding Cortex-M image**:
+
+- `qemu-system-arm` (the tool that provides Cortex-M machines `mps2-an385` /
+  `lm3s6965evb` + semihosting) is **not packaged** for Amazon Linux 2 and is not
+  in any enabled or disabled yum repo. Only `qemu-system-aarch64` (64-bit ARM,
+  wrong ISA for Cortex-M) and `qemu-system-x86` are available.
+- `qemu-user-static` ships **no 32-bit `qemu-arm`** (only aarch64/i386/x86_64),
+  and user-mode qemu runs *Linux* ELFs, not a bare-metal Cortex-M image, in any
+  case (`qemu-aarch64-static tadd.elf` → "Invalid ELF image for this
+  architecture").
+
+**Smallest next step to unblock:** obtain a `qemu-system-arm` ≥ 4.0 (for a
+Cortex-M machine + `-semihosting`) — either a prebuilt static binary from a
+source reachable here, or build qemu from source configured
+`--target-list=arm-softmmu` (heavy: hours, autotools/glib deps). Alternatively,
+reach a real OWL/Daisy board for an on-device render. Until then Task 4.3 (the
+ARM parity number) is **blocked-on-run**, which is an explicitly acceptable,
+honest OWL outcome (Plan R4 / charter C6). Faking a thumb SNR or passing a
+native/wasm rebuild off as an ARM run is forbidden.

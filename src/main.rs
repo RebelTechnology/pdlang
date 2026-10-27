@@ -26,6 +26,14 @@ fn main() -> ExitCode {
         return render_emit_wasm(&args);
     }
 
+    // Slice-0 thumbv7em (OWL/Cortex-M) codegen: `pdlang render-emit-arm <out.o> [out.ll]`
+    // Emits the SAME build_slice0_module to a thumbv7em-none-eabihf object via
+    // pdlang's own inkwell TargetMachine (cpu cortex-m4, hard-float) — G2/G3/D8,
+    // NOT clang/gcc. Only the triple/cpu/features change vs native + wasm.
+    if args.get(1).map(|s| s.as_str()) == Some("render-emit-arm") {
+        return render_emit_arm(&args);
+    }
+
     let out = args
         .get(1)
         .map(PathBuf::from)
@@ -168,6 +176,64 @@ fn render_emit_wasm(args: &[String]) -> ExitCode {
 
     let ll = module.print_to_string().to_string();
     println!("== pdlang_render .ll (wasm32 target; real IR DSP loop) ==");
+    print!("{}", ll);
+    if let Some(llpath) = args.get(3) {
+        if let Err(e) = std::fs::write(llpath, &ll) {
+            eprintln!("could not write .ll to {}: {}", llpath, e);
+            return ExitCode::from(12);
+        }
+        println!("== wrote .ll to {} ==", llpath);
+    }
+
+    ExitCode::SUCCESS
+}
+
+/// `pdlang render-emit-arm <out.o> [out.ll]`
+/// Build the SAME Slice-0 osc~->dac~ module as `render-emit`, verify it, and
+/// emit it to a **thumbv7em-none-eabihf** (OWL/Cortex-M4, hard-float) object via
+/// pdlang's OWN inkwell `TargetMachine` — NOT clang/gcc (charter G3/D8). Proves
+/// one-IR-many-targets (G2) for the THIRD target: only the triple / cpu /
+/// features change from native + wasm; the DSP IR is identical.
+fn render_emit_arm(args: &[String]) -> ExitCode {
+    let obj = match args.get(2) {
+        Some(p) => PathBuf::from(p),
+        None => {
+            eprintln!("usage: pdlang render-emit-arm <out.o> [out.ll]");
+            return ExitCode::from(2);
+        }
+    };
+    init_all_targets();
+    let ctx = Context::create();
+    let module = build_slice0_module(&ctx, "pdlang_slice0_arm");
+
+    if let Err(e) = module.verify() {
+        eprintln!("SLICE0 ARM MODULE VERIFY FAILED:\n{}", e.to_string());
+        return ExitCode::from(10);
+    }
+    println!("== slice0 arm (thumbv7em) module verified OK ==");
+
+    // Cortex-M4 with the single-precision hard-float FPU (fpv4-sp-d16). The
+    // llvm.fma.f32 in the osc~ kernel lowers to the VFP vfma on this CPU.
+    match emit_object_for_triple(
+        &module,
+        &obj,
+        "thumbv7em-none-eabihf",
+        "cortex-m4",
+        "+vfp4",
+    ) {
+        Ok(triple) => println!(
+            "== emitted thumbv7em object: {} (triple {}) ==",
+            obj.display(),
+            triple
+        ),
+        Err(e) => {
+            eprintln!("ARM EMIT FAILED: {}", e);
+            return ExitCode::from(11);
+        }
+    }
+
+    let ll = module.print_to_string().to_string();
+    println!("== pdlang_render .ll (thumbv7em target; real IR DSP loop) ==");
     print!("{}", ll);
     if let Some(llpath) = args.get(3) {
         if let Err(e) = std::fs::write(llpath, &ll) {

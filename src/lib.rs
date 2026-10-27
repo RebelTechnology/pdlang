@@ -150,3 +150,62 @@ pub fn emit_native_object(module: &Module, out: &Path) -> Result<String, String>
         .map_err(|e| e.to_string())?;
     Ok(triple.as_str().to_string_lossy().to_string())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// G3/C4: the Slice-0 DSP module must be valid LLVM IR (verifier-clean).
+    /// A real compiler never emits invalid IR.
+    #[test]
+    fn slice0_module_verifies() {
+        let ctx = Context::create();
+        let module = build_slice0_module(&ctx, "test_slice0");
+        assert!(
+            module.verify().is_ok(),
+            "build_slice0_module produced invalid IR: {:?}",
+            module.verify().err().map(|e| e.to_string())
+        );
+    }
+
+    /// The Slice-0 module must define the `pdlang_render` entry the shims call.
+    #[test]
+    fn slice0_defines_pdlang_render() {
+        let ctx = Context::create();
+        let module = build_slice0_module(&ctx, "test_slice0_sym");
+        let f = module
+            .get_function("pdlang_render")
+            .expect("pdlang_render must be defined");
+        // void(float*, double, i32, i32)
+        assert_eq!(f.count_params(), 4, "pdlang_render must take 4 params");
+    }
+
+    /// Charter C2: fast-math is opt-in per kernel, NEVER global. The Slice-0
+    /// osc~ kernel must carry ZERO fast-math flags in its emitted IR — this is
+    /// the automated guard against a global `-ffast-math` creeping in (it would
+    /// silently break G1 parity). This asserts on the printed IR of the SAME
+    /// module all three targets emit.
+    #[test]
+    fn slice0_has_no_fast_math() {
+        let ctx = Context::create();
+        let module = build_slice0_module(&ctx, "test_slice0_c2");
+        let ir = module.print_to_string().to_string();
+        for flag in ["fast", "reassoc", "contract", "afn", "nnan", "ninf"] {
+            assert!(
+                !ir.contains(flag),
+                "C2 violation: fast-math flag `{}` found in Slice-0 IR",
+                flag
+            );
+        }
+        // sanity: the kernel really does use true FMA (not fmul+fadd)
+        assert!(ir.contains("llvm.fma.f32"), "osc~ must use true llvm.fma.f32");
+    }
+
+    /// The trivial scale module (Phase-0 plumbing proof) still verifies.
+    #[test]
+    fn scale_module_verifies() {
+        let ctx = Context::create();
+        let module = build_scale_module(&ctx, "test_scale");
+        assert!(module.verify().is_ok(), "scale module must be valid IR");
+    }
+}
