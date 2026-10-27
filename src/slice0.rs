@@ -290,6 +290,7 @@ struct OscInstance<'ctx> {
 /// Pd dataflow — a fan-out is one computation, not one per consumer). Getting
 /// this wrong double-advances a shared `osc~`'s phase. Evaluated in the inner
 /// loop by `eval_node`.
+#[derive(Clone)]
 enum Signal {
     /// The output of an `osc~` node: `(source node index, OscInstance index)`.
     Osc(usize, usize),
@@ -358,6 +359,16 @@ enum Signal {
     /// owns its own uint32 phase slot (interned in the same per-node slot table
     /// as `osc~`), and emits the ramp WITHOUT osc~'s polynomial (`phasor_sample`).
     Phasor(usize, usize),
+    /// An INTERNAL unary floor (cycle 18, D42) — `(memo key, input signal)`.
+    /// NOT a user-facing object: it exists only as the inner node of the
+    /// hardcoded `wrap~` composite, mirroring hvcc's `wrap~.pd` body
+    /// `pd @hv_obj __floor~f`. hvcc's `__floor~f` (`SignalMath.py` →
+    /// `__hv_floor_f`) on the harness's `HV_SIMD_NONE` path is
+    /// `hv_floor_f(bIn)` = `floorf` (`HvMath.h`, `HvUtils.h`). Lowered to a call
+    /// to the `llvm.floor.f32` intrinsic — the exact LLVM equivalent of `floorf`
+    /// — NOT an `fptosi`/`sitofp` round-trip (wrong toward −∞ for negatives and
+    /// out of range for |x| ≥ 2^31). 0 fast-math (C2).
+    Floor(usize, Box<Signal>),
 }
 
 impl Signal {
@@ -373,6 +384,7 @@ impl Signal {
             Signal::Div(ni, _, _) => *ni,
             Signal::Max(ni, _, _) => *ni,
             Signal::Min(ni, _, _) => *ni,
+            Signal::Floor(ni, _) => *ni,
         }
     }
 }
@@ -380,6 +392,7 @@ impl Signal {
 /// The right operand of a signal binop (`*~` or `+~`): a scalar creation-arg,
 /// or a second signal. Shared by `Mul` and `Add` — both have the identical
 /// two-signal / signal×scalar shape, differing only in the LLVM op emitted.
+#[derive(Clone)]
 enum BinRight {
     Scalar(f64),
     Signal(Box<Signal>),
@@ -594,8 +607,47 @@ fn resolve_signal(
                 BinRight::Scalar(lo),
             ))
         }
+        "wrap~" => {
+            // `wrap~` is hvcc's second COMPOSITE abstraction (cycle 18, D42). hvcc's
+            // real body (pd2hv/libs/pd/wrap~.pd), VERIFIED (C1):
+            //     0 inlet~, 1 pd @hv_obj __floor~f, 2 -~ (no arg), 3 outlet~
+            //     connect 0->1:0, 0->2:0, 1->2:1, 2->3:0
+            // i.e. wrap(x) = x - floor(x): the SAME input fans into the floor AND
+            // the LEFT (minuend) inlet of a two-signal `-~`. Lowered as the
+            // hardcoded expansion `Sub(wrap, input, Floor(inner, input))` — NO
+            // general abstraction loader (D42 scope guard).
+            //
+            // The abstraction has exactly ONE inlet (`inlet~`), so an edge into
+            // any other wrap~ inlet is an honest hard error (C6).
+            if let Some(e) = patch
+                .edges
+                .iter()
+                .find(|e| e.dst_node == src.index && e.dst_inlet != 0)
+            {
+                return Err(format!(
+                    "wrap~ (node {}) inlet {} is connected (from node {}); hvcc's wrap~ \
+                     has a single signal inlet (0)",
+                    src.index, e.dst_inlet, e.src_node
+                ));
+            }
+            // Creation args are IGNORED, matching hvcc (C1): wrap~.pd declares no
+            // `@hv_arg` and uses no `$N`, and hvcc was MEASURED to compile
+            // `wrap~ 5` / `wrap~ 3 7` and render them identically (inf dB) to a
+            // no-arg `wrap~` (cycle-18 evidence §3). So `src.args` is not read.
+            //
+            // The input is resolved ONCE; the tree is cloned into both uses, but
+            // evaluation is memoised by the input's node index, so it is LOWERED
+            // once per sample — a phasor~ feeding wrap~ advances once.
+            let input = resolve_signal(patch, src.index, 0, oscs_order)?;
+            let floor = Signal::Floor(wrap_inner_key(src.index), Box::new(input.clone()));
+            Ok(Signal::Sub(
+                src.index,
+                Box::new(input),
+                BinRight::Signal(Box::new(floor)),
+            ))
+        }
         other => Err(format!(
-            "node {} inlet {} is driven by `{}`, expected osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~ (osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/dac~ scope)",
+            "node {} inlet {} is driven by `{}`, expected osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~ (osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/dac~ scope)",
             dst_node, dst_inlet, other
         )),
     }
@@ -609,6 +661,14 @@ fn resolve_signal(
 /// is collision-free in practice and deterministic.
 fn clip_inner_key(clip_index: usize) -> usize {
     usize::MAX - clip_index
+}
+
+/// Memo key for the INNER `__floor~f` of a `wrap~` composite expansion (the outer
+/// `-~` keeps the wrap~ node's own index). Same synthetic key space as
+/// `clip_inner_key`: a parsed node is exactly ONE object class, so a given
+/// index is never both a clip~ and a wrap~ — the keys cannot collide.
+fn wrap_inner_key(wrap_index: usize) -> usize {
+    clip_inner_key(wrap_index)
 }
 
 /// Resolve the right operand of a signal binop (`*~` / `+~` / `-~` / `/~` /
@@ -784,6 +844,14 @@ fn eval_node<'ctx>(
                 }
             };
             build_fp_binop_intrinsic(module, builder, f32t, "llvm.minnum.f32", l, r, "min")
+        }
+        Signal::Floor(_, input) => {
+            // Internal unary floor (wrap~'s inner `__floor~f`): a call to the
+            // `llvm.floor.f32` intrinsic = hvcc's `floorf` (HV_SIMD_NONE). The
+            // input is memoised, so when wrap~'s `-~` already lowered it this
+            // sample, this is a cache hit (no second phasor~ advance). 0 fast-math.
+            let x = eval_node(input, module, builder, fma_fn, f32t, i32t, oscs, cache);
+            floor_f32(module, builder, f32t, x)
         }
     };
     cache.insert(sig.node_index(), val);
@@ -1139,6 +1207,28 @@ fn build_fp_binop_intrinsic<'ctx>(
     });
     builder
         .build_call(func, &[a.into(), b.into()], name)
+        .unwrap()
+        .try_as_basic_value()
+        .left()
+        .unwrap()
+        .into_float_value()
+}
+
+/// floorf via llvm.floor.f32 — matches hvcc's `__hv_floor_f` → `hv_floor_f` →
+/// `floorf` (HV_SIMD_NONE). Declared lazily, exactly like `llvm.fabs.f32`, so a
+/// module with no wrap~ declares nothing new (test-osc.pd IR byte-identical).
+fn floor_f32<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    v: FloatValue<'ctx>,
+) -> FloatValue<'ctx> {
+    let floor_fn = module.get_function("llvm.floor.f32").unwrap_or_else(|| {
+        let ty = f32t.fn_type(&[f32t.into()], false);
+        module.add_function("llvm.floor.f32", ty, None)
+    });
+    builder
+        .build_call(floor_fn, &[v.into()], "floor")
         .unwrap()
         .try_as_basic_value()
         .left()
@@ -2753,5 +2843,278 @@ mod tests {
                 );
             }
         }
+    }
+
+    // ---------------- cycle 18: wrap~ composite x - floor(x) (D42) ----------------
+
+    /// hvcc's `tests/pd/signal/test-wrap.pd`, byte-for-byte (the evidence runs
+    /// the upstream FILE itself; this copy pins the unit tests to the same text).
+    const TEST_WRAP_PD: &str = "#N canvas 212 173 266 196 10;\n\
+        #X obj 13 81 dac~;\n\
+        #X obj 13 11 phasor~ 1;\n\
+        #X obj 13 57 wrap~;\n\
+        #X obj 13 33 *~ 2.5;\n\
+        #X connect 1 0 3 0;\n\
+        #X connect 2 0 0 0;\n\
+        #X connect 2 0 0 1;\n\
+        #X connect 3 0 2 0;\n";
+
+    /// Negative input: `phasor~ 300 → *~ -3.5 → wrap~ → dac~`.
+    const TEST_WRAP_NEG_PD: &str = "#N canvas 0 0 300 200 10;\n\
+        #X obj 23 21 phasor~ 300;\n\
+        #X obj 23 41 *~ -3.5;\n\
+        #X obj 23 61 wrap~;\n\
+        #X obj 23 81 dac~;\n\
+        #X connect 0 0 1 0;\n\
+        #X connect 1 0 2 0;\n\
+        #X connect 2 0 3 0;\n\
+        #X connect 2 0 3 1;\n";
+
+    /// `osc~ 440 → wrap~ → dac~` (the cosine crosses 0 both ways).
+    const TEST_WRAP_OSC_PD: &str = "#N canvas 0 0 300 200 10;\n\
+        #X obj 23 21 osc~ 440;\n\
+        #X obj 23 61 wrap~;\n\
+        #X obj 23 81 dac~;\n\
+        #X connect 0 0 1 0;\n\
+        #X connect 1 0 2 0;\n\
+        #X connect 1 0 2 1;\n";
+
+    /// `sig~ <k> → wrap~<args> → dac~` (both inlets).
+    fn sig_wrap_pd(k: &str, wrap_args: &str) -> String {
+        format!(
+            "#N canvas 0 0 300 200 10;\n\
+             #X obj 23 21 sig~ {};\n\
+             #X obj 23 61 wrap~{};\n\
+             #X obj 23 81 dac~;\n\
+             #X connect 0 0 1 0;\n\
+             #X connect 1 0 2 0;\n\
+             #X connect 1 0 2 1;\n",
+            k, wrap_args
+        )
+    }
+
+    /// The internal `Floor` lowers to a call to `llvm.floor.f32` (hvcc `floorf`),
+    /// NOT an `fptosi`/`sitofp` round-trip; wrap~ = that floor + ONE `fsub` whose
+    /// minuend is the SAME input value the floor consumed.
+    #[test]
+    fn wrap_emits_floor_intrinsic_and_fsub() {
+        let ctx = Context::create();
+        let m = build_from_text(&ctx, "w", &sig_wrap_pd("-1.25", ""));
+        assert!(m.verify().is_ok(), "{:?}", m.verify().err());
+        let ir = m.print_to_string().to_string();
+        assert!(
+            ir.contains("declare float @llvm.floor.f32(float)"),
+            "llvm.floor.f32 must be declared:\n{}",
+            ir
+        );
+        assert!(
+            ir.contains("%floor = call float @llvm.floor.f32(float -1.250000e+00)"),
+            "{}",
+            ir
+        );
+        assert!(
+            ir.contains("%sub = fsub float -1.250000e+00, %floor"),
+            "wrap~ must be x - floor(x):\n{}",
+            ir
+        );
+        for bad in ["fptosi", "sitofp", "fptoui", "uitofp"] {
+            assert!(
+                !ir.contains(bad),
+                "floor must not round-trip via `{}`:\n{}",
+                bad,
+                ir
+            );
+        }
+        assert_eq!(
+            ir.matches("call float @llvm.floor.f32").count(),
+            1,
+            "{}",
+            ir
+        );
+        assert_eq!(ir.matches("= fsub float").count(), 1, "{}", ir);
+        // hvcc's verbatim test-wrap.pd: floor(%mul) and %mul - %floor.
+        let tw = build_from_text(&ctx, "tw", TEST_WRAP_PD)
+            .print_to_string()
+            .to_string();
+        assert!(
+            tw.contains("%floor = call float @llvm.floor.f32(float %mul)"),
+            "{}",
+            tw
+        );
+        assert!(tw.contains("%sub = fsub float %mul, %floor"), "{}", tw);
+        // The only fptosi is phasor~'s init-time `inc`, not part of the floor.
+        assert_eq!(tw.matches("fptosi").count(), 1, "{}", tw);
+        assert!(!tw.contains("sitofp"), "{}", tw);
+    }
+
+    /// The wrap~ input is evaluated ONCE per sample: a phasor~ feeding
+    /// `*~ → wrap~` advances its phase once (one `ph_next`, one `*~` fmul), and
+    /// the JIT output equals hvcc's formula `y - floorf(y)`, `y = ramp*k`,
+    /// BIT-EXACTLY — a double advance would desynchronise the ramp.
+    #[test]
+    fn wrap_evaluates_input_once_and_matches_hvcc_formula() {
+        let ctx = Context::create();
+        for (pd, freq, k) in [
+            (TEST_WRAP_PD, 1.0_f64, 2.5_f32),
+            (TEST_WRAP_NEG_PD, 300.0, -3.5),
+        ] {
+            let m = build_from_text(&ctx, "wj", pd);
+            let ir = m.print_to_string().to_string();
+            assert_eq!(ir.matches("%ph_next = add").count(), 1, "{}", ir);
+            assert_eq!(ir.matches("store i32 %ph_next").count(), 1, "{}", ir);
+            assert_eq!(ir.matches("= fmul float %ph_out").count(), 1, "{}", ir);
+            let out = jit_render(&m, 256);
+            let ramp = hvcc_phasor_ref(freq, 256);
+            for i in 0..256 {
+                let y = ramp[i] * k;
+                let want = y - y.floor();
+                assert_eq!(
+                    out[i].to_bits(),
+                    want.to_bits(),
+                    "{} Hz L sample {}",
+                    freq,
+                    i
+                );
+                assert_eq!(out[256 + i].to_bits(), want.to_bits(), "R sample {}", i);
+            }
+        }
+        // osc~ feeding wrap~ directly: one oscillator advance per sample.
+        let osc = build_from_text(&ctx, "wo", TEST_WRAP_OSC_PD)
+            .print_to_string()
+            .to_string();
+        let plain = build_from_text(&ctx, "wo", &TEST_WRAP_OSC_PD.replace("wrap~", "*~ 1"))
+            .print_to_string()
+            .to_string();
+        let advances = |s: &str| s.matches("store i32").count();
+        assert_eq!(advances(&osc), advances(&plain), "{}", osc);
+    }
+
+    /// JIT bit-exact vs `x - x.floor()` on negative, integer-boundary, tiny and
+    /// large inputs (where an fptosi round-trip would be wrong or overflow).
+    #[test]
+    fn wrap_jit_bit_exact_on_boundaries() {
+        for k in [
+            2.0_f32,
+            -1.25,
+            0.0,
+            -0.0,
+            -3.0,
+            0.75,
+            -0.5,
+            0.999_999_9,
+            -1.0e-8,
+            1.0e-8,
+            8_388_607.5,
+            -8_388_607.5,
+            3.0e9,
+            -3.0e9,
+        ] {
+            let ctx = Context::create();
+            let m = build_from_text(&ctx, "wb", &sig_wrap_pd(&format!("{:e}", k), ""));
+            let out = jit_render(&m, 8);
+            let want = k - k.floor();
+            for (i, v) in out.iter().enumerate() {
+                assert_eq!(
+                    v.to_bits(),
+                    want.to_bits(),
+                    "sig~ {} -> wrap~ sample {} = {}",
+                    k,
+                    i,
+                    v
+                );
+            }
+        }
+        // The task's named DC cases: 2 -> 0, -1.25 -> 0.75.
+        let ctx = Context::create();
+        assert_eq!(
+            jit_render(&build_from_text(&ctx, "w2", &sig_wrap_pd("2", "")), 4)[0],
+            0.0
+        );
+        let ctx = Context::create();
+        assert_eq!(
+            jit_render(&build_from_text(&ctx, "w3", &sig_wrap_pd("-1.25", "")), 4)[0],
+            0.75
+        );
+    }
+
+    /// Out-of-scope wrap~ input is an honest hard error (C6): hvcc's wrap~.pd
+    /// has a single `inlet~`, so any edge into inlet >= 1 is refused. Creation
+    /// args, by contrast, are IGNORED exactly as hvcc ignores them (measured in
+    /// the cycle-18 evidence): `wrap~ 5` emits the same IR as `wrap~`.
+    #[test]
+    fn wrap_out_of_scope_is_error_and_args_ignored() {
+        let ctx = Context::create();
+        let in1 = "#N canvas 0 0 300 200 10;\n\
+                   #X obj 23 21 osc~ 440;\n\
+                   #X obj 23 51 wrap~;\n\
+                   #X obj 23 81 dac~;\n\
+                   #X obj 120 21 sig~ 0.1;\n\
+                   #X connect 0 0 1 0;\n\
+                   #X connect 3 0 1 1;\n\
+                   #X connect 1 0 2 0;\n\
+                   #X connect 1 0 2 1;\n";
+        let patch = pdparse::parse_patch(in1).expect("parses");
+        let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
+        assert!(err.contains("wrap~") && err.contains("inlet 1"), "{}", err);
+        // No input at all is an error too (no silent zero).
+        let none = "#N canvas 0 0 300 200 10;\n\
+                    #X obj 23 51 wrap~;\n\
+                    #X obj 23 81 dac~;\n\
+                    #X connect 0 0 1 0;\n\
+                    #X connect 0 0 1 1;\n";
+        let patch = pdparse::parse_patch(none).expect("parses");
+        assert!(build_module_from_graph(&ctx, "m", &patch).is_err());
+        // Args ignored (hvcc parity): identical IR.
+        let plain = build_from_text(&ctx, "a", &sig_wrap_pd("-1.25", ""))
+            .print_to_string()
+            .to_string();
+        for args in [" 5", " 3 7", " foo"] {
+            let with = build_from_text(&ctx, "a", &sig_wrap_pd("-1.25", args))
+                .print_to_string()
+                .to_string();
+            assert_eq!(plain, with, "wrap~{} must lower like wrap~", args);
+        }
+    }
+
+    /// C2 + minimal surface: wrap~ IR carries ZERO fast-math flags and declares
+    /// nothing beyond llvm.fma (always declared by the pass) and llvm.floor.
+    #[test]
+    fn wrap_has_no_fast_math() {
+        let ctx = Context::create();
+        let sig = sig_wrap_pd("-1.25", "");
+        for pd in [
+            TEST_WRAP_PD,
+            TEST_WRAP_NEG_PD,
+            TEST_WRAP_OSC_PD,
+            sig.as_str(),
+        ] {
+            let m = build_from_text(&ctx, "c2w", pd);
+            assert!(m.verify().is_ok(), "{:?}", m.verify().err());
+            let ir = m.print_to_string().to_string();
+            for flag in [
+                " fast ", "reassoc", "contract", "afn", "nnan", "ninf", "nsz", "arcp",
+            ] {
+                assert!(
+                    !ir.contains(flag),
+                    "C2 violation: `{}` in wrap~ IR:\n{}",
+                    flag,
+                    ir
+                );
+            }
+            for decl in ir.lines().filter(|l| l.starts_with("declare")) {
+                assert!(
+                    decl.contains("@llvm.fma.f32")
+                        || decl.contains("@llvm.fabs.f32")
+                        || decl.contains("@llvm.floor.f32"),
+                    "unexpected declaration: {}",
+                    decl
+                );
+            }
+        }
+        // test-osc.pd declares NO floor (lazy declaration keeps it byte-identical).
+        let osc = build_from_text(&ctx, "m", TEST_OSC_PD)
+            .print_to_string()
+            .to_string();
+        assert!(!osc.contains("llvm.floor"), "{}", osc);
     }
 }
