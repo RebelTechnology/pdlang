@@ -390,7 +390,8 @@ Ship the runtime as **bitcode**, LTO it with the patch. Gate everything on an
   family** (`expr`, `expr~`, `fexpr~`), which is pulled out to its own Phase 5
   (operator, D26) — it is a mini-language compiler, not an object port, so it does
   not belong in the breadth sweep. The native Pd **parser** (G3's parser half, for
-  the *patch* grammar) lands here — Slice 0/1 hand-construct the graph.
+  the *patch* grammar) lands here — grammar + engine survey in
+  `docs/RESEARCH-parsers-and-grammars.md` (Part A, patch EBNF) — Slice 0/1 hand-construct the graph.
 - **Phase 4 — Harden.** Full benchmark matrix, reproducible build, docs, OwlProgram
   corpus on-device.
 - **Phase 5 — The `expr` family (own phase, D26).** `expr`/`expr~`/`fexpr~` is an
@@ -403,7 +404,8 @@ Ship the runtime as **bitcode**, LTO it with the patch. Gate everything on an
   straight to inkwell IR, same proven recipe as the osc~ slice, parity-gated by the
   SNR oracle against hvcc's `tests/test_signal_expr.py` / `test_control_expr.py`
   vectors. **First step is a RESEARCH SPIKE** (see D26) on existing Rust/LLVM
-  expression engines before any build.
+  expression engines before any build — seeded by `docs/RESEARCH-parsers-and-grammars.md`
+  (Part B expr EBNF, Part C engine survey).
 
 ## Current focus (what the next cycle's tasks serve)
 
