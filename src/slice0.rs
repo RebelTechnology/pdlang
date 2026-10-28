@@ -47,6 +47,9 @@ const C5: f64 = 0.007833333333333; // tuned minimax-ish x^5 coeff
 /// 6-significant-digit constant, which differs from 2π in the 6th digit.
 #[allow(clippy::approx_constant)]
 const HV_LOP_TWO_PI: f64 = 6.28319;
+/// hvcc `bp~.pd` q floor (`max 0.001` → `cBinop_k_onMessage(.., HV_BINOP_MAX,
+/// 0.001f, ..)`), cycle 22.
+const HV_BP_Q_MIN: f32 = 0.001;
 
 /// hvcc `noise~` (cycle 21, D45) constants, VERIFIED against hvcc's sources and
 /// its generated C for verbatim `tests/pd/signal/test-noise.pd`:
@@ -336,6 +339,26 @@ enum FilterKind {
     Lop,
     /// `hip~ <f>` (cycle 20): `RZero(RPole(x)) * g`, `b = -c`, `g = (c + 1) * 0.5`.
     Hip,
+    /// `bp~ <fc> <q>` (cycle 22, D46): `Biquad(x)` = hvcc `__biquad_k~f` with the
+    /// folded loadbang coefficients b0, a1, a2 (b1 = b2 = 0). State and
+    /// coefficients live in `FilterInstance::bq`.
+    Bp,
+}
+
+/// The per-`bp~` biquad (cycle 22, D46): hvcc `SignalBiquad_k` HV_SIMD_NONE —
+/// four zero-initialised f32 state slots (`sBiquad_k_init`: xm1 = xm2 = ym1 =
+/// ym2 = 0) and the five coefficients, read every sample by
+/// `y = b0*x + b1*xm1 + b2*xm2 - a1*ym1 - a2*ym2`.
+struct BiquadState<'ctx> {
+    xm1: PointerValue<'ctx>,
+    xm2: PointerValue<'ctx>,
+    ym1: PointerValue<'ctx>,
+    ym2: PointerValue<'ctx>,
+    b0: FloatValue<'ctx>,
+    b1: FloatValue<'ctx>,
+    b2: FloatValue<'ctx>,
+    a1: FloatValue<'ctx>,
+    a2: FloatValue<'ctx>,
 }
 
 /// One filter-composite instance (`lop~` cycle 19, D43; `hip~` cycle 20, D44).
@@ -357,6 +380,10 @@ struct FilterInstance<'ctx> {
     b: FloatValue<'ctx>,
     x1_ptr: Option<PointerValue<'ctx>>,
     g: Option<FloatValue<'ctx>>,
+    /// bp~ only (cycle 22): the biquad's four state slots + five coefficients.
+    /// For a bp~ slot `ym_ptr` is the same cell as `bq.ym1` and `b` is `bq.a1`
+    /// (kept so the shared table stays one shape; the Biquad eval reads `bq`).
+    bq: Option<BiquadState<'ctx>>,
 }
 
 /// A signal expression the graph walk lowers per sample: the value feeding one
@@ -488,6 +515,17 @@ enum Signal {
     /// state slot per noise~, initialised to `hv_noise_init_state(seed)` (the
     /// folded loadbang `random` chain, in effect from sample 0).
     Noise(usize, usize),
+    /// An INTERNAL control-coefficient biquad (cycle 22, D46) — `(bp~ node
+    /// index, filter slot index, input signal)`. NOT user-facing (`biquad~` in a
+    /// patch is still an unknown driver): it is the body of the hardcoded `bp~`
+    /// composite, mirroring hvcc's `bp~.pd` `inlet~ -> pd @hv_obj biquad ->
+    /// outlet~`, which `HLangBiquad.reduce` turns into `__biquad_k~f` (all five
+    /// coefficient inlets control-rate). `__hv_biquad_k_f` HV_SIMD_NONE:
+    ///   y = b0*x + b1*xm1 + b2*xm2 - a1*ym1 - a2*ym2;
+    ///   xm2 = xm1; xm1 = x; ym2 = ym1; ym1 = y;
+    /// evaluated left-to-right in f32 (plain fmul/fadd/fsub, no fma, 0
+    /// fast-math, C2). Four f32 state slots per bp~, coefficients folded at init.
+    Biquad(usize, usize, Box<Signal>),
 }
 
 impl Signal {
@@ -508,6 +546,7 @@ impl Signal {
             Signal::RZero(ni, _, _) => *ni,
             Signal::HipGain(ni, _, _) => *ni,
             Signal::Noise(ni, _) => *ni,
+            Signal::Biquad(ni, _, _) => *ni,
         }
     }
 }
@@ -909,11 +948,170 @@ fn resolve_signal(
             };
             Ok(Signal::Noise(src.index, slot))
         }
+        "bp~" => {
+            // `bp~ <fc> <q>` is hvcc's sixth COMPOSITE abstraction (cycle 22, D46).
+            // hvcc's real body (pd2hv/libs/pd/bp~.pd) + its generated C for
+            // verbatim test-bp.pd, VERIFIED (C1, evidence section 1):
+            //   @hv_arg $1 fc float 22050 ; @hv_arg $2 q float 1
+            //   signal: inlet~ -> pd @hv_obj biquad (inlet 0) -> outlet~
+            //   control (loadbang, folded): b0 -> biquad inlet 1, a1 -> inlet 4,
+            //   a2 -> inlet 5; inlets 2/3 (b1, b2) unconnected = 0.
+            // Lowered as the hardcoded expansion `Biquad(bp, slot, input)` — NO
+            // general abstraction loader, NO real control objects, NO user-facing
+            // biquad~: the loadbang chain is folded into init-time coefficients
+            // computed from the runtime sr in hvcc's f32 order (bp_coeffs_ir).
+            //
+            // Inlets 1 (fc) and 2 (q) are CONTROL inlets (runtime retune) — out
+            // of scope, so any edge into an inlet other than 0 is a hard error (C6).
+            if let Some(e) = patch
+                .edges
+                .iter()
+                .find(|e| e.dst_node == src.index && e.dst_inlet != 0)
+            {
+                return Err(format!(
+                    "bp~ (node {}) inlet {} is connected (from node {}); runtime fc/q \
+                     changes (control inlets 1, 2) are out of the signal-graph scope",
+                    src.index, e.dst_inlet, e.src_node
+                ));
+            }
+            let (fc, _q) = bp_args(src)?;
+            let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order)?;
+            // One filter slot (4 biquad cells) per bp~, first-encounter order,
+            // shared with lop~/hip~'s slot table (centralised state allocation, R13).
+            let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
+                Some(i) => i,
+                None => {
+                    lops_order.push((src.index, fc, FilterKind::Bp));
+                    lops_order.len() - 1
+                }
+            };
+            Ok(Signal::Biquad(src.index, slot, Box::new(input)))
+        }
         other => Err(format!(
-            "node {} inlet {} is driven by `{}`, expected osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~ (osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/dac~ scope)",
+            "node {} inlet {} is driven by `{}`, expected osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~ (osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/dac~ scope)",
             dst_node, dst_inlet, other
         )),
     }
+}
+
+/// `bp~`'s creation args (cycle 22): `$1` = fc (default 22050, hvcc `@hv_arg $1
+/// fc float 22050`), `$2` = q (default 1, `@hv_arg $2 q float 1`). hvcc's values
+/// are C `float`s (`cVar_init_f(.., 440.0f)`), so both round through f32. A
+/// non-numeric arg is an honest hard error (C6). Extra args are ignored, as
+/// hvcc's abstraction declares only `$1`/`$2`.
+fn bp_args(node: &pdparse::Node) -> Result<(f32, f32), String> {
+    let arg = |i: usize, name: &str, default: f32| -> Result<f32, String> {
+        match node.args.get(i) {
+            None => Ok(default),
+            Some(a) => a
+                .as_num()
+                .map(|v| v as f32)
+                .ok_or_else(|| format!("bp~ (node {}) {} arg is not a number", node.index, name)),
+        }
+    };
+    Ok((arg(0, "fc", 22050.0)?, arg(1, "q", 1.0)?))
+}
+
+/// hvcc's `bp~` loadbang control chain, emitted at init in hvcc's f32 order from
+/// the RUNTIME sample rate (cycle 22, D46). Transcribed from hvcc's generated C
+/// for verbatim test-bp.pd (evidence section 1); every op is a C `float`
+/// control binop/unop (`HvControlBinop.c` `cBinop_perform_op`,
+/// `HvControlUnop.c`, `HvUtils.h`):
+///   qq    = fmaxf(q, 0.001f)                    f $2 -> max 0.001
+///   fcx   = fc * 6.28319f                       f $1 -> * 6.28319
+///   omega = (sr_f != 0) ? fcx / sr_f : 0        `/` (right = samplerate~)
+///   c2    = cosf(omega) * 2.0f                  cos -> * 2 (coef1 right inlet)
+///   onemr = fminf(omega / qq, 1.0f)             `/` (qq >= 0.001f, never 0) -> min 1
+///   r     = (onemr * -1.0f) + 1.0f              * -1 -> + 1
+///   a2    = ((r > 0 ? powf(r, 2) : 0) * -1) * -1   pow 2 -> * -1 -> * -1 -> inlet 5
+///   a1    = (r * c2) * -1.0f                    * (coef1) -> * -1 -> inlet 4
+///   b0    = (onemr * 2.0f) * (onemr + r*omega)  gain chain -> inlet 1
+/// `cosf` is `llvm.cos.f32` (a libm `cosf` call; native = the same glibc cosf
+/// hvcc's C calls). `powf(r, 2.0f)` is emitted as the f32 product `r * r`:
+/// MEASURED bit-equal to this host's glibc `powf(r, 2.0f)` for EVERY positive
+/// float r <= 1 (exhaustive, 1065353216 values, evidence section 2), and r is
+/// always in [0, 1] here; the hvcc `f > 0 ? .. : 0` guard is kept as a select.
+/// The `/ qq` divide-by-zero guard is omitted: qq >= 0.001f by construction.
+/// Returns `(b0, a1, a2)`; b1 = b2 = 0 (biquad inlets 2/3 unconnected).
+#[allow(clippy::too_many_arguments)]
+fn bp_coeffs_ir<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    sr_f: FloatValue<'ctx>,
+    sr_nz: inkwell::values::IntValue<'ctx>,
+    fc: f32,
+    q: f32,
+    i: usize,
+) -> (FloatValue<'ctx>, FloatValue<'ctx>, FloatValue<'ctx>) {
+    let zero = f32t.const_float(0.0);
+    let one = f32t.const_float(1.0);
+    let two = f32t.const_float(2.0);
+    let neg1 = f32t.const_float(-1.0);
+    let n = |s: &str| format!("bp{}_{}", i, s);
+    let qq = build_fp_binop_intrinsic(
+        module,
+        builder,
+        f32t,
+        "llvm.maxnum.f32",
+        f32t.const_float(q as f64),
+        f32t.const_float(HV_BP_Q_MIN as f64),
+        &n("qq"),
+    );
+    let fcx = builder
+        .build_float_mul(
+            f32t.const_float(fc as f64),
+            f32t.const_float(HV_LOP_TWO_PI),
+            &n("fcx"),
+        )
+        .unwrap();
+    let wdiv = builder.build_float_div(fcx, sr_f, &n("wdiv")).unwrap();
+    let omega = builder
+        .build_select(sr_nz, wdiv, zero, &n("w"))
+        .unwrap()
+        .into_float_value();
+    let cos_fn = module.get_function("llvm.cos.f32").unwrap_or_else(|| {
+        let ty = f32t.fn_type(&[f32t.into()], false);
+        module.add_function("llvm.cos.f32", ty, None)
+    });
+    let c = builder
+        .build_call(cos_fn, &[omega.into()], &n("cos"))
+        .unwrap()
+        .try_as_basic_value()
+        .left()
+        .unwrap()
+        .into_float_value();
+    let c2 = builder.build_float_mul(c, two, &n("c2")).unwrap();
+    let odiv = builder.build_float_div(omega, qq, &n("odiv")).unwrap();
+    let onemr = build_fp_binop_intrinsic(
+        module,
+        builder,
+        f32t,
+        "llvm.minnum.f32",
+        odiv,
+        one,
+        &n("onemr"),
+    );
+    let rneg = builder.build_float_mul(onemr, neg1, &n("rneg")).unwrap();
+    let r = builder.build_float_add(rneg, one, &n("r")).unwrap();
+    // pow 2 (guarded exactly like hvcc's HV_BINOP_POW: f > 0 ? powf(f, k) : 0).
+    let rsq = builder.build_float_mul(r, r, &n("rsq")).unwrap();
+    let rpos = builder
+        .build_float_compare(inkwell::FloatPredicate::OGT, r, zero, &n("rpos"))
+        .unwrap();
+    let pw = builder
+        .build_select(rpos, rsq, zero, &n("pow"))
+        .unwrap()
+        .into_float_value();
+    let coef2 = builder.build_float_mul(pw, neg1, &n("coef2")).unwrap();
+    let a2 = builder.build_float_mul(coef2, neg1, &n("a2")).unwrap();
+    let coef1 = builder.build_float_mul(r, c2, &n("coef1")).unwrap();
+    let a1 = builder.build_float_mul(coef1, neg1, &n("a1")).unwrap();
+    let rw = builder.build_float_mul(r, omega, &n("rw")).unwrap();
+    let s = builder.build_float_add(onemr, rw, &n("s")).unwrap();
+    let g2 = builder.build_float_mul(onemr, two, &n("g2")).unwrap();
+    let b0 = builder.build_float_mul(g2, s, &n("b0")).unwrap();
+    (b0, a1, a2)
 }
 
 /// Memo keys for the two INNER nodes of a `hip~` composite expansion (cycle 20):
@@ -1170,6 +1368,7 @@ fn eval_node<'ctx>(
             let p = match l.kind {
                 FilterKind::Lop => "lop",
                 FilterKind::Hip => "hip",
+                FilterKind::Bp => unreachable!("bp~ slots are lowered by Signal::Biquad"),
             };
             let g = match l.k {
                 Some(k) => builder.build_float_mul(x, k, &format!("{}_g", p)).unwrap(),
@@ -1230,6 +1429,43 @@ fn eval_node<'ctx>(
             builder
                 .build_float_mul(f, f32t.const_float(HV_NOISE_OUT_SCALE as f64), "noise_out")
                 .unwrap()
+        }
+        Signal::Biquad(_, slot, input) => {
+            // bp~ = hvcc `__hv_biquad_k_f` HV_SIMD_NONE, C left-to-right:
+            //   y = ((((b0*x + b1*xm1) + b2*xm2) - a1*ym1) - a2*ym2)
+            //   xm2 = xm1; xm1 = x; ym2 = ym1; ym1 = y;
+            // Five plain fmul, two fadd, two fsub — NO fma contraction, NO
+            // fast-math flags (C2; hvcc's C is -O2 ISO => -ffp-contract=off).
+            // Exactly four loads + four stores of this bp~'s cells per sample;
+            // the node is memoised by the bp~ index, so a fanned bp~ updates once.
+            let x = eval_node(
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, cache,
+            );
+            let q = lops[*slot]
+                .bq
+                .as_ref()
+                .expect("Biquad slot must be a bp~ slot with biquad state");
+            let ld = |p: PointerValue<'ctx>, n: &str| {
+                builder.build_load(p, n).unwrap().into_float_value()
+            };
+            let xm1 = ld(q.xm1, "bq_xm1");
+            let xm2 = ld(q.xm2, "bq_xm2");
+            let ym1 = ld(q.ym1, "bq_ym1");
+            let ym2 = ld(q.ym2, "bq_ym2");
+            let p0 = builder.build_float_mul(q.b0, x, "bq_p0").unwrap();
+            let p1 = builder.build_float_mul(q.b1, xm1, "bq_p1").unwrap();
+            let s1 = builder.build_float_add(p0, p1, "bq_s1").unwrap();
+            let p2 = builder.build_float_mul(q.b2, xm2, "bq_p2").unwrap();
+            let s2 = builder.build_float_add(s1, p2, "bq_s2").unwrap();
+            let p3 = builder.build_float_mul(q.a1, ym1, "bq_p3").unwrap();
+            let s3 = builder.build_float_sub(s2, p3, "bq_s3").unwrap();
+            let p4 = builder.build_float_mul(q.a2, ym2, "bq_p4").unwrap();
+            let y = builder.build_float_sub(s3, p4, "bq_y").unwrap();
+            builder.build_store(q.xm2, xm1).unwrap();
+            builder.build_store(q.xm1, x).unwrap();
+            builder.build_store(q.ym2, ym1).unwrap();
+            builder.build_store(q.ym1, y).unwrap();
+            y
         }
     };
     cache.insert(sig.node_index(), val);
@@ -1448,10 +1684,17 @@ pub fn build_module_from_graph_seeded<'ctx>(
                 .unwrap()
                 .into_float_value();
             (sr_f, sr_nz, Some(w))
-        } else {
+        } else if lops_order.iter().any(|(_, _, k)| *k == FilterKind::Hip) {
             let sr_f = builder.build_float_trunc(sr, f32t, "hip_srf").unwrap();
             let sr_nz = builder
                 .build_float_compare(inkwell::FloatPredicate::UNE, sr_f, zero, "hip_srnz")
+                .unwrap();
+            (sr_f, sr_nz, None)
+        } else {
+            // bp~-only module (cycle 22): same `sr_f` + `sr != 0` prefix, own names.
+            let sr_f = builder.build_float_trunc(sr, f32t, "bp_srf").unwrap();
+            let sr_nz = builder
+                .build_float_compare(inkwell::FloatPredicate::UNE, sr_f, zero, "bp_srnz")
                 .unwrap();
             (sr_f, sr_nz, None)
         };
@@ -1494,6 +1737,7 @@ pub fn build_module_from_graph_seeded<'ctx>(
                         b,
                         x1_ptr: None,
                         g: None,
+                        bq: None,
                     }
                 }
                 FilterKind::Hip => {
@@ -1569,6 +1813,49 @@ pub fn build_module_from_graph_seeded<'ctx>(
                         b,
                         x1_ptr: Some(x1_ptr),
                         g: Some(g),
+                        bq: None,
+                    }
+                }
+                FilterKind::Bp => {
+                    // hvcc's bp~ loadbang chain (bp_coeffs_ir, evidence section 1),
+                    // then four zeroed f32 cells (sBiquad_k_init), allocated here
+                    // with every other filter state (centralised, PLAN R13).
+                    let node = patch
+                        .node(lops_order[i].0)
+                        .expect("bp~ slot node exists (interned by resolve_signal)");
+                    let (fc_n, q) = bp_args(node).expect("bp~ args validated by resolve_signal");
+                    debug_assert_eq!(fc_n.to_bits(), fc.to_bits());
+                    let (b0, a1, a2) =
+                        bp_coeffs_ir(&module, &builder, f32t, sr_f, sr_nz, *fc, q, i);
+                    let cell = |s: &str| {
+                        let p = builder
+                            .build_alloca(f32t, &format!("bp{}_{}", i, s))
+                            .unwrap();
+                        builder.build_store(p, zero).unwrap();
+                        p
+                    };
+                    let xm1 = cell("xm1");
+                    let xm2 = cell("xm2");
+                    let ym1 = cell("ym1");
+                    let ym2 = cell("ym2");
+                    FilterInstance {
+                        kind: FilterKind::Bp,
+                        ym_ptr: ym1,
+                        k: None,
+                        b: a1,
+                        x1_ptr: None,
+                        g: None,
+                        bq: Some(BiquadState {
+                            xm1,
+                            xm2,
+                            ym1,
+                            ym2,
+                            b0,
+                            b1: zero,
+                            b2: zero,
+                            a1,
+                            a2,
+                        }),
                     }
                 }
             })
@@ -4817,6 +5104,362 @@ mod tests {
         ] {
             let ir = build_from_text(&ctx, "a", pd).print_to_string().to_string();
             assert!(!ir.contains("noise"), "{}", ir);
+        }
+    }
+
+    // ---- cycle 22 (D46): bp~ <fc> <q> over an internal biquad (__biquad_k~f) ----
+
+    /// hvcc's bp~ loadbang chain compiled VERBATIM in C (`hv_bp_ref.c`, gcc -O2,
+    /// glibc cosf/powf, values through `volatile` so nothing is constant-folded;
+    /// cycle-22 evidence section 2): `(fc, q, sr, b0, a1, a2)` as raw f32 bits.
+    /// Independent of the Rust/IR code under test. Includes min-1 clipping rows
+    /// (22050/1, 20000/0.5), q <= 0 (-> max 0.001) and non-48k rates. The SAME
+    /// table compiled for wasm32-wasi (wasi-libc cosf) printed identical bits.
+    const HVCC_C_BP_TABLE: [(f32, f32, f32, u32, u32, u32); 14] = [
+        (440.0, 10.0, 48000.0, 0x3a3e4fd7, 0xbffe1a7e, 0x3f7d0f41),
+        (440.0, 10.0, 44100.0, 0x3a615b1f, 0xbffde53c, 0x3f7ccce5),
+        (1000.0, 2.0, 48000.0, 0x3cc95d63, 0xbfed32b3, 0x3f5f9616),
+        (500.0, 5.0, 48000.0, 0x3b054884, 0xbffc1ba8, 0x3f795781),
+        (22050.0, 1.0, 48000.0, 0x40000000, 0x00000000, 0x00000000),
+        (440.0, 1.0, 48000.0, 0x3c53241e, 0xbff0dafb, 0x3f635c31),
+        (300.0, 3.0, 48000.0, 0x3ab1e831, 0xbffc7445, 0x3f795781),
+        (20000.0, 0.5, 48000.0, 0x40000000, 0x00000000, 0x00000000),
+        (441.0, 10.0, 48000.0, 0x3a3f2cf8, 0xbffe1925, 0x3f7d0d8b),
+        (100.0, 0.0, 48000.0, 0x40000000, 0x80000000, 0x00000000),
+        (100.0, -3.0, 48000.0, 0x40000000, 0x80000000, 0x00000000),
+        (5000.0, 0.7, 96000.0, 0x3f199c85, 0xbf8115ef, 0x3e912e63),
+        (1.0, 100.0, 48000.0, 0x2fbe4849, 0xbfffffea, 0x3f7fffd4),
+        (12345.678, 3.3, 32000.0, 0x400190be, 0x3eccc978, 0x3d904aa5),
+    ];
+
+    /// JIT the REAL init emission (`bp_coeffs_ir`, the same helper
+    /// `build_module_from_graph` calls) for one (fc, q) with sr a runtime
+    /// argument, and return (b0, a1, a2).
+    fn jit_bp_coeffs(fc: f32, q: f32, sr: f64) -> (f32, f32, f32) {
+        use inkwell::targets::{InitializationConfig, Target};
+        use inkwell::OptimizationLevel;
+        Target::initialize_native(&InitializationConfig::default()).expect("native target");
+        let ctx = Context::create();
+        let m = ctx.create_module("bpc");
+        let b = ctx.create_builder();
+        let f32t = ctx.f32_type();
+        let f64t = ctx.f64_type();
+        let pt = f32t.ptr_type(AddressSpace::default());
+        let fnt = ctx.void_type().fn_type(&[f64t.into(), pt.into()], false);
+        let f = m.add_function("bp_coeffs", fnt, Some(Linkage::External));
+        b.position_at_end(ctx.append_basic_block(f, "entry"));
+        let sr_v = f.get_nth_param(0).unwrap().into_float_value();
+        let out = f.get_nth_param(1).unwrap().into_pointer_value();
+        let sr_f = b.build_float_trunc(sr_v, f32t, "srf").unwrap();
+        let sr_nz = b
+            .build_float_compare(
+                inkwell::FloatPredicate::UNE,
+                sr_f,
+                f32t.const_float(0.0),
+                "nz",
+            )
+            .unwrap();
+        let (b0, a1, a2) = bp_coeffs_ir(&m, &b, f32t, sr_f, sr_nz, fc, q, 0);
+        let i64t = ctx.i64_type();
+        for (k, v) in [b0, a1, a2].into_iter().enumerate() {
+            store_at(&b, f32t, out, i64t.const_int(k as u64, false), v);
+        }
+        b.build_return(None).unwrap();
+        assert!(m.verify().is_ok(), "{:?}", m.verify().err());
+        let ee = m
+            .create_jit_execution_engine(OptimizationLevel::None)
+            .expect("jit engine");
+        type CoeffFn = unsafe extern "C" fn(f64, *mut f32);
+        let cf = unsafe { ee.get_function::<CoeffFn>("bp_coeffs") }.expect("bp_coeffs");
+        let mut o = [f32::NAN; 3];
+        unsafe { cf.call(sr, o.as_mut_ptr()) };
+        (o[0], o[1], o[2])
+    }
+
+    /// A straight-line Rust transcription of hvcc's bp~ chain (test reference).
+    /// The `* -1.0` are hvcc's literal `* -1` control objects, kept verbatim.
+    #[allow(clippy::approx_constant, clippy::neg_multiply)]
+    fn hvcc_bp_coeffs_ref(fc: f32, q: f32, sr: f32) -> (f32, f32, f32) {
+        let qq = q.max(0.001f32);
+        let fcx = fc * 6.28319f32;
+        let omega = if sr != 0.0 { fcx / sr } else { 0.0 };
+        let c2 = omega.cos() * 2.0f32;
+        let onemr = (omega / qq).min(1.0f32);
+        let r = (onemr * -1.0f32) + 1.0f32;
+        let pw = if r > 0.0 { r * r } else { 0.0 };
+        let a2 = (pw * -1.0f32) * -1.0f32;
+        let a1 = (r * c2) * -1.0f32;
+        let b0 = (onemr * 2.0f32) * (onemr + r * omega);
+        (b0, a1, a2)
+    }
+
+    /// FOLDED-COEFFICIENT PROOF (Do-3/Do-8): the emitted init IR (JIT, calling this
+    /// host's libm cosf) is BIT-EQUAL to hvcc's chain compiled in C, for every
+    /// table row incl. the min-1 clip rows, q <= 0 and three sample rates; the
+    /// Rust reference transcription agrees too.
+    #[test]
+    fn bp_coeffs_bit_exact_vs_hvcc_c_reference() {
+        for (fc, q, sr, b0, a1, a2) in HVCC_C_BP_TABLE {
+            let (jb0, ja1, ja2) = jit_bp_coeffs(fc, q, sr as f64);
+            assert_eq!(
+                (jb0.to_bits(), ja1.to_bits(), ja2.to_bits()),
+                (b0, a1, a2),
+                "IR fc={} q={} sr={}",
+                fc,
+                q,
+                sr
+            );
+            let (rb0, ra1, ra2) = hvcc_bp_coeffs_ref(fc, q, sr);
+            assert_eq!(
+                (rb0.to_bits(), ra1.to_bits(), ra2.to_bits()),
+                (b0, a1, a2),
+                "ref fc={} q={} sr={}",
+                fc,
+                q,
+                sr
+            );
+        }
+    }
+
+    /// hvcc `__hv_biquad_k_f` HV_SIMD_NONE recurrence, C left-to-right, f32.
+    fn hvcc_biquad_ref(c: (f32, f32, f32), input: &[f32]) -> Vec<f32> {
+        let (b0, a1, a2) = c;
+        let (b1, b2) = (0.0f32, 0.0f32);
+        let (mut xm1, mut xm2, mut ym1, mut ym2) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
+        input
+            .iter()
+            .map(|&x| {
+                let y = b0 * x + b1 * xm1 + b2 * xm2 - a1 * ym1 - a2 * ym2;
+                xm2 = xm1;
+                xm1 = x;
+                ym2 = ym1;
+                ym1 = y;
+                y
+            })
+            .collect()
+    }
+
+    fn table_coeffs(fc: f32, q: f32) -> (f32, f32, f32) {
+        let row = HVCC_C_BP_TABLE
+            .iter()
+            .find(|r| r.0 == fc && r.1 == q && r.2 == 48000.0)
+            .expect("row in table");
+        (
+            f32::from_bits(row.3),
+            f32::from_bits(row.4),
+            f32::from_bits(row.5),
+        )
+    }
+
+    /// `<src> -> bp~<args> -> dac~` (both inlets).
+    fn src_bp_pd(src: &str, bp_args: &str) -> String {
+        format!(
+            "#N canvas 0 0 300 200 10;\n\
+             #X obj 23 21 {};\n\
+             #X obj 23 51 bp~{};\n\
+             #X obj 23 81 dac~;\n\
+             #X connect 0 0 1 0;\n\
+             #X connect 1 0 2 0;\n\
+             #X connect 1 0 2 1;\n",
+            src, bp_args
+        )
+    }
+
+    /// JIT RECURRENCE PROOF (Do-8): `sig~ 1 -> bp~ 500 5` (step response) and
+    /// `sig~ -0.3 -> bp~ 1000 2` render BIT-EXACT vs the Rust f32 reference of
+    /// hvcc's recurrence driven by the C-table coefficients, over 7 blocks of 64
+    /// (state carried across block boundaries), on both dac~ channels.
+    #[test]
+    fn bp_jit_bit_exact_vs_hvcc_recurrence_over_blocks() {
+        for (src, x, fc, q) in [
+            ("sig~ 1", 1.0f32, 500.0f32, 5.0f32),
+            ("sig~ -0.3", -0.3, 1000.0, 2.0),
+        ] {
+            let ctx = Context::create();
+            let pd = src_bp_pd(src, &format!(" {} {}", fc, q));
+            let m = build_from_text(&ctx, "bp", &pd);
+            assert!(m.verify().is_ok(), "{:?}", m.verify().err());
+            let (bs, nblk) = (64, 7);
+            let (l, r) = split_lr(&jit_render_blocks(&m, bs, nblk), bs);
+            let want = hvcc_biquad_ref(table_coeffs(fc, q), &vec![x; bs * nblk]);
+            let bits = |v: &[f32]| v.iter().map(|f| f.to_bits()).collect::<Vec<_>>();
+            assert_eq!(bits(&l), bits(&want), "{} L", pd);
+            assert_eq!(bits(&r), bits(&want), "{} R", pd);
+            assert!(want.iter().any(|v| v.abs() > 1e-3), "non-silent");
+        }
+    }
+
+    /// CYCLE 22 CAPABILITY: bp~ lowers to four zero-initialised f32 cells, the
+    /// init chain (cos via llvm.cos.f32, min/max intrinsics), and per sample
+    /// exactly four loads + four stores of its cells, five fmul, two fadd, two
+    /// fsub in hvcc's order — no fma on the biquad path, no fast-math.
+    #[test]
+    fn bp_emits_four_cells_and_hvcc_order() {
+        let ctx = Context::create();
+        let ir = build_from_text(&ctx, "bp", &src_bp_pd("sig~ 1", " 500 5"))
+            .print_to_string()
+            .to_string();
+        for c in ["xm1", "xm2", "ym1", "ym2"] {
+            assert!(ir.contains(&format!("%bp0_{} = alloca float", c)), "{}", ir);
+            assert!(
+                ir.contains(&format!("store float 0.000000e+00, float* %bp0_{}", c)),
+                "{}",
+                ir
+            );
+            assert_eq!(
+                ir.matches(&format!("load float, float* %bp0_{}", c))
+                    .count(),
+                1,
+                "{}",
+                ir
+            );
+        }
+        assert!(
+            ir.contains("call float @llvm.cos.f32(float %bp0_w)"),
+            "{}",
+            ir
+        );
+        assert!(
+            ir.contains("%bp0_qq = call float @llvm.maxnum.f32"),
+            "{}",
+            ir
+        );
+        assert!(
+            ir.contains("%bp0_onemr = call float @llvm.minnum.f32"),
+            "{}",
+            ir
+        );
+        let order = [
+            "%bq_p0 = fmul float %bp0_b0,",
+            "%bq_p1 = fmul float 0.000000e+00, %bq_xm1",
+            "%bq_s1 = fadd float %bq_p0, %bq_p1",
+            "%bq_p2 = fmul float 0.000000e+00, %bq_xm2",
+            "%bq_s2 = fadd float %bq_s1, %bq_p2",
+            "%bq_p3 = fmul float %bp0_a1, %bq_ym1",
+            "%bq_s3 = fsub float %bq_s2, %bq_p3",
+            "%bq_p4 = fmul float %bp0_a2, %bq_ym2",
+            "%bq_y = fsub float %bq_s3, %bq_p4",
+            "store float %bq_xm1, float* %bp0_xm2",
+            "store float 1.000000e+00, float* %bp0_xm1",
+            "store float %bq_ym1, float* %bp0_ym2",
+            "store float %bq_y, float* %bp0_ym1",
+        ];
+        let mut at = 0;
+        for needle in order {
+            let pos = ir[at..]
+                .find(needle)
+                .unwrap_or_else(|| panic!("missing/out of order `{}`:\n{}", needle, ir));
+            at += pos + needle.len();
+        }
+        assert!(!ir.contains("call float @llvm.fma"), "{}", ir);
+        for flag in [
+            "fast", "reassoc", "contract", "afn", "nnan", "ninf", "nsz", "arcp",
+        ] {
+            assert!(!ir.contains(flag), "C2: `{}` in {}", flag, ir);
+        }
+    }
+
+    /// Two bp~ get two DISTINCT 4-cell states and coefficient sets, and each
+    /// channel renders bit-exact vs its own reference (no shared state).
+    #[test]
+    fn two_bps_get_two_distinct_states() {
+        let pd = "#N canvas 0 0 400 300 10;\n\
+                  #X obj 23 21 sig~ 1;\n\
+                  #X obj 23 51 bp~ 500 5;\n\
+                  #X obj 123 51 bp~ 1000 2;\n\
+                  #X obj 23 141 dac~;\n\
+                  #X connect 0 0 1 0;\n\
+                  #X connect 0 0 2 0;\n\
+                  #X connect 1 0 3 0;\n\
+                  #X connect 2 0 3 1;\n";
+        let ctx = Context::create();
+        let m = build_from_text(&ctx, "bp2", pd);
+        let ir = m.print_to_string().to_string();
+        for i in 0..2 {
+            for c in ["xm1", "xm2", "ym1", "ym2", "b0", "a1", "a2"] {
+                assert!(ir.contains(&format!("%bp{}_{} =", i, c)), "{}", ir);
+            }
+        }
+        let bs = 48;
+        let (l, r) = split_lr(&jit_render_blocks(&m, bs, 3), bs);
+        let x = vec![1.0f32; bs * 3];
+        assert_eq!(l, hvcc_biquad_ref(table_coeffs(500.0, 5.0), &x));
+        assert_eq!(r, hvcc_biquad_ref(table_coeffs(1000.0, 2.0), &x));
+        assert_ne!(l, r);
+    }
+
+    /// Defaults (Do-4): `bp~` == `bp~ 22050 1`, `bp~ 800` == `bp~ 800 1` (IR-identical).
+    #[test]
+    fn bp_defaults_follow_hv_arg() {
+        let ctx = Context::create();
+        let ir = |a: &str| {
+            build_from_text(&ctx, "d", &src_bp_pd("osc~ 440", a))
+                .print_to_string()
+                .to_string()
+        };
+        assert_eq!(ir(""), ir(" 22050 1"));
+        assert_eq!(ir(" 800"), ir(" 800 1"));
+        assert_ne!(ir(" 800"), ir(" 800 2"));
+    }
+
+    /// Out of scope -> honest hard errors (Do-5): an edge into bp~ inlet 1 (fc)
+    /// or inlet 2 (q); a non-numeric fc or q arg. `biquad~` stays unknown.
+    #[test]
+    fn bp_out_of_scope_is_error() {
+        let ctx = Context::create();
+        for inlet in [1, 2] {
+            let pd = format!(
+                "#N canvas 0 0 300 200 10;\n\
+                 #X obj 23 21 osc~ 440;\n\
+                 #X obj 23 51 bp~ 440 10;\n\
+                 #X obj 23 81 dac~;\n\
+                 #X obj 120 21 sig~ 1000;\n\
+                 #X connect 0 0 1 0;\n\
+                 #X connect 3 0 1 {};\n\
+                 #X connect 1 0 2 0;\n\
+                 #X connect 1 0 2 1;\n",
+                inlet
+            );
+            let patch = pdparse::parse_patch(&pd).expect("parses");
+            let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
+            assert!(
+                err.contains("bp~") && err.contains(&format!("inlet {}", inlet)),
+                "{}",
+                err
+            );
+        }
+        for (args, which) in [(" foo 10", "fc"), (" 440 bar", "q")] {
+            let patch = pdparse::parse_patch(&src_bp_pd("osc~ 440", args)).expect("parses");
+            let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
+            assert!(
+                err.contains("bp~") && err.contains(which) && err.contains("not a number"),
+                "{}",
+                err
+            );
+        }
+        let patch = pdparse::parse_patch(&src_bp_pd("osc~ 440", " 1 2").replace("bp~", "biquad~"))
+            .expect("parses");
+        let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
+        assert!(err.contains("biquad~"), "{}", err);
+    }
+
+    /// The bp~ change leaves every bp-free anchor free of biquad code.
+    #[test]
+    fn bp_anchors_untouched() {
+        let ctx = Context::create();
+        for pd in [
+            TEST_OSC_PD,
+            TEST_LOP_OSC_PD,
+            TEST_LOP_STEP_PD,
+            TEST_HIP_OSC_PD,
+            TEST_HIP_STEP_PD,
+        ] {
+            let ir = build_from_text(&ctx, "a", pd).print_to_string().to_string();
+            assert!(
+                !ir.contains("bp") && !ir.contains("bq_") && !ir.contains("llvm.cos"),
+                "{}",
+                ir
+            );
         }
     }
 }
