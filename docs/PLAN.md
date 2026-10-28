@@ -4,30 +4,33 @@
 > change** as we learn. Revised by the judge each cycle. Version it in the
 > heading.
 
-**Plan version:** 32 (judge, post-cycle-30)
-**Current phase:** **Phase 3 — breadth RESUMES cycle 31.** Toolchain modernisation (B6, D55) is COMPLETE: cycle 29 (container + LLVM 23) and
-cycle 30 (emcc in the container, CI wasm leg on the D54 emcc oracle, wasm fma back to libc `fmaf`) both ACCEPTED; master `a644ed1`; milestone
-**M2** cut (`progress/RELEASES.md`). 26 signal objects cluster; 7 hvcc VERBATIM `tests/pd/signal` patches pass.
+**Plan version:** 33 (judge, post-cycle-31)
+**Current phase:** **Phase 3 — breadth.** Cycle 31 ACCEPTED (master `19ab6bf`): `biquad~`, `cpole~`, `czero~`, `czero_rev~` lowered (render + ctx,
+three targets) → **30 signal objects** cluster; 7 hvcc VERBATIM `tests/pd/signal` patches pass. hvcc's `delwrite~`/`delread~` are now MODELLED
+sample-exactly (`harness/delay_model.py`, `docs/DESIGN-delay.md`): the four `__delay` timers form a STATIC schedule, so fixed delays need a ring
+buffer + init-time float32 sizing, not a runtime scheduler (R25 de-risked).
 The native Pd patch parser (`src/src/pdparse.rs`) drives ONE graph-walking lowering pass (`slice0::build_graph_module`) with TWO state ABIs:
 the whole-render `pdlang_render` (the oracle path) and the host-owned `pdlang_ctx_size` / `pdlang_init` / `pdlang_process` (`docs/STATE-ABI.md`).
-**Toolchain (judge-reproduced cycle 30):** pinned container `ci/Dockerfile`, image `pdlang-ci:c30` = `sha256:de3392f0…cfb1` (ubuntu:24.04 by
-digest; LLVM 23.1.4 + `inkwell =0.11.0` `llvm23-1`, Rust 1.99.1, wasi-sdk 34.0, wasmtime 50.0.0, ARM GNU 15.2.1-1.1, gcc 13.3.0, Python 3.12.3
-hvcc venv, **emcc 6.0.13**). `ci/run.sh` re-execs itself through `ci/container.sh`.
-**Oracles (C1, per target):** native = hvcc C built by gcc 13.3 (glibc 2.39); **wasm = hvcc C built by emcc 6.0.13, run under wasmtime 50 (D54,
-gating in CI since cycle 30)**; ARM = emit + hard-float link only (D16).
-**Judge cycle 30 re-proof (own scripts, `harness/evidence/judge-probes-cycle30/`):** 55 patches (47 anchors + j1–j8): native render+ctx 110/110
-inf dB; wasm render+ctx **110/110 inf dB, 0 differing samples vs emcc-hvcc** (and vs native hvcc); emcc-hvcc == native-hvcc bit-for-bit on all
-55; fma == hvcc on every target, 0 fast-math; ARM 110/110 link. wasi-sdk-34 `fmaf` 0 / 4,000,000 mismatches vs glibc on the judge's own set.
-**Next: cycle 31 (K=2, D61):** `w1-cfilt` (biquad~, cpole~, czero~, czero_rev~ — signal-only composites over existing internals) ‖
-`w2-delay-model` (no `src/` change: a sample-exact model + design note for hvcc's `delwrite~`/`delread~`, which are driven by control-rate
-`__delay` timers and a table; decides what pdlang needs to pass the verbatim `test-delwrite.pd`).
+**Toolchain:** pinned container `ci/Dockerfile`, image `pdlang-ci:c30` = `sha256:de3392f0…cfb1` (ubuntu:24.04 by digest; LLVM 23.1.4 +
+`inkwell =0.11.0` `llvm23-1`, Rust 1.99.1, wasi-sdk 34.0, wasmtime 50.0.0, ARM GNU 15.2.1-1.1, gcc 13.3.0, Python 3.12.3 hvcc venv, emcc 6.0.13).
+`ci/run.sh` re-execs itself through `ci/container.sh`.
+**Oracles (C1, per target):** native = hvcc C built by gcc 13.3 (glibc 2.39); wasm = hvcc C built by emcc 6.0.13 under wasmtime 50 (D54, gating
+in CI); ARM = emit + hard-float link only (D16).
+**Judge cycle 31 re-proof (own scripts, `harness/evidence/judge-probes-cycle31/`):** `ci/run.sh full` EXIT 0 (135 tests); 6 fresh probes + the
+worker's 12 → native render+ctx 36/36 inf, wasm render+ctx 36/36 inf / 0 differing vs emcc-hvcc, fma == hvcc on every target, 0 fast-math, ARM
+36/36 link; 4 mutants −21.78…1.58 dB; 47 anchors 564/564 byte-identical vs `a644ed1`; delay model 0 differing vs native AND emcc hvcc on the
+verbatim patch (3 geometries) + 3 fresh probes × 2 geometries (incl. bs 37 and the `trunc(D)==size` quirk). Bench 1.0043 / 5.0300 / 0.1997.
+**Next: cycle 32 (K=2, D63):** `w1-delay` (lower `delwrite~`/`delread~`, fixed delay, Option A ctx ABI: capacity at a compile-time max sr, additive
+`pdlang_ctx_max_sr()`; target = the verbatim `test-delwrite.pd`) ‖ `w2-sweep` (BACKLOG B12 / R14: committed `harness/sweep.py` + `ci/run.sh sweep`).
 Phase 2 stays CHARACTERIZED; IR opt / fast-math = Phase 4; DevX suite = Phase 4 (D57); `expr` family Phase 5 (D26).
-Open risks **R14** (CI gates only test-osc.pd), **R15** (target-libm transcendentals), **R19** (scratch isolation), **R23** (render-loop alloca,
-B3), **R25** (NEW: delay lines need control-rate scheduling + an sr-dependent buffer — the ctx ABI's `pdlang_ctx_size()` takes no `sr`).
-R20/R21/R22/R24 CLOSED. APPROVALS queue EMPTY. Operator request STILL OPEN (non-blocking, repeated): the loop prompt's "Build env" block in
-`loop_dispatch.py` still names `LLVM_SYS_110_PREFIX=/usr` and `~/.local/arm-toolchain/bin`; the build env is the container (`docs/TOOLCHAIN.md`).
-**Last updated:** 2026-10-28 (cycle 30 judge ruling, Plan v32)
+Open risks **R14** (CI gates only test-osc.pd — cycle 32 w2 attacks it), **R15** (target-libm transcendentals), **R19** (scratch isolation),
+**R23** (render-loop alloca, B3 — a ~11 KB delay buffer must NOT be an in-loop alloca), **R25** (de-risked; implementation cycle 32).
+APPROVALS queue EMPTY. Operator request STILL OPEN (non-blocking, repeated): the loop prompt's "Build env" block in `loop_dispatch.py` still names
+`LLVM_SYS_110_PREFIX=/usr` and `~/.local/arm-toolchain/bin`; the build env is the container (`docs/TOOLCHAIN.md`). The judge does not edit
+`loop_dispatch.py` (operator file, `session` branch).
+**Last updated:** 2026-10-28 (cycle 31 judge ruling, Plan v33)
 
+*(Cycle-30 header summary (Plan v32) is in PROGRESS.md "Cycle 30 - JUDGE ruling"; superseded here.)*
 *(Cycle-29 header summary (Plan v31) is in PROGRESS-ARCHIVE / PROGRESS.md "Cycle 29 - JUDGE ruling"; superseded here.)*
 
 > **Decision D40 (judge, cycle 15):** with the elementary SignalMath binop family complete
@@ -1048,6 +1051,25 @@ Ship the runtime as **bitcode**, LTO it with the patch. Gate everything on an
 
 ## Current focus (what the next cycle's tasks serve)
 
+**Breadth — cycle 32 (D63), K=2 parallel: w1-delay ‖ w2-sweep.**
+- **w1-delay (G1 breadth, R25).** Lower `delwrite~ <name> <ms>` / `delread~ <name> <ms>` with FIXED delay exactly as `docs/DESIGN-delay.md` §4:
+  one ring buffer per table, init-time float32 sizing chain (§1), per-sample write/read heads with wrap, the measured `trunc(D)==size` quirk,
+  and the writer/reader order taken from hvcc's signal schedule (no edge links them — the cycle-23 `s~`/`r~` precedent). ctx ABI Option A
+  (§5, additive): capacity for a compile-time max sr (internal emit option, defaults 96000 native/wasm, 48000 thumbv7em), new
+  `int32_t pdlang_ctx_max_sr(void)`, `pdlang_ctx_size()` unchanged in meaning. Buffer in the ctx / entry block, never an in-loop alloca (R23).
+  Hard errors: messages into `delread~`, read ms > write ms, reader without writer, two writers on one name, `vd~`/`delread4~`, non-constant ms.
+  Target: hvcc VERBATIM `test-delwrite.pd` (the 8th verbatim signal test).
+- **w2-sweep (G5, R14, BACKLOG B12).** Turn the judges' per-cycle sweep scripts into committed tooling: `harness/sweep.py` (every anchor and
+  probe × native/wasm/ARM × mul/ctx, both oracles, fma/fast-math/link checks, differing counts, non-zero exit on any failure, optional
+  old-vs-new binary byte-identity) + a corpus manifest + a `ci/run.sh sweep` tier (NOT added to `full` this cycle; the judge decides).
+
+**Do NOT this cycle:** control objects / a general message scheduler, `vd~` (B14), runtime filter-coefficient messages (B13), `line~`, tables,
+IR opt / fast-math, public CLI changes (D57), BACKLOG B3/B7/B8/B9/B10/B11.
+
+---
+
+*(Cycle-31 focus below — DONE + ACCEPTED: biquad~/cpole~/czero~/czero_rev~; the delay model + design note.)*
+
 **Breadth resumes — cycle 31 (D61), K=2 parallel: w1-cfilt ‖ w2-delay-model.**
 - **w1-cfilt (G1 breadth).** Four signal-only composites in hvcc dependency order, each over internals pdlang already has or one small new
   internal: `biquad~ <fb1> <fb2> <ff1> <ff2> <ff3>` (hvcc `libs/pd/biquad~.pd` → internal `biquad` with creation-arg coefficients and its `* -1`
@@ -1674,7 +1696,7 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   anchor (the oracle does not change on native), check 0 fast-math flags and fma count == hvcc again, and re-baseline refs once, deliberately.
   The hvcc oracle's own C compiler changes too (container gcc vs host gcc 7.3.1) — its intra-cluster SNR must stay inf.
 
-- **R25** *(NEW, cycle 30 judge — G1 breadth / ctx ABI)* **Delay lines need control-rate scheduling and an sr-sized buffer.** hvcc's generated C for
+- **R25** *(OPEN, DE-RISKED cycle 31 — `harness/delay_model.py` reproduces hvcc sample-exactly (worker 13 rows, judge 9 rows incl. bs 37, 0 differing vs native AND emcc hvcc); the timers are a STATIC schedule (closed form == event model), so fixed delays need a ring buffer + init-time float32 sizing, no runtime scheduler. ABI: Option A chosen (D62). Implementation cycle 32 `w1-delay`; still open until the verbatim `test-delwrite.pd` clusters on all targets. Runtime delay messages / `vd~` stay out (B14).)* *(Original, cycle 30 judge — G1 breadth / ctx ABI)* **Delay lines need control-rate scheduling and an sr-sized buffer.** hvcc's generated C for
   the verbatim `test-delwrite.pd` (judge-read, `Heavy_heavy.cpp`): `hTable` resized at init from `sr · 58.6435 / 1000`, `sTabwrite`/`sTabread`
   heads on it, a `cTabhead`, and four `cDelay` timers (one at 58.6435 ms) that re-trigger the read and `mirror` the table — i.e. the signal
   output depends on control-message timing. pdlang folds control at compile time and its `pdlang_ctx_size()` takes no `sr`, so neither a
@@ -2497,3 +2519,22 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   its evidence) and touches no `src/` file, so the two are disjoint. Delay lines were not given straight to an engineer because hvcc implements
   them with control timers + a table (R25): a model-first cycle avoids a worker inventing a scheduler under time pressure. The ctx ABI rule for
   any future sr-dependent state: additive only (`pdlang_ctx_size()` keeps its meaning); the concrete shape is decided from w2's note.
+
+- D62 (cycle 31, judge): **cycle 31 ACCEPTED (merged master `19ab6bf`).** `biquad~` (compile-time coefficients via cycle-22 `Signal::Biquad`,
+  hvcc's f32 `* -1` flips), `cpole~`, `czero~`, `czero_rev~` (complex one-pole/zero composites, fma placement from the generated C) lowered for
+  render + ctx on three targets; 30 signal objects. Judge re-proof with its OWN probes (`harness/evidence/judge-probes-cycle31/`): 18 patches →
+  native 36/36 inf, wasm 36/36 inf with 0 differing vs the emcc oracle, fma == hvcc everywhere, 0 fast-math, ARM 36/36; 4 mutants < 90 dB;
+  4 hard errors; anchors 564/564 byte-identical vs `a644ed1` (judge-built base binary in a temporary detached worktree, removed). The delay
+  model is ACCEPTED as the specification for cycle 32: the judge re-ran it on the verbatim patch and 3 fresh probes (incl. a block size of 37
+  and the measured `trunc(D)==size` → delay-0 quirk) with 0 differing vs native AND emcc hvcc. **ctx-ABI choice for sr-dependent state:
+  Option A** (`docs/DESIGN-delay.md` §5): capacity fixed at compile time for a declared max sr; `pdlang_ctx_size()` keeps its signature and
+  meaning (bytes for this compiled patch); additive `int32_t pdlang_ctx_max_sr(void)`. Defaults: 96000 Hz native/wasm, 48000 Hz thumbv7em (OWL
+  runs at 48 kHz; OWL RAM budget unknown — recorded, not measured). `pdlang_init` with `sr > max` must never write out of bounds; its exact
+  behaviour is the worker's to define, document in STATE-ABI and unit-test. Option B stays available later. Process note: the collector found an
+  untracked copy of w2's fragment in the central worktree (a worker wrote outside its worktree once); harmless, recorded, the cycle-32 TASKS
+  repeat the rule.
+- D63 (cycle 31, judge): **cycle 32 = K=2: `w1-delay` ‖ `w2-sweep`.** w1 owns `src/`, `docs/STATE-ABI.md` and its evidence; w2 owns only
+  `harness/sweep.py`, `harness/corpus.txt`, its evidence, `ci/run.sh` and `ci/README.md` — disjoint (w1 may not touch `ci/`, w2 may not touch
+  `src/` or any existing `harness/*.py`). B12 is scheduled now because every judge since cycle 29 has re-written the same sweep, and R14 (CI
+  gates one patch) has been open since cycle 21; a committed sweep is the prerequisite for gating more patches. The new tier is NOT put into
+  `ci/run.sh full` this cycle — the cycle-32 judge decides from its runtime and stability.
