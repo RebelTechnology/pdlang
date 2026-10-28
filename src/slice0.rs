@@ -152,9 +152,11 @@ pub fn routing_from_patch(patch: &Patch) -> Result<(f64, f64), String> {
                 inlet, src.name
             ));
         }
+        // hvcc's freq is the C float literal `<repr>f` (B27): round it as hvcc does.
         src.args
             .first()
             .and_then(|a| a.as_num())
+            .map(|v| arg_f32(v) as f64)
             .ok_or_else(|| format!("osc~ (node {}) has no numeric freq arg", edge.src_node))
     };
 
@@ -1405,7 +1407,7 @@ fn delay_args(n: &pdparse::Node) -> Result<(String, f32), String> {
             n.args.len()
         ));
     }
-    let ms32 = ms as f32;
+    let ms32 = arg_f32(ms);
     if ms32.is_nan() || ms32 <= 0.0 || ms32.is_infinite() {
         return Err(format!(
             "{} (node {}) delay time {} ms must be a positive finite number (unverified \
@@ -2105,6 +2107,10 @@ fn resolve_edge(
                 .first()
                 .and_then(|a| a.as_num())
                 .ok_or_else(|| format!("osc~ (node {}) has no numeric freq arg", src.index))?;
+            // Cycle 37 (B27, docs/DESIGN-args.md row osc~): hvcc emits the freq as
+            // the C float literal `sPhasor_k_init(&o, 440.1f, sampleRate)`, so the
+            // increment `(hv_int32_t)(f*(2^32/r))` starts from that f32, promoted.
+            let freq = arg_f32(freq) as f64;
             // Cycle 36: hvcc's osc~ (libs/pd/osc~.pd) is `@hv_obj phasor` + the
             // cosine polynomial. A SIGNAL into either inlet (signal-rate
             // `__phasor~f` frequency, or a signal phase) was silently ignored
@@ -2210,7 +2216,7 @@ fn resolve_edge(
                                 format!("phasor~ (node {}) frequency arg is not a number", src.index)
                             })?,
                         };
-                        intern(oscs_order, (freq as f32) as f64);
+                        intern(oscs_order, arg_f32(freq) as f64);
                         Ok(Signal::Ctl(src.index))
                     }
                 };
@@ -2239,7 +2245,7 @@ fn resolve_edge(
                     format!("phasor~ (node {}) frequency arg is not a number", src.index)
                 })?,
             };
-            let freq = (freq as f32) as f64;
+            let freq = arg_f32(freq) as f64;
             // One phase slot per phasor~ node, interned in the shared slot table
             // (first-encounter order) exactly like osc~.
             let idx = match oscs_order.iter().position(|(ni, _)| *ni == src.index) {
@@ -2304,7 +2310,7 @@ fn resolve_edge(
             if msg_driven {
                 return Ok(Signal::Ctl(src.index));
             }
-            let k = src.args.first().and_then(|a| a.as_num()).unwrap_or(0.0) as f32;
+            let k = arg_f32(src.args.first().and_then(|a| a.as_num()).unwrap_or(0.0));
             Ok(Signal::Sig(src.index, k))
         }
         "*~" => {
@@ -2395,7 +2401,8 @@ fn resolve_edge(
             let bound = |i: usize, default: f64, what: &str| -> Result<f64, String> {
                 match src.args.get(i) {
                     None => Ok(default),
-                    Some(a) => a.as_num().ok_or_else(|| {
+                    // B27: hvcc's `__hv_var_k_f(.., <repr>f, ..)` literal.
+                    Some(a) => a.as_num().map(|v| arg_f32(v) as f64).ok_or_else(|| {
                         format!("clip~ (node {}) {} arg is not a number", src.index, what)
                     }),
                 }
@@ -2494,9 +2501,9 @@ fn resolve_edge(
             // (`cVar_init_f(.., <fc>f)`), so round through f32.
             let fc = match src.args.first() {
                 None => 22050.0f32,
-                Some(a) => a.as_num().ok_or_else(|| {
+                Some(a) => arg_f32(a.as_num().ok_or_else(|| {
                     format!("lop~ (node {}) cutoff arg is not a number", src.index)
-                })? as f32,
+                })?),
             };
             let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
             // One f32 state slot per lop~ node, interned in first-encounter order.
@@ -2543,9 +2550,9 @@ fn resolve_edge(
             // hvcc's fc is a C `float` (`cVar_init_f(.., <fc>f)`): round through f32.
             let fc = match src.args.first() {
                 None => 0.0f32,
-                Some(a) => a.as_num().ok_or_else(|| {
+                Some(a) => arg_f32(a.as_num().ok_or_else(|| {
                     format!("hip~ (node {}) cutoff arg is not a number", src.index)
-                })? as f32,
+                })?),
             };
             let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
             // One filter slot (RPole ym + Del1 x1) per hip~, first-encounter order,
@@ -2912,7 +2919,7 @@ fn bp_args(node: &pdparse::Node) -> Result<(f32, f32), String> {
             None => Ok(default),
             Some(a) => a
                 .as_num()
-                .map(|v| v as f32)
+                .map(arg_f32)
                 .ok_or_else(|| format!("bp~ (node {}) {} arg is not a number", node.index, name)),
         }
     };
@@ -2940,7 +2947,7 @@ fn biquad_args(node: &pdparse::Node) -> Result<(f32, f32, f32, f32, f32), String
     let arg = |i: usize, default: f32| -> Result<f32, String> {
         match node.args.get(i) {
             None => Ok(default),
-            Some(a) => a.as_num().map(|v| v as f32).ok_or_else(|| {
+            Some(a) => a.as_num().map(arg_f32).ok_or_else(|| {
                 format!(
                     "biquad~ (node {}) arg {} is not a number (runtime coefficient lists are out \
                      of scope)",
@@ -3185,7 +3192,9 @@ fn resolve_binop_right(
                     class, src.index, scalar, e.src_node
                 ));
             }
-            Ok(BinRight::Scalar(scalar))
+            // B27: the value is hvcc's `__hv_var_k_f(.., <repr>f, ..)` literal; the
+            // identity reductions above stay on the f64 (HLangBinop.py:102-135).
+            Ok(BinRight::Scalar(arg_f32(scalar) as f64))
         }
         None => {
             let sig = resolve_signal(
@@ -6408,6 +6417,14 @@ pub fn build_module_from_text<'ctx>(ctx: &'ctx Context, name: &str, text: &str) 
         pdparse::parse_patch(text).unwrap_or_else(|e| panic!("patch failed to parse: {}", e));
     build_module_from_graph(ctx, name, &patch)
         .unwrap_or_else(|e| panic!("graph lowering failed: {}", e))
+}
+
+/// A numeric creation arg / message float as hvcc's C sees it (B27,
+/// docs/DESIGN-args.md): hvcc prints `f"{float(text)}f"` (Python's shortest
+/// repr) and the C compiler rounds that DECIMAL once to binary32. Every site that
+/// turns an `Arg::Num` into f32 math goes through this, never `as f32` on the f64.
+fn arg_f32(v: f64) -> f32 {
+    crate::control::c_float_literal(v)
 }
 
 /// inc = (i32)(freq * (2^32 / sr)), computed in f64 then truncated — matches
@@ -13671,5 +13688,128 @@ mod tests {
             &[(0, 0, 1, 0), (1, 0, 2, 1), (2, 0, 3, 0)],
         ));
         assert!(e.contains("osc~ phase 2 wraps"), "{}", e);
+    }
+
+    // ---- cycle 37 (B27, docs/DESIGN-args.md): creation args as hvcc's C literal ----
+
+    /// `1 + 2^-24` is an exact binary32 MIDPOINT. Its shortest f64 repr
+    /// `1.0000000596046448` is ABOVE the midpoint, so hvcc's C literal
+    /// `1.0000000596046448f` rounds UP to `1 + 2^-23`, while `f64 as f32`
+    /// ties-to-even DOWN to 1.0. `arg_f32` must be the C literal.
+    #[test]
+    fn arg_f32_is_the_c_literal_not_a_double_rounding() {
+        let mid = 1.0000000596046448f64;
+        assert_eq!(mid, 1.0 + 2f64.powi(-24));
+        assert_eq!((mid as f32).to_bits(), 0x3F80_0000, "f64->f32 ties to even");
+        assert_eq!(
+            arg_f32(mid).to_bits(),
+            0x3F80_0001,
+            "C literal rounds the decimal"
+        );
+        assert_eq!(arg_f32(440.1), 440.1f32);
+        assert_eq!(arg_f32(1000.3), 1000.3f32);
+        assert_eq!(arg_f32(1e-7), 1e-7f32);
+        assert_eq!(arg_f32(-0.3), -0.3f32);
+        assert_eq!(arg_f32(440.0), 440.0f32);
+    }
+
+    /// Patch text with `{}` replaced by the arg.
+    fn args_ir(tmpl: &str, arg: &str) -> String {
+        let ctx = Context::create();
+        let m = build_from_text(&ctx, "argx", &tmpl.replace("{}", arg));
+        let ir: String = m.print_to_string().to_string();
+        drop(m);
+        ir
+    }
+
+    /// One template per arg-consuming object (DESIGN-args rows). Each must lower a
+    /// non-f32-exact decimal EXACTLY as the f32 hvcc's C literal denotes (the same
+    /// IR as the patch written with that f32's exact decimal).
+    const ARGX_TEMPLATES: &[(&str, &str)] = &[
+        ("osc~", "#N canvas 0 0 1 1 10;\n#X obj 0 0 osc~ {};\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 1 1;\n"),
+        ("phasor~", "#N canvas 0 0 1 1 10;\n#X obj 0 0 phasor~ {};\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 1 1;\n"),
+        ("sig~", "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ {};\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 1 1;\n"),
+        ("*~", "#N canvas 0 0 1 1 10;\n#X obj 0 0 osc~ 3;\n#X obj 0 0 *~ {};\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n"),
+        ("+~", "#N canvas 0 0 1 1 10;\n#X obj 0 0 osc~ 3;\n#X obj 0 0 +~ {};\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n"),
+        ("clip~", "#N canvas 0 0 1 1 10;\n#X obj 0 0 osc~ 3;\n#X obj 0 0 clip~ -0.5 {};\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n"),
+        ("lop~", "#N canvas 0 0 1 1 10;\n#X obj 0 0 osc~ 3;\n#X obj 0 0 lop~ {};\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n"),
+        ("hip~", "#N canvas 0 0 1 1 10;\n#X obj 0 0 osc~ 3;\n#X obj 0 0 hip~ {};\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n"),
+        ("bp~", "#N canvas 0 0 1 1 10;\n#X obj 0 0 osc~ 3;\n#X obj 0 0 bp~ 1000 {};\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n"),
+        ("biquad~", "#N canvas 0 0 1 1 10;\n#X obj 0 0 osc~ 3;\n#X obj 0 0 biquad~ 0 0 {};\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n"),
+    ];
+
+    #[test]
+    fn creation_args_lower_as_hvcc_c_float_literals() {
+        // (decimal in the patch, exact decimal of hvcc's f32 literal)
+        let cases = [
+            ("1.0000000596046448", "1.00000011920928955078125"),
+            ("440.1", "440.100006103515625"),
+        ];
+        for (obj, tmpl) in ARGX_TEMPLATES {
+            for (dec, exact) in cases {
+                assert_eq!(
+                    args_ir(tmpl, dec),
+                    args_ir(tmpl, exact),
+                    "{} {}: must lower as hvcc's f32 literal {}",
+                    obj,
+                    dec,
+                    exact
+                );
+            }
+        }
+    }
+
+    /// Discrimination: the midpoint arg is NOT lowered as 1.0 (what `as f32`
+    /// gave), for every object whose IR carries the value directly.
+    #[test]
+    fn midpoint_arg_is_not_ties_to_even() {
+        for (obj, tmpl) in ARGX_TEMPLATES {
+            assert_ne!(
+                args_ir(tmpl, "1.0000000596046448"),
+                args_ir(tmpl, "1"),
+                "{}: 1.0000000596046448 must not lower as 1.0",
+                obj
+            );
+        }
+    }
+
+    /// `osc~ 440.1`: the phase increment is `(i32)((double)440.1f * (2^32/sr))`
+    /// (hvcc `sPhasor_k_updateFrequency`), NOT from the f64 440.1 (cycle-36 f1).
+    #[test]
+    fn osc_frac_freq_increment_from_f32_literal() {
+        let t = ARGX_TEMPLATES[0].1;
+        let ir = args_ir(t, "440.1");
+        let want = format!("{:?}", 440.1f32 as f64); // 440.1000061035156
+        assert!(
+            ir.contains("0x407B8199A0000000"),
+            "osc~ 440.1 must carry the f32-exact double {} (0x407B8199A0000000):\n{}",
+            want,
+            ir
+        );
+        // The cycle-36 defect: the raw f64 440.1 (0x407B81999999999A) as the factor.
+        assert!(
+            !ir.contains("0x407B81999999999A"),
+            "f64 440.1 must not reach the IR"
+        );
+    }
+
+    /// delwrite~ / delread~ ms and `del` times go through the same literal.
+    #[test]
+    fn delay_ms_args_lower_as_c_float_literals() {
+        let t = "#N canvas 0 0 1 1 10;\n#X obj 0 0 osc~ 3;\n#X obj 0 0 delwrite~ q 100;\n\
+                 #X obj 0 0 delread~ q {};\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n\
+                 #X connect 2 0 3 0;\n#X connect 2 0 3 1;\n";
+        assert_eq!(args_ir(t, "10.7"), args_ir(t, "10.69999980926513671875"));
+        assert_eq!(
+            args_ir(t, "1.0000000596046448"),
+            args_ir(t, "1.00000011920928955078125")
+        );
+        let (_, ms) = delay_args(
+            &pdparse::parse_patch(&t.replace("{}", "1.0000000596046448"))
+                .unwrap()
+                .nodes[2],
+        )
+        .unwrap();
+        assert_eq!(ms.to_bits(), 0x3F80_0001);
     }
 }
