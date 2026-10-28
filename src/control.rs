@@ -81,6 +81,9 @@ pub enum CtlOp {
     PhasorFreq { node: usize, f: f32 },
     /// `phasor~` phase inlet: phase = (u32)(wrap01(p) * 2^32), folded here.
     PhasorPhase { node: usize, phase: u32 },
+    /// Cycle 36: a float into a message-driven `sig~` (`__var~f`,
+    /// HvSignalVar.c:41-45 / 21-33 HV_SIMD_NONE): `v = msg_getFloat(m, 0)`.
+    SigSet { node: usize, v: f32 },
 }
 
 /// One scheduled `del` bang (a queue entry that is not cancelled).
@@ -121,6 +124,15 @@ pub struct ControlPlan {
     pub lines: Vec<usize>,
     /// Every `phasor~` node with an incoming edge, and how it is driven.
     pub phasors: Vec<(usize, PhasorMode)>,
+    /// Cycle 36: every `osc~` with an incoming message edge (file order). Its
+    /// inner phasor is `__phasor_k~f` (`libs/pd/osc~.pd`), driven by
+    /// [`CtlOp::PhasorFreq`] / [`CtlOp::PhasorPhase`] exactly like a
+    /// message-driven `phasor~`.
+    pub oscs: Vec<usize>,
+    /// Cycle 36: every `sig~` with an incoming message edge (file order) and
+    /// its initial value (the creation arg, default 0), driven by
+    /// [`CtlOp::SigSet`].
+    pub sigs: Vec<(usize, f32)>,
 }
 
 /// Classes that make a patch "have control" (engage this module).
@@ -536,6 +548,40 @@ impl<'a> Sim<'a> {
                 }
                 Ok(())
             }
+            "sig~" => {
+                // sVarf_onMessage (HvSignalVar.c:41-45): only a float element 0
+                // updates `v` (HV_SIMD_NONE `o->v = k`, :31-32); bang / stop ignored.
+                if let Some(MAtom::F(v)) = msg.first() {
+                    ops.push(CtlOp::SigSet { node, v: *v });
+                }
+                Ok(())
+            }
+            "osc~" => {
+                // libs/pd/osc~.pd: inlet 0 (`-~>`) -> @hv_obj phasor inlet 0, inlet
+                // `phase` -> inlet 1; with no signal on inlet 0 it is hvcc's
+                // `__phasor_k~f`, so the ops are the control phasor~'s.
+                let v = match msg.first() {
+                    Some(MAtom::F(v)) => *v,
+                    _ => return Ok(()), // msg_isFloat false: ignored
+                };
+                match inlet {
+                    0 => ops.push(CtlOp::PhasorFreq { node, f: v }),
+                    _ => {
+                        let phase = phasor_phase_bits(v).ok_or_else(|| {
+                            cerr(
+                                n,
+                                &format!(
+                                    "osc~ phase {} wraps to a value whose (uint32)(p * 2^32) \
+                                     is undefined in C (non-finite or exactly 1.0)",
+                                    v
+                                ),
+                            )
+                        })?;
+                        ops.push(CtlOp::PhasorPhase { node, phase });
+                    }
+                }
+                Ok(())
+            }
             _ => Err(cerr(
                 n,
                 "receives a control message but is not a supported control target (msg, t, \
@@ -607,7 +653,18 @@ impl ControlPlan {
                 // an input-less bng never fires: its edges carry nothing.
                 continue;
             }
-            if is_signal_obj(d) && d.name != "line~" && d.name != "phasor~" {
+            if d.name == "sig~" || d.name == "osc~" {
+                // Cycle 36: sig~ (`__var~f`, one inlet) and osc~ (inlet 0 =
+                // frequency, inlet 1 = phase of its `__phasor_k~f`).
+                let n_in = if d.name == "sig~" { 1 } else { 2 };
+                if e.dst_inlet >= n_in {
+                    return Err(format!(
+                        "control: message edge from `{}` (node {}) into `{}` (node {}) inlet {}: \
+                         {} has {} inlet(s) in hvcc",
+                        s.name, s.index, d.name, d.index, e.dst_inlet, d.name, n_in
+                    ));
+                }
+            } else if is_signal_obj(d) && d.name != "line~" && d.name != "phasor~" {
                 return Err(format!(
                     "control: message edge from `{}` (node {}) into the signal-only object `{}` \
                      (node {}) inlet {}: a message edge into a signal-only object is not \
@@ -755,11 +812,48 @@ impl ControlPlan {
             .collect();
         let mut phasors: Vec<(usize, PhasorMode)> = phasor_mode.into_iter().collect();
         phasors.sort_unstable_by_key(|p| p.0);
+        // Cycle 36: message-driven sig~ / osc~ (a message edge from a firing
+        // control source; an input-less bng carries nothing).
+        let msg_driven = |i: usize| {
+            patch.edges.iter().any(|e| {
+                e.dst_node == i
+                    && patch
+                        .node(e.src_node)
+                        .map(|s| !is_signal_obj(s) && s.name != "bng")
+                        .unwrap_or(false)
+            })
+        };
+        let mut oscs = Vec::new();
+        let mut sigs = Vec::new();
+        for n in &patch.nodes {
+            if n.kind != NodeKind::Object || !msg_driven(n.index) {
+                continue;
+            }
+            match n.name.as_str() {
+                "osc~" => oscs.push(n.index),
+                "sig~" => {
+                    let k = match n.args.as_slice() {
+                        [] => 0.0,
+                        [Arg::Num(v)] => *v as f32,
+                        _ => {
+                            return Err(cerr(
+                                n,
+                                "a message-driven sig~ needs no creation arg or one number",
+                            ))
+                        }
+                    };
+                    sigs.push((n.index, k));
+                }
+                _ => {}
+            }
+        }
         Ok(Some(ControlPlan {
             root_ops,
             dispatches,
             lines,
             phasors,
+            oscs,
+            sigs,
         }))
     }
 
@@ -1017,11 +1111,10 @@ mod tests {
                      #X connect 3 0 4 0;\n#X connect 4 0 3 0;\n#X connect 4 1 1 0;\n",
         );
         assert!(e.contains("self-retriggering"), "{}", e);
-        // message into a signal-only object
-        let e = err(
-            "#X obj 50 50 osc~ 1;\n#X msg 50 80 3;\n#X connect 0 0 4 0;\n\
-                     #X connect 4 0 3 0;\n",
-        );
+        // message into a signal-only object (cycle 36: osc~ / sig~ now take
+        // schedule messages, so the example target is abs~)
+        let e = err("#X obj 50 50 abs~;\n#X msg 50 80 3;\n#X connect 0 0 4 0;\n\
+                     #X connect 4 0 3 0;\n");
         assert!(e.contains("signal-only") && e.contains("`msg`"), "{}", e);
         // message box with a comma
         let e = err("#X msg 50 50 1 \\, 2;\n#X connect 0 0 3 0;\n#X connect 3 0 1 0;\n");
@@ -1062,5 +1155,31 @@ mod tests {
         )
         .unwrap_err();
         assert!(e.contains("signal-rate phasor~"), "{}", e);
+    }
+
+    /// Cycle 36: `t b b b` fires right to left: [0.5( -> sig~, [550( -> osc~
+    /// frequency, [0.125( -> osc~ phase, all at the loadbang instant.
+    #[test]
+    fn sig_osc_ops_in_trigger_order() {
+        let pd = "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 t b b b;\n\
+            #X msg 0 0 0.5;\n#X msg 0 0 550;\n#X msg 0 0 0.125;\n#X obj 0 0 sig~;\n\
+            #X obj 0 0 osc~ 100;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 2 2 0;\n\
+            #X connect 1 1 3 0;\n#X connect 1 0 4 0;\n#X connect 2 0 5 0;\n#X connect 3 0 6 0;\n\
+            #X connect 4 0 6 1;\n#X connect 6 0 7 0;\n#X connect 5 0 7 1;\n";
+        let p = plan(pd).unwrap().unwrap();
+        assert_eq!(
+            p.root_ops,
+            vec![
+                CtlOp::SigSet { node: 5, v: 0.5 },
+                CtlOp::PhasorFreq { node: 6, f: 550.0 },
+                CtlOp::PhasorPhase {
+                    node: 6,
+                    phase: 0x2000_0000
+                },
+            ]
+        );
+        assert_eq!(p.oscs, vec![6]);
+        assert_eq!(p.sigs, vec![(5, 0.0)]);
+        assert!(p.phasors.is_empty());
     }
 }

@@ -115,7 +115,8 @@ pub struct Node {
     pub args: Vec<Arg>,
     /// Cycle 35: the raw body tokens of an `#X msg` record (everything after
     /// `x y`, e.g. `["1", "2000"]`, `["\\$1"]`), read by `crate::control`.
-    /// Empty for every other record.
+    /// Cycle 36: also the raw arg tokens of a `dac~` object (hvcc's `int()`
+    /// channel parse). Empty for every other record.
     pub body: Vec<String>,
 }
 
@@ -267,12 +268,20 @@ pub fn parse_patch(text: &str) -> Result<Patch, ParseError> {
                         } else {
                             Vec::new()
                         };
+                        // Cycle 36 (B24): a `dac~` keeps its raw arg tokens, because
+                        // hvcc parses them with Python's `int()` (PdAudioIoObject.py:50),
+                        // which refuses `2.0` / `1e0` that `f64` parsing would accept.
+                        let body = if name == "dac~" && toks.len() > 5 {
+                            toks[5..].iter().map(|t| (*t).to_string()).collect()
+                        } else {
+                            Vec::new()
+                        };
                         patch.nodes.push(Node {
                             index: node_index,
                             kind: NodeKind::Object,
                             name,
                             args,
-                            body: Vec::new(),
+                            body,
                         });
                         node_index += 1;
                     }

@@ -1,6 +1,6 @@
 # DESIGN — hvcc's control layer for loadbang-driven patches (cycle 33, task 33.3, R26)
 
-Status: design + executable model (cycle 33); **implemented in cycle 35 (section 8)**. Model: `harness/control_model.py`.
+Status: design + executable model (cycle 33); **implemented in cycle 35 (section 8)**; cycle 36 additions in section 9. Model: `harness/control_model.py`.
 Evidence: `harness/evidence/control-model-cycle33.txt` (+ `control-model-cycle33/`).
 Paths are under `upstream/hvcc/hvcc/`; `static/` = `generators/ir2c/static/`. All on the `HV_SIMD_NONE`
 build both oracles use (`harness.py`, `emcc_oracle.py`), so `HV_N_SIMD = 1`.
@@ -171,3 +171,42 @@ Evidence: `harness/evidence/line-cycle35.txt`.
 - **Not changed:** `dac~` channel args are still ignored (inlet k = output channel k); a `dac~ 1`
   patch renders hvcc's channel 0 on pdlang's L with R = +0.0 (the shims are fixed stereo). The SIMD
   hvcc variants (section 6) remain unmodelled.
+
+## 9. Implemented (cycle 36, task 36.1) — `dac~` channel args + `sig~` / `osc~` messages
+
+Evidence: `harness/evidence/dacargs-cycle36.txt` (+ `dacargs-cycle36/`). Layout: `docs/STATE-ABI.md` (cycle 36).
+
+- **`dac~` args (B24).** hvcc: `PdAudioIoObject.py:47-51` (args parsed with `int()`; none = `[1, 2]`),
+  `HLangDac.py:37` (one inlet per arg), `HLangDac.py:46-50` (inlet i → one `__add~f` into output buffer
+  `args[i] - 1`, only for a connected inlet), `HeavyGraph.py:198-202,894` (`numOutputBuffers = max(channels)`).
+  Generated C confirmed: `dac~ 2` → 2 buffers, `O0` only zeroed, inlet 0 added into `O1`; `dac~ 2 1` →
+  inlet 0 into `O1`, inlet 1 into `O0`. pdlang (`slice0::dac_channel_map`) feeds L / R from the inlet whose
+  arg is 1 / 2, keeping the cycle-34 `s + 0.0f` accumulation and the cascade fan-in order of that inlet.
+  The no-arg, `dac~ 1` and `dac~ 1 2` maps are the identity (IR byte-identical). Hard errors: a channel
+  outside 1..2, a non-integer arg (`2.0`, `left`: hvcc's `int()` refuses them too), two inlets on one
+  channel (`dac~ 1 1`: the order of the two adds into one buffer is not verified), an edge into an inlet
+  the args do not create.
+- **`sig~` messages.** hvcc: `libs/pd/sig~.pd` (`@hv_obj var $1`), `HLangVar.py:41-52` (a control inlet
+  connection → `__var~f` + `__varread~f`), `HvSignalVar.c:41-45` (`sVarf_onMessage`: a float element 0 sets
+  the value; bang / symbols ignored; a second element only matters for SIMD builds), `:31-32`
+  (HV_SIMD_NONE `o->v = k`), init `sVarf_init(o, k, 0, false)`. pdlang: `CtlOp::SigSet`, one f32 cell
+  (init = the creation arg), read each sample after the due dispatches.
+- **`osc~` messages.** hvcc: `libs/pd/osc~.pd` (inlet 0 `-~>` → `@hv_obj phasor $1` inlet 0, inlet `phase`
+  → its inlet 1; with no signal on inlet 0 it is `__phasor_k~f`), `HvSignalPhasor.c:60-79`
+  (`step.s = (hv_int32_t)(f * (2^32 / sr))`, f32 × double), `:117-141` (phase: wrap in float to [0, 1],
+  `(hv_uint32_t)(p * 2^32)`). So an osc~ message is exactly the cycle-35 control `phasor~` op
+  (`CtlOp::PhasorFreq` / `PhasorPhase`) on the osc~'s phase slot, and its output is the unchanged osc~
+  kernel with the increment read from a mutable cell. Hard errors: a SIGNAL into either osc~ inlet (was
+  silently ignored before cycle 36), any other incoming edge on a non-schedule osc~, a message into
+  sig~ inlet ≥ 1 / osc~ inlet ≥ 2, a message-driven sig~ with a non-numeric / multi creation arg, an osc~
+  phase that wraps to exactly 1.0 (C UB).
+- **Measured:** 5 dac~ probes + 7 sig~/osc~ probes × 48000/480/100, 44100/37/300, 48000/1/3000,
+  96000/64/500, ctx partition 1,7,64,480,13: 48/48 rows inf / 0 differing (native render + ctx vs native
+  hvcc, wasm render + ctx vs emcc), fma == hvcc, 0 fast-math, ARM link OK, 0 `.f64`; 2 `dac~ 1` mono
+  probes × 4 geometries `VERBATIM EXACT` (R all +0.0). Mutants: dac~ args ignored fails 5 probes (20
+  rows); osc~ frequency message dropped fails 5 probes (20 rows).
+- **Unchanged / still open:** a signal-rate osc~ or sig~ input, runtime messages, more than 2 output
+  channels. Found, NOT fixed (out of this task): a constant `osc~` arg that is not exactly representable in
+  f32 (e.g. `osc~ 440.1`) uses the f64 arg for its increment while hvcc uses the `440.1f` literal —
+  90.85 dB, 47 723 / 96 000 differing samples (`dacargs-cycle36/f1_osc_fracarg_finding.txt`); a
+  message-driven osc~ starts from the same arg increment, so the same applies to its initial frequency.
