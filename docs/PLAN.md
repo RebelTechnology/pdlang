@@ -4,21 +4,20 @@
 > change** as we learn. Revised by the judge each cycle. Version it in the
 > heading.
 
-**Plan version:** 22 (judge, post-cycle-20)
-**Current phase:** **Phase 3 — breadth OPEN; SignalMath binops complete; composites `clip~`/`wrap~`/`lop~`/`hip~`, the `phasor~` source, and TWO internal stateful primitives (`RPole`, fused `RZero`/one-sample delay) DONE.**
+**Plan version:** 23 (judge, post-cycle-21)
+**Current phase:** **Phase 3 — breadth OPEN; SignalMath binops complete; composites `clip~`/`wrap~`/`lop~`/`hip~`, sources `phasor~`/`noise~`, internal stateful primitives `RPole`, fused `RZero`/one-sample delay and the noise~ int32 LCG DONE.**
 The native Pd patch parser (`src/src/pdparse.rs`, cycle 8/9) drives ONE graph-walking lowering pass
-(`slice0::build_module_from_graph`, cycle 11). Cycles 10–19 grew `*~`/`+~`/`-~`/`/~`/`sig~`/`max~`/`min~`/`clip~`/`phasor~`/`wrap~`/`lop~`.
-**Cycle 20 added `hip~ <f>`** as the fourth hardcoded composite: the cycle-19 RPole reused with raw x and b = c·−1, a new internal
-fused `Signal::RZero` (hvcc `rzero~`/`__del1~f`, one zero-init f32 slot), and gain g = (c+1)·0.5; init in hvcc's f32 order from the
-runtime sr (`c = clip(1 − (max(fc,1)·6.28319)/sr, 0, 1)`). Judge reproduced on fourteen FRESH patches + hvcc verbatim test-osc.pd/
-test-wrap.pd: all inf dB native+wasm; discrimination hip~ 441 vs 440 = 55.52 dB; 77/77 tests; merged master `27d17fc`. **14 signal
-objects cluster.**
-**Next: cycle 21 = `noise~` + a seed-pinned oracle (D45)** — hvcc's `random` draws a fresh Python seed per build, so hvcc noise~
-renders are not build-reproducible until the harness pins it (opt-in, default harness behaviour unchanged). Landing noise~ unblocks
-THREE verbatim hvcc tests (test-noise.pd, test-lop.pd, test-hip.pd), the first verbatim `tests/pd/**` gains since test-wrap.
+(`slice0::build_module_from_graph[_seeded]`, cycle 11/21). Cycles 10–20 grew `*~`/`+~`/`-~`/`/~`/`sig~`/`max~`/`min~`/`clip~`/`phasor~`/`wrap~`/`lop~`/`hip~`.
+**Cycle 21 added `noise~`** with an OPT-IN seed-pinned hvcc oracle (`harness.py --hvcc-seed S`, default path unchanged; pdlang
+`--noise-seed` takes the seeds hvcc baked into `cRandom_init`, file order; no seed = hard error). Judge reproduced: hvcc VERBATIM
+test-noise.pd (2 new pins), test-lop.pd, test-hip.pd + 5 fresh patches (incl. THREE noise~ in one patch) all inf dB native+wasm;
+unpinned hvcc-vs-hvcc −3.02 dB; wrong seed −3.00 dB; 84/84 tests; 66/66 prior-anchor IR byte-identical; merged master `1cb49e6`.
+**15 signal objects cluster; 5 hvcc VERBATIM `tests/pd/signal` patches pass** (test-osc, test-wrap, test-noise, test-lop, test-hip).
+**Next: cycle 22 = `bp~ <fc> <q>` (D46)** over a new internal `Signal::Biquad` (hvcc `__biquad_k~f`, control-rate coefficients folded
+into init constants) — unblocks VERBATIM test-bp.pd (`noise~ → bp~ 440 10 → dac~`) and lays the biquad state primitive for `biquad~`/`vcf~`.
 Phase 2 stays CHARACTERIZED (D28); IR opt + LLVM-15 bump remain Phase 4; `expr` family Phase 5 (D26).
-Open risk **R13** (state lives in function-local allocas of the whole-render ABI), now two state kinds. APPROVALS queue EMPTY.
-**Last updated:** 2026-10-28 (cycle 20 judge ruling, Plan v22)
+Open risks **R13** (state in function-local allocas; now three state kinds) and **R14** (CI gates only test-osc.pd parity; new). APPROVALS queue EMPTY.
+**Last updated:** 2026-10-28 (cycle 21 judge ruling, Plan v23)
 
 > **Decision D40 (judge, cycle 15):** with the elementary SignalMath binop family complete
 > (`*~`/`+~`/`-~`/`/~`/`max~`/`min~`), the natural next step in hvcc dependency order is the **`clip~`
@@ -1035,6 +1034,27 @@ Ship the runtime as **bitcode**, LTO it with the patch. Gate everything on an
 
 ## Current focus (what the next cycle's tasks serve)
 
+**Phase 3 breadth — cycle 22: `bp~ <fc> <q>` (D46) over an internal `Signal::Biquad`; unblocks VERBATIM test-bp.pd.**
+hvcc's `bp~` is an abstraction (`pd2hv/libs/pd/bp~.pd`, judge-read 2026-10-28): `@hv_arg $1 fc float 22050`, `@hv_arg $2 q float 1`;
+control `loadbang → t a a a` drives `samplerate~`, `f $1` (fc) and `f $2 → max 0.001` (q); `fc · 6.28319 / sr` = omega → `t a a a`;
+`omega / q → min 1` = oneminusr → `t a a a` → `* -1 → + 1` = r, `cos(omega) · 2`, `r · (2cos)` = coef1, `pow 2 · -1` = coef2, and a
+gain chain (`* 2`, `+`, `*`, `* -1`) — feeding `pd @hv_obj biquad` inlets 1..5 (control) with the signal on inlet 0. hvcc's
+`HLangBiquad.reduce` turns that into `__biquad_k~f` (control coefficients); `HvSignalBiquad.h` HV_SIMD_NONE:
+`y = b0·x + b1·xm1 + b2·xm2 − a1·ym1 − a2·ym2; xm2 = xm1; xm1 = x; ym2 = ym1; ym1 = y` (f32, left-to-right, NO fma).
+The worker MUST map every bp~ wire to the biquad inlet it really feeds (which coefficient is b0/b1/b2/a1/a2 and their SIGNS),
+verify the f32 evaluation order of the control chain, and verify how hvcc's control `cos`/`pow` are evaluated (which libm call,
+any guard) against hvcc's GENERATED C for verbatim test-bp.pd — then fold them in Rust with the SAME function (`f32::cos` on this host
+calls glibc `cosf`; prove bit-equality of the folded coefficients vs a C reference, do not assume it). Reuse noise~ + the seed pin
+for test-bp.pd; prove separately on deterministic osc~/phasor~/sig~ inputs. K=1.
+
+**Do NOT this cycle:** user-facing `biquad~` (its coefficients come from a message list, different shape), `vcf~`, `cpole~`/`rpole~`/
+`rzero~` user-facing, runtime fc/q inlets (hard error), a general abstraction loader, real control-rate objects, `expr` (D26), IR opt /
+fast-math / LLVM bump (D28), libpd (D27), the R13 state-ABI refactor, edits to `ci/run.sh`/`harness/*.sh`/render shims/`harness.py`.
+
+---
+
+*(Cycle-21 focus below — DONE + ACCEPTED: `noise~` + opt-in seed-pinned oracle.)*
+
 **Phase 3 breadth — cycle 21: `noise~` (D45) with a SEED-PINNED hvcc oracle; unblocks verbatim test-noise/test-lop/test-hip.**
 hvcc's `noise~` is an abstraction (`pd2hv/libs/pd/noise~.pd`, judge-read 2026-10-28): `loadbang → random 8.38861e+06 → msg $1 1 →
 pd @hv_obj var 0 0 0 x` (an INT signal var); signal `var x → __mul~i (right = __var_k~i 16807) → __cast~if → __mul~f (right =
@@ -1351,6 +1371,14 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   phasor~ inc) computed once in `init`. Every new stateful object (hip~ Del1, biquad~, delays) adds to the refactor.
   *Mitigation:* schedule a dedicated ABI cycle before the OWL RUN step of G2 and before tables/delays; keep the
   per-object state allocation centralised (one allocator in `build_module_from_graph`) so the move is mechanical.
+- **R14** *(OPEN, cycle 21 — verification coverage)* **The automated gate covers ONE patch.** `ci/run.sh full` clusters only
+  test-osc.pd (+ unit tests). Every other object's parity (15 objects, 5 verbatim hvcc tests, the seed-pinned noise~ path) is proven by
+  per-cycle manual judge/worker runs and by IR byte-identity of the anchors, not by the gate (G5). A regression in, say, lop~ arithmetic
+  that also changed a unit-test-invisible path would only be caught by the next manual run. *Mitigation (proposal for the operator, not
+  done autonomously because `ci/run.sh` is gate infrastructure):* add a `full` sub-tier that clusters the hvcc VERBATIM signal tests that
+  pass (test-wrap, and test-noise/test-lop/test-hip under a fixed `--hvcc-seed`) plus a handful of committed TEST_*_PD anchors, native+wasm.
+  Cost ≈ 10 × 2 × 4 hvcc builds per gate. Also note (shipping, not parity): a user compiling a noise~ patch WITHOUT hvcc must pass
+  `--noise-seed` today; a documented pdlang-owned default seed policy is needed before noise~ is usable outside the oracle (G3).
 
 ## Decisions log (append-only; judge maintains)
 
@@ -1978,3 +2006,18 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   `harness/harness.py` (default behaviour unchanged; ci/run.sh, harness/*.sh, shims still off-limits). C1 is untouched: the oracle
   stays SNR-cluster over N rebuilds; pinning only removes a known source of build-to-build input variation. K=1 (the noise~ proof
   depends on the pin).
+- D46 (cycle 21, judge): **`noise~` ACCEPTED (merged master `1cb49e6`); cycle 22 = `bp~ <fc> <q>` over an internal biquad.**
+  Judge re-ran `ci/run.sh full` (env -i) on integration `609c89c`: EXIT 0, fmt + clippy, 84/84, test-osc.pd native+wasm inf dB, IR
+  byte-identical to the committed refs. Re-read hvcc `noise~.pd`, `HLangRandom.reduce` (`random.uniform(-2147483647, 2147483648)`) and
+  `HvControlRandom.c` (`state = seed?seed:1`; `(u64)state·279470273 % 4294967291`; `(state>>9)·1.1920929e-7f`): match the worker's
+  evidence. Fresh judge runs (own runner, pins the worker never used): VERBATIM test-noise.pd pins 999 + 424242, test-lop.pd pin 31,
+  test-hip.pd pin 12345, three noise~ in one patch (file-order seed binding, beyond the worker's two), noise~→hip~→lop~→*~→clip~,
+  noise~ AM by phasor~ → wrap~/-~, noise~ fan to max~/min~→lop~/hip~, noise~ /~ sig~ → -~ — all inf dB native+wasm, hvcc seeds identical
+  across 4 builds, renders non-silent. Unpinned hvcc test-noise.pd −3.02 dB intra-cluster (the pin is needed); discrimination: seed off by
+  one −3.00 dB, permuted 3-seed order −3.02 dB. Prior anchors: 33 patches × native+wasm IR byte-identical to master `84e34db`'s binary
+  (66/66). Errors: inlet edge, missing seed, wrong seed count — all reproduced. The worker's deviation from TASKS Do-6 (creation args
+  IGNORED, not a hard error) follows hvcc and is ACCEPTED (C1 over TASKS text). The seed pin is a harness-side input fix, not a change
+  to the oracle (C1: still SNR-cluster over N rebuilds). **Cycle 22: `bp~`** — chosen over `s~`/`r~` (test-send_receive.pd) and
+  `delwrite~`/`delread~` (test-delwrite.pd) because it reuses noise~ for a verbatim test, is a self-contained composite like lop~/hip~,
+  and its biquad primitive is the prerequisite for `biquad~`/`vcf~`. New risk R14 (CI covers one patch) recorded with a gate-extension
+  proposal for the operator. K=1 (one object, one file set).
