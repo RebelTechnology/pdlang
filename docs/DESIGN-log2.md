@@ -170,7 +170,8 @@ gated targets (native, wasm) is measured to be zero (§4.1, §4.2). Concretely:
 1. Add a `log2~f` signal op lowered as §3 (`call @logf` with `nobuiltin` + `fmul 0x3FB8AA3B`, no fast-math).
 2. Expand `ftom~` / `powtodb~` / `rmstodb~` by hvcc's abstraction bodies (§2), so hvcc's own mul+add→fma fusion
    reproduces (`powtodb~` / `rmstodb~`: 1 fma each; `ftom~`: 0).
-3. Retire the refusal row(s) (`harness/evidence/sigbr-cycle38/herr/e03_ftom.pd` in `corpus-errors.txt`), replacing them
+3. Retire the three refusal rows `herr38_e03_ftom` / `herr38_e04_powtodb` / `herr38_e05_rmstodb`
+   (`harness/corpus-errors.txt:95-97`, patches `harness/evidence/sigbr-cycle38/herr/e0{3,4,5}_*.pd`), replacing them
    with a still-refused shape under a new diagnostic per the B26 contract. Add sweep rows (the two probes here are
    ready: `log2/m1_ftom_ramp.pd`, `log2/m2_powtodb_rmstodb.pd`) × the 4 standard geometries, including inputs ≤ 0
    (−inf / 0 outputs; the B30 non-finite rule already scores matching −inf).
