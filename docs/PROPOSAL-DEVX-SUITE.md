@@ -25,8 +25,10 @@ It answers four questions:
   only what needs judgement: clarity, verbosity, actionability, discoverability, comparison with other tools. It must quote
   evidence from the transcript for every score.
 - **Comparative.** Every scenario that makes sense for another tool is also run through hvcc (Python → C → cc), Pd vanilla
-  (console messages; for diagnostics only) and, as the style reference for diagnostics, clang on an equivalent C error. The
-  judge scores pdlang *relative* to these baselines, not in a vacuum.
+  (console messages; for diagnostics only) and clang. **clang is the reference standard** for CLI and diagnostic conventions
+  (operator rule): where pdlang differs from clang without a Pd-specific reason, that counts against it, even if it matches
+  hvcc. hvcc is the baseline for *effort* (how much work the end-to-end workflow takes), not for conventions. The judge
+  scores pdlang *relative* to these baselines, not in a vacuum.
 - **Reproducible.** Runs happen inside the pinned build container (BACKLOG B6). Each scenario is fixed data (patch files +
   task text + ground truth) and the runner captures a full transcript (commands, stdout, stderr, exit codes, wall time,
   artifacts).
@@ -142,7 +144,7 @@ and records what the user actually gets (most likely: a bare address and no mapp
 
 | Dimension | 1 | 3 | 5 |
 |---|---|---|---|
-| **Discoverability** | Must read source code to find the command | `--help` is enough with some trial and error | Obvious first try; options named like clang/cargo |
+| **Discoverability** | Must read source code to find the command | `--help` is enough with some trial and error | Obvious first try for a clang user; flags and output defaults match clang's |
 | **Effort** (commands, glue, time) | Much worse than hvcc | On par with hvcc | Clearly simpler than hvcc |
 | **Localisation** (errors) | No location, or a wrong one | File + object index | File + object (class, args) + GUI coordinates + instance path |
 | **Cause & fix** | Wrong or missing cause | Correct cause, no suggestion | Correct cause + actionable fix (did-you-mean, valid inlet range) |
@@ -180,10 +182,31 @@ Today pdlang has only internal test subcommands (`render-emit-mul`, `render-emit
 `record N`, lowering errors say `node N`, with no file name, object text or coordinates. There's no abstraction or multi-file
 support and no debug info. The first run will score low; that is the point, because it turns DevX into a measurable roadmap.
 The minimum to make the suite meaningful:
-1. A user-facing CLI: `pdlang build main.pd --target {native,wasm32,thumbv7em} -o out/ [-O2] [-g] [--json]`, with the
-   internal subcommands kept behind `pdlang dev …`.
-2. A diagnostics structure carrying file, Pd object index, class + args, canvas coordinates and instance path, rendered in a
-   clang-like style (headline, location, `note:` lines), plus JSON output.
+1. A user-facing CLI that **follows clang's conventions** (operator rule: choose clang over hvcc wherever they differ):
+   ```
+   pdlang -c main.pd -o main.o                       # compile to an object (native host triple by default)
+   pdlang -c main.pd --target=wasm32-wasi -o main.o  # cross-compile, clang-style triples
+   pdlang -c main.pd --target=thumbv7em-none-eabihf -mcpu=cortex-m4 -mfpu=fpv4-sp-d16 -O2 -o main.o
+   pdlang -S -emit-llvm main.pd -o main.ll           # emit textual IR, like clang
+   pdlang -c main.pd -I lib/ -I ~/pd-abstractions    # abstraction search path (Pd's [declare -path])
+   pdlang -c main.pd -g -O0 -MD -MF main.d           # debug info + depfile for make/ninja incremental builds
+   pdlang -c main.pd -Werror -fdiagnostics-format=json
+   pdlang --version ; pdlang -v ...                  # -v prints the sub-steps, like clang -v
+   ```
+   Output names default the way clang's do (`main.pd` → `main.o` with `-c`). Exit codes match clang's (0 success, 1 error).
+   The internal subcommands (`render-emit-mul`, `render-emit-ctx-wasm`, …) move behind `pdlang dev …`.
+2. Diagnostics in **clang's format**, so editors, IDEs and CI log parsers work unchanged:
+   ```
+   lib/env.pd:7:1: error: connection into inlet 2 of 'lop~ 2000', which has inlets 0..1
+   #X connect 3 0 4 2;
+   ^~~~~~~~~~~~~~~~~~~
+   lib/env.pd:5:1: note: 'lop~ 2000' is object #4, at (120, 85) on canvas 'env.pd'
+   main.pd:12:1: note: in instance 2 of abstraction 'voice' (main.pd -> voice.pd -> env.pd)
+   1 error generated.
+   ```
+   `line:col` is the physical location of the offending record in the `.pd` file. Each diagnostic carries the Pd object index,
+   class + args, canvas coordinates and instance path, and has a `-fdiagnostics-format=json` form. Warning groups and
+   `-Werror` work like clang's (e.g. `-Wunsupported-object`, `-Wunconnected-inlet`).
 3. Then: abstractions / `[declare]` (scenarios A03–A05, C07, C10–C11); debug info mapping code back to patch objects (D06);
    a debug-build finiteness check and a probe mode (D01, D07).
 
