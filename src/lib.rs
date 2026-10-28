@@ -103,13 +103,39 @@ pub fn probe_triple(
     }
 }
 
+/// OWL / Cortex-M4F target triple (cycle 25, R17). Written in the short form;
+/// [`emit_object_for_triple`] normalizes it to `thumbv7em-none-unknown-eabihf`
+/// before building the TargetMachine — WITHOUT that normalization LLVM's
+/// `Triple` constructor parses the 3-component string positionally
+/// (arch-vendor-OS), so `eabihf` lands in the OS slot, the environment is
+/// Unknown, `ARMBaseTargetMachine::isTargetHardFloat()` is false and LLVM
+/// silently picks the SOFT-float calling convention (the cycle-24 defect).
+pub const ARM_TRIPLE: &str = "thumbv7em-none-eabihf";
+/// Cortex-M4 (the OWL MCU).
+pub const ARM_CPU: &str = "cortex-m4";
+/// FPv4-SP-D16: single-precision VFPv4 with 16 D registers — the FPU a
+/// Cortex-M4F actually has (`-mfpu=fpv4-sp-d16`). NOT `+vfp4`, which in LLVM
+/// means VFPv4-D32 WITH double precision (`vdiv.f64`, d16–d31) and faults on
+/// the M4F. f64 math (init only) lowers to libgcc `__aeabi_d*` calls instead.
+pub const ARM_FEATURES: &str = "+vfp4d16sp";
+
+/// Emit `module` to a Cortex-M4F (OWL) object: AAPCS-VFP hard-float calling
+/// convention + FPv4-SP-D16 instructions only. Same plumbing as wasm.
+pub fn emit_arm_object(module: &Module, out: &Path) -> Result<String, String> {
+    emit_object_for_triple(module, out, ARM_TRIPLE, ARM_CPU, ARM_FEATURES)
+}
+
 /// Emit `module` to an object file at `out` for an ARBITRARY triple, via
 /// pdlang's OWN inkwell `TargetMachine` (charter G3/D8 — NOT clang). The module
 /// is stamped with the target's triple + data layout first, so pointer size and
 /// alignment are correct for the target (e.g. 32-bit pointers on wasm32). The
 /// SAME `module` (e.g. `build_slice0_module`) can thus be emitted for native and
 /// wasm32 with only the triple/CPU/features changing — the one-IR-many-targets
-/// mechanism (G2). Returns the triple string used.
+/// mechanism (G2). The triple is NORMALIZED first (as `llc -mtriple` does):
+/// the TargetMachine derives float ABI etc. from the parsed environment, which
+/// a non-normalized `arch-vendor-env` string loses (R17). Already-normalized
+/// triples (e.g. `wasm32-unknown-unknown`) are unchanged by this. Returns the
+/// normalized triple string used.
 pub fn emit_object_for_triple(
     module: &Module,
     out: &Path,
@@ -117,7 +143,7 @@ pub fn emit_object_for_triple(
     cpu: &str,
     features: &str,
 ) -> Result<String, String> {
-    let triple = TargetTriple::create(triple_str);
+    let triple = TargetMachine::normalize_triple(&TargetTriple::create(triple_str));
     let target = Target::from_triple(&triple).map_err(|e| e.to_string())?;
     let tm = target
         .create_target_machine(
@@ -137,7 +163,7 @@ pub fn emit_object_for_triple(
     module.set_data_layout(&tm.get_target_data().get_data_layout());
     tm.write_to_file(module, FileType::Object, out)
         .map_err(|e| e.to_string())?;
-    Ok(triple_str.to_string())
+    Ok(triple.as_str().to_string_lossy().to_string())
 }
 
 /// Emit `module` to a native object file at `out` via the host TargetMachine.
@@ -216,6 +242,110 @@ mod tests {
             ir.contains("llvm.fma.f32"),
             "osc~ must use true llvm.fma.f32"
         );
+    }
+
+    /// Cycle 25 (R17): parse the `.ARM.attributes` "aeabi" File subsection of
+    /// an ELF32-LE object into (tag, value) pairs (integer-valued tags only;
+    /// string tags are skipped). In-process, no disassembler.
+    fn arm_attributes(obj: &[u8]) -> Vec<(u64, u64)> {
+        let u16at = |o: usize| u16::from_le_bytes([obj[o], obj[o + 1]]) as usize;
+        let u32at = |o: usize| u32::from_le_bytes(obj[o..o + 4].try_into().unwrap()) as usize;
+        assert_eq!(&obj[0..4], b"\x7fELF", "not an ELF object");
+        assert_eq!(obj[4], 1, "expected ELF32");
+        let (shoff, shentsize, shnum, shstrndx) =
+            (u32at(0x20), u16at(0x2e), u16at(0x30), u16at(0x32));
+        let sh = |i: usize| shoff + i * shentsize;
+        let strtab = u32at(sh(shstrndx) + 16);
+        let mut attrs = None;
+        for i in 0..shnum {
+            let name_off = strtab + u32at(sh(i));
+            let end = obj[name_off..].iter().position(|&b| b == 0).unwrap();
+            if &obj[name_off..name_off + end] == b".ARM.attributes" {
+                let (off, size) = (u32at(sh(i) + 16), u32at(sh(i) + 20));
+                attrs = Some(&obj[off..off + size]);
+            }
+        }
+        let a = attrs.expect("no .ARM.attributes section");
+        assert_eq!(a[0], b'A', "attributes format version");
+        let uleb = |p: &mut usize| {
+            let (mut v, mut shift) = (0u64, 0);
+            loop {
+                let b = a[*p];
+                *p += 1;
+                v |= ((b & 0x7f) as u64) << shift;
+                shift += 7;
+                if b & 0x80 == 0 {
+                    return v;
+                }
+            }
+        };
+        // 'A' | u32 len | "aeabi\0" | 0x01 (File) | u32 size | attributes...
+        let mut p = 1 + 4;
+        assert_eq!(&a[p..p + 6], b"aeabi\0", "vendor must be aeabi");
+        p += 6;
+        assert_eq!(a[p], 1, "expected a Tag_File subsection");
+        let sub_end = p + u32::from_le_bytes(a[p + 1..p + 5].try_into().unwrap()) as usize;
+        p += 5;
+        let mut out = Vec::new();
+        while p < sub_end {
+            let tag = uleb(&mut p);
+            // NTBS-valued tags: 4, 5, 67, and (by the >32 rule) odd tags.
+            if tag == 4 || tag == 5 || tag == 67 || (tag > 32 && tag % 2 == 1) {
+                p += a[p..].iter().position(|&b| b == 0).unwrap() + 1;
+            } else {
+                out.push((tag, uleb(&mut p)));
+            }
+        }
+        out
+    }
+
+    /// Cycle 25 (R17): the ARM object must be executable on a Cortex-M4F.
+    /// Asserts the AAPCS build attributes LLVM records for the TargetMachine it
+    /// actually used: Tag_ABI_VFP_args (28) = 1 "VFP registers" (hard-float CC),
+    /// Tag_FP_arch (10) = 6 "VFPv4-D16", Tag_ABI_HardFP_use (27) = 1 "SP only".
+    /// The cycle-24 emission (un-normalized triple + `+vfp4`) has NO tag 28 and
+    /// Tag_FP_arch = 5 (VFPv4, D32 + double precision) — this test fails on it.
+    #[test]
+    fn arm_object_is_hard_float_fpv4_sp_d16() {
+        init_all_targets();
+        let ctx = Context::create();
+        let module = build_slice0_module(&ctx, "test_arm_abi");
+        let out = std::env::temp_dir().join(format!("pdlang_arm_abi_{}.o", std::process::id()));
+        let triple = emit_arm_object(&module, &out).expect("ARM emit");
+        let obj = std::fs::read(&out).unwrap();
+        let _ = std::fs::remove_file(&out);
+        let attrs = arm_attributes(&obj);
+        let get = |t: u64| attrs.iter().find(|(k, _)| *k == t).map(|(_, v)| *v);
+        assert_eq!(
+            get(28),
+            Some(1),
+            "Tag_ABI_VFP_args must be VFP registers (hard-float CC); attrs {:?}",
+            attrs
+        );
+        assert_eq!(
+            get(10),
+            Some(6),
+            "Tag_FP_arch must be VFPv4-D16; attrs {:?}",
+            attrs
+        );
+        assert_eq!(
+            get(27),
+            Some(1),
+            "Tag_ABI_HardFP_use must be SP only; attrs {:?}",
+            attrs
+        );
+        assert_eq!(
+            triple, "thumbv7em-none-unknown-eabihf",
+            "triple must be normalized"
+        );
+    }
+
+    /// Normalization must not touch the already-normalized wasm triple (the
+    /// wasm bytes stay identical).
+    #[test]
+    fn wasm_triple_normalization_is_identity() {
+        let t = TargetMachine::normalize_triple(&TargetTriple::create("wasm32-unknown-unknown"));
+        assert_eq!(t.as_str().to_string_lossy(), "wasm32-unknown-unknown");
     }
 
     /// The trivial scale module (Phase-0 plumbing proof) still verifies.

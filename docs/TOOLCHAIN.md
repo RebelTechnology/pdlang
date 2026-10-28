@@ -124,6 +124,25 @@ see the honest finding below.
 | `qemu-system-arm` (Cortex-M run) | **ABSENT — not obtainable** | NOT in any Amazon Linux 2 repo (even `--enablerepo='*'`); only `qemu-system-aarch64` (64-bit) and `qemu-system-x86` exist. A `thumbv7em-none-eabihf` semihosting ELF needs `qemu-system-arm -M mps2-an385`/`lm3s6965evb` — unavailable. |
 | `qemu-arm` (32-bit user-mode) | **ABSENT** | `qemu-user-static` (installed) ships only `qemu-aarch64-static`, `qemu-i386-static`, `qemu-x86_64-static` — **no 32-bit ARM**. Would not run a freestanding Cortex-M binary anyway. |
 
+### pdlang's own ARM target settings (cycle 25, R17)
+
+pdlang emits ARM objects itself (inkwell TargetMachine, `lib.rs`
+`emit_arm_object`): triple `thumbv7em-none-eabihf` (normalized internally to
+`thumbv7em-none-unknown-eabihf` — the un-normalized triple silently gave the
+soft-float calling convention before cycle 25), cpu `cortex-m4`, features
+`+vfp4d16sp` (FPv4-SP-D16; `+vfp4` enables VFPv4-D32 + double precision, which a
+Cortex-M4F lacks). The objects carry `Tag_ABI_VFP_args: VFP registers`,
+`Tag_FP_arch: VFPv4-D16`, `Tag_ABI_HardFP_use: SP only`, and link ONLY with the
+hard-float OWL flags:
+
+```
+arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 \
+    --specs=nosys.specs host.c pdlang_obj.o -o patch.elf -lm
+```
+
+f64 init math becomes libgcc `__aeabi_d*` calls. Check an object with
+`llvm-readelf -A obj.o` and `llvm-objdump -d obj.o | grep -c '\.f64'` (must be 0).
+
 ### Exact install commands (reproducible)
 
 ```

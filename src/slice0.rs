@@ -128,6 +128,20 @@ pub fn routing_from_patch(patch: &Patch) -> Result<(f64, f64), String> {
             .iter()
             .find(|e| e.dst_node == dac.index && e.dst_inlet == inlet)
             .ok_or_else(|| format!("no connection into dac~ inlet {}", inlet))?;
+        // Signal fan-in (cycle 25, R18): this Slice-0 path cannot sum; the graph
+        // walk (`render-emit-mul`) can. Hard error, never a first-edge drop.
+        let n_in = patch
+            .edges
+            .iter()
+            .filter(|e| e.dst_node == dac.index && e.dst_inlet == inlet)
+            .count();
+        if n_in > 1 {
+            return Err(format!(
+                "dac~ inlet {} has {} connections: signal fan-in is not supported on the \
+                 Slice-0 osc~->dac~ path (use the graph walk, render-emit-mul)",
+                inlet, n_in
+            ));
+        }
         let src = patch
             .node(edge.src_node)
             .ok_or_else(|| format!("edge src node {} not found", edge.src_node))?;
@@ -626,6 +640,187 @@ struct SendRecvPlan {
     /// whose input is stored into the slot at the end of every sample. Interned
     /// lazily during resolution so an unreachable delayed `r~` costs nothing.
     vars: std::cell::RefCell<Vec<usize>>,
+    /// hvcc's effective per-inlet signal-connection order (cycle 25, R18): the
+    /// order `cascade_expansion` folds a fan-in in. Built with the plan because
+    /// hvcc's `remap_send_receive` is one of the steps that permutes it.
+    inlet_order: InletOrder,
+}
+
+/// Pseudo-inlet holding the REST of an identity binop's split left-inlet list
+/// (`+~ 0` / `-~ 0` / `*~ 1` / `/~ 1` with >1 left connections, see
+/// `InletOrder`). No supported object has an inlet this high.
+const IDENT_REST_INLET: usize = 7;
+
+/// Memo key of the `j`-th (j >= 1) implicit `__add~f` hvcc's `cascade_expansion`
+/// builds for the fan-in into `(dst, inlet)` (cycle 25, R18). A region
+/// (`usize::MAX / 4` downward) disjoint from `hip_inner_key` (`usize::MAX / 2`
+/// downward) and `clip_inner_key`/`wrap_inner_key` (`usize::MAX` downward) for
+/// any realistic node index, and distinct per (dst, inlet, j) for j < 2^16.
+fn fanin_add_key(dst: usize, inlet: usize, j: usize) -> usize {
+    usize::MAX / 4 - ((dst * 8 + inlet) << 16) - j
+}
+
+/// hvcc's effective order of the signal connections into every inlet (cycle 25,
+/// R18). Pd sums every signal connection into one inlet; hvcc makes that sum
+/// explicit in `HeavyGraph.cascade_expansion` (HeavyGraph.py:646-688) as a
+/// LEFT FOLD of `__add~f` over `o.inlet_connections[i]`: `((c0 + c1) + c2) + ..`.
+/// f32 addition is commutative but NOT associative, so the ORDER of that list
+/// decides the bits. It is NOT the `#X connect` order: it is the connect order
+/// as permuted by the graph rewrites that run BEFORE `cascade_expansion`
+/// (`HeavyGraph.prepare`, HeavyGraph.py:441-455), which this struct replays:
+///
+/// 1. `connect_objects` appends in `#X connect` (file) order.
+/// 2. `remap_send_receive` (HeavyGraph.py:528-604): for each send name with a
+///    connected `s~` (registration order = first `s~`/`r~` object of the name),
+///    every `r~` of that name (file order) has its outlet connections re-sourced
+///    from a new `__varread~f`/`__add~f`. A re-sourced connection is removed from
+///    its destination inlet list and APPENDED at the end
+///    (`HeavyLangObject.replace_connection`, HeavyLangObject.py:264-267:
+///    "connection order doesn't matter at the inlet").
+/// 3. `reduce` (HeavyGraph.py:606-644) iterates the original objects in file
+///    order. Abstractions (`osc~ phasor~ sig~ noise~ lop~ hip~ bp~ clip~ wrap~`,
+///    all `pd2hv/libs/pd/*.pd` graphs) reduce to themselves: their connections
+///    never move. An `HLangBinop` (`*~ +~ -~ /~ max~ min~`) is replaced by an IR
+///    object, so each of its OUTLET connections is appended at the end of its
+///    destination's list at that moment, while its own INLET lists move
+///    order-preserving. `dac~` (`HLangDac`) only moves its inlet lists
+///    order-preserving. An identity binop (`+~ 0`, `-~ 0`, `*~ 1`, `/~ 1`, right
+///    inlet unconnected, HLangBinop.py:100-125) with >1 left connections becomes
+///    ONE `__add~f` with the current first connection on inlet 0 and the rest
+///    on inlet 1 (`IDENT_REST_INLET` here), so its value is `c0 + fold(rest)`.
+///
+/// Verified in hvcc's GENERATED C for 3- and 4-edge fan-in in non-sorted
+/// connect order with mixed-magnitude sources (evidence
+/// `harness/evidence/fanin-cycle25-native.txt` section 1) and by inf dB renders.
+#[derive(Debug, Default)]
+struct InletOrder {
+    /// (dst node, inlet) -> indices into `patch.edges`, in hvcc's order.
+    lists: std::collections::HashMap<(usize, usize), Vec<usize>>,
+    /// Identity binops hvcc split into `c0 + fold(rest)` (see above).
+    ident_split: std::collections::HashSet<usize>,
+    /// `*~ 0` nodes: hvcc removes them AND their connections (HLangBinop.py:
+    /// "this object does nothing at all"). Feeding a fan-in is a hard error.
+    dropped: std::collections::HashSet<usize>,
+}
+
+/// `Some(k)` if `node` is a signal binop whose right operand is the creation-arg
+/// scalar `k` with NOTHING connected to inlet 1 (hvcc's `f_` connection format).
+fn binop_scalar_arg(patch: &Patch, node: &pdparse::Node) -> Option<f64> {
+    if !matches!(
+        node.name.as_str(),
+        "*~" | "+~" | "-~" | "/~" | "max~" | "min~"
+    ) {
+        return None;
+    }
+    let k = node.args.first().and_then(|a| a.as_num())?;
+    if patch
+        .edges
+        .iter()
+        .any(|e| e.dst_node == node.index && e.dst_inlet == 1)
+    {
+        return None;
+    }
+    Some(k)
+}
+
+impl InletOrder {
+    fn build(patch: &Patch) -> InletOrder {
+        let mut io = InletOrder::default();
+        for (i, e) in patch.edges.iter().enumerate() {
+            io.lists
+                .entry((e.dst_node, e.dst_inlet))
+                .or_default()
+                .push(i);
+        }
+        let mut nodes: Vec<&pdparse::Node> = patch.nodes.iter().collect();
+        nodes.sort_by_key(|n| n.index);
+        let out_edges = |src: usize| -> Vec<usize> {
+            (0..patch.edges.len())
+                .filter(|&i| patch.edges[i].src_node == src)
+                .collect()
+        };
+
+        // 2. remap_send_receive: r~ outlet connections re-sourced (appended).
+        let sr_name = |n: &pdparse::Node| -> Option<String> {
+            sendrecv_class(&n.name)?;
+            match n.args.as_slice() {
+                [pdparse::Arg::Sym(s)] => Some(s.clone()),
+                _ => None,
+            }
+        };
+        let mut names: Vec<String> = Vec::new();
+        for n in &nodes {
+            if let Some(nm) = sr_name(n) {
+                if !names.contains(&nm) {
+                    names.push(nm);
+                }
+            }
+        }
+        for nm in &names {
+            let connected_send = nodes.iter().any(|n| {
+                sendrecv_class(&n.name) == Some(true)
+                    && sr_name(n).as_deref() == Some(nm.as_str())
+                    && patch.edges.iter().any(|e| e.dst_node == n.index)
+            });
+            if !connected_send {
+                continue;
+            }
+            for r in nodes.iter().filter(|n| {
+                sendrecv_class(&n.name) == Some(false) && sr_name(n).as_deref() == Some(nm.as_str())
+            }) {
+                for i in out_edges(r.index) {
+                    io.move_to_end(i);
+                }
+            }
+        }
+
+        // 3. reduce: binops in file order (dac~ and abstractions never permute).
+        for n in &nodes {
+            if !matches!(n.name.as_str(), "*~" | "+~" | "-~" | "/~" | "max~" | "min~") {
+                continue;
+            }
+            if let Some(k) = binop_scalar_arg(patch, n) {
+                let identity = match n.name.as_str() {
+                    "+~" | "-~" => k == 0.0,
+                    "*~" | "/~" => k == 1.0,
+                    _ => false,
+                };
+                if identity {
+                    let left = io.lists.entry((n.index, 0)).or_default();
+                    if left.len() > 1 {
+                        let rest = left.split_off(1);
+                        io.lists.insert((n.index, IDENT_REST_INLET), rest);
+                        io.ident_split.insert(n.index);
+                    }
+                } else if n.name == "*~" && k == 0.0 {
+                    io.dropped.insert(n.index);
+                }
+            }
+            for i in out_edges(n.index) {
+                io.move_to_end(i);
+            }
+        }
+        io
+    }
+
+    /// Remove edge `i` from whichever inlet list holds it and append it there.
+    fn move_to_end(&mut self, i: usize) {
+        for list in self.lists.values_mut() {
+            if let Some(p) = list.iter().position(|x| *x == i) {
+                list.remove(p);
+                list.push(i);
+                return;
+            }
+        }
+    }
+
+    /// The edges into `(dst, inlet)`, in hvcc's fold order.
+    fn edges(&self, dst: usize, inlet: usize) -> &[usize] {
+        self.lists
+            .get(&(dst, inlet))
+            .map(|v| v.as_slice())
+            .unwrap_or(&[])
+    }
 }
 
 fn sendrecv_class(name: &str) -> Option<bool> {
@@ -639,7 +834,10 @@ fn sendrecv_class(name: &str) -> Option<bool> {
 impl SendRecvPlan {
     fn build(patch: &Patch) -> Result<SendRecvPlan, String> {
         use std::collections::{HashMap, HashSet};
-        let mut plan = SendRecvPlan::default();
+        let mut plan = SendRecvPlan {
+            inlet_order: InletOrder::build(patch),
+            ..SendRecvPlan::default()
+        };
         // (node index, is_send, name), file order.
         let mut objs: Vec<(usize, bool, String)> = Vec::new();
         let mut nodes: Vec<&pdparse::Node> = patch.nodes.iter().collect();
@@ -704,13 +902,10 @@ impl SendRecvPlan {
                     ));
                 }
             }
-            if is_send && patch.edges.iter().filter(|e| e.dst_node == n.index).count() > 1 {
-                return Err(format!(
-                    "{} (node {}) has more than one incoming connection: summed inputs into a \
-                     signal send are not supported",
-                    n.name, n.index
-                ));
-            }
+            // Several connections into a signal send (cycle 25, R18): hvcc moves
+            // them all onto the `__varwrite~f` (remap_send_receive, order
+            // preserved) and `cascade_expansion` sums them; the sum is lowered
+            // by `resolve_signal(s~, 0)` like any other fan-in.
             objs.push((n.index, is_send, name));
         }
         if objs.is_empty() {
@@ -819,14 +1014,147 @@ fn resolve_signal(
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, String> {
-    let edge = patch
-        .edges
-        .iter()
-        .find(|e| e.dst_node == dst_node && e.dst_inlet == dst_inlet)
-        .ok_or_else(|| format!("no connection into node {} inlet {}", dst_node, dst_inlet))?;
+    resolve_fanin(
+        patch,
+        dst_node,
+        dst_inlet,
+        dst_inlet,
+        oscs_order,
+        lops_order,
+        noises_order,
+        srp,
+    )
+}
+
+/// Signal-inlet FAN-IN (cycle 25, R18): every signal connection into
+/// `(dst_node, list_inlet)` (a real inlet, or `IDENT_REST_INLET`), summed as
+/// hvcc's `cascade_expansion` left fold of `__add~f` in hvcc's order
+/// (`InletOrder`): `((c0 + c1) + c2) + ..`, each add a plain `fadd` (0
+/// fast-math, C2) with a synthetic memo key. A single connection takes the
+/// pre-cycle-25 path unchanged (byte-identical IR). `dst_inlet` is the inlet
+/// named in errors.
+#[allow(clippy::too_many_arguments)]
+fn resolve_fanin(
+    patch: &Patch,
+    dst_node: usize,
+    list_inlet: usize,
+    dst_inlet: usize,
+    oscs_order: &mut Vec<(usize, f64)>,
+    lops_order: &mut Vec<(usize, f32, FilterKind)>,
+    noises_order: &mut Vec<usize>,
+    srp: &SendRecvPlan,
+) -> Result<Signal, String> {
+    let order = srp.inlet_order.edges(dst_node, list_inlet).to_vec();
+    if order.is_empty() {
+        return Err(format!(
+            "no connection into node {} inlet {}",
+            dst_node, dst_inlet
+        ));
+    }
+    if order.len() > 1 {
+        for &i in &order {
+            let s = patch.edges[i].src_node;
+            if srp.inlet_order.dropped.contains(&s) {
+                return Err(format!(
+                    "node {} inlet {} has {} signal connections and one comes from `*~ 0` (node \
+                     {}), which hvcc deletes with its connections: that fan-in is not verified",
+                    dst_node,
+                    dst_inlet,
+                    order.len(),
+                    s
+                ));
+            }
+        }
+    }
+    let mut acc = resolve_edge(
+        patch,
+        &patch.edges[order[0]],
+        dst_node,
+        dst_inlet,
+        oscs_order,
+        lops_order,
+        noises_order,
+        srp,
+    )?;
+    for (j, &i) in order.iter().enumerate().skip(1) {
+        let next = resolve_edge(
+            patch,
+            &patch.edges[i],
+            dst_node,
+            dst_inlet,
+            oscs_order,
+            lops_order,
+            noises_order,
+            srp,
+        )?;
+        acc = Signal::Add(
+            fanin_add_key(dst_node, list_inlet, j),
+            Box::new(acc),
+            BinRight::Signal(Box::new(next)),
+        );
+    }
+    Ok(acc)
+}
+
+/// hvcc's identity-binop fan-in (cycle 25, R18; HLangBinop.py:100-125): `+~ 0`,
+/// `-~ 0`, `*~ 1` or `/~ 1` with >1 left connections is ONE `__add~f` with the
+/// first connection on inlet 0 and the rest (cascade-summed) on inlet 1: the
+/// node's value is `c0 + fold(rest)` — no `+ 0` / `* 1` op, and a `-~ 0` sums.
+#[allow(clippy::too_many_arguments)]
+fn resolve_ident_split(
+    patch: &Patch,
+    src: &pdparse::Node,
+    oscs_order: &mut Vec<(usize, f64)>,
+    lops_order: &mut Vec<(usize, f32, FilterKind)>,
+    noises_order: &mut Vec<usize>,
+    srp: &SendRecvPlan,
+) -> Result<Signal, String> {
+    let c0 = resolve_fanin(
+        patch,
+        src.index,
+        0,
+        0,
+        oscs_order,
+        lops_order,
+        noises_order,
+        srp,
+    )?;
+    let rest = resolve_fanin(
+        patch,
+        src.index,
+        IDENT_REST_INLET,
+        0,
+        oscs_order,
+        lops_order,
+        noises_order,
+        srp,
+    )?;
+    Ok(Signal::Add(
+        src.index,
+        Box::new(c0),
+        BinRight::Signal(Box::new(rest)),
+    ))
+}
+
+/// Resolve the `Signal` carried by ONE parsed edge `edge` into
+/// `(dst_node, dst_inlet)` (the per-connection body of `resolve_signal`).
+#[allow(clippy::too_many_arguments)]
+fn resolve_edge(
+    patch: &Patch,
+    edge: &pdparse::Edge,
+    dst_node: usize,
+    dst_inlet: usize,
+    oscs_order: &mut Vec<(usize, f64)>,
+    lops_order: &mut Vec<(usize, f32, FilterKind)>,
+    noises_order: &mut Vec<usize>,
+    srp: &SendRecvPlan,
+) -> Result<Signal, String> {
     let src = patch
         .node(edge.src_node)
         .ok_or_else(|| format!("edge src node {} not found", edge.src_node))?;
+    if srp.inlet_order.ident_split.contains(&src.index) {
+        return resolve_ident_split(patch, src, oscs_order, lops_order, noises_order, srp);
+    }
     match src.name.as_str() {
         "osc~" => {
             let freq = src
@@ -902,6 +1230,17 @@ fn resolve_signal(
             // first-class source here, it resolves identically whether it feeds
             // a `dac~` inlet or a binop's inlet (the binop's `resolve_binop_right`
             // recurses into `resolve_signal` on inlet 1, reaching this arm).
+            //
+            // hvcc's sig~ (pd2hv/libs/pd/sig~.pd) has ONE CONTROL `inlet`
+            // (runtime value); any connection into it is out of scope and was
+            // silently ignored before cycle 25 — now an honest hard error (C6).
+            if let Some(e) = patch.edges.iter().find(|e| e.dst_node == src.index) {
+                return Err(format!(
+                    "sig~ (node {}) inlet {} is connected (from node {}); sig~ has only a \
+                     control inlet (runtime value), out of the signal-graph scope",
+                    src.index, e.dst_inlet, e.src_node
+                ));
+            }
             let k = src.args.first().and_then(|a| a.as_num()).unwrap_or(0.0) as f32;
             Ok(Signal::Sig(src.index, k))
         }
@@ -1425,7 +1764,25 @@ fn resolve_binop_right(
     srp: &SendRecvPlan,
 ) -> Result<BinRight, String> {
     match src.args.first().and_then(|a| a.as_num()) {
-        Some(scalar) => Ok(BinRight::Scalar(scalar)),
+        Some(scalar) => {
+            // A signal into the RIGHT inlet of a scalar-arg binop (`*~ 0.5`):
+            // Pd makes that inlet control-rate, while hvcc's HLangBinop (`ff`
+            // format) silently drops the arg and multiplies two signals. Before
+            // cycle 25 pdlang silently dropped the EDGE. Unverified against Pd
+            // semantics -> honest hard error (C6), never a silent drop.
+            if let Some(e) = patch
+                .edges
+                .iter()
+                .find(|e| e.dst_node == src.index && e.dst_inlet == 1)
+            {
+                return Err(format!(
+                    "{} (node {}) has a scalar arg {} AND a connection into inlet 1 (from node \
+                     {}): a signal into the right inlet of a scalar-arg binop is not supported",
+                    class, src.index, scalar, e.src_node
+                ));
+            }
+            Ok(BinRight::Scalar(scalar))
+        }
         None => {
             let sig = resolve_signal(
                 patch,
@@ -6468,7 +6825,8 @@ mod tests {
             ("#X obj 0 0 s~ a;\n#X obj 0 0 r~ a;\n#X obj 0 0 dac~;\n#X connect 1 0 2 0;\n", "no connected s~"),
             ("#X obj 0 0 osc~ 440;\n#X obj 0 0 s~ m;\n#X obj 0 0 s~ m;\n#X obj 0 0 s~ m;\n#X obj 0 0 r~ m;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X connect 0 0 3 0;\n#X connect 4 0 5 0;\n", "3 connected s~"),
             ("#X obj 0 0 osc~ 440;\n#X obj 0 0 s~ m;\n#X obj 0 0 r~ m;\n#X obj 0 0 s~ m;\n#X obj 0 0 dac~;\n#X obj 0 0 *~ 0.5;\n#X connect 0 0 1 0;\n#X connect 2 0 5 0;\n#X connect 5 0 3 0;\n#X connect 5 0 4 0;\n", "2 sends"),
-            ("#X obj 0 0 osc~ 440;\n#X obj 0 0 osc~ 220;\n#X obj 0 0 s~ a;\n#X obj 0 0 r~ a;\n#X obj 0 0 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n", "more than one incoming"),
+            // (cycle 25, R18: s~ fan-in is now SUMMED like hvcc, not an error —
+            // see `fanin_*` tests; the former "more than one incoming" case is gone.)
             ("#X obj 0 0 osc~ 440;\n#X obj 0 0 s~ a;\n#X obj 0 0 r~ a;\n#X obj 0 0 dac~;\n#X connect 0 0 1 1;\n#X connect 2 0 3 0;\n", "inlet 1 is connected"),
             ("#X obj 0 0 osc~ 440;\n#X obj 0 0 s~ a;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n", "outgoing edge"),
             ("#X obj 0 0 osc~ 440;\n#X obj 0 0 dac~;\n", "no connected inlet"),
@@ -6882,6 +7240,417 @@ mod tests {
                 *want,
                 "anchor #{} render IR changed vs master fd07f25:\n{}",
                 i,
+                ir
+            );
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Cycle 25 (R18): signal-inlet FAN-IN = hvcc's implicit left-fold sum.
+    // ---------------------------------------------------------------------
+
+    /// A patch: `objs` (one `#X obj` each, index = position) and `conns`
+    /// `(src, dst, inlet)` in `#X connect` order.
+    fn fanin_pd(objs: &[&str], conns: &[(usize, usize, usize)]) -> String {
+        let mut s = String::from("#N canvas 0 0 300 300 10;\n");
+        for o in objs {
+            s.push_str(&format!("#X obj 0 0 {};\n", o));
+        }
+        for (a, b, i) in conns {
+            s.push_str(&format!("#X connect {} 0 {} {};\n", a, b, i));
+        }
+        s
+    }
+
+    /// One per-sample f32 source of the Rust reference.
+    #[derive(Clone, Copy)]
+    enum RefSrc {
+        K(f32),
+        Ph(f64),
+    }
+
+    fn ref_src(s: RefSrc, n: usize) -> Vec<f32> {
+        match s {
+            RefSrc::K(k) => vec![k; n],
+            RefSrc::Ph(f) => hvcc_phasor_ref(f, n),
+        }
+    }
+
+    /// hvcc `cascade_expansion` reference: `((c0 + c1) + c2) + ..` per sample.
+    fn ref_fold(srcs: &[RefSrc], n: usize) -> Vec<f32> {
+        let cols: Vec<Vec<f32>> = srcs.iter().map(|s| ref_src(*s, n)).collect();
+        (0..n)
+            .map(|t| {
+                let mut acc = cols[0][t];
+                for c in &cols[1..] {
+                    acc += c[t];
+                }
+                acc
+            })
+            .collect()
+    }
+
+    fn src_obj(s: RefSrc) -> String {
+        match s {
+            RefSrc::K(k) => format!("sig~ {:e}", k),
+            RefSrc::Ph(f) => format!("phasor~ {}", f),
+        }
+    }
+
+    /// JIT: 2/3/4 edges into dac~ L in a NON-sorted connect order are summed
+    /// bit-exactly as hvcc's left fold in connect order (all sources here are
+    /// abstraction graphs, which hvcc never re-orders), and the reference
+    /// DISCRIMINATES the order (a different association gives other bits).
+    #[test]
+    fn fanin_jit_bit_exact_vs_hvcc_fold_2_3_4() {
+        let ctx = Context::create();
+        let (bs, nblk) = (64usize, 4usize);
+        let n = bs * nblk;
+        // (sources in file order, connect order as indices into them)
+        let cases: Vec<(Vec<RefSrc>, Vec<usize>)> = vec![
+            (vec![RefSrc::Ph(440.0), RefSrc::K(0.37)], vec![1, 0]),
+            (
+                vec![RefSrc::K(1e8), RefSrc::Ph(440.0), RefSrc::K(-1e8)],
+                vec![2, 0, 1],
+            ),
+            (
+                vec![
+                    RefSrc::K(1e8),
+                    RefSrc::Ph(440.0),
+                    RefSrc::K(-1e8),
+                    RefSrc::Ph(330.0),
+                ],
+                vec![1, 3, 0, 2],
+            ),
+        ];
+        for (srcs, order) in cases {
+            let mut objs = vec!["dac~".to_string()];
+            objs.extend(srcs.iter().map(|s| src_obj(*s)));
+            let objs_ref: Vec<&str> = objs.iter().map(|s| s.as_str()).collect();
+            let conns: Vec<(usize, usize, usize)> = order.iter().map(|&k| (k + 1, 0, 0)).collect();
+            let pd = fanin_pd(&objs_ref, &conns);
+            let m = build_from_text(&ctx, "fanin", &pd);
+            assert!(m.verify().is_ok(), "{:?}", m.verify().err());
+            let out = jit_render_blocks(&m, bs, nblk);
+            let in_order: Vec<RefSrc> = order.iter().map(|&k| srcs[k]).collect();
+            let want = ref_fold(&in_order, n);
+            for b in 0..nblk {
+                for i in 0..bs {
+                    let got = out[b * 2 * bs + i];
+                    assert_eq!(
+                        got.to_bits(),
+                        want[b * bs + i].to_bits(),
+                        "fan-in L sample {} of\n{}",
+                        b * bs + i,
+                        pd
+                    );
+                    assert_eq!(out[b * 2 * bs + bs + i], 0.0, "R must be silent");
+                }
+            }
+            if order.len() >= 3 {
+                // File order (a plausible wrong model) is measurably different.
+                assert_ne!(ref_fold(&srcs, n), want, "case does not discriminate order");
+            }
+        }
+    }
+
+    /// hvcc's REDUCE re-appends a binop source's connection (file order) and its
+    /// remap re-appends an r~'s (InletOrder): verified orders, checked directly.
+    #[test]
+    fn fanin_order_replays_hvcc_rewrites() {
+        // d_binsrc: 0 dac, 1 sig 1e8, 2 +~ 0.5, 3 sig 7, 4 sig -1e8, 5 max~ 2, 6 sig 3
+        // connect into dac L: 5, 2, 4, 1 -> hvcc (generated C): [4, 1, 2, 5]
+        let pd = fanin_pd(
+            &[
+                "dac~",
+                "sig~ 1e+08",
+                "+~ 0.5",
+                "sig~ 7",
+                "sig~ -1e+08",
+                "max~ 2",
+                "sig~ 3",
+            ],
+            &[
+                (3, 2, 0),
+                (6, 5, 0),
+                (5, 0, 0),
+                (2, 0, 0),
+                (4, 0, 0),
+                (1, 0, 0),
+            ],
+        );
+        let p = pdparse::parse_patch(&pd).unwrap();
+        let io = InletOrder::build(&p);
+        let srcs: Vec<usize> = io
+            .edges(0, 0)
+            .iter()
+            .map(|&i| p.edges[i].src_node)
+            .collect();
+        assert_eq!(srcs, vec![4, 1, 2, 5]);
+        // and the JIT value is hvcc's ((-1e8 + 1e8) + 7.5) + max(3, 2) = 10.5
+        // (connect order would give ((3 + 7.5) - 1e8) + 1e8 = 8).
+        let ctx = Context::create();
+        let out = jit_render_blocks(&build_from_text(&ctx, "b", &pd), 16, 1);
+        assert!(out[..16].iter().all(|x| *x == 10.5), "{:?}", &out[..16]);
+
+        // r~ source: remap re-appends it. 0 dac, 1 r~ y, 2 sig 1e8, 3 sig -1e8,
+        // 4 s~ y, 5 phasor 440 -> s~ y ; dac L connect: 1, 2, 3 -> [2, 3, 1]
+        let pd = fanin_pd(
+            &[
+                "dac~",
+                "r~ y",
+                "sig~ 1e+08",
+                "sig~ -1e+08",
+                "s~ y",
+                "phasor~ 440",
+            ],
+            &[(5, 4, 0), (1, 0, 0), (2, 0, 0), (3, 0, 0)],
+        );
+        let p = pdparse::parse_patch(&pd).unwrap();
+        let io = InletOrder::build(&p);
+        let srcs: Vec<usize> = io
+            .edges(0, 0)
+            .iter()
+            .map(|&i| p.edges[i].src_node)
+            .collect();
+        assert_eq!(srcs, vec![2, 3, 1]);
+        let out = jit_render_blocks(&build_from_text(&ctx, "r", &pd), 16, 1);
+        assert_eq!(&out[..16], &hvcc_phasor_ref(440.0, 16)[..]);
+
+        // Identity split, `+~ 0` BEFORE its binop source in file order: the split
+        // sees connect order [max, 1e8, -1e8, ph] -> c0 = max~, rest = rest.
+        let early = fanin_pd(
+            &[
+                "dac~",
+                "+~ 0",
+                "max~ 0.2",
+                "phasor~ 440",
+                "sig~ 1e+08",
+                "sig~ -1e+08",
+                "phasor~ 300",
+            ],
+            &[
+                (3, 2, 0),
+                (2, 1, 0),
+                (4, 1, 0),
+                (5, 1, 0),
+                (6, 1, 0),
+                (1, 0, 0),
+            ],
+        );
+        let p = pdparse::parse_patch(&early).unwrap();
+        let io = InletOrder::build(&p);
+        assert!(io.ident_split.contains(&1));
+        let c0: Vec<usize> = io
+            .edges(1, 0)
+            .iter()
+            .map(|&i| p.edges[i].src_node)
+            .collect();
+        let rest: Vec<usize> = io
+            .edges(1, IDENT_REST_INLET)
+            .iter()
+            .map(|&i| p.edges[i].src_node)
+            .collect();
+        assert_eq!((c0, rest), (vec![2], vec![4, 5, 6]));
+        // `-~ 0` AFTER its binop source: max~ is re-appended BEFORE the split.
+        let late = fanin_pd(
+            &[
+                "dac~",
+                "max~ 0.2",
+                "phasor~ 440",
+                "sig~ 1e+08",
+                "sig~ -1e+08",
+                "phasor~ 300",
+                "-~ 0",
+            ],
+            &[
+                (2, 1, 0),
+                (5, 6, 0),
+                (1, 6, 0),
+                (3, 6, 0),
+                (4, 6, 0),
+                (6, 0, 0),
+            ],
+        );
+        let p = pdparse::parse_patch(&late).unwrap();
+        let io = InletOrder::build(&p);
+        let c0: Vec<usize> = io
+            .edges(6, 0)
+            .iter()
+            .map(|&i| p.edges[i].src_node)
+            .collect();
+        let rest: Vec<usize> = io
+            .edges(6, IDENT_REST_INLET)
+            .iter()
+            .map(|&i| p.edges[i].src_node)
+            .collect();
+        assert_eq!((c0, rest), (vec![5], vec![3, 4, 1]));
+        // value: ph300 + ((1e8 + -1e8) + max(ph440, 0.2)) — and `-~ 0` SUMS.
+        let out = jit_render_blocks(&build_from_text(&ctx, "l", &late), 32, 1);
+        let (a, b) = (hvcc_phasor_ref(300.0, 32), hvcc_phasor_ref(440.0, 32));
+        for t in 0..32 {
+            let want = a[t] + ((1e8f32 + -1e8f32) + b[t].max(0.2));
+            assert_eq!(out[t].to_bits(), want.to_bits(), "sample {}", t);
+        }
+    }
+
+    /// Fan-in into every summing inlet kind lowers, and the ctx ABI renders the
+    /// SAME bits as the render path (both share the lowering).
+    #[test]
+    fn fanin_ctx_matches_render_all_inlet_kinds() {
+        let ctx = Context::create();
+        let pds = [
+            // *~ left, two-signal *~ right, dac~ L+R
+            fanin_pd(
+                &[
+                    "dac~",
+                    "*~ 0.5",
+                    "osc~ 440",
+                    "phasor~ 220",
+                    "*~",
+                    "osc~ 100",
+                    "osc~ 330",
+                    "sig~ 0.3",
+                ],
+                &[
+                    (3, 1, 0),
+                    (2, 1, 0),
+                    (1, 0, 0),
+                    (5, 4, 0),
+                    (7, 4, 1),
+                    (6, 4, 1),
+                    (4, 0, 1),
+                    (2, 0, 1),
+                ],
+            ),
+            // lop~ / hip~ / bp~ / clip~ / wrap~ / s~
+            fanin_pd(
+                &[
+                    "dac~",
+                    "lop~ 2000",
+                    "hip~ 50",
+                    "bp~ 800 4",
+                    "clip~ -0.3 0.4",
+                    "wrap~",
+                    "osc~ 440",
+                    "phasor~ 220",
+                    "s~ q",
+                    "r~ q",
+                ],
+                &[
+                    (6, 1, 0),
+                    (7, 1, 0),
+                    (6, 2, 0),
+                    (7, 2, 0),
+                    (6, 3, 0),
+                    (7, 3, 0),
+                    (6, 4, 0),
+                    (7, 4, 0),
+                    (6, 5, 0),
+                    (7, 5, 0),
+                    (1, 0, 0),
+                    (2, 0, 0),
+                    (3, 8, 0),
+                    (4, 8, 0),
+                    (5, 8, 0),
+                    (9, 0, 1),
+                ],
+            ),
+        ];
+        for pd in &pds {
+            let p = pdparse::parse_patch(pd).unwrap();
+            let r = build_module_from_graph(&ctx, "r", &p).expect("render lowers");
+            let c = build_ctx_module_from_graph_seeded(&ctx, "c", &p, None).expect("ctx lowers");
+            let a = jit_render_blocks(&r, 64, 3);
+            let b = jit_ctx_render(&c, 64, 3, &[17, 64, 1, 100]);
+            assert!(a.iter().any(|x| *x != 0.0), "silent render for\n{}", pd);
+            assert_eq!(
+                a.iter().map(|x| x.to_bits()).collect::<Vec<_>>(),
+                b.iter().map(|x| x.to_bits()).collect::<Vec<_>>(),
+                "ctx != render for\n{}",
+                pd
+            );
+            let ir = r.print_to_string().to_string();
+            for flag in [
+                "fast", "reassoc", "contract", "afn", "nnan", "ninf", "nsz", "arcp",
+            ] {
+                assert!(!ir.contains(flag), "C2 violation `{}`", flag);
+            }
+        }
+    }
+
+    /// Unverified shapes are HARD ERRORS, never a silent drop (C6).
+    #[test]
+    fn fanin_unverified_shapes_are_errors() {
+        let cases: Vec<(String, &str)> = vec![
+            // `*~ 0` (hvcc deletes it with its connections) feeding a fan-in
+            (
+                fanin_pd(
+                    &["dac~", "*~ 0", "osc~ 440", "osc~ 220"],
+                    &[(2, 1, 0), (1, 0, 0), (3, 0, 0)],
+                ),
+                "`*~ 0`",
+            ),
+            // signal into the right inlet of a scalar-arg binop
+            (
+                fanin_pd(
+                    &["dac~", "*~ 0.5", "osc~ 440", "osc~ 220"],
+                    &[(2, 1, 0), (3, 1, 1), (1, 0, 0)],
+                ),
+                "scalar arg",
+            ),
+            // any edge into sig~ (control-only inlet)
+            (
+                fanin_pd(&["dac~", "sig~ 1", "osc~ 440"], &[(2, 1, 0), (1, 0, 0)]),
+                "sig~ (node 1) inlet 0 is connected",
+            ),
+        ];
+        for (pd, needle) in cases {
+            let e = lower_err(&pd);
+            assert!(
+                e.contains(needle),
+                "want `{}` in `{}` for\n{}",
+                needle,
+                e,
+                pd
+            );
+        }
+        // The Slice-0 osc~->dac~ path (render-emit-patch) refuses fan-in.
+        let p = pdparse::parse_patch(&fanin_pd(
+            &["dac~", "osc~ 440", "osc~ 220"],
+            &[(1, 0, 0), (2, 0, 0), (2, 0, 1)],
+        ))
+        .unwrap();
+        let e = routing_from_patch(&p).unwrap_err();
+        assert!(e.contains("fan-in is not supported"), "{}", e);
+    }
+
+    /// A single connection takes the unchanged path: no `+ 0`, no fold, the
+    /// SAME IR as before (the 47-anchor .ll/.o cmp sweep vs 39631b0 is in
+    /// harness/evidence/fanin-cycle25-native.txt); here: test-osc's graph walk
+    /// still equals the hand-built builder, and a 1-edge inlet emits NO add while
+    /// a k-edge inlet emits exactly k - 1 (the fold), nothing else.
+    #[test]
+    fn fanin_single_edge_ir_unchanged() {
+        let ctx = Context::create();
+        let a = ir_body(&build_from_text(&ctx, "pdlang_slice0", TEST_OSC_PD));
+        let b = ir_body(&build_slice0_module(&ctx, "pdlang_slice0"));
+        assert_eq!(a, b);
+        let objs = [
+            "dac~",
+            "phasor~ 100",
+            "phasor~ 200",
+            "phasor~ 300",
+            "phasor~ 400",
+        ];
+        for k in 1..=4usize {
+            let conns: Vec<(usize, usize, usize)> = (1..=k).rev().map(|s| (s, 0, 0)).collect();
+            let ir = ir_body(&build_from_text(&ctx, "m", &fanin_pd(&objs, &conns)));
+            assert_eq!(
+                ir.matches(" = fadd float").count(),
+                k - 1,
+                "k={}\n{}",
+                k,
                 ir
             );
         }
