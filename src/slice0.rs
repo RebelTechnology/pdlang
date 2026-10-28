@@ -13812,4 +13812,15 @@ mod tests {
         .unwrap();
         assert_eq!(ms.to_bits(), 0x3F80_0001);
     }
+
+    /// The Slice-0 `render-emit-patch` path rounds its osc~ freqs the same way.
+    #[test]
+    fn slice0_routing_freqs_are_c_float_literals() {
+        let t = "#N canvas 0 0 1 1 10;\n#X obj 0 0 osc~ 440.1;\n#X obj 0 0 osc~ 1000.3;\n\
+                 #X obj 0 0 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n";
+        let (l, r) = routing_from_patch(&pdparse::parse_patch(t).unwrap()).unwrap();
+        assert_eq!((l, r), (440.1f32 as f64, 1000.3f32 as f64));
+        let (l, r) = routing_from_patch(&pdparse::parse_patch(TEST_OSC_PD).unwrap()).unwrap();
+        assert_eq!((l, r), (440.0, 880.0));
+    }
 }
