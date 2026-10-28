@@ -7,7 +7,9 @@
 
 use inkwell::context::Context;
 use pdlang::pdparse;
-use pdlang::slice0::{build_module_from_graph_seeded, routing_from_patch};
+use pdlang::slice0::{
+    build_ctx_module_from_graph_seeded, build_module_from_graph_seeded, routing_from_patch,
+};
 use pdlang::{
     build_module_from_patch, build_scale_module, build_slice0_module, emit_native_object,
     emit_object_for_triple, init_all_targets, probe_triple,
@@ -38,14 +40,25 @@ fn main() -> ExitCode {
     // it through the SINGLE graph-walking pass (`build_module_from_graph`), then
     // emit a NATIVE object. One lowering path for every object this slice proves.
     if args.get(1).map(|s| s.as_str()) == Some("render-emit-mul") {
-        return render_emit_mul(&args, Target::Native);
+        return render_emit_mul(&args, Target::Native, false);
     }
 
     // Cycle-11 GRAPH WALK (wasm): `pdlang render-emit-mul-wasm <file.pd> <out.o> [out.ll]`
     // The SAME graph-walk module emitted to a wasm32 object via pdlang's own
     // inkwell TargetMachine (G2/G3/D8) — only the triple/data-layout changes.
     if args.get(1).map(|s| s.as_str()) == Some("render-emit-mul-wasm") {
-        return render_emit_mul(&args, Target::Wasm);
+        return render_emit_mul(&args, Target::Wasm, false);
+    }
+
+    // Cycle-24 PERSISTENT-STATE ABI (D48, R13): `pdlang render-emit-ctx[-wasm|-arm]
+    // <file.pd> <out.o> [out.ll] [--noise-seed ..]` — the SAME graphs (and hard
+    // errors) as render-emit-mul, emitted as `pdlang_ctx_size` / `pdlang_init` /
+    // `pdlang_process` (host-owned state, one block per call; docs/STATE-ABI.md).
+    match args.get(1).map(|s| s.as_str()) {
+        Some("render-emit-ctx") => return render_emit_mul(&args, Target::Native, true),
+        Some("render-emit-ctx-wasm") => return render_emit_mul(&args, Target::Wasm, true),
+        Some("render-emit-ctx-arm") => return render_emit_mul(&args, Target::Arm, true),
+        _ => {}
     }
 
     // Slice-0 wasm32 codegen: `pdlang render-emit-wasm <out.o> [out.ll]`
@@ -377,6 +390,9 @@ fn render_emit_patch(args: &[String]) -> ExitCode {
 enum Target {
     Native,
     Wasm,
+    /// thumbv7em-none-eabihf (cortex-m4, +vfp4) — the render-emit-arm plumbing;
+    /// reachable only from render-emit-ctx-arm (cycle 24).
+    Arm,
 }
 
 /// `pdlang render-emit-mul[-wasm] <file.pd> <out.o> [out.ll]`
@@ -386,7 +402,9 @@ enum Target {
 /// Cycle 11 drives both the scalar and two-signal `*~` forms from this one path
 /// (the cycle-10 chain builders are gone). Both targets use the SAME module (one
 /// IR, many targets, G2); only the triple/data-layout changes for wasm.
-fn render_emit_mul(raw_args: &[String], target: Target) -> ExitCode {
+/// `ctx_abi` (cycle 24): emit the persistent-state ABI module
+/// (`build_ctx_module_from_graph_seeded`) instead of `pdlang_render`.
+fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> ExitCode {
     // Optional `--noise-seed s1[,s2..]` (cycle 21, D45), anywhere after the
     // subcommand: the integer seed(s) hvcc baked into `cRandom_init` for this
     // build, one per noise~ in FILE order. Stripped before positional parsing.
@@ -432,12 +450,12 @@ fn render_emit_mul(raw_args: &[String], target: Target) -> ExitCode {
 
     init_all_targets();
     let ctx = Context::create();
-    let module = match build_module_from_graph_seeded(
-        &ctx,
-        "pdlang_graph",
-        &patch,
-        noise_seeds.as_deref(),
-    ) {
+    let build = if ctx_abi {
+        build_ctx_module_from_graph_seeded
+    } else {
+        build_module_from_graph_seeded
+    };
+    let module = match build(&ctx, "pdlang_graph", &patch, noise_seeds.as_deref()) {
         Ok(m) => m,
         Err(e) => {
             eprintln!("GRAPH LOWERING FAILED: {}", e);
@@ -456,6 +474,9 @@ fn render_emit_mul(raw_args: &[String], target: Target) -> ExitCode {
         Target::Wasm => {
             emit_object_for_triple(&module, &obj, "wasm32-unknown-unknown", "generic", "")
         }
+        Target::Arm => {
+            emit_object_for_triple(&module, &obj, "thumbv7em-none-eabihf", "cortex-m4", "+vfp4")
+        }
     };
     match emit {
         Ok(triple) => println!(
@@ -463,6 +484,7 @@ fn render_emit_mul(raw_args: &[String], target: Target) -> ExitCode {
             match target {
                 Target::Native => "native",
                 Target::Wasm => "wasm32",
+                Target::Arm => "thumbv7em",
             },
             obj.display(),
             triple
@@ -474,7 +496,11 @@ fn render_emit_mul(raw_args: &[String], target: Target) -> ExitCode {
     }
 
     let ll = module.print_to_string().to_string();
-    println!("== pdlang_render .ll (graph-walk lowering, built FROM THE PARSE) ==");
+    if ctx_abi {
+        println!("== pdlang ctx-ABI .ll (pdlang_ctx_size/init/process, FROM THE PARSE) ==");
+    } else {
+        println!("== pdlang_render .ll (graph-walk lowering, built FROM THE PARSE) ==");
+    }
     print!("{}", ll);
     if let Some(llpath) = args.get(4) {
         if let Err(e) = std::fs::write(llpath, &ll) {
