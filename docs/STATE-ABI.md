@@ -122,6 +122,40 @@ a1 = `$1 * -1`, a2 = `$2 * -1`) and are compile-time f32 literals in
 `pdlang_process`, exactly as in `pdlang_render`; the complex filters' coefficients are
 per-sample signals. Every patch without these objects keeps its layout and bytes.
 
+**Cycle 35 (additive): the static loadbang event schedule** (`src/src/control.rs`,
+`docs/DESIGN-control.md` §8). Only in a patch with control (a `msg` / `loadbang` / `t` /
+`del` / `bng` / `line~`, or an edge into a `phasor~`), the state cells (4e-4j) follow
+the delay-line cells (4d) and precede group 5, and the k-rate slots (8, 9) follow group 7
+(a patch without control has none of them, so its layout is unchanged):
+
+| order | slots | type | per |
+|---|---|---|---|
+| 4e | `ctl_now` | i32 | absolute sample counter (wraps at 2^32 like hvcc's timestamps) |
+| 4f | `ctl_ev` | i32 | next undelivered dispatch rank |
+| 4g | `ctl_sts` | i32 × D | per rank: the dispatch timestamp (only if D > 0 scheduled `del` bangs) |
+| 4h | `ctl_ord` | i32 × D | per rank: the dispatch index |
+| 4i | `lineI_n`, `lineI_x`, `lineI_m`, `lineI_t` | i32, f32 ×3 | per `line~` (file order), hvcc `SignalLine` NONE |
+| 4j | `kphI_inc` | i32 | per message-driven `phasor~`: the mutable increment (init = its arg's) |
+| 8 | `phs_f2sc` | f32 | `(float)(2^32/sr)`, once, if a signal-rate `phasor~` (`__phasor~f`) exists |
+| 9 | `ctl_kK` | i32 | per sr-dependent op: a `line~` ramp's `(int) ms2samples(ms)`, a `phasor~` frequency's `(int32)(f * 2^32/sr)` |
+
+A signal-rate `phasor~` uses its group-1 phase slot (and an unused group-5 `inc`). The
+message-driven `phasor~`'s phase is its group-1 slot. `pdlang_init` computes every
+timestamp `ts = ts(parent) + (u32)(fmaxf(0, ms) * sr / 1000.0)` (f64, then u32 wrap
+add), orders the dispatches as hvcc's message queue does (by ts, then the parent's
+dispatch rank, then insertion order — an unrolled O(D²) selection, D ≤ 64), stores
+`ctl_sts` / `ctl_ord`, and applies the loadbang instant (ts 0). `pdlang_process` per
+sample: deliver every rank with `ctl_sts[ev] <= now` (a `switch` on `ctl_ord[ev]`),
+then the `line~` / message-`phasor~` kernels, the signal graph, `now += 1`. All of it
+lives in ctx, so any host block partition renders the same samples (proven with
+`PDLANG_CTX_PARTITION=1,7,64,480,13`, `harness/evidence/line-cycle35.txt`). No f64 in
+`pdlang_process` (ARM: soft-double calls only in `pdlang_init`). The render ABI keeps
+the same cells as `entry` allocas (`ctl_sts` / `ctl_ord` as `[D x i32]`). Examples:
+verbatim test-line.pd = now, ev, 2+2 table words, 4 line~ cells, 2 ramp lengths = 12
+slots = **48** bytes; test-phasor-signal.pd / test-phasor-control.pd = **48**; probe
+p2 (depth-2 chain) and p6 = **64**. Every patch without control keeps its IR and
+`pdlang_ctx_size()` (`--compare-bin` 101 patches × 6 subcommands, 1212 files identical).
+
 `pdlang_ctx_size()` = `max(16, roundup(4 * slots, 16))` (a stateless patch still
 returns 16, since `malloc(0)` is not portable). Example: test-osc.pd = 2 phases + 2 incs =
 16 bytes; the every-kind unit-test patch (osc~, phasor~, lop~, hip~, bp~, noise~,

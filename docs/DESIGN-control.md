@@ -1,6 +1,6 @@
 # DESIGN — hvcc's control layer for loadbang-driven patches (cycle 33, task 33.3, R26)
 
-Status: **design + executable model only; no `src/` change.** Model: `harness/control_model.py`.
+Status: design + executable model (cycle 33); **implemented in cycle 35 (section 8)**. Model: `harness/control_model.py`.
 Evidence: `harness/evidence/control-model-cycle33.txt` (+ `control-model-cycle33/`).
 Paths are under `upstream/hvcc/hvcc/`; `static/` = `generators/ir2c/static/`. All on the `HV_SIMD_NONE`
 build both oracles use (`harness.py`, `emcc_oracle.py`), so `HV_N_SIMD = 1`.
@@ -128,3 +128,46 @@ time, offsets in `pdlang_init`, per-sample application in render + ctx on three 
 - [ ] Hard errors of §5 unit-tested; ctx layout additive (every pre-existing anchor's IR byte-identical, `--compare-bin`
       corpus all identical); `docs/STATE-ABI.md` updated; `ci/run.sh full` + `sweep` EXIT 0.
 - [ ] No runtime message queue, no host message input, no public CLI change.
+
+## 8. Implemented (cycle 35, task 35.1) — what landed, what still hard-errors
+
+`src/src/control.rs` (compile-time schedule) + `src/src/slice0.rs` (`CtlRt`, `build_ctl_rt`,
+`emit_rt_ops`, `Signal::Ctl`, `Signal::PhasorSig`); layout in `docs/STATE-ABI.md` (cycle 35).
+Evidence: `harness/evidence/line-cycle35.txt`.
+
+- **Front end.** `pdparse` keeps a `msg` record's body tokens (`Node::body`). `ControlPlan::build`
+  engages only for a patch with `msg` / `loadbang` / `t` / `trigger` / `del` / `delay` / `bng` / `line~`
+  or an edge into a `phasor~`; any other patch returns `None` and lowers byte-identically. An edge is a
+  MESSAGE edge iff its source is not a `~` object; message edges are validated separately from signal
+  edges (a message edge into a signal-only object is a hard error).
+- **Compile-time schedule.** The loadbang bang is propagated depth-first (`t` right to left, casts
+  a/b/f, `$N`, literals rounded as hvcc's `{float}f` C literal, `del` clear / set / schedule, `line~`
+  ramp / jump / stop, `phasor~` frequency / phase). Every scheduled `del` bang is a *dispatch* with its
+  parent dispatch, its insertion rank in the parent and its ms (f32); each dispatch is then propagated
+  the same way. All message VALUES are compile-time constants.
+- **Runtime order = hvcc's queue, at the runtime sr.** `pdlang_init` computes each dispatch's
+  `ts = ts(parent) + ms2samples(ms)` and selects the delivery order by (ts, rank of the parent,
+  insertion rank) — exactly the queue's FIFO-on-equal-ts pop order, for ANY depth. So the depth-2
+  chain of probe p2 (a `del 0` queued behind the synchronous message of the same instant) is
+  supported and proven (0 differing, 4 geometries), not refused.
+- **State / per sample.** Exactly section 4 (cells `now`, `ev`, `sts[D]`, `ord[D]`, per line~
+  `n x m t`, per message phasor~ `inc`; signal-rate phasor~ `f2sc`); ops in hvcc's types and order;
+  the root dispatch is applied at init. No runtime message queue, no host message input, no public
+  CLI change.
+- **Measured:** the 3 verbatim tests and the 7 probes × 48000/480/100, 44100/37/300, 48000/1/3000,
+  96000/64/500: native render + ctx (partition 1,7,64,480,13) 0 differing vs native hvcc, wasm render +
+  ctx 0 differing vs emcc, pdlang == `control_model.py` on all 40 rows, ARM hard-float link OK with
+  0 `.f64` and every `double` op in `entry` / `pdlang_init`. Mutants (`del` +1 sample, `t` left to
+  right) fail on 9/10 and 4/10 patches.
+- **Still hard errors (rc 15, `control: ...`):** everything in section 5 except deeper `del` chains:
+  runtime / host input (`r`, `adc~`, GUI atoms, a `bng` with an input or a send/receive name),
+  control reading a signal (`env~`, `snapshot~`, `threshold~`, `bang~`, any signal edge into a control
+  object), control output (`print`, `s`), tables, `metro` / `pipe` / timers, value objects (`f`, `+`,
+  `sel`, `route`, `pack`, `random`, ...), symbols other than `stop` (incl. `set`), `$0`, message boxes
+  with `,` / `;`, control fan-out, more than one `loadbang`, a `del` touched from more than one dispatch
+  (self-retriggering / re-armed by a later `del`), `del` time units, `line~` creation args, `t` casts
+  other than a/b/f, messages into a signal-rate `phasor~`'s frequency inlet, a signal into `line~` or
+  a `phasor~` phase inlet, a phase that wraps to exactly 1.0 (C UB), more than 64 scheduled bangs.
+- **Not changed:** `dac~` channel args are still ignored (inlet k = output channel k); a `dac~ 1`
+  patch renders hvcc's channel 0 on pdlang's L with R = +0.0 (the shims are fixed stereo). The SIMD
+  hvcc variants (section 6) remain unmodelled.
