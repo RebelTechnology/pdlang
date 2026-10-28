@@ -27,7 +27,8 @@
 use inkwell::builder::Builder;
 use inkwell::context::Context;
 use inkwell::module::{Linkage, Module};
-use inkwell::values::{FloatValue, IntValue, PointerValue};
+use inkwell::types::{BasicType, BasicTypeEnum};
+use inkwell::values::{FloatValue, FunctionValue, IntValue, PointerValue};
 use inkwell::AddressSpace;
 use inkwell::IntPredicate;
 
@@ -1794,6 +1795,40 @@ pub fn build_module_from_graph_seeded<'ctx>(
     patch: &Patch,
     noise_seeds: Option<&[i64]>,
 ) -> Result<Module<'ctx>, String> {
+    build_graph_module(ctx, name, patch, noise_seeds, StateAbi::Render)
+}
+
+/// The persistent-state ABI module for the SAME graphs (and the same hard
+/// errors) as `build_module_from_graph_seeded` (cycle 24, Plan D48 / R13):
+/// ```c
+/// int32_t pdlang_ctx_size(void);                     /* bytes, 16-aligned */
+/// void    pdlang_init(void *ctx, double sr);         /* zero/seed all state */
+/// void    pdlang_process(void *ctx, float *out, int32_t n); /* one block */
+/// ```
+/// Every cell that is an `alloca` in `pdlang_render` lives in the host-owned
+/// ctx (flat 4-byte slots, allocation order — docs/STATE-ABI.md); `pdlang_init`
+/// runs today's exact init instruction sequence and stores the k-rate constants
+/// in ctx; `pdlang_process` runs the shared per-sample body for one block
+/// (`out[0..n)` = L, `out[n..2n)` = R). No arithmetic differs from the render
+/// path, so init + per-block process is bit-identical to `pdlang_render`.
+pub fn build_ctx_module_from_graph_seeded<'ctx>(
+    ctx: &'ctx Context,
+    name: &str,
+    patch: &Patch,
+    noise_seeds: Option<&[i64]>,
+) -> Result<Module<'ctx>, String> {
+    build_graph_module(ctx, name, patch, noise_seeds, StateAbi::Ctx)
+}
+
+/// The one graph-walk lowering behind both ABIs (`abi` picks where state lives
+/// and which entry points are emitted; the per-sample lowering is shared).
+fn build_graph_module<'ctx>(
+    ctx: &'ctx Context,
+    name: &str,
+    patch: &Patch,
+    noise_seeds: Option<&[i64]>,
+    abi: StateAbi,
+) -> Result<Module<'ctx>, String> {
     // Resolve the two dac~ inlets to signal trees, interning oscillators in
     // first-encounter order (L inlet first, then R) so phase-slot allocation
     // order matches the hand-built osc~/dac~ builder for test-osc.pd.
@@ -1917,26 +1952,46 @@ pub fn build_module_from_graph_seeded<'ctx>(
     let i32t = ctx.i32_type();
     let i64t = ctx.i64_type();
     let f32ptr = f32t.ptr_type(AddressSpace::default());
+    let i8ptr = ctx.i8_type().ptr_type(AddressSpace::default());
     let voidt = ctx.void_type();
 
     // llvm.fma.f32 — the same true FMA the osc~ kernel uses (SLICE0-OSC-NOTES §2).
     let fma_ty = f32t.fn_type(&[f32t.into(), f32t.into(), f32t.into()], false);
     let fma_fn = module.add_function("llvm.fma.f32", fma_ty, None);
 
-    // void pdlang_render(float* out, double sr, i32 blockSize, i32 numBlocks)
-    let fn_ty = voidt.fn_type(
-        &[f32ptr.into(), f64t.into(), i32t.into(), i32t.into()],
-        false,
-    );
-    let func = module.add_function("pdlang_render", fn_ty, Some(Linkage::External));
-
-    let entry = ctx.append_basic_block(func, "entry");
-    builder.position_at_end(entry);
-
-    let out = func.get_nth_param(0).unwrap().into_pointer_value();
-    let sr = func.get_nth_param(1).unwrap().into_float_value();
-    let bs = func.get_nth_param(2).unwrap().into_int_value();
-    let nblk = func.get_nth_param(3).unwrap().into_int_value();
+    // The init-side function. Render ABI: `void pdlang_render(float* out,
+    // double sr, i32 blockSize, i32 numBlocks)` — init AND the block loop in one
+    // call (byte-identical to every prior cycle). Ctx ABI (cycle 24, D48):
+    // `void pdlang_init(void* ctx, double sr)` — the SAME init instruction
+    // sequence, but every state cell lives in the host-owned `ctx` and the
+    // k-rate constants are stored there for `pdlang_process` to load.
+    let (func, sr, render_params, st) = match abi {
+        StateAbi::Render => {
+            let fn_ty = voidt.fn_type(
+                &[f32ptr.into(), f64t.into(), i32t.into(), i32t.into()],
+                false,
+            );
+            let func = module.add_function("pdlang_render", fn_ty, Some(Linkage::External));
+            let entry = ctx.append_basic_block(func, "entry");
+            builder.position_at_end(entry);
+            let out = func.get_nth_param(0).unwrap().into_pointer_value();
+            let sr = func.get_nth_param(1).unwrap().into_float_value();
+            let bs = func.get_nth_param(2).unwrap().into_int_value();
+            let nblk = func.get_nth_param(3).unwrap().into_int_value();
+            (func, sr, Some((out, bs, nblk)), StateAlloc::new(None))
+        }
+        StateAbi::Ctx => {
+            let fn_ty = voidt.fn_type(&[i8ptr.into(), f64t.into()], false);
+            let func = module.add_function("pdlang_init", fn_ty, Some(Linkage::External));
+            let entry = ctx.append_basic_block(func, "entry");
+            builder.position_at_end(entry);
+            let ctxp = func.get_nth_param(0).unwrap().into_pointer_value();
+            ctxp.set_name("ctx");
+            let sr = func.get_nth_param(1).unwrap().into_float_value();
+            sr.set_name("sr");
+            (func, sr, None, StateAlloc::new(Some(ctxp)))
+        }
+    };
 
     // --- phase increments: one per oscillator, in first-encounter order ------
     // (Computed up front, exactly as the hand-built osc~/dac~ builder does, so
@@ -1959,7 +2014,7 @@ pub fn build_module_from_graph_seeded<'ctx>(
         }
     };
     let phase_ptrs: Vec<PointerValue> = (0..oscs_order.len())
-        .map(|i| builder.build_alloca(i32t, &phase_name(i)).unwrap())
+        .map(|i| st.alloc(&builder, i32t.into(), &phase_name(i)))
         .collect();
     for p in &phase_ptrs {
         builder.build_store(*p, i32t.const_zero()).unwrap();
@@ -2055,7 +2110,7 @@ pub fn build_module_from_graph_seeded<'ctx>(
                     let b = builder
                         .build_float_sub(k, one, &format!("lop{}_b", i))
                         .unwrap();
-                    let ym_ptr = builder.build_alloca(f32t, &format!("lop{}_ym", i)).unwrap();
+                    let ym_ptr = st.alloc(&builder, f32t.into(), &format!("lop{}_ym", i));
                     builder.build_store(ym_ptr, zero).unwrap();
                     FilterInstance {
                         kind: FilterKind::Lop,
@@ -2129,9 +2184,9 @@ pub fn build_module_from_graph_seeded<'ctx>(
                     let b = builder
                         .build_float_mul(c, f32t.const_float(-1.0), &format!("hip{}_b", i))
                         .unwrap();
-                    let ym_ptr = builder.build_alloca(f32t, &format!("hip{}_ym", i)).unwrap();
+                    let ym_ptr = st.alloc(&builder, f32t.into(), &format!("hip{}_ym", i));
                     builder.build_store(ym_ptr, zero).unwrap();
-                    let x1_ptr = builder.build_alloca(f32t, &format!("hip{}_x1", i)).unwrap();
+                    let x1_ptr = st.alloc(&builder, f32t.into(), &format!("hip{}_x1", i));
                     builder.build_store(x1_ptr, zero).unwrap();
                     FilterInstance {
                         kind: FilterKind::Hip,
@@ -2155,9 +2210,7 @@ pub fn build_module_from_graph_seeded<'ctx>(
                     let (b0, a1, a2) =
                         bp_coeffs_ir(&module, &builder, f32t, sr_f, sr_nz, *fc, q, i);
                     let cell = |s: &str| {
-                        let p = builder
-                            .build_alloca(f32t, &format!("bp{}_{}", i, s))
-                            .unwrap();
+                        let p = st.alloc(&builder, f32t.into(), &format!("bp{}_{}", i, s));
                         builder.build_store(p, zero).unwrap();
                         p
                     };
@@ -2197,9 +2250,7 @@ pub fn build_module_from_graph_seeded<'ctx>(
         .iter()
         .enumerate()
         .map(|(i, init)| {
-            let p = builder
-                .build_alloca(i32t, &format!("noise{}_x", i))
-                .unwrap();
+            let p = st.alloc(&builder, i32t.into(), &format!("noise{}_x", i));
             builder
                 .build_store(p, i32t.const_int(*init as u32 as u64, false))
                 .unwrap();
@@ -2213,11 +2264,37 @@ pub fn build_module_from_graph_seeded<'ctx>(
     // delayed r~, so no prior IR changes.
     let var_ptrs: Vec<PointerValue> = (0..var_sends.len())
         .map(|i| {
-            let p = builder.build_alloca(f32t, &format!("srvar{}", i)).unwrap();
+            let p = st.alloc(&builder, f32t.into(), &format!("srvar{}", i));
             builder.build_store(p, f32t.const_float(0.0)).unwrap();
             p
         })
         .collect();
+
+    let (out, bs, nblk) = match render_params {
+        Some(p) => p,
+        None => {
+            // Ctx ABI: finish pdlang_init, then emit pdlang_process + ctx_size.
+            emit_ctx_process(
+                ctx,
+                &module,
+                &builder,
+                &st,
+                fma_fn,
+                &oscs,
+                &lops,
+                &noises,
+                &var_ptrs,
+                &SampleGraph {
+                    srp: &srp,
+                    var_sends: &var_sends,
+                    var_inputs: &var_inputs,
+                    sig_l: &sig_l,
+                    sig_r: &sig_r,
+                },
+            );
+            return Ok(module);
+        }
+    };
 
     let bs64 = builder.build_int_z_extend(bs, i64t, "bs64").unwrap();
     let nblk64 = builder.build_int_z_extend(nblk, i64t, "nblk64").unwrap();
@@ -2247,7 +2324,167 @@ pub fn build_module_from_graph_seeded<'ctx>(
     builder.position_at_end(bbody);
     let block_base = builder.build_int_mul(b_cur, two_bs, "block_base").unwrap();
 
-    // inner: for (i=0; i<bs; ++i)
+    // inner: for (i=0; i<bs; ++i) — the per-sample body, shared with the ctx
+    // ABI's pdlang_process (cycle 24). Leaves the builder at `i.end`.
+    emit_block_loop(
+        ctx,
+        &module,
+        &builder,
+        func,
+        fma_fn,
+        &oscs,
+        &lops,
+        &noises,
+        &var_ptrs,
+        &SampleGraph {
+            srp: &srp,
+            var_sends: &var_sends,
+            var_inputs: &var_inputs,
+            sig_l: &sig_l,
+            sig_r: &sig_r,
+        },
+        out,
+        block_base,
+        bs64,
+    );
+    builder.build_unconditional_branch(binc).unwrap();
+
+    builder.position_at_end(binc);
+    let b_next = builder
+        .build_int_add(b_cur, i64t.const_int(1, false), "b.next")
+        .unwrap();
+    builder.build_store(b_slot, b_next).unwrap();
+    builder.build_unconditional_branch(bcheck).unwrap();
+
+    builder.position_at_end(bend);
+    builder.build_return(None).unwrap();
+
+    Ok(module)
+}
+
+/// Which state ABI a graph module is emitted for (cycle 24, Plan D48 / R13).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum StateAbi {
+    /// `pdlang_render(out, sr, bs, nblk)`: every state cell is an entry-block
+    /// `alloca`, all blocks rendered in ONE call (the oracle path, unchanged).
+    Render,
+    /// `pdlang_ctx_size` / `pdlang_init(ctx, sr)` / `pdlang_process(ctx, out, n)`:
+    /// every state cell and every k-rate init constant lives in the host-owned
+    /// `ctx`; one `pdlang_process` call renders one block. See docs/STATE-ABI.md.
+    Ctx,
+}
+
+/// Bytes per ctx slot. Every state cell / k-rate constant pdlang emits today is
+/// an f32 or i32 (osc~/phasor~ phase + inc, filter cells + coefficients, noise~
+/// LCG, s~/r~ var), so the layout is a flat array of 4-byte slots.
+const CTX_SLOT_BYTES: u64 = 4;
+/// Host allocation alignment (and size granularity) of the ctx (STATE-ABI.md).
+const CTX_ALIGN: u64 = 16;
+
+/// The ONE state allocator (PLAN R13): every per-object state cell is created
+/// through `alloc`, so the render ABI gets the historical entry-block `alloca`
+/// (same type, same name => byte-identical IR) and the ctx ABI gets a slot in
+/// the host-owned context at the next 4-byte offset.
+struct StateAlloc<'ctx> {
+    /// `Some(ctx)` (the `i8*` param of the current function) in the ctx ABI.
+    ctxp: Option<PointerValue<'ctx>>,
+    /// Ctx ABI only: (type, name, pointer-in-pdlang_init) per slot, in slot order.
+    slots: std::cell::RefCell<Vec<(BasicTypeEnum<'ctx>, String, PointerValue<'ctx>)>>,
+}
+
+impl<'ctx> StateAlloc<'ctx> {
+    fn new(ctxp: Option<PointerValue<'ctx>>) -> Self {
+        StateAlloc {
+            ctxp,
+            slots: std::cell::RefCell::new(Vec::new()),
+        }
+    }
+
+    /// A pointer to one fresh 4-byte state cell of type `ty` (f32 or i32).
+    fn alloc(
+        &self,
+        builder: &Builder<'ctx>,
+        ty: BasicTypeEnum<'ctx>,
+        name: &str,
+    ) -> PointerValue<'ctx> {
+        match self.ctxp {
+            None => builder.build_alloca(ty, name).unwrap(),
+            Some(c) => {
+                let idx = self.slots.borrow().len();
+                let p = ctx_slot_ptr(builder, c, idx, ty, name);
+                self.slots.borrow_mut().push((ty, name.to_string(), p));
+                p
+            }
+        }
+    }
+
+    /// Ctx ABI: the slot index of a pointer this allocator returned in pdlang_init.
+    fn index_of(&self, p: PointerValue<'ctx>) -> usize {
+        self.slots
+            .borrow()
+            .iter()
+            .position(|(_, _, q)| *q == p)
+            .expect("pointer was allocated by this StateAlloc")
+    }
+
+    /// Ctx ABI: bytes the host must allocate (whole 16-byte units, at least one).
+    fn ctx_size(&self) -> u64 {
+        let raw = self.slots.borrow().len() as u64 * CTX_SLOT_BYTES;
+        raw.div_ceil(CTX_ALIGN).max(1) * CTX_ALIGN
+    }
+}
+
+/// `(ty*) ((i8*) ctx + idx * 4)` — slot `idx` of the ctx, typed.
+fn ctx_slot_ptr<'ctx>(
+    builder: &Builder<'ctx>,
+    ctxp: PointerValue<'ctx>,
+    idx: usize,
+    ty: BasicTypeEnum<'ctx>,
+    name: &str,
+) -> PointerValue<'ctx> {
+    let i32t = ctxp.get_type().get_context().i32_type();
+    let off = i32t.const_int(idx as u64 * CTX_SLOT_BYTES, false);
+    // SAFETY: `off` is within the host-allocated ctx (pdlang_ctx_size covers it).
+    let raw = unsafe { builder.build_in_bounds_gep(ctxp, &[off], &format!("{}.p", name)) }.unwrap();
+    builder
+        .build_pointer_cast(raw, ty.ptr_type(AddressSpace::default()), name)
+        .unwrap()
+}
+
+/// The graph-level inputs of the per-sample body (shared render/ctx).
+struct SampleGraph<'a> {
+    srp: &'a SendRecvPlan,
+    var_sends: &'a [usize],
+    var_inputs: &'a [Signal],
+    sig_l: &'a Option<Signal>,
+    sig_r: &'a Option<Signal>,
+}
+
+/// Emit `for (i = 0; i < bs; ++i) { L, R, s~ var writes }` into `func`, writing
+/// `out[block_base + i]` (L) and `out[block_base + bs + i]` (R). Shared by the
+/// render ABI (inside its block loop) and the ctx ABI's `pdlang_process`
+/// (block_base = 0) so the per-sample lowering is ONE piece of code. The
+/// instruction/block sequence is exactly the pre-cycle-24 inline code (render IR
+/// byte-identical). Leaves the builder positioned at the (empty) `i.end` block.
+#[allow(clippy::too_many_arguments)]
+fn emit_block_loop<'ctx>(
+    ctx: &'ctx Context,
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    func: FunctionValue<'ctx>,
+    fma_fn: FunctionValue<'ctx>,
+    oscs: &[OscInstance<'ctx>],
+    lops: &[FilterInstance<'ctx>],
+    noises: &[PointerValue<'ctx>],
+    var_ptrs: &[PointerValue<'ctx>],
+    g: &SampleGraph,
+    out: PointerValue<'ctx>,
+    block_base: IntValue<'ctx>,
+    bs64: IntValue<'ctx>,
+) {
+    let f32t = ctx.f32_type();
+    let i32t = ctx.i32_type();
+    let i64t = ctx.i64_type();
     let icheck = ctx.append_basic_block(func, "i.check");
     let ibody = ctx.append_basic_block(func, "i.body");
     let iinc = ctx.append_basic_block(func, "i.inc");
@@ -2285,9 +2522,9 @@ pub fn build_module_from_graph_seeded<'ctx>(
                     .into_float_value()
             })
             .collect();
-        for (r, kind) in &srp.reads {
+        for (r, kind) in &g.srp.reads {
             if let ReadKind::Delayed(s) = kind {
-                if let Some(slot) = var_sends.iter().position(|x| x == s) {
+                if let Some(slot) = g.var_sends.iter().position(|x| x == s) {
                     cache.insert(*r, loaded[slot]);
                 }
             }
@@ -2296,30 +2533,30 @@ pub fn build_module_from_graph_seeded<'ctx>(
     // An unconnected dac~ inlet stores 0.0 (hvcc zeroes the output buffer).
     let zero_out = f32t.const_float(0.0);
     // L sample: evaluate the signal feeding dac~ inlet 0, store at idx_l.
-    let sample_l = match &sig_l {
+    let sample_l = match g.sig_l {
         Some(sl) => eval_node(
-            sl, &module, &builder, fma_fn, f32t, i32t, &oscs, &lops, &noises, &mut cache,
+            sl, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, &mut cache,
         ),
         None => zero_out,
     };
     let idx_l = builder.build_int_add(block_base, i_cur, "idx_l").unwrap();
-    store_at(&builder, f32t, out, idx_l, sample_l);
+    store_at(builder, f32t, out, idx_l, sample_l);
     // R sample: evaluate the signal feeding dac~ inlet 1 (reusing any node
     // already lowered for L this sample), store at idx_r.
-    let sample_r = match &sig_r {
+    let sample_r = match g.sig_r {
         Some(sr_sig) => eval_node(
-            sr_sig, &module, &builder, fma_fn, f32t, i32t, &oscs, &lops, &noises, &mut cache,
+            sr_sig, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, &mut cache,
         ),
         None => zero_out,
     };
     let idx_r0 = builder.build_int_add(block_base, bs64, "idx_r0").unwrap();
     let idx_r = builder.build_int_add(idx_r0, i_cur, "idx_r").unwrap();
-    store_at(&builder, f32t, out, idx_r, sample_r);
+    store_at(builder, f32t, out, idx_r, sample_r);
     // Delayed vars: evaluate each s~ input (memoised, once per sample) and
     // store it for the NEXT sample's read (hvcc's `__hv_varwrite_f`).
-    for (i, input) in var_inputs.iter().enumerate() {
+    for (i, input) in g.var_inputs.iter().enumerate() {
         let v = eval_node(
-            input, &module, &builder, fma_fn, f32t, i32t, &oscs, &lops, &noises, &mut cache,
+            input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, &mut cache,
         );
         builder.build_store(var_ptrs[i], v).unwrap();
     }
@@ -2333,19 +2570,163 @@ pub fn build_module_from_graph_seeded<'ctx>(
     builder.build_unconditional_branch(icheck).unwrap();
 
     builder.position_at_end(iend);
-    builder.build_unconditional_branch(binc).unwrap();
+}
 
-    builder.position_at_end(binc);
-    let b_next = builder
-        .build_int_add(b_cur, i64t.const_int(1, false), "b.next")
-        .unwrap();
-    builder.build_store(b_slot, b_next).unwrap();
-    builder.build_unconditional_branch(bcheck).unwrap();
+/// Ctx ABI tail (cycle 24, D48). The builder is at the end of `pdlang_init`,
+/// after every state cell was allocated in ctx and initialised. This:
+/// 1. stores every k-rate init constant (osc~/phasor~ inc; lop~ k, b; hip~ b, g;
+///    bp~ b0, a1, a2) into its own ctx slot — the VALUES computed by the
+///    unchanged init sequence above, so no arithmetic changes — and returns;
+/// 2. emits `void pdlang_process(void* ctx, float* out, i32 n)`: re-derives every
+///    slot pointer from its own `ctx` param, loads the constants once, then runs
+///    the SAME per-sample body (`emit_block_loop`, block_base = 0, bs = n);
+/// 3. emits `i32 pdlang_ctx_size(void)` returning the slot total (16-byte units).
+#[allow(clippy::too_many_arguments)]
+fn emit_ctx_process<'ctx>(
+    ctx: &'ctx Context,
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    st: &StateAlloc<'ctx>,
+    fma_fn: FunctionValue<'ctx>,
+    oscs: &[OscInstance<'ctx>],
+    lops: &[FilterInstance<'ctx>],
+    noises: &[PointerValue<'ctx>],
+    var_ptrs: &[PointerValue<'ctx>],
+    g: &SampleGraph,
+) {
+    let f32t = ctx.f32_type();
+    let i32t = ctx.i32_type();
+    let i64t = ctx.i64_type();
+    let f32ptr = f32t.ptr_type(AddressSpace::default());
+    let i8ptr = ctx.i8_type().ptr_type(AddressSpace::default());
+    let voidt = ctx.void_type();
 
-    builder.position_at_end(bend);
+    // 1. k-rate constants -> ctx slots (in pdlang_init).
+    let store_const = |v: inkwell::values::BasicValueEnum<'ctx>, name: &str| -> usize {
+        let p = st.alloc(builder, v.get_type(), name);
+        builder.build_store(p, v).unwrap();
+        st.index_of(p)
+    };
+    let inc_slots: Vec<usize> = oscs
+        .iter()
+        .enumerate()
+        .map(|(i, o)| store_const(o.inc.into(), &format!("osc{}_inc", i)))
+        .collect();
+    // Per filter: (k?, b, g?, (b0, a2)?) slot indices; for bp~ `b` is a1.
+    type FiltSlots = (Option<usize>, usize, Option<usize>, Option<(usize, usize)>);
+    let filt_slots: Vec<FiltSlots> = lops
+        .iter()
+        .enumerate()
+        .map(|(i, f)| {
+            let k = f.k.map(|k| store_const(k.into(), &format!("filt{}_k", i)));
+            let b = store_const(f.b.into(), &format!("filt{}_b", i));
+            let gg = f.g.map(|v| store_const(v.into(), &format!("filt{}_g", i)));
+            let bq = f.bq.as_ref().map(|q| {
+                (
+                    store_const(q.b0.into(), &format!("filt{}_b0", i)),
+                    store_const(q.a2.into(), &format!("filt{}_a2", i)),
+                )
+            });
+            (k, b, gg, bq)
+        })
+        .collect();
     builder.build_return(None).unwrap();
 
-    Ok(module)
+    // 2. pdlang_process(ctx, out, n).
+    let fn_ty = voidt.fn_type(&[i8ptr.into(), f32ptr.into(), i32t.into()], false);
+    let pf = module.add_function("pdlang_process", fn_ty, Some(Linkage::External));
+    let entry = ctx.append_basic_block(pf, "entry");
+    builder.position_at_end(entry);
+    let pctx = pf.get_nth_param(0).unwrap().into_pointer_value();
+    pctx.set_name("ctx");
+    let out = pf.get_nth_param(1).unwrap().into_pointer_value();
+    out.set_name("out");
+    let n = pf.get_nth_param(2).unwrap().into_int_value();
+    n.set_name("n");
+    let pp: Vec<PointerValue> = st
+        .slots
+        .borrow()
+        .iter()
+        .enumerate()
+        .map(|(i, (ty, name, _))| ctx_slot_ptr(builder, pctx, i, *ty, name))
+        .collect();
+    let remap = |p: PointerValue<'ctx>| pp[st.index_of(p)];
+    let load_f = |slot: usize, name: &str| -> FloatValue<'ctx> {
+        builder
+            .build_load(pp[slot], name)
+            .unwrap()
+            .into_float_value()
+    };
+    let p_oscs: Vec<OscInstance> = oscs
+        .iter()
+        .enumerate()
+        .map(|(i, o)| OscInstance {
+            node_index: o.node_index,
+            phase_ptr: remap(o.phase_ptr),
+            inc: builder
+                .build_load(pp[inc_slots[i]], &format!("osc{}_inc.v", i))
+                .unwrap()
+                .into_int_value(),
+        })
+        .collect();
+    let p_lops: Vec<FilterInstance> = lops
+        .iter()
+        .zip(&filt_slots)
+        .enumerate()
+        .map(|(i, (f, (k, b, gg, bq)))| {
+            let bv = load_f(*b, &format!("filt{}_b.v", i));
+            FilterInstance {
+                kind: f.kind,
+                ym_ptr: remap(f.ym_ptr),
+                k: k.map(|s| load_f(s, &format!("filt{}_k.v", i))),
+                b: bv,
+                x1_ptr: f.x1_ptr.map(remap),
+                g: gg.map(|s| load_f(s, &format!("filt{}_g.v", i))),
+                bq: f.bq.as_ref().map(|q| {
+                    let (b0s, a2s) = bq.expect("bp~ coefficient slots stored");
+                    BiquadState {
+                        xm1: remap(q.xm1),
+                        xm2: remap(q.xm2),
+                        ym1: remap(q.ym1),
+                        ym2: remap(q.ym2),
+                        b0: load_f(b0s, &format!("filt{}_b0.v", i)),
+                        b1: q.b1,
+                        b2: q.b2,
+                        a1: bv,
+                        a2: load_f(a2s, &format!("filt{}_a2.v", i)),
+                    }
+                }),
+            }
+        })
+        .collect();
+    let p_noises: Vec<PointerValue> = noises.iter().map(|p| remap(*p)).collect();
+    let p_vars: Vec<PointerValue> = var_ptrs.iter().map(|p| remap(*p)).collect();
+    let bs64 = builder.build_int_z_extend(n, i64t, "bs64").unwrap();
+    emit_block_loop(
+        ctx,
+        module,
+        builder,
+        pf,
+        fma_fn,
+        &p_oscs,
+        &p_lops,
+        &p_noises,
+        &p_vars,
+        g,
+        out,
+        i64t.const_zero(),
+        bs64,
+    );
+    builder.build_return(None).unwrap();
+
+    // 3. pdlang_ctx_size().
+    let sz_ty = i32t.fn_type(&[], false);
+    let sf = module.add_function("pdlang_ctx_size", sz_ty, Some(Linkage::External));
+    let entry = ctx.append_basic_block(sf, "entry");
+    builder.position_at_end(entry);
+    builder
+        .build_return(Some(&i32t.const_int(st.ctx_size(), false)))
+        .unwrap();
 }
 
 /// Build the `pdlang_render` module for a patch given as TEXT, by parsing it and
@@ -6135,6 +6516,374 @@ mod tests {
         for pd in [TEST_OSC_PD, TEST_LOP_OSC_PD, TEST_HIP_OSC_PD, TEST_MUL2_PD] {
             let ir = build_from_text(&ctx, "a", pd).print_to_string().to_string();
             assert!(!ir.contains("srvar"), "{}", ir);
+        }
+    }
+
+    // ---- cycle 24 (D48, R13): persistent-state ABI ---------------------------
+
+    /// Every state kind in ONE patch: osc~ (phase+inc), phasor~ (phase+inc),
+    /// lop~ (ym, k, b), hip~ (ym, x1, b, g), bp~ (4 cells, a1, b0, a2), noise~
+    /// (LCG), and a delayed s~/r~ var (feedback). 20 slots = 80 bytes.
+    const TEST_CTX_ALLKINDS_PD: &str = "#N canvas 0 0 400 400 10;\n\
+        #X obj 10 10 osc~ 440;\n\
+        #X obj 60 10 phasor~ 110;\n\
+        #X obj 10 40 lop~ 500;\n\
+        #X obj 60 40 hip~ 200;\n\
+        #X obj 110 40 bp~ 1000 4;\n\
+        #X obj 110 10 noise~;\n\
+        #X obj 10 70 +~;\n\
+        #X obj 10 100 +~;\n\
+        #X obj 10 130 +~;\n\
+        #X obj 10 160 *~ 0.25;\n\
+        #X obj 60 190 s~ fb;\n\
+        #X obj 160 10 r~ fb;\n\
+        #X obj 10 220 dac~;\n\
+        #X connect 0 0 2 0;\n\
+        #X connect 1 0 3 0;\n\
+        #X connect 5 0 4 0;\n\
+        #X connect 2 0 6 0;\n\
+        #X connect 11 0 6 1;\n\
+        #X connect 6 0 7 0;\n\
+        #X connect 3 0 7 1;\n\
+        #X connect 7 0 8 0;\n\
+        #X connect 4 0 8 1;\n\
+        #X connect 8 0 9 0;\n\
+        #X connect 9 0 10 0;\n\
+        #X connect 9 0 12 0;\n\
+        #X connect 9 0 12 1;\n";
+
+    /// A bp~ anchor (no noise~) for the JIT bit-exactness sweep.
+    const TEST_CTX_BP_OSC_PD: &str = "#N canvas 0 0 300 200 10;\n\
+        #X obj 23 21 osc~ 440;\n\
+        #X obj 23 51 bp~ 1000 4;\n\
+        #X obj 23 81 dac~;\n\
+        #X connect 0 0 1 0;\n\
+        #X connect 1 0 2 0;\n\
+        #X connect 1 0 2 1;\n";
+
+    fn build_ctx_from_text<'c>(ctx: &'c Context, text: &str, seeds: &[i64]) -> Module<'c> {
+        let patch = pdparse::parse_patch(text).expect("patch must parse");
+        let s = if seeds.is_empty() { None } else { Some(seeds) };
+        build_ctx_module_from_graph_seeded(ctx, "pdlang_graph", &patch, s)
+            .expect("ctx module must lower")
+    }
+
+    /// The function body of `@name` in printed IR (for per-function checks).
+    fn ir_fn<'a>(ir: &'a str, name: &str) -> &'a str {
+        let start = ir
+            .find(&format!("@{}(", name))
+            .unwrap_or_else(|| panic!("no @{} in IR", name));
+        let end = ir[start..].find("\n}\n").expect("function end") + start;
+        &ir[start..end]
+    }
+
+    /// JIT the ctx module: init once (on a 0xA5-garbage ctx), then process the
+    /// `bs * nblk` frames per channel in chunks cycling through `parts`, and
+    /// reassemble into the render file layout ([L bs][R bs] per block).
+    fn jit_ctx_render(m: &Module, bs: usize, nblk: usize, parts: &[usize]) -> Vec<f32> {
+        use inkwell::targets::{InitializationConfig, Target};
+        use inkwell::OptimizationLevel;
+        Target::initialize_native(&InitializationConfig::default()).expect("native target");
+        let ee = m
+            .create_jit_execution_engine(OptimizationLevel::None)
+            .expect("jit engine");
+        type SizeFn = unsafe extern "C" fn() -> i32;
+        type InitFn = unsafe extern "C" fn(*mut u8, f64);
+        type ProcFn = unsafe extern "C" fn(*mut u8, *mut f32, i32);
+        let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.expect("size");
+        let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.expect("init");
+        let proc_ = unsafe { ee.get_function::<ProcFn>("pdlang_process") }.expect("process");
+        let sz = unsafe { size.call() } as usize;
+        assert!(
+            sz > 0 && sz.is_multiple_of(16),
+            "ctx size {} not a positive multiple of 16",
+            sz
+        );
+        // u128 storage => 16-byte aligned ctx, pre-filled with garbage.
+        let mut ctxbuf = vec![0xA5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5u128; sz / 16];
+        let cp = ctxbuf.as_mut_ptr() as *mut u8;
+        let per = bs * nblk;
+        let (mut l, mut r) = (vec![f32::NAN; per], vec![f32::NAN; per]);
+        let mut chunk = vec![f32::NAN; 2 * parts.iter().max().unwrap()];
+        unsafe { init.call(cp, 48000.0) };
+        let (mut pos, mut k) = (0usize, 0usize);
+        while pos < per {
+            let c = parts[k % parts.len()].min(per - pos);
+            k += 1;
+            unsafe { proc_.call(cp, chunk.as_mut_ptr(), c as i32) };
+            l[pos..pos + c].copy_from_slice(&chunk[..c]);
+            r[pos..pos + c].copy_from_slice(&chunk[c..2 * c]);
+            pos += c;
+        }
+        let mut out = Vec::with_capacity(2 * per);
+        for b in 0..nblk {
+            out.extend_from_slice(&l[b * bs..(b + 1) * bs]);
+            out.extend_from_slice(&r[b * bs..(b + 1) * bs]);
+        }
+        out
+    }
+
+    /// The ctx module verifies, defines exactly the three ABI functions with the
+    /// documented signatures, and does NOT define pdlang_render.
+    #[test]
+    fn ctx_module_verifies_with_three_entry_points() {
+        let ctx = Context::create();
+        let m = build_ctx_from_text(&ctx, TEST_CTX_ALLKINDS_PD, &[7]);
+        m.verify().expect("ctx module verifies");
+        let sz = m.get_function("pdlang_ctx_size").expect("pdlang_ctx_size");
+        assert_eq!(sz.count_params(), 0);
+        let init = m.get_function("pdlang_init").expect("pdlang_init");
+        assert_eq!(init.count_params(), 2);
+        let pr = m.get_function("pdlang_process").expect("pdlang_process");
+        assert_eq!(pr.count_params(), 3);
+        assert!(m.get_function("pdlang_render").is_none());
+    }
+
+    /// JIT `pdlang_init` + N x `pdlang_process` is BIT-EXACT vs JIT
+    /// `pdlang_render`, per-block (n = bs), n = 1, and irregular partitions, for
+    /// anchors covering every state kind.
+    #[test]
+    fn ctx_init_process_bit_exact_vs_render() {
+        let (bs, nblk) = (64usize, 12usize);
+        let anchors: [(&str, &str, &[i64]); 12] = [
+            ("osc", TEST_OSC_PD, &[]),
+            ("phasor2", TEST_PHASOR2_PD, &[]),
+            ("lop_series", TEST_LOP_SERIES_PD, &[]),
+            ("hip_fan", TEST_HIP_FAN_PD, &[]),
+            ("hip_bandpass", TEST_HIP_BANDPASS_PD, &[]),
+            ("bp_osc", TEST_CTX_BP_OSC_PD, &[]),
+            ("noise2", TEST_NOISE2_ASYM_PD, &[11, -22]),
+            ("sr_feedback", TEST_SR_FEEDBACK_PD, &[]),
+            ("sr_multisend", TEST_SR_MULTISEND_PD, &[]),
+            ("send_receive", TEST_SEND_RECEIVE_PD, &[]),
+            ("wrap_osc", TEST_WRAP_OSC_PD, &[]),
+            ("allkinds", TEST_CTX_ALLKINDS_PD, &[7]),
+        ];
+        for (name, pd, seeds) in anchors {
+            let ctx = Context::create();
+            let patch = pdparse::parse_patch(pd).expect("parse");
+            let s = if seeds.is_empty() { None } else { Some(seeds) };
+            let rm = build_module_from_graph_seeded(&ctx, "r", &patch, s).expect("render");
+            let want = jit_render_blocks(&rm, bs, nblk);
+            assert!(want.iter().any(|x| *x != 0.0), "{}: render is silent", name);
+            for parts in [&[bs][..], &[1][..], &[1, 7, 64, 13, 100][..], &[777][..]] {
+                // A fresh module per JIT engine (an engine takes ownership).
+                let cm = build_ctx_from_text(&ctx, pd, seeds);
+                let got = jit_ctx_render(&cm, bs, nblk, parts);
+                let diff = want
+                    .iter()
+                    .zip(&got)
+                    .position(|(a, b)| a.to_bits() != b.to_bits());
+                assert!(
+                    diff.is_none(),
+                    "{} parts {:?}: first bit difference at {:?}",
+                    name,
+                    parts,
+                    diff
+                );
+            }
+        }
+    }
+
+    /// `pdlang_ctx_size` covers every slot: the all-kinds patch has 20 four-byte
+    /// slots (80 bytes), every kind's slot is named in pdlang_init, and NO state
+    /// is an alloca in init or process (only process's loop counter `%i`).
+    #[test]
+    fn ctx_size_covers_every_state_kind() {
+        let ctx = Context::create();
+        let m = build_ctx_from_text(&ctx, TEST_CTX_ALLKINDS_PD, &[7]);
+        let ir = m.print_to_string().to_string();
+        assert!(
+            ir_fn(&ir, "pdlang_ctx_size").contains("ret i32 80"),
+            "{}",
+            ir_fn(&ir, "pdlang_ctx_size")
+        );
+        let init = ir_fn(&ir, "pdlang_init");
+        for slot in [
+            "%phase_l",
+            "%phase_r",
+            "%lop",
+            "_ym",
+            "%hip",
+            "_x1",
+            "_xm1",
+            "_xm2",
+            "_ym1",
+            "_ym2",
+            "%noise0_x",
+            "%srvar0",
+            "%osc0_inc",
+            "%osc1_inc",
+            "_k",
+            "_g",
+            "_b0",
+            "_a2",
+        ] {
+            assert!(
+                init.contains(slot),
+                "slot {} missing from pdlang_init:\n{}",
+                slot,
+                init
+            );
+        }
+        assert!(
+            !init.contains("alloca"),
+            "state alloca in pdlang_init:\n{}",
+            init
+        );
+        let pr = ir_fn(&ir, "pdlang_process");
+        assert_eq!(pr.matches("alloca").count(), 1, "{}", pr);
+        assert!(pr.contains("%i = alloca i64"), "{}", pr);
+        // A stateless patch still gets one 16-byte unit (malloc(0) is not portable).
+        let m0 = build_ctx_from_text(&ctx, TEST_SIG_PD, &[]);
+        let ir0 = m0.print_to_string().to_string();
+        assert!(ir_fn(&ir0, "pdlang_ctx_size").contains("ret i32 16"));
+    }
+
+    /// Two ctx instances are independent (no hidden globals) and re-init resets
+    /// a used ctx (JIT, all-kinds patch incl. noise~ and the feedback var).
+    #[test]
+    fn ctx_instances_independent_and_reinit_resets() {
+        use inkwell::targets::{InitializationConfig, Target};
+        use inkwell::OptimizationLevel;
+        let ctx = Context::create();
+        let m = build_ctx_from_text(&ctx, TEST_CTX_ALLKINDS_PD, &[7]);
+        assert!(
+            m.get_globals().next().is_none(),
+            "ctx module must have no globals"
+        );
+        Target::initialize_native(&InitializationConfig::default()).expect("native target");
+        let ee = m
+            .create_jit_execution_engine(OptimizationLevel::None)
+            .expect("jit");
+        type InitFn = unsafe extern "C" fn(*mut u8, f64);
+        type ProcFn = unsafe extern "C" fn(*mut u8, *mut f32, i32);
+        let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
+        let pr = unsafe { ee.get_function::<ProcFn>("pdlang_process") }.unwrap();
+        let (n, blocks) = (32usize, 20usize);
+        let mut a = vec![0u128; 5];
+        let mut b = vec![!0u128; 5];
+        let (pa, pb) = (a.as_mut_ptr() as *mut u8, b.as_mut_ptr() as *mut u8);
+        let run = |p: *mut u8, out: &mut Vec<f32>| {
+            let mut blk = vec![0f32; 2 * n];
+            unsafe { pr.call(p, blk.as_mut_ptr(), n as i32) };
+            out.extend_from_slice(&blk);
+        };
+        let (mut oa, mut ob, mut solo) = (Vec::new(), Vec::new(), Vec::new());
+        unsafe {
+            init.call(pa, 48000.0);
+            init.call(pb, 48000.0);
+        }
+        for _ in 0..blocks {
+            run(pa, &mut oa);
+            run(pb, &mut ob);
+        }
+        // Re-init the USED ctx `a` and render solo.
+        unsafe { init.call(pa, 48000.0) };
+        for _ in 0..blocks {
+            run(pa, &mut solo);
+        }
+        let bits = |v: &Vec<f32>| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+        assert!(oa.iter().any(|x| *x != 0.0));
+        assert_eq!(bits(&oa), bits(&ob), "interleaved instances differ");
+        assert_eq!(bits(&oa), bits(&solo), "re-init did not reset the ctx");
+    }
+
+    /// C2: zero fast-math flags in every ctx module the sweep builds.
+    #[test]
+    fn ctx_module_has_no_fast_math() {
+        let ctx = Context::create();
+        for (pd, seeds) in [
+            (TEST_OSC_PD, &[][..]),
+            (TEST_CTX_ALLKINDS_PD, &[7][..]),
+            (TEST_CTX_BP_OSC_PD, &[][..]),
+            (TEST_HIP_BANDPASS_PD, &[][..]),
+            (TEST_NOISE2_ASYM_PD, &[1, 2][..]),
+            (TEST_SR_MULTISEND_PD, &[][..]),
+        ] {
+            let ir = build_ctx_from_text(&ctx, pd, seeds)
+                .print_to_string()
+                .to_string();
+            for flag in [
+                "fast", "reassoc", "contract", "afn", "nnan", "ninf", "arcp", "nsz",
+            ] {
+                assert!(!ir.contains(flag), "C2: `{}` in ctx IR:\n{}", flag, ir);
+            }
+        }
+    }
+
+    /// The render (alloca) path IR is UNCHANGED by the cycle-24 refactor: the
+    /// `pdlang_graph` module of every TEST_*_PD anchor, emitted to a native object
+    /// and THEN printed exactly as `render-emit-mul` does (emission sets the
+    /// datalayout and codegen-prepare folds the empty latch blocks), hashes
+    /// (FNV-1a 64) to the `.ll` master fd07f25's `render-emit-mul` wrote for it
+    /// (noise seeds 1..k, as in the cycle-24 evidence cmp).
+    #[test]
+    fn render_path_ir_unchanged_by_ctx_refactor() {
+        fn fnv1a(b: &[u8]) -> u64 {
+            b.iter().fold(0xcbf29ce484222325u64, |h, x| {
+                (h ^ *x as u64).wrapping_mul(0x100000001b3)
+            })
+        }
+        let anchors: [(&str, &[i64], u64); 37] = [
+            (TEST_ADD2_PD, &[], 0xcb4a22a015e1dc06),
+            (TEST_ADD_PD, &[], 0xabebcdef86c23d83),
+            (TEST_CLIP_OSC_PD, &[], 0x64536dd0477cc069),
+            (TEST_CLIP_PD, &[], 0x481930139e8fc154),
+            (TEST_DIV2_PD, &[], 0x14497f1b6e59391c),
+            (TEST_DIV_PD, &[], 0xc1de1700d5944248),
+            (TEST_HIP_BANDPASS_PD, &[], 0xd78db0f645ded6df),
+            (TEST_HIP_FAN_PD, &[], 0x63935c891a0daaaf),
+            (TEST_HIP_OSC_PD, &[], 0xc6e0ce6ab7831d74),
+            (TEST_HIP_SERIES_PD, &[], 0x5a65a5e0932a12c7),
+            (TEST_HIP_STEP_PD, &[], 0xb32109220487a9d6),
+            (TEST_LOP_FAN_PD, &[], 0x4c622db818c084e6),
+            (TEST_LOP_OSC_PD, &[], 0x84ef74658191732e),
+            (TEST_LOP_SERIES_PD, &[], 0x0c9a5d30544134d4),
+            (TEST_LOP_STEP_PD, &[], 0xf2fc4acf23bf851e),
+            (TEST_MAX2_PD, &[], 0x023a80e3be191b6f),
+            (TEST_MAX_SCALAR_PD, &[], 0xca99f4e9d94f9aa4),
+            (TEST_MIN2_PD, &[], 0xed8fceae8f6644d1),
+            (TEST_MIN_SCALAR_PD, &[], 0xb910f6a450589432),
+            (TEST_MUL2_PD, &[], 0x40177e9557f12d26),
+            (TEST_MUL_PD, &[], 0xe29d3d66e8587cd1),
+            (TEST_NOISE2_ASYM_PD, &[1, 2], 0xb20e125acf589480),
+            (TEST_NOISE_PD, &[1], 0x0390781c8270a9b1),
+            (TEST_OSC_PD, &[], 0x3c282dd677d3ec4a),
+            (TEST_PHASOR2_PD, &[], 0xb964f5d5ee85f02c),
+            (TEST_SEND_RECEIVE_DIRECT_PD, &[], 0xecc055f3ebc9bbf8),
+            (TEST_SEND_RECEIVE_PD, &[], 0xecc055f3ebc9bbf8),
+            (TEST_SIG_MUL_PD, &[], 0xe29d3d66e8587cd1),
+            (TEST_SIG_NOARG_PD, &[], 0x2ef89c2636c6bf7c),
+            (TEST_SIG_PD, &[], 0xf71787a228908c48),
+            (TEST_SR_FEEDBACK_PD, &[], 0x74da0c6b0cfed083),
+            (TEST_SR_MULTISEND_PD, &[], 0xed55162454b14297),
+            (TEST_SUB2_PD, &[], 0x7f460f5a5e0bf956),
+            (TEST_SUB_PD, &[], 0xe979a4a838e13f49),
+            (TEST_WRAP_NEG_PD, &[], 0x0df1099efddb151f),
+            (TEST_WRAP_OSC_PD, &[], 0x90bb0097fcc7a91f),
+            (TEST_WRAP_PD, &[], 0xf3c1cd403ee7d1c5),
+        ];
+        for (i, (pd, seeds, want)) in anchors.iter().enumerate() {
+            let ctx = Context::create();
+            let patch = pdparse::parse_patch(pd).expect("parse");
+            let s = if seeds.is_empty() { None } else { Some(*seeds) };
+            let m = build_module_from_graph_seeded(&ctx, "pdlang_graph", &patch, s).expect("lower");
+            let obj = std::env::temp_dir().join(format!(
+                "pdlang_c24_lock_{}_{}.o",
+                std::process::id(),
+                i
+            ));
+            crate::emit_native_object(&m, &obj).expect("native emit");
+            let _ = std::fs::remove_file(&obj);
+            let ir = m.print_to_string().to_string();
+            assert_eq!(
+                fnv1a(ir.as_bytes()),
+                *want,
+                "anchor #{} render IR changed vs master fd07f25:\n{}",
+                i,
+                ir
+            );
         }
     }
 }
