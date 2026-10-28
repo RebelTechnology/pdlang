@@ -10,6 +10,7 @@ So the command you type is unchanged, and the host needs only **docker + bash**.
 ci/run.sh quick     # tool versions + cargo fmt --check + clippy -D warnings + cargo test
 ci/run.sh full      # quick + emit/link (native, wasm, ARM) + committed-ref cmps + parity
 ci/run.sh bench     # native cycles/sample measurement (a NUMBER, not a gate)
+ci/run.sh sweep     # cargo build + harness/sweep.py --corpus (every corpus patch, all targets, both oracles)
 ```
 
 Reproducibility from a fresh shell (nothing exported; R8):
@@ -51,6 +52,7 @@ Image ID, pins and checksums: `docs/TOOLCHAIN.md`.
 |---|---|---|
 | **quick** | prints every tool version, then `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` (fmt/clippy are real gates now — the container has them; the host-era `[skip]` lines are gone) | yes |
 | **full** | quick, then: `cargo build`; emit + link the native candidate (gcc 13.3), the wasm candidate (wasi-sdk 34, `wasm32-wasip1`), and the ARM object with a hard-float link (`-mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 --specs=nosys.specs`, 0 `.f64` asserted; no run, D16); `cmp` vs the committed refs `harness/evidence/pdlang_render*`; SNR-cluster parity on `test-osc.pd`, ≥ 90 dB: **native** = `harness.py --n 4 --candidate` (vs hvcc built with gcc 13.3 / glibc 2.39); **wasm** = `harness/emcc_oracle.py --n 4 --candidate harness/wasm_candidate.sh` (vs hvcc's C built with the image's emcc 6.0.13 and run under wasmtime 50 — Plan D54; this number governs the exit code, the native-hvcc number is printed beside it, not gated) | yes — the judge must not accept a red `full` |
+| **sweep** (cycle 32, B12 / R14) | `versions`, `cargo build` (debug, as `full`), then `harness/sweep.py --corpus harness/corpus.txt` (default `--jobs 4`; any extra args after `sweep` replace that default and go to `sweep.py`, e.g. `ci/run.sh sweep --jobs 8 --quick`). Per corpus row: native hvcc cluster (N=4) + emcc hvcc cluster (N=2), seed-pinned for `noise~`; native/wasm/ARM × mul/ctx candidates; SNR + differing samples vs both oracles, fma == hvcc `__hv_fma_f` per target, 0 helper calls, 0 fast-math, ARM hard-float link / 0 `.f64` / `vfma` == IR fma. Prints a fixed-width table and the wall time; writes `table.txt`, `rows.json`, `judge_rows.txt` under `$KIROCREW_SCRATCH/pdlang_sweep/` | yes (exit ≠ 0 iff any row fails, failing rows listed) — but **not** part of `full` (the judge decides) |
 | **bench** | `harness/bench.sh`: pdlang vs hvcc native cycles/sample on `test-osc.pd`, steady loop only, median/min/spread, equal geometry asserted (see `docs/BENCH.md`) | no — exit ≠ 0 only on a harness error |
 
 ### wasm oracle (cycle 30)
@@ -72,6 +74,21 @@ Reported, not gated:
   so its bytes depend on the machine (BACKLOG B4).
 - `pdlang_render.wasm` — the **linked** module embeds the output file name in its
   name section and carries the wasi-sdk sysroot's libc debug sections.
+
+### Sweep (cycle 32, BACKLOG B12 / Plan R14)
+
+`harness/sweep.py` is the committed form of the judges' per-cycle sweep scripts
+(`harness/evidence/judge-probes-cycle30/sweep30.py`, `…cycle31/sweep31.py`,
+`anchors31.py`); it imports `harness.py` / `emcc_oracle.py` and does not change the
+oracle logic. The corpus `harness/corpus.txt` lists one patch per line (`#`
+comments, `<path> as <name>`, `<orig> => <variant>` negative controls) and the
+`@anchors` directive (the `const TEST_*_PD` strings read from the working-tree
+`src/src/slice0.rs` and `src/src/pdparse.rs`). A missing / unsupported entry is a
+FAILING row, never skipped. Other modes (run inside the image, e.g. via
+`ci/container.sh run`): `--patches <files|dirs>`, `--select <regex>`, `--no-emcc`,
+`--quick` (N=2/1), and `--compare-bin <old_pdlang>` (byte-identity of `.ll`+`.o`
+for all 6 `render-emit-*` subcommands, old vs `--bin`; exit ≠ 0 on any differing
+file or emit error). Cycle-32 evidence: `harness/evidence/sweep-cycle32.txt`.
 
 ## Loop convention
 

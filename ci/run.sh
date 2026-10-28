@@ -9,6 +9,12 @@
 #                     # with emcc 6.0.13, Plan D54; native-hvcc number beside it)
 #   ci/run.sh bench   # native cycles/sample measurement (pdlang vs hvcc) — a
 #                     # NUMBER, not a pass/fail; exits non-zero only on a harness error
+#   ci/run.sh sweep [sweep.py args]
+#                     # cargo build, then harness/sweep.py --corpus: every corpus patch
+#                     # (anchors + verbatim hvcc tests + probes) x native/wasm/ARM x
+#                     # mul/ctx vs both oracles (cycle 32, BACKLOG B12 / R14). NOT part
+#                     # of `full` (the judge decides). Extra args go to sweep.py
+#                     # (default --jobs 4); prints the wall time.
 #
 # CONTAINER (cycle 29): the gate runs INSIDE the pinned build image (ci/Dockerfile:
 # LLVM 23.1.4, Rust 1.99.1, wasi-sdk 34, wasmtime 50, ARM GNU 15.2.1, gcc 13.3,
@@ -186,9 +192,35 @@ bench () {
   say "bench tier: done (raw numbers above — no perf claim, C6)"
 }
 
+# sweep tier (cycle 32, BACKLOG B12 / Plan R14): the committed re-proof sweep.
+# Builds pdlang exactly as `full` does (cargo build, debug), then runs
+# harness/sweep.py over harness/corpus.txt. Exit = sweep.py's (non-zero iff any
+# row fails the bar). Not called from `full`.
+sweep () {
+  local t0 rc
+  t0=$(date +%s)
+  versions
+  cd "$SRC" || fail "no src dir"
+  say "cargo build"
+  cargo build || fail "cargo build failed"
+  BIN="$CARGO_TARGET_DIR/debug/pdlang"
+  [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
+  cd "$ROOT" || fail "no repo root"
+  say "sweep: harness/sweep.py --corpus harness/corpus.txt $*"
+  local args=("$@")
+  [ ${#args[@]} -eq 0 ] && args=(--jobs 4)
+  python3 "$HARNESS/sweep.py" --bin "$BIN" --corpus "$HARNESS/corpus.txt" \
+    --out "$KIROCREW_SCRATCH/pdlang_sweep" "${args[@]}"
+  rc=$?
+  echo "sweep tier wall time: $(( $(date +%s) - t0 )) s"
+  [ $rc -eq 0 ] || fail "sweep: at least one corpus row fails the bar (sweep.py rc=$rc; failing rows listed above)"
+  say "sweep tier: PASS (every corpus row passes the bar)"
+}
+
 case "${1:-}" in
   quick) quick ;;
   full)  full ;;
   bench) bench ;;
-  *) echo "usage: ci/run.sh {quick|full|bench}" >&2; exit 2 ;;
+  sweep) shift; sweep "$@" ;;
+  *) echo "usage: ci/run.sh {quick|full|bench|sweep [sweep.py args]}" >&2; exit 2 ;;
 esac
