@@ -1,0 +1,200 @@
+# DESIGN — runtime control: `print`, hvcc's message queue, and the `tests/pd/control` vectors (cycle 38, task 38.2, G1 control half)
+
+Model + oracle only: no `src/` change this cycle. Every claim below is either a file:line quote from mainline
+hvcc (`../owl-hvcc-migration/upstream/hvcc/`, paths relative to `hvcc/generators/ir2c/` unless stated) or a
+number measured by `harness/control_vectors.py` (evidence: `harness/evidence/ctlvec-cycle38.txt` +
+`harness/evidence/ctlvec-cycle38/`). "S/T/V/X" are the inventory classes defined in `harness/control_vectors.py`.
+
+## 0. What the oracle measured (hvcc side only)
+
+`ci/run.sh ctlvec` runs every `self._test_control_patch*` call of hvcc's `tests/test_control.py` (108 calls,
+108 methods) the way `tests/framework/base_control.py` + `base_test.py` do: `hvcc.compile_dataflow`, the
+notification rules of `_run_hvcc`, the template main `tests/src/test_control.c` (48000 Hz, `BLOCK_SIZE 1024`,
+`num_iterations` × `hv_processInline`, a print hook printing `[@ %.3f] %s: %s`), the template Makefile flags,
+the 4 x86 SIMD flavours (`HV_SIMD_NONE`, `_SSE`, `_SSE_FMA`, `_AVX`), stdout vs `<stem>.golden.txt`.
+
+Result (gcc 13.3 and, separately, clang 23.1.4 — identical outcome):
+
+| status | rows | which |
+|---|---|---|
+| MATCH (all 4 flavours) | 98 | |
+| expect-error ok | 5 | extern_names_capitals, pack_wrong_args (reported as enum alias `ERROR_TRIGGER_ABFS` = 2003 = `ERROR_PACK_FLOAT_ARGUMENTS`), tabread_no_args, top_level_lets, trigger_invalid_args |
+| expect-warning ok | 1 | empty_message |
+| skipped | 1 | select (`@unittest.skip("currently does not support right inlet")`) |
+| DIFF | 1 | inlet: NONE matches, SSE / SSE_FMA / AVX do not (§2.4) |
+| run-error | 2 | array_long, threshold: NONE + SSE match, SSE_FMA + AVX SIGSEGV (§2.5) |
+
+So **hvcc itself fails 3 of its own control tests on this x86 host** in the SIMD builds its own framework
+runs. Every one of them MATCHES in `HV_SIMD_NONE`, the flavour the goldens were evidently produced with and
+the one pdlang's control lowering models (DESIGN-control §6: `HV_N_SIMD = 1`). pdlang's control oracle should
+therefore compare against the golden AND against hvcc's `HV_SIMD_NONE` stdout, never against an SSE/AVX run.
+
+## 1. `print` — what hvcc emits, and the proposed pdlang ABI
+
+### 1.1 hvcc, quoted
+
+- `libs/pd/print.pd` (interpreters/pd2hv): `pd @hv_obj print \$1` with `@hv_arg \$1 label string print false` —
+  the label defaults to `print`.
+- `core/hv2ir/HLangPrint.py:41-43`: `print` reduces to the IR object `__print` (one inlet, no outlet).
+- `ControlPrint.py:46-47`: its message handler is the single line
+  `cPrint_onMessage(_c, m, "<label>");` — the label is a C string literal.
+- `static/HvControlPrint.c:19-25`: `if (hv_getPrintHook(_c) != NULL) { char *s = msg_toString(m);
+  hv_getPrintHook(_c)(_c, name, s, m); hv_free(s); }` — no hook, no work.
+- `static/HvHeavy.h:54`: `typedef void (HvPrintHook_t) (HeavyContextInterface *context, const char *printName,
+  const char *str, const HvMessage *msg);`
+- `static/HvMessage.c:161-201` `msg_toString`: one token per element joined by ONE space, no trailing space:
+  bang → `bang`; float → `"%g"` of the f32 element (promoted to double: 6 significant digits, `1e+06`, `-0`,
+  `inf`, `nan` as glibc prints them); symbol → `"%s"`; hash → `"0x%X"`. (`static/HvUtils.h:130`
+  `hv_snprintf` = `snprintf`.) A message box `symbol dog` is the 2-element message (`symbol`, `dog`), printed
+  `symbol dog` (`test-print.golden.txt` line 3; generated C `msg_setSymbol(m, 0, "symbol"); msg_setSymbol(m, 1, "dog")`).
+- The template hook (`tests/src/test_control.c:25-27`):
+  `printf("[@ %.3f] %s: %s\n", hv_samplesToMilliseconds(c, hv_msg_getTimestamp(m)), name, s);`
+  with `static/HeavyContext.hpp:38` `samplesToMilliseconds(n) = (float) (1000.0*n/sampleRate)` — the ms value
+  is the MESSAGE's timestamp (not the dispatch time), computed in double, rounded to **float**, printed `%.3f`.
+
+### 1.2 Proposal (for the judge; not implemented)
+
+The module must not format text (no libc `snprintf` on Cortex-M, and `%g` is libc-dependent — a core-library
+surface the operator rule says not to chase). It hands the host the atoms; the host formats.
+
+```c
+/* Emitted as an IMPORT (undefined symbol) ONLY by modules containing a `print`. */
+typedef struct { uint32_t type; /* 0 bang, 1 float, 2 symbol */ float f; const char *s; } pdlang_atom;
+void pdlang_host_print(void *ctx, const char *label, uint32_t ts_samples,
+                       const pdlang_atom *atoms, int32_t n);
+```
+
+- `ctx` = the pointer the host passed to `pdlang_init` / `pdlang_process` (the host maps it to its own state);
+  `label` and symbol `s` are constant strings in the module's rodata; `ts_samples` is hvcc's `hv_uint32_t`
+  message timestamp (the cycle-35 `now` / dispatch `sts[]` value), so the host derives the ms itself.
+- Called from `pdlang_init` for the loadbang instant (cycle 35 applies the root dispatch in init — the hook is a
+  link-time import, so it exists before init; no setter needed and `pdlang_init(ctx, sr)` keeps its signature)
+  and from `pdlang_process` for a dispatch at sample `ts`, in exactly hvcc's dispatch order (§2).
+- ABI: additive (D48/D62 precedent) — a patch without `print` has no import and byte-identical IR.
+- The oracle shim (new `harness/pdlang_print_shim.c`) implements the hook with hvcc's exact text:
+  `printf("[@ %.3f] %s: %s\n", (float)(1000.0*ts/sr), label, <atoms joined by ' ' with %g / %s / "bang">)`,
+  and `harness/control_vectors.py` grows a `--pdlang BIN` leg comparing pdlang's trace with the golden AND with
+  hvcc's `HV_SIMD_NONE` stdout (both line-exact; the trace is text, so the SNR oracle does not apply — a
+  print trace IS the observable, and hvcc's own framework compares it with `assertEqual`). Because both sides
+  format with the SAME libc in the same shim/main, `%g` libc variance cancels; wasm (wasi-libc) and native
+  (glibc) traces are each compared with an hvcc build on the same libc (the emcc oracle for wasm).
+
+## 2. Runtime messages — hvcc's queue and scheduler, quoted
+
+### 2.1 Two queues
+
+- **Input (host → patch):** `static/HeavyContext.cpp:114-137` `sendMessageToReceiver`: timestamp =
+  `blockStartTimestamp + (hv_uint32_t)(max(0, delayMs) * (sr / 1000.0))` (line 118-119), copied into a lock-protected
+  ring buffer `inQueue` (lines 122-129). Drained only at the top of `process()`
+  (`templates/Heavy_NAME.cpp:179-185`: `while (hLp_hasData(&inQueue)) scheduleMessageForReceiver(...)`).
+- **Scheduler (`HvMessageQueue mq`):** every timed message: `hv_scheduleMessageForObject`
+  (`static/HeavyContext.cpp:143-148` → `static/HvMessageQueue.c:82-122` `mq_addMessageByTimestamp`).
+
+### 2.2 Ordering of equal timestamps: FIFO
+
+`mq_addMessageByTimestamp` (`HvMessageQueue.c:90-116`): before head iff `ts < head.ts` (strict, line 90);
+append iff `ts >= tail.ts` (line 96); otherwise insert before the first node whose successor has `ts' > ts`
+(line 106, strict `<`). So a new message goes AFTER every queued message with the same timestamp: **FIFO among
+equal timestamps, by insertion time** — the rule cycle 35 already proved for `del` chains ("ts, then parent
+rank, then insertion rank").
+
+### 2.3 Dispatch granularity: `HV_N_SIMD` samples, before the signal chunk
+
+`templates/Heavy_NAME.cpp:211-220`: `nextBlock = blockStartTimestamp; for (n = 0; n < n4; n += HV_N_SIMD) {
+nextBlock += HV_N_SIMD; while (mq_hasMessageBefore(&mq, nextBlock)) { node->sendMessage(...); mq_pop(&mq); } ...
+process signal chunk }` with `HvMessageQueue.h:68-70` `mq_hasMessageBefore = head.ts < timestamp`. So every
+message with `ts < n + HV_N_SIMD` runs before the signal chunk starting at sample `n`; propagation inside one
+dispatch is synchronous and depth-first (generated `cMsg_*_sendMessage` calls). `HV_N_SIMD`
+(`static/HvUtils.h:73-110`) = 1 (NONE), 4 (SSE, NEON), 8 (AVX). A control-only patch (`nodsp`,
+`Heavy_NAME.cpp:254-263`) dispatches everything with `ts < blockStart + n` once per `process()` call.
+Messages are therefore **sample-accurate in `HV_SIMD_NONE`** (and block-boundary-free); SIMD builds quantise the
+message→signal interaction to 4/8 samples. The loadbang is a ts-0 message scheduled in the constructor
+(`Heavy_NAME.cpp:66-68`, `scheduleMessageForReceiver(__hv_init, bang @ 0)`) and so runs in the FIRST
+`process()` call, before sample 0.
+
+### 2.4 Signal → control: `snapshot~` output time depends on `HV_N_SIMD` (the `test_inlet` DIFF)
+
+`static/HvSignalSample.c:44`: `hv_uint32_t ts = (o->i + HV_N_SIMD) & ~HV_N_SIMD_MASK; // start of next block`.
+`test-inlet.pd` bangs `snapshot~` at 5 ms = sample 240 → output at 241 (NONE, `[@ 5.021]` = golden), 244 (SSE,
+`[@ 5.083]`), 248 (SSE_FMA / AVX, `[@ 5.167]`; `-mfma` implies AVX, so the SSE_FMA flavour IS an AVX build).
+Measured in `ctlvec-cycle38/inlet_simd.txt`. This is hvcc behaviour, not a harness defect: the golden encodes
+`HV_N_SIMD = 1`.
+
+### 2.5 The two SIGSEGVs (`test_array_long`, `test_threshold`, SSE_FMA + AVX)
+
+Characterised, not chased (operator core-library rule; this is hvcc-side and pdlang does not reproduce it):
+- `test-array_long` (a `dac~`): the template main allocates its output with `malloc` (glibc: 16-byte aligned);
+  the AVX build stores with 32-byte aligned stores. Replacing that one `malloc` by `aligned_alloc(32, ...)` makes
+  it exit 0 and MATCH its golden, an EMPTY trace (`ctlvec-cycle38/exp_align.txt`; with `malloc` it exits 139,
+  which upstream's `subprocess.check_output` turns into a failure) → a template-main alignment bug. The
+  29 aligned AVX moves with a memory operand in the threshold binary are counted there too.
+- `test-threshold`: still SIGSEGVs with the aligned main buffer; root cause UNKNOWN. An ASan build aborts
+  earlier on hvcc's own `hv_malloc` = `aligned_alloc(32, n)` with `n` = `sizeof(MessageNode)` (40, not a multiple
+  of 32) at `static/HvMessageQueue.c:40` (`static/HvUtils.h:180`) — a C11 contract violation glibc tolerates,
+  recorded as a finding, not shown to be the crash. Proposed BACKLOG investigation (judge): upstream status.
+
+## 3. Verdict for class S: the static schedule extends; no queue needed
+
+Inventory (`ctlvec-cycle38.txt`, INVENTORY): S = 50, T = 4, V = 5, X = 49 strictly by the task's definition. 39
+of the 49 X rows are X only because of a GUI object (mostly a `bng` used as a click button between `loadbang` and
+the test chain); hvcc lowers every GUI object as a `libs/pd` abstraction over plain message objects
+(`libs/pd/bng.pd` etc.), so with GUI objects treated as message objects: **S = 75, T = 6, V = 13, X = 14**.
+
+A class-S test is, by construction, loadbang-driven with every print at `[@ 0.000]` and no time/value-store/
+table/signal object. Its print trace is a pure function of the patch (no sr dependence at ts 0, no host input),
+so it is exactly cycle 35's `ControlPlan` root dispatch with one more `CtlOp`: `Print { label, atoms }` whose
+atoms are compile-time constants once the values the chain computes are folded at compile time. Two things the
+cycle-35 plan does NOT yet do, and S needs:
+1. **Value computation** (`+ - * / max min mod div pow`, comparisons, `&& || & | << >>`, `f`/`i`, `sel`,
+   `route`, `spigot`, `moses`, `change`, `swap`, `t f/a`, unops `abs sqrt exp log sin cos tan atan atan2 mtof
+   ftom dbtopow ...`). For S these are folded AT COMPILE TIME (a constant-propagating interpreter of hvcc's C
+   semantics: f32 ops in hvcc's order, `HvControlBinop.c` / `HvControlUnop.c` formulas, `{float}f` literals).
+   This is the same "schedule = (patch) → event list" argument as DESIGN-control §3, so no queue. Its risk is
+   libm (sin/exp/pow at compile time on the host libm vs hvcc's runtime libm) — exactly the operator's
+   core-library rule: report a 1-ulp `%g`-invisible difference as-is (6 significant digits hide most).
+2. **Symbols in messages** (`symbol dog`, `set`, selectors) — needed by `print` text only.
+
+T (metro, pipe, timer, control `line`, `del` re-trigger) needs the queue semantics of §2 at RUNTIME (sr-dependent
+timestamps, re-arming) — cycle 35's dispatch table handles finite `del` trees but not periodic re-arming; V
+(`pack`/`unpack`/`list`/`value`/`symbol`) needs list/symbol atoms as runtime values; X needs tables / signal→control.
+
+## 4. Dependency-ordered targets (pdlang side) and the smallest cycle-39 step
+
+Ordered by the objects each adds beyond what pdlang lowers today (loadbang, msg, t a/b/f, del, line~, phasor~,
+sig~, osc~, dac~); all are hvcc-MATCH rows:
+
+| # | test | adds |
+|---|---|---|
+| 1 | test_width | `print` (default label), symbol atom `hello`, `, f N` width suffix (already parsed) |
+| 2 | test_print | `print A`/`print B` labels, bare `t` (= `t b b`, `interpreters/pd2hv/PdTriggerObject.py:40-42`, with a warning), `t a`, `t f`, `symbol dog` message, bang print |
+| 3 | test_trigger | the same objects as test_print, longer `t b b b b` (golden with `\r` line ends) |
+| 4 | test_naked_dollar | `$1` + a literal `$` atom in a message box |
+| 5 | test_empty_patch / test_hanging_binop | an empty trace; a no-`dac~` (nodsp) patch; unconnected `+` |
+| 6 | test_loadbang | abstraction + `declare -path`; nested loadbang order ("deeper abstractions fire first") |
+| 7 | test_declare / test_local_search | abstraction search paths |
+| 8 | test_msg_remote_args | message `,` sequencing and `;` remote sends (`param 1` to a receiver) |
+| 9 | test_add, test_subtract, test_multiply, test_divide | binops with right-inlet lists (`5 7`), cold inlets |
+| 10 | test_send_receive, test_msg | internal `s`/`r` (no host), `send` |
+
+**Smallest cycle-39 step (one worker, owns `src/` + the corpus files + a new shim):** targets 1–4.
+- `src/src/control.rs`: a `CtlOp::Print { label, atoms }` (atoms: bang / f32 / symbol constants); symbol atoms
+  in message boxes ONLY when they reach a `print` (every other symbol keeps its refusal); a bare `t` (= `t b b`)
+  and `t a`.
+- `src/src/slice0.rs`: emit the `pdlang_host_print` import + calls (init for the root dispatch, process for a
+  `del` dispatch); accept a patch with no `dac~` when it has a `print` (render silent stereo).
+- New `harness/pdlang_print_shim.c` (§1.2 text format) and a `--pdlang BIN` leg in `harness/control_vectors.py`
+  (trace vs golden AND vs hvcc `HV_SIMD_NONE`); `docs/STATE-ABI.md` the new import.
+- **Refusal lifted:** `herr35_h03_print` (`control: \`print\` ... control output is outside the static loadbang
+  schedule`) — B26: the judge must move/replace that `harness/corpus-errors.txt` row in the same cycle (e.g. a
+  `print` fed by host `r`, still refused, with a NEW diagnostic). No existing diagnostic reworded.
+- **Gate:** the 4 verbatim tests line-exact vs golden + hvcc NONE (native, wasm vs emcc), ≥ 3 fresh print probes
+  (fractional floats for `%g`: `0.1`, `1e+06`, `-0`), a negative row (print order reversed) and an identity row;
+  every existing signal row byte-identical (`--compare-bin`, a patch without `print` must not move).
+
+## 5. Unknowns (stated plainly)
+
+- Fan-out order from one control outlet to several inlets (cycle 35 refuses it): not determined this cycle.
+- Nested-abstraction loadbang order (test_loadbang's "deeper first"): golden says `abs` before `main`; the
+  mechanism in hvcc (init order / receiver registration) is not read here.
+- Why `test_threshold` crashes in AVX builds (§2.5).
+- wasm: the emcc build of these control tests was NOT run this cycle (hvcc side native only).
