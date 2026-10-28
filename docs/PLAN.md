@@ -2445,3 +2445,9 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   the container, switching CI, removing the fmaf helper and re-proving wasm all touch `ci/Dockerfile` / `ci/run.sh` / the wasm refs and depend
   on each other. B4 resolved (native `.o` ref == CI's on this host; still not gated, host-cpu dependent). New BACKLOG B8 (apt snapshot), B9 (git
   in container from a linked worktree), B10 (linked wasm 14 KB → 107 KB debug sections). D3's LLVM-11 pin is SUPERSEDED (LLVM 23.1.4 in the container).
+- D59 (operator, 2026-10-28): **PROGRESS.md keeps only the last cycle; older entries are archived verbatim.** At 332 KB / 4,479 lines,
+  PROGRESS.md was too large for every role to read on every wake. After appending its ruling for cycle N, the judge runs
+  `python3 loop_dispatch.py archive-progress <N-1>`, which moves every entry of cycles < N-1 verbatim and in order to
+  `progress/PROGRESS-ARCHIVE.md` (append-only, judge-owned, tracked). It checks that no line is lost and does nothing on a rerun.
+  The judge commits both files with its ruling on every verdict and must never move or summarise entries by hand. All roles read
+  PROGRESS.md fully and grep the archive only for a specific past cycle. The first run (cycle 30 judge) moves cycles 0-28.
