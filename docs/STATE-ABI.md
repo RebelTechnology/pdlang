@@ -57,7 +57,8 @@ the ONE state allocator (`StateAlloc::alloc`, slice0.rs) in the order the
 | 2 | `lopI_ym` / `hipI_ym`, `hipI_x1` / `bpI_xm1`, `_xm2`, `_ym1`, `_ym2` | f32 | lop~ / hip~ / bp~ (intern order) |
 | 2 (cont.) | `rpoleI_ym` / `rzeroI_x1` (cycle 28); `biquadI_xm1`, `_xm2`, `_ym1`, `_ym2` / `cpoleI_ymr`, `cpoleI_ymi` / `czeroI_xa`, `czeroI_xb` / `czrevI_xa`, `czrevI_xb` (cycle 31) | f32 | rpole~ / rzero~ / rzero_rev~; biquad~ / cpole~ / czero~ / czero_rev~ — same filter table, same intern order |
 | 3 | `noiseI_x` | i32 | noise~ (LCG state, folded seed) |
-| 4 | `srvarI` | f32 | delayed s~/r~ one-sample var |
+| 2 (cont.) | `sampholdI_x1`, `sampholdI_s` (cycle 38) | f32 | samphold~ — same filter table, same intern order |
+| 4 | `srvarI` | f32 | delayed s~/r~ (or, cycle 38, throw~/catch~) one-sample var |
 | 5 | `oscI_inc` | i32 | osc~ / phasor~ increment |
 | 6 | `filtI_k`? `filtI_b` `filtI_g`? `filtI_b0`? `filtI_a2`? | f32 | lop~ (k, b) / hip~ (b, g) / bp~ (a1 as `b`, b0, a2) |
 
@@ -121,6 +122,15 @@ coefficients come from its creation args (b0 = `$3`, b1 = `$4`, b2 = `$5`,
 a1 = `$1 * -1`, a2 = `$2 * -1`) and are compile-time f32 literals in
 `pdlang_process`, exactly as in `pdlang_render`; the complex filters' coefficients are
 per-sample signals. Every patch without these objects keeps its layout and bytes.
+
+**Cycle 38 (additive).** `samphold~` adds two zero-initialised group-2 cells (one
+filter-table entry, `I` = the shared filter index): `x1` = the control's hvcc `SignalDel1`
+`x` (`sDel1_init` 0.0f), then `s` = `SignalSamphold::s` (`sSamphold_init` 0.0f). No
+group-6 slot. `throw~`/`catch~` reuse the group-4 `srvarI` cell, one per throw~ whose
+read is DELAYED (a catch~ inside an earlier-scheduled throw's input chain), in
+first-encounter order, exactly like a delayed s~/r~; a current-sample catch~ (alias
+or sum) has no state. `mtof~` / `dbtopow~` / `dbtorms~` are stateless. Every patch
+without these objects keeps its layout and bytes.
 
 **Cycle 35 (additive): the static loadbang event schedule** (`src/src/control.rs`,
 `docs/DESIGN-control.md` §8). Only in a patch with control (a `msg` / `loadbang` / `t` /
