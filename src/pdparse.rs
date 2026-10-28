@@ -113,6 +113,10 @@ pub struct Node {
     /// Trailing creation args after the class (osc~'s freq, etc.). Captured for
     /// `Object` nodes; empty for `Placeholder` nodes (topology only).
     pub args: Vec<Arg>,
+    /// Cycle 35: the raw body tokens of an `#X msg` record (everything after
+    /// `x y`, e.g. `["1", "2000"]`, `["\\$1"]`), read by `crate::control`.
+    /// Empty for every other record.
+    pub body: Vec<String>,
 }
 
 /// A parsed connection (`#X connect src_node src_outlet dst_node dst_inlet`).
@@ -268,6 +272,7 @@ pub fn parse_patch(text: &str) -> Result<Patch, ParseError> {
                             kind: NodeKind::Object,
                             name,
                             args,
+                            body: Vec::new(),
                         });
                         node_index += 1;
                     }
@@ -318,6 +323,11 @@ pub fn parse_patch(text: &str) -> Result<Patch, ParseError> {
                             kind: NodeKind::Placeholder,
                             name: other.to_string(),
                             args: Vec::new(),
+                            body: if other == "msg" {
+                                toks.iter().skip(4).map(|t| (*t).to_string()).collect()
+                            } else {
+                                Vec::new()
+                            },
                         });
                         node_index += 1;
                     }

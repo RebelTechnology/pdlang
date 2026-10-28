@@ -22,6 +22,7 @@ use inkwell::targets::{
 use inkwell::OptimizationLevel;
 use std::path::Path;
 
+pub mod control;
 pub mod pdparse;
 pub mod slice0;
 pub use slice0::{
