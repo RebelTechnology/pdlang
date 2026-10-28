@@ -7169,6 +7169,10 @@ fn unary_f32<'ctx>(
         .into_float_value()
 }
 
+/// hvcc's C literal `1.442695040888963f` (HvMath.h:101) rounded once to
+/// binary32 = 0x3FB8AA3B (the `log2_family_ir_shape` test parses the literal).
+const LOG2_K: f32 = f32::from_bits(0x3FB8_AA3B);
+
 /// hvcc's `__log2~f` HV_SIMD_NONE (cycle 41, B33, docs/DESIGN-log2.md §3):
 /// `1.442695040888963f * logf(x)`. A call to the external libm `logf` (the
 /// target libc resolves it at link time: glibc native, wasi-libc wasm, newlib
@@ -7192,9 +7196,13 @@ fn log2_f32<'ctx>(
         0,
     );
     call.add_attribute(inkwell::attributes::AttributeLoc::Function, nb);
-    let l = call.try_as_basic_value().basic().unwrap().into_float_value();
+    let l = call
+        .try_as_basic_value()
+        .basic()
+        .unwrap()
+        .into_float_value();
     builder
-        .build_float_mul(f32t.const_float(1.442695040888963f32 as f64), l, "log2")
+        .build_float_mul(f32t.const_float(LOG2_K.into()), l, "log2")
         .unwrap()
 }
 
@@ -14645,7 +14653,11 @@ mod tests {
     /// ftom~ has 0 fma, powtodb~ / rmstodb~ 1 each (hvcc's fused `*~ k -> +~ 100`).
     #[test]
     fn log2_family_ir_shape() {
-        assert_eq!(1.442695040888963f32.to_bits(), 0x3FB8_AA3B);
+        assert_eq!(
+            "1.442695040888963".parse::<f32>().unwrap().to_bits(),
+            0x3FB8_AA3B
+        );
+        assert_eq!(LOG2_K.to_bits(), 0x3FB8_AA3B);
         for (obj, nfma) in [("ftom~", 0), ("powtodb~", 1), ("rmstodb~", 1)] {
             let pd = format!(
                 "#N canvas 0 0 1 1 10;\n#X obj 0 0 osc~ 3;\n#X obj 0 0 {obj};\n#X obj 0 0 dac~;\n\
@@ -14697,7 +14709,7 @@ mod tests {
     #[allow(clippy::excessive_precision)]
     #[test]
     fn log2_family_jit_bit_exact() {
-        let log2 = |v: f32| 1.442695040888963f32 * std::hint::black_box(v).ln();
+        let log2 = |v: f32| LOG2_K * std::hint::black_box(v).ln();
         for obj in ["ftom~", "powtodb~", "rmstodb~"] {
             for x in [440.0f32, 1.0, 0.03125, 1e-3, 0.0, -2.5, 1e-40, 3e38] {
                 let pd = format!(
@@ -14749,7 +14761,9 @@ mod tests {
                  #X connect 0 0 1 0;\n#X connect 0 0 1 1;\n#X connect 1 0 2 0;\n"
             ));
             assert!(
-                e.contains(&format!("{obj} (node 1) inlet 1 is connected (from node 0): hvcc's")),
+                e.contains(&format!(
+                    "{obj} (node 1) inlet 1 is connected (from node 0): hvcc's"
+                )),
                 "{}",
                 e
             );
