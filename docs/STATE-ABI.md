@@ -235,3 +235,47 @@ LLVM's `+vfp4` feature means VFPv4-**D32 with double precision**, which a
 Cortex-M4F lacks; `+vfp4d16sp` (= the cortex-m4 default FPU) is correct. Native and
 wasm bytes are unaffected (`wasm32-unknown-unknown` is already normalized).
 Not run on hardware or an emulator (D16; no `qemu-system-arm` here).
+
+## Control output: the `pdlang_host_print` import (cycle 39, task 39.1)
+
+A module whose static control schedule contains a `print` (hvcc `HLangPrint.py` → `__print`,
+`ControlPrint.py:46-47` `cPrint_onMessage(_c, m, "<label>")`) DECLARES — never defines —
+
+```c
+typedef struct { uint32_t type; /* 0 bang, 1 float, 2 symbol */ float f; const char *s; } pdlang_atom;
+void pdlang_host_print(void *ctx, const char *label, uint32_t ts_samples,
+                       const pdlang_atom *atoms, int32_t n);
+```
+
+- **Additive.** The declaration (and its rodata) is emitted ONLY when a `print` op exists; every
+  other module is byte-identical (cycle-39 `--compare-bin`: 0 differing on 17 corpora,
+  `harness/evidence/print-cycle39/logs/compare-bin.log`). `pdlang_init` / `pdlang_process` keep their
+  signatures; the host resolves the symbol at link time (native: the host object; wasm32: the shim,
+  linked by wasi-sdk, so it is not an import of the final wasm module; thumbv7em: the firmware).
+- **Arguments.** `ctx` = the pointer the host passed to `pdlang_init` (ctx ABI) or NULL (the
+  `pdlang_render` ABI has no context). `label` = hvcc's label: the RAW text of `print`'s first arg
+  token, default `print` (measured: `print 012` → `012`, `print 1.50` → `1.50`, `print x y` → `x`).
+  `atoms[0..n)` = the message, n ≥ 1, compile-time constants in private rodata: floats rounded to
+  binary32 exactly as hvcc's `{float}f` literal; symbols (`symbol`, `dog`, `$`, `stop`) as
+  NUL-terminated strings. The struct is laid out by LLVM's data layout = the target's C ABI
+  (16 bytes on x86-64, 12 on wasm32 / thumbv7em). `ts_samples` = hvcc's message timestamp; today
+  always 0 (see scope).
+- **When.** From `pdlang_init`, for the loadbang instant, in hvcc's synchronous depth-first dispatch
+  order (trigger outlets right to left), interleaved with the schedule's other ts-0 state updates.
+  hvcc delivers the same messages in its FIRST `process()` call, before sample 0; the trace is
+  identical because the text depends only on (label, atoms, ts).
+- **Formatting is the host's** (the module never formats text: no libc `snprintf` on Cortex-M).
+  hvcc's text, op for op, is `harness/pdlang_print_shim.c`: `printf("[@ %.3f] %s: %s\n",
+  (float)(1000.0*ts/sr), label, <atoms joined by ONE space: "bang" / "%g" of the f32 / "%s">)`
+  (`tests/src/test_control.c:25-27`, `HeavyContext.hpp:38`, `HvMessage.c:161-201`).
+- **No dac~.** A patch with a `print` op may have no `dac~` (or no connected `dac~` inlet); it
+  renders silent stereo (+0.0). A dac~-less patch WITHOUT a print op keeps the historical
+  `patch has no dac~ node` error; a dac~-less patch that contains a `print` object but fails the
+  control plan reports the control diagnostic.
+- **Scope (refused, hard errors):** a `print` reached from a scheduled `del` bang (its runtime
+  timestamp is not modelled: `herr39_e01`, `herr39_e05`), a label with `$`, backslash or quote
+  (`herr39_e04`), a symbol atom in a message box that can reach anything but a `print`
+  (`herr39_e03`, the pre-cycle-39 text), and everything the static schedule already refused.
+- **Known gap:** the signal sweep's render shims do not define the hook, so a print + signal patch
+  is not a `harness/corpus.txt` row (its link would fail); its trace is gated by `ctlvec-pdlang`
+  (`p3_order_width_dac`), its audio is not.
