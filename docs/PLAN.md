@@ -2344,3 +2344,30 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   a commit on `session`). Per the new rule, R21 (wasi expf), R22 (wasm fma perf), R23 (render-loop alloca) and the stale native `.o` ref are
   real but not urgent/on-focus → BACKLOG B1–B4; the first draft of cycle 28 (R23 + `sqrt~` + refs, written earlier in this wake as D52's
   plan) is superseded: cycle 28 = Phase-3 breadth only (`sqrt~` + the three raw real filters), all in `src/src/slice0.rs` → K=1.
+- D54 (operator, 2026-10-28 — answers the D52 oracle question): **the wasm oracle becomes hvcc-on-wasm, built with emscripten.**
+  The baseline wasm audio is produced by compiling hvcc's generated C with **emscripten/emcc** (not wasi-sdk, not native gcc/glibc) and running
+  it. pdlang-wasm parity (G1 wasm leg, C1 per-target) is then measured against THAT render. Native and ARM oracles are unchanged.
+  - Toolchain (verified present by the operator session, nothing to install): Docker image `owlprogram:develop` ships emsdk at `/opt/emsdk`
+    (`emcc` 6.0.13, `/opt/emsdk/upstream/emscripten/emcc`; emsdk's own `node` is in the image). Host wasmtime v13 is at
+    `~/.local/wasm-toolchain/wasmtime-v13.0.0-x86_64-linux/wasmtime`. Installing emsdk on the dev machine is also acceptable if Docker is awkward;
+    record the exact version either way (TOOLCHAIN.md) and pin it.
+  - Suggested shape (the judge/engineer decide the details): `emcc -O2 -sSTANDALONE_WASM` (or node-run output) of hvcc's C + the existing
+    render driver, run under the same harness `--candidate`/reference contract and geometry; keep the native-hvcc wasm comparison available as a
+    secondary number during the transition so the switch is auditable.
+  - Consequences to re-evaluate when the new oracle lands: R20's correctly-rounded fma helper (keep if emcc's `fmaf` is also CR — measure; if
+    hvcc-on-emcc differs, parity is against hvcc-on-emcc), BACKLOG B1/R21 (`expf` — likely resolves or reframes against emcc's libm), and every
+    existing wasm `inf dB` row in COMPLIANCE-MATRIX must be re-proven against the new oracle before it is claimed again (C6).
+  - Operator measurement (2026-10-28, `harness/evidence/operator-emcc-fmaf/`): 2,000,002 near-halfway triples (+ the two rust-lang/libm#263
+    known-bad triples) vs glibc `fmaf`: **emcc 6.0.13 `fmaf` 0 mismatches** (node and `-sSTANDALONE_WASM` under wasmtime v13); **wasi-sdk-12
+    `fmaf` 7,705 mismatches** incl. both #263 triples. The bug is musl's pre-1.2.3 `fmaf` (FE_TOWARDZERO recompute, a no-op on wasm); wasi-libc
+    took musl 1.2.3 in May 2022 (commit 5d8a140), after wasi-sdk-12. Known + fixed upstream — nothing to file. Hence under the emcc oracle the
+    pdlang CR helper still agrees bit-for-bit (both are correctly rounded); it is kept for correctness, and B2 (its call cost) could later be
+    removed by linking a fixed libc `fmaf` (newer wasi-sdk or emcc's) instead.
+  - Priority: this is an **oracle-correctness** change, not backlog — schedule it in the next cycle the judge authors (it may run alongside
+    breadth only if file ownership is disjoint).
+- D55 (operator, 2026-10-28): **toolchain modernisation is high priority — BACKLOG B6 (supersedes D28's "LLVM bump deferred to Phase 4").**
+  Stop working against very old tools and libraries: upgrade LLVM, inkwell, wasi-sdk, the ARM toolchain, wasmtime and the other
+  dependencies to recent releases, most likely via a pinned build container because the AL2 host's glibc 2.26 is what forces
+  the old pins. Schedule it in the next cycle the judge authors (it may be split over consecutive cycles). Its definition of
+  done is in BACKLOG B6. Relationship to D54 (emcc wasm oracle): the two can share the container and should be sequenced so
+  wasm parity is only re-proven once.
