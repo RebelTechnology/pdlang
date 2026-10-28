@@ -696,15 +696,22 @@ enum UnOp {
     Abs,
     Exp,
     Sqrt,
+    /// hvcc's `__log2~f` (cycle 41, B33; `HvMath.h:75-102` HV_SIMD_NONE):
+    /// `1.442695040888963f * logf(x)`, a libm `logf` CALL (natural log) then
+    /// one binary32 multiply. Lowered by `log2_f32`, NOT an intrinsic.
+    Log2,
 }
 
 impl UnOp {
     /// The LLVM intrinsic = hvcc's HV_SIMD_NONE libm function (see `Unary`).
+    /// `Log2` has none: it is a `nobuiltin` call to the target's `logf`
+    /// (`log2_f32`), so this returns the libm symbol name for it.
     fn intrinsic(self) -> &'static str {
         match self {
             UnOp::Abs => "llvm.fabs.f32",
             UnOp::Exp => "llvm.exp.f32",
             UnOp::Sqrt => "llvm.sqrt.f32",
+            UnOp::Log2 => "logf",
         }
     }
 }
@@ -2799,11 +2806,41 @@ fn resolve_edge(
                 }
             })
         }
-        "ftom~" | "powtodb~" | "rmstodb~" => Err(format!(
-            "{} (node {}) needs hvcc's `__log2~f` primitive (libs/pd/{}.pd), which pdlang does \
-             not lower yet",
-            src.name, src.index, src.name
-        )),
+        "ftom~" | "powtodb~" | "rmstodb~" => {
+            // Cycle 41 (B33, docs/DESIGN-log2.md §2-§3): hvcc's `libs/pd/<name>.pd`
+            // bodies over `max~ 0`, `*~ k`, `+~ k` and the `__log2~f` primitive
+            // (`UnOp::Log2`, HV_SIMD_NONE `1.442695040888963f * logf(x)`):
+            //   ftom~:    max~ 0 -> *~ 0.122312205855086 -> __log2~f -> *~ 12
+            //   powtodb~: max~ 0 -> __log2~f -> *~ 3.010299956639812 -> +~ 100 -> max~ 0
+            //   rmstodb~: max~ 0 -> __log2~f -> *~ 6.020599913279624 -> +~ 100 -> max~ 0
+            // hvcc's generated process() (shimlog2-cycle40/log2/hvcc_process_ops.txt)
+            // fuses the internal `*~ k` -> `+~ 100` of powtodb~ / rmstodb~ into ONE
+            // `__hv_fma_f(log2, k, 100)`; ftom~'s `*~ 12` stays a mul (no add follows
+            // inside the body, and none across the `__graph` boundary — as mtof~).
+            // `max~ 0` = `__hv_max_f(x, zero)` = fmaxf(x, 0.0f) (llvm.maxnum.f32).
+            log2_family_checks(patch, src)?;
+            let x = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
+            let k = |j: usize| unop_abs_key(src.index, j);
+            let sc = |v: f64| BinRight::Scalar(arg_f32(v) as f64);
+            let m0 = Signal::Max(k(0), Box::new(x), sc(0.0));
+            Ok(match src.name.as_str() {
+                "ftom~" => {
+                    let m = Signal::Mul(k(1), Box::new(m0), sc(0.122312205855086));
+                    let l = Signal::Unary(k(2), UnOp::Log2, Box::new(m));
+                    Signal::Mul(src.index, Box::new(l), sc(12.0))
+                }
+                nm => {
+                    let c = if nm == "powtodb~" {
+                        3.010299956639812
+                    } else {
+                        6.020599913279624
+                    };
+                    let l = Signal::Unary(k(1), UnOp::Log2, Box::new(m0));
+                    let f = Signal::Fma(k(2), Box::new(l), sc(c), sc(100.0));
+                    Signal::Max(src.index, Box::new(f), sc(0.0))
+                }
+            })
+        }
         "samphold~" => {
             // Cycle 38 (see `Signal::Samphold`): inlet 0 = x, inlet 1 = the
             // control signal; both must carry a signal (an unconnected inlet is
@@ -3324,6 +3361,51 @@ fn cos_inner_key(cos_index: usize, j: usize) -> usize {
 /// index; distinct per (node, j) for j < 8.
 fn unop_abs_key(node: usize, j: usize) -> usize {
     usize::MAX / 64 - 8 * node - j
+}
+
+/// Shapes of `ftom~` / `powtodb~` / `rmstodb~` (cycle 41) that pdlang still
+/// refuses, each under its own diagnostic (B26: sweep-err matches this text).
+/// The three bodies have ONE `inlet~` and read no `$N`; pdlang lowers only the
+/// bare object with a connected signal inlet 0:
+///   * an edge into an inlet other than 0;
+///   * creation arguments (hvcc's body ignores them; pdlang does not verify that);
+///   * nothing connected to inlet 0 (hvcc feeds its zero buffer, `max~ 0` of
+///     which is +0 and `logf(+0)` = -inf; that path is not verified in pdlang).
+fn log2_family_checks(patch: &Patch, src: &pdparse::Node) -> Result<(), String> {
+    if let Some(e) = patch
+        .edges
+        .iter()
+        .find(|e| e.dst_node == src.index && e.dst_inlet != 0)
+    {
+        return Err(format!(
+            "{} (node {}) inlet {} is connected (from node {}): hvcc's libs/pd/{}.pd has one \
+             `inlet~` (the `__log2~f` chain's input) and no inlet {}",
+            src.name, src.index, e.dst_inlet, e.src_node, src.name, e.dst_inlet
+        ));
+    }
+    if !src.args.is_empty() {
+        return Err(format!(
+            "{} (node {}) has {} creation argument(s): hvcc's libs/pd/{}.pd reads no `$N`; \
+             pdlang lowers only the bare `{}` (argument handling not verified)",
+            src.name,
+            src.index,
+            src.args.len(),
+            src.name,
+            src.name
+        ));
+    }
+    if !patch
+        .edges
+        .iter()
+        .any(|e| e.dst_node == src.index && e.dst_inlet == 0)
+    {
+        return Err(format!(
+            "{} (node {}) has no signal into inlet 0: hvcc's zero-buffer input to its \
+             `__log2~f` chain (logf(+0) = -inf) is not verified in pdlang",
+            src.name, src.index
+        ));
+    }
+    Ok(())
 }
 
 /// abs~ / exp~ / q8_sqrt~ / cos~ have exactly ONE signal inlet (`inlet~`); an
@@ -3978,7 +4060,11 @@ fn eval_node<'ctx>(
             let x = eval_node(
                 input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
             );
-            unary_f32(module, builder, f32t, op.intrinsic(), x)
+            if *op == UnOp::Log2 {
+                log2_f32(module, builder, f32t, x)
+            } else {
+                unary_f32(module, builder, f32t, op.intrinsic(), x)
+            }
         }
         Signal::SqrtPos(_, input) => {
             // hvcc sqrt~ (HV_SIMD_NONE, generated C order):
@@ -7081,6 +7167,43 @@ fn unary_f32<'ctx>(
         .basic()
         .unwrap()
         .into_float_value()
+}
+
+/// hvcc's C literal `1.442695040888963f` (HvMath.h:101) rounded once to
+/// binary32 = 0x3FB8AA3B (the `log2_family_ir_shape` test parses the literal).
+const LOG2_K: f32 = f32::from_bits(0x3FB8_AA3B);
+
+/// hvcc's `__log2~f` HV_SIMD_NONE (cycle 41, B33, docs/DESIGN-log2.md §3):
+/// `1.442695040888963f * logf(x)`. A call to the external libm `logf` (the
+/// target libc resolves it at link time: glibc native, wasi-libc wasm, newlib
+/// thumbv7em), marked `nobuiltin` at the call site so LLVM neither constant-
+/// folds it with the host's math, nor vectorises it through a veclib, nor
+/// rewrites it to `llvm.log.f32`; then ONE plain `fmul` by the binary32
+/// constant 0x3FB8AA3B, constant first as in the C. No fast-math flag (C2).
+fn log2_f32<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    v: FloatValue<'ctx>,
+) -> FloatValue<'ctx> {
+    let func = module.get_function("logf").unwrap_or_else(|| {
+        let ty = f32t.fn_type(&[f32t.into()], false);
+        module.add_function("logf", ty, Some(Linkage::External))
+    });
+    let call = builder.build_call(func, &[v.into()], "logf").unwrap();
+    let nb = module.get_context().create_enum_attribute(
+        inkwell::attributes::Attribute::get_named_enum_kind_id("nobuiltin"),
+        0,
+    );
+    call.add_attribute(inkwell::attributes::AttributeLoc::Function, nb);
+    let l = call
+        .try_as_basic_value()
+        .basic()
+        .unwrap()
+        .into_float_value();
+    builder
+        .build_float_mul(f32t.const_float(LOG2_K.into()), l, "log2")
+        .unwrap()
 }
 
 /// store `val` to `base[idx]` (f32).
@@ -14524,16 +14647,134 @@ mod tests {
         }
     }
 
-    /// ftom~ / powtodb~ / rmstodb~ need hvcc's `__log2~f` (not lowered): hard
-    /// error; a mtof~ creation arg or a second inlet edge too.
+    /// Cycle 41 (B33): hvcc's `__log2~f` = `1.442695040888963f * logf(x)` is ONE
+    /// `nobuiltin` call to the external libm `logf` (not `llvm.log*`, not
+    /// `log2f`) then ONE `fmul` by the binary32 0x3FB8AA3B; no fast-math flag.
+    /// ftom~ has 0 fma, powtodb~ / rmstodb~ 1 each (hvcc's fused `*~ k -> +~ 100`).
+    #[test]
+    fn log2_family_ir_shape() {
+        assert_eq!(
+            "1.442695040888963".parse::<f32>().unwrap().to_bits(),
+            0x3FB8_AA3B
+        );
+        assert_eq!(LOG2_K.to_bits(), 0x3FB8_AA3B);
+        for (obj, nfma) in [("ftom~", 0), ("powtodb~", 1), ("rmstodb~", 1)] {
+            let pd = format!(
+                "#N canvas 0 0 1 1 10;\n#X obj 0 0 osc~ 3;\n#X obj 0 0 {obj};\n#X obj 0 0 dac~;\n\
+                 #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n"
+            );
+            let ctx = Context::create();
+            let m = build_from_text(&ctx, "l2", &pd);
+            assert!(m.verify().is_ok(), "{:?}", m.verify().err());
+            let ir = m.print_to_string().to_string();
+            assert!(ir.contains("declare float @logf(float)"), "{}", ir);
+            assert_eq!(ir.matches("= call float @logf(float ").count(), 1, "{}", ir);
+            let call = ir
+                .lines()
+                .find(|l| l.contains("= call float @logf("))
+                .unwrap();
+            let attr = call.rsplit(' ').next().unwrap();
+            assert!(attr.starts_with('#'), "{}", call);
+            assert!(
+                ir.contains(&format!("attributes {attr} = {{ nobuiltin }}")),
+                "{}",
+                ir
+            );
+            let lv = call.split('=').next().unwrap().trim();
+            assert!(
+                ir.contains(&format!("= fmul float f0x3FB8AA3B, {lv}\n")),
+                "{}",
+                ir
+            );
+            assert!(!ir.contains("@llvm.log"), "{}", ir);
+            assert!(!ir.contains("log2f"), "{}", ir);
+            assert_eq!(
+                ir.matches("call float @llvm.fma.f32(").count(),
+                nfma + 2, // osc~'s own two fmas
+                "{}",
+                ir
+            );
+            assert!(
+                !ir.lines().any(|l| l.contains(" fmul ")
+                    && (l.contains(" fast ") || l.contains(" afn ") || l.contains(" contract "))),
+                "{}",
+                ir
+            );
+        }
+    }
+
+    /// ftom~ / powtodb~ / rmstodb~ JIT values are bit-exact vs the same f32 op
+    /// chain in Rust over libm `logf` (`f32::ln`, black-boxed so rustc cannot
+    /// fold it), incl. inputs <= 0 (ftom~ -inf; powtodb~ / rmstodb~ 0) and +inf.
+    #[allow(clippy::excessive_precision)]
+    #[test]
+    fn log2_family_jit_bit_exact() {
+        let log2 = |v: f32| LOG2_K * std::hint::black_box(v).ln();
+        for obj in ["ftom~", "powtodb~", "rmstodb~"] {
+            for x in [440.0f32, 1.0, 0.03125, 1e-3, 0.0, -2.5, 1e-40, 3e38] {
+                let pd = format!(
+                    "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ {x:e};\n#X obj 0 0 {obj};\n\
+                     #X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n"
+                );
+                let m0 = x.max(0.0);
+                let want = match obj {
+                    "ftom~" => log2(m0 * 0.122312205855086f32) * 12.0f32,
+                    "powtodb~" => log2(m0).mul_add(3.010299956639812f32, 100.0).max(0.0),
+                    _ => log2(m0).mul_add(6.020599913279624f32, 100.0).max(0.0),
+                };
+                let ctx = Context::create();
+                let m = build_from_text(&ctx, "l2j", &pd);
+                assert!(m.verify().is_ok(), "{:?}", m.verify().err());
+                let (l, _) = split_lr(&jit_render(&m, 8), 8);
+                assert!(
+                    l.iter().all(|v| v.to_bits() == want.to_bits()),
+                    "{} x={} {:?} want {}",
+                    obj,
+                    x,
+                    l,
+                    want
+                );
+            }
+        }
+    }
+
+    /// Cycle 41: the ftom~ / powtodb~ / rmstodb~ shapes pdlang still refuses
+    /// (`log2_family_checks`: a creation arg, an inlet-1 edge, no inlet-0
+    /// signal); a mtof~ creation arg or a second inlet edge too.
     #[test]
     fn mtof_family_out_of_scope_is_error() {
+        let h = "#N canvas 0 0 1 1 10;\n";
         for obj in ["ftom~", "powtodb~", "rmstodb~"] {
             let e = lower_err(&format!(
-                "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ 440;\n#X obj 0 0 {obj};\n#X obj 0 0 dac~;\n\
+                "{h}#X obj 0 0 sig~ 440;\n#X obj 0 0 {obj} 3;\n#X obj 0 0 dac~;\n\
                  #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n"
             ));
-            assert!(e.contains("needs hvcc's `__log2~f` primitive"), "{}", e);
+            assert!(
+                e.contains(&format!(
+                    "{obj} (node 1) has 1 creation argument(s): hvcc's libs/pd/{obj}.pd reads no"
+                )),
+                "{}",
+                e
+            );
+            let e = lower_err(&format!(
+                "{h}#X obj 0 0 sig~ 440;\n#X obj 0 0 {obj};\n#X obj 0 0 dac~;\n\
+                 #X connect 0 0 1 0;\n#X connect 0 0 1 1;\n#X connect 1 0 2 0;\n"
+            ));
+            assert!(
+                e.contains(&format!(
+                    "{obj} (node 1) inlet 1 is connected (from node 0): hvcc's"
+                )),
+                "{}",
+                e
+            );
+            let e = lower_err(&format!(
+                "{h}#X obj 0 0 {obj};\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n"
+            ));
+            assert!(
+                e.contains(&format!("{obj} (node 0) has no signal into inlet 0")),
+                "{}",
+                e
+            );
         }
         let e = lower_err(
             "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ 60;\n#X obj 0 0 mtof~ 3;\n#X obj 0 0 dac~;\n\
