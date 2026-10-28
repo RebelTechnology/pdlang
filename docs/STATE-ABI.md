@@ -32,7 +32,8 @@ into `pdlang_init` at compile time.
 2. **`pdlang_init` before the first `pdlang_process`.** The ctx contents before init
    are irrelevant (the shims pre-fill it with `0xA5` garbage to prove it).
 3. **`sr` is fixed per init.** Every k-rate constant (osc~/phasor~ increment, lop~
-   k/b, hip~ b/g, bp~ b0/a1/a2) is computed once from `sr` in `pdlang_init`. To change
+   k/b, hip~ b/g, bp~ b0/a1/a2) is computed once from `sr` in `pdlang_init`
+   (biquad~'s coefficients do not depend on `sr`: they are literals, cycle 31). To change
    the sample rate, call `pdlang_init` again: this also RESETS all state (phases,
    filter memories, noise~ LCG, s~/r~ vars) to the patch's initial state.
 4. **`n >= 1`.** Any block size, and it may vary call to call: the output is
@@ -54,10 +55,21 @@ the ONE state allocator (`StateAlloc::alloc`, slice0.rs) in the order the
 |---|---|---|---|
 | 1 | `phase_l`, `phase_r`, `phaseN` | i32 | osc~ / phasor~ (first-encounter order) |
 | 2 | `lopI_ym` / `hipI_ym`, `hipI_x1` / `bpI_xm1`, `_xm2`, `_ym1`, `_ym2` | f32 | lop~ / hip~ / bp~ (intern order) |
+| 2 (cont.) | `rpoleI_ym` / `rzeroI_x1` (cycle 28); `biquadI_xm1`, `_xm2`, `_ym1`, `_ym2` / `cpoleI_ymr`, `cpoleI_ymi` / `czeroI_xa`, `czeroI_xb` / `czrevI_xa`, `czrevI_xb` (cycle 31) | f32 | rpole~ / rzero~ / rzero_rev~; biquad~ / cpole~ / czero~ / czero_rev~ — same filter table, same intern order |
 | 3 | `noiseI_x` | i32 | noise~ (LCG state, folded seed) |
 | 4 | `srvarI` | f32 | delayed s~/r~ one-sample var |
 | 5 | `oscI_inc` | i32 | osc~ / phasor~ increment |
 | 6 | `filtI_k`? `filtI_b` `filtI_g`? `filtI_b0`? `filtI_a2`? | f32 | lop~ (k, b) / hip~ (b, g) / bp~ (a1 as `b`, b0, a2) |
+
+**Cycle 31 (additive).** The four new filters add only zero-initialised state cells to
+group 2 (one filter-table entry each, so `I` is the shared filter index):
+`biquad~` = hvcc `SignalBiquad_k` NONE (`xm1 xm2 ym1 ym2`), `cpole~` = `SignalCPole`
+NONE (`ymr ymi`), `czero~` / `czero_rev~` = two `SignalDel1` (`x` of the real input a,
+then of the imaginary input b). They add NO group-6 slot: `biquad~`'s five
+coefficients come from its creation args (b0 = `$3`, b1 = `$4`, b2 = `$5`,
+a1 = `$1 * -1`, a2 = `$2 * -1`) and are compile-time f32 literals in
+`pdlang_process`, exactly as in `pdlang_render`; the complex filters' coefficients are
+per-sample signals. Every patch without these objects keeps its layout and bytes.
 
 `pdlang_ctx_size()` = `max(16, roundup(4 * slots, 16))` (a stateless patch still
 returns 16, since `malloc(0)` is not portable). Example: test-osc.pd = 2 phases + 2 incs =

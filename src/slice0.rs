@@ -365,6 +365,18 @@ enum FilterKind {
     RZeroSig,
     /// User-facing `rzero_rev~` (cycle 28): one zeroed f32 delay cell (`ym_ptr`).
     RZeroRevSig,
+    /// User-facing `biquad~ <fb1> <fb2> <ff1> <ff2> <ff3>` (cycle 31): hvcc's
+    /// `__biquad_k~f` with CREATION-ARG coefficients (`biquad_args`), four zeroed
+    /// cells in `FilterInstance::bq`, coefficients compile-time constants.
+    BiquadArgs,
+    /// User-facing `cpole~` (cycle 31): hvcc `SignalCPole` — two zeroed f32
+    /// cells `ymr` (`ym_ptr`) and `ymi` (`x1_ptr`), no init constants.
+    CPole,
+    /// User-facing `czero~` (cycle 31): two zeroed `__del1~f` cells — of the
+    /// real input a (`ym_ptr`) and the imaginary input b (`x1_ptr`).
+    CZero,
+    /// User-facing `czero_rev~` (cycle 31): the same two `__del1~f` cells.
+    CZeroRev,
 }
 
 impl FilterKind {
@@ -611,6 +623,24 @@ enum Signal {
     /// hvcc drops the `*~` (and so the `-~`'s right operand): rzero~ outputs `x`,
     /// rzero_rev~ outputs `d` (generated C). Creation arg ignored (measured).
     RZeroSig(usize, usize, Box<Signal>, Option<Box<Signal>>, bool),
+    /// hvcc's user-facing complex filters `cpole~` / `czero~` / `czero_rev~`
+    /// (cycle 31) — `(memo key, node index, own state slot, kind, outlet,
+    /// inputs)`. TWO outlets (0 = real, 1 = imaginary) computed together: the
+    /// memo key is the node index for outlet 0 and `cfilt_out1_key(node)` for
+    /// outlet 1, and evaluating either stores BOTH in the per-sample memo (one
+    /// state update per sample). `inputs` = the four signal inlets in hvcc's
+    /// inlet order (`None` = unconnected; only cpole~ inlets 1..3 may be). See
+    /// `eval_node` for the per-sample recurrences read from hvcc's generated C.
+    CFilt(usize, usize, usize, FilterKind, usize, Vec<Option<Signal>>),
+}
+
+/// Memo key of OUTLET 1 (imaginary) of a `cpole~` / `czero~` / `czero_rev~`
+/// node (cycle 31; outlet 0 keeps the node's own index). A region
+/// (`usize::MAX / 16` downward) disjoint from `cos_inner_key` (`usize::MAX / 8`
+/// downward), `fanin_add_key` (`usize::MAX / 4`), `hip_inner_key` and
+/// `clip_inner_key` for any realistic node index.
+fn cfilt_out1_key(node: usize) -> usize {
+    usize::MAX / 16 - node
 }
 
 /// The SignalMath unary op of a `Signal::Unary` (cycle 27).
@@ -657,6 +687,7 @@ impl Signal {
             Signal::SqrtPos(ni, _) => *ni,
             Signal::RPoleSig(ni, _, _, _) => *ni,
             Signal::RZeroSig(ni, _, _, _, _) => *ni,
+            Signal::CFilt(key, _, _, _, _, _) => *key,
         }
     }
 }
@@ -1150,6 +1181,16 @@ impl FmaPlan {
             Signal::RZero(ni, k, s) => Signal::RZero(ni, k, bx(s)?),
             Signal::HipGain(ni, k, s) => Signal::HipGain(ni, k, bx(s)?),
             Signal::Biquad(ni, k, s) => Signal::Biquad(ni, k, bx(s)?),
+            Signal::CFilt(key, ni, k, kind, outlet, ins) => Signal::CFilt(
+                key,
+                ni,
+                k,
+                kind,
+                outlet,
+                ins.into_iter()
+                    .map(|s| s.map(|s| self.apply(s)).transpose())
+                    .collect::<Result<Vec<_>, String>>()?,
+            ),
             leaf @ (Signal::Osc(..)
             | Signal::Sig(..)
             | Signal::Phasor(..)
@@ -1998,6 +2039,135 @@ fn resolve_edge(
                 ),
             })
         }
+        "biquad~" => {
+            // hvcc's user-facing `biquad~` (cycle 31). `libs/pd/biquad~.pd`:
+            //   signal: `inlet~ -~>` -> `pd @hv_obj biquad $3 $4 $5 0 0` inlet 0
+            //           -> outlet~   (HLangBiquad.reduce -> `__biquad_k~f`)
+            //   control: loadbang -> `__var $1` -> `* -1` -> biquad inlet 4 (a1)
+            //            loadbang -> `__var $2` -> `* -1` -> biquad inlet 5 (a2)
+            //   (a list on the left inlet -> to_control -> 5 `__slice`s -> the
+            //   same five coefficient inlets: a CONTROL message, out of scope.)
+            // Generated C: `sBiquad_k_init(.., $3, $4, $5, 0, 0)` and the __hv_init
+            // loadbang (timestamp 0, delivered before sample 0) sets a1/a2 =
+            // `$1 * -1.0f` / `$2 * -1.0f`; missing args take the @hv_arg defaults
+            // ($3 -> 1, the rest -> 0). Folded at compile time (`biquad_args`).
+            // The abstraction has ONE inlet: any edge into inlet >= 1 is a hard
+            // error; a control object on inlet 0 fails in its own resolve (C6).
+            if let Some(e) = patch
+                .edges
+                .iter()
+                .find(|e| e.dst_node == src.index && e.dst_inlet != 0)
+            {
+                return Err(format!(
+                    "biquad~ (node {}) inlet {} is connected (from node {}); hvcc's biquad~ has \
+                     one inlet (signal in / coefficient list)",
+                    src.index, e.dst_inlet, e.src_node
+                ));
+            }
+            if edge.src_outlet != 0 {
+                return Err(format!(
+                    "biquad~ (node {}) outlet {} is connected; biquad~ has one outlet",
+                    src.index, edge.src_outlet
+                ));
+            }
+            biquad_args(src)?;
+            let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
+            // Four biquad cells per biquad~, in the shared filter slot table (R13).
+            let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
+                Some(i) => i,
+                None => {
+                    lops_order.push((src.index, 0.0, FilterKind::BiquadArgs));
+                    lops_order.len() - 1
+                }
+            };
+            Ok(Signal::Biquad(src.index, slot, Box::new(input)))
+        }
+        "cpole~" | "czero~" | "czero_rev~" => {
+            // hvcc's complex one-pole / one-zero filters (cycle 31). Four signal
+            // inlets, in hvcc's (x-position) order — read from libs/pd/*.pd:
+            //   cpole~:     0 = re(x), 1 = im(x), 2 = re(a), 3 = im(a)
+            //               (inlets 2/3 pass `*~ -1` = __hv_neg_f into __cpole~f)
+            //   czero~ / czero_rev~: 0 = a (re x), 1 = b (im x), 2 = c (re coef),
+            //               3 = d (im coef)
+            // Two outlets: 0 = real, 1 = imaginary. No @hv_arg / `$N` in any of
+            // the three: creation args are IGNORED (cpole~ 0.5 0.3 generates the
+            // same C as cpole~). Unconnected inlets: cpole~ inlets 1..3 take
+            // hvcc's ZERO buffer (and the neg is dropped, generated C); a
+            // czero~ / czero_rev~ with an unconnected inlet, or a cpole~ without
+            // inlet 0, is an UNVERIFIED shape (hvcc rewrites the inner graph) and
+            // a hard error (C6). Fan-in into an inlet is the generic cascade.
+            if let Some(e) = patch
+                .edges
+                .iter()
+                .find(|e| e.dst_node == src.index && e.dst_inlet >= 4)
+            {
+                return Err(format!(
+                    "{} (node {}) inlet {} is connected (from node {}); hvcc's {} has four \
+                     signal inlets",
+                    src.name, src.index, e.dst_inlet, e.src_node, src.name
+                ));
+            }
+            if edge.src_outlet >= 2 {
+                return Err(format!(
+                    "{} (node {}) outlet {} is connected; {} has two outlets (0 = real, 1 = \
+                     imaginary)",
+                    src.name, src.index, edge.src_outlet, src.name
+                ));
+            }
+            let kind = match src.name.as_str() {
+                "cpole~" => FilterKind::CPole,
+                "czero~" => FilterKind::CZero,
+                _ => FilterKind::CZeroRev,
+            };
+            let mut ins: Vec<Option<Signal>> = Vec::with_capacity(4);
+            for k in 0..4 {
+                let connected = patch
+                    .edges
+                    .iter()
+                    .any(|e| e.dst_node == src.index && e.dst_inlet == k);
+                if !connected && (k == 0 || kind != FilterKind::CPole) {
+                    return Err(format!(
+                        "{} (node {}) inlet {} is unconnected: hvcc rewrites the abstraction's \
+                         inner graph for that shape and it is not verified (connect {})",
+                        src.name,
+                        src.index,
+                        k,
+                        if kind == FilterKind::CPole {
+                            "inlet 0"
+                        } else {
+                            "all four signal inlets"
+                        }
+                    ));
+                }
+                ins.push(if connected {
+                    Some(resolve_signal(
+                        patch,
+                        src.index,
+                        k,
+                        oscs_order,
+                        lops_order,
+                        noises_order,
+                        srp,
+                    )?)
+                } else {
+                    None
+                });
+            }
+            // Two f32 state cells per node, in the shared filter slot table (R13).
+            let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
+                Some(i) => i,
+                None => {
+                    lops_order.push((src.index, 0.0, kind));
+                    lops_order.len() - 1
+                }
+            };
+            let key = if edge.src_outlet == 0 {
+                src.index
+            } else {
+                cfilt_out1_key(src.index)
+            };
+            Ok(Signal::CFilt(key, src.index, slot, kind, edge.src_outlet, ins))
+        }
         "r~" | "receive~" => {
             // Signal receive (cycle 23, D47): resolved per the hvcc-derived
             // `SendRecvPlan` (read-after-write alias, 2-send sum, or a delayed
@@ -2021,7 +2191,7 @@ fn resolve_edge(
             }
         }
         other => Err(format!(
-            "node {} inlet {} is driven by `{}`, expected osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/abs~/exp~/q8_sqrt~/sqrt~/cos~/rpole~/rzero~/rzero_rev~/r~ (osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/abs~/exp~/q8_sqrt~/sqrt~/cos~/rpole~/rzero~/rzero_rev~/s~/r~/dac~ scope)",
+            "node {} inlet {} is driven by `{}`, expected osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/abs~/exp~/q8_sqrt~/sqrt~/cos~/rpole~/rzero~/rzero_rev~/biquad~/cpole~/czero~/czero_rev~/r~ (osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/abs~/exp~/q8_sqrt~/sqrt~/cos~/rpole~/rzero~/rzero_rev~/biquad~/cpole~/czero~/czero_rev~/s~/r~/dac~ scope)",
             dst_node, dst_inlet, other
         )),
     }
@@ -2043,6 +2213,42 @@ fn bp_args(node: &pdparse::Node) -> Result<(f32, f32), String> {
         }
     };
     Ok((arg(0, "fc", 22050.0)?, arg(1, "q", 1.0)?))
+}
+
+/// `biquad~ <fb1> <fb2> <ff1> <ff2> <ff3>` creation args (cycle 31) folded to
+/// hvcc's `SignalBiquad_k` coefficients `(b0, b1, b2, a1, a2)`, each an f32:
+/// `b0 = $3` (default 1, `@hv_arg $3 x0 float 1`), `b1 = $4`, `b2 = $5`
+/// (default 0), and the loadbang chain's `a1 = $1 * -1.0f`, `a2 = $2 * -1.0f`
+/// (`__var $N` default 0, `cBinop_k_onMessage(.., HV_BINOP_MULTIPLY, -1.0f, ..)`,
+/// so a missing `$1` gives a1 = -0.0). A non-numeric arg, or more than five
+/// args (unverified), is a hard error (C6).
+// `fb * -1.0` deliberately mirrors hvcc's control `* -1` (f32 multiply).
+#[allow(clippy::neg_multiply)]
+fn biquad_args(node: &pdparse::Node) -> Result<(f32, f32, f32, f32, f32), String> {
+    if node.args.len() > 5 {
+        return Err(format!(
+            "biquad~ (node {}) has {} creation args; hvcc's biquad~ takes five (fb1 fb2 ff1 ff2 \
+             ff3) and more is not verified",
+            node.index,
+            node.args.len()
+        ));
+    }
+    let arg = |i: usize, default: f32| -> Result<f32, String> {
+        match node.args.get(i) {
+            None => Ok(default),
+            Some(a) => a.as_num().map(|v| v as f32).ok_or_else(|| {
+                format!(
+                    "biquad~ (node {}) arg {} is not a number (runtime coefficient lists are out \
+                     of scope)",
+                    node.index,
+                    i + 1
+                )
+            }),
+        }
+    };
+    let (fb1, fb2) = (arg(0, 0.0)?, arg(1, 0.0)?);
+    let (ff1, ff2, ff3) = (arg(2, 1.0)?, arg(3, 0.0)?, arg(4, 0.0)?);
+    Ok((ff1, ff2, ff3, fb1 * -1.0, fb2 * -1.0))
 }
 
 /// hvcc's `bp~` loadbang control chain, emitted at init in hvcc's f32 order from
@@ -2499,6 +2705,12 @@ fn eval_node<'ctx>(
                 FilterKind::RPoleSig | FilterKind::RZeroSig | FilterKind::RZeroRevSig => {
                     unreachable!("user rpole~/rzero~ slots are lowered by RPoleSig/RZeroSig")
                 }
+                FilterKind::BiquadArgs
+                | FilterKind::CPole
+                | FilterKind::CZero
+                | FilterKind::CZeroRev => {
+                    unreachable!("biquad~/cpole~/czero~ slots are lowered by Biquad/CFilt")
+                }
             };
             let g = match l.k {
                 Some(k) => builder.build_float_mul(x, k, &format!("{}_g", p)).unwrap(),
@@ -2723,6 +2935,115 @@ fn eval_node<'ctx>(
                     builder.build_float_sub(keep, p, "rzero_z").unwrap()
                 }
                 None => keep,
+            }
+        }
+        Signal::CFilt(_, ni, slot, kind, outlet, ins) => {
+            // cpole~ / czero~ / czero_rev~ (cycle 31), hvcc HV_SIMD_NONE, op for
+            // op as in hvcc's generated C (evidence section 1). Both outlets are
+            // computed here once per sample; the OTHER outlet's value is stored
+            // in the memo under its own key so its consumers reuse it.
+            let mut v: Vec<Option<FloatValue<'ctx>>> = Vec::with_capacity(4);
+            for s in ins.iter() {
+                v.push(s.as_ref().map(|s| {
+                    eval_node(
+                        s, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, cache,
+                    )
+                }));
+            }
+            let f = &lops[*slot];
+            let c0 = f.ym_ptr;
+            let c1 = f.x1_ptr.expect("complex filter slot has two cells");
+            let ld = |p: PointerValue<'ctx>, n: &str| {
+                builder.build_load(f32t, p, n).unwrap().into_float_value()
+            };
+            let mul = |a, b, n: &str| builder.build_float_mul(a, b, n).unwrap();
+            let fma = |a: FloatValue<'ctx>, b: FloatValue<'ctx>, c: FloatValue<'ctx>, n: &str| {
+                builder
+                    .build_call(fma_fn, &[a.into(), b.into(), c.into()], n)
+                    .unwrap()
+                    .try_as_basic_value()
+                    .basic()
+                    .unwrap()
+                    .into_float_value()
+            };
+            let (re, im) = match kind {
+                FilterKind::CPole => {
+                    // __hv_neg_f (`* -1.0f`) on each CONNECTED coefficient inlet,
+                    // hvcc's ZERO buffer (+0.0, no neg) on an unconnected one, then
+                    // __hv_cpole_f (HvSignalCPole.h, NONE):
+                    //   yr = xr - (b2*ymr - b3*ymi);  yi = xi - (b2*ymi + b3*ymr);
+                    //   ymr = yr; ymi = yi;     (ymr = ymi = 0 at sCPole_init)
+                    let zero = f32t.const_float(0.0);
+                    let neg = |a: Option<FloatValue<'ctx>>, n: &str| match a {
+                        Some(a) => mul(a, f32t.const_float(-1.0), n),
+                        None => zero,
+                    };
+                    let xr = v[0].expect("cpole~ inlet 0 is connected (resolve)");
+                    let xi = v[1].unwrap_or(zero);
+                    let b2 = neg(v[2], "cpole_b2");
+                    let b3 = neg(v[3], "cpole_b3");
+                    let ymr = ld(c0, "cpole_ymr");
+                    let ymi = ld(c1, "cpole_ymi");
+                    let p0 = mul(b2, ymr, "cpole_p0");
+                    let p1 = mul(b3, ymi, "cpole_p1");
+                    let dr = builder.build_float_sub(p0, p1, "cpole_dr").unwrap();
+                    let yr = builder.build_float_sub(xr, dr, "cpole_yr").unwrap();
+                    let p2 = mul(b2, ymi, "cpole_p2");
+                    let p3 = mul(b3, ymr, "cpole_p3");
+                    let di = builder.build_float_add(p2, p3, "cpole_di").unwrap();
+                    let yi = builder.build_float_sub(xi, di, "cpole_yi").unwrap();
+                    builder.build_store(c0, yr).unwrap();
+                    builder.build_store(c1, yi).unwrap();
+                    (yr, yi)
+                }
+                FilterKind::CZero | FilterKind::CZeroRev => {
+                    let a = v[0].expect("czero~ inlets connected (resolve)");
+                    let b = v[1].expect("czero~ inlets connected (resolve)");
+                    let c = v[2].expect("czero~ inlets connected (resolve)");
+                    let d = v[3].expect("czero~ inlets connected (resolve)");
+                    // __hv_del1_f (NONE): `out = o->x; o->x = in` (x = 0 at init),
+                    // on a (cell 0, `e`) and on b (cell 1, `f`).
+                    let ea = ld(c0, "czero_ea");
+                    builder.build_store(c0, a).unwrap();
+                    let eb = ld(c1, "czero_eb");
+                    builder.build_store(c1, b).unwrap();
+                    if *kind == FilterKind::CZero {
+                        // libs/pd/czero~.pd + generated C (fma_replacement fuses the
+                        // lower-index `*~` 12 = eb*c into `+~` 14; `*~` 3 = d*eb into
+                        // `-~` 11 inlet 0 is __hv_fms_f = two roundings):
+                        //   im = b - fmaf(eb, c, ea*d)
+                        //   re = a + ((d*eb) - (ea*c))
+                        let p = mul(ea, d, "czero_p");
+                        let s = fma(eb, c, p, "czero_s");
+                        let im = builder.build_float_sub(b, s, "czero_im").unwrap();
+                        let q = mul(ea, c, "czero_q");
+                        let m = mul(d, eb, "czero_m");
+                        let t = builder.build_float_sub(m, q, "czero_t").unwrap();
+                        let re = builder.build_float_add(a, t, "czero_re").unwrap();
+                        (re, im)
+                    } else {
+                        // libs/pd/czero_rev~.pd + generated C (`*~` 12 = a*d fuses
+                        // into `+~` 15; `*~` 10 = a*c into `-~` 9 inlet 0 = fms):
+                        //   im = eb - fmaf(a, d, b*c)
+                        //   re = ea - ((a*c) - (b*d))
+                        let p = mul(b, c, "czrev_p");
+                        let s = fma(a, d, p, "czrev_s");
+                        let im = builder.build_float_sub(eb, s, "czrev_im").unwrap();
+                        let q = mul(b, d, "czrev_q");
+                        let m = mul(a, c, "czrev_m");
+                        let t = builder.build_float_sub(m, q, "czrev_t").unwrap();
+                        let re = builder.build_float_sub(ea, t, "czrev_re").unwrap();
+                        (re, im)
+                    }
+                }
+                _ => unreachable!("CFilt slot kind is cpole~/czero~/czero_rev~"),
+            };
+            cache.insert(*ni, re);
+            cache.insert(cfilt_out1_key(*ni), im);
+            if *outlet == 0 {
+                re
+            } else {
+                im
             }
         }
     };
@@ -3249,6 +3570,72 @@ fn build_graph_module<'ctx>(
                         bq: None,
                     }
                 }
+                FilterKind::BiquadArgs => {
+                    // biquad~ (cycle 31): sBiquad_k_init with the creation-arg
+                    // coefficients + the folded loadbang a1/a2 (`biquad_args`):
+                    // compile-time f32 constants (no sr dependence, no init code),
+                    // then four zeroed cells, centralised here (R13).
+                    let node = patch
+                        .node(lops_order[i].0)
+                        .expect("biquad~ slot node exists (interned by resolve_signal)");
+                    let (b0, b1, b2, a1, a2) =
+                        biquad_args(node).expect("biquad~ args validated by resolve_signal");
+                    let k = |v: f32| f32t.const_float(v as f64);
+                    let cell = |s: &str| {
+                        let p = st.alloc(&builder, f32t.into(), &format!("biquad{}_{}", i, s));
+                        builder.build_store(p, zero).unwrap();
+                        p
+                    };
+                    let xm1 = cell("xm1");
+                    let xm2 = cell("xm2");
+                    let ym1 = cell("ym1");
+                    let ym2 = cell("ym2");
+                    FilterInstance {
+                        kind: FilterKind::BiquadArgs,
+                        ym_ptr: ym1,
+                        k: None,
+                        b: k(a1),
+                        x1_ptr: None,
+                        g: None,
+                        bq: Some(BiquadState {
+                            xm1,
+                            xm2,
+                            ym1,
+                            ym2,
+                            b0: k(b0),
+                            b1: k(b1),
+                            b2: k(b2),
+                            a1: k(a1),
+                            a2: k(a2),
+                        }),
+                    }
+                }
+                FilterKind::CPole | FilterKind::CZero | FilterKind::CZeroRev => {
+                    // cpole~: `sCPole_init` ymr = ymi = 0.0f; czero~ / czero_rev~:
+                    // two `sDel1_init` x = 0.0f (of a, then of b). No constants.
+                    let (n0, n1) = match kind {
+                        FilterKind::CPole => ("ymr", "ymi"),
+                        _ => ("xa", "xb"),
+                    };
+                    let p = match kind {
+                        FilterKind::CPole => "cpole",
+                        FilterKind::CZero => "czero",
+                        _ => "czrev",
+                    };
+                    let c0 = st.alloc(&builder, f32t.into(), &format!("{}{}_{}", p, i, n0));
+                    builder.build_store(c0, zero).unwrap();
+                    let c1 = st.alloc(&builder, f32t.into(), &format!("{}{}_{}", p, i, n1));
+                    builder.build_store(c1, zero).unwrap();
+                    FilterInstance {
+                        kind: *kind,
+                        ym_ptr: c0,
+                        k: None,
+                        b: zero,
+                        x1_ptr: Some(c1),
+                        g: None,
+                        bq: None,
+                    }
+                }
             })
             .collect()
     };
@@ -3640,7 +4027,9 @@ fn emit_ctx_process<'ctx>(
                 None
             };
             let gg = f.g.map(|v| store_const(v.into(), &format!("filt{}_g", i)));
-            let bq = f.bq.as_ref().map(|q| {
+            // bp~'s sr-derived b0/a2 go to ctx slots; biquad~'s (cycle 31) are
+            // compile-time constants and stay literals in pdlang_process.
+            let bq = f.bq.as_ref().filter(|_| f.kind == FilterKind::Bp).map(|q| {
                 (
                     store_const(q.b0.into(), &format!("filt{}_b0", i)),
                     store_const(q.a2.into(), &format!("filt{}_a2", i)),
@@ -3704,19 +4093,29 @@ fn emit_ctx_process<'ctx>(
                 b: bv,
                 x1_ptr: f.x1_ptr.map(remap),
                 g: gg.map(|s| load_f(s, &format!("filt{}_g.v", i))),
-                bq: f.bq.as_ref().map(|q| {
-                    let (b0s, a2s) = bq.expect("bp~ coefficient slots stored");
-                    BiquadState {
+                bq: f.bq.as_ref().map(|q| match bq {
+                    Some((b0s, a2s)) => BiquadState {
                         xm1: remap(q.xm1),
                         xm2: remap(q.xm2),
                         ym1: remap(q.ym1),
                         ym2: remap(q.ym2),
-                        b0: load_f(b0s, &format!("filt{}_b0.v", i)),
+                        b0: load_f(*b0s, &format!("filt{}_b0.v", i)),
                         b1: q.b1,
                         b2: q.b2,
                         a1: bv,
-                        a2: load_f(a2s, &format!("filt{}_a2.v", i)),
-                    }
+                        a2: load_f(*a2s, &format!("filt{}_a2.v", i)),
+                    },
+                    None => BiquadState {
+                        xm1: remap(q.xm1),
+                        xm2: remap(q.xm2),
+                        ym1: remap(q.ym1),
+                        ym2: remap(q.ym2),
+                        b0: q.b0,
+                        b1: q.b1,
+                        b2: q.b2,
+                        a1: q.a1,
+                        a2: q.a2,
+                    },
                 }),
             }
         })
@@ -6176,10 +6575,15 @@ mod tests {
                     #X connect 0 0 1 1;\n";
         let patch = pdparse::parse_patch(none).expect("parses");
         assert!(build_module_from_graph(&ctx, "m", &patch).is_err());
-        // rpole~ is a user object since cycle 28; cpole~ is still out of scope.
+        // rpole~ is a user object since cycle 28 and cpole~ since cycle 31 (its
+        // creation args ignored); vcf~ is still out of scope.
         let rp = osc_lop_pd(" 440").replace("lop~ 440", "cpole~ 0.5");
         let patch = pdparse::parse_patch(&rp).expect("parses");
-        assert!(build_module_from_graph(&ctx, "m", &patch).is_err());
+        assert!(build_module_from_graph(&ctx, "m", &patch).is_ok());
+        let vcf = osc_lop_pd(" 440").replace("lop~ 440", "vcf~ 0.5");
+        let patch = pdparse::parse_patch(&vcf).expect("parses");
+        let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
+        assert!(err.contains("vcf~"), "{}", err);
     }
 
     /// C2 + minimal surface: lop~ IR carries ZERO fast-math flags and declares
@@ -6585,11 +6989,16 @@ mod tests {
                     #X connect 0 0 1 1;\n";
         let patch = pdparse::parse_patch(none).expect("parses");
         assert!(build_module_from_graph(&ctx, "m", &patch).is_err());
-        // rzero~ is a user object since cycle 28; czero~ is still out of scope.
+        // rzero~ is a user object since cycle 28; czero~ since cycle 31, but only
+        // with all four signal inlets connected (this shape is a hard error).
         let rz = osc_hip_pd(" 440").replace("hip~ 440", "czero~ 1");
         let patch = pdparse::parse_patch(&rz).expect("parses");
         let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
-        assert!(err.contains("czero~"), "{}", err);
+        assert!(
+            err.contains("czero~") && err.contains("unconnected"),
+            "{}",
+            err
+        );
     }
 
     /// lop~ + hip~ in one module (band-pass by composition): bit-exact vs the
@@ -7238,10 +7647,10 @@ mod tests {
                 err
             );
         }
+        // biquad~ is a user object since cycle 31 (creation-arg coefficients).
         let patch = pdparse::parse_patch(&src_bp_pd("osc~ 440", " 1 2").replace("bp~", "biquad~"))
             .expect("parses");
-        let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
-        assert!(err.contains("biquad~"), "{}", err);
+        assert!(build_module_from_graph(&ctx, "m", &patch).is_ok());
     }
 
     /// The bp~ change leaves every bp-free anchor free of biquad code.
@@ -9299,6 +9708,450 @@ mod tests {
                 .print_to_string()
                 .to_string();
             assert_eq!(plain, with, "{} 0.9 must lower like {}", obj, obj);
+        }
+    }
+
+    // ===== cycle 31: biquad~ + cpole~ / czero~ / czero_rev~ (signal-only) =====
+
+    /// Left channel of a block-major render, as one stream.
+    fn left_of(v: &[f32], bs: usize, nblk: usize) -> Vec<f32> {
+        (0..nblk)
+            .flat_map(|b| v[2 * b * bs..2 * b * bs + bs].to_vec())
+            .collect()
+    }
+
+    /// Right channel of a block-major render, as one stream.
+    fn right_of(v: &[f32], bs: usize, nblk: usize) -> Vec<f32> {
+        (0..nblk)
+            .flat_map(|b| v[2 * b * bs + bs..2 * b * bs + 2 * bs].to_vec())
+            .collect()
+    }
+
+    /// The per-sample stream of `src` (one object line) as pdlang renders it
+    /// through `*~ 1` (an exact identity).
+    fn stream(src: &str, bs: usize, nblk: usize) -> Vec<f32> {
+        let ctx = Context::create();
+        let v = jit_render_blocks(&build_from_text(&ctx, "s", &unop_pd(src, "*~ 1")), bs, nblk);
+        left_of(&v, bs, nblk)
+    }
+
+    /// `osc~ 440 -> biquad~<args> -> dac~ L+R`.
+    fn biquad_pd(args: &str) -> String {
+        format!(
+            "#N canvas 0 0 300 200 10;\n\
+             #X obj 23 21 osc~ 440;\n\
+             #X obj 23 51 biquad~{};\n\
+             #X obj 23 81 dac~;\n\
+             #X connect 0 0 1 0;\n\
+             #X connect 1 0 2 0;\n\
+             #X connect 1 0 2 1;\n",
+            args
+        )
+    }
+
+    /// The creation-arg mapping read from hvcc's generated C (`sBiquad_k_init`
+    /// args + the loadbang `* -1`): defaults b0 = 1, a1 = 0 * -1 = -0.0.
+    #[test]
+    fn biquad_args_map_like_hvcc() {
+        let p = pdparse::parse_patch(&biquad_pd(" 1.2 -0.5 0.3 0.2 0.1")).unwrap();
+        let n = p.nodes.iter().find(|n| n.name == "biquad~").unwrap();
+        assert_eq!(
+            biquad_args(n).unwrap(),
+            (0.3f32, 0.2f32, 0.1f32, -1.2f32, 0.5f32)
+        );
+        let p = pdparse::parse_patch(&biquad_pd("")).unwrap();
+        let n = p.nodes.iter().find(|n| n.name == "biquad~").unwrap();
+        let (b0, b1, b2, a1, a2) = biquad_args(n).unwrap();
+        assert_eq!((b0, b1, b2), (1.0, 0.0, 0.0));
+        assert_eq!(a1.to_bits(), (-0.0f32).to_bits(), "0 * -1 = -0.0");
+        assert_eq!(a2.to_bits(), (-0.0f32).to_bits());
+        let p = pdparse::parse_patch(&biquad_pd(" 1.2 -0.5")).unwrap();
+        let n = p.nodes.iter().find(|n| n.name == "biquad~").unwrap();
+        assert_eq!(
+            biquad_args(n).unwrap().0,
+            1.0,
+            "missing $3 -> @hv_arg default 1"
+        );
+    }
+
+    /// biquad~ JIT (render AND ctx, irregular partition) is bit-exact vs a Rust
+    /// op-for-op mirror of `__hv_biquad_k_f` with the folded coefficients, over
+    /// 4 blocks; a per-block state reset is detected. The IR has the bp~
+    /// recurrence ops, no extra fma (osc~'s 2 only) and no fast-math flag.
+    #[test]
+    fn biquad_jit_match_hvcc_across_blocks() {
+        let (bs, nblk) = (64, 4);
+        let x = stream("osc~ 440", bs, nblk);
+        for args in [" 1.8 -0.9 0.05 0 -0.05", "", " 1.2 -0.5 0.3"] {
+            let pd = biquad_pd(args);
+            let p = pdparse::parse_patch(&pd).unwrap();
+            let n = p.nodes.iter().find(|n| n.name == "biquad~").unwrap();
+            let (b0, b1, b2, a1, a2) = biquad_args(n).unwrap();
+            let refs = |reset: bool| -> Vec<f32> {
+                let (mut xm1, mut xm2, mut ym1, mut ym2) = (0f32, 0f32, 0f32, 0f32);
+                (0..x.len())
+                    .map(|i| {
+                        if reset && i % bs == 0 {
+                            (xm1, xm2, ym1, ym2) = (0.0, 0.0, 0.0, 0.0);
+                        }
+                        let y = b0 * x[i] + b1 * xm1 + b2 * xm2 - a1 * ym1 - a2 * ym2;
+                        (xm2, xm1, ym2, ym1) = (xm1, x[i], ym1, y);
+                        y
+                    })
+                    .collect()
+            };
+            let ctx = Context::create();
+            let m = build_from_text(&ctx, "b", &pd);
+            let ir = m.print_to_string().to_string();
+            assert!(ir.contains("%bq_y = fsub float"), "{}", ir);
+            assert_eq!(ir.matches("call float @llvm.fma.f32(").count(), 2, "{}", ir);
+            assert_no_fast_math(&ir, "biquad~");
+            let r = jit_render_blocks(&m, bs, nblk);
+            let ctx = Context::create();
+            let c = jit_ctx_render(
+                &build_ctx_from_text(&ctx, &pd, &[]),
+                bs,
+                nblk,
+                &[1, 7, 64, 13],
+            );
+            assert_eq!(
+                r.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                c.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                "biquad~{}: ctx != render",
+                args
+            );
+            let got = left_of(&r, bs, nblk);
+            let (want, bad) = (refs(false), refs(true));
+            for i in 0..got.len() {
+                assert_eq!(
+                    got[i].to_bits(),
+                    want[i].to_bits(),
+                    "biquad~{} sample {}",
+                    args,
+                    i
+                );
+            }
+            if !args.is_empty() {
+                assert!(
+                    got.iter()
+                        .zip(&bad)
+                        .any(|(g, b)| g.to_bits() != b.to_bits()),
+                    "biquad~{}: per-block reset must be detected",
+                    args
+                );
+            }
+        }
+    }
+
+    /// `osc~ 300 / osc~ 500 / <c> / <d> -> <obj> -> dac~ (outlet 0 L, 1 R)`;
+    /// `skip` lists inlets left unconnected.
+    fn cfilt_pd(obj: &str, c: &str, d: &str, skip: &[usize]) -> String {
+        let mut s = format!(
+            "#N canvas 0 0 400 200 10;\n\
+             #X obj 20 20 osc~ 300;\n\
+             #X obj 80 20 osc~ 500;\n\
+             #X obj 140 20 {};\n\
+             #X obj 200 20 {};\n\
+             #X obj 20 60 {};\n\
+             #X obj 20 100 dac~;\n",
+            c, d, obj
+        );
+        for k in 0..4 {
+            if !skip.contains(&k) {
+                s += &format!("#X connect {} 0 4 {};\n", k, k);
+            }
+        }
+        s += "#X connect 4 0 5 0;\n#X connect 4 1 5 1;\n";
+        s
+    }
+
+    /// Rust op-for-op mirrors of hvcc's generated C (HV_SIMD_NONE) for the three
+    /// complex filters: inputs (a, b, c, d) per sample -> (re, im). `None` =
+    /// unconnected cpole~ inlet (hvcc's ZERO buffer, no neg).
+    // `v * -1.0` deliberately mirrors hvcc's `__hv_neg_f` (`bIn * -1.0f`).
+    #[allow(clippy::neg_multiply)]
+    fn cfilt_ref(
+        obj: &str,
+        ins: &[Option<Vec<f32>>; 4],
+        n: usize,
+        bs: usize,
+        reset: bool,
+    ) -> (Vec<f32>, Vec<f32>) {
+        let at = |k: usize, i: usize| ins[k].as_ref().map(|v| v[i]);
+        let (mut s0, mut s1) = (0f32, 0f32);
+        let (mut re, mut im) = (Vec::with_capacity(n), Vec::with_capacity(n));
+        for i in 0..n {
+            if reset && i % bs == 0 {
+                (s0, s1) = (0.0, 0.0);
+            }
+            let (r, j) = match obj {
+                "cpole~" => {
+                    let xr = at(0, i).unwrap();
+                    let xi = at(1, i).unwrap_or(0.0);
+                    let b2 = at(2, i).map(|v| v * -1.0).unwrap_or(0.0);
+                    let b3 = at(3, i).map(|v| v * -1.0).unwrap_or(0.0);
+                    let yr = xr - (b2 * s0 - b3 * s1);
+                    let yi = xi - (b2 * s1 + b3 * s0);
+                    (s0, s1) = (yr, yi);
+                    (yr, yi)
+                }
+                _ => {
+                    let (a, b, c, d) = (
+                        at(0, i).unwrap(),
+                        at(1, i).unwrap(),
+                        at(2, i).unwrap(),
+                        at(3, i).unwrap(),
+                    );
+                    let (ea, eb) = (s0, s1);
+                    (s0, s1) = (a, b);
+                    if obj == "czero~" {
+                        (a + (d * eb - ea * c), b - eb.mul_add(c, ea * d))
+                    } else {
+                        (ea - (a * c - b * d), eb - a.mul_add(d, b * c))
+                    }
+                }
+            };
+            re.push(r);
+            im.push(j);
+        }
+        (re, im)
+    }
+
+    /// cpole~ / czero~ / czero_rev~ JIT (render AND ctx, irregular partition)
+    /// bit-exact vs the hvcc mirrors on BOTH outlets over 4 blocks, with a
+    /// time-varying coefficient (osc~ 3 -> *~ 0.4); a per-block reset is
+    /// detected; czero~ / czero_rev~ carry exactly hvcc's ONE extra fma; and
+    /// cpole~ with unconnected inlets 1 / 3 follows hvcc's ZERO-buffer rule.
+    #[test]
+    fn cfilt_jit_match_hvcc_across_blocks() {
+        let (bs, nblk) = (64, 4);
+        let n = bs * nblk;
+        let xa = stream("osc~ 300", bs, nblk);
+        let xb = stream("osc~ 500", bs, nblk);
+        let ctx = Context::create();
+        let cvar = left_of(
+            &jit_render_blocks(
+                &build_from_text(
+                    &ctx,
+                    "c",
+                    "#N canvas 0 0 300 200 10;\n#X obj 1 1 osc~ 3;\n#X obj 1 2 *~ 0.4;\n\
+                     #X obj 1 3 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+                ),
+                bs,
+                nblk,
+            ),
+            bs,
+            nblk,
+        );
+        assert!(cvar.iter().any(|v| *v != cvar[0]), "coefficient must vary");
+        let k = |v: f32| vec![v; n];
+        for (obj, skip, fma_extra) in [
+            ("cpole~", vec![], 0usize),
+            ("cpole~", vec![1usize, 3], 0),
+            ("czero~", vec![], 1),
+            ("czero_rev~", vec![], 1),
+        ] {
+            // inlet 2 = sig~ 0.6, inlet 3 = osc~ 3 -> *~ 0.4 (a varying coefficient)
+            let mut pd = format!(
+                "#N canvas 0 0 400 200 10;\n#X obj 1 1 osc~ 300;\n#X obj 1 2 osc~ 500;\n\
+                 #X obj 1 3 sig~ 0.6;\n#X obj 1 4 osc~ 3;\n#X obj 1 5 *~ 0.4;\n\
+                 #X obj 1 6 {};\n#X obj 1 7 dac~;\n#X connect 3 0 4 0;\n",
+                obj
+            );
+            for (k, src) in [(0usize, 0usize), (1, 1), (2, 2), (3, 4)] {
+                if !skip.contains(&k) {
+                    pd += &format!("#X connect {} 0 5 {};\n", src, k);
+                }
+            }
+            pd += "#X connect 5 0 6 0;\n#X connect 5 1 6 1;\n";
+            let ins: [Option<Vec<f32>>; 4] = [
+                (!skip.contains(&0)).then(|| xa.clone()),
+                (!skip.contains(&1)).then(|| xb.clone()),
+                (!skip.contains(&2)).then(|| k(0.6)),
+                (!skip.contains(&3)).then(|| cvar.clone()),
+            ];
+            let ctx = Context::create();
+            let m = build_from_text(&ctx, "f", &pd);
+            let ir = m.print_to_string().to_string();
+            // 2 per osc~ (osc~ 300, osc~ 500 when connected, osc~ 3) + the filter's own.
+            let oscs = 3 - usize::from(skip.contains(&1)) - usize::from(skip.contains(&3));
+            assert_eq!(
+                ir.matches("call float @llvm.fma.f32(").count(),
+                2 * oscs + fma_extra,
+                "{} {:?}: {}",
+                obj,
+                skip,
+                ir
+            );
+            assert_no_fast_math(&ir, obj);
+            let r = jit_render_blocks(&m, bs, nblk);
+            let ctx = Context::create();
+            let c = jit_ctx_render(
+                &build_ctx_from_text(&ctx, &pd, &[]),
+                bs,
+                nblk,
+                &[1, 7, 64, 13],
+            );
+            assert_eq!(
+                r.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                c.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                "{} {:?}: ctx != render",
+                obj,
+                skip
+            );
+            let (wr, wi) = cfilt_ref(obj, &ins, n, bs, false);
+            let (br, bi) = cfilt_ref(obj, &ins, n, bs, true);
+            let (gr, gi) = (left_of(&r, bs, nblk), right_of(&r, bs, nblk));
+            for i in 0..n {
+                assert_eq!(
+                    gr[i].to_bits(),
+                    wr[i].to_bits(),
+                    "{} {:?} re sample {}",
+                    obj,
+                    skip,
+                    i
+                );
+                assert_eq!(
+                    gi[i].to_bits(),
+                    wi[i].to_bits(),
+                    "{} {:?} im sample {}",
+                    obj,
+                    skip,
+                    i
+                );
+            }
+            assert!(
+                gr.iter()
+                    .zip(&br)
+                    .chain(gi.iter().zip(&bi))
+                    .any(|(g, b)| g.to_bits() != b.to_bits()),
+                "{} {:?}: per-block reset must be detected",
+                obj,
+                skip
+            );
+        }
+    }
+
+    /// A fanned-out complex outlet is computed once per sample (memo): two
+    /// consumers of cpole~ outlet 1 emit ONE state update.
+    #[test]
+    fn cfilt_outlets_share_one_state_update() {
+        let pd = "#N canvas 0 0 300 200 10;\n\
+                  #X obj 1 1 osc~ 300;\n\
+                  #X obj 1 2 sig~ 0.5;\n\
+                  #X obj 1 3 cpole~;\n\
+                  #X obj 1 4 +~;\n\
+                  #X obj 1 5 dac~;\n\
+                  #X connect 0 0 2 0;\n\
+                  #X connect 1 0 2 2;\n\
+                  #X connect 2 1 3 0;\n\
+                  #X connect 2 0 3 1;\n\
+                  #X connect 2 1 4 1;\n\
+                  #X connect 3 0 4 0;\n";
+        let ctx = Context::create();
+        let ir = build_from_text(&ctx, "f", pd).print_to_string().to_string();
+        assert_eq!(ir.matches("%cpole_yr = fsub").count(), 1, "{}", ir);
+        assert_eq!(
+            ir.matches("store float %cpole_yi, ptr %cpole0_ymi").count(),
+            1,
+            "{}",
+            ir
+        );
+        assert_eq!(
+            ir.matches("load float, ptr %cpole0_ymi").count(),
+            1,
+            "{}",
+            ir
+        );
+    }
+
+    /// Unverified shapes / control messages are hard errors (C6); cpole~ /
+    /// czero~ creation args are ignored (hvcc: no @hv_arg / $N, same C).
+    #[test]
+    fn cfilt_biquad_hard_errors_and_args_ignored() {
+        let ctx = Context::create();
+        let lower =
+            |pd: &str| build_module_from_graph(&ctx, "m", &pdparse::parse_patch(pd).unwrap());
+        // biquad~: edge into inlet 1, outlet 1, non-numeric / too many args, a
+        // message box (control list) into inlet 0, no input.
+        let in1 = biquad_pd(" 1 0 1").replace(
+            "#X connect 0 0 1 0;\n",
+            "#X connect 0 0 1 0;\n#X connect 0 0 1 1;\n",
+        );
+        let e = lower(&in1).unwrap_err();
+        assert!(e.contains("biquad~") && e.contains("inlet 1"), "{}", e);
+        let out1 = biquad_pd(" 1 0 1").replace("#X connect 1 0 2 1;\n", "#X connect 1 1 2 1;\n");
+        let e = lower(&out1).unwrap_err();
+        assert!(e.contains("biquad~") && e.contains("outlet 1"), "{}", e);
+        let e = lower(&biquad_pd(" 1 foo 1")).unwrap_err();
+        assert!(e.contains("biquad~") && e.contains("not a number"), "{}", e);
+        let e = lower(&biquad_pd(" 1 0 1 0 0 7")).unwrap_err();
+        assert!(
+            e.contains("biquad~") && e.contains("6 creation args"),
+            "{}",
+            e
+        );
+        let msg = "#N canvas 0 0 300 200 10;\n\
+                   #X obj 23 21 osc~ 440;\n\
+                   #X obj 23 51 biquad~ 1 0 1;\n\
+                   #X obj 23 81 dac~;\n\
+                   #X msg 120 21 0.5 0 1 0 0;\n\
+                   #X connect 0 0 1 0;\n\
+                   #X connect 3 0 1 0;\n\
+                   #X connect 1 0 2 0;\n";
+        let e = lower(msg).unwrap_err();
+        assert!(e.contains("msg"), "{}", e);
+        let none = "#N canvas 0 0 300 200 10;\n#X obj 1 1 biquad~;\n#X obj 1 2 dac~;\n\
+                    #X connect 0 0 1 0;\n";
+        assert!(lower(none).is_err());
+        // complex filters: inlet 4, outlet 2, cpole~ inlet 0 / czero~ inlet k unconnected.
+        for obj in ["cpole~", "czero~", "czero_rev~"] {
+            let in4 = cfilt_pd(obj, "sig~ 0.6", "sig~ 0.3", &[]) + "#X connect 0 0 4 4;\n";
+            let e = lower(&in4).unwrap_err();
+            assert!(e.contains(obj) && e.contains("inlet 4"), "{}", e);
+            let out2 = cfilt_pd(obj, "sig~ 0.6", "sig~ 0.3", &[])
+                .replace("#X connect 4 1 5 1;\n", "#X connect 4 2 5 1;\n");
+            let e = lower(&out2).unwrap_err();
+            assert!(e.contains(obj) && e.contains("outlet 2"), "{}", e);
+            let e = lower(&cfilt_pd(obj, "sig~ 0.6", "sig~ 0.3", &[0])).unwrap_err();
+            assert!(
+                e.contains(obj) && e.contains("inlet 0 is unconnected"),
+                "{}",
+                e
+            );
+            let base = cfilt_pd(obj, "sig~ 0.6", "sig~ 0.3", &[]);
+            let plain = build_from_text(&ctx, "a", &base)
+                .print_to_string()
+                .to_string();
+            let with = build_from_text(
+                &ctx,
+                "a",
+                &base.replace(&format!("{};", obj), &format!("{} 0.5 0.3;", obj)),
+            )
+            .print_to_string()
+            .to_string();
+            assert_eq!(plain, with, "{} 0.5 0.3 must lower like {}", obj, obj);
+        }
+        for obj in ["czero~", "czero_rev~"] {
+            for k in 1..4 {
+                let e = lower(&cfilt_pd(obj, "sig~ 0.6", "sig~ 0.3", &[k])).unwrap_err();
+                assert!(e.contains(&format!("inlet {} is unconnected", k)), "{}", e);
+            }
+        }
+        // cpole~ inlets 1..3 may be unconnected (hvcc ZERO buffer).
+        assert!(lower(&cfilt_pd("cpole~", "sig~ 0.6", "sig~ 0.3", &[1, 2, 3])).is_ok());
+    }
+
+    /// The new objects leave every anchor without them untouched: no biquad /
+    /// cpole / czero code in a patch that does not use them.
+    #[test]
+    fn cfilt_absent_from_unrelated_anchors() {
+        let ctx = Context::create();
+        for pd in [TEST_OSC_PD, TEST_HIP_BANDPASS_PD, TEST_WRAP_PD] {
+            let ir = build_from_text(&ctx, "a", pd).print_to_string().to_string();
+            for t in ["biquad", "cpole", "czero", "czrev"] {
+                assert!(!ir.contains(t), "{} in an anchor without it", t);
+            }
         }
     }
 }
