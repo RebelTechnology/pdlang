@@ -288,16 +288,36 @@ struct OscInstance<'ctx> {
     inc: IntValue<'ctx>,
 }
 
-/// One `lop~` instance (cycle 19, D43): its f32 feedback state slot `ym`
-/// (alloca'd in the entry block, zeroed — hvcc `sRPole_init` `ym = 0.0f` —
-/// and persisting across blocks for the whole render) plus the two init-time
-/// coefficients hvcc's control chain produces at loadbang: the gain
-/// `k = max(min(fc * (6.28319f / (float)sr), 1), 0)` and the pole coefficient
-/// `b = k - 1` (all f32, in hvcc's evaluation order; see `build_module_from_graph`).
-struct LopInstance<'ctx> {
+/// Which hardcoded filter composite a state slot belongs to (cycle 20, D44).
+/// Both share the internal `RPole`; `hip~` additionally owns a one-sample delay
+/// (`RZero`) and a k-rate output gain.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum FilterKind {
+    /// `lop~ <f>` (cycle 19): `RPole(x * k)`, `b = k - 1`.
+    Lop,
+    /// `hip~ <f>` (cycle 20): `RZero(RPole(x)) * g`, `b = -c`, `g = (c + 1) * 0.5`.
+    Hip,
+}
+
+/// One filter-composite instance (`lop~` cycle 19, D43; `hip~` cycle 20, D44).
+/// All state is alloca'd in the entry block in ONE place (PLAN R13: keep state
+/// allocation centralised), zeroed, and persists across blocks for the render:
+/// - `ym_ptr`: the RPole feedback slot (hvcc `sRPole_init` `ym = 0.0f`);
+/// - `x1_ptr`: hip~ only — the one-sample-delay slot of hvcc's `rzero~`
+///   (`pd @hv_obj __del1~f`, `sDel1_init` `x = 0.0f`).
+///
+/// Coefficients are computed ONCE at init from the runtime sample rate, in
+/// hvcc's f32 control-chain order (see `build_module_from_graph`):
+/// - lop~: `k = max(min(fc * (6.28319f / sr), 1), 0)` (`Some`), `b = k - 1`, `g = None`;
+/// - hip~: `c = max(min(1 - (max(fc,1) * 6.28319f) / sr, 1), 0)`, `k = None` (raw
+///   x into the RPole), `b = c * -1`, `g = Some((c + 1) * 0.5)`.
+struct FilterInstance<'ctx> {
+    kind: FilterKind,
     ym_ptr: PointerValue<'ctx>,
-    k: FloatValue<'ctx>,
+    k: Option<FloatValue<'ctx>>,
     b: FloatValue<'ctx>,
+    x1_ptr: Option<PointerValue<'ctx>>,
+    g: Option<FloatValue<'ctx>>,
 }
 
 /// A signal expression the graph walk lowers per sample: the value feeding one
@@ -396,10 +416,29 @@ enum Signal {
     /// an init-time value): per sample `g = x * k; y = g - b * ym; ym = y;`
     /// (hvcc `__hv_rpole_f` HV_SIMD_NONE `*bOut = bIn0 - bIn1 * o->ym; o->ym =
     /// *bOut;`, `sRPole_init` `ym = 0.0f`), with `k`/`b = k - 1` computed ONCE
-    /// in the entry block from the runtime sample rate (`LopInstance`). pdlang's
+    /// in the entry block from the runtime sample rate (`FilterInstance`). pdlang's
     /// first per-sample FEEDBACK kernel: one f32 state slot per lop~ node, one
     /// load + one store per sample, plain `fmul`/`fsub` (no fma, 0 fast-math, C2).
+    /// Cycle 20 (D44): REUSED by `hip~`, whose RPole input is the RAW x
+    /// (`FilterInstance::k == None`, no pre-multiply) with `b = -c`; the memo
+    /// key is then a synthetic `hip_inner_key` (the hip~ index is the gain's).
     RPole(usize, usize, Box<Signal>),
+    /// An INTERNAL fused `rzero~` with `a = 1` (cycle 20, D44) — `(memo key,
+    /// filter slot index, input signal)`. NOT user-facing (`rzero~` in a patch
+    /// is still an unknown driver). hvcc's `rzero~.pd` is
+    /// `x -> -~ left; x -> pd @hv_obj __del1~f -> *~ (right = sig~ 1) -> -~ right`,
+    /// i.e. `z = x - del1(x) * 1`. `__hv_del1_f` HV_SIMD_NONE is
+    /// `*bOut = o->x; o->x = bIn0;` with `sDel1_init` `o->x = 0.0f`, so per
+    /// sample: `d = load x1; store x -> x1; z = x - d`. hvcc's generated C keeps
+    /// the `* 1.0f` as a real `__hv_mul_f`; it is an exact IEEE identity for
+    /// every non-signalling input (and gcc -O2 folds it), so it is omitted. One
+    /// f32 slot per hip~, one load + one store per sample, plain `fsub`.
+    RZero(usize, usize, Box<Signal>),
+    /// The `hip~` OUTPUT node (cycle 20, D44) — `(hip~ node index, filter slot
+    /// index, input signal)`: the abstraction's final `*~` whose right inlet is
+    /// the init-time constant gain `g = (c + 1) * 0.5` read every sample
+    /// (`__hv_varread_f` + `__hv_mul_f(z, g)`), i.e. `out = z * g`. Plain fmul.
+    HipGain(usize, usize, Box<Signal>),
 }
 
 impl Signal {
@@ -417,6 +456,8 @@ impl Signal {
             Signal::Min(ni, _, _) => *ni,
             Signal::Floor(ni, _) => *ni,
             Signal::RPole(ni, _, _) => *ni,
+            Signal::RZero(ni, _, _) => *ni,
+            Signal::HipGain(ni, _, _) => *ni,
         }
     }
 }
@@ -441,7 +482,7 @@ fn resolve_signal(
     dst_node: usize,
     dst_inlet: usize,
     oscs_order: &mut Vec<(usize, f64)>,
-    lops_order: &mut Vec<(usize, f32)>,
+    lops_order: &mut Vec<(usize, f32, FilterKind)>,
 ) -> Result<Signal, String> {
     let edge = patch
         .edges
@@ -722,20 +763,81 @@ fn resolve_signal(
             };
             let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order)?;
             // One f32 state slot per lop~ node, interned in first-encounter order.
-            let slot = match lops_order.iter().position(|(ni, _)| *ni == src.index) {
+            let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
                 Some(i) => i,
                 None => {
-                    lops_order.push((src.index, fc));
+                    lops_order.push((src.index, fc, FilterKind::Lop));
                     lops_order.len() - 1
                 }
             };
             Ok(Signal::RPole(src.index, slot, Box::new(input)))
         }
+        "hip~" => {
+            // `hip~ <f>` is hvcc's fourth COMPOSITE abstraction (cycle 20, D44) and
+            // the second STATEFUL one. hvcc's real body (pd2hv/libs/pd/hip~.pd),
+            // VERIFIED incl. hvcc's generated C (C1, evidence §1):
+            //   @hv_arg $1 fc float 0
+            //   control: loadbang -> t a a: right (first) -> samplerate~ -> `/` right;
+            //     left -> f $1 -> max 1 -> * 6.28319 -> `/`  => w = (max(fc,1)*6.28319)/sr
+            //     -> msg `1 $1` -> `-` (= 1 - w) -> clip 0 1 (MIN then MAX) = c -> t a a:
+            //       right (first) -> + 1 -> * 0.5 -> *~ right (g)
+            //       left          -> * -1 -> sig~ -> __rpole~f inlet 1 (b = -c)
+            //   signal: inlet~ -> __rpole~f -> rzero~ (a = sig~ 1) -> *~ g -> outlet~
+            // Lowered as the hardcoded expansion
+            //   HipGain(hip, slot, RZero(k0, slot, RPole(k1, slot, input)))
+            // — NO general abstraction loader, NO real control objects: the chain
+            // is folded into init-time constants b, g (runtime sr, hvcc's f32 order).
+            //
+            // Inlet 1 is a CONTROL inlet (runtime cutoff) — out of scope, so any
+            // edge into an inlet other than 0 is an honest hard error (C6).
+            if let Some(e) = patch
+                .edges
+                .iter()
+                .find(|e| e.dst_node == src.index && e.dst_inlet != 0)
+            {
+                return Err(format!(
+                    "hip~ (node {}) inlet {} is connected (from node {}); runtime cutoff \
+                     changes (control inlet 1) are out of the signal-graph scope",
+                    src.index, e.dst_inlet, e.src_node
+                ));
+            }
+            // $1 = cutoff fc, default 0 (hvcc `@hv_arg $1 fc float 0`; `max 1` then
+            // limits it to 1 Hz — NOT a passthrough); non-numeric => hard error (C6).
+            // hvcc's fc is a C `float` (`cVar_init_f(.., <fc>f)`): round through f32.
+            let fc = match src.args.first() {
+                None => 0.0f32,
+                Some(a) => a.as_num().ok_or_else(|| {
+                    format!("hip~ (node {}) cutoff arg is not a number", src.index)
+                })? as f32,
+            };
+            let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order)?;
+            // One filter slot (RPole ym + Del1 x1) per hip~, first-encounter order,
+            // shared with lop~'s slot table (centralised state allocation, R13).
+            let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
+                Some(i) => i,
+                None => {
+                    lops_order.push((src.index, fc, FilterKind::Hip));
+                    lops_order.len() - 1
+                }
+            };
+            let rpole = Signal::RPole(hip_inner_key(src.index, 1), slot, Box::new(input));
+            let rzero = Signal::RZero(hip_inner_key(src.index, 0), slot, Box::new(rpole));
+            Ok(Signal::HipGain(src.index, slot, Box::new(rzero)))
+        }
         other => Err(format!(
-            "node {} inlet {} is driven by `{}`, expected osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~ (osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/dac~ scope)",
+            "node {} inlet {} is driven by `{}`, expected osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~ (osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/dac~ scope)",
             dst_node, dst_inlet, other
         )),
     }
+}
+
+/// Memo keys for the two INNER nodes of a `hip~` composite expansion (cycle 20):
+/// `j = 0` the fused `rzero~`, `j = 1` the `__rpole~f` (the outer gain keeps the
+/// hip~ node's own index). Drawn from a region (`usize::MAX / 2` downward) that
+/// cannot meet `clip_inner_key`/`wrap_inner_key` (`usize::MAX` downward) for any
+/// realistic node index, and distinct per (hip~, j).
+fn hip_inner_key(hip_index: usize, j: usize) -> usize {
+    usize::MAX / 2 - 2 * hip_index - j
 }
 
 /// Memo key for the INNER `min~ $2` of a `clip~` composite expansion. The outer
@@ -768,7 +870,7 @@ fn resolve_binop_right(
     src: &pdparse::Node,
     class: &str,
     oscs_order: &mut Vec<(usize, f64)>,
-    lops_order: &mut Vec<(usize, f32)>,
+    lops_order: &mut Vec<(usize, f32, FilterKind)>,
 ) -> Result<BinRight, String> {
     match src.args.first().and_then(|a| a.as_num()) {
         Some(scalar) => Ok(BinRight::Scalar(scalar)),
@@ -801,7 +903,7 @@ fn eval_node<'ctx>(
     f32t: inkwell::types::FloatType<'ctx>,
     i32t: inkwell::types::IntType<'ctx>,
     oscs: &[OscInstance<'ctx>],
-    lops: &[LopInstance<'ctx>],
+    lops: &[FilterInstance<'ctx>],
     cache: &mut std::collections::HashMap<usize, FloatValue<'ctx>>,
 ) -> FloatValue<'ctx> {
     // One value per node per sample: if this node was already lowered this
@@ -956,15 +1058,52 @@ fn eval_node<'ctx>(
                 input, module, builder, fma_fn, f32t, i32t, oscs, lops, cache,
             );
             let l = &lops[*slot];
-            let g = builder.build_float_mul(x, l.k, "lop_g").unwrap();
+            // lop~ folds its `*~ k` here (`k = Some`); hip~'s RPole input is the
+            // raw x (`k = None`, hvcc wires inlet~ straight into __rpole~f). SSA
+            // names keep lop~'s `lop_*` so its emitted IR is byte-identical.
+            let p = match l.kind {
+                FilterKind::Lop => "lop",
+                FilterKind::Hip => "hip",
+            };
+            let g = match l.k {
+                Some(k) => builder.build_float_mul(x, k, &format!("{}_g", p)).unwrap(),
+                None => x,
+            };
             let ym = builder
-                .build_load(l.ym_ptr, "lop_ym")
+                .build_load(l.ym_ptr, &format!("{}_ym", p))
                 .unwrap()
                 .into_float_value();
-            let fb = builder.build_float_mul(l.b, ym, "lop_fb").unwrap();
-            let y = builder.build_float_sub(g, fb, "lop_y").unwrap();
+            let fb = builder
+                .build_float_mul(l.b, ym, &format!("{}_fb", p))
+                .unwrap();
+            let y = builder.build_float_sub(g, fb, &format!("{}_y", p)).unwrap();
             builder.build_store(l.ym_ptr, y).unwrap();
             y
+        }
+        Signal::RZero(_, slot, input) => {
+            // hip~'s inner `rzero~` (a = 1), hvcc `__hv_del1_f` HV_SIMD_NONE:
+            //   d = o->x; o->x = x;  then  z = x - d * 1.0f
+            // Exactly ONE load and ONE store of the delay slot per sample (the
+            // node is memoised). `* 1.0f` omitted: exact identity (see Signal doc).
+            let x = eval_node(
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, cache,
+            );
+            let x1 = lops[*slot]
+                .x1_ptr
+                .expect("RZero slot must be a hip~ slot with a delay cell");
+            let d = builder.build_load(x1, "hip_d1").unwrap().into_float_value();
+            builder.build_store(x1, x).unwrap();
+            builder.build_float_sub(x, d, "hip_z").unwrap()
+        }
+        Signal::HipGain(_, slot, input) => {
+            // hip~'s output `*~ g`: hvcc `__hv_varread_f(g)` + `__hv_mul_f(z, g)`.
+            let z = eval_node(
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, cache,
+            );
+            let g = lops[*slot]
+                .g
+                .expect("HipGain slot must be a hip~ slot with a gain");
+            builder.build_float_mul(z, g, "hip_out").unwrap()
         }
     };
     cache.insert(sig.node_index(), val);
@@ -1000,7 +1139,7 @@ pub fn build_module_from_graph<'ctx>(
     let dac_index = dac.index;
 
     let mut oscs_order: Vec<(usize, f64)> = Vec::new();
-    let mut lops_order: Vec<(usize, f32)> = Vec::new();
+    let mut lops_order: Vec<(usize, f32, FilterKind)> = Vec::new();
     let sig_l = resolve_signal(patch, dac_index, 0, &mut oscs_order, &mut lops_order)?;
     let sig_r = resolve_signal(patch, dac_index, 1, &mut oscs_order, &mut lops_order)?;
 
@@ -1072,62 +1211,163 @@ pub fn build_module_from_graph<'ctx>(
     // node_index is retained for provenance/debuggability of the instance table.
     debug_assert!(oscs.iter().all(|o| patch.node(o.node_index).is_some()));
 
-    // --- lop~ init (cycle 19, D43): hvcc's loadbang control chain, folded ----
-    // Emitted ONLY when the patch has a lop~ (so every lop~-free module, incl.
-    // test-osc.pd, is byte-identical). Reproduces hvcc's f32 control math in its
-    // order (evidence §1):
+    // --- lop~ / hip~ init (cycle 19 D43, cycle 20 D44): hvcc's loadbang control
+    // chains, folded. Emitted ONLY when the patch has a lop~ or hip~ (so every
+    // filter-free module, incl. test-osc.pd, is byte-identical; a lop~-only module
+    // is byte-identical to cycle 19). The hip~ chain is in the Hip arm below. lop~
+    // reproduces hvcc's f32 control math in its order (evidence §1):
     //   sr_f = (float) sr                          cSystem "samplerate"
     //   w    = (sr_f != 0) ? 6.28319f / sr_f : 0   cBinop DIVIDE (msg `6.28319 $1`)
     //   k    = fminf(fc * w, 1.0f)                 cBinop MULTIPLY, then MIN 1
     //   k    = fmaxf(k, 0.0f)                      cBinop MAX 0      (clip 0 1)
     //   b    = k - 1.0f                            cBinop SUBTRACT 1 -> sig~
     // computed once from the RUNTIME sample rate; one zeroed f32 `ym` per lop~.
-    let lops: Vec<LopInstance> = if lops_order.is_empty() {
+    let lops: Vec<FilterInstance> = if lops_order.is_empty() {
         Vec::new()
     } else {
-        let sr_f = builder.build_float_trunc(sr, f32t, "lop_srf").unwrap();
+        // Shared prefix. With any lop~ present it is EXACTLY cycle 19's
+        // (srf, wdiv, srnz, w — same names, same order), so lop~-only modules are
+        // byte-identical; a hip~-only module emits just `sr_f` + the sr != 0 test
+        // (hip~'s divide is per-instance: `(max(fc,1) * 6.28319f) / sr`).
+        let any_lop = lops_order.iter().any(|(_, _, k)| *k == FilterKind::Lop);
         let zero = f32t.const_float(0.0);
-        let w_div = builder
-            .build_float_div(f32t.const_float(HV_LOP_TWO_PI), sr_f, "lop_wdiv")
-            .unwrap();
-        let sr_nz = builder
-            .build_float_compare(inkwell::FloatPredicate::UNE, sr_f, zero, "lop_srnz")
-            .unwrap();
-        let w = builder
-            .build_select(sr_nz, w_div, zero, "lop_w")
-            .unwrap()
-            .into_float_value();
+        let one = f32t.const_float(1.0);
+        let (sr_f, sr_nz, lop_w) = if any_lop {
+            let sr_f = builder.build_float_trunc(sr, f32t, "lop_srf").unwrap();
+            let w_div = builder
+                .build_float_div(f32t.const_float(HV_LOP_TWO_PI), sr_f, "lop_wdiv")
+                .unwrap();
+            let sr_nz = builder
+                .build_float_compare(inkwell::FloatPredicate::UNE, sr_f, zero, "lop_srnz")
+                .unwrap();
+            let w = builder
+                .build_select(sr_nz, w_div, zero, "lop_w")
+                .unwrap()
+                .into_float_value();
+            (sr_f, sr_nz, Some(w))
+        } else {
+            let sr_f = builder.build_float_trunc(sr, f32t, "hip_srf").unwrap();
+            let sr_nz = builder
+                .build_float_compare(inkwell::FloatPredicate::UNE, sr_f, zero, "hip_srnz")
+                .unwrap();
+            (sr_f, sr_nz, None)
+        };
         lops_order
             .iter()
             .enumerate()
-            .map(|(i, (_, fc))| {
-                let kx = builder
-                    .build_float_mul(f32t.const_float(*fc as f64), w, &format!("lop{}_kx", i))
-                    .unwrap();
-                let kmin = build_fp_binop_intrinsic(
-                    &module,
-                    &builder,
-                    f32t,
-                    "llvm.minnum.f32",
-                    kx,
-                    f32t.const_float(1.0),
-                    &format!("lop{}_kmin", i),
-                );
-                let k = build_fp_binop_intrinsic(
-                    &module,
-                    &builder,
-                    f32t,
-                    "llvm.maxnum.f32",
-                    kmin,
-                    zero,
-                    &format!("lop{}_k", i),
-                );
-                let b = builder
-                    .build_float_sub(k, f32t.const_float(1.0), &format!("lop{}_b", i))
-                    .unwrap();
-                let ym_ptr = builder.build_alloca(f32t, &format!("lop{}_ym", i)).unwrap();
-                builder.build_store(ym_ptr, zero).unwrap();
-                LopInstance { ym_ptr, k, b }
+            .map(|(i, (_, fc, kind))| match kind {
+                FilterKind::Lop => {
+                    let w = lop_w.expect("lop~ prefix emitted when any lop~ exists");
+                    let kx = builder
+                        .build_float_mul(f32t.const_float(*fc as f64), w, &format!("lop{}_kx", i))
+                        .unwrap();
+                    let kmin = build_fp_binop_intrinsic(
+                        &module,
+                        &builder,
+                        f32t,
+                        "llvm.minnum.f32",
+                        kx,
+                        one,
+                        &format!("lop{}_kmin", i),
+                    );
+                    let k = build_fp_binop_intrinsic(
+                        &module,
+                        &builder,
+                        f32t,
+                        "llvm.maxnum.f32",
+                        kmin,
+                        zero,
+                        &format!("lop{}_k", i),
+                    );
+                    let b = builder
+                        .build_float_sub(k, one, &format!("lop{}_b", i))
+                        .unwrap();
+                    let ym_ptr = builder.build_alloca(f32t, &format!("lop{}_ym", i)).unwrap();
+                    builder.build_store(ym_ptr, zero).unwrap();
+                    FilterInstance {
+                        kind: FilterKind::Lop,
+                        ym_ptr,
+                        k: Some(k),
+                        b,
+                        x1_ptr: None,
+                        g: None,
+                    }
+                }
+                FilterKind::Hip => {
+                    // hvcc's hip~ loadbang chain (generated C, evidence §1), all f32:
+                    //   fce = fmaxf(fc, 1.0f)                   cBinop_k MAX 1
+                    //   wx  = fce * 6.28319f                    cBinop_k MULTIPLY
+                    //   w   = (sr_f != 0) ? wx / sr_f : 0       cBinop DIVIDE (k = sr)
+                    //   c0  = 1.0f - w                          msg `1 $1` -> SUBTRACT
+                    //   c   = fmaxf(fminf(c0, 1.0f), 0.0f)      clip 0 1 (MIN, MAX)
+                    //   g   = (c + 1.0f) * 0.5f                 t a a right (first)
+                    //   b   = c * -1.0f                         t a a left -> sig~
+                    let fce = build_fp_binop_intrinsic(
+                        &module,
+                        &builder,
+                        f32t,
+                        "llvm.maxnum.f32",
+                        f32t.const_float(*fc as f64),
+                        one,
+                        &format!("hip{}_fce", i),
+                    );
+                    let wx = builder
+                        .build_float_mul(
+                            fce,
+                            f32t.const_float(HV_LOP_TWO_PI),
+                            &format!("hip{}_wx", i),
+                        )
+                        .unwrap();
+                    let wdiv = builder
+                        .build_float_div(wx, sr_f, &format!("hip{}_wdiv", i))
+                        .unwrap();
+                    let w = builder
+                        .build_select(sr_nz, wdiv, zero, &format!("hip{}_w", i))
+                        .unwrap()
+                        .into_float_value();
+                    let c0 = builder
+                        .build_float_sub(one, w, &format!("hip{}_c0", i))
+                        .unwrap();
+                    let cmin = build_fp_binop_intrinsic(
+                        &module,
+                        &builder,
+                        f32t,
+                        "llvm.minnum.f32",
+                        c0,
+                        one,
+                        &format!("hip{}_cmin", i),
+                    );
+                    let c = build_fp_binop_intrinsic(
+                        &module,
+                        &builder,
+                        f32t,
+                        "llvm.maxnum.f32",
+                        cmin,
+                        zero,
+                        &format!("hip{}_c", i),
+                    );
+                    let c1 = builder
+                        .build_float_add(c, one, &format!("hip{}_c1", i))
+                        .unwrap();
+                    let g = builder
+                        .build_float_mul(c1, f32t.const_float(0.5), &format!("hip{}_g", i))
+                        .unwrap();
+                    let b = builder
+                        .build_float_mul(c, f32t.const_float(-1.0), &format!("hip{}_b", i))
+                        .unwrap();
+                    let ym_ptr = builder.build_alloca(f32t, &format!("hip{}_ym", i)).unwrap();
+                    builder.build_store(ym_ptr, zero).unwrap();
+                    let x1_ptr = builder.build_alloca(f32t, &format!("hip{}_x1", i)).unwrap();
+                    builder.build_store(x1_ptr, zero).unwrap();
+                    FilterInstance {
+                        kind: FilterKind::Hip,
+                        ym_ptr,
+                        k: None,
+                        b,
+                        x1_ptr: Some(x1_ptr),
+                        g: Some(g),
+                    }
+                }
             })
             .collect()
     };
@@ -3677,5 +3917,450 @@ mod tests {
             "{}",
             osc
         );
+    }
+
+    // ---- cycle 20 (D44): hip~ <f> = RZero(RPole(x, b = -c)) * g --------------
+
+    /// (c) STEP: `sig~ 1 → hip~ 100 → dac~`.
+    const TEST_HIP_STEP_PD: &str = "#N canvas 0 0 300 200 10;\n\
+        #X obj 23 21 sig~ 1;\n\
+        #X obj 23 51 hip~ 100;\n\
+        #X obj 23 81 dac~;\n\
+        #X connect 0 0 1 0;\n\
+        #X connect 1 0 2 0;\n\
+        #X connect 1 0 2 1;\n";
+
+    /// (a) `osc~ 440 → hip~ 440 → dac~`.
+    const TEST_HIP_OSC_PD: &str = "#N canvas 0 0 300 200 10;\n\
+        #X obj 23 21 osc~ 440;\n\
+        #X obj 23 51 hip~ 440;\n\
+        #X obj 23 81 dac~;\n\
+        #X connect 0 0 1 0;\n\
+        #X connect 1 0 2 0;\n\
+        #X connect 1 0 2 1;\n";
+
+    /// (e) two in series: `osc~ 1000 → hip~ 500 → hip~ 500 → dac~`.
+    const TEST_HIP_SERIES_PD: &str = "#N canvas 0 0 300 200 10;\n\
+        #X obj 23 21 osc~ 1000;\n\
+        #X obj 23 51 hip~ 500;\n\
+        #X obj 23 81 hip~ 500;\n\
+        #X obj 23 111 dac~;\n\
+        #X connect 0 0 1 0;\n\
+        #X connect 1 0 2 0;\n\
+        #X connect 2 0 3 0;\n\
+        #X connect 2 0 3 1;\n";
+
+    /// (h) fan-out: `osc~ 300` → `hip~ 300` → dac~ L, and `osc~ 300` raw → dac~ R.
+    const TEST_HIP_FAN_PD: &str = "#N canvas 0 0 300 200 10;\n\
+        #X obj 23 21 osc~ 300;\n\
+        #X obj 23 51 hip~ 300;\n\
+        #X obj 23 81 dac~;\n\
+        #X connect 0 0 1 0;\n\
+        #X connect 1 0 2 0;\n\
+        #X connect 0 0 2 1;\n";
+
+    /// (g) band-pass by composition: `osc~ 700 → lop~ 2000 → hip~ 300 → dac~`.
+    const TEST_HIP_BANDPASS_PD: &str = "#N canvas 0 0 300 200 10;\n\
+        #X obj 23 21 osc~ 700;\n\
+        #X obj 23 51 lop~ 2000;\n\
+        #X obj 23 81 hip~ 300;\n\
+        #X obj 23 111 dac~;\n\
+        #X connect 0 0 1 0;\n\
+        #X connect 1 0 2 0;\n\
+        #X connect 2 0 3 0;\n\
+        #X connect 2 0 3 1;\n";
+
+    /// `osc~ 440 → hip~<args> → dac~` (both inlets).
+    fn osc_hip_pd(hip_args: &str) -> String {
+        osc_lop_pd(hip_args).replace("lop~", "hip~")
+    }
+
+    /// hvcc's hip~ control chain in f32, in hvcc's order (evidence §1):
+    /// `w = (sr != 0) ? (fmaxf(fc,1) * 6.28319f) / sr : 0; c = fmaxf(fminf(1 - w, 1), 0);
+    /// g = (c + 1) * 0.5; b = c * -1`. Returns `(c, g, b)`.
+    // `c * -1.0` is hvcc's literal `* -1` (kept verbatim for provenance).
+    #[allow(clippy::approx_constant, clippy::manual_clamp, clippy::neg_multiply)]
+    fn hvcc_hip_cgb(fc: f32, sr: f64) -> (f32, f32, f32) {
+        let srf = sr as f32;
+        let wx = fc.max(1.0f32) * 6.28319f32;
+        let w = if srf != 0.0 { wx / srf } else { 0.0 };
+        // fminf THEN fmaxf, hvcc's clip order.
+        let c = (1.0f32 - w).min(1.0f32).max(0.0f32);
+        (c, (c + 1.0f32) * 0.5f32, c * -1.0f32)
+    }
+
+    /// hvcc's hip~ signal path (HV_SIMD_NONE): `__hv_rpole_f` (`y = x - b*ym; ym = y`),
+    /// `__hv_del1_f` (`d = x1; x1 = y`), `z = y - d*1`, `out = z * g`.
+    fn hvcc_hip_ref(fc: f32, input: &[f32]) -> Vec<f32> {
+        let (_, g, b) = hvcc_hip_cgb(fc, 48000.0);
+        let (mut ym, mut x1) = (0.0f32, 0.0f32);
+        input
+            .iter()
+            .map(|&x| {
+                let y = x - b * ym;
+                ym = y;
+                let d = x1;
+                x1 = y;
+                let z = y - d * 1.0f32;
+                z * g
+            })
+            .collect()
+    }
+
+    /// CYCLE 20 CAPABILITY: hip~ lowers to the RPole (raw x, no pre-multiply)
+    /// and the internal Del1 — exactly ONE load + ONE store per sample of EACH
+    /// slot — then `fsub` (rzero) and `fmul` by g; coefficients computed ONCE in
+    /// the entry block from the runtime sr in hvcc's f32 order; no fma.
+    #[test]
+    fn hip_emits_one_del1_and_rpole_load_store_per_sample() {
+        let ctx = Context::create();
+        let m = build_from_text(&ctx, "hip", TEST_HIP_STEP_PD);
+        assert!(m.verify().is_ok(), "{:?}", m.verify().err());
+        let ir = m.print_to_string().to_string();
+        for slot in ["%hip0_ym", "%hip0_x1"] {
+            assert!(ir.contains(&format!("{} = alloca float", slot)), "{}", ir);
+            assert!(
+                ir.contains(&format!("store float 0.000000e+00, float* {}", slot)),
+                "zero-init {}: {}",
+                slot,
+                ir
+            );
+            assert_eq!(
+                ir.matches(&format!("= load float, float* {}", slot))
+                    .count(),
+                1,
+                "one load of {}: {}",
+                slot,
+                ir
+            );
+            assert_eq!(
+                ir.lines()
+                    .filter(|l| l.contains("store float") && l.contains(slot))
+                    .count(),
+                2,
+                "zero-init + one per-sample store of {}: {}",
+                slot,
+                ir
+            );
+        }
+        // RPole on the RAW input: no `x * k` pre-multiply for hip~.
+        assert!(!ir.contains("%hip_g = "), "{}", ir);
+        assert!(
+            !ir.contains("lop"),
+            "no lop~ code in a hip~-only module: {}",
+            ir
+        );
+        assert!(
+            ir.contains("%hip_fb = fmul float %hip0_b, %hip_ym"),
+            "{}",
+            ir
+        );
+        assert!(
+            ir.contains("%hip_y = fsub float 1.000000e+00, %hip_fb"),
+            "{}",
+            ir
+        );
+        assert!(ir.contains("store float %hip_y, float* %hip0_ym"), "{}", ir);
+        // Del1: read previous, store current, z = y - d.
+        assert!(
+            ir.contains("%hip_d1 = load float, float* %hip0_x1"),
+            "{}",
+            ir
+        );
+        assert!(ir.contains("store float %hip_y, float* %hip0_x1"), "{}", ir);
+        assert!(ir.contains("%hip_z = fsub float %hip_y, %hip_d1"), "{}", ir);
+        assert!(
+            ir.contains("%hip_out = fmul float %hip_z, %hip0_g"),
+            "{}",
+            ir
+        );
+        // init chain, hvcc order
+        assert!(
+            ir.contains("%hip_srf = fptrunc double %1 to float"),
+            "{}",
+            ir
+        );
+        assert!(
+            ir.contains(
+                "%hip0_fce = call float @llvm.maxnum.f32(float 1.000000e+02, float 1.000000e+00)"
+            ),
+            "{}",
+            ir
+        );
+        assert!(
+            ir.contains("%hip0_wx = fmul float %hip0_fce, 0x401921FC80000000"),
+            "{}",
+            ir
+        );
+        assert!(
+            ir.contains("%hip0_wdiv = fdiv float %hip0_wx, %hip_srf"),
+            "{}",
+            ir
+        );
+        assert!(
+            ir.contains("%hip0_c0 = fsub float 1.000000e+00, %hip0_w"),
+            "{}",
+            ir
+        );
+        assert!(
+            ir.contains(
+                "%hip0_cmin = call float @llvm.minnum.f32(float %hip0_c0, float 1.000000e+00)"
+            ),
+            "{}",
+            ir
+        );
+        assert!(
+            ir.contains(
+                "%hip0_c = call float @llvm.maxnum.f32(float %hip0_cmin, float 0.000000e+00)"
+            ),
+            "{}",
+            ir
+        );
+        assert!(
+            ir.contains("%hip0_c1 = fadd float %hip0_c, 1.000000e+00"),
+            "{}",
+            ir
+        );
+        assert!(
+            ir.contains("%hip0_g = fmul float %hip0_c1, 5.000000e-01"),
+            "{}",
+            ir
+        );
+        assert!(
+            ir.contains("%hip0_b = fmul float %hip0_c, -1.000000e+00"),
+            "{}",
+            ir
+        );
+        assert!(!ir.contains("call float @llvm.fma.f32"), "{}", ir);
+    }
+
+    /// hip~ JIT output is BIT-EXACT vs a Rust f32 reference of hvcc's recurrence
+    /// on a DC STEP over 3 blocks (both states persist across blocks; both inits
+    /// zero; coefficients in effect from sample 0) and matches the closed form
+    /// `out[n] = g * c^n`.
+    #[test]
+    fn hip_step_jit_bit_exact_vs_hvcc_recurrence() {
+        let ctx = Context::create();
+        let m = build_from_text(&ctx, "hips", TEST_HIP_STEP_PD);
+        let bs = 64;
+        let out = jit_render_blocks(&m, bs, 3);
+        let (l, r) = split_lr(&out, bs);
+        let want = hvcc_hip_ref(100.0, &vec![1.0f32; 3 * bs]);
+        for i in 0..3 * bs {
+            assert_eq!(l[i].to_bits(), want[i].to_bits(), "L sample {}", i);
+            assert_eq!(r[i].to_bits(), want[i].to_bits(), "R sample {}", i);
+        }
+        let (c, g, _) = hvcc_hip_cgb(100.0, 48000.0);
+        assert_eq!(l[0], g, "first sample = g (y0 = 1, del1 = 0)");
+        for (n, y) in l.iter().take(8).enumerate() {
+            let cf = g as f64 * (c as f64).powi(n as i32);
+            assert!((*y as f64 - cf).abs() < 1e-6, "n={} {} vs {}", n, y, cf);
+        }
+    }
+
+    /// Sine input: hip~ (L) of a fanned osc~ is bit-exact vs hvcc's recurrence
+    /// applied to the raw osc~ (R) — also proves the osc~ advances ONCE.
+    #[test]
+    fn hip_sine_jit_bit_exact_and_input_memoised() {
+        let ctx = Context::create();
+        let m = build_from_text(&ctx, "hipf", TEST_HIP_FAN_PD);
+        assert!(m.verify().is_ok(), "{:?}", m.verify().err());
+        let ir = m.print_to_string().to_string();
+        assert_eq!(ir.matches("= add i32 %phase").count(), 1, "{}", ir);
+        let bs = 128;
+        let out = jit_render_blocks(&m, bs, 4);
+        let (l, r) = split_lr(&out, bs);
+        let want = hvcc_hip_ref(300.0, &r);
+        for i in 0..l.len() {
+            assert_eq!(l[i].to_bits(), want[i].to_bits(), "sample {}", i);
+        }
+        assert!(
+            l.iter().zip(&r).any(|(a, b)| a != b),
+            "hip~ must change the signal"
+        );
+    }
+
+    /// Two hip~ in series get TWO distinct slot pairs and render bit-exact vs
+    /// two cascaded hvcc recurrences (fed by pdlang's own osc~ 1000).
+    #[test]
+    fn two_hips_get_two_slots() {
+        let ctx = Context::create();
+        let m = build_from_text(&ctx, "hip2", TEST_HIP_SERIES_PD);
+        assert!(m.verify().is_ok(), "{:?}", m.verify().err());
+        let ir = m.print_to_string().to_string();
+        for slot in ["%hip0_ym", "%hip0_x1", "%hip1_ym", "%hip1_x1"] {
+            assert!(ir.contains(&format!("{} = alloca float", slot)), "{}", ir);
+            assert_eq!(
+                ir.matches(&format!("= load float, float* {}", slot))
+                    .count(),
+                1,
+                "{}: {}",
+                slot,
+                ir
+            );
+        }
+        // Reference input = pdlang's own osc~ 1000 (R of the fan patch = raw osc~).
+        let fan = TEST_HIP_FAN_PD.replace("osc~ 300", "osc~ 1000");
+        let bs = 64;
+        let (_, x) = split_lr(
+            &jit_render_blocks(&build_from_text(&ctx, "x", &fan), bs, 3),
+            bs,
+        );
+        let want = hvcc_hip_ref(500.0, &hvcc_hip_ref(500.0, &x));
+        let (l, _) = split_lr(&jit_render_blocks(&m, bs, 3), bs);
+        for i in 0..l.len() {
+            assert_eq!(l[i].to_bits(), want[i].to_bits(), "sample {}", i);
+        }
+    }
+
+    /// No arg = hvcc's `@hv_arg $1 fc float 0` → `max 1` → fc_eff 1 Hz: NOT a
+    /// passthrough. Output is bit-identical to `hip~ 1` and differs from raw osc~.
+    #[test]
+    fn hip_no_arg_is_fc_one_not_passthrough() {
+        let ctx = Context::create();
+        let bs = 64;
+        let noarg = build_from_text(&ctx, "h0", &osc_hip_pd(""));
+        let one = build_from_text(&ctx, "h1", &osc_hip_pd(" 1"));
+        let a = jit_render_blocks(&noarg, bs, 3);
+        let b = jit_render_blocks(&one, bs, 3);
+        assert!(a.iter().zip(&b).all(|(p, q)| p.to_bits() == q.to_bits()));
+        let ir = noarg.print_to_string().to_string();
+        assert!(
+            ir.contains("call float @llvm.maxnum.f32(float 0.000000e+00, float 1.000000e+00)"),
+            "fc default 0, then max 1: {}",
+            ir
+        );
+        let (c, g, _) = hvcc_hip_cgb(0.0, 48000.0);
+        assert!(c < 1.0 && g < 1.0, "fc_eff = 1 Hz: c={} g={}", c, g);
+        // vs hvcc's recurrence at fc 0 (-> 1 Hz) over pdlang's own raw osc~ 440.
+        let fan = TEST_HIP_FAN_PD
+            .replace("osc~ 300", "osc~ 440")
+            .replace("hip~ 300", "hip~");
+        let (l, r) = split_lr(
+            &jit_render_blocks(&build_from_text(&ctx, "f", &fan), bs, 3),
+            bs,
+        );
+        let want = hvcc_hip_ref(0.0, &r);
+        for i in 0..l.len() {
+            assert_eq!(l[i].to_bits(), want[i].to_bits(), "sample {}", i);
+        }
+        assert!(l.iter().zip(&r).any(|(p, q)| p != q), "not a passthrough");
+    }
+
+    /// Out of scope → honest hard errors: an edge into hip~ inlet 1 (runtime
+    /// cutoff), a non-numeric arg, no input; `rzero~` is not user-facing.
+    #[test]
+    fn hip_out_of_scope_is_error() {
+        let ctx = Context::create();
+        let in1 = "#N canvas 0 0 300 200 10;\n\
+                   #X obj 23 21 osc~ 440;\n\
+                   #X obj 23 51 hip~ 440;\n\
+                   #X obj 23 81 dac~;\n\
+                   #X obj 120 21 sig~ 1000;\n\
+                   #X connect 0 0 1 0;\n\
+                   #X connect 3 0 1 1;\n\
+                   #X connect 1 0 2 0;\n\
+                   #X connect 1 0 2 1;\n";
+        let patch = pdparse::parse_patch(in1).expect("parses");
+        let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
+        assert!(err.contains("hip~") && err.contains("inlet 1"), "{}", err);
+        let patch = pdparse::parse_patch(&osc_hip_pd(" foo")).expect("parses");
+        let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
+        assert!(
+            err.contains("hip~") && err.contains("not a number"),
+            "{}",
+            err
+        );
+        let none = "#N canvas 0 0 300 200 10;\n\
+                    #X obj 23 51 hip~ 440;\n\
+                    #X obj 23 81 dac~;\n\
+                    #X connect 0 0 1 0;\n\
+                    #X connect 0 0 1 1;\n";
+        let patch = pdparse::parse_patch(none).expect("parses");
+        assert!(build_module_from_graph(&ctx, "m", &patch).is_err());
+        let rz = osc_hip_pd(" 440").replace("hip~ 440", "rzero~ 1");
+        let patch = pdparse::parse_patch(&rz).expect("parses");
+        let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
+        assert!(err.contains("rzero~"), "{}", err);
+    }
+
+    /// lop~ + hip~ in one module (band-pass by composition): bit-exact vs the
+    /// composed hvcc references; the lop~ keeps its cycle-19 prefix/names and the
+    /// slots are distinct (lop0, hip1).
+    #[test]
+    fn lop_into_hip_bandpass_bit_exact() {
+        let ctx = Context::create();
+        let m = build_from_text(&ctx, "bp", TEST_HIP_BANDPASS_PD);
+        assert!(m.verify().is_ok(), "{:?}", m.verify().err());
+        let ir = m.print_to_string().to_string();
+        assert!(
+            ir.contains("%lop_srf = fptrunc double %1 to float"),
+            "{}",
+            ir
+        );
+        assert!(!ir.contains("%hip_srf"), "shared sr_f with lop~: {}", ir);
+        assert!(ir.contains("%lop0_ym = alloca float"), "{}", ir);
+        assert!(ir.contains("%hip1_ym = alloca float"), "{}", ir);
+        assert!(ir.contains("%hip1_x1 = alloca float"), "{}", ir);
+        // drive the references from pdlang's own osc~ 700 (fan patch R = raw osc).
+        let fan = TEST_HIP_FAN_PD.replace("osc~ 300", "osc~ 700");
+        let bs = 64;
+        let (_, x) = split_lr(
+            &jit_render_blocks(&build_from_text(&ctx, "x", &fan), bs, 3),
+            bs,
+        );
+        let want = hvcc_hip_ref(300.0, &hvcc_lop_ref(2000.0, &x));
+        let (l, r) = split_lr(&jit_render_blocks(&m, bs, 3), bs);
+        for i in 0..l.len() {
+            assert_eq!(l[i].to_bits(), want[i].to_bits(), "L sample {}", i);
+            assert_eq!(r[i].to_bits(), want[i].to_bits(), "R sample {}", i);
+        }
+    }
+
+    /// C2 + minimal surface for hip~: ZERO fast-math flags; declarations only
+    /// llvm.fma/fabs (osc~) + llvm.minnum/maxnum; lop~-only modules carry no hip~
+    /// code (their IR is byte-identical to master — evidence §6) and test-osc.pd
+    /// carries neither.
+    #[test]
+    fn hip_has_no_fast_math() {
+        let ctx = Context::create();
+        let noarg = osc_hip_pd("");
+        for pd in [
+            TEST_HIP_STEP_PD,
+            TEST_HIP_OSC_PD,
+            TEST_HIP_SERIES_PD,
+            TEST_HIP_FAN_PD,
+            TEST_HIP_BANDPASS_PD,
+            noarg.as_str(),
+        ] {
+            let m = build_from_text(&ctx, "c2h", pd);
+            assert!(m.verify().is_ok(), "{:?}", m.verify().err());
+            let ir = m.print_to_string().to_string();
+            for flag in [
+                " fast ", "reassoc", "contract", "afn", "nnan", "ninf", "nsz", "arcp",
+            ] {
+                assert!(!ir.contains(flag), "C2 violation: `{}`:\n{}", flag, ir);
+            }
+            for decl in ir.lines().filter(|l| l.starts_with("declare")) {
+                assert!(
+                    decl.contains("@llvm.fma.f32")
+                        || decl.contains("@llvm.fabs.f32")
+                        || decl.contains("@llvm.minnum.f32")
+                        || decl.contains("@llvm.maxnum.f32"),
+                    "unexpected declaration: {}",
+                    decl
+                );
+            }
+        }
+        for pd in [
+            TEST_LOP_OSC_PD,
+            TEST_LOP_STEP_PD,
+            TEST_LOP_SERIES_PD,
+            TEST_LOP_FAN_PD,
+            TEST_OSC_PD,
+        ] {
+            let ir = build_from_text(&ctx, "l", pd).print_to_string().to_string();
+            assert!(!ir.contains("hip") && !ir.contains("_x1"), "{}", ir);
+        }
     }
 }
