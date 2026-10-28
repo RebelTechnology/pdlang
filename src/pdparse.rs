@@ -140,6 +140,12 @@ pub struct Patch {
     /// line. A node-creating record is NEVER "ignored"; it always becomes a
     /// node (object or placeholder). A silent ignore is not acceptable (C6).
     pub ignored_records: usize,
+    /// Cycle 40 (B34): every `#X obj` creation-arg token that Rust's `f64` parse
+    /// accepts but that is `inf` / `infinity` / `nan` TEXT (any case, signed):
+    /// (node index, arg position, token). hvcc's pd2hv cannot convert such text
+    /// to a float (`Cannot convert argument "None" into float.`), so
+    /// [`check_nonfinite_args`] refuses it where hvcc expects a float.
+    pub nonfinite_args: Vec<(usize, usize, String)>,
 }
 
 impl Patch {
@@ -147,6 +153,48 @@ impl Patch {
     pub fn node(&self, index: usize) -> Option<&Node> {
         self.nodes.iter().find(|n| n.index == index)
     }
+}
+
+/// `inf` / `infinity` / `nan` text (any case, optional sign) that `f64::from_str`
+/// accepts: a token with no decimal digit that still parses as a number.
+pub fn is_nonfinite_text(t: &str) -> bool {
+    t.parse::<f64>().is_ok() && !t.bytes().any(|b| b.is_ascii_digit())
+}
+
+/// The arg positions of a class that hvcc reads as STRINGS (names, labels,
+/// GUI send/receive fields), where `inf` / `nan` text is an ordinary symbol.
+fn string_arg(class: &str, pos: usize) -> bool {
+    match class {
+        "print" | "s" | "send" | "r" | "receive" | "s~" | "send~" | "r~" | "receive~"
+        | "throw~" | "catch~" | "table" | "array" | "tabread" | "tabwrite" | "tabread~"
+        | "tabread4~" | "tabwrite~" | "tabosc4~" | "tabplay~" | "declare" | "bng" | "tgl"
+        | "toggle" | "nbx" | "hsl" | "vsl" | "hslider" | "vslider" | "hradio" | "vradio"
+        | "hdl" | "vdl" | "cnv" | "knob" | "symbol" | "list" | "route" | "sel" | "select"
+        | "pack" | "unpack" | "makefilename" | "t" | "trigger" => true,
+        "delwrite~" | "delread~" | "delread4~" | "vd~" => pos == 0,
+        _ => false,
+    }
+}
+
+/// Cycle 40 (B34): refuse `inf` / `nan` creation-arg TEXT where hvcc expects a
+/// float (hvcc fails at generation; numeric overflow such as `1e39` stays a
+/// number and is accepted).
+pub fn check_nonfinite_args(patch: &Patch) -> Result<(), String> {
+    for (idx, pos, tok) in &patch.nonfinite_args {
+        let class = patch.node(*idx).map(|n| n.name.as_str()).unwrap_or("");
+        if string_arg(class, *pos) {
+            continue;
+        }
+        return Err(format!(
+            "`{}` (node {}) creation argument {} is the text `{}`: hvcc cannot convert inf / \
+             nan text into a float (refused at generation), so pdlang refuses it",
+            class,
+            idx,
+            pos + 1,
+            tok
+        ));
+    }
+    Ok(())
 }
 
 /// A parse failure. Carries the 1-based record number and a reason — we fail
@@ -271,6 +319,15 @@ pub fn parse_patch(text: &str) -> Result<Patch, ParseError> {
                             });
                         }
                         let name = toks.get(4).copied().unwrap_or("").to_string();
+                        if toks.len() > 5 {
+                            for (pos, t) in toks[5..].iter().enumerate() {
+                                if is_nonfinite_text(t) {
+                                    patch
+                                        .nonfinite_args
+                                        .push((node_index, pos, (*t).to_string()));
+                                }
+                            }
+                        }
                         let args = if toks.len() > 5 {
                             toks[5..]
                                 .iter()

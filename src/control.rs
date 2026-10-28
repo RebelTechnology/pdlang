@@ -166,11 +166,122 @@ fn is_signal_obj(n: &Node) -> bool {
 fn is_ctl_supported(n: &Node) -> bool {
     match n.kind {
         NodeKind::Placeholder => n.name == "msg",
-        NodeKind::Object => matches!(
-            n.name.as_str(),
-            "loadbang" | "t" | "trigger" | "del" | "delay" | "bng" | "print"
-        ),
+        NodeKind::Object => {
+            matches!(
+                n.name.as_str(),
+                "loadbang" | "t" | "trigger" | "del" | "delay" | "bng" | "print"
+            ) || binop_of(&n.name).is_some()
+        }
     }
+}
+
+/// Cycle 40: a patch made only of lowered control objects (and comments): no
+/// signal object, no `dac~`, nothing hvcc would compute audio for. Such a patch
+/// (hvcc's test-empty_patch, test-hanging_binop) renders silent stereo.
+pub fn is_control_only(patch: &Patch) -> bool {
+    patch.nodes.iter().all(|n| match n.kind {
+        NodeKind::Placeholder => n.name == "msg" || n.name == "text",
+        NodeKind::Object => is_ctl_supported(n),
+    })
+}
+
+/// Cycle 40: hvcc's control binops lowered on the static schedule
+/// (`HLangBinop.py` -> `__add`/`__add_k` ..., `ControlBinop.py`, `HvControlBinop.c`),
+/// and `div` (`libs/pd/div.pd` -> `@hv_obj __intdiv \$1`, the same `cBinop`
+/// machinery with `HV_BINOP_INT_DIV`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BinOp {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    IntDiv,
+}
+
+/// The binop of a class name, if lowered.
+pub fn binop_of(name: &str) -> Option<BinOp> {
+    Some(match name {
+        "+" => BinOp::Add,
+        "-" => BinOp::Sub,
+        "*" => BinOp::Mul,
+        "/" => BinOp::Div,
+        "div" => BinOp::IntDiv,
+        _ => return None,
+    })
+}
+
+/// The creation-arg default (`heavy.lang.json`: `+ - *` k = 0, `/` k = 1;
+/// `libs/pd/div.pd` `@hv_arg \$1 k float 1 false`).
+fn binop_default(op: BinOp) -> f32 {
+    match op {
+        BinOp::Add | BinOp::Sub | BinOp::Mul => 0.0,
+        BinOp::Div | BinOp::IntDiv => 1.0,
+    }
+}
+
+/// The cold-inlet initial value: `cBinop_init(&o, {float(k)}f)` /
+/// `cBinop_k_onMessage(..., {float(k)}f, ...)` (`ControlBinop.py`).
+pub fn binop_arg(n: &Node, op: BinOp) -> Result<f32, String> {
+    match n.args.as_slice() {
+        [] => Ok(binop_default(op)),
+        [Arg::Num(v)] => Ok(c_float_literal(*v)),
+        _ => Err(cerr(
+            n,
+            "a control binop needs no creation arg or one number (other args are not verified)",
+        )),
+    }
+}
+
+/// C's `(int) f` where it is defined (|f| < 2^31, not NaN); `None` = UB.
+fn c_int(f: f32) -> Option<i32> {
+    if f.is_nan() || !(-2147483648.0..2147483648.0).contains(&(f as f64)) {
+        None
+    } else {
+        Some(f as i32)
+    }
+}
+
+/// `cBinop_perform_op` (`HvControlBinop.c`), in f32, for the lowered ops:
+/// `f + k`, `f - k`, `f * k`, `(k != 0.0f) ? (f/k) : 0.0f`, and
+/// `ik = (int) k; (ik != 0) ? (float) (((int) f) / ik) : 0.0f`.
+/// `Err` where the C is undefined (an out-of-range float -> int, INT_MIN / -1)
+/// or the result is a NaN (its sign / payload is target-defined: x86 SSE makes
+/// a negative default NaN that glibc prints `-nan`, wasm a positive one).
+pub fn binop_eval(op: BinOp, f: f32, k: f32) -> Result<f32, String> {
+    let r = match op {
+        BinOp::Add => f + k,
+        BinOp::Sub => f - k,
+        BinOp::Mul => f * k,
+        BinOp::Div => {
+            if k != 0.0 {
+                f / k
+            } else {
+                0.0
+            }
+        }
+        BinOp::IntDiv => {
+            let ik = c_int(k).ok_or_else(|| {
+                format!("`(int) {}` (the div right operand) is undefined in C", k)
+            })?;
+            if ik == 0 {
+                0.0
+            } else {
+                let fi = c_int(f).ok_or_else(|| {
+                    format!("`(int) {}` (the div left operand) is undefined in C", f)
+                })?;
+                fi.checked_div(ik)
+                    .ok_or_else(|| format!("`{} / {}` overflows int in C", fi, ik))?
+                    as f32
+            }
+        }
+    };
+    if r.is_nan() {
+        return Err(format!(
+            "the control binop result {:?}({}, {}) is NaN: its sign / payload is target-defined",
+            op, f, k
+        ));
+    }
+    Ok(r)
 }
 
 /// A short reason for a control class outside the static schedule (section 5).
@@ -200,14 +311,12 @@ fn refused_reason(n: &Node) -> Option<&'static str> {
         "metro" | "pipe" | "timer" | "realtime" | "cputime" => {
             "a periodic / runtime-timed control object is outside the static loadbang schedule"
         }
-        "f" | "float" | "i" | "int" | "+" | "-" | "*" | "/" | "max" | "min" | "mod" | "div"
-        | "pow" | "sel" | "select" | "route" | "spigot" | "pack" | "unpack" | "random"
-        | "moses" | "change" | "swap" | "list" | "value" | "v" | "line" | "vline~" | "clip"
-        | "==" | "!=" | ">" | "<" | ">=" | "<=" | "&&" | "||" | "abs" | "sqrt" | "exp" | "log"
-        | "wrap" | "mtof" | "ftom" | "dbtorms" | "rmstodb" | "samplerate~" | "until"
-        | "makefilename" | "symbol" | "unpack~" => {
-            "value computation is not modelled by the static loadbang schedule"
-        }
+        "f" | "float" | "i" | "int" | "max" | "min" | "mod" | "pow" | "sel" | "select"
+        | "route" | "spigot" | "pack" | "unpack" | "random" | "moses" | "change" | "swap"
+        | "list" | "value" | "v" | "line" | "vline~" | "clip" | "==" | "!=" | ">" | "<" | ">="
+        | "<=" | "&&" | "||" | "abs" | "sqrt" | "exp" | "log" | "wrap" | "mtof" | "ftom"
+        | "dbtorms" | "rmstodb" | "samplerate~" | "until" | "makefilename" | "symbol"
+        | "unpack~" => "value computation is not modelled by the static loadbang schedule",
         _ => return None,
     })
 }
@@ -410,7 +519,17 @@ struct DelSt {
 
 struct Sim<'a> {
     patch: &'a Patch,
-    out: HashMap<(usize, usize), (usize, usize)>,
+    /// Every control receiver of (node, outlet), in `#X connect` FILE order —
+    /// hvcc's call order (cycle 40, docs/DESIGN-control-runtime.md section 6).
+    out: HashMap<(usize, usize), Vec<(usize, usize)>>,
+    /// Cycle 40: each control binop's stored right operand `k` (`cBinop_init`).
+    binop_k: HashMap<usize, f32>,
+    /// Cycle 40: binops with a connected right inlet (hvcc's stateful `__add`
+    /// form, `cBinop_onMessage`); the rest are the `__add_k` constant form
+    /// (`cBinop_k_onMessage`: a list's 2nd element is used, NOT stored).
+    binop_stateful: HashSet<usize>,
+    /// Messages delivered so far (a fan-out blow-up guard).
+    sends: usize,
     /// Cycle 39: message boxes whose every path reaches a `print` (symbols allowed).
     print_only: HashSet<usize>,
     phasor_mode: HashMap<usize, PhasorMode>,
@@ -420,6 +539,9 @@ struct Sim<'a> {
 }
 
 const MAX_DEPTH: usize = 256;
+/// Upper bound on compile-time message deliveries (cycle 40: fan-out can grow
+/// a trigger tree exponentially).
+pub const MAX_SENDS: usize = 100_000;
 /// Upper bound on scheduled `del` dispatches (the init-time order selection is
 /// unrolled, O(D^2)).
 pub const MAX_DISPATCHES: usize = 64;
@@ -440,10 +562,73 @@ impl<'a> Sim<'a> {
         ops: &mut Vec<CtlOp>,
         depth: usize,
     ) -> Result<(), String> {
-        if let Some(&(d, di)) = self.out.get(&(src, outlet)) {
+        // A fan-out calls its receivers one after another in connection order,
+        // each propagation running to completion first (depth-first).
+        let dsts = match self.out.get(&(src, outlet)) {
+            Some(v) => v.clone(),
+            None => return Ok(()),
+        };
+        for (d, di) in dsts {
             self.send(d, di, msg, cur, ops, depth + 1)?;
         }
         Ok(())
+    }
+
+    /// Cycle 40: `cBinop_onMessage` / `cBinop_k_onMessage` (HvControlBinop.c):
+    /// inlet 0, element 0 a float: (stateful) `if (msg_isFloat(m, 1)) o->k =
+    /// msg_getFloat(m, 1)` then output `op(m[0], o->k)`; (constant `_k` form)
+    /// output `op(m[0], msg_isFloat(m, 1) ? m[1] : k)`. Inlet 1, element 0 a
+    /// float: `o->k = m[0]`. Anything else (a bang, a symbol) is ignored — hvcc
+    /// does NOT re-output on a bang ("Heavy does not support sending bangs to
+    /// binop objects to return the previous output").
+    #[allow(clippy::too_many_arguments)]
+    fn binop(
+        &mut self,
+        n: &'a Node,
+        op: BinOp,
+        inlet: usize,
+        msg: &[MAtom],
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+        depth: usize,
+    ) -> Result<(), String> {
+        if cur.is_some() {
+            return Err(cerr(
+                n,
+                "a control binop reached from a scheduled del bang is not supported (only the \
+                 loadbang instant folds binops)",
+            ));
+        }
+        let node = n.index;
+        let k0 = binop_arg(n, op)?;
+        let k = *self.binop_k.entry(node).or_insert(k0);
+        let f0 = match msg.first() {
+            Some(MAtom::F(v)) => *v,
+            _ => return Ok(()), // msg_isFloat(m, 0) false: ignored
+        };
+        match inlet {
+            0 => {
+                let second = match msg.get(1) {
+                    Some(MAtom::F(v)) => Some(*v),
+                    _ => None,
+                };
+                let kk = if self.binop_stateful.contains(&node) {
+                    if let Some(v) = second {
+                        self.binop_k.insert(node, v);
+                    }
+                    self.binop_k[&node]
+                } else {
+                    second.unwrap_or(k)
+                };
+                let r = binop_eval(op, f0, kk).map_err(|e| cerr(n, &e))?;
+                self.emit(node, 0, &[MAtom::F(r)], cur, ops, depth)
+            }
+            1 => {
+                self.binop_k.insert(node, f0);
+                Ok(())
+            }
+            _ => Err(cerr(n, &format!("a control binop has no inlet {}", inlet))),
+        }
     }
 
     fn send(
@@ -461,6 +646,22 @@ impl<'a> Sim<'a> {
                 n,
                 "control message recursion (a message loop) is not supported",
             ));
+        }
+        self.sends += 1;
+        if self.sends > MAX_SENDS {
+            return Err(cerr(
+                n,
+                &format!(
+                    "more than {} control messages at compile time (a fan-out blow-up) is not \
+                     supported",
+                    MAX_SENDS
+                ),
+            ));
+        }
+        if n.kind == NodeKind::Object {
+            if let Some(op) = binop_of(&n.name) {
+                return self.binop(n, op, inlet, msg, cur, ops, depth);
+            }
         }
         if n.kind == NodeKind::Placeholder && n.name == "msg" {
             let body = parse_msg_body_opts(n, self.print_only.contains(&node))?;
@@ -670,12 +871,16 @@ impl<'a> Sim<'a> {
 /// symbol atom may travel. Least fixpoint, so a message loop is never included.
 fn print_only_nodes(
     patch: &Patch,
-    out: &HashMap<(usize, usize), (usize, usize)>,
+    out: &HashMap<(usize, usize), Vec<(usize, usize)>>,
 ) -> HashSet<usize> {
+    // Cycle 40: a control binop is a symbol sink too (`msg_isFloat(m, 0)` false:
+    // the message is dropped on either inlet), and it only ever outputs floats.
     let mut good: HashSet<usize> = patch
         .nodes
         .iter()
-        .filter(|n| n.kind == NodeKind::Object && n.name == "print")
+        .filter(|n| {
+            n.kind == NodeKind::Object && (n.name == "print" || binop_of(&n.name).is_some())
+        })
         .map(|n| n.index)
         .collect();
     loop {
@@ -689,7 +894,7 @@ fn print_only_nodes(
             let dsts: Vec<usize> = out
                 .iter()
                 .filter(|((s, _), _)| *s == n.index)
-                .map(|(_, (d, _))| *d)
+                .flat_map(|(_, v)| v.iter().map(|(d, _)| *d))
                 .collect();
             // A non-signal edge out of this node that `out` does not hold (an
             // input-less bng never is a dst; signal edges are refused) cannot
@@ -730,7 +935,7 @@ impl ControlPlan {
             }
         }
         // Edge classification + section-5 checks.
-        let mut out: HashMap<(usize, usize), (usize, usize)> = HashMap::new();
+        let mut out: HashMap<(usize, usize), Vec<(usize, usize)>> = HashMap::new();
         let mut phasor_mode: HashMap<usize, PhasorMode> = HashMap::new();
         for e in &patch.edges {
             let s = node(e.src_node)?;
@@ -795,18 +1000,14 @@ impl ControlPlan {
                     "a loadbang / bng with an input (runtime input) is not supported",
                 ));
             }
-            if out
-                .insert((e.src_node, e.src_outlet), (e.dst_node, e.dst_inlet))
-                .is_some()
-            {
-                return Err(cerr(
-                    s,
-                    &format!(
-                        "control fan-out from outlet {}: hvcc's order for it is not verified",
-                        e.src_outlet
-                    ),
-                ));
-            }
+            // Cycle 40: control fan-out in hvcc's order = `#X connect` file order
+            // (pd2hv `PdGraph` appends each connection; hv2ir
+            // `HeavyLangObject.add_connection` appends and `replace_connection`
+            // keeps the outlet order through every reduction; ir2c emits one call
+            // per outlet connection in that order — DESIGN-control-runtime sec. 6).
+            out.entry((e.src_node, e.src_outlet))
+                .or_default()
+                .push((e.dst_node, e.dst_inlet));
         }
         // phasor~ modes; message edges into a signal-rate phasor~'s inlet 0.
         for e in &patch.edges {
@@ -860,6 +1061,9 @@ impl ControlPlan {
                 "del" | "delay" => {
                     del_arg_ms(n)?;
                 }
+                nm if binop_of(nm).is_some() => {
+                    binop_arg(n, binop_of(nm).expect("binop"))?;
+                }
                 _ => {}
             }
         }
@@ -872,9 +1076,30 @@ impl ControlPlan {
                 print_label(n)?;
             }
         }
+        // hvcc's `HLangBinop.reduce`: `has_inlet_connection_format("cc")` (a
+        // control connection on BOTH inlets) -> the stateful `__add`; `"c_"` ->
+        // the constant `__add_k`. `div` is `libs/pd/div.pd`, whose `__intdiv` is
+        // always the stateful form (its two abstraction inlets are wired).
+        let binop_stateful: HashSet<usize> = patch
+            .nodes
+            .iter()
+            .filter(|n| n.kind == NodeKind::Object)
+            .filter_map(|n| binop_of(&n.name).map(|op| (n, op)))
+            .filter(|(n, op)| {
+                *op == BinOp::IntDiv
+                    || patch
+                        .edges
+                        .iter()
+                        .any(|e| e.dst_node == n.index && e.dst_inlet == 1)
+            })
+            .map(|(n, _)| n.index)
+            .collect();
         let mut sim = Sim {
             patch,
             out,
+            binop_k: HashMap::new(),
+            binop_stateful,
+            sends: 0,
             print_only,
             phasor_mode: phasor_mode.clone(),
             dels: HashMap::new(),
@@ -1218,9 +1443,17 @@ mod tests {
         // symbol other than stop
         let e = err("#X msg 50 50 set 3;\n#X connect 0 0 3 0;\n#X connect 3 0 1 0;\n");
         assert!(e.contains("symbols other than `stop`"), "{}", e);
-        // control fan-out
-        let e = err("#X msg 50 50 1;\n#X connect 0 0 3 0;\n#X connect 0 0 1 0;\n");
-        assert!(e.contains("fan-out"), "{}", e);
+        // control fan-out (cycle 40: lowered in file order; a binop reached
+        // from a del dispatch keeps a refusal)
+        let e = err(
+            "#X obj 50 50 del 5;\n#X obj 50 80 + 1;\n#X connect 0 0 3 0;\n\
+                     #X connect 3 0 4 0;\n#X connect 3 0 1 0;\n",
+        );
+        assert!(
+            e.contains("binop reached from a scheduled del bang"),
+            "{}",
+            e
+        );
         // > 1 loadbang
         let e = err("#X obj 50 50 loadbang;\n");
         assert!(e.contains("more than one loadbang"), "{}", e);
@@ -1433,5 +1666,157 @@ mod tests {
                 atoms: vec![MAtom::Sym("hello".into())]
             }]
         );
+    }
+
+    // ---- cycle 40 (w1-ctlbinop) ------------------------------------------
+
+    #[test]
+    fn binop_eval_matches_hvcc_c() {
+        use BinOp::*;
+        assert_eq!(binop_eval(Add, 5.0, 7.0).unwrap(), 12.0);
+        assert_eq!(binop_eval(Sub, 5.0, 7.0).unwrap(), -2.0);
+        assert_eq!(binop_eval(Mul, 5.0, 7.0).unwrap(), 35.0);
+        assert_eq!(binop_eval(Div, 5.0, 7.0).unwrap(), 5.0f32 / 7.0f32);
+        assert_eq!(binop_eval(Div, 5.0, 0.0).unwrap(), 0.0); // (k!=0)?f/k:0
+        assert_eq!(binop_eval(IntDiv, 13.0, 4.0).unwrap(), 3.0); // (int)13/(int)4
+        assert_eq!(binop_eval(IntDiv, 13.0, 0.0).unwrap(), 0.0); // ik==0 -> 0
+                                                                 // NaN result is refused (sign/payload target-defined)
+        assert!(binop_eval(Mul, f32::INFINITY, 0.0).is_err());
+        // out-of-range float -> int is UB -> refused
+        assert!(binop_eval(IntDiv, 3e9, 2.0).is_err());
+    }
+
+    /// Fan-out from one outlet fires its receivers in `#X connect` FILE order
+    /// (hvcc's order). loadbang -> msg3 (file-first) then two prints on msg 2's
+    /// own fan-out (Y before X before the plain one).
+    #[test]
+    fn fanout_is_connect_file_order() {
+        let pd = "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X msg 0 0 3;\n#X msg 0 0 1;\n\
+            #X msg 0 0 2;\n#X obj 0 0 print;\n#X obj 0 0 print X;\n#X obj 0 0 print Y;\n\
+            #X connect 0 0 3 0;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X connect 1 0 4 0;\n\
+            #X connect 2 0 4 0;\n#X connect 3 0 6 0;\n#X connect 3 0 5 0;\n#X connect 3 0 4 0;\n";
+        let p = plan(pd).unwrap().unwrap();
+        let labels: Vec<(String, f32)> = p
+            .root_ops
+            .iter()
+            .map(|o| match o {
+                CtlOp::Print { label, atoms } => match atoms[..] {
+                    [MAtom::F(v)] => (label.clone(), v),
+                    _ => panic!("float atom"),
+                },
+                _ => panic!("print"),
+            })
+            .collect();
+        // loadbang outlet fans out in file order 3,1,2; the receiver of a msg
+        // box is its own fan-out — but each msg box forwards to its targets, so
+        // msg 3's and msg 2's prints interleave as hvcc emits them. Verified
+        // line-exact against hvcc in ctlvec-pdlang (f1_fanout_msgs).
+        assert_eq!(
+            labels,
+            vec![
+                ("Y".into(), 2.0),
+                ("X".into(), 2.0),
+                ("print".into(), 2.0),
+                ("print".into(), 3.0),
+                ("print".into(), 1.0),
+            ]
+        );
+    }
+
+    /// A list `a b` into a stateful binop's left inlet: right := b, then output
+    /// op(a, b) (cBinop_onMessage: `if (msg_isFloat(m,1)) o->k = msg_getFloat(m,1)`).
+    #[test]
+    fn binop_list_split_and_cold_store() {
+        // stateful + : right inlet connected. msg `5 7` -> + -> 12; then a lone
+        // `2` into the left inlet reuses the stored 7 -> 9.
+        let pd = "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 t b b;\n\
+            #X msg 0 0 5 7;\n#X msg 0 0 2;\n#X obj 0 0 + 0;\n#X obj 0 0 print;\n\
+            #X msg 0 0 1;\n#X connect 0 0 1 0;\n#X connect 1 1 2 0;\n#X connect 1 0 3 0;\n\
+            #X connect 2 0 4 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 6 0 4 1;\n";
+        // node 6 (an unfired msg `1`) wires the right inlet, so + is the stateful
+        // form; its own box never fires (no loadbang edge).
+        let p = plan(pd).unwrap().unwrap();
+        let vals: Vec<f32> = p
+            .root_ops
+            .iter()
+            .map(|o| match o {
+                CtlOp::Print { atoms, .. } => match atoms[..] {
+                    [MAtom::F(v)] => v,
+                    _ => panic!(),
+                },
+                _ => panic!(),
+            })
+            .collect();
+        assert_eq!(vals, vec![12.0, 9.0]);
+    }
+
+    /// The constant `_k` form (right inlet NOT connected): a list `5 7` uses 7
+    /// as the operand but does NOT store it; a later lone float reuses the
+    /// creation arg. `+ 4` with `5 7` -> 12, then `2` -> 6.
+    #[test]
+    fn binop_k_form_does_not_store_list() {
+        let pd = "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 t b b;\n\
+            #X msg 0 0 5 7;\n#X msg 0 0 2;\n#X obj 0 0 + 4;\n#X obj 0 0 print;\n\
+            #X connect 0 0 1 0;\n#X connect 1 1 2 0;\n#X connect 1 0 3 0;\n#X connect 2 0 4 0;\n\
+            #X connect 3 0 4 0;\n#X connect 4 0 5 0;\n";
+        let p = plan(pd).unwrap().unwrap();
+        let vals: Vec<f32> = p
+            .root_ops
+            .iter()
+            .map(|o| match o {
+                CtlOp::Print { atoms, .. } => match atoms[..] {
+                    [MAtom::F(v)] => v,
+                    _ => panic!(),
+                },
+                _ => panic!(),
+            })
+            .collect();
+        assert_eq!(vals, vec![12.0, 6.0]);
+    }
+
+    #[test]
+    fn b34_nonfinite_arg_refused_and_overflow_ok() {
+        use crate::pdparse::{check_nonfinite_args, is_nonfinite_text, parse_patch};
+        assert!(
+            is_nonfinite_text("inf") && is_nonfinite_text("-NaN") && is_nonfinite_text("Infinity")
+        );
+        assert!(!is_nonfinite_text("1e39") && !is_nonfinite_text("info"));
+        let p = parse_patch(
+            "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ inf;\n#X obj 0 0 dac~;\n\
+             #X connect 0 0 1 0;\n",
+        )
+        .unwrap();
+        let e = check_nonfinite_args(&p).unwrap_err();
+        assert!(e.contains("sig~") && e.contains("inf"), "{}", e);
+        // overflow stays a number (accepted)
+        let p = parse_patch(
+            "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ 1e39;\n#X obj 0 0 dac~;\n\
+             #X connect 0 0 1 0;\n",
+        )
+        .unwrap();
+        assert!(check_nonfinite_args(&p).is_ok());
+        // a label arg (print) is a string, not refused
+        let p = parse_patch(
+            "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 print nan;\n\
+             #X connect 0 0 1 0;\n",
+        )
+        .unwrap();
+        assert!(check_nonfinite_args(&p).is_ok());
+    }
+
+    #[test]
+    fn empty_and_hanging_binop_are_control_only() {
+        use crate::control::is_control_only;
+        use crate::pdparse::parse_patch;
+        let empty = parse_patch("#N canvas 0 0 1 1 10;\n").unwrap();
+        assert!(is_control_only(&empty));
+        // test-hanging_binop: loadbang -> t a a a -> unconnected `+` objects
+        let p = parse_patch(
+            "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 print;\n#X obj 0 0 +;\n\
+             #X obj 0 0 +;\n#X msg 0 0 1;\n#X obj 0 0 t a a a;\n#X connect 0 0 4 0;\n\
+             #X connect 2 0 1 0;\n#X connect 3 0 1 0;\n#X connect 4 0 5 0;\n#X connect 5 0 2 1;\n",
+        )
+        .unwrap();
+        assert!(is_control_only(&p));
     }
 }

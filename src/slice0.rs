@@ -4342,6 +4342,8 @@ fn build_graph_module<'ctx>(
     // Resolve the two dac~ inlets to signal trees, interning oscillators in
     // first-encounter order (L inlet first, then R) so phase-slot allocation
     // order matches the hand-built osc~/dac~ builder for test-osc.pd.
+    // Cycle 40 (B34): `inf` / `nan` creation-arg text is refused first.
+    crate::pdparse::check_nonfinite_args(patch)?;
     let dac = patch.nodes.iter().find(|n| n.name == "dac~");
     // Cycle 39: a patch with a `print` op may have no dac~ (hvcc's control tests:
     // test-print.pd); it renders silent stereo. Every other dac~-less patch keeps
@@ -4355,8 +4357,11 @@ fn build_graph_module<'ctx>(
         // A dac~-less patch that contains a `print` object reports its control
         // diagnostic (the reason it cannot print); any other keeps the old text.
         let has_print_obj = patch.nodes.iter().any(|n| n.name == "print");
+        // Cycle 40: a dac~-less patch made ONLY of lowered control objects
+        // (hvcc's test-empty_patch / test-hanging_binop: no dac~, no print op)
+        // renders silent stereo too (docs/STATE-ABI.md).
         match ControlPlan::build(patch) {
-            Ok(ref p) if plan_prints(p) => {}
+            Ok(ref p) if plan_prints(p) || crate::control::is_control_only(patch) => {}
             Err(e) if has_print_obj => return Err(e),
             _ => return Err("patch has no dac~ node".to_string()),
         }
@@ -4420,7 +4425,7 @@ fn build_graph_module<'ctx>(
     } else {
         None
     };
-    if sig_l.is_none() && sig_r.is_none() && !has_print {
+    if dac.is_some() && sig_l.is_none() && sig_r.is_none() && !has_print {
         return Err(format!("dac~ (node {}) has no connected inlet", dac_index));
     }
     // The input of every interned one-sample var's s~ (resolved AFTER the dac~
@@ -13867,9 +13872,10 @@ mod tests {
         let metro = CTL_TEST_LINE.replace("del 500", "metro 500");
         let e = lower(&metro).unwrap_err();
         assert!(e.contains("metro") && e.contains("periodic"), "{}", e);
+        // Cycle 40: control fan-out is lowered (hvcc's #X connect order), so this
+        // shape (t outlet 0 -> msg AND line~) now compiles.
         let fanout = format!("{}#X connect 5 0 1 0;\n", CTL_TEST_LINE);
-        let e = lower(&fanout).unwrap_err();
-        assert!(e.contains("fan-out"), "{}", e);
+        assert!(lower(&fanout).is_ok());
         let sym = CTL_TEST_LINE.replace("#X msg 147 95 1;", "#X msg 147 95 set 1;");
         let e = lower(&sym).unwrap_err();
         assert!(e.contains("symbols other than `stop`"), "{}", e);
