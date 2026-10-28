@@ -4,39 +4,44 @@
 > change** as we learn. Revised by the judge each cycle. Version it in the
 > heading.
 
-**Plan version:** 40 (judge, post-cycle-38)
-**Current phase:** **Phase 3 — breadth.** Cycle 38 ACCEPTED (master `b05a1fb` = merge of `cycle38/integration` `86ddc05`; master had not moved,
-no reconcile, no judge fix): `throw~`/`catch~` (hvcc's `thrwctch_sig_` bus; ≥ 2 throws = hvcc's `__add~f` cascade `r0 + ((r1 + r2) + r3)..`, per-throw
-file-order delay), `samphold~`, `mtof~`, `dbtopow~`, `dbtorms~` lowered render + ctx on three targets; `ftom~`/`powtodb~`/`rmstodb~` refused (`__log2~f`,
-B33). **41 signal objects + 4 control objects (static subset; message targets `line~`, `phasor~`, `sig~`, `osc~`); 12 verbatim `tests/pd/signal`
-patches, all gated.** NEW non-gating `ci/run.sh ctlvec`: hvcc's own 108 `tests/pd/control` calls replayed against their golden traces (hvcc MATCH 98,
-DIFF 1 = SIMD timestamp, run-error 2 = SIMD crashes, B32); pdlang passes 0 control vectors — no `print` yet (`docs/DESIGN-control-runtime.md`).
-Gate: corpus 190 rows (gated leg 168 s at `--jobs 8`, B20), `sweep-err` 58 rows, `sweep-neg` 14 expected fails, `model` tier, `inexact=N` report (0).
+**Plan version:** 41 (judge, post-cycle-39)
+**Current phase:** **Phase 3 — breadth.** Cycle 39 ACCEPTED (master `5ae2ecd` = merge of `cycle39/integration` `5f5f7f6`; master had not moved,
+no reconcile, no judge fix): the FIRST control OUTPUT — hvcc's `print` as a `pdlang_host_print(ctx, label, ts_samples, atoms, n)` IMPORT called from
+`pdlang_init` in hvcc's loadbang dispatch order, declared only in modules that contain a print (print-free patches byte-identical), compile-time
+bang / f32 / symbol atoms (symbols only on paths that reach a print), bare `t`, `t a`, the `, f N` width suffix. **pdlang passes 4 of hvcc's
+`tests/pd/control` vectors** (test_width, test_print, test_trigger, test_naked_dollar), line-exact vs golden AND hvcc `HV_SIMD_NONE`, native + wasm,
+ARM link — gated in `full` as `ctlvec-pdlang`. `harness/sweep.py`: B30 (non-finite renders scored exactly) and B31 (dead hvcc chains: fma bound
+`live <= pdlang <= all`). B29 characterised (numeric overflow bit-exact; `inf`/`nan` TEXT accepted by pdlang but refused by hvcc → B34).
+**41 signal objects + 5 control objects (static subset: loadbang, msg, t, del, print); 12 verbatim `tests/pd/signal` patches + 4 verbatim
+`tests/pd/control` vectors, all gated.** Gate: corpus 194 rows (gated leg 174 s at `--jobs 8`, B20), `sweep-err` 62, `sweep-neg` 14,
+`ctlvec-pdlang` 7 + 1 negative, `model` tier, non-gating `inexact=N` / `nonfinite=N` reports (both 0).
 The native Pd patch parser (`src/src/pdparse.rs`) drives ONE graph-walking lowering pass (`slice0::build_graph_module`) with TWO state ABIs:
-the whole-render `pdlang_render` (the oracle path) and the host-owned `pdlang_ctx_size` / `pdlang_init` / `pdlang_process` (`docs/STATE-ABI.md`).
+the whole-render `pdlang_render` (the oracle path) and the host-owned `pdlang_ctx_size` / `pdlang_init` / `pdlang_process` (`docs/STATE-ABI.md`),
+plus the optional `pdlang_host_print` import.
 **Toolchain:** pinned container `ci/Dockerfile`, image `pdlang-ci:c30` = `sha256:de3392f0…cfb1` (LLVM 23.1.4 + `inkwell =0.11.0` `llvm23-1`, Rust
 1.99.1, wasi-sdk 34.0, wasmtime 50.0.0, ARM GNU 15.2.1-1.1, gcc 13.3.0, Python 3.12.3 hvcc venv, emcc 6.0.13). `ci/run.sh` re-execs itself through
 `ci/container.sh`.
 **Oracles (C1, per target):** native = hvcc C built by gcc 13.3; wasm = hvcc C built by emcc 6.0.13 under wasmtime 50 (D54); ARM = emit +
 hard-float link only (D16). Control vectors: hvcc's golden trace + hvcc `HV_SIMD_NONE` stdout, line-exact (text, not SNR — DESIGN-control-runtime §1.2).
-**Judge cycle 38 re-proof (`harness/evidence/judge-probes-cycle38/RESULTS.md`):** `ci/run.sh full` EXIT 0 on `86ddc05` (181 tests, refs IDENTICAL,
-gated quick sweep 190/190 `inexact=0` in 168 s, sweep-err 58/58); 5 FRESH probes k1–k5 (catch~ before its throws on two buses + a catch→throw chain +
-3.3e6 cancellation; feedback catch~ with external throws; samphold~ on lop~(noise~) / negative-freq phasor~ / x == ctl; mtof~/dbtorms~/dbtopow~
-across their clamps; mtof~ → throw~ → catch~ → samphold~) × 4 geometries, ctx partitioned → 20/20 bit-exact (k4 @ 48000/480/100 is byte-identical to
-every hvcc build incl. 10 421 `+inf` samples but `sweep.py` scores it −inf → B30); `--compare-bin` vs `0890c8e` identical on 7 corpora; `sweep-neg`,
-`model`, `ctlvec` EXIT 0 (ctlvec table identical to w2's).
-**Bench:** test-osc 1.1497 ns/sample (ratio 0.2286) — no emit change on the bench path.
-**Next: cycle 39 (K=2, D77):** `w1-print` (the FIRST runtime-control output: hvcc's `print` as a `pdlang_host_print` import called from the static
-schedule, compile-time symbol/bang/float atoms, bare `t` / `t a`; the 4 simplest verbatim control vectors test_width / test_print / test_trigger /
-test_naked_dollar line-exact vs golden + hvcc NONE on native and wasm; a `--pdlang` leg in `harness/control_vectors.py`; owns `src/`, the corpora,
-the control runner and `ci/`) ‖ `w2-sweepfix` (`harness/sweep.py` only: B30 non-finite scoring, B31 dead-send fma-count rule, B29 out-of-range /
-non-finite creation-arg characterisation — findings only).
-Phase 2 stays CHARACTERIZED; IR opt / fast-math = Phase 4; DevX suite (incl. the operator's clang-style CLI/diagnostics rule) = Phase 4 (D57);
+**Judge cycle 39 re-proof (`harness/evidence/judge-probes-cycle39/RESULTS.md`):** `ci/run.sh full` EXIT 0 on `5f5f7f6` (187 tests, refs IDENTICAL,
+gated quick sweep 194/194 `inexact=0 nonfinite=0` in 174 s, sweep-err 62/62, ctlvec-pdlang PASS); FRESH control probes j1 (f32 `%g` lists, nested
+`t`, `bang` box, label `j-1_x`) and j2 (`t f b f`, `t a b` with a symbol list, two labels, fan-in) MATCH all 7 columns (goldens hand-written first,
+hvcc agreed); j3 (control fan-out) and j4 (`,` message) honestly refused; k4 (10 421 `+inf`) + NEW NaN probe m1 × 4 geometries 8/8 ok under B30;
+`--compare-bin` vs `ee50b6a` 2028/2028 + 7 corpora identical; `sweep-neg`, `model`, `bench` EXIT 0.
+**Bench:** test-osc 1.1505 ns/sample (ratio 0.2251) — no emit change on the bench path.
+**Next: cycle 40 (K=2, D79):** `w1-ctlbinop` (control fan-out order + control binops `+ - * /` (hot/cold inlets, right-inlet lists) folded in the
+static schedule — test_add / test_subtract / test_multiply / test_divide (+ test_div if `div` is the same machinery) + test_empty_patch /
+test_hanging_binop; B34 (refuse `inf`/`nan` arg text); gates the judge's k4 + m1 rows and j1/j2 control probes; owns `src/`, the corpora, the
+control runner and `ci/`) ‖ `w2-shimlog2` (B36: a `pdlang_host_print` hook in the four signal shims so print + signal patches render in the sweep;
+B33: read + quote hvcc's `__log2~f`, a lowering recipe in a NEW `docs/DESIGN-log2.md` — no `src/` change).
+Phase 2 stays CHARACTERIZED; IR opt / fast-math = Phase 4; DevX suite (incl. the operator's clang-style CLI/diagnostics rule, B35) = Phase 4 (D57);
 `expr` family Phase 5 (D26).
-Open risks **R15** (target-libm transcendentals), **R19** (scratch isolation), **R26** (control layer — static subset LOWERED cycles 35–36; `print`
-is cycle 39's lowering, runtime queue / value objects later (B19)).
+Open risks **R15** (target-libm transcendentals), **R19** (scratch isolation), **R26** (control layer — static subset + `print` LOWERED cycles
+35–39; control fan-out + binops are cycle 40; runtime queue / host input / `metro` later (B19)).
 APPROVALS queue EMPTY. No open operator request.
-**Last updated:** 2026-10-28 (cycle 38 judge ruling, Plan v40)
+**Last updated:** 2026-10-28 (cycle 39 judge ruling, Plan v41)
+
+*(Cycle-38 header summary (Plan v40) is in PROGRESS.md "Cycle 38 - JUDGE ruling" / PROGRESS-ARCHIVE.md; superseded here.)*
 
 *(Cycle-37 header summary (Plan v39) is in PROGRESS.md "Cycle 37 - JUDGE ruling" / PROGRESS-ARCHIVE.md; superseded here.)*
 *(Cycle-36 header summary (Plan v38) is in PROGRESS.md "Cycle 36 - JUDGE ruling" / PROGRESS-ARCHIVE.md; superseded here.)*
@@ -1071,6 +1076,31 @@ Ship the runtime as **bitcode**, LTO it with the patch. Gate everything on an
 
 ## Current focus (what the next cycle's tasks serve)
 
+**Control fan-out + control binops (G1 control half) and the print/log2 enablers — cycle 40 (D79), K=2 parallel: w1-ctlbinop ‖ w2-shimlog2.**
+- **w1-ctlbinop (G1: the next `tests/pd/control` vectors, DESIGN-control-runtime §4 targets 5 + 9).** Op for op from hvcc (`ControlBinop.py` /
+  `HvControlBinop.c`, `HLangBinop`, the message-connection order hv2ir emits for an outlet with several receivers — read the generated C): (a) control
+  FAN-OUT from one outlet to several inlets in hvcc's exact order (today a hard error, judge j3) — lift only if the order is read from hvcc's C and
+  proven on probes whose traces discriminate the order; (b) control binops `+ - * /` (left hot / right cold, a list into the left inlet splitting to
+  both, symbol input behaviour as hvcc, division by zero as hvcc, f32 arithmetic) folded into the static loadbang schedule; (c) test_empty_patch /
+  test_hanging_binop (an empty trace; a patch with no `dac~` and no `print` renders silent stereo or is refused — whichever hvcc's framework implies,
+  stated). Targets: test_add, test_subtract, test_multiply, test_divide (+ test_div iff `div` is the same machinery), test_empty_patch,
+  test_hanging_binop. (d) B34: refuse `inf`/`nan` creation-arg TEXT (new diagnostic, `expect=error` rows; numeric overflow stays accepted).
+  (e) gate the judge's cycle-39 probes: k4 + m1 into `harness/corpus.txt`, j1 + j2 into `ctlvec-pdlang`. w1 owns `src/`, the 3 corpora, the control
+  runner + its self-tests, `ci/run.sh` + `ci/README.md`, `docs/STATE-ABI.md`, `docs/DESIGN-control-runtime.md`.
+- **w2-shimlog2 (G5 + G1 enablers, NO `src/`).** (a) B36: `pdlang_host_print` defined in the four signal shims (render + ctx, native + wasm) so a
+  print + signal patch links and its AUDIO is swept; every committed ref (incl. the not-gated linked `.o`/`.wasm`) and every row byte-identical;
+  print + signal probes swept in w2's evidence corpus at 4 geometries. (b) B33: read and quote hvcc's `__log2~f` (every SIMD flavour + the scalar
+  path the oracle builds use), state exactly what the lowering must emit for `ftom~` / `powtodb~` / `rmstodb~`, in a NEW `docs/DESIGN-log2.md`
+  (+ a measured libm-vs-approximation finding if it calls libm, R15).
+
+**Do NOT this cycle:** a runtime message queue / host message input, `metro` / periodic schedules, `del`-dispatched prints, comparison / unop /
+value objects (`f`, `i`, `sel`, `route`, `pack`), `s`/`r` control buses, tables, `env~`, `adc~`, > 2 output channels (B28), lowering `__log2~f`
+(B33 is characterisation only), IR opt / fast-math (B22), public CLI changes (D57, B35).
+
+---
+
+*(Cycle-39 focus below — DONE + ACCEPTED: `print` + 4 control vectors; sweep.py B30/B31; B29 characterised.)*
+
 **The first control OUTPUT (`print`) + harness exactness — cycle 39 (D77), K=2 parallel: w1-print ‖ w2-sweepfix.**
 - **w1-print (G1 control half: pdlang's first `tests/pd/control` vectors).** DESIGN-control-runtime §4's smallest step, op for op from hvcc
   (`HLangPrint.py`, `ControlPrint.py`, `HvControlPrint.c`, `HvMessage.c` `msg_toString`, the test template): `CtlOp::Print { label, atoms }` in the
@@ -1857,7 +1887,7 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   runtime-sized table nor timers fit today. Mitigation: cycle 31 `w2-delay-model` models it first (no code), the judge then picks the
   smallest machinery (static schedule if the timers are periodic and data-independent) and the ABI change (additive only).
 
-- **R26** *(OPEN — cycle 39 (D77): FIRST runtime-control output — `w1-print` lowers `print` as a host import from the static schedule and gates the 4 simplest `tests/pd/control` vectors (native + wasm, line-exact vs golden + hvcc NONE). Cycle 38 (D76): oracle built — hvcc MATCH 98 of 108 calls; class S (loadbang-only, all prints at t 0) = 50 (75 with GUI as message objects); DESIGN-control-runtime: S needs no queue. Cycle 38 (D75): runtime control is next — `w2-ctlvec` builds the `tests/pd/control` vector oracle and designs `print` + runtime messages (model only). Cycle 36 (D72): `sig~` / `osc~` message targets added to the static schedule; the verbatim control tests are GATED rows (mono layout). Static subset LOWERED cycle 35 (D70): loadbang/msg/t/del → `line~` + `phasor~` inlets, verbatim test-line / test-phasor-signal / test-phasor-control bit-exact (judge, 2 new geometries) + judge q1–q4 × 4 geometries; remains open for runtime messages, `metro`, value objects, host input (B19) and for gating the verbatim rows (cycle 36). Previously: DE-RISKED cycle 33 — `harness/control_model.py` reproduces verbatim test-line / test-phasor-signal / test-phasor-control (worker 4 geometries; judge 3 geometries incl. 96000/64 + 2 fresh probes, 0 differing vs native AND emcc); loadbang-only {msg, t, del, line~, phasor~} graphs are a static sr-dependent event list (DESIGN-control §3). Lowering cycle 35 (D67).)* *(cycle 32 — G1 breadth)* **The remaining hvcc verbatim signal tests need a control/message layer.** Of the 16 `tests/pd/signal`
+- **R26** *(OPEN — cycle 40 (D79): control fan-out order + control binops `+ - * /` (`w1-ctlbinop`). Cycle 39 (D78): `print` LOWERED as a host import; 4 verbatim `tests/pd/control` vectors line-exact native + wasm, gated (`ctlvec-pdlang`); judge j1/j2 MATCH. Cycle 39 (D77): FIRST runtime-control output — `w1-print` lowers `print` as a host import from the static schedule and gates the 4 simplest `tests/pd/control` vectors (native + wasm, line-exact vs golden + hvcc NONE). Cycle 38 (D76): oracle built — hvcc MATCH 98 of 108 calls; class S (loadbang-only, all prints at t 0) = 50 (75 with GUI as message objects); DESIGN-control-runtime: S needs no queue. Cycle 38 (D75): runtime control is next — `w2-ctlvec` builds the `tests/pd/control` vector oracle and designs `print` + runtime messages (model only). Cycle 36 (D72): `sig~` / `osc~` message targets added to the static schedule; the verbatim control tests are GATED rows (mono layout). Static subset LOWERED cycle 35 (D70): loadbang/msg/t/del → `line~` + `phasor~` inlets, verbatim test-line / test-phasor-signal / test-phasor-control bit-exact (judge, 2 new geometries) + judge q1–q4 × 4 geometries; remains open for runtime messages, `metro`, value objects, host input (B19) and for gating the verbatim rows (cycle 36). Previously: DE-RISKED cycle 33 — `harness/control_model.py` reproduces verbatim test-line / test-phasor-signal / test-phasor-control (worker 4 geometries; judge 3 geometries incl. 96000/64 + 2 fresh probes, 0 differing vs native AND emcc); loadbang-only {msg, t, del, line~, phasor~} graphs are a static sr-dependent event list (DESIGN-control §3). Lowering cycle 35 (D67).)* *(cycle 32 — G1 breadth)* **The remaining hvcc verbatim signal tests need a control/message layer.** Of the 16 `tests/pd/signal`
   files, 8 pass; the others use `loadbang`/`msg`/`t`/`del` driving `line~` (test-line, test-phasor-signal, test-phasor-control), `env~`→`print`
   (control OUT), `table`/`tabwrite~` (tables), or `vd~` on a bare `table` (test-vd). pdlang has no message path at all. Mitigation: cycle 33
   `w3-ctlmodel` models hvcc's control layer sample-exactly on two verbatim patches before any `src/` work (the cycle-31 delay-model recipe), and
@@ -2796,3 +2826,18 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   exposed (B30 non-finite identical renders, B31 dead-chain fma rule) plus the B29 characterisation that B30 unblocks — disjoint files (w2 owns only
   `harness/sweep.py`, `harness/test_sweep.py`, its evidence + fragment), and w1 needs no sweep change (its print patches are judged by the control
   runner, not by SNR). k4 is gated next cycle, after B30 merges.
+- D78 (cycle 39, judge): **cycle 39 ACCEPTED (merged master `5ae2ecd`; master had not moved since `ee50b6a`, so no reconcile; no judge fix).**
+  w1: `print` as the `pdlang_host_print` import from `pdlang_init` (declared only where used), compile-time bang/f32/symbol atoms, bare `t`, `t a`,
+  the `, f N` suffix; 4 verbatim control vectors line-exact vs golden + hvcc NONE on native + wasm, ARM link; `ctlvec-pdlang` gated in `full`
+  (3 probes + 1 negative); `herr35_h03_print` lifted, 5 new herr39 rows (62); judge k1/k2/k3/k5 gated (194 rows). w2: `sweep.py` B30 + B31, B29
+  characterised (31 probes). Judge re-proof: `full` EXIT 0; FRESH j1/j2 control probes MATCH 7/7 columns; j3/j4 refused; k4 + NEW NaN probe m1 × 4
+  geometries 8/8 ok; `--compare-bin` vs base 2028/2028 + 7 corpora identical. **B31 policy ruled: the range `live <= pdlang <= all` is ACCEPTED**
+  (a dead chain cannot change a sample; the render columns still check every sample). w2's branch history carries 3 hvcc core dumps (~1.6 MB,
+  removed in the tree); no history rewrite (C5). NEW B34 (inf/nan text), B35 (`--help` as output path), B36 (signal shims lack the print hook).
+- D79 (cycle 39, judge): **cycle 40 = K=2: `w1-ctlbinop` ‖ `w2-shimlog2`.** With `print` landed, the next cheapest control vectors (DESIGN §4
+  targets 5 + 9) need control fan-out order and the four arithmetic binops on the static schedule — one `src/` owner who also owns the corpora
+  (lifting the fan-out refusal must update its rows in the same branch, D73/B26) and the control runner + `ci/` (its new vectors join
+  `ctlvec-pdlang`); it also takes B34 (a refusal in `src/` + its `expect=error` rows) and gates the judge's k4/m1/j1/j2. In parallel, two
+  harness/doc-only enablers on disjoint files: B36 (the print hook in the signal shims, which w1 does not need this cycle — its print patches are
+  judged by the control runner) and B33's characterisation (no `src/`), so a later signal cycle can lower `ftom~`/`powtodb~`/`rmstodb~` from a
+  quoted recipe.
