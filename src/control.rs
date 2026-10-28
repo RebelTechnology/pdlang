@@ -1659,4 +1659,157 @@ mod tests {
             }]
         );
     }
+
+    // ---- cycle 40 (w1-ctlbinop) ------------------------------------------
+
+    #[test]
+    fn binop_eval_matches_hvcc_c() {
+        use BinOp::*;
+        assert_eq!(binop_eval(Add, 5.0, 7.0).unwrap(), 12.0);
+        assert_eq!(binop_eval(Sub, 5.0, 7.0).unwrap(), -2.0);
+        assert_eq!(binop_eval(Mul, 5.0, 7.0).unwrap(), 35.0);
+        assert_eq!(binop_eval(Div, 5.0, 7.0).unwrap(), 5.0f32 / 7.0f32);
+        assert_eq!(binop_eval(Div, 5.0, 0.0).unwrap(), 0.0); // (k!=0)?f/k:0
+        assert_eq!(binop_eval(IntDiv, 13.0, 4.0).unwrap(), 3.0); // (int)13/(int)4
+        assert_eq!(binop_eval(IntDiv, 13.0, 0.0).unwrap(), 0.0); // ik==0 -> 0
+        // NaN result is refused (sign/payload target-defined)
+        assert!(binop_eval(Mul, f32::INFINITY, 0.0).is_err());
+        // out-of-range float -> int is UB -> refused
+        assert!(binop_eval(IntDiv, 3e9, 2.0).is_err());
+    }
+
+    /// Fan-out from one outlet fires its receivers in `#X connect` FILE order
+    /// (hvcc's order). loadbang -> msg3 (file-first) then two prints on msg 2's
+    /// own fan-out (Y before X before the plain one).
+    #[test]
+    fn fanout_is_connect_file_order() {
+        let pd = "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X msg 0 0 3;\n#X msg 0 0 1;\n\
+            #X msg 0 0 2;\n#X obj 0 0 print;\n#X obj 0 0 print X;\n#X obj 0 0 print Y;\n\
+            #X connect 0 0 3 0;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X connect 1 0 4 0;\n\
+            #X connect 2 0 4 0;\n#X connect 3 0 6 0;\n#X connect 3 0 5 0;\n#X connect 3 0 4 0;\n";
+        let p = plan(pd).unwrap().unwrap();
+        let labels: Vec<(String, f32)> = p
+            .root_ops
+            .iter()
+            .map(|o| match o {
+                CtlOp::Print { label, atoms } => match atoms[..] {
+                    [MAtom::F(v)] => (label.clone(), v),
+                    _ => panic!("float atom"),
+                },
+                _ => panic!("print"),
+            })
+            .collect();
+        // loadbang outlet fans out in file order 3,1,2; the receiver of a msg
+        // box is its own fan-out — but each msg box forwards to its targets, so
+        // msg 3's and msg 2's prints interleave as hvcc emits them. Verified
+        // line-exact against hvcc in ctlvec-pdlang (f1_fanout_msgs).
+        assert_eq!(
+            labels,
+            vec![
+                ("Y".into(), 2.0),
+                ("X".into(), 2.0),
+                ("print".into(), 2.0),
+                ("print".into(), 3.0),
+                ("print".into(), 1.0),
+            ]
+        );
+    }
+
+    /// A list `a b` into a stateful binop's left inlet: right := b, then output
+    /// op(a, b) (cBinop_onMessage: `if (msg_isFloat(m,1)) o->k = msg_getFloat(m,1)`).
+    #[test]
+    fn binop_list_split_and_cold_store() {
+        // stateful + : right inlet connected. msg `5 7` -> + -> 12; then a lone
+        // `2` into the left inlet reuses the stored 7 -> 9.
+        let pd = "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 t b b;\n\
+            #X msg 0 0 5 7;\n#X msg 0 0 2;\n#X obj 0 0 + 0;\n#X obj 0 0 print;\n\
+            #X msg 0 0 1;\n#X connect 0 0 1 0;\n#X connect 1 1 2 0;\n#X connect 1 0 3 0;\n\
+            #X connect 2 0 4 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 6 0 4 1;\n";
+        // node 6 (an unfired msg `1`) wires the right inlet, so + is the stateful
+        // form; its own box never fires (no loadbang edge).
+        let p = plan(pd).unwrap().unwrap();
+        let vals: Vec<f32> = p
+            .root_ops
+            .iter()
+            .map(|o| match o {
+                CtlOp::Print {
+                    atoms,
+                    ..
+                } => match atoms[..] {
+                    [MAtom::F(v)] => v,
+                    _ => panic!(),
+                },
+                _ => panic!(),
+            })
+            .collect();
+        assert_eq!(vals, vec![12.0, 9.0]);
+    }
+
+    /// The constant `_k` form (right inlet NOT connected): a list `5 7` uses 7
+    /// as the operand but does NOT store it; a later lone float reuses the
+    /// creation arg. `+ 4` with `5 7` -> 12, then `2` -> 6.
+    #[test]
+    fn binop_k_form_does_not_store_list() {
+        let pd = "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 t b b;\n\
+            #X msg 0 0 5 7;\n#X msg 0 0 2;\n#X obj 0 0 + 4;\n#X obj 0 0 print;\n\
+            #X connect 0 0 1 0;\n#X connect 1 1 2 0;\n#X connect 1 0 3 0;\n#X connect 2 0 4 0;\n\
+            #X connect 3 0 4 0;\n#X connect 4 0 5 0;\n";
+        let p = plan(pd).unwrap().unwrap();
+        let vals: Vec<f32> = p
+            .root_ops
+            .iter()
+            .map(|o| match o {
+                CtlOp::Print { atoms, .. } => match atoms[..] {
+                    [MAtom::F(v)] => v,
+                    _ => panic!(),
+                },
+                _ => panic!(),
+            })
+            .collect();
+        assert_eq!(vals, vec![12.0, 6.0]);
+    }
+
+    #[test]
+    fn b34_nonfinite_arg_refused_and_overflow_ok() {
+        use crate::pdparse::{check_nonfinite_args, is_nonfinite_text, parse_patch};
+        assert!(is_nonfinite_text("inf") && is_nonfinite_text("-NaN") && is_nonfinite_text("Infinity"));
+        assert!(!is_nonfinite_text("1e39") && !is_nonfinite_text("info"));
+        let p = parse_patch(
+            "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ inf;\n#X obj 0 0 dac~;\n\
+             #X connect 0 0 1 0;\n",
+        )
+        .unwrap();
+        let e = check_nonfinite_args(&p).unwrap_err();
+        assert!(e.contains("sig~") && e.contains("inf"), "{}", e);
+        // overflow stays a number (accepted)
+        let p = parse_patch(
+            "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ 1e39;\n#X obj 0 0 dac~;\n\
+             #X connect 0 0 1 0;\n",
+        )
+        .unwrap();
+        assert!(check_nonfinite_args(&p).is_ok());
+        // a label arg (print) is a string, not refused
+        let p = parse_patch(
+            "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 print nan;\n\
+             #X connect 0 0 1 0;\n",
+        )
+        .unwrap();
+        assert!(check_nonfinite_args(&p).is_ok());
+    }
+
+    #[test]
+    fn empty_and_hanging_binop_are_control_only() {
+        use crate::control::is_control_only;
+        use crate::pdparse::parse_patch;
+        let empty = parse_patch("#N canvas 0 0 1 1 10;\n").unwrap();
+        assert!(is_control_only(&empty));
+        // test-hanging_binop: loadbang -> t a a a -> unconnected `+` objects
+        let p = parse_patch(
+            "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 print;\n#X obj 0 0 +;\n\
+             #X obj 0 0 +;\n#X msg 0 0 1;\n#X obj 0 0 t a a a;\n#X connect 0 0 4 0;\n\
+             #X connect 2 0 1 0;\n#X connect 3 0 1 0;\n#X connect 4 0 5 0;\n#X connect 5 0 2 1;\n",
+        )
+        .unwrap();
+        assert!(is_control_only(&p));
+    }
 }

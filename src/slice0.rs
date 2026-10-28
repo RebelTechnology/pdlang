@@ -13872,9 +13872,10 @@ mod tests {
         let metro = CTL_TEST_LINE.replace("del 500", "metro 500");
         let e = lower(&metro).unwrap_err();
         assert!(e.contains("metro") && e.contains("periodic"), "{}", e);
+        // Cycle 40: control fan-out is lowered (hvcc's #X connect order), so this
+        // shape (t outlet 0 -> msg AND line~) now compiles.
         let fanout = format!("{}#X connect 5 0 1 0;\n", CTL_TEST_LINE);
-        let e = lower(&fanout).unwrap_err();
-        assert!(e.contains("fan-out"), "{}", e);
+        assert!(lower(&fanout).is_ok());
         let sym = CTL_TEST_LINE.replace("#X msg 147 95 1;", "#X msg 147 95 set 1;");
         let e = lower(&sym).unwrap_err();
         assert!(e.contains("symbols other than `stop`"), "{}", e);
