@@ -14,13 +14,13 @@
 # The container runs as the HOST uid:gid, with HOME inside scratch, so nothing in
 # the tree or scratch becomes root-owned.
 #
-# Env knobs: PDLANG_IMAGE (tag, default pdlang-ci:c29), PDLANG_HVCC_SRC,
+# Env knobs: PDLANG_IMAGE (tag, default pdlang-ci:c30), PDLANG_HVCC_SRC,
 # KIROCREW_SCRATCH (default /tmp/pdlang_ci_scratch, like ci/run.sh).
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
-IMAGE="${PDLANG_IMAGE:-pdlang-ci:c29}"
+IMAGE="${PDLANG_IMAGE:-pdlang-ci:c30}"
 HVCC_SRC="${PDLANG_HVCC_SRC:-/work/crew/workspace/owl-hvcc-migration/upstream/hvcc}"
 : "${KIROCREW_SCRATCH:=/tmp/pdlang_ci_scratch}"
 mkdir -p "$KIROCREW_SCRATCH/home" "$KIROCREW_SCRATCH/cargo_home"
