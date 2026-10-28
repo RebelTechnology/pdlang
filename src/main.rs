@@ -11,8 +11,9 @@ use pdlang::slice0::{
     build_ctx_module_from_graph_seeded, build_module_from_graph_seeded, routing_from_patch,
 };
 use pdlang::{
-    build_module_from_patch, build_scale_module, build_slice0_module, emit_native_object,
-    emit_object_for_triple, init_all_targets, probe_triple,
+    build_module_from_patch, build_scale_module, build_slice0_module, emit_arm_object,
+    emit_native_object, emit_object_for_triple, init_all_targets, probe_triple, ARM_CPU,
+    ARM_FEATURES, ARM_TRIPLE,
 };
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -50,6 +51,14 @@ fn main() -> ExitCode {
         return render_emit_mul(&args, Target::Wasm, false);
     }
 
+    // Cycle 25 (R17): `pdlang render-emit-mul-arm <file.pd> <out.o> [out.ll]` —
+    // the SAME graph-walk `pdlang_render` module emitted to the Cortex-M4F
+    // (hard-float CC, FPv4-SP-D16) object, so the render path can be ABI-checked
+    // and hard-float-linked on any patch, not only the patch-less test-osc.
+    if args.get(1).map(|s| s.as_str()) == Some("render-emit-mul-arm") {
+        return render_emit_mul(&args, Target::Arm, false);
+    }
+
     // Cycle-24 PERSISTENT-STATE ABI (D48, R13): `pdlang render-emit-ctx[-wasm|-arm]
     // <file.pd> <out.o> [out.ll] [--noise-seed ..]` — the SAME graphs (and hard
     // errors) as render-emit-mul, emitted as `pdlang_ctx_size` / `pdlang_init` /
@@ -70,7 +79,8 @@ fn main() -> ExitCode {
 
     // Slice-0 thumbv7em (OWL/Cortex-M) codegen: `pdlang render-emit-arm <out.o> [out.ll]`
     // Emits the SAME build_slice0_module to a thumbv7em-none-eabihf object via
-    // pdlang's own inkwell TargetMachine (cpu cortex-m4, hard-float) — G2/G3/D8,
+    // pdlang's own inkwell TargetMachine (cpu cortex-m4, AAPCS-VFP hard-float CC,
+    // FPv4-SP-D16 — cycle 25, R17) — G2/G3/D8,
     // NOT clang/gcc. Only the triple/cpu/features change vs native + wasm.
     if args.get(1).map(|s| s.as_str()) == Some("render-emit-arm") {
         return render_emit_arm(&args);
@@ -122,9 +132,9 @@ fn main() -> ExitCode {
         probe_triple("wasm32", "wasm32-unknown-unknown", "generic", ""),
         probe_triple(
             "thumbv7em (OWL/Cortex-M)",
-            "thumbv7em-none-eabihf",
-            "cortex-m4",
-            "+fp-armv8",
+            ARM_TRIPLE,
+            ARM_CPU,
+            ARM_FEATURES,
         ),
     ];
     let mut any_fail = false;
@@ -271,9 +281,11 @@ fn render_emit_arm(args: &[String]) -> ExitCode {
     }
     println!("== slice0 arm (thumbv7em) module verified OK ==");
 
-    // Cortex-M4 with the single-precision hard-float FPU (fpv4-sp-d16). The
-    // llvm.fma.f32 in the osc~ kernel lowers to the VFP vfma on this CPU.
-    match emit_object_for_triple(&module, &obj, "thumbv7em-none-eabihf", "cortex-m4", "+vfp4") {
+    // Cortex-M4 with the single-precision hard-float FPU (fpv4-sp-d16) and the
+    // AAPCS-VFP calling convention (sr arrives in d0). The llvm.fma.f32 in the
+    // osc~ kernel lowers to the VFP vfma on this CPU; the f64 init math lowers to
+    // libgcc __aeabi_d* calls (no .f64 instructions, R17).
+    match emit_arm_object(&module, &obj) {
         Ok(triple) => println!(
             "== emitted thumbv7em object: {} (triple {}) ==",
             obj.display(),
@@ -390,8 +402,8 @@ fn render_emit_patch(args: &[String]) -> ExitCode {
 enum Target {
     Native,
     Wasm,
-    /// thumbv7em-none-eabihf (cortex-m4, +vfp4) — the render-emit-arm plumbing;
-    /// reachable only from render-emit-ctx-arm (cycle 24).
+    /// thumbv7em-none-eabihf (cortex-m4, +vfp4d16sp, hard-float CC) — the render-emit-arm plumbing;
+    /// reachable from render-emit-ctx-arm (cycle 24) and render-emit-mul-arm (cycle 25).
     Arm,
 }
 
@@ -474,9 +486,7 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> ExitCo
         Target::Wasm => {
             emit_object_for_triple(&module, &obj, "wasm32-unknown-unknown", "generic", "")
         }
-        Target::Arm => {
-            emit_object_for_triple(&module, &obj, "thumbv7em-none-eabihf", "cortex-m4", "+vfp4")
-        }
+        Target::Arm => emit_arm_object(&module, &obj),
     };
     match emit {
         Ok(triple) => println!(

@@ -76,16 +76,35 @@ versions: always size from `pdlang_ctx_size()`.
   render path) with `block_base = 0`, `bs = n`. No arithmetic is added or reordered;
   0 fast-math flags (C2).
 
-## ARM (thumbv7em-none-eabihf, cortex-m4): float ABI caveat
+## ARM (thumbv7em-none-eabihf, cortex-m4): hard-float ABI, FPv4-SP-D16
 
-`render-emit-ctx-arm` reuses `emit_object_for_triple(.., "thumbv7em-none-eabihf",
-"cortex-m4", "+vfp4")`, the same plumbing as `render-emit-arm`. The object uses VFP
-instructions (`vfma.f32`, ...), but its **calling convention is base AAPCS (soft-float
-args)**: `sr` (double) arrives in `r2:r3` (`vmov d16, r2, r3` is the first instruction
-of `pdlang_init`), and the object carries no `Tag_ABI_VFP_args`. This is
-**pre-existing**: `render-emit-arm`'s `pdlang_render` behaves identically. So the
-host must link with `-mfloat-abi=softfp`; a `-mfloat-abi=hard` link is refused by
-`ld` ("uses VFP register arguments, .. does not"). Making it a true hard-float ABI
-object (LLVM `FloatABIType::Hard` on the TargetMachine) would change
-`render-emit-arm`'s bytes, so it is out of scope here and left for the judge to
-schedule. Not run on hardware (D16).
+`render-emit-ctx-arm` (and `render-emit-arm` / `render-emit-mul-arm`) emit through
+`lib.rs` `emit_arm_object` = `emit_object_for_triple(.., ARM_TRIPLE
+"thumbv7em-none-eabihf", ARM_CPU "cortex-m4", ARM_FEATURES "+vfp4d16sp")`. Since
+cycle 25 (R17) the object is a true **Cortex-M4F** object:
+
+- **AAPCS-VFP (hard-float) calling convention**: `sr` (double) arrives in `d0`
+  (`pdlang_init`: `vmov rX, rY, d0`), `out` in `r0`, `n` in `r1`; the object
+  carries `Tag_ABI_VFP_args: VFP registers`.
+- **FPv4-SP-D16 instructions only**: `Tag_FP_arch: VFPv4-D16`,
+  `Tag_ABI_HardFP_use: SP only`; 0 `.f64` instructions and 0 `d16`–`d31`
+  references. The k-rate f64 math in `pdlang_init` (`2^32/sr`, the coefficient
+  formulas) is lowered by LLVM to libgcc soft-double calls (`__aeabi_ddiv`,
+  `__aeabi_dmul`, `__aeabi_d2iz`, `__aeabi_d2f`) — IEEE-754 correctly-rounded, i.e.
+  the same values the VFPv4-D32 instructions produced. The per-sample loop is
+  f32-only and unchanged.
+
+Link with the OWL flags: `arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb
+-mfloat-abi=hard -mfpu=fpv4-sp-d16 --specs=nosys.specs <host.c> <obj> -lm` (`-lm`
+because patches with bp~/hip~/lop~ call `cosf`/`fminf` etc. at init).
+
+Root cause of the pre-cycle-25 soft-float objects (fixed): LLVM's `Triple`
+constructor parses an UN-normalized string positionally (arch-vendor-OS-env), so
+`thumbv7em-none-eabihf` had environment = Unknown, `isTargetHardFloat()` was false
+and the TargetMachine defaulted to `FloatABI::Soft`. `emit_object_for_triple` now
+normalizes the triple (as `llc -mtriple` does) to `thumbv7em-none-unknown-eabihf`;
+the module is stamped with that normalized string (the only `.ll` change). And
+LLVM's `+vfp4` feature means VFPv4-**D32 with double precision**, which a
+Cortex-M4F lacks; `+vfp4d16sp` (= the cortex-m4 default FPU) is correct. Native and
+wasm bytes are unaffected (`wasm32-unknown-unknown` is already normalized).
+Not run on hardware or an emulator (D16; no `qemu-system-arm` here).
