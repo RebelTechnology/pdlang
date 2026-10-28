@@ -31,6 +31,14 @@
 #   ci/run.sh model   # cycle 34: harness/delay_model.py --emcc + harness/control_model.py
 #                     # --emcc --schedule --mutants (3 verbatim control patches): FAIL on any
 #                     # non-zero differing count or a missing MODEL EXACT. ~67 s, so NOT in `full`.
+#   ci/run.sh ctlvec [control_vectors.py args]
+#                     # cycle 38 (task 38.2), NON-GATING, NOT in `full`: harness/test_control_vectors.py
+#                     # (runner self-test), then harness/control_vectors.py over every test call in
+#                     # hvcc's tests/test_control.py (hvcc side only: hvcc C + the template main,
+#                     # x86 SIMD flavours none/sse/sse_fma/avx, gcc; stdout vs <patch>.golden.txt) +
+#                     # the S/T/V/X object inventory. Exit 0 iff the self-test passes and the runner
+#                     # produced a row for every call; hvcc DIFFs/errors are printed findings. Extra
+#                     # args are ADDED (--jobs 4 unless given; e.g. --cc clang, --only test_metro, --strict).
 #
 # CONTAINER (cycle 29): the gate runs INSIDE the pinned build image (ci/Dockerfile:
 # LLVM 23.1.4, Rust 1.99.1, wasi-sdk 34, wasmtime 50, ARM GNU 15.2.1, gcc 13.3,
@@ -395,6 +403,28 @@ model () {
   say "model tier: PASS (delay + control models sample-exact vs native and emcc hvcc)"
 }
 
+# ctlvec tier (cycle 38, task 38.2): the tests/pd/control vector oracle, hvcc side only.
+# NON-GATING and NOT part of `full`: hvcc's own failures are findings, not CI failures.
+ctlvec () {
+  local t0 rc
+  t0=$(date +%s)
+  versions
+  cd "$ROOT" || fail "no repo root"
+  say "ctlvec: harness/test_control_vectors.py (runner self-test)"
+  python3 "$HARNESS/test_control_vectors.py" || fail "harness/test_control_vectors.py failed"
+  local args=("$@") a has_jobs=0
+  for a in "$@"; do
+    case "$a" in --jobs|--jobs=*) has_jobs=1 ;; esac
+  done
+  [ $has_jobs -eq 1 ] || args=(--jobs 4 "${args[@]}")
+  say "ctlvec: harness/control_vectors.py ${args[*]}"
+  python3 "$HARNESS/control_vectors.py" --scratch "$KIROCREW_SCRATCH/pdlang_ctlvec" "${args[@]}"
+  rc=$?
+  echo "ctlvec tier wall time: $(( $(date +%s) - t0 )) s"
+  [ $rc -eq 0 ] || fail "ctlvec: control_vectors.py exit $rc (runner error, or a non-OK row under --strict)"
+  say "ctlvec tier: PASS (runner complete; hvcc-side findings are listed in the table above, NOT gated)"
+}
+
 case "${1:-}" in
   quick) quick ;;
   full)  full ;;
@@ -403,5 +433,6 @@ case "${1:-}" in
   sweep-neg) shift; sweep_neg "$@" ;;
   sweep-err) shift; sweep_err "$@" ;;
   model) model ;;
-  *) echo "usage: ci/run.sh {quick|full|bench|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model}" >&2; exit 2 ;;
+  ctlvec) shift; ctlvec "$@" ;;
+  *) echo "usage: ci/run.sh {quick|full|bench|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]}" >&2; exit 2 ;;
 esac
