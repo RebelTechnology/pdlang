@@ -4,20 +4,24 @@
 > change** as we learn. Revised by the judge each cycle. Version it in the
 > heading.
 
-**Plan version:** 24 (judge, post-cycle-22)
-**Current phase:** **Phase 3 — breadth OPEN; SignalMath binops complete; composites `clip~`/`wrap~`/`lop~`/`hip~`/`bp~`, sources `phasor~`/`noise~`, internal stateful primitives `RPole`, fused `RZero`/one-sample delay, the noise~ int32 LCG and the 2-pole `Biquad` DONE.**
+**Plan version:** 25 (judge, post-cycle-23)
+**Current phase:** **Phase 3 — breadth OPEN; SignalMath binops complete; composites `clip~`/`wrap~`/`lop~`/`hip~`/`bp~`, sources `phasor~`/`noise~`, signal routing `s~`/`r~`, internal stateful primitives `RPole`, fused `RZero`/one-sample delay, the noise~ int32 LCG, the 2-pole `Biquad` and the one-sample signal var DONE.**
 The native Pd patch parser (`src/src/pdparse.rs`, cycle 8/9) drives ONE graph-walking lowering pass
-(`slice0::build_module_from_graph[_seeded]`, cycle 11/21). Cycles 10–21 grew `*~`/`+~`/`-~`/`/~`/`sig~`/`max~`/`min~`/`clip~`/`phasor~`/`wrap~`/`lop~`/`hip~`/`noise~`.
-**Cycle 22 added `bp~ <fc> <q>`** as a composite over an internal `Signal::Biquad` (= hvcc `__biquad_k~f`; coefficients computed in IR at
-init from the runtime sr in hvcc's f32 loadbang order, `llvm.cos.f32`). Judge reproduced: hvcc VERBATIM test-bp.pd (2 new pins) + 6 fresh
-patches inf dB native+wasm; discrimination q 11 vs 10 = 20.62 dB, q 10.01 vs 10 = 60.18 dB; 91/91 tests; 76/76 prior-anchor IR+object
-byte-identical; merged master `a98aed1`.
-**16 signal objects cluster; 6 hvcc VERBATIM `tests/pd/signal` patches pass** (test-osc, test-wrap, test-noise, test-lop, test-hip, test-bp).
-**Next: cycle 23 = signal `s~`/`r~` (D47)** — hvcc remaps them to a `__var~f` write/read pair; unblocks VERBATIM test-send_receive.pd.
+(`slice0::build_module_from_graph[_seeded]`, cycle 11/21). Cycles 10–22 grew `*~`/`+~`/`-~`/`/~`/`sig~`/`max~`/`min~`/`clip~`/`phasor~`/`wrap~`/`lop~`/`hip~`/`noise~`/`bp~`.
+**Cycle 23 added signal `s~`/`r~` (+ `send~`/`receive~`)** with hvcc's `__var~f` semantics, decided PER `r~` by hvcc's file-order-dependent
+schedule: pure alias (0 IR) or a one-sample zero-init var (feedback loops; later-registered `r~` feeding an earlier-registered `s~`); 2 sends
+per name summed. Judge reproduced: verbatim test-send_receive.pd + 8 fresh patches (3-name chains in both registration orders, 2 sends with
+mixed spellings, feedback, noise feedback) native+wasm; 101/101 tests; 80/80 prior-anchor IR+object byte-identical; merged master `fd07f25`.
+**18 signal objects cluster; 7 hvcc VERBATIM `tests/pd/signal` patches pass** (test-osc, test-wrap, test-noise, test-lop, test-hip, test-bp,
+test-send_receive).
+**Next: cycle 24 = the R13 persistent-state ABI (D48)** — an ADDITIVE `init(ctx, sr)` + `process(ctx, out, n)` module under a NEW subcommand,
+proven bit-identical to the whole-render path on every anchor, with the existing `pdlang_render` IR untouched. It precedes delays/tables, the
+OWL RUN step and control-rate objects.
 Phase 2 stays CHARACTERIZED (D28); IR opt + LLVM-15 bump remain Phase 4; `expr` family Phase 5 (D26).
-Open risks **R13** (state in function-local allocas; now five state kinds), **R14** (CI gates only test-osc.pd parity — operator proposal
-pending) and **R15** (target-libm transcendentals at init; new). APPROVALS queue EMPTY.
-**Last updated:** 2026-10-28 (cycle 22 judge ruling, Plan v24)
+Open risks **R13** (state in function-local allocas; now six state kinds — cycle 24 addresses it), **R14** (CI gates only test-osc.pd
+parity — operator proposal pending), **R15** (target-libm transcendentals at init) and **R16** (new: hvcc fuses `*~ → +~` into `fmaf`,
+pdlang does not — 137–151 dB, not inf). APPROVALS queue EMPTY.
+**Last updated:** 2026-10-28 (cycle 23 judge ruling, Plan v25)
 
 > **Decision D40 (judge, cycle 15):** with the elementary SignalMath binop family complete
 > (`*~`/`+~`/`-~`/`/~`/`max~`/`min~`), the natural next step in hvcc dependency order is the **`clip~`
@@ -1034,6 +1038,28 @@ Ship the runtime as **bitcode**, LTO it with the patch. Gate everything on an
 
 ## Current focus (what the next cycle's tasks serve)
 
+**Phase 3 — cycle 24: the R13 persistent-state ABI (D48), ADDITIVE.** Today every state cell (osc~/phasor~ phase, lop~/hip~ ym/x1,
+bp~ biquad cells + coefficients, noise~ LCG state, s~/r~ var, and the k-rate init constants) is an `alloca` in the entry block of
+`pdlang_render(out, sr, bs, nblk)`, which renders ALL blocks in one call. A real host (OWL firmware, a wasm AudioWorklet) calls a process
+function per block. Cycle 24 adds, under a NEW subcommand `render-emit-ctx[-wasm]` (existing subcommands and their IR UNCHANGED):
+`pdlang_ctx_size()` (bytes, i32), `pdlang_init(ctx, sr)` (all state zero/seed-initialised + every init-time constant computed exactly as now)
+and `pdlang_process(ctx, out, n)` (one block of n samples into `[L n][R n]`), with state in a host-owned, pdlang-defined context layout.
+Proof: for every anchor (all TEST_*_PD + 7 hvcc verbatim), the ctx path rendered block-by-block via NEW shims is BIT-IDENTICAL (`cmp` of the
+.f32) to the whole-render path AND clusters inf dB vs hvcc native+wasm; also bit-identical under irregular block partitions (e.g. 1, 7, 64,
+480 mixed), since pdlang is per-sample. The alloca path's IR stays byte-identical for every anchor (the refactor must not perturb it). K=1.
+
+**Do NOT this cycle:** new objects, control `s`/`r`, `throw~`/`catch~`, delays/tables, control-rate objects, `expr` (D26), IR opt /
+fast-math / LLVM bump (D28), libpd (D27), the R16 fma fusion (its own cycle — it intentionally changes anchor IR), retiring
+`pdlang_render`, edits to `ci/run.sh`/`harness/harness.py`/`harness/*.sh`/the EXISTING render shims.
+
+**Looking ahead (judge note, not a commitment).** After the ctx ABI: (a) R16 — match hvcc's `fma_replacement` (`[*~ ~f> +~]` → `fmaf`),
+a deliberate anchor-IR change gated on inf dB; (b) `delwrite~`/`delread~` (test-delwrite.pd) on the ctx ABI; (c) the control-rate
+scheduler (test-line, test-phasor-control/-signal). ARM: the ctx module is what an OWL RUN needs (D16 still descopes the run itself).
+
+---
+
+*(Cycle-23 focus below — DONE + ACCEPTED: signal `s~`/`r~`.)*
+
 **Phase 3 breadth — cycle 23: signal `s~ <name>` / `r~ <name>` (D47); unblocks VERBATIM test-send_receive.pd.**
 hvcc (judge-read 2026-10-28): `PdParser.py:817-823` → `PdSendObject`/`PdReceiveObject` (name prefixed `sndrcv_sig_`; an inlet edge into
 `r~` is a hvcc error). `HeavyGraph.remap_send_receive`: one signal `s~` per name → a `__var~f` + `__varwrite~f` taking the s~'s input,
@@ -1393,6 +1419,7 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   phasor~ inc) computed once in `init`. Every new stateful object (hip~ Del1, biquad~, delays) adds to the refactor.
   *Mitigation:* schedule a dedicated ABI cycle before the OWL RUN step of G2 and before tables/delays; keep the
   per-object state allocation centralised (one allocator in `build_module_from_graph`) so the move is mechanical.
+  *Cycle 23:* the s~/r~ one-sample var is the sixth state kind. *Cycle 24 (D48)* schedules the additive ctx ABI.
 - **R14** *(OPEN, cycle 21 — verification coverage)* **The automated gate covers ONE patch.** `ci/run.sh full` clusters only
   test-osc.pd (+ unit tests). Every other object's parity (15 objects, 5 verbatim hvcc tests, the seed-pinned noise~ path) is proven by
   per-cycle manual judge/worker runs and by IR byte-identity of the anchors, not by the gate (G5). A regression in, say, lop~ arithmetic
@@ -1408,6 +1435,16 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   parity failure — but it grows with every init-time transcendental (vcf~, mtof, osc~ from control) and bare-metal ARM needs a libm
   `cosf` at link time (emit-only today, D16). *Mitigation:* if a wasm render ever drops below inf dB on an init coefficient, either fold
   the coefficient at compile time in Rust (bit-checked vs glibc) when sr is known, or ship one pdlang-owned f32 cos for all targets.
+
+- **R16** *(OPEN, cycle 23 — bit-identity vs hvcc's optimizer)* **hvcc fuses `[__mul~f] ~f> [__add~f]` into `__fma~f`; pdlang does not.**
+  `HeavyGraph.fma_replacement` (hv2ir, HeavyGraph.py:457/693) rewrites a `*~` whose output feeds a `+~` into one `__hv_fma_f`, which under
+  HV_SIMD_NONE is `hv_fma_f` = `fmaf` (true fused, one rounding) natively (`HvUtils.h:262`; emscripten would use `(a*b)+c`). pdlang emits
+  `fmul` + `fadd` (two roundings). Judge-measured: plain `phasor~ 220 → *~ 0.3 → +~ ← noise~` = **151.20 dB**, noise feedback through
+  hip~ (`r~ fb *~ 0.3 +~`) = **136.93 / 136.48 dB** native+wasm. Passes the oracle (> 90 dB) but is not bit-identical, and any anchor with
+  `*~ → +~` already carried it silently (no prior anchor exercised it with a non-trivial input). *Mitigation:* a dedicated cycle that
+  mirrors `fma_replacement`'s exact match conditions (read its source: fan-out, which inlet, constant vs signal operands) and emits
+  `llvm.fma.f32` (explicit fma, not a fast-math flag — C2-clean); expect deliberate IR changes on matching anchors, gated on inf dB
+  native+wasm; note wasm's `fma` lowering must be checked (wasm32 has no fused f32 op in MVP — LLVM calls libm `fmaf`).
 
 ## Decisions log (append-only; judge maintains)
 
@@ -2062,3 +2099,17 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   exposure → R15. **Cycle 23: `s~`/`r~`** — the only remaining verbatim signal test that needs neither control-rate messages nor delay
   buffers; hvcc lowers it to a signal var, so the one open question (current vs previous sample) is decided by hvcc's generated C. The
   R13 state-ABI cycle is the expected next step after it (before delays/tables). K=1 (one feature, one file set).
+- D48 (cycle 23, judge): **signal `s~`/`r~` ACCEPTED (merged master `fd07f25`); cycle 24 = the R13 persistent-state ABI (additive).**
+  PART 0: `session` == master `3f208d1` (no-op). Judge re-ran `ci/run.sh full` (env -i) on integration `123e4a5`: EXIT 0, fmt + clippy,
+  101/101, test-osc.pd native+wasm inf dB, IR byte-identical to the committed refs. Read hvcc's GENERATED `process()` for a fresh 3-name
+  chain registered in reverse order: two delayed reads + two alias reads, as `SendRecvPlan` predicts. Fresh judge patches, all inf dB
+  native+wasm, non-silent: verbatim test-send_receive.pd, the chain in both registration orders (renders differ by 25.11 dB from each other —
+  discrimination), 2 sends reversed with mixed spellings → bp~, `send~` read by `r~` + `receive~`, feedback with `r~` first, L-only dac~.
+  noise→hip~ feedback (pins 7, 424242) = 136.93/136.48 dB: traced to hvcc's `fma_replacement` (fmaf) vs pdlang fmul+fadd, reproduced
+  WITHOUT s~/r~ at 151.20 dB → R16 (pre-existing, not a cycle-23 defect). Hard errors (3 sends, edge into r~, orphan r~) reproduced.
+  Prior anchors 80/80 IR+object identical to master `3f208d1`'s binary. Rulings (C1): per-r~ file-order-dependent semantics ACCEPTED
+  (follows hvcc's generated C over the TASKS single-choice framing); 2-send sum + feedback ACCEPTED (verified in hvcc C); orphan r~ hard
+  error ACCEPTED (conservative; hvcc drops it); unconnected dac~ inlet = 0.0 ACCEPTED (hvcc zeroes O0/O1; required by the verbatim test).
+  **Cycle 24: R13 ctx ABI** — chosen over R16 (bit-identity of an already-passing path) and delays/tables (which need the ABI first); made
+  ADDITIVE under a new subcommand so the oracle path, existing shims and every anchor's IR stay untouched and the new path is proven
+  bit-identical against them. K=1 (the refactor spans slice0.rs's single allocator).
