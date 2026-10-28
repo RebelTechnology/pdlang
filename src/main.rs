@@ -7,7 +7,7 @@
 
 use inkwell::context::Context;
 use pdlang::pdparse;
-use pdlang::slice0::{build_module_from_graph, routing_from_patch};
+use pdlang::slice0::{build_module_from_graph_seeded, routing_from_patch};
 use pdlang::{
     build_module_from_patch, build_scale_module, build_slice0_module, emit_native_object,
     emit_object_for_triple, init_all_targets, probe_triple,
@@ -386,7 +386,18 @@ enum Target {
 /// Cycle 11 drives both the scalar and two-signal `*~` forms from this one path
 /// (the cycle-10 chain builders are gone). Both targets use the SAME module (one
 /// IR, many targets, G2); only the triple/data-layout changes for wasm.
-fn render_emit_mul(args: &[String], target: Target) -> ExitCode {
+fn render_emit_mul(raw_args: &[String], target: Target) -> ExitCode {
+    // Optional `--noise-seed s1[,s2..]` (cycle 21, D45), anywhere after the
+    // subcommand: the integer seed(s) hvcc baked into `cRandom_init` for this
+    // build, one per noise~ in FILE order. Stripped before positional parsing.
+    let (args, noise_seeds) = match split_noise_seed(raw_args) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("{}", e);
+            return ExitCode::from(2);
+        }
+    };
+    let args = &args[..];
     let pd = match args.get(2) {
         Some(p) => p.clone(),
         None => {
@@ -421,7 +432,12 @@ fn render_emit_mul(args: &[String], target: Target) -> ExitCode {
 
     init_all_targets();
     let ctx = Context::create();
-    let module = match build_module_from_graph(&ctx, "pdlang_graph", &patch) {
+    let module = match build_module_from_graph_seeded(
+        &ctx,
+        "pdlang_graph",
+        &patch,
+        noise_seeds.as_deref(),
+    ) {
         Ok(m) => m,
         Err(e) => {
             eprintln!("GRAPH LOWERING FAILED: {}", e);
@@ -469,4 +485,41 @@ fn render_emit_mul(args: &[String], target: Target) -> ExitCode {
     }
 
     ExitCode::SUCCESS
+}
+
+/// Strip `--noise-seed <s1[,s2..]>` (or `--noise-seed=<..>`) from the argv
+/// (cycle 21, D45). Returns the remaining args and the parsed seeds. The seeds
+/// are the integers hvcc wrote into its generated C (`cRandom_init(.., seed)`,
+/// printed by `harness.py --hvcc-seed S --print-hvcc-seeds`), one per `noise~`
+/// in file order. pdlang never re-derives them (no Python Mersenne Twister).
+fn split_noise_seed(args: &[String]) -> Result<(Vec<String>, Option<Vec<i64>>), String> {
+    let mut out = Vec::new();
+    let mut seeds: Option<Vec<i64>> = None;
+    let mut i = 0;
+    while i < args.len() {
+        let a = &args[i];
+        let val = if a == "--noise-seed" {
+            i += 1;
+            Some(
+                args.get(i)
+                    .ok_or_else(|| "--noise-seed needs a value (s1[,s2..])".to_string())?
+                    .clone(),
+            )
+        } else {
+            a.strip_prefix("--noise-seed=").map(|v| v.to_string())
+        };
+        match val {
+            Some(v) => {
+                if seeds.is_some() {
+                    return Err("--noise-seed given more than once".to_string());
+                }
+                let parsed: Result<Vec<i64>, _> =
+                    v.split(',').map(|t| t.trim().parse::<i64>()).collect();
+                seeds = Some(parsed.map_err(|e| format!("bad --noise-seed '{}': {}", v, e))?);
+            }
+            None => out.push(a.clone()),
+        }
+        i += 1;
+    }
+    Ok((out, seeds))
 }
