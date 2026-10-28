@@ -6,15 +6,18 @@
 #   ci/run.sh full    # quick, THEN emit + committed-ref cmps (native/wasm/arm) + ARM
 #                     # hard-float link + per-target SNR-cluster parity: native vs
 #                     # native-hvcc (gcc), wasm vs the emcc oracle (hvcc C built
-#                     # with emcc 6.0.13, Plan D54; native-hvcc number beside it)
+#                     # with emcc 6.0.13, Plan D54; native-hvcc number beside it),
+#                     # THEN the quick corpus sweep (harness/sweep.py --corpus
+#                     # --quick --jobs 4; cycle 33, R14) -- fails on any failing row
 #   ci/run.sh bench   # native cycles/sample measurement (pdlang vs hvcc) — a
 #                     # NUMBER, not a pass/fail; exits non-zero only on a harness error
 #   ci/run.sh sweep [sweep.py args]
 #                     # cargo build, then harness/sweep.py --corpus: every corpus patch
 #                     # (anchors + verbatim hvcc tests + probes) x native/wasm/ARM x
-#                     # mul/ctx vs both oracles (cycle 32, BACKLOG B12 / R14). NOT part
-#                     # of `full` (the judge decides). Extra args go to sweep.py
-#                     # (default --jobs 4); prints the wall time.
+#                     # mul/ctx vs both oracles (cycle 32, BACKLOG B12 / R14). Full
+#                     # N (4 native / 2 emcc); `full` runs the --quick form. Extra
+#                     # args are ADDED to the defaults (--jobs 4 unless you pass
+#                     # --jobs); prints the wall time.
 #
 # CONTAINER (cycle 29): the gate runs INSIDE the pinned build image (ci/Dockerfile:
 # LLVM 23.1.4, Rust 1.99.1, wasi-sdk 34, wasmtime 50, ARM GNU 15.2.1, gcc 13.3,
@@ -174,13 +177,29 @@ parity_wasm () {
   echo "parity (wasm, emcc oracle): PASS"
 }
 
+# quick corpus sweep leg of `full` (cycle 33, Plan R14): every corpus row at
+# N=2 native / 1 emcc hvcc, jobs 4, on the binary build_candidates built.
+sweep_quick () {
+  local t0 rc
+  t0=$(date +%s)
+  say "sweep (quick): harness/sweep.py --corpus harness/corpus.txt --quick --jobs 4"
+  cd "$ROOT" || fail "no repo root"
+  python3 "$HARNESS/sweep.py" --bin "$BIN" --corpus "$HARNESS/corpus.txt" \
+    --out "$KIROCREW_SCRATCH/pdlang_sweep_quick" --quick --jobs 4
+  rc=$?
+  echo "sweep (quick) wall time: $(( $(date +%s) - t0 )) s"
+  [ $rc -eq 0 ] || fail "quick sweep: at least one corpus row fails the bar (sweep.py rc=$rc; failing rows listed above)"
+  echo "sweep (quick): PASS"
+}
+
 full () {
   quick
   build_candidates
   ref_cmps
   parity "native" "$NATIVE_CAND"
   parity_wasm
-  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links)"
+  sweep_quick
+  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes)"
 }
 
 # bench tier: MEASUREMENT (cycle 5). Not a pass/fail gate.
@@ -195,7 +214,8 @@ bench () {
 # sweep tier (cycle 32, BACKLOG B12 / Plan R14): the committed re-proof sweep.
 # Builds pdlang exactly as `full` does (cargo build, debug), then runs
 # harness/sweep.py over harness/corpus.txt. Exit = sweep.py's (non-zero iff any
-# row fails the bar). Not called from `full`.
+# row fails the bar). `full` runs the --quick form (sweep_quick). User args are
+# ADDED to the defaults: --jobs 4 is kept unless the user passes --jobs (cycle 33).
 sweep () {
   local t0 rc
   t0=$(date +%s)
@@ -206,9 +226,12 @@ sweep () {
   BIN="$CARGO_TARGET_DIR/debug/pdlang"
   [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
   cd "$ROOT" || fail "no repo root"
-  say "sweep: harness/sweep.py --corpus harness/corpus.txt $*"
-  local args=("$@")
-  [ ${#args[@]} -eq 0 ] && args=(--jobs 4)
+  local args=("$@") a has_jobs=0
+  for a in "$@"; do
+    case "$a" in --jobs|--jobs=*) has_jobs=1 ;; esac
+  done
+  [ $has_jobs -eq 1 ] || args=(--jobs 4 "${args[@]}")
+  say "sweep: harness/sweep.py --corpus harness/corpus.txt ${args[*]}"
   python3 "$HARNESS/sweep.py" --bin "$BIN" --corpus "$HARNESS/corpus.txt" \
     --out "$KIROCREW_SCRATCH/pdlang_sweep" "${args[@]}"
   rc=$?
