@@ -190,7 +190,11 @@ fn is_ctl_supported(n: &Node) -> bool {
 /// (hvcc's test-empty_patch, test-hanging_binop) renders silent stereo.
 pub fn is_control_only(patch: &Patch) -> bool {
     patch.nodes.iter().all(|n| match n.kind {
-        NodeKind::Placeholder => n.name == "msg" || n.name == "text",
+        NodeKind::Placeholder => {
+            n.name == "msg"
+                || n.name == "text"
+                || (n.name == "restore" && !patch.nesting.is_empty())
+        }
         NodeKind::Object => is_ctl_supported(n),
     })
 }
@@ -580,6 +584,13 @@ fn augment_remote(patch: &Patch) -> Result<(Patch, HashMap<usize, usize>), Strin
         let split = split_msg(n)?;
         if split.remote.is_empty() {
             continue;
+        }
+        if patch.nesting.get(&n.index).map(|p| p.0 > 1).unwrap_or(false) {
+            return Err(cerr(
+                n,
+                "a message box with `;` remote messages inside a sub-patch is not supported \
+                 (hvcc wires its remote parts from the sub-patch's own upstream objects)",
+            ));
         }
         let conns: Vec<&Edge> = patch
             .edges
@@ -1435,6 +1446,15 @@ impl ControlPlan {
             } else if is_recv_obj(n) {
                 bus.entry(bus_name(n)?).or_default().push(n.index);
             }
+        }
+        // Deeper canvases first, then file (instantiation) order; a flat patch
+        // has no nesting entries and keeps node-index = file order.
+        let rank = |i: usize| match patch.nesting.get(&i) {
+            Some((d, s)) => (std::cmp::Reverse(*d), *s),
+            None => (std::cmp::Reverse(1), i),
+        };
+        for v in bus.values_mut() {
+            v.sort_by_key(|i| rank(*i));
         }
         // Message boxes with `,` / `;` (and the boxes their `;` parts became),
         // each mapped to the original box (named in diagnostics).
