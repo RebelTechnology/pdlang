@@ -14109,4 +14109,236 @@ mod tests {
         let (l, r) = routing_from_patch(&pdparse::parse_patch(TEST_OSC_PD).unwrap()).unwrap();
         assert_eq!((l, r), (440.0, 880.0));
     }
+
+    // ---- cycle 38 (w1-sigbr): throw~/catch~, samphold~, the mtof~ family ----
+
+    /// A 1-throw `throw~ a`/`catch~ a` patch lowers to the SAME IR as the
+    /// `s~ a`/`r~ a` spelling (hvcc: same send/receive objects, other prefix).
+    #[test]
+    fn throwcatch_single_is_sendrecv_alias() {
+        let tc = "#N canvas 0 0 1 1 10;\n#X obj 0 0 osc~ 440.1;\n#X obj 0 0 *~ 0.3;\n\
+                  #X obj 0 0 throw~ a;\n#X obj 0 0 catch~ a;\n#X obj 0 0 dac~;\n\
+                  #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n#X connect 3 0 4 1;\n";
+        let sr = tc.replace("throw~ a", "s~ a").replace("catch~ a", "r~ a");
+        let ctx = Context::create();
+        let a = build_from_text(&ctx, "tc", tc);
+        assert!(a.verify().is_ok(), "{:?}", a.verify().err());
+        let b = build_from_text(&ctx, "tc", &sr);
+        assert_eq!(ir_body(&a), ir_body(&b));
+        assert!(!ir_body(&a).contains("srvar"));
+    }
+
+    /// `throw~ a` and `s~ a` are DIFFERENT names (`thrwctch_sig_a` vs
+    /// `sndrcv_sig_a`): catch~ a hears only the throw, r~ a only the send.
+    #[test]
+    fn throwcatch_namespace_is_distinct_from_sendrecv() {
+        let pd = "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ 0.25;\n#X obj 0 0 throw~ a;\n\
+                  #X obj 0 0 sig~ -0.75;\n#X obj 0 0 s~ a;\n#X obj 0 0 catch~ a;\n#X obj 0 0 r~ a;\n\
+                  #X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 4 0 6 0;\n\
+                  #X connect 5 0 6 1;\n";
+        let ctx = Context::create();
+        let m = build_from_text(&ctx, "ns", pd);
+        let (l, r) = split_lr(&jit_render(&m, 16), 16);
+        assert!(l.iter().all(|x| x.to_bits() == 0.25f32.to_bits()), "{:?}", l);
+        assert!(r.iter().all(|x| x.to_bits() == (-0.75f32).to_bits()), "{:?}", r);
+    }
+
+    /// 3 throws into one catch~: hvcc's `r0 + (r1 + r2)` (generated C, evidence
+    /// tc3/tc14), NOT the left fold. 1e8 + (-1e8 + 20.5) = 16 in f32, while the
+    /// left fold gives 20.5: the IR must produce 16 bit-exactly. 4 throws:
+    /// `r0 + ((r1 + r2) + r3)`.
+    #[test]
+    fn throwcatch_sum_order_is_hvcc_cascade() {
+        let h = "#N canvas 0 0 1 1 10;\n";
+        let three = format!(
+            "{h}#X obj 0 0 sig~ 1e+08;\n#X obj 0 0 throw~ b;\n#X obj 0 0 sig~ -1e+08;\n\
+             #X obj 0 0 throw~ b;\n#X obj 0 0 sig~ 20.5;\n#X obj 0 0 throw~ b;\n#X obj 0 0 catch~ b;\n\
+             #X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 4 0 5 0;\n\
+             #X connect 6 0 7 0;\n"
+        );
+        let (a, b, c) = (1e8f32, -1e8f32, 20.5f32);
+        assert_ne!((a + (b + c)).to_bits(), ((a + b) + c).to_bits());
+        let ctx = Context::create();
+        let m = build_from_text(&ctx, "t3", &three);
+        let (l, _) = split_lr(&jit_render(&m, 8), 8);
+        assert!(l.iter().all(|x| x.to_bits() == (a + (b + c)).to_bits()), "{:?}", l);
+        let four = three.replace(
+            "#X obj 0 0 catch~ b;\n#X obj 0 0 dac~;\n",
+            "#X obj 0 0 catch~ b;\n#X obj 0 0 dac~;\n#X obj 0 0 sig~ 3e+07;\n#X obj 0 0 throw~ b;\n",
+        ) + "#X connect 8 0 9 0;\n";
+        let d = 3e7f32;
+        let m = build_from_text(&ctx, "t4", &four);
+        let (l, _) = split_lr(&jit_render(&m, 8), 8);
+        let want = a + ((b + c) + d);
+        assert_ne!(want.to_bits(), (a + (b + (c + d))).to_bits());
+        assert!(l.iter().all(|x| x.to_bits() == want.to_bits()), "{:?}", l);
+    }
+
+    /// Feedback with 2 throws (tc5 shape without lop~): throw 0 = phasor~ (its
+    /// write precedes the catch~'s chain -> CURRENT), throw 1 = catch~ * 0.45
+    /// (its own chain -> PREVIOUS sample): y[n] = ph[n] + 0.45 * y[n-1]. JIT
+    /// bit-exact over 3 blocks; one var slot (only the delayed throw).
+    #[test]
+    fn throwcatch_feedback_mixes_current_and_delayed() {
+        let pd = "#N canvas 0 0 1 1 10;\n#X obj 0 0 phasor~ 100;\n#X obj 0 0 throw~ a;\n\
+                  #X obj 0 0 catch~ a;\n#X obj 0 0 dac~;\n#X obj 0 0 *~ 0.45;\n#X obj 0 0 throw~ a;\n\
+                  #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 2 0 4 0;\n#X connect 4 0 5 0;\n";
+        let bs = 40;
+        let n = 3 * bs;
+        let ph = hvcc_phasor_ref(100.0, n);
+        let ctx = Context::create();
+        let m = build_from_text(&ctx, "fb", pd);
+        assert!(m.verify().is_ok(), "{:?}", m.verify().err());
+        let ir = m.print_to_string().to_string();
+        assert_eq!(ir.matches("%srvar0 = alloca float").count(), 1, "{}", ir);
+        assert!(!ir.contains("%srvar1 = alloca"), "{}", ir);
+        let (l, r) = split_lr(&jit_render_blocks(&m, bs, 3), bs);
+        let mut y = 0.0f32;
+        for i in 0..n {
+            y = ph[i] + y * 0.45f32;
+            assert_eq!(l[i].to_bits(), y.to_bits(), "i={}", i);
+            assert_eq!(r[i].to_bits(), 0);
+        }
+    }
+
+    /// throw~/catch~ shapes hvcc rejects or pdlang does not reproduce are hard
+    /// errors with NEW messages; s~/r~ refusals (3 sends) are unchanged.
+    #[test]
+    fn throwcatch_out_of_scope_is_error() {
+        let h = "#N canvas 0 0 1 1 10;\n";
+        let e = lower_err(&format!(
+            "{h}#X obj 0 0 osc~ 220;\n#X obj 0 0 throw~ a;\n#X obj 0 0 catch~ a;\n#X obj 0 0 dac~;\n\
+             #X obj 0 0 osc~ 3;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 4 0 2 0;\n"
+        ));
+        assert!(e.contains("catch~ (node 2) has an incoming edge (from node 4)"), "{}", e);
+        let e = lower_err(&format!(
+            "{h}#X obj 0 0 osc~ 220;\n#X obj 0 0 throw~ a;\n#X obj 0 0 catch~ b;\n#X obj 0 0 dac~;\n\
+             #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n"
+        ));
+        assert!(e.contains("catch~ (node 2) `b` has no connected throw~"), "{}", e);
+        let e = lower_err(&format!(
+            "{h}#X obj 0 0 osc~ 440;\n#X obj 0 0 s~ m;\n#X obj 0 0 s~ m;\n#X obj 0 0 s~ m;\n\
+             #X obj 0 0 r~ m;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n\
+             #X connect 0 0 3 0;\n#X connect 4 0 5 0;\n"
+        ));
+        assert!(e.contains("r~ (node 4) `m` has 3 connected s~: only 1 or 2"), "{}", e);
+        let e = lower_err(&format!(
+            "{h}#X obj 0 0 r~ none;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n"
+        ));
+        assert!(e.contains("r~ (node 0) `none` has no connected s~"), "{}", e);
+    }
+
+    /// samphold~ = hvcc `__del1~f` + `__lt~f` + `__samphold~f` (HV_SIMD_NONE):
+    /// d = c[n-1] (c[-1] = 0); if c[n] < d { s = x[n] }; out = s (s starts 0).
+    /// x = phasor~ 230 * 3 (so it varies), c = phasor~ 1700 (wraps often). JIT
+    /// bit-exact over 3 blocks; two zeroed cells, one `fcmp olt`, no fma.
+    #[test]
+    fn samphold_jit_bit_exact_vs_hvcc_kernel() {
+        let pd = "#N canvas 0 0 1 1 10;\n#X obj 0 0 phasor~ 230;\n#X obj 0 0 *~ 3;\n\
+                  #X obj 0 0 phasor~ 1700;\n#X obj 0 0 samphold~;\n#X obj 0 0 dac~;\n\
+                  #X connect 0 0 1 0;\n#X connect 1 0 3 0;\n#X connect 2 0 3 1;\n#X connect 3 0 4 0;\n";
+        let bs = 37;
+        let n = 3 * bs;
+        let x: Vec<f32> = hvcc_phasor_ref(230.0, n).iter().map(|v| v * 3.0f32).collect();
+        let c = hvcc_phasor_ref(1700.0, n);
+        let ctx = Context::create();
+        let m = build_from_text(&ctx, "sh", pd);
+        assert!(m.verify().is_ok(), "{:?}", m.verify().err());
+        let ir = m.print_to_string().to_string();
+        assert!(ir.contains("%samphold0_x1 = alloca float"), "{}", ir);
+        assert!(ir.contains("%samphold0_s = alloca float"), "{}", ir);
+        assert_eq!(ir.matches("fcmp olt").count(), 1, "{}", ir);
+        assert!(!ir.contains("call float @llvm.fma"), "{}", ir);
+        let (l, _) = split_lr(&jit_render_blocks(&m, bs, 3), bs);
+        let (mut d, mut s) = (0.0f32, 0.0f32);
+        let mut held = 0;
+        for i in 0..n {
+            let lt = c[i] < d;
+            d = c[i];
+            if lt {
+                s = x[i];
+                held += 1;
+            }
+            assert_eq!(l[i].to_bits(), s.to_bits(), "i={}", i);
+        }
+        assert!(held > 2, "the control must wrap several times");
+    }
+
+    /// samphold~ shapes outside the proven scope are hard errors (new messages).
+    #[test]
+    fn samphold_out_of_scope_is_error() {
+        let h = "#N canvas 0 0 1 1 10;\n";
+        let e = lower_err(&format!(
+            "{h}#X obj 0 0 osc~ 1234;\n#X obj 0 0 samphold~;\n#X obj 0 0 dac~;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n"
+        ));
+        assert!(e.contains("samphold~ (node 1) inlet 1 is unconnected"), "{}", e);
+        let e = lower_err(&format!(
+            "{h}#X obj 0 0 osc~ 1234;\n#X obj 0 0 phasor~ 9;\n#X obj 0 0 samphold~ 1;\n\
+             #X obj 0 0 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n#X connect 2 0 3 0;\n"
+        ));
+        assert!(e.contains("samphold~ (node 2) has creation arguments"), "{}", e);
+        let e = lower_err(&format!(
+            "{h}#X obj 0 0 osc~ 1234;\n#X obj 0 0 phasor~ 9;\n#X obj 0 0 samphold~;\n\
+             #X obj 0 0 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n#X connect 1 0 2 2;\n\
+             #X connect 2 0 3 0;\n"
+        ));
+        assert!(e.contains("samphold~ (node 2) inlet 2 is connected"), "{}", e);
+    }
+
+    /// mtof~ / dbtopow~ / dbtorms~ = hvcc's libs/pd bodies over `*~ k`, `-~ k`,
+    /// `exp~` (= `expf`), constants as C float literals: JIT bit-exact vs the
+    /// same f32 op chain in Rust (`f32::exp` = libm `expf`, like the JIT's
+    /// `llvm.exp.f32`); no fma, one `llvm.exp.f32` per object.
+    #[test]
+    fn mtof_family_jit_bit_exact() {
+        for (obj, x) in [
+            ("mtof~", 69.37f32),
+            ("mtof~", 12.25),
+            ("dbtopow~", 77.75),
+            ("dbtorms~", 93.5),
+            ("dbtorms~", 101.125),
+        ] {
+            let pd = format!(
+                "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ {x};\n#X obj 0 0 {obj};\n#X obj 0 0 dac~;\n\
+                 #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n"
+            );
+            let want = match obj {
+                "mtof~" => (x * 0.057762265046662f32).exp() * 8.175798915643707f32,
+                "dbtopow~" => ((x - 100.0f32) * 0.230258509299405f32).exp(),
+                _ => ((x - 100.0f32) * 0.115129254649702f32).exp(),
+            };
+            let ctx = Context::create();
+            let m = build_from_text(&ctx, "mt", &pd);
+            assert!(m.verify().is_ok(), "{:?}", m.verify().err());
+            let ir = m.print_to_string().to_string();
+            assert_eq!(ir.matches("call float @llvm.exp.f32").count(), 1, "{}", ir);
+            assert!(!ir.contains("call float @llvm.fma"), "{}", ir);
+            let (l, _) = split_lr(&jit_render(&m, 8), 8);
+            assert!(l.iter().all(|v| v.to_bits() == want.to_bits()), "{} {:?} {}", obj, l, want);
+        }
+    }
+
+    /// ftom~ / powtodb~ / rmstodb~ need hvcc's `__log2~f` (not lowered): hard
+    /// error; a mtof~ creation arg or a second inlet edge too.
+    #[test]
+    fn mtof_family_out_of_scope_is_error() {
+        for obj in ["ftom~", "powtodb~", "rmstodb~"] {
+            let e = lower_err(&format!(
+                "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ 440;\n#X obj 0 0 {obj};\n#X obj 0 0 dac~;\n\
+                 #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n"
+            ));
+            assert!(e.contains("needs hvcc's `__log2~f` primitive"), "{}", e);
+        }
+        let e = lower_err(
+            "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ 60;\n#X obj 0 0 mtof~ 3;\n#X obj 0 0 dac~;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+        );
+        assert!(e.contains("mtof~ (node 1) has creation arguments"), "{}", e);
+        let e = lower_err(
+            "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ 60;\n#X obj 0 0 dbtopow~;\n#X obj 0 0 dac~;\n\
+             #X connect 0 0 1 0;\n#X connect 0 0 1 1;\n#X connect 1 0 2 0;\n",
+        );
+        assert!(e.contains("dbtopow~ (node 1) inlet 1 is connected"), "{}", e);
+    }
 }
