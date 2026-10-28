@@ -8,7 +8,13 @@
 #                     # native-hvcc (gcc), wasm vs the emcc oracle (hvcc C built
 #                     # with emcc 6.0.13, Plan D54; native-hvcc number beside it),
 #                     # THEN the quick corpus sweep (harness/sweep.py --corpus
-#                     # --quick --jobs 4; cycle 33, R14) -- fails on any failing row
+#                     # --quick --jobs 4; cycle 33, R14) -- fails on any failing row,
+#                     # THEN the sweep-err leg (cycle 35; harness/corpus-errors.txt, ~0.1 s)
+#   ci/run.sh sweep-err [sweep.py args]
+#                     # cycle 35: cargo build, then sweep.py on harness/corpus-errors.txt: every
+#                     # row is `expect=error:/RX/` -- all 6 emits must exit rc 15 with a diagnostic
+#                     # matching RX (no oracle). PASS iff every refused shape is still refused.
+#   (quick also runs harness/test_sweep.py, the sweep.py self-test, since cycle 35)
 #   ci/run.sh bench   # native cycles/sample measurement (pdlang vs hvcc) — a
 #                     # NUMBER, not a pass/fail; exits non-zero only on a harness error
 #   ci/run.sh sweep [sweep.py args]
@@ -98,6 +104,8 @@ quick () {
   cargo clippy --all-targets -- -D warnings || fail "clippy reported warnings"
   say "cargo test"
   cargo test || fail "cargo test failed"
+  say "harness self-test (harness/test_sweep.py: sweep.py ARM fma check + expect=error parser)"
+  python3 "$HARNESS/test_sweep.py" || fail "harness/test_sweep.py failed"
   echo "quick tier: PASS"
 }
 
@@ -206,7 +214,8 @@ full () {
   parity "native" "$NATIVE_CAND"
   parity_wasm
   sweep_quick
-  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes)"
+  sweep_err_run "$BIN"
+  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused)"
 }
 
 # bench tier: MEASUREMENT (cycle 5). Not a pass/fail gate.
@@ -274,6 +283,40 @@ sweep_neg () {
   echo "sweep-neg tier wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "sweep-neg: the negative corpus did not fail exactly as expected (sweep.py rc=$rc; UNEXPECTED rows listed above)"
   say "sweep-neg tier: PASS (exactly the expected rows fail; every identity control passes)"
+}
+
+# sweep-err tier (cycle 35, task 35.2): the EXPECTED-ERROR corpus harness/corpus-errors.txt.
+# Every row is marked expect=error[:/REGEX/]: all 6 emit subcommands must exit rc 15 with a
+# matching diagnostic (no oracle, no render). Exit 0 iff every row is refused as expected.
+# Extra args are ADDED (--jobs 4 kept unless given; a later --corpus FILE replaces the default).
+# `full` runs it as a gated leg (sweep_err_leg) on the binary build_candidates built.
+sweep_err_run () {  # $1 = pdlang binary, rest = extra sweep.py args
+  local bin="$1" t0 rc; shift
+  t0=$(date +%s)
+  cd "$ROOT" || fail "no repo root"
+  local args=("$@") a has_jobs=0
+  for a in "$@"; do
+    case "$a" in --jobs|--jobs=*) has_jobs=1 ;; esac
+  done
+  [ $has_jobs -eq 1 ] || args=(--jobs 4 "${args[@]}")
+  say "sweep-err: harness/sweep.py --corpus harness/corpus-errors.txt ${args[*]}"
+  python3 "$HARNESS/sweep.py" --bin "$bin" --corpus "$HARNESS/corpus-errors.txt" \
+    --out "$KIROCREW_SCRATCH/pdlang_sweep_err" "${args[@]}"
+  rc=$?
+  echo "sweep-err wall time: $(( $(date +%s) - t0 )) s"
+  [ $rc -eq 0 ] || fail "sweep-err: at least one expected hard error was not refused as expected (sweep.py rc=$rc; failing rows listed above)"
+  echo "sweep-err: PASS (every row refused: rc 15 + matching diagnostic on all 6 emits)"
+}
+
+sweep_err () {
+  versions
+  cd "$SRC" || fail "no src dir"
+  say "cargo build"
+  cargo build || fail "cargo build failed"
+  BIN="$CARGO_TARGET_DIR/debug/pdlang"
+  [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
+  sweep_err_run "$BIN" "$@"
+  say "sweep-err tier: PASS"
 }
 
 # model tier (cycle 34, task 34.2): the pure-Python sample-exact specs of hvcc's
@@ -349,6 +392,7 @@ case "${1:-}" in
   bench) bench ;;
   sweep) shift; sweep "$@" ;;
   sweep-neg) shift; sweep_neg "$@" ;;
+  sweep-err) shift; sweep_err "$@" ;;
   model) model ;;
-  *) echo "usage: ci/run.sh {quick|full|bench|sweep [sweep.py args]|sweep-neg [sweep.py args]|model}" >&2; exit 2 ;;
+  *) echo "usage: ci/run.sh {quick|full|bench|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model}" >&2; exit 2 ;;
 esac
