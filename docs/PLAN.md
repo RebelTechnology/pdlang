@@ -28,9 +28,9 @@ Phase 2 stays CHARACTERIZED; IR opt / fast-math = Phase 4; DevX suite = Phase 4 
 Open risks **R14** (CI gates only test-osc.pd — cycle 33 w2 gates the sweep), **R15** (target-libm transcendentals), **R19** (scratch isolation),
 **R23** (render-loop alloca, B3 — now bites at bs 1 / ~9000 blocks on wasm; planned cycle 34), **R26** (NEW: the remaining verbatim signal tests
 need a control/message layer).
-APPROVALS queue EMPTY. Operator request STILL OPEN (non-blocking, repeated): the loop prompt's "Build env" block in `loop_dispatch.py` still names
-`LLVM_SYS_110_PREFIX=/usr` and `~/.local/arm-toolchain/bin`; the build env is the container (`docs/TOOLCHAIN.md`). The judge does not edit
-`loop_dispatch.py` (operator file, `session` branch).
+APPROVALS queue EMPTY. Operator request ("Build env" block in `loop_dispatch.py`) ADDRESSED by the operator on `session` during the cycle-32 judge
+wake, AFTER its PART 0 (`69f67b7`, rebased onto master as `b38716a`); it reaches master at the cycle-33 judge's PART 0. Until then the engineer prompt
+still shows the stale LLVM-11 block — TASKS says to ignore it.
 **Last updated:** 2026-10-28 (cycle 32 judge ruling, Plan v34)
 
 *(Cycle-31 header summary (Plan v33) is in PROGRESS.md "Cycle 31 - JUDGE ruling"; superseded here.)*
