@@ -191,6 +191,21 @@ sig~, osc~, dac~); all are hvcc-MATCH rows:
   (fractional floats for `%g`: `0.1`, `1e+06`, `-0`), a negative row (print order reversed) and an identity row;
   every existing signal row byte-identical (`--compare-bin`, a patch without `print` must not move).
 
+### 4.1 What landed in cycle 39 (w1-print, task 39.1)
+
+- **LANDED:** targets 1–4 (test_width, test_print, test_trigger, test_naked_dollar) — line-exact vs
+  golden AND hvcc `HV_SIMD_NONE` on native (gcc) and wasm (wasi-sdk/wasmtime, hvcc side built with
+  emcc), ARM hard-float link OK; gated in `full` as `ctlvec-pdlang` with 3 print probes and a
+  reversed-golden negative row (`harness/evidence/print-cycle39.txt`).
+- `CtlOp::Print { label, atoms }` (control.rs), `MAtom::Sym` only in print-only message boxes,
+  naked `$`, bare `t` / `t a` (already `t b b`), hvcc's `, f N` width suffix stripped (pdparse.rs);
+  the `pdlang_host_print` declaration + calls from `pdlang_init` (slice0.rs, §1.2 ABI as proposed,
+  docs/STATE-ABI.md); dac~-less print patches render silent stereo.
+- `herr35_h03_print` lifted and replaced by `herr39_e01_print_after_del` (new diagnostic).
+- **NOT landed:** a `print` fed from a `del` dispatch (refused; needs the dispatch-time call from
+  `pdlang_process` with the runtime `sts[]` timestamp), §4 targets 5–10, the hvcc warning for a bare
+  `t` (pdlang prints none).
+
 ## 5. Unknowns (stated plainly)
 
 - Fan-out order from one control outlet to several inlets (cycle 35 refuses it): not determined this cycle.
