@@ -23,8 +23,8 @@ env -i HOME="$HOME" PATH=/usr/bin:/bin KIROCREW_SCRATCH="$KIROCREW_SCRATCH/ci" \
 
 | File | Role |
 |---|---|
-| `ci/Dockerfile` | Ubuntu 24.04 base **pinned by digest**; LLVM 23.1.4, Rust 1.99.1 (rustfmt + clippy), wasi-sdk 34.0, wasmtime 50.0.0, ARM GNU (xPack) 15.2.1-1.1 — each a release tarball verified with `sha256sum -c`; gcc/g++ 13.3, Python 3.12 + an hvcc venv with exact-version apt pins and `pip --require-hashes`. No `curl \| sh`. |
-| `ci/container.sh` | `build` (tag `pdlang-ci:c29`, prints the image ID), `run <cmd>…`, `shell`, `image-id`. |
+| `ci/Dockerfile` | Ubuntu 24.04 base **pinned by digest**; LLVM 23.1.4, Rust 1.99.1 (rustfmt + clippy), wasi-sdk 34.0, wasmtime 50.0.0, ARM GNU (xPack) 15.2.1-1.1, emscripten/emcc 6.0.13 (emsdk commit + release binaries + node, cycle 30) — each a release tarball verified with `sha256sum -c`; gcc/g++ 13.3, Python 3.12 + an hvcc venv with exact-version apt pins and `pip --require-hashes`. No `curl \| sh`. |
+| `ci/container.sh` | `build` (tag `pdlang-ci:c30`, prints the image ID), `run <cmd>…`, `shell`, `image-id`. |
 
 `ci/container.sh run` bind-mounts, each at the **same absolute path** as on the
 host (so every path the harness already uses resolves unchanged): the repo /
@@ -50,10 +50,19 @@ Image ID, pins and checksums: `docs/TOOLCHAIN.md`.
 | Tier | What it runs | Gate? |
 |---|---|---|
 | **quick** | prints every tool version, then `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` (fmt/clippy are real gates now — the container has them; the host-era `[skip]` lines are gone) | yes |
-| **full** | quick, then: `cargo build`; emit + link the native candidate (gcc 13.3), the wasm candidate (wasi-sdk 34, `wasm32-wasip1`), and the ARM object with a hard-float link (`-mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 --specs=nosys.specs`, 0 `.f64` asserted; no run, D16); `cmp` vs the committed refs `harness/evidence/pdlang_render*`; `harness.py --n 4 --candidate` SNR-cluster parity on `test-osc.pd` for native and wasm (wasmtime 50), ≥ 90 dB | yes — the judge must not accept a red `full` |
+| **full** | quick, then: `cargo build`; emit + link the native candidate (gcc 13.3), the wasm candidate (wasi-sdk 34, `wasm32-wasip1`), and the ARM object with a hard-float link (`-mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 --specs=nosys.specs`, 0 `.f64` asserted; no run, D16); `cmp` vs the committed refs `harness/evidence/pdlang_render*`; SNR-cluster parity on `test-osc.pd`, ≥ 90 dB: **native** = `harness.py --n 4 --candidate` (vs hvcc built with gcc 13.3 / glibc 2.39); **wasm** = `harness/emcc_oracle.py --n 4 --candidate harness/wasm_candidate.sh` (vs hvcc's C built with the image's emcc 6.0.13 and run under wasmtime 50 — Plan D54; this number governs the exit code, the native-hvcc number is printed beside it, not gated) | yes — the judge must not accept a red `full` |
 | **bench** | `harness/bench.sh`: pdlang vs hvcc native cycles/sample on `test-osc.pd`, steady loop only, median/min/spread, equal geometry asserted (see `docs/BENCH.md`) | no — exit ≠ 0 only on a harness error |
 
-### Committed-ref cmps (re-baselined cycle 29 on LLVM 23.1.4)
+### wasm oracle (cycle 30)
+
+`harness/emcc_oracle.py` runs emcc **directly** inside the image
+(`PDLANG_CONTAINER=1` + `$EMCC` → mode `direct`; the image's emcc cache is
+writable by any uid) and through `docker run owlprogram:develop` on the host
+(mode `docker`, the cycle-29 path). Force one with `EMCC_MODE=direct|docker`.
+Both modes produce byte-identical hvcc renders (11 patches, cycle 30 evidence
+`harness/evidence/wasm-reproof-cycle30.txt` §2).
+
+### Committed-ref cmps (re-baselined cycle 29 on LLVM 23.1.4; wasm refs re-baselined cycle 30, B5)
 
 Gated (hard `cmp`, deterministic): `pdlang_render.ll`, `pdlang_render_wasm.ll`,
 `pdlang_render_wasm.o`, `pdlang_render_arm.ll`, `pdlang_render_arm.o`.
