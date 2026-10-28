@@ -4342,12 +4342,25 @@ fn build_graph_module<'ctx>(
     // Resolve the two dac~ inlets to signal trees, interning oscillators in
     // first-encounter order (L inlet first, then R) so phase-slot allocation
     // order matches the hand-built osc~/dac~ builder for test-osc.pd.
-    let dac = patch
-        .nodes
-        .iter()
-        .find(|n| n.name == "dac~")
-        .ok_or_else(|| "patch has no dac~ node".to_string())?;
-    let dac_index = dac.index;
+    let dac = patch.nodes.iter().find(|n| n.name == "dac~");
+    // Cycle 39: a patch with a `print` op may have no dac~ (hvcc's control tests:
+    // test-print.pd); it renders silent stereo. Every other dac~-less patch keeps
+    // the historical error, decided BEFORE the control plan so no diagnostic moves.
+    let plan_prints = |p: &Option<ControlPlan>| {
+        p.as_ref()
+            .map(|c| c.all_ops().any(|o| matches!(o, CtlOp::Print { .. })))
+            .unwrap_or(false)
+    };
+    if dac.is_none() {
+        // A dac~-less patch that contains a `print` object reports its control
+        // diagnostic (the reason it cannot print); any other keeps the old text.
+        let has_print_obj = patch.nodes.iter().any(|n| n.name == "print");
+        match ControlPlan::build(patch) {
+            Ok(ref p) if plan_prints(p) => {}
+            Err(e) if has_print_obj => return Err(e),
+            _ => return Err("patch has no dac~ node".to_string()),
+        }
+    }
 
     let mut oscs_order: Vec<(usize, f64)> = Vec::new();
     let mut lops_order: Vec<(usize, f32, FilterKind)> = Vec::new();
@@ -4359,21 +4372,27 @@ fn build_graph_module<'ctx>(
     let mut srp = SendRecvPlan::build(patch)?;
     srp.ctl = ctl_plan;
     let srp = srp;
+    let has_print = plan_prints(&srp.ctl);
     // A dac~ inlet with NO connection renders silence, as hvcc's (its output
     // buffer is zeroed and nothing is added). Needed by hvcc's verbatim
     // test-send_receive.pd (dac~ inlet 1 unconnected). A connected inlet takes
     // the unchanged path, so every prior patch's IR is untouched.
+    let dac_index = dac.map(|d| d.index).unwrap_or(usize::MAX);
     let dac_inlet_connected = |k: usize| {
-        patch
-            .edges
-            .iter()
-            .any(|e| e.dst_node == dac_index && e.dst_inlet == k)
+        dac.is_some()
+            && patch
+                .edges
+                .iter()
+                .any(|e| e.dst_node == dac_index && e.dst_inlet == k)
     };
     // Cycle 36 (B24): hvcc routes dac~ inlet i to output channel args[i] - 1
     // (HLangDac.py:46-50; no args = [1, 2], PdAudioIoObject.py:47-51). `chan[c]`
     // is the dac~ inlet feeding pdlang's output channel c (L = 0, R = 1); the
     // no-arg / `dac~ 1 2` / `dac~ 1` maps are the identity, so their IR is unchanged.
-    let chan = dac_channel_map(patch, dac)?;
+    let chan = match dac {
+        Some(d) => dac_channel_map(patch, d)?,
+        None => [None, None],
+    };
     let chan_connected = |c: usize| chan[c].map(dac_inlet_connected).unwrap_or(false);
     let sig_l = if chan_connected(0) {
         Some(resolve_signal(
@@ -4401,7 +4420,7 @@ fn build_graph_module<'ctx>(
     } else {
         None
     };
-    if sig_l.is_none() && sig_r.is_none() {
+    if sig_l.is_none() && sig_r.is_none() && !has_print {
         return Err(format!("dac~ (node {}) has no connected inlet", dac_index));
     }
     // The input of every interned one-sample var's s~ (resolved AFTER the dac~
@@ -5202,7 +5221,7 @@ fn build_graph_module<'ctx>(
     let ctl_rt: Option<CtlRt> = srp
         .ctl
         .as_ref()
-        .map(|cp| build_ctl_rt(&builder, &st, sr, two32, &oscs_order, &oscs, cp));
+        .map(|cp| build_ctl_rt(&module, &builder, &st, sr, two32, &oscs_order, &oscs, cp));
 
     let (out, bs, nblk) = match render_params {
         Some(p) => p,
@@ -5489,7 +5508,7 @@ impl<'ctx> DelayRt<'ctx> {
 /// `crate::control::CtlOp` for hvcc's semantics). `k` indexes `CtlRt::k`, the
 /// sr-dependent i32 constants computed once by init.
 #[derive(Clone, Copy, Debug)]
-enum RtOp {
+enum RtOp<'ctx> {
     Ramp {
         line: usize,
         v: f32,
@@ -5520,6 +5539,14 @@ enum RtOp {
         sig: usize,
         v: f32,
     },
+    /// Cycle 39: `pdlang_host_print(ctx, label, ts, atoms, n)` (docs/STATE-ABI.md).
+    Print {
+        f: FunctionValue<'ctx>,
+        ctxp: PointerValue<'ctx>,
+        label: PointerValue<'ctx>,
+        atoms: PointerValue<'ctx>,
+        n: u32,
+    },
 }
 
 /// The static loadbang event schedule at run time (cycle 35, R26;
@@ -5536,7 +5563,7 @@ struct CtlRt<'ctx> {
     ord: PointerValue<'ctx>,
     ndisp: usize,
     /// Per dispatch index: its updates in order.
-    disp_ops: Vec<Vec<RtOp>>,
+    disp_ops: Vec<Vec<RtOp<'ctx>>>,
     /// Per `line~` (file order): (node, [n, x, m, t] cells).
     lines: Vec<(usize, [PointerValue<'ctx>; 4])>,
     /// Per message-driven `phasor~`: (node, phase slot, increment cell).
@@ -5585,7 +5612,7 @@ fn emit_rt_ops<'ctx>(
     builder: &Builder<'ctx>,
     f32t: inkwell::types::FloatType<'ctx>,
     i32t: inkwell::types::IntType<'ctx>,
-    ops: &[RtOp],
+    ops: &[RtOp<'ctx>],
     cl: &CtlRt<'ctx>,
     oscs: &[OscInstance<'ctx>],
 ) {
@@ -5678,8 +5705,106 @@ fn emit_rt_ops<'ctx>(
                     .build_store(cl.sigs[sig].1, f32t.const_float(v as f64))
                     .unwrap();
             }
+            RtOp::Print {
+                f,
+                ctxp,
+                label,
+                atoms,
+                n,
+            } => {
+                // The loadbang instant: hvcc's message timestamp is 0.
+                builder
+                    .build_call(
+                        f,
+                        &[
+                            ctxp.into(),
+                            label.into(),
+                            i32t.const_zero().into(),
+                            atoms.into(),
+                            i32t.const_int(n as u64, false).into(),
+                        ],
+                        "",
+                    )
+                    .unwrap();
+            }
         }
     }
+}
+
+/// Cycle 39: the `pdlang_atom` constant array + label string of one `print`
+/// call, as private rodata globals, and the `pdlang_host_print` import (declared
+/// on first use, so a module without `print` has no import). The atom layout is
+/// C's `struct { uint32_t type; float f; const char *s; }` (type 0 bang, 1 float,
+/// 2 symbol); LLVM's data layout pads it exactly as the target's C ABI does.
+fn print_call_args<'ctx>(
+    module: &Module<'ctx>,
+    label: &str,
+    atoms: &[crate::control::MAtom],
+) -> (
+    FunctionValue<'ctx>,
+    PointerValue<'ctx>,
+    PointerValue<'ctx>,
+    u32,
+) {
+    use crate::control::MAtom;
+    let llctx = module.get_context();
+    let i32t = llctx.i32_type();
+    let f32t = llctx.f32_type();
+    let ptrt = llctx.ptr_type(AddressSpace::default());
+    let f = module.get_function("pdlang_host_print").unwrap_or_else(|| {
+        let ty = llctx.void_type().fn_type(
+            &[
+                ptrt.into(),
+                ptrt.into(),
+                i32t.into(),
+                ptrt.into(),
+                i32t.into(),
+            ],
+            false,
+        );
+        module.add_function("pdlang_host_print", ty, Some(Linkage::External))
+    });
+    let fresh = |prefix: &str| -> String {
+        let mut k = 0usize;
+        while module.get_global(&format!("{}{}", prefix, k)).is_some() {
+            k += 1;
+        }
+        format!("{}{}", prefix, k)
+    };
+    let cstr = |text: &str| -> PointerValue<'ctx> {
+        let v = llctx.const_string(text.as_bytes(), true);
+        let g = module.add_global(v.get_type(), None, &fresh("pdlang_print_str"));
+        g.set_initializer(&v);
+        g.set_constant(true);
+        g.set_linkage(Linkage::Private);
+        g.set_unnamed_addr(true);
+        g.as_pointer_value()
+    };
+    let lab = cstr(label);
+    let st = llctx.struct_type(&[i32t.into(), f32t.into(), ptrt.into()], false);
+    let elems: Vec<_> = atoms
+        .iter()
+        .map(|a| {
+            let (ty, fv, sp) = match a {
+                MAtom::Bang => (0u64, 0.0f64, ptrt.const_null()),
+                MAtom::F(v) => (1, *v as f64, ptrt.const_null()),
+                MAtom::Stop => (2, 0.0, cstr("stop")),
+                MAtom::Sym(t) => (2, 0.0, cstr(t)),
+            };
+            st.const_named_struct(&[
+                i32t.const_int(ty, false).into(),
+                f32t.const_float(fv).into(),
+                sp.into(),
+            ])
+        })
+        .collect();
+    let arr = st.const_array(&elems);
+    let g = module.add_global(arr.get_type(), None, &fresh("pdlang_print_atoms"));
+    g.set_initializer(&arr);
+    g.set_constant(true);
+    g.set_linkage(Linkage::Private);
+    g.set_unnamed_addr(true);
+    (f, lab, g.as_pointer_value(), atoms.len() as u32)
 }
 
 /// `p + i` for an i32 cell table (render alloca or ctx slot).
@@ -5706,6 +5831,7 @@ fn ctl_elem<'ctx>(
 /// (`ControlPlan::order_at` is the same algorithm in Rust). Unrolled, O(D^2).
 #[allow(clippy::too_many_arguments)]
 fn build_ctl_rt<'ctx>(
+    module: &Module<'ctx>,
     builder: &Builder<'ctx>,
     st: &StateAlloc<'ctx>,
     sr: FloatValue<'ctx>,
@@ -5793,10 +5919,28 @@ fn build_ctl_rt<'ctx>(
         })
         .collect();
     let mut k: Vec<IntValue> = Vec::new();
-    let conv = |ops: &[CtlOp], k: &mut Vec<IntValue<'ctx>>| -> Vec<RtOp> {
+    // Cycle 39: `print`'s ctx argument: the ctx pointer (ctx ABI) or NULL (the
+    // render ABI has no host context).
+    let print_ctx = st
+        .ctxp
+        .unwrap_or_else(|| llctx.ptr_type(AddressSpace::default()).const_null());
+    let conv = |ops: &[CtlOp], k: &mut Vec<IntValue<'ctx>>| -> Vec<RtOp<'ctx>> {
         let mut out = Vec::new();
         for op in ops {
             match *op {
+                CtlOp::Print {
+                    ref label,
+                    ref atoms,
+                } => {
+                    let (f, label, atoms, n) = print_call_args(module, label, atoms);
+                    out.push(RtOp::Print {
+                        f,
+                        ctxp: print_ctx,
+                        label,
+                        atoms,
+                        n,
+                    });
+                }
                 CtlOp::LineRamp { node, v, ms } => {
                     let line = cp
                         .lines
@@ -14399,5 +14543,61 @@ mod tests {
             "{}",
             e
         );
+    }
+
+    /// Cycle 39 (task 39.1): hvcc's test-print.pd (no dac~): the ctx module
+    /// imports `pdlang_host_print`, calls it 8 times from `pdlang_init` with the
+    /// ctx pointer and ts 0, renders silence; the render ABI passes NULL. A
+    /// patch without `print` has no import, and a dac~-less patch without
+    /// `print` keeps the historical error.
+    #[test]
+    fn print_host_import_only_with_print() {
+        let pd = "#N canvas 231 101 279 228 10;\n#X obj 33 124 t;\n#X obj 61 124 t b b;\n\
+            #X obj 33 32 loadbang;\n#X obj 182 179 print B;\n#X obj 33 178 print A;\n\
+            #X obj 106 125 t a a;\n#X msg 155 93 0.5;\n#X obj 155 124 t f f;\n\
+            #X msg 76 94 symbol dog;\n#X obj 33 54 t b b b b;\n#X connect 0 0 4 0;\n\
+            #X connect 0 1 3 0;\n#X connect 1 0 4 0;\n#X connect 1 1 3 0;\n#X connect 2 0 9 0;\n\
+            #X connect 5 0 4 0;\n#X connect 5 1 3 0;\n#X connect 6 0 7 0;\n#X connect 7 0 4 0;\n\
+            #X connect 7 1 3 0;\n#X connect 8 0 5 0;\n#X connect 9 0 0 0;\n#X connect 9 1 1 0;\n\
+            #X connect 9 2 8 0;\n#X connect 9 3 6 0;\n";
+        let patch = pdparse::parse_patch(pd).unwrap();
+        let ctx = Context::create();
+        let c = build_ctx_module_from_graph_seeded(&ctx, "c", &patch, None).expect("ctx lowers");
+        assert!(c.verify().is_ok());
+        let ir = c.print_to_string().to_string();
+        assert!(ir.contains("declare void @pdlang_host_print(ptr, ptr, i32, ptr, i32)"));
+        assert_eq!(
+            ir.matches("call void @pdlang_host_print(ptr %ctx, ")
+                .count(),
+            8,
+            "{}",
+            ir
+        );
+        assert_eq!(ir.matches(", i32 0, ptr @pdlang_print_atoms").count(), 8);
+        let r = build_module_from_graph(&ctx, "r", &patch).expect("render lowers");
+        assert!(r.verify().is_ok());
+        let ir = r.print_to_string().to_string();
+        assert_eq!(
+            ir.matches("call void @pdlang_host_print(ptr null, ")
+                .count(),
+            8
+        );
+        // no print -> no import (test-osc.pd via the slice-0 builder and a control patch)
+        let osc = build_slice0_module(&ctx, "o").print_to_string().to_string();
+        assert!(!osc.contains("pdlang_host_print"));
+        let line = "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X msg 0 0 1 20;\n\
+            #X obj 0 0 line~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+            #X connect 2 0 3 0;\n";
+        let lp = pdparse::parse_patch(line).unwrap();
+        let li = build_ctx_module_from_graph_seeded(&ctx, "l", &lp, None)
+            .unwrap()
+            .print_to_string()
+            .to_string();
+        assert!(!li.contains("pdlang_host_print") && !li.contains("pdlang_print_"));
+        // dac~-less, print-less: the historical error, not a control error
+        let nodac =
+            pdparse::parse_patch(&line.replace("#X obj 0 0 dac~;\n", "#X obj 0 0 f;\n")).unwrap();
+        let e = build_module_from_graph(&ctx, "n", &nodac).unwrap_err();
+        assert_eq!(e, "patch has no dac~ node");
     }
 }
