@@ -101,9 +101,9 @@ build_candidates () {
   "$BIN" render-emit-wasm "$BUILD/pdlang_render_wasm.o" "$BUILD/pdlang_render_wasm.ll" >/dev/null \
     || fail "wasm emit failed"
   "$WASI_CLANG" --target="$WASI_TARGET" --sysroot="$WASI_SYSROOT" -O2 \
-    -o "$BUILD/render.wasm" "$HARNESS/pdlang_render_shim_wasm.c" "$BUILD/pdlang_render_wasm.o" \
+    -o "$BUILD/pdlang_render.wasm" "$HARNESS/pdlang_render_shim_wasm.c" "$BUILD/pdlang_render_wasm.o" \
     || fail "wasm link failed"
-  export PDLANG_WASM="$BUILD/render.wasm"   # R8: CI sets it, not the caller
+  export PDLANG_WASM="$BUILD/pdlang_render.wasm"   # R8: CI sets it, not the caller
 
   say "emit + hard-float link ARM (thumbv7em, no run: D16)"
   "$BIN" render-emit-arm "$BUILD/pdlang_render_arm.o" "$BUILD/pdlang_render_arm.ll" >/dev/null \
@@ -133,6 +133,13 @@ ref_cmps () {
     echo "cmp pdlang_render.o (native, host-cpu, not gated): IDENTICAL"
   else
     echo "cmp pdlang_render.o (native, host-cpu, not gated): DIFFERS (machine-specific; B4)"
+  fi
+  # The LINKED wasm module embeds the output file name (name section) and the
+  # wasi-sdk sysroot's libc debug sections, so it is reported, not gated.
+  if cmp -s "$BUILD/pdlang_render.wasm" "$REFS/pdlang_render.wasm"; then
+    echo "cmp pdlang_render.wasm (linked module, not gated): IDENTICAL"
+  else
+    echo "cmp pdlang_render.wasm (linked module, not gated): DIFFERS"
   fi
 }
 
