@@ -45,7 +45,7 @@
 //! more than one dispatch (its pending-bang bookkeeping would depend on the
 //! runtime order), message boxes with `,` / `;` or `$0`.
 
-use crate::pdparse::{Arg, Node, NodeKind, Patch};
+use crate::pdparse::{Arg, Edge, Node, NodeKind, Patch};
 use std::collections::{HashMap, HashSet};
 
 /// One compile-time message atom.
@@ -169,7 +169,17 @@ fn is_ctl_supported(n: &Node) -> bool {
         NodeKind::Object => {
             matches!(
                 n.name.as_str(),
-                "loadbang" | "t" | "trigger" | "del" | "delay" | "bng" | "print"
+                "loadbang"
+                    | "t"
+                    | "trigger"
+                    | "del"
+                    | "delay"
+                    | "bng"
+                    | "print"
+                    | "s"
+                    | "send"
+                    | "r"
+                    | "receive"
             ) || binop_of(&n.name).is_some()
         }
     }
@@ -180,7 +190,11 @@ fn is_ctl_supported(n: &Node) -> bool {
 /// (hvcc's test-empty_patch, test-hanging_binop) renders silent stereo.
 pub fn is_control_only(patch: &Patch) -> bool {
     patch.nodes.iter().all(|n| match n.kind {
-        NodeKind::Placeholder => n.name == "msg" || n.name == "text",
+        NodeKind::Placeholder => {
+            n.name == "msg"
+                || n.name == "text"
+                || (n.name == "restore" && !patch.nesting.is_empty())
+        }
         NodeKind::Object => is_ctl_supported(n),
     })
 }
@@ -303,9 +317,7 @@ fn refused_reason(n: &Node) -> Option<&'static str> {
         "env~" | "snapshot~" | "threshold~" | "bang~" | "sig2float~" => {
             "control that reads a signal is outside the static loadbang schedule"
         }
-        "s" | "send" | "outlet" | "noteout" | "ctlout" => {
-            "control output is outside the static loadbang schedule"
-        }
+        "outlet" | "noteout" | "ctlout" => "control output is outside the static loadbang schedule",
         "table" | "tabwrite~" | "tabread" | "tabwrite" | "tabread~" | "tabread4~" | "tabosc4~"
         | "array" => "tables are outside the static loadbang schedule",
         "metro" | "pipe" | "timer" | "realtime" | "cputime" => {
@@ -403,8 +415,13 @@ pub fn parse_msg_body(n: &Node) -> Result<Vec<BoxAtom>, String> {
 /// Tokens with a backslash or an embedded `$` (other than `$N` / `\$N`) keep their
 /// refusal.
 pub fn parse_msg_body_opts(n: &Node, allow_sym: bool) -> Result<Vec<BoxAtom>, String> {
+    parse_msg_tokens(n, &n.body, allow_sym)
+}
+
+/// The atoms of one message (part): the cycle-35 / 39 token rules.
+fn parse_msg_tokens(n: &Node, toks: &[String], allow_sym: bool) -> Result<Vec<BoxAtom>, String> {
     let mut out = Vec::new();
-    for t in &n.body {
+    for t in toks {
         if t.contains(',') || t.contains(';') {
             return Err(cerr(
                 n,
@@ -455,6 +472,269 @@ pub fn parse_msg_body_opts(n: &Node, allow_sym: bool) -> Result<Vec<BoxAtom>, St
         }
     }
     Ok(out)
+}
+
+/// Cycle 41: does this message box use hvcc's `,` sequencing or `;` remote
+/// sends (a body token containing `,` or `;` — Pd writes them as `\,` / `\;`)?
+pub fn is_seq_msg(n: &Node) -> bool {
+    n.kind == NodeKind::Placeholder
+        && n.name == "msg"
+        && n.body.iter().any(|t| t.contains(',') || t.contains(';'))
+}
+
+/// Cycle 41: hvcc's message-box split, op for op from
+/// `interpreters/pd2hv/PdMessageObject.py:__init__`:
+/// `semi_split = obj_args[0].replace(r"\$", "$").split(r"\;")`, empty strings
+/// removed; `local = [li.strip().split() for li in semi_split[0].split(r"\,") if
+/// len(li.strip()) > 0]`; every later `\;` part is a remote message
+/// `{receiver: l_split[0], message: l_split[1:]}`. (`obj_args[0]` is the record's
+/// tokens joined by one space, `PdParser.py` `" ".join(line[4:])`.)
+#[derive(Clone, Debug, PartialEq)]
+pub struct MsgSplit {
+    /// The local messages, each a token list, sent out of the box's outlet in order.
+    pub local: Vec<Vec<String>>,
+    /// The remote messages: (receiver name, the message tokens — which may hold `\,`).
+    pub remote: Vec<(String, Vec<String>)>,
+}
+
+pub fn split_msg(n: &Node) -> Result<MsgSplit, String> {
+    let s = n.body.join(" ").replace("\\$", "$");
+    let semi: Vec<&str> = s.split("\\;").filter(|x| !x.is_empty()).collect();
+    let local = match semi.first() {
+        Some(first) => first
+            .split("\\,")
+            .filter(|li| !li.trim().is_empty())
+            .map(|li| li.split_whitespace().map(|t| t.to_string()).collect())
+            .collect(),
+        None => Vec::new(),
+    };
+    let mut remote = Vec::new();
+    for li in semi.iter().skip(1) {
+        let toks: Vec<String> = li.split_whitespace().map(|t| t.to_string()).collect();
+        match toks.split_first() {
+            None => {
+                // hvcc: `l_split[0]` of an all-blank part is an IndexError at generation.
+                return Err(cerr(
+                    n,
+                    "a `;` remote message with no receiver name (hvcc fails at generation: \
+                     IndexError in PdMessageObject) is not supported",
+                ));
+            }
+            Some((recv, msg)) => remote.push((recv.clone(), msg.to_vec())),
+        }
+    }
+    Ok(MsgSplit { local, remote })
+}
+
+/// Cycle 41: a control send / receive name (`s` / `send` / `r` / `receive`):
+/// the first arg, `""` when there is none (`PdSendObject` / `PdReceiveObject`:
+/// "send objects don't necessarily need to have a name"; a bare `s` reaches a
+/// bare `r`, test-send_receive.pd). Only a plain symbol name is supported.
+pub fn bus_name(n: &Node) -> Result<String, String> {
+    match n.args.as_slice() {
+        [] => Ok(String::new()),
+        [Arg::Sym(s)] if plain_symbol(s) => Ok(s.clone()),
+        [Arg::Sym(s)] => Err(cerr(
+            n,
+            &format!(
+                "control send / receive name `{}` (a `$`, backslash or quote in the name) is \
+                 not supported",
+                s
+            ),
+        )),
+        [Arg::Num(_)] => Err(cerr(
+            n,
+            "a numeric control send / receive name is not supported (hvcc renames it)",
+        )),
+        _ => Err(cerr(
+            n,
+            "a control send / receive with more than one argument (`@hv_param`, `@hv_event`, a \
+             receiver priority) is not supported",
+        )),
+    }
+}
+
+fn is_send_obj(n: &Node) -> bool {
+    n.kind == NodeKind::Object && (n.name == "s" || n.name == "send")
+}
+
+fn is_recv_obj(n: &Node) -> bool {
+    n.kind == NodeKind::Object && (n.name == "r" || n.name == "receive")
+}
+
+/// Cycle 41: hvcc's `PdParser.__create_send_recv` (pd2hv/PdParser.py): for every
+/// message box with remote (`;`) parts, in graph order, and for each remote part
+/// in order, a NEW message box (the part's tokens) and a NEW `send <receiver>`
+/// are added, the new box is connected from every upstream object of the
+/// original box (`for conn in conns["0"]: g.add_parsed_connection(up_index, 0,
+/// msg_index, 0)` — always OUTLET 0 of the upstream object) and to the send.
+/// These connections are appended after every `#X connect` of the file, so the
+/// remote parts fire after the upstream outlet's other receivers.
+/// Returns the augmented patch and, per added node, the original box it came from.
+fn augment_remote(patch: &Patch) -> Result<(Patch, HashMap<usize, usize>), String> {
+    let mut aug = patch.clone();
+    let mut origin = HashMap::new();
+    let mut next = patch.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    for n in &patch.nodes {
+        if !is_seq_msg(n) {
+            continue;
+        }
+        let split = split_msg(n)?;
+        if split.remote.is_empty() {
+            continue;
+        }
+        if patch
+            .nesting
+            .get(&n.index)
+            .map(|p| p.0 > 1)
+            .unwrap_or(false)
+        {
+            return Err(cerr(
+                n,
+                "a message box with `;` remote messages inside a sub-patch is not supported \
+                 (hvcc wires its remote parts from the sub-patch's own upstream objects)",
+            ));
+        }
+        let conns: Vec<&Edge> = patch
+            .edges
+            .iter()
+            .filter(|e| e.dst_node == n.index && e.dst_inlet == 0)
+            .collect();
+        if let Some(e) = conns.iter().find(|e| e.src_outlet != 0) {
+            return Err(cerr(
+                n,
+                &format!(
+                    "a message box with `;` remote messages fed from outlet {} of node {}: hvcc \
+                     re-wires its remote parts from OUTLET 0 of that object (pd2hv \
+                     __create_send_recv); not supported",
+                    e.src_outlet, e.src_node
+                ),
+            ));
+        }
+        for (recv, msg) in &split.remote {
+            if !plain_symbol(recv) || recv.parse::<f64>().is_ok() {
+                return Err(cerr(
+                    n,
+                    &format!(
+                        "`;` remote receiver name `{}` (a number, `$`, backslash or quote) is not \
+                         supported",
+                        recv
+                    ),
+                ));
+            }
+            let m = next;
+            let s = next + 1;
+            next += 2;
+            aug.nodes.push(Node {
+                index: m,
+                kind: NodeKind::Placeholder,
+                name: "msg".to_string(),
+                args: Vec::new(),
+                body: msg.clone(),
+            });
+            aug.nodes.push(Node {
+                index: s,
+                kind: NodeKind::Object,
+                name: "send".to_string(),
+                args: vec![Arg::Sym(recv.clone())],
+                body: Vec::new(),
+            });
+            origin.insert(m, n.index);
+            origin.insert(s, n.index);
+            for c in &conns {
+                aug.edges.push(Edge {
+                    src_node: c.src_node,
+                    src_outlet: 0,
+                    dst_node: m,
+                    dst_inlet: 0,
+                });
+            }
+            aug.edges.push(Edge {
+                src_node: m,
+                src_outlet: 0,
+                dst_node: s,
+                dst_inlet: 0,
+            });
+        }
+    }
+    Ok((aug, origin))
+}
+
+/// The pre-cycle-41 diagnostic for a `,` / `;` message box, kept verbatim (B26) for
+/// the shapes that stay refused: one reached from a `del` dispatch, or one whose
+/// output can reach a signal object.
+pub const SEQ_REFUSAL: &str =
+    "message boxes with `,` or `;` are not supported by the static schedule";
+
+/// `$N` substitution of one message (part): hvcc's `msg_setElementToFrom(m, i, n, N-1)`.
+fn substitute(n: &Node, body: &[BoxAtom], msg: &[MAtom]) -> Result<Vec<MAtom>, String> {
+    let mut m = Vec::with_capacity(body.len());
+    for a in body {
+        match a {
+            BoxAtom::Lit(x) => m.push(x.clone()),
+            BoxAtom::Dollar(k) => match msg.get(k - 1) {
+                Some(x) => m.push(x.clone()),
+                None => {
+                    return Err(cerr(
+                        n,
+                        &format!(
+                            "`${}` beyond the incoming {}-atom message (hv_assert in hvcc)",
+                            k,
+                            msg.len()
+                        ),
+                    ))
+                }
+            },
+        }
+    }
+    Ok(m)
+}
+
+/// The control successors of `node`: its outlet receivers, or (a send) the
+/// receivers of its bus.
+fn ctl_succ(
+    patch: &Patch,
+    out: &HashMap<(usize, usize), Vec<(usize, usize)>>,
+    send_name: &HashMap<usize, String>,
+    bus: &HashMap<String, Vec<usize>>,
+    node: usize,
+) -> Vec<usize> {
+    if let Some(nm) = send_name.get(&node) {
+        return bus.get(nm).cloned().unwrap_or_default();
+    }
+    let mut v: Vec<usize> = out
+        .iter()
+        .filter(|((s, _), _)| *s == node)
+        .flat_map(|(_, d)| d.iter().map(|(x, _)| *x))
+        .collect();
+    v.sort_unstable();
+    v.dedup();
+    let _ = patch;
+    v
+}
+
+/// Cycle 41: can a message out of `start` reach a signal object?
+fn reaches_signal(
+    patch: &Patch,
+    out: &HashMap<(usize, usize), Vec<(usize, usize)>>,
+    send_name: &HashMap<usize, String>,
+    bus: &HashMap<String, Vec<usize>>,
+    start: usize,
+) -> bool {
+    let mut seen = HashSet::new();
+    let mut stack = vec![start];
+    while let Some(x) = stack.pop() {
+        if !seen.insert(x) {
+            continue;
+        }
+        for d in ctl_succ(patch, out, send_name, bus, x) {
+            if patch.node(d).map(is_signal_obj).unwrap_or(false) {
+                return true;
+            }
+            stack.push(d);
+        }
+    }
+    false
 }
 
 /// A `[t ...]` cast.
@@ -522,6 +802,13 @@ struct Sim<'a> {
     /// Every control receiver of (node, outlet), in `#X connect` FILE order —
     /// hvcc's call order (cycle 40, docs/DESIGN-control-runtime.md section 6).
     out: HashMap<(usize, usize), Vec<(usize, usize)>>,
+    /// Cycle 41: each control send's bus name.
+    send_name: HashMap<usize, String>,
+    /// Cycle 41: per bus name, its receivers in hvcc's call order (file order).
+    bus: HashMap<String, Vec<usize>>,
+    /// Cycle 41: `,` / `;` message boxes (and those built from `;` parts) ->
+    /// the original message box.
+    seq_origin: HashMap<usize, usize>,
     /// Cycle 40: each control binop's stored right operand `k` (`cBinop_init`).
     binop_k: HashMap<usize, f32>,
     /// Cycle 40: binops with a connected right inlet (hvcc's stateful `__add`
@@ -664,26 +951,26 @@ impl<'a> Sim<'a> {
             }
         }
         if n.kind == NodeKind::Placeholder && n.name == "msg" {
-            let body = parse_msg_body_opts(n, self.print_only.contains(&node))?;
-            let mut m = Vec::with_capacity(body.len());
-            for a in body {
-                match a {
-                    BoxAtom::Lit(x) => m.push(x),
-                    BoxAtom::Dollar(k) => match msg.get(k - 1) {
-                        Some(x) => m.push(x.clone()),
-                        None => {
-                            return Err(cerr(
-                                n,
-                                &format!(
-                                    "`${}` beyond the incoming {}-atom message (hv_assert in hvcc)",
-                                    k,
-                                    msg.len()
-                                ),
-                            ))
-                        }
-                    },
+            let allow = self.print_only.contains(&node);
+            if let Some(org) = self.seq_origin.get(&node).copied() {
+                // Cycle 41: hvcc's `cMsg_*_sendMessage` builds and sends each local
+                // part in order (ControlMessage.get_C_impl: per part
+                // `msg_init(m, len, msg_getTimestamp(n))`, `msg_setElementToFrom(m,
+                // i, n, k-1)` for `$k`, then every receiver), only at the loadbang
+                // instant.
+                let on = self.node(org)?;
+                if cur.is_some() {
+                    return Err(cerr(on, SEQ_REFUSAL));
                 }
+                for part in split_msg(n)?.local {
+                    let body = parse_msg_tokens(on, &part, allow)?;
+                    let m = substitute(on, &body, msg)?;
+                    self.emit(node, 0, &m, cur, ops, depth)?;
+                }
+                return Ok(());
             }
+            let body = parse_msg_body_opts(n, allow)?;
+            let m = substitute(n, &body, msg)?;
             if m.is_empty() {
                 return Err(cerr(n, "an empty message box is not supported"));
             }
@@ -702,6 +989,27 @@ impl<'a> Sim<'a> {
                             }
                         }
                     }
+                }
+                Ok(())
+            }
+            "s" | "send" => {
+                // Cycle 41: `cSend_*_sendMessage` calls the grouped receiver,
+                // which calls every receiver's connections in hvcc's order.
+                if cur.is_some() {
+                    return Err(cerr(
+                        n,
+                        "a control send reached from a scheduled del bang is not supported (only \
+                         the loadbang instant routes control buses)",
+                    ));
+                }
+                let rs = self
+                    .send_name
+                    .get(&node)
+                    .and_then(|nm| self.bus.get(nm))
+                    .cloned()
+                    .unwrap_or_default();
+                for r in rs {
+                    self.emit(r, 0, msg, cur, ops, depth)?;
                 }
                 Ok(())
             }
@@ -872,6 +1180,9 @@ impl<'a> Sim<'a> {
 fn print_only_nodes(
     patch: &Patch,
     out: &HashMap<(usize, usize), Vec<(usize, usize)>>,
+    send_name: &HashMap<usize, String>,
+    bus: &HashMap<String, Vec<usize>>,
+    seq_origin: &HashMap<usize, usize>,
 ) -> HashSet<usize> {
     // Cycle 40: a control binop is a symbol sink too (`msg_isFloat(m, 0)` false:
     // the message is dropped on either inlet), and it only ever outputs floats.
@@ -886,20 +1197,22 @@ fn print_only_nodes(
     loop {
         let mut grew = false;
         for n in &patch.nodes {
+            // Cycle 41: control sends / receives relay too; a send with no
+            // receiver, a receive with no connection and a `,` / `;` box whose
+            // local output is unconnected drop the message (vacuously print-only).
+            let bus_obj = is_send_obj(n) || is_recv_obj(n);
             let relay = (n.kind == NodeKind::Placeholder && n.name == "msg")
-                || (n.kind == NodeKind::Object && (n.name == "t" || n.name == "trigger"));
+                || (n.kind == NodeKind::Object && (n.name == "t" || n.name == "trigger"))
+                || bus_obj;
             if !relay || good.contains(&n.index) {
                 continue;
             }
-            let dsts: Vec<usize> = out
-                .iter()
-                .filter(|((s, _), _)| *s == n.index)
-                .flat_map(|(_, v)| v.iter().map(|(d, _)| *d))
-                .collect();
+            let dsts = ctl_succ(patch, out, send_name, bus, n.index);
+            let vacuous_ok = bus_obj || seq_origin.contains_key(&n.index);
             // A non-signal edge out of this node that `out` does not hold (an
             // input-less bng never is a dst; signal edges are refused) cannot
             // exist, so `out` is the node's whole fan-out.
-            if !dsts.is_empty() && dsts.iter().all(|d| good.contains(d)) {
+            if (vacuous_ok || !dsts.is_empty()) && dsts.iter().all(|d| good.contains(d)) {
                 good.insert(n.index);
                 grew = true;
             }
@@ -923,23 +1236,86 @@ impl ControlPlan {
         if !engaged {
             return Ok(None);
         }
+        // Cycle 41: hvcc's `;` remote parts become new message boxes + sends
+        // (`augment_remote`); its error, if any, is reported after the class
+        // refusals below so no pre-existing diagnostic moves.
+        let aug_res = augment_remote(patch);
+        let senders: HashSet<String> = {
+            let p = aug_res.as_ref().map(|(a, _)| a).unwrap_or(patch);
+            p.nodes
+                .iter()
+                .filter(|n| is_send_obj(n))
+                .filter(|n| p.edges.iter().any(|e| e.dst_node == n.index))
+                .filter_map(|n| bus_name(n).ok())
+                .collect()
+        };
+        // Refused classes anywhere in a control patch (section 5). Cycle 41: an
+        // `r` / `receive` whose name has an internal sender is an internal control
+        // bus (hvcc `group_control_receivers`); without one it stays host input.
+        for n in &patch.nodes {
+            if is_recv_obj(n) {
+                let name = bus_name(n)?;
+                if senders.contains(&name) {
+                    continue;
+                }
+                // A `;` remote part that could not be built may be its sender.
+                if let Err(e) = &aug_res {
+                    return Err(e.clone());
+                }
+            }
+            if let Some(why) = refused_reason(n) {
+                return Err(cerr(n, why));
+            }
+        }
+        let (aug, origin) = aug_res?;
+        let patch = &aug;
         let node = |i: usize| {
             patch
                 .node(i)
                 .ok_or_else(|| format!("control: edge endpoint node {} not found", i))
         };
-        // Refused classes anywhere in a control patch (section 5).
-        for n in &patch.nodes {
-            if let Some(why) = refused_reason(n) {
-                return Err(cerr(n, why));
-            }
-        }
         // Edge classification + section-5 checks.
         let mut out: HashMap<(usize, usize), Vec<(usize, usize)>> = HashMap::new();
         let mut phasor_mode: HashMap<usize, PhasorMode> = HashMap::new();
         for e in &patch.edges {
             let s = node(e.src_node)?;
             let d = node(e.dst_node)?;
+            if !is_signal_obj(s)
+                && e.src_node == e.dst_node
+                && !(s.name == "del" || s.name == "delay")
+            {
+                // B37 (cycle 41): hvcc fails at generation on a control object
+                // connected to its own inlet (hv2ir `HeavyLangObject.py`
+                // `replace_connection`: ValueError ... is not in list). A `del`
+                // feeding itself keeps its pre-cycle-41 self-retrigger refusal
+                // (row herr35_h10_self_retrigger, B26).
+                return Err(cerr(
+                    s,
+                    &format!(
+                        "is connected to its own inlet (outlet {} -> inlet {}): hvcc fails at \
+                         generation on a control self-connection, so it is not supported",
+                        e.src_outlet, e.dst_inlet
+                    ),
+                ));
+            }
+            if is_send_obj(s) {
+                return Err(cerr(s, "a control send has no outlet"));
+            }
+            if is_recv_obj(d) {
+                return Err(cerr(
+                    d,
+                    "a connection into a control receive (setting its name) is not supported",
+                ));
+            }
+            if is_send_obj(d) && e.dst_inlet != 0 {
+                // pd2hv PdSendObject.validate_configuration: "Connections to the
+                // right inlet of a send object are not supported."
+                return Err(cerr(
+                    d,
+                    "a connection into the right inlet of a control send is not supported \
+                     (hvcc: a name should be given)",
+                ));
+            }
             if is_signal_obj(s) {
                 if !is_signal_obj(d) {
                     return Err(format!(
@@ -1067,10 +1443,65 @@ impl ControlPlan {
                 _ => {}
             }
         }
-        let print_only = print_only_nodes(patch, &out);
+        // Cycle 41: internal control buses. Every `s`/`send` name, and per name
+        // its receivers in hvcc's call order: `group_control_receivers` sorts the
+        // receivers by `priority` DESCENDING (`receivers.sort(key=lambda x:
+        // x.args["priority"], reverse=True)`), with pd2hv's default priority
+        // `(parent_graph.get_depth() * 1000) - instance` (PdReceiveObject.to_hv:
+        // "deeper receivers fire first. Receivers on the same level fire in the
+        // order of instantiation"). In one flat canvas that is FILE order.
+        let mut send_name: HashMap<usize, String> = HashMap::new();
+        let mut bus: HashMap<String, Vec<usize>> = HashMap::new();
+        for n in &patch.nodes {
+            if is_send_obj(n) {
+                send_name.insert(n.index, bus_name(n)?);
+            } else if is_recv_obj(n) {
+                bus.entry(bus_name(n)?).or_default().push(n.index);
+            }
+        }
+        // Deeper canvases first, then file (instantiation) order; a flat patch
+        // has no nesting entries and keeps node-index = file order.
+        let rank = |i: usize| match patch.nesting.get(&i) {
+            Some((d, s)) => (std::cmp::Reverse(*d), *s),
+            None => (std::cmp::Reverse(1), i),
+        };
+        for v in bus.values_mut() {
+            v.sort_by_key(|i| rank(*i));
+        }
+        // Message boxes with `,` / `;` (and the boxes their `;` parts became),
+        // each mapped to the original box (named in diagnostics).
+        let mut seq_origin: HashMap<usize, usize> = origin.clone();
+        for n in &patch.nodes {
+            if is_seq_msg(n) {
+                seq_origin.insert(n.index, n.index);
+            }
+        }
+        // A `,` / `;` message whose output can reach a signal object (line~,
+        // phasor~, sig~, osc~) keeps the pre-cycle-41 refusal (TASKS 41.2 item 1).
+        {
+            let mut seqs: Vec<(usize, usize)> = seq_origin.iter().map(|(a, b)| (*b, *a)).collect();
+            seqs.sort_unstable();
+            for (org, start) in seqs {
+                if reaches_signal(patch, &out, &send_name, &bus, start) {
+                    return Err(cerr(node(org)?, SEQ_REFUSAL));
+                }
+            }
+        }
+        let print_only = print_only_nodes(patch, &out, &send_name, &bus, &seq_origin);
         for n in &patch.nodes {
             if n.kind == NodeKind::Placeholder && n.name == "msg" {
-                parse_msg_body_opts(n, print_only.contains(&n.index))?;
+                let allow = print_only.contains(&n.index);
+                match seq_origin.get(&n.index) {
+                    Some(org) => {
+                        let on = node(*org)?;
+                        for part in split_msg(n)?.local {
+                            parse_msg_tokens(on, &part, allow)?;
+                        }
+                    }
+                    None => {
+                        parse_msg_body_opts(n, allow)?;
+                    }
+                }
             }
             if n.kind == NodeKind::Object && n.name == "print" {
                 print_label(n)?;
@@ -1097,6 +1528,9 @@ impl ControlPlan {
         let mut sim = Sim {
             patch,
             out,
+            send_name,
+            bus,
+            seq_origin,
             binop_k: HashMap::new(),
             binop_stateful,
             sends: 0,
@@ -1426,8 +1860,9 @@ mod tests {
         // metro
         let e = err("#X obj 50 50 metro 100;\n#X connect 0 0 3 0;\n#X connect 3 0 1 0;\n");
         assert!(e.contains("periodic"), "{}", e);
-        // control out (cycle 39: `print` is lowered now; `s` keeps the refusal)
-        let e = err("#X obj 50 50 s x;\n#X connect 0 0 3 0;\n");
+        // control out (cycle 39: `print` is lowered; cycle 41: `s` is an internal
+        // bus; `outlet` keeps the refusal)
+        let e = err("#X obj 50 50 outlet;\n#X connect 0 0 3 0;\n");
         assert!(e.contains("control output"), "{}", e);
         // host input
         let e = err("#X obj 50 50 r foo;\n#X connect 3 0 1 0;\n");
@@ -1818,5 +2253,155 @@ mod tests {
         )
         .unwrap();
         assert!(is_control_only(&p));
+    }
+
+    // ---- cycle 41 (w2-ctlmsg) --------------------------------------------
+
+    fn prints(p: &ControlPlan) -> Vec<String> {
+        p.root_ops
+            .iter()
+            .map(|o| match o {
+                CtlOp::Print { label, atoms } => {
+                    let a: Vec<String> = atoms
+                        .iter()
+                        .map(|x| match x {
+                            MAtom::F(v) => format!("{}", v),
+                            MAtom::Bang => "bang".into(),
+                            MAtom::Stop => "stop".into(),
+                            MAtom::Sym(s) => s.clone(),
+                        })
+                        .collect();
+                    format!("{}: {}", label, a.join(" "))
+                }
+                other => panic!("not a print: {:?}", other),
+            })
+            .collect()
+    }
+
+    /// hvcc's PdMessageObject split: local parts by `\,`, remote by `\;`, empty
+    /// parts dropped, a LEADING `\;` leaves the first part local (quirk kept).
+    #[test]
+    fn split_msg_matches_pd2hv() {
+        let n = |body: &str| Node {
+            index: 0,
+            kind: NodeKind::Placeholder,
+            name: "msg".into(),
+            args: vec![],
+            body: body.split_whitespace().map(|t| t.to_string()).collect(),
+        };
+        let s = split_msg(&n("_ \\; bla 1 \\; die \\$1 2 \\; blub 4 \\, \\$2 1")).unwrap();
+        assert_eq!(s.local, vec![vec!["_".to_string()]]);
+        assert_eq!(s.remote.len(), 3);
+        assert_eq!(s.remote[2].0, "blub");
+        assert_eq!(s.remote[2].1.join(" "), "4 \\, $2 1");
+        let s = split_msg(&n("message 1 \\, message 2 \\;")).unwrap();
+        assert_eq!(s.local.len(), 2);
+        assert!(s.remote.is_empty());
+        let s = split_msg(&n("\\; x 1")).unwrap();
+        assert_eq!(s.local, vec![vec!["x".to_string(), "1".to_string()]]);
+        assert!(split_msg(&n("a \\; \\; b 1")).is_err());
+    }
+
+    /// `,` parts are sent one after another, each with its own `$N`.
+    #[test]
+    fn comma_parts_in_order_with_dollars() {
+        let pd = "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X msg 0 0 3 4;\n\
+            #X msg 0 0 \\$2 \\$1 \\, sym \\$1 \\, \\$1 \\$2 \\$1;\n#X obj 0 0 print;\n\
+            #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
+        let p = plan(pd).unwrap().unwrap();
+        assert_eq!(
+            prints(&p),
+            vec!["print: 4 3", "print: sym 3", "print: 3 4 3"]
+        );
+    }
+
+    /// test-remote-msg.pd: remote parts fire after the upstream outlet's file
+    /// connections, `$N` from the ORIGINAL incoming message, `\,` inside a remote.
+    #[test]
+    fn remote_parts_after_fanout() {
+        let pd = "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 r bla;\n\
+            #X obj 0 0 print;\n#X obj 0 0 r die;\n#X obj 0 0 r blub;\n#X msg 0 0 3 2;\n\
+            #X msg 0 0 _ \\; bla 1 \\; die \\$1 2 \\; blub 4 \\, \\$2 1;\n\
+            #X connect 0 0 5 0;\n#X connect 1 0 2 0;\n#X connect 3 0 2 0;\n#X connect 4 0 2 0;\n\
+            #X connect 5 0 6 0;\n";
+        let p = plan(pd).unwrap().unwrap();
+        assert_eq!(
+            prints(&p),
+            vec!["print: 1", "print: 3 2", "print: 4", "print: 2 1"]
+        );
+    }
+
+    /// Receivers of one bus fire in FILE order (not connect order, not x).
+    #[test]
+    fn bus_receivers_in_file_order() {
+        let pd = "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 s x;\n\
+            #X obj 200 0 r x;\n#X obj 300 0 r x;\n#X obj 250 0 r x;\n#X obj 0 0 print A;\n\
+            #X obj 0 0 print B;\n#X obj 0 0 print C;\n#X connect 0 0 1 0;\n\
+            #X connect 4 0 7 0;\n#X connect 3 0 6 0;\n#X connect 2 0 5 0;\n";
+        let p = plan(pd).unwrap().unwrap();
+        assert_eq!(prints(&p), vec!["A: bang", "B: bang", "C: bang"]);
+        // an `s` with no receiver is a no-op; `r` with no sender stays host input
+        let pd = "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 s nobody;\n\
+            #X obj 0 0 r foo;\n#X obj 0 0 print;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n";
+        let e = plan(pd).unwrap_err();
+        assert!(e.contains("runtime / host input"), "{}", e);
+    }
+
+    /// Deeper receivers fire first (sub-patch), and sub-patch inlets are ordered
+    /// by x position.
+    #[test]
+    fn subpatch_depth_first_and_inlet_x_order() {
+        let pd = "#N canvas 0 0 500 300 10;\n#X obj 10 10 r w;\n#X obj 10 40 print TOP;\n\
+            #X obj 100 10 loadbang;\n#X obj 100 40 t b b;\n#X obj 200 70 s w;\n#X msg 100 70 4;\n\
+            #X msg 150 70 10;\n#N canvas 0 0 200 200 sub 0;\n#X obj 10 10 r w;\n\
+            #X obj 10 40 print SUB;\n#X connect 0 0 1 0;\n#X restore 300 40 pd sub;\n\
+            #N canvas 0 0 200 200 sub2 0;\n#X obj 100 10 inlet;\n#X obj 10 10 inlet;\n\
+            #X obj 10 50 -;\n#X obj 10 90 outlet;\n#X connect 0 0 2 1;\n#X connect 1 0 2 0;\n\
+            #X connect 2 0 3 0;\n#X restore 400 40 pd sub2;\n#X obj 400 100 print O;\n\
+            #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 3 1 4 0;\n#X connect 3 0 5 0;\n\
+            #X connect 3 0 6 0;\n#X connect 5 0 8 1;\n#X connect 6 0 8 0;\n#X connect 8 0 9 0;\n";
+        let p = plan(pd).unwrap().unwrap();
+        assert_eq!(prints(&p), vec!["SUB: bang", "TOP: bang", "O: 6"]);
+    }
+
+    /// B37 and the cycle-41 refusals.
+    #[test]
+    fn ctlmsg_refusals() {
+        let head = "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n";
+        let e = plan(&format!(
+            "{}#X obj 0 0 + 1;\n#X obj 0 0 print;\n#X connect 0 0 1 0;\n#X connect 1 0 1 1;\n\
+             #X connect 1 0 2 0;\n",
+            head
+        ))
+        .unwrap_err();
+        assert!(e.contains("connected to its own inlet"), "{}", e);
+        // `,` message reached from a del dispatch: the pre-cycle-41 text
+        let e = plan(&format!(
+            "{}#X obj 0 0 del 1;\n#X msg 0 0 1 \\, 2;\n#X obj 0 0 print;\n#X connect 0 0 1 0;\n\
+             #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+            head
+        ))
+        .unwrap_err();
+        assert!(e.contains(SEQ_REFUSAL), "{}", e);
+        // a send from a del dispatch
+        let e = plan(&format!(
+            "{}#X obj 0 0 del 1;\n#X obj 0 0 s x;\n#X obj 0 0 r x;\n#X obj 0 0 print;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n",
+            head
+        ))
+        .unwrap_err();
+        assert!(
+            e.contains("control send reached from a scheduled del"),
+            "{}",
+            e
+        );
+        // `;` fed from outlet 1
+        let e = plan(&format!(
+            "{}#X obj 0 0 t b b;\n#X msg 0 0 a \\; x 1;\n#X obj 0 0 r x;\n#X obj 0 0 print;\n\
+             #X connect 0 0 1 0;\n#X connect 1 1 2 0;\n#X connect 3 0 4 0;\n",
+            head
+        ))
+        .unwrap_err();
+        assert!(e.contains("OUTLET 0"), "{}", e);
     }
 }

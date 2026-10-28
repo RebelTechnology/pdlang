@@ -146,6 +146,12 @@ pub struct Patch {
     /// to a float (`Cannot convert argument "None" into float.`), so
     /// [`check_nonfinite_args`] refuses it where hvcc expects a float.
     pub nonfinite_args: Vec<(usize, usize, String)>,
+    /// Cycle 41: for a patch with flattened `pd` sub-patches only (empty for a
+    /// flat patch): per node index, (canvas depth — root 1, as hvcc's
+    /// `PdGraph.get_depth` — and the node's position in FILE order). hvcc fires
+    /// control receivers of one name deeper-first, then in instantiation order
+    /// (`PdReceiveObject.to_hv` priority).
+    pub nesting: std::collections::BTreeMap<usize, (u32, usize)>,
 }
 
 impl Patch {
@@ -247,17 +253,286 @@ fn strip_width(seg: &str) -> &str {
     seg
 }
 
+/// Cycle 41: split a patch's text into records at every `;` that is NOT escaped
+/// (`\;`). hvcc's `PdParser.get_pd_line` ends a record at a line ending in `;` but
+/// not `\;`, so a message box `hi hello \; param 1;` is ONE record whose body
+/// carries the `\;` token (`PdMessageObject` splits it into local / remote parts).
+/// A text without `\;` splits exactly as `text.split(';')` did before.
+fn split_records(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let b = text.as_bytes();
+    let mut start = 0;
+    for (i, &c) in b.iter().enumerate() {
+        if c == b';' && !(i > 0 && b[i - 1] == b'\\') {
+            out.push(&text[start..i]);
+            start = i + 1;
+        }
+    }
+    out.push(&text[start..]);
+    out
+}
+
 pub fn parse_patch(text: &str) -> Result<Patch, ParseError> {
+    if let Some(p) = parse_nested(text)? {
+        return Ok(p);
+    }
+    parse_flat(text)
+}
+
+/// Base of the node indices given to the nodes of the k-th flattened sub-patch
+/// (`SUB_BASE * k + local ordinal`), far above any root ordinal.
+pub const SUB_BASE: usize = 1 << 20;
+
+/// One canvas while walking a nested patch.
+struct Frame {
+    /// Its raw records (the opening `#N canvas` first).
+    recs: Vec<String>,
+    /// Per local node ordinal: (x position, global file-order serial).
+    meta: Vec<(i64, usize)>,
+    /// Children, in the order of their `#X restore` in this canvas.
+    kids: Vec<usize>,
+    depth: u32,
+    flattenable: bool,
+}
+
+/// Cycle 41: flatten `pd <name>` sub-patches (`#N canvas` ... `#X restore x y pd
+/// <name>`) into one graph the way hvcc's message dispatch sees them: an edge
+/// into the sub-patch's inlet k is replaced IN PLACE by the edges out of its k-th
+/// `inlet` object (inlets / outlets ordered by x position, `PdGraph` "set correct
+/// let index by sorting on x position"; hv2ir `HeavyGraph.get_ir_on_message`
+/// expands a graph inlet in place), and likewise for `outlet`. Only CONTROL
+/// sub-patches are flattened (no `~` object, no array / graph-on-parent record,
+/// a plain `pd` restore); `Ok(None)` for a flat patch or any other nesting, which
+/// keeps the historical flat parse (byte-identical for every existing patch).
+fn parse_nested(text: &str) -> Result<Option<Patch>, ParseError> {
+    let recs: Vec<&str> = split_records(text);
+    let canvases = recs
+        .iter()
+        .filter(|r| r.trim().starts_with("#N canvas"))
+        .count();
+    if canvases < 2 {
+        return Ok(None);
+    }
+    let mut frames: Vec<Frame> = Vec::new();
+    let mut stack: Vec<usize> = Vec::new();
+    let mut serial = 0usize;
+    for raw in recs {
+        let seg = strip_width(raw.trim());
+        if seg.is_empty() {
+            continue;
+        }
+        let toks: Vec<&str> = seg.split_whitespace().collect();
+        if toks.first() == Some(&"#N") && toks.get(1) == Some(&"canvas") {
+            let depth = stack.len() as u32 + 1;
+            frames.push(Frame {
+                recs: vec![seg.to_string()],
+                meta: Vec::new(),
+                kids: Vec::new(),
+                depth,
+                flattenable: true,
+            });
+            stack.push(frames.len() - 1);
+            continue;
+        }
+        let cur = match stack.last() {
+            Some(c) => *c,
+            None => return Ok(None),
+        };
+        if toks.first() == Some(&"#X") && toks.get(1) == Some(&"restore") {
+            if stack.len() < 2 {
+                return Ok(None);
+            }
+            let child = stack.pop().expect("child frame");
+            let parent = *stack.last().expect("parent frame");
+            if toks.get(4) != Some(&"pd") || toks.get(5) == Some(&"@hv_obj") {
+                return Ok(None);
+            }
+            frames[parent].kids.push(child);
+        }
+        let f = &mut frames[cur];
+        if toks.first() == Some(&"#X") {
+            match toks.get(1).copied() {
+                Some("connect") => {}
+                Some("coords") | Some("array") => {
+                    if f.depth > 1 {
+                        f.flattenable = false;
+                    }
+                }
+                _ => {
+                    if toks.get(1) == Some(&"obj")
+                        && toks.get(4).map(|c| c.ends_with('~')).unwrap_or(false)
+                    {
+                        f.flattenable = false;
+                    }
+                    let x = toks.get(2).and_then(|t| t.parse::<i64>().ok()).unwrap_or(0);
+                    f.meta.push((x, serial));
+                    serial += 1;
+                }
+            }
+        } else if toks.first() == Some(&"#A") && f.depth > 1 {
+            f.flattenable = false;
+        }
+        // The restore record belongs to the PARENT canvas (its node).
+        let owner = if toks.get(1) == Some(&"restore") {
+            *stack.last().expect("parent frame")
+        } else {
+            cur
+        };
+        if owner != cur {
+            // undo: the restore node's ordinal + serial belong to the parent.
+            let m = frames[cur].meta.pop().expect("restore meta");
+            frames[owner].meta.push(m);
+        }
+        frames[owner].recs.push(seg.to_string());
+    }
+    if stack.len() != 1 || frames.iter().any(|f| !f.flattenable) {
+        return Ok(None);
+    }
+    let mut next_base = 0usize;
+    let flat = flatten_frame(&frames, 0, 0, &mut next_base)?;
+    Ok(Some(flat))
+}
+
+/// Parse one canvas (its records as a standalone patch), recursively flatten its
+/// children, and return it with global node indices (`base` + local ordinal).
+fn flatten_frame(
+    frames: &[Frame],
+    fi: usize,
+    base: usize,
+    next_base: &mut usize,
+) -> Result<Patch, ParseError> {
+    let f = &frames[fi];
+    let text = f.recs.join(";\n") + ";\n";
+    let local = parse_flat(&text)?;
+    let g = |i: usize| base + i;
+    let mut out = Patch {
+        ignored_records: local.ignored_records,
+        ..Patch::default()
+    };
+    for n in &local.nodes {
+        let mut m = n.clone();
+        m.index = g(n.index);
+        out.nodes.push(m);
+        if let Some((_, s)) = f.meta.get(n.index) {
+            out.nesting.insert(g(n.index), (f.depth, *s));
+        }
+    }
+    for (i, p, t) in &local.nonfinite_args {
+        out.nonfinite_args.push((g(*i), *p, t.clone()));
+    }
+    let mut edges: Vec<Edge> = local
+        .edges
+        .iter()
+        .map(|e| Edge {
+            src_node: g(e.src_node),
+            src_outlet: e.src_outlet,
+            dst_node: g(e.dst_node),
+            dst_inlet: e.dst_inlet,
+        })
+        .collect();
+    // The restore nodes of this canvas, in order = its children, in order.
+    let restores: Vec<usize> = local
+        .nodes
+        .iter()
+        .filter(|n| n.kind == NodeKind::Placeholder && n.name == "restore")
+        .map(|n| g(n.index))
+        .collect();
+    for (r_node, &child) in restores.iter().zip(f.kids.iter()) {
+        *next_base += 1;
+        let cbase = SUB_BASE * *next_base;
+        let cp = flatten_frame(frames, child, cbase, next_base)?;
+        // inlet / outlet objects of the child's own canvas, sorted by x (stable).
+        let lets = |name: &str| -> Vec<usize> {
+            let mut v: Vec<(i64, usize)> = cp
+                .nodes
+                .iter()
+                .filter(|n| {
+                    n.kind == NodeKind::Object
+                        && n.name == name
+                        && n.index >= cbase
+                        && n.index < cbase + SUB_BASE
+                })
+                .map(|n| (frames[child].meta[n.index - cbase].0, n.index))
+                .collect();
+            v.sort_by_key(|p| p.0);
+            v.into_iter().map(|p| p.1).collect()
+        };
+        let inlets = lets("inlet");
+        let outlets = lets("outlet");
+        let out_of = |j: usize| -> Vec<(usize, usize)> {
+            edges
+                .iter()
+                .filter(|e| e.src_node == *r_node && e.src_outlet == j)
+                .map(|e| (e.dst_node, e.dst_inlet))
+                .collect()
+        };
+        // Child edges with an outlet object as destination expanded to the
+        // parent's edges out of the restore node's outlet j.
+        let expand_dst = |d: usize, di: usize| -> Vec<(usize, usize)> {
+            match outlets.iter().position(|&o| o == d) {
+                Some(j) => out_of(j),
+                None => vec![(d, di)],
+            }
+        };
+        let mut child_edges: Vec<Edge> = Vec::new();
+        for e in &cp.edges {
+            if inlets.contains(&e.src_node) {
+                continue;
+            }
+            for (d, di) in expand_dst(e.dst_node, e.dst_inlet) {
+                child_edges.push(Edge {
+                    src_node: e.src_node,
+                    src_outlet: e.src_outlet,
+                    dst_node: d,
+                    dst_inlet: di,
+                });
+            }
+        }
+        let mut new_edges: Vec<Edge> = Vec::new();
+        for e in &edges {
+            if e.src_node == *r_node {
+                continue; // replaced by the child's edges into its outlets
+            }
+            if e.dst_node == *r_node {
+                if let Some(&il) = inlets.get(e.dst_inlet) {
+                    for ce in cp.edges.iter().filter(|c| c.src_node == il) {
+                        for (d, di) in expand_dst(ce.dst_node, ce.dst_inlet) {
+                            new_edges.push(Edge {
+                                src_node: e.src_node,
+                                src_outlet: e.src_outlet,
+                                dst_node: d,
+                                dst_inlet: di,
+                            });
+                        }
+                    }
+                }
+                continue;
+            }
+            new_edges.push(e.clone());
+        }
+        new_edges.extend(child_edges);
+        edges = new_edges;
+        let drop: Vec<usize> = inlets.iter().chain(outlets.iter()).copied().collect();
+        out.nodes
+            .extend(cp.nodes.into_iter().filter(|n| !drop.contains(&n.index)));
+        out.nesting.extend(cp.nesting);
+        out.nonfinite_args.extend(cp.nonfinite_args);
+        out.ignored_records += cp.ignored_records;
+    }
+    out.edges = edges;
+    Ok(out)
+}
+
+fn parse_flat(text: &str) -> Result<Patch, ParseError> {
     let mut patch = Patch::default();
     let mut node_index: usize = 0;
     let mut saw_canvas = false;
 
-    // Records are ';'-terminated. Split on ';', trim each segment; a segment
-    // that is empty after trimming (e.g. the tail after the final ';') is not a
-    // record. NB (scope): this slice does not implement escaped-';' handling —
-    // a msg box can embed one, but msg is a topology-only placeholder here and
-    // its body is not parsed, so a stray split only adds an ignored tail.
-    for (seg_no, raw) in text.split(';').enumerate() {
+    // Records are ';'-terminated. Split on every unescaped ';' (cycle 41: an
+    // escaped `\;` inside a message box stays in its record, as hvcc's
+    // `get_pd_line`), trim each segment; a segment that is empty after trimming
+    // (e.g. the tail after the final ';') is not a record.
+    for (seg_no, raw) in split_records(text).into_iter().enumerate() {
         let seg = strip_width(raw.trim());
         if seg.is_empty() {
             continue;
@@ -708,5 +983,47 @@ mod tests {
         assert_eq!(p.nodes[1].kind, NodeKind::Object);
         assert_eq!(p.nodes[1].name, "dac~");
         assert_eq!(p.ignored_records, 0, "a comment is a node, not ignored");
+    }
+
+    /// Cycle 41: an escaped `\;` stays inside its message record.
+    #[test]
+    fn escaped_semicolon_stays_in_msg() {
+        let p =
+            parse_patch("#N canvas 0 0 1 1 10;\n#X msg 0 0 hi \\; param 1;\n#X obj 0 0 print;\n")
+                .unwrap();
+        assert_eq!(p.nodes.len(), 2);
+        assert_eq!(p.nodes[0].body, vec!["hi", "\\;", "param", "1"]);
+        assert!(p.nesting.is_empty());
+    }
+
+    /// Cycle 41: a control `pd` sub-patch is flattened (inlet edges spliced in
+    /// place, x-sorted lets); a signal sub-patch keeps the historical flat parse.
+    #[test]
+    fn control_subpatch_flattened_signal_one_not() {
+        let pd = "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#N canvas 0 0 1 1 sub 0;\n\
+            #X obj 50 0 inlet;\n#X obj 5 0 inlet;\n#X obj 0 0 print;\n#X connect 0 0 2 0;\n\
+            #X restore 0 0 pd sub;\n#X obj 0 0 print Z;\n#X connect 0 0 1 1;\n#X connect 0 0 2 0;\n";
+        let p = parse_patch(pd).unwrap();
+        assert!(p.nodes.iter().all(|n| n.name != "inlet"));
+        let pr = p
+            .nodes
+            .iter()
+            .find(|n| n.name == "print" && n.body.is_empty())
+            .unwrap();
+        assert_eq!(
+            p.edges[0],
+            Edge {
+                src_node: 0,
+                src_outlet: 0,
+                dst_node: pr.index,
+                dst_inlet: 0
+            },
+            "edge into inlet 1 (x=50) spliced in place, before the edge to print Z"
+        );
+        assert_eq!(p.nesting.get(&pr.index).map(|d| d.0), Some(2));
+        let sig = pd.replace("#X obj 0 0 print;", "#X obj 0 0 osc~;");
+        let q = parse_patch(&sig).unwrap();
+        assert!(q.nesting.is_empty(), "signal sub-patch: legacy flat parse");
+        assert_eq!(q, parse_flat(&sig).unwrap());
     }
 }
