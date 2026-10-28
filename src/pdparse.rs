@@ -185,6 +185,20 @@ fn is_non_node_x_record(selector: &str) -> bool {
 /// `#X connect`, `#X coords`, `#X array` and `#A` rows do not. Records are split
 /// on `;`; tokens on ASCII spaces. Blank segments (trailing newline after the
 /// last `;`) are skipped. The first record MUST be `#N canvas`.
+/// hvcc's `RE_WIDTH = re.compile(r", f \d+$")` (`PdParser.py:63`, applied in
+/// `split_line:129` to every record before tokenising): Pd's box-width suffix
+/// (`#X obj 15 10 loadbang, f 13`, `#X msg 15 33 hello, f 9`) is dropped.
+/// Cycle 39 (test-width.pd). A record without the suffix is returned unchanged.
+fn strip_width(seg: &str) -> &str {
+    if let Some(pos) = seg.rfind(", f ") {
+        let tail = &seg[pos + 4..];
+        if !tail.is_empty() && tail.bytes().all(|b| b.is_ascii_digit()) {
+            return &seg[..pos];
+        }
+    }
+    seg
+}
+
 pub fn parse_patch(text: &str) -> Result<Patch, ParseError> {
     let mut patch = Patch::default();
     let mut node_index: usize = 0;
@@ -196,7 +210,7 @@ pub fn parse_patch(text: &str) -> Result<Patch, ParseError> {
     // a msg box can embed one, but msg is a topology-only placeholder here and
     // its body is not parsed, so a stray split only adds an ignored tail.
     for (seg_no, raw) in text.split(';').enumerate() {
-        let seg = raw.trim();
+        let seg = strip_width(raw.trim());
         if seg.is_empty() {
             continue;
         }
@@ -271,7 +285,9 @@ pub fn parse_patch(text: &str) -> Result<Patch, ParseError> {
                         // Cycle 36 (B24): a `dac~` keeps its raw arg tokens, because
                         // hvcc parses them with Python's `int()` (PdAudioIoObject.py:50),
                         // which refuses `2.0` / `1e0` that `f64` parsing would accept.
-                        let body = if name == "dac~" && toks.len() > 5 {
+                        // Cycle 39: `print` keeps its raw label token (hvcc's label is
+                        // the arg TEXT: `print 1.50` prints `1.50:`).
+                        let body = if (name == "dac~" || name == "print") && toks.len() > 5 {
                             toks[5..].iter().map(|t| (*t).to_string()).collect()
                         } else {
                             Vec::new()
