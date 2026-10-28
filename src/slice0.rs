@@ -32,6 +32,7 @@ use inkwell::values::{FloatValue, FunctionValue, IntValue, PointerValue};
 use inkwell::AddressSpace;
 use inkwell::IntPredicate;
 
+use crate::control::{ControlPlan, CtlOp, PhasorMode};
 use crate::pdparse::{self, Patch};
 
 /// hvcc's exact literal constants for the osc~ sine polynomial
@@ -348,6 +349,9 @@ struct OscInstance<'ctx> {
     node_index: usize,
     phase_ptr: PointerValue<'ctx>,
     inc: IntValue<'ctx>,
+    /// Cycle 35: a signal-rate `phasor~` (`__phasor~f`) slot's
+    /// `f2sc = (float)(2^32 / sr)` (`sPhasor_init`); `None` for every other slot.
+    f2sc: Option<FloatValue<'ctx>>,
 }
 
 /// Which hardcoded filter composite a state slot belongs to (cycle 20, D44).
@@ -649,6 +653,16 @@ enum Signal {
     /// before the write, every other vd~ after it — hvcc's schedule). See
     /// `eval_node`.
     VdRead(usize, usize, Box<Signal>),
+    /// A control-driven source (cycle 35, R26; `crate::control`) — `(node
+    /// index)`: a `line~`, or a message-driven `phasor~` (`__phasor_k~f` with a
+    /// mutable increment cell). Neither reads a signal, so its sample is
+    /// computed at the start of each sample, right after that sample's due
+    /// control events (`emit_block_loop`), and pre-seeded into the memo.
+    Ctl(usize),
+    /// hvcc's signal-rate `phasor~` (cycle 35) — `(node index, phase slot,
+    /// frequency signal)`: `__hv_phasor_f` HV_SIMD_NONE (HvSignalPhasor.h:102-107)
+    /// `out = bits((phase >> 9) | 0x3F800000) - 1.0f; phase += (int)(in * f2sc)`.
+    PhasorSig(usize, usize, Box<Signal>),
 }
 
 /// Memo key of OUTLET 1 (imaginary) of a `cpole~` / `czero~` / `czero_rev~`
@@ -707,6 +721,8 @@ impl Signal {
             Signal::CFilt(key, _, _, _, _, _) => *key,
             Signal::DelRead(ni, _) => *ni,
             Signal::VdRead(ni, _, _) => *ni,
+            Signal::Ctl(ni) => *ni,
+            Signal::PhasorSig(ni, _, _) => *ni,
         }
     }
 }
@@ -782,6 +798,9 @@ struct SendRecvPlan {
     /// Fixed-delay `delwrite~` / `delread~` plan (cycle 32). Empty for every
     /// patch without delay lines.
     delay: DelayPlan,
+    /// The static loadbang event schedule (cycle 35, R26; `crate::control`).
+    /// `None` for every patch without control.
+    ctl: Option<ControlPlan>,
 }
 
 /// Pseudo-inlet holding the REST of an identity binop's split left-inlet list
@@ -1206,6 +1225,7 @@ impl FmaPlan {
             Signal::HipGain(ni, k, s) => Signal::HipGain(ni, k, bx(s)?),
             Signal::Biquad(ni, k, s) => Signal::Biquad(ni, k, bx(s)?),
             Signal::VdRead(ni, k, s) => Signal::VdRead(ni, k, bx(s)?),
+            Signal::PhasorSig(ni, k, s) => Signal::PhasorSig(ni, k, bx(s)?),
             Signal::CFilt(key, ni, k, kind, outlet, ins) => Signal::CFilt(
                 key,
                 ni,
@@ -1221,7 +1241,8 @@ impl FmaPlan {
             | Signal::Phasor(..)
             | Signal::Noise(..)
             | Signal::VarRead(..)
-            | Signal::DelRead(..)) => leaf,
+            | Signal::DelRead(..)
+            | Signal::Ctl(..)) => leaf,
         })
     }
 }
@@ -2105,6 +2126,65 @@ fn resolve_edge(
             // form is in scope, so ANY edge into this node is an honest hard error
             // (C6): inlet 0 (signal-rate frequency `__phasor~f`, or a control-rate
             // frequency message) and inlet 1 (phase reset). Never silently ignored.
+            //
+            // Cycle 35 (R26): a phasor~ driven by the static loadbang schedule
+            // (`crate::control`) or by a signal on inlet 0 takes the arms below.
+            let mode = srp.ctl.as_ref().and_then(|c| c.phasor_mode(src.index));
+            if let Some(mode) = mode {
+                if let Some(e) = patch.edges.iter().find(|e| {
+                    e.dst_node == src.index
+                        && e.dst_inlet == 1
+                        && patch
+                            .node(e.src_node)
+                            .map(|n| n.name.ends_with('~'))
+                            .unwrap_or(false)
+                }) {
+                    return Err(format!(
+                        "phasor~ (node {}) inlet 1 (phase reset) is connected to a signal (from                          node {}): only control (message) phase resets are supported",
+                        src.index, e.src_node
+                    ));
+                }
+                let intern = |oscs_order: &mut Vec<(usize, f64)>, freq: f64| -> usize {
+                    match oscs_order.iter().position(|(ni, _)| *ni == src.index) {
+                        Some(i) => i,
+                        None => {
+                            oscs_order.push((src.index, freq));
+                            oscs_order.len() - 1
+                        }
+                    }
+                };
+                return match mode {
+                    PhasorMode::Signal => {
+                        // hvcc's `__phasor~f` (HLangPhasor.py: a signal on inlet 0):
+                        // phase zeroed, f2sc = (float)(2^32/sr) (`sPhasor_init`); the
+                        // frequency arg is unused. The slot's `inc` is unused too.
+                        let input = resolve_signal(
+                            patch,
+                            src.index,
+                            0,
+                            oscs_order,
+                            lops_order,
+                            noises_order,
+                            srp,
+                        )?;
+                        let idx = intern(oscs_order, 0.0);
+                        Ok(Signal::PhasorSig(src.index, idx, Box::new(input)))
+                    }
+                    PhasorMode::Control => {
+                        // `__phasor_k~f` with message-driven frequency / phase: the
+                        // slot's inc is the INITIAL increment (from the arg, exactly as
+                        // the constant phasor~), copied into a mutable cell.
+                        let freq = match src.args.first() {
+                            None => 0.0,
+                            Some(a) => a.as_num().ok_or_else(|| {
+                                format!("phasor~ (node {}) frequency arg is not a number", src.index)
+                            })?,
+                        };
+                        intern(oscs_order, (freq as f32) as f64);
+                        Ok(Signal::Ctl(src.index))
+                    }
+                };
+            }
             if let Some(e) = patch.edges.iter().find(|e| e.dst_node == src.index) {
                 let what = if e.dst_inlet == 0 {
                     "inlet 0 (frequency) is connected: signal-rate __phasor~f / runtime \
@@ -2140,6 +2220,19 @@ fn resolve_edge(
                 }
             };
             Ok(Signal::Phasor(src.index, idx))
+        }
+        "line~" => {
+            // Cycle 35 (R26): `line~` driven by the static loadbang schedule
+            // (`crate::control`; its creation args / inputs were validated there).
+            // Its per-sample kernel runs after the sample's control events and is
+            // pre-seeded into the memo (`emit_block_loop`).
+            if srp.ctl.is_none() {
+                return Err(format!("line~ (node {}) without a control plan", src.index));
+            }
+            if edge.src_outlet != 0 {
+                return Err(format!("line~ (node {}) has no outlet {}", src.index, edge.src_outlet));
+            }
+            Ok(Signal::Ctl(src.index))
         }
         "sig~" => {
             // `sig~` is a constant SOURCE (a `SignalVar`), NOT a binop: it has
@@ -3387,6 +3480,48 @@ fn eval_node<'ctx>(
                 ni, k
             )
         }
+        Signal::Ctl(ni) => {
+            // Computed after the sample's due control events and pre-seeded into
+            // `cache` (emit_block_loop, cycle 35); reaching here is a compiler bug.
+            unreachable!(
+                "control-driven node {} must be pre-seeded in the sample",
+                ni
+            )
+        }
+        Signal::PhasorSig(_, i, input) => {
+            // `__hv_phasor_f` HV_SIMD_NONE (HvSignalPhasor.h:102-107), in order:
+            //   uphase.u = (phase >> 9) | 0x3F800000; out = uphase.f - 1.0f;
+            //   phase += (int)(in * f2sc)        (f32 multiply, fptosi, u32 wrap)
+            let x = eval_node(
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+            );
+            let o = &oscs[*i];
+            let f2sc = o.f2sc.expect("signal-rate phasor~ slot has f2sc");
+            let phase = builder
+                .build_load(i32t, o.phase_ptr, "phs_phase")
+                .unwrap()
+                .into_int_value();
+            let shifted = builder
+                .build_right_shift(phase, i32t.const_int(9, false), false, "phs_sh")
+                .unwrap();
+            let ored = builder
+                .build_or(shifted, i32t.const_int(0x3F80_0000, false), "phs_or")
+                .unwrap();
+            let as_f32 = builder
+                .build_bit_cast(ored, f32t, "phs_f")
+                .unwrap()
+                .into_float_value();
+            let out = builder
+                .build_float_sub(as_f32, f32t.const_float(1.0), "phs_out")
+                .unwrap();
+            let step_f = builder.build_float_mul(x, f2sc, "phs_stepf").unwrap();
+            let step = builder
+                .build_float_to_signed_int(step_f, i32t, "phs_step")
+                .unwrap();
+            let next = builder.build_int_add(phase, step, "phs_next").unwrap();
+            builder.build_store(o.phase_ptr, next).unwrap();
+            out
+        }
         Signal::VdRead(_, k, input) => {
             // `vd~` / `delread4~` (cycle 33, B14) — hvcc's `libs/pd/vd~.pd` as
             // its GENERATED process() runs it on HV_SIMD_NONE (evidence
@@ -3839,7 +3974,11 @@ fn build_graph_module<'ctx>(
     let mut noises_order: Vec<usize> = Vec::new();
     // Signal s~/r~ plan (cycle 23, D47): hvcc's var write/read order, computed
     // once from the whole patch (a patch with no s~/r~ gets an empty plan).
-    let srp = SendRecvPlan::build(patch)?;
+    // Control first (cycle 35): its section-5 hard errors name the control cause.
+    let ctl_plan = ControlPlan::build(patch)?;
+    let mut srp = SendRecvPlan::build(patch)?;
+    srp.ctl = ctl_plan;
+    let srp = srp;
     // A dac~ inlet with NO connection renders silence, as hvcc's (its output
     // buffer is zeroed and nothing is added). Needed by hvcc's verbatim
     // test-send_receive.pd (dac~ inlet 1 unconnected). A connected inlet takes
@@ -4095,6 +4234,25 @@ fn build_graph_module<'ctx>(
         builder.build_store(*p, i32t.const_zero()).unwrap();
     }
 
+    // Signal-rate phasor~ slots (cycle 35): one `f2sc = (float)(2^32 / sr)`
+    // (`sPhasor_init`), emitted ONLY when such a slot exists.
+    let sig_slots: Vec<usize> = srp
+        .ctl
+        .as_ref()
+        .map(|c| {
+            c.phasors
+                .iter()
+                .filter(|p| p.1 == PhasorMode::Signal)
+                .filter_map(|p| oscs_order.iter().position(|(ni, _)| *ni == p.0))
+                .collect()
+        })
+        .unwrap_or_default();
+    let f2sc = if sig_slots.is_empty() {
+        None
+    } else {
+        let q = builder.build_float_div(two32, sr, "phs_2_32_sr").unwrap();
+        Some(builder.build_float_trunc(q, f32t, "phs_f2sc").unwrap())
+    };
     let oscs: Vec<OscInstance> = oscs_order
         .iter()
         .enumerate()
@@ -4102,6 +4260,7 @@ fn build_graph_module<'ctx>(
             node_index: *node_index,
             phase_ptr: phase_ptrs[i],
             inc: incs[i],
+            f2sc: if sig_slots.contains(&i) { f2sc } else { None },
         })
         .collect();
     // node_index is retained for provenance/debuggability of the instance table.
@@ -4635,6 +4794,13 @@ fn build_graph_module<'ctx>(
         del_rt.inputs = del_inputs;
     }
 
+    // --- the static loadbang event schedule (cycle 35, R26) -------------------
+    // Emitted ONLY for a patch with control, so every other module is unchanged.
+    let ctl_rt: Option<CtlRt> = srp
+        .ctl
+        .as_ref()
+        .map(|cp| build_ctl_rt(&builder, &st, sr, two32, &oscs_order, &oscs, cp));
+
     let (out, bs, nblk) = match render_params {
         Some(p) => p,
         None => {
@@ -4650,6 +4816,7 @@ fn build_graph_module<'ctx>(
                 &noises,
                 &var_ptrs,
                 &del_rt,
+                ctl_rt.as_ref(),
                 max_sr,
                 &SampleGraph {
                     srp: &srp,
@@ -4704,6 +4871,7 @@ fn build_graph_module<'ctx>(
         &noises,
         &var_ptrs,
         &del_rt,
+        ctl_rt.as_ref(),
         &SampleGraph {
             srp: &srp,
             var_sends: &var_sends,
@@ -4809,6 +4977,22 @@ impl<'ctx> StateAlloc<'ctx> {
         p
     }
 
+    /// A pointer to `n` consecutive 4-byte cells of type `ty` (cycle 35: the
+    /// control schedule's `sts` / `ord` tables): an entry-block `[n x ty]`
+    /// alloca in the render ABI, one `n`-word slot in the ctx ABI.
+    fn alloc_array(
+        &self,
+        builder: &Builder<'ctx>,
+        ty: inkwell::types::IntType<'ctx>,
+        name: &str,
+        n: usize,
+    ) -> PointerValue<'ctx> {
+        match self.ctxp {
+            None => entry_alloca(builder, ty.array_type(n as u32), name),
+            Some(c) => self.alloc_words(builder, c, ty.into(), name, n),
+        }
+    }
+
     /// Ctx ABI: 4-byte words allocated so far.
     fn words(&self) -> usize {
         self.slots.borrow().iter().map(|s| s.4).sum()
@@ -4898,6 +5082,408 @@ impl<'ctx> DelayRt<'ctx> {
     }
 }
 
+/// One control-schedule state update, resolved to cells (cycle 35, R26; see
+/// `crate::control::CtlOp` for hvcc's semantics). `k` indexes `CtlRt::k`, the
+/// sr-dependent i32 constants computed once by init.
+#[derive(Clone, Copy, Debug)]
+enum RtOp {
+    Ramp { line: usize, v: f32, k: usize },
+    Jump { line: usize, v: f32 },
+    Stop { line: usize },
+    Freq { kph: usize, k: usize },
+    Phase { slot: usize, u: u32 },
+}
+
+/// The static loadbang event schedule at run time (cycle 35, R26;
+/// docs/DESIGN-control.md section 4, docs/STATE-ABI.md). `None` for every patch
+/// without control (byte-identical IR).
+struct CtlRt<'ctx> {
+    /// Absolute sample counter (u32, wraps like hvcc's timestamps).
+    now: PointerValue<'ctx>,
+    /// Next undelivered dispatch rank.
+    ev: PointerValue<'ctx>,
+    /// Per rank: the dispatch timestamp (`[ndisp x i32]`).
+    sts: PointerValue<'ctx>,
+    /// Per rank: the dispatch index (`[ndisp x i32]`).
+    ord: PointerValue<'ctx>,
+    ndisp: usize,
+    /// Per dispatch index: its updates in order.
+    disp_ops: Vec<Vec<RtOp>>,
+    /// Per `line~` (file order): (node, [n, x, m, t] cells).
+    lines: Vec<(usize, [PointerValue<'ctx>; 4])>,
+    /// Per message-driven `phasor~`: (node, phase slot, increment cell).
+    kph: Vec<(usize, usize, PointerValue<'ctx>)>,
+    /// The sr-dependent i32 constants (line~ ramp lengths, phasor~ increments).
+    k: Vec<IntValue<'ctx>>,
+}
+
+/// hvcc's `(hv_uint32_t)(hv_max_f(0.0f, ms) * sampleRate / 1000.0)`
+/// (HeavyContext.hpp:39): `fmaxf(0, ms)` folded (ms is a literal), then double
+/// multiply, double divide, `fptoui` to u32. Init-time only.
+fn ms2samples_ir<'ctx>(
+    builder: &Builder<'ctx>,
+    sr: FloatValue<'ctx>,
+    ms: f32,
+    nm: &str,
+) -> IntValue<'ctx> {
+    let llctx = sr.get_type().get_context();
+    let m = if ms > 0.0 { ms } else { 0.0 };
+    let a = builder
+        .build_float_mul(
+            llctx.f64_type().const_float(m as f64),
+            sr,
+            &format!("{}_msr", nm),
+        )
+        .unwrap();
+    let b = builder
+        .build_float_div(
+            a,
+            llctx.f64_type().const_float(1000.0),
+            &format!("{}_ms", nm),
+        )
+        .unwrap();
+    builder
+        .build_float_to_unsigned_int(b, llctx.i32_type(), &format!("{}_smp", nm))
+        .unwrap()
+}
+
+/// Apply control updates (cycle 35), every op in hvcc's type and order
+/// (HvSignalLine.c:76-81 / 99-104 / 132-137, HvSignalPhasor.c:74-77 / 102-115).
+fn emit_rt_ops<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    ops: &[RtOp],
+    cl: &CtlRt<'ctx>,
+    oscs: &[OscInstance<'ctx>],
+) {
+    let zf = f32t.const_float(0.0);
+    // `(o->n > 0) ? (o->x + o->m) : o->t` — the current output value.
+    let current = |line: usize, nm: &str| {
+        let [np, xp, mp, tp] = cl.lines[line].1;
+        let n = builder
+            .build_load(i32t, np, &format!("{}_n", nm))
+            .unwrap()
+            .into_int_value();
+        let x = builder
+            .build_load(f32t, xp, &format!("{}_x", nm))
+            .unwrap()
+            .into_float_value();
+        let m = builder
+            .build_load(f32t, mp, &format!("{}_m", nm))
+            .unwrap()
+            .into_float_value();
+        let t = builder
+            .build_load(f32t, tp, &format!("{}_t", nm))
+            .unwrap()
+            .into_float_value();
+        let pos = builder
+            .build_int_compare(
+                IntPredicate::SGT,
+                n,
+                i32t.const_zero(),
+                &format!("{}_pos", nm),
+            )
+            .unwrap();
+        let xm = builder
+            .build_float_add(x, m, &format!("{}_xm", nm))
+            .unwrap();
+        builder
+            .build_select(pos, xm, t, &format!("{}_cur", nm))
+            .unwrap()
+            .into_float_value()
+    };
+    for op in ops {
+        match *op {
+            RtOp::Ramp { line, v, k } => {
+                let [np, xp, mp, tp] = cl.lines[line].1;
+                let xn = current(line, &format!("lr{}", line));
+                let n = cl.k[k];
+                builder.build_store(np, n).unwrap();
+                let vv = f32t.const_float(v as f64);
+                let d = builder
+                    .build_float_sub(vv, xn, &format!("lr{}_d", line))
+                    .unwrap();
+                let nf = builder
+                    .build_signed_int_to_float(n, f32t, &format!("lr{}_nf", line))
+                    .unwrap();
+                let m = builder
+                    .build_float_div(d, nf, &format!("lr{}_slope", line))
+                    .unwrap();
+                builder.build_store(xp, xn).unwrap();
+                builder.build_store(mp, m).unwrap();
+                builder.build_store(tp, vv).unwrap();
+            }
+            RtOp::Jump { line, v } => {
+                let [np, xp, mp, tp] = cl.lines[line].1;
+                let vv = f32t.const_float(v as f64);
+                builder.build_store(np, i32t.const_zero()).unwrap();
+                builder.build_store(xp, vv).unwrap();
+                builder.build_store(mp, zf).unwrap();
+                builder.build_store(tp, vv).unwrap();
+            }
+            RtOp::Stop { line } => {
+                let [np, xp, mp, tp] = cl.lines[line].1;
+                let x = current(line, &format!("ls{}", line));
+                builder.build_store(np, i32t.const_zero()).unwrap();
+                builder.build_store(xp, x).unwrap();
+                builder.build_store(mp, zf).unwrap();
+                builder.build_store(tp, x).unwrap();
+            }
+            RtOp::Freq { kph, k } => {
+                builder.build_store(cl.kph[kph].2, cl.k[k]).unwrap();
+            }
+            RtOp::Phase { slot, u } => {
+                builder
+                    .build_store(oscs[slot].phase_ptr, i32t.const_int(u as u64, false))
+                    .unwrap();
+            }
+        }
+    }
+}
+
+/// `p + i` for an i32 cell table (render alloca or ctx slot).
+fn ctl_elem<'ctx>(
+    builder: &Builder<'ctx>,
+    base: PointerValue<'ctx>,
+    idx: IntValue<'ctx>,
+    nm: &str,
+) -> PointerValue<'ctx> {
+    let i32t = idx.get_type().get_context().i32_type();
+    // SAFETY: 0 <= idx < ndisp, inside the table (callers check `idx < ndisp`).
+    unsafe { builder.build_in_bounds_gep(i32t, base, &[idx], nm) }.unwrap()
+}
+
+/// Build the control schedule's cells, sr-dependent constants and dispatch
+/// order in the init path (render entry / `pdlang_init`), and apply the
+/// loadbang instant (cycle 35, R26; DESIGN-control section 4.2-4.3).
+///
+/// The dispatch order is hvcc's message queue replayed at init: repeatedly the
+/// smallest `(ts, rank(parent), dfs)` among the not-yet-ranked dispatches whose
+/// parent is ranked (the root has rank 0). That is exactly the queue's pop
+/// order — sorted by timestamp, FIFO by insertion, a child inserted during its
+/// parent's dispatch in depth-first order — at the RUNTIME sample rate
+/// (`ControlPlan::order_at` is the same algorithm in Rust). Unrolled, O(D^2).
+#[allow(clippy::too_many_arguments)]
+fn build_ctl_rt<'ctx>(
+    builder: &Builder<'ctx>,
+    st: &StateAlloc<'ctx>,
+    sr: FloatValue<'ctx>,
+    two32: FloatValue<'ctx>,
+    oscs_order: &[(usize, f64)],
+    oscs: &[OscInstance<'ctx>],
+    cp: &ControlPlan,
+) -> CtlRt<'ctx> {
+    let llctx = sr.get_type().get_context();
+    let i32t = llctx.i32_type();
+    let f32t = llctx.f32_type();
+    let f64t = llctx.f64_type();
+    let i1t = llctx.bool_type();
+    let zi = i32t.const_zero();
+    let zf = f32t.const_float(0.0);
+    let now = st.alloc(builder, i32t.into(), "ctl_now");
+    builder.build_store(now, zi).unwrap();
+    let ev = st.alloc(builder, i32t.into(), "ctl_ev");
+    builder.build_store(ev, zi).unwrap();
+    let nd = cp.dispatches.len();
+    let (sts, ord) = if nd == 0 {
+        (now, now)
+    } else {
+        (
+            st.alloc_array(builder, i32t, "ctl_sts", nd),
+            st.alloc_array(builder, i32t, "ctl_ord", nd),
+        )
+    };
+    let lines: Vec<(usize, [PointerValue; 4])> = cp
+        .lines
+        .iter()
+        .enumerate()
+        .map(|(li, node)| {
+            let c = |nm: &str, ty: BasicTypeEnum<'ctx>| {
+                st.alloc(builder, ty, &format!("line{}_{}", li, nm))
+            };
+            let n = c("n", i32t.into());
+            builder.build_store(n, zi).unwrap();
+            let x = c("x", f32t.into());
+            builder.build_store(x, zf).unwrap();
+            let m = c("m", f32t.into());
+            builder.build_store(m, zf).unwrap();
+            let t = c("t", f32t.into());
+            builder.build_store(t, zf).unwrap();
+            (*node, [n, x, m, t])
+        })
+        .collect();
+    let slot_of = |node: usize| oscs_order.iter().position(|(ni, _)| *ni == node);
+    let kph: Vec<(usize, usize, PointerValue)> = cp
+        .phasors
+        .iter()
+        .filter(|(_, m)| *m == PhasorMode::Control)
+        .filter_map(|(node, _)| slot_of(*node).map(|s| (*node, s)))
+        .enumerate()
+        .map(|(i, (node, slot))| {
+            let p = st.alloc(builder, i32t.into(), &format!("kph{}_inc", i));
+            builder.build_store(p, oscs[slot].inc).unwrap();
+            (node, slot, p)
+        })
+        .collect();
+    let mut k: Vec<IntValue> = Vec::new();
+    let conv = |ops: &[CtlOp], k: &mut Vec<IntValue<'ctx>>| -> Vec<RtOp> {
+        let mut out = Vec::new();
+        for op in ops {
+            match *op {
+                CtlOp::LineRamp { node, v, ms } => {
+                    let line = cp
+                        .lines
+                        .iter()
+                        .position(|n| *n == node)
+                        .expect("line~ cell");
+                    k.push(ms2samples_ir(builder, sr, ms, &format!("ctlk{}", k.len())));
+                    out.push(RtOp::Ramp {
+                        line,
+                        v,
+                        k: k.len() - 1,
+                    });
+                }
+                CtlOp::LineJump { node, v } => {
+                    let line = cp
+                        .lines
+                        .iter()
+                        .position(|n| *n == node)
+                        .expect("line~ cell");
+                    out.push(RtOp::Jump { line, v });
+                }
+                CtlOp::LineStop { node } => {
+                    let line = cp
+                        .lines
+                        .iter()
+                        .position(|n| *n == node)
+                        .expect("line~ cell");
+                    out.push(RtOp::Stop { line });
+                }
+                CtlOp::PhasorFreq { node, f } => {
+                    // An unreached phasor~ has no cells: its updates are unobservable.
+                    if let Some(i) = kph.iter().position(|x| x.0 == node) {
+                        k.push(freq_to_inc(builder, f64t, i32t, sr, two32, f as f64));
+                        out.push(RtOp::Freq {
+                            kph: i,
+                            k: k.len() - 1,
+                        });
+                    }
+                }
+                CtlOp::PhasorPhase { node, phase } => {
+                    if let Some(slot) = slot_of(node) {
+                        out.push(RtOp::Phase { slot, u: phase });
+                    }
+                }
+            }
+        }
+        out
+    };
+    let root_ops = conv(&cp.root_ops, &mut k);
+    let disp_ops: Vec<Vec<RtOp>> = cp.dispatches.iter().map(|d| conv(&d.ops, &mut k)).collect();
+    // Dispatch timestamps: ts(parent) + ms2samples(ms), u32 wrapping (hvcc's
+    // `msg_setTimestamp(m, ts + o->delay)`).
+    let mut ts: Vec<IntValue> = Vec::new();
+    for (i, d) in cp.dispatches.iter().enumerate() {
+        let p = d.parent.map(|p| ts[p]).unwrap_or(zi);
+        let o = ms2samples_ir(builder, sr, d.ms, &format!("ctld{}", i));
+        ts.push(
+            builder
+                .build_int_add(p, o, &format!("ctld{}_ts", i))
+                .unwrap(),
+        );
+    }
+    // The queue order (see the doc comment), unrolled.
+    let fls = i1t.const_zero();
+    let tru = i1t.const_all_ones();
+    let mut ranked: Vec<IntValue> = vec![fls; nd];
+    let mut rank: Vec<IntValue> = vec![zi; nd];
+    for r in 0..nd {
+        let nm = |s: &str| format!("ctlsel{}_{}", r, s);
+        let mut have = fls;
+        let mut b_i = zi;
+        let mut b_ts = zi;
+        let mut b_pr = zi;
+        let mut b_dfs = zi;
+        for (di, d) in cp.dispatches.iter().enumerate() {
+            let (pr, pok) = match d.parent {
+                None => (zi, tru),
+                Some(p) => (rank[p], ranked[p]),
+            };
+            let nr = builder.build_not(ranked[di], &nm("nr")).unwrap();
+            let elig = builder.build_and(nr, pok, &nm("elig")).unwrap();
+            let dfs = i32t.const_int(d.dfs as u64, false);
+            let cmp = |p: IntPredicate, a: IntValue<'ctx>, b: IntValue<'ctx>, s: &str| {
+                builder.build_int_compare(p, a, b, &nm(s)).unwrap()
+            };
+            let ts_lt = cmp(IntPredicate::ULT, ts[di], b_ts, "tslt");
+            let ts_eq = cmp(IntPredicate::EQ, ts[di], b_ts, "tseq");
+            let pr_lt = cmp(IntPredicate::ULT, pr, b_pr, "prlt");
+            let pr_eq = cmp(IntPredicate::EQ, pr, b_pr, "preq");
+            let dfs_lt = cmp(IntPredicate::ULT, dfs, b_dfs, "dfslt");
+            let t1 = builder.build_and(pr_eq, dfs_lt, &nm("t1")).unwrap();
+            let t2 = builder.build_or(pr_lt, t1, &nm("t2")).unwrap();
+            let t3 = builder.build_and(ts_eq, t2, &nm("t3")).unwrap();
+            let less = builder.build_or(ts_lt, t3, &nm("less")).unwrap();
+            let nh = builder.build_not(have, &nm("nh")).unwrap();
+            let better = builder.build_or(nh, less, &nm("better")).unwrap();
+            let take = builder.build_and(elig, better, &nm("take")).unwrap();
+            let sel = |a: IntValue<'ctx>, b: IntValue<'ctx>, s: &str| {
+                builder
+                    .build_select(take, a, b, &nm(s))
+                    .unwrap()
+                    .into_int_value()
+            };
+            b_i = sel(i32t.const_int(di as u64, false), b_i, "bi");
+            b_ts = sel(ts[di], b_ts, "bts");
+            b_pr = sel(pr, b_pr, "bpr");
+            b_dfs = sel(dfs, b_dfs, "bdfs");
+            have = builder.build_or(have, take, &nm("have")).unwrap();
+        }
+        let ri = i32t.const_int(r as u64, false);
+        builder
+            .build_store(ctl_elem(builder, sts, ri, &nm("sts")), b_ts)
+            .unwrap();
+        builder
+            .build_store(ctl_elem(builder, ord, ri, &nm("ord")), b_i)
+            .unwrap();
+        for di in 0..nd {
+            let is = builder
+                .build_int_compare(
+                    IntPredicate::EQ,
+                    b_i,
+                    i32t.const_int(di as u64, false),
+                    &nm("is"),
+                )
+                .unwrap();
+            ranked[di] = builder.build_or(ranked[di], is, &nm("rk")).unwrap();
+            rank[di] = builder
+                .build_select(
+                    is,
+                    i32t.const_int(r as u64 + 1, false),
+                    rank[di],
+                    &nm("rank"),
+                )
+                .unwrap()
+                .into_int_value();
+        }
+    }
+    let rt = CtlRt {
+        now,
+        ev,
+        sts,
+        ord,
+        ndisp: nd,
+        disp_ops,
+        lines,
+        kph,
+        k,
+    };
+    // The loadbang instant (ts 0): delivered before sample 0.
+    emit_rt_ops(builder, f32t, i32t, &root_ops, &rt, oscs);
+    rt
+}
+
 /// The graph-level inputs of the per-sample body (shared render/ctx).
 struct SampleGraph<'a> {
     srp: &'a SendRecvPlan,
@@ -4925,6 +5511,7 @@ fn emit_block_loop<'ctx>(
     noises: &[PointerValue<'ctx>],
     var_ptrs: &[PointerValue<'ctx>],
     dl: &DelayRt<'ctx>,
+    ctl: Option<&CtlRt<'ctx>>,
     g: &SampleGraph,
     out: PointerValue<'ctx>,
     block_base: IntValue<'ctx>,
@@ -4974,6 +5561,116 @@ fn emit_block_loop<'ctx>(
     // Per used table read by a vd~: the "mirror due" flag of this sample's write
     // (see the table write below), applied at the END of the sample.
     let mut mirror_due: Vec<(PointerValue<'ctx>, IntValue<'ctx>, IntValue<'ctx>)> = Vec::new();
+    // The static loadbang event schedule (cycle 35, R26): hvcc delivers every
+    // message with ts < t + 1 BEFORE computing sample t (Heavy_NAME.cpp:211-218),
+    // so first apply every due dispatch in queue order, then run the line~ and
+    // message-driven phasor~ kernels (pre-seeded into the memo), then now += 1.
+    if let Some(cl) = ctl {
+        let now_v = builder
+            .build_load(i32t, cl.now, "ctl_now.v")
+            .unwrap()
+            .into_int_value();
+        if cl.ndisp > 0 {
+            let bcheck = ctx.append_basic_block(func, "ev.check");
+            let bts = ctx.append_basic_block(func, "ev.ts");
+            let bgo = ctx.append_basic_block(func, "ev.go");
+            let bdone = ctx.append_basic_block(func, "ev.done");
+            let nd = i32t.const_int(cl.ndisp as u64, false);
+            builder.build_unconditional_branch(bcheck).unwrap();
+            builder.position_at_end(bcheck);
+            let e = builder
+                .build_load(i32t, cl.ev, "ev.cur")
+                .unwrap()
+                .into_int_value();
+            let lt = builder
+                .build_int_compare(IntPredicate::ULT, e, nd, "ev.lt")
+                .unwrap();
+            builder.build_conditional_branch(lt, bts, bdone).unwrap();
+            builder.position_at_end(bts);
+            let tsp = ctl_elem(builder, cl.sts, e, "ev.tsp");
+            let tsv = builder
+                .build_load(i32t, tsp, "ev.tsv")
+                .unwrap()
+                .into_int_value();
+            let due = builder
+                .build_int_compare(IntPredicate::ULE, tsv, now_v, "ev.due")
+                .unwrap();
+            builder.build_conditional_branch(due, bgo, bdone).unwrap();
+            builder.position_at_end(bgo);
+            let op = ctl_elem(builder, cl.ord, e, "ev.op");
+            let d = builder
+                .build_load(i32t, op, "ev.d")
+                .unwrap()
+                .into_int_value();
+            let e1 = builder
+                .build_int_add(e, i32t.const_int(1, false), "ev.next")
+                .unwrap();
+            builder.build_store(cl.ev, e1).unwrap();
+            let cases: Vec<_> = (0..cl.ndisp)
+                .map(|k| {
+                    (
+                        i32t.const_int(k as u64, false),
+                        ctx.append_basic_block(func, &format!("ev.d{}", k)),
+                    )
+                })
+                .collect();
+            builder.build_switch(d, bcheck, &cases).unwrap();
+            for (k, (_, bb)) in cases.iter().enumerate() {
+                builder.position_at_end(*bb);
+                emit_rt_ops(builder, f32t, i32t, &cl.disp_ops[k], cl, oscs);
+                builder.build_unconditional_branch(bcheck).unwrap();
+            }
+            builder.position_at_end(bdone);
+        }
+        for (li, (node, [np, xp, mp, tp])) in cl.lines.iter().enumerate() {
+            // __hv_line_f HV_SIMD_NONE (HvSignalLine.h:74-78):
+            //   out = (n < 0) ? t : x; n -= 1; x += m;
+            let nm = |s: &str| format!("line{}_{}", li, s);
+            let n = builder
+                .build_load(i32t, *np, &nm("n.v"))
+                .unwrap()
+                .into_int_value();
+            let x = builder
+                .build_load(f32t, *xp, &nm("x.v"))
+                .unwrap()
+                .into_float_value();
+            let m = builder
+                .build_load(f32t, *mp, &nm("m.v"))
+                .unwrap()
+                .into_float_value();
+            let t = builder
+                .build_load(f32t, *tp, &nm("t.v"))
+                .unwrap()
+                .into_float_value();
+            let neg = builder
+                .build_int_compare(IntPredicate::SLT, n, i32t.const_zero(), &nm("neg"))
+                .unwrap();
+            let y = builder
+                .build_select(neg, t, x, &nm("y"))
+                .unwrap()
+                .into_float_value();
+            let n1 = builder
+                .build_int_sub(n, i32t.const_int(1, false), &nm("n1"))
+                .unwrap();
+            builder.build_store(*np, n1).unwrap();
+            let x1 = builder.build_float_add(x, m, &nm("x1")).unwrap();
+            builder.build_store(*xp, x1).unwrap();
+            cache.insert(*node, y);
+        }
+        for (node, slot, incp) in cl.kph.iter() {
+            // __hv_phasor_k_f with the increment read from its cell.
+            let inc = builder
+                .build_load(i32t, *incp, "kph_inc.v")
+                .unwrap()
+                .into_int_value();
+            let y = phasor_sample(builder, f32t, i32t, oscs[*slot].phase_ptr, inc);
+            cache.insert(*node, y);
+        }
+        let now1 = builder
+            .build_int_add(now_v, i32t.const_int(1, false), "ctl_now.next")
+            .unwrap();
+        builder.build_store(cl.now, now1).unwrap();
+    }
     // Delayed r~ reads (cycle 23): load every var slot FIRST (hvcc schedules
     // these reads before the var's write) and seed the memo for each r~ node.
     if !var_ptrs.is_empty() {
@@ -5196,6 +5893,7 @@ fn emit_ctx_process<'ctx>(
     noises: &[PointerValue<'ctx>],
     var_ptrs: &[PointerValue<'ctx>],
     dl: &DelayRt<'ctx>,
+    ctl: Option<&CtlRt<'ctx>>,
     max_sr: u32,
     g: &SampleGraph,
 ) {
@@ -5268,6 +5966,20 @@ fn emit_ctx_process<'ctx>(
             })
         })
         .collect();
+    // Cycle 35: signal-rate phasor~ f2sc (one value) and the control schedule's
+    // sr-dependent constants. Emitted ONLY when present (additive layout).
+    let f2sc_slot: Option<usize> = oscs
+        .iter()
+        .find_map(|o| o.f2sc)
+        .map(|v| store_const(v.into(), "phs_f2sc"));
+    let ctl_k_slots: Vec<usize> = ctl
+        .map(|cl| {
+            cl.k.iter()
+                .enumerate()
+                .map(|(i, v)| store_const((*v).into(), &format!("ctl_k{}", i)))
+                .collect()
+        })
+        .unwrap_or_default();
     builder.build_return(None).unwrap();
 
     // 2. pdlang_process(ctx, out, n).
@@ -5294,6 +6006,7 @@ fn emit_ctx_process<'ctx>(
             .unwrap()
             .into_float_value()
     };
+    let f2sc_v: Option<FloatValue> = f2sc_slot.map(|sl| load_f(sl, "phs_f2sc.v"));
     let p_oscs: Vec<OscInstance> = oscs
         .iter()
         .enumerate()
@@ -5304,8 +6017,41 @@ fn emit_ctx_process<'ctx>(
                 .build_load(i32t, pp[inc_slots[i]], &format!("osc{}_inc.v", i))
                 .unwrap()
                 .into_int_value(),
+            f2sc: o.f2sc.and(f2sc_v),
         })
         .collect();
+    let p_ctl: Option<CtlRt> = ctl.map(|cl| CtlRt {
+        now: remap(cl.now),
+        ev: remap(cl.ev),
+        sts: if cl.ndisp > 0 {
+            remap(cl.sts)
+        } else {
+            remap(cl.now)
+        },
+        ord: if cl.ndisp > 0 {
+            remap(cl.ord)
+        } else {
+            remap(cl.now)
+        },
+        ndisp: cl.ndisp,
+        disp_ops: cl.disp_ops.clone(),
+        lines: cl
+            .lines
+            .iter()
+            .map(|(n, c)| (*n, [remap(c[0]), remap(c[1]), remap(c[2]), remap(c[3])]))
+            .collect(),
+        kph: cl.kph.iter().map(|(n, s, p)| (*n, *s, remap(*p))).collect(),
+        k: ctl_k_slots
+            .iter()
+            .enumerate()
+            .map(|(i, sl)| {
+                builder
+                    .build_load(i32t, pp[*sl], &format!("ctl_k{}.v", i))
+                    .unwrap()
+                    .into_int_value()
+            })
+            .collect(),
+    });
     let p_lops: Vec<FilterInstance> = lops
         .iter()
         .zip(&filt_slots)
@@ -5399,6 +6145,7 @@ fn emit_ctx_process<'ctx>(
         &p_noises,
         &p_vars,
         &p_dl,
+        p_ctl.as_ref(),
         g,
         out,
         i64t.const_zero(),
@@ -7233,9 +7980,10 @@ mod tests {
         }
     }
 
-    /// Out-of-scope phasor~ inputs are honest hard errors (C6): a signal into
-    /// inlet 0 (signal-rate `__phasor~f`), anything into inlet 1 (phase reset),
-    /// and a non-numeric frequency arg.
+    /// Out-of-scope phasor~ inputs are honest hard errors (C6): a SIGNAL into
+    /// inlet 1 (phase reset) and a non-numeric frequency arg. Cycle 35: a signal
+    /// into inlet 0 is now hvcc's signal-rate `__phasor~f` (`Signal::PhasorSig`),
+    /// so that shape lowers.
     #[test]
     fn phasor_out_of_scope_is_error() {
         let ctx = Context::create();
@@ -7247,12 +7995,9 @@ mod tests {
                        #X connect 1 0 2 0;\n\
                        #X connect 1 0 2 1;\n";
         let patch = pdparse::parse_patch(sig_in0).expect("parses");
-        let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
-        assert!(
-            err.contains("inlet 0 (frequency)") && err.contains("__phasor~f"),
-            "{}",
-            err
-        );
+        let m = build_module_from_graph(&ctx, "m", &patch).expect("__phasor~f lowers (cycle 35)");
+        let ll = m.print_to_string().to_string();
+        assert!(ll.contains("phs_f2sc") && ll.contains("phs_step"), "{}", ll);
         let reset_in1 = "#N canvas 0 0 300 200 10;\n\
                          #X obj 120 21 sig~ 0.25;\n\
                          #X obj 23 51 phasor~ 440;\n\
@@ -12284,5 +13029,215 @@ mod tests {
         }
         let b = delay_build(&vd_sig_pd("vd~", "10", "2"), &[], true, DEFAULT_MAX_SR).unwrap();
         assert!(b.contains("del0_th") && b.contains("vdm0_nv") && b.contains("vd_s1k"));
+    }
+
+    // ---------------------------------------------------------------------
+    // Cycle 35 (R26): the static loadbang event schedule (`crate::control`).
+    // ---------------------------------------------------------------------
+
+    /// hvcc's verbatim `tests/pd/signal/test-line.pd` (not a `TEST_*_PD` anchor:
+    /// `dac~ 1` is a 1-channel hvcc render, outside the sweep's 2-channel rows).
+    const CTL_TEST_LINE: &str = "#N canvas 446 209 231 190 10;\n\
+        #X obj 14 9 loadbang;\n#X obj 14 129 line~;\n#X obj 14 152 dac~ 1;\n\
+        #X obj 93 73 del 500;\n#X msg 14 73 1 2000;\n#X obj 14 33 t a a a a;\n\
+        #X msg 63 73 0;\n#X obj 147 73 del 750;\n#X msg 93 95 1 500;\n#X msg 147 95 1;\n\
+        #X connect 0 0 5 0;\n#X connect 1 0 2 0;\n#X connect 3 0 8 0;\n#X connect 4 0 1 0;\n\
+        #X connect 5 0 4 0;\n#X connect 5 1 6 0;\n#X connect 5 2 3 0;\n#X connect 5 3 7 0;\n\
+        #X connect 6 0 1 0;\n#X connect 7 0 9 0;\n#X connect 8 0 1 0;\n#X connect 9 0 1 0;\n";
+
+    /// hvcc's line~ (HV_SIMD_NONE) driven by test-line's event list at 48 kHz,
+    /// in Rust f32 — an independent reference of the kernel and the ramp op.
+    fn ref_test_line(total: usize) -> Vec<f32> {
+        struct L {
+            n: i32,
+            x: f32,
+            m: f32,
+            t: f32,
+        }
+        fn ramp(o: &mut L, v: f32, ms: f32) {
+            let nn = (ms as f64 * 48000.0 / 1000.0) as u32 as i32;
+            o.x = if o.n > 0 { o.x + o.m } else { o.t };
+            o.n = nn;
+            o.m = (v - o.x) / (nn as f32);
+            o.t = v;
+        }
+        // ts 0: [0( jump (a no-op from the zeroed state), then [1 2000( ramp.
+        let mut o = L {
+            n: 0,
+            x: 0.0,
+            m: 0.0,
+            t: 0.0,
+        };
+        ramp(&mut o, 1.0, 2000.0);
+        let mut out = Vec::with_capacity(total);
+        for s in 0..total {
+            if s == 24000 {
+                ramp(&mut o, 1.0, 500.0);
+            }
+            if s == 36000 {
+                o = L {
+                    n: 0,
+                    x: 1.0,
+                    m: 0.0,
+                    t: 1.0,
+                };
+            }
+            out.push(if o.n < 0 { o.t } else { o.x } + 0.0);
+            o.n -= 1;
+            o.x += o.m;
+        }
+        out
+    }
+
+    /// test-line.pd lowers in both ABIs; the render path equals an independent
+    /// f32 reference of hvcc's line~ + event list BIT-EXACTLY on L, R is +0.0,
+    /// and the ctx path equals the render for an odd block partition.
+    #[test]
+    fn ctl_test_line_render_and_ctx_exact() {
+        let ctx = Context::create();
+        let patch = pdparse::parse_patch(CTL_TEST_LINE).unwrap();
+        let m = build_module_from_graph(&ctx, "m", &patch).expect("test-line lowers");
+        m.verify().expect("verifies");
+        let (bs, nblk) = (480usize, 100usize);
+        let out = jit_render_blocks(&m, bs, nblk);
+        let refv = ref_test_line(bs * nblk);
+        let mut l = Vec::new();
+        for b in 0..nblk {
+            l.extend_from_slice(&out[2 * b * bs..2 * b * bs + bs]);
+            assert!(out[2 * b * bs + bs..2 * (b + 1) * bs]
+                .iter()
+                .all(|v| v.to_bits() == 0));
+        }
+        let ndiff = l
+            .iter()
+            .zip(&refv)
+            .filter(|(a, b)| a.to_bits() != b.to_bits())
+            .count();
+        assert_eq!(ndiff, 0, "test-line L vs f32 reference");
+        assert_eq!(l[47999], 1.0);
+        let c = build_ctx_module_from_graph_seeded(&ctx, "c", &patch, None).expect("ctx lowers");
+        c.verify().expect("ctx verifies");
+        let co = jit_ctx_render(&c, bs, nblk, &[1, 7, 64, 480, 13]);
+        assert_eq!(
+            out.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+            co.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+            "ctx (partitioned) == render"
+        );
+    }
+
+    /// B3: a control patch's render IR keeps every alloca in `entry`; the
+    /// per-sample loop has no `double` op (f64 only at init); 0 fast-math.
+    #[test]
+    fn ctl_allocas_in_entry_and_no_f64_in_loop() {
+        let ctx = Context::create();
+        let patch = pdparse::parse_patch(CTL_TEST_LINE).unwrap();
+        let ir = build_module_from_graph(&ctx, "m", &patch)
+            .unwrap()
+            .print_to_string()
+            .to_string();
+        let mut block = String::from("entry");
+        for line in ir.lines() {
+            let s = line.trim();
+            let is_label = !line.starts_with(' ')
+                && !s.is_empty()
+                && !s.starts_with(';')
+                && !s.starts_with("define")
+                && !s.starts_with("declare")
+                && !s.starts_with('}')
+                && !s.starts_with('!')
+                && !s.starts_with("attributes")
+                && !s.starts_with("source_filename")
+                && !s.starts_with("target")
+                && s.contains(':');
+            if is_label {
+                block = s.split(':').next().unwrap().to_string();
+                continue;
+            }
+            if s.starts_with("define") {
+                block = String::from("entry");
+            }
+            if block != "entry" {
+                assert!(
+                    !s.contains("alloca"),
+                    "alloca outside entry ({}): {}",
+                    block,
+                    s
+                );
+                assert!(
+                    !s.contains("double"),
+                    "f64 outside entry ({}): {}",
+                    block,
+                    s
+                );
+            }
+            for f in [
+                "fast", "reassoc", "contract", "afn", "nnan", "ninf", "arcp", "nsz",
+            ] {
+                assert!(!s.contains(&format!(" {} ", f)), "fast-math `{}`: {}", f, s);
+            }
+        }
+        assert!(
+            ir.contains("ev.check") && ir.contains("ctlsel1_bi"),
+            "{}",
+            ir
+        );
+    }
+
+    /// Section-5 shapes are hard errors through the lowering entry (rc 15 path).
+    #[test]
+    fn ctl_hard_errors_through_lowering() {
+        let ctx = Context::create();
+        let lower =
+            |pd: &str| build_module_from_graph(&ctx, "m", &pdparse::parse_patch(pd).unwrap());
+        let metro = CTL_TEST_LINE.replace("del 500", "metro 500");
+        let e = lower(&metro).unwrap_err();
+        assert!(e.contains("metro") && e.contains("periodic"), "{}", e);
+        let fanout = format!("{}#X connect 5 0 1 0;\n", CTL_TEST_LINE);
+        let e = lower(&fanout).unwrap_err();
+        assert!(e.contains("fan-out"), "{}", e);
+        let sym = CTL_TEST_LINE.replace("#X msg 147 95 1;", "#X msg 147 95 set 1;");
+        let e = lower(&sym).unwrap_err();
+        assert!(e.contains("symbols other than `stop`"), "{}", e);
+        let into_dac = CTL_TEST_LINE.replace("#X connect 9 0 1 0;", "#X connect 9 0 2 0;");
+        let e = lower(&into_dac).unwrap_err();
+        assert!(e.contains("signal-only") && e.contains("dac~"), "{}", e);
+    }
+
+    /// Message-driven phasor~ (test-phasor-control.pd shape) and a signal-rate
+    /// phasor~ with a phase reset (probe p6 shape) lower in both ABIs; the
+    /// partitioned ctx equals the render bit for bit.
+    #[test]
+    fn ctl_phasor_shapes_ctx_equals_render() {
+        let pc = "#N canvas 457 266 247 281 10;\n#X obj 92 151 phasor~;\n#X obj 60 62 t b b b;\n\
+            #X obj 42 92 del 750;\n#X obj 60 30 loadbang;\n\
+            #X obj 140 30 bng 15 250 50 0 empty empty empty 17 7 0 10 -262144 -1\n-1;\n\
+            #X obj 92 179 dac~ 1;\n#X msg 147 115 220;\n#X obj 96 91 del 250;\n#X msg 92 113 -440;\n\
+            #X msg 42 115 880;\n#X connect 0 0 5 0;\n#X connect 1 0 2 0;\n#X connect 1 1 7 0;\n\
+            #X connect 1 2 6 0;\n#X connect 2 0 9 0;\n#X connect 3 0 1 0;\n#X connect 4 0 1 0;\n\
+            #X connect 6 0 0 0;\n#X connect 7 0 8 0;\n#X connect 8 0 0 0;\n#X connect 9 0 0 0;\n";
+        let p6 = "#N canvas 0 0 300 300 10;\n#X obj 10 10 loadbang;\n#X obj 10 40 t b b b b;\n\
+            #X msg 10 80 300;\n#X msg 60 80 1500 333.3;\n#X obj 120 80 del 211.7;\n\
+            #X msg 120 110 0.25;\n#X obj 60 150 line~;\n#X obj 60 180 phasor~;\n\
+            #X obj 60 210 dac~ 1 2;\n#X obj 180 80 del 400;\n#X msg 180 110 -700 100;\n\
+            #X connect 0 0 1 0;\n#X connect 1 0 3 0;\n#X connect 1 1 2 0;\n#X connect 1 2 4 0;\n\
+            #X connect 1 3 9 0;\n#X connect 2 0 6 0;\n#X connect 3 0 6 0;\n#X connect 4 0 5 0;\n\
+            #X connect 5 0 7 1;\n#X connect 6 0 7 0;\n#X connect 7 0 8 1;\n#X connect 6 0 8 0;\n\
+            #X connect 9 0 10 0;\n#X connect 10 0 6 0;\n";
+        for pd in [pc, p6] {
+            let ctx = Context::create();
+            let patch = pdparse::parse_patch(pd).unwrap();
+            let m = build_module_from_graph(&ctx, "m", &patch).expect("lowers");
+            m.verify().expect("verifies");
+            let c = build_ctx_module_from_graph_seeded(&ctx, "c", &patch, None).expect("ctx");
+            c.verify().expect("ctx verifies");
+            let (bs, nblk) = (64usize, 600usize);
+            let r = jit_render_blocks(&m, bs, nblk);
+            let k = jit_ctx_render(&c, bs, nblk, &[1, 7, 64, 480, 13]);
+            assert!(r.iter().any(|v| *v != 0.0));
+            assert_eq!(
+                r.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                k.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
+            );
+        }
     }
 }

@@ -1,0 +1,1066 @@
+//! pdlang's static loadbang event schedule (cycle 35, task 35.1, R26).
+//!
+//! Spec: `docs/DESIGN-control.md` (hvcc file:line refs) and its executable model
+//! `harness/control_model.py`. For the control subset {`loadbang`, `msg`,
+//! `t`/`trigger`, `del`/`delay`, an input-less `bng`} driving `line~` and the
+//! `phasor~` frequency / phase inlets, NO control object reads a signal and
+//! nothing enters at runtime, so the whole control layer is a pure function of
+//! (patch, sample rate). This module runs it at COMPILE time, symbolically, and
+//! produces a [`ControlPlan`]:
+//!
+//! * the **root dispatch** (the loadbang bang at timestamp 0, delivered before
+//!   sample 0) and every **`del` dispatch** (a scheduled `del` bang), each with
+//!   the ordered list of state updates ([`CtlOp`]) its synchronous depth-first
+//!   propagation applies to `line~` / `phasor~` cells;
+//! * per `del` dispatch its parent dispatch, its insertion rank within the
+//!   parent (`dfs`), and the `del` time in ms (f32) in effect when it was
+//!   scheduled. Its timestamp is `ts(parent) + ms2samples(ms)` (u32), which
+//!   depends on the RUNTIME sample rate and is computed by `pdlang_init`.
+//!
+//! Every message value is a compile-time constant (message-box literals, `$N`
+//! of compile-time messages, loadbang bangs), so only the TIMING and the
+//! `line~` slope arithmetic are runtime work; there is no runtime message queue.
+//!
+//! hvcc semantics reproduced (all from DESIGN-control.md section 1):
+//! * `[t ...]` fires its outlets RIGHT to LEFT; `a` passes, `b` bangs, `f`
+//!   forwards a float and drops anything else (`HLangSequence.py:61`,
+//!   `HvControlCast.c:19-36`). Numeric casts are `f` (`PdTriggerObject.py`).
+//! * a message box replaces its input by its literals (`{float(e)}f` C literal,
+//!   rounded here exactly as the C compiler rounds it), `$N` copying element
+//!   N-1 of the incoming message (`ControlMessage.py:57-66`).
+//! * `del` = `libs/pd/delay.pd`: `stop` clears; anything else clears all pending
+//!   bangs, sets the delay if it is a float, then schedules a bang at
+//!   `ts + delay`; a float into the right inlet sets the delay (`HvControlDelay.c`).
+//! * queue order: by timestamp, FIFO by insertion on equal timestamps
+//!   (`HvMessageQueue.c:82-122`). A dispatch's children are inserted during
+//!   the parent's dispatch in depth-first order, so the global dispatch order
+//!   is: smallest `ts`, then the earliest-dispatched parent, then `dfs`. That
+//!   order is sr-dependent for deep chains, so `pdlang_init` computes it from
+//!   the runtime timestamps (`slice0`'s selection, a direct queue simulation).
+//!
+//! Shapes this static schedule does not cover are HARD errors (DESIGN-control
+//! section 5): runtime / host input, control reading a signal, control out,
+//! tables, `metro` and self-retriggering `del`, value objects, symbols other
+//! than `stop`, control fan-out, more than one `loadbang`, a `del` touched from
+//! more than one dispatch (its pending-bang bookkeeping would depend on the
+//! runtime order), message boxes with `,` / `;` or `$0`.
+
+use crate::pdparse::{Arg, Node, NodeKind, Patch};
+use std::collections::HashMap;
+
+/// One compile-time message atom.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MAtom {
+    /// A float (already rounded to binary32 the way hvcc's C literal is).
+    F(f32),
+    /// `bang`.
+    Bang,
+    /// The symbol `stop` (the only symbol line~ / del react to).
+    Stop,
+}
+
+/// One message-box atom before `$N` substitution.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum BoxAtom {
+    Lit(MAtom),
+    /// `$N` (N >= 1): element N-1 of the incoming message.
+    Dollar(usize),
+}
+
+/// A state update applied to a `line~` / `phasor~` cell (DESIGN-control 4.4-4.5).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum CtlOp {
+    /// `line~` `<v> <ms>`: x = (n > 0) ? x + m : t; n = (int) ms2samples(ms);
+    /// m = (v - x) / (float) n; t = v. `node` is the line~ node index.
+    LineRamp { node: usize, v: f32, ms: f32 },
+    /// `line~` `<v>`: n = 0; x = v; m = 0; t = v.
+    LineJump { node: usize, v: f32 },
+    /// `line~` `stop`: x = (n > 0) ? x + m : t; n = 0; m = 0; t = x.
+    LineStop { node: usize },
+    /// control-rate `phasor~` frequency: inc = (int32)(f * (2^32 / sr)).
+    PhasorFreq { node: usize, f: f32 },
+    /// `phasor~` phase inlet: phase = (u32)(wrap01(p) * 2^32), folded here.
+    PhasorPhase { node: usize, phase: u32 },
+}
+
+/// One scheduled `del` bang (a queue entry that is not cancelled).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Dispatch {
+    /// The dispatch whose propagation scheduled this one (`None` = the root
+    /// loadbang dispatch).
+    pub parent: Option<usize>,
+    /// Insertion rank within the parent's propagation (0, 1, ...; gaps where a
+    /// scheduled bang was cancelled again in the same propagation).
+    pub dfs: u32,
+    /// The `del` node that fires.
+    pub del_node: usize,
+    /// The del time (ms, f32) in effect when it was scheduled.
+    pub ms: f32,
+    /// The updates its propagation applies, in order.
+    pub ops: Vec<CtlOp>,
+}
+
+/// How a `phasor~` node is driven.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PhasorMode {
+    /// A signal on inlet 0: hvcc's `__phasor~f` (control only on inlet 1).
+    Signal,
+    /// No signal on inlet 0 but message edges: `__phasor_k~f` with a mutable
+    /// increment cell.
+    Control,
+}
+
+/// The compile-time result: everything `slice0` needs to emit the schedule.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct ControlPlan {
+    /// Updates of the loadbang instant (ts 0), applied by init.
+    pub root_ops: Vec<CtlOp>,
+    /// Every `del` dispatch (parents precede children).
+    pub dispatches: Vec<Dispatch>,
+    /// Every `line~` node index, file order (one cell group each).
+    pub lines: Vec<usize>,
+    /// Every `phasor~` node with an incoming edge, and how it is driven.
+    pub phasors: Vec<(usize, PhasorMode)>,
+}
+
+/// Classes that make a patch "have control" (engage this module).
+fn is_engaging(n: &Node) -> bool {
+    match n.kind {
+        NodeKind::Placeholder => n.name == "msg",
+        NodeKind::Object => matches!(
+            n.name.as_str(),
+            "loadbang" | "t" | "trigger" | "del" | "delay" | "line~" | "bng"
+        ),
+    }
+}
+
+/// Is this node a signal-domain object (its outlets carry signals)?
+fn is_signal_obj(n: &Node) -> bool {
+    n.kind == NodeKind::Object && n.name.ends_with('~')
+}
+
+/// The supported control classes (message domain).
+fn is_ctl_supported(n: &Node) -> bool {
+    match n.kind {
+        NodeKind::Placeholder => n.name == "msg",
+        NodeKind::Object => matches!(
+            n.name.as_str(),
+            "loadbang" | "t" | "trigger" | "del" | "delay" | "bng"
+        ),
+    }
+}
+
+/// A short reason for a control class outside the static schedule (section 5).
+fn refused_reason(n: &Node) -> Option<&'static str> {
+    let nm = n.name.as_str();
+    if n.kind == NodeKind::Placeholder {
+        return match nm {
+            "floatatom" | "symbolatom" => Some("a GUI atom is runtime / host input"),
+            "msg" | "text" | "restore" => None,
+            _ => Some("not part of the static loadbang schedule"),
+        };
+    }
+    Some(match nm {
+        "adc~" | "r" | "receive" | "inlet" | "notein" | "ctlin" | "bendin" | "pgmin"
+        | "touchin" | "key" | "keyup" | "hslider" | "vslider" | "hsl" | "vsl" | "nbx" | "tgl"
+        | "toggle" | "hradio" | "vradio" | "hdl" | "vdl" | "knob" => {
+            "runtime / host input is outside the static loadbang schedule"
+        }
+        "env~" | "snapshot~" | "threshold~" | "bang~" | "sig2float~" => {
+            "control that reads a signal is outside the static loadbang schedule"
+        }
+        "print" | "s" | "send" | "outlet" | "noteout" | "ctlout" => {
+            "control output is outside the static loadbang schedule"
+        }
+        "table" | "tabwrite~" | "tabread" | "tabwrite" | "tabread~" | "tabread4~" | "tabosc4~"
+        | "array" => "tables are outside the static loadbang schedule",
+        "metro" | "pipe" | "timer" | "realtime" | "cputime" => {
+            "a periodic / runtime-timed control object is outside the static loadbang schedule"
+        }
+        "f" | "float" | "i" | "int" | "+" | "-" | "*" | "/" | "max" | "min" | "mod" | "div"
+        | "pow" | "sel" | "select" | "route" | "spigot" | "pack" | "unpack" | "random"
+        | "moses" | "change" | "swap" | "list" | "value" | "v" | "line" | "vline~" | "clip"
+        | "==" | "!=" | ">" | "<" | ">=" | "<=" | "&&" | "||" | "abs" | "sqrt" | "exp" | "log"
+        | "wrap" | "mtof" | "ftom" | "dbtorms" | "rmstodb" | "samplerate~" | "until"
+        | "makefilename" | "symbol" | "unpack~" => {
+            "value computation is not modelled by the static loadbang schedule"
+        }
+        _ => return None,
+    })
+}
+
+/// `{float(text)}f`: hvcc writes Python's `repr(float(text))` as a C float
+/// literal; the C compiler rounds that DECIMAL once to binary32. `format!("{:?}",
+/// f64)` is the shortest round-trip decimal (the same value as Python's repr),
+/// and `str::parse::<f32>` rounds a decimal correctly (nearest-even) — no double
+/// rounding through the f64.
+pub fn c_float_literal(v: f64) -> f32 {
+    let s = format!("{:?}", v);
+    s.parse::<f32>().unwrap_or(v as f32)
+}
+
+/// `while (p < 0) p += 1; while (p > 1) p -= 1;` in float, then
+/// `(hv_uint32_t)(p * 2^32)` (HvSignalPhasor.c:102-115). `None` where C is UB
+/// or never terminates (non-finite, or p == 1.0 -> 2^32 out of range).
+pub fn phasor_phase_bits(p: f32) -> Option<u32> {
+    if !p.is_finite() {
+        return None;
+    }
+    let mut p = p;
+    while p < 0.0 {
+        p += 1.0;
+    }
+    while p > 1.0 {
+        p -= 1.0;
+    }
+    let u = p as f64 * 4294967296.0;
+    if !(0.0..4294967296.0).contains(&u) {
+        return None;
+    }
+    Some(u as u32)
+}
+
+fn cerr(n: &Node, what: &str) -> String {
+    format!(
+        "control: `{}` (node {}): {}",
+        if n.name.is_empty() {
+            "(empty)"
+        } else {
+            &n.name
+        },
+        n.index,
+        what
+    )
+}
+
+/// Parse a message-box body (the raw tokens after `#X msg x y`).
+pub fn parse_msg_body(n: &Node) -> Result<Vec<BoxAtom>, String> {
+    let mut out = Vec::new();
+    for t in &n.body {
+        if t.contains(',') || t.contains(';') {
+            return Err(cerr(
+                n,
+                "message boxes with `,` or `;` are not supported by the static schedule",
+            ));
+        }
+        if let Ok(v) = t.parse::<f64>() {
+            out.push(BoxAtom::Lit(MAtom::F(c_float_literal(v))));
+            continue;
+        }
+        match t.as_str() {
+            "bang" => out.push(BoxAtom::Lit(MAtom::Bang)),
+            "stop" => out.push(BoxAtom::Lit(MAtom::Stop)),
+            _ => {
+                let d = t.strip_prefix('\\').unwrap_or(t);
+                if let Some(num) = d.strip_prefix('$') {
+                    match num.parse::<usize>() {
+                        Ok(k) if k >= 1 => out.push(BoxAtom::Dollar(k)),
+                        _ => {
+                            return Err(cerr(
+                                n,
+                                &format!(
+                                    "message atom `{}` ($0 / non-numeric $) is not supported",
+                                    t
+                                ),
+                            ))
+                        }
+                    }
+                } else {
+                    return Err(cerr(
+                        n,
+                        &format!(
+                            "symbol atom `{}`: symbols other than `stop` are not supported by the \
+                             static schedule",
+                            t
+                        ),
+                    ));
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// A `[t ...]` cast.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Cast {
+    A,
+    B,
+    F,
+}
+
+fn trigger_casts(n: &Node) -> Result<Vec<Cast>, String> {
+    if n.args.is_empty() {
+        return Ok(vec![Cast::B, Cast::B]);
+    }
+    n.args
+        .iter()
+        .map(|a| match a {
+            Arg::Num(_) => Ok(Cast::F),
+            Arg::Sym(s) => match s.as_str() {
+                "a" => Ok(Cast::A),
+                "b" => Ok(Cast::B),
+                "f" => Ok(Cast::F),
+                other => Err(cerr(
+                    n,
+                    &format!("trigger cast `{}` is not supported (only a, b, f)", other),
+                )),
+            },
+        })
+        .collect()
+}
+
+fn del_arg_ms(n: &Node) -> Result<f32, String> {
+    match n.args.as_slice() {
+        [] => Ok(0.0),
+        [Arg::Num(v)] => Ok(c_float_literal(*v)),
+        [Arg::Sym(_)] => Err(cerr(n, "the delay time arg is not a number")),
+        _ => Err(cerr(
+            n,
+            "del with more than one arg (time units) is not supported",
+        )),
+    }
+}
+
+/// bng record args: `size hold interrupt init send receive label ...` — the send
+/// and receive names are args 4 and 5 (`PdParser.py:571`).
+fn bng_names_empty(n: &Node) -> bool {
+    let name = |i: usize| match n.args.get(i) {
+        None => true,
+        Some(Arg::Sym(s)) => s == "empty" || s == "-",
+        Some(Arg::Num(_)) => false,
+    };
+    name(4) && name(5)
+}
+
+#[derive(Default)]
+struct DelSt {
+    ms: f32,
+    /// The dispatch (None = root) whose propagation touched this del.
+    owner: Option<Option<usize>>,
+    pending: Option<usize>,
+}
+
+struct Sim<'a> {
+    patch: &'a Patch,
+    out: HashMap<(usize, usize), (usize, usize)>,
+    phasor_mode: HashMap<usize, PhasorMode>,
+    dels: HashMap<usize, DelSt>,
+    disp: Vec<(Dispatch, bool)>,
+    next_dfs: HashMap<Option<usize>, u32>,
+}
+
+const MAX_DEPTH: usize = 256;
+/// Upper bound on scheduled `del` dispatches (the init-time order selection is
+/// unrolled, O(D^2)).
+pub const MAX_DISPATCHES: usize = 64;
+
+impl<'a> Sim<'a> {
+    fn node(&self, i: usize) -> Result<&'a Node, String> {
+        self.patch
+            .node(i)
+            .ok_or_else(|| format!("control: edge endpoint node {} not found", i))
+    }
+
+    fn emit(
+        &mut self,
+        src: usize,
+        outlet: usize,
+        msg: &[MAtom],
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+        depth: usize,
+    ) -> Result<(), String> {
+        if let Some(&(d, di)) = self.out.get(&(src, outlet)) {
+            self.send(d, di, msg, cur, ops, depth + 1)?;
+        }
+        Ok(())
+    }
+
+    fn send(
+        &mut self,
+        node: usize,
+        inlet: usize,
+        msg: &[MAtom],
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let n = self.node(node)?;
+        if depth > MAX_DEPTH {
+            return Err(cerr(
+                n,
+                "control message recursion (a message loop) is not supported",
+            ));
+        }
+        if n.kind == NodeKind::Placeholder && n.name == "msg" {
+            let body = parse_msg_body(n)?;
+            let mut m = Vec::with_capacity(body.len());
+            for a in body {
+                match a {
+                    BoxAtom::Lit(x) => m.push(x),
+                    BoxAtom::Dollar(k) => match msg.get(k - 1) {
+                        Some(x) => m.push(*x),
+                        None => {
+                            return Err(cerr(
+                                n,
+                                &format!(
+                                    "`${}` beyond the incoming {}-atom message (hv_assert in hvcc)",
+                                    k,
+                                    msg.len()
+                                ),
+                            ))
+                        }
+                    },
+                }
+            }
+            if m.is_empty() {
+                return Err(cerr(n, "an empty message box is not supported"));
+            }
+            return self.emit(node, 0, &m, cur, ops, depth);
+        }
+        match n.name.as_str() {
+            "t" | "trigger" => {
+                let casts = trigger_casts(n)?;
+                for k in (0..casts.len()).rev() {
+                    match casts[k] {
+                        Cast::A => self.emit(node, k, msg, cur, ops, depth)?,
+                        Cast::B => self.emit(node, k, &[MAtom::Bang], cur, ops, depth)?,
+                        Cast::F => {
+                            if let Some(MAtom::F(v)) = msg.first() {
+                                self.emit(node, k, &[MAtom::F(*v)], cur, ops, depth)?;
+                            }
+                        }
+                    }
+                }
+                Ok(())
+            }
+            "del" | "delay" => {
+                let init_ms = del_arg_ms(n)?;
+                let st = self.dels.entry(node).or_insert_with(|| DelSt {
+                    ms: init_ms,
+                    ..DelSt::default()
+                });
+                match st.owner {
+                    None => st.owner = Some(cur),
+                    Some(o) if o == cur => {}
+                    Some(_) => {
+                        return Err(cerr(
+                            n,
+                            "a del reached from more than one scheduled instant (a self-\
+                             retriggering del / metro-like loop, or a del re-armed by a later \
+                             del) is outside the static schedule",
+                        ))
+                    }
+                }
+                match inlet {
+                    1 => {
+                        if let Some(MAtom::F(v)) = msg.first() {
+                            st.ms = *v;
+                        }
+                        Ok(())
+                    }
+                    0 => {
+                        if let Some(p) = st.pending.take() {
+                            self.disp[p].1 = true; // cancelled (hv_cancelMessage)
+                        }
+                        match msg.first() {
+                            Some(MAtom::Stop) => return Ok(()),
+                            Some(MAtom::F(v)) => st.ms = *v,
+                            _ => {}
+                        }
+                        let ms = st.ms;
+                        let dfs = self.next_dfs.entry(cur).or_insert(0);
+                        let d = Dispatch {
+                            parent: cur,
+                            dfs: *dfs,
+                            del_node: node,
+                            ms,
+                            ops: Vec::new(),
+                        };
+                        *dfs += 1;
+                        self.disp.push((d, false));
+                        let id = self.disp.len() - 1;
+                        self.dels.get_mut(&node).expect("del state").pending = Some(id);
+                        if self.disp.len() > MAX_DISPATCHES * 4 {
+                            return Err(cerr(n, "too many scheduled del bangs"));
+                        }
+                        Ok(())
+                    }
+                    _ => Err(cerr(n, &format!("del inlet {} is not supported", inlet))),
+                }
+            }
+            "line~" => {
+                if inlet > 1 {
+                    return Err(cerr(n, &format!("line~ has no inlet {}", inlet)));
+                }
+                // sLine_onMessage ignores letIn (HvSignalLine.c:44-46).
+                match (msg.first(), msg.get(1)) {
+                    (Some(MAtom::F(v)), Some(MAtom::F(ms))) => ops.push(CtlOp::LineRamp {
+                        node,
+                        v: *v,
+                        ms: *ms,
+                    }),
+                    (Some(MAtom::F(v)), _) => ops.push(CtlOp::LineJump { node, v: *v }),
+                    (Some(MAtom::Stop), _) => ops.push(CtlOp::LineStop { node }),
+                    _ => {} // a bang: msg_isFloat and compareSymbol(stop) both false
+                }
+                Ok(())
+            }
+            "phasor~" => {
+                let mode = *self
+                    .phasor_mode
+                    .get(&node)
+                    .expect("phasor~ with an edge has a mode");
+                let v = match msg.first() {
+                    Some(MAtom::F(v)) => *v,
+                    _ => return Ok(()), // msg_isFloat false: ignored
+                };
+                match (inlet, mode) {
+                    (1, _) => {
+                        let phase = phasor_phase_bits(v).ok_or_else(|| {
+                            cerr(
+                                n,
+                                &format!(
+                                    "phase {} wraps to a value whose (uint32)(p * 2^32) is \
+                                     undefined in C (non-finite or exactly 1.0)",
+                                    v
+                                ),
+                            )
+                        })?;
+                        ops.push(CtlOp::PhasorPhase { node, phase });
+                    }
+                    (0, PhasorMode::Control) => ops.push(CtlOp::PhasorFreq { node, f: v }),
+                    (0, PhasorMode::Signal) => unreachable!("rejected by validate"),
+                    _ => return Err(cerr(n, &format!("phasor~ has no inlet {}", inlet))),
+                }
+                Ok(())
+            }
+            _ => Err(cerr(
+                n,
+                "receives a control message but is not a supported control target (msg, t, \
+                 del, line~, phasor~)",
+            )),
+        }
+    }
+}
+
+impl ControlPlan {
+    /// Build the static schedule for `patch`. `Ok(None)`: the patch has no
+    /// control at all (no msg / loadbang / t / del / bng / line~ and no edge into
+    /// a phasor~) — every such patch is lowered exactly as before.
+    pub fn build(patch: &Patch) -> Result<Option<ControlPlan>, String> {
+        let phasor_has_edge = |i: usize| patch.edges.iter().any(|e| e.dst_node == i);
+        let engaged = patch.nodes.iter().any(|n| {
+            is_engaging(n)
+                || (n.kind == NodeKind::Object && n.name == "phasor~" && phasor_has_edge(n.index))
+        });
+        if !engaged {
+            return Ok(None);
+        }
+        let node = |i: usize| {
+            patch
+                .node(i)
+                .ok_or_else(|| format!("control: edge endpoint node {} not found", i))
+        };
+        // Refused classes anywhere in a control patch (section 5).
+        for n in &patch.nodes {
+            if let Some(why) = refused_reason(n) {
+                return Err(cerr(n, why));
+            }
+        }
+        // Edge classification + section-5 checks.
+        let mut out: HashMap<(usize, usize), (usize, usize)> = HashMap::new();
+        let mut phasor_mode: HashMap<usize, PhasorMode> = HashMap::new();
+        for e in &patch.edges {
+            let s = node(e.src_node)?;
+            let d = node(e.dst_node)?;
+            if is_signal_obj(s) {
+                if !is_signal_obj(d) {
+                    return Err(format!(
+                        "control: signal edge from `{}` (node {}) into the control object `{}` \
+                         (node {}) inlet {}: control that reads a signal is outside the static \
+                         loadbang schedule",
+                        s.name, s.index, d.name, d.index, e.dst_inlet
+                    ));
+                }
+                if d.name == "line~" {
+                    return Err(format!(
+                        "control: signal edge from `{}` (node {}) into `line~` (node {}) inlet \
+                         {}: line~ takes only control messages",
+                        s.name, s.index, d.index, e.dst_inlet
+                    ));
+                }
+                if d.name == "phasor~" && e.dst_inlet == 0 {
+                    phasor_mode.insert(d.index, PhasorMode::Signal);
+                }
+                continue;
+            }
+            // A control (message) edge.
+            if !is_ctl_supported(s) {
+                return Err(cerr(
+                    s,
+                    "is not a supported control source (loadbang, msg, t, del, bng)",
+                ));
+            }
+            if s.name == "bng" {
+                // an input-less bng never fires: its edges carry nothing.
+                continue;
+            }
+            if is_signal_obj(d) && d.name != "line~" && d.name != "phasor~" {
+                return Err(format!(
+                    "control: message edge from `{}` (node {}) into the signal-only object `{}` \
+                     (node {}) inlet {}: a message edge into a signal-only object is not \
+                     supported",
+                    s.name, s.index, d.name, d.index, e.dst_inlet
+                ));
+            }
+            if !is_signal_obj(d) && !is_ctl_supported(d) {
+                return Err(cerr(d, "is not a supported control target"));
+            }
+            if d.name == "loadbang" || d.name == "bng" {
+                return Err(cerr(
+                    d,
+                    "a loadbang / bng with an input (runtime input) is not supported",
+                ));
+            }
+            if out
+                .insert((e.src_node, e.src_outlet), (e.dst_node, e.dst_inlet))
+                .is_some()
+            {
+                return Err(cerr(
+                    s,
+                    &format!(
+                        "control fan-out from outlet {}: hvcc's order for it is not verified",
+                        e.src_outlet
+                    ),
+                ));
+            }
+        }
+        // phasor~ modes; message edges into a signal-rate phasor~'s inlet 0.
+        for e in &patch.edges {
+            let s = node(e.src_node)?;
+            let d = node(e.dst_node)?;
+            if d.name != "phasor~" || is_signal_obj(s) || s.name == "bng" {
+                continue;
+            }
+            match phasor_mode.get(&d.index) {
+                Some(PhasorMode::Signal) if e.dst_inlet == 0 => {
+                    return Err(cerr(
+                        d,
+                        "messages into the frequency inlet of a signal-rate phasor~ are not \
+                         supported",
+                    ))
+                }
+                Some(_) => {}
+                None => {
+                    phasor_mode.insert(d.index, PhasorMode::Control);
+                }
+            }
+        }
+        let loadbangs: Vec<&Node> = patch
+            .nodes
+            .iter()
+            .filter(|n| n.kind == NodeKind::Object && n.name == "loadbang")
+            .collect();
+        if loadbangs.len() > 1 {
+            return Err(cerr(
+                loadbangs[1],
+                "more than one loadbang: hvcc's relative order is not verified",
+            ));
+        }
+        for n in &patch.nodes {
+            if n.kind != NodeKind::Object {
+                continue;
+            }
+            match n.name.as_str() {
+                "bng" if !bng_names_empty(n) => {
+                    return Err(cerr(
+                        n,
+                        "a bng with a send/receive name is runtime host input / control output",
+                    ))
+                }
+                "line~" if !n.args.is_empty() => {
+                    return Err(cerr(n, "line~ creation arguments are not supported"))
+                }
+                "t" | "trigger" => {
+                    trigger_casts(n)?;
+                }
+                "del" | "delay" => {
+                    del_arg_ms(n)?;
+                }
+                _ => {}
+            }
+        }
+        for n in &patch.nodes {
+            if n.kind == NodeKind::Placeholder && n.name == "msg" {
+                parse_msg_body(n)?;
+            }
+        }
+        let mut sim = Sim {
+            patch,
+            out,
+            phasor_mode: phasor_mode.clone(),
+            dels: HashMap::new(),
+            disp: Vec::new(),
+            next_dfs: HashMap::new(),
+        };
+        let mut root_ops = Vec::new();
+        if let Some(lb) = loadbangs.first() {
+            sim.emit(lb.index, 0, &[MAtom::Bang], None, &mut root_ops, 0)?;
+        }
+        // Every dispatch, in creation order (parents first). A del's state is
+        // touched from one dispatch only, so this order cannot change any value.
+        let mut k = 0;
+        while k < sim.disp.len() {
+            if !sim.disp[k].1 {
+                let dn = sim.disp[k].0.del_node;
+                if let Some(st) = sim.dels.get_mut(&dn) {
+                    if st.pending == Some(k) {
+                        st.pending = None; // cDelay_clearExecutingMessage
+                    }
+                }
+                let mut ops = Vec::new();
+                sim.emit(dn, 0, &[MAtom::Bang], Some(k), &mut ops, 0)?;
+                sim.disp[k].0.ops = ops;
+            }
+            k += 1;
+        }
+        // Compact the cancelled entries away.
+        let mut remap: Vec<Option<usize>> = vec![None; sim.disp.len()];
+        let mut dispatches = Vec::new();
+        for (i, (d, cancelled)) in sim.disp.iter().enumerate() {
+            if *cancelled {
+                continue;
+            }
+            let mut d = d.clone();
+            d.parent = d
+                .parent
+                .map(|p| remap[p].expect("a live dispatch's parent is live"));
+            remap[i] = Some(dispatches.len());
+            dispatches.push(d);
+        }
+        if dispatches.len() > MAX_DISPATCHES {
+            return Err(format!(
+                "control: {} scheduled del bangs: more than the {} supported",
+                dispatches.len(),
+                MAX_DISPATCHES
+            ));
+        }
+        let lines: Vec<usize> = patch
+            .nodes
+            .iter()
+            .filter(|n| n.kind == NodeKind::Object && n.name == "line~")
+            .map(|n| n.index)
+            .collect();
+        let mut phasors: Vec<(usize, PhasorMode)> = phasor_mode.into_iter().collect();
+        phasors.sort_unstable_by_key(|p| p.0);
+        Ok(Some(ControlPlan {
+            root_ops,
+            dispatches,
+            lines,
+            phasors,
+        }))
+    }
+
+    /// The drive mode of a `phasor~` node (`None`: no incoming edge).
+    pub fn phasor_mode(&self, node: usize) -> Option<PhasorMode> {
+        self.phasors.iter().find(|p| p.0 == node).map(|p| p.1)
+    }
+
+    /// Every op of the plan (root first, then dispatches in order).
+    pub fn all_ops(&self) -> impl Iterator<Item = &CtlOp> {
+        self.root_ops
+            .iter()
+            .chain(self.dispatches.iter().flat_map(|d| d.ops.iter()))
+    }
+
+    /// Reference implementation of the runtime order for one sample rate
+    /// (unit tests + docs): per dispatch its timestamp, then the dispatch
+    /// indices in delivery order. Mirrors the IR emitted by `slice0`.
+    pub fn order_at(&self, sr: f64) -> (Vec<u32>, Vec<usize>) {
+        let ts: Vec<u32> = {
+            let mut ts = vec![0u32; self.dispatches.len()];
+            for (i, d) in self.dispatches.iter().enumerate() {
+                let p = d.parent.map(|p| ts[p]).unwrap_or(0);
+                ts[i] = p.wrapping_add(ms2samples(d.ms, sr));
+            }
+            ts
+        };
+        let mut rank: Vec<Option<u32>> = vec![None; self.dispatches.len()];
+        let mut order = Vec::new();
+        for r in 0..self.dispatches.len() {
+            let mut best: Option<(u32, u32, u32, usize)> = None;
+            for (i, d) in self.dispatches.iter().enumerate() {
+                if rank[i].is_some() {
+                    continue;
+                }
+                let pr = match d.parent {
+                    None => 0,
+                    Some(p) => match rank[p] {
+                        Some(x) => x,
+                        None => continue,
+                    },
+                };
+                let key = (ts[i], pr, d.dfs, i);
+                if best
+                    .map(|b| (key.0, key.1, key.2) < (b.0, b.1, b.2))
+                    .unwrap_or(true)
+                {
+                    best = Some(key);
+                }
+            }
+            let b = best.expect("a dispatch is always eligible");
+            rank[b.3] = Some(r as u32 + 1);
+            order.push(b.3);
+        }
+        (ts, order)
+    }
+}
+
+/// hvcc's `(hv_uint32_t)(hv_max_f(0.0f, ms) * sampleRate / 1000.0)`
+/// (HeavyContext.hpp:39) — the reference for the IR's init arithmetic.
+pub fn ms2samples(ms: f32, sr: f64) -> u32 {
+    let m = if ms > 0.0 { ms } else { 0.0 }; // fmaxf(0, ms): NaN -> 0
+    (m as f64 * sr / 1000.0) as u32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pdparse::parse_patch;
+
+    fn plan(pd: &str) -> Result<Option<ControlPlan>, String> {
+        ControlPlan::build(&parse_patch(pd).expect("parses"))
+    }
+
+    const TEST_LINE: &str = "#N canvas 446 209 231 190 10;\n\
+        #X obj 14 9 loadbang;\n#X obj 14 129 line~;\n#X obj 14 152 dac~ 1;\n\
+        #X obj 93 73 del 500;\n#X msg 14 73 1 2000;\n#X obj 14 33 t a a a a;\n\
+        #X msg 63 73 0;\n#X obj 147 73 del 750;\n#X msg 93 95 1 500;\n#X msg 147 95 1;\n\
+        #X connect 0 0 5 0;\n#X connect 1 0 2 0;\n#X connect 3 0 8 0;\n#X connect 4 0 1 0;\n\
+        #X connect 5 0 4 0;\n#X connect 5 1 6 0;\n#X connect 5 2 3 0;\n#X connect 5 3 7 0;\n\
+        #X connect 6 0 1 0;\n#X connect 7 0 9 0;\n#X connect 8 0 1 0;\n#X connect 9 0 1 0;\n";
+
+    /// test-line.pd: `t a a a a` fires right to left: del 750, del 500, [0(,
+    /// [1 2000( (DESIGN-control section 1, generated C).
+    #[test]
+    fn test_line_schedule_trigger_order_and_del_sums() {
+        let p = plan(TEST_LINE).unwrap().unwrap();
+        assert_eq!(
+            p.root_ops,
+            vec![
+                CtlOp::LineJump { node: 1, v: 0.0 },
+                CtlOp::LineRamp {
+                    node: 1,
+                    v: 1.0,
+                    ms: 2000.0
+                }
+            ]
+        );
+        assert_eq!(p.dispatches.len(), 2);
+        assert_eq!(p.dispatches[0].del_node, 7, "del 750 first (outlet 3)");
+        assert_eq!(p.dispatches[0].dfs, 0);
+        assert_eq!(p.dispatches[1].del_node, 3);
+        assert_eq!(p.dispatches[1].dfs, 1);
+        assert_eq!(
+            p.dispatches[0].ops,
+            vec![CtlOp::LineJump { node: 1, v: 1.0 }]
+        );
+        assert_eq!(
+            p.dispatches[1].ops,
+            vec![CtlOp::LineRamp {
+                node: 1,
+                v: 1.0,
+                ms: 500.0
+            }]
+        );
+        // The model's event list (DESIGN-control section 3): 24000, 36000 @48k;
+        // 22050, 33075 @44.1k.
+        let (ts, ord) = p.order_at(48000.0);
+        assert_eq!(ts, vec![36000, 24000]);
+        assert_eq!(ord, vec![1, 0]);
+        let (ts, _) = p.order_at(44100.0);
+        assert_eq!(ts, vec![33075, 22050]);
+    }
+
+    /// p2: a depth-2 chain `del 10 -> t b b b -> {del 0, del 20, msg}`; the del 0
+    /// bang is queued AFTER the synchronous msg of the same instant, and the
+    /// chain offsets sum.
+    #[test]
+    fn depth2_chain_and_del0_order() {
+        let pd = "#N canvas 0 0 300 300 10;\n#X obj 10 10 loadbang;\n#X obj 10 40 del 10;\n\
+            #X obj 10 70 t b b b;\n#X msg 10 100 -0.3 10;\n#X obj 80 100 del 0;\n\
+            #X msg 80 130 0.6 1.3333;\n#X obj 150 100 del 20;\n#X msg 150 130 0.125;\n\
+            #X obj 10 160 line~;\n#X obj 10 190 dac~ 1;\n#X connect 0 0 1 0;\n\
+            #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 1 6 0;\n#X connect 2 2 4 0;\n\
+            #X connect 4 0 5 0;\n#X connect 6 0 7 0;\n#X connect 3 0 8 0;\n#X connect 5 0 8 0;\n\
+            #X connect 7 0 8 0;\n#X connect 8 0 9 0;\n";
+        let p = plan(pd).unwrap().unwrap();
+        assert!(p.root_ops.is_empty());
+        assert_eq!(p.dispatches.len(), 3);
+        assert_eq!(p.dispatches[0].parent, None);
+        assert_eq!(
+            p.dispatches[1].del_node, 4,
+            "del 0 (outlet 2) scheduled first"
+        );
+        assert_eq!(p.dispatches[1].parent, Some(0));
+        assert_eq!(p.dispatches[2].del_node, 6);
+        assert_eq!(p.dispatches[2].parent, Some(0));
+        let (ts, ord) = p.order_at(48000.0);
+        assert_eq!(ts, vec![480, 480, 1440]);
+        assert_eq!(
+            ord,
+            vec![0, 1, 2],
+            "del 10 instant, then its del 0, then del 20"
+        );
+    }
+
+    /// `$N`, a float into del's left inlet (sets the delay), and `stop`.
+    #[test]
+    fn dollar_del_float_and_stop() {
+        let pd = "#N canvas 0 0 300 300 10;\n#X obj 10 10 loadbang;\n#X msg 10 40 0.6 125;\n\
+            #X obj 10 70 t a a;\n#X msg 10 100 \\$1 \\$2;\n#X msg 80 100 \\$2;\n\
+            #X obj 80 130 del 900;\n#X msg 80 160 stop;\n#X obj 10 200 line~;\n\
+            #X obj 10 230 dac~ 1;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+            #X connect 2 0 3 0;\n#X connect 2 1 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n\
+            #X connect 3 0 7 0;\n#X connect 6 0 7 0;\n#X connect 7 0 8 0;\n";
+        let p = plan(pd).unwrap().unwrap();
+        let v06 = c_float_literal(0.6);
+        assert_eq!(
+            p.root_ops,
+            vec![CtlOp::LineRamp {
+                node: 7,
+                v: v06,
+                ms: 125.0
+            }]
+        );
+        assert_eq!(p.dispatches.len(), 1);
+        assert_eq!(p.dispatches[0].ms, 125.0, "the float $2 set the del time");
+        assert_eq!(p.dispatches[0].ops, vec![CtlOp::LineStop { node: 7 }]);
+    }
+
+    /// A re-triggered del (clear) keeps only its last scheduling (p7).
+    #[test]
+    fn retrigger_clears() {
+        let pd = "#N canvas 0 0 300 300 10;\n#X obj 10 10 loadbang;\n#X obj 10 40 t b b;\n\
+            #X msg 10 70 50;\n#X obj 10 100 del 100;\n#X msg 10 130 1 20;\n#X obj 10 160 line~;\n\
+            #X obj 10 190 dac~ 1;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 1 3 0;\n\
+            #X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n";
+        let p = plan(pd).unwrap().unwrap();
+        assert_eq!(p.dispatches.len(), 1);
+        assert_eq!(p.dispatches[0].ms, 50.0);
+        assert_eq!(
+            p.dispatches[0].dfs, 1,
+            "the cancelled first bang kept rank 0"
+        );
+    }
+
+    #[test]
+    fn literals_round_like_c() {
+        assert_eq!(c_float_literal(0.6), 0.6f32);
+        assert_eq!(c_float_literal(1.3333), 1.3333f32);
+        assert_eq!(c_float_literal(-440.0), -440.0f32);
+        assert_eq!(phasor_phase_bits(0.25), Some(0x4000_0000));
+        assert_eq!(phasor_phase_bits(-0.75), Some(0x4000_0000));
+        assert_eq!(phasor_phase_bits(1.0), None);
+        assert_eq!(phasor_phase_bits(f32::NAN), None);
+        assert_eq!(ms2samples(7.3, 48000.0), 350);
+        assert_eq!(ms2samples(-5.0, 48000.0), 0);
+    }
+
+    #[test]
+    fn non_control_patch_is_not_engaged() {
+        let pd = "#N canvas 0 0 1 1 10;\n#X obj 0 0 osc~ 440;\n#X obj 0 0 dac~;\n\
+                  #X connect 0 0 1 0;\n";
+        assert_eq!(plan(pd).unwrap(), None);
+    }
+
+    /// Every section-5 shape is a hard error naming the cause.
+    #[test]
+    fn section5_hard_errors() {
+        let head = "#N canvas 0 0 300 300 10;\n#X obj 10 10 loadbang;\n#X obj 10 160 line~;\n\
+                    #X obj 10 190 dac~ 1;\n#X connect 1 0 2 0;\n";
+        let err = |extra: &str| plan(&format!("{}{}", head, extra)).unwrap_err();
+        // value object
+        let e = err("#X obj 50 50 f 3;\n#X connect 0 0 3 0;\n#X connect 3 0 1 0;\n");
+        assert!(e.contains("value computation"), "{}", e);
+        // metro
+        let e = err("#X obj 50 50 metro 100;\n#X connect 0 0 3 0;\n#X connect 3 0 1 0;\n");
+        assert!(e.contains("periodic"), "{}", e);
+        // control out
+        let e = err("#X obj 50 50 print x;\n#X connect 0 0 3 0;\n");
+        assert!(e.contains("control output"), "{}", e);
+        // host input
+        let e = err("#X obj 50 50 r foo;\n#X connect 3 0 1 0;\n");
+        assert!(e.contains("host input"), "{}", e);
+        // a signal read by control
+        let e = err("#X obj 50 50 env~;\n#X connect 2 0 3 0;\n");
+        assert!(e.contains("reads a signal"), "{}", e);
+        let e = err("#X msg 50 50 1;\n#X connect 1 0 3 0;\n");
+        assert!(e.contains("reads a signal"), "{}", e);
+        // tables
+        let e = err("#X obj 50 50 tabread t;\n");
+        assert!(e.contains("tables"), "{}", e);
+        // symbol other than stop
+        let e = err("#X msg 50 50 set 3;\n#X connect 0 0 3 0;\n#X connect 3 0 1 0;\n");
+        assert!(e.contains("symbols other than `stop`"), "{}", e);
+        // control fan-out
+        let e = err("#X msg 50 50 1;\n#X connect 0 0 3 0;\n#X connect 0 0 1 0;\n");
+        assert!(e.contains("fan-out"), "{}", e);
+        // > 1 loadbang
+        let e = err("#X obj 50 50 loadbang;\n");
+        assert!(e.contains("more than one loadbang"), "{}", e);
+        // self-retriggering del
+        let e = err(
+            "#X obj 50 50 del 10;\n#X obj 50 80 t b b;\n#X connect 0 0 3 0;\n\
+                     #X connect 3 0 4 0;\n#X connect 4 0 3 0;\n#X connect 4 1 1 0;\n",
+        );
+        assert!(e.contains("self-retriggering"), "{}", e);
+        // message into a signal-only object
+        let e = err(
+            "#X obj 50 50 osc~ 1;\n#X msg 50 80 3;\n#X connect 0 0 4 0;\n\
+                     #X connect 4 0 3 0;\n",
+        );
+        assert!(e.contains("signal-only") && e.contains("`msg`"), "{}", e);
+        // message box with a comma
+        let e = err("#X msg 50 50 1 \\, 2;\n#X connect 0 0 3 0;\n#X connect 3 0 1 0;\n");
+        assert!(e.contains("`,`"), "{}", e);
+        // $N beyond the message
+        let e = err("#X msg 50 50 \\$2;\n#X connect 0 0 3 0;\n#X connect 3 0 1 0;\n");
+        assert!(e.contains("beyond"), "{}", e);
+        // $0
+        let e = err("#X msg 50 50 \\$0;\n#X connect 0 0 3 0;\n#X connect 3 0 1 0;\n");
+        assert!(e.contains("$0"), "{}", e);
+        // bng with a receive name / with an input
+        let e = err("#X obj 50 50 bng 15 250 50 0 empty foo empty 17 7 0 10 -1 -1 -1;\n");
+        assert!(e.contains("send/receive"), "{}", e);
+        let e = err(
+            "#X obj 50 50 bng 15 250 50 0 empty empty empty 17 7 0 10 -1 -1 -1;\n\
+             #X connect 0 0 3 0;\n",
+        );
+        assert!(e.contains("with an input"), "{}", e);
+        // trigger cast s / line~ args / del units
+        let e = err("#X obj 50 50 t s;\n#X connect 0 0 3 0;\n");
+        assert!(e.contains("trigger cast"), "{}", e);
+        let e = plan(&head.replace("line~;", "line~ 3;")).unwrap_err();
+        assert!(e.contains("line~ creation"), "{}", e);
+        let e = err("#X obj 50 50 del 1 2 msec;\n#X connect 0 0 3 0;\n");
+        assert!(e.contains("time units"), "{}", e);
+        // phasor~ phase that wraps to exactly 1.0 (UB in C)
+        let e = plan(
+            "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X msg 0 0 1;\n#X obj 0 0 phasor~ 5;\n\
+             #X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 1;\n#X connect 2 0 3 0;\n",
+        )
+        .unwrap_err();
+        assert!(e.contains("undefined"), "{}", e);
+        // a message into the frequency inlet of a signal-rate phasor~
+        let e = plan(
+            "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X msg 0 0 3;\n#X obj 0 0 phasor~;\n\
+             #X obj 0 0 dac~;\n#X obj 0 0 osc~ 1;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+             #X connect 4 0 2 0;\n#X connect 2 0 3 0;\n",
+        )
+        .unwrap_err();
+        assert!(e.contains("signal-rate phasor~"), "{}", e);
+    }
+}
