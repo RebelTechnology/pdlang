@@ -8,7 +8,8 @@
 use inkwell::context::Context;
 use pdlang::pdparse;
 use pdlang::slice0::{
-    build_ctx_module_from_graph_seeded, build_module_from_graph_seeded, routing_from_patch,
+    build_ctx_module_from_graph_opts, build_module_from_graph_opts, routing_from_patch,
+    DEFAULT_MAX_SR, DEFAULT_MAX_SR_ARM,
 };
 use pdlang::{
     build_module_from_patch, build_scale_module, build_slice0_module, emit_arm_object,
@@ -427,6 +428,20 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> ExitCo
             return ExitCode::from(2);
         }
     };
+    // Internal `--max-sample-rate=<hz>` (cycle 32, Plan D62 Option A; not a
+    // public CLI flag, D57): the compile-time capacity of every delwrite~ table.
+    // Default 96000 (native, wasm32) / 48000 (thumbv7em, OWL).
+    let default_sr = match target {
+        Target::Arm => DEFAULT_MAX_SR_ARM,
+        _ => DEFAULT_MAX_SR,
+    };
+    let (args, max_sr) = match split_max_sample_rate(&args, default_sr) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("{}", e);
+            return ExitCode::from(2);
+        }
+    };
     let args = &args[..];
     let pd = match args.get(2) {
         Some(p) => p.clone(),
@@ -463,11 +478,11 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> ExitCo
     init_all_targets();
     let ctx = Context::create();
     let build = if ctx_abi {
-        build_ctx_module_from_graph_seeded
+        build_ctx_module_from_graph_opts
     } else {
-        build_module_from_graph_seeded
+        build_module_from_graph_opts
     };
-    let module = match build(&ctx, "pdlang_graph", &patch, noise_seeds.as_deref()) {
+    let module = match build(&ctx, "pdlang_graph", &patch, noise_seeds.as_deref(), max_sr) {
         Ok(m) => m,
         Err(e) => {
             eprintln!("GRAPH LOWERING FAILED: {}", e);
@@ -521,6 +536,45 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> ExitCo
     }
 
     ExitCode::SUCCESS
+}
+
+/// Strip `--max-sample-rate <hz>` / `--max-sample-rate=<hz>` (cycle 32) from the
+/// argv; `default` when absent. A positive integer number of Hz.
+fn split_max_sample_rate(args: &[String], default: u32) -> Result<(Vec<String>, u32), String> {
+    let mut out = Vec::new();
+    let mut sr: Option<u32> = None;
+    let mut i = 0;
+    while i < args.len() {
+        let a = &args[i];
+        let val = if a == "--max-sample-rate" {
+            i += 1;
+            Some(
+                args.get(i)
+                    .ok_or_else(|| "--max-sample-rate needs a value (Hz)".to_string())?
+                    .clone(),
+            )
+        } else {
+            a.strip_prefix("--max-sample-rate=").map(|v| v.to_string())
+        };
+        match val {
+            Some(v) => {
+                if sr.is_some() {
+                    return Err("--max-sample-rate given more than once".to_string());
+                }
+                let hz: u32 = v
+                    .trim()
+                    .parse()
+                    .map_err(|e| format!("bad --max-sample-rate '{}': {}", v, e))?;
+                if hz == 0 || hz > i32::MAX as u32 {
+                    return Err(format!("bad --max-sample-rate '{}': must be 1..2^31-1", v));
+                }
+                sr = Some(hz);
+            }
+            None => out.push(a.clone()),
+        }
+        i += 1;
+    }
+    Ok((out, sr.unwrap_or(default)))
 }
 
 /// Strip `--noise-seed <s1[,s2..]>` (or `--noise-seed=<..>`) from the argv
