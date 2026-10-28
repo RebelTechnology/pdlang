@@ -1,0 +1,130 @@
+# DESIGN — hvcc's control layer for loadbang-driven patches (cycle 33, task 33.3, R26)
+
+Status: **design + executable model only; no `src/` change.** Model: `harness/control_model.py`.
+Evidence: `harness/evidence/control-model-cycle33.txt` (+ `control-model-cycle33/`).
+Paths are under `upstream/hvcc/hvcc/`; `static/` = `generators/ir2c/static/`. All on the `HV_SIMD_NONE`
+build both oracles use (`harness.py`, `emcc_oracle.py`), so `HV_N_SIMD = 1`.
+
+## 1. What hvcc does (read from the source, then proven by the model)
+
+| object / mechanism | hvcc behaviour | evidence (file:line) |
+|---|---|---|
+| dispatch time | before computing absolute sample `t`, every queued message with `ts < t + 1` is delivered (`nextBlock += HV_N_SIMD; while (mq_hasMessageBefore(&mq, nextBlock))`). Per **sample**, never per block. | `generators/ir2c/templates/Heavy_NAME.cpp:211-218`, `static/HvMessageQueue.h:68-70` |
+| queue order | sorted by `ts`; equal `ts` is FIFO by insertion (a new message goes after every message with `ts <=` its own) | `static/HvMessageQueue.c:82-122` |
+| `loadbang` | `[r __hv_init]`; the ctor schedules ONE bang at `ts 0` → delivered before sample 0 | `interpreters/pd2hv/libs/pd/loadbang.pd`, `templates/Heavy_NAME.cpp:66-68` |
+| propagation | synchronous, depth-first function calls (`cMsg_*_sendMessage` → `sLine_onMessage`); the incoming timestamp is copied to every derived message | `generators/ir2c/ControlMessage.py:51-80` |
+| `[t ...]` | `sequence` → per-outlet casts wired **right to left** (`for i in range(num_outlets - 1, -1, -1)`); `a` passes the message, `b` makes a bang, `f` forwards a float and DROPS anything else | `core/hv2ir/HLangSequence.py:42-66`, `static/HvControlCast.c:19-36`, `interpreters/pd2hv/PdTriggerObject.py:36-46` |
+| `msg` | literals emitted as `msg_setFloat(m, i, {float(e)}f)` (C float literal of Python's repr); `$N` = `msg_setElementToFrom(m, i, n, N-1)` (copies type + value of incoming element N-1) | `ControlMessage.py:57-66`, `static/HvMessage.c:136-144` |
+| `del <ms>` | `libs/pd/delay.pd`: `[__switchcase stop]`; `stop` → `clear`; anything else → `[t b a a]`: `clear` all pending, then a float sets the delay, then a bang is scheduled at `ts + delay`. Right inlet float sets the delay. Fires a bang with the scheduled `ts`. | `libs/pd/delay.pd`, `static/HvControlDelay.c:25-83`, `ControlDelay.py:38-43` |
+| ms → samples | `(hv_uint32_t)(hv_max_f(0.0f, ms) * sampleRate / 1000.0)` — float `ms`, **double** `sampleRate`, truncation | `static/HeavyContext.hpp:39`, `static/HvControlDelay.c:20,70` |
+| `line~` state | `n` (i32 samples to go), `x` (f32 current), `m` (f32 slope), `t` (f32 target), all 0 at init | `static/HvSignalLine.h:26-35`, `HvSignalLine.c:35-39` |
+| `line~` ramp `<v> <ms>` | `x = (n > 0) ? x + m : t; n = (int)ms2samples(ms); m = (v - x) / (float)n; t = v` (`0 ms` → `m = ±inf/NaN`, IEEE, no trap) | `static/HvSignalLine.c:76-81` |
+| `line~` jump `<v>` | `n = 0; x = v; m = 0; t = v` | `HvSignalLine.c:99-104` |
+| `line~` `stop` | `x = (n > 0) ? x + m : t; n = 0; m = 0; t = x` | `HvSignalLine.c:132-137` |
+| `line~` per sample | `out = (n < 0) ? t : x; n -= 1; x += m` — the ramp is **accumulated**, and the sample at `n == 0` is `x` (e.g. 880.19 for a 110→880 ramp), the target only from `n < 0` | `static/HvSignalLine.h:74-78` |
+| `line~` inlets | `sLine_onMessage` ignores `letIn`: the right inlet behaves like the left | `HvSignalLine.c:44-46`, `libs/pd/line~.pd` |
+| `phasor~` signal freq | `__phasor~f`: `f2sc = (float)(2^32/sr)`; per sample `out = bits((phase>>9)|0x3F800000) - 1.0f; phase += (int)(in * f2sc)` (u32 wrap) | `static/HvSignalPhasor.c:94-98`, `HvSignalPhasor.h:102-107` |
+| `phasor~` control freq | `__phasor_k~f`: `inc = (hv_int32_t)(f * (2^32/sr))` (double), set at init from the arg and on every float into inlet 0; `out` as above, `phase += inc` | `HvSignalPhasor.c:60-79,117-141`, `HvSignalPhasor.h:129-134` |
+| `phasor~` phase inlet | wrap `p` into [0,1] in float, `phase = (hv_uint32_t)(p * 2^32)` | `HvSignalPhasor.c:102-115,127-136` |
+| output | `O = 0; __hv_add_f(B, O, O)` → `out = y + 0.0f` per channel | generated `Heavy_heavy.cpp` `process()` (scratch copy) |
+
+Generated C for the two verbatim patches confirms the order: `test-line.pd`'s `cReceive___hv_init` calls `del 750`, `del 500`,
+`[0(`, `[1 2000(` (outlets 3→0); `test-phasor-signal.pd`'s calls `[110(`, `[880 500(`, `del 750` (outlets 2→0).
+
+## 2. The model and what it proves (all numbers in the evidence file)
+
+`harness/control_model.py` is a ~600-line stdlib interpreter of exactly the table above (float32 via `struct`, msg
+literals via an exact decimal → binary32 rounding of `repr(float(e))`). It refuses anything it has not verified
+(control fan-out, >1 loadbang, subpatches, symbols other than `stop`, signal fan-in to a dac channel, ...).
+
+- Verbatim `test-line.pd`, `test-phasor-signal.pd` (task) and `test-phasor-control.pd` (bonus) × 4 geometries
+  (48000/480/100, 48000/64/750, 44100/37/1200, 44100/1/44100): **12/12 rows, 0 differing samples vs native hvcc AND vs
+  the emcc oracle** (emcc == native hvcc too).
+- hvcc's committed goldens: `test-line.golden.wav` and `test-phasor-control.golden.wav` (48000/480/100, f32 WAV):
+  **0 bit-differing samples** (max |Δ| 0.0).
+- 7 fresh probes × the same 4 geometries: **28/28 rows, 0 differing vs native and emcc** — mid-block `del 7.3`, a
+  block-boundary `del 10` chain with a `del 0` (queued AFTER the synchronous chain at the same `ts`), retarget mid-ramp +
+  `stop` + two `0 ms` ramps (inf and NaN slope), `t` order, `$1 $2` + a float into `del`'s left inlet, `line~ → phasor~`
+  with a phase reset and a negative-frequency retarget on 2 channels, a re-triggered `del` (clear → only one event).
+- Discrimination (mutants of the model, each vs native hvcc): `del` +1 sample differs on all 9 patches that have a
+  `del`, 4/4 geometries each (63 … 42 640 samples); `t` left-to-right differs on test-line, test-phasor-signal, p4, p6
+  (4/4 each; 0 elsewhere, where the fired messages commute); retarget from `x` instead of `x + m` differs on test-line,
+  p2, p3; target-at-`n <= 0` differs on test-phasor-signal and p1, p2, p3, p5, p6, p7. Every patch is hit by ≥ 1 mutant
+  on 4/4 geometries. The model is not matching trivially.
+- Closed-form ramp check: `x0 + k*m` (double or float32 product) differs from hvcc's accumulated `x += m` on 23 985 of
+  24 000 samples of test-line's first ramp — **pdlang must accumulate**, not compute `x0 + k*m`.
+
+## 3. Verdict: a loadbang-only control graph IS a static event schedule
+
+For the subset {loadbang, msg, t, del, line~, phasor~ inlets, dac~} no control object reads a signal and nothing
+enters at runtime, so the control layer is a pure function of **(patch, sr)**:
+
+- `schedule_render()` runs the control graph alone to an event list `[(ts, target, inlet, message)]`, then renders the
+  signal graph by applying that list before sample `ts` — **0 differing vs the full model on all 40 rows**.
+- The event list is **identical across block sizes** at the same sr (all 20 patch × sr pairs) — `HV_N_SIMD = 1`
+  dispatch makes block size invisible. E.g. test-line @48k: `(0, [0])`, `(0, [1 2000])`, `(24000, [1 500])`,
+  `(36000, [1])`; @44.1k: 0, 0, 22050, 33075.
+- It is an **event list, not a closed form**: offsets are `Σ ms2samples(d_i)` along the `del` chain (double math, sr
+  dependent → computed in `pdlang_init(ctx, sr)` exactly like the cycle-32 delay sizing; compile-time only for a fixed
+  sr); the message *operands* are compile-time float32 literals; the line~ *slope* is runtime arithmetic on the
+  accumulated `x` at the event sample (cheap, done by the event's state update — no queue).
+- Equal-`ts` order: synchronous events of one instant first, in depth-first order; then queued events by insertion
+  order. For delays fired directly from the loadbang chain (depth 1 — all three verbatim patches) insertion order =
+  the compile-time depth-first order, so the order of a tie is sr-independent. Deeper chains (a `del` triggered by
+  another `del`, probe p2) are still deterministic but their tie order depends on the parent's rank at the runtime sr.
+
+## 4. Minimal pdlang machinery (for cycle 34)
+
+1. **Front end**: parse `#X msg`, `loadbang`, `t`, `del` into a control graph; at compile time walk it from the loadbang
+   bang (depth-first, `t` right-to-left, `del` clear/set/schedule) into a static list of events
+   `{chain: [delay ms literal...], target: line~/phasor~ cell, op: jump|ramp|stop|freq|phase, f32 operands}`.
+2. **State cells**: per `line~` `n:i32, x:f32, m:f32, t:f32`; per signal-rate `phasor~` `phase:u32` (+ k-rate `f2sc`);
+   per message-driven k-rate `phasor~` `phase:u32, inc:i32`; one absolute sample counter `now:u32`, one event cursor
+   `ev:u32`, and `ev_ts:u32[E]` (offsets for the init sr).
+3. **`pdlang_init`**: zero the cells, compute `ev_ts[k] = Σ (u32)(fmaxf(0, ms_f32) * sr / 1000.0)` (f64), apply every
+   `ts 0` event in table order (the loadbang instant) — so `process` never sees a `ts 0` event.
+4. **`process`, per sample**: `while ev < E && ev_ts[ev] <= now: apply(ev++)` (a compile-time-unrolled `switch`; E is
+   small), then the line~ kernel `out = n < 0 ? t : x; n -= 1; x += m` and `phasor~`; `now += 1`. A block-splitting
+   variant (run the vector loop up to the next `ev_ts`) is an optimisation for later; bit-identical either way.
+5. Every op in hvcc's type and order (float32 `(v - x) / (float)n`, IEEE inf/NaN on `0 ms`, `(int)` truncations).
+
+**ctx ABI impact: additive only** (D48/D62 precedent): the new cells are allocated only in patches that reach a
+`line~`/message-driven `phasor~`, appended as new groups after the existing layout; patches without control keep a
+byte-identical IR and the same `pdlang_ctx_size()`. `now` wraps at 2^32 samples (~24.8 h at 48 kHz) exactly like hvcc's
+`hv_uint32_t` timestamps. `pdlang_render` (alloca path) gets the same cells as allocas.
+
+## 5. Out of a static schedule (hard errors in cycle 34)
+
+Runtime input (`hv_sendMessageToReceiver`, `r` from the host, `bng`/GUI with inputs, `adc~`, parameters); control that
+reads signal (`env~`, `snapshot~`, `threshold~`, `bang~`); control OUT (`print`, `s` to the host); tables (`table`,
+`tabwrite~`, `tabread`); `metro`/self-retriggering `del` loops (unbounded schedule — would need a periodic rule);
+`random`, arithmetic/`f`/`i`/`pack`/`route`/`sel`/`spigot` (need value computation, not yet modelled); symbols other
+than `stop`; control fan-out (Pd's order for that is not verified here); more than one `loadbang` (relative order
+unverified); deeper `del` chains with possible ties (until modelled, see §3).
+
+## 6. Unknowns (stated plainly)
+
+- **SIMD builds** (`HV_SIMD_SSE/AVX/NEON`) use different line~/phasor~ code (`x + 3s` lane setup, `x + m/4` on
+  retarget, 4/8-sample dispatch granularity) — NOT modelled or measured; both oracles are `HV_SIMD_NONE`.
+- **`hv_sendMessageToReceiver`** timestamps (`blockStartTimestamp + delayMs*sr/1000`, `HeavyContext.cpp:114-120`) are
+  block-quantised for host input — irrelevant to loadbang graphs, not exercised.
+- Control fan-out order, multiple loadbangs (`priority` arg), `$0`, symbol atoms, `del` time units (`del 1 2 msec`):
+  not verified. `__HV_DELAY_MAX_MESSAGES` overflow: not exercised.
+- ARM/Cortex-M hvcc build of these patches: not run this cycle (the model is target-independent; float32 ops only).
+
+## 7. Proposed cycle-34 task (one worker, owns `src/`)
+
+**Task: lower `line~` + `phasor~` frequency/phase inlets driven by a static loadbang event schedule.** Parse `msg`
+(floats, `$N`, `stop`), `loadbang`, `t a/b/f`, `del <ms>` (left float / right inlet), build the event table at compile
+time, offsets in `pdlang_init`, per-sample application in render + ctx on three targets; hard errors for §5.
+
+**Definition of Done:**
+- [ ] Verbatim `test-line.pd`, `test-phasor-signal.pd`, `test-phasor-control.pd` at ≥ 3 geometries (incl. 44100/37 and
+      a bs-1 row): native render + ctx 0 differing vs native hvcc; wasm render + ctx 0 differing vs emcc; ARM emit +
+      hard-float link (0 `.f64` in the per-sample loop; f64 only in `pdlang_init`'s ms→samples); fma == hvcc; 0 fast-math.
+- [ ] The 7 probes in `harness/evidence/control-model-cycle33/` (or a stated, hard-erroring subset, e.g. p2's depth-2
+      chain) × the same geometries, same bar; and pdlang == `harness/control_model.py` on every row.
+- [ ] Discrimination: a `del` +1-sample and a `t`-order mutant of pdlang's output differ (< 90 dB) on ≥ 2 probes.
+- [ ] Hard errors of §5 unit-tested; ctx layout additive (every pre-existing anchor's IR byte-identical, `--compare-bin`
+      corpus all identical); `docs/STATE-ABI.md` updated; `ci/run.sh full` + `sweep` EXIT 0.
+- [ ] No runtime message queue, no host message input, no public CLI change.
