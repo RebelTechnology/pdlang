@@ -206,9 +206,57 @@ sig~, osc~, dac~); all are hvcc-MATCH rows:
   `pdlang_process` with the runtime `sts[]` timestamp), §4 targets 5–10, the hvcc warning for a bare
   `t` (pdlang prints none).
 
+### 4.2 What landed in cycle 40 (w1-ctlbinop, task 40.1)
+
+- **LANDED:** targets 5 and 9 + test_div — test_add, test_subtract, test_multiply, test_divide,
+  test_div, test_empty_patch, test_hanging_binop line-exact vs golden AND hvcc `HV_SIMD_NONE` on
+  native (gcc) and wasm (emcc oracle), ARM link OK; gated in `ctlvec-pdlang` (11 upstream rows) with
+  4 new probes f1–f4, the cycle-39 judge's j1/j2, and a new negative n2 (fan-out order reversed in
+  the golden). Evidence: `harness/evidence/ctlbinop-cycle40.txt`.
+- **Control fan-out** (§6) in `#X connect` file order. **Control binops** `+ - * /` and `div` (§7).
+- dac~-less control-only patches render silent stereo (docs/STATE-ABI.md); B34 refusal.
+- **NOT landed / still refused:** a binop reached from a `del` dispatch (`herr40_e01`, the
+  replacement of `herr35_h08_fanout`), binop symbol / 2+ args, a NaN binop result, UB in `div`'s
+  `(int)` casts; comparisons, unops, `f`/`i`, `pow`, `%`, `mod`, control `min`/`max`; a bang into a
+  binop is IGNORED (hvcc: "Heavy does not support sending bangs to binop objects to return the
+  previous output"), so the task text's "bang re-outputs" is NOT hvcc behaviour and is not modelled.
+
+## 6. Control fan-out order (cycle 40)
+
+hvcc calls the receivers of one outlet in `#X connect` FILE order, depth-first:
+- pd2hv `PdGraph.connect_objects` appends each connection (`self.__connections.append(c)`);
+- hv2ir `HeavyLangObject.add_connection` appends to `outlet_connections[i]`; `replace_connection`
+  ("Replaces connection c with connection list n_list, maintaining connection order") splices the
+  replacement at the same index; `HeavyGraph.reduce` ("control connection order is maintained");
+  a graph (abstraction) inlet is expanded in place by `HeavyGraph.get_ir_on_message`, which walks
+  the inlet object's `outlet_connections` in order;
+- ir2c emits one call per connection, in that order. Generated C (probe f1, loadbang ->
+  `#X connect 0 0 3 0; 0 0 1 0; 0 0 2 0`):
+  `cReceive_..._sendMessage { cMsg_hTb6QZOx(node 3); cMsg_4PrpWrFA(node 1); cMsg_N4NkugJL(node 2); }`
+  and node 3's own fan-out `cPrint_onMessage(.. "Y"); (.. "X"); (.. "print");` = its connect order.
+  Quotes: `harness/evidence/ctlbinop-cycle40/hvcc_C_quotes.txt`.
+Proven by f1 (order ≠ object index ≠ reverse), f2 (one msg into hot-then-cold vs cold-then-hot),
+f4 (fan-out through the `div` abstraction both ways), the signal row s1 (one msg into the SAME
+`line~` twice; the swapped-connect variant fails sweep-neg at 0.30 dB) and the red negative n2.
+
+## 7. Control binops (cycle 40)
+
+`HLangBinop.reduce`: a control connection on both inlets (`cc`) -> stateful `__add` etc.
+(`cBinop_init(&o, {k}f)`, `cBinop_onMessage`); only the left (`c_`) -> constant `__add_k`
+(`cBinop_k_onMessage(.., {k}f, ..)`); no left inlet or no outlet connection -> removed. `div` =
+`libs/pd/div.pd` -> `@hv_obj __intdiv \$1` (always stateful, default k 1). Defaults
+(`heavy.lang.json`): `+ - *` 0, `/` 1. `HvControlBinop.c`, quoted:
+`case 0: if (msg_isFloat(m, 0)) { if (msg_isFloat(m, 1)) o->k = msg_getFloat(m, 1); f = op(m[0], o->k); send }`,
+`case 1: if (msg_isFloat(m, 0)) o->k = msg_getFloat(m, 0);`, the `_k` form
+`f = msg_isFloat(m, 1) ? msg_getFloat(m, 1) : k` (used, not stored); ops `f + k`, `f - k`, `f * k`,
+`(k != 0.0f) ? (f/k) : 0.0f`, `ik = (int) k; (ik != 0) ? (float) (((int) f) / ik) : 0.0f`.
+Symbols and bangs are ignored on both inlets. pdlang folds these at compile time in f32
+(`control::binop_eval`), at the loadbang instant only; results feed `print` and (free) the existing
+signal message targets (`sig~`, `osc~`, `line~`, `phasor~`; row s2).
+
 ## 5. Unknowns (stated plainly)
 
-- Fan-out order from one control outlet to several inlets (cycle 35 refuses it): not determined this cycle.
+- Fan-out order from one control outlet to several inlets: RESOLVED in cycle 40 (§6, file order).
 - Nested-abstraction loadbang order (test_loadbang's "deeper first"): golden says `abs` before `main`; the
   mechanism in hvcc (init order / receiver registration) is not read here.
 - Why `test_threshold` crashes in AVX builds (§2.5).
