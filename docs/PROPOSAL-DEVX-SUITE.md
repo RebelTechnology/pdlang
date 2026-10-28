@@ -1,7 +1,6 @@
 # PROPOSAL — pdlang Developer-Experience (DevX) test suite
 
-**Status: PROPOSAL (operator review; open questions answered, see §10). Not adopted, not scheduled. The judge must not act on this document until the operator
-adopts it (a PLAN decision will say so).**
+**Status: ADOPTED for Phase 4 (Harden) — PLAN D57, operator 2026-10-28. Do not schedule it before Phase 4 opens.**
 
 ## 1. Purpose
 
@@ -230,4 +229,4 @@ Runner + rubric + the A and C scenarios can be built before items 2–3 exist; t
 4. **The embedded integration target (B03: OWL firmware vs a generic Cortex-M host) is on hold** until pdlang is a baseline
    working compiler. B03 is scored N/A until then.
 
-Status after these answers: still a **proposal**. Adoption, i.e. scheduling suite v0, needs a separate operator decision.
+Adopted 2026-10-28 (PLAN D57): suite v0 is scheduled as part of Phase 4 (Harden).
