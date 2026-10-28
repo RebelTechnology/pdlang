@@ -322,11 +322,9 @@ pub fn parse_patch(text: &str) -> Result<Patch, ParseError> {
                         if toks.len() > 5 {
                             for (pos, t) in toks[5..].iter().enumerate() {
                                 if is_nonfinite_text(t) {
-                                    patch.nonfinite_args.push((
-                                        node_index,
-                                        pos,
-                                        (*t).to_string(),
-                                    ));
+                                    patch
+                                        .nonfinite_args
+                                        .push((node_index, pos, (*t).to_string()));
                                 }
                             }
                         }

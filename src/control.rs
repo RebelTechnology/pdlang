@@ -166,10 +166,12 @@ fn is_signal_obj(n: &Node) -> bool {
 fn is_ctl_supported(n: &Node) -> bool {
     match n.kind {
         NodeKind::Placeholder => n.name == "msg",
-        NodeKind::Object => matches!(
-            n.name.as_str(),
-            "loadbang" | "t" | "trigger" | "del" | "delay" | "bng" | "print"
-        ) || binop_of(&n.name).is_some(),
+        NodeKind::Object => {
+            matches!(
+                n.name.as_str(),
+                "loadbang" | "t" | "trigger" | "del" | "delay" | "bng" | "print"
+            ) || binop_of(&n.name).is_some()
+        }
     }
 }
 
@@ -258,8 +260,9 @@ pub fn binop_eval(op: BinOp, f: f32, k: f32) -> Result<f32, String> {
             }
         }
         BinOp::IntDiv => {
-            let ik = c_int(k)
-                .ok_or_else(|| format!("`(int) {}` (the div right operand) is undefined in C", k))?;
+            let ik = c_int(k).ok_or_else(|| {
+                format!("`(int) {}` (the div right operand) is undefined in C", k)
+            })?;
             if ik == 0 {
                 0.0
             } else {
@@ -308,13 +311,12 @@ fn refused_reason(n: &Node) -> Option<&'static str> {
         "metro" | "pipe" | "timer" | "realtime" | "cputime" => {
             "a periodic / runtime-timed control object is outside the static loadbang schedule"
         }
-        "f" | "float" | "i" | "int" | "max" | "min" | "mod" | "pow" | "sel" | "select" | "route" | "spigot" | "pack" | "unpack" | "random"
-        | "moses" | "change" | "swap" | "list" | "value" | "v" | "line" | "vline~" | "clip"
-        | "==" | "!=" | ">" | "<" | ">=" | "<=" | "&&" | "||" | "abs" | "sqrt" | "exp" | "log"
-        | "wrap" | "mtof" | "ftom" | "dbtorms" | "rmstodb" | "samplerate~" | "until"
-        | "makefilename" | "symbol" | "unpack~" => {
-            "value computation is not modelled by the static loadbang schedule"
-        }
+        "f" | "float" | "i" | "int" | "max" | "min" | "mod" | "pow" | "sel" | "select"
+        | "route" | "spigot" | "pack" | "unpack" | "random" | "moses" | "change" | "swap"
+        | "list" | "value" | "v" | "line" | "vline~" | "clip" | "==" | "!=" | ">" | "<" | ">="
+        | "<=" | "&&" | "||" | "abs" | "sqrt" | "exp" | "log" | "wrap" | "mtof" | "ftom"
+        | "dbtorms" | "rmstodb" | "samplerate~" | "until" | "makefilename" | "symbol"
+        | "unpack~" => "value computation is not modelled by the static loadbang schedule",
         _ => return None,
     })
 }
@@ -1443,9 +1445,15 @@ mod tests {
         assert!(e.contains("symbols other than `stop`"), "{}", e);
         // control fan-out (cycle 40: lowered in file order; a binop reached
         // from a del dispatch keeps a refusal)
-        let e = err("#X obj 50 50 del 5;\n#X obj 50 80 + 1;\n#X connect 0 0 3 0;\n\
-                     #X connect 3 0 4 0;\n#X connect 3 0 1 0;\n");
-        assert!(e.contains("binop reached from a scheduled del bang"), "{}", e);
+        let e = err(
+            "#X obj 50 50 del 5;\n#X obj 50 80 + 1;\n#X connect 0 0 3 0;\n\
+                     #X connect 3 0 4 0;\n#X connect 3 0 1 0;\n",
+        );
+        assert!(
+            e.contains("binop reached from a scheduled del bang"),
+            "{}",
+            e
+        );
         // > 1 loadbang
         let e = err("#X obj 50 50 loadbang;\n");
         assert!(e.contains("more than one loadbang"), "{}", e);
@@ -1672,7 +1680,7 @@ mod tests {
         assert_eq!(binop_eval(Div, 5.0, 0.0).unwrap(), 0.0); // (k!=0)?f/k:0
         assert_eq!(binop_eval(IntDiv, 13.0, 4.0).unwrap(), 3.0); // (int)13/(int)4
         assert_eq!(binop_eval(IntDiv, 13.0, 0.0).unwrap(), 0.0); // ik==0 -> 0
-        // NaN result is refused (sign/payload target-defined)
+                                                                 // NaN result is refused (sign/payload target-defined)
         assert!(binop_eval(Mul, f32::INFINITY, 0.0).is_err());
         // out-of-range float -> int is UB -> refused
         assert!(binop_eval(IntDiv, 3e9, 2.0).is_err());
@@ -1732,10 +1740,7 @@ mod tests {
             .root_ops
             .iter()
             .map(|o| match o {
-                CtlOp::Print {
-                    atoms,
-                    ..
-                } => match atoms[..] {
+                CtlOp::Print { atoms, .. } => match atoms[..] {
                     [MAtom::F(v)] => v,
                     _ => panic!(),
                 },
@@ -1772,7 +1777,9 @@ mod tests {
     #[test]
     fn b34_nonfinite_arg_refused_and_overflow_ok() {
         use crate::pdparse::{check_nonfinite_args, is_nonfinite_text, parse_patch};
-        assert!(is_nonfinite_text("inf") && is_nonfinite_text("-NaN") && is_nonfinite_text("Infinity"));
+        assert!(
+            is_nonfinite_text("inf") && is_nonfinite_text("-NaN") && is_nonfinite_text("Infinity")
+        );
         assert!(!is_nonfinite_text("1e39") && !is_nonfinite_text("info"));
         let p = parse_patch(
             "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ inf;\n#X obj 0 0 dac~;\n\
