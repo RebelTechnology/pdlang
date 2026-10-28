@@ -2365,3 +2365,9 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
     removed by linking a fixed libc `fmaf` (newer wasi-sdk or emcc's) instead.
   - Priority: this is an **oracle-correctness** change, not backlog — schedule it in the next cycle the judge authors (it may run alongside
     breadth only if file ownership is disjoint).
+- D55 (operator, 2026-10-28): **toolchain modernisation is high priority — BACKLOG B6 (supersedes D28's "LLVM bump deferred to Phase 4").**
+  Stop working against very old tools and libraries: upgrade LLVM, inkwell, wasi-sdk, the ARM toolchain, wasmtime and the other
+  dependencies to recent releases, most likely via a pinned build container because the AL2 host's glibc 2.26 is what forces
+  the old pins. Schedule it in the next cycle the judge authors (it may be split over consecutive cycles). Its definition of
+  done is in BACKLOG B6. Relationship to D54 (emcc wasm oracle): the two can share the container and should be sequenced so
+  wasm parity is only re-proven once.
