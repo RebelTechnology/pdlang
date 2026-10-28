@@ -550,6 +550,13 @@ enum Signal {
     /// the END of the sample. An ALIAS `r~` (read after write) has no variant:
     /// it resolves directly to the `s~` input signal.
     VarRead(usize, usize),
+    /// hvcc's `__fma~f` (cycle 26, R16; see `FmaPlan`) — `(add memo key, a, b,
+    /// c)` = `fmaf(a, b, c)`: a `*~` (`a` times `b`, `b` a scalar arg or a
+    /// signal) fused into the `__add~f` it alone feeds, `c` that add's other
+    /// input (a signal, or the `+~ k` scalar). Lowered to ONE `llvm.fma.f32`
+    /// call (one rounding, = HV_SIMD_NONE `hv_fma_f` = `fmaf`), never a
+    /// fast-math / `contract` flag (C2). Memoised under the ADD's key.
+    Fma(usize, Box<Signal>, BinRight, BinRight),
 }
 
 impl Signal {
@@ -572,6 +579,7 @@ impl Signal {
             Signal::Noise(ni, _) => *ni,
             Signal::Biquad(ni, _, _) => *ni,
             Signal::VarRead(ni, _) => *ni,
+            Signal::Fma(ni, _, _, _) => *ni,
         }
     }
 }
@@ -820,6 +828,249 @@ impl InletOrder {
             .get(&(dst, inlet))
             .map(|v| v.as_slice())
             .unwrap_or(&[])
+    }
+}
+
+/// hvcc's `HeavyGraph.fma_replacement` (cycle 26, R16; HeavyGraph.py:693-741,
+/// run by `prepare` at :459 AFTER `remap_send_receive` :444, `reduce` :451 and
+/// `cascade_expansion` :455). For every `__mul~f`, in the graph's object-dict
+/// order, with exactly one connection on each inlet and exactly ONE outlet
+/// connection whose destination is an `__add~f` (either inlet) or an `__sub~f`
+/// at inlet 0, that destination itself having one connection per inlet and >= 1
+/// outlet connection, hvcc builds `__fma~f` / `__fms~f` (inlets: mul-in0,
+/// mul-in1, the add's OTHER input) and deletes the mul and the add. Verified
+/// against hvcc's GENERATED C (`harness/evidence/fma-cycle26-native.txt`
+/// section 1):
+///
+/// * `__hv_fma_f` HV_SIMD_NONE = `hv_fma_f(a, b, c)` = `fmaf(a, b, c)`
+///   (HvMath.h:738-761, HvUtils.h:259-263): ONE rounding. pdlang lowers it to
+///   the `llvm.fma.f32` intrinsic (the one osc~ already uses; NOT a fast-math /
+///   `contract` flag, C2). `fmaf(a,b,c) == fmaf(a,b,c')` for `c` on either add
+///   inlet (f32 addition commutes), so the inlet the mul fed is irrelevant.
+/// * `__hv_fms_f` HV_SIMD_NONE = `(bIn0 * bIn1) - bIn2` (HvMath.h:763-787):
+///   TWO roundings, i.e. exactly today's `fmul` + `fsub` - so an fms rewrites
+///   nothing here (it is recorded only so the classification is complete).
+/// * Mul candidates (HLangBinop.py:79-146): a two-signal `*~` (`ff`) and a
+///   `*~ k` (`f_`) with `k` not in {0, 1, -1} are `__mul~f` (the scalar is a
+///   `__var_k~f` CONNECTION on inlet 1, so it fuses). `*~ 0` is deleted, `*~ 1`
+///   is a pass-through (or an `__add~f` with >1 left edges), `*~ -1` is
+///   `__neg~f`: none is a mul. After `cascade_expansion` every signal inlet has
+///   at most one connection, so the inlet conditions always hold.
+/// * Add targets: a two-signal `+~`, `+~ k` (k != 0, `__var_k~f` on inlet 1), an
+///   identity split (`+~ 0` / `-~ 0` / `*~ 1` / `/~ 1` with >1 left edges), and
+///   every cascade `__add~f` of a fan-in (dac~, s~, binop, abstraction inlet).
+///   NOT targets: the dac~ `__add~f` (inlet 1 is the output buffer, zero
+///   connections, HLangDac.py:45-56), an `s~` (`__varwrite~f`), a `-~` right
+///   inlet, an abstraction (`__graph`) inlet without fan-in.
+/// * Order: the object dict holds the reduced `__mul~f`s in the FILE order of
+///   their `*~` (reduce iterates objects in insertion order and appends), and an
+///   add consumed by an earlier mul is gone, so when two fusable muls feed one
+///   add the LOWER node index fuses and the other stays a plain `fmul` feeding
+///   the fma's third input. A mul fed by an fma, and an fma feeding a later add,
+///   fuse independently (chains).
+#[derive(Default)]
+struct FmaPlan {
+    /// add memo key (`+~` node index, identity-split node index, or
+    /// `fanin_add_key`) -> the `*~` node fused into it.
+    fused: std::collections::HashMap<usize, usize>,
+    /// `*~` nodes whose hvcc behaviour on THIS shape is unverified: lowering one
+    /// is a hard error (C6), never a silent mismatch.
+    errors: std::collections::HashMap<usize, String>,
+}
+
+/// What a `*~`'s single hvcc outlet connection lands on.
+enum FmaTarget {
+    /// An `__add~f` with this memo key: hvcc builds `__fma~f`.
+    Add(usize),
+    /// `__sub~f` inlet 0: hvcc builds `__fms~f` = `(a*b)-c`, value-identical to
+    /// pdlang's `fmul`+`fsub` (no rewrite).
+    Fms,
+    /// Anything else: no replacement.
+    None,
+}
+
+impl FmaPlan {
+    fn build(patch: &Patch, srp: &SendRecvPlan) -> FmaPlan {
+        let mut plan = FmaPlan::default();
+        let io = &srp.inlet_order;
+        let mut nodes: Vec<&pdparse::Node> = patch.nodes.iter().collect();
+        nodes.sort_by_key(|n| n.index);
+        let is_sink = |n: &pdparse::Node| n.name == "dac~" || sendrecv_class(&n.name) == Some(true);
+        // A binop hvcc reduces to a pass-through (identity arg, one left edge).
+        let passthrough = |n: &pdparse::Node| -> bool {
+            match binop_scalar_arg(patch, n) {
+                Some(k) => {
+                    let ident = match n.name.as_str() {
+                        "+~" | "-~" => k == 0.0,
+                        "*~" | "/~" => k == 1.0,
+                        _ => false,
+                    };
+                    ident && !io.ident_split.contains(&n.index)
+                }
+                None => false,
+            }
+        };
+        for m in &nodes {
+            if m.name != "*~" {
+                continue;
+            }
+            let is_mul = match binop_scalar_arg(patch, m) {
+                Some(k) => k != 0.0 && k != 1.0 && k != -1.0,
+                // No scalar arg: the two-signal form (an arg AND an inlet-1 edge
+                // is a hard error in resolve_binop_right before we get here).
+                None => m.args.first().and_then(|a| a.as_num()).is_none(),
+            };
+            if !is_mul {
+                continue;
+            }
+            let outs: Vec<usize> = (0..patch.edges.len())
+                .filter(|&i| patch.edges[i].src_node == m.index)
+                .collect();
+            let mut unverified: Option<String> = None;
+            for &i in &outs {
+                let e = &patch.edges[i];
+                let d = match patch.node(e.dst_node) {
+                    Some(d) => d,
+                    None => continue,
+                };
+                let dangling = !is_sink(d) && !patch.edges.iter().any(|x| x.src_node == d.index);
+                if io.dropped.contains(&d.index) {
+                    unverified = Some(format!(
+                        "*~ (node {}) feeds `*~ 0` (node {}), which hvcc deletes with its \
+                         connections: the resulting fma_replacement is not verified",
+                        m.index, d.index
+                    ));
+                } else if passthrough(d) {
+                    unverified = Some(format!(
+                        "*~ (node {}) feeds the identity pass-through {} (node {}): hvcc re-routes \
+                         the connection before fma_replacement; that shape is not verified",
+                        m.index, d.name, d.index
+                    ));
+                } else if dangling {
+                    unverified = Some(format!(
+                        "*~ (node {}) feeds {} (node {}) which has no outgoing edge: hvcc's pruning \
+                         before fma_replacement is not verified",
+                        m.index, d.name, d.index
+                    ));
+                }
+            }
+            if let Some(msg) = unverified {
+                plan.errors.insert(m.index, msg);
+                continue;
+            }
+            if outs.len() != 1 {
+                continue; // fan-out (or no outlet): hvcc does not fuse.
+            }
+            let i = outs[0];
+            let e = &patch.edges[i];
+            let target = Self::target(patch, io, i, e);
+            if let FmaTarget::Add(key) = target {
+                // An add already consumed by a lower-index mul is gone.
+                plan.fused.entry(key).or_insert(m.index);
+            }
+        }
+        plan
+    }
+
+    /// Classify the destination of the `*~` outlet edge `i` (= `e`).
+    fn target(patch: &Patch, io: &InletOrder, i: usize, e: &pdparse::Edge) -> FmaTarget {
+        // Which hvcc inlet list holds the edge (a real inlet, or the rest list
+        // of an identity split).
+        let li = if io.edges(e.dst_node, e.dst_inlet).contains(&i) {
+            e.dst_inlet
+        } else if io.edges(e.dst_node, IDENT_REST_INLET).contains(&i) {
+            IDENT_REST_INLET
+        } else {
+            return FmaTarget::None;
+        };
+        let list = io.edges(e.dst_node, li);
+        if list.len() > 1 {
+            // A cascade `__add~f`: c0 and c1 share the first add (key j = 1).
+            let j = list.iter().position(|x| *x == i).unwrap_or(0).max(1);
+            return FmaTarget::Add(fanin_add_key(e.dst_node, li, j));
+        }
+        if io.ident_split.contains(&e.dst_node) {
+            return FmaTarget::Add(e.dst_node);
+        }
+        let d = match patch.node(e.dst_node) {
+            Some(d) => d,
+            None => return FmaTarget::None,
+        };
+        let k = binop_scalar_arg(patch, d);
+        match d.name.as_str() {
+            "+~" => match k {
+                Some(k) if k != 0.0 => FmaTarget::Add(d.index),
+                Some(_) => FmaTarget::None, // pass-through (rejected above)
+                None if d.args.is_empty() => FmaTarget::Add(d.index),
+                None => FmaTarget::None,
+            },
+            "-~" if e.dst_inlet == 0 => FmaTarget::Fms,
+            _ => FmaTarget::None,
+        }
+    }
+
+    /// Rewrite a resolved tree: every planned `Add(key, Mul(m, a, b), c)` (mul
+    /// on either side) becomes `Fma(key, a, b, c)`; a `*~` with an unverified
+    /// shape is a hard error.
+    fn apply(&self, sig: Signal) -> Result<Signal, String> {
+        let bx = |s: Box<Signal>| -> Result<Box<Signal>, String> { Ok(Box::new(self.apply(*s)?)) };
+        let br = |r: BinRight| -> Result<BinRight, String> {
+            Ok(match r {
+                BinRight::Scalar(k) => BinRight::Scalar(k),
+                BinRight::Signal(s) => BinRight::Signal(Box::new(self.apply(*s)?)),
+            })
+        };
+        Ok(match sig {
+            Signal::Mul(ni, l, r) => {
+                if let Some(msg) = self.errors.get(&ni) {
+                    return Err(msg.clone());
+                }
+                Signal::Mul(ni, bx(l)?, br(r)?)
+            }
+            Signal::Add(key, l, r) => match self.fused.get(&key) {
+                None => Signal::Add(key, bx(l)?, br(r)?),
+                Some(&m) => {
+                    let (a, b, c) = match (*l, r) {
+                        (Signal::Mul(mi, a, b), c) if mi == m => (a, b, c),
+                        (l, BinRight::Signal(rs)) => match *rs {
+                            Signal::Mul(mi, a, b) if mi == m => {
+                                (a, b, BinRight::Signal(Box::new(l)))
+                            }
+                            _ => {
+                                return Err(format!(
+                                    "internal: fma plan fuses *~ (node {}) into add {} but the \
+                                     tree does not have it as an operand",
+                                    m, key
+                                ))
+                            }
+                        },
+                        _ => {
+                            return Err(format!(
+                                "internal: fma plan fuses *~ (node {}) into add {} but the tree \
+                                 does not have it as an operand",
+                                m, key
+                            ))
+                        }
+                    };
+                    Signal::Fma(key, bx(a)?, br(b)?, br(c)?)
+                }
+            },
+            Signal::Fma(key, a, b, c) => Signal::Fma(key, bx(a)?, br(b)?, br(c)?),
+            Signal::Sub(ni, l, r) => Signal::Sub(ni, bx(l)?, br(r)?),
+            Signal::Div(ni, l, r) => Signal::Div(ni, bx(l)?, br(r)?),
+            Signal::Max(ni, l, r) => Signal::Max(ni, bx(l)?, br(r)?),
+            Signal::Min(ni, l, r) => Signal::Min(ni, bx(l)?, br(r)?),
+            Signal::Floor(ni, s) => Signal::Floor(ni, bx(s)?),
+            Signal::RPole(ni, k, s) => Signal::RPole(ni, k, bx(s)?),
+            Signal::RZero(ni, k, s) => Signal::RZero(ni, k, bx(s)?),
+            Signal::HipGain(ni, k, s) => Signal::HipGain(ni, k, bx(s)?),
+            Signal::Biquad(ni, k, s) => Signal::Biquad(ni, k, bx(s)?),
+            leaf @ (Signal::Osc(..)
+            | Signal::Sig(..)
+            | Signal::Phasor(..)
+            | Signal::Noise(..)
+            | Signal::VarRead(..)) => leaf,
+        })
     }
 }
 
@@ -2109,6 +2360,32 @@ fn eval_node<'ctx>(
                 ni, slot
             )
         }
+        Signal::Fma(_, a, b, c) => {
+            // hvcc `__hv_fma_f` HV_SIMD_NONE = `fmaf(a, b, c)` (one rounding):
+            // the `llvm.fma.f32` intrinsic, no fast-math flag (C2).
+            let la = eval_node(
+                a, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, cache,
+            );
+            let operand = |r: &BinRight,
+                           cache: &mut std::collections::HashMap<usize, FloatValue<'ctx>>|
+             -> FloatValue<'ctx> {
+                match r {
+                    BinRight::Scalar(s) => f32t.const_float(*s),
+                    BinRight::Signal(rs) => eval_node(
+                        rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, cache,
+                    ),
+                }
+            };
+            let lb = operand(b, cache);
+            let lc = operand(c, cache);
+            builder
+                .build_call(fma_fn, &[la.into(), lb.into(), lc.into()], "fma")
+                .unwrap()
+                .try_as_basic_value()
+                .left()
+                .unwrap()
+                .into_float_value()
+        }
     };
     cache.insert(sig.node_index(), val);
     val
@@ -2258,6 +2535,17 @@ fn build_graph_module<'ctx>(
         )?);
     }
     let var_sends: Vec<usize> = srp.vars.borrow().clone();
+
+    // hvcc's fma_replacement (cycle 26, R16): rewrite the resolved trees AFTER
+    // resolution, so slot interning order (and every non-fusing patch's IR) is
+    // unchanged.
+    let fma_plan = FmaPlan::build(patch, &srp);
+    let sig_l = sig_l.map(|s| fma_plan.apply(s)).transpose()?;
+    let sig_r = sig_r.map(|s| fma_plan.apply(s)).transpose()?;
+    let var_inputs = var_inputs
+        .into_iter()
+        .map(|s| fma_plan.apply(s))
+        .collect::<Result<Vec<Signal>, String>>()?;
 
     // Per-noise~ init state from its seed (file-order rank among ALL noise~).
     let mut all_noise: Vec<usize> = patch
@@ -7654,5 +7942,394 @@ mod tests {
                 ir
             );
         }
+    }
+
+    // ---- cycle 26 (R16): hvcc fma_replacement -> llvm.fma.f32 ----------------
+
+    /// A patch from `(object, ...)` + `(src, outlet, dst, inlet)` lists.
+    fn fma_pd(objs: &[String], conns: &[(usize, usize, usize, usize)]) -> String {
+        let mut s = String::from("#N canvas 0 0 300 300 10;\n");
+        for (i, o) in objs.iter().enumerate() {
+            s.push_str(&format!("#X obj 10 {} {};\n", 10 + 30 * i, o));
+        }
+        for (a, b, c, d) in conns {
+            s.push_str(&format!("#X connect {} {} {} {};\n", a, b, c, d));
+        }
+        s
+    }
+
+    fn fma_calls(ir: &str) -> usize {
+        ir.matches("call float @llvm.fma.f32").count()
+    }
+
+    fn assert_no_fast_math(ir: &str, what: &str) {
+        for flag in [
+            " fast ", "reassoc", "contract", " afn ", " nnan ", " ninf ", " nsz ", " arcp ",
+        ] {
+            assert!(!ir.contains(flag), "C2: flag `{}` in {} IR", flag, what);
+        }
+    }
+
+    /// Deterministic "hard" f32 triples: exact-residual cancellations
+    /// (`c = -(a*b rounded)`, where the fused result is the non-zero rounding
+    /// error and the unfused one is 0), ties, and LCG-random near-cancellations.
+    fn hard_triples() -> Vec<(f32, f32, f32)> {
+        let mut v = vec![
+            // (1+2^-12)^2 = 1 + 2^-11 + 2^-24: the 2^-24 tie rounds away unfused.
+            (
+                f32::from_bits(0x3F80_0800),
+                f32::from_bits(0x3F80_0800),
+                -f32::from_bits(0x3F80_1000),
+            ),
+            (0.1, 10.0, -1.0),
+            (1.0 / 3.0, 3.0, -1.0),
+            (0.3, 220.0 / 48000.0, 0.7),
+        ];
+        let mut s: u32 = 0x1234_5678;
+        let mut next = || {
+            s = s.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            s
+        };
+        while v.len() < 24 {
+            let a = f32::from_bits(0x3F00_0000 | (next() >> 9));
+            let b = f32::from_bits(0x3E00_0000 | (next() >> 9));
+            let p = a * b;
+            let c = f32::from_bits((-p).to_bits().wrapping_add((next() % 5).wrapping_sub(2)));
+            v.push((a, b, c));
+        }
+        v
+    }
+
+    /// Fused shape `sig~ a -> *~ (sig~ b) -> +~ <- sig~ c` and the scalar-arg
+    /// shape `sig~ a -> *~ b -> +~ c`: JIT output bit-exact vs `f32::mul_add`
+    /// (one rounding) on every hard triple, render AND ctx IR carry
+    /// `llvm.fma.f32` with no fast-math flag; and the triples DISCRIMINATE (the
+    /// two-rounding `a*b+c` differs on at least half of them).
+    #[test]
+    fn fma_fused_shape_is_bit_exact_mul_add() {
+        let ctx = Context::create();
+        let mut discriminating = 0;
+        let triples = hard_triples();
+        for (i, &(a, b, c)) in triples.iter().enumerate() {
+            let two_sig = fma_pd(
+                &[
+                    format!("sig~ {:?}", a),
+                    format!("sig~ {:?}", b),
+                    "*~".into(),
+                    format!("sig~ {:?}", c),
+                    "+~".into(),
+                    "dac~".into(),
+                ],
+                &[
+                    (0, 0, 2, 0),
+                    (1, 0, 2, 1),
+                    (2, 0, 4, 0),
+                    (3, 0, 4, 1),
+                    (4, 0, 5, 0),
+                ],
+            );
+            let scalar = fma_pd(
+                &[
+                    format!("sig~ {:?}", a),
+                    format!("*~ {:?}", b),
+                    format!("+~ {:?}", c),
+                    "dac~".into(),
+                ],
+                &[(0, 0, 1, 0), (1, 0, 2, 0), (2, 0, 3, 0)],
+            );
+            let want = a.mul_add(b, c);
+            if (a * b + c).to_bits() != want.to_bits() {
+                discriminating += 1;
+            }
+            for (what, pd) in [("two-signal", &two_sig), ("scalar", &scalar)] {
+                let patch = pdparse::parse_patch(pd).unwrap();
+                let m = build_module_from_graph(&ctx, "fma", &patch).unwrap();
+                let ir = m.print_to_string().to_string();
+                assert_eq!(fma_calls(&ir), 1, "{} #{}: one fused op\n{}", what, i, ir);
+                assert!(
+                    !ir.contains("fmul float"),
+                    "{} #{}: no fmul left\n{}",
+                    what,
+                    i,
+                    ir
+                );
+                assert!(
+                    !ir.contains("fadd float"),
+                    "{} #{}: no fadd left\n{}",
+                    what,
+                    i,
+                    ir
+                );
+                assert_no_fast_math(&ir, what);
+                let cm = build_ctx_module_from_graph_seeded(&ctx, "fmac", &patch, None).unwrap();
+                let cir = cm.print_to_string().to_string();
+                assert_eq!(fma_calls(&cir), 1, "ctx {} #{}", what, i);
+                assert_no_fast_math(&cir, "ctx");
+                let out = jit_render(&m, 4);
+                for (k, x) in out.iter().take(4).enumerate() {
+                    assert_eq!(
+                        x.to_bits(),
+                        want.to_bits(),
+                        "{} #{} sample {}: fma({:?},{:?},{:?}) = {:?}, got {:?}",
+                        what,
+                        i,
+                        k,
+                        a,
+                        b,
+                        c,
+                        want,
+                        x
+                    );
+                }
+            }
+        }
+        assert!(
+            discriminating * 2 >= triples.len(),
+            "hard triples must separate fused from unfused ({} of {})",
+            discriminating,
+            triples.len()
+        );
+    }
+
+    /// Non-fusing shapes keep plain fmul + fadd/fsub (hvcc builds no `__fma~f`):
+    /// `*~` fan-out 2, `*~` into the `-~` RIGHT inlet, `*~ -1` (`__neg~f`), a
+    /// `*~` straight into dac~, and `*~` into the `-~` LEFT inlet (`__fms~f`,
+    /// HV_SIMD_NONE `(a*b)-c`, two roundings = fmul + fsub).
+    #[test]
+    fn fma_non_fusing_shapes_keep_fmul() {
+        let ctx = Context::create();
+        let s = |x: &str| x.to_string();
+        let cases: Vec<(&str, String, &str)> = vec![
+            (
+                "fan-out",
+                fma_pd(
+                    &[
+                        s("phasor~ 220"),
+                        s("*~ 0.3"),
+                        s("sig~ 0.7"),
+                        s("+~"),
+                        s("dac~"),
+                    ],
+                    &[
+                        (0, 0, 1, 0),
+                        (1, 0, 3, 0),
+                        (2, 0, 3, 1),
+                        (3, 0, 4, 0),
+                        (1, 0, 4, 1),
+                    ],
+                ),
+                "fadd float",
+            ),
+            (
+                "sub-right",
+                fma_pd(
+                    &[
+                        s("phasor~ 220"),
+                        s("*~ 0.3"),
+                        s("sig~ 0.7"),
+                        s("-~"),
+                        s("dac~"),
+                    ],
+                    &[(0, 0, 1, 0), (1, 0, 3, 1), (2, 0, 3, 0), (3, 0, 4, 0)],
+                ),
+                "fsub float",
+            ),
+            (
+                "sub-left-fms",
+                fma_pd(
+                    &[
+                        s("phasor~ 220"),
+                        s("*~ 0.3"),
+                        s("sig~ 0.7"),
+                        s("-~"),
+                        s("dac~"),
+                    ],
+                    &[(0, 0, 1, 0), (1, 0, 3, 0), (2, 0, 3, 1), (3, 0, 4, 0)],
+                ),
+                "fsub float",
+            ),
+            (
+                "neg1",
+                fma_pd(
+                    &[
+                        s("phasor~ 220"),
+                        s("*~ -1"),
+                        s("sig~ 0.7"),
+                        s("+~"),
+                        s("dac~"),
+                    ],
+                    &[(0, 0, 1, 0), (1, 0, 3, 0), (2, 0, 3, 1), (3, 0, 4, 0)],
+                ),
+                "fadd float",
+            ),
+            (
+                "into-dac",
+                fma_pd(
+                    &[s("phasor~ 220"), s("*~ 0.3"), s("dac~")],
+                    &[(0, 0, 1, 0), (1, 0, 2, 0), (1, 0, 2, 1)],
+                ),
+                "fmul float",
+            ),
+        ];
+        for (what, pd, op) in &cases {
+            let patch = pdparse::parse_patch(pd).unwrap();
+            let ir = build_module_from_graph(&ctx, "nf", &patch)
+                .unwrap()
+                .print_to_string()
+                .to_string();
+            assert_eq!(fma_calls(&ir), 0, "{}: must not fuse\n{}", what, ir);
+            assert!(ir.contains("fmul float"), "{}: fmul kept\n{}", what, ir);
+            assert!(ir.contains(op), "{}: `{}` kept\n{}", what, op, ir);
+            assert_no_fast_math(&ir, what);
+        }
+        // The fms value really is the two-rounding (a*b)-c (hvcc HV_SIMD_NONE).
+        let (a, b, c) = hard_triples()[0];
+        let pd = fma_pd(
+            &[
+                format!("sig~ {:?}", a),
+                format!("*~ {:?}", b),
+                format!("-~ {:?}", -c),
+                "dac~".into(),
+            ],
+            &[(0, 0, 1, 0), (1, 0, 2, 0), (2, 0, 3, 0)],
+        );
+        let m = build_module_from_graph(&ctx, "fms", &pdparse::parse_patch(&pd).unwrap()).unwrap();
+        let out = jit_render(&m, 2);
+        assert_eq!(out[0].to_bits(), (a * b - (-c)).to_bits());
+        assert_ne!(
+            out[0].to_bits(),
+            a.mul_add(b, c).to_bits(),
+            "fms is NOT fused"
+        );
+    }
+
+    /// Two fusable `*~` into ONE `+~`: hvcc fuses the lower node index (object
+    /// dict = file order) and the other stays an fmul feeding the fma's third
+    /// input — for the mul on either inlet.
+    #[test]
+    fn fma_two_candidates_lower_index_wins() {
+        let ctx = Context::create();
+        let (a1, b1, _) = hard_triples()[0];
+        let (a2, b2) = (f32::from_bits(0x3F80_0800), -f32::from_bits(0x3F80_1000));
+        let want = a1.mul_add(b1, a2 * b2);
+        let other = a2.mul_add(b2, a1 * b1);
+        assert_ne!(
+            want.to_bits(),
+            other.to_bits(),
+            "test values must discriminate"
+        );
+        for lo_inlet in [0usize, 1] {
+            let pd = fma_pd(
+                &[
+                    format!("sig~ {:?}", a1),
+                    format!("*~ {:?}", b1),
+                    format!("sig~ {:?}", a2),
+                    format!("*~ {:?}", b2),
+                    "+~".into(),
+                    "dac~".into(),
+                ],
+                &[
+                    (0, 0, 1, 0),
+                    (2, 0, 3, 0),
+                    (1, 0, 4, lo_inlet),
+                    (3, 0, 4, 1 - lo_inlet),
+                    (4, 0, 5, 0),
+                ],
+            );
+            let m =
+                build_module_from_graph(&ctx, "two", &pdparse::parse_patch(&pd).unwrap()).unwrap();
+            let ir = m.print_to_string().to_string();
+            assert_eq!(fma_calls(&ir), 1, "{}", ir);
+            assert_eq!(
+                jit_render(&m, 2)[0].to_bits(),
+                want.to_bits(),
+                "inlet {}",
+                lo_inlet
+            );
+        }
+    }
+
+    /// A `*~` into a 3-edge dac~ fan-in fuses into its cascade `__add~f`, and a
+    /// chain fuses each stage (an fma feeding a later fusable add, and a `*~`
+    /// fed by an fma).
+    #[test]
+    fn fma_fanin_and_chain() {
+        let ctx = Context::create();
+        let s = |x: &str| x.to_string();
+        let fanin = fma_pd(
+            &[
+                s("sig~ 0.1"),
+                s("*~ 0.3"),
+                s("sig~ 0.7"),
+                s("sig~ 0.125"),
+                s("dac~"),
+            ],
+            &[(0, 0, 1, 0), (1, 0, 4, 0), (2, 0, 4, 0), (3, 0, 4, 0)],
+        );
+        let ir = build_from_text(&ctx, "fi", &fanin)
+            .print_to_string()
+            .to_string();
+        assert_eq!(fma_calls(&ir), 1, "{}", ir);
+        let chain = fma_pd(
+            &[
+                s("sig~ 0.1"),
+                s("*~ 0.3"),
+                s("sig~ 0.7"),
+                s("+~"),
+                s("*~ 0.9"),
+                s("+~ 0.05"),
+                s("dac~"),
+            ],
+            &[
+                (0, 0, 1, 0),
+                (1, 0, 3, 0),
+                (2, 0, 3, 1),
+                (3, 0, 4, 0),
+                (4, 0, 5, 0),
+                (5, 0, 6, 0),
+            ],
+        );
+        let m = build_from_text(&ctx, "ch", &chain);
+        let ir = m.print_to_string().to_string();
+        assert_eq!(fma_calls(&ir), 2, "{}", ir);
+        assert!(
+            !ir.contains("fmul float") && !ir.contains("fadd float"),
+            "{}",
+            ir
+        );
+        let first = 0.1f32.mul_add(0.3, 0.7);
+        assert_eq!(
+            jit_render(&m, 2)[0].to_bits(),
+            first.mul_add(0.9, 0.05).to_bits()
+        );
+    }
+
+    /// Shapes whose hvcc rewrite was NOT verified are hard errors (C6): a `*~`
+    /// into an identity pass-through `+~ 0` (hvcc re-routes the connection
+    /// before fma_replacement).
+    #[test]
+    fn fma_unverified_shape_is_error() {
+        let ctx = Context::create();
+        let s = |x: &str| x.to_string();
+        let pd = fma_pd(
+            &[
+                s("sig~ 0.1"),
+                s("*~ 0.3"),
+                s("+~ 0"),
+                s("sig~ 0.7"),
+                s("+~"),
+                s("dac~"),
+            ],
+            &[
+                (0, 0, 1, 0),
+                (1, 0, 2, 0),
+                (2, 0, 4, 0),
+                (3, 0, 4, 1),
+                (4, 0, 5, 0),
+            ],
+        );
+        let err = build_module_from_graph(&ctx, "e", &pdparse::parse_patch(&pd).unwrap())
+            .expect_err("must be a hard error");
+        assert!(err.contains("pass-through"), "{}", err);
     }
 }
