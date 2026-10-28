@@ -1896,7 +1896,11 @@ impl SendRecvPlan {
             // them all onto the `__varwrite~f` (remap_send_receive, order
             // preserved) and `cascade_expansion` sums them; the sum is lowered
             // by `resolve_signal(s~, 0)` like any other fan-in.
-            objs.push((n.index, is_send, format!("{}{}", sendrecv_ns(&n.name), name)));
+            objs.push((
+                n.index,
+                is_send,
+                format!("{}{}", sendrecv_ns(&n.name), name),
+            ));
         }
         if objs.is_empty() {
             return Ok(plan);
@@ -14139,8 +14143,16 @@ mod tests {
         let ctx = Context::create();
         let m = build_from_text(&ctx, "ns", pd);
         let (l, r) = split_lr(&jit_render(&m, 16), 16);
-        assert!(l.iter().all(|x| x.to_bits() == 0.25f32.to_bits()), "{:?}", l);
-        assert!(r.iter().all(|x| x.to_bits() == (-0.75f32).to_bits()), "{:?}", r);
+        assert!(
+            l.iter().all(|x| x.to_bits() == 0.25f32.to_bits()),
+            "{:?}",
+            l
+        );
+        assert!(
+            r.iter().all(|x| x.to_bits() == (-0.75f32).to_bits()),
+            "{:?}",
+            r
+        );
     }
 
     /// 3 throws into one catch~: hvcc's `r0 + (r1 + r2)` (generated C, evidence
@@ -14161,7 +14173,11 @@ mod tests {
         let ctx = Context::create();
         let m = build_from_text(&ctx, "t3", &three);
         let (l, _) = split_lr(&jit_render(&m, 8), 8);
-        assert!(l.iter().all(|x| x.to_bits() == (a + (b + c)).to_bits()), "{:?}", l);
+        assert!(
+            l.iter().all(|x| x.to_bits() == (a + (b + c)).to_bits()),
+            "{:?}",
+            l
+        );
         let four = three.replace(
             "#X obj 0 0 catch~ b;\n#X obj 0 0 dac~;\n",
             "#X obj 0 0 catch~ b;\n#X obj 0 0 dac~;\n#X obj 0 0 sig~ 3e+07;\n#X obj 0 0 throw~ b;\n",
@@ -14210,22 +14226,38 @@ mod tests {
             "{h}#X obj 0 0 osc~ 220;\n#X obj 0 0 throw~ a;\n#X obj 0 0 catch~ a;\n#X obj 0 0 dac~;\n\
              #X obj 0 0 osc~ 3;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 4 0 2 0;\n"
         ));
-        assert!(e.contains("catch~ (node 2) has an incoming edge (from node 4)"), "{}", e);
+        assert!(
+            e.contains("catch~ (node 2) has an incoming edge (from node 4)"),
+            "{}",
+            e
+        );
         let e = lower_err(&format!(
             "{h}#X obj 0 0 osc~ 220;\n#X obj 0 0 throw~ a;\n#X obj 0 0 catch~ b;\n#X obj 0 0 dac~;\n\
              #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n"
         ));
-        assert!(e.contains("catch~ (node 2) `b` has no connected throw~"), "{}", e);
+        assert!(
+            e.contains("catch~ (node 2) `b` has no connected throw~"),
+            "{}",
+            e
+        );
         let e = lower_err(&format!(
             "{h}#X obj 0 0 osc~ 440;\n#X obj 0 0 s~ m;\n#X obj 0 0 s~ m;\n#X obj 0 0 s~ m;\n\
              #X obj 0 0 r~ m;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n\
              #X connect 0 0 3 0;\n#X connect 4 0 5 0;\n"
         ));
-        assert!(e.contains("r~ (node 4) `m` has 3 connected s~: only 1 or 2"), "{}", e);
+        assert!(
+            e.contains("r~ (node 4) `m` has 3 connected s~: only 1 or 2"),
+            "{}",
+            e
+        );
         let e = lower_err(&format!(
             "{h}#X obj 0 0 r~ none;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n"
         ));
-        assert!(e.contains("r~ (node 0) `none` has no connected s~"), "{}", e);
+        assert!(
+            e.contains("r~ (node 0) `none` has no connected s~"),
+            "{}",
+            e
+        );
     }
 
     /// samphold~ = hvcc `__del1~f` + `__lt~f` + `__samphold~f` (HV_SIMD_NONE):
@@ -14239,7 +14271,10 @@ mod tests {
                   #X connect 0 0 1 0;\n#X connect 1 0 3 0;\n#X connect 2 0 3 1;\n#X connect 3 0 4 0;\n";
         let bs = 37;
         let n = 3 * bs;
-        let x: Vec<f32> = hvcc_phasor_ref(230.0, n).iter().map(|v| v * 3.0f32).collect();
+        let x: Vec<f32> = hvcc_phasor_ref(230.0, n)
+            .iter()
+            .map(|v| v * 3.0f32)
+            .collect();
         let c = hvcc_phasor_ref(1700.0, n);
         let ctx = Context::create();
         let m = build_from_text(&ctx, "sh", pd);
@@ -14272,24 +14307,38 @@ mod tests {
             "{h}#X obj 0 0 osc~ 1234;\n#X obj 0 0 samphold~;\n#X obj 0 0 dac~;\n\
              #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n"
         ));
-        assert!(e.contains("samphold~ (node 1) inlet 1 is unconnected"), "{}", e);
+        assert!(
+            e.contains("samphold~ (node 1) inlet 1 is unconnected"),
+            "{}",
+            e
+        );
         let e = lower_err(&format!(
             "{h}#X obj 0 0 osc~ 1234;\n#X obj 0 0 phasor~ 9;\n#X obj 0 0 samphold~ 1;\n\
              #X obj 0 0 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n#X connect 2 0 3 0;\n"
         ));
-        assert!(e.contains("samphold~ (node 2) has creation arguments"), "{}", e);
+        assert!(
+            e.contains("samphold~ (node 2) has creation arguments"),
+            "{}",
+            e
+        );
         let e = lower_err(&format!(
             "{h}#X obj 0 0 osc~ 1234;\n#X obj 0 0 phasor~ 9;\n#X obj 0 0 samphold~;\n\
              #X obj 0 0 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n#X connect 1 0 2 2;\n\
              #X connect 2 0 3 0;\n"
         ));
-        assert!(e.contains("samphold~ (node 2) inlet 2 is connected"), "{}", e);
+        assert!(
+            e.contains("samphold~ (node 2) inlet 2 is connected"),
+            "{}",
+            e
+        );
     }
 
     /// mtof~ / dbtopow~ / dbtorms~ = hvcc's libs/pd bodies over `*~ k`, `-~ k`,
     /// `exp~` (= `expf`), constants as C float literals: JIT bit-exact vs the
     /// same f32 op chain in Rust (`f32::exp` = libm `expf`, like the JIT's
     /// `llvm.exp.f32`); no fma, one `llvm.exp.f32` per object.
+    // The constants are hvcc's C float literals verbatim (rounded once to f32).
+    #[allow(clippy::excessive_precision)]
     #[test]
     fn mtof_family_jit_bit_exact() {
         for (obj, x) in [
@@ -14315,7 +14364,13 @@ mod tests {
             assert_eq!(ir.matches("call float @llvm.exp.f32").count(), 1, "{}", ir);
             assert!(!ir.contains("call float @llvm.fma"), "{}", ir);
             let (l, _) = split_lr(&jit_render(&m, 8), 8);
-            assert!(l.iter().all(|v| v.to_bits() == want.to_bits()), "{} {:?} {}", obj, l, want);
+            assert!(
+                l.iter().all(|v| v.to_bits() == want.to_bits()),
+                "{} {:?} {}",
+                obj,
+                l,
+                want
+            );
         }
     }
 
@@ -14339,6 +14394,10 @@ mod tests {
             "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ 60;\n#X obj 0 0 dbtopow~;\n#X obj 0 0 dac~;\n\
              #X connect 0 0 1 0;\n#X connect 0 0 1 1;\n#X connect 1 0 2 0;\n",
         );
-        assert!(e.contains("dbtopow~ (node 1) inlet 1 is connected"), "{}", e);
+        assert!(
+            e.contains("dbtopow~ (node 1) inlet 1 is connected"),
+            "{}",
+            e
+        );
     }
 }
