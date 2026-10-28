@@ -419,15 +419,21 @@ model () {
 # wasmtime, hvcc side built with emcc); thumbv7em hard-float link. FAILS on any mismatch, and
 # if the negative row is not rejected. A leg of `full` (~10 s).
 CTLVEC_PROBES="$HARNESS/evidence/print-cycle39/probes"
+CTLVEC_PROBES40="$HARNESS/evidence/ctlbinop-cycle40/probes"   # cycle 40: fan-out + binop probes
+CTLVEC_JUDGE39="$HARNESS/evidence/judge-probes-cycle39/probes"  # the cycle-39 judge's j1 / j2
 ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py args
   local bin="$1" t0 rc; shift
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
-  say "ctlvec-pdlang: harness/control_vectors.py --pdlang (4 hvcc control tests + print probes + 1 negative)"
+  say "ctlvec-pdlang: harness/control_vectors.py --pdlang (11 hvcc control tests + 9 probes + 2 negatives)"
   python3 "$HARNESS/control_vectors.py" --pdlang "$bin" --jobs 4 \
     --scratch "$KIROCREW_SCRATCH/pdlang_ctlvec_pdlang" \
     --probe "$CTLVEC_PROBES/p1_g_floats.pd" --probe "$CTLVEC_PROBES/p2_symbols_dollar.pd" \
-    --probe "$CTLVEC_PROBES/p3_order_width_dac.pd" --probe-fail "$CTLVEC_PROBES/n1_order_reversed.pd" "$@"
+    --probe "$CTLVEC_PROBES/p3_order_width_dac.pd" --probe-fail "$CTLVEC_PROBES/n1_order_reversed.pd" \
+    --probe "$CTLVEC_PROBES40/f1_fanout_msgs.pd" --probe "$CTLVEC_PROBES40/f2_fanout_hot_cold.pd" \
+    --probe "$CTLVEC_PROBES40/f3_binop_semantics.pd" --probe "$CTLVEC_PROBES40/f4_fanout_div_abs.pd" \
+    --probe "$CTLVEC_JUDGE39/j1_g_lists_nested.pd" --probe "$CTLVEC_JUDGE39/j2_multi_label_tfab.pd" \
+    --probe-fail "$CTLVEC_PROBES40/n2_fanout_reversed.pd" "$@"
   rc=$?
   echo "ctlvec-pdlang wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "ctlvec-pdlang: a pdlang print trace differs from the golden / hvcc NONE, or the negative row was not rejected (rc=$rc)"

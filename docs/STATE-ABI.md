@@ -269,9 +269,20 @@ void pdlang_host_print(void *ctx, const char *label, uint32_t ts_samples,
   (float)(1000.0*ts/sr), label, <atoms joined by ONE space: "bang" / "%g" of the f32 / "%s">)`
   (`tests/src/test_control.c:25-27`, `HeavyContext.hpp:38`, `HvMessage.c:161-201`).
 - **No dac~.** A patch with a `print` op may have no `dac~` (or no connected `dac~` inlet); it
-  renders silent stereo (+0.0). A dac~-less patch WITHOUT a print op keeps the historical
-  `patch has no dac~ node` error; a dac~-less patch that contains a `print` object but fails the
-  control plan reports the control diagnostic.
+  renders silent stereo (+0.0). **Cycle 40:** so does a dac~-less patch made ONLY of lowered
+  control objects (`control::is_control_only`: `loadbang`, `t`, `del`, `bng`, `print`, `msg`,
+  the control binops `+ - * / div`, and comments) — hvcc's `test-empty_patch` (no nodes; hvcc
+  builds a `nodsp` context and its trace is empty) and `test-hanging_binop` (a print that nothing
+  reaches) — chosen because REFUSING them cannot make hvcc's golden (an empty trace) line-exact;
+  the module exports the usual entry points and imports nothing. (Its audio is the cycle-39
+  print-only path — no output channel written — and was NOT separately measured in cycle 40: the
+  control runner compares traces only.) Any other dac~-less patch WITHOUT
+  a print op (e.g. one with a signal object) keeps the historical `patch has no dac~ node` error;
+  a dac~-less patch that contains a `print` object but fails the control plan reports the control
+  diagnostic.
+- **Cycle 40 (B34):** `inf` / `infinity` / `nan` creation-argument TEXT (any case, signed) where
+  hvcc expects a float is refused before lowering (`pdparse::check_nonfinite_args`; hvcc fails at
+  generation). Numeric overflow (`1e39` -> +inf) is a number and stays accepted (`s3_b34_overflow_ok`).
 - **Scope (refused, hard errors):** a `print` reached from a scheduled `del` bang (its runtime
   timestamp is not modelled: `herr39_e01`, `herr39_e05`), a label with `$`, backslash or quote
   (`herr39_e04`), a symbol atom in a message box that can reach anything but a `print`
