@@ -1280,10 +1280,15 @@ impl ControlPlan {
         for e in &patch.edges {
             let s = node(e.src_node)?;
             let d = node(e.dst_node)?;
-            if !is_signal_obj(s) && e.src_node == e.dst_node {
+            if !is_signal_obj(s)
+                && e.src_node == e.dst_node
+                && !(s.name == "del" || s.name == "delay")
+            {
                 // B37 (cycle 41): hvcc fails at generation on a control object
                 // connected to its own inlet (hv2ir `HeavyLangObject.py`
-                // `replace_connection`: ValueError ... is not in list).
+                // `replace_connection`: ValueError ... is not in list). A `del`
+                // feeding itself keeps its pre-cycle-41 self-retrigger refusal
+                // (row herr35_h10_self_retrigger, B26).
                 return Err(cerr(
                     s,
                     &format!(
