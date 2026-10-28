@@ -4,19 +4,21 @@
 > change** as we learn. Revised by the judge each cycle. Version it in the
 > heading.
 
-**Plan version:** 19 (judge, post-cycle-17)
-**Current phase:** **Phase 3 — breadth OPEN; SignalMath binops complete; `clip~` composite + standalone `phasor~` source DONE.**
+**Plan version:** 20 (judge, post-cycle-18)
+**Current phase:** **Phase 3 — breadth OPEN; SignalMath binops complete; composites `clip~` + `wrap~` and the `phasor~` source DONE.**
 The native Pd patch parser (`src/src/pdparse.rs`, cycle 8/9) drives ONE graph-walking lowering pass
-(`slice0::build_module_from_graph`, cycle 11). Cycles 10–16 grew `*~`/`+~`/`-~`/`/~`/`sig~`/`max~`/`min~`/`clip~`.
-**Cycle 17 added a standalone constant-frequency `phasor~ <f>` SOURCE (hvcc k-rate `__phasor_k~f`)** with its own
-uint32 phase slot per node and a separate `phasor_sample` emitter (osc~'s kernel untouched → test-osc.pd IR byte-identical).
-Judge reproduced on six FRESH patches (523 Hz, 3 Hz·1.7, two-slot `−~`, 0.1 Hz·1000, phasor→clip~, bipolar phasor beside osc~):
-all inf dB native+wasm; discrimination 524 vs 523 Hz = 3.01 dB; 56/56 tests; merged master `40da17f`. 11 signal objects cluster.
-**Next: cycle 18 adds `wrap~` (D42)** — hvcc `wrap~.pd` = `inlet~ → [__floor~f] → -~ (right)` with the input also on `-~` left,
-i.e. `x − floorf(x)`; this completes hvcc's `tests/pd/signal/test-wrap.pd` (`phasor~ 1 → *~ 2.5 → wrap~ → dac~`) end to end.
+(`slice0::build_module_from_graph`, cycle 11). Cycles 10–17 grew `*~`/`+~`/`-~`/`/~`/`sig~`/`max~`/`min~`/`clip~`/`phasor~`.
+**Cycle 18 added `wrap~`** as the second hardcoded composite, `x − floor(x)` via an INTERNAL `Signal::Floor` →
+`llvm.floor.f32` (= hvcc `floorf`), input memoised. hvcc's own `tests/pd/signal/test-wrap.pd` now clusters VERBATIM —
+the second hvcc signal test file passing end to end (after test-osc.pd; test-clip.pd covered by the cycle-16 patch).
+Judge reproduced on eight FRESH patches + the verbatim file: all inf dB native+wasm; discrimination 8.14 dB; 61/61 tests;
+merged master `004655d`. **12 signal objects cluster.**
+**Next: cycle 19 adds `lop~ <f>` (D43)** — the FIRST stateful/recursive kernel (hvcc `lop~.pd` = `*~ k → __rpole~f(k−1)`,
+`k = clip(f·6.28319/sr, 0, 1)`, `__hv_rpole_f`: `y = x − b·y₋₁`, `ym` init 0). Constant-arg only; driven by osc~/phasor~/sig~
+(noise~ is its own later cycle, so hvcc's test-lop.pd is NOT yet verbatim-runnable).
 Phase 2 stays CHARACTERIZED (D28); IR opt + LLVM-15 bump remain Phase 4; `expr` family Phase 5 (D26).
 APPROVALS queue EMPTY.
-**Last updated:** 2026-10-27 (cycle 17 judge ruling, Plan v19)
+**Last updated:** 2026-10-28 (cycle 18 judge ruling, Plan v20)
 
 > **Decision D40 (judge, cycle 15):** with the elementary SignalMath binop family complete
 > (`*~`/`+~`/`-~`/`/~`/`max~`/`min~`), the natural next step in hvcc dependency order is the **`clip~`
@@ -1033,6 +1035,26 @@ Ship the runtime as **bitcode**, LTO it with the patch. Gate everything on an
 
 ## Current focus (what the next cycle's tasks serve)
 
+**Phase 3 breadth — cycle 19: `lop~ <f>` (D43), the first STATEFUL (recursive, per-sample feedback) kernel.**
+hvcc's `lop~` is an abstraction (`pd2hv/libs/pd/lop~.pd`, judge-read 2026-10-28): `@hv_arg $1 fc float 22050`;
+control chain `loadbang → f $1 → hz2rad (fc · (6.28319 / samplerate~)) → clip 0 1 → t a a`; signal chain
+`inlet~ → *~ (right = k) → pd @hv_obj __rpole~f (right = sig~ (k − 1)) → outlet~`. `__hv_rpole_f` HV_SIMD_NONE:
+`*bOut = bIn0 − bIn1 · o->ym; o->ym = *bOut;` with `ym = 0.0f` at init → `y[n] = k·x[n] + (1−k)·y[n−1]`.
+Lower as a hardcoded composite (like clip~/wrap~, NOT a general loader): k computed ONCE at init from the runtime
+sample rate in hvcc's float order/precision, a new internal `Signal::RPole` node with ONE f32 state slot per lop~ node
+(load → fmul/fsub → store, once per sample), the input memoised. Prove with constant-arg patches driven by
+osc~/phasor~/sig~ (step response from 0 tests the init), two lop~ in series (two slots), no-arg lop~ (22050 → k
+clipped to 1). Control inlet 1 (runtime cutoff) → honest hard error. K=1.
+
+**Do NOT this cycle:** `noise~` (hvcc random seeding needs its own determinism study — later cycle), `hip~`/`bp~`/
+`biquad~`/`rpole~` as user-facing objects, a general abstraction loader, control-rate objects (`loadbang`, `f`, `clip`,
+`t`, `samplerate~`) as real objects, `expr` (D26), IR opt / fast-math / LLVM bump (D28), libpd (D27), edits to
+`ci/run.sh`/`harness/*.sh` (propose, D14/D18).
+
+---
+
+*(Cycle-18 focus below — DONE + ACCEPTED: `wrap~` composite, hvcc test-wrap.pd verbatim clusters.)*
+
 **Phase 3 breadth — cycle 18: `wrap~` (D42), completing hvcc's `test-wrap.pd`.**
 Cycle 17 landed a standalone `phasor~ <f>` (ACCEPTED, judge-reproduced). hvcc's `wrap~` is an abstraction
 (`pd2hv/libs/pd/wrap~.pd`, judge-read): objects 0=`inlet~`, 1=sub-canvas `pd @hv_obj __floor~f`, 2=`-~`, 3=`outlet~`;
@@ -1852,3 +1874,19 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   EXIT 0 on integration and on master post-merge (56/56). Merged master `40da17f`. **Cycle 18:** `wrap~` as a composite
   `x − floor(x)` (new elementary unary `Signal::Floor` → `llvm.floor.f32` = hvcc `floorf`, + existing two-signal `-~`),
   proven on hvcc's verbatim `test-wrap.pd`. K=1. Same scope fences as D40/D41.
+- D43 (cycle 18, judge): **`wrap~` ACCEPTED; worker's creation-arg divergence UPHELD; cycle 19 = `lop~ <f>`.** Judge
+  independently re-read hvcc `wrap~.pd` (`0→1:0`, `0→2:0`, `1→2:1`, `2→3:0`), `heavy.ir.json` `__floor~f`, `SignalMath.py`
+  `__hv_floor_f`, `HvMath.h` HV_SIMD_NONE `hv_floor_f(bIn)`, `HvUtils.h` `floorf` — TASKS facts correct (D41 lesson held a
+  second time). The worker MEASURED that hvcc silently ignores `wrap~` creation args and made pdlang ignore them (TASKS
+  Do-5 explicitly allowed this branch); judge confirmed with a fresh `wrap~ 9 foo` patch → inf dB vs hvcc native+wasm.
+  Judge-reproduced: hvcc's VERBATIM `tests/pd/signal/test-wrap.pd` + FRESH `phasor~ 137 *~ 7.3`, `osc~ 300 *~ -2.7`,
+  `sig~ -3`, `sig~ -0.0001`, fan-out to wrap~ AND dac~ (render step identical on both channels = one phase advance),
+  `wrap~ → -~ 0.3 → wrap~`, `wrap~ → clip~ 0.2 0.8` — all inf dB native+wasm, hvcc self-consistent; discrimination
+  `*~ 7.2` vs `7.3` 8.14 dB; one `llvm.floor.f32` per wrap~, one phase store per phasor, 0 fast-math; test-osc.pd
+  native+wasm IR byte-identical (0 `floor`); `ci/run.sh full` EXIT 0 on integration and master post-merge (61/61).
+  Merged master `004655d`. **Cycle 19:** `lop~ <f>` as a composite over a new internal stateful `Signal::RPole`
+  (`y = x·k − (k−1)·y₋₁`, state slot per node, init 0), k from the runtime sr at init in hvcc's float order. This opens the
+  FILTER tier of the dependency order (signal math → filters → tables/delays → control → MIDI). Rationale for lop~ before
+  `noise~`/`phasor~`-signal: it is a self-contained new lowering KIND (per-sample feedback state) with no control-runtime or
+  RNG-determinism dependency; hvcc's verbatim test-lop.pd needs `noise~` and is deferred until noise~ lands. K=1.
+
