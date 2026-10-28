@@ -344,8 +344,8 @@ mod tests {
             attrs
         );
         assert_eq!(
-            triple, "thumbv7em-none-unknown-eabihf",
-            "triple must be normalized"
+            triple, "thumbv7em-unknown-none-eabihf",
+            "triple must be normalized (LLVM >= 21 order: arch-vendor-os-env)"
         );
     }
 

@@ -1,0 +1,6 @@
+# Pins the Rust toolchain for rustup users (host). The build container (ci/Dockerfile)
+# installs exactly this version standalone (no rustup), so both agree.
+[toolchain]
+channel = "1.99.1"
+components = ["rustfmt", "clippy"]
+profile = "minimal"
