@@ -1,6 +1,6 @@
 # DESIGN — runtime control: `print`, hvcc's message queue, and the `tests/pd/control` vectors (cycle 38, task 38.2, G1 control half)
 
-Model + oracle only: no `src/` change this cycle. Every claim below is either a file:line quote from mainline
+Model + oracle only: no `Project/` change this cycle. Every claim below is either a file:line quote from mainline
 hvcc (`../owl-hvcc-migration/upstream/hvcc/`, paths relative to `hvcc/generators/ir2c/` unless stated) or a
 number measured by `harness/control_vectors.py` (evidence: `harness/evidence/ctlvec-cycle38.txt` +
 `harness/evidence/ctlvec-cycle38/`). "S/T/V/X" are the inventory classes defined in `harness/control_vectors.py`.
@@ -176,11 +176,11 @@ sig~, osc~, dac~); all are hvcc-MATCH rows:
 | 9 | test_add, test_subtract, test_multiply, test_divide | binops with right-inlet lists (`5 7`), cold inlets |
 | 10 | test_send_receive, test_msg | internal `s`/`r` (no host), `send` |
 
-**Smallest cycle-39 step (one worker, owns `src/` + the corpus files + a new shim):** targets 1–4.
-- `src/src/control.rs`: a `CtlOp::Print { label, atoms }` (atoms: bang / f32 / symbol constants); symbol atoms
+**Smallest cycle-39 step (one worker, owns `Project/` + the corpus files + a new shim):** targets 1–4.
+- `Project/src/control.rs`: a `CtlOp::Print { label, atoms }` (atoms: bang / f32 / symbol constants); symbol atoms
   in message boxes ONLY when they reach a `print` (every other symbol keeps its refusal); a bare `t` (= `t b b`)
   and `t a`.
-- `src/src/slice0.rs`: emit the `pdlang_host_print` import + calls (init for the root dispatch, process for a
+- `Project/src/slice0.rs`: emit the `pdlang_host_print` import + calls (init for the root dispatch, process for a
   `del` dispatch); accept a patch with no `dac~` when it has a `print` (render silent stereo).
 - New `harness/pdlang_print_shim.c` (§1.2 text format) and a `--pdlang BIN` leg in `harness/control_vectors.py`
   (trace vs golden AND vs hvcc `HV_SIMD_NONE`); `docs/STATE-ABI.md` the new import.

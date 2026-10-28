@@ -90,7 +90,7 @@
 > `HV_SIMD_NONE` path where `__hv_max_f`/`__hv_min_f` = scalar `fmaxf`/`fminf` (`HvUtils.h`), and
 > `llvm.maxnum`/`minnum` are the exact LLVM equivalent. Intrinsics ARE available through inkwell 0.4 /
 > llvm-sys-110 (verifier accepts them) — no fallback needed. Each reuses the shared `resolve_binop_right`
-> (two-signal + signal×scalar), NO new DSP kernel, 0 fast-math (C2) — the `master..integration` `src/`
+> (two-signal + signal×scalar), NO new DSP kernel, 0 fast-math (C2) — the `master..integration` `Project/`
 > diff is `slice0.rs` only. Judge-reproduced: I emitted the two-signal `osc~ 440 max~ osc~ 110 → dac~`
 > and `min~` IR myself → `%max = call float @llvm.maxnum.f32(float %s2, float %s218)` /
 > `%min = call float @llvm.minnum.f32(float %s2, float %s218)` (two SSA oscillator operands — genuinely
@@ -105,7 +105,7 @@
 >
 > _(cycle 14 note, retained):_ Cycle 14 added `sig~` as a `Signal::Sig(node, k)` SOURCE variant lowered to a plain `ConstantFP`
 > (no signal inlet, no phase accumulator, no kernel, no arithmetic, 0 fast-math) — the
-> `master..integration` `src/` diff is `slice0.rs` only. No-arg default 0 matches hvcc's `SignalVar`.
+> `master..integration` `Project/` diff is `slice0.rs` only. No-arg default 0 matches hvcc's `SignalVar`.
 > Judge-reproduced on patches I emitted myself: `sig~ 0.25 → dac~` (bare constant store, no phase/FMA)
 > and `osc~ 440 * sig~ 0.5 → dac~` (one phase slot, `fmul` with the sig~ constant as inlet-1 operand —
 > genuinely a composed source, not a `*~ 0.5` scalar) each cluster with hvcc at **inf dB native+wasm**;
@@ -119,7 +119,7 @@
 > each a single new dispatch arm in `slice0::build_module_from_graph` reusing the shared
 > `resolve_binop_right`, finishing the four-operation SignalMath arithmetic family. NO new DSP
 > kernel, NO new builder, NO `pdparse.rs`/`lib.rs`/`main.rs` change — the `master..integration`
-> `src/` diff is `slice0.rs` only. Judge-reproduced on patches I wrote myself: two-signal
+> `Project/` diff is `slice0.rs` only. Judge-reproduced on patches I wrote myself: two-signal
 > `osc~ 440 − osc~ 110 → dac~` (`%sub = fsub float %s2, %s218`) AND `osc~ 440 / osc~ 110 → dac~`
 > (`%div = fdiv float %s2, %s218`) each cluster with hvcc's render of the SAME patch at **inf dB
 > native+wasm**; scalar `-~ 0.5` / `/~ 2.0` forms too. Both ops are NON-COMMUTATIVE and the
@@ -189,7 +189,7 @@
 > new object was emitted. The cycle-8 note below is retained.
 >
 > _(cycle 8 note, retained):_ **cycle 8 (judge wake — ACCEPT of the Phase-3 parser-opening cycle).**
-> Cycle 8 landed pdlang's FIRST native Pd patch parser (`src/src/pdparse.rs`) and wired
+> Cycle 8 landed pdlang's FIRST native Pd patch parser (`Project/src/pdparse.rs`) and wired
 > `build_slice0_module` to derive the osc~ frequencies + dac~ L/R routing from a PARSE of
 > `test-osc.pd` (literals gone) — judge-reproduced: parsed-path IR byte-identical to the
 > hand-built IR, 0 fast-math, native+wasm inf dB, `ci/run.sh full` exit 0 (after a

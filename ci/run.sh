@@ -79,7 +79,7 @@ WASI_TARGET=wasm32-wasip1
 ARM_GCC="$ARM_GNU_BIN/arm-none-eabi-gcc"
 ARM_FLAGS=(-mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 --specs=nosys.specs)
 
-SRC="$ROOT/src"
+SRC="$ROOT/Project"
 HARNESS="$ROOT/harness"
 REFS="$HARNESS/evidence"
 PATCH="/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal/test-osc.pd"
@@ -110,7 +110,7 @@ versions () {
 quick () {
   versions
   say "quick tier: fmt / clippy / cargo test"
-  cd "$SRC" || fail "no src dir"
+  cd "$SRC" || fail "no Project dir"
   say "cargo fmt --check"
   cargo fmt --check || fail "rustfmt found formatting problems"
   say "cargo clippy -D warnings"
@@ -126,7 +126,7 @@ quick () {
 
 # Build pdlang once; emit + link the per-target candidate renderers.
 build_candidates () {
-  cd "$SRC" || fail "no src dir"
+  cd "$SRC" || fail "no Project dir"
   say "cargo build"
   cargo build || fail "cargo build failed"
   BIN="$CARGO_TARGET_DIR/debug/pdlang"
@@ -261,7 +261,7 @@ sweep () {
   local t0 rc
   t0=$(date +%s)
   versions
-  cd "$SRC" || fail "no src dir"
+  cd "$SRC" || fail "no Project dir"
   say "cargo build"
   cargo build || fail "cargo build failed"
   BIN="$CARGO_TARGET_DIR/debug/pdlang"
@@ -290,7 +290,7 @@ sweep_neg () {
   local t0 rc
   t0=$(date +%s)
   versions
-  cd "$SRC" || fail "no src dir"
+  cd "$SRC" || fail "no Project dir"
   say "cargo build"
   cargo build || fail "cargo build failed"
   BIN="$CARGO_TARGET_DIR/debug/pdlang"
@@ -335,7 +335,7 @@ sweep_err_run () {  # $1 = pdlang binary, rest = extra sweep.py args
 
 sweep_err () {
   versions
-  cd "$SRC" || fail "no src dir"
+  cd "$SRC" || fail "no Project dir"
   say "cargo build"
   cargo build || fail "cargo build failed"
   BIN="$CARGO_TARGET_DIR/debug/pdlang"
@@ -442,7 +442,7 @@ ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py ar
 
 ctlvec_pdlang () {
   versions
-  cd "$SRC" || fail "no src dir"
+  cd "$SRC" || fail "no Project dir"
   say "cargo build"
   cargo build || fail "cargo build failed"
   BIN="$CARGO_TARGET_DIR/debug/pdlang"
