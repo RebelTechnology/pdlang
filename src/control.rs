@@ -317,9 +317,7 @@ fn refused_reason(n: &Node) -> Option<&'static str> {
         "env~" | "snapshot~" | "threshold~" | "bang~" | "sig2float~" => {
             "control that reads a signal is outside the static loadbang schedule"
         }
-        "outlet" | "noteout" | "ctlout" => {
-            "control output is outside the static loadbang schedule"
-        }
+        "outlet" | "noteout" | "ctlout" => "control output is outside the static loadbang schedule",
         "table" | "tabwrite~" | "tabread" | "tabwrite" | "tabread~" | "tabread4~" | "tabosc4~"
         | "array" => "tables are outside the static loadbang schedule",
         "metro" | "pipe" | "timer" | "realtime" | "cputime" => {
@@ -585,7 +583,12 @@ fn augment_remote(patch: &Patch) -> Result<(Patch, HashMap<usize, usize>), Strin
         if split.remote.is_empty() {
             continue;
         }
-        if patch.nesting.get(&n.index).map(|p| p.0 > 1).unwrap_or(false) {
+        if patch
+            .nesting
+            .get(&n.index)
+            .map(|p| p.0 > 1)
+            .unwrap_or(false)
+        {
             return Err(cerr(
                 n,
                 "a message box with `;` remote messages inside a sub-patch is not supported \
@@ -1471,8 +1474,7 @@ impl ControlPlan {
         // A `,` / `;` message whose output can reach a signal object (line~,
         // phasor~, sig~, osc~) keeps the pre-cycle-41 refusal (TASKS 41.2 item 1).
         {
-            let mut seqs: Vec<(usize, usize)> =
-                seq_origin.iter().map(|(a, b)| (*b, *a)).collect();
+            let mut seqs: Vec<(usize, usize)> = seq_origin.iter().map(|(a, b)| (*b, *a)).collect();
             seqs.sort_unstable();
             for (org, start) in seqs {
                 if reaches_signal(patch, &out, &send_name, &bus, start) {
@@ -2246,5 +2248,155 @@ mod tests {
         )
         .unwrap();
         assert!(is_control_only(&p));
+    }
+
+    // ---- cycle 41 (w2-ctlmsg) --------------------------------------------
+
+    fn prints(p: &ControlPlan) -> Vec<String> {
+        p.root_ops
+            .iter()
+            .map(|o| match o {
+                CtlOp::Print { label, atoms } => {
+                    let a: Vec<String> = atoms
+                        .iter()
+                        .map(|x| match x {
+                            MAtom::F(v) => format!("{}", v),
+                            MAtom::Bang => "bang".into(),
+                            MAtom::Stop => "stop".into(),
+                            MAtom::Sym(s) => s.clone(),
+                        })
+                        .collect();
+                    format!("{}: {}", label, a.join(" "))
+                }
+                other => panic!("not a print: {:?}", other),
+            })
+            .collect()
+    }
+
+    /// hvcc's PdMessageObject split: local parts by `\,`, remote by `\;`, empty
+    /// parts dropped, a LEADING `\;` leaves the first part local (quirk kept).
+    #[test]
+    fn split_msg_matches_pd2hv() {
+        let n = |body: &str| Node {
+            index: 0,
+            kind: NodeKind::Placeholder,
+            name: "msg".into(),
+            args: vec![],
+            body: body.split_whitespace().map(|t| t.to_string()).collect(),
+        };
+        let s = split_msg(&n("_ \\; bla 1 \\; die \\$1 2 \\; blub 4 \\, \\$2 1")).unwrap();
+        assert_eq!(s.local, vec![vec!["_".to_string()]]);
+        assert_eq!(s.remote.len(), 3);
+        assert_eq!(s.remote[2].0, "blub");
+        assert_eq!(s.remote[2].1.join(" "), "4 \\, $2 1");
+        let s = split_msg(&n("message 1 \\, message 2 \\;")).unwrap();
+        assert_eq!(s.local.len(), 2);
+        assert!(s.remote.is_empty());
+        let s = split_msg(&n("\\; x 1")).unwrap();
+        assert_eq!(s.local, vec![vec!["x".to_string(), "1".to_string()]]);
+        assert!(split_msg(&n("a \\; \\; b 1")).is_err());
+    }
+
+    /// `,` parts are sent one after another, each with its own `$N`.
+    #[test]
+    fn comma_parts_in_order_with_dollars() {
+        let pd = "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X msg 0 0 3 4;\n\
+            #X msg 0 0 \\$2 \\$1 \\, sym \\$1 \\, \\$1 \\$2 \\$1;\n#X obj 0 0 print;\n\
+            #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
+        let p = plan(pd).unwrap().unwrap();
+        assert_eq!(
+            prints(&p),
+            vec!["print: 4 3", "print: sym 3", "print: 3 4 3"]
+        );
+    }
+
+    /// test-remote-msg.pd: remote parts fire after the upstream outlet's file
+    /// connections, `$N` from the ORIGINAL incoming message, `\,` inside a remote.
+    #[test]
+    fn remote_parts_after_fanout() {
+        let pd = "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 r bla;\n\
+            #X obj 0 0 print;\n#X obj 0 0 r die;\n#X obj 0 0 r blub;\n#X msg 0 0 3 2;\n\
+            #X msg 0 0 _ \\; bla 1 \\; die \\$1 2 \\; blub 4 \\, \\$2 1;\n\
+            #X connect 0 0 5 0;\n#X connect 1 0 2 0;\n#X connect 3 0 2 0;\n#X connect 4 0 2 0;\n\
+            #X connect 5 0 6 0;\n";
+        let p = plan(pd).unwrap().unwrap();
+        assert_eq!(
+            prints(&p),
+            vec!["print: 1", "print: 3 2", "print: 4", "print: 2 1"]
+        );
+    }
+
+    /// Receivers of one bus fire in FILE order (not connect order, not x).
+    #[test]
+    fn bus_receivers_in_file_order() {
+        let pd = "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 s x;\n\
+            #X obj 200 0 r x;\n#X obj 300 0 r x;\n#X obj 250 0 r x;\n#X obj 0 0 print A;\n\
+            #X obj 0 0 print B;\n#X obj 0 0 print C;\n#X connect 0 0 1 0;\n\
+            #X connect 4 0 7 0;\n#X connect 3 0 6 0;\n#X connect 2 0 5 0;\n";
+        let p = plan(pd).unwrap().unwrap();
+        assert_eq!(prints(&p), vec!["A: bang", "B: bang", "C: bang"]);
+        // an `s` with no receiver is a no-op; `r` with no sender stays host input
+        let pd = "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 s nobody;\n\
+            #X obj 0 0 r foo;\n#X obj 0 0 print;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n";
+        let e = plan(pd).unwrap_err();
+        assert!(e.contains("runtime / host input"), "{}", e);
+    }
+
+    /// Deeper receivers fire first (sub-patch), and sub-patch inlets are ordered
+    /// by x position.
+    #[test]
+    fn subpatch_depth_first_and_inlet_x_order() {
+        let pd = "#N canvas 0 0 500 300 10;\n#X obj 10 10 r w;\n#X obj 10 40 print TOP;\n\
+            #X obj 100 10 loadbang;\n#X obj 100 40 t b b;\n#X obj 200 70 s w;\n#X msg 100 70 4;\n\
+            #X msg 150 70 10;\n#N canvas 0 0 200 200 sub 0;\n#X obj 10 10 r w;\n\
+            #X obj 10 40 print SUB;\n#X connect 0 0 1 0;\n#X restore 300 40 pd sub;\n\
+            #N canvas 0 0 200 200 sub2 0;\n#X obj 100 10 inlet;\n#X obj 10 10 inlet;\n\
+            #X obj 10 50 -;\n#X obj 10 90 outlet;\n#X connect 0 0 2 1;\n#X connect 1 0 2 0;\n\
+            #X connect 2 0 3 0;\n#X restore 400 40 pd sub2;\n#X obj 400 100 print O;\n\
+            #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 3 1 4 0;\n#X connect 3 0 5 0;\n\
+            #X connect 3 0 6 0;\n#X connect 5 0 8 1;\n#X connect 6 0 8 0;\n#X connect 8 0 9 0;\n";
+        let p = plan(pd).unwrap().unwrap();
+        assert_eq!(prints(&p), vec!["SUB: bang", "TOP: bang", "O: 6"]);
+    }
+
+    /// B37 and the cycle-41 refusals.
+    #[test]
+    fn ctlmsg_refusals() {
+        let head = "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n";
+        let e = plan(&format!(
+            "{}#X obj 0 0 + 1;\n#X obj 0 0 print;\n#X connect 0 0 1 0;\n#X connect 1 0 1 1;\n\
+             #X connect 1 0 2 0;\n",
+            head
+        ))
+        .unwrap_err();
+        assert!(e.contains("connected to its own inlet"), "{}", e);
+        // `,` message reached from a del dispatch: the pre-cycle-41 text
+        let e = plan(&format!(
+            "{}#X obj 0 0 del 1;\n#X msg 0 0 1 \\, 2;\n#X obj 0 0 print;\n#X connect 0 0 1 0;\n\
+             #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+            head
+        ))
+        .unwrap_err();
+        assert!(e.contains(SEQ_REFUSAL), "{}", e);
+        // a send from a del dispatch
+        let e = plan(&format!(
+            "{}#X obj 0 0 del 1;\n#X obj 0 0 s x;\n#X obj 0 0 r x;\n#X obj 0 0 print;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n",
+            head
+        ))
+        .unwrap_err();
+        assert!(
+            e.contains("control send reached from a scheduled del"),
+            "{}",
+            e
+        );
+        // `;` fed from outlet 1
+        let e = plan(&format!(
+            "{}#X obj 0 0 t b b;\n#X msg 0 0 a \\; x 1;\n#X obj 0 0 r x;\n#X obj 0 0 print;\n\
+             #X connect 0 0 1 0;\n#X connect 1 1 2 0;\n#X connect 3 0 4 0;\n",
+            head
+        ))
+        .unwrap_err();
+        assert!(e.contains("OUTLET 0"), "{}", e);
     }
 }

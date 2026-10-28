@@ -984,4 +984,46 @@ mod tests {
         assert_eq!(p.nodes[1].name, "dac~");
         assert_eq!(p.ignored_records, 0, "a comment is a node, not ignored");
     }
+
+    /// Cycle 41: an escaped `\;` stays inside its message record.
+    #[test]
+    fn escaped_semicolon_stays_in_msg() {
+        let p =
+            parse_patch("#N canvas 0 0 1 1 10;\n#X msg 0 0 hi \\; param 1;\n#X obj 0 0 print;\n")
+                .unwrap();
+        assert_eq!(p.nodes.len(), 2);
+        assert_eq!(p.nodes[0].body, vec!["hi", "\\;", "param", "1"]);
+        assert!(p.nesting.is_empty());
+    }
+
+    /// Cycle 41: a control `pd` sub-patch is flattened (inlet edges spliced in
+    /// place, x-sorted lets); a signal sub-patch keeps the historical flat parse.
+    #[test]
+    fn control_subpatch_flattened_signal_one_not() {
+        let pd = "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#N canvas 0 0 1 1 sub 0;\n\
+            #X obj 50 0 inlet;\n#X obj 5 0 inlet;\n#X obj 0 0 print;\n#X connect 0 0 2 0;\n\
+            #X restore 0 0 pd sub;\n#X obj 0 0 print Z;\n#X connect 0 0 1 1;\n#X connect 0 0 2 0;\n";
+        let p = parse_patch(pd).unwrap();
+        assert!(p.nodes.iter().all(|n| n.name != "inlet"));
+        let pr = p
+            .nodes
+            .iter()
+            .find(|n| n.name == "print" && n.body.is_empty())
+            .unwrap();
+        assert_eq!(
+            p.edges[0],
+            Edge {
+                src_node: 0,
+                src_outlet: 0,
+                dst_node: pr.index,
+                dst_inlet: 0
+            },
+            "edge into inlet 1 (x=50) spliced in place, before the edge to print Z"
+        );
+        assert_eq!(p.nesting.get(&pr.index).map(|d| d.0), Some(2));
+        let sig = pd.replace("#X obj 0 0 print;", "#X obj 0 0 osc~;");
+        let q = parse_patch(&sig).unwrap();
+        assert!(q.nesting.is_empty(), "signal sub-patch: legacy flat parse");
+        assert_eq!(q, parse_flat(&sig).unwrap());
+    }
 }
