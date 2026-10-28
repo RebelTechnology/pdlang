@@ -11,7 +11,9 @@
 > `core/hv2ir/HLang*.py` set; "feature parity" (G1) = pdlang passes hvcc's
 > `tests/pd/**` vectors for these objects under the SNR-cluster oracle.
 >
-> Last updated: **cycle 23 (judge wake — ACCEPT; signal `s~`/`r~` (+ `send~`/`receive~`) lowered with hvcc's `__var~f` write/read semantics, decided PER `r~` by hvcc's file-order-dependent schedule (alias or one-sample delayed var); hvcc VERBATIM test-send_receive.pd now clusters — 7 verbatim `tests/pd/signal` patches pass: test-osc, test-wrap, test-noise, test-lop, test-hip, test-bp, test-send_receive).**
+> Last updated: **cycle 24 (judge wake — ACCEPT; ADDITIVE persistent-state ABI `pdlang_ctx_size`/`pdlang_init`/`pdlang_process` via `render-emit-ctx[-wasm|-arm]`; judge-reproduced cmp-IDENTICAL to the whole-render path on all 47 anchors native+wasm (regular, random partitions 1..1100, two interleaved ctxs with different partitions, re-init mid-stream) and inf dB vs hvcc native+wasm on all 47. No object row changes. NEW judge finding R18: signal-inlet FAN-IN (two edges into one signal inlet, which Pd/hvcc sum) is SILENTLY mis-lowered (pdlang takes the first edge) — measured 0.17–6.01 dB on fresh patches; every object row below is therefore qualified to ONE connection per signal inlet.)**
+>
+> _(cycle 23 header, retained):_ Last updated: **cycle 23 (judge wake — ACCEPT; signal `s~`/`r~` (+ `send~`/`receive~`) lowered with hvcc's `__var~f` write/read semantics, decided PER `r~` by hvcc's file-order-dependent schedule (alias or one-sample delayed var); hvcc VERBATIM test-send_receive.pd now clusters — 7 verbatim `tests/pd/signal` patches pass: test-osc, test-wrap, test-noise, test-lop, test-hip, test-bp, test-send_receive).**
 >
 > _(cycle 22 header, retained):_ Last updated: **cycle 22 (judge wake — ACCEPT; `bp~ <fc> <q>` lowered as a composite over an INTERNAL `Signal::Biquad` (= hvcc `__biquad_k~f`, coefficients computed at init from the runtime sr in hvcc's f32 loadbang order); hvcc VERBATIM test-bp.pd now clusters (seed-pinned) — 6 verbatim `tests/pd/signal` patches pass: test-osc, test-wrap, test-noise, test-lop, test-hip, test-bp).**
 >
@@ -287,6 +289,8 @@ compliant for G3 — it is a slice proof, not language coverage.
 | Signal objects hand-built & audio-verified ≥1 target | 18 (`osc~`, `dac~`, `*~`, `+~`, `-~`, `/~`, `sig~`, `max~`, `min~`, `clip~`, `phasor~`, `wrap~`, `lop~`, `hip~`, `noise~`, `bp~`, `s~`, `r~`) | — |
 | Signal objects audio-verified on ALL target(s) online (native+wasm) | 18 (`osc~`, `dac~`, `*~`, `+~`, `-~`, `/~`, `sig~`, `max~`, `min~`, `clip~`, `phasor~`, `wrap~`, `lop~`, `hip~`, `noise~`, `bp~`, `s~`, `r~`) | — |
 | hvcc VERBATIM `tests/pd/signal/*.pd` clustering native+wasm | 7 (test-osc, test-wrap, test-noise, test-lop, test-hip, test-bp, test-send_receive; noise ones seed-pinned) | 16 files (test-clip/test-biquad have no dac~) |
+| Persistent-state ABI (`render-emit-ctx`, cycle 24) cmp-identical to `pdlang_render` + inf dB vs hvcc, native+wasm | 47 anchors (40 TEST_*_PD + 7 verbatim; judge-reproduced) | all accepted graphs |
+| Signal-inlet FAN-IN (≥2 edges into one signal inlet; Pd/hvcc implicit sum) | **FAIL — silent** (first edge only; 0.17–6.01 dB, judge cycle 24, R18) | every signal inlet |
 | Control objects parsed (`full`) | 0 | ~25 |
 | Objects fully compliant (parser `full` + audio pass all targets) | **0** | — |
 
