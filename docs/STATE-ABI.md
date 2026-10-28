@@ -61,6 +61,57 @@ the ONE state allocator (`StateAlloc::alloc`, slice0.rs) in the order the
 | 5 | `oscI_inc` | i32 | osc~ / phasor~ increment |
 | 6 | `filtI_k`? `filtI_b` `filtI_g`? `filtI_b0`? `filtI_a2`? | f32 | lop~ (k, b) / hip~ (b, g) / bp~ (a1 as `b`, b0, a2) |
 
+**Cycle 32 (additive): delay lines.** Only in a patch with a reached `delread~`, these
+slots follow group 4 (s~/r~ vars) and precede group 5, and one k-rate slot follows group 6:
+
+| order | slots | type | per |
+|---|---|---|---|
+| 4b | `delT_w` | i32 | write head, per used `delwrite~` table (first-use order) |
+| 4c | `delrJ_r` | i32 | read head, per used `delread~` (first-encounter order) |
+| 4d | `delT_buf` | f32 × (cap + 1) | ring buffer, ONE slot of `cap + 1` words per table |
+| 7 | `delT_size` | i32 | the table size for the init `sr` |
+
+`cap` = the table size at the compile-time max sample rate (below); the `+ 1` word is
+hvcc's `HV_N_SIMD` mirror slot (`allocated = size + HV_N_SIMD`), reserved and never read
+by a fixed-delay read. Example: verbatim `test-delwrite.pd` at the native default max
+96 kHz = noise (1) + w + r + size (3) + 5630 + 1 words = 22 540 B → `pdlang_ctx_size()`
+= **22 544**; at `--max-sample-rate=48000` (the thumbv7em default): 2815 + 1 + 4 words
+→ **11 280**.
+
+## Delay lines and the compile-time max sample rate (cycle 32, Plan D62 Option A)
+
+```c
+int32_t pdlang_ctx_max_sr(void);   /* Hz; emitted ONLY by modules with a delwrite~/delread~ */
+```
+
+A `delwrite~ T <ms>` table holds `size(sr) = ceil(f32(f32(f32(sr) / 1000) * ms))`
+samples (hvcc's float32 init chain, `docs/DESIGN-delay.md` §1), which grows with `sr`
+while `pdlang_ctx_size(void)` has no `sr`. So the capacity is fixed at compile time:
+`cap = size(max_sr)`, with `max_sr` set by the internal emit option
+`--max-sample-rate=<hz>` on the `render-emit-*` subcommands (defaults: **96000** for
+native and wasm32, **48000** for thumbv7em; not a public CLI flag, D57). `size` is
+monotone in `sr` (every f32 op is), so every `sr <= pdlang_ctx_max_sr()` fits and gives
+hvcc's exact table and delays. `pdlang_ctx_size()` keeps its signature and includes the
+buffers at `max_sr`; it is still a whole number of 16-byte units.
+
+**`sr > pdlang_ctx_max_sr()` (defined, never out of bounds).** `pdlang_init` clamps the
+table to its capacity: `size = min(max(ceilf(n), 1), cap)` and each reader's
+`h = min(max(D, 1), size)` (so `0 <= r0 = size - h < size`); every head stays in
+`[0, size)` and every buffer access is inside the ctx. The output is then NOT hvcc's:
+delays are shortened to fit (`trunc(D) >= size` gives a read head equal to the write
+head). The same clamps make a non-finite, zero or negative `sr` safe (size 1 or `cap`).
+For every `sr <= max_sr` the clamps are the identity. Hosts that need a higher rate
+recompile with a larger `--max-sample-rate` (Option B, a runtime-sized ctx, is not
+implemented). Unit test: `delay_sr_above_max_is_clamped_in_bounds` (guard bytes after
+`pdlang_ctx_size()` untouched for sr 96000 > 48000, 1e9, ±inf, NaN, 0, −48000).
+
+The render ABI (`pdlang_render`) uses the same `cap`: its buffer is an internal
+zero-initialised module global (`@pdlang_delT_buf`, `[cap + 1 x float]`, re-zeroed at
+every call) — not a stack array (R23: up to `4·cap` bytes would not fit a wasm32 or
+Cortex-M stack). So a render module with a delay line is not re-entrant; ctx modules
+still define no globals. Modules without delay lines are byte-identical to before (no
+new slot, global, symbol or `memset`; 47 anchors × 6 subcommands, `.ll` + `.o`).
+
 **Cycle 31 (additive).** The four new filters add only zero-initialised state cells to
 group 2 (one filter-table entry each, so `I` is the shared filter index):
 `biquad~` = hvcc `SignalBiquad_k` NONE (`xm1 xm2 ym1 ym2`), `cpole~` = `SignalCPole`

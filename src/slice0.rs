@@ -632,6 +632,11 @@ enum Signal {
     /// inlet order (`None` = unconnected; only cpole~ inlets 1..3 may be). See
     /// `eval_node` for the per-sample recurrences read from hvcc's generated C.
     CFilt(usize, usize, usize, FilterKind, usize, Vec<Option<Signal>>),
+    /// A fixed-delay `delread~` (cycle 32) — `(delread~ node index, index into
+    /// the delay plan's `used` readers)`. Like a delayed `r~` it is loaded from
+    /// its table at a fixed point of each sample (before or after the table's
+    /// write, per `DelayReader::read_first`) and pre-seeded into the memo.
+    DelRead(usize, usize),
 }
 
 /// Memo key of OUTLET 1 (imaginary) of a `cpole~` / `czero~` / `czero_rev~`
@@ -688,6 +693,7 @@ impl Signal {
             Signal::RPoleSig(ni, _, _, _) => *ni,
             Signal::RZeroSig(ni, _, _, _, _) => *ni,
             Signal::CFilt(key, _, _, _, _, _) => *key,
+            Signal::DelRead(ni, _) => *ni,
         }
     }
 }
@@ -760,6 +766,9 @@ struct SendRecvPlan {
     /// order `cascade_expansion` folds a fan-in in. Built with the plan because
     /// hvcc's `remap_send_receive` is one of the steps that permutes it.
     inlet_order: InletOrder,
+    /// Fixed-delay `delwrite~` / `delread~` plan (cycle 32). Empty for every
+    /// patch without delay lines.
+    delay: DelayPlan,
 }
 
 /// Pseudo-inlet holding the REST of an identity binop's split left-inlet list
@@ -1003,7 +1012,9 @@ impl FmaPlan {
         let io = &srp.inlet_order;
         let mut nodes: Vec<&pdparse::Node> = patch.nodes.iter().collect();
         nodes.sort_by_key(|n| n.index);
-        let is_sink = |n: &pdparse::Node| n.name == "dac~" || sendrecv_class(&n.name) == Some(true);
+        let is_sink = |n: &pdparse::Node| {
+            n.name == "dac~" || n.name == "delwrite~" || sendrecv_class(&n.name) == Some(true)
+        };
         // A binop hvcc reduces to a pass-through (identity arg, one left edge).
         let passthrough = |n: &pdparse::Node| -> bool {
             match binop_scalar_arg(patch, n) {
@@ -1195,9 +1206,311 @@ impl FmaPlan {
             | Signal::Sig(..)
             | Signal::Phasor(..)
             | Signal::Noise(..)
-            | Signal::VarRead(..)) => leaf,
+            | Signal::VarRead(..)
+            | Signal::DelRead(..)) => leaf,
         })
     }
+}
+
+/// Default compile-time maximum sample rate (Hz) for the delay-line capacity
+/// (cycle 32, ctx ABI Option A, Plan D62): native and wasm32. thumbv7em (OWL)
+/// uses `DEFAULT_MAX_SR_ARM`. Only patches with `delwrite~` are affected.
+pub const DEFAULT_MAX_SR: u32 = 96000;
+/// Default compile-time maximum sample rate for thumbv7em-none-eabihf (OWL runs
+/// at 48 kHz).
+pub const DEFAULT_MAX_SR_ARM: u32 = 48000;
+/// Upper bound on one delay table's capacity (floats): 16 Mi samples = 64 MiB.
+/// Larger tables are a hard error (and would overflow `pdlang_ctx_size`'s i32).
+const DELAY_MAX_CAP: u32 = 1 << 24;
+
+/// One `delwrite~ <name> <ms>` table (cycle 32, R25 / Plan D62).
+#[derive(Debug, Clone)]
+struct DelayTable {
+    /// The `delwrite~` node index.
+    writer: usize,
+    name: String,
+    /// The write delay in ms, rounded to f32 (hvcc's `58.6435f` C literal).
+    wms: f32,
+}
+
+/// One `delread~ <name> <ms>` (cycle 32).
+#[derive(Debug, Clone)]
+struct DelayReader {
+    node: usize,
+    /// Index into `DelayPlan::tables`.
+    table: usize,
+    /// The read delay in ms, rounded to f32.
+    rms: f32,
+    /// hvcc schedules this `__tabread~f` BEFORE its table's `__tabwrite~f` in
+    /// the sample (the reader lies in the writer's input chain: feedback).
+    read_first: bool,
+}
+
+/// Fixed-delay `delwrite~` / `delread~` plan (cycle 32, R25, `docs/DESIGN-delay.md`),
+/// built once per patch. hvcc's four `__delay` timers form a STATIC schedule
+/// (design §2): per table a ring buffer of `size` samples and a write head `w`
+/// (reset at k·size), per reader a read head `r` starting at `size - trunc(D)`
+/// (reset each time it reaches `size`), all computed at init from sr. So there
+/// is NO runtime scheduler: `pdlang_init` computes size and the read heads with
+/// hvcc's exact float32 op chain and the per-sample body advances wrapping heads.
+///
+/// Signal order (the only thing that matters when `trunc(D) mod size == 0`, i.e.
+/// the read head equals the write head): hvcc's `order_signal_objects` puts
+/// every `__tabwrite~f` (a leaf) with its not-yet-ordered input chain before the
+/// readers that are not in that chain. Measured in hvcc's GENERATED `process()`
+/// (evidence `harness/evidence/delay-cycle32.txt` §1): write-then-read for the
+/// verbatim patch, for a `delread~` placed BEFORE the `delwrite~` in file order,
+/// for two readers, and read-then-write when the reader feeds its own writer
+/// (feedback). Shapes whose order was NOT verified are hard errors: a reader in
+/// the input chain of ANOTHER table's writer (cascaded delays), and any patch
+/// mixing delay lines with signal `s~`/`r~` (both schedule leaf writes first;
+/// their relative order is unverified).
+#[derive(Debug, Default)]
+struct DelayPlan {
+    tables: Vec<DelayTable>,
+    /// Every `delread~` node, file order.
+    readers: Vec<DelayReader>,
+    /// Indices into `readers` of the readers the graph walk reached, in
+    /// first-encounter order (state is allocated only for these).
+    used: std::cell::RefCell<Vec<usize>>,
+}
+
+/// The `(name, ms)` creation args of a `delwrite~` / `delread~` (hard errors for
+/// every unverified form: missing / non-numeric / non-positive ms, `$` names,
+/// numeric names, extra args).
+fn delay_args(n: &pdparse::Node) -> Result<(String, f32), String> {
+    let name = match n.args.first() {
+        Some(pdparse::Arg::Sym(s)) if s.contains('$') => {
+            return Err(format!(
+                "{} (node {}) table name `{}` contains `$`: dollar-argument names are not \
+                 supported",
+                n.name, n.index, s
+            ))
+        }
+        Some(pdparse::Arg::Sym(s)) => s.clone(),
+        Some(pdparse::Arg::Num(x)) => {
+            return Err(format!(
+                "{} (node {}) has a numeric table name `{}`: not supported (unverified)",
+                n.name, n.index, x
+            ))
+        }
+        None => {
+            return Err(format!(
+                "{} (node {}) has no table name: `{} <name> <ms>` is required",
+                n.name, n.index, n.name
+            ))
+        }
+    };
+    let ms = match n.args.get(1) {
+        Some(pdparse::Arg::Num(x)) => *x,
+        Some(pdparse::Arg::Sym(s)) => {
+            return Err(format!(
+                "{} (node {}) delay time `{}` is not a number",
+                n.name, n.index, s
+            ))
+        }
+        None => {
+            return Err(format!(
+                "{} (node {}) has no delay time: `{} <name> <ms>` is required (hvcc's \
+                 defaults are not verified)",
+                n.name, n.index, n.name
+            ))
+        }
+    };
+    if n.args.len() > 2 {
+        return Err(format!(
+            "{} (node {}) takes exactly two args (<name> <ms>), got {}",
+            n.name,
+            n.index,
+            n.args.len()
+        ));
+    }
+    let ms32 = ms as f32;
+    if ms32.is_nan() || ms32 <= 0.0 || ms32.is_infinite() {
+        return Err(format!(
+            "{} (node {}) delay time {} ms must be a positive finite number (unverified \
+             otherwise)",
+            n.name, n.index, ms
+        ));
+    }
+    Ok((name, ms32))
+}
+
+impl DelayPlan {
+    fn build(patch: &Patch) -> Result<DelayPlan, String> {
+        use std::collections::HashSet;
+        let mut plan = DelayPlan::default();
+        let mut nodes: Vec<&pdparse::Node> = patch.nodes.iter().collect();
+        nodes.sort_by_key(|n| n.index);
+        for n in &nodes {
+            match n.name.as_str() {
+                "vd~" | "delread4~" => {
+                    return Err(format!(
+                        "{} (node {}) is not supported: only fixed-delay delread~ is lowered \
+                         (variable delay needs a per-sample head signal, BACKLOG B14)",
+                        n.name, n.index
+                    ))
+                }
+                "delwrite~" => {
+                    let (name, wms) = delay_args(n)?;
+                    if let Some(t) = plan.tables.iter().find(|t| t.name == name) {
+                        return Err(format!(
+                            "delwrite~ (node {}) table `{}` is already written by delwrite~ \
+                             (node {}): two delwrite~ with one name are not supported",
+                            n.index, name, t.writer
+                        ));
+                    }
+                    for e in patch.edges.iter() {
+                        if e.src_node == n.index {
+                            return Err(format!(
+                                "delwrite~ (node {}) has an outgoing edge (outlet {} -> node {}): \
+                                 delwrite~ has no outlet",
+                                n.index, e.src_outlet, e.dst_node
+                            ));
+                        }
+                        if e.dst_node == n.index && e.dst_inlet != 0 {
+                            return Err(format!(
+                                "delwrite~ (node {}) inlet {} is connected: delwrite~ has one \
+                                 signal inlet",
+                                n.index, e.dst_inlet
+                            ));
+                        }
+                    }
+                    let ins = patch.edges.iter().filter(|e| e.dst_node == n.index).count();
+                    if ins != 1 {
+                        return Err(format!(
+                            "delwrite~ (node {}) has {} connections into its inlet: exactly one \
+                             is supported (unconnected / fan-in into delwrite~ is unverified)",
+                            n.index, ins
+                        ));
+                    }
+                    plan.tables.push(DelayTable {
+                        writer: n.index,
+                        name,
+                        wms,
+                    });
+                }
+                _ => {}
+            }
+        }
+        for n in &nodes {
+            if n.name != "delread~" {
+                continue;
+            }
+            let (name, rms) = delay_args(n)?;
+            for e in patch.edges.iter() {
+                if e.dst_node == n.index {
+                    return Err(format!(
+                        "delread~ (node {}) has an incoming edge (from node {} into inlet {}): \
+                         runtime delay-time messages are not supported (no control scheduler)",
+                        n.index, e.src_node, e.dst_inlet
+                    ));
+                }
+                if e.src_node == n.index && e.src_outlet != 0 {
+                    return Err(format!(
+                        "delread~ (node {}) outlet {} is connected: delread~ has one outlet",
+                        n.index, e.src_outlet
+                    ));
+                }
+            }
+            let table = plan
+                .tables
+                .iter()
+                .position(|t| t.name == name)
+                .ok_or_else(|| {
+                    format!(
+                        "delread~ (node {}) reads table `{}` but no delwrite~ writes it",
+                        n.index, name
+                    )
+                })?;
+            let wms = plan.tables[table].wms;
+            if rms > wms {
+                return Err(format!(
+                    "delread~ (node {}) delay {} ms is longer than its delwrite~ `{}` ({} ms): \
+                     not supported (hvcc's head wraps the u32 and asserts)",
+                    n.index, rms, name, wms
+                ));
+            }
+            plan.readers.push(DelayReader {
+                node: n.index,
+                table,
+                rms,
+                read_first: false,
+            });
+        }
+        if plan.tables.is_empty() {
+            return Ok(plan);
+        }
+        for (ti, t) in plan.tables.iter().enumerate() {
+            if !plan.readers.iter().any(|r| r.table == ti) {
+                return Err(format!(
+                    "delwrite~ (node {}) table `{}` has no delread~: not supported (unverified)",
+                    t.writer, t.name
+                ));
+            }
+        }
+        // Backward reachability (all edges) from each writer.
+        let ancestors = |start: usize| -> HashSet<usize> {
+            let mut seen: HashSet<usize> = HashSet::new();
+            let mut stack = vec![start];
+            while let Some(x) = stack.pop() {
+                for e in patch.edges.iter().filter(|e| e.dst_node == x) {
+                    if seen.insert(e.src_node) {
+                        stack.push(e.src_node);
+                    }
+                }
+            }
+            seen
+        };
+        let anc: Vec<HashSet<usize>> = plan.tables.iter().map(|t| ancestors(t.writer)).collect();
+        for r in plan.readers.iter_mut() {
+            for (ti, a) in anc.iter().enumerate() {
+                if !a.contains(&r.node) {
+                    continue;
+                }
+                if ti == r.table {
+                    r.read_first = true;
+                } else {
+                    return Err(format!(
+                        "delread~ (node {}) of table `{}` feeds delwrite~ (node {}) of table \
+                         `{}`: the read/write order of cascaded delay lines in hvcc's schedule \
+                         is not verified",
+                        r.node,
+                        plan.tables[r.table].name,
+                        plan.tables[ti].writer,
+                        plan.tables[ti].name
+                    ));
+                }
+            }
+        }
+        Ok(plan)
+    }
+
+    fn is_empty(&self) -> bool {
+        self.tables.is_empty()
+    }
+
+    /// Intern reader node `node` (first encounter) and return its index into `used`.
+    fn use_reader(&self, node: usize) -> Option<usize> {
+        let ri = self.readers.iter().position(|r| r.node == node)?;
+        let mut u = self.used.borrow_mut();
+        Some(match u.iter().position(|x| *x == ri) {
+            Some(i) => i,
+            None => {
+                u.push(ri);
+                u.len() - 1
+            }
+        })
+    }
+}
+
+/// hvcc's table capacity for `delwrite~ .. <wms>` at sample rate `sr`, in its
+/// exact float32 chain (`samplerate` -> `/ 1000` -> `* ms` -> `resize ceilf`):
+/// `ceil(f32(f32(f32(sr) / 1000) * wms))`. Monotone in sr (every f32 op is),
+/// so the capacity at the compile-time max sr bounds every `sr <= max`.
+fn delay_size_at(sr: u32, wms: f32) -> u64 {
+    let n = ((sr as f32) / 1000.0f32) * wms;
+    n.ceil().max(1.0) as u64
 }
 
 fn sendrecv_class(name: &str) -> Option<bool> {
@@ -1213,6 +1526,7 @@ impl SendRecvPlan {
         use std::collections::{HashMap, HashSet};
         let mut plan = SendRecvPlan {
             inlet_order: InletOrder::build(patch),
+            delay: DelayPlan::build(patch)?,
             ..SendRecvPlan::default()
         };
         // (node index, is_send, name), file order.
@@ -1287,6 +1601,17 @@ impl SendRecvPlan {
         }
         if objs.is_empty() {
             return Ok(plan);
+        }
+        if !plan.delay.is_empty() {
+            return Err(format!(
+                "{} (node {}) in a patch with delwrite~/delread~: the relative schedule order of \
+                 hvcc's __varwrite~f and __tabwrite~f leaves is not verified",
+                patch
+                    .node(objs[0].0)
+                    .map(|n| n.name.as_str())
+                    .unwrap_or("s~/r~"),
+                objs[0].0
+            ));
         }
 
         // Name registration order: first s~/r~ object of each name (file order).
@@ -2190,6 +2515,14 @@ fn resolve_edge(
                 )),
             }
         }
+        "delread~" => {
+            // Fixed delay (cycle 32): validated by `DelayPlan::build` (no inlet
+            // edge, outlet 0 only, a matching delwrite~).
+            let k = srp.delay.use_reader(src.index).ok_or_else(|| {
+                format!("delread~ (node {}) was not planned (internal error)", src.index)
+            })?;
+            Ok(Signal::DelRead(src.index, k))
+        }
         other => Err(format!(
             "node {} inlet {} is driven by `{}`, expected osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/abs~/exp~/q8_sqrt~/sqrt~/cos~/rpole~/rzero~/rzero_rev~/biquad~/cpole~/czero~/czero_rev~/r~ (osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/abs~/exp~/q8_sqrt~/sqrt~/cos~/rpole~/rzero~/rzero_rev~/biquad~/cpole~/czero~/czero_rev~/s~/r~/dac~ scope)",
             dst_node, dst_inlet, other
@@ -2815,6 +3148,14 @@ fn eval_node<'ctx>(
             builder.build_store(q.ym1, y).unwrap();
             y
         }
+        Signal::DelRead(ni, k) => {
+            // Loaded at its fixed point of the sample and pre-seeded into
+            // `cache` (emit_block_loop); reaching here is a compiler bug.
+            unreachable!(
+                "delread~ (node {}, reader {}) must be pre-seeded in the sample",
+                ni, k
+            )
+        }
         Signal::VarRead(ni, slot) => {
             // Delayed r~ reads are loaded ONCE at the start of each sample and
             // pre-seeded into `cache` (build_module_from_graph_seeded), so the
@@ -3089,7 +3430,39 @@ pub fn build_module_from_graph_seeded<'ctx>(
     patch: &Patch,
     noise_seeds: Option<&[i64]>,
 ) -> Result<Module<'ctx>, String> {
-    build_graph_module(ctx, name, patch, noise_seeds, StateAbi::Render)
+    build_graph_module(
+        ctx,
+        name,
+        patch,
+        noise_seeds,
+        StateAbi::Render,
+        DEFAULT_MAX_SR,
+    )
+}
+
+/// `build_module_from_graph_seeded` with an explicit compile-time maximum sample
+/// rate (cycle 32, Plan D62 Option A): the capacity of every `delwrite~` table
+/// is its size at `max_sr`. No effect on patches without delay lines.
+pub fn build_module_from_graph_opts<'ctx>(
+    ctx: &'ctx Context,
+    name: &str,
+    patch: &Patch,
+    noise_seeds: Option<&[i64]>,
+    max_sr: u32,
+) -> Result<Module<'ctx>, String> {
+    build_graph_module(ctx, name, patch, noise_seeds, StateAbi::Render, max_sr)
+}
+
+/// `build_ctx_module_from_graph_seeded` with an explicit compile-time maximum
+/// sample rate (cycle 32, see `build_module_from_graph_opts`).
+pub fn build_ctx_module_from_graph_opts<'ctx>(
+    ctx: &'ctx Context,
+    name: &str,
+    patch: &Patch,
+    noise_seeds: Option<&[i64]>,
+    max_sr: u32,
+) -> Result<Module<'ctx>, String> {
+    build_graph_module(ctx, name, patch, noise_seeds, StateAbi::Ctx, max_sr)
 }
 
 /// The persistent-state ABI module for the SAME graphs (and the same hard
@@ -3111,7 +3484,7 @@ pub fn build_ctx_module_from_graph_seeded<'ctx>(
     patch: &Patch,
     noise_seeds: Option<&[i64]>,
 ) -> Result<Module<'ctx>, String> {
-    build_graph_module(ctx, name, patch, noise_seeds, StateAbi::Ctx)
+    build_graph_module(ctx, name, patch, noise_seeds, StateAbi::Ctx, DEFAULT_MAX_SR)
 }
 
 /// The one graph-walk lowering behind both ABIs (`abi` picks where state lives
@@ -3122,6 +3495,7 @@ fn build_graph_module<'ctx>(
     patch: &Patch,
     noise_seeds: Option<&[i64]>,
     abi: StateAbi,
+    max_sr: u32,
 ) -> Result<Module<'ctx>, String> {
     // Resolve the two dac~ inlets to signal trees, interning oscillators in
     // first-encounter order (L inlet first, then R) so phase-slot allocation
@@ -3196,6 +3570,36 @@ fn build_graph_module<'ctx>(
     }
     let var_sends: Vec<usize> = srp.vars.borrow().clone();
 
+    // Delay lines (cycle 32): the tables of every reached delread~, in
+    // first-use order, and each table's writer input (resolved AFTER the dac~
+    // trees and s~ vars, so no prior patch's slot order changes; a writer's
+    // input may reach more readers of its own table — feedback — hence the loop).
+    let dp = &srp.delay;
+    let mut del_tables: Vec<usize> = Vec::new();
+    let mut del_inputs: Vec<Signal> = Vec::new();
+    loop {
+        for ri in dp.used.borrow().iter() {
+            let t = dp.readers[*ri].table;
+            if !del_tables.contains(&t) {
+                del_tables.push(t);
+            }
+        }
+        if del_inputs.len() == del_tables.len() {
+            break;
+        }
+        let w = dp.tables[del_tables[del_inputs.len()]].writer;
+        del_inputs.push(resolve_signal(
+            patch,
+            w,
+            0,
+            &mut oscs_order,
+            &mut lops_order,
+            &mut noises_order,
+            &srp,
+        )?);
+    }
+    let del_used: Vec<usize> = dp.used.borrow().clone();
+
     // hvcc's fma_replacement (cycle 26, R16): rewrite the resolved trees AFTER
     // resolution, so slot interning order (and every non-fusing patch's IR) is
     // unchanged.
@@ -3206,6 +3610,27 @@ fn build_graph_module<'ctx>(
         .into_iter()
         .map(|s| fma_plan.apply(s))
         .collect::<Result<Vec<Signal>, String>>()?;
+    let del_inputs = del_inputs
+        .into_iter()
+        .map(|s| fma_plan.apply(s))
+        .collect::<Result<Vec<Signal>, String>>()?;
+    // Compile-time capacity per used table at `max_sr` (Option A, D62).
+    let del_caps: Vec<u32> = del_tables
+        .iter()
+        .map(|t| {
+            let tb = &dp.tables[*t];
+            let cap = delay_size_at(max_sr, tb.wms);
+            if cap > DELAY_MAX_CAP as u64 {
+                Err(format!(
+                    "delwrite~ (node {}) `{}` needs {} samples at the max sample rate {} Hz: \
+                     more than the {} supported",
+                    tb.writer, tb.name, cap, max_sr, DELAY_MAX_CAP
+                ))
+            } else {
+                Ok(cap as u32)
+            }
+        })
+        .collect::<Result<Vec<u32>, String>>()?;
 
     // Per-noise~ init state from its seed (file-order rank among ALL noise~).
     let mut all_noise: Vec<usize> = patch
@@ -3668,6 +4093,162 @@ fn build_graph_module<'ctx>(
         })
         .collect();
 
+    // --- delay lines (cycle 32, R25 / D62; docs/DESIGN-delay.md §1, §4) -------
+    // Emitted ONLY when a delread~ is reached, so every other module is
+    // byte-identical. hvcc's loadbang chain, in float32 exactly as it runs:
+    //   srf  = (float) sr                        cSystem "samplerate"
+    //   sr1k = srf / 1000.0f                     cBinop_k DIVIDE (k != 0)
+    //   delwrite~:  n = sr1k * wms; size = (int) ceilf(n)     `resize $1`
+    //   delread~:   D = fmaxf(sr1k * rms, 1.0f)  `max @HV_N_SIMD` (HV_N_SIMD = 1)
+    //               h = (u32) |0 - D| = trunc(D); r0 = size - h   __tabread~f float
+    // plus two guards that are the identity for every sr <= max_sr (capacity is
+    // monotone in sr): size is clamped to [1, cap] and h to [1, size], so an
+    // `sr > max_sr` (or a non-finite / non-positive sr) can never index outside
+    // the buffer (docs/STATE-ABI.md). Heads: w = 0 per table, r = r0 per reader;
+    // the buffer (cap + 1 words: hvcc's `size + HV_N_SIMD` mirror slot, never
+    // read by a fixed-delay read) is zeroed. Render ABI: the buffer is an
+    // internal zero-initialised global (NOT a stack array: up to cap*4 bytes,
+    // R23), re-zeroed at every call; ctx ABI: a ctx slot of cap + 1 words.
+    let mut del_rt = DelayRt::default();
+    if !del_tables.is_empty() {
+        let srf = builder.build_float_trunc(sr, f32t, "del_srf").unwrap();
+        let sr1k = builder
+            .build_float_div(srf, f32t.const_float(1000.0), "del_sr1k")
+            .unwrap();
+        let one = f32t.const_float(1.0);
+        let mut sizes: Vec<(IntValue, FloatValue)> = Vec::new();
+        for (ti, t) in del_tables.iter().enumerate() {
+            let tb = &dp.tables[*t];
+            let n = builder
+                .build_float_mul(
+                    sr1k,
+                    f32t.const_float(tb.wms as f64),
+                    &format!("del{}_n", ti),
+                )
+                .unwrap();
+            let c = unary_f32(&module, &builder, f32t, "llvm.ceil.f32", n);
+            let ge1 = builder
+                .build_float_compare(
+                    inkwell::FloatPredicate::OGE,
+                    c,
+                    one,
+                    &format!("del{}_ge1", ti),
+                )
+                .unwrap();
+            let c1 = builder
+                .build_select(ge1, c, one, &format!("del{}_c1", ti))
+                .unwrap()
+                .into_float_value();
+            let capf = f32t.const_float(del_caps[ti] as f64);
+            let lecap = builder
+                .build_float_compare(
+                    inkwell::FloatPredicate::OLE,
+                    c1,
+                    capf,
+                    &format!("del{}_lecap", ti),
+                )
+                .unwrap();
+            let c2 = builder
+                .build_select(lecap, c1, capf, &format!("del{}_sizef", ti))
+                .unwrap()
+                .into_float_value();
+            let size = builder
+                .build_float_to_unsigned_int(c2, i32t, &format!("del{}_size", ti))
+                .unwrap();
+            sizes.push((size, c2));
+        }
+        let mut r0s: Vec<IntValue> = Vec::new();
+        for (k, ri) in del_used.iter().enumerate() {
+            let rd = &dp.readers[*ri];
+            let ti = del_tables
+                .iter()
+                .position(|t| *t == rd.table)
+                .expect("table used");
+            let (size, sizef) = sizes[ti];
+            let d0 = builder
+                .build_float_mul(
+                    sr1k,
+                    f32t.const_float(rd.rms as f64),
+                    &format!("delr{}_d0", k),
+                )
+                .unwrap();
+            let d = build_fp_binop_intrinsic(
+                &module,
+                &builder,
+                f32t,
+                "llvm.maxnum.f32",
+                d0,
+                one,
+                &format!("delr{}_d", k),
+            );
+            let le = builder
+                .build_float_compare(
+                    inkwell::FloatPredicate::OLE,
+                    d,
+                    sizef,
+                    &format!("delr{}_le", k),
+                )
+                .unwrap();
+            let dc = builder
+                .build_select(le, d, sizef, &format!("delr{}_dc", k))
+                .unwrap()
+                .into_float_value();
+            let h = builder
+                .build_float_to_unsigned_int(dc, i32t, &format!("delr{}_h", k))
+                .unwrap();
+            r0s.push(
+                builder
+                    .build_int_sub(size, h, &format!("delr{}_r0", k))
+                    .unwrap(),
+            );
+        }
+        // Heads (state cells, centralised in the one allocator, R13).
+        let w_ptrs: Vec<PointerValue> = (0..del_tables.len())
+            .map(|ti| {
+                let p = st.alloc(&builder, i32t.into(), &format!("del{}_w", ti));
+                builder.build_store(p, i32t.const_zero()).unwrap();
+                p
+            })
+            .collect();
+        for (k, ri) in del_used.iter().enumerate() {
+            let rd = &dp.readers[*ri];
+            let ti = del_tables
+                .iter()
+                .position(|t| *t == rd.table)
+                .expect("table used");
+            let p = st.alloc(&builder, i32t.into(), &format!("delr{}_r", k));
+            builder.build_store(p, r0s[k]).unwrap();
+            del_rt.readers.push((p, ti, rd.read_first, rd.node));
+        }
+        // Buffers: cap + 1 words each, zeroed.
+        for (ti, cap) in del_caps.iter().enumerate() {
+            let words = *cap as usize + 1;
+            let buf = match st.ctxp {
+                None => {
+                    let aty = f32t.array_type(words as u32);
+                    let g = module.add_global(aty, None, &format!("pdlang_del{}_buf", ti));
+                    g.set_linkage(Linkage::Internal);
+                    g.set_initializer(&aty.const_zero());
+                    g.set_alignment(16);
+                    g.as_pointer_value()
+                }
+                Some(c) => {
+                    st.alloc_words(&builder, c, f32t.into(), &format!("del{}_buf", ti), words)
+                }
+            };
+            builder
+                .build_memset(
+                    buf,
+                    4,
+                    ctx.i8_type().const_zero(),
+                    i32t.const_int(words as u64 * CTX_SLOT_BYTES, false),
+                )
+                .unwrap();
+            del_rt.tables.push((w_ptrs[ti], buf, sizes[ti].0));
+        }
+        del_rt.inputs = del_inputs;
+    }
+
     let (out, bs, nblk) = match render_params {
         Some(p) => p,
         None => {
@@ -3682,6 +4263,8 @@ fn build_graph_module<'ctx>(
                 &lops,
                 &noises,
                 &var_ptrs,
+                &del_rt,
+                max_sr,
                 &SampleGraph {
                     srp: &srp,
                     var_sends: &var_sends,
@@ -3734,6 +4317,7 @@ fn build_graph_module<'ctx>(
         &lops,
         &noises,
         &var_ptrs,
+        &del_rt,
         &SampleGraph {
             srp: &srp,
             var_sends: &var_sends,
@@ -3786,8 +4370,19 @@ const CTX_ALIGN: u64 = 16;
 struct StateAlloc<'ctx> {
     /// `Some(ctx)` (the `i8*` param of the current function) in the ctx ABI.
     ctxp: Option<PointerValue<'ctx>>,
-    /// Ctx ABI only: (type, name, pointer-in-pdlang_init) per slot, in slot order.
-    slots: std::cell::RefCell<Vec<(BasicTypeEnum<'ctx>, String, PointerValue<'ctx>)>>,
+    /// Ctx ABI only: (type, name, pointer-in-pdlang_init, first word, words) per
+    /// slot, in slot order. Every cell is one 4-byte word except a delay table
+    /// buffer (cycle 32), one slot of `capacity + 1` words.
+    #[allow(clippy::type_complexity)]
+    slots: std::cell::RefCell<
+        Vec<(
+            BasicTypeEnum<'ctx>,
+            String,
+            PointerValue<'ctx>,
+            usize,
+            usize,
+        )>,
+    >,
 }
 
 impl<'ctx> StateAlloc<'ctx> {
@@ -3807,13 +4402,30 @@ impl<'ctx> StateAlloc<'ctx> {
     ) -> PointerValue<'ctx> {
         match self.ctxp {
             None => builder.build_alloca(ty, name).unwrap(),
-            Some(c) => {
-                let idx = self.slots.borrow().len();
-                let p = ctx_slot_ptr(builder, c, idx, name);
-                self.slots.borrow_mut().push((ty, name.to_string(), p));
-                p
-            }
+            Some(c) => self.alloc_words(builder, c, ty, name, 1),
         }
+    }
+
+    /// Ctx ABI: one slot of `words` consecutive 4-byte words at the next offset.
+    fn alloc_words(
+        &self,
+        builder: &Builder<'ctx>,
+        c: PointerValue<'ctx>,
+        ty: BasicTypeEnum<'ctx>,
+        name: &str,
+        words: usize,
+    ) -> PointerValue<'ctx> {
+        let off = self.words();
+        let p = ctx_slot_ptr(builder, c, off, name);
+        self.slots
+            .borrow_mut()
+            .push((ty, name.to_string(), p, off, words));
+        p
+    }
+
+    /// Ctx ABI: 4-byte words allocated so far.
+    fn words(&self) -> usize {
+        self.slots.borrow().iter().map(|s| s.4).sum()
     }
 
     /// Ctx ABI: the slot index of a pointer this allocator returned in pdlang_init.
@@ -3821,13 +4433,13 @@ impl<'ctx> StateAlloc<'ctx> {
         self.slots
             .borrow()
             .iter()
-            .position(|(_, _, q)| *q == p)
+            .position(|(_, _, q, _, _)| *q == p)
             .expect("pointer was allocated by this StateAlloc")
     }
 
     /// Ctx ABI: bytes the host must allocate (whole 16-byte units, at least one).
     fn ctx_size(&self) -> u64 {
-        let raw = self.slots.borrow().len() as u64 * CTX_SLOT_BYTES;
+        let raw = self.words() as u64 * CTX_SLOT_BYTES;
         raw.div_ceil(CTX_ALIGN).max(1) * CTX_ALIGN
     }
 }
@@ -3846,6 +4458,19 @@ fn ctx_slot_ptr<'ctx>(
         .const_int(idx as u64 * CTX_SLOT_BYTES, false);
     // SAFETY: `off` is within the host-allocated ctx (pdlang_ctx_size covers it).
     unsafe { builder.build_in_bounds_gep(llctx.i8_type(), ctxp, &[off], name) }.unwrap()
+}
+
+/// Delay-line handles for the per-sample body (cycle 32). Empty for every patch
+/// without a reached `delread~`.
+#[derive(Default)]
+struct DelayRt<'ctx> {
+    /// Per used table (first-use order): (write head `w`, buffer base, `size`).
+    tables: Vec<(PointerValue<'ctx>, PointerValue<'ctx>, IntValue<'ctx>)>,
+    /// Per used reader (first-encounter order): (read head `r`, table index,
+    /// read-before-write, delread~ node index).
+    readers: Vec<(PointerValue<'ctx>, usize, bool, usize)>,
+    /// Per used table: the resolved signal feeding its `delwrite~`.
+    inputs: Vec<Signal>,
 }
 
 /// The graph-level inputs of the per-sample body (shared render/ctx).
@@ -3874,6 +4499,7 @@ fn emit_block_loop<'ctx>(
     lops: &[FilterInstance<'ctx>],
     noises: &[PointerValue<'ctx>],
     var_ptrs: &[PointerValue<'ctx>],
+    dl: &DelayRt<'ctx>,
     g: &SampleGraph,
     out: PointerValue<'ctx>,
     block_base: IntValue<'ctx>,
@@ -3924,6 +4550,68 @@ fn emit_block_loop<'ctx>(
                 if let Some(slot) = g.var_sends.iter().position(|x| x == s) {
                     cache.insert(*r, loaded[slot]);
                 }
+            }
+        }
+    }
+    // Delay lines (cycle 32): hvcc's per-sample order (DelayPlan): readers that
+    // feed their own writer first, then every table write, then the other
+    // readers; each read is pre-seeded into the memo. Ring heads wrap at `size`
+    // (`x + 1 == size ? 0 : x + 1`), reproducing hvcc's static timer resets.
+    if !dl.tables.is_empty() {
+        let advance =
+            |head: PointerValue<'ctx>, cur: IntValue<'ctx>, size: IntValue<'ctx>, nm: &str| {
+                let nx = builder
+                    .build_int_add(cur, i32t.const_int(1, false), &format!("{}_nx", nm))
+                    .unwrap();
+                let wrap = builder
+                    .build_int_compare(IntPredicate::EQ, nx, size, &format!("{}_wrap", nm))
+                    .unwrap();
+                let nv = builder
+                    .build_select(wrap, i32t.const_zero(), nx, &format!("{}_next", nm))
+                    .unwrap()
+                    .into_int_value();
+                builder.build_store(head, nv).unwrap();
+            };
+        let elem = |buf: PointerValue<'ctx>, idx: IntValue<'ctx>, nm: &str| {
+            // SAFETY: 0 <= idx < size <= cap (init clamps), inside the buffer.
+            unsafe { builder.build_in_bounds_gep(f32t, buf, &[idx], nm) }.unwrap()
+        };
+        let read = |k: usize, cache: &mut std::collections::HashMap<usize, FloatValue<'ctx>>| {
+            let (rp, ti, _, node) = dl.readers[k];
+            let (_, buf, size) = dl.tables[ti];
+            let r = builder
+                .build_load(i32t, rp, &format!("delr{}_r.v", k))
+                .unwrap()
+                .into_int_value();
+            let p = elem(buf, r, &format!("delr{}_p", k));
+            let v = builder
+                .build_load(f32t, p, &format!("delr{}_y", k))
+                .unwrap()
+                .into_float_value();
+            advance(rp, r, size, &format!("delr{}_r", k));
+            cache.insert(node, v);
+        };
+        for k in 0..dl.readers.len() {
+            if dl.readers[k].2 {
+                read(k, &mut cache);
+            }
+        }
+        for (ti, input) in dl.inputs.iter().enumerate() {
+            let x = eval_node(
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, &mut cache,
+            );
+            let (wp, buf, size) = dl.tables[ti];
+            let w = builder
+                .build_load(i32t, wp, &format!("del{}_w.v", ti))
+                .unwrap()
+                .into_int_value();
+            let p = elem(buf, w, &format!("del{}_p", ti));
+            builder.build_store(p, x).unwrap();
+            advance(wp, w, size, &format!("del{}_w", ti));
+        }
+        for k in 0..dl.readers.len() {
+            if !dl.readers[k].2 {
+                read(k, &mut cache);
             }
         }
     }
@@ -3989,6 +4677,8 @@ fn emit_ctx_process<'ctx>(
     lops: &[FilterInstance<'ctx>],
     noises: &[PointerValue<'ctx>],
     var_ptrs: &[PointerValue<'ctx>],
+    dl: &DelayRt<'ctx>,
+    max_sr: u32,
     g: &SampleGraph,
 ) {
     let f32t = ctx.f32_type();
@@ -4038,6 +4728,13 @@ fn emit_ctx_process<'ctx>(
             (k, b, gg, bq)
         })
         .collect();
+    // Delay tables (cycle 32): the runtime `size` is a k-rate constant.
+    let size_slots: Vec<usize> = dl
+        .tables
+        .iter()
+        .enumerate()
+        .map(|(i, t)| store_const(t.2.into(), &format!("del{}_size", i)))
+        .collect();
     builder.build_return(None).unwrap();
 
     // 2. pdlang_process(ctx, out, n).
@@ -4055,8 +4752,7 @@ fn emit_ctx_process<'ctx>(
         .slots
         .borrow()
         .iter()
-        .enumerate()
-        .map(|(i, (_, name, _))| ctx_slot_ptr(builder, pctx, i, name))
+        .map(|(_, name, _, off, _)| ctx_slot_ptr(builder, pctx, *off, name))
         .collect();
     let remap = |p: PointerValue<'ctx>| pp[st.index_of(p)];
     let load_f = |slot: usize, name: &str| -> FloatValue<'ctx> {
@@ -4122,6 +4818,26 @@ fn emit_ctx_process<'ctx>(
         .collect();
     let p_noises: Vec<PointerValue> = noises.iter().map(|p| remap(*p)).collect();
     let p_vars: Vec<PointerValue> = var_ptrs.iter().map(|p| remap(*p)).collect();
+    let p_dl = DelayRt {
+        tables: dl
+            .tables
+            .iter()
+            .enumerate()
+            .map(|(i, (w, buf, _))| {
+                let size = builder
+                    .build_load(i32t, pp[size_slots[i]], &format!("del{}_size.v", i))
+                    .unwrap()
+                    .into_int_value();
+                (remap(*w), remap(*buf), size)
+            })
+            .collect(),
+        readers: dl
+            .readers
+            .iter()
+            .map(|(r, ti, first, node)| (remap(*r), *ti, *first, *node))
+            .collect(),
+        inputs: dl.inputs.clone(),
+    };
     let bs64 = builder.build_int_z_extend(n, i64t, "bs64").unwrap();
     emit_block_loop(
         ctx,
@@ -4133,6 +4849,7 @@ fn emit_ctx_process<'ctx>(
         &p_lops,
         &p_noises,
         &p_vars,
+        &p_dl,
         g,
         out,
         i64t.const_zero(),
@@ -4148,6 +4865,17 @@ fn emit_ctx_process<'ctx>(
     builder
         .build_return(Some(&i32t.const_int(st.ctx_size(), false)))
         .unwrap();
+
+    // 4. pdlang_ctx_max_sr() (cycle 32, D62 Option A): emitted only when the
+    // patch has delay lines, so every other ctx module is byte-identical.
+    if !dl.tables.is_empty() {
+        let mf = module.add_function("pdlang_ctx_max_sr", sz_ty, Some(Linkage::External));
+        let entry = ctx.append_basic_block(mf, "entry");
+        builder.position_at_end(entry);
+        builder
+            .build_return(Some(&i32t.const_int(max_sr as u64, false)))
+            .unwrap();
+    }
 }
 
 /// Build the `pdlang_render` module for a patch given as TEXT, by parsing it and
@@ -10153,5 +10881,412 @@ mod tests {
                 assert!(!ir.contains(t), "{} in an anchor without it", t);
             }
         }
+    }
+
+    // ---- cycle 32: delwrite~ / delread~ (fixed delay), ctx ABI Option A ----
+
+    /// hvcc's verbatim tests/pd/signal/test-delwrite.pd (byte-faithful).
+    const DELAY_VERBATIM_PD: &str = "#N canvas 54 274 254 151 10;\n\
+        #X obj 29 25 noise~;\n\
+        #X obj 29 108 dac~;\n\
+        #X obj 29 53 delwrite~ table 58.6435;\n\
+        #X obj 29 79 delread~ table 58.6435;\n\
+        #X connect 0 0 2 0;\n\
+        #X connect 3 0 1 0;\n\
+        #X connect 3 0 1 1;\n";
+
+    /// sig~ 0.5 -> delwrite~ a 1 ; delread~ a <rd> -> dac~ L ; sig~ -> dac~ R.
+    fn delay_sig_pd(rd: &str) -> String {
+        format!(
+            "#N canvas 0 0 300 200 10;\n#X obj 10 10 sig~ 0.5;\n#X obj 10 40 delwrite~ a 1;\n\
+             #X obj 10 70 delread~ a {};\n#X obj 10 100 dac~;\n#X connect 0 0 1 0;\n\
+             #X connect 2 0 3 0;\n#X connect 0 0 3 1;\n",
+            rd
+        )
+    }
+
+    /// Feedback: sig~ 0.5 -> +~ -> delwrite~ fb 1 ; delread~ fb 1 -> *~ 0.5 -> +~ R.
+    const DELAY_FEEDBACK_PD: &str = "#N canvas 0 0 300 200 10;\n\
+        #X obj 10 10 sig~ 0.5;\n\
+        #X obj 10 40 +~;\n\
+        #X obj 10 70 delwrite~ fb 1;\n\
+        #X obj 110 10 delread~ fb 1;\n\
+        #X obj 110 40 *~ 0.5;\n\
+        #X obj 10 100 dac~;\n\
+        #X connect 0 0 1 0;\n\
+        #X connect 1 0 2 0;\n\
+        #X connect 3 0 4 0;\n\
+        #X connect 4 0 1 1;\n\
+        #X connect 3 0 5 0;\n\
+        #X connect 1 0 5 1;\n";
+
+    fn delay_build(
+        text: &str,
+        seeds: &[i64],
+        ctx_abi: bool,
+        max_sr: u32,
+    ) -> Result<String, String> {
+        let ctx = Context::create();
+        let patch = pdparse::parse_patch(text).map_err(|e| e.to_string())?;
+        let s = if seeds.is_empty() { None } else { Some(seeds) };
+        let m = if ctx_abi {
+            build_ctx_module_from_graph_opts(&ctx, "pdlang_graph", &patch, s, max_sr)?
+        } else {
+            build_module_from_graph_opts(&ctx, "pdlang_graph", &patch, s, max_sr)?
+        };
+        m.verify().map_err(|e| e.to_string())?;
+        Ok(m.print_to_string().to_string())
+    }
+
+    /// JIT pdlang_render at `sr`.
+    fn delay_jit_render(m: &Module, sr: f64, bs: usize, nblk: usize) -> Vec<f32> {
+        use inkwell::targets::{InitializationConfig, Target};
+        use inkwell::OptimizationLevel;
+        Target::initialize_native(&InitializationConfig::default()).expect("native target");
+        let ee = m
+            .create_jit_execution_engine(OptimizationLevel::None)
+            .expect("jit engine");
+        type RenderFn = unsafe extern "C" fn(*mut f32, f64, i32, i32);
+        let f = unsafe { ee.get_function::<RenderFn>("pdlang_render") }.expect("pdlang_render");
+        let mut out = vec![f32::NAN; 2 * bs * nblk];
+        unsafe { f.call(out.as_mut_ptr(), sr, bs as i32, nblk as i32) };
+        out
+    }
+
+    /// JIT the ctx module on a guarded ctx: init at `sr`, process `total` frames
+    /// in chunks cycling through `parts`. Returns (L, R, ctx_size, max_sr) and
+    /// asserts the 256 guard bytes after `pdlang_ctx_size()` are untouched.
+    fn delay_jit_ctx(
+        m: &Module,
+        sr: f64,
+        total: usize,
+        parts: &[usize],
+    ) -> (Vec<f32>, Vec<f32>, usize, i32) {
+        use inkwell::targets::{InitializationConfig, Target};
+        use inkwell::OptimizationLevel;
+        Target::initialize_native(&InitializationConfig::default()).expect("native target");
+        let ee = m
+            .create_jit_execution_engine(OptimizationLevel::None)
+            .expect("jit engine");
+        type SizeFn = unsafe extern "C" fn() -> i32;
+        type InitFn = unsafe extern "C" fn(*mut u8, f64);
+        type ProcFn = unsafe extern "C" fn(*mut u8, *mut f32, i32);
+        let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.expect("size");
+        let msr = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_max_sr") }.expect("max_sr");
+        let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.expect("init");
+        let pr = unsafe { ee.get_function::<ProcFn>("pdlang_process") }.expect("process");
+        let sz = unsafe { size.call() } as usize;
+        assert!(sz > 0 && sz.is_multiple_of(16));
+        let guard = 256usize;
+        let mut buf = vec![0xA5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5u128; (sz + guard) / 16];
+        let cp = buf.as_mut_ptr() as *mut u8;
+        unsafe { init.call(cp, sr) };
+        let (mut l, mut r) = (Vec::new(), Vec::new());
+        let mut done = 0;
+        let mut pi = 0;
+        while done < total {
+            let n = parts[pi % parts.len()].min(total - done);
+            pi += 1;
+            let mut blk = vec![f32::NAN; 2 * n];
+            unsafe { pr.call(cp, blk.as_mut_ptr(), n as i32) };
+            l.extend_from_slice(&blk[..n]);
+            r.extend_from_slice(&blk[n..]);
+            done += n;
+        }
+        let bytes = unsafe { std::slice::from_raw_parts(cp.add(sz), guard) };
+        assert!(
+            bytes.iter().all(|b| *b == 0xA5),
+            "pdlang wrote past pdlang_ctx_size() (sr {})",
+            sr
+        );
+        (l, r, sz, unsafe { msr.call() })
+    }
+
+    fn delay_module<'c>(
+        ctx: &'c Context,
+        text: &str,
+        seeds: &[i64],
+        ctx_abi: bool,
+        max_sr: u32,
+    ) -> Module<'c> {
+        let patch = pdparse::parse_patch(text).expect("parse");
+        let s = if seeds.is_empty() { None } else { Some(seeds) };
+        let m = if ctx_abi {
+            build_ctx_module_from_graph_opts(ctx, "d", &patch, s, max_sr)
+        } else {
+            build_module_from_graph_opts(ctx, "d", &patch, s, max_sr)
+        }
+        .expect("lower");
+        m.verify().expect("verify");
+        m
+    }
+
+    /// Reference: hvcc's closed form (DESIGN-delay §1) for a constant input c:
+    /// size = ceil(f32(f32(sr)/1000)*wms), D = max(f32(f32(sr)/1000)*rms, 1),
+    /// k = trunc(D) mod size, write-then-read: y[t] = c for t >= k else 0.
+    fn delay_ref_k(sr: f32, wms: f32, rms: f32) -> (usize, usize) {
+        let sr1k = sr / 1000.0f32;
+        let size = (sr1k * wms).ceil() as usize;
+        let d = (sr1k * rms).max(1.0f32);
+        (size, (d as usize) % size)
+    }
+
+    #[test]
+    fn delay_parse_args_and_plan() {
+        let p = pdparse::parse_patch(DELAY_VERBATIM_PD).unwrap();
+        let plan = DelayPlan::build(&p).unwrap();
+        assert_eq!(plan.tables.len(), 1);
+        assert_eq!(plan.tables[0].name, "table");
+        assert_eq!(plan.tables[0].wms.to_bits(), 58.6435f32.to_bits());
+        assert_eq!(plan.readers.len(), 1);
+        assert!(!plan.readers[0].read_first);
+        let p = pdparse::parse_patch(DELAY_FEEDBACK_PD).unwrap();
+        let plan = DelayPlan::build(&p).unwrap();
+        assert!(
+            plan.readers[0].read_first,
+            "feedback reader reads before the write"
+        );
+        // hvcc's f32 size chain at 48 kHz / 44.1 kHz (DESIGN-delay §3: 2815 / 2587).
+        assert_eq!(delay_size_at(48000, 58.6435), 2815);
+        assert_eq!(delay_size_at(44100, 58.6435), 2587);
+        assert_eq!(delay_size_at(96000, 58.6435), 5630);
+        assert_eq!(delay_size_at(48000, 0.01), 1);
+    }
+
+    #[test]
+    fn delay_hard_errors() {
+        let err = |text: &str| -> String {
+            match delay_build(text, &[], false, DEFAULT_MAX_SR) {
+                Ok(_) => panic!("expected a hard error for:\n{}", text),
+                Err(e) => e,
+            }
+        };
+        let base = |w: &str, r: &str, extra: &str| {
+            format!(
+                "#N canvas 0 0 300 200 10;\n#X obj 10 10 sig~ 0.5;\n#X obj 10 40 {};\n\
+                 #X obj 10 70 {};\n#X obj 10 100 dac~;\n#X connect 0 0 1 0;\n\
+                 #X connect 2 0 3 0;\n{}",
+                w, r, extra
+            )
+        };
+        // any edge into delread~
+        assert!(err(&base(
+            "delwrite~ a 10",
+            "delread~ a 5",
+            "#X connect 0 0 2 0;\n"
+        ))
+        .contains("incoming edge"));
+        // read ms > write ms
+        assert!(err(&base("delwrite~ a 10", "delread~ a 10.5", "")).contains("longer than"));
+        // delread~ without delwrite~
+        assert!(err(&base("delwrite~ a 10", "delread~ b 5", "")).contains("no delwrite~"));
+        // two delwrite~ with one name
+        let two =
+            "#N canvas 0 0 300 200 10;\n#X obj 10 10 sig~ 0.5;\n#X obj 10 40 delwrite~ a 10;\n\
+                   #X obj 10 70 delread~ a 5;\n#X obj 10 100 dac~;\n#X obj 10 130 delwrite~ a 20;\n\
+                   #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 0 0 4 0;\n";
+        assert!(err(two).contains("already written"));
+        // non-numeric / missing / non-positive ms
+        assert!(err(&base("delwrite~ a x", "delread~ a 5", "")).contains("not a number"));
+        assert!(err(&base("delwrite~ a 10", "delread~ a", "")).contains("no delay time"));
+        assert!(err(&base("delwrite~ a 0", "delread~ a 5", "")).contains("positive"));
+        assert!(err(&base("delwrite~ a 10", "delread~ a -1", "")).contains("positive"));
+        // $N names
+        assert!(err(&base("delwrite~ \\$1 10", "delread~ \\$1 5", "")).contains("`$`"));
+        // numeric name, extra args, no name
+        assert!(err(&base("delwrite~ 3 10", "delread~ 3 5", "")).contains("numeric table name"));
+        assert!(err(&base("delwrite~ a 10 1", "delread~ a 5", "")).contains("exactly two"));
+        assert!(err(&base("delwrite~", "delread~ a 5", "")).contains("no table name"));
+        // vd~ / delread4~
+        assert!(err(&base("delwrite~ a 10", "vd~ a", "")).contains("not supported"));
+        assert!(err(&base("delwrite~ a 10", "delread4~ a", "")).contains("not supported"));
+        // delwrite~ unconnected / fan-in / outlet edge
+        let unconn =
+            "#N canvas 0 0 300 200 10;\n#X obj 10 10 sig~ 0.5;\n#X obj 10 40 delwrite~ a 10;\n\
+                      #X obj 10 70 delread~ a 5;\n#X obj 10 100 dac~;\n#X connect 2 0 3 0;\n\
+                      #X connect 0 0 3 1;\n";
+        assert!(err(unconn).contains("exactly one"));
+        assert!(err(&base(
+            "delwrite~ a 10",
+            "delread~ a 5",
+            "#X connect 0 0 1 0;\n"
+        ))
+        .contains("exactly one"));
+        assert!(err(&base(
+            "delwrite~ a 10",
+            "delread~ a 5",
+            "#X connect 1 0 3 1;\n"
+        ))
+        .contains("no outlet"));
+        // delwrite~ with no reader
+        let lone =
+            "#N canvas 0 0 300 200 10;\n#X obj 10 10 sig~ 0.5;\n#X obj 10 40 delwrite~ a 10;\n\
+                    #X obj 10 100 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n";
+        assert!(err(lone).contains("has no delread~"));
+        // cascaded delay lines (order unverified)
+        let casc =
+            "#N canvas 0 0 300 200 10;\n#X obj 10 10 sig~ 0.5;\n#X obj 10 40 delwrite~ a 10;\n\
+                    #X obj 10 70 delread~ a 5;\n#X obj 10 100 delwrite~ b 10;\n\
+                    #X obj 10 130 delread~ b 5;\n#X obj 10 160 dac~;\n#X connect 0 0 1 0;\n\
+                    #X connect 2 0 3 0;\n#X connect 4 0 5 0;\n";
+        assert!(err(casc).contains("cascaded"));
+        // mixed with s~ / r~
+        let sr =
+            "#N canvas 0 0 300 200 10;\n#X obj 10 10 sig~ 0.5;\n#X obj 10 40 delwrite~ a 10;\n\
+                  #X obj 10 70 delread~ a 5;\n#X obj 10 100 dac~;\n#X obj 10 130 s~ x;\n\
+                  #X obj 10 160 r~ x;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n\
+                  #X connect 0 0 4 0;\n#X connect 5 0 3 1;\n";
+        assert!(err(sr).contains("__varwrite~f"));
+    }
+
+    #[test]
+    fn delay_offset_quirk_and_feedback_match_hvcc_closed_form() {
+        let ctx = Context::create();
+        for (sr, rd) in [
+            (48000.0f64, "0.5"),
+            (48000.0, "1"),
+            (44100.0, "0.7"),
+            (96000.0, "0.01"),
+        ] {
+            let text = delay_sig_pd(rd);
+            let m = delay_module(&ctx, &text, &[], false, DEFAULT_MAX_SR);
+            let out = delay_jit_render(&m, sr, 64, 4);
+            let (size, k) = delay_ref_k(sr as f32, 1.0, rd.parse::<f32>().unwrap());
+            for (t, chunk) in out.chunks(128).enumerate() {
+                for i in 0..64 {
+                    let n = t * 64 + i;
+                    let want = if n >= k { 0.5f32 } else { 0.0 };
+                    assert_eq!(
+                        chunk[i].to_bits(),
+                        want.to_bits(),
+                        "sr {} rd {} n {} size {} k {}",
+                        sr,
+                        rd,
+                        n,
+                        size,
+                        k
+                    );
+                    assert_eq!(chunk[64 + i].to_bits(), 0.5f32.to_bits());
+                }
+            }
+        }
+        // Feedback at the quirk (write 1 ms == read 1 ms, k = 0, reader FIRST):
+        // y reads the previous lap, so y[n] = 0 for n < size, then x[n - size],
+        // with x = fma(y, 0.5, 0.5).
+        let m = delay_module(&ctx, DELAY_FEEDBACK_PD, &[], false, DEFAULT_MAX_SR);
+        let out = delay_jit_render(&m, 48000.0, 48, 4);
+        let mut x: Vec<f32> = Vec::new();
+        for (b, chunk) in out.chunks(96).enumerate() {
+            for i in 0..48 {
+                let n = b * 48 + i;
+                let y = if n >= 48 { x[n - 48] } else { 0.0 };
+                x.push(y.mul_add(0.5, 0.5));
+                assert_eq!(chunk[i].to_bits(), y.to_bits(), "feedback L n {}", n);
+                assert_eq!(
+                    chunk[48 + i].to_bits(),
+                    x[n].to_bits(),
+                    "feedback R n {}",
+                    n
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn delay_ctx_matches_render_any_partition_and_sizes() {
+        let ctx = Context::create();
+        for (text, seeds) in [
+            (DELAY_VERBATIM_PD.to_string(), &[12345i64][..]),
+            (delay_sig_pd("0.3"), &[][..]),
+            (DELAY_FEEDBACK_PD.to_string(), &[][..]),
+        ] {
+            for sr in [48000.0f64, 44100.0, 96000.0] {
+                let mr = delay_module(&ctx, &text, seeds, false, DEFAULT_MAX_SR);
+                let (bs, nblk) = (480usize, 30usize);
+                let rend = delay_jit_render(&mr, sr, bs, nblk);
+                for parts in [&[480usize][..], &[1, 7, 64, 480, 13][..]] {
+                    let mc = delay_module(&ctx, &text, seeds, true, DEFAULT_MAX_SR);
+                    let (l, r, _, msr) = delay_jit_ctx(&mc, sr, bs * nblk, parts);
+                    assert_eq!(msr, DEFAULT_MAX_SR as i32);
+                    for b in 0..nblk {
+                        for i in 0..bs {
+                            let n = b * bs + i;
+                            assert_eq!(rend[b * 2 * bs + i].to_bits(), l[n].to_bits());
+                            assert_eq!(rend[b * 2 * bs + bs + i].to_bits(), r[n].to_bits());
+                        }
+                    }
+                }
+            }
+        }
+        // ctx size: verbatim at 96 kHz = noise + w + r + size (4 words) + 5630 + 1 buffer.
+        let mc = delay_module(&ctx, DELAY_VERBATIM_PD, &[1], true, DEFAULT_MAX_SR);
+        let (_, _, sz, _) = delay_jit_ctx(&mc, 48000.0, 10, &[10]);
+        assert_eq!(sz, (4 * (5630 + 1) + 4 * 4usize).div_ceil(16) * 16);
+        let mc = delay_module(&ctx, DELAY_VERBATIM_PD, &[1], true, 48000);
+        let (_, _, sz, msr) = delay_jit_ctx(&mc, 48000.0, 10, &[10]);
+        assert_eq!(msr, 48000);
+        assert_eq!(sz, (4 * (2815 + 1) + 4 * 4usize).div_ceil(16) * 16);
+    }
+
+    /// `sr > pdlang_ctx_max_sr()` (and degenerate sr) never writes outside the
+    /// ctx: the table is clamped to its capacity (docs/STATE-ABI.md).
+    #[test]
+    fn delay_sr_above_max_is_clamped_in_bounds() {
+        let ctx = Context::create();
+        let text = delay_sig_pd("0.75");
+        let mc = || delay_module(&ctx, &text, &[], true, 48000);
+        // At max sr: exact. size 48, k = 36.
+        let (l, _, _, _) = delay_jit_ctx(&mc(), 48000.0, 200, &[17]);
+        assert!(l[..36].iter().all(|v| *v == 0.0) && l[36..].iter().all(|v| *v == 0.5));
+        // Above max: size clamps to cap 48, D = 72 > 48 -> h = 48 -> k = 0.
+        let (l, _, _, _) = delay_jit_ctx(&mc(), 96000.0, 200, &[17]);
+        assert!(l.iter().all(|v| *v == 0.5), "clamped table: delay 0");
+        for sr in [1.0e9f64, f64::INFINITY, f64::NAN, 0.0, -48000.0, 1.0] {
+            let (l, r, _, _) = delay_jit_ctx(&mc(), sr, 300, &[7, 64]);
+            assert!(
+                l.iter().chain(r.iter()).all(|v| *v == 0.0 || *v == 0.5),
+                "sr {}",
+                sr
+            );
+        }
+        // Render ABI: same guards (the buffer is a global of cap + 1 floats).
+        let mr = delay_module(&ctx, &text, &[], false, 48000);
+        let out = delay_jit_render(&mr, 96000.0, 50, 2);
+        assert!(out.iter().all(|v| *v == 0.5));
+    }
+
+    /// Patches without delay lines: no new symbol, slot or global, and the
+    /// max-sr option changes nothing.
+    #[test]
+    fn delay_absent_leaves_other_patches_unchanged() {
+        for pd in [TEST_OSC_PD, TEST_CTX_ALLKINDS_PD] {
+            let seeds: &[i64] = if pd.contains("noise~") { &[7] } else { &[] };
+            for abi in [false, true] {
+                let a = delay_build(pd, seeds, abi, DEFAULT_MAX_SR).unwrap();
+                let b = delay_build(pd, seeds, abi, 48000).unwrap();
+                assert_eq!(a, b);
+                assert!(
+                    !a.contains("pdlang_ctx_max_sr")
+                        && !a.contains("del0")
+                        && !a.contains("memset")
+                );
+            }
+        }
+        let ctx = Context::create();
+        let a = build_ctx_from_text(&ctx, TEST_OSC_PD, &[])
+            .print_to_string()
+            .to_string();
+        assert_eq!(a, delay_build(TEST_OSC_PD, &[], true, 12345).unwrap());
+    }
+
+    /// The render buffer is a module global (no per-block / per-call stack
+    /// array, R23), and the ctx buffer lives in ctx.
+    #[test]
+    fn delay_buffer_not_an_alloca() {
+        let r = delay_build(DELAY_VERBATIM_PD, &[1], false, DEFAULT_MAX_SR).unwrap();
+        assert!(r.contains("@pdlang_del0_buf = internal global [5631 x float] zeroinitializer"));
+        assert!(!r.contains("alloca ["), "no array alloca");
+        let c = delay_build(DELAY_VERBATIM_PD, &[1], true, DEFAULT_MAX_SR).unwrap();
+        assert!(!c.contains("@pdlang_del0_buf") && c.contains("define i32 @pdlang_ctx_max_sr()"));
     }
 }
