@@ -24,6 +24,7 @@ use std::path::Path;
 
 pub mod pdparse;
 pub mod slice0;
+pub mod wasmfma;
 pub use slice0::{
     build_ctx_module_from_graph_seeded, build_module_from_graph, build_module_from_graph_seeded,
     build_module_from_patch, build_module_from_text, build_slice0_module, hv_noise_init_state,
@@ -161,6 +162,14 @@ pub fn emit_object_for_triple(
     // the target's pointer size / alignment (critical for wasm32).
     module.set_triple(&triple);
     module.set_data_layout(&tm.get_target_data().get_data_layout());
+    // Cycle 27 (R20): wasm32 has no fused f32 op, so `llvm.fma.f32` would
+    // lower to a call to wasi-libc's `fmaf`, which is NOT correctly rounded.
+    // For wasm32 ONLY, replace it with pdlang's own private correctly-rounded
+    // IR fmaf (see `wasmfma`). Native and ARM modules are never touched.
+    let triple_s = triple.as_str().to_string_lossy().to_string();
+    if wasmfma::applies_to_triple(&triple_s) {
+        wasmfma::replace_fma_f32(module);
+    }
     tm.write_to_file(module, FileType::Object, out)
         .map_err(|e| e.to_string())?;
     Ok(triple.as_str().to_string_lossy().to_string())
@@ -337,6 +346,57 @@ mod tests {
         assert_eq!(
             triple, "thumbv7em-none-unknown-eabihf",
             "triple must be normalized"
+        );
+    }
+
+    /// Cycle 27 (R20): emitting for wasm32 replaces every `llvm.fma.f32` with
+    /// the private correctly-rounded helper (module still verifies, no
+    /// fast-math); emitting for ARM leaves the intrinsic in place.
+    #[test]
+    fn wasm32_emit_replaces_fma_arm_does_not() {
+        init_all_targets();
+        let ctx = Context::create();
+        let pid = std::process::id();
+        let w = build_slice0_module(&ctx, "w");
+        let n_before = w
+            .print_to_string()
+            .to_string()
+            .matches("call float @llvm.fma.f32(")
+            .count();
+        assert!(n_before > 0);
+        let out = std::env::temp_dir().join(format!("pdlang_wfma_{}.o", pid));
+        emit_object_for_triple(&w, &out, "wasm32-unknown-unknown", "generic", "").unwrap();
+        let obj = std::fs::read(&out).unwrap();
+        let _ = std::fs::remove_file(&out);
+        assert!(w.verify().is_ok());
+        let ir = w.print_to_string().to_string();
+        assert!(
+            !ir.contains("llvm.fma.f32"),
+            "wasm32 IR still has llvm.fma.f32"
+        );
+        assert_eq!(ir.matches("call float @pdlang.fmaf.cr(").count(), n_before);
+        assert!(ir.contains("define private float @pdlang.fmaf.cr("));
+        for flag in ["fast", "reassoc", "contract", "afn", "nnan", "ninf"] {
+            assert!(!ir.contains(flag), "C2: `{}` in wasm32 IR", flag);
+        }
+        // the wasm object no longer imports libc `fmaf`: every "fmaf" byte
+        // string in it is part of the local helper's name `pdlang.fmaf.cr`
+        let count = |pat: &[u8]| obj.windows(pat.len()).filter(|x| *x == pat).count();
+        assert_eq!(
+            count(b"fmaf"),
+            count(b"pdlang.fmaf.cr"),
+            "wasm32 object still references libc fmaf"
+        );
+
+        let a = build_slice0_module(&ctx, "a");
+        let out = std::env::temp_dir().join(format!("pdlang_afma_{}.o", pid));
+        emit_arm_object(&a, &out).unwrap();
+        let _ = std::fs::remove_file(&out);
+        let ir = a.print_to_string().to_string();
+        assert_eq!(ir.matches("call float @llvm.fma.f32(").count(), n_before);
+        assert!(
+            !ir.contains("pdlang.fmaf.cr"),
+            "ARM must not get the wasm helper"
         );
     }
 
