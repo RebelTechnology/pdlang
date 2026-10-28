@@ -1,6 +1,6 @@
 # PROPOSAL — pdlang Developer-Experience (DevX) test suite
 
-**Status: PROPOSAL (operator review). Not adopted, not scheduled. The judge must not act on this document until the operator
+**Status: PROPOSAL (operator review; open questions answered, see §10). Not adopted, not scheduled. The judge must not act on this document until the operator
 adopts it (a PLAN decision will say so).**
 
 ## 1. Purpose
@@ -219,10 +219,15 @@ Runner + rubric + the A and C scenarios can be built before items 2–3 exist; t
 2. **Suite v1:** multi-file and integration scenarios once abstractions land; held-out set created by the operator.
 3. **Suite v2:** runtime-debugging scenarios once debug info exists; regression gate switched on.
 
-## 10. Open questions for the operator
+## 10. Operator decisions (answered 2026-10-28)
 
-1. Should the DevX judge be a separate role or model from the loop judge (recommended: separate, for independence)?
-2. Who curates the held-out scenarios? (Recommended: the operator, stored outside the repo.)
-3. Should the user-facing CLI and structured diagnostics (§8 items 1–2) be scheduled now as Phase-3 work, or wait until the
-   suite's baseline report exists?
-4. Is OWL firmware (B03) the representative embedded target, or should a generic Cortex-M host be used?
+1. **DevX judge is separate** from the loop judge (its own role or model, with no source access), as recommended.
+2. **The operator (user) curates the held-out scenarios**, stored outside the repo. The loop never authors, reads or tunes
+   against them.
+3. **Do not schedule the clang-style CLI or the structured diagnostics (§8 items 1–2) yet.** They wait until the suite has
+   produced a baseline report on the current pdlang; that baseline then drives the work. (The clang-conventions rule for any
+   CLI work that does happen stays in force.)
+4. **The embedded integration target (B03: OWL firmware vs a generic Cortex-M host) is on hold** until pdlang is a baseline
+   working compiler. B03 is scored N/A until then.
+
+Status after these answers: still a **proposal**. Adoption, i.e. scheduling suite v0, needs a separate operator decision.
