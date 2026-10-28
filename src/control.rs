@@ -1255,6 +1255,10 @@ impl ControlPlan {
                 if senders.contains(&name) {
                     continue;
                 }
+                // A `;` remote part that could not be built may be its sender.
+                if let Err(e) = &aug_res {
+                    return Err(e.clone());
+                }
             }
             if let Some(why) = refused_reason(n) {
                 return Err(cerr(n, why));

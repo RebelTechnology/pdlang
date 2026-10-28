@@ -427,7 +427,7 @@ ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py ar
   local bin="$1" t0 rc; shift
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
-  say "ctlvec-pdlang: harness/control_vectors.py --pdlang (15 hvcc control tests + 15 probes + 3 negatives)"
+  say "ctlvec-pdlang: harness/control_vectors.py --pdlang (15 hvcc control tests + 16 probes + 3 negatives)"
   python3 "$HARNESS/control_vectors.py" --pdlang "$bin" --jobs 4 \
     --scratch "$KIROCREW_SCRATCH/pdlang_ctlvec_pdlang" \
     --probe "$CTLVEC_PROBES/p1_g_floats.pd" --probe "$CTLVEC_PROBES/p2_symbols_dollar.pd" \
@@ -438,6 +438,7 @@ ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py ar
     --probe-fail "$CTLVEC_PROBES40/n2_fanout_reversed.pd" \
     --probe "$CTLVEC_PROBES41/c1_bus_recv_order.pd" --probe "$CTLVEC_PROBES41/c2_remote_after_fanout_dollar_cold.pd" \
     --probe "$CTLVEC_PROBES41/c3_subpatch_depth_xsort.pd" --probe "$CTLVEC_PROBES41/c4_comma_dollar_parts_bus_sym.pd" \
+    --probe "$CTLVEC_PROBES41/c5_leading_semi_empty_remote.pd" \
     --probe "$CTLVEC_JUDGE40/j5_fanout_nested_tfeedback.pd" --probe "$CTLVEC_JUDGE40/j6_list_cold_k_div_trunc.pd" \
     --probe-fail "$CTLVEC_PROBES41/n3_recv_order_reversed.pd" "$@"
   rc=$?
