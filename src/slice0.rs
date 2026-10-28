@@ -48,6 +48,45 @@ const C5: f64 = 0.007833333333333; // tuned minimax-ish x^5 coeff
 #[allow(clippy::approx_constant)]
 const HV_LOP_TWO_PI: f64 = 6.28319;
 
+/// hvcc `noise~` (cycle 21, D45) constants, VERIFIED against hvcc's sources and
+/// its generated C for verbatim `tests/pd/signal/test-noise.pd`:
+/// - `HvControlRandom.c`: `state = (u32)(((u64)state * 279470273UL) % 4294967291UL)`,
+///   `f = ((float)(state >> 9)) * 0.00000011920929f`;
+/// - pd2hv `random.pd` (`random 8.38861e+06`): `* $1` (hvcc emits
+///   `cBinop_k_onMessage(.., HV_BINOP_MULTIPLY, 8388610.0f, ..)`) then `floor`;
+/// - `noise~.pd` signal body: `__var_k~i 16807` and `__var_k~f 4.65661e-10`.
+const HV_RANDOM_MUL: u64 = 279470273;
+const HV_RANDOM_MOD: u64 = 4294967291;
+const HV_RANDOM_SCALE: f32 = 0.000_000_119_209_29;
+const HV_NOISE_RANGE: f32 = 8388610.0;
+const HV_NOISE_LCG_MUL: u64 = 16807;
+const HV_NOISE_OUT_SCALE: f32 = 4.65661e-10;
+
+/// Fold hvcc's `noise~` loadbang control chain into the int32 initial value of
+/// its `var x` state (cycle 21, D45). `seed` is the integer hvcc baked into
+/// `cRandom_init(&cRandom_<id>, <seed>)` (drawn by `HLangRandom.reduce` from
+/// Python's `random` at build time; pdlang receives it, it never re-derives it).
+/// Exact chain (all verified, evidence section 1):
+///   cRandom_init:  state = (seed != 0) ? seed : 1          (int -> hv_uint32_t)
+///   bang (inlet 0): state = (u32)(((u64)state * 279470273) % 4294967291)
+///                   f = (float)(state >> 9) * 0.00000011920929f
+///   `* 8388610.0f` (cBinop MULTIPLY, f32) -> `floor` (cUnop FLOOR, floorf)
+///   msg `$1 1` -> sVari_onMessage: k = (int) msg_getFloat(m,0)   (C truncation)
+/// The `1` in `$1 1` is the var's ramp STEP; it only spreads SIMD lanes
+/// (`_mm_set_epi32(k+3*step, ..)`). The harness compiles hvcc `-DHV_SIMD_NONE`
+/// (`o->v = k`), so it does not affect the scalar render and is not modelled.
+pub fn hv_noise_init_state(seed: i64) -> i32 {
+    // C passes the seed as `int`; a 64-bit value wraps like gcc's conversion.
+    let seed32 = seed as i32;
+    let mut state: u32 = if seed32 != 0 { seed32 as u32 } else { 1 };
+    state = ((state as u64 * HV_RANDOM_MUL) % HV_RANDOM_MOD) as u32;
+    let f = ((state >> 9) as f32) * HV_RANDOM_SCALE;
+    let scaled = (f * HV_NOISE_RANGE).floor();
+    // floor() of a value in [0, 8388610) is an exact small integer; `as` is the
+    // C `(int)` truncation for it.
+    scaled as i32
+}
+
 /// The canonical `test-osc.pd` patch (the authoritative copy lives at
 /// `../owl-hvcc-migration/upstream/hvcc/tests/pd/signal/test-osc.pd`). Embedded
 /// here so the Slice-0 build is self-contained and the parser is exercised on
@@ -439,6 +478,16 @@ enum Signal {
     /// the init-time constant gain `g = (c + 1) * 0.5` read every sample
     /// (`__hv_varread_f` + `__hv_mul_f(z, g)`), i.e. `out = z * g`. Plain fmul.
     HipGain(usize, usize, Box<Signal>),
+    /// A `noise~` SOURCE (cycle 21, D45) — `(noise~ node index, noise slot
+    /// index)`. hvcc's `noise~.pd` body is `var x (int) -> __mul~i (16807) ->
+    /// __cast~if -> __mul~f (4.65661e-10) -> outlet~`, with the `__mul~i` output
+    /// also written back by `vario x`. HV_SIMD_NONE (generated C, evidence sec 1):
+    ///   s = varread(x); s = s * 16807 (int, wraps); out = (float)s * 4.65661e-10f;
+    ///   varwrite(x, s)
+    /// so the FIRST output sample already uses the post-multiply state. One i32
+    /// state slot per noise~, initialised to `hv_noise_init_state(seed)` (the
+    /// folded loadbang `random` chain, in effect from sample 0).
+    Noise(usize, usize),
 }
 
 impl Signal {
@@ -458,6 +507,7 @@ impl Signal {
             Signal::RPole(ni, _, _) => *ni,
             Signal::RZero(ni, _, _) => *ni,
             Signal::HipGain(ni, _, _) => *ni,
+            Signal::Noise(ni, _) => *ni,
         }
     }
 }
@@ -483,6 +533,7 @@ fn resolve_signal(
     dst_inlet: usize,
     oscs_order: &mut Vec<(usize, f64)>,
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
+    noises_order: &mut Vec<usize>,
 ) -> Result<Signal, String> {
     let edge = patch
         .edges
@@ -572,18 +623,18 @@ fn resolve_signal(
         }
         "*~" => {
             // Left (signal) inlet 0 — always a signal; recurse.
-            let left = resolve_signal(patch, src.index, 0, oscs_order, lops_order)?;
+            let left = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order)?;
             // Right operand: scalar creation-arg if present, else a second
             // signal on inlet 1 (the two-signal form).
-            let right = resolve_binop_right(patch, src, "*~", oscs_order, lops_order)?;
+            let right = resolve_binop_right(patch, src, "*~", oscs_order, lops_order, noises_order)?;
             Ok(Signal::Mul(src.index, Box::new(left), right))
         }
         "+~" => {
             // `+~` is the sibling of `*~`: identical two-signal / signal×scalar
             // shape (left inlet 0 is a signal; right is a scalar `+~ <k>` arg or
             // a second signal on inlet 1), lowered to a plain `fadd` in eval_node.
-            let left = resolve_signal(patch, src.index, 0, oscs_order, lops_order)?;
-            let right = resolve_binop_right(patch, src, "+~", oscs_order, lops_order)?;
+            let left = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order)?;
+            let right = resolve_binop_right(patch, src, "+~", oscs_order, lops_order, noises_order)?;
             Ok(Signal::Add(src.index, Box::new(left), right))
         }
         "-~" => {
@@ -592,8 +643,8 @@ fn resolve_signal(
             // signal on inlet 1). Lowered to a plain `fsub` (`left - right`) in
             // eval_node — inlet 0 is the LEFT operand (minuend), the arg/inlet 1
             // the RIGHT (subtrahend); order preserved to match hvcc's bIn0-bIn1.
-            let left = resolve_signal(patch, src.index, 0, oscs_order, lops_order)?;
-            let right = resolve_binop_right(patch, src, "-~", oscs_order, lops_order)?;
+            let left = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order)?;
+            let right = resolve_binop_right(patch, src, "-~", oscs_order, lops_order, noises_order)?;
             Ok(Signal::Sub(src.index, Box::new(left), right))
         }
         "/~" => {
@@ -602,8 +653,8 @@ fn resolve_signal(
             // guard (`right == 0 ? 0 : left/right`) in eval_node — inlet 0 the
             // LEFT operand (dividend), the arg/inlet 1 the RIGHT (divisor); order
             // preserved to match hvcc's bIn0/bIn1.
-            let left = resolve_signal(patch, src.index, 0, oscs_order, lops_order)?;
-            let right = resolve_binop_right(patch, src, "/~", oscs_order, lops_order)?;
+            let left = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order)?;
+            let right = resolve_binop_right(patch, src, "/~", oscs_order, lops_order, noises_order)?;
             Ok(Signal::Div(src.index, Box::new(left), right))
         }
         "max~" => {
@@ -611,15 +662,15 @@ fn resolve_signal(
             // `*~`/`+~` (left inlet 0 a signal; right a scalar `max~ <k>` arg or a
             // second signal on inlet 1), differing ONLY in how it lowers: a call
             // to `llvm.maxnum.f32` (= hvcc's `fmaxf`), emitted in eval_node.
-            let left = resolve_signal(patch, src.index, 0, oscs_order, lops_order)?;
-            let right = resolve_binop_right(patch, src, "max~", oscs_order, lops_order)?;
+            let left = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order)?;
+            let right = resolve_binop_right(patch, src, "max~", oscs_order, lops_order, noises_order)?;
             Ok(Signal::Max(src.index, Box::new(left), right))
         }
         "min~" => {
             // `min~` is the sibling comparison-min/max binop. Same operand shape;
             // lowered to a call to `llvm.minnum.f32` (= hvcc's `fminf`).
-            let left = resolve_signal(patch, src.index, 0, oscs_order, lops_order)?;
-            let right = resolve_binop_right(patch, src, "min~", oscs_order, lops_order)?;
+            let left = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order)?;
+            let right = resolve_binop_right(patch, src, "min~", oscs_order, lops_order, noises_order)?;
             Ok(Signal::Min(src.index, Box::new(left), right))
         }
         "clip~" => {
@@ -665,7 +716,7 @@ fn resolve_signal(
             };
             let lo = bound(0, 0.0, "lower ($1)")?;
             let hi = bound(1, 1.0, "upper ($2)")?;
-            let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order)?;
+            let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order)?;
             // Inner `min~ $2` gets a SYNTHETIC memo key distinct from the clip~
             // node's own index (which the outer `max~ $1` — the clip~ output —
             // keeps), so eval_node's per-node cache holds the two expanded
@@ -712,7 +763,7 @@ fn resolve_signal(
             // The input is resolved ONCE; the tree is cloned into both uses, but
             // evaluation is memoised by the input's node index, so it is LOWERED
             // once per sample — a phasor~ feeding wrap~ advances once.
-            let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order)?;
+            let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order)?;
             let floor = Signal::Floor(wrap_inner_key(src.index), Box::new(input.clone()));
             Ok(Signal::Sub(
                 src.index,
@@ -761,7 +812,7 @@ fn resolve_signal(
                     format!("lop~ (node {}) cutoff arg is not a number", src.index)
                 })? as f32,
             };
-            let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order)?;
+            let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order)?;
             // One f32 state slot per lop~ node, interned in first-encounter order.
             let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
                 Some(i) => i,
@@ -810,7 +861,7 @@ fn resolve_signal(
                     format!("hip~ (node {}) cutoff arg is not a number", src.index)
                 })? as f32,
             };
-            let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order)?;
+            let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order)?;
             // One filter slot (RPole ym + Del1 x1) per hip~, first-encounter order,
             // shared with lop~'s slot table (centralised state allocation, R13).
             let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
@@ -824,8 +875,42 @@ fn resolve_signal(
             let rzero = Signal::RZero(hip_inner_key(src.index, 0), slot, Box::new(rpole));
             Ok(Signal::HipGain(src.index, slot, Box::new(rzero)))
         }
+        "noise~" => {
+            // `noise~` is hvcc's fifth COMPOSITE abstraction (cycle 21, D45) and the
+            // first with an INTEGER state. hvcc's real body (pd2hv/libs/pd/noise~.pd),
+            // VERIFIED incl. hvcc's generated C (C1, evidence section 1):
+            //   control: loadbang -> random 8.38861e+06 -> msg `$1 1` -> var x (int)
+            //            inlet ("set state") -> the same msg
+            //   signal:  var x -> __mul~i (16807) -> __cast~if -> __mul~f
+            //            (4.65661e-10) -> outlet~ ; __mul~i -> vario x (write-back)
+            // Lowered as the hardcoded source `Noise(node, slot)` — NO general
+            // abstraction loader, NO user-facing `random`: the loadbang chain is
+            // folded into an init-time int32 constant from the build's seed.
+            //
+            // The only inlet is the control "set state" inlet — out of scope, so
+            // ANY edge into noise~ is an honest hard error (C6).
+            if let Some(e) = patch.edges.iter().find(|e| e.dst_node == src.index) {
+                return Err(format!(
+                    "noise~ (node {}) inlet {} is connected (from node {}); the \"set state\" \
+                     control inlet is out of the signal-graph scope",
+                    src.index, e.dst_inlet, e.src_node
+                ));
+            }
+            // Creation args are IGNORED, matching hvcc (C1): noise~.pd declares no
+            // `@hv_arg` and uses no `$N`; hvcc was MEASURED to emit the identical
+            // seed + process body for `noise~ 5` / `noise~ 3 7` as for `noise~`
+            // (cycle-21 evidence section 3). So `src.args` is not read.
+            let slot = match noises_order.iter().position(|ni| *ni == src.index) {
+                Some(i) => i,
+                None => {
+                    noises_order.push(src.index);
+                    noises_order.len() - 1
+                }
+            };
+            Ok(Signal::Noise(src.index, slot))
+        }
         other => Err(format!(
-            "node {} inlet {} is driven by `{}`, expected osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~ (osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/dac~ scope)",
+            "node {} inlet {} is driven by `{}`, expected osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~ (osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/dac~ scope)",
             dst_node, dst_inlet, other
         )),
     }
@@ -871,16 +956,18 @@ fn resolve_binop_right(
     class: &str,
     oscs_order: &mut Vec<(usize, f64)>,
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
+    noises_order: &mut Vec<usize>,
 ) -> Result<BinRight, String> {
     match src.args.first().and_then(|a| a.as_num()) {
         Some(scalar) => Ok(BinRight::Scalar(scalar)),
         None => {
-            let sig = resolve_signal(patch, src.index, 1, oscs_order, lops_order).map_err(|e| {
-                format!(
-                    "{} (node {}) has no scalar arg and no signal on inlet 1: {}",
-                    class, src.index, e
-                )
-            })?;
+            let sig = resolve_signal(patch, src.index, 1, oscs_order, lops_order, noises_order)
+                .map_err(|e| {
+                    format!(
+                        "{} (node {}) has no scalar arg and no signal on inlet 1: {}",
+                        class, src.index, e
+                    )
+                })?;
             Ok(BinRight::Signal(Box::new(sig)))
         }
     }
@@ -904,6 +991,7 @@ fn eval_node<'ctx>(
     i32t: inkwell::types::IntType<'ctx>,
     oscs: &[OscInstance<'ctx>],
     lops: &[FilterInstance<'ctx>],
+    noises: &[PointerValue<'ctx>],
     cache: &mut std::collections::HashMap<usize, FloatValue<'ctx>>,
 ) -> FloatValue<'ctx> {
     // One value per node per sample: if this node was already lowered this
@@ -931,14 +1019,18 @@ fn eval_node<'ctx>(
             f32t.const_float(*k as f64)
         }
         Signal::Mul(_, left, right) => {
-            let l = eval_node(left, module, builder, fma_fn, f32t, i32t, oscs, lops, cache);
+            let l = eval_node(
+                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, cache,
+            );
             match right {
                 BinRight::Scalar(s) => {
                     let scalar = f32t.const_float(*s);
                     builder.build_float_mul(l, scalar, "mul").unwrap()
                 }
                 BinRight::Signal(rs) => {
-                    let r = eval_node(rs, module, builder, fma_fn, f32t, i32t, oscs, lops, cache);
+                    let r = eval_node(
+                        rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, cache,
+                    );
                     builder.build_float_mul(l, r, "mul").unwrap()
                 }
             }
@@ -946,14 +1038,18 @@ fn eval_node<'ctx>(
         Signal::Add(_, left, right) => {
             // `+~`: a plain `fadd float` (0 fast-math, C2) — the sibling of the
             // `*~` plain fmul. Two signals, or signal×scalar, exactly like `*~`.
-            let l = eval_node(left, module, builder, fma_fn, f32t, i32t, oscs, lops, cache);
+            let l = eval_node(
+                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, cache,
+            );
             match right {
                 BinRight::Scalar(s) => {
                     let scalar = f32t.const_float(*s);
                     builder.build_float_add(l, scalar, "add").unwrap()
                 }
                 BinRight::Signal(rs) => {
-                    let r = eval_node(rs, module, builder, fma_fn, f32t, i32t, oscs, lops, cache);
+                    let r = eval_node(
+                        rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, cache,
+                    );
                     builder.build_float_add(l, r, "add").unwrap()
                 }
             }
@@ -963,14 +1059,18 @@ fn eval_node<'ctx>(
             // NON-COMMUTATIVE: `l` is the LEFT operand (inlet 0, minuend), the
             // scalar/second-signal the RIGHT (subtrahend). Matches hvcc's
             // `__hv_sub_f` (`bIn0 - bIn1`). No new kernel.
-            let l = eval_node(left, module, builder, fma_fn, f32t, i32t, oscs, lops, cache);
+            let l = eval_node(
+                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, cache,
+            );
             match right {
                 BinRight::Scalar(s) => {
                     let scalar = f32t.const_float(*s);
                     builder.build_float_sub(l, scalar, "sub").unwrap()
                 }
                 BinRight::Signal(rs) => {
-                    let r = eval_node(rs, module, builder, fma_fn, f32t, i32t, oscs, lops, cache);
+                    let r = eval_node(
+                        rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, cache,
+                    );
                     builder.build_float_sub(l, r, "sub").unwrap()
                 }
             }
@@ -984,12 +1084,14 @@ fn eval_node<'ctx>(
             // wherever the divisor sample (an osc~ output) crosses zero. We MATCH
             // hvcc: `is_zero = (right == 0); result = select(is_zero, 0.0, l/right)`
             // (C1 parity — matching hvcc, not inventing a guard it lacks).
-            let l = eval_node(left, module, builder, fma_fn, f32t, i32t, oscs, lops, cache);
+            let l = eval_node(
+                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, cache,
+            );
             let r = match right {
                 BinRight::Scalar(s) => f32t.const_float(*s),
-                BinRight::Signal(rs) => {
-                    eval_node(rs, module, builder, fma_fn, f32t, i32t, oscs, lops, cache)
-                }
+                BinRight::Signal(rs) => eval_node(
+                    rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, cache,
+                ),
             };
             let quotient = builder.build_float_div(l, r, "div").unwrap();
             let zero = f32t.const_float(0.0);
@@ -1011,12 +1113,14 @@ fn eval_node<'ctx>(
             // and mishandles signed zero, diverging from `fmaxf`). C1 = match
             // hvcc. Commutative, but keep `l` = inlet 0, `r` = arg/inlet 1 for
             // provenance. 0 fast-math, no new kernel.
-            let l = eval_node(left, module, builder, fma_fn, f32t, i32t, oscs, lops, cache);
+            let l = eval_node(
+                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, cache,
+            );
             let r = match right {
                 BinRight::Scalar(s) => f32t.const_float(*s),
-                BinRight::Signal(rs) => {
-                    eval_node(rs, module, builder, fma_fn, f32t, i32t, oscs, lops, cache)
-                }
+                BinRight::Signal(rs) => eval_node(
+                    rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, cache,
+                ),
             };
             build_fp_binop_intrinsic(module, builder, f32t, "llvm.maxnum.f32", l, r, "max")
         }
@@ -1025,12 +1129,14 @@ fn eval_node<'ctx>(
             // equivalent of hvcc's `fminf` (`__hv_min_f` → `hv_min_f` → `fminf`,
             // `HV_SIMD_NONE`). NOT an `fcmp olt`+`select`. C1 = match hvcc.
             // Commutative, 0 fast-math, no new kernel.
-            let l = eval_node(left, module, builder, fma_fn, f32t, i32t, oscs, lops, cache);
+            let l = eval_node(
+                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, cache,
+            );
             let r = match right {
                 BinRight::Scalar(s) => f32t.const_float(*s),
-                BinRight::Signal(rs) => {
-                    eval_node(rs, module, builder, fma_fn, f32t, i32t, oscs, lops, cache)
-                }
+                BinRight::Signal(rs) => eval_node(
+                    rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, cache,
+                ),
             };
             build_fp_binop_intrinsic(module, builder, f32t, "llvm.minnum.f32", l, r, "min")
         }
@@ -1040,7 +1146,7 @@ fn eval_node<'ctx>(
             // input is memoised, so when wrap~'s `-~` already lowered it this
             // sample, this is a cache hit (no second phasor~ advance). 0 fast-math.
             let x = eval_node(
-                input, module, builder, fma_fn, f32t, i32t, oscs, lops, cache,
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, cache,
             );
             floor_f32(module, builder, f32t, x)
         }
@@ -1055,7 +1161,7 @@ fn eval_node<'ctx>(
             // sample; the whole node is memoised by the lop~ index, so a fanned
             // lop~ output updates its state once.
             let x = eval_node(
-                input, module, builder, fma_fn, f32t, i32t, oscs, lops, cache,
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, cache,
             );
             let l = &lops[*slot];
             // lop~ folds its `*~ k` here (`k = Some`); hip~'s RPole input is the
@@ -1086,7 +1192,7 @@ fn eval_node<'ctx>(
             // Exactly ONE load and ONE store of the delay slot per sample (the
             // node is memoised). `* 1.0f` omitted: exact identity (see Signal doc).
             let x = eval_node(
-                input, module, builder, fma_fn, f32t, i32t, oscs, lops, cache,
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, cache,
             );
             let x1 = lops[*slot]
                 .x1_ptr
@@ -1098,12 +1204,32 @@ fn eval_node<'ctx>(
         Signal::HipGain(_, slot, input) => {
             // hip~'s output `*~ g`: hvcc `__hv_varread_f(g)` + `__hv_mul_f(z, g)`.
             let z = eval_node(
-                input, module, builder, fma_fn, f32t, i32t, oscs, lops, cache,
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, cache,
             );
             let g = lops[*slot]
                 .g
                 .expect("HipGain slot must be a hip~ slot with a gain");
             builder.build_float_mul(z, g, "hip_out").unwrap()
+        }
+        Signal::Noise(_, slot) => {
+            // hvcc noise~ (HV_SIMD_NONE): `__hv_mul_i` = `bIn0 * bIn1` on `int`
+            // (wrapping two's-complement — a plain LLVM `mul`, no nsw/nuw),
+            // `__hv_cast_if` = `(float) bIn` (`sitofp`, round-to-nearest),
+            // `__hv_mul_f` by the k-rate constant 4.65661e-10f; then `vario`
+            // writes the multiplied state back. ONE load + ONE store per sample
+            // (memoised by node index). No fast-math, no fma (C2).
+            let x = noises[*slot];
+            let s = builder.build_load(x, "noise_s").unwrap().into_int_value();
+            let s2 = builder
+                .build_int_mul(s, i32t.const_int(HV_NOISE_LCG_MUL, false), "noise_s2")
+                .unwrap();
+            builder.build_store(x, s2).unwrap();
+            let f = builder
+                .build_signed_int_to_float(s2, f32t, "noise_f")
+                .unwrap();
+            builder
+                .build_float_mul(f, f32t.const_float(HV_NOISE_OUT_SCALE as f64), "noise_out")
+                .unwrap()
         }
     };
     cache.insert(sig.node_index(), val);
@@ -1128,6 +1254,26 @@ pub fn build_module_from_graph<'ctx>(
     name: &str,
     patch: &Patch,
 ) -> Result<Module<'ctx>, String> {
+    build_module_from_graph_seeded(ctx, name, patch, None)
+}
+
+/// `build_module_from_graph` with the per-build `noise~` seeds (cycle 21, D45).
+///
+/// `noise_seeds[k]` is the integer seed of the k-th `noise~` object of the patch
+/// in FILE order (ascending parsed node index, counting every `noise~` node,
+/// connected or not). hvcc reduces objects in that order and bakes one
+/// `cRandom_init(.., <seed>)` per noise~ into its C; the harness prints them
+/// (`--print-hvcc-seeds`, cRandom_init order) and the CLI takes them as
+/// `--noise-seed s1[,s2..]`. A patch with a reachable noise~ and NO seeds is an
+/// honest HARD ERROR (C6): hvcc has no canonical seed — it draws a fresh one per
+/// build — so there is no default pdlang could truthfully claim to match. A seed
+/// count different from the patch's noise~ count is likewise a hard error.
+pub fn build_module_from_graph_seeded<'ctx>(
+    ctx: &'ctx Context,
+    name: &str,
+    patch: &Patch,
+    noise_seeds: Option<&[i64]>,
+) -> Result<Module<'ctx>, String> {
     // Resolve the two dac~ inlets to signal trees, interning oscillators in
     // first-encounter order (L inlet first, then R) so phase-slot allocation
     // order matches the hand-built osc~/dac~ builder for test-osc.pd.
@@ -1140,8 +1286,65 @@ pub fn build_module_from_graph<'ctx>(
 
     let mut oscs_order: Vec<(usize, f64)> = Vec::new();
     let mut lops_order: Vec<(usize, f32, FilterKind)> = Vec::new();
-    let sig_l = resolve_signal(patch, dac_index, 0, &mut oscs_order, &mut lops_order)?;
-    let sig_r = resolve_signal(patch, dac_index, 1, &mut oscs_order, &mut lops_order)?;
+    let mut noises_order: Vec<usize> = Vec::new();
+    let sig_l = resolve_signal(
+        patch,
+        dac_index,
+        0,
+        &mut oscs_order,
+        &mut lops_order,
+        &mut noises_order,
+    )?;
+    let sig_r = resolve_signal(
+        patch,
+        dac_index,
+        1,
+        &mut oscs_order,
+        &mut lops_order,
+        &mut noises_order,
+    )?;
+
+    // Per-noise~ init state from its seed (file-order rank among ALL noise~).
+    let mut all_noise: Vec<usize> = patch
+        .nodes
+        .iter()
+        .filter(|n| n.name == "noise~")
+        .map(|n| n.index)
+        .collect();
+    all_noise.sort_unstable();
+    // Supplied seeds must match the patch's noise~ count even when no noise~
+    // is reachable (a stray seed list is a caller mistake, not silently dropped).
+    if let Some(seeds) = noise_seeds {
+        if seeds.len() != all_noise.len() {
+            return Err(format!(
+                "patch has {} noise~ object(s) but {} noise seed(s) were supplied",
+                all_noise.len(),
+                seeds.len()
+            ));
+        }
+    }
+    let noise_inits: Vec<i32> = if noises_order.is_empty() {
+        Vec::new()
+    } else {
+        let seeds = noise_seeds.ok_or_else(|| {
+            format!(
+                "patch has {} noise~ object(s) but no seed was supplied: hvcc draws a fresh \
+                 `random` seed per build, so pdlang needs the build's seed(s) explicitly \
+                 (--noise-seed s1[,s2..], file order; read them from hvcc's generated C)",
+                all_noise.len()
+            )
+        })?;
+        noises_order
+            .iter()
+            .map(|ni| {
+                let rank = all_noise
+                    .iter()
+                    .position(|a| a == ni)
+                    .expect("noise~ node listed");
+                hv_noise_init_state(seeds[rank])
+            })
+            .collect()
+    };
 
     let module = ctx.create_module(name);
     let builder = ctx.create_builder();
@@ -1372,6 +1575,24 @@ pub fn build_module_from_graph<'ctx>(
             .collect()
     };
 
+    // --- noise~ state (cycle 21, D45): one i32 slot per noise~, allocated here
+    // with the other state slots (PLAN R13: centralised), initialised to the
+    // folded loadbang `random` value. Emitted ONLY when the patch has a noise~, so
+    // every noise-free module is byte-identical to before.
+    let noises: Vec<PointerValue> = noise_inits
+        .iter()
+        .enumerate()
+        .map(|(i, init)| {
+            let p = builder
+                .build_alloca(i32t, &format!("noise{}_x", i))
+                .unwrap();
+            builder
+                .build_store(p, i32t.const_int(*init as u32 as u64, false))
+                .unwrap();
+            p
+        })
+        .collect();
+
     let bs64 = builder.build_int_z_extend(bs, i64t, "bs64").unwrap();
     let nblk64 = builder.build_int_z_extend(nblk, i64t, "nblk64").unwrap();
     let two_bs = builder
@@ -1427,14 +1648,14 @@ pub fn build_module_from_graph<'ctx>(
     let mut cache: std::collections::HashMap<usize, FloatValue> = std::collections::HashMap::new();
     // L sample: evaluate the signal feeding dac~ inlet 0, store at idx_l.
     let sample_l = eval_node(
-        &sig_l, &module, &builder, fma_fn, f32t, i32t, &oscs, &lops, &mut cache,
+        &sig_l, &module, &builder, fma_fn, f32t, i32t, &oscs, &lops, &noises, &mut cache,
     );
     let idx_l = builder.build_int_add(block_base, i_cur, "idx_l").unwrap();
     store_at(&builder, f32t, out, idx_l, sample_l);
     // R sample: evaluate the signal feeding dac~ inlet 1 (reusing any node
     // already lowered for L this sample), store at idx_r.
     let sample_r = eval_node(
-        &sig_r, &module, &builder, fma_fn, f32t, i32t, &oscs, &lops, &mut cache,
+        &sig_r, &module, &builder, fma_fn, f32t, i32t, &oscs, &lops, &noises, &mut cache,
     );
     let idx_r0 = builder.build_int_add(block_base, bs64, "idx_r0").unwrap();
     let idx_r = builder.build_int_add(idx_r0, i_cur, "idx_r").unwrap();
@@ -4361,6 +4582,241 @@ mod tests {
         ] {
             let ir = build_from_text(&ctx, "l", pd).print_to_string().to_string();
             assert!(!ir.contains("hip") && !ir.contains("_x1"), "{}", ir);
+        }
+    }
+
+    // ---------------------------------------------------------------- noise~ ---
+    // Cycle 21 (D45): hvcc's `noise~` composite with an explicit per-build seed.
+
+    /// hvcc's VERBATIM `tests/pd/signal/test-noise.pd` (noise~ -> both dac~ inlets).
+    const TEST_NOISE_PD: &str = "#N canvas 470 362 192 94 10;\n\
+        #X obj 23 22 noise~;\n\
+        #X obj 23 49 dac~;\n\
+        #X connect 0 0 1 0;\n\
+        #X connect 0 0 1 1;\n";
+
+    /// Two noise~, dac~ FIRST in the file, the file-second noise~ (node 3) on L
+    /// and the file-first noise~ (node 1, via `*~ 0.25`) on R: the graph walk
+    /// meets node 3 first, so slot order != file order. Seeds must follow FILE
+    /// order (hvcc's reduce order), not walk order.
+    const TEST_NOISE2_ASYM_PD: &str = "#N canvas 0 0 400 300 10;\n\
+        #X obj 20 80 dac~;\n\
+        #X obj 20 20 noise~;\n\
+        #X obj 20 50 *~ 0.25;\n\
+        #X obj 120 20 noise~;\n\
+        #X connect 1 0 2 0;\n\
+        #X connect 2 0 0 1;\n\
+        #X connect 3 0 0 0;\n";
+
+    /// Seed -> folded init, produced by compiling hvcc's chain VERBATIM in C
+    /// (HvControlRandom.c arithmetic, `* 8388610.0f`, `floorf`, `(int)`) with
+    /// gcc -O2 (cycle-21 evidence section 2, `hv_init_ref.c`). Independent of the
+    /// Rust implementation under test.
+    const HVCC_C_INIT_TABLE: [(i64, i32); 10] = [
+        (-1570393612, 6762049),
+        (0, 545840),
+        (1, 545840),
+        (-1, 2183361),
+        (2147483647, 5013065),
+        (-2147483647, 6104746),
+        (2029437491, 4314938),
+        (1479280588, 8083215),
+        (-756632512, 594376),
+        (42, 6148080),
+    ];
+
+    /// A second, straight-line Rust transcription of hvcc's chain (reference).
+    fn hvcc_noise_init_ref(seed: i64) -> i32 {
+        let s = seed as i32;
+        let st0: u32 = if s != 0 { s as u32 } else { 1 };
+        let st1 = ((st0 as u64 * 279470273u64) % 4294967291u64) as u32;
+        let f = ((st1 >> 9) as f32) * 0.000_000_119_209_29f32;
+        (f * 8388610.0f32).floor() as i32
+    }
+
+    /// hvcc noise~ per-sample recurrence (HV_SIMD_NONE): `x *= 16807` (wrapping
+    /// int), output `(float)x * 4.65661e-10f`, post-multiply state.
+    fn hvcc_noise_ref(seed: i64, n: usize) -> Vec<f32> {
+        let mut x = hvcc_noise_init_ref(seed);
+        (0..n)
+            .map(|_| {
+                x = x.wrapping_mul(16807);
+                (x as f32) * 4.65661e-10f32
+            })
+            .collect()
+    }
+
+    fn noise_module<'c>(ctx: &'c Context, pd: &str, seeds: &[i64]) -> Module<'c> {
+        let patch = pdparse::parse_patch(pd).expect("parses");
+        build_module_from_graph_seeded(ctx, "noise", &patch, Some(seeds)).expect("lowers")
+    }
+
+    /// The folded loadbang seed constant equals hvcc's C arithmetic for every
+    /// tabulated seed, incl. seed 0 (-> state 1, same as seed 1), a negative seed
+    /// and both int32 extremes; and equals the Rust reference transcription.
+    #[test]
+    fn noise_init_matches_hvcc_c_reference() {
+        for (seed, want) in HVCC_C_INIT_TABLE {
+            assert_eq!(hv_noise_init_state(seed), want, "seed {}", seed);
+            assert_eq!(hvcc_noise_init_ref(seed), want, "ref seed {}", seed);
+        }
+        assert_eq!(hv_noise_init_state(0), hv_noise_init_state(1));
+        // a 64-bit seed wraps like C's int conversion (2^31 -> INT_MIN)
+        assert_eq!(
+            hv_noise_init_state(2147483648),
+            hv_noise_init_state(-2147483648)
+        );
+    }
+
+    /// The emitted noise~ is exactly: one i32 slot (alloca + init store of the
+    /// folded constant), ONE load and ONE store per sample, a WRAPPING `mul`
+    /// (no nsw/nuw), `sitofp`, and an `fmul` by 4.65661e-10f.
+    #[test]
+    fn noise_emits_one_i32_slot_wrapping_mul_sitofp_fmul() {
+        let ctx = Context::create();
+        let ir = noise_module(&ctx, TEST_NOISE_PD, &[-1570393612])
+            .print_to_string()
+            .to_string();
+        assert!(ir.contains("%noise0_x = alloca i32"), "{}", ir);
+        assert!(ir.contains("store i32 6762049, i32* %noise0_x"), "{}", ir);
+        assert_eq!(ir.matches("load i32, i32* %noise0_x").count(), 1, "{}", ir);
+        assert_eq!(ir.matches("i32* %noise0_x, align").count(), 3, "{}", ir); // init st, ld, st
+        assert!(ir.contains("%noise_s2 = mul i32 %noise_s, 16807"), "{}", ir);
+        assert!(!ir.contains("mul nsw") && !ir.contains("mul nuw"), "{}", ir);
+        assert!(
+            ir.contains("%noise_f = sitofp i32 %noise_s2 to float"),
+            "{}",
+            ir
+        );
+        let k = format!("0x{:016X}", (4.65661e-10f32 as f64).to_bits());
+        assert!(
+            ir.contains(&format!("%noise_out = fmul float %noise_f, {}", k)),
+            "{} / {}",
+            k,
+            ir
+        );
+        assert!(!ir.contains("noise1_x"), "one slot only: {}", ir);
+    }
+
+    /// JIT output is BIT-EXACT vs the Rust i32/f32 reference of hvcc's recurrence
+    /// across 3 blocks (state persists across blocks), on L and R (fan-out: one
+    /// state update per sample), for several seeds incl. 0 and a negative one.
+    #[test]
+    fn noise_jit_bit_exact_vs_hvcc_recurrence() {
+        let ctx = Context::create();
+        for seed in [-1570393612i64, 0, 2029437491, -1] {
+            let m = noise_module(&ctx, TEST_NOISE_PD, &[seed]);
+            let out = jit_render_blocks(&m, 64, 3);
+            let (l, r) = split_lr(&out, 64);
+            let want = hvcc_noise_ref(seed, 3 * 64);
+            assert_eq!(
+                l.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                want.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                "L seed {}",
+                seed
+            );
+            assert_eq!(l, r, "R must equal L (one noise~, fanned) seed {}", seed);
+            assert!(l.iter().any(|v| *v != 0.0) && l.iter().all(|v| v.abs() <= 1.0));
+        }
+    }
+
+    /// Two noise~ get two distinct slots, and seeds are bound in FILE order even
+    /// when the graph walk meets them in the other order.
+    #[test]
+    fn two_noises_get_two_slots_seeded_in_file_order() {
+        let ctx = Context::create();
+        let (s_first, s_second) = (527858760i64, 1038467211i64);
+        let m = noise_module(&ctx, TEST_NOISE2_ASYM_PD, &[s_first, s_second]);
+        let ir = m.print_to_string().to_string();
+        assert!(ir.contains("%noise0_x = alloca i32") && ir.contains("%noise1_x = alloca i32"));
+        assert_eq!(ir.matches("load i32, i32* %noise0_x").count(), 1);
+        assert_eq!(ir.matches("load i32, i32* %noise1_x").count(), 1);
+        let out = jit_render_blocks(&m, 32, 2);
+        let (l, r) = split_lr(&out, 32);
+        // L = file-second noise~ (node 3); R = file-first noise~ (node 1) * 0.25
+        assert_eq!(l, hvcc_noise_ref(s_second, 64));
+        let r_want: Vec<f32> = hvcc_noise_ref(s_first, 64)
+            .iter()
+            .map(|v| v * 0.25f32)
+            .collect();
+        assert_eq!(r, r_want);
+        // swapping the seeds changes the render (the binding is live)
+        let m2 = noise_module(&ctx, TEST_NOISE2_ASYM_PD, &[s_second, s_first]);
+        assert_ne!(jit_render_blocks(&m2, 32, 2), out);
+    }
+
+    /// Missing seed / wrong seed count are honest hard errors; noise-free patches
+    /// still build unseeded (byte-identical path), but reject a stray seed list.
+    #[test]
+    fn noise_missing_or_mismatched_seed_is_error() {
+        let ctx = Context::create();
+        let patch = pdparse::parse_patch(TEST_NOISE_PD).unwrap();
+        let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
+        assert!(err.contains("noise~") && err.contains("no seed"), "{}", err);
+        let err = build_module_from_graph_seeded(&ctx, "m", &patch, Some(&[1, 2])).unwrap_err();
+        assert!(
+            err.contains("1 noise~") && err.contains("2 noise seed"),
+            "{}",
+            err
+        );
+        let p2 = pdparse::parse_patch(TEST_NOISE2_ASYM_PD).unwrap();
+        assert!(build_module_from_graph_seeded(&ctx, "m", &p2, Some(&[1])).is_err());
+        let osc = pdparse::parse_patch(TEST_OSC_PD).unwrap();
+        assert!(build_module_from_graph(&ctx, "m", &osc).is_ok());
+        assert!(build_module_from_graph_seeded(&ctx, "m", &osc, Some(&[1])).is_err());
+    }
+
+    /// Any edge into noise~ ("set state") is a hard error; creation args are
+    /// ignored exactly as hvcc does (identical IR to a bare `noise~`).
+    #[test]
+    fn noise_inlet_edge_is_error_and_args_ignored() {
+        let ctx = Context::create();
+        let edge = "#N canvas 0 0 300 200 10;\n\
+            #X obj 20 20 noise~;\n\
+            #X obj 20 80 dac~;\n\
+            #X obj 120 20 sig~ 3;\n\
+            #X connect 2 0 0 0;\n\
+            #X connect 0 0 1 0;\n\
+            #X connect 0 0 1 1;\n";
+        let p = pdparse::parse_patch(edge).unwrap();
+        let err = build_module_from_graph_seeded(&ctx, "m", &p, Some(&[5])).unwrap_err();
+        assert!(err.contains("noise~") && err.contains("inlet 0"), "{}", err);
+        let bare = noise_module(&ctx, TEST_NOISE_PD, &[9])
+            .print_to_string()
+            .to_string();
+        for args in ["5", "3 7"] {
+            let pd = TEST_NOISE_PD.replace("noise~;", &format!("noise~ {};", args));
+            let ir = noise_module(&ctx, &pd, &[9]).print_to_string().to_string();
+            assert_eq!(ir, bare, "args {}", args);
+        }
+    }
+
+    /// C2: no fast-math in any noise~ module; and the noise~ change leaves every
+    /// noise-free anchor free of noise code (lop~/hip~/test-osc unchanged shape).
+    #[test]
+    fn noise_has_no_fast_math_and_anchors_untouched() {
+        let ctx = Context::create();
+        for (pd, seeds) in [
+            (TEST_NOISE_PD, vec![1i64]),
+            (TEST_NOISE2_ASYM_PD, vec![2, 3]),
+        ] {
+            let ir = noise_module(&ctx, pd, &seeds).print_to_string().to_string();
+            for flag in [
+                "fast", "reassoc", "contract", "afn", "nnan", "ninf", "nsz", "arcp",
+            ] {
+                assert!(!ir.contains(flag), "C2: `{}` in {}", flag, ir);
+            }
+            assert!(!ir.contains("call float @llvm.fma"), "{}", ir);
+        }
+        for pd in [
+            TEST_OSC_PD,
+            TEST_LOP_OSC_PD,
+            TEST_LOP_STEP_PD,
+            TEST_HIP_OSC_PD,
+            TEST_HIP_STEP_PD,
+        ] {
+            let ir = build_from_text(&ctx, "a", pd).print_to_string().to_string();
+            assert!(!ir.contains("noise"), "{}", ir);
         }
     }
 }
