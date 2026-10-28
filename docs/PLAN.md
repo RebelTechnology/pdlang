@@ -4,35 +4,35 @@
 > change** as we learn. Revised by the judge each cycle. Version it in the
 > heading.
 
-**Plan version:** 29 (judge, post-cycle-27)
-**Current phase:** **Phase 3 — breadth OPEN; SignalMath binops complete; SignalMath unary `abs~`/`exp~`/`q8_sqrt~` DONE; composites `clip~`/`wrap~`/`lop~`/`hip~`/`bp~`/`cos~`, sources `phasor~`/`noise~`, signal routing `s~`/`r~`, internal stateful primitives `RPole`, fused `RZero`/one-sample delay, the noise~ int32 LCG, the 2-pole `Biquad` and the one-sample signal var DONE; persistent-state ABI (ctx) DONE (additive); signal-inlet FAN-IN (implicit sum, hvcc order) DONE; thumbv7em hard-float AAPCS-VFP + FPv4-SP-D16 objects DONE (emit + link; no run, D16); hvcc `fma_replacement` mirrored (`llvm.fma.f32`) DONE; wasm32 correctly-rounded fma (pdlang-emitted, R20) DONE.**
+**Plan version:** 30 (judge, post-cycle-28)
+**Current phase:** **Phase 3 — breadth OPEN; SignalMath binops complete; SignalMath unary `abs~`/`exp~`/`q8_sqrt~` DONE; composites `clip~`/`wrap~`/`lop~`/`hip~`/`bp~`/`cos~`, sources `phasor~`/`noise~`, signal routing `s~`/`r~`, internal stateful primitives `RPole`, fused `RZero`/one-sample delay, the noise~ int32 LCG, the 2-pole `Biquad` and the one-sample signal var DONE; persistent-state ABI (ctx) DONE (additive); signal-inlet FAN-IN (implicit sum, hvcc order) DONE; thumbv7em hard-float AAPCS-VFP + FPv4-SP-D16 objects DONE (emit + link; no run, D16); hvcc `fma_replacement` mirrored (`llvm.fma.f32`) DONE; wasm32 correctly-rounded fma (pdlang-emitted, R20) DONE; `sqrt~` (masked) + user `rpole~`/`rzero~`/`rzero_rev~` (per-sample coefficient) DONE (cycle 28). Breadth PAUSED for cycles 29–30: toolchain modernisation (D55/B6) + the emcc wasm oracle (D54) come first.**
 The native Pd patch parser (`src/src/pdparse.rs`, cycle 8/9) drives ONE graph-walking lowering pass
 (`slice0::build_graph_module`, cycle 11/21/24/25/26/27) with TWO state ABIs: the whole-render `pdlang_render` (the oracle path) and the host-owned
 `pdlang_ctx_size` / `pdlang_init(ctx, sr)` / `pdlang_process(ctx, out, n)` (`render-emit-ctx[-wasm|-arm]`, `docs/STATE-ABI.md`).
-**Cycle 27 (judge-reproduced, merged master `4b94230`):** (w1) `abs~` / `exp~` / `q8_sqrt~` lower via `Signal::Unary` to `llvm.fabs.f32` /
-`llvm.exp.f32` (target libm `expf`) / `llvm.sqrt.f32`, and `cos~` is a hardcoded composite (`cos_expansion`) of hvcc's `libs/pd/cos~.pd` body
-(wrap~ → −0.5 → abs → −0.25 → ×6.28319 → odd polynomial, 2 inner fmas exactly where hvcc's generated C has `__hv_fma_f`); inlet ≠ 0 = hard error.
-(w2) a wasm32-ONLY module pass (`src/src/wasmfma.rs`, gated in `lib.rs::emit_object_for_triple`) replaces every `llvm.fma.f32` with a private IR
-`@pdlang.fmaf.cr` (exact f64 product, TwoSum, round-to-odd, one fptrunc) — no libc call; native + ARM bytes untouched. Judge: `ci/run.sh full`
-EXIT 0 (129 tests); 6 fresh unop/cos~ patches: native render+ctx **inf dB** on all, wasm inf except the two exp~ patches (176.37 / 180.06 dB —
-R21), pdlang fma count == hvcc 6/6, two inlet-1 hard errors; own fma triple sweep 10,010,648 triples: pdlang helper **0 value mismatches** vs
-glibc (wasm -O2 and -O0), stock wasi `fmaf` 18,706 (1 ulp); 47 anchors × {mul, ctx, mul-arm, ctx-arm} + patch-less native/arm 190/190
-byte-identical vs `b94e7ad`, 94/94 wasm emits = base + fma replacement only; ARM 8/8 objects 0 `.f64`/d16+, `vfma` == IR fma, `vabs`/`vsqrt`,
-`expf` relocs, hard-float link OK.
-**22 signal objects cluster (native inf; wasm ≥ 90 dB, exp~ 170–180 dB); 7 hvcc VERBATIM `tests/pd/signal` patches pass** (test-osc, test-wrap,
-test-noise, test-lop, test-hip, test-bp, test-send_receive).
-**Next: cycle 28 (K=1, D53)** — **w1-sqrt-rfilt**: `sqrt~` (hvcc `libs/pd/sqrt~.pd`: `__sqrt~f` masked by `__and~f` with `__gt~f` of the
-input vs `sig~ 0`) and the raw one-pole/zero filters `rpole~` / `rzero~` / `rzero_rev~` as user objects (two signal inlets: input + per-sample
-coefficient; `__rpole~f` / `__rzero~f` / `__rzero_rev~f` — pdlang already has internal `RPole`/`RZero` for lop~/hip~ but only with a constant
-coefficient), each from the generated C. K=1 because every task lives in `src/src/slice0.rs`. R21/R22/R23 + the stale native `.o` ref are
-PARKED in `docs/BACKLOG.md` (B1–B4) per the operator's 2026-10-28 backlog rule.
-Phase 2 stays CHARACTERIZED (D28); IR opt + LLVM-15 bump remain Phase 4 (now also carries R22, the wasm fma-helper call cost); `expr` family Phase 5 (D26).
-Open risks **R13** (MITIGATED), **R14** (CI gates only test-osc.pd parity — operator proposal pending), **R15** (target-libm transcendentals
-— now per-sample via exp~), **R19** (scratch per-`KIROCREW_SCRATCH`; mitigated by isolation), **R21** (NEW: wasi `expf` not CR; exp~ wasm 170–180 dB
-vs the native-hvcc oracle), **R22** (NEW: wasm fma helper perf), **R23** (NEW: in-loop alloca stack growth in `pdlang_render`) — R21/R22/R23 parked as BACKLOG B1–B3.
-**R20 CLOSED** (cycle 27). **OPERATOR QUESTION (D52, non-blocking):** C1 says the oracle is per-target, but the harness's wasm leg compares to
-hvcc built NATIVELY (glibc); see D52. APPROVALS queue EMPTY.
-**Last updated:** 2026-10-28 (cycle 27 judge ruling, Plan v29)
+**Cycle 28 (judge-reproduced, merged master `66b7146`):** `sqrt~` lowers as hvcc's masked composite (`x > 0 ? sqrtf(x) : +0.0` — on
+HV_SIMD_NONE `__hv_gt_f` yields 1.0f/0.0f and `__hv_and_f` is a float select, HvMath.h:619/706-709); `rpole~` (`y = x − (a·−1)·ym`),
+`rzero~` (`x − del1(x)·a`) and `rzero_rev~` (`del1(x) − x·a`) are user objects with a per-sample signal coefficient and one own f32 state cell,
+render + ctx; creation args ignored and unconnected coefficients handled exactly as hvcc's generated C. Judge: `ci/run.sh full` EXIT 0 (133 tests)
+on integration AND on the reconciled tree; 5 fresh patches × 4 candidates **inf dB 20/20**, fma == hvcc 5/5, ctx partition invariance 5/5, a
+3-way mutant scores −inf…1.13 dB, 4 hard errors; 47 anchors × 6 + patch-less **285/285 byte-identical** vs `4b94230`; ARM 10/10 hard-float link.
+**26 signal objects cluster (native inf; wasm ≥ 90 dB vs the native-hvcc oracle, exp~ 170–180 dB); 7 hvcc VERBATIM `tests/pd/signal` patches pass.**
+**Next: cycle 29 (K=2, D56)** — operator priorities D55 (BACKLOG B6, High) and D54 (emcc wasm oracle) before more breadth:
+**w1-toolchain** = B6 part 1: a pinned, reproducible build container (recent Debian/Ubuntu base) carrying a recent LLVM + matching `inkwell`,
+recent wasi-sdk / wasmtime / ARM GNU; `ci/run.sh` runs inside it; pdlang ported to the new LLVM/inkwell API (no LLVM-11 shims); every native
+parity row re-proven (47 anchors render + ctx vs hvcc) and the IR refs re-baselined deliberately. **w2-emcc-oracle** = D54: a new, separate
+`harness/emcc_oracle.py` that builds hvcc's C with emcc (pinned `owlprogram:develop` image) and measures pdlang-wasm against it, side by side with
+the native-hvcc number. **Cycle 30** (planned): B6 part 2 — remove `src/src/wasmfma.rs` if the new wasi-libc `fmaf` measures CR (B5), switch the CI
+wasm leg to the emcc oracle, and re-prove EVERY wasm row once, on the new toolchain, against the emcc oracle (the sequencing D55 asks for).
+Phase 2 stays CHARACTERIZED; D28's "LLVM bump deferred to Phase 4" is SUPERSEDED by D55; IR opt / fast-math remain Phase 4 but now ride on the
+new LLVM; `expr` family Phase 5 (D26).
+Open risks **R13** (MITIGATED), **R14** (CI gates only test-osc.pd), **R15** (target-libm transcendentals), **R19** (scratch isolation), **R21**
+(wasi expf; re-evaluate vs emcc, B1), **R22** (wasm fma helper cost; goes with B5), **R23** (render-loop alloca, B3), **R24** (NEW: toolchain
+migration risk — see Open risks). APPROVALS queue EMPTY. Operator request (non-blocking): the loop prompt's ARM PATH entry
+`~/.local/arm-toolchain/bin` does not exist (the gcc is under `…/xpack-arm-none-eabi-gcc-10.3.1-2.3/bin`) — fix in `loop_dispatch.py` on `session`,
+or let w1's container make it moot.
+**Last updated:** 2026-10-28 (cycle 28 judge ruling, Plan v30)
+
+*(Cycle-27 header summary is in PROGRESS.md "Cycle 27 - JUDGE ruling"; superseded here.)*
 
 > **Decision D40 (judge, cycle 15):** with the elementary SignalMath binop family complete
 > (`*~`/`+~`/`-~`/`/~`/`max~`/`min~`), the natural next step in hvcc dependency order is the **`clip~`
@@ -1049,6 +1049,25 @@ Ship the runtime as **bitcode**, LTO it with the patch. Gate everything on an
 
 ## Current focus (what the next cycle's tasks serve)
 
+**Toolchain + oracle — cycle 29 (D56), K=2 parallel: w1-toolchain (B6 part 1) ‖ w2-emcc-oracle (D54).**
+- **w1-toolchain (G2/G3/G5; operator High priority B6).** Root cause of the old pins is the AL2 host's glibc 2.26, so the route is a pinned build
+  container (Dockerfile under `ci/`, base image pinned by digest) with a recent LLVM release, the `inkwell` version + feature flag that matches it,
+  a recent wasi-sdk, wasmtime and ARM GNU toolchain, and gcc + Python ≥ 3.10 for the hvcc oracle. `ci/run.sh` runs inside it. pdlang is ported
+  to the new inkwell API directly (opaque pointers etc.), no LLVM-11 compatibility layer. Every native parity row is RE-PROVEN (C6), not carried:
+  all 47 anchors render + ctx vs hvcc inf dB in the container; refs re-baselined with the reason recorded; ARM 47 × 2 hard-float link. The wasm
+  gate leg must stay green (test-osc), but the full wasm re-proof waits for cycle 30. `src/src/wasmfma.rs` stays this cycle (B5 = cycle 30).
+- **w2-emcc-oracle (G1 wasm leg / C1 per-target; D54).** New file `harness/emcc_oracle.py`: hvcc's generated C + the existing render driver built
+  with emcc 6.0.13 from `owlprogram:develop` (pin the image digest), `-O2 -sSTANDALONE_WASM`, run under wasmtime, N builds, `snr_cluster` vs a
+  pdlang wasm candidate with the same `--candidate` contract and geometry. Measured on test-osc, the 7 verbatim patches, an exp~ patch (B1) and a
+  cos~ (fma) patch, with the native-hvcc number beside each so the switch is auditable. No edit to `harness.py` / `ci/run.sh` (CI switch = cycle 30).
+
+**Do NOT this cycle:** new Pd objects (breadth resumes cycle 31), BACKLOG B1/B3/B4/B7 work, removing `wasmfma.rs`, IR opt / fast-math levers,
+switching CI's wasm oracle.
+
+---
+
+*(Cycle-28 focus below — DONE + ACCEPTED: sqrt~ + rpole~/rzero~/rzero_rev~.)*
+
 **Phase 3 — cycle 28 (D53), K=1: `sqrt~` + raw filters `rpole~` / `rzero~` / `rzero_rev~`.**
 - **`sqrt~` (G1 breadth).** hvcc's `libs/pd/sqrt~.pd` is NOT `q8_sqrt~`: `__sqrt~f(x)` combined by `__and~f` with a `__gt~f(x, sig~ 0)` mask
   (so x ≤ 0 → 0, not NaN). Its `@hv_obj __gt~f` sub-canvas carries a vanilla fallback body (`min~`/`clip~`/`*~ 1e+37`/`+~ 1e-37`); what hvcc
@@ -1602,6 +1621,11 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
 - **R23** *(OPEN, cycle 27 — G1/G2 robustness, pre-existing)* **`pdlang_render` has an `alloca` inside its per-block loop** (`b.body`), in the
   patch-less render AND the graph-walk render (judge IR scan: test-bp, k4_cos, patch-less); `pdlang_process` (ctx) allocates only in `entry`.
   Stack grows 16 B/block; w2 measured a wasm trap at 5000 blocks. CI (100 blocks) unaffected. Parked: BACKLOG B3 (D53).
+- **R24** *(OPEN, cycle 28 — G1/G2/G5, toolchain migration, D55)* **Moving LLVM 11 → a recent LLVM changes every emitted byte.** Opaque pointers,
+  new pass defaults and new backends (x86 / wasm / thumbv7em) can change instruction selection, FP contraction defaults or libcall choice, so
+  "byte-identical vs the previous master" stops being available as an anchor check for one cycle. Mitigation: re-prove parity vs hvcc on every
+  anchor (the oracle does not change on native), check 0 fast-math flags and fma count == hvcc again, and re-baseline refs once, deliberately.
+  The hvcc oracle's own C compiler changes too (container gcc vs host gcc 7.3.1) — its intra-cluster SNR must stay inf.
 
 ## Decisions log (append-only; judge maintains)
 
@@ -2371,3 +2395,12 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   the old pins. Schedule it in the next cycle the judge authors (it may be split over consecutive cycles). Its definition of
   done is in BACKLOG B6. Relationship to D54 (emcc wasm oracle): the two can share the container and should be sequenced so
   wasm parity is only re-proven once.
+- D56 (cycle 28, judge): **`sqrt~` + user `rpole~`/`rzero~`/`rzero_rev~` ACCEPTED (merged master `66b7146`); cycle 29 = K=2: w1-toolchain ‖ w2-emcc-oracle.**
+  PART 0 fast-forwarded master to the operator's `session` (D54/D55 commits `9d9d518`..`f7d0b4b`); master had therefore diverged from
+  `cycle28/integration`, so the judge reconciled (merge master → integration `791dde0`, `ci/run.sh full` EXIT 0 on the reconciled tree) before the
+  ACCEPT merge. The worker's re-pointing of `lop_out_of_scope_is_error` / `hip_out_of_scope_is_error` to `cpole~`/`czero~` is ACCEPTED (the old
+  assertion became false by design). Its support for unconnected coefficients (verified from generated C, measured inf dB by the judge on j5) is
+  ACCEPTED. Cycle 29 follows the operator's High-priority rule: B6 must start now, and D54 asks to be scheduled now; B6's suggested split is
+  adopted with one change: the container carries ALL recent tools from the start (a new LLVM's objects may not link with wasi-sdk-12's LLD 11),
+  while removing the fmaf helper (B5), switching CI to the emcc oracle and re-proving every wasm row are cycle 30, so wasm parity is re-proven
+  once (D55). K=2 is safe because w2 only adds new files under `harness/` and uses the current master binary for its candidates. R24 NEW.
