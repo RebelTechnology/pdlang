@@ -122,7 +122,7 @@ for the judge: it never changes a row's status, the bar, or any exit code (sweep
 (`InexactReport`: a row with 0 counts is not listed, a passing row with dN=5 is, a failing
 row is not double-reported). Corpus rows added in cycle 37: w1-dacargs' cycle-36 probes
 `dacargs-cycle36/d1–d5, s1–s7, mono_m1, mono_m2, f1` (d2 + 44100/37/300, s2 + 48000/1/3000,
-mono_m2 + 96000/64/500) and judge `judge-probes-cycle36/r1–r6` (r6 + 44100/37/300) → 166
+mono_m2 + 96000/64/500) and judge `judge-probes-cycle36/r1–r6` (r6 + 44100/37/300) → 165
 rows; `sweep-err` + the 15 cycle-36 refusals (`dacargs-cycle36/herr/e01–e12`,
 `judge-probes-cycle36/herr/re1–re3`) → 46 rows; `sweep-neg` + a swapped `dac~` map (d2
 `dac~ 2 1 → 1 2`), a perturbed osc~ message (s2 `1234.5 → 1234.6`; variants in
