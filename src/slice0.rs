@@ -14639,16 +14639,128 @@ mod tests {
         }
     }
 
-    /// ftom~ / powtodb~ / rmstodb~ need hvcc's `__log2~f` (not lowered): hard
-    /// error; a mtof~ creation arg or a second inlet edge too.
+    /// Cycle 41 (B33): hvcc's `__log2~f` = `1.442695040888963f * logf(x)` is ONE
+    /// `nobuiltin` call to the external libm `logf` (not `llvm.log*`, not
+    /// `log2f`) then ONE `fmul` by the binary32 0x3FB8AA3B; no fast-math flag.
+    /// ftom~ has 0 fma, powtodb~ / rmstodb~ 1 each (hvcc's fused `*~ k -> +~ 100`).
+    #[test]
+    fn log2_family_ir_shape() {
+        assert_eq!(1.442695040888963f32.to_bits(), 0x3FB8_AA3B);
+        for (obj, nfma) in [("ftom~", 0), ("powtodb~", 1), ("rmstodb~", 1)] {
+            let pd = format!(
+                "#N canvas 0 0 1 1 10;\n#X obj 0 0 osc~ 3;\n#X obj 0 0 {obj};\n#X obj 0 0 dac~;\n\
+                 #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n"
+            );
+            let ctx = Context::create();
+            let m = build_from_text(&ctx, "l2", &pd);
+            assert!(m.verify().is_ok(), "{:?}", m.verify().err());
+            let ir = m.print_to_string().to_string();
+            assert!(ir.contains("declare float @logf(float)"), "{}", ir);
+            assert_eq!(ir.matches("= call float @logf(float ").count(), 1, "{}", ir);
+            let call = ir
+                .lines()
+                .find(|l| l.contains("= call float @logf("))
+                .unwrap();
+            let attr = call.rsplit(' ').next().unwrap();
+            assert!(attr.starts_with('#'), "{}", call);
+            assert!(
+                ir.contains(&format!("attributes {attr} = {{ nobuiltin }}")),
+                "{}",
+                ir
+            );
+            let lv = call.split('=').next().unwrap().trim();
+            assert!(
+                ir.contains(&format!("= fmul float f0x3FB8AA3B, {lv}\n")),
+                "{}",
+                ir
+            );
+            assert!(!ir.contains("@llvm.log"), "{}", ir);
+            assert!(!ir.contains("log2f"), "{}", ir);
+            assert_eq!(
+                ir.matches("call float @llvm.fma.f32(").count(),
+                nfma + 2, // osc~'s own two fmas
+                "{}",
+                ir
+            );
+            assert!(
+                !ir.lines().any(|l| l.contains(" fmul ")
+                    && (l.contains(" fast ") || l.contains(" afn ") || l.contains(" contract "))),
+                "{}",
+                ir
+            );
+        }
+    }
+
+    /// ftom~ / powtodb~ / rmstodb~ JIT values are bit-exact vs the same f32 op
+    /// chain in Rust over libm `logf` (`f32::ln`, black-boxed so rustc cannot
+    /// fold it), incl. inputs <= 0 (ftom~ -inf; powtodb~ / rmstodb~ 0) and +inf.
+    #[allow(clippy::excessive_precision)]
+    #[test]
+    fn log2_family_jit_bit_exact() {
+        let log2 = |v: f32| 1.442695040888963f32 * std::hint::black_box(v).ln();
+        for obj in ["ftom~", "powtodb~", "rmstodb~"] {
+            for x in [440.0f32, 1.0, 0.03125, 1e-3, 0.0, -2.5, 1e-40, 3e38] {
+                let pd = format!(
+                    "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ {x:e};\n#X obj 0 0 {obj};\n\
+                     #X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n"
+                );
+                let m0 = x.max(0.0);
+                let want = match obj {
+                    "ftom~" => log2(m0 * 0.122312205855086f32) * 12.0f32,
+                    "powtodb~" => log2(m0).mul_add(3.010299956639812f32, 100.0).max(0.0),
+                    _ => log2(m0).mul_add(6.020599913279624f32, 100.0).max(0.0),
+                };
+                let ctx = Context::create();
+                let m = build_from_text(&ctx, "l2j", &pd);
+                assert!(m.verify().is_ok(), "{:?}", m.verify().err());
+                let (l, _) = split_lr(&jit_render(&m, 8), 8);
+                assert!(
+                    l.iter().all(|v| v.to_bits() == want.to_bits()),
+                    "{} x={} {:?} want {}",
+                    obj,
+                    x,
+                    l,
+                    want
+                );
+            }
+        }
+    }
+
+    /// Cycle 41: the ftom~ / powtodb~ / rmstodb~ shapes pdlang still refuses
+    /// (`log2_family_checks`: a creation arg, an inlet-1 edge, no inlet-0
+    /// signal); a mtof~ creation arg or a second inlet edge too.
     #[test]
     fn mtof_family_out_of_scope_is_error() {
+        let h = "#N canvas 0 0 1 1 10;\n";
         for obj in ["ftom~", "powtodb~", "rmstodb~"] {
             let e = lower_err(&format!(
-                "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ 440;\n#X obj 0 0 {obj};\n#X obj 0 0 dac~;\n\
+                "{h}#X obj 0 0 sig~ 440;\n#X obj 0 0 {obj} 3;\n#X obj 0 0 dac~;\n\
                  #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n"
             ));
-            assert!(e.contains("needs hvcc's `__log2~f` primitive"), "{}", e);
+            assert!(
+                e.contains(&format!(
+                    "{obj} (node 1) has 1 creation argument(s): hvcc's libs/pd/{obj}.pd reads no"
+                )),
+                "{}",
+                e
+            );
+            let e = lower_err(&format!(
+                "{h}#X obj 0 0 sig~ 440;\n#X obj 0 0 {obj};\n#X obj 0 0 dac~;\n\
+                 #X connect 0 0 1 0;\n#X connect 0 0 1 1;\n#X connect 1 0 2 0;\n"
+            ));
+            assert!(
+                e.contains(&format!("{obj} (node 1) inlet 1 is connected (from node 0): hvcc's")),
+                "{}",
+                e
+            );
+            let e = lower_err(&format!(
+                "{h}#X obj 0 0 {obj};\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n"
+            ));
+            assert!(
+                e.contains(&format!("{obj} (node 0) has no signal into inlet 0")),
+                "{}",
+                e
+            );
         }
         let e = lower_err(
             "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ 60;\n#X obj 0 0 mtof~ 3;\n#X obj 0 0 dac~;\n\
