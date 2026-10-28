@@ -834,7 +834,7 @@ impl ControlPlan {
                 "sig~" => {
                     let k = match n.args.as_slice() {
                         [] => 0.0,
-                        [Arg::Num(v)] => *v as f32,
+                        [Arg::Num(v)] => c_float_literal(*v),
                         _ => {
                             return Err(cerr(
                                 n,
