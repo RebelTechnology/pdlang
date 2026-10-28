@@ -4,21 +4,19 @@
 > change** as we learn. Revised by the judge each cycle. Version it in the
 > heading.
 
-**Plan version:** 20 (judge, post-cycle-18)
-**Current phase:** **Phase 3 — breadth OPEN; SignalMath binops complete; composites `clip~` + `wrap~` and the `phasor~` source DONE.**
+**Plan version:** 21 (judge, post-cycle-19)
+**Current phase:** **Phase 3 — breadth OPEN; SignalMath binops complete; composites `clip~`/`wrap~`/`lop~`, the `phasor~` source, and the FIRST stateful kernel (internal `RPole`) DONE.**
 The native Pd patch parser (`src/src/pdparse.rs`, cycle 8/9) drives ONE graph-walking lowering pass
-(`slice0::build_module_from_graph`, cycle 11). Cycles 10–17 grew `*~`/`+~`/`-~`/`/~`/`sig~`/`max~`/`min~`/`clip~`/`phasor~`.
-**Cycle 18 added `wrap~`** as the second hardcoded composite, `x − floor(x)` via an INTERNAL `Signal::Floor` →
-`llvm.floor.f32` (= hvcc `floorf`), input memoised. hvcc's own `tests/pd/signal/test-wrap.pd` now clusters VERBATIM —
-the second hvcc signal test file passing end to end (after test-osc.pd; test-clip.pd covered by the cycle-16 patch).
-Judge reproduced on eight FRESH patches + the verbatim file: all inf dB native+wasm; discrimination 8.14 dB; 61/61 tests;
-merged master `004655d`. **12 signal objects cluster.**
-**Next: cycle 19 adds `lop~ <f>` (D43)** — the FIRST stateful/recursive kernel (hvcc `lop~.pd` = `*~ k → __rpole~f(k−1)`,
-`k = clip(f·6.28319/sr, 0, 1)`, `__hv_rpole_f`: `y = x − b·y₋₁`, `ym` init 0). Constant-arg only; driven by osc~/phasor~/sig~
-(noise~ is its own later cycle, so hvcc's test-lop.pd is NOT yet verbatim-runnable).
+(`slice0::build_module_from_graph`, cycle 11). Cycles 10–18 grew `*~`/`+~`/`-~`/`/~`/`sig~`/`max~`/`min~`/`clip~`/`phasor~`/`wrap~`.
+**Cycle 19 added `lop~ <f>`** as the third hardcoded composite over an INTERNAL stateful `Signal::RPole` (hvcc `__rpole~f`):
+`y = x·k − (k−1)·ym`, one f32 state slot per lop~ (zero-init), `k = fmaxf(fminf(fc·((sr≠0)?6.28319f/sr:0),1),0)` once at init
+from the runtime sr in hvcc's f32 order. Judge reproduced on eleven FRESH patches + hvcc verbatim test-osc.pd/test-wrap.pd: all inf dB
+native+wasm; discrimination lop~ 441 vs 440 = 55.76 dB; 69/69 tests; merged master `859f8af`. **13 signal objects cluster.**
+**Next: cycle 20 adds `hip~ <f>` (D44)** — reuses RPole and adds pdlang's second stateful primitive, an internal one-sample delay
+(hvcc `__del1~f`, inside `rzero~`), plus a k-rate output gain. Constant-arg only; hvcc's test-hip.pd needs `noise~` (later cycle).
 Phase 2 stays CHARACTERIZED (D28); IR opt + LLVM-15 bump remain Phase 4; `expr` family Phase 5 (D26).
-APPROVALS queue EMPTY.
-**Last updated:** 2026-10-28 (cycle 18 judge ruling, Plan v20)
+New risk **R13** (state lives in function-local allocas of the whole-render ABI). APPROVALS queue EMPTY.
+**Last updated:** 2026-10-28 (cycle 19 judge ruling, Plan v21)
 
 > **Decision D40 (judge, cycle 15):** with the elementary SignalMath binop family complete
 > (`*~`/`+~`/`-~`/`/~`/`max~`/`min~`), the natural next step in hvcc dependency order is the **`clip~`
@@ -1035,6 +1033,26 @@ Ship the runtime as **bitcode**, LTO it with the patch. Gate everything on an
 
 ## Current focus (what the next cycle's tasks serve)
 
+**Phase 3 breadth — cycle 20: `hip~ <f>` (D44), the second filter; reuses RPole + a new internal one-sample delay.**
+hvcc's `hip~` is an abstraction (`pd2hv/libs/pd/hip~.pd`, judge-read 2026-10-28; `#X text` lines count as objects):
+`@hv_arg $1 fc float 0`; control `loadbang → t a a` (right fires first → `samplerate~` → `/` right inlet; left → `f $1`)
+→ `max 1` → `* 6.28319` → `/ sr` → msg `1 $1` → `-` (= `1 − w`) → `clip 0 1` = c → `t a a` (right first → `+ 1` → `* 0.5` = gain
+g → `*~` right; left → `* -1` → `sig~` → `__rpole~f` inlet 1, i.e. b = −c). Signal: `inlet~ → __rpole~f → rzero~ (right =
+sig~ 1) → *~ g → outlet~`. `rzero~.pd` = `x − (__del1~f(x) · a)` with a = 1. So `y = x + c·y₋₁` (RPole, b = −c);
+`z = y − y_prev` (Del1, zero-init); `out = z·g`, `g = (c+1)·0.5`. Note the coefficient ORDER differs from lop~
+(`(max(fc,1)·6.28319)/sr`, not `fc·(6.28319/sr)`) — the worker MUST confirm from hvcc's generated C. Lower as a hardcoded
+composite; reuse `Signal::RPole` with b = −c (no gain fold: the RPole input is the raw x); add an internal `Signal::Del1`/
+rzero with its own zero-init f32 slot. Prove with constant-arg osc~/phasor~/sig~ patches (a DC `sig~ 1 → hip~ 100` step
+decays to 0 — tests both inits), cascades, lop~→hip~ (band-pass by composition), no-arg `hip~` (fc 0 → max 1). K=1.
+
+**Do NOT this cycle:** `noise~` (RNG-seed determinism study — its own cycle), user-facing `rzero~`/`rpole~`/`bp~`/`biquad~`/
+`vcf~`, a general abstraction loader, real control-rate objects, `expr` (D26), IR opt / fast-math / LLVM bump (D28), libpd
+(D27), the R13 state-ABI refactor (plan it, do not do it inside a breadth cycle), edits to `ci/run.sh`/`harness/*.sh`.
+
+---
+
+*(Cycle-19 focus below — DONE + ACCEPTED: `lop~` composite over the internal stateful RPole.)*
+
 **Phase 3 breadth — cycle 19: `lop~ <f>` (D43), the first STATEFUL (recursive, per-sample feedback) kernel.**
 hvcc's `lop~` is an abstraction (`pd2hv/libs/pd/lop~.pd`, judge-read 2026-10-28): `@hv_arg $1 fc float 22050`;
 control chain `loadbang → f $1 → hz2rad (fc · (6.28319 / samplerate~)) → clip 0 1 → t a a`; signal chain
@@ -1297,6 +1315,16 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   backend `Aggressive` only (c); the IR-mid-end fork (a `opt -O2` shell-out vs b LLVM
   ≥15 bump) is escalated to the operator as APPROVALS A4. This is the central open
   risk to G4 now (supersedes R1 as the live blocker).
+
+- **R13** *(OPEN, cycle 19 — architecture, not a parity defect)* **Signal state lives in function-local
+  allocas of the whole-render ABI.** `pdlang_render(out, sr, bs, nblk)` renders ALL blocks in one call; osc~/phasor~
+  phases and (cycle 19) every lop~ `ym` slot are `alloca`s zero-initialised in the entry block, so state persists across
+  blocks only WITHIN one call. The harness/oracle are unaffected (one call per render) and parity is real. But a real
+  host (OWL, a DAW/wasm audio worklet) calls a process function PER BLOCK, which needs state in a persistent,
+  host-owned context struct (`init(ctx, sr)` + `process(ctx, in, out, n)`), with the k-rate init constants (lop~ k/b,
+  phasor~ inc) computed once in `init`. Every new stateful object (hip~ Del1, biquad~, delays) adds to the refactor.
+  *Mitigation:* schedule a dedicated ABI cycle before the OWL RUN step of G2 and before tables/delays; keep the
+  per-object state allocation centralised (one allocator in `build_module_from_graph`) so the move is mechanical.
 
 ## Decisions log (append-only; judge maintains)
 
@@ -1889,4 +1917,21 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   FILTER tier of the dependency order (signal math → filters → tables/delays → control → MIDI). Rationale for lop~ before
   `noise~`/`phasor~`-signal: it is a self-contained new lowering KIND (per-sample feedback state) with no control-runtime or
   RNG-determinism dependency; hvcc's verbatim test-lop.pd needs `noise~` and is deferred until noise~ lands. K=1.
-
+- D44 (cycle 19, judge): **`lop~ <f>` ACCEPTED; cycle 20 = `hip~ <f>`.** Judge independently re-read hvcc `lop~.pd`
+  (`@hv_arg $1 fc float 22050`, msg `6.28319 $1` → `/`, `clip 0 1`, `- 1` → `sig~` → `__rpole~f` inlet 1),
+  `HvSignalRPole.h` HV_SIMD_NONE (`*bOut = bIn0 - bIn1 * o->ym; o->ym = *bOut;`) and `HvSignalRPole.c` (`ym = 0.0f`):
+  TASKS facts and the worker's account (MIN-then-MAX clip, guarded divide, `fc·w` order, loadbang at t=0 → k in effect
+  from sample 0) match; no C1 divergence (D41 lesson held a third time). `ci/run.sh full` (env -i) EXIT 0 on integration
+  `111813e` and on master post-merge `859f8af`: 69/69, native+wasm inf dB; test-osc.pd native+wasm IR byte-identical to the
+  committed references. Eleven FRESH judge patches — `phasor~ 137→lop~ 333`, `lop~ 777.7` (non-integer fc),
+  `lop~ 0`/`lop~ -50` (k clips to 0; silent on both sides — degenerate, recorded as vacuous not as evidence), `lop~ 100000`,
+  3-stage cascade `3000→700→150`, `lop~ 800→*~ 4→clip~`, `phasor~ 90 *~ 3→lop~ 60→wrap~`, `osc~ 100 +~ sig~ 0.5→lop~ 50`,
+  parallel `lop~ 200 (L)/lop~ 2000 (R)` off one osc~, lop~ fanned into `*~ 0.5` and `+~` — all inf dB native+wasm, hvcc
+  self-consistent; discrimination `lop~ 441` vs `lop~ 440` = 55.76 dB; inlet-1 edge and `lop~ abc` hard errors reproduced;
+  0 fast-math in every judge .ll. Process note: rustfmt + clippy are now INSTALLED on the host, so `ci/run.sh quick` runs
+  `cargo fmt --check` and `clippy -D warnings` for real (previously `[skip]`) — the gate got stricter; the worker kept
+  hvcc's literal `6.28319` (not TAU) with a scoped `allow(clippy::approx_constant)`, correct for parity. New risk R13
+  (state in whole-render allocas). Merged master `859f8af`. **Cycle 20:** `hip~ <f>` — reuses RPole (b = −c) and adds an
+  internal zero-init one-sample delay (`__del1~f` inside `rzero~`) and a k-rate gain `(c+1)·0.5`; its coefficient order
+  differs from lop~ and must be confirmed from hvcc's generated C. Chosen over `noise~` because noise~'s seed comes from a
+  control `random` at loadbang (per-build seed → oracle/harness determinism work), whereas hip~ is self-contained. K=1.

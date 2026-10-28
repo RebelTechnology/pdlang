@@ -11,7 +11,12 @@
 > `core/hv2ir/HLang*.py` set; "feature parity" (G1) = pdlang passes hvcc's
 > `tests/pd/**` vectors for these objects under the SNR-cluster oracle.
 >
-> Last updated: **cycle 18 (judge wake — ACCEPT; `wrap~` added as the SECOND composite object, `x − floor(x)` via an internal `llvm.floor.f32`; hvcc's own `tests/pd/signal/test-wrap.pd` now clusters END TO END).**
+> Last updated: **cycle 19 (judge wake — ACCEPT; `lop~ <f>` added as the THIRD composite object and pdlang's FIRST stateful/feedback kernel, an internal one-pole `RPole` = hvcc `__rpole~f`).**
+> Judge re-read hvcc `pd2hv/libs/pd/lop~.pd` (`@hv_arg $1 fc float 22050`, msg `6.28319 $1` → `/`, `clip 0 1`, `- 1` → `sig~` → `__rpole~f` inlet 1),
+> `HvSignalRPole.h` NONE `*bOut = bIn0 - bIn1 * o->ym; o->ym = *bOut;`, `HvSignalRPole.c` `ym = 0.0f`. Re-ran `ci/run.sh full` (env -i) on integration 111813e AND on master 859f8af post-merge: EXIT 0, 69/69,
+> native+wasm inf dB; test-osc.pd native+wasm IR byte-identical. Eleven FRESH judge patches + hvcc verbatim test-osc.pd/test-wrap.pd cluster inf dB native+wasm; discrimination `lop~ 441` vs `lop~ 440` = 55.76 dB.
+>
+> Previously (cycle 18): **cycle 18 (judge wake — ACCEPT; `wrap~` added as the SECOND composite object, `x − floor(x)` via an internal `llvm.floor.f32`; hvcc's own `tests/pd/signal/test-wrap.pd` now clusters END TO END).**
 > Judge re-read hvcc `pd2hv/libs/pd/wrap~.pd` (`inlet~ → pd @hv_obj __floor~f → -~:1`, input also on `-~:0`), `heavy.ir.json` `__floor~f`,
 > `SignalMath.py` → `__hv_floor_f`, `HvMath.h` HV_SIMD_NONE `hv_floor_f(bIn)`, `HvUtils.h` `floorf`. Eight FRESH judge patches + hvcc's verbatim
 > test-wrap.pd cluster inf dB native+wasm; discrimination `*~ 7.2` vs `*~ 7.3` = 8.14 dB; test-osc.pd native+wasm IR byte-identical; 0 fast-math; 61/61 tests.
@@ -223,7 +228,8 @@ compliant for G3 — it is a slice proof, not language coverage.
 | `line~` | signal ramp generator | none | none | SignalLine — control→signal; needed early for envelopes. |
 | `noise~` | white noise | none | none | SignalNam; RNG determinism matters for the oracle (pin seed). |
 | `sig~` | constant → signal | parsed (osc~/binop-adjacent via general graph-walk; constant SOURCE) | native inf, wasm inf | **Cycle 14: added as a NON-binop constant SOURCE node** in the unified `build_module_from_graph` pass — the FIRST non-oscillator, non-binop signal object. `Signal::Sig(node, k)`: emits its creation-arg constant as a plain `ConstantFP` (`store float <k>`) every sample/channel, NO signal inlet, NO phase accumulator, NO kernel call, NO arithmetic, 0 fast-math (C2). No-arg default = 0.0, matching hvcc's `SignalVar`/`__var_k~f` (k=0 → `__hv_zero_f` all zeros) — judge-reproduced by reading the hvcc source AND the no-arg cluster. Judge-reproduced on patches I emitted myself: `sig~ 0.25 → dac~` (pure constant store, no `%phase`/no `call llvm.fma`) and `osc~ 440 * sig~ 0.5 → dac~` (ONE phase slot — sig~ is stateless; `%mul = fmul float %s2, 0.5` where 0.5 is the sig~ source resolved on the `*~`'s inlet 1, the `*~` carrying no arg) each cluster with hvcc's render of the SAME patch at inf dB native+wasm; perturbed `sig~ 0.6` vs hvcc `sig~ 0.5` → 13.98 dB sub-threshold (oracle discriminates). Proves the graph-walk generalises to a leaf constant source that composes as a binop operand. |
-| `lop~` `hip~` | 1-pole lo/hi-pass | none | none | Pd `libs/` abstractions over `rpole~`-style cores. |
+| `lop~` | 1-pole low-pass (abstraction) | parsed (osc~/phasor~/sig~/+~→lop~→… via general graph-walk; 0/1 numeric creation arg) | native inf, wasm inf | **Cycle 19: the THIRD composite object and the FIRST stateful (per-sample feedback) kernel.** Hardcoded expansion (no general loader) of hvcc's real `lop~.pd` over an INTERNAL (non-user-facing) `Signal::RPole`: `y = x·k − b·ym; ym = y`, `b = k−1`, one f32 state slot per lop~ (zero-init), one load + one store per sample, plain fmul/fmul/fsub (no fma, 0 fast-math). `k = fmaxf(fminf(fc·((sr≠0)?6.28319f/sr:0),1),0)` computed ONCE at init from the RUNTIME sample rate in hvcc's f32 order (loadbang chain folded into the init constant). Default fc=22050 (k=1 → passthrough). Judge-reproduced on FRESH patches: `phasor~ 137→lop~ 333`, non-integer `lop~ 777.7`, `lop~ 0` and `lop~ -50` (k clips to 0 → silence on BOTH sides; degenerate/vacuous SNR, recorded as such), `lop~ 100000` (k=1), 3-stage cascade `lop~ 3000→700→150`, `lop~ 800→*~ 4→clip~ -0.5 0.5`, `phasor~ 90 *~ 3→lop~ 60→wrap~`, `osc~ 100 +~ sig~ 0.5→lop~ 50`, parallel `osc~ 600→lop~ 200 (L) / lop~ 2000 (R)`, lop~ output fanned into `*~ 0.5` and `+~` — all inf dB native+wasm; discrimination 441 vs 440 Hz = 55.76 dB. Edge into inlet 1 (runtime cutoff) and non-numeric arg are honest hard errors (judge-reproduced). Unknown: sr ≠ 48000, rare decimal→f64→f32 double rounding of fc. hvcc's `test-lop.pd` needs `noise~` — not yet verbatim-testable. |
+| `hip~` | 1-pole high-pass | none | none | hvcc `libs/pd/hip~.pd` (judge-read cycle 19): `__rpole~f` (coeff −c, c = clip(1 − max(fc,1)·6.28319/sr, 0, 1)) → `rzero~` (= `x − del1(x)·1`, `__del1~f`) → `*~ (c+1)·0.5`; default fc 0. Reuses the cycle-19 internal RPole. Cycle 20 target. |
 | `rpole~` `cpole~` | raw 1-pole (real/complex) | none | none | SignalRPole/CPole — **feedback recurrence**, serial (G4: no SIMD win). |
 | `biquad~` | 2-pole/2-zero filter | none | none | SignalBiquad — feedback; the filter workhorse. |
 | `samphold~` | sample & hold | none | none | SignalSamphold. |
@@ -263,9 +269,9 @@ compliant for G3 — it is a slice proof, not language coverage.
 | Metric | Count | Of surface |
 |---|---|---|
 | Signal objects parsed (`full`) | 0 | ~22 |
-| Signal objects parsed for a proven hvcc patch subset (cycle 8/10/12/13/14/15/16/17/18) | 12 (`osc~`, `dac~`, `*~`, `+~`, `-~`, `/~`, `sig~`, `max~`, `min~`, `clip~`, `phasor~`, `wrap~`) | — |
-| Signal objects hand-built & audio-verified ≥1 target | 12 (`osc~`, `*~`, `+~`, `-~`, `/~`, `sig~`, `max~`, `min~`, `clip~`, `phasor~`, `wrap~`, `dac~`) | — |
-| Signal objects audio-verified on ALL target(s) online (native+wasm) | 12 (`osc~`, `dac~`, `*~`, `+~`, `-~`, `/~`, `sig~`, `max~`, `min~`, `clip~`, `phasor~`, `wrap~`) | — |
+| Signal objects parsed for a proven hvcc patch subset (cycle 8/10/12/13/14/15/16/17/18/19) | 13 (`osc~`, `dac~`, `*~`, `+~`, `-~`, `/~`, `sig~`, `max~`, `min~`, `clip~`, `phasor~`, `wrap~`, `lop~`) | — |
+| Signal objects hand-built & audio-verified ≥1 target | 13 (`osc~`, `*~`, `+~`, `-~`, `/~`, `sig~`, `max~`, `min~`, `clip~`, `phasor~`, `wrap~`, `lop~`, `dac~`) | — |
+| Signal objects audio-verified on ALL target(s) online (native+wasm) | 13 (`osc~`, `dac~`, `*~`, `+~`, `-~`, `/~`, `sig~`, `max~`, `min~`, `clip~`, `phasor~`, `wrap~`, `lop~`) | — |
 | Control objects parsed (`full`) | 0 | ~25 |
 | Objects fully compliant (parser `full` + audio pass all targets) | **0** | — |
 
