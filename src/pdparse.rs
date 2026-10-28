@@ -247,17 +247,35 @@ fn strip_width(seg: &str) -> &str {
     seg
 }
 
+/// Cycle 41: split a patch's text into records at every `;` that is NOT escaped
+/// (`\;`). hvcc's `PdParser.get_pd_line` ends a record at a line ending in `;` but
+/// not `\;`, so a message box `hi hello \; param 1;` is ONE record whose body
+/// carries the `\;` token (`PdMessageObject` splits it into local / remote parts).
+/// A text without `\;` splits exactly as `text.split(';')` did before.
+fn split_records(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let b = text.as_bytes();
+    let mut start = 0;
+    for (i, &c) in b.iter().enumerate() {
+        if c == b';' && !(i > 0 && b[i - 1] == b'\\') {
+            out.push(&text[start..i]);
+            start = i + 1;
+        }
+    }
+    out.push(&text[start..]);
+    out
+}
+
 pub fn parse_patch(text: &str) -> Result<Patch, ParseError> {
     let mut patch = Patch::default();
     let mut node_index: usize = 0;
     let mut saw_canvas = false;
 
-    // Records are ';'-terminated. Split on ';', trim each segment; a segment
-    // that is empty after trimming (e.g. the tail after the final ';') is not a
-    // record. NB (scope): this slice does not implement escaped-';' handling —
-    // a msg box can embed one, but msg is a topology-only placeholder here and
-    // its body is not parsed, so a stray split only adds an ignored tail.
-    for (seg_no, raw) in text.split(';').enumerate() {
+    // Records are ';'-terminated. Split on every unescaped ';' (cycle 41: an
+    // escaped `\;` inside a message box stays in its record, as hvcc's
+    // `get_pd_line`), trim each segment; a segment that is empty after trimming
+    // (e.g. the tail after the final ';') is not a record.
+    for (seg_no, raw) in split_records(text).into_iter().enumerate() {
         let seg = strip_width(raw.trim());
         if seg.is_empty() {
             continue;
