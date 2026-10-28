@@ -2357,5 +2357,11 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   - Consequences to re-evaluate when the new oracle lands: R20's correctly-rounded fma helper (keep if emcc's `fmaf` is also CR — measure; if
     hvcc-on-emcc differs, parity is against hvcc-on-emcc), BACKLOG B1/R21 (`expf` — likely resolves or reframes against emcc's libm), and every
     existing wasm `inf dB` row in COMPLIANCE-MATRIX must be re-proven against the new oracle before it is claimed again (C6).
+  - Operator measurement (2026-10-28, `harness/evidence/operator-emcc-fmaf/`): 2,000,002 near-halfway triples (+ the two rust-lang/libm#263
+    known-bad triples) vs glibc `fmaf`: **emcc 6.0.13 `fmaf` 0 mismatches** (node and `-sSTANDALONE_WASM` under wasmtime v13); **wasi-sdk-12
+    `fmaf` 7,705 mismatches** incl. both #263 triples. The bug is musl's pre-1.2.3 `fmaf` (FE_TOWARDZERO recompute, a no-op on wasm); wasi-libc
+    took musl 1.2.3 in May 2022 (commit 5d8a140), after wasi-sdk-12. Known + fixed upstream — nothing to file. Hence under the emcc oracle the
+    pdlang CR helper still agrees bit-for-bit (both are correctly rounded); it is kept for correctness, and B2 (its call cost) could later be
+    removed by linking a fixed libc `fmaf` (newer wasi-sdk or emcc's) instead.
   - Priority: this is an **oracle-correctness** change, not backlog — schedule it in the next cycle the judge authors (it may run alongside
     breadth only if file ownership is disjoint).
