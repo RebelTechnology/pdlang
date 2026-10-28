@@ -101,6 +101,52 @@ RUN curl -sSfL -o arm.tar.gz \
  && mkdir /opt/arm-gnu && tar xzf arm.tar.gz -C /opt/arm-gnu --strip-components=1 \
  && rm arm.tar.gz
 
+# ---- emscripten / emcc 6.0.13 (the D54 wasm oracle compiler; cycle 30, B6 p2) --
+# Pinned exactly like owlprogram:develop's /opt/emsdk (emsdk commit 3565996, which
+# maps 6.0.13 -> emscripten-releases eb13275), but WITHOUT `emsdk install` doing
+# unchecked downloads: the emsdk checkout (GitHub archive of that commit), the
+# release binaries (wasm-binaries.tar.xz: clang/lld/binaryen + emscripten + its
+# PREBUILT sysroot cache) and node 24.19.0 are each fetched here and sha256-checked.
+# The node digest equals nodejs.org's SHASUMS256.txt; the emsdk + release digests
+# are the ones measured on first download (2026-10-28) -- the release tarball's
+# clang-24, emcc.py and cache libc.a are byte-identical to owlprogram:develop's.
+# Layout + .emscripten config are emsdk's own (`emsdk activate` writes the same),
+# incl. emsdk's rewrite of emscripten-version.txt to "6.0.13" (the tarball ships
+# "6.0.13-git"; emsdk.py install overwrites it for release builds).
+# The cache is made writable by any uid (emcc takes a lock file in it even when it
+# builds nothing), so the gate's host-uid container user can run emcc directly.
+ARG EMSDK_COMMIT=35659964bc2762fffec0d257997fb61475f765b7
+ARG EMSDK_SHA256=e3ef5e4a46753aecc700ec72f81abda6d0601a262c5afe2669323ce2721a22b8
+ARG EMSCRIPTEN_VER=6.0.13
+ARG EMSCRIPTEN_RELEASE=eb132757325583b787fe9414b09afea9442b72ad
+ARG EMSCRIPTEN_SHA256=cda6801012ff3319a539111826ed02a9abd7eff135c2ef261c8941caf5a3763e
+ARG EMSDK_NODE_VER=24.19.0
+ARG EMSDK_NODE_SHA256=14b342e71204f811bde6153be8e04b62aef63c236fef92b55f9c83154b409647
+RUN curl -sSfL -o emsdk.tar.gz \
+      https://github.com/emscripten-core/emsdk/archive/${EMSDK_COMMIT}.tar.gz \
+ && echo "${EMSDK_SHA256}  emsdk.tar.gz" | sha256sum -c - \
+ && mkdir /opt/emsdk && tar xzf emsdk.tar.gz -C /opt/emsdk --strip-components=1 \
+ && grep -q "\"${EMSCRIPTEN_VER}\": \"${EMSCRIPTEN_RELEASE}\"" /opt/emsdk/emscripten-releases-tags.json \
+ && curl -sSfL -o em.tar.xz \
+      https://storage.googleapis.com/webassembly/emscripten-releases-builds/linux/${EMSCRIPTEN_RELEASE}/wasm-binaries.tar.xz \
+ && echo "${EMSCRIPTEN_SHA256}  em.tar.xz" | sha256sum -c - \
+ && mkdir /opt/emsdk/upstream && tar xJf em.tar.xz -C /opt/emsdk/upstream --strip-components=1 \
+ && curl -sSfL -o node.tar.xz \
+      https://storage.googleapis.com/webassembly/emscripten-releases-builds/deps/node-v${EMSDK_NODE_VER}-linux-x64.tar.xz \
+ && echo "${EMSDK_NODE_SHA256}  node.tar.xz" | sha256sum -c - \
+ && mkdir -p /opt/emsdk/node/${EMSDK_NODE_VER}_64bit \
+ && tar xJf node.tar.xz -C /opt/emsdk/node/${EMSDK_NODE_VER}_64bit --strip-components=1 \
+ && printf '%s\n' \
+      "NODE_JS = '\$CFGDIR/node/${EMSDK_NODE_VER}_64bit/bin/node'" \
+      "LLVM_ROOT = '\$CFGDIR/upstream/bin'" \
+      "BINARYEN_ROOT = '\$CFGDIR/upstream'" \
+      "EMSCRIPTEN_ROOT = '\$CFGDIR/upstream/emscripten'" > /opt/emsdk/.emscripten \
+ && echo "releases-${EMSCRIPTEN_RELEASE}-64bit" > /opt/emsdk/upstream/.emsdk_version \
+ && printf '"%s"\n' "${EMSCRIPTEN_VER}" > /opt/emsdk/upstream/emscripten/emscripten-version.txt \
+ && chmod -R a+rwX /opt/emsdk/upstream/emscripten/cache \
+ && rm emsdk.tar.gz em.tar.xz node.tar.xz \
+ && EM_CONFIG=/opt/emsdk/.emscripten /opt/emsdk/upstream/emscripten/emcc --version | head -1
+
 # ---- hvcc oracle venv (deps pinned by hash = the host venv's versions) ---------
 RUN printf '%s\n' \
   'Arpeggio==2.0.3 --hash=sha256:9374d9c531b62018b787635f37fd81c9a6ee69ef2d28c5db3cd18791b1f7db2f' \
@@ -126,10 +172,13 @@ ENV PATH=/opt/rust/bin:/opt/llvm/bin:/opt/arm-gnu/bin:/opt/wasmtime:/usr/local/b
     WASI_SDK=/opt/wasi-sdk \
     WASMTIME=/opt/wasmtime/wasmtime \
     ARM_GNU_BIN=/opt/arm-gnu/bin \
+    EM_CONFIG=/opt/emsdk/.emscripten \
+    EMCC=/opt/emsdk/upstream/emscripten/emcc \
+    EMXX=/opt/emsdk/upstream/emscripten/em++ \
     CC=gcc CXX=g++
 
 LABEL org.opencontainers.image.title="pdlang-ci" \
       pdlang.llvm="${LLVM_VER}" pdlang.rust="${RUST_VER}" pdlang.wasi-sdk="${WASI_SDK_VER}" \
       pdlang.wasmtime="${WASMTIME_VER}" pdlang.arm-gnu="${ARM_GNU_VER}" pdlang.gcc="13.3.0" \
-      pdlang.python="3.12.3"
+      pdlang.python="3.12.3" pdlang.emcc="${EMSCRIPTEN_VER}"
 WORKDIR /

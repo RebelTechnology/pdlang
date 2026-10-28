@@ -4,13 +4,15 @@
 #
 #   ci/run.sh quick   # tool versions + cargo fmt --check + clippy -D warnings + cargo test
 #   ci/run.sh full    # quick, THEN emit + committed-ref cmps (native/wasm/arm) + ARM
-#                     # hard-float link + per-target SNR-cluster parity (native + wasm)
+#                     # hard-float link + per-target SNR-cluster parity: native vs
+#                     # native-hvcc (gcc), wasm vs the emcc oracle (hvcc C built
+#                     # with emcc 6.0.13, Plan D54; native-hvcc number beside it)
 #   ci/run.sh bench   # native cycles/sample measurement (pdlang vs hvcc) — a
 #                     # NUMBER, not a pass/fail; exits non-zero only on a harness error
 #
 # CONTAINER (cycle 29): the gate runs INSIDE the pinned build image (ci/Dockerfile:
 # LLVM 23.1.4, Rust 1.99.1, wasi-sdk 34, wasmtime 50, ARM GNU 15.2.1, gcc 13.3,
-# Python 3.12 hvcc venv). Invoked on the host, this script re-execs itself through
+# Python 3.12 hvcc venv, emcc 6.0.13 since cycle 30). Invoked on the host, this script re-execs itself through
 # ci/container.sh (which builds the image on first use); inside the image
 # (PDLANG_CONTAINER=1) it runs the gate. So `ci/run.sh full` stays THE entry
 # point and `env -i HOME=... KIROCREW_SCRATCH=... PATH=/usr/bin:/bin bash ci/run.sh
@@ -62,6 +64,7 @@ versions () {
   echo "wasi-sdk        : $(head -1 "$WASI_SDK/VERSION") ($("$WASI_CLANG" --version | head -1))"
   echo "wasm-ld         : $("$WASI_SDK/bin/wasm-ld" --version)"
   echo "wasmtime        : $("$WASMTIME" --version)"
+  echo "emcc (wasm orcl): $("$EMCC" --version | head -1)"
   echo "arm-none-eabi   : $("$ARM_GCC" --version | head -1)"
   echo "gcc / g++       : $(gcc --version | head -1) / $(g++ --version | head -1)"
   echo "python (harness): $(python3 --version)"
@@ -153,13 +156,25 @@ parity () {
   echo "parity ($label): PASS"
 }
 
+# wasm leg (cycle 30, Plan D54/D55): the oracle is hvcc's C built with emcc and
+# run under the image's wasmtime (harness/emcc_oracle.py, in-container mode). Its
+# snr_cluster(emcc_hvcc, candidate) GOVERNS the exit code; the native-hvcc
+# (gcc/glibc) number is printed beside it as a secondary, non-gating line.
+parity_wasm () {
+  say "parity (wasm): snr_cluster(emcc_hvcc, pdlang_wasm)  [native-hvcc beside, not gated]"
+  python3 "$HARNESS/emcc_oracle.py" "$PATCH" --n 4 --candidate "$HARNESS/wasm_candidate.sh"
+  local rc=$?
+  [ $rc -eq 0 ] || fail "wasm parity vs the emcc oracle sub-threshold / geometry mismatch (emcc_oracle rc=$rc)"
+  echo "parity (wasm, emcc oracle): PASS"
+}
+
 full () {
   quick
   build_candidates
   ref_cmps
   parity "native" "$NATIVE_CAND"
-  parity "wasm" "$HARNESS/wasm_candidate.sh"
-  say "full tier: PASS (native + wasm clustered with hvcc; refs identical; arm links)"
+  parity_wasm
+  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links)"
 }
 
 # bench tier: MEASUREMENT (cycle 5). Not a pass/fail gate.
