@@ -388,6 +388,9 @@ enum FilterKind {
     CZero,
     /// User-facing `czero_rev~` (cycle 31): the same two `__del1~f` cells.
     CZeroRev,
+    /// `samphold~` (cycle 38): two zeroed f32 cells — the control's `__del1~f`
+    /// `x` (`ym_ptr`) and `SignalSamphold::s` (`x1_ptr`). No init constants.
+    Samphold,
 }
 
 impl FilterKind {
@@ -665,6 +668,17 @@ enum Signal {
     /// frequency signal)`: `__hv_phasor_f` HV_SIMD_NONE (HvSignalPhasor.h:102-107)
     /// `out = bits((phase >> 9) | 0x3F800000) - 1.0f; phase += (int)(in * f2sc)`.
     PhasorSig(usize, usize, Box<Signal>),
+    /// hvcc's `samphold~` (cycle 38) — `(node index, filter slot, x, control)`.
+    /// `libs/pd/samphold~.pd`: right `inlet~` (control c) -> `__del1~f` and ->
+    /// `__lt~f` inlet 0, `__del1~f` -> `__lt~f` inlet 1, `__lt~f` -> inlet 1 of
+    /// `__samphold~f`, left `inlet~` (x) -> its inlet 0. Generated C (evidence
+    /// `sigbr-cycle38/hvcc_process_samphold_mtof.txt`): `__hv_del1_f(c) -> d`,
+    /// `__hv_lt_f(c, d)`, `__hv_samphold_f(x, lt)`. HV_SIMD_NONE: del1 `d = o->x;
+    /// o->x = c` (HvSignalDel1.h), lt `(c < d) ? 1.0f : 0.0f` (HvMath.h:643),
+    /// samphold `if (lt != 0.0f) o->s = x; out = o->s` (HvSignalSamphold.h);
+    /// `sDel1_init` x = 0, `sSamphold_init` s = 0. Lowered as one `fcmp olt` + a
+    /// `select` (identical for every input incl. NaN), two zeroed f32 cells.
+    Samphold(usize, usize, Box<Signal>, Box<Signal>),
 }
 
 /// Memo key of OUTLET 1 (imaginary) of a `cpole~` / `czero~` / `czero_rev~`
@@ -725,6 +739,7 @@ impl Signal {
             Signal::VdRead(ni, _, _) => *ni,
             Signal::Ctl(ni) => *ni,
             Signal::PhasorSig(ni, _, _) => *ni,
+            Signal::Samphold(ni, _, _, _) => *ni,
         }
     }
 }
@@ -754,6 +769,14 @@ enum ReadKind {
     /// the `r~` sees the PREVIOUS sample (var zero-initialised by
     /// `sVarf_init(.., 0.0f, ..)`). Payload: the `s~` node that writes the var.
     Delayed(usize),
+    /// A `catch~` with >= 2 connected `throw~` (cycle 38). hvcc's
+    /// `remap_send_receive` (HeavyGraph.py:573-598) gives the receive ONE
+    /// `__add~f`: read(var0) on inlet 0, every other read on inlet 1, which
+    /// `cascade_expansion` folds left: `r0 + ((r1 + r2) + r3) ..` (generated C,
+    /// evidence `sigbr-cycle38/hvcc_process_throw_catch.txt`). Each element is
+    /// `(throw~ node, delayed)`: `delayed` iff the read of that throw's var is
+    /// scheduled before its write (same rule as `Delayed`, per var).
+    Mix(Vec<(usize, bool)>),
     /// Not lowerable (honest hard error when the `r~` is reached, C6).
     Error(String),
 }
@@ -903,7 +926,7 @@ impl InletOrder {
         let sr_name = |n: &pdparse::Node| -> Option<String> {
             sendrecv_class(&n.name)?;
             match n.args.as_slice() {
-                [pdparse::Arg::Sym(s)] => Some(s.clone()),
+                [pdparse::Arg::Sym(s)] => Some(format!("{}{}", sendrecv_ns(&n.name), s)),
                 _ => None,
             }
         };
@@ -1228,6 +1251,7 @@ impl FmaPlan {
             Signal::Biquad(ni, k, s) => Signal::Biquad(ni, k, bx(s)?),
             Signal::VdRead(ni, k, s) => Signal::VdRead(ni, k, bx(s)?),
             Signal::PhasorSig(ni, k, s) => Signal::PhasorSig(ni, k, bx(s)?),
+            Signal::Samphold(ni, k, x, c) => Signal::Samphold(ni, k, bx(x)?, bx(c)?),
             Signal::CFilt(key, ni, k, kind, outlet, ins) => Signal::CFilt(
                 key,
                 ni,
@@ -1758,10 +1782,35 @@ fn delay_size_at(sr: u32, wms: f32) -> u64 {
 
 fn sendrecv_class(name: &str) -> Option<bool> {
     match name {
-        "s~" | "send~" => Some(true),
-        "r~" | "receive~" => Some(false),
+        // Cycle 38: `throw~` / `catch~` are hvcc's SAME send/receive objects
+        // (PdParser.py:819/824 -> PdSendObject / PdReceiveObject), only the
+        // registered name prefix differs (`sendrecv_ns`).
+        "s~" | "send~" | "throw~" => Some(true),
+        "r~" | "receive~" | "catch~" => Some(false),
         _ => None,
     }
+}
+
+/// hvcc's registered-name prefix of a signal send/receive (cycle 38):
+/// `PdSendObject.to_hv` / `PdReceiveObject.to_hv` name `s~`/`send~`/`r~`/
+/// `receive~` `sndrcv_sig_<name>` and `throw~`/`catch~` `thrwctch_sig_<name>`,
+/// so `throw~ a` never meets `s~ a`: two namespaces of ONE `LocalVars` dict
+/// (names still registered in file order of their first object, across both).
+fn sendrecv_ns(name: &str) -> &'static str {
+    match name {
+        "throw~" | "catch~" => "thrwctch_sig_",
+        _ => "sndrcv_sig_",
+    }
+}
+
+/// Memo key of element `i` of a `catch~` sum (cycle 38, `ReadKind::Mix`): the
+/// delayed var read of the `i`-th throw~ (`2 * i`) or the `i`-th inner cascade
+/// `__add~f` (`2 * i + 1`). A region (`usize::MAX / 32` downward) disjoint from
+/// `cfilt_out1_key` (`usize::MAX / 16`), `cos_inner_key` (`usize::MAX / 8`),
+/// `fanin_add_key` (`usize::MAX / 4`) and `hip_inner_key` for any realistic node
+/// index and fewer than 2^15 throws.
+fn catch_elem_key(catch_node: usize, j: usize) -> usize {
+    usize::MAX / 32 - (catch_node << 16) - j
 }
 
 impl SendRecvPlan {
@@ -1822,6 +1871,13 @@ impl SendRecvPlan {
                         n.name, n.index, e.src_outlet, e.dst_node
                     ));
                 }
+                if e.dst_node == n.index && !is_send && n.name == "catch~" {
+                    return Err(format!(
+                        "catch~ (node {}) has an incoming edge (from node {}): hvcc's catch~ \
+                         receive has no inlet (hv2ir: connects to out-of-range let)",
+                        n.index, e.src_node
+                    ));
+                }
                 if e.dst_node == n.index && !is_send {
                     return Err(format!(
                         "{} (node {}) has an incoming edge (from node {}): hvcc rejects inlet \
@@ -1840,7 +1896,7 @@ impl SendRecvPlan {
             // them all onto the `__varwrite~f` (remap_send_receive, order
             // preserved) and `cascade_expansion` sums them; the sum is lowered
             // by `resolve_signal(s~, 0)` like any other fan-in.
-            objs.push((n.index, is_send, name));
+            objs.push((n.index, is_send, format!("{}{}", sendrecv_ns(&n.name), name)));
         }
         if objs.is_empty() {
             return Ok(plan);
@@ -1893,12 +1949,52 @@ impl SendRecvPlan {
         let write_pos: HashMap<usize, usize> =
             writes.iter().enumerate().map(|(i, w)| (*w, i)).collect();
 
+        // The user-facing name (without hvcc's namespace prefix) for messages.
+        let disp = |nm: &str| -> String {
+            nm.strip_prefix("sndrcv_sig_")
+                .or_else(|| nm.strip_prefix("thrwctch_sig_"))
+                .unwrap_or(nm)
+                .to_string()
+        };
         for (ri, is_send, nm) in &objs {
             if *is_send {
                 continue;
             }
             let sends = s_list(nm);
             let first = anc.iter().position(|a| a.contains(ri));
+            let is_catch = patch.node(*ri).map(|n| n.name == "catch~").unwrap_or(false);
+            if is_catch {
+                // Cycle 38: catch~ = hvcc's receive in the `thrwctch_sig_`
+                // namespace. 1 throw: exactly the r~ rule. >= 2 throws: one
+                // `__add~f` per catch~ over per-throw reads, each read delayed iff
+                // the earliest write whose chain contains the catch~ is at or
+                // before that throw's own write (all reads of one catch~ feed one
+                // add tree, so they are scheduled together).
+                let kind = match sends.len() {
+                    0 => ReadKind::Error(format!(
+                        "catch~ (node {}) `{}` has no connected throw~ with that name: hvcc drops \
+                         it and its connections (not reproduced in pdlang)",
+                        ri,
+                        disp(nm)
+                    )),
+                    1 => {
+                        let s = sends[0];
+                        match first {
+                            Some(j) if write_pos[&s] >= j => ReadKind::Delayed(s),
+                            _ => ReadKind::Alias(s),
+                        }
+                    }
+                    _ => ReadKind::Mix(
+                        sends
+                            .iter()
+                            .map(|s| (*s, matches!(first, Some(j) if write_pos[s] >= j)))
+                            .collect(),
+                    ),
+                };
+                plan.reads.insert(*ri, kind);
+                continue;
+            }
+            let nm = &disp(nm);
             let kind = match sends.len() {
                 0 => ReadKind::Error(format!(
                     "r~ (node {}) `{}` has no connected s~ with that name: hvcc drops it and its \
@@ -2657,6 +2753,100 @@ fn resolve_edge(
             let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
             Ok(Signal::Unary(src.index, op, Box::new(input)))
         }
+        "mtof~" | "dbtopow~" | "dbtorms~" => {
+            // Cycle 38: hvcc's `libs/pd/<name>.pd` bodies, over primitives
+            // already lowered and proven (`*~ k`, `-~ k`, `exp~`):
+            //   mtof~:    x *~ 0.057762265046662 -> exp~ -> *~ 8.175798915643707
+            //   dbtopow~: x -~ 100 -> *~ 0.230258509299405 -> exp~
+            //   dbtorms~: x -~ 100 -> *~ 0.115129254649702 -> exp~
+            // Generated C (evidence sigbr-cycle38/hvcc_process_samphold_mtof.txt):
+            // `__hv_var_k_f(.., 0.057762265046662f ..); __hv_mul_f; __hv_exp_f;
+            // __hv_mul_f(.., 8.175798915643707f)` and `__hv_sub_f(x, 100.0f);
+            // __hv_mul_f(.., 0.230258509299405f); __hv_exp_f` — no fma inside (no
+            // internal mul feeds an add) and none across the abstraction boundary
+            // (an `__graph`, not an `__add~f`/`__mul~f`). Constants are the C
+            // float literals (`arg_f32`, B27). ONE signal inlet; args unverified.
+            unop_inlet_check(patch, src)?;
+            if !src.args.is_empty() {
+                return Err(format!(
+                    "{} (node {}) has creation arguments: hvcc's {}.pd declares none and \
+                     ignoring them is not verified in pdlang",
+                    src.name, src.index, src.name
+                ));
+            }
+            let x = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
+            let k = |j: usize| unop_abs_key(src.index, j);
+            let sc = |v: f64| BinRight::Scalar(arg_f32(v) as f64);
+            Ok(match src.name.as_str() {
+                "mtof~" => {
+                    let m = Signal::Mul(k(0), Box::new(x), sc(0.057762265046662));
+                    let e = Signal::Unary(k(1), UnOp::Exp, Box::new(m));
+                    Signal::Mul(src.index, Box::new(e), sc(8.175798915643707))
+                }
+                nm => {
+                    let c = if nm == "dbtopow~" {
+                        0.230258509299405
+                    } else {
+                        0.115129254649702
+                    };
+                    let d = Signal::Sub(k(0), Box::new(x), sc(100.0));
+                    let m = Signal::Mul(k(1), Box::new(d), sc(c));
+                    Signal::Unary(src.index, UnOp::Exp, Box::new(m))
+                }
+            })
+        }
+        "ftom~" | "powtodb~" | "rmstodb~" => Err(format!(
+            "{} (node {}) needs hvcc's `__log2~f` primitive (libs/pd/{}.pd), which pdlang does \
+             not lower yet",
+            src.name, src.index, src.name
+        )),
+        "samphold~" => {
+            // Cycle 38 (see `Signal::Samphold`): inlet 0 = x, inlet 1 = the
+            // control signal; both must carry a signal (an unconnected inlet is
+            // hvcc's zero buffer: not verified here). Message edges are refused by
+            // `crate::control` (signal-only object). Args: none in samphold~.pd.
+            if let Some(e) = patch
+                .edges
+                .iter()
+                .find(|e| e.dst_node == src.index && e.dst_inlet >= 2)
+            {
+                return Err(format!(
+                    "samphold~ (node {}) inlet {} is connected (from node {}); hvcc's samphold~ \
+                     has two signal inlets (0 = x, 1 = control)",
+                    src.index, e.dst_inlet, e.src_node
+                ));
+            }
+            for inlet in 0..2 {
+                if !patch
+                    .edges
+                    .iter()
+                    .any(|e| e.dst_node == src.index && e.dst_inlet == inlet)
+                {
+                    return Err(format!(
+                        "samphold~ (node {}) inlet {} is unconnected: hvcc's zero-buffer input \
+                         is not verified for samphold~",
+                        src.index, inlet
+                    ));
+                }
+            }
+            if !src.args.is_empty() {
+                return Err(format!(
+                    "samphold~ (node {}) has creation arguments: hvcc's samphold~.pd declares \
+                     none and ignoring them is not verified in pdlang",
+                    src.index
+                ));
+            }
+            let x = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
+            let c = resolve_signal(patch, src.index, 1, oscs_order, lops_order, noises_order, srp)?;
+            let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
+                Some(i) => i,
+                None => {
+                    lops_order.push((src.index, 0.0, FilterKind::Samphold));
+                    lops_order.len() - 1
+                }
+            };
+            Ok(Signal::Samphold(src.index, slot, Box::new(x), Box::new(c)))
+        }
         "cos~" => {
             unop_inlet_check(patch, src)?;
             let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
@@ -2861,12 +3051,35 @@ fn resolve_edge(
             };
             Ok(Signal::CFilt(key, src.index, slot, kind, edge.src_outlet, ins))
         }
-        "r~" | "receive~" => {
+        "r~" | "receive~" | "catch~" => {
             // Signal receive (cycle 23, D47): resolved per the hvcc-derived
             // `SendRecvPlan` (read-after-write alias, 2-send sum, or a delayed
             // one-sample var read). Structural errors were raised when the plan
             // was built; per-read errors (no send, 3+ sends, ..) surface here.
+            // Cycle 38: `catch~` takes the same arms plus `Mix` (>= 2 throw~).
             match srp.reads.get(&src.index) {
+                Some(ReadKind::Mix(elems)) => {
+                    let mut vals: Vec<Signal> = Vec::new();
+                    for (i, (s, delayed)) in elems.iter().enumerate() {
+                        vals.push(if *delayed {
+                            Signal::VarRead(catch_elem_key(src.index, 2 * i), srp.var_slot(*s))
+                        } else {
+                            resolve_signal(patch, *s, 0, oscs_order, lops_order, noises_order, srp)?
+                        });
+                    }
+                    // r0 + ((r1 + r2) + r3) .. (cascade_expansion of inlet 1).
+                    let mut it = vals.into_iter();
+                    let r0 = it.next().expect("Mix has >= 2 elements");
+                    let mut rest = it.next().expect("Mix has >= 2 elements");
+                    for (j, v) in it.enumerate() {
+                        rest = Signal::Add(
+                            catch_elem_key(src.index, 2 * (j + 1) + 1),
+                            Box::new(rest),
+                            BinRight::Signal(Box::new(v)),
+                        );
+                    }
+                    Ok(Signal::Add(src.index, Box::new(r0), BinRight::Signal(Box::new(rest))))
+                }
                 Some(ReadKind::Alias(s)) => {
                     resolve_signal(patch, *s, 0, oscs_order, lops_order, noises_order, srp)
                 }
@@ -3098,6 +3311,15 @@ fn wrap_inner_key(wrap_index: usize) -> usize {
 /// index; distinct per (cos~, j) for j < 16.
 fn cos_inner_key(cos_index: usize, j: usize) -> usize {
     usize::MAX / 8 - 16 * cos_index - j
+}
+
+/// Memo key of the `j`-th internal op of a `mtof~` / `dbtopow~` / `dbtorms~`
+/// expansion (cycle 38; the last op keeps the node's own index). A region
+/// (`usize::MAX / 64` downward) below `catch_elem_key` (`usize::MAX / 32`
+/// downward, < 2^36 wide for any realistic node) and above every small node
+/// index; distinct per (node, j) for j < 8.
+fn unop_abs_key(node: usize, j: usize) -> usize {
+    usize::MAX / 64 - 8 * node - j
 }
 
 /// abs~ / exp~ / q8_sqrt~ / cos~ have exactly ONE signal inlet (`inlet~`); an
@@ -3425,6 +3647,9 @@ fn eval_node<'ctx>(
                 | FilterKind::CZeroRev => {
                     unreachable!("biquad~/cpole~/czero~ slots are lowered by Biquad/CFilt")
                 }
+                FilterKind::Samphold => {
+                    unreachable!("samphold~ slots are lowered by Signal::Samphold")
+                }
             };
             let g = match l.k {
                 Some(k) => builder.build_float_mul(x, k, &format!("{}_g", p)).unwrap(),
@@ -3578,6 +3803,39 @@ fn eval_node<'ctx>(
             let next = builder.build_int_add(phase, step, "phs_next").unwrap();
             builder.build_store(o.phase_ptr, next).unwrap();
             out
+        }
+        Signal::Samphold(_, slot, x, ctl) => {
+            // samphold~ (cycle 38), hvcc HV_SIMD_NONE in its generated order:
+            //   d = del1.x; del1.x = c;            __hv_del1_f(c)
+            //   lt = (c < d) ? 1.0f : 0.0f         __hv_lt_f(c, d)
+            //   if (lt != 0.0f) s = x; out = s     __hv_samphold_f(x, lt)
+            // `lt != 0` is exactly `fcmp olt c, d` (false for NaN either way).
+            let xv = eval_node(
+                x, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+            );
+            let cv = eval_node(
+                ctl, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+            );
+            let l = &lops[*slot];
+            let s_ptr = l.x1_ptr.expect("samphold~ slot has its s cell");
+            let d = builder
+                .build_load(f32t, l.ym_ptr, "sh_d")
+                .unwrap()
+                .into_float_value();
+            builder.build_store(l.ym_ptr, cv).unwrap();
+            let lt = builder
+                .build_float_compare(inkwell::FloatPredicate::OLT, cv, d, "sh_lt")
+                .unwrap();
+            let s_old = builder
+                .build_load(f32t, s_ptr, "sh_s")
+                .unwrap()
+                .into_float_value();
+            let s = builder
+                .build_select(lt, xv, s_old, "sh_out")
+                .unwrap()
+                .into_float_value();
+            builder.build_store(s_ptr, s).unwrap();
+            s
         }
         Signal::VdRead(_, k, input) => {
             // `vd~` / `delread4~` (cycle 33, B14) — hvcc's `libs/pd/vd~.pd` as
@@ -4681,6 +4939,23 @@ fn build_graph_module<'ctx>(
                     builder.build_store(c1, zero).unwrap();
                     FilterInstance {
                         kind: *kind,
+                        ym_ptr: c0,
+                        k: None,
+                        b: zero,
+                        x1_ptr: Some(c1),
+                        g: None,
+                        bq: None,
+                    }
+                }
+                FilterKind::Samphold => {
+                    // samphold~ (cycle 38): `sDel1_init` x = 0.0f (the control's
+                    // delay) then `sSamphold_init` s = 0.0f. No constants.
+                    let c0 = st.alloc(&builder, f32t.into(), &format!("samphold{}_x1", i));
+                    builder.build_store(c0, zero).unwrap();
+                    let c1 = st.alloc(&builder, f32t.into(), &format!("samphold{}_s", i));
+                    builder.build_store(c1, zero).unwrap();
+                    FilterInstance {
+                        kind: FilterKind::Samphold,
                         ym_ptr: c0,
                         k: None,
                         b: zero,
@@ -5915,6 +6190,17 @@ fn emit_block_loop<'ctx>(
             if let ReadKind::Delayed(s) = kind {
                 if let Some(slot) = g.var_sends.iter().position(|x| x == s) {
                     cache.insert(*r, loaded[slot]);
+                }
+            }
+            // Cycle 38: the delayed per-throw reads of a catch~ sum.
+            if let ReadKind::Mix(elems) = kind {
+                for (i, (s, delayed)) in elems.iter().enumerate() {
+                    if !*delayed {
+                        continue;
+                    }
+                    if let Some(slot) = g.var_sends.iter().position(|x| x == s) {
+                        cache.insert(catch_elem_key(*r, 2 * i), loaded[slot]);
+                    }
                 }
             }
         }
