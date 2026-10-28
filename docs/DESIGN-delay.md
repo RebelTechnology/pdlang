@@ -1,0 +1,126 @@
+# DESIGN — delay lines (`delwrite~` / `delread~`), cycle 31 (R25)
+
+Status: **design + proven model, no compiler code.** Model: `harness/delay_model.py`; evidence:
+`harness/evidence/delay-model-cycle31.txt` (+ `delay-model-cycle31/`). All hvcc paths below are under
+`../owl-hvcc-migration/upstream/hvcc/hvcc/`; `gen:` = the seed-pinned generated `Heavy_heavy.cpp` of the verbatim
+`tests/pd/signal/test-delwrite.pd` (`harness.hvcc_generate_c(pd, dir, 1)`, sha256 prefix `a16d9930e0914aeb`).
+Scope: the HV_SIMD_NONE build (HV_N_SIMD = 1, `generators/ir2c/static/HvUtils.h:109`), which is what both oracles
+(`harness.py`, `emcc_oracle.py`: `-DHV_SIMD_NONE`) and OWL (`OwlProgram/compile.mk:51`) use.
+
+## 1. What hvcc computes (semantics, with references)
+
+Objects (`interpreters/pd2hv/libs/pd/delwrite~.pd`, `delread~.pd`): `delwrite~ T ms` = a table `del-T`, a
+`__tabwrite~f`, two `__delay`s and a loadbang chain; `delread~ T ms` = `__tabhead`, `system`, two `__delay`s and a
+`__tabread~f` on the same table. Everything control-side runs ONCE at init (loadbang, ts 0):
+
+| step (gen: `cReceive_URfZDuXA_sendMessage`, l.412) | effect | refs |
+|---|---|---|
+| table created with length 256 | `size = roundup(len, HV_N_SIMD)`, `allocated = size + HV_N_SIMD` (mirror), zeroed, `head = 0` | gen:93; `static/HvTable.c:20-30` |
+| delwrite~: `samplerate / 1000 * ms` → `resize $1` | float32 chain; `resize` takes `(int) ceilf(x)`, rounds up to HV_N_SIMD; equal size = no-op | `delwrite~.pd:7-15`; `HvTable.c:60-64,99` |
+| table outlet (new size) → `t b a a` | mirror-delay := HV_N_SIMD samples; wrap-delay := `size` samples; bang → wrap-delay armed at ts 0+size | gen:252 `hTable_..._sendMessage`; `HvControlDelay.c:53,77` |
+| delread~: `@HV_N_SIMD` → `max` right | minimum delay = HV_N_SIMD samples | `delread~.pd:46-48` ("add minimum delay of HV_N_SIMD"); gen:382 |
+| delread~: `table del-T size` → `-` right, read-wrap-delay := `size` | | gen:358 `cSystem_B7CFnwzr`; `static/HvControlSystem.c:38` |
+| delread~: `samplerate / 1000 * ms` → `max HV_N_SIMD` = **D** (float32) | | `delread~.pd:6-9,48` |
+| delread~: `__tabhead` bang → `head − D` (head = 0 at init) → clear both read delays; `__tabread~f` float `−D` | `h = (u32)|−D|` (trunc), negative ⇒ `head = size − h`, aligned to HV_N_SIMD; outlet 1 `head` → `(head − size)·−1` = h → first-read-delay := h samples, armed at ts 0+h | gen:352 `cBinop_ZoxcrQT7`; `static/HvSignalTabread.c:40-52`; `HvControlTabhead.c:31` |
+
+Timers (all `__delay`, `HvControlDelay.c`; fire = deliver at `ts + delay`, l.53):
+- **write-wrap** (gen:217 `cDelay_FyKUpiC8`), period `size`: re-arms itself, arms **mirror** (+HV_N_SIMD) and bangs
+  `__tabwrite~f` inlet 1 → `head = 0` (`static/HvSignalTabwrite.c:31`). Fires at t = k·size, k ≥ 1.
+- **mirror** (gen:224 `cDelay_8J72dVSc`): `memcpy(buf+size, buf, HV_N_SIMD)` (`HvTable.c:107-108`). Fires at k·size+1.
+- **first-read** (gen:319 `cDelay_xgi6XAUW`, created with the ms arg but its delay is overwritten at init): fires
+  once at t = h, bangs `__tabread~f` (`head = 0`, `HvSignalTabread.c:36`) and arms **read-wrap**.
+- **read-wrap** (gen:325 `cDelay_uMWlgASi`), period `size`: `head = 0`, re-arms. Fires at h + k·size.
+
+Message timing: inside `process()`, before EACH HV_N_SIMD-sample step, every message with `ts < t + HV_N_SIMD` is
+delivered (`templates/Heavy_NAME.cpp:215-216`, gen:464, `static/HvMessageQueue.h:69`). So a timer takes effect
+**before the signal of absolute sample `ts`**, independent of the host block size — hvcc does NOT quantise messages
+to block boundaries. Per sample the signal order is `__tabwrite~f` then `__tabread~f` (gen:484-485): write
+`buf[w] = x; w += 1` (`HvSignalTabwrite.h:49-53`), read `y = buf[r]; r += 1` (`HvSignalTabread.h:98-100`).
+
+**Closed form (measured, §3):** with `size = ceil(f32(f32(f32(sr)/1000)·ms_w))` and
+`D = max(f32(f32(f32(sr)/1000)·ms_r), 1)`, `k = trunc(D) mod size`: `y[t] = x[t−k]` for `t ≥ k`, else 0.
+Quirk (measured): when `trunc(D) == size` (sr·ms/1000 an exact integer and both ms equal, e.g. 10 ms @ 48 kHz, or a
+sub-sample delay that `max` lifts to 1 with a 1-sample table) hvcc's delay is **0 samples**, not D. The mirror
+region is never read in this configuration (read head wraps exactly at `size`), so it is not observable here.
+
+**sr / bs dependence:** table size and every timer period depend on sr only (through the float32 chain above); the
+host block size has no effect (proven at bs 1/16/32/64/480). HV_N_SIMD would matter (size rounding, aligned head,
+4/8-lane noise~ init) — SIMD builds are NOT modelled (unknown, not needed: OWL + both oracles are SIMD_NONE).
+
+## 2. Static schedule, not runtime timers (evidence)
+
+Every timer is armed at init from `size` and `h`, both pure functions of `(sr, ms_w, ms_r)`; no signal value ever
+reaches the control graph, and the patch has no `delay-ms` inlet input. The timer schedule is therefore a static
+periodic schedule computable at init: w resets every `size`, r resets at `h + k·size`. Measured: the closed form
+(no events at all) equals the event-driven model with **0 differing samples on all 13 rows** (§3), and both equal
+hvcc. Not covered (unknown): a message into `delread~`'s `delay-ms` inlet (re-runs the head/first-read chain at
+runtime — genuinely needs a scheduler), `delread~` longer than its `delwrite~` (`h > size` → `size − h` wraps u32,
+`hv_assert` would abort; not run), several readers per table, and `delread~` placed BEFORE `delwrite~` in signal
+order (feedback). The last one matters: by reading the code (NOT run), read-before-write would make the
+`trunc(D)==size` case read the previous lap (delay `size`, not 0); pdlang must take hvcc's signal order from the
+graph, not assume write-first.
+
+## 3. Proof (model vs hvcc), all in `pdlang-ci:c30`
+
+`bash ci/container.sh run python3 harness/delay_model.py --emcc` → verbatim patch, differing float32 samples:
+
+| geometry (sr/bs/blocks) | table size | D | delay | vs native hvcc | vs emcc hvcc |
+|---|---|---|---|---|---|
+| 48000 / 480 / 100 (harness) | 2815 | 2814.888 | 2814 | **0** / 96000 | **0** |
+| 48000 / 64 / 750 | 2815 | 2814.888 | 2814 | **0** / 96000 | **0** |
+| 44100 / 1 / 44100 | 2587 | 2586.178 | 2586 | **0** / 88200 | **0** |
+
+`run_probes.py` adds 96000/32, 22050/480 on the verbatim patch and 4 fresh probes (integer 10 ms → delay 0;
+0.01 ms → size 1, delay 0; 100.3 ms; write 100 ms / read 30 ms): **13/13 rows 0 differing vs native AND vs emcc**,
+closed form == model 13/13, emcc == native 13/13. Discrimination: delay ±1 sample → 8820..180744 differing samples
+on every row (the compare is sensitive). Constants used are hvcc's library literals (`noise~.pd:3,6,18`,
+`HvControlRandom.c:32-33`); the only value read from generated C is the `cRandom_init` seed (as pdlang's
+`--noise-seed` already does).
+
+## 4. Minimal pdlang machinery (no scheduler)
+
+Per `delwrite~ T` (one table, shared by all its readers): ctx state = `u32 size`, `u32 w`, `float buf[capacity]`.
+Per `delread~ T ms`: `u32 r`, `u32 k`-or-`h` (init-time). `pdlang_init(ctx, sr)` computes `size` and `h` with the
+EXACT float32 chain of §1 (f32 divide, f32 multiply, `ceilf`, `fmaxf`, trunc) — these are k-rate constants like
+osc~'s increment — zeroes `buf[0..size)`, sets `w = 0`, `r = size − h` (aligned, HV_N_SIMD = 1).
+Per sample, in hvcc's signal order: writer `buf[w] = x; w = (w + 1 == size) ? 0 : w + 1`; reader
+`y = buf[r]; r = (r + 1 == size) ? 0 : r + 1`. This reproduces every reset of §1 (w resets at k·size, r reaches
+`size` exactly at t = h + k·size). Mirror slot not needed for fixed-delay reads. Render and ctx paths identical;
+no float op beyond the init chain, so 0 fast-math and fma count trivially == hvcc (none).
+
+## 5. Ctx ABI: sr-dependent buffer, additively
+
+Today `pdlang_ctx_size(void)` has no `sr` (`docs/STATE-ABI.md:13`). Buffer bytes = `4·(size + HV_N_SIMD)` with
+`size ∝ sr` (this patch: 11 264 B @ 48 kHz, 10 352 B @ 44.1 kHz, 22 524 B @ 96 kHz, 5 180 B @ 22.05 kHz).
+- **Option A (recommended):** compile-time capacity for a declared max sr. New flag `-fmax-sample-rate=<hz>`
+  (clang-style; default 48000 for thumbv7em/OWL — OWL runs at 48 kHz — and 96000 for native/wasm, judge to pick).
+  `pdlang_ctx_size()` keeps its signature and returns the size at max-sr (capacity is monotone in sr, so any
+  `sr ≤ max` fits). `pdlang_init` stores the real `size`. Additive: no existing symbol changes; patches without
+  delays are byte-identical (no new slots). Add `int32_t pdlang_ctx_max_sr(void)` so hosts can check.
+  OWL @ 48 kHz cost for this patch: 11 264 B + 12 B heads (OWL's actual RAM budget: unknown, not checked).
+- **Option B:** additive `int32_t pdlang_ctx_size_for_sr(double sr)`; `pdlang_ctx_size()` = size for the default
+  max-sr (as A). Exact memory for any sr, but a host using the old call with a larger sr overflows silently —
+  needs an init-time capacity check (`pdlang_init` would need the byte count: another additive entry point).
+  Recommend A now, B later if a host needs > max-sr without recompiling.
+- `pdlang_render(out, sr, bs, nblk)` (render path) allocates the same buffer on its own stack/static: capacity at
+  max-sr too (R23 alloca note applies: prefer a static/ctx buffer over an alloca of ~11 KB on Cortex-M).
+
+## 6. `vd~` / `delread4~` delta (from `libs/pd/vd~.pd`, not modelled)
+
+`vd~` is signal-rate, no timers: `__tabhead~f` (write head as a signal, l.53) − `delay·sr/1000` (`*~`, l.4-5,49),
+wrap into the table with `__lt~f`/`__and~f`/`+~` (l.23-30), `__cast~fi` (l.34), two `__tabread~if` at i and i+1
+(l.58, 63) and `-~ *~ +~` interpolation (l.14-17). New for pdlang: a per-sample head signal, random-access reads,
+int casts, and the **mirror** slot (the i+1 read at `size` hits `buf[size]`, which is why hvcc mirrors). Exact
+min/max clamps, the HV_N_SIMD minimum and interpolation formula are unknown until its C is read like §1.
+
+## 7. Proposed cycle-32 task (for the judge)
+
+**32.x `delwrite~` / `delread~` (fixed delay, no inlet messages), Option A.** Lower both to §4's ring buffer;
+init chain in float32 exactly as §1; `-fmax-sample-rate` + `pdlang_ctx_max_sr()` additive; render + ctx, native +
+wasm32 + thumbv7em. Hard errors: any message into `delread~`'s inlet, `delread~` ms > `delwrite~` ms, a `delread~`
+whose table has no `delwrite~`, two `delwrite~` on one table, `vd~`/`delread4~`.
+**DoD:** verbatim `test-delwrite.pd` + ≥ 6 fresh probes (incl. the `trunc(D)==size` quirk, a 1-sample table,
+read < write ms, two readers on one table, a reader BEFORE the writer in signal order, sr 44.1/96 kHz): native
+render+ctx 0 differing vs native hvcc, wasm 0 differing vs the emcc oracle, `harness/delay_model.py` closed form
+agrees; ARM emit + hard-float link; 0 fast-math; ctx size == 4·(size_at_max_sr+1) + heads (pasted); 47 anchors
+`.ll`+`.o` byte-identical vs master; `ci/run.sh full` EXIT 0; `docs/STATE-ABI.md` updated additively.
