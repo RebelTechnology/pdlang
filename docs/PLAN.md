@@ -4,26 +4,31 @@
 > change** as we learn. Revised by the judge each cycle. Version it in the
 > heading.
 
-**Plan version:** 27 (judge, post-cycle-25)
-**Current phase:** **Phase 3 — breadth OPEN; SignalMath binops complete; composites `clip~`/`wrap~`/`lop~`/`hip~`/`bp~`, sources `phasor~`/`noise~`, signal routing `s~`/`r~`, internal stateful primitives `RPole`, fused `RZero`/one-sample delay, the noise~ int32 LCG, the 2-pole `Biquad` and the one-sample signal var DONE; persistent-state ABI (ctx) DONE (additive); signal-inlet FAN-IN (implicit sum, hvcc order) DONE; thumbv7em hard-float AAPCS-VFP + FPv4-SP-D16 objects DONE (emit + link; no run, D16).**
+**Plan version:** 28 (judge, post-cycle-26)
+**Current phase:** **Phase 3 — breadth OPEN; SignalMath binops complete; composites `clip~`/`wrap~`/`lop~`/`hip~`/`bp~`, sources `phasor~`/`noise~`, signal routing `s~`/`r~`, internal stateful primitives `RPole`, fused `RZero`/one-sample delay, the noise~ int32 LCG, the 2-pole `Biquad` and the one-sample signal var DONE; persistent-state ABI (ctx) DONE (additive); signal-inlet FAN-IN (implicit sum, hvcc order) DONE; thumbv7em hard-float AAPCS-VFP + FPv4-SP-D16 objects DONE (emit + link; no run, D16); hvcc `fma_replacement` mirrored (`llvm.fma.f32`) DONE.**
 The native Pd patch parser (`src/src/pdparse.rs`, cycle 8/9) drives ONE graph-walking lowering pass
-(`slice0::build_graph_module`, cycle 11/21/24/25) with TWO state ABIs: the whole-render `pdlang_render` (the oracle path) and the host-owned
+(`slice0::build_graph_module`, cycle 11/21/24/25/26) with TWO state ABIs: the whole-render `pdlang_render` (the oracle path) and the host-owned
 `pdlang_ctx_size` / `pdlang_init(ctx, sr)` / `pdlang_process(ctx, out, n)` (`render-emit-ctx[-wasm|-arm]`, `docs/STATE-ABI.md`).
-**Cycle 25 (judge-reproduced, merged master `85fd68c`):** every signal inlet now SUMS its edges as a left fold in hvcc's effective
-`inlet_connections` order (connect order, with `r~` edges then binop edges re-appended by `remap_send_receive`/`reduce`); judge's own
-patches inf dB native+wasm+ctx, two connect orders of the same graph render −7.78 dB apart and each matches hvcc; unverified shapes are hard
-errors. ARM objects are AAPCS-VFP / VFPv4-D16 / single-precision, 0 `.f64`, 0 d16+, sr in d0, `-mfloat-abi=hard -mfpu=fpv4-sp-d16` link OK.
-Native/wasm emission byte-identical to `39631b0` on 47 anchors × 4 subcommands + patch-less (380/380). 114/114 tests.
-**18 signal objects cluster — fan-in included; 7 hvcc VERBATIM `tests/pd/signal` patches pass** (test-osc, test-wrap, test-noise, test-lop,
-test-hip, test-bp, test-send_receive).
-**Next: cycle 26 (K=1, D50)** — **R16 hvcc `fma_replacement`**: emit `llvm.fma.f32` exactly where hvcc rewrites `[__mul~f] ~f> [__add~f]`
-→ `__fma~f` and `[__mul~f] ~f> [__sub~f]:0` → `__fms~f` (fan-in made this pattern common: judge cycle 25 `phasor~ → *~ 0.3` + `osc~` into
-dac~ L = 154.43 dB, not bit-identical). A DELIBERATE IR change on matching anchors, gated on inf dB native+wasm.
+**Cycle 26 (judge-reproduced, merged master `b94e7ad`):** hvcc's `HeavyGraph.fma_replacement` is mirrored by `FmaPlan` + `Signal::Fma`
+(shared by render + ctx): a `*~` (two-signal, or scalar `k` ∉ {0, 1, −1}) with one outlet edge into an `__add~f` (a `+~`, an identity-split
+add, or ANY cascade add of a fan-in fold) becomes ONE `llvm.fma.f32` (explicit intrinsic, 0 fast-math flags); lower node index wins when two
+muls feed one add; chains fuse stage by stage; `__fms~f` is two-rounding `(a*b)-c` under HV_SIMD_NONE (HvMath.h:763-787), so `*~ → -~:0`
+keeps fmul+fsub; fan-out / dac~ / s~ / `-~:1` never fuse; unverified shapes (into `*~ 0`, an identity pass-through, a dangling node) are hard
+errors. Judge's own probes: pdlang `llvm.fma.f32` count == hvcc `__hv_fma_f` count on 5/5 fresh patches; all inf dB native+wasm+ctx(+wasm);
+85fd68c binary 121.05 / 149.72 / 151.47 dB on the three non-exact fusing patches. 47 anchors × 4 subcommands + patch-less = 191/191 byte-identical
+(no anchor holds a fusable shape). ARM: `vfma.f32` count == IR fma count, 0 `bl fmaf`, 0 `.f64`, 0 d16+, hard-float link OK. 119/119 tests.
+**18 signal objects cluster — fan-in + fma_replacement included; 7 hvcc VERBATIM `tests/pd/signal` patches pass** (test-osc, test-wrap,
+test-noise, test-lop, test-hip, test-bp, test-send_receive).
+**Next: cycle 27 (K=2, D51)** — **w1-unops** (SignalMath unary breadth: `abs~` → `__abs~f`, `exp~` → `__exp~f`, `q8_sqrt~` → `__sqrt~f`, and
+the `cos~` abstraction built from them — the first composite whose hvcc body is itself a polynomial of `*~`/`+~`, i.e. a real fma_replacement
+workload) ‖ **w2-wasmfma** (R20: wasi-sdk-12 `fmaf` is not correctly rounded; make pdlang's wasm32 objects compute a correctly-rounded fused
+multiply-add themselves). Disjoint files: w1 = `src/src/slice0.rs` (+ `pdparse.rs` if needed); w2 = `src/src/lib.rs` + a new `src/src/wasmfma.rs`
++ the wasm IR/object refs.
 Phase 2 stays CHARACTERIZED (D28); IR opt + LLVM-15 bump remain Phase 4; `expr` family Phase 5 (D26).
 Open risks **R13** (MITIGATED), **R14** (CI gates only test-osc.pd parity — operator proposal pending), **R15** (target-libm transcendentals
-at init), **R16** (fmaf fusion — cycle 26), **R19** (harness/CI scratch per-`KIROCREW_SCRATCH`; mitigated by per-worker isolation).
-**R17 CLOSED (emit/link level; an on-target RUN is still D16), R18 CLOSED** (cycle 25). APPROVALS queue EMPTY.
-**Last updated:** 2026-10-28 (cycle 25 judge ruling, Plan v27)
+at init), **R19** (harness/CI scratch per-`KIROCREW_SCRATCH`; mitigated by per-worker isolation), **R20** (NEW: wasi-libc `fmaf` not
+correctly rounded — cycle 27 w2). **R16 CLOSED** (cycle 26); R17, R18 CLOSED (cycle 25). APPROVALS queue EMPTY.
+**Last updated:** 2026-10-28 (cycle 26 judge ruling, Plan v28)
 
 > **Decision D40 (judge, cycle 15):** with the elementary SignalMath binop family complete
 > (`*~`/`+~`/`-~`/`/~`/`max~`/`min~`), the natural next step in hvcc dependency order is the **`clip~`
@@ -1040,6 +1045,29 @@ Ship the runtime as **bitcode**, LTO it with the patch. Gate everything on an
 
 ## Current focus (what the next cycle's tasks serve)
 
+**Phase 3 — cycle 27 (D51), K=2 parallel: SignalMath unary breadth ‖ R20 correctly-rounded wasm fma.**
+- **w1-unops (G1 breadth, G4 transcendental category).** hvcc's pd2hv `libs/pd/abs~.pd`, `exp~.pd`, `q8_sqrt~.pd` are one-object
+  abstractions `pd @hv_obj __abs~f` / `__exp~f` / `__sqrt~f` (SignalMath unary; HV_SIMD_NONE = `fabsf` / `expf` / `sqrtf`, HvUtils.h:251-253,
+  HvMath.h). Lower them in the graph-walk (render + ctx) as `llvm.fabs.f32` / `llvm.exp.f32` (→ target libm `expf`) / `llvm.sqrt.f32` — ONLY
+  after reading the generated C for each. Then `cos~` (`libs/pd/cos~.pd`, 55 lines: `wrap~ → -~ 0.5 → abs~ → -~ 0.25 → *~ 6.28319 →` an odd
+  polynomial of `*~`/`+~`) as a composite — its hvcc body is exactly the `*~ → +~` shape cycle 26 fuses, so it is the first REAL workload for
+  `FmaPlan` inside an abstraction. Verify the fma count against hvcc's generated C. `exp~` is the first per-SAMPLE libm transcendental on the
+  wasm path (R15 widened from init-time to per-sample): measure, do not assume.
+- **w2-wasmfma (R20, G1 wasm bit-identity).** wasi-sdk-12's `fmaf` (musl, double-based, halfway fix-up depends on `fesetround`, absent on
+  wasm) differs from glibc's correctly-rounded `fmaf` by 1 ulp on near-halfway triples (worker 787,425 / 2e6 on its distribution; judge
+  7,811 / 2e6 on a different one). Every `llvm.fma.f32` in a wasm32 object (osc~ since Slice 0, plus every cycle-26 fusion) lowers to it.
+  Make pdlang's wasm32 objects self-sufficient: before wasm32 codegen, replace `llvm.fma.f32` with an internal, correctly-rounded
+  implementation emitted in IR (e.g. exact double product + TwoSum + round-to-odd, then one f64→f32 rounding), wasm32 only; native and ARM
+  bytes untouched; bit-exact vs glibc `fmaf` on ≥1e7 triples incl. near-halfway, measured under wasmtime. Re-baseline the wasm refs
+  deliberately.
+
+**Do NOT this cycle:** control-rate, delays/tables, `line~`, `expr` (D26), IR opt / fast-math flags / LLVM bump (D28), libpd (D27),
+edits to `ci/run.sh`/`harness/harness.py`/`harness/*.sh`/existing shims, `sqrt~` (its hvcc body uses `__and~f` masks — separate step).
+
+---
+
+*(Cycle-26 focus below — DONE + ACCEPTED: R16 fma_replacement.)*
+
 **Phase 3 — cycle 26 (D50), K=1: R16 — mirror hvcc's `fma_replacement` bit-exactly.**
 hvcc (`hv2ir/HeavyGraph.py:693-741`, run AFTER `cascade_expansion` at :455/:459, recursing into subgraphs) replaces a `__mul~f` with exactly
 one connection on EACH inlet and exactly one outlet connection, whose single destination is an `__add~f` (either inlet) or an `__sub~f` (inlet
@@ -1488,7 +1516,7 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   `cosf` at link time (emit-only today, D16). *Mitigation:* if a wasm render ever drops below inf dB on an init coefficient, either fold
   the coefficient at compile time in Rust (bit-checked vs glibc) when sr is known, or ship one pdlang-owned f32 cos for all targets.
 
-- **R16** *(OPEN, cycle 23 — bit-identity vs hvcc's optimizer)* **hvcc fuses `[__mul~f] ~f> [__add~f]` into `__fma~f`; pdlang does not.**
+- **R16** *(CLOSED cycle 26, D51 — was OPEN, cycle 23 — bit-identity vs hvcc's optimizer)* **hvcc fuses `[__mul~f] ~f> [__add~f]` into `__fma~f`; pdlang does not.**
   `HeavyGraph.fma_replacement` (hv2ir, HeavyGraph.py:457/693) rewrites a `*~` whose output feeds a `+~` into one `__hv_fma_f`, which under
   HV_SIMD_NONE is `hv_fma_f` = `fmaf` (true fused, one rounding) natively (`HvUtils.h:262`; emscripten would use `(a*b)+c`). pdlang emits
   `fmul` + `fadd` (two roundings). Judge-measured: plain `phasor~ 220 → *~ 0.3 → +~ ← noise~` = **151.20 dB**, noise feedback through
@@ -1499,6 +1527,9 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   native+wasm; note wasm's `fma` lowering must be checked (wasm32 has no fused f32 op in MVP — LLVM calls libm `fmaf`).
   *Cycle 25:* exposure WIDENED by fan-in (a `*~` feeding a fan-in `__add~f` fuses in hvcc): judge `phasor~ 220 → *~ 0.3` + `osc~ 517` into
   dac~ L = **154.43 dB** native+wasm+ctx (worker: 150.60 dB). Scheduled as cycle 26 (D50).
+  **CLOSED cycle 26 (D51):** `FmaPlan`/`Signal::Fma` mirror `fma_replacement` (render + ctx, `llvm.fma.f32`, 0 fast-math); judge's own 5
+  probes: pdlang fma count == hvcc `__hv_fma_f` count, inf dB native+wasm+ctx; worker's (a)/(b)/(c) 151.20/136.93/136.48/154.43 → inf.
+  `__fms~f` is two-rounding under HV_SIMD_NONE, so no rewrite. Residual wasm risk split out as **R20**.
 - **R17** *(OPEN, cycle 24 — G2/OWL, pre-existing since the first `render-emit-arm`)* **thumbv7em objects are not executable on a
   Cortex-M4F.** Judge-checked (`llvm-objdump`/`llvm-readelf`, render AND ctx objects, and the committed `pdlang_render_arm.objdump.txt`):
   (1) soft-float calling convention despite the `eabihf` triple — `sr` arrives in `r2:r3` (`vmov d16, r2, r3`), no `Tag_ABI_VFP_args`, and
@@ -1526,6 +1557,14 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   runs in one scratch collide (judge cycle 24: overlapping runs returned "NO RESULT", never a false pass). Parallel workers share their
   parent's scratch. *Mitigation (no infra edit needed):* every parallel worker exports `KIROCREW_SCRATCH=$KIROCREW_SCRATCH/<worker-id>`
   before ANY build/harness/CI command (cycle-25 tasks carry this). A per-process harness dir is a later infra change (operator).
+
+- **R20** *(OPEN, cycle 26 — G1 wasm bit-identity, pre-existing since Slice 0's wasm target)* **wasi-libc `fmaf` is not correctly
+  rounded.** `llvm.fma.f32` on wasm32 (MVP, no fused op) lowers to a call into wasi-sdk-12's musl `fmaf`, which computes in double and
+  relies on `fesetround` for its halfway correction (wasm has no rounding modes). Measured vs glibc `fmaf` (= the native hvcc oracle's): worker
+  787,425 of 2,000,000 near-halfway triples differ by 1–2 ulp; judge (own generator, `j26/fmaf/fmat.c`, run under wasmtime v13) 7,811 of
+  2,000,000 differ, max 1 ulp. Affects osc~ (since Slice 0) and every cycle-26 fusion on wasm. No measured render has been hurt (all inf dB),
+  so it is a bit-identity risk, not a parity failure. *Mitigation:* cycle 27 w2-wasmfma (pdlang emits its own correctly-rounded fma for
+  wasm32). Native lowers to FMA3 `vfmadd231ss` (host CPU target, lib.rs:177) — IEEE fused, = glibc; ARM to `vfma.f32` — IEEE fused.
 
 ## Decisions log (append-only; judge maintains)
 
@@ -2223,3 +2262,17 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   governance) ACCEPTED — ownership held. **Cycle 26: R16** chosen over `delwrite~`/`delread~` (needs loadbang-time table resize = control-rate
   design + an sr-dependent ctx size) because fan-in made the fused pattern common and it is a self-contained, oracle-checkable change. K=1
   (one file).
+- D51 (cycle 26, judge): **hvcc `fma_replacement` (R16) ACCEPTED (merged master `b94e7ad`); cycle 27 = K=2: w1-unops ‖ w2-wasmfma (R20).**
+  PART 0: `session` == master `595cbe9` (no-op). Judge re-ran `ci/run.sh full` (env -i, own scratch `j26/ci`) on integration `9b0efe7`: EXIT 0,
+  fmt --check + clippy ran, 119/119, test-osc.pd native+wasm inf dB, the build's test-osc `.ll` native+wasm `cmp` == committed refs. Own
+  baseline (`git archive 85fd68c`) vs integration binaries, own `jsweep.py`: 47 anchors × {mul, mul-wasm, ctx, ctx-wasm} `.ll`+`.o` + patch-less
+  render-emit/-wasm/-arm = **191/191 identical**. Own probes (`jprobe.py`, 5 fresh patches: two-signal `*~` into `+~`; seeded noise `*~ 0.25`
+  into `+~` right inlet + `*~ → -~:0` fms; 3-stage chain incl. the bipolar-saw `*~ 2 → +~ -1` into hip~/dac~; `*~` fan-out beside a fan-in add
+  fed by an fma; `r~`-fed `*~ → +~`): pdlang `llvm.fma.f32` count == hvcc `__hv_fma_f` count 5/5; **inf dB** render+ctx × native+wasm on all
+  5, ctx == render cmp; 85fd68c 149.72 / 121.05 / 151.47 dB on the three patches whose product is inexact (inf on the two whose `*~ 0.25` /
+  `*~ 0.5` product is exact — expected). 0 fast-math flags. ARM render+ctx on 3 patches: `vfma.f32` == IR fma count, 0 `bl fmaf`, 0 `.f64`,
+  0 d16+, VFPv4-D16 / SP / AAPCS VFP, hard-float link 6/6. hvcc HeavyGraph.py:693-741 + HvMath.h:737-787 re-read: `__hv_fms_f` NONE =
+  `(bIn0*bIn1)-bIn2` (two roundings) — the worker's no-rewrite for fms is correct. Worker's wasm `fmaf` finding REPRODUCED with an
+  independent generator → **R20**. **Cycle 27: K=2**, justified by DISJOINT files (w1: `src/src/slice0.rs`, `src/src/pdparse.rs`, its
+  evidence; w2: `src/src/lib.rs`, new `src/src/wasmfma.rs`, the wasm refs `harness/evidence/pdlang_render_wasm.{ll,o,objdump.txt,wasm}`,
+  its evidence) and no intra-cycle dependency (w1's new objects reach w2's pass only at merge; the judge verifies the merged tree).
