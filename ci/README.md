@@ -11,6 +11,8 @@ ci/run.sh quick     # tool versions + cargo fmt --check + clippy -D warnings + c
 ci/run.sh full      # quick + emit/link (native, wasm, ARM) + committed-ref cmps + parity + quick corpus sweep
 ci/run.sh bench     # native cycles/sample measurement (a NUMBER, not a gate)
 ci/run.sh sweep     # cargo build + harness/sweep.py --corpus (every corpus patch, all targets, both oracles)
+ci/run.sh sweep-neg # cargo build + sweep.py --quick on the NEGATIVE corpus (exactly the expect=fail rows must fail)
+ci/run.sh model     # delay_model.py --emcc + control_model.py --emcc --schedule --mutants (sample-exact specs)
 ```
 
 Reproducibility from a fresh shell (nothing exported; R8):
@@ -51,9 +53,24 @@ Image ID, pins and checksums: `docs/TOOLCHAIN.md`.
 | Tier | What it runs | Gate? |
 |---|---|---|
 | **quick** | prints every tool version, then `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` (fmt/clippy are real gates now — the container has them; the host-era `[skip]` lines are gone) | yes |
-| **full** | quick, then: `cargo build`; emit + link the native candidate (gcc 13.3), the wasm candidate (wasi-sdk 34, `wasm32-wasip1`), and the ARM object with a hard-float link (`-mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 --specs=nosys.specs`, 0 `.f64` asserted; no run, D16); `cmp` vs the committed refs `harness/evidence/pdlang_render*`; SNR-cluster parity on `test-osc.pd`, ≥ 90 dB: **native** = `harness.py --n 4 --candidate` (vs hvcc built with gcc 13.3 / glibc 2.39); **wasm** = `harness/emcc_oracle.py --n 4 --candidate harness/wasm_candidate.sh` (vs hvcc's C built with the image's emcc 6.0.13 and run under wasmtime 50 — Plan D54; this number governs the exit code, the native-hvcc number is printed beside it, not gated); then (cycle 33, R14) the **quick corpus sweep** `harness/sweep.py --corpus --quick --jobs 4` (N=2 native / 1 emcc hvcc), failing on any failing row — 156 s of the 184 s `full` on the dev host with two other workers running (cycle-33 evidence) | yes — the judge must not accept a red `full` |
+| **full** | quick, then: `cargo build`; emit + link the native candidate (gcc 13.3), the wasm candidate (wasi-sdk 34, `wasm32-wasip1`), and the ARM object with a hard-float link (`-mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 --specs=nosys.specs`, 0 `.f64` asserted; no run, D16); `cmp` vs the committed refs `harness/evidence/pdlang_render*`; SNR-cluster parity on `test-osc.pd`, ≥ 90 dB: **native** = `harness.py --n 4 --candidate` (vs hvcc built with gcc 13.3 / glibc 2.39); **wasm** = `harness/emcc_oracle.py --n 4 --candidate harness/wasm_candidate.sh` (vs hvcc's C built with the image's emcc 6.0.13 and run under wasmtime 50 — Plan D54; this number governs the exit code, the native-hvcc number is printed beside it, not gated); then (cycle 33, R14) the **quick corpus sweep** `harness/sweep.py --corpus --quick --jobs 4` (N=2 native / 1 emcc hvcc), failing on any failing row — 156 s of the 184 s `full` at 89 rows (cycle 33); **200 s of the 228 s `full` at 111 rows** (cycle 34, vd~ + j20–j24 added, one other worker running; B20's subset NOT applied — at, not over, the ~200 s trigger) | yes — the judge must not accept a red `full` |
 | **sweep** (cycle 32, B12 / R14) | `versions`, `cargo build` (debug, as `full`), then `harness/sweep.py --corpus harness/corpus.txt` (default `--jobs 4`; extra args after `sweep` are ADDED to the defaults and go to `sweep.py` — `--jobs 4` is kept unless you pass `--jobs N`/`--jobs=N`; e.g. `ci/run.sh sweep --quick`, `ci/run.sh sweep --jobs 8 --geom 44100:37:300`; a later `--corpus FILE` replaces the default corpus). Per corpus row: native hvcc cluster (N=4) + emcc hvcc cluster (N=2), seed-pinned for `noise~`; native/wasm/ARM × mul/ctx candidates; SNR + differing samples vs both oracles, fma == hvcc `__hv_fma_f` per target, 0 helper calls, 0 fast-math, ARM hard-float link / 0 `.f64` / `vfma` == IR fma. Prints a fixed-width table and the wall time; writes `table.txt`, `rows.json`, `judge_rows.txt` under `$KIROCREW_SCRATCH/pdlang_sweep/` | yes (exit ≠ 0 iff any row fails, failing rows listed); `full` runs its `--quick` form |
 | **bench** | `harness/bench.sh`: pdlang vs hvcc native cycles/sample on `test-osc.pd`, steady loop only, median/min/spread, equal geometry asserted (see `docs/BENCH.md`) | no — exit ≠ 0 only on a harness error |
+| **sweep-neg** (cycle 34) | `versions`, `cargo build`, then `harness/sweep.py --corpus harness/corpus-negative.txt --quick` (`--jobs 4` default; extra args ADDED, a later `--corpus FILE` replaces the file). The negative corpus merges the three hand-run `disc.txt` files (judge cycle 32, w1-vd cycle 33, judge cycle 33): 7 `<orig> => <variant> … expect=fail` rows (delay/vd~ ±1 sample, feedback gain) and 4 controls that MUST pass (3 `<orig> => <orig>` identity controls + the j19 write-size EQUIVALENCE control). sweep.py runs in **expectation mode** (see below) | yes — exit 0 iff exactly the `expect=fail` rows fail the SNR bar and every control passes |
+| **model** (cycle 34) | `versions`, then `harness/delay_model.py --emcc` (verbatim `test-delwrite.pd`, its 3 default geometries) and `harness/control_model.py --emcc --schedule --mutants` on the 3 verbatim control patches `test-line.pd`, `test-phasor-signal.pd`, `test-phasor-control.pd` (its 4 default geometries). No pdlang build. FAILS on a non-zero exit, a missing `MODEL EXACT` line, any non-zero `diff_native` / `diff_emcc` / `schedule_vs_model` (or `exact:false`), or a mutant that differs on NO patch/geometry. `diff_emcc_vs_native` and per-row `mutant_*` counts are reported, not gated. ~67 s, so it is **not** a leg of `full` (budget ~30 s) | yes |
+
+### Expected failures (sweep.py expectation mode, cycle 34)
+
+A corpus line ending in `expect=fail` (last token, after any `@geom …`), or a final row
+name passed to `--expect-fail NAME[,NAME…]` (repeatable; geometry-suffixed names for
+non-default geometries), marks a row that MUST fail. As soon as one row is so marked,
+sweep.py's exit is: 0 iff every expected-fail row fails **with an SNR bar failure**
+(`… dB vs … < 90`; a row failing only on MISSING / EMIT_ERR / ORACLE_ERR / GEOMETRY /
+link / run does not count as discriminated) AND every other row passes; else 1, with
+`EXPECTED-FAIL ok` / `CONTROL pass ok` / `UNEXPECTED …` per row. An `--expect-fail` name
+matching no row is a usage error (exit 2). Without any marked row the exit rule is the
+ordinary one. `harness/corpus-negative.txt` rows must never be added to
+`harness/corpus.txt` as positive rows.
 
 ### wasm oracle (cycle 30)
 
@@ -95,7 +112,8 @@ their `#ifndef` defaults are the CI geometry so `wasm_candidate.sh` is unchanged
 the wasm ctx shim has no partition mode), and `--compare-bin <old_pdlang>` (byte-identity of `.ll`+`.o`
 for all 6 `render-emit-*` subcommands, old vs `--bin`; exit ≠ 0 on any differing
 file or emit error). Cycle-32 evidence: `harness/evidence/sweep-cycle32.txt`; cycle 33 (geometry,
-delay corpus, `full` gate): `harness/evidence/sweep-cycle33.txt`.
+delay corpus, `full` gate): `harness/evidence/sweep-cycle33.txt`; cycle 34 (vd~ probes v1–v9 + verbatim
+`test-vd.pd` + judge j20–j24 in the corpus, `sweep-neg`, `model`): `harness/evidence/corpus-cycle34.txt`.
 
 ## Loop convention
 

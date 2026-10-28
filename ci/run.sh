@@ -18,6 +18,13 @@
 #                     # N (4 native / 2 emcc); `full` runs the --quick form. Extra
 #                     # args are ADDED to the defaults (--jobs 4 unless you pass
 #                     # --jobs); prints the wall time.
+#   ci/run.sh sweep-neg [sweep.py args]
+#                     # cycle 34: cargo build, then sweep.py --quick on the NEGATIVE corpus
+#                     # harness/corpus-negative.txt in expectation mode: PASS iff exactly
+#                     # the `expect=fail` rows fail the SNR bar and every identity control passes
+#   ci/run.sh model   # cycle 34: harness/delay_model.py --emcc + harness/control_model.py
+#                     # --emcc --schedule --mutants (3 verbatim control patches): FAIL on any
+#                     # non-zero differing count or a missing MODEL EXACT. ~67 s, so NOT in `full`.
 #
 # CONTAINER (cycle 29): the gate runs INSIDE the pinned build image (ci/Dockerfile:
 # LLVM 23.1.4, Rust 1.99.1, wasi-sdk 34, wasmtime 50, ARM GNU 15.2.1, gcc 13.3,
@@ -240,10 +247,108 @@ sweep () {
   say "sweep tier: PASS (every corpus row passes the bar)"
 }
 
+# sweep-neg tier (cycle 34, task 34.2): the NEGATIVE corpus harness/corpus-negative.txt
+# (the three hand-run disc.txt files merged) at --quick. sweep.py runs in
+# EXPECTATION MODE (rows marked `expect=fail`): exit 0 iff exactly the expected
+# rows fail the SNR bar and every identity control passes. Extra args are ADDED
+# (--jobs 4 kept unless given; a later --corpus FILE replaces the default).
+sweep_neg () {
+  local t0 rc
+  t0=$(date +%s)
+  versions
+  cd "$SRC" || fail "no src dir"
+  say "cargo build"
+  cargo build || fail "cargo build failed"
+  BIN="$CARGO_TARGET_DIR/debug/pdlang"
+  [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
+  cd "$ROOT" || fail "no repo root"
+  local args=("$@") a has_jobs=0
+  for a in "$@"; do
+    case "$a" in --jobs|--jobs=*) has_jobs=1 ;; esac
+  done
+  [ $has_jobs -eq 1 ] || args=(--jobs 4 "${args[@]}")
+  say "sweep-neg: harness/sweep.py --corpus harness/corpus-negative.txt --quick ${args[*]}"
+  python3 "$HARNESS/sweep.py" --bin "$BIN" --corpus "$HARNESS/corpus-negative.txt" --quick \
+    --out "$KIROCREW_SCRATCH/pdlang_sweep_neg" "${args[@]}"
+  rc=$?
+  echo "sweep-neg tier wall time: $(( $(date +%s) - t0 )) s"
+  [ $rc -eq 0 ] || fail "sweep-neg: the negative corpus did not fail exactly as expected (sweep.py rc=$rc; UNEXPECTED rows listed above)"
+  say "sweep-neg tier: PASS (exactly the expected rows fail; every identity control passes)"
+}
+
+# model tier (cycle 34, task 34.2): the pure-Python sample-exact specs of hvcc's
+# delays (harness/delay_model.py, verbatim test-delwrite.pd) and control/line~/
+# phasor~ lowering (harness/control_model.py on the 3 verbatim control patches),
+# each at its own default geometries, vs the native AND emcc hvcc oracles. FAILS
+# on a non-zero exit, a missing `MODEL EXACT` line, or any non-zero diff_native /
+# diff_emcc / schedule_vs_model count (diff_emcc_vs_native and mutant_* counts are
+# reported, not gated: mutants are SUPPOSED to differ). No pdlang build needed.
+HVCC_SIGNAL="/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal"
+model_check () {  # $1 = label, $2 = log file, $3 = rc
+  local label="$1" log="$2" rc="$3" bad
+  [ "$rc" -eq 0 ] || fail "model ($label): exit $rc"
+  grep -qx 'MODEL EXACT' "$log" || fail "model ($label): no 'MODEL EXACT' line"
+  bad=$(python3 - "$log" <<'PY'
+import json, sys
+n = 0
+for line in open(sys.argv[1]):
+    if not line.startswith("{"):
+        continue
+    row = json.loads(line)
+    for k, v in row.items():
+        if (k in ("diff_native", "diff_emcc", "schedule_vs_model")) and v != 0:
+            print(f"{row.get('patch', 'test-delwrite.pd')} {row['sr']}/{row['bs']}/{row['blocks']} {k}={v}")
+            n += 1
+    if row.get("exact") is False:
+        print(f"{row.get('patch')} {row['sr']}/{row['bs']}/{row['blocks']} exact=false"); n += 1
+sys.exit(0 if n == 0 else 1)
+PY
+) || fail "model ($label): non-zero differing count(s): $bad"
+  local rows
+  rows=$(grep -c '^{' "$log")
+  [ "$rows" -gt 0 ] || fail "model ($label): no result rows"
+  echo "model ($label): MODEL EXACT, $rows row(s), every diff_native/diff_emcc/schedule_vs_model = 0"
+}
+
+model_legs () {
+  local t0 rc log
+  t0=$(date +%s)
+  cd "$ROOT" || fail "no repo root"
+  log="$KIROCREW_SCRATCH/pdlang_model"; mkdir -p "$log"
+  say "model: harness/delay_model.py --emcc (verbatim test-delwrite.pd, default geometries)"
+  python3 "$HARNESS/delay_model.py" --emcc --scratch "$log/delay" 2>&1 | tee "$log/delay.log"
+  rc=${PIPESTATUS[0]}
+  model_check "delay" "$log/delay.log" "$rc"
+  say "model: harness/control_model.py --emcc --schedule --mutants (test-line, test-phasor-signal, test-phasor-control)"
+  python3 "$HARNESS/control_model.py" --emcc --schedule --mutants --scratch "$log/control" \
+    --pd "$HVCC_SIGNAL/test-line.pd" --pd "$HVCC_SIGNAL/test-phasor-signal.pd" \
+    --pd "$HVCC_SIGNAL/test-phasor-control.pd" 2>&1 \
+    | sed -E 's/, "schedule": \[.*\]//' | tee "$log/control.log"
+  rc=${PIPESTATUS[0]}
+  model_check "control" "$log/control.log" "$rc"
+  # discrimination: every mutant must differ on >= 1 geometry of >= 1 patch (a mutant
+  # can be inert on a patch that lacks its object, e.g. line_le on test-phasor-control)
+  local mu hits
+  for mu in del_plus1 line_le trigger_ltr retarget_x; do
+    hits=$(grep -E "^DISCRIM .* $mu: differs on [1-9]" "$log/control.log" | wc -l)
+    [ "$hits" -gt 0 ] || fail "model (control): mutant $mu differs on NO patch/geometry (the model does not discriminate it)"
+    echo "model (control): mutant $mu discriminated on $hits patch(es)"
+  done
+  echo "model wall time: $(( $(date +%s) - t0 )) s"
+}
+
+model () {
+  versions
+  model_legs
+  say "model tier: PASS (delay + control models sample-exact vs native and emcc hvcc)"
+}
+
 case "${1:-}" in
   quick) quick ;;
   full)  full ;;
   bench) bench ;;
   sweep) shift; sweep "$@" ;;
-  *) echo "usage: ci/run.sh {quick|full|bench|sweep [sweep.py args]}" >&2; exit 2 ;;
+  sweep-neg) shift; sweep_neg "$@" ;;
+  model) model ;;
+  *) echo "usage: ci/run.sh {quick|full|bench|sweep [sweep.py args]|sweep-neg [sweep.py args]|model}" >&2; exit 2 ;;
 esac
