@@ -8,7 +8,7 @@
 #                     # native-hvcc (gcc), wasm vs the emcc oracle (hvcc C built
 #                     # with emcc 6.0.13, Plan D54; native-hvcc number beside it),
 #                     # THEN the quick corpus sweep (harness/sweep.py --corpus
-#                     # --quick --jobs 4; cycle 33, R14) -- fails on any failing row,
+#                     # --quick --jobs 8 on >= 16 cores else 4 (B20, cycle 36); cycle 33, R14) -- fails on any failing row,
 #                     # THEN the sweep-err leg (cycle 35; harness/corpus-errors.txt, ~0.1 s)
 #   ci/run.sh sweep-err [sweep.py args]
 #                     # cycle 35: cargo build, then sweep.py on harness/corpus-errors.txt: every
@@ -104,7 +104,7 @@ quick () {
   cargo clippy --all-targets -- -D warnings || fail "clippy reported warnings"
   say "cargo test"
   cargo test || fail "cargo test failed"
-  say "harness self-test (harness/test_sweep.py: sweep.py ARM fma check + expect=error parser)"
+  say "harness self-test (harness/test_sweep.py: sweep.py ARM fma check + expect=error parser + mono layout)"
   python3 "$HARNESS/test_sweep.py" || fail "harness/test_sweep.py failed"
   echo "quick tier: PASS"
 }
@@ -193,14 +193,23 @@ parity_wasm () {
 }
 
 # quick corpus sweep leg of `full` (cycle 33, Plan R14): every corpus row at
-# N=2 native / 1 emcc hvcc, jobs 4, on the binary build_candidates built.
+# N=2 native / 1 emcc hvcc, on the binary build_candidates built.
+# Jobs (cycle 36, BACKLOG B20): 8 on a host with >= 16 cores (nproc), else 4. At 140
+# rows the leg took 243 s at --jobs 4 and 136 s at --jobs 8 on the 16-core host.
+sweep_quick_jobs () {
+  local n
+  n=$(nproc 2>/dev/null || echo 1)
+  if [ "$n" -ge 16 ]; then echo 8; else echo 4; fi
+}
+
 sweep_quick () {
-  local t0 rc
+  local t0 rc jobs
   t0=$(date +%s)
-  say "sweep (quick): harness/sweep.py --corpus harness/corpus.txt --quick --jobs 4"
+  jobs=$(sweep_quick_jobs)
+  say "sweep (quick): harness/sweep.py --corpus harness/corpus.txt --quick --jobs $jobs (nproc $(nproc 2>/dev/null || echo ?))"
   cd "$ROOT" || fail "no repo root"
   python3 "$HARNESS/sweep.py" --bin "$BIN" --corpus "$HARNESS/corpus.txt" \
-    --out "$KIROCREW_SCRATCH/pdlang_sweep_quick" --quick --jobs 4
+    --out "$KIROCREW_SCRATCH/pdlang_sweep_quick" --quick --jobs "$jobs"
   rc=$?
   echo "sweep (quick) wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "quick sweep: at least one corpus row fails the bar (sweep.py rc=$rc; failing rows listed above)"

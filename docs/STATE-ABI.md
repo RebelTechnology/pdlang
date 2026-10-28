@@ -156,6 +156,26 @@ slots = **48** bytes; test-phasor-signal.pd / test-phasor-control.pd = **48**; p
 p2 (depth-2 chain) and p6 = **64**. Every patch without control keeps its IR and
 `pdlang_ctx_size()` (`--compare-bin` 101 patches × 6 subcommands, 1212 files identical).
 
+**Cycle 36 (additive): message-driven `sig~` / `osc~`** (`docs/DESIGN-control.md` §9).
+Only in a control patch that has a `sig~` or `osc~` receiving a schedule message, two
+cell groups are appended right after 4j (so every cycle-35 control patch keeps its
+layout and bytes, `--compare-bin` corpus + both cycle-35 control corpora identical):
+
+| order | slots | type | per |
+|---|---|---|---|
+| 4k | `koscI_inc` | i32 | per message-driven `osc~` (file order, reached): the mutable increment of its inner `__phasor_k~f` (init = its arg's, exactly as the constant osc~); the phase is its group-1 slot |
+| 4l | `ksigI_v` | f32 | per message-driven `sig~` (file order): `__var~f`'s value `v` (init = the creation arg, default 0) |
+
+An osc~ frequency message reuses group 9 (`ctl_kK` = `(int32)(f * 2^32/sr)`); a phase
+message is a literal u32 store into the group-1 phase slot; a sig~ message is a literal
+f32 store. Per sample both groups are read after the due dispatches (osc~ = the
+unchanged osc~ kernel with the cell's increment; sig~ = a load). The render ABI holds
+the same cells as `entry` allocas.
+
+`dac~` channel arguments (B24, cycle 36) change no state: they only select which dac~
+inlet feeds pdlang's L / R output channel. The output layout stays `[bs L][bs R]`; a
+`dac~ 1` patch (one channel in hvcc) writes `+0.0` on R.
+
 `pdlang_ctx_size()` = `max(16, roundup(4 * slots, 16))` (a stateless patch still
 returns 16, since `malloc(0)` is not portable). Example: test-osc.pd = 2 phases + 2 incs =
 16 bytes; the every-kind unit-test patch (osc~, phasor~, lop~, hip~, bp~, noise~,
