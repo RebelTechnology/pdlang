@@ -106,6 +106,29 @@ Corpus rows added in cycle 36: verbatim `test-line` (+ 44100/37/300), `test-phas
 `test-phasor-control`, `control-model-cycle33/p1–p7` (p2 + 96000/64/500), judge
 `judge-probes-cycle35/q1–q4` (q4 + 48000/1/3000) → 140 rows.
 
+### Inexact rows — a NON-gating exactness report (cycle 37, task 37.2)
+
+The gate is the SNR bar (> 90 dB, C1), so a row can drift from 0 differing samples to
+91 dB without failing — `dacargs-cycle36/f1_osc_fracarg_finding.pd` (`osc~ 440.1`) passes
+at 90.85 dB with 47 723 differing (B27). After the table (and the `# mono rows` block)
+sweep.py prints ONE `# inexact rows` block: every **passing** row with any non-zero
+pdlang-vs-hvcc differing count — `natM.dN` / `natC.dN` (vs native hvcc build0; rows.json
+`natM_diff_nat` / `natC_diff_nat`, new in cycle 37), `wasmM`/`wasmC` `dE` / `dN` (vs emcc /
+native build0) and the mono `xnz` counts — with those counts and the row's SNRs. The
+`# rows=` summary line carries `inexact=N`. Failing rows are not listed (they are in the
+FAIL list), nor expected-error rows, nor the hvcc-vs-hvcc `em≠hv` count. It is a report
+for the judge: it never changes a row's status, the bar, or any exit code (sweep, `full`,
+`sweep-neg` expectation mode, `sweep-err`). Self-test: `harness/test_sweep.py`
+(`InexactReport`: a row with 0 counts is not listed, a passing row with dN=5 is, a failing
+row is not double-reported). Corpus rows added in cycle 37: w1-dacargs' cycle-36 probes
+`dacargs-cycle36/d1–d5, s1–s7, mono_m1, mono_m2, f1` (d2 + 44100/37/300, s2 + 48000/1/3000,
+mono_m2 + 96000/64/500) and judge `judge-probes-cycle36/r1–r6` (r6 + 44100/37/300) → 166
+rows; `sweep-err` + the 15 cycle-36 refusals (`dacargs-cycle36/herr/e01–e12`,
+`judge-probes-cycle36/herr/re1–re3`) → 46 rows; `sweep-neg` + a swapped `dac~` map (d2
+`dac~ 2 1 → 1 2`), a perturbed osc~ message (s2 `1234.5 → 1234.6`; variants in
+`harness/evidence/gate36-cycle37/neg/`) and the d2 identity control → 12 + 7. Evidence:
+`harness/evidence/gate36-cycle37.txt`.
+
 ### ARM `vfma` check vs constant folding (cycle 35, BACKLOG B21)
 
 The `.ll` pdlang writes is the pre-codegen IR; the ARM backend folds an `llvm.fma.f32`
