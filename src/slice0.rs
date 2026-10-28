@@ -637,6 +637,13 @@ enum Signal {
     /// its table at a fixed point of each sample (before or after the table's
     /// write, per `DelayReader::read_first`) and pre-seeded into the memo.
     DelRead(usize, usize),
+    /// A variable-delay `vd~` / `delread4~` (cycle 33, B14) — `(node index,
+    /// index into the delay plan's `used_vd`, delay-time signal in ms)`. hvcc's
+    /// `libs/pd/vd~.pd` op chain on the `delwrite~` table, evaluated where the
+    /// graph walk reaches it (so a vd~ in its own writer's input chain reads
+    /// before the write, every other vd~ after it — hvcc's schedule). See
+    /// `eval_node`.
+    VdRead(usize, usize, Box<Signal>),
 }
 
 /// Memo key of OUTLET 1 (imaginary) of a `cpole~` / `czero~` / `czero_rev~`
@@ -694,6 +701,7 @@ impl Signal {
             Signal::RZeroSig(ni, _, _, _, _) => *ni,
             Signal::CFilt(key, _, _, _, _, _) => *key,
             Signal::DelRead(ni, _) => *ni,
+            Signal::VdRead(ni, _, _) => *ni,
         }
     }
 }
@@ -1192,6 +1200,7 @@ impl FmaPlan {
             Signal::RZero(ni, k, s) => Signal::RZero(ni, k, bx(s)?),
             Signal::HipGain(ni, k, s) => Signal::HipGain(ni, k, bx(s)?),
             Signal::Biquad(ni, k, s) => Signal::Biquad(ni, k, bx(s)?),
+            Signal::VdRead(ni, k, s) => Signal::VdRead(ni, k, bx(s)?),
             Signal::CFilt(key, ni, k, kind, outlet, ins) => Signal::CFilt(
                 key,
                 ni,
@@ -1231,6 +1240,10 @@ struct DelayTable {
     name: String,
     /// The write delay in ms, rounded to f32 (hvcc's `58.6435f` C literal).
     wms: f32,
+    /// cycle 33: `Some(size)` for a bare `table del-<name> <size>` read only by
+    /// vd~ (no delwrite~; `writer` is then the `table` node): hvcc's
+    /// `hTable_init(size)` zero buffer, never written, head 0.
+    bare: Option<u32>,
 }
 
 /// One `delread~ <name> <ms>` (cycle 32).
@@ -1273,6 +1286,47 @@ struct DelayPlan {
     /// Indices into `readers` of the readers the graph walk reached, in
     /// first-encounter order (state is allocated only for these).
     used: std::cell::RefCell<Vec<usize>>,
+    /// Every `vd~` / `delread4~` node, file order (cycle 33).
+    vds: Vec<VdReader>,
+    /// Indices into `vds` of the reached vd~ that read a `delwrite~` table, in
+    /// first-encounter order.
+    used_vd: std::cell::RefCell<Vec<usize>>,
+}
+
+/// One `vd~ <name>` / `delread4~ <name>` (cycle 33, B14).
+#[derive(Debug, Clone)]
+struct VdReader {
+    node: usize,
+    /// Index into `DelayPlan::tables` (a `delwrite~` table, or a bare
+    /// `table del-<name> <size>` — hvcc's verbatim `test-vd.pd` — which is
+    /// never written, so every read is 0 and hvcc's output is +0.0).
+    table: usize,
+}
+
+/// The single `<name>` arg of a `vd~` / `delread4~` (hard errors for every
+/// unverified form, as `delay_args`).
+fn vd_name(n: &pdparse::Node) -> Result<String, String> {
+    match n.args.as_slice() {
+        [pdparse::Arg::Sym(s)] if s.contains('$') => Err(format!(
+            "{} (node {}) table name `{}` contains `$`: dollar-argument names are not supported",
+            n.name, n.index, s
+        )),
+        [pdparse::Arg::Sym(s)] => Ok(s.clone()),
+        [pdparse::Arg::Num(x)] => Err(format!(
+            "{} (node {}) has a numeric table name `{}`: not supported (unverified)",
+            n.name, n.index, x
+        )),
+        [] => Err(format!(
+            "{} (node {}) has no table name: `{} <name>` is required",
+            n.name, n.index, n.name
+        )),
+        _ => Err(format!(
+            "{} (node {}) takes exactly one arg (<name>), got {}",
+            n.name,
+            n.index,
+            n.args.len()
+        )),
+    }
 }
 
 /// The `(name, ms)` creation args of a `delwrite~` / `delread~` (hard errors for
@@ -1343,14 +1397,8 @@ impl DelayPlan {
         let mut nodes: Vec<&pdparse::Node> = patch.nodes.iter().collect();
         nodes.sort_by_key(|n| n.index);
         for n in &nodes {
+            #[allow(clippy::single_match)]
             match n.name.as_str() {
-                "vd~" | "delread4~" => {
-                    return Err(format!(
-                        "{} (node {}) is not supported: only fixed-delay delread~ is lowered \
-                         (variable delay needs a per-sample head signal, BACKLOG B14)",
-                        n.name, n.index
-                    ))
-                }
                 "delwrite~" => {
                     let (name, wms) = delay_args(n)?;
                     if let Some(t) = plan.tables.iter().find(|t| t.name == name) {
@@ -1388,6 +1436,7 @@ impl DelayPlan {
                         writer: n.index,
                         name,
                         wms,
+                        bare: None,
                     });
                 }
                 _ => {}
@@ -1438,13 +1487,136 @@ impl DelayPlan {
                 read_first: false,
             });
         }
+        // Bare `table <name> <n>` objects (cycle 33): only as the zero table of a
+        // vd~ with no delwrite~ (verbatim test-vd.pd). A bare table that shares
+        // its name with a delwrite~'s `del-<name>` table is unverified.
+        let mut bare: Vec<(String, usize)> = Vec::new();
+        for n in &nodes {
+            if n.name != "table" {
+                continue;
+            }
+            if let Some(pdparse::Arg::Sym(tn)) = n.args.first() {
+                if let Some(t) = plan
+                    .tables
+                    .iter()
+                    .find(|t| format!("del-{}", t.name) == *tn)
+                {
+                    return Err(format!(
+                        "table (node {}) `{}` has the name of delwrite~ (node {})'s table: \
+                         two tables with one name are not supported (unverified)",
+                        n.index, tn, t.writer
+                    ));
+                }
+                bare.push((tn.clone(), n.index));
+            }
+        }
+        for n in &nodes {
+            if n.name != "vd~" && n.name != "delread4~" {
+                continue;
+            }
+            let name = vd_name(n)?;
+            for e in patch.edges.iter() {
+                if e.dst_node == n.index && e.dst_inlet != 0 {
+                    return Err(format!(
+                        "{} (node {}) inlet {} is connected: {} has one signal inlet",
+                        n.name, n.index, e.dst_inlet, n.name
+                    ));
+                }
+                if e.src_node == n.index && e.src_outlet != 0 {
+                    return Err(format!(
+                        "{} (node {}) outlet {} is connected: {} has one outlet",
+                        n.name, n.index, e.src_outlet, n.name
+                    ));
+                }
+            }
+            let ins = patch.edges.iter().filter(|e| e.dst_node == n.index).count();
+            if ins == 0 {
+                return Err(format!(
+                    "{} (node {}) delay-time inlet is unconnected: not supported (unverified; \
+                     connect a signal, e.g. sig~ <ms>)",
+                    n.name, n.index
+                ));
+            }
+            if ins > 1 {
+                return Err(format!(
+                    "{} (node {}) has {} connections into its delay-time inlet: fan-in into \
+                     vd~ is not verified",
+                    n.name, n.index, ins
+                ));
+            }
+            let table = match plan.tables.iter().position(|t| t.name == name) {
+                Some(ti) => ti,
+                None => {
+                    let tn = format!("del-{}", name);
+                    let b = bare.iter().find(|(b, _)| *b == tn).map(|(_, i)| *i);
+                    match b.and_then(|bi| patch.node(bi)) {
+                        Some(bn) => {
+                            let size = match bn.args.as_slice() {
+                                [_, pdparse::Arg::Num(x)]
+                                    if *x >= 1.0
+                                        && x.fract() == 0.0
+                                        && *x <= DELAY_MAX_CAP as f64 =>
+                                {
+                                    *x as u32
+                                }
+                                _ => {
+                                    return Err(format!(
+                                        "table (node {}) `{}` read by {} (node {}): only `table \
+                                         <name> <size>` with a constant integer size in [1, {}] \
+                                         is supported",
+                                        bn.index, tn, n.name, n.index, DELAY_MAX_CAP
+                                    ))
+                                }
+                            };
+                            if patch
+                                .edges
+                                .iter()
+                                .any(|e| e.src_node == bn.index || e.dst_node == bn.index)
+                            {
+                                return Err(format!(
+                                    "table (node {}) `{}` is connected: messages to tables are \
+                                     not supported (no control scheduler)",
+                                    bn.index, tn
+                                ));
+                            }
+                            match plan.tables.iter().position(|t| t.writer == bn.index) {
+                                Some(ti) => ti,
+                                None => {
+                                    plan.tables.push(DelayTable {
+                                        writer: bn.index,
+                                        name: name.clone(),
+                                        wms: 0.0,
+                                        bare: Some(size),
+                                    });
+                                    plan.tables.len() - 1
+                                }
+                            }
+                        }
+                        None => {
+                            return Err(format!(
+                                "{} (node {}) reads table `{}` but no delwrite~ writes it (and \
+                                 there is no `table del-{} <size>`)",
+                                n.name, n.index, name, name
+                            ))
+                        }
+                    }
+                }
+            };
+            plan.vds.push(VdReader {
+                node: n.index,
+                table,
+            });
+        }
         if plan.tables.is_empty() {
             return Ok(plan);
         }
         for (ti, t) in plan.tables.iter().enumerate() {
-            if !plan.readers.iter().any(|r| r.table == ti) {
+            if !plan.readers.iter().any(|r| r.table == ti)
+                && !plan.vds.iter().any(|v| v.table == ti)
+            {
                 return Err(format!(
-                    "delwrite~ (node {}) table `{}` has no delread~: not supported (unverified)",
+                    "delwrite~ (node {}) table `{}` has no delread~ / vd~: not supported \
+                     (unverified)",
                     t.writer, t.name
                 ));
             }
@@ -1483,7 +1655,50 @@ impl DelayPlan {
                 }
             }
         }
+        // vd~ (cycle 33): hvcc's order verified (generated process(), evidence
+        // vd-cycle33.txt) for a vd~ outside every writer's input chain (read
+        // after all writes) and for a vd~ in ITS OWN writer's chain (feedback:
+        // read before the write). A vd~ in another table's writer chain, or a
+        // vd~ whose delay-time chain contains a delay-line read, is unverified.
+        let readers_nodes: HashSet<usize> = plan
+            .readers
+            .iter()
+            .map(|r| r.node)
+            .chain(plan.vds.iter().map(|v| v.node))
+            .collect();
+        for v in plan.vds.iter() {
+            for (ti, a) in anc.iter().enumerate() {
+                if a.contains(&v.node) && v.table != ti {
+                    return Err(format!(
+                        "vd~ (node {}) feeds delwrite~ (node {}) of table `{}`, not its own \
+                         table: the read/write order of cascaded delay lines in hvcc's schedule \
+                         is not verified",
+                        v.node, plan.tables[ti].writer, plan.tables[ti].name
+                    ));
+                }
+            }
+            if let Some(r) = ancestors(v.node).iter().find(|x| readers_nodes.contains(x)) {
+                return Err(format!(
+                    "vd~ (node {}) delay time depends on the delay-line read (node {}): that \
+                     schedule is not verified",
+                    v.node, r
+                ));
+            }
+        }
         Ok(plan)
+    }
+
+    /// Intern vd~ node `node` (first encounter); index into `used_vd`.
+    fn use_vd(&self, node: usize) -> Option<usize> {
+        let vi = self.vds.iter().position(|v| v.node == node)?;
+        let mut u = self.used_vd.borrow_mut();
+        Some(match u.iter().position(|x| *x == vi) {
+            Some(i) => i,
+            None => {
+                u.push(vi);
+                u.len() - 1
+            }
+        })
     }
 
     fn is_empty(&self) -> bool {
@@ -2523,6 +2738,16 @@ fn resolve_edge(
             })?;
             Ok(Signal::DelRead(src.index, k))
         }
+        "vd~" | "delread4~" => {
+            // Variable delay (cycle 33): validated by `DelayPlan::build` (one
+            // signal into inlet 0, outlet 0 only, a matching delwrite~ or bare
+            // zero table).
+            let k = srp.delay.use_vd(src.index).ok_or_else(|| {
+                format!("{} (node {}) was not planned (internal error)", src.name, src.index)
+            })?;
+            let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
+            Ok(Signal::VdRead(src.index, k, Box::new(input)))
+        }
         other => Err(format!(
             "node {} inlet {} is driven by `{}`, expected osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/abs~/exp~/q8_sqrt~/sqrt~/cos~/rpole~/rzero~/rzero_rev~/biquad~/cpole~/czero~/czero_rev~/r~ (osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/abs~/exp~/q8_sqrt~/sqrt~/cos~/rpole~/rzero~/rzero_rev~/biquad~/cpole~/czero~/czero_rev~/s~/r~/dac~ scope)",
             dst_node, dst_inlet, other
@@ -2856,6 +3081,7 @@ fn eval_node<'ctx>(
     oscs: &[OscInstance<'ctx>],
     lops: &[FilterInstance<'ctx>],
     noises: &[PointerValue<'ctx>],
+    vds: &[VdInst<'ctx>],
     cache: &mut std::collections::HashMap<usize, FloatValue<'ctx>>,
 ) -> FloatValue<'ctx> {
     // One value per node per sample: if this node was already lowered this
@@ -2884,7 +3110,7 @@ fn eval_node<'ctx>(
         }
         Signal::Mul(_, left, right) => {
             let l = eval_node(
-                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, cache,
+                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
             );
             match right {
                 BinRight::Scalar(s) => {
@@ -2893,7 +3119,7 @@ fn eval_node<'ctx>(
                 }
                 BinRight::Signal(rs) => {
                     let r = eval_node(
-                        rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, cache,
+                        rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
                     );
                     builder.build_float_mul(l, r, "mul").unwrap()
                 }
@@ -2903,7 +3129,7 @@ fn eval_node<'ctx>(
             // `+~`: a plain `fadd float` (0 fast-math, C2) — the sibling of the
             // `*~` plain fmul. Two signals, or signal×scalar, exactly like `*~`.
             let l = eval_node(
-                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, cache,
+                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
             );
             match right {
                 BinRight::Scalar(s) => {
@@ -2912,7 +3138,7 @@ fn eval_node<'ctx>(
                 }
                 BinRight::Signal(rs) => {
                     let r = eval_node(
-                        rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, cache,
+                        rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
                     );
                     builder.build_float_add(l, r, "add").unwrap()
                 }
@@ -2924,7 +3150,7 @@ fn eval_node<'ctx>(
             // scalar/second-signal the RIGHT (subtrahend). Matches hvcc's
             // `__hv_sub_f` (`bIn0 - bIn1`). No new kernel.
             let l = eval_node(
-                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, cache,
+                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
             );
             match right {
                 BinRight::Scalar(s) => {
@@ -2933,7 +3159,7 @@ fn eval_node<'ctx>(
                 }
                 BinRight::Signal(rs) => {
                     let r = eval_node(
-                        rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, cache,
+                        rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
                     );
                     builder.build_float_sub(l, r, "sub").unwrap()
                 }
@@ -2949,12 +3175,12 @@ fn eval_node<'ctx>(
             // hvcc: `is_zero = (right == 0); result = select(is_zero, 0.0, l/right)`
             // (C1 parity — matching hvcc, not inventing a guard it lacks).
             let l = eval_node(
-                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, cache,
+                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
             );
             let r = match right {
                 BinRight::Scalar(s) => f32t.const_float(*s),
                 BinRight::Signal(rs) => eval_node(
-                    rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, cache,
+                    rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
                 ),
             };
             let quotient = builder.build_float_div(l, r, "div").unwrap();
@@ -2978,12 +3204,12 @@ fn eval_node<'ctx>(
             // hvcc. Commutative, but keep `l` = inlet 0, `r` = arg/inlet 1 for
             // provenance. 0 fast-math, no new kernel.
             let l = eval_node(
-                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, cache,
+                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
             );
             let r = match right {
                 BinRight::Scalar(s) => f32t.const_float(*s),
                 BinRight::Signal(rs) => eval_node(
-                    rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, cache,
+                    rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
                 ),
             };
             build_fp_binop_intrinsic(module, builder, f32t, "llvm.maxnum.f32", l, r, "max")
@@ -2994,12 +3220,12 @@ fn eval_node<'ctx>(
             // `HV_SIMD_NONE`). NOT an `fcmp olt`+`select`. C1 = match hvcc.
             // Commutative, 0 fast-math, no new kernel.
             let l = eval_node(
-                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, cache,
+                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
             );
             let r = match right {
                 BinRight::Scalar(s) => f32t.const_float(*s),
                 BinRight::Signal(rs) => eval_node(
-                    rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, cache,
+                    rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
                 ),
             };
             build_fp_binop_intrinsic(module, builder, f32t, "llvm.minnum.f32", l, r, "min")
@@ -3010,7 +3236,7 @@ fn eval_node<'ctx>(
             // input is memoised, so when wrap~'s `-~` already lowered it this
             // sample, this is a cache hit (no second phasor~ advance). 0 fast-math.
             let x = eval_node(
-                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, cache,
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
             );
             floor_f32(module, builder, f32t, x)
         }
@@ -3025,7 +3251,7 @@ fn eval_node<'ctx>(
             // sample; the whole node is memoised by the lop~ index, so a fanned
             // lop~ output updates its state once.
             let x = eval_node(
-                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, cache,
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
             );
             let l = &lops[*slot];
             // lop~ folds its `*~ k` here (`k = Some`); hip~'s RPole input is the
@@ -3066,7 +3292,7 @@ fn eval_node<'ctx>(
             // Exactly ONE load and ONE store of the delay slot per sample (the
             // node is memoised). `* 1.0f` omitted: exact identity (see Signal doc).
             let x = eval_node(
-                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, cache,
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
             );
             let x1 = lops[*slot]
                 .x1_ptr
@@ -3081,7 +3307,7 @@ fn eval_node<'ctx>(
         Signal::HipGain(_, slot, input) => {
             // hip~'s output `*~ g`: hvcc `__hv_varread_f(g)` + `__hv_mul_f(z, g)`.
             let z = eval_node(
-                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, cache,
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
             );
             let g = lops[*slot]
                 .g
@@ -3120,7 +3346,7 @@ fn eval_node<'ctx>(
             // Exactly four loads + four stores of this bp~'s cells per sample;
             // the node is memoised by the bp~ index, so a fanned bp~ updates once.
             let x = eval_node(
-                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, cache,
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
             );
             let q = lops[*slot]
                 .bq
@@ -3156,6 +3382,102 @@ fn eval_node<'ctx>(
                 ni, k
             )
         }
+        Signal::VdRead(_, k, input) => {
+            // `vd~` / `delread4~` (cycle 33, B14) — hvcc's `libs/pd/vd~.pd` as
+            // its GENERATED process() runs it on HV_SIMD_NONE (evidence
+            // harness/evidence/vd-cycle33.txt §1), op for op, f32 unless noted:
+            //   H    = (float) table->head        __hv_tabhead_f (u32 -> f32)
+            //   a0   = H + -1.0f                  __hv_var_k_f_r(-1) ; __hv_add_f
+            //   d    = in * s1k                   __hv_mul_f (ms -> samples)
+            //   d    = fminf(d, SZ - 1)           __hv_min_f
+            //   d    = fmaxf(d, 0.0f)             __hv_zero_f ; __hv_max_f
+            //   x    = a0 - d                     __hv_sub_f
+            //   f    = floorf(x)                  __hv_floor_f
+            //   wv   = (f < 0) ? SZ : 0.0f        __hv_lt_f ; __hv_and_f(SZ, lt)
+            //   i    = (int) (f + wv)  (i32)      __hv_add_f ; __hv_cast_fi
+            //   b    = buf[i + 1], a = buf[i]     __hv_add_i ; __hv_tabread_if x2
+            //   y    = fmaf(b - a, x - f, a)      __hv_sub_f x2 ; __hv_fma_f
+            // `__hv_and_f` NONE returns SZ when lt == 1 and 0 when lt == 0 (SZ >= 1
+            // always, init clamps), so it is a select. 0 <= i <= size - 1 because
+            // 0 <= H <= size and 0 <= d <= size - 1, so i + 1 <= size (the mirror
+            // slot). Plain IEEE ops + llvm.{minnum,maxnum,floor,fma}.f32, 0
+            // fast-math (C2).
+            let din = eval_node(
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+            );
+            let v = vds[*k];
+            let nm = |s: &str| format!("vd{}_{}", k, s);
+            let th = builder
+                .build_load(i32t, v.th, &nm("th"))
+                .unwrap()
+                .into_int_value();
+            let hf = builder
+                .build_unsigned_int_to_float(th, f32t, &nm("h"))
+                .unwrap();
+            let a0 = builder
+                .build_float_add(hf, f32t.const_float(-1.0), &nm("a0"))
+                .unwrap();
+            let d = builder.build_float_mul(din, v.s1k, &nm("d")).unwrap();
+            let d1 = build_fp_binop_intrinsic(
+                module,
+                builder,
+                f32t,
+                "llvm.minnum.f32",
+                d,
+                v.szm1,
+                &nm("dmin"),
+            );
+            let d2 = build_fp_binop_intrinsic(
+                module,
+                builder,
+                f32t,
+                "llvm.maxnum.f32",
+                d1,
+                f32t.const_float(0.0),
+                &nm("dmax"),
+            );
+            let x = builder.build_float_sub(a0, d2, &nm("x")).unwrap();
+            let f = floor_f32(module, builder, f32t, x);
+            let lt = builder
+                .build_float_compare(
+                    inkwell::FloatPredicate::OLT,
+                    f,
+                    f32t.const_float(0.0),
+                    &nm("lt"),
+                )
+                .unwrap();
+            let wv = builder
+                .build_select(lt, v.sz, f32t.const_float(0.0), &nm("wv"))
+                .unwrap()
+                .into_float_value();
+            let idxf = builder.build_float_add(f, wv, &nm("idxf")).unwrap();
+            let i = builder
+                .build_float_to_signed_int(idxf, i32t, &nm("i"))
+                .unwrap();
+            let i1 = builder
+                .build_int_add(i, i32t.const_int(1, false), &nm("i1"))
+                .unwrap();
+            // SAFETY: 0 <= i, i + 1 <= size <= cap (see above), inside cap + 1 words.
+            let pb = unsafe { builder.build_in_bounds_gep(f32t, v.buf, &[i1], &nm("pb")) }.unwrap();
+            let pa = unsafe { builder.build_in_bounds_gep(f32t, v.buf, &[i], &nm("pa")) }.unwrap();
+            let b = builder
+                .build_load(f32t, pb, &nm("b"))
+                .unwrap()
+                .into_float_value();
+            let a = builder
+                .build_load(f32t, pa, &nm("a"))
+                .unwrap()
+                .into_float_value();
+            let diff = builder.build_float_sub(b, a, &nm("diff")).unwrap();
+            let frac = builder.build_float_sub(x, f, &nm("frac")).unwrap();
+            builder
+                .build_call(fma_fn, &[diff.into(), frac.into(), a.into()], &nm("y"))
+                .unwrap()
+                .try_as_basic_value()
+                .basic()
+                .unwrap()
+                .into_float_value()
+        }
         Signal::VarRead(ni, slot) => {
             // Delayed r~ reads are loaded ONCE at the start of each sample and
             // pre-seeded into `cache` (build_module_from_graph_seeded), so the
@@ -3169,7 +3491,7 @@ fn eval_node<'ctx>(
             // hvcc `__hv_fma_f` HV_SIMD_NONE = `fmaf(a, b, c)` (one rounding):
             // the `llvm.fma.f32` intrinsic, no fast-math flag (C2).
             let la = eval_node(
-                a, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, cache,
+                a, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
             );
             let operand = |r: &BinRight,
                            cache: &mut std::collections::HashMap<usize, FloatValue<'ctx>>|
@@ -3177,7 +3499,7 @@ fn eval_node<'ctx>(
                 match r {
                     BinRight::Scalar(s) => f32t.const_float(*s),
                     BinRight::Signal(rs) => eval_node(
-                        rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, cache,
+                        rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
                     ),
                 }
             };
@@ -3195,7 +3517,7 @@ fn eval_node<'ctx>(
             // hvcc `__hv_abs_f` / `__hv_exp_f` / `__hv_sqrt_f` HV_SIMD_NONE =
             // fabsf / expf / sqrtf: one intrinsic call, 0 fast-math (C2).
             let x = eval_node(
-                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, cache,
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
             );
             unary_f32(module, builder, f32t, op.intrinsic(), x)
         }
@@ -3206,7 +3528,7 @@ fn eval_node<'ctx>(
             // `fcmp ogt` is false for NaN / -0.0 / +0.0 (as C's `>`), so those
             // give +0.0; `sqrtf` of a negative is NaN but masked. 0 fast-math.
             let x = eval_node(
-                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, cache,
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
             );
             let zero = f32t.const_float(0.0);
             let gt = builder
@@ -3227,12 +3549,12 @@ fn eval_node<'ctx>(
             // buffer when inlet 1 is unconnected), `y = x - b * ym; ym = y`.
             // ONE load + ONE store of this node's own cell per sample (memoised).
             let x = eval_node(
-                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, cache,
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
             );
             let b = match coef {
                 Some(c) => {
                     let a = eval_node(
-                        c, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, cache,
+                        c, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
                     );
                     builder
                         .build_float_mul(a, f32t.const_float(-1.0), "rpole_b")
@@ -3256,11 +3578,11 @@ fn eval_node<'ctx>(
             //   rzero_rev~: z = d - x * a        (unconnected a: z = d)
             // ONE load + ONE store of this node's own delay cell per sample.
             let x = eval_node(
-                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, cache,
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
             );
             let a = coef.as_ref().map(|c| {
                 eval_node(
-                    c, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, cache,
+                    c, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
                 )
             });
             let x1 = lops[*slot].ym_ptr;
@@ -3287,7 +3609,7 @@ fn eval_node<'ctx>(
             for s in ins.iter() {
                 v.push(s.as_ref().map(|s| {
                     eval_node(
-                        s, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, cache,
+                        s, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
                     )
                 }));
             }
@@ -3576,7 +3898,7 @@ fn build_graph_module<'ctx>(
     // input may reach more readers of its own table — feedback — hence the loop).
     let dp = &srp.delay;
     let mut del_tables: Vec<usize> = Vec::new();
-    let mut del_inputs: Vec<Signal> = Vec::new();
+    let mut del_inputs: Vec<Option<Signal>> = Vec::new();
     loop {
         for ri in dp.used.borrow().iter() {
             let t = dp.readers[*ri].table;
@@ -3584,11 +3906,25 @@ fn build_graph_module<'ctx>(
                 del_tables.push(t);
             }
         }
+        // vd~ tables (cycle 33) after every fixed-reader table: a patch without
+        // vd~ keeps its table order (and IR) unchanged.
+        for vi in dp.used_vd.borrow().iter() {
+            let t = dp.vds[*vi].table;
+            if !del_tables.contains(&t) {
+                del_tables.push(t);
+            }
+        }
         if del_inputs.len() == del_tables.len() {
             break;
         }
-        let w = dp.tables[del_tables[del_inputs.len()]].writer;
-        del_inputs.push(resolve_signal(
+        let tb = &dp.tables[del_tables[del_inputs.len()]];
+        if tb.bare.is_some() {
+            // Bare vd~ table (cycle 33): never written, no input.
+            del_inputs.push(None);
+            continue;
+        }
+        let w = tb.writer;
+        del_inputs.push(Some(resolve_signal(
             patch,
             w,
             0,
@@ -3596,9 +3932,10 @@ fn build_graph_module<'ctx>(
             &mut lops_order,
             &mut noises_order,
             &srp,
-        )?);
+        )?));
     }
     let del_used: Vec<usize> = dp.used.borrow().clone();
+    let vd_used: Vec<usize> = dp.used_vd.borrow().clone();
 
     // hvcc's fma_replacement (cycle 26, R16): rewrite the resolved trees AFTER
     // resolution, so slot interning order (and every non-fusing patch's IR) is
@@ -3612,14 +3949,17 @@ fn build_graph_module<'ctx>(
         .collect::<Result<Vec<Signal>, String>>()?;
     let del_inputs = del_inputs
         .into_iter()
-        .map(|s| fma_plan.apply(s))
-        .collect::<Result<Vec<Signal>, String>>()?;
+        .map(|s| s.map(|s| fma_plan.apply(s)).transpose())
+        .collect::<Result<Vec<Option<Signal>>, String>>()?;
     // Compile-time capacity per used table at `max_sr` (Option A, D62).
     let del_caps: Vec<u32> = del_tables
         .iter()
         .map(|t| {
             let tb = &dp.tables[*t];
-            let cap = delay_size_at(max_sr, tb.wms);
+            let cap = match tb.bare {
+                Some(n) => n as u64,
+                None => delay_size_at(max_sr, tb.wms),
+            };
             if cap > DELAY_MAX_CAP as u64 {
                 Err(format!(
                     "delwrite~ (node {}) `{}` needs {} samples at the max sample rate {} Hz: \
@@ -4119,6 +4459,11 @@ fn build_graph_module<'ctx>(
         let mut sizes: Vec<(IntValue, FloatValue)> = Vec::new();
         for (ti, t) in del_tables.iter().enumerate() {
             let tb = &dp.tables[*t];
+            if let Some(n) = tb.bare {
+                // Bare vd~ table (cycle 33): `hTable_init(n)`, size n (HV_N_SIMD = 1).
+                sizes.push((i32t.const_int(n as u64, false), f32t.const_float(n as f64)));
+                continue;
+            }
             let n = builder
                 .build_float_mul(
                     sr1k,
@@ -4245,6 +4590,42 @@ fn build_graph_module<'ctx>(
                 )
                 .unwrap();
             del_rt.tables.push((w_ptrs[ti], buf, sizes[ti].0));
+        }
+        // vd~ (cycle 33, B14): per table a vd~ reads, hvcc's remote table head
+        // (`HvTable.head`, 0 at `hTable_init`, set to `w + 1` by every
+        // `__hv_tabwrite_f`) and the k-rate constants of `vd~.pd`'s loadbang
+        // chain (priority -1, so after delwrite~'s `resize`):
+        //   SZ   = (float) size        `table del-$1 size` -> `system`
+        //   SZm1 = SZ - 1.0f           `- 1` (cBinop_k SUBTRACT)
+        //   s1k  = (float) sr / 1000.0f `samplerate~` -> `/ 1000` (== del_sr1k)
+        // Emitted ONLY when a vd~ is reached: every other module is unchanged.
+        if !vd_used.is_empty() {
+            del_rt.s1k = Some(sr1k);
+            for (ti, t) in del_tables.iter().enumerate() {
+                let has_vd = vd_used.iter().any(|vi| dp.vds[*vi].table == *t);
+                if !has_vd {
+                    del_rt.vt.push(None);
+                    continue;
+                }
+                let th = st.alloc(&builder, i32t.into(), &format!("del{}_th", ti));
+                builder.build_store(th, i32t.const_zero()).unwrap();
+                let szf = builder
+                    .build_unsigned_int_to_float(sizes[ti].0, f32t, &format!("del{}_szf", ti))
+                    .unwrap();
+                let szm1 = builder
+                    .build_float_sub(szf, one, &format!("del{}_szm1", ti))
+                    .unwrap();
+                del_rt.vt.push(Some((th, szf, szm1)));
+            }
+            for vi in vd_used.iter() {
+                let t = dp.vds[*vi].table;
+                del_rt.vds.push(
+                    del_tables
+                        .iter()
+                        .position(|x| *x == t)
+                        .expect("vd~ table used"),
+                );
+            }
         }
         del_rt.inputs = del_inputs;
     }
@@ -4469,8 +4850,47 @@ struct DelayRt<'ctx> {
     /// Per used reader (first-encounter order): (read head `r`, table index,
     /// read-before-write, delread~ node index).
     readers: Vec<(PointerValue<'ctx>, usize, bool, usize)>,
-    /// Per used table: the resolved signal feeding its `delwrite~`.
-    inputs: Vec<Signal>,
+    /// Per used table: the resolved signal feeding its `delwrite~` (`None` for
+    /// a bare vd~ table, cycle 33: never written).
+    inputs: Vec<Option<Signal>>,
+    /// vd~ (cycle 33). Per used table (empty without vd~): `Some((table head
+    /// cell, SZ, SZ - 1))` when a vd~ reads the table.
+    #[allow(clippy::type_complexity)]
+    vt: Vec<Option<(PointerValue<'ctx>, FloatValue<'ctx>, FloatValue<'ctx>)>>,
+    /// `(float) sr / 1000.0f` for vd~ (`None` without vd~).
+    s1k: Option<FloatValue<'ctx>>,
+    /// Per used vd~ (first-encounter order): its table index.
+    vds: Vec<usize>,
+}
+
+/// What one `vd~` needs in the per-sample body (cycle 33): its table's buffer,
+/// remote head cell and k-rate constants.
+#[derive(Clone, Copy)]
+struct VdInst<'ctx> {
+    buf: PointerValue<'ctx>,
+    th: PointerValue<'ctx>,
+    sz: FloatValue<'ctx>,
+    szm1: FloatValue<'ctx>,
+    s1k: FloatValue<'ctx>,
+}
+
+impl<'ctx> DelayRt<'ctx> {
+    /// The per-vd~ handles, in `Signal::VdRead` index order.
+    fn vd_insts(&self) -> Vec<VdInst<'ctx>> {
+        self.vds
+            .iter()
+            .map(|ti| {
+                let (th, sz, szm1) = self.vt[*ti].expect("vd~ table has vd state");
+                VdInst {
+                    buf: self.tables[*ti].1,
+                    th,
+                    sz,
+                    szm1,
+                    s1k: self.s1k.expect("vd~ s1k"),
+                }
+            })
+            .collect()
+    }
 }
 
 /// The graph-level inputs of the per-sample body (shared render/ctx).
@@ -4532,6 +4952,12 @@ fn emit_block_loop<'ctx>(
     // once; a *~ feeding both dac~ inlets multiplies once). L then R, matching
     // the hand-built osc~/dac~ emission order for byte-identity on test-osc.pd.
     let mut cache: std::collections::HashMap<usize, FloatValue> = std::collections::HashMap::new();
+    // vd~ handles (cycle 33; empty without vd~).
+    let vd_insts = dl.vd_insts();
+    let vds = &vd_insts[..];
+    // Per used table read by a vd~: the "mirror due" flag of this sample's write
+    // (see the table write below), applied at the END of the sample.
+    let mut mirror_due: Vec<(PointerValue<'ctx>, IntValue<'ctx>, IntValue<'ctx>)> = Vec::new();
     // Delayed r~ reads (cycle 23): load every var slot FIRST (hvcc schedules
     // these reads before the var's write) and seed the memo for each r~ node.
     if !var_ptrs.is_empty() {
@@ -4597,8 +5023,12 @@ fn emit_block_loop<'ctx>(
             }
         }
         for (ti, input) in dl.inputs.iter().enumerate() {
+            let input = match input {
+                Some(i) => i,
+                None => continue,
+            };
             let x = eval_node(
-                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, &mut cache,
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, &mut cache,
             );
             let (wp, buf, size) = dl.tables[ti];
             let w = builder
@@ -4607,6 +5037,43 @@ fn emit_block_loop<'ctx>(
                 .into_int_value();
             let p = elem(buf, w, &format!("del{}_p", ti));
             builder.build_store(p, x).unwrap();
+            if let Some(Some((th, _, _))) = dl.vt.get(ti) {
+                // vd~ (cycle 33): `hTable_setHead(table, w + 1)` after the store
+                // (HvSignalTabwrite.h). hvcc's write-wrap timer (t = k*size, k >=
+                // 1) arms the `mirror` message one sample later, which copies
+                // buf[0] into the mirror slot buf[size] BEFORE that sample's
+                // signal (HvTable.c `mirror`). Equivalently: a write at w == 0
+                // whose previous head is non-zero (head is 0 only before the very
+                // first write) is mirrored at the end of this sample.
+                let th_old = builder
+                    .build_load(i32t, *th, &format!("del{}_th.v", ti))
+                    .unwrap()
+                    .into_int_value();
+                let h = builder
+                    .build_int_add(w, i32t.const_int(1, false), &format!("del{}_h", ti))
+                    .unwrap();
+                builder.build_store(*th, h).unwrap();
+                let w0 = builder
+                    .build_int_compare(
+                        IntPredicate::EQ,
+                        w,
+                        i32t.const_zero(),
+                        &format!("del{}_w0", ti),
+                    )
+                    .unwrap();
+                let lapped = builder
+                    .build_int_compare(
+                        IntPredicate::NE,
+                        th_old,
+                        i32t.const_zero(),
+                        &format!("del{}_lapped", ti),
+                    )
+                    .unwrap();
+                let due = builder
+                    .build_and(w0, lapped, &format!("del{}_mdue", ti))
+                    .unwrap();
+                mirror_due.push((buf, size, due));
+            }
             advance(wp, w, size, &format!("del{}_w", ti));
         }
         for k in 0..dl.readers.len() {
@@ -4620,7 +5087,7 @@ fn emit_block_loop<'ctx>(
     // L sample: evaluate the signal feeding dac~ inlet 0, store at idx_l.
     let sample_l = match g.sig_l {
         Some(sl) => eval_node(
-            sl, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, &mut cache,
+            sl, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, &mut cache,
         ),
         None => zero_out,
     };
@@ -4630,7 +5097,7 @@ fn emit_block_loop<'ctx>(
     // already lowered for L this sample), store at idx_r.
     let sample_r = match g.sig_r {
         Some(sr_sig) => eval_node(
-            sr_sig, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, &mut cache,
+            sr_sig, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, &mut cache,
         ),
         None => zero_out,
     };
@@ -4641,9 +5108,33 @@ fn emit_block_loop<'ctx>(
     // store it for the NEXT sample's read (hvcc's `__hv_varwrite_f`).
     for (i, input) in g.var_inputs.iter().enumerate() {
         let v = eval_node(
-            input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, &mut cache,
+            input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, &mut cache,
         );
         builder.build_store(var_ptrs[i], v).unwrap();
+    }
+    // vd~ mirror slot (cycle 33): buf[size] = due ? buf[0] : buf[size].
+    for (k, (buf, size, due)) in mirror_due.iter().enumerate() {
+        // SAFETY: index 0 and `size` (<= cap) are inside the cap + 1 words.
+        let p0 = unsafe {
+            builder.build_in_bounds_gep(f32t, *buf, &[i32t.const_zero()], &format!("vdm{}_p0", k))
+        }
+        .unwrap();
+        let pm =
+            unsafe { builder.build_in_bounds_gep(f32t, *buf, &[*size], &format!("vdm{}_pm", k)) }
+                .unwrap();
+        let v0 = builder
+            .build_load(f32t, p0, &format!("vdm{}_v0", k))
+            .unwrap()
+            .into_float_value();
+        let vm = builder
+            .build_load(f32t, pm, &format!("vdm{}_vm", k))
+            .unwrap()
+            .into_float_value();
+        let nv = builder
+            .build_select(*due, v0, vm, &format!("vdm{}_nv", k))
+            .unwrap()
+            .into_float_value();
+        builder.build_store(pm, nv).unwrap();
     }
     builder.build_unconditional_branch(iinc).unwrap();
 
@@ -4734,6 +5225,21 @@ fn emit_ctx_process<'ctx>(
         .iter()
         .enumerate()
         .map(|(i, t)| store_const(t.2.into(), &format!("del{}_size", i)))
+        .collect();
+    // vd~ (cycle 33): s1k once, then (SZ, SZ - 1) per table a vd~ reads.
+    let s1k_slot: Option<usize> = dl.s1k.map(|v| store_const(v.into(), "vd_s1k"));
+    let vt_slots: Vec<Option<(usize, usize)>> = dl
+        .vt
+        .iter()
+        .enumerate()
+        .map(|(i, v)| {
+            v.map(|(_, sz, szm1)| {
+                (
+                    store_const(sz.into(), &format!("del{}_szf", i)),
+                    store_const(szm1.into(), &format!("del{}_szm1", i)),
+                )
+            })
+        })
         .collect();
     builder.build_return(None).unwrap();
 
@@ -4837,6 +5343,22 @@ fn emit_ctx_process<'ctx>(
             .map(|(r, ti, first, node)| (remap(*r), *ti, *first, *node))
             .collect(),
         inputs: dl.inputs.clone(),
+        vt: dl
+            .vt
+            .iter()
+            .zip(&vt_slots)
+            .enumerate()
+            .map(|(i, (v, sl))| match (v, sl) {
+                (Some((th, _, _)), Some((a, b))) => Some((
+                    remap(*th),
+                    load_f(*a, &format!("del{}_szf.v", i)),
+                    load_f(*b, &format!("del{}_szm1.v", i)),
+                )),
+                _ => None,
+            })
+            .collect(),
+        s1k: s1k_slot.map(|sl| load_f(sl, "vd_s1k.v")),
+        vds: dl.vds.clone(),
     };
     let bs64 = builder.build_int_z_extend(n, i64t, "bs64").unwrap();
     emit_block_loop(
@@ -11097,9 +11619,9 @@ mod tests {
         assert!(err(&base("delwrite~ 3 10", "delread~ 3 5", "")).contains("numeric table name"));
         assert!(err(&base("delwrite~ a 10 1", "delread~ a 5", "")).contains("exactly two"));
         assert!(err(&base("delwrite~", "delread~ a 5", "")).contains("no table name"));
-        // vd~ / delread4~
-        assert!(err(&base("delwrite~ a 10", "vd~ a", "")).contains("not supported"));
-        assert!(err(&base("delwrite~ a 10", "delread4~ a", "")).contains("not supported"));
+        // vd~ / delread4~ with an unconnected delay-time inlet (cycle 33)
+        assert!(err(&base("delwrite~ a 10", "vd~ a", "")).contains("unconnected"));
+        assert!(err(&base("delwrite~ a 10", "delread4~ a", "")).contains("unconnected"));
         // delwrite~ unconnected / fan-in / outlet edge
         let unconn =
             "#N canvas 0 0 300 200 10;\n#X obj 10 10 sig~ 0.5;\n#X obj 10 40 delwrite~ a 10;\n\
@@ -11288,5 +11810,206 @@ mod tests {
         assert!(!r.contains("alloca ["), "no array alloca");
         let c = delay_build(DELAY_VERBATIM_PD, &[1], true, DEFAULT_MAX_SR).unwrap();
         assert!(!c.contains("@pdlang_del0_buf") && c.contains("define i32 @pdlang_ctx_max_sr()"));
+    }
+
+    // ---- cycle 33: vd~ / delread4~ (variable delay, B14) ----
+
+    /// sig~ 0.5 -> delwrite~ a <wms> ; sig~ <ms> -> <obj> a -> dac~ L ; sig~ -> dac~ R.
+    fn vd_sig_pd(obj: &str, wms: &str, ms: &str) -> String {
+        format!(
+            "#N canvas 0 0 300 200 10;\n#X obj 10 10 sig~ 0.5;\n#X obj 10 40 delwrite~ a {};\n\
+             #X obj 110 10 sig~ {};\n#X obj 110 40 {} a;\n#X obj 10 100 dac~;\n\
+             #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 0 0 4 1;\n",
+            wms, ms, obj
+        )
+    }
+
+    #[test]
+    fn vd_plan_and_constant_delays() {
+        let p = pdparse::parse_patch(&vd_sig_pd("vd~", "10", "2")).unwrap();
+        let plan = DelayPlan::build(&p).unwrap();
+        assert_eq!(plan.tables.len(), 1);
+        assert_eq!(plan.vds.len(), 1);
+        assert_eq!(plan.vds[0].table, 0);
+        assert!(plan.readers.is_empty());
+        let ctx = Context::create();
+        // 2 ms @ 48 kHz = 96 samples (integer): 0 before, 0.5 from t = 96.
+        for obj in ["vd~", "delread4~"] {
+            let m = delay_module(&ctx, &vd_sig_pd(obj, "10", "2"), &[], false, 48000);
+            let out = delay_jit_render(&m, 48000.0, 64, 20);
+            let mut lft = Vec::new();
+            for b in 0..20 {
+                lft.extend_from_slice(&out[b * 128..b * 128 + 64]);
+            }
+            assert!(lft[..96].iter().all(|v| *v == 0.0), "{}", obj);
+            assert!(lft[96..].iter().all(|v| *v == 0.5), "{}", obj);
+        }
+        // 2.01 ms = 96.48 samples: interpolates the unwritten (0) slot and the
+        // first-lap mirror (0) at t = 96, so the onset is t = 97.
+        let m = delay_module(&ctx, &vd_sig_pd("vd~", "10", "2.01"), &[], true, 48000);
+        let (l, r, _, _) = delay_jit_ctx(&m, 48000.0, 1200, &[13, 1, 480]);
+        assert!(l[..97].iter().all(|v| *v == 0.0) && l[97..].iter().all(|v| *v == 0.5));
+        assert!(r.iter().all(|v| *v == 0.5));
+    }
+
+    /// Render ABI == ctx ABI under uneven block partitions, and sr > max / NaN /
+    /// inf / 0 / negative never write outside the ctx (guard bytes checked by
+    /// `delay_jit_ctx`) and stay finite.
+    #[test]
+    fn vd_ctx_partition_and_sr_guards() {
+        let ctx = Context::create();
+        let pd = "#N canvas 0 0 300 200 10;\n#X obj 10 10 osc~ 440;\n#X obj 10 40 delwrite~ m 5;\n\
+                  #X obj 110 10 osc~ 3;\n#X obj 110 30 *~ 8;\n#X obj 110 50 +~ 3;\n\
+                  #X obj 110 70 vd~ m;\n#X obj 10 100 dac~;\n#X connect 0 0 1 0;\n\
+                  #X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n\
+                  #X connect 5 0 6 0;\n#X connect 0 0 6 1;\n";
+        let mr = delay_module(&ctx, pd, &[], false, 48000);
+        let out = delay_jit_render(&mr, 48000.0, 100, 30);
+        let (mut rl, mut rr) = (Vec::new(), Vec::new());
+        for b in 0..30 {
+            rl.extend_from_slice(&out[b * 200..b * 200 + 100]);
+            rr.extend_from_slice(&out[b * 200 + 100..b * 200 + 200]);
+        }
+        let mc = || delay_module(&ctx, pd, &[], true, 48000);
+        for parts in [&[1usize][..], &[7, 64, 480, 13], &[3000]] {
+            let (l, r, _, _) = delay_jit_ctx(&mc(), 48000.0, 3000, parts);
+            assert!(
+                l.iter().zip(&rl).all(|(a, b)| a.to_bits() == b.to_bits()),
+                "{:?}",
+                parts
+            );
+            assert!(r.iter().zip(&rr).all(|(a, b)| a.to_bits() == b.to_bits()));
+        }
+        assert!(rl.iter().any(|v| *v != 0.0), "non-silent");
+        for sr in [
+            96000.0f64,
+            1.0e9,
+            f64::INFINITY,
+            f64::NAN,
+            0.0,
+            -48000.0,
+            1.0,
+        ] {
+            let (l, _, _, _) = delay_jit_ctx(&mc(), sr, 900, &[7, 64]);
+            assert!(l.iter().all(|v| v.is_finite()), "sr {}", sr);
+        }
+        let o = delay_jit_render(&delay_module(&ctx, pd, &[], false, 48000), 1.0e9, 50, 4);
+        assert!(o.iter().all(|v| v.is_finite()));
+    }
+
+    /// hvcc's verbatim tests/pd/signal/test-vd.pd: a vd~ on a bare
+    /// `table del-name 1024` (no delwrite~) — lowered (never-written zero
+    /// table), renders silence like hvcc.
+    #[test]
+    fn vd_bare_table_verbatim_is_silent() {
+        let pd = "#N canvas 212 173 255 123 10;\n#X obj 13 11 sig~ 1;\n#X obj 13 34 vd~ name;\n\
+                  #X obj 13 58 dac~;\n#X obj 71 34 table del-name 1024;\n#X connect 0 0 1 0;\n\
+                  #X connect 1 0 2 0;\n#X connect 1 0 2 1;\n";
+        let p = pdparse::parse_patch(pd).unwrap();
+        let plan = DelayPlan::build(&p).unwrap();
+        assert_eq!(plan.tables[0].bare, Some(1024));
+        let ctx = Context::create();
+        let m = delay_module(&ctx, pd, &[], false, 48000);
+        let out = delay_jit_render(&m, 48000.0, 64, 40);
+        assert!(out.iter().all(|v| v.to_bits() == 0), "+0.0 everywhere");
+        let mc = delay_module(&ctx, pd, &[], true, 48000);
+        let (l, r, _, _) = delay_jit_ctx(&mc, 44100.0, 2000, &[5, 64]);
+        assert!(l.iter().chain(r.iter()).all(|v| v.to_bits() == 0));
+    }
+
+    #[test]
+    fn vd_hard_errors() {
+        let err = |text: &str| -> String {
+            match delay_build(text, &[], false, DEFAULT_MAX_SR) {
+                Ok(_) => panic!("expected a hard error for:\n{}", text),
+                Err(e) => e,
+            }
+        };
+        let hdr =
+            "#N canvas 0 0 300 200 10;\n#X obj 10 10 sig~ 0.5;\n#X obj 10 40 delwrite~ a 10;\n\
+                   #X obj 110 10 sig~ 2;\n";
+        let mk = |vd: &str, extra: &str| {
+            format!(
+                "{}#X obj 110 40 {};\n#X obj 10 100 dac~;\n#X connect 0 0 1 0;\n\
+                 #X connect 3 0 4 0;\n{}",
+                hdr, vd, extra
+            )
+        };
+        let wired = |vd: &str, extra: &str| mk(vd, &format!("#X connect 2 0 3 0;\n{}", extra));
+        // unconnected delay-time inlet
+        assert!(err(&mk("vd~ a", "")).contains("unconnected"));
+        // no delwrite~ of that name (and no table)
+        assert!(err(&wired("vd~ b", "")).contains("no delwrite~"));
+        // $N / numeric / missing / extra name args
+        assert!(err(&wired("vd~ \\$1", "")).contains("`$`"));
+        assert!(err(&wired("vd~ 3", "")).contains("numeric table name"));
+        assert!(err(&wired("vd~", "")).contains("no table name"));
+        assert!(err(&wired("vd~ a 5", "")).contains("exactly one arg"));
+        // fan-in into the delay-time inlet
+        assert!(err(&wired("vd~ a", "#X connect 0 0 3 0;\n")).contains("fan-in"));
+        // a message box into vd~ (message edge)
+        let msg = "#N canvas 0 0 300 200 10;\n#X obj 10 10 sig~ 0.5;\n#X obj 10 40 delwrite~ a 10;\n\
+                   #X msg 110 10 2;\n#X obj 110 40 vd~ a;\n#X obj 10 100 dac~;\n#X connect 0 0 1 0;\n\
+                   #X connect 2 0 3 0;\n#X connect 3 0 4 0;\n";
+        assert!(err(msg).contains("`msg`"), "{}", err(msg));
+        // vd~ feeding ANOTHER table's writer (cascade)
+        let casc =
+            "#N canvas 0 0 300 200 10;\n#X obj 10 10 sig~ 0.5;\n#X obj 10 40 delwrite~ a 10;\n\
+                    #X obj 110 10 sig~ 2;\n#X obj 110 40 vd~ a;\n#X obj 110 70 delwrite~ b 10;\n\
+                    #X obj 210 10 sig~ 1;\n#X obj 210 40 vd~ b;\n#X obj 10 100 dac~;\n\
+                    #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n\
+                    #X connect 5 0 6 0;\n#X connect 6 0 7 0;\n#X connect 3 0 7 1;\n";
+        assert!(err(casc).contains("not its own"), "{}", err(casc));
+        // delay time computed from a delay-line read
+        let dep =
+            "#N canvas 0 0 300 200 10;\n#X obj 10 10 sig~ 0.5;\n#X obj 10 40 delwrite~ a 10;\n\
+                   #X obj 110 10 delread~ a 1;\n#X obj 110 40 vd~ a;\n#X obj 10 100 dac~;\n\
+                   #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n";
+        assert!(
+            err(dep).contains("depends on the delay-line read"),
+            "{}",
+            err(dep)
+        );
+        // inlet 1 / outlet 1
+        assert!(err(&wired("vd~ a", "#X connect 0 0 3 1;\n")).contains("inlet 1"));
+        assert!(err(&wired("vd~ a", "#X connect 3 1 4 1;\n")).contains("outlet 1"));
+        // bare table: name clash with a delwrite~, non-integer size, connected
+        assert!(err(&wired("vd~ a", "#X obj 300 10 table del-a 100;\n"))
+            .contains("two tables with one name"));
+        let bare = |tbl: &str, extra: &str| {
+            format!(
+                "#N canvas 0 0 300 200 10;\n#X obj 10 10 sig~ 1;\n#X obj 10 40 vd~ n;\n\
+                 #X obj 10 70 dac~;\n#X obj 100 40 {};\n#X obj 200 10 bang;\n\
+                 #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n{}",
+                tbl, extra
+            )
+        };
+        assert!(err(&bare("table del-n 10.5", "")).contains("integer size"));
+        assert!(err(&bare("table del-n", "")).contains("integer size"));
+        assert!(err(&bare("table del-n 10", "#X connect 4 0 3 0;\n")).contains("is connected"));
+        // vd~ + signal s~/r~ in one patch (unverified relative order, cycle 32 rule)
+        let sr = wired(
+            "vd~ a",
+            "#X obj 300 10 s~ q;\n#X obj 300 40 r~ q;\n#X connect 0 0 5 0;\n",
+        );
+        assert!(err(&sr).contains("relative schedule order"), "{}", err(&sr));
+        // cycle-32 errors still hold with a vd~ present: read > write
+        let rw = wired(
+            "vd~ a",
+            "#X obj 300 40 delread~ a 20;\n#X connect 5 0 4 1;\n",
+        );
+        assert!(err(&rw).contains("longer than"), "{}", err(&rw));
+    }
+
+    /// Patches without vd~ are unchanged by the vd~ machinery (no head cell,
+    /// no mirror code, no new constants).
+    #[test]
+    fn vd_absent_leaves_delay_patches_unchanged() {
+        for abi in [false, true] {
+            let a = delay_build(DELAY_VERBATIM_PD, &[1], abi, DEFAULT_MAX_SR).unwrap();
+            assert!(!a.contains("_th") && !a.contains("vdm") && !a.contains("vd_s1k"));
+        }
+        let b = delay_build(&vd_sig_pd("vd~", "10", "2"), &[], true, DEFAULT_MAX_SR).unwrap();
+        assert!(b.contains("del0_th") && b.contains("vdm0_nv") && b.contains("vd_s1k"));
     }
 }
