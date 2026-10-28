@@ -526,6 +526,15 @@ enum Signal {
     /// evaluated left-to-right in f32 (plain fmul/fadd/fsub, no fma, 0
     /// fast-math, C2). Four f32 state slots per bp~, coefficients folded at init.
     Biquad(usize, usize, Box<Signal>),
+    /// A DELAYED signal `r~` read (cycle 23, D47) — `(r~ node index, var slot)`.
+    /// hvcc schedules this `__varread~f` before the var's `__varwrite~f` in the
+    /// same sample (see `SendRecvPlan`), so it yields the value the `s~` input
+    /// had on the PREVIOUS sample (slot zero-initialised, `sVarf_init(.., 0.0f)`).
+    /// Lowered as one load of a centralised f32 slot at the START of each sample
+    /// (pre-seeded into the per-sample memo) and one store of the `s~` input at
+    /// the END of the sample. An ALIAS `r~` (read after write) has no variant:
+    /// it resolves directly to the `s~` input signal.
+    VarRead(usize, usize),
 }
 
 impl Signal {
@@ -547,6 +556,7 @@ impl Signal {
             Signal::HipGain(ni, _, _) => *ni,
             Signal::Noise(ni, _) => *ni,
             Signal::Biquad(ni, _, _) => *ni,
+            Signal::VarRead(ni, _) => *ni,
         }
     }
 }
@@ -558,6 +568,239 @@ impl Signal {
 enum BinRight {
     Scalar(f64),
     Signal(Box<Signal>),
+}
+
+/// How one signal `r~`/`receive~` node resolves (cycle 23, D47).
+#[derive(Debug, Clone, PartialEq)]
+enum ReadKind {
+    /// hvcc's `__varread~f` runs AFTER the var's `__varwrite~f` in the same
+    /// sample: the `r~` output IS the `s~` input (pure alias, no state). The
+    /// payload is the `s~` node whose inlet-0 signal is aliased.
+    Alias(usize),
+    /// Exactly two connected `s~` with this name and the `r~` reached only after
+    /// every write: hvcc's per-receive `__add~f(read(var0), read(var1))`
+    /// (generated C verified, evidence section 1). Payload: the two `s~` nodes in
+    /// file order.
+    Sum2(usize, usize),
+    /// hvcc's `__varread~f` runs BEFORE the var's write in the same sample, so
+    /// the `r~` sees the PREVIOUS sample (var zero-initialised by
+    /// `sVarf_init(.., 0.0f, ..)`). Payload: the `s~` node that writes the var.
+    Delayed(usize),
+    /// Not lowerable (honest hard error when the `r~` is reached, C6).
+    Error(String),
+}
+
+/// Signal `s~`/`r~` resolution plan (cycle 23, D47), built ONCE per patch
+/// before the graph walk. It reproduces hvcc's semantics exactly as read from
+/// its sources AND its generated C (evidence section 1):
+///
+/// * `PdSendObject`/`PdReceiveObject` give every `s~ N`/`r~ N` (and the
+///   `send~`/`receive~` spellings) the registered name `sndrcv_sig_N`;
+///   `HeavyGraph.add_object` registers objects in FILE order, so the name dict
+///   (`LocalVars`) lists names in the order of their FIRST `s~`/`r~` object.
+/// * `HeavyGraph.remap_send_receive` walks names in that order and, per name,
+///   appends one `__var~f` + one `__varwrite~f` per connected `s~` (file
+///   order); each `r~` gets its own `__varread~f` (several sends: one read per
+///   send summed by an `__add~f`). All s~/r~ objects are then removed.
+/// * `order_signal_objects` iterates the graph's LEAVES in insertion order and
+///   emits each leaf's not-yet-ordered parents depth-first. The `__varwrite~f`
+///   leaves are the first IR objects in the graph (every other object is
+///   re-added by `reduce`, which runs after the remap), so ALL writes are
+///   scheduled first, in remap order, each preceded by its not-yet-scheduled
+///   input chain; a `__varread~f` is a root (no inlets). Hence a read is
+///   scheduled the first time a write's input chain reaches it, or after every
+///   write if no write's chain contains it.
+///
+/// So an `r~` of name N sees the CURRENT sample unless the earliest write whose
+/// input chain contains it is at or before N's own write in that order (a
+/// chain `s~ b <- .. <- r~ a` with `b` registered before `a`, or a feedback loop
+/// `r~ N -> .. -> s~ N`): then it reads the previous sample. Both cases were
+/// confirmed in hvcc's generated `process()` (evidence: j_chain_ba, j2,
+/// h_feedback vs i_chain_ab, a/b/c/e).
+#[derive(Debug, Default)]
+struct SendRecvPlan {
+    /// Per `r~` node index: how it resolves.
+    reads: std::collections::HashMap<usize, ReadKind>,
+    /// Interned one-sample var slots, first-encounter order: the `s~` node index
+    /// whose input is stored into the slot at the end of every sample. Interned
+    /// lazily during resolution so an unreachable delayed `r~` costs nothing.
+    vars: std::cell::RefCell<Vec<usize>>,
+}
+
+fn sendrecv_class(name: &str) -> Option<bool> {
+    match name {
+        "s~" | "send~" => Some(true),
+        "r~" | "receive~" => Some(false),
+        _ => None,
+    }
+}
+
+impl SendRecvPlan {
+    fn build(patch: &Patch) -> Result<SendRecvPlan, String> {
+        use std::collections::{HashMap, HashSet};
+        let mut plan = SendRecvPlan::default();
+        // (node index, is_send, name), file order.
+        let mut objs: Vec<(usize, bool, String)> = Vec::new();
+        let mut nodes: Vec<&pdparse::Node> = patch.nodes.iter().collect();
+        nodes.sort_by_key(|n| n.index);
+        for n in nodes {
+            let is_send = match sendrecv_class(&n.name) {
+                Some(s) => s,
+                None => continue,
+            };
+            let name = match n.args.as_slice() {
+                [pdparse::Arg::Sym(s)] if !s.contains('$') => s.clone(),
+                [] => {
+                    return Err(format!(
+                        "{} (node {}) has no name: an unnamed signal send/receive is not \
+                         supported",
+                        n.name, n.index
+                    ))
+                }
+                [pdparse::Arg::Num(x)] => {
+                    return Err(format!(
+                        "{} (node {}) has a numeric name `{}`: not supported (hvcc's handling \
+                         of numeric names is unverified)",
+                        n.name, n.index, x
+                    ))
+                }
+                [pdparse::Arg::Sym(s)] => {
+                    return Err(format!(
+                        "{} (node {}) name `{}` contains `$`: dollar-argument names are not \
+                         supported",
+                        n.name, n.index, s
+                    ))
+                }
+                _ => {
+                    return Err(format!(
+                        "{} (node {}) takes exactly one name argument, got {}",
+                        n.name,
+                        n.index,
+                        n.args.len()
+                    ))
+                }
+            };
+            // Structural checks (hard errors, C6).
+            for e in &patch.edges {
+                if e.src_node == n.index && is_send {
+                    return Err(format!(
+                        "{} (node {}) has an outgoing edge (outlet {} -> node {}): a signal send has no \
+                         outlet",
+                        n.name, n.index, e.src_outlet, e.dst_node
+                    ));
+                }
+                if e.dst_node == n.index && !is_send {
+                    return Err(format!(
+                        "{} (node {}) has an incoming edge (from node {}): hvcc rejects inlet \
+                         connections to [receive~]",
+                        n.name, n.index, e.src_node
+                    ));
+                }
+                if e.dst_node == n.index && is_send && e.dst_inlet != 0 {
+                    return Err(format!(
+                        "{} (node {}) inlet {} is connected: signal sends have one inlet",
+                        n.name, n.index, e.dst_inlet
+                    ));
+                }
+            }
+            if is_send && patch.edges.iter().filter(|e| e.dst_node == n.index).count() > 1 {
+                return Err(format!(
+                    "{} (node {}) has more than one incoming connection: summed inputs into a \
+                     signal send are not supported",
+                    n.name, n.index
+                ));
+            }
+            objs.push((n.index, is_send, name));
+        }
+        if objs.is_empty() {
+            return Ok(plan);
+        }
+
+        // Name registration order: first s~/r~ object of each name (file order).
+        let mut names: Vec<String> = Vec::new();
+        for (_, _, nm) in &objs {
+            if !names.contains(nm) {
+                names.push(nm.clone());
+            }
+        }
+        // Connected sends per name (hvcc's s_list), file order.
+        let s_list = |nm: &str| -> Vec<usize> {
+            objs.iter()
+                .filter(|(ni, s, n)| *s && n == nm && patch.edges.iter().any(|e| e.dst_node == *ni))
+                .map(|(ni, _, _)| *ni)
+                .collect()
+        };
+        // hvcc's write order (remap order).
+        let mut writes: Vec<usize> = Vec::new();
+        for nm in &names {
+            writes.extend(s_list(nm));
+        }
+        // Backward reachability (all edges) from each write's s~ node.
+        let ancestors = |start: usize| -> HashSet<usize> {
+            let mut seen: HashSet<usize> = HashSet::new();
+            let mut stack = vec![start];
+            while let Some(x) = stack.pop() {
+                for e in patch.edges.iter().filter(|e| e.dst_node == x) {
+                    if seen.insert(e.src_node) {
+                        stack.push(e.src_node);
+                    }
+                }
+            }
+            seen
+        };
+        let anc: Vec<HashSet<usize>> = writes.iter().map(|w| ancestors(*w)).collect();
+        let write_pos: HashMap<usize, usize> =
+            writes.iter().enumerate().map(|(i, w)| (*w, i)).collect();
+
+        for (ri, is_send, nm) in &objs {
+            if *is_send {
+                continue;
+            }
+            let sends = s_list(nm);
+            let first = anc.iter().position(|a| a.contains(ri));
+            let kind = match sends.len() {
+                0 => ReadKind::Error(format!(
+                    "r~ (node {}) `{}` has no connected s~ with that name: hvcc drops it and its \
+                     connections (unconnected-inlet semantics not reproduced in pdlang)",
+                    ri, nm
+                )),
+                1 => {
+                    let s = sends[0];
+                    match first {
+                        Some(j) if write_pos[&s] >= j => ReadKind::Delayed(s),
+                        _ => ReadKind::Alias(s),
+                    }
+                }
+                2 => match first {
+                    None => ReadKind::Sum2(sends[0], sends[1]),
+                    Some(_) => ReadKind::Error(format!(
+                        "r~ (node {}) `{}` with 2 sends lies inside a s~ input chain: hvcc's \
+                         per-send read order for that shape is not verified",
+                        ri, nm
+                    )),
+                },
+                k => ReadKind::Error(format!(
+                    "r~ (node {}) `{}` has {} connected s~: only 1 or 2 sends are verified \
+                     against hvcc",
+                    ri, nm, k
+                )),
+            };
+            plan.reads.insert(*ri, kind);
+        }
+        Ok(plan)
+    }
+
+    /// Intern the one-sample var slot written by `s~` node `s`.
+    fn var_slot(&self, s: usize) -> usize {
+        let mut v = self.vars.borrow_mut();
+        match v.iter().position(|x| *x == s) {
+            Some(i) => i,
+            None => {
+                v.push(s);
+                v.len() - 1
+            }
+        }
+    }
 }
 
 /// Resolve the `Signal` feeding `(dst_node, dst_inlet)` by walking the parsed
@@ -573,6 +816,7 @@ fn resolve_signal(
     oscs_order: &mut Vec<(usize, f64)>,
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
+    srp: &SendRecvPlan,
 ) -> Result<Signal, String> {
     let edge = patch
         .edges
@@ -662,18 +906,18 @@ fn resolve_signal(
         }
         "*~" => {
             // Left (signal) inlet 0 — always a signal; recurse.
-            let left = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order)?;
+            let left = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
             // Right operand: scalar creation-arg if present, else a second
             // signal on inlet 1 (the two-signal form).
-            let right = resolve_binop_right(patch, src, "*~", oscs_order, lops_order, noises_order)?;
+            let right = resolve_binop_right(patch, src, "*~", oscs_order, lops_order, noises_order, srp)?;
             Ok(Signal::Mul(src.index, Box::new(left), right))
         }
         "+~" => {
             // `+~` is the sibling of `*~`: identical two-signal / signal×scalar
             // shape (left inlet 0 is a signal; right is a scalar `+~ <k>` arg or
             // a second signal on inlet 1), lowered to a plain `fadd` in eval_node.
-            let left = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order)?;
-            let right = resolve_binop_right(patch, src, "+~", oscs_order, lops_order, noises_order)?;
+            let left = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
+            let right = resolve_binop_right(patch, src, "+~", oscs_order, lops_order, noises_order, srp)?;
             Ok(Signal::Add(src.index, Box::new(left), right))
         }
         "-~" => {
@@ -682,8 +926,8 @@ fn resolve_signal(
             // signal on inlet 1). Lowered to a plain `fsub` (`left - right`) in
             // eval_node — inlet 0 is the LEFT operand (minuend), the arg/inlet 1
             // the RIGHT (subtrahend); order preserved to match hvcc's bIn0-bIn1.
-            let left = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order)?;
-            let right = resolve_binop_right(patch, src, "-~", oscs_order, lops_order, noises_order)?;
+            let left = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
+            let right = resolve_binop_right(patch, src, "-~", oscs_order, lops_order, noises_order, srp)?;
             Ok(Signal::Sub(src.index, Box::new(left), right))
         }
         "/~" => {
@@ -692,8 +936,8 @@ fn resolve_signal(
             // guard (`right == 0 ? 0 : left/right`) in eval_node — inlet 0 the
             // LEFT operand (dividend), the arg/inlet 1 the RIGHT (divisor); order
             // preserved to match hvcc's bIn0/bIn1.
-            let left = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order)?;
-            let right = resolve_binop_right(patch, src, "/~", oscs_order, lops_order, noises_order)?;
+            let left = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
+            let right = resolve_binop_right(patch, src, "/~", oscs_order, lops_order, noises_order, srp)?;
             Ok(Signal::Div(src.index, Box::new(left), right))
         }
         "max~" => {
@@ -701,15 +945,15 @@ fn resolve_signal(
             // `*~`/`+~` (left inlet 0 a signal; right a scalar `max~ <k>` arg or a
             // second signal on inlet 1), differing ONLY in how it lowers: a call
             // to `llvm.maxnum.f32` (= hvcc's `fmaxf`), emitted in eval_node.
-            let left = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order)?;
-            let right = resolve_binop_right(patch, src, "max~", oscs_order, lops_order, noises_order)?;
+            let left = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
+            let right = resolve_binop_right(patch, src, "max~", oscs_order, lops_order, noises_order, srp)?;
             Ok(Signal::Max(src.index, Box::new(left), right))
         }
         "min~" => {
             // `min~` is the sibling comparison-min/max binop. Same operand shape;
             // lowered to a call to `llvm.minnum.f32` (= hvcc's `fminf`).
-            let left = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order)?;
-            let right = resolve_binop_right(patch, src, "min~", oscs_order, lops_order, noises_order)?;
+            let left = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
+            let right = resolve_binop_right(patch, src, "min~", oscs_order, lops_order, noises_order, srp)?;
             Ok(Signal::Min(src.index, Box::new(left), right))
         }
         "clip~" => {
@@ -755,7 +999,7 @@ fn resolve_signal(
             };
             let lo = bound(0, 0.0, "lower ($1)")?;
             let hi = bound(1, 1.0, "upper ($2)")?;
-            let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order)?;
+            let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
             // Inner `min~ $2` gets a SYNTHETIC memo key distinct from the clip~
             // node's own index (which the outer `max~ $1` — the clip~ output —
             // keeps), so eval_node's per-node cache holds the two expanded
@@ -802,7 +1046,7 @@ fn resolve_signal(
             // The input is resolved ONCE; the tree is cloned into both uses, but
             // evaluation is memoised by the input's node index, so it is LOWERED
             // once per sample — a phasor~ feeding wrap~ advances once.
-            let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order)?;
+            let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
             let floor = Signal::Floor(wrap_inner_key(src.index), Box::new(input.clone()));
             Ok(Signal::Sub(
                 src.index,
@@ -851,7 +1095,7 @@ fn resolve_signal(
                     format!("lop~ (node {}) cutoff arg is not a number", src.index)
                 })? as f32,
             };
-            let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order)?;
+            let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
             // One f32 state slot per lop~ node, interned in first-encounter order.
             let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
                 Some(i) => i,
@@ -900,7 +1144,7 @@ fn resolve_signal(
                     format!("hip~ (node {}) cutoff arg is not a number", src.index)
                 })? as f32,
             };
-            let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order)?;
+            let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
             // One filter slot (RPole ym + Del1 x1) per hip~, first-encounter order,
             // shared with lop~'s slot table (centralised state allocation, R13).
             let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
@@ -975,7 +1219,7 @@ fn resolve_signal(
                 ));
             }
             let (fc, _q) = bp_args(src)?;
-            let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order)?;
+            let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
             // One filter slot (4 biquad cells) per bp~, first-encounter order,
             // shared with lop~/hip~'s slot table (centralised state allocation, R13).
             let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
@@ -987,8 +1231,30 @@ fn resolve_signal(
             };
             Ok(Signal::Biquad(src.index, slot, Box::new(input)))
         }
+        "r~" | "receive~" => {
+            // Signal receive (cycle 23, D47): resolved per the hvcc-derived
+            // `SendRecvPlan` (read-after-write alias, 2-send sum, or a delayed
+            // one-sample var read). Structural errors were raised when the plan
+            // was built; per-read errors (no send, 3+ sends, ..) surface here.
+            match srp.reads.get(&src.index) {
+                Some(ReadKind::Alias(s)) => {
+                    resolve_signal(patch, *s, 0, oscs_order, lops_order, noises_order, srp)
+                }
+                Some(ReadKind::Sum2(s0, s1)) => {
+                    let a = resolve_signal(patch, *s0, 0, oscs_order, lops_order, noises_order, srp)?;
+                    let b = resolve_signal(patch, *s1, 0, oscs_order, lops_order, noises_order, srp)?;
+                    Ok(Signal::Add(src.index, Box::new(a), BinRight::Signal(Box::new(b))))
+                }
+                Some(ReadKind::Delayed(s)) => Ok(Signal::VarRead(src.index, srp.var_slot(*s))),
+                Some(ReadKind::Error(msg)) => Err(msg.clone()),
+                None => Err(format!(
+                    "{} (node {}) was not planned (internal error)",
+                    src.name, src.index
+                )),
+            }
+        }
         other => Err(format!(
-            "node {} inlet {} is driven by `{}`, expected osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~ (osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/dac~ scope)",
+            "node {} inlet {} is driven by `{}`, expected osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/r~ (osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/s~/r~/dac~ scope)",
             dst_node, dst_inlet, other
         )),
     }
@@ -1155,17 +1421,26 @@ fn resolve_binop_right(
     oscs_order: &mut Vec<(usize, f64)>,
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
+    srp: &SendRecvPlan,
 ) -> Result<BinRight, String> {
     match src.args.first().and_then(|a| a.as_num()) {
         Some(scalar) => Ok(BinRight::Scalar(scalar)),
         None => {
-            let sig = resolve_signal(patch, src.index, 1, oscs_order, lops_order, noises_order)
-                .map_err(|e| {
-                    format!(
-                        "{} (node {}) has no scalar arg and no signal on inlet 1: {}",
-                        class, src.index, e
-                    )
-                })?;
+            let sig = resolve_signal(
+                patch,
+                src.index,
+                1,
+                oscs_order,
+                lops_order,
+                noises_order,
+                srp,
+            )
+            .map_err(|e| {
+                format!(
+                    "{} (node {}) has no scalar arg and no signal on inlet 1: {}",
+                    class, src.index, e
+                )
+            })?;
             Ok(BinRight::Signal(Box::new(sig)))
         }
     }
@@ -1467,6 +1742,15 @@ fn eval_node<'ctx>(
             builder.build_store(q.ym1, y).unwrap();
             y
         }
+        Signal::VarRead(ni, slot) => {
+            // Delayed r~ reads are loaded ONCE at the start of each sample and
+            // pre-seeded into `cache` (build_module_from_graph_seeded), so the
+            // memo lookup above always hits; reaching here is a compiler bug.
+            unreachable!(
+                "delayed r~ (node {}, var slot {}) must be pre-seeded at sample start",
+                ni, slot
+            )
+        }
     };
     cache.insert(sig.node_index(), val);
     val
@@ -1523,22 +1807,65 @@ pub fn build_module_from_graph_seeded<'ctx>(
     let mut oscs_order: Vec<(usize, f64)> = Vec::new();
     let mut lops_order: Vec<(usize, f32, FilterKind)> = Vec::new();
     let mut noises_order: Vec<usize> = Vec::new();
-    let sig_l = resolve_signal(
-        patch,
-        dac_index,
-        0,
-        &mut oscs_order,
-        &mut lops_order,
-        &mut noises_order,
-    )?;
-    let sig_r = resolve_signal(
-        patch,
-        dac_index,
-        1,
-        &mut oscs_order,
-        &mut lops_order,
-        &mut noises_order,
-    )?;
+    // Signal s~/r~ plan (cycle 23, D47): hvcc's var write/read order, computed
+    // once from the whole patch (a patch with no s~/r~ gets an empty plan).
+    let srp = SendRecvPlan::build(patch)?;
+    // A dac~ inlet with NO connection renders silence, as hvcc's (its output
+    // buffer is zeroed and nothing is added). Needed by hvcc's verbatim
+    // test-send_receive.pd (dac~ inlet 1 unconnected). A connected inlet takes
+    // the unchanged path, so every prior patch's IR is untouched.
+    let dac_inlet_connected = |k: usize| {
+        patch
+            .edges
+            .iter()
+            .any(|e| e.dst_node == dac_index && e.dst_inlet == k)
+    };
+    let sig_l = if dac_inlet_connected(0) {
+        Some(resolve_signal(
+            patch,
+            dac_index,
+            0,
+            &mut oscs_order,
+            &mut lops_order,
+            &mut noises_order,
+            &srp,
+        )?)
+    } else {
+        None
+    };
+    let sig_r = if dac_inlet_connected(1) {
+        Some(resolve_signal(
+            patch,
+            dac_index,
+            1,
+            &mut oscs_order,
+            &mut lops_order,
+            &mut noises_order,
+            &srp,
+        )?)
+    } else {
+        None
+    };
+    if sig_l.is_none() && sig_r.is_none() {
+        return Err(format!("dac~ (node {}) has no connected inlet", dac_index));
+    }
+    // The input of every interned one-sample var's s~ (resolved AFTER the dac~
+    // trees, so prior patches' slot order is unchanged; resolving a var input
+    // may intern further vars, hence the index loop).
+    let mut var_inputs: Vec<Signal> = Vec::new();
+    while var_inputs.len() < srp.vars.borrow().len() {
+        let s = srp.vars.borrow()[var_inputs.len()];
+        var_inputs.push(resolve_signal(
+            patch,
+            s,
+            0,
+            &mut oscs_order,
+            &mut lops_order,
+            &mut noises_order,
+            &srp,
+        )?);
+    }
+    let var_sends: Vec<usize> = srp.vars.borrow().clone();
 
     // Per-noise~ init state from its seed (file-order rank among ALL noise~).
     let mut all_noise: Vec<usize> = patch
@@ -1880,6 +2207,18 @@ pub fn build_module_from_graph_seeded<'ctx>(
         })
         .collect();
 
+    // One f32 slot per delayed s~/r~ var (cycle 23, D47), zero-initialised like
+    // hvcc's `sVarf_init(.., 0.0f, 0.0f, false)`; allocated here with the other
+    // per-object state (centralised, R13). Empty for every patch without a
+    // delayed r~, so no prior IR changes.
+    let var_ptrs: Vec<PointerValue> = (0..var_sends.len())
+        .map(|i| {
+            let p = builder.build_alloca(f32t, &format!("srvar{}", i)).unwrap();
+            builder.build_store(p, f32t.const_float(0.0)).unwrap();
+            p
+        })
+        .collect();
+
     let bs64 = builder.build_int_z_extend(bs, i64t, "bs64").unwrap();
     let nblk64 = builder.build_int_z_extend(nblk, i64t, "nblk64").unwrap();
     let two_bs = builder
@@ -1933,20 +2272,57 @@ pub fn build_module_from_graph_seeded<'ctx>(
     // once; a *~ feeding both dac~ inlets multiplies once). L then R, matching
     // the hand-built osc~/dac~ emission order for byte-identity on test-osc.pd.
     let mut cache: std::collections::HashMap<usize, FloatValue> = std::collections::HashMap::new();
+    // Delayed r~ reads (cycle 23): load every var slot FIRST (hvcc schedules
+    // these reads before the var's write) and seed the memo for each r~ node.
+    if !var_ptrs.is_empty() {
+        let loaded: Vec<FloatValue> = var_ptrs
+            .iter()
+            .enumerate()
+            .map(|(i, p)| {
+                builder
+                    .build_load(*p, &format!("srvar{}_rd", i))
+                    .unwrap()
+                    .into_float_value()
+            })
+            .collect();
+        for (r, kind) in &srp.reads {
+            if let ReadKind::Delayed(s) = kind {
+                if let Some(slot) = var_sends.iter().position(|x| x == s) {
+                    cache.insert(*r, loaded[slot]);
+                }
+            }
+        }
+    }
+    // An unconnected dac~ inlet stores 0.0 (hvcc zeroes the output buffer).
+    let zero_out = f32t.const_float(0.0);
     // L sample: evaluate the signal feeding dac~ inlet 0, store at idx_l.
-    let sample_l = eval_node(
-        &sig_l, &module, &builder, fma_fn, f32t, i32t, &oscs, &lops, &noises, &mut cache,
-    );
+    let sample_l = match &sig_l {
+        Some(sl) => eval_node(
+            sl, &module, &builder, fma_fn, f32t, i32t, &oscs, &lops, &noises, &mut cache,
+        ),
+        None => zero_out,
+    };
     let idx_l = builder.build_int_add(block_base, i_cur, "idx_l").unwrap();
     store_at(&builder, f32t, out, idx_l, sample_l);
     // R sample: evaluate the signal feeding dac~ inlet 1 (reusing any node
     // already lowered for L this sample), store at idx_r.
-    let sample_r = eval_node(
-        &sig_r, &module, &builder, fma_fn, f32t, i32t, &oscs, &lops, &noises, &mut cache,
-    );
+    let sample_r = match &sig_r {
+        Some(sr_sig) => eval_node(
+            sr_sig, &module, &builder, fma_fn, f32t, i32t, &oscs, &lops, &noises, &mut cache,
+        ),
+        None => zero_out,
+    };
     let idx_r0 = builder.build_int_add(block_base, bs64, "idx_r0").unwrap();
     let idx_r = builder.build_int_add(idx_r0, i_cur, "idx_r").unwrap();
     store_at(&builder, f32t, out, idx_r, sample_r);
+    // Delayed vars: evaluate each s~ input (memoised, once per sample) and
+    // store it for the NEXT sample's read (hvcc's `__hv_varwrite_f`).
+    for (i, input) in var_inputs.iter().enumerate() {
+        let v = eval_node(
+            input, &module, &builder, fma_fn, f32t, i32t, &oscs, &lops, &noises, &mut cache,
+        );
+        builder.build_store(var_ptrs[i], v).unwrap();
+    }
     builder.build_unconditional_branch(iinc).unwrap();
 
     builder.position_at_end(iinc);
@@ -5460,6 +5836,305 @@ mod tests {
                 "{}",
                 ir
             );
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // CYCLE 23 (D47): signal s~/r~ (+ send~/receive~) with hvcc's var semantics.
+    // ---------------------------------------------------------------------
+
+    /// hvcc VERBATIM tests/pd/signal/test-send_receive.pd (dac~ inlet 1 unconnected).
+    const TEST_SEND_RECEIVE_PD: &str = "#N canvas 433 131 228 233 10;\n\
+        #X obj 51 96 s~ dog;\n\
+        #X obj 51 126 r~ dog;\n\
+        #X obj 51 156 dac~;\n\
+        #X obj 51 36 osc~ 440;\n\
+        #X obj 51 66 *~ 0.5;\n\
+        #X connect 1 0 2 0;\n\
+        #X connect 3 0 4 0;\n\
+        #X connect 4 0 0 0;\n";
+
+    /// The same graph WITHOUT s~/r~: `osc~ 440 -> *~ 0.5 -> dac~` inlet 0.
+    const TEST_SEND_RECEIVE_DIRECT_PD: &str = "#N canvas 0 0 228 233 10;\n\
+        #X obj 51 156 dac~;\n\
+        #X obj 51 36 osc~ 440;\n\
+        #X obj 51 66 *~ 0.5;\n\
+        #X connect 1 0 2 0;\n\
+        #X connect 2 0 0 0;\n";
+
+    /// `phasor~ 100 -> s~ a; r~ a -> *~ 0.5 -> s~ b; r~ b -> dac~ L`. With
+    /// `b_first` the s~ b / r~ b objects come first in the file, so hvcc
+    /// registers name `b` first and reads var `a` BEFORE writing it (one-sample
+    /// delay); otherwise it is a pure alias (generated C, evidence section 1).
+    fn chain_pd(b_first: bool) -> String {
+        let a_part =
+            "#X obj 10 10 phasor~ 100;\n#X obj 10 40 s~ a;\n#X obj 10 70 r~ a;\n#X obj 10 100 *~ 0.5;\n";
+        let b_part = "#X obj 10 130 s~ b;\n#X obj 10 160 r~ b;\n#X obj 10 190 dac~;\n";
+        let (body, (ph, sa, ra, mul, sb, rb, dac)) = if b_first {
+            (format!("{}{}", b_part, a_part), (3, 4, 5, 6, 0, 1, 2))
+        } else {
+            (format!("{}{}", a_part, b_part), (0, 1, 2, 3, 4, 5, 6))
+        };
+        format!(
+            "#N canvas 0 0 300 300 10;\n{}#X connect {} 0 {} 0;\n#X connect {} 0 {} 0;\n#X connect {} 0 {} 0;\n#X connect {} 0 {} 0;\n",
+            body, ph, sa, ra, mul, mul, sb, rb, dac
+        )
+    }
+
+    /// Feedback: `phasor~ 100 -> +~` (left), `r~ fb -> +~` (right), `+~ -> *~ 0.5`,
+    /// `*~ -> s~ fb` and `*~ -> dac~ L`. hvcc reads `fb` before writing it.
+    const TEST_SR_FEEDBACK_PD: &str = "#N canvas 0 0 300 300 10;\n\
+        #X obj 10 10 phasor~ 100;\n\
+        #X obj 10 40 +~;\n\
+        #X obj 10 70 *~ 0.5;\n\
+        #X obj 10 100 s~ fb;\n\
+        #X obj 100 10 r~ fb;\n\
+        #X obj 10 140 dac~;\n\
+        #X connect 0 0 1 0;\n\
+        #X connect 4 0 1 1;\n\
+        #X connect 1 0 2 0;\n\
+        #X connect 2 0 3 0;\n\
+        #X connect 2 0 5 0;\n";
+
+    /// hvcc's 2-send shape: `phasor~ 100 -> s~ m`, `sig~ 0.25 -> s~ m`, `r~ m -> dac~`.
+    const TEST_SR_MULTISEND_PD: &str = "#N canvas 0 0 300 300 10;\n\
+        #X obj 10 10 phasor~ 100;\n\
+        #X obj 10 40 s~ m;\n\
+        #X obj 100 10 sig~ 0.25;\n\
+        #X obj 100 40 s~ m;\n\
+        #X obj 10 70 r~ m;\n\
+        #X obj 10 140 dac~;\n\
+        #X connect 0 0 1 0;\n\
+        #X connect 2 0 3 0;\n\
+        #X connect 4 0 5 0;\n\
+        #X connect 4 0 5 1;\n";
+
+    fn ir_body(m: &Module) -> String {
+        // Drop the module-identifier/source-filename header lines.
+        m.print_to_string()
+            .to_string()
+            .lines()
+            .filter(|l| !l.starts_with("; ModuleID") && !l.starts_with("source_filename"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn lower_err(pd: &str) -> String {
+        let ctx = Context::create();
+        let patch = pdparse::parse_patch(pd).expect("patch must parse");
+        let r = build_module_from_graph(&ctx, "e", &patch).map(|_| ());
+        match r {
+            Ok(()) => panic!("expected a hard error for:\n{}", pd),
+            Err(e) => e,
+        }
+    }
+
+    /// Parse: s~/r~ and send~/receive~ are Object nodes with one Sym name arg.
+    #[test]
+    fn sendrecv_parse_names() {
+        let p = pdparse::parse_patch(TEST_SEND_RECEIVE_PD).unwrap();
+        assert_eq!(p.nodes[0].name, "s~");
+        assert_eq!(p.nodes[0].args, vec![pdparse::Arg::Sym("dog".into())]);
+        assert_eq!(p.nodes[1].name, "r~");
+        assert_eq!(p.nodes[1].args, vec![pdparse::Arg::Sym("dog".into())]);
+        let t = TEST_SEND_RECEIVE_PD
+            .replace(" s~ dog", " send~ dog")
+            .replace(" r~ dog", " receive~ dog");
+        let p = pdparse::parse_patch(&t).unwrap();
+        assert_eq!(p.nodes[0].name, "send~");
+        assert_eq!(p.nodes[1].name, "receive~");
+    }
+
+    /// hvcc writes before it reads for the verbatim patch, so r~ is a PURE
+    /// alias: the IR is byte-identical to the same graph without s~/r~ (no
+    /// state slot, no extra op). Same for reversed file order and send~/receive~.
+    #[test]
+    fn sendrecv_alias_ir_equals_direct_graph() {
+        let ctx = Context::create();
+        let a = build_from_text(&ctx, "sr", TEST_SEND_RECEIVE_PD);
+        assert!(a.verify().is_ok(), "{:?}", a.verify().err());
+        let b = build_from_text(&ctx, "sr", TEST_SEND_RECEIVE_DIRECT_PD);
+        assert_eq!(ir_body(&a), ir_body(&b));
+        assert!(!ir_body(&a).contains("srvar"));
+        let rev = "#N canvas 433 131 228 233 10;\n#X obj 51 126 r~ dog;\n#X obj 51 96 s~ dog;\n#X obj 51 156 dac~;\n#X obj 51 36 osc~ 440;\n#X obj 51 66 *~ 0.5;\n#X connect 0 0 2 0;\n#X connect 3 0 4 0;\n#X connect 4 0 1 0;\n";
+        let spell = TEST_SEND_RECEIVE_PD
+            .replace(" s~ dog", " send~ dog")
+            .replace(" r~ dog", " receive~ dog");
+        for t in [rev.to_string(), spell] {
+            let c = build_from_text(&ctx, "sr", &t);
+            assert_eq!(ir_body(&c), ir_body(&b), "{}", t);
+        }
+    }
+
+    /// The unconnected dac~ inlet renders silence (+0.0); JIT over 2 blocks.
+    #[test]
+    fn sendrecv_unconnected_dac_inlet_is_silent() {
+        let ctx = Context::create();
+        let m = build_from_text(&ctx, "sr", TEST_SEND_RECEIVE_PD);
+        let out = jit_render_blocks(&m, 32, 2);
+        let (l, r) = split_lr(&out, 32);
+        assert!(r.iter().all(|x| x.to_bits() == 0), "R must be +0.0");
+        assert!(l.iter().any(|x| x.abs() > 0.1), "L must be non-silent");
+    }
+
+    /// Fan-out: one s~ read by two r~ (L `*~ 0.5`, R `lop~ 500`). The source
+    /// osc~ is evaluated ONCE per sample (2 fma = one osc~ kernel), no var slot.
+    #[test]
+    fn sendrecv_fanout_two_receives_share_one_source() {
+        let pd = "#N canvas 0 0 400 400 10;\n#X obj 10 10 osc~ 440;\n#X obj 10 40 s~ x;\n#X obj 10 70 r~ x;\n#X obj 10 100 *~ 0.5;\n#X obj 100 70 r~ x;\n#X obj 100 100 lop~ 500;\n#X obj 10 140 dac~;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 3 0 6 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 1;\n";
+        let ctx = Context::create();
+        let m = build_from_text(&ctx, "fan", pd);
+        assert!(m.verify().is_ok(), "{:?}", m.verify().err());
+        let ir = m.print_to_string().to_string();
+        assert_eq!(ir.matches("call float @llvm.fma.f32").count(), 2, "{}", ir);
+        assert!(ir.contains("lop0_ym") && !ir.contains("srvar"), "{}", ir);
+    }
+
+    /// Chain with `b` registered first: hvcc reads var `a` BEFORE writing it, so
+    /// L[n] = 0.5 * phasor[n-1] (L[0] = 0); with `a` first it is a pure alias,
+    /// L[n] = 0.5 * phasor[n]. JIT bit-exact vs the Rust reference over 3 blocks.
+    #[test]
+    fn sendrecv_delayed_var_jit_bit_exact_vs_hvcc_order() {
+        let bs = 48;
+        let n = 3 * bs;
+        let ph = hvcc_phasor_ref(100.0, n);
+        for b_first in [true, false] {
+            let ctx = Context::create();
+            let m = build_from_text(&ctx, "ch", &chain_pd(b_first));
+            assert!(m.verify().is_ok(), "{:?}", m.verify().err());
+            let ir = m.print_to_string().to_string();
+            assert_eq!(ir.contains("%srvar0 = alloca float"), b_first, "{}", ir);
+            let (l, r) = split_lr(&jit_render_blocks(&m, bs, 3), bs);
+            for i in 0..n {
+                let want = if b_first {
+                    if i == 0 {
+                        0.0f32
+                    } else {
+                        ph[i - 1] * 0.5
+                    }
+                } else {
+                    ph[i] * 0.5
+                };
+                assert_eq!(
+                    l[i].to_bits(),
+                    want.to_bits(),
+                    "b_first={} i={}",
+                    b_first,
+                    i
+                );
+                assert_eq!(r[i].to_bits(), 0);
+            }
+        }
+    }
+
+    /// Feedback loop through s~/r~: y[n] = (phasor[n] + y[n-1]) * 0.5, y[-1] = 0
+    /// (hvcc: read fb, add, mul, write fb). JIT bit-exact over 3 blocks; one var
+    /// slot, one load at sample start, one store at sample end.
+    #[test]
+    fn sendrecv_feedback_jit_bit_exact() {
+        let bs = 40;
+        let n = 3 * bs;
+        let ph = hvcc_phasor_ref(100.0, n);
+        let ctx = Context::create();
+        let m = build_from_text(&ctx, "fb", TEST_SR_FEEDBACK_PD);
+        assert!(m.verify().is_ok(), "{:?}", m.verify().err());
+        let ir = m.print_to_string().to_string();
+        assert_eq!(ir.matches("%srvar0 = alloca float").count(), 1, "{}", ir);
+        assert_eq!(ir.matches("%srvar0_rd = load float").count(), 1, "{}", ir);
+        let stores = ir
+            .lines()
+            .filter(|l| l.contains("store float") && l.contains("float* %srvar0,"))
+            .count();
+        assert_eq!(stores, 2, "init + per-sample store\n{}", ir);
+        let (l, _) = split_lr(&jit_render_blocks(&m, bs, 3), bs);
+        let mut y = 0.0f32;
+        for i in 0..n {
+            y = (ph[i] + y) * 0.5;
+            assert_eq!(l[i].to_bits(), y.to_bits(), "i={}", i);
+        }
+    }
+
+    /// Two s~ with one name: hvcc's per-receive `__add~f(read0, read1)` (generated
+    /// C verified for exactly 2 sends) -> one fadd, no var slot. JIT exact.
+    #[test]
+    fn sendrecv_two_sends_summed() {
+        let ctx = Context::create();
+        let m = build_from_text(&ctx, "ms", TEST_SR_MULTISEND_PD);
+        let ir = m.print_to_string().to_string();
+        assert!(ir.contains("fadd float") && !ir.contains("srvar"), "{}", ir);
+        let out = jit_render(&m, 64);
+        let ph = hvcc_phasor_ref(100.0, 64);
+        for i in 0..64 {
+            let want = ph[i] + 0.25f32;
+            assert_eq!(out[i].to_bits(), want.to_bits());
+            assert_eq!(out[64 + i].to_bits(), want.to_bits());
+        }
+    }
+
+    /// Every unsupported/ill-formed s~/r~ shape is an honest HARD ERROR (C6),
+    /// never a hang or stack overflow.
+    #[test]
+    fn sendrecv_out_of_scope_is_error() {
+        let h = "#N canvas 0 0 300 300 10;\n";
+        let cases: Vec<(&str, &str)> = vec![
+            // edge INTO r~ (hvcc: "[receive~] inlet connections are not supported")
+            ("#X obj 0 0 osc~ 440;\n#X obj 0 0 s~ a;\n#X obj 0 0 r~ a;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X connect 2 0 3 0;\n", "incoming edge"),
+            ("#X obj 0 0 osc~ 440;\n#X obj 0 0 s~;\n#X obj 0 0 r~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n", "no name"),
+            ("#X obj 0 0 osc~ 440;\n#X obj 0 0 s~ 1;\n#X obj 0 0 r~ 1;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n", "numeric name"),
+            ("#X obj 0 0 osc~ 440;\n#X obj 0 0 s~ $0-a;\n#X obj 0 0 r~ $0-a;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n", "contains `$`"),
+            ("#X obj 0 0 osc~ 440;\n#X obj 0 0 s~ a b;\n#X obj 0 0 r~ a;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n", "exactly one name"),
+            ("#X obj 0 0 r~ none;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n", "no connected s~"),
+            ("#X obj 0 0 s~ a;\n#X obj 0 0 r~ a;\n#X obj 0 0 dac~;\n#X connect 1 0 2 0;\n", "no connected s~"),
+            ("#X obj 0 0 osc~ 440;\n#X obj 0 0 s~ m;\n#X obj 0 0 s~ m;\n#X obj 0 0 s~ m;\n#X obj 0 0 r~ m;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X connect 0 0 3 0;\n#X connect 4 0 5 0;\n", "3 connected s~"),
+            ("#X obj 0 0 osc~ 440;\n#X obj 0 0 s~ m;\n#X obj 0 0 r~ m;\n#X obj 0 0 s~ m;\n#X obj 0 0 dac~;\n#X obj 0 0 *~ 0.5;\n#X connect 0 0 1 0;\n#X connect 2 0 5 0;\n#X connect 5 0 3 0;\n#X connect 5 0 4 0;\n", "2 sends"),
+            ("#X obj 0 0 osc~ 440;\n#X obj 0 0 osc~ 220;\n#X obj 0 0 s~ a;\n#X obj 0 0 r~ a;\n#X obj 0 0 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n", "more than one incoming"),
+            ("#X obj 0 0 osc~ 440;\n#X obj 0 0 s~ a;\n#X obj 0 0 r~ a;\n#X obj 0 0 dac~;\n#X connect 0 0 1 1;\n#X connect 2 0 3 0;\n", "inlet 1 is connected"),
+            ("#X obj 0 0 osc~ 440;\n#X obj 0 0 s~ a;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n", "outgoing edge"),
+            ("#X obj 0 0 osc~ 440;\n#X obj 0 0 dac~;\n", "no connected inlet"),
+        ];
+        for (body, needle) in cases {
+            let pd = format!("{}{}", h, body);
+            let e = lower_err(&pd);
+            assert!(
+                e.contains(needle),
+                "want `{}` in error `{}` for\n{}",
+                needle,
+                e,
+                pd
+            );
+        }
+    }
+
+    /// C2: no fast-math flags on any s~/r~ shape (alias, delayed, feedback, sum).
+    #[test]
+    fn sendrecv_has_no_fast_math() {
+        let ctx = Context::create();
+        for pd in [
+            TEST_SEND_RECEIVE_PD.to_string(),
+            chain_pd(true),
+            chain_pd(false),
+            TEST_SR_FEEDBACK_PD.to_string(),
+            TEST_SR_MULTISEND_PD.to_string(),
+        ] {
+            let ir = build_from_text(&ctx, "c2", &pd)
+                .print_to_string()
+                .to_string();
+            for flag in [
+                "fast", "reassoc", "contract", "afn", "nnan", "ninf", "nsz", "arcp",
+            ] {
+                assert!(!ir.contains(flag), "C2 violation: `{}` in\n{}", flag, ir);
+            }
+        }
+    }
+
+    /// Prior anchors carry no s~/r~ state (full byte-identity vs master a98aed1
+    /// is checked by cmp in harness/evidence/send-receive-cycle23-native.txt).
+    #[test]
+    fn sendrecv_anchors_untouched() {
+        let ctx = Context::create();
+        for pd in [TEST_OSC_PD, TEST_LOP_OSC_PD, TEST_HIP_OSC_PD, TEST_MUL2_PD] {
+            let ir = build_from_text(&ctx, "a", pd).print_to_string().to_string();
+            assert!(!ir.contains("srvar"), "{}", ir);
         }
     }
 }
