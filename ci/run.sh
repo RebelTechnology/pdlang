@@ -421,11 +421,13 @@ model () {
 CTLVEC_PROBES="$HARNESS/evidence/print-cycle39/probes"
 CTLVEC_PROBES40="$HARNESS/evidence/ctlbinop-cycle40/probes"   # cycle 40: fan-out + binop probes
 CTLVEC_JUDGE39="$HARNESS/evidence/judge-probes-cycle39/probes"  # the cycle-39 judge's j1 / j2
+CTLVEC_PROBES41="$HARNESS/evidence/ctlmsg-cycle41/probes"      # cycle 41: ',' / ';' / s-r bus / sub-patch probes
+CTLVEC_JUDGE40="$HARNESS/evidence/judge-probes-cycle40/probes"  # the cycle-40 judge's j5 / j6
 ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py args
   local bin="$1" t0 rc; shift
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
-  say "ctlvec-pdlang: harness/control_vectors.py --pdlang (11 hvcc control tests + 9 probes + 2 negatives)"
+  say "ctlvec-pdlang: harness/control_vectors.py --pdlang (15 hvcc control tests + 15 probes + 3 negatives)"
   python3 "$HARNESS/control_vectors.py" --pdlang "$bin" --jobs 4 \
     --scratch "$KIROCREW_SCRATCH/pdlang_ctlvec_pdlang" \
     --probe "$CTLVEC_PROBES/p1_g_floats.pd" --probe "$CTLVEC_PROBES/p2_symbols_dollar.pd" \
@@ -433,7 +435,11 @@ ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py ar
     --probe "$CTLVEC_PROBES40/f1_fanout_msgs.pd" --probe "$CTLVEC_PROBES40/f2_fanout_hot_cold.pd" \
     --probe "$CTLVEC_PROBES40/f3_binop_semantics.pd" --probe "$CTLVEC_PROBES40/f4_fanout_div_abs.pd" \
     --probe "$CTLVEC_JUDGE39/j1_g_lists_nested.pd" --probe "$CTLVEC_JUDGE39/j2_multi_label_tfab.pd" \
-    --probe-fail "$CTLVEC_PROBES40/n2_fanout_reversed.pd" "$@"
+    --probe-fail "$CTLVEC_PROBES40/n2_fanout_reversed.pd" \
+    --probe "$CTLVEC_PROBES41/c1_bus_recv_order.pd" --probe "$CTLVEC_PROBES41/c2_remote_after_fanout_dollar_cold.pd" \
+    --probe "$CTLVEC_PROBES41/c3_subpatch_depth_xsort.pd" --probe "$CTLVEC_PROBES41/c4_comma_dollar_parts_bus_sym.pd" \
+    --probe "$CTLVEC_JUDGE40/j5_fanout_nested_tfeedback.pd" --probe "$CTLVEC_JUDGE40/j6_list_cold_k_div_trunc.pd" \
+    --probe-fail "$CTLVEC_PROBES41/n3_recv_order_reversed.pd" "$@"
   rc=$?
   echo "ctlvec-pdlang wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "ctlvec-pdlang: a pdlang print trace differs from the golden / hvcc NONE, or the negative row was not rejected (rc=$rc)"
