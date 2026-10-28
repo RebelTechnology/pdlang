@@ -2105,6 +2105,31 @@ fn resolve_edge(
                 .first()
                 .and_then(|a| a.as_num())
                 .ok_or_else(|| format!("osc~ (node {}) has no numeric freq arg", src.index))?;
+            // Cycle 36: hvcc's osc~ (libs/pd/osc~.pd) is `@hv_obj phasor` + the
+            // cosine polynomial. A SIGNAL into either inlet (signal-rate
+            // `__phasor~f` frequency, or a signal phase) was silently ignored
+            // before cycle 36; it is now a hard error. A message edge is the
+            // static schedule's (`crate::control`), any other incoming edge too.
+            let msg_driven = srp
+                .ctl
+                .as_ref()
+                .map(|c| c.oscs.contains(&src.index))
+                .unwrap_or(false);
+            if let Some(e) = patch.edges.iter().find(|e| {
+                e.dst_node == src.index
+                    && (!msg_driven
+                        || patch
+                            .node(e.src_node)
+                            .map(|n| n.name.ends_with('~'))
+                            .unwrap_or(false))
+            }) {
+                return Err(format!(
+                    "osc~ (node {}) inlet {} is connected (from node {}): only a constant \
+                     osc~ <f> or loadbang-schedule messages into its frequency / phase inlets \
+                     are supported (a signal-rate osc~ input is not)",
+                    src.index, e.dst_inlet, e.src_node
+                ));
+            }
             // Intern this oscillator in first-encounter order (so phase slots
             // are allocated L-first, matching the hand-built osc~/dac~ order).
             let idx = match oscs_order.iter().position(|(ni, _)| *ni == src.index) {
@@ -2114,6 +2139,11 @@ fn resolve_edge(
                     oscs_order.len() - 1
                 }
             };
+            if msg_driven {
+                // Pre-seeded each sample after the due control events, from the
+                // slot's phase and a mutable increment cell (emit_block_loop).
+                return Ok(Signal::Ctl(src.index));
+            }
             Ok(Signal::Osc(src.index, idx))
         }
         "phasor~" => {
@@ -2249,12 +2279,30 @@ fn resolve_edge(
             // hvcc's sig~ (pd2hv/libs/pd/sig~.pd) has ONE CONTROL `inlet`
             // (runtime value); any connection into it is out of scope and was
             // silently ignored before cycle 25 — now an honest hard error (C6).
-            if let Some(e) = patch.edges.iter().find(|e| e.dst_node == src.index) {
+            // Cycle 36: a sig~ driven by the static loadbang schedule
+            // (`crate::control`) is hvcc's `__var~f` + `__varread~f`
+            // (HLangVar.py:41-52): its value cell is pre-seeded each sample.
+            let msg_driven = srp
+                .ctl
+                .as_ref()
+                .map(|c| c.sigs.iter().any(|x| x.0 == src.index))
+                .unwrap_or(false);
+            if let Some(e) = patch.edges.iter().find(|e| {
+                e.dst_node == src.index
+                    && (!msg_driven
+                        || patch
+                            .node(e.src_node)
+                            .map(|n| n.name.ends_with('~'))
+                            .unwrap_or(false))
+            }) {
                 return Err(format!(
                     "sig~ (node {}) inlet {} is connected (from node {}); sig~ has only a \
                      control inlet (runtime value), out of the signal-graph scope",
                     src.index, e.dst_inlet, e.src_node
                 ));
+            }
+            if msg_driven {
+                return Ok(Signal::Ctl(src.index));
             }
             let k = src.args.first().and_then(|a| a.as_num()).unwrap_or(0.0) as f32;
             Ok(Signal::Sig(src.index, k))
@@ -3949,6 +3997,67 @@ pub fn build_ctx_module_from_graph_seeded<'ctx>(
     build_graph_module(ctx, name, patch, noise_seeds, StateAbi::Ctx, DEFAULT_MAX_SR)
 }
 
+/// hvcc's `dac~` channel map (cycle 36, B24): for pdlang's two output channels
+/// (L = 0, R = 1) the dac~ inlet feeding it, if any. hvcc parses each arg with
+/// Python's `int()` (PdAudioIoObject.py:50), gives the dac~ one inlet per arg
+/// (HLangDac.py:37) and adds inlet i into output buffer `args[i] - 1`
+/// (HLangDac.py:46-50); no args = channels `[1, 2]`. hvcc renders
+/// `max(channels)` buffers (HeavyGraph.py:894), so a `dac~ 1` patch has ONE
+/// channel there and pdlang's R stays `+0.0`. Hard errors (pdlang's shims are
+/// fixed stereo; shapes not proven against hvcc): a channel outside 1..2, a
+/// non-integer arg, two inlets on one channel (the order of the two `__add~f`
+/// into one buffer is not verified), and an edge into an inlet the args do not
+/// create.
+fn dac_channel_map(patch: &Patch, dac: &pdparse::Node) -> Result<[Option<usize>; 2], String> {
+    if dac.body.is_empty() {
+        return Ok([Some(0), Some(1)]);
+    }
+    let mut chan: [Option<usize>; 2] = [None, None];
+    for (i, tok) in dac.body.iter().enumerate() {
+        let digits = tok.strip_prefix('+').unwrap_or(tok);
+        if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(format!(
+                "dac~ (node {}) channel argument `{}` is not an integer (hvcc parses it with \
+                 int())",
+                dac.index, tok
+            ));
+        }
+        let c: u64 = digits.parse().unwrap_or(u64::MAX);
+        if !(1..=2).contains(&c) {
+            return Err(format!(
+                "dac~ (node {}) channel {} is outside 1..2: pdlang renders stereo only",
+                dac.index, tok
+            ));
+        }
+        let c = (c - 1) as usize;
+        if let Some(j) = chan[c] {
+            return Err(format!(
+                "dac~ (node {}) inlets {} and {} both write channel {}: two dac~ inlets on one \
+                 channel are not verified against hvcc",
+                dac.index,
+                j,
+                i,
+                c + 1
+            ));
+        }
+        chan[c] = Some(i);
+    }
+    if let Some(e) = patch
+        .edges
+        .iter()
+        .find(|e| e.dst_node == dac.index && e.dst_inlet >= dac.body.len())
+    {
+        return Err(format!(
+            "dac~ (node {}) has {} inlet(s) but node {} connects to inlet {}",
+            dac.index,
+            dac.body.len(),
+            e.src_node,
+            e.dst_inlet
+        ));
+    }
+    Ok(chan)
+}
+
 /// The one graph-walk lowering behind both ABIs (`abi` picks where state lives
 /// and which entry points are emitted; the per-sample lowering is shared).
 fn build_graph_module<'ctx>(
@@ -3989,11 +4098,17 @@ fn build_graph_module<'ctx>(
             .iter()
             .any(|e| e.dst_node == dac_index && e.dst_inlet == k)
     };
-    let sig_l = if dac_inlet_connected(0) {
+    // Cycle 36 (B24): hvcc routes dac~ inlet i to output channel args[i] - 1
+    // (HLangDac.py:46-50; no args = [1, 2], PdAudioIoObject.py:47-51). `chan[c]`
+    // is the dac~ inlet feeding pdlang's output channel c (L = 0, R = 1); the
+    // no-arg / `dac~ 1 2` / `dac~ 1` maps are the identity, so their IR is unchanged.
+    let chan = dac_channel_map(patch, dac)?;
+    let chan_connected = |c: usize| chan[c].map(dac_inlet_connected).unwrap_or(false);
+    let sig_l = if chan_connected(0) {
         Some(resolve_signal(
             patch,
             dac_index,
-            0,
+            chan[0].expect("connected channel has an inlet"),
             &mut oscs_order,
             &mut lops_order,
             &mut noises_order,
@@ -4002,11 +4117,11 @@ fn build_graph_module<'ctx>(
     } else {
         None
     };
-    let sig_r = if dac_inlet_connected(1) {
+    let sig_r = if chan_connected(1) {
         Some(resolve_signal(
             patch,
             dac_index,
-            1,
+            chan[1].expect("connected channel has an inlet"),
             &mut oscs_order,
             &mut lops_order,
             &mut noises_order,
@@ -5087,11 +5202,36 @@ impl<'ctx> DelayRt<'ctx> {
 /// sr-dependent i32 constants computed once by init.
 #[derive(Clone, Copy, Debug)]
 enum RtOp {
-    Ramp { line: usize, v: f32, k: usize },
-    Jump { line: usize, v: f32 },
-    Stop { line: usize },
-    Freq { kph: usize, k: usize },
-    Phase { slot: usize, u: u32 },
+    Ramp {
+        line: usize,
+        v: f32,
+        k: usize,
+    },
+    Jump {
+        line: usize,
+        v: f32,
+    },
+    Stop {
+        line: usize,
+    },
+    Freq {
+        kph: usize,
+        k: usize,
+    },
+    Phase {
+        slot: usize,
+        u: u32,
+    },
+    /// Cycle 36: a message-driven osc~'s increment (`kosc` index).
+    OscFreq {
+        kosc: usize,
+        k: usize,
+    },
+    /// Cycle 36: a message-driven sig~'s value (`sigs` index).
+    Sig {
+        sig: usize,
+        v: f32,
+    },
 }
 
 /// The static loadbang event schedule at run time (cycle 35, R26;
@@ -5113,6 +5253,10 @@ struct CtlRt<'ctx> {
     lines: Vec<(usize, [PointerValue<'ctx>; 4])>,
     /// Per message-driven `phasor~`: (node, phase slot, increment cell).
     kph: Vec<(usize, usize, PointerValue<'ctx>)>,
+    /// Cycle 36: per message-driven `osc~`: (node, phase slot, increment cell).
+    kosc: Vec<(usize, usize, PointerValue<'ctx>)>,
+    /// Cycle 36: per message-driven `sig~`: (node, f32 value cell).
+    sigs: Vec<(usize, PointerValue<'ctx>)>,
     /// The sr-dependent i32 constants (line~ ramp lengths, phasor~ increments).
     k: Vec<IntValue<'ctx>>,
 }
@@ -5238,6 +5382,14 @@ fn emit_rt_ops<'ctx>(
                     .build_store(oscs[slot].phase_ptr, i32t.const_int(u as u64, false))
                     .unwrap();
             }
+            RtOp::OscFreq { kosc, k } => {
+                builder.build_store(cl.kosc[kosc].2, cl.k[k]).unwrap();
+            }
+            RtOp::Sig { sig, v } => {
+                builder
+                    .build_store(cl.sigs[sig].1, f32t.const_float(v as f64))
+                    .unwrap();
+            }
         }
     }
 }
@@ -5326,6 +5478,32 @@ fn build_ctl_rt<'ctx>(
             (node, slot, p)
         })
         .collect();
+    // Cycle 36 (appended after every cycle-35 cell: additive layout): the
+    // message-driven osc~ increment cells (initial value = the arg's increment,
+    // exactly as the constant osc~), then the sig~ value cells (= the arg).
+    let kosc: Vec<(usize, usize, PointerValue)> = cp
+        .oscs
+        .iter()
+        .filter_map(|node| slot_of(*node).map(|s| (*node, s)))
+        .enumerate()
+        .map(|(i, (node, slot))| {
+            let p = st.alloc(builder, i32t.into(), &format!("kosc{}_inc", i));
+            builder.build_store(p, oscs[slot].inc).unwrap();
+            (node, slot, p)
+        })
+        .collect();
+    let sigs: Vec<(usize, PointerValue)> = cp
+        .sigs
+        .iter()
+        .enumerate()
+        .map(|(i, (node, v0))| {
+            let p = st.alloc(builder, f32t.into(), &format!("ksig{}_v", i));
+            builder
+                .build_store(p, f32t.const_float(*v0 as f64))
+                .unwrap();
+            (*node, p)
+        })
+        .collect();
     let mut k: Vec<IntValue> = Vec::new();
     let conv = |ops: &[CtlOp], k: &mut Vec<IntValue<'ctx>>| -> Vec<RtOp> {
         let mut out = Vec::new();
@@ -5368,6 +5546,18 @@ fn build_ctl_rt<'ctx>(
                             kph: i,
                             k: k.len() - 1,
                         });
+                    } else if let Some(i) = kosc.iter().position(|x| x.0 == node) {
+                        // Cycle 36: osc~'s inner `__phasor_k~f`, the same increment.
+                        k.push(freq_to_inc(builder, f64t, i32t, sr, two32, f as f64));
+                        out.push(RtOp::OscFreq {
+                            kosc: i,
+                            k: k.len() - 1,
+                        });
+                    }
+                }
+                CtlOp::SigSet { node, v } => {
+                    if let Some(i) = sigs.iter().position(|x| x.0 == node) {
+                        out.push(RtOp::Sig { sig: i, v });
                     }
                 }
                 CtlOp::PhasorPhase { node, phase } => {
@@ -5477,6 +5667,8 @@ fn build_ctl_rt<'ctx>(
         disp_ops,
         lines,
         kph,
+        kosc,
+        sigs,
         k,
     };
     // The loadbang instant (ts 0): delivered before sample 0.
@@ -5664,6 +5856,32 @@ fn emit_block_loop<'ctx>(
                 .unwrap()
                 .into_int_value();
             let y = phasor_sample(builder, f32t, i32t, oscs[*slot].phase_ptr, inc);
+            cache.insert(*node, y);
+        }
+        for (node, slot, incp) in cl.kosc.iter() {
+            // Cycle 36: a message-driven osc~ = the osc~ kernel (phasor + cosine
+            // polynomial, unchanged) with the increment read from its cell.
+            let inc = builder
+                .build_load(i32t, *incp, "kosc_inc.v")
+                .unwrap()
+                .into_int_value();
+            let y = osc_sample(
+                module,
+                builder,
+                fma_fn,
+                f32t,
+                i32t,
+                oscs[*slot].phase_ptr,
+                inc,
+            );
+            cache.insert(*node, y);
+        }
+        for (node, vp) in cl.sigs.iter() {
+            // Cycle 36: `__hv_varread_f` of a message-driven sig~'s value.
+            let y = builder
+                .build_load(f32t, *vp, "ksig.v")
+                .unwrap()
+                .into_float_value();
             cache.insert(*node, y);
         }
         let now1 = builder
@@ -6041,6 +6259,12 @@ fn emit_ctx_process<'ctx>(
             .map(|(n, c)| (*n, [remap(c[0]), remap(c[1]), remap(c[2]), remap(c[3])]))
             .collect(),
         kph: cl.kph.iter().map(|(n, s, p)| (*n, *s, remap(*p))).collect(),
+        kosc: cl
+            .kosc
+            .iter()
+            .map(|(n, s, p)| (*n, *s, remap(*p)))
+            .collect(),
+        sigs: cl.sigs.iter().map(|(n, p)| (*n, remap(*p))).collect(),
         k: ctl_k_slots
             .iter()
             .enumerate()
@@ -13239,5 +13463,213 @@ mod tests {
                 k.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
             );
         }
+    }
+
+    // ---- cycle 36 (w1-dacargs): dac~ channel args (B24) + sig~/osc~ messages ----
+
+    fn pd36(objs: &[&str], conns: &[(usize, usize, usize, usize)]) -> String {
+        let mut s = String::from("#N canvas 0 0 400 400 10;\n");
+        for (i, o) in objs.iter().enumerate() {
+            match o.strip_prefix("msg ") {
+                Some(b) => s += &format!("#X msg 10 {} {};\n", 20 + 20 * i, b),
+                None => s += &format!("#X obj 10 {} {};\n", 20 + 20 * i, o),
+            }
+        }
+        for (a, b, c, d) in conns {
+            s += &format!("#X connect {} {} {} {};\n", a, b, c, d);
+        }
+        s
+    }
+
+    /// Render + partitioned ctx of `pd`; asserts they are bit-identical.
+    fn render36(pd: &str, bs: usize, nblk: usize) -> Vec<u32> {
+        let ctx = Context::create();
+        let patch = pdparse::parse_patch(pd).unwrap();
+        let m = build_module_from_graph(&ctx, "m", &patch).expect("lowers");
+        m.verify().expect("verifies");
+        let c = build_ctx_module_from_graph_seeded(&ctx, "c", &patch, None).expect("ctx");
+        c.verify().expect("ctx verifies");
+        let r: Vec<u32> = jit_render_blocks(&m, bs, nblk)
+            .iter()
+            .map(|v| v.to_bits())
+            .collect();
+        let k: Vec<u32> = jit_ctx_render(&c, bs, nblk, &[1, 7, 64, 480, 13])
+            .iter()
+            .map(|v| v.to_bits())
+            .collect();
+        assert_eq!(r, k, "ctx (partitioned) must equal render bit for bit");
+        r
+    }
+
+    /// Block-major [bs L][bs R] -> (L, R).
+    fn split36(v: &[u32], bs: usize) -> (Vec<u32>, Vec<u32>) {
+        let (mut l, mut r) = (Vec::new(), Vec::new());
+        for b in v.chunks(2 * bs) {
+            l.extend_from_slice(&b[..bs]);
+            r.extend_from_slice(&b[bs..]);
+        }
+        (l, r)
+    }
+
+    /// hvcc HLangDac.py:46-50: inlet i -> channel args[i] - 1. `dac~ 2` puts
+    /// inlet 0 on R and leaves L +0.0; `dac~ 2 1` swaps; the identity maps
+    /// (`dac~ 1 2`, `dac~ 1`) keep the IR byte-identical to the no-arg form.
+    #[test]
+    fn dac_args_route_channels() {
+        let (bs, nb) = (64, 40);
+        let id = render36(&pd36(&["osc~ 440", "dac~"], &[(0, 0, 1, 0)]), bs, nb);
+        let d2 = render36(&pd36(&["osc~ 440", "dac~ 2"], &[(0, 0, 1, 0)]), bs, nb);
+        let (idl, idr) = split36(&id, bs);
+        let (d2l, d2r) = split36(&d2, bs);
+        assert!(idr.iter().all(|b| *b == 0), "identity R unconnected = +0.0");
+        assert!(d2l.iter().all(|b| *b == 0), "dac~ 2: L is +0.0 bits");
+        assert_eq!(d2r, idl, "dac~ 2: inlet 0 lands on R");
+        let two = |dac: &str, a: usize, b: usize| {
+            pd36(
+                &["osc~ 440", "phasor~ 330", dac],
+                &[(0, 0, 2, a), (1, 0, 2, b)],
+            )
+        };
+        let sw = render36(&two("dac~ 2 1", 0, 1), bs, nb);
+        let crossed = render36(&two("dac~", 1, 0), bs, nb);
+        assert_eq!(sw, crossed, "dac~ 2 1 == crossed edges into dac~");
+        let ir = |pd: &str| {
+            let ctx = Context::create();
+            let m = build_module_from_graph(&ctx, "m", &pdparse::parse_patch(pd).unwrap()).unwrap();
+            m.print_to_string().to_string()
+        };
+        assert_eq!(ir(&two("dac~ 1 2", 0, 1)), ir(&two("dac~", 0, 1)));
+        assert_eq!(
+            ir(&pd36(&["osc~ 440", "dac~ 1"], &[(0, 0, 1, 0)])),
+            ir(&pd36(&["osc~ 440", "dac~"], &[(0, 0, 1, 0)]))
+        );
+    }
+
+    /// Every new dac~ refusal (rc 15 path): out of range, non-integer (hvcc's
+    /// `int()`), two inlets on one channel, an edge into an inlet the args lack.
+    #[test]
+    fn dac_args_hard_errors() {
+        let one = |dac: &str| pd36(&["osc~ 440", dac], &[(0, 0, 1, 0)]);
+        let e = lower_err(&one("dac~ 3"));
+        assert!(e.contains("channel 3 is outside 1..2"), "{}", e);
+        let e = lower_err(&one("dac~ 0 2"));
+        assert!(e.contains("channel 0 is outside 1..2"), "{}", e);
+        let e = lower_err(&one("dac~ 2.0"));
+        assert!(e.contains("`2.0` is not an integer"), "{}", e);
+        let e = lower_err(&one("dac~ left"));
+        assert!(e.contains("`left` is not an integer"), "{}", e);
+        let both = |dac: &str| {
+            pd36(
+                &["osc~ 440", "osc~ 220", dac],
+                &[(0, 0, 2, 0), (1, 0, 2, 1)],
+            )
+        };
+        let e = lower_err(&both("dac~ 1 1"));
+        assert!(e.contains("inlets 0 and 1 both write channel 1"), "{}", e);
+        let e = lower_err(&both("dac~ 2"));
+        assert!(
+            e.contains("has 1 inlet(s) but node 1 connects to inlet 1"),
+            "{}",
+            e
+        );
+    }
+
+    /// sig~ set at the loadbang instant and after `del 7.3` (sVarf_onMessage):
+    /// L = sig~ = 0.3f from sample 0, -0.6f from sample 350 (48 kHz:
+    /// (u32)(7.3f * 48000 / 1000) = 350); R = osc~ * sig~. Render == ctx.
+    #[test]
+    fn ctl_sig_message_values() {
+        let pd = pd36(
+            &[
+                "loadbang", "t b b", "msg 0.3", "del 7.3", "msg -0.6", "sig~ 0.7", "osc~ 440",
+                "*~", "dac~",
+            ],
+            &[
+                (0, 0, 1, 0),
+                (1, 1, 2, 0),
+                (1, 0, 3, 0),
+                (2, 0, 5, 0),
+                (3, 0, 4, 0),
+                (4, 0, 5, 0),
+                (6, 0, 7, 0),
+                (5, 0, 7, 1),
+                (5, 0, 8, 0),
+                (7, 0, 8, 1),
+            ],
+        );
+        let (l, r) = split36(&render36(&pd, 64, 10), 64);
+        assert!(l[..350].iter().all(|b| *b == 0.3f32.to_bits()));
+        assert!(l[350..].iter().all(|b| *b == (-0.6f32).to_bits()));
+        assert!(r.iter().any(|b| *b != 0));
+    }
+
+    /// osc~ frequency / phase messages (osc~.pd's `__phasor_k~f`): a frequency
+    /// change after `del 2` (96 samples at 48 kHz) leaves the first 96 samples
+    /// equal to the constant osc~ and changes the rest; a loadbang phase reset
+    /// changes sample 0.
+    #[test]
+    fn ctl_osc_messages_lower() {
+        let base = pd36(&["osc~ 330", "dac~"], &[(0, 0, 1, 0)]);
+        let fq = pd36(
+            &["loadbang", "del 2", "msg 660", "osc~ 330", "dac~"],
+            &[(0, 0, 1, 0), (1, 0, 2, 0), (2, 0, 3, 0), (3, 0, 4, 0)],
+        );
+        let (b, _) = split36(&render36(&base, 64, 10), 64);
+        let (f, _) = split36(&render36(&fq, 64, 10), 64);
+        assert_eq!(b[..96], f[..96]);
+        assert_ne!(b[96..], f[96..]);
+        let ph = pd36(
+            &["loadbang", "msg 0.25", "osc~ 330", "dac~"],
+            &[(0, 0, 1, 0), (1, 0, 2, 1), (2, 0, 3, 0)],
+        );
+        let (p, _) = split36(&render36(&ph, 64, 2), 64);
+        assert_ne!(p[0], b[0], "phase reset applied before sample 0");
+    }
+
+    /// Every new sig~ / osc~ refusal through the lowering entry (rc 15 path).
+    #[test]
+    fn ctl_sig_osc_hard_errors() {
+        let e = lower_err(&pd36(
+            &["sig~ 440", "osc~ 0", "dac~"],
+            &[(0, 0, 1, 0), (1, 0, 2, 0)],
+        ));
+        assert!(
+            e.contains("osc~ (node 1) inlet 0 is connected (from node 0)"),
+            "{}",
+            e
+        );
+        let e = lower_err(&pd36(
+            &["loadbang", "msg 0.5", "osc~ 440", "phasor~ 3", "dac~"],
+            &[(0, 0, 1, 0), (1, 0, 2, 1), (3, 0, 2, 0), (2, 0, 4, 0)],
+        ));
+        assert!(
+            e.contains("osc~ (node 2) inlet 0 is connected (from node 3)"),
+            "{}",
+            e
+        );
+        let e = lower_err(&pd36(
+            &["loadbang", "msg 0.5", "sig~", "dac~"],
+            &[(0, 0, 1, 0), (1, 0, 2, 1), (2, 0, 3, 0)],
+        ));
+        assert!(e.contains("sig~ has 1 inlet(s) in hvcc"), "{}", e);
+        let e = lower_err(&pd36(
+            &["loadbang", "msg 0.5", "osc~ 100", "dac~"],
+            &[(0, 0, 1, 0), (1, 0, 2, 2), (2, 0, 3, 0)],
+        ));
+        assert!(e.contains("osc~ has 2 inlet(s) in hvcc"), "{}", e);
+        let e = lower_err(&pd36(
+            &["loadbang", "msg 0.5", "sig~ foo", "dac~"],
+            &[(0, 0, 1, 0), (1, 0, 2, 0), (2, 0, 3, 0)],
+        ));
+        assert!(
+            e.contains("a message-driven sig~ needs no creation arg or one number"),
+            "{}",
+            e
+        );
+        let e = lower_err(&pd36(
+            &["loadbang", "msg 2", "osc~ 100", "dac~"],
+            &[(0, 0, 1, 0), (1, 0, 2, 1), (2, 0, 3, 0)],
+        ));
+        assert!(e.contains("osc~ phase 2 wraps"), "{}", e);
     }
 }
