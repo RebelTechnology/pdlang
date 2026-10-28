@@ -1,195 +1,101 @@
-# pdlang — Toolchain Ground Truth (Task 1.1)
+# pdlang — Toolchain Ground Truth
 
-**Host:** Amazon Linux 2 (Karoo), x86_64.
-**Captured:** cycle 1 (engineer), 2026-10-26. Every version below is from a real
-command invocation on this host (evidence pasted in `progress/PROGRESS.md`).
+**Current toolchain (cycle 29, BACKLOG B6 part 1, Plan D55/D56): a pinned build container.**
+Every build, test, parity render and benchmark runs INSIDE the image built from
+[`ci/Dockerfile`](../ci/Dockerfile) by [`ci/container.sh`](../ci/container.sh).
+The AL2 host's glibc 2.26 is what forced the old LLVM-11-era pins (below); the
+container removes that constraint. Every version here was printed by the tool
+itself inside the image (`ci/run.sh` prints them at the start of every tier;
+evidence `harness/evidence/toolchain-cycle29.txt`).
 
-> This is a point-in-time snapshot. Rust and LLVM were **not** present at the
-> start of cycle 1; they were installed during it (rustup reachable; `yum` has
-> LLVM/clang 11). The harness/crate pin to what is installed here.
+## Pins (exact version + checksum/digest)
 
-## Core compiler toolchain
-
-| Tool | Status | Version / notes |
+| Tool | Version | Source + checksum (sha256, verified in the Dockerfile; equal to the digest GitHub / static.rust-lang.org publish) |
 |---|---|---|
-| `rustc` | **present** | `1.99.1 (58cf8f9c3 2026-10-13)` — installed via rustup during cycle 1 (minimal profile, stable). `~/.cargo`, `~/.rustup`. |
-| `cargo` | **present** | `1.99.1 (5f94df478 2026-08-27)` |
-| system **LLVM** | **present** | `llvm-config --version` → **11.1.0**, prefix `/usr`. Installed `llvm-devel` + `llvm-static` (amzn2-core). `libLLVM` static libs present (inkwell links them). |
-| inkwell feature flag | **`llvm11-0`** | Matches installed LLVM 11.1.0. Set `LLVM_SYS_110_PREFIX=/usr` for the build. `cargo build` links clean (after `libffi-devel`). |
-| `clang` | **present** | `clang version 11.1.0 (Amazon Linux 2 11.1.0-1.amzn2.0.2)` |
-| `llvm-objdump` | **present** | from llvm 11.1.0 (used to prove emitted `.o`). |
-| `gcc` / `g++` | **present** | `GCC 7.3.1 20180712` — used by the parity harness to compile hvcc-generated C/C++. |
-| `make` | present | GNU Make 3.82 |
-| `python3` (system) | present | 3.7.16 — too old for hvcc (needs ≥3.10); NOT used for the oracle. |
-| hvcc venv python | **present** | `owl-hvcc-migration/.venv/bin/python` → **3.12.14**; `import hvcc` OK; `hvcc.compile_dataflow` works. This is the parity oracle's interpreter. |
-| `libffi-devel` | **present** | installed cycle 1; LLVM 11 link dependency (`-lffi`). |
+| base image | Ubuntu 24.04.5 LTS (noble) | `ubuntu:24.04@sha256:24737cef17f4e22b1977df7d9a05e77c4e28b7da5b8911f8d8ccda136bf3573c` |
+| **LLVM** (llvm-config, static libs, clang, lld, llvm-objdump/readelf) | **23.1.4** | `LLVM-23.1.4-Linux-X64.tar.xz` (github.com/llvm/llvm-project release) `25d814fda50d5fb0084b42be09605d8b1595d49d5e2e03a3345d7e112ff6f9f3`; prefix `/opt/llvm`, `LLVM_SYS_231_PREFIX=/opt/llvm` |
+| **inkwell** | **=0.11.0**, feature **`llvm23-1`** | crates.io (Cargo.lock checksum); pulls `llvm-sys 231.0.1`, `inkwell_internals 0.16.0`. 0.11.0 is the newest published inkwell; `llvm23-1` is its newest LLVM feature. |
+| **Rust** (rustc, cargo, rustfmt, clippy) | **1.99.1** (rustfmt 1.10.0, clippy 0.1.99) | `rust-1.99.1-x86_64-unknown-linux-gnu.tar.xz` standalone installer `231fcae47ee950621374725b5fc3b5441d2fbda2955ac45dd7dc816d8876cfe7`; `/opt/rust`. `src/rust-toolchain.toml` pins the same channel for rustup users. |
+| **wasi-sdk** (clang driver, wasm-ld, wasi-libc sysroot) | **34.0** (clang/LLD 23.1.0, wasi-libc `2e6fb9d8ee0c`) | `wasi-sdk-34.0-x86_64-linux.tar.gz` `b761e3a0721dbae9c09a0059e5fdb2bf917d1b4a8a7b430fb3b5aafb0984b2c4`; `/opt/wasi-sdk`; link target `--target=wasm32-wasip1` (the old `wasm32-wasi` name is superseded) |
+| **wasmtime** CLI | **50.0.0** (ebe5e8df1 2026-10-20) | `wasmtime-v50.0.0-x86_64-linux.tar.xz` `77c19ee0437991f9ac7837b9c269d9c7076744f85dad263fea5214cc2723c7ff`; `/opt/wasmtime/wasmtime` |
+| **ARM GNU** (arm-none-eabi-gcc/ld/objdump/readelf, newlib multilibs) | **xPack 15.2.1-1.1** (gcc 15.2.1 20251203, GNU ld 2.45.1) | `xpack-arm-none-eabi-gcc-15.2.1-1.1-linux-x64.tar.gz` `da6a49ad4003944b823c6c93702a8787c922ab34bd7e918ec0eaf6933a9b1ff6`; `/opt/arm-gnu/bin` (`ARM_GNU_BIN`) |
+| gcc / g++ (hvcc oracle renders, native shims, bench) | **13.3.0** (`gcc-13`/`g++-13` = `13.3.0-6ubuntu2~24.04.1`) | Ubuntu apt, exact version pinned (apt verifies against the signed archive index) |
+| Python (harness + hvcc venv) | **3.12.3** (`python3.12` `3.12.3-1ubuntu0.17`) | Ubuntu apt, exact version |
+| hvcc Python deps (venv `/opt/hvcc-venv`) | Arpeggio 2.0.3, annotated-types 0.8.0, Jinja2 3.1.6, MarkupSafe 3.0.4, pydantic 2.14.1, pydantic_core 2.50.1, pydantic-extra-types 2.11.1, typing_extensions 4.16.0, typing-inspection 0.4.4 | PyPI wheels, `pip --require-hashes` (sha256 per wheel in the Dockerfile) — the SAME versions as the host venv |
+| **hvcc** (the oracle) | **v0.17.3** (`../owl-hvcc-migration/upstream/hvcc`) | NOT copied into the image: bind-mounted read-only at its host path and put on the venv path by `hvcc.pth`, exactly as the host venv does. `PDLANG_HVCC_PY=/opt/hvcc-venv/bin/python` tells `harness.py` which interpreter to use. |
+| other apt (exact versions) | ca-certificates 20260816ubuntu0.24.04.1, curl 8.5.0-2ubuntu10.16, xz-utils 5.6.1+really5.4.5-1ubuntu0.4, zstd / libzstd-dev 1.5.5+dfsg2-2build1.1, libc6-dev 2.39-0ubuntu8.9, binutils 2.42-4ubuntu2.10, make 4.3-4.1build2, libffi-dev 3.4.6-1build1, zlib1g-dev 1:1.3.dfsg-3.1ubuntu2.3, libxml2-dev 2.9.14+dfsg-1.3ubuntu3.10, libncurses-dev 6.4+20240113-1ubuntu2.2, git 1:2.43.0-1ubuntu7.4, file 1:5.45-3build1 | `llvm-config --system-libs --link-static` = `-lrt -ldl -lm -lz libzstd.a -lxml2` |
 
-## Extra system libs installed this cycle (for the above to work)
+**Image built (cycle 29):** tag `pdlang-ci:c29`, image ID
+`sha256:6dd9a01fd50898ee5df62a2c0223625ba2a39a6d4e72c8a1cebf7339a378c0fc`
+(15.4 GB, built 2026-10-28T09:16Z, 3 min 36 s from a cold cache). The image ID is
+NOT bit-reproducible across rebuilds (layer timestamps); reproducibility is
+carried by the pins above: every input is a digest/sha256 or an exact apt/PyPI
+version, and a changed upstream artifact makes the build FAIL (sha256 mismatch /
+version not found) rather than silently drift. Caveat: the apt pins resolve
+against the live Ubuntu archive; when Ubuntu supersedes one of those versions the
+build fails loudly and the pin must be bumped (snapshot.ubuntu.com was not usable
+inside the build without a CA bundle first).
 
-`llvm-devel`, `llvm-static`, `clang`, `clang-libs`, `libffi-devel` (all amzn2-core,
-11.1.0 for the LLVM set). `sudo` is passwordless on this host.
-
-## Per-target buildability **today**
-
-The one-IR-many-targets mechanism (G2) is split into two questions: can LLVM
-**construct a TargetMachine + emit an object** for the triple, and can we
-**link that object into a runnable artifact**?
-
-| Target | TargetMachine + object emit | Link → runnable | Verdict |
-|---|---|---|---|
-| **native** x86_64 | **YES** — proven: `pdlang` emits an ELF64 `.o`, `scale` disassembles to `vmulss/retq`. | **YES** — gcc/g++ present; harness links+runs hvcc renderers. | **BUILDABLE today.** |
-| **wasm32** | **YES** — `pdlang render-emit-wasm` emits a `wasm32-unknown-unknown` object via pdlang's OWN inkwell TargetMachine (`file`=wasm, `pdlang_render` symbol present, 32-bit datalayout). | **YES (cycle 3)** — wasi-sdk-12 `wasm-ld` (LLD 11) links; `wasmtime-cli 13` runs. | **BUILDABLE + RUNNABLE today** (cycle 3). |
-| **bare-metal ARM (OWL/Cortex-M)** | **YES** — `TargetMachine` for `thumbv7em-none-eabihf` (cortex-m4) constructs (LLVM `thumb` backend present). | **NO** — `arm-none-eabi-gcc` ABSENT; no OWL SDK confirmed; no `lld`. | **codegen-ready, link+platform BLOCKED** on an ARM bare-metal toolchain + OwlProgram wrapper. |
-
-**Bottom line:** all three LLVM **backends** are compiled into this LLVM 11, so
-the single-IR → three-triple mechanism is proven at the codegen layer (G2
-foundation). Only **native** is link-to-runnable today. wasm and OWL are blocked
-solely on their **linkers/SDKs**, not on LLVM codegen.
-
-## Gaps / next-step install notes (for the judge's plan)
-
-- **wasm link:** install `lld` (ships `wasm-ld`) or a wasi-sdk; emscripten optional.
-  `yum` here has no `lld` package for llvm-11 → likely a manual/alt-source install.
-- **OWL/ARM:** need `arm-none-eabi-gcc` (or LLVM `lld` + newlib) and the OwlProgram
-  platform wrapper (`c2owl` knowledge in `../OwlProgram/Tools/hvcc`).
-- **lld absent** for llvm-11 via yum → affects both cross targets; sequencing
-  wasm before OWL (Plan R1/R4) is reasonable since wasm needs only a linker.
-- hvcc render path required **neither** tinywav nor numpy/scipy after the harness
-  was made self-contained (raw float32 + stdlib SNR) — see `harness/README.md`.
-
-## wasm toolchain (added cycle 3, 2026-10-27)
-
-The wasm **link + run** path (Plan R1 blocker) is now established, **user-space**,
-in a durable location **outside the project tree** (so it survives scratch
-reclamation but is not committed): `$HOME/.local/wasm-toolchain/`.
-
-| Tool | Status | Version / notes |
-|---|---|---|
-| wasm **runtime** (CLI) | **present** | `wasmtime-cli 13.0.0`, standalone binary at `$HOME/.local/wasm-toolchain/wasmtime-v13.0.0-x86_64-linux/wasmtime`. glibc-independent; the primary runner. |
-| wasm **runtime** (python) | present | `wasmtime==1.0.1` in user site (`~/.local/lib/python3.7/site-packages`). **Must pin 1.0.1** — wasmtime 13.x needs py≥3.9 (`TypeError: 'ABCMeta' object is not subscriptable` on this host's py 3.7). |
-| wasm **linker** | **present** | `wasm-ld` = **LLD 11.0.0**, from **wasi-sdk-12** at `$HOME/.local/wasm-toolchain/wasi-sdk-12.0/bin/`. Bundles clang + WASI sysroot. |
-
-### Exact install commands (reproducible)
+## How to build / enter / run
 
 ```
-# runtime (CLI — robust, glibc-independent)
-curl -sSL -o wasmtime-cli.tar.xz \
-  https://github.com/bytecodealliance/wasmtime/releases/download/v13.0.0/wasmtime-v13.0.0-x86_64-linux.tar.xz
-tar xf wasmtime-cli.tar.xz
-# runtime (python, optional) — MUST pin 1.0.1 on py3.7
-python3 -m pip install --user 'wasmtime==1.0.1'
-# linker + wasm libc (wasi-sdk 12 — the ONLY one that runs on glibc 2.26)
-curl -sSL -o wasi-sdk-12.tar.gz \
-  https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-12/wasi-sdk-12.0-linux.tar.gz
-tar xf wasi-sdk-12.tar.gz
-# install to durable $HOME (scratch is reclaimed at session end)
-mkdir -p $HOME/.local/wasm-toolchain
-cp -r wasi-sdk-12.0 wasmtime-v13.0.0-x86_64-linux $HOME/.local/wasm-toolchain/
+ci/container.sh build            # build + tag pdlang-ci:c29, prints the image ID
+ci/container.sh shell            # interactive shell inside the image
+ci/container.sh run <cmd> ...    # run one command inside it
+ci/run.sh quick|full|bench       # THE gate entry point: re-execs itself inside the image
+env -i HOME=$HOME PATH=/usr/bin:/bin KIROCREW_SCRATCH=<dir> bash ci/run.sh full   # fresh-shell reproduction
 ```
 
-### Why these specific versions (glibc constraint — IMPORTANT for the next worker)
+`ci/container.sh` bind-mounts, each at its SAME absolute host path: the repo /
+worktree root (rw), the hvcc checkout (ro), and `$KIROCREW_SCRATCH` (rw; cargo
+home, cargo target dir, HOME and every build/render). It runs as the HOST
+uid:gid, so nothing in the tree or scratch becomes root-owned (checked: 0 files
+not owned by the host user after a full run). Overrides: `PDLANG_IMAGE`,
+`PDLANG_HVCC_SRC`, `KIROCREW_SCRATCH`.
 
-Host glibc is **2.26** (`ldd --version`). wasi-sdk **16 and 20** ship a `wasm-ld`
-linked against **GLIBC_2.27**, so they fail here with
-`/lib64/libm.so.6: version 'GLIBC_2.27' not found`. **wasi-sdk-12** (LLD 11.0.0)
-is the newest release that runs on glibc 2.26 — and its LLVM 11 matches pdlang's
-pinned LLVM 11, which is a bonus. Do not "upgrade" the wasi-sdk without checking
-glibc first.
+## What the host still needs
 
-### How pdlang uses it (Slice 0)
+Only `docker` (25.0.18 here; BuildKit/buildx 0.12.2) and `bash`, plus network
+access to github.com, static.rust-lang.org, the Ubuntu archive, PyPI (image
+build) and crates.io (first cargo build; cached under scratch afterwards). The
+hvcc checkout must exist at `../owl-hvcc-migration/upstream/hvcc`. The host's
+LLVM 11 / wasi-sdk-12 / ARM GNU 10.3 / wasmtime 13 installs are no longer used by
+the gate (they remain on disk; `harness/wasm_candidate.sh` still falls back to
+the host wasmtime v13 when run outside the container, for the cycle-29 w2 emcc
+oracle).
 
-1. `pdlang render-emit-wasm <out.o>` — pdlang's OWN inkwell TargetMachine emits
-   the `build_slice0_module` DSP to a `wasm32-unknown-unknown` object (G3/D8; not
-   clang).
-2. Link with the non-DSP shim `harness/pdlang_render_shim_wasm.c`:
-   `wasi-sdk-12.0/bin/clang --target=wasm32-wasi --sysroot=.../wasi-sysroot -O2
-   shim_wasm.o <pdlang_obj> -o render.wasm` (drives `wasm-ld` + WASI libc; the
-   shim is C glue only, the DSP stays pdlang IR).
-3. Run: `wasmtime run render.wasm > out.f32` (writes 2*bs*nblk f32).
-4. Oracle: `harness/wasm_candidate.sh` wraps step 3 to the harness
-   `--candidate` contract.
+## Target notes under LLVM 23
 
-## ARM / thumb toolchain (added cycle 4, 2026-10-27)
+- **native x86-64:** `emit_native_object` still targets the HOST cpu name +
+  features (`TargetMachine::get_host_cpu_name/_features`), so the native `.o` is
+  machine-specific; CI compares it to the committed ref but does not gate on it
+  (it is IDENTICAL on this host after the re-baseline — BACKLOG B4).
+- **wasm32:** pdlang still emits `wasm32-unknown-unknown` objects itself; LLVM 23's
+  generic wasm CPU enables bulk-memory(-opt), multivalue, mutable-globals,
+  nontrapping-fptoint, reference-types, sign-ext, call-indirect-overlong by
+  default (recorded as `!llvm.module.flags`). wasmtime 50 runs them. The
+  correctly-rounded fma helper (`src/src/wasmfma.rs`, R20) is unchanged this
+  cycle (its removal is B5, cycle 30).
+- **thumbv7em:** `TargetMachine::normalize_triple("thumbv7em-none-eabihf")` now
+  returns `thumbv7em-unknown-none-eabihf` (LLVM 11: `thumbv7em-none-unknown-eabihf`);
+  the AAPCS-VFP hard-float attributes are unchanged (`Tag_ABI_VFP_args: VFP
+  registers`, `Tag_FP_arch: VFPv4-D16`, `Tag_ABI_HardFP_use: SP only`). Link:
+  `arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 --specs=nosys.specs <shim.c> <obj> -lm`.
+  Still NO run path (no `qemu-system-arm`; D16) — the image does not add one.
 
-The ARM bare-metal **compile + link** path (Plan R4) is now established,
-**user-space**, in a durable location outside the project tree (mirrors the
-wasm toolchain): `$HOME/.local/arm-toolchain/`. **The RUN path is BLOCKED** —
-see the honest finding below.
+---
 
-| Tool | Status | Version / notes |
-|---|---|---|
-| `arm-none-eabi-gcc` | **present** | `10.3.1 20210824 (release)` (xPack). Driver/`as`/`objcopy`/`objdump`/`cc1` all need only GLIBC_2.14 → run on this host. At `$HOME/.local/arm-toolchain/xpack-arm-none-eabi-gcc-10.3.1-2.3/bin/`. |
-| `arm-none-eabi-ld` | **present** | `GNU ld 2.36.1.20210621`. **Pinned to v10.3.1** on purpose (see glibc note). |
-| newlib (thumbv7em hard-float) | **present** | multilib incl. `thumb/v7e-m+fp/hard/libc.a`; `--specs=rdimon.specs` (semihosting) and `nosys.specs` both link. |
-| `qemu-system-arm` (Cortex-M run) | **ABSENT — not obtainable** | NOT in any Amazon Linux 2 repo (even `--enablerepo='*'`); only `qemu-system-aarch64` (64-bit) and `qemu-system-x86` exist. A `thumbv7em-none-eabihf` semihosting ELF needs `qemu-system-arm -M mps2-an385`/`lm3s6965evb` — unavailable. |
-| `qemu-arm` (32-bit user-mode) | **ABSENT** | `qemu-user-static` (installed) ships only `qemu-aarch64-static`, `qemu-i386-static`, `qemu-x86_64-static` — **no 32-bit ARM**. Would not run a freestanding Cortex-M binary anyway. |
+## Superseded (LLVM 11 era, cycles 1–28) — kept for history
 
-### pdlang's own ARM target settings (cycle 25, R17)
-
-pdlang emits ARM objects itself (inkwell TargetMachine, `lib.rs`
-`emit_arm_object`): triple `thumbv7em-none-eabihf` (normalized internally to
-`thumbv7em-none-unknown-eabihf` — the un-normalized triple silently gave the
-soft-float calling convention before cycle 25), cpu `cortex-m4`, features
-`+vfp4d16sp` (FPv4-SP-D16; `+vfp4` enables VFPv4-D32 + double precision, which a
-Cortex-M4F lacks). The objects carry `Tag_ABI_VFP_args: VFP registers`,
-`Tag_FP_arch: VFPv4-D16`, `Tag_ABI_HardFP_use: SP only`, and link ONLY with the
-hard-float OWL flags:
-
-```
-arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 \
-    --specs=nosys.specs host.c pdlang_obj.o -o patch.elf -lm
-```
-
-f64 init math becomes libgcc `__aeabi_d*` calls. Check an object with
-`llvm-readelf -A obj.o` and `llvm-objdump -d obj.o | grep -c '\.f64'` (must be 0).
-
-### Exact install commands (reproducible)
-
-```
-# ARM GNU bare-metal toolchain (xPack). v10.3.1 is the pinned version:
-# its arm-none-eabi-ld needs only GLIBC_2.14 (host is 2.26). v11.3.1's ld needs
-# GLIBC_2.27 and FAILS here — the same trap that killed wasi-sdk 16/20 (D11).
-curl -sL -o arm.tar.gz \
-  https://github.com/xpack-dev-tools/arm-none-eabi-gcc-xpack/releases/download/v10.3.1-2.3/xpack-arm-none-eabi-gcc-10.3.1-2.3-linux-x64.tar.gz
-tar xzf arm.tar.gz
-mkdir -p $HOME/.local/arm-toolchain
-cp -a xpack-arm-none-eabi-gcc-10.3.1-2.3 $HOME/.local/arm-toolchain/
-
-# user-mode qemu (installed, but see below — it has NO 32-bit ARM target)
-sudo yum install -y qemu-user-static
-```
-
-### Proof the compile+link path works (cycle 4)
-
-```
-BIN=$HOME/.local/arm-toolchain/xpack-arm-none-eabi-gcc-10.3.1-2.3/bin
-$BIN/arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 \
-    --specs=rdimon.specs -o tadd.elf tmain.c tadd.c   # rc=0
-file tadd.elf   # ELF 32-bit LSB executable, ARM, statically linked
-$BIN/arm-none-eabi-objdump -d tadd.elf   # <add>: push {r7}; sub sp,#12; ... (real Thumb)
-```
-
-### The RUN blocker (honest; Plan R4 — an acceptable OWL outcome per C6)
-
-**A real `thumbv7em-none-eabihf` RUN cannot be done on this host today.** The
-ARM compiler + linker + newlib are all installed and proven (a statically-linked
-Thumb ELF is produced). What is missing is an **emulator that can execute a
-freestanding Cortex-M image**:
-
-- `qemu-system-arm` (the tool that provides Cortex-M machines `mps2-an385` /
-  `lm3s6965evb` + semihosting) is **not packaged** for Amazon Linux 2 and is not
-  in any enabled or disabled yum repo. Only `qemu-system-aarch64` (64-bit ARM,
-  wrong ISA for Cortex-M) and `qemu-system-x86` are available.
-- `qemu-user-static` ships **no 32-bit `qemu-arm`** (only aarch64/i386/x86_64),
-  and user-mode qemu runs *Linux* ELFs, not a bare-metal Cortex-M image, in any
-  case (`qemu-aarch64-static tadd.elf` → "Invalid ELF image for this
-  architecture").
-
-**Smallest next step to unblock:** obtain a `qemu-system-arm` ≥ 4.0 (for a
-Cortex-M machine + `-semihosting`) — either a prebuilt static binary from a
-source reachable here, or build qemu from source configured
-`--target-list=arm-softmmu` (heavy: hours, autotools/glib deps). Alternatively,
-reach a real OWL/Daisy board for an on-device render. Until then Task 4.3 (the
-ARM parity number) is **blocked-on-run**, which is an explicitly acceptable,
-honest OWL outcome (Plan R4 / charter C6). Faking a thumb SNR or passing a
-native/wasm rebuild off as an ARM run is forbidden.
+Old pins → new: system LLVM **11.1.0** (`/usr`, amzn2-core) → **23.1.4**;
+`inkwell 0.4` `llvm11-0` / `llvm-sys 110.0.4` / `LLVM_SYS_110_PREFIX=/usr` →
+`inkwell 0.11.0` `llvm23-1` / `llvm-sys 231.0.1` / `LLVM_SYS_231_PREFIX=/opt/llvm`;
+wasi-sdk **12** (LLD 11) → **34.0** (LLD 23.1.0); wasmtime **13.0.0** → **50.0.0**;
+ARM GNU xPack **10.3.1-2.3** → **15.2.1-1.1**; host gcc **7.3.1** → container gcc
+**13.3.0**; hvcc venv Python 3.12.14 (host) → 3.12.3 (container, same hvcc deps);
+Rust 1.99.1 (unchanged; now also rustfmt + clippy, which the gate runs as hard
+steps). Why the old pins existed: the AL2 host's glibc 2.26 (wasi-sdk 16/20 and ARM
+GNU 11.3's `ld` need GLIBC_2.27; yum only offered LLVM 11). The full LLVM-11-era
+record (install commands, glibc analysis, the ARM run blocker) is in git:
+`git show 8b9969b:docs/TOOLCHAIN.md`. The ARM RUN blocker (no `qemu-system-arm`,
+D16) still stands.

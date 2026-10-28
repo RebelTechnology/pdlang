@@ -1,35 +1,50 @@
 #!/usr/bin/env bash
-# pdlang CI — ONE self-contained entry point for the two-tier verification gate
-# (Plan D10 / Task B2). It sets its OWN environment (toolchain + artifact paths),
-# so a FRESH shell with nothing exported reproduces the gate with one command.
-# This closes Plan R8: no caller must `export PDLANG_WASM` by hand.
+# pdlang CI — ONE self-contained entry point for the verification gate
+# (Plan D10 / Task B2; containerised cycle 29, BACKLOG B6 / D55).
 #
-#   ci/run.sh quick   # fmt (if available) + clippy (if available) + cargo test
-#   ci/run.sh full    # quick, THEN per-target SNR-cluster parity (native + wasm)
+#   ci/run.sh quick   # tool versions + cargo fmt --check + clippy -D warnings + cargo test
+#   ci/run.sh full    # quick, THEN emit + committed-ref cmps (native/wasm/arm) + ARM
+#                     # hard-float link + per-target SNR-cluster parity (native + wasm)
 #   ci/run.sh bench   # native cycles/sample measurement (pdlang vs hvcc) — a
 #                     # NUMBER, not a pass/fail; exits non-zero only on a harness error
+#
+# CONTAINER (cycle 29): the gate runs INSIDE the pinned build image (ci/Dockerfile:
+# LLVM 23.1.4, Rust 1.99.1, wasi-sdk 34, wasmtime 50, ARM GNU 15.2.1, gcc 13.3,
+# Python 3.12 hvcc venv). Invoked on the host, this script re-execs itself through
+# ci/container.sh (which builds the image on first use); inside the image
+# (PDLANG_CONTAINER=1) it runs the gate. So `ci/run.sh full` stays THE entry
+# point and `env -i HOME=... KIROCREW_SCRATCH=... PATH=/usr/bin:/bin bash ci/run.sh
+# full` still reproduces it from a fresh shell (the host needs only docker + bash).
 #
 # Exit 0 iff the selected tier passes. Any failure exits non-zero.
 set -uo pipefail
 
-# ---- self-contained environment (the whole point of B2 / R8) ---------------
-export PATH="$HOME/.cargo/bin:$PATH"
-export LLVM_SYS_110_PREFIX=/usr
-: "${KIROCREW_SCRATCH:=/tmp/pdlang_ci_scratch}"
-mkdir -p "$KIROCREW_SCRATCH"
-export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$KIROCREW_SCRATCH/pdlang_cargo_target}"
-
-# wasm toolchain (cycle 3 pins, D11) — set here so `full` needs no manual export
-WASM_TC="$HOME/.local/wasm-toolchain"
-export WASMTIME="${WASMTIME:-$WASM_TC/wasmtime-v13.0.0-x86_64-linux/wasmtime}"
-WASI_CLANG="$WASM_TC/wasi-sdk-12.0/bin/clang"
-WASI_SYSROOT="$WASM_TC/wasi-sdk-12.0/share/wasi-sysroot"
-
-# repo layout
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
+
+if [ "${PDLANG_CONTAINER:-0}" != "1" ]; then
+  : "${KIROCREW_SCRATCH:=/tmp/pdlang_ci_scratch}"
+  export KIROCREW_SCRATCH
+  cd "$ROOT" || exit 1
+  exec bash "$HERE/container.sh" run bash "$HERE/run.sh" "$@"
+fi
+
+# ---- inside the container: self-contained environment ----------------------
+# (LLVM_SYS_231_PREFIX, WASI_SDK, WASMTIME, ARM_GNU_BIN, PDLANG_HVCC_PY come from
+# the image's ENV; scratch/cargo home/HOME are passed by ci/container.sh.)
+: "${KIROCREW_SCRATCH:?KIROCREW_SCRATCH must be set (ci/container.sh passes it)}"
+mkdir -p "$KIROCREW_SCRATCH"
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$KIROCREW_SCRATCH/pdlang_cargo_target}"
+export WASMTIME="${WASMTIME:-/opt/wasmtime/wasmtime}"
+WASI_CLANG="$WASI_SDK/bin/clang"
+WASI_SYSROOT="$WASI_SDK/share/wasi-sysroot"
+WASI_TARGET=wasm32-wasip1
+ARM_GCC="$ARM_GNU_BIN/arm-none-eabi-gcc"
+ARM_FLAGS=(-mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 --specs=nosys.specs)
+
 SRC="$ROOT/src"
 HARNESS="$ROOT/harness"
+REFS="$HARNESS/evidence"
 PATCH="/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal/test-osc.pd"
 BUILD="$KIROCREW_SCRATCH/pdlang_ci_build"
 mkdir -p "$BUILD"
@@ -37,28 +52,31 @@ mkdir -p "$BUILD"
 say()  { printf '\n=== %s ===\n' "$*"; }
 fail() { printf '\nCI FAIL: %s\n' "$*" >&2; exit 1; }
 
+versions () {
+  say "toolchain (container image ${PDLANG_IMAGE:-?})"
+  echo "llvm-config     : $(llvm-config --version)  (LLVM_SYS_231_PREFIX=$LLVM_SYS_231_PREFIX)"
+  echo "rustc           : $(rustc --version)"
+  echo "cargo           : $(cargo --version)"
+  echo "rustfmt         : $(rustfmt --version)"
+  echo "clippy          : $(cargo clippy --version)"
+  echo "wasi-sdk        : $(head -1 "$WASI_SDK/VERSION") ($("$WASI_CLANG" --version | head -1))"
+  echo "wasm-ld         : $("$WASI_SDK/bin/wasm-ld" --version)"
+  echo "wasmtime        : $("$WASMTIME" --version)"
+  echo "arm-none-eabi   : $("$ARM_GCC" --version | head -1)"
+  echo "gcc / g++       : $(gcc --version | head -1) / $(g++ --version | head -1)"
+  echo "python (harness): $(python3 --version)"
+  echo "hvcc python     : $("$PDLANG_HVCC_PY" -c 'import sys,hvcc; print(sys.version.split()[0], hvcc.__file__)')"
+}
+
 # ---------------------------------------------------------------------------
 quick () {
+  versions
   say "quick tier: fmt / clippy / cargo test"
   cd "$SRC" || fail "no src dir"
-
-  # fmt — optional: absent on this host (rustup removed; no rustfmt component).
-  if cargo fmt --version >/dev/null 2>&1; then
-    say "cargo fmt --check"
-    cargo fmt --check || fail "rustfmt found formatting problems"
-  else
-    echo "[skip] rustfmt NOT installed (rustup component unavailable) — recorded, not silently dropped"
-  fi
-
-  # clippy — optional: absent on this host for the same reason.
-  if cargo clippy --version >/dev/null 2>&1; then
-    say "cargo clippy -D warnings"
-    cargo clippy --all-targets -- -D warnings || fail "clippy reported warnings"
-  else
-    echo "[skip] clippy NOT installed (rustup component unavailable) — recorded, not silently dropped"
-  fi
-
-  # cargo test — the HARD gate (always runs; must be green).
+  say "cargo fmt --check"
+  cargo fmt --check || fail "rustfmt found formatting problems"
+  say "cargo clippy -D warnings"
+  cargo clippy --all-targets -- -D warnings || fail "clippy reported warnings"
   say "cargo test"
   cargo test || fail "cargo test failed"
   echo "quick tier: PASS"
@@ -69,10 +87,9 @@ build_candidates () {
   cd "$SRC" || fail "no src dir"
   say "cargo build"
   cargo build || fail "cargo build failed"
-  local BIN="$CARGO_TARGET_DIR/debug/pdlang"
+  BIN="$CARGO_TARGET_DIR/debug/pdlang"
   [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
 
-  # --- native candidate: pdlang .o + native shim -> executable --------------
   say "emit + link NATIVE candidate"
   "$BIN" render-emit "$BUILD/pdlang_render.o" "$BUILD/pdlang_render.ll" >/dev/null \
     || fail "native emit failed"
@@ -80,19 +97,49 @@ build_candidates () {
     || fail "native link failed"
   NATIVE_CAND="$BUILD/pdlang_native"
 
-  # --- wasm candidate: pdlang wasm .o + wasm shim -> render.wasm -------------
-  if [ -x "$WASI_CLANG" ] && [ -x "$WASMTIME" ]; then
-    say "emit + link WASM candidate"
-    "$BIN" render-emit-wasm "$BUILD/pdlang_render_wasm.o" "$BUILD/pdlang_render_wasm.ll" >/dev/null \
-      || fail "wasm emit failed"
-    "$WASI_CLANG" --target=wasm32-wasi --sysroot="$WASI_SYSROOT" -O2 \
-      -o "$BUILD/render.wasm" "$HARNESS/pdlang_render_shim_wasm.c" "$BUILD/pdlang_render_wasm.o" \
-      || fail "wasm link failed"
-    export PDLANG_WASM="$BUILD/render.wasm"   # <-- R8 fix: CI sets it, not the caller
-    WASM_OK=1
+  say "emit + link WASM candidate"
+  "$BIN" render-emit-wasm "$BUILD/pdlang_render_wasm.o" "$BUILD/pdlang_render_wasm.ll" >/dev/null \
+    || fail "wasm emit failed"
+  "$WASI_CLANG" --target="$WASI_TARGET" --sysroot="$WASI_SYSROOT" -O2 \
+    -o "$BUILD/pdlang_render.wasm" "$HARNESS/pdlang_render_shim_wasm.c" "$BUILD/pdlang_render_wasm.o" \
+    || fail "wasm link failed"
+  export PDLANG_WASM="$BUILD/pdlang_render.wasm"   # R8: CI sets it, not the caller
+
+  say "emit + hard-float link ARM (thumbv7em, no run: D16)"
+  "$BIN" render-emit-arm "$BUILD/pdlang_render_arm.o" "$BUILD/pdlang_render_arm.ll" >/dev/null \
+    || fail "arm emit failed"
+  "$ARM_GCC" "${ARM_FLAGS[@]}" -o "$BUILD/pdlang_render_arm.elf" \
+    "$HARNESS/pdlang_render_shim.c" "$BUILD/pdlang_render_arm.o" -lm \
+    || fail "arm hard-float link failed"
+  local f64
+  f64=$(llvm-objdump -d "$BUILD/pdlang_render_arm.o" | grep -c '\.f64' || true)
+  [ "$f64" = "0" ] || fail "arm object has $f64 .f64 instructions (FPv4-SP-D16 has none)"
+  echo "arm: link OK, .f64 count = $f64"
+}
+
+# Committed refs (re-baselined cycle 29 on LLVM 23.1.4). The .ll refs + the wasm
+# and arm .o refs are deterministic -> hard cmp. The native .o is emitted for the
+# HOST cpu (get_host_cpu_name/features), so its bytes depend on the machine: it
+# is compared and REPORTED, not gated (BACKLOG B4).
+ref_cmps () {
+  say "committed-ref cmps (harness/evidence/pdlang_render*)"
+  local f
+  for f in pdlang_render.ll pdlang_render_wasm.ll pdlang_render_wasm.o \
+           pdlang_render_arm.ll pdlang_render_arm.o; do
+    cmp "$BUILD/$f" "$REFS/$f" || fail "emitted $f differs from committed ref $REFS/$f"
+    echo "cmp $f: IDENTICAL"
+  done
+  if cmp -s "$BUILD/pdlang_render.o" "$REFS/pdlang_render.o"; then
+    echo "cmp pdlang_render.o (native, host-cpu, not gated): IDENTICAL"
   else
-    echo "[skip] wasm toolchain not present ($WASI_CLANG / $WASMTIME) — wasm parity skipped"
-    WASM_OK=0
+    echo "cmp pdlang_render.o (native, host-cpu, not gated): DIFFERS (machine-specific; B4)"
+  fi
+  # The LINKED wasm module embeds the output file name (name section) and the
+  # wasi-sdk sysroot's libc debug sections, so it is reported, not gated.
+  if cmp -s "$BUILD/pdlang_render.wasm" "$REFS/pdlang_render.wasm"; then
+    echo "cmp pdlang_render.wasm (linked module, not gated): IDENTICAL"
+  else
+    echo "cmp pdlang_render.wasm (linked module, not gated): DIFFERS"
   fi
 }
 
@@ -109,22 +156,19 @@ parity () {
 full () {
   quick
   build_candidates
+  ref_cmps
   parity "native" "$NATIVE_CAND"
-  if [ "${WASM_OK:-0}" = "1" ]; then
-    parity "wasm" "$HARNESS/wasm_candidate.sh"
-  fi
-  say "full tier: PASS (all online targets clustered with hvcc)"
+  parity "wasm" "$HARNESS/wasm_candidate.sh"
+  say "full tier: PASS (native + wasm clustered with hvcc; refs identical; arm links)"
 }
 
-# bench tier: MEASUREMENT (cycle 5). Not a pass/fail gate — runs the native
-# cycles/sample benchmark (pdlang vs hvcc, test-osc.pd) and prints the numbers.
-# Self-contained via harness/bench.sh (sets its own env like `full`). Exits
-# non-zero ONLY on a harness error, never on a perf verdict (there is none — C6).
+# bench tier: MEASUREMENT (cycle 5). Not a pass/fail gate.
 bench () {
+  versions
   say "bench tier: native cycles/sample (pdlang vs hvcc) — MEASUREMENT, not a claim"
-  "$HARNESS/bench.sh" "${BENCH_WARMUP:-50}" "${BENCH_REPS:-200}" \
+  bash "$HARNESS/bench.sh" "${BENCH_WARMUP:-50}" "${BENCH_REPS:-200}" \
     || fail "benchmark harness error"
-  say "bench tier: done (raw baseline numbers above — no perf claim, C6)"
+  say "bench tier: done (raw numbers above — no perf claim, C6)"
 }
 
 case "${1:-}" in
