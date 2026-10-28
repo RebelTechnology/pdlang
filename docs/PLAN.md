@@ -4,19 +4,21 @@
 > change** as we learn. Revised by the judge each cycle. Version it in the
 > heading.
 
-**Plan version:** 21 (judge, post-cycle-19)
-**Current phase:** **Phase 3 — breadth OPEN; SignalMath binops complete; composites `clip~`/`wrap~`/`lop~`, the `phasor~` source, and the FIRST stateful kernel (internal `RPole`) DONE.**
+**Plan version:** 22 (judge, post-cycle-20)
+**Current phase:** **Phase 3 — breadth OPEN; SignalMath binops complete; composites `clip~`/`wrap~`/`lop~`/`hip~`, the `phasor~` source, and TWO internal stateful primitives (`RPole`, fused `RZero`/one-sample delay) DONE.**
 The native Pd patch parser (`src/src/pdparse.rs`, cycle 8/9) drives ONE graph-walking lowering pass
-(`slice0::build_module_from_graph`, cycle 11). Cycles 10–18 grew `*~`/`+~`/`-~`/`/~`/`sig~`/`max~`/`min~`/`clip~`/`phasor~`/`wrap~`.
-**Cycle 19 added `lop~ <f>`** as the third hardcoded composite over an INTERNAL stateful `Signal::RPole` (hvcc `__rpole~f`):
-`y = x·k − (k−1)·ym`, one f32 state slot per lop~ (zero-init), `k = fmaxf(fminf(fc·((sr≠0)?6.28319f/sr:0),1),0)` once at init
-from the runtime sr in hvcc's f32 order. Judge reproduced on eleven FRESH patches + hvcc verbatim test-osc.pd/test-wrap.pd: all inf dB
-native+wasm; discrimination lop~ 441 vs 440 = 55.76 dB; 69/69 tests; merged master `859f8af`. **13 signal objects cluster.**
-**Next: cycle 20 adds `hip~ <f>` (D44)** — reuses RPole and adds pdlang's second stateful primitive, an internal one-sample delay
-(hvcc `__del1~f`, inside `rzero~`), plus a k-rate output gain. Constant-arg only; hvcc's test-hip.pd needs `noise~` (later cycle).
+(`slice0::build_module_from_graph`, cycle 11). Cycles 10–19 grew `*~`/`+~`/`-~`/`/~`/`sig~`/`max~`/`min~`/`clip~`/`phasor~`/`wrap~`/`lop~`.
+**Cycle 20 added `hip~ <f>`** as the fourth hardcoded composite: the cycle-19 RPole reused with raw x and b = c·−1, a new internal
+fused `Signal::RZero` (hvcc `rzero~`/`__del1~f`, one zero-init f32 slot), and gain g = (c+1)·0.5; init in hvcc's f32 order from the
+runtime sr (`c = clip(1 − (max(fc,1)·6.28319)/sr, 0, 1)`). Judge reproduced on fourteen FRESH patches + hvcc verbatim test-osc.pd/
+test-wrap.pd: all inf dB native+wasm; discrimination hip~ 441 vs 440 = 55.52 dB; 77/77 tests; merged master `27d17fc`. **14 signal
+objects cluster.**
+**Next: cycle 21 = `noise~` + a seed-pinned oracle (D45)** — hvcc's `random` draws a fresh Python seed per build, so hvcc noise~
+renders are not build-reproducible until the harness pins it (opt-in, default harness behaviour unchanged). Landing noise~ unblocks
+THREE verbatim hvcc tests (test-noise.pd, test-lop.pd, test-hip.pd), the first verbatim `tests/pd/**` gains since test-wrap.
 Phase 2 stays CHARACTERIZED (D28); IR opt + LLVM-15 bump remain Phase 4; `expr` family Phase 5 (D26).
-New risk **R13** (state lives in function-local allocas of the whole-render ABI). APPROVALS queue EMPTY.
-**Last updated:** 2026-10-28 (cycle 19 judge ruling, Plan v21)
+Open risk **R13** (state lives in function-local allocas of the whole-render ABI), now two state kinds. APPROVALS queue EMPTY.
+**Last updated:** 2026-10-28 (cycle 20 judge ruling, Plan v22)
 
 > **Decision D40 (judge, cycle 15):** with the elementary SignalMath binop family complete
 > (`*~`/`+~`/`-~`/`/~`/`max~`/`min~`), the natural next step in hvcc dependency order is the **`clip~`
@@ -1033,6 +1035,30 @@ Ship the runtime as **bitcode**, LTO it with the patch. Gate everything on an
 
 ## Current focus (what the next cycle's tasks serve)
 
+**Phase 3 breadth — cycle 21: `noise~` (D45) with a SEED-PINNED hvcc oracle; unblocks verbatim test-noise/test-lop/test-hip.**
+hvcc's `noise~` is an abstraction (`pd2hv/libs/pd/noise~.pd`, judge-read 2026-10-28): `loadbang → random 8.38861e+06 → msg $1 1 →
+pd @hv_obj var 0 0 0 x` (an INT signal var); signal `var x → __mul~i (right = __var_k~i 16807) → __cast~if → __mul~f (right =
+__var_k~f 4.65661e-10) → outlet~`, with `__mul~i` also feeding `vario x` (the state write-back), plus a control `inlet` "set state".
+hvcc's `random` (`HLangRandom.reduce`) draws `seed = int(random.uniform(-2147483647, 2147483648))` from PYTHON's RNG at every
+build; `HvControlRandom.c`: `state = seed!=0 ? seed : 1`; bang → `state = (u64)state·279470273 % 4294967291; f = (float)(state>>9)·
+1.1920929e-7`. So hvcc noise~ output differs per build: the oracle needs an OPT-IN seed pin in `harness/harness.py` (e.g.
+`random.seed(S)` in the generation script before `compile_dataflow`), with default behaviour byte-unchanged so ci/run.sh and every
+existing anchor are unaffected. pdlang then needs the SAME effective seed through an explicit, documented mechanism (worker designs
+it). The worker MUST verify the exact int/float semantics (`random` output scale in pd2hv, msg `$1 1`, int32 wrap of `__mul~i`,
+`__cast~if`, whether the var update is pre- or post-multiply, loadbang timing vs sample 0) from hvcc's sources AND generated C.
+Prove on hvcc's VERBATIM test-noise.pd, test-lop.pd, test-hip.pd plus fresh patches; discrimination = pdlang with a DIFFERENT seed →
+sub-threshold. If seed-pinning or the semantics prove larger than one cycle, the honest deliverable is the pinned oracle + a
+characterized noise~ (PARTIAL), not a fudge. K=1.
+
+**Do NOT this cycle:** real control-rate objects beyond what folds into init constants (no user-facing `random`, no "set state"
+inlet — hard error), user-facing `rzero~`/`rpole~`/`bp~`/`biquad~`/`vcf~`, a general abstraction loader, `expr` (D26), IR opt /
+fast-math / LLVM bump (D28), libpd (D27), the R13 state-ABI refactor, edits to `ci/run.sh`/`harness/*.sh`/render shims.
+`harness/harness.py` IS in scope (opt-in seed flag only), explicitly authorised by D45.
+
+---
+
+*(Cycle-20 focus below — DONE + ACCEPTED: `hip~` composite over RPole + internal one-sample delay.)*
+
 **Phase 3 breadth — cycle 20: `hip~ <f>` (D44), the second filter; reuses RPole + a new internal one-sample delay.**
 hvcc's `hip~` is an abstraction (`pd2hv/libs/pd/hip~.pd`, judge-read 2026-10-28; `#X text` lines count as objects):
 `@hv_arg $1 fc float 0`; control `loadbang → t a a` (right fires first → `samplerate~` → `/` right inlet; left → `f $1`)
@@ -1935,3 +1961,20 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   internal zero-init one-sample delay (`__del1~f` inside `rzero~`) and a k-rate gain `(c+1)·0.5`; its coefficient order
   differs from lop~ and must be confirmed from hvcc's generated C. Chosen over `noise~` because noise~'s seed comes from a
   control `random` at loadbang (per-build seed → oracle/harness determinism work), whereas hip~ is self-contained. K=1.
+- D45 (cycle 20, judge): **`hip~ <f>` ACCEPTED; cycle 21 = `noise~` with a seed-pinned oracle.** Judge independently re-read
+  hvcc `hip~.pd` (`@hv_arg $1 fc float 0 false`; `max 1`, `* 6.28319`, `/` sr, msg `1 $1` → `-`, `clip 0 1`, `t a a` → `+ 1`/`* 0.5`
+  gain and `* -1` → `__rpole~f` inlet 1), `rzero~.pd` (`x − __del1~f(x)·a`), `HvSignalDel1.h` HV_SIMD_NONE (`*bOut = o->x; o->x =
+  bIn0;`) and `HvSignalDel1.c` (`o->x = 0.0f`): TASKS facts and the worker's account match; the one noted difference (hvcc keeps
+  rzero~'s `*~ 1` as a real multiply, pdlang omits it) is an exact identity and renders are bit-identical — accepted, not a C1
+  violation. `ci/run.sh full` (env -i) EXIT 0 on integration `b4fe7e5` (fmt + clippy + 77/77, native+wasm inf dB, test-osc.pd IR
+  byte-identical native+wasm); master post-merge `27d17fc` has an identical tree. Fourteen FRESH judge patches (`phasor~ 137→hip~
+  333`, `hip~ 777.7`, `hip~ 0`, `hip~ -50`, `hip~ 100000`, `osc~ 5000→hip~ 9000`, 3-stage cascade, `hip~ 400→lop~ 1500`, `hip~ 800→*~
+  4→clip~`, `phasor~ 90→hip~ 60→wrap~`, `osc~ 100 +~ sig~ 0.5→hip~ 50`, parallel lop~ L / hip~ R, hip~ fan-sum, `hip~ 440`) all inf dB
+  native+wasm, all non-silent (max|x| 0.4999–1.4948); discrimination hip~ 441 vs 440 = 55.52 dB; inlet-1 + non-numeric hard errors
+  reproduced; lop~ IR (cycle-19 judge patch set + test-osc/test-wrap, native+wasm) byte-identical to the cycle-19 binary (30/30 cmp);
+  0 fast-math. **Cycle 21: `noise~`.** Chosen because test-lop.pd, test-hip.pd and test-noise.pd are ALL gated on noise~ — the
+  highest-leverage step toward "pdlang passes hvcc's tests/pd/** vectors" (G1). Its blocker is oracle determinism, not DSP: hvcc's
+  `random` draws a Python seed per build. D45 therefore AUTHORISES the cycle-21 worker to add an OPT-IN seed pin to
+  `harness/harness.py` (default behaviour unchanged; ci/run.sh, harness/*.sh, shims still off-limits). C1 is untouched: the oracle
+  stays SNR-cluster over N rebuilds; pinning only removes a known source of build-to-build input variation. K=1 (the noise~ proof
+  depends on the pin).
