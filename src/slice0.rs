@@ -42,6 +42,11 @@ use crate::pdparse::{self, Patch};
 const TWO_PI: f64 = 6.283185307179586;
 const C3: f64 = -0.166666666666667; // -1/6
 const C5: f64 = 0.007833333333333; // tuned minimax-ish x^5 coeff
+/// hvcc's `lop~.pd` hz2rad literal (`msg 6.28319 $1` → `msg_setFloat(m, 0,
+/// 6.28319f)`). Deliberately NOT `TAU`: parity (C1) needs hvcc's exact
+/// 6-significant-digit constant, which differs from 2π in the 6th digit.
+#[allow(clippy::approx_constant)]
+const HV_LOP_TWO_PI: f64 = 6.28319;
 
 /// The canonical `test-osc.pd` patch (the authoritative copy lives at
 /// `../owl-hvcc-migration/upstream/hvcc/tests/pd/signal/test-osc.pd`). Embedded
@@ -283,6 +288,18 @@ struct OscInstance<'ctx> {
     inc: IntValue<'ctx>,
 }
 
+/// One `lop~` instance (cycle 19, D43): its f32 feedback state slot `ym`
+/// (alloca'd in the entry block, zeroed — hvcc `sRPole_init` `ym = 0.0f` —
+/// and persisting across blocks for the whole render) plus the two init-time
+/// coefficients hvcc's control chain produces at loadbang: the gain
+/// `k = max(min(fc * (6.28319f / (float)sr), 1), 0)` and the pole coefficient
+/// `b = k - 1` (all f32, in hvcc's evaluation order; see `build_module_from_graph`).
+struct LopInstance<'ctx> {
+    ym_ptr: PointerValue<'ctx>,
+    k: FloatValue<'ctx>,
+    b: FloatValue<'ctx>,
+}
+
 /// A signal expression the graph walk lowers per sample: the value feeding one
 /// `dac~` inlet (or one `*~` inlet), resolved from the parsed edges. Each node
 /// carries its **source node index** so evaluation can be MEMOISED per node:
@@ -369,6 +386,20 @@ enum Signal {
     /// — NOT an `fptosi`/`sitofp` round-trip (wrong toward −∞ for negatives and
     /// out of range for |x| ≥ 2^31). 0 fast-math (C2).
     Floor(usize, Box<Signal>),
+    /// An INTERNAL stateful one-pole IIR (cycle 19, D43) — `(lop~ node index,
+    /// lop slot index, input signal)`. NOT a user-facing object (`rpole~` in a
+    /// patch is still an unknown driver): it exists only as the body of the
+    /// hardcoded `lop~` composite, mirroring hvcc's `lop~.pd` signal path
+    /// `inlet~ -> *~ k -> pd @hv_obj __rpole~f (right inlet = k - 1) -> outlet~`.
+    /// The `*~ k` is folded into this node (its right inlet is a control-rate
+    /// constant `sVarf` read every sample, so it is a k-rate scalar multiply by
+    /// an init-time value): per sample `g = x * k; y = g - b * ym; ym = y;`
+    /// (hvcc `__hv_rpole_f` HV_SIMD_NONE `*bOut = bIn0 - bIn1 * o->ym; o->ym =
+    /// *bOut;`, `sRPole_init` `ym = 0.0f`), with `k`/`b = k - 1` computed ONCE
+    /// in the entry block from the runtime sample rate (`LopInstance`). pdlang's
+    /// first per-sample FEEDBACK kernel: one f32 state slot per lop~ node, one
+    /// load + one store per sample, plain `fmul`/`fsub` (no fma, 0 fast-math, C2).
+    RPole(usize, usize, Box<Signal>),
 }
 
 impl Signal {
@@ -385,6 +416,7 @@ impl Signal {
             Signal::Max(ni, _, _) => *ni,
             Signal::Min(ni, _, _) => *ni,
             Signal::Floor(ni, _) => *ni,
+            Signal::RPole(ni, _, _) => *ni,
         }
     }
 }
@@ -409,6 +441,7 @@ fn resolve_signal(
     dst_node: usize,
     dst_inlet: usize,
     oscs_order: &mut Vec<(usize, f64)>,
+    lops_order: &mut Vec<(usize, f32)>,
 ) -> Result<Signal, String> {
     let edge = patch
         .edges
@@ -498,18 +531,18 @@ fn resolve_signal(
         }
         "*~" => {
             // Left (signal) inlet 0 — always a signal; recurse.
-            let left = resolve_signal(patch, src.index, 0, oscs_order)?;
+            let left = resolve_signal(patch, src.index, 0, oscs_order, lops_order)?;
             // Right operand: scalar creation-arg if present, else a second
             // signal on inlet 1 (the two-signal form).
-            let right = resolve_binop_right(patch, src, "*~", oscs_order)?;
+            let right = resolve_binop_right(patch, src, "*~", oscs_order, lops_order)?;
             Ok(Signal::Mul(src.index, Box::new(left), right))
         }
         "+~" => {
             // `+~` is the sibling of `*~`: identical two-signal / signal×scalar
             // shape (left inlet 0 is a signal; right is a scalar `+~ <k>` arg or
             // a second signal on inlet 1), lowered to a plain `fadd` in eval_node.
-            let left = resolve_signal(patch, src.index, 0, oscs_order)?;
-            let right = resolve_binop_right(patch, src, "+~", oscs_order)?;
+            let left = resolve_signal(patch, src.index, 0, oscs_order, lops_order)?;
+            let right = resolve_binop_right(patch, src, "+~", oscs_order, lops_order)?;
             Ok(Signal::Add(src.index, Box::new(left), right))
         }
         "-~" => {
@@ -518,8 +551,8 @@ fn resolve_signal(
             // signal on inlet 1). Lowered to a plain `fsub` (`left - right`) in
             // eval_node — inlet 0 is the LEFT operand (minuend), the arg/inlet 1
             // the RIGHT (subtrahend); order preserved to match hvcc's bIn0-bIn1.
-            let left = resolve_signal(patch, src.index, 0, oscs_order)?;
-            let right = resolve_binop_right(patch, src, "-~", oscs_order)?;
+            let left = resolve_signal(patch, src.index, 0, oscs_order, lops_order)?;
+            let right = resolve_binop_right(patch, src, "-~", oscs_order, lops_order)?;
             Ok(Signal::Sub(src.index, Box::new(left), right))
         }
         "/~" => {
@@ -528,8 +561,8 @@ fn resolve_signal(
             // guard (`right == 0 ? 0 : left/right`) in eval_node — inlet 0 the
             // LEFT operand (dividend), the arg/inlet 1 the RIGHT (divisor); order
             // preserved to match hvcc's bIn0/bIn1.
-            let left = resolve_signal(patch, src.index, 0, oscs_order)?;
-            let right = resolve_binop_right(patch, src, "/~", oscs_order)?;
+            let left = resolve_signal(patch, src.index, 0, oscs_order, lops_order)?;
+            let right = resolve_binop_right(patch, src, "/~", oscs_order, lops_order)?;
             Ok(Signal::Div(src.index, Box::new(left), right))
         }
         "max~" => {
@@ -537,15 +570,15 @@ fn resolve_signal(
             // `*~`/`+~` (left inlet 0 a signal; right a scalar `max~ <k>` arg or a
             // second signal on inlet 1), differing ONLY in how it lowers: a call
             // to `llvm.maxnum.f32` (= hvcc's `fmaxf`), emitted in eval_node.
-            let left = resolve_signal(patch, src.index, 0, oscs_order)?;
-            let right = resolve_binop_right(patch, src, "max~", oscs_order)?;
+            let left = resolve_signal(patch, src.index, 0, oscs_order, lops_order)?;
+            let right = resolve_binop_right(patch, src, "max~", oscs_order, lops_order)?;
             Ok(Signal::Max(src.index, Box::new(left), right))
         }
         "min~" => {
             // `min~` is the sibling comparison-min/max binop. Same operand shape;
             // lowered to a call to `llvm.minnum.f32` (= hvcc's `fminf`).
-            let left = resolve_signal(patch, src.index, 0, oscs_order)?;
-            let right = resolve_binop_right(patch, src, "min~", oscs_order)?;
+            let left = resolve_signal(patch, src.index, 0, oscs_order, lops_order)?;
+            let right = resolve_binop_right(patch, src, "min~", oscs_order, lops_order)?;
             Ok(Signal::Min(src.index, Box::new(left), right))
         }
         "clip~" => {
@@ -591,7 +624,7 @@ fn resolve_signal(
             };
             let lo = bound(0, 0.0, "lower ($1)")?;
             let hi = bound(1, 1.0, "upper ($2)")?;
-            let input = resolve_signal(patch, src.index, 0, oscs_order)?;
+            let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order)?;
             // Inner `min~ $2` gets a SYNTHETIC memo key distinct from the clip~
             // node's own index (which the outer `max~ $1` — the clip~ output —
             // keeps), so eval_node's per-node cache holds the two expanded
@@ -638,7 +671,7 @@ fn resolve_signal(
             // The input is resolved ONCE; the tree is cloned into both uses, but
             // evaluation is memoised by the input's node index, so it is LOWERED
             // once per sample — a phasor~ feeding wrap~ advances once.
-            let input = resolve_signal(patch, src.index, 0, oscs_order)?;
+            let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order)?;
             let floor = Signal::Floor(wrap_inner_key(src.index), Box::new(input.clone()));
             Ok(Signal::Sub(
                 src.index,
@@ -646,8 +679,60 @@ fn resolve_signal(
                 BinRight::Signal(Box::new(floor)),
             ))
         }
+        "lop~" => {
+            // `lop~ <f>` is hvcc's third COMPOSITE abstraction (cycle 19, D43) and
+            // the first STATEFUL one. hvcc's real body (pd2hv/libs/pd/lop~.pd),
+            // VERIFIED (C1, evidence §1):
+            //   @hv_arg $1 fc float 22050
+            //   control: loadbang -> t a a -> f $1 -> pd hz2rad -> clip 0 1 -> t a a
+            //     hz2rad = fc * (6.28319 / samplerate~)   (all f32 control binops)
+            //     clip 0 1 = max(min(x, 1), 0)            (hvcc emits MIN then MAX)
+            //     t a a: right (first) -> - 1 -> sig~ -> __rpole~f inlet 1 (b = k-1)
+            //            left          -> *~ inlet 1 (k)
+            //   signal: inlet~ -> *~ -> pd @hv_obj __rpole~f -> outlet~
+            // Lowered as the hardcoded expansion `RPole(lop, slot, input)` whose
+            // eval is `y = (x*k) - b*ym` — NO general abstraction loader, NO real
+            // control objects: the loadbang/f/hz2rad/clip/t/- chain is folded into
+            // the entry-block constants k, b (computed from the runtime sr, in
+            // hvcc's f32 order). hvcc schedules the loadbang at timestamp 0 and
+            // processes it before the first sample, so k/b are in effect from
+            // sample 0 (no first-block transient) — matched by init-time constants.
+            //
+            // Inlet 1 is a CONTROL inlet (runtime cutoff) — out of scope, so any
+            // edge into an inlet other than 0 is an honest hard error (C6).
+            if let Some(e) = patch
+                .edges
+                .iter()
+                .find(|e| e.dst_node == src.index && e.dst_inlet != 0)
+            {
+                return Err(format!(
+                    "lop~ (node {}) inlet {} is connected (from node {}); runtime cutoff \
+                     changes (control inlet 1) are out of the signal-graph scope",
+                    src.index, e.dst_inlet, e.src_node
+                ));
+            }
+            // $1 = cutoff fc, default 22050 (hvcc `@hv_arg $1 fc float 22050`); a
+            // non-numeric arg is a hard error (C6). hvcc's fc is a C `float`
+            // (`cVar_init_f(.., <fc>f)`), so round through f32.
+            let fc = match src.args.first() {
+                None => 22050.0f32,
+                Some(a) => a.as_num().ok_or_else(|| {
+                    format!("lop~ (node {}) cutoff arg is not a number", src.index)
+                })? as f32,
+            };
+            let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order)?;
+            // One f32 state slot per lop~ node, interned in first-encounter order.
+            let slot = match lops_order.iter().position(|(ni, _)| *ni == src.index) {
+                Some(i) => i,
+                None => {
+                    lops_order.push((src.index, fc));
+                    lops_order.len() - 1
+                }
+            };
+            Ok(Signal::RPole(src.index, slot, Box::new(input)))
+        }
         other => Err(format!(
-            "node {} inlet {} is driven by `{}`, expected osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~ (osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/dac~ scope)",
+            "node {} inlet {} is driven by `{}`, expected osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~ (osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/dac~ scope)",
             dst_node, dst_inlet, other
         )),
     }
@@ -683,11 +768,12 @@ fn resolve_binop_right(
     src: &pdparse::Node,
     class: &str,
     oscs_order: &mut Vec<(usize, f64)>,
+    lops_order: &mut Vec<(usize, f32)>,
 ) -> Result<BinRight, String> {
     match src.args.first().and_then(|a| a.as_num()) {
         Some(scalar) => Ok(BinRight::Scalar(scalar)),
         None => {
-            let sig = resolve_signal(patch, src.index, 1, oscs_order).map_err(|e| {
+            let sig = resolve_signal(patch, src.index, 1, oscs_order, lops_order).map_err(|e| {
                 format!(
                     "{} (node {}) has no scalar arg and no signal on inlet 1: {}",
                     class, src.index, e
@@ -715,6 +801,7 @@ fn eval_node<'ctx>(
     f32t: inkwell::types::FloatType<'ctx>,
     i32t: inkwell::types::IntType<'ctx>,
     oscs: &[OscInstance<'ctx>],
+    lops: &[LopInstance<'ctx>],
     cache: &mut std::collections::HashMap<usize, FloatValue<'ctx>>,
 ) -> FloatValue<'ctx> {
     // One value per node per sample: if this node was already lowered this
@@ -742,14 +829,14 @@ fn eval_node<'ctx>(
             f32t.const_float(*k as f64)
         }
         Signal::Mul(_, left, right) => {
-            let l = eval_node(left, module, builder, fma_fn, f32t, i32t, oscs, cache);
+            let l = eval_node(left, module, builder, fma_fn, f32t, i32t, oscs, lops, cache);
             match right {
                 BinRight::Scalar(s) => {
                     let scalar = f32t.const_float(*s);
                     builder.build_float_mul(l, scalar, "mul").unwrap()
                 }
                 BinRight::Signal(rs) => {
-                    let r = eval_node(rs, module, builder, fma_fn, f32t, i32t, oscs, cache);
+                    let r = eval_node(rs, module, builder, fma_fn, f32t, i32t, oscs, lops, cache);
                     builder.build_float_mul(l, r, "mul").unwrap()
                 }
             }
@@ -757,14 +844,14 @@ fn eval_node<'ctx>(
         Signal::Add(_, left, right) => {
             // `+~`: a plain `fadd float` (0 fast-math, C2) — the sibling of the
             // `*~` plain fmul. Two signals, or signal×scalar, exactly like `*~`.
-            let l = eval_node(left, module, builder, fma_fn, f32t, i32t, oscs, cache);
+            let l = eval_node(left, module, builder, fma_fn, f32t, i32t, oscs, lops, cache);
             match right {
                 BinRight::Scalar(s) => {
                     let scalar = f32t.const_float(*s);
                     builder.build_float_add(l, scalar, "add").unwrap()
                 }
                 BinRight::Signal(rs) => {
-                    let r = eval_node(rs, module, builder, fma_fn, f32t, i32t, oscs, cache);
+                    let r = eval_node(rs, module, builder, fma_fn, f32t, i32t, oscs, lops, cache);
                     builder.build_float_add(l, r, "add").unwrap()
                 }
             }
@@ -774,14 +861,14 @@ fn eval_node<'ctx>(
             // NON-COMMUTATIVE: `l` is the LEFT operand (inlet 0, minuend), the
             // scalar/second-signal the RIGHT (subtrahend). Matches hvcc's
             // `__hv_sub_f` (`bIn0 - bIn1`). No new kernel.
-            let l = eval_node(left, module, builder, fma_fn, f32t, i32t, oscs, cache);
+            let l = eval_node(left, module, builder, fma_fn, f32t, i32t, oscs, lops, cache);
             match right {
                 BinRight::Scalar(s) => {
                     let scalar = f32t.const_float(*s);
                     builder.build_float_sub(l, scalar, "sub").unwrap()
                 }
                 BinRight::Signal(rs) => {
-                    let r = eval_node(rs, module, builder, fma_fn, f32t, i32t, oscs, cache);
+                    let r = eval_node(rs, module, builder, fma_fn, f32t, i32t, oscs, lops, cache);
                     builder.build_float_sub(l, r, "sub").unwrap()
                 }
             }
@@ -795,11 +882,11 @@ fn eval_node<'ctx>(
             // wherever the divisor sample (an osc~ output) crosses zero. We MATCH
             // hvcc: `is_zero = (right == 0); result = select(is_zero, 0.0, l/right)`
             // (C1 parity — matching hvcc, not inventing a guard it lacks).
-            let l = eval_node(left, module, builder, fma_fn, f32t, i32t, oscs, cache);
+            let l = eval_node(left, module, builder, fma_fn, f32t, i32t, oscs, lops, cache);
             let r = match right {
                 BinRight::Scalar(s) => f32t.const_float(*s),
                 BinRight::Signal(rs) => {
-                    eval_node(rs, module, builder, fma_fn, f32t, i32t, oscs, cache)
+                    eval_node(rs, module, builder, fma_fn, f32t, i32t, oscs, lops, cache)
                 }
             };
             let quotient = builder.build_float_div(l, r, "div").unwrap();
@@ -822,11 +909,11 @@ fn eval_node<'ctx>(
             // and mishandles signed zero, diverging from `fmaxf`). C1 = match
             // hvcc. Commutative, but keep `l` = inlet 0, `r` = arg/inlet 1 for
             // provenance. 0 fast-math, no new kernel.
-            let l = eval_node(left, module, builder, fma_fn, f32t, i32t, oscs, cache);
+            let l = eval_node(left, module, builder, fma_fn, f32t, i32t, oscs, lops, cache);
             let r = match right {
                 BinRight::Scalar(s) => f32t.const_float(*s),
                 BinRight::Signal(rs) => {
-                    eval_node(rs, module, builder, fma_fn, f32t, i32t, oscs, cache)
+                    eval_node(rs, module, builder, fma_fn, f32t, i32t, oscs, lops, cache)
                 }
             };
             build_fp_binop_intrinsic(module, builder, f32t, "llvm.maxnum.f32", l, r, "max")
@@ -836,11 +923,11 @@ fn eval_node<'ctx>(
             // equivalent of hvcc's `fminf` (`__hv_min_f` → `hv_min_f` → `fminf`,
             // `HV_SIMD_NONE`). NOT an `fcmp olt`+`select`. C1 = match hvcc.
             // Commutative, 0 fast-math, no new kernel.
-            let l = eval_node(left, module, builder, fma_fn, f32t, i32t, oscs, cache);
+            let l = eval_node(left, module, builder, fma_fn, f32t, i32t, oscs, lops, cache);
             let r = match right {
                 BinRight::Scalar(s) => f32t.const_float(*s),
                 BinRight::Signal(rs) => {
-                    eval_node(rs, module, builder, fma_fn, f32t, i32t, oscs, cache)
+                    eval_node(rs, module, builder, fma_fn, f32t, i32t, oscs, lops, cache)
                 }
             };
             build_fp_binop_intrinsic(module, builder, f32t, "llvm.minnum.f32", l, r, "min")
@@ -850,8 +937,34 @@ fn eval_node<'ctx>(
             // `llvm.floor.f32` intrinsic = hvcc's `floorf` (HV_SIMD_NONE). The
             // input is memoised, so when wrap~'s `-~` already lowered it this
             // sample, this is a cache hit (no second phasor~ advance). 0 fast-math.
-            let x = eval_node(input, module, builder, fma_fn, f32t, i32t, oscs, cache);
+            let x = eval_node(
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, cache,
+            );
             floor_f32(module, builder, f32t, x)
+        }
+        Signal::RPole(_, slot, input) => {
+            // lop~ = `*~ k` folded into hvcc's `__hv_rpole_f` (HV_SIMD_NONE):
+            //   g = x * k;  y = g - b * ym;  ym = y;
+            // `x * k` keeps hvcc's operand order (`__hv_mul_f(signal, k)`), and
+            // `b * ym` is `bIn1 * o->ym`. Plain fmul/fmul/fsub — NO fma
+            // contraction and NO fast-math flags (C2): hvcc's C is compiled at
+            // -O2 -std=c11/c++11 (ISO => -ffp-contract=off) on baseline x86-64.
+            // Exactly ONE load and ONE store of this lop~'s state slot per
+            // sample; the whole node is memoised by the lop~ index, so a fanned
+            // lop~ output updates its state once.
+            let x = eval_node(
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, cache,
+            );
+            let l = &lops[*slot];
+            let g = builder.build_float_mul(x, l.k, "lop_g").unwrap();
+            let ym = builder
+                .build_load(l.ym_ptr, "lop_ym")
+                .unwrap()
+                .into_float_value();
+            let fb = builder.build_float_mul(l.b, ym, "lop_fb").unwrap();
+            let y = builder.build_float_sub(g, fb, "lop_y").unwrap();
+            builder.build_store(l.ym_ptr, y).unwrap();
+            y
         }
     };
     cache.insert(sig.node_index(), val);
@@ -887,8 +1000,9 @@ pub fn build_module_from_graph<'ctx>(
     let dac_index = dac.index;
 
     let mut oscs_order: Vec<(usize, f64)> = Vec::new();
-    let sig_l = resolve_signal(patch, dac_index, 0, &mut oscs_order)?;
-    let sig_r = resolve_signal(patch, dac_index, 1, &mut oscs_order)?;
+    let mut lops_order: Vec<(usize, f32)> = Vec::new();
+    let sig_l = resolve_signal(patch, dac_index, 0, &mut oscs_order, &mut lops_order)?;
+    let sig_r = resolve_signal(patch, dac_index, 1, &mut oscs_order, &mut lops_order)?;
 
     let module = ctx.create_module(name);
     let builder = ctx.create_builder();
@@ -958,6 +1072,66 @@ pub fn build_module_from_graph<'ctx>(
     // node_index is retained for provenance/debuggability of the instance table.
     debug_assert!(oscs.iter().all(|o| patch.node(o.node_index).is_some()));
 
+    // --- lop~ init (cycle 19, D43): hvcc's loadbang control chain, folded ----
+    // Emitted ONLY when the patch has a lop~ (so every lop~-free module, incl.
+    // test-osc.pd, is byte-identical). Reproduces hvcc's f32 control math in its
+    // order (evidence §1):
+    //   sr_f = (float) sr                          cSystem "samplerate"
+    //   w    = (sr_f != 0) ? 6.28319f / sr_f : 0   cBinop DIVIDE (msg `6.28319 $1`)
+    //   k    = fminf(fc * w, 1.0f)                 cBinop MULTIPLY, then MIN 1
+    //   k    = fmaxf(k, 0.0f)                      cBinop MAX 0      (clip 0 1)
+    //   b    = k - 1.0f                            cBinop SUBTRACT 1 -> sig~
+    // computed once from the RUNTIME sample rate; one zeroed f32 `ym` per lop~.
+    let lops: Vec<LopInstance> = if lops_order.is_empty() {
+        Vec::new()
+    } else {
+        let sr_f = builder.build_float_trunc(sr, f32t, "lop_srf").unwrap();
+        let zero = f32t.const_float(0.0);
+        let w_div = builder
+            .build_float_div(f32t.const_float(HV_LOP_TWO_PI), sr_f, "lop_wdiv")
+            .unwrap();
+        let sr_nz = builder
+            .build_float_compare(inkwell::FloatPredicate::UNE, sr_f, zero, "lop_srnz")
+            .unwrap();
+        let w = builder
+            .build_select(sr_nz, w_div, zero, "lop_w")
+            .unwrap()
+            .into_float_value();
+        lops_order
+            .iter()
+            .enumerate()
+            .map(|(i, (_, fc))| {
+                let kx = builder
+                    .build_float_mul(f32t.const_float(*fc as f64), w, &format!("lop{}_kx", i))
+                    .unwrap();
+                let kmin = build_fp_binop_intrinsic(
+                    &module,
+                    &builder,
+                    f32t,
+                    "llvm.minnum.f32",
+                    kx,
+                    f32t.const_float(1.0),
+                    &format!("lop{}_kmin", i),
+                );
+                let k = build_fp_binop_intrinsic(
+                    &module,
+                    &builder,
+                    f32t,
+                    "llvm.maxnum.f32",
+                    kmin,
+                    zero,
+                    &format!("lop{}_k", i),
+                );
+                let b = builder
+                    .build_float_sub(k, f32t.const_float(1.0), &format!("lop{}_b", i))
+                    .unwrap();
+                let ym_ptr = builder.build_alloca(f32t, &format!("lop{}_ym", i)).unwrap();
+                builder.build_store(ym_ptr, zero).unwrap();
+                LopInstance { ym_ptr, k, b }
+            })
+            .collect()
+    };
+
     let bs64 = builder.build_int_z_extend(bs, i64t, "bs64").unwrap();
     let nblk64 = builder.build_int_z_extend(nblk, i64t, "nblk64").unwrap();
     let two_bs = builder
@@ -1013,14 +1187,14 @@ pub fn build_module_from_graph<'ctx>(
     let mut cache: std::collections::HashMap<usize, FloatValue> = std::collections::HashMap::new();
     // L sample: evaluate the signal feeding dac~ inlet 0, store at idx_l.
     let sample_l = eval_node(
-        &sig_l, &module, &builder, fma_fn, f32t, i32t, &oscs, &mut cache,
+        &sig_l, &module, &builder, fma_fn, f32t, i32t, &oscs, &lops, &mut cache,
     );
     let idx_l = builder.build_int_add(block_base, i_cur, "idx_l").unwrap();
     store_at(&builder, f32t, out, idx_l, sample_l);
     // R sample: evaluate the signal feeding dac~ inlet 1 (reusing any node
     // already lowered for L this sample), store at idx_r.
     let sample_r = eval_node(
-        &sig_r, &module, &builder, fma_fn, f32t, i32t, &oscs, &mut cache,
+        &sig_r, &module, &builder, fma_fn, f32t, i32t, &oscs, &lops, &mut cache,
     );
     let idx_r0 = builder.build_int_add(block_base, bs64, "idx_r0").unwrap();
     let idx_r = builder.build_int_add(idx_r0, i_cur, "idx_r").unwrap();
@@ -3116,5 +3290,392 @@ mod tests {
             .print_to_string()
             .to_string();
         assert!(!osc.contains("llvm.floor"), "{}", osc);
+    }
+
+    // ---------------- cycle 19: lop~ <f> over an internal stateful RPole (D43) ----------------
+
+    /// (a) `osc~ 440 → lop~ 440 → dac~` (both inlets).
+    const TEST_LOP_OSC_PD: &str = "#N canvas 0 0 300 200 10;\n\
+        #X obj 23 21 osc~ 440;\n\
+        #X obj 23 51 lop~ 440;\n\
+        #X obj 23 81 dac~;\n\
+        #X connect 0 0 1 0;\n\
+        #X connect 1 0 2 0;\n\
+        #X connect 1 0 2 1;\n";
+
+    /// (c) STEP: `sig~ 1 → lop~ 100 → dac~`.
+    const TEST_LOP_STEP_PD: &str = "#N canvas 0 0 300 200 10;\n\
+        #X obj 23 21 sig~ 1;\n\
+        #X obj 23 51 lop~ 100;\n\
+        #X obj 23 81 dac~;\n\
+        #X connect 0 0 1 0;\n\
+        #X connect 1 0 2 0;\n\
+        #X connect 1 0 2 1;\n";
+
+    /// (e) two in series: `osc~ 1000 → lop~ 500 → lop~ 500 → dac~`.
+    const TEST_LOP_SERIES_PD: &str = "#N canvas 0 0 300 200 10;\n\
+        #X obj 23 21 osc~ 1000;\n\
+        #X obj 23 51 lop~ 500;\n\
+        #X obj 23 81 lop~ 500;\n\
+        #X obj 23 111 dac~;\n\
+        #X connect 0 0 1 0;\n\
+        #X connect 1 0 2 0;\n\
+        #X connect 2 0 3 0;\n\
+        #X connect 2 0 3 1;\n";
+
+    /// (g) fan-out: `osc~ 300` → `lop~ 300` → dac~ L, and `osc~ 300` raw → dac~ R.
+    const TEST_LOP_FAN_PD: &str = "#N canvas 0 0 300 200 10;\n\
+        #X obj 23 21 osc~ 300;\n\
+        #X obj 23 51 lop~ 300;\n\
+        #X obj 23 81 dac~;\n\
+        #X connect 0 0 1 0;\n\
+        #X connect 1 0 2 0;\n\
+        #X connect 0 0 2 1;\n";
+
+    /// `osc~ 440 → lop~<args> → dac~` (both inlets).
+    fn osc_lop_pd(lop_args: &str) -> String {
+        format!(
+            "#N canvas 0 0 300 200 10;\n\
+             #X obj 23 21 osc~ 440;\n\
+             #X obj 23 51 lop~{};\n\
+             #X obj 23 81 dac~;\n\
+             #X connect 0 0 1 0;\n\
+             #X connect 1 0 2 0;\n\
+             #X connect 1 0 2 1;\n",
+            lop_args
+        )
+    }
+
+    /// JIT-render `nblk` blocks of `bs` frames at sr=48000 (block-major [L][R]).
+    fn jit_render_blocks(m: &Module, bs: usize, nblk: usize) -> Vec<f32> {
+        use inkwell::targets::{InitializationConfig, Target};
+        use inkwell::OptimizationLevel;
+        Target::initialize_native(&InitializationConfig::default()).expect("native target");
+        let ee = m
+            .create_jit_execution_engine(OptimizationLevel::None)
+            .expect("jit engine");
+        type RenderFn = unsafe extern "C" fn(*mut f32, f64, i32, i32);
+        let f = unsafe { ee.get_function::<RenderFn>("pdlang_render") }.expect("pdlang_render");
+        let mut out = vec![f32::NAN; 2 * bs * nblk];
+        unsafe { f.call(out.as_mut_ptr(), 48000.0, bs as i32, nblk as i32) };
+        out
+    }
+
+    /// hvcc's lop~ control chain in f32, in hvcc's order (evidence §1):
+    /// `w = 6.28319f / (float)sr; k = fmaxf(fminf(fc * w, 1), 0); b = k - 1`.
+    #[allow(clippy::approx_constant, clippy::manual_clamp)]
+    fn hvcc_lop_kb(fc: f32, sr: f64) -> (f32, f32) {
+        let srf = sr as f32;
+        let w = if srf != 0.0 { 6.28319f32 / srf } else { 0.0 };
+        // fminf THEN fmaxf, hvcc's clip order (not `clamp`, which panics/differs on NaN).
+        let k = (fc * w).min(1.0f32).max(0.0f32);
+        (k, k - 1.0f32)
+    }
+
+    /// hvcc `__hv_rpole_f` (HV_SIMD_NONE) after `*~ k`: `y = x*k - b*ym; ym = y`.
+    fn hvcc_lop_ref(fc: f32, input: &[f32]) -> Vec<f32> {
+        let (k, b) = hvcc_lop_kb(fc, 48000.0);
+        let mut ym = 0.0f32;
+        input
+            .iter()
+            .map(|&x| {
+                let g = x * k;
+                let y = g - b * ym;
+                ym = y;
+                y
+            })
+            .collect()
+    }
+
+    /// Split a block-major stereo render into (L, R) sample streams.
+    fn split_lr(out: &[f32], bs: usize) -> (Vec<f32>, Vec<f32>) {
+        let (mut l, mut r) = (Vec::new(), Vec::new());
+        for blk in out.chunks(2 * bs) {
+            l.extend_from_slice(&blk[..bs]);
+            r.extend_from_slice(&blk[bs..]);
+        }
+        (l, r)
+    }
+
+    /// CYCLE 19 CAPABILITY: lop~ lowers to exactly ONE state load + ONE state
+    /// store per sample, `fmul` (x*k), `fmul` (b*ym), `fsub` — no fma on the
+    /// rpole path — with k/b computed ONCE in the entry block from the runtime sr.
+    #[test]
+    fn lop_emits_one_state_load_store_fmul_fsub() {
+        let ctx = Context::create();
+        let m = build_from_text(&ctx, "lop", TEST_LOP_STEP_PD);
+        assert!(m.verify().is_ok(), "{:?}", m.verify().err());
+        let ir = m.print_to_string().to_string();
+        assert!(ir.contains("%lop0_ym = alloca float"), "{}", ir);
+        assert!(
+            ir.contains("store float 0.000000e+00, float* %lop0_ym"),
+            "{}",
+            ir
+        );
+        assert_eq!(
+            ir.matches("= load float, float* %lop0_ym").count(),
+            1,
+            "{}",
+            ir
+        );
+        // exactly two stores to the slot: the zero-init and the per-sample one
+        assert_eq!(
+            ir.lines()
+                .filter(|l| l.contains("store float") && l.contains("%lop0_ym"))
+                .count(),
+            2,
+            "{}",
+            ir
+        );
+        assert!(ir.contains("%lop_g = fmul float"), "{}", ir);
+        assert!(
+            ir.contains("%lop_fb = fmul float %lop0_b, %lop_ym"),
+            "{}",
+            ir
+        );
+        assert!(ir.contains("%lop_y = fsub float %lop_g, %lop_fb"), "{}", ir);
+        assert!(ir.contains("store float %lop_y, float* %lop0_ym"), "{}", ir);
+        // k from the runtime sample rate (fptrunc of the `double sr` param).
+        assert!(
+            ir.contains("%lop_srf = fptrunc double %1 to float"),
+            "{}",
+            ir
+        );
+        assert!(ir.contains("%lop_wdiv = fdiv float"), "{}", ir);
+        assert!(
+            ir.contains("call float @llvm.minnum.f32(float %lop0_kx, float 1.000000e+00)"),
+            "{}",
+            ir
+        );
+        assert!(
+            ir.contains("call float @llvm.maxnum.f32(float %lop0_kmin, float 0.000000e+00)"),
+            "{}",
+            ir
+        );
+        assert!(
+            ir.contains("%lop0_b = fsub float %lop0_k, 1.000000e+00"),
+            "{}",
+            ir
+        );
+        // sig~ input: no osc~, so no fma call at all in this module.
+        assert!(!ir.contains("call float @llvm.fma.f32"), "{}", ir);
+    }
+
+    /// The f32 constant pdlang emits for hvcc's `6.28319f` has the same bits.
+    #[test]
+    #[allow(clippy::approx_constant)]
+    fn lop_two_pi_constant_matches_hvcc_float_literal() {
+        let ctx = Context::create();
+        let c = ctx.f32_type().const_float(HV_LOP_TWO_PI);
+        let (v, _) = c.get_constant().expect("const");
+        assert_eq!((v as f32).to_bits(), 6.28319f32.to_bits());
+    }
+
+    /// lop~ JIT output is BIT-EXACT vs a Rust f32 reference of hvcc's recurrence
+    /// (k in hvcc's f32 order) on a STEP, over 3 blocks (state persists across
+    /// blocks; k in effect from sample 0), and matches the closed form.
+    #[test]
+    fn lop_step_jit_bit_exact_vs_hvcc_recurrence() {
+        let ctx = Context::create();
+        let m = build_from_text(&ctx, "lops", TEST_LOP_STEP_PD);
+        let bs = 64;
+        let out = jit_render_blocks(&m, bs, 3);
+        let (l, r) = split_lr(&out, bs);
+        let want = hvcc_lop_ref(100.0, &vec![1.0f32; 3 * bs]);
+        for i in 0..3 * bs {
+            assert_eq!(l[i].to_bits(), want[i].to_bits(), "L sample {}", i);
+            assert_eq!(r[i].to_bits(), want[i].to_bits(), "R sample {}", i);
+        }
+        let (k, _) = hvcc_lop_kb(100.0, 48000.0);
+        assert_eq!(l[0], k, "first sample = k (y0 = k*1 - b*0)");
+        for (n, y) in l.iter().take(8).enumerate() {
+            let cf = 1.0 - (1.0 - k as f64).powi(n as i32 + 1);
+            assert!((*y as f64 - cf).abs() < 1e-6, "n={} {} vs {}", n, y, cf);
+        }
+    }
+
+    /// Sine input: the lop~ (L) of a fanned osc~ is bit-exact vs hvcc's
+    /// recurrence applied to the raw osc~ (R) — which also proves the osc~
+    /// advances ONCE per sample (memoised input).
+    #[test]
+    fn lop_sine_jit_bit_exact_and_input_memoised() {
+        let ctx = Context::create();
+        let m = build_from_text(&ctx, "lopf", TEST_LOP_FAN_PD);
+        assert!(m.verify().is_ok(), "{:?}", m.verify().err());
+        let ir = m.print_to_string().to_string();
+        assert_eq!(
+            ir.matches("= add i32 %phase").count(),
+            1,
+            "one osc advance: {}",
+            ir
+        );
+        let bs = 128;
+        let out = jit_render_blocks(&m, bs, 4);
+        let (l, r) = split_lr(&out, bs);
+        let want = hvcc_lop_ref(300.0, &r);
+        for i in 0..l.len() {
+            assert_eq!(l[i].to_bits(), want[i].to_bits(), "sample {}", i);
+        }
+        assert!(
+            l.iter().zip(&r).any(|(a, b)| a != b),
+            "lop~ must change the signal"
+        );
+    }
+
+    /// Two lop~ in series get TWO distinct state slots and render bit-exact
+    /// vs two cascaded hvcc recurrences.
+    #[test]
+    fn two_lops_get_two_slots() {
+        let ctx = Context::create();
+        let m = build_from_text(&ctx, "lop2", TEST_LOP_SERIES_PD);
+        assert!(m.verify().is_ok(), "{:?}", m.verify().err());
+        let ir = m.print_to_string().to_string();
+        assert!(ir.contains("%lop0_ym = alloca float"), "{}", ir);
+        assert!(ir.contains("%lop1_ym = alloca float"), "{}", ir);
+        assert_eq!(
+            ir.matches("= load float, float* %lop0_ym").count(),
+            1,
+            "{}",
+            ir
+        );
+        assert_eq!(
+            ir.matches("= load float, float* %lop1_ym").count(),
+            1,
+            "{}",
+            ir
+        );
+        // Raw osc~ 1000 (via a fan-out patch: lop~ on L, raw on R).
+        let one = build_from_text(
+            &ctx,
+            "lop1",
+            "#N canvas 0 0 300 200 10;\n#X obj 23 21 osc~ 1000;\n#X obj 23 51 lop~ 500;\n\
+             #X obj 23 81 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 0 0 2 1;\n",
+        );
+        let bs = 64;
+        let (l1, raw) = split_lr(&jit_render_blocks(&one, bs, 2), bs);
+        let first = hvcc_lop_ref(500.0, &raw);
+        for i in 0..l1.len() {
+            assert_eq!(l1[i].to_bits(), first[i].to_bits(), "stage-1 sample {}", i);
+        }
+        let want = hvcc_lop_ref(500.0, &first);
+        let (l2, r2) = split_lr(&jit_render_blocks(&m, bs, 2), bs);
+        for i in 0..l2.len() {
+            assert_eq!(l2[i].to_bits(), want[i].to_bits(), "L sample {}", i);
+            assert_eq!(r2[i].to_bits(), want[i].to_bits(), "R sample {}", i);
+        }
+    }
+
+    /// No-arg lop~ = hvcc default fc 22050 → k clips to 1, b = 0 → passthrough
+    /// (bit-identical to the raw osc~).
+    #[test]
+    fn lop_no_arg_is_passthrough() {
+        let (k, b) = hvcc_lop_kb(22050.0, 48000.0);
+        assert_eq!((k, b), (1.0, 0.0));
+        let ctx = Context::create();
+        let m = build_from_text(&ctx, "lopn", &osc_lop_pd(""));
+        // Capture IR BEFORE the JIT (the execution engine stamps a datalayout +
+        // stackprotector decl into the module it runs).
+        let m_ir = m.print_to_string().to_string();
+        let raw = build_from_text(
+            &ctx,
+            "raw",
+            "#N canvas 0 0 300 200 10;\n#X obj 23 21 osc~ 440;\n#X obj 23 81 dac~;\n\
+             #X connect 0 0 1 0;\n#X connect 0 0 1 1;\n",
+        );
+        let bs = 64;
+        let a = jit_render_blocks(&m, bs, 2);
+        let b2 = jit_render_blocks(&raw, bs, 2);
+        for i in 0..a.len() {
+            assert_eq!(a[i].to_bits(), b2[i].to_bits(), "sample {}", i);
+        }
+        // An explicit default arg lowers identically.
+        let d = build_from_text(&ctx, "lopn", &osc_lop_pd(" 22050"))
+            .print_to_string()
+            .to_string();
+        assert_eq!(m_ir, d);
+    }
+
+    /// Out of scope → honest hard errors: an edge into lop~ inlet 1 (runtime
+    /// cutoff), a non-numeric arg, no input at all; `rpole~` is not user-facing.
+    #[test]
+    fn lop_out_of_scope_is_error() {
+        let ctx = Context::create();
+        let in1 = "#N canvas 0 0 300 200 10;\n\
+                   #X obj 23 21 osc~ 440;\n\
+                   #X obj 23 51 lop~ 440;\n\
+                   #X obj 23 81 dac~;\n\
+                   #X obj 120 21 sig~ 1000;\n\
+                   #X connect 0 0 1 0;\n\
+                   #X connect 3 0 1 1;\n\
+                   #X connect 1 0 2 0;\n\
+                   #X connect 1 0 2 1;\n";
+        let patch = pdparse::parse_patch(in1).expect("parses");
+        let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
+        assert!(err.contains("lop~") && err.contains("inlet 1"), "{}", err);
+        let patch = pdparse::parse_patch(&osc_lop_pd(" foo")).expect("parses");
+        let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
+        assert!(
+            err.contains("lop~") && err.contains("not a number"),
+            "{}",
+            err
+        );
+        let none = "#N canvas 0 0 300 200 10;\n\
+                    #X obj 23 51 lop~ 440;\n\
+                    #X obj 23 81 dac~;\n\
+                    #X connect 0 0 1 0;\n\
+                    #X connect 0 0 1 1;\n";
+        let patch = pdparse::parse_patch(none).expect("parses");
+        assert!(build_module_from_graph(&ctx, "m", &patch).is_err());
+        let rp = osc_lop_pd(" 440").replace("lop~ 440", "rpole~ 0.5");
+        let patch = pdparse::parse_patch(&rp).expect("parses");
+        assert!(build_module_from_graph(&ctx, "m", &patch).is_err());
+    }
+
+    /// C2 + minimal surface: lop~ IR carries ZERO fast-math flags and declares
+    /// nothing beyond llvm.fma/fabs (osc~) and llvm.minnum/maxnum (k clip); a
+    /// lop~-free module (test-osc.pd) gets no lop code and no minnum/maxnum.
+    #[test]
+    fn lop_has_no_fast_math() {
+        let ctx = Context::create();
+        let noarg = osc_lop_pd("");
+        for pd in [
+            TEST_LOP_OSC_PD,
+            TEST_LOP_STEP_PD,
+            TEST_LOP_SERIES_PD,
+            TEST_LOP_FAN_PD,
+            noarg.as_str(),
+        ] {
+            let m = build_from_text(&ctx, "c2l", pd);
+            assert!(m.verify().is_ok(), "{:?}", m.verify().err());
+            let ir = m.print_to_string().to_string();
+            for flag in [
+                " fast ", "reassoc", "contract", "afn", "nnan", "ninf", "nsz", "arcp",
+            ] {
+                assert!(
+                    !ir.contains(flag),
+                    "C2 violation: `{}` in lop~ IR:\n{}",
+                    flag,
+                    ir
+                );
+            }
+            for decl in ir.lines().filter(|l| l.starts_with("declare")) {
+                assert!(
+                    decl.contains("@llvm.fma.f32")
+                        || decl.contains("@llvm.fabs.f32")
+                        || decl.contains("@llvm.minnum.f32")
+                        || decl.contains("@llvm.maxnum.f32"),
+                    "unexpected declaration: {}",
+                    decl
+                );
+            }
+        }
+        let osc = build_from_text(&ctx, "m", TEST_OSC_PD)
+            .print_to_string()
+            .to_string();
+        assert!(
+            !osc.contains("lop") && !osc.contains("minnum") && !osc.contains("maxnum"),
+            "{}",
+            osc
+        );
     }
 }
