@@ -4,34 +4,33 @@
 > change** as we learn. Revised by the judge each cycle. Version it in the
 > heading.
 
-**Plan version:** 34 (judge, post-cycle-32)
-**Current phase:** **Phase 3 — breadth.** Cycle 32 ACCEPTED (master `37be688`): `delwrite~` / `delread~` (fixed delay) lowered as a static ring
-buffer with hvcc's float32 init chain, render + ctx, three targets → **32 signal objects**; hvcc VERBATIM `test-delwrite.pd` passes → **8 verbatim**
-`tests/pd/signal` patches. ctx ABI Option A landed (`--max-sample-rate`, `pdlang_ctx_max_sr()` on delay modules, `sr > max` clamped in bounds).
-The committed all-targets × both-oracles sweep (`harness/sweep.py`, `harness/corpus.txt`, `ci/run.sh sweep`) replaces the judges' per-cycle scripts.
+**Plan version:** 35 (judge, post-cycle-33)
+**Current phase:** **Phase 3 — breadth.** Cycle 33 ACCEPTED (master `7d5979d`): `vd~` / `delread4~` (variable delay read, hvcc's `vd~.pd` chain op for
+op, the writer keeps the mirror slot) lowered render + ctx, three targets → **34 signal objects**; verbatim `test-vd.pd` (silence) → **9 verbatim**
+`tests/pd/signal` patches. **`ci/run.sh full` GATES the 89-row quick sweep** (R14 CLOSED). `harness/sweep.py --geom` / `--ctx-partition` run any
+geometry on native + wasm. hvcc's control layer for loadbang-driven graphs is MODELLED sample-exactly (`harness/control_model.py`,
+`docs/DESIGN-control.md`: a static, sr-dependent event list) — not lowered yet.
 The native Pd patch parser (`src/src/pdparse.rs`) drives ONE graph-walking lowering pass (`slice0::build_graph_module`) with TWO state ABIs:
 the whole-render `pdlang_render` (the oracle path) and the host-owned `pdlang_ctx_size` / `pdlang_init` / `pdlang_process` (`docs/STATE-ABI.md`).
-**Toolchain:** pinned container `ci/Dockerfile`, image `pdlang-ci:c30` = `sha256:de3392f0…cfb1` (ubuntu:24.04 by digest; LLVM 23.1.4 +
-`inkwell =0.11.0` `llvm23-1`, Rust 1.99.1, wasi-sdk 34.0, wasmtime 50.0.0, ARM GNU 15.2.1-1.1, gcc 13.3.0, Python 3.12.3 hvcc venv, emcc 6.0.13).
-`ci/run.sh` re-execs itself through `ci/container.sh`.
-**Oracles (C1, per target):** native = hvcc C built by gcc 13.3 (glibc 2.39); wasm = hvcc C built by emcc 6.0.13 under wasmtime 50 (D54, gating
-in CI); ARM = emit + hard-float link only (D16).
-**Judge cycle 32 re-proof (`harness/evidence/judge-probes-cycle32/RESULTS.md`):** `ci/run.sh full` EXIT 0 (142 tests); `ci/run.sh sweep` on the merged
-tree 73/73 corpus + w1's 8 delay patches + j16–j19 pass; 5 FRESH delay probes + the verbatim patch at 48000/480, 44100/37, 96000/64, 48000/1 →
-24/24 rows native render+ctx (partitioned ctx) inf, wasm render+ctx inf / 0 differing vs emcc, fma == hvcc, ARM link; ±1-sample read mutants
-18.66 / 15.25 dB; 7 hard errors; `sr > max` (11 values incl. NaN/±inf) clean under ASan; `--compare-bin` 876/876 vs `3d41ebb`. Bench 1.0100 /
-5.0453 / 0.2002 (noise).
-**Next: cycle 33 (K=3, D65):** `w1-vd` (`vd~`/`delread4~` on a `delwrite~` line, BACKLOG B14) ‖ `w2-sweep2` (R14: sweep geometry option, delay
-rows in the corpus, the sweep `--quick` GATED inside `ci/run.sh full`) ‖ `w3-ctlmodel` (no `src/`: design note + sample-exact executable model
-of hvcc's control layer — `loadbang`, `msg`, `t`, `del`, `line~` — on the verbatim `test-line.pd` / `test-phasor-signal.pd`, R26).
+**Toolchain:** pinned container `ci/Dockerfile`, image `pdlang-ci:c30` = `sha256:de3392f0…cfb1` (LLVM 23.1.4 + `inkwell =0.11.0` `llvm23-1`, Rust
+1.99.1, wasi-sdk 34.0, wasmtime 50.0.0, ARM GNU 15.2.1-1.1, gcc 13.3.0, Python 3.12.3 hvcc venv, emcc 6.0.13). `ci/run.sh` re-execs itself through
+`ci/container.sh`. The loop prompt's Build-env block now says so (operator commit `75cc7f4`, landed at this judge's PART 0).
+**Oracles (C1, per target):** native = hvcc C built by gcc 13.3; wasm = hvcc C built by emcc 6.0.13 under wasmtime 50 (D54); ARM = emit +
+hard-float link only (D16).
+**Judge cycle 33 re-proof (`harness/evidence/judge-probes-cycle33/RESULTS.md`):** `ci/run.sh full` EXIT 0 (147 tests, gated quick sweep 89/89 in 157 s);
+5 FRESH vd~ probes × 4 geometries + w1's 10 at 96000/64 → 40/40 rows inf (native render+ctx partitioned; wasm render+ctx vs emcc); +1-sample mutant
+29.07 dB; 5 hard errors; `--compare-bin` 1032/1032 vs `82fc17b`; control model on verbatim + 2 fresh probes × 3 geometries 12/12 0 differing.
+**NEW R27:** hvcc writes `out = y + 0.0f` at `dac~`; pdlang stores `y` → `-0.0` vs `+0.0` (judge j22: 600 samples at inf dB). Pre-existing.
+**Next: cycle 34 (K=2, D67):** `w1-outfix` (R27 dac~ accumulation + B3 render-loop alloca hoist, ONE ref re-baseline) ‖ `w2-corpus` (vd~ and judge
+probes into the corpus, a committed negative corpus run by CI, a `model` tier for `delay_model.py` / `control_model.py`). Cycle 35: `line~` + the
+static loadbang event schedule (DESIGN-control §7) on the re-baselined refs.
 Phase 2 stays CHARACTERIZED; IR opt / fast-math = Phase 4; DevX suite = Phase 4 (D57); `expr` family Phase 5 (D26).
-Open risks **R14** (CI gates only test-osc.pd — cycle 33 w2 gates the sweep), **R15** (target-libm transcendentals), **R19** (scratch isolation),
-**R23** (render-loop alloca, B3 — now bites at bs 1 / ~9000 blocks on wasm; planned cycle 34), **R26** (NEW: the remaining verbatim signal tests
-need a control/message layer).
-APPROVALS queue EMPTY. Operator request ("Build env" block in `loop_dispatch.py`) ADDRESSED by the operator on `session` during the cycle-32 judge
-wake, AFTER its PART 0 (`69f67b7`, rebased onto master as `b38716a`); it reaches master at the cycle-33 judge's PART 0. Until then the engineer prompt
-still shows the stale LLVM-11 block — TASKS says to ignore it.
-**Last updated:** 2026-10-28 (cycle 32 judge ruling, Plan v34)
+Open risks **R15** (target-libm transcendentals), **R19** (scratch isolation), **R23** (render-loop alloca, B3 → cycle 34), **R26** (control layer —
+DE-RISKED by the model, lowering cycle 35), **R27** (NEW: signed zero at dac~ → cycle 34).
+APPROVALS queue EMPTY. No open operator request.
+**Last updated:** 2026-10-28 (cycle 33 judge ruling, Plan v35)
+
+*(Cycle-32 header summary (Plan v34) is in PROGRESS.md "Cycle 32 - JUDGE ruling"; superseded here.)*
 
 *(Cycle-31 header summary (Plan v33) is in PROGRESS.md "Cycle 31 - JUDGE ruling"; superseded here.)*
 *(Cycle-30 header summary (Plan v32) is in PROGRESS.md "Cycle 30 - JUDGE ruling"; superseded here.)*
@@ -1055,6 +1054,22 @@ Ship the runtime as **bitcode**, LTO it with the patch. Gate everything on an
 
 ## Current focus (what the next cycle's tasks serve)
 
+**Output exactness + verification breadth — cycle 34 (D67), K=2 parallel: w1-outfix ‖ w2-corpus.**
+- **w1-outfix (G1 bit-exactness, R27 + B3).** (a) Lower every `dac~` channel as hvcc does: `O = 0.0f`, then `O = s + O` for each signal into that
+  channel in hvcc's order — render AND ctx, three targets (no fast-math, so LLVM keeps `fadd x, +0.0`). (b) Hoist the per-block `alloca` of
+  `pdlang_render` (patch-less + graph-walk) to the entry block (B3/R23). ONE re-baseline of the committed render refs, with the IR diff classified
+  (only these two changes). Proven by the whole corpus at 0 differing, judge j22 600 → 0, the w1-delay wasm 48000/1/9000 overflow gone, bench re-timed.
+- **w2-corpus (G5).** Put w1-vd's 10 probes and the judge's j20–j24 into `harness/corpus.txt`; a committed negative corpus that `ci/run.sh`
+  runs and requires to FAIL exactly on its named rows; a `ci/run.sh model` tier running `harness/delay_model.py --emcc` and
+  `harness/control_model.py` (verbatim patches); gate the model tier in `full` only if it adds ≤ ~30 s.
+
+**Do NOT this cycle:** `line~` / message lowering (cycle 35, after the re-baseline), runtime messages (B13), B15/B18/B19, tables, IR opt /
+fast-math, public CLI changes (D57).
+
+---
+
+*(Cycle-33 focus below — DONE + ACCEPTED: vd~/delread4~; sweep geometry + gated quick sweep; the control model + design note.)*
+
 **Breadth + gate + control design — cycle 33 (D65), K=3 parallel: w1-vd ‖ w2-sweep2 ‖ w3-ctlmodel.**
 - **w1-vd (G1 breadth, B14).** Lower `vd~ <name>` / `delread4~ <name>` (hvcc `libs/pd/vd~.pd`, `delread4~.pd`): signal delay time in ms →
   samples, clamp to `[0, size-1]` (per the abstraction's `min~`/`max~`), floor + int cast, wrapped table index, two `__tabread~if` reads and
@@ -1626,7 +1641,7 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   *Cycle 23:* the s~/r~ one-sample var is the sixth state kind. *Cycle 24 (D48)* schedules the additive ctx ABI.
   **MITIGATED cycle 24 (D49):** the additive ctx ABI (`render-emit-ctx`, `docs/STATE-ABI.md`) is judge-verified bit-identical to the render
   path on 47 anchors native+wasm; one allocator (`StateAlloc::alloc`) serves both. Every new stateful object MUST support both ABIs.
-- **R14** *(OPEN — cycle 32: the sweep is committed (`ci/run.sh sweep`, 73-row corpus, ~3.5 min at 4 jobs) but NOT in `full`; cycle 33 `w2-sweep2` gates its `--quick` form inside `full`.)* *(cycle 21 — verification coverage)* **The automated gate covers ONE patch.** `ci/run.sh full` clusters only
+- **R14** *(CLOSED cycle 33, D66 — `ci/run.sh full` gates `sweep.py --corpus --quick --jobs 4` (89 rows, judge 157 s); the CI gate now covers every committed corpus row on native + wasm (emcc) + ARM link.)* *(cycle 32: the sweep is committed (`ci/run.sh sweep`, 73-row corpus, ~3.5 min at 4 jobs) but NOT in `full`; cycle 33 `w2-sweep2` gates its `--quick` form inside `full`.)* *(cycle 21 — verification coverage)* **The automated gate covers ONE patch.** `ci/run.sh full` clusters only
   test-osc.pd (+ unit tests). Every other object's parity (15 objects, 5 verbatim hvcc tests, the seed-pinned noise~ path) is proven by
   per-cycle manual judge/worker runs and by IR byte-identity of the anchors, not by the gate (G5). A regression in, say, lop~ arithmetic
   that also changed a unit-test-invisible path would only be caught by the next manual run. *Mitigation (proposal for the operator, not
@@ -1709,7 +1724,7 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   16.1 → 11.6 ns/sample, not judge-timed.)* *(Original, OPEN, cycle 27 — G4 wasm perf)* **The wasm fma helper is a call per fma** (LLVM 11 here runs no IR inliner, R12): w2 measured
   test-osc under wasmtime 7.7 → 13.2 ns/sample (~1.7×; NOT reproduced by the judge). wasm CODE +93…+97 B per object. Phase 4 (inlining or a
   proven fast path); not a parity issue.
-- **R23** *(OPEN — cycle-32 update: w1-delay hit a wasm stack overflow at 48000/1/9000 blocks (worker, reproduced on base `19ab6bf`); delay testing at bs 1 needs long renders, so B3 is planned for cycle 34, after `w1-vd` releases `slice0.rs`.)* *(cycle 27 — G1/G2 robustness, pre-existing)* **`pdlang_render` has an `alloca` inside its per-block loop** (`b.body`), in the
+- **R23** *(OPEN — scheduled cycle 34 `w1-outfix` with R27 (one ref re-baseline, D67).)* *(cycle-32 update: w1-delay hit a wasm stack overflow at 48000/1/9000 blocks (worker, reproduced on base `19ab6bf`); delay testing at bs 1 needs long renders, so B3 is planned for cycle 34, after `w1-vd` releases `slice0.rs`.)* *(cycle 27 — G1/G2 robustness, pre-existing)* **`pdlang_render` has an `alloca` inside its per-block loop** (`b.body`), in the
   patch-less render AND the graph-walk render (judge IR scan: test-bp, k4_cos, patch-less); `pdlang_process` (ctx) allocates only in `entry`.
   Stack grows 16 B/block; w2 measured a wasm trap at 5000 blocks. CI (100 blocks) unaffected. Parked: BACKLOG B3 (D53).
 - **R24** *(CLOSED cycle 30, D60 — wasm re-proven vs the emcc oracle: judge 110/110 inf, 0 differing; native 110/110; ARM 110/110 link.)*
@@ -1728,11 +1743,17 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   runtime-sized table nor timers fit today. Mitigation: cycle 31 `w2-delay-model` models it first (no code), the judge then picks the
   smallest machinery (static schedule if the timers are periodic and data-independent) and the ABI change (additive only).
 
-- **R26** *(OPEN, cycle 32 — G1 breadth)* **The remaining hvcc verbatim signal tests need a control/message layer.** Of the 16 `tests/pd/signal`
+- **R26** *(OPEN, DE-RISKED cycle 33 — `harness/control_model.py` reproduces verbatim test-line / test-phasor-signal / test-phasor-control (worker 4 geometries; judge 3 geometries incl. 96000/64 + 2 fresh probes, 0 differing vs native AND emcc); loadbang-only {msg, t, del, line~, phasor~} graphs are a static sr-dependent event list (DESIGN-control §3). Lowering cycle 35 (D67).)* *(cycle 32 — G1 breadth)* **The remaining hvcc verbatim signal tests need a control/message layer.** Of the 16 `tests/pd/signal`
   files, 8 pass; the others use `loadbang`/`msg`/`t`/`del` driving `line~` (test-line, test-phasor-signal, test-phasor-control), `env~`→`print`
   (control OUT), `table`/`tabwrite~` (tables), or `vd~` on a bare `table` (test-vd). pdlang has no message path at all. Mitigation: cycle 33
   `w3-ctlmodel` models hvcc's control layer sample-exactly on two verbatim patches before any `src/` work (the cycle-31 delay-model recipe), and
   decides whether loadbang-driven graphs compile to a static event schedule.
+
+- **R27** *(OPEN, cycle 33 — G1 bit-exactness, pre-existing since Slice 0)* **Signed zero at `dac~`.** hvcc zeroes each output buffer and
+  accumulates every signal into it (`__hv_zero_f(O0)` … `__hv_add_f(B, O0, O0)` in the generated `process()`), so an output sample is `y + 0.0f`
+  and a `-0.0` becomes `+0.0`. pdlang stores `y` directly. Judge j22 (`judge-probes-cycle33`): 600 / 550 / 1200 samples (48k / 44.1k / 96k) of
+  pdlang `-0.0` vs hvcc `+0.0` at inf dB — C1 passes, the "0 differing" claim does not. Only patches that can output an exact `-0.0` are affected
+  (no earlier corpus row did). Fix: emit hvcc's accumulation (cycle 34 `w1-outfix`); it changes every render ref, so it shares one re-baseline with B3.
 
 ## Decisions log (append-only; judge maintains)
 
@@ -2584,3 +2605,15 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   cycle (w2's corpus gets cycle-32 probes, not w1's new ones). The sweep goes INTO `full` (quick form) because every judge and collector now runs
   it anyway and R14 has been open since cycle 21; the ≤ ~180 s condition keeps engineer gates usable with three workers on one host. B3 waits one
   cycle because w1 owns `slice0.rs`. Control-layer IMPLEMENTATION waits for w3's model (D61/D62 precedent).
+- D66 (cycle 33, judge): **cycle 33 ACCEPTED (merged master `7d5979d`; reconciled with the operator's `75cc7f4`, `loop_dispatch.py` only).**
+  `vd~`/`delread4~` lowered (hvcc `vd~.pd` op for op, mirror slot, remote head); verbatim `test-vd.pd` (bare zero `table`) supported as silence;
+  unverified orders hard-error (→ BACKLOG B18). Sweep `--geom`/`--ctx-partition` and the GATED quick sweep in `full` accepted → R14 CLOSED. Control
+  model + DESIGN-control accepted as the spec for the control lowering (R26 de-risked). Judge re-proof with OWN probes: 5 fresh vd~ patches × 4
+  geometries + w1's 10 at 96000/64 → 40/40 inf, +1-sample mutant 29.07 dB, 5 hard errors, `--compare-bin` 1032/1032; control model on 2 fresh probes +
+  verbatim × 3 geometries 12/12 0 differing. NEW R27 (signed zero at dac~, pre-existing) found by the judge's j22.
+- D67 (cycle 33, judge): **cycle 34 = K=2: `w1-outfix` ‖ `w2-corpus`; the `line~` lowering moves to cycle 35.** R27's fix and B3 both change every
+  render ref; landing them together BEFORE the control lowering keeps one re-baseline and lets cycle 35 demand "every pre-existing anchor
+  byte-identical" + "0 differing" (DESIGN-control §7's DoD) on clean refs — `line~` outputs exact zeros and ramps through zero, so R27 would bite it.
+  w1 owns `src/` + the committed render refs + its evidence; w2 owns `harness/corpus.txt`, `harness/sweep.py`, a new negative-corpus file, `ci/run.sh`,
+  `ci/README.md` and its evidence — disjoint; w2's rows pass the SNR bar before and after w1's fix.
+
