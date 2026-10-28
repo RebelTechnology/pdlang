@@ -226,8 +226,8 @@ pub fn build_module_from_patch<'ctx>(
     let inc880 = freq_to_inc(&builder, f64t, i32t, sr, two32, freq_r);
 
     // --- mutable state: phase accumulators (uint32) in stack slots -----------
-    let phase_l = builder.build_alloca(i32t, "phase_l").unwrap();
-    let phase_r = builder.build_alloca(i32t, "phase_r").unwrap();
+    let phase_l = entry_alloca(&builder, i32t, "phase_l");
+    let phase_r = entry_alloca(&builder, i32t, "phase_r");
     builder.build_store(phase_l, i32t.const_zero()).unwrap();
     builder.build_store(phase_r, i32t.const_zero()).unwrap();
 
@@ -245,7 +245,11 @@ pub fn build_module_from_patch<'ctx>(
     let bbody = ctx.append_basic_block(func, "b.body");
     let binc = ctx.append_basic_block(func, "b.inc");
     let bend = ctx.append_basic_block(func, "b.end");
-    let b_slot = builder.build_alloca(i64t, "b").unwrap();
+    let b_slot = entry_alloca(&builder, i64t, "b");
+    // The inner-loop counter slot lives in `entry` too, right after `b` (B3 /
+    // R23, cycle 34): an `alloca` inside `b.body` would grow the stack on every
+    // block.
+    let i_slot = entry_alloca(&builder, i64t, "i");
     builder.build_store(b_slot, i64t.const_zero()).unwrap();
     builder.build_unconditional_branch(bcheck).unwrap();
 
@@ -267,7 +271,6 @@ pub fn build_module_from_patch<'ctx>(
     let ibody = ctx.append_basic_block(func, "i.body");
     let iinc = ctx.append_basic_block(func, "i.inc");
     let iend = ctx.append_basic_block(func, "i.end");
-    let i_slot = builder.build_alloca(i64t, "i").unwrap();
     builder.build_store(i_slot, i64t.const_zero()).unwrap();
     builder.build_unconditional_branch(icheck).unwrap();
 
@@ -282,12 +285,14 @@ pub fn build_module_from_patch<'ctx>(
     builder.build_conditional_branch(i_lt, ibody, iend).unwrap();
 
     builder.position_at_end(ibody);
-    // L sample
+    // L sample (hvcc's dac~ accumulation into the zeroed output: `s + 0.0f`)
     let sample_l = osc_sample(&module, &builder, fma_fn, f32t, i32t, phase_l, inc440);
+    let sample_l = dac_accumulate(&builder, f32t, sample_l, "dac_l");
     let idx_l = builder.build_int_add(block_base, i_cur, "idx_l").unwrap();
     store_at(&builder, f32t, out, idx_l, sample_l);
     // R sample
     let sample_r = osc_sample(&module, &builder, fma_fn, f32t, i32t, phase_r, inc880);
+    let sample_r = dac_accumulate(&builder, f32t, sample_r, "dac_r");
     let idx_r0 = builder.build_int_add(block_base, bs64, "idx_r0").unwrap();
     let idx_r = builder.build_int_add(idx_r0, i_cur, "idx_r").unwrap();
     store_at(&builder, f32t, out, idx_r, sample_r);
@@ -4669,7 +4674,7 @@ fn build_graph_module<'ctx>(
     let bbody = ctx.append_basic_block(func, "b.body");
     let binc = ctx.append_basic_block(func, "b.inc");
     let bend = ctx.append_basic_block(func, "b.end");
-    let b_slot = builder.build_alloca(i64t, "b").unwrap();
+    let b_slot = entry_alloca(&builder, i64t, "b");
     builder.build_store(b_slot, i64t.const_zero()).unwrap();
     builder.build_unconditional_branch(bcheck).unwrap();
 
@@ -4782,7 +4787,7 @@ impl<'ctx> StateAlloc<'ctx> {
         name: &str,
     ) -> PointerValue<'ctx> {
         match self.ctxp {
-            None => builder.build_alloca(ty, name).unwrap(),
+            None => entry_alloca(builder, ty, name),
             Some(c) => self.alloc_words(builder, c, ty, name, 1),
         }
     }
@@ -4932,7 +4937,18 @@ fn emit_block_loop<'ctx>(
     let ibody = ctx.append_basic_block(func, "i.body");
     let iinc = ctx.append_basic_block(func, "i.inc");
     let iend = ctx.append_basic_block(func, "i.end");
-    let i_slot = builder.build_alloca(i64t, "i").unwrap();
+    // The counter slot is a STATIC alloca in `entry` (B3 / R23, cycle 34). The
+    // render ABI calls this from inside its per-block loop (`b.body`), where an
+    // `alloca` would grow the stack every block (wasm trapped at 48000/1/9000):
+    // `entry_alloca` puts it after the entry's last alloca (`b`), exactly where
+    // the hand-built osc~/dac~ builder puts it. The ctx ABI's `pdlang_process`
+    // already calls this from its `entry`: built in place, unchanged.
+    let in_entry = builder.get_insert_block() == func.get_first_basic_block();
+    let i_slot = if in_entry {
+        builder.build_alloca(i64t, "i").unwrap()
+    } else {
+        entry_alloca(builder, i64t, "i")
+    };
     builder.build_store(i_slot, i64t.const_zero()).unwrap();
     builder.build_unconditional_branch(icheck).unwrap();
 
@@ -5082,13 +5098,21 @@ fn emit_block_loop<'ctx>(
             }
         }
     }
-    // An unconnected dac~ inlet stores 0.0 (hvcc zeroes the output buffer).
+    // hvcc's dac~ (HLangDac.py:41-56): each CONNECTED channel is one `__add~f`
+    // whose inlet 0 is the (cascade-summed) signal and inlet 1 the output buffer
+    // O<k>, zeroed every block (`__hv_zero_f`, Heavy_NAME.cpp:230-233), so the
+    // stored sample is `s + 0.0f` (`__hv_add_f(s, O, O)`): a `-0.0` becomes
+    // `+0.0` (R27, cycle 34). An unconnected dac~ inlet stores 0.0 (+0.0, hvcc
+    // creates no add and stores the zeroed buffer).
     let zero_out = f32t.const_float(0.0);
     // L sample: evaluate the signal feeding dac~ inlet 0, store at idx_l.
     let sample_l = match g.sig_l {
-        Some(sl) => eval_node(
-            sl, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, &mut cache,
-        ),
+        Some(sl) => {
+            let s = eval_node(
+                sl, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, &mut cache,
+            );
+            dac_accumulate(builder, f32t, s, "dac_l")
+        }
         None => zero_out,
     };
     let idx_l = builder.build_int_add(block_base, i_cur, "idx_l").unwrap();
@@ -5096,9 +5120,12 @@ fn emit_block_loop<'ctx>(
     // R sample: evaluate the signal feeding dac~ inlet 1 (reusing any node
     // already lowered for L this sample), store at idx_r.
     let sample_r = match g.sig_r {
-        Some(sr_sig) => eval_node(
-            sr_sig, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, &mut cache,
-        ),
+        Some(sr_sig) => {
+            let s = eval_node(
+                sr_sig, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, &mut cache,
+            );
+            dac_accumulate(builder, f32t, s, "dac_r")
+        }
         None => zero_out,
     };
     let idx_r0 = builder.build_int_add(block_base, bs64, "idx_r0").unwrap();
@@ -5639,6 +5666,61 @@ fn store_at<'ctx>(
 ) {
     let gep = unsafe { builder.build_gep(f32t, base, &[idx], "gep").unwrap() };
     builder.build_store(gep, val).unwrap();
+}
+
+/// hvcc's `dac~` output accumulation for ONE connected channel (R27, cycle 34):
+/// `O = 0.0f; O = s + O` (`__hv_zero_f(VOf(O))` then `__hv_add_f(VIf(s),
+/// VIf(O), VOf(O))`, HvMath.h:27-37 / 385-395, HV_SIMD_NONE `bIn0 + bIn1`), i.e.
+/// `fadd s, +0.0` with `s` the cascade-summed fan-in as operand 0. A plain
+/// `fadd` with NO fast-math flag: without `nsz` LLVM may not fold `x + +0.0`,
+/// so a `-0.0` sample is stored as `+0.0`, exactly as hvcc's.
+fn dac_accumulate<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    s: FloatValue<'ctx>,
+    name: &str,
+) -> FloatValue<'ctx> {
+    builder
+        .build_float_add(s, f32t.const_float(0.0), name)
+        .unwrap()
+}
+
+/// A STATIC stack slot (B3 / R23, cycle 34): an `alloca` of `ty` inserted in
+/// the ENTRY block of the function the builder is in, right after the entry's
+/// last `alloca` (at the very top of `entry` if there is none yet), wherever the
+/// builder itself currently is. Every render-ABI slot is created through this,
+/// so all allocas form one contiguous run at the top of `entry`: never inside a
+/// loop (no per-block stack growth), and never behind an entry-block `select`
+/// that codegen-prepare expands into blocks (an alloca after the split is a
+/// DYNAMIC alloca to ISel). The builder's own position is unchanged.
+fn entry_alloca<'ctx, T: inkwell::types::BasicType<'ctx>>(
+    builder: &Builder<'ctx>,
+    ty: T,
+    name: &str,
+) -> PointerValue<'ctx> {
+    let entry = builder
+        .get_insert_block()
+        .and_then(|b| b.get_parent())
+        .and_then(|f| f.get_first_basic_block())
+        .expect("builder is inside a function with an entry block");
+    let eb = entry.get_context().create_builder();
+    let mut last_alloca = None;
+    let mut cur = entry.get_first_instruction();
+    while let Some(ins) = cur {
+        if ins.get_opcode() == inkwell::values::InstructionOpcode::Alloca {
+            last_alloca = Some(ins);
+        }
+        cur = ins.get_next_instruction();
+    }
+    let at = match last_alloca {
+        Some(a) => a.get_next_instruction(),
+        None => entry.get_first_instruction(),
+    };
+    match at {
+        Some(i) => eb.position_before(&i),
+        None => eb.position_at_end(entry),
+    }
+    eb.build_alloca(ty, name).unwrap()
 }
 
 #[cfg(test)]
@@ -9524,7 +9606,11 @@ mod tests {
     /// (noise seeds 1..k, as in the cycle-24 evidence cmp). Cycle 29 (B6/R24):
     /// RE-BASELINED once to LLVM 23.1.4 / inkwell 0.11 (opaque pointers, new
     /// attribute + constant printing); parity of every anchor re-proven vs hvcc
-    /// in `harness/evidence/toolchain-cycle29.txt`.
+    /// in `harness/evidence/toolchain-cycle29.txt`. Cycle 34 (R27 + B3):
+    /// RE-BASELINED once more — the ONLY IR changes are the dac~ accumulation
+    /// `%dac_l/%dac_r = fadd float s, 0.0` and the `%i` alloca moved to `entry`
+    /// (every hunk classified by `harness/evidence/outfix-cycle34/classify_ll.py`;
+    /// old hashes reproduced from the master 7d5979d binary by `anchor_hashes.py`).
     #[test]
     fn render_path_ir_unchanged_by_ctx_refactor() {
         fn fnv1a(b: &[u8]) -> u64 {
@@ -9533,43 +9619,43 @@ mod tests {
             })
         }
         let anchors: [(&str, &[i64], u64); 37] = [
-            (TEST_ADD2_PD, &[], 0x28724e4384a25f4c),
-            (TEST_ADD_PD, &[], 0x833538fed202034b),
-            (TEST_CLIP_OSC_PD, &[], 0x3dee8d5d51b5a1f9),
-            (TEST_CLIP_PD, &[], 0xc9d50829620ebcf7),
-            (TEST_DIV2_PD, &[], 0x89f8b53d52ad88ca),
-            (TEST_DIV_PD, &[], 0x1c9ef3a338a6e0a2),
-            (TEST_HIP_BANDPASS_PD, &[], 0xa311f94fefeae65b),
-            (TEST_HIP_FAN_PD, &[], 0x88493fc21bb34cb4),
-            (TEST_HIP_OSC_PD, &[], 0x66cbada47dffd47d),
-            (TEST_HIP_SERIES_PD, &[], 0x4f587e4413e8181d),
-            (TEST_HIP_STEP_PD, &[], 0x8347fcb4157c0c16),
-            (TEST_LOP_FAN_PD, &[], 0x1eda45d969a717df),
-            (TEST_LOP_OSC_PD, &[], 0xffc025395ae26df9),
-            (TEST_LOP_SERIES_PD, &[], 0x929cc46e378d8d3f),
-            (TEST_LOP_STEP_PD, &[], 0x4adcdadb43a3b3c6),
-            (TEST_MAX2_PD, &[], 0xded002afc6d339c4),
-            (TEST_MAX_SCALAR_PD, &[], 0x60072d571fd9ed8f),
-            (TEST_MIN2_PD, &[], 0x5226237af6b951c6),
-            (TEST_MIN_SCALAR_PD, &[], 0xdb7cbd20f744ffe5),
-            (TEST_MUL2_PD, &[], 0xf3ce5ac3b644472c),
-            (TEST_MUL_PD, &[], 0x19ce8fe62cc6ae69),
-            (TEST_NOISE2_ASYM_PD, &[1, 2], 0xc81ece998c6718d0),
-            (TEST_NOISE_PD, &[1], 0x249f45f21c92ce33),
-            (TEST_OSC_PD, &[], 0x27b836adc1b6a9a8),
-            (TEST_PHASOR2_PD, &[], 0x560e59870a6e9666),
-            (TEST_SEND_RECEIVE_DIRECT_PD, &[], 0x8601d9bd57b1b9e4),
-            (TEST_SEND_RECEIVE_PD, &[], 0x8601d9bd57b1b9e4),
-            (TEST_SIG_MUL_PD, &[], 0x19ce8fe62cc6ae69),
-            (TEST_SIG_NOARG_PD, &[], 0xbcf79cb7abb1d4e6),
-            (TEST_SIG_PD, &[], 0x65ecd75f8b2d0212),
-            (TEST_SR_FEEDBACK_PD, &[], 0xae6de34a3b8b20b5),
-            (TEST_SR_MULTISEND_PD, &[], 0x701016d6784e46d5),
-            (TEST_SUB2_PD, &[], 0x15b424c262ffc78c),
-            (TEST_SUB_PD, &[], 0x0bbc4889a3a56751),
-            (TEST_WRAP_NEG_PD, &[], 0xe92876c1f18073b9),
-            (TEST_WRAP_OSC_PD, &[], 0x3c55d4fb0027fb76),
-            (TEST_WRAP_PD, &[], 0x581d3e4d52819c11),
+            (TEST_ADD2_PD, &[], 0x1019a52de0bb5c2e),
+            (TEST_ADD_PD, &[], 0x7ba21ab404ff9bd7),
+            (TEST_CLIP_OSC_PD, &[], 0x5d0ce5e73cddf4c7),
+            (TEST_CLIP_PD, &[], 0x97633b475495dc01),
+            (TEST_DIV2_PD, &[], 0xc2c920739a124f9e),
+            (TEST_DIV_PD, &[], 0x98e800ff47871674),
+            (TEST_HIP_BANDPASS_PD, &[], 0x84e8e38de82b4c53),
+            (TEST_HIP_FAN_PD, &[], 0xcc0699388756105e),
+            (TEST_HIP_OSC_PD, &[], 0xfb9bc530caf98c2b),
+            (TEST_HIP_SERIES_PD, &[], 0x14858afc60e64459),
+            (TEST_HIP_STEP_PD, &[], 0x7ba3b860e9bb0d92),
+            (TEST_LOP_FAN_PD, &[], 0x02c880074cc800b9),
+            (TEST_LOP_OSC_PD, &[], 0xd589bda3b70bc511),
+            (TEST_LOP_SERIES_PD, &[], 0x7a5edf79fb971c8f),
+            (TEST_LOP_STEP_PD, &[], 0xd078a191bfb353f6),
+            (TEST_MAX2_PD, &[], 0x366ec1badf4cacf6),
+            (TEST_MAX_SCALAR_PD, &[], 0x831d902b10f44255),
+            (TEST_MIN2_PD, &[], 0xf11105412c325a14),
+            (TEST_MIN_SCALAR_PD, &[], 0xfeba15f910e65a2b),
+            (TEST_MUL2_PD, &[], 0x661742348a8fe42e),
+            (TEST_MUL_PD, &[], 0x5af047d548285ea3),
+            (TEST_NOISE2_ASYM_PD, &[1, 2], 0x4887a36072a4c806),
+            (TEST_NOISE_PD, &[1], 0x067f1241f68af1e5),
+            (TEST_OSC_PD, &[], 0xd9fcdd1cc584da00),
+            (TEST_PHASOR2_PD, &[], 0xc7f7cb84eac2cc5c),
+            (TEST_SEND_RECEIVE_DIRECT_PD, &[], 0xc4d483caefcb1e14),
+            (TEST_SEND_RECEIVE_PD, &[], 0xc4d483caefcb1e14),
+            (TEST_SIG_MUL_PD, &[], 0x5af047d548285ea3),
+            (TEST_SIG_NOARG_PD, &[], 0x4da99f5b3d44559e),
+            (TEST_SIG_PD, &[], 0x9d8eeba4d295f9ea),
+            (TEST_SR_FEEDBACK_PD, &[], 0x7638df72f9f93bbf),
+            (TEST_SR_MULTISEND_PD, &[], 0x7f822520188197b3),
+            (TEST_SUB2_PD, &[], 0xff6c647a892c3576),
+            (TEST_SUB_PD, &[], 0x45b50178a795105b),
+            (TEST_WRAP_NEG_PD, &[], 0x3a765c775cadb021),
+            (TEST_WRAP_OSC_PD, &[], 0x79eb4a16806c92ac),
+            (TEST_WRAP_PD, &[], 0x8bd917c7913d5035),
         ];
         for (i, (pd, seeds, want)) in anchors.iter().enumerate() {
             let ctx = Context::create();
@@ -9587,7 +9673,7 @@ mod tests {
             assert_eq!(
                 fnv1a(ir.as_bytes()),
                 *want,
-                "anchor #{} render IR changed vs the cycle-29 LLVM 23.1.4 re-baseline:\n{}",
+                "anchor #{} render IR changed vs the cycle-34 (R27 + B3) re-baseline:\n{}",
                 i,
                 ir
             );
@@ -9977,8 +10063,10 @@ mod tests {
     /// A single connection takes the unchanged path: no `+ 0`, no fold, the
     /// SAME IR as before (the 47-anchor .ll/.o cmp sweep vs 39631b0 is in
     /// harness/evidence/fanin-cycle25-native.txt); here: test-osc's graph walk
-    /// still equals the hand-built builder, and a 1-edge inlet emits NO add while
-    /// a k-edge inlet emits exactly k - 1 (the fold), nothing else.
+    /// still equals the hand-built builder, and a 1-edge inlet emits NO fold add
+    /// while a k-edge inlet emits exactly k - 1 (the fold), plus — since cycle 34
+    /// (R27) — the ONE dac~ output accumulation `fadd s, 0.0` of the connected
+    /// channel (inlet 1 is unconnected: no add there), nothing else.
     #[test]
     fn fanin_single_edge_ir_unchanged() {
         let ctx = Context::create();
@@ -9995,13 +10083,165 @@ mod tests {
         for k in 1..=4usize {
             let conns: Vec<(usize, usize, usize)> = (1..=k).rev().map(|s| (s, 0, 0)).collect();
             let ir = ir_body(&build_from_text(&ctx, "m", &fanin_pd(&objs, &conns)));
-            assert_eq!(
-                ir.matches(" = fadd float").count(),
-                k - 1,
-                "k={}\n{}",
-                k,
-                ir
-            );
+            assert_eq!(ir.matches(" = fadd float").count(), k, "k={}\n{}", k, ir);
+            assert_eq!(ir.matches("%dac_l = fadd float").count(), 1, "k={}", k);
+            assert_eq!(ir.matches("%dac_r = fadd").count(), 0, "k={}", k);
+        }
+    }
+
+    /// MUTANT helper (cycle 34 tests): replace every use of the dac~ output
+    /// accumulation `%dac_l` / `%dac_r` in function `f` by its operand 0 (the raw
+    /// signal) and erase it, i.e. the pre-cycle-34 lowering `O = s`.
+    fn strip_dac_accumulation(m: &Module, f: &str) -> usize {
+        use inkwell::values::BasicValue;
+        let func = m.get_function(f).expect("function");
+        let mut n = 0;
+        for bb in func.get_basic_blocks() {
+            let mut cur = bb.get_first_instruction();
+            while let Some(ins) = cur {
+                cur = ins.get_next_instruction();
+                let nm = ins.get_name().and_then(|c| c.to_str().ok()).unwrap_or("");
+                if nm == "dac_l" || nm == "dac_r" {
+                    let s = ins
+                        .get_operand(0)
+                        .and_then(|o| o.value())
+                        .and_then(|v| v.as_instruction_value())
+                        .expect("dac~ operand 0 is a runtime instruction");
+                    ins.replace_all_uses_with(&s);
+                    ins.erase_from_basic_block();
+                    n += 1;
+                }
+            }
+        }
+        n
+    }
+
+    /// R27 (cycle 34): hvcc's dac~ is `__add~f(s, O)` with `O` zeroed per block
+    /// (HLangDac.py:41-56, Heavy_NAME.cpp:230-233), so a channel stores `s + 0.0f`
+    /// and an UNCONNECTED channel stores the zeroed buffer `+0.0`. A runtime
+    /// `-0.0` (`phasor~ 0` -> `*~ -1` = `__neg~f`) into dac~ inlet 0 only: L is
+    /// `+0.0` bit-exactly (0x00000000) and R (unconnected) `+0.0`, render AND ctx
+    /// (partitioned); the R channel emits NO add. Discriminating: the MUTANT with
+    /// the accumulation stripped stores `-0.0` (0x80000000) on L.
+    #[test]
+    fn dac_signed_zero_and_unconnected_channel() {
+        let pd = fanin_pd(&["phasor~ 0", "*~ -1", "dac~"], &[(0, 1, 0), (1, 2, 0)]);
+        let (bs, nblk) = (8, 3);
+        for mutant in [false, true] {
+            let ctx = Context::create();
+            let m = build_from_text(&ctx, "z", &pd);
+            let ir = ir_body(&m);
+            assert_eq!(ir.matches("%dac_l = fadd float %").count(), 1, "{}", ir);
+            assert!(!ir.contains("%dac_r"), "unconnected R: no add\n{}", ir);
+            if mutant {
+                assert_eq!(strip_dac_accumulation(&m, "pdlang_render"), 1);
+            }
+            let out = jit_render_blocks(&m, bs, nblk);
+            let want_l = if mutant { 0x8000_0000u32 } else { 0 };
+            for b in 0..nblk {
+                for i in 0..bs {
+                    let l = out[b * 2 * bs + i].to_bits();
+                    let r = out[b * 2 * bs + bs + i].to_bits();
+                    assert_eq!(l, want_l, "mutant={} L b{} i{}", mutant, b, i);
+                    assert_eq!(r, 0, "mutant={} R b{} i{}", mutant, b, i);
+                }
+            }
+            let cctx = Context::create();
+            let cm = build_ctx_from_text(&cctx, &pd, &[]);
+            let cir = ir_fn(&cm.print_to_string().to_string(), "pdlang_process").to_string();
+            assert_eq!(cir.matches("%dac_l = fadd float %").count(), 1, "{}", cir);
+            assert!(!cir.contains("%dac_r"), "{}", cir);
+            if mutant {
+                assert_eq!(strip_dac_accumulation(&cm, "pdlang_process"), 1);
+            }
+            let co = jit_ctx_render(&cm, bs, nblk, &[1, 5, 3]);
+            for b in 0..nblk {
+                for i in 0..bs {
+                    assert_eq!(
+                        co[b * 2 * bs + i].to_bits(),
+                        want_l,
+                        "ctx mutant={}",
+                        mutant
+                    );
+                    assert_eq!(co[b * 2 * bs + bs + i].to_bits(), 0, "ctx R");
+                }
+            }
+        }
+    }
+
+    /// R27 (cycle 34): the dac~ accumulation comes AFTER hvcc's fan-in fold
+    /// (`cascade_expansion` folds the inlet's connections into ONE signal, which
+    /// HLangDac's `__add~f` takes on inlet 0: `fold(c0..ck) + O`, never
+    /// `((O + c0) + c1)..`). IR: the stored value is `%dac_l = fadd <last fold
+    /// add>, 0.0` with the fold result as operand 0. Values: the f32 fold order
+    /// is hvcc's connect order — `((1e8 + 1) + -1e8) + 0 = +0.0` vs `((1e8 +
+    /// -1e8) + 1) + 0 = 1.0` — render AND ctx; and a fold of two `-0.0` edges
+    /// (`-0 + -0 = -0`) stores `+0.0` on both channels.
+    #[test]
+    fn dac_fanin_fold_then_accumulate_in_hvcc_order() {
+        // structure, on runtime sources (no constant folding)
+        let ctx = Context::create();
+        let pd = fanin_pd(
+            &["dac~", "phasor~ 100", "phasor~ 200", "phasor~ 300"],
+            &[(3, 0, 0), (1, 0, 0), (2, 0, 0)],
+        );
+        let ir = ir_body(&build_from_text(&ctx, "o", &pd));
+        let folds: Vec<&str> = ir
+            .lines()
+            .map(str::trim)
+            .filter(|l| l.contains(" = fadd float") && !l.starts_with("%dac_"))
+            .collect();
+        assert_eq!(folds.len(), 2, "{}", ir);
+        let last = folds[1].split(" = ").next().unwrap();
+        let dac = ir
+            .lines()
+            .map(str::trim)
+            .find(|l| l.starts_with("%dac_l = fadd float"))
+            .expect("dac_l");
+        assert_eq!(
+            dac,
+            format!("%dac_l = fadd float {}, 0.000000e+00", last),
+            "{}",
+            ir
+        );
+        // values: hvcc's fold order, then + 0.0
+        for (conns, want) in [
+            (&[(1usize, 0usize, 0usize), (2, 0, 0), (3, 0, 0)], 0.0f32),
+            (&[(1, 0, 0), (3, 0, 0), (2, 0, 0)], 1.0f32),
+        ] {
+            let pd = fanin_pd(&["dac~", "sig~ 1e8", "sig~ 1", "sig~ -1e8"], conns);
+            let ctx = Context::create();
+            let out = jit_render(&build_from_text(&ctx, "v", &pd), 4);
+            let cctx = Context::create();
+            let co = jit_ctx_render(&build_ctx_from_text(&cctx, &pd, &[]), 4, 2, &[3, 1]);
+            for v in out[..4]
+                .iter()
+                .chain(co[..4].iter())
+                .chain(co[8..12].iter())
+            {
+                assert_eq!(v.to_bits(), want.to_bits(), "{:?}", conns);
+            }
+        }
+        // two -0.0 edges (sig~ -1 * sig~ 0 twice) into each channel -> +0.0
+        let pd = fanin_pd(
+            &["dac~", "sig~ -1", "sig~ 0", "*~", "*~"],
+            &[
+                (1, 3, 0),
+                (2, 3, 1),
+                (2, 4, 0),
+                (1, 4, 1),
+                (3, 0, 0),
+                (4, 0, 0),
+                (4, 0, 1),
+                (3, 0, 1),
+            ],
+        );
+        let ctx = Context::create();
+        let out = jit_render(&build_from_text(&ctx, "nz", &pd), 4);
+        let cctx = Context::create();
+        let co = jit_ctx_render(&build_ctx_from_text(&cctx, &pd, &[]), 4, 1, &[4]);
+        for v in out.iter().chain(co.iter()) {
+            assert_eq!(v.to_bits(), 0, "two -0.0 edges -> +0.0");
         }
     }
 
@@ -10021,6 +10261,16 @@ mod tests {
 
     fn fma_calls(ir: &str) -> usize {
         ir.matches("call float @llvm.fma.f32").count()
+    }
+
+    /// True iff the IR has an `fadd float` OTHER than the dac~ output
+    /// accumulation (`%dac_l` / `%dac_r = fadd float <s>, 0.000000e+00`, R27).
+    fn has_non_dac_fadd(ir: &str) -> bool {
+        ir.lines().any(|l| {
+            l.contains("fadd float")
+                && !(l.trim_start().starts_with("%dac_l = fadd float")
+                    || l.trim_start().starts_with("%dac_r = fadd float"))
+        })
     }
 
     fn assert_no_fast_math(ir: &str, what: &str) {
@@ -10115,8 +10365,8 @@ mod tests {
                     ir
                 );
                 assert!(
-                    !ir.contains("fadd float"),
-                    "{} #{}: no fadd left\n{}",
+                    !has_non_dac_fadd(&ir),
+                    "{} #{}: no fadd left (but the dac~ accumulation)\n{}",
                     what,
                     i,
                     ir
@@ -10354,7 +10604,7 @@ mod tests {
         let ir = m.print_to_string().to_string();
         assert_eq!(fma_calls(&ir), 2, "{}", ir);
         assert!(
-            !ir.contains("fmul float") && !ir.contains("fadd float"),
+            !ir.contains("fmul float") && !has_non_dac_fadd(&ir),
             "{}",
             ir
         );
@@ -10397,6 +10647,27 @@ mod tests {
     // ============ cycle 27: abs~ / exp~ / q8_sqrt~ + cos~ composite ============
 
     /// `<src> -> <obj> -> dac~` (both inlets).
+    /// The parsed `sig~ k` constant is `k` itself, sign of zero included (read
+    /// from the PARSE, since the dac~ accumulation (R27) stores `-0.0` as
+    /// `+0.0`), and the `sig~ k -> *~ 1 -> dac~` render `id` is hvcc's `k + 0.0f`.
+    fn assert_sig_round_trip(id: &[f32], k: f32) {
+        let p = pdparse::parse_patch(&unop_pd(&format!("sig~ {:e}", k), "*~ 1")).unwrap();
+        let a = p
+            .nodes
+            .iter()
+            .find(|n| n.name == "sig~")
+            .and_then(|n| n.args.first())
+            .and_then(|a| a.as_num())
+            .expect("sig~ arg");
+        assert_eq!((a as f32).to_bits(), k.to_bits(), "sig~ {:e} parse", k);
+        assert_eq!(
+            id[0].to_bits(),
+            (std::hint::black_box(k) + 0.0).to_bits(),
+            "sig~ {:e} round-trip (k + 0.0f)",
+            k
+        );
+    }
+
     fn unop_pd(src: &str, obj: &str) -> String {
         format!(
             "#N canvas 0 0 300 200 10;\n\
@@ -10505,7 +10776,9 @@ mod tests {
                     &build_from_text(&ctx2, "i", &unop_pd(&format!("sig~ {:e}", k), "*~ 1")),
                     1,
                 );
-                assert_eq!(id[0].to_bits(), k.to_bits(), "sig~ {:e} round-trip", k);
+                assert_sig_round_trip(&id, k);
+                // hvcc's dac~ stores `y + 0.0f` (R27): -0.0 -> +0.0.
+                let want = std::hint::black_box(want) + 0.0;
                 for v in &out {
                     assert_eq!(
                         v.to_bits(),
@@ -10764,7 +11037,7 @@ mod tests {
                 &build_from_text(&ctx2, "i", &unop_pd(&format!("sig~ {:e}", k), "*~ 1")),
                 1,
             );
-            assert_eq!(id[0].to_bits(), k.to_bits(), "sig~ {:e} round-trip", k);
+            assert_sig_round_trip(&id, k);
             for x in &v {
                 assert_eq!(x.to_bits(), hvcc_sqrt_ref(k).to_bits(), "sqrt~ of {:e}", k);
             }
