@@ -668,7 +668,10 @@ impl<'a> Sim<'a> {
 /// Cycle 39: the `msg` / `t` nodes whose EVERY outgoing control edge leads (via
 /// further such nodes) to a `print`, with at least one edge — the only places a
 /// symbol atom may travel. Least fixpoint, so a message loop is never included.
-fn print_only_nodes(patch: &Patch, out: &HashMap<(usize, usize), (usize, usize)>) -> HashSet<usize> {
+fn print_only_nodes(
+    patch: &Patch,
+    out: &HashMap<(usize, usize), (usize, usize)>,
+) -> HashSet<usize> {
     let mut good: HashSet<usize> = patch
         .nodes
         .iter()
@@ -1198,8 +1201,8 @@ mod tests {
         // metro
         let e = err("#X obj 50 50 metro 100;\n#X connect 0 0 3 0;\n#X connect 3 0 1 0;\n");
         assert!(e.contains("periodic"), "{}", e);
-        // control out
-        let e = err("#X obj 50 50 print x;\n#X connect 0 0 3 0;\n");
+        // control out (cycle 39: `print` is lowered now; `s` keeps the refusal)
+        let e = err("#X obj 50 50 s x;\n#X connect 0 0 3 0;\n");
         assert!(e.contains("control output"), "{}", e);
         // host input
         let e = err("#X obj 50 50 r foo;\n#X connect 3 0 1 0;\n");
@@ -1297,5 +1300,138 @@ mod tests {
         assert_eq!(p.oscs, vec![6]);
         assert_eq!(p.sigs, vec![(5, 0.0)]);
         assert!(p.phasors.is_empty());
+    }
+
+    /// Cycle 39: test-print.pd verbatim — bare `t` (= `t b b`), `t a a`, `t f f`,
+    /// a `symbol dog` message and two labels, in hvcc's golden order.
+    #[test]
+    fn print_test_print_order_and_atoms() {
+        let pd = "#N canvas 231 101 279 228 10;\n#X obj 33 124 t;\n#X obj 61 124 t b b;\n\
+            #X obj 33 32 loadbang;\n#X obj 182 179 print B;\n#X obj 33 178 print A;\n\
+            #X obj 106 125 t a a;\n#X msg 155 93 0.5;\n#X obj 155 124 t f f;\n\
+            #X msg 76 94 symbol dog;\n#X obj 33 54 t b b b b;\n#X connect 0 0 4 0;\n\
+            #X connect 0 1 3 0;\n#X connect 1 0 4 0;\n#X connect 1 1 3 0;\n#X connect 2 0 9 0;\n\
+            #X connect 5 0 4 0;\n#X connect 5 1 3 0;\n#X connect 6 0 7 0;\n#X connect 7 0 4 0;\n\
+            #X connect 7 1 3 0;\n#X connect 8 0 5 0;\n#X connect 9 0 0 0;\n#X connect 9 1 1 0;\n\
+            #X connect 9 2 8 0;\n#X connect 9 3 6 0;\n";
+        let p = plan(pd).unwrap().unwrap();
+        let pr = |l: &str, a: Vec<MAtom>| CtlOp::Print {
+            label: l.to_string(),
+            atoms: a,
+        };
+        let dog = || vec![MAtom::Sym("symbol".into()), MAtom::Sym("dog".into())];
+        assert_eq!(
+            p.root_ops,
+            vec![
+                pr("B", vec![MAtom::F(0.5)]),
+                pr("A", vec![MAtom::F(0.5)]),
+                pr("B", dog()),
+                pr("A", dog()),
+                pr("B", vec![MAtom::Bang]),
+                pr("A", vec![MAtom::Bang]),
+                pr("B", vec![MAtom::Bang]),
+                pr("A", vec![MAtom::Bang]),
+            ]
+        );
+        assert!(p.dispatches.is_empty());
+    }
+
+    /// Cycle 39: default label, raw-text label, `$N` substitution of a symbol,
+    /// the naked `$` symbol, `t f` dropping a symbol, `stop` printed as a symbol.
+    #[test]
+    fn print_labels_dollars_and_casts() {
+        let pd = "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 t b b b;\n\
+            #X msg 0 0 0.25 dog;\n#X msg 0 0 \\$2 \\$1 $;\n#X obj 0 0 print;\n#X msg 0 0 symbol zz;\n\
+            #X obj 0 0 t f a;\n#X obj 0 0 print 1.50;\n#X msg 0 0 stop;\n#X connect 0 0 1 0;\n\
+            #X connect 1 2 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 1 1 5 0;\n\
+            #X connect 5 0 6 0;\n#X connect 6 0 7 0;\n#X connect 6 1 7 0;\n#X connect 1 0 8 0;\n\
+            #X connect 8 0 4 0;\n";
+        let p = plan(pd).unwrap().unwrap();
+        assert_eq!(
+            p.root_ops,
+            vec![
+                CtlOp::Print {
+                    label: "print".into(),
+                    atoms: vec![
+                        MAtom::Sym("dog".into()),
+                        MAtom::F(0.25),
+                        MAtom::Sym("$".into())
+                    ]
+                },
+                CtlOp::Print {
+                    label: "1.50".into(),
+                    atoms: vec![MAtom::Sym("symbol".into()), MAtom::Sym("zz".into())]
+                },
+                CtlOp::Print {
+                    label: "print".into(),
+                    atoms: vec![MAtom::Stop]
+                },
+            ],
+            "t f a: `a` (outlet 1) first, then `f` drops the symbol message"
+        );
+    }
+
+    /// Cycle 39: a bare `t` is `t b b` (PdTriggerObject.py:40-42).
+    #[test]
+    fn bare_trigger_is_t_b_b() {
+        let n = crate::pdparse::parse_patch("#N canvas 0 0 1 1 10;\n#X obj 0 0 t;\n")
+            .unwrap()
+            .nodes[0]
+            .clone();
+        assert_eq!(trigger_casts(&n).unwrap(), vec![Cast::B, Cast::B]);
+    }
+
+    /// Cycle 39: the refusals that stay — a symbol that can reach a non-print
+    /// target, a print fed from a del dispatch, a label with `$`, and every
+    /// pre-existing diagnostic text unchanged.
+    #[test]
+    fn print_refusals() {
+        let head = "#N canvas 0 0 300 300 10;\n#X obj 10 10 loadbang;\n";
+        // symbol into a t whose other outlet reaches line~: still refused, old text
+        let e = plan(&format!(
+            "{}#X msg 0 0 symbol a;\n#X obj 0 0 t a a;\n#X obj 0 0 print;\n#X obj 0 0 line~;\n\
+             #X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+             #X connect 2 1 4 0;\n#X connect 4 0 5 0;\n",
+            head
+        ))
+        .unwrap_err();
+        assert!(e.contains("symbols other than `stop`"), "{}", e);
+        // print reached from a del dispatch
+        let e = plan(&format!(
+            "{}#X obj 0 0 del 10;\n#X obj 0 0 print;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+            head
+        ))
+        .unwrap_err();
+        assert!(e.contains("reached from a scheduled del bang"), "{}", e);
+        // a `$` in the label
+        let e = plan(&format!(
+            "{}#X obj 0 0 print \\$0-x;\n#X connect 0 0 1 0;\n",
+            head
+        ))
+        .unwrap_err();
+        assert!(e.contains("print label"), "{}", e);
+        // an unconnected symbol message box keeps its refusal
+        let e = plan(&format!(
+            "{}#X msg 0 0 hello;\n#X obj 0 0 print;\n#X connect 0 0 2 0;\n",
+            head
+        ))
+        .unwrap_err();
+        assert!(e.contains("symbols other than `stop`"), "{}", e);
+    }
+
+    /// Cycle 39: hvcc's width suffix (`, f N`) is stripped (test-width.pd).
+    #[test]
+    fn width_suffix_is_ignored() {
+        let pd = "#N canvas 447 194 167 93 10;\n#X obj 15 10 loadbang, f 13;\n\
+            #X obj 15 56 print, f 10;\n#X msg 15 33 hello, f 9;\n#X connect 0 0 2 0;\n\
+            #X connect 2 0 1 0;\n";
+        let p = plan(pd).unwrap().unwrap();
+        assert_eq!(
+            p.root_ops,
+            vec![CtlOp::Print {
+                label: "print".into(),
+                atoms: vec![MAtom::Sym("hello".into())]
+            }]
+        );
     }
 }

@@ -4352,9 +4352,13 @@ fn build_graph_module<'ctx>(
             .unwrap_or(false)
     };
     if dac.is_none() {
-        let printing = matches!(ControlPlan::build(patch), Ok(ref p) if plan_prints(p));
-        if !printing {
-            return Err("patch has no dac~ node".to_string());
+        // A dac~-less patch that contains a `print` object reports its control
+        // diagnostic (the reason it cannot print); any other keeps the old text.
+        let has_print_obj = patch.nodes.iter().any(|n| n.name == "print");
+        match ControlPlan::build(patch) {
+            Ok(ref p) if plan_prints(p) => {}
+            Err(e) if has_print_obj => return Err(e),
+            _ => return Err("patch has no dac~ node".to_string()),
         }
     }
 
@@ -5736,7 +5740,12 @@ fn print_call_args<'ctx>(
     module: &Module<'ctx>,
     label: &str,
     atoms: &[crate::control::MAtom],
-) -> (FunctionValue<'ctx>, PointerValue<'ctx>, PointerValue<'ctx>, u32) {
+) -> (
+    FunctionValue<'ctx>,
+    PointerValue<'ctx>,
+    PointerValue<'ctx>,
+    u32,
+) {
     use crate::control::MAtom;
     let llctx = module.get_context();
     let i32t = llctx.i32_type();
@@ -14534,5 +14543,61 @@ mod tests {
             "{}",
             e
         );
+    }
+
+    /// Cycle 39 (task 39.1): hvcc's test-print.pd (no dac~): the ctx module
+    /// imports `pdlang_host_print`, calls it 8 times from `pdlang_init` with the
+    /// ctx pointer and ts 0, renders silence; the render ABI passes NULL. A
+    /// patch without `print` has no import, and a dac~-less patch without
+    /// `print` keeps the historical error.
+    #[test]
+    fn print_host_import_only_with_print() {
+        let pd = "#N canvas 231 101 279 228 10;\n#X obj 33 124 t;\n#X obj 61 124 t b b;\n\
+            #X obj 33 32 loadbang;\n#X obj 182 179 print B;\n#X obj 33 178 print A;\n\
+            #X obj 106 125 t a a;\n#X msg 155 93 0.5;\n#X obj 155 124 t f f;\n\
+            #X msg 76 94 symbol dog;\n#X obj 33 54 t b b b b;\n#X connect 0 0 4 0;\n\
+            #X connect 0 1 3 0;\n#X connect 1 0 4 0;\n#X connect 1 1 3 0;\n#X connect 2 0 9 0;\n\
+            #X connect 5 0 4 0;\n#X connect 5 1 3 0;\n#X connect 6 0 7 0;\n#X connect 7 0 4 0;\n\
+            #X connect 7 1 3 0;\n#X connect 8 0 5 0;\n#X connect 9 0 0 0;\n#X connect 9 1 1 0;\n\
+            #X connect 9 2 8 0;\n#X connect 9 3 6 0;\n";
+        let patch = pdparse::parse_patch(pd).unwrap();
+        let ctx = Context::create();
+        let c = build_ctx_module_from_graph_seeded(&ctx, "c", &patch, None).expect("ctx lowers");
+        assert!(c.verify().is_ok());
+        let ir = c.print_to_string().to_string();
+        assert!(ir.contains("declare void @pdlang_host_print(ptr, ptr, i32, ptr, i32)"));
+        assert_eq!(
+            ir.matches("call void @pdlang_host_print(ptr %ctx, ")
+                .count(),
+            8,
+            "{}",
+            ir
+        );
+        assert_eq!(ir.matches(", i32 0, ptr @pdlang_print_atoms").count(), 8);
+        let r = build_module_from_graph(&ctx, "r", &patch).expect("render lowers");
+        assert!(r.verify().is_ok());
+        let ir = r.print_to_string().to_string();
+        assert_eq!(
+            ir.matches("call void @pdlang_host_print(ptr null, ")
+                .count(),
+            8
+        );
+        // no print -> no import (test-osc.pd via the slice-0 builder and a control patch)
+        let osc = build_slice0_module(&ctx, "o").print_to_string().to_string();
+        assert!(!osc.contains("pdlang_host_print"));
+        let line = "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X msg 0 0 1 20;\n\
+            #X obj 0 0 line~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+            #X connect 2 0 3 0;\n";
+        let lp = pdparse::parse_patch(line).unwrap();
+        let li = build_ctx_module_from_graph_seeded(&ctx, "l", &lp, None)
+            .unwrap()
+            .print_to_string()
+            .to_string();
+        assert!(!li.contains("pdlang_host_print") && !li.contains("pdlang_print_"));
+        // dac~-less, print-less: the historical error, not a control error
+        let nodac =
+            pdparse::parse_patch(&line.replace("#X obj 0 0 dac~;\n", "#X obj 0 0 f;\n")).unwrap();
+        let e = build_module_from_graph(&ctx, "n", &nodac).unwrap_err();
+        assert_eq!(e, "patch has no dac~ node");
     }
 }

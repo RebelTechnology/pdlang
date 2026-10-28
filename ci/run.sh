@@ -31,6 +31,11 @@
 #   ci/run.sh model   # cycle 34: harness/delay_model.py --emcc + harness/control_model.py
 #                     # --emcc --schedule --mutants (3 verbatim control patches): FAIL on any
 #                     # non-zero differing count or a missing MODEL EXACT. ~67 s, so NOT in `full`.
+#   ci/run.sh ctlvec-pdlang [control_vectors.py args]
+#                     # cycle 39 (task 39.1), GATED, also the LAST leg of `full`: the pdlang print traces
+#                     # of hvcc's test_width/test_print/test_trigger/test_naked_dollar + 3 print probes
+#                     # LINE-EXACT vs golden AND hvcc HV_SIMD_NONE (native gcc; wasm wasi-sdk/wasmtime vs
+#                     # emcc hvcc); ARM link; a reversed-golden negative row must be rejected.
 #   ci/run.sh ctlvec [control_vectors.py args]
 #                     # cycle 38 (task 38.2), NON-GATING, NOT in `full`: harness/test_control_vectors.py
 #                     # (runner self-test), then harness/control_vectors.py over every test call in
@@ -114,6 +119,8 @@ quick () {
   cargo test || fail "cargo test failed"
   say "harness self-test (harness/test_sweep.py: sweep.py ARM fma check + expect=error parser + mono layout + inexact report)"
   python3 "$HARNESS/test_sweep.py" || fail "harness/test_sweep.py failed"
+  say "harness self-test (harness/test_control_vectors.py: control-vector runner + the cycle-39 --pdlang row verdict)"
+  python3 "$HARNESS/test_control_vectors.py" || fail "harness/test_control_vectors.py failed"
   echo "quick tier: PASS"
 }
 
@@ -232,7 +239,8 @@ full () {
   parity_wasm
   sweep_quick
   sweep_err_run "$BIN"
-  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused)"
+  ctlvec_pdlang_run "$BIN"
+  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; pdlang print traces line-exact)"
 }
 
 # bench tier: MEASUREMENT (cycle 5). Not a pass/fail gate.
@@ -403,6 +411,43 @@ model () {
   say "model tier: PASS (delay + control models sample-exact vs native and emcc hvcc)"
 }
 
+# ctlvec-pdlang (cycle 39, task 39.1): the pdlang leg of the control-vector oracle, GATED.
+# Only the tests pdlang supports (control_vectors.PDLANG_SUPPORTED: test_width, test_print,
+# test_trigger, test_naked_dollar) + the print probes + one NEGATIVE probe whose golden is
+# deliberately reversed. Per row: pdlang's print trace (ctx ABI + harness/pdlang_print_shim.c)
+# LINE-EXACT vs the golden AND vs hvcc HV_SIMD_NONE stdout, native (gcc) and wasm (wasi-sdk +
+# wasmtime, hvcc side built with emcc); thumbv7em hard-float link. FAILS on any mismatch, and
+# if the negative row is not rejected. A leg of `full` (~10 s).
+CTLVEC_PROBES="$HARNESS/evidence/print-cycle39/probes"
+ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py args
+  local bin="$1" t0 rc; shift
+  t0=$(date +%s)
+  cd "$ROOT" || fail "no repo root"
+  say "ctlvec-pdlang: harness/control_vectors.py --pdlang (4 hvcc control tests + print probes + 1 negative)"
+  python3 "$HARNESS/control_vectors.py" --pdlang "$bin" --jobs 4 \
+    --scratch "$KIROCREW_SCRATCH/pdlang_ctlvec_pdlang" \
+    --probe "$CTLVEC_PROBES/p1_g_floats.pd" --probe "$CTLVEC_PROBES/p2_symbols_dollar.pd" \
+    --probe "$CTLVEC_PROBES/p3_order_width_dac.pd" --probe-fail "$CTLVEC_PROBES/n1_order_reversed.pd" "$@"
+  rc=$?
+  echo "ctlvec-pdlang wall time: $(( $(date +%s) - t0 )) s"
+  [ $rc -eq 0 ] || fail "ctlvec-pdlang: a pdlang print trace differs from the golden / hvcc NONE, or the negative row was not rejected (rc=$rc)"
+  echo "ctlvec-pdlang: PASS (every row line-exact native + wasm; ARM links; the negative row rejected)"
+}
+
+ctlvec_pdlang () {
+  versions
+  cd "$SRC" || fail "no src dir"
+  say "cargo build"
+  cargo build || fail "cargo build failed"
+  BIN="$CARGO_TARGET_DIR/debug/pdlang"
+  [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
+  cd "$ROOT" || fail "no repo root"
+  say "ctlvec-pdlang: harness/test_control_vectors.py (runner self-test)"
+  python3 "$HARNESS/test_control_vectors.py" || fail "harness/test_control_vectors.py failed"
+  ctlvec_pdlang_run "$BIN" "$@"
+  say "ctlvec-pdlang tier: PASS"
+}
+
 # ctlvec tier (cycle 38, task 38.2): the tests/pd/control vector oracle, hvcc side only.
 # NON-GATING and NOT part of `full`: hvcc's own failures are findings, not CI failures.
 ctlvec () {
@@ -434,5 +479,6 @@ case "${1:-}" in
   sweep-err) shift; sweep_err "$@" ;;
   model) model ;;
   ctlvec) shift; ctlvec "$@" ;;
-  *) echo "usage: ci/run.sh {quick|full|bench|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]}" >&2; exit 2 ;;
+  ctlvec-pdlang) shift; ctlvec_pdlang "$@" ;;
+  *) echo "usage: ci/run.sh {quick|full|bench|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]}" >&2; exit 2 ;;
 esac
