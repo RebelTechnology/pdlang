@@ -21,14 +21,15 @@ byte-identical vs `b94e7ad`, 94/94 wasm emits = base + fma replacement only; ARM
 `expf` relocs, hard-float link OK.
 **22 signal objects cluster (native inf; wasm ≥ 90 dB, exp~ 170–180 dB); 7 hvcc VERBATIM `tests/pd/signal` patches pass** (test-osc, test-wrap,
 test-noise, test-lop, test-hip, test-bp, test-send_receive).
-**Next: cycle 28 (K=1, D52)** — **w1-sqrt-alloca**: (a) R23 — hoist the per-block `alloca` out of `pdlang_render`'s block loop (patch-less AND
-graph-walk render path; ctx path already clean) + a long-render regression test; (b) `sqrt~` (hvcc `libs/pd/sqrt~.pd`: `__sqrt~f` masked by
-`__and~f` with `__gt~f` of the input vs `sig~ 0`) built from the generated C; (c) deliberately re-baseline the stale `harness/evidence/pdlang_render.o`.
-K=1 because every task lives in `src/src/slice0.rs`.
+**Next: cycle 28 (K=1, D53)** — **w1-sqrt-rfilt**: `sqrt~` (hvcc `libs/pd/sqrt~.pd`: `__sqrt~f` masked by `__and~f` with `__gt~f` of the
+input vs `sig~ 0`) and the raw one-pole/zero filters `rpole~` / `rzero~` / `rzero_rev~` as user objects (two signal inlets: input + per-sample
+coefficient; `__rpole~f` / `__rzero~f` / `__rzero_rev~f` — pdlang already has internal `RPole`/`RZero` for lop~/hip~ but only with a constant
+coefficient), each from the generated C. K=1 because every task lives in `src/src/slice0.rs`. R21/R22/R23 + the stale native `.o` ref are
+PARKED in `docs/BACKLOG.md` (B1–B4) per the operator's 2026-10-28 backlog rule.
 Phase 2 stays CHARACTERIZED (D28); IR opt + LLVM-15 bump remain Phase 4 (now also carries R22, the wasm fma-helper call cost); `expr` family Phase 5 (D26).
 Open risks **R13** (MITIGATED), **R14** (CI gates only test-osc.pd parity — operator proposal pending), **R15** (target-libm transcendentals
 — now per-sample via exp~), **R19** (scratch per-`KIROCREW_SCRATCH`; mitigated by isolation), **R21** (NEW: wasi `expf` not CR; exp~ wasm 170–180 dB
-vs the native-hvcc oracle), **R22** (NEW: wasm fma helper perf), **R23** (NEW: in-loop alloca stack growth in `pdlang_render`).
+vs the native-hvcc oracle), **R22** (NEW: wasm fma helper perf), **R23** (NEW: in-loop alloca stack growth in `pdlang_render`) — R21/R22/R23 parked as BACKLOG B1–B3.
 **R20 CLOSED** (cycle 27). **OPERATOR QUESTION (D52, non-blocking):** C1 says the oracle is per-target, but the harness's wasm leg compares to
 hvcc built NATIVELY (glibc); see D52. APPROVALS queue EMPTY.
 **Last updated:** 2026-10-28 (cycle 27 judge ruling, Plan v29)
@@ -1048,19 +1049,19 @@ Ship the runtime as **bitcode**, LTO it with the patch. Gate everything on an
 
 ## Current focus (what the next cycle's tasks serve)
 
-**Phase 3 — cycle 28 (D52), K=1: R23 in-loop alloca fix + `sqrt~` + stale native ref.**
-- **R23 (G1/G2 robustness, pre-existing).** `pdlang_render` (patch-less Slice-0 AND the graph-walk render, i.e. the ORACLE path) allocates an
-  `alloca` inside the per-block loop body (`b.body`): the stack grows every block; the w2 worker measured a wasm trap at 5000 blocks
-  (`memory fault`, 64 KiB stack), identical on `b94e7ad`. The ctx ABI's `pdlang_process` has allocas only in `entry` (judge IR scan). Hoist
-  every alloca to the function entry block, prove the IR change is exactly that (diff), anchors' render `.o` change only by it, ctx bytes
-  untouched, and add a long render (>= 20,000 blocks) that runs native + wasm without fault.
-- **`sqrt~` (G1 breadth).** hvcc's `libs/pd/sqrt~.pd` = `__sqrt~f` of the input, `__and~f` with a `__gt~f(x, sig~ 0)` mask (the vanilla
-  fallback body inside the `@hv_obj __gt~f` sub-canvas is NOT necessarily what hvcc emits — read the generated C). Lower only what the generated C confirms.
-- **Stale ref.** `harness/evidence/pdlang_render.o` has not matched what master emits since before `b94e7ad` (IR == ref; layout-only `.o`
-  difference). Re-baseline it deliberately after the R23 change, from the patch-less `render-emit`, and say so.
+**Phase 3 — cycle 28 (D53), K=1: `sqrt~` + raw filters `rpole~` / `rzero~` / `rzero_rev~`.**
+- **`sqrt~` (G1 breadth).** hvcc's `libs/pd/sqrt~.pd` is NOT `q8_sqrt~`: `__sqrt~f(x)` combined by `__and~f` with a `__gt~f(x, sig~ 0)` mask
+  (so x ≤ 0 → 0, not NaN). Its `@hv_obj __gt~f` sub-canvas carries a vanilla fallback body (`min~`/`clip~`/`*~ 1e+37`/`+~ 1e-37`); what hvcc
+  actually emits must be read from the generated C, incl. the mask's bit pattern under HV_SIMD_NONE.
+- **`rpole~` / `rzero~` / `rzero_rev~` (G1 breadth, filter tier).** User-facing two-inlet objects (signal input, signal coefficient; a creation
+  arg / float into the right inlet sets a constant coefficient — verify what hvcc does). pdlang's internal `RPole` (lop~) and fused `RZero`
+  (hip~) take a constant; the user objects need a per-sample coefficient and their own state slot, render + ctx. hvcc kernels
+  `__hv_rpole_f` / `__hv_rzero_f` / `__hv_rzero_rev_f` (HvMath.h / SignalRPole / SignalRZero). Feedback recurrences: serial, no fma unless hvcc's
+  C has one.
 
-**Do NOT this cycle:** a CR `expf` for wasm (R21 — see D52), wasm fma fast path / inlining (R22, Phase 4), control-rate, delays/tables,
-`line~`, `expr` (D26), IR opt / fast-math / LLVM bump (D28), edits to `ci/run.sh`/`harness/harness.py`/`harness/*.sh`/existing shims.
+**Do NOT this cycle:** BACKLOG B1–B4 (CR expf, wasm fma fast path, the R23 alloca hoist, ref re-baselines), `cpole~`/`czero~` (complex — next),
+`biquad~`, control-rate, delays/tables, `line~`, `expr` (D26), IR opt / fast-math / LLVM bump (D28), edits to `ci/run.sh` /
+`harness/harness.py` / `harness/*.sh` / existing shims.
 
 ---
 
@@ -1600,7 +1601,7 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   proven fast path); not a parity issue.
 - **R23** *(OPEN, cycle 27 — G1/G2 robustness, pre-existing)* **`pdlang_render` has an `alloca` inside its per-block loop** (`b.body`), in the
   patch-less render AND the graph-walk render (judge IR scan: test-bp, k4_cos, patch-less); `pdlang_process` (ctx) allocates only in `entry`.
-  Stack grows 16 B/block; w2 measured a wasm trap at 5000 blocks. CI (100 blocks) unaffected. Cycle 28 w1.
+  Stack grows 16 B/block; w2 measured a wasm trap at 5000 blocks. CI (100 blocks) unaffected. Parked: BACKLOG B3 (D53).
 
 ## Decisions log (append-only; judge maintains)
 
@@ -2336,3 +2337,10 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   the dispatch session, w2 on a later tick) — ACCEPTED (cycle-25 precedent; ownership respected, each worker only its own files). **Cycle 28 K=1**
   (R23 alloca hoist + `sqrt~` + stale native `.o` ref, all `src/src/slice0.rs` / evidence): no disjoint second task worth parallelism (R21 waits
   on the operator, R22 is Phase 4, R14 is operator-pending).
+- D53 (cycle 27, judge, same wake as D52): **operator's `docs/BACKLOG.md` rule adopted; cycle 28 re-planned to `sqrt~` + `rpole~`/`rzero~`/
+  `rzero_rev~` (K=1).** The operator committed `docs/BACKLOG.md` + a `loop_dispatch.py` prompt change on `session` at 07:34Z — AFTER this wake's
+  PART 0 no-op. PART 1's `git rebase master session` replayed it onto the judge commit (`97ad0ca`); the judge then fast-forwarded master to it
+  (`git merge --ff-only session`) so the operator change lands BEFORE the cycle is authored (D32's intent; a second, ff-only integration, not
+  a commit on `session`). Per the new rule, R21 (wasi expf), R22 (wasm fma perf), R23 (render-loop alloca) and the stale native `.o` ref are
+  real but not urgent/on-focus → BACKLOG B1–B4; the first draft of cycle 28 (R23 + `sqrt~` + refs, written earlier in this wake as D52's
+  plan) is superseded: cycle 28 = Phase-3 breadth only (`sqrt~` + the three raw real filters), all in `src/src/slice0.rs` → K=1.
