@@ -557,6 +557,35 @@ enum Signal {
     /// call (one rounding, = HV_SIMD_NONE `hv_fma_f` = `fmaf`), never a
     /// fast-math / `contract` flag (C2). Memoised under the ADD's key.
     Fma(usize, Box<Signal>, BinRight, BinRight),
+    /// hvcc's SignalMath unary objects (cycle 27) — `(memo key, op, input)`.
+    /// `abs~` / `exp~` / `q8_sqrt~` are pd2hv one-object abstractions
+    /// (`libs/pd/abs~.pd:5` `pd @hv_obj __abs~f`, `exp~.pd:7` `__exp~f`,
+    /// `q8_sqrt~.pd:7` `__sqrt~f`; HLangUnop.py:42-44). HV_SIMD_NONE
+    /// (HvMath.h:273 / :298 / :314-332) -> `hv_sqrt_f` / `hv_abs_f` / `hv_exp_f`
+    /// = `sqrtf` / `fabsf` / `expf` (HvUtils.h:251-253), confirmed as
+    /// `__hv_abs_f` / `__hv_exp_f` / `__hv_sqrt_f` calls in hvcc's generated
+    /// `process()`. Lowered to `llvm.fabs.f32` / `llvm.exp.f32` (target libm
+    /// `expf`) / `llvm.sqrt.f32`, 0 fast-math (C2). Also `cos~`'s inner `abs~`.
+    Unary(usize, UnOp, Box<Signal>),
+}
+
+/// The SignalMath unary op of a `Signal::Unary` (cycle 27).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum UnOp {
+    Abs,
+    Exp,
+    Sqrt,
+}
+
+impl UnOp {
+    /// The LLVM intrinsic = hvcc's HV_SIMD_NONE libm function (see `Unary`).
+    fn intrinsic(self) -> &'static str {
+        match self {
+            UnOp::Abs => "llvm.fabs.f32",
+            UnOp::Exp => "llvm.exp.f32",
+            UnOp::Sqrt => "llvm.sqrt.f32",
+        }
+    }
 }
 
 impl Signal {
@@ -580,6 +609,7 @@ impl Signal {
             Signal::Biquad(ni, _, _) => *ni,
             Signal::VarRead(ni, _) => *ni,
             Signal::Fma(ni, _, _, _) => *ni,
+            Signal::Unary(ni, _, _) => *ni,
         }
     }
 }
@@ -1061,6 +1091,7 @@ impl FmaPlan {
             Signal::Max(ni, l, r) => Signal::Max(ni, bx(l)?, br(r)?),
             Signal::Min(ni, l, r) => Signal::Min(ni, bx(l)?, br(r)?),
             Signal::Floor(ni, s) => Signal::Floor(ni, bx(s)?),
+            Signal::Unary(ni, op, s) => Signal::Unary(ni, op, bx(s)?),
             Signal::RPole(ni, k, s) => Signal::RPole(ni, k, bx(s)?),
             Signal::RZero(ni, k, s) => Signal::RZero(ni, k, bx(s)?),
             Signal::HipGain(ni, k, s) => Signal::HipGain(ni, k, bx(s)?),
@@ -1822,6 +1853,27 @@ fn resolve_edge(
             };
             Ok(Signal::Biquad(src.index, slot, Box::new(input)))
         }
+        "abs~" | "exp~" | "q8_sqrt~" => {
+            // hvcc SignalMath unary abstractions (cycle 27, see `Signal::Unary`):
+            // `inlet~ -> pd @hv_obj __abs~f|__exp~f|__sqrt~f -> outlet~`. ONE
+            // signal inlet (0); no `@hv_arg` / `$N`, so creation args are ignored
+            // (hvcc measured: `abs~ 5` == `abs~`, evidence section 1). An edge
+            // into any other inlet is a hard error (C6). Fan-in into inlet 0 is
+            // the generic cascade (`resolve_signal`).
+            unop_inlet_check(patch, src)?;
+            let op = match src.name.as_str() {
+                "abs~" => UnOp::Abs,
+                "exp~" => UnOp::Exp,
+                _ => UnOp::Sqrt,
+            };
+            let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
+            Ok(Signal::Unary(src.index, op, Box::new(input)))
+        }
+        "cos~" => {
+            unop_inlet_check(patch, src)?;
+            let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
+            Ok(cos_expansion(src.index, input))
+        }
         "r~" | "receive~" => {
             // Signal receive (cycle 23, D47): resolved per the hvcc-derived
             // `SendRecvPlan` (read-after-write alias, 2-send sum, or a delayed
@@ -1845,7 +1897,7 @@ fn resolve_edge(
             }
         }
         other => Err(format!(
-            "node {} inlet {} is driven by `{}`, expected osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/r~ (osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/s~/r~/dac~ scope)",
+            "node {} inlet {} is driven by `{}`, expected osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/abs~/exp~/q8_sqrt~/cos~/r~ (osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/abs~/exp~/q8_sqrt~/cos~/s~/r~/dac~ scope)",
             dst_node, dst_inlet, other
         )),
     }
@@ -1996,6 +2048,73 @@ fn clip_inner_key(clip_index: usize) -> usize {
 /// index is never both a clip~ and a wrap~ — the keys cannot collide.
 fn wrap_inner_key(wrap_index: usize) -> usize {
     clip_inner_key(wrap_index)
+}
+
+/// Memo key of the `j`-th INNER node of a `cos~` composite expansion (cycle 27;
+/// the final `+~`, here an fma, keeps the cos~ node's own index). A region
+/// (`usize::MAX / 8` downward) disjoint from `fanin_add_key` (`usize::MAX / 4`
+/// downward), `hip_inner_key` and `clip_inner_key` for any realistic node
+/// index; distinct per (cos~, j) for j < 16.
+fn cos_inner_key(cos_index: usize, j: usize) -> usize {
+    usize::MAX / 8 - 16 * cos_index - j
+}
+
+/// abs~ / exp~ / q8_sqrt~ / cos~ have exactly ONE signal inlet (`inlet~`); an
+/// edge into any other inlet is a hard error (C6).
+fn unop_inlet_check(patch: &Patch, src: &pdparse::Node) -> Result<(), String> {
+    if let Some(e) = patch
+        .edges
+        .iter()
+        .find(|e| e.dst_node == src.index && e.dst_inlet != 0)
+    {
+        return Err(format!(
+            "{} (node {}) inlet {} is connected (from node {}); hvcc's {} has a single \
+             signal inlet (0)",
+            src.name, src.index, e.dst_inlet, e.src_node, src.name
+        ));
+    }
+    Ok(())
+}
+
+/// hvcc's `cos~` (pd2hv `libs/pd/cos~.pd`, cycle 27), VERIFIED against the .pd
+/// AND hvcc's generated `process()` (evidence section 1). Body (object index:
+/// class): 6 `wrap~` -> 4 `-~ 0.5` -> 5 `abs~` -> 3 `-~ 0.25` -> 0 `*~ 6.28319`
+/// = x; 9 `*~` x*x = x2; 7 x*x2 = x3; 8 x3*x2 = x5; 17 x5*x2 = x7; 20 x7*x2 = x9;
+/// 15 `*~ 0.166667` (x3); 14 `-~` x - that; 16 `*~ 0.00833333` (x5) -> 13 `+~`;
+/// 18 `*~ 0.000198413` (x7) -> 19 `-~`; 22 `*~ 2.75573e-06` (x9) -> 21 `+~` ->
+/// outlet. hvcc's `fma_replacement` (HeavyGraph.py:693-741, recursing into the
+/// abstraction's subgraph) fuses exactly the two muls whose single outlet edge
+/// lands on an `__add~f` (16 -> 13, 22 -> 21): the generated C has exactly two
+/// `__hv_fma_f`; 15 and 18 feed a `-~` RIGHT inlet (no fms), 0/7/8/9/17 fan out.
+/// The body is fixed and internal, so the fusion is independent of the outer
+/// patch and emitted directly here (the outer `FmaPlan` still governs a `*~`
+/// feeding cos~'s inlet: only a fan-in cascade add there fuses). Constants are
+/// hvcc's C `float` literals, parsed as f32 (`6.28319f`, ..) - exact in f64.
+// 6.28319 is hvcc's literal (cos~.pd:2), deliberately NOT f32::consts::TAU.
+#[allow(clippy::approx_constant)]
+fn cos_expansion(cos_index: usize, input: Signal) -> Signal {
+    let k = |j: usize| cos_inner_key(cos_index, j);
+    let b = Box::new;
+    let sig = |s: &Signal| BinRight::Signal(Box::new(s.clone()));
+    let sc = |v: f32| BinRight::Scalar(v as f64);
+    // wrap~ (wrap~.pd): x - floor(x).
+    let floor = Signal::Floor(k(0), b(input.clone()));
+    let w = Signal::Sub(k(1), b(input), sig(&floor));
+    let a = Signal::Sub(k(2), b(w), sc(0.5));
+    let ab = Signal::Unary(k(3), UnOp::Abs, b(a));
+    let c = Signal::Sub(k(4), b(ab), sc(0.25));
+    let x = Signal::Mul(k(5), b(c), sc(6.28319_f32));
+    let x2 = Signal::Mul(k(6), b(x.clone()), sig(&x));
+    let x3 = Signal::Mul(k(7), b(x.clone()), sig(&x2));
+    let x5 = Signal::Mul(k(8), b(x3.clone()), sig(&x2));
+    let x7 = Signal::Mul(k(9), b(x5.clone()), sig(&x2));
+    let x9 = Signal::Mul(k(10), b(x7.clone()), sig(&x2));
+    let t3 = Signal::Mul(k(11), b(x3), sc(0.166667_f32));
+    let s1 = Signal::Sub(k(12), b(x), sig(&t3));
+    let s2 = Signal::Fma(k(13), b(x5), sc(0.00833333_f32), sig(&s1));
+    let t7 = Signal::Mul(k(14), b(x7), sc(0.000198413_f32));
+    let s3 = Signal::Sub(k(15), b(s2), sig(&t7));
+    Signal::Fma(cos_index, b(x9), sc(2.75573e-06_f32), sig(&s3))
 }
 
 /// Resolve the right operand of a signal binop (`*~` / `+~` / `-~` / `/~` /
@@ -2385,6 +2504,14 @@ fn eval_node<'ctx>(
                 .left()
                 .unwrap()
                 .into_float_value()
+        }
+        Signal::Unary(_, op, input) => {
+            // hvcc `__hv_abs_f` / `__hv_exp_f` / `__hv_sqrt_f` HV_SIMD_NONE =
+            // fabsf / expf / sqrtf: one intrinsic call, 0 fast-math (C2).
+            let x = eval_node(
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, cache,
+            );
+            unary_f32(module, builder, f32t, op.intrinsic(), x)
         }
     };
     cache.insert(sig.node_index(), val);
@@ -3573,6 +3700,29 @@ fn fabs_f32<'ctx>(
     });
     builder
         .build_call(fabs_fn, &[v.into()], "absf")
+        .unwrap()
+        .try_as_basic_value()
+        .left()
+        .unwrap()
+        .into_float_value()
+}
+
+/// A unary f32 intrinsic call (cycle 27, `Signal::Unary`): `llvm.fabs.f32` /
+/// `llvm.exp.f32` / `llvm.sqrt.f32`, declared lazily (a module without the
+/// object declares nothing new, so existing IR is byte-identical). No flags.
+fn unary_f32<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    intrinsic: &str,
+    v: FloatValue<'ctx>,
+) -> FloatValue<'ctx> {
+    let func = module.get_function(intrinsic).unwrap_or_else(|| {
+        let ty = f32t.fn_type(&[f32t.into()], false);
+        module.add_function(intrinsic, ty, None)
+    });
+    builder
+        .build_call(func, &[v.into()], "unop")
         .unwrap()
         .try_as_basic_value()
         .left()
@@ -8331,5 +8481,282 @@ mod tests {
         let err = build_module_from_graph(&ctx, "e", &pdparse::parse_patch(&pd).unwrap())
             .expect_err("must be a hard error");
         assert!(err.contains("pass-through"), "{}", err);
+    }
+
+    // ============ cycle 27: abs~ / exp~ / q8_sqrt~ + cos~ composite ============
+
+    /// `<src> -> <obj> -> dac~` (both inlets).
+    fn unop_pd(src: &str, obj: &str) -> String {
+        format!(
+            "#N canvas 0 0 300 200 10;\n\
+             #X obj 23 21 {};\n\
+             #X obj 23 51 {};\n\
+             #X obj 23 81 dac~;\n\
+             #X connect 0 0 1 0;\n\
+             #X connect 1 0 2 0;\n\
+             #X connect 1 0 2 1;\n",
+            src, obj
+        )
+    }
+
+    /// hvcc's cos~.pd body op-for-op (generated C, evidence section 1), with
+    /// `mul_add` exactly where hvcc's `fma_replacement` fuses (x5 and x9 terms).
+    #[allow(clippy::approx_constant)]
+    fn hvcc_cos_ref(input: f32, c5: f32) -> f32 {
+        let w = input - input.floor();
+        let x = ((w - 0.5).abs() - 0.25) * 6.28319_f32;
+        let x2 = x * x;
+        let x3 = x * x2;
+        let x5 = x3 * x2;
+        let x7 = x5 * x2;
+        let x9 = x7 * x2;
+        let s1 = x - x3 * 0.166667_f32;
+        let s2 = x5.mul_add(c5, s1);
+        let s3 = s2 - x7 * 0.000198413_f32;
+        x9.mul_add(2.75573e-06_f32, s3)
+    }
+
+    /// Each new object emits its intrinsic (= hvcc's HV_SIMD_NONE libm call) and
+    /// NO fast-math flag (C2); cos~ of a constant has exactly hvcc's 2 fmas.
+    #[test]
+    fn unops_emit_intrinsic_no_fast_math() {
+        for (obj, intr) in [
+            ("abs~", "@llvm.fabs.f32("),
+            ("exp~", "@llvm.exp.f32("),
+            ("q8_sqrt~", "@llvm.sqrt.f32("),
+            ("cos~", "@llvm.floor.f32("),
+        ] {
+            let ctx = Context::create();
+            let ir = build_from_text(&ctx, "u", &unop_pd("sig~ 0.3", obj))
+                .print_to_string()
+                .to_string();
+            assert!(
+                ir.lines()
+                    .any(|l| l.contains("= call float") && l.contains(intr)),
+                "{} must call {}:\n{}",
+                obj,
+                intr,
+                ir
+            );
+            for flag in [
+                " fast ",
+                " reassoc ",
+                " nnan ",
+                " ninf ",
+                " nsz ",
+                " arcp ",
+                " contract ",
+                " afn ",
+            ] {
+                assert!(
+                    !ir.contains(flag),
+                    "{}: fast-math flag `{}`:\n{}",
+                    obj,
+                    flag,
+                    ir
+                );
+            }
+            let fmas = ir.matches("call float @llvm.fma.f32(").count();
+            let want = if obj == "cos~" { 2 } else { 0 };
+            assert_eq!(fmas, want, "{}: fma count (hvcc __hv_fma_f)\n{}", obj, ir);
+            if obj == "cos~" {
+                assert_eq!(
+                    ir.matches("call float @llvm.fabs.f32(").count(),
+                    1,
+                    "{}",
+                    ir
+                );
+            }
+        }
+    }
+
+    /// JIT values bit-exact vs Rust's `f32::abs` / `f32::sqrt` / libm `expf`
+    /// (`f32::exp`) on edge inputs, incl. -0.0, a denormal, overflow/underflow,
+    /// and sqrt of a negative -> the same NaN bits hvcc's `sqrtf` gives.
+    #[test]
+    fn unops_jit_bit_exact_on_edges() {
+        let ks: [f32; 14] = [
+            0.0, -0.0, 1.0e-40, -1.0e-40, 0.5, -0.5, 1.0, -2.0, 3.75, -7.25, 88.0, 89.0, -104.0,
+            1.0e30,
+        ];
+        for k in ks {
+            for (obj, want) in [
+                ("abs~", k.abs()),
+                ("exp~", std::hint::black_box(k).exp()),
+                ("q8_sqrt~", std::hint::black_box(k).sqrt()),
+            ] {
+                let ctx = Context::create();
+                let m = build_from_text(&ctx, "e", &unop_pd(&format!("sig~ {:e}", k), obj));
+                let out = jit_render(&m, 4);
+                // the parsed constant must be k itself (else the test is vacuous)
+                let ctx2 = Context::create();
+                let id = jit_render(
+                    &build_from_text(&ctx2, "i", &unop_pd(&format!("sig~ {:e}", k), "*~ 1")),
+                    1,
+                );
+                assert_eq!(id[0].to_bits(), k.to_bits(), "sig~ {:e} round-trip", k);
+                for v in &out {
+                    assert_eq!(
+                        v.to_bits(),
+                        want.to_bits(),
+                        "{} of {:e}: {} vs {}",
+                        obj,
+                        k,
+                        v,
+                        want
+                    );
+                }
+            }
+        }
+        // the named NaN case
+        let ctx = Context::create();
+        let v = jit_render(
+            &build_from_text(&ctx, "n", &unop_pd("sig~ -2", "q8_sqrt~")),
+            1,
+        )[0];
+        assert!(v.is_nan());
+    }
+
+    /// cos~ JIT == the op-for-op hvcc reference on a phasor~ ramp AND on
+    /// out-of-[0,1) constants (wrap~ inside), bit-exact; perturbing the x5
+    /// constant by 1 ulp in the reference is detected (the test discriminates).
+    #[test]
+    fn cos_jit_matches_hvcc_body() {
+        let (bs, nblk) = (64, 8);
+        let ctx = Context::create();
+        let ramp = jit_render_blocks(
+            &build_from_text(&ctx, "p", &unop_pd("phasor~ 441", "*~ 1")),
+            bs,
+            nblk,
+        );
+        let ctx = Context::create();
+        let cos = jit_render_blocks(
+            &build_from_text(&ctx, "c", &unop_pd("phasor~ 441", "cos~")),
+            bs,
+            nblk,
+        );
+        assert_eq!(ramp.len(), cos.len());
+        let c5 = 0.00833333_f32;
+        let c5_bad = f32::from_bits(c5.to_bits() + 1);
+        let mut differs = 0;
+        for (i, (&p, &c)) in ramp.iter().zip(cos.iter()).enumerate() {
+            assert_eq!(
+                c.to_bits(),
+                hvcc_cos_ref(p, c5).to_bits(),
+                "sample {} in {}",
+                i,
+                p
+            );
+            if hvcc_cos_ref(p, c5_bad).to_bits() != c.to_bits() {
+                differs += 1;
+            }
+        }
+        assert!(
+            differs > 0,
+            "1-ulp perturbed reference must differ somewhere"
+        );
+        for k in [
+            -3.3_f32, -0.25, 0.0, 0.125, 0.5, 0.75, 1.9, 1234.567, -1.0e6,
+        ] {
+            let ctx = Context::create();
+            let v = jit_render(
+                &build_from_text(&ctx, "k", &unop_pd(&format!("sig~ {:e}", k), "cos~")),
+                2,
+            );
+            assert_eq!(
+                v[0].to_bits(),
+                hvcc_cos_ref(k, c5).to_bits(),
+                "cos~ of {}",
+                k
+            );
+            if k.abs() < 10.0 {
+                // sanity only (f32 2*pi*k is meaningless for huge |k|)
+                assert!(
+                    (v[0] - (2.0 * std::f32::consts::PI * k).cos()).abs() < 1.0e-3,
+                    "{}",
+                    k
+                );
+            }
+        }
+    }
+
+    /// Fan-in into the new inlets (cycle 25 cascade) works: abs~ of two sig~
+    /// sums |a + b|; a `*~` in a cos~ inlet fan-in fuses into the cascade add
+    /// exactly as hvcc does (generated C: 2 + 1 `__hv_fma_f`).
+    #[test]
+    fn unops_fanin() {
+        let pd = "#N canvas 0 0 300 200 10;\n\
+                  #X obj 23 21 sig~ 0.3;\n\
+                  #X obj 90 21 sig~ -1.1;\n\
+                  #X obj 23 51 abs~;\n\
+                  #X obj 23 81 dac~;\n\
+                  #X connect 0 0 2 0;\n\
+                  #X connect 1 0 2 0;\n\
+                  #X connect 2 0 3 0;\n\
+                  #X connect 2 0 3 1;\n";
+        let ctx = Context::create();
+        let v = jit_render(&build_from_text(&ctx, "f", pd), 2)[0];
+        assert_eq!(v.to_bits(), (0.3_f32 + -1.1_f32).abs().to_bits());
+        let pd = "#N canvas 0 0 300 200 10;\n\
+                  #X obj 23 21 sig~ 0.3;\n\
+                  #X obj 90 21 sig~ 0.7;\n\
+                  #X obj 90 41 *~ 0.3;\n\
+                  #X obj 23 51 cos~;\n\
+                  #X obj 23 81 dac~;\n\
+                  #X connect 0 0 3 0;\n\
+                  #X connect 1 0 2 0;\n\
+                  #X connect 2 0 3 0;\n\
+                  #X connect 3 0 4 0;\n\
+                  #X connect 3 0 4 1;\n";
+        let ctx = Context::create();
+        let m = build_from_text(&ctx, "g", pd);
+        let ir = m.print_to_string().to_string();
+        assert_eq!(ir.matches("call float @llvm.fma.f32(").count(), 3, "{}", ir);
+        let v = jit_render(&m, 2)[0];
+        let input = 0.7_f32.mul_add(0.3, 0.3);
+        assert_eq!(v.to_bits(), hvcc_cos_ref(input, 0.00833333).to_bits());
+    }
+
+    /// Unverified shapes are hard errors (C6): an edge into a non-existent
+    /// inlet, and no input at all. Creation args are ignored (hvcc parity,
+    /// measured: `abs~ 5` / `cos~ 3` render identically to the bare object).
+    #[test]
+    fn unops_hard_errors_and_args_ignored() {
+        for obj in ["abs~", "exp~", "q8_sqrt~", "cos~"] {
+            let pd = format!(
+                "#N canvas 0 0 300 200 10;\n\
+                 #X obj 23 21 osc~ 440;\n\
+                 #X obj 23 51 {};\n\
+                 #X obj 23 81 dac~;\n\
+                 #X obj 120 21 sig~ 0.1;\n\
+                 #X connect 0 0 1 0;\n\
+                 #X connect 3 0 1 1;\n\
+                 #X connect 1 0 2 0;\n\
+                 #X connect 1 0 2 1;\n",
+                obj
+            );
+            let ctx = Context::create();
+            let err = build_module_from_graph(&ctx, "m", &pdparse::parse_patch(&pd).unwrap())
+                .expect_err("edge into inlet 1 must be a hard error");
+            assert!(err.contains(obj) && err.contains("inlet 1"), "{}", err);
+            let none = format!(
+                "#N canvas 0 0 300 200 10;\n\
+                 #X obj 23 51 {};\n\
+                 #X obj 23 81 dac~;\n\
+                 #X connect 0 0 1 0;\n\
+                 #X connect 0 0 1 1;\n",
+                obj
+            );
+            assert!(
+                build_module_from_graph(&ctx, "m", &pdparse::parse_patch(&none).unwrap()).is_err()
+            );
+            let plain = build_from_text(&ctx, "a", &unop_pd("sig~ 0.3", obj))
+                .print_to_string()
+                .to_string();
+            let with = build_from_text(&ctx, "a", &unop_pd("sig~ 0.3", &format!("{} 5", obj)))
+                .print_to_string()
+                .to_string();
+            assert_eq!(plain, with, "{} 5 must lower like {}", obj, obj);
+        }
     }
 }
