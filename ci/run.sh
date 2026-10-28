@@ -104,7 +104,7 @@ quick () {
   cargo clippy --all-targets -- -D warnings || fail "clippy reported warnings"
   say "cargo test"
   cargo test || fail "cargo test failed"
-  say "harness self-test (harness/test_sweep.py: sweep.py ARM fma check + expect=error parser + mono layout)"
+  say "harness self-test (harness/test_sweep.py: sweep.py ARM fma check + expect=error parser + mono layout + inexact report)"
   python3 "$HARNESS/test_sweep.py" || fail "harness/test_sweep.py failed"
   echo "quick tier: PASS"
 }
