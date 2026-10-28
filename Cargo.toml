@@ -14,6 +14,7 @@ name = "pdlang"
 path = "src/lib.rs"
 
 [dependencies]
-# inkwell feature flag MUST match the installed LLVM major (llvm-config --version => 11.1.0).
-# See docs/TOOLCHAIN.md. Change this flag only alongside the installed LLVM.
-inkwell = { version = "0.4", features = ["llvm11-0"] }
+# inkwell feature flag MUST match the container's LLVM major (ci/Dockerfile: LLVM 23.1.4,
+# `llvm-config --version` => 23.1.4, LLVM_SYS_231_PREFIX=/opt/llvm). See docs/TOOLCHAIN.md.
+# Change this flag only alongside the container's LLVM. Exact version pin (=) on purpose.
+inkwell = { version = "=0.11.0", features = ["llvm23-1"] }

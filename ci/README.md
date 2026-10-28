@@ -1,65 +1,70 @@
-# pdlang CI — two-tier verification gate (Task B2 / Plan D10)
+# pdlang CI — containerised verification gate (Task B2 / Plan D10; cycle 29 B6 / D55)
 
-One self-contained entry point: `ci/run.sh`. It sets its **own** environment
-(cargo/LLVM, the wasm toolchain paths, and `PDLANG_WASM`), so a fresh shell with
-nothing exported reproduces either tier with a single command. This is the fix
-for Plan **R8** (the cycle-3 `wasm_candidate.sh` needed a manual
-`export PDLANG_WASM` and silently failed from a clean shell).
+One entry point: **`ci/run.sh`**. Since cycle 29 the gate runs **inside the pinned
+build container** (`ci/Dockerfile`, driven by `ci/container.sh`). On the host,
+`ci/run.sh` re-execs itself through `ci/container.sh run`, which builds the image
+on first use; inside the image (`PDLANG_CONTAINER=1`) it runs the selected tier.
+So the command you type is unchanged, and the host needs only **docker + bash**.
+
+```bash
+ci/run.sh quick     # tool versions + cargo fmt --check + clippy -D warnings + cargo test
+ci/run.sh full      # quick + emit/link (native, wasm, ARM) + committed-ref cmps + parity
+ci/run.sh bench     # native cycles/sample measurement (a NUMBER, not a gate)
+```
+
+Reproducibility from a fresh shell (nothing exported; R8):
+
+```bash
+env -i HOME="$HOME" PATH=/usr/bin:/bin KIROCREW_SCRATCH="$KIROCREW_SCRATCH/ci" \
+  bash ci/run.sh full
+```
+
+## The container
+
+| File | Role |
+|---|---|
+| `ci/Dockerfile` | Ubuntu 24.04 base **pinned by digest**; LLVM 23.1.4, Rust 1.99.1 (rustfmt + clippy), wasi-sdk 34.0, wasmtime 50.0.0, ARM GNU (xPack) 15.2.1-1.1 — each a release tarball verified with `sha256sum -c`; gcc/g++ 13.3, Python 3.12 + an hvcc venv with exact-version apt pins and `pip --require-hashes`. No `curl \| sh`. |
+| `ci/container.sh` | `build` (tag `pdlang-ci:c29`, prints the image ID), `run <cmd>…`, `shell`, `image-id`. |
+
+`ci/container.sh run` bind-mounts, each at the **same absolute path** as on the
+host (so every path the harness already uses resolves unchanged): the repo /
+worktree root (rw), the hvcc oracle checkout `$PDLANG_HVCC_SRC` (ro; default
+`../owl-hvcc-migration/upstream/hvcc`), and `$KIROCREW_SCRATCH` (rw; cargo home,
+target dir, builds). It runs as the **host uid:gid** with `HOME` inside scratch,
+so nothing in the tree becomes root-owned. Env passed through: `KIROCREW_SCRATCH`,
+`CARGO_TARGET_DIR`, `BENCH_WARMUP`, `BENCH_REPS`, `PDLANG_CTX_PARTITION`.
+
+hvcc is **not** baked into the image: the venv carries only hvcc's pinned Python
+deps and a `.pth` pointing at the bind-mounted checkout, so the oracle source is
+the host's, unchanged. `harness/harness.py` picks the interpreter from
+`PDLANG_HVCC_PY` (the image sets `/opt/hvcc-venv/bin/python`); its public
+functions are unchanged.
+
+Note: the central `.git` is not mounted, so `git` does not work inside the
+container from a linked worktree — take commit SHAs on the host.
+
+Image ID, pins and checksums: `docs/TOOLCHAIN.md`.
 
 ## Tiers
 
-| Tier | Command | What it runs | When |
-|---|---|---|---|
-| **quick** | `ci/run.sh quick` | `cargo fmt --check` (if available) + `cargo clippy -D warnings` (if available) + `cargo test` | the engineer runs this during work, on every change |
-| **full** | `ci/run.sh full` | **quick**, then per-target SNR-cluster parity vs the hvcc baseline for every slice target online today — **native** and **wasm32** (`test-osc.pd`, equal-length asserted first, `snr_cluster ≥ 90 dB`) | the **judge** runs this before ACCEPT; must not accept a red full |
-| **bench** | `ci/run.sh bench` | native **cycles/sample measurement** — pdlang's `pdlang_render` vs the hvcc Heavy renderer on `test-osc.pd`, steady-loop only (warmup discarded, N timed reps), median+min+spread, equal-geometry asserted. Prints a table + ratio. **A NUMBER, not a pass/fail** — exits non-zero only on a harness error | run to take/refresh the perf baseline (cycle 5+); see `docs/BENCH.md` |
+| Tier | What it runs | Gate? |
+|---|---|---|
+| **quick** | prints every tool version, then `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` (fmt/clippy are real gates now — the container has them; the host-era `[skip]` lines are gone) | yes |
+| **full** | quick, then: `cargo build`; emit + link the native candidate (gcc 13.3), the wasm candidate (wasi-sdk 34, `wasm32-wasip1`), and the ARM object with a hard-float link (`-mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 --specs=nosys.specs`, 0 `.f64` asserted; no run, D16); `cmp` vs the committed refs `harness/evidence/pdlang_render*`; `harness.py --n 4 --candidate` SNR-cluster parity on `test-osc.pd` for native and wasm (wasmtime 50), ≥ 90 dB | yes — the judge must not accept a red `full` |
+| **bench** | `harness/bench.sh`: pdlang vs hvcc native cycles/sample on `test-osc.pd`, steady loop only, median/min/spread, equal geometry asserted (see `docs/BENCH.md`) | no — exit ≠ 0 only on a harness error |
 
-Add the **thumb** target to `full` once the ARM run path lands (Task 4.1 — today
-the ARM render is blocked on a missing `qemu-system-arm`; see `docs/TOOLCHAIN.md`).
+### Committed-ref cmps (re-baselined cycle 29 on LLVM 23.1.4)
 
-## Self-contained (the R8 fix)
+Gated (hard `cmp`, deterministic): `pdlang_render.ll`, `pdlang_render_wasm.ll`,
+`pdlang_render_wasm.o`, `pdlang_render_arm.ll`, `pdlang_render_arm.o`.
 
-`full` builds `render.wasm` itself and exports `PDLANG_WASM` before invoking the
-harness, so you do **not** export anything by hand. Verify:
-
-```bash
-env -i HOME="$HOME" KIROCREW_SCRATCH="$KIROCREW_SCRATCH" PATH="/usr/bin:/bin" \
-  bash ci/run.sh full      # PDLANG_WASM unset in the caller -> still PASS
-```
-
-## fmt / clippy on this host
-
-`rustfmt` and `clippy` are **not installed** here: `rustup` was removed, and the
-`~/.cargo/bin/{rustfmt,clippy-driver,cargo-fmt,cargo-clippy}` entries are dangling
-symlinks to the missing `rustup`, so `rustup component add` cannot run. `quick`
-therefore **skips** fmt/clippy with a printed `[skip] ... recorded, not silently
-dropped` line and still runs `cargo test` as the hard gate. When a `rustup` (or
-standalone rustfmt/clippy for this toolchain) is reinstalled, the tier picks them
-up automatically — no script change needed.
+Reported, not gated:
+- `pdlang_render.o` — emitted for the **host CPU** (`get_host_cpu_name/features`),
+  so its bytes depend on the machine (BACKLOG B4).
+- `pdlang_render.wasm` — the **linked** module embeds the output file name in its
+  name section and carries the wasi-sdk sysroot's libc debug sections.
 
 ## Loop convention
 
-- Engineer: run `quick` while working; commit at cycle exit as
-  `martin@rebeltech.org`.
-- Judge: run `full` before ACCEPT; a red `full` blocks acceptance (D10).
-
-## bench tier (cycle 5+) — MEASUREMENT, not a gate
-
-`ci/run.sh bench` is **self-contained** (sets its own env like `full`, via
-`harness/bench.sh`) and measures native **cycles/sample** for `test-osc.pd` on
-both engines: pdlang's `pdlang_render` LLVM-IR hot loop vs the hvcc Heavy
-renderer (the same one the parity oracle links). It times the **steady render
-loop only** (warmup discarded, N≥10 timed reps), reports **median + min +
-spread** in ns/sample and reference-TSC cycles/sample, **asserts equal 96000-
-sample geometry before timing** (Plan R5), and prints the pdlang/hvcc ratio.
-
-It is a **number, not a pass/fail** (C6): exit 0 on a clean run, non-zero **only**
-on a harness error (build/link/geometry/hvcc failure). It makes **no
-"faster/slower" claim** — that is a cycle-6+ conclusion (G4). Full method, clock
-justification, reproduce command, baseline numbers, and the (non-binding,
-parity-gated) cycle-6 optimization levers live in [`docs/BENCH.md`](../docs/BENCH.md).
-Override run length with `BENCH_WARMUP` / `BENCH_REPS` (defaults 50 / 200).
-
-```bash
-ci/run.sh bench      # fresh shell, nothing exported -> builds both, measures, prints a table
-```
+- Engineer: `ci/run.sh quick` while working; commit as `martin@rebeltech.org`.
+- Judge: `ci/run.sh full` (fresh `env -i` shell, own scratch) before ACCEPT.

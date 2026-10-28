@@ -98,14 +98,14 @@ pub fn get_or_build_cr_fmaf<'ctx>(module: &Module<'ctx>) -> FunctionValue<'ctx> 
     let inexact = b
         .build_float_compare(FloatPredicate::ONE, err, f64t.const_zero(), "inexact")
         .unwrap();
-    let sbits = b.build_bitcast(s, i64t, "sbits").unwrap().into_int_value();
+    let sbits = b.build_bit_cast(s, i64t, "sbits").unwrap().into_int_value();
     let lsb = b.build_and(sbits, i64t.const_int(1, false), "lsb").unwrap();
     let even = b
         .build_int_compare(IntPredicate::EQ, lsb, i64t.const_zero(), "even")
         .unwrap();
     let adjust = b.build_and(inexact, even, "adjust").unwrap();
     let ebits = b
-        .build_bitcast(err, i64t, "ebits")
+        .build_bit_cast(err, i64t, "ebits")
         .unwrap()
         .into_int_value();
     let sx = b.build_xor(sbits, ebits, "signx").unwrap();
@@ -128,7 +128,7 @@ pub fn get_or_build_cr_fmaf<'ctx>(module: &Module<'ctx>) -> FunctionValue<'ctx> 
         .unwrap()
         .into_int_value();
     let so = b
-        .build_bitcast(obits, f64t, "s_odd")
+        .build_bit_cast(obits, f64t, "s_odd")
         .unwrap()
         .into_float_value();
     // 4. one rounding to f32
@@ -177,14 +177,14 @@ mod tests {
             .build_call(
                 intr,
                 &[
-                    r.try_as_basic_value().left().unwrap().into(),
+                    r.try_as_basic_value().basic().unwrap().into(),
                     f32t.const_float(1.0).into(),
                     f32t.const_float(0.0).into(),
                 ],
                 "r2",
             )
             .unwrap();
-        b.build_return(Some(&r2.try_as_basic_value().left().unwrap()))
+        b.build_return(Some(&r2.try_as_basic_value().basic().unwrap()))
             .unwrap();
         m
     }
@@ -257,7 +257,7 @@ mod tests {
         let r = b
             .build_call(m.get_function(CR_FMAF).unwrap(), &a, "r")
             .unwrap();
-        b.build_return(Some(&r.try_as_basic_value().left().unwrap()))
+        b.build_return(Some(&r.try_as_basic_value().basic().unwrap()))
             .unwrap();
         assert!(m.verify().is_ok());
         let ee = m

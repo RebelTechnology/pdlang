@@ -27,7 +27,7 @@
 use inkwell::builder::Builder;
 use inkwell::context::Context;
 use inkwell::module::{Linkage, Module};
-use inkwell::types::{BasicType, BasicTypeEnum};
+use inkwell::types::BasicTypeEnum;
 use inkwell::values::{FloatValue, FunctionValue, IntValue, PointerValue};
 use inkwell::AddressSpace;
 use inkwell::IntPredicate;
@@ -195,7 +195,7 @@ pub fn build_module_from_patch<'ctx>(
     let f64t = ctx.f64_type();
     let i32t = ctx.i32_type();
     let i64t = ctx.i64_type();
-    let f32ptr = f32t.ptr_type(AddressSpace::default());
+    let f32ptr = ctx.ptr_type(AddressSpace::default());
     let voidt = ctx.void_type();
 
     // llvm.fma.f32 intrinsic declaration — true fused multiply-add, matching
@@ -251,7 +251,7 @@ pub fn build_module_from_patch<'ctx>(
 
     builder.position_at_end(bcheck);
     let b_cur = builder
-        .build_load(b_slot, "b.cur")
+        .build_load(i64t, b_slot, "b.cur")
         .unwrap()
         .into_int_value();
     let b_lt = builder
@@ -273,7 +273,7 @@ pub fn build_module_from_patch<'ctx>(
 
     builder.position_at_end(icheck);
     let i_cur = builder
-        .build_load(i_slot, "i.cur")
+        .build_load(i64t, i_slot, "i.cur")
         .unwrap()
         .into_int_value();
     let i_lt = builder
@@ -2111,7 +2111,7 @@ fn bp_coeffs_ir<'ctx>(
         .build_call(cos_fn, &[omega.into()], &n("cos"))
         .unwrap()
         .try_as_basic_value()
-        .left()
+        .basic()
         .unwrap()
         .into_float_value();
     let c2 = builder.build_float_mul(c, two, &n("c2")).unwrap();
@@ -2505,7 +2505,7 @@ fn eval_node<'ctx>(
                 None => x,
             };
             let ym = builder
-                .build_load(l.ym_ptr, &format!("{}_ym", p))
+                .build_load(f32t, l.ym_ptr, &format!("{}_ym", p))
                 .unwrap()
                 .into_float_value();
             let fb = builder
@@ -2526,7 +2526,10 @@ fn eval_node<'ctx>(
             let x1 = lops[*slot]
                 .x1_ptr
                 .expect("RZero slot must be a hip~ slot with a delay cell");
-            let d = builder.build_load(x1, "hip_d1").unwrap().into_float_value();
+            let d = builder
+                .build_load(f32t, x1, "hip_d1")
+                .unwrap()
+                .into_float_value();
             builder.build_store(x1, x).unwrap();
             builder.build_float_sub(x, d, "hip_z").unwrap()
         }
@@ -2548,7 +2551,10 @@ fn eval_node<'ctx>(
             // writes the multiplied state back. ONE load + ONE store per sample
             // (memoised by node index). No fast-math, no fma (C2).
             let x = noises[*slot];
-            let s = builder.build_load(x, "noise_s").unwrap().into_int_value();
+            let s = builder
+                .build_load(i32t, x, "noise_s")
+                .unwrap()
+                .into_int_value();
             let s2 = builder
                 .build_int_mul(s, i32t.const_int(HV_NOISE_LCG_MUL, false), "noise_s2")
                 .unwrap();
@@ -2576,7 +2582,7 @@ fn eval_node<'ctx>(
                 .as_ref()
                 .expect("Biquad slot must be a bp~ slot with biquad state");
             let ld = |p: PointerValue<'ctx>, n: &str| {
-                builder.build_load(p, n).unwrap().into_float_value()
+                builder.build_load(f32t, p, n).unwrap().into_float_value()
             };
             let xm1 = ld(q.xm1, "bq_xm1");
             let xm2 = ld(q.xm2, "bq_xm2");
@@ -2628,7 +2634,7 @@ fn eval_node<'ctx>(
                 .build_call(fma_fn, &[la.into(), lb.into(), lc.into()], "fma")
                 .unwrap()
                 .try_as_basic_value()
-                .left()
+                .basic()
                 .unwrap()
                 .into_float_value()
         }
@@ -2683,7 +2689,7 @@ fn eval_node<'ctx>(
             };
             let ym_ptr = lops[*slot].ym_ptr;
             let ym = builder
-                .build_load(ym_ptr, "rpole_ym")
+                .build_load(f32t, ym_ptr, "rpole_ym")
                 .unwrap()
                 .into_float_value();
             let fb = builder.build_float_mul(b, ym, "rpole_fb").unwrap();
@@ -2706,7 +2712,7 @@ fn eval_node<'ctx>(
             });
             let x1 = lops[*slot].ym_ptr;
             let d = builder
-                .build_load(x1, "rzero_d")
+                .build_load(f32t, x1, "rzero_d")
                 .unwrap()
                 .into_float_value();
             builder.build_store(x1, x).unwrap();
@@ -2929,8 +2935,8 @@ fn build_graph_module<'ctx>(
     let f64t = ctx.f64_type();
     let i32t = ctx.i32_type();
     let i64t = ctx.i64_type();
-    let f32ptr = f32t.ptr_type(AddressSpace::default());
-    let i8ptr = ctx.i8_type().ptr_type(AddressSpace::default());
+    let f32ptr = ctx.ptr_type(AddressSpace::default());
+    let i8ptr = ctx.ptr_type(AddressSpace::default());
     let voidt = ctx.void_type();
 
     // llvm.fma.f32 — the same true FMA the osc~ kernel uses (SLICE0-OSC-NOTES §2).
@@ -3318,7 +3324,7 @@ fn build_graph_module<'ctx>(
 
     builder.position_at_end(bcheck);
     let b_cur = builder
-        .build_load(b_slot, "b.cur")
+        .build_load(i64t, b_slot, "b.cur")
         .unwrap()
         .into_int_value();
     let b_lt = builder
@@ -3416,7 +3422,7 @@ impl<'ctx> StateAlloc<'ctx> {
             None => builder.build_alloca(ty, name).unwrap(),
             Some(c) => {
                 let idx = self.slots.borrow().len();
-                let p = ctx_slot_ptr(builder, c, idx, ty, name);
+                let p = ctx_slot_ptr(builder, c, idx, name);
                 self.slots.borrow_mut().push((ty, name.to_string(), p));
                 p
             }
@@ -3439,21 +3445,20 @@ impl<'ctx> StateAlloc<'ctx> {
     }
 }
 
-/// `(ty*) ((i8*) ctx + idx * 4)` — slot `idx` of the ctx, typed.
+/// `ctx + idx * 4` (an i8 GEP) — slot `idx` of the ctx. Pointers are opaque
+/// (LLVM >= 15), so the slot's element type lives on each load/store, not here.
 fn ctx_slot_ptr<'ctx>(
     builder: &Builder<'ctx>,
     ctxp: PointerValue<'ctx>,
     idx: usize,
-    ty: BasicTypeEnum<'ctx>,
     name: &str,
 ) -> PointerValue<'ctx> {
-    let i32t = ctxp.get_type().get_context().i32_type();
-    let off = i32t.const_int(idx as u64 * CTX_SLOT_BYTES, false);
+    let llctx = ctxp.get_type().get_context();
+    let off = llctx
+        .i32_type()
+        .const_int(idx as u64 * CTX_SLOT_BYTES, false);
     // SAFETY: `off` is within the host-allocated ctx (pdlang_ctx_size covers it).
-    let raw = unsafe { builder.build_in_bounds_gep(ctxp, &[off], &format!("{}.p", name)) }.unwrap();
-    builder
-        .build_pointer_cast(raw, ty.ptr_type(AddressSpace::default()), name)
-        .unwrap()
+    unsafe { builder.build_in_bounds_gep(llctx.i8_type(), ctxp, &[off], name) }.unwrap()
 }
 
 /// The graph-level inputs of the per-sample body (shared render/ctx).
@@ -3500,7 +3505,7 @@ fn emit_block_loop<'ctx>(
 
     builder.position_at_end(icheck);
     let i_cur = builder
-        .build_load(i_slot, "i.cur")
+        .build_load(i64t, i_slot, "i.cur")
         .unwrap()
         .into_int_value();
     let i_lt = builder
@@ -3522,7 +3527,7 @@ fn emit_block_loop<'ctx>(
             .enumerate()
             .map(|(i, p)| {
                 builder
-                    .build_load(*p, &format!("srvar{}_rd", i))
+                    .build_load(f32t, *p, &format!("srvar{}_rd", i))
                     .unwrap()
                     .into_float_value()
             })
@@ -3602,8 +3607,8 @@ fn emit_ctx_process<'ctx>(
     let f32t = ctx.f32_type();
     let i32t = ctx.i32_type();
     let i64t = ctx.i64_type();
-    let f32ptr = f32t.ptr_type(AddressSpace::default());
-    let i8ptr = ctx.i8_type().ptr_type(AddressSpace::default());
+    let f32ptr = ctx.ptr_type(AddressSpace::default());
+    let i8ptr = ctx.ptr_type(AddressSpace::default());
     let voidt = ctx.void_type();
 
     // 1. k-rate constants -> ctx slots (in pdlang_init).
@@ -3662,12 +3667,12 @@ fn emit_ctx_process<'ctx>(
         .borrow()
         .iter()
         .enumerate()
-        .map(|(i, (ty, name, _))| ctx_slot_ptr(builder, pctx, i, *ty, name))
+        .map(|(i, (_, name, _))| ctx_slot_ptr(builder, pctx, i, name))
         .collect();
     let remap = |p: PointerValue<'ctx>| pp[st.index_of(p)];
     let load_f = |slot: usize, name: &str| -> FloatValue<'ctx> {
         builder
-            .build_load(pp[slot], name)
+            .build_load(f32t, pp[slot], name)
             .unwrap()
             .into_float_value()
     };
@@ -3678,7 +3683,7 @@ fn emit_ctx_process<'ctx>(
             node_index: o.node_index,
             phase_ptr: remap(o.phase_ptr),
             inc: builder
-                .build_load(pp[inc_slots[i]], &format!("osc{}_inc.v", i))
+                .build_load(i32t, pp[inc_slots[i]], &format!("osc{}_inc.v", i))
                 .unwrap()
                 .into_int_value(),
         })
@@ -3790,7 +3795,7 @@ fn osc_sample<'ctx>(
 ) -> FloatValue<'ctx> {
     // phasor: p = bitcast<f32>((phase>>9)|0x3F800000) - 1.0
     let phase = builder
-        .build_load(phase_ptr, "phase")
+        .build_load(i32t, phase_ptr, "phase")
         .unwrap()
         .into_int_value();
     let shifted = builder
@@ -3800,7 +3805,7 @@ fn osc_sample<'ctx>(
         .build_or(shifted, i32t.const_int(0x3F80_0000, false), "phase_or")
         .unwrap();
     let as_f32 = builder
-        .build_bitcast(ored, f32t, "phase_f")
+        .build_bit_cast(ored, f32t, "phase_f")
         .unwrap()
         .into_float_value();
     let p = builder
@@ -3833,14 +3838,14 @@ fn osc_sample<'ctx>(
         .build_call(fma_fn, &[x3.into(), c3.into(), x.into()], "s1")
         .unwrap()
         .try_as_basic_value()
-        .left()
+        .basic()
         .unwrap()
         .into_float_value();
     let s2 = builder
         .build_call(fma_fn, &[x5.into(), c5.into(), s1.into()], "s2")
         .unwrap()
         .try_as_basic_value()
-        .left()
+        .basic()
         .unwrap()
         .into_float_value();
     s2
@@ -3862,7 +3867,7 @@ fn phasor_sample<'ctx>(
     inc: IntValue<'ctx>,
 ) -> FloatValue<'ctx> {
     let phase = builder
-        .build_load(phase_ptr, "ph_phase")
+        .build_load(i32t, phase_ptr, "ph_phase")
         .unwrap()
         .into_int_value();
     let shifted = builder
@@ -3872,7 +3877,7 @@ fn phasor_sample<'ctx>(
         .build_or(shifted, i32t.const_int(0x3F80_0000, false), "ph_or")
         .unwrap();
     let as_f32 = builder
-        .build_bitcast(ored, f32t, "ph_f")
+        .build_bit_cast(ored, f32t, "ph_f")
         .unwrap()
         .into_float_value();
     let out = builder
@@ -3905,7 +3910,7 @@ fn build_fp_binop_intrinsic<'ctx>(
         .build_call(func, &[a.into(), b.into()], name)
         .unwrap()
         .try_as_basic_value()
-        .left()
+        .basic()
         .unwrap()
         .into_float_value()
 }
@@ -3927,7 +3932,7 @@ fn floor_f32<'ctx>(
         .build_call(floor_fn, &[v.into()], "floor")
         .unwrap()
         .try_as_basic_value()
-        .left()
+        .basic()
         .unwrap()
         .into_float_value()
 }
@@ -3947,7 +3952,7 @@ fn fabs_f32<'ctx>(
         .build_call(fabs_fn, &[v.into()], "absf")
         .unwrap()
         .try_as_basic_value()
-        .left()
+        .basic()
         .unwrap()
         .into_float_value()
 }
@@ -3970,7 +3975,7 @@ fn unary_f32<'ctx>(
         .build_call(func, &[v.into()], "unop")
         .unwrap()
         .try_as_basic_value()
-        .left()
+        .basic()
         .unwrap()
         .into_float_value()
 }
@@ -3978,12 +3983,12 @@ fn unary_f32<'ctx>(
 /// store `val` to `base[idx]` (f32).
 fn store_at<'ctx>(
     builder: &Builder<'ctx>,
-    _f32t: inkwell::types::FloatType<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
     base: PointerValue<'ctx>,
     idx: IntValue<'ctx>,
     val: FloatValue<'ctx>,
 ) {
-    let gep = unsafe { builder.build_gep(base, &[idx], "gep").unwrap() };
+    let gep = unsafe { builder.build_gep(f32t, base, &[idx], "gep").unwrap() };
     builder.build_store(gep, val).unwrap();
 }
 
@@ -5953,12 +5958,12 @@ mod tests {
         let ir = m.print_to_string().to_string();
         assert!(ir.contains("%lop0_ym = alloca float"), "{}", ir);
         assert!(
-            ir.contains("store float 0.000000e+00, float* %lop0_ym"),
+            ir.contains("store float 0.000000e+00, ptr %lop0_ym"),
             "{}",
             ir
         );
         assert_eq!(
-            ir.matches("= load float, float* %lop0_ym").count(),
+            ir.matches("= load float, ptr %lop0_ym").count(),
             1,
             "{}",
             ir
@@ -5979,7 +5984,7 @@ mod tests {
             ir
         );
         assert!(ir.contains("%lop_y = fsub float %lop_g, %lop_fb"), "{}", ir);
-        assert!(ir.contains("store float %lop_y, float* %lop0_ym"), "{}", ir);
+        assert!(ir.contains("store float %lop_y, ptr %lop0_ym"), "{}", ir);
         // k from the runtime sample rate (fptrunc of the `double sr` param).
         assert!(
             ir.contains("%lop_srf = fptrunc double %1 to float"),
@@ -6078,13 +6083,13 @@ mod tests {
         assert!(ir.contains("%lop0_ym = alloca float"), "{}", ir);
         assert!(ir.contains("%lop1_ym = alloca float"), "{}", ir);
         assert_eq!(
-            ir.matches("= load float, float* %lop0_ym").count(),
+            ir.matches("= load float, ptr %lop0_ym").count(),
             1,
             "{}",
             ir
         );
         assert_eq!(
-            ir.matches("= load float, float* %lop1_ym").count(),
+            ir.matches("= load float, ptr %lop1_ym").count(),
             1,
             "{}",
             ir
@@ -6326,14 +6331,13 @@ mod tests {
         for slot in ["%hip0_ym", "%hip0_x1"] {
             assert!(ir.contains(&format!("{} = alloca float", slot)), "{}", ir);
             assert!(
-                ir.contains(&format!("store float 0.000000e+00, float* {}", slot)),
+                ir.contains(&format!("store float 0.000000e+00, ptr {}", slot)),
                 "zero-init {}: {}",
                 slot,
                 ir
             );
             assert_eq!(
-                ir.matches(&format!("= load float, float* {}", slot))
-                    .count(),
+                ir.matches(&format!("= load float, ptr {}", slot)).count(),
                 1,
                 "one load of {}: {}",
                 slot,
@@ -6366,14 +6370,10 @@ mod tests {
             "{}",
             ir
         );
-        assert!(ir.contains("store float %hip_y, float* %hip0_ym"), "{}", ir);
+        assert!(ir.contains("store float %hip_y, ptr %hip0_ym"), "{}", ir);
         // Del1: read previous, store current, z = y - d.
-        assert!(
-            ir.contains("%hip_d1 = load float, float* %hip0_x1"),
-            "{}",
-            ir
-        );
-        assert!(ir.contains("store float %hip_y, float* %hip0_x1"), "{}", ir);
+        assert!(ir.contains("%hip_d1 = load float, ptr %hip0_x1"), "{}", ir);
+        assert!(ir.contains("store float %hip_y, ptr %hip0_x1"), "{}", ir);
         assert!(ir.contains("%hip_z = fsub float %hip_y, %hip_d1"), "{}", ir);
         assert!(
             ir.contains("%hip_out = fmul float %hip_z, %hip0_g"),
@@ -6393,8 +6393,10 @@ mod tests {
             "{}",
             ir
         );
+        // 6.28319f; LLVM >= 21 prints float constants as the shortest decimal
+        // that round-trips in float semantics (LLVM 11: 0x401921FC80000000).
         assert!(
-            ir.contains("%hip0_wx = fmul float %hip0_fce, 0x401921FC80000000"),
+            ir.contains("%hip0_wx = fmul float %hip0_fce, 6.283190e+00"),
             "{}",
             ir
         );
@@ -6497,8 +6499,7 @@ mod tests {
         for slot in ["%hip0_ym", "%hip0_x1", "%hip1_ym", "%hip1_x1"] {
             assert!(ir.contains(&format!("{} = alloca float", slot)), "{}", ir);
             assert_eq!(
-                ir.matches(&format!("= load float, float* {}", slot))
-                    .count(),
+                ir.matches(&format!("= load float, ptr {}", slot)).count(),
                 1,
                 "{}: {}",
                 slot,
@@ -6764,9 +6765,9 @@ mod tests {
             .print_to_string()
             .to_string();
         assert!(ir.contains("%noise0_x = alloca i32"), "{}", ir);
-        assert!(ir.contains("store i32 6762049, i32* %noise0_x"), "{}", ir);
-        assert_eq!(ir.matches("load i32, i32* %noise0_x").count(), 1, "{}", ir);
-        assert_eq!(ir.matches("i32* %noise0_x, align").count(), 3, "{}", ir); // init st, ld, st
+        assert!(ir.contains("store i32 6762049, ptr %noise0_x"), "{}", ir);
+        assert_eq!(ir.matches("load i32, ptr %noise0_x").count(), 1, "{}", ir);
+        assert_eq!(ir.matches("ptr %noise0_x, align").count(), 3, "{}", ir); // init st, ld, st
         assert!(ir.contains("%noise_s2 = mul i32 %noise_s, 16807"), "{}", ir);
         assert!(!ir.contains("mul nsw") && !ir.contains("mul nuw"), "{}", ir);
         assert!(
@@ -6774,13 +6775,15 @@ mod tests {
             "{}",
             ir
         );
-        let k = format!("0x{:016X}", (4.65661e-10f32 as f64).to_bits());
-        assert!(
-            ir.contains(&format!("%noise_out = fmul float %noise_f, {}", k)),
-            "{} / {}",
-            k,
-            ir
-        );
+        // LLVM >= 21 prints a float constant as the shortest decimal that
+        // round-trips in FLOAT semantics (LLVM 11 printed the f64 hex form), so
+        // parse the printed operand back and compare the f32 bits exactly.
+        let line = ir
+            .lines()
+            .find(|l| l.contains("%noise_out = fmul float %noise_f, "))
+            .unwrap_or_else(|| panic!("no noise_out fmul: {}", ir));
+        let k: f32 = line.rsplit(", ").next().unwrap().trim().parse().unwrap();
+        assert_eq!(k.to_bits(), 4.65661e-10f32.to_bits(), "{}", line);
         assert!(!ir.contains("noise1_x"), "one slot only: {}", ir);
     }
 
@@ -6815,8 +6818,8 @@ mod tests {
         let m = noise_module(&ctx, TEST_NOISE2_ASYM_PD, &[s_first, s_second]);
         let ir = m.print_to_string().to_string();
         assert!(ir.contains("%noise0_x = alloca i32") && ir.contains("%noise1_x = alloca i32"));
-        assert_eq!(ir.matches("load i32, i32* %noise0_x").count(), 1);
-        assert_eq!(ir.matches("load i32, i32* %noise1_x").count(), 1);
+        assert_eq!(ir.matches("load i32, ptr %noise0_x").count(), 1);
+        assert_eq!(ir.matches("load i32, ptr %noise1_x").count(), 1);
         let out = jit_render_blocks(&m, 32, 2);
         let (l, r) = split_lr(&out, 32);
         // L = file-second noise~ (node 3); R = file-first noise~ (node 1) * 0.25
@@ -6943,7 +6946,7 @@ mod tests {
         let b = ctx.create_builder();
         let f32t = ctx.f32_type();
         let f64t = ctx.f64_type();
-        let pt = f32t.ptr_type(AddressSpace::default());
+        let pt = ctx.ptr_type(AddressSpace::default());
         let fnt = ctx.void_type().fn_type(&[f64t.into(), pt.into()], false);
         let f = m.add_function("bp_coeffs", fnt, Some(Linkage::External));
         b.position_at_end(ctx.append_basic_block(f, "entry"));
@@ -7101,13 +7104,12 @@ mod tests {
         for c in ["xm1", "xm2", "ym1", "ym2"] {
             assert!(ir.contains(&format!("%bp0_{} = alloca float", c)), "{}", ir);
             assert!(
-                ir.contains(&format!("store float 0.000000e+00, float* %bp0_{}", c)),
+                ir.contains(&format!("store float 0.000000e+00, ptr %bp0_{}", c)),
                 "{}",
                 ir
             );
             assert_eq!(
-                ir.matches(&format!("load float, float* %bp0_{}", c))
-                    .count(),
+                ir.matches(&format!("load float, ptr %bp0_{}", c)).count(),
                 1,
                 "{}",
                 ir
@@ -7138,10 +7140,10 @@ mod tests {
             "%bq_s3 = fsub float %bq_s2, %bq_p3",
             "%bq_p4 = fmul float %bp0_a2, %bq_ym2",
             "%bq_y = fsub float %bq_s3, %bq_p4",
-            "store float %bq_xm1, float* %bp0_xm2",
-            "store float 1.000000e+00, float* %bp0_xm1",
-            "store float %bq_ym1, float* %bp0_ym2",
-            "store float %bq_y, float* %bp0_ym1",
+            "store float %bq_xm1, ptr %bp0_xm2",
+            "store float 1.000000e+00, ptr %bp0_xm1",
+            "store float %bq_ym1, ptr %bp0_ym2",
+            "store float %bq_y, ptr %bp0_ym1",
         ];
         let mut at = 0;
         for needle in order {
@@ -7466,7 +7468,7 @@ mod tests {
         assert_eq!(ir.matches("%srvar0_rd = load float").count(), 1, "{}", ir);
         let stores = ir
             .lines()
-            .filter(|l| l.contains("store float") && l.contains("float* %srvar0,"))
+            .filter(|l| l.contains("store float") && l.contains("ptr %srvar0,"))
             .count();
         assert_eq!(stores, 2, "init + per-sample store\n{}", ir);
         let (l, _) = split_lr(&jit_render_blocks(&m, bs, 3), bs);
@@ -7860,7 +7862,10 @@ mod tests {
     /// and THEN printed exactly as `render-emit-mul` does (emission sets the
     /// datalayout and codegen-prepare folds the empty latch blocks), hashes
     /// (FNV-1a 64) to the `.ll` master fd07f25's `render-emit-mul` wrote for it
-    /// (noise seeds 1..k, as in the cycle-24 evidence cmp).
+    /// (noise seeds 1..k, as in the cycle-24 evidence cmp). Cycle 29 (B6/R24):
+    /// RE-BASELINED once to LLVM 23.1.4 / inkwell 0.11 (opaque pointers, new
+    /// attribute + constant printing); parity of every anchor re-proven vs hvcc
+    /// in `harness/evidence/toolchain-cycle29.txt`.
     #[test]
     fn render_path_ir_unchanged_by_ctx_refactor() {
         fn fnv1a(b: &[u8]) -> u64 {
@@ -7869,43 +7874,43 @@ mod tests {
             })
         }
         let anchors: [(&str, &[i64], u64); 37] = [
-            (TEST_ADD2_PD, &[], 0xcb4a22a015e1dc06),
-            (TEST_ADD_PD, &[], 0xabebcdef86c23d83),
-            (TEST_CLIP_OSC_PD, &[], 0x64536dd0477cc069),
-            (TEST_CLIP_PD, &[], 0x481930139e8fc154),
-            (TEST_DIV2_PD, &[], 0x14497f1b6e59391c),
-            (TEST_DIV_PD, &[], 0xc1de1700d5944248),
-            (TEST_HIP_BANDPASS_PD, &[], 0xd78db0f645ded6df),
-            (TEST_HIP_FAN_PD, &[], 0x63935c891a0daaaf),
-            (TEST_HIP_OSC_PD, &[], 0xc6e0ce6ab7831d74),
-            (TEST_HIP_SERIES_PD, &[], 0x5a65a5e0932a12c7),
-            (TEST_HIP_STEP_PD, &[], 0xb32109220487a9d6),
-            (TEST_LOP_FAN_PD, &[], 0x4c622db818c084e6),
-            (TEST_LOP_OSC_PD, &[], 0x84ef74658191732e),
-            (TEST_LOP_SERIES_PD, &[], 0x0c9a5d30544134d4),
-            (TEST_LOP_STEP_PD, &[], 0xf2fc4acf23bf851e),
-            (TEST_MAX2_PD, &[], 0x023a80e3be191b6f),
-            (TEST_MAX_SCALAR_PD, &[], 0xca99f4e9d94f9aa4),
-            (TEST_MIN2_PD, &[], 0xed8fceae8f6644d1),
-            (TEST_MIN_SCALAR_PD, &[], 0xb910f6a450589432),
-            (TEST_MUL2_PD, &[], 0x40177e9557f12d26),
-            (TEST_MUL_PD, &[], 0xe29d3d66e8587cd1),
-            (TEST_NOISE2_ASYM_PD, &[1, 2], 0xb20e125acf589480),
-            (TEST_NOISE_PD, &[1], 0x0390781c8270a9b1),
-            (TEST_OSC_PD, &[], 0x3c282dd677d3ec4a),
-            (TEST_PHASOR2_PD, &[], 0xb964f5d5ee85f02c),
-            (TEST_SEND_RECEIVE_DIRECT_PD, &[], 0xecc055f3ebc9bbf8),
-            (TEST_SEND_RECEIVE_PD, &[], 0xecc055f3ebc9bbf8),
-            (TEST_SIG_MUL_PD, &[], 0xe29d3d66e8587cd1),
-            (TEST_SIG_NOARG_PD, &[], 0x2ef89c2636c6bf7c),
-            (TEST_SIG_PD, &[], 0xf71787a228908c48),
-            (TEST_SR_FEEDBACK_PD, &[], 0x74da0c6b0cfed083),
-            (TEST_SR_MULTISEND_PD, &[], 0xed55162454b14297),
-            (TEST_SUB2_PD, &[], 0x7f460f5a5e0bf956),
-            (TEST_SUB_PD, &[], 0xe979a4a838e13f49),
-            (TEST_WRAP_NEG_PD, &[], 0x0df1099efddb151f),
-            (TEST_WRAP_OSC_PD, &[], 0x90bb0097fcc7a91f),
-            (TEST_WRAP_PD, &[], 0xf3c1cd403ee7d1c5),
+            (TEST_ADD2_PD, &[], 0x28724e4384a25f4c),
+            (TEST_ADD_PD, &[], 0x833538fed202034b),
+            (TEST_CLIP_OSC_PD, &[], 0x3dee8d5d51b5a1f9),
+            (TEST_CLIP_PD, &[], 0xc9d50829620ebcf7),
+            (TEST_DIV2_PD, &[], 0x89f8b53d52ad88ca),
+            (TEST_DIV_PD, &[], 0x1c9ef3a338a6e0a2),
+            (TEST_HIP_BANDPASS_PD, &[], 0xa311f94fefeae65b),
+            (TEST_HIP_FAN_PD, &[], 0x88493fc21bb34cb4),
+            (TEST_HIP_OSC_PD, &[], 0x66cbada47dffd47d),
+            (TEST_HIP_SERIES_PD, &[], 0x4f587e4413e8181d),
+            (TEST_HIP_STEP_PD, &[], 0x8347fcb4157c0c16),
+            (TEST_LOP_FAN_PD, &[], 0x1eda45d969a717df),
+            (TEST_LOP_OSC_PD, &[], 0xffc025395ae26df9),
+            (TEST_LOP_SERIES_PD, &[], 0x929cc46e378d8d3f),
+            (TEST_LOP_STEP_PD, &[], 0x4adcdadb43a3b3c6),
+            (TEST_MAX2_PD, &[], 0xded002afc6d339c4),
+            (TEST_MAX_SCALAR_PD, &[], 0x60072d571fd9ed8f),
+            (TEST_MIN2_PD, &[], 0x5226237af6b951c6),
+            (TEST_MIN_SCALAR_PD, &[], 0xdb7cbd20f744ffe5),
+            (TEST_MUL2_PD, &[], 0xf3ce5ac3b644472c),
+            (TEST_MUL_PD, &[], 0x19ce8fe62cc6ae69),
+            (TEST_NOISE2_ASYM_PD, &[1, 2], 0xc81ece998c6718d0),
+            (TEST_NOISE_PD, &[1], 0x249f45f21c92ce33),
+            (TEST_OSC_PD, &[], 0x27b836adc1b6a9a8),
+            (TEST_PHASOR2_PD, &[], 0x560e59870a6e9666),
+            (TEST_SEND_RECEIVE_DIRECT_PD, &[], 0x8601d9bd57b1b9e4),
+            (TEST_SEND_RECEIVE_PD, &[], 0x8601d9bd57b1b9e4),
+            (TEST_SIG_MUL_PD, &[], 0x19ce8fe62cc6ae69),
+            (TEST_SIG_NOARG_PD, &[], 0xbcf79cb7abb1d4e6),
+            (TEST_SIG_PD, &[], 0x65ecd75f8b2d0212),
+            (TEST_SR_FEEDBACK_PD, &[], 0xae6de34a3b8b20b5),
+            (TEST_SR_MULTISEND_PD, &[], 0x701016d6784e46d5),
+            (TEST_SUB2_PD, &[], 0x15b424c262ffc78c),
+            (TEST_SUB_PD, &[], 0x0bbc4889a3a56751),
+            (TEST_WRAP_NEG_PD, &[], 0xe92876c1f18073b9),
+            (TEST_WRAP_OSC_PD, &[], 0x3c55d4fb0027fb76),
+            (TEST_WRAP_PD, &[], 0x581d3e4d52819c11),
         ];
         for (i, (pd, seeds, want)) in anchors.iter().enumerate() {
             let ctx = Context::create();
@@ -7923,7 +7928,7 @@ mod tests {
             assert_eq!(
                 fnv1a(ir.as_bytes()),
                 *want,
-                "anchor #{} render IR changed vs master fd07f25:\n{}",
+                "anchor #{} render IR changed vs the cycle-29 LLVM 23.1.4 re-baseline:\n{}",
                 i,
                 ir
             );
