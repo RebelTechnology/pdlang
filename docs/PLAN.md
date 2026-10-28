@@ -1034,6 +1034,9 @@ Ship the runtime as **bitcode**, LTO it with the patch. Gate everything on an
   `hv_processInline`) in the existing SNR-cluster oracle + bench harness, yielding a
   ground-truth `snr(pd, pdlang)` and a `pd`-vs-`pdlang` cycles/sample number (D27).
   How: `docs/RESEARCH-vanilla-pd-validation.md`.
+  **Plus the DevX test suite (D57, operator):** build the LLM-judged developer-experience suite from
+  `docs/PROPOSAL-DEVX-SUITE.md` (suite v0 first), produce the baseline DevX report on the then-current pdlang, and let that
+  report drive the clang-style CLI and diagnostics work.
 - **Phase 5 — The `expr` family (own phase, D26).** `expr`/`expr~`/`fexpr~` is an
   embedded expression *language* with its own grammar, ~40 functions, typed slots
   (`$f/$i/$v/$s`) and (for `fexpr~`) a per-sample feedback recurrence — a second
@@ -2404,3 +2407,10 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   adopted with one change: the container carries ALL recent tools from the start (a new LLVM's objects may not link with wasi-sdk-12's LLD 11),
   while removing the fmaf helper (B5), switching CI to the emcc oracle and re-proving every wasm row are cycle 30, so wasm parity is re-proven
   once (D55). K=2 is safe because w2 only adds new files under `harness/` and uses the current master binary for its candidates. R24 NEW.
+- D57 (operator, 2026-10-28): **the DevX test suite (`docs/PROPOSAL-DEVX-SUITE.md`) is ADOPTED and belongs to Phase 4 (Harden).**
+  Do not schedule it before Phase 4 opens. In Phase 4, build suite v0 (runner, rubric, judge prompt, calibration set, and
+  scenarios A01–A02, A07–A08, C01–C06, D01, D05), run it to produce the baseline report, then use that report to plan the
+  clang-style CLI and diagnostics work (proposal §8). Later suite versions (v1 multi-file / integration, v2 runtime debugging
+  plus the regression gate) follow as the features they test land. The operator's answers in proposal §10 bind: a separate
+  DevX judge; held-out scenarios curated by the operator outside the repo; no CLI or diagnostics work before the baseline;
+  embedded target B03 on hold until pdlang is a working baseline compiler.
