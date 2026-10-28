@@ -4,31 +4,31 @@
 > change** as we learn. Revised by the judge each cycle. Version it in the
 > heading.
 
-**Plan version:** 31 (judge, post-cycle-29)
-**Current phase:** **Phase 3 — breadth OPEN but PAUSED for cycles 29–30 (toolchain modernisation D55/B6 + the emcc wasm oracle D54). 26 signal objects cluster; 7 hvcc VERBATIM `tests/pd/signal` patches pass. Cycle 29 (B6 part 1 + D54 oracle) DONE + ACCEPTED (merged master `e44432b`).**
+**Plan version:** 32 (judge, post-cycle-30)
+**Current phase:** **Phase 3 — breadth RESUMES cycle 31.** Toolchain modernisation (B6, D55) is COMPLETE: cycle 29 (container + LLVM 23) and
+cycle 30 (emcc in the container, CI wasm leg on the D54 emcc oracle, wasm fma back to libc `fmaf`) both ACCEPTED; master `a644ed1`; milestone
+**M2** cut (`progress/RELEASES.md`). 26 signal objects cluster; 7 hvcc VERBATIM `tests/pd/signal` patches pass.
 The native Pd patch parser (`src/src/pdparse.rs`) drives ONE graph-walking lowering pass (`slice0::build_graph_module`) with TWO state ABIs:
 the whole-render `pdlang_render` (the oracle path) and the host-owned `pdlang_ctx_size` / `pdlang_init` / `pdlang_process` (`docs/STATE-ABI.md`).
-**Toolchain (cycle 29, judge-reproduced):** everything builds and runs in the pinned container `ci/Dockerfile` (ubuntu:24.04 by digest; LLVM
-**23.1.4** + `inkwell =0.11.0` feature `llvm23-1`, Rust 1.99.1, wasi-sdk **34.0**, wasmtime **50.0.0**, ARM GNU xPack **15.2.1-1.1**, gcc 13.3.0,
-Python 3.12.3 hvcc venv; image `pdlang-ci:c29` = `sha256:6dd9a01f…c0fc`). `ci/run.sh` re-execs itself through `ci/container.sh`. No LLVM-11 shim.
-Judge: `ci/run.sh full` EXIT 0 (133 tests) on integration `88e0647` AND on the reconciled `b889dd9`; own 47-anchor sweep in the container (own
-script): native render+ctx **94/94 inf dB**, wasm render+ctx 94/94 inf dB vs the container's native-hvcc, hvcc intra-cluster inf 47/47 (gcc 13.3),
-fma == hvcc 47/47 (78 total), 0 fast-math, ARM 94/94 hard-float link (0 `.f64`, 0 d16+, `vfma.f32` == IR fma), wasm `@pdlang.fmaf.cr` calls ==
-fma 94/94; 5 fresh probes × {native, wasm, ARM} × {render, ctx} all inf / link OK. **emcc oracle (`harness/emcc_oracle.py`, D54) works**: judge
-ran it on 6 patches × 2 with NEW-toolchain wasm candidates → 12/12 inf dB, 0 differing samples.
-**exp~ finding (judge, R21):** on j1 (`phasor~ → *~ 8 → -~ 4 → exp~`) the wasi-sdk-34 render == emcc-hvcc == container (glibc 2.39) native-hvcc
-(0 / 96000 differing), while the HOST (glibc 2.26) native hvcc differs on 54 samples (178.81 dB). The old glibc was the odd one out.
-**Next: cycle 30 (K=1, D58)** = B6 part 2: emcc pinned INTO the CI container, CI's wasm leg switched to the emcc oracle, the `@pdlang.fmaf.cr` helper
-removed iff wasi-sdk-34 `fmaf` measures correctly rounded (B5), and EVERY wasm row re-proven once against the emcc oracle. Breadth resumes cycle 31.
-Phase 2 stays CHARACTERIZED; IR opt / fast-math remain Phase 4 (now on LLVM 23); DevX suite = Phase 4 (D57); `expr` family Phase 5 (D26).
-Open risks **R14** (CI gates only test-osc.pd), **R15** (target-libm transcendentals), **R19** (scratch isolation), **R21** (likely closes cycle 30),
-**R22** (wasm fma helper cost; goes with B5), **R23** (render-loop alloca, B3), **R24** (MITIGATED: native/ARM re-proven; wasm re-proof cycle 30).
-APPROVALS queue EMPTY. Operator request (non-blocking): the loop prompt's "Build env" block in `loop_dispatch.py` still names the LLVM-11 host
-env (`LLVM_SYS_110_PREFIX=/usr`, `~/.local/arm-toolchain/bin`); since cycle 29 the build env is the container (`ci/container.sh run …`, see
-`docs/TOOLCHAIN.md`) — please update it on `session`.
-**Last updated:** 2026-10-28 (cycle 29 judge ruling, Plan v31)
+**Toolchain (judge-reproduced cycle 30):** pinned container `ci/Dockerfile`, image `pdlang-ci:c30` = `sha256:de3392f0…cfb1` (ubuntu:24.04 by
+digest; LLVM 23.1.4 + `inkwell =0.11.0` `llvm23-1`, Rust 1.99.1, wasi-sdk 34.0, wasmtime 50.0.0, ARM GNU 15.2.1-1.1, gcc 13.3.0, Python 3.12.3
+hvcc venv, **emcc 6.0.13**). `ci/run.sh` re-execs itself through `ci/container.sh`.
+**Oracles (C1, per target):** native = hvcc C built by gcc 13.3 (glibc 2.39); **wasm = hvcc C built by emcc 6.0.13, run under wasmtime 50 (D54,
+gating in CI since cycle 30)**; ARM = emit + hard-float link only (D16).
+**Judge cycle 30 re-proof (own scripts, `harness/evidence/judge-probes-cycle30/`):** 55 patches (47 anchors + j1–j8): native render+ctx 110/110
+inf dB; wasm render+ctx **110/110 inf dB, 0 differing samples vs emcc-hvcc** (and vs native hvcc); emcc-hvcc == native-hvcc bit-for-bit on all
+55; fma == hvcc on every target, 0 fast-math; ARM 110/110 link. wasi-sdk-34 `fmaf` 0 / 4,000,000 mismatches vs glibc on the judge's own set.
+**Next: cycle 31 (K=2, D61):** `w1-cfilt` (biquad~, cpole~, czero~, czero_rev~ — signal-only composites over existing internals) ‖
+`w2-delay-model` (no `src/` change: a sample-exact model + design note for hvcc's `delwrite~`/`delread~`, which are driven by control-rate
+`__delay` timers and a table; decides what pdlang needs to pass the verbatim `test-delwrite.pd`).
+Phase 2 stays CHARACTERIZED; IR opt / fast-math = Phase 4; DevX suite = Phase 4 (D57); `expr` family Phase 5 (D26).
+Open risks **R14** (CI gates only test-osc.pd), **R15** (target-libm transcendentals), **R19** (scratch isolation), **R23** (render-loop alloca,
+B3), **R25** (NEW: delay lines need control-rate scheduling + an sr-dependent buffer — the ctx ABI's `pdlang_ctx_size()` takes no `sr`).
+R20/R21/R22/R24 CLOSED. APPROVALS queue EMPTY. Operator request STILL OPEN (non-blocking, repeated): the loop prompt's "Build env" block in
+`loop_dispatch.py` still names `LLVM_SYS_110_PREFIX=/usr` and `~/.local/arm-toolchain/bin`; the build env is the container (`docs/TOOLCHAIN.md`).
+**Last updated:** 2026-10-28 (cycle 30 judge ruling, Plan v32)
 
-*(Cycle-28 header summary (Plan v30) is in PROGRESS.md "Cycle 28 - JUDGE ruling"; superseded here.)*
+*(Cycle-29 header summary (Plan v31) is in PROGRESS-ARCHIVE / PROGRESS.md "Cycle 29 - JUDGE ruling"; superseded here.)*
 
 > **Decision D40 (judge, cycle 15):** with the elementary SignalMath binop family complete
 > (`*~`/`+~`/`-~`/`/~`/`max~`/`min~`), the natural next step in hvcc dependency order is the **`clip~`
@@ -1048,6 +1048,26 @@ Ship the runtime as **bitcode**, LTO it with the patch. Gate everything on an
 
 ## Current focus (what the next cycle's tasks serve)
 
+**Breadth resumes — cycle 31 (D61), K=2 parallel: w1-cfilt ‖ w2-delay-model.**
+- **w1-cfilt (G1 breadth).** Four signal-only composites in hvcc dependency order, each over internals pdlang already has or one small new
+  internal: `biquad~ <fb1> <fb2> <ff1> <ff2> <ff3>` (hvcc `libs/pd/biquad~.pd` → internal `biquad` with creation-arg coefficients and its `* -1`
+  sign flips — the cycle-22 `Signal::Biquad`), `cpole~` / `czero~` / `czero_rev~` (hvcc complex one-pole/zero composites; read their `.pd`
+  bodies and the generated C, do NOT guess the real/imag inlet order). Render + ctx, native + wasm (emcc oracle) + ARM link. Messages into the
+  control inlets (e.g. a `biquad~` coefficient list) are hard errors, like every other object.
+- **w2-delay-model (G1 design; no `src/` change).** hvcc's `delwrite~`/`delread~` are NOT pure signal objects: the generated C for the verbatim
+  `test-delwrite.pd` uses a table (`hTable`, size from `sr · ms / 1000`), `__tabwrite~f` / `__tabread~f` heads, a `cTabhead`, and four
+  `cDelay` control timers that re-trigger the read head and `mirror` the table. pdlang has no runtime control scheduler. w2 builds a
+  sample-exact model (Python, new files only) of what hvcc's render does on `test-delwrite.pd`, proves it against the seed-pinned native hvcc
+  render (differing samples counted), and writes `docs/DESIGN-delay.md`: the minimal pdlang machinery (static timer schedule vs runtime timers),
+  how the sr-dependent buffer fits the ctx ABI (R25), and the cycle-32 task. The judge decides the implementation from that note.
+
+**Do NOT this cycle:** control objects / a general message scheduler, `line~` / `vd~` / tables (need the same machinery — after D-delay),
+IR opt / fast-math, CLI changes (D57), BACKLOG B3/B7/B8/B9/B10/B11/B12.
+
+---
+
+*(Cycle-30 focus below — DONE + ACCEPTED: emcc in the container, CI wasm leg on the emcc oracle, B5.)*
+
 **Toolchain part 2 + wasm oracle switch — cycle 30 (D58), K=1: w1-wasm-reproof (BACKLOG B6 part 2, B5).**
 - **emcc INTO the container (G5).** The D54 oracle today runs `docker run owlprogram:develop` from the HOST; CI runs INSIDE `pdlang-ci`, so it
   cannot reach it (no docker-in-docker). Pin emcc 6.0.13 into `ci/Dockerfile` (emsdk at an exact commit / release, checksummed; NOT copied from
@@ -1630,26 +1650,36 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   (w2, from the wasi-sdk-12 `libc.a` `fmaf.o` disassembly): musl's halfway fix-up needs `FE_TOWARDZERO`, absent on wasm32, so it bumps the
   result 1 ulp away from zero. **CLOSED cycle 27 (D52):** pdlang's wasm32 objects now call a private IR `@pdlang.fmaf.cr` instead of libc.
   Judge's own 10,010,648-triple sweep (deterministic generator, input hash identical native/wasm): 0 value mismatches vs glibc; stock 18,706.
-- **R21** *(OPEN → expected to CLOSE cycle 30; cycle-29 judge update)* On the new toolchain the question is reframed: judge j1 (exp~) wasi-sdk-34
+- **R21** *(CLOSED cycle 30, D60 — judge: exp~ wasm render+ctx inf / 0 differing vs the emcc oracle on j1, j8; emcc-hvcc == container native-hvcc
+  bit-for-bit on all 55 judge patches. The 54-sample gap of cycle 29 was the host glibc 2.26 only.)* *(cycle-29 update:)* On the new toolchain the question is reframed: judge j1 (exp~) wasi-sdk-34
   render == emcc-6.0.13 hvcc == container glibc-2.39 native hvcc (0/96000 differing); only the HOST glibc 2.26 native hvcc differs (54 samples,
   178.81 dB). w2's cycle-29 "emcc expf == wasi expf, 665/1e6 vs glibc" compared against glibc 2.26. Close after the cycle-30 full wasm re-proof.
   *(Original, cycle 27 — G1 wasm numerics; widens R15 to per-sample)* **wasi-sdk-12 `expf` is not correctly rounded**; glibc's is on the
   inputs hit (w1: 82/82). exp~ on wasm scores 170.47–180.46 dB (w1) / 176.37, 180.06 dB (judge) vs the native-hvcc oracle — PASS (> 90 dB), not
   bit-identical. NOT to be "fixed" by a pdlang CR `expf`: glibc `expf` is not guaranteed CR, so a CR expf would chase glibc rather than hvcc, and
   hvcc compiled for wasm would call the same wasi `expf` as pdlang. Resolution depends on the D52 operator question (which hvcc is the wasm oracle).
-- **R22** *(OPEN, cycle 27 — G4 wasm perf)* **The wasm fma helper is a call per fma** (LLVM 11 here runs no IR inliner, R12): w2 measured
+- **R22** *(CLOSED cycle 30, D60 — the helper is deleted; wasm fma is one libc `fmaf` call, wasi-sdk 34's is correctly rounded. Worker test-osc wasm
+  16.1 → 11.6 ns/sample, not judge-timed.)* *(Original, OPEN, cycle 27 — G4 wasm perf)* **The wasm fma helper is a call per fma** (LLVM 11 here runs no IR inliner, R12): w2 measured
   test-osc under wasmtime 7.7 → 13.2 ns/sample (~1.7×; NOT reproduced by the judge). wasm CODE +93…+97 B per object. Phase 4 (inlining or a
   proven fast path); not a parity issue.
 - **R23** *(OPEN, cycle 27 — G1/G2 robustness, pre-existing)* **`pdlang_render` has an `alloca` inside its per-block loop** (`b.body`), in the
   patch-less render AND the graph-walk render (judge IR scan: test-bp, k4_cos, patch-less); `pdlang_process` (ctx) allocates only in `entry`.
   Stack grows 16 B/block; w2 measured a wasm trap at 5000 blocks. CI (100 blocks) unaffected. Parked: BACKLOG B3 (D53).
-- **R24** *(MITIGATED cycle 29 — judge re-proved native render+ctx 94/94 inf, ARM 94/94 link, fma == hvcc 47/47, 0 fast-math, hvcc intra inf under
+- **R24** *(CLOSED cycle 30, D60 — wasm re-proven vs the emcc oracle: judge 110/110 inf, 0 differing; native 110/110; ARM 110/110 link.)*
+  *(cycle 29:)* *(MITIGATED cycle 29 — judge re-proved native render+ctx 94/94 inf, ARM 94/94 link, fma == hvcc 47/47, 0 fast-math, hvcc intra inf under
   gcc 13.3; refs re-baselined once with the IR diff classified (w1 C1–C8). Wasm re-proof vs the emcc oracle = cycle 30, then CLOSE.)*
   *(Original, OPEN, cycle 28 — G1/G2/G5, toolchain migration, D55)* **Moving LLVM 11 → a recent LLVM changes every emitted byte.** Opaque pointers,
   new pass defaults and new backends (x86 / wasm / thumbv7em) can change instruction selection, FP contraction defaults or libcall choice, so
   "byte-identical vs the previous master" stops being available as an anchor check for one cycle. Mitigation: re-prove parity vs hvcc on every
   anchor (the oracle does not change on native), check 0 fast-math flags and fma count == hvcc again, and re-baseline refs once, deliberately.
   The hvcc oracle's own C compiler changes too (container gcc vs host gcc 7.3.1) — its intra-cluster SNR must stay inf.
+
+- **R25** *(NEW, cycle 30 judge — G1 breadth / ctx ABI)* **Delay lines need control-rate scheduling and an sr-sized buffer.** hvcc's generated C for
+  the verbatim `test-delwrite.pd` (judge-read, `Heavy_heavy.cpp`): `hTable` resized at init from `sr · 58.6435 / 1000`, `sTabwrite`/`sTabread`
+  heads on it, a `cTabhead`, and four `cDelay` timers (one at 58.6435 ms) that re-trigger the read and `mirror` the table — i.e. the signal
+  output depends on control-message timing. pdlang folds control at compile time and its `pdlang_ctx_size()` takes no `sr`, so neither a
+  runtime-sized table nor timers fit today. Mitigation: cycle 31 `w2-delay-model` models it first (no code), the judge then picks the
+  smallest machinery (static schedule if the timers are periodic and data-independent) and the ABI change (additive only).
 
 ## Decisions log (append-only; judge maintains)
 
@@ -2451,3 +2481,19 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   `progress/PROGRESS-ARCHIVE.md` (append-only, judge-owned, tracked). It checks that no line is lost and does nothing on a rerun.
   The judge commits both files with its ruling on every verdict and must never move or summarise entries by hand. All roles read
   PROGRESS.md fully and grep the archive only for a specific past cycle. The first run (cycle 30 judge) moves cycles 0-28.
+- D60 (cycle 30, judge): **B6 part 2 ACCEPTED (merged master `a644ed1`); B6 COMPLETE; milestone M2 cut.** PART 0 fast-forwarded master to
+  `session` (operator `ce48389` = D59); master had therefore diverged from `cycle30/integration`, so the judge reconciled (merge master →
+  integration `7bd875e`, `ci/run.sh full` EXIT 0 on it) before the ACCEPT merge. Judge re-proof with its OWN scripts inside `pdlang-ci:c30`
+  (`harness/evidence/judge-probes-cycle30/`): 55 patches (47 anchors + j1–j5 + 3 fresh j6–j8) → native 110/110 inf, wasm 110/110 inf and 0
+  differing samples vs the emcc oracle and vs native hvcc, emcc-hvcc == native-hvcc bit-for-bit 55/55, fma == hvcc on every target, 0 helper,
+  0 fast-math, ARM 110/110 link; negative control −6.63 dB. Own 4,000,000-triple fmaf set: wasi-sdk 34 and emcc 0 mismatches vs glibc
+  (naive-double control 374,401). Host `owlprogram:develop` vs in-container emcc renders cmp-identical on 2 fresh probes. Native bench
+  0.1997 (unchanged). A COLD `--no-cache` rebuild of the committed Dockerfile succeeded and passed `ci/run.sh full` with identical refs (B8:
+  reproducible today, still live-archive dependent). **The wasm oracle is now hvcc-on-emcc in CI; the wasm column of the matrix means that.** R21, R22, R24 CLOSED; BACKLOG
+  B1/B2/B5/B6 → Done; new B11 (emsdk/emscripten digests are first-download), B12 (committed sweep tooling). The deletion of
+  `src/src/wasmfma.rs` and its 4 tests (133 → 129) is ACCEPTED: they tested code that no longer exists.
+- D61 (cycle 30, judge): **cycle 31 = breadth, K=2: `w1-cfilt` ‖ `w2-delay-model`.** w1 adds `biquad~`, `cpole~`, `czero~`, `czero_rev~`
+  (signal-only composites; owns `src/`, the anchor/probe evidence). w2 owns ONLY new files (`docs/DESIGN-delay.md`, `harness/delay_model.py`,
+  its evidence) and touches no `src/` file, so the two are disjoint. Delay lines were not given straight to an engineer because hvcc implements
+  them with control timers + a table (R25): a model-first cycle avoids a worker inventing a scheduler under time pressure. The ctx ABI rule for
+  any future sr-dependent state: additive only (`pdlang_ctx_size()` keeps its meaning); the concrete shape is decided from w2's note.
