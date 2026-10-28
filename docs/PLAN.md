@@ -4,25 +4,26 @@
 > change** as we learn. Revised by the judge each cycle. Version it in the
 > heading.
 
-**Plan version:** 26 (judge, post-cycle-24)
-**Current phase:** **Phase 3 — breadth OPEN; SignalMath binops complete; composites `clip~`/`wrap~`/`lop~`/`hip~`/`bp~`, sources `phasor~`/`noise~`, signal routing `s~`/`r~`, internal stateful primitives `RPole`, fused `RZero`/one-sample delay, the noise~ int32 LCG, the 2-pole `Biquad` and the one-sample signal var DONE; persistent-state ABI (ctx) DONE (additive).**
+**Plan version:** 27 (judge, post-cycle-25)
+**Current phase:** **Phase 3 — breadth OPEN; SignalMath binops complete; composites `clip~`/`wrap~`/`lop~`/`hip~`/`bp~`, sources `phasor~`/`noise~`, signal routing `s~`/`r~`, internal stateful primitives `RPole`, fused `RZero`/one-sample delay, the noise~ int32 LCG, the 2-pole `Biquad` and the one-sample signal var DONE; persistent-state ABI (ctx) DONE (additive); signal-inlet FAN-IN (implicit sum, hvcc order) DONE; thumbv7em hard-float AAPCS-VFP + FPv4-SP-D16 objects DONE (emit + link; no run, D16).**
 The native Pd patch parser (`src/src/pdparse.rs`, cycle 8/9) drives ONE graph-walking lowering pass
-(`slice0::build_graph_module`, cycle 11/21/24) with TWO state ABIs: the whole-render `pdlang_render` (the oracle path, unchanged) and,
-since **cycle 24**, the host-owned **`pdlang_ctx_size` / `pdlang_init(ctx, sr)` / `pdlang_process(ctx, out, n)`** (`render-emit-ctx[-wasm|-arm]`,
-`docs/STATE-ABI.md`). Judge reproduced: ctx renders cmp-IDENTICAL to the render path on all 47 anchors native+wasm under regular and random
-partitions (1..1100), two interleaved ctxs and mid-stream re-init; inf dB vs hvcc on all 47; existing subcommands 94/94 + 3/3 byte-identical;
-107/107 tests; merged master `39631b0`.
-**18 signal objects cluster — for ONE connection per signal inlet (R18); 7 hvcc VERBATIM `tests/pd/signal` patches pass** (test-osc, test-wrap,
-test-noise, test-lop, test-hip, test-bp, test-send_receive).
-**Next: cycle 25 (K=2, D49)** — w1 **R18 signal-inlet fan-in** (hvcc `cascade_expansion` implicit sum; today SILENTLY first-edge-only) ‖
-w2 **R17 ARM float ABI + FPU** (hard-float calling convention and `fpv4-sp-d16`: today's thumbv7em objects use the soft-float CC and
-VFPv4-D32 double-precision instructions that a Cortex-M4F does not have). Disjoint files; per-worker scratch isolation (R19).
+(`slice0::build_graph_module`, cycle 11/21/24/25) with TWO state ABIs: the whole-render `pdlang_render` (the oracle path) and the host-owned
+`pdlang_ctx_size` / `pdlang_init(ctx, sr)` / `pdlang_process(ctx, out, n)` (`render-emit-ctx[-wasm|-arm]`, `docs/STATE-ABI.md`).
+**Cycle 25 (judge-reproduced, merged master `85fd68c`):** every signal inlet now SUMS its edges as a left fold in hvcc's effective
+`inlet_connections` order (connect order, with `r~` edges then binop edges re-appended by `remap_send_receive`/`reduce`); judge's own
+patches inf dB native+wasm+ctx, two connect orders of the same graph render −7.78 dB apart and each matches hvcc; unverified shapes are hard
+errors. ARM objects are AAPCS-VFP / VFPv4-D16 / single-precision, 0 `.f64`, 0 d16+, sr in d0, `-mfloat-abi=hard -mfpu=fpv4-sp-d16` link OK.
+Native/wasm emission byte-identical to `39631b0` on 47 anchors × 4 subcommands + patch-less (380/380). 114/114 tests.
+**18 signal objects cluster — fan-in included; 7 hvcc VERBATIM `tests/pd/signal` patches pass** (test-osc, test-wrap, test-noise, test-lop,
+test-hip, test-bp, test-send_receive).
+**Next: cycle 26 (K=1, D50)** — **R16 hvcc `fma_replacement`**: emit `llvm.fma.f32` exactly where hvcc rewrites `[__mul~f] ~f> [__add~f]`
+→ `__fma~f` and `[__mul~f] ~f> [__sub~f]:0` → `__fms~f` (fan-in made this pattern common: judge cycle 25 `phasor~ → *~ 0.3` + `osc~` into
+dac~ L = 154.43 dB, not bit-identical). A DELIBERATE IR change on matching anchors, gated on inf dB native+wasm.
 Phase 2 stays CHARACTERIZED (D28); IR opt + LLVM-15 bump remain Phase 4; `expr` family Phase 5 (D26).
-Open risks **R13** (MITIGATED — additive ctx ABI exists; render path retained for the oracle), **R14** (CI gates only test-osc.pd parity —
-operator proposal pending), **R15** (target-libm transcendentals at init), **R16** (hvcc `*~ → +~` fmaf fusion), **R17** (new: ARM objects
-not executable on Cortex-M4F), **R18** (new: silent fan-in mis-lowering — a G1 correctness gap), **R19** (new: harness/CI scratch paths are
-per-`KIROCREW_SCRATCH`, not per-process — concurrent runs collide). APPROVALS queue EMPTY.
-**Last updated:** 2026-10-28 (cycle 24 judge ruling, Plan v26)
+Open risks **R13** (MITIGATED), **R14** (CI gates only test-osc.pd parity — operator proposal pending), **R15** (target-libm transcendentals
+at init), **R16** (fmaf fusion — cycle 26), **R19** (harness/CI scratch per-`KIROCREW_SCRATCH`; mitigated by per-worker isolation).
+**R17 CLOSED (emit/link level; an on-target RUN is still D16), R18 CLOSED** (cycle 25). APPROVALS queue EMPTY.
+**Last updated:** 2026-10-28 (cycle 25 judge ruling, Plan v27)
 
 > **Decision D40 (judge, cycle 15):** with the elementary SignalMath binop family complete
 > (`*~`/`+~`/`-~`/`/~`/`max~`/`min~`), the natural next step in hvcc dependency order is the **`clip~`
@@ -1039,6 +1040,31 @@ Ship the runtime as **bitcode**, LTO it with the patch. Gate everything on an
 
 ## Current focus (what the next cycle's tasks serve)
 
+**Phase 3 — cycle 26 (D50), K=1: R16 — mirror hvcc's `fma_replacement` bit-exactly.**
+hvcc (`hv2ir/HeavyGraph.py:693-741`, run AFTER `cascade_expansion` at :455/:459, recursing into subgraphs) replaces a `__mul~f` with exactly
+one connection on EACH inlet and exactly one outlet connection, whose single destination is an `__add~f` (either inlet) or an `__sub~f` (inlet
+0 only) that itself has exactly one connection on each inlet and ≥1 outlet connection, by `__fma~f` (a·b + c) / `__fms~f`. pdlang emits
+`fmul` + `fadd`/`fsub` (two roundings). Because cycle 25's fan-in now builds `__add~f` chains, any `*~` feeding a fan-in is a candidate (judge
+cycle 25: 154.43 dB). The worker must establish from hvcc source AND generated C: which pdlang shapes are `__mul~f` with two connected inlets
+(a scalar-arg `*~ k` — does HLangBinop give it a constant connection on inlet 1 or a `__mul_k~f` that never fuses?), what `__hv_fma_f` /
+`__hv_fms_f` are under HV_SIMD_NONE (`fmaf(a,b,c)` / `fmaf(a,b,-c)`?), and how a fan-in fold interacts (`cascade_expansion` runs first, so the
+LAST add of a chain or an inner one may fuse). Emit `llvm.fma.f32` (an explicit intrinsic, not a fast-math flag — C2-clean) only on verified
+shapes; wasm32 lowers it to wasi-libc `fmaf` (check it is a correctly-rounded fused op). Deliberate IR change on matching anchors only,
+every other anchor byte-identical; render + ctx; ARM uses the FPv4 `vfma.f32` (check).
+
+**Do NOT this cycle:** new objects, delays/tables (`delwrite~`/`delread~` need hvcc's table `resize` + `__delay` control messages at loadbang —
+a control-rate design step), control-rate, `expr` (D26), IR opt / fast-math flags / LLVM bump (D28), libpd (D27), retiring `pdlang_render`,
+edits to `ci/run.sh`/`harness/harness.py`/`harness/*.sh`/existing shims.
+
+**Looking ahead (judge note, not a commitment).** (a) a control-rate scheduler (loadbang, msg, `t`, `del`, `line~`) — prerequisite for
+test-line, test-phasor-control/-signal AND for `delwrite~`'s loadbang-time table resize; (b) `delwrite~`/`delread~` on the ctx ABI (an
+sr-dependent buffer: `pdlang_ctx_size()` has no sr argument today — an ABI decision for the judge before that cycle); (c) an OWL RUN of the ctx
+module (operator: D16).
+
+---
+
+*(Cycle-25 focus below — DONE + ACCEPTED: fan-in ‖ ARM ABI.)*
+
 **Phase 3 — cycle 25 (D49), K=2 parallel: correctness gap R18 ‖ ARM ABI R17.**
 - **w1-fanin (R18, G1).** Pd sums every signal connection into one inlet; hvcc makes it explicit in `HeavyGraph.cascade_expansion`
   (left-fold chain of `__add~f`: `((c0 + c1) + c2) + …` in `inlet_connections` order) plus its own paths for `dac~` (`HLangDac`) and the
@@ -1453,6 +1479,7 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   pass (test-wrap, and test-noise/test-lop/test-hip under a fixed `--hvcc-seed`) plus a handful of committed TEST_*_PD anchors, native+wasm.
   Cost ≈ 10 × 2 × 4 hvcc builds per gate. Also note (shipping, not parity): a user compiling a noise~ patch WITHOUT hvcc must pass
   `--noise-seed` today; a documented pdlang-owned default seed policy is needed before noise~ is usable outside the oracle (G3).
+  *Cycle 25:* still open; fan-in, ctx and ARM attributes are all verified only by manual judge sweeps (380 cmp + 7 harness patches).
 - **R15** *(OPEN, cycle 22 — cross-target numerics)* **Transcendentals computed at init use the TARGET's libm.** bp~'s `cos(ω)` is
   `llvm.cos.f32` at init: native lowers to glibc `cosf` (= the hvcc oracle's), wasm links wasi-libc `cosf`, which the cycle-22 worker
   measured 1 ULP off glibc on 20,112 of ~1.08e9 inputs in [0, 3.25) (judge did NOT reproduce; no render this cycle hit one). A 1-ULP a1
@@ -1470,6 +1497,8 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   mirrors `fma_replacement`'s exact match conditions (read its source: fan-out, which inlet, constant vs signal operands) and emits
   `llvm.fma.f32` (explicit fma, not a fast-math flag — C2-clean); expect deliberate IR changes on matching anchors, gated on inf dB
   native+wasm; note wasm's `fma` lowering must be checked (wasm32 has no fused f32 op in MVP — LLVM calls libm `fmaf`).
+  *Cycle 25:* exposure WIDENED by fan-in (a `*~` feeding a fan-in `__add~f` fuses in hvcc): judge `phasor~ 220 → *~ 0.3` + `osc~ 517` into
+  dac~ L = **154.43 dB** native+wasm+ctx (worker: 150.60 dB). Scheduled as cycle 26 (D50).
 - **R17** *(OPEN, cycle 24 — G2/OWL, pre-existing since the first `render-emit-arm`)* **thumbv7em objects are not executable on a
   Cortex-M4F.** Judge-checked (`llvm-objdump`/`llvm-readelf`, render AND ctx objects, and the committed `pdlang_render_arm.objdump.txt`):
   (1) soft-float calling convention despite the `eabihf` triple — `sr` arrives in `r2:r3` (`vmov d16, r2, r3`), no `Tag_ABI_VFP_args`, and
@@ -1478,12 +1507,20 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   FPv4-SP-D16 (Cortex-M4F) lacks → UsageFault on hardware. `pdlang_process`/the per-sample loop is f32-only (0 such ops). Never caught
   because ARM is emit+link only (D16) and the softfp link does not check FPU features. *Mitigation:* cycle 25 w2 (hard float ABI +
   `fpv4-sp-d16` features; deliberate ARM re-baseline).
+  **CLOSED cycle 25 (D50):** root cause = the UN-normalized `thumbv7em-none-eabihf` string handed to the TargetMachine (`eabihf` parsed into
+  the OS slot → soft float) + `+vfp4` (= D32 + FP64). Fix: `TargetMachine::normalize_triple` + `ARM_FEATURES = "+vfp4d16sp"`. Judge-checked on
+  7 patches × render + ctx: `Tag_ABI_VFP_args: AAPCS VFP`, `FP_arch: VFPv4-D16`, `HardFP_use: Single-Precision`, 0 `.f64`, 0 d16+, sr in
+  d0, hard-float link OK 14/14; the cycle-24 object is refused; the unit test fails with `+vfp4` restored. Soft-double init equivalence is
+  by IEEE spec, NOT measured (no ARM execution, D16).
 - **R18** *(OPEN, cycle 24 — G1 correctness, pre-existing)* **Signal-inlet fan-in is silently mis-lowered.** Pd (and hvcc's
   `cascade_expansion`) sum all signal connections into one inlet; pdlang's lowering resolves each inlet with `edges.iter().find(..)` and
   uses only the first edge (only `s~` rejects fan-in explicitly). Judge-measured vs hvcc (native, inf intra-cluster): two sources into dac~ L
   6.01 dB, into `*~ 0.5` 3.97 dB, into `lop~ 2000` 3.05/4.05 dB, into `hip~ 50` 0.17 dB; a fresh mixed patch 2.32 dB native+wasm (ctx and
   render paths identical — not a ctx defect). No committed anchor has fan-in, so the gate and the 47-anchor sweep could not see it. A
   silent wrong output is worse than a hard error (C6). *Mitigation:* cycle 25 w1 (implement hvcc's sum order; otherwise hard error).
+  **CLOSED cycle 25 (D50):** `InletOrder`/`resolve_fanin` sum every signal inlet as a left fold in hvcc's effective order; judge's own
+  patches (3-/4-edge mixed-magnitude, binop + `r~` re-appends, `*~` both inlets, lop~/hip~/bp~/clip~/wrap~, `s~` fan-in, noise~, identity
+  `*~ 1`) inf dB native+wasm+ctx; cycle-24 binary −170.79 … 0.97 dB on them. Residual: R16 now applies to `*~` sources in a fan-in.
 - **R19** *(OPEN, cycle 24 — infra)* **Harness/CI scratch dirs are keyed on `KIROCREW_SCRATCH`, not per process.** `harness.py` uses
   `$KIROCREW_SCRATCH/pdlang_harness` and `ci/run.sh` uses `$KIROCREW_SCRATCH/pdlang_ci_build` + a shared `CARGO_TARGET_DIR`; two concurrent
   runs in one scratch collide (judge cycle 24: overlapping runs returned "NO RESULT", never a false pass). Parallel workers share their
@@ -2170,3 +2207,19 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   **Cycle 25: K=2**, justified by DISJOINT files (w1: `src/src/slice0.rs` + its evidence; w2: `src/src/lib.rs`, `src/src/main.rs`, ARM refs +
   docs) and no intra-cycle dependency. R18 first because a silently wrong render is a G1 correctness defect on every object; R17 because the
   ctx ABI's main consumer (OWL) cannot execute today's objects.
+- D50 (cycle 25, judge): **fan-in (R18) + ARM hard-float ABI (R17) ACCEPTED (merged master `85fd68c`); cycle 26 = R16 fma_replacement, K=1.**
+  PART 0: `session` == master `846aad6` (no-op). Judge re-ran `ci/run.sh full` (env -i, own scratch) on integration `0c21db6`: EXIT 0, fmt +
+  clippy ran, 114/114, test-osc.pd native+wasm inf dB, IR byte-identical to the committed refs. Own sweep (`jsweep.py`, own baseline from `git
+  archive 39631b0`): 47 anchors × {mul, mul-wasm, ctx, ctx-wasm} `.ll`+`.o` + patch-less render-emit/-wasm = **380/380 identical**; fresh
+  `render-emit-arm` == committed `pdlang_render_arm.{o,ll}`. Own fan-in patches (`jfan.py`, not the worker's): `j_order` (3-edge
+  mixed-magnitude dac~ L; 4-edge dac~ R with a binop and an `r~` source), `j_order_perm` (same graph, different connect order), `j_binops`
+  (`*~` both inlets, lop~/hip~/bp~/clip~/wrap~ fan-in, 18 fadds), `j_sendnoise` (seeded noise~, `s~` fan-in, `r~` source, identity `*~ 1`
+  with 3 left edges): **inf dB native, wasm and ctx-native on all 4**, ctx == render cmp native+wasm; the two connect orders render **−7.78 dB**
+  apart and each matches hvcc (order is real and reproduced); cycle-24 binary −170.79 / −165.35 / 0.97 dB, and refuses the s~ fan-in. Hard
+  errors reproduced (signal into inlet 1 of `*~ 0.5`, edge into `sig~`). ARM: 7 patches × render + ctx → AAPCS VFP / VFPv4-D16 / SP, 0 `.f64`,
+  0 d16+, sr in d0, hard-float link 14/14; cycle-24 ctx object refused; the unit test FAILS with `ARM_FEATURES="+vfp4"` restored (judge
+  negative run). Rulings: the new `render-emit-mul-arm` subcommand KEPT (small, reuses the render path, needed to check render objects per
+  patch); `sig~` inlet hard error ACCEPTED (conservative; was silently ignored); the w1 serial-run process deviation (spawn refused by
+  governance) ACCEPTED — ownership held. **Cycle 26: R16** chosen over `delwrite~`/`delread~` (needs loadbang-time table resize = control-rate
+  design + an sr-dependent ctx size) because fan-in made the fused pattern common and it is a self-contained, oracle-checkable change. K=1
+  (one file).
