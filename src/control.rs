@@ -144,6 +144,10 @@ pub struct ControlPlan {
     /// its initial value (the creation arg, default 0), driven by
     /// [`CtlOp::SigSet`].
     pub sigs: Vec<(usize, f32)>,
+    /// Cycle 45: the timed class (`del` / `pipe` / `timer` dispatches reaching
+    /// `print`), docs/DESIGN-control-timed.md section 6 step 1. `None` on every
+    /// patch the static schedule lowers (their plan, IR and bytes are unchanged).
+    pub timed: Option<TimedPlan>,
 }
 
 /// Classes that make a patch "have control" (engage this module).
@@ -2369,7 +2373,7 @@ fn bng_names_empty(n: &Node) -> bool {
     name(4) && name(5)
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct DelSt {
     ms: f32,
     /// The dispatch (None = root) whose propagation touched this del.
@@ -2377,6 +2381,7 @@ struct DelSt {
     pending: Option<usize>,
 }
 
+#[derive(Clone)]
 struct Sim<'a> {
     patch: &'a Patch,
     /// Every control receiver of (node, outlet), in `#X connect` FILE order —
@@ -2424,6 +2429,10 @@ struct Sim<'a> {
     dels: HashMap<usize, DelSt>,
     disp: Vec<(Dispatch, bool)>,
     next_dfs: HashMap<Option<usize>, u32>,
+    /// Cycle 45: the timed class (`docs/DESIGN-control-timed.md` section 6 step 1):
+    /// hvcc's message queue simulated at compile time with symbolic timestamps.
+    /// `None` on the static (cycle-35) path, so nothing there changes.
+    tq: Option<TState>,
 }
 
 const MAX_DEPTH: usize = 256;
@@ -3284,6 +3293,9 @@ impl<'a> Sim<'a> {
             }
             return self.emit(node, 0, &m, cur, ops, depth);
         }
+        if self.tq.is_some() && self.timed_send(n, inlet, msg, depth)? {
+            return Ok(());
+        }
         match n.name.as_str() {
             "t" | "trigger" => {
                 let casts = trigger_casts(n)?;
@@ -3532,6 +3544,7 @@ fn print_only_nodes(
     send_name: &HashMap<usize, String>,
     bus: &HashMap<String, Vec<usize>>,
     seq_origin: &HashMap<usize, usize>,
+    timed: bool,
 ) -> HashSet<usize> {
     // Cycle 40: a control binop is a symbol sink too (`msg_isFloat(m, 0)` false:
     // the message is dropped on either inlet), and it only ever outputs floats.
@@ -3554,7 +3567,10 @@ fn print_only_nodes(
                     || n.name == HV_UNUSED_INLET
                     // Cycle 44: `list length` outputs only a float.
                     || (n.name == HV_LIST
-                        && matches!(n.args.first(), Some(Arg::Sym(t)) if t == "length")))
+                        && matches!(n.args.first(), Some(Arg::Sym(t)) if t == "length"))
+                    // Cycle 45 (timed path): `del` takes any symbol (`stop` clears, any
+                    // other is the default case: a bang), `timer` replaces any message.
+                    || (timed && matches!(n.name.as_str(), "del" | "delay" | "timer")))
         })
         .map(|n| n.index)
         .collect();
@@ -3576,7 +3592,10 @@ fn print_only_nodes(
                         || n.name.starts_with(HV_SWITCH)
                         || n.name == HV_SLICE
                         // Cycle 44: `__list` forwards (and tags) symbols.
-                        || n.name == HV_LIST));
+                        || n.name == HV_LIST
+                        // Cycle 45 (timed path): `pipe` schedules a copy of the whole
+                        // message (`flush` / `clear` are its commands).
+                        || (timed && n.name == "pipe")));
             if !relay || good.contains(&n.index) {
                 continue;
             }
@@ -3601,6 +3620,26 @@ impl ControlPlan {
     /// control at all (no msg / loadbang / t / del / bng / line~ and no edge into
     /// a phasor~) — every such patch is lowered exactly as before.
     pub fn build(patch: &Patch) -> Result<Option<ControlPlan>, String> {
+        // Cycle 45: the static (cycle-35..44) path first, unchanged. Only a patch it
+        // refuses AND whose control part is timed and decoupled from the signal
+        // graph tries the timed path; the static diagnostic is kept unless the
+        // timed path refuses with one of its NEW diagnostics (B26: no row moves).
+        match Self::build_mode(patch, false) {
+            Ok(p) => Ok(p),
+            Err(e) => {
+                if !timed_eligible(patch) {
+                    return Err(e);
+                }
+                match Self::build_mode(patch, true) {
+                    Ok(p) => Ok(p),
+                    Err(te) if is_new_timed_refusal(&te) => Err(te),
+                    Err(_) => Err(e),
+                }
+            }
+        }
+    }
+
+    fn build_mode(patch: &Patch, timed: bool) -> Result<Option<ControlPlan>, String> {
         let phasor_has_edge = |i: usize| patch.edges.iter().any(|e| e.dst_node == i);
         let engaged = patch.nodes.iter().any(|n| {
             is_engaging(n)
@@ -3642,7 +3681,7 @@ impl ControlPlan {
                     return Err(e.clone());
                 }
             }
-            if let Some(why) = refused_reason(n) {
+            if let Some(why) = refused_reason_m(n, timed) {
                 return Err(cerr(n, why));
             }
         }
@@ -3730,7 +3769,7 @@ impl ControlPlan {
                 continue;
             }
             // A control (message) edge.
-            if !is_ctl_supported(s) {
+            if !is_ctl_supported_m(s, timed) {
                 return Err(cerr(
                     s,
                     "is not a supported control source (loadbang, msg, t, del, bng)",
@@ -3759,7 +3798,7 @@ impl ControlPlan {
                     s.name, s.index, d.name, d.index, e.dst_inlet
                 ));
             }
-            if !is_signal_obj(d) && !is_ctl_supported(d) {
+            if !is_signal_obj(d) && !is_ctl_supported_m(d, timed) {
                 return Err(cerr(d, "is not a supported control target"));
             }
             if d.name == "loadbang" || d.name == "bng" {
@@ -3827,7 +3866,17 @@ impl ControlPlan {
                     trigger_casts(n)?;
                 }
                 "del" | "delay" => {
-                    del_arg_ms(n)?;
+                    let ms = del_arg_ms(n)?;
+                    if timed {
+                        timed_ms_ok(n, ms)?;
+                    }
+                }
+                "pipe" if timed => {
+                    let ms = pipe_arg_ms(n)?;
+                    timed_ms_ok(n, ms)?;
+                }
+                "timer" if timed && !n.args.is_empty() => {
+                    return Err(cerr(n, TIMED_TIMER_ARGS));
                 }
                 nm if binop_of(nm).is_some() => {
                     binop_arg(n, binop_of(nm).expect("binop"))?;
@@ -3888,7 +3937,7 @@ impl ControlPlan {
                 }
             }
         }
-        let print_only = print_only_nodes(patch, &out, &send_name, &bus, &seq_origin);
+        let print_only = print_only_nodes(patch, &out, &send_name, &bus, &seq_origin, timed);
         for n in &patch.nodes {
             if n.kind == NodeKind::Placeholder && n.name == "msg" {
                 let allow = print_only.contains(&n.index);
@@ -3949,11 +3998,23 @@ impl ControlPlan {
             dels: HashMap::new(),
             disp: Vec::new(),
             next_dfs: HashMap::new(),
+            tq: if timed { Some(TState::default()) } else { None },
         };
+        if timed {
+            check_self_rearming(patch, &sim.out, &sim.send_name, &sim.bus)?;
+        }
         let mut root_ops = Vec::new();
         if let Some(lb) = loadbangs.first() {
             sim.emit(lb.index, 0, &[MAtom::Bang], None, &mut root_ops, 0)?;
         }
+        let timed_plan = if timed {
+            if !root_ops.is_empty() {
+                return Err("control: the timed path produced a signal update (internal)".into());
+            }
+            Some(explore_timed(sim.clone())?)
+        } else {
+            None
+        };
         // Every dispatch, in creation order (parents first). A del's state is
         // touched from one dispatch only, so this order cannot change any value.
         let mut k = 0;
@@ -4042,6 +4103,7 @@ impl ControlPlan {
             phasors,
             oscs,
             sigs,
+            timed: timed_plan,
         }))
     }
 
@@ -4105,6 +4167,806 @@ impl ControlPlan {
 pub fn ms2samples(ms: f32, sr: f64) -> u32 {
     let m = if ms > 0.0 { ms } else { 0.0 }; // fmaxf(0, ms): NaN -> 0
     (m as f64 * sr / 1000.0) as u32
+}
+
+// ===========================================================================
+// Cycle 45 (task 45.1, B19 step 8): the TIMED static class.
+//
+// docs/DESIGN-control-timed.md section 6 step 1, spec `harness/control_timed_model.py`.
+// A control part that has `del` / `pipe` / `timer` dispatches reaching `print` (and
+// the value objects folded since cycle 39-44), with no self-rearming delay and no
+// coupling to the signal graph, has a FINITE message history rooted at the
+// loadbang. Every message VALUE is a compile-time constant except `timer`'s
+// (`(float) ts` / `samplerate`), but every TIMESTAMP is a sum of
+// `(hv_uint32_t)(fmaxf(0, ms) * sr / 1000.0)` terms (HeavyContext.hpp:39), so the
+// ORDER of the queue (HvMessageQueue.c: by ts, FIFO on ties) can depend on the
+// run-time sample rate. pdlang therefore runs hvcc's queue HERE, with symbolic
+// timestamps (a multiset of ms terms), and FORKS on every comparison it cannot
+// decide for all sample rates. The result is a decision tree over `sum(x) <= sum(y)`
+// guards whose leaves are complete print traces; `pdlang_init` evaluates the guards
+// for the run-time sr and stores the chosen leaf's event table, and
+// `pdlang_process` delivers each event when `now` reaches its timestamp
+// (docs/STATE-ABI.md 4m-4q, docs/DESIGN-control-runtime.md section 13).
+// ===========================================================================
+
+/// hvcc's `__HV_DELAY_MAX_MESSAGES` (HvControlDelay.h:20).
+pub const HV_DELAY_SLOTS: usize = 8;
+/// Upper bound on the decision tree's leaves (sample-rate-dependent orderings).
+pub const MAX_TIMED_LEAVES: usize = 64;
+/// Upper bound on print events in one trace (one ctx table entry each).
+pub const MAX_TIMED_EVENTS: usize = 256;
+/// Upper bound on queue dispatches along one path (a blow-up guard; a finite
+/// history is guaranteed by the self-rearming check).
+pub const MAX_TIMED_DISPATCHES: usize = 1024;
+/// The largest timestamp total (ms) accepted: `sum * 192 kHz / 1000 < 2^32`, so
+/// no timestamp or `(hv_uint32_t)` conversion wraps at any sr <= 192 kHz.
+pub const TIMED_MAX_TOTAL_MS: f64 = 4294967295.0 / 192.0;
+
+/// NEW diagnostics of the timed path (each a unique phrase, `is_new_timed_refusal`).
+pub const TIMED_QUEUE_REFUSAL: &str = "needs hvcc's run-time message queue (a periodic `metro`, \
+     a control `line`, or a `del` / `pipe` whose output re-arms its own left inlet): not lowered \
+     yet (the static timed table covers only a finite message history)";
+pub const TIMED_SLOTS_REFUSAL: &str = "more than 8 messages pending on one delay (hvcc's \
+     `__delay` has 8 slots and `hv_assert`s on a ninth) is not supported";
+pub const TIMED_FLUSH_REFUSAL: &str = "a message flushed out of this delay reaches the same \
+     delay again during the flush (hvcc's NOTE in HvControlDelay.c: its closing memclear orphans \
+     what was just scheduled) is not supported";
+pub const TIMED_TS_REFUSAL: &str = "a timed message whose timestamp can reach 2^32 samples \
+     (hvcc's hv_uint32_t timestamps wrap) is not supported";
+pub const TIMED_MS_REFUSAL: &str = "a non-finite delay time on the timed path (hvcc's \
+     `(hv_uint32_t)` conversion of it is undefined) is not supported";
+pub const TIMED_TIMER_OUT: &str = "a `timer` output that reaches anything but a `print` inlet \
+     directly is not lowered (its value is computed at init from the run-time sample rate)";
+pub const TIMED_TIMER_ARGS: &str = "a `timer` creation arg is dropped by hvcc (libs/pd/timer.pd \
+     has no `$1`): not verified, so it is not supported";
+pub const TIMED_PIPE_ARGS: &str = "a `pipe` with more than one creation arg (Pd's typed pipe; \
+     hvcc's libs/pd/pipe.pd keeps only `$1`) is not supported";
+pub const TIMED_BOUND_REFUSAL: &str = "the timed schedule is too large to tabulate (more \
+     sample-rate-dependent orderings, print events or dispatches than pdlang's static table \
+     holds) and needs the run-time queue";
+pub const TIMED_INLET_REFUSAL: &str = "has no such inlet on the timed path";
+
+const TIMED_NEW: [&str; 10] = [
+    TIMED_QUEUE_REFUSAL,
+    TIMED_SLOTS_REFUSAL,
+    TIMED_FLUSH_REFUSAL,
+    TIMED_TS_REFUSAL,
+    TIMED_MS_REFUSAL,
+    TIMED_TIMER_OUT,
+    TIMED_TIMER_ARGS,
+    TIMED_PIPE_ARGS,
+    TIMED_BOUND_REFUSAL,
+    TIMED_INLET_REFUSAL,
+];
+
+fn is_new_timed_refusal(e: &str) -> bool {
+    TIMED_NEW.iter().any(|t| e.contains(t))
+}
+
+/// The timed classes of a patch (any one makes it a candidate).
+fn is_timed_obj(n: &Node) -> bool {
+    n.kind == NodeKind::Object
+        && matches!(
+            n.name.as_str(),
+            "del" | "delay" | "pipe" | "timer" | "metro" | "line"
+        )
+}
+
+/// Cycle 45: a patch the timed path may lower: it has a timed object and its
+/// control part is DECOUPLED from the signal graph (no edge between a signal
+/// object and a control object, either way), as the model's control-only subset.
+fn timed_eligible(patch: &Patch) -> bool {
+    if !patch.nodes.iter().any(is_timed_obj) {
+        return false;
+    }
+    patch.edges.iter().all(|e| {
+        match (patch.node(e.src_node), patch.node(e.dst_node)) {
+            (Some(s), Some(d)) => is_signal_obj(s) == is_signal_obj(d),
+            _ => false,
+        }
+    })
+}
+
+/// `refused_reason`, with the timed path's classes: `pipe` / `timer` are lowered,
+/// `metro` / control `line` get the NEW run-time-queue diagnostic.
+fn refused_reason_m(n: &Node, timed: bool) -> Option<&'static str> {
+    if timed && n.kind == NodeKind::Object {
+        match n.name.as_str() {
+            "pipe" | "timer" => return None,
+            "metro" | "line" => return Some(TIMED_QUEUE_REFUSAL),
+            _ => {}
+        }
+    }
+    refused_reason(n)
+}
+
+fn is_ctl_supported_m(n: &Node, timed: bool) -> bool {
+    is_ctl_supported(n)
+        || (timed && n.kind == NodeKind::Object && matches!(n.name.as_str(), "pipe" | "timer"))
+}
+
+/// `pipe`'s delay (libs/pd/pipe.pd `@hv_arg \$1 delay float 0`).
+fn pipe_arg_ms(n: &Node) -> Result<f32, String> {
+    match n.args.as_slice() {
+        [] => Ok(0.0),
+        [Arg::Num(v)] => Ok(c_float_literal(*v)),
+        [Arg::Sym(_)] => Err(cerr(n, "the pipe delay arg is not a number")),
+        _ => Err(cerr(n, TIMED_PIPE_ARGS)),
+    }
+}
+
+fn timed_ms_ok(n: &Node, ms: f32) -> Result<(), String> {
+    if !ms.is_finite() {
+        return Err(cerr(n, TIMED_MS_REFUSAL));
+    }
+    Ok(())
+}
+
+/// A `del` / `pipe` whose output can reach its own LEFT inlet (through any control
+/// path or bus) re-arms itself: an unbounded event stream (DESIGN-control-timed
+/// section 2). Refused with the run-time-queue diagnostic.
+fn check_self_rearming(
+    patch: &Patch,
+    out: &HashMap<(usize, usize), Vec<(usize, usize)>>,
+    send_name: &HashMap<usize, String>,
+    bus: &HashMap<String, Vec<usize>>,
+) -> Result<(), String> {
+    for n in &patch.nodes {
+        if !(n.kind == NodeKind::Object && matches!(n.name.as_str(), "del" | "delay" | "pipe")) {
+            continue;
+        }
+        let start = n.index;
+        let mut seen: HashSet<usize> = HashSet::new();
+        let mut stack: Vec<usize> = ctl_succ(patch, out, send_name, bus, start);
+        let feeds_left = |v: usize| {
+            out.iter()
+                .any(|((s, _), ds)| *s == v && ds.iter().any(|d| *d == (start, 0)))
+        };
+        if feeds_left(start) {
+            return Err(cerr(n, TIMED_QUEUE_REFUSAL));
+        }
+        while let Some(v) = stack.pop() {
+            if !seen.insert(v) {
+                continue;
+            }
+            if feeds_left(v) {
+                return Err(cerr(n, TIMED_QUEUE_REFUSAL));
+            }
+            if v != start {
+                stack.extend(ctl_succ(patch, out, send_name, bus, v));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A symbolic timestamp: the multiset of positive ms terms whose
+/// `(hv_uint32_t)(ms * sr / 1000.0)` values sum to it (sorted ascending; an empty
+/// expression is ts 0). A delay of `ms <= 0` contributes 0 samples and no term.
+pub type TsExpr = Vec<f32>;
+
+fn ts_push(t: &TsExpr, ms: f32) -> TsExpr {
+    let mut v = t.clone();
+    if ms > 0.0 {
+        let at = v.partition_point(|x| *x <= ms);
+        v.insert(at, ms);
+    }
+    v
+}
+
+/// One atom of a timed print: a compile-time constant, or (`timer`) a value the
+/// init code computes in f32 from two timestamps (index into the event's timers).
+#[derive(Clone, Debug, PartialEq)]
+pub enum TAtom {
+    C(MAtom),
+    Timer(usize),
+}
+
+/// One print event of a trace: its timestamp, its (label, atoms) template, and per
+/// `TAtom::Timer` the (now, start) timestamps (`None` start = the `-`'s k = 0).
+#[derive(Clone, Debug, PartialEq)]
+pub struct TEvent {
+    pub ts: TsExpr,
+    pub tpl: usize,
+    pub timers: Vec<(TsExpr, Option<TsExpr>)>,
+}
+
+/// The decision tree: `Le` tests `sum(x) <= sum(y)` (u32 sums of truncated terms).
+#[derive(Clone, Debug, PartialEq)]
+pub enum TTree {
+    Leaf(usize),
+    Le {
+        x: TsExpr,
+        y: TsExpr,
+        yes: Box<TTree>,
+        no: Box<TTree>,
+    },
+}
+
+/// The timed plan: templates, one event list per leaf, and the tree.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TimedPlan {
+    pub templates: Vec<(String, Vec<TAtom>)>,
+    pub leaves: Vec<Vec<TEvent>>,
+    pub tree: TTree,
+}
+
+/// A value of the reference trace (`TimedPlan::trace_at`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum TVal {
+    Bang,
+    F(f32),
+    S(String),
+}
+
+/// `(hv_uint32_t)(ms * sr / 1000.0)` summed with u32 wrap (hvcc's `ts + o->delay`).
+pub fn ts_eval(t: &[f32], sr: f64) -> u32 {
+    t.iter()
+        .fold(0u32, |a, ms| a.wrapping_add(ms2samples(*ms, sr)))
+}
+
+/// `timer`'s value (libs/pd/timer.pd): `(float) now - (float) start` (`[-]`,
+/// HvControlBinop.c:27) divided (`[/]`, :29, `k != 0 ? f / k : 0`) by
+/// `(float) sr / 1000` (`system samplerate` = `(float) hv_getSampleRate`,
+/// HvControlSystem.c:24, then `[/ 1000]`), all f32.
+pub fn timer_value(now: u32, start: Option<u32>, sr: f64) -> f32 {
+    let d = now as f32 - start.map(|s| s as f32).unwrap_or(0.0);
+    let k = (sr as f32) / 1000.0f32;
+    if k != 0.0 {
+        d / k
+    } else {
+        0.0
+    }
+}
+
+impl TimedPlan {
+    /// Any print at all (the dac~-less rule, slice0).
+    pub fn has_print(&self) -> bool {
+        self.leaves.iter().any(|l| !l.is_empty())
+    }
+
+    /// The leaf `pdlang_init` selects for `sr` (the IR evaluates the same guards).
+    pub fn leaf_at(&self, sr: f64) -> usize {
+        let mut t = &self.tree;
+        loop {
+            match t {
+                TTree::Leaf(i) => return *i,
+                TTree::Le { x, y, yes, no } => {
+                    t = if ts_eval(x, sr) <= ts_eval(y, sr) { yes } else { no };
+                }
+            }
+        }
+    }
+
+    /// Reference trace for `sr` when the host processes `horizon` samples: every
+    /// event with `ts < horizon` (pdlang_process delivers `ts <= now` before sample
+    /// `now`), in table order. Mirrors the IR.
+    pub fn trace_at(&self, sr: f64, horizon: u64) -> Vec<(u32, String, Vec<TVal>)> {
+        let mut out = Vec::new();
+        for ev in &self.leaves[self.leaf_at(sr)] {
+            let ts = ts_eval(&ev.ts, sr);
+            if (ts as u64) >= horizon {
+                break;
+            }
+            let (label, atoms) = &self.templates[ev.tpl];
+            let vals = atoms
+                .iter()
+                .map(|a| match a {
+                    TAtom::C(MAtom::Bang) => TVal::Bang,
+                    TAtom::C(MAtom::F(v)) => TVal::F(*v),
+                    TAtom::C(MAtom::Stop) => TVal::S("stop".into()),
+                    TAtom::C(MAtom::Sym(s)) => TVal::S(s.clone()),
+                    TAtom::Timer(k) => {
+                        let (n, s) = &ev.timers[*k];
+                        TVal::F(timer_value(
+                            ts_eval(n, sr),
+                            s.as_ref().map(|s| ts_eval(s, sr)),
+                            sr,
+                        ))
+                    }
+                })
+                .collect();
+            out.push((ts, label.clone(), vals));
+        }
+        out
+    }
+
+    /// The most events of any leaf (the ctx table capacity).
+    pub fn capacity(&self) -> usize {
+        self.leaves.iter().map(|l| l.len()).max().unwrap_or(0)
+    }
+
+    /// The most `timer` floats of any template (ctx floats per event).
+    pub fn floats_per_event(&self) -> usize {
+        self.templates
+            .iter()
+            .map(|(_, a)| a.iter().filter(|x| matches!(x, TAtom::Timer(_))).count())
+            .max()
+            .unwrap_or(0)
+    }
+}
+
+#[derive(Clone, Debug)]
+enum RawAtom {
+    C(MAtom),
+    Timer { now: TsExpr, start: Option<TsExpr> },
+}
+
+#[derive(Clone, Debug)]
+struct RawEv {
+    ts: TsExpr,
+    label: String,
+    atoms: Vec<RawAtom>,
+}
+
+#[derive(Clone, Debug)]
+struct TNode {
+    ts: TsExpr,
+    /// Insertion order (FIFO on equal timestamps).
+    seq: u64,
+    /// The `del` / `pipe` node that owns it.
+    delay: usize,
+    msg: Vec<MAtom>,
+    live: bool,
+}
+
+#[derive(Clone, Debug)]
+struct TDelay {
+    /// The delay in ms; hvcc stores `ms2samples(ms)` at set time, the same value.
+    ms: f32,
+    slots: [Option<usize>; HV_DELAY_SLOTS],
+}
+
+/// hvcc's queue + every `__delay` / `timer` state, with symbolic timestamps.
+#[derive(Clone, Debug, Default)]
+struct TState {
+    now: TsExpr,
+    q: Vec<TNode>,
+    seq: u64,
+    delays: HashMap<usize, TDelay>,
+    /// Per `timer`: the start timestamp (`[-]`'s stored k; absent = 0).
+    timers: HashMap<usize, TsExpr>,
+    events: Vec<RawEv>,
+    /// Delays whose flush is running (a re-entry is refused).
+    flushing: HashSet<usize>,
+    dispatches: usize,
+}
+
+impl<'a> Sim<'a> {
+    fn tq(&mut self) -> &mut TState {
+        self.tq.as_mut().expect("timed state")
+    }
+
+    fn tdelay(&mut self, n: &Node) -> Result<&mut TDelay, String> {
+        let ms = if n.name == "pipe" {
+            pipe_arg_ms(n)?
+        } else {
+            del_arg_ms(n)?
+        };
+        Ok(self.tq().delays.entry(n.index).or_insert(TDelay {
+            ms,
+            slots: [None; HV_DELAY_SLOTS],
+        }))
+    }
+
+    /// `cDelay_onMessage` inlet 0 `clear` (HvControlDelay.c:42-50).
+    fn tclear(&mut self, n: &Node) -> Result<(), String> {
+        if self.tq().flushing.contains(&n.index) {
+            return Err(cerr(n, TIMED_FLUSH_REFUSAL));
+        }
+        let slots = self.tdelay(n)?.slots;
+        for q in slots.iter().flatten() {
+            self.tq().q[*q].live = false; // hv_cancelMessage
+        }
+        self.tdelay(n)?.slots = [None; HV_DELAY_SLOTS];
+        Ok(())
+    }
+
+    /// `cDelay_onMessage` inlet 0, anything else (:51-62): a copy of the message
+    /// at `ts + delay` into the first free slot.
+    fn tschedule(&mut self, n: &Node, msg: &[MAtom]) -> Result<(), String> {
+        if self.tq().flushing.contains(&n.index) {
+            return Err(cerr(n, TIMED_FLUSH_REFUSAL));
+        }
+        let ms = self.tdelay(n)?.ms;
+        timed_ms_ok(n, ms)?;
+        let free = self.tdelay(n)?.slots.iter().position(|s| s.is_none());
+        let slot = free.ok_or_else(|| cerr(n, TIMED_SLOTS_REFUSAL))?;
+        let ts = ts_push(&self.tq().now, ms);
+        if ts.iter().map(|x| *x as f64).sum::<f64>() >= TIMED_MAX_TOTAL_MS {
+            return Err(cerr(n, TIMED_TS_REFUSAL));
+        }
+        let st = self.tq();
+        st.seq += 1;
+        let node = TNode {
+            ts,
+            seq: st.seq,
+            delay: n.index,
+            msg: msg.to_vec(),
+            live: true,
+        };
+        st.q.push(node);
+        let id = st.q.len() - 1;
+        self.tdelay(n)?.slots[slot] = Some(id);
+        Ok(())
+    }
+
+    /// `cDelay_onMessage` inlet 0 `flush` (:27-41): in SLOT order, re-stamp each
+    /// pending message to now, send it (its slot cleared first,
+    /// `cDelay_clearExecutingMessage`), cancel it; then clear every slot.
+    fn tflush(&mut self, n: &Node, depth: usize) -> Result<(), String> {
+        if self.tq().flushing.contains(&n.index) {
+            return Err(cerr(n, TIMED_FLUSH_REFUSAL));
+        }
+        self.tq().flushing.insert(n.index);
+        for i in 0..HV_DELAY_SLOTS {
+            let q = match self.tdelay(n)?.slots[i] {
+                Some(q) => q,
+                None => continue,
+            };
+            self.tdelay(n)?.slots[i] = None;
+            let msg = self.tq().q[q].msg.clone();
+            self.tq().q[q].live = false;
+            let mut ops = Vec::new();
+            self.emit(n.index, 0, &msg, None, &mut ops, depth)?;
+            if !ops.is_empty() {
+                return Err(cerr(n, "a timed dispatch reached a signal object (internal)"));
+            }
+        }
+        self.tq().flushing.remove(&n.index);
+        self.tdelay(n)?.slots = [None; HV_DELAY_SLOTS];
+        Ok(())
+    }
+
+    /// The timed path's objects (`del` / `pipe` / `timer` / `print`). `Ok(false)`:
+    /// not one of them (the static code handles the node).
+    fn timed_send(
+        &mut self,
+        n: &'a Node,
+        inlet: usize,
+        msg: &[MAtom],
+        depth: usize,
+    ) -> Result<bool, String> {
+        if n.kind != NodeKind::Object {
+            return Ok(false);
+        }
+        match n.name.as_str() {
+            "del" | "delay" => {
+                // libs/pd/delay.pd: inlet 0 -> `__switchcase stop`: `stop` -> clear;
+                // default -> [t b a a]: clear, (a float) set the delay, schedule a
+                // bang. Inlet 1 -> `__delay` inlet 1 (a float sets the ms).
+                match inlet {
+                    0 => {
+                        self.tclear(n)?;
+                        if msg.first() == Some(&MAtom::Stop) {
+                            return Ok(true);
+                        }
+                        if let Some(MAtom::F(v)) = msg.first() {
+                            timed_ms_ok(n, *v)?;
+                            self.tdelay(n)?.ms = *v;
+                        }
+                        self.tschedule(n, &[MAtom::Bang])?;
+                    }
+                    1 => {
+                        if let Some(MAtom::F(v)) = msg.first() {
+                            timed_ms_ok(n, *v)?;
+                            self.tdelay(n)?.ms = *v;
+                        }
+                    }
+                    _ => return Err(cerr(n, TIMED_INLET_REFUSAL)),
+                }
+                Ok(true)
+            }
+            "pipe" => {
+                // libs/pd/pipe.pd: inlet 0 -> `__delay` inlet 0 (flush / clear /
+                // schedule a copy of the WHOLE message), inlet 1 -> `__delay` inlet 1.
+                match (inlet, msg.first()) {
+                    (0, Some(MAtom::Sym(s))) if s == "flush" => self.tflush(n, depth)?,
+                    (0, Some(MAtom::Sym(s))) if s == "clear" => self.tclear(n)?,
+                    (0, _) => self.tschedule(n, msg)?,
+                    (1, Some(MAtom::F(v))) => {
+                        timed_ms_ok(n, *v)?;
+                        self.tdelay(n)?.ms = *v;
+                    }
+                    (1, _) => {}
+                    _ => return Err(cerr(n, TIMED_INLET_REFUSAL)),
+                }
+                Ok(true)
+            }
+            "timer" => {
+                // libs/pd/timer.pd: inlet 0 (any message) -> `currentTime` -> the
+                // `[-]`'s cold inlet: start = (float) ts. Inlet 1 (any) -> [t a a]:
+                // `samplerate` -> `[/ 1000]` -> `[/]` k, then `currentTime` -> `[-]`
+                // hot -> `[/]` hot -> outlet: ((float) now - start) / (sr / 1000).
+                match inlet {
+                    0 => {
+                        let now = self.tq().now.clone();
+                        self.tq().timers.insert(n.index, now);
+                    }
+                    1 => {
+                        let now = self.tq().now.clone();
+                        let start = self.tq().timers.get(&n.index).cloned();
+                        let dsts = self.out.get(&(n.index, 0)).cloned().unwrap_or_default();
+                        for (d, di) in dsts {
+                            let dn = self.node(d)?;
+                            if !(dn.kind == NodeKind::Object && dn.name == "print" && di == 0) {
+                                return Err(cerr(n, TIMED_TIMER_OUT));
+                            }
+                            let label = print_label(dn)?;
+                            self.tq().events.push(RawEv {
+                                ts: now.clone(),
+                                label,
+                                atoms: vec![RawAtom::Timer {
+                                    now: now.clone(),
+                                    start: start.clone(),
+                                }],
+                            });
+                        }
+                    }
+                    _ => return Err(cerr(n, TIMED_INLET_REFUSAL)),
+                }
+                Ok(true)
+            }
+            "print" => {
+                if inlet != 0 {
+                    return Err(cerr(n, &format!("print has no inlet {}", inlet)));
+                }
+                let label = print_label(n)?;
+                let now = self.tq().now.clone();
+                self.tq().events.push(RawEv {
+                    ts: now,
+                    label,
+                    atoms: msg.iter().cloned().map(RawAtom::C).collect(),
+                });
+                Ok(true)
+            }
+            _ => Ok(false),
+        }
+    }
+
+    /// Pop + dispatch one queue node (Heavy_NAME.cpp process: `sendMessage` of the
+    /// node's object; `__delay`'s first clears its executing slot).
+    fn tdispatch(&mut self, qi: usize) -> Result<(), String> {
+        let node = self.tq().q[qi].clone();
+        let dn = self.node(node.delay)?;
+        let st = self.tq();
+        st.q[qi].live = false;
+        st.now = node.ts.clone();
+        st.dispatches += 1;
+        if st.dispatches > MAX_TIMED_DISPATCHES {
+            return Err(cerr(dn, TIMED_BOUND_REFUSAL));
+        }
+        if let Some(d) = st.delays.get_mut(&node.delay) {
+            for s in d.slots.iter_mut() {
+                if *s == Some(qi) {
+                    *s = None;
+                }
+            }
+        }
+        let mut ops = Vec::new();
+        self.emit(node.delay, 0, &node.msg, None, &mut ops, 0)?;
+        if !ops.is_empty() {
+            return Err(cerr(dn, "a timed dispatch reached a signal object (internal)"));
+        }
+        Ok(())
+    }
+}
+
+/// `sum(x) <= sum(y)` for every sample rate? Common terms cancel; `Some(true)` if
+/// x is dominated term by term (ms2samples is non-decreasing in ms, extra terms
+/// are >= 0); else the path's assumptions (and the linear bounds they imply) may
+/// decide it; `None` = fork.
+fn decide_le(x: &[f32], y: &[f32], asm: &[(TsExpr, TsExpr, bool)]) -> (TsExpr, TsExpr, Option<bool>) {
+    let (xc, yc) = cancel_common(x, y);
+    if xc.is_empty() {
+        return (xc, yc, Some(true));
+    }
+    if dominated(&xc, &yc) {
+        return (xc, yc, Some(true));
+    }
+    if let Some((_, _, v)) = asm.iter().find(|(a, b, _)| *a == xc && *b == yc) {
+        return (xc, yc, Some(*v));
+    }
+    let (lo, hi) = r_interval(asm);
+    let t = feasible(lo, hi, &le_constraint(&xc, &yc, true));
+    let f = feasible(lo, hi, &le_constraint(&xc, &yc, false));
+    let v = match (t, f) {
+        (true, false) => Some(true),
+        (false, true) => Some(false),
+        _ => None,
+    };
+    (xc, yc, v)
+}
+
+fn cancel_common(x: &[f32], y: &[f32]) -> (TsExpr, TsExpr) {
+    let mut ys: Vec<f32> = y.to_vec();
+    let mut xs = Vec::new();
+    for v in x {
+        if let Some(i) = ys.iter().position(|w| w.to_bits() == v.to_bits()) {
+            ys.remove(i);
+        } else {
+            xs.push(*v);
+        }
+    }
+    (xs, ys)
+}
+
+fn dominated(x: &[f32], y: &[f32]) -> bool {
+    if x.len() > y.len() {
+        return false;
+    }
+    let mut a = x.to_vec();
+    let mut b = y.to_vec();
+    a.sort_by(|p, q| q.total_cmp(p));
+    b.sort_by(|p, q| q.total_cmp(p));
+    a.iter().zip(&b).all(|(p, q)| p <= q)
+}
+
+/// The NECESSARY condition on r = sr / 1000 > 0 that one guard outcome implies,
+/// as `(a, b, less)`: `a * r < b` (less) or `a * r > b`. With `v = ms * r (1 +- e)`
+/// (two double roundings) and `s = floor(v)` in `(v - 1, v]`:
+/// `sum x <= sum y` needs `Mx r (1-e) - kx < My r (1+e)`; `sum x >= sum y + 1`
+/// needs `Mx r (1+e) > My r (1-e) - ky + 1`. Sound (never excludes a real r).
+fn le_constraint(x: &[f32], y: &[f32], le: bool) -> (f64, f64, bool) {
+    const E: f64 = 1e-9;
+    let mx: f64 = x.iter().map(|v| *v as f64).sum();
+    let my: f64 = y.iter().map(|v| *v as f64).sum();
+    let (kx, ky) = (x.len() as f64, y.len() as f64);
+    if le {
+        (mx * (1.0 - E) - my * (1.0 + E), kx, true)
+    } else {
+        (mx * (1.0 + E) - my * (1.0 - E), 1.0 - ky, false)
+    }
+}
+
+fn apply_constraint(lo: f64, hi: f64, c: &(f64, f64, bool)) -> Option<(f64, f64)> {
+    let (a, b, less) = *c;
+    let (mut lo, mut hi) = (lo, hi);
+    if a.abs() < 1e-300 {
+        let ok = if less { 0.0 < b } else { 0.0 > b };
+        return if ok { Some((lo, hi)) } else { None };
+    }
+    let q = b / a;
+    // a r < b: a > 0 -> r < q; a < 0 -> r > q.  a r > b: the reverse.
+    if (a > 0.0) == less {
+        hi = hi.min(q);
+    } else {
+        lo = lo.max(q);
+    }
+    Some((lo, hi))
+}
+
+fn r_interval(asm: &[(TsExpr, TsExpr, bool)]) -> (f64, f64) {
+    let (mut lo, mut hi) = (0.0f64, f64::INFINITY);
+    for (x, y, v) in asm {
+        if let Some((l, h)) = apply_constraint(lo, hi, &le_constraint(x, y, *v)) {
+            lo = l;
+            hi = h;
+        }
+    }
+    (lo, hi)
+}
+
+/// Is some r in (lo, hi) (after the constraint) possible? Conservative: only a
+/// clearly empty interval counts as infeasible.
+fn feasible(lo: f64, hi: f64, c: &(f64, f64, bool)) -> bool {
+    match apply_constraint(lo, hi, c) {
+        None => false,
+        Some((l, h)) => l < h * (1.0 + 1e-6) + 1e-12,
+    }
+}
+
+struct TAcc {
+    leaves: Vec<Vec<RawEv>>,
+    forks: usize,
+}
+
+fn explore(mut sim: Sim, asm: Vec<(TsExpr, TsExpr, bool)>, acc: &mut TAcc) -> Result<TTree, String> {
+    loop {
+        let live: Vec<usize> = {
+            let st = sim.tq();
+            (0..st.q.len()).filter(|i| st.q[*i].live).collect()
+        };
+        if live.is_empty() {
+            let ev = std::mem::take(&mut sim.tq().events);
+            if ev.len() > MAX_TIMED_EVENTS {
+                return Err(format!("control: {}", TIMED_BOUND_REFUSAL));
+            }
+            acc.leaves.push(ev);
+            return Ok(TTree::Leaf(acc.leaves.len() - 1));
+        }
+        let mut best = live[0];
+        let mut fork: Option<(TsExpr, TsExpr)> = None;
+        for &c in &live[1..] {
+            let st = sim.tq();
+            let (a, b) = (&st.q[c], &st.q[best]);
+            // `c` pops before `best` iff (ts_c, seq_c) < (ts_b, seq_b).
+            let (x, y, want) = if a.seq < b.seq {
+                (a.ts.clone(), b.ts.clone(), true) // ts_c <= ts_b
+            } else {
+                (b.ts.clone(), a.ts.clone(), false) // !(ts_b <= ts_c)
+            };
+            let (xc, yc, v) = decide_le(&x, &y, &asm);
+            match v {
+                Some(v) => {
+                    if v == want {
+                        best = c;
+                    }
+                }
+                None => {
+                    fork = Some((xc, yc));
+                    break;
+                }
+            }
+        }
+        if let Some((x, y)) = fork {
+            acc.forks += 1;
+            if acc.forks >= MAX_TIMED_LEAVES {
+                return Err(format!("control: {}", TIMED_BOUND_REFUSAL));
+            }
+            let mut a1 = asm.clone();
+            a1.push((x.clone(), y.clone(), true));
+            let yes = explore(sim.clone(), a1, acc)?;
+            let mut a2 = asm;
+            a2.push((x.clone(), y.clone(), false));
+            let no = explore(sim, a2, acc)?;
+            return Ok(TTree::Le {
+                x,
+                y,
+                yes: Box::new(yes),
+                no: Box::new(no),
+            });
+        }
+        sim.tdispatch(best)?;
+    }
+}
+
+/// Run hvcc's queue from the loadbang instant (already propagated into `sim`)
+/// to exhaustion on every sample-rate-dependent ordering; collect the templates.
+fn explore_timed(sim: Sim) -> Result<TimedPlan, String> {
+    let mut acc = TAcc {
+        leaves: Vec::new(),
+        forks: 0,
+    };
+    let tree = explore(sim, Vec::new(), &mut acc)?;
+    let mut templates: Vec<(String, Vec<TAtom>)> = Vec::new();
+    let mut leaves = Vec::new();
+    for raw in acc.leaves {
+        let mut evs = Vec::new();
+        for r in raw {
+            let mut timers = Vec::new();
+            let atoms: Vec<TAtom> = r
+                .atoms
+                .iter()
+                .map(|a| match a {
+                    RawAtom::C(m) => TAtom::C(m.clone()),
+                    RawAtom::Timer { now, start } => {
+                        timers.push((now.clone(), start.clone()));
+                        TAtom::Timer(timers.len() - 1)
+                    }
+                })
+                .collect();
+            let key = (r.label.clone(), atoms);
+            let tpl = match templates.iter().position(|t| *t == key) {
+                Some(i) => i,
+                None => {
+                    templates.push(key);
+                    templates.len() - 1
+                }
+            };
+            evs.push(TEvent {
+                ts: r.ts,
+                tpl,
+                timers,
+            });
+        }
+        leaves.push(evs);
+    }
+    Ok(TimedPlan {
+        templates,
+        leaves,
+        tree,
+    })
 }
 
 #[cfg(test)]
@@ -5667,5 +6529,45 @@ mod tests {
             "{}",
             e
         );
+    }
+}
+
+#[cfg(test)]
+mod timed_explore_dump {
+    use super::*;
+    use crate::pdparse::parse_patch;
+
+    #[test]
+    #[ignore]
+    fn dump_timed_targets() {
+        let up = "/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control/";
+        let ev = concat!(env!("CARGO_MANIFEST_DIR"), "/../harness/evidence/");
+        let files = [
+            format!("{}test-delay.pd", up),
+            format!("{}test-pipe.pd", up),
+            format!("{}test-timer.pd", up),
+            format!("{}test-metro.pd", up),
+            format!("{}test-line.pd", up),
+            format!("{}timedmodel-cycle44/probes/t1_del_same_sample_fifo.pd", ev),
+            format!("{}timedmodel-cycle44/probes/t3_pipe_pending_flush_slots.pd", ev),
+            format!("{}timedmodel-cycle44/probes/t2_metro_stopped_by_del_timer.pd", ev),
+        ];
+        for f in files.iter() {
+            let txt = std::fs::read_to_string(f).unwrap();
+            let p = ControlPlan::build(&parse_patch(&txt).unwrap());
+            match p {
+                Ok(Some(p)) => match &p.timed {
+                    Some(t) => {
+                        println!("== {} leaves={} cap={}", f, t.leaves.len(), t.capacity());
+                        for (ts, l, v) in t.trace_at(48000.0, 100 * 1024) {
+                            println!("  [@ {:.3}] {}: {:?}", 1000.0 * ts as f64 / 48000.0, l, v);
+                        }
+                    }
+                    None => println!("== {} static plan", f),
+                },
+                Ok(None) => println!("== {} none", f),
+                Err(e) => println!("== {} ERR {}", f, e),
+            }
+        }
     }
 }
