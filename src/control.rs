@@ -9592,3 +9592,241 @@ mod queue_tests {
         assert!(p.queue.is_none() && p.timed.is_some());
     }
 }
+
+/// Cycle 47 (w2-ctlmisc): libs/pd `tgl` / `stripnote` / `random` / `makenote` from their
+/// verbatim text, the empty object box, the shapes hvcc rejects (DESIGN-control-runtime
+/// section 15).
+#[cfg(test)]
+mod misc_tests {
+    use super::*;
+    use crate::pdparse::parse_patch;
+
+    const LIBS: &str =
+        "/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd";
+
+    fn up(name: &str) -> String {
+        std::fs::read_to_string(format!(
+            "/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control/{}",
+            name
+        ))
+        .expect("hvcc test patch")
+    }
+
+    fn build(pd: &str) -> Result<Option<ControlPlan>, String> {
+        ControlPlan::build(&parse_patch(pd).expect("parses"))
+    }
+
+    /// "label: atoms" of every loadbang-instant print, in order.
+    fn prints(pd: &str) -> Vec<String> {
+        let p = build(pd).expect("lowers").expect("engaged");
+        p.root_ops
+            .iter()
+            .filter_map(|o| match o {
+                CtlOp::Print { label, atoms } => {
+                    let t: Vec<String> = atoms
+                        .iter()
+                        .map(|a| match a {
+                            MAtom::F(f) => format!("{}", f),
+                            MAtom::Bang => "bang".to_string(),
+                            MAtom::Stop => "stop".to_string(),
+                            MAtom::Sym(s) => s.clone(),
+                        })
+                        .collect();
+                    Some(format!("{}: {}", label, t.join(" ")))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn v(s: &[&str]) -> Vec<String> {
+        s.iter().map(|x| x.to_string()).collect()
+    }
+
+    /// The embedded LIB_* texts are byte-identical to hvcc's libs/pd files.
+    #[test]
+    fn embedded_libs_are_verbatim() {
+        for (name, text) in [
+            ("tgl", LIB_TGL),
+            ("stripnote", LIB_STRIPNOTE),
+            ("random", LIB_RANDOM),
+            ("makenote", LIB_MAKENOTE),
+        ] {
+            let f = std::fs::read_to_string(format!("{}/{}.pd", LIBS, name)).expect("libs/pd");
+            assert_eq!(f, text, "{}", name);
+        }
+    }
+
+    /// hvcc's test-tgl: `[f 1]` -> outlet, `[== 0]` into its cold inlet (a bang outputs
+    /// the stored value, a float passes and stores its negation-as-0/1).
+    #[test]
+    fn tgl_is_libs_pd_tgl() {
+        assert_eq!(
+            prints(&up("test-tgl.pd")),
+            v(&["print: 1", "print: 1", "print: 0", "print: -34", "print: 0"])
+        );
+    }
+
+    /// An input-less tgl, and a fed tgl with a send name, keep the host-input refusal.
+    #[test]
+    fn tgl_without_input_or_with_names_keeps_refusal() {
+        let unfed = "#N canvas 0 0 100 100 10;\n#X obj 10 10 loadbang;\n\
+                     #X obj 10 40 tgl 15 0 empty empty empty 17 7 0 10 -262144 -1 -1 0 1;\n\
+                     #X obj 10 70 print;\n#X connect 1 0 2 0;\n";
+        let e = build(unfed).unwrap_err();
+        assert!(e.contains("runtime / host input"), "{}", e);
+        let named = "#N canvas 0 0 100 100 10;\n#X obj 10 10 loadbang;\n\
+                     #X obj 10 40 tgl 15 0 snd empty empty 17 7 0 10 -262144 -1 -1 0 1;\n\
+                     #X obj 10 70 print;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+        let e = build(named).unwrap_err();
+        assert!(e.contains("runtime / host input"), "{}", e);
+    }
+
+    /// hvcc's test-stripnote: a note-off (velocity 0) is dropped, a list / a float + a
+    /// right-inlet velocity pass (libs/pd/stripnote.pd).
+    #[test]
+    fn stripnote_is_libs_pd_stripnote() {
+        assert_eq!(
+            prints(&up("test-stripnote.pd")),
+            v(&[
+                "print: 20",
+                "print: 10",
+                "print: 50",
+                "print: 40",
+                "print: 50",
+                "print: 15",
+                "print: 67.8",
+                "print: 34.5"
+            ])
+        );
+    }
+
+    /// cRandom_onMessage op for op: hvcc's test-random (seed 7672 -> 2 7 1, seed 11 -> 7 0 5).
+    #[test]
+    fn random_after_seed_is_hvcc_lehmer() {
+        assert_eq!(
+            prints(&up("test-random.pd")),
+            v(&["print: 2", "print: 7", "print: 1", "print: 7", "print: 0", "print: 5"])
+        );
+        // the raw generator: state 1 -> 279470273, output (279470273 >> 9) * 2^-23-ish
+        let (s, f) = random_step(1);
+        assert_eq!(s, 279_470_273);
+        assert_eq!(f, ((279_470_273u32 >> 9) as f32) * c_float_literal(0.000_000_119_209_29));
+        // a zero state stays zero (cRandom_init maps only the INIT seed 0 to 1)
+        assert_eq!(random_step(0), (0, 0.0));
+    }
+
+    #[test]
+    fn random_seed_conversion_bounds() {
+        assert_eq!(random_seed_of(3.7), Some(3));
+        assert_eq!(random_seed_of(-0.5), Some(0));
+        assert_eq!(random_seed_of(4_294_967_040.0), Some(4_294_967_040));
+        assert_eq!(random_seed_of(-1.0), None);
+        assert_eq!(random_seed_of(4_294_967_296.0), None);
+        assert_eq!(random_seed_of(f32::NAN), None);
+    }
+
+    /// An output before any `seed` depends on hvcc's compile-time Python seed: refused;
+    /// an undefined seed conversion is refused too.
+    #[test]
+    fn random_unseeded_or_bad_seed_refused() {
+        let unseeded = "#N canvas 0 0 100 100 10;\n#X obj 10 10 loadbang;\n\
+                        #X obj 10 40 random 10;\n#X obj 10 70 print;\n\
+                        #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+        let e = build(unseeded).unwrap_err();
+        assert!(e.contains(RANDOM_SEED_REFUSAL), "{}", e);
+        assert!(e.contains("inside `random`"), "{}", e);
+        let neg = "#N canvas 0 0 100 100 10;\n#X obj 10 10 loadbang;\n#X msg 10 30 seed -5;\n\
+                   #X obj 10 50 random 10;\n#X obj 10 70 print;\n\
+                   #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
+        let e = build(neg).unwrap_err();
+        assert!(e.contains(RANDOM_SEED_RANGE_REFUSAL), "{}", e);
+    }
+
+    /// hvcc's test-makenote: the note-ons at t = 0, each note-off from makenote.pd's
+    /// `pipe` at its own duration (50 ms default arg, 125 / 200 ms from the right inlet
+    /// and a 3-element list), makenote.pd's own loadbang firing BEFORE the user's.
+    #[test]
+    fn makenote_is_libs_pd_makenote() {
+        let p = build(&up("test-makenote.pd")).expect("lowers").expect("engaged");
+        let t = p.timed.expect("a timed plan");
+        let got: Vec<(u32, String)> = t
+            .trace_at(48000.0, 10 * 1024)
+            .into_iter()
+            .map(|(ts, l, a)| {
+                let s: Vec<String> = a
+                    .iter()
+                    .map(|x| match x {
+                        TVal::F(f) => format!("{}", f),
+                        TVal::Bang => "bang".to_string(),
+                        TVal::S(s) => s.clone(),
+                    })
+                    .collect();
+                (ts, format!("{}: {}", l, s.join(" ")))
+            })
+            .collect();
+        let want: Vec<(u32, String)> = [
+            (0, "print: 60 60"),
+            (0, "print: 70 -1203"),
+            (0, "print: 60 124"),
+            (0, "print: 69 127"),
+            (0, "print: 55 100"),
+            (2400, "print: 60 0"),
+            (2400, "print: 70 0"),
+            (2400, "print: 60 0"),
+            (6000, "print: 55 0"),
+            (9600, "print: 69 0"),
+        ]
+        .iter()
+        .map(|(a, b)| (*a, b.to_string()))
+        .collect();
+        assert_eq!(got, want);
+    }
+
+    /// A user loadbang at the same canvas depth as a library's loadbang: hvcc orders the
+    /// two by pd2hv's instance counter (not modelled) -> refused.
+    #[test]
+    fn library_loadbang_tie_refused() {
+        let pd = "#N canvas 0 0 100 100 10;\n#N canvas 0 0 100 100 sub 0;\n\
+                  #X obj 10 10 loadbang;\n#X obj 10 40 outlet;\n#X connect 0 0 1 0;\n\
+                  #X restore 10 10 pd sub;\n#X obj 10 40 makenote 60 5;\n#X obj 10 70 print;\n\
+                  #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+        let parsed = parse_patch(pd).expect("parses");
+        if parsed.nesting.is_empty() {
+            return; // the sub-patch was not flattened: nothing to test here
+        }
+        let e = ControlPlan::build(&parsed).unwrap_err();
+        assert!(e.contains(LIB_LOADBANG_TIE_REFUSAL), "{}", e);
+    }
+
+    /// hvcc's test-null_object: `#X obj 110 77;` is a comment; the patch is control-only.
+    #[test]
+    fn null_object_is_a_comment() {
+        let p = parse_patch(&up("test-null_object.pd")).expect("parses");
+        assert!(is_null_object(&p, &p.nodes[0]));
+        assert!(is_control_only(&p));
+        assert_eq!(ControlPlan::build(&p), Ok(None));
+    }
+
+    /// Shapes hvcc rejects at generation are refused first, naming hvcc's cause.
+    #[test]
+    fn hvcc_rejects_are_named() {
+        let e = build(&up("test-top_level_lets.pd")).unwrap_err();
+        assert!(e.contains("ERROR_NO_TOPLEVEL_SIGNAL_LETS") && e.contains(HVCC_REJECTS), "{}", e);
+        let e = build(&up("test-extern_names_capitals.pd")).unwrap_err();
+        assert!(
+            e.contains("conflicting input parameter names `1_Test` and `1_test`"),
+            "{}",
+            e
+        );
+        let e = build(&up("test-trigger_invalid_args.pd")).unwrap_err();
+        assert!(e.contains("ERROR_TRIGGER_ABFS") && e.contains(HVCC_REJECTS), "{}", e);
+        // `s` keeps its pre-cycle-47 text (hvcc has it; pdlang does not)
+        let s = "#N canvas 0 0 100 100 10;\n#X obj 10 10 t s;\n";
+        let e = build(s).unwrap_err();
+        assert!(e.ends_with("trigger cast `s` is not supported (only a, b, f)"), "{}", e);
+        // distinct extern names, and an inlet~ inside a sub-patch, are not this check's
+        let ok = "#N canvas 0 0 100 100 10;\n#X obj 10 10 r a1 @hv_param;\n#X obj 10 30 r b1 @hv_param;\n";
+        assert!(check_hvcc_rejects(&parse_patch(ok).expect("parses")).is_ok());
+    }
+}
