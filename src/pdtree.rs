@@ -42,7 +42,6 @@
 
 use crate::pdlex::{self, Diag, Kind, Pos, Severity, Token};
 use crate::pdparse::{self, Arg, Edge, Node, NodeKind, ParseError, Patch};
-use std::collections::BTreeMap;
 
 /// Index into [`PdFile::canvases`] (0 = the root).
 pub type CanvasId = usize;
@@ -90,13 +89,20 @@ impl Rec {
 pub enum CanvasKind {
     Root,
     /// `#X restore x y pd [name]`.
-    Subpatch { name: Option<String> },
+    Subpatch {
+        name: Option<String>,
+    },
     /// `#X restore x y pd @hv_obj T args…` (hvcc ignores the contents, `[H7]`).
-    HvObj { ty: Option<String>, args: Vec<Token> },
+    HvObj {
+        ty: Option<String>,
+        args: Vec<Token>,
+    },
     /// `#X restore x y graph` (an array / graph-on-parent canvas).
     Graph,
     /// `#X restore x y <word>` with any other word (0 in the corpus).
-    OtherRestore { word: Option<String> },
+    OtherRestore {
+        word: Option<String>,
+    },
     /// Never closed (a nesting error).
     Unclosed,
 }
@@ -105,11 +111,22 @@ pub enum CanvasKind {
 #[derive(Debug, Clone, PartialEq)]
 pub enum ItemKind {
     /// `#X obj x y [class args…]` (`class` is `None` for an empty box).
-    Obj { class: Option<Token>, args: Vec<Token> },
-    Msg { atoms: Vec<Token> },
-    Text { atoms: Vec<Token> },
-    FloatAtom { atoms: Vec<Token> },
-    SymbolAtom { atoms: Vec<Token> },
+    Obj {
+        class: Option<Token>,
+        args: Vec<Token>,
+    },
+    Msg {
+        atoms: Vec<Token>,
+    },
+    Text {
+        atoms: Vec<Token>,
+    },
+    FloatAtom {
+        atoms: Vec<Token>,
+    },
+    SymbolAtom {
+        atoms: Vec<Token>,
+    },
     /// A sub-canvas (its ordinal is taken at its `#X restore`).
     Sub(CanvasId),
 }
@@ -353,11 +370,8 @@ impl PdFile {
                         });
                     }
                     Some("connect") => {
-                        let f = |i: usize| {
-                            rec.atoms
-                                .get(i)
-                                .and_then(|t| t.text.parse::<usize>().ok())
-                        };
+                        let f =
+                            |i: usize| rec.atoms.get(i).and_then(|t| t.text.parse::<usize>().ok());
                         match (f(2), f(3), f(4), f(5)) {
                             (Some(src), Some(outlet), Some(dst), Some(inlet))
                                 if rec.atoms.len() == 6 =>
@@ -692,8 +706,7 @@ mod legacy {
             .canvases
             .iter()
             .any(|c| c.parent.is_some() && c.restore.is_none());
-        if frames.is_empty() || unclosed || frames.iter().any(|fr| !fr.opaque && !fr.flattenable)
-        {
+        if frames.is_empty() || unclosed || frames.iter().any(|fr| !fr.opaque && !fr.flattenable) {
             return Ok(None);
         }
         let mut next_base = 0usize;
@@ -1008,6 +1021,7 @@ mod legacy {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeMap;
 
     fn tree(s: &str) -> PdFile {
         PdFile::parse("t.pd", s)
@@ -1026,7 +1040,9 @@ mod tests {
 
     fn class(it: &Item) -> String {
         match &it.kind {
-            ItemKind::Obj { class, .. } => class.as_ref().map(|t| t.text.clone()).unwrap_or_default(),
+            ItemKind::Obj { class, .. } => {
+                class.as_ref().map(|t| t.text.clone()).unwrap_or_default()
+            }
             ItemKind::Sub(c) => format!("sub{}", c),
             ItemKind::Msg { .. } => "msg".into(),
             ItemKind::Text { .. } => "text".into(),
@@ -1089,7 +1105,11 @@ mod tests {
         let f = tree(extra);
         assert_eq!(codes(&f), vec!["restore-mismatch"]);
         let e = f.check().unwrap_err();
-        assert!(e[0].starts_with("t.pd:3:1: error: `#X restore` closes no open"), "{}", e[0]);
+        assert!(
+            e[0].starts_with("t.pd:3:1: error: `#X restore` closes no open"),
+            "{}",
+            e[0]
+        );
         same(extra);
         let open = "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#N canvas 0 0 1 1 s 0;\n\
                     #X obj 0 0 print;\n";
@@ -1115,7 +1135,10 @@ mod tests {
         let f = tree(pd);
         assert!(f.check().is_ok(), "{:?}", f.check());
         let names: Vec<String> = f.canvases[0].items.iter().map(class).collect();
-        assert_eq!(names, vec!["osc~", "text", "sub1", "msg", "floatatom", "symbolatom", ""]);
+        assert_eq!(
+            names,
+            vec!["osc~", "text", "sub1", "msg", "floatatom", "symbolatom", ""]
+        );
         let ords: Vec<usize> = f.canvases[0].items.iter().map(|i| i.ordinal).collect();
         assert_eq!(ords, vec![0, 1, 2, 3, 4, 5, 6]);
         assert!(f.canvases[1].items.is_empty());
@@ -1201,7 +1224,9 @@ mod tests {
             .unwrap_err()
             .iter()
             .any(|e| e.contains("record before the opening")));
-        assert!(codes(&tree("#N canvas 0 0 1 1 10;\n#X connect 0 x 0 0;\n")).contains(&"bad-connect"));
+        assert!(
+            codes(&tree("#N canvas 0 0 1 1 10;\n#X connect 0 x 0 0;\n")).contains(&"bad-connect")
+        );
         assert!(codes(&tree("#N canvas 0 0 1 1 10;\n#X bogus 1;\n")).contains(&"unknown-record"));
         assert!(codes(&tree("")).contains(&"no-canvas"));
     }
@@ -1216,7 +1241,10 @@ mod tests {
         assert!(!pdparse::parse_patch(ctl).unwrap().nesting.is_empty());
         same(ctl);
         let sig = ctl.replace("#X obj 0 0 print;", "#X obj 0 0 osc~;");
-        assert!(pdparse::parse_patch(&sig).unwrap().nesting.is_empty(), "D3: flat");
+        assert!(
+            pdparse::parse_patch(&sig).unwrap().nesting.is_empty(),
+            "D3: flat"
+        );
         assert_eq!(tree(&sig).canvases.len(), 2);
         same(&sig);
         let hv = "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X msg 0 0 3.7;\n\
@@ -1230,11 +1258,15 @@ mod tests {
         same(&NEST3.replace("print deep", "print deep, f 9"));
         same("#N canvas 0 0 1 1 10;\n#X msg 0 0 hi \\; param 1;\n#X obj 0 0 print;\n");
         // pdparse's own top-level fixtures
-        same("#N canvas 643 316 211 81 10;\n#X obj 23 47 dac~;\n#X obj 23 21 osc~ 440;\n\
-              #X obj 78 21 osc~ 880;\n#X connect 1 0 0 0;\n#X connect 2 0 0 1;\n");
+        same(
+            "#N canvas 643 316 211 81 10;\n#X obj 23 47 dac~;\n#X obj 23 21 osc~ 440;\n\
+              #X obj 78 21 osc~ 880;\n#X connect 1 0 0 0;\n#X connect 2 0 0 1;\n",
+        );
         same("#N canvas 0 0 1 1 10;\n#X obj 0 0 dac~;\n#X coords 0 1 1 0 20 20 1;\n");
-        same("#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang, f 13;\n#X msg 0 0 inf nan;\n\
-              #X obj 0 0 + inf;\n;\n");
+        same(
+            "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang, f 13;\n#X msg 0 0 inf nan;\n\
+              #X obj 0 0 + inf;\n;\n",
+        );
     }
 
     /// Diagnostics are clang-style with positions; the tree keeps record spans.
@@ -1244,10 +1276,17 @@ mod tests {
         let f = tree(pd);
         assert_eq!(f.raw(1), "#X obj 3 4 osc~ 440, f 7");
         let it = &f.canvases[0].items[0];
-        assert_eq!((it.pos.line, it.pos.col, it.x, it.y, it.width), (2, 1, Some(3.0), Some(4.0), Some(7)));
+        assert_eq!(
+            (it.pos.line, it.pos.col, it.x, it.y, it.width),
+            (2, 1, Some(3.0), Some(4.0), Some(7))
+        );
         let e = f.check().unwrap_err();
         assert_eq!(e.len(), 1);
-        assert!(e[0].starts_with("t.pd:3:3: error: don't know how to parse `#X bogus`"), "{}", e[0]);
+        assert!(
+            e[0].starts_with("t.pd:3:3: error: don't know how to parse `#X bogus`"),
+            "{}",
+            e[0]
+        );
     }
 
     // ------------------------------------------------------------------------------------------
@@ -1331,7 +1370,10 @@ mod tests {
                 t.push(ch);
                 q += ch.len_utf8();
             }
-            let t = t.replace("\\n", "\n").replace("\\\"", "\"").replace("\\\\", "\\");
+            let t = t
+                .replace("\\n", "\n")
+                .replace("\\\"", "\"")
+                .replace("\\\\", "\\");
             out.push((format!("<anchors>/{}_{}.pd", stem, id), t));
         }
     }
@@ -1383,7 +1425,10 @@ mod tests {
             }
             let mut parts = vec![line.clone()];
             if let Some(ix) = line.find("=>") {
-                parts = vec![line[..ix].trim().to_string(), line[ix + 2..].trim().to_string()];
+                parts = vec![
+                    line[..ix].trim().to_string(),
+                    line[ix + 2..].trim().to_string(),
+                ];
             }
             for p in parts {
                 let pp = std::path::Path::new(&p);
@@ -1549,19 +1594,33 @@ mod tests {
             } else if bits_eq(&a, &b) {
                 ident_bits += 1;
             } else {
-                differ.push(format!("{} [{}]\n    to_patch:    {:?}\n    parse_patch: {:?}",
-                    label, set, a.as_ref().map(|p| p.nodes.len()), b.as_ref().map(|p| p.nodes.len())));
+                differ.push(format!(
+                    "{} [{}]\n    to_patch:    {:?}\n    parse_patch: {:?}",
+                    label,
+                    set,
+                    a.as_ref().map(|p| p.nodes.len()),
+                    b.as_ref().map(|p| p.nodes.len())
+                ));
             }
             match &b {
                 Ok(p) => {
                     accept += 1;
                     let d1_rec = (0..f.records.len()).any(|ri| {
                         let t: Vec<&str> = f.raw(ri).split_whitespace().collect();
-                        t.first() == Some(&"#X") && matches!(t.get(1), Some(&"declare") | Some(&"f"))
+                        t.first() == Some(&"#X")
+                            && matches!(t.get(1), Some(&"declare") | Some(&"f"))
                     });
                     if d1_rec {
-                        d1.push(format!("{} [{}] {}", label, set,
-                            if p.nesting.is_empty() { "flat" } else { "flattened" }));
+                        d1.push(format!(
+                            "{} [{}] {}",
+                            label,
+                            set,
+                            if p.nesting.is_empty() {
+                                "flat"
+                            } else {
+                                "flattened"
+                            }
+                        ));
                     }
                     let esc_space = f.records.iter().any(|r| {
                         matches!(r.text(1), Some("obj") | Some("msg"))
@@ -1577,11 +1636,18 @@ mod tests {
                 Err(_) => reject += 1,
             }
         }
-        let in_corpora = |v: &Vec<String>| v.iter().filter(|s| s.contains("[corpus")
-            || s.contains(",corpus")).count();
+        let in_corpora = |v: &Vec<String>| {
+            v.iter()
+                .filter(|s| s.contains("[corpus") || s.contains(",corpus"))
+                .count()
+        };
         let mut s: Vec<String> = Vec::new();
         s.push("# pdtree corpus driver (cycle 46, B-OP3 S2) -- to_patch(Compat::Pdparse) vs parse_patch".into());
-        s.push(format!("hvcc root: {}  worktree root: {}", hvcc.display(), root.display()));
+        s.push(format!(
+            "hvcc root: {}  worktree root: {}",
+            hvcc.display(),
+            root.display()
+        ));
         s.push(format!(
             "sources: hvcc-tests {}  hvcc-libs {}  anchors {}  corpus entries {:?}  distinct files {}",
             n_tests, n_libs, anchors.len(), per_corpus, texts.len()
@@ -1589,19 +1655,32 @@ mod tests {
         s.push("OwlProgram / owl-patches: NOT RUN (not mounted in ci/container.sh)".into());
         s.push(format!(
             "tree: files={} records={} panics={} missing={} files-with-tree-errors={} diags={:?}",
-            files, nrec, panics, missing.len(), tree_err_files, diag_count
+            files,
+            nrec,
+            panics,
+            missing.len(),
+            tree_err_files,
+            diag_count
         ));
         s.push(format!(
             "compare: parse_patch accepts={} rejects={}; to_patch == parse_patch: identical={} \
              identical-bitwise-only(NaN)={} different={}; parse_patch non-deterministic={}",
-            accept, reject, ident, ident_bits, differ.len(), nondet.len()
+            accept,
+            reject,
+            ident,
+            ident_bits,
+            differ.len(),
+            nondet.len()
         ));
         s.push(format!(
             "carriers: D1 (declare / f ordinal)={} (in corpora {})  D2 (escaped space)={} (in corpora {})  \
              D3 (multi-canvas parsed flat)={} (in corpora {})",
             d1.len(), in_corpora(&d1), d2.len(), in_corpora(&d2), d3.len(), in_corpora(&d3)
         ));
-        s.push(format!("unreproduced-corner carriers: `\\\\;` (even backslash run before `;`) = {}", bs_semi.len()));
+        s.push(format!(
+            "unreproduced-corner carriers: `\\\\;` (even backslash run before `;`) = {}",
+            bs_semi.len()
+        ));
         s.push("## files (label [sets])".into());
         s.extend(sets.iter().map(|(l, v)| format!("{} [{}]", l, v.join(","))));
         s.push("## missing".into());
@@ -1628,6 +1707,10 @@ mod tests {
         }
         assert_eq!(panics, 0, "panics");
         assert!(missing.is_empty(), "missing corpus files: {:?}", missing);
-        assert!(differ.is_empty(), "to_patch != parse_patch on {} file(s)", differ.len());
+        assert!(
+            differ.is_empty(),
+            "to_patch != parse_patch on {} file(s)",
+            differ.len()
+        );
     }
 }
