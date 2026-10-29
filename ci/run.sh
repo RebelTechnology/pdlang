@@ -516,12 +516,15 @@ CTLVEC_PROBES48="$HARNESS/evidence/ctlstrict-cycle48/probes"   # cycle 48: metro
 CTLVEC_RETIRED48="$HARNESS/evidence/ctlstrict-cycle48/retired" # cycle 48: corpus-errors rows retired (now lowered)
 CTLVEC_LABELS48="$HARNESS/evidence/ctlstrict-cycle48/labels"   # cycle 48: print labels vs hvcc (no golden)
 CTLVEC_JUDGE48="$HARNESS/evidence/judge-probes-cycle48/probes"  # the cycle-48 judge's j19
+CTLVEC_ABS48="$HARNESS/evidence/abstractions-cycle48/probes"    # cycle 48/49: user abstractions, $0 / $N
+CTLVEC_ABS49="$HARNESS/evidence/abstractions2-cycle49/probes"   # cycle 49: loadbang order, symbol, $ labels
+CTLVEC_JUDGE49="$HARNESS/evidence/judge-probes-cycle49/probes"  # the cycle-49 judge's j21 / j22
 HVCC_CONTROL="/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control"
 ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py args
   local bin="$1" t0 rc; shift
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
-  say "ctlvec-pdlang: harness/control_vectors.py --pdlang (80 hvcc control tests + 5 expect-error/-warning + 76 probes + 11 negatives + 19 long-render rows)"
+  say "ctlvec-pdlang: harness/control_vectors.py --pdlang (86 hvcc control tests + 5 expect-error/-warning + 86 probes + 13 negatives + 19 long-render rows)"
   python3 "$HARNESS/control_vectors.py" --pdlang "$bin" --jobs 4 \
     --scratch "$KIROCREW_SCRATCH/pdlang_ctlvec_pdlang" \
     --probe "$CTLVEC_PROBES/p1_g_floats.pd" --probe "$CTLVEC_PROBES/p2_symbols_dollar.pd" \
@@ -593,7 +596,15 @@ ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py ar
     --probe-hvcc "1:$CTLVEC_LABELS48/l4_backslash.pd" --probe-hvcc "1:$CTLVEC_LABELS48/l8_lead_space.pd" \
     --probe "$CTLVEC_JUDGE47/j17_declare_f_ordinals_escaped_space.pd" \
     --probe "$CTLVEC_JUDGE48/j19_metro_two_pipes_escaped_label.pd" \
-    --probe-hvcc "1000:$CTLVEC_JUDGE48/j19_metro_two_pipes_escaped_label.pd" "$@"
+    --probe-hvcc "1000:$CTLVEC_JUDGE48/j19_metro_two_pipes_escaped_label.pd" \
+    --probe "$CTLVEC_ABS48/p48a_two_instances_dollar0_local.pd" --probe "$CTLVEC_ABS48/p48b_nested_dollar2_symbol_missing.pd" \
+    --probe "$CTLVEC_ABS48/p48c_shadow_builtin_mtof.pd" --probe "$CTLVEC_ABS48/p48d_declare_order_dollar0_value.pd" \
+    --probe-fail "$CTLVEC_ABS48/n48_two_instances_reversed.pd" \
+    --probe "$CTLVEC_ABS49/q49a_loadbang_three_depths.pd" --probe "$CTLVEC_ABS49/q49b_symbol_dollar1_two_instances.pd" \
+    --probe "$CTLVEC_ABS49/q49c_dollar0_print_labels.pd" --probe "$CTLVEC_ABS49/e04c49_print_label_dollar0.pd" \
+    --probe-fail "$CTLVEC_ABS49/n49_loadbang_root_first.pd" \
+    --probe "$CTLVEC_JUDGE49/j21_two_instances_one_depth_loadbang.pd" \
+    --probe "$CTLVEC_JUDGE49/j22_dollar1_symbol_label_two_instances.pd" "$@"
   rc=$?
   echo "ctlvec-pdlang wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "ctlvec-pdlang: a pdlang print trace differs from the golden / hvcc NONE, or the negative row was not rejected (rc=$rc)"

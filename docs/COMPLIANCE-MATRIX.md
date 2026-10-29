@@ -5,7 +5,7 @@ Owner: the JUDGE (Plan D13). An at-a-glance map of how much of hvcc's Pd object 
 itself (C6). Evidence and commentary live in the PROGRESS rulings and `harness/evidence/`,
 not here.
 
-Last updated: cycle 48
+Last updated: cycle 49
 
 ## Legend
 
@@ -76,6 +76,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `>` `<` `==` `!=` `>=` `<=` | comparison | static | trace | trace |
 | `sqrt` `abs` `exp` `log` `sin` `cos` `tan` `atan` `wrap` | unary math | static | trace | trace |
 | `float`/`f` `int`/`i` | storage | static | trace | trace |
+| `symbol` | symbol storage | subset | trace | trace |
 | `bang`/`b` | bang | static | trace | trace |
 | `timer` | elapsed time | subset | trace | trace |
 | `metro` | periodic bang | subset | trace | trace |
@@ -105,6 +106,10 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Escaped space kept in one atom | PASS |
 | Empty object box ignored | PASS |
 | Unknown object class refused, connected or not | PASS |
+| User abstractions found in hvcc's search order (patch dir, `declare -path`) | PASS |
+| `$0` / `$N` creation arguments substituted per instance | PASS |
+| Several loadbangs fire deeper first, then in instantiation order | PASS |
+| `$0` / `$N` in `print` labels resolved | PASS |
 | Persistent-state ABI (`render-emit-ctx`) identical to `pdlang_render` | PASS |
 | ARM hard-float ABI (AAPCS-VFP, FPv4-SP-D16) | links |
 
@@ -114,8 +119,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 |---|---|
 | Signal objects lowered (`subset` or `static`) | 44 of 55 listed |
 | Signal objects `inf` on native and wasm | 44 |
-| Control objects lowered (`static` or `subset`) | 67 |
-| hvcc verbatim `tests/test_control.py` vectors passing native + wasm (trace) | 80 of 108 |
+| Control objects lowered (`static` or `subset`) | 68 |
+| hvcc verbatim `tests/test_control.py` vectors passing native + wasm (trace) | 86 of 108 |
 | hvcc verbatim `tests/pd/signal/*.pd` passing native + wasm | 12 |
 | Objects with Parser `full` | 0 |
 | Objects fully compliant | 0 |
