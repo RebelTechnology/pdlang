@@ -382,6 +382,21 @@ number (`harness/evidence/tables-cycle50/hvcc_quotes.txt` [P3] [P5]) — plus th
   already). `pdparse::dump` does not print `body`, so the CLI dump is unchanged. The meaning (receive = body[5], send =
   body[6], `-` = none) is `control::desugar_gui` (DESIGN-control-runtime §19).
 
+### 2.13 Signal sub-patches with an `inlet~` (cycle 53, B19 step 16)
+
+* **Gate.** `pdparse::file_has_sigctl`: only a file with a `snapshot~` / `threshold~` `#X obj` lets a sub-canvas that holds
+  `~` objects stay flattenable (not `outlet~`); every other file keeps D3 (a signal sub-patch parsed flat), so no other
+  parse changes (compare-bin vs `2036e2b`: 0 differing on every corpus; unit test `gate_keeps_d3_elsewhere`).
+* **Lets.** `inlet` and `inlet~` share ONE x-ordered let sequence (pd2hv `PdGraph.add_object`, quote [L2]).
+* **Splice** (`pdparse::splice_child`, used by `pdparse` and `pdtree::legacy` alike, so the S2 proof holds): a plain
+  `inlet` is the cycle-41 rule, byte for byte. An `inlet~` [L1 L3]: a SIGNAL edge into the sub-patch's inlet k goes to the
+  `inlet~`'s outlet-0 edges; a MESSAGE (from the parent, or into the `inlet~` object itself from inside: test-inlet's
+  `test2`) goes to its outlet-1 edges (outlet 1 is always `-->`), in connect order. The `inlet~` node is dropped.
+* **Not modelled:** a message into an `inlet~` with NO incident signal whose outlet 0 is wired. A plain reading of
+  HIrInlet makes outlet 0 a control outlet then; hvcc was measured NOT to send the message there (probe p53e: only outlet
+  1's print fires). The splice keeps the `inlet~` with the edge into it, and the control layer refuses it, positioned
+  (corpus-errors r53_08). `outlet~` in a sub-canvas keeps D3.
+
 ## 3. The `expr` grammar
 
 ### 3.1 What the oracle actually accepts

@@ -309,6 +309,187 @@ pub fn parse_patch(text: &str) -> Result<Patch, ParseError> {
 /// (`SUB_BASE * k + local ordinal`), far above any root ordinal.
 pub const SUB_BASE: usize = 1 << 20;
 
+/// Cycle 53 (w1-sigctl): the signal -> control classes. A multi-canvas file that contains one of
+/// them as an object flattens a sub-canvas that holds signal objects too (its `inlet~` is spliced
+/// by [`splice_child`]); every other file keeps the historical eligibility rule (D3), so its parse
+/// is unchanged.
+pub fn is_sigctl_class(c: &str) -> bool {
+    c == "snapshot~" || c == "threshold~"
+}
+
+/// Cycle 53: does any `#X obj` record of `segs` (raw record texts) name a [`is_sigctl_class`]?
+pub fn file_has_sigctl<'a>(segs: impl Iterator<Item = &'a str>) -> bool {
+    segs.into_iter().any(|r| {
+        let t: Vec<&str> = r.split_whitespace().collect();
+        t.first() == Some(&"#X")
+            && t.get(1) == Some(&"obj")
+            && t.get(4).map(|c| is_sigctl_class(c)).unwrap_or(false)
+    })
+}
+
+/// Splice one flattened child canvas into its parent's edges (cycle 41 + cycle 53). `edges`: the
+/// parent's edges; `cp_edges`: the child's own (already flattened) edges; `r_node`: the parent's
+/// restore node; `inlets` / `outlets`: the child's let objects in x order; `is_sig_inlet(i)`: is
+/// let object `i` an `inlet~`; `is_sig_src(i)`: does node `i` have a SIGNAL outlet 0. Returns the
+/// new parent edge list (the child's edges appended after the parent's, as before).
+///
+/// A plain `inlet` is the cycle-41 rule, unchanged: an edge into the sub-patch's inlet k is
+/// replaced in place by the edges out of its k-th let object; an inner edge INTO a plain `inlet`
+/// object is kept as it is. An `inlet~` (cycle 53, hvcc HIrInlet [L1-L3]): its outlet 1 is a
+/// CONTROL outlet. When the parent connects a signal into inlet k, outlet 0 is a signal outlet: a
+/// signal edge goes to outlet 0's edges and a message (into inlet k from the parent, or into the
+/// `inlet~` object itself from inside the child) to outlet 1's edges, in the child's connect order.
+/// With NO incident signal, a plain reading of HIrInlet makes outlet 0 a control outlet too, but hvcc
+/// was measured NOT to send the message there (probe p53e: only outlet 1's print fires; one case): a
+/// message into such an `inlet~` whose outlet 0 is wired is NOT expanded; the edge goes into the
+/// `inlet~` object, which is kept (returned in the second list) so the control layer refuses it.
+#[allow(clippy::too_many_arguments)]
+pub fn splice_child(
+    edges: &[Edge],
+    cp_edges: &[Edge],
+    r_node: usize,
+    inlets: &[usize],
+    outlets: &[usize],
+    is_sig_inlet: &dyn Fn(usize) -> bool,
+    is_sig_src: &dyn Fn(usize) -> bool,
+) -> (Vec<Edge>, Vec<usize>) {
+    let out_of = |j: usize| -> Vec<(usize, usize)> {
+        edges
+            .iter()
+            .filter(|e| e.src_node == r_node && e.src_outlet == j)
+            .map(|e| (e.dst_node, e.dst_inlet))
+            .collect()
+    };
+    let expand_dst = |d: usize, di: usize| -> Vec<(usize, usize)> {
+        match outlets.iter().position(|&o| o == d) {
+            Some(j) => out_of(j),
+            None => vec![(d, di)],
+        }
+    };
+    // Per inlet~ let index k: does the parent connect a signal into inlet k?
+    let has_sig = |k: usize| -> bool {
+        edges
+            .iter()
+            .any(|e| e.dst_node == r_node && e.dst_inlet == k && is_sig_src(e.src_node))
+    };
+    // The child edges a message into the inlet~ `il` (let index k) follows: outlet 1's, in
+    // connect order; `None` when outlet 0 is wired and no signal comes in (hvcc's behaviour there
+    // is measured for one case only, p53e: not modelled).
+    let ctl_edges = |il: usize, k: usize| -> Option<Vec<&Edge>> {
+        let o0_wired = cp_edges
+            .iter()
+            .any(|c| c.src_node == il && c.src_outlet == 0);
+        if !has_sig(k) && o0_wired {
+            return None;
+        }
+        Some(
+            cp_edges
+                .iter()
+                .filter(|c| c.src_node == il && c.src_outlet == 1)
+                .collect(),
+        )
+    };
+    let mut keep: Vec<usize> = Vec::new();
+    let mut child_edges: Vec<Edge> = Vec::new();
+    for e in cp_edges {
+        if inlets.contains(&e.src_node) {
+            continue;
+        }
+        if let Some(k) = inlets.iter().position(|&i| i == e.dst_node) {
+            if is_sig_inlet(e.dst_node) {
+                // A message into the inlet~ object itself (HIrInlet.get_ir_on_message).
+                let follow = match ctl_edges(e.dst_node, k) {
+                    Some(f) => f,
+                    None => {
+                        keep.push(e.dst_node);
+                        child_edges.push(e.clone());
+                        continue;
+                    }
+                };
+                for ce in follow {
+                    for (d, di) in expand_dst(ce.dst_node, ce.dst_inlet) {
+                        child_edges.push(Edge {
+                            src_node: e.src_node,
+                            src_outlet: e.src_outlet,
+                            dst_node: d,
+                            dst_inlet: di,
+                        });
+                    }
+                }
+                continue;
+            }
+        }
+        for (d, di) in expand_dst(e.dst_node, e.dst_inlet) {
+            child_edges.push(Edge {
+                src_node: e.src_node,
+                src_outlet: e.src_outlet,
+                dst_node: d,
+                dst_inlet: di,
+            });
+        }
+    }
+    let mut new_edges: Vec<Edge> = Vec::new();
+    for e in edges {
+        if e.src_node == r_node {
+            continue; // replaced by the child's edges into its outlets
+        }
+        if e.dst_node == r_node {
+            if let Some(&il) = inlets.get(e.dst_inlet) {
+                let follow: Vec<&Edge> = if is_sig_inlet(il) {
+                    if is_sig_src(e.src_node) {
+                        cp_edges
+                            .iter()
+                            .filter(|c| c.src_node == il && c.src_outlet == 0)
+                            .collect()
+                    } else {
+                        match ctl_edges(il, e.dst_inlet) {
+                            Some(f) => f,
+                            None => {
+                                keep.push(il);
+                                new_edges.push(Edge {
+                                    src_node: e.src_node,
+                                    src_outlet: e.src_outlet,
+                                    dst_node: il,
+                                    dst_inlet: 0,
+                                });
+                                continue;
+                            }
+                        }
+                    }
+                } else {
+                    cp_edges.iter().filter(|c| c.src_node == il).collect()
+                };
+                for ce in follow {
+                    for (d, di) in expand_dst(ce.dst_node, ce.dst_inlet) {
+                        new_edges.push(Edge {
+                            src_node: e.src_node,
+                            src_outlet: e.src_outlet,
+                            dst_node: d,
+                            dst_inlet: di,
+                        });
+                    }
+                }
+            }
+            continue;
+        }
+        new_edges.push(e.clone());
+    }
+    new_edges.extend(child_edges);
+    keep.sort_unstable();
+    keep.dedup();
+    (new_edges, keep)
+}
+
+/// Cycle 53: is node `n` (of a patch being flattened) a SIGNAL source on outlet 0? A `~` object
+/// other than the signal -> control classes (whose outlets are messages) and `inlet~` (resolved by
+/// the parent, never a source here).
+pub fn sig_src_node(n: &Node) -> bool {
+    n.kind == NodeKind::Object
+        && n.name.ends_with('~')
+        && !is_sigctl_class(&n.name)
+        && n.name != "inlet~"
+}
+
 /// One canvas while walking a nested patch.
 struct Frame {
     /// Its raw records (the opening `#N canvas` first).
@@ -349,6 +530,8 @@ fn parse_nested(text: &str) -> Result<Option<Patch>, ParseError> {
     if canvases < 2 {
         return Ok(None);
     }
+    // Cycle 53: a file with a signal -> control class flattens signal sub-canvases too.
+    let sigctl = file_has_sigctl(recs.iter().map(|r| strip_width(r.trim())));
     let mut frames: Vec<Frame> = Vec::new();
     let mut stack: Vec<usize> = Vec::new();
     let mut serial = 0usize;
@@ -408,7 +591,10 @@ fn parse_nested(text: &str) -> Result<Option<Patch>, ParseError> {
                 }
                 _ => {
                     if toks.get(1) == Some(&"obj")
-                        && toks.get(4).map(|c| c.ends_with('~')).unwrap_or(false)
+                        && toks
+                            .get(4)
+                            .map(|c| c.ends_with('~') && !(sigctl && *c != "outlet~"))
+                            .unwrap_or(false)
                     {
                         f.flattenable = false;
                     }
@@ -490,13 +676,14 @@ fn flatten_frame(
         let cbase = SUB_BASE * *next_base;
         let cp = flatten_frame(frames, child, cbase, next_base)?;
         // inlet / outlet objects of the child's own canvas, sorted by x (stable).
-        let lets = |name: &str| -> Vec<usize> {
+        // inlet / inlet~ share ONE x-ordered let sequence (PdGraph.add_object [L2]).
+        let lets = |names: &[&str]| -> Vec<usize> {
             let mut v: Vec<(i64, usize)> = cp
                 .nodes
                 .iter()
                 .filter(|n| {
                     n.kind == NodeKind::Object
-                        && n.name == name
+                        && names.contains(&n.name.as_str())
                         && n.index >= cbase
                         && n.index < cbase + SUB_BASE
                 })
@@ -505,62 +692,25 @@ fn flatten_frame(
             v.sort_by_key(|p| p.0);
             v.into_iter().map(|p| p.1).collect()
         };
-        let inlets = lets("inlet");
-        let outlets = lets("outlet");
-        let out_of = |j: usize| -> Vec<(usize, usize)> {
-            edges
+        let inlets = lets(&["inlet", "inlet~"]);
+        let outlets = lets(&["outlet"]);
+        let sig_inlet = |i: usize| cp.nodes.iter().any(|n| n.index == i && n.name == "inlet~");
+        let sig_src = |i: usize| {
+            out.nodes
                 .iter()
-                .filter(|e| e.src_node == *r_node && e.src_outlet == j)
-                .map(|e| (e.dst_node, e.dst_inlet))
-                .collect()
+                .chain(cp.nodes.iter())
+                .any(|n| n.index == i && sig_src_node(n))
         };
-        // Child edges with an outlet object as destination expanded to the
-        // parent's edges out of the restore node's outlet j.
-        let expand_dst = |d: usize, di: usize| -> Vec<(usize, usize)> {
-            match outlets.iter().position(|&o| o == d) {
-                Some(j) => out_of(j),
-                None => vec![(d, di)],
-            }
-        };
-        let mut child_edges: Vec<Edge> = Vec::new();
-        for e in &cp.edges {
-            if inlets.contains(&e.src_node) {
-                continue;
-            }
-            for (d, di) in expand_dst(e.dst_node, e.dst_inlet) {
-                child_edges.push(Edge {
-                    src_node: e.src_node,
-                    src_outlet: e.src_outlet,
-                    dst_node: d,
-                    dst_inlet: di,
-                });
-            }
-        }
-        let mut new_edges: Vec<Edge> = Vec::new();
-        for e in &edges {
-            if e.src_node == *r_node {
-                continue; // replaced by the child's edges into its outlets
-            }
-            if e.dst_node == *r_node {
-                if let Some(&il) = inlets.get(e.dst_inlet) {
-                    for ce in cp.edges.iter().filter(|c| c.src_node == il) {
-                        for (d, di) in expand_dst(ce.dst_node, ce.dst_inlet) {
-                            new_edges.push(Edge {
-                                src_node: e.src_node,
-                                src_outlet: e.src_outlet,
-                                dst_node: d,
-                                dst_inlet: di,
-                            });
-                        }
-                    }
-                }
-                continue;
-            }
-            new_edges.push(e.clone());
-        }
-        new_edges.extend(child_edges);
-        edges = new_edges;
-        let drop: Vec<usize> = inlets.iter().chain(outlets.iter()).copied().collect();
+        let (spliced, keep) = splice_child(
+            &edges, &cp.edges, *r_node, &inlets, &outlets, &sig_inlet, &sig_src,
+        );
+        edges = spliced;
+        let drop: Vec<usize> = inlets
+            .iter()
+            .chain(outlets.iter())
+            .filter(|i| !keep.contains(i))
+            .copied()
+            .collect();
         out.nodes
             .extend(cp.nodes.into_iter().filter(|n| !drop.contains(&n.index)));
         out.nesting.extend(cp.nesting);
@@ -1139,5 +1289,83 @@ mod tests {
         // a typed `#X obj x y @hv_obj log2` is the class `@hv_obj` (arg `log2`)
         let typed = "#N canvas 0 0 1 1 10;\n#X obj 0 0 @hv_obj log2;\n";
         assert_eq!(parse_patch(typed).unwrap().nodes[0].name, "@hv_obj");
+    }
+}
+
+/// Cycle 53 (w1-sigctl): a sub-patch `inlet~` (its signal outlet 0 and its control outlet 1).
+#[cfg(test)]
+mod sigctl_front_tests {
+    use super::*;
+
+    fn edges(p: &Patch) -> Vec<(usize, usize, usize, usize)> {
+        p.edges
+            .iter()
+            .map(|e| (e.src_node, e.src_outlet, e.dst_node, e.dst_inlet))
+            .collect()
+    }
+
+    const SUB: &str = "#N canvas 0 0 100 100 10;\n#X msg 0 0 go;\n#X obj 50 0 phasor~ 375;\n\
+        #N canvas 0 0 100 100 sub 0;\n#X obj 0 0 inlet~;\n#X obj 0 0 snapshot~;\n#X obj 0 0 print S;\n\
+        #X obj 0 0 t b a;\n#X msg 0 0 in;\n#X connect 0 0 1 0;\n#X connect 0 1 3 0;\n#X connect 1 0 2 0;\n\
+        #X connect 3 0 1 0;\n#X connect 4 0 0 0;\n#X restore 0 0 pd sub;\n\
+        #X connect 0 0 2 0;\n#X connect 1 0 2 0;\n";
+
+    /// With a signal into the inlet: the signal goes to outlet 0's edges (snapshot~), the parent's
+    /// message and the inner message INTO the inlet~ object go to outlet 1's edges (t b a) only.
+    #[test]
+    fn inlet_tilde_signal_and_message_halves() {
+        let p = parse_patch(SUB).unwrap();
+        let b = SUB_BASE;
+        let e = edges(&p);
+        assert!(
+            e.contains(&(1, 0, b + 1, 0)),
+            "phasor~ -> snapshot~: {:?}",
+            e
+        );
+        assert!(e.contains(&(0, 0, b + 3, 0)), "go -> t b a: {:?}", e);
+        assert!(e.contains(&(b + 4, 0, b + 3, 0)), "in -> t b a: {:?}", e);
+        assert!(
+            !e.contains(&(0, 0, b + 1, 0)),
+            "a message never takes outlet 0's signal edges"
+        );
+        assert!(
+            !p.nodes.iter().any(|n| n.name == "inlet~"),
+            "the let object is dropped"
+        );
+        // pdtree's production front end splices identically.
+        assert_eq!(
+            crate::pdtree::parse_patch_file("s.pd", SUB).map(|q| edges(&q)),
+            Ok(e)
+        );
+    }
+
+    /// Without a signal into the inlet (a plain reading: outlet 0 is a control outlet too; hvcc was
+    /// measured not to use it, p53e), the message goes INTO the kept `inlet~`, which the control
+    /// layer refuses.
+    #[test]
+    fn inlet_tilde_without_signal_is_kept_for_refusal() {
+        let t = SUB.replace("#X connect 1 0 2 0;\n", "");
+        let p = parse_patch(&t).unwrap();
+        let b = SUB_BASE;
+        let e = edges(&p);
+        assert!(e.contains(&(0, 0, b, 0)), "go -> the kept inlet~: {:?}", e);
+        assert!(
+            e.contains(&(b + 4, 0, b, 0)),
+            "in -> the kept inlet~: {:?}",
+            e
+        );
+        assert!(p.nodes.iter().any(|n| n.name == "inlet~" && n.index == b));
+        assert_eq!(
+            crate::pdtree::parse_patch_file("s.pd", &t).map(|q| edges(&q)),
+            Ok(e)
+        );
+    }
+
+    /// A file without a signal -> control class keeps D3 (a signal sub-patch parsed flat).
+    #[test]
+    fn gate_keeps_d3_elsewhere() {
+        let t = SUB.replace("snapshot~", "osc~");
+        assert!(parse_patch(&t).unwrap().nesting.is_empty(), "D3: flat");
+        assert!(!parse_patch(SUB).unwrap().nesting.is_empty());
     }
 }

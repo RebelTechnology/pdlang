@@ -156,10 +156,17 @@ pub struct ControlPlan {
     /// in-patch sender (lowered as never firing). Printed on stderr by the lowering; never part
     /// of the emitted module.
     pub warnings: Vec<String>,
+    /// Cycle 53 (w1-sigctl): the signal -> control objects of a timed plan (`snapshot~`,
+    /// `threshold~`); `None` on every other plan (unchanged IR).
+    pub sigctl: Option<SigCtl>,
 }
 
 /// Classes that make a patch "have control" (engage this module).
 fn is_engaging(n: &Node) -> bool {
+    // Cycle 53: a signal -> control object engages the plan (its outlets are messages).
+    if n.kind == NodeKind::Object && crate::pdparse::is_sigctl_class(&n.name) {
+        return true;
+    }
     match n.kind {
         NodeKind::Placeholder => n.name == "msg",
         NodeKind::Object => matches!(
@@ -2608,7 +2615,7 @@ fn expand_values(patch: &Patch, skip: &HashSet<usize>) -> Result<(Patch, SynOrig
 /// object (one that can reach a signal object, or a fed one whose output reaches
 /// no print) keeps its pre-cycle-43 refusal, text unchanged (B26): parity of a
 /// value object driving a signal is not verified by any vector this cycle.
-fn observable_values(patch: &Patch, defs: &[TableDef]) -> HashSet<usize> {
+fn observable_values(patch: &Patch, defs: &[TableDef], sigctl: bool) -> HashSet<usize> {
     let mut bus: HashMap<String, Vec<usize>> = HashMap::new();
     for n in &patch.nodes {
         if is_recv_obj(n) {
@@ -2658,7 +2665,9 @@ fn observable_values(patch: &Patch, defs: &[TableDef]) -> HashSet<usize> {
                 continue;
             }
             if let Some(d) = patch.node(x) {
-                if is_signal_obj(d) {
+                if is_signal_obj(d)
+                    && !(sigctl && (d.name == "sig~" || crate::pdparse::is_sigctl_class(&d.name)))
+                {
                     sig = true;
                 }
                 if d.kind == NodeKind::Object && d.name == "print" {
@@ -3361,6 +3370,9 @@ struct Sim<'a> {
     tables: HashMap<String, Vec<f32>>,
     tab_cur: HashMap<usize, Option<String>>,
     tab_x: HashMap<usize, u32>,
+    /// Cycle 53: the timed path lowers `sig~` / `snapshot~` / `threshold~` messages (a patch with
+    /// a signal -> control object); `false` everywhere else.
+    sigctl: bool,
 }
 
 const MAX_DEPTH: usize = 256;
@@ -3975,6 +3987,7 @@ impl<'a> Sim<'a> {
                             label,
                             atoms: out.iter().cloned().map(RawAtom::C).collect(),
                             deferred: true,
+                            act: TAct::Print,
                         });
                     }
                 }
@@ -4712,6 +4725,10 @@ fn print_only_nodes(
     seq_origin: &HashMap<usize, usize>,
     timed: bool,
 ) -> HashSet<usize> {
+    // Cycle 53: on the timed path of a patch with a signal -> control object, `snapshot~` (any
+    // message only stores its timestamp [N2]), `threshold~` (inlet 0: always a no-op; inlet 1:
+    // `msg_isFloat` [T3]) and `sig~` (`msg_isFloat` [O2]) never pass a symbol on.
+    let sigctl = timed && has_sigctl(patch);
     // Cycle 40: a control binop is a symbol sink too (`msg_isFloat(m, 0)` false:
     // the message is dropped on either inlet), and it only ever outputs floats.
     let mut good: HashSet<usize> = patch
@@ -4745,7 +4762,9 @@ fn print_only_nodes(
                     // inlet 2 and never sends; the length source outputs one float.
                     || n.name == HV_TABREAD
                     || n.name == HV_TABWRITE
-                    || n.name == HV_TABLEN)
+                    || n.name == HV_TABLEN
+                    || (sigctl
+                        && (n.name == "sig~" || crate::pdparse::is_sigctl_class(&n.name))))
         })
         .map(|n| n.index)
         .collect();
@@ -4872,6 +4891,9 @@ const LOWERED_SIGNAL: &[&str] = &[
     "phasor~",
     "line~",
     "sig~",
+    // Cycle 53: the signal -> control objects (timed path).
+    "snapshot~",
+    "threshold~",
     "*~",
     "+~",
     "-~",
@@ -5328,6 +5350,13 @@ impl ControlPlan {
         // Cycle 47: shapes hvcc itself rejects at generation (its expect-error
         // vectors) are refused first, naming hvcc's cause.
         check_hvcc_rejects(patch)?;
+        // Cycle 53: a sub-patch `inlet~` the front end kept (pdparse::splice_child): a message into
+        // one with no signal connection and a connected left outlet.
+        if let Some(n) = patch.nodes.iter().find(|n| {
+            n.kind == NodeKind::Object && n.name == "inlet~" && patch.nesting.contains_key(&n.index)
+        }) {
+            return Err(cerr(n, SIGCTL_LET_ORDER_REFUSAL));
+        }
         // Cycle 50: in a patch that uses control tables, every table declaration is checked as
         // hvcc builds it (a second table of one name, an `@hv_table` name that is not
         // [A-Za-z0-9_]+, a non-finite `#A` value are refused even where nothing reads that
@@ -5421,8 +5450,14 @@ impl ControlPlan {
         } else {
             Vec::new()
         };
-        let observable =
-            observable_values(aug_res.as_ref().map(|(a, _)| a).unwrap_or(patch), &defs);
+        // Cycle 53: on the timed path a patch with a signal -> control object lowers the messages
+        // into `sig~` / `snapshot~` / `threshold~` (timed_eligible admitted only those couplings).
+        let sigctl = timed && has_sigctl(patch);
+        let observable = observable_values(
+            aug_res.as_ref().map(|(a, _)| a).unwrap_or(patch),
+            &defs,
+            sigctl,
+        );
         // Refused classes anywhere in a control patch (section 5). Cycle 41: an
         // `r` / `receive` whose name has an internal sender is an internal control
         // bus (hvcc `group_control_receivers`); without one it stays host input.
@@ -5560,7 +5595,14 @@ impl ControlPlan {
                      (hvcc: a name should be given)",
                 ));
             }
-            if is_signal_obj(s) {
+            // Cycle 53: a signal -> control object's outlets are MESSAGE outlets; its left inlet
+            // takes a signal and messages, `threshold~`'s right inlet messages only.
+            let s_sigctl = sigctl && crate::pdparse::is_sigctl_class(&s.name);
+            let d_sigctl = sigctl && crate::pdparse::is_sigctl_class(&d.name);
+            if is_signal_obj(s) && !s_sigctl {
+                if d_sigctl && e.dst_inlet != 0 {
+                    return Err(cerr(d, SIGCTL_INLET_REFUSAL));
+                }
                 if !is_signal_obj(d) {
                     return Err(format!(
                         "control: signal edge from `{}` (node {}) into the control object `{}` \
@@ -5602,6 +5644,11 @@ impl ControlPlan {
                          {} has {} inlet(s) in hvcc",
                         s.name, s.index, d.name, d.index, e.dst_inlet, d.name, n_in
                     ));
+                }
+            } else if d_sigctl {
+                let n_in = if d.name == "snapshot~" { 1 } else { 2 };
+                if e.dst_inlet >= n_in {
+                    return Err(cerr(d, TIMED_INLET_REFUSAL));
                 }
             } else if is_signal_obj(d) && d.name != "line~" && d.name != "phasor~" {
                 return Err(format!(
@@ -5746,6 +5793,12 @@ impl ControlPlan {
                 "timer" if timed && !n.args.is_empty() => {
                     return Err(cerr(n, TIMED_TIMER_ARGS));
                 }
+                "snapshot~" if sigctl && !n.args.is_empty() => {
+                    return Err(cerr(n, SIGCTL_ARGS_REFUSAL));
+                }
+                "threshold~" if sigctl => {
+                    thr_args(n)?;
+                }
                 nm if binop_of(nm).is_some() => {
                     binop_arg(n, binop_of(nm).expect("binop"))?;
                 }
@@ -5848,6 +5901,73 @@ impl ControlPlan {
             .map(|(n, _)| n.index)
             .collect();
         let list_fed = list_fed_inlets(patch, &out, &send_name, &bus);
+        // Cycle 53: at most one `snapshot~` and one `threshold~`; a `threshold~` bang reaches only
+        // prints (directly or through bng's `__cast_b`), collected in hvcc's call order.
+        let sigctl_plan = if sigctl {
+            let of = |c: &str| -> Vec<&Node> {
+                patch
+                    .nodes
+                    .iter()
+                    .filter(|n| n.kind == NodeKind::Object && n.name == c)
+                    .collect()
+            };
+            let (snaps, thrs) = (of("snapshot~"), of("threshold~"));
+            if snaps.len() > 1 || thrs.len() > 1 {
+                return Err(cerr(
+                    if snaps.len() > 1 { snaps[1] } else { thrs[1] },
+                    SIGCTL_MANY_REFUSAL,
+                ));
+            }
+            let thr = match thrs.first() {
+                None => None,
+                Some(t) => {
+                    let (t_val, t_deb, r_val, r_deb) = thr_args(t)?;
+                    let mut outs: [Vec<String>; 2] = [Vec::new(), Vec::new()];
+                    for (k, labels) in outs.iter_mut().enumerate() {
+                        fn walk(
+                            patch: &Patch,
+                            out: &HashMap<(usize, usize), Vec<(usize, usize)>>,
+                            from: (usize, usize),
+                            t: &Node,
+                            labels: &mut Vec<String>,
+                            depth: usize,
+                        ) -> Result<(), String> {
+                            if depth > MAX_DEPTH {
+                                return Err(cerr(t, SIGCTL_THR_OUT_REFUSAL));
+                            }
+                            for (d, di) in out.get(&from).cloned().unwrap_or_default() {
+                                let dn = patch
+                                    .node(d)
+                                    .ok_or_else(|| cerr(t, SIGCTL_THR_OUT_REFUSAL))?;
+                                if dn.kind == NodeKind::Object && dn.name == "print" && di == 0 {
+                                    labels.push(print_label(dn)?);
+                                } else if dn.name == HV_CAST_B && di == 0 {
+                                    walk(patch, out, (d, 0), t, labels, depth + 1)?;
+                                } else {
+                                    return Err(cerr(t, SIGCTL_THR_OUT_REFUSAL));
+                                }
+                            }
+                            Ok(())
+                        }
+                        walk(patch, &out, (t.index, k), t, labels, 0)?;
+                    }
+                    Some(ThrPlan {
+                        node: t.index,
+                        t_val,
+                        t_deb,
+                        r_val,
+                        r_deb,
+                        outs,
+                    })
+                }
+            };
+            Some(SigCtl {
+                snap: snaps.first().map(|n| n.index),
+                thr,
+            })
+        } else {
+            None
+        };
         let mut sim = Sim {
             patch,
             out,
@@ -5878,6 +5998,7 @@ impl ControlPlan {
                 .collect(),
             tab_cur: HashMap::new(),
             tab_x: HashMap::new(),
+            sigctl,
         };
         let mut root_ops = Vec::new();
         for lb in &loadbangs {
@@ -5984,6 +6105,7 @@ impl ControlPlan {
             sigs,
             timed: timed_plan,
             queue: None,
+            sigctl: sigctl_plan,
             warnings: hl
                 .recv
                 .iter()
@@ -6191,7 +6313,7 @@ pub const LIB_LOADBANG_TIE_REFUSAL: &str = "its libs/pd abstraction has a loadba
      so it is not supported";
 
 fn is_new_timed_refusal(e: &str) -> bool {
-    TIMED_NEW.iter().any(|t| e.contains(t))
+    TIMED_NEW.iter().any(|t| e.contains(t)) || SIGCTL_NEW.iter().any(|t| e.contains(t))
 }
 
 /// The timed classes of a patch (any one makes it a candidate).
@@ -6211,10 +6333,12 @@ fn is_timed_obj(n: &Node) -> bool {
 /// Cycle 52: a `list store` makes a patch a candidate too (its `send` is lowered only on
 /// the timed path, whose events can be deferred to the next process() call).
 fn timed_eligible(patch: &Patch) -> bool {
-    if !patch
-        .nodes
-        .iter()
-        .any(|n| is_timed_obj(n) || is_list_store(n))
+    let sigctl = has_sigctl(patch);
+    if !sigctl
+        && !patch
+            .nodes
+            .iter()
+            .any(|n| is_timed_obj(n) || is_list_store(n))
     {
         return false;
     }
@@ -6222,10 +6346,83 @@ fn timed_eligible(patch: &Patch) -> bool {
         .edges
         .iter()
         .all(|e| match (patch.node(e.src_node), patch.node(e.dst_node)) {
-            (Some(s), Some(d)) => is_signal_obj(s) == is_signal_obj(d),
+            (Some(s), Some(d)) => {
+                is_signal_obj(s) == is_signal_obj(d)
+                    // Cycle 53: the signal -> control coupling (and only it): a message into a
+                    // `sig~` / `snapshot~` / `threshold~`, a signal -> control object's message outlet.
+                    || (sigctl
+                        && !is_signal_obj(s)
+                        && (d.name == "sig~" || crate::pdparse::is_sigctl_class(&d.name)))
+                    || (sigctl && crate::pdparse::is_sigctl_class(&s.name) && !is_signal_obj(d))
+            }
             _ => false,
         })
 }
+
+/// Cycle 53: `threshold~`'s creation args as `sSchmitt_init` stores them [T1 T3]: `$1..$4` =
+/// trigValue, trigDebounce, restValue, restDebounce (`@hv_arg` default 0, C float literals);
+/// the dead times clamped `>= 0`. A dead time whose `(int)(deb * sr / 1000)` overflows an int at
+/// 192 kHz is C UB in hvcc: refused.
+fn thr_args(n: &Node) -> Result<(f32, f32, f32, f32), String> {
+    if n.args.len() > 4 {
+        return Err(cerr(n, SIGCTL_ARGS_REFUSAL));
+    }
+    let mut v = [0.0f32; 4];
+    for (i, a) in n.args.iter().enumerate() {
+        match a {
+            Arg::Num(x) => v[i] = c_float_literal(*x),
+            _ => return Err(cerr(n, SIGCTL_ARGS_REFUSAL)),
+        }
+    }
+    let t_deb = v[1].max(0.0);
+    let r_deb = v[3].max(0.0);
+    for d in [t_deb, r_deb] {
+        // NaN or >= 2^31 - 1 samples at 192 kHz: refused.
+        let fits = (d as f64 * 192000.0 / 1000.0).partial_cmp(&2147483647.0)
+            == Some(std::cmp::Ordering::Less);
+        if !fits {
+            return Err(cerr(n, SIGCTL_DEB_REFUSAL));
+        }
+    }
+    Ok((v[0], t_deb, v[2], r_deb))
+}
+
+/// Cycle 53: does the patch hold a signal -> control object (`snapshot~`, `threshold~`)?
+fn has_sigctl(patch: &Patch) -> bool {
+    patch
+        .nodes
+        .iter()
+        .any(|n| n.kind == NodeKind::Object && crate::pdparse::is_sigctl_class(&n.name))
+}
+
+/// Cycle 53: the NEW diagnostics of the signal -> control objects (reported as they are, B26).
+pub const SIGCTL_MANY_REFUSAL: &str =
+    "more than one `snapshot~` / more than one `threshold~` in a \
+     patch: the order of their outputs within one sample follows hvcc's signal-function order, \
+     which pdlang does not model (cycle 53)";
+pub const SIGCTL_SNAP_OUT_REFUSAL: &str = "a `snapshot~` output that reaches anything but a \
+     `print` inlet directly: its value is a run-time signal sample (cycle 53, like `timer`)";
+pub const SIGCTL_THR_OUT_REFUSAL: &str = "a `threshold~` output that reaches anything but `print` \
+     (directly or through a `bng`): its bangs are run-time signal events (cycle 53)";
+pub const SIGCTL_ARGS_REFUSAL: &str = "creation args of a signal -> control object that hvcc's \
+     libs/pd abstraction does not take as numbers (`snapshot~` takes none, `threshold~` at most \
+     four numbers)";
+pub const SIGCTL_DEB_REFUSAL: &str = "a `threshold~` dead time whose `(int)(ms * sr / 1000)` \
+     overflows an int at some sample rate <= 192 kHz (C undefined behaviour in hvcc)";
+pub const SIGCTL_INLET_REFUSAL: &str = "a signal into a signal -> control object inlet other \
+     than its left (signal) inlet";
+pub const SIGCTL_LET_ORDER_REFUSAL: &str = "a message into a sub-patch `inlet~` that has no signal \
+     connection while its left outlet is connected: whether hvcc sends the message there is not modelled \
+     (cycle 53, probe p53e: it did not)";
+const SIGCTL_NEW: [&str; 7] = [
+    SIGCTL_LET_ORDER_REFUSAL,
+    SIGCTL_MANY_REFUSAL,
+    SIGCTL_SNAP_OUT_REFUSAL,
+    SIGCTL_THR_OUT_REFUSAL,
+    SIGCTL_ARGS_REFUSAL,
+    SIGCTL_DEB_REFUSAL,
+    SIGCTL_INLET_REFUSAL,
+];
 
 /// `refused_reason`, with the timed path's classes: `pipe` / `timer` are lowered,
 /// `metro` / control `line` get the NEW run-time-queue diagnostic.
@@ -6233,6 +6430,8 @@ fn refused_reason_m(n: &Node, timed: bool) -> Option<&'static str> {
     if timed && n.kind == NodeKind::Object {
         match n.name.as_str() {
             "pipe" | "timer" => return None,
+            // Cycle 53: lowered on the timed path (only a patch timed_eligible admits reaches it).
+            "snapshot~" | "threshold~" => return None,
             "metro" | "line" => return Some(TIMED_QUEUE_REFUSAL),
             _ => {}
         }
@@ -6242,7 +6441,12 @@ fn refused_reason_m(n: &Node, timed: bool) -> Option<&'static str> {
 
 fn is_ctl_supported_m(n: &Node, timed: bool) -> bool {
     is_ctl_supported(n)
-        || (timed && n.kind == NodeKind::Object && matches!(n.name.as_str(), "pipe" | "timer"))
+        || (timed
+            && n.kind == NodeKind::Object
+            && matches!(
+                n.name.as_str(),
+                "pipe" | "timer" | "snapshot~" | "threshold~"
+            ))
 }
 
 /// `pipe`'s delay (libs/pd/pipe.pd `@hv_arg \$1 delay float 0`).
@@ -6305,6 +6509,39 @@ fn check_self_rearming(
 /// expression is ts 0). A delay of `ms <= 0` contributes 0 samples and no term.
 pub type TsExpr = Vec<f32>;
 
+/// Cycle 53: the term of a [`TsExpr`] that is exactly ONE SAMPLE at every sample rate (hvcc's
+/// `snapshot~` output, `(i + HV_N_SIMD) & ~mask` = i + 1 under HV_SIMD_NONE [N2]). Every real ms
+/// term is > 0, so this negative value is never a delay; it sorts first.
+pub const TS_ONE_SAMPLE: f32 = -1.0;
+
+fn is_one_sample(ms: f32) -> bool {
+    ms.to_bits() == TS_ONE_SAMPLE.to_bits()
+}
+
+/// The bound check's ms total of a timestamp (a one-sample term counts as 1 ms: >= 1 sample at
+/// every sr >= 1 kHz, so the bound stays conservative).
+fn ts_total_ms(t: &[f32]) -> f64 {
+    t.iter()
+        .map(|x| if is_one_sample(*x) { 1.0 } else { *x as f64 })
+        .sum()
+}
+
+/// Cycle 53: `t` + one sample.
+fn ts_push_sample(t: &TsExpr) -> TsExpr {
+    let mut v = t.clone();
+    v.insert(0, TS_ONE_SAMPLE);
+    v
+}
+
+/// One term's samples: `ms2samples`, or 1 for [`TS_ONE_SAMPLE`].
+pub fn term_samples(ms: f32, sr: f64) -> u32 {
+    if is_one_sample(ms) {
+        1
+    } else {
+        ms2samples(ms, sr)
+    }
+}
+
 fn ts_push(t: &TsExpr, ms: f32) -> TsExpr {
     let mut v = t.clone();
     if ms > 0.0 {
@@ -6320,6 +6557,45 @@ fn ts_push(t: &TsExpr, ms: f32) -> TsExpr {
 pub enum TAtom {
     C(MAtom),
     Timer(usize),
+    /// Cycle 53: the value `snapshot~` read (its ctx cell, written at the end of the read sample).
+    Snap,
+}
+
+/// Cycle 53 (w1-sigctl): what a timed template DOES when its event is delivered (before the
+/// sample, like a print). `Print` for every template of a plan without a signal -> control class.
+#[derive(Clone, Debug, PartialEq)]
+pub enum TAct {
+    /// `pdlang_host_print` (the template's label + atoms).
+    Print,
+    /// A float into a message-driven `sig~` (`sVarf_onMessage`, [O2]): its value cell := v.
+    Sig { node: usize, v: f32 },
+    /// A float into `threshold~`'s right inlet (`sSchmitt_onMessage` inlet 2, [T3]): state :=
+    /// (v != 0) ? 1 : 0, debounce counter := 0.
+    SchmittState { v: f32 },
+    /// The `snapshot~` read at THIS sample (`__hv_sample_f` after the chunk's messages, [N2]):
+    /// arm it; the per-sample code stores the input sample into the snap cell and disarms.
+    SnapArm,
+}
+
+/// Cycle 53: `threshold~` = libs/pd/threshold~.pd = `__schmitt~f $1 $2 $3 $4` [T1]: the creation
+/// args as sSchmitt_init stores them [T3] and, per outlet (0 trigger, 1 rest), the print labels a
+/// bang out of it reaches (through bng's `__cast_b`), in hvcc's call order.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ThrPlan {
+    pub node: usize,
+    pub t_val: f32,
+    pub t_deb: f32,
+    pub r_val: f32,
+    pub r_deb: f32,
+    pub outs: [Vec<String>; 2],
+}
+
+/// Cycle 53: the signal -> control objects of a timed plan (at most one of each).
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct SigCtl {
+    /// The `snapshot~` node, if any (its value feeds `TAtom::Snap` print atoms only).
+    pub snap: Option<usize>,
+    pub thr: Option<ThrPlan>,
 }
 
 /// One print event of a trace: its timestamp, its (label, atoms) template, and per
@@ -6355,6 +6631,9 @@ pub struct TimedPlan {
     /// without one, so their IR is unchanged.
     pub deferred: Vec<Vec<TEvent>>,
     pub tree: TTree,
+    /// Cycle 53: per template, its action (aligned with `templates`); EMPTY on every plan without a
+    /// signal -> control class (all prints, unchanged IR).
+    pub acts: Vec<TAct>,
 }
 
 /// A value of the reference trace (`TimedPlan::trace_at`).
@@ -6368,7 +6647,7 @@ pub enum TVal {
 /// `(hv_uint32_t)(ms * sr / 1000.0)` summed with u32 wrap (hvcc's `ts + o->delay`).
 pub fn ts_eval(t: &[f32], sr: f64) -> u32 {
     t.iter()
-        .fold(0u32, |a, ms| a.wrapping_add(ms2samples(*ms, sr)))
+        .fold(0u32, |a, ms| a.wrapping_add(term_samples(*ms, sr)))
 }
 
 /// `timer`'s value (libs/pd/timer.pd): `(float) now - (float) start` (`[-]`,
@@ -6389,6 +6668,11 @@ impl TimedPlan {
     /// Any print at all (the dac~-less rule, slice0).
     pub fn has_print(&self) -> bool {
         self.leaves.iter().any(|l| !l.is_empty())
+    }
+
+    /// Cycle 53: template `k`'s action (`Print` on every plan without a signal -> control class).
+    pub fn act(&self, k: usize) -> TAct {
+        self.acts.get(k).cloned().unwrap_or(TAct::Print)
     }
 
     /// The leaf `pdlang_init` selects for `sr` (the IR evaluates the same guards).
@@ -6418,6 +6702,9 @@ impl TimedPlan {
             if (ts as u64) >= horizon {
                 break;
             }
+            if self.act(ev.tpl) != TAct::Print {
+                continue; // a signal-cell update, not a trace line
+            }
             let (label, atoms) = &self.templates[ev.tpl];
             let vals = atoms
                 .iter()
@@ -6434,6 +6721,8 @@ impl TimedPlan {
                             sr,
                         ))
                     }
+                    // A run-time signal value: not known to the compile-time reference.
+                    TAtom::Snap => TVal::S("<snapshot~>".into()),
                 })
                 .collect();
             out.push((ts, label.clone(), vals));
@@ -6459,7 +6748,12 @@ impl TimedPlan {
 #[derive(Clone, Debug)]
 enum RawAtom {
     C(MAtom),
-    Timer { now: TsExpr, start: Option<TsExpr> },
+    Timer {
+        now: TsExpr,
+        start: Option<TsExpr>,
+    },
+    /// Cycle 53: `snapshot~`'s run-time value.
+    Snap,
 }
 
 #[derive(Clone, Debug)]
@@ -6470,6 +6764,8 @@ struct RawEv {
     /// Cycle 52: a print reached through `list store` `send` (delivered at the start of the
     /// next process() call, stamped with the start of the call it was sent in).
     deferred: bool,
+    /// Cycle 53: a signal-cell action instead of a print (`TAct::Print` for a print).
+    act: TAct,
 }
 
 #[derive(Clone, Debug)]
@@ -6481,7 +6777,25 @@ struct TNode {
     delay: usize,
     msg: Vec<MAtom>,
     live: bool,
+    /// Cycle 53: a `snapshot~` queue node instead of a delay's message (`TNodeKind::Msg` else).
+    kind: TNodeKind,
 }
+
+/// Cycle 53: what a timed queue node is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum TNodeKind {
+    /// A delay's message (every node before cycle 53).
+    Msg,
+    /// The end of the signal chunk of sample ts, where `__hv_sample_f` reads `snapshot~`'s input
+    /// [O1 N2]: sorts after EVERY message of the same ts (its seq is >= SNAP_SEQ), so it runs once
+    /// all of that sample's messages (also ones scheduled later at the same ts) were dispatched.
+    SnapRead,
+    /// `snapshot~`'s float output at ts = read + 1 sample (a normal message, FIFO by its seq).
+    SnapOut,
+}
+
+/// Cycle 53: the seq base of a `TNodeKind::SnapRead` node (above every message's seq).
+const SNAP_SEQ: u64 = 1 << 62;
 
 #[derive(Clone, Debug)]
 struct TDelay {
@@ -6505,6 +6819,8 @@ struct TState {
     dispatches: usize,
     /// Cycle 52: every receiver name a `list store` `send` used (D102's proof).
     ls_sent: std::collections::BTreeSet<String>,
+    /// Cycle 53: the pending `snapshot~` read node (hvcc's single `o->i`, [N3]).
+    snap_pending: Option<usize>,
 }
 
 impl<'a> Sim<'a> {
@@ -6548,7 +6864,7 @@ impl<'a> Sim<'a> {
         let free = self.tdelay(n)?.slots.iter().position(|s| s.is_none());
         let slot = free.ok_or_else(|| cerr(n, TIMED_SLOTS_REFUSAL))?;
         let ts = ts_push(&self.tq().now, ms);
-        if ts.iter().map(|x| *x as f64).sum::<f64>() >= TIMED_MAX_TOTAL_MS {
+        if ts_total_ms(&ts) >= TIMED_MAX_TOTAL_MS {
             return Err(cerr(n, TIMED_TS_REFUSAL));
         }
         let st = self.tq();
@@ -6559,6 +6875,7 @@ impl<'a> Sim<'a> {
             delay: n.index,
             msg: msg.to_vec(),
             live: true,
+            kind: TNodeKind::Msg,
         };
         st.q.push(node);
         let id = st.q.len() - 1;
@@ -6679,10 +6996,80 @@ impl<'a> Sim<'a> {
                                     start: start.clone(),
                                 }],
                                 deferred: false,
+                                act: TAct::Print,
                             });
                         }
                     }
                     _ => return Err(cerr(n, TIMED_INLET_REFUSAL)),
+                }
+                Ok(true)
+            }
+            // Cycle 53 (w1-sigctl): the messages into the signal -> control objects and `sig~`.
+            "snapshot~" if self.sigctl => {
+                // libs/pd/snapshot~.pd: the one mixed inlet's messages go to __sample~f inlet 1
+                // [N1]; sSample_onMessage stores the message's timestamp in its ONE slot whatever
+                // the message is [N2 N3]. The read happens at the end of this sample's chunk: a
+                // SnapRead node after every message of this ts [O1]. A second message before it
+                // stores the same timestamp again: one read.
+                if inlet != 0 {
+                    return Err(cerr(n, TIMED_INLET_REFUSAL));
+                }
+                if self.tq().snap_pending.is_none() {
+                    let now = self.tq().now.clone();
+                    let st = self.tq();
+                    st.seq += 1;
+                    let seq = SNAP_SEQ + st.seq;
+                    st.q.push(TNode {
+                        ts: now,
+                        seq,
+                        delay: n.index,
+                        msg: Vec::new(),
+                        live: true,
+                        kind: TNodeKind::SnapRead,
+                    });
+                    st.snap_pending = Some(st.q.len() - 1);
+                }
+                Ok(true)
+            }
+            "threshold~" if self.sigctl => {
+                match inlet {
+                    // inlet 0 -> `__switchcase set` -> `slice 1 1` -> sSchmitt inlet 1: at most ONE
+                    // element reaches it and it needs >= 4 [T1 T2 T3]: every message is a no-op.
+                    0 => {}
+                    // inlet 1 -> sSchmitt inlet 2: a float sets the state and clears the counter.
+                    1 => {
+                        if let Some(MAtom::F(v)) = msg.first() {
+                            let now = self.tq().now.clone();
+                            self.tq().events.push(RawEv {
+                                ts: now,
+                                label: String::new(),
+                                atoms: Vec::new(),
+                                deferred: false,
+                                act: TAct::SchmittState { v: *v },
+                            });
+                        }
+                    }
+                    _ => return Err(cerr(n, TIMED_INLET_REFUSAL)),
+                }
+                Ok(true)
+            }
+            "sig~" if self.sigctl => {
+                // sVarf_onMessage [O2]: only a float element 0 sets v.
+                if inlet != 0 {
+                    return Err(cerr(n, TIMED_INLET_REFUSAL));
+                }
+                if let Some(MAtom::F(v)) = msg.first() {
+                    let now = self.tq().now.clone();
+                    self.tq().events.push(RawEv {
+                        ts: now,
+                        label: String::new(),
+                        atoms: Vec::new(),
+                        deferred: false,
+                        act: TAct::Sig {
+                            node: n.index,
+                            v: *v,
+                        },
+                    });
                 }
                 Ok(true)
             }
@@ -6697,6 +7084,7 @@ impl<'a> Sim<'a> {
                     label,
                     atoms: msg.iter().cloned().map(RawAtom::C).collect(),
                     deferred: false,
+                    act: TAct::Print,
                 });
                 Ok(true)
             }
@@ -6723,6 +7111,57 @@ impl<'a> Sim<'a> {
                 }
             }
         }
+        match node.kind {
+            TNodeKind::Msg => {}
+            // Cycle 53: the end of chunk `ts`: __hv_sample_f reads this sample and schedules its
+            // float at ts + 1 sample, after every message already queued for that ts [N2 O1].
+            TNodeKind::SnapRead => {
+                let st = self.tq();
+                st.snap_pending = None;
+                st.events.push(RawEv {
+                    ts: node.ts.clone(),
+                    label: String::new(),
+                    atoms: Vec::new(),
+                    deferred: false,
+                    act: TAct::SnapArm,
+                });
+                let ts = ts_push_sample(&node.ts);
+                if ts_total_ms(&ts) >= TIMED_MAX_TOTAL_MS {
+                    return Err(cerr(dn, TIMED_TS_REFUSAL));
+                }
+                st.seq += 1;
+                let seq = st.seq;
+                st.q.push(TNode {
+                    ts,
+                    seq,
+                    delay: node.delay,
+                    msg: Vec::new(),
+                    live: true,
+                    kind: TNodeKind::SnapOut,
+                });
+                return Ok(());
+            }
+            // The float out of `snapshot~` (sSample_sendMessage): each receiver must be a
+            // `print` inlet (its value is a run-time sample, like `timer`'s).
+            TNodeKind::SnapOut => {
+                let dsts = self.out.get(&(node.delay, 0)).cloned().unwrap_or_default();
+                for (d, di) in dsts {
+                    let dn2 = self.node(d)?;
+                    if !(dn2.kind == NodeKind::Object && dn2.name == "print" && di == 0) {
+                        return Err(cerr(dn, SIGCTL_SNAP_OUT_REFUSAL));
+                    }
+                    let label = print_label(dn2)?;
+                    self.tq().events.push(RawEv {
+                        ts: node.ts.clone(),
+                        label,
+                        atoms: vec![RawAtom::Snap],
+                        deferred: false,
+                        act: TAct::Print,
+                    });
+                }
+                return Ok(());
+            }
+        }
         let mut ops = Vec::new();
         self.emit(node.delay, 0, &node.msg, None, &mut ops, 0)?;
         if !ops.is_empty() {
@@ -6747,6 +7186,10 @@ fn decide_le(
     let (xc, yc) = cancel_common(x, y);
     if xc.is_empty() {
         return (xc, yc, Some(true));
+    }
+    // Cycle 53: only one-sample terms left on both sides: a comparison of two constants.
+    if xc.iter().chain(yc.iter()).all(|v| is_one_sample(*v)) {
+        return (xc.clone(), yc.clone(), Some(xc.len() <= yc.len()));
     }
     if dominated(&xc, &yc) {
         return (xc, yc, Some(true));
@@ -6782,6 +7225,11 @@ fn dominated(x: &[f32], y: &[f32]) -> bool {
     if x.len() > y.len() {
         return false;
     }
+    // Cycle 53: a one-sample term in x (after cancelling) is not <= any one ms term at every sr.
+    // In y it is a term >= 0 (1 sample), which the pairing below never needs.
+    if x.iter().any(|v| is_one_sample(*v)) {
+        return false;
+    }
     let mut a = x.to_vec();
     let mut b = y.to_vec();
     a.sort_by(|p, q| q.total_cmp(p));
@@ -6794,15 +7242,26 @@ fn dominated(x: &[f32], y: &[f32]) -> bool {
 /// (two double roundings) and `s = floor(v)` in `(v - 1, v]`:
 /// `sum x <= sum y` needs `Mx r (1-e) - kx < My r (1+e)`; `sum x >= sum y + 1`
 /// needs `Mx r (1+e) > My r (1-e) - ky + 1`. Sound (never excludes a real r).
+/// Cycle 53: a one-sample term (`TS_ONE_SAMPLE`) is an exact constant 1: with `cx` / `cy` of them,
+/// `sum x <= sum y` needs `Mx r (1-e) - kx + cx < My r (1+e) + cy` and `sum x >= sum y + 1` needs
+/// `Mx r (1+e) + cx > My r (1-e) - ky + cy + 1` (`kx` / `ky` count only the real terms).
 fn le_constraint(x: &[f32], y: &[f32], le: bool) -> (f64, f64, bool) {
     const E: f64 = 1e-9;
-    let mx: f64 = x.iter().map(|v| *v as f64).sum();
-    let my: f64 = y.iter().map(|v| *v as f64).sum();
-    let (kx, ky) = (x.len() as f64, y.len() as f64);
+    let real = |e: &[f32]| -> (f64, f64, f64) {
+        let ms: f64 = e
+            .iter()
+            .filter(|v| !is_one_sample(**v))
+            .map(|v| *v as f64)
+            .sum();
+        let c = e.iter().filter(|v| is_one_sample(**v)).count() as f64;
+        (ms, e.len() as f64 - c, c)
+    };
+    let (mx, kx, cx) = real(x);
+    let (my, ky, cy) = real(y);
     if le {
-        (mx * (1.0 - E) - my * (1.0 + E), kx, true)
+        (mx * (1.0 - E) - my * (1.0 + E), kx + cy - cx, true)
     } else {
-        (mx * (1.0 + E) - my * (1.0 - E), 1.0 - ky, false)
+        (mx * (1.0 + E) - my * (1.0 - E), 1.0 - ky + cy - cx, false)
     }
 }
 
@@ -6925,6 +7384,7 @@ fn explore_timed(sim: Sim) -> Result<(TimedPlan, std::collections::BTreeSet<Stri
     };
     let tree = explore(sim, Vec::new(), &mut acc)?;
     let mut templates: Vec<(String, Vec<TAtom>)> = Vec::new();
+    let mut acts: Vec<TAct> = Vec::new();
     let mut leaves = Vec::new();
     let mut deferred = Vec::new();
     for raw in acc.leaves {
@@ -6941,16 +7401,20 @@ fn explore_timed(sim: Sim) -> Result<(TimedPlan, std::collections::BTreeSet<Stri
                         timers.push((now.clone(), start.clone()));
                         TAtom::Timer(timers.len() - 1)
                     }
+                    RawAtom::Snap => TAtom::Snap,
                 })
                 .collect();
             let key = (r.label.clone(), atoms);
-            let tpl = match templates.iter().position(|t| *t == key) {
-                Some(i) => i,
-                None => {
-                    templates.push(key);
-                    templates.len() - 1
-                }
-            };
+            // Cycle 53: a template is (label, atoms, action).
+            let tpl =
+                match (0..templates.len()).position(|i| templates[i] == key && acts[i] == r.act) {
+                    Some(i) => i,
+                    None => {
+                        templates.push(key);
+                        acts.push(r.act.clone());
+                        templates.len() - 1
+                    }
+                };
             let ev = TEvent {
                 ts: r.ts,
                 tpl,
@@ -6969,12 +7433,17 @@ fn explore_timed(sim: Sim) -> Result<(TimedPlan, std::collections::BTreeSet<Stri
     if deferred.iter().all(|d| d.is_empty()) {
         deferred.clear();
     }
+    // A plan without a signal -> control action keeps an EMPTY `acts` (same plan, same IR).
+    if acts.iter().all(|a| *a == TAct::Print) {
+        acts.clear();
+    }
     Ok((
         TimedPlan {
             templates,
             leaves,
             deferred,
             tree,
+            acts,
         },
         acc.ls_sent,
     ))
@@ -11931,7 +12400,8 @@ mod strict_tests {
     fn b50_hvcc_known_but_not_lowered_names_hvcc_class() {
         for (extra, src) in [
             ("#X obj 100 100 tabread tt;", "libs/pd/tabread"),
-            ("#X obj 100 100 snapshot~;", "libs/pd/snapshot~"),
+            // Cycle 53: `snapshot~` is lowered now (timed path); `bang~` is still hvcc-known only.
+            ("#X obj 100 100 bang~;", "libs/pd/bang~"),
             ("#X obj 100 100 expr $f1+1;", "PdParser.__PD_CLASSES"),
             ("#X obj 100 100 cyclone/sinh~;", "libs/cyclone/sinh~"),
             ("#X obj 100 100 lorenz~;", "libs/heavy/lorenz~"),
@@ -12791,5 +13261,175 @@ mod hostrecv_tests {
             tail
         )));
         assert_eq!(d.node(0).unwrap().name, "hsl");
+    }
+}
+
+/// Cycle 53 (w1-sigctl): signal -> control (`snapshot~`, `threshold~`) on the timed path.
+#[cfg(test)]
+mod sigctl_tests {
+    use super::*;
+    use crate::pdtree::parse_patch_file;
+
+    fn build(text: &str) -> Result<Option<ControlPlan>, String> {
+        let p = parse_patch_file("t.pd", &format!("#N canvas 0 0 100 100 10;\n{}", text))
+            .expect("parses");
+        ControlPlan::build(&desugar_gui(&p))
+    }
+    const S: f32 = TS_ONE_SAMPLE;
+
+    /// The one-sample term is an exact constant 1 at every sr, never "dominated" by an ms term.
+    #[test]
+    fn one_sample_term_comparisons() {
+        assert_eq!(ts_eval(&[S, 5.0], 48000.0), 241);
+        assert_eq!(ts_eval(&[S, S], 44100.0), 2);
+        assert_eq!(decide_le(&[S], &[], &[]).2, Some(false));
+        assert_eq!(decide_le(&[], &[S], &[]).2, Some(true));
+        assert_eq!(decide_le(&[S, 5.0], &[S, 5.0], &[]).2, Some(true));
+        assert_eq!(decide_le(&[S, S], &[S], &[]).2, Some(false));
+        assert!(
+            !dominated(&[S], &[1.0]),
+            "1 sample <= floor(1 ms * r) fails for r < 1"
+        );
+        // 1 sample vs 5 ms: not provable for every r: a fork.
+        assert_eq!(decide_le(&[S], &[5.0], &[]).2, None);
+        // le_constraint without the term is the cycle-45 formula.
+        const E: f64 = 1e-9;
+        assert_eq!(
+            le_constraint(&[2.0], &[3.0], true),
+            (2.0 * (1.0 - E) - 3.0 * (1.0 + E), 1.0, true)
+        );
+    }
+
+    /// `threshold~` args as sSchmitt_init stores them; non-numbers and an overflowing dead time
+    /// are refused.
+    #[test]
+    fn threshold_args() {
+        let n = |args: &str| -> Node {
+            let p = parse_patch_file(
+                "t.pd",
+                &format!(
+                    "#N canvas 0 0 100 100 10;\n#X obj 0 0 threshold~ {};\n",
+                    args
+                ),
+            )
+            .unwrap();
+            p.nodes[0].clone()
+        };
+        assert_eq!(thr_args(&n("1 -5 0.1")).unwrap(), (1.0, 0.0, 0.1f32, 0.0));
+        assert_eq!(thr_args(&n("")).unwrap(), (0.0, 0.0, 0.0, 0.0));
+        assert!(thr_args(&n("a")).unwrap_err().contains(SIGCTL_ARGS_REFUSAL));
+        assert!(thr_args(&n("1 2 3 4 5"))
+            .unwrap_err()
+            .contains(SIGCTL_ARGS_REFUSAL));
+        assert!(thr_args(&n("1 2e+07"))
+            .unwrap_err()
+            .contains(SIGCTL_DEB_REFUSAL));
+    }
+
+    /// Two messages into `snapshot~` before its read store ONE timestamp: one read, one output
+    /// stamped one sample later; the plan carries the snapshot and the Snap atom.
+    #[test]
+    fn snapshot_one_slot_and_plus_one_sample() {
+        let p = build(
+            "#X obj 0 0 loadbang;\n#X obj 0 0 t b b;\n#X obj 0 0 phasor~ 375;\n#X obj 0 0 snapshot~;\n\
+             #X obj 0 0 print P;\n#X connect 0 0 1 0;\n#X connect 1 0 3 0;\n#X connect 1 1 3 0;\n\
+             #X connect 2 0 3 0;\n#X connect 3 0 4 0;\n",
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(p.sigctl.as_ref().unwrap().snap, Some(3));
+        let tp = p.timed.as_ref().unwrap();
+        let leaf = &tp.leaves[tp.leaf_at(48000.0)];
+        let arms = leaf
+            .iter()
+            .filter(|e| tp.act(e.tpl) == TAct::SnapArm)
+            .count();
+        assert_eq!(arms, 1);
+        let prints: Vec<&TEvent> = leaf
+            .iter()
+            .filter(|e| tp.act(e.tpl) == TAct::Print)
+            .collect();
+        assert_eq!(prints.len(), 1);
+        assert_eq!(prints[0].ts, vec![TS_ONE_SAMPLE]);
+        assert_eq!(
+            tp.templates[prints[0].tpl],
+            ("P".to_string(), vec![TAtom::Snap])
+        );
+    }
+
+    /// `threshold~`'s left-inlet messages (incl. `set`) are no-ops; its right inlet sets the
+    /// state; a timed `sig~` float is an action; the outlets' prints go through bng.
+    #[test]
+    fn threshold_set_noop_state_and_sig_actions() {
+        let p = build(
+            "#X obj 0 0 loadbang;\n#X obj 0 0 t b b b;\n#X msg 0 0 1;\n#X msg 0 0 set 0 0 100 0;\n\
+             #X obj 0 0 del 1;\n#X msg 0 0 0.75;\n#X obj 0 0 sig~;\n#X obj 0 0 threshold~ 0.7 0 0.5 0;\n\
+             #X obj 0 0 bng 15 250 50 0 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000;\n\
+             #X obj 0 0 print trig;\n#X obj 0 0 print rest;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 4 0;\n#X connect 1 1 3 0;\n#X connect 1 2 2 0;\n\
+             #X connect 2 0 7 1;\n#X connect 3 0 7 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n\
+             #X connect 6 0 7 0;\n#X connect 7 0 8 0;\n#X connect 8 0 9 0;\n#X connect 7 1 10 0;\n",
+        )
+        .unwrap()
+        .unwrap();
+        let thr = p.sigctl.as_ref().unwrap().thr.clone().unwrap();
+        assert_eq!(
+            (thr.t_val, thr.t_deb, thr.r_val, thr.r_deb),
+            (0.7f32, 0.0, 0.5, 0.0)
+        );
+        assert_eq!(
+            thr.outs,
+            [vec!["trig".to_string()], vec!["rest".to_string()]]
+        );
+        let tp = p.timed.as_ref().unwrap();
+        let acts: Vec<TAct> = tp.leaves[0].iter().map(|e| tp.act(e.tpl)).collect();
+        assert_eq!(
+            acts,
+            vec![
+                TAct::SchmittState { v: 1.0 },
+                TAct::Sig { node: 6, v: 0.75 }
+            ],
+            "the `set` message leaves no trace"
+        );
+        assert_eq!(tp.leaves[0][1].ts, vec![1.0]);
+    }
+
+    /// The shapes pdlang does not lower name their cause (hvcc accepts each: corpus-errors r53_*).
+    #[test]
+    fn sigctl_refusals() {
+        let e = build(
+            "#X obj 0 0 loadbang;\n#X obj 0 0 phasor~ 375;\n#X obj 0 0 snapshot~;\n#X obj 0 0 + 1;\n\
+             #X obj 0 0 print S;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+             #X connect 3 0 4 0;\n",
+        )
+        .unwrap_err();
+        assert!(e.contains(SIGCTL_SNAP_OUT_REFUSAL), "{}", e);
+        let e = build(
+            "#X obj 0 0 phasor~ 375;\n#X obj 0 0 threshold~ 0.5;\n#X obj 0 0 f 7;\n#X obj 0 0 print T;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+        )
+        .unwrap_err();
+        assert!(e.contains(SIGCTL_THR_OUT_REFUSAL), "{}", e);
+        let e = build(
+            "#X obj 0 0 phasor~ 375;\n#X obj 0 0 threshold~ 0.5;\n#X obj 0 0 threshold~ 0.2;\n\
+             #X obj 0 0 print T;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X connect 1 0 3 0;\n\
+             #X connect 2 0 3 0;\n",
+        )
+        .unwrap_err();
+        assert!(e.contains(SIGCTL_MANY_REFUSAL), "{}", e);
+        let e = build(
+            "#X obj 0 0 phasor~ 375;\n#X obj 0 0 threshold~ 0.5;\n#X obj 0 0 print T;\n\
+             #X connect 0 0 1 1;\n#X connect 1 0 2 0;\n",
+        )
+        .unwrap_err();
+        assert!(e.contains(SIGCTL_INLET_REFUSAL), "{}", e);
+        // A patch without a signal -> control object keeps its earlier verdict.
+        let e = build(
+            "#X obj 0 0 loadbang;\n#X obj 0 0 del 5;\n#X msg 0 0 1;\n#X obj 0 0 sig~;\n#X obj 0 0 dac~;\n\
+             #X obj 0 0 print X;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+             #X connect 3 0 4 0;\n#X connect 1 0 5 0;\n",
+        )
+        .unwrap_err();
+        assert!(!SIGCTL_NEW.iter().any(|t| e.contains(t)), "{}", e);
     }
 }

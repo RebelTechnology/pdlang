@@ -1448,6 +1448,8 @@ mod legacy {
             })
             .collect();
         let mut serial = 0usize;
+        // Cycle 53: a file with a signal -> control class flattens signal sub-canvases too.
+        let sigctl = pdparse::file_has_sigctl(raws.iter().map(|r| strip_width(r.trim())));
         for (ri, rec) in f.records.iter().enumerate() {
             let seg = strip_width(raws[ri].trim());
             if seg.is_empty() {
@@ -1510,7 +1512,10 @@ mod legacy {
                     }
                     _ => {
                         if toks.get(1) == Some(&"obj")
-                            && toks.get(4).map(|c| c.ends_with('~')).unwrap_or(false)
+                            && toks
+                                .get(4)
+                                .map(|c| c.ends_with('~') && !(sigctl && *c != "outlet~"))
+                                .unwrap_or(false)
                         {
                             fr.flattenable = false;
                         }
@@ -1539,7 +1544,7 @@ mod legacy {
         Ok(Some(flatten_frame(&frames, 0, 0, &mut next_base, compat)?))
     }
 
-    /// pdparse's `flatten_frame`, unchanged.
+    /// pdparse's `flatten_frame` (the splice is pdparse's [`pdparse::splice_child`], cycle 53).
     fn flatten_frame(
         frames: &[Frame],
         fi: usize,
@@ -1593,13 +1598,14 @@ mod legacy {
             *next_base += 1;
             let cbase = pdparse::SUB_BASE * *next_base;
             let cp = flatten_frame(frames, child, cbase, next_base, compat)?;
-            let lets = |name: &str| -> Vec<usize> {
+            // inlet / inlet~ share ONE x-ordered let sequence (PdGraph.add_object, cycle 53).
+            let lets = |names: &[&str]| -> Vec<usize> {
                 let mut v: Vec<(i64, usize)> = cp
                     .nodes
                     .iter()
                     .filter(|n| {
                         n.kind == NodeKind::Object
-                            && n.name == name
+                            && names.contains(&n.name.as_str())
                             && n.index >= cbase
                             && n.index < cbase + pdparse::SUB_BASE
                     })
@@ -1608,60 +1614,25 @@ mod legacy {
                 v.sort_by_key(|p| p.0);
                 v.into_iter().map(|p| p.1).collect()
             };
-            let inlets = lets("inlet");
-            let outlets = lets("outlet");
-            let out_of = |j: usize| -> Vec<(usize, usize)> {
-                edges
+            let inlets = lets(&["inlet", "inlet~"]);
+            let outlets = lets(&["outlet"]);
+            let sig_inlet = |i: usize| cp.nodes.iter().any(|n| n.index == i && n.name == "inlet~");
+            let sig_src = |i: usize| {
+                out.nodes
                     .iter()
-                    .filter(|e| e.src_node == *r_node && e.src_outlet == j)
-                    .map(|e| (e.dst_node, e.dst_inlet))
-                    .collect()
+                    .chain(cp.nodes.iter())
+                    .any(|n| n.index == i && pdparse::sig_src_node(n))
             };
-            let expand_dst = |d: usize, di: usize| -> Vec<(usize, usize)> {
-                match outlets.iter().position(|&o| o == d) {
-                    Some(j) => out_of(j),
-                    None => vec![(d, di)],
-                }
-            };
-            let mut child_edges: Vec<Edge> = Vec::new();
-            for e in &cp.edges {
-                if inlets.contains(&e.src_node) {
-                    continue;
-                }
-                for (d, di) in expand_dst(e.dst_node, e.dst_inlet) {
-                    child_edges.push(Edge {
-                        src_node: e.src_node,
-                        src_outlet: e.src_outlet,
-                        dst_node: d,
-                        dst_inlet: di,
-                    });
-                }
-            }
-            let mut new_edges: Vec<Edge> = Vec::new();
-            for e in &edges {
-                if e.src_node == *r_node {
-                    continue;
-                }
-                if e.dst_node == *r_node {
-                    if let Some(&il) = inlets.get(e.dst_inlet) {
-                        for ce in cp.edges.iter().filter(|c| c.src_node == il) {
-                            for (d, di) in expand_dst(ce.dst_node, ce.dst_inlet) {
-                                new_edges.push(Edge {
-                                    src_node: e.src_node,
-                                    src_outlet: e.src_outlet,
-                                    dst_node: d,
-                                    dst_inlet: di,
-                                });
-                            }
-                        }
-                    }
-                    continue;
-                }
-                new_edges.push(e.clone());
-            }
-            new_edges.extend(child_edges);
-            edges = new_edges;
-            let drop: Vec<usize> = inlets.iter().chain(outlets.iter()).copied().collect();
+            let (spliced, keep) = pdparse::splice_child(
+                &edges, &cp.edges, *r_node, &inlets, &outlets, &sig_inlet, &sig_src,
+            );
+            edges = spliced;
+            let drop: Vec<usize> = inlets
+                .iter()
+                .chain(outlets.iter())
+                .filter(|i| !keep.contains(i))
+                .copied()
+                .collect();
             out.nodes
                 .extend(cp.nodes.into_iter().filter(|n| !drop.contains(&n.index)));
             out.nesting.extend(cp.nesting);

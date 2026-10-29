@@ -963,3 +963,58 @@ expander (`lib_template`) takes flat abstractions with `pd @hv_obj` heavy sub-ca
 names is not modelled). A host-less receive reaching a signal object stays refused. The deferred delivery is per block
 (`i == 0`); a host that calls `pdlang_process` with 0 samples advances nothing. Not measured: a `list store` `send`
 fired from a pipe flush; a `send` to a receive that ALSO has an in-patch `s` (the paths compose, but no probe holds it).
+
+## 21. Signal -> control: `snapshot~`, the sub-patch `inlet~` control half, `threshold~` (cycle 53, B19 step 16)
+
+Quotes (file:line, verbatim): `harness/evidence/sigctl-cycle53/hvcc_quotes.txt` (`quotes.py`, 16 blocks, stale 0); hvcc's
+generated C of test-inlet / test-threshold: `hvcc_gen_C.txt` (`gen_c.py`). Code: `Project/src/control.rs` (`SigCtl`,
+`ThrPlan`, `TAct`, `TS_ONE_SAMPLE`, the `Sim::timed_send` cases, `TNodeKind`), `Project/src/slice0.rs` (`SigCtlRt`,
+`ThrRt`, the kernels after the sample's signal in `emit_block_loop`), the front end in DESIGN-parser §2.13. Cells:
+`docs/STATE-ABI.md` 4qf-4qk.
+
+**hvcc.** `snapshot~` = `__sample~f` [N1-N3]: ANY message stores its timestamp in ONE slot; `__hv_sample_f`, run with
+the chunk's signal functions AFTER that chunk's messages [O1], reads the sample at that timestamp and schedules a float
+at `(i + HV_N_SIMD) & ~mask` = i + 1 under HV_SIMD_NONE (test-inlet's 5.021 / 15.021 ms = samples 241 / 721; the golden
+encodes HV_N_SIMD = 1, §2.4). `threshold~` = `__schmitt~f $1..$4` [T1-T6], per sample: the counter decrements first;
+triggered and `val < rVal` with counter 0 -> state 0, a bang out of outlet 1 stamped with the current sample, counter =
+`(int)(rDeb * sr / 1000.0f)` (float * DOUBLE sr); idle and `val >= tVal` -> state 1, outlet 0, `tDeb`. Its left inlet's
+messages go `__switchcase set` -> `slice 1 1` -> sSchmitt inlet 1, which needs >= 4 elements and gets at most one
+(`cSlice_init(.., 1, 1)` in the generated C): **hvcc's `set` is a no-op** (test-threshold's three `set`s change nothing;
+probe p53c proves it). The right inlet's float sets state = (f != 0) and clears the counter.
+
+**Where it is lowered: the timed path** (§13), because test-inlet needs prints at `del` times. A patch with a
+`snapshot~` / `threshold~` object is timed-eligible, and its only allowed signal <-> control couplings are a message into
+`sig~` / `snapshot~` / `threshold~` and a `snapshot~` / `threshold~` outlet (`timed_eligible`); every other patch keeps
+its path and bytes. In the compile-time simulation:
+- a message into `snapshot~` pushes a `SnapRead` queue node at `now` (unless one is pending: one slot) with a seq above
+  every message's (`SNAP_SEQ`), so it pops after EVERY message of that ts, also ones scheduled later at that ts [O1];
+  popping it records a `SnapArm` action at ts and schedules a `SnapOut` node at ts + ONE SAMPLE (a new exact term of a
+  `TsExpr`, `TS_ONE_SAMPLE`, with its own comparison rules: never "dominated", a constant 1 in `le_constraint`, unit test
+  `one_sample_term_comparisons`) with the next ordinary seq: FIFO behind messages queued earlier for that sample (probe
+  p53a: `Q` at 241 before `P` at 241). `SnapOut` emits a print whose atom is `TAtom::Snap`; any other receiver is
+  refused (like `timer`, a run-time value);
+- a float into `sig~` records a `Sig` action (the value cell, before the sample); a float into `threshold~`'s right
+  inlet a `SchmittState` action; its left inlet's messages nothing. Symbols into these three are safe (print_only).
+- `threshold~`'s two outlets reach prints through bng's `__cast_b` only (`ThrPlan::outs`, in call order); the bangs are
+  RUN-TIME events, printed by the per-sample kernel with ts = now (after the sample: the same trace order as hvcc's
+  dispatch before the next chunk, since table events of this sample were delivered before it and those of the next
+  after).
+
+**Measured** (`harness/evidence/sigctl-cycle53.txt`): test_inlet and test_threshold (120 iterations) MATCH all 7 columns
++ ARM; probes p53a-d MATCH, negative n53 rejected; compare-bin and the rc scan = `predicted.txt` (4 rc changes: the two
+targets x 2). Unit tests (JIT) at 48 kHz in 1024 and 7 / 1500 / 64-sample blocks and test-threshold at 44.1 kHz (dead
+time 4410 samples).
+
+**Refused (NEW diagnostics, corpus-errors r53_01..08; hvcc ACCEPTS every one):** two `snapshot~` / two `threshold~` (the
+order of their outputs inside one sample follows hvcc's signal-function order); a `snapshot~` output into anything but
+a `print` inlet; a `threshold~` output into anything but `print` / bng; `snapshot~` args, non-numeric or > 4
+`threshold~` args; a dead time whose int cast overflows at 192 kHz (C UB); a signal into `threshold~`'s right inlet; a
+signal fan-in into a signal -> control object; a message into a signal-less sub-patch `inlet~` whose outlet 0 is wired
+(DESIGN-parser §2.13).
+
+**Honest limits.** One `snapshot~` and one `threshold~` per patch. Their values reach only `print`; no value computed
+from a run-time sample enters the control graph (that is the run-time queue's job, §14, which does not reach signal
+objects). The `snapshot~` / `threshold~` input is any signal pdlang's graph walk lowers, read raw (no dac~ `+ 0.0`);
+the probes use `phasor~` (exact values) and `sig~`; a transcendental input would print libm-dependent digits
+(D-OP1; not probed). Only HV_SIMD_NONE timing is reproduced (the oracle's). A control `line` / `metro` patch with these
+objects goes to the run-time queue, which refuses them (not measured). ARM: link only.
