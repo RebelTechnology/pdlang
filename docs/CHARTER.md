@@ -20,6 +20,13 @@ with a real compiler that emits LLVM IR directly.
   **SNR-cluster oracle** (> ~90 dB, seeds pinned, N rebuilds; never bitwise —
   hvcc and LLVM FP are both non-deterministic). "Feature parity" = pdlang passes
   hvcc's own `tests/pd/**` signal + control vectors under this oracle.
+  **Maths exception (operator, D-OP1):** pdlang computes transcendental and
+  other maths functions with the standard library (libm / LLVM intrinsics:
+  `sinf cosf expf logf powf sqrtf ...`). New kernels never copy hvcc's own
+  approximations; the ones already copied (the `osc~`/`cos~` polynomial) stay
+  until BACKLOG B-OP4 makes the maths implementation selectable. Rows whose
+  output depends on such a function may diverge slightly from hvcc and pass
+  under the "libm" bar in C1 instead of the 90 dB bar.
 - **G2 — Three targets from one IR.** The same front/middle end emits working
   binaries for native, wasm32, and bare-metal Cortex-M (OWL first), driven only
   by target triple + data layout + CPU/features. Proven by a real audio render
@@ -50,6 +57,12 @@ with a real compiler that emits LLVM IR directly.
 ## Hard constraints (invariants the judge enforces)
 
 - **C1 — Parity oracle is SNR-cluster, per-target, never bitwise.**
+  Libm bar (D-OP1): a row that diverges from hvcc only because pdlang uses
+  libm where hvcc uses its own approximation passes if pdlang is at least as
+  accurate as hvcc against a double-precision reference of the same patch, and
+  stays above a sanity floor of 60 dB against hvcc. The row is tagged `libm` in
+  the corpus and reported with its measured dB; it is never chased to inf. The
+  first worker whose row needs this bar adds it to the harness.
 - **C2 — Fast-math is opt-in per kernel**, never a global `-ffast-math`; any
   kernel using `reassoc`/`contract`/`afn` must still pass G1.
 - **C3 — Git worktrees only; NEVER `cp`/rsync clones.** Parallelism within a
