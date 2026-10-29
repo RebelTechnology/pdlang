@@ -510,12 +510,14 @@ CTLVEC_JUDGE45="$HARNESS/evidence/judge-probes-cycle45/probes"  # the cycle-45 j
 CTLVEC_PROBES46="$HARNESS/evidence/ctlqueue-cycle46/probes"    # cycle 46: run-time control queue (metro / control line)
 CTLVEC_RETIRED46="$HARNESS/evidence/ctlqueue-cycle46/retired"  # cycle 46: corpus-errors rows retired (now lowered)
 CTLVEC_JUDGE46="$HARNESS/evidence/judge-probes-cycle46/probes"  # the cycle-46 judge's j15 / j16
+CTLVEC_PROBES47="$HARNESS/evidence/ctlmisc-cycle47/probes"     # cycle 47: stripnote / random / makenote / tgl probes
+CTLVEC_JUDGE47="$HARNESS/evidence/judge-probes-cycle47/probes"  # the cycle-47 judge's j17b / j18
 HVCC_CONTROL="/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control"
 ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py args
   local bin="$1" t0 rc; shift
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
-  say "ctlvec-pdlang: harness/control_vectors.py --pdlang (74 hvcc control tests + 64 probes + 9 negatives + 7 long-render rows)"
+  say "ctlvec-pdlang: harness/control_vectors.py --pdlang (80 hvcc control tests + 5 expect-error/-warning + 68 probes + 10 negatives + 10 long-render rows)"
   python3 "$HARNESS/control_vectors.py" --pdlang "$bin" --jobs 4 \
     --scratch "$KIROCREW_SCRATCH/pdlang_ctlvec_pdlang" \
     --probe "$CTLVEC_PROBES/p1_g_floats.pd" --probe "$CTLVEC_PROBES/p2_symbols_dollar.pd" \
@@ -568,7 +570,15 @@ ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py ar
     --probe-hvcc "1000:$CTLVEC_JUDGE44/j12_metro_stop_pipe_del_trunc.pd" \
     --probe "$CTLVEC_JUDGE46/j15_metro_float_start_stop0_period_tie.pd" \
     --probe-hvcc "1000:$CTLVEC_JUDGE46/j15_metro_float_start_stop0_period_tie.pd" \
-    --probe-hvcc "1000:$CTLVEC_JUDGE46/j16_line_retarget_set_ramp_nogolden.pd" "$@"
+    --probe-hvcc "1000:$CTLVEC_JUDGE46/j16_line_retarget_set_ramp_nogolden.pd" \
+    --probe "$CTLVEC_PROBES47/p47a_stripnote_offs_lists.pd" --probe "$CTLVEC_PROBES47/p47b_random_seeds.pd" \
+    --probe "$CTLVEC_PROBES47/p47c_makenote_overlap_durations.pd" --probe "$CTLVEC_PROBES47/p47d_tgl_bang_float_list.pd" \
+    --probe-fail "$CTLVEC_PROBES47/n47_makenote_offs_reversed.pd" \
+    --probe-hvcc "1000:$CTLVEC_PROBES47/p47c_makenote_overlap_durations.pd" \
+    --probe-hvcc "100:$HVCC_CONTROL/test-makenote.pd" \
+    --probe "$CTLVEC_JUDGE47/j17b_declare_f_ordinals.pd" \
+    --probe "$CTLVEC_JUDGE47/j18_makenote_vel0_dur_change_stripnote.pd" \
+    --probe-hvcc "1000:$CTLVEC_JUDGE47/j18_makenote_vel0_dur_change_stripnote.pd" "$@"
   rc=$?
   echo "ctlvec-pdlang wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "ctlvec-pdlang: a pdlang print trace differs from the golden / hvcc NONE, or the negative row was not rejected (rc=$rc)"
