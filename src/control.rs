@@ -752,8 +752,8 @@ fn case_hash(n: &Node, a: &Arg) -> Result<u32, String> {
                 return Err(cerr(
                     n,
                     &format!(
-                        "a non-finite `{}` case `{}` is not supported (its float hash is \
-                         target-defined text)",
+                        "a non-finite `{}` case `{}` (inf / nan text, or beyond binary32) is not \
+                         supported (not verified against hvcc)",
                         n.name, v
                     ),
                 ));
