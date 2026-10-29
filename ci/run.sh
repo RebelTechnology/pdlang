@@ -668,8 +668,12 @@ ctlvec_pdlang () {
 # harness/midi_vectors.py feeds hvcc's tests/test_midi.py event list (harness/midi_test_events.txt) to hvcc
 # (native gcc + emcc, hvN / hvE vs golden) and to pdlang through pdlang_send_message (natG natH wasmG wasmE
 # wasmH) + a thumbv7em link: the 13 test_midi vectors with a valid oracle (test_midiin is oracle-blocked, D103,
-# and excluded without --all), the worker's p54a-d + negative n54, the cycle-54 judge's j32-j34. ~30 s.
-MIDIVEC_LISTS=("$HARNESS/evidence/midiin-cycle54/midivec-probes.txt" "$HARNESS/evidence/judge-probes-cycle54/midivec-probes.txt")
+# and excluded without --all), the worker's p54a-d + negative n54, the cycle-54 judge's j32-j34.
+# Cycle 55 (judge, B60 step 2): + the host-OUTPUT side (pdlang_host_send vs hvcc's test_midi_out.cpp sendHook):
+# `--midi-out` = the 13 non-skipped test_midi_out vectors, the worker's p55a-e + negative n55, the judge's
+# j35b-j37. 43 rows, ~55 s.
+MIDIVEC_LISTS=("$HARNESS/evidence/midiin-cycle54/midivec-probes.txt" "$HARNESS/evidence/judge-probes-cycle54/midivec-probes.txt"
+               "$HARNESS/evidence/midiout-cycle55/midivec-probes.txt" "$HARNESS/evidence/judge-probes-cycle55/midivec-probes.txt")
 midivec_run () {
   local bin="$1" t0 rc f probes=()
   shift
@@ -680,7 +684,7 @@ midivec_run () {
     # shellcheck disable=SC2207
     probes+=($(cat "$f"))
   done
-  say "midivec: harness/midi_vectors.py --pdlang (13 hvcc test_midi vectors + 7 probes + 1 negative)"
+  say "midivec: harness/midi_vectors.py --pdlang (13 hvcc test_midi + 13 test_midi_out vectors + 15 probes + 2 negatives)"
   python3 "$HARNESS/midi_vectors.py" --pdlang "$bin" --jobs 4 --scratch "$KIROCREW_SCRATCH/pdlang_midivec" "${probes[@]}" "$@"
   rc=$?
   echo "midivec wall time: $(( $(date +%s) - t0 )) s"
