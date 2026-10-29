@@ -181,6 +181,7 @@ fn is_ctl_supported(n: &Node) -> bool {
                     | "r"
                     | "receive"
             ) || binop_of(&n.name).is_some()
+                || is_hv_prim(n)
                 || unop_of(&n.name).is_some()
                 || is_bang_obj(n)
                 || float_obj_value(n).is_some()
@@ -198,7 +199,7 @@ pub fn is_control_only(patch: &Patch) -> bool {
                 || n.name == "text"
                 || (n.name == "restore" && !patch.nesting.is_empty())
         }
-        NodeKind::Object => is_ctl_supported(n),
+        NodeKind::Object => is_ctl_supported(n) || is_value_obj(n),
     })
 }
 
@@ -507,6 +508,11 @@ pub enum UnOp {
     Sqrt,
     /// `libs/pd/wrap.pd`: `x - floorf(x)` (the `[-]` binop, f32).
     Wrap,
+    /// Cycle 43: `__floor` / `__ceil` (`HV_UNOP_FLOOR` / `HV_UNOP_CEIL`,
+    /// HvControlUnop.c:42-43, `floorf` / `ceilf`), reached only inside
+    /// `libs/pd/int.pd`.
+    Floor,
+    Ceil,
 }
 
 /// The unop of a class name, if lowered.
@@ -523,6 +529,8 @@ pub fn unop_of(name: &str) -> Option<UnOp> {
         "wrap" => UnOp::Wrap,
         "@hv_obj log2" => UnOp::Log2,
         "@hv_obj log10" => UnOp::Log10,
+        "@hv __floor" => UnOp::Floor,
+        "@hv __ceil" => UnOp::Ceil,
         _ => return None,
     })
 }
@@ -586,6 +594,8 @@ pub fn unop_eval(op: UnOp, f: f32) -> Result<f32, String> {
             }
         }
         UnOp::Wrap => binop_eval(BinOp::Sub, f, f.floor())?,
+        UnOp::Floor => f.floor(),
+        UnOp::Ceil => f.ceil(),
     };
     if r.is_nan() {
         return Err(format!(
@@ -616,6 +626,976 @@ pub fn float_obj_value(n: &Node) -> Option<f32> {
 fn is_bang_obj(n: &Node) -> bool {
     n.kind == NodeKind::Object && (n.name == "bang" || n.name == "b")
 }
+
+// ---- cycle 43 (w2-ctlvalue): value / routing / conversion objects --------
+//
+// docs/DESIGN-control-runtime.md section 11; hvcc quotes in
+// harness/evidence/ctlvalue-cycle43/hvcc_C_quotes.txt. Every Pd class below is
+// lowered the way pd2hv lowers it: an abstraction of `libs/pd/<name>.pd`
+// (`int change moses spigot swap clip mtof ftom dbtopow dbtorms powtodb
+// rmstodb`, transcribed object for object and connection for connection
+// below), a Python graph (`select`/`sel` = PdSelectObject, `route` =
+// PdRouteObject, `unpack` = PdUnpackObject), or one heavy object (`f`/`float` =
+// `libs/pd/f.pd` = `@hv_obj __var \$1`; `pack` = PdPackObject `__pack`; a `bng`
+// with an input = `libs/pd/bng.pd` = `@hv_obj __cast_b`). The expansion is
+// spliced into the graph the way hv2ir keeps connection order (an abstraction
+// inlet's connections replace the outer connection IN PLACE, an inner
+// connection to an outlet is replaced by the outer connections of that outlet
+// in order), and the heavy primitives below are folded at the loadbang instant.
+
+/// The synthetic heavy primitives (names no `#X obj` record can spell: a Pd
+/// class name never contains a space).
+const HV_VAR: &str = "@hv __var";
+const HV_IF: &str = "@hv __if";
+const HV_SWITCH: &str = "@hv __switchcase";
+const HV_SLICE: &str = "@hv __slice";
+const HV_CAST_B: &str = "@hv __cast_b";
+const HV_PACK: &str = "@hv __pack";
+const HV_FLOOR: &str = "@hv __floor";
+const HV_CEIL: &str = "@hv __ceil";
+/// The unconnected right inlet of `select` / `route` (PdSelectObject /
+/// PdRouteObject `inlet_right`, nothing behind it): a message into it is dropped.
+const HV_UNUSED_INLET: &str = "@hv __inlet_right";
+
+/// A synthetic primitive node of the expansion.
+fn is_hv_prim(n: &Node) -> bool {
+    n.kind == NodeKind::Object && n.name.starts_with("@hv ")
+}
+
+/// Cycle 43: the Pd classes lowered by the value-object expansion.
+pub fn is_value_obj(n: &Node) -> bool {
+    n.kind == NodeKind::Object
+        && matches!(
+            n.name.as_str(),
+            "f" | "float"
+                | "i"
+                | "int"
+                | "change"
+                | "moses"
+                | "sel"
+                | "select"
+                | "route"
+                | "spigot"
+                | "swap"
+                | "pack"
+                | "unpack"
+                | "clip"
+                | "mtof"
+                | "ftom"
+                | "dbtopow"
+                | "dbtorms"
+                | "powtodb"
+                | "rmstodb"
+        )
+}
+
+/// `hv_string_to_hash` (static/HvUtils.c:19-50, MurmurHash2, seed 0 ^ len) for
+/// the ASCII strings pdlang passes (`plain_symbol`): `msg_getHash` of a symbol
+/// element and `HeavyObject.get_hash` of a string case (the same algorithm).
+pub fn hv_hash_str(s: &str) -> u32 {
+    const N: u32 = 0x5bd1_e995;
+    let b = s.as_bytes();
+    let mut x: u32 = b.len() as u32;
+    let mut i = 0;
+    while b.len() - i >= 4 {
+        let mut k = u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
+        k = k.wrapping_mul(N);
+        k ^= k >> 24;
+        k = k.wrapping_mul(N);
+        x = x.wrapping_mul(N);
+        x ^= k;
+        i += 4;
+    }
+    let rest = b.len() - i;
+    if rest >= 3 {
+        x ^= (b[i + 2] as u32) << 16;
+    }
+    if rest >= 2 {
+        x ^= (b[i + 1] as u32) << 8;
+    }
+    if rest >= 1 {
+        x ^= b[i] as u32;
+        x = x.wrapping_mul(N);
+    }
+    x ^= x >> 13;
+    x = x.wrapping_mul(N);
+    x ^= x >> 15;
+    x
+}
+
+/// `msg_getHash(m, i)` (static/HvMessage.c:146-159): bang `0xFFFFFFFF`, a float
+/// its binary32 bits, a symbol `hv_string_to_hash`.
+pub fn atom_hash(a: &MAtom) -> u32 {
+    match a {
+        MAtom::Bang => 0xFFFF_FFFF,
+        MAtom::F(v) => v.to_bits(),
+        MAtom::Stop => hv_hash_str("stop"),
+        MAtom::Sym(s) => hv_hash_str(s),
+    }
+}
+
+/// Python's `float(token)` accepts digit-group underscores (`1_0` = 10) that
+/// Rust's parse refuses: such a token's case hash would differ, so it is refused.
+fn py_float_ambiguous(t: &str) -> bool {
+    t.contains('_') && t.replace('_', "").parse::<f64>().is_ok()
+}
+
+/// One `__switchcase` case (PdSelectObject / PdRouteObject: `float(a)` where it
+/// converts, else the string) -> its hash (`HeavyObject.get_hash`: a float is
+/// `unpack("@I", pack("@f", float(x)))` = the f64 rounded to binary32 by a C
+/// cast — NOT the decimal->f32 rounding of a message literal; a string its
+/// MurmurHash2; `"bang"` is `0xFFFFFFFF`).
+fn case_hash(n: &Node, a: &Arg) -> Result<u32, String> {
+    match a {
+        Arg::Num(v) => {
+            if !v.is_finite() || !((*v as f32).is_finite()) {
+                return Err(cerr(
+                    n,
+                    &format!(
+                        "a non-finite `{}` case `{}` (inf / nan text, or beyond binary32) is not \
+                         supported (not verified against hvcc)",
+                        n.name, v
+                    ),
+                ));
+            }
+            Ok((*v as f32).to_bits())
+        }
+        Arg::Sym(s) if s == "bang" => Ok(0xFFFF_FFFF),
+        Arg::Sym(s) if py_float_ambiguous(s) => Err(cerr(
+            n,
+            &format!(
+                "`{}` case `{}`: Python's float() reads it as a number but pdlang does not (digit \
+                 underscores), so its hash is not verified",
+                n.name, s
+            ),
+        )),
+        Arg::Sym(s) if plain_symbol(s) => Ok(hv_hash_str(s)),
+        Arg::Sym(s) => Err(cerr(
+            n,
+            &format!(
+                "`{}` case `{}` (a `$`, backslash or quote) is not supported",
+                n.name, s
+            ),
+        )),
+    }
+}
+
+/// One object of an expansion template.
+#[derive(Clone, Debug)]
+enum TObj {
+    /// A comment of the abstraction (keeps the transcribed indices verbatim).
+    Skip,
+    /// An abstraction inlet / outlet, with its port number (pd2hv orders an
+    /// abstraction's inlets and outlets by x position).
+    Inlet(usize),
+    Outlet(usize),
+    /// An object (class name + args).
+    Obj(String, Vec<Arg>),
+    /// A message box (body tokens).
+    Msg(Vec<String>),
+}
+
+/// An expansion: objects + connections `(src, outlet, dst, inlet)` in the
+/// abstraction's connection order.
+#[derive(Clone, Debug)]
+struct Tmpl {
+    objs: Vec<TObj>,
+    conns: Vec<(usize, usize, usize, usize)>,
+}
+
+impl Tmpl {
+    fn n_ports(&self, inlet: bool) -> usize {
+        self.objs
+            .iter()
+            .filter_map(|o| match (o, inlet) {
+                (TObj::Inlet(j), true) | (TObj::Outlet(j), false) => Some(j + 1),
+                _ => None,
+            })
+            .max()
+            .unwrap_or(0)
+    }
+}
+
+fn o(name: &str, args: &[f64]) -> TObj {
+    TObj::Obj(
+        name.to_string(),
+        args.iter().map(|v| Arg::Num(*v)).collect(),
+    )
+}
+fn os(name: &str, args: &[&str]) -> TObj {
+    TObj::Obj(
+        name.to_string(),
+        args.iter().map(|s| Arg::Sym(s.to_string())).collect(),
+    )
+}
+fn m(body: &str) -> TObj {
+    TObj::Msg(body.split_whitespace().map(|t| t.to_string()).collect())
+}
+fn tmpl(objs: Vec<TObj>, conns: &[(usize, usize, usize, usize)]) -> Tmpl {
+    Tmpl {
+        objs,
+        conns: conns.to_vec(),
+    }
+}
+
+/// The `\$k` values of an abstraction (`@hv_arg \$k <name> float <default>`):
+/// creation args where given (numbers only), else the defaults.
+fn abs_args(n: &Node, defaults: &[f64]) -> Result<Vec<f64>, String> {
+    if n.args.len() > defaults.len() {
+        return Err(cerr(
+            n,
+            &format!(
+                "`{}` takes at most {} creation arg(s) in hvcc's libs/pd abstraction (extra args \
+                 are not verified)",
+                n.name,
+                defaults.len()
+            ),
+        ));
+    }
+    let mut v = defaults.to_vec();
+    for (i, a) in n.args.iter().enumerate() {
+        match a {
+            Arg::Num(x) if x.is_finite() => v[i] = *x,
+            _ => {
+                return Err(cerr(
+                    n,
+                    &format!(
+                        "`{}` creation arg {} is not a finite number (hvcc's `@hv_arg` is a float)",
+                        n.name,
+                        i + 1
+                    ),
+                ))
+            }
+        }
+    }
+    Ok(v)
+}
+
+/// The expansion of one value object, or `None` for a heavy primitive / a class
+/// that is not expanded. Templates are transcribed from
+/// `hvcc/interpreters/pd2hv/libs/pd/<name>.pd` with the file's object indices
+/// (comments kept as `Skip`); `pd @hv_obj <t> ...` sub-patches are the heavy
+/// object `<t>` (pd2hv ignores their canvas).
+fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, String> {
+    let t = match n.name.as_str() {
+        // libs/pd/f.pd, float.pd: inlet(x13) -> __var in 0, inlet(x124) -> in 1.
+        "f" | "float" => {
+            let a = abs_args(n, &[0.0])?;
+            tmpl(
+                vec![
+                    TObj::Skip,
+                    o(HV_VAR, &[a[0]]),
+                    TObj::Outlet(0),
+                    TObj::Inlet(0),
+                    TObj::Inlet(1),
+                ],
+                &[(1, 0, 2, 0), (3, 0, 1, 0), (4, 0, 1, 1)],
+            )
+        }
+        // libs/pd/i.pd: `int \$1` between two inlets and an outlet.
+        "i" => {
+            let a = abs_args(n, &[0.0])?;
+            tmpl(
+                vec![
+                    TObj::Inlet(0),
+                    TObj::Inlet(1),
+                    TObj::Outlet(0),
+                    TObj::Skip,
+                    o("int", &[a[0]]),
+                ],
+                &[(0, 0, 4, 0), (1, 0, 4, 1), (4, 0, 2, 0)],
+            )
+        }
+        // libs/pd/int.pd
+        "int" => {
+            let a = abs_args(n, &[0.0])?;
+            tmpl(
+                vec![
+                    TObj::Inlet(0),
+                    o("f", &[a[0]]),
+                    TObj::Inlet(1),
+                    TObj::Outlet(0),
+                    o(HV_IF, &[a[0]]),
+                    o(">", &[0.0]),
+                    o(HV_FLOOR, &[]),
+                    o(HV_CEIL, &[]),
+                    TObj::Skip,
+                    os("t", &["a", "a"]),
+                ],
+                &[
+                    (0, 0, 1, 0),
+                    (1, 0, 9, 0),
+                    (2, 0, 1, 1),
+                    (4, 0, 7, 0),
+                    (4, 1, 6, 0),
+                    (5, 0, 4, 1),
+                    (6, 0, 3, 0),
+                    (7, 0, 3, 0),
+                    (9, 0, 4, 0),
+                    (9, 1, 5, 0),
+                ],
+            )
+        }
+        // libs/pd/change.pd (`pd @hv_obj if` with no arg: heavy.lang `if` k 0)
+        "change" => {
+            let a = abs_args(n, &[0.0])?;
+            tmpl(
+                vec![
+                    o(HV_IF, &[0.0]),
+                    os("t", &["f", "f"]),
+                    TObj::Outlet(0),
+                    os("route", &["bang", "set"]),
+                    o("!=", &[a[0]]),
+                    TObj::Skip,
+                    TObj::Inlet(0),
+                    os("t", &["f", "f"]),
+                    o("f", &[a[0]]),
+                ],
+                &[
+                    (0, 1, 1, 0),
+                    (1, 0, 8, 0),
+                    (1, 1, 4, 1),
+                    (3, 0, 8, 0),
+                    (3, 1, 4, 1),
+                    (3, 1, 8, 1),
+                    (3, 2, 7, 0),
+                    (4, 0, 0, 1),
+                    (6, 0, 3, 0),
+                    (7, 0, 0, 0),
+                    (7, 1, 4, 0),
+                    (8, 0, 2, 0),
+                ],
+            )
+        }
+        // libs/pd/moses.pd (`pd @hv_obj __if`: heavy.ir `__if` k 0)
+        "moses" => {
+            let a = abs_args(n, &[0.0])?;
+            tmpl(
+                vec![
+                    TObj::Inlet(0),
+                    TObj::Inlet(1),
+                    TObj::Outlet(0),
+                    TObj::Outlet(1),
+                    o(">=", &[a[0]]),
+                    TObj::Skip,
+                    os("t", &["a", "a"]),
+                    o(HV_IF, &[0.0]),
+                ],
+                &[
+                    (0, 0, 6, 0),
+                    (1, 0, 4, 1),
+                    (4, 0, 7, 1),
+                    (6, 0, 7, 0),
+                    (6, 1, 4, 0),
+                    (7, 0, 2, 0),
+                    (7, 1, 3, 0),
+                ],
+            )
+        }
+        // libs/pd/spigot.pd
+        "spigot" => {
+            let a = abs_args(n, &[0.0])?;
+            tmpl(
+                vec![
+                    TObj::Inlet(0),
+                    TObj::Inlet(1),
+                    TObj::Outlet(0),
+                    TObj::Skip,
+                    o(HV_IF, &[a[0]]),
+                ],
+                &[(0, 0, 4, 0), (1, 0, 4, 1), (4, 1, 2, 0)],
+            )
+        }
+        // libs/pd/swap.pd (`pd @hv_obj __switchcase bang`: HvSwitchcase, not route)
+        "swap" => {
+            let a = abs_args(n, &[0.0])?;
+            tmpl(
+                vec![
+                    TObj::Inlet(0),
+                    TObj::Inlet(1),
+                    TObj::Outlet(0),
+                    TObj::Outlet(1),
+                    o("f", &[]),
+                    os("t", &["b", "b"]),
+                    os("t", &["b", "f"]),
+                    o("f", &[a[0]]),
+                    os(HV_SWITCH, &["bang"]),
+                    TObj::Skip,
+                ],
+                &[
+                    (0, 0, 8, 0),
+                    (1, 0, 7, 1),
+                    (4, 0, 3, 0),
+                    (5, 0, 7, 0),
+                    (5, 1, 4, 0),
+                    (6, 0, 7, 0),
+                    (6, 1, 4, 0),
+                    (7, 0, 2, 0),
+                    (8, 0, 5, 0),
+                    (8, 1, 6, 0),
+                ],
+            )
+        }
+        // libs/pd/clip.pd (inlets by x: x14 = 0, x61 = 1, x104 = 2)
+        "clip" => {
+            let a = abs_args(n, &[0.0, 1.0])?;
+            tmpl(
+                vec![
+                    TObj::Inlet(1),
+                    TObj::Inlet(2),
+                    TObj::Skip,
+                    TObj::Skip,
+                    o("min", &[a[1]]),
+                    o("max", &[a[0]]),
+                    TObj::Outlet(0),
+                    TObj::Inlet(0),
+                ],
+                &[
+                    (0, 0, 5, 1),
+                    (1, 0, 4, 1),
+                    (4, 0, 5, 0),
+                    (5, 0, 6, 0),
+                    (7, 0, 4, 0),
+                ],
+            )
+        }
+        // libs/pd/mtof.pd
+        "mtof" => {
+            abs_args(n, &[])?;
+            tmpl(
+                vec![
+                    TObj::Skip,
+                    TObj::Inlet(0),
+                    TObj::Outlet(0),
+                    o("*", &[440.0]),
+                    o("-", &[69.0]),
+                    o("/", &[12.0]),
+                    o("pow", &[1.0]),
+                    m("2"),
+                    os("t", &["a", "a"]),
+                ],
+                &[
+                    (1, 0, 4, 0),
+                    (3, 0, 2, 0),
+                    (4, 0, 5, 0),
+                    (5, 0, 8, 0),
+                    (6, 0, 3, 0),
+                    (7, 0, 6, 0),
+                    (8, 0, 7, 0),
+                    (8, 1, 6, 1),
+                ],
+            )
+        }
+        // libs/pd/ftom.pd (`pd @hv_obj __log2` = HLangUnop `__log2`)
+        "ftom" => {
+            abs_args(n, &[])?;
+            tmpl(
+                vec![
+                    TObj::Inlet(0),
+                    TObj::Outlet(0),
+                    o("/", &[440.0]),
+                    o("*", &[12.0]),
+                    o("+", &[69.0]),
+                    TObj::Skip,
+                    os("t", &["f", "f"]),
+                    o(">", &[0.0]),
+                    m("-1500"),
+                    o(HV_IF, &[0.0]),
+                    o("@hv_obj log2", &[]),
+                ],
+                &[
+                    (0, 0, 6, 0),
+                    (2, 0, 10, 0),
+                    (3, 0, 4, 0),
+                    (4, 0, 1, 0),
+                    (6, 0, 9, 0),
+                    (6, 1, 7, 0),
+                    (7, 0, 9, 1),
+                    (8, 0, 1, 0),
+                    (9, 0, 8, 0),
+                    (9, 1, 2, 0),
+                    (10, 0, 3, 0),
+                ],
+            )
+        }
+        // libs/pd/dbtopow.pd
+        "dbtopow" => {
+            abs_args(n, &[])?;
+            tmpl(
+                vec![
+                    m("10"),
+                    o("pow", &[]),
+                    o("-", &[100.0]),
+                    TObj::Inlet(0),
+                    TObj::Outlet(0),
+                    os("t", &["f", "f"]),
+                    o(">", &[0.0]),
+                    m("0"),
+                    o("min", &[870.0]),
+                    os("t", &["a", "a"]),
+                    o(HV_IF, &[0.0]),
+                    o("/", &[10.0]),
+                ],
+                &[
+                    (0, 0, 1, 0),
+                    (1, 0, 4, 0),
+                    (2, 0, 11, 0),
+                    (3, 0, 5, 0),
+                    (5, 0, 10, 0),
+                    (5, 1, 6, 0),
+                    (6, 0, 10, 1),
+                    (7, 0, 4, 0),
+                    (8, 0, 2, 0),
+                    (9, 0, 0, 0),
+                    (9, 1, 1, 1),
+                    (10, 0, 7, 0),
+                    (10, 1, 8, 0),
+                    (11, 0, 9, 0),
+                ],
+            )
+        }
+        // libs/pd/dbtorms.pd
+        "dbtorms" => {
+            abs_args(n, &[])?;
+            tmpl(
+                vec![
+                    m("10"),
+                    o("pow", &[]),
+                    o("-", &[100.0]),
+                    TObj::Inlet(0),
+                    TObj::Outlet(0),
+                    os("t", &["f", "f"]),
+                    o(">", &[0.0]),
+                    o("min", &[485.0]),
+                    m("0"),
+                    o(HV_IF, &[0.0]),
+                    o("/", &[20.0]),
+                    os("t", &["a", "a"]),
+                ],
+                &[
+                    (0, 0, 1, 0),
+                    (1, 0, 4, 0),
+                    (2, 0, 10, 0),
+                    (3, 0, 5, 0),
+                    (5, 0, 9, 0),
+                    (5, 1, 6, 0),
+                    (6, 0, 9, 1),
+                    (7, 0, 2, 0),
+                    (8, 0, 4, 0),
+                    (9, 0, 8, 0),
+                    (9, 1, 7, 0),
+                    (10, 0, 11, 0),
+                    (11, 0, 0, 0),
+                    (11, 1, 1, 1),
+                ],
+            )
+        }
+        // libs/pd/powtodb.pd (`pd @hv_obj __log10` = HLangUnop `__log10`)
+        "powtodb" => {
+            abs_args(n, &[])?;
+            tmpl(
+                vec![
+                    TObj::Inlet(0),
+                    TObj::Outlet(0),
+                    os("t", &["f", "f"]),
+                    m("0"),
+                    o("+", &[100.0]),
+                    o("max", &[0.0]),
+                    o(">", &[0.0]),
+                    o("*", &[10.0]),
+                    o(HV_IF, &[0.0]),
+                    o("@hv_obj log10", &[]),
+                ],
+                &[
+                    (0, 0, 2, 0),
+                    (2, 0, 8, 0),
+                    (2, 1, 6, 0),
+                    (3, 0, 1, 0),
+                    (4, 0, 5, 0),
+                    (5, 0, 1, 0),
+                    (6, 0, 8, 1),
+                    (7, 0, 4, 0),
+                    (8, 0, 3, 0),
+                    (8, 1, 9, 0),
+                    (9, 0, 7, 0),
+                ],
+            )
+        }
+        // libs/pd/rmstodb.pd
+        "rmstodb" => {
+            abs_args(n, &[])?;
+            tmpl(
+                vec![
+                    TObj::Inlet(0),
+                    TObj::Outlet(0),
+                    os("t", &["f", "f"]),
+                    m("0"),
+                    o("*", &[20.0]),
+                    o("+", &[100.0]),
+                    o("max", &[0.0]),
+                    o(">", &[0.0]),
+                    o(HV_IF, &[0.0]),
+                    o("@hv_obj log10", &[]),
+                ],
+                &[
+                    (0, 0, 2, 0),
+                    (2, 0, 8, 0),
+                    (2, 1, 7, 0),
+                    (3, 0, 1, 0),
+                    (4, 0, 5, 0),
+                    (5, 0, 6, 0),
+                    (6, 0, 1, 0),
+                    (7, 0, 8, 1),
+                    (8, 0, 3, 0),
+                    (8, 1, 9, 0),
+                    (9, 0, 4, 0),
+                ],
+            )
+        }
+        // PdSelectObject.to_hv / PdRouteObject.to_hv: inlet -> __switchcase; case i ->
+        // `__cast_b` (select) or `slice 1 -1` (both slice outlets, route) -> outlet i;
+        // the default outlet N -> outlet N; an unconnected right inlet (hvcc: "The
+        // right inlet of select/route is not supported. It will not do anything.").
+        "sel" | "select" | "route" => {
+            if n.args.is_empty() {
+                return Err(cerr(
+                    n,
+                    &format!(
+                        "`{}` needs at least one argument (hvcc: \"At least one argument is \
+                         required.\")",
+                        n.name
+                    ),
+                ));
+            }
+            let mut seen = HashSet::new();
+            for a in &n.args {
+                if !seen.insert(case_hash(n, a)?) {
+                    return Err(cerr(
+                        n,
+                        &format!(
+                            "`{}` has two cases with the same hash (hvcc: \"All arguments ... must \
+                             be unique\", or a duplicate C `case` label)",
+                            n.name
+                        ),
+                    ));
+                }
+            }
+            let route = n.name == "route";
+            let k = n.args.len();
+            let mut objs = vec![
+                TObj::Inlet(0),
+                TObj::Inlet(1),
+                TObj::Obj(HV_SWITCH.to_string(), n.args.clone()),
+                TObj::Outlet(k),
+            ];
+            if route {
+                // the switchcase knows it is a route (the `float` special case)
+                objs[2] = TObj::Obj(format!("{} route", HV_SWITCH), n.args.clone());
+            }
+            let mut conns = vec![(0, 0, 2, 0), (2, k, 3, 0)];
+            // hvcc warns ("The right inlet of select is not supported. It will not do
+            // anything.") and the message goes nowhere: a sink stands for it.
+            objs.push(o(HV_UNUSED_INLET, &[]));
+            conns.push((1, 0, objs.len() - 1, 0));
+            for i in 0..k {
+                let x = objs.len();
+                if route {
+                    objs.push(o(HV_SLICE, &[1.0, -1.0]));
+                } else {
+                    objs.push(o(HV_CAST_B, &[]));
+                }
+                objs.push(TObj::Outlet(i));
+                conns.push((2, i, x, 0));
+                conns.push((x, 0, x + 1, 0));
+                if route {
+                    conns.push((x, 1, x + 1, 0));
+                }
+            }
+            Tmpl { objs, conns }
+        }
+        // PdUnpackObject.to_hv: for i in reversed(range(N)): slice i 1 (inlet ->
+        // slice_i, slice_i -> outlet i), so the inlet fans out to slice N-1 first.
+        "unpack" => {
+            if n.args.is_empty() {
+                return Err(cerr(
+                    n,
+                    "`unpack` needs at least one argument (hvcc: \"Unpack requires at least one \
+                     argument.\")",
+                ));
+            }
+            let k = n.args.len();
+            let mut objs = vec![TObj::Inlet(0)];
+            let mut conns = Vec::new();
+            for i in (0..k).rev() {
+                let x = objs.len();
+                objs.push(o(HV_SLICE, &[i as f64, 1.0]));
+                objs.push(TObj::Outlet(i));
+                conns.push((0, 0, x, 0));
+                conns.push((x, 0, x + 1, 0));
+            }
+            Tmpl { objs, conns }
+        }
+        // PdPackObject: `__pack` with `values` (no args: [0.0, 0.0]; a number;
+        // `f` / `float`, or `s` / `symbol` after the first, -> 0.0).
+        "pack" => {
+            let mut vals = Vec::new();
+            if n.args.is_empty() {
+                vals = vec![0.0, 0.0];
+            }
+            for (i, a) in n.args.iter().enumerate() {
+                match a {
+                    Arg::Num(v) if v.is_finite() => vals.push(*v),
+                    Arg::Sym(s) if s == "f" || s == "float" => vals.push(0.0),
+                    Arg::Sym(s) if i > 0 && (s == "s" || s == "symbol") => vals.push(0.0),
+                    _ => {
+                        return Err(cerr(
+                            n,
+                            &format!(
+                                "`pack` argument {} is not supported (hvcc: \
+                                 ERROR_PACK_FLOAT_ARGUMENTS)",
+                                i + 1
+                            ),
+                        ))
+                    }
+                }
+            }
+            let k = vals.len();
+            let mut objs: Vec<TObj> = (0..k).map(TObj::Inlet).collect();
+            objs.push(o(HV_PACK, &vals));
+            objs.push(TObj::Outlet(0));
+            let mut conns: Vec<(usize, usize, usize, usize)> =
+                (0..k).map(|j| (j, 0, k, j)).collect();
+            conns.push((k, 0, k + 1, 0));
+            Tmpl { objs, conns }
+        }
+        // libs/pd/bng.pd: inlet -> `@hv_obj __cast_b` -> outlet (an input-less bng
+        // stays the inert cycle-35 source).
+        "bng" if has_input => tmpl(
+            vec![TObj::Inlet(0), o(HV_CAST_B, &[]), TObj::Outlet(0)],
+            &[(0, 0, 1, 0), (1, 0, 2, 0)],
+        ),
+        _ => return Ok(None),
+    };
+    Ok(Some(t))
+}
+
+/// Splice the expansions of every value object (and `bng` with an input) into
+/// `patch`, repeatedly (an expansion may contain `f`, `int`, `route`).
+/// Returns the expanded patch and, per synthetic node, the user's node it came
+/// from. `skip`: value nodes left in place (their refusal fires later).
+fn expand_values(patch: &Patch, skip: &HashSet<usize>) -> Result<(Patch, SynOrigin), String> {
+    let mut p = patch.clone();
+    let mut origin: HashMap<usize, (usize, String)> = HashMap::new();
+    let mut next = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    let mut rounds = 0;
+    loop {
+        let pick = p.nodes.iter().find_map(|n| {
+            if skip.contains(&n.index) || n.kind != NodeKind::Object {
+                return None;
+            }
+            let has_input = p.edges.iter().any(|e| e.dst_node == n.index);
+            if n.name == "bng" && !(has_input && bng_names_empty(n)) {
+                return None;
+            }
+            if !(is_value_obj(n) || n.name == "bng") {
+                return None;
+            }
+            Some((n.clone(), has_input))
+        });
+        let (x, has_input) = match pick {
+            Some(v) => v,
+            None => return Ok((p, origin)),
+        };
+        rounds += 1;
+        if rounds > 10_000 {
+            return Err(cerr(&x, "value-object expansion does not terminate"));
+        }
+        let t = expansion(&x, has_input)?.expect("value objects expand");
+        let org = origin
+            .get(&x.index)
+            .cloned()
+            .unwrap_or((x.index, x.name.clone()));
+        let n_in = t.n_ports(true);
+        let n_out = t.n_ports(false);
+        for e in &p.edges {
+            if e.src_node == x.index && e.dst_node == x.index {
+                return Err(cerr(
+                    &x,
+                    &format!(
+                        "is connected to its own inlet (outlet {} -> inlet {}): hvcc fails at \
+                         generation on a control self-connection, so it is not supported",
+                        e.src_outlet, e.dst_inlet
+                    ),
+                ));
+            }
+            if e.dst_node == x.index && e.dst_inlet >= n_in {
+                return Err(cerr(&x, &format!("has no inlet {} in hvcc", e.dst_inlet)));
+            }
+            if e.src_node == x.index && e.src_outlet >= n_out {
+                return Err(cerr(&x, &format!("has no outlet {} in hvcc", e.src_outlet)));
+            }
+        }
+        // New nodes.
+        let mut map: HashMap<usize, usize> = HashMap::new();
+        let mut inlet_obj: HashMap<usize, usize> = HashMap::new();
+        let mut outlet_obj: HashMap<usize, usize> = HashMap::new();
+        for (ti, ob) in t.objs.iter().enumerate() {
+            let node = match ob {
+                TObj::Skip => continue,
+                TObj::Inlet(j) => {
+                    inlet_obj.insert(*j, ti);
+                    continue;
+                }
+                TObj::Outlet(j) => {
+                    outlet_obj.insert(ti, *j);
+                    continue;
+                }
+                TObj::Obj(name, args) => Node {
+                    index: next,
+                    kind: NodeKind::Object,
+                    name: name.clone(),
+                    args: args.clone(),
+                    body: Vec::new(),
+                },
+                TObj::Msg(body) => Node {
+                    index: next,
+                    kind: NodeKind::Placeholder,
+                    name: "msg".to_string(),
+                    args: Vec::new(),
+                    body: body.clone(),
+                },
+            };
+            map.insert(ti, next);
+            origin.insert(next, org.clone());
+            p.nodes.push(node);
+            next += 1;
+        }
+        let outer_out = |j: usize| -> Vec<(usize, usize)> {
+            p.edges
+                .iter()
+                .filter(|e| e.src_node == x.index && e.src_outlet == j)
+                .map(|e| (e.dst_node, e.dst_inlet))
+                .collect()
+        };
+        // The targets of a template connection's destination (an outlet resolves
+        // to that outlet's outer connections, in order).
+        let resolve = |b: usize, bi: usize| -> Vec<(usize, usize)> {
+            match outlet_obj.get(&b) {
+                Some(j) => outer_out(*j),
+                None => vec![(map[&b], bi)],
+            }
+        };
+        let mut edges = Vec::new();
+        for e in &p.edges {
+            if e.src_node == x.index {
+                continue;
+            }
+            if e.dst_node == x.index {
+                if let Some(ti) = inlet_obj.get(&e.dst_inlet) {
+                    for (a, _ao, b, bi) in &t.conns {
+                        if a == ti {
+                            for (d, di) in resolve(*b, *bi) {
+                                edges.push(Edge {
+                                    src_node: e.src_node,
+                                    src_outlet: e.src_outlet,
+                                    dst_node: d,
+                                    dst_inlet: di,
+                                });
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
+            edges.push(e.clone());
+        }
+        for (a, ao, b, bi) in &t.conns {
+            if let Some(&sa) = map.get(a) {
+                for (d, di) in resolve(*b, *bi) {
+                    edges.push(Edge {
+                        src_node: sa,
+                        src_outlet: *ao,
+                        dst_node: d,
+                        dst_inlet: di,
+                    });
+                }
+            }
+        }
+        p.edges = edges;
+        p.nodes.retain(|n| n.index != x.index);
+    }
+}
+
+/// Cycle 43: the value objects (and inputs-fed `bng`s) of `patch` whose output
+/// is OBSERVED only through `print`: every node reachable from it (edges of any
+/// outlet, control buses) is a control object, and a `print` is among them —
+/// or the node has no input at all (inert; hvcc removes it). Every other value
+/// object (one that can reach a signal object, or a fed one whose output reaches
+/// no print) keeps its pre-cycle-43 refusal, text unchanged (B26): parity of a
+/// value object driving a signal is not verified by any vector this cycle.
+fn observable_values(patch: &Patch) -> HashSet<usize> {
+    let mut bus: HashMap<String, Vec<usize>> = HashMap::new();
+    for n in &patch.nodes {
+        if is_recv_obj(n) {
+            if let Ok(nm) = bus_name(n) {
+                bus.entry(nm).or_default().push(n.index);
+            }
+        }
+    }
+    let succ = |i: usize| -> Vec<usize> {
+        let mut v: Vec<usize> = patch
+            .edges
+            .iter()
+            .filter(|e| e.src_node == i)
+            .map(|e| e.dst_node)
+            .collect();
+        if let Some(n) = patch.node(i) {
+            if is_send_obj(n) {
+                if let Ok(nm) = bus_name(n) {
+                    v.extend(bus.get(&nm).cloned().unwrap_or_default());
+                }
+            }
+        }
+        v
+    };
+    let mut ok = HashSet::new();
+    for n in &patch.nodes {
+        let fed = patch.edges.iter().any(|e| e.dst_node == n.index);
+        if !(is_value_obj(n) || (n.kind == NodeKind::Object && n.name == "bng" && fed)) {
+            continue;
+        }
+        let mut seen = HashSet::new();
+        let mut stack = succ(n.index);
+        let (mut sig, mut print) = (false, false);
+        while let Some(x) = stack.pop() {
+            if !seen.insert(x) {
+                continue;
+            }
+            if let Some(d) = patch.node(x) {
+                if is_signal_obj(d) {
+                    sig = true;
+                }
+                if d.kind == NodeKind::Object && d.name == "print" {
+                    print = true;
+                }
+            }
+            stack.extend(succ(x));
+        }
+        if !sig && (print || !fed) {
+            ok.insert(n.index);
+        }
+    }
+    ok
+}
+
+/// Per synthetic node of the value-object expansion: the user's node (index, class).
+type SynOrigin = HashMap<usize, (usize, String)>;
+
+/// The diagnostic every cycle-43 primitive gives when reached from a `del` dispatch.
+const VALUE_DEL_REFUSAL: &str = "a value / routing / conversion object (`f` `int` `change` \
+     `moses` `sel` `route` `spigot` `swap` `pack` `unpack` `clip` `mtof` `ftom` `dbtopow` \
+     `dbtorms` `powtodb` `rmstodb`, a fed `bng`) reached from a scheduled del bang is not \
+     supported (only the loadbang instant folds it)";
 
 /// A short reason for a control class outside the static schedule (section 5).
 fn refused_reason(n: &Node) -> Option<&'static str> {
@@ -1139,6 +2119,13 @@ struct Sim<'a> {
     binop_stateful: HashSet<usize>,
     /// Cycle 42: each bare-number object's stored value (`__var`, `cVar_init_f`).
     var_val: HashMap<usize, f32>,
+    /// Cycle 43: each `__if`'s `k` (`cIf_init(&o, k != 0)`).
+    if_k: HashMap<usize, bool>,
+    /// Cycle 43: each `__pack`'s stored message (`cPack_init` floats).
+    pack_vals: HashMap<usize, Vec<MAtom>>,
+    /// Cycle 43: per synthetic node of the value-object expansion, the user's
+    /// node it came from (named in its diagnostics).
+    syn_origin: HashMap<usize, (usize, String)>,
     /// Messages delivered so far (a fan-out blow-up guard).
     sends: usize,
     /// Cycle 39: message boxes whose every path reaches a `print` (symbols allowed).
@@ -1341,7 +2328,229 @@ impl<'a> Sim<'a> {
         }
     }
 
+    /// Deliver `msg` to (`node`, `inlet`). Cycle 43: a diagnostic raised BY a
+    /// synthetic node of the value-object expansion names the user's object it
+    /// came from.
     fn send(
+        &mut self,
+        node: usize,
+        inlet: usize,
+        msg: &[MAtom],
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let r = self.send_inner(node, inlet, msg, cur, ops, depth);
+        match (r, self.syn_origin.get(&node).cloned()) {
+            (Err(e), Some((org, on))) => {
+                let n = self.node(node)?;
+                let own = format!(
+                    "control: `{}` (node {}):",
+                    if n.name.is_empty() {
+                        "(empty)"
+                    } else {
+                        &n.name
+                    },
+                    n.index
+                );
+                if e.starts_with(&own) {
+                    Err(format!("{} (inside `{}`, node {})", e, on, org))
+                } else {
+                    Err(e)
+                }
+            }
+            (r, _) => r,
+        }
+    }
+
+    /// Cycle 43: the heavy primitives of the value-object expansion
+    /// (`HvControlVar.c`, `HvControlIf.c`, the generated `cSwitchcase_*`,
+    /// `HvControlSlice.c`, `HvControlPack.c`, `HV_CAST_BANG`), at the loadbang
+    /// instant only. `Ok(false)`: not a primitive.
+    #[allow(clippy::too_many_arguments)]
+    fn prim(
+        &mut self,
+        n: &'a Node,
+        inlet: usize,
+        msg: &[MAtom],
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+        depth: usize,
+    ) -> Result<bool, String> {
+        if !is_hv_prim(n) || unop_of(&n.name).is_some() {
+            return Ok(false);
+        }
+        if cur.is_some() {
+            return Err(cerr(n, VALUE_DEL_REFUSAL));
+        }
+        let node = n.index;
+        let num = |i: usize| n.args.get(i).and_then(|a| a.as_num()).unwrap_or(0.0);
+        let nm = n.name.as_str();
+        if nm == HV_VAR {
+            // cVar_onMessage (HvControlVar.c:35-83): inlet 0 bang -> the stored
+            // float; a float -> stored, the WHOLE message sent on; inlet 1 a float
+            // -> stored. A symbol is stored as its hash (HV_MSG_HASH): refused.
+            let init = c_float_literal(num(0));
+            let v = *self.var_val.entry(node).or_insert(init);
+            match (inlet, msg.first()) {
+                (_, Some(MAtom::Sym(_))) | (_, Some(MAtom::Stop)) => Err(cerr(
+                    n,
+                    "a symbol into `f` / `float` (hvcc's `__var` stores its hash, HV_MSG_HASH, and outputs it) is not supported",
+                )),
+                (0, Some(MAtom::Bang)) => {
+                    self.emit(node, 0, &[MAtom::F(v)], cur, ops, depth)?;
+                    Ok(true)
+                }
+                (0, Some(MAtom::F(x))) => {
+                    self.var_val.insert(node, *x);
+                    self.emit(node, 0, msg, cur, ops, depth)?;
+                    Ok(true)
+                }
+                (1, Some(MAtom::F(x))) => {
+                    self.var_val.insert(node, *x);
+                    Ok(true)
+                }
+                (0 | 1, _) => Ok(true),
+                _ => Err(cerr(n, &format!("`__var` has no inlet {}", inlet))),
+            }
+        } else if nm == HV_IF {
+            // cIf_onMessage (HvControlIf.c:24-41): inlet 0 -> outlet `k ? 1 : 0`
+            // (the whole message); inlet 1 a float -> `k = (f != 0.0f)`.
+            let k = *self.if_k.entry(node).or_insert(num(0) != 0.0);
+            match inlet {
+                0 => {
+                    self.emit(node, if k { 1 } else { 0 }, msg, cur, ops, depth)?;
+                    Ok(true)
+                }
+                1 => {
+                    if let Some(MAtom::F(x)) = msg.first() {
+                        self.if_k.insert(node, *x != 0.0);
+                    }
+                    Ok(true)
+                }
+                _ => Err(cerr(n, &format!("`__if` has no inlet {}", inlet))),
+            }
+        } else if nm.starts_with(HV_SWITCH) {
+            // The generated cSwitchcase_*_onMessage (ControlSwitchcase.get_C_impl):
+            // `msgIndex = 1` when element 0 hashes to "symbol"; route's `float`
+            // first case wraps a lone float as `float <f>` for case 0; then the
+            // first case whose hash equals msg_getHash(m, msgIndex) gets `m`, else
+            // the default outlet (N) gets `m`.
+            if inlet != 0 {
+                return Err(cerr(n, "`__switchcase` has one inlet"));
+            }
+            let route = nm.ends_with(" route");
+            let k = n.args.len();
+            let first = match msg.first() {
+                Some(a) => a,
+                None => return Ok(true),
+            };
+            let idx = if atom_hash(first) == hv_hash_str("symbol") {
+                1
+            } else {
+                0
+            };
+            if idx >= msg.len() {
+                return Err(cerr(
+                    n,
+                    "a lone `symbol` atom into `sel` / `route` / `swap`: hvcc reads element 1 of a 1-element message (msg_getHash past the end, undefined)",
+                ));
+            }
+            if route
+                && matches!(n.args.first(), Some(Arg::Sym(s)) if s == "float")
+                && msg.len() == 1
+                && matches!(msg[0], MAtom::F(_))
+            {
+                let w = vec![MAtom::Sym("float".to_string()), msg[0].clone()];
+                self.emit(node, 0, &w, cur, ops, depth)?;
+                return Ok(true);
+            }
+            let h = atom_hash(&msg[idx]);
+            for (i, a) in n.args.iter().enumerate() {
+                if case_hash(n, a)? == h {
+                    self.emit(node, i, msg, cur, ops, depth)?;
+                    return Ok(true);
+                }
+            }
+            self.emit(node, k, msg, cur, ops, depth)?;
+            Ok(true)
+        } else if nm == HV_SLICE {
+            // cSlice_onMessage (HvControlSlice.c:25-62), inlet 0.
+            if inlet != 0 {
+                return Err(cerr(n, "only inlet 0 of `__slice` is supported"));
+            }
+            let i = num(0) as i64;
+            let len = num(1) as i64;
+            let ne = msg.len() as i64;
+            if i < ne {
+                let mut x = ne - i;
+                if len > 0 {
+                    x = x.min(len);
+                }
+                let part = msg[i as usize..(i + x) as usize].to_vec();
+                self.emit(node, 0, &part, cur, ops, depth)?;
+            } else {
+                self.emit(node, 1, &[MAtom::Bang], cur, ops, depth)?;
+            }
+            Ok(true)
+        } else if nm == HV_PACK {
+            // cPack_onMessage (HvControlPack.c:39-67): inlet 0 stores elements
+            // min(N, len)-1 .. 0 (floats; a symbol becomes a HASH) and sends the
+            // whole stored message; inlet j > 0 stores element 0 at j (a symbol:
+            // `msg_getSymbol(m, 1)`, past the end of a 1-element message).
+            let width = n.args.len();
+            self.pack_vals.entry(node).or_insert_with(|| {
+                (0..width)
+                    .map(|i| MAtom::F(c_float_literal(num(i))))
+                    .collect()
+            });
+            if inlet >= width {
+                return Err(cerr(n, &format!("`pack` has no inlet {}", inlet)));
+            }
+            let sym_err = || {
+                cerr(
+                    n,
+                    "a symbol into `pack` (hvcc stores a hash, or reads element 1 of the message) is not supported",
+                )
+            };
+            if inlet == 0 {
+                let upto = width.min(msg.len());
+                for i in (0..upto).rev() {
+                    match &msg[i] {
+                        MAtom::F(v) => {
+                            self.pack_vals.get_mut(&node).expect("pack")[i] = MAtom::F(*v)
+                        }
+                        MAtom::Sym(_) | MAtom::Stop => return Err(sym_err()),
+                        MAtom::Bang => {}
+                    }
+                }
+                let out = self.pack_vals[&node].clone();
+                self.emit(node, 0, &out, cur, ops, depth)?;
+            } else {
+                match msg.first() {
+                    Some(MAtom::F(v)) => {
+                        self.pack_vals.get_mut(&node).expect("pack")[inlet] = MAtom::F(*v)
+                    }
+                    Some(MAtom::Sym(_)) | Some(MAtom::Stop) => return Err(sym_err()),
+                    _ => {}
+                }
+            }
+            Ok(true)
+        } else if nm == HV_UNUSED_INLET {
+            Ok(true)
+        } else if nm == HV_CAST_B {
+            // HV_CAST_BANG (HvControlCast.c:22-26): any message -> a bang.
+            if inlet != 0 {
+                return Err(cerr(n, "`__cast_b` has one inlet"));
+            }
+            self.emit(node, 0, &[MAtom::Bang], cur, ops, depth)?;
+            Ok(true)
+        } else {
+            Err(cerr(n, "unknown heavy primitive"))
+        }
+    }
+
+    fn send_inner(
         &mut self,
         node: usize,
         inlet: usize,
@@ -1367,6 +2576,9 @@ impl<'a> Sim<'a> {
                     MAX_SENDS
                 ),
             ));
+        }
+        if self.prim(n, inlet, msg, cur, ops, depth)? {
+            return Ok(());
         }
         if n.kind == NodeKind::Object {
             if let Some(op) = binop_of(&n.name) {
@@ -1635,7 +2847,13 @@ fn print_only_nodes(
                     // Cycle 42: unops drop a symbol (`msg_isFloat(m, 0)` false; exp's
                     // `[min]` and wrap's `__cast_f` too) and `bang` turns it into a bang.
                     || unop_of(&n.name).is_some()
-                    || is_bang_obj(n))
+                    || is_bang_obj(n)
+                    // Cycle 43: `__cast_b` turns a symbol into a bang; `__var` and
+                    // `__pack` refuse a symbol at fold time (their inlet 1+ never
+                    // forward), so a symbol cannot pass them silently.
+                    || n.name == HV_CAST_B
+                    || n.name == HV_PACK
+                    || n.name == HV_UNUSED_INLET)
         })
         .map(|n| n.index)
         .collect();
@@ -1646,9 +2864,16 @@ fn print_only_nodes(
             // receiver, a receive with no connection and a `,` / `;` box whose
             // local output is unconnected drop the message (vacuously print-only).
             let bus_obj = is_send_obj(n) || is_recv_obj(n);
+            // Cycle 43: `__var` (forwards a list whose 2nd+ element may be a
+            // symbol), `__if`, `__switchcase` and `__slice` forward the message.
             let relay = (n.kind == NodeKind::Placeholder && n.name == "msg")
                 || (n.kind == NodeKind::Object && (n.name == "t" || n.name == "trigger"))
-                || bus_obj;
+                || bus_obj
+                || (n.kind == NodeKind::Object
+                    && (n.name == HV_VAR
+                        || n.name == HV_IF
+                        || n.name.starts_with(HV_SWITCH)
+                        || n.name == HV_SLICE));
             if !relay || good.contains(&n.index) {
                 continue;
             }
@@ -1694,10 +2919,16 @@ impl ControlPlan {
                 .filter_map(|n| bus_name(n).ok())
                 .collect()
         };
+        // Cycle 43: value objects observed only through `print` are lowered; the
+        // rest keep their refusal text (B26).
+        let observable = observable_values(aug_res.as_ref().map(|(a, _)| a).unwrap_or(patch));
         // Refused classes anywhere in a control patch (section 5). Cycle 41: an
         // `r` / `receive` whose name has an internal sender is an internal control
         // bus (hvcc `group_control_receivers`); without one it stays host input.
         for n in &patch.nodes {
+            if is_value_obj(n) && observable.contains(&n.index) {
+                continue;
+            }
             if is_recv_obj(n) {
                 let name = bus_name(n)?;
                 if senders.contains(&name) {
@@ -1713,7 +2944,20 @@ impl ControlPlan {
             }
         }
         let (aug, origin) = aug_res?;
-        let patch = &aug;
+        // Cycle 43: splice in every lowered value object's expansion; the others
+        // (and every fed `bng` not observed through `print`) stay as they are, so
+        // their pre-cycle-43 diagnostics fire below unchanged.
+        let skip: HashSet<usize> = aug
+            .nodes
+            .iter()
+            .filter(|n| {
+                (is_value_obj(n) || (n.kind == NodeKind::Object && n.name == "bng"))
+                    && !observable.contains(&n.index)
+            })
+            .map(|n| n.index)
+            .collect();
+        let (exp, syn_origin) = expand_values(&aug, &skip)?;
+        let patch = &exp;
         let node = |i: usize| {
             patch
                 .node(i)
@@ -1988,6 +3232,9 @@ impl ControlPlan {
             binop_k: HashMap::new(),
             binop_stateful,
             var_val: HashMap::new(),
+            if_k: HashMap::new(),
+            pack_vals: HashMap::new(),
+            syn_origin,
             sends: 0,
             print_only,
             phasor_mode: phasor_mode.clone(),
@@ -3098,8 +4345,336 @@ mod tests {
             "{}",
             e
         );
-        // the remaining value-computation classes keep their old text (B26)
-        let e = one("f", "1").unwrap_err();
+        // the remaining value-computation classes keep their old text (B26);
+        // cycle 43: `f` into a print is lowered, `random` / `list` stay refused
+        let e = one("random 4", "1").unwrap_err();
         assert!(e.contains("value computation is not modelled"), "{}", e);
+        assert_eq!(prints(&one("f", "1").unwrap().unwrap()), vec!["print: 1"]);
+    }
+
+    // ---- cycle 43 (w2-ctlvalue) ------------------------------------------
+
+    /// loadbang -> `t b b ...` (one outlet per message, fired right to left, so
+    /// `msgs` run in list order) -> each message box -> (`obj`, inlet) -> prints.
+    /// `outs` = the print label per outlet of `obj`.
+    fn vplan(obj: &str, msgs: &[(&str, usize)], outs: &[&str]) -> Result<Vec<String>, String> {
+        let k = msgs.len();
+        let mut s = format!("{}#X obj 0 0 t{};\n", HEAD42, " b".repeat(k));
+        for (m, _) in msgs {
+            s += &format!("#X msg 0 0 {};\n", m);
+        }
+        let ob = 2 + k;
+        s += &format!("#X obj 0 0 {};\n", obj);
+        for l in outs {
+            s += &format!("#X obj 0 0 print {};\n", l);
+        }
+        s += "#X connect 0 0 1 0;\n";
+        for (i, (_, inl)) in msgs.iter().enumerate() {
+            s += &format!("#X connect 1 {} {} 0;\n", k - 1 - i, 2 + i);
+            s += &format!("#X connect {} 0 {} {};\n", 2 + i, ob, inl);
+        }
+        for j in 0..outs.len() {
+            s += &format!("#X connect {} {} {} 0;\n", ob, j, ob + 1 + j);
+        }
+        plan(&s).map(|p| prints(&p.expect("control")))
+    }
+
+    #[test]
+    fn hv_hash_matches_hvcc() {
+        // HeavyObject.get_hash / hv_string_to_hash (MurmurHash2, seed 0 ^ len),
+        // values computed by hvcc's Python get_hash.
+        assert_eq!(atom_hash(&MAtom::Bang), 0xFFFF_FFFF);
+        assert_eq!(atom_hash(&MAtom::F(1.0)), 0x3F80_0000);
+        assert_eq!(atom_hash(&MAtom::F(-0.0)), 0x8000_0000);
+        assert_eq!(hv_hash_str(""), 0);
+        // case labels hvcc generated (harness/evidence/ctlvalue-cycle43/hvcc_C_quotes.txt)
+        assert_eq!(hv_hash_str("symbol"), 0x06D6_0E6E);
+        assert_eq!(hv_hash_str("set"), 0x3E00_4DAB);
+        assert_eq!(hv_hash_str("stop"), 0x7A5B_032D);
+        assert_eq!(hv_hash_str("a"), 0x9268_5F5E);
+        assert_eq!(hv_hash_str("float"), 0xE270_CAB2);
+        // every tail length (0..3) and a 4-byte block take distinct paths
+        let hs: Vec<u32> = ["a", "ab", "abc", "abcd", "abcde", "symbol"]
+            .iter()
+            .map(|s| hv_hash_str(s))
+            .collect();
+        let uniq: HashSet<u32> = hs.iter().copied().collect();
+        assert_eq!(uniq.len(), hs.len());
+    }
+
+    #[test]
+    fn f_and_i_cold_hot_lists() {
+        let r = vplan(
+            "f 2.5",
+            &[("bang", 0), ("7", 1), ("bang", 0), ("3 9", 0)],
+            &["F"],
+        )
+        .unwrap();
+        assert_eq!(r, vec!["F: 2.5", "F: 7", "F: 3 9"]);
+        // int.pd: f -> t a a -> `> 0` -> if -> floor (true) / ceil (false)
+        let r = vplan(
+            "i 9.7",
+            &[
+                ("bang", 0),
+                ("-2.5", 1),
+                ("bang", 0),
+                ("4.9 1", 0),
+                ("-0.5", 0),
+            ],
+            &["I"],
+        )
+        .unwrap();
+        assert_eq!(r, vec!["I: 9", "I: -2", "I: 4", "I: -0"]);
+        let e = vplan("f", &[("symbol x", 0)], &["F"]).unwrap_err();
+        assert!(e.contains("a symbol into `f` / `float`"), "{}", e);
+        assert!(e.contains("(inside `f`, node"), "{}", e);
+        let e = vplan("int foo", &[("1", 0)], &["I"]).unwrap_err();
+        assert!(e.contains("is not a finite number"), "{}", e);
+        let e = vplan("f 1 2", &[("1", 0)], &["F"]).unwrap_err();
+        assert!(e.contains("takes at most 1 creation arg"), "{}", e);
+    }
+
+    #[test]
+    fn change_repeats_set_and_signed_zero() {
+        let r = vplan(
+            "change 3",
+            &[
+                ("3", 0),
+                ("4", 0),
+                ("4", 0),
+                ("set 9", 0),
+                ("9", 0),
+                ("bang", 0),
+                ("set", 0),
+                ("-0", 0),
+                ("2 5", 0),
+            ],
+            &["C"],
+        )
+        .unwrap();
+        assert_eq!(r, vec!["C: 4", "C: 9", "C: -0", "C: 2"]);
+        // -0 != 0 is false in C: not a change
+        let r = vplan("change", &[("-0", 0), ("bang", 0)], &["C"]).unwrap();
+        assert_eq!(r, vec!["C: 0"]);
+    }
+
+    #[test]
+    fn moses_spigot_swap_clip() {
+        // moses' `>=` is stateful only when its right inlet is wired (a list stores k)
+        let r = vplan(
+            "moses 5",
+            &[
+                ("5", 0),
+                ("4.99", 0),
+                ("10", 1),
+                ("7", 0),
+                ("8 2", 0),
+                ("7", 0),
+            ],
+            &["L", "R"],
+        )
+        .unwrap();
+        assert_eq!(r, vec!["R: 5", "L: 4.99", "L: 7", "R: 8 2", "R: 7"]);
+        let r = vplan("moses 5", &[("4 2", 0), ("4", 0)], &["L", "R"]).unwrap();
+        assert_eq!(
+            r,
+            vec!["R: 4 2", "L: 4"],
+            "unwired right inlet: the `_k` form"
+        );
+        let r = vplan(
+            "spigot",
+            &[
+                ("1", 0),
+                ("0.5", 1),
+                ("x 1", 0),
+                ("-0", 1),
+                ("2", 0),
+                ("3 4", 1),
+                ("bang", 0),
+            ],
+            &["S"],
+        )
+        .unwrap();
+        assert_eq!(r, vec!["S: x 1", "S: bang"]);
+        let r = vplan(
+            "swap 2",
+            &[("9", 0), ("5", 1), ("bang", 0), ("1 2", 0), ("symbol z", 0)],
+            &["L", "R"],
+        )
+        .unwrap();
+        assert_eq!(
+            r,
+            vec!["R: 9", "L: 2", "R: 9", "L: 5", "R: 1", "L: 5", "L: 5"]
+        );
+        let r = vplan("clip -1 1", &[("3", 0), ("-7", 0), ("5 0.5", 0)], &["K"]).unwrap();
+        assert_eq!(r, vec!["K: 1", "K: -1", "K: 0.5"]);
+        let r = vplan("clip 0 10", &[("4", 2), ("6 2", 0), ("6", 0)], &["K"]).unwrap();
+        assert_eq!(
+            r,
+            vec!["K: 2", "K: 2"],
+            "wired upper inlet: `min` stores the list's k"
+        );
+    }
+
+    #[test]
+    fn sel_route_cases_and_reject() {
+        let r = vplan(
+            "sel 1 2.5 foo",
+            &[
+                ("2.5", 0),
+                ("symbol foo", 0),
+                ("3", 0),
+                ("1 7", 0),
+                ("bang", 0),
+                ("foo 3", 0),
+                ("symbol 1", 0),
+                ("9", 1),
+            ],
+            &["s0", "s1", "s2", "sR"],
+        )
+        .unwrap();
+        assert_eq!(
+            r,
+            vec!["s1: bang", "s2: bang", "sR: 3", "s0: bang", "sR: bang", "s2: bang", "s0: bang"],
+            "the right inlet does nothing (hvcc)"
+        );
+        let r = vplan(
+            "route 3 bar",
+            &[
+                ("3 x y", 0),
+                ("bar 9", 0),
+                ("bar", 0),
+                ("3", 0),
+                ("symbol bar", 0),
+                ("baz 1", 0),
+            ],
+            &["r0", "r1", "rR"],
+        )
+        .unwrap();
+        assert_eq!(
+            r,
+            vec![
+                "r0: x y",
+                "r1: 9",
+                "r1: bang",
+                "r0: bang",
+                "r1: bar",
+                "rR: baz 1"
+            ]
+        );
+        // route's `float` first case wraps a lone float (ControlSwitchcase)
+        let r = vplan(
+            "route float",
+            &[("2", 0), ("float 3", 0), ("2 3", 0)],
+            &["L", "R"],
+        )
+        .unwrap();
+        assert_eq!(r, vec!["L: 2", "L: 3", "R: 2 3"]);
+        let r = vplan(
+            "select float",
+            &[("symbol float", 0), ("3", 0)],
+            &["L", "R"],
+        )
+        .unwrap();
+        assert_eq!(r, vec!["L: bang", "R: 3"]);
+        let e = vplan("sel", &[("1", 0)], &["A"]).unwrap_err();
+        assert!(e.contains("needs at least one argument"), "{}", e);
+        let e = vplan("sel 1 1.0", &[("1", 0)], &["A", "B"]).unwrap_err();
+        assert!(e.contains("two cases with the same hash"), "{}", e);
+        let e = vplan("sel 1_0", &[("1", 0)], &["A"]).unwrap_err();
+        assert!(e.contains("digit underscores"), "{}", e);
+        let e = vplan("route a", &[("symbol", 0)], &["A"]).unwrap_err();
+        assert!(e.contains("a lone `symbol` atom"), "{}", e);
+    }
+
+    #[test]
+    fn pack_unpack_bang_obj() {
+        let r = vplan(
+            "pack 0 s f",
+            &[("5", 2), ("7", 1), ("1 2", 0), ("bang", 0), ("9 8 7 6", 0)],
+            &["P"],
+        )
+        .unwrap();
+        assert_eq!(r, vec!["P: 1 2 5", "P: 1 2 5", "P: 9 8 7"]);
+        let r = vplan("pack", &[("3", 0)], &["P"]).unwrap();
+        assert_eq!(r, vec!["P: 3 0"]);
+        let e = vplan("pack s f", &[("3", 0)], &["P"]).unwrap_err();
+        assert!(e.contains("ERROR_PACK_FLOAT_ARGUMENTS"), "{}", e);
+        let e = vplan("pack f f", &[("symbol x", 1)], &["P"]).unwrap_err();
+        assert!(e.contains("a symbol into `pack`"), "{}", e);
+        let r = vplan(
+            "unpack f s f",
+            &[("a 2 b 4", 0), ("5", 0), ("bang", 0)],
+            &["U0", "U1", "U2"],
+        )
+        .unwrap();
+        assert_eq!(r, vec!["U2: b", "U1: 2", "U0: a", "U0: 5", "U0: bang"]);
+        let e = vplan("unpack", &[("1", 0)], &["U"]).unwrap_err();
+        assert!(e.contains("needs at least one argument"), "{}", e);
+        // a bng WITH an input = libs/pd/bng.pd `__cast_b`
+        let r = vplan(
+            "bng 15 250 50 0 empty empty empty 17 7 0 10 -262144 -1 -1",
+            &[("1 2", 0), ("hello", 0)],
+            &["B"],
+        )
+        .unwrap();
+        assert_eq!(r, vec!["B: bang", "B: bang"]);
+    }
+
+    #[test]
+    fn conversions_fold_in_f32() {
+        let r = vplan("mtof", &[("69", 0), ("81", 0), ("57", 0)], &["M"]).unwrap();
+        assert_eq!(r, vec!["M: 440", "M: 880", "M: 220"]);
+        let r = vplan("ftom", &[("440", 0), ("0", 0), ("-3", 0)], &["M"]).unwrap();
+        assert_eq!(r, vec!["M: 69", "M: -1500", "M: -1500"]);
+        let r = vplan("dbtopow", &[("110", 0), ("0", 0), ("1000", 0)], &["M"]).unwrap();
+        assert_eq!(r, vec!["M: 10", "M: 0", "M: inf"]);
+        let r = vplan("dbtorms", &[("100", 0), ("-5", 0)], &["M"]).unwrap();
+        assert_eq!(r, vec!["M: 1", "M: 0"]);
+        let r = vplan("powtodb", &[("1", 0), ("0", 0)], &["M"]).unwrap();
+        assert_eq!(r, vec!["M: 100", "M: 0"]);
+        let r = vplan("rmstodb", &[("1", 0), ("1e-06", 0)], &["M"]).unwrap();
+        assert_eq!(r, vec!["M: 100", "M: 0"]);
+        let e = vplan("mtof 3", &[("1", 0)], &["M"]).unwrap_err();
+        assert!(e.contains("takes at most 0 creation arg"), "{}", e);
+    }
+
+    #[test]
+    fn value_objects_outside_print_keep_old_refusals() {
+        // into a signal object: the pre-cycle-43 text, verbatim (B26)
+        let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 f 3;\n\
+            #X obj 0 0 line~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+            #X connect 2 0 3 0;\n";
+        let e = plan(pd).unwrap_err();
+        assert!(
+            e.contains("`f` (node 1): value computation is not modelled"),
+            "{}",
+            e
+        );
+        // fed but reaching no print: refused too
+        let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 mtof;\n\
+            #X obj 0 0 print;\n#X connect 0 0 1 0;\n";
+        assert!(plan(pd).is_err());
+        // an unconnected value object is inert (hvcc removes it)
+        let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 swap;\n\
+            #X msg 0 0 1;\n#X obj 0 0 print;\n#X connect 0 0 2 0;\n#X connect 2 0 3 0;\n";
+        assert_eq!(prints(&plan(pd).unwrap().unwrap()), vec!["print: 1"]);
+        // a fed bng that reaches no print keeps its cycle-35 refusal
+        let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n\
+            #X obj 0 0 bng 15 250 50 0 empty empty empty 17 7 0 10 -262144 -1 -1;\n\
+            #X obj 0 0 line~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+            #X connect 2 0 3 0;\n";
+        let e = plan(pd).unwrap_err();
+        assert!(e.contains("a loadbang / bng with an input"), "{}", e);
+    }
+
+    #[test]
+    fn value_objects_from_del_refused() {
+        let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 del 1;\n\
+            #X obj 0 0 sel 1;\n#X obj 0 0 print;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+            #X connect 2 1 3 0;\n";
+        let e = plan(pd).unwrap_err();
+        assert!(e.contains("reached from a scheduled del bang"), "{}", e);
+        assert!(e.contains("(inside `sel`, node 2)"), "{}", e);
     }
 }
