@@ -13617,7 +13617,8 @@ mod strict_tests {
             // Cycle 53: `snapshot~` is lowered now (timed path); `bang~` is still hvcc-known only.
             ("#X obj 100 100 bang~;", "libs/pd/bang~"),
             ("#X obj 100 100 expr $f1+1;", "PdParser.__PD_CLASSES"),
-            ("#X obj 100 100 cyclone/sinh~;", "libs/cyclone/sinh~"),
+            // Cycle 57: `cyclone/sinh~` is lowered now; `cyclone/bitsafe~` is still hvcc-known only.
+            ("#X obj 100 100 cyclone/bitsafe~;", "libs/cyclone/bitsafe~"),
             ("#X obj 100 100 lorenz~;", "libs/heavy/lorenz~"),
             ("#X obj 100 100 samplerate~;", "libs/pd/samplerate~"),
         ] {
