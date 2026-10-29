@@ -1539,6 +1539,7 @@ mod tests {
         let (mut ident, mut ident_bits, mut accept, mut reject) = (0usize, 0usize, 0usize, 0usize);
         let mut differ: Vec<String> = Vec::new();
         let mut nondet: Vec<String> = Vec::new();
+        let mut bits_only: Vec<String> = Vec::new();
         let (mut d1, mut d2, mut d3) = (Vec::new(), Vec::new(), Vec::new());
         let mut tree_err_files = 0usize;
         let mut diag_count: BTreeMap<String, usize> = BTreeMap::new();
@@ -1576,12 +1577,13 @@ mod tests {
             let a = std::panic::catch_unwind(|| f.to_patch(Compat::Pdparse));
             let b = std::panic::catch_unwind(|| pdparse::parse_patch(&text));
             let b2 = std::panic::catch_unwind(|| pdparse::parse_patch(&text));
-            let (a, b) = match (a, b, b2) {
+            let (a, b, self_eq) = match (a, b, b2) {
                 (Ok(a), Ok(b), Ok(b2)) => {
                     if !bits_eq(&b, &b2) {
                         nondet.push(label.clone());
                     }
-                    (a, b)
+                    let self_eq = b == b2;
+                    (a, b, self_eq)
                 }
                 _ => {
                     panics += 1;
@@ -1593,6 +1595,10 @@ mod tests {
                 ident += 1;
             } else if bits_eq(&a, &b) {
                 ident_bits += 1;
+                bits_only.push(format!(
+                    "{} [{}] (parse_patch == parse_patch: {})",
+                    label, set, self_eq
+                ));
             } else {
                 differ.push(format!(
                     "{} [{}]\n    to_patch:    {:?}\n    parse_patch: {:?}",
@@ -1687,6 +1693,11 @@ mod tests {
         s.extend(missing.iter().cloned());
         s.push("## different".into());
         s.extend(differ.iter().cloned());
+        s.push(
+            "## identical bitwise only (`==` false because NaN != NaN, also parse_patch vs itself)"
+                .into(),
+        );
+        s.extend(bits_only.iter().cloned());
         s.push("## non-deterministic parse_patch".into());
         s.extend(nondet.iter().cloned());
         s.push("## D1".into());
