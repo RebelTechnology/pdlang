@@ -1,20 +1,12 @@
-//! pdlang -- Phase 0 inkwell plumbing proof.
+//! pdlang -- the library behind the `pdlang` driver.
 //!
-//! This is NOT the compiler yet. It proves the LLVM plumbing that charter goals
-//! G3 (real compiler, LLVM IR -- not generated C) and G2 (one IR, many targets)
-//! rest on:
-//!   * build an LLVM module in memory via inkwell,
-//!   * define a trivial `scale(f32)->f32` as real IR,
-//!   * run the LLVM verifier,
-//!   * print the `.ll`,
-//!   * emit a native object file through a `TargetMachine`,
-//!   * construct `TargetMachine`s for native, wasm32, and thumbv7em triples
-//!     (the one-IR-many-targets mechanism), reporting any triple the installed
-//!     LLVM build cannot provide.
-//!
-//! No Pd parser is wired here on purpose (vertical-slice-first; that is cycle 2+).
+//! * [`pdparse`]: pdlang's own `.pd` patch parser;
+//! * [`slice0`]: the graph walk that lowers a parsed patch to LLVM IR
+//!   (`pdlang_render`, or the persistent-state ABI of docs/STATE-ABI.md);
+//! * [`control`]: the static control (message) schedule;
+//! * this module: target setup and object emission for native, wasm32 and
+//!   thumbv7em (Cortex-M4F) through pdlang's own inkwell `TargetMachine`s.
 
-use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::targets::{
     CodeModel, FileType, InitializationConfig, RelocMode, Target, TargetMachine, TargetTriple,
@@ -27,81 +19,12 @@ pub mod pdparse;
 pub mod slice0;
 pub use slice0::{
     build_ctx_module_from_graph_seeded, build_module_from_graph, build_module_from_graph_seeded,
-    build_module_from_patch, build_module_from_text, build_slice0_module, hv_noise_init_state,
+    build_module_from_text, hv_noise_init_state,
 };
-
-/// Build a module defining `float scale(float x) { return x * 0.5; }` as IR.
-/// Returns the module; caller owns the context lifetime.
-pub fn build_scale_module<'ctx>(ctx: &'ctx Context, name: &str) -> Module<'ctx> {
-    let module = ctx.create_module(name);
-    let builder = ctx.create_builder();
-    let f32t = ctx.f32_type();
-
-    let fn_type = f32t.fn_type(&[f32t.into()], false);
-    let function = module.add_function("scale", fn_type, None);
-    let entry = ctx.append_basic_block(function, "entry");
-    builder.position_at_end(entry);
-
-    let x = function.get_nth_param(0).unwrap().into_float_value();
-    let half = f32t.const_float(0.5);
-    let scaled = builder.build_float_mul(x, half, "scaled").unwrap();
-    builder.build_return(Some(&scaled)).unwrap();
-
-    module
-}
-
-/// Result of attempting to make a TargetMachine for one triple.
-pub struct TripleProbe {
-    pub label: &'static str,
-    pub triple: String,
-    pub ok: bool,
-    pub detail: String,
-}
 
 /// Initialize every target backend LLVM was built with.
 pub fn init_all_targets() {
     Target::initialize_all(&InitializationConfig::default());
-}
-
-/// Try to construct a TargetMachine for the given triple string.
-pub fn probe_triple(
-    label: &'static str,
-    triple_str: &str,
-    cpu: &str,
-    features: &str,
-) -> TripleProbe {
-    let triple = TargetTriple::create(triple_str);
-    match Target::from_triple(&triple) {
-        Ok(target) => {
-            match target.create_target_machine(
-                &triple,
-                cpu,
-                features,
-                OptimizationLevel::Default,
-                RelocMode::PIC,
-                CodeModel::Default,
-            ) {
-                Some(_tm) => TripleProbe {
-                    label,
-                    triple: triple_str.to_string(),
-                    ok: true,
-                    detail: format!("target '{}' available", target.get_name().to_string_lossy()),
-                },
-                None => TripleProbe {
-                    label,
-                    triple: triple_str.to_string(),
-                    ok: false,
-                    detail: "target found but create_target_machine returned None".to_string(),
-                },
-            }
-        }
-        Err(e) => TripleProbe {
-            label,
-            triple: triple_str.to_string(),
-            ok: false,
-            detail: format!("from_triple failed: {}", e.to_string()),
-        },
-    }
 }
 
 /// OWL / Cortex-M4F target triple (cycle 25, R17). Written in the short form;
@@ -130,7 +53,7 @@ pub fn emit_arm_object(module: &Module, out: &Path) -> Result<String, String> {
 /// pdlang's OWN inkwell `TargetMachine` (charter G3/D8 — NOT clang). The module
 /// is stamped with the target's triple + data layout first, so pointer size and
 /// alignment are correct for the target (e.g. 32-bit pointers on wasm32). The
-/// SAME `module` (e.g. `build_slice0_module`) can thus be emitted for native and
+/// SAME `module` (e.g. a `build_module_from_graph` result) can thus be emitted for native and
 /// wasm32 with only the triple/CPU/features changing — the one-IR-many-targets
 /// mechanism (G2). The triple is NORMALIZED first (as `llc -mtriple` does):
 /// the TargetMachine derives float ABI etc. from the parsed environment, which
@@ -201,25 +124,33 @@ pub fn emit_native_object(module: &Module, out: &Path) -> Result<String, String>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use inkwell::context::Context;
 
-    /// G3/C4: the Slice-0 DSP module must be valid LLVM IR (verifier-clean).
-    /// A real compiler never emits invalid IR.
+    /// `test-osc.pd` (osc~ 440 / osc~ 880 -> dac~) lowered through the graph
+    /// walk -- the module `render-emit-mul{,-wasm,-arm} test-osc.pd` emits (the
+    /// committed `harness/evidence/pdlang_render*` refs).
+    fn test_osc_module<'c>(ctx: &'c Context, name: &str) -> Module<'c> {
+        let patch = pdparse::parse_patch(slice0::TEST_OSC_PD).expect("test-osc.pd parses");
+        build_module_from_graph(ctx, name, &patch).expect("test-osc.pd lowers")
+    }
+
+    /// G3/C4: the test-osc module must be valid LLVM IR (verifier-clean).
     #[test]
-    fn slice0_module_verifies() {
+    fn test_osc_module_verifies() {
         let ctx = Context::create();
-        let module = build_slice0_module(&ctx, "test_slice0");
+        let module = test_osc_module(&ctx, "test_slice0");
         assert!(
             module.verify().is_ok(),
-            "build_slice0_module produced invalid IR: {:?}",
+            "test-osc.pd produced invalid IR: {:?}",
             module.verify().err().map(|e| e.to_string())
         );
     }
 
-    /// The Slice-0 module must define the `pdlang_render` entry the shims call.
+    /// The module must define the `pdlang_render` entry the shims call.
     #[test]
-    fn slice0_defines_pdlang_render() {
+    fn test_osc_defines_pdlang_render() {
         let ctx = Context::create();
-        let module = build_slice0_module(&ctx, "test_slice0_sym");
+        let module = test_osc_module(&ctx, "test_slice0_sym");
         let f = module
             .get_function("pdlang_render")
             .expect("pdlang_render must be defined");
@@ -227,20 +158,19 @@ mod tests {
         assert_eq!(f.count_params(), 4, "pdlang_render must take 4 params");
     }
 
-    /// Charter C2: fast-math is opt-in per kernel, NEVER global. The Slice-0
-    /// osc~ kernel must carry ZERO fast-math flags in its emitted IR — this is
-    /// the automated guard against a global `-ffast-math` creeping in (it would
-    /// silently break G1 parity). This asserts on the printed IR of the SAME
-    /// module all three targets emit.
+    /// Charter C2: fast-math is opt-in per kernel, NEVER global. The osc~
+    /// kernel must carry ZERO fast-math flags in its emitted IR — the automated
+    /// guard against a global `-ffast-math` creeping in (it would silently break
+    /// G1 parity).
     #[test]
-    fn slice0_has_no_fast_math() {
+    fn test_osc_has_no_fast_math() {
         let ctx = Context::create();
-        let module = build_slice0_module(&ctx, "test_slice0_c2");
+        let module = test_osc_module(&ctx, "test_slice0_c2");
         let ir = module.print_to_string().to_string();
         for flag in ["fast", "reassoc", "contract", "afn", "nnan", "ninf"] {
             assert!(
                 !ir.contains(flag),
-                "C2 violation: fast-math flag `{}` found in Slice-0 IR",
+                "C2 violation: fast-math flag `{}` found in test-osc IR",
                 flag
             );
         }
@@ -316,7 +246,7 @@ mod tests {
     fn arm_object_is_hard_float_fpv4_sp_d16() {
         init_all_targets();
         let ctx = Context::create();
-        let module = build_slice0_module(&ctx, "test_arm_abi");
+        let module = test_osc_module(&ctx, "test_arm_abi");
         let out = std::env::temp_dir().join(format!("pdlang_arm_abi_{}.o", std::process::id()));
         let triple = emit_arm_object(&module, &out).expect("ARM emit");
         let obj = std::fs::read(&out).unwrap();
@@ -355,7 +285,7 @@ mod tests {
         init_all_targets();
         let ctx = Context::create();
         let pid = std::process::id();
-        let w = build_slice0_module(&ctx, "w");
+        let w = test_osc_module(&ctx, "w");
         let n_before = w
             .print_to_string()
             .to_string()
@@ -381,7 +311,7 @@ mod tests {
             "wasm32 object must import libc fmaf"
         );
 
-        let a = build_slice0_module(&ctx, "a");
+        let a = test_osc_module(&ctx, "a");
         let out = std::env::temp_dir().join(format!("pdlang_afma_{}.o", pid));
         emit_arm_object(&a, &out).unwrap();
         let _ = std::fs::remove_file(&out);
@@ -397,42 +327,21 @@ mod tests {
         assert_eq!(t.as_str().to_string_lossy(), "wasm32-unknown-unknown");
     }
 
-    /// The trivial scale module (Phase-0 plumbing proof) still verifies.
-    #[test]
-    fn scale_module_verifies() {
-        let ctx = Context::create();
-        let module = build_scale_module(&ctx, "test_scale");
-        assert!(module.verify().is_ok(), "scale module must be valid IR");
-    }
-
-    /// Cycle 8 (G3 parser half): the parser DRIVES codegen. The module built by
-    /// `build_slice0_module` (which parses the embedded `test-osc.pd`) must emit
-    /// IR byte-identical to a direct `build_module_from_patch` with the known
-    /// 440/880 frequencies — i.e. the parser reproduces the known-good graph
-    /// exactly, and the frequencies are DERIVED from the parse, not literals.
-    #[test]
-    fn parsed_path_matches_handbuilt_ir() {
-        let ctx = Context::create();
-        let parsed = build_slice0_module(&ctx, "m").print_to_string().to_string();
-        let direct = build_module_from_patch(&ctx, "m", 440.0, 880.0)
-            .print_to_string()
-            .to_string();
-        assert_eq!(
-            parsed, direct,
-            "parsed-path IR must equal the hand-built 440/880 IR (byte-identical)"
-        );
-    }
-
-    /// Negative control: the parse is LIVE, not ignored. Swapping the two
-    /// frequencies MUST change the emitted IR — if codegen ignored the parsed
-    /// values this would wrongly stay identical.
+    /// The parse is LIVE: swapping the two `osc~` frequencies in the patch text
+    /// MUST change the emitted IR (ported from the deleted `build_module_from_patch`
+    /// test to the graph walk the CLI uses).
     #[test]
     fn swapped_frequencies_change_ir() {
         let ctx = Context::create();
-        let normal = build_module_from_patch(&ctx, "m", 440.0, 880.0)
-            .print_to_string()
-            .to_string();
-        let swapped = build_module_from_patch(&ctx, "m", 880.0, 440.0)
+        let normal = test_osc_module(&ctx, "m").print_to_string().to_string();
+        let text = slice0::TEST_OSC_PD
+            .replace("osc~ 440", "osc~ @")
+            .replace("osc~ 880", "osc~ 440")
+            .replace("osc~ @", "osc~ 880");
+        assert_ne!(text, slice0::TEST_OSC_PD);
+        let patch = pdparse::parse_patch(&text).unwrap();
+        let swapped = build_module_from_graph(&ctx, "m", &patch)
+            .unwrap()
             .print_to_string()
             .to_string();
         assert_ne!(
