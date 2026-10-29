@@ -135,24 +135,23 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
             return 13;
         }
     };
-    let patch = match pdtree::parse_patch_file(&pd, &text) {
+    // Cycle 48 (B-OP3 S6 part 1): user abstractions inlined, `$0` / `$N` resolved as hvcc does;
+    // a patch without either takes exactly `pdtree::parse_patch_file`'s path.
+    let patch = match pdtree::load_patch_file(&pd, &text) {
         Ok(p) => p,
-        Err(e) => {
+        Err(pdtree::LoadError::Parse(e)) => {
             eprintln!("PARSE FAILED: {}", e);
             return 14;
+        }
+        Err(pdtree::LoadError::Refused(ds)) => {
+            for d in &ds {
+                eprintln!("{}", d);
+            }
+            return 15;
         }
     };
     println!("== parsed {} ==", pd);
     print!("{}", pdparse::dump(&patch));
-
-    // A box hvcc would resolve to a user abstraction is refused, not lowered (pdtree::user_abstractions).
-    let abs = pdtree::user_abstractions(&pdtree::PdFile::parse(&pd, &text));
-    if !abs.is_empty() {
-        for d in &abs {
-            eprintln!("{}", d.render(&pd));
-        }
-        return 15;
-    }
 
     init_all_targets();
     let ctx = Context::create();
