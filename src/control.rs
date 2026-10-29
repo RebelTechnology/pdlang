@@ -8070,8 +8070,19 @@ impl<'a> QSim<'a> {
     fn send(&mut self, node: usize, inlet: usize, msg: &[QAtom], out: &mut Vec<QStmt>, depth: usize) -> Result<(), String> {
         let r = self.send_inner(node, inlet, msg, out, depth);
         match (r, self.origin.get(&node).cloned()) {
-            (Err(e), Some((org, on))) if e.starts_with("control: `") && !e.contains("(inside `") => {
-                Err(format!("{} (inside `{}`, node {})", e, on, org))
+            (Err(e), Some((org, on))) => {
+                // Only a diagnostic raised BY this synthetic node names the user's object.
+                let n = self.node(node)?;
+                let own = format!(
+                    "control: `{}` (node {}):",
+                    if n.name.is_empty() { "(empty)" } else { &n.name },
+                    n.index
+                );
+                if e.starts_with(&own) && !e.contains("(inside `") {
+                    Err(format!("{} (inside `{}`, node {})", e, on, org))
+                } else {
+                    Err(e)
+                }
             }
             (r, _) => r,
         }
@@ -8571,7 +8582,15 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
     for v in bus.values_mut() {
         v.sort_by_key(|i| rank(*i));
     }
-    let senders: HashSet<&String> = send_name.values().collect();
+    let mut senders: HashSet<String> = send_name.values().cloned().collect();
+    // `;` remote parts are senders too (their refusal is the dispatch's, B39).
+    for n in &p.nodes {
+        if is_seq_msg(n) {
+            if let Ok(sp) = split_msg(n) {
+                senders.extend(sp.remote.into_iter().map(|(r, _)| r));
+            }
+        }
+    }
     for n in &p.nodes {
         if is_recv_obj(n) && !senders.contains(&bus_name(n)?) {
             return Err(cerr(n, QUEUE_HOST_REFUSAL));
