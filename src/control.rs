@@ -2275,6 +2275,76 @@ pub fn drop_cyclone_bitwise_messages(patch: &Patch) -> Patch {
     p
 }
 
+/// Cycle 57 (w1-cyclone2, B65 a): pd2hv's `PdBinopObject.validate_configuration` ([P2],
+/// `harness/evidence/cyclone2-cycle57/hvcc_quotes.txt`) for the cyclone COMPARISON binops
+/// (`>~` `greaterthan~` ... `notequals~`): an inlet fed ONLY by control connections gets an
+/// inserted `var 0` (= `sig~ 0`), every control connection into that inlet re-pointed at its
+/// inlet 0 and the var wired into the binop's inlet — the left inlet always, the right inlet
+/// only when the binop has no creation arg (with an arg it is the `k` of the `_k` form). The new
+/// `sig~` takes the next free node index (pd2hv `add_object` appends it) and its binop's nesting.
+/// An inlet with NO connection is left alone (pdlang still refuses it), as is every vanilla
+/// binop (`*~` ...: not this task's scope). A patch without such an inlet is returned unchanged.
+pub fn insert_cyclone_cmp_vars(patch: &Patch) -> Patch {
+    // A `snapshot~` / `threshold~` / `env~` outlet is a CONTROL outlet (`-->` in pd2hv).
+    let sig_src = |i: usize| {
+        patch
+            .node(i)
+            .map(|n| {
+                is_signal_obj(n) && !matches!(n.name.as_str(), "snapshot~" | "threshold~" | "env~")
+            })
+            .unwrap_or(false)
+    };
+    let mut todo: Vec<(usize, usize)> = Vec::new();
+    for n in &patch.nodes {
+        if n.kind != NodeKind::Object || !crate::slice0::is_cyclone_comparison(&n.name) {
+            continue;
+        }
+        for inlet in 0..2 {
+            if inlet == 1 && !n.args.is_empty() {
+                continue;
+            }
+            let ins: Vec<&Edge> = patch
+                .edges
+                .iter()
+                .filter(|e| e.dst_node == n.index && e.dst_inlet == inlet)
+                .collect();
+            if !ins.is_empty() && ins.iter().all(|e| !sig_src(e.src_node)) {
+                todo.push((n.index, inlet));
+            }
+        }
+    }
+    if todo.is_empty() {
+        return patch.clone();
+    }
+    let mut p = patch.clone();
+    let first = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    for (next, (binop, inlet)) in (first..).zip(todo) {
+        p.nodes.push(Node {
+            index: next,
+            kind: NodeKind::Object,
+            name: "sig~".to_string(),
+            args: vec![Arg::Num(0.0)],
+            body: Vec::new(),
+        });
+        for e in p.edges.iter_mut() {
+            if e.dst_node == binop && e.dst_inlet == inlet {
+                e.dst_node = next;
+                e.dst_inlet = 0;
+            }
+        }
+        p.edges.push(Edge {
+            src_node: next,
+            src_outlet: 0,
+            dst_node: binop,
+            dst_inlet: inlet,
+        });
+        if let Some(m) = patch.nesting.get(&binop).cloned() {
+            p.nesting.insert(next, m);
+        }
+    }
+    p
+}
+
 /// Cycle 51: hvcc's GUI value objects, as pd2hv builds them, BEFORE the control layer sees the
 /// patch. A GUI whose hvcc reading is proven is rewritten; every other GUI is left exactly as it
 /// was, so its pre-cycle-51 refusal fires unchanged (B26).
@@ -13547,7 +13617,8 @@ mod strict_tests {
             // Cycle 53: `snapshot~` is lowered now (timed path); `bang~` is still hvcc-known only.
             ("#X obj 100 100 bang~;", "libs/pd/bang~"),
             ("#X obj 100 100 expr $f1+1;", "PdParser.__PD_CLASSES"),
-            ("#X obj 100 100 cyclone/sinh~;", "libs/cyclone/sinh~"),
+            // Cycle 57: `cyclone/sinh~` is lowered now; `cyclone/bitsafe~` is still hvcc-known only.
+            ("#X obj 100 100 cyclone/bitsafe~;", "libs/cyclone/bitsafe~"),
             ("#X obj 100 100 lorenz~;", "libs/heavy/lorenz~"),
             ("#X obj 100 100 samplerate~;", "libs/pd/samplerate~"),
         ] {
@@ -15025,5 +15096,76 @@ mod midiout_tests {
         );
         let e = err("#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X obj 0 30 s x @hv_param;\n#X connect 0 0 1 0;\n");
         assert!(e.contains("more than one argument"), "{}", e);
+    }
+}
+
+#[cfg(test)]
+mod cyclone_var_tests {
+    //! Cycle 57 (w1-cyclone2, B65 a): pd2hv's `var` insertion for a cyclone comparison inlet
+    //! fed only by control ([P2], `harness/evidence/cyclone2-cycle57/hvcc_quotes.txt`).
+    use super::*;
+    use crate::pdparse::parse_patch;
+
+    const PD: &str = "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X msg 0 0 2;\n\
+                      #X obj 0 0 >~;\n#X obj 0 0 <=~ 1;\n#X obj 0 0 *~ 2;\n#X obj 0 0 sig~ 3;\n\
+                      #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n\
+                      #X connect 1 0 3 0;\n#X connect 1 0 3 1;\n#X connect 1 0 4 0;\n\
+                      #X connect 5 0 4 1;\n";
+
+    #[test]
+    fn control_only_comparison_inlets_get_a_sig() {
+        let p = parse_patch(PD).unwrap();
+        let q = insert_cyclone_cmp_vars(&p);
+        // `>~` (node 2): both inlets converted (no arg) -> sig~ 6 (inlet 0), sig~ 7 (inlet 1).
+        // `<=~ 1` (node 3): only inlet 0 (inlet 1 is the k of the arg form) -> sig~ 8.
+        // vanilla `*~ 2` (node 4): untouched (not this cycle's scope).
+        assert_eq!(q.nodes.len(), p.nodes.len() + 3);
+        for (i, (binop, inlet)) in [(2, 0), (2, 1), (3, 0)].into_iter().enumerate() {
+            let v = 6 + i;
+            let n = q.node(v).unwrap();
+            assert_eq!(
+                (n.name.as_str(), n.args.clone()),
+                ("sig~", vec![Arg::Num(0.0)])
+            );
+            assert!(q.edges.contains(&Edge {
+                src_node: v,
+                src_outlet: 0,
+                dst_node: binop,
+                dst_inlet: inlet
+            }));
+            assert!(q.edges.contains(&Edge {
+                src_node: 1,
+                src_outlet: 0,
+                dst_node: v,
+                dst_inlet: 0
+            }));
+        }
+        assert!(q.edges.contains(&Edge {
+            src_node: 1,
+            src_outlet: 0,
+            dst_node: 3,
+            dst_inlet: 1
+        }));
+        assert!(q.edges.contains(&Edge {
+            src_node: 1,
+            src_outlet: 0,
+            dst_node: 4,
+            dst_inlet: 0
+        }));
+        assert!(!q.edges.iter().any(|e| e.src_node == 1 && e.dst_node == 2));
+    }
+
+    #[test]
+    fn signal_fed_or_absent_inlets_unchanged() {
+        // A signal into the left inlet (sig~ 5) and nothing into the right: no change at all.
+        let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 sig~ 1;\n#X obj 0 0 lessthan~;\n\
+                  #X connect 0 0 1 0;\n";
+        let p = parse_patch(pd).unwrap();
+        assert_eq!(insert_cyclone_cmp_vars(&p), p);
+        // a bitwise abstraction is not a PdBinopObject: untouched.
+        let pd = "#N canvas 0 0 100 100 10;\n#X msg 0 0 2;\n#X obj 0 0 bitand~;\n\
+                  #X connect 0 0 1 0;\n";
+        let p = parse_patch(pd).unwrap();
+        assert_eq!(insert_cyclone_cmp_vars(&p), p);
     }
 }

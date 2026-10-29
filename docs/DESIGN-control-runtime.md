@@ -1171,3 +1171,56 @@ order tie-only events differently from hvcc (documented). HV_SIMD_NONE only (hvc
 also asserts on x86, return all-ones masks and round the `snapshot~` time to 4 samples: not reproduced, as every control
 row). The transcendental cyclone vectors (atan2, sinx / cosx / tanx families, poltocar_cartopol) and test_bitsafe (`expr~`)
 stay refused with the class named. ARM: link only.
+
+## 25. The cyclone transcendental signal objects and B65 (a) (cycle 57)
+
+Quotes (file:line, verbatim): `harness/evidence/cyclone2-cycle57/hvcc_quotes.txt` (`quotes.py`, 41 blocks, stale 0, committed
+before any implementation: `8f30c3a`); hvcc's generated C of test-atan2 / test-poltocar-cartopol: `hvcc_gen_C.txt` (`gen_c.py`);
+hvcc's own result: `logs/hvcc_oracle.log` (hvN = hvE = G on all 13 non-skipped vectors, the 5 targets included). Code:
+`Project/src/slice0.rs` (`UnOp::Sin` .. `UnOp::Atanh`, `UnOp::Bitsafe`, `cyclone_unop`, `is_cyclone_trig2`, `Signal::Atan2`,
+`libm_call_f32`, the resolve arm after `bitnot~`), `Project/src/control.rs` (`insert_cyclone_cmp_vars`, called in
+`slice0::build_graph_module` after `drop_cyclone_bitwise_messages`).
+
+**hvcc.** Each one-inlet class is a libs/cyclone abstraction `inlet~ -> pd @hv_obj __<op>~f -> outlet~` [L1-L12]; `asin~`
+`acos~` `acosh~` `atanh~` add `pd @hv_obj __bitsafe~f` after the op. `atan2~` passes its left `inlet~` to `__atan2~f` inlet 0
+[L13]. `poltocar~` = `(a * __cos~f(p), a * __sin~f(p))`, `cartopol~` = `(__sqrt~f(re*re + im*im), __atan2~f(im, re))` [L14 L15];
+hvcc's generated C fuses cartopol's `*~ re re` (on the `+~`'s inlet 0) into `__hv_fma_f(re, re, im*im)`. HV_SIMD_NONE of every
+op is the libm float function (`hv_sin_f` = `sinf` ... `hv_atan2_f` = `atan2f`, HvUtils.h:238-250 [U1]): hvcc uses NO
+approximation for any of them (cyclone's `__cos~f` is `cosf`, unlike vanilla `cos~`'s polynomial). `__bitsafe~f` NONE:
+`isnan(x) || isinf(x) ? 0.0f : x` [H15]. pd2hv finds a bare name in libs/cyclone (no libs/pd / libs/else file of these names)
+and `cyclone/<name>` through libs/<sub> [P3].
+
+**What is lowered.** Each op is ONE call to the target's libm function (`libm_call_f32`: external `sinf` ... `atan2f`,
+`nobuiltin` at the call site as `logf` in cycle 41, so LLVM never folds it with the host's maths): glibc native, wasi-libc
+wasm, newlib on ARM, as hvcc's own builds link. `__bitsafe~f` = `fabs(x) < +inf ? x : +0.0` (fcmp olt + select: false exactly
+for NaN and +-inf). `poltocar~` / `cartopol~` are built from existing nodes (`Mul`, `Fma`, `Unary(Sqrt)`) with internal memo
+keys `unop_abs_key(node, j)`; outlet 1 is memoised under `cfilt_out1_key(node)` (as cpole~). Refused, positioned, naming the
+cause (hvcc accepts each): a creation arg (r57_01, the bodies read no `$N`), an unconnected `inlet~` (r57_02, hvcc's zero
+buffer), an edge into a missing inlet or from a missing outlet. No new ctx state (every op is stateless).
+
+**B65 (a).** pd2hv `PdBinopObject.validate_configuration` [P2] inserts a `var` (`sig~ 0`) into a binop inlet fed only by
+control (left always, right only without an arg) and re-points those control connections at it. `insert_cyclone_cmp_vars`
+does exactly that for the cyclone COMPARISON binops (not the bitwise abstractions, whose messages are dropped, §24): the new
+`sig~` takes the next free node index (pd2hv appends it) and its binop's nesting entry; the re-pointed edges keep their place
+in the edge list (only `sig~` var writes move, which take effect at the next sample in either order). j38 (judge cycle 56)
+MATCHES 7/7 + ARM. NOT done: the same insertion for VANILLA binops (`*~ 2` with a control-only left inlet is still refused
+with the pre-cycle-57 text "`snapshot~` ... outside the static loadbang schedule"; hvcc ACCEPTS it, `M: 6`: r57_03,
+`b65a_measure/measure.log`). An unconnected comparison inlet (pd2hv's `var 0` with no input) stays refused.
+
+**Libm bar.** Not needed: the 5 targets and every probe print line-exact on all 7 columns. hvcc and pdlang call the same libm
+functions and print with `%g` (6 digits), so no `libm` row exists and none was added to the runner (CHARTER C1: the bar is
+added by the first row that needs it). No glibc vs wasi-libc vs emcc difference was met on any printed value.
+
+**Measured** (`harness/evidence/cyclone2-cycle57.txt`): the 5 targets MATCH all 7 columns + ARM on their first run
+(`logs/targets_first_run.log`); j38 MATCH (`logs/j38_first_run.log`); p57a (atan2~ four quadrants + (0, 0)), p57b (acosh~ 0.5 /
+atanh~ 2 = NaN and atanh~ 1 = inf -> 0 through `__bitsafe~f`, atan2~ (-0, -0) = -pi, asinh~ 0.5; five `snapshot~`s in one
+instant), p57c (cartopol~ + poltocar~ both outlets in one instant, twice), p57d (`lessthaneq~ 2.5` with a control-only left
+inlet) MATCH with hvN = hvE = G, goldens hand-written first; n57 (cosx~ 0.25 with vanilla cos~'s value 0) rejected. compare-bin
+and the rc scan = `predicted.txt` (10 rc changes: the 5 targets x 2). Unit tests: `cyclone_trig_libm_calls_ir_shape`,
+`cyclone_atan2_cartopol_poltocar_ir_shape`, `cyclone_trig_refusals`, `cyclone_trig_six_snapshots_one_instant` (JIT, 48 /
+44.1 kHz, blocks 1024 and 1 / 7 / 64), `control_only_comparison_inlets_get_a_sig`, `signal_fed_or_absent_inlets_unchanged`.
+
+**Honest limits.** HV_SIMD_NONE only (hvcc's SSE / AVX / NEON forms of every op but `__cos~f` / `__sqrt~f` are
+`hv_assert(0)` stubs [H2-H13 H15]; those legs are not reproduced, as for every control row). The libm agreement is measured only at `%g` precision on the probed values; a 1-ulp libm difference
+between targets would be invisible to these rows (not characterised: none was observed). ARM: link only (newlib's libm is not
+executed, R15). test_bitsafe (`expr~`) stays refused.
