@@ -2397,6 +2397,16 @@ struct Sim<'a> {
     pack_vals: HashMap<usize, Vec<MAtom>>,
     /// Cycle 44: each `__list`'s `o->list` (`cList_init`: a lone bang).
     lists: HashMap<usize, Vec<MAtom>>,
+    /// Cycle 44: per `list store`, which elements of `o->list` are symbols whose
+    /// STRINGS live in `o->list`'s own buffer (the cold inlet's `msg_copy`); a
+    /// rebuild that keeps one of them reads freed memory in hvcc.
+    list_deep: HashMap<usize, Vec<bool>>,
+    /// Cycle 44: `__list` nodes whose output is being propagated right now (their
+    /// outgoing message may point into `o->list`).
+    list_active: HashSet<usize>,
+    /// Cycle 44: (node, inlet) reachable from a `__list` outlet (its symbols may
+    /// point into a list object's buffer): a pointer store there is refused.
+    list_fed: HashSet<(usize, usize)>,
     /// Cycle 43: per synthetic node of the value-object expansion, the user's
     /// node it came from (named in its diagnostics).
     syn_origin: HashMap<usize, (usize, String)>,
@@ -2663,6 +2673,17 @@ impl<'a> Sim<'a> {
         if msg.is_empty() {
             return Ok(());
         }
+        if self.list_active.contains(&node) {
+            return Err(cerr(
+                n,
+                &format!(
+                    "`list {}` receives a message while its own output is still being \
+                     propagated (a feedback path): hvcc's outgoing message may point into the \
+                     stored list it is about to replace (use-after-free), so it is not supported",
+                    ty
+                ),
+            ));
+        }
         let st = self
             .lists
             .entry(node)
@@ -2674,17 +2695,17 @@ impl<'a> Sim<'a> {
                 // cList_onAppend: untrim(combine(trim(m), o->list)) -> outlet 0.
                 "append" => {
                     let out = list_untrim(&list_combine(&list_trim(msg), &st));
-                    self.emit(node, 0, &out, cur, ops, depth)
+                    self.lemit(node, 0, &out, cur, ops, depth)
                 }
                 // cList_onPrepend: untrim(combine(o->list, trim(m))) -> outlet 0.
                 "prepend" => {
                     let out = list_untrim(&list_combine(&st, &list_trim(msg)));
-                    self.emit(node, 0, &out, cur, ops, depth)
+                    self.lemit(node, 0, &out, cur, ops, depth)
                 }
                 "split" => {
                     // A message whose element 0 is a bang -> outlet 2 unchanged.
                     if msg[0] == MAtom::Bang {
-                        return self.emit(node, 2, msg, cur, ops, depth);
+                        return self.lemit(node, 2, msg, cur, ops, depth);
                     }
                     // cList_onSplit (:189-214).
                     let m1 = list_trim(msg);
@@ -2693,15 +2714,15 @@ impl<'a> Sim<'a> {
                     if split > ne {
                         if ne == 1 && sym_of(&m1[0]).is_some() {
                             let w = vec![MAtom::Sym("symbol".to_string()), m1[0].clone()];
-                            self.emit(node, 2, &w, cur, ops, depth)
+                            self.lemit(node, 2, &w, cur, ops, depth)
                         } else {
-                            self.emit(node, 2, &m1, cur, ops, depth)
+                            self.lemit(node, 2, &m1, cur, ops, depth)
                         }
                     } else if split >= 0 {
                         let n1 = list_slice(&m1, 0, split);
                         let n2 = list_slice(&m1, split, ne);
-                        self.emit(node, 1, &n2, cur, ops, depth)?;
-                        self.emit(node, 0, &n1, cur, ops, depth)
+                        self.lemit(node, 1, &n2, cur, ops, depth)?;
+                        self.lemit(node, 0, &n1, cur, ops, depth)
                     } else {
                         Ok(())
                     }
@@ -2712,11 +2733,11 @@ impl<'a> Sim<'a> {
                     if matches!(sym_of(&msg[0]), Some("list") | Some("symbol")) {
                         ne -= 1;
                     }
-                    self.emit(node, 0, &[MAtom::F(ne as f32)], cur, ops, depth)
+                    self.lemit(node, 0, &[MAtom::F(ne as f32)], cur, ops, depth)
                 }
                 "trim" => {
                     let out = list_trim(msg);
-                    self.emit(node, 0, &out, cur, ops, depth)
+                    self.lemit(node, 0, &out, cur, ops, depth)
                 }
                 "store" => self.list_store(n, &ty, msg, st, cur, ops, depth),
                 _ => Err(cerr(n, "unknown `__list` type")),
@@ -2726,7 +2747,11 @@ impl<'a> Sim<'a> {
             1 => {
                 match ty.as_str() {
                     "append" | "prepend" | "store" => {
-                        self.lists.insert(node, list_trim(msg));
+                        // `msg_copy` copies the symbol STRINGS into the new buffer.
+                        let v = list_trim(msg);
+                        let deep = v.iter().map(|a| sym_of(a).is_some()).collect();
+                        self.lists.insert(node, v);
+                        self.list_deep.insert(node, deep);
                     }
                     "split" => {
                         let mut v = st;
@@ -2739,6 +2764,23 @@ impl<'a> Sim<'a> {
             }
             _ => Err(cerr(n, &format!("`__list` has no inlet {}", inlet))),
         }
+    }
+
+    /// Cycle 44: `emit` from a `__list`, marking it active (its message may point
+    /// into its stored list) for the whole propagation.
+    fn lemit(
+        &mut self,
+        node: usize,
+        outlet: usize,
+        msg: &[MAtom],
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+        depth: usize,
+    ) -> Result<(), String> {
+        self.list_active.insert(node);
+        let r = self.emit(node, outlet, msg, cur, ops, depth);
+        self.list_active.remove(&node);
+        r
     }
 
     /// Cycle 44: `list store` inlet 0 (HvControlList.c:409-474 + the store
@@ -2759,12 +2801,46 @@ impl<'a> Sim<'a> {
         // A bang (element 0) -> untrim(o->list) on outlet 0.
         if msg[0] == MAtom::Bang {
             let out = list_untrim(&st);
-            return self.emit(node, 0, &out, cur, ops, depth);
+            return self.lemit(node, 0, &out, cur, ops, depth);
         }
         let m1 = list_trim(msg);
         let ne = m1.len();
         let list_len = st.len() as i64;
         let cmd = m1.first().and_then(sym_of).map(|s| s.to_string());
+        let deep = self
+            .list_deep
+            .get(&node)
+            .cloned()
+            .unwrap_or_else(|| vec![false; st.len()]);
+        // A rebuild (insert / delete / append / prepend) that keeps elements
+        // [a, b) of the old o->list: hvcc then `msg_free`s the old buffer, so a kept
+        // symbol whose string lives there dangles.
+        let kept_deep = |ranges: &[(i64, i64)]| {
+            ranges.iter().any(|(a, b)| {
+                (*a.max(&0)..*b.min(&list_len)).any(|i| deep.get(i as usize) == Some(&true))
+            })
+        };
+        let uaf = |what: &str| {
+            e(format!(
+                "`{}` rebuilds the stored list while it keeps a symbol copied in by the right \
+                 inlet: hvcc frees the old buffer that symbol's string lives in (use-after-free; \
+                 measured: emcc hvcc prints garbage), so it is not supported",
+                what
+            ))
+        };
+        let fed = self.list_fed.contains(&(node, 0));
+        let ptr_store = |what: &str, payload: &[MAtom]| -> Result<(), String> {
+            if fed && payload.iter().any(|a| sym_of(a).is_some()) {
+                Err(e(format!(
+                    "`{}` stores a symbol that may come from another list object's buffer \
+                     (hvcc copies only the pointer; that buffer can be freed later), so it is not \
+                     supported",
+                    what
+                )))
+            } else {
+                Ok(())
+            }
+        };
         match cmd.as_deref() {
             Some("get") => {
                 // cList_store_get: index = (int) m1[1]; with a length (int) m1[2]
@@ -2782,7 +2858,7 @@ impl<'a> Sim<'a> {
                 };
                 let out = list_slice(&st, index, end);
                 let o = if out[0] == MAtom::Bang { 1 } else { 0 };
-                self.emit(node, o, &out, cur, ops, depth)
+                self.lemit(node, o, &out, cur, ops, depth)
             }
             Some("set") => {
                 // cList_store_set: overwrite from index; superfluous items ignored.
@@ -2801,11 +2877,15 @@ impl<'a> Sim<'a> {
                         index
                     )));
                 }
+                ptr_store("set", &m1[2.min(ne)..])?;
                 let mut v = st;
+                let mut d = deep.clone();
                 for i in 0..count.max(0) {
                     v[(index + i) as usize] = m1[(2 + i) as usize].clone();
+                    d[(index + i) as usize] = false;
                 }
                 self.lists.insert(node, v);
+                self.list_deep.insert(node, d);
                 Ok(())
             }
             Some("insert") => {
@@ -2819,6 +2899,10 @@ impl<'a> Sim<'a> {
                 if payload.is_empty() {
                     return Ok(());
                 }
+                ptr_store("insert", &payload)?;
+                if kept_deep(&[(0, c), (c, list_len)]) {
+                    return Err(uaf("insert"));
+                }
                 let head = (c > 0).then(|| list_slice(&st, 0, c));
                 let tail = (c < list_len).then(|| list_slice(&st, c, list_len));
                 let v = match (head, tail) {
@@ -2828,6 +2912,7 @@ impl<'a> Sim<'a> {
                     (None, None) => payload,
                 };
                 self.lists.insert(node, v);
+                self.list_deep.remove(&node);
                 Ok(())
             }
             Some("delete") => {
@@ -2848,6 +2933,16 @@ impl<'a> Sim<'a> {
                 }
                 let head = (index > 0).then(|| list_slice(&st, 0, index));
                 let tail = (end < list_len).then(|| list_slice(&st, end, list_len));
+                let mut keep = Vec::new();
+                if index > 0 {
+                    keep.push((0, index));
+                }
+                if end < list_len {
+                    keep.push((end, list_len));
+                }
+                if kept_deep(&keep) {
+                    return Err(uaf("delete"));
+                }
                 let v = match (head, tail) {
                     (Some(h), Some(t)) => list_combine(&h, &t),
                     (Some(h), None) => h,
@@ -2855,16 +2950,22 @@ impl<'a> Sim<'a> {
                     (None, None) => vec![MAtom::Bang],
                 };
                 self.lists.insert(node, v);
+                self.list_deep.remove(&node);
                 Ok(())
             }
-            Some("append") => {
-                let v = list_combine(&st, &list_slice(&m1, 1, ne as i64));
+            Some(c @ ("append" | "prepend")) => {
+                let sl = list_slice(&m1, 1, ne as i64);
+                ptr_store(c, &sl)?;
+                if kept_deep(&[(0, list_len)]) {
+                    return Err(uaf(c));
+                }
+                let v = if c == "append" {
+                    list_combine(&st, &sl)
+                } else {
+                    list_combine(&sl, &st)
+                };
                 self.lists.insert(node, v);
-                Ok(())
-            }
-            Some("prepend") => {
-                let v = list_combine(&list_slice(&m1, 1, ne as i64), &st);
-                self.lists.insert(node, v);
+                self.list_deep.remove(&node);
                 Ok(())
             }
             Some("send") => Err(e(
@@ -2876,7 +2977,7 @@ impl<'a> Sim<'a> {
             // No command matched / not a symbol: untrim(combine(m1, o->list)).
             _ => {
                 let out = list_untrim(&list_combine(&m1, &st));
-                self.emit(node, 0, &out, cur, ops, depth)
+                self.lemit(node, 0, &out, cur, ops, depth)
             }
         }
     }
@@ -3061,6 +3162,19 @@ impl<'a> Sim<'a> {
                     // `symbol`, when element 1 exists and is a symbol (else hvcc reads
                     // past the end / a float's bits), and the pack's every successor
                     // is print-only (the symbol it then outputs is printed or dropped).
+                    Some(MAtom::Sym(_)) | Some(MAtom::Stop)
+                        if matches!(n.args.get(inlet), Some(Arg::Sym(s)) if s == "s")
+                            && msg.get(1).and_then(sym_of).is_some()
+                            && self.successors_print_only(node)
+                            && self.list_fed.contains(&(node, inlet)) =>
+                    {
+                        return Err(cerr(
+                            n,
+                            "a symbol into a `pack` `s` slot that may come from a list object's \
+                             buffer (hvcc stores only the pointer; that buffer can be freed later) \
+                             is not supported",
+                        ));
+                    }
                     Some(MAtom::Sym(_)) | Some(MAtom::Stop)
                         if matches!(n.args.get(inlet), Some(Arg::Sym(s)) if s == "s")
                             && msg.get(1).and_then(sym_of).is_some()
@@ -3360,6 +3474,47 @@ impl<'a> Sim<'a> {
             )),
         }
     }
+}
+
+/// Cycle 44: every (node, inlet) a message out of a `__list` (other than `list
+/// length`, which outputs a fresh float) can reach through any control path
+/// (edges in `#X connect` order, control buses).
+fn list_fed_inlets(
+    patch: &Patch,
+    out: &HashMap<(usize, usize), Vec<(usize, usize)>>,
+    send_name: &HashMap<usize, String>,
+    bus: &HashMap<String, Vec<usize>>,
+) -> HashSet<(usize, usize)> {
+    let succ = |node: usize| -> Vec<(usize, usize)> {
+        if let Some(nm) = send_name.get(&node) {
+            let mut v = Vec::new();
+            for r in bus.get(nm).cloned().unwrap_or_default() {
+                for ((s, _), d) in out.iter() {
+                    if *s == r {
+                        v.extend(d.iter().copied());
+                    }
+                }
+            }
+            return v;
+        }
+        out.iter()
+            .filter(|((s, _), _)| *s == node)
+            .flat_map(|(_, d)| d.iter().copied())
+            .collect()
+    };
+    let mut seen: HashSet<(usize, usize)> = HashSet::new();
+    let mut stack: Vec<(usize, usize)> = Vec::new();
+    for n in &patch.nodes {
+        if n.name == HV_LIST && !matches!(n.args.first(), Some(Arg::Sym(t)) if t == "length") {
+            stack.extend(succ(n.index));
+        }
+    }
+    while let Some(x) = stack.pop() {
+        if seen.insert(x) {
+            stack.extend(succ(x.0));
+        }
+    }
+    seen
 }
 
 /// Cycle 39: the `msg` / `t` nodes whose EVERY outgoing control edge leads (via
@@ -3765,6 +3920,7 @@ impl ControlPlan {
             })
             .map(|(n, _)| n.index)
             .collect();
+        let list_fed = list_fed_inlets(patch, &out, &send_name, &bus);
         let mut sim = Sim {
             patch,
             out,
@@ -3777,6 +3933,9 @@ impl ControlPlan {
             if_k: HashMap::new(),
             pack_vals: HashMap::new(),
             lists: HashMap::new(),
+            list_deep: HashMap::new(),
+            list_active: HashSet::new(),
+            list_fed,
             syn_origin,
             sends: 0,
             print_only,
