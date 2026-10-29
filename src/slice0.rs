@@ -15684,6 +15684,44 @@ mod timed_delivery_tests {
         (ts, l.to_string(), a.to_string())
     }
 
+    /// Cycle 52: a `list store` `send` prints at the first sample of the NEXT host block,
+    /// stamped with the start of the block it was sent in (hvcc's input queue): so, unlike every
+    /// other timed event, the trace depends on the host's block partition, as hvcc's does.
+    #[test]
+    fn deferred_list_store_send_delivery() {
+        let pd = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../harness/evidence/hostrecv-cycle52/probes/p52c_list_store_send_next_block.pd"
+        ))
+        .unwrap();
+        // 1024-sample blocks (hvcc's test main): the p52c golden.
+        let b1024 = vec![
+            r(0, "P", "9"),
+            r(0, "F", "7 8"),
+            r(1440, "P", "after"),
+            r(1024, "F", "5 8"),
+        ];
+        assert_eq!(run(&pd, 48000.0, 3 * 1024, &[1024]), b1024);
+        // The second send (at 1440) is delivered only by a third block.
+        assert_eq!(run(&pd, 48000.0, 2 * 1024, &[1024]), b1024[..3].to_vec());
+        // One block: the first send is never delivered.
+        assert_eq!(run(&pd, 48000.0, 1024, &[1024]), b1024[..1].to_vec());
+        // 1000-sample blocks: stamped 0 and 1000 (the start of the block holding 1440).
+        assert_eq!(
+            run(&pd, 48000.0, 3000, &[1000]),
+            vec![
+                r(0, "P", "9"),
+                r(0, "F", "7 8"),
+                r(1440, "P", "after"),
+                r(1000, "F", "5 8"),
+            ]
+        );
+        // Irregular blocks 7, 1500, ...: the first send (in block [0, 7)) is delivered at 7.
+        let v = run(&pd, 48000.0, 4000, &[7, 1500]);
+        assert_eq!(v[1], r(0, "F", "7 8"));
+        assert_eq!(v[3], r(7, "F", "5 8"), "1440 falls in the block [7, 1507)");
+    }
+
     /// Process-time delivery: each event at its OWN timestamp, only once `now`
     /// reaches it; an event past the processed horizon is NOT printed; any host
     /// partition gives the same calls; the JIT equals the Rust reference.

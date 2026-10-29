@@ -7611,11 +7611,13 @@ mod tests {
             #X connect 4 0 7 0;\n#X connect 3 0 6 0;\n#X connect 2 0 5 0;\n";
         let p = plan(pd).unwrap().unwrap();
         assert_eq!(prints(&p), vec!["A: bang", "B: bang", "C: bang"]);
-        // an `s` with no receiver is a no-op; `r` with no sender stays host input
+        // an `s` with no receiver is a no-op; cycle 52 (D102): an `r` with no sender never fires
+        // (lowered, one warning; it was refused as host input before)
         let pd = "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 s nobody;\n\
             #X obj 0 0 r foo;\n#X obj 0 0 print;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n";
-        let e = plan(pd).unwrap_err();
-        assert!(e.contains("runtime / host input"), "{}", e);
+        let p = plan(pd).unwrap().unwrap();
+        assert!(prints(&p).is_empty());
+        assert_eq!(p.warnings.len(), 1, "{:?}", p.warnings);
     }
 
     /// Deeper receivers fire first (sub-patch), and sub-patch inlets are ordered
@@ -8420,7 +8422,9 @@ mod tests {
         assert!(err("list fromsymbol", &[("1", 0)], &["L"]).contains("has no type `fromsymbol`"));
         assert!(err("list 3 4", &[("1", 0)], &["L"]).contains("has no type `3`"));
         assert!(err("list split 2", &[("1", 0)], &["L"]).contains("passes only `$1`"));
-        assert!(err("list store", &[("send foo", 0)], &["L"]).contains("the `send` message"));
+        // Cycle 52: `send foo` is lowered on the timed path (nothing receives `foo` here: no
+        // print).
+        assert_eq!(vplan("list store", &[("send foo", 0)], &["L"]), Ok(vec![]));
         assert!(
             err("list store", &[("a b", 1), ("insert 1 x", 0)], &["L"]).contains("use-after-free")
         );
@@ -12483,11 +12487,14 @@ mod gui_tests {
             let p = pp(t);
             assert_eq!(desugar_gui(&p), p, "{}", t);
         };
-        // receive name with no in-patch sender (host input)
+        // receive name with no in-patch sender (host input) whose output reaches a signal object,
+        // or with no outgoing connection (cycle 52: with a control-only outgoing edge it is kept)
         same(&format!(
-            "#X obj 0 0 {} empty rx {};\n#X obj 0 0 print p;\n#X connect 0 0 1 0;\n",
+            "#X obj 0 0 {} empty rx {};\n#X obj 0 0 osc~;\n#X obj 0 0 dac~;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
             HSL, TAIL
         ));
+        same(&format!("#X obj 0 0 {} empty rx {};\n", HSL, TAIL));
         // a numeric / `$` name
         same(&format!(
             "#X obj 0 0 {} 5 empty {};\n#X obj 0 0 loadbang;\n#X connect 1 0 0 0;\n",
@@ -12560,5 +12567,178 @@ mod gui_tests {
         );
         let names: Vec<&str> = d.nodes[5..].iter().map(|n| n.name.as_str()).collect();
         assert_eq!(names, ["send", "send", "receive"]);
+    }
+}
+
+/// Cycle 52 (w1-hostrecv): D102 host-less receives, `list store` `send`, the `symbol` hash name.
+#[cfg(test)]
+mod hostrecv_tests {
+    use super::*;
+    use crate::pdtree::parse_patch_file;
+
+    fn pp(text: &str) -> Patch {
+        parse_patch_file("t.pd", &format!("#N canvas 0 0 100 100 10;\n{}", text)).expect("parses")
+    }
+    fn build(text: &str) -> Result<Option<ControlPlan>, String> {
+        ControlPlan::build(&desugar_gui(&pp(text)))
+    }
+
+    /// D102: a receive with no in-patch sender is lowered (it never fires) with ONE warning per
+    /// name, naming the first receive; a bus with a sender gets none.
+    #[test]
+    fn hostless_receive_lowered_with_one_warning_per_name() {
+        let p = build(
+            "#X obj 0 0 loadbang;\n#X msg 0 0 1;\n#X obj 0 0 s bus;\n#X obj 0 0 r bus;\n\
+             #X obj 0 0 print A;\n#X obj 0 0 r nobody;\n#X obj 0 0 print B;\n#X obj 0 0 r nobody;\n\
+             #X obj 0 0 print C;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n\
+             #X connect 5 0 6 0;\n#X connect 7 0 8 0;\n",
+        )
+        .expect("lowers")
+        .expect("has control");
+        assert_eq!(p.warnings.len(), 1, "{:?}", p.warnings);
+        let w = &p.warnings[0];
+        assert!(w.starts_with("pdlang: warning: control: `r` (node 5): receive `nobody`"), "{}", w);
+        assert!(w.contains("host message input is not implemented (B60)"), "{}", w);
+        // The trace: only the bus fires.
+        let prints: Vec<String> = p
+            .all_ops()
+            .filter_map(|o| match o {
+                CtlOp::Print { label, .. } => Some(label.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(prints, ["A"]);
+    }
+
+    /// A host-less receive whose output can reach a signal object keeps its refusal; so do
+    /// `@hv_param` / `@hv_event` receives (positioned).
+    #[test]
+    fn hostless_receive_to_signal_and_extern_receives_stay_refused() {
+        let e = build(
+            "#X obj 0 0 loadbang;\n#X msg 0 0 1;\n#X obj 0 0 print p;\n#X obj 0 0 r f;\n\
+             #X obj 0 0 osc~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+             #X connect 3 0 4 0;\n#X connect 4 0 5 0;\n",
+        )
+        .unwrap_err();
+        assert!(e.contains("`r` (node 3): runtime / host input"), "{}", e);
+        for ext in ["@hv_param", "@hv_event"] {
+            let e = build(&format!(
+                "#X obj 0 0 loadbang;\n#X msg 0 0 1;\n#X obj 0 0 print p;\n#X obj 0 0 r g {};\n\
+                 #X obj 0 0 print q;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n",
+                ext
+            ))
+            .unwrap_err();
+            assert!(e.contains("`r` (node 3)") && e.contains("@hv_param"), "{}", e);
+        }
+    }
+
+    /// A patch refused later (after a host-less receive was accepted) still names the receive's
+    /// pre-cycle-52 refusal (B26: no corpus-errors text moves).
+    #[test]
+    fn later_refusal_reports_the_receive_as_before() {
+        let e = build(
+            "#X obj 0 0 loadbang;\n#X obj 0 0 r nobody;\n#X obj 0 0 print p;\n\
+             #X obj 0 0 realtime;\n#X connect 1 0 2 0;\n#X connect 0 0 3 0;\n#X connect 3 0 2 0;\n",
+        )
+        .unwrap_err();
+        assert!(e.contains("`r` (node 1): runtime / host input"), "{}", e);
+    }
+
+    /// `list store` `send`: a deferred event per print behind each receiver (timed path), the
+    /// receivers fed by it get no warning, a host-less one does.
+    #[test]
+    fn list_store_send_is_deferred_and_proves_its_receivers() {
+        let p = build(
+            "#X obj 0 0 loadbang;\n#X obj 0 0 t b b;\n#X msg 0 0 7 8;\n#X msg 0 0 send foo;\n\
+             #X obj 0 0 list store;\n#X obj 0 0 print L;\n#X obj 0 0 r foo;\n#X obj 0 0 print F;\n\
+             #X obj 0 0 r bar;\n#X obj 0 0 print B;\n#X connect 0 0 1 0;\n#X connect 1 0 3 0;\n\
+             #X connect 1 1 2 0;\n#X connect 2 0 4 1;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n\
+             #X connect 6 0 7 0;\n#X connect 8 0 9 0;\n",
+        )
+        .expect("lowers")
+        .expect("has control");
+        let t = p.timed.as_ref().expect("timed path");
+        assert!(t.leaves.iter().all(|l| l.is_empty()));
+        assert_eq!(t.deferred.len(), t.leaves.len());
+        let d = &t.deferred[0];
+        assert_eq!(d.len(), 1);
+        assert!(d[0].ts.is_empty(), "sent at the loadbang instant (ts 0)");
+        assert_eq!(
+            t.templates[d[0].tpl],
+            ("F".to_string(), vec![TAtom::C(MAtom::F(7.0)), TAtom::C(MAtom::F(8.0))])
+        );
+        assert_eq!(p.warnings.len(), 1, "{:?}", p.warnings);
+        assert!(p.warnings[0].contains("receive `bar`"), "{:?}", p.warnings);
+    }
+
+    /// The `send` refusals: a non-symbol name; a receiver that feeds anything but `print`.
+    #[test]
+    fn list_store_send_refusals() {
+        let head = "#X obj 0 0 loadbang;\n#X obj 0 0 t b b;\n#X msg 0 0 3;\n";
+        let tail = "#X obj 0 0 list store;\n#X obj 0 0 print L;\n#X connect 0 0 1 0;\n\
+                    #X connect 1 0 3 0;\n#X connect 1 1 2 0;\n#X connect 2 0 4 1;\n\
+                    #X connect 3 0 4 0;\n#X connect 4 0 5 0;\n";
+        let e = build(&format!("{}#X msg 0 0 send 5;\n{}", head, tail)).unwrap_err();
+        assert!(e.contains(LS_SEND_NAME_REFUSAL), "{}", e);
+        let e = build(&format!(
+            "{}#X msg 0 0 send foo;\n{}#X obj 0 0 r foo;\n#X obj 0 0 + 1;\n#X obj 0 0 print F;\n\
+             #X connect 6 0 7 0;\n#X connect 7 0 8 0;\n",
+            head, tail
+        ))
+        .unwrap_err();
+        assert!(e.contains("`r` (node 6)") && e.contains(LS_SEND_RECV_REFUSAL), "{}", e);
+        // A `send` with no name element does nothing (HvControlList.c:449-452).
+        let p = build(&format!("{}#X msg 0 0 send;\n{}", head, tail)).expect("lowers");
+        assert!(p.is_some());
+    }
+
+    /// `symbol <word>` -> `send $1` -> `list store`: the hash names the receiver; the same hash
+    /// stored by `append` is refused with the cycle-49 text; `symbol <word>` -> print is refused
+    /// at expansion as before (r49_02).
+    #[test]
+    fn symbol_hash_only_as_a_send_name() {
+        let body = |cmd: &str| {
+            format!(
+                "#X obj 0 0 loadbang;\n#X obj 0 0 t b b;\n#X msg 0 0 1 2;\n#X obj 0 0 symbol foo;\n\
+                 #X msg 0 0 {} \\$1;\n#X obj 0 0 list store;\n#X obj 0 0 print L;\n#X obj 0 0 r foo;\n\
+                 #X obj 0 0 print F;\n#X connect 0 0 1 0;\n#X connect 1 0 3 0;\n#X connect 1 1 2 0;\n\
+                 #X connect 2 0 5 1;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n\
+                 #X connect 7 0 8 0;\n",
+                cmd
+            )
+        };
+        let p = build(&body("send")).expect("lowers").expect("has control");
+        let t = p.timed.as_ref().expect("timed");
+        assert_eq!(t.deferred[0].len(), 1);
+        assert!(p.warnings.is_empty(), "{:?}", p.warnings);
+        let e = build(&body("append")).unwrap_err();
+        assert!(e.contains("`symbol` (node 3)") && e.contains(SYMBOL_HASH_ARG_REFUSAL), "{}", e);
+        let e = build("#X obj 0 0 loadbang;\n#X obj 0 0 symbol foo;\n#X obj 0 0 print;\n\
+                       #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n")
+        .unwrap_err();
+        assert!(e.contains("`symbol` (node 1)") && e.contains(SYMBOL_HASH_ARG_REFUSAL), "{}", e);
+    }
+
+    /// desugar_gui keeps a GUI whose receive name has no sender only if it has an outgoing edge
+    /// and cannot reach a signal object; the warning names the GUI box.
+    #[test]
+    fn gui_hostless_receive() {
+        let tail = "empty -2 -8 0 10 #fcfcfc #000000 #000000 0 1";
+        let p = build(&format!(
+            "#X obj 0 0 loadbang;\n#X msg 0 0 1;\n#X obj 0 0 print p;\n\
+             #X obj 0 0 hsl 128 15 0 127 0 0 empty knob {};\n#X obj 0 0 print g;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n",
+            tail
+        ))
+        .expect("lowers")
+        .expect("has control");
+        assert_eq!(p.warnings.len(), 1);
+        assert!(p.warnings[0].contains("`hsl` (node 3): receive `knob`"), "{:?}", p.warnings);
+        // Unconnected: left as it was (refused, s48_r05's shape).
+        let d = desugar_gui(&pp(&format!(
+            "#X obj 0 0 hsl 128 15 0 127 0 0 empty knob {};\n",
+            tail
+        )));
+        assert_eq!(d.node(0).unwrap().name, "hsl");
     }
 }
