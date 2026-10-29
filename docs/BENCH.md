@@ -12,7 +12,8 @@
 cycles/sample**, each as **median + min + spread** over N timed reps:
 
 - **pdlang** — one call to `pdlang_render(buf, sr, bs, nblk)`, the real LLVM-IR
-  hot loop emitted by `pdlang render-emit` (`harness/pdlang_render.o`). This is
+  hot loop emitted by `pdlang render-emit-mul test-osc.pd` (`harness/pdlang_render.o`; the
+  patch-less `render-emit` was deleted in cycle 43, same bytes). This is
   the SAME object `ci/run.sh`'s native parity candidate links.
 - **hvcc** — `hv_heavy_new(sr)` once, then `hv_processInline(ctx, NULL, out, bs)`
   called `numBlocks` times: exactly what `harness/render_driver.c` does for the

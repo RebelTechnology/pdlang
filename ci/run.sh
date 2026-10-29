@@ -3,7 +3,8 @@
 # (Plan D10 / Task B2; containerised cycle 29, BACKLOG B6 / D55).
 #
 #   ci/run.sh quick   # tool versions + cargo fmt --check + clippy -D warnings + cargo test
-#   ci/run.sh full    # quick, THEN emit + committed-ref cmps (native/wasm/arm) + ARM
+#   ci/run.sh full    # quick, THEN emit test-osc.pd (render-emit-mul{,-wasm,-arm}) + CLI hygiene
+#                     # (usage/exit 2/no file; --version) + committed-ref cmps (native/wasm/arm) + ARM
 #                     # hard-float link + per-target SNR-cluster parity: native vs
 #                     # native-hvcc (gcc), wasm vs the emcc oracle (hvcc C built
 #                     # with emcc 6.0.13, Plan D54; native-hvcc number beside it),
@@ -125,7 +126,12 @@ quick () {
   echo "quick tier: PASS"
 }
 
-# Build pdlang once; emit + link the per-target candidate renderers.
+# Build pdlang once; emit + link the per-target candidate renderers. Every
+# emit compiles the upstream test-osc.pd FILE ($PATCH) through the graph walk
+# (render-emit-mul{,-wasm,-arm}); the refs it is compared against are
+# harness/evidence/pdlang_render* (re-baselined cycle 43 from the deleted
+# patch-less render-emit commands: module name only, see
+# harness/evidence/mainclean-cycle43/).
 build_candidates () {
   cd "$SRC" || fail "no Project dir"
   say "cargo build"
@@ -133,23 +139,23 @@ build_candidates () {
   BIN="$CARGO_TARGET_DIR/debug/pdlang"
   [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
 
-  say "emit + link NATIVE candidate"
-  "$BIN" render-emit "$BUILD/pdlang_render.o" "$BUILD/pdlang_render.ll" >/dev/null \
+  say "emit + link NATIVE candidate (render-emit-mul test-osc.pd)"
+  "$BIN" render-emit-mul "$PATCH" "$BUILD/pdlang_render.o" "$BUILD/pdlang_render.ll" >/dev/null \
     || fail "native emit failed"
   gcc -O2 -o "$BUILD/pdlang_native" "$HARNESS/pdlang_render_shim.c" "$BUILD/pdlang_render.o" -lm \
     || fail "native link failed"
   NATIVE_CAND="$BUILD/pdlang_native"
 
-  say "emit + link WASM candidate"
-  "$BIN" render-emit-wasm "$BUILD/pdlang_render_wasm.o" "$BUILD/pdlang_render_wasm.ll" >/dev/null \
+  say "emit + link WASM candidate (render-emit-mul-wasm test-osc.pd)"
+  "$BIN" render-emit-mul-wasm "$PATCH" "$BUILD/pdlang_render_wasm.o" "$BUILD/pdlang_render_wasm.ll" >/dev/null \
     || fail "wasm emit failed"
   "$WASI_CLANG" --target="$WASI_TARGET" --sysroot="$WASI_SYSROOT" -O2 \
     -o "$BUILD/pdlang_render.wasm" "$HARNESS/pdlang_render_shim_wasm.c" "$BUILD/pdlang_render_wasm.o" \
     || fail "wasm link failed"
   export PDLANG_WASM="$BUILD/pdlang_render.wasm"   # R8: CI sets it, not the caller
 
-  say "emit + hard-float link ARM (thumbv7em, no run: D16)"
-  "$BIN" render-emit-arm "$BUILD/pdlang_render_arm.o" "$BUILD/pdlang_render_arm.ll" >/dev/null \
+  say "emit + hard-float link ARM (render-emit-mul-arm test-osc.pd; thumbv7em, no run: D16)"
+  "$BIN" render-emit-mul-arm "$PATCH" "$BUILD/pdlang_render_arm.o" "$BUILD/pdlang_render_arm.ll" >/dev/null \
     || fail "arm emit failed"
   "$ARM_GCC" "${ARM_FLAGS[@]}" -o "$BUILD/pdlang_render_arm.elf" \
     "$HARNESS/pdlang_render_shim.c" "$BUILD/pdlang_render_arm.o" -lm \
@@ -160,7 +166,31 @@ build_candidates () {
   echo "arm: link OK, .f64 count = $f64"
 }
 
-# Committed refs (re-baselined cycle 29 on LLVM 23.1.4). The .ll refs + the wasm
+# CLI hygiene (cycle 43, B35): run the real binary from an empty directory; no
+# args / --help / -h / an unknown command / a deleted patch-less command must
+# print the usage to stderr, exit 2 and write NO file; --version exits 0.
+cli_hygiene () {
+  say "CLI hygiene: usage + exit 2 + no file written; --version exit 0"
+  local d rc err a
+  d=$(mktemp -d "$KIROCREW_SCRATCH/pdlang_cli.XXXXXX") || fail "mktemp failed"
+  for a in "" "--help" "-h" "-o" "out.o" "frobnicate x.pd y.o" "render-emit a.o a.ll" \
+           "render-emit-wasm a.o" "render-emit-arm a.o" "render-emit-patch x.pd a.o"; do
+    # shellcheck disable=SC2086
+    err=$(cd "$d" && "$BIN" $a 2>&1 >/dev/null); rc=$?
+    [ $rc -eq 2 ] || fail "CLI: 'pdlang $a' exit $rc (want 2)"
+    printf '%s' "$err" | grep -q '^usage: pdlang' || fail "CLI: 'pdlang $a' printed no usage on stderr"
+    [ -z "$(ls -A "$d")" ] || fail "CLI: 'pdlang $a' wrote a file: $(ls -A "$d")"
+    echo "pdlang ${a:-<no args>}: exit 2, usage on stderr, no file"
+  done
+  a=$(cd "$d" && "$BIN" --version) || fail "CLI: --version exit $?"
+  echo "pdlang --version: exit 0 ($a)"
+  [ -z "$(ls -A "$d")" ] || fail "CLI: --version wrote a file"
+  rmdir "$d"
+  echo "CLI hygiene: PASS"
+}
+
+# Committed refs (re-baselined cycle 29 on LLVM 23.1.4; cycle 43 onto the file
+# path, module name only). The .ll refs + the wasm
 # and arm .o refs are deterministic -> hard cmp. The native .o is emitted for the
 # HOST cpu (get_host_cpu_name/features), so its bytes depend on the machine: it
 # is compared and REPORTED, not gated (BACKLOG B4).
@@ -235,6 +265,7 @@ sweep_quick () {
 full () {
   quick
   build_candidates
+  cli_hygiene
   ref_cmps
   parity "native" "$NATIVE_CAND"
   parity_wasm
