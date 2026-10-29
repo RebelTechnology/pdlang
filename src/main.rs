@@ -145,6 +145,15 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
     println!("== parsed {} ==", pd);
     print!("{}", pdparse::dump(&patch));
 
+    // A box hvcc would resolve to a user abstraction is refused, not lowered (pdtree::user_abstractions).
+    let abs = pdtree::user_abstractions(&pdtree::PdFile::parse(&pd, &text));
+    if !abs.is_empty() {
+        for d in &abs {
+            eprintln!("{}", d.render(&pd));
+        }
+        return 15;
+    }
+
     init_all_targets();
     let ctx = Context::create();
     let build = if ctx_abi {

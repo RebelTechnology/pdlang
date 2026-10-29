@@ -571,6 +571,69 @@ pub fn parse_patch_file(path: &str, text: &str) -> Result<Patch, ParseError> {
     PdFile::parse(path, text).to_patch(PRODUCTION)
 }
 
+/// Every `#X obj` box (any canvas) whose class resolves to a USER abstraction under hvcc's search
+/// order step 1 (DESIGN-parser §2.3, `[H4] [H9]`): `CLASS.pd` in the patch's own directory, then in
+/// each root-canvas `#X declare -path DIR` (relative to that directory), last declared first. hvcc
+/// would load that file (it shadows every built-in); pdlang does not load abstractions yet (B-OP3
+/// S6), so the binary must REFUSE such a patch instead of lowering the box as a built-in or dropping
+/// it. Cycle 47: S4's D1 fix made `test-loadbang` (a `declare -path abs` + an unconnected
+/// `abs_loadbang`) lowerable, and it then printed only `main: bang` (golden: `abs: bang` first) —
+/// this guard restores the refusal. A `$`-class is skipped (S6 resolves it). Positioned errors,
+/// clang form via [`Diag::render`].
+pub fn user_abstractions(f: &PdFile) -> Vec<Diag> {
+    let dir = std::path::Path::new(&f.path)
+        .parent()
+        .map(|d| d.to_path_buf())
+        .unwrap_or_default();
+    let mut dirs: Vec<(std::path::PathBuf, Option<String>)> = Vec::new();
+    if let Some(root) = f.canvases.first() {
+        for &ri in &root.declares {
+            let r = &f.records[ri];
+            if r.text(2) == Some("-path") {
+                if let Some(d) = r.text(3) {
+                    dirs.push((dir.join(d), Some(d.to_string())));
+                }
+            }
+        }
+    }
+    dirs.reverse(); // hvcc: `reversed(self.search_paths)` after the local dir
+    dirs.insert(0, (dir.clone(), None));
+    let mut out = Vec::new();
+    for c in &f.canvases {
+        for it in &c.items {
+            let class = match &it.kind {
+                ItemKind::Obj { class: Some(t), .. } => &t.text,
+                _ => continue,
+            };
+            if class.is_empty() || class.contains('$') {
+                continue;
+            }
+            let hit = dirs
+                .iter()
+                .find(|(d, _)| d.join(format!("{}.pd", class)).is_file());
+            if let Some((d, via)) = hit {
+                let file = d.join(format!("{}.pd", class));
+                out.push(diag(
+                    Severity::Error,
+                    it.pos,
+                    "user-abstraction",
+                    format!(
+                        "object class `{}` resolves to the user abstraction `{}`{} (hvcc loads it, \
+                         shadowing any built-in); pdlang does not support abstractions yet",
+                        class,
+                        file.display(),
+                        match via {
+                            Some(p) => format!(" (found via `#X declare -path {}`)", p),
+                            None => " (the patch's own directory)".to_string(),
+                        }
+                    ),
+                ));
+            }
+        }
+    }
+    out
+}
+
 /// The `Compat::Pdparse` lowering: the tree's records and canvas structure, pdparse's legacy
 /// record view, ordinal rule and flattening (moved from `pdparse.rs` unchanged).
 mod legacy {
@@ -1313,6 +1376,47 @@ mod tests {
                 ("loadbang".to_string(), "print".to_string()),
                 ("msg".to_string(), "print".to_string())
             ]
+        );
+    }
+
+    /// The user-abstraction guard: a class with `CLASS.pd` in the patch dir or a root
+    /// `declare -path` dir is reported (positioned); a `$`-class and a class with no file are not.
+    #[test]
+    fn user_abstraction_guard() {
+        let base = std::env::var_os("KIROCREW_SCRATCH")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        let dir = base.join(format!("pdtree_abs_{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("abs")).unwrap();
+        std::fs::write(dir.join("abs/inner.pd"), "#N canvas 0 0 1 1 10;\n").unwrap();
+        std::fs::write(dir.join("local.pd"), "#N canvas 0 0 1 1 10;\n").unwrap();
+        let path = dir.join("p.pd");
+        let path = path.to_str().unwrap();
+        let pd = "#N canvas 0 0 1 1 10;\n#X declare -path abs;\n#X obj 0 0 loadbang;\n\
+                  #X obj 0 0 inner;\n#X obj 0 0 local 3;\n#X obj 0 0 \\$1;\n#X obj 0 0 print;\n";
+        let d = user_abstractions(&PdFile::parse(path, pd));
+        let none = user_abstractions(&PdFile::parse(
+            path,
+            "#N canvas 0 0 1 1 10;\n#X obj 0 0 inner;\n",
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let r: Vec<String> = d.iter().map(|x| x.render("p.pd")).collect();
+        assert_eq!(r.len(), 2, "{:?}", r);
+        assert!(r[0]
+            .starts_with("p.pd:4:1: error: object class `inner` resolves to the user abstraction"));
+        assert!(
+            r[0].contains("found via `#X declare -path abs`"),
+            "{}",
+            r[0]
+        );
+        assert!(
+            r[1].starts_with("p.pd:5:1: error: object class `local`"),
+            "{}",
+            r[1]
+        );
+        assert!(
+            none.is_empty(),
+            "no declare: abs/inner.pd is not on the search path"
         );
     }
 
