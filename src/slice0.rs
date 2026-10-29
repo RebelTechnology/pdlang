@@ -3644,14 +3644,20 @@ fn eval_node<'ctx>(
                     .unwrap()
                     .into_float_value()
             } else {
-                let li = builder.build_float_to_signed_int(l, i32t, "cbit_l").unwrap();
-                let ri = builder.build_float_to_signed_int(r, i32t, "cbit_r").unwrap();
+                let li = builder
+                    .build_float_to_signed_int(l, i32t, "cbit_l")
+                    .unwrap();
+                let ri = builder
+                    .build_float_to_signed_int(r, i32t, "cbit_r")
+                    .unwrap();
                 let v = match op {
                     CmpOp::BitAnd => builder.build_and(li, ri, "cbit_and").unwrap(),
                     CmpOp::BitOr => builder.build_or(li, ri, "cbit_or").unwrap(),
                     _ => builder.build_xor(li, ri, "cbit_xor").unwrap(),
                 };
-                builder.build_signed_int_to_float(v, f32t, "cbit_f").unwrap()
+                builder
+                    .build_signed_int_to_float(v, f32t, "cbit_f")
+                    .unwrap()
             }
         }
         Signal::BitNot(_, input) => {
@@ -3659,9 +3665,13 @@ fn eval_node<'ctx>(
             let x = eval_node(
                 input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
             );
-            let xi = builder.build_float_to_signed_int(x, i32t, "cbnot_i").unwrap();
+            let xi = builder
+                .build_float_to_signed_int(x, i32t, "cbnot_i")
+                .unwrap();
             let v = builder.build_not(xi, "cbnot").unwrap();
-            builder.build_signed_int_to_float(v, f32t, "cbnot_f").unwrap()
+            builder
+                .build_signed_int_to_float(v, f32t, "cbnot_f")
+                .unwrap()
         }
         Signal::Min(_, left, right) => {
             // `min~`: a call to the `llvm.minnum.f32` intrinsic — the LLVM
@@ -7979,7 +7989,11 @@ fn emit_ctx_process<'ctx>(
             sc: t.sc.as_ref().map(|sc| SigCtlRt {
                 acts: sc.acts.clone(),
                 sig_cells: sc.sig_cells.iter().map(|(n, p)| (*n, remap(*p))).collect(),
-                snap: sc.snap.iter().map(|(a, v)| (remap(*a), remap(*v))).collect(),
+                snap: sc
+                    .snap
+                    .iter()
+                    .map(|(a, v)| (remap(*a), remap(*v)))
+                    .collect(),
                 thr: sc.thr.as_ref().map(|th| ThrRt {
                     state: remap(th.state),
                     cnt: remap(th.cnt),
@@ -16395,6 +16409,29 @@ mod timed_delivery_tests {
                 r(110250, "rest", "bang"),
             ]
         );
+    }
+
+    /// Cycle 56 (w1-cyclone): three `snapshot~`s banged in ONE instant read the cyclone ops'
+    /// HV_SIMD_NONE values (`bitand~` -7.3 & 11 = 9, `lessthan~` 2.5 < 2.3 = 0, `bitnot~` ~(-7) =
+    /// 6) and print one sample later in hvcc's signal-function order (A, B, C: the order of their
+    /// leaf prints); block-partition and sample-rate independent.
+    #[test]
+    fn cyclone_ops_three_snapshots_one_instant() {
+        let pd = "#N canvas 0 0 400 400 12;\n#X obj 0 0 loadbang;\n#X obj 0 0 t b b;\n\
+                  #X obj 0 0 sig~ -7.3;\n#X obj 0 0 sig~ 11;\n#X obj 0 0 cyclone/bitand~;\n\
+                  #X obj 0 0 snapshot~;\n#X obj 0 0 print A;\n#X obj 0 0 sig~ 2.5;\n\
+                  #X obj 0 0 sig~ 2.3;\n#X obj 0 0 cyclone/lessthan~;\n#X obj 0 0 snapshot~;\n\
+                  #X obj 0 0 print B;\n#X obj 0 0 cyclone/bitnot~;\n#X obj 0 0 snapshot~;\n\
+                  #X obj 0 0 print C;\n#X connect 0 0 1 0;\n#X connect 1 0 5 0;\n\
+                  #X connect 1 1 10 0;\n#X connect 1 1 13 0;\n#X connect 2 0 4 0;\n\
+                  #X connect 3 0 4 1;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n\
+                  #X connect 7 0 9 0;\n#X connect 8 0 9 1;\n#X connect 9 0 10 0;\n\
+                  #X connect 10 0 11 0;\n#X connect 2 0 12 0;\n#X connect 12 0 13 0;\n\
+                  #X connect 13 0 14 0;\n";
+        let want = vec![r(1, "A", "9"), r(1, "B", "0"), r(1, "C", "6")];
+        assert_eq!(run(pd, 48000.0, 1024, &[1024]), want);
+        assert_eq!(run(pd, 48000.0, 1024, &[1, 7, 64]), want);
+        assert_eq!(run(pd, 44100.0, 1024, &[1024]), want);
     }
 
     /// Cycle 53: snapshot~ of phasor~ 375 (out = (n mod 128) / 128 exactly): one read for two

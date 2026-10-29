@@ -2263,7 +2263,12 @@ pub fn drop_cyclone_bitwise_messages(patch: &Patch) -> Patch {
         if !pure(&n) || p.edges.iter().any(|e| e.src_node == i) {
             continue;
         }
-        lost.extend(p.edges.iter().filter(|e| e.dst_node == i).map(|e| e.src_node));
+        lost.extend(
+            p.edges
+                .iter()
+                .filter(|e| e.dst_node == i)
+                .map(|e| e.src_node),
+        );
         p.edges.retain(|e| e.dst_node != i);
         p.nodes.retain(|x| x.index != i);
     }
@@ -5472,12 +5477,6 @@ impl ControlPlan {
         match Self::build_mode(patch, false) {
             Ok(p) => Ok(p),
             Err(e) => {
-                if std::env::var_os("PDLANG_DEBUG_TIMED").is_some() {
-                    eprintln!("DEBUG static: {e}; eligible={}", timed_eligible(patch));
-                    if timed_eligible(patch) {
-                        eprintln!("DEBUG timed: {:?}", Self::build_mode(patch, true).err());
-                    }
-                }
                 if !timed_eligible(patch) {
                     return Err(e);
                 }
@@ -6076,10 +6075,7 @@ impl ControlPlan {
                     })
                 }
             };
-            Some(SigCtl {
-                snaps,
-                thr,
-            })
+            Some(SigCtl { snaps, thr })
         } else {
             None
         };
@@ -7518,7 +7514,7 @@ fn explore(
             if ev.len() > MAX_TIMED_EVENTS {
                 return Err(format!("control: {}", TIMED_BOUND_REFUSAL));
             }
-            acc.leaves.push(ev); if std::env::var_os("PDLANG_DEBUG_TIMED").is_some() && acc.leaves.len() % 64 == 0 { eprintln!("DEBUG leaves {}", acc.leaves.len()); }
+            acc.leaves.push(ev);
             return Ok(TTree::Leaf(acc.leaves.len() - 1));
         }
         let mut best = live[0];
@@ -14485,12 +14481,12 @@ mod sigctl_tests {
         )
         .unwrap()
         .unwrap();
-        assert_eq!(p.sigctl.as_ref().unwrap().snap, Some(3));
+        assert_eq!(p.sigctl.as_ref().unwrap().snaps, vec![3]);
         let tp = p.timed.as_ref().unwrap();
         let leaf = &tp.leaves[tp.leaf_at(48000.0)];
         let arms = leaf
             .iter()
-            .filter(|e| tp.act(e.tpl) == TAct::SnapArm)
+            .filter(|e| tp.act(e.tpl) == TAct::SnapArm(0))
             .count();
         assert_eq!(arms, 1);
         let prints: Vec<&TEvent> = leaf
@@ -14501,7 +14497,7 @@ mod sigctl_tests {
         assert_eq!(prints[0].ts, vec![TS_ONE_SAMPLE]);
         assert_eq!(
             tp.templates[prints[0].tpl],
-            ("P".to_string(), vec![TAtom::Snap])
+            ("P".to_string(), vec![TAtom::Snap(0)])
         );
     }
 
@@ -14579,6 +14575,115 @@ mod sigctl_tests {
         )
         .unwrap_err();
         assert!(!SIGCTL_NEW.iter().any(|t| e.contains(t)), "{}", e);
+    }
+
+    /// Cycle 56: several root `snapshot~`s are ordered as hvcc's signal functions: leaves (no
+    /// outgoing edge) in node order, each walked parents-first. Print `B` (node 2) comes before
+    /// print `A` (node 5), so snapshot~ 6 (feeding B) is first although it is later in the file.
+    #[test]
+    fn snapshot_signal_order_follows_leaves() {
+        let p = build(
+            "#X obj 0 0 loadbang;\n#X obj 0 0 phasor~ 375;\n#X obj 0 0 print B;\n\
+             #X obj 0 0 snapshot~;\n#X obj 0 0 sig~ 0.5;\n#X obj 0 0 print A;\n\
+             #X obj 0 0 snapshot~;\n#X connect 0 0 3 0;\n#X connect 0 0 6 0;\n\
+             #X connect 1 0 3 0;\n#X connect 4 0 6 0;\n#X connect 3 0 5 0;\n#X connect 6 0 2 0;\n",
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(p.sigctl.as_ref().unwrap().snaps, vec![6, 3]);
+        let tp = p.timed.as_ref().unwrap();
+        assert_eq!(tp.sr_floor, None);
+        let leaf = &tp.leaves[tp.leaf_at(48000.0)];
+        let prints: Vec<&(String, Vec<TAtom>)> = leaf
+            .iter()
+            .filter(|e| tp.act(e.tpl) == TAct::Print)
+            .map(|e| &tp.templates[e.tpl])
+            .collect();
+        assert_eq!(
+            prints,
+            vec![
+                &("B".to_string(), vec![TAtom::Snap(0)]),
+                &("A".to_string(), vec![TAtom::Snap(1)])
+            ]
+        );
+    }
+
+    /// Cycle 56: a `snapshot~` inside a sub-canvas next to another keeps the cycle-53 refusal.
+    #[test]
+    fn nested_second_snapshot_refused() {
+        let e = build(
+            "#X obj 0 0 loadbang;\n#X obj 0 0 phasor~ 375;\n\
+             #X obj 0 0 snapshot~;\n#X obj 0 0 print A;\n#N canvas 0 0 300 300 sub 0;\n\
+             #X obj 0 0 inlet;\n#X obj 0 0 sig~ 1;\n#X obj 0 0 snapshot~;\n#X obj 0 0 print B;\n\
+             #X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+             #X restore 0 0 pd sub;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n\
+             #X connect 2 0 3 0;\n#X connect 0 0 4 0;\n",
+        )
+        .unwrap_err();
+        assert!(e.contains(SIGCTL_MANY_REFUSAL), "{}", e);
+    }
+
+    /// Cycle 56 (B62): five loadbang-fired `del`s in an order whose ties at a very low sample rate
+    /// fork the tree past MAX_TIMED_LEAVES lower under the sample-rate floor; four keep the
+    /// unrestricted tree (`sr_floor` None, no plan that lowered before changes).
+    #[test]
+    fn b62_floor_only_when_unrestricted_tree_is_too_large() {
+        let dels = |n: usize| -> String {
+            let ms = [1.0, 2.0, 2.5, 2.75, 4.0];
+            let mut s = format!(
+                "#X obj 0 0 loadbang;\n#X obj 0 0 t{};\n#X obj 0 0 print X;\n",
+                " b".repeat(n)
+            );
+            for m in ms.iter().take(n) {
+                s += &format!("#X obj 0 0 del {};\n", m);
+            }
+            s += "#X connect 0 0 1 0;\n";
+            for k in 0..n {
+                s += &format!(
+                    "#X connect 1 {} {} 0;\n#X connect {} 0 2 0;\n",
+                    k,
+                    3 + k,
+                    3 + k
+                );
+            }
+            s
+        };
+        let p4 = build(&dels(4)).unwrap().unwrap();
+        assert_eq!(p4.timed.as_ref().unwrap().sr_floor, None);
+        let p5 = build(&dels(5)).unwrap().unwrap();
+        let tp = p5.timed.as_ref().unwrap();
+        assert_eq!(tp.sr_floor, Some(TIMED_SR_FLOOR_HZ));
+        assert!(tp.leaves.len() <= MAX_TIMED_LEAVES);
+        // at 48 kHz: del 1, 2, 2.5, 2.75, 4 in time order
+        assert_eq!(tp.trace_at(48000.0, 48000).len(), 5);
+        assert_eq!(
+            R_FLOOR.with(|f| f.get()),
+            0.0,
+            "the floor is reset after the retry"
+        );
+    }
+
+    /// Cycle 56: a message into a cyclone bitwise abstraction is dropped (hvcc sends it nowhere),
+    /// with the message box / unnamed radio chain that only fed it; any other patch is unchanged.
+    #[test]
+    fn cyclone_bitwise_messages_dropped() {
+        let p = crate::pdparse::parse_patch(
+            "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X msg 0 0 1;\n\
+             #X obj 0 0 vradio 15 1 0 4 empty empty empty 0 -8 0 10 #dcdcdc #000000 #000000 0;\n\
+             #X msg 0 0 mode \\$1;\n#X obj 0 0 sig~ 3;\n#X obj 0 0 cyclone/bitand~;\n\
+             #X obj 0 0 print P;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+             #X connect 3 0 5 0;\n#X connect 4 0 5 0;\n#X connect 0 0 6 0;\n",
+        )
+        .unwrap();
+        let q = drop_cyclone_bitwise_messages(&p);
+        let idx: Vec<usize> = q.nodes.iter().map(|n| n.index).collect();
+        assert_eq!(idx, vec![0, 4, 5, 6]);
+        assert_eq!(q.edges.len(), 2); // sig~ -> bitand~, loadbang -> print
+        let plain = crate::pdparse::parse_patch(
+            "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X msg 0 0 1;\n#X connect 0 0 1 0;\n",
+        )
+        .unwrap();
+        assert_eq!(drop_cyclone_bitwise_messages(&plain), plain);
     }
 }
 
