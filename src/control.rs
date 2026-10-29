@@ -2079,6 +2079,7 @@ pub fn print_label(n: &Node) -> Result<String, String> {
     match n.body.first() {
         None => Ok("print".to_string()),
         Some(t) if plain_symbol(t) => Ok(t.clone()),
+        Some(t) if c_literal_label(t).is_some() => Ok(c_literal_label(t).expect("checked")),
         Some(t) => Err(cerr(
             n,
             &format!(
@@ -2087,6 +2088,36 @@ pub fn print_label(n: &Node) -> Result<String, String> {
             ),
         )),
     }
+}
+
+/// Cycle 48 (B51): hvcc writes the label token into a C string literal
+/// (`ControlPrint.get_C_onMessage`: `cPrint_onMessage(_c, m, "<label>")`) after its
+/// `split_line` turned each `\ ` into a space, so what it PRINTS is the C reading of
+/// the token. Measured (harness/evidence/ctlstrict-cycle48/logs/labels_hvcc.log):
+/// `a\ b` -> `a b`, `a\ \ b` -> `a  b`, `\ ab` -> ` ab`, `a\\b` -> `a\b`; `a"b`, `a\,b`,
+/// `a\;b` do not compile (hvcc's C build fails); `a\$1` -> `a0` and `a\$0` -> `a1001`
+/// are hvcc's `$` resolution (front-end, B-OP3 S6). Lowered here: printable ASCII and
+/// spaces with every backslash part of a `\\` pair (printed as one `\`), not at the end
+/// (a token ending in `\\` was split differently by hvcc's `(?<!\\) ` rule), no `$`,
+/// no quote. Everything else keeps the refusal.
+fn c_literal_label(t: &str) -> Option<String> {
+    if t.is_empty() || t.ends_with("\\\\") {
+        return None;
+    }
+    let mut out = String::new();
+    let mut it = t.bytes();
+    while let Some(b) = it.next() {
+        match b {
+            b'\\' => match it.next() {
+                Some(b'\\') => out.push('\\'),
+                _ => return None,
+            },
+            b'$' | b'"' => return None,
+            0x20..=0x7e => out.push(b as char),
+            _ => return None,
+        }
+    }
+    Some(out)
 }
 
 /// Parse a message-box body (the raw tokens after `#X msg x y`). Symbols other
@@ -3815,6 +3846,451 @@ pub fn check_hvcc_rejects(patch: &Patch) -> Result<(), String> {
                 }
             }
         }
+    }
+    Ok(())
+}
+
+// ---- cycle 48 (w2-ctlstrict, B50): no box is dropped silently ----------------
+//
+// hvcc resolves EVERY `#X obj` box (PdParser.graph_from_file, quotes in
+// harness/evidence/ctlstrict-cycle48/hvcc_quotes.txt): a user abstraction, then
+// `libs/pd_converted`, `libs/heavy_converted`, `libs/pd`, `libs/heavy`, `libs/else`,
+// `libs/cyclone`, `libs/<sub>/`, then `__PD_CLASSES` (+ the PdBinopObject spellings),
+// then a float literal; anything else is `ERROR_UNKNOWN_OBJECT` ("Don't know how to
+// parse object ..."), connected or not. pdlang lowered only what its signal walk
+// (from `dac~`) and its control plan reach, so an unconnected box of a class it does
+// not lower vanished (B50; cycle 47 test-loadbang printed a WRONG trace that way).
+
+/// The class marker of the B50 diagnostic.
+pub const B50_NOT_LOWERED: &str = "is not lowered by pdlang (an unconnected or unreachable box is \
+     not dropped silently)";
+
+/// pdlang's signal classes (the `slice0::resolve_edge` arms + its sinks).
+const LOWERED_SIGNAL: &[&str] = &[
+    "osc~",
+    "phasor~",
+    "line~",
+    "sig~",
+    "*~",
+    "+~",
+    "-~",
+    "/~",
+    "max~",
+    "min~",
+    "clip~",
+    "wrap~",
+    "lop~",
+    "hip~",
+    "noise~",
+    "bp~",
+    "abs~",
+    "exp~",
+    "q8_sqrt~",
+    "mtof~",
+    "dbtopow~",
+    "dbtorms~",
+    "ftom~",
+    "powtodb~",
+    "rmstodb~",
+    "samphold~",
+    "cos~",
+    "sqrt~",
+    "rpole~",
+    "rzero~",
+    "rzero_rev~",
+    "biquad~",
+    "cpole~",
+    "czero~",
+    "czero_rev~",
+    "r~",
+    "receive~",
+    "catch~",
+    "delread~",
+    "vd~",
+    "delread4~",
+    "dac~",
+    "delwrite~",
+    "throw~",
+    "s~",
+    "send~",
+];
+
+/// pdlang's control classes (static schedule, timed table, run-time queue, value
+/// expansion, binops / unops). `bng` / `tgl` only without a send / receive name.
+const LOWERED_CONTROL: &[&str] = &[
+    "loadbang",
+    "t",
+    "trigger",
+    "del",
+    "delay",
+    "bng",
+    "print",
+    "s",
+    "send",
+    "r",
+    "receive",
+    "+",
+    "-",
+    "*",
+    "/",
+    "div",
+    "mod",
+    "%",
+    "<<",
+    ">>",
+    "&",
+    "|",
+    "==",
+    "!=",
+    "&&",
+    "||",
+    "<",
+    "<=",
+    ">",
+    ">=",
+    "max",
+    "min",
+    "pow",
+    "atan2",
+    "abs",
+    "sin",
+    "cos",
+    "tan",
+    "atan",
+    "exp",
+    "log",
+    "sqrt",
+    "wrap",
+    "@hv_obj log2",
+    "@hv_obj log10",
+    "bang",
+    "b",
+    "f",
+    "float",
+    "i",
+    "int",
+    "change",
+    "moses",
+    "sel",
+    "select",
+    "route",
+    "spigot",
+    "swap",
+    "pack",
+    "unpack",
+    "clip",
+    "mtof",
+    "ftom",
+    "dbtopow",
+    "dbtorms",
+    "powtodb",
+    "rmstodb",
+    "list",
+    "until",
+    "stripnote",
+    "random",
+    "makenote",
+    "pipe",
+    "timer",
+    "metro",
+    "line",
+    "tgl",
+];
+
+/// Classes whose box is output-neutral in hvcc when it has NO connection (quoted):
+/// `declare` (libs/pd/declare.pd: one comment; `#X declare` records, not boxes, add
+/// search paths), `cnv` (libs/pd/cnv.pd: one comment), `block~` (PdParser: replaced by
+/// a comment, WARNING_USELESS_OBJECT).
+const NEUTRAL_UNCONNECTED: &[&str] = &["declare", "cnv", "block~"];
+
+/// hvcc's class names at the pinned checkout (6fa166d): the files of `libs/pd` (117),
+/// `libs/heavy` (3), `libs/heavy_converted` (1), `libs/else` (2) and `libs/cyclone`
+/// (20; also spelled `else/…` / `cyclone/…` through `libs/<sub>/`), `__PD_CLASSES`
+/// (PdParser.py:797-825) and `PdBinopObject.__PD_HEAVY_DICT` (PdBinopObject.py:28-77).
+/// `hvcc_class_list_matches_checkout` re-derives it from the checkout.
+pub const HVCC_CLASSES_LIBS: &[(&str, &[&str])] = &[
+    (
+        "pd",
+        &[
+            "abs",
+            "abs~",
+            "atan",
+            "atan2",
+            "b",
+            "bang",
+            "bang~",
+            "bendin",
+            "bendout",
+            "biquad~",
+            "bng",
+            "bp~",
+            "change",
+            "clip",
+            "clip~",
+            "cnv",
+            "cos",
+            "cos~",
+            "cpole~",
+            "ctlin",
+            "ctlout",
+            "czero_rev~",
+            "czero~",
+            "dbtopow",
+            "dbtopow~",
+            "dbtorms",
+            "dbtorms~",
+            "declare",
+            "del",
+            "delay",
+            "delread4~",
+            "delread~",
+            "delwrite~",
+            "div",
+            "env~",
+            "exp",
+            "exp~",
+            "f",
+            "float",
+            "floatatom",
+            "ftom",
+            "ftom~",
+            "hip~",
+            "hradio",
+            "hsl",
+            "i",
+            "int",
+            "line",
+            "line~",
+            "list",
+            "loadbang",
+            "log",
+            "lop~",
+            "makenote",
+            "metro",
+            "midiin",
+            "midiout",
+            "midirealtimein",
+            "moses",
+            "mtof",
+            "mtof~",
+            "nbx",
+            "noise~",
+            "notein",
+            "noteout",
+            "osc~",
+            "pgmin",
+            "pgmout",
+            "phasor~",
+            "pipe",
+            "poly",
+            "polytouchin",
+            "polytouchout",
+            "powtodb",
+            "powtodb~",
+            "print",
+            "q8_rsqrt~",
+            "q8_sqrt~",
+            "random",
+            "rmstodb",
+            "rmstodb~",
+            "rpole~",
+            "rsqrt~",
+            "rzero_rev~",
+            "rzero~",
+            "samphold~",
+            "samplerate~",
+            "sig~",
+            "sin",
+            "snapshot~",
+            "spigot",
+            "sqrt",
+            "sqrt~",
+            "stripnote",
+            "swap",
+            "symbol",
+            "symbolatom",
+            "tabosc4~",
+            "tabplay~",
+            "tabread",
+            "tabread4~",
+            "tabread~",
+            "tabwrite",
+            "tabwrite~",
+            "tan",
+            "tgl",
+            "threshold~",
+            "timer",
+            "touchin",
+            "touchout",
+            "until",
+            "vcf~",
+            "vd~",
+            "vradio",
+            "vsl",
+            "wrap",
+            "wrap~",
+        ],
+    ),
+    ("heavy", &["conv~", "lorenz~", "pdnam~"]),
+    ("heavy_converted", &["lorenz~"]),
+    ("else", &["knob", "popmenu"]),
+    (
+        "cyclone",
+        &[
+            "acosh~",
+            "acos~",
+            "asinh~",
+            "asin~",
+            "atan2~",
+            "atanh~",
+            "atan~",
+            "bitand~",
+            "bitnot~",
+            "bitor~",
+            "bitsafe~",
+            "bitxor~",
+            "cartopol~",
+            "cosh~",
+            "cosx~",
+            "poltocar~",
+            "sinh~",
+            "sinx~",
+            "tanh~",
+            "tanx~",
+        ],
+    ),
+];
+
+/// `__PD_CLASSES` keys + the PdBinopObject Pd spellings.
+pub const HVCC_CLASSES_PY: &[&str] = &[
+    "adc~", "dac~", "expr", "expr~", "inlet", "inlet~", "outlet", "outlet~", "pack", "pd", "route",
+    "sel", "select", "t", "trigger", "table", "unpack", "s", "send", "s~", "send~", "throw~", "r",
+    "receive", "r~", "receive~", "catch~", "+", "+~", "-", "-~", "*", "*~", "/", "/~", "mod", "%",
+    "max", "max~", "min", "min~", "&", "&&", "|", "||", "==", "!=", "<", "<=", ">", ">=", "pow",
+    "pow~", ">>", "<<",
+];
+
+/// `PdBinopObject.__PD_HEAVY_DICT_CYCLONE` (also spelled `cyclone/…`).
+pub const HVCC_CLASSES_CYCLONE_BINOP: &[&str] = &[
+    ">~",
+    "greaterthan~",
+    ">=~",
+    "greaterthaneq~",
+    "<~",
+    "lessthan~",
+    "<=~",
+    "lessthaneq~",
+    "==~",
+    "equals~",
+    "!=~",
+    "notequals~",
+];
+
+/// Where hvcc finds `class` (a box class), if it knows it at all (ignoring user
+/// abstractions, which the front end loads or refuses before lowering).
+pub fn hvcc_class_source(class: &str) -> Option<String> {
+    let (sub, base) = match class.split_once('/') {
+        Some((s, b)) if s == "else" || s == "cyclone" => (Some(s), b),
+        _ => (None, class),
+    };
+    for (dir, names) in HVCC_CLASSES_LIBS {
+        if names.contains(&base) && sub.map(|s| s == *dir).unwrap_or(true) {
+            let ext = if *dir == "heavy_converted" {
+                "hv.json"
+            } else {
+                "pd"
+            };
+            return Some(format!("libs/{}/{}.{}", dir, base, ext));
+        }
+    }
+    if (sub.is_none() && HVCC_CLASSES_PY.contains(&class))
+        || (sub != Some("else") && HVCC_CLASSES_CYCLONE_BINOP.contains(&base))
+    {
+        return Some("PdParser.__PD_CLASSES / PdBinopObject".to_string());
+    }
+    None
+}
+
+/// Cycle 48 (B50): refuse every node of `patch` whose class pdlang does not lower
+/// and whose box is not provably output-neutral in hvcc, wherever it sits
+/// (connected, unconnected, unreachable). Called by `slice0` ONLY after every
+/// other check accepted the patch, so no refused patch changes its diagnostic (B26).
+/// ONE diagnostic, for the first such node in file order.
+pub fn check_lowered_classes(patch: &Patch) -> Result<(), String> {
+    let touched = |i: usize| {
+        patch
+            .edges
+            .iter()
+            .any(|e| e.src_node == i || e.dst_node == i)
+    };
+    for n in &patch.nodes {
+        let why: String = match n.kind {
+            // `text` = pd2hv's comment; `restore` = a sub-canvas box (`pd NAME` /
+            // `graph`) whose contents are nodes of their own, checked one by one.
+            NodeKind::Placeholder if matches!(n.name.as_str(), "msg" | "text" | "restore") => {
+                continue
+            }
+            NodeKind::Placeholder => {
+                let hv = match n.name.as_str() {
+                    "floatatom" | "symbolatom" => {
+                        format!("hvcc knows the class (libs/pd/{}.pd)", n.name)
+                    }
+                    _ => format!("{} (\"Don't know how to parse line\")", HVCC_REJECTS),
+                };
+                format!("the `#X {}` record {}; {}", n.name, B50_NOT_LOWERED, hv)
+            }
+            NodeKind::Object if is_null_object(patch, n) => continue,
+            NodeKind::Object => {
+                let c = n.name.as_str();
+                let gui_named =
+                    (c == "bng" && !bng_names_empty(n)) || (c == "tgl" && !tgl_names_empty(n));
+                if !gui_named
+                    && (LOWERED_SIGNAL.contains(&c)
+                        || LOWERED_CONTROL.contains(&c)
+                        || float_obj_value(n).is_some())
+                {
+                    continue;
+                }
+                if !touched(n.index)
+                    && (NEUTRAL_UNCONNECTED.contains(&c) || (c == "table" && !n.args.is_empty()))
+                {
+                    continue;
+                }
+                if gui_named {
+                    format!(
+                        "a `{}` with a send / receive name {}; hvcc knows the class (libs/pd/{}.pd)",
+                        c, B50_NOT_LOWERED, c
+                    )
+                } else if NEUTRAL_UNCONNECTED.contains(&c) || c == "table" {
+                    format!(
+                        "class `{}` {} except as an unconnected box{} (output-neutral in hvcc)",
+                        c,
+                        B50_NOT_LOWERED,
+                        if c == "table" { " with a name" } else { "" }
+                    )
+                } else if c.is_empty() {
+                    format!("an empty box with a connection {}", B50_NOT_LOWERED)
+                } else if c.contains('$') {
+                    format!(
+                        "class `{}` {}; a `$` in a class name is resolved by hvcc (not checked here)",
+                        c, B50_NOT_LOWERED
+                    )
+                } else {
+                    match hvcc_class_source(c) {
+                        Some(src) => format!(
+                            "class `{}` {}; hvcc knows the class ({}), pdlang does not lower it yet",
+                            c, B50_NOT_LOWERED, src
+                        ),
+                        None => format!(
+                            "class `{}` {}; {} (ERROR_UNKNOWN_OBJECT: Don't know how to parse \
+                             object \"{}\")",
+                            c, B50_NOT_LOWERED, HVCC_REJECTS, c
+                        ),
+                    }
+                }
+            }
+        };
+        return Err(cerr(n, &why));
     }
     Ok(())
 }
@@ -9099,6 +9575,236 @@ fn pend_walk(
     Ok(())
 }
 
+// ---- cycle 48 (w2-ctlstrict, B48): a timing bound for a metro-fed delay -------
+//
+// DESIGN-control-runtime §14a. The counting proof above has no notion of time: a
+// `pipe 2` behind a `metro 5` gains one pending message per tick in the abstraction
+// and is refused although it never holds more than one. `timing_bound` proves a
+// bound for ONE delay X from the period of the ONE delay M that feeds it:
+//  (1) X is scheduled only by the loadbang body (target 0) and by M's own dispatch
+//      bodies, and X's ms / samples are never written (its delay is
+//      `hv_millisecondsToSamples(init_ms)` = trunc(max(0, x) * sr / 1000), constant);
+//  (2) M is scheduled only by target 0 and by its own bodies (it re-arms itself) and
+//      its samples are written only at the top level of target 0, last with a value
+//      `v` for which the linear lower bounds below give v >= 1 and v >= alpha * sr
+//      (metro.pd: `max 1` of `period * (samplerate / 1000)`), so after init every
+//      re-arm uses the same Dm = (hv_uint32_t) v >= max(1, floor(alpha * sr)) and M's
+//      dispatches s_1 < s_2 < ... are exactly Dm apart (s_1 is whatever target 0
+//      scheduled, at most one: M's own bound is 1);
+//  (3) no `flush` reaches X or M (no out-of-schedule dispatch).
+// A message of X is pending at ts tau only if it was sent at some s in [tau - Dx, tau]
+// (sent at s, due at s + Dx; a due one still queued on a tie counts). That window
+// holds at most floor(Dx / Dm) + 1 of M's dispatches, and Dx / Dm < 2 x' / alpha for
+// EVERY sr > 0 (x' = x / 1000: if alpha sr >= 1, Dx / Dm <= (x' / alpha) u / floor(u)
+// with u = alpha sr, and u / floor(u) < 2; else Dm >= 1 and Dx <= x' sr < x' / alpha).
+// So pending(X) <= c0 + c * (max(0, ceil(2 x' / alpha) - 1) + 1), c0 / c = the most
+// `Sched(X)` on one path of target 0 / of one M body (`if` = the larger arm). f32
+// rounding of the period computation is covered by a 1e-5 relative margin.
+
+/// The most `Sched` on delay `x` along one path of `body` (no flush recursion).
+fn sched_count(body: &[QStmt], x: u32) -> u32 {
+    let mut n = 0u32;
+    for s in body {
+        match s {
+            QStmt::Sched { delay, .. } if *delay == x => n += 1,
+            QStmt::If(_, a, b) => n += sched_count(a, x).max(sched_count(b, x)),
+            _ => {}
+        }
+    }
+    n
+}
+
+/// Every statement of `body`, If arms included, with whether it is at top level.
+fn walk_stmts<'a>(body: &'a [QStmt], top: bool, out: &mut Vec<(&'a QStmt, bool)>) {
+    for s in body {
+        out.push((s, top));
+        if let QStmt::If(_, a, b) = s {
+            walk_stmts(a, false, out);
+            walk_stmts(b, false, out);
+        }
+    }
+}
+
+/// Linear lower bounds `a * sr + b` (each one holds) of every local and cell, by
+/// a forward pass over the TOP level of `body` (cells start at `cells`; a cell stored
+/// inside an `if` arm, or a value not linear in sr, has no bound). Returns the bounds
+/// of `v` at the LAST top-level `SetSamples` on delay `m`.
+///
+/// A value is EXACT (an f32 computed from constants and init-time cells: `Exact`) or
+/// only BOUNDED below (`Lin`); `Exact(c) * x` (c >= 0) and `x / Exact(c)` (c > 0)
+/// scale x's bounds, `max(x, y)` keeps the bounds of both, `Sr` is `Lin[(1, 0)]`.
+fn set_samples_lb(body: &[QStmt], cells: &[f32], m: u32) -> Option<Vec<(f64, f64)>> {
+    #[derive(Clone)]
+    enum V {
+        Exact(f32),
+        Lin(Vec<(f64, f64)>),
+    }
+    let lin = |v: &V| match v {
+        V::Exact(c) => vec![(0.0, *c as f64)],
+        V::Lin(l) => l.clone(),
+    };
+    let scale = |v: &V, c: f64| V::Lin(lin(v).iter().map(|(a, b)| (a * c, b * c)).collect());
+    let mut loc: HashMap<u32, Option<V>> = HashMap::new();
+    let mut cell: Vec<Option<V>> = cells.iter().map(|c| Some(V::Exact(*c))).collect();
+    let mut nested = Vec::new();
+    for s in body {
+        if let QStmt::If(_, a, b) = s {
+            walk_stmts(a, false, &mut nested);
+            walk_stmts(b, false, &mut nested);
+        }
+    }
+    for (s, _) in &nested {
+        if let QStmt::Store(c, _) = s {
+            if let Some(slot) = cell.get_mut(*c as usize) {
+                *slot = None;
+            }
+        }
+    }
+    let val = |v: &QV, loc: &HashMap<u32, Option<V>>| -> Option<V> {
+        match v {
+            QV::K(k) => Some(V::Exact(*k)),
+            QV::L(l) => loc.get(l).cloned().flatten(),
+        }
+    };
+    let mut last: Option<Option<V>> = None;
+    for s in body {
+        match s {
+            QStmt::Let(l, e) => {
+                let v = match e {
+                    QE::Sr => Some(V::Lin(vec![(1.0, 0.0)])),
+                    QE::Load(c) => cell.get(*c as usize).cloned().flatten(),
+                    QE::Bin(op, f, k) => match (op, val(f, &loc), val(k, &loc)) {
+                        (op, Some(V::Exact(f)), Some(V::Exact(k))) => {
+                            Some(V::Exact(rt_binop(*op, f, k)))
+                        }
+                        (BinOp::Max, Some(a), Some(b)) => {
+                            let mut v = lin(&a);
+                            v.extend(lin(&b));
+                            Some(V::Lin(v))
+                        }
+                        (BinOp::Max, Some(a), None) | (BinOp::Max, None, Some(a)) => {
+                            Some(V::Lin(lin(&a)))
+                        }
+                        (BinOp::Mul, Some(V::Exact(c)), Some(x))
+                        | (BinOp::Mul, Some(x), Some(V::Exact(c)))
+                            if c >= 0.0 =>
+                        {
+                            Some(scale(&x, c as f64))
+                        }
+                        (BinOp::Div, Some(x), Some(V::Exact(c))) if c > 0.0 => {
+                            Some(scale(&x, 1.0 / c as f64))
+                        }
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                loc.insert(*l, v);
+            }
+            QStmt::Store(c, v) => {
+                let v = val(v, &loc);
+                if let Some(slot) = cell.get_mut(*c as usize) {
+                    if slot.is_some() {
+                        *slot = v;
+                    }
+                }
+            }
+            QStmt::SetSamples { delay, v } if *delay == m => last = Some(val(v, &loc)),
+            _ => {}
+        }
+    }
+    last.flatten().map(|v| lin(&v))
+}
+
+/// The timing bound on the pending messages of delay `x` (see above), if it holds.
+fn timing_bound(targets: &[QTarget], cells: &[f32], delays: &[QDelay], x: usize) -> Option<u32> {
+    let xd = x as u32;
+    // (1) the one feeding delay M.
+    let mut feeders: HashSet<u32> = HashSet::new();
+    for t in &targets[1..] {
+        if sched_count(&t.body, xd) > 0 {
+            feeders.insert(t.delay?);
+        }
+    }
+    if feeders.len() != 1 {
+        return None;
+    }
+    let m = *feeders.iter().next()?;
+    if m == xd {
+        return None;
+    }
+    let mut m_samples_writes = 0;
+    for (ti, t) in targets.iter().enumerate() {
+        let own_m = t.delay == Some(m);
+        let mut all = Vec::new();
+        walk_stmts(&t.body, true, &mut all);
+        for (s, top) in all {
+            match s {
+                QStmt::Sched { delay, .. } if (*delay == xd || *delay == m) => {
+                    if !(ti == 0 || own_m) {
+                        return None;
+                    }
+                }
+                QStmt::SetMs { delay, .. } | QStmt::SetSamples { delay, .. } if *delay == xd => {
+                    return None
+                }
+                QStmt::SetMs { delay, .. } if *delay == m => return None,
+                QStmt::SetSamples { delay, .. } if *delay == m => {
+                    if ti != 0 || !top {
+                        return None;
+                    }
+                    m_samples_writes += 1;
+                }
+                // (3) no flush reaches X or M.
+                QStmt::Flush(e)
+                    if *e == xd
+                        || *e == m
+                        || targets.iter().filter(|u| u.delay == Some(*e)).any(|u| {
+                            touches_delay(targets, &u.body, xd, 0)
+                                || touches_delay(targets, &u.body, m, 0)
+                        }) =>
+                {
+                    return None;
+                }
+                _ => {}
+            }
+        }
+    }
+    if m_samples_writes == 0 {
+        return None;
+    }
+    // (2) Dm >= max(1, floor(alpha * sr)).
+    let lbs = set_samples_lb(&targets[0].body, cells, m)?;
+    let one = lbs.iter().any(|(a, b)| *a == 0.0 && *b >= 1.0);
+    let alpha = lbs
+        .iter()
+        .filter(|(a, b)| *a > 0.0 && *b >= 0.0)
+        .map(|(a, _)| *a)
+        .fold(0.0f64, f64::max)
+        * (1.0 - 1e-5);
+    if !one || alpha.is_nan() || alpha <= 0.0 {
+        return None;
+    }
+    let xms = delays.get(x)?.init_ms;
+    if !xms.is_finite() {
+        return None;
+    }
+    let xp = (xms.max(0.0) as f64) / 1000.0 * (1.0 + 1e-6);
+    let window = ((2.0 * xp / alpha).ceil() - 1.0).max(0.0) + 1.0;
+    let c0 = sched_count(&targets[0].body, xd) as f64;
+    let c = targets
+        .iter()
+        .filter(|t| t.delay == Some(m))
+        .map(|t| sched_count(&t.body, xd))
+        .max()
+        .unwrap_or(0) as f64;
+    let b = c0 + c * window;
+    if b <= HV_DELAY_SLOTS as f64 {
+        Some(b as u32)
+    } else {
+        None
+    }
+}
+
 /// Does `body` (or a body it flushes) schedule on or flush delay `d`?
 fn touches_delay(p: &[QTarget], body: &[QStmt], d: u32, depth: usize) -> bool {
     if depth > 32 {
@@ -9305,30 +10011,52 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
             return Err(cerr(n, QUEUE_FLUSH_REFUSAL));
         }
     }
-    // The pending bound per delay: a fixed point over every body.
-    let mut bound = vec![0u32; nd];
-    let mut converged = false;
-    for _ in 0..(9 * nd + 2) {
-        let mut hi = bound.clone();
-        for (ti, t) in targets.iter().enumerate() {
-            let mut st = if ti == 0 { vec![0; nd] } else { bound.clone() };
-            if let Some(d) = t.delay {
-                st[d as usize] = st[d as usize].saturating_sub(1);
+    // The pending bound per delay: a fixed point over every body. Cycle 48 (B48): a
+    // delay the count cannot bound may get a TIMING bound (`timing_bound`: a delay fed
+    // only by one constant-period self-rearming delay); it then holds that value.
+    let mut timed: HashMap<usize, u32> = HashMap::new();
+    let mut bound;
+    let mut converged;
+    'proof: loop {
+        bound = vec![0u32; nd];
+        converged = false;
+        for (d, b) in &timed {
+            bound[*d] = *b;
+        }
+        for _ in 0..(9 * nd + 2) {
+            let mut hi = bound.clone();
+            for (ti, t) in targets.iter().enumerate() {
+                let mut st = if ti == 0 { vec![0; nd] } else { bound.clone() };
+                if let Some(d) = t.delay {
+                    st[d as usize] = st[d as usize].saturating_sub(1);
+                }
+                if pend_walk(&targets, &t.body, &mut st, &mut hi, 0).is_err() {
+                    hi = vec![u32::MAX; nd];
+                    break;
+                }
             }
-            if pend_walk(&targets, &t.body, &mut st, &mut hi, 0).is_err() {
-                hi = vec![u32::MAX; nd];
+            for (d, b) in &timed {
+                if hi[*d] != u32::MAX {
+                    hi[*d] = *b;
+                }
+            }
+            if let Some(d) = (0..nd).find(|d| hi[*d] > HV_DELAY_SLOTS as u32) {
+                if hi[d] != u32::MAX && !timed.contains_key(&d) {
+                    if let Some(b) = timing_bound(&targets, &sim.cells, &delays, d) {
+                        timed.insert(d, b);
+                        continue 'proof;
+                    }
+                }
+                let n = patch.node(delays[d].origin).expect("delay origin");
+                return Err(cerr(n, QUEUE_SLOTS_REFUSAL));
+            }
+            if hi == bound {
+                converged = true;
                 break;
             }
+            bound = hi;
         }
-        if let Some(d) = (0..nd).find(|d| hi[*d] > HV_DELAY_SLOTS as u32) {
-            let n = patch.node(delays[d].origin).expect("delay origin");
-            return Err(cerr(n, QUEUE_SLOTS_REFUSAL));
-        }
-        if hi == bound {
-            converged = true;
-            break;
-        }
-        bound = hi;
+        break;
     }
     if !converged {
         return Err(format!("control: {}", QUEUE_SLOTS_REFUSAL));
@@ -9851,5 +10579,329 @@ mod misc_tests {
         // distinct extern names, and an inlet~ inside a sub-patch, are not this check's
         let ok = "#N canvas 0 0 100 100 10;\n#X obj 10 10 r a1 @hv_param;\n#X obj 10 30 r b1 @hv_param;\n";
         assert!(check_hvcc_rejects(&parse_patch(ok).expect("parses")).is_ok());
+    }
+}
+
+/// Cycle 48 (w2-ctlstrict): B50 (no silent drop of a box pdlang does not lower).
+#[cfg(test)]
+mod strict_tests {
+    use super::*;
+    use crate::pdparse::parse_patch;
+
+    const CHAIN: &str = "#N canvas 0 0 100 100 10;\n#X obj 10 10 loadbang;\n#X msg 10 30 5;\n\
+                         #X obj 10 50 print out;\n";
+    const CHAIN_CONN: &str = "#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+    const SIG: &str = "#N canvas 0 0 100 100 10;\n#X obj 10 10 osc~ 440;\n#X obj 10 50 dac~;\n";
+    const SIG_CONN: &str = "#X connect 0 0 1 0;\n#X connect 0 0 1 1;\n";
+
+    fn chk(head: &str, extra: &str, conn: &str) -> Result<(), String> {
+        check_lowered_classes(
+            &parse_patch(&format!("{}{}\n{}", head, extra, conn)).expect("parses"),
+        )
+    }
+
+    fn graph(pd: &str) -> Result<(), String> {
+        let ctx = inkwell::context::Context::create();
+        crate::slice0::build_ctx_module_from_graph_seeded(
+            &ctx,
+            "t",
+            &parse_patch(pd).unwrap(),
+            None,
+        )
+        .map(|_| ())
+    }
+
+    #[test]
+    fn b50_unknown_box_anywhere_is_refused() {
+        // The judge's cycle-47 reproducer: an unconnected unknown box beside a working chain.
+        let e = chk(CHAIN, "#X obj 100 100 foobarxyz 3;", CHAIN_CONN).unwrap_err();
+        assert!(
+            e.starts_with("control: `foobarxyz` (node 3): class `foobarxyz`"),
+            "{}",
+            e
+        );
+        assert!(
+            e.contains(B50_NOT_LOWERED) && e.contains(HVCC_REJECTS),
+            "{}",
+            e
+        );
+        assert!(e.contains("ERROR_UNKNOWN_OBJECT"), "{}", e);
+        // ... and through the whole lowering (rc 15 in the binary): it compiled before.
+        let pd = format!("{}#X obj 100 100 foobarxyz 3;\n{}", CHAIN, CHAIN_CONN);
+        assert!(graph(&format!("{}{}", CHAIN, CHAIN_CONN)).is_ok());
+        assert!(graph(&pd).unwrap_err().contains(B50_NOT_LOWERED));
+        // An unknown SIGNAL class in a signal-only patch (no control plan at all).
+        let e = chk(SIG, "#X obj 100 100 foo~ 2;", SIG_CONN).unwrap_err();
+        assert!(
+            e.contains("`foo~` (node 2)") && e.contains(HVCC_REJECTS),
+            "{}",
+            e
+        );
+        // A connected but unreachable unknown chain (no source reaches it).
+        let e = chk(
+            SIG,
+            "#X obj 100 100 osc~ 3;\n#X obj 100 130 foo~;",
+            &format!("{}#X connect 2 0 3 0;\n", SIG_CONN),
+        )
+        .unwrap_err();
+        assert!(e.contains("`foo~` (node 3)"), "{}", e);
+        // ONE diagnostic: the first offending node in file order.
+        let e = chk(
+            CHAIN,
+            "#X obj 100 100 zzz;\n#X obj 100 130 yyy;",
+            CHAIN_CONN,
+        )
+        .unwrap_err();
+        assert!(e.contains("`zzz` (node 3)") && !e.contains("yyy"), "{}", e);
+    }
+
+    #[test]
+    fn b50_hvcc_known_but_not_lowered_names_hvcc_class() {
+        for (extra, src) in [
+            ("#X obj 100 100 tabread tt;", "libs/pd/tabread"),
+            ("#X obj 100 100 snapshot~;", "libs/pd/snapshot~"),
+            ("#X obj 100 100 expr $f1+1;", "PdParser.__PD_CLASSES"),
+            ("#X obj 100 100 cyclone/sinh~;", "libs/cyclone/sinh~"),
+            ("#X obj 100 100 lorenz~;", "libs/heavy/lorenz~"),
+            ("#X obj 100 100 samplerate~;", "libs/pd/samplerate~"),
+        ] {
+            let e = chk(SIG, extra, SIG_CONN).unwrap_err();
+            assert!(
+                e.contains("hvcc knows the class (") && e.contains(src),
+                "{} -> {}",
+                extra,
+                e
+            );
+            assert!(!e.contains(HVCC_REJECTS), "{}", e);
+        }
+        // A GUI atom record and an unknown record.
+        let e = chk(SIG, "#X floatatom 100 100 5 0 0 0 - - -;", SIG_CONN).unwrap_err();
+        assert!(
+            e.contains("the `#X floatatom` record") && e.contains("libs/pd/floatatom.pd"),
+            "{}",
+            e
+        );
+        let e = chk(SIG, "#X scalar 100 100;", SIG_CONN).unwrap_err();
+        assert!(
+            e.contains("the `#X scalar` record") && e.contains(HVCC_REJECTS),
+            "{}",
+            e
+        );
+        // Named GUI objects: pdlang lowers bng / tgl only without names.
+        let e = chk(
+            SIG,
+            "#X obj 50 70 bng 15 250 50 0 snd empty empty 17 7 0 10 -262144 -1 -1;",
+            SIG_CONN,
+        )
+        .unwrap_err();
+        assert!(e.contains("a `bng` with a send / receive name"), "{}", e);
+        let e = chk(
+            SIG,
+            "#X obj 50 70 tgl 15 0 empty rcv empty 17 7 0 10 -262144 -1 -1 0 1;",
+            SIG_CONN,
+        )
+        .unwrap_err();
+        assert!(e.contains("a `tgl` with a send / receive name"), "{}", e);
+    }
+
+    #[test]
+    fn b50_neutral_and_lowered_boxes_stay_accepted() {
+        for extra in [
+            "#X obj 50 70 declare -path abs;",
+            "#X obj 50 70 cnv 15 100 60 empty empty empty 20 12 0 14 -233017 -66577 0;",
+            "#X obj 50 70 block~ 64;",
+            "#X obj 50 70 table tt 10;",
+            "#X obj 50 70;",
+            "#X text 50 70 a comment;",
+            "#X obj 50 70 metro 100;",
+            "#X obj 50 70 osc~ 3;",
+            "#X obj 50 70 s foo;",
+            "#X obj 50 70 3.5;",
+            "#X obj 50 70 bng 15 250 50 0 empty empty empty 17 7 0 10 -262144 -1 -1;",
+        ] {
+            assert_eq!(chk(CHAIN, extra, CHAIN_CONN), Ok(()), "{}", extra);
+            assert_eq!(chk(SIG, extra, SIG_CONN), Ok(()), "{}", extra);
+        }
+        // Neutral only while unconnected; a `table` needs its name (PdTableObject errors).
+        let e = chk(
+            CHAIN,
+            "#X obj 50 70 declare;",
+            &format!("{}#X connect 1 0 3 0;\n", CHAIN_CONN),
+        )
+        .unwrap_err();
+        assert!(e.contains("except as an unconnected box"), "{}", e);
+        let e = chk(SIG, "#X obj 50 70 table;", SIG_CONN).unwrap_err();
+        assert!(
+            e.contains("except as an unconnected box with a name"),
+            "{}",
+            e
+        );
+        // An empty box WITH a connection is not hvcc's null-object comment.
+        let e = chk(
+            CHAIN,
+            "#X obj 50 70;",
+            &format!("{}#X connect 1 0 3 0;\n", CHAIN_CONN),
+        )
+        .unwrap_err();
+        assert!(e.contains("an empty box with a connection"), "{}", e);
+    }
+
+    #[test]
+    fn b50_lowered_names_are_hvcc_classes() {
+        for c in LOWERED_SIGNAL.iter().chain(LOWERED_CONTROL) {
+            if c.starts_with("@hv_obj ") {
+                continue;
+            }
+            assert!(hvcc_class_source(c).is_some(), "{} is not an hvcc class", c);
+        }
+        assert_eq!(hvcc_class_source("foobarxyz"), None);
+        assert_eq!(hvcc_class_source("else/sinh~"), None);
+        assert!(hvcc_class_source("else/knob").is_some());
+    }
+
+    /// The embedded hvcc lists equal the pinned checkout's library directories.
+    #[test]
+    fn hvcc_class_list_matches_checkout() {
+        let root = "/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs";
+        if !std::path::Path::new(root).is_dir() {
+            return; // no checkout mounted: nothing to compare (the list is quoted in the evidence)
+        }
+        for (dir, names) in HVCC_CLASSES_LIBS {
+            let ext = if *dir == "heavy_converted" {
+                ".hv.json"
+            } else {
+                ".pd"
+            };
+            let mut got: Vec<String> = std::fs::read_dir(format!("{}/{}", root, dir))
+                .unwrap()
+                .filter_map(|e| e.ok()?.file_name().into_string().ok())
+                .filter_map(|f| f.strip_suffix(ext).map(str::to_string))
+                .collect();
+            got.sort();
+            let mut want: Vec<String> = names.iter().map(|s| s.to_string()).collect();
+            want.sort();
+            assert_eq!(got, want, "libs/{}", dir);
+        }
+    }
+
+    const EV: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
+
+    fn metro_pipe(period: &str, pipe: &str) -> String {
+        format!(
+            "#N canvas 0 0 400 300 10;\n#X obj 10 10 loadbang;\n#X obj 10 40 metro {};\n\
+             #X obj 10 70 pipe {};\n#X obj 10 100 print p;\n#X connect 0 0 1 0;\n\
+             #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+            period, pipe
+        )
+    }
+
+    /// The proven pending bound of the `__delay` that belongs to user node `origin`.
+    fn pipe_bound(pd: &str, origin: usize) -> Result<u32, String> {
+        let q = ControlPlan::build(&parse_patch(pd).expect("parses"))?
+            .expect("plan")
+            .queue
+            .expect("queue plan");
+        Ok(q.delays
+            .iter()
+            .find(|d| d.origin == origin)
+            .expect("pipe delay")
+            .bound)
+    }
+
+    /// B48: a pipe fed by a constant-period metro gets the timing bound
+    /// c0 + c * (max(0, ceil(2 x / p) - 1) + 1) (x pipe ms, p metro ms).
+    #[test]
+    fn b48_timing_bound_metro_fed_pipe() {
+        // q46_r02: metro 5 -> pipe 2: c0 = 1 (the start's immediate tick), window 1.
+        assert_eq!(pipe_bound(&metro_pipe("5", "2"), 2), Ok(2));
+        // pipe 8 behind metro 4 (probe p48d's shape): ceil(4.00005) = 5 -> 1 + 5.
+        assert_eq!(pipe_bound(&metro_pipe("4", "8"), 2), Ok(6));
+        // pipe 0: window 1.
+        assert_eq!(pipe_bound(&metro_pipe("5", "0"), 2), Ok(2));
+        // pipe 9 behind metro 2 (row s48_r10): 1 + 9 > 8 -> the cycle-46 refusal.
+        let e = pipe_bound(&metro_pipe("2", "9"), 2).unwrap_err();
+        assert!(e.contains(QUEUE_SLOTS_REFUSAL), "{}", e);
+        // A metro period written at run time (row s48_r11): not a constant period.
+        let r11 = std::fs::read_to_string(format!(
+            "{}/harness/evidence/ctlstrict-cycle48/herr/s48_r11_pipe_metro_period_changed.pd",
+            EV
+        ));
+        if let Ok(pd) = r11 {
+            assert!(pipe_bound(&pd, 2)
+                .unwrap_err()
+                .contains(QUEUE_SLOTS_REFUSAL));
+        }
+        // A pipe fed by TWO metros is not fed by one constant-period delay.
+        let two = "#N canvas 0 0 400 300 10;\n#X obj 10 10 loadbang;\n#X obj 10 40 metro 5;\n\
+                   #X obj 10 70 pipe 2;\n#X obj 10 100 print p;\n#X obj 60 40 metro 3;\n\
+                   #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+                   #X connect 0 0 4 0;\n#X connect 4 0 2 0;\n";
+        assert!(pipe_bound(two, 2)
+            .unwrap_err()
+            .contains(QUEUE_SLOTS_REFUSAL));
+    }
+
+    /// B48: the timing argument's window bound holds for every sr (brute force over the
+    /// exact hvcc sample arithmetic for the shapes above, sr 1 Hz .. 192 kHz).
+    #[test]
+    fn b48_window_holds_for_every_sample_rate() {
+        for (p, x) in [
+            (5.0f32, 2.0f32),
+            (4.0, 8.0),
+            (2.0, 7.0),
+            (0.3, 1.0),
+            (1000.0, 1500.0),
+        ] {
+            let alpha = p as f64 / 1000.0 * (1.0 - 1e-5);
+            let xp = x as f64 / 1000.0 * (1.0 + 1e-6);
+            let window = ((2.0 * xp / alpha).ceil() - 1.0).max(0.0) as u64 + 1;
+            for sr in (1..=192_000u32).step_by(7) {
+                let srf = sr as f32;
+                // metro.pd: max(1, period * (sr / 1000)) -> (hv_uint32_t) fmaxf(0, v)
+                let dm = (p * (srf / 1000.0)).max(1.0) as u64;
+                let dx = ((x.max(0.0) as f64) * sr as f64 / 1000.0) as u64;
+                assert!(
+                    dx / dm < window,
+                    "p {} x {} sr {}: {} / {} vs {}",
+                    p,
+                    x,
+                    sr,
+                    dx,
+                    dm,
+                    window
+                );
+            }
+        }
+    }
+
+    /// B51: the print label hvcc prints (its C string literal reading of the token).
+    #[test]
+    fn b51_print_labels() {
+        for (tok, want) in [
+            ("a b", Some("a b")),
+            ("a  b", Some("a  b")),
+            (" ab", Some(" ab")),
+            ("a\\\\b", Some("a\\b")),
+            ("a\"b", None),
+            ("a\\,b", None),
+            ("a\\;b", None),
+            ("a\\$1", None),
+            ("ab\\", None),
+            ("ab\\\\", None),
+            ("a$b", None),
+        ] {
+            assert_eq!(c_literal_label(tok).as_deref(), want, "{:?}", tok);
+        }
+        let n = |b: &str| Node {
+            index: 2,
+            kind: NodeKind::Object,
+            name: "print".into(),
+            args: vec![],
+            body: vec![b.to_string()],
+        };
+        assert_eq!(print_label(&n("a b")), Ok("a b".to_string()));
+        assert!(print_label(&n("a\\$1"))
+            .unwrap_err()
+            .contains("print label `a\\$1`"));
     }
 }
