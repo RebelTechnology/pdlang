@@ -5028,6 +5028,13 @@ const LOWERED_CONTROL: &[&str] = &[
     "polytouchin",
     "midiin",
     "midirealtimein",
+    // Cycle 55: the MIDI output objects (libs/pd/<x>out.pd on the run-time queue path).
+    "noteout",
+    "ctlout",
+    "bendout",
+    "pgmout",
+    "touchout",
+    "polytouchout",
 ];
 
 /// Classes whose box is output-neutral in hvcc when it has NO connection (quoted):
@@ -5377,9 +5384,18 @@ impl ControlPlan {
         // Cycle 54 (B60 step 1): a patch with a MIDI input object is lowered on the run-time queue
         // path (its receives are host receivers), when its control part is decoupled from the
         // signal graph; every other patch keeps its path (no such object in any earlier row).
-        if let Some(m) = patch.nodes.iter().find(|n| is_midi_in_obj(n)) {
+        // Cycle 55 (B60 step 2): so is a patch with a MIDI OUTPUT object (its extern sends are
+        // host output calls); no earlier row has one but r54_04.
+        let m_in = patch.nodes.iter().find(|n| is_midi_in_obj(n));
+        if let Some(m) = m_in.or_else(|| patch.nodes.iter().find(|n| is_midi_out_obj(n))) {
             if !midi_decoupled(patch) {
-                return Err(cerr(m, MIDI_SIGNAL_REFUSAL));
+                // A patch with a MIDI input object keeps cycle 54's text (B26).
+                let why = if m_in.is_some() {
+                    MIDI_SIGNAL_REFUSAL
+                } else {
+                    MIDI_OUT_SIGNAL_REFUSAL
+                };
+                return Err(cerr(m, why));
             }
             return build_queue(patch).map(|q| {
                 Some(ControlPlan {
@@ -10120,6 +10136,157 @@ const LIB_MIDIREALTIMEIN: &str = r#"#N canvas 951 312 204 190 12;
 #X connect 4 0 3 0;
 "#;
 
+// Cycle 55 (B60 step 2): hvcc's libs/pd/<x>out.pd, VERBATIM (harness/evidence/midiout-cycle55/hvcc_quotes.txt
+// [L1]-[L6]). Each ends in `s __hv_<x>out @hv_param`, an EXTERN send whose generated function calls the host's
+// send hook synchronously ([P1] [G1]); on the run-time queue path that send is a HOST OUTPUT call
+// (`QStmt::HostSend`, `pdlang_host_send`). `\$k` with no creation arg is 0 ([A1] of cycle 54).
+/// `hvcc/interpreters/pd2hv/libs/pd/noteout.pd`, verbatim.
+const LIB_NOTEOUT: &str = r#"#N canvas 734 290 278 331 10;
+#X obj 59 232 pack f f f;
+#X obj 59 264 s __hv_noteout @hv_param;
+#X obj 59 22 inlet note;
+#X obj 87 76 inlet vel;
+#X obj 126 133 loadbang;
+#X obj 116 163 f \$1;
+#X obj 116 106 inlet channel;
+#X obj 116 185 - 1;
+#X obj 116 208 max;
+#X obj 59 49 unpack f f f;
+#X connect 0 0 1 0;
+#X connect 2 0 9 0;
+#X connect 3 0 0 1;
+#X connect 4 0 5 0;
+#X connect 5 0 7 0;
+#X connect 6 0 5 0;
+#X connect 7 0 8 0;
+#X connect 8 0 0 2;
+#X connect 9 0 0 0;
+#X connect 9 1 0 1;
+#X connect 9 2 5 0;
+"#;
+/// `hvcc/interpreters/pd2hv/libs/pd/ctlout.pd`, verbatim.
+const LIB_CTLOUT: &str = r#"#N canvas 21 409 309 367 10;
+#X obj 59 278 pack f f f;
+#X obj 155 76 loadbang;
+#X obj 116 156 inlet channel;
+#X obj 59 310 s __hv_ctlout @hv_param;
+#X obj 59 11 inlet value;
+#X obj 116 203 f \$2;
+#X obj 87 76 inlet cc;
+#X obj 87 118 f \$1;
+#X obj 155 98 t b b;
+#X obj 116 225 - 1;
+#X obj 116 248 max;
+#X obj 59 43 unpack f f f;
+#X connect 0 0 3 0;
+#X connect 1 0 8 0;
+#X connect 2 0 5 0;
+#X connect 4 0 11 0;
+#X connect 5 0 9 0;
+#X connect 6 0 7 0;
+#X connect 7 0 0 1;
+#X connect 8 0 7 0;
+#X connect 8 1 5 0;
+#X connect 9 0 10 0;
+#X connect 10 0 0 2;
+#X connect 11 0 0 0;
+#X connect 11 1 7 0;
+#X connect 11 2 5 0;
+"#;
+/// `hvcc/interpreters/pd2hv/libs/pd/bendout.pd`, verbatim.
+const LIB_BENDOUT: &str = r#"#N canvas 282 275 248 326 10;
+#X obj 46 232 pack f f;
+#X obj 91 104 inlet channel;
+#X obj 91 155 f \$1;
+#X obj 108 129 loadbang;
+#X obj 46 262 s __hv_bendout @hv_param;
+#X obj 46 14 inlet bend;
+#X obj 46 72 + 8192;
+#X obj 91 181 - 1;
+#X obj 91 204 max;
+#X obj 46 43 unpack f f;
+#X connect 0 0 4 0;
+#X connect 1 0 2 0;
+#X connect 2 0 7 0;
+#X connect 3 0 2 0;
+#X connect 5 0 9 0;
+#X connect 6 0 0 0;
+#X connect 7 0 8 0;
+#X connect 8 0 0 1;
+#X connect 9 0 6 0;
+#X connect 9 1 2 0;
+"#;
+/// `hvcc/interpreters/pd2hv/libs/pd/pgmout.pd`, verbatim.
+const LIB_PGMOUT: &str = r#"#N canvas 611 471 232 295 10;
+#X obj 52 248 s __hv_pgmout @hv_param;
+#X obj 52 216 pack f f;
+#X obj 97 74 inlet channel;
+#X obj 97 146 f \$1;
+#X obj 114 106 loadbang;
+#X obj 52 16 inlet program;
+#X obj 97 168 - 1;
+#X obj 97 191 max;
+#X obj 52 168 - 1;
+#X obj 52 191 max;
+#X obj 52 44 unpack f f;
+#X connect 1 0 0 0;
+#X connect 2 0 3 0;
+#X connect 3 0 6 0;
+#X connect 4 0 3 0;
+#X connect 5 0 10 0;
+#X connect 6 0 7 0;
+#X connect 7 0 1 1;
+#X connect 8 0 9 0;
+#X connect 9 0 1 0;
+#X connect 10 0 8 0;
+#X connect 10 1 3 0;
+"#;
+/// `hvcc/interpreters/pd2hv/libs/pd/touchout.pd`, verbatim.
+const LIB_TOUCHOUT: &str = r#"#N canvas 311 459 231 322 10;
+#X obj 52 215 pack f f;
+#X obj 97 74 inlet channel;
+#X obj 97 146 f \$1;
+#X obj 114 106 loadbang;
+#X obj 52 21 inlet touch;
+#X obj 52 247 s __hv_touchout @hv_param;
+#X obj 97 168 - 1;
+#X obj 97 191 max;
+#X obj 52 44 unpack f f;
+#X connect 0 0 5 0;
+#X connect 1 0 2 0;
+#X connect 2 0 6 0;
+#X connect 3 0 2 0;
+#X connect 4 0 8 0;
+#X connect 6 0 7 0;
+#X connect 7 0 0 1;
+#X connect 8 0 0 0;
+#X connect 8 1 2 0;
+"#;
+/// `hvcc/interpreters/pd2hv/libs/pd/polytouchout.pd`, verbatim.
+const LIB_POLYTOUCHOUT: &str = r#"#N canvas 259 393 278 331 10;
+#X obj 59 232 pack f f f;
+#X obj 126 133 loadbang;
+#X obj 116 163 f \$1;
+#X obj 116 106 inlet channel;
+#X obj 116 185 - 1;
+#X obj 116 208 max;
+#X obj 59 264 s __hv_polytouchout @hv_param;
+#X obj 59 15 inlet touch;
+#X obj 87 76 inlet note;
+#X obj 59 38 unpack f f f;
+#X connect 0 0 6 0;
+#X connect 1 0 2 0;
+#X connect 2 0 4 0;
+#X connect 3 0 2 0;
+#X connect 4 0 5 0;
+#X connect 5 0 0 2;
+#X connect 7 0 9 0;
+#X connect 8 0 0 1;
+#X connect 9 0 0 0;
+#X connect 9 1 0 1;
+#X connect 9 2 2 0;
+"#;
+
 // ---- the queue path: diagnostics ---------------------------------------------
 
 /// Cycle 46: a class the run-time queue path does not lower.
@@ -10193,10 +10360,73 @@ pub const HOST_NODES: u32 = 256;
 pub const MIDI_SIGNAL_REFUSAL: &str = "a MIDI input object in a patch whose control part has an edge to \
      or from a signal object is not lowered (B60 step 1: host messages run on the control-only run-time \
      queue; hvcc accepts it)";
+/// Cycle 55: the same for a patch whose only MIDI objects are output objects.
+pub const MIDI_OUT_SIGNAL_REFUSAL: &str = "a MIDI output object in a patch whose control part has an edge \
+     to or from a signal object is not lowered (B60 step 2: host output runs on the control-only run-time \
+     queue; hvcc accepts it)";
 
 /// Cycle 54: is `n` one of hvcc's MIDI input objects?
 pub fn is_midi_in_obj(n: &Node) -> bool {
     n.kind == NodeKind::Object && MIDI_IN_CLASSES.contains(&n.name.as_str())
+}
+
+/// Cycle 55 (B60 step 2): hvcc's MIDI output objects pdlang lowers (libs/pd/<x>out.pd, quotes
+/// [L1]-[L6] of harness/evidence/midiout-cycle55/hvcc_quotes.txt). `midiout` is not one of them
+/// (MIDIOUT_REFUSAL).
+pub const MIDI_OUT_CLASSES: [&str; 6] = [
+    "noteout",
+    "ctlout",
+    "bendout",
+    "pgmout",
+    "touchout",
+    "polytouchout",
+];
+/// Cycle 55: the extern sends they end in (`s <name> @hv_param`, quotes [P1] [G1]) and the float
+/// count their `pack` always sends = the floats hvcc's test_midi_out.cpp send hook reads ([D4]).
+/// A send to one of these names is a HOST OUTPUT call (`QStmt::HostSend`, `pdlang_host_send`).
+pub const MIDI_OUT_SENDS: [(&str, u32); 6] = [
+    ("__hv_noteout", 3),
+    ("__hv_ctlout", 3),
+    ("__hv_polytouchout", 3),
+    ("__hv_pgmout", 2),
+    ("__hv_touchout", 2),
+    ("__hv_bendout", 2),
+];
+/// Cycle 55: `midiout` (libs/pd/midiout.pd, quotes [L7]) stays refused.
+pub const MIDIOUT_REFUSAL: &str = "`midiout` is not lowered (B60 step 2 lowers noteout / ctlout / bendout / \
+     pgmout / touchout / polytouchout only: midiout sends ANY message unconverted to `__hv_midiout` and a \
+     loadbang-time port number to `__hv_midioutport`, and hvcc's own test_midiout vector is @SkipTest with no \
+     golden, so no oracle checks it); hvcc accepts it";
+/// Cycle 55: a message into a host-output send that is not exactly the floats hvcc's send hook reads.
+pub const HOST_SEND_SHAPE_REFUSAL: &str = "a message into an extern MIDI output send (`s __hv_<x>out \
+     @hv_param`) that is not exactly the float count its libs/pd abstraction sends (hvcc's send hook reads \
+     fixed float indices of it, test_midi_out.cpp:66-117) is not lowered";
+/// Cycle 55: the reference trace's label for a host-output call (`QMachine` / `QueuePlan::run_host`):
+/// this prefix + the send hash as 8 hex digits; never a `print` label (those are plain symbols).
+pub const HOST_SEND_LABEL: &str = "\u{1}pdlang_host_send:";
+
+/// Cycle 55: is `n` one of the MIDI output objects pdlang lowers?
+pub fn is_midi_out_obj(n: &Node) -> bool {
+    n.kind == NodeKind::Object && MIDI_OUT_CLASSES.contains(&n.name.as_str())
+}
+
+/// Cycle 55: a MIDI input or output object (a patch with one goes to the run-time queue path).
+pub fn is_midi_obj(n: &Node) -> bool {
+    is_midi_in_obj(n) || is_midi_out_obj(n)
+}
+
+/// Cycle 55: `s <name> @hv_param` with `<name>` one of MIDI_OUT_SENDS: (hvcc hash, float count).
+fn host_send_of(n: &Node) -> Option<(u32, u32)> {
+    if !is_send_obj(n) {
+        return None;
+    }
+    match n.args.as_slice() {
+        [Arg::Sym(s), Arg::Sym(t)] if t == "@hv_param" => MIDI_OUT_SENDS
+            .iter()
+            .find(|(m, _)| m == s)
+            .map(|(m, k)| (hv_hash_str(m), *k)),
+        _ => None,
+    }
 }
 
 fn midi_lib(name: &str) -> Option<&'static str> {
@@ -10209,6 +10439,13 @@ fn midi_lib(name: &str) -> Option<&'static str> {
         "polytouchin" => LIB_POLYTOUCHIN,
         "midiin" => LIB_MIDIIN,
         "midirealtimein" => LIB_MIDIREALTIMEIN,
+        // Cycle 55: the MIDI output objects.
+        "noteout" => LIB_NOTEOUT,
+        "ctlout" => LIB_CTLOUT,
+        "bendout" => LIB_BENDOUT,
+        "pgmout" => LIB_PGMOUT,
+        "touchout" => LIB_TOUCHOUT,
+        "polytouchout" => LIB_POLYTOUCHOUT,
         _ => return None,
     })
 }
@@ -10225,8 +10462,11 @@ fn midi_decoupled(patch: &Patch) -> bool {
         })
 }
 
-const QUEUE_NEW: [&str; 12] = [
+const QUEUE_NEW: [&str; 15] = [
     MIDI_SIGNAL_REFUSAL,
+    MIDI_OUT_SIGNAL_REFUSAL,
+    MIDIOUT_REFUSAL,
+    HOST_SEND_SHAPE_REFUSAL,
     QUEUE_OBJ_REFUSAL,
     QUEUE_BINOP_REFUSAL,
     QUEUE_UNOP_REFUSAL,
@@ -10305,6 +10545,12 @@ pub enum QStmt {
     Print {
         label: String,
         atoms: Vec<QAtom>,
+    },
+    /// Cycle 55 (B60 step 2): an extern send's `getSendHook()(_c, name, hash, m)` (ControlSend.py,
+    /// quotes [G1]): `pdlang_host_send(ctx, hash, ts, floats, n)` with the dispatch's ts.
+    HostSend {
+        hash: u32,
+        atoms: Vec<QV>,
     },
     /// `cDelay_onMessage` inlet 0 (anything but flush / clear): schedule a copy
     /// at `ts + delay` into the first free of the 8 slots, as target `target`.
@@ -10438,6 +10684,18 @@ pub fn samples_of(v: f32) -> u32 {
 }
 
 impl QueuePlan {
+    /// Cycle 55: does some dispatch call the host output hook (`pdlang_host_send`)?
+    pub fn has_host_send(&self) -> bool {
+        fn any(b: &[QStmt]) -> bool {
+            b.iter().any(|s| match s {
+                QStmt::HostSend { .. } => true,
+                QStmt::If(_, a, c) => any(a) || any(c),
+                _ => false,
+            })
+        }
+        self.targets.iter().any(|t| any(&t.body))
+    }
+
     pub fn has_print(&self) -> bool {
         fn any(b: &[QStmt]) -> bool {
             b.iter().any(|s| match s {
@@ -10682,6 +10940,12 @@ impl<'a> QMachine<'a> {
                         })
                         .collect();
                     self.prints.push((ts, label.clone(), v));
+                }
+                // Cycle 55: the host output call, in the same trace (its order vs print matters).
+                QStmt::HostSend { hash, atoms } => {
+                    let v = atoms.iter().map(|x| TVal::F(Self::val(loc, x))).collect();
+                    self.prints
+                        .push((ts, format!("{}{:08x}", HOST_SEND_LABEL, hash), v));
                 }
                 QStmt::Sched {
                     delay,
@@ -11147,6 +11411,8 @@ struct QSim<'a> {
     pos: HashMap<usize, usize>,
     out: HashMap<(usize, usize), Vec<(usize, usize)>>,
     send_name: HashMap<usize, String>,
+    /// Cycle 55: the extern MIDI output sends: node -> (hvcc hash, float count).
+    host_send: HashMap<usize, (u32, u32)>,
     bus: HashMap<String, Vec<usize>>,
     stateful: HashSet<usize>,
     origin: SynOrigin,
@@ -11592,6 +11858,23 @@ impl<'a> QSim<'a> {
                 )
             }
             "s" | "send" => {
+                // Cycle 55: an extern MIDI output send calls the host's hook FIRST, then the
+                // in-patch receivers of its name (ControlSend.get_C_impl, quotes [G1]).
+                if let Some((hash, k)) = self.host_send.get(&node).cloned() {
+                    let fl: Option<Vec<QV>> = msg
+                        .iter()
+                        .map(|a| match a {
+                            QAtom::F(v) => Some(v.clone()),
+                            _ => None,
+                        })
+                        .collect();
+                    match fl {
+                        Some(f) if f.len() == k as usize => {
+                            self.push(out, QStmt::HostSend { hash, atoms: f })?
+                        }
+                        _ => return Err(cerr(n, HOST_SEND_SHAPE_REFUSAL)),
+                    }
+                }
                 let rs = self
                     .send_name
                     .get(&node)
@@ -12157,8 +12440,23 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
     };
     let mut send_name: HashMap<usize, String> = HashMap::new();
     let mut bus: HashMap<String, Vec<usize>> = HashMap::new();
+    // Cycle 55 (B60 step 2): `midiout` stays refused; every `s __hv_<x>out @hv_param` (the MIDI
+    // output abstractions' extern sends, quotes [P1]) is a host output call.
+    if let Some(n) = p
+        .nodes
+        .iter()
+        .find(|n| n.kind == NodeKind::Object && n.name == "midiout")
+    {
+        return Err(cerr(n, MIDIOUT_REFUSAL));
+    }
+    let mut host_send: HashMap<usize, (u32, u32)> = HashMap::new();
     for n in &p.nodes {
-        if is_send_obj(n) {
+        if let Some(h) = host_send_of(n) {
+            host_send.insert(n.index, h);
+            if let Some(Arg::Sym(s)) = n.args.first() {
+                send_name.insert(n.index, s.clone());
+            }
+        } else if is_send_obj(n) {
             send_name.insert(n.index, bus_name(n)?);
         } else if is_recv_obj(n) {
             bus.entry(bus_name(n)?).or_default().push(n.index);
@@ -12259,6 +12557,7 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
         pos,
         out,
         send_name,
+        host_send,
         bus,
         stateful,
         origin,

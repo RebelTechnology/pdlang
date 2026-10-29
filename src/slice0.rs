@@ -4353,6 +4353,8 @@ fn build_graph_module_inner<'ctx>(
                     || c.timed.as_ref().map(|t| t.has_print()).unwrap_or(false)
                     // Cycle 46: a run-time queue plan's prints.
                     || c.queue.as_ref().map(|q| q.has_print()).unwrap_or(false)
+                    // Cycle 55: a run-time queue plan's host output calls (test_midi_out: no dac~, no print).
+                    || c.queue.as_ref().map(|q| q.has_host_send()).unwrap_or(false)
                     // Cycle 53: a `threshold~` whose bangs reach a print (run-time prints).
                     || c
                         .sigctl
@@ -17297,6 +17299,47 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                         )
                         .unwrap();
                     }
+                }
+                // Cycle 55 (B60 step 2): `pdlang_host_send(ctx, hash, ts, floats, n)` (docs/STATE-ABI.md
+                // "Host output"), hvcc's extern send `getSendHook()(_c, name, hash, m)`, called
+                // synchronously from the dispatch (quotes [G1]). The import is declared on first use, so
+                // a module without such a send has no new symbol.
+                QStmt::HostSend { hash, atoms } => {
+                    let f = self.module.get_function("pdlang_host_send").unwrap_or_else(|| {
+                        let ty = llctx.void_type().fn_type(
+                            &[
+                                ptrt.into(),
+                                i32t.into(),
+                                i32t.into(),
+                                ptrt.into(),
+                                i32t.into(),
+                            ],
+                            false,
+                        );
+                        self.module
+                            .add_function("pdlang_host_send", ty, Some(Linkage::External))
+                    });
+                    let arr_ty = f32t.array_type(atoms.len() as u32);
+                    let arr = entry_alloca(b, arr_ty, "q.out");
+                    for (i, a) in atoms.iter().enumerate() {
+                        let idx = [i32t.const_zero(), i32t.const_int(i as u64, false)];
+                        // SAFETY: i < atoms.len(), inside the alloca.
+                        let ep =
+                            unsafe { b.build_in_bounds_gep(arr_ty, arr, &idx, "q.op") }.unwrap();
+                        b.build_store(ep, self.v(a, loc)).unwrap();
+                    }
+                    b.build_call(
+                        f,
+                        &[
+                            self.pctx.into(),
+                            i32t.const_int(*hash as u64, false).into(),
+                            self.ts.into(),
+                            arr.into(),
+                            i32t.const_int(atoms.len() as u64, false).into(),
+                        ],
+                        "",
+                    )
+                    .unwrap();
                 }
                 QStmt::Sched { delay, target, pay } => {
                     let d = *delay as usize;
