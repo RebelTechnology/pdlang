@@ -3819,6 +3819,451 @@ pub fn check_hvcc_rejects(patch: &Patch) -> Result<(), String> {
     Ok(())
 }
 
+// ---- cycle 48 (w2-ctlstrict, B50): no box is dropped silently ----------------
+//
+// hvcc resolves EVERY `#X obj` box (PdParser.graph_from_file, quotes in
+// harness/evidence/ctlstrict-cycle48/hvcc_quotes.txt): a user abstraction, then
+// `libs/pd_converted`, `libs/heavy_converted`, `libs/pd`, `libs/heavy`, `libs/else`,
+// `libs/cyclone`, `libs/<sub>/`, then `__PD_CLASSES` (+ the PdBinopObject spellings),
+// then a float literal; anything else is `ERROR_UNKNOWN_OBJECT` ("Don't know how to
+// parse object ..."), connected or not. pdlang lowered only what its signal walk
+// (from `dac~`) and its control plan reach, so an unconnected box of a class it does
+// not lower vanished (B50; cycle 47 test-loadbang printed a WRONG trace that way).
+
+/// The class marker of the B50 diagnostic.
+pub const B50_NOT_LOWERED: &str = "is not lowered by pdlang (an unconnected or unreachable box is \
+     not dropped silently)";
+
+/// pdlang's signal classes (the `slice0::resolve_edge` arms + its sinks).
+const LOWERED_SIGNAL: &[&str] = &[
+    "osc~",
+    "phasor~",
+    "line~",
+    "sig~",
+    "*~",
+    "+~",
+    "-~",
+    "/~",
+    "max~",
+    "min~",
+    "clip~",
+    "wrap~",
+    "lop~",
+    "hip~",
+    "noise~",
+    "bp~",
+    "abs~",
+    "exp~",
+    "q8_sqrt~",
+    "mtof~",
+    "dbtopow~",
+    "dbtorms~",
+    "ftom~",
+    "powtodb~",
+    "rmstodb~",
+    "samphold~",
+    "cos~",
+    "sqrt~",
+    "rpole~",
+    "rzero~",
+    "rzero_rev~",
+    "biquad~",
+    "cpole~",
+    "czero~",
+    "czero_rev~",
+    "r~",
+    "receive~",
+    "catch~",
+    "delread~",
+    "vd~",
+    "delread4~",
+    "dac~",
+    "delwrite~",
+    "throw~",
+    "s~",
+    "send~",
+];
+
+/// pdlang's control classes (static schedule, timed table, run-time queue, value
+/// expansion, binops / unops). `bng` / `tgl` only without a send / receive name.
+const LOWERED_CONTROL: &[&str] = &[
+    "loadbang",
+    "t",
+    "trigger",
+    "del",
+    "delay",
+    "bng",
+    "print",
+    "s",
+    "send",
+    "r",
+    "receive",
+    "+",
+    "-",
+    "*",
+    "/",
+    "div",
+    "mod",
+    "%",
+    "<<",
+    ">>",
+    "&",
+    "|",
+    "==",
+    "!=",
+    "&&",
+    "||",
+    "<",
+    "<=",
+    ">",
+    ">=",
+    "max",
+    "min",
+    "pow",
+    "atan2",
+    "abs",
+    "sin",
+    "cos",
+    "tan",
+    "atan",
+    "exp",
+    "log",
+    "sqrt",
+    "wrap",
+    "@hv_obj log2",
+    "@hv_obj log10",
+    "bang",
+    "b",
+    "f",
+    "float",
+    "i",
+    "int",
+    "change",
+    "moses",
+    "sel",
+    "select",
+    "route",
+    "spigot",
+    "swap",
+    "pack",
+    "unpack",
+    "clip",
+    "mtof",
+    "ftom",
+    "dbtopow",
+    "dbtorms",
+    "powtodb",
+    "rmstodb",
+    "list",
+    "until",
+    "stripnote",
+    "random",
+    "makenote",
+    "pipe",
+    "timer",
+    "metro",
+    "line",
+    "tgl",
+];
+
+/// Classes whose box is output-neutral in hvcc when it has NO connection (quoted):
+/// `declare` (libs/pd/declare.pd: one comment; `#X declare` records, not boxes, add
+/// search paths), `cnv` (libs/pd/cnv.pd: one comment), `block~` (PdParser: replaced by
+/// a comment, WARNING_USELESS_OBJECT).
+const NEUTRAL_UNCONNECTED: &[&str] = &["declare", "cnv", "block~"];
+
+/// hvcc's class names at the pinned checkout (6fa166d): the files of `libs/pd` (117),
+/// `libs/heavy` (3), `libs/heavy_converted` (1), `libs/else` (2) and `libs/cyclone`
+/// (20; also spelled `else/…` / `cyclone/…` through `libs/<sub>/`), `__PD_CLASSES`
+/// (PdParser.py:797-825) and `PdBinopObject.__PD_HEAVY_DICT` (PdBinopObject.py:28-77).
+/// `hvcc_class_list_matches_checkout` re-derives it from the checkout.
+pub const HVCC_CLASSES_LIBS: &[(&str, &[&str])] = &[
+    (
+        "pd",
+        &[
+            "abs",
+            "abs~",
+            "atan",
+            "atan2",
+            "b",
+            "bang",
+            "bang~",
+            "bendin",
+            "bendout",
+            "biquad~",
+            "bng",
+            "bp~",
+            "change",
+            "clip",
+            "clip~",
+            "cnv",
+            "cos",
+            "cos~",
+            "cpole~",
+            "ctlin",
+            "ctlout",
+            "czero_rev~",
+            "czero~",
+            "dbtopow",
+            "dbtopow~",
+            "dbtorms",
+            "dbtorms~",
+            "declare",
+            "del",
+            "delay",
+            "delread4~",
+            "delread~",
+            "delwrite~",
+            "div",
+            "env~",
+            "exp",
+            "exp~",
+            "f",
+            "float",
+            "floatatom",
+            "ftom",
+            "ftom~",
+            "hip~",
+            "hradio",
+            "hsl",
+            "i",
+            "int",
+            "line",
+            "line~",
+            "list",
+            "loadbang",
+            "log",
+            "lop~",
+            "makenote",
+            "metro",
+            "midiin",
+            "midiout",
+            "midirealtimein",
+            "moses",
+            "mtof",
+            "mtof~",
+            "nbx",
+            "noise~",
+            "notein",
+            "noteout",
+            "osc~",
+            "pgmin",
+            "pgmout",
+            "phasor~",
+            "pipe",
+            "poly",
+            "polytouchin",
+            "polytouchout",
+            "powtodb",
+            "powtodb~",
+            "print",
+            "q8_rsqrt~",
+            "q8_sqrt~",
+            "random",
+            "rmstodb",
+            "rmstodb~",
+            "rpole~",
+            "rsqrt~",
+            "rzero_rev~",
+            "rzero~",
+            "samphold~",
+            "samplerate~",
+            "sig~",
+            "sin",
+            "snapshot~",
+            "spigot",
+            "sqrt",
+            "sqrt~",
+            "stripnote",
+            "swap",
+            "symbol",
+            "symbolatom",
+            "tabosc4~",
+            "tabplay~",
+            "tabread",
+            "tabread4~",
+            "tabread~",
+            "tabwrite",
+            "tabwrite~",
+            "tan",
+            "tgl",
+            "threshold~",
+            "timer",
+            "touchin",
+            "touchout",
+            "until",
+            "vcf~",
+            "vd~",
+            "vradio",
+            "vsl",
+            "wrap",
+            "wrap~",
+        ],
+    ),
+    ("heavy", &["conv~", "lorenz~", "pdnam~"]),
+    ("heavy_converted", &["lorenz~"]),
+    ("else", &["knob", "popmenu"]),
+    (
+        "cyclone",
+        &[
+            "acosh~",
+            "acos~",
+            "asinh~",
+            "asin~",
+            "atan2~",
+            "atanh~",
+            "atan~",
+            "bitand~",
+            "bitnot~",
+            "bitor~",
+            "bitsafe~",
+            "bitxor~",
+            "cartopol~",
+            "cosh~",
+            "cosx~",
+            "poltocar~",
+            "sinh~",
+            "sinx~",
+            "tanh~",
+            "tanx~",
+        ],
+    ),
+];
+
+/// `__PD_CLASSES` keys + the PdBinopObject Pd spellings.
+pub const HVCC_CLASSES_PY: &[&str] = &[
+    "adc~", "dac~", "expr", "expr~", "inlet", "inlet~", "outlet", "outlet~", "pack", "pd", "route",
+    "sel", "select", "t", "trigger", "table", "unpack", "s", "send", "s~", "send~", "throw~", "r",
+    "receive", "r~", "receive~", "catch~", "+", "+~", "-", "-~", "*", "*~", "/", "/~", "mod", "%",
+    "max", "max~", "min", "min~", "&", "&&", "|", "||", "==", "!=", "<", "<=", ">", ">=", "pow",
+    "pow~", ">>", "<<",
+];
+
+/// `PdBinopObject.__PD_HEAVY_DICT_CYCLONE` (also spelled `cyclone/…`).
+pub const HVCC_CLASSES_CYCLONE_BINOP: &[&str] = &[
+    ">~",
+    "greaterthan~",
+    ">=~",
+    "greaterthaneq~",
+    "<~",
+    "lessthan~",
+    "<=~",
+    "lessthaneq~",
+    "==~",
+    "equals~",
+    "!=~",
+    "notequals~",
+];
+
+/// Where hvcc finds `class` (a box class), if it knows it at all (ignoring user
+/// abstractions, which the front end loads or refuses before lowering).
+pub fn hvcc_class_source(class: &str) -> Option<String> {
+    let (sub, base) = match class.split_once('/') {
+        Some((s, b)) if s == "else" || s == "cyclone" => (Some(s), b),
+        _ => (None, class),
+    };
+    for (dir, names) in HVCC_CLASSES_LIBS {
+        if names.contains(&base) && sub.map(|s| s == *dir).unwrap_or(true) {
+            let ext = if *dir == "heavy_converted" {
+                "hv.json"
+            } else {
+                "pd"
+            };
+            return Some(format!("libs/{}/{}.{}", dir, base, ext));
+        }
+    }
+    if (sub.is_none() && HVCC_CLASSES_PY.contains(&class))
+        || (sub != Some("else") && HVCC_CLASSES_CYCLONE_BINOP.contains(&base))
+    {
+        return Some("PdParser.__PD_CLASSES / PdBinopObject".to_string());
+    }
+    None
+}
+
+/// Cycle 48 (B50): refuse every node of `patch` whose class pdlang does not lower
+/// and whose box is not provably output-neutral in hvcc, wherever it sits
+/// (connected, unconnected, unreachable). Called by `slice0` ONLY after every
+/// other check accepted the patch, so no refused patch changes its diagnostic (B26).
+/// ONE diagnostic, for the first such node in file order.
+pub fn check_lowered_classes(patch: &Patch) -> Result<(), String> {
+    let touched = |i: usize| {
+        patch
+            .edges
+            .iter()
+            .any(|e| e.src_node == i || e.dst_node == i)
+    };
+    for n in &patch.nodes {
+        let why: String = match n.kind {
+            // `text` = pd2hv's comment; `restore` = a sub-canvas box (`pd NAME` /
+            // `graph`) whose contents are nodes of their own, checked one by one.
+            NodeKind::Placeholder if matches!(n.name.as_str(), "msg" | "text" | "restore") => {
+                continue
+            }
+            NodeKind::Placeholder => {
+                let hv = match n.name.as_str() {
+                    "floatatom" | "symbolatom" => {
+                        format!("hvcc accepts it (libs/pd/{}.pd)", n.name)
+                    }
+                    _ => format!("{} (\"Don't know how to parse line\")", HVCC_REJECTS),
+                };
+                format!("the `#X {}` record {}; {}", n.name, B50_NOT_LOWERED, hv)
+            }
+            NodeKind::Object if is_null_object(patch, n) => continue,
+            NodeKind::Object => {
+                let c = n.name.as_str();
+                let gui_named =
+                    (c == "bng" && !bng_names_empty(n)) || (c == "tgl" && !tgl_names_empty(n));
+                if !gui_named
+                    && (LOWERED_SIGNAL.contains(&c)
+                        || LOWERED_CONTROL.contains(&c)
+                        || float_obj_value(n).is_some())
+                {
+                    continue;
+                }
+                if !touched(n.index)
+                    && (NEUTRAL_UNCONNECTED.contains(&c) || (c == "table" && !n.args.is_empty()))
+                {
+                    continue;
+                }
+                if gui_named {
+                    format!(
+                        "a `{}` with a send / receive name {}; hvcc accepts it (libs/pd/{}.pd)",
+                        c, B50_NOT_LOWERED, c
+                    )
+                } else if NEUTRAL_UNCONNECTED.contains(&c) || c == "table" {
+                    format!(
+                        "class `{}` {} except as an unconnected box{} (output-neutral in hvcc)",
+                        c,
+                        B50_NOT_LOWERED,
+                        if c == "table" { " with a name" } else { "" }
+                    )
+                } else if c.is_empty() {
+                    format!("an empty box with a connection {}", B50_NOT_LOWERED)
+                } else if c.contains('$') {
+                    format!(
+                        "class `{}` {}; a `$` in a class name is resolved by hvcc (not checked here)",
+                        c, B50_NOT_LOWERED
+                    )
+                } else {
+                    match hvcc_class_source(c) {
+                        Some(src) => format!(
+                            "class `{}` {}; hvcc accepts it ({}), pdlang does not lower it yet",
+                            c, B50_NOT_LOWERED, src
+                        ),
+                        None => format!(
+                            "class `{}` {}; {} (ERROR_UNKNOWN_OBJECT: Don't know how to parse \
+                             object \"{}\")",
+                            c, B50_NOT_LOWERED, HVCC_REJECTS, c
+                        ),
+                    }
+                }
+            }
+        };
+        return Err(cerr(n, &why));
+    }
+    Ok(())
+}
+
 impl ControlPlan {
     /// Build the static schedule for `patch`. `Ok(None)`: the patch has no
     /// control at all (no msg / loadbang / t / del / bng / line~ and no edge into
@@ -9851,5 +10296,208 @@ mod misc_tests {
         // distinct extern names, and an inlet~ inside a sub-patch, are not this check's
         let ok = "#N canvas 0 0 100 100 10;\n#X obj 10 10 r a1 @hv_param;\n#X obj 10 30 r b1 @hv_param;\n";
         assert!(check_hvcc_rejects(&parse_patch(ok).expect("parses")).is_ok());
+    }
+}
+
+/// Cycle 48 (w2-ctlstrict): B50 (no silent drop of a box pdlang does not lower).
+#[cfg(test)]
+mod strict_tests {
+    use super::*;
+    use crate::pdparse::parse_patch;
+
+    const CHAIN: &str = "#N canvas 0 0 100 100 10;\n#X obj 10 10 loadbang;\n#X msg 10 30 5;\n\
+                         #X obj 10 50 print out;\n";
+    const CHAIN_CONN: &str = "#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+    const SIG: &str = "#N canvas 0 0 100 100 10;\n#X obj 10 10 osc~ 440;\n#X obj 10 50 dac~;\n";
+    const SIG_CONN: &str = "#X connect 0 0 1 0;\n#X connect 0 0 1 1;\n";
+
+    fn chk(head: &str, extra: &str, conn: &str) -> Result<(), String> {
+        check_lowered_classes(
+            &parse_patch(&format!("{}{}\n{}", head, extra, conn)).expect("parses"),
+        )
+    }
+
+    fn graph(pd: &str) -> Result<(), String> {
+        let ctx = inkwell::context::Context::create();
+        crate::slice0::build_ctx_module_from_graph_seeded(
+            &ctx,
+            "t",
+            &parse_patch(pd).unwrap(),
+            None,
+        )
+        .map(|_| ())
+    }
+
+    #[test]
+    fn b50_unknown_box_anywhere_is_refused() {
+        // The judge's cycle-47 reproducer: an unconnected unknown box beside a working chain.
+        let e = chk(CHAIN, "#X obj 100 100 foobarxyz 3;", CHAIN_CONN).unwrap_err();
+        assert!(
+            e.starts_with("control: `foobarxyz` (node 3): class `foobarxyz`"),
+            "{}",
+            e
+        );
+        assert!(
+            e.contains(B50_NOT_LOWERED) && e.contains(HVCC_REJECTS),
+            "{}",
+            e
+        );
+        assert!(e.contains("ERROR_UNKNOWN_OBJECT"), "{}", e);
+        // ... and through the whole lowering (rc 15 in the binary): it compiled before.
+        let pd = format!("{}#X obj 100 100 foobarxyz 3;\n{}", CHAIN, CHAIN_CONN);
+        assert!(graph(&format!("{}{}", CHAIN, CHAIN_CONN)).is_ok());
+        assert!(graph(&pd).unwrap_err().contains(B50_NOT_LOWERED));
+        // An unknown SIGNAL class in a signal-only patch (no control plan at all).
+        let e = chk(SIG, "#X obj 100 100 foo~ 2;", SIG_CONN).unwrap_err();
+        assert!(
+            e.contains("`foo~` (node 2)") && e.contains(HVCC_REJECTS),
+            "{}",
+            e
+        );
+        // A connected but unreachable unknown chain (no source reaches it).
+        let e = chk(
+            SIG,
+            "#X obj 100 100 osc~ 3;\n#X obj 100 130 foo~;",
+            &format!("{}#X connect 2 0 3 0;\n", SIG_CONN),
+        )
+        .unwrap_err();
+        assert!(e.contains("`foo~` (node 3)"), "{}", e);
+        // ONE diagnostic: the first offending node in file order.
+        let e = chk(
+            CHAIN,
+            "#X obj 100 100 zzz;\n#X obj 100 130 yyy;",
+            CHAIN_CONN,
+        )
+        .unwrap_err();
+        assert!(e.contains("`zzz` (node 3)") && !e.contains("yyy"), "{}", e);
+    }
+
+    #[test]
+    fn b50_hvcc_known_but_not_lowered_says_hvcc_accepts() {
+        for (extra, src) in [
+            ("#X obj 100 100 tabread tt;", "libs/pd/tabread"),
+            ("#X obj 100 100 snapshot~;", "libs/pd/snapshot~"),
+            ("#X obj 100 100 expr $f1+1;", "PdParser.__PD_CLASSES"),
+            ("#X obj 100 100 cyclone/sinh~;", "libs/cyclone/sinh~"),
+            ("#X obj 100 100 lorenz~;", "libs/heavy/lorenz~"),
+            ("#X obj 100 100 samplerate~;", "libs/pd/samplerate~"),
+        ] {
+            let e = chk(SIG, extra, SIG_CONN).unwrap_err();
+            assert!(
+                e.contains("hvcc accepts it (") && e.contains(src),
+                "{} -> {}",
+                extra,
+                e
+            );
+            assert!(!e.contains(HVCC_REJECTS), "{}", e);
+        }
+        // A GUI atom record and an unknown record.
+        let e = chk(SIG, "#X floatatom 100 100 5 0 0 0 - - -;", SIG_CONN).unwrap_err();
+        assert!(
+            e.contains("the `#X floatatom` record") && e.contains("libs/pd/floatatom.pd"),
+            "{}",
+            e
+        );
+        let e = chk(SIG, "#X scalar 100 100;", SIG_CONN).unwrap_err();
+        assert!(
+            e.contains("the `#X scalar` record") && e.contains(HVCC_REJECTS),
+            "{}",
+            e
+        );
+        // Named GUI objects: pdlang lowers bng / tgl only without names.
+        let e = chk(
+            SIG,
+            "#X obj 50 70 bng 15 250 50 0 snd empty empty 17 7 0 10 -262144 -1 -1;",
+            SIG_CONN,
+        )
+        .unwrap_err();
+        assert!(e.contains("a `bng` with a send / receive name"), "{}", e);
+        let e = chk(
+            SIG,
+            "#X obj 50 70 tgl 15 0 empty rcv empty 17 7 0 10 -262144 -1 -1 0 1;",
+            SIG_CONN,
+        )
+        .unwrap_err();
+        assert!(e.contains("a `tgl` with a send / receive name"), "{}", e);
+    }
+
+    #[test]
+    fn b50_neutral_and_lowered_boxes_stay_accepted() {
+        for extra in [
+            "#X obj 50 70 declare -path abs;",
+            "#X obj 50 70 cnv 15 100 60 empty empty empty 20 12 0 14 -233017 -66577 0;",
+            "#X obj 50 70 block~ 64;",
+            "#X obj 50 70 table tt 10;",
+            "#X obj 50 70;",
+            "#X text 50 70 a comment;",
+            "#X obj 50 70 metro 100;",
+            "#X obj 50 70 osc~ 3;",
+            "#X obj 50 70 s foo;",
+            "#X obj 50 70 3.5;",
+            "#X obj 50 70 bng 15 250 50 0 empty empty empty 17 7 0 10 -262144 -1 -1;",
+        ] {
+            assert_eq!(chk(CHAIN, extra, CHAIN_CONN), Ok(()), "{}", extra);
+            assert_eq!(chk(SIG, extra, SIG_CONN), Ok(()), "{}", extra);
+        }
+        // Neutral only while unconnected; a `table` needs its name (PdTableObject errors).
+        let e = chk(
+            CHAIN,
+            "#X obj 50 70 declare;",
+            &format!("{}#X connect 1 0 3 0;\n", CHAIN_CONN),
+        )
+        .unwrap_err();
+        assert!(e.contains("except as an unconnected box"), "{}", e);
+        let e = chk(SIG, "#X obj 50 70 table;", SIG_CONN).unwrap_err();
+        assert!(
+            e.contains("except as an unconnected box with a name"),
+            "{}",
+            e
+        );
+        // An empty box WITH a connection is not hvcc's null-object comment.
+        let e = chk(
+            CHAIN,
+            "#X obj 50 70;",
+            &format!("{}#X connect 1 0 3 0;\n", CHAIN_CONN),
+        )
+        .unwrap_err();
+        assert!(e.contains("an empty box with a connection"), "{}", e);
+    }
+
+    #[test]
+    fn b50_lowered_names_are_hvcc_classes() {
+        for c in LOWERED_SIGNAL.iter().chain(LOWERED_CONTROL) {
+            if c.starts_with("@hv_obj ") {
+                continue;
+            }
+            assert!(hvcc_class_source(c).is_some(), "{} is not an hvcc class", c);
+        }
+        assert_eq!(hvcc_class_source("foobarxyz"), None);
+        assert_eq!(hvcc_class_source("else/sinh~"), None);
+        assert!(hvcc_class_source("else/knob").is_some());
+    }
+
+    /// The embedded hvcc lists equal the pinned checkout's library directories.
+    #[test]
+    fn hvcc_class_list_matches_checkout() {
+        let root = "/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs";
+        if !std::path::Path::new(root).is_dir() {
+            return; // no checkout mounted: nothing to compare (the list is quoted in the evidence)
+        }
+        for (dir, names) in HVCC_CLASSES_LIBS {
+            let ext = if *dir == "heavy_converted" {
+                ".hv.json"
+            } else {
+                ".pd"
+            };
+            let mut got: Vec<String> = std::fs::read_dir(format!("{}/{}", root, dir))
+                .unwrap()
+                .filter_map(|e| e.ok()?.file_name().into_string().ok())
+                .filter_map(|f| f.strip_suffix(ext).map(str::to_string))
+                .collect();
+            got.sort();
+            let mut want: Vec<String> = names.iter().map(|s| s.to_string()).collect();
+            want.sort();
+            assert_eq!(got, want, "libs/{}", dir);
+        }
     }
 }
