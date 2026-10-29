@@ -1616,8 +1616,7 @@ mod legacy {
             };
             let inlets = lets(&["inlet", "inlet~"]);
             let outlets = lets(&["outlet"]);
-            let sig_inlet =
-                |i: usize| cp.nodes.iter().any(|n| n.index == i && n.name == "inlet~");
+            let sig_inlet = |i: usize| cp.nodes.iter().any(|n| n.index == i && n.name == "inlet~");
             let sig_src = |i: usize| {
                 out.nodes
                     .iter()

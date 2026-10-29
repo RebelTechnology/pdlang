@@ -6386,7 +6386,8 @@ fn has_sigctl(patch: &Patch) -> bool {
 }
 
 /// Cycle 53: the NEW diagnostics of the signal -> control objects (reported as they are, B26).
-pub const SIGCTL_MANY_REFUSAL: &str = "more than one `snapshot~` / more than one `threshold~` in a \
+pub const SIGCTL_MANY_REFUSAL: &str =
+    "more than one `snapshot~` / more than one `threshold~` in a \
      patch: the order of their outputs within one sample follows hvcc's signal-function order, \
      which pdlang does not model (cycle 53)";
 pub const SIGCTL_SNAP_OUT_REFUSAL: &str = "a `snapshot~` output that reaches anything but a \
@@ -6428,7 +6429,10 @@ fn is_ctl_supported_m(n: &Node, timed: bool) -> bool {
     is_ctl_supported(n)
         || (timed
             && n.kind == NodeKind::Object
-            && matches!(n.name.as_str(), "pipe" | "timer" | "snapshot~" | "threshold~"))
+            && matches!(
+                n.name.as_str(),
+                "pipe" | "timer" | "snapshot~" | "threshold~"
+            ))
 }
 
 /// `pipe`'s delay (libs/pd/pipe.pd `@hv_arg \$1 delay float 0`).
@@ -6730,7 +6734,10 @@ impl TimedPlan {
 #[derive(Clone, Debug)]
 enum RawAtom {
     C(MAtom),
-    Timer { now: TsExpr, start: Option<TsExpr> },
+    Timer {
+        now: TsExpr,
+        start: Option<TsExpr>,
+    },
     /// Cycle 53: `snapshot~`'s run-time value.
     Snap,
 }
@@ -7385,16 +7392,15 @@ fn explore_timed(sim: Sim) -> Result<(TimedPlan, std::collections::BTreeSet<Stri
                 .collect();
             let key = (r.label.clone(), atoms);
             // Cycle 53: a template is (label, atoms, action).
-            let tpl = match (0..templates.len())
-                .position(|i| templates[i] == key && acts[i] == r.act)
-            {
-                Some(i) => i,
-                None => {
-                    templates.push(key);
-                    acts.push(r.act.clone());
-                    templates.len() - 1
-                }
-            };
+            let tpl =
+                match (0..templates.len()).position(|i| templates[i] == key && acts[i] == r.act) {
+                    Some(i) => i,
+                    None => {
+                        templates.push(key);
+                        acts.push(r.act.clone());
+                        templates.len() - 1
+                    }
+                };
             let ev = TEvent {
                 ts: r.ts,
                 tpl,
@@ -13240,5 +13246,175 @@ mod hostrecv_tests {
             tail
         )));
         assert_eq!(d.node(0).unwrap().name, "hsl");
+    }
+}
+
+/// Cycle 53 (w1-sigctl): signal -> control (`snapshot~`, `threshold~`) on the timed path.
+#[cfg(test)]
+mod sigctl_tests {
+    use super::*;
+    use crate::pdtree::parse_patch_file;
+
+    fn build(text: &str) -> Result<Option<ControlPlan>, String> {
+        let p = parse_patch_file("t.pd", &format!("#N canvas 0 0 100 100 10;\n{}", text))
+            .expect("parses");
+        ControlPlan::build(&desugar_gui(&p))
+    }
+    const S: f32 = TS_ONE_SAMPLE;
+
+    /// The one-sample term is an exact constant 1 at every sr, never "dominated" by an ms term.
+    #[test]
+    fn one_sample_term_comparisons() {
+        assert_eq!(ts_eval(&[S, 5.0], 48000.0), 241);
+        assert_eq!(ts_eval(&[S, S], 44100.0), 2);
+        assert_eq!(decide_le(&[S], &[], &[]).2, Some(false));
+        assert_eq!(decide_le(&[], &[S], &[]).2, Some(true));
+        assert_eq!(decide_le(&[S, 5.0], &[S, 5.0], &[]).2, Some(true));
+        assert_eq!(decide_le(&[S, S], &[S], &[]).2, Some(false));
+        assert!(
+            !dominated(&[S], &[1.0]),
+            "1 sample <= floor(1 ms * r) fails for r < 1"
+        );
+        // 1 sample vs 5 ms: not provable for every r: a fork.
+        assert_eq!(decide_le(&[S], &[5.0], &[]).2, None);
+        // le_constraint without the term is the cycle-45 formula.
+        const E: f64 = 1e-9;
+        assert_eq!(
+            le_constraint(&[2.0], &[3.0], true),
+            (2.0 * (1.0 - E) - 3.0 * (1.0 + E), 1.0, true)
+        );
+    }
+
+    /// `threshold~` args as sSchmitt_init stores them; non-numbers and an overflowing dead time
+    /// are refused.
+    #[test]
+    fn threshold_args() {
+        let n = |args: &str| -> Node {
+            let p = parse_patch_file(
+                "t.pd",
+                &format!(
+                    "#N canvas 0 0 100 100 10;\n#X obj 0 0 threshold~ {};\n",
+                    args
+                ),
+            )
+            .unwrap();
+            p.nodes[0].clone()
+        };
+        assert_eq!(thr_args(&n("1 -5 0.1")).unwrap(), (1.0, 0.0, 0.1f32, 0.0));
+        assert_eq!(thr_args(&n("")).unwrap(), (0.0, 0.0, 0.0, 0.0));
+        assert!(thr_args(&n("a")).unwrap_err().contains(SIGCTL_ARGS_REFUSAL));
+        assert!(thr_args(&n("1 2 3 4 5"))
+            .unwrap_err()
+            .contains(SIGCTL_ARGS_REFUSAL));
+        assert!(thr_args(&n("1 2e+07"))
+            .unwrap_err()
+            .contains(SIGCTL_DEB_REFUSAL));
+    }
+
+    /// Two messages into `snapshot~` before its read store ONE timestamp: one read, one output
+    /// stamped one sample later; the plan carries the snapshot and the Snap atom.
+    #[test]
+    fn snapshot_one_slot_and_plus_one_sample() {
+        let p = build(
+            "#X obj 0 0 loadbang;\n#X obj 0 0 t b b;\n#X obj 0 0 phasor~ 375;\n#X obj 0 0 snapshot~;\n\
+             #X obj 0 0 print P;\n#X connect 0 0 1 0;\n#X connect 1 0 3 0;\n#X connect 1 1 3 0;\n\
+             #X connect 2 0 3 0;\n#X connect 3 0 4 0;\n",
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(p.sigctl.as_ref().unwrap().snap, Some(3));
+        let tp = p.timed.as_ref().unwrap();
+        let leaf = &tp.leaves[tp.leaf_at(48000.0)];
+        let arms = leaf
+            .iter()
+            .filter(|e| tp.act(e.tpl) == TAct::SnapArm)
+            .count();
+        assert_eq!(arms, 1);
+        let prints: Vec<&TEvent> = leaf
+            .iter()
+            .filter(|e| tp.act(e.tpl) == TAct::Print)
+            .collect();
+        assert_eq!(prints.len(), 1);
+        assert_eq!(prints[0].ts, vec![TS_ONE_SAMPLE]);
+        assert_eq!(
+            tp.templates[prints[0].tpl],
+            ("P".to_string(), vec![TAtom::Snap])
+        );
+    }
+
+    /// `threshold~`'s left-inlet messages (incl. `set`) are no-ops; its right inlet sets the
+    /// state; a timed `sig~` float is an action; the outlets' prints go through bng.
+    #[test]
+    fn threshold_set_noop_state_and_sig_actions() {
+        let p = build(
+            "#X obj 0 0 loadbang;\n#X obj 0 0 t b b b;\n#X msg 0 0 1;\n#X msg 0 0 set 0 0 100 0;\n\
+             #X obj 0 0 del 1;\n#X msg 0 0 0.75;\n#X obj 0 0 sig~;\n#X obj 0 0 threshold~ 0.7 0 0.5 0;\n\
+             #X obj 0 0 bng 15 250 50 0 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000;\n\
+             #X obj 0 0 print trig;\n#X obj 0 0 print rest;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 4 0;\n#X connect 1 1 3 0;\n#X connect 1 2 2 0;\n\
+             #X connect 2 0 7 1;\n#X connect 3 0 7 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n\
+             #X connect 6 0 7 0;\n#X connect 7 0 8 0;\n#X connect 8 0 9 0;\n#X connect 7 1 10 0;\n",
+        )
+        .unwrap()
+        .unwrap();
+        let thr = p.sigctl.as_ref().unwrap().thr.clone().unwrap();
+        assert_eq!(
+            (thr.t_val, thr.t_deb, thr.r_val, thr.r_deb),
+            (0.7f32, 0.0, 0.5, 0.0)
+        );
+        assert_eq!(
+            thr.outs,
+            [vec!["trig".to_string()], vec!["rest".to_string()]]
+        );
+        let tp = p.timed.as_ref().unwrap();
+        let acts: Vec<TAct> = tp.leaves[0].iter().map(|e| tp.act(e.tpl)).collect();
+        assert_eq!(
+            acts,
+            vec![
+                TAct::SchmittState { v: 1.0 },
+                TAct::Sig { node: 6, v: 0.75 }
+            ],
+            "the `set` message leaves no trace"
+        );
+        assert_eq!(tp.leaves[0][1].ts, vec![1.0]);
+    }
+
+    /// The shapes pdlang does not lower name their cause (hvcc accepts each: corpus-errors r53_*).
+    #[test]
+    fn sigctl_refusals() {
+        let e = build(
+            "#X obj 0 0 loadbang;\n#X obj 0 0 phasor~ 375;\n#X obj 0 0 snapshot~;\n#X obj 0 0 + 1;\n\
+             #X obj 0 0 print S;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+             #X connect 3 0 4 0;\n",
+        )
+        .unwrap_err();
+        assert!(e.contains(SIGCTL_SNAP_OUT_REFUSAL), "{}", e);
+        let e = build(
+            "#X obj 0 0 phasor~ 375;\n#X obj 0 0 threshold~ 0.5;\n#X obj 0 0 f 7;\n#X obj 0 0 print T;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+        )
+        .unwrap_err();
+        assert!(e.contains(SIGCTL_THR_OUT_REFUSAL), "{}", e);
+        let e = build(
+            "#X obj 0 0 phasor~ 375;\n#X obj 0 0 threshold~ 0.5;\n#X obj 0 0 threshold~ 0.2;\n\
+             #X obj 0 0 print T;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X connect 1 0 3 0;\n\
+             #X connect 2 0 3 0;\n",
+        )
+        .unwrap_err();
+        assert!(e.contains(SIGCTL_MANY_REFUSAL), "{}", e);
+        let e = build(
+            "#X obj 0 0 phasor~ 375;\n#X obj 0 0 threshold~ 0.5;\n#X obj 0 0 print T;\n\
+             #X connect 0 0 1 1;\n#X connect 1 0 2 0;\n",
+        )
+        .unwrap_err();
+        assert!(e.contains(SIGCTL_INLET_REFUSAL), "{}", e);
+        // A patch without a signal -> control object keeps its earlier verdict.
+        let e = build(
+            "#X obj 0 0 loadbang;\n#X obj 0 0 del 5;\n#X msg 0 0 1;\n#X obj 0 0 sig~;\n#X obj 0 0 dac~;\n\
+             #X obj 0 0 print X;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+             #X connect 3 0 4 0;\n#X connect 1 0 5 0;\n",
+        )
+        .unwrap_err();
+        assert!(!SIGCTL_NEW.iter().any(|t| e.contains(t)), "{}", e);
     }
 }

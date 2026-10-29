@@ -6440,23 +6440,17 @@ fn emit_timed_delivery<'ctx>(
                             .find(|(n, _)| *n == node)
                             .map(|(_, p)| *p)
                             .expect("a timed sig~ has a value cell");
-                        builder
-                            .build_store(p, f32t.const_float(v as f64))
-                            .unwrap();
+                        builder.build_store(p, f32t.const_float(v as f64)).unwrap();
                     }
                     TAct::SchmittState { v } => {
                         let th = sc.thr.as_ref().expect("threshold~ cells");
                         let st = if v != 0.0 { 1.0 } else { 0.0 };
-                        builder
-                            .build_store(th.state, f32t.const_float(st))
-                            .unwrap();
+                        builder.build_store(th.state, f32t.const_float(st)).unwrap();
                         builder.build_store(th.cnt, i32t.const_zero()).unwrap();
                     }
                     TAct::SnapArm => {
                         let (arm, _) = sc.snap.expect("snapshot~ cells");
-                        builder
-                            .build_store(arm, i32t.const_int(1, false))
-                            .unwrap();
+                        builder.build_store(arm, i32t.const_int(1, false)).unwrap();
                     }
                     TAct::Print => unreachable!(),
                 }
@@ -6529,11 +6523,10 @@ fn emit_timed_delivery<'ctx>(
                     }
                     // Cycle 53: the value snapshot~ read (written at the end of its read sample).
                     TAtom::Snap => {
-                        let (_, vp) = t
-                            .sc
-                            .as_ref()
-                            .and_then(|sc| sc.snap)
-                            .expect("snapshot~ cells");
+                        let (_, vp) =
+                            t.sc.as_ref()
+                                .and_then(|sc| sc.snap)
+                                .expect("snapshot~ cells");
                         let v = builder
                             .build_load(f32t, vp, "tev.snap")
                             .unwrap()
@@ -6647,11 +6640,15 @@ fn emit_deferred_delivery<'ctx>(
         // A deferred event's atoms are compile-time constants (the stored list at send time);
         // a timer template is never deferred (it has no `list store` path), so it is skipped.
         // Cycle 53: neither is a snapshot~ template, nor an action (never deferred).
-        let action = t
-            .sc
-            .as_ref()
-            .map(|sc| sc.acts.get(k).map(|a| *a != crate::control::TAct::Print).unwrap_or(false))
-            .unwrap_or(false);
+        let action =
+            t.sc.as_ref()
+                .map(|sc| {
+                    sc.acts
+                        .get(k)
+                        .map(|a| *a != crate::control::TAct::Print)
+                        .unwrap_or(false)
+                })
+                .unwrap_or(false);
         if action
             || atoms
                 .iter()
@@ -7409,13 +7406,21 @@ fn emit_block_loop<'ctx>(
     // Cycle 53 (w1-sigctl): the signal -> control objects, after this sample's messages and its
     // signal [O1]: hvcc runs __hv_sample_f / __hv_schmitt_f in the chunk's signal functions.
     if let (Some(cl), Some(now_v)) = (ctl, now_cur) {
-        if let Some((t, sc)) = cl.timed.as_ref().and_then(|t| t.sc.as_ref().map(|s| (t, s))) {
-            let input = |sig: &Option<Signal>, cache: &mut std::collections::HashMap<usize, FloatValue<'ctx>>| match sig {
-                Some(sg) => eval_node(
-                    sg, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
-                ),
-                None => f32t.const_float(0.0), // no signal connection: hvcc's zero buffer
-            };
+        if let Some((t, sc)) = cl
+            .timed
+            .as_ref()
+            .and_then(|t| t.sc.as_ref().map(|s| (t, s)))
+        {
+            let input =
+                |sig: &Option<Signal>,
+                 cache: &mut std::collections::HashMap<usize, FloatValue<'ctx>>| {
+                    match sig {
+                        Some(sg) => eval_node(
+                            sg, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                        ),
+                        None => f32t.const_float(0.0), // no signal connection: hvcc's zero buffer
+                    }
+                };
             if let Some((arm, vp)) = sc.snap {
                 // __hv_sample_f [N2]: an armed read stores this sample and resets the slot.
                 let v = input(g.sig_snap, &mut cache);
@@ -7461,7 +7466,12 @@ fn emit_block_loop<'ctx>(
                     .unwrap()
                     .into_float_value();
                 let on = builder
-                    .build_float_compare(inkwell::FloatPredicate::UNE, stv, f32t.const_float(0.0), "thr.on")
+                    .build_float_compare(
+                        inkwell::FloatPredicate::UNE,
+                        stv,
+                        f32t.const_float(0.0),
+                        "thr.on",
+                    )
                     .unwrap();
                 let z = builder
                     .build_int_compare(IntPredicate::EQ, c1, i32t.const_zero(), "thr.z")
@@ -7514,7 +7524,9 @@ fn emit_block_loop<'ctx>(
                     .into_int_value();
                 builder.build_store(th.cnt, nc).unwrap();
                 // The bang reaches each print of the outlet (`__cast_b` passes a bang), in order.
-                for (fire, labels, nm) in [(rest, &th.outs[1], "thr.r"), (trig, &th.outs[0], "thr.t")] {
+                for (fire, labels, nm) in
+                    [(rest, &th.outs[1], "thr.r"), (trig, &th.outs[0], "thr.t")]
+                {
                     if labels.is_empty() {
                         continue;
                     }
@@ -7523,11 +7535,8 @@ fn emit_block_loop<'ctx>(
                     builder.build_conditional_branch(fire, bgo, bnext).unwrap();
                     builder.position_at_end(bgo);
                     for lab in labels {
-                        let (f, lp, arr, n) = print_call_args(
-                            module,
-                            lab,
-                            &[crate::control::MAtom::Bang],
-                        );
+                        let (f, lp, arr, n) =
+                            print_call_args(module, lab, &[crate::control::MAtom::Bang]);
                         builder
                             .build_call(
                                 f,
@@ -16115,6 +16124,66 @@ mod timed_delivery_tests {
         let v = run(&pd, 48000.0, 4000, &[7, 1500]);
         assert_eq!(v[1], r(0, "F", "7 8"));
         assert_eq!(v[3], r(7, "F", "5 8"), "1440 falls in the block [7, 1507)");
+    }
+
+    /// Cycle 53: test-inlet and test-threshold through the ctx ABI, at 48 kHz in 1024-sample
+    /// blocks AND in irregular blocks (the signal -> control path is block-partition independent:
+    /// every event is per sample under HV_SIMD_NONE), and test-threshold at 44.1 kHz (the dead
+    /// time is `(int)(100 * sr / 1000)` = 4410 samples there).
+    #[test]
+    fn sigctl_targets_delivery() {
+        let inlet = vec![
+            r(0, "right", "test"),
+            r(241, "left", "0.5"),
+            r(480, "right", "test2"),
+            r(721, "left", "0.5"),
+        ];
+        let thr48 = vec![
+            r(4800, "rest", "bang"),
+            r(24000, "trigger", "bang"),
+            r(28800, "rest", "bang"),
+            r(48000, "trigger", "bang"),
+            r(120000, "rest", "bang"),
+        ];
+        for parts in [&[1024usize][..], &[7, 1500, 64][..]] {
+            assert_eq!(run(&up("test-inlet.pd"), 48000.0, 1024, parts), inlet);
+            assert_eq!(
+                run(&up("test-threshold.pd"), 48000.0, 120 * 1024, parts),
+                thr48
+            );
+        }
+        assert_eq!(
+            run(&up("test-threshold.pd"), 44100.0, 120 * 1024, &[1024]),
+            vec![
+                r(4410, "rest", "bang"),
+                r(22050, "trigger", "bang"),
+                r(26460, "rest", "bang"),
+                r(44100, "trigger", "bang"),
+                r(110250, "rest", "bang"),
+            ]
+        );
+    }
+
+    /// Cycle 53: snapshot~ of phasor~ 375 (out = (n mod 128) / 128 exactly): one read for two
+    /// bangs at ts 0, +1 sample, FIFO behind a message queued earlier for the same sample, and
+    /// a read at 1023 printed at the next block's first sample (probe p53a).
+    #[test]
+    fn snapshot_values_and_order() {
+        let pd = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../harness/evidence/sigctl-cycle53/probes/p53a_snapshot_phasor_times.pd"
+        ))
+        .unwrap();
+        let want = vec![
+            r(1, "P", "0"),
+            r(241, "Q", "bang"),
+            r(241, "P", "0.875"),
+            r(1024, "P", "0.9921875"),
+        ];
+        assert_eq!(run(&pd, 48000.0, 2048, &[1024]), want);
+        assert_eq!(run(&pd, 48000.0, 2048, &[1, 1023, 13]), want);
+        // The host's horizon: the 1024 output needs a 1025th sample.
+        assert_eq!(run(&pd, 48000.0, 1024, &[1024]), want[..3].to_vec());
     }
 
     /// Process-time delivery: each event at its OWN timestamp, only once `now`
