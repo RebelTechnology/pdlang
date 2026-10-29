@@ -5,7 +5,7 @@ Owner: the JUDGE (Plan D13). An at-a-glance map of how much of hvcc's Pd object 
 itself (C6). Evidence and commentary live in the PROGRESS rulings and `harness/evidence/`,
 not here.
 
-Last updated: cycle 56
+Last updated: cycle 57
 
 ## Legend
 
@@ -57,8 +57,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `threshold~` | signal to control (Schmitt trigger) | subset | trace | trace |
 | `lessthan~` `greaterthan~` `lessthaneq~` `greaterthaneq~` `equals~` `notequals~` | cyclone comparison | subset | trace | trace |
 | `bitand~` `bitor~` `bitxor~` `bitnot~` | cyclone bitwise | subset | trace | trace |
-| `sinx~` `cosx~` `tanx~` `asin~` `acos~` `atan~` `atan2~` `sinh~` `cosh~` `tanh~` | cyclone trigonometric | none | — | — |
-| `asinh~` `acosh~` `atanh~` `poltocar~` `cartopol~` `bitsafe~` | cyclone math (other) | none | — | — |
+| `sinx~` `cosx~` `tanx~` `asin~` `acos~` `atan~` `atan2~` `sinh~` `cosh~` `tanh~` | cyclone trigonometric | subset | trace | trace |
+| `asinh~` `acosh~` `atanh~` `poltocar~` `cartopol~` | cyclone math (other) | subset | trace | trace |
+| `bitsafe~` | cyclone NaN / inf guard | none | — | — |
 | `env~` | envelope follower | none | — | — |
 | `tabread~` `tabread4~` `tabwrite~` `tabplay~` `tabosc4~` | table I/O | none | — | — |
 | `expr~` `fexpr~` | signal expression (Phase 5) | none | — | — |
@@ -135,6 +136,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `snapshot~` reads the sample of its last message, output stamped one sample later | PASS |
 | Several `snapshot~`s in one instant print in hvcc's signal (leaf post-order) order | PASS |
 | Cyclone bitwise ops truncate each operand to int; a message into their `inlet~` is dropped | PASS |
+| Cyclone `asin~` `acos~` `acosh~` `atanh~` map NaN / ±inf to 0; the other trig ops pass ±inf through | PASS |
+| A control-only inlet of a cyclone comparison becomes a `var` (pd2hv) | PASS |
 | Host message input queued at hvcc's timestamp, after the loadbang, in send order | PASS |
 | MIDI input libs/pd quirks: channel filter, `pgmin` + 1, channel outlet `max 1` | PASS |
 | Host output: an extern `@hv_param` send reaches the host hook, then in-patch receivers | PASS |
@@ -146,13 +149,13 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 
 | Metric | Count |
 |---|---|
-| Signal objects lowered (`subset` or `static`) | 56 of 82 listed |
+| Signal objects lowered (`subset` or `static`) | 71 of 82 listed |
 | Signal objects `inf` on native and wasm | 44 |
 | Control objects lowered (`static` or `subset`) | 89 |
 | hvcc verbatim `tests/test_control.py` vectors passing native + wasm (trace) | 99 of 108 |
 | hvcc verbatim `tests/test_midi.py` vectors passing native + wasm (trace) | 13 of 14 |
 | hvcc verbatim `tests/test_midi_out.py` non-skipped vectors passing native + wasm (trace) | 13 of 13 |
-| hvcc verbatim `tests/test_signal_cyclone.py` non-skipped vectors passing native + wasm (trace) | 7 of 13 |
+| hvcc verbatim `tests/test_signal_cyclone.py` non-skipped vectors passing native + wasm (trace) | 12 of 13 |
 | hvcc verbatim `tests/pd/signal/*.pd` passing native + wasm | 12 |
 | Objects with Parser `full` | 0 |
 | Objects fully compliant | 0 |
