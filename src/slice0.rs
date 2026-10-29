@@ -15535,13 +15535,23 @@ fn queue_ms_consts(q: &crate::control::QueuePlan) -> Vec<f32> {
 }
 
 /// `base + idx` (i32 words).
-fn qw<'ctx>(b: &Builder<'ctx>, base: PointerValue<'ctx>, idx: IntValue<'ctx>, nm: &str) -> PointerValue<'ctx> {
+fn qw<'ctx>(
+    b: &Builder<'ctx>,
+    base: PointerValue<'ctx>,
+    idx: IntValue<'ctx>,
+    nm: &str,
+) -> PointerValue<'ctx> {
     let i32t = idx.get_type().get_context().i32_type();
     // SAFETY: every index the queue code forms is inside the W-word block.
     unsafe { b.build_in_bounds_gep(i32t, base, &[idx], nm) }.unwrap()
 }
 
-fn qwc<'ctx>(b: &Builder<'ctx>, base: PointerValue<'ctx>, idx: usize, nm: &str) -> PointerValue<'ctx> {
+fn qwc<'ctx>(
+    b: &Builder<'ctx>,
+    base: PointerValue<'ctx>,
+    idx: usize,
+    nm: &str,
+) -> PointerValue<'ctx> {
     let i32t = base.get_type().get_context().i32_type();
     qw(b, base, i32t.const_int(idx as u64, false), nm)
 }
@@ -15571,7 +15581,11 @@ fn build_queue_init<'ctx>(
     for k in 0..lay.n {
         st_i(lay.ts + k, i32t.const_zero(), "q.ts");
         st_i(lay.sq + k, i32t.const_zero(), "q.sq");
-        st_i(lay.tg + k, if k == 0 { i32t.const_zero() } else { m1 }, "q.tg");
+        st_i(
+            lay.tg + k,
+            if k == 0 { i32t.const_zero() } else { m1 },
+            "q.tg",
+        );
     }
     for w in 0..lay.n * lay.p {
         st_i(lay.pay + w, i32t.const_zero(), "q.pay");
@@ -15589,16 +15603,26 @@ fn build_queue_init<'ctx>(
     }
     for (c, v) in q.cells.iter().enumerate() {
         builder
-            .build_store(qwc(builder, base, lay.cells + c, "q.cell"), f32t.const_float(*v as f64))
+            .build_store(
+                qwc(builder, base, lay.cells + c, "q.cell"),
+                f32t.const_float(*v as f64),
+            )
             .unwrap();
     }
     let srf = builder.build_float_trunc(sr, f32t, "q.srf").unwrap();
-    builder.build_store(qwc(builder, base, lay.sr, "q.sr"), srf).unwrap();
-    let bits = builder.build_bit_cast(sr, i64t, "q.sr64").unwrap().into_int_value();
+    builder
+        .build_store(qwc(builder, base, lay.sr, "q.sr"), srf)
+        .unwrap();
+    let bits = builder
+        .build_bit_cast(sr, i64t, "q.sr64")
+        .unwrap()
+        .into_int_value();
     let lo = builder.build_int_truncate(bits, i32t, "q.srlo").unwrap();
     let hi = builder
         .build_int_truncate(
-            builder.build_right_shift(bits, i64t.const_int(32, false), false, "q.srsh").unwrap(),
+            builder
+                .build_right_shift(bits, i64t.const_int(32, false), false, "q.srsh")
+                .unwrap(),
             i32t,
             "q.srhi",
         )
@@ -15638,7 +15662,11 @@ fn emit_queue_delivery<'ctx>(
     builder.build_conditional_branch(due, bgo, bdone).unwrap();
     builder.position_at_end(bgo);
     builder
-        .build_call(q.run, &[q.base.into(), q.print_ctx.into(), now_v.into()], "")
+        .build_call(
+            q.run,
+            &[q.base.into(), q.print_ctx.into(), now_v.into()],
+            "",
+        )
         .unwrap();
     builder.build_unconditional_branch(bdone).unwrap();
     builder.position_at_end(bdone);
@@ -15706,9 +15734,17 @@ fn build_queue_fns<'ctx>(
     let bend = llctx.append_basic_block(rf, "scanned");
     builder.build_unconditional_branch(bscan).unwrap();
     builder.position_at_end(bscan);
-    let k = builder.build_load(i32t, kp, "k.v").unwrap().into_int_value();
+    let k = builder
+        .build_load(i32t, kp, "k.v")
+        .unwrap()
+        .into_int_value();
     let more = builder
-        .build_int_compare(IntPredicate::ULT, k, i32t.const_int(lay.n as u64, false), "more")
+        .build_int_compare(
+            IntPredicate::ULT,
+            k,
+            i32t.const_int(lay.n as u64, false),
+            "more",
+        )
         .unwrap();
     builder.build_conditional_branch(more, bnode, bend).unwrap();
     builder.position_at_end(bnode);
@@ -15732,47 +15768,92 @@ fn build_queue_fns<'ctx>(
         .build_load(i32t, qw(builder, base, off(lay.sq, k, "sqi"), "sqp"), "sq")
         .unwrap()
         .into_int_value();
-    let best = builder.build_load(i32t, bestp, "best.v").unwrap().into_int_value();
-    let bts = builder.build_load(i32t, btsp, "bts.v").unwrap().into_int_value();
-    let bsq = builder.build_load(i32t, bsqp, "bsq.v").unwrap().into_int_value();
-    let none = builder.build_int_compare(IntPredicate::EQ, best, m1, "none").unwrap();
-    let lt = builder.build_int_compare(IntPredicate::ULT, tsv, bts, "lt").unwrap();
-    let eq = builder.build_int_compare(IntPredicate::EQ, tsv, bts, "eq").unwrap();
-    let slt = builder.build_int_compare(IntPredicate::ULT, sqv, bsq, "slt").unwrap();
+    let best = builder
+        .build_load(i32t, bestp, "best.v")
+        .unwrap()
+        .into_int_value();
+    let bts = builder
+        .build_load(i32t, btsp, "bts.v")
+        .unwrap()
+        .into_int_value();
+    let bsq = builder
+        .build_load(i32t, bsqp, "bsq.v")
+        .unwrap()
+        .into_int_value();
+    let none = builder
+        .build_int_compare(IntPredicate::EQ, best, m1, "none")
+        .unwrap();
+    let lt = builder
+        .build_int_compare(IntPredicate::ULT, tsv, bts, "lt")
+        .unwrap();
+    let eq = builder
+        .build_int_compare(IntPredicate::EQ, tsv, bts, "eq")
+        .unwrap();
+    let slt = builder
+        .build_int_compare(IntPredicate::ULT, sqv, bsq, "slt")
+        .unwrap();
     let tie = builder.build_and(eq, slt, "tie").unwrap();
-    let better = builder.build_or(none, builder.build_or(lt, tie, "b1").unwrap(), "b2").unwrap();
+    let better = builder
+        .build_or(none, builder.build_or(lt, tie, "b1").unwrap(), "b2")
+        .unwrap();
     let take = builder.build_and(used, better, "takeit").unwrap();
-    builder.build_conditional_branch(take, btake, bnext).unwrap();
+    builder
+        .build_conditional_branch(take, btake, bnext)
+        .unwrap();
     builder.position_at_end(btake);
     builder.build_store(bestp, k).unwrap();
     builder.build_store(btsp, tsv).unwrap();
     builder.build_store(bsqp, sqv).unwrap();
     builder.build_unconditional_branch(bnext).unwrap();
     builder.position_at_end(bnext);
-    let k1 = builder.build_int_add(k, i32t.const_int(1, false), "k1").unwrap();
+    let k1 = builder
+        .build_int_add(k, i32t.const_int(1, false), "k1")
+        .unwrap();
     builder.build_store(kp, k1).unwrap();
     builder.build_unconditional_branch(bscan).unwrap();
     builder.position_at_end(bend);
-    let best = builder.build_load(i32t, bestp, "best.f").unwrap().into_int_value();
-    let bts = builder.build_load(i32t, btsp, "bts.f").unwrap().into_int_value();
-    let none = builder.build_int_compare(IntPredicate::EQ, best, m1, "none.f").unwrap();
+    let best = builder
+        .build_load(i32t, bestp, "best.f")
+        .unwrap()
+        .into_int_value();
+    let bts = builder
+        .build_load(i32t, btsp, "bts.f")
+        .unwrap()
+        .into_int_value();
+    let none = builder
+        .build_int_compare(IntPredicate::EQ, best, m1, "none.f")
+        .unwrap();
     let bempty = llctx.append_basic_block(rf, "empty");
     let bhave = llctx.append_basic_block(rf, "have");
-    builder.build_conditional_branch(none, bempty, bhave).unwrap();
+    builder
+        .build_conditional_branch(none, bempty, bhave)
+        .unwrap();
     builder.position_at_end(bempty);
-    builder.build_store(qwc(builder, base, QW_MIN, "minp"), m1).unwrap();
+    builder
+        .build_store(qwc(builder, base, QW_MIN, "minp"), m1)
+        .unwrap();
     builder.build_return(None).unwrap();
     builder.position_at_end(bhave);
-    let later = builder.build_int_compare(IntPredicate::UGT, bts, now, "later").unwrap();
+    let later = builder
+        .build_int_compare(IntPredicate::UGT, bts, now, "later")
+        .unwrap();
     let blater = llctx.append_basic_block(rf, "later");
     let bdue = llctx.append_basic_block(rf, "due");
-    builder.build_conditional_branch(later, blater, bdue).unwrap();
+    builder
+        .build_conditional_branch(later, blater, bdue)
+        .unwrap();
     builder.position_at_end(blater);
-    builder.build_store(qwc(builder, base, QW_MIN, "minp"), bts).unwrap();
+    builder
+        .build_store(qwc(builder, base, QW_MIN, "minp"), bts)
+        .unwrap();
     builder.build_return(None).unwrap();
     builder.position_at_end(bdue);
     let t = builder
-        .build_load(i32t, qw(builder, base, off(lay.tg, best, "tgb"), "tgbp"), "t")
+        .build_load(
+            i32t,
+            qw(builder, base, off(lay.tg, best, "tgb"), "tgbp"),
+            "t",
+        )
         .unwrap()
         .into_int_value();
     let payp = qw(
@@ -15791,7 +15872,12 @@ fn build_queue_fns<'ctx>(
     );
     let bafter = llctx.append_basic_block(rf, "dispatched");
     let cases: Vec<_> = (0..q.targets.len())
-        .map(|k| (i32t.const_int(k as u64, false), llctx.append_basic_block(rf, &format!("t{}", k))))
+        .map(|k| {
+            (
+                i32t.const_int(k as u64, false),
+                llctx.append_basic_block(rf, &format!("t{}", k)),
+            )
+        })
         .collect();
     builder.build_switch(t, bafter, &cases).unwrap();
     for (k, (_, bb)) in cases.iter().enumerate() {
@@ -15801,7 +15887,11 @@ fn build_queue_fns<'ctx>(
             clear_first_slot(builder, base, lay, d as usize, best);
         }
         builder
-            .build_call(tfns[k], &[base.into(), pctx.into(), bts.into(), payp.into()], "")
+            .build_call(
+                tfns[k],
+                &[base.into(), pctx.into(), bts.into(), payp.into()],
+                "",
+            )
             .unwrap();
         builder.build_unconditional_branch(bafter).unwrap();
     }
@@ -15815,16 +15905,29 @@ fn build_queue_fns<'ctx>(
 }
 
 /// Clear the first of delay `d`'s 8 slots that holds node `k` (unrolled, branchless).
-fn clear_first_slot<'ctx>(builder: &Builder<'ctx>, base: PointerValue<'ctx>, lay: &QLayout, d: usize, k: IntValue<'ctx>) {
+fn clear_first_slot<'ctx>(
+    builder: &Builder<'ctx>,
+    base: PointerValue<'ctx>,
+    lay: &QLayout,
+    d: usize,
+    k: IntValue<'ctx>,
+) {
     let llctx = k.get_type().get_context();
     let i32t = llctx.i32_type();
     let i1t = llctx.bool_type();
     let m1 = i32t.const_int(u32::MAX as u64, false);
     let mut done = i1t.const_zero();
     for s in 0..crate::control::HV_DELAY_SLOTS {
-        let p = qwc(builder, base, lay.sl + crate::control::HV_DELAY_SLOTS * d + s, "slp");
+        let p = qwc(
+            builder,
+            base,
+            lay.sl + crate::control::HV_DELAY_SLOTS * d + s,
+            "slp",
+        );
         let v = builder.build_load(i32t, p, "sl").unwrap().into_int_value();
-        let hit = builder.build_int_compare(IntPredicate::EQ, v, k, "hit").unwrap();
+        let hit = builder
+            .build_int_compare(IntPredicate::EQ, v, k, "hit")
+            .unwrap();
         let nd = builder.build_not(done, "nd").unwrap();
         let m = builder.build_and(hit, nd, "m").unwrap();
         let nv = builder.build_select(m, m1, v, "slv").unwrap();
@@ -15849,7 +15952,11 @@ struct QGen<'a, 'ctx> {
 }
 
 impl<'a, 'ctx> QGen<'a, 'ctx> {
-    fn v(&self, v: &crate::control::QV, loc: &std::collections::HashMap<u32, FloatValue<'ctx>>) -> FloatValue<'ctx> {
+    fn v(
+        &self,
+        v: &crate::control::QV,
+        loc: &std::collections::HashMap<u32, FloatValue<'ctx>>,
+    ) -> FloatValue<'ctx> {
         use crate::control::QV;
         let f32t = self.module.get_context().f32_type();
         match v {
@@ -15866,7 +15973,11 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             .into_int_value()
     }
 
-    fn stmts(&self, body: &[crate::control::QStmt], loc: &mut std::collections::HashMap<u32, FloatValue<'ctx>>) {
+    fn stmts(
+        &self,
+        body: &[crate::control::QStmt],
+        loc: &mut std::collections::HashMap<u32, FloatValue<'ctx>>,
+    ) {
         use crate::control::{QAtom, QCond, QStmt, QE};
         use inkwell::FloatPredicate as FP;
         let b = self.builder;
@@ -15883,7 +15994,11 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                 QStmt::Let(i, e) => {
                     let v = match e {
                         QE::Load(c) => b
-                            .build_load(f32t, qwc(b, self.base, self.lay.cells + *c as usize, "cellp"), "cell")
+                            .build_load(
+                                f32t,
+                                qwc(b, self.base, self.lay.cells + *c as usize, "cellp"),
+                                "cell",
+                            )
                             .unwrap()
                             .into_float_value(),
                         QE::Sr => b
@@ -15894,7 +16009,12 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                         QE::Pay(j) => {
                             // SAFETY: j < npay <= max_pay, inside the node's payload.
                             let p = unsafe {
-                                b.build_in_bounds_gep(i32t, self.pay, &[i32t.const_int(*j as u64, false)], "payj")
+                                b.build_in_bounds_gep(
+                                    i32t,
+                                    self.pay,
+                                    &[i32t.const_int(*j as u64, false)],
+                                    "payj",
+                                )
                             }
                             .unwrap();
                             b.build_load(f32t, p, "pay").unwrap().into_float_value()
@@ -15909,19 +16029,26 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                 }
                 QStmt::Store(c, v) => {
                     let v = self.v(v, loc);
-                    b.build_store(qwc(b, self.base, self.lay.cells + *c as usize, "cellp"), v).unwrap();
+                    b.build_store(qwc(b, self.base, self.lay.cells + *c as usize, "cellp"), v)
+                        .unwrap();
                 }
                 QStmt::If(c, x, y) => {
                     let cond = match c {
                         QCond::BitsEq(v, h) => {
                             let v = self.v(v, loc);
                             let bits = b.build_bit_cast(v, i32t, "bits").unwrap().into_int_value();
-                            b.build_int_compare(IntPredicate::EQ, bits, i32t.const_int(*h as u64, false), "beq")
-                                .unwrap()
+                            b.build_int_compare(
+                                IntPredicate::EQ,
+                                bits,
+                                i32t.const_int(*h as u64, false),
+                                "beq",
+                            )
+                            .unwrap()
                         }
                         QCond::NonZero(v) => {
                             let v = self.v(v, loc);
-                            b.build_float_compare(FP::UNE, v, f32t.const_float(0.0), "nz").unwrap()
+                            b.build_float_compare(FP::UNE, v, f32t.const_float(0.0), "nz")
+                                .unwrap()
                         }
                     };
                     let bt = llctx.append_basic_block(self.f, "if.t");
@@ -15944,7 +16071,9 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                         .map(|a| match a {
                             QAtom::Bang => Some(crate::control::MAtom::Bang),
                             QAtom::Sym(s) => Some(crate::control::MAtom::Sym(s.clone())),
-                            QAtom::F(crate::control::QV::K(v)) => Some(crate::control::MAtom::F(*v)),
+                            QAtom::F(crate::control::QV::K(v)) => {
+                                Some(crate::control::MAtom::F(*v))
+                            }
                             QAtom::F(_) => None,
                         })
                         .collect();
@@ -15952,22 +16081,32 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                         let (f, lab, arr, n) = print_call_args(self.module, label, &c);
                         b.build_call(
                             f,
-                            &[self.pctx.into(), lab.into(), self.ts.into(), arr.into(), i32t.const_int(n as u64, false).into()],
+                            &[
+                                self.pctx.into(),
+                                lab.into(),
+                                self.ts.into(),
+                                arr.into(),
+                                i32t.const_int(n as u64, false).into(),
+                            ],
                             "",
                         )
                         .unwrap();
                     } else {
                         let (f, lab, _, _) = print_call_args(self.module, label, &[]);
-                        let st_ty = llctx.struct_type(&[i32t.into(), f32t.into(), ptrt.into()], false);
+                        let st_ty =
+                            llctx.struct_type(&[i32t.into(), f32t.into(), ptrt.into()], false);
                         let arr_ty = st_ty.array_type(atoms.len() as u32);
                         let arr = entry_alloca(b, arr_ty, "q.atoms");
                         for (i, a) in atoms.iter().enumerate() {
                             let idx = [i32t.const_zero(), i32t.const_int(i as u64, false)];
                             // SAFETY: i < atoms.len(), inside the alloca.
-                            let ep = unsafe { b.build_in_bounds_gep(arr_ty, arr, &idx, "q.ap") }.unwrap();
+                            let ep = unsafe { b.build_in_bounds_gep(arr_ty, arr, &idx, "q.ap") }
+                                .unwrap();
                             let (ty, fv, sp) = match a {
                                 QAtom::Bang => (0u64, f32t.const_float(0.0), ptrt.const_null()),
-                                QAtom::Sym(s) => (2, f32t.const_float(0.0), timed_cstr(self.module, s)),
+                                QAtom::Sym(s) => {
+                                    (2, f32t.const_float(0.0), timed_cstr(self.module, s))
+                                }
                                 QAtom::F(v) => (1, self.v(v, loc), ptrt.const_null()),
                             };
                             let p0 = b.build_struct_gep(st_ty, ep, 0, "q.a0").unwrap();
@@ -15997,7 +16136,9 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     let mut si = i32t.const_int(nslot as u64, false);
                     for s in (0..nslot).rev() {
                         let v = self.ldi(self.lay.sl + nslot * d + s, "sl");
-                        let free = b.build_int_compare(IntPredicate::SLT, v, i32t.const_zero(), "free").unwrap();
+                        let free = b
+                            .build_int_compare(IntPredicate::SLT, v, i32t.const_zero(), "free")
+                            .unwrap();
                         si = b
                             .build_select(free, i32t.const_int(s as u64, false), si, "si")
                             .unwrap()
@@ -16007,17 +16148,29 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     let mut kk = i32t.const_int(self.lay.n as u64, false);
                     for k in (0..self.lay.n).rev() {
                         let v = self.ldi(self.lay.tg + k, "tg");
-                        let free = b.build_int_compare(IntPredicate::SLT, v, i32t.const_zero(), "nfree").unwrap();
+                        let free = b
+                            .build_int_compare(IntPredicate::SLT, v, i32t.const_zero(), "nfree")
+                            .unwrap();
                         kk = b
                             .build_select(free, i32t.const_int(k as u64, false), kk, "kk")
                             .unwrap()
                             .into_int_value();
                     }
                     let ok1 = b
-                        .build_int_compare(IntPredicate::ULT, si, i32t.const_int(nslot as u64, false), "ok1")
+                        .build_int_compare(
+                            IntPredicate::ULT,
+                            si,
+                            i32t.const_int(nslot as u64, false),
+                            "ok1",
+                        )
                         .unwrap();
                     let ok2 = b
-                        .build_int_compare(IntPredicate::ULT, kk, i32t.const_int(self.lay.n as u64, false), "ok2")
+                        .build_int_compare(
+                            IntPredicate::ULT,
+                            kk,
+                            i32t.const_int(self.lay.n as u64, false),
+                            "ok2",
+                        )
                         .unwrap();
                     let ok = b.build_and(ok1, ok2, "ok").unwrap();
                     let bgo = llctx.append_basic_block(self.f, "sched");
@@ -16028,34 +16181,57 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     let ds = self.ldi(self.lay.ds + d, "ds");
                     let nts = b.build_int_add(self.ts, ds, "nts").unwrap();
                     let at = |w: usize, nm: &str| {
-                        qw(b, self.base, b.build_int_add(i32t.const_int(w as u64, false), kk, nm).unwrap(), nm)
+                        qw(
+                            b,
+                            self.base,
+                            b.build_int_add(i32t.const_int(w as u64, false), kk, nm)
+                                .unwrap(),
+                            nm,
+                        )
                     };
                     b.build_store(at(self.lay.ts, "tsk"), nts).unwrap();
                     let seq = self.ldi(QW_SEQ, "seq");
                     b.build_store(at(self.lay.sq, "sqk"), seq).unwrap();
-                    let seq1 = b.build_int_add(seq, i32t.const_int(1, false), "seq1").unwrap();
-                    b.build_store(qwc(b, self.base, QW_SEQ, "seqp"), seq1).unwrap();
-                    b.build_store(at(self.lay.tg, "tgk"), i32t.const_int(*target as u64, false)).unwrap();
+                    let seq1 = b
+                        .build_int_add(seq, i32t.const_int(1, false), "seq1")
+                        .unwrap();
+                    b.build_store(qwc(b, self.base, QW_SEQ, "seqp"), seq1)
+                        .unwrap();
+                    b.build_store(
+                        at(self.lay.tg, "tgk"),
+                        i32t.const_int(*target as u64, false),
+                    )
+                    .unwrap();
                     let pbase = b
                         .build_int_add(
                             i32t.const_int(self.lay.pay as u64, false),
-                            b.build_int_mul(kk, i32t.const_int(self.lay.p as u64, false), "pm").unwrap(),
+                            b.build_int_mul(kk, i32t.const_int(self.lay.p as u64, false), "pm")
+                                .unwrap(),
                             "pb",
                         )
                         .unwrap();
                     for (j, v) in pay.iter().enumerate() {
                         let v = self.v(v, loc);
-                        let pi = b.build_int_add(pbase, i32t.const_int(j as u64, false), "pj").unwrap();
+                        let pi = b
+                            .build_int_add(pbase, i32t.const_int(j as u64, false), "pj")
+                            .unwrap();
                         b.build_store(qw(b, self.base, pi, "payk"), v).unwrap();
                     }
                     let slidx = b
-                        .build_int_add(i32t.const_int((self.lay.sl + nslot * d) as u64, false), si, "sli")
+                        .build_int_add(
+                            i32t.const_int((self.lay.sl + nslot * d) as u64, false),
+                            si,
+                            "sli",
+                        )
                         .unwrap();
                     b.build_store(qw(b, self.base, slidx, "slk"), kk).unwrap();
                     let qmin = self.ldi(QW_MIN, "qmin");
-                    let lt = b.build_int_compare(IntPredicate::ULT, nts, qmin, "qlt").unwrap();
+                    let lt = b
+                        .build_int_compare(IntPredicate::ULT, nts, qmin, "qlt")
+                        .unwrap();
                     let nm = b.build_select(lt, nts, qmin, "qmin1").unwrap();
-                    b.build_store(qwc(b, self.base, QW_MIN, "qminp"), nm).unwrap();
+                    b.build_store(qwc(b, self.base, QW_MIN, "qminp"), nm)
+                        .unwrap();
                     b.build_unconditional_branch(bm).unwrap();
                     b.position_at_end(bm);
                 }
@@ -16064,18 +16240,29 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     for s in 0..nslot {
                         let w = self.lay.sl + nslot * d + s;
                         let v = self.ldi(w, "sl");
-                        let used = b.build_int_compare(IntPredicate::SGE, v, i32t.const_zero(), "used").unwrap();
+                        let used = b
+                            .build_int_compare(IntPredicate::SGE, v, i32t.const_zero(), "used")
+                            .unwrap();
                         let ti = b
                             .build_int_add(i32t.const_int(self.lay.tg as u64, false), v, "tgi")
                             .unwrap();
                         let idx = b
-                            .build_select(used, ti, i32t.const_int(self.lay.dummy as u64, false), "ci")
+                            .build_select(
+                                used,
+                                ti,
+                                i32t.const_int(self.lay.dummy as u64, false),
+                                "ci",
+                            )
                             .unwrap()
                             .into_int_value();
                         b.build_store(qw(b, self.base, idx, "cp"), m1).unwrap(); // hv_cancelMessage
                         b.build_store(qwc(b, self.base, w, "slp"), m1).unwrap();
                     }
-                    b.build_store(qwc(b, self.base, self.lay.dummy, "dummy"), i32t.const_zero()).unwrap();
+                    b.build_store(
+                        qwc(b, self.base, self.lay.dummy, "dummy"),
+                        i32t.const_zero(),
+                    )
+                    .unwrap();
                 }
                 QStmt::Flush(d) => {
                     let d = *d as usize;
@@ -16085,20 +16272,29 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     for s in 0..nslot {
                         let w = self.lay.sl + nslot * d + s;
                         let v = self.ldi(w, "fsl");
-                        let used = b.build_int_compare(IntPredicate::SGE, v, i32t.const_zero(), "fused").unwrap();
+                        let used = b
+                            .build_int_compare(IntPredicate::SGE, v, i32t.const_zero(), "fused")
+                            .unwrap();
                         let bgo = llctx.append_basic_block(self.f, "flush");
                         let bm = llctx.append_basic_block(self.f, "flush.end");
                         b.build_conditional_branch(used, bgo, bm).unwrap();
                         b.position_at_end(bgo);
                         b.build_store(qwc(b, self.base, w, "fslp"), m1).unwrap();
-                        let tgp = qw(b, self.base, b.build_int_add(i32t.const_int(self.lay.tg as u64, false), v, "ftgi").unwrap(), "ftgp");
+                        let tgp = qw(
+                            b,
+                            self.base,
+                            b.build_int_add(i32t.const_int(self.lay.tg as u64, false), v, "ftgi")
+                                .unwrap(),
+                            "ftgp",
+                        );
                         let t = b.build_load(i32t, tgp, "ft").unwrap().into_int_value();
                         let payp = qw(
                             b,
                             self.base,
                             b.build_int_add(
                                 i32t.const_int(self.lay.pay as u64, false),
-                                b.build_int_mul(v, i32t.const_int(self.lay.p as u64, false), "fpm").unwrap(),
+                                b.build_int_mul(v, i32t.const_int(self.lay.p as u64, false), "fpm")
+                                    .unwrap(),
                                 "fpi",
                             )
                             .unwrap(),
@@ -16107,14 +16303,24 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                         let bc = llctx.append_basic_block(self.f, "flush.c");
                         let cases: Vec<_> = tks
                             .iter()
-                            .map(|k| (i32t.const_int(*k as u64, false), llctx.append_basic_block(self.f, "flush.t")))
+                            .map(|k| {
+                                (
+                                    i32t.const_int(*k as u64, false),
+                                    llctx.append_basic_block(self.f, "flush.t"),
+                                )
+                            })
                             .collect();
                         b.build_switch(t, bc, &cases).unwrap();
                         for (i, (_, bb)) in cases.iter().enumerate() {
                             b.position_at_end(*bb);
                             b.build_call(
                                 self.tfns[tks[i]],
-                                &[self.base.into(), self.pctx.into(), self.ts.into(), payp.into()],
+                                &[
+                                    self.base.into(),
+                                    self.pctx.into(),
+                                    self.ts.into(),
+                                    payp.into(),
+                                ],
                                 "",
                             )
                             .unwrap();
@@ -16126,51 +16332,96 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                         b.position_at_end(bm);
                     }
                     for s in 0..nslot {
-                        b.build_store(qwc(b, self.base, self.lay.sl + nslot * d + s, "fclr"), m1).unwrap();
+                        b.build_store(qwc(b, self.base, self.lay.sl + nslot * d + s, "fclr"), m1)
+                            .unwrap();
                     }
                 }
                 QStmt::SetMs { delay, ms } => {
                     let d = *delay as usize;
                     let v = match ms {
                         crate::control::QV::K(x) => {
-                            let i = self.msk.iter().position(|m| m.to_bits() == x.to_bits()).expect("ms const");
+                            let i = self
+                                .msk
+                                .iter()
+                                .position(|m| m.to_bits() == x.to_bits())
+                                .expect("ms const");
                             self.ldi(self.lay.msk + i, "msk")
                         }
                         crate::control::QV::L(_) => {
                             // (hv_uint32_t)(hv_max_f(0.0f, ms) * sampleRate / 1000.0), sr as f64
                             let x = self.v(ms, loc);
-                            let m = build_fp_binop_intrinsic(self.module, b, f32t, "llvm.maxnum.f32", x, f32t.const_float(0.0), "msm");
-                            let lo = b.build_int_z_extend(self.ldi(self.lay.sr64, "srlo"), i64t, "srlo64").unwrap();
-                            let hi = b.build_int_z_extend(self.ldi(self.lay.sr64 + 1, "srhi"), i64t, "srhi64").unwrap();
-                            let hs = b.build_left_shift(hi, i64t.const_int(32, false), "srhs").unwrap();
+                            let m = build_fp_binop_intrinsic(
+                                self.module,
+                                b,
+                                f32t,
+                                "llvm.maxnum.f32",
+                                x,
+                                f32t.const_float(0.0),
+                                "msm",
+                            );
+                            let lo = b
+                                .build_int_z_extend(self.ldi(self.lay.sr64, "srlo"), i64t, "srlo64")
+                                .unwrap();
+                            let hi = b
+                                .build_int_z_extend(
+                                    self.ldi(self.lay.sr64 + 1, "srhi"),
+                                    i64t,
+                                    "srhi64",
+                                )
+                                .unwrap();
+                            let hs = b
+                                .build_left_shift(hi, i64t.const_int(32, false), "srhs")
+                                .unwrap();
                             let bits = b.build_or(hs, lo, "srbits").unwrap();
-                            let sr = b.build_bit_cast(bits, f64t, "sr64").unwrap().into_float_value();
+                            let sr = b
+                                .build_bit_cast(bits, f64t, "sr64")
+                                .unwrap()
+                                .into_float_value();
                             let me = b.build_float_ext(m, f64t, "mse").unwrap();
                             let a = b.build_float_mul(me, sr, "msr").unwrap();
-                            let c = b.build_float_div(a, f64t.const_float(1000.0), "ms").unwrap();
+                            let c = b
+                                .build_float_div(a, f64t.const_float(1000.0), "ms")
+                                .unwrap();
                             b.build_float_to_unsigned_int(c, i32t, "smp").unwrap()
                         }
                     };
-                    b.build_store(qwc(b, self.base, self.lay.ds + d, "dsp"), v).unwrap();
+                    b.build_store(qwc(b, self.base, self.lay.ds + d, "dsp"), v)
+                        .unwrap();
                 }
                 QStmt::SetSamples { delay, v } => {
                     let d = *delay as usize;
                     let s = match v {
-                        crate::control::QV::K(x) => i32t.const_int(crate::control::samples_of(*x) as u64, false),
+                        crate::control::QV::K(x) => {
+                            i32t.const_int(crate::control::samples_of(*x) as u64, false)
+                        }
                         crate::control::QV::L(_) => {
                             let x = self.v(v, loc);
-                            let m = build_fp_binop_intrinsic(self.module, b, f32t, "llvm.maxnum.f32", f32t.const_float(0.0), x, "smm");
+                            let m = build_fp_binop_intrinsic(
+                                self.module,
+                                b,
+                                f32t,
+                                "llvm.maxnum.f32",
+                                f32t.const_float(0.0),
+                                x,
+                                "smm",
+                            );
                             b.build_float_to_unsigned_int(m, i32t, "smpi").unwrap()
                         }
                     };
-                    b.build_store(qwc(b, self.base, self.lay.ds + d, "dsp"), s).unwrap();
+                    b.build_store(qwc(b, self.base, self.lay.ds + d, "dsp"), s)
+                        .unwrap();
                 }
             }
         }
     }
 
     /// `cBinop_perform_op` (HvControlBinop.c), the ops `control::rt_binop` covers.
-    fn bin(&self, op: crate::control::BinOp, f: FloatValue<'ctx>, k: FloatValue<'ctx>) -> FloatValue<'ctx> {
+    fn bin(
+        &self,
+        op: crate::control::BinOp,
+        f: FloatValue<'ctx>,
+        k: FloatValue<'ctx>,
+    ) -> FloatValue<'ctx> {
         use crate::control::BinOp as B;
         use inkwell::FloatPredicate as FP;
         let b = self.builder;
@@ -16179,7 +16430,9 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         let zero = f32t.const_float(0.0);
         let cmp = |p: FP| {
             let c = b.build_float_compare(p, f, k, "cmp").unwrap();
-            b.build_select(c, one, zero, "cmpv").unwrap().into_float_value()
+            b.build_select(c, one, zero, "cmpv")
+                .unwrap()
+                .into_float_value()
         };
         match op {
             B::Add => b.build_float_add(f, k, "add").unwrap(),
@@ -16188,10 +16441,16 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             B::Div => {
                 let nz = b.build_float_compare(FP::UNE, k, zero, "knz").unwrap();
                 let q = b.build_float_div(f, k, "div").unwrap();
-                b.build_select(nz, q, zero, "divv").unwrap().into_float_value()
+                b.build_select(nz, q, zero, "divv")
+                    .unwrap()
+                    .into_float_value()
             }
-            B::Max => build_fp_binop_intrinsic(self.module, b, f32t, "llvm.maxnum.f32", f, k, "max"),
-            B::Min => build_fp_binop_intrinsic(self.module, b, f32t, "llvm.minnum.f32", f, k, "min"),
+            B::Max => {
+                build_fp_binop_intrinsic(self.module, b, f32t, "llvm.maxnum.f32", f, k, "max")
+            }
+            B::Min => {
+                build_fp_binop_intrinsic(self.module, b, f32t, "llvm.minnum.f32", f, k, "min")
+            }
             B::Lt => cmp(FP::OLT),
             B::Lte => cmp(FP::OLE),
             B::Gt => cmp(FP::OGT),
@@ -16200,5 +16459,150 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             B::Neq => cmp(FP::UNE),
             _ => unreachable!("not a run-time queue binop (control::rt_binop_ok)"),
         }
+    }
+}
+
+/// Cycle 46: the run-time control queue, JIT (ctx ABI): `pdlang_process` dispatches
+/// the queue head per sample; the calls equal `control::QueuePlan::run` for any
+/// host partition and sample rate.
+#[cfg(test)]
+mod queue_delivery_tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    #[repr(C)]
+    struct Atom {
+        ty: u32,
+        f: f32,
+        s: *const std::os::raw::c_char,
+    }
+
+    thread_local! {
+        static SEEN: RefCell<Vec<(u32, String, String)>> = const { RefCell::new(Vec::new()) };
+    }
+
+    extern "C" fn hook(
+        _c: *mut u8,
+        label: *const std::os::raw::c_char,
+        ts: u32,
+        a: *const Atom,
+        n: i32,
+    ) {
+        let l = unsafe { std::ffi::CStr::from_ptr(label) }
+            .to_string_lossy()
+            .into_owned();
+        let atoms = unsafe { std::slice::from_raw_parts(a, n as usize) };
+        let t: Vec<String> = atoms
+            .iter()
+            .map(|x| match x.ty {
+                0 => "bang".to_string(),
+                1 => format!("{:?}", x.f),
+                _ => unsafe { std::ffi::CStr::from_ptr(x.s) }
+                    .to_string_lossy()
+                    .into_owned(),
+            })
+            .collect();
+        SEEN.with(|s| s.borrow_mut().push((ts, l, t.join(" "))));
+    }
+
+    fn run(pd: &str, sr: f64, total: usize, parts: &[usize]) -> Vec<(u32, String, String)> {
+        use inkwell::targets::{InitializationConfig, Target};
+        use inkwell::OptimizationLevel;
+        Target::initialize_native(&InitializationConfig::default()).expect("native target");
+        let ctx = Context::create();
+        let patch = pdparse::parse_patch(pd).unwrap();
+        let m = build_ctx_module_from_graph_seeded(&ctx, "t", &patch, None).expect("lowers");
+        m.verify().expect("verifies");
+        assert!(m.get_function("pdlang_q_run").is_some());
+        let ee = m
+            .create_jit_execution_engine(OptimizationLevel::None)
+            .expect("jit");
+        let f = m
+            .get_function("pdlang_host_print")
+            .expect("imports the print hook");
+        ee.add_global_mapping(&f, hook as *const () as usize);
+        type SizeFn = unsafe extern "C" fn() -> i32;
+        type InitFn = unsafe extern "C" fn(*mut u8, f64);
+        type ProcFn = unsafe extern "C" fn(*mut u8, *mut f32, i32);
+        let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
+        let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
+        let proc_ = unsafe { ee.get_function::<ProcFn>("pdlang_process") }.unwrap();
+        let sz = unsafe { size.call() } as usize;
+        let mut ctxbuf = vec![0xA5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5u128; sz / 16];
+        let cp = ctxbuf.as_mut_ptr() as *mut u8;
+        let mut out = vec![0f32; 2 * parts.iter().max().unwrap()];
+        SEEN.with(|s| s.borrow_mut().clear());
+        unsafe { init.call(cp, sr) };
+        assert!(
+            SEEN.with(|s| s.borrow().is_empty()),
+            "nothing is printed from pdlang_init"
+        );
+        let (mut pos, mut k) = (0usize, 0usize);
+        while pos < total {
+            let c = parts[k % parts.len()].min(total - pos);
+            k += 1;
+            unsafe { proc_.call(cp, out.as_mut_ptr(), c as i32) };
+            pos += c;
+        }
+        SEEN.with(|s| s.borrow().clone())
+    }
+
+    fn reference(pd: &str, sr: f64, total: u64) -> Vec<(u32, String, String)> {
+        let q = crate::control::ControlPlan::build(&pdparse::parse_patch(pd).unwrap())
+            .unwrap()
+            .unwrap()
+            .queue
+            .expect("a queue plan");
+        q.run(sr, total)
+            .into_iter()
+            .map(|(ts, l, v)| {
+                let a: Vec<String> = v
+                    .iter()
+                    .map(|x| match x {
+                        crate::control::TVal::Bang => "bang".to_string(),
+                        crate::control::TVal::F(f) => format!("{:?}", f),
+                        crate::control::TVal::S(s) => s.clone(),
+                    })
+                    .collect();
+                (ts, l, a.join(" "))
+            })
+            .collect()
+    }
+
+    fn read(p: &str) -> String {
+        std::fs::read_to_string(p).unwrap()
+    }
+
+    const HV: &str =
+        "/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control";
+
+    /// The JIT equals the reference (every f32 bit, `{:?}`) for test-metro / test-line /
+    /// the long-render probe q5, block partitions 1024 and 1,7,64,480,13, at 48 and
+    /// 44.1 kHz; the horizon bounds the trace.
+    #[test]
+    fn jit_equals_reference_across_partitions_and_rates() {
+        let q5 = format!(
+            "{}/../harness/evidence/ctlqueue-cycle46/probes/q5_free_metros_counter_line.pd",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        for (pd, total) in [
+            (read(&format!("{}/test-metro.pd", HV)), 100 * 1024usize),
+            (read(&format!("{}/test-line.pd", HV)), 2 * 1024),
+            (read(&q5), 50 * 1024),
+        ] {
+            for sr in [48000.0, 44100.0] {
+                let want = reference(&pd, sr, total as u64);
+                assert!(!want.is_empty());
+                assert_eq!(run(&pd, sr, total, &[1024]), want);
+                assert_eq!(run(&pd, sr, total, &[1, 7, 64, 480, 13]), want);
+            }
+        }
+        let m = read(&format!("{}/test-metro.pd", HV));
+        assert!(
+            run(&m, 48000.0, 0, &[1]).is_empty(),
+            "no process call, no print"
+        );
+        assert_eq!(run(&m, 48000.0, 4800, &[64]).len(), 1);
+        assert_eq!(run(&m, 48000.0, 4801, &[64]).len(), 2);
     }
 }

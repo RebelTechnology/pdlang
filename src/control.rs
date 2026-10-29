@@ -3644,9 +3644,10 @@ impl ControlPlan {
                             queue: Some(q),
                             ..ControlPlan::default()
                         })),
-                        Err(qe) if is_new_queue_refusal(&qe) => {
-                            Err(format!("{}; the run-time control queue refuses it: {}", te, qe))
-                        }
+                        Err(qe) if is_new_queue_refusal(&qe) => Err(format!(
+                            "{}; the run-time control queue refuses it: {}",
+                            te, qe
+                        )),
                         Err(_) => Err(te),
                     },
                     Err(te) if is_new_timed_refusal(&te) => Err(te),
@@ -6784,14 +6785,22 @@ mod timed_tests {
     /// diagnostic; a 9th pending message, a timer into a binop are refused.
     #[test]
     fn timed_refusals() {
+        // Cycle 46: what needs the run-time queue now lowers there (queue_tests).
         for f in ["test-metro.pd", "test-line.pd"] {
-            let e = ControlPlan::build(&parse_patch(&up(f)).unwrap()).unwrap_err();
-            assert!(e.contains(TIMED_QUEUE_REFUSAL), "{}: {}", f, e);
+            let p = ControlPlan::build(&parse_patch(&up(f)).unwrap())
+                .unwrap()
+                .unwrap();
+            assert!(p.timed.is_none() && p.queue.is_some(), "{}", f);
+        }
+        for f in ["r03_self_rearming_del.pd", "r05_flush_reenters_pipe.pd"] {
+            let pd = ev(&format!("ctltimed-cycle45/herr/{}", f));
+            let p = ControlPlan::build(&parse_patch(&pd).unwrap())
+                .unwrap()
+                .unwrap();
+            assert!(p.queue.is_some(), "{}", f);
         }
         for (f, want) in [
-            ("r03_self_rearming_del.pd", TIMED_QUEUE_REFUSAL),
             ("r04_nine_pending_pipe.pd", TIMED_SLOTS_REFUSAL),
-            ("r05_flush_reenters_pipe.pd", TIMED_QUEUE_REFUSAL),
             ("r06_ts_2pow32.pd", TIMED_TS_REFUSAL),
             ("r07_timer_into_binop.pd", TIMED_TIMER_OUT),
             ("r08_timer_arg.pd", TIMED_TIMER_ARGS),
@@ -7270,19 +7279,32 @@ pub enum QStmt {
     Store(u32, QV),
     If(QCond, Vec<QStmt>, Vec<QStmt>),
     /// `cPrint_onMessage`: the hook with the dispatch's ts.
-    Print { label: String, atoms: Vec<QAtom> },
+    Print {
+        label: String,
+        atoms: Vec<QAtom>,
+    },
     /// `cDelay_onMessage` inlet 0 (anything but flush / clear): schedule a copy
     /// at `ts + delay` into the first free of the 8 slots, as target `target`.
-    Sched { delay: u32, target: u32, pay: Vec<QV> },
+    Sched {
+        delay: u32,
+        target: u32,
+        pay: Vec<QV>,
+    },
     /// inlet 0 `clear`: cancel every slot.
     Clear(u32),
     /// inlet 0 `flush`: in slot order, send each pending message at the current
     /// ts (its slot cleared first), cancel it; then clear every slot.
     Flush(u32),
     /// inlet 1: `delay = hv_millisecondsToSamples(ms)`.
-    SetMs { delay: u32, ms: QV },
+    SetMs {
+        delay: u32,
+        ms: QV,
+    },
     /// inlet 2: `delay = (hv_uint32_t) hv_max_f(0.0f, v)`.
-    SetSamples { delay: u32, v: QV },
+    SetSamples {
+        delay: u32,
+        v: QV,
+    },
 }
 
 /// The shape of one atom of a scheduled message (its floats are the payload).
@@ -7560,14 +7582,20 @@ impl<'a> QMachine<'a> {
                         .collect();
                     self.prints.push((ts, label.clone(), v));
                 }
-                QStmt::Sched { delay, target, pay: pv } => {
+                QStmt::Sched {
+                    delay,
+                    target,
+                    pay: pv,
+                } => {
                     let d = *delay as usize;
                     let si = self.slots[d].iter().position(|s| *s < 0);
                     let k = self.tgt.iter().position(|x| *x < 0);
                     let (si, k) = match (si, k) {
                         (Some(si), Some(k)) => (si, k),
                         // Proven unreachable at compile time (QDelay::bound, capacity).
-                        _ => panic!("queue capacity / delay slots exceeded (compile-time bound broken)"),
+                        _ => panic!(
+                            "queue capacity / delay slots exceeded (compile-time bound broken)"
+                        ),
                     };
                     let nts = ts.wrapping_add(self.dsamp[d]);
                     self.ts[k] = nts;
@@ -7663,10 +7691,20 @@ fn lib_template(src: &str, n: &Node) -> Result<Tmpl, String> {
                 depth += 1;
             } else if t[0] == "#X" && t[1] == "restore" {
                 depth -= 1;
-            } else if depth == 1 && t[0] == "#X" && t[1] == "text" && t.get(4).map(|s| s.as_str()) == Some("@hv_arg") {
-                let k: usize = t[5].trim_start_matches("\\$").parse().map_err(|_| "lib @hv_arg".to_string())?;
+            } else if depth == 1
+                && t[0] == "#X"
+                && t[1] == "text"
+                && t.get(4).map(|s| s.as_str()) == Some("@hv_arg")
+            {
+                let k: usize = t[5]
+                    .trim_start_matches("\\$")
+                    .parse()
+                    .map_err(|_| "lib @hv_arg".to_string())?;
                 let v = match t[7].as_str() {
-                    "float" | "int" => Arg::Num(t[8].parse().map_err(|_| "lib @hv_arg default".to_string())?),
+                    "float" | "int" => Arg::Num(
+                        t[8].parse()
+                            .map_err(|_| "lib @hv_arg default".to_string())?,
+                    ),
                     _ => Arg::Sym(t[8].clone()),
                 };
                 defaults.push((k, v));
@@ -7691,15 +7729,13 @@ fn lib_template(src: &str, n: &Node) -> Result<Tmpl, String> {
         match a {
             Arg::Num(x) if x.is_finite() => vals[i] = a.clone(),
             _ => {
-                return Err(cerr(
-                    n,
-                    &format!(
-                        "{}: creation arg {} of `{}` is not a finite number (its `@hv_arg` is a float)",
-                        QUEUE_ARGS_REFUSAL,
-                        i + 1,
-                        n.name
-                    ),
-                ))
+                let why = format!(
+                    "{}: creation arg {} of `{}` is not a finite number",
+                    QUEUE_ARGS_REFUSAL,
+                    i + 1,
+                    n.name
+                );
+                return Err(cerr(n, &format!("{} (its `@hv_arg` is a float)", why)));
             }
         }
     }
@@ -7747,10 +7783,18 @@ fn lib_template(src: &str, n: &Node) -> Result<Tmpl, String> {
             ("#X", "msg") => objs.push(TObj::Msg(t[4..].to_vec())),
             ("#X", "text") => objs.push(TObj::Skip),
             ("#X", "connect") => {
-                let v: Vec<usize> = t[2..6].iter().map(|s| s.parse().unwrap_or(usize::MAX)).collect();
+                let v: Vec<usize> = t[2..6]
+                    .iter()
+                    .map(|s| s.parse().unwrap_or(usize::MAX))
+                    .collect();
                 conns.push((v[0], v[1], v[2], v[3]));
             }
-            _ => return Err(cerr(n, "unexpected record in an embedded libs/pd abstraction")),
+            _ => {
+                return Err(cerr(
+                    n,
+                    "unexpected record in an embedded libs/pd abstraction",
+                ))
+            }
         }
     }
     for is_in in [true, false] {
@@ -7761,7 +7805,11 @@ fn lib_template(src: &str, n: &Node) -> Result<Tmpl, String> {
             .collect();
         v.sort_by_key(|x| x.1); // stable
         for (j, (oi, _)) in v.iter().enumerate() {
-            objs[*oi] = if is_in { TObj::Inlet(j) } else { TObj::Outlet(j) };
+            objs[*oi] = if is_in {
+                TObj::Inlet(j)
+            } else {
+                TObj::Outlet(j)
+            };
         }
     }
     Ok(Tmpl { objs, conns })
@@ -8011,7 +8059,14 @@ impl<'a> QSim<'a> {
         c
     }
 
-    fn bin(&mut self, n: &Node, out: &mut Vec<QStmt>, op: BinOp, a: QV, b: QV) -> Result<QV, String> {
+    fn bin(
+        &mut self,
+        n: &Node,
+        out: &mut Vec<QStmt>,
+        op: BinOp,
+        a: QV,
+        b: QV,
+    ) -> Result<QV, String> {
         if let (QV::K(x), QV::K(y)) = (&a, &b) {
             return binop_eval(op, *x, *y).map(QV::K).map_err(|e| cerr(n, &e));
         }
@@ -8056,7 +8111,14 @@ impl<'a> QSim<'a> {
         Ok((t, pay))
     }
 
-    fn emit(&mut self, src: usize, outlet: usize, msg: &[QAtom], out: &mut Vec<QStmt>, depth: usize) -> Result<(), String> {
+    fn emit(
+        &mut self,
+        src: usize,
+        outlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
         let dsts = match self.out.get(&(src, outlet)) {
             Some(v) => v.clone(),
             None => return Ok(()),
@@ -8067,7 +8129,14 @@ impl<'a> QSim<'a> {
         Ok(())
     }
 
-    fn send(&mut self, node: usize, inlet: usize, msg: &[QAtom], out: &mut Vec<QStmt>, depth: usize) -> Result<(), String> {
+    fn send(
+        &mut self,
+        node: usize,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
         let r = self.send_inner(node, inlet, msg, out, depth);
         match (r, self.origin.get(&node).cloned()) {
             (Err(e), Some((org, on))) => {
@@ -8075,7 +8144,11 @@ impl<'a> QSim<'a> {
                 let n = self.node(node)?;
                 let own = format!(
                     "control: `{}` (node {}):",
-                    if n.name.is_empty() { "(empty)" } else { &n.name },
+                    if n.name.is_empty() {
+                        "(empty)"
+                    } else {
+                        &n.name
+                    },
                     n.index
                 );
                 if e.starts_with(&own) && !e.contains("(inside `") {
@@ -8088,7 +8161,14 @@ impl<'a> QSim<'a> {
         }
     }
 
-    fn send_inner(&mut self, node: usize, inlet: usize, msg: &[QAtom], out: &mut Vec<QStmt>, depth: usize) -> Result<(), String> {
+    fn send_inner(
+        &mut self,
+        node: usize,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
         let n = self.node(node)?;
         if depth > MAX_DEPTH {
             return Err(cerr(n, QUEUE_SIZE_REFUSAL));
@@ -8122,10 +8202,10 @@ impl<'a> QSim<'a> {
                                 return Err(cerr(
                                     n,
                                     &format!(
-                                        "`${}` beyond the incoming {}-atom message (hv_assert in hvcc)",
-                                        k,
-                                        msg.len()
-                                    ),
+                                    "`${}` beyond the incoming {}-atom message (hv_assert in hvcc)",
+                                    k,
+                                    msg.len()
+                                ),
                                 ))
                             }
                         },
@@ -8238,7 +8318,10 @@ impl<'a> QSim<'a> {
                     return self.emit(node, 0, &[QAtom::F(v)], out, depth);
                 }
                 QAtom::Sym(s)
-                    if matches!(s.as_str(), "numInputChannels" | "numOutputChannels" | "table") =>
+                    if matches!(
+                        s.as_str(),
+                        "numInputChannels" | "numOutputChannels" | "table"
+                    ) =>
                 {
                     return Err(cerr(n, QUEUE_OBJ_REFUSAL));
                 }
@@ -8254,7 +8337,10 @@ impl<'a> QSim<'a> {
             }
             if let Some(op) = unop_of(nm) {
                 if inlet != 0 {
-                    return Err(cerr(n, &format!("a control unop has one inlet in hvcc (no inlet {})", inlet)));
+                    return Err(cerr(
+                        n,
+                        &format!("a control unop has one inlet in hvcc (no inlet {})", inlet),
+                    ));
                 }
                 let f0 = match &first_f {
                     Some(QV::K(v)) => *v,
@@ -8296,7 +8382,13 @@ impl<'a> QSim<'a> {
                     return Err(cerr(n, &format!("print has no inlet {}", inlet)));
                 }
                 let label = print_label(n)?;
-                self.push(out, QStmt::Print { label, atoms: msg.to_vec() })
+                self.push(
+                    out,
+                    QStmt::Print {
+                        label,
+                        atoms: msg.to_vec(),
+                    },
+                )
             }
             "s" | "send" => {
                 let rs = self
@@ -8316,7 +8408,15 @@ impl<'a> QSim<'a> {
 
     /// `cBinop_onMessage` / `cBinop_k_onMessage` (HvControlBinop.c), the model's
     /// `Runtime.binop`.
-    fn binop(&mut self, n: &Node, op: BinOp, inlet: usize, msg: &[QAtom], out: &mut Vec<QStmt>, depth: usize) -> Result<(), String> {
+    fn binop(
+        &mut self,
+        n: &Node,
+        op: BinOp,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
         let node = n.index;
         let k0 = binop_arg(n, op)?;
         let f0 = match &msg[0] {
@@ -8352,7 +8452,13 @@ impl<'a> QSim<'a> {
     }
 
     /// The generated `cSwitchcase_*_onMessage` (ControlSwitchcase.get_C_impl).
-    fn switchcase(&mut self, n: &Node, msg: &[QAtom], out: &mut Vec<QStmt>, depth: usize) -> Result<(), String> {
+    fn switchcase(
+        &mut self,
+        n: &Node,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
         let route = n.name.ends_with(" route");
         let hsym = hv_hash_str(SYMBOL_HASH_NOTE);
         match &msg[0] {
@@ -8390,7 +8496,15 @@ impl<'a> QSim<'a> {
         }
     }
 
-    fn switch_at(&mut self, n: &Node, msg: &[QAtom], idx: usize, route: bool, out: &mut Vec<QStmt>, depth: usize) -> Result<(), String> {
+    fn switch_at(
+        &mut self,
+        n: &Node,
+        msg: &[QAtom],
+        idx: usize,
+        route: bool,
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
         let node = n.index;
         if route
             && idx == 0
@@ -8402,7 +8516,11 @@ impl<'a> QSim<'a> {
             return self.emit(node, 0, &w, out, depth);
         }
         let k = n.args.len();
-        let hashes: Vec<u32> = n.args.iter().map(|a| case_hash(n, a)).collect::<Result<_, _>>()?;
+        let hashes: Vec<u32> = n
+            .args
+            .iter()
+            .map(|a| case_hash(n, a))
+            .collect::<Result<_, _>>()?;
         match &msg[idx] {
             QAtom::F(QV::L(l)) => {
                 // run time: the first case whose hash equals the float's bits
@@ -8438,7 +8556,13 @@ impl<'a> QSim<'a> {
     }
 
     /// `cDelay_onMessage` (HvControlDelay.c:25-83).
-    fn delay(&mut self, n: &Node, inlet: usize, msg: &[QAtom], out: &mut Vec<QStmt>) -> Result<(), String> {
+    fn delay(
+        &mut self,
+        n: &Node,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
         let d = match self.delay_of.get(&n.index) {
             Some(d) => *d,
             None => return Err(cerr(n, "unknown __delay (internal)")),
@@ -8452,7 +8576,14 @@ impl<'a> QSim<'a> {
                 QAtom::Sym(s) if s == "clear" => self.push(out, QStmt::Clear(d)),
                 _ => {
                     let (t, pay) = self.target(d, msg)?;
-                    self.push(out, QStmt::Sched { delay: d, target: t, pay })
+                    self.push(
+                        out,
+                        QStmt::Sched {
+                            delay: d,
+                            target: t,
+                            pay,
+                        },
+                    )
                 }
             },
             1 => match &msg[0] {
@@ -8462,7 +8593,13 @@ impl<'a> QSim<'a> {
                             return Err(cerr(n, QUEUE_PERIOD_REFUSAL));
                         }
                     }
-                    self.push(out, QStmt::SetMs { delay: d, ms: v.clone() })
+                    self.push(
+                        out,
+                        QStmt::SetMs {
+                            delay: d,
+                            ms: v.clone(),
+                        },
+                    )
                 }
                 _ => Ok(()),
             },
@@ -8473,7 +8610,13 @@ impl<'a> QSim<'a> {
                             return Err(cerr(n, QUEUE_PERIOD_REFUSAL));
                         }
                     }
-                    self.push(out, QStmt::SetSamples { delay: d, v: v.clone() })
+                    self.push(
+                        out,
+                        QStmt::SetSamples {
+                            delay: d,
+                            v: v.clone(),
+                        },
+                    )
                 }
                 _ => Ok(()),
             },
@@ -8484,7 +8627,13 @@ impl<'a> QSim<'a> {
 
 /// Upper bound of pending messages per delay through `body` (sound: a Clear /
 /// Flush empties, a Sched adds one, an If takes the larger arm).
-fn pend_walk(p: &[QTarget], body: &[QStmt], st: &mut Vec<u32>, hi: &mut Vec<u32>, depth: usize) -> Result<(), ()> {
+fn pend_walk(
+    p: &[QTarget],
+    body: &[QStmt],
+    st: &mut Vec<u32>,
+    hi: &mut Vec<u32>,
+    depth: usize,
+) -> Result<(), ()> {
     if depth > 32 {
         return Err(());
     }
@@ -8531,8 +8680,7 @@ fn touches_delay(p: &[QTarget], body: &[QStmt], d: u32, depth: usize) -> bool {
         QStmt::Sched { delay, .. } => *delay == d,
         QStmt::Flush(e) => {
             *e == d
-                || p
-                    .iter()
+                || p.iter()
                     .filter(|t| t.delay == Some(*e))
                     .any(|t| touches_delay(p, &t.body, d, depth + 1))
         }
@@ -8554,12 +8702,18 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
                 }
             }
         }
-        if n.kind == NodeKind::Placeholder && matches!(n.name.as_str(), "floatatom" | "symbolatom") {
+        if n.kind == NodeKind::Placeholder && matches!(n.name.as_str(), "floatatom" | "symbolatom")
+        {
             return Err(cerr(n, QUEUE_HOST_REFUSAL));
         }
     }
     let (p, meta, origin) = expand_queue(patch)?;
-    let pos: HashMap<usize, usize> = p.nodes.iter().enumerate().map(|(k, n)| (n.index, k)).collect();
+    let pos: HashMap<usize, usize> = p
+        .nodes
+        .iter()
+        .enumerate()
+        .map(|(k, n)| (n.index, k))
+        .collect();
     let mut out: HashMap<(usize, usize), Vec<(usize, usize)>> = HashMap::new();
     for e in &p.edges {
         out.entry((e.src_node, e.src_outlet))
@@ -8610,7 +8764,9 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
         .filter_map(|n| binop_of(&n.name).map(|op| (n, op)))
         .filter(|(n, op)| {
             binop_always_stateful(*op)
-                || p.edges.iter().any(|e| e.dst_node == n.index && e.dst_inlet == 1)
+                || p.edges
+                    .iter()
+                    .any(|e| e.dst_node == n.index && e.dst_inlet == 1)
         })
         .map(|(n, _)| n.index)
         .collect();
@@ -8646,7 +8802,10 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
     for i in &inits {
         if p.edges.iter().any(|e| e.dst_node == *i) {
             let n = p.node(*i).expect("loadbang");
-            return Err(cerr(n, "a loadbang with an input (runtime input) is not supported"));
+            return Err(cerr(
+                n,
+                "a loadbang with an input (runtime input) is not supported",
+            ));
         }
     }
     let mut sim = QSim {
@@ -8789,7 +8948,11 @@ mod queue_tests {
     fn fmt_g(v: f32) -> String {
         let x = v as f64;
         if x == 0.0 {
-            return if x.is_sign_negative() { "-0".into() } else { "0".into() };
+            return if x.is_sign_negative() {
+                "-0".into()
+            } else {
+                "0".into()
+            };
         }
         let e = format!("{:.5e}", x);
         let (m, ex) = e.split_once('e').unwrap();
@@ -8802,7 +8965,12 @@ mod queue_tests {
             }
         };
         if !(-4..6).contains(&ex) {
-            format!("{}e{}{:02}", trim(m), if ex < 0 { '-' } else { '+' }, ex.abs())
+            format!(
+                "{}e{}{:02}",
+                trim(m),
+                if ex < 0 { '-' } else { '+' },
+                ex.abs()
+            )
         } else {
             trim(&format!("{:.*}", (5 - ex) as usize, x))
         }
@@ -8822,7 +8990,12 @@ mod queue_tests {
                 TVal::S(s) => s.clone(),
             })
             .collect();
-        format!("[@ {:.3}] {}: {}", (1000.0 * *ts as f64 / sr) as f32, l, a.join(" "))
+        format!(
+            "[@ {:.3}] {}: {}",
+            (1000.0 * *ts as f64 / sr) as f32,
+            l,
+            a.join(" ")
+        )
     }
     fn golden(p: &str) -> Vec<String> {
         read(p).lines().map(|s| s.to_string()).collect()
@@ -8842,8 +9015,16 @@ mod queue_tests {
     #[test]
     fn targets_match_goldens() {
         for (pd, g, iters) in [
-            (format!("{}/test-metro.pd", HV), format!("{}/test-metro.golden.txt", HV), 100u64),
-            (format!("{}/test-line.pd", HV), format!("{}/test-line.golden.txt", HV), 1),
+            (
+                format!("{}/test-metro.pd", HV),
+                format!("{}/test-metro.golden.txt", HV),
+                100u64,
+            ),
+            (
+                format!("{}/test-line.pd", HV),
+                format!("{}/test-line.golden.txt", HV),
+                1,
+            ),
             (
                 ev("timedmodel-cycle44/probes/t2_metro_stopped_by_del_timer.pd"),
                 ev("timedmodel-cycle44/probes/t2_metro_stopped_by_del_timer.golden.txt"),
@@ -8872,7 +9053,11 @@ mod queue_tests {
             #X connect 3 0 5 0;\n#X connect 5 1 6 0;\n#X connect 5 0 8 0;\n#X connect 4 0 7 0;\n\
             #X connect 8 0 9 0;\n";
         let q = qplan(pd);
-        let t: Vec<(u32, String)> = q.run(48000.0, 1000).into_iter().map(|(ts, l, _)| (ts, l)).collect();
+        let t: Vec<(u32, String)> = q
+            .run(48000.0, 1000)
+            .into_iter()
+            .map(|(ts, l, _)| (ts, l))
+            .collect();
         let want: Vec<(u32, String)> = [48u32, 528]
             .iter()
             .flat_map(|ts| ["A", "B", "C"].iter().map(move |l| (*ts, l.to_string())))
@@ -8909,7 +9094,9 @@ mod queue_tests {
         assert!(e.contains(TIMED_QUEUE_REFUSAL), "{}", e);
         assert!(e.contains(QUEUE_SLOTS_REFUSAL), "{}", e);
         // 2 pending (j12's `7 \, 8` into `pipe 3`) is fine
-        let q = qplan(&read(&ev("judge-probes-cycle44/probes/j12_metro_stop_pipe_del_trunc.pd")));
+        let q = qplan(&read(&ev(
+            "judge-probes-cycle44/probes/j12_metro_stop_pipe_del_trunc.pd",
+        )));
         assert!(q.delays.iter().any(|d| d.bound == 2));
     }
 
@@ -8942,7 +9129,8 @@ mod queue_tests {
                 p
             )
         };
-        let ts = |q: &QueuePlan, sr: f64| -> Vec<u32> { q.run(sr, 200).iter().map(|e| e.0).collect() };
+        let ts =
+            |q: &QueuePlan, sr: f64| -> Vec<u32> { q.run(sr, 200).iter().map(|e| e.0).collect() };
         let q = qplan(&mk("1.01"));
         assert_eq!(ts(&q, 48000.0), vec![0, 48, 96, 144, 192]);
         assert_eq!(ts(&q, 44100.0), vec![0, 44, 88, 132, 176]);
