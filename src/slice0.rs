@@ -294,6 +294,11 @@ enum Signal {
     Cmp(usize, CmpOp, Box<Signal>, BinRight),
     /// Cycle 56: `libs/cyclone/bitnot~.pd` = `__bit_not~f`: `(float) ~((int) x)`.
     BitNot(usize, Box<Signal>),
+    /// Cycle 57 (w1-cyclone2): hvcc's `__atan2~f` — `(memo key, left = inlet 0, right =
+    /// inlet 1)`. HV_SIMD_NONE (HvMath.h:236, HvUtils.h:250) `atan2f(bIn0, bIn1)`: a
+    /// `nobuiltin` call to the target libm's `atan2f` (D-OP1). `libs/cyclone/atan2~.pd`
+    /// passes its left inlet~ to inlet 0; `cartopol~.pd` passes `(im, re)`.
+    Atan2(usize, Box<Signal>, Box<Signal>),
     /// A standalone `phasor~ <f>` node (cycle 17, D41) — a constant-frequency
     /// SOURCE: `(source node index, phase-slot index)`. hvcc reduces a
     /// `phasor~` with nothing on inlet 0 to `__phasor_k~f` (`HLangPhasor.py`),
@@ -495,20 +500,97 @@ enum UnOp {
     /// `1.442695040888963f * logf(x)`, a libm `logf` CALL (natural log) then
     /// one binary32 multiply. Lowered by `log2_f32`, NOT an intrinsic.
     Log2,
+    /// Cycle 57 (w1-cyclone2): the cyclone transcendental ops (`libs/cyclone/<name>~.pd` =
+    /// `__sin~f` .. `__atanh~f`). HV_SIMD_NONE (HvMath.h:104-262) = `hv_<op>_f` = the libm
+    /// float function (HvUtils.h:238-249: `sinf cosf tanf asinf acosf atanf sinhf coshf tanhf
+    /// asinhf acoshf atanhf`): NO hvcc approximation. Lowered as a `nobuiltin` call to the
+    /// SAME libm function of the target (`libm_call_f32`, D-OP1), never constant-folded with
+    /// the host's maths. `Cos` is cyclone's `__cos~f` (libm `cosf`), NOT vanilla `cos~`'s
+    /// polynomial (`cos_expansion`).
+    Sin,
+    Cos,
+    Tan,
+    Asin,
+    Acos,
+    Atan,
+    Sinh,
+    Cosh,
+    Tanh,
+    Asinh,
+    Acosh,
+    Atanh,
+    /// Cycle 57: hvcc's `__bitsafe~f` (HvMath.h:1156-1168, HV_SIMD_NONE): `isnan(x) ||
+    /// isinf(x) ? 0.0f : x` — lowered as `fabs(x) < +inf ? x : +0.0` (ordered `olt`: false
+    /// exactly for NaN and +-inf), no libm call.
+    Bitsafe,
 }
 
 impl UnOp {
     /// The LLVM intrinsic = hvcc's HV_SIMD_NONE libm function (see `Unary`).
     /// `Log2` has none: it is a `nobuiltin` call to the target's `logf`
-    /// (`log2_f32`), so this returns the libm symbol name for it.
+    /// (`log2_f32`), so this returns the libm symbol name for it. Cycle 57: the
+    /// cyclone transcendental ops return their libm symbol (`libm_call_f32`);
+    /// `Bitsafe` is a compare + select (it returns the fabs intrinsic it uses).
     fn intrinsic(self) -> &'static str {
         match self {
             UnOp::Abs => "llvm.fabs.f32",
             UnOp::Exp => "llvm.exp.f32",
             UnOp::Sqrt => "llvm.sqrt.f32",
             UnOp::Log2 => "logf",
+            UnOp::Sin => "sinf",
+            UnOp::Cos => "cosf",
+            UnOp::Tan => "tanf",
+            UnOp::Asin => "asinf",
+            UnOp::Acos => "acosf",
+            UnOp::Atan => "atanf",
+            UnOp::Sinh => "sinhf",
+            UnOp::Cosh => "coshf",
+            UnOp::Tanh => "tanhf",
+            UnOp::Asinh => "asinhf",
+            UnOp::Acosh => "acoshf",
+            UnOp::Atanh => "atanhf",
+            UnOp::Bitsafe => "llvm.fabs.f32",
         }
     }
+
+    /// Cycle 57: a cyclone transcendental op lowered as a libm call.
+    fn is_libm(self) -> bool {
+        !matches!(
+            self,
+            UnOp::Abs | UnOp::Exp | UnOp::Sqrt | UnOp::Log2 | UnOp::Bitsafe
+        )
+    }
+}
+
+/// Cycle 57 (w1-cyclone2): the one-inlet cyclone transcendental abstractions
+/// (`libs/cyclone/<name>~.pd`, quotes [L1]-[L12]): `(heavy op, followed by __bitsafe~f)`.
+/// pd2hv finds a bare name in `libs/cyclone/` (no `libs/pd` / `libs/else` file has these
+/// names, measured) and `cyclone/<name>~` through `libs/<sub>/` ([P3]).
+fn cyclone_unop(name: &str) -> Option<(UnOp, bool)> {
+    let b = name.strip_prefix("cyclone/").unwrap_or(name);
+    Some(match b {
+        "sinx~" => (UnOp::Sin, false),
+        "cosx~" => (UnOp::Cos, false),
+        "tanx~" => (UnOp::Tan, false),
+        "asin~" => (UnOp::Asin, true),
+        "acos~" => (UnOp::Acos, true),
+        "atan~" => (UnOp::Atan, false),
+        "sinh~" => (UnOp::Sinh, false),
+        "cosh~" => (UnOp::Cosh, false),
+        "tanh~" => (UnOp::Tanh, false),
+        "asinh~" => (UnOp::Asinh, false),
+        "acosh~" => (UnOp::Acosh, true),
+        "atanh~" => (UnOp::Atanh, true),
+        _ => return None,
+    })
+}
+
+/// Cycle 57: the multi-inlet cyclone transcendental abstractions ([L13]-[L15]).
+fn is_cyclone_trig2(name: &str) -> bool {
+    matches!(
+        name.strip_prefix("cyclone/").unwrap_or(name),
+        "atan2~" | "poltocar~" | "cartopol~"
+    )
 }
 
 /// Cycle 56 (w1-cyclone): the cyclone comparison / bitwise signal ops (`Signal::Cmp`).
@@ -560,7 +642,16 @@ pub fn is_cyclone_bitwise(name: &str) -> bool {
 
 /// Cycle 56: every cyclone signal class pdlang's signal walk lowers.
 pub fn is_cyclone_signal_class(name: &str) -> bool {
-    cyclone_binop(name).is_some() || is_cyclone_bitnot(name)
+    cyclone_binop(name).is_some()
+        || is_cyclone_bitnot(name)
+        || cyclone_unop(name).is_some()
+        || is_cyclone_trig2(name)
+}
+
+/// Cycle 57 (B65 a): a cyclone COMPARISON binop (pd2hv `PdBinopObject`, quotes [P1] [P2]);
+/// NOT the bitwise abstractions (their `inlet~`s are plain abstraction inlets).
+pub fn is_cyclone_comparison(name: &str) -> bool {
+    matches!(cyclone_binop(name), Some((_, false)))
 }
 
 impl Signal {
@@ -578,6 +669,7 @@ impl Signal {
             Signal::Min(ni, _, _) => *ni,
             Signal::Cmp(ni, _, _, _) => *ni,
             Signal::BitNot(ni, _) => *ni,
+            Signal::Atan2(ni, _, _) => *ni,
             Signal::Floor(ni, _) => *ni,
             Signal::RPole(ni, _, _) => *ni,
             Signal::RZero(ni, _, _) => *ni,
@@ -1095,6 +1187,7 @@ impl FmaPlan {
             Signal::Min(ni, l, r) => Signal::Min(ni, bx(l)?, br(r)?),
             Signal::Cmp(ni, op, l, r) => Signal::Cmp(ni, op, bx(l)?, br(r)?),
             Signal::BitNot(ni, s) => Signal::BitNot(ni, bx(s)?),
+            Signal::Atan2(ni, l, r) => Signal::Atan2(ni, bx(l)?, bx(r)?),
             Signal::Floor(ni, s) => Signal::Floor(ni, bx(s)?),
             Signal::Unary(ni, op, s) => Signal::Unary(ni, op, bx(s)?),
             Signal::SqrtPos(ni, s) => Signal::SqrtPos(ni, bx(s)?),
@@ -3091,6 +3184,87 @@ fn resolve_edge(
             let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
             Ok(Signal::BitNot(src.index, Box::new(input)))
         }
+        // Cycle 57 (w1-cyclone2): the cyclone transcendental abstractions (quotes [L1]-[L15]):
+        // `inlet~ -> pd @hv_obj __<op>~f [-> pd @hv_obj __bitsafe~f] -> outlet~`, `atan2~`,
+        // `poltocar~` and `cartopol~` as their bodies (generated C, hvcc_gen_C.txt). Their bodies
+        // read no `$N`, so an arg is refused rather than guessed (as the bitwise objects);
+        // an unconnected signal inlet (hvcc's zero buffer) is refused by resolve_signal.
+        name if cyclone_unop(name).is_some() || is_cyclone_trig2(name) => {
+            let base = name.strip_prefix("cyclone/").unwrap_or(name);
+            if !src.args.is_empty() {
+                return Err(format!(
+                    "`{}` (node {}) has creation args: hvcc's libs/cyclone/{}.pd body reads none, \
+                     which pdlang does not model",
+                    name, src.index, base
+                ));
+            }
+            let two_out = matches!(base, "poltocar~" | "cartopol~");
+            if edge.src_outlet >= if two_out { 2 } else { 1 } {
+                return Err(format!(
+                    "`{}` (node {}) outlet {} is connected: hvcc's libs/cyclone/{}.pd has {} \
+                     outlet~",
+                    name,
+                    src.index,
+                    edge.src_outlet,
+                    base,
+                    if two_out { 2 } else { 1 }
+                ));
+            }
+            let n_in = if cyclone_unop(name).is_some() { 1 } else { 2 };
+            if let Some(e) = patch
+                .edges
+                .iter()
+                .find(|e| e.dst_node == src.index && e.dst_inlet >= n_in)
+            {
+                return Err(format!(
+                    "`{}` (node {}) inlet {} is connected (from node {}): hvcc's \
+                     libs/cyclone/{}.pd has {} signal inlet(s)",
+                    name, src.index, e.dst_inlet, e.src_node, base, n_in
+                ));
+            }
+            let k = |j: usize| unop_abs_key(src.index, j);
+            let b = Box::new;
+            if let Some((op, safe)) = cyclone_unop(name) {
+                let x = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
+                return Ok(if safe {
+                    Signal::Unary(src.index, UnOp::Bitsafe, b(Signal::Unary(k(0), op, b(x))))
+                } else {
+                    Signal::Unary(src.index, op, b(x))
+                });
+            }
+            let in0 = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
+            let in1 = resolve_signal(patch, src.index, 1, oscs_order, lops_order, noises_order, srp)?;
+            // Outlet 1 of a two-outlet object is memoised under its own key (as CFilt).
+            let key = if edge.src_outlet == 0 {
+                src.index
+            } else {
+                cfilt_out1_key(src.index)
+            };
+            Ok(match (base, edge.src_outlet) {
+                // atan2~.pd: atan2f(inlet 0, inlet 1).
+                ("atan2~", _) => Signal::Atan2(key, b(in0), b(in1)),
+                // poltocar~.pd (generated C): x = a * cosf(p), y = a * sinf(p); a = inlet 0.
+                ("poltocar~", o) => {
+                    let (op, j) = if o == 0 { (UnOp::Cos, 0) } else { (UnOp::Sin, 1) };
+                    let t = Signal::Unary(k(j), op, b(in1));
+                    Signal::Mul(key, b(in0), BinRight::Signal(b(t)))
+                }
+                // cartopol~.pd (generated C): `__hv_mul_f(im, im, t); __hv_fma_f(re, re, t, t);
+                // __hv_sqrt_f(t)` (hvcc fuses the `*~ re re` on the `+~`'s inlet 0) and
+                // `__hv_atan2_f(im, re)`; re = inlet 0, im = inlet 1.
+                (_, 0) => {
+                    let im2 = Signal::Mul(k(2), b(in1.clone()), BinRight::Signal(b(in1)));
+                    let f = Signal::Fma(
+                        k(3),
+                        b(in0.clone()),
+                        BinRight::Signal(b(in0)),
+                        BinRight::Signal(b(im2)),
+                    );
+                    Signal::Unary(key, UnOp::Sqrt, b(f))
+                }
+                _ => Signal::Atan2(key, b(in1), b(in0)),
+            })
+        }
         other => Err(format!(
             "node {} inlet {} is driven by `{}`, expected osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/abs~/exp~/q8_sqrt~/sqrt~/cos~/rpole~/rzero~/rzero_rev~/biquad~/cpole~/czero~/czero_rev~/r~ (osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/abs~/exp~/q8_sqrt~/sqrt~/cos~/rpole~/rzero~/rzero_rev~/biquad~/cpole~/czero~/czero_rev~/s~/r~/dac~ scope)",
             dst_node, dst_inlet, other
@@ -4120,9 +4294,36 @@ fn eval_node<'ctx>(
             );
             if *op == UnOp::Log2 {
                 log2_f32(module, builder, f32t, x)
+            } else if op.is_libm() {
+                libm_call_f32(module, builder, f32t, op.intrinsic(), &[x])
+            } else if *op == UnOp::Bitsafe {
+                // hvcc __hv_bitsafe_f NONE: isnan(x) || isinf(x) ? 0.0f : x.
+                let a = unary_f32(module, builder, f32t, "llvm.fabs.f32", x);
+                let finite = builder
+                    .build_float_compare(
+                        inkwell::FloatPredicate::OLT,
+                        a,
+                        f32t.const_float(f64::INFINITY),
+                        "bitsafe_fin",
+                    )
+                    .unwrap();
+                builder
+                    .build_select(finite, x, f32t.const_float(0.0), "bitsafe")
+                    .unwrap()
+                    .into_float_value()
             } else {
                 unary_f32(module, builder, f32t, op.intrinsic(), x)
             }
+        }
+        Signal::Atan2(_, left, right) => {
+            // Cycle 57: hvcc __hv_atan2_f NONE = atan2f(bIn0, bIn1), the target libm's.
+            let l = eval_node(
+                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+            );
+            let r = eval_node(
+                right, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+            );
+            libm_call_f32(module, builder, f32t, "atan2f", &[l, r])
         }
         Signal::SqrtPos(_, input) => {
             // hvcc sqrt~ (HV_SIMD_NONE, generated C order):
@@ -8481,6 +8682,39 @@ fn log2_f32<'ctx>(
     builder
         .build_float_mul(f32t.const_float(LOG2_K.into()), l, "log2")
         .unwrap()
+}
+
+/// Cycle 57 (w1-cyclone2, D-OP1): a call to the external libm float function `name`
+/// (`sinf` .. `atanhf`, `atan2f`) with `args`, resolved by the target libc at link time
+/// (glibc native, wasi-libc wasm, newlib thumbv7em) — the same functions hvcc's
+/// HV_SIMD_NONE C calls (HvUtils.h:238-250). Marked `nobuiltin` at the call site (as
+/// `log2_f32`'s `logf`) so LLVM neither constant-folds it with the host's maths nor
+/// rewrites it; declared lazily (a module without these objects declares nothing new).
+fn libm_call_f32<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    name: &str,
+    args: &[FloatValue<'ctx>],
+) -> FloatValue<'ctx> {
+    let func = module.get_function(name).unwrap_or_else(|| {
+        let params: Vec<inkwell::types::BasicMetadataTypeEnum> =
+            args.iter().map(|_| f32t.into()).collect();
+        let ty = f32t.fn_type(&params, false);
+        module.add_function(name, ty, Some(Linkage::External))
+    });
+    let argv: Vec<inkwell::values::BasicMetadataValueEnum> =
+        args.iter().map(|a| (*a).into()).collect();
+    let call = builder.build_call(func, &argv, name).unwrap();
+    let nb = module.get_context().create_enum_attribute(
+        inkwell::attributes::Attribute::get_named_enum_kind_id("nobuiltin"),
+        0,
+    );
+    call.add_attribute(inkwell::attributes::AttributeLoc::Function, nb);
+    call.try_as_basic_value()
+        .basic()
+        .unwrap()
+        .into_float_value()
 }
 
 /// store `val` to `base[idx]` (f32).
