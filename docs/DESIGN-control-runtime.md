@@ -1,4 +1,4 @@
-# DESIGN — runtime control: `print`, hvcc's message queue, and the `tests/pd/control` vectors (cycle 38, task 38.2, G1 control half)
+# DESIGN — runtime control: `print`, hvcc's message queue, and the `tests/pd/control` vectors (cycle 38, task 38.2, G1 control half; cycle 42 §10 binops + unops)
 
 Model + oracle only: no `Project/` change this cycle. Every claim below is either a file:line quote from mainline
 hvcc (`../owl-hvcc-migration/upstream/hvcc/`, paths relative to `hvcc/generators/ir2c/` unless stated) or a
@@ -246,6 +246,18 @@ sig~, osc~, dac~); all are hvcc-MATCH rows:
   `del` dispatch; `;` fed from an outlet ≠ 0 (hvcc re-wires it from outlet 0 — not reproduced); `;` inside a
   sub-patch; `s` right inlet; edges into `r`; `r`/`s` with 2+ args (priority / `@hv_param`); numeric / `$` names.
 
+### 4.4 What landed in cycle 42 (w1-ctlmath, task 42.1)
+
+- **LANDED:** all 27 targets — test_eq, test_neq, test_greaterthan, test_greaterthaneq, test_lessthan, test_lessthaneq, test_max,
+  test_min, test_pow, test_mod, test_atan2, test_and, test_bin_and, test_bin_or, test_bin_shiftleft, test_bin_shiftright, test_abs,
+  test_sin, test_cos, test_tan, test_atan, test_exp, test_log, test_log2, test_log10, test_sqrt, test_wrap — line-exact vs golden AND
+  hvcc `HV_SIMD_NONE` on native (gcc) and wasm (emcc oracle), ARM link OK (42 upstream rows gated). Probes g1–g4 (goldens hand-written
+  from the quoted C and committed before any run), the cycle-41 judge's j7/j8, a fourth negative n4. Evidence:
+  `harness/evidence/ctlmath-cycle42.txt`; C quoted in `harness/evidence/ctlmath-cycle42/hvcc_C_quotes.txt`. Section 10.
+- **NOT landed / still refused** (13 NEW diagnostics, `harness/evidence/ctlmath-cycle42/corpus-errors-ctl42.txt`): unops / number
+  objects reached from a `del` dispatch, unop and `atan2` creation args, C-undefined int casts / `%` by `(int) k == 0` / INT_MIN % -1 /
+  shift counts outside 0..31, `fmaxf`/`fminf` of a +0 / −0 pair, NaN unop results, a number object with extra args or fed a symbol.
+
 ## 8. Message `,` / `;` (cycle 41)
 
 `PdMessageObject.__init__`: `semi_split = obj_args[0].replace(r"\$", "$").split(r"\;")`, `[x for x in semi_split
@@ -286,7 +298,8 @@ f4 (fan-out through the `div` abstraction both ways), the signal row s1 (one msg
 (`cBinop_init(&o, {k}f)`, `cBinop_onMessage`); only the left (`c_`) -> constant `__add_k`
 (`cBinop_k_onMessage(.., {k}f, ..)`); no left inlet or no outlet connection -> removed. `div` =
 `libs/pd/div.pd` -> `@hv_obj __intdiv \$1` (always stateful, default k 1). Defaults
-(`heavy.lang.json`): `+ - *` 0, `/` 1. `HvControlBinop.c`, quoted:
+(`heavy.lang.json`): `+ - *` 0, `/` 1. (Cycle 42 correction: NOT hvcc's — pd2hv passes `k = 0.0` for any binop without a creation arg, so `/` is 0
+too; §10.) `HvControlBinop.c`, quoted:
 `case 0: if (msg_isFloat(m, 0)) { if (msg_isFloat(m, 1)) o->k = msg_getFloat(m, 1); f = op(m[0], o->k); send }`,
 `case 1: if (msg_isFloat(m, 0)) o->k = msg_getFloat(m, 0);`, the `_k` form
 `f = msg_isFloat(m, 1) ? msg_getFloat(m, 1) : k` (used, not stored); ops `f + k`, `f - k`, `f * k`,
@@ -302,3 +315,48 @@ signal message targets (`sig~`, `osc~`, `line~`, `phasor~`; row s2).
   mechanism in hvcc (init order / receiver registration) is not read here.
 - Why `test_threshold` crashes in AVX builds (§2.5).
 - wasm: the emcc build of these control tests was NOT run this cycle (hvcc side native only).
+
+
+## 10. Control binops (rest) and unops (cycle 42)
+
+Quotes (file:line, verbatim): `harness/evidence/ctlmath-cycle42/hvcc_C_quotes.txt`. pdlang folds every op at the loadbang instant in
+f32 (`control::binop_eval`, `control::unop_eval`), on the host libm for the transcendental ones.
+
+**Pd spelling → hvcc op.** pd2hv `PdBinopObject.__PD_HEAVY_DICT_PD` keeps the Pd name (`mod`, `%`, `max`, `min`, `&`, `&&`, `|`, `||`,
+`==`, `!=`, `<`, `<=`, `>`, `>=`, `pow`, `>>`, `<<`); hv2ir `HLangBinop.__HEAVY_DICT` maps it to the stateful / `_k` IR pair (`mod` →
+`__unimod` = `HV_BINOP_MOD_UNIPOLAR`, `%` → `__bimod` = `HV_BINOP_MOD_BIPOLAR`, `&` → `__and` (bitwise), `&&` → `__logand`, `|` →
+`__or`, `||` → `__logor`, `>>` → `__shiftright`, `<<` → `__shiftleft`, …); `ControlBinop.__OPERATION_DICT` maps the IR name to the C
+`BinopType`. `HLangBinop.reduce`: a control connection on both inlets → stateful `cBinop_onMessage`; left only → `cBinop_k_onMessage`
+(a list's 2nd element is used, not stored) — the cycle-40 rule, unchanged. `atan2` is `libs/pd/atan2.pd` = `@hv_obj __atan2` with both
+abstraction inlets wired: always stateful, `cBinop_init(.., 1.0f)` (heavy.ir.json `__atan2` `y` default 1); its `\$1`-less body drops a
+creation arg (pdlang refuses one). Unops are abstractions: `abs sin cos tan atan log sqrt` = `@hv_obj __<name>`; `exp` = `[min 87.3365]`
+(a constant `__min_k`, so a list `x y` computes `fminf(x, y)`) → `__exp`; `wrap` = `__cast_f` → `[t a a]` → right `__floor` → `[-]`
+inlet 1, left → `[-]` inlet 0 = `x - floorf(x)` (f32). `log2` / `log10` have no `libs/pd` file: only a `pd @hv_obj log2` sub-patch
+(pd2hv `PdParser.py:302-320` returns a Heavy object of that type and ignores the canvas) → `HLangUnop` → `__log2` / `__log10`; pdparse
+collapses exactly those two `@hv_obj` sub-patches to one object node `@hv_obj log2` (a name no `#X obj` record can spell). `bang` / `b`
+= `@hv_obj __cast_b` (every message → bang). A bare-number object box `#X obj x y 1` is pd2hv's `__var` (`PdParser.py:541-547`,
+`HvControlVar.c`): a bang outputs the stored float, a float is stored and the WHOLE message passed on, a right-inlet float is stored.
+
+**No-arg `k` (finding).** pd2hv `validate_configuration` sets `k = 0.0` when a binop has no creation arg and `to_hv` passes it
+explicitly, so heavy.lang.json's defaults (`/` 1, `mod`/`%` 1) are never used: a bare `[/]` is `cBinop_k_onMessage(_c, NULL,
+HV_BINOP_DIVIDE, 0.0f, ..)` (generated C, `ctlmath-cycle42/hvcc_C_quotes.txt`). The cycle-40 pdlang default 1 for `/` was wrong
+(`6 → [/]` printed 6; hvcc prints 0; `ctlmath-cycle42/div_noarg/base_vs_new.log`); fixed — no gated patch had that shape
+(compare-bin 0 differing).
+
+**C semantics, op for op (`HvControlBinop.c:24-61`, `HvControlUnop.c:19-51`).** `%`: `ik = (int) k; ik ? (float)((int) f % ik) : 0`.
+`mod`: `k == 0.0f ? 0 : (float)((int) f % (int) k)`, then `f < 0 ? f + fabsf(k) : f` (so `-7 mod -2.5` = 1.5). `<<`/`>>`/`&`/`|` on
+`(int)` casts; `<<` of a negative / overflowing int is two's complement (gcc's documented semantics, clang/emcc emit the same `shl`),
+`>>` arithmetic. Comparisons `(f OP k) ? 1 : 0`; `&&` `(f == 0 || k == 0) ? 0 : 1`; `||` `(f == 0 && k == 0) ? 0 : 1`. `max`/`min` =
+`fmaxf`/`fminf`. `pow`: `f > 0 ? powf(f, k) : 0` (a negative base gives 0). `atan2`: `(f == 0 && k == 0) ? 0 : atan2f(f, k)`. `sqrt`,
+`log`: `f > 0 ? … : 0`; `log2` = `1.442695040888963f * logf(f)`, `log10` = `0.434294481903252f * logf(f)` (NOT `log2f`/`log10f`).
+Every unop reads element 0 only and ignores a non-float.
+
+**Refused (NEW diagnostics, 13 rows).** Undefined C: an out-of-range `(int)` cast, `(int) k == 0` under `mod` (hvcc tests only
+`k == 0.0f`), INT_MIN `%` −1, a shift count outside 0..31 (x86/wasm mask it, ARM does not). libm-defined: `fmaxf`/`fminf` of a +0/−0
+pair — measured: glibc `fmaxf(-0, 0)` = −0, wasi-libc and emcc = +0 (`ctlmath-cycle42/logs/fmaxf_signed_zero.txt`). NaN results
+(sign is target-defined). Unop / `atan2` creation args (silently dropped by the abstraction). Unops and number objects reached from a
+`del` dispatch (folded only at the loadbang instant). A number object with extra args, or fed a symbol (hvcc stores its hash).
+
+**libm.** Compile-time folding uses the container's glibc (`sinf cosf tanf atanf expf logf powf atan2f`). All 27 vectors and the 4
+probes print identically on glibc (pdlang + hvcc native) and on emcc's libm (hvcc wasm): no `%g`-visible libm difference was hit, so
+nothing is characterised for the backlog this cycle; it is NOT a claim that glibc and musl agree bit for bit on every input.
