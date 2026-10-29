@@ -1463,6 +1463,14 @@ mod tests {
                 .expect("anchor source");
             extract_anchors(&s, stem, &mut anchors);
         }
+        if let Ok(dir) = std::env::var("PDTREE_ANCHOR_DIR") {
+            // evidence: the extracted anchor texts, to diff against sweep.py's own extraction
+            std::fs::create_dir_all(&dir).expect("anchor dir");
+            for (l, t) in &anchors {
+                let name = l.trim_start_matches("<anchors>/");
+                std::fs::write(std::path::Path::new(&dir).join(name), t).expect("write anchor");
+            }
+        }
         let mut per_corpus: Vec<(String, usize)> = Vec::new();
         for c in ["corpus", "corpus-errors", "corpus-negative"] {
             let (paths, has_anchors) = corpus_paths(&root, &format!("harness/{}.txt", c));
