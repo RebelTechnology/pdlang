@@ -526,12 +526,14 @@ CTLVEC_JUDGE51="$HARNESS/evidence/judge-probes-cycle51/probes"  # the cycle-51 j
 CTLVEC_HR52="$HARNESS/evidence/hostrecv-cycle52/probes"         # cycle 52: host-less receives (D102), list store send
 CTLVEC_RETIRED52="$HARNESS/evidence/hostrecv-cycle52/retired"   # cycle 52: corpus-errors rows retired (now lowered)
 CTLVEC_JUDGE52="$HARNESS/evidence/judge-probes-cycle52/probes"  # the cycle-52 judge's j27b / j28
+CTLVEC_SC53="$HARNESS/evidence/sigctl-cycle53/probes"           # cycle 53: signal -> control (snapshot~, inlet~, threshold~)
+CTLVEC_JUDGE53="$HARNESS/evidence/judge-probes-cycle53/probes"  # the cycle-53 judge's j29 / j30b / j31
 HVCC_CONTROL="/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control"
 ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py args
   local bin="$1" t0 rc; shift
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
-  say "ctlvec-pdlang: harness/control_vectors.py --pdlang (97 hvcc control tests + 6 expect-error/-warning + 110 probes + 16 negatives + 20 long-render rows)"
+  say "ctlvec-pdlang: harness/control_vectors.py --pdlang (99 hvcc control tests + 6 expect-error/-warning + 117 probes + 17 negatives + 20 long-render rows)"
   python3 "$HARNESS/control_vectors.py" --pdlang "$bin" --jobs 4 \
     --scratch "$KIROCREW_SCRATCH/pdlang_ctlvec_pdlang" \
     --probe "$CTLVEC_PROBES/p1_g_floats.pd" --probe "$CTLVEC_PROBES/p2_symbols_dollar.pd" \
@@ -630,7 +632,13 @@ ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py ar
     --probe "$CTLVEC_RETIRED52/r51_04_gui_recv_host_input.pd" --probe "$CTLVEC_RETIRED52/e02_print_host_r.pd" \
     --probe-it "2:$CTLVEC_RETIRED52/e05_list_store_send.pd" \
     --probe-it "2:$CTLVEC_JUDGE52/j27b_list_store_send_plus_inpatch_s_outlet.pd" \
-    --probe "$CTLVEC_JUDGE52/j28_hostless_dollar0_in_two_instances.pd" "$@"
+    --probe "$CTLVEC_JUDGE52/j28_hostless_dollar0_in_two_instances.pd" \
+    --probe-it "2:$CTLVEC_SC53/p53a_snapshot_phasor_times.pd" --probe "$CTLVEC_SC53/p53b_threshold_phasor_debounce.pd" \
+    --probe "$CTLVEC_SC53/p53c_threshold_state_set_noop.pd" --probe "$CTLVEC_SC53/p53d_subpatch_inlet_phasor.pd" \
+    --probe-it-fail "2:$CTLVEC_SC53/n53_snapshot_stamped_same_sample.pd" \
+    --probe-it "2:$CTLVEC_JUDGE53/j29_snapshot_phasor440_blocks.pd" \
+    --probe "$CTLVEC_JUDGE53/j30b_threshold_snapshot_four_dels.pd" \
+    --probe "$CTLVEC_JUDGE53/j31_snapshot_sig_same_instant_float_msg.pd" "$@"
   rc=$?
   echo "ctlvec-pdlang wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "ctlvec-pdlang: a pdlang print trace differs from the golden / hvcc NONE, or the negative row was not rejected (rc=$rc)"
