@@ -832,9 +832,31 @@ pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, String> {
             }
             init.push(c_float_literal(x));
         }
-        // finalize_array [P1]: size = max(declared, #values), the values zero-padded;
-        // HLangTable [R1]: non-empty values set the size.
-        let len = declared.max(init.len() as u64);
+        // B59 (cycle 51, gui-cycle51/hvcc_quotes.txt [B1] [B4]): finalize_array, when it runs,
+        // sets size = max(declared, n) but EXTENDS the values by `max(declared, n) - declared`
+        // zeros (not up to the size); HLangTable then sets the length to the NUMBER OF VALUES when
+        // there are any, else keeps the size. declared 3 + 4 values -> [v v v v 0] length 5;
+        // declared 5 + 2 values -> [v v] length 2; no values -> declared zeros.
+        let n = init.len() as u64;
+        if a.finalized && declared != n {
+            let extra = declared.max(n) - declared;
+            if n + extra > MAX_TABLE_LEN {
+                return Err(format!(
+                    "{}: {} `{}`: {} floats is more than the {} pdlang lowers",
+                    a.at,
+                    TABLE_REFUSAL,
+                    name,
+                    n + extra,
+                    MAX_TABLE_LEN
+                ));
+            }
+            init.resize((n + extra) as usize, 0.0);
+        }
+        let len = if init.is_empty() {
+            declared
+        } else {
+            init.len() as u64
+        };
         if len > MAX_TABLE_LEN {
             return Err(format!(
                 "{}: {} `{}`: {} floats is more than the {} pdlang lowers",
@@ -11596,9 +11618,11 @@ mod tables_tests {
         let d = table_defs(&p).expect("accepted");
         let names: Vec<&str> = d.iter().map(|t| t.name.as_str()).collect();
         assert_eq!(names, ["a", "b", "c", "d"]);
-        assert_eq!(d[0].init, vec![1.0, 2.0, 0.0, 0.0]);
-        assert_eq!((d[1].len, d[1].is_extern), (3, true));
-        assert_eq!(d[1].init, vec![5.0, 6.0, 7.0]);
+        // B59: declared 4 + 2 values -> extended by max(4, 2) - 4 = 0 -> [1 2] length 2;
+        // declared 1 + 3 values -> extended by 3 - 1 = 2 zeros -> [5 6 7 0 0] length 5.
+        assert_eq!((d[0].len, d[0].init.clone()), (2, vec![1.0, 2.0]));
+        assert_eq!((d[1].len, d[1].is_extern), (5, true));
+        assert_eq!(d[1].init, vec![5.0, 6.0, 7.0, 0.0, 0.0]);
         assert_eq!((d[2].len, d[3].len), (0, 3));
         assert_eq!(d[3].init, vec![0.0; 3]);
         // `{float(v)}f`: the decimal rounded once to binary32
@@ -11607,6 +11631,39 @@ mod tables_tests {
              #X array e 1 float 3;\n#A 0 -0.528575;\n#X restore 10 10 graph;\n",
         );
         assert_eq!(table_defs(&q).unwrap()[0].init[0], -0.528575f32);
+    }
+
+    /// B59 (cycle 51): pd2hv finalizes an array only at its canvas's `#X restore` or at the next
+    /// `#X array` of the same canvas; a finalized array is extended by `max(d, n) - d` zeros and
+    /// its length is then the number of values (j23: d 3 + 4 values -> length 5; d 5 + 2 -> 2). A
+    /// ROOT-canvas array that is the last of its canvas is never finalized: length = n.
+    #[test]
+    fn table_defs_b59_finalize() {
+        let p = pp("#N canvas 0 0 100 100 10;\n\
+             #N canvas 0 22 450 278 (subpatch) 0;\n#X array tj 3 float 3;\n#A 0 1 2;\n\
+             #A 5 3 4;\n#X restore 10 10 graph;\n\
+             #N canvas 0 22 450 278 (subpatch) 0;\n#X array tk 5 float 3;\n#A 0 7 8;\n\
+             #X restore 10 10 graph;\n\
+             #N canvas 0 22 450 278 (subpatch) 0;\n#X array te 4 float 0;\n\
+             #X restore 10 10 graph;\n\
+             #X array r1 2 float 3;\n#A 0 1 2 3;\n#X array r2 2 float 3;\n#A 0 4 5 6;\n");
+        let d = table_defs(&p).expect("accepted");
+        let got: Vec<(&str, u32, Vec<f32>)> = d
+            .iter()
+            .map(|t| (t.name.as_str(), t.len, t.init.clone()))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                ("tj", 5, vec![1.0, 2.0, 3.0, 4.0, 0.0]),
+                ("tk", 2, vec![7.0, 8.0]),
+                ("te", 4, vec![0.0; 4]),
+                // r1 is finalized by r2 (same canvas): 2 + 3 values -> [1 2 3 0] length 4
+                ("r1", 4, vec![1.0, 2.0, 3.0, 0.0]),
+                // r2 is the last array of the ROOT canvas: never finalized -> length 3
+                ("r2", 3, vec![4.0, 5.0, 6.0]),
+            ]
+        );
     }
 
     /// Shapes hvcc rejects (or whose reading is not verified) are refused, positioned.

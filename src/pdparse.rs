@@ -173,6 +173,11 @@ pub struct ArrayDecl {
     pub values: Vec<String>,
     /// `file:line:col` of the `#X array` record (for diagnostics).
     pub at: String,
+    /// Cycle 51 (B59): pd2hv ran `finalize_array` on it — true iff its canvas is closed by a
+    /// `#X restore` or a later `#X array` follows in the SAME canvas (PdParser `graph_from_canvas`
+    /// keeps one `obj_array` per canvas and finalizes it only at those two records; a root-canvas
+    /// array that is the last of its canvas is never finalized).
+    pub finalized: bool,
 }
 
 impl Patch {
