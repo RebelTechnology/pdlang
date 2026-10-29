@@ -4761,7 +4761,9 @@ fn build_graph_module_inner<'ctx>(
             || patch
                 .nodes
                 .iter()
-                .any(|n| crate::control::is_midi_obj(n) || n.name == "midiout");
+                .any(|n| crate::control::is_midi_obj(n) || n.name == "midiout")
+            // Cycle 58: so does a patch with a host parameter (an extern receive / send).
+            || crate::control::has_host_param(patch);
         // Cycle 40: a dac~-less patch made ONLY of lowered control objects
         // (hvcc's test-empty_patch / test-hanging_binop: no dac~, no print op)
         // renders silent stereo too (docs/STATE-ABI.md).
@@ -8226,6 +8228,7 @@ fn emit_ctx_process<'ctx>(
             run: q.run,
             print_ctx: pctx,
             send: q.send,
+            params: q.params.clone(),
         }),
         k: ctl_k_slots
             .iter()
@@ -8406,7 +8409,107 @@ fn emit_ctx_process<'ctx>(
                 .unwrap();
             builder.build_return(Some(&r)).unwrap();
         }
+        // 6. Cycle 58 (B60 step 3): `int32_t pdlang_param_info(int32_t index, pdlang_param_info_t
+        // *info)`, the exported parameter descriptor (docs/STATE-ABI.md "Host parameters"):
+        // emitted ONLY for a patch with an extern receive / send, so every other module is
+        // byte-identical.
+        if let Some(q) = cl.queue.as_ref() {
+            if !q.params.is_empty() {
+                build_param_info(module, builder, &q.params);
+            }
+        }
     }
+}
+
+/// Cycle 58 (B60 step 3): the descriptor function. hvcc's `getParameterInfo(index, info)`
+/// (quotes [G4] [H1]) with the same field prefix {name, hash, type, min, max, default} and two
+/// more strings {raw, type}; entries 0..k = hvcc's extern receivers in its order, then the out
+/// parameters, then the out events (hvcc lists those only in its header enums, [G5]). Returns
+/// the number of entries; `info == NULL` only counts; an index out of range fills hvcc's
+/// "invalid parameter index" entry.
+fn build_param_info<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    ps: &[crate::control::HostParam],
+) {
+    let c = module.get_context();
+    let i32t = c.i32_type();
+    let f32t = c.f32_type();
+    let ptrt = c.ptr_type(AddressSpace::default());
+    let st = c.struct_type(
+        &[
+            ptrt.into(),
+            i32t.into(),
+            i32t.into(),
+            f32t.into(),
+            f32t.into(),
+            f32t.into(),
+            ptrt.into(),
+            ptrt.into(),
+        ],
+        false,
+    );
+    let fty = i32t.fn_type(&[i32t.into(), ptrt.into()], false);
+    let f = module.add_function("pdlang_param_info", fty, Some(Linkage::External));
+    let idx = f.get_nth_param(0).unwrap().into_int_value();
+    let info = f.get_nth_param(1).unwrap().into_pointer_value();
+    let count = i32t.const_int(ps.len() as u64, false);
+    let entry = c.append_basic_block(f, "entry");
+    let bfill = c.append_basic_block(f, "fill");
+    let bnull = c.append_basic_block(f, "null");
+    builder.position_at_end(entry);
+    let isnull = builder.build_is_null(info, "isnull").unwrap();
+    builder
+        .build_conditional_branch(isnull, bnull, bfill)
+        .unwrap();
+    builder.position_at_end(bnull);
+    builder.build_return(Some(&count)).unwrap();
+    builder.position_at_end(bfill);
+    let bdef = c.append_basic_block(f, "invalid");
+    let cases: Vec<_> = (0..ps.len())
+        .map(|i| (i32t.const_int(i as u64, false), c.append_basic_block(f, "p")))
+        .collect();
+    builder.build_switch(idx, bdef, &cases).unwrap();
+    let store = |name: &str, hash: u32, ty: u32, v: [f32; 3], raw: &str, vt: &str, tag: &str| {
+        let s = |s: &str, nm: &str| {
+            builder
+                .build_global_string_ptr(s, nm)
+                .unwrap()
+                .as_pointer_value()
+        };
+        let fields: [inkwell::values::BasicValueEnum; 8] = [
+            s(name, &format!("pi.{}.name", tag)).into(),
+            i32t.const_int(hash as u64, false).into(),
+            i32t.const_int(ty as u64, false).into(),
+            f32t.const_float(v[0] as f64).into(),
+            f32t.const_float(v[1] as f64).into(),
+            f32t.const_float(v[2] as f64).into(),
+            s(raw, &format!("pi.{}.raw", tag)).into(),
+            s(vt, &format!("pi.{}.type", tag)).into(),
+        ];
+        for (k, x) in fields.iter().enumerate() {
+            let p = builder
+                .build_struct_gep(st, info, k as u32, "pi.f")
+                .unwrap();
+            builder.build_store(p, *x).unwrap();
+        }
+        builder.build_return(Some(&count)).unwrap();
+    };
+    for (i, (_, bb)) in cases.iter().enumerate() {
+        builder.position_at_end(*bb);
+        let p = &ps[i];
+        store(
+            &p.name,
+            p.hash,
+            p.ptype,
+            [p.min, p.max, p.def],
+            &p.raw,
+            &p.vtype,
+            &i.to_string(),
+        );
+    }
+    builder.position_at_end(bdef);
+    store("invalid parameter index", 0, 0, [0.0; 3], "", "", "x");
 }
 
 /// Build the `pdlang_render` module for a patch given as TEXT, by parsing it and
@@ -17035,6 +17138,8 @@ struct QueueRt<'ctx> {
     print_ctx: PointerValue<'ctx>,
     /// Cycle 54: `pdlang_q_send` (only with host targets).
     send: Option<FunctionValue<'ctx>>,
+    /// Cycle 58: the parameter descriptor (exported by the ctx ABI only, `pdlang_param_info`).
+    params: Vec<crate::control::HostParam>,
 }
 
 /// Every constant ms a `SetMs` statement uses (their samples are computed by init).
@@ -17176,6 +17281,7 @@ fn build_queue_init<'ctx>(
         run,
         print_ctx,
         send,
+        params: q.params.clone(),
     }
 }
 

@@ -46,7 +46,7 @@
 //! runtime order), message boxes with `,` / `;` or `$0`.
 
 use crate::pdparse::{Arg, Edge, Node, NodeKind, Patch};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// One compile-time message atom.
 #[derive(Clone, Debug, PartialEq)]
@@ -5540,6 +5540,26 @@ impl ControlPlan {
                 })
             });
         }
+        // Cycle 58 (B60 step 3): a patch with a host parameter (an extern receive / send: `@hv_param`
+        // / `@hv_event` / `@raw` / `@owl`) goes to the run-time queue path too, when its control part
+        // is decoupled from the signal graph. hvcc's own errors on the declarations come first.
+        if has_host_param(patch) {
+            host_params(patch)?;
+            if !midi_decoupled(patch) {
+                let n = patch
+                    .nodes
+                    .iter()
+                    .find(|n| matches!(extern_decl(n), Ok(Some(_))))
+                    .expect("an extern node");
+                return Err(cerr(n, PARAM_SIGNAL_REFUSAL));
+            }
+            return build_queue(patch).map(|q| {
+                Some(ControlPlan {
+                    queue: Some(q),
+                    ..ControlPlan::default()
+                })
+            });
+        }
         // Cycle 45: the static (cycle-35..44) path first, unchanged. Only a patch it
         // refuses AND whose control part is timed and decoupled from the signal
         // graph tries the timed path; the static diagnostic is kept unless the
@@ -10679,6 +10699,606 @@ fn host_send_of(n: &Node) -> Option<(u32, u32)> {
     }
 }
 
+// ---- cycle 58 (w1-hvparam, B60 step 3): host PARAMETERS ----------------------------------
+//
+// hvcc's extern receives / sends (quotes: harness/evidence/hvparam-cycle58/hvcc_quotes.txt):
+// `r <name> @hv_param [min max default type]` / `@hv_event`, and the `@raw` / deprecated `@owl`
+// attributes ([P1] [P3] [P5]). A patch holding one goes to the run-time queue path (as a MIDI
+// patch, cycles 54 / 55): an extern receive is a HOST receiver addressed by hvcc's hash of its
+// name (`pdlang_send_message`), an extern send calls the host output hook (`pdlang_host_send`),
+// and the module exports a descriptor (`pdlang_param_info`, docs/STATE-ABI.md "Host
+// parameters") with the values hvcc's metadata carries ([G4] [G5] [C2]).
+
+/// Cycle 58: the kind of an extern receive / send ([P1] [P3]: `@hv_param` -> "param",
+/// `@hv_event` -> "event"; `@raw` / `@owl` force "param").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExternKind {
+    Param,
+    Event,
+}
+
+/// Cycle 58: an extern receive's / send's `attributes` dict as pd2hv builds it ([P1] [P3] [P5]):
+/// `None` = the key is absent (an `@hv_event` has none; a `@raw` / `@owl` one has no `type`).
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct ExternAttrs {
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+    pub default: Option<f64>,
+    pub typ: Option<String>,
+    pub raw: Option<String>,
+}
+
+impl ExternAttrs {
+    fn is_empty(&self) -> bool {
+        *self == ExternAttrs::default()
+    }
+}
+
+/// Cycle 58: one entry of the exported parameter descriptor (docs/STATE-ABI.md "Host
+/// parameters"). `ptype` is hvcc's `HvParameterType` ([H1]): 0 PARAMETER_IN, 1 PARAMETER_OUT,
+/// 2 EVENT_IN, 3 EVENT_OUT. `min` / `max` / `def` are the f32 values hvcc's generated C carries
+/// (`{{v.attributes.min}}f`, [G4]: the Python float's repr read as a C float literal); an event
+/// carries 0 / 0 / 0 as getParameterInfo does. `raw` / `vtype` = the `raw` / `type` attribute
+/// strings, "" when absent.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HostParam {
+    pub name: String,
+    pub hash: u32,
+    pub ptype: u32,
+    pub min: f32,
+    pub max: f32,
+    pub def: f32,
+    pub raw: String,
+    pub vtype: String,
+}
+
+/// Cycle 58: an extern receive / send in a patch whose control part touches the signal graph.
+pub const PARAM_SIGNAL_REFUSAL: &str = "a host parameter (an `@hv_param` / `@hv_event` / `@raw` / \
+     `@owl` receive or send) in a patch whose control part has an edge to or from a signal object is \
+     not lowered (B60 step 3: host parameters run on the control-only run-time queue; hvcc accepts it)";
+/// Cycle 58: an extern receive / send shape pdlang does not reproduce (the cause follows).
+pub const PARAM_SHAPE_REFUSAL: &str = "this host parameter declaration is not lowered";
+/// Cycle 58: a message into an extern parameter send that is neither 1..=4 floats nor a bang.
+pub const PARAM_SEND_SHAPE_REFUSAL: &str = "a message into an extern parameter send (`s <name> \
+     @hv_param` / `@hv_event` / `@raw` / `@owl`) that is not 1..=4 floats or a bang is not lowered \
+     (`pdlang_host_send` passes floats; hvcc's send hook gets any message)";
+
+/// A token of pd2hv's `obj_args` after `replace_owl` ([P5]): a symbol, or a number pdlang's
+/// lexer read (its text is gone, so it is never used where hvcc reads the string).
+#[derive(Clone, Debug)]
+enum RawTok {
+    S(String),
+    N(f64),
+}
+
+/// Python's `float(s)` on a symbol token: `Err(true)` = certainly a ValueError (hvcc's except
+/// path); `Err(false)` = a spelling Python may accept (`inf`, `nan`, `1_0`, ...) that pdlang's
+/// lexer kept as a symbol: refused, not guessed.
+fn py_float_sym(s: &str) -> Result<f64, bool> {
+    let t = s.trim().to_ascii_lowercase();
+    let u = t.trim_start_matches(['+', '-']);
+    // Python reads `inf` / `infinity` / `nan` (any case, signed) and digits with `_` separators.
+    let maybe = matches!(u, "inf" | "infinity" | "nan")
+        || (t.contains(|c: char| c.is_ascii_digit()) && t.replace('_', "").parse::<f64>().is_ok());
+    Err(!maybe)
+}
+
+fn ext_err(n: &Node, why: &str) -> String {
+    cerr(n, &format!("{}: {}", PARAM_SHAPE_REFUSAL, why))
+}
+
+/// Cycle 58: hvcc's `[A-Za-z0-9_]` rule for an extern name ([V1] [V2]: `re.search(r"\W", name)`
+/// is an ERROR; Python's `\w` also takes non-ASCII letters, which pdlang refuses).
+fn extern_name_ok(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+/// Cycle 58: pd2hv's extern declaration of a control `r` / `receive` / `s` / `send` ([P1] [P3]
+/// [P5] [V1] [V2]). `Ok(None)`: not an extern (a plain bus, or a shape the bus code refuses as
+/// before). `Ok(Some((kind, attrs)))`: exactly the extern / attributes pd2hv records. `Err`: a
+/// shape hvcc REJECTS (its error, `HVCC_REJECTS`) or one pdlang does not reproduce (the cause
+/// named, `PARAM_SHAPE_REFUSAL`).
+pub fn extern_decl(n: &Node) -> Result<Option<(ExternKind, ExternAttrs)>, String> {
+    let recv = is_recv_obj(n);
+    if !(recv || is_send_obj(n)) || n.args.len() < 2 {
+        return Ok(None);
+    }
+    let sym = |i: usize| match n.args.get(i) {
+        Some(Arg::Sym(s)) => Some(s.as_str()),
+        _ => None,
+    };
+    let tag = match sym(1) {
+        Some("@hv_param") => Some(ExternKind::Param),
+        Some("@hv_event") => Some(ExternKind::Event),
+        _ => None,
+    };
+    // [P1] [P3]: `'@raw' in self.obj_args or '@owl' in self.obj_args` (whole elements).
+    let has_raw = n
+        .args
+        .iter()
+        .any(|a| matches!(a, Arg::Sym(s) if s == "@raw" || s == "@owl"));
+    if tag.is_none() && !has_raw {
+        return Ok(None);
+    }
+    let name = match n.args.first() {
+        Some(Arg::Sym(s)) if plain_symbol(s) => s.clone(),
+        Some(Arg::Sym(_)) => {
+            return Err(ext_err(n, "a `$`, backslash or quote in the name"));
+        }
+        _ => return Err(ext_err(n, "a numeric extern name (hvcc prefixes `_`)")),
+    };
+    if recv && tag.is_none() {
+        // `int(self.obj_args[1])` would set a receiver PRIORITY: not with an extern.
+        if let Some(Arg::Num(_)) = n.args.get(1) {
+            return Err(ext_err(n, "a receiver priority beside `@raw` / `@owl`"));
+        }
+    }
+    let mut kind = tag;
+    let mut at = ExternAttrs::default();
+    if kind == Some(ExternKind::Param) {
+        // [P1]: defaults, then args[2], [3], [4] as float and [5] as str, in order; a
+        // non-number is hvcc's WARNING (the values read so far stay), a missing arg ends it.
+        at = ExternAttrs {
+            min: Some(0.0),
+            max: Some(1.0),
+            default: Some(0.5),
+            typ: Some("float".into()),
+            raw: None,
+        };
+        for (i, slot) in [2usize, 3, 4].into_iter().enumerate() {
+            let v = match n.args.get(slot) {
+                None => break,
+                Some(Arg::Num(v)) => *v,
+                Some(Arg::Sym(s)) => match py_float_sym(s) {
+                    Ok(v) => v,
+                    Err(true) => {
+                        return Err(ext_err(
+                            n,
+                            &format!(
+                                "a non-numeric min / max / default `{}` (hvcc warns \"must be \
+                                 numbers\" and keeps the values read so far; hvcc accepts it)",
+                                s
+                            ),
+                        ))
+                    }
+                    Err(false) => {
+                        return Err(ext_err(
+                            n,
+                            &format!("`{}` (Python's float() may read it as a number)", s),
+                        ))
+                    }
+                },
+            };
+            match i {
+                0 => at.min = Some(v),
+                1 => at.max = Some(v),
+                _ => at.default = Some(v),
+            }
+        }
+        match n.args.get(5) {
+            None => {}
+            Some(Arg::Sym(s)) => at.typ = Some(s.clone()),
+            Some(_) => {
+                return Err(ext_err(
+                    n,
+                    "a numeric parameter type (hvcc keeps the token's text)",
+                ))
+            }
+        }
+        let (mn, mx, d) = (at.min.unwrap(), at.max.unwrap(), at.default.unwrap());
+        let what = if recv { "Receiver" } else { "Send" };
+        if !(mn <= d) {
+            return Err(cerr(
+                n,
+                &format!(
+                    "default parameter value is less than the minimum ({} < {}; \"{} will not be \
+                     exported\", an ERROR): {}",
+                    d, mn, what, HVCC_REJECTS
+                ),
+            ));
+        }
+        if !(d <= mx) {
+            return Err(cerr(
+                n,
+                &format!(
+                    "default parameter value is greater than the maximum ({} > {}; \"{} will not \
+                     be exported\", an ERROR): {}",
+                    d, mx, what, HVCC_REJECTS
+                ),
+            ));
+        }
+    }
+    if has_raw {
+        let raw = parse_pd_raw_args(n)?;
+        // `self.__attributes.update(pd_raw_args)`; extern forced to "param".
+        at.min = raw.min;
+        at.max = raw.max;
+        at.default = raw.default;
+        at.raw = raw.raw;
+        kind = Some(ExternKind::Param);
+    }
+    if !extern_name_ok(&name) {
+        return Err(cerr(
+            n,
+            &format!(
+                "parameter and event names may only contain alphanumeric characters or underscore: \
+                 `{}`: {}",
+                name, HVCC_REJECTS
+            ),
+        ));
+    }
+    Ok(kind.map(|k| (k, at)))
+}
+
+/// Cycle 58: pd2hv's `parse_pd_raw_args` ([P5]) on `n`'s args. Its keys are walked in a Python
+/// SET's order (the string-hash order of the process), so every case whose result depends on
+/// that order is refused; the rest is the dict hvcc builds, error for error.
+fn parse_pd_raw_args(n: &Node) -> Result<ExternAttrs, String> {
+    // replace_owl: every token's substring "owl" -> "raw" (also inside a value).
+    let toks: Vec<RawTok> = n
+        .args
+        .iter()
+        .map(|a| match a {
+            Arg::Sym(s) => RawTok::S(s.replace("owl", "raw")),
+            Arg::Num(v) => RawTok::N(*v),
+        })
+        .collect();
+    let idx = |k: &str| {
+        toks.iter()
+            .position(|t| matches!(t, RawTok::S(s) if s == k))
+    };
+    let rej = |m: String| cerr(n, &format!("{} (a PdRawException, an ERROR): {}", m, HVCC_REJECTS));
+    let num = |t: Option<&RawTok>| -> Result<Option<f64>, String> {
+        match t {
+            None => Ok(None),
+            Some(RawTok::N(v)) => Ok(Some(*v)),
+            Some(RawTok::S(s)) => match py_float_sym(s) {
+                Ok(v) => Ok(Some(v)),
+                Err(true) => Ok(None),
+                Err(false) => Err(ext_err(
+                    n,
+                    &format!("`{}` (Python's float() may read it as a number)", s),
+                )),
+            },
+        }
+    };
+    let mut at = ExternAttrs {
+        min: Some(0.0),
+        max: Some(1.0),
+        ..ExternAttrs::default()
+    };
+    // '@raw' / '@raw_param': raw = the next token.
+    let mut raw_vals: Vec<String> = Vec::new();
+    for key in ["@raw", "@raw_param"] {
+        if let Some(i) = idx(key) {
+            match toks.get(i + 1) {
+                None => {
+                    return Err(rej(format!(
+                        "`{}` annotation missing assigned parameter",
+                        key
+                    )))
+                }
+                Some(RawTok::S(s)) => raw_vals.push(s.clone()),
+                Some(RawTok::N(_)) => {
+                    return Err(ext_err(
+                        n,
+                        "a numeric `@raw` / `@owl` value (hvcc keeps the token's text)",
+                    ))
+                }
+            }
+        }
+    }
+    if raw_vals.len() == 2 && raw_vals[0] != raw_vals[1] {
+        return Err(ext_err(
+            n,
+            "both `@raw` and `@raw_param` with different values (hvcc's result depends on Python's \
+             set iteration order)",
+        ));
+    }
+    at.raw = raw_vals.first().cloned();
+    // '@raw' then tries min / max / default = float of the 3 tokens after its value; the
+    // first IndexError / ValueError keeps the defaults for the rest.
+    let mut from_raw: Vec<(&str, f64)> = Vec::new();
+    if let Some(i) = idx("@raw") {
+        for (k, key) in ["min", "max", "default"].into_iter().enumerate() {
+            match num(toks.get(i + 2 + k))? {
+                Some(v) => from_raw.push((key, v)),
+                None => break,
+            }
+        }
+    }
+    // '@raw_min' / '@raw_max' / '@raw_default': float of the next token, else an ERROR.
+    let mut from_key: Vec<(&str, f64)> = Vec::new();
+    for key in ["min", "max", "default"] {
+        let tag = format!("@raw_{}", key);
+        if let Some(i) = idx(&tag) {
+            match toks.get(i + 1) {
+                None => {
+                    return Err(rej(format!("`{}` annotation is missing its value", tag)));
+                }
+                t => match num(t)? {
+                    Some(v) => from_key.push((key, v)),
+                    None => {
+                        let s = match t {
+                            Some(RawTok::S(s)) => s.clone(),
+                            _ => String::new(),
+                        };
+                        return Err(rej(format!(
+                            "`{}` annotation value `{}` is not numeric",
+                            tag, s
+                        )));
+                    }
+                },
+            }
+        }
+    }
+    for (k, v) in &from_raw {
+        if let Some((_, w)) = from_key.iter().find(|(kk, _)| kk == k) {
+            if v.to_bits() != w.to_bits() {
+                return Err(ext_err(
+                    n,
+                    &format!(
+                        "`{}` set both by `@raw`'s numbers and by `@raw_{}` (hvcc's result depends \
+                         on Python's set iteration order)",
+                        k, k
+                    ),
+                ));
+            }
+        }
+    }
+    for (k, v) in from_raw.iter().chain(from_key.iter()) {
+        match *k {
+            "min" => at.min = Some(*v),
+            "max" => at.max = Some(*v),
+            _ => at.default = Some(*v),
+        }
+    }
+    if at.default.is_none() {
+        // `(attrdict["max"] - attrdict["min"]) / 2.0` -- NOT the midpoint.
+        at.default = Some((at.max.unwrap() - at.min.unwrap()) / 2.0);
+    }
+    Ok(at)
+}
+
+/// Cycle 58: hvcc's code key of an extern name ([V2] [V4]: a leading `_` before a digit).
+fn extern_key(name: &str) -> String {
+    if name.as_bytes().first().is_some_and(|b| b.is_ascii_digit()) {
+        format!("_{}", name)
+    } else {
+        name.to_string()
+    }
+}
+
+/// Cycle 58: the host parameters of `patch` (its extern receives and sends; the MIDI output
+/// abstractions' `s __hv_<x>out @hv_param` are cycle 55's and not listed, as hvcc filters them
+/// from its out parameters, [C2]). `Ok(None)`: no extern at all. Grouping ([V3]): every receive
+/// of a name is one receiver whose extern is the group's one non-None kind (two kinds: hvcc's
+/// ERROR) and whose attributes are its first non-empty dict (another, different, non-empty one:
+/// hvcc's ERROR). Sends of one name must agree too (hvcc keeps one of them in its metadata,
+/// [C2]; pdlang does not model which). Returns (descriptor, in-receiver names + kinds, extern
+/// send nodes + hash).
+#[allow(clippy::type_complexity)]
+pub fn host_params(
+    patch: &Patch,
+) -> Result<Option<(Vec<HostParam>, Vec<(String, ExternKind)>, HashMap<usize, u32>)>, String> {
+    let mut recv: Vec<(String, Option<(ExternKind, ExternAttrs)>, &Node)> = Vec::new();
+    let mut send: Vec<(String, (ExternKind, ExternAttrs), &Node)> = Vec::new();
+    let mut any = false;
+    for n in &patch.nodes {
+        if !(is_recv_obj(n) || is_send_obj(n)) {
+            continue;
+        }
+        if is_send_obj(n) && host_send_of(n).is_some() {
+            continue; // cycle 55's MIDI output sends
+        }
+        let d = extern_decl(n)?;
+        let Some(Arg::Sym(nm)) = n.args.first() else {
+            continue;
+        };
+        if d.is_some() {
+            any = true;
+        }
+        if is_recv_obj(n) {
+            recv.push((nm.clone(), d, n));
+        } else if let Some(d) = d {
+            send.push((nm.clone(), d, n));
+        }
+    }
+    if !any {
+        return Ok(None);
+    }
+    let mut groups: BTreeMap<String, Vec<(Option<(ExternKind, ExternAttrs)>, &Node)>> =
+        BTreeMap::new();
+    for (nm, d, n) in recv {
+        groups.entry(nm).or_default().push((d, n));
+    }
+    let mut ins: Vec<(String, String, ExternKind, ExternAttrs)> = Vec::new();
+    for (nm, g) in &groups {
+        let kinds: BTreeSet<u8> = g
+            .iter()
+            .filter_map(|(d, _)| d.as_ref().map(|(k, _)| *k as u8))
+            .collect();
+        if kinds.is_empty() {
+            continue;
+        }
+        if kinds.len() > 1 {
+            return Err(cerr(
+                g[0].1,
+                &format!(
+                    "parameter `{}` has conflicting extern types (param != event): {}",
+                    nm, HVCC_REJECTS
+                ),
+            ));
+        }
+        let kind = g.iter().find_map(|(d, _)| d.as_ref().map(|(k, _)| *k)).unwrap();
+        let attrs: Vec<(&ExternAttrs, &Node)> = g
+            .iter()
+            .filter_map(|(d, n)| d.as_ref().map(|(_, a)| (a, *n)))
+            .filter(|(a, _)| !a.is_empty())
+            .collect();
+        if let Some((a0, _)) = attrs.first() {
+            if let Some((_, n)) = attrs.iter().find(|(a, _)| a != a0) {
+                return Err(cerr(
+                    n,
+                    &format!(
+                        "conflicting min/max/default values for parameter `{}`: {}",
+                        nm, HVCC_REJECTS
+                    ),
+                ));
+            }
+        }
+        let a = attrs.first().map(|(a, _)| (*a).clone()).unwrap_or_default();
+        ins.push((extern_key(nm), nm.clone(), kind, a));
+    }
+    // hvcc sorts by the code KEY (`_` before a leading digit), not the name ([G1] [C2]).
+    ins.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut outs: BTreeMap<(u8, String), (String, ExternAttrs)> = BTreeMap::new();
+    let mut send_hash: HashMap<usize, u32> = HashMap::new();
+    for (nm, (k, a), n) in &send {
+        send_hash.insert(n.index, hv_hash_str(nm));
+        let key = (*k as u8, extern_key(nm));
+        if let Some((_, a0)) = outs.get(&key) {
+            if a0 != a {
+                return Err(ext_err(
+                    n,
+                    &format!(
+                        "two extern sends `{}` with different attributes (hvcc's metadata keeps \
+                         one of them; pdlang does not model which)",
+                        nm
+                    ),
+                ));
+            }
+        }
+        if outs
+            .keys()
+            .any(|(kk, s)| *kk != *k as u8 && *s == extern_key(nm))
+        {
+            return Err(ext_err(
+                n,
+                &format!("extern sends `{}` of both kinds (param and event)", nm),
+            ));
+        }
+        outs.insert(key, (nm.clone(), a.clone()));
+    }
+    // [C1] for every list (the in-parameter / in-event pair of the receives is checked first, with
+    // its cycle-47 text, by check_hvcc_rejects; `@raw` / `@owl` receives and the sends here).
+    let lists: [(&str, Vec<String>); 4] = [
+        (
+            "input parameter",
+            ins.iter()
+                .filter(|x| x.2 == ExternKind::Param)
+                .map(|x| x.0.clone())
+                .collect(),
+        ),
+        (
+            "input event",
+            ins.iter()
+                .filter(|x| x.2 == ExternKind::Event)
+                .map(|x| x.0.clone())
+                .collect(),
+        ),
+        (
+            "output parameter",
+            outs.keys().filter(|k| k.0 == 0).map(|k| k.1.clone()).collect(),
+        ),
+        (
+            "output event",
+            outs.keys().filter(|k| k.0 == 1).map(|k| k.1.clone()).collect(),
+        ),
+    ];
+    for (kind, keys) in &lists {
+        for i in 0..keys.len() {
+            for j in i + 1..keys.len() {
+                if keys[i].to_uppercase() == keys[j].to_uppercase() {
+                    return Err(format!(
+                        "control: conflicting {} names `{}` and `{}` (extern names become \
+                         capitalised enums; capital letters may not be the only difference): {}",
+                        kind, keys[i], keys[j], HVCC_REJECTS
+                    ));
+                }
+            }
+        }
+    }
+    let f = |v: Option<f64>| v.map(c_float_literal).unwrap_or(0.0);
+    let mut desc = Vec::new();
+    // [G4]: getParameterInfo = the extern receivers in key order (params and events together).
+    for (_, nm, k, a) in &ins {
+        let ev = *k == ExternKind::Event;
+        desc.push(HostParam {
+            name: nm.clone(),
+            hash: hv_hash_str(nm),
+            ptype: if ev { 2 } else { 0 },
+            min: if ev { 0.0 } else { f(a.min) },
+            max: if ev { 0.0 } else { f(a.max) },
+            def: if ev { 0.0 } else { f(a.default) },
+            raw: a.raw.clone().unwrap_or_default(),
+            vtype: a.typ.clone().unwrap_or_default(),
+        });
+    }
+    // [C2] [G5]: then the out parameters, then the out events, each in key order.
+    for ((k, _), (nm, a)) in &outs {
+        let ev = *k == 1;
+        desc.push(HostParam {
+            name: nm.clone(),
+            hash: hv_hash_str(nm),
+            ptype: if ev { 3 } else { 1 },
+            min: if ev { 0.0 } else { f(a.min) },
+            max: if ev { 0.0 } else { f(a.max) },
+            def: if ev { 0.0 } else { f(a.default) },
+            raw: a.raw.clone().unwrap_or_default(),
+            vtype: a.typ.clone().unwrap_or_default(),
+        });
+    }
+    let names = ins.into_iter().map(|(_, nm, k, _)| (nm, k)).collect();
+    Ok(Some((desc, names, send_hash)))
+}
+
+/// Cycle 58: the descriptor as text, one line per entry, in the format the parameter oracle's
+/// drivers print from `pdlang_param_info` / hvcc's `hv_getParameterInfo` + metadata
+/// (harness/param_vectors.py): `param <i> <name> hash=0x%08X type=%d min=0x%08X max=0x%08X
+/// def=0x%08X raw=<raw> vtype=<type>`, floats as IEEE-754 bits (an exact comparison).
+pub fn param_info_lines(desc: &[HostParam]) -> Vec<String> {
+    desc.iter()
+        .enumerate()
+        .map(|(i, p)| {
+            format!(
+                "param {} {} hash=0x{:08X} type={} min=0x{:08X} max=0x{:08X} def=0x{:08X} raw={} \
+                 vtype={}",
+                i,
+                p.name,
+                p.hash,
+                p.ptype,
+                p.min.to_bits(),
+                p.max.to_bits(),
+                p.def.to_bits(),
+                p.raw,
+                p.vtype
+            )
+        })
+        .collect()
+}
+
+/// Cycle 58: does `patch` hold an extern receive / send of the parameter path?
+pub fn has_host_param(patch: &Patch) -> bool {
+    patch.nodes.iter().any(|n| {
+        (is_recv_obj(n) || (is_send_obj(n) && host_send_of(n).is_none()))
+            && !matches!(extern_decl(n), Ok(None))
+    })
+}
+
+/// Cycle 58: the receive / send name of a bus node, extern or not (an extern's name is its first
+/// arg; every other node keeps `bus_name`'s rules).
+fn qbus_name(n: &Node) -> Result<String, String> {
+    match extern_decl(n) {
+        Ok(Some(_)) => match n.args.first() {
+            Some(Arg::Sym(s)) => Ok(s.clone()),
+            _ => bus_name(n),
+        },
+        Err(e) => Err(e),
+        Ok(None) => bus_name(n),
+    }
+}
+
 fn midi_lib(name: &str) -> Option<&'static str> {
     Some(match name {
         "notein" => LIB_NOTEIN,
@@ -10712,7 +11332,10 @@ fn midi_decoupled(patch: &Patch) -> bool {
         })
 }
 
-const QUEUE_NEW: [&str; 15] = [
+const QUEUE_NEW: [&str; 18] = [
+    PARAM_SIGNAL_REFUSAL,
+    PARAM_SHAPE_REFUSAL,
+    PARAM_SEND_SHAPE_REFUSAL,
     MIDI_SIGNAL_REFUSAL,
     MIDI_OUT_SIGNAL_REFUSAL,
     MIDIOUT_REFUSAL,
@@ -10878,6 +11501,9 @@ pub struct QueuePlan {
     /// Cycle 54: queue nodes reserved for host messages (0 = no host target: the layout and IR
     /// of every earlier queue patch are unchanged).
     pub host_nodes: u32,
+    /// Cycle 58 (B60 step 3): the exported parameter descriptor (`pdlang_param_info`), empty for
+    /// a patch without an extern receive / send (no symbol is emitted then).
+    pub params: Vec<HostParam>,
 }
 
 /// hvcc's `cBinop_perform_op` for the ops the run-time dispatch evaluates
@@ -11663,6 +12289,8 @@ struct QSim<'a> {
     send_name: HashMap<usize, String>,
     /// Cycle 55: the extern MIDI output sends: node -> (hvcc hash, float count).
     host_send: HashMap<usize, (u32, u32)>,
+    /// Cycle 58: the extern PARAMETER sends: node -> hvcc hash (1..=4 floats or a bang).
+    param_send: HashMap<usize, u32>,
     bus: HashMap<String, Vec<usize>>,
     stateful: HashSet<usize>,
     origin: SynOrigin,
@@ -12123,6 +12751,30 @@ impl<'a> QSim<'a> {
                             self.push(out, QStmt::HostSend { hash, atoms: f })?
                         }
                         _ => return Err(cerr(n, HOST_SEND_SHAPE_REFUSAL)),
+                    }
+                }
+                // Cycle 58 (B60 step 3): an extern PARAMETER send calls the hook first too ([G2]),
+                // with 1..=4 floats (n floats) or a bang (n = 0, docs/STATE-ABI.md "Host output").
+                if let Some(hash) = self.param_send.get(&node).cloned() {
+                    let fl: Option<Vec<QV>> = msg
+                        .iter()
+                        .map(|a| match a {
+                            QAtom::F(v) => Some(v.clone()),
+                            _ => None,
+                        })
+                        .collect();
+                    match (fl, msg) {
+                        (Some(f), _) if (1..=HOST_MAX_FLOATS as usize).contains(&f.len()) => {
+                            self.push(out, QStmt::HostSend { hash, atoms: f })?
+                        }
+                        (_, [QAtom::Bang]) => self.push(
+                            out,
+                            QStmt::HostSend {
+                                hash,
+                                atoms: Vec::new(),
+                            },
+                        )?,
+                        _ => return Err(cerr(n, PARAM_SEND_SHAPE_REFUSAL)),
                     }
                 }
                 let rs = self
@@ -12700,6 +13352,8 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
         return Err(cerr(n, MIDIOUT_REFUSAL));
     }
     let mut host_send: HashMap<usize, (u32, u32)> = HashMap::new();
+    // Cycle 58 (B60 step 3): the host parameters (extern receives / sends) of the expanded patch.
+    let (params, param_recv, param_send) = host_params(&p)?.unwrap_or_default();
     for n in &p.nodes {
         if let Some(h) = host_send_of(n) {
             host_send.insert(n.index, h);
@@ -12707,9 +13361,9 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
                 send_name.insert(n.index, s.clone());
             }
         } else if is_send_obj(n) {
-            send_name.insert(n.index, bus_name(n)?);
+            send_name.insert(n.index, qbus_name(n)?);
         } else if is_recv_obj(n) {
-            bus.entry(bus_name(n)?).or_default().push(n.index);
+            bus.entry(qbus_name(n)?).or_default().push(n.index);
         }
     }
     for v in bus.values_mut() {
@@ -12735,10 +13389,21 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
     } else {
         Vec::new()
     };
+    // Cycle 58: every extern receive name is a HOST receiver too (hvcc's hash of the name).
+    for (nm, _) in &param_recv {
+        if !host_names.contains(nm) {
+            host_names.push(nm.clone());
+        }
+    }
+    let host_events: HashSet<String> = param_recv
+        .iter()
+        .filter(|(_, k)| *k == ExternKind::Event)
+        .map(|(nm, _)| nm.clone())
+        .collect();
     host_names.sort();
     for n in &p.nodes {
         if is_recv_obj(n) {
-            let nm = bus_name(n)?;
+            let nm = qbus_name(n)?;
             if !senders.contains(&nm) && !host_names.contains(&nm) {
                 return Err(cerr(n, QUEUE_HOST_REFUSAL));
             }
@@ -12808,6 +13473,7 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
         out,
         send_name,
         host_send,
+        param_send,
         bus,
         stateful,
         origin,
@@ -12834,7 +13500,10 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
     for name in &host_names {
         let h = hv_hash_str(name);
         let rs = sim.bus.get(name).cloned().unwrap_or_default();
-        for k in 1..=HOST_MAX_FLOATS {
+        // Cycle 58: an `@hv_event` receiver also takes a BANG from the host (n = 0 atoms:
+        // hv_sendBangToReceiver, [H2] [H3]); every other host receiver keeps 1..=4 floats.
+        let k0 = if host_events.contains(name) { 0 } else { 1 };
+        for k in k0..=HOST_MAX_FLOATS {
             if sim.targets.len() >= MAX_QUEUE_TARGETS {
                 return Err(format!("control: {}", QUEUE_SIZE_REFUSAL));
             }
@@ -12847,13 +13516,20 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
                 body.push(QStmt::Let(l, QE::Pay(j)));
                 msg.push(QAtom::F(QV::L(l)));
             }
+            if k == 0 {
+                msg.push(QAtom::Bang);
+            }
             for r in &rs {
                 sim.emit(*r, 0, &msg, &mut body, 0)?;
             }
             sim.targets.push(QTarget {
                 delay: None,
                 host: Some(h),
-                shape: vec![QShape::F; k as usize],
+                shape: if k == 0 {
+                    vec![QShape::B]
+                } else {
+                    vec![QShape::F; k as usize]
+                },
                 npay: k,
                 nlocals: sim.nloc,
                 body,
@@ -12973,6 +13649,7 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
         capacity,
         max_pay,
         host_nodes,
+        params,
     })
 }
 
