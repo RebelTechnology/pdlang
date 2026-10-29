@@ -453,17 +453,19 @@ model_legs () {
 TIMED_PROBES="$HARNESS/evidence/timedmodel-cycle44/probes"
 timed_model_leg () {  # $1 = log dir
   local log="$1" rc rows bad mu
-  say "model: harness/control_timed_model.py --hvcc --emcc --mutants (6 timed control vectors + 4 probes + judge j12 + 1 negative)"
+  say "model: harness/control_timed_model.py --hvcc --emcc --mutants (6 timed control vectors + 4 probes + judge j12 j13 j14 + 1 negative)"
   python3 "$HARNESS/control_timed_model.py" --hvcc --emcc --mutants --scratch "$log/timed" \
     --probe "$TIMED_PROBES/t1_del_same_sample_fifo.pd" --probe "$TIMED_PROBES/t2_metro_stopped_by_del_timer.pd" \
     --probe "$TIMED_PROBES/t3_pipe_pending_flush_slots.pd" --probe "$TIMED_PROBES/t4_loadbang_subpatch_depth.pd" \
     --probe "$HARNESS/evidence/judge-probes-cycle44/probes/j12_metro_stop_pipe_del_trunc.pd" \
+    --probe "$HARNESS/evidence/judge-probes-cycle45/probes/j13_del_float_left_pipe_list_timer.pd" \
+    --probe "$HARNESS/evidence/judge-probes-cycle45/probes/j14_pipe_flush_slot_order_timer.pd" \
     --probe-fail "$TIMED_PROBES/n1_del_fifo_reversed.pd" 2>&1 | tee "$log/timed.log"
   rc=${PIPESTATUS[0]}
   [ "$rc" -eq 0 ] || fail "model (timed): exit $rc"
   grep -qx 'TIMED MODEL EXACT' "$log/timed.log" || fail "model (timed): no 'TIMED MODEL EXACT' line"
   rows=$(grep -c '^{' "$log/timed.log")
-  [ "$rows" -eq 12 ] || fail "model (timed): $rows result rows (want 12)"
+  [ "$rows" -eq 14 ] || fail "model (timed): $rows result rows (want 14)"
   bad=$(grep '^{' "$log/timed.log" | grep -v -e '"status": "EXACT"' -e '"status": "EXPECTED-FAIL ok"' | wc -l)
   [ "$bad" -eq 0 ] || fail "model (timed): $bad row(s) not EXACT / EXPECTED-FAIL ok"
   for mu in lifo del_plus1 metro_float block_ts flush_keep_ts recv_shallow_first; do
@@ -498,11 +500,14 @@ CTLVEC_JUDGE42="$HARNESS/evidence/judge-probes-cycle42/probes"  # the cycle-42 j
 CTLVEC_JUDGE43="$HARNESS/evidence/judge-probes-cycle43/probes"  # the cycle-43 judge's j10
 CTLVEC_PROBES44="$HARNESS/evidence/ctllist-cycle44/probes"     # cycle 44: list family / pack s / until probes
 CTLVEC_JUDGE44="$HARNESS/evidence/judge-probes-cycle44/probes"  # the cycle-44 judge's j11
+CTLVEC_PROBES45="$HARNESS/evidence/ctltimed-cycle45/probes"    # cycle 45: static timed class (del / pipe / timer)
+CTLVEC_RETIRED45="$HARNESS/evidence/ctltimed-cycle45/retired"  # cycle 45: corpus-errors rows retired (now lowered)
+CTLVEC_JUDGE45="$HARNESS/evidence/judge-probes-cycle45/probes"  # the cycle-45 judge's j13 / j14
 ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py args
   local bin="$1" t0 rc; shift
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
-  say "ctlvec-pdlang: harness/control_vectors.py --pdlang (69 hvcc control tests + 34 probes + 6 negatives)"
+  say "ctlvec-pdlang: harness/control_vectors.py --pdlang (72 hvcc control tests + 53 probes + 8 negatives)"
   python3 "$HARNESS/control_vectors.py" --pdlang "$bin" --jobs 4 \
     --scratch "$KIROCREW_SCRATCH/pdlang_ctlvec_pdlang" \
     --probe "$CTLVEC_PROBES/p1_g_floats.pd" --probe "$CTLVEC_PROBES/p2_symbols_dollar.pd" \
@@ -528,7 +533,20 @@ ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py ar
     --probe "$CTLVEC_PROBES44/l3_trim_float_vs_symbol_length.pd" --probe "$CTLVEC_PROBES44/l5_store_ranges_literal_symbols.pd" \
     --probe "$CTLVEC_PROBES44/l6_until_count_error_pack_symbols.pd" \
     --probe "$CTLVEC_JUDGE44/j11_list_prepend_length_trim_store.pd" \
-    --probe-fail "$CTLVEC_PROBES44/n6_split_outlet_order_wrong.pd" "$@"
+    --probe-fail "$CTLVEC_PROBES44/n6_split_outlet_order_wrong.pd" \
+    --probe "$TIMED_PROBES/t1_del_same_sample_fifo.pd" --probe "$TIMED_PROBES/t3_pipe_pending_flush_slots.pd" \
+    --probe "$CTLVEC_PROBES45/c1_del_retrigger_rightinlet.pd" --probe "$CTLVEC_PROBES45/c2_pipe_clear_between.pd" \
+    --probe "$CTLVEC_PROBES45/c3_timer_two_dels_restart.pd" --probe "$CTLVEC_PROBES45/c4_value_objects_in_del_dispatch.pd" \
+    --probe "$CTLVEC_PROBES45/c5_horizon_edge.pd" --probe "$CTLVEC_PROBES45/c6_sr_dependent_order.pd" \
+    --probe-sr "44100:$CTLVEC_PROBES45/c6_sr_dependent_order.pd" \
+    --probe "$CTLVEC_PROBES45/c7_comma_msg_in_del_dispatch.pd" \
+    --probe-fail "$CTLVEC_PROBES45/n7_retrigger_order_wrong.pd" --probe-fail "$TIMED_PROBES/n1_del_fifo_reversed.pd" \
+    --probe "$CTLVEC_RETIRED45/ctl41_e03_send_from_del.pd" --probe "$CTLVEC_RETIRED45/ctl42_e01_unop_from_del.pd" \
+    --probe "$CTLVEC_RETIRED45/ctl42_e09_number_obj_from_del.pd" --probe "$CTLVEC_RETIRED45/herr39_e01_print_after_del.pd" \
+    --probe "$CTLVEC_RETIRED45/herr39_e05_print_retrigger_del.pd" --probe "$CTLVEC_RETIRED45/herr43_e01_value_from_del.pd" \
+    --probe "$CTLVEC_RETIRED45/herr44_e01_list_from_del.pd" \
+    --probe "$CTLVEC_JUDGE45/j13_del_float_left_pipe_list_timer.pd" \
+    --probe "$CTLVEC_JUDGE45/j14_pipe_flush_slot_order_timer.pd" "$@"
   rc=$?
   echo "ctlvec-pdlang wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "ctlvec-pdlang: a pdlang print trace differs from the golden / hvcc NONE, or the negative row was not rejected (rc=$rc)"
