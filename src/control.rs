@@ -4998,6 +4998,12 @@ mod tests {
         ControlPlan::build(&parse_patch(pd).expect("parses"))
     }
 
+    /// Cycle 45: the STATIC path alone (its diagnostics are unchanged; shapes the
+    /// timed path now lowers keep them only there).
+    fn plan_static(pd: &str) -> Result<Option<ControlPlan>, String> {
+        ControlPlan::build_mode(&parse_patch(pd).expect("parses"), false)
+    }
+
     const TEST_LINE: &str = "#N canvas 446 209 231 190 10;\n\
         #X obj 14 9 loadbang;\n#X obj 14 129 line~;\n#X obj 14 152 dac~ 1;\n\
         #X obj 93 73 del 500;\n#X msg 14 73 1 2000;\n#X obj 14 33 t a a a a;\n\
@@ -5357,7 +5363,7 @@ mod tests {
         .unwrap_err();
         assert!(e.contains("symbols other than `stop`"), "{}", e);
         // print reached from a del dispatch
-        let e = plan(&format!(
+        let e = plan_static(&format!(
             "{}#X obj 0 0 del 10;\n#X obj 0 0 print;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
             head
         ))
@@ -5668,7 +5674,7 @@ mod tests {
         .unwrap_err();
         assert!(e.contains("connected to its own inlet"), "{}", e);
         // `,` message reached from a del dispatch: the pre-cycle-41 text
-        let e = plan(&format!(
+        let e = plan_static(&format!(
             "{}#X obj 0 0 del 1;\n#X msg 0 0 1 \\, 2;\n#X obj 0 0 print;\n#X connect 0 0 1 0;\n\
              #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
             head
@@ -5676,7 +5682,7 @@ mod tests {
         .unwrap_err();
         assert!(e.contains(SEQ_REFUSAL), "{}", e);
         // a send from a del dispatch
-        let e = plan(&format!(
+        let e = plan_static(&format!(
             "{}#X obj 0 0 del 1;\n#X obj 0 0 s x;\n#X obj 0 0 r x;\n#X obj 0 0 print;\n\
              #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n",
             head
@@ -5924,7 +5930,7 @@ mod tests {
         let e = one("sin", "1e39").unwrap_err();
         assert!(e.contains("NaN"), "{}", e);
         // an unop reached from a del dispatch
-        let e = plan(&format!(
+        let e = plan_static(&format!(
             "{}#X obj 0 0 del 1;\n#X msg 0 0 1;\n#X obj 0 0 abs;\n#X obj 0 0 print;\n\
              #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n",
             HEAD42
@@ -6263,7 +6269,9 @@ mod tests {
         let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 del 1;\n\
             #X obj 0 0 sel 1;\n#X obj 0 0 print;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
             #X connect 2 1 3 0;\n";
-        let e = plan(pd).unwrap_err();
+        let e = plan_static(pd).unwrap_err();
+        // Cycle 45: the public build lowers it on the timed path (row herr43_e01 retired).
+        assert!(plan(pd).unwrap().unwrap().timed.is_some());
         assert!(e.contains("reached from a scheduled del bang"), "{}", e);
         assert!(e.contains("(inside `sel`, node 2)"), "{}", e);
     }
@@ -6775,6 +6783,49 @@ mod timed_tests {
             let pd = ev(&format!("ctltimed-cycle45/herr/{}", f));
             let e = ControlPlan::build(&parse_patch(&pd).unwrap()).unwrap_err();
             assert!(e.contains(want), "{}: {}", f, e);
+        }
+    }
+
+    /// The retired corpus-errors shapes (and a `,` message in a dispatch) lower on
+    /// the timed path with the trace hvcc printed (ctltimed-cycle45/retired/*.golden.txt).
+    #[test]
+    fn retired_shapes_lower() {
+        for (f, want) in [
+            (
+                "retired/herr39_e01_print_after_del.pd",
+                vec![row(480, "late", "bang")],
+            ),
+            (
+                "retired/herr39_e05_print_retrigger_del.pd",
+                vec![row(96, "again", "bang"), row(96, "again", "bang")],
+            ),
+            (
+                "retired/ctl41_e03_send_from_del.pd",
+                vec![row(240, "print", "bang")],
+            ),
+            (
+                "retired/ctl42_e01_unop_from_del.pd",
+                vec![row(48, "print", "1")],
+            ),
+            (
+                "retired/ctl42_e09_number_obj_from_del.pd",
+                vec![row(48, "print", "2")],
+            ),
+            (
+                "retired/herr43_e01_value_from_del.pd",
+                vec![row(48, "print", "bang")],
+            ),
+            (
+                "retired/herr44_e01_list_from_del.pd",
+                vec![row(48, "print", "1 2")],
+            ),
+            (
+                "probes/c7_comma_msg_in_del_dispatch.pd",
+                vec![row(48, "print", "1"), row(48, "print", "2")],
+            ),
+        ] {
+            let p = tplan(&ev(&format!("ctltimed-cycle45/{}", f)));
+            assert_eq!(tr(&p, 48000.0, 1024), want, "{}", f);
         }
     }
 
