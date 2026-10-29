@@ -585,7 +585,10 @@ pub fn array_decls(f: &PdFile) -> Vec<pdparse::ArrayDecl> {
     let is_num = |t: &str| t.parse::<f64>().is_ok();
     let mut v: Vec<(usize, pdparse::ArrayDecl)> = Vec::new();
     for c in &f.canvases {
-        for a in &c.arrays {
+        for (ai, a) in c.arrays.iter().enumerate() {
+            // B59: finalize_array runs at the canvas's `#X restore` or at the next `#X array`
+            // of the same canvas (gui-cycle51/hvcc_quotes.txt [B1] [B2] [B3]).
+            let finalized = c.restore.is_some() || ai + 1 < c.arrays.len();
             let rec = &f.records[a.rec];
             let mut values = Vec::new();
             for &ri in &a.data {
@@ -603,6 +606,7 @@ pub fn array_decls(f: &PdFile) -> Vec<pdparse::ArrayDecl> {
                     size: rec.text(3).unwrap_or("").to_string(),
                     values,
                     at: format!("{}:{}:{}", f.path, rec.start.line, rec.start.col),
+                    finalized,
                 },
             ));
         }
@@ -1813,7 +1817,8 @@ mod legacy {
                                 kind: NodeKind::Placeholder,
                                 name: other.to_string(),
                                 args: Vec::new(),
-                                body: if other == "msg" {
+                                // Cycle 51: a GUI atom's atoms too (its send / receive names).
+                                body: if matches!(other, "msg" | "floatatom" | "symbolatom") {
                                     toks.iter().skip(4).map(|t| (*t).to_string()).collect()
                                 } else {
                                     Vec::new()

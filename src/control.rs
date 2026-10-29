@@ -832,9 +832,31 @@ pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, String> {
             }
             init.push(c_float_literal(x));
         }
-        // finalize_array [P1]: size = max(declared, #values), the values zero-padded;
-        // HLangTable [R1]: non-empty values set the size.
-        let len = declared.max(init.len() as u64);
+        // B59 (cycle 51, gui-cycle51/hvcc_quotes.txt [B1] [B4]): finalize_array, when it runs,
+        // sets size = max(declared, n) but EXTENDS the values by `max(declared, n) - declared`
+        // zeros (not up to the size); HLangTable then sets the length to the NUMBER OF VALUES when
+        // there are any, else keeps the size. declared 3 + 4 values -> [v v v v 0] length 5;
+        // declared 5 + 2 values -> [v v] length 2; no values -> declared zeros.
+        let n = init.len() as u64;
+        if a.finalized && declared != n {
+            let extra = declared.max(n) - declared;
+            if n + extra > MAX_TABLE_LEN {
+                return Err(format!(
+                    "{}: {} `{}`: {} floats is more than the {} pdlang lowers",
+                    a.at,
+                    TABLE_REFUSAL,
+                    name,
+                    n + extra,
+                    MAX_TABLE_LEN
+                ));
+            }
+            init.resize((n + extra) as usize, 0.0);
+        }
+        let len = if init.is_empty() {
+            declared
+        } else {
+            init.len() as u64
+        };
         if len > MAX_TABLE_LEN {
             return Err(format!(
                 "{}: {} `{}`: {} floats is more than the {} pdlang lowers",
@@ -2065,6 +2087,254 @@ fn is_fed_gui_lib(n: &Node, has_input: bool) -> bool {
             "tgl" => tgl_names_empty(n),
             _ => false,
         }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Cycle 51 (B19 step 14, D101): hvcc's GUI value objects, desugared the way pd2hv builds them
+// (harness/evidence/gui-cycle51/hvcc_quotes.txt [G1]-[G12]).
+// ---------------------------------------------------------------------------------------------
+
+/// PdParser.py `arg_index` [G1]: (class, send arg index, receive arg index) of the IEM GUIs pd2hv
+/// wires to a `send` / `receive` (`popmenu` is not lowered: its library body is not a `float`).
+const GUI_NAME_ARGS: &[(&str, usize, usize)] = &[
+    ("nbx", 6, 7),
+    ("vsl", 6, 7),
+    ("hsl", 6, 7),
+    ("vradio", 4, 5),
+    ("hradio", 4, 5),
+    ("bng", 4, 5),
+    ("tgl", 2, 3),
+    ("knob", 5, 6),
+];
+
+/// The classes whose library body is `inlet -> float 0 -> outlet` (libs/pd/nbx.pd, hsl.pd,
+/// vsl.pd, hradio.pd, vradio.pd, libs/else/knob.pd [G8] [G9]).
+const GUI_FLOAT_LIBS: &[&str] = &["nbx", "hsl", "vsl", "hradio", "vradio", "knob"];
+
+/// One GUI name as pd2hv reads it: the "no name" token (`empty` for an IEM GUI, `-` for a
+/// floatatom) -> `Ok(None)`; a plain symbol -> `Ok(Some)`; anything pdlang does not prove (a
+/// number, `$`, a backslash, a quote, a space, a missing atom) -> `Err(())`.
+fn gui_name(a: Option<&str>, none: &str) -> Result<Option<String>, ()> {
+    match a {
+        Some(t) if t == none => Ok(None),
+        Some(t) if plain_symbol(t) && t.parse::<f64>().is_err() => Ok(Some(t.to_string())),
+        _ => Err(()),
+    }
+}
+
+/// Cycle 51: hvcc's GUI value objects, as pd2hv builds them, BEFORE the control layer sees the
+/// patch. A GUI whose hvcc reading is proven is rewritten; every other GUI is left exactly as it
+/// was, so its pre-cycle-51 refusal fires unchanged (B26).
+/// * `floatatom` ([G2]: libs/pd/floatatom.pd `inlet -> f $1 -> outlet`; hvcc's generated C
+///   initialises that `__var` to 0.0, measured in gui-cycle51/hvcc_gen_C.txt) -> `f` (init 0).
+/// * `nbx` `hsl` `vsl` `hradio` `vradio` `knob` ([G8] [G9]: `inlet -> float 0 -> outlet`; no
+///   limits, no init flag, no clamping) -> `float 0`.
+/// * `bng` / `tgl` keep their cycle-43 / cycle-47 library expansions; only their names are
+///   cleared here (the names become the `send` / `receive` below).
+/// * a send name -> a NEW `send NAME` fed from the GUI's outlet 0, a receive name -> a NEW
+///   `receive NAME` into its inlet 0 (`__create_send_recv` [G4]: added after every `#X connect`
+///   of the canvas, all sends first, then all receives, each in object order). `empty` / `-` =
+///   no name; a symbolatom's names are IGNORED by pd2hv ([G2]).
+/// * a GUI that is fed (an edge or a receive name) but has no outgoing connection and no send
+///   name is inert (its value is never read), and an unconnected `symbolatom` is inert ([G15]:
+///   `symbol $1` = `symbol symbolatom`, a var nothing reads) -> a comment. A fully unconnected
+///   floatatom / IEM GUI is not inert: it becomes its library body (`f` / `float 0`).
+///
+/// Not proven, so left as it was: a name that is a number or holds `$` / `\` / `"` / a space; a
+/// record too short for pd2hv's index (an IndexError in hvcc); a connection to an inlet / from
+/// an outlet other than 0; send name == receive name; a receive name with no in-patch sender
+/// (host input) or with a second receiver (the receiver order of the generated receives is not
+/// modelled); a GUI with a send name whose outlet also feeds a message box with `;` / `,` parts
+/// (pd2hv adds remote sends before the GUI sends, augment_remote after).
+pub fn desugar_gui(patch: &Patch) -> Patch {
+    struct Cand {
+        idx: usize,
+        send: Option<String>,
+        recv: Option<String>,
+        inert: bool,
+    }
+    let has_in = |i: usize| patch.edges.iter().any(|e| e.dst_node == i);
+    let has_out = |i: usize| patch.edges.iter().any(|e| e.src_node == i);
+    let mut cands: Vec<Cand> = Vec::new();
+    for n in &patch.nodes {
+        let names = match (n.kind, n.name.as_str()) {
+            (NodeKind::Object, c) => match GUI_NAME_ARGS.iter().find(|(k, _, _)| *k == c) {
+                Some((_, si, ri)) => {
+                    let arg = |i: usize| match n.args.get(i) {
+                        Some(Arg::Sym(s)) => Some(s.as_str()),
+                        _ => None,
+                    };
+                    match (gui_name(arg(*si), "empty"), gui_name(arg(*ri), "empty")) {
+                        (Ok(s), Ok(r)) => (s, r),
+                        _ => continue,
+                    }
+                }
+                None => continue,
+            },
+            // [G2]: obj_args = the record from `floatatom` on, so receive = obj_args[8] =
+            // body[5], send = obj_args[9] = body[6] (body = the atoms after x y).
+            (NodeKind::Placeholder, "floatatom") => {
+                let tok = |i: usize| n.body.get(i).map(|s| s.as_str());
+                match (gui_name(tok(6), "-"), gui_name(tok(5), "-")) {
+                    (Ok(s), Ok(r)) => (s, r),
+                    _ => continue,
+                }
+            }
+            (NodeKind::Placeholder, "symbolatom") => {
+                if !has_in(n.index) && !has_out(n.index) {
+                    cands.push(Cand {
+                        idx: n.index,
+                        send: None,
+                        recv: None,
+                        inert: true,
+                    });
+                }
+                continue;
+            }
+            _ => continue,
+        };
+        let (send, recv) = names;
+        // An unnamed `bng` / `tgl` is not touched at all: its cycle-43 / cycle-47 path is kept
+        // exactly (B26; every already-passing vector holding one keeps its bytes).
+        if matches!(n.name.as_str(), "bng" | "tgl") && send.is_none() && recv.is_none() {
+            continue;
+        }
+        let ports_ok = patch.edges.iter().all(|e| {
+            (e.dst_node != n.index || e.dst_inlet == 0)
+                && (e.src_node != n.index || e.src_outlet == 0)
+        });
+        if !ports_ok || (send.is_some() && send == recv) {
+            continue;
+        }
+        if send.is_some()
+            && patch.edges.iter().any(|e| {
+                e.src_node == n.index && patch.node(e.dst_node).map(is_seq_msg).unwrap_or(false)
+            })
+        {
+            continue;
+        }
+        // Inert: FED (an edge or a receive name) but its value never leaves (no outgoing
+        // connection, no send name). A fully unconnected GUI is NOT inert: it becomes its lowered
+        // library body like any other box (B50: never dropped silently).
+        let inert = send.is_none() && !has_out(n.index) && (has_in(n.index) || recv.is_some());
+        cands.push(Cand {
+            idx: n.index,
+            send,
+            recv,
+            inert,
+        });
+    }
+    // A receive name needs an in-patch sender (an `s` / `send` with an input, or another lowered
+    // GUI's send name) and no other receiver; drop candidates until that holds (fixpoint).
+    let plain_senders: HashSet<String> = patch
+        .nodes
+        .iter()
+        .filter(|n| is_send_obj(n) && has_in(n.index))
+        .filter_map(|n| bus_name(n).ok())
+        .collect();
+    let plain_recv: Vec<String> = patch
+        .nodes
+        .iter()
+        .filter(|n| is_recv_obj(n))
+        .filter_map(|n| bus_name(n).ok())
+        .collect();
+    loop {
+        let senders: HashSet<String> = plain_senders
+            .iter()
+            .cloned()
+            .chain(cands.iter().filter_map(|c| c.send.clone()))
+            .collect();
+        let all_recv: Vec<Option<String>> = cands.iter().map(|c| c.recv.clone()).collect();
+        let before = cands.len();
+        cands.retain(|c| match &c.recv {
+            None => true,
+            Some(r) => {
+                senders.contains(r)
+                    && !plain_recv.contains(r)
+                    && all_recv.iter().filter(|x| x.as_ref() == Some(r)).count() == 1
+            }
+        });
+        if cands.len() == before {
+            break;
+        }
+    }
+    if cands.is_empty() {
+        return patch.clone();
+    }
+    let mut p = patch.clone();
+    let mut next = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    let mut sends: Vec<(usize, String)> = Vec::new();
+    let mut recvs: Vec<(usize, String)> = Vec::new();
+    for c in &cands {
+        let n = p
+            .nodes
+            .iter_mut()
+            .find(|n| n.index == c.idx)
+            .expect("candidate node");
+        if c.inert {
+            n.kind = NodeKind::Placeholder;
+            n.name = "text".to_string();
+            n.args.clear();
+            n.body.clear();
+            p.edges.retain(|e| e.dst_node != c.idx);
+            continue;
+        }
+        match n.name.as_str() {
+            "bng" | "tgl" => {
+                let (_, si, ri) = *GUI_NAME_ARGS
+                    .iter()
+                    .find(|(k, _, _)| *k == n.name)
+                    .expect("gui class");
+                n.args[si] = Arg::Sym("empty".to_string());
+                n.args[ri] = Arg::Sym("empty".to_string());
+            }
+            "floatatom" => {
+                n.kind = NodeKind::Object;
+                n.name = "f".to_string();
+                n.args.clear();
+                n.body.clear();
+            }
+            k if GUI_FLOAT_LIBS.contains(&k) => {
+                n.name = "float".to_string();
+                n.args = vec![Arg::Num(0.0)];
+                n.body.clear();
+            }
+            _ => unreachable!("gui class"),
+        }
+        if let Some(s) = &c.send {
+            sends.push((c.idx, s.clone()));
+        }
+        if let Some(r) = &c.recv {
+            recvs.push((c.idx, r.clone()));
+        }
+    }
+    let mut add = |p: &mut Patch, gui: usize, class: &str, name: String, out: bool| {
+        p.nodes.push(Node {
+            index: next,
+            kind: NodeKind::Object,
+            name: class.to_string(),
+            args: vec![Arg::Sym(name)],
+            body: Vec::new(),
+        });
+        let (src, dst) = if out { (gui, next) } else { (next, gui) };
+        p.edges.push(Edge {
+            src_node: src,
+            src_outlet: 0,
+            dst_node: dst,
+            dst_inlet: 0,
+        });
+        if let Some(m) = patch.nesting.get(&gui).cloned() {
+            p.nesting.insert(next, m);
+        }
+        next += 1;
+    };
+    for (gui, name) in sends {
+        add(&mut p, gui, "send", name, true);
+    }
+    for (gui, name) in recvs {
+        add(&mut p, gui, "receive", name, false);
+    }
+    p
 }
 
 /// Splice the expansions of every value object (and `bng` with an input) into
@@ -11596,9 +11866,11 @@ mod tables_tests {
         let d = table_defs(&p).expect("accepted");
         let names: Vec<&str> = d.iter().map(|t| t.name.as_str()).collect();
         assert_eq!(names, ["a", "b", "c", "d"]);
-        assert_eq!(d[0].init, vec![1.0, 2.0, 0.0, 0.0]);
-        assert_eq!((d[1].len, d[1].is_extern), (3, true));
-        assert_eq!(d[1].init, vec![5.0, 6.0, 7.0]);
+        // B59: declared 4 + 2 values -> extended by max(4, 2) - 4 = 0 -> [1 2] length 2;
+        // declared 1 + 3 values -> extended by 3 - 1 = 2 zeros -> [5 6 7 0 0] length 5.
+        assert_eq!((d[0].len, d[0].init.clone()), (2, vec![1.0, 2.0]));
+        assert_eq!((d[1].len, d[1].is_extern), (5, true));
+        assert_eq!(d[1].init, vec![5.0, 6.0, 7.0, 0.0, 0.0]);
         assert_eq!((d[2].len, d[3].len), (0, 3));
         assert_eq!(d[3].init, vec![0.0; 3]);
         // `{float(v)}f`: the decimal rounded once to binary32
@@ -11607,6 +11879,39 @@ mod tables_tests {
              #X array e 1 float 3;\n#A 0 -0.528575;\n#X restore 10 10 graph;\n",
         );
         assert_eq!(table_defs(&q).unwrap()[0].init[0], -0.528575f32);
+    }
+
+    /// B59 (cycle 51): pd2hv finalizes an array only at its canvas's `#X restore` or at the next
+    /// `#X array` of the same canvas; a finalized array is extended by `max(d, n) - d` zeros and
+    /// its length is then the number of values (j23: d 3 + 4 values -> length 5; d 5 + 2 -> 2). A
+    /// ROOT-canvas array that is the last of its canvas is never finalized: length = n.
+    #[test]
+    fn table_defs_b59_finalize() {
+        let p = pp("#N canvas 0 0 100 100 10;\n\
+             #N canvas 0 22 450 278 (subpatch) 0;\n#X array tj 3 float 3;\n#A 0 1 2;\n\
+             #A 5 3 4;\n#X restore 10 10 graph;\n\
+             #N canvas 0 22 450 278 (subpatch) 0;\n#X array tk 5 float 3;\n#A 0 7 8;\n\
+             #X restore 10 10 graph;\n\
+             #N canvas 0 22 450 278 (subpatch) 0;\n#X array te 4 float 0;\n\
+             #X restore 10 10 graph;\n\
+             #X array r1 2 float 3;\n#A 0 1 2 3;\n#X array r2 2 float 3;\n#A 0 4 5 6;\n");
+        let d = table_defs(&p).expect("accepted");
+        let got: Vec<(&str, u32, Vec<f32>)> = d
+            .iter()
+            .map(|t| (t.name.as_str(), t.len, t.init.clone()))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                ("tj", 5, vec![1.0, 2.0, 3.0, 4.0, 0.0]),
+                ("tk", 2, vec![7.0, 8.0]),
+                ("te", 4, vec![0.0; 4]),
+                // r1 is finalized by r2 (same canvas): 2 + 3 values -> [1 2 3 0] length 4
+                ("r1", 4, vec![1.0, 2.0, 3.0, 0.0]),
+                // r2 is the last array of the ROOT canvas: never finalized -> length 3
+                ("r2", 3, vec![4.0, 5.0, 6.0]),
+            ]
+        );
     }
 
     /// Shapes hvcc rejects (or whose reading is not verified) are refused, positioned.
@@ -11771,5 +12076,152 @@ mod tables_tests {
         assert!(is_control_only(&pp(
             "#N canvas 0 0 100 100 10;\n#X obj 10 10 table t 2;\n#X obj 10 10 tabread t;\n"
         )));
+    }
+}
+
+/// Cycle 51 (B19 step 14): `desugar_gui`, rule by rule (gui-cycle51/hvcc_quotes.txt [G1]-[G18]).
+#[cfg(test)]
+mod gui_tests {
+    use super::*;
+    use crate::pdtree::parse_patch_file;
+
+    fn pp(text: &str) -> Patch {
+        parse_patch_file("t.pd", &format!("#N canvas 0 0 100 100 10;\n{}", text)).expect("parses")
+    }
+    const HSL: &str = "hsl 128 15 0 127 0 0";
+    const TAIL: &str = "empty -2 -8 0 10 #fcfcfc #000000 #000000 0 1";
+
+    fn class(p: &Patch, i: usize) -> (NodeKind, String, Vec<Arg>) {
+        let n = p.node(i).expect("node");
+        (n.kind, n.name.clone(), n.args.clone())
+    }
+
+    /// floatatom -> `f`, the float-bodied IEM GUIs -> `float 0`; the generated sends come first,
+    /// then the receives, each in object order, wired after every `#X connect` ([G4]).
+    #[test]
+    fn floatatom_and_iem_become_their_library_body() {
+        let p = pp(&format!(
+            "#X obj 0 0 loadbang;\n#X msg 0 0 1;\n#X obj 0 0 s in;\n\
+             #X floatatom 0 0 5 0 0 0 - in out;\n#X obj 0 0 {} out2 in2 {};\n\
+             #X obj 0 0 s in2;\n#X obj 0 0 print p;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 5 0;\n#X connect 3 0 6 0;\n",
+            HSL, TAIL
+        ));
+        assert_eq!(
+            p.node(3).unwrap().body[5..7],
+            ["in".to_string(), "out".to_string()]
+        );
+        let d = desugar_gui(&p);
+        assert_eq!(class(&d, 3), (NodeKind::Object, "f".into(), vec![]));
+        assert_eq!(
+            class(&d, 4),
+            (NodeKind::Object, "float".into(), vec![Arg::Num(0.0)])
+        );
+        let added: Vec<(String, Vec<Arg>)> = d.nodes[7..]
+            .iter()
+            .map(|n| (n.name.clone(), n.args.clone()))
+            .collect();
+        let s = |x: &str| vec![Arg::Sym(x.to_string())];
+        assert_eq!(
+            added,
+            vec![
+                ("send".into(), s("out")),
+                ("send".into(), s("out2")),
+                ("receive".into(), s("in")),
+                ("receive".into(), s("in2")),
+            ]
+        );
+        let tail: Vec<(usize, usize)> = d.edges[p.edges.len()..]
+            .iter()
+            .map(|e| (e.src_node, e.dst_node))
+            .collect();
+        assert_eq!(tail, vec![(3, 7), (4, 8), (9, 3), (10, 4)]);
+        assert_eq!(&d.edges[..p.edges.len()], &p.edges[..]);
+    }
+
+    /// A shape whose hvcc reading is not proven is left exactly as it was (its refusal is kept).
+    #[test]
+    fn unproven_shapes_are_left_alone() {
+        let same = |t: &str| {
+            let p = pp(t);
+            assert_eq!(desugar_gui(&p), p, "{}", t);
+        };
+        // receive name with no in-patch sender (host input)
+        same(&format!(
+            "#X obj 0 0 {} empty rx {};\n#X obj 0 0 print p;\n#X connect 0 0 1 0;\n",
+            HSL, TAIL
+        ));
+        // a numeric / `$` name
+        same(&format!(
+            "#X obj 0 0 {} 5 empty {};\n#X obj 0 0 loadbang;\n#X connect 1 0 0 0;\n",
+            HSL, TAIL
+        ));
+        same("#X floatatom 0 0 5 0 0 0 - - \\$1;\n");
+        // a second receiver of the name
+        same(&format!(
+            "#X obj 0 0 loadbang;\n#X obj 0 0 s rx;\n#X obj 0 0 {} empty rx {};\n#X obj 0 0 r rx;\n\
+             #X obj 0 0 print p;\n#X connect 0 0 1 0;\n#X connect 2 0 4 0;\n",
+            HSL, TAIL
+        ));
+        // a connection to inlet 1; a record too short for pd2hv's index
+        same("#X obj 0 0 loadbang;\n#X floatatom 0 0 5 0 0 0 - - -;\n#X connect 0 0 1 1;\n");
+        same("#X obj 0 0 loadbang;\n#X floatatom 0 0 5 0 0;\n#X connect 0 0 1 0;\n");
+        // send == receive
+        same(&format!(
+            "#X obj 0 0 loadbang;\n#X obj 0 0 s x;\n#X obj 0 0 {} x x {};\n#X connect 0 0 1 0;\n",
+            HSL, TAIL
+        ));
+        // an unnamed bng / tgl keeps its cycle-43 / cycle-47 path untouched; a connected symbolatom
+        same("#X obj 0 0 loadbang;\n#X obj 0 0 bng 15 250 50 0 empty empty empty 17 7 0 10 -1 -1 -1;\n\
+              #X obj 0 0 print p;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n");
+        same("#X obj 0 0 loadbang;\n#X symbolatom 0 0 10 0 0 0 - - -;\n#X connect 0 0 1 0;\n");
+    }
+
+    /// Inert: FED but its value never leaves -> a comment, its inputs dropped; an unconnected
+    /// floatatom stays a lowered `f` (B50); an unconnected symbolatom is a comment.
+    #[test]
+    fn dead_ends_and_unconnected_atoms() {
+        let p = pp(&format!(
+            "#X obj 0 0 loadbang;\n#X obj 0 0 vradio 15 1 0 8 empty empty empty 0 -8 0 10 -1 -1 -1 0;\n\
+             #X floatatom 0 0 5 0 0 0 - - -;\n#X symbolatom 0 0 10 0 0 0 - - -;\n\
+             #X obj 0 0 {} empty empty {};\n#X connect 0 0 1 0;\n",
+            HSL, TAIL
+        ));
+        let d = desugar_gui(&p);
+        assert_eq!(class(&d, 1), (NodeKind::Placeholder, "text".into(), vec![]));
+        assert!(d.edges.is_empty());
+        assert_eq!(class(&d, 2), (NodeKind::Object, "f".into(), vec![]));
+        assert_eq!(class(&d, 3), (NodeKind::Placeholder, "text".into(), vec![]));
+        assert_eq!(class(&d, 4).1, "float");
+        assert_eq!(d.nodes.len(), p.nodes.len());
+    }
+
+    /// A NAMED bng / tgl keeps its library expansion: only its names are cleared (they become the
+    /// generated send / receive); the receive may be fed by another GUI's send.
+    #[test]
+    fn named_bng_tgl_names_cleared() {
+        let p = pp(
+            "#X obj 0 0 loadbang;\n#X obj 0 0 bng 15 250 50 0 b_s empty empty 17 7 0 10 -1 -1 -1;\n\
+             #X obj 0 0 tgl 15 0 t_s b_s empty 17 7 0 10 -1 -1 -1 0 1;\n#X obj 0 0 r t_s;\n\
+             #X obj 0 0 print p;\n#X connect 0 0 1 0;\n#X connect 3 0 4 0;\n",
+        );
+        let d = desugar_gui(&p);
+        let e = Arg::Sym("empty".into());
+        assert_eq!(
+            (
+                d.node(1).unwrap().args[4].clone(),
+                d.node(1).unwrap().args[5].clone()
+            ),
+            (e.clone(), e.clone())
+        );
+        assert_eq!(
+            (
+                d.node(2).unwrap().args[2].clone(),
+                d.node(2).unwrap().args[3].clone()
+            ),
+            (e.clone(), e)
+        );
+        let names: Vec<&str> = d.nodes[5..].iter().map(|n| n.name.as_str()).collect();
+        assert_eq!(names, ["send", "send", "receive"]);
     }
 }

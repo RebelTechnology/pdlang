@@ -173,6 +173,11 @@ pub struct ArrayDecl {
     pub values: Vec<String>,
     /// `file:line:col` of the `#X array` record (for diagnostics).
     pub at: String,
+    /// Cycle 51 (B59): pd2hv ran `finalize_array` on it — true iff its canvas is closed by a
+    /// `#X restore` or a later `#X array` follows in the SAME canvas (PdParser `graph_from_canvas`
+    /// keeps one `obj_array` per canvas and finalizes it only at those two records; a root-canvas
+    /// array that is the last of its canvas is never finalized).
+    pub finalized: bool,
 }
 
 impl Patch {
@@ -746,7 +751,8 @@ fn parse_flat_opts(text: &str, nested: bool) -> Result<Patch, ParseError> {
                             kind: NodeKind::Placeholder,
                             name: other.to_string(),
                             args: Vec::new(),
-                            body: if other == "msg" {
+                            // Cycle 51: a GUI atom's atoms too (its send / receive names).
+                            body: if matches!(other, "msg" | "floatatom" | "symbolatom") {
                                 toks.iter().skip(4).map(|t| (*t).to_string()).collect()
                             } else {
                                 Vec::new()

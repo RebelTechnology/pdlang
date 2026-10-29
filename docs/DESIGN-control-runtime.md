@@ -812,8 +812,14 @@ Quotes: `harness/evidence/tables-cycle50/hvcc_quotes.txt` (`quotes.py`, 25 block
 **Declarations** (`table_defs`, run first in `ControlPlan::build` for a patch that uses control tables). An `#X array NAME SIZE TYPE FLAG`
 record is read as pd2hv does [P3]: the `$`-resolved name atom split on ' ' (`NAME @hv_table` = extern), size
 `int(Decimal(SIZE))`, the element type and save flag NOT read; every `#A` row of that array APPENDED in record order,
-its start index ignored, a row with a non-number skipped [P5]; then `finalize_array`: length `max(SIZE, #values)`,
-zero-padded [P1] (a non-empty list sets the size, [R1]). A `table NAME [SIZE [@hv_table]]` object: length = SIZE, 0
+its start index ignored, a row with a non-number skipped [P5]; then, ONLY IF pd2hv finalizes the array, `finalize_array`
+extends the values by `max(SIZE, n) - SIZE` zeros [P1], and a non-empty list sets the length to the number of values
+[R1]. **B59 (cycle 51, `harness/evidence/gui-cycle51/hvcc_quotes.txt` [B1]-[B6]):** the cycle-50 reading (length
+`max(SIZE, n)`, zero-padded) was wrong whenever `n != SIZE`: SIZE 3 + 4 values -> `[v v v v 0]` length 5; SIZE 5 + 2
+values -> `[v v]` length 2; no values -> SIZE zeros. pd2hv keeps one `obj_array` per canvas and finalizes it only at
+that canvas's `#X restore` or at the next `#X array` of the same canvas, so the LAST array of a ROOT canvas is never
+finalized (length = n; `ArrayDecl::finalized`). Measured: j23 and g51d MATCH all 7 columns + ARM, hvcc agreeing with
+the hand-written goldens; hvcc's own warning text ("resized to 4 values") contradicts its generated C (`data[5]`). A `table NAME [SIZE [@hv_table]]` object: length = SIZE, 0
 when absent [P6]. Values are binary32 exactly as hvcc's C literal `{float(v)}f` [C1] (`c_float_literal`). Tables are
 ONE public namespace at the root [P8] [R6]: a `$0` name is unique only by its resolved text (`1001-array2`), and a
 second table of one name is refused (hvcc raises, [R4] [R5]). Under HV_SIMD_NONE (every oracle column) `size ==
@@ -860,3 +866,39 @@ table objects (`tabread~`, `tabwrite~`, `tabread4~`, `tabosc4~`, `tabplay~`) sta
 test_variable_args, test_tabwrite_hv_table, test_extern_table MATCH all 7 columns + ARM; test_array_long still MATCH;
 probes p50a-e MATCH (goldens written first, hvcc agrees: hvN=G), n50 rejected; `variable_args.pd` as a root
 (`$N` = 0) = hvcc native + emcc. test_poly (`poly`) and test_list_store2 (host `r`) are not table problems.
+
+## 19. GUI value objects: `floatatom`, the IEM GUIs, their send / receive names (cycle 51, B19 step 14)
+
+Quotes: `harness/evidence/gui-cycle51/hvcc_quotes.txt` (`quotes.py`, 24 blocks, stale 0) and the GENERATED C of
+test-float / test-gui / test-gui-send-receive (+ j23) `hvcc_gen_C.txt` (`gen_c.py`, runs hvcc). Code:
+`Project/src/control.rs` (`desugar_gui`, `GUI_NAME_ARGS`, `GUI_FLOAT_LIBS`, `gui_name`), called FIRST in
+`slice0::build_graph_module`, so every path (static, timed, run-time queue) sees ordinary objects.
+
+**What pd2hv builds.** Every GUI is a library abstraction: `nbx` `hsl` `vsl` `hradio` `vradio` and `else/knob` are
+`inlet -> float 0 -> outlet` [G8]-[G13] (no clamp to the limits, no rounding of a radio index, no init output, the
+saved value not read); `floatatom` is `inlet -> f $1 -> outlet` with `$1` = the string `floatatom` (obj_args =
+`line[1:]`), whose `__var` hvcc's generated C initialises to `0.0f` (measured; the coercion path itself not traced)
+[G2] [G14]; `bng` = `__cast_b` [G16], `tgl` = `f 1` + `== 0` feedback [G17] (cycle 43 / 47 expansions, kept); `cnv` has
+no ports [G18]; `symbolatom` = `symbol symbolatom` [G15]. A name at `arg_index` (send, receive) [G1] (floatatom:
+receive `obj_args[8]`, send `obj_args[9]` [G2]) that is not `empty` / `-` becomes a NEW `send NAME` fed from outlet 0 /
+a NEW `receive NAME` into inlet 0, created by `__create_send_recv` after every `#X connect` of the canvas: the `;`
+message parts first, then all GUI sends, then all GUI receives, each in object order [G4] [G5] [G6]. Fan-out is in
+connection order (§6), so a GUI's own `#X connect` receivers fire BEFORE its generated send (probe g51a; n51 with the
+reverse order is rejected). A symbolatom's names are ignored by pd2hv [G2].
+
+**pdlang** (`desugar_gui`) rewrites exactly that: floatatom -> `f` (init 0), the float-bodied GUIs -> `float 0`, a
+NAMED bng / tgl -> names cleared (their library expansion as before), + the generated `send` / `receive` nodes and
+edges appended in hvcc's order. A FED GUI whose value never leaves (no outgoing connection, no send name) and an
+unconnected symbolatom are inert (a comment); a fully unconnected floatatom / IEM GUI becomes its lowered body (B50:
+never dropped silently). An unnamed bng / tgl is not touched. Left exactly as it was (its pre-cycle-51 refusal fires,
+B26): a name that is a number or holds `$` / `\` / `"` / a space; a record shorter than pd2hv's index; a connection to
+an inlet / from an outlet other than 0; send == receive; a receive name with no in-patch sender (host input) or with a
+second receiver (the instance-counter order of generated receives is not modelled); a GUI send whose outlet feeds a
+message box with `,` / `;` (pd2hv wires those remote sends first); `popmenu`; a connected symbolatom (`symbol <word>`
+is hashed by hvcc, refused since cycle 49).
+
+**Measured** (`harness/evidence/gui-cycle51.txt`): test_float and test_gui MATCH all 7 columns + ARM. test_gui_send_receive
+is refused for ONE reason: `r nine_s` (node 40) has no in-patch sender (its only would-be sender is the symbolatom's
+send name, which pd2hv ignores) = host input; its copy with that box replaced by an inert `t b` (g51e, golden = hvcc's
+own) MATCHES, so every named IEM GUI, knob and floatatom works through its generated send / receive. Probes g51a-d
+MATCH (goldens first, hvN=G), n51 rejected. test_poly: `poly` itself (B52).
