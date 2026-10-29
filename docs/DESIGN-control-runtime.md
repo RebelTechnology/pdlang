@@ -717,3 +717,47 @@ does not support right inlet")`), so it can never pass the 7-column rule. test_p
 `table` / `tabread` / `tabwrite` (`$0-pitches`, `$0-used`, `$0-ids`), `$0`-named internal buses, and five nested
 non-`@hv_obj` sub-canvases (`pd count` x 4 inside `pd NoteOn` / `NoteOff` / `Stop` / `Clear`), which `lib_template`
 does not expand; refused with its old text ("`poly` (node 5): is not a supported control source").
+
+## 16. Strictness: no silent drop (B50), a timing bound for metro-fed delays (B48), print labels (B51) (cycle 48)
+
+Quotes: `harness/evidence/ctlstrict-cycle48/hvcc_quotes.txt` (`quotes.sh`). Code: `Project/src/control.rs`
+(`check_lowered_classes`, `HVCC_CLASSES_*`, `hvcc_class_source`; `timing_bound`, `set_samples_lb`, `sched_count`;
+`c_literal_label`), `Project/src/slice0.rs` (`build_graph_module` = the old body, then the class check). No ctx field:
+`docs/STATE-ABI.md` is unchanged.
+
+**B50: every box is lowered, neutral, or refused.** pd2hv resolves every `#X obj` box (user abstraction, `libs/pd_converted`,
+`libs/heavy_converted`, `libs/pd`, `libs/heavy`, `libs/else`, `libs/cyclone`, `libs/<sub>/`, `__PD_CLASSES` + the binop
+spellings, a float literal) and reports anything else as `ERROR_UNKNOWN_OBJECT`, connected or not. pdlang lowered only what
+the signal walk (from `dac~`) and the control plan reach, so an unconnected unknown box vanished. Now, AFTER every other check
+accepted the patch (so no refused patch changes its diagnostic, B26), `check_lowered_classes` refuses the first node, in file
+order, that is not: a `msg` / `text` / `restore` record; the unconnected empty box; a class pdlang lowers (`LOWERED_SIGNAL`,
+`LOWERED_CONTROL`, a number box; `bng` / `tgl` only without a send / receive name); or, ONLY unconnected, a box hvcc makes
+output-neutral: `declare` and `cnv` (their `libs/pd/*.pd` is one comment; the `-path` of a `declare` BOX is not a search
+path, only `#X declare` records are), `block~` (pd2hv: a comment, WARNING_USELESS_OBJECT) and a named `table` (a buffer only
+`tab*` / `array` objects read; none is lowered, so a read is refused). The diagnostic names the class and hvcc's verdict:
+`hvcc rejects it too (ERROR_UNKNOWN_OBJECT ...)` when the class is not in hvcc's lists (embedded from the pinned checkout,
+re-derived by a unit test), else `hvcc knows the class (libs/pd/X.pd), pdlang does not lower it yet` (hvcc may still refuse
+the patch for another reason: s48_r04's `tabread` without a table). A `$` in a class name is the front end's (S6); user
+abstractions are loaded (or refused) by the front end before lowering. Predicted set (committed first): 0 rc changes over
+818 files (3 corpora, hvcc `tests/pd/**`, `harness/evidence/**`); measured: 0.
+
+**B48: a timing bound.** The cycle-46 counting proof has no time: `pipe 2` behind `metro 5` gains one pending message per
+tick in the abstraction. When it cannot bound a delay X, `timing_bound` tries: X is scheduled only by the loadbang body
+(target 0) and by the bodies of ONE delay M; X's ms / samples are never written (Dx = trunc(x sr / 1000)); M is scheduled
+only by target 0 and its own bodies and its samples are written only at target 0's top level, with a value whose linear
+lower bounds give v >= 1 and v >= alpha sr (metro.pd's `max 1` of `period * (samplerate / 1000)`, derived by a forward pass
+over target 0 with exact constants / init cells); no `flush` reaches X or M. Then M's dispatches after init are exactly Dm
+apart, a pending X message was sent in [tau - Dx, tau], and Dx / Dm < 2 x / (1000 alpha) for every sr > 0, so
+pending(X) <= c0 + c (max(0, ceil(2 x' / alpha) - 1) + 1) (c0 / c: the most Sched(X) on one path of target 0 / of an M body;
+1e-6 / 1e-5 margins for f32 rounding). Accepted iff <= 8; otherwise the cycle-46 text stays. q46_q3 and q46_r02 are lowered
+(rows retired) and MATCH their goldens + 1000-iteration renders vs hvcc native + emcc; a tie probe (pipe 8 behind metro 4:
+the pipe's message, queued earlier, prints before the tick at the same ts) MATCHES. Still refused (hvcc accepts): a pipe
+longer than ~4 periods (s48_r10: the factor 2 covers low sample rates where Dm is truncated), a metro period written at run
+time (s48_r11), a delay fed by two delays.
+
+**B51: print labels.** hvcc writes the label into a C string literal (`cPrint_onMessage(_c, m, "<label>")`) after
+`split_line` turned `\ ` into a space; measured (`logs/labels_hvcc.log`): `a\ b` -> `a b`, `a\ \ b` -> `a  b`, `\ ab` ->
+` ab`, `a\\b` -> `a\b` (all lowered, MATCH); `a"b`, `a\,b`, `a\;b` fail hvcc's C build (refused); `a\$1` -> `a0`,
+`a\$0` -> `a1001` (hvcc's `$` resolution, front end: refused); `ab\ ` -> `ab ` in hvcc but pdlang's front end keeps `ab\`
+(a trailing escaped space is lost, B-OP3) -> refused, not misprinted (probe `herr/s48_r09_*.pd`, rc 15; not a
+corpus-errors row: the `pdtree_corpus` driver counts its trailing `\ ` as a D2 carrier).

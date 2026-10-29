@@ -4307,7 +4307,24 @@ fn dac_channel_map(patch: &Patch, dac: &pdparse::Node) -> Result<[Option<usize>;
 
 /// The one graph-walk lowering behind both ABIs (`abi` picks where state lives
 /// and which entry points are emitted; the per-sample lowering is shared).
+/// Cycle 48 (B50): the lowering below, then — only for a patch it ACCEPTED, so no
+/// refused patch changes its diagnostic (B26) — `control::check_lowered_classes`:
+/// a box of a class pdlang does not lower is refused wherever it sits instead of
+/// being dropped because neither the signal walk nor the control plan reached it.
 fn build_graph_module<'ctx>(
+    ctx: &'ctx Context,
+    name: &str,
+    patch: &Patch,
+    noise_seeds: Option<&[i64]>,
+    abi: StateAbi,
+    max_sr: u32,
+) -> Result<Module<'ctx>, String> {
+    let m = build_graph_module_inner(ctx, name, patch, noise_seeds, abi, max_sr)?;
+    crate::control::check_lowered_classes(patch)?;
+    Ok(m)
+}
+
+fn build_graph_module_inner<'ctx>(
     ctx: &'ctx Context,
     name: &str,
     patch: &Patch,
