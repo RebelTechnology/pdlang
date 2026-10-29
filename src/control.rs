@@ -9755,16 +9755,15 @@ fn timing_bound(targets: &[QTarget], cells: &[f32], delays: &[QDelay], x: usize)
                     m_samples_writes += 1;
                 }
                 // (3) no flush reaches X or M.
-                QStmt::Flush(e) => {
+                QStmt::Flush(e)
                     if *e == xd
                         || *e == m
                         || targets.iter().filter(|u| u.delay == Some(*e)).any(|u| {
                             touches_delay(targets, &u.body, xd, 0)
                                 || touches_delay(targets, &u.body, m, 0)
-                        })
-                    {
-                        return None;
-                    }
+                        }) =>
+                {
+                    return None;
                 }
                 _ => {}
             }
@@ -9782,7 +9781,7 @@ fn timing_bound(targets: &[QTarget], cells: &[f32], delays: &[QDelay], x: usize)
         .map(|(a, _)| *a)
         .fold(0.0f64, f64::max)
         * (1.0 - 1e-5);
-    if !one || !(alpha > 0.0) {
+    if !one || alpha.is_nan() || alpha <= 0.0 {
         return None;
     }
     let xms = delays.get(x)?.init_ms;
