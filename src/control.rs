@@ -12400,7 +12400,8 @@ mod strict_tests {
     fn b50_hvcc_known_but_not_lowered_names_hvcc_class() {
         for (extra, src) in [
             ("#X obj 100 100 tabread tt;", "libs/pd/tabread"),
-            ("#X obj 100 100 snapshot~;", "libs/pd/snapshot~"),
+            // Cycle 53: `snapshot~` is lowered now (timed path); `bang~` is still hvcc-known only.
+            ("#X obj 100 100 bang~;", "libs/pd/bang~"),
             ("#X obj 100 100 expr $f1+1;", "PdParser.__PD_CLASSES"),
             ("#X obj 100 100 cyclone/sinh~;", "libs/cyclone/sinh~"),
             ("#X obj 100 100 lorenz~;", "libs/heavy/lorenz~"),
