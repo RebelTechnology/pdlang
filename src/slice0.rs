@@ -5237,6 +5237,45 @@ fn build_graph_module_inner<'ctx>(
         .as_ref()
         .map(|cp| build_ctl_rt(&module, &builder, &st, sr, two32, &oscs_order, &oscs, cp));
 
+    // --- control tables (cycle 50, B19 step 13): hvcc's `HvTable` buffers in the ctx --------
+    // Ctx ABI only, AFTER every other slot (no existing offset moves) and only for a patch that
+    // declares a table: per table with at least one element (declaration order: `#X array`
+    // records, then `table` objects) one slot of `len` f32 words, written by `pdlang_init` with
+    // hvcc's CONSTRUCTION contents (`hTable_initWithData`: the `#A` values as C literals, the
+    // rest 0; `hTable_init`: zeros). Every read / write reachable from the static or timed
+    // schedule is folded at compile time on a copy (docs/DESIGN-control-runtime.md section 18),
+    // so nothing at run time reads or writes these words yet (docs/STATE-ABI.md 4s).
+    if let Some(c) = st.ctxp {
+        for (ti, d) in crate::control::table_defs(patch)?.iter().enumerate() {
+            let words = d.len as usize;
+            if words == 0 {
+                continue;
+            }
+            let buf = st.alloc_words(&builder, c, f32t.into(), &format!("tab{}_buf", ti), words);
+            let bytes = i32t.const_int(words as u64 * CTX_SLOT_BYTES, false);
+            if d.init.iter().all(|v| v.to_bits() == 0) {
+                builder
+                    .build_memset(buf, 4, ctx.i8_type().const_zero(), bytes)
+                    .unwrap();
+            } else {
+                let vals: Vec<FloatValue> = d
+                    .init
+                    .iter()
+                    .map(|v| f32t.const_float(*v as f64))
+                    .collect();
+                let aty = f32t.array_type(words as u32);
+                let g = module.add_global(aty, None, &format!("pdlang_tab{}_init", ti));
+                g.set_linkage(Linkage::Private);
+                g.set_constant(true);
+                g.set_initializer(&f32t.const_array(&vals));
+                g.set_alignment(4);
+                builder
+                    .build_memcpy(buf, 4, g.as_pointer_value(), 4, bytes)
+                    .map_err(|e| format!("control table init: {}", e))?;
+            }
+        }
+    }
+
     let (out, bs, nblk) = match render_params {
         Some(p) => p,
         None => {
