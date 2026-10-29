@@ -30,15 +30,15 @@ computes with is `parse_f32(repr(f64(text)))` — **not** the f64, and **not** `
   f64, so no f64 — in particular no binary32 midpoint, which is an f64 — lies strictly between `x` and `repr(x)`; only
   `x == midpoint` can round differently.)
 
-pdlang's single implementation is `control::c_float_literal` (`src/src/control.rs:204-212`): `format!("{:?}", f64)`
+pdlang's single implementation is `control::c_float_literal` (`Project/src/control.rs:204-212`): `format!("{:?}", f64)`
 (Rust's shortest round-trip decimal — the same digits as Python's repr) then `str::parse::<f32>` (correctly rounded,
-nearest-even). `slice0.rs` reaches it through `arg_f32` (`src/src/slice0.rs:6422-6428`). **Every** site that turns an
+nearest-even). `slice0.rs` reaches it through `arg_f32` (`Project/src/slice0.rs:6422-6428`). **Every** site that turns an
 `Arg::Num` (or a message float) into f32 math goes through it; no site uses `as f32` on an arg any more
-(`grep 'as f32' src/src/slice0.rs` outside the tests: only the noise PRNG and `delay_size_at`'s `sr as f32`).
+(`grep 'as f32' Project/src/slice0.rs` outside the tests: only the noise PRNG and `delay_size_at`'s `sr as f32`).
 
 Python-side decisions stay on the f64, exactly as hvcc: the binop identity reductions `k == 0.0` / `k == 1.0` /
 `k == -1.0` (`core/hv2ir/HLangBinop.py:102-135`) are made on the parsed f64 in pdlang too (`binop_scalar_arg`,
-`src/src/slice0.rs:865`), so e.g. `*~ 1e-50` is not dropped as `*~ 0` (its value is the f32 literal `1e-50f` = 0.0, as
+`Project/src/slice0.rs:865`), so e.g. `*~ 1e-50` is not dropped as `*~ 0` (its value is the f32 literal `1e-50f` = 0.0, as
 in hvcc's C).
 
 ## 2. Inventory (every conversion; pdlang file:line after the cycle-37 fix)

@@ -112,7 +112,7 @@ unverified); deeper `del` chains with possible ties (until modelled, see §3).
   not verified. `__HV_DELAY_MAX_MESSAGES` overflow: not exercised.
 - ARM/Cortex-M hvcc build of these patches: not run this cycle (the model is target-independent; float32 ops only).
 
-## 7. Proposed cycle-34 task (one worker, owns `src/`)
+## 7. Proposed cycle-34 task (one worker, owns `Project/`)
 
 **Task: lower `line~` + `phasor~` frequency/phase inlets driven by a static loadbang event schedule.** Parse `msg`
 (floats, `$N`, `stop`), `loadbang`, `t a/b/f`, `del <ms>` (left float / right inlet), build the event table at compile
@@ -131,7 +131,7 @@ time, offsets in `pdlang_init`, per-sample application in render + ctx on three 
 
 ## 8. Implemented (cycle 35, task 35.1) — what landed, what still hard-errors
 
-`src/src/control.rs` (compile-time schedule) + `src/src/slice0.rs` (`CtlRt`, `build_ctl_rt`,
+`Project/src/control.rs` (compile-time schedule) + `Project/src/slice0.rs` (`CtlRt`, `build_ctl_rt`,
 `emit_rt_ops`, `Signal::Ctl`, `Signal::PhasorSig`); layout in `docs/STATE-ABI.md` (cycle 35).
 Evidence: `harness/evidence/line-cycle35.txt`.
 

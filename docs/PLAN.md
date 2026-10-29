@@ -17,9 +17,9 @@ test_multiply, test_divide, test_div, test_empty_patch, test_hanging_binop), lin
 `tests/pd/signal` patches + 11 verbatim `tests/pd/control` vectors, all gated.** Gate: corpus 199 rows (gated leg 176 s at `--jobs 8`, B20),
 `sweep-err` 72, `sweep-neg` 15, `ctlvec-pdlang` 20 + 2 negatives, `model` tier, non-gating `inexact=0` / `nonfinite=3` (the 3 rows built to be
 non-finite, B30).
-The native Pd patch parser (`src/src/pdparse.rs`) drives ONE graph-walking lowering pass (`slice0::build_graph_module`) with TWO state ABIs:
+The native Pd patch parser (`Project/src/pdparse.rs`) drives ONE graph-walking lowering pass (`slice0::build_graph_module`) with TWO state ABIs:
 the whole-render `pdlang_render` (the oracle path) and the host-owned `pdlang_ctx_size` / `pdlang_init` / `pdlang_process` (`docs/STATE-ABI.md`),
-plus the optional `pdlang_host_print` import; the compile-time control simulator lives in `src/src/control.rs`.
+plus the optional `pdlang_host_print` import; the compile-time control simulator lives in `Project/src/control.rs`.
 **Toolchain:** pinned container `ci/Dockerfile`, image `pdlang-ci:c30` = `sha256:de3392f0…cfb1` (LLVM 23.1.4 + `inkwell =0.11.0` `llvm23-1`, Rust
 1.99.1, wasi-sdk 34.0, wasmtime 50.0.0, ARM GNU 15.2.1-1.1, gcc 13.3.0, Python 3.12.3 hvcc venv, emcc 6.0.13). `ci/run.sh` re-execs itself through
 `ci/container.sh`.
@@ -129,7 +129,7 @@ APPROVALS queue EMPTY. No open operator request.
 
 **Plan version:** 13 (judge, post-cycle-11)
 **Current phase:** **Phase 3 — breadth OPEN; codegen now a single graph-walking pass.** The
-native Pd patch parser (`src/src/pdparse.rs`, cycle 8) with correct mixed-node indexing
+native Pd patch parser (`Project/src/pdparse.rs`, cycle 8) with correct mixed-node indexing
 (cycle 9) drives a SINGLE graph-walking lowering pass (`slice0::build_module_from_graph`,
 cycle 11) that lowers the three proven objects (`osc~`, `*~`, `dac~`) from one path over the
 parsed nodes+edges — the two cycle-10 standalone builders are collapsed and DELETED. The
@@ -140,7 +140,7 @@ maximized; D28); real IR optimization + LLVM-15 bump remain Phase 4. APPROVALS q
 
 **Plan version:** 15 (judge, post-cycle-13)
 **Current phase:** **Phase 3 — breadth OPEN; the elementary +/−/×/÷ arithmetic family is now COMPLETE.** The
-native Pd patch parser (`src/src/pdparse.rs`, cycle 8) with correct mixed-node indexing
+native Pd patch parser (`Project/src/pdparse.rs`, cycle 8) with correct mixed-node indexing
 (cycle 9) drives a SINGLE graph-walking lowering pass (`slice0::build_module_from_graph`,
 cycle 11) that lowers the proven objects from one path over the parsed nodes+edges. Breadth has
 grown one binop per cycle through that pass: `*~` (cycle 10, consolidated cycle 11), `+~`
@@ -172,7 +172,7 @@ APPROVALS queue EMPTY.
 
 
 **Current phase:** **Phase 3 — breadth OPEN; one graph-walking pass, growing object-by-object.** The
-native Pd patch parser (`src/src/pdparse.rs`, cycle 8) with correct mixed-node indexing
+native Pd patch parser (`Project/src/pdparse.rs`, cycle 8) with correct mixed-node indexing
 (cycle 9) drives a SINGLE graph-walking lowering pass (`slice0::build_module_from_graph`,
 cycle 11) that lowers the proven objects from one path over the parsed nodes+edges. Breadth
 now grows one object per cycle through that pass: `*~` (cycle 10, consolidated cycle 11) and
@@ -198,7 +198,7 @@ remain Phase 4. APPROVALS queue EMPTY.
 >   `add_with_no_second_operand_is_error`; `slice0_has_no_fast_math` + `graph_walk_has_no_fast_math`
 >   present + green), parity native **inf dB** + wasm **inf dB** (`test-osc.pd`, thr 90).
 > - **`+~` is a DISPATCH ARM, not a new builder (the key structural bar).** The `master..integration`
->   `src/` diff is `slice0.rs` only: a `Signal::Add` enum variant + a `build_float_add` (plain
+>   `Project/` diff is `slice0.rs` only: a `Signal::Add` enum variant + a `build_float_add` (plain
 >   `fadd float`, 0 fast-math) mirroring `Mul`/`build_float_mul`, the `"+~"` object-class arm,
 >   and operand resolution factored into a shared `resolve_binop_right` (`MulRight`→`BinRight`).
 >   NO new kernel, NO new builder, NO PassManager/`opt`/LLVM-bump, NO `pdparse.rs` change, NO
@@ -502,7 +502,7 @@ remain Phase 4. APPROVALS queue EMPTY.
 > - **The collector's C6 finding is CORRECT and I reproduced it.** The worker's evidence
 >   file and the (missing) fragment claim `ci/run.sh full => EXIT 0`, but that does NOT
 >   reproduce: the merged-tree full gate aborts at `cargo fmt --check` on **two
->   rustfmt violations in the worker's OWN `src/src/pdparse.rs`** (lines 115, 367). I ran
+>   rustfmt violations in the worker's OWN `Project/src/pdparse.rs`** (lines 115, 367). I ran
 >   `ci/run.sh full` from a fresh `env -i` shell → **exit 1 at fmt** (`$KIROCREW_SCRATCH/judge_c8_full_RED.log`).
 >   So the worker's gate-green claim is a C6 violation — a reported result that does not
 >   reproduce. The collector correctly did NOT reformat the worker's file to fake green.
@@ -596,7 +596,7 @@ remain Phase 4. APPROVALS queue EMPTY.
 > - **Scope is methodology/docs only (verified).** `git diff 1b614b3..cycle7/integration`
 >   touched the worker's 3 owned files (`docs/BENCH.md` +61, `harness/evidence/method-cycle7-native.txt`
 >   new, `progress/fragments/w1-method.md`) + the collector's shared-file writes
->   (FANOUT status bit, PROGRESS, STATE). **`src/src/lib.rs` UNCHANGED** (`git diff` empty) —
+>   (FANOUT status bit, PROGRESS, STATE). **`Project/src/lib.rs` UNCHANGED** (`git diff` empty) —
 >   correct for a methodology cycle.
 > - **Parity HELD (G1).** I re-ran `ci/run.sh full` from a fresh CI entry point on the
 >   merged `cycle7/integration` tree: **exit 0, native inf dB + wasm inf dB.** C2 guard
@@ -679,7 +679,7 @@ remain Phase 4. APPROVALS queue EMPTY.
 > reported the null result without dressing it as a win (C6 exemplary). I verified
 > every claim myself, NOT trusting the worker or collector:
 > - **Scope is exactly D24(c).** `git diff master..integration -- '*.rs'` = a
->   single-site edit in `emit_native_object` (`src/src/lib.rs`): `Default`→
+>   single-site edit in `emit_native_object` (`Project/src/lib.rs`): `Default`→
 >   `Aggressive`. The probe path (line 75) and the wasm/ARM path
 >   `emit_object_for_triple` (line 123) stay `Default` — native-only. NO PassManager,
 >   NO IR edit, NO fast-math, NO `opt` shell-out, NO LLVM bump (all A4-gated).
@@ -757,7 +757,7 @@ remain Phase 4. APPROVALS queue EMPTY.
 >   the operator commits.
 > - **The REAL G4 gate (findings I reproduced):** the worker's two engineering
 >   findings are correct and load-bearing:
->   - **F1 — pdlang's emit path runs NO IR mid-end.** I read `src/src/lib.rs`:
+>   - **F1 — pdlang's emit path runs NO IR mid-end.** I read `Project/src/lib.rs`:
 >     `emit_object_for_triple` / `emit_native_object` build the `TargetMachine` at
 >     `OptimizationLevel::Default` and `write_to_file` the **raw module** — there is
 >     NO `PassManager`/`populate*` anywhere. `OptimizationLevel` on a TargetMachine
@@ -848,11 +848,11 @@ remain Phase 4. APPROVALS queue EMPTY.
 >
 > **The fmt/clippy gate finding (collector flagged; judge resolved).** The collector
 > honestly reported `ci/run.sh full` exiting 1 at `cargo fmt --check` on 9
-> pre-existing style diffs in `src/src/{lib.rs,slice0.rs,main.rs}` — NOT caused by
+> pre-existing style diffs in `Project/src/{lib.rs,slice0.rs,main.rs}` — NOT caused by
 > cycle 5 (0 `.rs` diff; identical on master), but SURFACED because A2 was resolved
 > (rustfmt+clippy restored on master, `ad10cf7`) so the fmt step, which cycle 4 ran
 > as `[skip] rustfmt NOT installed`, now actually runs. I reproduced the red myself,
-> then as a **one-time judge shared-file fix (D14 — src/*.rs is neither a worker's
+> then as a **one-time judge shared-file fix (D14 — Project/src/*.rs is neither a worker's
 > nor the collector's scope)** cleaned it in commit `852ee1a`:
 > (1) `cargo fmt` on the 3 files — mechanical line-wrapping, **0 logic change**;
 > (2) after fmt, clippy additionally flagged one `approx_constant` on the osc~
@@ -950,7 +950,7 @@ remain Phase 4. APPROVALS queue EMPTY.
 > **Verdict: ACCEPT.** Phase 1 complete at the D16 bar. **Focus advances to Phase 2
 > — prove the perf thesis on the slice vs hvcc (cycles/sample), fast-math opt-in per
 > kernel with parity held.** The honest prerequisite: there is **no benchmark
-> harness yet** (confirmed — `ci/`, `harness/`, `src/` contain no cycles/perf
+> harness yet** (confirmed — `ci/`, `harness/`, `Project/` contain no cycles/perf
 > measurement), so cycle 5's FIRST job is to BUILD a reproducible cycles/sample
 > benchmark (pdlang vs hvcc, native) and take the first HONEST measurement —
 > measurement before optimization. Kept **K=1 serial** for cycle 5 (see "Current
@@ -1117,9 +1117,9 @@ abstractions + `declare` (test_loadbang, test_declare), comparison / unop / valu
   test_hanging_binop (an empty trace; a patch with no `dac~` and no `print` renders silent stereo or is refused — whichever hvcc's framework implies,
   stated). Targets: test_add, test_subtract, test_multiply, test_divide (+ test_div iff `div` is the same machinery), test_empty_patch,
   test_hanging_binop. (d) B34: refuse `inf`/`nan` creation-arg TEXT (new diagnostic, `expect=error` rows; numeric overflow stays accepted).
-  (e) gate the judge's cycle-39 probes: k4 + m1 into `harness/corpus.txt`, j1 + j2 into `ctlvec-pdlang`. w1 owns `src/`, the 3 corpora, the control
+  (e) gate the judge's cycle-39 probes: k4 + m1 into `harness/corpus.txt`, j1 + j2 into `ctlvec-pdlang`. w1 owns `Project/`, the 3 corpora, the control
   runner + its self-tests, `ci/run.sh` + `ci/README.md`, `docs/STATE-ABI.md`, `docs/DESIGN-control-runtime.md`.
-- **w2-shimlog2 (G5 + G1 enablers, NO `src/`).** (a) B36: `pdlang_host_print` defined in the four signal shims (render + ctx, native + wasm) so a
+- **w2-shimlog2 (G5 + G1 enablers, NO `Project/`).** (a) B36: `pdlang_host_print` defined in the four signal shims (render + ctx, native + wasm) so a
   print + signal patch links and its AUDIO is swept; every committed ref (incl. the not-gated linked `.o`/`.wasm`) and every row byte-identical;
   print + signal probes swept in w2's evidence corpus at 4 geometries. (b) B33: read and quote hvcc's `__log2~f` (every SIMD flavour + the scalar
   path the oracle builds use), state exactly what the lowering must emit for `ftom~` / `powtodb~` / `rmstodb~`, in a NEW `docs/DESIGN-log2.md`
@@ -1146,7 +1146,7 @@ value objects (`f`, `i`, `sel`, `route`, `pack`), `s`/`r` control buses, tables,
   the oracle scores inf even when it contains ±inf/NaN; non-identical non-finite samples FAIL (never silently pass); finite-sample SNR unchanged.
   (b) B31: decide the fma-count rule for dead send chains (`throw~`/`s~` with no reader) from hvcc's generated C; implement it only if unambiguous.
   (c) B29: characterise out-of-f32-range / non-finite creation args (`1e39`, `-1e39`, `3.4028236e38`, `1e-46`, `inf`/`nan` text) per object
-  against hvcc (findings + a table; no `src/` change). Every existing row's verdict and table line unchanged (old-vs-new identity on the 190-row corpus).
+  against hvcc (findings + a table; no `Project/` change). Every existing row's verdict and table line unchanged (old-vs-new identity on the 190-row corpus).
 
 **Do NOT this cycle:** a runtime message queue / host message input, `metro` / periodic schedules, value objects (`f`, `+`, `sel`, `route`) beyond
 what the 4 target tests fold, control fan-out from one outlet to several inlets (DESIGN §5 unknown), tables, `env~`, `adc~`, > 2 output channels
@@ -1162,13 +1162,13 @@ what the 4 target tests fold, control fan-out from one outlet to several inlets 
   (b) `samphold~` (`__samphold~f` + `__del1~f` + `__lt~f`); (c) as many of the `mtof~`-family unop abstractions (`mtof~`, `ftom~`, `dbtopow~`,
   `dbtorms~`, `powtodb~`, `rmstodb~`) as it can PROVE, over already-lowered primitives. Creation args via `arg_f32` (B27). Render + ctx, three
   targets; every existing patch byte-identical (`--compare-bin`); new probes + refusals land in the gated corpora in the SAME branch (w1 owns them).
-- **w2-ctlvec (G1 control half, model + oracle, no `src/`).** `harness/control_vectors.py`: build + run hvcc on each `tests/pd/control/*.pd` exactly as
+- **w2-ctlvec (G1 control half, model + oracle, no `Project/`).** `harness/control_vectors.py`: build + run hvcc on each `tests/pd/control/*.pd` exactly as
   `tests/framework/base_control.py` does (template main, `num_iterations`), compare its print trace with the `.golden.txt` (hvcc self-check), and
   record per test the objects it uses. `docs/DESIGN-control-runtime.md`: the inventory (which tests are loadbang-only static graphs, which need
   runtime time — `metro`/`del` re-triggers —, which need value/list/symbol objects), a dependency-ordered target list, and a design for pdlang's
   `print` output (host callback / ABI proposal, same `[@ t] name: value` text) and runtime message dispatch, with the smallest first lowering step.
 
-**Do NOT this cycle:** `src/` control changes (w2 designs only), lifting any existing refusal, tables, `env~`, `adc~`, > 2 output channels (B28),
+**Do NOT this cycle:** `Project/` control changes (w2 designs only), lifting any existing refusal, tables, `env~`, `adc~`, > 2 output channels (B28),
 IR opt / fast-math (B22), public CLI changes (D57).
 
 ---
@@ -1255,12 +1255,12 @@ fast-math, public CLI changes (D57).
 - **w2-sweep2 (G5, R14).** `harness/sweep.py --geom SR:BS:BLOCKS` (native AND wasm — the wasm shims get `#ifndef` geometry defaults, bytes
   unchanged), `--ctx-partition`, the cycle-32 delay probes + judge j15–j19 in the corpus, `ci/run.sh sweep <args>` keeps its default `--jobs`, and
   **the sweep in `--quick` form GATES `ci/run.sh full`** if its wall time is ≤ ~180 s (else report and leave it out).
-- **w3-ctlmodel (R26, design, no `src/`).** Like cycle 31's delay model: read hvcc's control objects and generated C for `test-line.pd` and
+- **w3-ctlmodel (R26, design, no `Project/`).** Like cycle 31's delay model: read hvcc's control objects and generated C for `test-line.pd` and
   `test-phasor-signal.pd`, build `harness/control_model.py` that reproduces seed-free hvcc renders with 0 differing samples (native + emcc) at ≥ 3
   geometries, and write `docs/DESIGN-control.md`: message ordering (`t` right-to-left), `del` timing → sample offset (block quantisation?),
   `line~` ramp arithmetic in float32, and whether a loadbang-only control graph can be compiled to a STATIC event schedule (no runtime queue).
 
-**Do NOT this cycle:** a runtime message scheduler in `src/`, `line~` lowering (cycle 34 at the earliest, from w3's note), runtime filter-coefficient
+**Do NOT this cycle:** a runtime message scheduler in `Project/`, `line~` lowering (cycle 34 at the earliest, from w3's note), runtime filter-coefficient
 messages (B13), tables beyond the optional zero `table`, IR opt / fast-math, public CLI changes (D57), BACKLOG B3 (cycle 34)/B7/B8/B9/B10/B11/B15–B17.
 
 ---
@@ -1292,7 +1292,7 @@ IR opt / fast-math, public CLI changes (D57), BACKLOG B3/B7/B8/B9/B10/B11.
   sign flips — the cycle-22 `Signal::Biquad`), `cpole~` / `czero~` / `czero_rev~` (hvcc complex one-pole/zero composites; read their `.pd`
   bodies and the generated C, do NOT guess the real/imag inlet order). Render + ctx, native + wasm (emcc oracle) + ARM link. Messages into the
   control inlets (e.g. a `biquad~` coefficient list) are hard errors, like every other object.
-- **w2-delay-model (G1 design; no `src/` change).** hvcc's `delwrite~`/`delread~` are NOT pure signal objects: the generated C for the verbatim
+- **w2-delay-model (G1 design; no `Project/` change).** hvcc's `delwrite~`/`delread~` are NOT pure signal objects: the generated C for the verbatim
   `test-delwrite.pd` uses a table (`hTable`, size from `sr · ms / 1000`), `__tabwrite~f` / `__tabread~f` heads, a `cTabhead`, and four
   `cDelay` control timers that re-trigger the read head and `mirror` the table. pdlang has no runtime control scheduler. w2 builds a
   sample-exact model (Python, new files only) of what hvcc's render does on `test-delwrite.pd`, proves it against the seed-pinned native hvcc
@@ -1313,7 +1313,7 @@ IR opt / fast-math, CLI changes (D57), BACKLOG B3/B7/B8/B9/B10/B11/B12.
   in-container emcc renders == the `owlprogram:develop` emcc renders (0 differing samples) on the cycle-29 oracle set before trusting it.
 - **CI wasm leg on the emcc oracle (G1 wasm, C1 per-target).** `ci/run.sh full` scores the test-osc wasm candidate against hvcc-on-emcc and still
   prints the native-hvcc number as the secondary (transition) line.
-- **B5 — remove `src/src/wasmfma.rs` iff wasi-sdk-34 `fmaf` is correctly rounded.** Measure first (operator's triple set
+- **B5 — remove `Project/src/wasmfma.rs` iff wasi-sdk-34 `fmaf` is correctly rounded.** Measure first (operator's triple set
   `harness/evidence/operator-emcc-fmaf/` + the two rust-lang/libm#263 triples) vs glibc; 0 mismatches → delete the helper, wasm fma goes back to
   `llvm.fma.f32` → libc `fmaf`, wasm refs re-baselined; any mismatch → keep it, characterise, backlog (operator core-library rule).
 - **Re-prove EVERY wasm row once (C6, D54/D55).** 47 anchors × {mul-wasm, ctx-wasm} + the cycle-29 probes (k2_exp / k4_cos / judge j1–j5) vs the
@@ -1332,7 +1332,7 @@ before the Phase-4 DevX baseline).
   a recent wasi-sdk, wasmtime and ARM GNU toolchain, and gcc + Python ≥ 3.10 for the hvcc oracle. `ci/run.sh` runs inside it. pdlang is ported
   to the new inkwell API directly (opaque pointers etc.), no LLVM-11 compatibility layer. Every native parity row is RE-PROVEN (C6), not carried:
   all 47 anchors render + ctx vs hvcc inf dB in the container; refs re-baselined with the reason recorded; ARM 47 × 2 hard-float link. The wasm
-  gate leg must stay green (test-osc), but the full wasm re-proof waits for cycle 30. `src/src/wasmfma.rs` stays this cycle (B5 = cycle 30).
+  gate leg must stay green (test-osc), but the full wasm re-proof waits for cycle 30. `Project/src/wasmfma.rs` stays this cycle (B5 = cycle 30).
 - **w2-emcc-oracle (G1 wasm leg / C1 per-target; D54).** New file `harness/emcc_oracle.py`: hvcc's generated C + the existing render driver built
   with emcc 6.0.13 from `owlprogram:develop` (pin the image digest), `-O2 -sSTANDALONE_WASM`, run under wasmtime, N builds, `snr_cluster` vs a
   pdlang wasm candidate with the same `--candidate` contract and geometry. Measured on test-osc, the 7 verbatim patches, an exp~ patch (B1) and a
@@ -1922,7 +1922,7 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
 - **R26** *(OPEN — cycle 40 (D79): control fan-out order + control binops `+ - * /` (`w1-ctlbinop`). Cycle 39 (D78): `print` LOWERED as a host import; 4 verbatim `tests/pd/control` vectors line-exact native + wasm, gated (`ctlvec-pdlang`); judge j1/j2 MATCH. Cycle 39 (D77): FIRST runtime-control output — `w1-print` lowers `print` as a host import from the static schedule and gates the 4 simplest `tests/pd/control` vectors (native + wasm, line-exact vs golden + hvcc NONE). Cycle 38 (D76): oracle built — hvcc MATCH 98 of 108 calls; class S (loadbang-only, all prints at t 0) = 50 (75 with GUI as message objects); DESIGN-control-runtime: S needs no queue. Cycle 38 (D75): runtime control is next — `w2-ctlvec` builds the `tests/pd/control` vector oracle and designs `print` + runtime messages (model only). Cycle 36 (D72): `sig~` / `osc~` message targets added to the static schedule; the verbatim control tests are GATED rows (mono layout). Static subset LOWERED cycle 35 (D70): loadbang/msg/t/del → `line~` + `phasor~` inlets, verbatim test-line / test-phasor-signal / test-phasor-control bit-exact (judge, 2 new geometries) + judge q1–q4 × 4 geometries; remains open for runtime messages, `metro`, value objects, host input (B19) and for gating the verbatim rows (cycle 36). Previously: DE-RISKED cycle 33 — `harness/control_model.py` reproduces verbatim test-line / test-phasor-signal / test-phasor-control (worker 4 geometries; judge 3 geometries incl. 96000/64 + 2 fresh probes, 0 differing vs native AND emcc); loadbang-only {msg, t, del, line~, phasor~} graphs are a static sr-dependent event list (DESIGN-control §3). Lowering cycle 35 (D67).)* *(cycle 32 — G1 breadth)* **The remaining hvcc verbatim signal tests need a control/message layer.** Of the 16 `tests/pd/signal`
   files, 8 pass; the others use `loadbang`/`msg`/`t`/`del` driving `line~` (test-line, test-phasor-signal, test-phasor-control), `env~`→`print`
   (control OUT), `table`/`tabwrite~` (tables), or `vd~` on a bare `table` (test-vd). pdlang has no message path at all. Mitigation: cycle 33
-  `w3-ctlmodel` models hvcc's control layer sample-exactly on two verbatim patches before any `src/` work (the cycle-31 delay-model recipe), and
+  `w3-ctlmodel` models hvcc's control layer sample-exactly on two verbatim patches before any `Project/` work (the cycle-31 delay-model recipe), and
   decides whether loadbang-driven graphs compile to a static event schedule.
 
 - **R27** *(CLOSED cycle 34 — `dac~` lowered as hvcc's `O = 0.0f; O = s + O`; judge j22 600 → 0 in the gated corpus, fresh k3/k5 × 4 geometries 0 differing (base 1473–27861); cost +14.5 % on test-osc → B22.)* *(OPEN, cycle 33 — G1 bit-exactness, pre-existing since Slice 0)* **Signed zero at `dac~`.** hvcc zeroes each output buffer and
@@ -2259,7 +2259,7 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   output is already pinned before parsing anything whose output is unknown.
 - D30 (cycle 8, judge): **Phase 3 is OPEN — the native Pd patch parser exists and
   drives codegen; cycle 9 hardens its node-index correctness before any object
-  breadth.** Cycle 8 landed `src/src/pdparse.rs` (a focused record parser for
+  breadth.** Cycle 8 landed `Project/src/pdparse.rs` (a focused record parser for
   `#N canvas`/`#X obj`/`#X connect`) and wired `build_slice0_module` to parse
   `test-osc.pd` and derive the two oscillator frequencies + L/R routing FROM THE
   PARSE (literals gone), proven byte-identical to the hand-built IR with
@@ -2411,7 +2411,7 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   `osc~ 440 → +~ 0.5 → dac~` and two-signal `osc~ 440 + osc~ 110 → dac~`, inf dB native+wasm;
   two-signal add = `%add = fadd float %s2, %s218`, genuinely two signals; perturbed osc~ 111 →
   −0.00 dB sub-threshold; `test-osc.pd` + both `*~` patches byte-identical/green; 26/26 tests;
-  the `master..integration` `src/` diff was `slice0.rs` only — no new builder, no `pdparse.rs`/
+  the `master..integration` `Project/` diff was `slice0.rs` only — no new builder, no `pdparse.rs`/
   `lib.rs`/`main.rs` change). That proved the cycle-11 single pass genuinely general: a new
   signal binop costs one arm + the shared `resolve_binop_right` (`MulRight`→`BinRight`). So
   cycle 13 (K=1) completes the four-operation SignalMath family by adding the last two siblings
@@ -2608,7 +2608,7 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   non-silent except TEST_SIG_NOARG (0 by construction). Discrimination reproduced (re-init per block): test-osc −2.99 dB, test-lop −3.46 dB.
   0 fast-math in every ctx `.ll`. ARM: worker's soft-float finding confirmed AND widened (f64/D32 instructions) → **R17**. A fresh judge mix
   patch exposed **R18** (fan-in, pre-existing, ctx == render). Concurrent harness collisions in the judge's own runs → **R19**.
-  **Cycle 25: K=2**, justified by DISJOINT files (w1: `src/src/slice0.rs` + its evidence; w2: `src/src/lib.rs`, `src/src/main.rs`, ARM refs +
+  **Cycle 25: K=2**, justified by DISJOINT files (w1: `Project/src/slice0.rs` + its evidence; w2: `Project/src/lib.rs`, `Project/src/main.rs`, ARM refs +
   docs) and no intra-cycle dependency. R18 first because a silently wrong render is a G1 correctness defect on every object; R17 because the
   ctx ABI's main consumer (OWL) cannot execute today's objects.
 - D50 (cycle 25, judge): **fan-in (R18) + ARM hard-float ABI (R17) ACCEPTED (merged master `85fd68c`); cycle 26 = R16 fma_replacement, K=1.**
@@ -2638,8 +2638,8 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   `*~ 0.5` product is exact — expected). 0 fast-math flags. ARM render+ctx on 3 patches: `vfma.f32` == IR fma count, 0 `bl fmaf`, 0 `.f64`,
   0 d16+, VFPv4-D16 / SP / AAPCS VFP, hard-float link 6/6. hvcc HeavyGraph.py:693-741 + HvMath.h:737-787 re-read: `__hv_fms_f` NONE =
   `(bIn0*bIn1)-bIn2` (two roundings) — the worker's no-rewrite for fms is correct. Worker's wasm `fmaf` finding REPRODUCED with an
-  independent generator → **R20**. **Cycle 27: K=2**, justified by DISJOINT files (w1: `src/src/slice0.rs`, `src/src/pdparse.rs`, its
-  evidence; w2: `src/src/lib.rs`, new `src/src/wasmfma.rs`, the wasm refs `harness/evidence/pdlang_render_wasm.{ll,o,objdump.txt,wasm}`,
+  independent generator → **R20**. **Cycle 27: K=2**, justified by DISJOINT files (w1: `Project/src/slice0.rs`, `Project/src/pdparse.rs`, its
+  evidence; w2: `Project/src/lib.rs`, new `Project/src/wasmfma.rs`, the wasm refs `harness/evidence/pdlang_render_wasm.{ll,o,objdump.txt,wasm}`,
   its evidence) and no intra-cycle dependency (w1's new objects reach w2's pass only at merge; the judge verifies the merged tree).
 - D52 (cycle 27, judge): **unops + `cos~` ‖ R20 wasm CR fma ACCEPTED (merged master `4b94230`); R20 CLOSED; R21/R22/R23 NEW; cycle 28 = K=1.**
   PART 0: `session` == master `6767efd` (no-op). Judge re-ran `ci/run.sh full` (env -i, own scratch `j27/ci`) on integration `8561953`: EXIT 0,
@@ -2663,7 +2663,7 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   become hvcc-on-wasi? Until answered, the native-hvcc oracle stands and R21 is recorded as > 90 dB, not bit-identical.
   **Process.** The cycle-27 dispatch wake's `spawn_run` was refused by governance ("capability disabled"), so K=2 ran serially across ticks (w1 in
   the dispatch session, w2 on a later tick) — ACCEPTED (cycle-25 precedent; ownership respected, each worker only its own files). **Cycle 28 K=1**
-  (R23 alloca hoist + `sqrt~` + stale native `.o` ref, all `src/src/slice0.rs` / evidence): no disjoint second task worth parallelism (R21 waits
+  (R23 alloca hoist + `sqrt~` + stale native `.o` ref, all `Project/src/slice0.rs` / evidence): no disjoint second task worth parallelism (R21 waits
   on the operator, R22 is Phase 4, R14 is operator-pending).
 - D53 (cycle 27, judge, same wake as D52): **operator's `docs/BACKLOG.md` rule adopted; cycle 28 re-planned to `sqrt~` + `rpole~`/`rzero~`/
   `rzero_rev~` (K=1).** The operator committed `docs/BACKLOG.md` + a `loop_dispatch.py` prompt change on `session` at 07:34Z — AFTER this wake's
@@ -2671,7 +2671,7 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   (`git merge --ff-only session`) so the operator change lands BEFORE the cycle is authored (D32's intent; a second, ff-only integration, not
   a commit on `session`). Per the new rule, R21 (wasi expf), R22 (wasm fma perf), R23 (render-loop alloca) and the stale native `.o` ref are
   real but not urgent/on-focus → BACKLOG B1–B4; the first draft of cycle 28 (R23 + `sqrt~` + refs, written earlier in this wake as D52's
-  plan) is superseded: cycle 28 = Phase-3 breadth only (`sqrt~` + the three raw real filters), all in `src/src/slice0.rs` → K=1.
+  plan) is superseded: cycle 28 = Phase-3 breadth only (`sqrt~` + the three raw real filters), all in `Project/src/slice0.rs` → K=1.
 - D54 (operator, 2026-10-28 — answers the D52 oracle question): **the wasm oracle becomes hvcc-on-wasm, built with emscripten.**
   The baseline wasm audio is produced by compiling hvcc's generated C with **emscripten/emcc** (not wasi-sdk, not native gcc/glibc) and running
   it. pdlang-wasm parity (G1 wasm leg, C1 per-target) is then measured against THAT render. Native and ARM oracles are unchanged.
@@ -2741,10 +2741,10 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   0.1997 (unchanged). A COLD `--no-cache` rebuild of the committed Dockerfile succeeded and passed `ci/run.sh full` with identical refs (B8:
   reproducible today, still live-archive dependent). **The wasm oracle is now hvcc-on-emcc in CI; the wasm column of the matrix means that.** R21, R22, R24 CLOSED; BACKLOG
   B1/B2/B5/B6 → Done; new B11 (emsdk/emscripten digests are first-download), B12 (committed sweep tooling). The deletion of
-  `src/src/wasmfma.rs` and its 4 tests (133 → 129) is ACCEPTED: they tested code that no longer exists.
+  `Project/src/wasmfma.rs` and its 4 tests (133 → 129) is ACCEPTED: they tested code that no longer exists.
 - D61 (cycle 30, judge): **cycle 31 = breadth, K=2: `w1-cfilt` ‖ `w2-delay-model`.** w1 adds `biquad~`, `cpole~`, `czero~`, `czero_rev~`
-  (signal-only composites; owns `src/`, the anchor/probe evidence). w2 owns ONLY new files (`docs/DESIGN-delay.md`, `harness/delay_model.py`,
-  its evidence) and touches no `src/` file, so the two are disjoint. Delay lines were not given straight to an engineer because hvcc implements
+  (signal-only composites; owns `Project/`, the anchor/probe evidence). w2 owns ONLY new files (`docs/DESIGN-delay.md`, `harness/delay_model.py`,
+  its evidence) and touches no `Project/` file, so the two are disjoint. Delay lines were not given straight to an engineer because hvcc implements
   them with control timers + a table (R25): a model-first cycle avoids a worker inventing a scheduler under time pressure. The ctx ABI rule for
   any future sr-dependent state: additive only (`pdlang_ctx_size()` keeps its meaning); the concrete shape is decided from w2's note.
 
@@ -2761,9 +2761,9 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   behaviour is the worker's to define, document in STATE-ABI and unit-test. Option B stays available later. Process note: the collector found an
   untracked copy of w2's fragment in the central worktree (a worker wrote outside its worktree once); harmless, recorded, the cycle-32 TASKS
   repeat the rule.
-- D63 (cycle 31, judge): **cycle 32 = K=2: `w1-delay` ‖ `w2-sweep`.** w1 owns `src/`, `docs/STATE-ABI.md` and its evidence; w2 owns only
+- D63 (cycle 31, judge): **cycle 32 = K=2: `w1-delay` ‖ `w2-sweep`.** w1 owns `Project/`, `docs/STATE-ABI.md` and its evidence; w2 owns only
   `harness/sweep.py`, `harness/corpus.txt`, its evidence, `ci/run.sh` and `ci/README.md` — disjoint (w1 may not touch `ci/`, w2 may not touch
-  `src/` or any existing `harness/*.py`). B12 is scheduled now because every judge since cycle 29 has re-written the same sweep, and R14 (CI
+  `Project/` or any existing `harness/*.py`). B12 is scheduled now because every judge since cycle 29 has re-written the same sweep, and R14 (CI
   gates one patch) has been open since cycle 21; a committed sweep is the prerequisite for gating more patches. The new tier is NOT put into
   `ci/run.sh full` this cycle — the cycle-32 judge decides from its runtime and stability.
 - D64 (cycle 32, judge): **cycle 32 ACCEPTED (merged master `37be688`).** `delwrite~`/`delread~` (fixed delay) lowered: static ring buffer,
@@ -2775,7 +2775,7 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   (`judge-probes-cycle32/geo32.py`) → geometry option in cycle 33. Judge re-proof with OWN probes: 5 fresh delay patches + verbatim × 4
   geometries 24/24 inf / 0 differing (wasm vs emcc), ±1-sample mutants 18.66 / 15.25 dB, 7 hard errors. R25 CLOSED; NEW R26; BACKLOG
   B15–B17 parked, B14 scheduled, B12 done.
-- D65 (cycle 32, judge): **cycle 33 = K=3: `w1-vd` ‖ `w2-sweep2` ‖ `w3-ctlmodel`.** w1 owns `src/`, `docs/STATE-ABI.md` and its evidence;
+- D65 (cycle 32, judge): **cycle 33 = K=3: `w1-vd` ‖ `w2-sweep2` ‖ `w3-ctlmodel`.** w1 owns `Project/`, `docs/STATE-ABI.md` and its evidence;
   w2 owns `harness/sweep.py`, `harness/corpus.txt`, the two wasm shims (geometry `#ifndef` only), `ci/run.sh`, `ci/README.md` and its evidence;
   w3 owns only new files (`docs/DESIGN-control.md`, `harness/control_model.py`, its evidence). Disjoint; none needs another's output within the
   cycle (w2's corpus gets cycle-32 probes, not w1's new ones). The sweep goes INTO `full` (quick form) because every judge and collector now runs
@@ -2790,7 +2790,7 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
 - D67 (cycle 33, judge): **cycle 34 = K=2: `w1-outfix` ‖ `w2-corpus`; the `line~` lowering moves to cycle 35.** R27's fix and B3 both change every
   render ref; landing them together BEFORE the control lowering keeps one re-baseline and lets cycle 35 demand "every pre-existing anchor
   byte-identical" + "0 differing" (DESIGN-control §7's DoD) on clean refs — `line~` outputs exact zeros and ramps through zero, so R27 would bite it.
-  w1 owns `src/` + the committed render refs + its evidence; w2 owns `harness/corpus.txt`, `harness/sweep.py`, a new negative-corpus file, `ci/run.sh`,
+  w1 owns `Project/` + the committed render refs + its evidence; w2 owns `harness/corpus.txt`, `harness/sweep.py`, a new negative-corpus file, `ci/run.sh`,
   `ci/README.md` and its evidence — disjoint; w2's rows pass the SNR bar before and after w1's fix.
 - D68 (cycle 34, judge): **cycle 34 ACCEPTED (merged to master; no reconcile — master had not moved).** `dac~` accumulation (R27) and the
   render-loop alloca hoist (B3/R23) landed with ONE re-baseline of the committed render refs; the ref `.ll` diff (read by the judge) holds only the
@@ -2800,7 +2800,7 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   `sweep-neg` and `model` tiers accepted; `model` stays out of `full` (~68 s > ~30 s budget). Bench +14.5 % recorded (D19) → BACKLOG B22. R23 and
   R27 CLOSED. Process note: w1 left an untracked byte-identical copy of its fragment in the central worktree (2nd time in 3 cycles, after w2 in
   cycle 32); the collector moved it aside. Cycle-35 TASKS repeat the rule with the exact path to write.
-- D69 (cycle 34, judge): **cycle 35 = K=2: `w1-line` ‖ `w2-sweepfix`.** w1 owns `src/`, `docs/STATE-ABI.md`, `docs/DESIGN-control.md` and its
+- D69 (cycle 34, judge): **cycle 35 = K=2: `w1-line` ‖ `w2-sweepfix`.** w1 owns `Project/`, `docs/STATE-ABI.md`, `docs/DESIGN-control.md` and its
   evidence; w2 owns `harness/sweep.py`, `harness/corpus.txt`, `harness/corpus-negative.txt`, `ci/run.sh`, `ci/README.md` and its evidence —
   disjoint, and w2's new corpus rows are pre-existing objects only (no control patch enters the corpus before w1 is accepted; cycle 36 adds them).
   The control lowering is the next charter step (R26 de-risked, refs now clean); the sweep fixes are independent G5 debt (B21 is a false FAIL on a
@@ -2813,7 +2813,7 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   22050/100 and 88200/128 bit-exact vs both oracles and the model; `--compare-bin` 1332/1332 vs `8d101ff`; fresh hard error (`f` into `line~`).
   Not re-run: w1's two compiler mutants. Coupling lesson → BACKLOG B26 (no rewording of existing diagnostics without saying so). B21 DONE; NEW B24
   (dac~ args ignored, scheduled), B25 (phasor~ freq message refused where hvcc ignores).
-- D71 (cycle 35, judge): **cycle 36 = K=2: `w1-dacargs` ‖ `w2-ctlcorpus`.** w1 owns `src/`, `docs/STATE-ABI.md`, `docs/DESIGN-control.md` and its
+- D71 (cycle 35, judge): **cycle 36 = K=2: `w1-dacargs` ‖ `w2-ctlcorpus`.** w1 owns `Project/`, `docs/STATE-ABI.md`, `docs/DESIGN-control.md` and its
   evidence; w2 owns `harness/sweep.py`, `harness/test_sweep.py`, the three corpus files, `ci/run.sh`, `ci/README.md` and its evidence — disjoint. w2's new
   rows run on the cycle-35 compiler; w1 must keep them byte-identical (its `--compare-bin` covers the cycle-35 control evidence corpora too) and must
   not reword an existing diagnostic (B26), so w2's REGEXes stay valid after the merge. B24 is a silent G1 defect (wrong channel, no error), so it goes
@@ -2828,10 +2828,10 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
 - D73 (cycle 36, judge): **cycle 37 = K=2: `w1-argexact` ‖ `w2-gate36`.** B27 is a silent G1 bit-exactness gap in pdlang's own code on any patch
   with a fractional arg (the common case in real patches), and it passes the > 90 dB bar, so only an object-by-object reading of hvcc's C finds the
   rest — it goes before more breadth. w2 gates what cycle 36 proved by hand and adds a non-gating inexact report (C1 keeps the SNR bar; the report
-  only makes a bit-exactness slip visible to the judge). Disjoint: w1 owns `src/`, a new `docs/DESIGN-args.md` and its evidence; w2 owns
+  only makes a bit-exactness slip visible to the judge). Disjoint: w1 owns `Project/`, a new `docs/DESIGN-args.md` and its evidence; w2 owns
   `harness/sweep.py`, `harness/test_sweep.py`, the 3 corpus files, `ci/run.sh`, `ci/README.md` and its evidence. Neither lifts an existing refusal
   (each has a gated row) and w1 rewords no diagnostic (B26), so w2's REGEXes stay valid after the merge. `metro` / value objects wait for a cycle
-  in which ONE worker owns both `src/` and `corpus-errors.txt` (lifting a refusal must update its row in the same branch).
+  in which ONE worker owns both `Project/` and `corpus-errors.txt` (lifting a refusal must update its row in the same branch).
 - D74 (cycle 37, judge): **cycle 37 ACCEPTED (merged master `dbd2bd0`; master had moved by operator `84ab318` (`loop_dispatch.py` only), so the
   judge reconciled first: detached merge `7307458`, `full` EXIT 0 on it, then `git merge --no-ff cycle37/integration` — same tree; no judge fix).**
   B27 DONE: creation args / message floats as hvcc's C float literal at every site (`docs/DESIGN-args.md`); the cycle-36 probes + f1 + judge r1–r6
@@ -2839,10 +2839,10 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   4 geometries 16/16 inf / 0 differing; base build 4 bar FAILs + 11 inexact; `--compare-bin` 9 moved corpus patches, all non-f32-exact osc~ freq,
   all exact after. Not re-run: w1's 60-row probe sweep, w2's default-N sweep. NEW B29 (out-of-range / non-finite args unprobed).
 - D75 (cycle 37, judge): **cycle 38 = K=2: `w1-sigbr` ‖ `w2-ctlvec`.** The signal surface still lacks objects that need no control layer
-  (`throw~`/`catch~`, `samphold~`, the `mtof~` unop family) — cheap, proven-recipe breadth (G1) for one `src/` owner, who also owns the three corpus
+  (`throw~`/`catch~`, `samphold~`, the `mtof~` unop family) — cheap, proven-recipe breadth (G1) for one `Project/` owner, who also owns the three corpus
   files so its new rows and refusals are gated in its own branch (D73's rule). The charter's G1 also names hvcc's CONTROL vectors (111
   `tests/pd/control` patches with golden print traces) and pdlang has no `print` and no runtime messages; following the cycle-31/33 recipe (model
-  before lowering), w2 builds the oracle runner + inventory + design first, touching no `src/`. Disjoint: w1 owns `src/`, `docs/STATE-ABI.md`,
+  before lowering), w2 builds the oracle runner + inventory + design first, touching no `Project/`. Disjoint: w1 owns `Project/`, `docs/STATE-ABI.md`,
   `harness/corpus*.txt` and its evidence; w2 owns new `harness/control_vectors.py` + `harness/test_control_vectors.py`, new
   `docs/DESIGN-control-runtime.md`, `ci/run.sh` + `ci/README.md` (a non-gating `ctlvec` tier) and its evidence.
 - D76 (cycle 38, judge): **cycle 38 ACCEPTED (merged master `b05a1fb`; master had not moved since `0890c8e`, so no reconcile; no judge fix).**
@@ -2853,7 +2853,7 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   B30, not gated yet); `--compare-bin` vs base identical on 7 corpora; ctlvec table reproduced. NEW B30, B31 (w1), B32 (w2), B33.
 - D77 (cycle 38, judge): **cycle 39 = K=2: `w1-print` ‖ `w2-sweepfix`.** The charter's G1 names hvcc's control vectors and pdlang passes none;
   w2's design shows the 4 simplest are loadbang-only and need only `print` + compile-time atoms on the cycle-35 static schedule — the smallest
-  step that turns the control half of G1 from 0 into a number. One `src/` owner who ALSO owns `harness/corpus-errors.txt` (it lifts
+  step that turns the control half of G1 from 0 into a number. One `Project/` owner who ALSO owns `harness/corpus-errors.txt` (it lifts
   `herr35_h03_print`, B26/D73) and the control runner + `ci/` (its new gated step). In parallel, `harness/sweep.py` gets two exactness fixes the cycle
   exposed (B30 non-finite identical renders, B31 dead-chain fma rule) plus the B29 characterisation that B30 unblocks — disjoint files (w2 owns only
   `harness/sweep.py`, `harness/test_sweep.py`, its evidence + fragment), and w1 needs no sweep change (its print patches are judged by the control
@@ -2867,11 +2867,11 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   (a dead chain cannot change a sample; the render columns still check every sample). w2's branch history carries 3 hvcc core dumps (~1.6 MB,
   removed in the tree); no history rewrite (C5). NEW B34 (inf/nan text), B35 (`--help` as output path), B36 (signal shims lack the print hook).
 - D79 (cycle 39, judge): **cycle 40 = K=2: `w1-ctlbinop` ‖ `w2-shimlog2`.** With `print` landed, the next cheapest control vectors (DESIGN §4
-  targets 5 + 9) need control fan-out order and the four arithmetic binops on the static schedule — one `src/` owner who also owns the corpora
+  targets 5 + 9) need control fan-out order and the four arithmetic binops on the static schedule — one `Project/` owner who also owns the corpora
   (lifting the fan-out refusal must update its rows in the same branch, D73/B26) and the control runner + `ci/` (its new vectors join
-  `ctlvec-pdlang`); it also takes B34 (a refusal in `src/` + its `expect=error` rows) and gates the judge's k4/m1/j1/j2. In parallel, two
+  `ctlvec-pdlang`); it also takes B34 (a refusal in `Project/` + its `expect=error` rows) and gates the judge's k4/m1/j1/j2. In parallel, two
   harness/doc-only enablers on disjoint files: B36 (the print hook in the signal shims, which w1 does not need this cycle — its print patches are
-  judged by the control runner) and B33's characterisation (no `src/`), so a later signal cycle can lower `ftom~`/`powtodb~`/`rmstodb~` from a
+  judged by the control runner) and B33's characterisation (no `Project/`), so a later signal cycle can lower `ftom~`/`powtodb~`/`rmstodb~` from a
   quoted recipe.
 - D80 (cycle 40, judge): **cycle 40 ACCEPTED (merged master `ad87ad3`; master had not moved since `a1c2574`, so no reconcile; no judge fix).**
   w1: control fan-out in `#X connect` FILE order, depth-first (quoted); `+ - * /` + `div` as `HvControlBinop.c` (stateful vs `_k`, lists, bang /
@@ -2884,7 +2884,22 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
 - D81 (cycle 40, judge): **cycle 41 = K=2: `w1-log2` ‖ `w2-ctlmsg`.** B33's recipe is now quoted and its libm risk measured zero on native/wasm, so
   the 3 refused `mtof~`-family objects are the cheapest signal breadth left (G1) — one owner of `slice0.rs` who also owns the 3 corpus files (it lifts
   the herr38 rows, B26/D73) and gates the print + signal probes B36 unblocked. The control half's next loadbang-only targets (DESIGN-control-runtime
-  §4 rows 8 + 10: `,` / `;` messages, internal `s`/`r`) live in `control.rs` / `pdparse.rs` — a second `src/` owner on DISJOINT files. The corpus-errors
+  §4 rows 8 + 10: `,` / `;` messages, internal `s`/`r`) live in `control.rs` / `pdparse.rs` — a second `Project/` owner on DISJOINT files. The corpus-errors
   coupling is broken by scope, not by sharing: w2 lifts no existing refusal row (the `,` refusal stays for `del`-dispatched / signal-target messages,
   `r` with no internal sender stays host input) and puts its new refusals in its own evidence corpus, which the judge folds into
   `harness/corpus-errors.txt` next cycle. If either worker finds it needs a file the other owns, it STOPS that part and reports.
+- D82 (operator, 2026-10-28): **Operator changes arrive on per-change `user-session-<id>` branches; the single `session` branch is retired.
+  The crate directory `src/` is renamed `Project/` (so the code is `Project/src/*.rs`, not `src/src/*.rs`).** Supersedes D32's branch model.
+  (1) Each user-prompted change is committed on a new branch `user-session-<id>` (`<id>` = a login or other short identifier, e.g.
+  `user-session-user-1029a`), created off master, usually in its own worktree `../pdlang-worktrees/user-session-<id>`. (2) Judge PART 0
+  classifies every `user-session-*` branch BEFORE merging anything: branches already an ancestor of master are removed (`git worktree remove`,
+  then `git branch -d`; never forced); the rest are merged into master. A branch is NEVER merged and removed in the same wake: one merged in
+  this wake is removed by a later wake. A branch with no commits of its own yet (reflog has only its creation) is skipped: the operator is still
+  working on it. (3) The PART-1 step that rebased `session` onto the new master is deleted. The `session` branch and worktree were removed.
+  (4) Rename: every live reference (ci/run.sh, harness/bench.sh, harness/sweep.py, docs, tasks, README, the dispatcher) now says `Project/`.
+  Verbatim history (PROGRESS.md, PROGRESS-ARCHIVE.md, progress/fragments/, harness/evidence/) is left as recorded: there `src/src/X` means
+  today's `Project/src/X`. **Cycle-41 handover:** both cycle-41 worker branches predate the rename and only MODIFY existing `src/src/*` files, so
+  git's rename detection carries their edits to `Project/src/*` when you reconcile master into `cycle41/integration` (D21). FANOUT.json /
+  TASKS.md owns_files for cycle 41 read `src/src/X` = `Project/src/X` for the ownership check. After the reconcile, grep the merged tree for
+  stale `src/src` / `"$ROOT/src"` references the workers added (about 6, e.g. in `docs/DESIGN-log2.md` line 3 and their fragments) and fix
+  them in live files; re-run `ci/run.sh full` on the reconciled tree as D21 already requires.
