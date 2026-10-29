@@ -2317,8 +2317,8 @@ pub fn insert_cyclone_cmp_vars(patch: &Patch) -> Patch {
         return patch.clone();
     }
     let mut p = patch.clone();
-    let mut next = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
-    for (binop, inlet) in todo {
+    let first = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    for (next, (binop, inlet)) in (first..).zip(todo) {
         p.nodes.push(Node {
             index: next,
             kind: NodeKind::Object,
@@ -2341,7 +2341,6 @@ pub fn insert_cyclone_cmp_vars(patch: &Patch) -> Patch {
         if let Some(m) = patch.nesting.get(&binop).cloned() {
             p.nesting.insert(next, m);
         }
-        next += 1;
     }
     p
 }
