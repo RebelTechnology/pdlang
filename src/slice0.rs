@@ -14347,24 +14347,102 @@ mod tests {
         assert_ne!(p[0], b[0], "phase reset applied before sample 0");
     }
 
+    /// Cycle 42 (B38) reference model of a signal-frequency osc~ (hvcc
+    /// `__hv_phasor_f` + the osc~.pd cosine stage, HV_SIMD_NONE), one channel:
+    /// constant input `f` (a `sig~`), initial phase bits `ph0`, sr 48000.
+    fn osc_sig_model(f: f32, ph0: u32, n: usize) -> Vec<u32> {
+        let f2sc = (4294967296.0f64 / 48000.0) as f32;
+        let mut phase = ph0;
+        (0..n)
+            .map(|_| {
+                let p = f32::from_bits((phase >> 9) | 0x3F80_0000) - 1.0;
+                phase = phase.wrapping_add((f * f2sc) as i32 as u32);
+                let x = ((p - 0.5).abs() - 0.25) * (TWO_PI as f32);
+                let x2 = x * x;
+                let x3 = x * x2;
+                let x5 = x3 * x2;
+                let s = x3.mul_add(C3 as f32, x);
+                (x5.mul_add(C5 as f32, s) + 0.0).to_bits()
+            })
+            .collect()
+    }
+
+    /// `sig~ 1000 -> osc~ -> dac~` and `sig~ -440 -> osc~` (render + ctx ABIs,
+    /// partitioned ctx) are bit-exact to the hvcc model; the creation arg is
+    /// unused (sPhasor_init) and a bare `osc~` is accepted.
+    #[test]
+    fn osc_signal_freq_jit_bit_exact() {
+        for (f, arg) in [(1000.0f32, "osc~ 220"), (-440.0, "osc~")] {
+            let sig = format!("sig~ {}", f);
+            let pd = pd36(
+                &[&sig, arg, "dac~"],
+                &[(0, 0, 1, 0), (1, 0, 2, 0), (1, 0, 2, 1)],
+            );
+            let (l, r) = split36(&render36(&pd, 64, 10), 64);
+            let want = osc_sig_model(f, 0, 640);
+            assert_eq!(l, want, "{}", f);
+            assert_eq!(r, want, "{}", f);
+        }
+    }
+
+    /// A loadbang phase message into a signal-frequency osc~ sets the
+    /// `__phasor~f` phase before sample 0 (`sPhasor_onMessage` letIn 1).
+    #[test]
+    fn osc_signal_freq_phase_message() {
+        let pd = pd36(
+            &["loadbang", "msg 0.25", "sig~ 500", "osc~ 440", "dac~"],
+            &[(0, 0, 1, 0), (1, 0, 3, 1), (2, 0, 3, 0), (3, 0, 4, 0)],
+        );
+        let (l, _) = split36(&render36(&pd, 64, 4), 64);
+        assert_eq!(l, osc_sig_model(500.0, 0x4000_0000, 256));
+    }
+
+    /// IR shape: the signal osc~ emits its own `oss_` values, exactly 2
+    /// llvm.fma.f32 (= hvcc's 2 __hv_fma_f), the f2sc init, 0 fast-math.
+    #[test]
+    fn osc_signal_freq_ir_shape() {
+        let ctx = Context::create();
+        let pd = pd36(
+            &["sig~ 1000", "osc~", "dac~"],
+            &[(0, 0, 1, 0), (1, 0, 2, 0)],
+        );
+        let m = build_module_from_text(&ctx, "m", &pd);
+        let ll = m.print_to_string().to_string();
+        assert!(
+            ll.contains("%oss_stepf") && ll.contains("%oss_s2") && ll.contains("phs_f2sc"),
+            "{}",
+            ll
+        );
+        assert_eq!(ll.matches("call float @llvm.fma.f32").count(), 2, "{}", ll);
+        for flag in [" fast ", " reassoc ", " contract ", " afn "] {
+            assert!(!ll.contains(flag), "{}", ll);
+        }
+    }
+
     /// Every new sig~ / osc~ refusal through the lowering entry (rc 15 path).
+    /// Cycle 42 (B38): `sig~ -> osc~` and a signal freq + a loadbang phase now
+    /// LOWER (`osc_signal_freq_*` tests); the two signal-osc~ shapes that stay
+    /// refused replace them (herr42_e01 / herr42_e02).
     #[test]
     fn ctl_sig_osc_hard_errors() {
         let e = lower_err(&pd36(
-            &["sig~ 440", "osc~ 0", "dac~"],
-            &[(0, 0, 1, 0), (1, 0, 2, 0)],
+            &["loadbang", "msg 220", "sig~ 440", "osc~ 0", "dac~"],
+            &[(0, 0, 1, 0), (1, 0, 3, 0), (2, 0, 3, 0), (3, 0, 4, 0)],
         ));
         assert!(
-            e.contains("osc~ (node 1) inlet 0 is connected (from node 0)"),
+            e.contains(
+                "osc~ (node 3) has a signal on its frequency inlet 0 and also a message edge \
+                 into inlet 0 (from node 1)"
+            ),
             "{}",
             e
         );
         let e = lower_err(&pd36(
-            &["loadbang", "msg 0.5", "osc~ 440", "phasor~ 3", "dac~"],
-            &[(0, 0, 1, 0), (1, 0, 2, 1), (3, 0, 2, 0), (2, 0, 4, 0)],
+            &["phasor~ 2", "sig~ 440", "osc~", "dac~"],
+            &[(1, 0, 2, 0), (0, 0, 2, 1), (2, 0, 3, 0)],
         ));
         assert!(
-            e.contains("osc~ (node 2) inlet 0 is connected (from node 3)"),
+            e.contains("osc~ (node 2) inlet 1 is connected (from node 0)"),
             "{}",
             e
         );
