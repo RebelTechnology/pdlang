@@ -11443,7 +11443,7 @@ mod tests {
 
     /// Cycle 50 (B19 step 13, docs/STATE-ABI.md 4s): every control table with at least one element
     /// gets `len` f32 words AFTER every other slot; `pdlang_init` writes hvcc's construction
-    /// contents (`#A` values, zero-padded; a `table` object: zeros) into a garbage ctx, and
+    /// contents (`#A` values as pd2hv finalizes them, B59; a `table` object: zeros) into a garbage ctx, and
     /// `pdlang_ctx_size` covers them. A patch without a table has no such slot (unchanged IR).
     #[test]
     fn ctx_control_table_storage_init() {
@@ -11471,12 +11471,15 @@ mod tests {
             rest[..rest.find('\n').unwrap()].trim().parse().unwrap()
         };
         let (o0, o1) = (off("tab0_buf"), off("tab1_buf"));
-        assert_eq!(o1, o0 + 16, "tab1 follows tab0's 4 words");
+        // B59 (cycle 51): `#X array a 4` with 3 `#A` values is finalized at its restore and
+        // extended by max(4, 3) - 4 = 0 zeros; HLangTable then sets length = 3 values
+        // (gui-cycle51/hvcc_quotes.txt [B1] [B6]), so tab0 is 3 words, not 4.
+        assert_eq!(o1, o0 + 12, "tab1 follows tab0's 3 words");
         assert!(
             !init.contains("%tab2_buf"),
             "a zero-length table has no slot"
         );
-        assert!(ir.contains("@pdlang_tab0_init = private constant [4 x float]"));
+        assert!(ir.contains("@pdlang_tab0_init = private constant [3 x float]"));
         Target::initialize_native(&InitializationConfig::default()).expect("native target");
         let ee = m
             .create_jit_execution_engine(OptimizationLevel::None)
@@ -11491,8 +11494,8 @@ mod tests {
         unsafe { initf.call(buf.as_mut_ptr() as *mut u8, 48000.0) };
         let bytes: &[u8] = unsafe { std::slice::from_raw_parts(buf.as_ptr() as *const u8, sz) };
         let word = |o: usize| f32::from_le_bytes(bytes[o..o + 4].try_into().unwrap());
-        let got: Vec<f32> = (0..6).map(|i| word(o0 + 4 * i)).collect();
-        assert_eq!(got, vec![1.0, 0.0, -1.0, 0.0, 0.0, 0.0]);
+        let got: Vec<f32> = (0..5).map(|i| word(o0 + 4 * i)).collect();
+        assert_eq!(got, vec![1.0, 0.0, -1.0, 0.0, 0.0]);
         // no table: no tab slot at all
         let plain = build_ctx_from_text(
             &ctx,
