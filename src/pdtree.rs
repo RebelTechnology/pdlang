@@ -2393,7 +2393,8 @@ mod tests {
             "{:?}",
             names(&p)
         );
-        for f in ["plain.pd"] {
+        {
+            let f = "plain.pd";
             let path = d.join(f);
             let t = std::fs::read_to_string(&path).unwrap();
             let a = load_patch_file(path.to_str().unwrap(), &t).unwrap();

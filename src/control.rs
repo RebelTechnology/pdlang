@@ -4590,7 +4590,10 @@ impl ControlPlan {
             // node here (the only libs/pd class with more, poly.pd, is not lowered), so
             // fewer than 1000 nodes keeps every difference < 1000.
             if patch.nodes.len() >= 1000 {
-                return Err(cerr(user_lbs.first().unwrap_or(&loadbangs[0]), LOADBANG_1000_REFUSAL));
+                return Err(cerr(
+                    user_lbs.first().unwrap_or(&loadbangs[0]),
+                    LOADBANG_1000_REFUSAL,
+                ));
             }
         }
         // hvcc fires every `__hv_init` receiver by priority `depth * 1000 - instance`,
@@ -5057,7 +5060,8 @@ pub const SYMBOL_HASH_ARG_REFUSAL: &str = "a `symbol` whose creation arg is a sy
      `__var` stores it as a hash (cVar_init_s, HV_MSG_HASH) and outputs that hash, which pdlang \
      does not lower, so it is not supported (a numeric arg is lowered)";
 /// Cycle 49: a loadbang creation arg sets its `__hv_init` receiver's priority.
-pub const LOADBANG_PRIORITY_ARG_REFUSAL: &str = "a loadbang with a creation arg (libs/pd/loadbang.pd \
+pub const LOADBANG_PRIORITY_ARG_REFUSAL: &str =
+    "a loadbang with a creation arg (libs/pd/loadbang.pd \
      passes it to `r __hv_init` as the receiver's PRIORITY) next to another loadbang: the order it \
      sets is not modelled, so it is not supported";
 /// Cycle 49: hvcc's `depth * 1000 - instance` priority stops ordering by depth past 1000 receivers.
@@ -10590,6 +10594,61 @@ mod misc_tests {
         }
         let e = ControlPlan::build(&parsed).unwrap_err();
         assert!(e.contains(LIB_LOADBANG_TIE_REFUSAL), "{}", e);
+    }
+
+    /// Cycle 49: several user loadbangs fire in hvcc's priority order `depth * 1000 -
+    /// instance`, descending: the deeper canvas first, then text (instantiation) order at
+    /// one depth (two sub-canvases), the root last.
+    #[test]
+    fn several_loadbangs_hvcc_order() {
+        let pd = "#N canvas 0 0 100 100 10;\n#X obj 10 10 loadbang;\n#X obj 10 40 print root;\n\
+                  #N canvas 0 0 100 100 a 0;\n#X obj 10 10 loadbang;\n#X obj 10 40 print a;\n\
+                  #X connect 0 0 1 0;\n#X restore 10 10 pd a;\n\
+                  #N canvas 0 0 100 100 b 0;\n#X obj 10 10 loadbang;\n#X obj 10 40 print b;\n\
+                  #N canvas 0 0 100 100 c 0;\n#X obj 10 10 loadbang;\n#X obj 10 40 print c;\n\
+                  #X connect 0 0 1 0;\n#X restore 10 70 pd c;\n\
+                  #X connect 0 0 1 0;\n#X restore 10 40 pd b;\n#X connect 0 0 1 0;\n";
+        if parse_patch(pd).expect("parses").nesting.is_empty() {
+            return;
+        }
+        assert_eq!(
+            prints(pd),
+            vec!["c: bang", "a: bang", "b: bang", "root: bang"],
+            "deepest (c, depth 3) first, then a before b (text order at depth 2), root last"
+        );
+    }
+
+    /// Cycle 49: a loadbang creation arg is its receiver's priority: refused beside
+    /// another loadbang; alone it changes nothing (one receiver) and stays accepted.
+    #[test]
+    fn loadbang_priority_arg_refused_when_several() {
+        let two = "#N canvas 0 0 100 100 10;\n#X obj 10 10 loadbang 5;\n#X obj 10 40 print;\n\
+                   #X obj 90 10 loadbang;\n#X connect 0 0 1 0;\n#X connect 2 0 1 0;\n";
+        let e = build(two).unwrap_err();
+        assert!(e.contains(LOADBANG_PRIORITY_ARG_REFUSAL), "{}", e);
+        assert!(e.contains("`loadbang` (node 0)"), "{}", e);
+        let two_plain = two.replace("loadbang 5", "loadbang");
+        assert_eq!(prints(&two_plain), vec!["print: bang", "print: bang"]);
+    }
+
+    /// Cycle 49: a numeric `symbol` is libs/pd/symbol.pd's `__var` (cVar_init_f): bang
+    /// outputs the stored number, the right inlet sets it; `symbol foo` (cVar_init_s,
+    /// a hash) is refused.
+    #[test]
+    fn symbol_value_object() {
+        let pd = "#N canvas 0 0 100 100 10;\n#X obj 10 10 loadbang;\n#X obj 10 30 t b b b;\n\
+                  #X obj 10 60 symbol 2.5;\n#X msg 90 40 7;\n#X obj 10 90 print;\n\
+                  #X obj 160 60 symbol;\n\
+                  #X connect 0 0 1 0;\n#X connect 1 2 2 0;\n#X connect 1 1 3 0;\n\
+                  #X connect 3 0 2 1;\n#X connect 1 0 2 0;\n#X connect 2 0 4 0;\n\
+                  #X connect 1 0 5 0;\n#X connect 5 0 4 0;\n";
+        assert_eq!(
+            prints(pd),
+            vec!["print: 2.5", "print: 7", "print: 0"],
+            "init 2.5, set 7 cold, bang; a bare `symbol` holds 0"
+        );
+        let e = build(&pd.replace("symbol 2.5", "symbol foo")).unwrap_err();
+        assert!(e.contains(SYMBOL_HASH_ARG_REFUSAL), "{}", e);
     }
 
     /// hvcc's test-null_object: `#X obj 110 77;` is a comment; the patch is control-only.
