@@ -3224,6 +3224,19 @@ fn resolve_edge(
             }
             let k = |j: usize| unop_abs_key(src.index, j);
             let b = Box::new;
+            for i in 0..n_in {
+                if !patch
+                    .edges
+                    .iter()
+                    .any(|e| e.dst_node == src.index && e.dst_inlet == i)
+                {
+                    return Err(format!(
+                        "`{}` (node {}) has no signal into inlet {}: hvcc feeds its zero buffer to \
+                         that libs/cyclone/{}.pd inlet~, which pdlang does not model",
+                        name, src.index, i, base
+                    ));
+                }
+            }
             if let Some((op, safe)) = cyclone_unop(name) {
                 let x = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
                 return Ok(if safe {
@@ -4693,6 +4706,8 @@ fn build_graph_module<'ctx>(
     // Cycle 56: a message into a cyclone bitwise abstraction goes nowhere in hvcc (dropped, with
     // the message chain that only fed it); every other patch is unchanged.
     let cyc = crate::control::drop_cyclone_bitwise_messages(patch);
+    // Cycle 57 (B65 a): a control-only inlet of a cyclone comparison gets pd2hv's `var` (sig~).
+    let cyc = crate::control::insert_cyclone_cmp_vars(&cyc);
     let desugared = crate::control::desugar_gui(&cyc);
     let patch = &desugared;
     let m = build_graph_module_inner(ctx, name, patch, noise_seeds, abi, max_sr)?;

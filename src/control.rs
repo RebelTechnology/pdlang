@@ -2275,6 +2275,75 @@ pub fn drop_cyclone_bitwise_messages(patch: &Patch) -> Patch {
     p
 }
 
+/// Cycle 57 (w1-cyclone2, B65 a): pd2hv's `PdBinopObject.validate_configuration` ([P2],
+/// `harness/evidence/cyclone2-cycle57/hvcc_quotes.txt`) for the cyclone COMPARISON binops
+/// (`>~` `greaterthan~` ... `notequals~`): an inlet fed ONLY by control connections gets an
+/// inserted `var 0` (= `sig~ 0`), every control connection into that inlet re-pointed at its
+/// inlet 0 and the var wired into the binop's inlet — the left inlet always, the right inlet
+/// only when the binop has no creation arg (with an arg it is the `k` of the `_k` form). The new
+/// `sig~` takes the next free node index (pd2hv `add_object` appends it) and its binop's nesting.
+/// An inlet with NO connection is left alone (pdlang still refuses it), as is every vanilla
+/// binop (`*~` ...: not this task's scope). A patch without such an inlet is returned unchanged.
+pub fn insert_cyclone_cmp_vars(patch: &Patch) -> Patch {
+    // A `snapshot~` / `threshold~` / `env~` outlet is a CONTROL outlet (`-->` in pd2hv).
+    let sig_src = |i: usize| {
+        patch
+            .node(i)
+            .map(|n| is_signal_obj(n) && !matches!(n.name.as_str(), "snapshot~" | "threshold~" | "env~"))
+            .unwrap_or(false)
+    };
+    let mut todo: Vec<(usize, usize)> = Vec::new();
+    for n in &patch.nodes {
+        if n.kind != NodeKind::Object || !crate::slice0::is_cyclone_comparison(&n.name) {
+            continue;
+        }
+        for inlet in 0..2 {
+            if inlet == 1 && !n.args.is_empty() {
+                continue;
+            }
+            let ins: Vec<&Edge> = patch
+                .edges
+                .iter()
+                .filter(|e| e.dst_node == n.index && e.dst_inlet == inlet)
+                .collect();
+            if !ins.is_empty() && ins.iter().all(|e| !sig_src(e.src_node)) {
+                todo.push((n.index, inlet));
+            }
+        }
+    }
+    if todo.is_empty() {
+        return patch.clone();
+    }
+    let mut p = patch.clone();
+    let mut next = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    for (binop, inlet) in todo {
+        p.nodes.push(Node {
+            index: next,
+            kind: NodeKind::Object,
+            name: "sig~".to_string(),
+            args: vec![Arg::Num(0.0)],
+            body: Vec::new(),
+        });
+        for e in p.edges.iter_mut() {
+            if e.dst_node == binop && e.dst_inlet == inlet {
+                e.dst_node = next;
+                e.dst_inlet = 0;
+            }
+        }
+        p.edges.push(Edge {
+            src_node: next,
+            src_outlet: 0,
+            dst_node: binop,
+            dst_inlet: inlet,
+        });
+        if let Some(m) = patch.nesting.get(&binop).cloned() {
+            p.nesting.insert(next, m);
+        }
+        next += 1;
+    }
+    p
+}
+
 /// Cycle 51: hvcc's GUI value objects, as pd2hv builds them, BEFORE the control layer sees the
 /// patch. A GUI whose hvcc reading is proven is rewritten; every other GUI is left exactly as it
 /// was, so its pre-cycle-51 refusal fires unchanged (B26).
