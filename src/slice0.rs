@@ -4721,12 +4721,17 @@ fn build_graph_module_inner<'ctx>(
         }
     };
     let scp = srp.ctl.as_ref().and_then(|c| c.sigctl.clone());
-    let sig_snap = sc_input(
-        scp.as_ref().and_then(|s| s.snap),
-        &mut oscs_order,
-        &mut lops_order,
-        &mut noises_order,
-    )?;
+    // Cycle 56: one input per `snapshot~` (SigCtl::snaps order); a single `snapshot~` resolves
+    // exactly as in cycle 53 (same slot interning order).
+    let mut sig_snap: Vec<Option<Signal>> = Vec::new();
+    for sn in scp.as_ref().map(|s| s.snaps.clone()).unwrap_or_default() {
+        sig_snap.push(sc_input(
+            Some(sn),
+            &mut oscs_order,
+            &mut lops_order,
+            &mut noises_order,
+        )?);
+    }
     let sig_thr = sc_input(
         scp.as_ref().and_then(|s| s.thr.as_ref().map(|t| t.node)),
         &mut oscs_order,
@@ -4740,7 +4745,10 @@ fn build_graph_module_inner<'ctx>(
     let fma_plan = FmaPlan::build(patch, &srp);
     let sig_l = sig_l.map(|s| fma_plan.apply(s)).transpose()?;
     let sig_r = sig_r.map(|s| fma_plan.apply(s)).transpose()?;
-    let sig_snap = sig_snap.map(|s| fma_plan.apply(s)).transpose()?;
+    let sig_snap = sig_snap
+        .into_iter()
+        .map(|s| s.map(|s| fma_plan.apply(s)).transpose())
+        .collect::<Result<Vec<Option<Signal>>, String>>()?;
     let sig_thr = sig_thr.map(|s| fma_plan.apply(s)).transpose()?;
     let var_inputs = var_inputs
         .into_iter()
@@ -5920,8 +5928,8 @@ struct SigCtlRt<'ctx> {
     acts: Vec<crate::control::TAct>,
     /// The value cell of every message-driven `sig~` (CtlRt::sigs).
     sig_cells: Vec<(usize, PointerValue<'ctx>)>,
-    /// `snapshot~`: (armed i32, value f32).
-    snap: Option<(PointerValue<'ctx>, PointerValue<'ctx>)>,
+    /// `snapshot~`: (armed i32, value f32). Cycle 56: one pair per `snapshot~` (SigCtl::snaps).
+    snap: Vec<(PointerValue<'ctx>, PointerValue<'ctx>)>,
     thr: Option<ThrRt<'ctx>>,
 }
 
@@ -6449,13 +6457,17 @@ fn build_timed_init<'ctx>(
     // Cycle 53: the signal -> control cells, after every earlier timed cell, only when the plan has
     // a signal -> control object.
     let sc = sigctl.map(|scp| {
-        let snap = scp.snap.map(|_| {
-            let arm = st.alloc(builder, i32t.into(), "snap_arm");
-            builder.build_store(arm, i32t.const_zero()).unwrap();
-            let v = st.alloc(builder, f32t.into(), "snap_v");
-            builder.build_store(v, f32t.const_float(0.0)).unwrap();
-            (arm, v)
-        });
+        let snap: Vec<(PointerValue<'ctx>, PointerValue<'ctx>)> = scp
+            .snaps
+            .iter()
+            .map(|_| {
+                let arm = st.alloc(builder, i32t.into(), "snap_arm");
+                builder.build_store(arm, i32t.const_zero()).unwrap();
+                let v = st.alloc(builder, f32t.into(), "snap_v");
+                builder.build_store(v, f32t.const_float(0.0)).unwrap();
+                (arm, v)
+            })
+            .collect();
         let thr = scp.thr.as_ref().map(|t| {
             // sSchmitt_init [T3]: state 0, debounceCounter 0.
             let state = st.alloc(builder, f32t.into(), "thr_state");
@@ -6614,8 +6626,8 @@ fn emit_timed_delivery<'ctx>(
                         builder.build_store(th.state, f32t.const_float(st)).unwrap();
                         builder.build_store(th.cnt, i32t.const_zero()).unwrap();
                     }
-                    TAct::SnapArm => {
-                        let (arm, _) = sc.snap.expect("snapshot~ cells");
+                    TAct::SnapArm(k) => {
+                        let (arm, _) = *sc.snap.get(k).expect("snapshot~ cells");
                         builder.build_store(arm, i32t.const_int(1, false)).unwrap();
                     }
                     TAct::Print => unreachable!(),
@@ -6627,13 +6639,13 @@ fn emit_timed_delivery<'ctx>(
         let (label, atoms) = &t.templates[k];
         let has_timer = atoms
             .iter()
-            .any(|a| matches!(a, TAtom::Timer(_) | TAtom::Snap));
+            .any(|a| matches!(a, TAtom::Timer(_) | TAtom::Snap(_)));
         if !has_timer {
             let consts: Vec<MAtom> = atoms
                 .iter()
                 .map(|a| match a {
                     TAtom::C(m) => m.clone(),
-                    TAtom::Timer(_) | TAtom::Snap => unreachable!(),
+                    TAtom::Timer(_) | TAtom::Snap(_) => unreachable!(),
                 })
                 .collect();
             let (f, lab, arr, n) = print_call_args(module, label, &consts);
@@ -6688,11 +6700,12 @@ fn emit_timed_delivery<'ctx>(
                         (1, v, ptrt.const_null())
                     }
                     // Cycle 53: the value snapshot~ read (written at the end of its read sample).
-                    TAtom::Snap => {
-                        let (_, vp) =
-                            t.sc.as_ref()
-                                .and_then(|sc| sc.snap)
-                                .expect("snapshot~ cells");
+                    TAtom::Snap(sk) => {
+                        let (_, vp) = *t
+                            .sc
+                            .as_ref()
+                            .and_then(|sc| sc.snap.get(*sk))
+                            .expect("snapshot~ cells");
                         let v = builder
                             .build_load(f32t, vp, "tev.snap")
                             .unwrap()
@@ -6818,7 +6831,7 @@ fn emit_deferred_delivery<'ctx>(
         if action
             || atoms
                 .iter()
-                .any(|a| matches!(a, TAtom::Timer(_) | TAtom::Snap))
+                .any(|a| matches!(a, TAtom::Timer(_) | TAtom::Snap(_)))
         {
             builder.build_unconditional_branch(bcheck).unwrap();
             continue;
@@ -6827,7 +6840,7 @@ fn emit_deferred_delivery<'ctx>(
             .iter()
             .map(|a| match a {
                 TAtom::C(m) => m.clone(),
-                TAtom::Timer(_) | TAtom::Snap => unreachable!(),
+                TAtom::Timer(_) | TAtom::Snap(_) => unreachable!(),
             })
             .collect();
         let (f, lab, arr, n) = print_call_args(module, label, &consts);
@@ -7177,7 +7190,7 @@ struct SampleGraph<'a> {
     sig_r: &'a Option<Signal>,
     /// Cycle 53: the signal into `snapshot~` / `threshold~` inlet 0 (`None` without one: hvcc's
     /// zero buffer); both `None` on every patch without a signal -> control object.
-    sig_snap: &'a Option<Signal>,
+    sig_snap: &'a [Option<Signal>],
     sig_thr: &'a Option<Signal>,
 }
 
@@ -7587,9 +7600,10 @@ fn emit_block_loop<'ctx>(
                         None => f32t.const_float(0.0), // no signal connection: hvcc's zero buffer
                     }
                 };
-            if let Some((arm, vp)) = sc.snap {
+            // Cycle 56: every `snapshot~`, in hvcc's signal-function order (SigCtl::snaps).
+            for (k, (arm, vp)) in sc.snap.iter().copied().enumerate() {
                 // __hv_sample_f [N2]: an armed read stores this sample and resets the slot.
-                let v = input(g.sig_snap, &mut cache);
+                let v = input(&g.sig_snap[k], &mut cache);
                 let a = builder
                     .build_load(i32t, arm, "snap.arm.v")
                     .unwrap()
@@ -7962,7 +7976,7 @@ fn emit_ctx_process<'ctx>(
             sc: t.sc.as_ref().map(|sc| SigCtlRt {
                 acts: sc.acts.clone(),
                 sig_cells: sc.sig_cells.iter().map(|(n, p)| (*n, remap(*p))).collect(),
-                snap: sc.snap.map(|(a, v)| (remap(a), remap(v))),
+                snap: sc.snap.iter().map(|(a, v)| (remap(*a), remap(*v))).collect(),
                 thr: sc.thr.as_ref().map(|th| ThrRt {
                     state: remap(th.state),
                     cnt: remap(th.cnt),
