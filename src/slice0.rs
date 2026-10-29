@@ -17311,20 +17311,26 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                 // synchronously from the dispatch (quotes [G1]). The import is declared on first use, so
                 // a module without such a send has no new symbol.
                 QStmt::HostSend { hash, atoms } => {
-                    let f = self.module.get_function("pdlang_host_send").unwrap_or_else(|| {
-                        let ty = llctx.void_type().fn_type(
-                            &[
-                                ptrt.into(),
-                                i32t.into(),
-                                i32t.into(),
-                                ptrt.into(),
-                                i32t.into(),
-                            ],
-                            false,
-                        );
-                        self.module
-                            .add_function("pdlang_host_send", ty, Some(Linkage::External))
-                    });
+                    let f = self
+                        .module
+                        .get_function("pdlang_host_send")
+                        .unwrap_or_else(|| {
+                            let ty = llctx.void_type().fn_type(
+                                &[
+                                    ptrt.into(),
+                                    i32t.into(),
+                                    i32t.into(),
+                                    ptrt.into(),
+                                    i32t.into(),
+                                ],
+                                false,
+                            );
+                            self.module.add_function(
+                                "pdlang_host_send",
+                                ty,
+                                Some(Linkage::External),
+                            )
+                        });
                     let arr_ty = f32t.array_type(atoms.len() as u32);
                     let arr = entry_alloca(b, arr_ty, "q.out");
                     for (i, a) in atoms.iter().enumerate() {
@@ -18073,7 +18079,9 @@ mod host_output_tests {
         let ee = m
             .create_jit_execution_engine(OptimizationLevel::None)
             .expect("jit");
-        let f = m.get_function("pdlang_host_send").expect("send hook import");
+        let f = m
+            .get_function("pdlang_host_send")
+            .expect("send hook import");
         ee.add_global_mapping(&f, send_hook as *const () as usize);
         type SizeFn = unsafe extern "C" fn() -> i32;
         type InitFn = unsafe extern "C" fn(*mut u8, f64);

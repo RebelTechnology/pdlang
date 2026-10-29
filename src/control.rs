@@ -14691,7 +14691,11 @@ mod midiout_tests {
         let q = plan("#N canvas 0 0 100 100 10;\n#X obj 0 0 bendin;\n#X obj 0 30 t f f f;\n#X obj 0 60 print b;\n#X obj 60 60 bendout 3;\n#X obj 120 60 print a;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 1 3 0;\n#X connect 1 2 4 0;\n");
         assert_eq!(
             trace(&q, "send 3083f0f7 0 100 0\nprocess 1\n"),
-            ["[@ 0.000] a: 100", "[@ 0.000] bendout: 8292 2", "[@ 0.000] b: 100"]
+            [
+                "[@ 0.000] a: 100",
+                "[@ 0.000] bendout: 8292 2",
+                "[@ 0.000] b: 100"
+            ]
         );
     }
 
@@ -14701,15 +14705,35 @@ mod midiout_tests {
     #[test]
     fn midi_out_refusals() {
         let e = err("#N canvas 0 0 100 100 10;\n#X obj 0 0 midiin;\n#X obj 0 30 midiout;\n#X connect 0 0 1 0;\n");
-        assert!(e.contains(MIDIOUT_REFUSAL) && e.contains("(node 1)"), "{}", e);
+        assert!(
+            e.contains(MIDIOUT_REFUSAL) && e.contains("(node 1)"),
+            "{}",
+            e
+        );
         let e = err("#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X msg 0 30 60 100;\n#X obj 0 60 noteout;\n#X obj 90 30 osc~;\n#X obj 90 60 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 3 0;\n#X connect 3 0 4 0;\n");
-        assert!(e.contains(MIDI_OUT_SIGNAL_REFUSAL) && e.contains("(node 2)"), "{}", e);
+        assert!(
+            e.contains(MIDI_OUT_SIGNAL_REFUSAL) && e.contains("(node 2)"),
+            "{}",
+            e
+        );
         let e = err("#N canvas 0 0 100 100 10;\n#X obj 0 0 notein;\n#X obj 0 30 noteout;\n#X obj 90 30 osc~;\n#X obj 90 60 dac~;\n#X connect 0 0 2 0;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n");
-        assert!(e.contains(MIDI_SIGNAL_REFUSAL) && e.contains("`notein`"), "{}", e);
+        assert!(
+            e.contains(MIDI_SIGNAL_REFUSAL) && e.contains("`notein`"),
+            "{}",
+            e
+        );
         let e = err("#N canvas 0 0 100 100 10;\n#X obj 0 0 ctlin;\n#X obj 0 30 ctlout 1 2 3;\n#X connect 0 0 1 0;\n");
-        assert!(e.contains(QUEUE_ARGS_REFUSAL) && e.contains("at most 2"), "{}", e);
+        assert!(
+            e.contains(QUEUE_ARGS_REFUSAL) && e.contains("at most 2"),
+            "{}",
+            e
+        );
         let e = err("#N canvas 0 0 100 100 10;\n#X obj 0 0 notein;\n#X obj 0 30 noteout;\n#X obj 90 30 s __hv_noteout @hv_param;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n");
-        assert!(e.contains(HOST_SEND_SHAPE_REFUSAL) && e.contains("(node 2)"), "{}", e);
+        assert!(
+            e.contains(HOST_SEND_SHAPE_REFUSAL) && e.contains("(node 2)"),
+            "{}",
+            e
+        );
         let e = err("#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X obj 0 30 s x @hv_param;\n#X connect 0 0 1 0;\n");
         assert!(e.contains("more than one argument"), "{}", e);
     }
