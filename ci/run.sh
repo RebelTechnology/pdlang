@@ -41,6 +41,7 @@
 #                     # LINE-EXACT vs golden AND hvcc HV_SIMD_NONE (native gcc; wasm wasi-sdk/wasmtime vs
 #                     # emcc hvcc); ARM link; a reversed-golden negative row must be rejected.
 #                     # Cycle 43: 60 hvcc control tests (control_vectors.PDLANG_SUPPORTED) + 28 probes + 5 negatives.
+#                     # Cycle 44: 69 hvcc control tests + 34 probes + 6 negatives (109 rows).
 #   ci/run.sh ctlvec [control_vectors.py args]
 #                     # cycle 38 (task 38.2), NON-GATING, NOT in `full`: harness/test_control_vectors.py
 #                     # (runner self-test), then harness/control_vectors.py over every test call in
@@ -452,23 +453,24 @@ model_legs () {
 TIMED_PROBES="$HARNESS/evidence/timedmodel-cycle44/probes"
 timed_model_leg () {  # $1 = log dir
   local log="$1" rc rows bad mu
-  say "model: harness/control_timed_model.py --hvcc --emcc --mutants (6 timed control vectors + 4 probes + 1 negative)"
+  say "model: harness/control_timed_model.py --hvcc --emcc --mutants (6 timed control vectors + 4 probes + judge j12 + 1 negative)"
   python3 "$HARNESS/control_timed_model.py" --hvcc --emcc --mutants --scratch "$log/timed" \
     --probe "$TIMED_PROBES/t1_del_same_sample_fifo.pd" --probe "$TIMED_PROBES/t2_metro_stopped_by_del_timer.pd" \
     --probe "$TIMED_PROBES/t3_pipe_pending_flush_slots.pd" --probe "$TIMED_PROBES/t4_loadbang_subpatch_depth.pd" \
+    --probe "$HARNESS/evidence/judge-probes-cycle44/probes/j12_metro_stop_pipe_del_trunc.pd" \
     --probe-fail "$TIMED_PROBES/n1_del_fifo_reversed.pd" 2>&1 | tee "$log/timed.log"
   rc=${PIPESTATUS[0]}
   [ "$rc" -eq 0 ] || fail "model (timed): exit $rc"
   grep -qx 'TIMED MODEL EXACT' "$log/timed.log" || fail "model (timed): no 'TIMED MODEL EXACT' line"
   rows=$(grep -c '^{' "$log/timed.log")
-  [ "$rows" -eq 11 ] || fail "model (timed): $rows result rows (want 11)"
+  [ "$rows" -eq 12 ] || fail "model (timed): $rows result rows (want 12)"
   bad=$(grep '^{' "$log/timed.log" | grep -v -e '"status": "EXACT"' -e '"status": "EXPECTED-FAIL ok"' | wc -l)
   [ "$bad" -eq 0 ] || fail "model (timed): $bad row(s) not EXACT / EXPECTED-FAIL ok"
   for mu in lifo del_plus1 metro_float block_ts flush_keep_ts recv_shallow_first; do
     grep -qE "^DISCRIM $mu: changes [1-9]" "$log/timed.log" \
       || fail "model (timed): mutant $mu changes NO trace (the model does not discriminate it)"
   done
-  echo "model (timed): TIMED MODEL EXACT, $rows row(s) (10 line-exact vs golden + hvcc native + emcc, 1 negative rejected), 6 mutants discriminated"
+  echo "model (timed): TIMED MODEL EXACT, $rows row(s) (11 line-exact vs golden + hvcc native + emcc, 1 negative rejected), 6 mutants discriminated"
 }
 
 model () {
@@ -494,11 +496,13 @@ CTLVEC_JUDGE41="$HARNESS/evidence/judge-probes-cycle41/probes"  # the cycle-41 j
 CTLVEC_PROBES43="$HARNESS/evidence/ctlvalue-cycle43/probes"    # cycle 43: value / routing / conversion probes
 CTLVEC_JUDGE42="$HARNESS/evidence/judge-probes-cycle42/probes"  # the cycle-42 judge's j9
 CTLVEC_JUDGE43="$HARNESS/evidence/judge-probes-cycle43/probes"  # the cycle-43 judge's j10
+CTLVEC_PROBES44="$HARNESS/evidence/ctllist-cycle44/probes"     # cycle 44: list family / pack s / until probes
+CTLVEC_JUDGE44="$HARNESS/evidence/judge-probes-cycle44/probes"  # the cycle-44 judge's j11
 ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py args
   local bin="$1" t0 rc; shift
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
-  say "ctlvec-pdlang: harness/control_vectors.py --pdlang (60 hvcc control tests + 28 probes + 5 negatives)"
+  say "ctlvec-pdlang: harness/control_vectors.py --pdlang (69 hvcc control tests + 34 probes + 6 negatives)"
   python3 "$HARNESS/control_vectors.py" --pdlang "$bin" --jobs 4 \
     --scratch "$KIROCREW_SCRATCH/pdlang_ctlvec_pdlang" \
     --probe "$CTLVEC_PROBES/p1_g_floats.pd" --probe "$CTLVEC_PROBES/p2_symbols_dollar.pd" \
@@ -519,7 +523,12 @@ ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py ar
     --probe "$CTLVEC_PROBES43/v1_f_i_cold_hot_lists.pd" --probe "$CTLVEC_PROBES43/v2_change_moses_spigot_edges.pd" \
     --probe "$CTLVEC_PROBES43/v3_sel_route_pack_unpack_mixed.pd" --probe "$CTLVEC_PROBES43/v4_swap_clip_conversions.pd" \
     --probe "$CTLVEC_JUDGE42/j9_binop_unop_mix.pd" --probe "$CTLVEC_JUDGE43/j10_value_route_mix.pd" \
-    --probe-fail "$CTLVEC_PROBES43/n5_change_repeat_wrong.pd" "$@"
+    --probe-fail "$CTLVEC_PROBES43/n5_change_repeat_wrong.pd" \
+    --probe "$CTLVEC_PROBES44/l1_append_prepend_mixed_empty.pd" --probe "$CTLVEC_PROBES44/l2_split_at_below_above.pd" \
+    --probe "$CTLVEC_PROBES44/l3_trim_float_vs_symbol_length.pd" --probe "$CTLVEC_PROBES44/l5_store_ranges_literal_symbols.pd" \
+    --probe "$CTLVEC_PROBES44/l6_until_count_error_pack_symbols.pd" \
+    --probe "$CTLVEC_JUDGE44/j11_list_prepend_length_trim_store.pd" \
+    --probe-fail "$CTLVEC_PROBES44/n6_split_outlet_order_wrong.pd" "$@"
   rc=$?
   echo "ctlvec-pdlang wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "ctlvec-pdlang: a pdlang print trace differs from the golden / hvcc NONE, or the negative row was not rejected (rc=$rc)"
