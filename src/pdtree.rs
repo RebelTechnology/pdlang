@@ -787,11 +787,12 @@ pub struct LoadInfo {
     pub dollar_zeros: Vec<u32>,
 }
 
-/// Classes whose `$` args are NOT resolved (the pre-S6 refusal stays, B-OP3 S6 part 1): a print
-/// label and a signal delay-line name. Ownership hold, not an hvcc rule: the corpus-errors rows
-/// `herr39_e04_print_label_dollar` / `herr33_h4_dollar` (w2's file this cycle) gate exactly these
-/// refusals; lifting the hold = deleting this list + retiring those two rows.
-const DOLLAR_HELD: &[&str] = &["print", "delwrite~", "delread~", "delread4~", "vd~"];
+/// Classes whose `$` args are NOT resolved (the pre-S6 refusal stays): a signal delay-line name
+/// (corpus-errors row `herr33_h4_dollar`; what hvcc names the table then is not measured).
+/// Cycle 49 (B56 first half): `print` LEFT this list -- its label is resolved like any arg, as
+/// hvcc does (measured, ctlstrict-cycle48/logs/labels_hvcc.log: `print a\$1` -> `a0`,
+/// `print a\$0` -> `a1001` at the root).
+const DOLLAR_HELD: &[&str] = &["delwrite~", "delread~", "delread4~", "vd~"];
 
 /// THE front end of the `pdlang` binary since cycle 48 (S6 part 1): [`parse_patch_file`], plus
 /// hvcc's abstraction loading and parse-time `$` resolution (DESIGN-parser §2.3 / §2.4):
@@ -2379,14 +2380,20 @@ mod tests {
             "{}",
             e[0]
         );
+        // cycle 49: the print label resolves (root $0 = 1001), the delay-line name stays raw
         let (p, i) = load(&d, "held.pd").unwrap();
-        assert_eq!(i.resolved_atoms, 0);
+        assert_eq!(i.resolved_atoms, 1);
         assert!(
-            names(&p).contains(&"print \\$0-x".to_string()),
+            names(&p).contains(&"print 1001-x".to_string()),
             "{:?}",
             names(&p)
         );
-        for f in ["plain.pd", "held.pd"] {
+        assert!(
+            names(&p).contains(&"vd~ \\$1-a".to_string()),
+            "{:?}",
+            names(&p)
+        );
+        for f in ["plain.pd"] {
             let path = d.join(f);
             let t = std::fs::read_to_string(&path).unwrap();
             let a = load_patch_file(path.to_str().unwrap(), &t).unwrap();
