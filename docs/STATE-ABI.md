@@ -15,6 +15,8 @@ void    pdlang_init(void *ctx, double sr);             /* initialise EVERY state
 void    pdlang_process(void *ctx, float *out, int32_t n); /* ONE block: out[0..n) = L, out[n..2n) = R */
 /* cycle 54, only in a patch with a host receiver (see "Host message input" at the end): */
 int32_t pdlang_send_message(void *ctx, uint32_t receiver_hash, double delay_ms, const float *atoms, int32_t n);
+/* cycle 55, IMPORTED (declared, never defined) only by a patch with a MIDI output object (see "Host output"): */
+void    pdlang_host_send(void *ctx, uint32_t send_hash, uint32_t ts_samples, const float *atoms, int32_t n);
 ```
 
 Emitted by `pdlang render-emit-ctx | render-emit-ctx-wasm | render-emit-ctx-arm
@@ -490,3 +492,37 @@ host-addressed. Every other module (all earlier patches) has no such symbol and 
 init 0; incremented by a send, decremented when such a node is dispatched). Example (measured from the emitted IR):
 verbatim `test-notein.pd` (D = 0): N = 257, P = 4, 5 dispatch targets (the loadbang + `__hv_notein` x 1..4 floats),
 `pdlang_ctx_size()` = **7280**.
+
+## Host output: the `pdlang_host_send` import (cycle 55, B60 step 2)
+
+```c
+void pdlang_host_send(void *ctx, uint32_t send_hash, uint32_t ts_samples, const float *atoms, int32_t n);
+```
+
+hvcc's send hook (`hv_setSendHook`, `HvSendHook_t(context, sendName, sendHash, msg)`; quotes:
+`harness/evidence/midiout-cycle55/hvcc_quotes.txt` [G1] [G4] [G5]) for the EXTERN sends of the MIDI output objects. Like
+`pdlang_host_print` it is an import the host defines (native: the host object; wasm32: the shim, linked by wasi-sdk;
+thumbv7em: the firmware).
+
+- **When declared.** ONLY in a module whose run-time queue plan calls it: a patch holding `noteout` `ctlout` `bendout`
+  `pgmout` `touchout` or `polytouchout`, whose libs/pd text ends in `s __hv_<x>out @hv_param` (pd2hv: an extern send, [P1]).
+  Every other module (all earlier patches) has no such symbol and the same bytes (compare-bin vs debug `1ff9f56`: corpus
+  2388 / 0, master's corpus-errors 1008 identical + r54_04, negative 336 / 0; `logs/compare_bin_*`). Both ABIs declare it, with
+  the same `ctx` argument the run-time queue passes to `pdlang_host_print` (the ctx ABI: the host's `ctx`).
+- **Arguments.** `send_hash` = hvcc's hash of the send name (`hv_string_to_hash`): `__hv_noteout` 0x0D1D4AC2, `__hv_ctlout`
+  0xE5E2A040, `__hv_polytouchout` 0xD5ACA9D1, `__hv_pgmout` 0x8753E39E, `__hv_touchout` 0x476D4387, `__hv_bendout`
+  0xE8458013 (= test_midi_out.cpp's `HV_HASH_*OUT`, [D3]; unit test `midi_out_send_hashes_are_hvccs`). `ts_samples` = the
+  message's timestamp (cPack_onMessage stamps its output with the incoming message's ts, [G2]). `atoms[0..n)` = the floats
+  of the message, `n` = exactly what the abstraction's `pack` sends: 3 for noteout / ctlout / polytouchout, 2 for pgmout /
+  touchout / bendout (the indices hvcc's test hook reads, [D4]); a pointer to a per-call stack array (valid during the
+  call only). The send NAME is not passed (the hash identifies it).
+- **When called.** Synchronously from the dispatch, at the point hvcc's generated `cSend_*_sendMessage` calls the hook:
+  BEFORE the in-patch receivers of the same name ([G1], probe p55d) and in dispatch order relative to `print` calls
+  (probe p55c), from `pdlang_process` (or `pdlang_init` for the loadbang instant, as a print would).
+- **Formatting is the host's.** `harness/pdlang_midi_shim.c` prints test_midi_out.cpp's text from it
+  (`[@ %.3f] noteout: %.0f %.0f %.0f`, ...).
+- **Layout.** Unchanged: no ctx cell is added (the array is an `alloca` in the dispatch function); a MIDI-output-only patch
+  has no host receiver, so no `pdlang_send_message` and no `q_hcnt` word (unit test `host_send_import_only_when_needed`).
+- **Scope (refused).** `midiout` (MIDIOUT_REFUSAL, r55_01); a MIDI output object in a patch whose control part touches the
+  signal graph (r55_02); creation args beyond the abstraction's `\$k` (r55_03); a message into a `s __hv_<x>out
+  @hv_param` that is not exactly that many floats (r55_04). Any other `s <name> @hv_param` keeps its earlier refusal.

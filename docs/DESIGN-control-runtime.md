@@ -1060,5 +1060,51 @@ p54b (`notein 1` channel filter -> `+ 100` / `sel 60`), p54c (host messages vs a
 
 **Honest limits.** 1..=4 floats per host message, 256 pending (hvcc: any count, an 11 KB buffer). Only float atoms (no
 symbol / bang from the host). `@hv_param` / `@hv_event` / OWL receives and a MIDI patch coupled to the signal graph stay
-refused (later B60 steps). The MIDI OUTPUT objects (`noteout` ...) are not lowered (r54_04). Only HV_SIMD_NONE timing (the
+refused (later B60 steps). The MIDI OUTPUT objects (`noteout` ...) are not lowered (r54_04; lowered in cycle 55, §23). Only HV_SIMD_NONE timing (the
 oracle's); a send from inside the print hook is not modelled. ARM: link only.
+
+## 23. Host output and the MIDI output objects (cycle 55, B60 step 2)
+
+Quotes (file:line, verbatim): `harness/evidence/midiout-cycle55/hvcc_quotes.txt` (`quotes.py`, 23 blocks, stale 0) and
+`hvcc_gen_C.txt` (`gen_c.py`: hvcc's generated message functions of test-noteout / test-ctlout-pack / test-pgmout, and the
+diff of test_midi.cpp's and test_midi_out.cpp's `main`). Code: `Project/src/control.rs` (`MIDI_OUT_CLASSES`,
+`MIDI_OUT_SENDS`, `LIB_NOTEOUT` ... `LIB_POLYTOUCHOUT`, `host_send_of`, `QStmt::HostSend`, `QueuePlan::has_host_send`,
+QSim's `s` branch, `MIDIOUT_REFUSAL`, `MIDI_OUT_SIGNAL_REFUSAL`, `HOST_SEND_SHAPE_REFUSAL`), `Project/src/slice0.rs` (the
+`HostSend` codegen = the `pdlang_host_send` call). ABI: `docs/STATE-ABI.md` "Host output". Driver: `harness/midi_vectors.py
+--midi-out`, `harness/midi_out_hv_main.c`, `harness/pdlang_midi_shim.c`.
+
+**What hvcc's test does** [D1]-[D5]. `tests/test_midi_out.py` has 14 methods over `tests/pd/midi_out/*.pd` (test_midiout
+@SkipTest, no golden). Its runner `test_midi_out.cpp` has test_midi.cpp's `main` with ONE changed line: it sets a SEND hook
+instead of a print hook (`gen_c.py` diff), so the input events are cycle 54's committed list (`harness/midi_test_events.txt`).
+The hook switches on the send hash and prints fixed float indices with `%.0f` and the message ts in ms with `%.3f`.
+
+**hvcc's semantics.** Each output object is its libs/pd abstraction [L1]-[L6]: `unpack` of the left inlet (a lone float
+reaches only slice 0, [P4]), cold inlets into a `pack`, a loadbang-initialised channel `f \$k -> - 1 -> max` (so `noteout 3`
+sends channel 2, no arg channel 0), `bendout`'s `+ 8192`, `pgmout`'s `- 1 -> max`, then `s __hv_<x>out @hv_param`. pd2hv
+makes that an EXTERN send [P1]; its generated function calls the send hook synchronously with the message as it arrives
+(the pack's, stamped with the incoming ts [G2]) and THEN the in-patch receivers of the name [G1]. Print and send hook are
+both synchronous, so their lines interleave in dispatch order [G3].
+
+**Built.** A patch with a MIDI input OR output object goes to the run-time control queue (§14, §22), decoupled from the
+signal graph or refused (a patch with a MIDI input object keeps cycle 54's text). The output objects expand from their
+VERBATIM text (`lib_template_opts`, `\$k` default 0) through the existing value-object expansion — no MIDI semantics
+written by hand. `s <name> @hv_param` with `<name>` in `MIDI_OUT_SENDS` becomes `QStmt::HostSend { hash, floats }` (exactly
+the pack's float count, else refused), emitted before the bus receivers of the name; the reference machine records it in
+the same trace as prints (label `HOST_SEND_LABEL` + hash). Codegen: a stack `[n x float]` + `call @pdlang_host_send(ctx,
+hash, ts, arr, n)`, the import declared on first use. A dac~-less patch whose only output is host sends renders silence
+(`plan_prints` counts them); a dac~-less MIDI patch that fails its plan now reports the control diagnostic instead of
+"patch has no dac~ node" (rc unchanged; r55_01/03/04 are such patches).
+
+**Measured** (`harness/evidence/midiout-cycle55.txt`). hvcc's own build: hvN = hvE = G on all 13 non-skipped vectors
+(`logs/hvcc_oracle_midi_out.log`). pdlang: all 13 MATCH natG natH wasmG wasmE wasmH + ARM link (`targets-match.txt`), on
+the first run. Probes (goldens hand-written first): p55a (two outputs in one instant + a delayed host message), p55b (a
+MIDI-output-only patch fed by loadbang and `del 2.5`: noteout's own loadbang, one canvas deeper, sets the channel first),
+p55c (`bendout 3` between two prints), p55d (`r __hv_noteout` after the hook), p55e (corpus-errors r54_04, now lowered:
+retired) MATCH, hvcc agreeing with every hand-written golden; n55 rejected. Every earlier module byte-identical; rc scan
+26 changes = the 13 midi_out files x 2.
+
+**Honest limits.** `midiout` refused (no oracle: @SkipTest, and it forwards any message). Only floats reach the hook, in
+the libs' fixed counts; a user `s __hv_<x>out @hv_param` is lowered only with exactly that many floats. Other `@hv_param`
+/ `@hv_event` sends (parameter outputs) stay refused. The test_midi_out.cpp VERBATIM build (an hvT column) was not run: the
+hvcc checkout's midifile submodule is empty (B64); the event list is shared with test_midi.cpp, whose verbatim run matched
+in cycle 54, and the two mains differ only in the hook. HV_SIMD_NONE timing only; ARM link only (no hardware run).
