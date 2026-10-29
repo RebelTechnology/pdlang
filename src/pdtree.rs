@@ -535,7 +535,7 @@ impl PdFile {
     /// Build a [`Patch`] from the tree under a compatibility profile.
     pub fn to_patch(&self, compat: Compat) -> Result<Patch, ParseError> {
         match compat {
-            Compat::Pdparse => legacy::to_patch(self),
+            Compat::Pdparse | Compat::Hvcc => legacy::to_patch(self, compat),
         }
     }
 }
@@ -545,6 +545,12 @@ impl PdFile {
 pub enum Compat {
     /// Exactly what `pdparse::parse_patch` returns today, D1–D3 included (DESIGN §2.5 / §2.6).
     Pdparse,
+    /// hvcc's reading (cycle 47, B-OP3 S4): D1 fixed — `#X declare` / `#X f` take NO node
+    /// ordinal (they count as ignored records, like `#X coords`); D2 fixed — an escaped space
+    /// keeps ONE atom (`bladie\ @hv_table` → `bladie @hv_table`, hvcc `split_line`). Everything
+    /// else (raw escapes, the `, f N` rule, D3's flat parse of a non-flattenable multi-canvas
+    /// file, the control `pd` flattening, error texts) is `Pdparse`'s, unchanged.
+    Hvcc,
 }
 
 /// Free-function form of [`PdFile::to_patch`].
@@ -593,22 +599,64 @@ mod legacy {
         out
     }
 
-    fn is_non_node_x_record(selector: &str) -> bool {
-        matches!(selector, "coords" | "array")
+    /// Records that take NO node ordinal. pdparse: `#X coords` / `#X array`; hvcc (D1 fixed,
+    /// `hvcc_quotes.txt` [Q9]): also `#X declare` and `#X f`.
+    fn is_non_node_x_record(selector: &str, compat: Compat) -> bool {
+        match compat {
+            Compat::Pdparse => matches!(selector, "coords" | "array"),
+            Compat::Hvcc => matches!(selector, "coords" | "array" | "declare" | "f"),
+        }
     }
 
-    pub(super) fn to_patch(f: &PdFile) -> Result<Patch, ParseError> {
+    /// A record's atoms. pdparse: Rust `split_whitespace` (D2: an escaped space splits). hvcc
+    /// (`split_line`, [Q1] [Q2]): split only on NON-escaped whitespace, then `\ ` -> ` `, so
+    /// `bladie\ @hv_table` is ONE atom `bladie @hv_table`. A backslash escapes the next char (kept
+    /// raw: `\$1`, `\,` stay as pdparse keeps them); only the escaped space is unescaped, as hvcc.
+    fn split_atoms(seg: &str, compat: Compat) -> Vec<String> {
+        match compat {
+            Compat::Pdparse => seg.split_whitespace().map(str::to_string).collect(),
+            Compat::Hvcc => {
+                let mut out = Vec::new();
+                let mut start: Option<usize> = None;
+                let mut esc = false;
+                for (i, c) in seg.char_indices() {
+                    if esc {
+                        esc = false;
+                    } else if c == '\\' {
+                        start.get_or_insert(i);
+                        esc = true;
+                    } else if c.is_whitespace() {
+                        if let Some(s0) = start.take() {
+                            out.push(seg[s0..i].replace("\\ ", " "));
+                        }
+                    } else {
+                        start.get_or_insert(i);
+                    }
+                }
+                if let Some(s0) = start {
+                    out.push(seg[s0..].replace("\\ ", " "));
+                }
+                out
+            }
+        }
+    }
+
+    pub(super) fn to_patch(f: &PdFile, compat: Compat) -> Result<Patch, ParseError> {
         let raws: Vec<&str> = (0..f.records.len()).map(|i| f.raw(i)).collect();
         let canvases = raws
             .iter()
             .filter(|r| r.trim().starts_with("#N canvas"))
             .count();
         if canvases >= 2 {
-            if let Some(p) = nested(f, &raws)? {
+            if let Some(p) = nested(f, &raws, compat)? {
                 return Ok(p);
             }
         }
-        parse_flat_segs(raws.iter().enumerate().map(|(i, r)| (i + 1, *r)), false)
+        parse_flat_segs(
+            raws.iter().enumerate().map(|(i, r)| (i + 1, *r)),
+            false,
+            compat,
+        )
     }
 
     /// One canvas while flattening (pdparse's `Frame`), built from a tree canvas.
@@ -622,7 +670,7 @@ mod legacy {
     }
 
     /// pdparse's `parse_nested`, with the canvas stack replaced by the tree's ownership.
-    fn nested(f: &PdFile, raws: &[&str]) -> Result<Option<Patch>, ParseError> {
+    fn nested(f: &PdFile, raws: &[&str], compat: Compat) -> Result<Option<Patch>, ParseError> {
         let mut frames: Vec<Frame> = f
             .canvases
             .iter()
@@ -641,7 +689,8 @@ mod legacy {
             if seg.is_empty() {
                 continue;
             }
-            let toks: Vec<&str> = seg.split_whitespace().collect();
+            let owned = split_atoms(seg, compat);
+            let toks: Vec<&str> = owned.iter().map(String::as_str).collect();
             let lhead = toks.first() == Some(&"#N") && toks.get(1) == Some(&"canvas");
             let lrest = toks.first() == Some(&"#X") && toks.get(1) == Some(&"restore");
             let thead = matches!(rec.role, Role::Header(_));
@@ -689,6 +738,7 @@ mod legacy {
             if toks.first() == Some(&"#X") {
                 match toks.get(1).copied() {
                     Some("connect") => {}
+                    Some(sel @ ("declare" | "f")) if is_non_node_x_record(sel, compat) => {}
                     Some("coords") | Some("array") => {
                         if fr.depth > 1 {
                             fr.flattenable = false;
@@ -722,7 +772,7 @@ mod legacy {
             return Ok(None);
         }
         let mut next_base = 0usize;
-        Ok(Some(flatten_frame(&frames, 0, 0, &mut next_base)?))
+        Ok(Some(flatten_frame(&frames, 0, 0, &mut next_base, compat)?))
     }
 
     /// pdparse's `flatten_frame`, unchanged.
@@ -731,6 +781,7 @@ mod legacy {
         fi: usize,
         base: usize,
         next_base: &mut usize,
+        compat: Compat,
     ) -> Result<Patch, ParseError> {
         let f = &frames[fi];
         let text = f.recs.join(";\n") + ";\n";
@@ -740,6 +791,7 @@ mod legacy {
                 .enumerate()
                 .map(|(i, r)| (i + 1, r)),
             true,
+            compat,
         )?;
         let g = |i: usize| base + i;
         let mut out = Patch {
@@ -776,7 +828,7 @@ mod legacy {
         for (r_node, &child) in restores.iter().zip(f.kids.iter()) {
             *next_base += 1;
             let cbase = pdparse::SUB_BASE * *next_base;
-            let cp = flatten_frame(frames, child, cbase, next_base)?;
+            let cp = flatten_frame(frames, child, cbase, next_base, compat)?;
             let lets = |name: &str| -> Vec<usize> {
                 let mut v: Vec<(i64, usize)> = cp
                     .nodes
@@ -860,6 +912,7 @@ mod legacy {
     fn parse_flat_segs<'a>(
         segs: impl Iterator<Item = (usize, &'a str)>,
         nested: bool,
+        compat: Compat,
     ) -> Result<Patch, ParseError> {
         let mut patch = Patch::default();
         let mut node_index: usize = 0;
@@ -869,7 +922,8 @@ mod legacy {
             if seg.is_empty() {
                 continue;
             }
-            let toks: Vec<&str> = seg.split_whitespace().collect();
+            let owned = split_atoms(seg, compat);
+            let toks: Vec<&str> = owned.iter().map(String::as_str).collect();
             if toks.is_empty() {
                 continue;
             }
@@ -974,7 +1028,7 @@ mod legacy {
                                 dst_inlet,
                             });
                         }
-                        other if is_non_node_x_record(other) => {
+                        other if is_non_node_x_record(other, compat) => {
                             patch.ignored_records += 1;
                         }
                         "restore"
@@ -1206,6 +1260,76 @@ mod tests {
         );
         assert_eq!(p.nodes[1].body, vec!["a\\", "b", "\\$1", "\\,", "c"]);
         same(pd);
+    }
+
+    /// S4 D1 fixed: under `Compat::Hvcc` a `#X declare` and an `#X f` before boxes take NO
+    /// ordinal, so each `#X connect` reaches the box hvcc wires (Pdparse: the shifted one).
+    #[test]
+    fn s4_hvcc_d1_declare_and_f_take_no_ordinal() {
+        let pd = "#N canvas 0 0 1 1 10;\n#X declare -path abs;\n#X obj 0 0 loadbang;\n\
+            #X f 12;\n#X msg 0 0 bang;\n#X obj 0 0 print x;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+        let f = tree(pd);
+        let h = f.to_patch(Compat::Hvcc).unwrap();
+        let names: Vec<&str> = h.nodes.iter().map(|n| n.name.as_str()).collect();
+        assert_eq!(names, vec!["loadbang", "msg", "print"]);
+        let ends = |p: &Patch| -> Vec<(String, String)> {
+            p.edges
+                .iter()
+                .map(|e| {
+                    (
+                        p.node(e.src_node).unwrap().name.clone(),
+                        p.node(e.dst_node).unwrap().name.clone(),
+                    )
+                })
+                .collect()
+        };
+        assert_eq!(
+            ends(&h),
+            vec![
+                ("loadbang".into(), "msg".into()),
+                ("msg".into(), "print".into())
+            ]
+        );
+        assert_eq!(h.ignored_records, 2, "declare + f are ignored records");
+        // the tree's own (hvcc) ordinals agree; Pdparse reproduces D1 (declare -> loadbang)
+        assert_eq!(class(f.item(0, 1).unwrap()), "msg");
+        let p = f.to_patch(Compat::Pdparse).unwrap();
+        assert_eq!(p.nodes.len(), 5);
+        assert_eq!(ends(&p)[0], ("declare".to_string(), "loadbang".to_string()));
+        // inside a flattened control sub-patch, and an `#X f` after its restore (test-subpatch)
+        let sub = "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#N canvas 0 0 1 1 s 0;\n\
+            #X declare -path abs;\n#X obj 0 0 inlet;\n#X obj 0 9 print in;\n#X connect 0 0 1 0;\n\
+            #X restore 0 9 pd s;\n#X f 20;\n#X msg 0 0 bang;\n#X connect 0 0 1 0;\n#X connect 2 0 1 0;\n";
+        let h = tree(sub).to_patch(Compat::Hvcc).unwrap();
+        assert!(h.nodes.iter().all(|n| n.name != "declare" && n.name != "f"));
+        let mut e = ends(&h);
+        e.sort();
+        assert_eq!(
+            e,
+            vec![
+                ("loadbang".to_string(), "print".to_string()),
+                ("msg".to_string(), "print".to_string())
+            ]
+        );
+    }
+
+    /// S4 D2 fixed: under `Compat::Hvcc` an escaped space keeps ONE atom, unescaped as hvcc's
+    /// `split_line` does; every other escape stays raw, as in Pdparse.
+    #[test]
+    fn s4_hvcc_d2_escaped_space_is_one_atom() {
+        let pd = "#N canvas 0 0 1 1 10;\n#X obj 0 0 table bladie\\ @hv_table 4;\n\
+                  #X msg 0 0 a\\ b \\$1 \\, c;\n";
+        let h = tree(pd).to_patch(Compat::Hvcc).unwrap();
+        assert_eq!(
+            h.nodes[0].args,
+            vec![Arg::Sym("bladie @hv_table".into()), Arg::Num(4.0)]
+        );
+        assert_eq!(h.nodes[1].body, vec!["a b", "\\$1", "\\,", "c"]);
+        // a file with no D1 / D2 construct is identical under both profiles
+        assert_eq!(
+            tree(NEST3).to_patch(Compat::Hvcc),
+            tree(NEST3).to_patch(Compat::Pdparse)
+        );
     }
 
     /// Reject cases: `to_patch` returns pdparse's EXACT error (record number + text), flat and
@@ -1508,6 +1632,100 @@ mod tests {
         }
     }
 
+    /// A node as the S4 cross-check names it: `class|arg…` (numbers as Rust `{}`), `msg|atom…`,
+    /// else the placeholder's selector (`hvcc_crosscheck.py`'s rule for hvcc's source records).
+    fn node_desc(p: &Patch, i: usize) -> String {
+        match p.node(i) {
+            None => format!("?node{}", i),
+            Some(n) => match n.kind {
+                NodeKind::Object => std::iter::once(n.name.clone())
+                    .chain(n.args.iter().map(|a| match a {
+                        Arg::Num(x) => format!("{}", x),
+                        Arg::Sym(x) => x.clone(),
+                    }))
+                    .collect::<Vec<_>>()
+                    .join("|"),
+                NodeKind::Placeholder if n.name == "msg" => std::iter::once("msg".to_string())
+                    .chain(n.body.iter().cloned())
+                    .collect::<Vec<_>>()
+                    .join("|"),
+                NodeKind::Placeholder => n.name.clone(),
+            },
+        }
+    }
+
+    /// The resolved edges of `p`: (src desc, outlet, dst desc, inlet).
+    fn resolved(p: &Patch) -> Vec<(String, usize, String, usize)> {
+        p.edges
+            .iter()
+            .map(|e| {
+                (
+                    node_desc(p, e.src_node),
+                    e.src_outlet,
+                    node_desc(p, e.dst_node),
+                    e.dst_inlet,
+                )
+            })
+            .collect()
+    }
+
+    /// One line explaining how `h` (Compat::Hvcc) differs from `a` (Compat::Pdparse).
+    fn explain(a: &Patch, h: &Patch) -> String {
+        let mut names: BTreeMap<String, i64> = BTreeMap::new();
+        for n in &a.nodes {
+            *names.entry(n.name.clone()).or_default() -= 1;
+        }
+        for n in &h.nodes {
+            *names.entry(n.name.clone()).or_default() += 1;
+        }
+        let names: Vec<String> = names
+            .iter()
+            .filter(|(_, v)| **v != 0)
+            .map(|(k, v)| format!("{:+} {}", v, k))
+            .collect();
+        let (ra, rh) = (resolved(a), resolved(h));
+        let retargeted = ra.iter().zip(&rh).filter(|(x, y)| x != y).count();
+        // node texts (class|args) present under one profile only (multiset difference)
+        let mut texts: BTreeMap<String, i64> = BTreeMap::new();
+        for n in 0..a.nodes.len() {
+            *texts.entry(node_desc(a, a.nodes[n].index)).or_default() -= 1;
+        }
+        for n in 0..h.nodes.len() {
+            *texts.entry(node_desc(h, h.nodes[n].index)).or_default() += 1;
+        }
+        let only = |sign: i64| -> String {
+            let v: Vec<String> = texts
+                .iter()
+                .filter(|(_, c)| **c * sign > 0)
+                .map(|(k, c)| format!("{} x{}", k, c.abs()))
+                .collect();
+            if v.is_empty() {
+                "-".to_string()
+            } else {
+                v.join(", ")
+            }
+        };
+        format!(
+            "nodes {} -> {} ({}); edges {} -> {} (index tuples identical: {}; edges naming other boxes: {}); \
+             ignored records {} -> {}; box texts only under Pdparse: [{}]; only under Hvcc: [{}]",
+            a.nodes.len(),
+            h.nodes.len(),
+            if names.is_empty() {
+                "same names".to_string()
+            } else {
+                names.join(", ")
+            },
+            a.edges.len(),
+            h.edges.len(),
+            a.edges == h.edges,
+            retargeted,
+            a.ignored_records,
+            h.ignored_records,
+            only(-1),
+            only(1)
+        )
+    }
+
     #[test]
     #[ignore]
     fn pdtree_corpus() {
@@ -1580,6 +1798,12 @@ mod tests {
         let mut tree_err_files = 0usize;
         let mut diag_count: BTreeMap<String, usize> = BTreeMap::new();
         let mut bs_semi: Vec<String> = Vec::new();
+        // S4 (cycle 47): Compat::Hvcc vs Compat::Pdparse per file
+        let mut hv_differ: Vec<String> = Vec::new();
+        let mut hv_labels: Vec<String> = Vec::new();
+        let mut hv_reject_change: Vec<String> = Vec::new();
+        let mut conns: Vec<String> = Vec::new();
+        let mut d12_labels: Vec<String> = Vec::new();
         for (label, data) in &texts {
             let set = sets[label].join(",");
             let src = match data {
@@ -1644,6 +1868,39 @@ mod tests {
                     b.as_ref().map(|p| p.nodes.len())
                 ));
             }
+            match std::panic::catch_unwind(|| f.to_patch(Compat::Hvcc)) {
+                Err(_) => {
+                    panics += 1;
+                    rep.push(format!("PANIC (to_patch Hvcc) {}", label));
+                }
+                Ok(h) => {
+                    if h.is_ok() != a.is_ok() {
+                        hv_reject_change.push(format!("{} [{}]", label, set));
+                    }
+                    if !bits_eq(&h, &a) {
+                        hv_labels.push(label.clone());
+                        let why = match (&a, &h) {
+                            (Ok(a), Ok(h)) => explain(a, h),
+                            _ => format!(
+                                "Pdparse {:?} / Hvcc {:?}",
+                                a.as_ref().err(),
+                                h.as_ref().err()
+                            ),
+                        };
+                        hv_differ.push(format!("{} [{}]: {}", label, set, why));
+                        for (tag, r) in [("Hvcc", &h), ("Pdparse", &a)] {
+                            match r.as_ref().map(resolved) {
+                                Ok(v) if !v.is_empty() => {
+                                    conns.extend(v.iter().map(|(s, o, d, i)| {
+                                        format!("{}\t{}\t{}\t{}\t{}\t{}", label, tag, s, o, d, i)
+                                    }))
+                                }
+                                _ => conns.push(format!("{}\t{}\t-", label, tag)),
+                            }
+                        }
+                    }
+                }
+            }
             match &b {
                 Ok(p) => {
                     accept += 1;
@@ -1653,6 +1910,7 @@ mod tests {
                             && matches!(t.get(1), Some(&"declare") | Some(&"f"))
                     });
                     if d1_rec {
+                        d12_labels.push(label.clone());
                         d1.push(format!(
                             "{} [{}] {}",
                             label,
@@ -1669,6 +1927,7 @@ mod tests {
                             && r.atoms.iter().any(|t| t.esc & pdlex::ESC_SPACE != 0)
                     });
                     if esc_space {
+                        d12_labels.push(label.clone());
                         d2.push(format!("{} [{}]", label, set));
                     }
                     if f.canvases.len() > 1 && p.nesting.is_empty() {
@@ -1684,7 +1943,7 @@ mod tests {
                 .count()
         };
         let mut s: Vec<String> = Vec::new();
-        s.push("# pdtree corpus driver (cycle 46, B-OP3 S2) -- to_patch(Compat::Pdparse) vs parse_patch".into());
+        s.push("# pdtree corpus driver (cycle 46 S2 + cycle 47 S4) -- to_patch(Compat::Pdparse) vs parse_patch; Compat::Hvcc vs Compat::Pdparse".into());
         s.push(format!(
             "hvcc root: {}  worktree root: {}",
             hvcc.display(),
@@ -1723,6 +1982,17 @@ mod tests {
             "unreproduced-corner carriers: `\\\\;` (even backslash run before `;`) = {}",
             bs_semi.len()
         ));
+        d12_labels.sort();
+        d12_labels.dedup();
+        s.push(format!(
+            "S4 Compat::Hvcc vs Compat::Pdparse: different={} (in corpora {}); = the D1 + D2 carriers ({}): {}; \
+             accept/reject changed={}",
+            hv_differ.len(),
+            in_corpora(&hv_differ),
+            d12_labels.len(),
+            hv_labels == d12_labels,
+            hv_reject_change.len()
+        ));
         s.push("## files (label [sets])".into());
         s.extend(sets.iter().map(|(l, v)| format!("{} [{}]", l, v.join(","))));
         s.push("## missing".into());
@@ -1742,6 +2012,10 @@ mod tests {
         s.extend(d2.iter().cloned());
         s.push("## D3".into());
         s.extend(d3.iter().cloned());
+        s.push("## S4: Compat::Hvcc != Compat::Pdparse (per file: how)".into());
+        s.extend(hv_differ.iter().cloned());
+        s.push("## S4: accept / reject changed by Compat::Hvcc".into());
+        s.extend(hv_reject_change.iter().cloned());
         s.push("## \\\\; carriers".into());
         s.extend(bs_semi.iter().cloned());
         s.extend(rep.iter().cloned());
@@ -1749,8 +2023,14 @@ mod tests {
         if let Ok(out) = std::env::var("PDTREE_REPORT") {
             std::fs::write(out, &txt).expect("write report");
         }
-        for l in s.iter().take(9) {
+        if let Ok(out) = std::env::var("PDTREE_CONNS") {
+            std::fs::write(out, conns.join("\n") + "\n").expect("write conns");
+        }
+        for l in s.iter().take(10) {
             println!("{}", l);
+        }
+        for l in &hv_differ {
+            println!("  hvcc-vs-pdparse: {}", l);
         }
         assert_eq!(panics, 0, "panics");
         assert!(missing.is_empty(), "missing corpus files: {:?}", missing);
@@ -1758,6 +2038,14 @@ mod tests {
             differ.is_empty(),
             "to_patch != parse_patch on {} file(s)",
             differ.len()
+        );
+        assert_eq!(
+            hv_labels, d12_labels,
+            "Compat::Hvcc must differ from Compat::Pdparse on exactly the D1 + D2 carriers"
+        );
+        assert!(
+            hv_reject_change.is_empty(),
+            "Compat::Hvcc changed accept/reject"
         );
     }
 }
