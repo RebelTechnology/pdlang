@@ -5,7 +5,10 @@
 > (`w1-parsefront`, S3 + S4, D94): the tree IS the shipping front end** — `main.rs` reads every `.pd` through
 > `pdtree::parse_patch_file` (S3, `Compat::Pdparse`, compare-bin 0), then `Compat::Hvcc` (D1 + D2 fixed) became the
 > production profile (S4); a user-abstraction guard keeps patches hvcc would resolve to a `CLASS.pd` refused (§2.8).
-> Parts 3–4 beyond S4 (and §2.3 / §2.4, abstractions and `$`-resolution) are design only.
+> **Cycle 48 (`w1-abstractions`, S6 part 1, D96): user abstractions are LOADED** — hvcc's lookup order, `$0` counter
+> and parse-time `$N` resolution, each instance inlined as a sub-canvas and flattened through its `inlet` / `outlet`
+> boxes by the existing control `pd` flattening (`pdtree::load_patch_file`, §2.9); the cycle-47 guard is gone,
+> replaced by positioned refusals for exactly what is not modelled. Parts 3–4 beyond S6 part 1 are design only.
 > **Evidence:** `harness/evidence/parser-cycle45/` — `inventory.py` → `inventory.txt` / `counts.json` / `manifest.tsv`
 > (the measured construct inventory), `expr_inventory.py` → `expr_inventory.txt`, `driver_report.txt` (the tokenizer run
 > over every file + the differential against `pdparse`), `hvcc_quotes.txt` (every hvcc / Pd source line this design relies
@@ -136,7 +139,11 @@ Unknown `#X <sel>` is an hvcc error ("Don't know how to parse line"), so the tre
 For `#X obj x y CLASS args…` after `$`-resolution of CLASS and args [H8], pd2hv tries, IN THIS ORDER [H9]–[H12]:
 1. **an abstraction** `CLASS.pd` in the directory of the file being parsed (the abstraction's own dir, not the root's),
    then in every declared search path, **last added first** (`reversed(self.search_paths)`, [H4]); `search_paths[0]` is
-   the root patch's dir [H5]. Skipped if that file is already on the call stack (recursion guard, [H19]).
+   the root patch's dir [H5]. Meant to be skipped if that file is already on the call stack ([H19]) — **measured
+   cycle 48: that guard never fires in the pinned hvcc** (`PdGraph.__init__` overwrites `_PdGraph__pd_path` with
+   `Path()`, `abstractions-cycle48/hvcc_quotes.txt` [A25]); a recursive abstraction (and a wrapper `print.pd` that uses
+   `print`) recurses until Python's limit and hvcc reports an error (`recursion_check.py`). `block~` is ignored BEFORE
+   this step ([A7]).
 2. `libs/pd_converted/CLASS.hv.json`, 3. `libs/heavy_converted/CLASS.hv.json`, 4. `libs/pd/CLASS.pd`, 5. `libs/heavy/CLASS.pd`
    (`pdnam~`: arg made absolute), 6. `libs/else/CLASS.pd`, 7. `libs/cyclone/CLASS.pd`, 8. `libs/CLASS.pd` (sub-dir names
    such as `else/knob`),
@@ -148,7 +155,9 @@ and only `-path DIR` (relative to the root file's dir; a missing dir is a warnin
 Measured: 306 local-dir and 5 `declare -path` references; `-lib` / `-stdpath` 0. `floatatom` / `symbolatom` records are the
 `libs/pd/floatatom.pd` / `symbolatom.pd` abstractions fed `line[1:]` [H13].
 
-pdlang rule: steps 1 (user abstractions — parsed into `Canvas{kind: Abstraction}`) and 11 exactly as hvcc; steps 2–10 map to
+Every step that ends in `graph_from_file` (1, 4–8, and `floatatom` / `symbolatom`) advances hvcc's `$0` counter, nested
+library files included; `.hv.json` (2, 3) does not. pdlang rule (cycle 48 as built, §2.9): step 1 exactly as hvcc
+(recursion REFUSED, as hvcc fails on it), inlined into the parent rather than kept as a `Canvas{kind: Abstraction}`; steps 2–10 map to
 pdlang's NATIVE object table (pdlang lowers `osc~` / `print` / … itself; it never loads hvcc's `libs/`), with one
 constraint: a class hvcc resolves through `libs/` that pdlang does not implement must get the same refusal it gets today.
 The parser records which step resolved each class so a diagnostic can say "`foo` resolved to abstraction `abs/foo.pd`
@@ -158,11 +167,16 @@ The parser records which step resolved each class so a diagnostic can say "`foo`
 
 * `graph_args = [$0] + obj_args` per FILE instance; `$0` is a counter starting at **1001** (`__DOLLAR_ZERO = 1000`, `+= 1`
   before each `graph_from_file`, [H2] [H5]) — depth-first parse order, root first. A sub-patch inherits its parent's
-  `graph_args` (same `$0`) [H6]. pdlang reproduces the counter exactly: `$0-name` sends / tables / receives become
-  `1001-name`, which reaches hashed message names, so the numbering is observable.
+  `graph_args` (same `$0`) [H6]. **Every library abstraction instance is a `graph_from_file` too** (`f`, `print`,
+  `loadbang`, `declare` (a dummy), `metro` = 5 with its nested files …), so a user abstraction's `$0` depends on how
+  many library instances precede it. pdlang reproduces the counter exactly (cycle 48: `HVCC_LIB_COST`, measured by
+  running hvcc's own parser per class, `gen_libcost.py`; cross-checked against hvcc on every hvcc test that loads an
+  abstraction, 8 / 8, `hvcc_dollar0_check.py`): `$0-name` sends / receives become e.g. `1003-name`, and a printed
+  `f \$0` shows the number.
 * Resolution happens at PARSE time, for the object class, every object arg and array names [H8] [H14]: `\$N` with `N <
   len(graph_args)` → `str(graph_args[N])`; else an `@hv_arg` default (or the "missing required argument" error); else `"0"`
-  (root, or a non-root abstraction under `raise_on_failure`) [H17]. The substituted text is `str()` of the graph arg:
+  (root, or a non-root abstraction under `raise_on_failure`) [H17]. Only the BACKSLASH form `\$N` is replaced (an
+  unescaped `$1` is found by `RE_DOLLAR` but `replace(r"\$1", …)` does not match it). The substituted text is `str()` of the graph arg:
   `$0` is an int (`1001`), abstraction args are the caller's already-resolved arg STRINGS, so `1.50` stays `1.50`.
 * Message boxes are NOT resolved at parse time: `\$` → `$` and the `$N` stays a run-time message dollar; hvcc rejects a
   dollar embedded in a longer atom ("Heavy does not yet support message concatenation", [H20]).
@@ -272,6 +286,70 @@ node rule; its 6 flattened parses have identical node multisets. Every differenc
   and the declare. Measured: compare-bin vs S3 still 2388/0, 768/0, 336/0; over the 293 hvcc tests the only rc change vs
   S3 is test-subpatch; no accepted hvcc test has a class resolving to a user abstraction.
 
+### 2.9 S6 part 1 as built and measured (cycle 48)
+
+**Entry point.** `main.rs` calls `pdtree::load_patch_file(path, text)` (→ `Patch`, or `LoadError::Parse` = rc 14 with
+pdparse's text as before, or `LoadError::Refused` = rc 15 with positioned clang-form diagnostics). It first runs
+`parse_patch_file` on the ROOT text (a rejected root keeps its exact error), then an `Expander` walks the root's records
+in order (hvcc's parse order) with hvcc's state: the `$0` counter (root 1001), `search_paths` (`[0]` = the root file's
+dir; a root-canvas `#X declare -path D` of the root file appends `root/D` when it is a directory, AT that record), and the
+call stack. Per record (quotes `harness/evidence/abstractions-cycle48/hvcc_quotes.txt` [A1]–[A25]):
+* `#X obj x y CLASS args`: class + args `$`-resolved on the RAW atom text (`\$N` → `graph_args[N]`, missing → `0`);
+  `block~` ignored; `CLASS.pd` looked up (own dir, then search paths last added first); found → a user-abstraction
+  INSTANCE: its file is parsed (tree errors → refused, positioned in that file), `$0 = ++counter`, its records are
+  resolved recursively with `[$0] + resolved args` and emitted as a sub-canvas (its `#N canvas` header … `#X restore x y
+  pd`) in place of the box. Not found → `counter += HVCC_LIB_COST[class]` (164 hvcc library classes; 0 for programmatic
+  classes, float literals and unknown classes).
+* `#X floatatom / symbolatom`: args resolved, `counter += cost`. `#X array` names and `@hv_obj` restore args resolved.
+  Message boxes and comments untouched (run-time dollars, [A23]).
+* The virtual text is parsed again (`PdFile::parse`) and lowered by `Compat::Hvcc`; when an instance was inlined, the
+  control `pd` flattening (§2.5, unchanged) MUST apply (`legacy::flattened`), else the patch is refused at the first
+  instance — never the D3 flat fallback. So `control.rs` / `slice0.rs` see no abstraction: an instance's nodes get
+  `SUB_BASE · k + local` indices, its inlets / outlets are ranked by x ([A19]) and removed, edges re-routed, its nesting
+  depth = parent + 1 (hvcc `get_depth`, so receiver / loadbang priority is hvcc's, [A21] [A22]).
+* A file with no user abstraction and no `$` to resolve returns the `parse_patch_file` Patch itself (byte-identical).
+
+**Refused (positioned, rc 15), because not modelled:** an abstraction the control flattening cannot inline (a signal
+object, array, `#X coords` or graph inside it or in a sub-canvas: S5); recursion (hvcc fails on it, measured); an
+unresolvable `$N` in an `@hv_obj` restore (hvcc passes `None` = default); a missing `$N` in a file with `@hv_arg`
+defaults; an atom holding both `$1` and `$10` (hvcc's replacement order is a Python set's); a creation argument that is
+not one plain atom (space, backslash, `$`, `;`, `,`); a user `NAME.pd` in a search path where NAME is a class an hvcc
+library abstraction looks up outside its own dir (it would change that library: the `HVCC_LIB_COST` fall-through list);
+a user abstraction after a class whose `$0` cost depends on its args (`pdnam~`). **Ownership hold:** the args of
+`delwrite~`, `delread~`, `delread4~`, `vd~` are NOT resolved (`DOLLAR_HELD`), so their pre-S6 `$` refusal stays (row
+`herr33_h4_dollar`). (Cycle 48 also held `print`; cycle 49 lifted that half, §2.10.)
+
+**Measured** (pinned image; evidence `harness/evidence/abstractions-cycle48.txt`):
+* Targets: test_declare, test_local_search, test_dollar_arg **MATCH all 7 columns + ARM**; test_route (not a named
+  target) also MATCHES. test_loadbang / test_top_level_dollar_args / test_variable_args load and resolve but are refused
+  by `control.rs` (more than one loadbang; a `symbol 0` value object; control tables) — `control.rs` work.
+* Probes p48a (two instances, `$1` 1 / 2, a `$0`-local `s` / `r` each: no cross-talk), p48b (nested instance fed `$2 $1`,
+  a symbol arg as a send name, a missing `$4` → 0), p48c (a local `mtof.pd` shadows the built-in), p48d (`declare -path a`
+  then `b`: `b` wins; a printed `f \$0` = 1003 = hvcc's counter after a `loadbang`) MATCH all 7 columns + ARM, first run;
+  the reversed-golden negative n48 is rejected.
+* compare-bin vs a debug build of the cycle base `d6b1a62`: corpus 2388 / 0, corpus-errors 816 / 0, corpus-negative
+  336 / 0 (predicted 0). rc scan over hvcc `tests/pd/**` (293 × 2 emits): 10 changes = 5 files 15 → 0 (test-declare,
+  test-dollar_arg, test-local-search, test-route, `abs/load_another.pd` run as a root). `pdtree_corpus` driver: 8 files
+  load ≥ 1 abstraction, 9 resolve `$` only, 137 refused by the loader (hvcc's own library files read as roots, and hvcc
+  tests whose local abstractions hold signal objects), **0 of each in the 3 corpora**, every other file ==
+  `parse_patch_file` (623, mismatch 0). hvcc's own `$0` per instance = pdlang's on all 8 loading files.
+
+### 2.10 S6 landed on master's B50, and the `print` hold lifted (cycle 49)
+
+**Landing.** `cycle48/w1-abstractions` (tip `1593e59`) merged with no conflict onto master `8f0a4a3` (B50's
+`control::check_lowered_classes` runs on the Patch the loader returns, so both apply). Predicted first
+(`harness/evidence/abstractions2-cycle49/predicted_merge.txt`), then measured vs a debug build of `8f0a4a3`: compare-bin
+corpus 2388 / 0, corpus-errors 864 / 0, corpus-negative 336 / 0; rc scan 10 changes = the 5 cycle-48 files (all
+predicted); `ci/run.sh full` EXIT 0 on the merge code.
+
+**`print` left `DOLLAR_HELD` (B56 first half).** A `print` box's args are resolved like any `#X obj` arg ([D2] of
+`abstractions2-cycle49/hvcc_quotes.txt`: class AND args go through `__resolve_object_args`), so its RAW first token, the
+label control.rs reads (`print_label`), is hvcc's: `print a\$0` at the root -> `a1001`, `print a\$1` -> `a0`
+(measured by hvcc, `ctlstrict-cycle48/logs/labels_hvcc.log`), and in an abstraction instance `a<its $0>` (probe q49c:
+two instances print `a1003` / `a1005`, = hvcc's counter after `loadbang` (+1) and each instance's own `print` (+1)). The
+delay-line names stay held (what hvcc names that table: not measured). Row `herr39_e04_print_label_dollar` is retired:
+its patch, copied with a golden (`probes/e04c49_print_label_dollar0`), MATCHES (`1001-x: bang`).
+
 ## 3. The `expr` grammar
 
 ### 3.1 What the oracle actually accepts
@@ -366,7 +444,8 @@ bench).
 | S3 (cycle 47, done) | switch the binary (`main.rs`, its only parse) to the tree front end in `Compat::Pdparse` | compare-bin **0 differing** on the 3 corpora (2388 / 768 / 336); `full` EXIT 0 | positions available for diagnostics |
 | S4 (cycle 47, done) | hvcc ordinal rule + escaped spaces (fix D1, D2) as production; user-abstraction guard | predicted set committed first; compare-bin 0; Hvcc ≠ Pdparse on exactly the 8 carriers; = hvcc's reading 8 / 8 | test_subpatch MATCH; prerequisite for test_route, test_float, test_dollar_arg, test_loadbang, test_declare |
 | S5 | one ordinal space per canvas + general `pd` sub-patch flattening incl. signal sub-patches (fix D3) | compare-bin 0 differing predicted (no D3 file is in the 3 corpora); new sub-patch probes MATCH | test_subpatch, test_inlet (with `inlet~`/`snapshot~`), sub-patch probes |
-| S6 | user abstractions (local dir, `declare -path`, hvcc order §2.3), `$0` counter and `$N` substitution (§2.4), `floatatom` via its abstraction semantics | the verbatim vectors below MATCH all 7 columns + ARM link; a shadowing probe (local `osc~.pd`) behaves as hvcc | test_loadbang, test_declare, test_local_search, test_dollar_arg, test_top_level_dollar_args, test_variable_args, test_list_store2 (+ w1's del dispatch and `send`) |
+| S6 part 1 (cycle 48, done) | user abstractions (local dir, `declare -path`, hvcc order §2.3), `$0` counter and `$N` substitution (§2.4), inlined + flattened (control only) | predicted set first; compare-bin 0; vectors MATCH 7/7 + ARM; shadowing probe (local `mtof.pd`) as hvcc | MEASURED: test_declare, test_local_search, test_dollar_arg, test_route MATCH; test_loadbang / test_top_level_dollar_args / test_variable_args wait on `control.rs` |
+| S6 part 2 | signal abstractions (needs S5), `@hv_arg` defaults, `floatatom` via its abstraction, lifting the `DOLLAR_HELD` hold | as S6 part 1 | test_list_store2, signal_expr / signal_cyclone tests (`t_delays*`), guerilla |
 | S7 (Phase 4, D57) | clang-style diagnostics from the tree's positions (`-fdiagnostics-format=json`) | DevX suite baseline first (D57) | DevX scenarios |
 | S8 (Phase 5, D26) | `expr` / `expr~` parser of §3 + lowering; `fexpr~` only beyond hvcc parity | `test_control_expr.py` / `test_signal_expr.py` vectors under the SNR oracle | 76 + 79 corpus boxes |
 
@@ -382,9 +461,11 @@ then MATCHES is measured when that step runs, not claimed here.
   discards.
 * Pd quotes are from Pd `master` 75381de (2026-10-29), not a pinned Pd release; `binbuf_text` has been stable for years but
   a later Pd could differ.
-* Parts 3–4 beyond S4 are design; Part 2 has the tree, `Compat::Pdparse` (S2) and `Compat::Hvcc` (S4, shipping): no
-  abstraction loader (only the S4 refusal guard), no `$`-resolution, no expr parser yet. The guard checks `#X obj` classes
-  only (not `floatatom` / `symbolatom`, which hvcc maps to `libs/pd`), resolves relative to the path as given on the
-  command line, and does not follow nested abstractions. `Compat::Hvcc`'s escaped-space rule is applied to the trimmed record
+* Parts 3–4 beyond S6 part 1 are design; Part 2 has the tree, `Compat::Pdparse` (S2), `Compat::Hvcc` (S4, shipping) and
+  the abstraction loader (S6 part 1): no expr parser yet. The loader resolves paths relative to the path as given on the
+  command line (hvcc joins a relative `-path` onto `search_paths[0]` a second time, so with a RELATIVE root path hvcc's own
+  declare lookup goes wrong — pdlang uses the root's directory once); a `ParseError` from the inlined (virtual) text carries
+  virtual record numbers (none seen); `HVCC_LIB_COST` is valid for the pinned hvcc only (regenerate with `gen_libcost.py`
+  on a new pin); `@hv_arg`, signal abstractions and GOP (`#X coords`) abstractions are refused. `Compat::Hvcc`'s escaped-space rule is applied to the trimmed record
   text, so a record ending in `\ ` (0 in the corpus) loses that space as before. The S2 proof covers the files the container mounts; the 3 OwlProgram files were
   not run in cycle 46 (cycle 45 tokenized a scratch snapshot of them).
