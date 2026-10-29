@@ -1,6 +1,6 @@
 # DESIGN — hvcc's `__log2~f` and `ftom~` / `powtodb~` / `rmstodb~` (BACKLOG B33, cycle 40)
 
-Status: **characterisation only** (cycle 40, `w2-shimlog2`; no `src/` change). pdlang still refuses all three
+Status: **LANDED in cycle 41** (`w1-log2`, §6). Written as characterisation in cycle 40 (`w2-shimlog2`; no `src/` — today `Project/` — change then). Until cycle 41 pdlang refused all three
 abstractions (`GRAPH LOWERING FAILED: ftom~ (node 3) needs hvcc's `__log2~f` primitive …`,
 `harness/evidence/shimlog2-cycle40/log2/pdlang_refusal.txt`). This doc is the recipe for the cycle that lowers them.
 All hvcc quotes are from mainline hvcc at `../owl-hvcc-migration/upstream/hvcc/` (git `6fa166d`, "Merge branch
@@ -182,3 +182,29 @@ gated targets (native, wasm) is measured to be zero (§4.1, §4.2). Concretely:
 Not recommended: re-implementing `logf` in IR (bit tricks or a polynomial) to get "libm-independence". That would
 diverge from the oracle's libm on exactly the 6 874-class inputs, and it is the elaborate core-library workaround the
 operator rule forbids. Following hvcc's SSE/NEON approximation would miss the scalar oracle by up to 0.043 in log2.
+
+## 6. Landed (cycle 41, `w1-log2`, branch `cycle41/w1-log2`)
+
+Evidence: `harness/evidence/log2-cycle41.txt` (index) and `harness/evidence/log2-cycle41/`.
+
+- **`__log2~f`** = `UnOp::Log2` in `Project/src/slice0.rs` (`log2_f32`): `declare float @logf(float)` (external), ONE call per
+  `__log2~f` carrying the call-site attribute `nobuiltin`, then `fmul float f0x3FB8AA3B, %logf` (constant first, `LOG2_K =
+  f32::from_bits(0x3FB8_AA3B)`; a unit test parses hvcc's literal `1.442695040888963` and checks the bits). No `llvm.log*`,
+  no `log2f`, no fast-math flag. Same IR on native / wasm32 / thumbv7em (`log2-cycle41/ir_quotes.txt`). The linked
+  objects resolve it from the target libc: native `logf@GLIBC_2.27`; wasm wasi-libc `logf` (defined in the linked
+  module); ARM newlib `logf` + `__ieee754_logf` (`log2-cycle41/arm_link_symbols.txt`).
+- **Abstractions**, §2 / §3 op for op: `ftom~` = `maxnum(x,0)` → `fmul 0x3DFA7ED2` → log2 → `fmul 12` (0 fma);
+  `powtodb~` / `rmstodb~` = `maxnum(x,0)` → log2 → `llvm.fma(log2, k, 100)` → `maxnum(·,0)` (1 fma each, = hvcc's
+  `__hv_fma_f`). No fusion across the abstraction boundary (as `mtof~`): `l8_chain` (`ftom~ → +~ 0.25`) keeps hvcc's count.
+- **Parity:** 8 probes (`l1`–`l8`: the two cycle-40 probes, inputs ≤ 0, ±inf/NaN inputs, denormals, ~3e38 inputs, the
+  0-dB crossing of `powtodb~`/`rmstodb~`, a chain through `mtof~`/`dbtopow~`/`dbtorms~`) × 48000/480/100, 44100/37/300,
+  48000/1/3000, 96000/64/500, `--ctx-partition 1,7,64,480,13`: **32/32 pass, every native / ctx / wasm / wasm-ctx column
+  inf with 0 differing samples vs both oracles, fma == hvcc on every target, ARM links, `inexact=0`**; non-finite
+  positions match exactly (B30). The §4 expectation (bit-exact on native and wasm) holds on these inputs.
+- **Still refused** (new diagnostics, `log2_family_checks`; B26 rows `herr41_e01`–`e03` replace `herr38_e03`–`e05`):
+  a creation argument (hvcc ACCEPTS `ftom~ 5` and ignores it, its process() is the bare body — measured, not lowered),
+  an edge into inlet 1 (hvcc REFUSES it: `connects to out-of-range let`), and no signal into inlet 0 (hvcc feeds its
+  ZERO buffer straight into `__hv_log2_f`, dropping the `max~ 0` — measured, not lowered). `log2-cycle41/herr/hvcc_on_refusals.txt`.
+- **ARM newlib `logf` agreement (R15): UNKNOWN** (no ARM run, D16): the image has no newlib source and no `qemu-arm`, so
+  newlib's fdlibm `__ieee754_logf` cannot be run on the host. Per the core-library rule nothing is worked around; ARM
+  rows are link-only as before.

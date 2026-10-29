@@ -221,6 +221,47 @@ sig~, osc~, dac~); all are hvcc-MATCH rows:
   binop is IGNORED (hvcc: "Heavy does not support sending bangs to binop objects to return the
   previous output"), so the task text's "bang re-outputs" is NOT hvcc behaviour and is not modelled.
 
+### 4.3 What landed in cycle 41 (w2-ctlmsg, task 41.2)
+
+- **LANDED:** targets 8 and 10 — test_msg, test_msg_remote_args, test_remote_msg, test_send_receive line-exact vs
+  golden AND hvcc `HV_SIMD_NONE` on native (gcc) and wasm (emcc oracle), ARM link OK; gated in `ctlvec-pdlang`
+  (15 upstream rows) with probes c1–c5, the cycle-40 judge's j5/j6 and a third negative n3 (bus receiver order
+  reversed in the golden). Evidence: `harness/evidence/ctlmsg-cycle41.txt`; hvcc C quoted in
+  `harness/evidence/ctlmsg-cycle41/hvcc_C_quotes.txt`.
+- **`,` sequencing** (§8): hvcc's `PdMessageObject` split, op for op (`control::split_msg`): `\;` parts, empties
+  dropped, local parts split on `\,`; each part built and sent in order with its own `$N`
+  (`ControlMessage.get_C_impl`). A leading `\;` leaves the first part LOCAL (hvcc quirk, kept; probe c5).
+- **`;` remote sends** (§8): hvcc's `PdParser.__create_send_recv` — per remote part a NEW message box + `send
+  <receiver>`, connected from OUTLET 0 of every upstream object of the original box, appended after every file
+  connection (so it fires after that outlet's other receivers; probe c2). An empty remote (`; y`) sends nothing.
+- **Internal control buses** (§9): `s`/`send` → every `r`/`receive` of the name, in hvcc's
+  `group_control_receivers` order: priority descending, default `depth*1000 - instance` = deeper canvases first,
+  then FILE (instantiation) order — not connect order, not x (probe c1, generated C quoted). Bare `s` ↔ bare `r`
+  (name `""`). An `s` with no receiver is a no-op; an `r` with no internal sender keeps its host-input refusal.
+- **`pd` sub-patches** (`pdparse::parse_nested`): a CONTROL sub-patch (no `~` object, no array / coords) is
+  flattened — inlets / outlets by x position (`PdGraph`), edges spliced in place; a signal sub-patch keeps the
+  historical flat parse. **B37:** a control self-connection is refused (NEW diagnostic; `del` keeps its old text).
+- **NOT landed / still refused** (rows in `harness/evidence/ctlmsg-cycle41/corpus-errors-ctl41.txt`): `,`/`;`
+  reached from a `del` dispatch or reaching a signal object (OLD text, row herr35_h14 unchanged); a send from a
+  `del` dispatch; `;` fed from an outlet ≠ 0 (hvcc re-wires it from outlet 0 — not reproduced); `;` inside a
+  sub-patch; `s` right inlet; edges into `r`; `r`/`s` with 2+ args (priority / `@hv_param`); numeric / `$` names.
+
+## 8. Message `,` / `;` (cycle 41)
+
+`PdMessageObject.__init__`: `semi_split = obj_args[0].replace(r"\$", "$").split(r"\;")`, `[x for x in semi_split
+if x]`; `local = [li.strip().split() for li in semi_split[0].split(r"\,") if len(li.strip()) > 0]`; remote =
+`{receiver: l_split[0], message: l_split[1:]}` per later part. `PdParser.__create_send_recv`: `msg =
+PdMessageObject("msg", [" ".join(remote["message"])])`, `send = PdSendObject("send", [remote["receiver"]])`, `for
+conn in conns["0"]: g.add_parsed_connection(up_index, 0, msg_index, 0)`. `PdParser.get_pd_line`: a record ends at
+`;` but not `\;` (pdparse `split_records`).
+
+## 9. Control receiver order (cycle 41)
+
+`PdReceiveObject.to_hv`: "deeper receivers fire first. Receivers on the same level fire in the order of
+instantiation" — `priority = parent_graph.get_depth() * 1000 - instance`; `HeavyGraph.group_control_receivers`:
+`receivers.sort(key=lambda x: x.args["priority"], reverse=True)`, then each receiver's outlet connections are moved
+to ONE grouped receiver in that order; `HIrSend` calls it synchronously (`cSend_*` → `cReceive_*`).
+
 ## 6. Control fan-out order (cycle 40)
 
 hvcc calls the receivers of one outlet in `#X connect` FILE order, depth-first:
