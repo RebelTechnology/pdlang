@@ -257,8 +257,9 @@ file order, then `table` objects in node order); every earlier patch keeps its l
 |---|---|---|---|
 | 4s | `tabT_buf` | f32 x `len` | one control table: hvcc's `HvTable` buffer (`hTable_getLength` = `hTable_getSize` = `len` under HV_SIMD_NONE) |
 
-* **Size.** `len` is hvcc's: an `#X array` = `max(int(SIZE), #A values)` (pd2hv `finalize_array`; a non-empty value
-  list sets the size, HLangTable); a `table` object = its integer SIZE, 0 when absent. A zero-length table gets NO slot.
+* **Size.** `len` is hvcc's: an `#X array` with `n` `#A` values = `n` when `n > 0` (HLangTable), after pd2hv's
+  `finalize_array` appended `max(SIZE, n) - SIZE` zeros to an array it finalizes (cycle 51, B59:
+  DESIGN-control-runtime §18), else `int(SIZE)`; a `table` object = its integer SIZE, 0 when absent. A zero-length table gets NO slot.
   At most 2^20 floats per table (4 MiB), else refused (r50_08). No SIMD padding and no mirror word: nothing pdlang
   emits reads past `len` (hvcc allocates `size + HV_N_SIMD`; under HV_SIMD_NONE `size == len`).
 * **Alignment.** 4 bytes (the slot grid). hvcc's SIMD buffer alignment is not needed: no vector load touches a table.

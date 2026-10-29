@@ -367,6 +367,21 @@ number (`harness/evidence/tables-cycle50/hvcc_quotes.txt` [P3] [P5]) — plus th
 `pdtree::tests::array_records_reach_the_patch`. What the records MEAN (sizes, values, names) is `control::table_defs`
 (DESIGN-control-runtime §18).
 
+### 2.12 Array finalize and the GUI atom records (cycle 51, B59 + B19 step 14)
+
+* **`ArrayDecl::finalized`** (`pdtree::array_decls`): pd2hv's `graph_from_canvas` holds ONE `obj_array` per canvas and
+  runs `finalize_array` only at that canvas's `#X restore` or when a later `#X array` starts in the same canvas
+  (`harness/evidence/gui-cycle51/hvcc_quotes.txt` [B2]-[B4]); the last array of a ROOT canvas (a file's own canvas,
+  which has no restore) is never finalized. `array_decls` records exactly that per array (`c.restore.is_some() ||` a
+  later array of the canvas); `control::table_defs` applies it (DESIGN-control-runtime §18). Measured: g51d (root
+  arrays) MATCH with hvcc agreeing.
+* **`#X floatatom` / `#X symbolatom`** stay Placeholder nodes (they take an ordinal, `[H6]`), but now carry their atoms
+  after `x y` in `Node::body` (`width lower upper label_pos label receive send ...`) in `pdparse::parse_patch` and in the
+  pdtree legacy lowering alike (either `Compat`), so the S2 proof and the S4 carrier set are unchanged (driver:
+  different=0, S4 = the 8 carriers). pd2hv strips a trailing `, f N` width before splitting [G3] (`strip_width`,
+  already). `pdparse::dump` does not print `body`, so the CLI dump is unchanged. The meaning (receive = body[5], send =
+  body[6], `-` = none) is `control::desugar_gui` (DESIGN-control-runtime §19).
+
 ## 3. The `expr` grammar
 
 ### 3.1 What the oracle actually accepts
