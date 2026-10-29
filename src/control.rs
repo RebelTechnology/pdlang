@@ -10887,7 +10887,14 @@ pub fn extern_decl(n: &Node) -> Result<Option<(ExternKind, ExternAttrs)>, String
         }
         let (mn, mx, d) = (at.min.unwrap(), at.max.unwrap(), at.default.unwrap());
         let what = if recv { "Receiver" } else { "Send" };
-        if !(mn <= d) {
+        // Python's `not (a <= b)` (true for a NaN, too).
+        let le = |a: f64, b: f64| {
+            matches!(
+                a.partial_cmp(&b),
+                Some(std::cmp::Ordering::Less | std::cmp::Ordering::Equal)
+            )
+        };
+        if !le(mn, d) {
             return Err(cerr(
                 n,
                 &format!(
@@ -10897,7 +10904,7 @@ pub fn extern_decl(n: &Node) -> Result<Option<(ExternKind, ExternAttrs)>, String
                 ),
             ));
         }
-        if !(d <= mx) {
+        if !le(d, mx) {
             return Err(cerr(
                 n,
                 &format!(
@@ -10949,7 +10956,12 @@ fn parse_pd_raw_args(n: &Node) -> Result<ExternAttrs, String> {
         toks.iter()
             .position(|t| matches!(t, RawTok::S(s) if s == k))
     };
-    let rej = |m: String| cerr(n, &format!("{} (a PdRawException, an ERROR): {}", m, HVCC_REJECTS));
+    let rej = |m: String| {
+        cerr(
+            n,
+            &format!("{} (a PdRawException, an ERROR): {}", m, HVCC_REJECTS),
+        )
+    };
     let num = |t: Option<&RawTok>| -> Result<Option<f64>, String> {
         match t {
             None => Ok(None),
@@ -11082,7 +11094,14 @@ fn extern_key(name: &str) -> String {
 #[allow(clippy::type_complexity)]
 pub fn host_params(
     patch: &Patch,
-) -> Result<Option<(Vec<HostParam>, Vec<(String, ExternKind)>, HashMap<usize, u32>)>, String> {
+) -> Result<
+    Option<(
+        Vec<HostParam>,
+        Vec<(String, ExternKind)>,
+        HashMap<usize, u32>,
+    )>,
+    String,
+> {
     let mut recv: Vec<(String, Option<(ExternKind, ExternAttrs)>, &Node)> = Vec::new();
     let mut send: Vec<(String, (ExternKind, ExternAttrs), &Node)> = Vec::new();
     // Names + kinds of EVERY extern receive (connected or not): each is a host receiver, so the queue
@@ -11113,7 +11132,11 @@ pub fn host_params(
             } else {
                 send_hash.insert(n.index, hv_hash_str(nm));
             }
-            let live = if is_recv_obj(n) { has_out(n) } else { has_in(n) };
+            let live = if is_recv_obj(n) {
+                has_out(n)
+            } else {
+                has_in(n)
+            };
             if live && !extern_name_ok(nm) {
                 return Err(cerr(
                     n,
@@ -11161,7 +11184,10 @@ pub fn host_params(
                 ),
             ));
         }
-        let kind = g.iter().find_map(|(d, _)| d.as_ref().map(|(k, _)| *k)).unwrap();
+        let kind = g
+            .iter()
+            .find_map(|(d, _)| d.as_ref().map(|(k, _)| *k))
+            .unwrap();
         let attrs: Vec<(&ExternAttrs, &Node)> = g
             .iter()
             .filter_map(|(d, n)| d.as_ref().map(|(_, a)| (a, *n)))
@@ -11228,11 +11254,17 @@ pub fn host_params(
         ),
         (
             "output parameter",
-            outs.keys().filter(|k| k.0 == 0).map(|k| k.1.clone()).collect(),
+            outs.keys()
+                .filter(|k| k.0 == 0)
+                .map(|k| k.1.clone())
+                .collect(),
         ),
         (
             "output event",
-            outs.keys().filter(|k| k.0 == 1).map(|k| k.1.clone()).collect(),
+            outs.keys()
+                .filter(|k| k.0 == 1)
+                .map(|k| k.1.clone())
+                .collect(),
         ),
     ];
     for (kind, keys) in &lists {
@@ -15034,8 +15066,9 @@ mod hostrecv_tests {
         assert_eq!(prints, ["A"]);
     }
 
-    /// A host-less receive whose output can reach a signal object keeps its refusal; so do
-    /// `@hv_param` / `@hv_event` receives (positioned).
+    /// A host-less receive whose output can reach a signal object keeps its refusal. Cycle 58 (B60
+    /// step 3): `@hv_param` / `@hv_event` receives are no longer refused (D102's exception ends):
+    /// they are host receivers of a queue plan with a descriptor entry.
     #[test]
     fn hostless_receive_to_signal_and_extern_receives_stay_refused() {
         let e = build(
@@ -15045,17 +15078,22 @@ mod hostrecv_tests {
         )
         .unwrap_err();
         assert!(e.contains("`r` (node 3): runtime / host input"), "{}", e);
-        for ext in ["@hv_param", "@hv_event"] {
-            let e = build(&format!(
+        for (ext, ptype) in [("@hv_param", 0), ("@hv_event", 2)] {
+            let p = build(&format!(
                 "#X obj 0 0 loadbang;\n#X msg 0 0 1;\n#X obj 0 0 print p;\n#X obj 0 0 r g {};\n\
                  #X obj 0 0 print q;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n",
                 ext
             ))
-            .unwrap_err();
-            assert!(
-                e.contains("`r` (node 3)") && e.contains("@hv_param"),
-                "{}",
-                e
+            .unwrap()
+            .unwrap();
+            let q = p.queue.expect("a queue plan");
+            assert!(q.targets.iter().any(|t| t.host == Some(hv_hash_str("g"))));
+            assert_eq!(
+                q.params
+                    .iter()
+                    .map(|x| (x.name.as_str(), x.ptype))
+                    .collect::<Vec<_>>(),
+                vec![("g", ptype)]
             );
         }
     }
@@ -15807,8 +15845,17 @@ mod midiout_tests {
             "{}",
             e
         );
-        let e = err("#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X obj 0 30 s x @hv_param;\n#X connect 0 0 1 0;\n");
-        assert!(e.contains("more than one argument"), "{}", e);
+        // Cycle 58 (B60 step 3): a plain `s x @hv_param` is a host PARAMETER send now (a bang:
+        // n = 0 atoms); its old "more than one argument" refusal is gone.
+        let q = ControlPlan::build(&parse_patch("#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X obj 0 30 s x @hv_param;\n#X connect 0 0 1 0;\n").unwrap())
+            .unwrap()
+            .unwrap()
+            .queue
+            .unwrap();
+        assert!(matches!(
+            q.targets[0].body.as_slice(),
+            [QStmt::HostSend { atoms, .. }] if atoms.is_empty()
+        ));
     }
 }
 
@@ -15915,18 +15962,38 @@ mod host_param_decl_tests {
             (Some(0.0), Some(1.0), Some(0.5), Some("float"), None)
         );
         let a = attrs("s X @hv_param 0 10 2 int");
-        assert_eq!((a.max, a.default, a.typ.as_deref()), (Some(10.0), Some(2.0), Some("int")));
-        assert_eq!(decl("r X @hv_event").unwrap(), Some((ExternKind::Event, ExternAttrs::default())));
+        assert_eq!(
+            (a.max, a.default, a.typ.as_deref()),
+            (Some(10.0), Some(2.0), Some("int"))
+        );
+        assert_eq!(
+            decl("r X @hv_event").unwrap(),
+            Some((ExternKind::Event, ExternAttrs::default()))
+        );
         // min 2 with the default 0.5 < 2: hvcc's error
         let e = decl("r X @hv_param 2 3").unwrap_err();
-        assert!(e.contains("less than the minimum") && e.contains(HVCC_REJECTS), "{}", e);
+        assert!(
+            e.contains("less than the minimum") && e.contains(HVCC_REJECTS),
+            "{}",
+            e
+        );
         let e = decl("r X @hv_param 0 1 2").unwrap_err();
-        assert!(e.contains("greater than the maximum") && e.contains(HVCC_REJECTS), "{}", e);
+        assert!(
+            e.contains("greater than the maximum") && e.contains(HVCC_REJECTS),
+            "{}",
+            e
+        );
         // a non-number: hvcc warns (accepts) -> refused with that cause; `inf` may be read
-        assert!(decl("r X @hv_param lo").unwrap_err().contains("hvcc accepts it"));
+        assert!(decl("r X @hv_param lo")
+            .unwrap_err()
+            .contains("hvcc accepts it"));
         // pdlang's lexer reads `inf` as a number; hvcc's C would carry `inff`
-        assert!(decl("r X @hv_param 0 inf").unwrap_err().contains("non-finite"));
-        assert!(decl("r X @hv_param 0 1_0").unwrap_err().contains("may read it as a number"));
+        assert!(decl("r X @hv_param 0 inf")
+            .unwrap_err()
+            .contains("non-finite"));
+        assert!(decl("r X @hv_param 0 1_0")
+            .unwrap_err()
+            .contains("may read it as a number"));
         // not externs: a plain bus, a priority
         assert_eq!(decl("r X").unwrap(), None);
         assert_eq!(decl("r X 3").unwrap(), None);
@@ -15944,25 +16011,47 @@ mod host_param_decl_tests {
         let a = attrs("r F @owl Bowl @owl_min 400 @owl_max 4000");
         assert_eq!((a.default, a.raw.as_deref()), (Some(1800.0), Some("Braw")));
         let a = attrs("s E @raw B -1 1");
-        assert_eq!((a.min, a.max, a.default), (Some(-1.0), Some(1.0), Some(1.0)));
+        assert_eq!(
+            (a.min, a.max, a.default),
+            (Some(-1.0), Some(1.0), Some(1.0))
+        );
         // no range check on @raw (witch-template's `Rate`: min 4000 > max 10)
         let a = attrs("r Rate @owl E 4000 10 1000");
-        assert_eq!((a.min, a.max, a.default), (Some(4000.0), Some(10.0), Some(1000.0)));
+        assert_eq!(
+            (a.min, a.max, a.default),
+            (Some(4000.0), Some(10.0), Some(1000.0))
+        );
         // @hv_param then @owl: the raw dict wins for min / max / default, type stays (the token `@owl`)
         let (k, a) = decl("r X @hv_param 0 10 5 @owl A").unwrap().unwrap();
         assert_eq!(k, ExternKind::Param);
-        assert_eq!((a.max, a.default, a.typ.as_deref()), (Some(1.0), Some(0.5), Some("@owl")));
+        assert_eq!(
+            (a.max, a.default, a.typ.as_deref()),
+            (Some(1.0), Some(0.5), Some("@owl"))
+        );
         // @hv_event + @owl -> param
-        assert_eq!(decl("r X @hv_event @owl A").unwrap().unwrap().0, ExternKind::Param);
+        assert_eq!(
+            decl("r X @hv_event @owl A").unwrap().unwrap().0,
+            ExternKind::Param
+        );
         // only a WHOLE `@owl` / `@raw` element turns it on
         assert_eq!(decl("r X @owl_min 3").unwrap(), None);
         // hvcc's errors and the order-dependent cases
-        assert!(decl("r X @owl A @owl_min").unwrap_err().contains("missing its value"));
-        assert!(decl("r X @owl A @owl_max q").unwrap_err().contains("is not numeric"));
-        assert!(decl("r X @owl").unwrap_err().contains("missing assigned parameter"));
-        assert!(decl("r X @owl A 0 1 0.5 @owl_min 0.2").unwrap_err().contains("set iteration order"));
+        assert!(decl("r X @owl A @owl_min")
+            .unwrap_err()
+            .contains("missing its value"));
+        assert!(decl("r X @owl A @owl_max q")
+            .unwrap_err()
+            .contains("is not numeric"));
+        assert!(decl("r X @owl")
+            .unwrap_err()
+            .contains("missing assigned parameter"));
+        assert!(decl("r X @owl A 0 1 0.5 @owl_min 0.2")
+            .unwrap_err()
+            .contains("set iteration order"));
         assert!(attrs("r X @owl A 0 1 0.5 @owl_min 0").min == Some(0.0)); // equal: no conflict
-        assert!(decl("r X @raw A @raw_param B").unwrap_err().contains("set iteration order"));
+        assert!(decl("r X @raw A @raw_param B")
+            .unwrap_err()
+            .contains("set iteration order"));
         assert!(decl("r X @owl 3").unwrap_err().contains("numeric `@raw`"));
     }
 
@@ -15973,9 +16062,12 @@ mod host_param_decl_tests {
         // getParameterInfo order = receiver KEY order (`_2x` sorts after `B`), then outs, then out events
         let d = desc(&h("#X obj 0 0 r B @hv_event;\n#X obj 0 0 r 2x @hv_param;\n#X obj 0 0 r A @hv_param;\n#X obj 0 0 print p;\n#X obj 0 0 s Z @hv_event;\n#X obj 0 0 s Y @hv_param;\n#X obj 0 0 loadbang;\n#X connect 0 0 3 0;\n#X connect 1 0 3 0;\n#X connect 2 0 3 0;\n#X connect 6 0 4 0;\n#X connect 6 0 5 0;\n"));
         let names: Vec<(&str, u32)> = d.iter().map(|p| (p.name.as_str(), p.ptype)).collect();
-        assert_eq!(names, vec![("A", 0), ("B", 2), ("2x", 0), ("Y", 1), ("Z", 3)]);
+        assert_eq!(
+            names,
+            vec![("A", 0), ("B", 2), ("2x", 0), ("Y", 1), ("Z", 3)]
+        );
         assert_eq!((d[1].min, d[1].max, d[1].def), (0.0, 0.0, 0.0)); // an event: 0 / 0 / 0
-        // an unconnected receive / send is dropped before grouping (no conflict) and not exported
+                                                                     // an unconnected receive / send is dropped before grouping (no conflict) and not exported
         let d = desc(&h("#X obj 0 0 r Z @hv_param;\n#X obj 0 0 print Z;\n#X obj 0 0 r Z @hv_param 0 2 1;\n#X obj 0 0 s Gone @hv_param;\n#X connect 0 0 1 0;\n"));
         assert_eq!(d.len(), 1);
         assert_eq!((d[0].name.as_str(), d[0].max), ("Z", 1.0));
@@ -15984,15 +16076,33 @@ mod host_param_decl_tests {
         // a plain `r Z` grouped with an extern `r Z @hv_param` is a host receiver; attrs of the extern
         let p = parse_patch(&h("#X obj 0 0 r Z;\n#X obj 0 0 r Z @hv_param 0 4 2;\n#X obj 0 0 print p;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n")).unwrap();
         let (d, names, _) = host_params(&p).unwrap().unwrap();
-        assert_eq!((d.len(), d[0].max, names), (1, 4.0, vec![("Z".to_string(), ExternKind::Param)]));
+        assert_eq!(
+            (d.len(), d[0].max, names),
+            (1, 4.0, vec![("Z".to_string(), ExternKind::Param)])
+        );
         // hvcc's errors
         let e = host_params(&parse_patch(&h("#X obj 0 0 r X @hv_param;\n#X obj 0 0 r X @hv_param 0 2 1;\n#X obj 0 0 print p;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n")).unwrap()).unwrap_err();
         assert!(e.contains("conflicting min/max/default"), "{}", e);
         let e = host_params(&parse_patch(&h("#X obj 0 0 r ab @owl A;\n#X obj 0 0 r AB @owl B;\n#X obj 0 0 print p;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n")).unwrap()).unwrap_err();
-        assert!(e.contains("conflicting input parameter names `AB` and `ab`"), "{}", e);
+        assert!(
+            e.contains("conflicting input parameter names `AB` and `ab`"),
+            "{}",
+            e
+        );
         // no extern at all, or only cycle 55's MIDI output sends: None (every earlier patch unchanged)
-        assert!(host_params(&parse_patch(&h("#X obj 0 0 r X;\n#X obj 0 0 s X;\n")).unwrap()).unwrap().is_none());
-        assert!(host_params(&parse_patch(&h("#X obj 0 0 loadbang;\n#X obj 0 0 s __hv_noteout @hv_param;\n#X connect 0 0 1 0;\n")).unwrap()).unwrap().is_none());
+        assert!(
+            host_params(&parse_patch(&h("#X obj 0 0 r X;\n#X obj 0 0 s X;\n")).unwrap())
+                .unwrap()
+                .is_none()
+        );
+        assert!(host_params(
+            &parse_patch(&h(
+                "#X obj 0 0 loadbang;\n#X obj 0 0 s __hv_noteout @hv_param;\n#X connect 0 0 1 0;\n"
+            ))
+            .unwrap()
+        )
+        .unwrap()
+        .is_none());
     }
 
     /// The descriptor of the two OWL targets (owl/*.pd, verbatim) = hvcc's IR metadata (hvcc_gen_C.txt):
@@ -16001,13 +16111,26 @@ mod host_param_decl_tests {
     fn owl_target_descriptors() {
         let root = env!("CARGO_MANIFEST_DIR");
         let rd = |f: &str| {
-            std::fs::read_to_string(format!("{}/../harness/evidence/hvparam-cycle58/owl/{}", root, f))
-                .unwrap()
+            std::fs::read_to_string(format!(
+                "{}/../harness/evidence/hvparam-cycle58/owl/{}",
+                root, f
+            ))
+            .unwrap()
         };
         let d = desc(&rd("HeavyTest.pd"));
         let got: Vec<(&str, u32, u32, f32, f32, f32, &str)> = d
             .iter()
-            .map(|p| (p.name.as_str(), p.hash, p.ptype, p.min, p.max, p.def, p.raw.as_str()))
+            .map(|p| {
+                (
+                    p.name.as_str(),
+                    p.hash,
+                    p.ptype,
+                    p.min,
+                    p.max,
+                    p.def,
+                    p.raw.as_str(),
+                )
+            })
             .collect();
         assert_eq!(
             got,
@@ -16022,7 +16145,10 @@ mod host_param_decl_tests {
         let d = desc(&rd("witch-template.pd"));
         assert_eq!(d.len(), 11); // Button1 / Button4 are unconnected: hvcc drops them
         let rate = d.iter().find(|p| p.name == "Rate").unwrap();
-        assert_eq!((rate.hash, rate.min, rate.max, rate.def), (0xC09CC12B, 4000.0, 10.0, 1000.0));
+        assert_eq!(
+            (rate.hash, rate.min, rate.max, rate.def),
+            (0xC09CC12B, 4000.0, 10.0, 1000.0)
+        );
         // both patches drive signal objects from a parameter: refused with that cause
         for f in ["HeavyTest.pd", "witch-template.pd"] {
             let e = ControlPlan::build(&parse_patch(&rd(f)).unwrap()).unwrap_err();
@@ -16036,8 +16162,15 @@ mod host_param_decl_tests {
         let h = |m: &str| {
             format!("#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X msg 0 30 {};\n#X obj 0 60 s P @hv_event;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n", m)
         };
-        let q = ControlPlan::build(&parse_patch(&h("bang")).unwrap()).unwrap().unwrap().queue.unwrap();
-        assert!(q.targets[0].body.iter().any(|s| matches!(s, QStmt::HostSend { atoms, .. } if atoms.is_empty())));
+        let q = ControlPlan::build(&parse_patch(&h("bang")).unwrap())
+            .unwrap()
+            .unwrap()
+            .queue
+            .unwrap();
+        assert!(q.targets[0]
+            .body
+            .iter()
+            .any(|s| matches!(s, QStmt::HostSend { atoms, .. } if atoms.is_empty())));
         assert_eq!(q.params.len(), 1);
         assert_eq!(q.params[0].ptype, 3);
         for m in ["1 2 3 4 5", "foo"] {

@@ -8467,7 +8467,12 @@ fn build_param_info<'ctx>(
     builder.position_at_end(bfill);
     let bdef = c.append_basic_block(f, "invalid");
     let cases: Vec<_> = (0..ps.len())
-        .map(|i| (i32t.const_int(i as u64, false), c.append_basic_block(f, "p")))
+        .map(|i| {
+            (
+                i32t.const_int(i as u64, false),
+                c.append_basic_block(f, "p"),
+            )
+        })
         .collect();
     builder.build_switch(idx, bdef, &cases).unwrap();
     let store = |name: &str, hash: u32, ty: u32, v: [f32; 3], raw: &str, vt: &str, tag: &str| {
@@ -19238,7 +19243,13 @@ mod host_param_tests {
             assert_eq!(unsafe { f.call(n, &mut x) }, n);
             assert_eq!(
                 (s(x.name), x.hash, x.ty, x.min, s(x.raw)),
-                ("invalid parameter index".to_string(), 0, 0, 0.0, String::new())
+                (
+                    "invalid parameter index".to_string(),
+                    0,
+                    0,
+                    0.0,
+                    String::new()
+                )
             );
         }
     }
