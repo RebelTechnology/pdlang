@@ -148,6 +148,10 @@ pub struct ControlPlan {
     /// `print`), docs/DESIGN-control-timed.md section 6 step 1. `None` on every
     /// patch the static schedule lowers (their plan, IR and bytes are unchanged).
     pub timed: Option<TimedPlan>,
+    /// Cycle 46: the run-time control queue (self-rearming delays: `metro`, control
+    /// `line`), docs/DESIGN-control-timed.md section 6 step 2. `None` on every patch
+    /// an earlier path lowers (their plan, IR and bytes are unchanged).
+    pub queue: Option<QueuePlan>,
 }
 
 /// Classes that make a patch "have control" (engage this module).
@@ -3632,6 +3636,20 @@ impl ControlPlan {
                 }
                 match Self::build_mode(patch, true) {
                     Ok(p) => Ok(p),
+                    // Cycle 46: the run-time queue for what needs it. Its own refusals
+                    // keep the cycle-45 text as the prefix (no corpus-errors row moves,
+                    // B26) and name the new reason after it.
+                    Err(te) if te.contains(TIMED_QUEUE_REFUSAL) => match build_queue(patch) {
+                        Ok(q) => Ok(Some(ControlPlan {
+                            queue: Some(q),
+                            ..ControlPlan::default()
+                        })),
+                        Err(qe) if is_new_queue_refusal(&qe) => Err(format!(
+                            "{}; the run-time control queue refuses it: {}",
+                            te, qe
+                        )),
+                        Err(_) => Err(te),
+                    },
                     Err(te) if is_new_timed_refusal(&te) => Err(te),
                     Err(_) => Err(e),
                 }
@@ -4105,6 +4123,7 @@ impl ControlPlan {
             oscs,
             sigs,
             timed: timed_plan,
+            queue: None,
         }))
     }
 
@@ -6766,14 +6785,22 @@ mod timed_tests {
     /// diagnostic; a 9th pending message, a timer into a binop are refused.
     #[test]
     fn timed_refusals() {
+        // Cycle 46: what needs the run-time queue now lowers there (queue_tests).
         for f in ["test-metro.pd", "test-line.pd"] {
-            let e = ControlPlan::build(&parse_patch(&up(f)).unwrap()).unwrap_err();
-            assert!(e.contains(TIMED_QUEUE_REFUSAL), "{}: {}", f, e);
+            let p = ControlPlan::build(&parse_patch(&up(f)).unwrap())
+                .unwrap()
+                .unwrap();
+            assert!(p.timed.is_none() && p.queue.is_some(), "{}", f);
+        }
+        for f in ["r03_self_rearming_del.pd", "r05_flush_reenters_pipe.pd"] {
+            let pd = ev(&format!("ctltimed-cycle45/herr/{}", f));
+            let p = ControlPlan::build(&parse_patch(&pd).unwrap())
+                .unwrap()
+                .unwrap();
+            assert!(p.queue.is_some(), "{}", f);
         }
         for (f, want) in [
-            ("r03_self_rearming_del.pd", TIMED_QUEUE_REFUSAL),
             ("r04_nine_pending_pipe.pd", TIMED_SLOTS_REFUSAL),
-            ("r05_flush_reenters_pipe.pd", TIMED_QUEUE_REFUSAL),
             ("r06_ts_2pow32.pd", TIMED_TS_REFUSAL),
             ("r07_timer_into_binop.pd", TIMED_TIMER_OUT),
             ("r08_timer_arg.pd", TIMED_TIMER_ARGS),
@@ -6841,5 +6868,2305 @@ mod timed_tests {
             .unwrap();
         assert!(p.timed.is_none());
         assert_eq!(p.dispatches.len(), 1);
+    }
+}
+
+// ===========================================================================
+// Cycle 46 (task 46.1, B19 step 9): the RUN-TIME control queue.
+//
+// docs/DESIGN-control-timed.md sections 2-3 and 6 step 2; executable spec
+// `harness/control_timed_model.py`; docs/DESIGN-control-runtime.md section 14;
+// docs/STATE-ABI.md 4r. A control-only patch with a SELF-REARMING delay (`metro`,
+// control `line`, a `del` / `pipe` re-arming its own left inlet) has an unbounded
+// message history, so the cycle-45 compile-time simulation cannot tabulate it. Here
+// hvcc's own algorithm runs at run time: a fixed-capacity queue in ctx (by ts, FIFO
+// on equal ts), per-sample head dispatch in `pdlang_process`, and per dispatch
+// target a compiled BODY that evaluates the graph exactly as hvcc's generated C
+// does — message TYPES are known at compile time, float VALUES are run-time f32
+// (state cells, `samplerate`, `currentTime`), branches on run-time floats are real
+// branches. `metro`, `line`, `del` / `delay`, `pipe`, `timer`, `samplerate~` are
+// expanded from the VERBATIM text of hvcc's libs/pd abstractions (no hand-written
+// `metro` / `line` semantics); the value objects reuse the cycle-43/44 expansion.
+// Only a patch that the cycle-45 timed path refuses with TIMED_QUEUE_REFUSAL comes
+// here, so every patch an earlier path lowers keeps its plan, IR and bytes.
+// ===========================================================================
+
+/// `hvcc/interpreters/pd2hv/libs/pd/metro.pd`, verbatim.
+const LIB_METRO: &str = r#"#N canvas 115 218 483 232 10;
+#X obj 62 50 inlet;
+#X obj 255 7 inlet;
+#X obj 62 205 outlet;
+#X text 112 206 @hv_arg \$1 period float 1000 false;
+#N canvas 0 22 450 300 @hv_obj 0;
+#X obj 158 79 inlet;
+#X obj 173 183 outlet;
+#X obj 275 180 outlet;
+#X obj 116 183 outlet;
+#X restore 62 76 pd @hv_obj __switchcase 0 stop;
+#X msg 150 145 clear;
+#X obj 62 175 t a a;
+#N canvas 0 22 450 300 @hv_obj 0;
+#X obj 133 43 inlet;
+#X obj 197 44 inlet;
+#X obj 179 240 outlet;
+#X obj 272 47 inlet;
+#X restore 150 175 pd @hv_obj __delay;
+#X obj 62 122 bang;
+#X obj 62 145 t a a;
+#X text 264 162 minimum period is set to one sample;
+#X obj 255 145 max 1;
+#X obj 292 76 samplerate~;
+#X obj 292 99 / 1000;
+#X obj 255 123 *;
+#X obj 255 76 f \$1;
+#X obj 265 52 t a a;
+#X obj 265 29 loadbang;
+#X connect 0 0 4 0;
+#X connect 1 0 15 0;
+#X connect 4 0 5 0;
+#X connect 4 1 5 0;
+#X connect 4 2 8 0;
+#X connect 5 0 7 0;
+#X connect 6 0 2 0;
+#X connect 6 1 7 0;
+#X connect 7 0 6 0;
+#X connect 8 0 9 0;
+#X connect 9 0 6 0;
+#X connect 9 1 5 0;
+#X connect 11 0 7 2;
+#X connect 12 0 13 0;
+#X connect 13 0 14 1;
+#X connect 14 0 11 0;
+#X connect 15 0 14 0;
+#X connect 16 0 15 0;
+#X connect 16 1 12 0;
+#X connect 17 0 16 0;
+"#;
+/// `hvcc/interpreters/pd2hv/libs/pd/line.pd`, verbatim.
+const LIB_LINE: &str = r#"#N canvas 300 23 663 743 10;
+#X obj 118 709 outlet;
+#X obj 22 17 inlet target;
+#X obj 452 120 samplerate~;
+#X obj 437 317 / 1000;
+#X obj 437 293 *;
+#X obj 118 409 metro 20;
+#X obj 464 341 *;
+#X obj 465 363 / 1000;
+#X obj 118 449 f;
+#X obj 148 449 -;
+#X msg 118 378 1;
+#X obj 118 509 sel 0 1;
+#X msg 174 569 0;
+#X obj 118 479 <= 0;
+#X obj 159 649 +;
+#X obj 371 287 / 20;
+#X obj 270 457 /;
+#X obj 371 263 t f f;
+#X obj 190 276 t f f;
+#X obj 137 539 t b b;
+#X text 482 316 num samples to target;
+#X text 295 460 slope;
+#X obj 214 709 +;
+#X text 469 397 next output value;
+#X obj 452 142 t a a;
+#X obj 22 47 route stop set;
+#X msg 22 232 0;
+#X obj 165 202 inlet ramp;
+#X obj 373 17 inlet grain;
+#X text 284 691 @hv_arg \$1 initial_value float 0 false;
+#X text 284 707 @hv_arg \$2 grain float 20 false;
+#X obj 150 232 f 0;
+#X msg 103 93 0;
+#X obj 373 120 f \$2;
+#X obj 373 70 max 0;
+#X obj 373 143 sel 0;
+#X msg 373 167 20;
+#X obj 432 397 f \$1;
+#X obj 137 569 f;
+#X obj 118 649 f \$1;
+#X obj 62 187 t f b;
+#X obj 190 306 -;
+#X obj 174 597 t a a;
+#X obj 174 621 t a a;
+#X obj 195 458 t a a b;
+#X obj 373 193 t a a a;
+#X obj 118 679 t a a;
+#X obj 413 96 t a a a;
+#X obj 137 114 unpack f f;
+#X obj 103 70 t b b a b;
+#X obj 413 71 loadbang;
+#X connect 1 0 25 0;
+#X connect 2 0 24 0;
+#X connect 3 0 8 1;
+#X connect 4 0 3 0;
+#X connect 5 0 8 0;
+#X connect 6 0 7 0;
+#X connect 7 0 9 1;
+#X connect 8 0 9 0;
+#X connect 8 0 13 0;
+#X connect 9 0 8 1;
+#X connect 10 0 5 0;
+#X connect 11 0 39 0;
+#X connect 11 1 19 0;
+#X connect 12 0 42 0;
+#X connect 13 0 11 0;
+#X connect 14 0 39 1;
+#X connect 15 0 16 1;
+#X connect 16 0 43 0;
+#X connect 17 0 15 0;
+#X connect 17 1 4 0;
+#X connect 18 0 41 0;
+#X connect 18 1 38 1;
+#X connect 19 0 38 0;
+#X connect 19 1 12 0;
+#X connect 22 0 37 0;
+#X connect 24 0 4 1;
+#X connect 24 1 6 1;
+#X connect 25 0 26 0;
+#X connect 25 1 40 0;
+#X connect 25 2 49 0;
+#X connect 26 0 5 0;
+#X connect 27 0 31 1;
+#X connect 28 0 34 0;
+#X connect 31 0 17 0;
+#X connect 32 0 31 1;
+#X connect 33 0 35 0;
+#X connect 34 0 33 0;
+#X connect 35 0 36 0;
+#X connect 35 1 45 0;
+#X connect 36 0 45 0;
+#X connect 37 0 41 1;
+#X connect 38 0 39 0;
+#X connect 39 0 14 0;
+#X connect 39 0 46 0;
+#X connect 40 0 44 0;
+#X connect 40 1 26 0;
+#X connect 41 0 16 0;
+#X connect 42 0 43 0;
+#X connect 42 1 5 0;
+#X connect 43 0 14 1;
+#X connect 43 1 22 1;
+#X connect 44 0 39 1;
+#X connect 44 1 22 0;
+#X connect 44 2 12 0;
+#X connect 45 0 5 1;
+#X connect 45 1 15 1;
+#X connect 45 2 6 0;
+#X connect 46 0 0 0;
+#X connect 46 1 22 0;
+#X connect 47 0 33 0;
+#X connect 47 1 37 0;
+#X connect 47 2 2 0;
+#X connect 48 0 18 0;
+#X connect 48 1 17 0;
+#X connect 49 0 32 0;
+#X connect 49 1 10 0;
+#X connect 49 2 48 0;
+#X connect 49 3 31 0;
+#X connect 50 0 47 0;
+"#;
+/// `hvcc/interpreters/pd2hv/libs/pd/delay.pd`, verbatim.
+const LIB_DELAY: &str = r#"#N canvas 362 256 269 251 10;
+#X obj 21 20 inlet;
+#X obj 144 20 inlet;
+#X obj 21 221 outlet;
+#X text 67 221 @hv_arg \$1 delay float 0 false;
+#N canvas 0 22 450 300 @hv_obj 0;
+#X obj 179 47 inlet;
+#X obj 275 124 outlet;
+#X obj 209 124 outlet;
+#X restore 21 43 pd @hv_obj __switchcase stop;
+#X msg 21 149 clear;
+#N canvas 377 209 450 300 @hv_obj 0;
+#X obj 152 38 inlet;
+#X obj 261 44 inlet;
+#X obj 199 177 outlet;
+#X restore 21 196 pd @hv_obj __delay \$1;
+#X obj 186 67 t b a a;
+#X connect 0 0 4 0;
+#X connect 1 0 6 1;
+#X connect 4 0 5 0;
+#X connect 4 1 7 0;
+#X connect 5 0 6 0;
+#X connect 6 0 2 0;
+#X connect 7 0 6 0;
+#X connect 7 1 6 1;
+#X connect 7 2 5 0;
+"#;
+/// `hvcc/interpreters/pd2hv/libs/pd/del.pd`, verbatim.
+const LIB_DEL: &str = r#"#N canvas 66 332 226 143 10;
+#X obj 13 16 inlet;
+#X obj 58 16 inlet;
+#X obj 13 67 outlet;
+#X text 12 94 @hv_arg \$1 delay float 0 false;
+#X obj 13 42 delay \$1;
+#X connect 0 0 4 0;
+#X connect 1 0 4 1;
+#X connect 4 0 2 0;
+"#;
+/// `hvcc/interpreters/pd2hv/libs/pd/pipe.pd`, verbatim.
+const LIB_PIPE: &str = r#"#N canvas 715 492 262 117 10;
+#X obj 14 16 inlet;
+#X obj 137 16 inlet;
+#X obj 14 62 outlet;
+#X text 12 87 @hv_arg \$1 delay float 0 false;
+#N canvas 377 209 450 300 @hv_obj 0;
+#X obj 152 38 inlet;
+#X obj 261 44 inlet;
+#X obj 199 177 outlet;
+#X restore 14 39 pd @hv_obj __delay \$1;
+#X connect 0 0 4 0;
+#X connect 1 0 4 1;
+#X connect 4 0 2 0;
+"#;
+/// `hvcc/interpreters/pd2hv/libs/pd/timer.pd`, verbatim.
+const LIB_TIMER: &str = r#"#N canvas 192 130 288 304 10;
+#X obj 24 23 inlet, f 6;
+#X obj 136 23 inlet;
+#X obj 83 272 outlet;
+#N canvas 0 22 450 300 @hv_obj 0;
+#X obj 145 62 inlet;
+#X obj 150 127 outlet;
+#X restore 24 115 pd @hv_obj system;
+#X msg 24 85 currentTime;
+#X obj 82 161 -;
+#N canvas 0 22 450 300 @hv_obj 0;
+#X obj 145 62 inlet;
+#X obj 150 127 outlet;
+#X restore 136 115 pd @hv_obj system;
+#X msg 136 85 currentTime;
+#X obj 83 247 /;
+#X obj 136 53 t a a;
+#N canvas 0 22 450 300 @hv_obj 0;
+#X obj 145 62 inlet;
+#X obj 150 127 outlet;
+#X restore 163 177 pd @hv_obj system;
+#X msg 163 147 samplerate;
+#X obj 163 207 / 1000;
+#X connect 0 0 4 0;
+#X connect 1 0 9 0;
+#X connect 3 0 5 1;
+#X connect 4 0 3 0;
+#X connect 5 0 8 0;
+#X connect 6 0 5 0;
+#X connect 7 0 6 0;
+#X connect 8 0 2 0;
+#X connect 9 0 7 0;
+#X connect 9 1 11 0;
+#X connect 10 0 12 0;
+#X connect 11 0 10 0;
+#X connect 12 0 8 1;
+"#;
+/// `hvcc/interpreters/pd2hv/libs/pd/samplerate~.pd`, verbatim.
+const LIB_SAMPLERATE: &str = r#"#N canvas 698 370 281 258 10;
+#X obj 19 11 inlet;
+#X obj 19 84 outlet;
+#X msg 19 35 samplerate;
+#N canvas 0 22 450 300 @hv_obj 0;
+#X obj 119 57 inlet;
+#X obj 119 97 outlet;
+#X restore 19 59 pd @hv_obj system;
+#X connect 0 0 2 0;
+#X connect 2 0 3 0;
+#X connect 3 0 1 0;
+"#;
+
+// ---- the queue path: diagnostics ---------------------------------------------
+
+/// Cycle 46: a class the run-time queue path does not lower.
+pub const QUEUE_OBJ_REFUSAL: &str = "is not lowered by the run-time control queue (cycle 46)";
+/// Cycle 46: a binop the run-time dispatch does not evaluate on a run-time value.
+pub const QUEUE_BINOP_REFUSAL: &str = "a control binop on a run-time value that the run-time \
+     control queue does not evaluate (only + - * / max min and the comparisons)";
+/// Cycle 46: a unop on a run-time value.
+pub const QUEUE_UNOP_REFUSAL: &str =
+    "a control unop on a run-time value is not lowered by the run-time control queue";
+/// Cycle 46: `;` remote sends from a dispatch (B39).
+pub const QUEUE_REMOTE_REFUSAL: &str =
+    "a `;` remote send on the run-time control queue path is not lowered (B39)";
+/// Cycle 46: more than 8 pending messages cannot be excluded.
+pub const QUEUE_SLOTS_REFUSAL: &str = "the run-time control queue cannot prove at most 8 \
+     pending messages on this delay (hvcc's `__delay` has 8 slots; a 9th trips hv_assert, \
+     HvControlDelay.c:61)";
+/// Cycle 46: a flushed message that schedules on (or flushes) its own delay.
+pub const QUEUE_FLUSH_REFUSAL: &str = "a message flushed out of this delay can reach the same \
+     delay during the flush (hvcc's closing memclear orphans what it scheduled, \
+     HvControlDelay.c:37-41)";
+/// Cycle 46: a delay in samples that is not a `hv_uint32_t` (`metro` period).
+pub const QUEUE_PERIOD_REFUSAL: &str = "a delay period whose sample count is not representable \
+     as hvcc's hv_uint32_t for some sample rate <= 192 kHz (C UB in the cast)";
+/// Cycle 46: host-fed receivers.
+pub const QUEUE_HOST_REFUSAL: &str =
+    "host / runtime input is outside the run-time control queue (cycle 46)";
+/// Cycle 46: the generated dispatch program is too large / a synchronous loop.
+pub const QUEUE_SIZE_REFUSAL: &str =
+    "the run-time control queue dispatch program is too large (or a synchronous message loop)";
+/// Cycle 46: a symbol into `__var` / an abstraction arg pdlang does not verify.
+pub const QUEUE_VALUE_REFUSAL: &str =
+    "a symbol stored by a value object (hvcc stores its hash) is not lowered by the run-time queue";
+pub const QUEUE_ARGS_REFUSAL: &str =
+    "creation args of a libs/pd abstraction that pdlang does not verify on the run-time queue path";
+
+const QUEUE_NEW: [&str; 11] = [
+    QUEUE_OBJ_REFUSAL,
+    QUEUE_BINOP_REFUSAL,
+    QUEUE_UNOP_REFUSAL,
+    QUEUE_REMOTE_REFUSAL,
+    QUEUE_SLOTS_REFUSAL,
+    QUEUE_FLUSH_REFUSAL,
+    QUEUE_PERIOD_REFUSAL,
+    QUEUE_HOST_REFUSAL,
+    QUEUE_SIZE_REFUSAL,
+    QUEUE_VALUE_REFUSAL,
+    QUEUE_ARGS_REFUSAL,
+];
+
+fn is_new_queue_refusal(e: &str) -> bool {
+    QUEUE_NEW.iter().any(|t| e.contains(t))
+}
+
+/// Upper bound on the statements of all dispatch bodies together.
+pub const MAX_QUEUE_STMTS: usize = 50_000;
+/// Upper bound on the dispatch targets (delay x message shape).
+pub const MAX_QUEUE_TARGETS: usize = 256;
+
+// ---- the queue path: the program ----------------------------------------------
+
+/// A run-time f32 value: a compile-time constant (hvcc's f32 arithmetic folded
+/// exactly, `binop_eval`) or a local computed by the dispatch.
+#[derive(Clone, Debug, PartialEq)]
+pub enum QV {
+    K(f32),
+    L(u32),
+}
+
+/// One atom of a run-time message: its TYPE is known at compile time.
+#[derive(Clone, Debug, PartialEq)]
+pub enum QAtom {
+    Bang,
+    Sym(String),
+    F(QV),
+}
+
+/// A local's definition (evaluated once, when the dispatch reaches it).
+#[derive(Clone, Debug, PartialEq)]
+pub enum QE {
+    /// The f32 state cell (`__var` value, stateful binop `k`, `__if` k).
+    Load(u32),
+    /// hvcc's `cBinop_perform_op` in f32 (`rt_binop`).
+    Bin(BinOp, QV, QV),
+    /// `(float) hv_getSampleRate(_c)` (HvControlSystem.c:25).
+    Sr,
+    /// `(float) msg_getTimestamp(m)` (HvControlSystem.c:31): the dispatch's ts.
+    Now,
+    /// Float `i` of the dispatched message's payload.
+    Pay(u32),
+}
+
+/// A run-time branch condition.
+#[derive(Clone, Debug, PartialEq)]
+pub enum QCond {
+    /// The binary32 bits of the value equal a hash (`__switchcase` on a float).
+    BitsEq(QV, u32),
+    /// `v != 0.0f`.
+    NonZero(QV),
+}
+
+/// One statement of a dispatch body (structured; executed in order).
+#[derive(Clone, Debug, PartialEq)]
+pub enum QStmt {
+    Let(u32, QE),
+    Store(u32, QV),
+    If(QCond, Vec<QStmt>, Vec<QStmt>),
+    /// `cPrint_onMessage`: the hook with the dispatch's ts.
+    Print {
+        label: String,
+        atoms: Vec<QAtom>,
+    },
+    /// `cDelay_onMessage` inlet 0 (anything but flush / clear): schedule a copy
+    /// at `ts + delay` into the first free of the 8 slots, as target `target`.
+    Sched {
+        delay: u32,
+        target: u32,
+        pay: Vec<QV>,
+    },
+    /// inlet 0 `clear`: cancel every slot.
+    Clear(u32),
+    /// inlet 0 `flush`: in slot order, send each pending message at the current
+    /// ts (its slot cleared first), cancel it; then clear every slot.
+    Flush(u32),
+    /// inlet 1: `delay = hv_millisecondsToSamples(ms)`.
+    SetMs {
+        delay: u32,
+        ms: QV,
+    },
+    /// inlet 2: `delay = (hv_uint32_t) hv_max_f(0.0f, v)`.
+    SetSamples {
+        delay: u32,
+        v: QV,
+    },
+}
+
+/// The shape of one atom of a scheduled message (its floats are the payload).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum QShape {
+    B,
+    S(String),
+    F,
+}
+
+/// A dispatch target: the loadbang (target 0, `delay: None`) or the output of one
+/// `__delay` for one message shape.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct QTarget {
+    pub delay: Option<u32>,
+    pub shape: Vec<QShape>,
+    pub npay: u32,
+    pub nlocals: u32,
+    pub body: Vec<QStmt>,
+}
+
+/// One `__delay` (libs/pd/delay.pd, pipe.pd, metro.pd), in creation order.
+#[derive(Clone, Debug, PartialEq)]
+pub struct QDelay {
+    /// The user's object it belongs to (diagnostics / docs).
+    pub origin: usize,
+    /// `cDelay_init(.., {float(delay)}f)`: the creation ms (f32).
+    pub init_ms: f32,
+    /// Proven upper bound on its pending messages (<= 8).
+    pub bound: u32,
+    /// Some dispatch flushes it.
+    pub flushed: bool,
+}
+
+/// Cycle 46 (task 46.1, B19 step 9): hvcc's message queue AT RUN TIME
+/// (docs/DESIGN-control-timed.md sections 2-3 and 6 step 2,
+/// docs/DESIGN-control-runtime.md section 14, docs/STATE-ABI.md 4r).
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct QueuePlan {
+    /// Initial values of the f32 state cells.
+    pub cells: Vec<f32>,
+    pub delays: Vec<QDelay>,
+    /// Target 0 is the loadbang.
+    pub targets: Vec<QTarget>,
+    /// Queue nodes: 8 x delays + 1 (+1 per flushed delay).
+    pub capacity: u32,
+    /// The most payload floats of any target.
+    pub max_pay: u32,
+}
+
+/// hvcc's `cBinop_perform_op` for the ops the run-time dispatch evaluates
+/// (HvControlBinop.c:24-111): f32, `/` is `k != 0 ? f / k : 0`, max / min are
+/// `fmaxf` / `fminf` (LLVM `maxnum` / `minnum`), comparisons give 1.0f / 0.0f.
+pub fn rt_binop(op: BinOp, f: f32, k: f32) -> f32 {
+    let b = |c: bool| if c { 1.0 } else { 0.0 };
+    match op {
+        BinOp::Add => f + k,
+        BinOp::Sub => f - k,
+        BinOp::Mul => f * k,
+        BinOp::Div => {
+            if k != 0.0 {
+                f / k
+            } else {
+                0.0
+            }
+        }
+        BinOp::Max => f.max(k),
+        BinOp::Min => f.min(k),
+        BinOp::Lt => b(f < k),
+        BinOp::Lte => b(f <= k),
+        BinOp::Gt => b(f > k),
+        BinOp::Gte => b(f >= k),
+        BinOp::Eq => b(f == k),
+        BinOp::Neq => b(f != k),
+        _ => unreachable!("not a run-time queue binop"),
+    }
+}
+
+fn rt_binop_ok(op: BinOp) -> bool {
+    matches!(
+        op,
+        BinOp::Add
+            | BinOp::Sub
+            | BinOp::Mul
+            | BinOp::Div
+            | BinOp::Max
+            | BinOp::Min
+            | BinOp::Lt
+            | BinOp::Lte
+            | BinOp::Gt
+            | BinOp::Gte
+            | BinOp::Eq
+            | BinOp::Neq
+    )
+}
+
+/// `(hv_uint32_t) hv_max_f(0.0f, v)` (HvControlDelay.c:77), saturating where C
+/// is undefined (the compile-time refusal excludes constants there).
+pub fn samples_of(v: f32) -> u32 {
+    let m = v.max(0.0);
+    m as u32
+}
+
+impl QueuePlan {
+    pub fn has_print(&self) -> bool {
+        fn any(b: &[QStmt]) -> bool {
+            b.iter().any(|s| match s {
+                QStmt::Print { .. } => true,
+                QStmt::If(_, a, c) => any(a) || any(c),
+                _ => false,
+            })
+        }
+        self.targets.iter().any(|t| any(&t.body))
+    }
+
+    /// Reference execution (mirrors the IR op for op): the print calls a host
+    /// would receive when processing `samples` samples at `sr`.
+    pub fn run(&self, sr: f64, samples: u64) -> Vec<(u32, String, Vec<TVal>)> {
+        let mut m = QMachine::new(self, sr);
+        let mut n: u64 = 0;
+        while n < samples {
+            m.before_sample(n as u32);
+            n += 1;
+        }
+        m.prints
+    }
+
+    /// The same with the host processing `parts` block sizes in turn (the ctx
+    /// ABI's partition independence: delivery is per sample).
+    pub fn run_partitioned(&self, sr: f64, parts: &[u32]) -> Vec<(u32, String, Vec<TVal>)> {
+        let mut m = QMachine::new(self, sr);
+        let mut now: u32 = 0;
+        for p in parts {
+            for _ in 0..*p {
+                m.before_sample(now);
+                now = now.wrapping_add(1);
+            }
+        }
+        m.prints
+    }
+
+    /// The largest number of queue nodes in use at any time during `samples`
+    /// samples (a unit-test probe of the capacity bound).
+    pub fn max_in_use(&self, sr: f64, samples: u64) -> u32 {
+        let mut m = QMachine::new(self, sr);
+        for n in 0..samples {
+            m.before_sample(n as u32);
+        }
+        m.max_used
+    }
+}
+
+/// The reference machine: the ctx state of docs/STATE-ABI.md 4r as Rust values.
+struct QMachine<'a> {
+    p: &'a QueuePlan,
+    sr: f64,
+    qmin: u32,
+    seq: u32,
+    ts: Vec<u32>,
+    sq: Vec<u32>,
+    tgt: Vec<i32>,
+    pay: Vec<Vec<f32>>,
+    dsamp: Vec<u32>,
+    slots: Vec<[i32; HV_DELAY_SLOTS]>,
+    cells: Vec<f32>,
+    prints: Vec<(u32, String, Vec<TVal>)>,
+    max_used: u32,
+}
+
+impl<'a> QMachine<'a> {
+    fn new(p: &'a QueuePlan, sr: f64) -> Self {
+        let n = p.capacity as usize;
+        let mut m = QMachine {
+            p,
+            sr,
+            qmin: 0,
+            seq: 1,
+            ts: vec![0; n],
+            sq: vec![0; n],
+            tgt: vec![-1; n],
+            pay: vec![vec![0.0; p.max_pay as usize]; n],
+            dsamp: p.delays.iter().map(|d| ms2samples(d.init_ms, sr)).collect(),
+            slots: vec![[-1; HV_DELAY_SLOTS]; p.delays.len()],
+            cells: p.cells.clone(),
+            prints: Vec::new(),
+            max_used: 1,
+        };
+        m.tgt[0] = 0; // the ctor's bang @ ts 0 to __hv_init (Heavy_NAME.cpp:66-68)
+        m
+    }
+
+    fn before_sample(&mut self, now: u32) {
+        if self.qmin > now {
+            return;
+        }
+        loop {
+            let mut best: Option<usize> = None;
+            for k in 0..self.tgt.len() {
+                if self.tgt[k] < 0 {
+                    continue;
+                }
+                best = match best {
+                    None => Some(k),
+                    Some(b) if (self.ts[k], self.sq[k]) < (self.ts[b], self.sq[b]) => Some(k),
+                    x => x,
+                };
+            }
+            let b = match best {
+                None => {
+                    self.qmin = u32::MAX;
+                    return;
+                }
+                Some(b) => b,
+            };
+            if self.ts[b] > now {
+                self.qmin = self.ts[b];
+                return;
+            }
+            let t = self.tgt[b] as usize;
+            if let Some(d) = self.p.targets[t].delay {
+                // cDelay_clearExecutingMessage
+                if let Some(s) = self.slots[d as usize].iter_mut().find(|s| **s == b as i32) {
+                    *s = -1;
+                }
+            }
+            let ts = self.ts[b];
+            let pay = self.pay[b].clone();
+            self.exec(t, ts, &pay);
+            self.tgt[b] = -1; // mq_pop after sendMessage
+        }
+    }
+
+    fn exec(&mut self, t: usize, ts: u32, pay: &[f32]) {
+        let mut loc = vec![0.0f32; self.p.targets[t].nlocals as usize];
+        let body = &self.p.targets[t].body;
+        self.walk(body, ts, pay, &mut loc);
+    }
+
+    fn val(loc: &[f32], v: &QV) -> f32 {
+        match v {
+            QV::K(x) => *x,
+            QV::L(i) => loc[*i as usize],
+        }
+    }
+
+    fn walk(&mut self, body: &'a [QStmt], ts: u32, pay: &[f32], loc: &mut Vec<f32>) {
+        for s in body {
+            match s {
+                QStmt::Let(i, e) => {
+                    let v = match e {
+                        QE::Load(c) => self.cells[*c as usize],
+                        QE::Bin(op, a, b) => rt_binop(*op, Self::val(loc, a), Self::val(loc, b)),
+                        QE::Sr => self.sr as f32,
+                        QE::Now => ts as f32,
+                        QE::Pay(j) => pay[*j as usize],
+                    };
+                    loc[*i as usize] = v;
+                }
+                QStmt::Store(c, v) => self.cells[*c as usize] = Self::val(loc, v),
+                QStmt::If(c, a, b) => {
+                    let yes = match c {
+                        QCond::BitsEq(v, h) => Self::val(loc, v).to_bits() == *h,
+                        QCond::NonZero(v) => Self::val(loc, v) != 0.0,
+                    };
+                    self.walk(if yes { a } else { b }, ts, pay, loc);
+                }
+                QStmt::Print { label, atoms } => {
+                    let v = atoms
+                        .iter()
+                        .map(|a| match a {
+                            QAtom::Bang => TVal::Bang,
+                            QAtom::Sym(s) => TVal::S(s.clone()),
+                            QAtom::F(x) => TVal::F(Self::val(loc, x)),
+                        })
+                        .collect();
+                    self.prints.push((ts, label.clone(), v));
+                }
+                QStmt::Sched {
+                    delay,
+                    target,
+                    pay: pv,
+                } => {
+                    let d = *delay as usize;
+                    let si = self.slots[d].iter().position(|s| *s < 0);
+                    let k = self.tgt.iter().position(|x| *x < 0);
+                    let (si, k) = match (si, k) {
+                        (Some(si), Some(k)) => (si, k),
+                        // Proven unreachable at compile time (QDelay::bound, capacity).
+                        _ => panic!(
+                            "queue capacity / delay slots exceeded (compile-time bound broken)"
+                        ),
+                    };
+                    let nts = ts.wrapping_add(self.dsamp[d]);
+                    self.ts[k] = nts;
+                    self.sq[k] = self.seq;
+                    self.seq = self.seq.wrapping_add(1);
+                    self.tgt[k] = *target as i32;
+                    for (j, x) in pv.iter().enumerate() {
+                        self.pay[k][j] = Self::val(loc, x);
+                    }
+                    self.slots[d][si] = k as i32;
+                    if nts < self.qmin {
+                        self.qmin = nts;
+                    }
+                    let used = self.tgt.iter().filter(|x| **x >= 0).count() as u32;
+                    self.max_used = self.max_used.max(used);
+                }
+                QStmt::Clear(d) => {
+                    for s in self.slots[*d as usize].iter_mut() {
+                        if *s >= 0 {
+                            self.tgt[*s as usize] = -1;
+                        }
+                        *s = -1;
+                    }
+                }
+                QStmt::Flush(d) => {
+                    let d = *d as usize;
+                    for i in 0..HV_DELAY_SLOTS {
+                        let k = self.slots[d][i];
+                        if k >= 0 {
+                            let k = k as usize;
+                            self.slots[d][i] = -1; // clearExecutingMessage (first match = i)
+                            let t = self.tgt[k] as usize;
+                            let pay = self.pay[k].clone();
+                            self.exec(t, ts, &pay); // msg_setTimestamp(n, now)
+                            self.tgt[k] = -1; // hv_cancelMessage
+                        }
+                    }
+                    for s in self.slots[d].iter_mut() {
+                        *s = -1;
+                    }
+                }
+                QStmt::SetMs { delay, ms } => {
+                    self.dsamp[*delay as usize] = ms2samples(Self::val(loc, ms), self.sr)
+                }
+                QStmt::SetSamples { delay, v } => {
+                    self.dsamp[*delay as usize] = samples_of(Self::val(loc, v))
+                }
+            }
+        }
+    }
+}
+
+// ---- the queue path: libs/pd abstractions -----------------------------------------
+
+/// The `\$k` value of an abstraction arg: the creation arg, else the `@hv_arg` default.
+fn lib_dollar(tok: &str, vals: &[Arg]) -> Option<Arg> {
+    let k: usize = tok.strip_prefix("\\$")?.parse().ok()?;
+    vals.get(k.checked_sub(1)?).cloned()
+}
+
+/// pd2hv's `graph_from_canvas` for the flat abstractions pdlang embeds verbatim
+/// (`LIB_*`): one object per record (`#X text` a comment), a `pd @hv_obj <type>
+/// args` sub-canvas = the heavy object `@hv <type>` (its inner records ignored),
+/// `\$k` resolved against the creation args or the `@hv_arg` defaults
+/// (`PdParser.__resolve_object_args`), inlets / outlets ordered by x (stable),
+/// `, f N` width suffixes stripped.
+fn lib_template(src: &str, n: &Node) -> Result<Tmpl, String> {
+    let mut recs: Vec<Vec<String>> = Vec::new();
+    let mut cur = String::new();
+    for li in src.lines() {
+        let li = li.trim_end();
+        if !cur.is_empty() {
+            cur.push(' ');
+        }
+        cur.push_str(li);
+        if cur.ends_with(';') && !cur.ends_with("\\;") {
+            let mut r = cur[..cur.len() - 1].to_string();
+            if let Some(p) = r.rfind(", f ") {
+                if r[p + 4..].chars().all(|c| c.is_ascii_digit()) && p + 4 < r.len() {
+                    r.truncate(p);
+                }
+            }
+            recs.push(r.split(' ').map(|t| t.to_string()).collect());
+            cur.clear();
+        }
+    }
+    // @hv_arg defaults of the ROOT canvas.
+    let mut defaults: Vec<(usize, Arg)> = Vec::new();
+    {
+        let mut depth = 0;
+        for t in &recs {
+            if t[0] == "#N" && t[1] == "canvas" {
+                depth += 1;
+            } else if t[0] == "#X" && t[1] == "restore" {
+                depth -= 1;
+            } else if depth == 1
+                && t[0] == "#X"
+                && t[1] == "text"
+                && t.get(4).map(|s| s.as_str()) == Some("@hv_arg")
+            {
+                let k: usize = t[5]
+                    .trim_start_matches("\\$")
+                    .parse()
+                    .map_err(|_| "lib @hv_arg".to_string())?;
+                let v = match t[7].as_str() {
+                    "float" | "int" => Arg::Num(
+                        t[8].parse()
+                            .map_err(|_| "lib @hv_arg default".to_string())?,
+                    ),
+                    _ => Arg::Sym(t[8].clone()),
+                };
+                defaults.push((k, v));
+            }
+        }
+    }
+    let nargs = defaults.iter().map(|(k, _)| *k).max().unwrap_or(0);
+    if n.args.len() > nargs {
+        return Err(cerr(
+            n,
+            &format!(
+                "{}: `{}` takes at most {} creation arg(s) in hvcc's libs/pd/{}.pd",
+                QUEUE_ARGS_REFUSAL, n.name, nargs, n.name
+            ),
+        ));
+    }
+    let mut vals: Vec<Arg> = vec![Arg::Num(0.0); nargs];
+    for (k, v) in &defaults {
+        vals[k - 1] = v.clone();
+    }
+    for (i, a) in n.args.iter().enumerate() {
+        match a {
+            Arg::Num(x) if x.is_finite() => vals[i] = a.clone(),
+            _ => {
+                let why = format!(
+                    "{}: creation arg {} of `{}` is not a finite number",
+                    QUEUE_ARGS_REFUSAL,
+                    i + 1,
+                    n.name
+                );
+                return Err(cerr(n, &format!("{} (its `@hv_arg` is a float)", why)));
+            }
+        }
+    }
+    let resolve = |toks: &[String]| -> Result<Vec<Arg>, String> {
+        toks.iter()
+            .map(|t| {
+                if t.contains('$') {
+                    lib_dollar(t, &vals).ok_or_else(|| cerr(n, "lib `$` arg not resolved"))
+                } else if let Ok(v) = t.parse::<f64>() {
+                    Ok(Arg::Num(v))
+                } else {
+                    Ok(Arg::Sym(t.clone()))
+                }
+            })
+            .collect()
+    };
+    let mut objs: Vec<TObj> = Vec::new();
+    let mut lets: Vec<(usize, i64, bool)> = Vec::new(); // (obj index, x, is_inlet)
+    let mut conns = Vec::new();
+    let mut depth = 0;
+    for t in &recs {
+        match (t[0].as_str(), t[1].as_str()) {
+            ("#N", "canvas") => depth += 1,
+            ("#X", "restore") => {
+                depth -= 1;
+                if depth == 1 {
+                    if t.get(5).map(|s| s.as_str()) != Some("@hv_obj") {
+                        return Err(cerr(n, "lib sub-canvas without @hv_obj"));
+                    }
+                    let args = resolve(&t[7..])?;
+                    objs.push(TObj::Obj(format!("@hv {}", t[6]), args));
+                }
+            }
+            _ if depth > 1 => {}
+            ("#X", "obj") => {
+                let name = t[4].as_str();
+                if name == "inlet" || name == "outlet" {
+                    let x: i64 = t[2].parse().unwrap_or(0);
+                    lets.push((objs.len(), x, name == "inlet"));
+                    objs.push(TObj::Skip); // replaced below
+                } else {
+                    objs.push(TObj::Obj(name.to_string(), resolve(&t[5..])?));
+                }
+            }
+            ("#X", "msg") => objs.push(TObj::Msg(t[4..].to_vec())),
+            ("#X", "text") => objs.push(TObj::Skip),
+            ("#X", "connect") => {
+                let v: Vec<usize> = t[2..6]
+                    .iter()
+                    .map(|s| s.parse().unwrap_or(usize::MAX))
+                    .collect();
+                conns.push((v[0], v[1], v[2], v[3]));
+            }
+            _ => {
+                return Err(cerr(
+                    n,
+                    "unexpected record in an embedded libs/pd abstraction",
+                ))
+            }
+        }
+    }
+    for is_in in [true, false] {
+        let mut v: Vec<(usize, i64)> = lets
+            .iter()
+            .filter(|l| l.2 == is_in)
+            .map(|l| (l.0, l.1))
+            .collect();
+        v.sort_by_key(|x| x.1); // stable
+        for (j, (oi, _)) in v.iter().enumerate() {
+            objs[*oi] = if is_in {
+                TObj::Inlet(j)
+            } else {
+                TObj::Outlet(j)
+            };
+        }
+    }
+    Ok(Tmpl { objs, conns })
+}
+
+/// The abstractions the queue path expands from their verbatim text.
+fn queue_lib(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "metro" => LIB_METRO,
+        "line" => LIB_LINE,
+        "delay" => LIB_DELAY,
+        "del" => LIB_DEL,
+        "pipe" => LIB_PIPE,
+        "timer" => LIB_TIMER,
+        "samplerate~" => LIB_SAMPLERATE,
+        _ => return None,
+    })
+}
+
+/// Per node of the expanded graph: (canvas depth of the graph it is in, parse key)
+/// — hvcc's receiver priority order is (deeper first, then instantiation order).
+type QMeta = HashMap<usize, (u32, Vec<usize>)>;
+
+/// Splice every value object and every queue abstraction into `patch`
+/// (expand_values' splice, plus the parse-order metadata).
+fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), String> {
+    let mut p = patch.clone();
+    let mut meta: QMeta = HashMap::new();
+    for n in &p.nodes {
+        let (d, s) = patch.nesting.get(&n.index).cloned().unwrap_or((1, n.index));
+        meta.insert(n.index, (d, vec![s]));
+    }
+    let mut origin: SynOrigin = HashMap::new();
+    let mut next = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    let mut rounds = 0;
+    loop {
+        let pick = p.nodes.iter().find_map(|n| {
+            if n.kind != NodeKind::Object {
+                return None;
+            }
+            let has_input = p.edges.iter().any(|e| e.dst_node == n.index);
+            if n.name == "bng" {
+                return if has_input && bng_names_empty(n) {
+                    Some((n.clone(), has_input))
+                } else {
+                    None
+                };
+            }
+            if is_value_obj(n) || queue_lib(&n.name).is_some() {
+                Some((n.clone(), has_input))
+            } else {
+                None
+            }
+        });
+        let (x, has_input) = match pick {
+            Some(v) => v,
+            None => return Ok((p, meta, origin)),
+        };
+        rounds += 1;
+        if rounds > 10_000 {
+            return Err(cerr(&x, QUEUE_SIZE_REFUSAL));
+        }
+        let t = match queue_lib(&x.name) {
+            Some(src) => lib_template(src, &x)?,
+            None => expansion(&x, has_input)?.expect("value objects expand"),
+        };
+        let org = origin
+            .get(&x.index)
+            .cloned()
+            .unwrap_or((x.index, x.name.clone()));
+        let (xd, xk) = meta.get(&x.index).cloned().unwrap_or((1, vec![x.index]));
+        let n_in = t.n_ports(true);
+        let n_out = t.n_ports(false);
+        for e in &p.edges {
+            if e.src_node == x.index && e.dst_node == x.index {
+                return Err(cerr(
+                    &x,
+                    &format!(
+                        "is connected to its own inlet (outlet {} -> inlet {}): hvcc fails at \
+                         generation on a control self-connection, so it is not supported",
+                        e.src_outlet, e.dst_inlet
+                    ),
+                ));
+            }
+            if e.dst_node == x.index && e.dst_inlet >= n_in {
+                return Err(cerr(&x, &format!("has no inlet {} in hvcc", e.dst_inlet)));
+            }
+            if e.src_node == x.index && e.src_outlet >= n_out {
+                return Err(cerr(&x, &format!("has no outlet {} in hvcc", e.src_outlet)));
+            }
+        }
+        let mut map: HashMap<usize, usize> = HashMap::new();
+        let mut inlet_obj: HashMap<usize, usize> = HashMap::new();
+        let mut outlet_obj: HashMap<usize, usize> = HashMap::new();
+        for (ti, ob) in t.objs.iter().enumerate() {
+            let node = match ob {
+                TObj::Skip => continue,
+                TObj::Inlet(j) => {
+                    inlet_obj.insert(*j, ti);
+                    continue;
+                }
+                TObj::Outlet(j) => {
+                    outlet_obj.insert(ti, *j);
+                    continue;
+                }
+                TObj::Obj(name, args) => Node {
+                    index: next,
+                    kind: NodeKind::Object,
+                    name: name.clone(),
+                    args: args.clone(),
+                    body: Vec::new(),
+                },
+                TObj::ObjBody(name, toks) => Node {
+                    index: next,
+                    kind: NodeKind::Object,
+                    name: name.clone(),
+                    args: toks.iter().map(|t| Arg::Sym(t.clone())).collect(),
+                    body: toks.clone(),
+                },
+                TObj::Msg(body) => Node {
+                    index: next,
+                    kind: NodeKind::Placeholder,
+                    name: "msg".to_string(),
+                    args: Vec::new(),
+                    body: body.clone(),
+                },
+            };
+            map.insert(ti, next);
+            origin.insert(next, org.clone());
+            let mut k = xk.clone();
+            k.push(ti);
+            meta.insert(next, (xd + 1, k));
+            p.nodes.push(node);
+            next += 1;
+        }
+        let outer_out = |j: usize| -> Vec<(usize, usize)> {
+            p.edges
+                .iter()
+                .filter(|e| e.src_node == x.index && e.src_outlet == j)
+                .map(|e| (e.dst_node, e.dst_inlet))
+                .collect()
+        };
+        let resolve = |b: usize, bi: usize| -> Vec<(usize, usize)> {
+            match outlet_obj.get(&b) {
+                Some(j) => outer_out(*j),
+                None => match map.get(&b) {
+                    Some(m) => vec![(*m, bi)],
+                    None => Vec::new(),
+                },
+            }
+        };
+        let mut edges = Vec::new();
+        for e in &p.edges {
+            if e.src_node == x.index {
+                continue;
+            }
+            if e.dst_node == x.index {
+                if let Some(ti) = inlet_obj.get(&e.dst_inlet) {
+                    for (a, _ao, b, bi) in &t.conns {
+                        if a == ti {
+                            for (d, di) in resolve(*b, *bi) {
+                                edges.push(Edge {
+                                    src_node: e.src_node,
+                                    src_outlet: e.src_outlet,
+                                    dst_node: d,
+                                    dst_inlet: di,
+                                });
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
+            edges.push(e.clone());
+        }
+        for (a, ao, b, bi) in &t.conns {
+            if let Some(&sa) = map.get(a) {
+                for (d, di) in resolve(*b, *bi) {
+                    edges.push(Edge {
+                        src_node: sa,
+                        src_outlet: *ao,
+                        dst_node: d,
+                        dst_inlet: di,
+                    });
+                }
+            }
+        }
+        p.edges = edges;
+        p.nodes.retain(|n| n.index != x.index);
+    }
+}
+
+// ---- the queue path: the evaluator ----------------------------------------------
+
+struct QSim<'a> {
+    p: &'a Patch,
+    pos: HashMap<usize, usize>,
+    out: HashMap<(usize, usize), Vec<(usize, usize)>>,
+    send_name: HashMap<usize, String>,
+    bus: HashMap<String, Vec<usize>>,
+    stateful: HashSet<usize>,
+    origin: SynOrigin,
+    cells: Vec<f32>,
+    cell_of: HashMap<usize, u32>,
+    delays: Vec<QDelay>,
+    delay_of: HashMap<usize, u32>,
+    targets: Vec<QTarget>,
+    tkey: HashMap<(u32, Vec<QShape>), u32>,
+    todo: Vec<u32>,
+    nloc: u32,
+    nstmt: usize,
+}
+
+const SYMBOL_HASH_NOTE: &str = "symbol";
+
+impl<'a> QSim<'a> {
+    fn node(&self, i: usize) -> Result<&'a Node, String> {
+        self.pos
+            .get(&i)
+            .map(|k| &self.p.nodes[*k])
+            .ok_or_else(|| format!("control: edge endpoint node {} not found", i))
+    }
+
+    fn push(&mut self, out: &mut Vec<QStmt>, s: QStmt) -> Result<(), String> {
+        self.nstmt += 1;
+        if self.nstmt > MAX_QUEUE_STMTS {
+            return Err(format!("control: {}", QUEUE_SIZE_REFUSAL));
+        }
+        out.push(s);
+        Ok(())
+    }
+
+    fn let_(&mut self, out: &mut Vec<QStmt>, e: QE) -> Result<QV, String> {
+        let l = self.nloc;
+        self.nloc += 1;
+        self.push(out, QStmt::Let(l, e))?;
+        Ok(QV::L(l))
+    }
+
+    fn cell(&mut self, node: usize, init: f32) -> u32 {
+        if let Some(c) = self.cell_of.get(&node) {
+            return *c;
+        }
+        let c = self.cells.len() as u32;
+        self.cells.push(init);
+        self.cell_of.insert(node, c);
+        c
+    }
+
+    fn bin(
+        &mut self,
+        n: &Node,
+        out: &mut Vec<QStmt>,
+        op: BinOp,
+        a: QV,
+        b: QV,
+    ) -> Result<QV, String> {
+        if let (QV::K(x), QV::K(y)) = (&a, &b) {
+            return binop_eval(op, *x, *y).map(QV::K).map_err(|e| cerr(n, &e));
+        }
+        if !rt_binop_ok(op) {
+            return Err(cerr(n, QUEUE_BINOP_REFUSAL));
+        }
+        self.let_(out, QE::Bin(op, a, b))
+    }
+
+    fn target(&mut self, delay: u32, msg: &[QAtom]) -> Result<(u32, Vec<QV>), String> {
+        let shape: Vec<QShape> = msg
+            .iter()
+            .map(|a| match a {
+                QAtom::Bang => QShape::B,
+                QAtom::Sym(s) => QShape::S(s.clone()),
+                QAtom::F(_) => QShape::F,
+            })
+            .collect();
+        let pay: Vec<QV> = msg
+            .iter()
+            .filter_map(|a| match a {
+                QAtom::F(v) => Some(v.clone()),
+                _ => None,
+            })
+            .collect();
+        let key = (delay, shape.clone());
+        if let Some(t) = self.tkey.get(&key) {
+            return Ok((*t, pay));
+        }
+        let t = self.targets.len() as u32;
+        if self.targets.len() >= MAX_QUEUE_TARGETS {
+            return Err(format!("control: {}", QUEUE_SIZE_REFUSAL));
+        }
+        self.targets.push(QTarget {
+            delay: Some(delay),
+            npay: pay.len() as u32,
+            shape,
+            ..QTarget::default()
+        });
+        self.tkey.insert(key, t);
+        self.todo.push(t);
+        Ok((t, pay))
+    }
+
+    fn emit(
+        &mut self,
+        src: usize,
+        outlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let dsts = match self.out.get(&(src, outlet)) {
+            Some(v) => v.clone(),
+            None => return Ok(()),
+        };
+        for (d, di) in dsts {
+            self.send(d, di, msg, out, depth + 1)?;
+        }
+        Ok(())
+    }
+
+    fn send(
+        &mut self,
+        node: usize,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let r = self.send_inner(node, inlet, msg, out, depth);
+        match (r, self.origin.get(&node).cloned()) {
+            (Err(e), Some((org, on))) => {
+                // Only a diagnostic raised BY this synthetic node names the user's object.
+                let n = self.node(node)?;
+                let own = format!(
+                    "control: `{}` (node {}):",
+                    if n.name.is_empty() {
+                        "(empty)"
+                    } else {
+                        &n.name
+                    },
+                    n.index
+                );
+                if e.starts_with(&own) && !e.contains("(inside `") {
+                    Err(format!("{} (inside `{}`, node {})", e, on, org))
+                } else {
+                    Err(e)
+                }
+            }
+            (r, _) => r,
+        }
+    }
+
+    fn send_inner(
+        &mut self,
+        node: usize,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let n = self.node(node)?;
+        if depth > MAX_DEPTH {
+            return Err(cerr(n, QUEUE_SIZE_REFUSAL));
+        }
+        if msg.is_empty() {
+            return Err(cerr(n, "an empty message (internal)"));
+        }
+        if n.kind == NodeKind::Placeholder {
+            if n.name != "msg" {
+                return Err(cerr(n, QUEUE_OBJ_REFUSAL));
+            }
+            let sp = split_msg(n)?;
+            if !sp.remote.is_empty() {
+                return Err(cerr(n, QUEUE_REMOTE_REFUSAL));
+            }
+            if sp.local.is_empty() {
+                return Err(cerr(n, "an empty message box is not supported"));
+            }
+            for part in sp.local {
+                let body = parse_msg_tokens(n, &part, true)?;
+                let mut m = Vec::with_capacity(body.len());
+                for a in body {
+                    match a {
+                        BoxAtom::Lit(MAtom::F(v)) => m.push(QAtom::F(QV::K(v))),
+                        BoxAtom::Lit(MAtom::Bang) => m.push(QAtom::Bang),
+                        BoxAtom::Lit(MAtom::Stop) => m.push(QAtom::Sym("stop".into())),
+                        BoxAtom::Lit(MAtom::Sym(s)) => m.push(QAtom::Sym(s)),
+                        BoxAtom::Dollar(k) => match msg.get(k - 1) {
+                            Some(x) => m.push(x.clone()),
+                            None => {
+                                return Err(cerr(
+                                    n,
+                                    &format!(
+                                    "`${}` beyond the incoming {}-atom message (hv_assert in hvcc)",
+                                    k,
+                                    msg.len()
+                                ),
+                                ))
+                            }
+                        },
+                    }
+                }
+                if m.is_empty() {
+                    return Err(cerr(n, "an empty message box is not supported"));
+                }
+                self.emit(node, 0, &m, out, depth)?;
+            }
+            return Ok(());
+        }
+        let nm = n.name.as_str();
+        let first_f = match &msg[0] {
+            QAtom::F(v) => Some(v.clone()),
+            _ => None,
+        };
+        let num = |i: usize| n.args.get(i).and_then(|a| a.as_num()).unwrap_or(0.0);
+        if nm == HV_VAR || float_obj_value(n).is_some() {
+            if inlet > 1 {
+                return Err(cerr(n, &format!("`__var` has no inlet {}", inlet)));
+            }
+            if nm != HV_VAR && !n.args.is_empty() {
+                return Err(cerr(n, "a number object with extra args is not supported (pd2hv keeps only the number)"));
+            }
+            let init = if nm == HV_VAR {
+                c_float_literal(num(0))
+            } else {
+                float_obj_value(n).expect("number")
+            };
+            let c = self.cell(node, init);
+            match (&msg[0], inlet) {
+                (QAtom::Sym(_), _) => return Err(cerr(n, QUEUE_VALUE_REFUSAL)),
+                (QAtom::Bang, 0) => {
+                    let v = self.let_(out, QE::Load(c))?;
+                    return self.emit(node, 0, &[QAtom::F(v)], out, depth);
+                }
+                (QAtom::F(v), 0) => {
+                    self.push(out, QStmt::Store(c, v.clone()))?;
+                    return self.emit(node, 0, msg, out, depth);
+                }
+                (QAtom::F(v), 1) => return self.push(out, QStmt::Store(c, v.clone())),
+                _ => return Ok(()),
+            }
+        }
+        if nm.starts_with(HV_SWITCH) {
+            if inlet != 0 {
+                return Err(cerr(n, "`__switchcase` has one inlet"));
+            }
+            return self.switchcase(n, msg, out, depth);
+        }
+        if nm == HV_SLICE {
+            if inlet != 0 {
+                return Err(cerr(n, "only inlet 0 of `__slice` is supported"));
+            }
+            let i = num(0) as i64;
+            let len = num(1) as i64;
+            let ne = msg.len() as i64;
+            if i < ne {
+                let mut x = ne - i;
+                if len > 0 {
+                    x = x.min(len);
+                }
+                let part = msg[i as usize..(i + x) as usize].to_vec();
+                return self.emit(node, 0, &part, out, depth);
+            }
+            return self.emit(node, 1, &[QAtom::Bang], out, depth);
+        }
+        if nm == HV_CAST_B || is_bang_obj(n) {
+            if inlet != 0 {
+                return Err(cerr(n, "`__cast_b` has one inlet"));
+            }
+            return self.emit(node, 0, &[QAtom::Bang], out, depth);
+        }
+        if nm == HV_UNUSED_INLET {
+            return Ok(());
+        }
+        if nm == HV_IF {
+            let c = self.cell(node, if num(0) != 0.0 { 1.0 } else { 0.0 });
+            return match inlet {
+                0 => {
+                    let k = self.let_(out, QE::Load(c))?;
+                    let mut a = Vec::new();
+                    let mut b = Vec::new();
+                    self.emit(node, 1, msg, &mut a, depth)?;
+                    self.emit(node, 0, msg, &mut b, depth)?;
+                    self.push(out, QStmt::If(QCond::NonZero(k), a, b))
+                }
+                1 => {
+                    if let Some(v) = first_f {
+                        let nz = self.bin(n, out, BinOp::Neq, v, QV::K(0.0))?;
+                        self.push(out, QStmt::Store(c, nz))?;
+                    }
+                    Ok(())
+                }
+                _ => Err(cerr(n, &format!("`__if` has no inlet {}", inlet))),
+            };
+        }
+        if nm == "@hv __delay" {
+            return self.delay(n, inlet, msg, out);
+        }
+        if nm == "@hv system" {
+            match &msg[0] {
+                QAtom::Sym(s) if s == "samplerate" => {
+                    let v = self.let_(out, QE::Sr)?;
+                    return self.emit(node, 0, &[QAtom::F(v)], out, depth);
+                }
+                QAtom::Sym(s) if s == "currentTime" => {
+                    let v = self.let_(out, QE::Now)?;
+                    return self.emit(node, 0, &[QAtom::F(v)], out, depth);
+                }
+                QAtom::Sym(s)
+                    if matches!(
+                        s.as_str(),
+                        "numInputChannels" | "numOutputChannels" | "table"
+                    ) =>
+                {
+                    return Err(cerr(n, QUEUE_OBJ_REFUSAL));
+                }
+                _ => return Ok(()), // cSystem_onMessage: `else return;`
+            }
+        }
+        if is_hv_prim(n) {
+            return Err(cerr(n, QUEUE_OBJ_REFUSAL));
+        }
+        if n.kind == NodeKind::Object {
+            if let Some(op) = binop_of(nm) {
+                return self.binop(n, op, inlet, msg, out, depth);
+            }
+            if let Some(op) = unop_of(nm) {
+                if inlet != 0 {
+                    return Err(cerr(
+                        n,
+                        &format!("a control unop has one inlet in hvcc (no inlet {})", inlet),
+                    ));
+                }
+                let f0 = match &first_f {
+                    Some(QV::K(v)) => *v,
+                    Some(QV::L(_)) => return Err(cerr(n, QUEUE_UNOP_REFUSAL)),
+                    None => return Ok(()),
+                };
+                let x = if op == UnOp::Exp {
+                    let kk = match msg.get(1) {
+                        Some(QAtom::F(QV::K(v))) => *v,
+                        Some(QAtom::F(QV::L(_))) => return Err(cerr(n, QUEUE_UNOP_REFUSAL)),
+                        _ => exp_clamp(),
+                    };
+                    binop_eval(BinOp::Min, f0, kk).map_err(|e| cerr(n, &e))?
+                } else {
+                    f0
+                };
+                let r = unop_eval(op, x).map_err(|e| cerr(n, &e))?;
+                return self.emit(node, 0, &[QAtom::F(QV::K(r))], out, depth);
+            }
+        }
+        match nm {
+            "t" | "trigger" => {
+                let casts = trigger_casts(n)?;
+                for k in (0..casts.len()).rev() {
+                    match casts[k] {
+                        Cast::A => self.emit(node, k, msg, out, depth)?,
+                        Cast::B => self.emit(node, k, &[QAtom::Bang], out, depth)?,
+                        Cast::F => {
+                            if let Some(v) = &first_f {
+                                self.emit(node, k, &[QAtom::F(v.clone())], out, depth)?;
+                            }
+                        }
+                    }
+                }
+                Ok(())
+            }
+            "print" => {
+                if inlet != 0 {
+                    return Err(cerr(n, &format!("print has no inlet {}", inlet)));
+                }
+                let label = print_label(n)?;
+                self.push(
+                    out,
+                    QStmt::Print {
+                        label,
+                        atoms: msg.to_vec(),
+                    },
+                )
+            }
+            "s" | "send" => {
+                let rs = self
+                    .send_name
+                    .get(&node)
+                    .and_then(|nm| self.bus.get(nm))
+                    .cloned()
+                    .unwrap_or_default();
+                for r in rs {
+                    self.emit(r, 0, msg, out, depth)?;
+                }
+                Ok(())
+            }
+            _ => Err(cerr(n, QUEUE_OBJ_REFUSAL)),
+        }
+    }
+
+    /// `cBinop_onMessage` / `cBinop_k_onMessage` (HvControlBinop.c), the model's
+    /// `Runtime.binop`.
+    fn binop(
+        &mut self,
+        n: &Node,
+        op: BinOp,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let node = n.index;
+        let k0 = binop_arg(n, op)?;
+        let f0 = match &msg[0] {
+            QAtom::F(v) => v.clone(),
+            _ => return Ok(()),
+        };
+        let second = match msg.get(1) {
+            Some(QAtom::F(v)) => Some(v.clone()),
+            _ => None,
+        };
+        if self.stateful.contains(&node) {
+            let c = self.cell(node, k0);
+            match inlet {
+                0 => {
+                    if let Some(v) = second {
+                        self.push(out, QStmt::Store(c, v))?;
+                    }
+                    let k = self.let_(out, QE::Load(c))?;
+                    let r = self.bin(n, out, op, f0, k)?;
+                    self.emit(node, 0, &[QAtom::F(r)], out, depth)
+                }
+                1 => self.push(out, QStmt::Store(c, f0)),
+                _ => Err(cerr(n, &format!("a control binop has no inlet {}", inlet))),
+            }
+        } else {
+            if inlet != 0 {
+                return Ok(());
+            }
+            let k = second.unwrap_or(QV::K(k0));
+            let r = self.bin(n, out, op, f0, k)?;
+            self.emit(node, 0, &[QAtom::F(r)], out, depth)
+        }
+    }
+
+    /// The generated `cSwitchcase_*_onMessage` (ControlSwitchcase.get_C_impl).
+    fn switchcase(
+        &mut self,
+        n: &Node,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let route = n.name.ends_with(" route");
+        let hsym = hv_hash_str(SYMBOL_HASH_NOTE);
+        match &msg[0] {
+            QAtom::F(QV::L(_)) => {
+                // msgIndex = 1 iff element 0 hashes to "symbol": a float whose bits are
+                // that hash (8.0519e-35) at run time.
+                let v = match &msg[0] {
+                    QAtom::F(v) => v.clone(),
+                    _ => unreachable!(),
+                };
+                let mut a = Vec::new();
+                if msg.len() > 1 {
+                    self.switch_at(n, msg, 1, route, &mut a, depth)?;
+                } // len 1: hvcc reads past the message (UB): nothing is sent
+                let mut b = Vec::new();
+                self.switch_at(n, msg, 0, route, &mut b, depth)?;
+                self.push(out, QStmt::If(QCond::BitsEq(v, hsym), a, b))
+            }
+            first => {
+                let h0 = match first {
+                    QAtom::Bang => 0xFFFF_FFFF,
+                    QAtom::Sym(s) => hv_hash_str(s),
+                    QAtom::F(QV::K(v)) => v.to_bits(),
+                    QAtom::F(QV::L(_)) => unreachable!(),
+                };
+                let idx = if h0 == hsym { 1 } else { 0 };
+                if idx >= msg.len() {
+                    return Err(cerr(
+                        n,
+                        "a lone `symbol` atom into `sel` / `route` / `swap`: hvcc reads element 1 of a 1-element message (msg_getHash past the end, undefined)",
+                    ));
+                }
+                self.switch_at(n, msg, idx, route, out, depth)
+            }
+        }
+    }
+
+    fn switch_at(
+        &mut self,
+        n: &Node,
+        msg: &[QAtom],
+        idx: usize,
+        route: bool,
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let node = n.index;
+        if route
+            && idx == 0
+            && matches!(n.args.first(), Some(Arg::Sym(s)) if s == "float")
+            && msg.len() == 1
+            && matches!(msg[0], QAtom::F(_))
+        {
+            let w = vec![QAtom::Sym("float".to_string()), msg[0].clone()];
+            return self.emit(node, 0, &w, out, depth);
+        }
+        let k = n.args.len();
+        let hashes: Vec<u32> = n
+            .args
+            .iter()
+            .map(|a| case_hash(n, a))
+            .collect::<Result<_, _>>()?;
+        match &msg[idx] {
+            QAtom::F(QV::L(l)) => {
+                // run time: the first case whose hash equals the float's bits
+                let v = QV::L(*l);
+                let mut chain: Vec<QStmt> = Vec::new();
+                self.emit(node, k, msg, &mut chain, depth)?;
+                for i in (0..k).rev() {
+                    let mut a = Vec::new();
+                    self.emit(node, i, msg, &mut a, depth)?;
+                    chain = vec![QStmt::If(QCond::BitsEq(v.clone(), hashes[i]), a, chain)];
+                    self.nstmt += 1;
+                }
+                for s in chain {
+                    self.push(out, s)?;
+                }
+                Ok(())
+            }
+            a => {
+                let h = match a {
+                    QAtom::Bang => 0xFFFF_FFFF,
+                    QAtom::Sym(s) => hv_hash_str(s),
+                    QAtom::F(QV::K(v)) => v.to_bits(),
+                    QAtom::F(QV::L(_)) => unreachable!(),
+                };
+                for (i, hc) in hashes.iter().enumerate() {
+                    if *hc == h {
+                        return self.emit(node, i, msg, out, depth);
+                    }
+                }
+                self.emit(node, k, msg, out, depth)
+            }
+        }
+    }
+
+    /// `cDelay_onMessage` (HvControlDelay.c:25-83).
+    fn delay(
+        &mut self,
+        n: &Node,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
+        let d = match self.delay_of.get(&n.index) {
+            Some(d) => *d,
+            None => return Err(cerr(n, "unknown __delay (internal)")),
+        };
+        match inlet {
+            0 => match &msg[0] {
+                QAtom::Sym(s) if s == "flush" => {
+                    self.delays[d as usize].flushed = true;
+                    self.push(out, QStmt::Flush(d))
+                }
+                QAtom::Sym(s) if s == "clear" => self.push(out, QStmt::Clear(d)),
+                _ => {
+                    let (t, pay) = self.target(d, msg)?;
+                    self.push(
+                        out,
+                        QStmt::Sched {
+                            delay: d,
+                            target: t,
+                            pay,
+                        },
+                    )
+                }
+            },
+            1 => match &msg[0] {
+                QAtom::F(v) => {
+                    if let QV::K(ms) = v {
+                        if !ms.is_finite() || (ms.max(0.0) as f64) * 192.0 >= 4294967296.0 {
+                            return Err(cerr(n, QUEUE_PERIOD_REFUSAL));
+                        }
+                    }
+                    self.push(
+                        out,
+                        QStmt::SetMs {
+                            delay: d,
+                            ms: v.clone(),
+                        },
+                    )
+                }
+                _ => Ok(()),
+            },
+            2 => match &msg[0] {
+                QAtom::F(v) => {
+                    if let QV::K(x) = v {
+                        if !(x.is_nan() || (x.max(0.0) as f64) < 4294967296.0) {
+                            return Err(cerr(n, QUEUE_PERIOD_REFUSAL));
+                        }
+                    }
+                    self.push(
+                        out,
+                        QStmt::SetSamples {
+                            delay: d,
+                            v: v.clone(),
+                        },
+                    )
+                }
+                _ => Ok(()),
+            },
+            _ => Err(cerr(n, &format!("`__delay` has no inlet {}", inlet))),
+        }
+    }
+}
+
+/// Upper bound of pending messages per delay through `body` (sound: a Clear /
+/// Flush empties, a Sched adds one, an If takes the larger arm).
+fn pend_walk(
+    p: &[QTarget],
+    body: &[QStmt],
+    st: &mut Vec<u32>,
+    hi: &mut Vec<u32>,
+    depth: usize,
+) -> Result<(), ()> {
+    if depth > 32 {
+        return Err(());
+    }
+    for s in body {
+        match s {
+            QStmt::Sched { delay, .. } => {
+                let d = *delay as usize;
+                st[d] += 1;
+                hi[d] = hi[d].max(st[d]);
+                if st[d] > 64 {
+                    return Err(());
+                }
+            }
+            QStmt::Clear(d) => st[*d as usize] = 0,
+            QStmt::Flush(d) => {
+                for _ in 0..HV_DELAY_SLOTS {
+                    for t in p.iter().filter(|t| t.delay == Some(*d)) {
+                        pend_walk(p, &t.body, st, hi, depth + 1)?;
+                    }
+                }
+                st[*d as usize] = 0;
+            }
+            QStmt::If(_, a, b) => {
+                let mut sa = st.clone();
+                let mut sb = st.clone();
+                pend_walk(p, a, &mut sa, hi, depth)?;
+                pend_walk(p, b, &mut sb, hi, depth)?;
+                for i in 0..st.len() {
+                    st[i] = sa[i].max(sb[i]);
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Does `body` (or a body it flushes) schedule on or flush delay `d`?
+fn touches_delay(p: &[QTarget], body: &[QStmt], d: u32, depth: usize) -> bool {
+    if depth > 32 {
+        return true;
+    }
+    body.iter().any(|s| match s {
+        QStmt::Sched { delay, .. } => *delay == d,
+        QStmt::Flush(e) => {
+            *e == d
+                || p.iter()
+                    .filter(|t| t.delay == Some(*e))
+                    .any(|t| touches_delay(p, &t.body, d, depth + 1))
+        }
+        QStmt::If(_, a, b) => touches_delay(p, a, d, depth) || touches_delay(p, b, d, depth),
+        _ => false,
+    })
+}
+
+/// Cycle 46: build the run-time queue plan of a control-only timed patch that the
+/// cycle-45 static timed path refused with TIMED_QUEUE_REFUSAL.
+pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
+    // metro periods: `max(1, period * (sr / 1000))` must be a hv_uint32_t for every
+    // sr <= 192 kHz (a creation arg; a run-time period is characterised, not checked).
+    for n in &patch.nodes {
+        if n.kind == NodeKind::Object && n.name == "metro" {
+            if let Some(Arg::Num(v)) = n.args.first() {
+                if v.is_finite() && v * 192.0 >= 4294967296.0 {
+                    return Err(cerr(n, QUEUE_PERIOD_REFUSAL));
+                }
+            }
+        }
+        if n.kind == NodeKind::Placeholder && matches!(n.name.as_str(), "floatatom" | "symbolatom")
+        {
+            return Err(cerr(n, QUEUE_HOST_REFUSAL));
+        }
+    }
+    let (p, meta, origin) = expand_queue(patch)?;
+    let pos: HashMap<usize, usize> = p
+        .nodes
+        .iter()
+        .enumerate()
+        .map(|(k, n)| (n.index, k))
+        .collect();
+    let mut out: HashMap<(usize, usize), Vec<(usize, usize)>> = HashMap::new();
+    for e in &p.edges {
+        out.entry((e.src_node, e.src_outlet))
+            .or_default()
+            .push((e.dst_node, e.dst_inlet));
+    }
+    let rank = |i: usize| {
+        let (d, k) = meta.get(&i).cloned().unwrap_or((1, vec![i]));
+        (std::cmp::Reverse(d), k)
+    };
+    let mut send_name: HashMap<usize, String> = HashMap::new();
+    let mut bus: HashMap<String, Vec<usize>> = HashMap::new();
+    for n in &p.nodes {
+        if is_send_obj(n) {
+            send_name.insert(n.index, bus_name(n)?);
+        } else if is_recv_obj(n) {
+            bus.entry(bus_name(n)?).or_default().push(n.index);
+        }
+    }
+    for v in bus.values_mut() {
+        v.sort_by_key(|i| rank(*i));
+    }
+    let mut senders: HashSet<String> = send_name.values().cloned().collect();
+    // `;` remote parts are senders too (their refusal is the dispatch's, B39).
+    for n in &p.nodes {
+        if is_seq_msg(n) {
+            if let Ok(sp) = split_msg(n) {
+                senders.extend(sp.remote.into_iter().map(|(r, _)| r));
+            }
+        }
+    }
+    for n in &p.nodes {
+        if is_recv_obj(n) && !senders.contains(&bus_name(n)?) {
+            return Err(cerr(n, QUEUE_HOST_REFUSAL));
+        }
+        if n.kind == NodeKind::Object && !is_signal_obj(n) {
+            if let Some(why) = refused_reason(n) {
+                if why.contains("runtime / host input") && !is_recv_obj(n) {
+                    return Err(cerr(n, QUEUE_HOST_REFUSAL));
+                }
+            }
+        }
+    }
+    let stateful: HashSet<usize> = p
+        .nodes
+        .iter()
+        .filter(|n| n.kind == NodeKind::Object)
+        .filter_map(|n| binop_of(&n.name).map(|op| (n, op)))
+        .filter(|(n, op)| {
+            binop_always_stateful(*op)
+                || p.edges
+                    .iter()
+                    .any(|e| e.dst_node == n.index && e.dst_inlet == 1)
+        })
+        .map(|(n, _)| n.index)
+        .collect();
+    let mut delays = Vec::new();
+    let mut delay_of = HashMap::new();
+    for n in &p.nodes {
+        if n.kind == NodeKind::Object && n.name == "@hv __delay" {
+            let ms = n.args.first().and_then(|a| a.as_num()).unwrap_or(0.0);
+            let ms = c_float_literal(ms);
+            let org = origin.get(&n.index).map(|o| o.0).unwrap_or(n.index);
+            if !ms.is_finite() {
+                return Err(cerr(patch.node(org).unwrap_or(n), TIMED_MS_REFUSAL));
+            }
+            if (ms.max(0.0) as f64) * 192.0 >= 4294967296.0 {
+                return Err(cerr(patch.node(org).unwrap_or(n), QUEUE_PERIOD_REFUSAL));
+            }
+            delay_of.insert(n.index, delays.len() as u32);
+            delays.push(QDelay {
+                origin: org,
+                init_ms: ms,
+                bound: 0,
+                flushed: false,
+            });
+        }
+    }
+    let mut inits: Vec<usize> = p
+        .nodes
+        .iter()
+        .filter(|n| n.kind == NodeKind::Object && n.name == "loadbang")
+        .map(|n| n.index)
+        .collect();
+    inits.sort_by_key(|i| rank(*i));
+    for i in &inits {
+        if p.edges.iter().any(|e| e.dst_node == *i) {
+            let n = p.node(*i).expect("loadbang");
+            return Err(cerr(
+                n,
+                "a loadbang with an input (runtime input) is not supported",
+            ));
+        }
+    }
+    let mut sim = QSim {
+        p: &p,
+        pos,
+        out,
+        send_name,
+        bus,
+        stateful,
+        origin,
+        cells: Vec::new(),
+        cell_of: HashMap::new(),
+        delays,
+        delay_of,
+        targets: vec![QTarget::default()],
+        tkey: HashMap::new(),
+        todo: Vec::new(),
+        nloc: 0,
+        nstmt: 0,
+    };
+    let mut body = Vec::new();
+    for i in &inits {
+        sim.emit(*i, 0, &[QAtom::Bang], &mut body, 0)?;
+    }
+    sim.targets[0].body = body;
+    sim.targets[0].nlocals = sim.nloc;
+    while let Some(t) = sim.todo.pop() {
+        sim.nloc = 0;
+        let tg = sim.targets[t as usize].clone();
+        let d = tg.delay.expect("delay target") as usize;
+        let dnode = p
+            .nodes
+            .iter()
+            .find(|n| sim.delay_of.get(&n.index) == Some(&(d as u32)))
+            .expect("delay node")
+            .index;
+        let mut body = Vec::new();
+        let mut msg = Vec::new();
+        let mut j = 0u32;
+        for s in &tg.shape {
+            match s {
+                QShape::B => msg.push(QAtom::Bang),
+                QShape::S(x) => msg.push(QAtom::Sym(x.clone())),
+                QShape::F => {
+                    let l = sim.nloc;
+                    sim.nloc += 1;
+                    body.push(QStmt::Let(l, QE::Pay(j)));
+                    msg.push(QAtom::F(QV::L(l)));
+                    j += 1;
+                }
+            }
+        }
+        sim.emit(dnode, 0, &msg, &mut body, 0)?;
+        sim.targets[t as usize].body = body;
+        sim.targets[t as usize].nlocals = sim.nloc;
+    }
+    let targets = sim.targets;
+    let mut delays = sim.delays;
+    let nd = delays.len();
+    // A flushed message must not reach its own delay (HvControlDelay.c:37-41).
+    for (di, dl) in delays.iter().enumerate() {
+        if dl.flushed
+            && targets
+                .iter()
+                .filter(|t| t.delay == Some(di as u32))
+                .any(|t| touches_delay(&targets, &t.body, di as u32, 0))
+        {
+            let n = patch.node(dl.origin).expect("delay origin");
+            return Err(cerr(n, QUEUE_FLUSH_REFUSAL));
+        }
+    }
+    // The pending bound per delay: a fixed point over every body.
+    let mut bound = vec![0u32; nd];
+    let mut converged = false;
+    for _ in 0..(9 * nd + 2) {
+        let mut hi = bound.clone();
+        for (ti, t) in targets.iter().enumerate() {
+            let mut st = if ti == 0 { vec![0; nd] } else { bound.clone() };
+            if let Some(d) = t.delay {
+                st[d as usize] = st[d as usize].saturating_sub(1);
+            }
+            if pend_walk(&targets, &t.body, &mut st, &mut hi, 0).is_err() {
+                hi = vec![u32::MAX; nd];
+                break;
+            }
+        }
+        if let Some(d) = (0..nd).find(|d| hi[*d] > HV_DELAY_SLOTS as u32) {
+            let n = patch.node(delays[d].origin).expect("delay origin");
+            return Err(cerr(n, QUEUE_SLOTS_REFUSAL));
+        }
+        if hi == bound {
+            converged = true;
+            break;
+        }
+        bound = hi;
+    }
+    if !converged {
+        return Err(format!("control: {}", QUEUE_SLOTS_REFUSAL));
+    }
+    for (d, b) in bound.iter().enumerate() {
+        delays[d].bound = *b;
+    }
+    let nflush = delays.iter().filter(|d| d.flushed).count();
+    let capacity = (HV_DELAY_SLOTS * nd + 1 + nflush) as u32;
+    let max_pay = targets.iter().map(|t| t.npay).max().unwrap_or(0);
+    Ok(QueuePlan {
+        cells: sim.cells,
+        delays,
+        targets,
+        capacity,
+        max_pay,
+    })
+}
+
+#[cfg(test)]
+mod queue_tests {
+    use super::*;
+    use crate::pdparse::parse_patch;
+
+    const HV: &str = "/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control";
+
+    fn read(p: &str) -> String {
+        std::fs::read_to_string(p).unwrap_or_else(|e| panic!("{}: {}", p, e))
+    }
+    fn ev(p: &str) -> String {
+        format!("{}/../harness/evidence/{}", env!("CARGO_MANIFEST_DIR"), p)
+    }
+    fn qplan(pd: &str) -> QueuePlan {
+        let p = ControlPlan::build(&parse_patch(pd).expect("parses"))
+            .expect("lowers")
+            .expect("engaged");
+        assert!(p.timed.is_none() && p.dispatches.is_empty() && p.root_ops.is_empty());
+        p.queue.expect("a queue plan")
+    }
+    fn qerr(pd: &str) -> String {
+        ControlPlan::build(&parse_patch(pd).expect("parses")).expect_err("refused")
+    }
+
+    /// printf("%g") of a float promoted to double.
+    fn fmt_g(v: f32) -> String {
+        let x = v as f64;
+        if x == 0.0 {
+            return if x.is_sign_negative() {
+                "-0".into()
+            } else {
+                "0".into()
+            };
+        }
+        let e = format!("{:.5e}", x);
+        let (m, ex) = e.split_once('e').unwrap();
+        let ex: i32 = ex.parse().unwrap();
+        let trim = |s: &str| -> String {
+            if s.contains('.') {
+                s.trim_end_matches('0').trim_end_matches('.').to_string()
+            } else {
+                s.to_string()
+            }
+        };
+        if !(-4..6).contains(&ex) {
+            format!(
+                "{}e{}{:02}",
+                trim(m),
+                if ex < 0 { '-' } else { '+' },
+                ex.abs()
+            )
+        } else {
+            trim(&format!("{:.*}", (5 - ex) as usize, x))
+        }
+    }
+
+    /// The shim's text (harness/pdlang_print_shim.c) of the reference run.
+    fn lines(q: &QueuePlan, sr: f64, samples: u64) -> Vec<String> {
+        q.run(sr, samples).iter().map(|e| fmt_line(e, sr)).collect()
+    }
+    fn fmt_line(e: &(u32, String, Vec<TVal>), sr: f64) -> String {
+        let (ts, l, v) = e;
+        let a: Vec<String> = v
+            .iter()
+            .map(|a| match a {
+                TVal::Bang => "bang".to_string(),
+                TVal::F(f) => fmt_g(*f),
+                TVal::S(s) => s.clone(),
+            })
+            .collect();
+        format!(
+            "[@ {:.3}] {}: {}",
+            (1000.0 * *ts as f64 / sr) as f32,
+            l,
+            a.join(" ")
+        )
+    }
+    fn golden(p: &str) -> Vec<String> {
+        read(p).lines().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn fmt_g_matches_printf() {
+        assert_eq!(fmt_g(100.0), "100");
+        assert_eq!(fmt_g(0.2), "0.2");
+        assert_eq!(fmt_g(1.0 / 48.0), "0.0208333");
+        assert_eq!(fmt_g(1e6), "1e+06");
+        assert_eq!(fmt_g(1.5e-5), "1.5e-05");
+    }
+
+    /// The four cycle-46 targets: the reference run of the plan equals hvcc's golden
+    /// (test_metro 100 x 1024 samples; the others 1 x 1024).
+    #[test]
+    fn targets_match_goldens() {
+        for (pd, g, iters) in [
+            (
+                format!("{}/test-metro.pd", HV),
+                format!("{}/test-metro.golden.txt", HV),
+                100u64,
+            ),
+            (
+                format!("{}/test-line.pd", HV),
+                format!("{}/test-line.golden.txt", HV),
+                1,
+            ),
+            (
+                ev("timedmodel-cycle44/probes/t2_metro_stopped_by_del_timer.pd"),
+                ev("timedmodel-cycle44/probes/t2_metro_stopped_by_del_timer.golden.txt"),
+                1,
+            ),
+            (
+                ev("judge-probes-cycle44/probes/j12_metro_stop_pipe_del_trunc.pd"),
+                ev("judge-probes-cycle44/probes/j12_metro_stop_pipe_del_trunc.golden.txt"),
+                1,
+            ),
+        ] {
+            let q = qplan(&read(&pd));
+            assert_eq!(lines(&q, 48000.0, iters * 1024), golden(&g), "{}", pd);
+        }
+    }
+
+    /// Equal timestamps are FIFO by insertion (HvMessageQueue.c:82-122): each metro
+    /// tick schedules `del 1` A then B; a `del 0` scheduled by A's dispatch runs
+    /// after B (it is inserted after every node with ts <= its own).
+    #[test]
+    fn fifo_ties_insertion_order() {
+        let pd = "#N canvas 0 0 300 300 10;\n#X obj 10 10 loadbang;\n#X obj 10 40 metro 10;\n\
+            #X obj 10 70 t b b;\n#X obj 10 100 del 1;\n#X obj 90 100 del 1;\n#X obj 10 130 t b b;\n\
+            #X obj 10 160 print A;\n#X obj 90 160 print B;\n#X obj 170 160 del 0;\n#X obj 170 190 print C;\n\
+            #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 1 3 0;\n#X connect 2 0 4 0;\n\
+            #X connect 3 0 5 0;\n#X connect 5 1 6 0;\n#X connect 5 0 8 0;\n#X connect 4 0 7 0;\n\
+            #X connect 8 0 9 0;\n";
+        let q = qplan(pd);
+        let t: Vec<(u32, String)> = q
+            .run(48000.0, 1000)
+            .into_iter()
+            .map(|(ts, l, _)| (ts, l))
+            .collect();
+        let want: Vec<(u32, String)> = [48u32, 528]
+            .iter()
+            .flat_map(|ts| ["A", "B", "C"].iter().map(move |l| (*ts, l.to_string())))
+            .collect();
+        assert_eq!(t, want);
+    }
+
+    /// A metro re-arms itself from its own dispatch forever; the queue never holds
+    /// more than its compile-time capacity (8 x delays + 1), and a 10 ms metro at
+    /// 48 kHz ticks every 480 samples for any render length.
+    #[test]
+    fn rearm_and_capacity() {
+        let pd = "#N canvas 0 0 300 300 10;\n#X obj 10 10 loadbang;\n#X obj 10 40 metro 10;\n\
+            #X obj 10 70 print tick;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+        let q = qplan(pd);
+        assert_eq!(q.delays.len(), 1);
+        assert_eq!(q.capacity, 9);
+        assert_eq!(q.delays[0].bound, 1);
+        let n = 48000u64 * 30;
+        let t = q.run(48000.0, n);
+        assert_eq!(t.len() as u64, n.div_ceil(480));
+        assert!(t.iter().enumerate().all(|(i, e)| e.0 == 480 * i as u32));
+        assert!(q.max_in_use(48000.0, n) <= q.capacity);
+    }
+
+    /// A `pipe` fed by a metro can accumulate without bound: refused at compile
+    /// time (never a run-time overflow), keeping the cycle-45 text as the prefix.
+    #[test]
+    fn capacity_refused_at_compile_time() {
+        let pd = "#N canvas 0 0 300 300 10;\n#X obj 10 10 loadbang;\n#X obj 10 40 metro 1;\n\
+            #X obj 10 70 pipe 100;\n#X obj 10 100 print p;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+            #X connect 2 0 3 0;\n";
+        let e = qerr(pd);
+        assert!(e.contains(TIMED_QUEUE_REFUSAL), "{}", e);
+        assert!(e.contains(QUEUE_SLOTS_REFUSAL), "{}", e);
+        // 2 pending (j12's `7 \, 8` into `pipe 3`) is fine
+        let q = qplan(&read(&ev(
+            "judge-probes-cycle44/probes/j12_metro_stop_pipe_del_trunc.pd",
+        )));
+        assert!(q.delays.iter().any(|d| d.bound == 2));
+    }
+
+    /// Cancel: `stop` / `0` into a metro clears its pending tick.
+    #[test]
+    fn cancel_stop_and_zero() {
+        for msg in ["stop", "0"] {
+            let pd = format!(
+                "#N canvas 0 0 300 300 10;\n#X obj 10 10 loadbang;\n#X obj 10 40 t b b;\n\
+                 #X obj 10 70 metro 2;\n#X obj 10 100 print tick;\n#X obj 90 70 del 5;\n#X msg 90 100 {};\n\
+                 #X connect 0 0 1 0;\n#X connect 1 1 2 0;\n#X connect 1 0 4 0;\n#X connect 2 0 3 0;\n\
+                 #X connect 4 0 5 0;\n#X connect 5 0 2 0;\n",
+                msg
+            );
+            let q = qplan(&pd);
+            let ts: Vec<u32> = q.run(48000.0, 4800).iter().map(|e| e.0).collect();
+            assert_eq!(ts, vec![0, 96, 192], "{}", msg);
+        }
+    }
+
+    /// metro's period is an INTEGER number of samples: `max(1, period * (sr/1000))`
+    /// in f32, then (hv_uint32_t) (`metro 1.01` = 48 at 48 kHz, not 48.48; 44 at
+    /// 44.1 kHz); a period below one sample is one sample.
+    #[test]
+    fn integer_metro_period() {
+        let mk = |p: &str| {
+            format!(
+                "#N canvas 0 0 300 300 10;\n#X obj 10 10 loadbang;\n#X obj 10 40 metro {};\n\
+                 #X obj 10 70 print tick;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+                p
+            )
+        };
+        let ts =
+            |q: &QueuePlan, sr: f64| -> Vec<u32> { q.run(sr, 200).iter().map(|e| e.0).collect() };
+        let q = qplan(&mk("1.01"));
+        assert_eq!(ts(&q, 48000.0), vec![0, 48, 96, 144, 192]);
+        assert_eq!(ts(&q, 44100.0), vec![0, 44, 88, 132, 176]);
+        let q = qplan(&mk("0.001"));
+        assert_eq!(ts(&q, 48000.0), (0..200).collect::<Vec<u32>>());
+    }
+
+    /// Delivery is per sample in ctx: any host partition gives the same calls, and
+    /// a message whose ts is never reached is never printed (the horizon).
+    #[test]
+    fn delivery_across_block_partitions_and_horizon() {
+        let q = qplan(&read(&format!("{}/test-metro.pd", HV)));
+        let all = q.run(48000.0, 100 * 1024);
+        let mut parts = Vec::new();
+        let mut left = 100 * 1024u32;
+        let cyc = [1u32, 7, 64, 480, 13];
+        let mut i = 0;
+        while left > 0 {
+            let p = cyc[i % cyc.len()].min(left);
+            parts.push(p);
+            left -= p;
+            i += 1;
+        }
+        assert_eq!(q.run_partitioned(48000.0, &parts), all);
+        assert!(q.run(48000.0, 0).is_empty());
+        assert_eq!(q.run(48000.0, 1).len(), 1); // [@ 0.000] print: 100
+        assert_eq!(q.run(48000.0, 4800).len(), 1); // 100 ms = 4800 samples: not reached
+        assert_eq!(q.run(48000.0, 4801).len(), 2);
+    }
+
+    /// Patches every earlier path lowers keep their plan (no queue).
+    #[test]
+    fn earlier_paths_keep_their_plans() {
+        let p = ControlPlan::build(&parse_patch(&read(&format!("{}/test-delay.pd", HV))).unwrap())
+            .unwrap()
+            .unwrap();
+        assert!(p.queue.is_none() && p.timed.is_some());
     }
 }

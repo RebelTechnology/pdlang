@@ -5,7 +5,7 @@ Owner: the JUDGE (Plan D13). An at-a-glance map of how much of hvcc's Pd object 
 itself (C6). Evidence and commentary live in the PROGRESS rulings and `harness/evidence/`,
 not here.
 
-Last updated: cycle 45
+Last updated: cycle 46
 
 ## Legend
 
@@ -65,7 +65,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `loadbang` | init bang | static | via audio | via audio |
 | `msg` (message box) | message | static | via audio | via audio |
 | `trigger`/`t` | ordered fan-out | static | via audio | via audio |
-| `delay`/`del` | delay | static | trace | trace |
+| `delay`/`del` | delay | subset | trace | trace |
 | `pipe` | delayed message | static | trace | trace |
 | `print` | debug print | static | trace | trace |
 | `+` `-` `*` `/` `div` | arithmetic | static | trace | trace |
@@ -77,7 +77,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `float`/`f` `int`/`i` | storage | static | trace | trace |
 | `bang`/`b` | bang | static | trace | trace |
 | `timer` | elapsed time | static | trace | trace |
-| `metro` | periodic bang | none | — | — |
+| `metro` | periodic bang | subset | trace | trace |
+| `line` | control ramp | subset | trace | trace |
 | `pack` `unpack` | list pack / unpack | static | trace | trace |
 | `list` | list ops | static | trace | trace |
 | `until` | loop | static | trace | trace |
@@ -106,8 +107,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 |---|---|
 | Signal objects lowered (`subset` or `static`) | 44 of 55 listed |
 | Signal objects `inf` on native and wasm | 44 |
-| Control objects lowered (`static`) | 61 |
-| hvcc verbatim `tests/test_control.py` vectors passing native + wasm (trace) | 72 of 108 |
+| Control objects lowered (`static` or `subset`) | 63 |
+| hvcc verbatim `tests/test_control.py` vectors passing native + wasm (trace) | 74 of 108 |
 | hvcc verbatim `tests/pd/signal/*.pd` passing native + wasm | 12 |
 | Objects with Parser `full` | 0 |
 | Objects fully compliant | 0 |

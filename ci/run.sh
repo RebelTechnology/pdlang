@@ -42,6 +42,7 @@
 #                     # emcc hvcc); ARM link; a reversed-golden negative row must be rejected.
 #                     # Cycle 43: 60 hvcc control tests (control_vectors.PDLANG_SUPPORTED) + 28 probes + 5 negatives.
 #                     # Cycle 44: 69 hvcc control tests + 34 probes + 6 negatives (109 rows).
+#                     # Cycle 46: 74 hvcc control tests + 64 probes (2 at sr 44100) + 9 negatives + 7 long-render rows (154 rows).
 #   ci/run.sh ctlvec [control_vectors.py args]
 #                     # cycle 38 (task 38.2), NON-GATING, NOT in `full`: harness/test_control_vectors.py
 #                     # (runner self-test), then harness/control_vectors.py over every test call in
@@ -123,6 +124,8 @@ quick () {
   cargo clippy --all-targets -- -D warnings || fail "clippy reported warnings"
   say "cargo test"
   cargo test || fail "cargo test failed"
+  say "pdtree corpus driver (cycle 46, B-OP3 S2 / B47): to_patch(Compat::Pdparse) == parse_patch on every reachable .pd"
+  cargo test --lib -- --ignored pdtree_corpus || fail "pdtree corpus driver: to_patch(Compat::Pdparse) != parse_patch"
   say "harness self-test (harness/test_sweep.py: sweep.py ARM fma check + expect=error parser + mono layout + inexact report)"
   python3 "$HARNESS/test_sweep.py" || fail "harness/test_sweep.py failed"
   say "harness self-test (harness/test_control_vectors.py: control-vector runner + the cycle-39 --pdlang row verdict)"
@@ -453,26 +456,27 @@ model_legs () {
 TIMED_PROBES="$HARNESS/evidence/timedmodel-cycle44/probes"
 timed_model_leg () {  # $1 = log dir
   local log="$1" rc rows bad mu
-  say "model: harness/control_timed_model.py --hvcc --emcc --mutants (6 timed control vectors + 4 probes + judge j12 j13 j14 + 1 negative)"
+  say "model: harness/control_timed_model.py --hvcc --emcc --mutants (6 timed control vectors + 4 probes + judge j12 j13 j14 j15 + 1 negative)"
   python3 "$HARNESS/control_timed_model.py" --hvcc --emcc --mutants --scratch "$log/timed" \
     --probe "$TIMED_PROBES/t1_del_same_sample_fifo.pd" --probe "$TIMED_PROBES/t2_metro_stopped_by_del_timer.pd" \
     --probe "$TIMED_PROBES/t3_pipe_pending_flush_slots.pd" --probe "$TIMED_PROBES/t4_loadbang_subpatch_depth.pd" \
     --probe "$HARNESS/evidence/judge-probes-cycle44/probes/j12_metro_stop_pipe_del_trunc.pd" \
     --probe "$HARNESS/evidence/judge-probes-cycle45/probes/j13_del_float_left_pipe_list_timer.pd" \
     --probe "$HARNESS/evidence/judge-probes-cycle45/probes/j14_pipe_flush_slot_order_timer.pd" \
+    --probe "$HARNESS/evidence/judge-probes-cycle46/probes/j15_metro_float_start_stop0_period_tie.pd" \
     --probe-fail "$TIMED_PROBES/n1_del_fifo_reversed.pd" 2>&1 | tee "$log/timed.log"
   rc=${PIPESTATUS[0]}
   [ "$rc" -eq 0 ] || fail "model (timed): exit $rc"
   grep -qx 'TIMED MODEL EXACT' "$log/timed.log" || fail "model (timed): no 'TIMED MODEL EXACT' line"
   rows=$(grep -c '^{' "$log/timed.log")
-  [ "$rows" -eq 14 ] || fail "model (timed): $rows result rows (want 14)"
+  [ "$rows" -eq 15 ] || fail "model (timed): $rows result rows (want 15)"
   bad=$(grep '^{' "$log/timed.log" | grep -v -e '"status": "EXACT"' -e '"status": "EXPECTED-FAIL ok"' | wc -l)
   [ "$bad" -eq 0 ] || fail "model (timed): $bad row(s) not EXACT / EXPECTED-FAIL ok"
   for mu in lifo del_plus1 metro_float block_ts flush_keep_ts recv_shallow_first; do
     grep -qE "^DISCRIM $mu: changes [1-9]" "$log/timed.log" \
       || fail "model (timed): mutant $mu changes NO trace (the model does not discriminate it)"
   done
-  echo "model (timed): TIMED MODEL EXACT, $rows row(s) (11 line-exact vs golden + hvcc native + emcc, 1 negative rejected), 6 mutants discriminated"
+  echo "model (timed): TIMED MODEL EXACT, $rows row(s) (12 line-exact vs golden + hvcc native + emcc, 1 negative rejected), 6 mutants discriminated"
 }
 
 model () {
@@ -503,11 +507,15 @@ CTLVEC_JUDGE44="$HARNESS/evidence/judge-probes-cycle44/probes"  # the cycle-44 j
 CTLVEC_PROBES45="$HARNESS/evidence/ctltimed-cycle45/probes"    # cycle 45: static timed class (del / pipe / timer)
 CTLVEC_RETIRED45="$HARNESS/evidence/ctltimed-cycle45/retired"  # cycle 45: corpus-errors rows retired (now lowered)
 CTLVEC_JUDGE45="$HARNESS/evidence/judge-probes-cycle45/probes"  # the cycle-45 judge's j13 / j14
+CTLVEC_PROBES46="$HARNESS/evidence/ctlqueue-cycle46/probes"    # cycle 46: run-time control queue (metro / control line)
+CTLVEC_RETIRED46="$HARNESS/evidence/ctlqueue-cycle46/retired"  # cycle 46: corpus-errors rows retired (now lowered)
+CTLVEC_JUDGE46="$HARNESS/evidence/judge-probes-cycle46/probes"  # the cycle-46 judge's j15 / j16
+HVCC_CONTROL="/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control"
 ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py args
   local bin="$1" t0 rc; shift
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
-  say "ctlvec-pdlang: harness/control_vectors.py --pdlang (72 hvcc control tests + 53 probes + 8 negatives)"
+  say "ctlvec-pdlang: harness/control_vectors.py --pdlang (74 hvcc control tests + 64 probes + 9 negatives + 7 long-render rows)"
   python3 "$HARNESS/control_vectors.py" --pdlang "$bin" --jobs 4 \
     --scratch "$KIROCREW_SCRATCH/pdlang_ctlvec_pdlang" \
     --probe "$CTLVEC_PROBES/p1_g_floats.pd" --probe "$CTLVEC_PROBES/p2_symbols_dollar.pd" \
@@ -546,7 +554,21 @@ ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py ar
     --probe "$CTLVEC_RETIRED45/herr39_e05_print_retrigger_del.pd" --probe "$CTLVEC_RETIRED45/herr43_e01_value_from_del.pd" \
     --probe "$CTLVEC_RETIRED45/herr44_e01_list_from_del.pd" \
     --probe "$CTLVEC_JUDGE45/j13_del_float_left_pipe_list_timer.pd" \
-    --probe "$CTLVEC_JUDGE45/j14_pipe_flush_slot_order_timer.pd" "$@"
+    --probe "$CTLVEC_JUDGE45/j14_pipe_flush_slot_order_timer.pd" \
+    --probe "$TIMED_PROBES/t2_metro_stopped_by_del_timer.pd" --probe "$CTLVEC_JUDGE44/j12_metro_stop_pipe_del_trunc.pd" \
+    --probe "$CTLVEC_PROBES46/q1_metro_period_inlet_change.pd" \
+    --probe-sr "44100:$CTLVEC_PROBES46/q1_metro_period_inlet_change.pd" \
+    --probe "$CTLVEC_PROBES46/q2_metro_stop_restart_by_dels.pd" --probe "$CTLVEC_PROBES46/q4_line_ramp_stopped_on_tick.pd" \
+    --probe-fail "$CTLVEC_PROBES46/n46_metro_stop_restart_wrong.pd" \
+    --probe "$CTLVEC_RETIRED46/ctl45_r01_metro_print.pd" --probe "$CTLVEC_RETIRED46/ctl45_r02_control_line.pd" \
+    --probe "$CTLVEC_RETIRED46/ctl45_r03_self_rearming_del.pd" --probe "$CTLVEC_RETIRED46/ctl45_r05_flush_reenters_pipe.pd" \
+    --probe-hvcc "1000:$HVCC_CONTROL/test-metro.pd" --probe-hvcc "200:$HVCC_CONTROL/test-line.pd" \
+    --probe-hvcc "1000:$TIMED_PROBES/t2_metro_stopped_by_del_timer.pd" \
+    --probe-hvcc "1000:$CTLVEC_PROBES46/q5_free_metros_counter_line.pd" \
+    --probe-hvcc "1000:$CTLVEC_JUDGE44/j12_metro_stop_pipe_del_trunc.pd" \
+    --probe "$CTLVEC_JUDGE46/j15_metro_float_start_stop0_period_tie.pd" \
+    --probe-hvcc "1000:$CTLVEC_JUDGE46/j15_metro_float_start_stop0_period_tie.pd" \
+    --probe-hvcc "1000:$CTLVEC_JUDGE46/j16_line_retarget_set_ramp_nogolden.pd" "$@"
   rc=$?
   echo "ctlvec-pdlang wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "ctlvec-pdlang: a pdlang print trace differs from the golden / hvcc NONE, or the negative row was not rejected (rc=$rc)"

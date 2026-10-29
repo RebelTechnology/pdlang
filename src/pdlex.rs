@@ -367,6 +367,10 @@ pub struct Record {
     pub start: Pos,
     /// `false` only for a trailing record with no `;` (an error; see [`lex_records`]).
     pub terminated: bool,
+    /// Byte offset of the terminating `;` (the source length for an unterminated record), so
+    /// `src[start.offset..end]` is the record's raw text (cycle 46: `pdtree`'s `Compat::Pdparse`
+    /// view needs it).
+    pub end: usize,
 }
 
 impl Record {
@@ -408,6 +412,7 @@ pub fn split_records(tokens: Vec<Token>, src: &[u8]) -> Vec<Record> {
                 width,
                 start,
                 terminated: true,
+                end: t.start.offset,
             });
         } else {
             cur.push(t);
@@ -422,6 +427,7 @@ pub fn split_records(tokens: Vec<Token>, src: &[u8]) -> Vec<Record> {
             width,
             start,
             terminated: false,
+            end: src.len(),
         });
     }
     recs

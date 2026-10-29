@@ -17,6 +17,7 @@ use std::path::Path;
 pub mod control;
 pub mod pdlex;
 pub mod pdparse;
+pub mod pdtree;
 pub mod slice0;
 pub use slice0::{
     build_ctx_module_from_graph_seeded, build_module_from_graph, build_module_from_graph_seeded,
