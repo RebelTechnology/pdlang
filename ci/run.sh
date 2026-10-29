@@ -709,7 +709,10 @@ midivec () {
 # ctlvec-pdlang). harness/control_vectors.py --suite signal_cyclone runs the 7 supported vectors (CYCLONE_SUPPORTED:
 # lt-gt lte-gte eq-neq bit-not bit-and bit-or exc-or) with the same 7-column + ARM contract as ctlvec-pdlang, plus the
 # worker's p56a-d + negative n56, the cycle-53 judge's j30 (the B62 shape) and the cycle-56 judge's j39. 14 rows, ~16 s.
-CYCLONE_LISTS=("$HARNESS/evidence/cyclone-cycle56/ctlvec-probes.txt" "$HARNESS/evidence/judge-probes-cycle56/ctlvec-probes.txt")
+# Cycle 57 judge: + the 5 transcendental vectors (CYCLONE_SUPPORTED, 12 hvcc vectors in all), w1-cyclone2's p57a-d +
+# negative n57 + the cycle-56 judge's j38 (B65 a), and the cycle-57 judge's j40 / j41. 27 rows, ~26 s.
+CYCLONE_LISTS=("$HARNESS/evidence/cyclone-cycle56/ctlvec-probes.txt" "$HARNESS/evidence/judge-probes-cycle56/ctlvec-probes.txt"
+               "$HARNESS/evidence/cyclone2-cycle57/ctlvec-probes.txt" "$HARNESS/evidence/judge-probes-cycle57/ctlvec-probes.txt")
 cyclone_run () {
   local bin="$1" t0 rc f probes=()
   shift
@@ -720,7 +723,7 @@ cyclone_run () {
     # shellcheck disable=SC2207
     probes+=($(cat "$f"))
   done
-  say "cyclone: harness/control_vectors.py --suite signal_cyclone --pdlang (7 hvcc test_signal_cyclone vectors + 6 probes + 1 negative)"
+  say "cyclone: harness/control_vectors.py --suite signal_cyclone --pdlang (12 hvcc test_signal_cyclone vectors + 13 probes + 2 negatives)"
   python3 "$HARNESS/control_vectors.py" --pdlang "$bin" --jobs 4 --scratch "$KIROCREW_SCRATCH/pdlang_ctlvec_cyclone" "${probes[@]}" "$@"
   rc=$?
   echo "cyclone wall time: $(( $(date +%s) - t0 )) s"
