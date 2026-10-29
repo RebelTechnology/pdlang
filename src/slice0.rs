@@ -4319,6 +4319,10 @@ fn build_graph_module<'ctx>(
     abi: StateAbi,
     max_sr: u32,
 ) -> Result<Module<'ctx>, String> {
+    // Cycle 51 (B19 step 14): hvcc's GUI value objects as pd2hv builds them (a GUI whose
+    // reading is not proven is left as it was, so its refusal is unchanged).
+    let desugared = crate::control::desugar_gui(patch);
+    let patch = &desugared;
     let m = build_graph_module_inner(ctx, name, patch, noise_seeds, abi, max_sr)?;
     crate::control::check_lowered_classes(patch)?;
     Ok(m)

@@ -2089,6 +2089,243 @@ fn is_fed_gui_lib(n: &Node, has_input: bool) -> bool {
         }
 }
 
+// ---------------------------------------------------------------------------------------------
+// Cycle 51 (B19 step 14, D101): hvcc's GUI value objects, desugared the way pd2hv builds them
+// (harness/evidence/gui-cycle51/hvcc_quotes.txt [G1]-[G12]).
+// ---------------------------------------------------------------------------------------------
+
+/// PdParser.py `arg_index` [G1]: (class, send arg index, receive arg index) of the IEM GUIs pd2hv
+/// wires to a `send` / `receive` (`popmenu` is not lowered: its library body is not a `float`).
+const GUI_NAME_ARGS: &[(&str, usize, usize)] = &[
+    ("nbx", 6, 7),
+    ("vsl", 6, 7),
+    ("hsl", 6, 7),
+    ("vradio", 4, 5),
+    ("hradio", 4, 5),
+    ("bng", 4, 5),
+    ("tgl", 2, 3),
+    ("knob", 5, 6),
+];
+
+/// The classes whose library body is `inlet -> float 0 -> outlet` (libs/pd/nbx.pd, hsl.pd,
+/// vsl.pd, hradio.pd, vradio.pd, libs/else/knob.pd [G8] [G9]).
+const GUI_FLOAT_LIBS: &[&str] = &["nbx", "hsl", "vsl", "hradio", "vradio", "knob"];
+
+/// One GUI name as pd2hv reads it: the "no name" token (`empty` for an IEM GUI, `-` for a
+/// floatatom) -> `Ok(None)`; a plain symbol -> `Ok(Some)`; anything pdlang does not prove (a
+/// number, `$`, a backslash, a quote, a space, a missing atom) -> `Err(())`.
+fn gui_name(a: Option<&str>, none: &str) -> Result<Option<String>, ()> {
+    match a {
+        Some(t) if t == none => Ok(None),
+        Some(t) if plain_symbol(t) && t.parse::<f64>().is_err() => Ok(Some(t.to_string())),
+        _ => Err(()),
+    }
+}
+
+/// Cycle 51: hvcc's GUI value objects, as pd2hv builds them, BEFORE the control layer sees the
+/// patch. A GUI whose hvcc reading is proven is rewritten; every other GUI is left exactly as it
+/// was, so its pre-cycle-51 refusal fires unchanged (B26).
+/// * `floatatom` ([G2]: libs/pd/floatatom.pd `inlet -> f $1 -> outlet`; hvcc's generated C
+///   initialises that `__var` to 0.0, measured in gui-cycle51/hvcc_gen_C.txt) -> `f` (init 0).
+/// * `nbx` `hsl` `vsl` `hradio` `vradio` `knob` ([G8] [G9]: `inlet -> float 0 -> outlet`; no
+///   limits, no init flag, no clamping) -> `float 0`.
+/// * `bng` / `tgl` keep their cycle-43 / cycle-47 library expansions; only their names are
+///   cleared here (the names become the `send` / `receive` below).
+/// * a send name -> a NEW `send NAME` fed from the GUI's outlet 0, a receive name -> a NEW
+///   `receive NAME` into its inlet 0 (`__create_send_recv` [G4]: added after every `#X connect`
+///   of the canvas, all sends first, then all receives, each in object order). `empty` / `-` =
+///   no name; a symbolatom's names are IGNORED by pd2hv ([G2]).
+/// * a GUI with no outgoing connection and no send name is inert (its value is never read) and
+///   an unconnected `symbolatom` is inert ([G3]: `symbol $1`, never observed) -> a comment.
+///
+/// Not proven, so left as it was: a name that is a number or holds `$` / `\` / `"` / a space; a
+/// record too short for pd2hv's index (an IndexError in hvcc); a connection to an inlet / from
+/// an outlet other than 0; send name == receive name; a receive name with no in-patch sender
+/// (host input) or with a second receiver (the receiver order of the generated receives is not
+/// modelled); a GUI with a send name whose outlet also feeds a message box with `;` / `,` parts
+/// (pd2hv adds remote sends before the GUI sends, augment_remote after).
+pub fn desugar_gui(patch: &Patch) -> Patch {
+    struct Cand {
+        idx: usize,
+        send: Option<String>,
+        recv: Option<String>,
+        inert: bool,
+    }
+    let has_in = |i: usize| patch.edges.iter().any(|e| e.dst_node == i);
+    let has_out = |i: usize| patch.edges.iter().any(|e| e.src_node == i);
+    let mut cands: Vec<Cand> = Vec::new();
+    for n in &patch.nodes {
+        let (send, recv) = match (n.kind, n.name.as_str()) {
+            (NodeKind::Object, c) => match GUI_NAME_ARGS.iter().find(|(k, _, _)| *k == c) {
+                Some((_, si, ri)) => {
+                    let arg = |i: usize| match n.args.get(i) {
+                        Some(Arg::Sym(s)) => Some(s.as_str()),
+                        _ => None,
+                    };
+                    match (gui_name(arg(*si), "empty"), gui_name(arg(*ri), "empty")) {
+                        (Ok(s), Ok(r)) => (s, r),
+                        _ => continue,
+                    }
+                }
+                None => continue,
+            },
+            // [G2]: obj_args = the record from `floatatom` on, so receive = obj_args[8] =
+            // body[5], send = obj_args[9] = body[6] (body = the atoms after x y).
+            (NodeKind::Placeholder, "floatatom") => {
+                let tok = |i: usize| n.body.get(i).map(|s| s.as_str());
+                match (gui_name(tok(6), "-"), gui_name(tok(5), "-")) {
+                    (Ok(s), Ok(r)) => (s, r),
+                    _ => continue,
+                }
+            }
+            (NodeKind::Placeholder, "symbolatom") => {
+                if !has_in(n.index) && !has_out(n.index) {
+                    cands.push(Cand {
+                        idx: n.index,
+                        send: None,
+                        recv: None,
+                        inert: true,
+                    });
+                }
+                continue;
+            }
+            _ => continue,
+        };
+        let ports_ok = patch.edges.iter().all(|e| {
+            (e.dst_node != n.index || e.dst_inlet == 0)
+                && (e.src_node != n.index || e.src_outlet == 0)
+        });
+        if !ports_ok || (send.is_some() && send == recv) {
+            continue;
+        }
+        if send.is_some()
+            && patch.edges.iter().any(|e| {
+                e.src_node == n.index && patch.node(e.dst_node).map(is_seq_msg).unwrap_or(false)
+            })
+        {
+            continue;
+        }
+        let inert = send.is_none() && !has_out(n.index);
+        cands.push(Cand {
+            idx: n.index,
+            send,
+            recv,
+            inert,
+        });
+    }
+    // A receive name needs an in-patch sender (an `s` / `send` with an input, or another lowered
+    // GUI's send name) and no other receiver; drop candidates until that holds (fixpoint).
+    let plain_senders: HashSet<String> = patch
+        .nodes
+        .iter()
+        .filter(|n| is_send_obj(n) && has_in(n.index))
+        .filter_map(|n| bus_name(n).ok())
+        .collect();
+    let plain_recv: Vec<String> = patch
+        .nodes
+        .iter()
+        .filter(|n| is_recv_obj(n))
+        .filter_map(|n| bus_name(n).ok())
+        .collect();
+    loop {
+        let senders: HashSet<String> = plain_senders
+            .iter()
+            .cloned()
+            .chain(cands.iter().filter_map(|c| c.send.clone()))
+            .collect();
+        let all_recv: Vec<Option<String>> = cands.iter().map(|c| c.recv.clone()).collect();
+        let before = cands.len();
+        cands.retain(|c| match &c.recv {
+            None => true,
+            Some(r) => {
+                senders.contains(r)
+                    && !plain_recv.contains(r)
+                    && all_recv.iter().filter(|x| x.as_ref() == Some(r)).count() == 1
+            }
+        });
+        if cands.len() == before {
+            break;
+        }
+    }
+    if cands.is_empty() {
+        return patch.clone();
+    }
+    let mut p = patch.clone();
+    let mut next = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    let mut sends: Vec<(usize, String)> = Vec::new();
+    let mut recvs: Vec<(usize, String)> = Vec::new();
+    for c in &cands {
+        let n = p
+            .nodes
+            .iter_mut()
+            .find(|n| n.index == c.idx)
+            .expect("candidate node");
+        if c.inert {
+            n.kind = NodeKind::Placeholder;
+            n.name = "text".to_string();
+            n.args.clear();
+            n.body.clear();
+            p.edges.retain(|e| e.dst_node != c.idx);
+            continue;
+        }
+        match n.name.as_str() {
+            "bng" | "tgl" => {
+                let (_, si, ri) = *GUI_NAME_ARGS
+                    .iter()
+                    .find(|(k, _, _)| *k == n.name)
+                    .expect("gui class");
+                n.args[si] = Arg::Sym("empty".to_string());
+                n.args[ri] = Arg::Sym("empty".to_string());
+            }
+            "floatatom" => {
+                n.kind = NodeKind::Object;
+                n.name = "f".to_string();
+                n.args.clear();
+                n.body.clear();
+            }
+            k if GUI_FLOAT_LIBS.contains(&k) => {
+                n.name = "float".to_string();
+                n.args = vec![Arg::Num(0.0)];
+                n.body.clear();
+            }
+            _ => unreachable!("gui class"),
+        }
+        if let Some(s) = &c.send {
+            sends.push((c.idx, s.clone()));
+        }
+        if let Some(r) = &c.recv {
+            recvs.push((c.idx, r.clone()));
+        }
+    }
+    let mut add = |p: &mut Patch, gui: usize, class: &str, name: String, out: bool| {
+        p.nodes.push(Node {
+            index: next,
+            kind: NodeKind::Object,
+            name: class.to_string(),
+            args: vec![Arg::Sym(name)],
+            body: Vec::new(),
+        });
+        let (src, dst) = if out { (gui, next) } else { (next, gui) };
+        p.edges.push(Edge {
+            src_node: src,
+            src_outlet: 0,
+            dst_node: dst,
+            dst_inlet: 0,
+        });
+        if let Some(m) = patch.nesting.get(&gui).cloned() {
+            p.nesting.insert(next, m);
+        }
+        next += 1;
+    };
+    for (gui, name) in sends {
+        add(&mut p, gui, "send", name, true);
+    }
+    for (gui, name) in recvs {
+        add(&mut p, gui, "receive", name, false);
+    }
+    p
+}
+
 /// Splice the expansions of every value object (and `bng` with an input) into
 /// `patch`, repeatedly (an expansion may contain `f`, `int`, `route`).
 /// Returns the expanded patch and, per synthetic node, the user's node it came
