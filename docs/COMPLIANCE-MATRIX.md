@@ -17,6 +17,7 @@ Parser (G3):
 
 Native / Wasm (G1), against hvcc built natively (gcc) and with emcc (D54):
 - `inf` — bit-identical. `<N> dB` — passes at ≥ 90 dB. `FAIL <N> dB` — below the bar.
+- `libm <N> dB` — passes the C1 libm bar (libm maths instead of hvcc's approximation).
 - `trace` — control output (print trace) line-exact against hvcc's golden.
 - `via audio` — checked only through the signal output it drives.
 - `—` — not lowered.
