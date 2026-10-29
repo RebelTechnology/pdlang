@@ -10612,7 +10612,11 @@ impl<'a> QMachine<'a> {
         if self.hcnt >= self.p.host_nodes {
             return 0;
         }
-        let k = self.tgt.iter().position(|x| *x < 0).expect("a free node (host_nodes reserved)");
+        let k = self
+            .tgt
+            .iter()
+            .position(|x| *x < 0)
+            .expect("a free node (host_nodes reserved)");
         let ts = now.wrapping_add((delay_ms.max(0.0) * (self.sr / 1000.0)) as u32);
         self.ts[k] = ts;
         self.sq[k] = self.seq;
@@ -10817,7 +10821,10 @@ fn lib_template_opts(src: &str, n: &Node, zero_default: bool) -> Result<Tmpl, St
             for tok in t.iter().skip(2) {
                 let mut rest = tok.as_str();
                 while let Some(i) = rest.find("\\$") {
-                    let digits: String = rest[i + 2..].chars().take_while(|c| c.is_ascii_digit()).collect();
+                    let digits: String = rest[i + 2..]
+                        .chars()
+                        .take_while(|c| c.is_ascii_digit())
+                        .collect();
                     if let Ok(k) = digits.parse::<usize>() {
                         nargs = nargs.max(k);
                     }
@@ -11466,7 +11473,14 @@ impl<'a> QSim<'a> {
             };
             let r = match v {
                 QV::K(x) => QV::K(if nm == HV_FLOOR { x.floor() } else { x.ceil() }),
-                l => self.let_(out, if nm == HV_FLOOR { QE::Floor(l) } else { QE::Ceil(l) })?,
+                l => self.let_(
+                    out,
+                    if nm == HV_FLOOR {
+                        QE::Floor(l)
+                    } else {
+                        QE::Ceil(l)
+                    },
+                )?,
             };
             return self.emit(node, 0, &[QAtom::F(r)], out, depth);
         }
@@ -14132,7 +14146,12 @@ mod midiin_tests {
                         TVal::S(s) => s.clone(),
                     })
                     .collect();
-                format!("[@ {:.3}] {}: {}", ts as f64 * 1000.0 / 48000.0, l, s.join(" "))
+                format!(
+                    "[@ {:.3}] {}: {}",
+                    ts as f64 * 1000.0 / 48000.0,
+                    l,
+                    s.join(" ")
+                )
             })
             .collect()
     }
@@ -14165,7 +14184,12 @@ mod midiin_tests {
             env!("CARGO_MANIFEST_DIR")
         ))
         .unwrap();
-        for f in ["test-notein", "test-notein-channel", "test-ctlin", "test-ctlin-controller-channel"] {
+        for f in [
+            "test-notein",
+            "test-notein-channel",
+            "test-ctlin",
+            "test-ctlin-controller-channel",
+        ] {
             let pd = std::fs::read_to_string(format!("{}/{}.pd", MIDI, f)).unwrap();
             let g = std::fs::read_to_string(format!("{}/{}.golden.txt", MIDI, f)).unwrap();
             let q = plan(&pd);
@@ -14193,7 +14217,10 @@ mod midiin_tests {
         assert!(rc[2..2 + HOST_NODES as usize].iter().all(|r| *r == 1));
         assert_eq!(rc[2 + HOST_NODES as usize], 0);
         assert_eq!(p.len(), HOST_NODES as usize);
-        let (p, _) = q.run_host(48000.0, &[Err(100), Ok((0x5539_25BD, 1.0, vec![9.0, 0.0])), Err(200)]);
+        let (p, _) = q.run_host(
+            48000.0,
+            &[Err(100), Ok((0x5539_25BD, 1.0, vec![9.0, 0.0])), Err(200)],
+        );
         assert_eq!(p[0].0, 148);
     }
 
@@ -14207,7 +14234,15 @@ mod midiin_tests {
         .unwrap();
         let q = plan(&pd);
         let t = trace(&q, "send 553925bd 0 7 0\nsend 553925bd 0 10 1\nprocess 1\n");
-        assert_eq!(t, ["[@ 0.000] pos: 2", "[@ 0.000] neg: -2", "[@ 0.000] pos: 3", "[@ 0.000] neg: -3"]);
+        assert_eq!(
+            t,
+            [
+                "[@ 0.000] pos: 2",
+                "[@ 0.000] neg: -2",
+                "[@ 0.000] pos: 3",
+                "[@ 0.000] neg: -3"
+            ]
+        );
         let q = plan(&std::fs::read_to_string(format!("{}/test-bendin.pd", MIDI)).unwrap());
         let t = trace(&q, "send 3083f0f7 0 5 3\nprocess 1\n");
         assert_eq!(t, ["[@ 0.000] print: 5 4"]);
@@ -14218,9 +14253,17 @@ mod midiin_tests {
     #[test]
     fn midi_refusals_and_d102_unchanged() {
         let e = err("#N canvas 0 0 100 100 10;\n#X obj 0 0 notein;\n#X obj 0 30 osc~;\n#X obj 0 60 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n");
-        assert!(e.contains(MIDI_SIGNAL_REFUSAL) && e.contains("(node 0)"), "{}", e);
+        assert!(
+            e.contains(MIDI_SIGNAL_REFUSAL) && e.contains("(node 0)"),
+            "{}",
+            e
+        );
         let e = err("#N canvas 0 0 100 100 10;\n#X obj 0 0 notein 1 2;\n#X obj 0 30 print n;\n#X connect 0 0 1 0;\n");
-        assert!(e.contains(QUEUE_ARGS_REFUSAL) && e.contains("at most 1"), "{}", e);
+        assert!(
+            e.contains(QUEUE_ARGS_REFUSAL) && e.contains("at most 1"),
+            "{}",
+            e
+        );
         let e = err("#N canvas 0 0 100 100 10;\n#X obj 0 0 ctlin foo;\n#X obj 0 30 print n;\n#X connect 0 0 1 0;\n");
         assert!(e.contains(QUEUE_ARGS_REFUSAL), "{}", e);
         let p = ControlPlan::build(&parse_patch("#N canvas 0 0 100 100 10;\n#X obj 0 0 r __hv_notein;\n#X obj 0 30 print n;\n#X connect 0 0 1 0;\n").unwrap())

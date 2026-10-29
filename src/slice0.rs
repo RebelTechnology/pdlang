@@ -16363,7 +16363,11 @@ impl QLayout {
         let sr64 = sr + 1;
         let dummy = sr64 + 2;
         let hcnt = dummy + 1;
-        let words = if q.host_nodes > 0 { hcnt + 1 } else { dummy + 1 };
+        let words = if q.host_nodes > 0 {
+            hcnt + 1
+        } else {
+            dummy + 1
+        };
         QLayout {
             n,
             p,
@@ -16584,10 +16588,20 @@ fn build_queue_send<'ctx>(
     for (k, tg) in q.targets.iter().enumerate() {
         if let Some(h) = tg.host {
             let hh = builder
-                .build_int_compare(IntPredicate::EQ, hash, i32t.const_int(h as u64, false), "hh")
+                .build_int_compare(
+                    IntPredicate::EQ,
+                    hash,
+                    i32t.const_int(h as u64, false),
+                    "hh",
+                )
                 .unwrap();
             let nn = builder
-                .build_int_compare(IntPredicate::EQ, n, i32t.const_int(tg.npay as u64, false), "nn")
+                .build_int_compare(
+                    IntPredicate::EQ,
+                    n,
+                    i32t.const_int(tg.npay as u64, false),
+                    "nn",
+                )
                 .unwrap();
             let both = builder.build_and(hh, nn, "hit").unwrap();
             t = builder
@@ -16604,13 +16618,18 @@ fn build_queue_send<'ctx>(
     let isnone = builder
         .build_int_compare(IntPredicate::EQ, t, m1, "isnone")
         .unwrap();
-    builder.build_conditional_branch(isnone, bnone, bhave).unwrap();
+    builder
+        .build_conditional_branch(isnone, bnone, bhave)
+        .unwrap();
     builder.position_at_end(bnone);
     let r = builder.build_select(known, zero, one, "r").unwrap();
     builder.build_return(Some(&r)).unwrap();
     builder.position_at_end(bhave);
     let hcp = qwc(builder, base, lay.hcnt, "hcp");
-    let hc = builder.build_load(i32t, hcp, "hc").unwrap().into_int_value();
+    let hc = builder
+        .build_load(i32t, hcp, "hc")
+        .unwrap()
+        .into_int_value();
     let full = builder
         .build_int_compare(
             IntPredicate::UGE,
@@ -16619,7 +16638,9 @@ fn build_queue_send<'ctx>(
             "isfull",
         )
         .unwrap();
-    builder.build_conditional_branch(full, bfull, bfind).unwrap();
+    builder
+        .build_conditional_branch(full, bfull, bfind)
+        .unwrap();
     builder.position_at_end(bfull);
     builder.build_return(Some(&zero)).unwrap();
     // The first free node (one exists: host_nodes are reserved in the capacity).
@@ -16631,7 +16652,10 @@ fn build_queue_send<'ctx>(
     let bgot = llctx.append_basic_block(f, "got");
     builder.build_unconditional_branch(bloop).unwrap();
     builder.position_at_end(bloop);
-    let k = builder.build_load(i32t, kp, "k.v").unwrap().into_int_value();
+    let k = builder
+        .build_load(i32t, kp, "k.v")
+        .unwrap()
+        .into_int_value();
     let tgi = builder
         .build_int_add(i32t.const_int(lay.tg as u64, false), k, "tgi")
         .unwrap();
@@ -16668,7 +16692,12 @@ fn build_queue_send<'ctx>(
         .unwrap()
         .into_float_value();
     let gt0 = builder
-        .build_float_compare(inkwell::FloatPredicate::OGT, f64t.const_float(0.0), ms, "gt0")
+        .build_float_compare(
+            inkwell::FloatPredicate::OGT,
+            f64t.const_float(0.0),
+            ms,
+            "gt0",
+        )
         .unwrap();
     let msc = builder
         .build_select(gt0, f64t.const_float(0.0), ms, "msc")
@@ -16678,15 +16707,24 @@ fn build_queue_send<'ctx>(
         .build_float_div(sr, f64t.const_float(1000.0), "per")
         .unwrap();
     let smp = builder.build_float_mul(msc, per, "smp").unwrap();
-    let ds = builder.build_float_to_unsigned_int(smp, i32t, "ds").unwrap();
+    let ds = builder
+        .build_float_to_unsigned_int(smp, i32t, "ds")
+        .unwrap();
     let ts = builder.build_int_add(now, ds, "ts").unwrap();
     let st = |w: IntValue<'ctx>, v: IntValue<'ctx>, nm: &str| {
         builder.build_store(qw(builder, base, w, nm), v).unwrap();
     };
-    let off = |w: usize, nm: &str| builder.build_int_add(i32t.const_int(w as u64, false), k, nm).unwrap();
+    let off = |w: usize, nm: &str| {
+        builder
+            .build_int_add(i32t.const_int(w as u64, false), k, nm)
+            .unwrap()
+    };
     st(off(lay.ts, "tsi"), ts, "tsp");
     let seqp = qwc(builder, base, QW_SEQ, "seqp");
-    let seq = builder.build_load(i32t, seqp, "seq").unwrap().into_int_value();
+    let seq = builder
+        .build_load(i32t, seqp, "seq")
+        .unwrap()
+        .into_int_value();
     st(off(lay.sq, "sqi"), seq, "sqp");
     builder
         .build_store(seqp, builder.build_int_add(seq, one, "seq1").unwrap())
@@ -16719,12 +16757,17 @@ fn build_queue_send<'ctx>(
         let pj = builder
             .build_int_add(pbase, i32t.const_int(j as u64, false), "pj")
             .unwrap();
-        builder.build_store(qw(builder, base, pj, "pjp"), av).unwrap();
+        builder
+            .build_store(qw(builder, base, pj, "pjp"), av)
+            .unwrap();
         builder.build_unconditional_branch(bsk).unwrap();
         builder.position_at_end(bsk);
     }
     let minp = qwc(builder, base, QW_MIN, "minp");
-    let qmin = builder.build_load(i32t, minp, "qmin").unwrap().into_int_value();
+    let qmin = builder
+        .build_load(i32t, minp, "qmin")
+        .unwrap()
+        .into_int_value();
     let lt = builder
         .build_int_compare(IntPredicate::ULT, ts, qmin, "lt")
         .unwrap();
@@ -17749,15 +17792,25 @@ mod host_input_tests {
         static SEEN: RefCell<Vec<(u32, String, String)>> = const { RefCell::new(Vec::new()) };
     }
 
-    extern "C" fn hook(_c: *mut u8, label: *const std::os::raw::c_char, ts: u32, a: *const Atom, n: i32) {
-        let l = unsafe { std::ffi::CStr::from_ptr(label) }.to_string_lossy().into_owned();
+    extern "C" fn hook(
+        _c: *mut u8,
+        label: *const std::os::raw::c_char,
+        ts: u32,
+        a: *const Atom,
+        n: i32,
+    ) {
+        let l = unsafe { std::ffi::CStr::from_ptr(label) }
+            .to_string_lossy()
+            .into_owned();
         let atoms = unsafe { std::slice::from_raw_parts(a, n as usize) };
         let t: Vec<String> = atoms
             .iter()
             .map(|x| match x.ty {
                 0 => "bang".to_string(),
                 1 => format!("{:?}", x.f),
-                _ => unsafe { std::ffi::CStr::from_ptr(x.s) }.to_string_lossy().into_owned(),
+                _ => unsafe { std::ffi::CStr::from_ptr(x.s) }
+                    .to_string_lossy()
+                    .into_owned(),
             })
             .collect();
         SEEN.with(|s| s.borrow_mut().push((ts, l, t.join(" "))));
@@ -17773,7 +17826,10 @@ mod host_input_tests {
                 Some(&"send") => v.push(Ok((
                     u32::from_str_radix(t[1], 16).unwrap(),
                     t[2].parse().unwrap(),
-                    t[3..].iter().map(|x| if *x == "?" { 0.0 } else { x.parse().unwrap() }).collect(),
+                    t[3..]
+                        .iter()
+                        .map(|x| if *x == "?" { 0.0 } else { x.parse().unwrap() })
+                        .collect(),
                 ))),
                 Some(&"process") => v.push(Err(t[1].parse().unwrap())),
                 _ => {}
@@ -17791,7 +17847,9 @@ mod host_input_tests {
         let patch = pdparse::parse_patch(pd).unwrap();
         let m = build_ctx_module_from_graph_seeded(&ctx, "t", &patch, None).expect("lowers");
         m.verify().expect("verifies");
-        let ee = m.create_jit_execution_engine(OptimizationLevel::None).expect("jit");
+        let ee = m
+            .create_jit_execution_engine(OptimizationLevel::None)
+            .expect("jit");
         let f = m.get_function("pdlang_host_print").expect("print hook");
         ee.add_global_mapping(&f, hook as *const () as usize);
         type SizeFn = unsafe extern "C" fn() -> i32;
@@ -17812,7 +17870,9 @@ mod host_input_tests {
         let mut k = 0usize;
         for e in ev {
             match e {
-                Ok((h, ms, f)) => rcs.push(unsafe { send.call(cp, *h, *ms, f.as_ptr(), f.len() as i32) }),
+                Ok((h, ms, f)) => {
+                    rcs.push(unsafe { send.call(cp, *h, *ms, f.as_ptr(), f.len() as i32) })
+                }
                 Err(n) => {
                     let mut left = *n;
                     while left > 0 {
@@ -17859,7 +17919,8 @@ mod host_input_tests {
     #[test]
     fn jit_equals_reference_host_input() {
         let root = env!("CARGO_MANIFEST_DIR");
-        let tm = std::fs::read_to_string(format!("{}/../harness/midi_test_events.txt", root)).unwrap();
+        let tm =
+            std::fs::read_to_string(format!("{}/../harness/midi_test_events.txt", root)).unwrap();
         let mut cases: Vec<(String, String)> = std::fs::read_dir(MIDI)
             .unwrap()
             .filter_map(|e| e.ok().map(|e| e.path()))
@@ -17867,7 +17928,12 @@ mod host_input_tests {
             .map(|p| (std::fs::read_to_string(&p).unwrap(), tm.clone()))
             .collect();
         assert_eq!(cases.len(), 14);
-        for p in ["p54a_two_notein", "p54b_chan_filter_chain", "p54c_host_vs_del", "p54d_touch_int"] {
+        for p in [
+            "p54a_two_notein",
+            "p54b_chan_filter_chain",
+            "p54c_host_vs_del",
+            "p54d_touch_int",
+        ] {
             let b = format!("{}/../harness/evidence/midiin-cycle54/probes/{}", root, p);
             cases.push((
                 std::fs::read_to_string(format!("{}.pd", b)).unwrap(),
@@ -17901,7 +17967,9 @@ mod host_input_tests {
     fn send_entry_only_with_host_receivers() {
         let ctx = Context::create();
         let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 metro 10;\n#X obj 0 30 print m;\n#X obj 0 60 loadbang;\n#X connect 0 0 1 0;\n#X connect 2 0 0 0;\n";
-        let m = build_ctx_module_from_graph_seeded(&ctx, "t", &pdparse::parse_patch(pd).unwrap(), None).unwrap();
+        let m =
+            build_ctx_module_from_graph_seeded(&ctx, "t", &pdparse::parse_patch(pd).unwrap(), None)
+                .unwrap();
         assert!(m.get_function("pdlang_send_message").is_none());
         assert!(m.get_function("pdlang_q_send").is_none());
     }
