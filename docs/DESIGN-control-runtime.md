@@ -902,3 +902,64 @@ is refused for ONE reason: `r nine_s` (node 40) has no in-patch sender (its only
 send name, which pd2hv ignores) = host input; its copy with that box replaced by an inert `t b` (g51e, golden = hvcc's
 own) MATCHES, so every named IEM GUI, knob and floatatom works through its generated send / receive. Probes g51a-d
 MATCH (goldens first, hvN=G), n51 rejected. test_poly: `poly` itself (B52).
+
+## 20. Receives with no in-patch sender (D102), `list store` `send`, the `symbol` hash name (cycle 52, B19 step 15)
+
+Quotes: `harness/evidence/hostrecv-cycle52/hvcc_quotes.txt` (`quotes.py`, 21 blocks, stale 0) and the GENERATED C of
+test-gui-send-receive / test-list_store2 / test-poly `hvcc_gen_C.txt` (`gen_c.py`). Code: `Project/src/control.rs`
+(`ControlPlan::build_mode` / `build_mode_core`, `HostLess`, `raw_reaches_signal`, `desugar_gui`, `list_store`'s `send`
+arm, `symhash_ok` / `HV_SYMHASH`, `TimedPlan::deferred`), `Project/src/slice0.rs` (`DeferredRt`,
+`emit_deferred_delivery`, the warning). Layout: `docs/STATE-ABI.md` 4qa-4qe.
+
+**What hvcc does.** Every control `receive` is built and grouped the same way whether or not anything in the patch sends
+to it [R1]-[R4]: it becomes a case of `scheduleMessageForReceiver`, the switch over receiver hashes the host (and the input
+queue) dispatch through [R5] [R6]. An in-patch `s NAME` resolves its receivers by name at compile time and calls them
+directly [R7]. hvcc has no run-time-named `s`: a connection into an `s`'s right inlet is an hvcc ERROR, an argument-less
+`s` only a warning (name '') [S1] [S2]; a message box's `;` part becomes a `send <literal>` [S3] [S4]. The ONLY
+run-time-named send in hvcc's C is `list store`'s `send` [S5] [S6]: element 1 a symbol -> its string hash, a HASH ->
+itself, anything else -> hash 0; `untrim(o->list)` goes to `hv_sendMessageToReceiver` with delay 0, i.e. into the INPUT
+queue stamped `blockStartTimestamp` (the start of the current `process()` call) [S7]. `process()` drains that queue FIRST
+[S8], so the receivers run at the start of the NEXT call, before its own messages (an older timestamp goes before the
+head, ties FIFO [S11]), and `print` shows the stamp, the start of the call the send was made in [S12]. hvcc's test main
+calls `process` with 1024 samples [S12]. `symbol <word>` is a `__var` initialised with `cVar_init_s` = a HASH (cycle 49);
+banged it outputs the hash, which `send $1` copies into element 1 (test_list_store2's `symbol $0-x`).
+
+**D102 in pdlang.** A control `r` / `receive` with no in-patch `s` / `send` of its name is lowered as never firing — exact
+for every run pdlang can make, since it has no host message input (B60) — when its output cannot reach a signal object
+(`raw_reaches_signal`; a receive into `osc~` / `line~` keeps its refusal: not measured). ONE `pdlang: warning: control:
+`<class>` (node N): receive `<name>` has no in-patch sender; host message input is not implemented (B60), so it never
+fires` per name (first receive in file order; a GUI's generated receive names the GUI box) on stderr; the exit code and
+the emitted bytes are those of the same patch without the receive (compare-bin 0 differing). "No sender" is PROVEN: the
+only run-time-named sender is `list store` `send`, and the compile-time simulation (static and timed paths) runs every
+message exactly, so the names it sends are known; a receive whose name one of them used is not host-less (no warning).
+`@hv_param` / `@hv_event` receives stay refused (`bus_name`, positioned). The run-time queue path (`metro`, control
+`line`) keeps refusing host-less receives. If the patch is refused anyway, the receive's pre-cycle-52 refusal is
+reported (no corpus-errors row text moves, B26), except in a patch with a `list store` (where the real cause is named).
+`desugar_gui` keeps a GUI whose receive name has no sender when the GUI has an outgoing connection and cannot reach a
+signal object (its generated `receive` is then such a receive); an unconnected one keeps its refusal (s48_r05).
+
+**`list store` `send` in pdlang.** Only on the timed path (a patch with a `list store` is now timed-eligible; the static
+path keeps its refusal text, which is then replaced by the timed verdict). Each receiver of the name, in hvcc's receiver
+order (§9), must connect only to `print` inlet 0 (else refused: any other object would run at a host-block-dependent
+time); each such print is a DEFERRED event `(send ts, template)` in `TimedPlan::deferred` (per leaf, in send order).
+`pdlang_process` prints it at the first sample of the next block, stamped with that previous block's first sample
+(4qa-4qe). So, unlike every other print, the trace depends on the host's block partition — as hvcc's does. A `send`
+with fewer than 2 elements does nothing; a name element that is not a symbol or hash is refused (hvcc: hash 0). A
+`symbol <word>` whose every outgoing edge goes to a plain message box whose every outgoing edge goes to `list store`
+inlet 0 is lowered as `HV_SYMHASH` (a hash-valued var, banged only); its hash is accepted ONLY as a `send` name, any
+other use is refused with the cycle-49 text (r52_03: hvcc prints the hash `0x8FEA6375`).
+
+**Measured** (`harness/evidence/hostrecv-cycle52.txt`). test_gui_send_receive MATCH all 7 columns + ARM (its `r nine_s`
+never fires, as in hvcc). test_list_store2 is refused for B43 (`prepend` rebuilds a stored list that keeps a symbol
+copied in by the right inlet): hvcc's OWN emcc build prints garbage there (`1 2 3 4 5 6 8 7` for `... and 7`, hvN = G,
+hvE != G, `logs/hvcc_oracle_targets.log`), so it is not a trustworthy target; p52e (the same patch with its three
+right-inlet lists numeric) MATCHES all 7 columns over 11 blocks, hvN = hvE = G. Probes p52a-d MATCH (goldens first),
+n52 (the send delivered immediately) rejected; the retired rows e02, e05, r51_04 MATCH. test_poly: `poly` (B52) is
+libs/pd/poly.pd, 556 lines with 8 REGULAR sub-canvases (NoteOff / Stop / Clear / NoteOn, each with a `count`),
+`table $0-<name> $1`, `$N`-class objects and 20 run-time table reads / writes (`hvcc_poly_pd.txt`); pdlang's library
+expander (`lib_template`) takes flat abstractions with `pd @hv_obj` heavy sub-canvases only, so `poly` is not lowered.
+
+**Honest limits.** Receiver names are matched by STRING; hvcc matches the 32-bit hash (a collision between two different
+names is not modelled). A host-less receive reaching a signal object stays refused. The deferred delivery is per block
+(`i == 0`); a host that calls `pdlang_process` with 0 samples advances nothing. Not measured: a `list store` `send`
+fired from a pipe flush; a `send` to a receive that ALSO has an in-patch `s` (the paths compose, but no probe holds it).

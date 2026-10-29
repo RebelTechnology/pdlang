@@ -152,6 +152,10 @@ pub struct ControlPlan {
     /// `line`), docs/DESIGN-control-timed.md section 6 step 2. `None` on every patch
     /// an earlier path lowers (their plan, IR and bytes are unchanged).
     pub queue: Option<QueuePlan>,
+    /// Cycle 52 (D102): one clang-style `pdlang: warning:` line per receive name with no
+    /// in-patch sender (lowered as never firing). Printed on stderr by the lowering; never part
+    /// of the emitted module.
+    pub warnings: Vec<String>,
 }
 
 /// Classes that make a patch "have control" (engage this module).
@@ -697,6 +701,93 @@ const HV_UNUSED_INLET: &str = "@hv __inlet_right";
 /// Cycle 44: hvcc's `__list` (`libs/pd/list.pd` -> `@hv_obj __list \$1`,
 /// `HvControlList.c`); its one arg is the `hvListType` name.
 const HV_LIST: &str = "@hv __list";
+/// Cycle 52: a `symbol <word>` that only ever feeds `list store` messages (symhash_ok):
+/// hvcc's `__var` initialised with `cVar_init_s` (HV_MSG_HASH), banged.
+const HV_SYMHASH: &str = "@hv __symhash";
+/// Cycle 52: the in-simulation spelling of HV_SYMHASH's output, a HASH atom (never printed:
+/// only `list store` `send` may consume it). `<tag><symbol node>:<word>`.
+const HASH_TAG: &str = "\u{1}hvhash:";
+
+/// Cycle 52: a hash atom's (symbol node, word), if `a` is one.
+fn hash_atom(a: &MAtom) -> Option<(usize, &str)> {
+    match a {
+        MAtom::Sym(s) => {
+            let r = s.strip_prefix(HASH_TAG)?;
+            let (i, w) = r.split_once(':')?;
+            Some((i.parse().ok()?, w))
+        }
+        _ => None,
+    }
+}
+
+/// Cycle 52: the refusal a hash atom gives anywhere but a `list store` `send` name.
+fn hash_refusal(node: usize) -> String {
+    format!(
+        "control: `symbol` (node {}): {}",
+        node, SYMBOL_HASH_ARG_REFUSAL
+    )
+}
+
+/// Cycle 52: a `symbol <word>` (plain word, no inlet-1 edge) whose every outgoing edge goes to
+/// inlet 0 of a plain message box (no `,` / `;`) whose every outgoing edge goes to inlet 0 of a
+/// `list store`. Its hash can then reach only `list store` messages; the simulation refuses it
+/// in every one except as a `send` name (HvControlList.c cList_store_send: a hash names the
+/// receiver as the symbol's own hash would).
+fn symhash_ok(patch: &Patch, n: &Node) -> bool {
+    if !(n.kind == NodeKind::Object
+        && n.name == "symbol"
+        && matches!(n.args.as_slice(), [Arg::Sym(w)] if plain_symbol(w)))
+    {
+        return false;
+    }
+    let outs: Vec<&Edge> = patch
+        .edges
+        .iter()
+        .filter(|e| e.src_node == n.index)
+        .collect();
+    if outs.is_empty()
+        || patch
+            .edges
+            .iter()
+            .any(|e| e.dst_node == n.index && e.dst_inlet != 0)
+    {
+        return false;
+    }
+    outs.iter().all(|e| {
+        let m = match patch.node(e.dst_node) {
+            Some(m) => m,
+            None => return false,
+        };
+        let mouts: Vec<&Edge> = patch
+            .edges
+            .iter()
+            .filter(|x| x.src_node == m.index)
+            .collect();
+        e.src_outlet == 0
+            && e.dst_inlet == 0
+            && m.kind == NodeKind::Placeholder
+            && m.name == "msg"
+            && !is_seq_msg(m)
+            && !mouts.is_empty()
+            && mouts.iter().all(|x| {
+                x.dst_inlet == 0 && patch.node(x.dst_node).map(is_list_store).unwrap_or(false)
+            })
+    })
+}
+
+/// Cycle 52: rewrite every symhash_ok `symbol` to HV_SYMHASH (the same node index).
+fn symhash_rewrite(mut p: Patch) -> Patch {
+    let ok: Vec<usize> = p
+        .nodes
+        .iter()
+        .filter(|n| symhash_ok(&p, n))
+        .map(|n| n.index)
+        .collect();
+    for n in p.nodes.iter_mut().filter(|n| ok.contains(&n.index)) {
+        n.name = HV_SYMHASH.to_string();
+    }
+    p
+}
 /// Cycle 47: hvcc's `__random` (HvControlRandom.c), from libs/pd/random.pd's
 /// `pd @hv_obj random`.
 const HV_RANDOM: &str = "@hv __random";
@@ -2143,8 +2234,9 @@ fn gui_name(a: Option<&str>, none: &str) -> Result<Option<String>, ()> {
 /// Not proven, so left as it was: a name that is a number or holds `$` / `\` / `"` / a space; a
 /// record too short for pd2hv's index (an IndexError in hvcc); a connection to an inlet / from
 /// an outlet other than 0; send name == receive name; a receive name with no in-patch sender
-/// (host input) or with a second receiver (the receiver order of the generated receives is not
-/// modelled); a GUI with a send name whose outlet also feeds a message box with `;` / `,` parts
+/// whose GUI has no outgoing connection or whose output can reach a signal object (cycle 52,
+/// D102: otherwise it is kept, and its generated `receive` never fires) or with a second receiver (the receiver order of the
+/// generated receives is not modelled); a GUI with a send name whose outlet also feeds a message box with `;` / `,` parts
 /// (pd2hv adds remote sends before the GUI sends, augment_remote after).
 pub fn desugar_gui(patch: &Patch) -> Patch {
     struct Cand {
@@ -2249,7 +2341,11 @@ pub fn desugar_gui(patch: &Patch) -> Patch {
         cands.retain(|c| match &c.recv {
             None => true,
             Some(r) => {
-                senders.contains(r)
+                // Cycle 52 (D102): a receive name with no in-patch sender is kept too when the
+                // GUI has an outgoing connection and its output cannot reach a signal object:
+                // its generated `receive` is then a host-less receive the control layer lowers
+                // as never firing (with a warning). An unconnected GUI keeps its refusal (B26).
+                (senders.contains(r) || (has_out(c.idx) && !raw_reaches_signal(patch, c.idx)))
                     && !plain_recv.contains(r)
                     && all_recv.iter().filter(|x| x.as_ref() == Some(r)).count() == 1
             }
@@ -2308,13 +2404,23 @@ pub fn desugar_gui(patch: &Patch) -> Patch {
             recvs.push((c.idx, r.clone()));
         }
     }
+    // Cycle 52: each generated box records its GUI (class, node) in `body` (read only by the
+    // D102 warning, which names the GUI the user wrote).
+    let gui_class: HashMap<usize, String> = cands
+        .iter()
+        .filter_map(|c| patch.node(c.idx).map(|n| (c.idx, n.name.clone())))
+        .collect();
     let mut add = |p: &mut Patch, gui: usize, class: &str, name: String, out: bool| {
         p.nodes.push(Node {
             index: next,
             kind: NodeKind::Object,
             name: class.to_string(),
             args: vec![Arg::Sym(name)],
-            body: Vec::new(),
+            body: vec![
+                GUI_GEN_TAG.to_string(),
+                gui_class.get(&gui).cloned().unwrap_or_default(),
+                gui.to_string(),
+            ],
         });
         let (src, dst) = if out { (gui, next) } else { (next, gui) };
         p.edges.push(Edge {
@@ -2869,6 +2975,77 @@ pub fn bus_name(n: &Node) -> Result<String, String> {
              receiver priority) is not supported",
         )),
     }
+}
+
+/// Cycle 52: the `body` tag of a `send` / `receive` that desugar_gui generated for a GUI.
+const GUI_GEN_TAG: &str = "__gui";
+
+/// Cycle 52 (D102): the control receives of one plan that have no in-patch `s` sender
+/// (first node per name, file order) and the refusal the first of them had before cycle 52.
+#[derive(Default)]
+struct HostLess {
+    recv: Vec<(usize, String)>,
+    legacy: Option<String>,
+}
+
+/// Cycle 52: the diagnostics introduced by cycle 52 (reported as they are, never replaced by a
+/// host-less receive's pre-cycle-52 refusal).
+const C52_NEW: [&str; 2] = [LS_SEND_NAME_REFUSAL, LS_SEND_RECV_REFUSAL];
+
+/// Cycle 52: `list store` `send` with a name element that is not a symbol.
+pub const LS_SEND_NAME_REFUSAL: &str = "a `list store` `send` whose name element is not a symbol \
+     (hvcc hashes a symbol; any other atom gives hash 0, HvControlList.c cList_store_send) is not \
+     supported";
+/// Cycle 52: a receiver of a `list store` `send` must feed only `print` inlets directly.
+pub const LS_SEND_RECV_REFUSAL: &str =
+    "a receive reached by `list store` `send` (delivered through \
+     hvcc's input queue at the start of the NEXT process() call, stamped with the current call's \
+     start: HeavyContext.cpp sendMessageToReceiver) must connect only to `print` inlets: any \
+     other object would run at a host-block-dependent time, which pdlang does not model";
+
+/// Cycle 52 (D102): can a message out of `start` reach a signal object, following the raw
+/// patch's edges and its `s` / `send` buses (by name)?
+fn raw_reaches_signal(patch: &Patch, start: usize) -> bool {
+    let mut seen = HashSet::new();
+    let mut stack = vec![start];
+    while let Some(x) = stack.pop() {
+        if !seen.insert(x) {
+            continue;
+        }
+        let Some(xn) = patch.node(x) else { continue };
+        if x != start && is_signal_obj(xn) {
+            return true;
+        }
+        for e in patch.edges.iter().filter(|e| e.src_node == x) {
+            stack.push(e.dst_node);
+        }
+        if is_send_obj(xn) {
+            if let Ok(nm) = bus_name(xn) {
+                for r in patch.nodes.iter().filter(|r| is_recv_obj(r)) {
+                    if bus_name(r).ok().as_deref() == Some(nm.as_str()) {
+                        stack.push(r.index);
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
+/// Cycle 52: the static path's refusal of a `list store` `send` (or of the hash atom a
+/// HV_SYMHASH `symbol` sends into a `list store`): the timed path lowers or names the cause.
+fn static_ls_artifact(patch: &Patch, e: &str) -> bool {
+    patch.nodes.iter().any(is_list_store)
+        && (e.contains("the `send` message (hvcc's `hv_sendMessageToReceiver`")
+            || (e.contains(SYMBOL_HASH_ARG_REFUSAL)
+                && patch.nodes.iter().any(|n| symhash_ok(patch, n))))
+}
+
+/// Cycle 52: a `list store` object (`list store`, hvcc `__list` HV_LIST_STORE).
+fn is_list_store(n: &Node) -> bool {
+    n.kind == NodeKind::Object
+        && n.name == "list"
+        && matches!(n.args.first(), Some(Arg::Sym(s)) if s == "store")
 }
 
 fn is_send_obj(n: &Node) -> bool {
@@ -3581,6 +3758,22 @@ impl<'a> Sim<'a> {
         let ne = m1.len();
         let list_len = st.len() as i64;
         let cmd = m1.first().and_then(sym_of).map(|s| s.to_string());
+        // Cycle 52: a hash atom (HV_SYMHASH) is lowered only as a `send` name (element 1).
+        if let Some((i, (sn, _))) = msg
+            .iter()
+            .enumerate()
+            .find_map(|(i, a)| hash_atom(a).map(|h| (i, h)))
+        {
+            let _ = i;
+            let only_name = cmd.as_deref() == Some("send")
+                && m1
+                    .iter()
+                    .enumerate()
+                    .all(|(k, a)| k == 1 || hash_atom(a).is_none());
+            if !only_name || self.tq.is_none() {
+                return Err(hash_refusal(sn));
+            }
+        }
         let deep = self
             .list_deep
             .get(&node)
@@ -3742,12 +3935,51 @@ impl<'a> Sim<'a> {
                 self.list_deep.remove(&node);
                 Ok(())
             }
-            Some("send") => Err(e(
+            Some("send") if self.tq.is_none() => Err(e(
                 "the `send` message (hvcc's `hv_sendMessageToReceiver` enqueues the stored list \
                  on the input message queue for a later block, a runtime-timed dispatch) is not \
                  supported"
                     .to_string(),
             )),
+            // Cycle 52, timed path: cList_store_send (HvControlList.c:376-386): element 1 a
+            // symbol -> its hash; `untrim(o->list)` to that receiver with delay 0 =
+            // `blockStartTimestamp` into the INPUT queue (HeavyContext.cpp:114-136), drained at
+            // the start of the NEXT process() call (Heavy_NAME.cpp:178-187), before any message
+            // of that call (an older timestamp, HvMessageQueue.c:90-95). Fewer than 2 elements:
+            // nothing (:449-452). No outlet fires. Every receiver of the name must feed only
+            // `print`: each print becomes a DEFERRED event (TimedPlan::deferred).
+            Some("send") => {
+                if ne < 2 {
+                    return Ok(());
+                }
+                let name = match (hash_atom(&m1[1]), sym_of(&m1[1])) {
+                    // HV_MSG_HASH: `h = msg_getHash(m1, 1)` = the symbol's own hash.
+                    (Some((_, w)), _) => w.to_string(),
+                    (None, Some(s)) => s.to_string(),
+                    _ => return Err(e(LS_SEND_NAME_REFUSAL.to_string())),
+                };
+                let out = list_untrim(&st);
+                let now = self.tq().now.clone();
+                self.tq().ls_sent.insert(name.clone());
+                let rs = self.bus.get(&name).cloned().unwrap_or_default();
+                for r in rs {
+                    let rn = self.node(r)?;
+                    for (d, di) in self.out.get(&(r, 0)).cloned().unwrap_or_default() {
+                        let dn = self.node(d)?;
+                        if !(dn.kind == NodeKind::Object && dn.name == "print" && di == 0) {
+                            return Err(cerr(rn, LS_SEND_RECV_REFUSAL));
+                        }
+                        let label = print_label(dn)?;
+                        self.tq().events.push(RawEv {
+                            ts: now.clone(),
+                            label,
+                            atoms: out.iter().cloned().map(RawAtom::C).collect(),
+                            deferred: true,
+                        });
+                    }
+                }
+                Ok(())
+            }
             // No command matched / not a symbol: untrim(combine(m1, o->list)).
             _ => {
                 let out = list_untrim(&list_combine(&m1, &st));
@@ -3916,6 +4148,23 @@ impl<'a> Sim<'a> {
         if nm == HV_TABREAD || nm == HV_TABWRITE || nm == HV_TABLEN {
             self.table_prim(n, inlet, msg, cur, ops, depth)?;
             return Ok(true);
+        }
+        if nm == HV_SYMHASH {
+            // Cycle 52: cVar_onMessage inlet 0 bang with `o->e` = HV_MSG_HASH (cVar_init_s):
+            // `msg_initWithHash(n, ts, o->e.data.h)` on outlet 0. Anything else would change
+            // the var (a float / symbol is stored): not lowered.
+            let w = match n.args.first() {
+                Some(Arg::Sym(w)) => w.clone(),
+                _ => return Err(hash_refusal(node)),
+            };
+            return match (inlet, msg.first()) {
+                (0, Some(MAtom::Bang)) => {
+                    let h = MAtom::Sym(format!("{}{}:{}", HASH_TAG, node, w));
+                    self.emit(node, 0, &[h], cur, ops, depth)?;
+                    Ok(true)
+                }
+                _ => Err(hash_refusal(node)),
+            };
         }
         if nm == HV_VAR {
             // cVar_onMessage (HvControlVar.c:35-83): inlet 0 bang -> the stored
@@ -5114,13 +5363,36 @@ impl ControlPlan {
                         Err(_) => Err(te),
                     },
                     Err(te) if is_new_timed_refusal(&te) => Err(te),
+                    // Cycle 52: a static refusal that only says the static path cannot run a
+                    // `list store` `send` (or its hash name) defers to the timed path's verdict.
+                    Err(te) if static_ls_artifact(patch, &e) => Err(te),
                     Err(_) => Err(e),
                 }
             }
         }
     }
 
+    /// One mode (static / timed) of the plan. Cycle 52 (D102): a control receive with no
+    /// in-patch sender is lowered as one that never fires (see [`HostLess`]); if the patch is
+    /// refused anyway after such a receive was accepted, the receive's pre-cycle-52 refusal is
+    /// reported instead (no corpus-errors row moves, B26), unless the refusal is one of the
+    /// cycle-52 diagnostics ([`C52_NEW`]).
     fn build_mode(patch: &Patch, timed: bool) -> Result<Option<ControlPlan>, String> {
+        let mut hl = HostLess::default();
+        match Self::build_mode_core(patch, timed, &mut hl) {
+            Ok(p) => Ok(p),
+            Err(e) if C52_NEW.iter().any(|t| e.contains(t)) => Err(e),
+            // A `list store` may feed the receive (its `send`): the real cause is reported.
+            Err(e) if patch.nodes.iter().any(is_list_store) => Err(e),
+            Err(e) => Err(hl.legacy.unwrap_or(e)),
+        }
+    }
+
+    fn build_mode_core(
+        patch: &Patch,
+        timed: bool,
+        hl: &mut HostLess,
+    ) -> Result<Option<ControlPlan>, String> {
         let phasor_has_edge = |i: usize| patch.edges.iter().any(|e| e.dst_node == i);
         let engaged = patch.nodes.iter().any(|n| {
             is_engaging(n)
@@ -5198,12 +5470,33 @@ impl ControlPlan {
                 if let Err(e) = &aug_res {
                     return Err(e.clone());
                 }
+                // Cycle 52 (D102): no in-patch `s` sender. hvcc keeps it as a receiver the host
+                // may address by hash (scheduleMessageForReceiver); the only run-time-named
+                // in-patch send is `list store`'s `send` (HvControlList.c cList_store_send),
+                // whose names the compile-time simulation knows exactly (static path: a `send`
+                // refuses; timed path: every name sent is recorded). So it never fires in any
+                // run pdlang can make (no host message input, B60). A receive whose output can
+                // reach a signal object keeps its refusal (not measured).
+                if !raw_reaches_signal(patch, n.index) {
+                    if hl.legacy.is_none() {
+                        if let Some(why) = refused_reason_m(n, timed) {
+                            hl.legacy = Some(cerr(n, why));
+                        }
+                    }
+                    if !hl.recv.iter().any(|(_, m)| *m == name) {
+                        hl.recv.push((n.index, name));
+                    }
+                    continue;
+                }
             }
             if let Some(why) = refused_reason_m(n, timed) {
                 return Err(cerr(n, why));
             }
         }
         let (aug, origin) = aug_res?;
+        // Cycle 52: `symbol <word>` feeding only `list store` messages (the hash names a
+        // `send` receiver, test_list_store2) is hvcc's hash-valued `__var` (see symhash_ok).
+        let aug = symhash_rewrite(aug);
         // Cycle 43: splice in every lowered value object's expansion; the others
         // (and every fed `bng` not observed through `print`) stay as they are, so
         // their pre-cycle-43 diagnostics fire below unchanged.
@@ -5590,11 +5883,14 @@ impl ControlPlan {
         for lb in &loadbangs {
             sim.emit(lb.index, 0, &[MAtom::Bang], None, &mut root_ops, 0)?;
         }
+        let mut ls_sent: std::collections::BTreeSet<String> = Default::default();
         let timed_plan = if timed {
             if !root_ops.is_empty() {
                 return Err("control: the timed path produced a signal update (internal)".into());
             }
-            Some(explore_timed(sim.clone())?)
+            let (tp, sent) = explore_timed(sim.clone())?;
+            ls_sent = sent;
+            Some(tp)
         } else {
             None
         };
@@ -5688,6 +5984,26 @@ impl ControlPlan {
             sigs,
             timed: timed_plan,
             queue: None,
+            warnings: hl
+                .recv
+                .iter()
+                .filter(|(_, name)| !ls_sent.contains(name))
+                .map(|(i, name)| {
+                    // A GUI's generated receive names the GUI box (desugar_gui's body tag).
+                    let (cls, at) = match patch.node(*i) {
+                        Some(n) if n.body.len() == 3 && n.body[0] == GUI_GEN_TAG => {
+                            (n.body[1].clone(), n.body[2].clone())
+                        }
+                        Some(n) => (n.name.clone(), i.to_string()),
+                        None => ("r".to_string(), i.to_string()),
+                    };
+                    format!(
+                        "pdlang: warning: control: `{}` (node {}): receive `{}` has no in-patch \
+                         sender; host message input is not implemented (B60), so it never fires",
+                        cls, at, name
+                    )
+                })
+                .collect(),
         }))
     }
 
@@ -5892,8 +6208,14 @@ fn is_timed_obj(n: &Node) -> bool {
 /// Cycle 45: a patch the timed path may lower: it has a timed object and its
 /// control part is DECOUPLED from the signal graph (no edge between a signal
 /// object and a control object, either way), as the model's control-only subset.
+/// Cycle 52: a `list store` makes a patch a candidate too (its `send` is lowered only on
+/// the timed path, whose events can be deferred to the next process() call).
 fn timed_eligible(patch: &Patch) -> bool {
-    if !patch.nodes.iter().any(is_timed_obj) {
+    if !patch
+        .nodes
+        .iter()
+        .any(|n| is_timed_obj(n) || is_list_store(n))
+    {
         return false;
     }
     patch
@@ -6026,6 +6348,12 @@ pub enum TTree {
 pub struct TimedPlan {
     pub templates: Vec<(String, Vec<TAtom>)>,
     pub leaves: Vec<Vec<TEvent>>,
+    /// Cycle 52: per leaf, the DEFERRED print events (a `list store` `send` reaching a
+    /// receive -> `print`), in send order: hvcc delivers each at the start of the process()
+    /// call AFTER the one its `ts` falls in, stamped with the start of that earlier call
+    /// (docs/DESIGN-control-runtime.md section 20). EMPTY (no leaf at all) on every plan
+    /// without one, so their IR is unchanged.
+    pub deferred: Vec<Vec<TEvent>>,
     pub tree: TTree,
 }
 
@@ -6139,6 +6467,9 @@ struct RawEv {
     ts: TsExpr,
     label: String,
     atoms: Vec<RawAtom>,
+    /// Cycle 52: a print reached through `list store` `send` (delivered at the start of the
+    /// next process() call, stamped with the start of the call it was sent in).
+    deferred: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -6172,6 +6503,8 @@ struct TState {
     /// Delays whose flush is running (a re-entry is refused).
     flushing: HashSet<usize>,
     dispatches: usize,
+    /// Cycle 52: every receiver name a `list store` `send` used (D102's proof).
+    ls_sent: std::collections::BTreeSet<String>,
 }
 
 impl<'a> Sim<'a> {
@@ -6345,6 +6678,7 @@ impl<'a> Sim<'a> {
                                     now: now.clone(),
                                     start: start.clone(),
                                 }],
+                                deferred: false,
                             });
                         }
                     }
@@ -6362,6 +6696,7 @@ impl<'a> Sim<'a> {
                     ts: now,
                     label,
                     atoms: msg.iter().cloned().map(RawAtom::C).collect(),
+                    deferred: false,
                 });
                 Ok(true)
             }
@@ -6511,6 +6846,8 @@ fn feasible(lo: f64, hi: f64, c: &(f64, f64, bool)) -> bool {
 struct TAcc {
     leaves: Vec<Vec<RawEv>>,
     forks: usize,
+    /// Cycle 52: the union over every leaf of the names `list store` `send` used.
+    ls_sent: std::collections::BTreeSet<String>,
 }
 
 fn explore(
@@ -6525,6 +6862,7 @@ fn explore(
         };
         if live.is_empty() {
             let ev = std::mem::take(&mut sim.tq().events);
+            acc.ls_sent.extend(sim.tq().ls_sent.iter().cloned());
             if ev.len() > MAX_TIMED_EVENTS {
                 return Err(format!("control: {}", TIMED_BOUND_REFUSAL));
             }
@@ -6579,16 +6917,19 @@ fn explore(
 
 /// Run hvcc's queue from the loadbang instant (already propagated into `sim`)
 /// to exhaustion on every sample-rate-dependent ordering; collect the templates.
-fn explore_timed(sim: Sim) -> Result<TimedPlan, String> {
+fn explore_timed(sim: Sim) -> Result<(TimedPlan, std::collections::BTreeSet<String>), String> {
     let mut acc = TAcc {
         leaves: Vec::new(),
         forks: 0,
+        ls_sent: Default::default(),
     };
     let tree = explore(sim, Vec::new(), &mut acc)?;
     let mut templates: Vec<(String, Vec<TAtom>)> = Vec::new();
     let mut leaves = Vec::new();
+    let mut deferred = Vec::new();
     for raw in acc.leaves {
         let mut evs = Vec::new();
+        let mut devs = Vec::new();
         for r in raw {
             let mut timers = Vec::new();
             let atoms: Vec<TAtom> = r
@@ -6610,19 +6951,33 @@ fn explore_timed(sim: Sim) -> Result<TimedPlan, String> {
                     templates.len() - 1
                 }
             };
-            evs.push(TEvent {
+            let ev = TEvent {
                 ts: r.ts,
                 tpl,
                 timers,
-            });
+            };
+            if r.deferred {
+                devs.push(ev);
+            } else {
+                evs.push(ev);
+            }
         }
         leaves.push(evs);
+        deferred.push(devs);
     }
-    Ok(TimedPlan {
-        templates,
-        leaves,
-        tree,
-    })
+    // A plan with no `list store` `send` keeps an EMPTY `deferred` (no new cells, same IR).
+    if deferred.iter().all(|d| d.is_empty()) {
+        deferred.clear();
+    }
+    Ok((
+        TimedPlan {
+            templates,
+            leaves,
+            deferred,
+            tree,
+        },
+        acc.ls_sent,
+    ))
 }
 
 #[cfg(test)]
@@ -7274,11 +7629,13 @@ mod tests {
             #X connect 4 0 7 0;\n#X connect 3 0 6 0;\n#X connect 2 0 5 0;\n";
         let p = plan(pd).unwrap().unwrap();
         assert_eq!(prints(&p), vec!["A: bang", "B: bang", "C: bang"]);
-        // an `s` with no receiver is a no-op; `r` with no sender stays host input
+        // an `s` with no receiver is a no-op; cycle 52 (D102): an `r` with no sender never fires
+        // (lowered, one warning; it was refused as host input before)
         let pd = "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 s nobody;\n\
             #X obj 0 0 r foo;\n#X obj 0 0 print;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n";
-        let e = plan(pd).unwrap_err();
-        assert!(e.contains("runtime / host input"), "{}", e);
+        let p = plan(pd).unwrap().unwrap();
+        assert!(prints(&p).is_empty());
+        assert_eq!(p.warnings.len(), 1, "{:?}", p.warnings);
     }
 
     /// Deeper receivers fire first (sub-patch), and sub-patch inlets are ordered
@@ -8083,7 +8440,9 @@ mod tests {
         assert!(err("list fromsymbol", &[("1", 0)], &["L"]).contains("has no type `fromsymbol`"));
         assert!(err("list 3 4", &[("1", 0)], &["L"]).contains("has no type `3`"));
         assert!(err("list split 2", &[("1", 0)], &["L"]).contains("passes only `$1`"));
-        assert!(err("list store", &[("send foo", 0)], &["L"]).contains("the `send` message"));
+        // Cycle 52: `send foo` is lowered on the timed path (nothing receives `foo` here: no
+        // print).
+        assert_eq!(vplan("list store", &[("send foo", 0)], &["L"]), Ok(vec![]));
         assert!(
             err("list store", &[("a b", 1), ("insert 1 x", 0)], &["L"]).contains("use-after-free")
         );
@@ -12146,11 +12505,14 @@ mod gui_tests {
             let p = pp(t);
             assert_eq!(desugar_gui(&p), p, "{}", t);
         };
-        // receive name with no in-patch sender (host input)
+        // receive name with no in-patch sender (host input) whose output reaches a signal object,
+        // or with no outgoing connection (cycle 52: with a control-only outgoing edge it is kept)
         same(&format!(
-            "#X obj 0 0 {} empty rx {};\n#X obj 0 0 print p;\n#X connect 0 0 1 0;\n",
+            "#X obj 0 0 {} empty rx {};\n#X obj 0 0 osc~;\n#X obj 0 0 dac~;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
             HSL, TAIL
         ));
+        same(&format!("#X obj 0 0 {} empty rx {};\n", HSL, TAIL));
         // a numeric / `$` name
         same(&format!(
             "#X obj 0 0 {} 5 empty {};\n#X obj 0 0 loadbang;\n#X connect 1 0 0 0;\n",
@@ -12223,5 +12585,211 @@ mod gui_tests {
         );
         let names: Vec<&str> = d.nodes[5..].iter().map(|n| n.name.as_str()).collect();
         assert_eq!(names, ["send", "send", "receive"]);
+    }
+}
+
+/// Cycle 52 (w1-hostrecv): D102 host-less receives, `list store` `send`, the `symbol` hash name.
+#[cfg(test)]
+mod hostrecv_tests {
+    use super::*;
+    use crate::pdtree::parse_patch_file;
+
+    fn pp(text: &str) -> Patch {
+        parse_patch_file("t.pd", &format!("#N canvas 0 0 100 100 10;\n{}", text)).expect("parses")
+    }
+    fn build(text: &str) -> Result<Option<ControlPlan>, String> {
+        ControlPlan::build(&desugar_gui(&pp(text)))
+    }
+
+    /// D102: a receive with no in-patch sender is lowered (it never fires) with ONE warning per
+    /// name, naming the first receive; a bus with a sender gets none.
+    #[test]
+    fn hostless_receive_lowered_with_one_warning_per_name() {
+        let p = build(
+            "#X obj 0 0 loadbang;\n#X msg 0 0 1;\n#X obj 0 0 s bus;\n#X obj 0 0 r bus;\n\
+             #X obj 0 0 print A;\n#X obj 0 0 r nobody;\n#X obj 0 0 print B;\n#X obj 0 0 r nobody;\n\
+             #X obj 0 0 print C;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n\
+             #X connect 5 0 6 0;\n#X connect 7 0 8 0;\n",
+        )
+        .expect("lowers")
+        .expect("has control");
+        assert_eq!(p.warnings.len(), 1, "{:?}", p.warnings);
+        let w = &p.warnings[0];
+        assert!(
+            w.starts_with("pdlang: warning: control: `r` (node 5): receive `nobody`"),
+            "{}",
+            w
+        );
+        assert!(
+            w.contains("host message input is not implemented (B60)"),
+            "{}",
+            w
+        );
+        // The trace: only the bus fires.
+        let prints: Vec<String> = p
+            .all_ops()
+            .filter_map(|o| match o {
+                CtlOp::Print { label, .. } => Some(label.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(prints, ["A"]);
+    }
+
+    /// A host-less receive whose output can reach a signal object keeps its refusal; so do
+    /// `@hv_param` / `@hv_event` receives (positioned).
+    #[test]
+    fn hostless_receive_to_signal_and_extern_receives_stay_refused() {
+        let e = build(
+            "#X obj 0 0 loadbang;\n#X msg 0 0 1;\n#X obj 0 0 print p;\n#X obj 0 0 r f;\n\
+             #X obj 0 0 osc~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+             #X connect 3 0 4 0;\n#X connect 4 0 5 0;\n",
+        )
+        .unwrap_err();
+        assert!(e.contains("`r` (node 3): runtime / host input"), "{}", e);
+        for ext in ["@hv_param", "@hv_event"] {
+            let e = build(&format!(
+                "#X obj 0 0 loadbang;\n#X msg 0 0 1;\n#X obj 0 0 print p;\n#X obj 0 0 r g {};\n\
+                 #X obj 0 0 print q;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n",
+                ext
+            ))
+            .unwrap_err();
+            assert!(
+                e.contains("`r` (node 3)") && e.contains("@hv_param"),
+                "{}",
+                e
+            );
+        }
+    }
+
+    /// A patch refused later (after a host-less receive was accepted) still names the receive's
+    /// pre-cycle-52 refusal (B26: no corpus-errors text moves).
+    #[test]
+    fn later_refusal_reports_the_receive_as_before() {
+        let e = build(
+            "#X obj 0 0 loadbang;\n#X obj 0 0 r nobody;\n#X obj 0 0 print p;\n\
+             #X obj 0 0 realtime;\n#X connect 1 0 2 0;\n#X connect 0 0 3 0;\n#X connect 3 0 2 0;\n",
+        )
+        .unwrap_err();
+        assert!(e.contains("`r` (node 1): runtime / host input"), "{}", e);
+    }
+
+    /// `list store` `send`: a deferred event per print behind each receiver (timed path), the
+    /// receivers fed by it get no warning, a host-less one does.
+    #[test]
+    fn list_store_send_is_deferred_and_proves_its_receivers() {
+        let p = build(
+            "#X obj 0 0 loadbang;\n#X obj 0 0 t b b;\n#X msg 0 0 7 8;\n#X msg 0 0 send foo;\n\
+             #X obj 0 0 list store;\n#X obj 0 0 print L;\n#X obj 0 0 r foo;\n#X obj 0 0 print F;\n\
+             #X obj 0 0 r bar;\n#X obj 0 0 print B;\n#X connect 0 0 1 0;\n#X connect 1 0 3 0;\n\
+             #X connect 1 1 2 0;\n#X connect 2 0 4 1;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n\
+             #X connect 6 0 7 0;\n#X connect 8 0 9 0;\n",
+        )
+        .expect("lowers")
+        .expect("has control");
+        let t = p.timed.as_ref().expect("timed path");
+        assert!(t.leaves.iter().all(|l| l.is_empty()));
+        assert_eq!(t.deferred.len(), t.leaves.len());
+        let d = &t.deferred[0];
+        assert_eq!(d.len(), 1);
+        assert!(d[0].ts.is_empty(), "sent at the loadbang instant (ts 0)");
+        assert_eq!(
+            t.templates[d[0].tpl],
+            (
+                "F".to_string(),
+                vec![TAtom::C(MAtom::F(7.0)), TAtom::C(MAtom::F(8.0))]
+            )
+        );
+        assert_eq!(p.warnings.len(), 1, "{:?}", p.warnings);
+        assert!(p.warnings[0].contains("receive `bar`"), "{:?}", p.warnings);
+    }
+
+    /// The `send` refusals: a non-symbol name; a receiver that feeds anything but `print`.
+    #[test]
+    fn list_store_send_refusals() {
+        let head = "#X obj 0 0 loadbang;\n#X obj 0 0 t b b;\n#X msg 0 0 3;\n";
+        let tail = "#X obj 0 0 list store;\n#X obj 0 0 print L;\n#X connect 0 0 1 0;\n\
+                    #X connect 1 0 3 0;\n#X connect 1 1 2 0;\n#X connect 2 0 4 1;\n\
+                    #X connect 3 0 4 0;\n#X connect 4 0 5 0;\n";
+        let e = build(&format!("{}#X msg 0 0 send 5;\n{}", head, tail)).unwrap_err();
+        assert!(e.contains(LS_SEND_NAME_REFUSAL), "{}", e);
+        let e = build(&format!(
+            "{}#X msg 0 0 send foo;\n{}#X obj 0 0 r foo;\n#X obj 0 0 + 1;\n#X obj 0 0 print F;\n\
+             #X connect 6 0 7 0;\n#X connect 7 0 8 0;\n",
+            head, tail
+        ))
+        .unwrap_err();
+        assert!(
+            e.contains("`r` (node 6)") && e.contains(LS_SEND_RECV_REFUSAL),
+            "{}",
+            e
+        );
+        // A `send` with no name element does nothing (HvControlList.c:449-452).
+        let p = build(&format!("{}#X msg 0 0 send;\n{}", head, tail)).expect("lowers");
+        assert!(p.is_some());
+    }
+
+    /// `symbol <word>` -> `send $1` -> `list store`: the hash names the receiver; the same hash
+    /// stored by `append` is refused with the cycle-49 text; `symbol <word>` -> print is refused
+    /// at expansion as before (r49_02).
+    #[test]
+    fn symbol_hash_only_as_a_send_name() {
+        let body = |cmd: &str| {
+            format!(
+                "#X obj 0 0 loadbang;\n#X obj 0 0 t b b;\n#X msg 0 0 1 2;\n#X obj 0 0 symbol foo;\n\
+                 #X msg 0 0 {} \\$1;\n#X obj 0 0 list store;\n#X obj 0 0 print L;\n#X obj 0 0 r foo;\n\
+                 #X obj 0 0 print F;\n#X connect 0 0 1 0;\n#X connect 1 0 3 0;\n#X connect 1 1 2 0;\n\
+                 #X connect 2 0 5 1;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n\
+                 #X connect 7 0 8 0;\n",
+                cmd
+            )
+        };
+        let p = build(&body("send")).expect("lowers").expect("has control");
+        let t = p.timed.as_ref().expect("timed");
+        assert_eq!(t.deferred[0].len(), 1);
+        assert!(p.warnings.is_empty(), "{:?}", p.warnings);
+        let e = build(&body("append")).unwrap_err();
+        assert!(
+            e.contains("`symbol` (node 3)") && e.contains(SYMBOL_HASH_ARG_REFUSAL),
+            "{}",
+            e
+        );
+        let e = build(
+            "#X obj 0 0 loadbang;\n#X obj 0 0 symbol foo;\n#X obj 0 0 print;\n\
+                       #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+        )
+        .unwrap_err();
+        assert!(
+            e.contains("`symbol` (node 1)") && e.contains(SYMBOL_HASH_ARG_REFUSAL),
+            "{}",
+            e
+        );
+    }
+
+    /// desugar_gui keeps a GUI whose receive name has no sender only if it has an outgoing edge
+    /// and cannot reach a signal object; the warning names the GUI box.
+    #[test]
+    fn gui_hostless_receive() {
+        let tail = "empty -2 -8 0 10 #fcfcfc #000000 #000000 0 1";
+        let p = build(&format!(
+            "#X obj 0 0 loadbang;\n#X msg 0 0 1;\n#X obj 0 0 print p;\n\
+             #X obj 0 0 hsl 128 15 0 127 0 0 empty knob {};\n#X obj 0 0 print g;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n",
+            tail
+        ))
+        .expect("lowers")
+        .expect("has control");
+        assert_eq!(p.warnings.len(), 1);
+        assert!(
+            p.warnings[0].contains("`hsl` (node 3): receive `knob`"),
+            "{:?}",
+            p.warnings
+        );
+        // Unconnected: left as it was (refused, s48_r05's shape).
+        let d = desugar_gui(&pp(&format!(
+            "#X obj 0 0 hsl 128 15 0 127 0 0 empty knob {};\n",
+            tail
+        )));
+        assert_eq!(d.node(0).unwrap().name, "hsl");
     }
 }

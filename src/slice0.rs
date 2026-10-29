@@ -4380,6 +4380,13 @@ fn build_graph_module_inner<'ctx>(
     // once from the whole patch (a patch with no s~/r~ gets an empty plan).
     // Control first (cycle 35): its section-5 hard errors name the control cause.
     let ctl_plan = ControlPlan::build(patch)?;
+    // Cycle 52 (D102): one warning per receive name with no in-patch sender, on stderr (the
+    // emitted module is unaffected).
+    if let Some(c) = &ctl_plan {
+        for w in &c.warnings {
+            eprintln!("{}", w);
+        }
+    }
     let mut srp = SendRecvPlan::build(patch)?;
     srp.ctl = ctl_plan;
     let srp = srp;
@@ -5662,6 +5669,24 @@ struct TimedRt<'ctx> {
     templates: Vec<(String, Vec<crate::control::TAtom>)>,
     /// `pdlang_host_print`'s ctx argument (the current function's ctx, or NULL).
     print_ctx: PointerValue<'ctx>,
+    /// Cycle 52: the deferred (`list store` `send`) events; `None` on every plan without one.
+    def: Option<DeferredRt<'ctx>>,
+}
+
+/// Cycle 52: the chosen leaf's DEFERRED print events (control::TimedPlan::deferred) and the
+/// start of the previous block (the host's previous process() call / render block).
+#[derive(Clone)]
+struct DeferredRt<'ctx> {
+    /// Next undelivered deferred event (i32).
+    next: PointerValue<'ctx>,
+    /// Deferred events in the chosen leaf (i32).
+    n: PointerValue<'ctx>,
+    /// `[dcap x i32]` the send timestamps.
+    ts: PointerValue<'ctx>,
+    /// `[dcap x i32]` template indices.
+    tpl: PointerValue<'ctx>,
+    /// The sample index of the current block's first sample, from the previous block (i32).
+    prev: PointerValue<'ctx>,
 }
 
 /// hvcc's `(hv_uint32_t)(hv_max_f(0.0f, ms) * sampleRate / 1000.0)`
@@ -5948,7 +5973,7 @@ fn build_timed_init<'ctx>(
     for g in &guards {
         add(g);
     }
-    for leaf in &tp.leaves {
+    for leaf in tp.leaves.iter().chain(tp.deferred.iter()) {
         for ev in leaf {
             add(&ev.ts);
             for (a, b) in &ev.timers {
@@ -6006,6 +6031,7 @@ fn build_timed_init<'ctx>(
         f: Option<PointerValue<'ctx>>,
         nf: usize,
         srk: Option<FloatValue<'ctx>>,
+        dcells: Option<(PointerValue<'ctx>, PointerValue<'ctx>, PointerValue<'ctx>)>,
     ) {
         let llctx = cells.0.get_type().get_context();
         let i32t = llctx.i32_type();
@@ -6066,6 +6092,26 @@ fn build_timed_init<'ctx>(
                             .unwrap();
                     }
                 }
+                // Cycle 52: the leaf's deferred events (send timestamp + template).
+                if let Some((dn, dts, dtpl)) = dcells {
+                    let dl = &tp.deferred[*li];
+                    builder
+                        .build_store(dn, i32t.const_int(dl.len() as u64, false))
+                        .unwrap();
+                    for (e, ev) in dl.iter().enumerate() {
+                        let ei = i32t.const_int(e as u64, false);
+                        let tv = sum(&ev.ts, &format!("tdv_l{}_e{}", li, e));
+                        builder
+                            .build_store(ctl_elem(builder, dts, ei, "tdv_tsp"), tv)
+                            .unwrap();
+                        builder
+                            .build_store(
+                                ctl_elem(builder, dtpl, ei, "tdv_tplp"),
+                                i32t.const_int(ev.tpl as u64, false),
+                            )
+                            .unwrap();
+                    }
+                }
                 builder.build_unconditional_branch(join).unwrap();
             }
             TTree::Le { x, y, yes, no } => {
@@ -6078,12 +6124,41 @@ fn build_timed_init<'ctx>(
                 let bn = llctx.append_basic_block(func, "tev.gt");
                 builder.build_conditional_branch(c, by, bn).unwrap();
                 builder.position_at_end(by);
-                emit(yes, tp, builder, func, join, sum, cells, f, nf, srk);
+                emit(yes, tp, builder, func, join, sum, cells, f, nf, srk, dcells);
                 builder.position_at_end(bn);
-                emit(no, tp, builder, func, join, sum, cells, f, nf, srk);
+                emit(no, tp, builder, func, join, sum, cells, f, nf, srk, dcells);
             }
         }
     }
+    // Cycle 52: the deferred table's cells come after every earlier timed cell, and only
+    // when the plan has deferred events (every other plan keeps its layout and IR).
+    let def = if tp.deferred.is_empty() {
+        None
+    } else {
+        let dcap = tp
+            .deferred
+            .iter()
+            .map(|l| l.len())
+            .max()
+            .unwrap_or(0)
+            .max(1);
+        let dnext = st.alloc(builder, i32t.into(), "tdv_next");
+        builder.build_store(dnext, i32t.const_zero()).unwrap();
+        let dn = st.alloc(builder, i32t.into(), "tdv_n");
+        builder.build_store(dn, i32t.const_zero()).unwrap();
+        let dts = st.alloc_array(builder, i32t, "tdv_ts", dcap);
+        let dtpl = st.alloc_array(builder, i32t, "tdv_tpl", dcap);
+        let prev = st.alloc(builder, i32t.into(), "tdv_prev");
+        builder.build_store(prev, i32t.const_zero()).unwrap();
+        Some(DeferredRt {
+            next: dnext,
+            n: dn,
+            ts: dts,
+            tpl: dtpl,
+            prev,
+        })
+    };
+    let dcells = def.as_ref().map(|d| (d.n, d.ts, d.tpl));
     emit(
         &tp.tree,
         tp,
@@ -6095,6 +6170,7 @@ fn build_timed_init<'ctx>(
         f,
         nf,
         srk,
+        dcells,
     );
     builder.position_at_end(join);
     TimedRt {
@@ -6106,6 +6182,7 @@ fn build_timed_init<'ctx>(
         nf,
         templates: tp.templates.clone(),
         print_ctx,
+        def,
     }
 }
 
@@ -6275,6 +6352,118 @@ fn emit_timed_delivery<'ctx>(
         }
         builder.build_unconditional_branch(bcheck).unwrap();
     }
+    builder.position_at_end(bdone);
+}
+
+/// Cycle 52: at the FIRST sample of a block (a host process() call / render block), before
+/// that sample's timed delivery: every deferred event whose send timestamp is before this
+/// block (`ts < now`: it was sent during an earlier block) is printed, in table order, stamped
+/// with the previous block's first sample (hvcc: the `list store` `send` went into the input
+/// queue stamped `blockStartTimestamp`, drained at the start of the next process() call,
+/// HeavyContext.cpp:114-136, Heavy_NAME.cpp:178-187); then `prev = now`.
+#[allow(clippy::too_many_arguments)]
+fn emit_deferred_delivery<'ctx>(
+    ctx: &'ctx Context,
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    func: FunctionValue<'ctx>,
+    t: &TimedRt<'ctx>,
+    d: &DeferredRt<'ctx>,
+    now_v: IntValue<'ctx>,
+    first: IntValue<'ctx>,
+) {
+    use crate::control::{MAtom, TAtom};
+    let i32t = ctx.i32_type();
+    let bfirst = ctx.append_basic_block(func, "tdv.first");
+    let bcheck = ctx.append_basic_block(func, "tdv.check");
+    let bts = ctx.append_basic_block(func, "tdv.ts");
+    let bgo = ctx.append_basic_block(func, "tdv.go");
+    let bset = ctx.append_basic_block(func, "tdv.set");
+    let bdone = ctx.append_basic_block(func, "tdv.done");
+    builder
+        .build_conditional_branch(first, bfirst, bdone)
+        .unwrap();
+    builder.position_at_end(bfirst);
+    let prev = builder
+        .build_load(i32t, d.prev, "tdv.prev")
+        .unwrap()
+        .into_int_value();
+    builder.build_unconditional_branch(bcheck).unwrap();
+    builder.position_at_end(bcheck);
+    let e = builder
+        .build_load(i32t, d.next, "tdv.e")
+        .unwrap()
+        .into_int_value();
+    let nv = builder
+        .build_load(i32t, d.n, "tdv.nv")
+        .unwrap()
+        .into_int_value();
+    let lt = builder
+        .build_int_compare(IntPredicate::ULT, e, nv, "tdv.lt")
+        .unwrap();
+    builder.build_conditional_branch(lt, bts, bset).unwrap();
+    builder.position_at_end(bts);
+    let tsv = builder
+        .build_load(i32t, ctl_elem(builder, d.ts, e, "tdv.tsp"), "tdv.tsv")
+        .unwrap()
+        .into_int_value();
+    let due = builder
+        .build_int_compare(IntPredicate::ULT, tsv, now_v, "tdv.due")
+        .unwrap();
+    builder.build_conditional_branch(due, bgo, bset).unwrap();
+    builder.position_at_end(bgo);
+    let e1 = builder
+        .build_int_add(e, i32t.const_int(1, false), "tdv.e1")
+        .unwrap();
+    builder.build_store(d.next, e1).unwrap();
+    let tp = builder
+        .build_load(i32t, ctl_elem(builder, d.tpl, e, "tdv.tplp"), "tdv.tpl")
+        .unwrap()
+        .into_int_value();
+    let cases: Vec<_> = (0..t.templates.len())
+        .map(|k| {
+            (
+                i32t.const_int(k as u64, false),
+                ctx.append_basic_block(func, &format!("tdv.t{}", k)),
+            )
+        })
+        .collect();
+    builder.build_switch(tp, bcheck, &cases).unwrap();
+    for (k, (_, bb)) in cases.iter().enumerate() {
+        builder.position_at_end(*bb);
+        let (label, atoms) = &t.templates[k];
+        // A deferred event's atoms are compile-time constants (the stored list at send time);
+        // a timer template is never deferred (it has no `list store` path), so it is skipped.
+        if atoms.iter().any(|a| matches!(a, TAtom::Timer(_))) {
+            builder.build_unconditional_branch(bcheck).unwrap();
+            continue;
+        }
+        let consts: Vec<MAtom> = atoms
+            .iter()
+            .map(|a| match a {
+                TAtom::C(m) => m.clone(),
+                TAtom::Timer(_) => unreachable!(),
+            })
+            .collect();
+        let (f, lab, arr, n) = print_call_args(module, label, &consts);
+        builder
+            .build_call(
+                f,
+                &[
+                    t.print_ctx.into(),
+                    lab.into(),
+                    prev.into(),
+                    arr.into(),
+                    i32t.const_int(n as u64, false).into(),
+                ],
+                "",
+            )
+            .unwrap();
+        builder.build_unconditional_branch(bcheck).unwrap();
+    }
+    builder.position_at_end(bset);
+    builder.build_store(d.prev, now_v).unwrap();
+    builder.build_unconditional_branch(bdone).unwrap();
     builder.position_at_end(bdone);
 }
 
@@ -6681,6 +6870,13 @@ fn emit_block_loop<'ctx>(
             .unwrap()
             .into_int_value();
         if let Some(t) = &cl.timed {
+            // Cycle 52: deferred (`list store` `send`) events, at a block's first sample.
+            if let Some(d) = &t.def {
+                let first = builder
+                    .build_int_compare(IntPredicate::EQ, i_cur, i64t.const_zero(), "tdv.i0")
+                    .unwrap();
+                emit_deferred_delivery(ctx, module, builder, func, t, d, now_v, first);
+            }
             emit_timed_delivery(ctx, module, builder, func, t, now_v);
         }
         if let Some(q) = &cl.queue {
@@ -7209,6 +7405,13 @@ fn emit_ctx_process<'ctx>(
             nf: t.nf,
             templates: t.templates.clone(),
             print_ctx: pctx,
+            def: t.def.as_ref().map(|d| DeferredRt {
+                next: remap(d.next),
+                n: remap(d.n),
+                ts: remap(d.ts),
+                tpl: remap(d.tpl),
+                prev: remap(d.prev),
+            }),
         }),
         queue: cl.queue.as_ref().map(|q| QueueRt {
             base: remap(q.base),
@@ -15488,6 +15691,44 @@ mod timed_delivery_tests {
 
     fn r(ts: u32, l: &str, a: &str) -> (u32, String, String) {
         (ts, l.to_string(), a.to_string())
+    }
+
+    /// Cycle 52: a `list store` `send` prints at the first sample of the NEXT host block,
+    /// stamped with the start of the block it was sent in (hvcc's input queue): so, unlike every
+    /// other timed event, the trace depends on the host's block partition, as hvcc's does.
+    #[test]
+    fn deferred_list_store_send_delivery() {
+        let pd = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../harness/evidence/hostrecv-cycle52/probes/p52c_list_store_send_next_block.pd"
+        ))
+        .unwrap();
+        // 1024-sample blocks (hvcc's test main): the p52c golden.
+        let b1024 = vec![
+            r(0, "P", "9"),
+            r(0, "F", "7 8"),
+            r(1440, "P", "after"),
+            r(1024, "F", "5 8"),
+        ];
+        assert_eq!(run(&pd, 48000.0, 3 * 1024, &[1024]), b1024);
+        // The second send (at 1440) is delivered only by a third block.
+        assert_eq!(run(&pd, 48000.0, 2 * 1024, &[1024]), b1024[..3].to_vec());
+        // One block: the first send is never delivered.
+        assert_eq!(run(&pd, 48000.0, 1024, &[1024]), b1024[..1].to_vec());
+        // 1000-sample blocks: stamped 0 and 1000 (the start of the block holding 1440).
+        assert_eq!(
+            run(&pd, 48000.0, 3000, &[1000]),
+            vec![
+                r(0, "P", "9"),
+                r(0, "F", "7 8"),
+                r(1440, "P", "after"),
+                r(1000, "F", "5 8"),
+            ]
+        );
+        // Irregular blocks 7, 1500, ...: the first send (in block [0, 7)) is delivered at 7.
+        let v = run(&pd, 48000.0, 4000, &[7, 1500]);
+        assert_eq!(v[1], r(0, "F", "7 8"));
+        assert_eq!(v[3], r(7, "F", "5 8"), "1440 falls in the block [7, 1507)");
     }
 
     /// Process-time delivery: each event at its OWN timestamp, only once `now`
