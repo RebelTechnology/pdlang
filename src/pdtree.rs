@@ -798,8 +798,9 @@ const DOLLAR_HELD: &[&str] = &["print", "delwrite~", "delread~", "delread4~", "v
 /// * every `#X obj` class is looked up as hvcc does ([A4] [A8]): `CLASS.pd` in the directory of
 ///   the file being parsed, then in every search path LAST ADDED FIRST (`search_paths[0]` = the
 ///   root file's dir; a ROOT-canvas `#X declare -path D` of the ROOT file appends `root/D` when
-///   it is a directory, in record order, [A3] [A15]); a file already on the call stack is skipped
-///   ([A20]). A user abstraction shadows every built-in.
+///   it is a directory, in record order, [A3] [A15]). A user abstraction shadows every built-in.
+///   A file already on the call stack is REFUSED: hvcc's guard ([A20]) never fires in the pinned
+///   hvcc and it fails at Python's recursion limit (`recursion_check.py`).
 /// * `$0` = hvcc's counter: 1001 for the root, +1 per `graph_from_file` in parse order ([A2]
 ///   [A5]) — every user abstraction AND every hvcc library abstraction instance (`HVCC_LIB_COST`,
 ///   measured from hvcc itself, nested library files included).
@@ -1001,7 +1002,10 @@ impl Expander {
         let zero = self.counter;
         let mut vals = vec![zero.to_string()];
         vals.extend(args.iter().cloned());
-        let hv_arg = f.records.iter().any(|r| r.atoms.iter().any(|t| t.text == "@hv_arg"));
+        let hv_arg = f
+            .records
+            .iter()
+            .any(|r| r.atoms.iter().any(|t| t.text == "@hv_arg"));
         let src = f.src.as_bytes();
         let local = std::path::Path::new(&f.path)
             .parent()
@@ -1026,7 +1030,8 @@ impl Expander {
                 Some("array") => 3,
                 _ => r.atoms.len(),
             };
-            let held = sel == Some("obj") && w(4).map(|c| DOLLAR_HELD.contains(&c)).unwrap_or(false);
+            let held =
+                sel == Some("obj") && w(4).map(|c| DOLLAR_HELD.contains(&c)).unwrap_or(false);
             // resolve the atoms (raw text), as hvcc
             let mut new_raw: Vec<Option<String>> = vec![None; r.atoms.len()];
             for (k, t) in r.atoms.iter().enumerate() {
@@ -1060,40 +1065,43 @@ impl Expander {
             let mut inlined: Option<String> = None;
             if sel == Some("obj") && r.atoms.len() > 4 && r.role == Role::Plain {
                 let class = text_of(4, &new_raw).replace("\\ ", " ");
-                let found = self.find(&local, &class).filter(|p| !self.stack.contains(&canon(p)));
-                let on_stack = found.is_none()
-                    && self
-                        .find(&local, &class)
-                        .map(|p| self.stack.contains(&canon(&p)))
-                        .unwrap_or(false);
-                if let Some(file) = found {
+                // hvcc's call-stack guard ([A20]) never fires in the pinned hvcc: PdGraph.__init__
+                // overwrites `_PdGraph__pd_path` with `Path()`, so a recursive abstraction recurses
+                // until Python's limit and hvcc reports an error (recursion_check.py measures it,
+                // for a self-recursion AND for a `print.pd` wrapper of the built-in `print`).
+                let found = self.find(&local, &class);
+                let on_stack = found
+                    .as_ref()
+                    .map(|p| self.stack.contains(&canon(p)))
+                    .unwrap_or(false);
+                if class == "block~" {
+                    // hvcc ignores `block~` BEFORE the abstraction lookup ([A7]): no `$0`
+                } else if on_stack {
+                    self.err(
+                        f,
+                        r.start,
+                        "abstraction-recursion",
+                        format!(
+                            "object class `{}` is the abstraction `{}` itself or one of its \
+                             callers: hvcc recurses into it until Python's recursion limit and \
+                             fails (its call-stack guard compares against an empty path), so the \
+                             recursion is refused",
+                            class,
+                            found.as_ref().expect("found").display()
+                        ),
+                    );
+                } else if let Some(file) = found {
                     inlined = self.instance(f, r, &file, &class, &new_raw);
                     if inlined.is_none() {
                         // refused (errs) — keep going to report every problem
                         inlined = Some(String::new());
                     }
-                } else if class == "block~" || class.is_empty() {
                 } else if let Some((cost, argdep, fall)) = hvcc_lib_cost(&class) {
                     self.counter += cost;
                     if argdep && self.argdep.is_none() {
                         self.argdep = Some(class.clone());
                     }
                     self.check_fallthrough(f, r.start, &class, fall);
-                } else if on_stack
-                    && !HVCC_PD_CLASSES.contains(&class.as_str())
-                    && class.parse::<f64>().is_err()
-                {
-                    self.err(
-                        f,
-                        r.start,
-                        "abstraction-recursion",
-                        format!(
-                            "object class `{}` is the abstraction `{}` itself (or one of its \
-                             callers): hvcc skips a file already on its call stack and has no \
-                             built-in `{}` to fall back to, so the recursion is refused",
-                            class, f.path, class
-                        ),
-                    );
                 }
             } else if matches!(sel, Some("floatatom") | Some("symbolatom")) {
                 let s = sel.expect("sel");
@@ -1196,7 +1204,10 @@ impl Expander {
                     f,
                     r.start,
                     "abstraction-unreadable",
-                    format!("abstraction `{}` (`{}`) cannot be read: {}", class, fname, e),
+                    format!(
+                        "abstraction `{}` (`{}`) cannot be read: {}",
+                        class, fname, e
+                    ),
                 );
                 return None;
             }
@@ -1216,14 +1227,12 @@ impl Expander {
             return None;
         }
         let mut args: Vec<String> = Vec::new();
-        for k in 5..r.atoms.len() {
-            let v = new_raw[k]
-                .clone()
-                .unwrap_or_else(|| r.atoms[k].raw(src).into_owned());
+        for (t, nr) in r.atoms.iter().zip(new_raw.iter()).skip(5) {
+            let v = nr.clone().unwrap_or_else(|| t.raw(src).into_owned());
             if !plain_value(&v) {
                 self.err(
                     f,
-                    r.atoms[k].start,
+                    t.start,
                     "abstraction-arg",
                     format!(
                         "creation argument `{}` of abstraction `{}` is not one plain atom (a \
@@ -1254,8 +1263,16 @@ impl Expander {
                 .map(|i| format!("{};\n", af.raw(i)))
                 .collect()
         });
-        let x = r.atoms.get(2).map(|t| t.raw(src).into_owned()).unwrap_or_default();
-        let y = r.atoms.get(3).map(|t| t.raw(src).into_owned()).unwrap_or_default();
+        let x = r
+            .atoms
+            .get(2)
+            .map(|t| t.raw(src).into_owned())
+            .unwrap_or_default();
+        let y = r
+            .atoms
+            .get(3)
+            .map(|t| t.raw(src).into_owned())
+            .unwrap_or_default();
         Some(format!("{}#X restore {} {} pd;\n", body_text, x, y))
     }
 }
@@ -2012,6 +2029,373 @@ mod tests {
         );
     }
 
+    // ---- S6 part 1 (cycle 48): the abstraction loader ----
+
+    /// A fresh directory for one loader test (scratch, removed by the test).
+    fn absdir(tag: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
+        let base = std::env::var_os("KIROCREW_SCRATCH")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        let dir = base.join(format!("pdtree_s6_{}_{}", tag, std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for (name, text) in files {
+            let p = dir.join(name);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, text).unwrap();
+        }
+        dir
+    }
+
+    fn load(dir: &std::path::Path, root: &str) -> Result<(Patch, LoadInfo), LoadError> {
+        let p = dir.join(root);
+        let text = std::fs::read_to_string(&p).unwrap();
+        load_patch_file_info(p.to_str().unwrap(), &text)
+    }
+
+    fn names(p: &Patch) -> Vec<String> {
+        let mut v: Vec<&Node> = p.nodes.iter().collect();
+        v.sort_by_key(|n| n.index);
+        v.iter()
+            .map(|n| {
+                let a: Vec<String> = n
+                    .args
+                    .iter()
+                    .map(|a| match a {
+                        Arg::Num(x) => format!("{}", x),
+                        Arg::Sym(s) => s.clone(),
+                    })
+                    .collect();
+                if a.is_empty() {
+                    n.name.clone()
+                } else {
+                    format!("{} {}", n.name, a.join(" "))
+                }
+            })
+            .collect()
+    }
+
+    fn refused(r: Result<(Patch, LoadInfo), LoadError>) -> Vec<String> {
+        match r {
+            Err(LoadError::Refused(v)) => v,
+            other => panic!("expected a refusal, got {:?}", other.map(|x| x.1)),
+        }
+    }
+
+    const C: &str = "#N canvas 0 0 100 100 10;\n";
+
+    /// Lookup order ([A4] [A15]): the file's own dir first, then the declared paths LAST ADDED
+    /// FIRST; a `declare` record after the box is not seen yet; an abstraction's own lookups start
+    /// in ITS dir; a user file shadows a built-in class (`print`).
+    #[test]
+    fn s6_lookup_order() {
+        let one = |v: &str| {
+            format!(
+                "{}#X obj 0 0 loadbang;\n#X msg 0 0 {};\n#X obj 0 0 print;\n\
+                                     #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+                C, v
+            )
+        };
+        let d = absdir(
+            "order",
+            &[
+                ("a/x.pd", &one("10")),
+                ("b/x.pd", &one("20")),
+                ("x.pd", &one("30")),
+                (
+                    "root_ab.pd",
+                    &format!(
+                        "{}#X declare -path a;\n#X declare -path b;\n#X obj 0 0 x;\n",
+                        C
+                    ),
+                ),
+                ("sub/root_local.pd", &format!("{}#X obj 0 0 x;\n", C)),
+                ("sub/x.pd", &one("40")),
+                (
+                    "late.pd",
+                    &format!("{}#X obj 0 0 y;\n#X declare -path a;\n#X obj 0 0 y;\n", C),
+                ),
+                ("a/y.pd", &one("50")),
+                ("nest/n.pd", &format!("{}#X obj 0 0 m;\n", C)),
+                ("nest/m.pd", &one("60")),
+                ("m.pd", &one("70")),
+                ("root_nest.pd", &format!("{}#X obj 0 0 nest/n;\n", C)),
+                (
+                    "sh/print.pd",
+                    &format!("{}#X obj 0 0 inlet;\n#X obj 0 0 outlet;\n", C),
+                ),
+                (
+                    "sh/shadow.pd",
+                    &format!(
+                        "{}#X obj 0 0 loadbang;\n#X obj 0 0 print;\n#X connect 0 0 1 0;\n",
+                        C
+                    ),
+                ),
+            ],
+        );
+        // root dir has x.pd (30): the local dir wins over both declares
+        let (p, i) = load(&d, "root_ab.pd").unwrap();
+        assert!(names(&p).contains(&"msg".to_string()), "{:?}", names(&p));
+        assert_eq!(i.files.len(), 1);
+        assert!(
+            i.files[0].ends_with("/x.pd") && !i.files[0].contains("/a/"),
+            "{:?}",
+            i.files
+        );
+        // without the local file: b (declared last) before a
+        std::fs::remove_file(d.join("x.pd")).unwrap();
+        let (_, i) = load(&d, "root_ab.pd").unwrap();
+        assert!(i.files[0].ends_with("/b/x.pd"), "{:?}", i.files);
+        // the root's own dir is sub/
+        let (_, i) = load(&d, "sub/root_local.pd").unwrap();
+        assert!(i.files[0].ends_with("/sub/x.pd"), "{:?}", i.files);
+        // the first `y` precedes the declare: not found (an unknown class, left to the lowering)
+        let (_, i) = load(&d, "late.pd").unwrap();
+        assert_eq!(i.instances, 1, "{:?}", i.files);
+        // nest/n.pd's `m` resolves in nest/ first (60), not the root dir's m.pd (70)
+        let (_, i) = load(&d, "root_nest.pd").unwrap();
+        assert!(i.files[0].ends_with("/nest/n.pd") && i.files[1].ends_with("/nest/m.pd"));
+        // a local print.pd shadows the built-in print: it is inlined (inlet + outlet, no print)
+        let (p, i) = load(&d, "sh/shadow.pd").unwrap();
+        assert_eq!(i.instances, 1);
+        assert!(!names(&p).contains(&"print".to_string()), "{:?}", names(&p));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// `$` substitution ([A5] [A16]): float / symbol / missing (`0`) args, `$0` from hvcc's
+    /// counter (root 1001; +1 per user abstraction AND per library instance such as `f`), two
+    /// instances get different `$0`; message boxes keep their run-time `\$1`.
+    #[test]
+    fn s6_dollar_substitution() {
+        let d = absdir(
+            "dollar",
+            &[
+                (
+                    "z.pd",
+                    &format!(
+                        "{}#X obj 0 0 f \\$0;\n#X obj 0 0 + \\$1;\n#X obj 0 0 s \\$2-\\$0;\n\
+                         #X obj 0 0 + \\$3;\n#X msg 0 0 \\$1;\n",
+                        C
+                    ),
+                ),
+                (
+                    "root.pd",
+                    &format!(
+                        "{}#X obj 0 0 f \\$0;\n#X obj 0 0 z 7 dog;\n#X obj 0 0 z 1.50;\n\
+                         #X obj 0 0 r \\$1-x;\n",
+                        C
+                    ),
+                ),
+            ],
+        );
+        let (p, i) = load(&d, "root.pd").unwrap();
+        // root f (lib, +1) -> 1002; z#1 = 1003 (its f +1 -> 1004); z#2 = 1005
+        assert_eq!(i.dollar_zeros, vec![1003, 1005]);
+        assert_eq!(i.instances, 2);
+        let n = names(&p);
+        for want in [
+            "f 1001",
+            "f 1003",
+            "+ 7",
+            "s dog-1003",
+            "+ 0",
+            "f 1005",
+            "+ 1.5",
+            "s 0-1005",
+            "r 0-x",
+        ] {
+            assert!(
+                n.contains(&want.to_string()),
+                "missing `{}` in {:?}",
+                want,
+                n
+            );
+        }
+        let msgs: Vec<&Node> = p.nodes.iter().filter(|n| n.name == "msg").collect();
+        assert_eq!(msgs.len(), 2);
+        assert!(msgs.iter().all(|m| m.body == vec!["\\$1".to_string()]));
+        // the $1 / $10 textual-prefix hazard and an @hv_arg default are refused
+        assert!(resolve_raw("\\$1-\\$10", &["1001".into()], false, true).is_err());
+        assert!(resolve_raw("\\$2", &["1001".into()], true, true).is_err());
+        assert_eq!(
+            resolve_raw("\\$0-a", &["1001".into()], false, true).unwrap(),
+            Some("1001-a".to_string())
+        );
+        assert_eq!(
+            resolve_raw("$1", &["1001".into()], false, true).unwrap(),
+            None
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Port order ([A19]): an instance's inlets / outlets are its `inlet` / `outlet` boxes ranked
+    /// by x, not by file order; edges are re-routed through them.
+    #[test]
+    fn s6_port_order_by_x() {
+        let d = absdir(
+            "ports",
+            &[
+                (
+                    "sub.pd",
+                    &format!(
+                        "{}#X obj 100 0 inlet;\n#X obj 10 0 inlet;\n#X obj 10 50 -;\n\
+                         #X obj 10 90 outlet;\n#X connect 1 0 2 0;\n#X connect 0 0 2 1;\n\
+                         #X connect 2 0 3 0;\n",
+                        C
+                    ),
+                ),
+                (
+                    "root.pd",
+                    &format!(
+                        "{}#X msg 0 0 5;\n#X msg 50 0 2;\n#X obj 0 30 sub;\n#X obj 0 60 print;\n\
+                         #X connect 0 0 2 0;\n#X connect 1 0 2 1;\n#X connect 2 0 3 0;\n",
+                        C
+                    ),
+                ),
+            ],
+        );
+        let (p, _) = load(&d, "root.pd").unwrap();
+        let idx = |name: &str, body: &str| {
+            p.nodes
+                .iter()
+                .find(|n| n.name == name && (body.is_empty() || n.body.join(" ") == body))
+                .map(|n| n.index)
+                .unwrap()
+        };
+        let (m5, m2, minus, pr) = (
+            idx("msg", "5"),
+            idx("msg", "2"),
+            idx("-", ""),
+            idx("print", ""),
+        );
+        let mut e: Vec<(usize, usize, usize, usize)> = p
+            .edges
+            .iter()
+            .map(|e| (e.src_node, e.src_outlet, e.dst_node, e.dst_inlet))
+            .collect();
+        e.sort();
+        let mut want = vec![(m5, 0, minus, 0), (m2, 0, minus, 1), (minus, 0, pr, 0)];
+        want.sort();
+        assert_eq!(e, want);
+        assert!(p
+            .nodes
+            .iter()
+            .all(|n| n.name != "inlet" && n.name != "outlet"));
+        assert_eq!(
+            p.nesting.get(&minus).map(|x| x.0),
+            Some(2),
+            "instance depth = parent + 1"
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Recursion: a file already on the call stack is refused, positioned in the abstraction —
+    /// also a wrapper `print.pd` that uses `print`: the pinned hvcc's guard ([A20]) never fires
+    /// and it fails at Python's recursion limit (recursion_check.py).
+    #[test]
+    fn s6_recursion() {
+        let d = absdir(
+            "rec",
+            &[
+                (
+                    "loop.pd",
+                    &format!("{}#X obj 0 0 inlet;\n#X obj 0 0 loop;\n", C),
+                ),
+                ("root.pd", &format!("{}#X obj 0 0 loop;\n", C)),
+                (
+                    "print.pd",
+                    &format!(
+                        "{}#X obj 0 0 inlet;\n#X obj 0 0 print wrapped;\n#X connect 0 0 1 0;\n",
+                        C
+                    ),
+                ),
+                (
+                    "wrap.pd",
+                    &format!(
+                        "{}#X obj 0 0 loadbang;\n#X obj 0 0 print;\n#X connect 0 0 1 0;\n",
+                        C
+                    ),
+                ),
+            ],
+        );
+        let e = refused(load(&d, "root.pd"));
+        assert_eq!(e.len(), 1, "{:?}", e);
+        assert!(
+            e[0].contains("loop.pd:3:1: error: object class `loop` is the abstraction"),
+            "{}",
+            e[0]
+        );
+        // a wrapper of a built-in is ALSO recursion in the pinned hvcc (recursion_check.py)
+        let e = refused(load(&d, "wrap.pd"));
+        assert!(
+            e[0].contains("print.pd:3:1: error: object class `print` is the abstraction"),
+            "{}",
+            e[0]
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// The guard narrowed to what still cannot load: an abstraction the control flattening cannot
+    /// inline (a signal object) is refused at its box; a user file named like a name an hvcc
+    /// library abstraction looks up (`inlet.pd` beside a `f`) is refused; DOLLAR_HELD args stay
+    /// raw; a patch with neither abstractions nor `$` is EXACTLY `parse_patch_file`.
+    #[test]
+    fn s6_guard_narrowed() {
+        let d = absdir(
+            "guard",
+            &[
+                (
+                    "sig.pd",
+                    &format!("{}#X obj 0 0 osc~ 440;\n#X obj 0 0 outlet~;\n", C),
+                ),
+                (
+                    "root.pd",
+                    &format!("{}#X obj 0 0 loadbang;\n#X obj 7 9 sig;\n", C),
+                ),
+                ("lib/inlet.pd", C),
+                ("lib/root.pd", &format!("{}#X obj 0 0 f 3;\n", C)),
+                (
+                    "held.pd",
+                    &format!("{}#X obj 0 0 print \\$0-x;\n#X obj 0 0 vd~ \\$1-a;\n", C),
+                ),
+                (
+                    "plain.pd",
+                    &format!(
+                        "{}#X obj 0 0 loadbang;\n#X obj 0 0 print;\n#X connect 0 0 1 0;\n",
+                        C
+                    ),
+                ),
+            ],
+        );
+        let e = refused(load(&d, "root.pd"));
+        assert!(
+            e[0].contains("root.pd:3:1: error: `sig` (user abstraction"),
+            "{}",
+            e[0]
+        );
+        assert!(e[0].contains("B-OP3 S5"), "{}", e[0]);
+        let e = refused(load(&d, "lib/root.pd"));
+        assert!(
+            e[0].contains("hvcc's library abstraction `f` looks up `inlet`"),
+            "{}",
+            e[0]
+        );
+        let (p, i) = load(&d, "held.pd").unwrap();
+        assert_eq!(i.resolved_atoms, 0);
+        assert!(
+            names(&p).contains(&"print \\$0-x".to_string()),
+            "{:?}",
+            names(&p)
+        );
+        for f in ["plain.pd", "held.pd"] {
+            let path = d.join(f);
+            let t = std::fs::read_to_string(&path).unwrap();
+            let a = load_patch_file(path.to_str().unwrap(), &t).unwrap();
+            let b = parse_patch_file(path.to_str().unwrap(), &t).unwrap();
+            assert_eq!(a, b, "{}", f);
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     /// S4 D2 fixed: under `Compat::Hvcc` an escaped space keeps ONE atom, unescaped as hvcc's
     /// `split_line` does; every other escape stays raw, as in Pdparse.
     #[test]
@@ -2512,6 +2896,12 @@ mod tests {
         let mut hv_reject_change: Vec<String> = Vec::new();
         let mut conns: Vec<String> = Vec::new();
         let mut d12_labels: Vec<String> = Vec::new();
+        // S6 part 1 (cycle 48): load_patch_file per file
+        let mut s6_loaded: Vec<String> = Vec::new();
+        let mut s6_resolved_only: Vec<String> = Vec::new();
+        let mut s6_refused: Vec<String> = Vec::new();
+        let mut s6_mismatch: Vec<String> = Vec::new();
+        let mut s6_same = 0usize;
         for (label, data) in &texts {
             let set = sets[label].join(",");
             let src = match data {
@@ -2609,6 +2999,57 @@ mod tests {
                     }
                 }
             }
+            match std::panic::catch_unwind(|| {
+                (
+                    load_patch_file_info(label, &text),
+                    parse_patch_file(label, &text),
+                )
+            }) {
+                Err(_) => {
+                    panics += 1;
+                    rep.push(format!("PANIC (load_patch_file) {}", label));
+                }
+                Ok((Ok((p, info)), base)) => {
+                    let what = format!(
+                        "{} [{}]: instances={} files={:?} resolved_atoms={} $0={:?}",
+                        label,
+                        set,
+                        info.instances,
+                        info.files
+                            .iter()
+                            .map(|f| f.rsplit('/').next().unwrap_or(f).to_string())
+                            .collect::<Vec<_>>(),
+                        info.resolved_atoms,
+                        info.dollar_zeros
+                    );
+                    if info.instances > 0 {
+                        s6_loaded.push(what);
+                    } else if info.resolved_atoms > 0 {
+                        s6_resolved_only.push(what);
+                    } else if bits_eq(&Ok(p), &base) {
+                        s6_same += 1;
+                    } else {
+                        s6_mismatch.push(format!("{} [{}]", label, set));
+                    }
+                }
+                Ok((Err(LoadError::Parse(e)), base)) => {
+                    if base.as_ref().err() == Some(&e) {
+                        s6_same += 1;
+                    } else {
+                        s6_mismatch.push(format!("{} [{}] (parse error differs)", label, set));
+                    }
+                }
+                Ok((Err(LoadError::Refused(v)), _)) => {
+                    s6_refused.push(format!(
+                        "{} [{}]: {}",
+                        label,
+                        set,
+                        v.first()
+                            .map(|x| x.rsplit('/').next().unwrap_or(x))
+                            .unwrap_or("")
+                    ));
+                }
+            }
             match &b {
                 Ok(p) => {
                     accept += 1;
@@ -2701,6 +3142,19 @@ mod tests {
             hv_labels == d12_labels,
             hv_reject_change.len()
         ));
+        s.push(format!(
+            "S6 load_patch_file: loads >= 1 user abstraction={} (in corpora {}); resolves `$` only={} \
+             (in corpora {}); refused by the loader={} (in corpora {}); every other file == \
+             parse_patch_file: {} (mismatch {})",
+            s6_loaded.len(),
+            in_corpora(&s6_loaded),
+            s6_resolved_only.len(),
+            in_corpora(&s6_resolved_only),
+            s6_refused.len(),
+            in_corpora(&s6_refused),
+            s6_same,
+            s6_mismatch.len()
+        ));
         s.push("## files (label [sets])".into());
         s.extend(sets.iter().map(|(l, v)| format!("{} [{}]", l, v.join(","))));
         s.push("## missing".into());
@@ -2724,6 +3178,14 @@ mod tests {
         s.extend(hv_differ.iter().cloned());
         s.push("## S4: accept / reject changed by Compat::Hvcc".into());
         s.extend(hv_reject_change.iter().cloned());
+        s.push("## S6: loads user abstractions".into());
+        s.extend(s6_loaded.iter().cloned());
+        s.push("## S6: resolves `$` only (no abstraction)".into());
+        s.extend(s6_resolved_only.iter().cloned());
+        s.push("## S6: refused by the loader (first diagnostic)".into());
+        s.extend(s6_refused.iter().cloned());
+        s.push("## S6: load_patch_file != parse_patch_file without loading anything".into());
+        s.extend(s6_mismatch.iter().cloned());
         s.push("## \\\\; carriers".into());
         s.extend(bs_semi.iter().cloned());
         s.extend(rep.iter().cloned());
@@ -2734,7 +3196,7 @@ mod tests {
         if let Ok(out) = std::env::var("PDTREE_CONNS") {
             std::fs::write(out, conns.join("\n") + "\n").expect("write conns");
         }
-        for l in s.iter().take(10) {
+        for l in s.iter().take(11) {
             println!("{}", l);
         }
         for l in &hv_differ {
@@ -2754,6 +3216,20 @@ mod tests {
         assert!(
             hv_reject_change.is_empty(),
             "Compat::Hvcc changed accept/reject"
+        );
+        assert!(
+            s6_mismatch.is_empty(),
+            "load_patch_file != parse_patch_file on a file that loads nothing: {:?}",
+            s6_mismatch
+        );
+        assert_eq!(
+            (
+                in_corpora(&s6_loaded),
+                in_corpora(&s6_resolved_only),
+                in_corpora(&s6_refused)
+            ),
+            (0, 0, 0),
+            "S6 must not change any corpus file (cycle 48 prediction)"
         );
     }
 }
