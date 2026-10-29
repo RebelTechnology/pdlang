@@ -4387,6 +4387,12 @@ mod tests {
         assert_eq!(atom_hash(&MAtom::F(1.0)), 0x3F80_0000);
         assert_eq!(atom_hash(&MAtom::F(-0.0)), 0x8000_0000);
         assert_eq!(hv_hash_str(""), 0);
+        // case labels hvcc generated (harness/evidence/ctlvalue-cycle43/hvcc_C_quotes.txt)
+        assert_eq!(hv_hash_str("symbol"), 0x06D6_0E6E);
+        assert_eq!(hv_hash_str("set"), 0x3E00_4DAB);
+        assert_eq!(hv_hash_str("stop"), 0x7A5B_032D);
+        assert_eq!(hv_hash_str("a"), 0x9268_5F5E);
+        assert_eq!(hv_hash_str("float"), 0xE270_CAB2);
         // every tail length (0..3) and a 4-byte block take distinct paths
         let hs: Vec<u32> = ["a", "ab", "abc", "abcd", "abcde", "symbol"]
             .iter()
