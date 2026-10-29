@@ -3918,6 +3918,10 @@ impl ControlPlan {
         for v in bus.values_mut() {
             v.sort_by_key(|i| rank(*i));
         }
+        // Cycle 45: an unbounded (self-rearming) timed stream is refused first.
+        if timed {
+            check_self_rearming(patch, &out, &send_name, &bus)?;
+        }
         // Message boxes with `,` / `;` (and the boxes their `;` parts became),
         // each mapped to the original box (named in diagnostics).
         let mut seq_origin: HashMap<usize, usize> = origin.clone();
@@ -4000,9 +4004,6 @@ impl ControlPlan {
             next_dfs: HashMap::new(),
             tq: if timed { Some(TState::default()) } else { None },
         };
-        if timed {
-            check_self_rearming(patch, &sim.out, &sim.send_name, &sim.bus)?;
-        }
         let mut root_ops = Vec::new();
         if let Some(lb) = loadbangs.first() {
             sim.emit(lb.index, 0, &[MAtom::Bang], None, &mut root_ops, 0)?;
