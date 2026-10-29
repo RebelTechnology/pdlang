@@ -32,6 +32,9 @@
 #   ci/run.sh model   # cycle 34: harness/delay_model.py --emcc + harness/control_model.py
 #                     # --emcc --schedule --mutants (3 verbatim control patches): FAIL on any
 #                     # non-zero differing count or a missing MODEL EXACT. ~67 s, so NOT in `full`.
+#                     # Cycle 44: + harness/control_timed_model.py --hvcc --emcc --mutants (the 6
+#                     # timed tests/pd/control vectors + 4 probes line-exact vs golden + hvcc
+#                     # native + emcc, a negative row rejected, 6 mutants discriminated).
 #   ci/run.sh ctlvec-pdlang [control_vectors.py args]
 #                     # cycle 39 (task 39.1), GATED, also the LAST leg of `full`: the pdlang print traces
 #                     # of hvcc's test_width/test_print/test_trigger/test_naked_dollar + 3 print probes
@@ -123,6 +126,8 @@ quick () {
   python3 "$HARNESS/test_sweep.py" || fail "harness/test_sweep.py failed"
   say "harness self-test (harness/test_control_vectors.py: control-vector runner + the cycle-39 --pdlang row verdict)"
   python3 "$HARNESS/test_control_vectors.py" || fail "harness/test_control_vectors.py failed"
+  say "harness self-test (harness/test_control_model.py: the timed control model's queue / timestamp arithmetic, cycle 44)"
+  python3 "$HARNESS/test_control_model.py" || fail "harness/test_control_model.py failed"
   echo "quick tier: PASS"
 }
 
@@ -434,13 +439,42 @@ model_legs () {
     [ "$hits" -gt 0 ] || fail "model (control): mutant $mu differs on NO patch/geometry (the model does not discriminate it)"
     echo "model (control): mutant $mu discriminated on $hits patch(es)"
   done
+  timed_model_leg "$log"
   echo "model wall time: $(( $(date +%s) - t0 )) s"
+}
+
+# timed control model (cycle 44, task 44.2): harness/control_timed_model.py reproduces, from the
+# .pd text alone, the PRINT trace hvcc prints for the 6 timed upstream control vectors
+# (test_delay / test_pipe / test_metro / test_timer / test_line / test_loadbang) + 4 probes
+# (goldens hand-written first), LINE-EXACT vs the golden AND hvcc HV_SIMD_NONE native (gcc) AND
+# hvcc emcc/wasmtime; a negative probe (golden deliberately wrong) must be rejected; every mutant
+# (lifo, del_plus1, metro_float, block_ts, flush_keep_ts, recv_shallow_first) must change >= 1 trace.
+TIMED_PROBES="$HARNESS/evidence/timedmodel-cycle44/probes"
+timed_model_leg () {  # $1 = log dir
+  local log="$1" rc rows bad mu
+  say "model: harness/control_timed_model.py --hvcc --emcc --mutants (6 timed control vectors + 4 probes + 1 negative)"
+  python3 "$HARNESS/control_timed_model.py" --hvcc --emcc --mutants --scratch "$log/timed" \
+    --probe "$TIMED_PROBES/t1_del_same_sample_fifo.pd" --probe "$TIMED_PROBES/t2_metro_stopped_by_del_timer.pd" \
+    --probe "$TIMED_PROBES/t3_pipe_pending_flush_slots.pd" --probe "$TIMED_PROBES/t4_loadbang_subpatch_depth.pd" \
+    --probe-fail "$TIMED_PROBES/n1_del_fifo_reversed.pd" 2>&1 | tee "$log/timed.log"
+  rc=${PIPESTATUS[0]}
+  [ "$rc" -eq 0 ] || fail "model (timed): exit $rc"
+  grep -qx 'TIMED MODEL EXACT' "$log/timed.log" || fail "model (timed): no 'TIMED MODEL EXACT' line"
+  rows=$(grep -c '^{' "$log/timed.log")
+  [ "$rows" -eq 11 ] || fail "model (timed): $rows result rows (want 11)"
+  bad=$(grep '^{' "$log/timed.log" | grep -v -e '"status": "EXACT"' -e '"status": "EXPECTED-FAIL ok"' | wc -l)
+  [ "$bad" -eq 0 ] || fail "model (timed): $bad row(s) not EXACT / EXPECTED-FAIL ok"
+  for mu in lifo del_plus1 metro_float block_ts flush_keep_ts recv_shallow_first; do
+    grep -qE "^DISCRIM $mu: changes [1-9]" "$log/timed.log" \
+      || fail "model (timed): mutant $mu changes NO trace (the model does not discriminate it)"
+  done
+  echo "model (timed): TIMED MODEL EXACT, $rows row(s) (10 line-exact vs golden + hvcc native + emcc, 1 negative rejected), 6 mutants discriminated"
 }
 
 model () {
   versions
   model_legs
-  say "model tier: PASS (delay + control models sample-exact vs native and emcc hvcc)"
+  say "model tier: PASS (delay + control models sample-exact vs native and emcc hvcc; timed control model line-exact)"
 }
 
 # ctlvec-pdlang (cycle 39, task 39.1): the pdlang leg of the control-vector oracle, GATED.
