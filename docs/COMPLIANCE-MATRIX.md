@@ -5,7 +5,7 @@ Owner: the JUDGE (Plan D13). An at-a-glance map of how much of hvcc's Pd object 
 itself (C6). Evidence and commentary live in the PROGRESS rulings and `harness/evidence/`,
 not here.
 
-Last updated: cycle 54
+Last updated: cycle 55
 
 ## Legend
 
@@ -100,7 +100,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `nbx` `hsl` `vsl` `hradio` `vradio` `knob` | GUI value | subset | trace | trace |
 | `notein` `ctlin` `bendin` `pgmin` `touchin` `polytouchin` | MIDI input | subset | trace | trace |
 | `midiin` `midirealtimein` | raw MIDI input | subset | — | — |
-| `noteout` `ctlout` `bendout` `pgmout` `touchout` `polytouchout` `midiout` | MIDI output | none | — | — |
+| `noteout` `ctlout` `bendout` `pgmout` `touchout` `polytouchout` | MIDI output | subset | trace | trace |
+| `midiout` | raw MIDI output | none | — | — |
 | `expr` `if` | expression (Phase 5) | none | — | — |
 
 ## hvcc behaviours
@@ -130,6 +131,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `snapshot~` reads the sample of its last message, output stamped one sample later | PASS |
 | Host message input queued at hvcc's timestamp, after the loadbang, in send order | PASS |
 | MIDI input libs/pd quirks: channel filter, `pgmin` + 1, channel outlet `max 1` | PASS |
+| Host output: an extern `@hv_param` send reaches the host hook, then in-patch receivers | PASS |
+| MIDI output libs/pd quirks: channel − 1 clamped at 0, `bendout` + 8192, `pgmout` − 1 | PASS |
 | Persistent-state ABI (`render-emit-ctx`) identical to `pdlang_render` | PASS |
 | ARM hard-float ABI (AAPCS-VFP, FPv4-SP-D16) | links |
 
@@ -139,9 +142,10 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 |---|---|
 | Signal objects lowered (`subset` or `static`) | 46 of 56 listed |
 | Signal objects `inf` on native and wasm | 44 |
-| Control objects lowered (`static` or `subset`) | 83 |
+| Control objects lowered (`static` or `subset`) | 89 |
 | hvcc verbatim `tests/test_control.py` vectors passing native + wasm (trace) | 99 of 108 |
 | hvcc verbatim `tests/test_midi.py` vectors passing native + wasm (trace) | 13 of 14 |
+| hvcc verbatim `tests/test_midi_out.py` non-skipped vectors passing native + wasm (trace) | 13 of 13 |
 | hvcc verbatim `tests/pd/signal/*.pd` passing native + wasm | 12 |
 | Objects with Parser `full` | 0 |
 | Objects fully compliant | 0 |
