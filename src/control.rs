@@ -3343,7 +3343,8 @@ impl<'a> Sim<'a> {
                 }
                 1 => {
                     if let Some(MAtom::F(f)) = msg.first() {
-                        let s = random_seed_of(*f).ok_or_else(|| cerr(n, RANDOM_SEED_RANGE_REFUSAL))?;
+                        let s =
+                            random_seed_of(*f).ok_or_else(|| cerr(n, RANDOM_SEED_RANGE_REFUSAL))?;
                         self.rand_state.insert(node, s);
                     }
                     Ok(true)
@@ -3785,7 +3786,10 @@ pub fn check_hvcc_rejects(patch: &Patch) -> Result<(), String> {
             ));
         }
     }
-    for (tag, kind) in [("@hv_param", "input parameter"), ("@hv_event", "input event")] {
+    for (tag, kind) in [
+        ("@hv_param", "input parameter"),
+        ("@hv_event", "input event"),
+    ] {
         // hvcc sorts the list by name (`list.sort(key=lambda x: x[0])`) and reports
         // the first pair (i < j) whose upper-cased names are equal.
         let mut names: Vec<String> = patch
@@ -9711,7 +9715,10 @@ mod misc_tests {
         // the raw generator: state 1 -> 279470273, output (279470273 >> 9) * 2^-23-ish
         let (s, f) = random_step(1);
         assert_eq!(s, 279_470_273);
-        assert_eq!(f, ((279_470_273u32 >> 9) as f32) * c_float_literal(0.000_000_119_209_29));
+        assert_eq!(
+            f,
+            ((279_470_273u32 >> 9) as f32) * c_float_literal(0.000_000_119_209_29)
+        );
         // a zero state stays zero (cRandom_init maps only the INIT seed 0 to 1)
         assert_eq!(random_step(0), (0, 0.0));
     }
@@ -9748,7 +9755,9 @@ mod misc_tests {
     /// and a 3-element list), makenote.pd's own loadbang firing BEFORE the user's.
     #[test]
     fn makenote_is_libs_pd_makenote() {
-        let p = build(&up("test-makenote.pd")).expect("lowers").expect("engaged");
+        let p = build(&up("test-makenote.pd"))
+            .expect("lowers")
+            .expect("engaged");
         let t = p.timed.expect("a timed plan");
         let got: Vec<(u32, String)> = t
             .trace_at(48000.0, 10 * 1024)
@@ -9812,7 +9821,11 @@ mod misc_tests {
     #[test]
     fn hvcc_rejects_are_named() {
         let e = build(&up("test-top_level_lets.pd")).unwrap_err();
-        assert!(e.contains("ERROR_NO_TOPLEVEL_SIGNAL_LETS") && e.contains(HVCC_REJECTS), "{}", e);
+        assert!(
+            e.contains("ERROR_NO_TOPLEVEL_SIGNAL_LETS") && e.contains(HVCC_REJECTS),
+            "{}",
+            e
+        );
         let e = build(&up("test-extern_names_capitals.pd")).unwrap_err();
         assert!(
             e.contains("conflicting input parameter names `1_Test` and `1_test`"),
@@ -9820,11 +9833,19 @@ mod misc_tests {
             e
         );
         let e = build(&up("test-trigger_invalid_args.pd")).unwrap_err();
-        assert!(e.contains("ERROR_TRIGGER_ABFS") && e.contains(HVCC_REJECTS), "{}", e);
+        assert!(
+            e.contains("ERROR_TRIGGER_ABFS") && e.contains(HVCC_REJECTS),
+            "{}",
+            e
+        );
         // `s` keeps its pre-cycle-47 text (hvcc has it; pdlang does not)
         let s = "#N canvas 0 0 100 100 10;\n#X obj 10 10 t s;\n";
         let e = build(s).unwrap_err();
-        assert!(e.ends_with("trigger cast `s` is not supported (only a, b, f)"), "{}", e);
+        assert!(
+            e.ends_with("trigger cast `s` is not supported (only a, b, f)"),
+            "{}",
+            e
+        );
         // distinct extern names, and an inlet~ inside a sub-patch, are not this check's
         let ok = "#N canvas 0 0 100 100 10;\n#X obj 10 10 r a1 @hv_param;\n#X obj 10 30 r b1 @hv_param;\n";
         assert!(check_hvcc_rejects(&parse_patch(ok).expect("parses")).is_ok());
