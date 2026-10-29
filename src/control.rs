@@ -2135,8 +2135,10 @@ fn gui_name(a: Option<&str>, none: &str) -> Result<Option<String>, ()> {
 ///   `receive NAME` into its inlet 0 (`__create_send_recv` [G4]: added after every `#X connect`
 ///   of the canvas, all sends first, then all receives, each in object order). `empty` / `-` =
 ///   no name; a symbolatom's names are IGNORED by pd2hv ([G2]).
-/// * a GUI with no outgoing connection and no send name is inert (its value is never read) and
-///   an unconnected `symbolatom` is inert ([G3]: `symbol $1`, never observed) -> a comment.
+/// * a GUI that is fed (an edge or a receive name) but has no outgoing connection and no send
+///   name is inert (its value is never read), and an unconnected `symbolatom` is inert ([G15]:
+///   `symbol $1` = `symbol symbolatom`, a var nothing reads) -> a comment. A fully unconnected
+///   floatatom / IEM GUI is not inert: it becomes its library body (`f` / `float 0`).
 ///
 /// Not proven, so left as it was: a name that is a number or holds `$` / `\` / `"` / a space; a
 /// record too short for pd2hv's index (an IndexError in hvcc); a connection to an inlet / from
@@ -2155,7 +2157,7 @@ pub fn desugar_gui(patch: &Patch) -> Patch {
     let has_out = |i: usize| patch.edges.iter().any(|e| e.src_node == i);
     let mut cands: Vec<Cand> = Vec::new();
     for n in &patch.nodes {
-        let (send, recv) = match (n.kind, n.name.as_str()) {
+        let names = match (n.kind, n.name.as_str()) {
             (NodeKind::Object, c) => match GUI_NAME_ARGS.iter().find(|(k, _, _)| *k == c) {
                 Some((_, si, ri)) => {
                     let arg = |i: usize| match n.args.get(i) {
@@ -2191,6 +2193,12 @@ pub fn desugar_gui(patch: &Patch) -> Patch {
             }
             _ => continue,
         };
+        let (send, recv) = names;
+        // An unnamed `bng` / `tgl` is not touched at all: its cycle-43 / cycle-47 path is kept
+        // exactly (B26; every already-passing vector holding one keeps its bytes).
+        if matches!(n.name.as_str(), "bng" | "tgl") && send.is_none() && recv.is_none() {
+            continue;
+        }
         let ports_ok = patch.edges.iter().all(|e| {
             (e.dst_node != n.index || e.dst_inlet == 0)
                 && (e.src_node != n.index || e.src_outlet == 0)
@@ -2205,7 +2213,11 @@ pub fn desugar_gui(patch: &Patch) -> Patch {
         {
             continue;
         }
-        let inert = send.is_none() && !has_out(n.index);
+        // Inert: FED (an edge or a receive name) but its value never leaves (no outgoing
+        // connection, no send name). A fully unconnected GUI is NOT inert: it becomes its lowered
+        // library body like any other box (B50: never dropped silently).
+        let inert =
+            send.is_none() && !has_out(n.index) && (has_in(n.index) || recv.is_some());
         cands.push(Cand {
             idx: n.index,
             send,
