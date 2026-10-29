@@ -4326,7 +4326,11 @@ fn build_graph_module<'ctx>(
     // the historical error, decided BEFORE the control plan so no diagnostic moves.
     let plan_prints = |p: &Option<ControlPlan>| {
         p.as_ref()
-            .map(|c| c.all_ops().any(|o| matches!(o, CtlOp::Print { .. })))
+            .map(|c| {
+                c.all_ops().any(|o| matches!(o, CtlOp::Print { .. }))
+                    // Cycle 45: a timed plan's print events.
+                    || c.timed.as_ref().map(|t| t.has_print()).unwrap_or(false)
+            })
             .unwrap_or(false)
     };
     if dac.is_none() {
@@ -5562,6 +5566,29 @@ struct CtlRt<'ctx> {
     sigs: Vec<(usize, PointerValue<'ctx>)>,
     /// The sr-dependent i32 constants (line~ ramp lengths, phasor~ increments).
     k: Vec<IntValue<'ctx>>,
+    /// Cycle 45: the timed print-event table (docs/STATE-ABI.md 4m-4q); `None`
+    /// on every static-schedule patch (unchanged IR).
+    timed: Option<TimedRt<'ctx>>,
+}
+
+/// Cycle 45: the init-computed print-event table of a timed plan
+/// (control::TimedPlan), delivered by the per-sample loop when `now >= ts`.
+#[derive(Clone)]
+struct TimedRt<'ctx> {
+    /// Next undelivered event (i32).
+    next: PointerValue<'ctx>,
+    /// Events in the chosen leaf (i32).
+    n: PointerValue<'ctx>,
+    /// `[cap x i32]` timestamps.
+    ts: PointerValue<'ctx>,
+    /// `[cap x i32]` template indices.
+    tpl: PointerValue<'ctx>,
+    /// `[cap * nf x f32]` timer values (only if some template has one).
+    f: Option<PointerValue<'ctx>>,
+    nf: usize,
+    templates: Vec<(String, Vec<crate::control::TAtom>)>,
+    /// `pdlang_host_print`'s ctx argument (the current function's ctx, or NULL).
+    print_ctx: PointerValue<'ctx>,
 }
 
 /// hvcc's `(hv_uint32_t)(hv_max_f(0.0f, ms) * sampleRate / 1000.0)`
@@ -5793,6 +5820,374 @@ fn print_call_args<'ctx>(
     g.set_linkage(Linkage::Private);
     g.set_unnamed_addr(true);
     (f, lab, g.as_pointer_value(), atoms.len() as u32)
+}
+
+/// Cycle 45: the timed plan's init half (docs/STATE-ABI.md 4m-4q). Allocates the
+/// event table, computes every `(hv_uint32_t)(ms * sr / 1000.0)` term once, walks
+/// the plan's decision tree (`sum(x) <= sum(y)`, u32) for the run-time `sr`, and
+/// stores the chosen leaf's events: timestamp, template, and each `timer` value
+/// (`((float) now - (float) start) / ((float) sr / 1000)`, f32, control::timer_value).
+/// Leaves the builder in the join block.
+fn build_timed_init<'ctx>(
+    builder: &Builder<'ctx>,
+    st: &StateAlloc<'ctx>,
+    sr: FloatValue<'ctx>,
+    tp: &crate::control::TimedPlan,
+    print_ctx: PointerValue<'ctx>,
+) -> TimedRt<'ctx> {
+    use crate::control::TTree;
+    use std::collections::HashMap;
+    let llctx = sr.get_type().get_context();
+    let i32t = llctx.i32_type();
+    let f32t = llctx.f32_type();
+    let cap = tp.capacity().max(1);
+    let nf = tp.floats_per_event();
+    let next = st.alloc(builder, i32t.into(), "tev_next");
+    builder.build_store(next, i32t.const_zero()).unwrap();
+    let n = st.alloc(builder, i32t.into(), "tev_n");
+    builder.build_store(n, i32t.const_zero()).unwrap();
+    let ts = st.alloc_array(builder, i32t, "tev_ts", cap);
+    let tpl = st.alloc_array(builder, i32t, "tev_tpl", cap);
+    let f = if nf > 0 {
+        Some(st.alloc_array(builder, i32t, "tev_f", cap * nf))
+    } else {
+        None
+    };
+    // Every distinct term, computed once before the tree (dominates every use).
+    let mut terms: Vec<f32> = Vec::new();
+    let mut add = |e: &[f32]| {
+        for v in e {
+            if !terms.iter().any(|t| t.to_bits() == v.to_bits()) {
+                terms.push(*v);
+            }
+        }
+    };
+    fn walk<'t>(t: &'t TTree, out: &mut Vec<&'t [f32]>) {
+        if let TTree::Le { x, y, yes, no } = t {
+            out.push(x);
+            out.push(y);
+            walk(yes, out);
+            walk(no, out);
+        }
+    }
+    let mut guards: Vec<&[f32]> = Vec::new();
+    walk(&tp.tree, &mut guards);
+    for g in &guards {
+        add(g);
+    }
+    for leaf in &tp.leaves {
+        for ev in leaf {
+            add(&ev.ts);
+            for (a, b) in &ev.timers {
+                add(a);
+                if let Some(b) = b {
+                    add(b);
+                }
+            }
+        }
+    }
+    let term_v: HashMap<u32, IntValue<'ctx>> = terms
+        .iter()
+        .enumerate()
+        .map(|(i, ms)| (ms.to_bits(), ms2samples_ir(builder, sr, *ms, &format!("tev_t{}", i))))
+        .collect();
+    let sum = |e: &[f32], nm: &str| -> IntValue<'ctx> {
+        let mut acc = i32t.const_zero();
+        for (k, v) in e.iter().enumerate() {
+            acc = builder
+                .build_int_add(acc, term_v[&v.to_bits()], &format!("{}_{}", nm, k))
+                .unwrap();
+        }
+        acc
+    };
+    // `(float) hv_getSampleRate / 1000` (`system samplerate` -> `[/ 1000]`).
+    let srk = if nf > 0 {
+        let srf = builder.build_float_trunc(sr, f32t, "tev_srf").unwrap();
+        Some(
+            builder
+                .build_float_div(srf, f32t.const_float(1000.0), "tev_srk")
+                .unwrap(),
+        )
+    } else {
+        None
+    };
+    let func = builder
+        .get_insert_block()
+        .and_then(|b| b.get_parent())
+        .expect("builder in a function");
+    let join = llctx.append_basic_block(func, "tev.join");
+    #[allow(clippy::too_many_arguments)]
+    fn emit<'ctx>(
+        t: &TTree,
+        tp: &crate::control::TimedPlan,
+        builder: &Builder<'ctx>,
+        func: FunctionValue<'ctx>,
+        join: inkwell::basic_block::BasicBlock<'ctx>,
+        sum: &dyn Fn(&[f32], &str) -> IntValue<'ctx>,
+        cells: (PointerValue<'ctx>, PointerValue<'ctx>, PointerValue<'ctx>),
+        f: Option<PointerValue<'ctx>>,
+        nf: usize,
+        srk: Option<FloatValue<'ctx>>,
+    ) {
+        let llctx = cells.0.get_type().get_context();
+        let i32t = llctx.i32_type();
+        let f32t = llctx.f32_type();
+        let (n, ts, tpl) = cells;
+        match t {
+            TTree::Leaf(li) => {
+                let leaf = &tp.leaves[*li];
+                builder
+                    .build_store(n, i32t.const_int(leaf.len() as u64, false))
+                    .unwrap();
+                for (e, ev) in leaf.iter().enumerate() {
+                    let ei = i32t.const_int(e as u64, false);
+                    let tv = sum(&ev.ts, &format!("tev_l{}_e{}", li, e));
+                    builder
+                        .build_store(ctl_elem(builder, ts, ei, "tev_tsp"), tv)
+                        .unwrap();
+                    builder
+                        .build_store(
+                            ctl_elem(builder, tpl, ei, "tev_tplp"),
+                            i32t.const_int(ev.tpl as u64, false),
+                        )
+                        .unwrap();
+                    for (j, (now, start)) in ev.timers.iter().enumerate() {
+                        let nm = format!("tev_l{}_e{}_f{}", li, e, j);
+                        let nowv = builder
+                            .build_unsigned_int_to_float(sum(now, &nm), f32t, &format!("{}_n", nm))
+                            .unwrap();
+                        let startv = match start {
+                            Some(s) => builder
+                                .build_unsigned_int_to_float(
+                                    sum(s, &format!("{}_s0", nm)),
+                                    f32t,
+                                    &format!("{}_s", nm),
+                                )
+                                .unwrap(),
+                            None => f32t.const_float(0.0),
+                        };
+                        let d = builder
+                            .build_float_sub(nowv, startv, &format!("{}_d", nm))
+                            .unwrap();
+                        let k = srk.expect("timer k");
+                        let q = builder.build_float_div(d, k, &format!("{}_q", nm)).unwrap();
+                        let nz = builder
+                            .build_float_compare(
+                                inkwell::FloatPredicate::UNE,
+                                k,
+                                f32t.const_float(0.0),
+                                &format!("{}_nz", nm),
+                            )
+                            .unwrap();
+                        let v = builder
+                            .build_select(nz, q, f32t.const_float(0.0), &format!("{}_v", nm))
+                            .unwrap();
+                        let fi = i32t.const_int((e * nf + j) as u64, false);
+                        builder
+                            .build_store(ctl_elem(builder, f.expect("tev_f"), fi, "tev_fp"), v)
+                            .unwrap();
+                    }
+                }
+                builder.build_unconditional_branch(join).unwrap();
+            }
+            TTree::Le { x, y, yes, no } => {
+                let a = sum(x, "tev_gx");
+                let b = sum(y, "tev_gy");
+                let c = builder
+                    .build_int_compare(IntPredicate::ULE, a, b, "tev_le")
+                    .unwrap();
+                let by = llctx.append_basic_block(func, "tev.le");
+                let bn = llctx.append_basic_block(func, "tev.gt");
+                builder.build_conditional_branch(c, by, bn).unwrap();
+                builder.position_at_end(by);
+                emit(yes, tp, builder, func, join, sum, cells, f, nf, srk);
+                builder.position_at_end(bn);
+                emit(no, tp, builder, func, join, sum, cells, f, nf, srk);
+            }
+        }
+    }
+    emit(&tp.tree, tp, builder, func, join, &sum, (n, ts, tpl), f, nf, srk);
+    builder.position_at_end(join);
+    TimedRt {
+        next,
+        n,
+        ts,
+        tpl,
+        f,
+        nf,
+        templates: tp.templates.clone(),
+        print_ctx,
+    }
+}
+
+/// A private NUL-terminated rodata string (cycle 45; same form as print_call_args').
+fn timed_cstr<'ctx>(module: &Module<'ctx>, text: &str) -> PointerValue<'ctx> {
+    let llctx = module.get_context();
+    let mut k = 0usize;
+    while module.get_global(&format!("pdlang_tev_str{}", k)).is_some() {
+        k += 1;
+    }
+    let v = llctx.const_string(text.as_bytes(), true);
+    let g = module.add_global(v.get_type(), None, &format!("pdlang_tev_str{}", k));
+    g.set_initializer(&v);
+    g.set_constant(true);
+    g.set_linkage(Linkage::Private);
+    g.set_unnamed_addr(true);
+    g.as_pointer_value()
+}
+
+/// Cycle 45: per sample, before the sample: deliver every timed event with
+/// `ts <= now` in table order (hvcc dispatches every message with `ts < n + 1`
+/// before sample n, HV_SIMD_NONE), calling `pdlang_host_print(ctx, label, ts,
+/// atoms, n)` with the event's OWN timestamp. An event past the last processed
+/// sample is never printed (the host's horizon, like hvcc's).
+fn emit_timed_delivery<'ctx>(
+    ctx: &'ctx Context,
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    func: FunctionValue<'ctx>,
+    t: &TimedRt<'ctx>,
+    now_v: IntValue<'ctx>,
+) {
+    use crate::control::{MAtom, TAtom};
+    let i32t = ctx.i32_type();
+    let f32t = ctx.f32_type();
+    let ptrt = ctx.ptr_type(AddressSpace::default());
+    let bcheck = ctx.append_basic_block(func, "tev.check");
+    let bts = ctx.append_basic_block(func, "tev.ts");
+    let bgo = ctx.append_basic_block(func, "tev.go");
+    let bdone = ctx.append_basic_block(func, "tev.done");
+    builder.build_unconditional_branch(bcheck).unwrap();
+    builder.position_at_end(bcheck);
+    let e = builder
+        .build_load(i32t, t.next, "tev.e")
+        .unwrap()
+        .into_int_value();
+    let nv = builder
+        .build_load(i32t, t.n, "tev.nv")
+        .unwrap()
+        .into_int_value();
+    let lt = builder
+        .build_int_compare(IntPredicate::ULT, e, nv, "tev.lt")
+        .unwrap();
+    builder.build_conditional_branch(lt, bts, bdone).unwrap();
+    builder.position_at_end(bts);
+    let tsv = builder
+        .build_load(i32t, ctl_elem(builder, t.ts, e, "tev.tsp"), "tev.tsv")
+        .unwrap()
+        .into_int_value();
+    let due = builder
+        .build_int_compare(IntPredicate::ULE, tsv, now_v, "tev.due")
+        .unwrap();
+    builder.build_conditional_branch(due, bgo, bdone).unwrap();
+    builder.position_at_end(bgo);
+    let e1 = builder
+        .build_int_add(e, i32t.const_int(1, false), "tev.e1")
+        .unwrap();
+    builder.build_store(t.next, e1).unwrap();
+    let tp = builder
+        .build_load(i32t, ctl_elem(builder, t.tpl, e, "tev.tplp"), "tev.tpl")
+        .unwrap()
+        .into_int_value();
+    let cases: Vec<_> = (0..t.templates.len())
+        .map(|k| {
+            (
+                i32t.const_int(k as u64, false),
+                ctx.append_basic_block(func, &format!("tev.t{}", k)),
+            )
+        })
+        .collect();
+    builder.build_switch(tp, bcheck, &cases).unwrap();
+    let st_ty = ctx.struct_type(&[i32t.into(), f32t.into(), ptrt.into()], false);
+    for (k, (_, bb)) in cases.iter().enumerate() {
+        builder.position_at_end(*bb);
+        let (label, atoms) = &t.templates[k];
+        let has_timer = atoms.iter().any(|a| matches!(a, TAtom::Timer(_)));
+        if !has_timer {
+            let consts: Vec<MAtom> = atoms
+                .iter()
+                .map(|a| match a {
+                    TAtom::C(m) => m.clone(),
+                    TAtom::Timer(_) => unreachable!(),
+                })
+                .collect();
+            let (f, lab, arr, n) = print_call_args(module, label, &consts);
+            builder
+                .build_call(
+                    f,
+                    &[
+                        t.print_ctx.into(),
+                        lab.into(),
+                        tsv.into(),
+                        arr.into(),
+                        i32t.const_int(n as u64, false).into(),
+                    ],
+                    "",
+                )
+                .unwrap();
+        } else {
+            // A runtime atom array (entry-block alloca), filled per call.
+            let (f, lab, _, _) = print_call_args(module, label, &[]);
+            let arr_ty = st_ty.array_type(atoms.len() as u32);
+            let arr = entry_alloca(builder, arr_ty, &format!("tev.atoms{}", k));
+            let mut fj = 0usize;
+            for (i, a) in atoms.iter().enumerate() {
+                let idx = [i32t.const_zero(), i32t.const_int(i as u64, false)];
+                // SAFETY: i < atoms.len(), inside the alloca.
+                let ep = unsafe { builder.build_in_bounds_gep(arr_ty, arr, &idx, "tev.ap") }.unwrap();
+                let (ty, fv, sp) = match a {
+                    TAtom::C(MAtom::Bang) => (0u64, f32t.const_float(0.0), ptrt.const_null()),
+                    TAtom::C(MAtom::F(v)) => (1, f32t.const_float(*v as f64), ptrt.const_null()),
+                    TAtom::C(MAtom::Stop) => (2, f32t.const_float(0.0), timed_cstr(module, "stop")),
+                    TAtom::C(MAtom::Sym(s)) => (2, f32t.const_float(0.0), timed_cstr(module, s)),
+                    TAtom::Timer(_) => {
+                        let fi = builder
+                            .build_int_add(
+                                builder
+                                    .build_int_mul(e, i32t.const_int(t.nf as u64, false), "tev.fe")
+                                    .unwrap(),
+                                i32t.const_int(fj as u64, false),
+                                "tev.fi",
+                            )
+                            .unwrap();
+                        fj += 1;
+                        let v = builder
+                            .build_load(
+                                f32t,
+                                ctl_elem(builder, t.f.expect("tev_f"), fi, "tev.fp"),
+                                "tev.fv",
+                            )
+                            .unwrap()
+                            .into_float_value();
+                        (1, v, ptrt.const_null())
+                    }
+                };
+                let p0 = builder.build_struct_gep(st_ty, ep, 0, "tev.a0").unwrap();
+                builder
+                    .build_store(p0, i32t.const_int(ty, false))
+                    .unwrap();
+                let p1 = builder.build_struct_gep(st_ty, ep, 1, "tev.a1").unwrap();
+                builder.build_store(p1, fv).unwrap();
+                let p2 = builder.build_struct_gep(st_ty, ep, 2, "tev.a2").unwrap();
+                builder.build_store(p2, sp).unwrap();
+            }
+            builder
+                .build_call(
+                    f,
+                    &[
+                        t.print_ctx.into(),
+                        lab.into(),
+                        tsv.into(),
+                        arr.into(),
+                        i32t.const_int(atoms.len() as u64, false).into(),
+                    ],
+                    "",
+                )
+                .unwrap();
+        }
+        builder.build_unconditional_branch(bcheck).unwrap();
+    }
+    builder.position_at_end(bdone);
 }
 
 /// `p + i` for an i32 cell table (render alloca or ctx slot).
@@ -6081,6 +6476,11 @@ fn build_ctl_rt<'ctx>(
                 .into_int_value();
         }
     }
+    // Cycle 45: the timed event table (appended after every earlier cell).
+    let timed = cp
+        .timed
+        .as_ref()
+        .map(|tp| build_timed_init(builder, st, sr, tp, print_ctx));
     let rt = CtlRt {
         now,
         ev,
@@ -6093,6 +6493,7 @@ fn build_ctl_rt<'ctx>(
         kosc,
         sigs,
         k,
+        timed,
     };
     // The loadbang instant (ts 0): delivered before sample 0.
     emit_rt_ops(builder, f32t, i32t, &root_ops, &rt, oscs);
@@ -6185,6 +6586,9 @@ fn emit_block_loop<'ctx>(
             .build_load(i32t, cl.now, "ctl_now.v")
             .unwrap()
             .into_int_value();
+        if let Some(t) = &cl.timed {
+            emit_timed_delivery(ctx, module, builder, func, t, now_v);
+        }
         if cl.ndisp > 0 {
             let bcheck = ctx.append_basic_block(func, "ev.check");
             let bts = ctx.append_basic_block(func, "ev.ts");
@@ -6699,6 +7103,16 @@ fn emit_ctx_process<'ctx>(
             .map(|(n, s, p)| (*n, *s, remap(*p)))
             .collect(),
         sigs: cl.sigs.iter().map(|(n, p)| (*n, remap(*p))).collect(),
+        timed: cl.timed.as_ref().map(|t| TimedRt {
+            next: remap(t.next),
+            n: remap(t.n),
+            ts: remap(t.ts),
+            tpl: remap(t.tpl),
+            f: t.f.map(remap),
+            nf: t.nf,
+            templates: t.templates.clone(),
+            print_ctx: pctx,
+        }),
         k: ctl_k_slots
             .iter()
             .enumerate()
