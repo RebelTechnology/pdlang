@@ -512,12 +512,16 @@ CTLVEC_RETIRED46="$HARNESS/evidence/ctlqueue-cycle46/retired"  # cycle 46: corpu
 CTLVEC_JUDGE46="$HARNESS/evidence/judge-probes-cycle46/probes"  # the cycle-46 judge's j15 / j16
 CTLVEC_PROBES47="$HARNESS/evidence/ctlmisc-cycle47/probes"     # cycle 47: stripnote / random / makenote / tgl probes
 CTLVEC_JUDGE47="$HARNESS/evidence/judge-probes-cycle47/probes"  # the cycle-47 judge's j17b / j18
+CTLVEC_PROBES48="$HARNESS/evidence/ctlstrict-cycle48/probes"   # cycle 48: metro-fed pipe / timer, escaped-space labels
+CTLVEC_RETIRED48="$HARNESS/evidence/ctlstrict-cycle48/retired" # cycle 48: corpus-errors rows retired (now lowered)
+CTLVEC_LABELS48="$HARNESS/evidence/ctlstrict-cycle48/labels"   # cycle 48: print labels vs hvcc (no golden)
+CTLVEC_JUDGE48="$HARNESS/evidence/judge-probes-cycle48/probes"  # the cycle-48 judge's j19
 HVCC_CONTROL="/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control"
 ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py args
   local bin="$1" t0 rc; shift
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
-  say "ctlvec-pdlang: harness/control_vectors.py --pdlang (80 hvcc control tests + 5 expect-error/-warning + 68 probes + 10 negatives + 10 long-render rows)"
+  say "ctlvec-pdlang: harness/control_vectors.py --pdlang (80 hvcc control tests + 5 expect-error/-warning + 76 probes + 11 negatives + 19 long-render rows)"
   python3 "$HARNESS/control_vectors.py" --pdlang "$bin" --jobs 4 \
     --scratch "$KIROCREW_SCRATCH/pdlang_ctlvec_pdlang" \
     --probe "$CTLVEC_PROBES/p1_g_floats.pd" --probe "$CTLVEC_PROBES/p2_symbols_dollar.pd" \
@@ -578,7 +582,18 @@ ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py ar
     --probe-hvcc "100:$HVCC_CONTROL/test-makenote.pd" \
     --probe "$CTLVEC_JUDGE47/j17b_declare_f_ordinals.pd" \
     --probe "$CTLVEC_JUDGE47/j18_makenote_vel0_dur_change_stripnote.pd" \
-    --probe-hvcc "1000:$CTLVEC_JUDGE47/j18_makenote_vel0_dur_change_stripnote.pd" "$@"
+    --probe-hvcc "1000:$CTLVEC_JUDGE47/j18_makenote_vel0_dur_change_stripnote.pd" \
+    --probe "$CTLVEC_PROBES48/p48a_metro_fed_pipe_shorter.pd" --probe "$CTLVEC_PROBES48/p48b_metro_fed_timer_pipe.pd" \
+    --probe "$CTLVEC_PROBES48/p48c_print_label_escaped_space.pd" --probe "$CTLVEC_PROBES48/p48d_metro_fed_pipe_ties.pd" \
+    --probe-fail "$CTLVEC_PROBES48/n48_metro_fed_pipe_wrong.pd" \
+    --probe "$CTLVEC_PROBES46/q3_metro_pipe_timer.pd" --probe "$CTLVEC_RETIRED48/q46_r02_metro_fed_pipe.pd" \
+    --probe-hvcc "1000:$CTLVEC_PROBES46/q3_metro_pipe_timer.pd" --probe-hvcc "1000:$CTLVEC_RETIRED48/q46_r02_metro_fed_pipe.pd" \
+    --probe-hvcc "1000:$CTLVEC_PROBES48/p48d_metro_fed_pipe_ties.pd" --probe-hvcc "1000:$CTLVEC_PROBES48/p48b_metro_fed_timer_pipe.pd" \
+    --probe-hvcc "1:$CTLVEC_LABELS48/l1_space.pd" --probe-hvcc "1:$CTLVEC_LABELS48/l2_two_spaces.pd" \
+    --probe-hvcc "1:$CTLVEC_LABELS48/l4_backslash.pd" --probe-hvcc "1:$CTLVEC_LABELS48/l8_lead_space.pd" \
+    --probe "$CTLVEC_JUDGE47/j17_declare_f_ordinals_escaped_space.pd" \
+    --probe "$CTLVEC_JUDGE48/j19_metro_two_pipes_escaped_label.pd" \
+    --probe-hvcc "1000:$CTLVEC_JUDGE48/j19_metro_two_pipes_escaped_label.pd" "$@"
   rc=$?
   echo "ctlvec-pdlang wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "ctlvec-pdlang: a pdlang print trace differs from the golden / hvcc NONE, or the negative row was not rejected (rc=$rc)"

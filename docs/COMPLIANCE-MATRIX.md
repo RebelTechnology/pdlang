@@ -5,7 +5,7 @@ Owner: the JUDGE (Plan D13). An at-a-glance map of how much of hvcc's Pd object 
 itself (C6). Evidence and commentary live in the PROGRESS rulings and `harness/evidence/`,
 not here.
 
-Last updated: cycle 47
+Last updated: cycle 48
 
 ## Legend
 
@@ -66,8 +66,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `msg` (message box) | message | static | via audio | via audio |
 | `trigger`/`t` | ordered fan-out | static | via audio | via audio |
 | `delay`/`del` | delay | subset | trace | trace |
-| `pipe` | delayed message | static | trace | trace |
-| `print` | debug print | static | trace | trace |
+| `pipe` | delayed message | subset | trace | trace |
+| `print` | debug print | subset | trace | trace |
 | `+` `-` `*` `/` `div` | arithmetic | static | trace | trace |
 | `send`/`s` `receive`/`r` | control bus | static | trace | trace |
 | `pow` `min` `max` `mod` `%` `atan2` | binary math | static | trace | trace |
@@ -76,7 +76,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `sqrt` `abs` `exp` `log` `sin` `cos` `tan` `atan` `wrap` | unary math | static | trace | trace |
 | `float`/`f` `int`/`i` | storage | static | trace | trace |
 | `bang`/`b` | bang | static | trace | trace |
-| `timer` | elapsed time | static | trace | trace |
+| `timer` | elapsed time | subset | trace | trace |
 | `metro` | periodic bang | subset | trace | trace |
 | `line` | control ramp | subset | trace | trace |
 | `pack` `unpack` | list pack / unpack | static | trace | trace |
@@ -103,6 +103,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `#X declare` / `#X f` records take no object ordinal | PASS |
 | Escaped space kept in one atom | PASS |
 | Empty object box ignored | PASS |
+| Unknown object class refused, connected or not | PASS |
 | Persistent-state ABI (`render-emit-ctx`) identical to `pdlang_render` | PASS |
 | ARM hard-float ABI (AAPCS-VFP, FPv4-SP-D16) | links |
 

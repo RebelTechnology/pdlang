@@ -4,22 +4,21 @@
 > change** as we learn. Revised by the judge each cycle. Version it in the
 > heading.
 
-**Plan version:** 49 (judge, post-cycle-47)
-**Current phase:** **Phase 3 — breadth.** Cycle 47 ACCEPTED (master `52f2608` = merge of `cycle47/integration` `2632f50`; master was the
-integration base, no reconcile; PART 0 no-op — no `user-session-*` branch). PARSER (B-OP3 S3 + S4): the binary's ONLY parse is now the canvas
-tree (`pdtree::parse_patch_file`) in `Compat::Hvcc` — hvcc's ordinal rule (`#X declare` / `#X f` take none) and escaped spaces as one atom (D1 /
-D2 fixed, B45 DONE) — with compare-bin 0 on the 3 corpora, Hvcc ≠ Pdparse on exactly the 8 predicted carriers and = hvcc's own pd2hv reading on
-8 / 8; a user-abstraction GUARD refuses any box whose class resolves to `CLASS.pd` until abstractions load (S6). CONTROL (B19 step 10):
-`stripnote` / seeded `random` / `makenote` / `tgl` / the empty box from hvcc's `libs/pd` text, and an expect-error / -warning row kind that gates
-hvcc's 5 expect vectors. **pdlang passes 80 of hvcc's 108 `tests/test_control.py` run vectors** (+ test_stripnote / random / makenote / tgl /
-null_object / subpatch) line-exact vs golden AND hvcc `HV_SIMD_NONE`, native + wasm, ARM link, and gates the 5 expect vectors (85 of 108 gated).
+**Plan version:** 50 (judge, post-cycle-48)
+**Current phase:** **Phase 3 — breadth.** Cycle 48 ACCEPTED (master `2104e5e` = merge of `cycle48/integration` `c10af5c`; master was the
+integration base, no reconcile; PART 0 no-op — no `user-session-*` branch). Only `w2-ctlstrict` was merged: `w1-abstractions` (B-OP3 S6 first
+part) is BLOCKED at 3 of 6 targets and stays on its UNMERGED branch `cycle48/w1-abstractions` (`1593e59`) for cycle 49. CONTROL (B19 step 11):
+B50 — every box pdlang does not lower is REFUSED, connected or not, naming hvcc's own verdict (0 rc changes predicted, 0 measured); B48 — a
+period-vs-delay timing bound lowers a metro-fed `pipe` / `timer` (`q46_q3` / `q46_r02` retired, long renders line-exact vs hvcc); B51 —
+escaped-space `print` labels print as hvcc prints them. **pdlang passes 80 of hvcc's 108 `tests/test_control.py` run vectors** line-exact vs
+golden AND hvcc `HV_SIMD_NONE`, native + wasm, ARM link, and gates the 5 expect vectors (85 of 108 gated).
 **44 signal objects + 67 control objects; 12 verbatim `tests/pd/signal` patches + 80 verbatim control vectors, all gated.**
-Gate: corpus 243 rows (gated leg 168.2 s at N=1), `sweep-err` 136, `sweep-neg` 17, `ctlvec-pdlang` 80 run vectors + 5 expect rows + 68 probes +
-10 negatives + 10 long-render rows (175 rows, 152 s), `cli_hygiene`, `pdtree_corpus` (quick; now also asserts Hvcc ≠ Pdparse = the 8 carriers),
-`model` tier (delay + control + timed legs, 15 timed rows); non-gating `inexact=1` (`o3_neg_hi`, B40) / `nonfinite=11` (B30). The tree front end
-feeds ONE graph-walking lowering pass (`slice0::build_graph_module`) with TWO state ABIs: `pdlang_render` (the oracle path) and the host-owned
-`pdlang_ctx_size` / `pdlang_init` / `pdlang_process` (`docs/STATE-ABI.md`), plus the optional `pdlang_host_print` import; the control simulator /
-queue planner lives in `Project/src/control.rs`. `pdparse::parse_patch` stays only for unit tests and `slice0::build_module_from_text`.
+Gate: corpus 243 rows (gated leg 167.0 s at N=1), `sweep-err` 144, `sweep-neg` 17, `ctlvec-pdlang` 80 run vectors + 5 expect rows + 76 probes +
+11 negatives + 19 long-render rows (193 rows, 167 s), `cli_hygiene`, `pdtree_corpus` (quick; asserts Hvcc ≠ Pdparse = the 8 carriers), `model`
+tier (delay + control + timed legs, 15 timed rows); non-gating `inexact=1` (`o3_neg_hi`, B40) / `nonfinite=11` (B30). The tree front end
+(`pdtree::parse_patch_file`, `Compat::Hvcc`) feeds ONE graph-walking lowering pass (`slice0::build_graph_module`) with TWO state ABIs:
+`pdlang_render` (the oracle path) and the host-owned `pdlang_ctx_size` / `pdlang_init` / `pdlang_process` (`docs/STATE-ABI.md`), plus the optional
+`pdlang_host_print` import; the control simulator / queue planner lives in `Project/src/control.rs` (B50 check `check_lowered_classes` runs last).
 **Toolchain:** pinned container `ci/Dockerfile`, image `pdlang-ci:c30` = `sha256:de3392f0…cfb1` (LLVM 23.1.4 + `inkwell =0.11.0` `llvm23-1`, Rust
 1.99.1, wasi-sdk 34.0, wasmtime 50.0.0, ARM GNU 15.2.1-1.1, gcc 13.3.0, Python 3.12.3 hvcc venv, emcc 6.0.13). `ci/run.sh` re-execs itself through
 `ci/container.sh`.
@@ -27,25 +26,26 @@ queue planner lives in `Project/src/control.rs`. `pdparse::parse_patch` stays on
 hard-float link only (D16). Control vectors: hvcc's golden trace + hvcc `HV_SIMD_NONE` stdout, line-exact (long-render rows: hvcc native + emcc
 only); expect rows: hvcc's own notification + a pdlang refusal naming the cause. **hvcc references are built ONCE per run (N=1, operator
 2026-10-29)**; the judge runs one stability sweep (`ci/run.sh sweep --n 4 --emcc-n 2`) whenever a cycle changes the hvcc pin, the container or
-the harness code that builds hvcc — last run cycle 42 (`nat_intra` / `em_intra` inf on 239/239); cycles 43–47 changed none of these.
-**Judge cycle 47 re-proof (`harness/evidence/judge-probes-cycle47/RESULTS.md`):** `full` EXIT 0 on `1a1b36e` (300 tests, CLI hygiene PASS, refs
-IDENTICAL, 243/243 in 168.2 s, sweep-err 136/136, ctlvec-pdlang 164 rows bad=0); `--compare-bin` vs `727bbef` 2388/0, 768/0, 336/0; rc scan over
-hvcc `tests/pd/**` = 7 files, all explained; `pdtree_corpus` 777 files different 0, Hvcc vs Pdparse = the 8 carriers; hvcc cross-check 8/8;
-FRESH j17b (declare / `#X f` records between objects) and j18 (makenote velocity 0, duration change, out-of-order note-offs into stripnote) —
-goldens hand-written first — MATCH all 7 columns + ARM, first run (j17b refused by the base binary); j17 (same + `print a\ b`) REFUSED (B51);
-the silent drop of an UNCONNECTED unknown box reproduced (B50). Folded tree: ctlvec-pdlang 175 rows bad=0, `model` PASS.
-**Bench:** test-osc 1.1533 ns/sample (ratio 0.2293) — no emit change on the bench path.
-**Next: cycle 48 (K=2, D96):** `w1-abstractions` (B-OP3 S6 first part: user abstractions in hvcc's search order, `$0` / `$N` creation-arg
-substitution, abstraction inlet / outlet flattening in the front end — test_loadbang, test_declare, test_local_search, test_dollar_arg,
-test_top_level_dollar_args, test_variable_args) ‖ `w2-ctlstrict` (refuse unknown classes as hvcc does (B50), the metro-fed `pipe` / `timer`
-timing proof (B48), `print` labels with escaped spaces (B51)).
-Phase 2 stays CHARACTERIZED; IR opt / fast-math = Phase 4; DevX suite (clang-style CLI/diagnostics, D57) = Phase 4; `expr` family Phase 5 (D26).
+the harness code that builds hvcc — last run cycle 42 (`nat_intra` / `em_intra` inf on 239/239); cycles 43–48 changed none of these.
+**Judge cycle 48 re-proof (`harness/evidence/judge-probes-cycle48/RESULTS.md`):** `full` EXIT 0 on `c10af5c` (303 lib + 5 main tests, CLI hygiene
+PASS, refs IDENTICAL, 243/243 in 167.0 s, sweep-err 144/144, ctlvec-pdlang 175 rows bad=0); `--compare-bin` vs `d6b1a62` 2388/0, 804/0 + 12 emit
+changes (the 2 retired rows × 6, 15 → 0), 336/0; rc scan over hvcc `tests/pd/**` 0 changes; FRESH j19 (one metro into `pipe 1` and `pipe 5` > the
+period, escaped-space label; golden hand-written first) MATCH all 7 columns + ARM first run, 21 333 lines at ×1000 = hvcc native + emcc; j20a
+(unconnected unknown box) refused, the base accepted it; w1's unmerged branch merges cleanly onto B50 and its 4 vectors + 4 probes still MATCH
+there. Folded tree: ctlvec-pdlang 193 rows bad=0, `model` PASS.
+**Bench:** test-osc 1.1504 ns/sample (ratio 0.2287) — no emit change on the bench path.
+**Next: cycle 49 (K=1, D98):** `w1-abstractions2` — merge `cycle48/w1-abstractions` into its branch, then the `control.rs` asks it was blocked on
+(more than one `loadbang` ordered by nesting depth, the `symbol <arg>` value object, `$`-resolved print labels) — targets test_declare,
+test_local_search, test_dollar_arg, test_route, test_loadbang, test_top_level_dollar_args (test_variable_args needs tables, B52 class).
+Phase 2 stays CHARACTERIZED; IR opt / fast-math = Phase 4; DevX suite (clang-style CLI/diagnostics, D57, B57) = Phase 4; `expr` family Phase 5 (D26).
 Open risks **R15** (target-libm transcendentals — host glibc folding: 0 `%g`-visible differences on 80 vectors + all probes; `fmaxf(-0,+0)` refused
-(B41); ARM newlib agreement unmeasured; B40 Nyquist `(int)` overflow), **R19** (scratch isolation — per-worker scratch rule held in cycles 45–47;
-B44 durable fix still open), **R26** (control layer — LOWERED cycles 35–47 up to the misc objects; abstractions / `$N` (cycle 48) / tables / host
-input / unknown-class strictness (B50) open (B19, B39, B48, B50–B54, B-OP3 S5–S6)).
+(B41); ARM newlib agreement unmeasured; B40 Nyquist `(int)` overflow), **R19** (scratch isolation — per-worker scratch rule held in cycles 45–48;
+B44 durable fix still open), **R26** (control layer — LOWERED cycles 35–48 up to unknown-class strictness and metro-fed delays; abstractions /
+`$N` (S6, cycle 49) / tables / host input open (B19, B39, B49, B52–B56, B-OP3 S5–S6)).
 APPROVALS queue EMPTY. No open operator request.
-**Last updated:** 2026-10-29 (cycle 47 judge ruling, Plan v49)
+**Last updated:** 2026-10-29 (cycle 48 judge ruling, Plan v50)
+
+*(Cycle-47 header summary (Plan v49) is in PROGRESS.md "Cycle 47 - JUDGE ruling" / PROGRESS-ARCHIVE.md; superseded here.)*
 
 *(Cycle-46 header summary (Plan v48) is in PROGRESS.md "Cycle 46 - JUDGE ruling" / PROGRESS-ARCHIVE.md; superseded here.)*
 
@@ -1098,21 +1098,16 @@ Ship the runtime as **bitcode**, LTO it with the patch. Gate everything on an
 
 ## Current focus (what the next cycle's tasks serve)
 
-**Abstractions + `$N` in the front end (G1/G3, B-OP3 S6 first part) + control strictness (G1/G5, B50 / B48 / B51) — cycle 48 (D96), K=2 parallel: w1-abstractions ‖ w2-ctlstrict.**
-- **w1-abstractions (G1/G3, B-OP3 S6).** The tree front end LOADS user abstractions (hvcc's search order, DESIGN-parser §2.3: the patch's own
-  directory, then root `#X declare -path` dirs, last declared first; a user `CLASS.pd` shadows a built-in), substitutes `$N` creation args and
-  `$0` (hvcc's per-instance numbering, §2.4) in object and message boxes, and flattens each instance's `inlet` / `outlet` into the parent graph
-  exactly as the cycle-41 control `pd` flattening does, so `control.rs` / `slice0.rs` never see an abstraction. The cycle-47 guard narrows to
-  what still cannot load. Targets: test_loadbang, test_declare, test_local_search, test_dollar_arg, test_top_level_dollar_args,
-  test_variable_args. compare-bin 0 on the 3 corpora (predicted); fresh probes incl. a shadowing one.
-- **w2-ctlstrict (G1/G5).** (a) B50: a box whose class pdlang does not lower is REFUSED wherever it sits (hvcc `ERROR_UNKNOWN_OBJECT`), with the
-  classes hvcc itself ignores (comments, GUI-free records) listed from hvcc's code; predicted set first. (b) B48: a timing argument (period vs
-  delay) lets a `pipe` / `timer` fed by a `metro` lower when <= 8 pending is provable; `q46_q3` / `q46_r02` retired as MATCHING probes. (c) B51:
-  `print` labels with an escaped space printed as hvcc prints them (or the refusal kept with hvcc's behaviour quoted).
+**Abstractions complete (G1/G3, B-OP3 S6) — cycle 49 (D98), K=1 serial: w1-abstractions2.**
+- **w1-abstractions2 (G1/G3).** Bring the unmerged S6 first part (`cycle48/w1-abstractions` `1593e59`: hvcc lookup order, `$0` / `$N`, instance
+  flattening) onto master through the worker's own branch (merge, not cherry-pick; reconcile with B50), then the `control.rs` pieces it was
+  blocked on: several `loadbang`s ordered by nesting depth as hvcc orders them, the `symbol <arg>` value object, `$`-resolved `print` labels
+  (lift w1's DOLLAR_HELD hold; retire `herr33_h4_dollar` / `herr39_e04` only if hvcc's output then matches). One owner for the front end AND
+  `control.rs`, so K=1. Targets: test_declare, test_local_search, test_dollar_arg, test_route, test_loadbang, test_top_level_dollar_args.
 
-**Do NOT this cycle:** S5 (D3, per-canvas ordinals, signal sub-patches) beyond what an S6 target strictly needs, tables / arrays (B52),
-`floatatom` / `symbolatom` / other GUI atoms, host message input, `snapshot~` / `threshold~`, the clang-style CLI (D57), IR opt / fast-math (B22),
-> 2 output channels (B28), B-OP1.
+**Do NOT this cycle:** control or signal tables / arrays (test_variable_args, B52), S5 (D3, per-canvas ordinals, signal sub-patches)
+beyond what a target strictly needs, signal abstractions (refused as today), `floatatom` / `symbolatom` / other GUI atoms, host message input,
+`snapshot~` / `threshold~`, the clang-style CLI (D57, B57), IR opt / fast-math (B22), > 2 output channels (B28), B-OP1, B55.
 
 *(Cycle-47 focus — DONE + ACCEPTED: the tree front end live in `Compat::Hvcc` (S3 + S4, D1 / D2 fixed, user-abstraction guard); stripnote /
 random / makenote / tgl / the empty box + the expect-error row kind (80 run vectors + 5 expect rows).)*
@@ -1968,7 +1963,7 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   runtime-sized table nor timers fit today. Mitigation: cycle 31 `w2-delay-model` models it first (no code), the judge then picks the
   smallest machinery (static schedule if the timers are periodic and data-independent) and the ABI change (additive only).
 
-- **R26** *(OPEN — cycle 47 (D95): misc control objects LOWERED (80 vectors + 5 expect rows); an UNCONNECTED unknown box is silently dropped (B50, scheduled cycle 48 with the metro-fed `pipe` proof B48 and escaped-space print labels B51, D96). Cycle 46 (D93): the RUN-TIME ctx queue LOWERED (`metro` / control `line` / self-rearming `del`, 74 vectors, long renders vs hvcc); cycle 47 (D94): misc control objects (`sel` / `poly` / `stripnote` / `makenote` / `random` / `tgl`) + expect-error vectors; metro-fed `pipe` refused (B48). Cycle 45 (D91): the STATIC timed class LOWERED (`del` / `pipe` / `timer` → `print`, init-time event table delivered by `pdlang_process`; 72 vectors); cycle 46 (D92): the run-time ctx queue for `metro` / control `line`. Cycle 44 (D89): `list` family + `pack` symbol slots + `until` LOWERED (69 vectors); timed output MODELLED line-exact (6/6 + probes, gated in `model`); cycle 45 (D90): the static timed class lowered (`del` / `pipe` / `timer` → `print`), the run-time queue (`metro`, control `line`) cycle 46. Cycle 43 (D87): value / routing / conversion objects LOWERED (60 vectors); cycle 44 (D88): `list` family + a model of timed output (del dispatch, `metro`, `pipe`, `timer`). Cycle 40 (D79): control fan-out order + control binops `+ - * /` (`w1-ctlbinop`). Cycle 39 (D78): `print` LOWERED as a host import; 4 verbatim `tests/pd/control` vectors line-exact native + wasm, gated (`ctlvec-pdlang`); judge j1/j2 MATCH. Cycle 39 (D77): FIRST runtime-control output — `w1-print` lowers `print` as a host import from the static schedule and gates the 4 simplest `tests/pd/control` vectors (native + wasm, line-exact vs golden + hvcc NONE). Cycle 38 (D76): oracle built — hvcc MATCH 98 of 108 calls; class S (loadbang-only, all prints at t 0) = 50 (75 with GUI as message objects); DESIGN-control-runtime: S needs no queue. Cycle 38 (D75): runtime control is next — `w2-ctlvec` builds the `tests/pd/control` vector oracle and designs `print` + runtime messages (model only). Cycle 36 (D72): `sig~` / `osc~` message targets added to the static schedule; the verbatim control tests are GATED rows (mono layout). Static subset LOWERED cycle 35 (D70): loadbang/msg/t/del → `line~` + `phasor~` inlets, verbatim test-line / test-phasor-signal / test-phasor-control bit-exact (judge, 2 new geometries) + judge q1–q4 × 4 geometries; remains open for runtime messages, `metro`, value objects, host input (B19) and for gating the verbatim rows (cycle 36). Previously: DE-RISKED cycle 33 — `harness/control_model.py` reproduces verbatim test-line / test-phasor-signal / test-phasor-control (worker 4 geometries; judge 3 geometries incl. 96000/64 + 2 fresh probes, 0 differing vs native AND emcc); loadbang-only {msg, t, del, line~, phasor~} graphs are a static sr-dependent event list (DESIGN-control §3). Lowering cycle 35 (D67).)* *(cycle 32 — G1 breadth)* **The remaining hvcc verbatim signal tests need a control/message layer.** Of the 16 `tests/pd/signal`
+- **R26** *(OPEN — cycle 48 (D97): unknown-class strictness LOWERED (B50: every box pdlang does not lower is refused, connected or not); metro-fed `pipe` / `timer` lowered by a timing bound (B48; rest B55); escaped-space print labels = hvcc (B51; `$` labels rest, B56); S6 abstractions built on an unmerged branch, completion cycle 49 (D98). Cycle 47 (D95): misc control objects LOWERED (80 vectors + 5 expect rows); an UNCONNECTED unknown box is silently dropped (B50, scheduled cycle 48 with the metro-fed `pipe` proof B48 and escaped-space print labels B51, D96). Cycle 46 (D93): the RUN-TIME ctx queue LOWERED (`metro` / control `line` / self-rearming `del`, 74 vectors, long renders vs hvcc); cycle 47 (D94): misc control objects (`sel` / `poly` / `stripnote` / `makenote` / `random` / `tgl`) + expect-error vectors; metro-fed `pipe` refused (B48). Cycle 45 (D91): the STATIC timed class LOWERED (`del` / `pipe` / `timer` → `print`, init-time event table delivered by `pdlang_process`; 72 vectors); cycle 46 (D92): the run-time ctx queue for `metro` / control `line`. Cycle 44 (D89): `list` family + `pack` symbol slots + `until` LOWERED (69 vectors); timed output MODELLED line-exact (6/6 + probes, gated in `model`); cycle 45 (D90): the static timed class lowered (`del` / `pipe` / `timer` → `print`), the run-time queue (`metro`, control `line`) cycle 46. Cycle 43 (D87): value / routing / conversion objects LOWERED (60 vectors); cycle 44 (D88): `list` family + a model of timed output (del dispatch, `metro`, `pipe`, `timer`). Cycle 40 (D79): control fan-out order + control binops `+ - * /` (`w1-ctlbinop`). Cycle 39 (D78): `print` LOWERED as a host import; 4 verbatim `tests/pd/control` vectors line-exact native + wasm, gated (`ctlvec-pdlang`); judge j1/j2 MATCH. Cycle 39 (D77): FIRST runtime-control output — `w1-print` lowers `print` as a host import from the static schedule and gates the 4 simplest `tests/pd/control` vectors (native + wasm, line-exact vs golden + hvcc NONE). Cycle 38 (D76): oracle built — hvcc MATCH 98 of 108 calls; class S (loadbang-only, all prints at t 0) = 50 (75 with GUI as message objects); DESIGN-control-runtime: S needs no queue. Cycle 38 (D75): runtime control is next — `w2-ctlvec` builds the `tests/pd/control` vector oracle and designs `print` + runtime messages (model only). Cycle 36 (D72): `sig~` / `osc~` message targets added to the static schedule; the verbatim control tests are GATED rows (mono layout). Static subset LOWERED cycle 35 (D70): loadbang/msg/t/del → `line~` + `phasor~` inlets, verbatim test-line / test-phasor-signal / test-phasor-control bit-exact (judge, 2 new geometries) + judge q1–q4 × 4 geometries; remains open for runtime messages, `metro`, value objects, host input (B19) and for gating the verbatim rows (cycle 36). Previously: DE-RISKED cycle 33 — `harness/control_model.py` reproduces verbatim test-line / test-phasor-signal / test-phasor-control (worker 4 geometries; judge 3 geometries incl. 96000/64 + 2 fresh probes, 0 differing vs native AND emcc); loadbang-only {msg, t, del, line~, phasor~} graphs are a static sr-dependent event list (DESIGN-control §3). Lowering cycle 35 (D67).)* *(cycle 32 — G1 breadth)* **The remaining hvcc verbatim signal tests need a control/message layer.** Of the 16 `tests/pd/signal`
   files, 8 pass; the others use `loadbang`/`msg`/`t`/`del` driving `line~` (test-line, test-phasor-signal, test-phasor-control), `env~`→`print`
   (control OUT), `table`/`tabwrite~` (tables), or `vd~` on a bare `table` (test-vd). pdlang has no message path at all. Mitigation: cycle 33
   `w3-ctlmodel` models hvcc's control layer sample-exactly on two verbatim patches before any `Project/` work (the cycle-31 delay-model recipe), and
@@ -3076,3 +3071,20 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   hazard the cycle-47 guard only half closes), B48 (metro-fed `pipe` / `timer`), B51 (escaped-space print labels, unblocked by S4). Disjoint
   files; w2's probes avoid abstractions / `$0` / `$N`; the judge folds vector names and probe lists (nobody else owns `ci/run.sh`). Each worker
   under its own `KIROCREW_SCRATCH/<id>` (B44).
+- D97 (cycle 48, judge): **cycle 48 ACCEPTED on the merged worker only; master was the integration base (no reconcile); PART 0 no-op.** The
+  collector merged `w2-ctlstrict` (done) and left `w1-abstractions` (blocked, 3 of 6 targets) unmerged, as its prompt requires. `full` EXIT 0 on
+  `c10af5c` (303 + 5 tests, refs IDENTICAL, 243/243 in 167.0 s, sweep-err 144/144, ctlvec 175 bad=0). w2 (B19 step 11): B50 (refuse every box
+  pdlang does not lower, connected or not; 0 rc changes predicted / measured; B50 DONE), B48 (period-vs-delay timing bound; `q46_q3` /
+  `q46_r02` retired, MATCH + long renders; DONE, rest B55), B51 (escaped-space labels = hvcc; DONE, rest B56). Judge: compare-bin vs `d6b1a62`
+  2388/0, 804/0 + exactly the 12 retired-row emits, 336/0; rc scan over hvcc `tests/pd/**` 0 changes; FRESH j19 MATCH 7/7 first run + 21 333 lines
+  at ×1000; j20a refused (base accepted); `model` PASS. Folds: w2's 16 probe lines + j19 / j19@1000 → ctlvec-pdlang 193 rows bad=0. w1's branch
+  is KEPT (not deleted, not merged by the judge — merging a blocked worker past the collector would bypass C3 / D22): the judge measured, on a
+  temporary detached merge, that it merges cleanly onto B50 and test_declare / test_local_search / test_dollar_arg / test_route + its 4 probes
+  still MATCH; the 3 others refuse exactly as w1 reported. Stability sweep not required (no hvcc pin / container / hvcc-build change).
+  COMPLIANCE: `pipe` / `timer` / `print` → subset; NEW behaviour "unknown object class refused, connected or not" PASS. Lowering diagnostics
+  name a node index, not `file:line:col` → B57 (Phase 4).
+- D98 (cycle 48, judge): **cycle 49 = K=1: `w1-abstractions2`.** The S6 remainder crosses the front end (w1's files) AND `control.rs` (w2's), and
+  the branch to land is already built, so one owner does both: merge `cycle48/w1-abstractions` into its own `cycle49/w1-abstractions2` branch
+  (reading another branch is allowed; writing it is not), re-gate it on top of B50, then nested-loadbang ordering, `symbol <arg>`, `$` labels.
+  No disjoint second task exists: every remaining signal object needs tables, input or signal↔control, and control tables need `control.rs`.
+  The cycle-48 branch is deleted by the judge (`-d`) once master contains it.
