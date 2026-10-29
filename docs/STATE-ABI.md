@@ -203,6 +203,49 @@ Only in a control patch the TIMED path lowers (a `del` / `pipe` / `timer` dispat
 `ts` is never reached is never printed (unit test `process_time_delivery_and_horizon`). The render ABI holds the same
 cells as `entry` allocas and passes a NULL ctx. Example: test-pipe.pd = now, ev + 2 + 3 + 3 = 10 slots = **48** bytes.
 
+**Cycle 46 (additive): the run-time control queue** (`control::QueuePlan`, docs/DESIGN-control-runtime.md section 14).
+Only in a control patch the RUN-TIME QUEUE path lowers (a self-rearming delay: `metro`, control `line`, a `del` /
+`pipe` re-arming its own left inlet), ONE block of 4-byte words follows the cells of 4a-4l (such a patch has no 4m-4q
+table; every earlier patch keeps its layout and bytes, `--compare-bin` 0 differing):
+
+| order | words | type | per |
+|---|---|---|---|
+| 4r | `q_state` | i32 / f32 x W | the queue, laid out below (word offsets inside the block) |
+
+| words | type | content |
+|---|---|---|
+| 0 | u32 | `q_min`: a lower bound of the earliest queued ts (`0xFFFFFFFF` = empty); `pdlang_process` calls the dispatcher only when `q_min <= now` |
+| 1 | u32 | `q_seq`: the next insertion number (FIFO on equal ts) |
+| N | u32 | `ts` per queue node (the message's timestamp, samples) |
+| N | u32 | `seq` per node |
+| N | i32 | `tgt` per node: the dispatch target (0 = the loadbang; `-1` = free) |
+| N x P | f32 | the payload floats per node (P = the most floats of any scheduled message) |
+| D | u32 | per `__delay`: its delay in samples (`cDelay_init`'s `hv_millisecondsToSamples` at the run-time sr) |
+| 8 x D | i32 | per `__delay`: its 8 slots (`HvControlDelay.h:20`), the node index or `-1` |
+| K | u32 | the samples of each distinct CONSTANT ms a dispatch sets as a delay (computed once by init) |
+| C | f32 | the state cells: `__var` values, stateful binop `k`s, `__if` `k`s (init = their creation values) |
+| 1 | f32 | `(float) sr` (`system samplerate`) |
+| 2 | u32 | the bits of the f64 `sr` (lo, hi): a run-time ms -> samples conversion in f64 |
+| 1 | i32 | scratch (a branchless cancel's sink) |
+
+`N = 8 x D + 1 + F` (D = `__delay` objects, F = delays some dispatch flushes): every queued message sits in one of
+its delay's 8 slots, plus the one node being dispatched (the loadbang node, or a delay's message whose slot it
+clears first, `cDelay_clearExecutingMessage`) and one per flush in progress. The compiler PROVES at most 8 pending
+messages per delay (a sound bound over every dispatch body, `QDelay::bound`) or refuses the patch, so the queue can
+never overflow at run time. `pdlang_init` stores every word (node 0 = hvcc's ctor bang @ ts 0 to `__hv_init`; the
+rest free; slots `-1`; delays and constant-ms samples from the run-time sr, f64 math in init) and prints NOTHING.
+`pdlang_process`, per sample before the sample, runs `pdlang_q_run(block, ctx, now)` when `q_min <= now`: it
+repeatedly takes the smallest `(ts, seq)` node; if its ts is later than `now` it stores it as `q_min` and returns;
+else it clears that node's delay slot, calls the target's body (`pdlang_q_t<k>(block, ctx, ts, payload)`, the
+message's OWN ts) and frees the node (`mq_pop` after `sendMessage`). A body evaluates hvcc's graph from the
+delay's outlet in f32 (state cells read and written in place), calls `pdlang_host_print(ctx, label, ts, atoms, n)`,
+and schedules / cancels / flushes / re-times delays in the block. Delivery is per sample in the block, so any host
+partition gives the same calls (unit test `queue_delivery_tests`). The render ABI holds the block as an entry
+`[W x i32]` alloca and passes a NULL ctx. A run-time ms (a computed float into a `del` / `pipe` right inlet) is
+converted in f64 inside the dispatch (ARM: soft-double calls there). Examples (measured from the emitted IR):
+test-metro.pd: D = 2, N = 17, W = **81** words, `pdlang_ctx_size()` = **336**; test-line.pd: W = **157**,
+**640** bytes.
+
 `dac~` channel arguments (B24, cycle 36) change no state: they only select which dac~
 inlet feeds pdlang's L / R output channel. The output layout stays `[bs L][bs R]`; a
 `dac~ 1` patch (one channel in hvcc) writes `+0.0` on R.
@@ -307,6 +350,9 @@ void pdlang_host_print(void *ctx, const char *label, uint32_t ts_samples,
 - **Cycle 45:** a `print` reached from a `del` / `pipe` / `timer` dispatch is lowered by the timed
   path (cells 4m-4q above): called from `pdlang_process` with the message's own `ts_samples`, not from
   `pdlang_init`. `herr39_e01` / `herr39_e05` are retired (their traces MATCH hvcc).
+- **Cycle 46:** a `print` reached from a run-time-queue dispatch (`metro`, control `line`, a self-rearming
+  `del` / `pipe`; cell group 4r) is called from `pdlang_process` with the message's own `ts_samples`; its float
+  atoms are run-time f32 values (an entry-block `pdlang_atom` array filled per call).
 - **Scope (refused, hard errors):** a `print` reached from a scheduled `del` bang in a patch the
   timed path does not lower (cycle 39 text, e.g. a dispatch that also drives a signal object), a label with `$`, backslash or quote
   (`herr39_e04`), a symbol atom in a message box that can reach anything but a `print`
