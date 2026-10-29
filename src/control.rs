@@ -10820,8 +10820,8 @@ pub fn extern_decl(n: &Node) -> Result<Option<(ExternKind, ExternAttrs)>, String
     if tag.is_none() && !has_raw {
         return Ok(None);
     }
-    let name = match n.args.first() {
-        Some(Arg::Sym(s)) if plain_symbol(s) => s.clone(),
+    match n.args.first() {
+        Some(Arg::Sym(s)) if plain_symbol(s) => {}
         Some(Arg::Sym(_)) => {
             return Err(ext_err(n, "a `$`, backslash or quote in the name"));
         }
@@ -10916,16 +10916,6 @@ pub fn extern_decl(n: &Node) -> Result<Option<(ExternKind, ExternAttrs)>, String
         at.default = raw.default;
         at.raw = raw.raw;
         kind = Some(ExternKind::Param);
-    }
-    if !extern_name_ok(&name) {
-        return Err(cerr(
-            n,
-            &format!(
-                "parameter and event names may only contain alphanumeric characters or underscore: \
-                 `{}`: {}",
-                name, HVCC_REJECTS
-            ),
-        ));
     }
     Ok(kind.map(|k| (k, at)))
 }
@@ -11083,7 +11073,16 @@ pub fn host_params(
 ) -> Result<Option<(Vec<HostParam>, Vec<(String, ExternKind)>, HashMap<usize, u32>)>, String> {
     let mut recv: Vec<(String, Option<(ExternKind, ExternAttrs)>, &Node)> = Vec::new();
     let mut send: Vec<(String, (ExternKind, ExternAttrs), &Node)> = Vec::new();
+    // Names + kinds of EVERY extern receive (connected or not): each is a host receiver, so the queue
+    // accepts it (an unconnected one dispatches to nothing, as hvcc drops a message to it, [G4]).
+    let mut all_recv: BTreeMap<String, ExternKind> = BTreeMap::new();
+    let mut send_hash: HashMap<usize, u32> = HashMap::new();
     let mut any = false;
+    // hvcc REMOVES a receive whose outlet has no connection and a send whose inlet has none
+    // (HLangReceive / HLangSend.reduce, connection format `_`, a warning; quote [V6] [V7]) before
+    // grouping, the name rule ([V1] [V2]) and the metadata, so only connected externs count there.
+    let has_out = |n: &Node| patch.edges.iter().any(|e| e.src_node == n.index);
+    let has_in = |n: &Node| patch.edges.iter().any(|e| e.dst_node == n.index);
     for n in &patch.nodes {
         if !(is_recv_obj(n) || is_send_obj(n)) {
             continue;
@@ -11095,13 +11094,33 @@ pub fn host_params(
         let Some(Arg::Sym(nm)) = n.args.first() else {
             continue;
         };
-        if d.is_some() {
+        if let Some((k, _)) = &d {
             any = true;
+            if is_recv_obj(n) {
+                all_recv.entry(nm.clone()).or_insert(*k);
+            } else {
+                send_hash.insert(n.index, hv_hash_str(nm));
+            }
+            let live = if is_recv_obj(n) { has_out(n) } else { has_in(n) };
+            if live && !extern_name_ok(nm) {
+                return Err(cerr(
+                    n,
+                    &format!(
+                        "parameter and event names may only contain alphanumeric characters or \
+                         underscore: `{}`: {}",
+                        nm, HVCC_REJECTS
+                    ),
+                ));
+            }
         }
         if is_recv_obj(n) {
-            recv.push((nm.clone(), d, n));
+            if has_out(n) {
+                recv.push((nm.clone(), d, n));
+            }
         } else if let Some(d) = d {
-            send.push((nm.clone(), d, n));
+            if has_in(n) {
+                send.push((nm.clone(), d, n));
+            }
         }
     }
     if !any {
@@ -11153,9 +11172,7 @@ pub fn host_params(
     // hvcc sorts by the code KEY (`_` before a leading digit), not the name ([G1] [C2]).
     ins.sort_by(|a, b| a.0.cmp(&b.0));
     let mut outs: BTreeMap<(u8, String), (String, ExternAttrs)> = BTreeMap::new();
-    let mut send_hash: HashMap<usize, u32> = HashMap::new();
     for (nm, (k, a), n) in &send {
-        send_hash.insert(n.index, hv_hash_str(nm));
         let key = (*k as u8, extern_key(nm));
         if let Some((_, a0)) = outs.get(&key) {
             if a0 != a {
@@ -11249,7 +11266,14 @@ pub fn host_params(
             vtype: a.typ.clone().unwrap_or_default(),
         });
     }
-    let names = ins.into_iter().map(|(_, nm, k, _)| (nm, k)).collect();
+    // The host receivers: every extern receive name; a name a CONNECTED group declares takes that
+    // group's kind (an `@hv_event` group also takes a host bang).
+    let mut names: Vec<(String, ExternKind)> = all_recv.into_iter().collect();
+    for (nm, k) in names.iter_mut() {
+        if let Some(x) = ins.iter().find(|x| &x.1 == nm) {
+            *k = x.2;
+        }
+    }
     Ok(Some((desc, names, send_hash)))
 }
 
