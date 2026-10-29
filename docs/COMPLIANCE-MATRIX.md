@@ -5,7 +5,7 @@ Owner: the JUDGE (Plan D13). An at-a-glance map of how much of hvcc's Pd object 
 itself (C6). Evidence and commentary live in the PROGRESS rulings and `harness/evidence/`,
 not here.
 
-Last updated: cycle 51
+Last updated: cycle 52
 
 ## Legend
 
@@ -70,7 +70,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `pipe` | delayed message | subset | trace | trace |
 | `print` | debug print | subset | trace | trace |
 | `+` `-` `*` `/` `div` | arithmetic | static | trace | trace |
-| `send`/`s` `receive`/`r` | control bus | static | trace | trace |
+| `send`/`s` `receive`/`r` | control bus | subset | trace | trace |
 | `pow` `min` `max` `mod` `%` `atan2` | binary math | static | trace | trace |
 | `&&` `\|\|` `&` `\|` `<<` `>>` | logical / bitwise | static | trace | trace |
 | `>` `<` `==` `!=` `>=` `<=` | comparison | static | trace | trace |
@@ -82,7 +82,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `metro` | periodic bang | subset | trace | trace |
 | `line` | control ramp | subset | trace | trace |
 | `pack` `unpack` | list pack / unpack | static | trace | trace |
-| `list` | list ops | static | trace | trace |
+| `list` | list ops | subset | trace | trace |
 | `until` | loop | static | trace | trace |
 | `route` `select`/`sel` `moses` | routing | static | trace | trace |
 | `spigot` `change` `swap` | gating | static | trace | trace |
@@ -121,6 +121,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | GUI send / receive wired after every `#X connect` | PASS |
 | GUI send / receive per sub-canvas and per abstraction instance | PASS |
 | `tabread` clamps by its creation-argument table, also after `set` | PASS |
+| Receive with no in-patch sender never fires, with a warning | PASS |
+| `list store` `send` delivered at the next block, stamped with the sending block | PASS |
 | Persistent-state ABI (`render-emit-ctx`) identical to `pdlang_render` | PASS |
 | ARM hard-float ABI (AAPCS-VFP, FPv4-SP-D16) | links |
 
@@ -131,7 +133,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Signal objects lowered (`subset` or `static`) | 44 of 55 listed |
 | Signal objects `inf` on native and wasm | 44 |
 | Control objects lowered (`static` or `subset`) | 75 |
-| hvcc verbatim `tests/test_control.py` vectors passing native + wasm (trace) | 96 of 108 |
+| hvcc verbatim `tests/test_control.py` vectors passing native + wasm (trace) | 97 of 108 |
 | hvcc verbatim `tests/pd/signal/*.pd` passing native + wasm | 12 |
 | Objects with Parser `full` | 0 |
 | Objects fully compliant | 0 |

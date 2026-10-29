@@ -523,12 +523,15 @@ CTLVEC_TAB50="$HARNESS/evidence/tables-cycle50/probes"          # cycle 50: cont
 CTLVEC_JUDGE50="$HARNESS/evidence/judge-probes-cycle50/probes"  # the cycle-50 judge's j24 + j23 (B59, fixed cycle 51)
 CTLVEC_GUI51="$HARNESS/evidence/gui-cycle51/probes"             # cycle 51: GUI value objects, B59
 CTLVEC_JUDGE51="$HARNESS/evidence/judge-probes-cycle51/probes"  # the cycle-51 judge's j25 / j26
+CTLVEC_HR52="$HARNESS/evidence/hostrecv-cycle52/probes"         # cycle 52: host-less receives (D102), list store send
+CTLVEC_RETIRED52="$HARNESS/evidence/hostrecv-cycle52/retired"   # cycle 52: corpus-errors rows retired (now lowered)
+CTLVEC_JUDGE52="$HARNESS/evidence/judge-probes-cycle52/probes"  # the cycle-52 judge's j27b / j28
 HVCC_CONTROL="/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control"
 ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py args
   local bin="$1" t0 rc; shift
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
-  say "ctlvec-pdlang: harness/control_vectors.py --pdlang (96 hvcc control tests + 6 expect-error/-warning + 100 probes + 15 negatives + 20 long-render rows)"
+  say "ctlvec-pdlang: harness/control_vectors.py --pdlang (97 hvcc control tests + 6 expect-error/-warning + 110 probes + 16 negatives + 20 long-render rows)"
   python3 "$HARNESS/control_vectors.py" --pdlang "$bin" --jobs 4 \
     --scratch "$KIROCREW_SCRATCH/pdlang_ctlvec_pdlang" \
     --probe "$CTLVEC_PROBES/p1_g_floats.pd" --probe "$CTLVEC_PROBES/p2_symbols_dollar.pd" \
@@ -618,7 +621,16 @@ ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py ar
     --probe "$CTLVEC_GUI51/g51a_floatatom_send_recv.pd" --probe "$CTLVEC_GUI51/g51b_iem_out_of_range_tgl.pd" \
     --probe "$CTLVEC_GUI51/g51c_gui_dollar0_abstraction.pd" --probe "$CTLVEC_GUI51/g51d_b59_root_arrays.pd" \
     --probe "$CTLVEC_GUI51/g51e_gui_send_receive_no_host_r.pd" --probe-fail "$CTLVEC_GUI51/n51_gui_send_before_outlet.pd" \
-    --probe "$CTLVEC_JUDGE51/j25_gui_subcanvas_floatatom_init.pd" --probe "$CTLVEC_JUDGE51/j26_nbx_bang_tgl_zero.pd" "$@"
+    --probe "$CTLVEC_JUDGE51/j25_gui_subcanvas_floatatom_init.pd" --probe "$CTLVEC_JUDGE51/j26_nbx_bang_tgl_zero.pd" \
+    --probe "$CTLVEC_HR52/p52a_hostless_r_beside_bus.pd" --probe "$CTLVEC_HR52/p52b_gui_recv_no_sender.pd" \
+    --probe-it "3:$CTLVEC_HR52/p52c_list_store_send_next_block.pd" \
+    --probe-it "2:$CTLVEC_HR52/p52d_list_store_send_symbol_hash_two_r.pd" \
+    --probe-it "11:$CTLVEC_HR52/p52e_list_store2_numeric.pd" \
+    --probe-it-fail "3:$CTLVEC_HR52/n52_list_store_send_same_block.pd" \
+    --probe "$CTLVEC_RETIRED52/r51_04_gui_recv_host_input.pd" --probe "$CTLVEC_RETIRED52/e02_print_host_r.pd" \
+    --probe-it "2:$CTLVEC_RETIRED52/e05_list_store_send.pd" \
+    --probe-it "2:$CTLVEC_JUDGE52/j27b_list_store_send_plus_inpatch_s_outlet.pd" \
+    --probe "$CTLVEC_JUDGE52/j28_hostless_dollar0_in_two_instances.pd" "$@"
   rc=$?
   echo "ctlvec-pdlang wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "ctlvec-pdlang: a pdlang print trace differs from the golden / hvcc NONE, or the negative row was not rejected (rc=$rc)"
