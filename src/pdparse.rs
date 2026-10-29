@@ -293,7 +293,17 @@ struct Frame {
     kids: Vec<usize>,
     depth: u32,
     flattenable: bool,
+    /// Cycle 42: a `pd @hv_obj <type>` sub-patch: pd2hv returns a Heavy object
+    /// of `<type>` and ignores its contents (`PdParser.py:302-320`), so this
+    /// canvas is neither flattened nor checked.
+    opaque: bool,
 }
+
+/// Cycle 42: the `pd @hv_obj <type>` sub-patches pdlang collapses to one node
+/// (named `@hv_obj <type>`, a class no `#X obj` record can spell because a Pd
+/// token has no space): hvcc's `HLangUnop` control `log2` / `log10` (test-log2,
+/// test-log10). Any other `@hv_obj` keeps the historical flat parse.
+pub const HV_OBJ_COLLAPSED: &[&str] = &["log2", "log10"];
 
 /// Cycle 41: flatten `pd <name>` sub-patches (`#N canvas` ... `#X restore x y pd
 /// <name>`) into one graph the way hvcc's message dispatch sees them: an edge
@@ -330,6 +340,7 @@ fn parse_nested(text: &str) -> Result<Option<Patch>, ParseError> {
                 kids: Vec::new(),
                 depth,
                 flattenable: true,
+                opaque: false,
             });
             stack.push(frames.len() - 1);
             continue;
@@ -344,10 +355,21 @@ fn parse_nested(text: &str) -> Result<Option<Patch>, ParseError> {
             }
             let child = stack.pop().expect("child frame");
             let parent = *stack.last().expect("parent frame");
-            if toks.get(4) != Some(&"pd") || toks.get(5) == Some(&"@hv_obj") {
+            if toks.get(4) != Some(&"pd") {
                 return Ok(None);
             }
-            frames[parent].kids.push(child);
+            if toks.get(5) == Some(&"@hv_obj") {
+                let known = toks
+                    .get(6)
+                    .map(|t| HV_OBJ_COLLAPSED.contains(t))
+                    .unwrap_or(false);
+                if !known || toks.len() != 7 || !frames[child].kids.is_empty() {
+                    return Ok(None);
+                }
+                frames[child].opaque = true;
+            } else {
+                frames[parent].kids.push(child);
+            }
         }
         let f = &mut frames[cur];
         if toks.first() == Some(&"#X") {
@@ -385,7 +407,7 @@ fn parse_nested(text: &str) -> Result<Option<Patch>, ParseError> {
         }
         frames[owner].recs.push(seg.to_string());
     }
-    if stack.len() != 1 || frames.iter().any(|f| !f.flattenable) {
+    if stack.len() != 1 || frames.iter().any(|f| !f.opaque && !f.flattenable) {
         return Ok(None);
     }
     let mut next_base = 0usize;
@@ -403,7 +425,7 @@ fn flatten_frame(
 ) -> Result<Patch, ParseError> {
     let f = &frames[fi];
     let text = f.recs.join(";\n") + ";\n";
-    let local = parse_flat(&text)?;
+    let local = parse_flat_opts(&text, true)?;
     let g = |i: usize| base + i;
     let mut out = Patch {
         ignored_records: local.ignored_records,
@@ -524,6 +546,13 @@ fn flatten_frame(
 }
 
 fn parse_flat(text: &str) -> Result<Patch, ParseError> {
+    parse_flat_opts(text, false)
+}
+
+/// `nested`: the canvas records of a flattened patch (cycle 42: a `#X restore x y
+/// pd @hv_obj <type>` record of [`HV_OBJ_COLLAPSED`] becomes the OBJECT node
+/// `@hv_obj <type>`; in a flat parse it stays a `restore` placeholder).
+fn parse_flat_opts(text: &str, nested: bool) -> Result<Patch, ParseError> {
     let mut patch = Patch::default();
     let mut node_index: usize = 0;
     let mut saw_canvas = false;
@@ -664,6 +693,22 @@ fn parse_flat(text: &str) -> Result<Patch, ParseError> {
                         // (`connect` is handled above). Tolerated-but-ignored,
                         // documented and counted. Does not advance the ordinal.
                         patch.ignored_records += 1;
+                    }
+                    "restore"
+                        if nested
+                            && toks.len() == 7
+                            && toks[4] == "pd"
+                            && toks[5] == "@hv_obj"
+                            && HV_OBJ_COLLAPSED.contains(&toks[6]) =>
+                    {
+                        patch.nodes.push(Node {
+                            index: node_index,
+                            kind: NodeKind::Object,
+                            name: format!("@hv_obj {}", toks[6]),
+                            args: Vec::new(),
+                            body: Vec::new(),
+                        });
+                        node_index += 1;
                     }
                     other => {
                         // Every OTHER `#X <class>` record is NODE-CREATING and
@@ -1025,5 +1070,47 @@ mod tests {
         let q = parse_patch(&sig).unwrap();
         assert!(q.nesting.is_empty(), "signal sub-patch: legacy flat parse");
         assert_eq!(q, parse_flat(&sig).unwrap());
+    }
+
+    /// Cycle 42: `pd @hv_obj log2` / `log10` collapse to ONE object node named
+    /// `@hv_obj <type>` (pd2hv ignores the canvas contents); any other `@hv_obj`
+    /// keeps the historical flat parse.
+    #[test]
+    fn hv_obj_log2_collapses_other_hv_obj_stays_flat() {
+        let pd = "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X msg 0 0 3.7;\n\
+            #N canvas 0 0 1 1 @hv_obj 0;\n#X obj 0 0 inlet;\n#X obj 0 0 outlet;\n#X connect 0 0 1 0;\n\
+            #X restore 40 171 pd @hv_obj log2;\n#X obj 0 0 print;\n#X connect 0 0 1 0;\n\
+            #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
+        let p = parse_patch(pd).unwrap();
+        let names: Vec<&str> = p.nodes.iter().map(|n| n.name.as_str()).collect();
+        assert_eq!(names, vec!["loadbang", "msg", "@hv_obj log2", "print"]);
+        assert_eq!(p.nodes[2].kind, NodeKind::Object);
+        assert_eq!(p.edges.len(), 3);
+        assert_eq!(
+            p.edges[2],
+            Edge {
+                src_node: 2,
+                src_outlet: 0,
+                dst_node: 3,
+                dst_inlet: 0
+            }
+        );
+        let other = pd.replace("@hv_obj log2", "@hv_obj __exp");
+        let q = parse_patch(&other).unwrap();
+        assert_eq!(
+            q,
+            parse_flat(&other).unwrap(),
+            "unknown @hv_obj: flat parse"
+        );
+        let args = pd.replace("@hv_obj log2", "@hv_obj log2 3");
+        let r = parse_patch(&args).unwrap();
+        assert_eq!(
+            r,
+            parse_flat(&args).unwrap(),
+            "@hv_obj with args: flat parse"
+        );
+        // a typed `#X obj x y @hv_obj log2` is the class `@hv_obj` (arg `log2`)
+        let typed = "#N canvas 0 0 1 1 10;\n#X obj 0 0 @hv_obj log2;\n";
+        assert_eq!(parse_patch(typed).unwrap().nodes[0].name, "@hv_obj");
     }
 }

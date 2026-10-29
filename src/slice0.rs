@@ -668,6 +668,15 @@ enum Signal {
     /// frequency signal)`: `__hv_phasor_f` HV_SIMD_NONE (HvSignalPhasor.h:102-107)
     /// `out = bits((phase >> 9) | 0x3F800000) - 1.0f; phase += (int)(in * f2sc)`.
     PhasorSig(usize, usize, Box<Signal>),
+    /// Cycle 42 (B38): an `osc~` with a SIGNAL on its frequency inlet 0 —
+    /// `(node index, phase slot, frequency signal)`. hvcc's `libs/pd/osc~.pd`
+    /// is `@hv_obj phasor` + the cosine stage; HLangPhasor.reduce picks the
+    /// signal-input `__phasor~f` (`sPhasor_init`: phase 0, f2sc =
+    /// (float)(2^32/sr); the creation arg is unused), so per sample:
+    /// `p = bits((phase>>9)|0x3F800000) - 1.0f; phase += (int)(in * f2sc);`
+    /// then EXACTLY the constant osc~'s cosine stage (`osc_sample`, 2 fma).
+    /// Evidence: `harness/evidence/oscsig-cycle42/hvcc_quotes.txt`.
+    OscSig(usize, usize, Box<Signal>),
     /// hvcc's `samphold~` (cycle 38) — `(node index, filter slot, x, control)`.
     /// `libs/pd/samphold~.pd`: right `inlet~` (control c) -> `__del1~f` and ->
     /// `__lt~f` inlet 0, `__del1~f` -> `__lt~f` inlet 1, `__lt~f` -> inlet 1 of
@@ -746,6 +755,7 @@ impl Signal {
             Signal::VdRead(ni, _, _) => *ni,
             Signal::Ctl(ni) => *ni,
             Signal::PhasorSig(ni, _, _) => *ni,
+            Signal::OscSig(ni, _, _) => *ni,
             Signal::Samphold(ni, _, _, _) => *ni,
         }
     }
@@ -1258,6 +1268,7 @@ impl FmaPlan {
             Signal::Biquad(ni, k, s) => Signal::Biquad(ni, k, bx(s)?),
             Signal::VdRead(ni, k, s) => Signal::VdRead(ni, k, bx(s)?),
             Signal::PhasorSig(ni, k, s) => Signal::PhasorSig(ni, k, bx(s)?),
+            Signal::OscSig(ni, k, s) => Signal::OscSig(ni, k, bx(s)?),
             Signal::Samphold(ni, k, x, c) => Signal::Samphold(ni, k, bx(x)?, bx(c)?),
             Signal::CFilt(key, ni, k, kind, outlet, ins) => Signal::CFilt(
                 key,
@@ -2209,11 +2220,16 @@ fn resolve_edge(
     }
     match src.name.as_str() {
         "osc~" => {
-            let freq = src
-                .args
-                .first()
-                .and_then(|a| a.as_num())
-                .ok_or_else(|| format!("osc~ (node {}) has no numeric freq arg", src.index))?;
+            // Cycle 42 (B38): with a signal frequency the arg is unused
+            // (`sPhasor_init` takes none), so a bare `osc~` is fine there.
+            let sig_freq = osc_signal_driven(patch, src.index);
+            let freq = match src.args.first().and_then(|a| a.as_num()) {
+                Some(f) => f,
+                None if sig_freq && src.args.is_empty() => 0.0,
+                None => {
+                    return Err(format!("osc~ (node {}) has no numeric freq arg", src.index))
+                }
+            };
             // Cycle 37 (B27, docs/DESIGN-args.md row osc~): hvcc emits the freq as
             // the C float literal `sPhasor_k_init(&o, 440.1f, sampleRate)`, so the
             // increment `(hv_int32_t)(f*(2^32/r))` starts from that f32, promoted.
@@ -2228,8 +2244,31 @@ fn resolve_edge(
                 .as_ref()
                 .map(|c| c.oscs.contains(&src.index))
                 .unwrap_or(false);
+            // Cycle 42 (B38): a SIGNAL on inlet 0 selects hvcc's signal-input
+            // `__phasor~f` (HLangPhasor.reduce, format f_ / fc). Message edges into
+            // inlet 1 (phase) stay the static loadbang schedule's (`CtlOp::PhasorPhase`,
+            // the same `phase = (uint32)(p * 2^32)` as `sPhasor_onMessage`).
+            if sig_freq {
+                if let Some(e) = patch.edges.iter().find(|e| {
+                    e.dst_node == src.index
+                        && e.dst_inlet == 0
+                        && !patch
+                            .node(e.src_node)
+                            .map(|n| n.name.ends_with('~'))
+                            .unwrap_or(false)
+                }) {
+                    return Err(format!(
+                        "osc~ (node {}) has a signal on its frequency inlet 0 and also a message \
+                         edge into inlet 0 (from node {}): hvcc's signal-rate __phasor~f ignores \
+                         frequency messages, a mixed signal + message frequency inlet is not \
+                         supported",
+                        src.index, e.src_node
+                    ));
+                }
+            }
             if let Some(e) = patch.edges.iter().find(|e| {
                 e.dst_node == src.index
+                    && !(sig_freq && e.dst_inlet == 0)
                     && (!msg_driven
                         || patch
                             .node(e.src_node)
@@ -2245,6 +2284,20 @@ fn resolve_edge(
             }
             // Intern this oscillator in first-encounter order (so phase slots
             // are allocated L-first, matching the hand-built osc~/dac~ order).
+            if sig_freq {
+                // The frequency signal is resolved BEFORE the slot is interned,
+                // exactly like the signal-rate phasor~ (`PhasorMode::Signal`).
+                let input =
+                    resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
+                let idx = match oscs_order.iter().position(|(ni, _)| *ni == src.index) {
+                    Some(i) => i,
+                    None => {
+                        oscs_order.push((src.index, 0.0));
+                        oscs_order.len() - 1
+                    }
+                };
+                return Ok(Signal::OscSig(src.index, idx, Box::new(input)));
+            }
             let idx = match oscs_order.iter().position(|(ni, _)| *ni == src.index) {
                 Some(i) => i,
                 None => {
@@ -3856,6 +3909,68 @@ fn eval_node<'ctx>(
                 ni
             )
         }
+        Signal::OscSig(_, i, input) => {
+            // Cycle 42 (B38): osc~ with a signal frequency = hvcc's `__hv_phasor_f`
+            // (HvSignalPhasor.h:102-107, HV_SIMD_NONE) followed by the osc~.pd
+            // cosine stage, in hvcc's generated order (hvcc_quotes.txt sec. 5):
+            //   p = bits((phase>>9)|0x3F800000) - 1.0f; phase += (int)(in * f2sc);
+            //   x = (|p - 0.5| - 0.25) * 2pi; x2 = x*x; x3 = x*x2; x5 = x3*x2;
+            //   s = fma(x3, c3, x); s = fma(x5, c5, s)
+            // A SEPARATE emitter from osc_sample / PhasorSig (value names `oss_`)
+            // so no existing patch's IR moves. 2 llvm.fma.f32, 0 fast-math (C2).
+            let fin = eval_node(
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+            );
+            let o = &oscs[*i];
+            let f2sc = o.f2sc.expect("signal-frequency osc~ slot has f2sc");
+            let phase = builder
+                .build_load(i32t, o.phase_ptr, "oss_phase")
+                .unwrap()
+                .into_int_value();
+            let shifted = builder
+                .build_right_shift(phase, i32t.const_int(9, false), false, "oss_sh")
+                .unwrap();
+            let ored = builder
+                .build_or(shifted, i32t.const_int(0x3F80_0000, false), "oss_or")
+                .unwrap();
+            let as_f32 = builder
+                .build_bit_cast(ored, f32t, "oss_f")
+                .unwrap()
+                .into_float_value();
+            let p = builder
+                .build_float_sub(as_f32, f32t.const_float(1.0), "oss_p")
+                .unwrap();
+            let step_f = builder.build_float_mul(fin, f2sc, "oss_stepf").unwrap();
+            let step = builder
+                .build_float_to_signed_int(step_f, i32t, "oss_step")
+                .unwrap();
+            let next = builder.build_int_add(phase, step, "oss_next").unwrap();
+            builder.build_store(o.phase_ptr, next).unwrap();
+            let pm = builder
+                .build_float_sub(p, f32t.const_float(0.5), "oss_pm")
+                .unwrap();
+            let absf = fabs_f32(module, builder, f32t, pm);
+            let y = builder
+                .build_float_sub(absf, f32t.const_float(0.25), "oss_y")
+                .unwrap();
+            let x = builder
+                .build_float_mul(y, f32t.const_float(TWO_PI), "oss_x")
+                .unwrap();
+            let x2 = builder.build_float_mul(x, x, "oss_x2").unwrap();
+            let x3 = builder.build_float_mul(x, x2, "oss_x3").unwrap();
+            let x5 = builder.build_float_mul(x3, x2, "oss_x5").unwrap();
+            let fma = |a: FloatValue<'ctx>, b: FloatValue<'ctx>, c: FloatValue<'ctx>, nm: &str| {
+                builder
+                    .build_call(fma_fn, &[a.into(), b.into(), c.into()], nm)
+                    .unwrap()
+                    .try_as_basic_value()
+                    .basic()
+                    .unwrap()
+                    .into_float_value()
+            };
+            let s1 = fma(x3, f32t.const_float(C3), x, "oss_s1");
+            fma(x5, f32t.const_float(C5), s1, "oss_s2")
+        }
         Signal::PhasorSig(_, i, input) => {
             // `__hv_phasor_f` HV_SIMD_NONE (HvSignalPhasor.h:102-107), in order:
             //   uphase.u = (phase >> 9) | 0x3F800000; out = uphase.f - 1.0f;
@@ -4732,7 +4847,7 @@ fn build_graph_module<'ctx>(
 
     // Signal-rate phasor~ slots (cycle 35): one `f2sc = (float)(2^32 / sr)`
     // (`sPhasor_init`), emitted ONLY when such a slot exists.
-    let sig_slots: Vec<usize> = srp
+    let mut sig_slots: Vec<usize> = srp
         .ctl
         .as_ref()
         .map(|c| {
@@ -4743,6 +4858,13 @@ fn build_graph_module<'ctx>(
                 .collect()
         })
         .unwrap_or_default();
+    // Cycle 42 (B38): a signal-frequency osc~'s inner `__phasor~f` shares the
+    // same f2sc (`sPhasor_init`); appended, so cycle-35 slots are unchanged.
+    for (i, (ni, _)) in oscs_order.iter().enumerate() {
+        if osc_signal_driven(patch, *ni) && !sig_slots.contains(&i) {
+            sig_slots.push(i);
+        }
+    }
     let f2sc = if sig_slots.is_empty() {
         None
     } else {
@@ -5990,6 +6112,9 @@ fn build_ctl_rt<'ctx>(
         .oscs
         .iter()
         .filter_map(|node| slot_of(*node).map(|s| (*node, s)))
+        // Cycle 42 (B38): a signal-frequency osc~ (f2sc slot) is evaluated in
+        // the graph walk (`Signal::OscSig`); only its phase messages apply here.
+        .filter(|(_, s)| oscs[*s].f2sc.is_none())
         .enumerate()
         .map(|(i, (node, slot))| {
             let p = st.alloc(builder, i32t.into(), &format!("kosc{}_inc", i));
@@ -6950,6 +7075,22 @@ pub fn build_module_from_text<'ctx>(ctx: &'ctx Context, name: &str, text: &str) 
 /// turns an `Arg::Num` into f32 math goes through this, never `as f32` on the f64.
 fn arg_f32(v: f64) -> f32 {
     crate::control::c_float_literal(v)
+}
+
+/// Cycle 42 (B38): does `osc~` node `node` have a SIGNAL edge into its
+/// frequency inlet 0 (hvcc's `__phasor~f` form, HLangPhasor.reduce)? A source
+/// whose class name ends in `~` carries a signal (the same test the osc~
+/// refusal used since cycle 36).
+fn osc_signal_driven(patch: &pdparse::Patch, node: usize) -> bool {
+    patch.node(node).map(|n| n.name == "osc~").unwrap_or(false)
+        && patch.edges.iter().any(|e| {
+            e.dst_node == node
+                && e.dst_inlet == 0
+                && patch
+                    .node(e.src_node)
+                    .map(|n| n.name.ends_with('~'))
+                    .unwrap_or(false)
+        })
 }
 
 /// inc = (i32)(freq * (2^32 / sr)), computed in f64 then truncated — matches
@@ -14206,24 +14347,102 @@ mod tests {
         assert_ne!(p[0], b[0], "phase reset applied before sample 0");
     }
 
+    /// Cycle 42 (B38) reference model of a signal-frequency osc~ (hvcc
+    /// `__hv_phasor_f` + the osc~.pd cosine stage, HV_SIMD_NONE), one channel:
+    /// constant input `f` (a `sig~`), initial phase bits `ph0`, sr 48000.
+    fn osc_sig_model(f: f32, ph0: u32, n: usize) -> Vec<u32> {
+        let f2sc = (4294967296.0f64 / 48000.0) as f32;
+        let mut phase = ph0;
+        (0..n)
+            .map(|_| {
+                let p = f32::from_bits((phase >> 9) | 0x3F80_0000) - 1.0;
+                phase = phase.wrapping_add((f * f2sc) as i32 as u32);
+                let x = ((p - 0.5).abs() - 0.25) * (TWO_PI as f32);
+                let x2 = x * x;
+                let x3 = x * x2;
+                let x5 = x3 * x2;
+                let s = x3.mul_add(C3 as f32, x);
+                (x5.mul_add(C5 as f32, s) + 0.0).to_bits()
+            })
+            .collect()
+    }
+
+    /// `sig~ 1000 -> osc~ -> dac~` and `sig~ -440 -> osc~` (render + ctx ABIs,
+    /// partitioned ctx) are bit-exact to the hvcc model; the creation arg is
+    /// unused (sPhasor_init) and a bare `osc~` is accepted.
+    #[test]
+    fn osc_signal_freq_jit_bit_exact() {
+        for (f, arg) in [(1000.0f32, "osc~ 220"), (-440.0, "osc~")] {
+            let sig = format!("sig~ {}", f);
+            let pd = pd36(
+                &[&sig, arg, "dac~"],
+                &[(0, 0, 1, 0), (1, 0, 2, 0), (1, 0, 2, 1)],
+            );
+            let (l, r) = split36(&render36(&pd, 64, 10), 64);
+            let want = osc_sig_model(f, 0, 640);
+            assert_eq!(l, want, "{}", f);
+            assert_eq!(r, want, "{}", f);
+        }
+    }
+
+    /// A loadbang phase message into a signal-frequency osc~ sets the
+    /// `__phasor~f` phase before sample 0 (`sPhasor_onMessage` letIn 1).
+    #[test]
+    fn osc_signal_freq_phase_message() {
+        let pd = pd36(
+            &["loadbang", "msg 0.25", "sig~ 500", "osc~ 440", "dac~"],
+            &[(0, 0, 1, 0), (1, 0, 3, 1), (2, 0, 3, 0), (3, 0, 4, 0)],
+        );
+        let (l, _) = split36(&render36(&pd, 64, 4), 64);
+        assert_eq!(l, osc_sig_model(500.0, 0x4000_0000, 256));
+    }
+
+    /// IR shape: the signal osc~ emits its own `oss_` values, exactly 2
+    /// llvm.fma.f32 (= hvcc's 2 __hv_fma_f), the f2sc init, 0 fast-math.
+    #[test]
+    fn osc_signal_freq_ir_shape() {
+        let ctx = Context::create();
+        let pd = pd36(
+            &["sig~ 1000", "osc~", "dac~"],
+            &[(0, 0, 1, 0), (1, 0, 2, 0)],
+        );
+        let m = build_module_from_text(&ctx, "m", &pd);
+        let ll = m.print_to_string().to_string();
+        assert!(
+            ll.contains("%oss_stepf") && ll.contains("%oss_s2") && ll.contains("phs_f2sc"),
+            "{}",
+            ll
+        );
+        assert_eq!(ll.matches("call float @llvm.fma.f32").count(), 2, "{}", ll);
+        for flag in [" fast ", " reassoc ", " contract ", " afn "] {
+            assert!(!ll.contains(flag), "{}", ll);
+        }
+    }
+
     /// Every new sig~ / osc~ refusal through the lowering entry (rc 15 path).
+    /// Cycle 42 (B38): `sig~ -> osc~` and a signal freq + a loadbang phase now
+    /// LOWER (`osc_signal_freq_*` tests); the two signal-osc~ shapes that stay
+    /// refused replace them (herr42_e01 / herr42_e02).
     #[test]
     fn ctl_sig_osc_hard_errors() {
         let e = lower_err(&pd36(
-            &["sig~ 440", "osc~ 0", "dac~"],
-            &[(0, 0, 1, 0), (1, 0, 2, 0)],
+            &["loadbang", "msg 220", "sig~ 440", "osc~ 0", "dac~"],
+            &[(0, 0, 1, 0), (1, 0, 3, 0), (2, 0, 3, 0), (3, 0, 4, 0)],
         ));
         assert!(
-            e.contains("osc~ (node 1) inlet 0 is connected (from node 0)"),
+            e.contains(
+                "osc~ (node 3) has a signal on its frequency inlet 0 and also a message edge \
+                 into inlet 0 (from node 1)"
+            ),
             "{}",
             e
         );
         let e = lower_err(&pd36(
-            &["loadbang", "msg 0.5", "osc~ 440", "phasor~ 3", "dac~"],
-            &[(0, 0, 1, 0), (1, 0, 2, 1), (3, 0, 2, 0), (2, 0, 4, 0)],
+            &["phasor~ 2", "sig~ 440", "osc~", "dac~"],
+            &[(1, 0, 2, 0), (0, 0, 2, 1), (2, 0, 3, 0)],
         ));
         assert!(
-            e.contains("osc~ (node 2) inlet 0 is connected (from node 3)"),
+            e.contains("osc~ (node 2) inlet 1 is connected (from node 0)"),
             "{}",
             e
         );

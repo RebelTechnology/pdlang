@@ -181,6 +181,9 @@ fn is_ctl_supported(n: &Node) -> bool {
                     | "r"
                     | "receive"
             ) || binop_of(&n.name).is_some()
+                || unop_of(&n.name).is_some()
+                || is_bang_obj(n)
+                || float_obj_value(n).is_some()
         }
     }
 }
@@ -202,7 +205,10 @@ pub fn is_control_only(patch: &Patch) -> bool {
 /// Cycle 40: hvcc's control binops lowered on the static schedule
 /// (`HLangBinop.py` -> `__add`/`__add_k` ..., `ControlBinop.py`, `HvControlBinop.c`),
 /// and `div` (`libs/pd/div.pd` -> `@hv_obj __intdiv \$1`, the same `cBinop`
-/// machinery with `HV_BINOP_INT_DIV`).
+/// machinery with `HV_BINOP_INT_DIV`). Cycle 42: the rest of hvcc's control
+/// `BinopType` reachable from a Pd spelling (pd2hv `PdBinopObject` +
+/// `HLangBinop.__HEAVY_DICT`, docs/DESIGN-control-runtime.md section 10), and
+/// `atan2` (`libs/pd/atan2.pd` -> `@hv_obj __atan2`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BinOp {
     Add,
@@ -210,6 +216,34 @@ pub enum BinOp {
     Mul,
     Div,
     IntDiv,
+    /// `mod` -> `__unimod` -> `HV_BINOP_MOD_UNIPOLAR`.
+    ModUni,
+    /// `%` -> `__bimod` -> `HV_BINOP_MOD_BIPOLAR`.
+    ModBi,
+    /// `<<` -> `__shiftleft`.
+    Shl,
+    /// `>>` -> `__shiftright`.
+    Shr,
+    /// `&` -> `__and` (bitwise).
+    BitAnd,
+    /// `|` -> `__or` (bitwise).
+    BitOr,
+    Eq,
+    Neq,
+    /// `&&` -> `__logand`.
+    LogAnd,
+    /// `||` -> `__logor`.
+    LogOr,
+    Lt,
+    Lte,
+    Gt,
+    Gte,
+    Max,
+    Min,
+    Pow,
+    /// `atan2` (`libs/pd/atan2.pd`: both abstraction inlets wired, so always the
+    /// stateful `__atan2`, `cBinop_init(.., 1.0f)` from heavy.ir.json `y` = 1).
+    Atan2,
 }
 
 /// The binop of a class name, if lowered.
@@ -220,22 +254,60 @@ pub fn binop_of(name: &str) -> Option<BinOp> {
         "*" => BinOp::Mul,
         "/" => BinOp::Div,
         "div" => BinOp::IntDiv,
+        "mod" => BinOp::ModUni,
+        "%" => BinOp::ModBi,
+        "<<" => BinOp::Shl,
+        ">>" => BinOp::Shr,
+        "&" => BinOp::BitAnd,
+        "|" => BinOp::BitOr,
+        "==" => BinOp::Eq,
+        "!=" => BinOp::Neq,
+        "&&" => BinOp::LogAnd,
+        "||" => BinOp::LogOr,
+        "<" => BinOp::Lt,
+        "<=" => BinOp::Lte,
+        ">" => BinOp::Gt,
+        ">=" => BinOp::Gte,
+        "max" => BinOp::Max,
+        "min" => BinOp::Min,
+        "pow" => BinOp::Pow,
+        "atan2" => BinOp::Atan2,
         _ => return None,
     })
 }
 
-/// The creation-arg default (`heavy.lang.json`: `+ - *` k = 0, `/` k = 1;
-/// `libs/pd/div.pd` `@hv_arg \$1 k float 1 false`).
+/// The no-creation-arg `k`. pd2hv `PdBinopObject.validate_configuration` sets
+/// `self.__k = 0.0` when there is no arg and `to_hv` passes `{"k": self.__k}`
+/// EXPLICITLY, so heavy.lang.json's defaults (`/` 1, `mod` / `%` 1) are never
+/// used: hvcc generates `cBinop_k_onMessage(_c, NULL, HV_BINOP_DIVIDE, 0.0f, ..)`
+/// for a bare `[/]` (cycle 42, evidence ctlmath-cycle42; the cycle-40 value 1
+/// for `/` was wrong). The two abstractions take theirs from the abstraction:
+/// `libs/pd/div.pd` `@hv_arg \$1 k float 1 false`, `libs/pd/atan2.pd` a bare
+/// `@hv_obj __atan2` (heavy.ir.json `__atan2` `y` default 1).
 fn binop_default(op: BinOp) -> f32 {
     match op {
-        BinOp::Add | BinOp::Sub | BinOp::Mul => 0.0,
-        BinOp::Div | BinOp::IntDiv => 1.0,
+        BinOp::IntDiv | BinOp::Atan2 => 1.0,
+        _ => 0.0,
     }
+}
+
+/// Is this binop always hvcc's stateful form? `div` / `atan2` are abstractions
+/// whose inner `__intdiv` / `__atan2` has both inlets wired.
+fn binop_always_stateful(op: BinOp) -> bool {
+    matches!(op, BinOp::IntDiv | BinOp::Atan2)
 }
 
 /// The cold-inlet initial value: `cBinop_init(&o, {float(k)}f)` /
 /// `cBinop_k_onMessage(..., {float(k)}f, ...)` (`ControlBinop.py`).
 pub fn binop_arg(n: &Node, op: BinOp) -> Result<f32, String> {
+    if op == BinOp::Atan2 && !n.args.is_empty() {
+        // libs/pd/atan2.pd has no `\$1`: the arg would be silently dropped.
+        return Err(cerr(
+            n,
+            "an `atan2` creation arg is ignored by hvcc's libs/pd/atan2.pd (no `$1`), so it is \
+             not supported",
+        ));
+    }
     match n.args.as_slice() {
         [] => Ok(binop_default(op)),
         [Arg::Num(v)] => Ok(c_float_literal(*v)),
@@ -255,13 +327,58 @@ fn c_int(f: f32) -> Option<i32> {
     }
 }
 
-/// `cBinop_perform_op` (`HvControlBinop.c`), in f32, for the lowered ops:
-/// `f + k`, `f - k`, `f * k`, `(k != 0.0f) ? (f/k) : 0.0f`, and
-/// `ik = (int) k; (ik != 0) ? (float) (((int) f) / ik) : 0.0f`.
-/// `Err` where the C is undefined (an out-of-range float -> int, INT_MIN / -1)
-/// or the result is a NaN (its sign / payload is target-defined: x86 SSE makes
-/// a negative default NaN that glibc prints `-nan`, wasm a positive one).
+fn int_of(v: f32, what: &str) -> Result<i32, String> {
+    c_int(v).ok_or_else(|| format!("`(int) {}` (the {}) is undefined in C", v, what))
+}
+
+/// A shift count `(int) k`: C is undefined outside 0..=31 (and x86 / wasm mask
+/// it to 5 bits while ARM uses the low byte, so the targets disagree).
+fn shift_count(k: f32) -> Result<u32, String> {
+    let c = int_of(k, "shift count")?;
+    if !(0..=31).contains(&c) {
+        return Err(format!(
+            "the shift count `(int) {}` = {} is outside 0..31: undefined in C (x86 / wasm mask it, \
+             ARM does not)",
+            k, c
+        ));
+    }
+    Ok(c as u32)
+}
+
+/// `hv_max_f` / `hv_min_f` = libm `fmaxf` / `fminf` (HvUtils.h:234-235). For a
+/// +0 / -0 pair the result is libm-defined (glibc's generic `fmaxf(-0, +0)` is
+/// -0, musl's +0), so that pair is refused.
+fn max_min(f: f32, k: f32, max: bool) -> Result<f32, String> {
+    if f == 0.0 && k == 0.0 && f.is_sign_negative() != k.is_sign_negative() {
+        return Err(format!(
+            "`{}({}, {})` of a +0 / -0 pair is libm-defined (glibc and musl differ)",
+            if max { "fmaxf" } else { "fminf" },
+            f,
+            k
+        ));
+    }
+    Ok(if max { f.max(k) } else { f.min(k) })
+}
+
+/// `cBinop_perform_op` (`HvControlBinop.c:24-61`), in f32, op for op:
+/// `f + k`, `f - k`, `f * k`, `(k != 0.0f) ? (f/k) : 0.0f`,
+/// `ik = (int) k; (ik != 0) ? (float) (((int) f) / ik) : 0.0f`,
+/// `%`: `ik = (int) k; (ik != 0) ? (float) (((int) f) % ik) : 0.0f`,
+/// `mod`: `f = (k == 0.0f) ? 0.0f : (float) ((int) f % (int) k); (f < 0.0f) ? f +
+/// fabsf(k) : f`, `(float) (((int) f) << ((int) k))`, `>>`, `&`, `|` on the int
+/// casts, the comparisons `(f OP k) ? 1.0f : 0.0f`, `&&` `((f == 0.0f) || (k ==
+/// 0.0f)) ? 0.0f : 1.0f`, `||` `((f == 0.0f) && (k == 0.0f)) ? 0.0f : 1.0f`,
+/// `fmaxf`, `fminf`, `(f > 0.0f) ? powf(f, k) : 0.0f`, `((f == 0.0f) && (k ==
+/// 0.0f)) ? 0.0f : atan2f(f, k)`.
+/// `Err` where the C is undefined (an out-of-range float -> int, an int `/` or `%`
+/// overflow or by zero, a shift count outside 0..31), libm-defined (a +0 / -0
+/// `fmaxf` / `fminf`), or the result is a NaN (its sign / payload is
+/// target-defined: x86 SSE makes a negative default NaN that glibc prints `-nan`,
+/// wasm a positive one). `<<` of a negative / overflowing int is computed as
+/// two's complement (gcc documents that semantics; clang / emcc emit the same
+/// `shl`); `>>` of a negative int is arithmetic (gcc / clang).
 pub fn binop_eval(op: BinOp, f: f32, k: f32) -> Result<f32, String> {
+    let b = |c: bool| if c { 1.0f32 } else { 0.0 };
     let r = match op {
         BinOp::Add => f + k,
         BinOp::Sub => f - k,
@@ -288,6 +405,74 @@ pub fn binop_eval(op: BinOp, f: f32, k: f32) -> Result<f32, String> {
                     as f32
             }
         }
+        BinOp::ModBi => {
+            let ik = int_of(k, "% right operand")?;
+            if ik == 0 {
+                0.0
+            } else {
+                let fi = int_of(f, "% left operand")?;
+                fi.checked_rem(ik)
+                    .ok_or_else(|| format!("`{} % {}` overflows int in C", fi, ik))?
+                    as f32
+            }
+        }
+        BinOp::ModUni => {
+            let m = if k == 0.0 {
+                0.0
+            } else {
+                let fi = int_of(f, "mod left operand")?;
+                let ik = int_of(k, "mod right operand")?;
+                if ik == 0 {
+                    return Err(format!(
+                        "`mod {}`: `(int) {}` is 0, so `(int) f % (int) k` divides by zero in C \
+                         (hvcc only tests `k == 0.0f`)",
+                        k, k
+                    ));
+                }
+                fi.checked_rem(ik)
+                    .ok_or_else(|| format!("`{} % {}` overflows int in C", fi, ik))?
+                    as f32
+            };
+            if m < 0.0 {
+                m + k.abs()
+            } else {
+                m
+            }
+        }
+        BinOp::Shl => {
+            let fi = int_of(f, "<< left operand")?;
+            fi.wrapping_shl(shift_count(k)?) as f32
+        }
+        BinOp::Shr => {
+            let fi = int_of(f, ">> left operand")?;
+            (fi >> shift_count(k)?) as f32
+        }
+        BinOp::BitAnd => (int_of(f, "& left operand")? & int_of(k, "& right operand")?) as f32,
+        BinOp::BitOr => (int_of(f, "| left operand")? | int_of(k, "| right operand")?) as f32,
+        BinOp::Eq => b(f == k),
+        BinOp::Neq => b(f != k),
+        BinOp::LogAnd => b(!(f == 0.0 || k == 0.0)),
+        BinOp::LogOr => b(!(f == 0.0 && k == 0.0)),
+        BinOp::Lt => b(f < k),
+        BinOp::Lte => b(f <= k),
+        BinOp::Gt => b(f > k),
+        BinOp::Gte => b(f >= k),
+        BinOp::Max => max_min(f, k, true)?,
+        BinOp::Min => max_min(f, k, false)?,
+        BinOp::Pow => {
+            if f > 0.0 {
+                f.powf(k)
+            } else {
+                0.0
+            }
+        }
+        BinOp::Atan2 => {
+            if f == 0.0 && k == 0.0 {
+                0.0
+            } else {
+                f.atan2(k)
+            }
+        }
     };
     if r.is_nan() {
         return Err(format!(
@@ -296,6 +481,140 @@ pub fn binop_eval(op: BinOp, f: f32, k: f32) -> Result<f32, String> {
         ));
     }
     Ok(r)
+}
+
+/// Cycle 42: hvcc's control unops (`HvControlUnop.c`, `ControlUnop.py`), each
+/// reached from a Pd spelling: `abs sin cos tan atan log sqrt` are
+/// `libs/pd/<name>.pd` = `@hv_obj __<name>`; `exp` is `libs/pd/exp.pd` = `[min
+/// 87.3365]` (the constant `__min_k`) then `@hv_obj __exp`; `wrap` is
+/// `libs/pd/wrap.pd` = `__cast_f` -> `[t a a]` -> (right) `__floor` -> `[-]`
+/// inlet 1, (left) `[-]` inlet 0, i.e. `x - floorf(x)`; `log2` / `log10` exist
+/// only as a `pd @hv_obj log2` / `log10` sub-patch (HLangUnop `__log2` /
+/// `__log10`; pdparse names that node `@hv_obj log2`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnOp {
+    Abs,
+    Sin,
+    Cos,
+    Tan,
+    Atan,
+    /// `libs/pd/exp.pd`: `fminf(x, 87.3365f)` (a list's 2nd element replaces
+    /// 87.3365, `cBinop_k_onMessage`) then `expf`.
+    Exp,
+    Log,
+    Log2,
+    Log10,
+    Sqrt,
+    /// `libs/pd/wrap.pd`: `x - floorf(x)` (the `[-]` binop, f32).
+    Wrap,
+}
+
+/// The unop of a class name, if lowered.
+pub fn unop_of(name: &str) -> Option<UnOp> {
+    Some(match name {
+        "abs" => UnOp::Abs,
+        "sin" => UnOp::Sin,
+        "cos" => UnOp::Cos,
+        "tan" => UnOp::Tan,
+        "atan" => UnOp::Atan,
+        "exp" => UnOp::Exp,
+        "log" => UnOp::Log,
+        "sqrt" => UnOp::Sqrt,
+        "wrap" => UnOp::Wrap,
+        "@hv_obj log2" => UnOp::Log2,
+        "@hv_obj log10" => UnOp::Log10,
+        _ => return None,
+    })
+}
+
+/// `libs/pd/exp.pd`'s `[min 87.3365]`: `{float("87.3365")}f`.
+pub fn exp_clamp() -> f32 {
+    c_float_literal(87.3365)
+}
+
+/// `1.442695040888963f` / `0.434294481903252f` (HvControlUnop.c:36-37): C float
+/// literals, rounded once from the decimal.
+fn unop_k_log2() -> f32 {
+    "1.442695040888963".parse::<f32>().expect("literal")
+}
+fn unop_k_log10() -> f32 {
+    "0.434294481903252".parse::<f32>().expect("literal")
+}
+
+/// `cUnop_onMessage` (`HvControlUnop.c:19-51`) on element 0 (a float), f32, the
+/// host libm (`hv_sin_f` = `sinf` ...; HvUtils.h:238-258): `sinf cosf tanf atanf
+/// expf fabsf`, `(f > 0.0f) ? sqrtf(f) : 0.0f`, `(f > 0.0f) ? logf(f) : 0.0f`,
+/// `(f > 0.0f) ? (1.442695040888963f*logf(f)) : 0.0f`, `(f > 0.0f) ?
+/// (0.434294481903252f*logf(f)) : 0.0f`. `Exp` / `Wrap` here are only the inner
+/// `__exp` / `x - floorf(x)`; the exp clamp is applied by the caller (it reads
+/// the message's 2nd element). `Err` on a NaN result (sign / payload is
+/// target-defined).
+pub fn unop_eval(op: UnOp, f: f32) -> Result<f32, String> {
+    let r = match op {
+        UnOp::Abs => f.abs(),
+        UnOp::Sin => f.sin(),
+        UnOp::Cos => f.cos(),
+        UnOp::Tan => f.tan(),
+        UnOp::Atan => f.atan(),
+        UnOp::Exp => f.exp(),
+        UnOp::Log => {
+            if f > 0.0 {
+                f.ln()
+            } else {
+                0.0
+            }
+        }
+        UnOp::Log2 => {
+            if f > 0.0 {
+                unop_k_log2() * f.ln()
+            } else {
+                0.0
+            }
+        }
+        UnOp::Log10 => {
+            if f > 0.0 {
+                unop_k_log10() * f.ln()
+            } else {
+                0.0
+            }
+        }
+        UnOp::Sqrt => {
+            if f > 0.0 {
+                f.sqrt()
+            } else {
+                0.0
+            }
+        }
+        UnOp::Wrap => binop_eval(BinOp::Sub, f, f.floor())?,
+    };
+    if r.is_nan() {
+        return Err(format!(
+            "the control unop result {:?}({}) is NaN: its sign / payload is target-defined",
+            op, f
+        ));
+    }
+    Ok(r)
+}
+
+/// Cycle 42: a bare-number object box (`#X obj x y 1;`): pd2hv
+/// `PdParser` `elif self.__is_float(obj_type)` -> `HeavyObject("__var",
+/// [float(obj_type)])` (`cVar_init_f(&o, {k}f)`, HvControlVar.c). `None` for any
+/// other class name (and for `inf` / `nan` text, B34).
+pub fn float_obj_value(n: &Node) -> Option<f32> {
+    if n.kind != NodeKind::Object || crate::pdparse::is_nonfinite_text(&n.name) {
+        return None;
+    }
+    let v: f64 = n.name.parse().ok()?;
+    if !v.is_finite() {
+        return None;
+    }
+    Some(c_float_literal(v))
+}
+
+/// Cycle 42: Pd's `bang` / `b` = `libs/pd/{bang,b}.pd` = `@hv_obj __cast_b`
+/// (`HV_CAST_BANG`: every message becomes a bang, HvControlCast.c:21-26).
+fn is_bang_obj(n: &Node) -> bool {
+    n.kind == NodeKind::Object && (n.name == "bang" || n.name == "b")
 }
 
 /// A short reason for a control class outside the static schedule (section 5).
@@ -323,12 +642,15 @@ fn refused_reason(n: &Node) -> Option<&'static str> {
         "metro" | "pipe" | "timer" | "realtime" | "cputime" => {
             "a periodic / runtime-timed control object is outside the static loadbang schedule"
         }
-        "f" | "float" | "i" | "int" | "max" | "min" | "mod" | "pow" | "sel" | "select"
-        | "route" | "spigot" | "pack" | "unpack" | "random" | "moses" | "change" | "swap"
-        | "list" | "value" | "v" | "line" | "vline~" | "clip" | "==" | "!=" | ">" | "<" | ">="
-        | "<=" | "&&" | "||" | "abs" | "sqrt" | "exp" | "log" | "wrap" | "mtof" | "ftom"
-        | "dbtorms" | "rmstodb" | "samplerate~" | "until" | "makefilename" | "symbol"
-        | "unpack~" => "value computation is not modelled by the static loadbang schedule",
+        // Cycle 42: the control binops / unops (`max min mod pow == != > < >= <= && ||
+        // abs sqrt exp log wrap` ...) are lowered (binop_of / unop_of) and left
+        // this list; every remaining class keeps this exact text (B26).
+        "f" | "float" | "i" | "int" | "sel" | "select" | "route" | "spigot" | "pack" | "unpack"
+        | "random" | "moses" | "change" | "swap" | "list" | "value" | "v" | "line" | "vline~"
+        | "clip" | "mtof" | "ftom" | "dbtorms" | "rmstodb" | "samplerate~" | "until"
+        | "makefilename" | "symbol" | "unpack~" => {
+            "value computation is not modelled by the static loadbang schedule"
+        }
         _ => return None,
     })
 }
@@ -815,6 +1137,8 @@ struct Sim<'a> {
     /// form, `cBinop_onMessage`); the rest are the `__add_k` constant form
     /// (`cBinop_k_onMessage`: a list's 2nd element is used, NOT stored).
     binop_stateful: HashSet<usize>,
+    /// Cycle 42: each bare-number object's stored value (`__var`, `cVar_init_f`).
+    var_val: HashMap<usize, f32>,
     /// Messages delivered so far (a fan-out blow-up guard).
     sends: usize,
     /// Cycle 39: message boxes whose every path reaches a `print` (symbols allowed).
@@ -918,6 +1242,105 @@ impl<'a> Sim<'a> {
         }
     }
 
+    /// Cycle 42: `cUnop_onMessage` (HvControlUnop.c:19-51): element 0 a float ->
+    /// output `op(m[0])`; anything else is ignored. `exp` is `libs/pd/exp.pd`:
+    /// first its `[min 87.3365]` (`cBinop_k_onMessage`: the k is a list's 2nd
+    /// element if it is a float), then `__exp`; `wrap` is `libs/pd/wrap.pd`
+    /// (`__cast_f` keeps element 0 only, then `x - floorf(x)`).
+    #[allow(clippy::too_many_arguments)]
+    fn unop(
+        &mut self,
+        n: &'a Node,
+        op: UnOp,
+        inlet: usize,
+        msg: &[MAtom],
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+        depth: usize,
+    ) -> Result<(), String> {
+        if cur.is_some() {
+            return Err(cerr(
+                n,
+                "a control unop reached from a scheduled del bang is not supported (only the \
+                 loadbang instant folds unops)",
+            ));
+        }
+        if inlet != 0 {
+            return Err(cerr(
+                n,
+                &format!("a control unop has one inlet in hvcc (no inlet {})", inlet),
+            ));
+        }
+        let f0 = match msg.first() {
+            Some(MAtom::F(v)) => *v,
+            _ => return Ok(()), // msg_isFloat(m, 0) false: ignored
+        };
+        let x = if op == UnOp::Exp {
+            let kk = match msg.get(1) {
+                Some(MAtom::F(v)) => *v,
+                _ => exp_clamp(),
+            };
+            binop_eval(BinOp::Min, f0, kk).map_err(|e| cerr(n, &e))?
+        } else {
+            f0
+        };
+        let r = unop_eval(op, x).map_err(|e| cerr(n, &e))?;
+        self.emit(n.index, 0, &[MAtom::F(r)], cur, ops, depth)
+    }
+
+    /// Cycle 42: a bare-number object = hvcc's `__var` (HvControlVar.c:35-80):
+    /// inlet 0 bang -> output the stored float; a float (element 0) -> store it
+    /// and send the WHOLE message on; inlet 1 float -> store. A symbol would be
+    /// stored as a hash (not modelled: refused); anything else is ignored.
+    #[allow(clippy::too_many_arguments)]
+    fn float_var(
+        &mut self,
+        n: &'a Node,
+        init: f32,
+        inlet: usize,
+        msg: &[MAtom],
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+        depth: usize,
+    ) -> Result<(), String> {
+        if cur.is_some() {
+            return Err(cerr(
+                n,
+                "a number object reached from a scheduled del bang is not supported (only the \
+                 loadbang instant folds its stored value)",
+            ));
+        }
+        if !n.args.is_empty() {
+            return Err(cerr(
+                n,
+                "a number object with extra args is not supported (pd2hv keeps only the number)",
+            ));
+        }
+        if inlet > 1 {
+            return Err(cerr(n, &format!("a number object has no inlet {}", inlet)));
+        }
+        let node = n.index;
+        let cur_v = *self.var_val.entry(node).or_insert(init);
+        match msg.first() {
+            Some(MAtom::Bang) if inlet == 0 => {
+                self.emit(node, 0, &[MAtom::F(cur_v)], cur, ops, depth)
+            }
+            Some(MAtom::F(v)) => {
+                self.var_val.insert(node, *v);
+                if inlet == 0 {
+                    self.emit(node, 0, msg, cur, ops, depth)
+                } else {
+                    Ok(())
+                }
+            }
+            Some(MAtom::Sym(_)) | Some(MAtom::Stop) => Err(cerr(
+                n,
+                "a symbol into a number object (hvcc stores its hash) is not supported",
+            )),
+            _ => Ok(()),
+        }
+    }
+
     fn send(
         &mut self,
         node: usize,
@@ -948,6 +1371,22 @@ impl<'a> Sim<'a> {
         if n.kind == NodeKind::Object {
             if let Some(op) = binop_of(&n.name) {
                 return self.binop(n, op, inlet, msg, cur, ops, depth);
+            }
+            if let Some(op) = unop_of(&n.name) {
+                return self.unop(n, op, inlet, msg, cur, ops, depth);
+            }
+            if let Some(v) = float_obj_value(n) {
+                return self.float_var(n, v, inlet, msg, cur, ops, depth);
+            }
+            if is_bang_obj(n) {
+                // `HV_CAST_BANG`: any message on its one inlet becomes a bang.
+                if inlet != 0 {
+                    return Err(cerr(
+                        n,
+                        &format!("`bang` has one inlet (no inlet {})", inlet),
+                    ));
+                }
+                return self.emit(node, 0, &[MAtom::Bang], cur, ops, depth);
             }
         }
         if n.kind == NodeKind::Placeholder && n.name == "msg" {
@@ -1190,7 +1629,13 @@ fn print_only_nodes(
         .nodes
         .iter()
         .filter(|n| {
-            n.kind == NodeKind::Object && (n.name == "print" || binop_of(&n.name).is_some())
+            n.kind == NodeKind::Object
+                && (n.name == "print"
+                    || binop_of(&n.name).is_some()
+                    // Cycle 42: unops drop a symbol (`msg_isFloat(m, 0)` false; exp's
+                    // `[min]` and wrap's `__cast_f` too) and `bang` turns it into a bang.
+                    || unop_of(&n.name).is_some()
+                    || is_bang_obj(n))
         })
         .map(|n| n.index)
         .collect();
@@ -1440,6 +1885,15 @@ impl ControlPlan {
                 nm if binop_of(nm).is_some() => {
                     binop_arg(n, binop_of(nm).expect("binop"))?;
                 }
+                // Cycle 42: hvcc's unop abstractions (`libs/pd/abs.pd` ...) have no
+                // `\$1`, so an arg would be dropped silently: not verified, refused.
+                nm if unop_of(nm).is_some() && !n.args.is_empty() => {
+                    return Err(cerr(
+                        n,
+                        "a control unop takes no creation arg in hvcc (its libs/pd abstraction \
+                         has no `$1`), so one is not supported",
+                    ));
+                }
                 _ => {}
             }
         }
@@ -1517,7 +1971,7 @@ impl ControlPlan {
             .filter(|n| n.kind == NodeKind::Object)
             .filter_map(|n| binop_of(&n.name).map(|op| (n, op)))
             .filter(|(n, op)| {
-                *op == BinOp::IntDiv
+                binop_always_stateful(*op)
                     || patch
                         .edges
                         .iter()
@@ -1533,6 +1987,7 @@ impl ControlPlan {
             seq_origin,
             binop_k: HashMap::new(),
             binop_stateful,
+            var_val: HashMap::new(),
             sends: 0,
             print_only,
             phasor_mode: phasor_mode.clone(),
@@ -2403,5 +2858,248 @@ mod tests {
         ))
         .unwrap_err();
         assert!(e.contains("OUTLET 0"), "{}", e);
+    }
+
+    // ---- cycle 42 (w1-ctlmath) ------------------------------------------
+
+    /// Every new `cBinop_perform_op` case, values derived from HvControlBinop.c:24-61.
+    #[test]
+    fn binop_eval_cycle42_ops_match_hvcc_c() {
+        use BinOp::*;
+        let ev = |op, f, k| binop_eval(op, f, k).unwrap();
+        // HV_BINOP_MOD_BIPOLAR: (float)((int)f % (int)k), ik == 0 -> 0
+        assert_eq!(ev(ModBi, -7.9, 3.0), -1.0);
+        assert_eq!(ev(ModBi, 7.0, 0.5), 0.0);
+        assert!(binop_eval(ModBi, -2147483648.0, -1.0).is_err()); // INT_MIN % -1
+        assert!(binop_eval(ModBi, 3e9, 2.0).is_err()); // (int) 3e9
+                                                       // HV_BINOP_MOD_UNIPOLAR: k == 0 -> 0; f < 0 -> f + fabsf(k)
+        assert_eq!(ev(ModUni, -7.9, 3.0), 2.0);
+        assert_eq!(ev(ModUni, 7.9, -3.0), 1.0);
+        assert_eq!(ev(ModUni, -7.0, -2.5), 1.5);
+        assert_eq!(ev(ModUni, -6.0, 0.0), 0.0);
+        assert_eq!(ev(ModUni, -100.0, 4.0), 0.0);
+        let e = binop_eval(ModUni, 3.0, 0.5).unwrap_err();
+        assert!(e.contains("divides by zero"), "{}", e);
+        // shifts / bitwise on (int) casts
+        assert_eq!(ev(Shl, -3.7, 2.0), -12.0);
+        assert_eq!(ev(Shl, 5.0, 7.0), 640.0);
+        assert_eq!(ev(Shl, 1.0, 31.0), -2147483648.0);
+        assert_eq!(ev(Shr, -9.0, 1.0), -5.0);
+        assert_eq!(ev(Shr, 4.0, 3.0), 0.0);
+        assert!(binop_eval(Shl, 1.0, 32.0)
+            .unwrap_err()
+            .contains("outside 0..31"));
+        assert!(binop_eval(Shr, 1.0, -1.0)
+            .unwrap_err()
+            .contains("outside 0..31"));
+        assert_eq!(ev(BitAnd, -1.5, 6.0), 6.0);
+        assert_eq!(ev(BitAnd, 5.0, 7.0), 5.0);
+        assert_eq!(ev(BitOr, 12.7, 1.9), 13.0);
+        assert_eq!(ev(BitOr, 4.0, 3.0), 7.0);
+        // comparisons + logical (f32 compares, 1.0f / 0.0f)
+        assert_eq!(ev(Eq, 0.0, -0.0), 1.0);
+        assert_eq!(ev(Neq, 0.0, -0.0), 0.0);
+        assert_eq!(ev(Lt, 4.0, 5.0), 1.0);
+        assert_eq!(ev(Lte, 5.0, 5.0), 1.0);
+        assert_eq!(ev(Gt, 5.0, 5.0), 0.0);
+        assert_eq!(ev(Gte, 5.0, 5.0), 1.0);
+        assert_eq!(ev(LogAnd, 2.0, 0.0), 0.0);
+        assert_eq!(ev(LogAnd, 2.0, -3.0), 1.0);
+        assert_eq!(ev(LogOr, 0.0, 5.0), 1.0);
+        assert_eq!(ev(LogOr, 0.0, -0.0), 0.0);
+        // fmaxf / fminf; +0 / -0 refused
+        assert_eq!(ev(Max, 2.0, 100.0), 100.0);
+        assert_eq!(ev(Min, -4.5, 3.0), -4.5);
+        assert!(binop_eval(Max, -0.0, 0.0).unwrap_err().contains("+0 / -0"));
+        assert!(binop_eval(Min, 0.0, -0.0).is_err());
+        assert_eq!(ev(Max, 0.0, 0.0), 0.0);
+        // pow: (f > 0) ? powf(f, k) : 0
+        assert_eq!(ev(Pow, -5.0, 2.0), 0.0);
+        assert_eq!(ev(Pow, 0.0, 2.0), 0.0);
+        assert_eq!(ev(Pow, 3.0, 2.0), 9.0);
+        assert_eq!(ev(Pow, 2.0, -2.0), 0.25);
+        assert_eq!(ev(Pow, 10.0, 40.0), f32::INFINITY);
+        // atan2: (0, 0) -> 0, else atan2f
+        assert_eq!(ev(Atan2, 0.0, 0.0), 0.0);
+        assert_eq!(ev(Atan2, 0.0, -2.0), std::f32::consts::PI);
+        assert_eq!(ev(Atan2, 1.0, 1.0), 1.0f32.atan2(1.0));
+    }
+
+    /// `cUnop_onMessage` (HvControlUnop.c:19-51).
+    #[test]
+    fn unop_eval_matches_hvcc_c() {
+        use UnOp::*;
+        let ev = |op, f| unop_eval(op, f).unwrap();
+        assert_eq!(ev(Abs, -14.3), 14.3);
+        assert!(ev(Abs, -0.0).is_sign_positive());
+        assert_eq!(ev(Sin, 0.0), 0.0);
+        assert_eq!(ev(Cos, 0.0), 1.0);
+        assert!(ev(Tan, -0.0).is_sign_negative());
+        assert_eq!(ev(Atan, 3.7), 3.7f32.atan());
+        assert_eq!(ev(Exp, 2.0), 2.0f32.exp());
+        assert_eq!(ev(Log, -2.0), 0.0); // f > 0 guard
+        assert_eq!(ev(Log, 0.0), 0.0);
+        assert_eq!(ev(Log, 3.7), 3.7f32.ln());
+        // log2 / log10 are `K * logf(f)` with C float literals, NOT log2f / log10f
+        // (the C literals round to the same binary32 as LOG2_E / LOG10_E)
+        assert_eq!(unop_k_log2(), std::f32::consts::LOG2_E);
+        assert_eq!(unop_k_log10(), std::f32::consts::LOG10_E);
+        assert_eq!(ev(Log2, 3.7), std::f32::consts::LOG2_E * 3.7f32.ln());
+        assert_eq!(ev(Log10, 3.7), std::f32::consts::LOG10_E * 3.7f32.ln());
+        assert_eq!(ev(Log2, -1.0), 0.0);
+        assert_eq!(ev(Sqrt, -100.0), 0.0);
+        assert_eq!(ev(Sqrt, 10000.0), 100.0);
+        assert!(ev(Sqrt, -0.0).is_sign_positive());
+        assert_eq!(ev(Wrap, -0.25), 0.75);
+        assert_eq!(ev(Wrap, 0.75), 0.75);
+        assert_eq!(ev(Wrap, -3.0), 0.0);
+        assert_eq!(ev(Wrap, 1000.92), 1000.92f32 - 1000.0);
+        assert!(unop_eval(Sin, f32::INFINITY).unwrap_err().contains("NaN"));
+        assert_eq!(exp_clamp(), 87.3365f32);
+    }
+
+    #[test]
+    fn number_object_value() {
+        let obj = |name: &str| Node {
+            index: 0,
+            kind: NodeKind::Object,
+            name: name.into(),
+            args: vec![],
+            body: vec![],
+        };
+        assert_eq!(float_obj_value(&obj("1")), Some(1.0));
+        assert_eq!(float_obj_value(&obj("-2.5")), Some(-2.5));
+        assert_eq!(float_obj_value(&obj("1e3")), Some(1000.0));
+        assert_eq!(float_obj_value(&obj("0.1")), Some(0.1f32));
+        assert_eq!(float_obj_value(&obj("inf")), None);
+        assert_eq!(float_obj_value(&obj("nan")), None);
+        assert_eq!(float_obj_value(&obj("f")), None);
+        assert_eq!(float_obj_value(&obj("1e39")), Some(f32::INFINITY));
+    }
+
+    const HEAD42: &str = "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n";
+
+    /// test-eq's shape: a number object `1` banged, `== 0` cold / hot.
+    #[test]
+    fn number_object_and_comparison_fanout() {
+        let p = plan(&format!(
+            "{}#X obj 0 0 t b b;\n#X obj 0 0 3.5;\n#X obj 0 0 == 3.5;\n#X obj 0 0 print;\n\
+             #X msg 0 0 7 8;\n#X connect 0 0 1 0;\n#X connect 1 1 2 0;\n#X connect 2 0 3 0;\n\
+             #X connect 3 0 4 0;\n#X connect 1 0 5 0;\n#X connect 5 0 2 0;\n#X connect 2 0 4 0;\n",
+            HEAD42
+        ))
+        .unwrap()
+        .unwrap();
+        // bang -> 3.5 -> (== 3.5) 1, and print 3.5; then `7 8` -> var stores 7,
+        // passes `7 8` -> (== k form, k = 8) 7 == 8 -> 0, and print `7 8`.
+        assert_eq!(
+            prints(&p),
+            vec!["print: 1", "print: 3.5", "print: 0", "print: 7 8"]
+        );
+    }
+
+    #[test]
+    fn exp_clamp_list_and_wrap_and_bang_obj() {
+        let p = plan(&format!(
+            "{}#X obj 0 0 t b b b;\n#X msg 0 0 200 1;\n#X msg 0 0 88;\n#X msg 0 0 abc;\n\
+             #X obj 0 0 exp;\n#X obj 0 0 wrap;\n#X obj 0 0 bang;\n#X obj 0 0 print;\n\
+             #X connect 0 0 1 0;\n#X connect 1 2 2 0;\n#X connect 1 1 3 0;\n#X connect 1 0 4 0;\n\
+             #X connect 2 0 5 0;\n#X connect 3 0 5 0;\n#X connect 3 0 6 0;\n#X connect 4 0 7 0;\n\
+             #X connect 4 0 6 0;\n#X connect 5 0 8 0;\n#X connect 6 0 8 0;\n#X connect 7 0 8 0;\n",
+            HEAD42
+        ))
+        .unwrap()
+        .unwrap();
+        let e1 = 1.0f32.exp();
+        let e2 = 87.3365f32.exp();
+        assert_eq!(
+            prints(&p),
+            vec![
+                format!("print: {}", e1),
+                format!("print: {}", e2),
+                format!("print: {}", 88.0f32 - 88.0),
+                "print: bang".to_string(),
+            ]
+        );
+    }
+
+    /// pd2hv passes `k = 0.0` for a binop with no creation arg (the cycle-40
+    /// default 1 for `/` was not hvcc's; `pow` 6^0 = 1); atan2 starts at 1 (heavy.ir.json).
+    #[test]
+    fn no_arg_binop_defaults_are_pd2hv_zero() {
+        for (cls, want) in [
+            ("/", "0"),
+            ("mod", "0"),
+            ("%", "0"),
+            ("pow", "1"),
+            ("atan2", ""),
+        ] {
+            let p = plan(&format!(
+                "{}#X msg 0 0 6;\n#X obj 0 0 {};\n#X obj 0 0 print;\n#X connect 0 0 1 0;\n\
+                 #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+                HEAD42, cls
+            ))
+            .unwrap()
+            .unwrap();
+            let want = if cls == "atan2" {
+                format!("print: {}", 6.0f32.atan2(1.0))
+            } else {
+                format!("print: {}", want)
+            };
+            assert_eq!(prints(&p), vec![want], "{}", cls);
+        }
+    }
+
+    #[test]
+    fn hv_obj_log2_subpatch_is_one_unop() {
+        let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 print;\n\
+                  #X msg 0 0 8;\n#N canvas 0 0 10 10 @hv_obj 0;\n#X obj 0 0 inlet;\n\
+                  #X obj 0 0 outlet;\n#X connect 0 0 1 0;\n#X restore 0 0 pd @hv_obj log2;\n\
+                  #X connect 0 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 1 0;\n";
+        let p = plan(pd).unwrap().unwrap();
+        assert_eq!(
+            prints(&p),
+            vec![format!("print: {}", std::f32::consts::LOG2_E * 8.0f32.ln())]
+        );
+    }
+
+    #[test]
+    fn ctlmath_refusals() {
+        let one = |obj: &str, msg: &str| {
+            plan(&format!(
+                "{}#X msg 0 0 {};\n#X obj 0 0 {};\n#X obj 0 0 print;\n#X connect 0 0 1 0;\n\
+                 #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+                HEAD42, msg, obj
+            ))
+        };
+        let e = one("sqrt 2", "4").unwrap_err();
+        assert!(e.contains("a control unop takes no creation arg"), "{}", e);
+        let e = one("atan2 2", "4").unwrap_err();
+        assert!(e.contains("`atan2` creation arg is ignored"), "{}", e);
+        let e = one("mod 0.5", "3").unwrap_err();
+        assert!(e.contains("divides by zero"), "{}", e);
+        let e = one("<< 32", "1").unwrap_err();
+        assert!(e.contains("outside 0..31"), "{}", e);
+        let e = one("max 0", "-0").unwrap_err();
+        assert!(e.contains("+0 / -0"), "{}", e);
+        let e = one("2", "dog").unwrap_err();
+        assert!(e.contains("symbol"), "{}", e);
+        let e = one("sin", "1e39").unwrap_err();
+        assert!(e.contains("NaN"), "{}", e);
+        // an unop reached from a del dispatch
+        let e = plan(&format!(
+            "{}#X obj 0 0 del 1;\n#X msg 0 0 1;\n#X obj 0 0 abs;\n#X obj 0 0 print;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n",
+            HEAD42
+        ))
+        .unwrap_err();
+        assert!(
+            e.contains("control unop reached from a scheduled del"),
+            "{}",
+            e
+        );
+        // the remaining value-computation classes keep their old text (B26)
+        let e = one("f", "1").unwrap_err();
+        assert!(e.contains("value computation is not modelled"), "{}", e);
     }
 }
