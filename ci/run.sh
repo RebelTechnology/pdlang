@@ -43,6 +43,10 @@
 #                     # Cycle 43: 60 hvcc control tests (control_vectors.PDLANG_SUPPORTED) + 28 probes + 5 negatives.
 #                     # Cycle 44: 69 hvcc control tests + 34 probes + 6 negatives (109 rows).
 #                     # Cycle 46: 74 hvcc control tests + 64 probes (2 at sr 44100) + 9 negatives + 7 long-render rows (154 rows).
+#   ci/run.sh midivec [midi_vectors.py args]
+#                     # cycle 54 judge, GATED, the LAST leg of `full`: harness/midi_vectors.py, hvcc's
+#                     # tests/test_midi.py events into hvcc (native + emcc) and pdlang (pdlang_send_message,
+#                     # native + wasm) line-exact vs golden + hvcc; ARM link; a negative row rejected.
 #   ci/run.sh ctlvec [control_vectors.py args]
 #                     # cycle 38 (task 38.2), NON-GATING, NOT in `full`: harness/test_control_vectors.py
 #                     # (runner self-test), then harness/control_vectors.py over every test call in
@@ -281,7 +285,8 @@ full () {
   sweep_quick
   sweep_err_run "$BIN"
   ctlvec_pdlang_run "$BIN"
-  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; pdlang print traces line-exact)"
+  midivec_run "$BIN"
+  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; pdlang print traces line-exact; MIDI host-input traces line-exact)"
 }
 
 # bench tier: MEASUREMENT (cycle 5). Not a pass/fail gate.
@@ -659,6 +664,42 @@ ctlvec_pdlang () {
   say "ctlvec-pdlang tier: PASS"
 }
 
+# midivec (cycle 54 judge, B60 step 1): the MIDI host-input oracle, GATED, the LAST leg of `full`.
+# harness/midi_vectors.py feeds hvcc's tests/test_midi.py event list (harness/midi_test_events.txt) to hvcc
+# (native gcc + emcc, hvN / hvE vs golden) and to pdlang through pdlang_send_message (natG natH wasmG wasmE
+# wasmH) + a thumbv7em link: the 13 test_midi vectors with a valid oracle (test_midiin is oracle-blocked, D103,
+# and excluded without --all), the worker's p54a-d + negative n54, the cycle-54 judge's j32-j34. ~30 s.
+MIDIVEC_LISTS=("$HARNESS/evidence/midiin-cycle54/midivec-probes.txt" "$HARNESS/evidence/judge-probes-cycle54/midivec-probes.txt")
+midivec_run () {
+  local bin="$1" t0 rc f probes=()
+  shift
+  t0=$(date +%s)
+  cd "$ROOT" || fail "no repo root"   # the probe lists hold repo-relative paths
+  for f in "${MIDIVEC_LISTS[@]}"; do
+    [ -f "$f" ] || fail "midivec: probe list $f missing"
+    # shellcheck disable=SC2207
+    probes+=($(cat "$f"))
+  done
+  say "midivec: harness/midi_vectors.py --pdlang (13 hvcc test_midi vectors + 7 probes + 1 negative)"
+  python3 "$HARNESS/midi_vectors.py" --pdlang "$bin" --jobs 4 --scratch "$KIROCREW_SCRATCH/pdlang_midivec" "${probes[@]}" "$@"
+  rc=$?
+  echo "midivec wall time: $(( $(date +%s) - t0 )) s"
+  [ $rc -eq 0 ] || fail "midivec: a pdlang MIDI trace differs from the golden / hvcc, or the negative row was not rejected (rc=$rc)"
+  echo "midivec: PASS (every row line-exact native + wasm; ARM links; the negative row rejected)"
+}
+
+midivec () {
+  versions
+  cd "$SRC" || fail "no Project dir"
+  say "cargo build"
+  cargo build || fail "cargo build failed"
+  BIN="$CARGO_TARGET_DIR/debug/pdlang"
+  [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
+  cd "$ROOT" || fail "no repo root"
+  midivec_run "$BIN" "$@"
+  say "midivec tier: PASS"
+}
+
 # ctlvec tier (cycle 38, task 38.2): the tests/pd/control vector oracle, hvcc side only.
 # NON-GATING and NOT part of `full`: hvcc's own failures are findings, not CI failures.
 ctlvec () {
@@ -691,5 +732,6 @@ case "${1:-}" in
   model) model ;;
   ctlvec) shift; ctlvec "$@" ;;
   ctlvec-pdlang) shift; ctlvec_pdlang "$@" ;;
-  *) echo "usage: ci/run.sh {quick|full|bench|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]}" >&2; exit 2 ;;
+  midivec) shift; midivec "$@" ;;
+  *) echo "usage: ci/run.sh {quick|full|bench|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|midivec [midi_vectors.py args]}" >&2; exit 2 ;;
 esac
