@@ -834,6 +834,7 @@ pub fn is_value_obj(n: &Node) -> bool {
         && matches!(
             n.name.as_str(),
             "f" | "float"
+                | "symbol"
                 | "i"
                 | "int"
                 | "change"
@@ -1066,6 +1067,27 @@ fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, String> {
                     TObj::Inlet(1),
                 ],
                 &[(1, 0, 2, 0), (3, 0, 1, 0), (4, 0, 1, 1)],
+            )
+        }
+        // Cycle 49: libs/pd/symbol.pd = float.pd's shape: inlet(x13) -> `__var \$1` in 0,
+        // inlet(x124) -> in 1, one outlet. hvcc's `__var` arg is `value_type: auto`
+        // (heavy.ir.json): measured (abstractions2-cycle49/logs/symbol_hvcc_init.log)
+        // `symbol 0` / `symbol 2.5` / a bare `symbol` -> cVar_init_f(k), `symbol foo`
+        // -> cVar_init_s (HV_MSG_HASH). A numeric `symbol` is therefore `f` at run time.
+        "symbol" => {
+            if let Some(Arg::Sym(_)) = n.args.first() {
+                return Err(cerr(n, SYMBOL_HASH_ARG_REFUSAL));
+            }
+            let a = abs_args(n, &[0.0])?;
+            tmpl(
+                vec![
+                    TObj::Inlet(0),
+                    TObj::Outlet(0),
+                    o(HV_VAR, &[a[0]]),
+                    TObj::Inlet(1),
+                    TObj::Skip,
+                ],
+                &[(0, 0, 2, 0), (2, 0, 1, 0), (3, 0, 2, 1)],
             )
         }
         // libs/pd/i.pd: `int \$1` between two inlets and an outlet.
@@ -2012,7 +2034,7 @@ fn refused_reason(n: &Node) -> Option<&'static str> {
         "f" | "float" | "i" | "int" | "sel" | "select" | "route" | "spigot" | "pack" | "unpack"
         | "random" | "moses" | "change" | "swap" | "list" | "value" | "v" | "line" | "vline~"
         | "clip" | "mtof" | "ftom" | "dbtorms" | "rmstodb" | "samplerate~" | "until"
-        | "makefilename" | "symbol" | "unpack~" => {
+        | "makefilename" | "unpack~" => {
             "value computation is not modelled by the static loadbang schedule"
         }
         _ => return None,
@@ -3967,6 +3989,7 @@ const LOWERED_CONTROL: &[&str] = &[
     "b",
     "f",
     "float",
+    "symbol",
     "i",
     "int",
     "change",
@@ -4552,25 +4575,44 @@ impl ControlPlan {
             .copied()
             .filter(|n| !syn_origin.contains_key(&n.index))
             .collect();
-        if user_lbs.len() > 1 {
-            return Err(cerr(
-                user_lbs[1],
-                "more than one loadbang: hvcc's relative order is not verified",
-            ));
+        // Cycle 49 (w1-abstractions2): several user loadbangs (sub-canvases, abstraction
+        // instances) are lowered in hvcc's order. Each loadbang is libs/pd/loadbang.pd =
+        // `r __hv_init \$1` (+ `@hv_arg \$1 priority int 0`): a creation arg would SET the
+        // receiver's priority (PdReceiveObject.__init__: `int(self.obj_args[1])`), so with
+        // more than one loadbang an arg is refused (not modelled).
+        if loadbangs.len() > 1 {
+            if let Some(u) = user_lbs.iter().find(|n| !n.args.is_empty()) {
+                return Err(cerr(u, LOADBANG_PRIORITY_ARG_REFUSAL));
+            }
+            // priority `depth * 1000 - instance` orders by depth first ONLY while two
+            // instance numbers differ by < 1000. pd2hv counts one instance per
+            // receive-family object, and every such object is (or is expanded from) one
+            // node here (the only libs/pd class with more, poly.pd, is not lowered), so
+            // fewer than 1000 nodes keeps every difference < 1000.
+            if patch.nodes.len() >= 1000 {
+                return Err(cerr(user_lbs.first().unwrap_or(&loadbangs[0]), LOADBANG_1000_REFUSAL));
+            }
         }
-        // hvcc fires every `__hv_init` receiver (each loadbang is libs/pd/loadbang.pd =
-        // `r __hv_init`) by priority `depth * 1000 - instance`, DESCENDING
-        // (PdReceiveObject.to_hv: "deeper receivers fire first"). A library's loadbang
-        // is one canvas deeper than the object that instantiated it. Two library
-        // loadbangs at one depth are ordered by node order (their instance order);
-        // a library loadbang at the user loadbang's depth needs pd2hv's instance
-        // counter: refused.
+        // hvcc fires every `__hv_init` receiver by priority `depth * 1000 - instance`,
+        // DESCENDING (PdReceiveObject.to_hv: "deeper receivers fire first. Receivers on
+        // the same level fire in the order of instantiation"; HeavyGraph
+        // `receivers.sort(key=priority, reverse=True)`). A library's loadbang is one
+        // canvas deeper than the object that instantiated it. `instance` = pd2hv's global
+        // PdReceiveObject construction counter, i.e. TEXT order with every sub-canvas and
+        // every inlined abstraction instance read at its own position (PdParser builds a
+        // sub-canvas / abstraction when it reaches it) = the nesting serial here. A
+        // library loadbang at the user loadbang's depth stays refused (cycle 47).
         let depth_of = |i: usize| patch.nesting.get(&i).map(|d| d.0).unwrap_or(1);
+        let serial_of = |i: usize| patch.nesting.get(&i).map(|d| d.1).unwrap_or(i);
         let lb_depth = |n: &Node| match syn_origin.get(&n.index) {
             Some((org, _)) => depth_of(*org) + 1,
             None => depth_of(n.index),
         };
-        if let Some(u) = user_lbs.first() {
+        let lb_serial = |n: &Node| match syn_origin.get(&n.index) {
+            Some((org, _)) => serial_of(*org),
+            None => serial_of(n.index),
+        };
+        for u in &user_lbs {
             if let Some(l) = loadbangs
                 .iter()
                 .find(|l| syn_origin.contains_key(&l.index) && lb_depth(l) == lb_depth(u))
@@ -4583,7 +4625,7 @@ impl ControlPlan {
             }
         }
         let mut loadbangs = loadbangs;
-        loadbangs.sort_by_key(|n| std::cmp::Reverse(lb_depth(n)));
+        loadbangs.sort_by_key(|n| (std::cmp::Reverse(lb_depth(n)), lb_serial(n)));
         for n in &patch.nodes {
             if n.kind != NodeKind::Object {
                 continue;
@@ -5010,6 +5052,18 @@ pub const RANDOM_SEED_REFUSAL: &str = "a `random` that outputs before a `seed` m
 /// undefined in C unless the float's integral part fits a `hv_uint32_t`.
 pub const RANDOM_SEED_RANGE_REFUSAL: &str = "a `random` seed whose `(hv_uint32_t)` conversion \
      is undefined in C (NaN, or not in (-1, 2^32)), so it is not supported";
+/// Cycle 49: `symbol <word>` initialises hvcc's `__var` with `cVar_init_s` (a hash).
+pub const SYMBOL_HASH_ARG_REFUSAL: &str = "a `symbol` whose creation arg is a symbol: hvcc's \
+     `__var` stores it as a hash (cVar_init_s, HV_MSG_HASH) and outputs that hash, which pdlang \
+     does not lower, so it is not supported (a numeric arg is lowered)";
+/// Cycle 49: a loadbang creation arg sets its `__hv_init` receiver's priority.
+pub const LOADBANG_PRIORITY_ARG_REFUSAL: &str = "a loadbang with a creation arg (libs/pd/loadbang.pd \
+     passes it to `r __hv_init` as the receiver's PRIORITY) next to another loadbang: the order it \
+     sets is not modelled, so it is not supported";
+/// Cycle 49: hvcc's `depth * 1000 - instance` priority stops ordering by depth past 1000 receivers.
+pub const LOADBANG_1000_REFUSAL: &str = "several loadbangs in a patch of 1000 or more objects: \
+     hvcc's receiver priority `depth * 1000 - instance` may then order a shallower loadbang first, \
+     which pdlang does not model, so it is not supported";
 /// Cycle 47: a libs/pd abstraction's loadbang at the user loadbang's canvas depth.
 pub const LIB_LOADBANG_TIE_REFUSAL: &str = "its libs/pd abstraction has a loadbang at the same \
      canvas depth as the patch's own loadbang: hvcc orders the two by pd2hv's receiver instance \
@@ -5965,9 +6019,9 @@ mod tests {
             "{}",
             e
         );
-        // > 1 loadbang
-        let e = err("#X obj 50 50 loadbang;\n");
-        assert!(e.contains("more than one loadbang"), "{}", e);
+        // > 1 loadbang (cycle 49: lowered in hvcc's order; a priority arg is refused)
+        let e = err("#X obj 50 50 loadbang 3;\n");
+        assert!(e.contains(LOADBANG_PRIORITY_ARG_REFUSAL), "{}", e);
         // self-retriggering del
         let e = err(
             "#X obj 50 50 del 10;\n#X obj 50 80 t b b;\n#X connect 0 0 3 0;\n\
