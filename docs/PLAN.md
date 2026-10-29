@@ -4,20 +4,19 @@
 > change** as we learn. Revised by the judge each cycle. Version it in the
 > heading.
 
-**Plan version:** 43 (judge, post-cycle-41)
-**Current phase:** **Phase 3 — breadth.** Cycle 41 ACCEPTED (master `2d90425` = merge of `cycle41/integration` `8bb70a8`; master HAD moved —
-operator `e30d11c` (crate dir `src/` → `Project/`) + `03f9891` (per-change `user-session-*` branches, D82) — so the judge RECONCILED master into
-integration (`44fe799`, no conflict; every `Project/src/*` blob identical to the workers' `src/src/*`), fixed the 2 stale `src/src` refs, folded
-w2's evidence corpora, re-ran `full` on the reconciled tree). SIGNAL: hvcc's `__log2~f` = scalar `1.442695040888963f * logf(x)` (external `logf`,
-`nobuiltin`, no fast-math) and `ftom~` / `powtodb~` / `rmstodb~` from their `libs/pd` bodies. CONTROL: message `,` sequencing, `;` remote sends
-(hvcc `__create_send_recv`, incl. the leading-`\;`-is-local quirk), internal `s`/`r` buses in hvcc's receiver order, control `pd` sub-patches
-flattened; B37 self-connection refusal.
-**pdlang passes 15 of hvcc's `tests/pd/control` vectors** (cycle 40's 11 + test_msg, test_msg_remote_args, test_remote_msg, test_send_receive),
-line-exact vs golden AND hvcc `HV_SIMD_NONE`, native + wasm, ARM link.
-**44 signal objects + 12 control objects (static loadbang subset: loadbang, msg incl. `,`/`;`, t, del, print, + - * / div, s/send, r/receive;
-plus control fan-out and control sub-patches); 12 verbatim `tests/pd/signal` patches + 15 verbatim `tests/pd/control` vectors, all gated.**
-Gate: corpus 222 rows (gated leg 192.7 s, B20 ~47 s margin), `sweep-err` 80, `sweep-neg` 16, `ctlvec-pdlang` 31 + 3 negatives, `model` tier,
-non-gating `inexact=0` / `nonfinite=11` (rows built to be non-finite, B30).
+**Plan version:** 44 (judge, post-cycle-42)
+**Current phase:** **Phase 3 — breadth.** Cycle 42 ACCEPTED (master `4292d4f` = merge of `cycle42/integration` `50d6690`). PART 0 merged four
+operator branches into master first (`user-session-user-backlog` / `-ir` (B-OP2, B-OP3), `-matrix` (compliance-matrix protocol), `-n1` (hvcc
+references built ONCE, N=1; B-OP1)); master was then RECONCILED into integration (`8d82e3c`, no conflict) and `full` re-run on that tree.
+SIGNAL: a signal-rate `osc~` frequency inlet (B38) = hvcc's `__phasor~f` + the `osc~.pd` cosine stage (2 fma, 0 fast-math). CONTROL: the rest of
+hvcc's ControlBinop (`mod % << >> & | == != && || < <= > >= max min pow atan2`) and ControlUnop (`abs sin cos tan atan exp log sqrt wrap`,
+`@hv_obj log2/log10`), `bang`/`b`, bare-number objects, folded at the loadbang instant in f32 on the host libm; no-arg binop `k` = 0 (a cycle-40
+`/` default-1 bug fixed).
+**pdlang passes 42 of hvcc's 108 `tests/test_control.py` vectors** (cycle 41's 15 + 27), line-exact vs golden AND hvcc `HV_SIMD_NONE`, native +
+wasm, ARM link. **44 signal objects + 40 control objects; 12 verbatim `tests/pd/signal` patches + 42 verbatim control vectors, all gated.**
+Gate: corpus 243 rows (gated leg 161.7 s at N=1 for 239; +4 judge j42s rows folded after), `sweep-err` 93, `sweep-neg` 17, `ctlvec-pdlang` 64 + 4
+negatives, `model` tier; non-gating `inexact=1` (`o3_neg_hi`, B40: C UB at |f| ≥ sr/2 makes native and emcc hvcc disagree; pdlang matches each
+target's own oracle) / `nonfinite=11` (B30).
 The native Pd patch parser (`Project/src/pdparse.rs`) drives ONE graph-walking lowering pass (`slice0::build_graph_module`) with TWO state ABIs:
 the whole-render `pdlang_render` (the oracle path) and the host-owned `pdlang_ctx_size` / `pdlang_init` / `pdlang_process` (`docs/STATE-ABI.md`),
 plus the optional `pdlang_host_print` import; the compile-time control simulator lives in `Project/src/control.rs`.
@@ -25,28 +24,32 @@ plus the optional `pdlang_host_print` import; the compile-time control simulator
 1.99.1, wasi-sdk 34.0, wasmtime 50.0.0, ARM GNU 15.2.1-1.1, gcc 13.3.0, Python 3.12.3 hvcc venv, emcc 6.0.13). `ci/run.sh` re-execs itself through
 `ci/container.sh`.
 **Oracles (C1, per target):** native = hvcc C built by gcc 13.3; wasm = hvcc C built by emcc 6.0.13 under wasmtime 50 (D54); ARM = emit +
-hard-float link only (D16). Control vectors: hvcc's golden trace + hvcc `HV_SIMD_NONE` stdout, line-exact (text, not SNR — DESIGN-control-runtime §1.2).
-**Judge cycle 41 re-proof (`harness/evidence/judge-probes-cycle41/RESULTS.md`):** `ci/run.sh full` EXIT 0 on the reconciled tree (203 tests, refs
-IDENTICAL, quick sweep 222/222 `inexact=0` in 192.7 s, sweep-err 80/80, ctlvec-pdlang 34 rows bad=0); FRESH j7 (leading-`\;` box: first part
-local, remote part after the bus fan-out) and j8 (remote parts appended after the outlet's siblings) MATCH all 7 columns; FRESH j41s (bus → `sig~`
-→ `ftom~` → `mtof~` → `phasor~` → `rmstodb~`; `osc~`² + bus → `powtodb~`) × 4 geometries 4/4 inf, fma == hvcc; `--compare-bin` vs `0cc5692`
-2160/2160 identical; `sweep-neg`, `model`, `bench` EXIT 0. FINDINGS: a signal-rate `osc~` frequency inlet is refused (B38); a `;` remote part
-into a signal object is refused (B39).
-**Bench:** test-osc 1.1528 ns/sample (ratio 0.2292) — no emit change on the bench path.
-**Next: cycle 42 (K=2, D84):** `w1-ctlmath` (the rest of hvcc's ControlBinop — comparisons, `pow` `min` `max` `mod` `%` `atan2`, bitwise /
-logical — and ControlUnop — `abs` `sin` `cos` `tan` `atan` `exp` `log` `log2` `log10` `sqrt` `wrap` — folded at the loadbang instant, op for op
-from `HvControlBinop.c` / `HvControlUnop.c`, for ~27 verbatim control vectors; gates judge j7/j8; owns `control.rs` + `pdparse.rs` + the control
-runner + `ci/`) ‖ `w2-oscsig` (B38: signal-rate `osc~` frequency inlet from hvcc's signal-input `__osc~f`, lifting `herr36_e07`; gates judge
-j41s; owns `slice0.rs` + the 3 corpus files).
-Phase 2 stays CHARACTERIZED; IR opt / fast-math = Phase 4; DevX suite (incl. the operator's clang-style CLI/diagnostics rule, B35) = Phase 4 (D57);
-`expr` family Phase 5 (D26).
-Open risks **R15** (target-libm transcendentals — `logf` landed in cycle 41, 0 differing native/wasm; ARM newlib agreement unmeasured; cycle 42's
-compile-time control unops fold `sinf`/`logf`/… on the HOST, so a host-vs-target libm difference would show as a %g text mismatch), **R19**
-(scratch isolation), **R26** (control layer — static subset + print + fan-out + binops + `,`/`;`/`s`/`r` LOWERED cycles 35–41; runtime queue /
-del-dispatch output / host input / `metro` / abstractions later (B19, B39)).
-APPROVALS queue EMPTY. No open operator request. Operator branch `user-session-user-n1` exists (created off master `03f9891` during this wake, no
-commits yet) — skipped by PART 0 rules; the next judge merges it once it has commits.
-**Last updated:** 2026-10-29 (cycle 41 judge ruling, Plan v43)
+hard-float link only (D16). Control vectors: hvcc's golden trace + hvcc `HV_SIMD_NONE` stdout, line-exact. **hvcc references are built ONCE per run
+(N=1, operator 2026-10-29)**; the judge runs one stability sweep (`ci/run.sh sweep --n 4 --emcc-n 2`) whenever a cycle changes the hvcc pin, the
+container or the harness code that builds hvcc — cycle 42 (first wake under N=1): `nat_intra` / `em_intra` inf on 239/239 rows.
+**Judge cycle 42 re-proof (`harness/evidence/judge-probes-cycle42/RESULTS.md`):** `full` EXIT 0 on the reconciled tree (215 tests, refs IDENTICAL,
+239/239 in 161.7 s, sweep-err 80/80, ctlvec-pdlang 68 rows bad=0); FRESH j9 (15-way loadbang fan-out through `mod % pow atan2 > && || == << >> & |
+abs sqrt wrap log max`) MATCH all 7 columns; FRESH j42s (3 cascaded signal-rate `osc~`, fan-in freq, `mtof~`→`clip~`→`osc~`) × 4 geometries
+4/4 inf, fma == hvcc; `--compare-bin` vs `080449d` 2292/2292 identical; `sweep-neg` EXIT 0; ctl42 refusals 13/13 (folded → 93/93).
+**Bench:** test-osc 1.1500 ns/sample (ratio 0.2262) — no emit change on the bench path.
+**Next: cycle 43 (K=2, D86):** `w1-mainclean` (B-OP2 + B35, urgent since a cycle-42 worker committed `--help` / `-o` ELF files: delete `main.rs`'s
+fixed-output commands + their only-reachable library code, move the committed-ref cmps and `bench.sh` onto the file path with `test-osc.pd`,
+usage + exit 2 for no/unknown/`--help` args, `--version`; owns `main.rs` `lib.rs` `slice0.rs` `ci/` `bench.sh` + the refs) ‖ `w2-ctlvalue` (B19
+step 5: `f` `i` `bang` `change` `moses` `sel` `route` `spigot` `swap` `pack` `unpack` + `clip` `mtof` `ftom` `dbtopow` `dbtorms` `powtodb`
+`rmstodb` + empty message at the loadbang instant, ≥ 12 of ~22 vectors; gates judge j9 via a probe list the judge folds into `ci/run.sh`; owns
+`control.rs` `pdparse.rs` + the control runner).
+Phase 2 stays CHARACTERIZED; IR opt / fast-math = Phase 4; DevX suite (clang-style CLI/diagnostics, D57) = Phase 4 — B-OP2 is NOT the CLI, only
+the dead-path removal; `expr` family Phase 5 (D26); a real tokenizer + grammar parser (B-OP3) parked until abstractions / `$N` / nested canvases
+or Phase 5 are scheduled.
+Open risks **R15** (target-libm transcendentals — compile-time control unops now fold `sinf`/`logf`/`powf`/`atan2f`… on the HOST glibc: 0
+`%g`-visible differences on 27 vectors + 5 probes; glibc vs wasi/emcc `fmaxf(-0,+0)` differs → refused (B41); ARM newlib agreement unmeasured;
+B40 adds the Nyquist `(int)` overflow), **R19** (scratch isolation), **R26** (control layer — static subset + print + fan-out + all binops/unops +
+`,`/`;`/`s`/`r` LOWERED cycles 35–42; value/routing objects scheduled cycle 43; runtime queue / del-dispatch output / host input / `metro` /
+abstractions later (B19, B39)).
+APPROVALS queue EMPTY. No open operator request.
+**Last updated:** 2026-10-29 (cycle 42 judge ruling, Plan v44)
+
+*(Cycle-41 header summary (Plan v43) is in PROGRESS.md "Cycle 41 - JUDGE ruling" / PROGRESS-ARCHIVE.md; superseded here.)*
 
 *(Cycle-40 header summary (Plan v42) is in PROGRESS.md "Cycle 40 - JUDGE ruling" / PROGRESS-ARCHIVE.md; superseded here.)*
 
@@ -1087,6 +1090,26 @@ Ship the runtime as **bitcode**, LTO it with the patch. Gate everything on an
 
 ## Current focus (what the next cycle's tasks serve)
 
+**Dead-path removal (G5) + control value / routing breadth (G1 control half) — cycle 43 (D86), K=2 parallel: w1-mainclean ‖ w2-ctlvalue.**
+- **w1-mainclean (G5, B-OP2 + B35).** Delete `main.rs`'s fixed-output entry points (no-subcommand smoke IR to `argv[1]`, `render-emit`,
+  `render-emit-wasm`, `render-emit-arm`, `render-emit-patch`) and the library code only they reach; move `ci/run.sh`'s committed-ref cmps and
+  `harness/bench.sh` onto `render-emit-mul*`/`-ctx*` with `test-osc.pd`, re-baselining the refs only with a normalised-diff proof (names/metadata
+  only, instruction counts equal) and parity re-passed; usage + exit 2 (no file written) for no / unknown / `--help` / `-h`; `--version`. Every
+  corpus emit path byte-identical (`--compare-bin` 0 differing). Not the clang-style CLI (D57); no rename of `render-emit-mul`.
+- **w2-ctlvalue (G1, B19 step 5).** Op for op from hvcc (pd2hv `libs/pd/{float,int,change,moses,spigot,swap,clip,mtof,ftom,dbtopow,dbtorms,
+  powtodb,rmstodb}.pd` + the `select`/`route`/`pack`/`unpack` objects; `HvControl*.c`): value storage, routing and the control unit conversions
+  at the loadbang instant; targets test_float … test_empty_message (~22), ≥ 12 MATCH. New refusals in its own evidence corpus; its probes (and
+  the judge's j9) in a probe list the next judge folds into `ci/run.sh` (w1 owns `ci/` this cycle); upstream vectors are gated through
+  `control_vectors.PDLANG_SUPPORTED`, which w2 owns.
+
+**Do NOT this cycle:** a runtime message queue / host message input, `metro` / `timer` / `pipe` / periodic schedules, `del`-dispatched output,
+abstractions + `declare`, tables, GUI objects (`tgl`, `bng` beyond what a target test needs), `list` family, the clang-style CLI (D57), the
+B-OP3 parser rewrite, IR opt / fast-math (B22), > 2 output channels (B28).
+
+*(Cycle-42 focus — DONE + ACCEPTED: the rest of ControlBinop + ControlUnop (27 vectors, 42 total); B38 signal-rate `osc~` frequency.)*
+
+*(Cycle-41 focus below — DONE + ACCEPTED: `__log2~f` + `ftom~`/`powtodb~`/`rmstodb~`; `,`/`;`/`s`/`r` + control sub-patches, 15 vectors.)*
+
 **`__log2~f` signal breadth + the message layer (`,` / `;` / `s` / `r`) — cycle 41 (D81), K=2 parallel: w1-log2 ‖ w2-ctlmsg.**
 - **w1-log2 (G1 signal breadth, B33).** Implement `docs/DESIGN-log2.md` §3 exactly: a `__log2~f` op = `call float @logf(x)` (a real libm call, NOT an
   LLVM intrinsic that the backend may expand; no fast-math) × `0x3FB8AA3B` (1.442695040888963f) in f32; `ftom~` / `powtodb~` / `rmstodb~` expanded
@@ -1830,7 +1853,7 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   Cost ≈ 10 × 2 × 4 hvcc builds per gate. Also note (shipping, not parity): a user compiling a noise~ patch WITHOUT hvcc must pass
   `--noise-seed` today; a documented pdlang-owned default seed policy is needed before noise~ is usable outside the oracle (G3).
   *Cycle 25:* still open; fan-in, ctx and ARM attributes are all verified only by manual judge sweeps (380 cmp + 7 harness patches).
-- **R15** *(OPEN, cycle 22 — cross-target numerics)* **Transcendentals computed at init use the TARGET's libm.** bp~'s `cos(ω)` is
+- **R15** *(OPEN, cycle 22 — cross-target numerics)* *(cycle 42 judge: control unops/binops fold libm on the HOST glibc at compile time — 0 `%g`-visible differences on 27 vectors + w1 g1–g4 + judge j9; glibc `fmaxf(-0,+0)` = −0 vs wasi/emcc +0 → refused (B41). Signal `(int)(in*f2sc)` at |f| ≥ sr/2 is C UB: native vs emcc hvcc differ, ARM unknown (B40). ARM newlib `logf` still unmeasured.)* **Transcendentals computed at init use the TARGET's libm.** bp~'s `cos(ω)` is
   `llvm.cos.f32` at init: native lowers to glibc `cosf` (= the hvcc oracle's), wasm links wasi-libc `cosf`, which the cycle-22 worker
   measured 1 ULP off glibc on 20,112 of ~1.08e9 inputs in [0, 3.25) (judge did NOT reproduce; no render this cycle hit one). A 1-ULP a1
   delta would still SNR-cluster far above 90 dB in practice (a 10.01-vs-10 q change is 60 dB), so this is a bit-identity risk, not a
@@ -2925,3 +2948,18 @@ ARM run is descoped (D16) so not on the critical path — opportunistic doc fix.
   OwlProgram target set and lives only in `slice0.rs` — with the 3 corpus files (it lifts `herr36_e07`, B26; ≤ 10 new corpus rows so the quick
   sweep stays under ~220 s, B20). Disjoint files; w1 adds NO `corpus-errors.txt` row (its refusals go in its own evidence corpus, folded by the
   next judge, as in D81). If either worker needs a file the other owns, it STOPS that part and reports.
+- D85 (cycle 42, judge): **cycle 42 ACCEPTED; reconciled across four operator branches.** PART 0 merged `user-session-user-backlog`, `-ir`
+  (fast-forwards), `-matrix`, `-n1` into master (none removed: all four were unmerged at classification; a later wake removes them). Master was then
+  merged INTO `cycle42/integration` (`8d82e3c`, no conflict) and `full` re-run there: EXIT 0 (215 tests, 239/239 in 161.7 s at N=1, sweep-err
+  80/80, ctlvec 68 bad=0). First wake under N=1: the stability sweep (`--n 4 --emcc-n 2`) gave hvcc intra-cluster inf on 239/239 rows (native and
+  emcc), so N=1 is safe on this corpus. w1: 27 verbatim control vectors (42 total), `bang`, bare-number objects, the no-arg `k = 0` fix; 13 refusal
+  rows folded into `harness/corpus-errors.txt` (93). w2: B38 `Signal::OscSig`; o1–o7 gated; `herr36_e07/e08` → `herr42_e01/e02`. Judge FRESH j9
+  MATCH 7/7, j42s 4/4 inf (folded, +4 rows); compare-bin vs `080449d` 2292/0. Process finding: w2 committed two stray ELF files (`--help`, `-o`) at
+  the repo root (removed `211d40e`) — B35/B-OP2 reproduced, which makes B-OP2 urgent. NEW B40 (Nyquist `(int)` UB), B41 (`fmaxf` signed zero),
+  B42 (pdlang stricter than hvcc on two `osc~` shapes). COMPLIANCE-MATRIX follows the operator's new protocol (status values only).
+- D86 (cycle 42, judge): **cycle 43 = K=2: `w1-mainclean` ‖ `w2-ctlvalue`.** B-OP2's own trigger ("a worker trips over the dead paths") fired in
+  cycle 42, so it is scheduled ahead of more signal breadth; it lives in `main.rs` / `lib.rs` / `slice0.rs` (dead `build_slice0_module`) plus the
+  ref cmps in `ci/run.sh` and `harness/bench.sh`. The control half's next loadbang-only group — value, routing and conversion objects, ~22 vectors —
+  lives in `control.rs` / `pdparse.rs` + the control runner. The only shared file would be `ci/run.sh` (w1's ref cmps vs w2's probe list), so w2 does
+  NOT edit it: upstream vectors are gated via `PDLANG_SUPPORTED` (w2's file) and w2's probes + judge j9 go in a probe list the next judge folds
+  into `ctlvec-pdlang` (as D81/D84 did for refusal corpora). If either worker needs a file the other owns, it STOPS that part and reports.

@@ -5,7 +5,7 @@ Owner: the JUDGE (Plan D13). An at-a-glance map of how much of hvcc's Pd object 
 itself (C6). Evidence and commentary live in the PROGRESS rulings and `harness/evidence/`,
 not here.
 
-Last updated: cycle 41
+Last updated: cycle 42
 
 ## Legend
 
@@ -69,11 +69,12 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `print` | debug print | static | trace | trace |
 | `+` `-` `*` `/` `div` | arithmetic | static | trace | trace |
 | `send`/`s` `receive`/`r` | control bus | static | trace | trace |
-| `pow` `min` `max` `mod` `%` … | binary math | none | — | — |
-| `>` `<` `==` `!=` `>=` `<=` | comparison | none | — | — |
-| `sqrt` `abs` `exp` `log` `sin` `cos` `tan` … | unary math | none | — | — |
+| `pow` `min` `max` `mod` `%` `atan2` | binary math | static | trace | trace |
+| `&&` `\|\|` `&` `\|` `<<` `>>` | logical / bitwise | static | trace | trace |
+| `>` `<` `==` `!=` `>=` `<=` | comparison | static | trace | trace |
+| `sqrt` `abs` `exp` `log` `sin` `cos` `tan` `atan` `wrap` | unary math | static | trace | trace |
 | `float`/`f` `int`/`i` | storage | none | — | — |
-| `bang`/`b` | bang | none | — | — |
+| `bang`/`b` | bang | static | trace | trace |
 | `metro` `timer` | timing | none | — | — |
 | `pack` `unpack` | list pack / unpack | none | — | — |
 | `list` | list ops | none | — | — |
@@ -101,7 +102,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 |---|---|
 | Signal objects lowered (`subset` or `static`) | 44 of 55 listed |
 | Signal objects `inf` on native and wasm | 44 |
-| Control objects lowered (`static`) | 12 |
+| Control objects lowered (`static`) | 40 |
+| hvcc verbatim `tests/test_control.py` vectors passing native + wasm (trace) | 42 of 108 |
 | hvcc verbatim `tests/pd/signal/*.pd` passing native + wasm | 12 |
 | Objects with Parser `full` | 0 |
 | Objects fully compliant | 0 |
