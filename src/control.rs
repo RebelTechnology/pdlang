@@ -6377,7 +6377,10 @@ fn thr_args(n: &Node) -> Result<(f32, f32, f32, f32), String> {
     let t_deb = v[1].max(0.0);
     let r_deb = v[3].max(0.0);
     for d in [t_deb, r_deb] {
-        if !(d as f64 * 192000.0 / 1000.0 < 2147483647.0) {
+        // NaN or >= 2^31 - 1 samples at 192 kHz: refused.
+        let fits = (d as f64 * 192000.0 / 1000.0).partial_cmp(&2147483647.0)
+            == Some(std::cmp::Ordering::Less);
+        if !fits {
             return Err(cerr(n, SIGCTL_DEB_REFUSAL));
         }
     }
