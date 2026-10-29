@@ -1,6 +1,6 @@
 # DESIGN — hvcc's `__log2~f` and `ftom~` / `powtodb~` / `rmstodb~` (BACKLOG B33, cycle 40)
 
-Status: **LANDED in cycle 41** (`w1-log2`, §6). Written as characterisation in cycle 40 (`w2-shimlog2`; no `src/` change then). pdlang still refuses all three
+Status: **LANDED in cycle 41** (`w1-log2`, §6). Written as characterisation in cycle 40 (`w2-shimlog2`; no `src/` — today `Project/` — change then). Until cycle 41 pdlang refused all three
 abstractions (`GRAPH LOWERING FAILED: ftom~ (node 3) needs hvcc's `__log2~f` primitive …`,
 `harness/evidence/shimlog2-cycle40/log2/pdlang_refusal.txt`). This doc is the recipe for the cycle that lowers them.
 All hvcc quotes are from mainline hvcc at `../owl-hvcc-migration/upstream/hvcc/` (git `6fa166d`, "Merge branch
@@ -187,7 +187,7 @@ operator rule forbids. Following hvcc's SSE/NEON approximation would miss the sc
 
 Evidence: `harness/evidence/log2-cycle41.txt` (index) and `harness/evidence/log2-cycle41/`.
 
-- **`__log2~f`** = `UnOp::Log2` in `src/src/slice0.rs` (`log2_f32`): `declare float @logf(float)` (external), ONE call per
+- **`__log2~f`** = `UnOp::Log2` in `Project/src/slice0.rs` (`log2_f32`): `declare float @logf(float)` (external), ONE call per
   `__log2~f` carrying the call-site attribute `nobuiltin`, then `fmul float f0x3FB8AA3B, %logf` (constant first, `LOG2_K =
   f32::from_bits(0x3FB8_AA3B)`; a unit test parses hvcc's literal `1.442695040888963` and checks the bits). No `llvm.log*`,
   no `log2f`, no fast-math flag. Same IR on native / wasm32 / thumbv7em (`log2-cycle41/ir_quotes.txt`). The linked
