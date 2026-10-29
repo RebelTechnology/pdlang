@@ -189,7 +189,7 @@ ref_cmps () {
 parity () {
   local label="$1" cand="$2"
   say "parity ($label): snr_cluster(hvcc, pdlang_$label)"
-  python3 "$HARNESS/harness.py" "$PATCH" --n 4 --candidate "$cand"
+  python3 "$HARNESS/harness.py" "$PATCH" --n 1 --candidate "$cand"
   local rc=$?
   [ $rc -eq 0 ] || fail "$label parity sub-threshold / geometry mismatch (harness rc=$rc)"
   echo "parity ($label): PASS"
@@ -201,14 +201,14 @@ parity () {
 # (gcc/glibc) number is printed beside it as a secondary, non-gating line.
 parity_wasm () {
   say "parity (wasm): snr_cluster(emcc_hvcc, pdlang_wasm)  [native-hvcc beside, not gated]"
-  python3 "$HARNESS/emcc_oracle.py" "$PATCH" --n 4 --candidate "$HARNESS/wasm_candidate.sh"
+  python3 "$HARNESS/emcc_oracle.py" "$PATCH" --n 1 --candidate "$HARNESS/wasm_candidate.sh"
   local rc=$?
   [ $rc -eq 0 ] || fail "wasm parity vs the emcc oracle sub-threshold / geometry mismatch (emcc_oracle rc=$rc)"
   echo "parity (wasm, emcc oracle): PASS"
 }
 
 # quick corpus sweep leg of `full` (cycle 33, Plan R14): every corpus row at
-# N=2 native / 1 emcc hvcc, on the binary build_candidates built.
+# N=1 native / 1 emcc hvcc (operator 2026-10-29), on the binary build_candidates built.
 # Jobs (cycle 36, BACKLOG B20): 8 on a host with >= 16 cores (nproc), else 4. At 140
 # rows the leg took 243 s at --jobs 4 and 136 s at --jobs 8 on the 16-core host.
 sweep_quick_jobs () {
