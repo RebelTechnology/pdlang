@@ -1,0 +1,293 @@
+# pdlang — DESIGN: the Pd front end (tokenizer, canvas-tree parser, `expr` grammar, migration)
+
+> **Status:** design, cycle 45 (`w2-parser`, BACKLOG B-OP3 first half, Plan D90). Part 1 is PROTOTYPED and proven
+> (`Project/src/pdlex.rs`, not wired into any emit path). Parts 2–4 are design only: nothing here switches the front end.
+> **Evidence:** `harness/evidence/parser-cycle45/` — `inventory.py` → `inventory.txt` / `counts.json` / `manifest.tsv`
+> (the measured construct inventory), `expr_inventory.py` → `expr_inventory.txt`, `driver_report.txt` (the tokenizer run
+> over every file + the differential against `pdparse`), `hvcc_quotes.txt` (every hvcc / Pd source line this design relies
+> on, quoted verbatim with line numbers; cited below as `[H6]`, `[P1]` …). Summary: `harness/evidence/parser-cycle45.txt`.
+> **Honesty (C6):** every count below was measured by those scripts on 2026-10-29; anything not measured is marked.
+
+## 0. What the front end has to read (measured)
+
+764 distinct `.pd` files: hvcc `tests/pd/**` (293), every patch the three corpora reference (198 + 120 + 37, incl. `=>`
+variants and the `@anchors` strings), hvcc's own abstraction library `pd2hv/libs/**` (142 — an abstraction-loading parser
+reads these too) and the OwlProgram / owl-patches `.pd` files (3, from a scratch snapshot, sha256 in
+`owl-snapshot.sha256`: the container does not mount those trees). 18 035 records, 115 197 atoms.
+
+| construct | records / atoms | files | rare-class carriers (all, when ≤ 12 files) |
+|---|---|---|---|
+| `#X obj` / `msg` / `connect` / `text` | 6549 / 1233 / 8639 / 238 | 760 / 360 / 753 / 88 | |
+| `#N canvas` (nested: depth 2 / 3) | 1046 | 764 (115 / 3) | depth 3: `libs/pd/poly.pd`, `speed/test-00-fire.pd`, `speed/test-01-fire.pd` |
+| `#X restore` (`pd` / `graph` / `@hv_obj` / other) | 282 (55 / 11 / 216 / 0) | 118 | |
+| `#X array` / `#A` / `#X coords` | 11 / 10 / 12 | 9 / 6 / 10 | `test-array*`, `test-tabread*`, `test-extern_table`, `test-tabwrite_hv_table`, `libs/pd/until.pd` (coords) |
+| `#X declare` (all `-path`; `-lib` 0) | 6 | 5 | `test-declare`, `test-dollar_arg`, `test-float`, `test-loadbang`, `test-route` |
+| `#X f N` (box width after a restore) | 1 | 1 | `test-subpatch` |
+| `#X floatatom` / `symbolatom` | 6 / 2 | 6 / 2 | `test-float`, `test-gui*`, `control_expr/test-isnan`, … |
+| width suffix `, f N` | 47 | 30 | (all 47 unescaped commas in the corpus are width suffixes) |
+| escapes `\$` / `\,` / `\;` / `\ ` / `\\` / other | 293 / 70 / 16 / 6 / 0 / 0 | 88 / 31 / 10 / 2 / 0 / 0 | `\ `: `test-extern_table`, `test-tabwrite_hv_table` |
+| `$0` in obj args / msg / array name | 62 / 1 / 1 | 8 / 1 / 1 | |
+| `$N` in obj args / msg / obj CLASS / restore / text | 66 / 37 / 6 / 54 / 64 | 46 / 30 / 2 / 29 / 47 | class: `libs/pd/poly.pd`, `control/abs/abs_float.pd` |
+| UNESCAPED `$1` | 2 | 1 | `judge-probes-cycle32/herr/e_dollar.pd` (an intended error probe) |
+| abstraction refs: local dir / `declare -path` | 306 / 5 | 119 / 5 | hvcc-tests alone: 79 local (`016-osc`, `t_delays*`, `gg_snapshot`, `abs/*`, …) |
+| refs that resolve into hvcc `libs/` (`pd`/`.`/`else`) | 2770 / 24 / 1 | 615 / 10 / 1 | hvcc implements `osc~`, `print`, `loadbang`, … as `libs/pd/*.pd` abstractions |
+| floats with an exponent | 50 | 31 | |
+| `inf` / `nan` TEXT | 7 | 7 | the B34 refusal rows `ctlbinop-cycle40/herr/e06`–`e12` |
+| records spanning physical lines | 76 | 43 | |
+| CRLF files / tabs / non-ASCII / 2 records on one line / double spaces | 2 / 0 / 0 / 0 / 0 | | CRLF: `guerilla/016-osc.pd`, `guerilla/016_delay.pd` |
+| `expr` / `expr~` / `fexpr~` boxes | 76 / 79 / 0 | | `expr_inventory.txt`; no `$s`, tables, `$x`/`$y`, `?:`, exponent or hex literals |
+
+## 1. The tokenizer (PROTOTYPED: `Project/src/pdlex.rs`)
+
+### 1.1 Rules — Pd's, not hvcc's
+
+The tokenizer implements Pd's own `binbuf_text` [P1] plus the dollar / separator view of `binbuf_restore` [P2]:
+* **Whitespace** = space, tab, CR, LF (runs collapse). **Unescaped `;` and `,` are atoms of their own** and end the atom
+  before them; a `;` ends a record. Records may span physical lines; nothing depends on line structure.
+* **Backslash** escapes the next byte, which is kept literally; `\\` is a backslash; an escaped space / tab / newline stays
+  inside the atom (`bladie\ @hv_table` is ONE atom `bladie @hv_table`). The backslash itself is fed to the float state
+  machine [P1], so any escaped atom is a symbol (`1\.5` is the symbol `1.5`).
+* **Float vs symbol** is Pd's 9-state machine: `-? ( D+ (. D*)? | . D+ ) ( [eE] [+-]? D+ )?`. So `1.`, `.5`, `-.5`, `1e5`,
+  `1e999` (→ inf, as Pd's `atof`) are floats; `+1`, `1e`, `inf`, `nan`, `Infinity`, `0x10`, `-` are **symbols**. The value
+  is the f64 Rust parses from the same text (Pd: `atof` then `t_float`; hvcc: Python `float()`, then `float` in C).
+* **Dollars**: a value with `$`+digit is a dollar atom — `Dollar(N)` if it is exactly `$` + digits (fits u32), else
+  `DollSym` (`$0-buf`, `$1x`). Files spell them `\$1`; an UNESCAPED `$1` is a file-level dollar Pd expands at load time
+  with no arguments → warning `unescaped-dollar`.
+* **Message separators**: an atom whose value is exactly `;` / `,` and came from `\;` / `\,` is `EscSemi` / `EscComma` —
+  the message-box separators of [P2] ("The symbol ";" goes to a semicolon") and of hvcc's `PdMessageObject` [H20].
+* **Width**: a record ending in unescaped `, f N` (N all digits) has Pd's box width, stripped into `Record::width`
+  (hvcc `RE_WIDTH = r", f \d+$"` [H1]). Any other unescaped `,` inside a record is kept and warned (`inner-comma`; 0 in the
+  corpus).
+* **Positions**: every token has (byte offset, 1-based line, 1-based byte column); diagnostics render as clang's
+  `file:line:col: error: message` (D57). Codes: `unterminated-record` (error), `dangling-escape` (error),
+  `unescaped-dollar`, `empty-record`, `inner-comma`, `long-atom` (warnings). The lexer never panics and never fails.
+* `MAXPDSTRING` (1000): Pd silently splits a longer atom; pdlex keeps it whole and warns (`long-atom`; 0 in the corpus).
+
+### 1.2 Where hvcc's own reader differs (pdlang follows Pd, and diagnoses hvcc's divergence)
+
+| hvcc `get_pd_line` / `split_line` [H3] | Pd [P1] | corpus count | pdlang |
+|---|---|---|---|
+| record ends only at a PHYSICAL line ending in `;` (not `\;`) | any unescaped `;` | 0 lines with 2 records | Pd rule; a later parser warning if a `;` is mid-line |
+| splits on ONE space (`(?<!\\)\ `): double spaces give empty tokens; tabs never split | whitespace runs | 0 double spaces, 0 tabs | Pd rule |
+| an unterminated last line is silently DROPPED | still evaluated | 0 files | error `unterminated-record` |
+| `\$N` substituted by `str.replace(r"\$m", …)` over `set(findall)` — `\$1` is a prefix of `\$10` [H17] | atom-level | 0 atoms carry both `$1` and `$1x` | atom-level substitution (correct) |
+| `inf` / `nan` text: `float()` accepts it — as an object CLASS it becomes a `__var` [H12]; as an arg it fails at generation (B34) | symbol | 7 (the B34 rows) | symbol; the parser keeps `check_nonfinite_args`' per-position refusal |
+
+### 1.3 Proof (cycle 45, `cargo test --lib -- --ignored corpus_driver`, in the container)
+
+`files=764 records=18035 tokens=133232 (semis=18035) panics=0 py_lex_mismatch=0`: every file tokenizes; records / atoms /
+semis / commas equal, per file, an independent Python port of `binbuf_text` (`inventory.py`). Lexical diagnostics: 2, both
+`unescaped-dollar` warnings in `judge-probes-cycle32/herr/e_dollar.pd` (3:22, 4:21) — a deliberately malformed probe (its
+corpus-errors row expects pdlang to refuse it). No file is otherwise malformed at the lexical level. Unit tests: 21, one per
+token class and per escape (`unit_tests.log`).
+
+## 2. The patch parser: a canvas TREE
+
+### 2.1 Data model
+
+```text
+PdFile   { path, canvases: Vec<Canvas> (canvases[0] = root), diags }
+Canvas   { header: Record (#N canvas x y w h [name font]), depth (root 1, = hvcc get_depth [H19]), parent: Option<CanvasId>,
+           kind: Root | Subpatch{name} | Graph (restore … graph) | HvObj{type, args} (restore … pd @hv_obj T …)
+                 | Abstraction{file, args, dollar_zero},
+           items: Vec<Item> (ordinal order), connects: Vec<Connect{src, outlet, dst, inlet, pos}>,
+           arrays: Vec<Array{name, size, values}>, declares: Vec<Declare>, coords: Option<Record> }
+Item     { ordinal, pos (file:line:col of its record), xy, width: Option<u32>,
+           kind: Obj{class: Token, args: Vec<Token>} | Msg{atoms} | Text | FloatAtom{atoms} | SymbolAtom{atoms}
+                 | Sub(CanvasId) | Empty }
+```
+
+### 2.2 The ordinal (node-index) rule — hvcc's, quoted
+
+An `#X connect` names objects by their 0-based ordinal **within their own canvas**. pd2hv advances `pd_obj_counter` on
+(quotes `[H6]`, `[H8]`, `[H13]`–`[H16]`): a nested `#N canvas … #X restore` (ONE ordinal in the parent), `#X text`,
+`#X obj` (also an empty one and `block~`), `#X floatatom` / `symbolatom`, `#X msg`. It does **not** advance on `#X connect`,
+`#X array` (array data), `#X declare`, `#X coords`, `#X f`, `#A`, `#N canvas` itself. An `expr` box with K `\;`-separated
+expressions becomes K objects but keeps ONE ordinal, its outlets remapped [H12], [H15] — the tree keeps it as one item.
+Unknown `#X <sel>` is an hvcc error ("Don't know how to parse line"), so the tree keeps it as a positioned error.
+
+`pdparse` differs on exactly two selectors (measured, §2.6 D1): it gives `#X declare` and `#X f` an ordinal.
+
+### 2.3 Abstractions and search paths — hvcc's order, quoted
+
+For `#X obj x y CLASS args…` after `$`-resolution of CLASS and args [H8], pd2hv tries, IN THIS ORDER [H9]–[H12]:
+1. **an abstraction** `CLASS.pd` in the directory of the file being parsed (the abstraction's own dir, not the root's),
+   then in every declared search path, **last added first** (`reversed(self.search_paths)`, [H4]); `search_paths[0]` is
+   the root patch's dir [H5]. Skipped if that file is already on the call stack (recursion guard, [H19]).
+2. `libs/pd_converted/CLASS.hv.json`, 3. `libs/heavy_converted/CLASS.hv.json`, 4. `libs/pd/CLASS.pd`, 5. `libs/heavy/CLASS.pd`
+   (`pdnam~`: arg made absolute), 6. `libs/else/CLASS.pd`, 7. `libs/cyclone/CLASS.pd`, 8. `libs/CLASS.pd` (sub-dir names
+   such as `else/knob`),
+9. a built-in class (`__PD_CLASSES`: `expr`, `t`, `s`, `r`, binops, `inlet`, …), 10. a float literal (`__var`),
+11. else the error "Don't know how to parse object".
+
+So **a user abstraction shadows every built-in** (a local `osc~.pd` wins). `#X declare` is honoured in the ROOT canvas only,
+and only `-path DIR` (relative to the root file's dir; a missing dir is a warning) [H16]; every other flag is a warning.
+Measured: 306 local-dir and 5 `declare -path` references; `-lib` / `-stdpath` 0. `floatatom` / `symbolatom` records are the
+`libs/pd/floatatom.pd` / `symbolatom.pd` abstractions fed `line[1:]` [H13].
+
+pdlang rule: steps 1 (user abstractions — parsed into `Canvas{kind: Abstraction}`) and 11 exactly as hvcc; steps 2–10 map to
+pdlang's NATIVE object table (pdlang lowers `osc~` / `print` / … itself; it never loads hvcc's `libs/`), with one
+constraint: a class hvcc resolves through `libs/` that pdlang does not implement must get the same refusal it gets today.
+The parser records which step resolved each class so a diagnostic can say "`foo` resolved to abstraction `abs/foo.pd`
+(found via `declare -path abs`)".
+
+### 2.4 `$0` and `$N` — as hvcc does it
+
+* `graph_args = [$0] + obj_args` per FILE instance; `$0` is a counter starting at **1001** (`__DOLLAR_ZERO = 1000`, `+= 1`
+  before each `graph_from_file`, [H2] [H5]) — depth-first parse order, root first. A sub-patch inherits its parent's
+  `graph_args` (same `$0`) [H6]. pdlang reproduces the counter exactly: `$0-name` sends / tables / receives become
+  `1001-name`, which reaches hashed message names, so the numbering is observable.
+* Resolution happens at PARSE time, for the object class, every object arg and array names [H8] [H14]: `\$N` with `N <
+  len(graph_args)` → `str(graph_args[N])`; else an `@hv_arg` default (or the "missing required argument" error); else `"0"`
+  (root, or a non-root abstraction under `raise_on_failure`) [H17]. The substituted text is `str()` of the graph arg:
+  `$0` is an int (`1001`), abstraction args are the caller's already-resolved arg STRINGS, so `1.50` stays `1.50`.
+* Message boxes are NOT resolved at parse time: `\$` → `$` and the `$N` stays a run-time message dollar; hvcc rejects a
+  dollar embedded in a longer atom ("Heavy does not yet support message concatenation", [H20]).
+* `#X restore … pd @hv_obj T args`: args resolved with `raise_on_failure=False` (unresolved → None = "use default") [H7].
+* pdlang substitutes per ATOM (a `Dollar(N)` token, or each `$N` inside a `DollSym`), avoiding hvcc's `$1`/`$10` prefix
+  hazard (0 occurrences measured, so no observable divergence today).
+
+### 2.5 Replacing `pdparse::parse_patch` without moving any IR
+
+Every consumer (`main.rs:138`, `slice0`, `control`) reads `pdparse::Patch { nodes, edges, ignored_records, nonfinite_args,
+nesting }`. The new front end produces the tree, then an adapter `PdFile::to_patch(Compat)` builds that same `Patch`:
+* `Compat::Pdparse` reproduces today's `Patch` bit for bit — including the three defects below, the cycle-41 control `pd`
+  flattening (`SUB_BASE * k + local` indices, inlets / outlets x-sorted as [H18], edges re-routed through them), the
+  cycle-42 `@hv_obj log2 / log10` collapse, `body` raw tokens for `msg` / `dac~` / `print`, and the `f64` arg rule.
+  Its gate is STRUCTURAL: `to_patch(Compat::Pdparse) == parse_patch()` on all 764 manifest files (the differential driver
+  of §1.3 already checks the record / atom half of this on every file), then `--compare-bin` 0 differing.
+* `Compat::Hvcc` is the target: hvcc's ordinal rule (§2.2), escaped spaces kept, one ordinal space per canvas.
+No IR builder changes in the switch step; the flattening code moves from `pdparse.rs` into the adapter unchanged.
+
+### 2.6 `pdparse` defects found by the differential (for the judge's BACKLOG; NOT fixed here — `pdparse.rs` is w1's)
+
+pdparse accepts all 764 files. Of its 758 flat parses, 756 are identical to pdlex's record / atom split under pdparse's own
+node rule; its 6 flattened parses have identical node multisets. Every difference:
+* **D1 — `#X declare` and `#X f` take an ordinal.** `pdparse` treats them as unrecognised node-creating records; hvcc
+  (and Pd) do not [H16]. Every later ordinal in that canvas is off by one, so `#X connect` MIS-WIRES. Measured in
+  `test-declare`, `test-dollar_arg` (6 edges past the record), `test-float` (16), `test-loadbang` (1), `test-route` (10) and
+  `test-subpatch` (`#X f 25` after its last object: harmless there). E.g. `test-route.pd`'s `#X connect 0 0 5 0`
+  (msg `pitch 30` → `route_test`) reads, under pdparse, as declare-record → `declare` object. None of these is a gated
+  vector today (all 5 are in the unsupported set), so nothing passes by accident.
+* **D2 — escaped spaces split.** `split_whitespace` on raw text cuts `bladie\ @hv_table` into `bladie\` + `@hv_table`
+  (`test-extern_table` nodes 9–10, `test-tabwrite_hv_table` nodes 21–22). hvcc keeps one arg `bladie @hv_table` [H3]
+  (then splits it on purpose for the `@hv_table` flag [H14]). The only 2 flat differences.
+* **D3 — a multi-canvas file that is not flattenable is parsed FLAT**: the sub-canvas's objects take root ordinals and its
+  `#X connect` lines are read as root edges. 112 accepted files: 99 in hvcc `libs/`, 13 hvcc tests, **0 in the three
+  corpora** (the one nested `corpus-errors` patch is one of the 6 pdparse flattens). Documented as out of scope in
+  `pdparse.rs`; measured here so the switch knows its size; no gated row reaches it.
+* Classification (not a defect): 7 `inf` / `nan` / `Infinity` / `NaN` args are `Arg::Num` in pdparse (Rust's `f64` parse)
+  and symbols in Pd; `check_nonfinite_args` refuses them where hvcc does (B34), so the end result agrees. Every other
+  obj-arg atom classifies identically under both rules (Pd's float set is a subset of Rust's).
+
+## 3. The `expr` grammar
+
+### 3.1 What the oracle actually accepts
+
+* **`expr~`** is parsed by hvcc's Arpeggio PEG [H22]: precedence (low→high) `||`, `&&`, `|`, `^`, `&`, `== !=`,
+  `<= >=`, **`< >` (a SEPARATE, tighter level than `<= >=`)**, `<< >>`, `+ -`, `* / %`, unary `- ~ !`, primary; variables
+  `$[fisv]N`; 47 function names (`abs` … `trunc`, incl. `nearbyint`; `size` / `sum` commented out); args separated by
+  `\,`; numbers `\d+\.\d+` | `\d+` (no exponent, no leading dot, no hex). The AST folds every binary level LEFT-to-right and
+  unary right-recursively [H23].
+* **control `expr` is not parsed by hvcc at all**: the text is rewritten into a C expression (`\,` → `,`, `$fN` / `$iN` →
+  `((float|int)(args[N-1]))`, function names → `hv_*`) and compiled by the C compiler [H24]. Its accepted language is C's
+  expression grammar over those names: whatever compiles (incl. `?:`, exponent and hex literals, C's `<`/`<=` at ONE level).
+  `$s` is unsupported (`todo(dgb)`). Multiple `\;` expressions are split into separate objects (reversed for `expr`) [H12].
+* hvcc has **no `fexpr~`** (no file under `hvcc/` or `tests/` mentions it), no tables (`name[i]`), no `$x`/`$y` history,
+  no strings, no `=` store.
+* **Pd's `x_vexp`** [P3]–[P5]: an operator-precedence parser; levels (low→high) `;`, `,`, `=`, `||`, `&&`, `|`, `^`, `&`,
+  `== !=`, `< <= > >=` (ONE level), `<< >>`, `+ -`, `* / %`, unary `- ~ !`, then `] [ ) (`; it splits at the LAST
+  lowest-precedence operator (`<= pre`), i.e. binary operators are left-associative; tables `name[expr]`, `$sN[...]`,
+  `fexpr~`'s `$xN[k]` / `$yN[k]`, quoted strings, `=` stores.
+* Corpus (measured, `expr_inventory.txt`): 76 `expr`, 79 `expr~`, 0 `fexpr~`; operators used: all of `|| && | ^ & == != <
+  > <= >= << >> % ~ !`; variables `$f $i $v`; 1 multi-expression box each; none of `?:`, `=`, `$s`, tables, history,
+  strings, exponent / hex literals.
+
+### 3.2 The grammar pdlang accepts (EBNF; one grammar, two precedence profiles)
+
+```ebnf
+box         = expression , { "\;" , expression } ;             (* one outlet per expression *)
+expression  = binary(0) ;
+binary(p)   = unary , { BINOP(q) , binary(q+1) }  (* while level(BINOP) = q >= p ; left-assoc *) ;
+unary       = ( "-" | "~" | "!" ) , unary | postfix ;
+postfix     = primary , [ "[" , expression , "]" ] ;            (* tables / history: Pd profile only *)
+primary     = number | variable | call | "(" , expression , ")" | symbol ;
+call        = FUNC , "(" , [ expression , { "," , expression } ] , ")" ;   (* "," is the file's "\," *)
+variable    = "$" , ( "f" | "i" | "s" | "v" | "x" | "y" ) , DIGIT , { DIGIT } ;
+number      = DIGIT+ , [ "." , DIGIT* ] , [ EXP ] | "." , DIGIT+ , [ EXP ] ;  EXP = ( "e" | "E" ) , [ "+" | "-" ] , DIGIT+ ;
+```
+
+| level | `hvcc-expr~` profile [H22] | `pd` / control-`expr` (C) profile [P3] |
+|---|---|---|
+| 1 | `\|\|` | `\|\|` |
+| 2 | `&&` | `&&` |
+| 3 | `\|` | `\|` |
+| 4 | `^` | `^` |
+| 5 | `&` | `&` |
+| 6 | `== !=` | `== !=` |
+| 7 | `<= >=` | `< <= > >=` |
+| 8 | `< >` | `<< >>` |
+| 9 | `<< >>` | `+ -` |
+| 10 | `+ -` | `* / %` |
+| 11 | `* / %` | |
+
+The `expr~` profile reproduces hvcc's (non-C) split of the comparison level, because hvcc is the parity oracle; the
+difference is observable (`a < b <= c`) but 0 corpus boxes mix the two. Numbers in the `hvcc-expr~` profile reject
+exponents / leading dots with a diagnostic naming hvcc's restriction; the control-`expr` profile accepts C's. Feature gates
+(`$s`, tables, history, `=`) are parse-level diagnostics ("hvcc does not support …") rather than grammar holes, so the error
+names the construct and its position. The expr lexer runs over the box's atoms joined by single spaces (the atom
+boundaries do not delimit expr tokens: `$f1*2` is one Pd atom), positions mapped back to file:line:col through the atom
+table.
+
+### 3.3 Technique: hand-written precedence climbing (Pratt), not an LALR(1) generator
+
+* **Error messages.** Precedence climbing knows, at every failure, the operator it is parsing and the token it expected
+  ("expected `)` to close the call to `atan2` opened at 4:18"); errors carry the atom's file:line:col (D57). An LALR(1)
+  generator (lalrpop) reports "unexpected token, expected one of [...]" over its terminal set unless every error state is
+  hand-annotated; good messages need extra grammar work there.
+* **Maintainability.** The grammar is ~10 levels of one rule shape; the precedence profile is a TABLE (§3.2), so supporting
+  both hvcc's and Pd's ladder is a data change, not a second grammar. A generator adds a build-time code-generation step and
+  a new crate dependency (`Cargo.toml` is pinned and not this worker's; adding one is a judge decision). The RESEARCH note
+  (Part C.2/C.4) names hand-written Pratt as the always-viable fallback; it also says `pest` is "already a pdlang
+  dependency" — **measured false**: `Project/Cargo.toml` depends on `inkwell` only. That removes the note's main reason to
+  prefer `pest` (no new dependency), so the fallback becomes the choice; C.5 Q1 (does `pest`'s PrattParser reproduce hvcc's
+  associativity?) is moot because the hand-written table encodes it directly.
+* **Fidelity.** Pd's own `x_vexp` IS an operator-precedence parser [P4] [P5] (it picks the last lowest-precedence operator
+  = left-associative binaries, unary right-recursive) — precedence climbing reproduces it level for level; hvcc's PEG folds
+  left-to-right [H23], same associativity. LL(k) recursive descent without precedence climbing would need one function per
+  level per profile; LALR(1) would need `%left` declarations per profile and two grammars or a generated pair.
+* The `.pd` RECORD grammar needs no parser generator either: it is a flat record list whose structure is the canvas stack
+  (`#N canvas` push, `#X restore` pop) — a loop over `pdlex::Record`s (RESEARCH Part C.4: "a small hand-written record
+  lexer fits better than a full PEG").
+
+## 4. Migration plan (each step separately proven; B-OP3's gate everywhere)
+
+Standing gate for every step: `ci/run.sh full` EXIT 0; no sweep row loses its parity result; `--compare-bin` vs the step's
+base on `corpus.txt` / `corpus-errors.txt` / `corpus-negative.txt` with every differing file PREDICTED (by this inventory)
+and explained, refs re-baselined deliberately and only where the IR change is explained and no worse (instruction count,
+bench).
+
+| step | what | gate (beyond the standing one) | unlocks |
+|---|---|---|---|
+| S1 (cycle 45, done) | `pdlex` tokenizer + this design | 0 panics over 764 files; = Python port per file; differential vs pdparse explained | — |
+| S2 | tree parser `PdFile` + `to_patch(Compat::Pdparse)`, NOT wired in | `to_patch == parse_patch` (struct equality) on all 764 files, incl. D1–D3 reproduced | — |
+| S3 | switch `main.rs` / `slice0` / `control` to the tree front end in `Compat::Pdparse` | compare-bin **0 differing** on the 3 corpora; refs IDENTICAL; ctlvec bad=0; sweep-err refusals unchanged | positions available for diagnostics |
+| S4 | hvcc ordinal rule + escaped spaces (fix D1, D2) | differing set ⊆ the 7 predicted files (5 `declare`, `test-subpatch`, 2 `\ `) — inventory: 0 of them in the 3 corpora, so compare-bin stays 0 | prerequisite for test_route, test_float, test_dollar_arg, test_loadbang, test_declare |
+| S5 | one ordinal space per canvas + general `pd` sub-patch flattening incl. signal sub-patches (fix D3) | compare-bin 0 differing predicted (no D3 file is in the 3 corpora); new sub-patch probes MATCH | test_subpatch, test_inlet (with `inlet~`/`snapshot~`), sub-patch probes |
+| S6 | user abstractions (local dir, `declare -path`, hvcc order §2.3), `$0` counter and `$N` substitution (§2.4), `floatatom` via its abstraction semantics | the verbatim vectors below MATCH all 7 columns + ARM link; a shadowing probe (local `osc~.pd`) behaves as hvcc | test_loadbang, test_declare, test_local_search, test_dollar_arg, test_top_level_dollar_args, test_variable_args, test_list_store2 (+ w1's del dispatch and `send`) |
+| S7 (Phase 4, D57) | clang-style diagnostics from the tree's positions (`-fdiagnostics-format=json`) | DevX suite baseline first (D57) | DevX scenarios |
+| S8 (Phase 5, D26) | `expr` / `expr~` parser of §3 + lowering; `fexpr~` only beyond hvcc parity | `test_control_expr.py` / `test_signal_expr.py` vectors under the SNR oracle | 76 + 79 corpus boxes |
+
+The unlock column is the expected prerequisite set read from each vector's constructs (inventory carriers); whether a vector
+then MATCHES is measured when that step runs, not claimed here.
+
+## 5. Honest limits
+
+* The OwlProgram set is 3 files (`TestPatches/HeavyTest`, `owl-patches/MyPatches/{template,witch-template}`); the other
+  OwlProgram `.pd` files live in its hvcc fork (`Tools/hvcc/`), which is not the patch set and was not scanned.
+* The differential compares the record / atom split through `pdparse`'s PUBLIC `Patch` (its record splitter is private):
+  names, args, message bodies, edges, ignored-record counts per node — not placeholder records' own tokens, which pdparse
+  discards.
+* Pd quotes are from Pd `master` 75381de (2026-10-29), not a pinned Pd release; `binbuf_text` has been stable for years but
+  a later Pd could differ.
+* Parts 2–4 are design: no tree parser, adapter, abstraction loader or expr parser exists yet.

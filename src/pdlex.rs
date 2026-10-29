@@ -987,6 +987,7 @@ mod tests {
         let (mut nrec, mut ntok, mut nsemi) = (0usize, 0usize, 0usize);
         let mut kinds: BTreeMap<&'static str, usize> = BTreeMap::new();
         let mut panics = 0usize;
+        let mut missing: Vec<String> = Vec::new();
         let mut py_mismatch = 0usize;
         let mut diag_lines: Vec<String> = Vec::new();
         let mut diag_count: BTreeMap<String, usize> = BTreeMap::new();
@@ -1006,7 +1007,15 @@ mod tests {
             .filter(|l| !l.starts_with('#') && !l.is_empty())
         {
             let path = line.split('\t').next().unwrap().to_string();
-            let src = std::fs::read(&path).expect("read");
+            // scratch-resident entries (anchors, owl snapshot) vanish with their session:
+            // count them instead of failing (regenerate with inventory.py).
+            let src = match std::fs::read(&path) {
+                Ok(s) => s,
+                Err(_) => {
+                    missing.push(path);
+                    continue;
+                }
+            };
             files += 1;
             let res = std::panic::catch_unwind(|| lex_records(&src));
             let (recs, diags) = match res {
@@ -1168,9 +1177,18 @@ mod tests {
         );
         s.push(format!("manifest: {}", manifest.display()));
         s.push(format!(
-            "lex: files={} records={} tokens={} (semis={}) panics={} py_lex_mismatch={}",
-            files, nrec, ntok, nsemi, panics, py_mismatch
+            "lex: files={} records={} tokens={} (semis={}) panics={} py_lex_mismatch={} missing={}",
+            files,
+            nrec,
+            ntok,
+            nsemi,
+            panics,
+            py_mismatch,
+            missing.len()
         ));
+        for m in &missing {
+            s.push(format!("  MISSING {}", m));
+        }
         s.push(format!("token kinds: {:?}", kinds));
         s.push(format!(
             "diagnostics: {} {:?}",
