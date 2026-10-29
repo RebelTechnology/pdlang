@@ -15406,5 +15406,11 @@ mod timed_delivery_tests {
         assert!(!init.contains("call void @pdlang_host_print"));
         assert!(ir.contains("tev.check"));
         assert!(!ir.contains("fast"), "no fast-math flags");
+        // docs/STATE-ABI.md: test-pipe.pd = now, ev + tev_next, tev_n + 3 + 3 = 10 slots -> 48 bytes.
+        let pipe = pdparse::parse_patch(&up("test-pipe.pd")).unwrap();
+        let mp = build_ctx_module_from_graph_seeded(&ctx, "p", &pipe, None).unwrap();
+        let irp = mp.print_to_string().to_string();
+        let sz = irp.split("define i32 @pdlang_ctx_size").nth(1).unwrap();
+        assert!(sz.contains("ret i32 48"), "{}", &sz[..sz.len().min(200)]);
     }
 }
