@@ -568,7 +568,47 @@ pub const PRODUCTION: Compat = Compat::Hvcc;
 /// the same [`ParseError`] (record number + reason) `pdparse::parse_patch` returns for it (the D1 /
 /// D2 fixes change no accept / reject: measured by the corpus driver).
 pub fn parse_patch_file(path: &str, text: &str) -> Result<Patch, ParseError> {
-    PdFile::parse(path, text).to_patch(PRODUCTION)
+    let f = PdFile::parse(path, text);
+    let mut p = f.to_patch(PRODUCTION)?;
+    p.arrays = array_decls(&f);
+    Ok(p)
+}
+
+/// Cycle 50 (B19 step 13): every `#X array` record of `f` (all canvases, FILE order) as pd2hv
+/// reads it (`harness/evidence/tables-cycle50/hvcc_quotes.txt` [P3] [P5]): the name atom
+/// unescaped (an escaped space kept: `array1 @hv_table`), the size atom's text, and the values of
+/// every `#A` row of that array APPENDED in record order — hvcc checks that a row's start index
+/// is a number and then ignores it, and skips a row any of whose values is not a number
+/// (`float(f)` raising, caught by `except ValueError: continue`). `$` in the name is resolved by
+/// [`load_patch_file`]'s expander before this runs ([A16]).
+pub fn array_decls(f: &PdFile) -> Vec<pdparse::ArrayDecl> {
+    let is_num = |t: &str| t.parse::<f64>().is_ok();
+    let mut v: Vec<(usize, pdparse::ArrayDecl)> = Vec::new();
+    for c in &f.canvases {
+        for a in &c.arrays {
+            let rec = &f.records[a.rec];
+            let mut values = Vec::new();
+            for &ri in &a.data {
+                let r = &f.records[ri];
+                let idx_ok = r.text(1).map(is_num).unwrap_or(false);
+                let vals: Vec<&str> = r.atoms.iter().skip(2).map(|t| t.text.as_str()).collect();
+                if idx_ok && vals.iter().all(|t| is_num(t)) {
+                    values.extend(vals.iter().map(|t| t.to_string()));
+                }
+            }
+            v.push((
+                a.rec,
+                pdparse::ArrayDecl {
+                    name: a.name.as_ref().map(|t| t.text.clone()).unwrap_or_default(),
+                    size: rec.text(3).unwrap_or("").to_string(),
+                    values,
+                    at: format!("{}:{}:{}", f.path, rec.start.line, rec.start.col),
+                },
+            ));
+        }
+    }
+    v.sort_by_key(|(r, _)| *r);
+    v.into_iter().map(|(_, a)| a).collect()
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -825,7 +865,8 @@ pub fn load_patch_file(path: &str, text: &str) -> Result<Patch, LoadError> {
 /// [`load_patch_file`] plus what it did.
 pub fn load_patch_file_info(path: &str, text: &str) -> Result<(Patch, LoadInfo), LoadError> {
     let root = PdFile::parse(path, text);
-    let base = root.to_patch(PRODUCTION).map_err(LoadError::Parse)?;
+    let mut base = root.to_patch(PRODUCTION).map_err(LoadError::Parse)?;
+    base.arrays = array_decls(&root);
     let dir = std::path::Path::new(path)
         .parent()
         .map(|d| d.to_path_buf())
@@ -848,7 +889,7 @@ pub fn load_patch_file_info(path: &str, text: &str) -> Result<(Patch, LoadInfo),
     }
     let virt = virt.expect("changed");
     let vf = PdFile::parse(path, &virt);
-    let patch = if ex.info.instances > 0 {
+    let mut patch = if ex.info.instances > 0 {
         match legacy::flattened(&vf, PRODUCTION) {
             Ok(Some(p)) => p,
             Err(e) => return Err(LoadError::Parse(e)),
@@ -871,6 +912,8 @@ pub fn load_patch_file_info(path: &str, text: &str) -> Result<(Patch, LoadInfo),
     } else {
         vf.to_patch(PRODUCTION).map_err(LoadError::Parse)?
     };
+    // Cycle 50: the `#X array` records of the `$`-resolved file ([A16], [P3]).
+    patch.arrays = array_decls(&vf);
     Ok((patch, ex.info))
 }
 
@@ -2824,6 +2867,38 @@ mod tests {
             only(-1),
             only(1)
         )
+    }
+
+    /// Cycle 50 (B19 step 13): the binary's front end fills `Patch::arrays` from the tree — the
+    /// name `$`-resolved (root `$0` = 1001, [A16]), an escaped space kept (`b @hv_table`), `#A`
+    /// rows appended in record order (a row with a non-number skipped, [P5]); `to_patch` and
+    /// `pdparse::parse_patch` leave it empty.
+    #[test]
+    fn array_records_reach_the_patch() {
+        let text = "#N canvas 0 0 100 100 10;\n#N canvas 0 22 450 278 (subpatch) 0;\n\
+            #X array \\$0-a 3 float 3;\n#A 0 1 2;\n#A 5 3;\n#A 0 4 nope;\n#X restore 10 10 graph;\n\
+            #N canvas 0 22 450 278 (subpatch) 0;\n#X array b\\ @hv_table 1 float 2;\n\
+            #X restore 10 10 graph;\n";
+        let p = load_patch_file("t.pd", text).expect("loads");
+        let got: Vec<(String, String, Vec<String>)> = p
+            .arrays
+            .iter()
+            .map(|a| (a.name.clone(), a.size.clone(), a.values.clone()))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                (
+                    "1001-a".into(),
+                    "3".into(),
+                    vec!["1".into(), "2".into(), "3".into()]
+                ),
+                ("b @hv_table".into(), "1".into(), vec![]),
+            ]
+        );
+        assert_eq!(p.arrays[0].at, "t.pd:3:1");
+        assert!(tree(text).to_patch(Compat::Hvcc).unwrap().arrays.is_empty());
+        assert!(pdparse::parse_patch(text).unwrap().arrays.is_empty());
     }
 
     #[test]

@@ -350,6 +350,23 @@ two instances print `a1003` / `a1005`, = hvcc's counter after `loadbang` (+1) an
 delay-line names stay held (what hvcc names that table: not measured). Row `herr39_e04_print_label_dollar` is retired:
 its patch, copied with a golden (`probes/e04c49_print_label_dollar0`), MATCHES (`1001-x: bang`).
 
+### 2.11 `#X array` records reach the Patch (cycle 50, B19 step 13)
+
+An `#X array` + its `#A` rows are records, not nodes (they take no ordinal, `[H6]`), so `Patch::nodes` / `edges`
+never held them. Cycle 50 adds `Patch::arrays: Vec<ArrayDecl>` (`pdparse.rs`), filled ONLY by the binary's front end:
+`pdtree::parse_patch_file` and `pdtree::load_patch_file` call `array_decls` on the canvas tree they lowered (the
+`$`-resolved virtual file when the expander resolved anything, so `\$0-array2` at the root is `1001-array2`, [A16]).
+Per array, in FILE order across all canvases: the name atom unescaped (`array1\ @hv_table` -> `array1 @hv_table`, the
+D2-fixed reading), the SIZE atom's text, and the value atoms of every `#A` row of that array APPENDED in record order —
+pd2hv checks that a row's start index is a number and then IGNORES it, and skips a row any of whose values is not a
+number (`harness/evidence/tables-cycle50/hvcc_quotes.txt` [P3] [P5]) — plus the record's `file:line:col`.
+`PdFile::to_patch` (either `Compat`) and `pdparse::parse_patch` leave `arrays` empty, so the S2 proof (`to_patch(Pdparse)
+== parse_patch`), the S4 carrier set (`bits_eq` compares nodes / edges / nesting, not `arrays`) and S6's
+`load_patch_file == parse_patch_file` on a file that loads nothing (both fill it from the same tree) are unchanged
+(driver in `ci/run.sh quick`). An array inside a user abstraction is still refused (the flattening's S5 rule). Unit test
+`pdtree::tests::array_records_reach_the_patch`. What the records MEAN (sizes, values, names) is `control::table_defs`
+(DESIGN-control-runtime §18).
+
 ## 3. The `expr` grammar
 
 ### 3.1 What the oracle actually accepts
