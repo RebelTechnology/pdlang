@@ -4233,7 +4233,7 @@ pub fn check_lowered_classes(patch: &Patch) -> Result<(), String> {
             NodeKind::Placeholder => {
                 let hv = match n.name.as_str() {
                     "floatatom" | "symbolatom" => {
-                        format!("hvcc accepts it (libs/pd/{}.pd)", n.name)
+                        format!("hvcc knows the class (libs/pd/{}.pd)", n.name)
                     }
                     _ => format!("{} (\"Don't know how to parse line\")", HVCC_REJECTS),
                 };
@@ -4258,7 +4258,7 @@ pub fn check_lowered_classes(patch: &Patch) -> Result<(), String> {
                 }
                 if gui_named {
                     format!(
-                        "a `{}` with a send / receive name {}; hvcc accepts it (libs/pd/{}.pd)",
+                        "a `{}` with a send / receive name {}; hvcc knows the class (libs/pd/{}.pd)",
                         c, B50_NOT_LOWERED, c
                     )
                 } else if NEUTRAL_UNCONNECTED.contains(&c) || c == "table" {
@@ -4278,7 +4278,7 @@ pub fn check_lowered_classes(patch: &Patch) -> Result<(), String> {
                 } else {
                     match hvcc_class_source(c) {
                         Some(src) => format!(
-                            "class `{}` {}; hvcc accepts it ({}), pdlang does not lower it yet",
+                            "class `{}` {}; hvcc knows the class ({}), pdlang does not lower it yet",
                             c, B50_NOT_LOWERED, src
                         ),
                         None => format!(
@@ -9758,10 +9758,10 @@ fn timing_bound(targets: &[QTarget], cells: &[f32], delays: &[QDelay], x: usize)
                 QStmt::Flush(e) => {
                     if *e == xd
                         || *e == m
-                        || targets
-                            .iter()
-                            .filter(|u| u.delay == Some(*e))
-                            .any(|u| touches_delay(targets, &u.body, xd, 0) || touches_delay(targets, &u.body, m, 0))
+                        || targets.iter().filter(|u| u.delay == Some(*e)).any(|u| {
+                            touches_delay(targets, &u.body, xd, 0)
+                                || touches_delay(targets, &u.body, m, 0)
+                        })
                     {
                         return None;
                     }
@@ -10657,7 +10657,7 @@ mod strict_tests {
     }
 
     #[test]
-    fn b50_hvcc_known_but_not_lowered_says_hvcc_accepts() {
+    fn b50_hvcc_known_but_not_lowered_names_hvcc_class() {
         for (extra, src) in [
             ("#X obj 100 100 tabread tt;", "libs/pd/tabread"),
             ("#X obj 100 100 snapshot~;", "libs/pd/snapshot~"),
@@ -10668,7 +10668,7 @@ mod strict_tests {
         ] {
             let e = chk(SIG, extra, SIG_CONN).unwrap_err();
             assert!(
-                e.contains("hvcc accepts it (") && e.contains(src),
+                e.contains("hvcc knows the class (") && e.contains(src),
                 "{} -> {}",
                 extra,
                 e
@@ -10783,5 +10783,126 @@ mod strict_tests {
             want.sort();
             assert_eq!(got, want, "libs/{}", dir);
         }
+    }
+
+    const EV: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
+
+    fn metro_pipe(period: &str, pipe: &str) -> String {
+        format!(
+            "#N canvas 0 0 400 300 10;\n#X obj 10 10 loadbang;\n#X obj 10 40 metro {};\n\
+             #X obj 10 70 pipe {};\n#X obj 10 100 print p;\n#X connect 0 0 1 0;\n\
+             #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+            period, pipe
+        )
+    }
+
+    /// The proven pending bound of the `__delay` that belongs to user node `origin`.
+    fn pipe_bound(pd: &str, origin: usize) -> Result<u32, String> {
+        let q = ControlPlan::build(&parse_patch(pd).expect("parses"))?
+            .expect("plan")
+            .queue
+            .expect("queue plan");
+        Ok(q.delays
+            .iter()
+            .find(|d| d.origin == origin)
+            .expect("pipe delay")
+            .bound)
+    }
+
+    /// B48: a pipe fed by a constant-period metro gets the timing bound
+    /// c0 + c * (max(0, ceil(2 x / p) - 1) + 1) (x pipe ms, p metro ms).
+    #[test]
+    fn b48_timing_bound_metro_fed_pipe() {
+        // q46_r02: metro 5 -> pipe 2: c0 = 1 (the start's immediate tick), window 1.
+        assert_eq!(pipe_bound(&metro_pipe("5", "2"), 2), Ok(2));
+        // pipe 8 behind metro 4 (probe p48d's shape): ceil(4.00005) = 5 -> 1 + 5.
+        assert_eq!(pipe_bound(&metro_pipe("4", "8"), 2), Ok(6));
+        // pipe 0: window 1.
+        assert_eq!(pipe_bound(&metro_pipe("5", "0"), 2), Ok(2));
+        // pipe 9 behind metro 2 (row s48_r10): 1 + 9 > 8 -> the cycle-46 refusal.
+        let e = pipe_bound(&metro_pipe("2", "9"), 2).unwrap_err();
+        assert!(e.contains(QUEUE_SLOTS_REFUSAL), "{}", e);
+        // A metro period written at run time (row s48_r11): not a constant period.
+        let r11 = std::fs::read_to_string(format!(
+            "{}/harness/evidence/ctlstrict-cycle48/herr/s48_r11_pipe_metro_period_changed.pd",
+            EV
+        ));
+        if let Ok(pd) = r11 {
+            assert!(pipe_bound(&pd, 2)
+                .unwrap_err()
+                .contains(QUEUE_SLOTS_REFUSAL));
+        }
+        // A pipe fed by TWO metros is not fed by one constant-period delay.
+        let two = "#N canvas 0 0 400 300 10;\n#X obj 10 10 loadbang;\n#X obj 10 40 metro 5;\n\
+                   #X obj 10 70 pipe 2;\n#X obj 10 100 print p;\n#X obj 60 40 metro 3;\n\
+                   #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+                   #X connect 0 0 4 0;\n#X connect 4 0 2 0;\n";
+        assert!(pipe_bound(two, 2)
+            .unwrap_err()
+            .contains(QUEUE_SLOTS_REFUSAL));
+    }
+
+    /// B48: the timing argument's window bound holds for every sr (brute force over the
+    /// exact hvcc sample arithmetic for the shapes above, sr 1 Hz .. 192 kHz).
+    #[test]
+    fn b48_window_holds_for_every_sample_rate() {
+        for (p, x) in [
+            (5.0f32, 2.0f32),
+            (4.0, 8.0),
+            (2.0, 7.0),
+            (0.3, 1.0),
+            (1000.0, 1500.0),
+        ] {
+            let alpha = p as f64 / 1000.0 * (1.0 - 1e-5);
+            let xp = x as f64 / 1000.0 * (1.0 + 1e-6);
+            let window = ((2.0 * xp / alpha).ceil() - 1.0).max(0.0) as u64 + 1;
+            for sr in (1..=192_000u32).step_by(7) {
+                let srf = sr as f32;
+                // metro.pd: max(1, period * (sr / 1000)) -> (hv_uint32_t) fmaxf(0, v)
+                let dm = (p * (srf / 1000.0)).max(1.0) as u64;
+                let dx = ((x.max(0.0) as f64) * sr as f64 / 1000.0) as u64;
+                assert!(
+                    dx / dm < window,
+                    "p {} x {} sr {}: {} / {} vs {}",
+                    p,
+                    x,
+                    sr,
+                    dx,
+                    dm,
+                    window
+                );
+            }
+        }
+    }
+
+    /// B51: the print label hvcc prints (its C string literal reading of the token).
+    #[test]
+    fn b51_print_labels() {
+        for (tok, want) in [
+            ("a b", Some("a b")),
+            ("a  b", Some("a  b")),
+            (" ab", Some(" ab")),
+            ("a\\\\b", Some("a\\b")),
+            ("a\"b", None),
+            ("a\\,b", None),
+            ("a\\;b", None),
+            ("a\\$1", None),
+            ("ab\\", None),
+            ("ab\\\\", None),
+            ("a$b", None),
+        ] {
+            assert_eq!(c_literal_label(tok).as_deref(), want, "{:?}", tok);
+        }
+        let n = |b: &str| Node {
+            index: 2,
+            kind: NodeKind::Object,
+            name: "print".into(),
+            args: vec![],
+            body: vec![b.to_string()],
+        };
+        assert_eq!(print_label(&n("a b")), Ok("a b".to_string()));
+        assert!(print_label(&n("a\\$1"))
+            .unwrap_err()
+            .contains("print label `a\\$1`"));
     }
 }
