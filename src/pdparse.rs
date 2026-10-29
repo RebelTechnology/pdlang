@@ -1071,4 +1071,46 @@ mod tests {
         assert!(q.nesting.is_empty(), "signal sub-patch: legacy flat parse");
         assert_eq!(q, parse_flat(&sig).unwrap());
     }
+
+    /// Cycle 42: `pd @hv_obj log2` / `log10` collapse to ONE object node named
+    /// `@hv_obj <type>` (pd2hv ignores the canvas contents); any other `@hv_obj`
+    /// keeps the historical flat parse.
+    #[test]
+    fn hv_obj_log2_collapses_other_hv_obj_stays_flat() {
+        let pd = "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X msg 0 0 3.7;\n\
+            #N canvas 0 0 1 1 @hv_obj 0;\n#X obj 0 0 inlet;\n#X obj 0 0 outlet;\n#X connect 0 0 1 0;\n\
+            #X restore 40 171 pd @hv_obj log2;\n#X obj 0 0 print;\n#X connect 0 0 1 0;\n\
+            #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
+        let p = parse_patch(pd).unwrap();
+        let names: Vec<&str> = p.nodes.iter().map(|n| n.name.as_str()).collect();
+        assert_eq!(names, vec!["loadbang", "msg", "@hv_obj log2", "print"]);
+        assert_eq!(p.nodes[2].kind, NodeKind::Object);
+        assert_eq!(p.edges.len(), 3);
+        assert_eq!(
+            p.edges[2],
+            Edge {
+                src_node: 2,
+                src_outlet: 0,
+                dst_node: 3,
+                dst_inlet: 0
+            }
+        );
+        let other = pd.replace("@hv_obj log2", "@hv_obj __exp");
+        let q = parse_patch(&other).unwrap();
+        assert_eq!(
+            q,
+            parse_flat(&other).unwrap(),
+            "unknown @hv_obj: flat parse"
+        );
+        let args = pd.replace("@hv_obj log2", "@hv_obj log2 3");
+        let r = parse_patch(&args).unwrap();
+        assert_eq!(
+            r,
+            parse_flat(&args).unwrap(),
+            "@hv_obj with args: flat parse"
+        );
+        // a typed `#X obj x y @hv_obj log2` is the class `@hv_obj` (arg `log2`)
+        let typed = "#N canvas 0 0 1 1 10;\n#X obj 0 0 @hv_obj log2;\n";
+        assert_eq!(parse_patch(typed).unwrap().nodes[0].name, "@hv_obj");
+    }
 }

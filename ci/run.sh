@@ -36,6 +36,7 @@
 #                     # of hvcc's test_width/test_print/test_trigger/test_naked_dollar + 3 print probes
 #                     # LINE-EXACT vs golden AND hvcc HV_SIMD_NONE (native gcc; wasm wasi-sdk/wasmtime vs
 #                     # emcc hvcc); ARM link; a reversed-golden negative row must be rejected.
+#                     # Cycle 42: 42 hvcc control tests (control_vectors.PDLANG_SUPPORTED) + 22 probes + 4 negatives.
 #   ci/run.sh ctlvec [control_vectors.py args]
 #                     # cycle 38 (task 38.2), NON-GATING, NOT in `full`: harness/test_control_vectors.py
 #                     # (runner self-test), then harness/control_vectors.py over every test call in
@@ -423,11 +424,13 @@ CTLVEC_PROBES40="$HARNESS/evidence/ctlbinop-cycle40/probes"   # cycle 40: fan-ou
 CTLVEC_JUDGE39="$HARNESS/evidence/judge-probes-cycle39/probes"  # the cycle-39 judge's j1 / j2
 CTLVEC_PROBES41="$HARNESS/evidence/ctlmsg-cycle41/probes"      # cycle 41: ',' / ';' / s-r bus / sub-patch probes
 CTLVEC_JUDGE40="$HARNESS/evidence/judge-probes-cycle40/probes"  # the cycle-40 judge's j5 / j6
+CTLVEC_PROBES42="$HARNESS/evidence/ctlmath-cycle42/probes"     # cycle 42: binop / unop / bang / number probes
+CTLVEC_JUDGE41="$HARNESS/evidence/judge-probes-cycle41/probes"  # the cycle-41 judge's j7 / j8
 ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py args
   local bin="$1" t0 rc; shift
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
-  say "ctlvec-pdlang: harness/control_vectors.py --pdlang (15 hvcc control tests + 16 probes + 3 negatives)"
+  say "ctlvec-pdlang: harness/control_vectors.py --pdlang (42 hvcc control tests + 22 probes + 4 negatives)"
   python3 "$HARNESS/control_vectors.py" --pdlang "$bin" --jobs 4 \
     --scratch "$KIROCREW_SCRATCH/pdlang_ctlvec_pdlang" \
     --probe "$CTLVEC_PROBES/p1_g_floats.pd" --probe "$CTLVEC_PROBES/p2_symbols_dollar.pd" \
@@ -440,7 +443,11 @@ ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py ar
     --probe "$CTLVEC_PROBES41/c3_subpatch_depth_xsort.pd" --probe "$CTLVEC_PROBES41/c4_comma_dollar_parts_bus_sym.pd" \
     --probe "$CTLVEC_PROBES41/c5_leading_semi_empty_remote.pd" \
     --probe "$CTLVEC_JUDGE40/j5_fanout_nested_tfeedback.pd" --probe "$CTLVEC_JUDGE40/j6_list_cold_k_div_trunc.pd" \
-    --probe-fail "$CTLVEC_PROBES41/n3_recv_order_reversed.pd" "$@"
+    --probe-fail "$CTLVEC_PROBES41/n3_recv_order_reversed.pd" \
+    --probe "$CTLVEC_PROBES42/g1_intcast_mod_shift_bits.pd" --probe "$CTLVEC_PROBES42/g2_pow_defaults_logic.pd" \
+    --probe "$CTLVEC_PROBES42/g3_unop_edges_lists.pd" --probe "$CTLVEC_PROBES42/g4_cmp_cold_hot_bang_number.pd" \
+    --probe "$CTLVEC_JUDGE41/j7_leading_semi_local_bus.pd" --probe "$CTLVEC_JUDGE41/j8_remote_parts_after_siblings.pd" \
+    --probe-fail "$CTLVEC_PROBES42/n4_mod_as_c_remainder.pd" "$@"
   rc=$?
   echo "ctlvec-pdlang wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "ctlvec-pdlang: a pdlang print trace differs from the golden / hvcc NONE, or the negative row was not rejected (rc=$rc)"

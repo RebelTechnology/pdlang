@@ -645,10 +645,10 @@ fn refused_reason(n: &Node) -> Option<&'static str> {
         // Cycle 42: the control binops / unops (`max min mod pow == != > < >= <= && ||
         // abs sqrt exp log wrap` ...) are lowered (binop_of / unop_of) and left
         // this list; every remaining class keeps this exact text (B26).
-        "f" | "float" | "i" | "int" | "sel" | "select" | "route" | "spigot" | "pack"
-        | "unpack" | "random" | "moses" | "change" | "swap" | "list" | "value" | "v" | "line"
-        | "vline~" | "clip" | "mtof" | "ftom" | "dbtorms" | "rmstodb" | "samplerate~"
-        | "until" | "makefilename" | "symbol" | "unpack~" => {
+        "f" | "float" | "i" | "int" | "sel" | "select" | "route" | "spigot" | "pack" | "unpack"
+        | "random" | "moses" | "change" | "swap" | "list" | "value" | "v" | "line" | "vline~"
+        | "clip" | "mtof" | "ftom" | "dbtorms" | "rmstodb" | "samplerate~" | "until"
+        | "makefilename" | "symbol" | "unpack~" => {
             "value computation is not modelled by the static loadbang schedule"
         }
         _ => return None,
@@ -1381,7 +1381,10 @@ impl<'a> Sim<'a> {
             if is_bang_obj(n) {
                 // `HV_CAST_BANG`: any message on its one inlet becomes a bang.
                 if inlet != 0 {
-                    return Err(cerr(n, &format!("`bang` has one inlet (no inlet {})", inlet)));
+                    return Err(cerr(
+                        n,
+                        &format!("`bang` has one inlet (no inlet {})", inlet),
+                    ));
                 }
                 return self.emit(node, 0, &[MAtom::Bang], cur, ops, depth);
             }
@@ -2855,5 +2858,248 @@ mod tests {
         ))
         .unwrap_err();
         assert!(e.contains("OUTLET 0"), "{}", e);
+    }
+
+    // ---- cycle 42 (w1-ctlmath) ------------------------------------------
+
+    /// Every new `cBinop_perform_op` case, values derived from HvControlBinop.c:24-61.
+    #[test]
+    fn binop_eval_cycle42_ops_match_hvcc_c() {
+        use BinOp::*;
+        let ev = |op, f, k| binop_eval(op, f, k).unwrap();
+        // HV_BINOP_MOD_BIPOLAR: (float)((int)f % (int)k), ik == 0 -> 0
+        assert_eq!(ev(ModBi, -7.9, 3.0), -1.0);
+        assert_eq!(ev(ModBi, 7.0, 0.5), 0.0);
+        assert!(binop_eval(ModBi, -2147483648.0, -1.0).is_err()); // INT_MIN % -1
+        assert!(binop_eval(ModBi, 3e9, 2.0).is_err()); // (int) 3e9
+                                                       // HV_BINOP_MOD_UNIPOLAR: k == 0 -> 0; f < 0 -> f + fabsf(k)
+        assert_eq!(ev(ModUni, -7.9, 3.0), 2.0);
+        assert_eq!(ev(ModUni, 7.9, -3.0), 1.0);
+        assert_eq!(ev(ModUni, -7.0, -2.5), 1.5);
+        assert_eq!(ev(ModUni, -6.0, 0.0), 0.0);
+        assert_eq!(ev(ModUni, -100.0, 4.0), 0.0);
+        let e = binop_eval(ModUni, 3.0, 0.5).unwrap_err();
+        assert!(e.contains("divides by zero"), "{}", e);
+        // shifts / bitwise on (int) casts
+        assert_eq!(ev(Shl, -3.7, 2.0), -12.0);
+        assert_eq!(ev(Shl, 5.0, 7.0), 640.0);
+        assert_eq!(ev(Shl, 1.0, 31.0), -2147483648.0);
+        assert_eq!(ev(Shr, -9.0, 1.0), -5.0);
+        assert_eq!(ev(Shr, 4.0, 3.0), 0.0);
+        assert!(binop_eval(Shl, 1.0, 32.0)
+            .unwrap_err()
+            .contains("outside 0..31"));
+        assert!(binop_eval(Shr, 1.0, -1.0)
+            .unwrap_err()
+            .contains("outside 0..31"));
+        assert_eq!(ev(BitAnd, -1.5, 6.0), 6.0);
+        assert_eq!(ev(BitAnd, 5.0, 7.0), 5.0);
+        assert_eq!(ev(BitOr, 12.7, 1.9), 13.0);
+        assert_eq!(ev(BitOr, 4.0, 3.0), 7.0);
+        // comparisons + logical (f32 compares, 1.0f / 0.0f)
+        assert_eq!(ev(Eq, 0.0, -0.0), 1.0);
+        assert_eq!(ev(Neq, 0.0, -0.0), 0.0);
+        assert_eq!(ev(Lt, 4.0, 5.0), 1.0);
+        assert_eq!(ev(Lte, 5.0, 5.0), 1.0);
+        assert_eq!(ev(Gt, 5.0, 5.0), 0.0);
+        assert_eq!(ev(Gte, 5.0, 5.0), 1.0);
+        assert_eq!(ev(LogAnd, 2.0, 0.0), 0.0);
+        assert_eq!(ev(LogAnd, 2.0, -3.0), 1.0);
+        assert_eq!(ev(LogOr, 0.0, 5.0), 1.0);
+        assert_eq!(ev(LogOr, 0.0, -0.0), 0.0);
+        // fmaxf / fminf; +0 / -0 refused
+        assert_eq!(ev(Max, 2.0, 100.0), 100.0);
+        assert_eq!(ev(Min, -4.5, 3.0), -4.5);
+        assert!(binop_eval(Max, -0.0, 0.0).unwrap_err().contains("+0 / -0"));
+        assert!(binop_eval(Min, 0.0, -0.0).is_err());
+        assert_eq!(ev(Max, 0.0, 0.0), 0.0);
+        // pow: (f > 0) ? powf(f, k) : 0
+        assert_eq!(ev(Pow, -5.0, 2.0), 0.0);
+        assert_eq!(ev(Pow, 0.0, 2.0), 0.0);
+        assert_eq!(ev(Pow, 3.0, 2.0), 9.0);
+        assert_eq!(ev(Pow, 2.0, -2.0), 0.25);
+        assert_eq!(ev(Pow, 10.0, 40.0), f32::INFINITY);
+        // atan2: (0, 0) -> 0, else atan2f
+        assert_eq!(ev(Atan2, 0.0, 0.0), 0.0);
+        assert_eq!(ev(Atan2, 0.0, -2.0), std::f32::consts::PI);
+        assert_eq!(ev(Atan2, 1.0, 1.0), 1.0f32.atan2(1.0));
+    }
+
+    /// `cUnop_onMessage` (HvControlUnop.c:19-51).
+    #[test]
+    fn unop_eval_matches_hvcc_c() {
+        use UnOp::*;
+        let ev = |op, f| unop_eval(op, f).unwrap();
+        assert_eq!(ev(Abs, -14.3), 14.3);
+        assert!(ev(Abs, -0.0).is_sign_positive());
+        assert_eq!(ev(Sin, 0.0), 0.0);
+        assert_eq!(ev(Cos, 0.0), 1.0);
+        assert!(ev(Tan, -0.0).is_sign_negative());
+        assert_eq!(ev(Atan, 3.7), 3.7f32.atan());
+        assert_eq!(ev(Exp, 2.0), 2.0f32.exp());
+        assert_eq!(ev(Log, -2.0), 0.0); // f > 0 guard
+        assert_eq!(ev(Log, 0.0), 0.0);
+        assert_eq!(ev(Log, 3.7), 3.7f32.ln());
+        // log2 / log10 are `K * logf(f)` with C float literals, NOT log2f / log10f
+        // (the C literals round to the same binary32 as LOG2_E / LOG10_E)
+        assert_eq!(unop_k_log2(), std::f32::consts::LOG2_E);
+        assert_eq!(unop_k_log10(), std::f32::consts::LOG10_E);
+        assert_eq!(ev(Log2, 3.7), std::f32::consts::LOG2_E * 3.7f32.ln());
+        assert_eq!(ev(Log10, 3.7), std::f32::consts::LOG10_E * 3.7f32.ln());
+        assert_eq!(ev(Log2, -1.0), 0.0);
+        assert_eq!(ev(Sqrt, -100.0), 0.0);
+        assert_eq!(ev(Sqrt, 10000.0), 100.0);
+        assert!(ev(Sqrt, -0.0).is_sign_positive());
+        assert_eq!(ev(Wrap, -0.25), 0.75);
+        assert_eq!(ev(Wrap, 0.75), 0.75);
+        assert_eq!(ev(Wrap, -3.0), 0.0);
+        assert_eq!(ev(Wrap, 1000.92), 1000.92f32 - 1000.0);
+        assert!(unop_eval(Sin, f32::INFINITY).unwrap_err().contains("NaN"));
+        assert_eq!(exp_clamp(), 87.3365f32);
+    }
+
+    #[test]
+    fn number_object_value() {
+        let obj = |name: &str| Node {
+            index: 0,
+            kind: NodeKind::Object,
+            name: name.into(),
+            args: vec![],
+            body: vec![],
+        };
+        assert_eq!(float_obj_value(&obj("1")), Some(1.0));
+        assert_eq!(float_obj_value(&obj("-2.5")), Some(-2.5));
+        assert_eq!(float_obj_value(&obj("1e3")), Some(1000.0));
+        assert_eq!(float_obj_value(&obj("0.1")), Some(0.1f32));
+        assert_eq!(float_obj_value(&obj("inf")), None);
+        assert_eq!(float_obj_value(&obj("nan")), None);
+        assert_eq!(float_obj_value(&obj("f")), None);
+        assert_eq!(float_obj_value(&obj("1e39")), Some(f32::INFINITY));
+    }
+
+    const HEAD42: &str = "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n";
+
+    /// test-eq's shape: a number object `1` banged, `== 0` cold / hot.
+    #[test]
+    fn number_object_and_comparison_fanout() {
+        let p = plan(&format!(
+            "{}#X obj 0 0 t b b;\n#X obj 0 0 3.5;\n#X obj 0 0 == 3.5;\n#X obj 0 0 print;\n\
+             #X msg 0 0 7 8;\n#X connect 0 0 1 0;\n#X connect 1 1 2 0;\n#X connect 2 0 3 0;\n\
+             #X connect 3 0 4 0;\n#X connect 1 0 5 0;\n#X connect 5 0 2 0;\n#X connect 2 0 4 0;\n",
+            HEAD42
+        ))
+        .unwrap()
+        .unwrap();
+        // bang -> 3.5 -> (== 3.5) 1, and print 3.5; then `7 8` -> var stores 7,
+        // passes `7 8` -> (== k form, k = 8) 7 == 8 -> 0, and print `7 8`.
+        assert_eq!(
+            prints(&p),
+            vec!["print: 1", "print: 3.5", "print: 0", "print: 7 8"]
+        );
+    }
+
+    #[test]
+    fn exp_clamp_list_and_wrap_and_bang_obj() {
+        let p = plan(&format!(
+            "{}#X obj 0 0 t b b b;\n#X msg 0 0 200 1;\n#X msg 0 0 88;\n#X msg 0 0 abc;\n\
+             #X obj 0 0 exp;\n#X obj 0 0 wrap;\n#X obj 0 0 bang;\n#X obj 0 0 print;\n\
+             #X connect 0 0 1 0;\n#X connect 1 2 2 0;\n#X connect 1 1 3 0;\n#X connect 1 0 4 0;\n\
+             #X connect 2 0 5 0;\n#X connect 3 0 5 0;\n#X connect 3 0 6 0;\n#X connect 4 0 7 0;\n\
+             #X connect 4 0 6 0;\n#X connect 5 0 8 0;\n#X connect 6 0 8 0;\n#X connect 7 0 8 0;\n",
+            HEAD42
+        ))
+        .unwrap()
+        .unwrap();
+        let e1 = 1.0f32.exp();
+        let e2 = 87.3365f32.exp();
+        assert_eq!(
+            prints(&p),
+            vec![
+                format!("print: {}", e1),
+                format!("print: {}", e2),
+                format!("print: {}", 88.0f32 - 88.0),
+                "print: bang".to_string(),
+            ]
+        );
+    }
+
+    /// pd2hv passes `k = 0.0` for a binop with no creation arg (the cycle-40
+    /// default 1 for `/` was not hvcc's; `pow` 6^0 = 1); atan2 starts at 1 (heavy.ir.json).
+    #[test]
+    fn no_arg_binop_defaults_are_pd2hv_zero() {
+        for (cls, want) in [
+            ("/", "0"),
+            ("mod", "0"),
+            ("%", "0"),
+            ("pow", "1"),
+            ("atan2", ""),
+        ] {
+            let p = plan(&format!(
+                "{}#X msg 0 0 6;\n#X obj 0 0 {};\n#X obj 0 0 print;\n#X connect 0 0 1 0;\n\
+                 #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+                HEAD42, cls
+            ))
+            .unwrap()
+            .unwrap();
+            let want = if cls == "atan2" {
+                format!("print: {}", 6.0f32.atan2(1.0))
+            } else {
+                format!("print: {}", want)
+            };
+            assert_eq!(prints(&p), vec![want], "{}", cls);
+        }
+    }
+
+    #[test]
+    fn hv_obj_log2_subpatch_is_one_unop() {
+        let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 print;\n\
+                  #X msg 0 0 8;\n#N canvas 0 0 10 10 @hv_obj 0;\n#X obj 0 0 inlet;\n\
+                  #X obj 0 0 outlet;\n#X connect 0 0 1 0;\n#X restore 0 0 pd @hv_obj log2;\n\
+                  #X connect 0 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 1 0;\n";
+        let p = plan(pd).unwrap().unwrap();
+        assert_eq!(
+            prints(&p),
+            vec![format!("print: {}", std::f32::consts::LOG2_E * 8.0f32.ln())]
+        );
+    }
+
+    #[test]
+    fn ctlmath_refusals() {
+        let one = |obj: &str, msg: &str| {
+            plan(&format!(
+                "{}#X msg 0 0 {};\n#X obj 0 0 {};\n#X obj 0 0 print;\n#X connect 0 0 1 0;\n\
+                 #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+                HEAD42, msg, obj
+            ))
+        };
+        let e = one("sqrt 2", "4").unwrap_err();
+        assert!(e.contains("a control unop takes no creation arg"), "{}", e);
+        let e = one("atan2 2", "4").unwrap_err();
+        assert!(e.contains("`atan2` creation arg is ignored"), "{}", e);
+        let e = one("mod 0.5", "3").unwrap_err();
+        assert!(e.contains("divides by zero"), "{}", e);
+        let e = one("<< 32", "1").unwrap_err();
+        assert!(e.contains("outside 0..31"), "{}", e);
+        let e = one("max 0", "-0").unwrap_err();
+        assert!(e.contains("+0 / -0"), "{}", e);
+        let e = one("2", "dog").unwrap_err();
+        assert!(e.contains("symbol"), "{}", e);
+        let e = one("sin", "1e39").unwrap_err();
+        assert!(e.contains("NaN"), "{}", e);
+        // an unop reached from a del dispatch
+        let e = plan(&format!(
+            "{}#X obj 0 0 del 1;\n#X msg 0 0 1;\n#X obj 0 0 abs;\n#X obj 0 0 print;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n",
+            HEAD42
+        ))
+        .unwrap_err();
+        assert!(
+            e.contains("control unop reached from a scheduled del"),
+            "{}",
+            e
+        );
+        // the remaining value-computation classes keep their old text (B26)
+        let e = one("f", "1").unwrap_err();
+        assert!(e.contains("value computation is not modelled"), "{}", e);
     }
 }
