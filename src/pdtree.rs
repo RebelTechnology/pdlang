@@ -1,9 +1,11 @@
 //! pdlang canvas-TREE Pd patch parser (cycle 46, BACKLOG B-OP3 step S2, `docs/DESIGN-parser.md` §2).
 //!
-//! **Not wired in.** No emit path and no `main.rs` code calls this module (S3 is the switch). It
-//! exists so the tree front end can be proven equal to [`crate::pdparse::parse_patch`] on every
-//! `.pd` the project reads BEFORE anything depends on it. The proof is the ignored test
-//! `pdtree::tests::pdtree_corpus` (`cargo test --lib -- --ignored pdtree_corpus`).
+//! **The production front end (cycle 47, B-OP3 S3).** Every `.pd` the `pdlang` binary reads goes
+//! through [`parse_patch_file`]: [`PdFile::parse`] then [`PdFile::to_patch`] under [`PRODUCTION`].
+//! S2 (cycle 46) proved `to_patch(Compat::Pdparse) == pdparse::parse_patch` on every reachable
+//! file before anything depended on it; the proof is the test `pdtree::tests::pdtree_corpus`
+//! (`cargo test --lib -- --ignored pdtree_corpus`, in `ci/run.sh quick`).
+//! [`crate::pdparse::parse_patch`] stays: the control / slice0 unit tests call it.
 //!
 //! ## What it builds
 //!
@@ -548,6 +550,16 @@ pub enum Compat {
 /// Free-function form of [`PdFile::to_patch`].
 pub fn to_patch(f: &PdFile, compat: Compat) -> Result<Patch, ParseError> {
     f.to_patch(compat)
+}
+
+/// The compatibility profile the `pdlang` binary ships with.
+pub const PRODUCTION: Compat = Compat::Pdparse;
+
+/// THE front end of the `pdlang` binary: parse `text` (read from `path`, used for positions)
+/// into the canvas tree and lower it to a [`Patch`] under [`PRODUCTION`]. A rejected file returns
+/// the same [`ParseError`] (record number + reason) `pdparse::parse_patch` returned for it.
+pub fn parse_patch_file(path: &str, text: &str) -> Result<Patch, ParseError> {
+    PdFile::parse(path, text).to_patch(PRODUCTION)
 }
 
 /// The `Compat::Pdparse` lowering: the tree's records and canvas structure, pdparse's legacy
@@ -1229,6 +1241,30 @@ mod tests {
         );
         assert!(codes(&tree("#N canvas 0 0 1 1 10;\n#X bogus 1;\n")).contains(&"unknown-record"));
         assert!(codes(&tree("")).contains(&"no-canvas"));
+    }
+
+    /// S3 (cycle 47): the binary's entry point `parse_patch_file` == `parse_patch` on an accept
+    /// case (a flattened control sub-patch) and on reject cases (same record number AND the
+    /// same `Display` text `main.rs` prints after `PARSE FAILED: `).
+    #[test]
+    fn s3_entry_point_equals_parse_patch() {
+        let accept = "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#N canvas 0 0 1 1 sub 0;\n\
+            #X obj 0 0 inlet;\n#X obj 0 9 print sub;\n#X connect 0 0 1 0;\n#X restore 0 9 pd sub;\n\
+            #X msg 0 0 1 2 \\, 3;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n";
+        let p = parse_patch_file("a.pd", accept).expect("accepts");
+        assert_eq!(Ok(p.clone()), pdparse::parse_patch(accept));
+        assert!(p.nodes.iter().any(|n| n.name == "print"), "flattened");
+        for rej in [
+            "#N canvas 0 0 1 1 10;\n#X obj 0 0 dac~;\n#X connect 0 x 0 0;\n",
+            "#X obj 0 0 dac~;\n",
+            "#N canvas 0 0 1 1 10;\n#Z foo;\n",
+        ] {
+            let a = parse_patch_file("r.pd", rej).unwrap_err();
+            let b = pdparse::parse_patch(rej).unwrap_err();
+            assert_eq!(a, b);
+            assert_eq!(a.to_string(), b.to_string());
+        }
+        assert_eq!(PRODUCTION, Compat::Pdparse);
     }
 
     /// The cycle-41 control flattening, the cycle-42 `@hv_obj` collapse and D3 (signal sub-patch
