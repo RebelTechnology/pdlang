@@ -207,8 +207,24 @@ pub fn is_control_only(patch: &Patch) -> bool {
                 || n.name == "text"
                 || (n.name == "restore" && !patch.nesting.is_empty())
         }
+        // Cycle 47: an empty object box (`#X obj 110 77;`) with no connection is
+        // pd2hv's "null object placeholder" comment (PdParser.py, WARNING_EMPTY_OBJECT;
+        // hvcc's test-null_object).
+        NodeKind::Object if is_null_object(patch, n) => true,
         NodeKind::Object => is_ctl_supported(n) || is_value_obj(n),
     })
+}
+
+/// Cycle 47: an object record with no class name and no connection (pd2hv turns it
+/// into a comment with a WARNING_EMPTY_OBJECT; pdlang prints no warning).
+pub fn is_null_object(patch: &Patch, n: &Node) -> bool {
+    n.kind == NodeKind::Object
+        && n.name.is_empty()
+        && n.args.is_empty()
+        && !patch
+            .edges
+            .iter()
+            .any(|e| e.src_node == n.index || e.dst_node == n.index)
 }
 
 /// Cycle 40: hvcc's control binops lowered on the static schedule
@@ -667,6 +683,9 @@ const HV_UNUSED_INLET: &str = "@hv __inlet_right";
 /// Cycle 44: hvcc's `__list` (`libs/pd/list.pd` -> `@hv_obj __list \$1`,
 /// `HvControlList.c`); its one arg is the `hvListType` name.
 const HV_LIST: &str = "@hv __list";
+/// Cycle 47: hvcc's `__random` (HvControlRandom.c), from libs/pd/random.pd's
+/// `pd @hv_obj random`.
+const HV_RANDOM: &str = "@hv __random";
 /// Cycle 44: the `hvListType` names (`HvControlList.h:26-33`) a `list` sub-selector
 /// may spell (`ControlList.get_C_init`: `HV_LIST_<type.upper()>`).
 const LIST_TYPES: [&str; 6] = ["append", "prepend", "split", "store", "trim", "length"];
@@ -836,6 +855,10 @@ pub fn is_value_obj(n: &Node) -> bool {
                 // Cycle 44: `libs/pd/list.pd` (`__list`) and `libs/pd/until.pd`.
                 | "list"
                 | "until"
+                // Cycle 47: libs/pd/stripnote.pd, random.pd, makenote.pd (verbatim text).
+                | "stripnote"
+                | "random"
+                | "makenote"
         )
 }
 
@@ -1649,9 +1672,77 @@ fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, String> {
             vec![TObj::Inlet(0), o(HV_CAST_B, &[]), TObj::Outlet(0)],
             &[(0, 0, 1, 0), (1, 0, 2, 0)],
         ),
+        // Cycle 47: libs/pd/stripnote.pd, random.pd, makenote.pd, expanded from their
+        // VERBATIM text (`lib_template`, as the cycle-46 queue path does): `\$k` takes
+        // the creation arg, else the `@hv_arg` default.
+        "stripnote" | "random" | "makenote" => {
+            let (src, defaults) = static_lib(&n.name).expect("a static lib");
+            abs_args(n, defaults)?;
+            heavy_lang_names(lib_template(src, n)?)?
+        }
+        // Cycle 47: libs/pd/tgl.pd (`[f 1]` -> outlet, `[f 1]` -> `[== 0]` -> its cold
+        // inlet). pd2hv passes the GUI record's args to tgl.pd, which has no `\$k`, so
+        // they are dropped (the send / receive names are checked by the caller).
+        "tgl" if has_input => {
+            let mut bare = n.clone();
+            bare.args.clear();
+            heavy_lang_names(lib_template(LIB_TGL, &bare)?)?
+        }
         _ => return Ok(None),
     };
     Ok(Some(t))
+}
+
+/// Cycle 47: the libs/pd abstractions the static / timed paths expand from their
+/// verbatim text, with their `@hv_arg` defaults (the creation-arg check).
+fn static_lib(name: &str) -> Option<(&'static str, &'static [f64])> {
+    Some(match name {
+        // no `@hv_arg`
+        "stripnote" => (LIB_STRIPNOTE, &[]),
+        // `@hv_arg \$1 range float 2 false`
+        "random" => (LIB_RANDOM, &[2.0]),
+        // `@hv_arg \$1 velocity float 0 false`, `@hv_arg \$2 duration float 0 false`
+        "makenote" => (LIB_MAKENOTE, &[0.0, 0.0]),
+        _ => return None,
+    })
+}
+
+/// Cycle 47: a `pd @hv_obj <t>` sub-canvas names a HeavyLang object (hv2ir reduces
+/// it to an IR object): `floor` -> `__floor` (HLangUnop), `slice` -> `__slice`
+/// (HLangSlice), `random` -> `__random` (HLangRandom.reduce). IR names (`__...`)
+/// are kept as they are.
+fn heavy_lang_names(mut t: Tmpl) -> Result<Tmpl, String> {
+    for ob in t.objs.iter_mut() {
+        if let TObj::Obj(name, _) = ob {
+            match name.as_str() {
+                "@hv floor" => *name = HV_FLOOR.to_string(),
+                "@hv slice" => *name = HV_SLICE.to_string(),
+                "@hv random" => *name = HV_RANDOM.to_string(),
+                _ => {}
+            }
+        }
+    }
+    Ok(t)
+}
+
+/// Cycle 47: a `tgl` record `tgl size init send receive label ...`: pd2hv reads the
+/// send / receive names at args 2 / 3 (PdParser.py `arg_index` "tgl": (2, 3)) and
+/// treats only the literal `empty` as "no name".
+fn tgl_names_empty(n: &Node) -> bool {
+    let name = |i: usize| matches!(n.args.get(i), Some(Arg::Sym(s)) if s == "empty");
+    name(2) && name(3)
+}
+
+/// Cycle 47: a GUI object lowered through its libs/pd abstraction: a `bng` (cycle 43)
+/// or a `tgl` (cycle 47) with an input and no send / receive name.
+fn is_fed_gui_lib(n: &Node, has_input: bool) -> bool {
+    n.kind == NodeKind::Object
+        && has_input
+        && match n.name.as_str() {
+            "bng" => bng_names_empty(n),
+            "tgl" => tgl_names_empty(n),
+            _ => false,
+        }
 }
 
 /// Splice the expansions of every value object (and `bng` with an input) into
@@ -1671,6 +1762,10 @@ fn expand_values(patch: &Patch, skip: &HashSet<usize>) -> Result<(Patch, SynOrig
             let has_input = p.edges.iter().any(|e| e.dst_node == n.index);
             if n.name == "bng" && !(has_input && bng_names_empty(n)) {
                 return None;
+            }
+            if n.name == "tgl" {
+                // Cycle 47: libs/pd/tgl.pd, like a fed bng.
+                return is_fed_gui_lib(n, has_input).then(|| (n.clone(), has_input));
             }
             if !(is_value_obj(n) || n.name == "bng") {
                 return None;
@@ -1843,7 +1938,10 @@ fn observable_values(patch: &Patch) -> HashSet<usize> {
     let mut ok = HashSet::new();
     for n in &patch.nodes {
         let fed = patch.edges.iter().any(|e| e.dst_node == n.index);
-        if !(is_value_obj(n) || (n.kind == NodeKind::Object && n.name == "bng" && fed)) {
+        if !(is_value_obj(n)
+            || (n.kind == NodeKind::Object && n.name == "bng" && fed)
+            || (n.name == "tgl" && is_fed_gui_lib(n, fed)))
+        {
             continue;
         }
         let mut seen = HashSet::new();
@@ -2412,6 +2510,9 @@ struct Sim<'a> {
     pack_vals: HashMap<usize, Vec<MAtom>>,
     /// Cycle 44: each `__list`'s `o->list` (`cList_init`: a lone bang).
     lists: HashMap<usize, Vec<MAtom>>,
+    /// Cycle 47: each `__random`'s `o->state` once a `seed` set it (absent: hvcc's
+    /// compile-time Python seed, not reproducible).
+    rand_state: HashMap<usize, u32>,
     /// Cycle 44: per `list store`, which elements of `o->list` are symbols whose
     /// STRINGS live in `o->list`'s own buffer (the cold inlet's `msg_copy`); a
     /// rebuild that keeps one of them reads freed memory in hvcc.
@@ -3215,6 +3316,32 @@ impl<'a> Sim<'a> {
             }
             self.emit(node, 0, &[MAtom::Bang], cur, ops, depth)?;
             Ok(true)
+        } else if nm == HV_RANDOM {
+            // Cycle 47: cRandom_onMessage (HvControlRandom.c:27-46). Inlet 0, any
+            // message: state = (u32)((u64 state * 279470273) % 4294967291), out
+            // `(float)(state >> 9) * 0.00000011920929f`. Inlet 1, element 0 a float:
+            // state = (hv_uint32_t) f. The initial state is hvcc's compile-time Python
+            // seed (HLangRandom.reduce, unseeded): an output before a seed is refused.
+            match inlet {
+                0 => {
+                    let st = match self.rand_state.get(&node) {
+                        Some(s) => *s,
+                        None => return Err(cerr(n, RANDOM_SEED_REFUSAL)),
+                    };
+                    let (st, f) = random_step(st);
+                    self.rand_state.insert(node, st);
+                    self.emit(node, 0, &[MAtom::F(f)], cur, ops, depth)?;
+                    Ok(true)
+                }
+                1 => {
+                    if let Some(MAtom::F(f)) = msg.first() {
+                        let s = random_seed_of(*f).ok_or_else(|| cerr(n, RANDOM_SEED_RANGE_REFUSAL))?;
+                        self.rand_state.insert(node, s);
+                    }
+                    Ok(true)
+                }
+                _ => Err(cerr(n, &format!("`__random` has no inlet {}", inlet))),
+            }
         } else {
             Err(cerr(n, "unknown heavy primitive"))
         }
@@ -3574,7 +3701,10 @@ fn print_only_nodes(
                         && matches!(n.args.first(), Some(Arg::Sym(t)) if t == "length"))
                     // Cycle 45 (timed path): `del` takes any symbol (`stop` clears, any
                     // other is the default case: a bang), `timer` replaces any message.
-                    || (timed && matches!(n.name.as_str(), "del" | "delay" | "timer")))
+                    || (timed && matches!(n.name.as_str(), "del" | "delay" | "timer"))
+                    // Cycle 47: `__random` outputs a fresh float on inlet 0 (any
+                    // message) and ignores a non-float on inlet 1 (`msg_isFloat`).
+                    || n.name == HV_RANDOM)
         })
         .map(|n| n.index)
         .collect();
@@ -3689,6 +3819,11 @@ impl ControlPlan {
             if is_value_obj(n) && observable.contains(&n.index) {
                 continue;
             }
+            // Cycle 47: a fed `tgl` without names, observed through `print`, is
+            // libs/pd/tgl.pd (an input-less one keeps the host-input refusal, B26).
+            if n.name == "tgl" && observable.contains(&n.index) {
+                continue;
+            }
             if is_recv_obj(n) {
                 let name = bus_name(n)?;
                 if senders.contains(&name) {
@@ -3711,7 +3846,8 @@ impl ControlPlan {
             .nodes
             .iter()
             .filter(|n| {
-                (is_value_obj(n) || (n.kind == NodeKind::Object && n.name == "bng"))
+                (is_value_obj(n)
+                    || (n.kind == NodeKind::Object && (n.name == "bng" || n.name == "tgl")))
                     && !observable.contains(&n.index)
             })
             .map(|n| n.index)
@@ -3860,12 +3996,45 @@ impl ControlPlan {
             .iter()
             .filter(|n| n.kind == NodeKind::Object && n.name == "loadbang")
             .collect();
-        if loadbangs.len() > 1 {
+        // Cycle 47: a loadbang of a libs/pd expansion (makenote.pd's own) is not the
+        // user's: the "more than one loadbang" rule counts the user's only, as before.
+        let user_lbs: Vec<&Node> = loadbangs
+            .iter()
+            .copied()
+            .filter(|n| !syn_origin.contains_key(&n.index))
+            .collect();
+        if user_lbs.len() > 1 {
             return Err(cerr(
-                loadbangs[1],
+                user_lbs[1],
                 "more than one loadbang: hvcc's relative order is not verified",
             ));
         }
+        // hvcc fires every `__hv_init` receiver (each loadbang is libs/pd/loadbang.pd =
+        // `r __hv_init`) by priority `depth * 1000 - instance`, DESCENDING
+        // (PdReceiveObject.to_hv: "deeper receivers fire first"). A library's loadbang
+        // is one canvas deeper than the object that instantiated it. Two library
+        // loadbangs at one depth are ordered by node order (their instance order);
+        // a library loadbang at the user loadbang's depth needs pd2hv's instance
+        // counter: refused.
+        let depth_of = |i: usize| patch.nesting.get(&i).map(|d| d.0).unwrap_or(1);
+        let lb_depth = |n: &Node| match syn_origin.get(&n.index) {
+            Some((org, _)) => depth_of(*org) + 1,
+            None => depth_of(n.index),
+        };
+        if let Some(u) = user_lbs.first() {
+            if let Some(l) = loadbangs
+                .iter()
+                .find(|l| syn_origin.contains_key(&l.index) && lb_depth(l) == lb_depth(u))
+            {
+                let (org, on) = syn_origin[&l.index].clone();
+                return Err(format!(
+                    "control: `{}` (node {}): {}",
+                    on, org, LIB_LOADBANG_TIE_REFUSAL
+                ));
+            }
+        }
+        let mut loadbangs = loadbangs;
+        loadbangs.sort_by_key(|n| std::cmp::Reverse(lb_depth(n)));
         for n in &patch.nodes {
             if n.kind != NodeKind::Object {
                 continue;
@@ -4010,6 +4179,7 @@ impl ControlPlan {
             if_k: HashMap::new(),
             pack_vals: HashMap::new(),
             lists: HashMap::new(),
+            rand_state: HashMap::new(),
             list_deep: HashMap::new(),
             list_active: HashSet::new(),
             list_fed,
@@ -4023,7 +4193,7 @@ impl ControlPlan {
             tq: if timed { Some(TState::default()) } else { None },
         };
         let mut root_ops = Vec::new();
-        if let Some(lb) = loadbangs.first() {
+        for lb in &loadbangs {
             sim.emit(lb.index, 0, &[MAtom::Bang], None, &mut root_ops, 0)?;
         }
         let timed_plan = if timed {
@@ -4182,6 +4352,25 @@ impl ControlPlan {
     }
 }
 
+/// Cycle 47: one `cRandom_onMessage` inlet-0 step (HvControlRandom.c:32-33):
+/// `state = (hv_uint32_t)(((unsigned long long) state * 279470273UL) % 4294967291UL)`,
+/// output `((float)(state >> 9)) * 0.00000011920929f` (the C literal rounded to
+/// binary32, one f32 multiply). Returns (new state, output).
+pub fn random_step(state: u32) -> (u32, f32) {
+    let s = ((state as u64 * 279_470_273u64) % 4_294_967_291u64) as u32;
+    let f = ((s >> 9) as f32) * c_float_literal(0.000_000_119_209_29);
+    (s, f)
+}
+
+/// Cycle 47: `(hv_uint32_t) msg_getFloat(m, 0)` (HvControlRandom.c:40): truncation
+/// toward zero; `None` where C leaves it undefined (NaN, integral part outside u32).
+pub fn random_seed_of(f: f32) -> Option<u32> {
+    if f.is_nan() || f <= -1.0 || f >= 4_294_967_296.0 {
+        return None;
+    }
+    Some(f.trunc() as u32)
+}
+
 /// hvcc's `(hv_uint32_t)(hv_max_f(0.0f, ms) * sampleRate / 1000.0)`
 /// (HeavyContext.hpp:39) — the reference for the IR's init arithmetic.
 pub fn ms2samples(ms: f32, sr: f64) -> u32 {
@@ -4246,7 +4435,7 @@ pub const TIMED_BOUND_REFUSAL: &str = "the timed schedule is too large to tabula
      holds) and needs the run-time queue";
 pub const TIMED_INLET_REFUSAL: &str = "has no such inlet on the timed path";
 
-const TIMED_NEW: [&str; 10] = [
+const TIMED_NEW: [&str; 13] = [
     TIMED_QUEUE_REFUSAL,
     TIMED_SLOTS_REFUSAL,
     TIMED_FLUSH_REFUSAL,
@@ -4257,7 +4446,26 @@ const TIMED_NEW: [&str; 10] = [
     TIMED_PIPE_ARGS,
     TIMED_BOUND_REFUSAL,
     TIMED_INLET_REFUSAL,
+    // Cycle 47: reported from the timed path too (makenote / random in a timed patch).
+    RANDOM_SEED_REFUSAL,
+    RANDOM_SEED_RANGE_REFUSAL,
+    LIB_LOADBANG_TIE_REFUSAL,
 ];
+
+/// Cycle 47: a `random` output that depends on hvcc's compile-time seed.
+pub const RANDOM_SEED_REFUSAL: &str = "a `random` that outputs before a `seed` message has set \
+     its state: hvcc seeds every `__random` at compile time with Python's unseeded \
+     `random.uniform(-2147483647, 2147483648)` (HLangRandom.reduce), a different value on every \
+     build, so that output cannot be reproduced";
+/// Cycle 47: `o->state = (hv_uint32_t) msg_getFloat(m, 0)` (HvControlRandom.c:40) is
+/// undefined in C unless the float's integral part fits a `hv_uint32_t`.
+pub const RANDOM_SEED_RANGE_REFUSAL: &str = "a `random` seed whose `(hv_uint32_t)` conversion \
+     is undefined in C (NaN, or not in (-1, 2^32)), so it is not supported";
+/// Cycle 47: a libs/pd abstraction's loadbang at the user loadbang's canvas depth.
+pub const LIB_LOADBANG_TIE_REFUSAL: &str = "its libs/pd abstraction has a loadbang at the same \
+     canvas depth as the patch's own loadbang: hvcc orders the two by pd2hv's receiver instance \
+     counter (PdReceiveObject priority `depth * 1000 - instance`), which pdlang does not model, \
+     so it is not supported";
 
 fn is_new_timed_refusal(e: &str) -> bool {
     TIMED_NEW.iter().any(|t| e.contains(t))
@@ -4269,6 +4477,8 @@ fn is_timed_obj(n: &Node) -> bool {
         && matches!(
             n.name.as_str(),
             "del" | "delay" | "pipe" | "timer" | "metro" | "line"
+                // Cycle 47: libs/pd/makenote.pd contains a `pipe`.
+                | "makenote"
         )
 }
 
@@ -7169,6 +7379,149 @@ const LIB_SAMPLERATE: &str = r#"#N canvas 698 370 281 258 10;
 #X connect 0 0 2 0;
 #X connect 2 0 3 0;
 #X connect 3 0 1 0;
+"#;
+/// Cycle 47: `hvcc/interpreters/pd2hv/libs/pd/tgl.pd`, verbatim.
+const LIB_TGL: &str = r#"#N canvas 409 120 143 157 10;
+#X obj 32 32 inlet;
+#X obj 71 64 == 0;
+#X obj 32 96 outlet;
+#X obj 32 64 f 1;
+#X connect 0 0 3 0;
+#X connect 1 0 3 1;
+#X connect 3 0 1 0;
+#X connect 3 0 2 0;
+"#;
+/// Cycle 47: `hvcc/interpreters/pd2hv/libs/pd/stripnote.pd`, verbatim.
+const LIB_STRIPNOTE: &str = r#"#N canvas 648 404 450 300 12;
+#X obj 47 10 inlet;
+#X obj 47 503 outlet;
+#X obj 47 335 unpack f f;
+#X obj 96 503 outlet;
+#X obj 47 460 spigot;
+#X obj 107 408 != 0;
+#X obj 96 460 spigot;
+#X obj 248 10 inlet;
+#X obj 216 289 spigot;
+#X obj 96 365 t f f;
+#X obj 96 87 unpack f f;
+#X obj 47 41 t a a;
+#X obj 111 199 f;
+#X msg 96 159 0;
+#X msg 144 159 1;
+#X obj 47 289 spigot;
+#X obj 216 199 pack f f;
+#X obj 96 117 t b f b;
+#X obj 241 258 == 0;
+#X connect 0 0 11 0;
+#X connect 2 0 4 0;
+#X connect 2 1 9 0;
+#X connect 4 0 1 0;
+#X connect 5 0 4 1;
+#X connect 5 0 6 1;
+#X connect 6 0 3 0;
+#X connect 6 0 16 1;
+#X connect 7 0 16 1;
+#X connect 8 0 2 0;
+#X connect 9 0 6 0;
+#X connect 9 1 5 0;
+#X connect 10 0 17 0;
+#X connect 10 1 14 0;
+#X connect 11 0 15 0;
+#X connect 11 1 10 0;
+#X connect 12 0 15 1;
+#X connect 12 0 18 0;
+#X connect 13 0 12 1;
+#X connect 14 0 12 1;
+#X connect 15 0 2 0;
+#X connect 16 0 8 0;
+#X connect 17 0 13 0;
+#X connect 17 1 16 0;
+#X connect 17 2 12 0;
+#X connect 18 0 8 1;
+"#;
+/// Cycle 47: `hvcc/interpreters/pd2hv/libs/pd/random.pd`, verbatim.
+const LIB_RANDOM: &str = r#"#N canvas 585 151 215 219 10;
+#X obj 13 10 inlet;
+#X obj 34 105 inlet;
+#X obj 13 172 outlet;
+#X obj 13 128 * \$1;
+#N canvas 0 22 450 300 @hv_obj 0;
+#X obj 223 53 inlet;
+#X obj 241 144 outlet;
+#X restore 13 150 pd @hv_obj floor;
+#X text 12 192 @hv_arg \$1 range float 2 false;
+#N canvas 636 94 450 300 @hv_obj 0;
+#X obj 37 37 inlet;
+#X obj 190 49 inlet;
+#X obj 155 131 outlet;
+#X restore 13 83 pd @hv_obj random;
+#N canvas 0 22 450 300 @hv_obj 0;
+#X obj 178 47 inlet;
+#X obj 165 128 outlet;
+#X restore 13 57 pd @hv_obj slice 1 1;
+#N canvas 0 22 450 300 @hv_obj 0;
+#X obj 169 24 inlet;
+#X obj 221 83 outlet;
+#X obj 159 83 outlet;
+#X restore 13 34 pd @hv_obj __switchcase seed;
+#X connect 0 0 8 0;
+#X connect 1 0 3 1;
+#X connect 3 0 4 0;
+#X connect 4 0 2 0;
+#X connect 6 0 3 0;
+#X connect 7 0 6 1;
+#X connect 8 0 7 0;
+#X connect 8 1 6 0;
+"#;
+/// Cycle 47: `hvcc/interpreters/pd2hv/libs/pd/makenote.pd`, verbatim.
+const LIB_MAKENOTE: &str = r#"#N canvas 156 563 504 438 10;
+#X obj 37 31 inlet pitch;
+#X obj 155 31 inlet velocity;
+#X obj 325 31 inlet duration;
+#X msg 102 342 0;
+#X obj 257 31 loadbang;
+#X obj 325 143 f \$2;
+#X obj 325 165 max 0;
+#X obj 37 250 pipe;
+#X obj 141 373 outlet velocity;
+#X obj 37 373 outlet pitch;
+#X obj 37 190 spigot 0;
+#X obj 155 105 f \$1;
+#X obj 141 314 f;
+#X obj 182 153 != 0;
+#X text 209 260 @hv_arg \$1 velocity float 0 false;
+#X text 209 281 @hv_arg \$2 duration float 0 false;
+#X obj 257 53 t a a;
+#X obj 155 129 t a a;
+#X obj 37 214 t a a;
+#X obj 37 293 t a a;
+#X obj 114 283 t a b;
+#X obj 37 53 unpack f f f;
+#X connect 0 0 21 0;
+#X connect 1 0 11 0;
+#X connect 2 0 5 0;
+#X connect 3 0 8 0;
+#X connect 4 0 16 0;
+#X connect 5 0 6 0;
+#X connect 6 0 7 1;
+#X connect 7 0 19 0;
+#X connect 10 0 18 0;
+#X connect 11 0 17 0;
+#X connect 12 0 8 0;
+#X connect 13 0 10 1;
+#X connect 16 0 11 0;
+#X connect 16 1 5 0;
+#X connect 17 0 12 1;
+#X connect 17 1 13 0;
+#X connect 18 0 7 0;
+#X connect 18 1 20 0;
+#X connect 19 0 9 0;
+#X connect 19 1 3 0;
+#X connect 20 0 9 0;
+#X connect 20 1 12 0;
+#X connect 21 0 10 0;
+#X connect 21 1 11 0;
+#X connect 21 2 5 0;
 "#;
 
 // ---- the queue path: diagnostics ---------------------------------------------
