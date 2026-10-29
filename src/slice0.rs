@@ -13786,6 +13786,140 @@ mod tests {
         );
     }
 
+    /// Cycle 57 (w1-cyclone2, D-OP1): every cyclone transcendental op is ONE `nobuiltin` call to
+    /// the libm float function hvcc's HV_SIMD_NONE C calls (HvUtils.h:238-250), never an LLVM
+    /// math intrinsic and never vanilla cos~'s polynomial; asin~ / acos~ / acosh~ / atanh~ add
+    /// `__bitsafe~f` as `fabs(x) < inf ? x : 0` (fcmp olt + select, no call).
+    #[test]
+    fn cyclone_trig_libm_calls_ir_shape() {
+        for (obj, f, safe) in [
+            ("cyclone/sinx~", "sinf", false),
+            ("cosx~", "cosf", false),
+            ("cyclone/tanx~", "tanf", false),
+            ("cyclone/asin~", "asinf", true),
+            ("acos~", "acosf", true),
+            ("cyclone/atan~", "atanf", false),
+            ("sinh~", "sinhf", false),
+            ("cyclone/cosh~", "coshf", false),
+            ("tanh~", "tanhf", false),
+            ("cyclone/asinh~", "asinhf", false),
+            ("cyclone/acosh~", "acoshf", true),
+            ("atanh~", "atanhf", true),
+        ] {
+            let ctx = Context::create();
+            let m = build_from_text(&ctx, "tr", &unop_pd("sig~ 0.25", obj));
+            assert!(m.verify().is_ok(), "{obj}: {:?}", m.verify().err());
+            let ir = m.print_to_string().to_string();
+            assert!(
+                ir.contains(&format!("declare float @{f}(float)")),
+                "{obj}\n{ir}"
+            );
+            let calls: Vec<&str> = ir
+                .lines()
+                .filter(|l| l.contains(&format!("= call float @{f}(")))
+                .collect();
+            assert_eq!(calls.len(), 1, "{obj}\n{ir}");
+            let attr = calls[0].rsplit(' ').next().unwrap();
+            assert!(
+                ir.contains(&format!("attributes {attr} = {{ nobuiltin }}")),
+                "{obj}\n{ir}"
+            );
+            assert!(
+                !ir.contains("@llvm.sin") && !ir.contains("@llvm.cos"),
+                "{obj}\n{ir}"
+            );
+            assert_eq!(ir.contains("fcmp olt float"), safe, "{obj} bitsafe\n{ir}");
+            // no polynomial: no fma at all (sig~ -> op -> dac~)
+            assert!(!ir.contains("call float @llvm.fma.f32("), "{obj}\n{ir}");
+        }
+    }
+
+    /// Cycle 57: `atan2~` = ONE `atan2f(inlet 0, inlet 1)`; `cartopol~` = hvcc's generated C
+    /// `im*im`, `fmaf(re, re, t)` (one llvm.fma.f32), `sqrt`, `atan2f(im, re)`; `poltocar~` =
+    /// `a * cosf(p)`, `a * sinf(p)` (no fma).
+    #[test]
+    fn cyclone_atan2_cartopol_poltocar_ir_shape() {
+        let two = |obj: &str| {
+            format!(
+                "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ -3;\n#X obj 0 0 sig~ 4;\n#X obj 0 0 {obj};\n\
+                 #X obj 0 0 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n#X connect 2 0 3 0;\n\
+                 #X connect 2 {} 3 1;\n",
+                if obj.contains("atan2") { 0 } else { 1 }
+            )
+        };
+        for (obj, want) in [
+            (
+                "cyclone/atan2~",
+                &[("@atan2f(", 1), ("@llvm.fma.f32(", 0)][..],
+            ),
+            (
+                "cyclone/cartopol~",
+                &[
+                    ("@atan2f(", 1),
+                    ("@llvm.fma.f32(", 1),
+                    ("@llvm.sqrt.f32(", 1),
+                ][..],
+            ),
+            (
+                "cyclone/poltocar~",
+                &[("@cosf(", 1), ("@sinf(", 1), ("@llvm.fma.f32(", 0)][..],
+            ),
+        ] {
+            let ctx = Context::create();
+            let m = build_from_text(&ctx, "tr2", &two(obj));
+            assert!(m.verify().is_ok(), "{obj}: {:?}", m.verify().err());
+            let ir = m.print_to_string().to_string();
+            for (pat, n) in want {
+                assert_eq!(
+                    ir.matches(&format!("call float {pat}")).count(),
+                    *n,
+                    "{obj} {pat}\n{ir}"
+                );
+            }
+        }
+    }
+
+    /// Cycle 57: the shapes pdlang refuses for the transcendental classes, each positioned and
+    /// naming its cause (r57_01, r57_02; hvcc accepts both).
+    #[test]
+    fn cyclone_trig_refusals() {
+        let err = |pd: &str| {
+            let ctx = Context::create();
+            let patch = pdparse::parse_patch(pd).unwrap();
+            let r = build_module_from_graph(&ctx, "e", &patch).map(|_| ());
+            match r {
+                Ok(()) => panic!("must be refused"),
+                Err(e) => e,
+            }
+        };
+        let e = err(&unop_pd("sig~ 1", "cyclone/sinx~ 3"));
+        assert!(
+            e.contains("`cyclone/sinx~` (node 1) has creation args"),
+            "{e}"
+        );
+        let e = err(
+            "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ 1;\n#X obj 0 0 atan2~;\n\
+                     #X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+        );
+        assert!(
+            e.contains("`atan2~` (node 1) has no signal into inlet 1"),
+            "{e}"
+        );
+        let e = err(
+            "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ 1;\n#X obj 0 0 sinx~;\n\
+                     #X obj 0 0 dac~;\n#X connect 0 0 1 1;\n#X connect 1 0 2 0;\n",
+        );
+        assert!(e.contains("`sinx~` (node 1) inlet 1 is connected"), "{e}");
+        let e = err(
+            "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ 1;\n#X obj 0 0 cyclone/atan~;\n\
+                     #X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 1 2 0;\n",
+        );
+        assert!(
+            e.contains("`cyclone/atan~` (node 1) outlet 1 is connected"),
+            "{e}"
+        );
+    }
+
     fn unop_pd(src: &str, obj: &str) -> String {
         format!(
             "#N canvas 0 0 300 200 10;\n\
@@ -16681,6 +16815,42 @@ mod timed_delivery_tests {
         assert_eq!(run(pd, 48000.0, 1024, &[1024]), want);
         assert_eq!(run(pd, 48000.0, 1024, &[1, 7, 64]), want);
         assert_eq!(run(pd, 44100.0, 1024, &[1024]), want);
+    }
+
+    /// Cycle 57 (w1-cyclone2): six `snapshot~`s banged in ONE instant read the cyclone
+    /// transcendental ops' libm values (= hvcc's HV_SIMD_NONE: sinf(1), atanhf(1) = inf ->
+    /// __bitsafe~f 0, atan2f(-0, -0) = -pi, cartopol~ (-3, 4) = (5, atan2f(4, -3)), poltocar~
+    /// (-2, 0.5) y = -2 * sinf(0.5)) and print one sample later in leaf order (A..F).
+    #[test]
+    fn cyclone_trig_six_snapshots_one_instant() {
+        let pd = "#N canvas 0 0 400 400 12;\n#X obj 0 0 loadbang;\n#X obj 0 0 sig~ 1;\n\
+                  #X obj 0 0 cyclone/sinx~;\n#X obj 0 0 snapshot~;\n#X obj 0 0 print A;\n\
+                  #X obj 0 0 atanh~;\n#X obj 0 0 snapshot~;\n#X obj 0 0 print B;\n\
+                  #X obj 0 0 sig~ 0;\n#X obj 0 0 *~ -1;\n#X obj 0 0 cyclone/atan2~;\n\
+                  #X obj 0 0 snapshot~;\n#X obj 0 0 print C;\n#X obj 0 0 sig~ -3;\n\
+                  #X obj 0 0 sig~ 4;\n#X obj 0 0 cyclone/cartopol~;\n#X obj 0 0 snapshot~;\n\
+                  #X obj 0 0 print D;\n#X obj 0 0 snapshot~;\n#X obj 0 0 print E;\n\
+                  #X obj 0 0 sig~ -2;\n#X obj 0 0 sig~ 0.5;\n#X obj 0 0 cyclone/poltocar~;\n\
+                  #X obj 0 0 snapshot~;\n#X obj 0 0 print F;\n\
+                  #X connect 0 0 3 0;\n#X connect 0 0 6 0;\n#X connect 0 0 11 0;\n\
+                  #X connect 0 0 16 0;\n#X connect 0 0 18 0;\n#X connect 0 0 23 0;\n\
+                  #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n\
+                  #X connect 1 0 5 0;\n#X connect 5 0 6 0;\n#X connect 6 0 7 0;\n\
+                  #X connect 8 0 9 0;\n#X connect 9 0 10 0;\n#X connect 9 0 10 1;\n\
+                  #X connect 10 0 11 0;\n#X connect 11 0 12 0;\n#X connect 13 0 15 0;\n\
+                  #X connect 14 0 15 1;\n#X connect 15 0 16 0;\n#X connect 16 0 17 0;\n\
+                  #X connect 15 1 18 0;\n#X connect 18 0 19 0;\n#X connect 20 0 22 0;\n\
+                  #X connect 21 0 22 1;\n#X connect 22 1 23 0;\n#X connect 23 0 24 0;\n";
+        let want = vec![
+            r(1, "A", "0.84147096"),
+            r(1, "B", "0"),
+            r(1, "C", "-3.1415927"),
+            r(1, "D", "5"),
+            r(1, "E", "2.2142975"),
+            r(1, "F", "-0.9588511"),
+        ];
+        assert_eq!(run(pd, 48000.0, 1024, &[1024]), want);
+        assert_eq!(run(pd, 44100.0, 1024, &[1, 7, 64]), want);
     }
 
     /// Cycle 53: snapshot~ of phasor~ 375 (out = (n mod 128) / 128 exactly): one read for two
