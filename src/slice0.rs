@@ -5,14 +5,10 @@
 //! emits the DSP hot loop as LLVM IR via inkwell. No generated C, no Python
 //! (charter G3).
 //!
-//! **Cycle 8 (Phase 3):** the two oscillator frequencies and their L/R routing
-//! are no longer hard-coded literals — `build_slice0_module` now PARSES
-//! `test-osc.pd` with pdlang's own native parser (`crate::pdparse`) and derives
-//! the frequencies (440 Hz, 880 Hz here) and the dac~ channel mapping (osc~
-//! connected to dac~ inlet 0 → left, inlet 1 → right) FROM THE PARSE, via
-//! `build_module_from_patch`. The osc~ kernel math (phasor bit-trick +
-//! 5th-order polynomial, two true FMAs) is byte-identical to before (C2) —
-//! only the *source* of the two frequencies changed (literal → parsed).
+//! The graph walk (`build_module_from_graph` and its `_seeded` / `_opts` / ctx
+//! variants) lowers whatever the parse (`crate::pdparse`) gives: every number in
+//! the IR comes from the patch. Its first patch was `test-osc.pd`, whose osc~
+//! recipe is below.
 //!
 //! The recipe is a faithful reproduction of hvcc's generated C for this patch
 //! (see `docs/SLICE0-OSC-NOTES.md` for the cited derivation): an integer-phase
@@ -93,236 +89,16 @@ pub fn hv_noise_init_state(seed: i64) -> i32 {
 }
 
 /// The canonical `test-osc.pd` patch (the authoritative copy lives at
-/// `../owl-hvcc-migration/upstream/hvcc/tests/pd/signal/test-osc.pd`). Embedded
-/// here so the Slice-0 build is self-contained and the parser is exercised on
-/// the real patch text without a file dependency at codegen time. Kept
+/// `../owl-hvcc-migration/upstream/hvcc/tests/pd/signal/test-osc.pd`, which is
+/// what `ci/run.sh` and `harness/bench.sh` compile). Unit-test fixture, kept
 /// byte-faithful to the upstream patch.
+#[cfg(test)]
 pub const TEST_OSC_PD: &str = "#N canvas 643 316 211 81 10;\n\
     #X obj 23 47 dac~;\n\
     #X obj 23 21 osc~ 440;\n\
     #X obj 78 21 osc~ 880;\n\
     #X connect 1 0 0 0;\n\
     #X connect 2 0 0 1;\n";
-
-/// Given a parsed patch, resolve the frequency feeding each `dac~` inlet by
-/// following the connection list back to the driving `osc~`'s parsed freq arg.
-/// Returns `(freq_for_dac_inlet_0_left, freq_for_dac_inlet_1_right)`.
-///
-/// This is the proof the parse DRIVES codegen (C6): the two numbers handed to
-/// the IR builder come from `patch`, not from literals. It is scoped to the
-/// Slice-0 shape (`osc~ … → dac~` L/R); a dac~ inlet with no osc~ feeding it, or
-/// an osc~ with no numeric freq arg, is a hard error rather than a silent
-/// fallback to a default.
-pub fn routing_from_patch(patch: &Patch) -> Result<(f64, f64), String> {
-    // Locate the single dac~ node (Slice-0 has exactly one).
-    let dac = patch
-        .nodes
-        .iter()
-        .find(|n| n.name == "dac~")
-        .ok_or_else(|| "patch has no dac~ node".to_string())?;
-
-    // For a given dac~ inlet, find the osc~ whose outlet connects to it and
-    // return that osc~'s first (frequency) arg as a number.
-    let freq_for_inlet = |inlet: usize| -> Result<f64, String> {
-        let edge = patch
-            .edges
-            .iter()
-            .find(|e| e.dst_node == dac.index && e.dst_inlet == inlet)
-            .ok_or_else(|| format!("no connection into dac~ inlet {}", inlet))?;
-        // Signal fan-in (cycle 25, R18): this Slice-0 path cannot sum; the graph
-        // walk (`render-emit-mul`) can. Hard error, never a first-edge drop.
-        let n_in = patch
-            .edges
-            .iter()
-            .filter(|e| e.dst_node == dac.index && e.dst_inlet == inlet)
-            .count();
-        if n_in > 1 {
-            return Err(format!(
-                "dac~ inlet {} has {} connections: signal fan-in is not supported on the \
-                 Slice-0 osc~->dac~ path (use the graph walk, render-emit-mul)",
-                inlet, n_in
-            ));
-        }
-        let src = patch
-            .node(edge.src_node)
-            .ok_or_else(|| format!("edge src node {} not found", edge.src_node))?;
-        if src.name != "osc~" {
-            return Err(format!(
-                "dac~ inlet {} is driven by `{}`, expected `osc~` (Slice-0 scope)",
-                inlet, src.name
-            ));
-        }
-        // hvcc's freq is the C float literal `<repr>f` (B27): round it as hvcc does.
-        src.args
-            .first()
-            .and_then(|a| a.as_num())
-            .map(|v| arg_f32(v) as f64)
-            .ok_or_else(|| format!("osc~ (node {}) has no numeric freq arg", edge.src_node))
-    };
-
-    let freq_l = freq_for_inlet(0)?; // dac~ inlet 0 = left
-    let freq_r = freq_for_inlet(1)?; // dac~ inlet 1 = right
-    Ok((freq_l, freq_r))
-}
-
-/// Build the Slice-0 module (`pdlang_render`) by PARSING `test-osc.pd` with
-/// pdlang's own native parser and deriving the two oscillator frequencies and
-/// their L/R routing from the parse — then delegating to
-/// `build_module_from_patch`. This is the cycle-8 (G3 parser-half) wiring: the
-/// frequencies are no longer the literals `440.0`/`880.0` but the parsed values.
-///
-/// Panics only on a parse/routing error for the embedded, known-good patch (a
-/// programming error, not runtime input) — the gate parses this exact text.
-pub fn build_slice0_module<'ctx>(ctx: &'ctx Context, name: &str) -> Module<'ctx> {
-    let patch = pdparse::parse_patch(TEST_OSC_PD)
-        .unwrap_or_else(|e| panic!("embedded test-osc.pd failed to parse: {}", e));
-    let (freq_l, freq_r) =
-        routing_from_patch(&patch).unwrap_or_else(|e| panic!("test-osc.pd routing: {}", e));
-    build_module_from_patch(ctx, name, freq_l, freq_r)
-}
-
-/// Build the Slice-0 `pdlang_render` module for a stereo `osc~ → dac~` graph
-/// with the two oscillator frequencies supplied (L = dac~ inlet 0, R = inlet 1).
-/// The osc~ kernel math is byte-identical regardless of frequency — only the
-/// phase-increment constant differs. Returns the module.
-pub fn build_module_from_patch<'ctx>(
-    ctx: &'ctx Context,
-    name: &str,
-    freq_l: f64,
-    freq_r: f64,
-) -> Module<'ctx> {
-    let module = ctx.create_module(name);
-    let builder = ctx.create_builder();
-
-    let f32t = ctx.f32_type();
-    let f64t = ctx.f64_type();
-    let i32t = ctx.i32_type();
-    let i64t = ctx.i64_type();
-    let f32ptr = ctx.ptr_type(AddressSpace::default());
-    let voidt = ctx.void_type();
-
-    // llvm.fma.f32 intrinsic declaration — true fused multiply-add, matching
-    // hvcc's fmaf (SLICE0-OSC-NOTES §2). Not an fmul+fadd.
-    let fma_ty = f32t.fn_type(&[f32t.into(), f32t.into(), f32t.into()], false);
-    let fma_fn = module.add_function("llvm.fma.f32", fma_ty, None);
-
-    // void pdlang_render(float* out, double sr, i32 blockSize, i32 numBlocks)
-    let fn_ty = voidt.fn_type(
-        &[f32ptr.into(), f64t.into(), i32t.into(), i32t.into()],
-        false,
-    );
-    let func = module.add_function("pdlang_render", fn_ty, Some(Linkage::External));
-
-    let entry = ctx.append_basic_block(func, "entry");
-    builder.position_at_end(entry);
-
-    let out = func.get_nth_param(0).unwrap().into_pointer_value();
-    let sr = func.get_nth_param(1).unwrap().into_float_value();
-    let bs = func.get_nth_param(2).unwrap().into_int_value(); // i32
-    let nblk = func.get_nth_param(3).unwrap().into_int_value(); // i32
-
-    // --- phase increments: inc = (i32)(freq * 2^32 / sr), as uint32 ----------
-    // Computed once in f64 then truncated to i32 (hvcc: (hv_int32_t)(f*(2^32/r))).
-    // The frequencies come FROM THE PARSED PATCH (L = dac~ inlet 0, R = inlet 1).
-    let two32 = f64t.const_float(4294967296.0);
-    let inc440 = freq_to_inc(&builder, f64t, i32t, sr, two32, freq_l);
-    let inc880 = freq_to_inc(&builder, f64t, i32t, sr, two32, freq_r);
-
-    // --- mutable state: phase accumulators (uint32) in stack slots -----------
-    let phase_l = entry_alloca(&builder, i32t, "phase_l");
-    let phase_r = entry_alloca(&builder, i32t, "phase_r");
-    builder.build_store(phase_l, i32t.const_zero()).unwrap();
-    builder.build_store(phase_r, i32t.const_zero()).unwrap();
-
-    // loop induction: sample-pair index is per (block, i-in-block). We iterate
-    // block b in [0,nblk), and i in [0,bs); L sample at out[b*2*bs + i],
-    // R sample at out[b*2*bs + bs + i]  (block-major, channel-major within block).
-    let bs64 = builder.build_int_z_extend(bs, i64t, "bs64").unwrap();
-    let nblk64 = builder.build_int_z_extend(nblk, i64t, "nblk64").unwrap();
-    let two_bs = builder
-        .build_int_mul(bs64, i64t.const_int(2, false), "two_bs")
-        .unwrap();
-
-    // for (b=0; b<nblk; ++b)
-    let bcheck = ctx.append_basic_block(func, "b.check");
-    let bbody = ctx.append_basic_block(func, "b.body");
-    let binc = ctx.append_basic_block(func, "b.inc");
-    let bend = ctx.append_basic_block(func, "b.end");
-    let b_slot = entry_alloca(&builder, i64t, "b");
-    // The inner-loop counter slot lives in `entry` too, right after `b` (B3 /
-    // R23, cycle 34): an `alloca` inside `b.body` would grow the stack on every
-    // block.
-    let i_slot = entry_alloca(&builder, i64t, "i");
-    builder.build_store(b_slot, i64t.const_zero()).unwrap();
-    builder.build_unconditional_branch(bcheck).unwrap();
-
-    builder.position_at_end(bcheck);
-    let b_cur = builder
-        .build_load(i64t, b_slot, "b.cur")
-        .unwrap()
-        .into_int_value();
-    let b_lt = builder
-        .build_int_compare(IntPredicate::ULT, b_cur, nblk64, "b.lt")
-        .unwrap();
-    builder.build_conditional_branch(b_lt, bbody, bend).unwrap();
-
-    builder.position_at_end(bbody);
-    let block_base = builder.build_int_mul(b_cur, two_bs, "block_base").unwrap();
-
-    // inner: for (i=0; i<bs; ++i)
-    let icheck = ctx.append_basic_block(func, "i.check");
-    let ibody = ctx.append_basic_block(func, "i.body");
-    let iinc = ctx.append_basic_block(func, "i.inc");
-    let iend = ctx.append_basic_block(func, "i.end");
-    builder.build_store(i_slot, i64t.const_zero()).unwrap();
-    builder.build_unconditional_branch(icheck).unwrap();
-
-    builder.position_at_end(icheck);
-    let i_cur = builder
-        .build_load(i64t, i_slot, "i.cur")
-        .unwrap()
-        .into_int_value();
-    let i_lt = builder
-        .build_int_compare(IntPredicate::ULT, i_cur, bs64, "i.lt")
-        .unwrap();
-    builder.build_conditional_branch(i_lt, ibody, iend).unwrap();
-
-    builder.position_at_end(ibody);
-    // L sample (hvcc's dac~ accumulation into the zeroed output: `s + 0.0f`)
-    let sample_l = osc_sample(&module, &builder, fma_fn, f32t, i32t, phase_l, inc440);
-    let sample_l = dac_accumulate(&builder, f32t, sample_l, "dac_l");
-    let idx_l = builder.build_int_add(block_base, i_cur, "idx_l").unwrap();
-    store_at(&builder, f32t, out, idx_l, sample_l);
-    // R sample
-    let sample_r = osc_sample(&module, &builder, fma_fn, f32t, i32t, phase_r, inc880);
-    let sample_r = dac_accumulate(&builder, f32t, sample_r, "dac_r");
-    let idx_r0 = builder.build_int_add(block_base, bs64, "idx_r0").unwrap();
-    let idx_r = builder.build_int_add(idx_r0, i_cur, "idx_r").unwrap();
-    store_at(&builder, f32t, out, idx_r, sample_r);
-    builder.build_unconditional_branch(iinc).unwrap();
-
-    builder.position_at_end(iinc);
-    let i_next = builder
-        .build_int_add(i_cur, i64t.const_int(1, false), "i.next")
-        .unwrap();
-    builder.build_store(i_slot, i_next).unwrap();
-    builder.build_unconditional_branch(icheck).unwrap();
-
-    builder.position_at_end(iend);
-    builder.build_unconditional_branch(binc).unwrap();
-
-    builder.position_at_end(binc);
-    let b_next = builder
-        .build_int_add(b_cur, i64t.const_int(1, false), "b.next")
-        .unwrap();
-    builder.build_store(b_slot, b_next).unwrap();
-    builder.build_unconditional_branch(bcheck).unwrap();
-
-    builder.position_at_end(bend);
-    builder.build_return(None).unwrap();
-
-    module
-}
 
 // ===========================================================================
 // Cycle 11 (Phase 3 CONSOLIDATION) — ONE graph-walking lowering pass.
@@ -337,10 +113,9 @@ pub fn build_module_from_patch<'ctx>(
 //
 // It reuses the EXISTING kernels only: `osc_sample` (byte-identical phasor+poly
 // math, two true FMAs) and the plain `build_float_mul` (0 fast-math, C2). NO new
-// DSP kernel is invented; NO fast-math flags. The osc~/dac~ `build_module_from_patch`
-// above is unchanged and stays the byte-identity anchor for `test-osc.pd`; the
-// graph walk reproduces its emission order exactly for that shape, so its IR
-// stays byte-identical (verified by `graph_walk_matches_handbuilt_osc_dac`).
+// DSP kernel is invented; NO fast-math flags. For `test-osc.pd` the walk emits
+// the IR of the original hand-built osc~/dac~ builder (deleted in cycle 43; its
+// output is the committed `harness/evidence/pdlang_render*` refs).
 // ===========================================================================
 
 /// One `osc~` instance resolved from the parse: its node index, its frequency
@@ -7611,22 +7386,26 @@ mod tests {
         build_module_from_graph(ctx, name, &patch).expect("graph must lower")
     }
 
-    /// The graph walk reproduces the hand-built osc~/dac~ builder's IR
-    /// BYTE-IDENTICAL for `test-osc.pd` — the consolidation does not perturb the
-    /// proven osc~/dac~ path (C2). This is the byte-identity anchor: the single
-    /// pass and the legacy `build_module_from_patch(440, 880)` must agree exactly.
+    /// Byte-identity anchor for `test-osc.pd` (replaces the cycle-11 comparison
+    /// with the hand-built osc~/dac~ builder, deleted in cycle 43): the graph
+    /// walk, emitted to wasm32 exactly as `render-emit-mul-wasm` does, prints
+    /// the committed `harness/evidence/pdlang_render_wasm.ll` byte for byte.
+    /// That ref was re-baselined in cycle 43 from the hand-built builder's
+    /// output with only the module name changed
+    /// (`harness/evidence/mainclean-cycle43/`).
     #[test]
-    fn graph_walk_matches_handbuilt_osc_dac() {
+    fn graph_walk_test_osc_matches_committed_wasm_ref() {
+        crate::init_all_targets();
         let ctx = Context::create();
-        let walked = build_from_text(&ctx, "m", TEST_OSC_PD)
-            .print_to_string()
-            .to_string();
-        let handbuilt = build_module_from_patch(&ctx, "m", 440.0, 880.0)
-            .print_to_string()
-            .to_string();
+        let m = build_from_text(&ctx, "pdlang_graph", TEST_OSC_PD);
+        let out = std::env::temp_dir().join(format!("pdlang_osc_ref_{}.o", std::process::id()));
+        crate::emit_object_for_triple(&m, &out, "wasm32-unknown-unknown", "generic", "")
+            .expect("wasm emit");
+        let _ = std::fs::remove_file(&out);
         assert_eq!(
-            walked, handbuilt,
-            "graph-walk IR for test-osc.pd must be byte-identical to the hand-built 440/880 IR"
+            m.print_to_string().to_string(),
+            include_str!("../../harness/evidence/pdlang_render_wasm.ll"),
+            "graph-walk IR for test-osc.pd must equal the committed wasm ref"
         );
     }
 
@@ -8178,20 +7957,6 @@ mod tests {
             "{}",
             err
         );
-    }
-
-    /// Regression anchor (C2): the osc~/dac~ `test-osc.pd` path through the
-    /// unified pass stays byte-identical to the hand-built 440/880 graph — the
-    /// consolidation does not perturb the proven path. (Kept from cycle 10 under
-    /// the new entry name.)
-    #[test]
-    fn test_osc_ir_unchanged_by_consolidation() {
-        let ctx = Context::create();
-        let parsed = build_slice0_module(&ctx, "m").print_to_string().to_string();
-        let direct = build_module_from_patch(&ctx, "m", 440.0, 880.0)
-            .print_to_string()
-            .to_string();
-        assert_eq!(parsed, direct, "test-osc.pd IR must stay byte-identical");
     }
 
     // ===================== CYCLE 14: sig~ ==================================
@@ -11739,29 +11504,18 @@ mod tests {
                 pd
             );
         }
-        // The Slice-0 osc~->dac~ path (render-emit-patch) refuses fan-in.
-        let p = pdparse::parse_patch(&fanin_pd(
-            &["dac~", "osc~ 440", "osc~ 220"],
-            &[(1, 0, 0), (2, 0, 0), (2, 0, 1)],
-        ))
-        .unwrap();
-        let e = routing_from_patch(&p).unwrap_err();
-        assert!(e.contains("fan-in is not supported"), "{}", e);
     }
 
     /// A single connection takes the unchanged path: no `+ 0`, no fold, the
     /// SAME IR as before (the 47-anchor .ll/.o cmp sweep vs 39631b0 is in
-    /// harness/evidence/fanin-cycle25-native.txt); here: test-osc's graph walk
-    /// still equals the hand-built builder, and a 1-edge inlet emits NO fold add
+    /// harness/evidence/fanin-cycle25-native.txt); here: a 1-edge inlet emits NO fold add
     /// while a k-edge inlet emits exactly k - 1 (the fold), plus — since cycle 34
     /// (R27) — the ONE dac~ output accumulation `fadd s, 0.0` of the connected
-    /// channel (inlet 1 is unconnected: no add there), nothing else.
+    /// channel (inlet 1 is unconnected: no add there), nothing else. (test-osc's
+    /// own byte-identity is `graph_walk_test_osc_matches_committed_wasm_ref`.)
     #[test]
     fn fanin_single_edge_ir_unchanged() {
         let ctx = Context::create();
-        let a = ir_body(&build_from_text(&ctx, "pdlang_slice0", TEST_OSC_PD));
-        let b = ir_body(&build_slice0_module(&ctx, "pdlang_slice0"));
-        assert_eq!(a, b);
         let objs = [
             "dac~",
             "phasor~ 100",
@@ -14595,17 +14349,6 @@ mod tests {
         assert_eq!(ms.to_bits(), 0x3F80_0001);
     }
 
-    /// The Slice-0 `render-emit-patch` path rounds its osc~ freqs the same way.
-    #[test]
-    fn slice0_routing_freqs_are_c_float_literals() {
-        let t = "#N canvas 0 0 1 1 10;\n#X obj 0 0 osc~ 440.1;\n#X obj 0 0 osc~ 1000.3;\n\
-                 #X obj 0 0 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n";
-        let (l, r) = routing_from_patch(&pdparse::parse_patch(t).unwrap()).unwrap();
-        assert_eq!((l, r), (440.1f32 as f64, 1000.3f32 as f64));
-        let (l, r) = routing_from_patch(&pdparse::parse_patch(TEST_OSC_PD).unwrap()).unwrap();
-        assert_eq!((l, r), (440.0, 880.0));
-    }
-
     // ---- cycle 38 (w1-sigbr): throw~/catch~, samphold~, the mtof~ family ----
 
     /// A 1-throw `throw~ a`/`catch~ a` patch lowers to the SAME IR as the
@@ -15048,8 +14791,10 @@ mod tests {
                 .count(),
             8
         );
-        // no print -> no import (test-osc.pd via the slice-0 builder and a control patch)
-        let osc = build_slice0_module(&ctx, "o").print_to_string().to_string();
+        // no print -> no import (test-osc.pd through the graph walk and a control patch)
+        let osc = build_from_text(&ctx, "o", TEST_OSC_PD)
+            .print_to_string()
+            .to_string();
         assert!(!osc.contains("pdlang_host_print"));
         let line = "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X msg 0 0 1 20;\n\
             #X obj 0 0 line~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\

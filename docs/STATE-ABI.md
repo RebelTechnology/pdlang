@@ -205,7 +205,7 @@ versions: always size from `pdlang_ctx_size()`.
 
 ## ARM (thumbv7em-none-eabihf, cortex-m4): hard-float ABI, FPv4-SP-D16
 
-`render-emit-ctx-arm` (and `render-emit-arm` / `render-emit-mul-arm`) emit through
+`render-emit-ctx-arm` (and `render-emit-mul-arm`) emit through
 `lib.rs` `emit_arm_object` = `emit_object_for_triple(.., ARM_TRIPLE
 "thumbv7em-none-eabihf", ARM_CPU "cortex-m4", ARM_FEATURES "+vfp4d16sp")`. Since
 cycle 25 (R17) the object is a true **Cortex-M4F** object:
