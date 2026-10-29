@@ -285,8 +285,9 @@ full () {
   sweep_quick
   sweep_err_run "$BIN"
   ctlvec_pdlang_run "$BIN"
+  cyclone_run "$BIN"
   midivec_run "$BIN"
-  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; pdlang print traces line-exact; MIDI host-input traces line-exact)"
+  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; pdlang print traces line-exact; cyclone signal traces line-exact; MIDI host-input traces line-exact)"
 }
 
 # bench tier: MEASUREMENT (cycle 5). Not a pass/fail gate.
@@ -704,6 +705,41 @@ midivec () {
   say "midivec tier: PASS"
 }
 
+# cyclone (cycle 56 judge): hvcc's tests/test_signal_cyclone.py vectors, GATED, a leg of `full` (after
+# ctlvec-pdlang). harness/control_vectors.py --suite signal_cyclone runs the 7 supported vectors (CYCLONE_SUPPORTED:
+# lt-gt lte-gte eq-neq bit-not bit-and bit-or exc-or) with the same 7-column + ARM contract as ctlvec-pdlang, plus the
+# worker's p56a-d + negative n56, the cycle-53 judge's j30 (the B62 shape) and the cycle-56 judge's j39. 14 rows, ~16 s.
+CYCLONE_LISTS=("$HARNESS/evidence/cyclone-cycle56/ctlvec-probes.txt" "$HARNESS/evidence/judge-probes-cycle56/ctlvec-probes.txt")
+cyclone_run () {
+  local bin="$1" t0 rc f probes=()
+  shift
+  t0=$(date +%s)
+  cd "$ROOT" || fail "no repo root"   # the probe lists hold repo-relative paths
+  for f in "${CYCLONE_LISTS[@]}"; do
+    [ -f "$f" ] || fail "cyclone: probe list $f missing"
+    # shellcheck disable=SC2207
+    probes+=($(cat "$f"))
+  done
+  say "cyclone: harness/control_vectors.py --suite signal_cyclone --pdlang (7 hvcc test_signal_cyclone vectors + 6 probes + 1 negative)"
+  python3 "$HARNESS/control_vectors.py" --pdlang "$bin" --jobs 4 --scratch "$KIROCREW_SCRATCH/pdlang_ctlvec_cyclone" "${probes[@]}" "$@"
+  rc=$?
+  echo "cyclone wall time: $(( $(date +%s) - t0 )) s"
+  [ $rc -eq 0 ] || fail "cyclone: a pdlang trace differs from the golden / hvcc NONE, or the negative row was not rejected (rc=$rc)"
+  echo "cyclone: PASS (every row line-exact native + wasm; ARM links; the negative row rejected)"
+}
+
+cyclone () {
+  versions
+  cd "$SRC" || fail "no Project dir"
+  say "cargo build"
+  cargo build || fail "cargo build failed"
+  BIN="$CARGO_TARGET_DIR/debug/pdlang"
+  [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
+  cd "$ROOT" || fail "no repo root"
+  cyclone_run "$BIN" "$@"
+  say "cyclone tier: PASS"
+}
+
 # ctlvec tier (cycle 38, task 38.2): the tests/pd/control vector oracle, hvcc side only.
 # NON-GATING and NOT part of `full`: hvcc's own failures are findings, not CI failures.
 ctlvec () {
@@ -737,5 +773,6 @@ case "${1:-}" in
   ctlvec) shift; ctlvec "$@" ;;
   ctlvec-pdlang) shift; ctlvec_pdlang "$@" ;;
   midivec) shift; midivec "$@" ;;
-  *) echo "usage: ci/run.sh {quick|full|bench|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|midivec [midi_vectors.py args]}" >&2; exit 2 ;;
+  cyclone) shift; cyclone "$@" ;;
+  *) echo "usage: ci/run.sh {quick|full|bench|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|cyclone [control_vectors.py args]|midivec [midi_vectors.py args]}" >&2; exit 2 ;;
 esac

@@ -4,28 +4,31 @@
 > change** as we learn. Revised by the judge each cycle. Version it in the
 > heading.
 
-**Plan version:** 57 (judge, post-cycle-55)
+**Plan version:** 58 (judge, post-cycle-56)
 **Current phase:** **Phase 3 — breadth.**
 **pdlang passes 99 of hvcc's 108 `tests/test_control.py` run vectors** line-exact vs golden AND hvcc `HV_SIMD_NONE`, native + wasm, ARM link,
 and gates the 6 expect vectors (105 of 108 gated). Left: test_poly (`poly`, B52, parked: needs a non-flat `libs/pd` expander + run-time tables)
 and two ORACLE-BLOCKED vectors (D103): test_select (B53) and test_list_store2 (B43: hvcc's own emcc build ≠ golden). hvcc's `test_signal.py`
 (2 vectors) passes; its other `tests/pd/signal` patches have no `dac~` and are not test vectors. **`test_midi.py`: 13 of 14** MATCH (host input
 through `pdlang_send_message`; test_midiin oracle-blocked, D103). **`test_midi_out.py`: 13 of 13** non-skipped vectors MATCH (host output through
-`pdlang_host_send`; test_midiout @SkipTest upstream, `midiout` refused). Not started: `test_signal_cyclone.py` (13 patches, cycle 56),
-the `expr` suites (Phase 5). **46 signal objects + 89 control objects (matrix count, aliases once); 12 verbatim `tests/pd/signal` patches +
-99 verbatim control vectors + 26 MIDI vectors, all gated.**
-Gate: corpus 243 rows (gated leg 167.5 s at N=1), `sweep-err` 172, `sweep-neg` 17, `ctlvec-pdlang` 99 run vectors + 6 expect rows + 117 probes +
-17 negatives + 20 long-render rows (261 rows), `midivec` (13 test_midi + 13 test_midi_out vectors + 15 probes + 2 negatives, 43 rows), `cli_hygiene`, `pdtree_corpus` (quick; asserts Hvcc ≠ Pdparse = the 8 carriers), `model`
+`pdlang_host_send`; test_midiout @SkipTest upstream, `midiout` refused). Not started: the `expr` suites (Phase 5). **56 signal objects + 89 control
+objects (matrix count, aliases once); 12 verbatim `tests/pd/signal` patches + 99 verbatim control vectors + 26 MIDI vectors + 7 cyclone vectors,
+all gated.**
+Gate: corpus 243 rows (gated leg 168 s at N=1), `sweep-err` 174, `sweep-neg` 17, `ctlvec-pdlang` 99 run vectors + 6 expect rows + 117 probes +
+17 negatives + 20 long-render rows (261 rows), `cyclone` (7 test_signal_cyclone vectors + 6 probes + 1 negative, 14 rows), `midivec` (13 test_midi + 13 test_midi_out vectors + 15 probes + 2 negatives, 43 rows), `cli_hygiene`, `pdtree_corpus` (quick; asserts Hvcc ≠ Pdparse = the 8 carriers), `model`
 tier (delay + control + timed legs, 15 timed rows); non-gating `inexact=1` (`o3_neg_hi`, B40) / `nonfinite=11` (B30). The tree front end
 (`pdtree::load_patch_file`, `Compat::Hvcc`, abstractions flattened, `#X array` records finalized as pd2hv does) feeds ONE graph-walking lowering
 pass (`slice0::build_graph_module`, GUI value objects desugared first by `control::desugar_gui`) with TWO state ABIs: `pdlang_render` (the oracle
 path) and the host-owned `pdlang_ctx_size` / `pdlang_init` / `pdlang_process` (`docs/STATE-ABI.md`, incl. control-table storage 4s and the
 deferred `list store` `send` delivery 4qa-4qe, signal → control cells 4qf-4qk), plus the optional `pdlang_host_print` import; the control
 simulator / queue planner lives in `Project/src/control.rs`. Signal → control (`snapshot~`, `threshold~`, a sub-patch `inlet~`'s control half)
-runs on the timed path only (one of each per patch, values reach `print`). A `receive` with no in-patch sender never fires and prints a clang-style `warning:` (D102), except the MIDI input
+runs on the timed path only (several root `snapshot~`s since cycle 56; values reach `print`). A `receive` with no in-patch sender never fires and prints a clang-style `warning:` (D102), except the MIDI input
 receivers, which the host drives through `pdlang_send_message(ctx, hash, delay_ms, atoms, n)` (STATE-ABI "Host message input"). A send to an
 `__hv_<x>out` name (the MIDI output objects) calls the optional host import `pdlang_host_send(ctx, hash, ts_samples, floats, n)` (STATE-ABI
-"Host output"); no other `@hv_param` / `@hv_event` send or receive is lowered yet (B60 rest).
+"Host output"); no other `@hv_param` / `@hv_event` send or receive is lowered yet (B60 rest). **`test_signal_cyclone.py`: 7 of 13** non-skipped
+vectors MATCH (the comparison and bitwise families, cycle 56); left: the 5 transcendental vectors (cycle 57) and test_bitsafe (`expr~`, Phase 5).
+Several root `snapshot~`s per patch run in hvcc's signal order; a timed tree too large for the bound is retried with an 8 kHz sample-rate floor
+(STATE-ABI "Cycle 56").
 **Toolchain:** pinned container `ci/Dockerfile`, image `pdlang-ci:c30` = `sha256:de3392f0…cfb1` (LLVM 23.1.4 + `inkwell =0.11.0` `llvm23-1`, Rust
 1.99.1, wasi-sdk 34.0, wasmtime 50.0.0, ARM GNU 15.2.1-1.1, gcc 13.3.0, Python 3.12.3 hvcc venv, emcc 6.0.13). `ci/run.sh` re-execs itself through
 `ci/container.sh`.
@@ -35,12 +38,12 @@ only); expect rows: hvcc's own notification + a pdlang refusal naming the cause.
 only by libm vs hvcc's approximation — no row uses it yet. **hvcc references are built ONCE per run (N=1, operator 2026-10-29)**; the judge runs
 one stability sweep (`ci/run.sh sweep --n 4 --emcc-n 2`) whenever a cycle changes the hvcc pin, the container or the harness code that builds
 hvcc — last run cycle 42 (239/239 inf).
-**Bench:** see BENCH-HISTORY row 55 — no emit change on the bench path (numbers carried from row 53).
-**Next: cycle 56 (K=1):** `w1-cyclone` — B62 (≥ 5 loadbang-fired `del`s, hvcc's `t_delays.pd`) + several `snapshot~` per patch + the cyclone
-comparison / bitwise signal objects → the non-transcendental hvcc `tests/test_signal_cyclone.py` vectors.
+**Bench:** see BENCH-HISTORY row 56 — no emit change on the bench path (numbers carried from row 53).
+**Next: cycle 57 (K=1):** `w1-cyclone2` — the 5 transcendental `tests/test_signal_cyclone.py` vectors (sinx / cosx / tanx families, atan2,
+poltocar-cartopol) with the C1 libm bar in the runner if a row needs it, + B65 (a) (control-only inlets of a cyclone comparison, judge j38).
 Phase 2 stays CHARACTERIZED; IR opt / fast-math = Phase 4; DevX suite (clang-style CLI/diagnostics, D57, B57) = Phase 4; `expr` family Phase 5 (D26).
 Open risks **R15** (cross-target numerics), **R19** (scratch isolation), **R26** (control layer). APPROVALS queue EMPTY. No open operator request.
-**Last updated:** 2026-10-29 (cycle 55 judge ruling, Plan v57)
+**Last updated:** 2026-10-29 (cycle 56 judge ruling, Plan v58)
 
 ## Strategy (from the design docs & KB)
 
@@ -89,22 +92,23 @@ Ship the runtime as **bitcode**, LTO it with the patch. Gate everything on an
 
 *(Replace this section each cycle: it holds only the next cycle's focus. Past cycles are in PROGRESS.md.)*
 
-**The cyclone signal suite, first half (G1, B62) — cycle 56, K=1 serial: w1-cyclone.**
-- **w1-cyclone (G1).** hvcc's `tests/test_signal_cyclone.py` runs 13 patches of `tests/pd/signal_cyclone/` through the CONTROL test base
-  (`_test_control_patch`: print traces vs `.golden.txt`): `loadbang` → `bng` → `t_delays` / `t_delays_long` (abstractions: `t b b b b b b` →
-  five or more `del`s) or `t` + `del` → message boxes → `sig~` → a cyclone signal object → `snapshot~` → `print`. Today every one is refused
-  (`snapshot~` outside the static schedule; underneath: B62's timed-table bound on ≥ 5 loadbang-fired `del`s, one `snapshot~` per patch, and
-  no cyclone class). Quote hvcc first (its cyclone object surface: how pd2hv maps `cyclone/lessthan~` `greaterthan~` `lessthaneq~`
-  `greaterthaneq~` `equals~` `notequals~` `bitand~` `bitor~` `bitxor~` `bitnot~` to heavy ops, their generated C incl. the int casts of the
-  bitwise ones; `t_delays*.pd`). Then: lift B62 for these shapes, allow several `snapshot~` per patch, lower those cyclone objects from
-  hvcc's semantics. Targets: the 7 non-transcendental vectors whose hvcc build agrees with the golden (lt-gt, lte-gte, eq-neq, bit-not,
-  bit-and, bit-or, exc-or). Out: bitsafe (`expr~`, Phase 5), and the transcendental vectors (sinx / cosx / tanx families, atan2,
-  poltocar-cartopol), which need the C1 libm bar (D-OP1) → a later cycle. One owner for `control.rs` / `slice0.rs` / the front end, so K=1.
+**The cyclone signal suite, second half (G1, D-OP1 libm bar) — cycle 57, K=1 serial: w1-cyclone2.**
+- **w1-cyclone2 (G1).** The 5 transcendental `tests/test_signal_cyclone.py` vectors (test_sinx_asin_sinh_asinh, test_cosx_acos_cosh_acosh,
+  test_tanx_atan_tanh_atanh — `num_iterations=2` —, test_atan2, test_poltocar_cartopol), same patch shape as cycle 56 (`t_delays` /
+  `t_delays_long` → `sig~` → a cyclone object → `snapshot~` → `print`). Quote hvcc first: `libs/cyclone/<name>~.pd` for each (they are
+  abstractions over heavy ops: `__sin~f`, `__atan2~f`, `__acosh~f` + `__bitsafe~f`, `poltocar~` = `*~` with `__cos~f` / `__sin~f`, …), the
+  HV_SIMD_NONE C of each heavy op (`HvMath.h`: which call libm, which use hvcc's own approximation, what `__bitsafe~f` does), and hvcc's own
+  hvN / hvE vs golden (D103). Lower each op with libm / LLVM intrinsics (D-OP1, never a copy of an hvcc approximation). A row whose printed
+  trace differs from hvcc ONLY because of libm vs hvcc's approximation passes the C1 libm bar, which the worker adds to the runner for trace
+  rows (define it in the fragment: e.g. per printed value, pdlang at least as close as hvcc to a double-precision reference, and a sanity
+  bound vs hvcc), tagged `libm` and reported with its measured numbers. Plus B65 (a): a CONTROL-only connection into a cyclone comparison
+  inlet (pd2hv's inserted `var`), judge j38 — today refused with a wrong-cause text. Out: test_bitsafe (`expr~`, Phase 5), B65 (b)-(d).
+  One owner for `control.rs` / `slice0.rs` / the runner, so K=1.
 
-**Do NOT this cycle:** the transcendental cyclone vectors and the libm bar, `expr~` / bitsafe, `@hv_param` / `@hv_event` / OWL parameters,
+**Do NOT this cycle:** `expr~` / test_bitsafe, `@hv_param` / `@hv_event` / OWL parameters,
 `midiout`, MIDI coupled to the signal graph (r54_01), `poly` (B52), run-time table access, `tabread~` …, `env~`, B43 / B53 / test_midiin
 (oracle-blocked, D103), B61, B63, B64, the clang-style CLI beyond warnings (D57, B57), IR opt / fast-math (B22), > 2 output channels (B28),
-B-OP1, B-OP4, B55, B58.
+B-OP1, B-OP4, B55, B58, B65 (b)-(d).
 
 ## Open risks (judge maintains)
 
@@ -130,12 +134,13 @@ B-OP1, B-OP4, B55, B58.
   list / timed objects, abstractions with `$0` / `$N`, loadbang order, control tables, GUI value objects, receives with no
   in-patch sender (never fire, warning), `list store` `send` (deferred delivery). `snapshot~` / `threshold~` / the `inlet~` control half (timed path). 99 of hvcc's 108 control run vectors and
   12 verbatim `tests/pd/signal` patches are gated. Host message input (MIDI input receivers, cycle 54) and host output (MIDI output sends,
-  cycle 55) lowered. Still open: the cyclone signal suite (cycle 56: B62, several `snapshot~`), `midiout`,
+  cycle 55) lowered; several root `snapshot~`s, the cyclone comparison / bitwise signal objects and the B62 sample-rate-floor retry (cycle 56).
+  Still open: the transcendental cyclone objects (cycle 57), `midiout`,
   `@hv_param` / OWL receives (B60), `poly` (needs a non-flat
-  `libs/pd` expander + run-time table access), signal-rate table objects, signal → control on the run-time queue path, the timed-table
-  bound (B62) (B19, B39, B49, B52–B58, B61, B62, B-OP3 S5). Tables are folded at compile time only (no run-time table access yet). Mitigation: model each new class first
+  `libs/pd` expander + run-time table access), signal-rate table objects, signal → control on the run-time queue path
+  (B19, B39, B49, B52–B58, B61, B65, B-OP3 S5). Tables are folded at compile time only (no run-time table access yet). Mitigation: model each new class first
   (`harness/control_model.py`), then lower it and gate the verbatim vectors as they land; every judge writes fresh probes from
-  the quoted hvcc code (j23 found B59, j27 found B61, j30 found B62).
+  the quoted hvcc code (j23 found B59, j27 found B61, j30 found B62, j38 found B65).
 
 ## Decisions (binding only; judge maintains)
 
