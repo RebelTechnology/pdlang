@@ -1380,9 +1380,9 @@ fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, String> {
 fn expand_values(
     patch: &Patch,
     skip: &HashSet<usize>,
-) -> Result<(Patch, HashMap<usize, usize>), String> {
+) -> Result<(Patch, HashMap<usize, (usize, String)>), String> {
     let mut p = patch.clone();
-    let mut origin: HashMap<usize, usize> = HashMap::new();
+    let mut origin: HashMap<usize, (usize, String)> = HashMap::new();
     let mut next = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
     let mut rounds = 0;
     loop {
@@ -1408,7 +1408,10 @@ fn expand_values(
             return Err(cerr(&x, "value-object expansion does not terminate"));
         }
         let t = expansion(&x, has_input)?.expect("value objects expand");
-        let org = origin.get(&x.index).copied().unwrap_or(x.index);
+        let org = origin
+            .get(&x.index)
+            .cloned()
+            .unwrap_or((x.index, x.name.clone()));
         let n_in = t.n_ports(true);
         let n_out = t.n_ports(false);
         for e in &p.edges {
@@ -1460,7 +1463,7 @@ fn expand_values(
                 },
             };
             map.insert(ti, next);
-            origin.insert(next, org);
+            origin.insert(next, org.clone());
             p.nodes.push(node);
             next += 1;
         }
@@ -2116,7 +2119,7 @@ struct Sim<'a> {
     pack_vals: HashMap<usize, Vec<MAtom>>,
     /// Cycle 43: per synthetic node of the value-object expansion, the user's
     /// node it came from (named in its diagnostics).
-    syn_origin: HashMap<usize, usize>,
+    syn_origin: HashMap<usize, (usize, String)>,
     /// Messages delivered so far (a fan-out blow-up guard).
     sends: usize,
     /// Cycle 39: message boxes whose every path reaches a `print` (symbols allowed).
@@ -2332,8 +2335,8 @@ impl<'a> Sim<'a> {
         depth: usize,
     ) -> Result<(), String> {
         let r = self.send_inner(node, inlet, msg, cur, ops, depth);
-        match (r, self.syn_origin.get(&node).copied()) {
-            (Err(e), Some(org)) => {
+        match (r, self.syn_origin.get(&node).cloned()) {
+            (Err(e), Some((org, on))) => {
                 let n = self.node(node)?;
                 let own = format!(
                     "control: `{}` (node {}):",
@@ -2341,7 +2344,6 @@ impl<'a> Sim<'a> {
                     n.index
                 );
                 if e.starts_with(&own) {
-                    let on = self.node(org).map(|x| x.name.clone()).unwrap_or_default();
                     Err(format!("{} (inside `{}`, node {})", e, on, org))
                 } else {
                     Err(e)
@@ -2383,7 +2385,7 @@ impl<'a> Sim<'a> {
             match (inlet, msg.first()) {
                 (_, Some(MAtom::Sym(_))) | (_, Some(MAtom::Stop)) => Err(cerr(
                     n,
-                    "a symbol into `f` / `float` (hvcc's `__var` stores its hash,                      HV_MSG_HASH, and outputs it) is not supported",
+                    "a symbol into `f` / `float` (hvcc's `__var` stores its hash, HV_MSG_HASH, and outputs it) is not supported",
                 )),
                 (0, Some(MAtom::Bang)) => {
                     self.emit(node, 0, &[MAtom::F(v)], cur, ops, depth)?;
@@ -2441,7 +2443,7 @@ impl<'a> Sim<'a> {
             if idx >= msg.len() {
                 return Err(cerr(
                     n,
-                    "a lone `symbol` atom into `sel` / `route` / `swap`: hvcc reads element 1 of a                      1-element message (msg_getHash past the end, undefined)",
+                    "a lone `symbol` atom into `sel` / `route` / `swap`: hvcc reads element 1 of a 1-element message (msg_getHash past the end, undefined)",
                 ));
             }
             if route
@@ -2497,7 +2499,7 @@ impl<'a> Sim<'a> {
             let sym_err = || {
                 cerr(
                     n,
-                    "a symbol into `pack` (hvcc stores a hash, or reads element 1 of the message)                      is not supported",
+                    "a symbol into `pack` (hvcc stores a hash, or reads element 1 of the message) is not supported",
                 )
             };
             if inlet == 0 {
@@ -4330,8 +4332,223 @@ mod tests {
             "{}",
             e
         );
-        // the remaining value-computation classes keep their old text (B26)
-        let e = one("f", "1").unwrap_err();
+        // the remaining value-computation classes keep their old text (B26);
+        // cycle 43: `f` into a print is lowered, `random` / `list` stay refused
+        let e = one("random 4", "1").unwrap_err();
         assert!(e.contains("value computation is not modelled"), "{}", e);
+        assert_eq!(prints(&one("f", "1").unwrap().unwrap()), vec!["print: 1"]);
+    }
+
+    // ---- cycle 43 (w2-ctlvalue) ------------------------------------------
+
+    /// loadbang -> `t b b ...` (one outlet per message, fired right to left, so
+    /// `msgs` run in list order) -> each message box -> (`obj`, inlet) -> prints.
+    /// `outs` = the print label per outlet of `obj`.
+    fn vplan(obj: &str, msgs: &[(&str, usize)], outs: &[&str]) -> Result<Vec<String>, String> {
+        let k = msgs.len();
+        let mut s = format!("{}#X obj 0 0 t{};\n", HEAD42, " b".repeat(k));
+        for (m, _) in msgs {
+            s += &format!("#X msg 0 0 {};\n", m);
+        }
+        let ob = 2 + k;
+        s += &format!("#X obj 0 0 {};\n", obj);
+        for l in outs {
+            s += &format!("#X obj 0 0 print {};\n", l);
+        }
+        s += "#X connect 0 0 1 0;\n";
+        for (i, (_, inl)) in msgs.iter().enumerate() {
+            s += &format!("#X connect 1 {} {} 0;\n", k - 1 - i, 2 + i);
+            s += &format!("#X connect {} 0 {} {};\n", 2 + i, ob, inl);
+        }
+        for j in 0..outs.len() {
+            s += &format!("#X connect {} {} {} 0;\n", ob, j, ob + 1 + j);
+        }
+        plan(&s).map(|p| prints(&p.expect("control")))
+    }
+
+    #[test]
+    fn hv_hash_matches_hvcc() {
+        // HeavyObject.get_hash / hv_string_to_hash (MurmurHash2, seed 0 ^ len),
+        // values computed by hvcc's Python get_hash.
+        assert_eq!(atom_hash(&MAtom::Bang), 0xFFFF_FFFF);
+        assert_eq!(atom_hash(&MAtom::F(1.0)), 0x3F80_0000);
+        assert_eq!(atom_hash(&MAtom::F(-0.0)), 0x8000_0000);
+        assert_eq!(hv_hash_str(""), 0);
+        // every tail length (0..3) and a 4-byte block take distinct paths
+        let hs: Vec<u32> = ["a", "ab", "abc", "abcd", "abcde", "symbol"]
+            .iter()
+            .map(|s| hv_hash_str(s))
+            .collect();
+        let uniq: HashSet<u32> = hs.iter().copied().collect();
+        assert_eq!(uniq.len(), hs.len());
+    }
+
+    #[test]
+    fn f_and_i_cold_hot_lists() {
+        let r = vplan("f 2.5", &[("bang", 0), ("7", 1), ("bang", 0), ("3 9", 0)], &["F"]).unwrap();
+        assert_eq!(r, vec!["F: 2.5", "F: 7", "F: 3 9"]);
+        // int.pd: f -> t a a -> `> 0` -> if -> floor (true) / ceil (false)
+        let r = vplan(
+            "i 9.7",
+            &[("bang", 0), ("-2.5", 1), ("bang", 0), ("4.9 1", 0), ("-0.5", 0)],
+            &["I"],
+        )
+        .unwrap();
+        assert_eq!(r, vec!["I: 9", "I: -2", "I: 4", "I: -0"]);
+        let e = vplan("f", &[("symbol x", 0)], &["F"]).unwrap_err();
+        assert!(e.contains("a symbol into `f` / `float`"), "{}", e);
+        assert!(e.contains("(inside `f`, node"), "{}", e);
+        let e = vplan("int foo", &[("1", 0)], &["I"]).unwrap_err();
+        assert!(e.contains("is not a finite number"), "{}", e);
+        let e = vplan("f 1 2", &[("1", 0)], &["F"]).unwrap_err();
+        assert!(e.contains("takes at most 1 creation arg"), "{}", e);
+    }
+
+    #[test]
+    fn change_repeats_set_and_signed_zero() {
+        let r = vplan(
+            "change 3",
+            &[("3", 0), ("4", 0), ("4", 0), ("set 9", 0), ("9", 0), ("bang", 0), ("set", 0), ("-0", 0), ("2 5", 0)],
+            &["C"],
+        )
+        .unwrap();
+        assert_eq!(r, vec!["C: 4", "C: 9", "C: -0", "C: 2"]);
+        // -0 != 0 is false in C: not a change
+        let r = vplan("change", &[("-0", 0), ("bang", 0)], &["C"]).unwrap();
+        assert_eq!(r, vec!["C: 0"]);
+    }
+
+    #[test]
+    fn moses_spigot_swap_clip() {
+        // moses' `>=` is stateful only when its right inlet is wired (a list stores k)
+        let r = vplan("moses 5", &[("5", 0), ("4.99", 0), ("10", 1), ("7", 0), ("8 2", 0), ("7", 0)], &["L", "R"]).unwrap();
+        assert_eq!(r, vec!["R: 5", "L: 4.99", "L: 7", "R: 8 2", "R: 7"]);
+        let r = vplan("moses 5", &[("4 2", 0), ("4", 0)], &["L", "R"]).unwrap();
+        assert_eq!(r, vec!["R: 4 2", "L: 4"], "unwired right inlet: the `_k` form");
+        let r = vplan("spigot", &[("1", 0), ("0.5", 1), ("x 1", 0), ("-0", 1), ("2", 0), ("3 4", 1), ("bang", 0)], &["S"]).unwrap();
+        assert_eq!(r, vec!["S: x 1", "S: bang"]);
+        let r = vplan("swap 2", &[("9", 0), ("5", 1), ("bang", 0), ("1 2", 0), ("symbol z", 0)], &["L", "R"]).unwrap();
+        assert_eq!(r, vec!["R: 9", "L: 2", "R: 9", "L: 5", "R: 1", "L: 5", "L: 5"]);
+        let r = vplan("clip -1 1", &[("3", 0), ("-7", 0), ("5 0.5", 0)], &["K"]).unwrap();
+        assert_eq!(r, vec!["K: 1", "K: -1", "K: 0.5"]);
+        let r = vplan("clip 0 10", &[("4", 2), ("6 2", 0), ("6", 0)], &["K"]).unwrap();
+        assert_eq!(r, vec!["K: 2", "K: 2"], "wired upper inlet: `min` stores the list's k");
+    }
+
+    #[test]
+    fn sel_route_cases_and_reject() {
+        let r = vplan(
+            "sel 1 2.5 foo",
+            &[("2.5", 0), ("symbol foo", 0), ("3", 0), ("1 7", 0), ("bang", 0), ("foo 3", 0), ("symbol 1", 0), ("9", 1)],
+            &["s0", "s1", "s2", "sR"],
+        )
+        .unwrap();
+        assert_eq!(
+            r,
+            vec!["s1: bang", "s2: bang", "sR: 3", "s0: bang", "sR: bang", "s2: bang", "s0: bang"],
+            "the right inlet does nothing (hvcc)"
+        );
+        let r = vplan(
+            "route 3 bar",
+            &[("3 x y", 0), ("bar 9", 0), ("bar", 0), ("3", 0), ("symbol bar", 0), ("baz 1", 0)],
+            &["r0", "r1", "rR"],
+        )
+        .unwrap();
+        assert_eq!(r, vec!["r0: x y", "r1: 9", "r1: bang", "r0: bang", "r1: bar", "rR: baz 1"]);
+        // route's `float` first case wraps a lone float (ControlSwitchcase)
+        let r = vplan("route float", &[("2", 0), ("float 3", 0), ("2 3", 0)], &["L", "R"]).unwrap();
+        assert_eq!(r, vec!["L: 2", "L: 3", "R: 2 3"]);
+        let r = vplan("select float", &[("symbol float", 0), ("3", 0)], &["L", "R"]).unwrap();
+        assert_eq!(r, vec!["L: bang", "R: 3"]);
+        let e = vplan("sel", &[("1", 0)], &["A"]).unwrap_err();
+        assert!(e.contains("needs at least one argument"), "{}", e);
+        let e = vplan("sel 1 1.0", &[("1", 0)], &["A", "B"]).unwrap_err();
+        assert!(e.contains("two cases with the same hash"), "{}", e);
+        let e = vplan("sel 1_0", &[("1", 0)], &["A"]).unwrap_err();
+        assert!(e.contains("digit underscores"), "{}", e);
+        let e = vplan("route a", &[("symbol", 0)], &["A"]).unwrap_err();
+        assert!(e.contains("a lone `symbol` atom"), "{}", e);
+    }
+
+    #[test]
+    fn pack_unpack_bang_obj() {
+        let r = vplan(
+            "pack 0 s f",
+            &[("5", 2), ("7", 1), ("1 2", 0), ("bang", 0), ("9 8 7 6", 0)],
+            &["P"],
+        )
+        .unwrap();
+        assert_eq!(r, vec!["P: 1 2 5", "P: 1 2 5", "P: 9 8 7"]);
+        let r = vplan("pack", &[("3", 0)], &["P"]).unwrap();
+        assert_eq!(r, vec!["P: 3 0"]);
+        let e = vplan("pack s f", &[("3", 0)], &["P"]).unwrap_err();
+        assert!(e.contains("ERROR_PACK_FLOAT_ARGUMENTS"), "{}", e);
+        let e = vplan("pack f f", &[("symbol x", 1)], &["P"]).unwrap_err();
+        assert!(e.contains("a symbol into `pack`"), "{}", e);
+        let r = vplan("unpack f s f", &[("a 2 b 4", 0), ("5", 0), ("bang", 0)], &["U0", "U1", "U2"]).unwrap();
+        assert_eq!(r, vec!["U2: b", "U1: 2", "U0: a", "U0: 5", "U0: bang"]);
+        let e = vplan("unpack", &[("1", 0)], &["U"]).unwrap_err();
+        assert!(e.contains("needs at least one argument"), "{}", e);
+        // a bng WITH an input = libs/pd/bng.pd `__cast_b`
+        let r = vplan(
+            "bng 15 250 50 0 empty empty empty 17 7 0 10 -262144 -1 -1",
+            &[("1 2", 0), ("hello", 0)],
+            &["B"],
+        )
+        .unwrap();
+        assert_eq!(r, vec!["B: bang", "B: bang"]);
+    }
+
+    #[test]
+    fn conversions_fold_in_f32() {
+        let r = vplan("mtof", &[("69", 0), ("81", 0), ("57", 0)], &["M"]).unwrap();
+        assert_eq!(r, vec!["M: 440", "M: 880", "M: 220"]);
+        let r = vplan("ftom", &[("440", 0), ("0", 0), ("-3", 0)], &["M"]).unwrap();
+        assert_eq!(r, vec!["M: 69", "M: -1500", "M: -1500"]);
+        let r = vplan("dbtopow", &[("110", 0), ("0", 0), ("1000", 0)], &["M"]).unwrap();
+        assert_eq!(r, vec!["M: 10", "M: 0", "M: inf"]);
+        let r = vplan("dbtorms", &[("100", 0), ("-5", 0)], &["M"]).unwrap();
+        assert_eq!(r, vec!["M: 1", "M: 0"]);
+        let r = vplan("powtodb", &[("1", 0), ("0", 0)], &["M"]).unwrap();
+        assert_eq!(r, vec!["M: 100", "M: 0"]);
+        let r = vplan("rmstodb", &[("1", 0), ("1e-06", 0)], &["M"]).unwrap();
+        assert_eq!(r, vec!["M: 100", "M: 0"]);
+        let e = vplan("mtof 3", &[("1", 0)], &["M"]).unwrap_err();
+        assert!(e.contains("takes at most 0 creation arg"), "{}", e);
+    }
+
+    #[test]
+    fn value_objects_outside_print_keep_old_refusals() {
+        // into a signal object: the pre-cycle-43 text, verbatim (B26)
+        let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 f 3;\n\
+            #X obj 0 0 line~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+            #X connect 2 0 3 0;\n";
+        let e = plan(pd).unwrap_err();
+        assert!(e.contains("`f` (node 1): value computation is not modelled"), "{}", e);
+        // fed but reaching no print: refused too
+        let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 mtof;\n\
+            #X obj 0 0 print;\n#X connect 0 0 1 0;\n";
+        assert!(plan(pd).is_err());
+        // an unconnected value object is inert (hvcc removes it)
+        let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 swap;\n\
+            #X msg 0 0 1;\n#X obj 0 0 print;\n#X connect 0 0 2 0;\n#X connect 2 0 3 0;\n";
+        assert_eq!(prints(&plan(pd).unwrap().unwrap()), vec!["print: 1"]);
+        // a fed bng that reaches no print keeps its cycle-35 refusal
+        let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n\
+            #X obj 0 0 bng 15 250 50 0 empty empty empty 17 7 0 10 -262144 -1 -1;\n\
+            #X obj 0 0 line~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+            #X connect 2 0 3 0;\n";
+        let e = plan(pd).unwrap_err();
+        assert!(e.contains("a loadbang / bng with an input"), "{}", e);
+    }
+
+    #[test]
+    fn value_objects_from_del_refused() {
+        let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 del 1;\n\
+            #X obj 0 0 sel 1;\n#X obj 0 0 print;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+            #X connect 2 1 3 0;\n";
+        let e = plan(pd).unwrap_err();
+        assert!(e.contains("reached from a scheduled del bang"), "{}", e);
+        assert!(e.contains("(inside `sel`, node 2)"), "{}", e);
     }
 }
