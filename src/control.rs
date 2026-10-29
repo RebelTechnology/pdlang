@@ -201,16 +201,30 @@ fn is_ctl_supported(n: &Node) -> bool {
 /// signal object, no `dac~`, nothing hvcc would compute audio for. Such a patch
 /// (hvcc's test-empty_patch, test-hanging_binop) renders silent stereo.
 pub fn is_control_only(patch: &Patch) -> bool {
+    let defs = table_defs(patch).unwrap_or_default();
     patch.nodes.iter().all(|n| match n.kind {
         NodeKind::Placeholder => {
             n.name == "msg"
                 || n.name == "text"
                 || (n.name == "restore" && !patch.nesting.is_empty())
+                // Cycle 50: an `#X array` graph's box (`#X restore x y graph`), in a file
+                // parsed flat (D3): its canvas holds only the array records.
+                || (n.name == "restore" && !patch.arrays.is_empty())
         }
         // Cycle 47: an empty object box (`#X obj 110 77;`) with no connection is
         // pd2hv's "null object placeholder" comment (PdParser.py, WARNING_EMPTY_OBJECT;
         // hvcc's test-null_object).
         NodeKind::Object if is_null_object(patch, n) => true,
+        // Cycle 50: a named, unconnected `table` declaration (hvcc's test-table) and a
+        // `tabread` / `tabwrite` of a declared table.
+        NodeKind::Object if n.name == "table" => {
+            !n.args.is_empty()
+                && !patch
+                    .edges
+                    .iter()
+                    .any(|e| e.src_node == n.index || e.dst_node == n.index)
+        }
+        NodeKind::Object if is_table_obj(n) => table_resolves(n, &defs),
         NodeKind::Object => is_ctl_supported(n) || is_value_obj(n),
     })
 }
@@ -686,6 +700,219 @@ const HV_LIST: &str = "@hv __list";
 /// Cycle 47: hvcc's `__random` (HvControlRandom.c), from libs/pd/random.pd's
 /// `pd @hv_obj random`.
 const HV_RANDOM: &str = "@hv __random";
+/// Cycle 50 (B19 step 13): hvcc's `__tabread` / `__tabwrite` (HvControlTabread.c /
+/// HvControlTabwrite.c) from libs/pd/tabread.pd / tabwrite.pd, and the length source
+/// standing for tabread.pd's `symbol $1` -> `table $1 length` -> `system` chain (it always
+/// names the creation-arg table and outputs `(float) hTable_getLength`); arg 0 = table name.
+const HV_TABREAD: &str = "@hv __tabread";
+const HV_TABWRITE: &str = "@hv __tabwrite";
+const HV_TABLEN: &str = "@hv __tablen";
+/// Cycle 50: the largest control table pdlang lowers (floats); hvcc has no bound.
+pub const MAX_TABLE_LEN: u64 = 1 << 20;
+
+/// Cycle 50 (B19 step 13): one control table as hvcc builds it (quotes
+/// `harness/evidence/tables-cycle50/hvcc_quotes.txt` [P1]-[P8] [R1]-[R6] [C1]-[C5]): a `table NAME
+/// [SIZE [@hv_table]]` object or an `#X array` record. `init` holds exactly `len` binary32
+/// values: the `#A` values as hvcc's C literals (`{float(v)}f`), zero-padded to `len` (hvcc's
+/// `hTable_init` / `hTable_initWithData` zero the buffer first). Under HV_SIMD_NONE (every oracle
+/// column) `hTable_getSize` == `hTable_getLength` == `len`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TableDef {
+    pub name: String,
+    pub len: u32,
+    pub init: Vec<f32>,
+    /// `@hv_table` (hvcc's host API exposes it; pdlang does not, this cycle).
+    pub is_extern: bool,
+}
+
+/// Cycle 50: the diagnostic prefix of a table shape pdlang refuses (hvcc's own verdict is named
+/// after it where hvcc rejects the shape too).
+const TABLE_REFUSAL: &str = "control table";
+
+fn is_table_obj(n: &Node) -> bool {
+    n.kind == NodeKind::Object && matches!(n.name.as_str(), "tabread" | "tabwrite")
+}
+
+/// The table a `tabread` / `tabwrite` names (hvcc: `args["table"].split(" ")[0]`, after
+/// `HeavyObject` cut a `NAME @hv_table` atom to NAME, [P7] [R2] [R3]); `None` when it has no
+/// single symbol arg or a space that is not exactly ` @hv_table` (its `symbol $1` would then
+/// hold a different string than the name the table is found by — not modelled).
+fn table_ref(n: &Node) -> Option<String> {
+    match n.args.as_slice() {
+        [Arg::Sym(s)] => {
+            let s = s.strip_suffix(" @hv_table").unwrap_or(s);
+            if s.is_empty() || s.contains(' ') {
+                None
+            } else {
+                Some(s.to_string())
+            }
+        }
+        _ => None,
+    }
+}
+
+/// `int(decimal.Decimal(text))` for an `#X array` SIZE atom ([P3]): truncation toward zero.
+fn array_size(text: &str) -> Option<u64> {
+    let v: f64 = text.parse().ok()?;
+    if !v.is_finite() || v < 0.0 || v.trunc() > u64::MAX as f64 {
+        return None;
+    }
+    Some(v.trunc() as u64)
+}
+
+/// Cycle 50: every control table of `patch` (the `#X array` records first, in file order, then
+/// the `table` objects in node order), as hvcc builds them; a shape hvcc rejects, or one whose
+/// hvcc reading is not verified, is refused (positioned, naming the cause).
+pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, String> {
+    let mut defs: Vec<TableDef> = Vec::new();
+    let mut add = |d: TableDef, at: &str| -> Result<(), String> {
+        if d.is_extern && !d.name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+            return Err(format!(
+                "{}: {} `{}`: an `@hv_table` name may only hold letters, digits and `_` \
+                 (HLangTable: \"Table names may only contain alphanumeric characters or \
+                 underscore\"); {}",
+                at, TABLE_REFUSAL, d.name, HVCC_REJECTS
+            ));
+        }
+        if d.len as u64 > MAX_TABLE_LEN {
+            return Err(format!(
+                "{}: {} `{}`: {} floats is more than the {} pdlang lowers",
+                at, TABLE_REFUSAL, d.name, d.len, MAX_TABLE_LEN
+            ));
+        }
+        if defs.iter().any(|e| e.name == d.name) {
+            return Err(format!(
+                "{}: {} `{}`: a second table of the same name (tables are one public namespace; \
+                 hv2ir LocalVars.register_object raises \"already exists, and the new object is \
+                 static or unique\"); {}",
+                at, TABLE_REFUSAL, d.name, HVCC_REJECTS
+            ));
+        }
+        defs.push(d);
+        Ok(())
+    };
+    for a in &patch.arrays {
+        let mut parts = a.name.split(' ');
+        let name = parts.next().unwrap_or("").to_string();
+        let is_extern = parts.next() == Some("@hv_table");
+        let declared = array_size(&a.size).ok_or_else(|| {
+            format!(
+                "{}: {} `{}`: the `#X array` size `{}` is not a non-negative number",
+                a.at, TABLE_REFUSAL, name, a.size
+            )
+        })?;
+        if name.is_empty() || a.name.split(' ').count() > 2 || (!is_extern && a.name.contains(' ')) {
+            return Err(format!(
+                "{}: {} `{}`: an `#X array` name with a space (other than ` @hv_table`) is not \
+                 supported",
+                a.at, TABLE_REFUSAL, a.name
+            ));
+        }
+        let mut init = Vec::with_capacity(a.values.len());
+        for v in &a.values {
+            let x: f64 = v.parse().unwrap_or(f64::NAN);
+            if !x.is_finite() {
+                return Err(format!(
+                    "{}: {} `{}`: the `#A` value `{}` is not finite (hvcc writes `{{float(v)}}f` into \
+                     its C, which does not compile)",
+                    a.at, TABLE_REFUSAL, name, v
+                ));
+            }
+            init.push(c_float_literal(x));
+        }
+        // finalize_array [P1]: size = max(declared, #values), the values zero-padded;
+        // HLangTable [R1]: non-empty values set the size.
+        let len = declared.max(init.len() as u64);
+        if len > MAX_TABLE_LEN {
+            return Err(format!(
+                "{}: {} `{}`: {} floats is more than the {} pdlang lowers",
+                a.at, TABLE_REFUSAL, name, len, MAX_TABLE_LEN
+            ));
+        }
+        init.resize(len as usize, 0.0);
+        add(
+            TableDef {
+                name,
+                len: len as u32,
+                init,
+                is_extern,
+            },
+            &a.at,
+        )?;
+    }
+    for n in &patch.nodes {
+        if n.kind != NodeKind::Object || n.name != "table" {
+            continue;
+        }
+        let at = format!("control: `table` (node {})", n.index);
+        let name = match n.args.first() {
+            Some(Arg::Sym(s)) if !s.contains(' ') => s.clone(),
+            Some(Arg::Sym(s)) => {
+                return Err(format!(
+                    "{}: {} `{}`: a `table` name with a space is not supported",
+                    at, TABLE_REFUSAL, s
+                ))
+            }
+            Some(Arg::Num(_)) => {
+                return Err(format!(
+                    "{}: {}: a numeric `table` name is not supported (hvcc's reading not verified)",
+                    at, TABLE_REFUSAL
+                ))
+            }
+            // A nameless `table` keeps its pre-cycle-50 refusal (B50: \"except as an
+            // unconnected box with a name\"; pd2hv: ERROR_MISSING_REQUIRED_ARGUMENT).
+            None => continue,
+        };
+        // PdTableObject [P6]: size = int(arg 1), 0 when absent; extern iff arg 2 == @hv_table.
+        let len = match n.args.get(1) {
+            None => 0u64,
+            Some(Arg::Num(v)) if v.is_finite() && *v >= 0.0 && v.fract() == 0.0 => *v as u64,
+            Some(_) => {
+                return Err(format!(
+                    "{}: {} `{}`: a `table` size that is not a non-negative integer is not \
+                     supported (hvcc's `int()` reading not verified)",
+                    at, TABLE_REFUSAL, name
+                ))
+            }
+        };
+        let is_extern = match n.args.get(2) {
+            None => false,
+            Some(Arg::Sym(s)) if s == "@hv_table" && n.args.len() == 3 => true,
+            Some(_) => {
+                return Err(format!(
+                    "{}: {} `{}`: `table` takes NAME [SIZE [@hv_table]] (other args are not verified)",
+                    at, TABLE_REFUSAL, name
+                ))
+            }
+        };
+        if len > MAX_TABLE_LEN {
+            return Err(format!(
+                "{}: {} `{}`: {} floats is more than the {} pdlang lowers",
+                at, TABLE_REFUSAL, name, len, MAX_TABLE_LEN
+            ));
+        }
+        add(
+            TableDef {
+                name,
+                len: len as u32,
+                init: vec![0.0; len as usize],
+                is_extern,
+            },
+            &at,
+        )?;
+    }
+    Ok(defs)
+}
+
+/// Cycle 50: does the `tabread` / `tabwrite` `n` name a table of `defs` with at least one
+/// element? (One that does not keeps its pre-cycle-50 refusal, B26; hvcc rejects a missing
+/// table too: "Cannot find table named ...".)
+fn table_resolves(n: &Node, defs: &[TableDef]) -> bool {
+    match table_ref(n) {
+        Some(t) => defs.iter().any(|d| d.name == t && d.len > 0),
+        None => false,
+    }
+}
 /// Cycle 44: the `hvListType` names (`HvControlList.h:26-33`) a `list` sub-selector
 /// may spell (`ControlList.get_C_init`: `HV_LIST_<type.upper()>`).
 const LIST_TYPES: [&str; 6] = ["append", "prepend", "split", "store", "trim", "length"];
@@ -1710,6 +1937,61 @@ fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, String> {
             bare.args.clear();
             heavy_lang_names(lib_template(LIB_TGL, &bare)?)?
         }
+        // Cycle 50 (B19 step 13): libs/pd/tabread.pd ([P9]), transcribed with the file's object
+        // indices: 0 inlet, 1 outlet, 2 `@hv_obj __tabread $1`, 3 `route set`, 4 text,
+        // 5 `@hv_obj system`, 6 `max 0`, 7 `t f b`, 8 `symbol $1`, 9 `min 0`,
+        // 10 msg `table $1 length`, 11 `- 1`. Objects 8 -> 10 -> 5 (symbol, the message, system)
+        // are ONE length source here (`__tablen`, at 8): a bang from `t`'s right outlet always
+        // makes them output `(float) hTable_getLength` of the CREATION-ARG table ($1) at the
+        // message's timestamp ([C8]) and nothing else; 5 and 10 are skipped.
+        "tabread" => {
+            let t = Arg::Sym(table_ref(n).ok_or_else(|| cerr(n, "tabread: no table name"))?);
+            tmpl(
+                vec![
+                    TObj::Inlet(0),
+                    TObj::Outlet(0),
+                    TObj::Obj(HV_TABREAD.to_string(), vec![t.clone()]),
+                    os("route", &["set"]),
+                    TObj::Skip,
+                    TObj::Skip,
+                    o("max", &[0.0]),
+                    os("t", &["f", "b"]),
+                    TObj::Obj(HV_TABLEN.to_string(), vec![t]),
+                    o("min", &[0.0]),
+                    TObj::Skip,
+                    o("-", &[1.0]),
+                ],
+                &[
+                    (0, 0, 3, 0),
+                    (2, 0, 1, 0),
+                    (3, 0, 2, 1),
+                    (3, 1, 7, 0),
+                    (6, 0, 9, 0),
+                    (7, 0, 6, 0),
+                    (7, 1, 8, 0),
+                    (8, 0, 11, 0),
+                    (9, 0, 2, 0),
+                    (11, 0, 9, 1),
+                ],
+            )
+        }
+        // Cycle 50: libs/pd/tabwrite.pd ([P10]): 0 inlet (x 12), 1 inlet (x 82), 2 outlet,
+        // 3 `@hv_obj __tabwrite $1` (inlets by x: 142 -> 0, 206 -> 1, 257 -> 2), 4 `route set`,
+        // 5 text. `__tabwrite` never sends (cTabwrite), so the outlet stays silent.
+        "tabwrite" => {
+            let t = Arg::Sym(table_ref(n).ok_or_else(|| cerr(n, "tabwrite: no table name"))?);
+            tmpl(
+                vec![
+                    TObj::Inlet(0),
+                    TObj::Inlet(1),
+                    TObj::Outlet(0),
+                    TObj::Obj(HV_TABWRITE.to_string(), vec![t]),
+                    os("route", &["set"]),
+                    TObj::Skip,
+                ],
+                &[(0, 0, 4, 0), (1, 0, 3, 1), (3, 0, 2, 0), (4, 0, 3, 2), (4, 1, 3, 0)],
+            )
+        }
         _ => return Ok(None),
     };
     Ok(Some(t))
@@ -1789,7 +2071,7 @@ fn expand_values(patch: &Patch, skip: &HashSet<usize>) -> Result<(Patch, SynOrig
                 // Cycle 47: libs/pd/tgl.pd, like a fed bng.
                 return is_fed_gui_lib(n, has_input).then(|| (n.clone(), has_input));
             }
-            if !(is_value_obj(n) || n.name == "bng") {
+            if !(is_value_obj(n) || is_table_obj(n) || n.name == "bng") {
                 return None;
             }
             Some((n.clone(), has_input))
@@ -1932,7 +2214,7 @@ fn expand_values(patch: &Patch, skip: &HashSet<usize>) -> Result<(Patch, SynOrig
 /// object (one that can reach a signal object, or a fed one whose output reaches
 /// no print) keeps its pre-cycle-43 refusal, text unchanged (B26): parity of a
 /// value object driving a signal is not verified by any vector this cycle.
-fn observable_values(patch: &Patch) -> HashSet<usize> {
+fn observable_values(patch: &Patch, defs: &[TableDef]) -> HashSet<usize> {
     let mut bus: HashMap<String, Vec<usize>> = HashMap::new();
     for n in &patch.nodes {
         if is_recv_obj(n) {
@@ -1960,10 +2242,18 @@ fn observable_values(patch: &Patch) -> HashSet<usize> {
     let mut ok = HashSet::new();
     for n in &patch.nodes {
         let fed = patch.edges.iter().any(|e| e.dst_node == n.index);
+        // Cycle 50: a `tabread` / `tabwrite` of a declared table is a value object here; a
+        // `tabwrite` is observed through its table (its outlet never sends: cTabwrite).
+        let tab = is_table_obj(n) && table_resolves(n, defs);
         if !(is_value_obj(n)
+            || tab
             || (n.kind == NodeKind::Object && n.name == "bng" && fed)
             || (n.name == "tgl" && is_fed_gui_lib(n, fed)))
         {
+            continue;
+        }
+        if tab && n.name == "tabwrite" {
+            ok.insert(n.index);
             continue;
         }
         let mut seen = HashSet::new();
@@ -2599,9 +2889,24 @@ struct Sim<'a> {
     /// hvcc's message queue simulated at compile time with symbolic timestamps.
     /// `None` on the static (cycle-35) path, so nothing there changes.
     tq: Option<TState>,
+    /// Cycle 50 (B19 step 13): every control table's contents, by name (`table_defs`), as the
+    /// compile-time simulation reads and writes them; per `__tabread` / `__tabwrite` its
+    /// current table (`None` = hvcc's NULL after a `set` naming no table) and per
+    /// `__tabwrite` its index `x` (cTabwrite_init: 0).
+    tables: HashMap<String, Vec<f32>>,
+    tab_cur: HashMap<usize, Option<String>>,
+    tab_x: HashMap<usize, u32>,
 }
 
 const MAX_DEPTH: usize = 256;
+/// Cycle 50: the synchronous message depth the STATIC / TIMED compile-time simulation follows
+/// (hvcc's own recursion runs on the C stack; test-array's 100-step `f` / `+ 1` / `sel 100` loop
+/// through `tabread` is deeper than [`MAX_DEPTH`]). The run-time queue path keeps [`MAX_DEPTH`].
+const MAX_DEPTH_SIM: usize = 4096;
+/// Cycle 50: the stack of the thread [`ControlPlan::build`] runs on (virtual; Linux commits
+/// only what the recursion touches). A debug build's `send` -> `send_inner` -> `emit` frames
+/// at [`MAX_DEPTH_SIM`] levels need far more than a default 8 MiB main-thread stack.
+const CTL_STACK_BYTES: usize = 1 << 30;
 /// Upper bound on compile-time message deliveries (cycle 40: fan-out can grow
 /// a trigger tree exponentially).
 pub const MAX_SENDS: usize = 100_000;
@@ -3168,6 +3473,133 @@ impl<'a> Sim<'a> {
     /// `HvControlSlice.c`, `HvControlPack.c`, `HV_CAST_BANG`), at the loadbang
     /// instant only. `Ok(false)`: not a primitive.
     #[allow(clippy::too_many_arguments)]
+    /// Cycle 50 (B19 step 13): `__tabread` / `__tabwrite` op for op (HvControlTabread.c /
+    /// HvControlTabwrite.c, quotes [C6] [C7]) and tabread.pd's length source ([P9] [C8]),
+    /// folded on the compile-time copy of the tables (HV_SIMD_NONE: size == length, [C5]).
+    #[allow(clippy::too_many_arguments)]
+    fn table_prim(
+        &mut self,
+        n: &'a Node,
+        inlet: usize,
+        msg: &[MAtom],
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let node = n.index;
+        let own = match n.args.first() {
+            Some(Arg::Sym(s)) => s.clone(),
+            _ => return Err(cerr(n, "a table primitive without a table name (internal)")),
+        };
+        let nm = n.name.as_str();
+        if nm == HV_TABLEN {
+            // `symbol $1` -> `table $1 length` -> system: `(float) hTable_getLength`.
+            let len = self
+                .tables
+                .get(&own)
+                .map(|b| b.len())
+                .ok_or_else(|| cerr(n, "tabread's table is not declared (internal)"))?;
+            return self.emit(node, 0, &[MAtom::F(len as f32)], cur, ops, depth);
+        }
+        let cur_t = self
+            .tab_cur
+            .entry(node)
+            .or_insert_with(|| Some(own.clone()))
+            .clone();
+        // msg_isHashLike(m, 0): a symbol (`stop` included); hv_table_get by its hash.
+        let retarget = |s: &mut Self, a: Option<&MAtom>| {
+            let name = match a {
+                Some(MAtom::Sym(t)) => Some(t.clone()),
+                Some(MAtom::Stop) => Some("stop".to_string()),
+                _ => None,
+            };
+            if let Some(t) = name {
+                let found = s.tables.contains_key(&t).then_some(t);
+                s.tab_cur.insert(node, found);
+            }
+        };
+        // `(hv_uint32_t) f` of a float >= 0 is defined only below 2^32.
+        let index = |f: f32| -> Result<u32, String> {
+            if f >= 4_294_967_296.0 {
+                Err(cerr(
+                    n,
+                    &format!(
+                        "{}: index {} is outside hv_uint32_t (hvcc's `(hv_uint32_t)` cast is                          undefined in C)",
+                        TABLE_REFUSAL, f
+                    ),
+                ))
+            } else {
+                Ok(f as u32)
+            }
+        };
+        if nm == HV_TABREAD {
+            match inlet {
+                0 => {
+                    let f = match msg.first() {
+                        Some(MAtom::F(v)) if *v >= 0.0 => *v,
+                        _ => return Ok(()),
+                    };
+                    let t = match cur_t {
+                        Some(t) => t,
+                        None => return Ok(()),
+                    };
+                    let x = index(f)? as usize;
+                    let v = self.tables[&t].get(x).copied();
+                    match v {
+                        Some(v) => self.emit(node, 0, &[MAtom::F(v)], cur, ops, depth),
+                        None => Ok(()),
+                    }
+                }
+                1 => {
+                    retarget(self, msg.first());
+                    Ok(())
+                }
+                _ => Err(cerr(n, &format!("`__tabread` has no inlet {}", inlet))),
+            }
+        } else {
+            let x = *self.tab_x.entry(node).or_insert(0);
+            match inlet {
+                0 => {
+                    if let (Some(MAtom::F(v)), Some(t)) = (msg.first(), cur_t) {
+                        let buf = self.tables.get_mut(&t).expect("a declared table");
+                        if x as usize >= buf.len() {
+                            return Err(cerr(
+                                n,
+                                &format!(
+                                    "{}: a write at index {} of `{}` ({} floats) after a `set`: \
+                                     hvcc writes past the end of the table's buffer (its index \
+                                     was checked against the previous table)",
+                                    TABLE_REFUSAL,
+                                    x,
+                                    t,
+                                    buf.len()
+                                ),
+                            ));
+                        }
+                        buf[x as usize] = *v;
+                    }
+                    Ok(())
+                }
+                1 => {
+                    if let (Some(MAtom::F(v)), Some(t)) = (msg.first(), cur_t) {
+                        if *v >= 0.0 {
+                            let xi = index(*v)?;
+                            if (xi as usize) < self.tables[&t].len() {
+                                self.tab_x.insert(node, xi);
+                            }
+                        }
+                    }
+                    Ok(())
+                }
+                2 => {
+                    retarget(self, msg.first());
+                    Ok(())
+                }
+                _ => Err(cerr(n, &format!("`__tabwrite` has no inlet {}", inlet))),
+            }
+        }
+    }
+
     fn prim(
         &mut self,
         n: &'a Node,
@@ -3193,6 +3625,10 @@ impl<'a> Sim<'a> {
             return Ok(true);
         }
         let nm = n.name.as_str();
+        if nm == HV_TABREAD || nm == HV_TABWRITE || nm == HV_TABLEN {
+            self.table_prim(n, inlet, msg, cur, ops, depth)?;
+            return Ok(true);
+        }
         if nm == HV_VAR {
             // cVar_onMessage (HvControlVar.c:35-83): inlet 0 bang -> the stored
             // float; a float -> stored, the WHOLE message sent on; inlet 1 a float
@@ -3419,7 +3855,7 @@ impl<'a> Sim<'a> {
         depth: usize,
     ) -> Result<(), String> {
         let n = self.node(node)?;
-        if depth > MAX_DEPTH {
+        if depth > MAX_DEPTH_SIM {
             return Err(cerr(
                 n,
                 "control message recursion (a message loop) is not supported",
@@ -3766,7 +4202,13 @@ fn print_only_nodes(
                     || (timed && matches!(n.name.as_str(), "del" | "delay" | "timer"))
                     // Cycle 47: `__random` outputs a fresh float on inlet 0 (any
                     // message) and ignores a non-float on inlet 1 (`msg_isFloat`).
-                    || n.name == HV_RANDOM)
+                    || n.name == HV_RANDOM
+                    // Cycle 50: `__tabread` drops a non-float on inlet 0 and takes a symbol on
+                    // inlet 1 (`set`), outputting only floats; `__tabwrite` takes a symbol on
+                    // inlet 2 and never sends; the length source outputs one float.
+                    || n.name == HV_TABREAD
+                    || n.name == HV_TABWRITE
+                    || n.name == HV_TABLEN)
         })
         .map(|n| n.index)
         .collect();
@@ -4274,6 +4716,12 @@ pub fn check_lowered_classes(patch: &Patch) -> Result<(), String> {
                 {
                     continue;
                 }
+                // Cycle 50: a `tabread` / `tabwrite` of a declared table is lowered; one that
+                // names no table keeps this check's text (hvcc rejects it too: "Cannot find
+                // table named").
+                if is_table_obj(n) && table_resolves(n, &table_defs(patch).unwrap_or_default()) {
+                    continue;
+                }
                 if !touched(n.index)
                     && (NEUTRAL_UNCONNECTED.contains(&c) || (c == "table" && !n.args.is_empty()))
                 {
@@ -4323,9 +4771,27 @@ impl ControlPlan {
     /// control at all (no msg / loadbang / t / del / bng / line~ and no edge into
     /// a phasor~) — every such patch is lowered exactly as before.
     pub fn build(patch: &Patch) -> Result<Option<ControlPlan>, String> {
+        // Cycle 50: deep (finite) synchronous message recursion is simulated on a thread with
+        // a large stack (MAX_DEPTH_SIM); the result is the same as on the caller's thread.
+        std::thread::scope(|s| {
+            match std::thread::Builder::new()
+                .stack_size(CTL_STACK_BYTES)
+                .spawn_scoped(s, || Self::build_on_stack(patch))
+            {
+                Ok(h) => h.join().unwrap_or_else(|p| std::panic::resume_unwind(p)),
+                Err(e) => Err(format!("control: could not start the control-plan thread: {}", e)),
+            }
+        })
+    }
+
+    fn build_on_stack(patch: &Patch) -> Result<Option<ControlPlan>, String> {
         // Cycle 47: shapes hvcc itself rejects at generation (its expect-error
         // vectors) are refused first, naming hvcc's cause.
         check_hvcc_rejects(patch)?;
+        // Cycle 50: every control table declaration, checked as hvcc builds it (a second table
+        // of one name, an `@hv_table` name that is not [A-Za-z0-9_]+, a non-finite `#A` value are refused even
+        // where nothing reads the table).
+        table_defs(patch)?;
         // Cycle 45: the static (cycle-35..44) path first, unchanged. Only a patch it
         // refuses AND whose control part is timed and decoupled from the signal
         // graph tries the timed path; the static diagnostic is kept unless the
@@ -4383,12 +4849,28 @@ impl ControlPlan {
         };
         // Cycle 43: value objects observed only through `print` are lowered; the
         // rest keep their refusal text (B26).
-        let observable = observable_values(aug_res.as_ref().map(|(a, _)| a).unwrap_or(patch));
+        let defs = table_defs(patch)?;
+        let observable =
+            observable_values(aug_res.as_ref().map(|(a, _)| a).unwrap_or(patch), &defs);
         // Refused classes anywhere in a control patch (section 5). Cycle 41: an
         // `r` / `receive` whose name has an internal sender is an internal control
         // bus (hvcc `group_control_receivers`); without one it stays host input.
+        let unconnected = |i: usize| {
+            !patch
+                .edges
+                .iter()
+                .any(|e| e.src_node == i || e.dst_node == i)
+        };
         for n in &patch.nodes {
-            if is_value_obj(n) && observable.contains(&n.index) {
+            if (is_value_obj(n) || is_table_obj(n)) && observable.contains(&n.index) {
+                continue;
+            }
+            // Cycle 50: a named, unconnected `table` is a declaration (table_defs).
+            if n.kind == NodeKind::Object
+                && n.name == "table"
+                && !n.args.is_empty()
+                && unconnected(n.index)
+            {
                 continue;
             }
             // Cycle 47: a fed `tgl` without names, observed through `print`, is
@@ -4419,6 +4901,7 @@ impl ControlPlan {
             .iter()
             .filter(|n| {
                 (is_value_obj(n)
+                    || is_table_obj(n)
                     || (n.kind == NodeKind::Object && (n.name == "bng" || n.name == "tgl")))
                     && !observable.contains(&n.index)
             })
@@ -4785,6 +5268,9 @@ impl ControlPlan {
             disp: Vec::new(),
             next_dfs: HashMap::new(),
             tq: if timed { Some(TState::default()) } else { None },
+            tables: defs.iter().map(|d| (d.name.clone(), d.init.clone())).collect(),
+            tab_cur: HashMap::new(),
+            tab_x: HashMap::new(),
         };
         let mut root_ops = Vec::new();
         for lb in &loadbangs {

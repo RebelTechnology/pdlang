@@ -152,6 +152,27 @@ pub struct Patch {
     /// control receivers of one name deeper-first, then in instantiation order
     /// (`PdReceiveObject.to_hv` priority).
     pub nesting: std::collections::BTreeMap<usize, (u32, usize)>,
+    /// Cycle 50 (B19 step 13): every `#X array` declaration of the patch, in file order, as
+    /// hvcc's pd2hv reads it (`harness/evidence/tables-cycle50/hvcc_quotes.txt` [P1]-[P5]).
+    /// Filled ONLY by the binary's front end (`pdtree::parse_patch_file` /
+    /// `pdtree::load_patch_file`, which read the canvas tree); `parse_patch` and
+    /// `pdtree::to_patch` leave it empty (an array is a record, not a node).
+    pub arrays: Vec<ArrayDecl>,
+}
+
+/// Cycle 50: one `#X array NAME SIZE TYPE FLAG` record + its `#A` rows, as pd2hv reads it.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ArrayDecl {
+    /// The `$`-resolved name atom, unescaped (`array1 @hv_table` from `array1\ @hv_table`).
+    /// hvcc splits it on ' ': the first part is the table name, `@hv_table` second = extern.
+    pub name: String,
+    /// The SIZE atom's text (hvcc: `int(decimal.Decimal(text))`).
+    pub size: String,
+    /// The value atoms of every `#A` row hvcc keeps, appended in record order (hvcc ignores
+    /// each row's start index and skips a row whose index or any value is not a number).
+    pub values: Vec<String>,
+    /// `file:line:col` of the `#X array` record (for diagnostics).
+    pub at: String,
 }
 
 impl Patch {
