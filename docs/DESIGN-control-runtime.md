@@ -496,3 +496,61 @@ split point whose `(int)` cast is undefined (native != emcc). Of these hvcc REJE
 
 **Not lowered (and why).** test_list_store2: `del` dispatch (prints at 30 / 130 / 230 ms), `symbol \$0-x` (`$0`, the `symbol` object)
 and `send` (the input queue) — needs the timed-output work (cycle 44 w2's model, D88) and `$0`.
+
+## 13. The timed static class: `del` / `pipe` / `timer` dispatches reaching `print` (cycle 45)
+
+Spec: `docs/DESIGN-control-timed.md` §6 step 1 and its executable model `harness/control_timed_model.py` (read-only here). New hvcc
+quotes: `harness/evidence/ctltimed-cycle45/hvcc_C_quotes.txt` (`quotes.sh`); the rest are in `timedmodel-cycle44/hvcc_C_quotes.txt`.
+Code: `Project/src/control.rs` (`explore_timed`, `TimedPlan`), `Project/src/slice0.rs` (`build_timed_init`, `emit_timed_delivery`).
+
+**When.** `ControlPlan::build` runs the unchanged static path first. Only a patch it REFUSES, that has a `del` / `delay` / `pipe` /
+`timer` / `metro` / `line`, and whose control part has no edge to or from a signal object (the model's control-only subset; an
+independent signal graph such as `osc~ -> dac~` is allowed) tries the timed path. If that also refuses, the static diagnostic is
+reported unless the timed refusal is one of the NEW diagnostics below, so no earlier row moves (B26; `sweep-err` 126/126). Every patch
+the static path lowers keeps its plan, IR and bytes (`timed: None`).
+
+**What it lowers.** hvcc's queue is run at COMPILE time with the same `Sim` as cycles 35-44 (every value object, binop, unop, list,
+bus, `,` message, `pd` sub-patch already folded at the loadbang instant now also folds inside a dispatch, because the whole history is
+simulated in order), and these objects:
+
+| object | hvcc | pdlang (compile-time simulation) |
+|---|---|---|
+| `del` / `delay` | `libs/pd/delay.pd`: `__switchcase stop` -> clear; else `[t b a a]`: clear, a float sets the delay, schedule a bang; right inlet sets the ms | the same; the delay is kept in ms (`ms2samples` of it at set time = at schedule time, one sr) |
+| `pipe` | `libs/pd/pipe.pd`: inlet 0 -> `__delay` inlet 0, inlet 1 -> ms; only `$1` | `flush` (slot order, re-stamped to now, slot cleared first, then cancelled), `clear`, else a COPY of the whole message into the first free of 8 slots |
+| `timer` | `libs/pd/timer.pd`: left = `currentTime` -> `[-]` k; right = `samplerate` -> `[/ 1000]` -> `[/]` k, then `currentTime` -> `[-]` -> `[/]` | value `((float) now - (float) start) / ((float) sr / 1000)`, f32, computed in `pdlang_init` |
+| the queue | `HvMessageQueue.c`: by ts, FIFO on ties; dispatch `sendMessage` (the delay first clears its executing slot) | a list of nodes with a SYMBOLIC ts (a multiset of ms terms) and an insertion number |
+| `print` | `cPrint_onMessage`, the message's own ts | an event (ts, label, atoms) |
+
+**Sample-rate dependence.** A timestamp is `sum (hv_uint32_t)(fmaxf(0, ms) * sr / 1000.0)` over the delays on its path, so the ORDER
+can depend on the run-time sr (`s(5) + s(5)` = `s(10)` at 48 kHz, 440 < 441 at 44.1 kHz; probe c6). Each pop compares two nodes. A
+comparison `sum(x) <= sum(y)` is decided at compile time when it holds for every sr (common terms cancel; `x` empty; `x` dominated term
+by term, since `ms2samples` is non-decreasing in ms), or when the path's earlier assumptions decide it (a sound linear bound on `r =
+sr / 1000` from `floor(v)` in `(v - 1, v]` with a 1e-9 relative rounding margin). Otherwise the simulation FORKS. The result is a
+decision tree over `sum(x) <= sum(y)` guards whose leaves are complete traces. Measured leaves: test_delay 3, test_pipe 2, test_timer 1,
+t1 2, t3 6. At most 64 leaves, 256 events per leaf, 1024 dispatches per path, else refused.
+
+**Run time** (`docs/STATE-ABI.md` 4m-4q). `pdlang_init` computes every distinct term once, walks the tree with `icmp ule` on u32 sums,
+and stores the chosen leaf: per event its ts, its template (label + atoms, rodata) and each `timer` float. Nothing is printed from
+init. Per sample, before the sample, `pdlang_process` delivers every event with `ts <= now` in table order (the HV_SIMD_NONE rule;
+the print text depends only on (label, atoms, ts), so it is block- and SIMD-independent, DESIGN-control-timed §4), calling
+`pdlang_host_print(ctx, label, ts, atoms, n)` with the event's OWN timestamp. An event past the last processed sample is never printed:
+the trace ends where the host stops, like hvcc's `num_iterations x 1024` horizon (unit tests `horizon_bounds_the_trace`,
+`process_time_delivery_and_horizon`: 0 / 1024 / 48000 / 48001 samples, partitions 1,7,64,480,13).
+
+**Measured** (`harness/evidence/ctltimed-cycle45.txt`). test_delay, test_pipe, test_timer MATCH all 7 columns + ARM; probes t1, t3, c1-c6
+(c6 also at 44.1 kHz, `--probe-sr`) MATCH; n1, n7 rejected; 7 retired corpus-errors rows MATCH hvcc.
+
+**Refused (NEW diagnostics, 13 rows in `harness/corpus-errors.txt`, hvcc on each in `ctltimed-cycle45/logs/refusals_hvcc.log`).**
+- "needs hvcc's run-time message queue": `metro`, control `line`, and a `del` / `pipe` whose output reaches its own left inlet (the
+  history is unbounded; DESIGN-control-timed §2). hvcc accepts all of them. test_metro, test_line, probe t2: cycle 46.
+- more than 8 pending messages on one delay (hvcc aborts on `hv_assert`).
+- a flushed message that re-enters the same delay: the self-rearming check refuses it first (row r05, hvcc accepts it), so the flush
+  check is a defensive guard that no graph reaches today.
+- a timestamp total `>= 2^32 / 192 kHz` ms (hvcc accepts r06 at 48 kHz: no wrap there; pdlang bounds for every sr <= 192 kHz).
+- a non-finite delay time (hvcc fails its C compile on `1e+39f`).
+- a `timer` output that reaches anything but a `print` inlet directly (its value is a run-time number; hvcc accepts).
+- a `timer` creation arg, a `pipe` with more than one arg (hvcc drops them: not verified).
+
+**Not lowered here.** test_loadbang (abstraction search + `declare`, w2's parser work); a timed dispatch that drives a signal object
+(`herr40_e01_fanout_binop_after_del` stays refused: its del drives `line~` through a binop, outside this control-only class); host
+input. Wrap of a `hv_uint32_t` timestamp is not modelled (bounded instead).

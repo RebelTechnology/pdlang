@@ -15,6 +15,7 @@ use inkwell::OptimizationLevel;
 use std::path::Path;
 
 pub mod control;
+pub mod pdlex;
 pub mod pdparse;
 pub mod slice0;
 pub use slice0::{

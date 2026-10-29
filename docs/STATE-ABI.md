@@ -182,6 +182,27 @@ f32 store. Per sample both groups are read after the due dispatches (osc~ = the
 unchanged osc~ kernel with the cell's increment; sig~ = a load). The render ABI holds
 the same cells as `entry` allocas.
 
+**Cycle 45 (additive): the timed print-event table** (`control::TimedPlan`, docs/DESIGN-control-runtime.md section 13).
+Only in a control patch the TIMED path lowers (a `del` / `pipe` / `timer` dispatch reaching `print`), these cells follow
+4l (every earlier patch keeps its layout and bytes; `--compare-bin` 0 differing):
+
+| order | slots | type | per |
+|---|---|---|---|
+| 4m | `tev_next` | i32 | next undelivered event |
+| 4n | `tev_n` | i32 | events in the leaf `pdlang_init` chose for the run-time sr |
+| 4o | `tev_ts` | i32 x cap | per event: its message timestamp (u32 samples) |
+| 4p | `tev_tpl` | i32 x cap | per event: its print template (label + atoms in rodata) |
+| 4q | `tev_f` | f32 x cap*nf | per event: its `timer` values (only if some template has one; nf = the most per template) |
+
+`cap` = the largest leaf. `pdlang_init` computes each distinct `(hv_uint32_t)(fmaxf(0,ms)*sr/1000.0)` term once (f64, then
+`fptoui`), walks the plan's decision tree (`icmp ule` of u32 sums), and stores the chosen leaf; a `timer` value is
+`((float) now - (float) start) / ((float) sr / 1000)`, f32 (`select` on `k != 0`, hvcc's `[/]`). It prints NOTHING.
+`pdlang_process`, per sample before the sample, delivers every event with `ts <= now` in table order through
+`pdlang_host_print(ctx, label, ts, atoms, n)` with the event's own `ts`; a template with a `timer` atom fills an entry-block
+`pdlang_atom` array first. Delivery is per sample in ctx, so any host partition gives the same calls, and an event whose
+`ts` is never reached is never printed (unit test `process_time_delivery_and_horizon`). The render ABI holds the same
+cells as `entry` allocas and passes a NULL ctx. Example: test-pipe.pd = now, ev + 2 + 3 + 3 = 10 slots = **48** bytes.
+
 `dac~` channel arguments (B24, cycle 36) change no state: they only select which dac~
 inlet feeds pdlang's L / R output channel. The output layout stays `[bs L][bs R]`; a
 `dac~ 1` patch (one channel in hvcc) writes `+0.0` on R.
@@ -283,8 +304,11 @@ void pdlang_host_print(void *ctx, const char *label, uint32_t ts_samples,
 - **Cycle 40 (B34):** `inf` / `infinity` / `nan` creation-argument TEXT (any case, signed) where
   hvcc expects a float is refused before lowering (`pdparse::check_nonfinite_args`; hvcc fails at
   generation). Numeric overflow (`1e39` -> +inf) is a number and stays accepted (`s3_b34_overflow_ok`).
-- **Scope (refused, hard errors):** a `print` reached from a scheduled `del` bang (its runtime
-  timestamp is not modelled: `herr39_e01`, `herr39_e05`), a label with `$`, backslash or quote
+- **Cycle 45:** a `print` reached from a `del` / `pipe` / `timer` dispatch is lowered by the timed
+  path (cells 4m-4q above): called from `pdlang_process` with the message's own `ts_samples`, not from
+  `pdlang_init`. `herr39_e01` / `herr39_e05` are retired (their traces MATCH hvcc).
+- **Scope (refused, hard errors):** a `print` reached from a scheduled `del` bang in a patch the
+  timed path does not lower (cycle 39 text, e.g. a dispatch that also drives a signal object), a label with `$`, backslash or quote
   (`herr39_e04`), a symbol atom in a message box that can reach anything but a `print`
   (`herr39_e03`, the pre-cycle-39 text), and everything the static schedule already refused.
 - **Known gap:** the signal sweep's render shims do not define the hook, so a print + signal patch
