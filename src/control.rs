@@ -2218,8 +2218,8 @@ fn gui_name(a: Option<&str>, none: &str) -> Result<Option<String>, ()> {
 /// Not proven, so left as it was: a name that is a number or holds `$` / `\` / `"` / a space; a
 /// record too short for pd2hv's index (an IndexError in hvcc); a connection to an inlet / from
 /// an outlet other than 0; send name == receive name; a receive name with no in-patch sender
-/// whose GUI output can reach a signal object (cycle 52, D102: without a signal path it is kept,
-/// and its generated `receive` never fires) or with a second receiver (the receiver order of the
+/// whose GUI has no outgoing connection or whose output can reach a signal object (cycle 52,
+/// D102: otherwise it is kept, and its generated `receive` never fires) or with a second receiver (the receiver order of the
 /// generated receives is not modelled); a GUI with a send name whose outlet also feeds a message box with `;` / `,` parts
 /// (pd2hv adds remote sends before the GUI sends, augment_remote after).
 pub fn desugar_gui(patch: &Patch) -> Patch {
@@ -2326,9 +2326,10 @@ pub fn desugar_gui(patch: &Patch) -> Patch {
             None => true,
             Some(r) => {
                 // Cycle 52 (D102): a receive name with no in-patch sender is kept too when the
-                // GUI's output cannot reach a signal object: its generated `receive` is then a
-                // host-less receive the control layer lowers as never firing (with a warning).
-                (senders.contains(r) || !raw_reaches_signal(patch, c.idx))
+                // GUI has an outgoing connection and its output cannot reach a signal object:
+                // its generated `receive` is then a host-less receive the control layer lowers
+                // as never firing (with a warning). An unconnected GUI keeps its refusal (B26).
+                (senders.contains(r) || (has_out(c.idx) && !raw_reaches_signal(patch, c.idx)))
                     && !plain_recv.contains(r)
                     && all_recv.iter().filter(|x| x.as_ref() == Some(r)).count() == 1
             }
