@@ -5,8 +5,8 @@
 //! scoped — it RECOGNISES and LOWERS only `osc~`/`dac~` (the `test-osc.pd`
 //! slice) — but as of cycle 9 its **node-index TOPOLOGY** is correct for the
 //! general Pd rule, not just the all-`#X obj` subset. The honest test of the
-//! slice remains that it DRIVES codegen: `build_slice0_module` builds the
-//! osc~→dac~ graph from THIS parse, not from hard-coded literals.
+//! slice remains that it DRIVES codegen: `slice0::build_graph_module` builds the
+//! signal graph from THIS parse, not from hard-coded literals.
 //!
 //! ## Pd records: which create a node, which do not (cycle 9)
 //!
@@ -130,7 +130,7 @@ pub struct Edge {
 }
 
 /// The parsed patch: a typed node+edge graph. This is the graph the IR emitter
-/// (`slice0::build_module_from_patch`) consumes.
+/// (`slice0::build_graph_module`) consumes.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Patch {
     pub nodes: Vec<Node>,

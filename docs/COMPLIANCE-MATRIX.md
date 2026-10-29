@@ -5,7 +5,7 @@ Owner: the JUDGE (Plan D13). An at-a-glance map of how much of hvcc's Pd object 
 itself (C6). Evidence and commentary live in the PROGRESS rulings and `harness/evidence/`,
 not here.
 
-Last updated: cycle 43
+Last updated: cycle 44
 
 ## Legend
 
@@ -77,7 +77,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `bang`/`b` | bang | static | trace | trace |
 | `metro` `timer` | timing | none | — | — |
 | `pack` `unpack` | list pack / unpack | static | trace | trace |
-| `list` | list ops | none | — | — |
+| `list` | list ops | static | trace | trace |
+| `until` | loop | static | trace | trace |
 | `route` `select`/`sel` `moses` | routing | static | trace | trace |
 | `spigot` `change` `swap` | gating | static | trace | trace |
 | `clip` `mtof` `ftom` `dbtopow` `dbtorms` `powtodb` `rmstodb` | unit conversion | static | trace | trace |
@@ -103,8 +104,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 |---|---|
 | Signal objects lowered (`subset` or `static`) | 44 of 55 listed |
 | Signal objects `inf` on native and wasm | 44 |
-| Control objects lowered (`static`) | 57 |
-| hvcc verbatim `tests/test_control.py` vectors passing native + wasm (trace) | 60 of 108 |
+| Control objects lowered (`static`) | 59 |
+| hvcc verbatim `tests/test_control.py` vectors passing native + wasm (trace) | 69 of 108 |
 | hvcc verbatim `tests/pd/signal/*.pd` passing native + wasm | 12 |
 | Objects with Parser `full` | 0 |
 | Objects fully compliant | 0 |

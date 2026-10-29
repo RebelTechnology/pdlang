@@ -656,6 +656,145 @@ const HV_CEIL: &str = "@hv __ceil";
 /// The unconnected right inlet of `select` / `route` (PdSelectObject /
 /// PdRouteObject `inlet_right`, nothing behind it): a message into it is dropped.
 const HV_UNUSED_INLET: &str = "@hv __inlet_right";
+/// Cycle 44: hvcc's `__list` (`libs/pd/list.pd` -> `@hv_obj __list \$1`,
+/// `HvControlList.c`); its one arg is the `hvListType` name.
+const HV_LIST: &str = "@hv __list";
+/// Cycle 44: the `hvListType` names (`HvControlList.h:26-33`) a `list` sub-selector
+/// may spell (`ControlList.get_C_init`: `HV_LIST_<type.upper()>`).
+const LIST_TYPES: [&str; 6] = ["append", "prepend", "split", "store", "trim", "length"];
+
+// ---- cycle 44 (w1-ctllist): hvcc's `__list` (HvControlList.c), op for op ----
+//
+// docs/DESIGN-control-runtime.md section 12; quotes in
+// harness/evidence/ctllist-cycle44/hvcc_C_quotes.txt. A message is a Vec<MAtom>
+// (HvMessage elements: F = HV_MSG_FLOAT, Bang = HV_MSG_BANG, Sym / Stop =
+// HV_MSG_SYMBOL; HV_MSG_HASH never reaches a list here: `__var` / `__pack`
+// refuse symbols that would become hashes). Timestamps are irrelevant (the
+// loadbang instant).
+
+/// The symbol text of an element (`msg_isSymbol` + `msg_getSymbol`).
+fn sym_of(a: &MAtom) -> Option<&str> {
+    match a {
+        MAtom::Sym(s) => Some(s.as_str()),
+        MAtom::Stop => Some("stop"),
+        _ => None,
+    }
+}
+
+/// `aIsEmpty = (msg_getNumElements(a) == 1 && msg_isBang(a, 0))`.
+fn list_is_empty(a: &[MAtom]) -> bool {
+    a.len() == 1 && a[0] == MAtom::Bang
+}
+
+/// `cList_combine_lists` (HvControlList.c:43-69): a, then b, an "empty" (a lone
+/// bang) side contributing nothing; nothing at all -> a bang.
+fn list_combine(a: &[MAtom], b: &[MAtom]) -> Vec<MAtom> {
+    let mut n = Vec::new();
+    if !list_is_empty(a) {
+        n.extend_from_slice(a);
+    }
+    if !list_is_empty(b) {
+        n.extend_from_slice(b);
+    }
+    if n.is_empty() {
+        n.push(MAtom::Bang);
+    }
+    n
+}
+
+/// `cList_trim` (:72-94): a leading symbol `list` / `symbol` is dropped (a lone
+/// one -> a bang); anything else passes unchanged.
+fn list_trim(m: &[MAtom]) -> Vec<MAtom> {
+    match m.first().and_then(sym_of) {
+        Some("list") | Some("symbol") => {
+            if m.len() <= 1 {
+                vec![MAtom::Bang]
+            } else {
+                m[1..].to_vec()
+            }
+        }
+        _ => m.to_vec(),
+    }
+}
+
+/// `cList_untrim` (:109-126) + `cList_wrap_symbol` (:97-106): a message whose
+/// element 0 is a symbol gets `list` prepended, a lone symbol becomes
+/// `symbol <s>`; anything else passes unchanged.
+fn list_untrim(m: &[MAtom]) -> Vec<MAtom> {
+    if m.first().and_then(sym_of).is_some() {
+        let tag = if m.len() == 1 { "symbol" } else { "list" };
+        let mut n = vec![MAtom::Sym(tag.to_string())];
+        n.extend_from_slice(m);
+        n
+    } else {
+        m.to_vec()
+    }
+}
+
+/// `cList_slice` (:129-158): elements `[start, end)` (`end < 0` counts from the
+/// end, `numElements + 1 + end`); an empty / out-of-range slice -> a bang; a
+/// slice starting with a symbol is tagged `symbol` (one element) or `list`.
+fn list_slice(m: &[MAtom], start: i64, end: i64) -> Vec<MAtom> {
+    let ne = m.len() as i64;
+    let end = if end < 0 { ne + 1 + end } else { end };
+    if start >= end || start < 0 || start >= ne || end < 0 || end > ne {
+        return vec![MAtom::Bang];
+    }
+    let part = &m[start as usize..end as usize];
+    let mut n = Vec::new();
+    if sym_of(&part[0]).is_some() {
+        n.push(MAtom::Sym(
+            if part.len() == 1 { "symbol" } else { "list" }.to_string(),
+        ));
+    }
+    n.extend_from_slice(part);
+    n
+}
+
+/// `(int) msg_getFloat(m, i)` where hvcc's read is defined: `i` in range, the
+/// element a float (a bang reads `data.f` of `data.s = NULL`, i.e. 0.0f: both are
+/// accepted) and the cast defined. `what` names the operand in the diagnostic.
+fn list_int_at(m: &[MAtom], i: usize, what: &str) -> Result<i32, String> {
+    let f = match m.get(i) {
+        Some(MAtom::F(v)) => *v,
+        Some(MAtom::Bang) => 0.0,
+        Some(_) => {
+            return Err(format!(
+                "{}: hvcc reads `msg_getFloat` of a SYMBOL element (its pointer bits; \
+                 target-dependent), so it is not supported",
+                what
+            ))
+        }
+        None => {
+            return Err(format!(
+                "{}: hvcc reads `msg_getFloat(m, {})` past the end of a {}-element message \
+                 (undefined), so it is not supported",
+                what,
+                i,
+                m.len()
+            ))
+        }
+    };
+    c_int(f).ok_or_else(|| {
+        format!(
+            "{}: `(int) {}` is undefined in C, so it is not supported",
+            what, f
+        )
+    })
+}
+
+/// i64 arithmetic of hvcc's `int` expressions, refused if it would overflow the
+/// C `int` (undefined).
+fn list_i32(v: i64, what: &str) -> Result<i64, String> {
+    if v < i32::MIN as i64 || v > i32::MAX as i64 {
+        Err(format!(
+            "{}: the C `int` arithmetic overflows (undefined), so it is not supported",
+            what
+        ))
+    } else {
+        Ok(v)
+    }
+}
 
 /// A synthetic primitive node of the expansion.
 fn is_hv_prim(n: &Node) -> bool {
@@ -686,6 +825,9 @@ pub fn is_value_obj(n: &Node) -> bool {
                 | "dbtorms"
                 | "powtodb"
                 | "rmstodb"
+                // Cycle 44: `libs/pd/list.pd` (`__list`) and `libs/pd/until.pd`.
+                | "list"
+                | "until"
         )
 }
 
@@ -793,6 +935,9 @@ enum TObj {
     Obj(String, Vec<Arg>),
     /// A message box (body tokens).
     Msg(Vec<String>),
+    /// Cycle 44: an object whose RAW body tokens matter (`print <label> ...`:
+    /// `print_label` reads the first body token): class name + tokens.
+    ObjBody(String, Vec<String>),
 }
 
 /// An expansion: objects + connections `(src, outlet, dst, inlet)` in the
@@ -1361,12 +1506,134 @@ fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, String> {
             }
             let k = vals.len();
             let mut objs: Vec<TObj> = (0..k).map(TObj::Inlet).collect();
-            objs.push(o(HV_PACK, &vals));
+            // Cycle 44: a slot declared `s` / `symbol` keeps that marker as its arg
+            // (its value is still 0.0, `Sim::prim` reads `as_num` -> 0.0); only such
+            // a slot may store a symbol (test_pack_symbol, cPack_onMessage inlet j>0).
+            let pargs: Vec<Arg> = vals
+                .iter()
+                .enumerate()
+                .map(|(i, v)| match n.args.get(i) {
+                    Some(Arg::Sym(s)) if i > 0 && (s == "s" || s == "symbol") => {
+                        Arg::Sym("s".to_string())
+                    }
+                    _ => Arg::Num(*v),
+                })
+                .collect();
+            objs.push(TObj::Obj(HV_PACK.to_string(), pargs));
             objs.push(TObj::Outlet(0));
             let mut conns: Vec<(usize, usize, usize, usize)> =
                 (0..k).map(|j| (j, 0, k, j)).collect();
             conns.push((k, 0, k + 1, 0));
             Tmpl { objs, conns }
+        }
+        // Cycle 44: libs/pd/list.pd = inlet(x55) -> `pd @hv_obj __list \$1` in 0,
+        // inlet(x192) -> in 1; its outlets 0/1/2 -> outlet x55 / x123 / x192. Only
+        // `\$1` (`@hv_arg \$1 type string append false`) reaches `__list`.
+        "list" => {
+            let ty = match n.args.as_slice() {
+                [] => "append".to_string(),
+                [Arg::Sym(s)] if LIST_TYPES.contains(&s.as_str()) => s.clone(),
+                [Arg::Sym(s), _, ..] if LIST_TYPES.contains(&s.as_str()) => {
+                    return Err(cerr(
+                        n,
+                        &format!(
+                            "`list {}` with creation args after the sub-selector: hvcc's \
+                             libs/pd/list.pd passes only `$1` to `__list` and drops the rest \
+                             (Pd would use them), so it is not supported",
+                            s
+                        ),
+                    ))
+                }
+                [a, ..] => {
+                    let t = match a {
+                        Arg::Sym(s) => s.clone(),
+                        Arg::Num(v) => format!("{}", v),
+                    };
+                    return Err(cerr(
+                        n,
+                        &format!(
+                            "`list {}`: hvcc's `__list` has no type `{}` (HvControlList.h \
+                             hvListType: append prepend split store trim length), so it is not \
+                             supported",
+                            t, t
+                        ),
+                    ));
+                }
+            };
+            tmpl(
+                vec![
+                    TObj::Inlet(0),
+                    TObj::Outlet(0),
+                    TObj::Inlet(1),
+                    os(HV_LIST, &[ty.as_str()]),
+                    TObj::Outlet(1),
+                    TObj::Outlet(2),
+                    TObj::Skip,
+                ],
+                &[
+                    (0, 0, 3, 0),
+                    (2, 0, 3, 1),
+                    (3, 0, 1, 0),
+                    (3, 1, 4, 0),
+                    (3, 2, 5, 0),
+                ],
+            )
+        }
+        // Cycle 44: libs/pd/until.pd, object for object (file indices 0..18) and
+        // connection for connection (file order). Inlets by x: obj 0 (x39) = 0,
+        // obj 10 (x170) = 1; one outlet (obj 6).
+        "until" => {
+            abs_args(n, &[])?;
+            tmpl(
+                vec![
+                    TObj::Inlet(0),              // 0 inlet
+                    os("t", &["f", "f"]),        // 1
+                    o("spigot", &[0.0]),         // 2
+                    o("<", &[]),                 // 3
+                    o("f", &[]),                 // 4
+                    o("+", &[1.0]),              // 5
+                    TObj::Outlet(0),             // 6 outlet
+                    o("moses", &[1.0]),          // 7
+                    o("int", &[]),               // 8
+                    os("t", &["f", "b"]),        // 9
+                    TObj::Inlet(1),              // 10 inlet
+                    m("0"),                      // 11
+                    os("t", &["f", "b"]),        // 12
+                    m("1"),                      // 13
+                    o("spigot", &[1.0]),         // 14
+                    m("input needs to be >= 1"), // 15
+                    TObj::ObjBody(
+                        "print".to_string(),
+                        vec!["(heavy)".into(), "until".into(), "error".into()],
+                    ), // 16
+                    o("f", &[0.0]),              // 17
+                    os("t", &["b", "f"]),        // 18
+                ],
+                &[
+                    (0, 0, 12, 0),
+                    (1, 0, 2, 0),
+                    (1, 1, 3, 0),
+                    (2, 0, 9, 0),
+                    (3, 0, 2, 1),
+                    (4, 0, 1, 0),
+                    (5, 0, 4, 0),
+                    (7, 0, 15, 0),
+                    (7, 1, 18, 0),
+                    (8, 0, 7, 0),
+                    (9, 0, 14, 0),
+                    (9, 1, 6, 0),
+                    (10, 0, 11, 0),
+                    (11, 0, 14, 1),
+                    (12, 0, 8, 0),
+                    (12, 1, 13, 0),
+                    (13, 0, 14, 1),
+                    (14, 0, 5, 0),
+                    (15, 0, 16, 0),
+                    (17, 0, 4, 0),
+                    (18, 0, 17, 0),
+                    (18, 1, 3, 1),
+                ],
+            )
         }
         // libs/pd/bng.pd: inlet -> `@hv_obj __cast_b` -> outlet (an input-less bng
         // stays the inert cycle-35 source).
@@ -1456,6 +1723,13 @@ fn expand_values(patch: &Patch, skip: &HashSet<usize>) -> Result<(Patch, SynOrig
                     name: name.clone(),
                     args: args.clone(),
                     body: Vec::new(),
+                },
+                TObj::ObjBody(name, toks) => Node {
+                    index: next,
+                    kind: NodeKind::Object,
+                    name: name.clone(),
+                    args: toks.iter().map(|t| Arg::Sym(t.clone())).collect(),
+                    body: toks.clone(),
                 },
                 TObj::Msg(body) => Node {
                     index: next,
@@ -1596,6 +1870,10 @@ const VALUE_DEL_REFUSAL: &str = "a value / routing / conversion object (`f` `int
      `moses` `sel` `route` `spigot` `swap` `pack` `unpack` `clip` `mtof` `ftom` `dbtopow` \
      `dbtorms` `powtodb` `rmstodb`, a fed `bng`) reached from a scheduled del bang is not \
      supported (only the loadbang instant folds it)";
+
+/// Cycle 44: the diagnostic a `list` object gives when reached from a `del` dispatch.
+const LIST_DEL_REFUSAL: &str = "a `list` object reached from a scheduled del bang is not \
+     supported (only the loadbang instant folds hvcc's `__list`)";
 
 /// A short reason for a control class outside the static schedule (section 5).
 fn refused_reason(n: &Node) -> Option<&'static str> {
@@ -2123,6 +2401,18 @@ struct Sim<'a> {
     if_k: HashMap<usize, bool>,
     /// Cycle 43: each `__pack`'s stored message (`cPack_init` floats).
     pack_vals: HashMap<usize, Vec<MAtom>>,
+    /// Cycle 44: each `__list`'s `o->list` (`cList_init`: a lone bang).
+    lists: HashMap<usize, Vec<MAtom>>,
+    /// Cycle 44: per `list store`, which elements of `o->list` are symbols whose
+    /// STRINGS live in `o->list`'s own buffer (the cold inlet's `msg_copy`); a
+    /// rebuild that keeps one of them reads freed memory in hvcc.
+    list_deep: HashMap<usize, Vec<bool>>,
+    /// Cycle 44: `__list` nodes whose output is being propagated right now (their
+    /// outgoing message may point into `o->list`).
+    list_active: HashSet<usize>,
+    /// Cycle 44: (node, inlet) reachable from a `__list` outlet (its symbols may
+    /// point into a list object's buffer): a pointer store there is refused.
+    list_fed: HashSet<(usize, usize)>,
     /// Cycle 43: per synthetic node of the value-object expansion, the user's
     /// node it came from (named in its diagnostics).
     syn_origin: HashMap<usize, (usize, String)>,
@@ -2363,6 +2653,341 @@ impl<'a> Sim<'a> {
         }
     }
 
+    /// Cycle 44: is every control successor of `node` print-only (symbol-safe)?
+    fn successors_print_only(&self, node: usize) -> bool {
+        let d = ctl_succ(self.patch, &self.out, &self.send_name, &self.bus, node);
+        d.iter().all(|x| self.print_only.contains(x))
+    }
+
+    /// Cycle 44: `cList_onMessage` (HvControlList.c:391-510), op for op, at the
+    /// loadbang instant. `o->list` starts as a lone bang (`cList_init`).
+    #[allow(clippy::too_many_arguments)]
+    fn list_msg(
+        &mut self,
+        n: &'a Node,
+        inlet: usize,
+        msg: &[MAtom],
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let node = n.index;
+        let ty = match n.args.first() {
+            Some(Arg::Sym(s)) => s.clone(),
+            _ => return Err(cerr(n, "`__list` without a type")),
+        };
+        if msg.is_empty() {
+            return Ok(());
+        }
+        if self.list_active.contains(&node) {
+            return Err(cerr(
+                n,
+                &format!(
+                    "`list {}` receives a message while its own output is still being \
+                     propagated (a feedback path): hvcc's outgoing message may point into the \
+                     stored list it is about to replace (use-after-free), so it is not supported",
+                    ty
+                ),
+            ));
+        }
+        let st = self
+            .lists
+            .entry(node)
+            .or_insert_with(|| vec![MAtom::Bang])
+            .clone();
+        let e = |w: String| cerr(n, &format!("`list {}`: {}", ty, w));
+        match inlet {
+            0 => match ty.as_str() {
+                // cList_onAppend: untrim(combine(trim(m), o->list)) -> outlet 0.
+                "append" => {
+                    let out = list_untrim(&list_combine(&list_trim(msg), &st));
+                    self.lemit(node, 0, &out, cur, ops, depth)
+                }
+                // cList_onPrepend: untrim(combine(o->list, trim(m))) -> outlet 0.
+                "prepend" => {
+                    let out = list_untrim(&list_combine(&st, &list_trim(msg)));
+                    self.lemit(node, 0, &out, cur, ops, depth)
+                }
+                "split" => {
+                    // A message whose element 0 is a bang -> outlet 2 unchanged.
+                    if msg[0] == MAtom::Bang {
+                        return self.lemit(node, 2, msg, cur, ops, depth);
+                    }
+                    // cList_onSplit (:189-214).
+                    let m1 = list_trim(msg);
+                    let ne = m1.len() as i64;
+                    let split = list_int_at(&st, 0, "the split point").map_err(e)? as i64;
+                    if split > ne {
+                        if ne == 1 && sym_of(&m1[0]).is_some() {
+                            let w = vec![MAtom::Sym("symbol".to_string()), m1[0].clone()];
+                            self.lemit(node, 2, &w, cur, ops, depth)
+                        } else {
+                            self.lemit(node, 2, &m1, cur, ops, depth)
+                        }
+                    } else if split >= 0 {
+                        let n1 = list_slice(&m1, 0, split);
+                        let n2 = list_slice(&m1, split, ne);
+                        self.lemit(node, 1, &n2, cur, ops, depth)?;
+                        self.lemit(node, 0, &n1, cur, ops, depth)
+                    } else {
+                        Ok(())
+                    }
+                }
+                // cList_onLength: numElements, minus 1 after a leading list/symbol.
+                "length" => {
+                    let mut ne = msg.len();
+                    if matches!(sym_of(&msg[0]), Some("list") | Some("symbol")) {
+                        ne -= 1;
+                    }
+                    self.lemit(node, 0, &[MAtom::F(ne as f32)], cur, ops, depth)
+                }
+                "trim" => {
+                    let out = list_trim(msg);
+                    self.lemit(node, 0, &out, cur, ops, depth)
+                }
+                "store" => self.list_store(n, &ty, msg, st, cur, ops, depth),
+                _ => Err(cerr(n, "unknown `__list` type")),
+            },
+            // inlet 1: append / prepend / store: o->list = copy(trim(m)); split:
+            // element 0 copied into o->list[0]; trim / length: ignored.
+            1 => {
+                match ty.as_str() {
+                    "append" | "prepend" | "store" => {
+                        // `msg_copy` copies the symbol STRINGS into the new buffer.
+                        let v = list_trim(msg);
+                        let deep = v.iter().map(|a| sym_of(a).is_some()).collect();
+                        self.lists.insert(node, v);
+                        self.list_deep.insert(node, deep);
+                    }
+                    "split" => {
+                        let mut v = st;
+                        v[0] = msg[0].clone();
+                        self.lists.insert(node, v);
+                    }
+                    _ => {}
+                }
+                Ok(())
+            }
+            _ => Err(cerr(n, &format!("`__list` has no inlet {}", inlet))),
+        }
+    }
+
+    /// Cycle 44: `emit` from a `__list`, marking it active (its message may point
+    /// into its stored list) for the whole propagation.
+    fn lemit(
+        &mut self,
+        node: usize,
+        outlet: usize,
+        msg: &[MAtom],
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+        depth: usize,
+    ) -> Result<(), String> {
+        self.list_active.insert(node);
+        let r = self.emit(node, outlet, msg, cur, ops, depth);
+        self.list_active.remove(&node);
+        r
+    }
+
+    /// Cycle 44: `list store` inlet 0 (HvControlList.c:409-474 + the store
+    /// handlers :236-386).
+    #[allow(clippy::too_many_arguments)]
+    fn list_store(
+        &mut self,
+        n: &'a Node,
+        ty: &str,
+        msg: &[MAtom],
+        st: Vec<MAtom>,
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let node = n.index;
+        let e = |w: String| cerr(n, &format!("`list {}`: {}", ty, w));
+        // A bang (element 0) -> untrim(o->list) on outlet 0.
+        if msg[0] == MAtom::Bang {
+            let out = list_untrim(&st);
+            return self.lemit(node, 0, &out, cur, ops, depth);
+        }
+        let m1 = list_trim(msg);
+        let ne = m1.len();
+        let list_len = st.len() as i64;
+        let cmd = m1.first().and_then(sym_of).map(|s| s.to_string());
+        let deep = self
+            .list_deep
+            .get(&node)
+            .cloned()
+            .unwrap_or_else(|| vec![false; st.len()]);
+        // A rebuild (insert / delete / append / prepend) that keeps elements
+        // [a, b) of the old o->list: hvcc then `msg_free`s the old buffer, so a kept
+        // symbol whose string lives there dangles.
+        let kept_deep = |ranges: &[(i64, i64)]| {
+            ranges.iter().any(|(a, b)| {
+                (*a.max(&0)..*b.min(&list_len)).any(|i| deep.get(i as usize) == Some(&true))
+            })
+        };
+        let uaf = |what: &str| {
+            e(format!(
+                "`{}` rebuilds the stored list while it keeps a symbol copied in by the right \
+                 inlet: hvcc frees the old buffer that symbol's string lives in (use-after-free; \
+                 measured: emcc hvcc prints garbage), so it is not supported",
+                what
+            ))
+        };
+        let fed = self.list_fed.contains(&(node, 0));
+        let ptr_store = |what: &str, payload: &[MAtom]| -> Result<(), String> {
+            if fed && payload.iter().any(|a| sym_of(a).is_some()) {
+                Err(e(format!(
+                    "`{}` stores a symbol that may come from another list object's buffer \
+                     (hvcc copies only the pointer; that buffer can be freed later), so it is not \
+                     supported",
+                    what
+                )))
+            } else {
+                Ok(())
+            }
+        };
+        match cmd.as_deref() {
+            Some("get") => {
+                // cList_store_get: index = (int) m1[1]; with a length (int) m1[2]
+                // (< 0: to the end); the slice -> outlet 1 if it is a bang, else 0.
+                let index = list_int_at(&m1, 1, "the `get` index").map_err(e)? as i64;
+                let end = if ne >= 3 {
+                    let length = list_int_at(&m1, 2, "the `get` length").map_err(e)? as i64;
+                    if length < 0 {
+                        list_len
+                    } else {
+                        list_i32(index + length, "`get` index + length").map_err(e)?
+                    }
+                } else {
+                    list_i32(index + 1, "`get` index + 1").map_err(e)?
+                };
+                let out = list_slice(&st, index, end);
+                let o = if out[0] == MAtom::Bang { 1 } else { 0 };
+                self.lemit(node, o, &out, cur, ops, depth)
+            }
+            Some("set") => {
+                // cList_store_set: overwrite from index; superfluous items ignored.
+                let index = list_int_at(&m1, 1, "the `set` index").map_err(e)? as i64;
+                let payload = ne as i64 - 2;
+                list_i32(index + payload, "`set` index + payload length").map_err(e)?;
+                let count = if index + payload > list_len {
+                    list_len - index
+                } else {
+                    payload
+                };
+                if count > 0 && index < 0 {
+                    return Err(e(format!(
+                        "`set` at index {}: hvcc writes before the start of the stored list \
+                         (undefined), so it is not supported",
+                        index
+                    )));
+                }
+                ptr_store("set", &m1[2.min(ne)..])?;
+                let mut v = st;
+                let mut d = deep.clone();
+                for i in 0..count.max(0) {
+                    v[(index + i) as usize] = m1[(2 + i) as usize].clone();
+                    d[(index + i) as usize] = false;
+                }
+                self.lists.insert(node, v);
+                self.list_deep.insert(node, d);
+                Ok(())
+            }
+            Some("insert") => {
+                // cList_store_insert: head [0, c) + payload m1[2..] + tail [c, len).
+                let index = list_int_at(&m1, 1, "the `insert` index").map_err(e)? as i64;
+                let c = index.clamp(0, list_len);
+                if ne < 2 {
+                    return Ok(()); // payloadLen 0 (the index read above is defined)
+                }
+                let payload: Vec<MAtom> = m1[2..].to_vec();
+                if payload.is_empty() {
+                    return Ok(());
+                }
+                ptr_store("insert", &payload)?;
+                if kept_deep(&[(0, c), (c, list_len)]) {
+                    return Err(uaf("insert"));
+                }
+                let head = (c > 0).then(|| list_slice(&st, 0, c));
+                let tail = (c < list_len).then(|| list_slice(&st, c, list_len));
+                let v = match (head, tail) {
+                    (Some(h), Some(t)) => list_combine(&list_combine(&h, &payload), &t),
+                    (Some(h), None) => list_combine(&h, &payload),
+                    (None, Some(t)) => list_combine(&payload, &t),
+                    (None, None) => payload,
+                };
+                self.lists.insert(node, v);
+                self.list_deep.remove(&node);
+                Ok(())
+            }
+            Some("delete") => {
+                // cList_store_delete: keep [0, index) + [end, len).
+                let index = list_int_at(&m1, 1, "the `delete` index").map_err(e)? as i64;
+                let mut end = if ne >= 3 {
+                    let count = list_int_at(&m1, 2, "the `delete` count").map_err(e)? as i64;
+                    if count < 0 {
+                        list_len
+                    } else {
+                        list_i32(index + count, "`delete` index + count").map_err(e)?
+                    }
+                } else {
+                    list_i32(index + 1, "`delete` index + 1").map_err(e)?
+                };
+                if end > list_len {
+                    end = list_len;
+                }
+                let head = (index > 0).then(|| list_slice(&st, 0, index));
+                let tail = (end < list_len).then(|| list_slice(&st, end, list_len));
+                let mut keep = Vec::new();
+                if index > 0 {
+                    keep.push((0, index));
+                }
+                if end < list_len {
+                    keep.push((end, list_len));
+                }
+                if kept_deep(&keep) {
+                    return Err(uaf("delete"));
+                }
+                let v = match (head, tail) {
+                    (Some(h), Some(t)) => list_combine(&h, &t),
+                    (Some(h), None) => h,
+                    (None, Some(t)) => t,
+                    (None, None) => vec![MAtom::Bang],
+                };
+                self.lists.insert(node, v);
+                self.list_deep.remove(&node);
+                Ok(())
+            }
+            Some(c @ ("append" | "prepend")) => {
+                let sl = list_slice(&m1, 1, ne as i64);
+                ptr_store(c, &sl)?;
+                if kept_deep(&[(0, list_len)]) {
+                    return Err(uaf(c));
+                }
+                let v = if c == "append" {
+                    list_combine(&st, &sl)
+                } else {
+                    list_combine(&sl, &st)
+                };
+                self.lists.insert(node, v);
+                self.list_deep.remove(&node);
+                Ok(())
+            }
+            Some("send") => Err(e(
+                "the `send` message (hvcc's `hv_sendMessageToReceiver` enqueues the stored list \
+                 on the input message queue for a later block, a runtime-timed dispatch) is not \
+                 supported"
+                    .to_string(),
+            )),
+            // No command matched / not a symbol: untrim(combine(m1, o->list)).
+            _ => {
+                let out = list_untrim(&list_combine(&m1, &st));
+                self.lemit(node, 0, &out, cur, ops, depth)
+            }
+        }
+    }
+
     /// Cycle 43: the heavy primitives of the value-object expansion
     /// (`HvControlVar.c`, `HvControlIf.c`, the generated `cSwitchcase_*`,
     /// `HvControlSlice.c`, `HvControlPack.c`, `HV_CAST_BANG`), at the loadbang
@@ -2380,11 +3005,18 @@ impl<'a> Sim<'a> {
         if !is_hv_prim(n) || unop_of(&n.name).is_some() {
             return Ok(false);
         }
+        if cur.is_some() && n.name == HV_LIST {
+            return Err(cerr(n, LIST_DEL_REFUSAL));
+        }
         if cur.is_some() {
             return Err(cerr(n, VALUE_DEL_REFUSAL));
         }
         let node = n.index;
         let num = |i: usize| n.args.get(i).and_then(|a| a.as_num()).unwrap_or(0.0);
+        if n.name == HV_LIST {
+            self.list_msg(n, inlet, msg, cur, ops, depth)?;
+            return Ok(true);
+        }
         let nm = n.name.as_str();
         if nm == HV_VAR {
             // cVar_onMessage (HvControlVar.c:35-83): inlet 0 bang -> the stored
@@ -2530,6 +3162,31 @@ impl<'a> Sim<'a> {
                 match msg.first() {
                     Some(MAtom::F(v)) => {
                         self.pack_vals.get_mut(&node).expect("pack")[inlet] = MAtom::F(*v)
+                    }
+                    // Cycle 44 (test_pack_symbol): `msg_setSymbol(o->msg, letIn,
+                    // msg_getSymbol(m, 1))` — accepted only into a slot declared `s` /
+                    // `symbol`, when element 1 exists and is a symbol (else hvcc reads
+                    // past the end / a float's bits), and the pack's every successor
+                    // is print-only (the symbol it then outputs is printed or dropped).
+                    Some(MAtom::Sym(_)) | Some(MAtom::Stop)
+                        if matches!(n.args.get(inlet), Some(Arg::Sym(s)) if s == "s")
+                            && msg.get(1).and_then(sym_of).is_some()
+                            && self.successors_print_only(node)
+                            && self.list_fed.contains(&(node, inlet)) =>
+                    {
+                        return Err(cerr(
+                            n,
+                            "a symbol into a `pack` `s` slot that may come from a list object's \
+                             buffer (hvcc stores only the pointer; that buffer can be freed later) \
+                             is not supported",
+                        ));
+                    }
+                    Some(MAtom::Sym(_)) | Some(MAtom::Stop)
+                        if matches!(n.args.get(inlet), Some(Arg::Sym(s)) if s == "s")
+                            && msg.get(1).and_then(sym_of).is_some()
+                            && self.successors_print_only(node) =>
+                    {
+                        self.pack_vals.get_mut(&node).expect("pack")[inlet] = msg[1].clone()
                     }
                     Some(MAtom::Sym(_)) | Some(MAtom::Stop) => return Err(sym_err()),
                     _ => {}
@@ -2825,6 +3482,47 @@ impl<'a> Sim<'a> {
     }
 }
 
+/// Cycle 44: every (node, inlet) a message out of a `__list` (other than `list
+/// length`, which outputs a fresh float) can reach through any control path
+/// (edges in `#X connect` order, control buses).
+fn list_fed_inlets(
+    patch: &Patch,
+    out: &HashMap<(usize, usize), Vec<(usize, usize)>>,
+    send_name: &HashMap<usize, String>,
+    bus: &HashMap<String, Vec<usize>>,
+) -> HashSet<(usize, usize)> {
+    let succ = |node: usize| -> Vec<(usize, usize)> {
+        if let Some(nm) = send_name.get(&node) {
+            let mut v = Vec::new();
+            for r in bus.get(nm).cloned().unwrap_or_default() {
+                for ((s, _), d) in out.iter() {
+                    if *s == r {
+                        v.extend(d.iter().copied());
+                    }
+                }
+            }
+            return v;
+        }
+        out.iter()
+            .filter(|((s, _), _)| *s == node)
+            .flat_map(|(_, d)| d.iter().copied())
+            .collect()
+    };
+    let mut seen: HashSet<(usize, usize)> = HashSet::new();
+    let mut stack: Vec<(usize, usize)> = Vec::new();
+    for n in &patch.nodes {
+        if n.name == HV_LIST && !matches!(n.args.first(), Some(Arg::Sym(t)) if t == "length") {
+            stack.extend(succ(n.index));
+        }
+    }
+    while let Some(x) = stack.pop() {
+        if seen.insert(x) {
+            stack.extend(succ(x.0));
+        }
+    }
+    seen
+}
+
 /// Cycle 39: the `msg` / `t` nodes whose EVERY outgoing control edge leads (via
 /// further such nodes) to a `print`, with at least one edge — the only places a
 /// symbol atom may travel. Least fixpoint, so a message loop is never included.
@@ -2853,7 +3551,10 @@ fn print_only_nodes(
                     // forward), so a symbol cannot pass them silently.
                     || n.name == HV_CAST_B
                     || n.name == HV_PACK
-                    || n.name == HV_UNUSED_INLET)
+                    || n.name == HV_UNUSED_INLET
+                    // Cycle 44: `list length` outputs only a float.
+                    || (n.name == HV_LIST
+                        && matches!(n.args.first(), Some(Arg::Sym(t)) if t == "length")))
         })
         .map(|n| n.index)
         .collect();
@@ -2873,7 +3574,9 @@ fn print_only_nodes(
                     && (n.name == HV_VAR
                         || n.name == HV_IF
                         || n.name.starts_with(HV_SWITCH)
-                        || n.name == HV_SLICE));
+                        || n.name == HV_SLICE
+                        // Cycle 44: `__list` forwards (and tags) symbols.
+                        || n.name == HV_LIST));
             if !relay || good.contains(&n.index) {
                 continue;
             }
@@ -3223,6 +3926,7 @@ impl ControlPlan {
             })
             .map(|(n, _)| n.index)
             .collect();
+        let list_fed = list_fed_inlets(patch, &out, &send_name, &bus);
         let mut sim = Sim {
             patch,
             out,
@@ -3234,6 +3938,10 @@ impl ControlPlan {
             var_val: HashMap::new(),
             if_k: HashMap::new(),
             pack_vals: HashMap::new(),
+            lists: HashMap::new(),
+            list_deep: HashMap::new(),
+            list_active: HashSet::new(),
+            list_fed,
             syn_origin,
             sends: 0,
             print_only,
@@ -4676,5 +5384,288 @@ mod tests {
         let e = plan(pd).unwrap_err();
         assert!(e.contains("reached from a scheduled del bang"), "{}", e);
         assert!(e.contains("(inside `sel`, node 2)"), "{}", e);
+    }
+
+    // ---- cycle 44 (w1-ctllist): `__list`, `pack` symbol slots, `until` ----
+
+    fn sy(s: &str) -> MAtom {
+        MAtom::Sym(s.to_string())
+    }
+
+    /// The HvControlList.c helpers, case by case.
+    #[test]
+    fn list_helpers_match_hvcc_c() {
+        let f = MAtom::F;
+        // cList_trim: leading list / symbol dropped; a lone one -> bang.
+        assert_eq!(list_trim(&[sy("list"), f(1.0)]), vec![f(1.0)]);
+        assert_eq!(list_trim(&[sy("symbol")]), vec![MAtom::Bang]);
+        assert_eq!(list_trim(&[sy("foo"), f(1.0)]), vec![sy("foo"), f(1.0)]);
+        assert_eq!(list_trim(&[f(3.0), sy("list")]), vec![f(3.0), sy("list")]);
+        // cList_untrim / wrap_symbol.
+        assert_eq!(list_untrim(&[sy("a")]), vec![sy("symbol"), sy("a")]);
+        assert_eq!(
+            list_untrim(&[sy("a"), f(1.0)]),
+            vec![sy("list"), sy("a"), f(1.0)]
+        );
+        assert_eq!(list_untrim(&[MAtom::Stop]), vec![sy("symbol"), MAtom::Stop]);
+        assert_eq!(list_untrim(&[f(1.0), sy("a")]), vec![f(1.0), sy("a")]);
+        // cList_combine_lists: a lone bang is empty.
+        assert_eq!(
+            list_combine(&[MAtom::Bang], &[MAtom::Bang]),
+            vec![MAtom::Bang]
+        );
+        assert_eq!(list_combine(&[MAtom::Bang], &[f(2.0)]), vec![f(2.0)]);
+        assert_eq!(
+            list_combine(&[MAtom::Bang, f(1.0)], &[f(2.0)]),
+            vec![MAtom::Bang, f(1.0), f(2.0)]
+        );
+        // cList_slice: negative end, out of range, tags.
+        let m = [sy("a"), f(1.0), sy("b")];
+        assert_eq!(list_slice(&m, 0, 1), vec![sy("symbol"), sy("a")]);
+        assert_eq!(list_slice(&m, 0, 2), vec![sy("list"), sy("a"), f(1.0)]);
+        assert_eq!(list_slice(&m, 1, -1), vec![f(1.0), sy("b")]);
+        assert_eq!(list_slice(&m, 1, 4), vec![MAtom::Bang]);
+        assert_eq!(list_slice(&m, 2, 2), vec![MAtom::Bang]);
+        assert_eq!(list_slice(&m, -1, 2), vec![MAtom::Bang]);
+        // (int) msg_getFloat: a bang reads 0.0f; a symbol / past the end / overflow refused.
+        assert_eq!(list_int_at(&[MAtom::Bang], 0, "x"), Ok(0));
+        assert_eq!(list_int_at(&[f(-1.9)], 0, "x"), Ok(-1));
+        assert!(list_int_at(&[sy("a")], 0, "x")
+            .unwrap_err()
+            .contains("SYMBOL"));
+        assert!(list_int_at(&[f(1.0)], 1, "x")
+            .unwrap_err()
+            .contains("past the end"));
+        assert!(list_int_at(&[f(3e9)], 0, "x")
+            .unwrap_err()
+            .contains("undefined"));
+    }
+
+    #[test]
+    fn list_append_prepend_cold_hot_and_bare_list() {
+        let r = vplan(
+            "list append",
+            &[("x 2", 1), ("bang", 0), ("3 y", 0), ("symbol z", 0)],
+            &["A"],
+        );
+        assert_eq!(
+            r.unwrap(),
+            vec!["A: list x 2", "A: 3 y x 2", "A: list z x 2"]
+        );
+        let r = vplan(
+            "list prepend",
+            &[("1 2", 1), ("symbol w", 0), ("list", 1), ("symbol q", 0)],
+            &["P"],
+        );
+        assert_eq!(r.unwrap(), vec!["P: 1 2 w", "P: symbol q"]);
+        // bare `list` = `list append` (the @hv_arg default).
+        let r = vplan("list", &[("list", 0), ("4 b", 0)], &["L"]);
+        assert_eq!(r.unwrap(), vec!["L: bang", "L: 4 b"]);
+    }
+
+    #[test]
+    fn list_split_outlet_order_and_point() {
+        let r = vplan(
+            "list split",
+            &[
+                ("1 2", 0),
+                ("2", 1),
+                ("a b c", 0),
+                ("list 7 8", 0),
+                ("symbol k", 0),
+                ("bang", 0),
+                ("-1", 1),
+                ("4 5", 0),
+            ],
+            &["S0", "S1", "S2"],
+        );
+        assert_eq!(
+            r.unwrap(),
+            vec![
+                "S1: 1 2",
+                "S0: bang",
+                "S1: symbol c",
+                "S0: list a b",
+                "S1: bang",
+                "S0: 7 8",
+                "S2: symbol k",
+                "S2: bang"
+            ]
+        );
+    }
+
+    #[test]
+    fn list_trim_and_length() {
+        let r = vplan(
+            "list trim",
+            &[
+                ("list 1 2", 0),
+                ("symbol s", 0),
+                ("foo 1", 0),
+                ("symbol", 0),
+            ],
+            &["T"],
+        );
+        assert_eq!(r.unwrap(), vec!["T: 1 2", "T: s", "T: foo 1", "T: bang"]);
+        let r = vplan(
+            "list length",
+            &[("list", 0), ("bang", 0), ("symbol a", 0), ("a b c", 0)],
+            &["N"],
+        );
+        assert_eq!(r.unwrap(), vec!["N: 0", "N: 1", "N: 1", "N: 3"]);
+    }
+
+    #[test]
+    fn list_store_commands() {
+        let r = vplan(
+            "list store",
+            &[
+                ("1 2 3 4", 1),
+                ("get 1 2", 0),
+                ("get 4", 0),
+                ("set 0 a b", 0),
+                ("insert 2 x", 0),
+                ("bang", 0),
+                ("delete 9", 0),
+                ("bang", 0),
+                ("append 5", 0),
+                ("prepend symbol", 0),
+                ("get 0 -1", 0),
+                ("7", 0),
+            ],
+            &["G", "R"],
+        );
+        assert_eq!(
+            r.unwrap(),
+            vec![
+                "G: 2 3",
+                "R: bang",
+                "G: list list a b x 3 4",
+                "G: bang",
+                "G: list symbol symbol 5",
+                "G: 7 symbol symbol 5"
+            ]
+        );
+    }
+
+    #[test]
+    fn list_refusals() {
+        let err =
+            |obj: &str, msgs: &[(&str, usize)], outs: &[&str]| vplan(obj, msgs, outs).unwrap_err();
+        assert!(err("list fromsymbol", &[("1", 0)], &["L"]).contains("has no type `fromsymbol`"));
+        assert!(err("list 3 4", &[("1", 0)], &["L"]).contains("has no type `3`"));
+        assert!(err("list split 2", &[("1", 0)], &["L"]).contains("passes only `$1`"));
+        assert!(err("list store", &[("send foo", 0)], &["L"]).contains("the `send` message"));
+        assert!(
+            err("list store", &[("a b", 1), ("insert 1 x", 0)], &["L"]).contains("use-after-free")
+        );
+        assert!(
+            err("list store", &[("a b", 1), ("append 1", 0)], &["L"]).contains("use-after-free")
+        );
+        assert!(
+            err("list store", &[("a b", 1), ("delete 1", 0)], &["L"]).contains("use-after-free")
+        );
+        // a rebuild that keeps no copied symbol is fine (test_list_store3's `delete 0 -1`)
+        assert_eq!(
+            vplan(
+                "list store",
+                &[("a b", 1), ("delete 0 -1", 0), ("bang", 0)],
+                &["L"]
+            )
+            .unwrap(),
+            vec!["L: bang"]
+        );
+        assert!(err("list split", &[("symbol x", 1), ("1 2", 0)], &["L"]).contains("SYMBOL"));
+        assert!(err("list store", &[("get", 0)], &["L"]).contains("past the end"));
+        assert!(
+            err("list store", &[("1 2", 1), ("set -1 5", 0)], &["L"]).contains("before the start")
+        );
+        assert!(err("until 5", &[("1", 0)], &["U"]).contains("at most 0 creation arg"));
+    }
+
+    #[test]
+    fn list_reentrant_and_list_fed_pointer_stores_refused() {
+        let pd = format!(
+            "{}#X msg 0 0 1 2;\n#X obj 0 0 list append;\n#X obj 0 0 t a a;\n#X obj 0 0 print;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n\
+             #X connect 3 1 2 1;\n",
+            HEAD42
+        );
+        assert!(plan(&pd)
+            .unwrap_err()
+            .contains("while its own output is still being propagated"));
+        let pd = format!(
+            "{}#X obj 0 0 t b b;\n#X msg 0 0 5;\n#X msg 0 0 symbol b;\n#X obj 0 0 list append;\n\
+             #X obj 0 0 pack f s;\n#X obj 0 0 print;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+             #X connect 1 1 3 0;\n#X connect 2 0 5 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 1;\n\
+             #X connect 5 0 6 0;\n",
+            HEAD42
+        );
+        assert!(plan(&pd)
+            .unwrap_err()
+            .contains("may come from a list object's buffer"));
+    }
+
+    #[test]
+    fn pack_symbol_slots() {
+        let r = vplan(
+            "pack f s",
+            &[("symbol bla", 1), ("3", 0), ("bang", 0)],
+            &["P"],
+        );
+        assert_eq!(r.unwrap(), vec!["P: 3 bla", "P: 3 bla"]);
+        let r = vplan("pack 100 s", &[("symbol bla", 1), ("10", 0)], &["P"]);
+        assert_eq!(r.unwrap(), vec!["P: 10 bla"]);
+        // an `f` slot keeps the cycle-43 refusal text (row herr43_e03, B26)
+        let e = vplan("pack f f", &[("symbol x", 1)], &["P"]).unwrap_err();
+        assert!(
+            e.contains("a symbol into `pack` (hvcc stores a hash"),
+            "{}",
+            e
+        );
+        // a lone symbol (msg_getSymbol(m, 1) past the end) keeps it too
+        let e = vplan("pack f s", &[("x", 1)], &["P"]).unwrap_err();
+        assert!(
+            e.contains("a symbol into `pack` (hvcc stores a hash"),
+            "{}",
+            e
+        );
+    }
+
+    #[test]
+    fn until_counts_and_error_print() {
+        let r = vplan("until", &[("3", 0)], &["U"]);
+        assert_eq!(r.unwrap(), vec!["U: bang", "U: bang", "U: bang"]);
+        let r = vplan("until", &[("0", 0)], &["U"]);
+        assert_eq!(r.unwrap(), vec!["(heavy): input needs to be >= 1"]);
+        // a bang into the left inlet: `t f b` drops it on the left (no count): nothing
+        let r = vplan("until", &[("bang", 0)], &["U"]);
+        assert_eq!(r.unwrap(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn list_not_observed_through_print_keeps_old_refusal() {
+        let pd = format!(
+            "{}#X obj 0 0 list append;\n#X obj 0 0 line~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n\
+             #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+            HEAD42
+        );
+        let e = plan(&pd).unwrap_err();
+        assert!(
+            e.contains("`list` (node 1): value computation is not modelled"),
+            "{}",
+            e
+        );
+        let pd = format!(
+            "{}#X obj 0 0 until;\n#X obj 0 0 line~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n\
+             #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+            HEAD42
+        );
+        let e = plan(&pd).unwrap_err();
+        assert!(
+            e.contains("`until` (node 1): value computation is not modelled"),
+            "{}",
+            e
+        );
     }
 }
