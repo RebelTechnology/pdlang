@@ -487,5 +487,6 @@ host-addressed. Every other module (all earlier patches) has no such symbol and 
 
 **Layout (cell group 4r, additive).** In a queue patch with host targets the node count is `N = 8 x D + 1 + F +
 256`, the payload width `P >= 4`, and ONE word follows the scratch word: `q_hcnt` (u32, pending host messages,
-init 0; incremented by a send, decremented when such a node is dispatched). Example: verbatim `test-notein.pd`
-(D = 0): N = 257, P = 4.
+init 0; incremented by a send, decremented when such a node is dispatched). Example (measured from the emitted IR):
+verbatim `test-notein.pd` (D = 0): N = 257, P = 4, 5 dispatch targets (the loadbang + `__hv_notein` x 1..4 floats),
+`pdlang_ctx_size()` = **7280**.
