@@ -309,6 +309,153 @@ pub fn parse_patch(text: &str) -> Result<Patch, ParseError> {
 /// (`SUB_BASE * k + local ordinal`), far above any root ordinal.
 pub const SUB_BASE: usize = 1 << 20;
 
+/// Cycle 53 (w1-sigctl): the signal -> control classes. A multi-canvas file that contains one of
+/// them as an object flattens a sub-canvas that holds signal objects too (its `inlet~` is spliced
+/// by [`splice_child`]); every other file keeps the historical eligibility rule (D3), so its parse
+/// is unchanged.
+pub fn is_sigctl_class(c: &str) -> bool {
+    c == "snapshot~" || c == "threshold~"
+}
+
+/// Cycle 53: does any `#X obj` record of `segs` (raw record texts) name a [`is_sigctl_class`]?
+pub fn file_has_sigctl<'a>(segs: impl Iterator<Item = &'a str>) -> bool {
+    segs.into_iter().any(|r| {
+        let t: Vec<&str> = r.split_whitespace().collect();
+        t.first() == Some(&"#X")
+            && t.get(1) == Some(&"obj")
+            && t.get(4).map(|c| is_sigctl_class(c)).unwrap_or(false)
+    })
+}
+
+/// Splice one flattened child canvas into its parent's edges (cycle 41 + cycle 53). `edges`: the
+/// parent's edges; `cp_edges`: the child's own (already flattened) edges; `r_node`: the parent's
+/// restore node; `inlets` / `outlets`: the child's let objects in x order; `is_sig_inlet(i)`: is
+/// let object `i` an `inlet~`; `is_sig_src(i)`: does node `i` have a SIGNAL outlet 0. Returns the
+/// new parent edge list (the child's edges appended after the parent's, as before).
+///
+/// A plain `inlet` is the cycle-41 rule, unchanged: an edge into the sub-patch's inlet k is
+/// replaced in place by the edges out of its k-th let object; an inner edge INTO a plain `inlet`
+/// object is kept as it is. An `inlet~` (cycle 53, hvcc HIrInlet [L1-L3]): its outlet 1 is a
+/// CONTROL outlet; its outlet 0 is a signal outlet when the parent connects a signal into that
+/// inlet, else a control outlet. A signal edge into the sub-patch's inlet k goes to outlet 0's
+/// edges; a message (into inlet k from the parent, or into the `inlet~` object itself from inside
+/// the child, `get_ir_on_message`) goes to EVERY control outlet's edges (outlet 1, then outlet 0
+/// when it is a control outlet), in the child's connect order.
+#[allow(clippy::too_many_arguments)]
+pub fn splice_child(
+    edges: &[Edge],
+    cp_edges: &[Edge],
+    r_node: usize,
+    inlets: &[usize],
+    outlets: &[usize],
+    is_sig_inlet: &dyn Fn(usize) -> bool,
+    is_sig_src: &dyn Fn(usize) -> bool,
+) -> Vec<Edge> {
+    let out_of = |j: usize| -> Vec<(usize, usize)> {
+        edges
+            .iter()
+            .filter(|e| e.src_node == r_node && e.src_outlet == j)
+            .map(|e| (e.dst_node, e.dst_inlet))
+            .collect()
+    };
+    let expand_dst = |d: usize, di: usize| -> Vec<(usize, usize)> {
+        match outlets.iter().position(|&o| o == d) {
+            Some(j) => out_of(j),
+            None => vec![(d, di)],
+        }
+    };
+    // Per inlet~ let index k: does the parent connect a signal into inlet k?
+    let has_sig = |k: usize| -> bool {
+        edges
+            .iter()
+            .any(|e| e.dst_node == r_node && e.dst_inlet == k && is_sig_src(e.src_node))
+    };
+    // The child edges a message into the inlet~ `il` (let index k) follows.
+    let ctl_edges = |il: usize, k: usize| -> Vec<&Edge> {
+        let o0_ctl = !has_sig(k);
+        cp_edges
+            .iter()
+            .filter(|c| c.src_node == il && (c.src_outlet == 1 || (o0_ctl && c.src_outlet == 0)))
+            .collect()
+    };
+    let mut child_edges: Vec<Edge> = Vec::new();
+    for e in cp_edges {
+        if inlets.contains(&e.src_node) {
+            continue;
+        }
+        if let Some(k) = inlets.iter().position(|&i| i == e.dst_node) {
+            if is_sig_inlet(e.dst_node) {
+                // A message into the inlet~ object itself (HIrInlet.get_ir_on_message).
+                for ce in ctl_edges(e.dst_node, k) {
+                    for (d, di) in expand_dst(ce.dst_node, ce.dst_inlet) {
+                        child_edges.push(Edge {
+                            src_node: e.src_node,
+                            src_outlet: e.src_outlet,
+                            dst_node: d,
+                            dst_inlet: di,
+                        });
+                    }
+                }
+                continue;
+            }
+        }
+        for (d, di) in expand_dst(e.dst_node, e.dst_inlet) {
+            child_edges.push(Edge {
+                src_node: e.src_node,
+                src_outlet: e.src_outlet,
+                dst_node: d,
+                dst_inlet: di,
+            });
+        }
+    }
+    let mut new_edges: Vec<Edge> = Vec::new();
+    for e in edges {
+        if e.src_node == r_node {
+            continue; // replaced by the child's edges into its outlets
+        }
+        if e.dst_node == r_node {
+            if let Some(&il) = inlets.get(e.dst_inlet) {
+                let follow: Vec<&Edge> = if is_sig_inlet(il) {
+                    if is_sig_src(e.src_node) {
+                        cp_edges
+                            .iter()
+                            .filter(|c| c.src_node == il && c.src_outlet == 0)
+                            .collect()
+                    } else {
+                        ctl_edges(il, e.dst_inlet)
+                    }
+                } else {
+                    cp_edges.iter().filter(|c| c.src_node == il).collect()
+                };
+                for ce in follow {
+                    for (d, di) in expand_dst(ce.dst_node, ce.dst_inlet) {
+                        new_edges.push(Edge {
+                            src_node: e.src_node,
+                            src_outlet: e.src_outlet,
+                            dst_node: d,
+                            dst_inlet: di,
+                        });
+                    }
+                }
+            }
+            continue;
+        }
+        new_edges.push(e.clone());
+    }
+    new_edges.extend(child_edges);
+    new_edges
+}
+
+/// Cycle 53: is node `n` (of a patch being flattened) a SIGNAL source on outlet 0? A `~` object
+/// other than the signal -> control classes (whose outlets are messages) and `inlet~` (resolved by
+/// the parent, never a source here).
+pub fn sig_src_node(n: &Node) -> bool {
+    n.kind == NodeKind::Object
+        && n.name.ends_with('~')
+        && !is_sigctl_class(&n.name)
+        && n.name != "inlet~"
+}
+
 /// One canvas while walking a nested patch.
 struct Frame {
     /// Its raw records (the opening `#N canvas` first).
@@ -349,6 +496,8 @@ fn parse_nested(text: &str) -> Result<Option<Patch>, ParseError> {
     if canvases < 2 {
         return Ok(None);
     }
+    // Cycle 53: a file with a signal -> control class flattens signal sub-canvases too.
+    let sigctl = file_has_sigctl(recs.iter().map(|r| strip_width(r.trim())));
     let mut frames: Vec<Frame> = Vec::new();
     let mut stack: Vec<usize> = Vec::new();
     let mut serial = 0usize;
@@ -408,7 +557,10 @@ fn parse_nested(text: &str) -> Result<Option<Patch>, ParseError> {
                 }
                 _ => {
                     if toks.get(1) == Some(&"obj")
-                        && toks.get(4).map(|c| c.ends_with('~')).unwrap_or(false)
+                        && toks
+                            .get(4)
+                            .map(|c| c.ends_with('~') && !(sigctl && *c != "outlet~"))
+                            .unwrap_or(false)
                     {
                         f.flattenable = false;
                     }
@@ -490,13 +642,14 @@ fn flatten_frame(
         let cbase = SUB_BASE * *next_base;
         let cp = flatten_frame(frames, child, cbase, next_base)?;
         // inlet / outlet objects of the child's own canvas, sorted by x (stable).
-        let lets = |name: &str| -> Vec<usize> {
+        // inlet / inlet~ share ONE x-ordered let sequence (PdGraph.add_object [L2]).
+        let lets = |names: &[&str]| -> Vec<usize> {
             let mut v: Vec<(i64, usize)> = cp
                 .nodes
                 .iter()
                 .filter(|n| {
                     n.kind == NodeKind::Object
-                        && n.name == name
+                        && names.contains(&n.name.as_str())
                         && n.index >= cbase
                         && n.index < cbase + SUB_BASE
                 })
@@ -505,61 +658,16 @@ fn flatten_frame(
             v.sort_by_key(|p| p.0);
             v.into_iter().map(|p| p.1).collect()
         };
-        let inlets = lets("inlet");
-        let outlets = lets("outlet");
-        let out_of = |j: usize| -> Vec<(usize, usize)> {
-            edges
+        let inlets = lets(&["inlet", "inlet~"]);
+        let outlets = lets(&["outlet"]);
+        let sig_inlet = |i: usize| cp.nodes.iter().any(|n| n.index == i && n.name == "inlet~");
+        let sig_src = |i: usize| {
+            out.nodes
                 .iter()
-                .filter(|e| e.src_node == *r_node && e.src_outlet == j)
-                .map(|e| (e.dst_node, e.dst_inlet))
-                .collect()
+                .chain(cp.nodes.iter())
+                .any(|n| n.index == i && sig_src_node(n))
         };
-        // Child edges with an outlet object as destination expanded to the
-        // parent's edges out of the restore node's outlet j.
-        let expand_dst = |d: usize, di: usize| -> Vec<(usize, usize)> {
-            match outlets.iter().position(|&o| o == d) {
-                Some(j) => out_of(j),
-                None => vec![(d, di)],
-            }
-        };
-        let mut child_edges: Vec<Edge> = Vec::new();
-        for e in &cp.edges {
-            if inlets.contains(&e.src_node) {
-                continue;
-            }
-            for (d, di) in expand_dst(e.dst_node, e.dst_inlet) {
-                child_edges.push(Edge {
-                    src_node: e.src_node,
-                    src_outlet: e.src_outlet,
-                    dst_node: d,
-                    dst_inlet: di,
-                });
-            }
-        }
-        let mut new_edges: Vec<Edge> = Vec::new();
-        for e in &edges {
-            if e.src_node == *r_node {
-                continue; // replaced by the child's edges into its outlets
-            }
-            if e.dst_node == *r_node {
-                if let Some(&il) = inlets.get(e.dst_inlet) {
-                    for ce in cp.edges.iter().filter(|c| c.src_node == il) {
-                        for (d, di) in expand_dst(ce.dst_node, ce.dst_inlet) {
-                            new_edges.push(Edge {
-                                src_node: e.src_node,
-                                src_outlet: e.src_outlet,
-                                dst_node: d,
-                                dst_inlet: di,
-                            });
-                        }
-                    }
-                }
-                continue;
-            }
-            new_edges.push(e.clone());
-        }
-        new_edges.extend(child_edges);
-        edges = new_edges;
+        edges = splice_child(&edges, &cp.edges, *r_node, &inlets, &outlets, &sig_inlet, &sig_src);
         let drop: Vec<usize> = inlets.iter().chain(outlets.iter()).copied().collect();
         out.nodes
             .extend(cp.nodes.into_iter().filter(|n| !drop.contains(&n.index)));
