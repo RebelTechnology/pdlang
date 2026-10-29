@@ -203,6 +203,27 @@ Only in a control patch the TIMED path lowers (a `del` / `pipe` / `timer` dispat
 `ts` is never reached is never printed (unit test `process_time_delivery_and_horizon`). The render ABI holds the same
 cells as `entry` allocas and passes a NULL ctx. Example: test-pipe.pd = now, ev + 2 + 3 + 3 = 10 slots = **48** bytes.
 
+**Cycle 52 (additive): the deferred (`list store` `send`) events** (`control::TimedPlan::deferred`, DESIGN-control-runtime
+section 20). Only in a timed plan whose simulation made a `list store` `send` reach a `receive` -> `print`, these cells
+follow 4q (allocated after 4q, before the decision tree's stores; every other plan has an EMPTY `deferred` and keeps its
+layout and bytes, `--compare-bin` 0 differing):
+
+| order | slots | type | per |
+|---|---|---|---|
+| 4qa | `tdv_next` | i32 | next undelivered deferred event |
+| 4qb | `tdv_n` | i32 | deferred events in the chosen leaf |
+| 4qc | `tdv_ts` | i32 x dcap | per event: the SEND timestamp (u32 samples) |
+| 4qd | `tdv_tpl` | i32 x dcap | per event: its print template (shared with 4p) |
+| 4qe | `tdv_prev` | i32 | the first sample of the previous block (0 at init) |
+
+`dcap` = the largest leaf's deferred count (>= 1). `pdlang_init` stores the chosen leaf's deferred events with 4m-4q.
+At the FIRST sample of every block (`i == 0` of a `pdlang_process` call; of a render block in the render ABI), before
+that sample's 4m-4q delivery, `pdlang_process` prints every deferred event with `ts < now` in table order with
+`pdlang_host_print(ctx, label, prev, atoms, n)`, then sets `prev = now` (hvcc: the send went into the input queue
+stamped `blockStartTimestamp`, drained at the start of the next `process()`). **These calls depend on the host's
+block partition, exactly as hvcc's do** (unit test `deferred_list_store_send_delivery`: blocks of 1024, 1000, and
+7 / 1500 samples); an event sent in the last processed block is never printed.
+
 **Cycle 46 (additive): the run-time control queue** (`control::QueuePlan`, docs/DESIGN-control-runtime.md section 14).
 Only in a control patch the RUN-TIME QUEUE path lowers (a self-rearming delay: `metro`, control `line`, a `del` /
 `pipe` re-arming its own left inlet), ONE block of 4-byte words follows the cells of 4a-4l (such a patch has no 4m-4q
@@ -388,6 +409,9 @@ void pdlang_host_print(void *ctx, const char *label, uint32_t ts_samples,
 - **Cycle 45:** a `print` reached from a `del` / `pipe` / `timer` dispatch is lowered by the timed
   path (cells 4m-4q above): called from `pdlang_process` with the message's own `ts_samples`, not from
   `pdlang_init`. `herr39_e01` / `herr39_e05` are retired (their traces MATCH hvcc).
+- **Cycle 52:** a `print` behind a `receive` that a `list store` `send` reaches is called at the first sample of the
+  NEXT block with the start of the block the send was made in as its `ts` (cells 4qa-4qe): the only print whose
+  calls depend on the host's block size (hvcc's do too).
 - **Cycle 46:** a `print` reached from a run-time-queue dispatch (`metro`, control `line`, a self-rearming
   `del` / `pipe`; cell group 4r) is called from `pdlang_process` with the message's own `ts_samples`; its float
   atoms are run-time f32 values (an entry-block `pdlang_atom` array filled per call).
