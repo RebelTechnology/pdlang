@@ -759,4 +759,5 @@ time (s48_r11), a delay fed by two delays.
 `split_line` turned `\ ` into a space; measured (`logs/labels_hvcc.log`): `a\ b` -> `a b`, `a\ \ b` -> `a  b`, `\ ab` ->
 ` ab`, `a\\b` -> `a\b` (all lowered, MATCH); `a"b`, `a\,b`, `a\;b` fail hvcc's C build (refused); `a\$1` -> `a0`,
 `a\$0` -> `a1001` (hvcc's `$` resolution, front end: refused); `ab\ ` -> `ab ` in hvcc but pdlang's front end keeps `ab\`
-(a trailing escaped space is lost, B-OP3) -> refused, not misprinted (s48_r09).
+(a trailing escaped space is lost, B-OP3) -> refused, not misprinted (probe `herr/s48_r09_*.pd`, rc 15; not a
+corpus-errors row: the `pdtree_corpus` driver counts its trailing `\ ` as a D2 carrier).
