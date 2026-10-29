@@ -809,7 +809,7 @@ Quotes: `harness/evidence/tables-cycle50/hvcc_quotes.txt` (`quotes.py`, 25 block
 / `HV_TABLEN`, `MAX_DEPTH_SIM`, `ControlPlan::build`'s stack thread), `Project/src/pdtree.rs` (`array_decls`,
 `Patch::arrays`), `Project/src/slice0.rs` (the ctx table slots, docs/STATE-ABI.md 4s).
 
-**Declarations** (`table_defs`, run first in `ControlPlan::build` for every patch). An `#X array NAME SIZE TYPE FLAG`
+**Declarations** (`table_defs`, run first in `ControlPlan::build` for a patch that uses control tables). An `#X array NAME SIZE TYPE FLAG`
 record is read as pd2hv does [P3]: the `$`-resolved name atom split on ' ' (`NAME @hv_table` = extern), size
 `int(Decimal(SIZE))`, the element type and save flag NOT read; every `#A` row of that array APPENDED in record order,
 its start index ignored, a row with a non-number skipped [P5]; then `finalize_array`: length `max(SIZE, #values)`,
@@ -841,7 +841,9 @@ than the old 256 bound (hvcc recurses on the C stack). The static / timed simula
 (`MAX_DEPTH_SIM`; the run-time queue keeps 256) on a thread with a 1 GiB virtual stack (`ControlPlan::build`); unit
 test `deep_finite_recursion_is_simulated` (300 steps).
 
-**Storage.** `docs/STATE-ABI.md` 4s: per declared table `len` f32 words after every other ctx slot, written by
+**Storage.** `docs/STATE-ABI.md` 4s: in a patch that uses control tables (a `tabread` / `tabwrite` or an `#X array`;
+only such a patch has its declarations checked, so a signal patch's `table` objects keep their earlier checks), per
+declared table `len` f32 words after every other ctx slot, written by
 `pdlang_init` with the CONSTRUCTION contents. Run-time code does not touch them (every reachable read / write is
 folded), so the ctx copy is hvcc's state before the loadbang; no host table API this cycle.
 
