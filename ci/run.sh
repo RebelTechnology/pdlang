@@ -519,12 +519,14 @@ CTLVEC_JUDGE48="$HARNESS/evidence/judge-probes-cycle48/probes"  # the cycle-48 j
 CTLVEC_ABS48="$HARNESS/evidence/abstractions-cycle48/probes"    # cycle 48/49: user abstractions, $0 / $N
 CTLVEC_ABS49="$HARNESS/evidence/abstractions2-cycle49/probes"   # cycle 49: loadbang order, symbol, $ labels
 CTLVEC_JUDGE49="$HARNESS/evidence/judge-probes-cycle49/probes"  # the cycle-49 judge's j21 / j22
+CTLVEC_TAB50="$HARNESS/evidence/tables-cycle50/probes"          # cycle 50: control tables
+CTLVEC_JUDGE50="$HARNESS/evidence/judge-probes-cycle50/probes"  # the cycle-50 judge's j24 (j23 fails: B59)
 HVCC_CONTROL="/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control"
 ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py args
   local bin="$1" t0 rc; shift
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
-  say "ctlvec-pdlang: harness/control_vectors.py --pdlang (86 hvcc control tests + 5 expect-error/-warning + 86 probes + 13 negatives + 19 long-render rows)"
+  say "ctlvec-pdlang: harness/control_vectors.py --pdlang (94 hvcc control tests + 6 expect-error/-warning + 92 probes + 14 negatives + 20 long-render rows)"
   python3 "$HARNESS/control_vectors.py" --pdlang "$bin" --jobs 4 \
     --scratch "$KIROCREW_SCRATCH/pdlang_ctlvec_pdlang" \
     --probe "$CTLVEC_PROBES/p1_g_floats.pd" --probe "$CTLVEC_PROBES/p2_symbols_dollar.pd" \
@@ -604,7 +606,12 @@ ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py ar
     --probe "$CTLVEC_ABS49/q49c_dollar0_print_labels.pd" --probe "$CTLVEC_ABS49/e04c49_print_label_dollar0.pd" \
     --probe-fail "$CTLVEC_ABS49/n49_loadbang_root_first.pd" \
     --probe "$CTLVEC_JUDGE49/j21_two_instances_one_depth_loadbang.pd" \
-    --probe "$CTLVEC_JUDGE49/j22_dollar1_symbol_label_two_instances.pd" "$@"
+    --probe "$CTLVEC_JUDGE49/j22_dollar1_symbol_label_two_instances.pd" \
+    --probe "$CTLVEC_TAB50/p50a_read_edges.pd" --probe "$CTLVEC_TAB50/p50b_write_edges_set.pd" \
+    --probe "$CTLVEC_TAB50/p50c_dollar0_two_instances.pd" --probe "$CTLVEC_TAB50/p50d_tabread_set_clamp.pd" \
+    --probe "$CTLVEC_TAB50/p50e_timed_write_read.pd" --probe-fail "$CTLVEC_TAB50/n50_tabread_set_reclamp.pd" \
+    --probe-hvcc "1:$HVCC_CONTROL/variable_args.pd" \
+    --probe "$CTLVEC_JUDGE50/j24_public_table_two_writers.pd" "$@"
   rc=$?
   echo "ctlvec-pdlang wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "ctlvec-pdlang: a pdlang print trace differs from the golden / hvcc NONE, or the negative row was not rejected (rc=$rc)"
