@@ -6135,7 +6135,13 @@ fn build_timed_init<'ctx>(
     let def = if tp.deferred.is_empty() {
         None
     } else {
-        let dcap = tp.deferred.iter().map(|l| l.len()).max().unwrap_or(0).max(1);
+        let dcap = tp
+            .deferred
+            .iter()
+            .map(|l| l.len())
+            .max()
+            .unwrap_or(0)
+            .max(1);
         let dnext = st.alloc(builder, i32t.into(), "tdv_next");
         builder.build_store(dnext, i32t.const_zero()).unwrap();
         let dn = st.alloc(builder, i32t.into(), "tdv_n");
@@ -6355,6 +6361,7 @@ fn emit_timed_delivery<'ctx>(
 /// with the previous block's first sample (hvcc: the `list store` `send` went into the input
 /// queue stamped `blockStartTimestamp`, drained at the start of the next process() call,
 /// HeavyContext.cpp:114-136, Heavy_NAME.cpp:178-187); then `prev = now`.
+#[allow(clippy::too_many_arguments)]
 fn emit_deferred_delivery<'ctx>(
     ctx: &'ctx Context,
     module: &Module<'ctx>,
@@ -6373,7 +6380,9 @@ fn emit_deferred_delivery<'ctx>(
     let bgo = ctx.append_basic_block(func, "tdv.go");
     let bset = ctx.append_basic_block(func, "tdv.set");
     let bdone = ctx.append_basic_block(func, "tdv.done");
-    builder.build_conditional_branch(first, bfirst, bdone).unwrap();
+    builder
+        .build_conditional_branch(first, bfirst, bdone)
+        .unwrap();
     builder.position_at_end(bfirst);
     let prev = builder
         .build_load(i32t, d.prev, "tdv.prev")

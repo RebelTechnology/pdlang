@@ -722,7 +722,10 @@ fn hash_atom(a: &MAtom) -> Option<(usize, &str)> {
 
 /// Cycle 52: the refusal a hash atom gives anywhere but a `list store` `send` name.
 fn hash_refusal(node: usize) -> String {
-    format!("control: `symbol` (node {}): {}", node, SYMBOL_HASH_ARG_REFUSAL)
+    format!(
+        "control: `symbol` (node {}): {}",
+        node, SYMBOL_HASH_ARG_REFUSAL
+    )
 }
 
 /// Cycle 52: a `symbol <word>` (plain word, no inlet-1 edge) whose every outgoing edge goes to
@@ -737,8 +740,17 @@ fn symhash_ok(patch: &Patch, n: &Node) -> bool {
     {
         return false;
     }
-    let outs: Vec<&Edge> = patch.edges.iter().filter(|e| e.src_node == n.index).collect();
-    if outs.is_empty() || patch.edges.iter().any(|e| e.dst_node == n.index && e.dst_inlet != 0) {
+    let outs: Vec<&Edge> = patch
+        .edges
+        .iter()
+        .filter(|e| e.src_node == n.index)
+        .collect();
+    if outs.is_empty()
+        || patch
+            .edges
+            .iter()
+            .any(|e| e.dst_node == n.index && e.dst_inlet != 0)
+    {
         return false;
     }
     outs.iter().all(|e| {
@@ -746,7 +758,11 @@ fn symhash_ok(patch: &Patch, n: &Node) -> bool {
             Some(m) => m,
             None => return false,
         };
-        let mouts: Vec<&Edge> = patch.edges.iter().filter(|x| x.src_node == m.index).collect();
+        let mouts: Vec<&Edge> = patch
+            .edges
+            .iter()
+            .filter(|x| x.src_node == m.index)
+            .collect();
         e.src_outlet == 0
             && e.dst_inlet == 0
             && m.kind == NodeKind::Placeholder
@@ -2981,7 +2997,8 @@ pub const LS_SEND_NAME_REFUSAL: &str = "a `list store` `send` whose name element
      (hvcc hashes a symbol; any other atom gives hash 0, HvControlList.c cList_store_send) is not \
      supported";
 /// Cycle 52: a receiver of a `list store` `send` must feed only `print` inlets directly.
-pub const LS_SEND_RECV_REFUSAL: &str = "a receive reached by `list store` `send` (delivered through \
+pub const LS_SEND_RECV_REFUSAL: &str =
+    "a receive reached by `list store` `send` (delivered through \
      hvcc's input queue at the start of the NEXT process() call, stamped with the current call's \
      start: HeavyContext.cpp sendMessageToReceiver) must connect only to `print` inlets: any \
      other object would run at a host-block-dependent time, which pdlang does not model";
@@ -3749,7 +3766,10 @@ impl<'a> Sim<'a> {
         {
             let _ = i;
             let only_name = cmd.as_deref() == Some("send")
-                && m1.iter().enumerate().all(|(k, a)| k == 1 || hash_atom(a).is_none());
+                && m1
+                    .iter()
+                    .enumerate()
+                    .all(|(k, a)| k == 1 || hash_atom(a).is_none());
             if !only_name || self.tq.is_none() {
                 return Err(hash_refusal(sn));
             }
@@ -6897,9 +6917,7 @@ fn explore(
 
 /// Run hvcc's queue from the loadbang instant (already propagated into `sim`)
 /// to exhaustion on every sample-rate-dependent ordering; collect the templates.
-fn explore_timed(
-    sim: Sim,
-) -> Result<(TimedPlan, std::collections::BTreeSet<String>), String> {
+fn explore_timed(sim: Sim) -> Result<(TimedPlan, std::collections::BTreeSet<String>), String> {
     let mut acc = TAcc {
         leaves: Vec::new(),
         forks: 0,
@@ -12597,8 +12615,16 @@ mod hostrecv_tests {
         .expect("has control");
         assert_eq!(p.warnings.len(), 1, "{:?}", p.warnings);
         let w = &p.warnings[0];
-        assert!(w.starts_with("pdlang: warning: control: `r` (node 5): receive `nobody`"), "{}", w);
-        assert!(w.contains("host message input is not implemented (B60)"), "{}", w);
+        assert!(
+            w.starts_with("pdlang: warning: control: `r` (node 5): receive `nobody`"),
+            "{}",
+            w
+        );
+        assert!(
+            w.contains("host message input is not implemented (B60)"),
+            "{}",
+            w
+        );
         // The trace: only the bus fires.
         let prints: Vec<String> = p
             .all_ops()
@@ -12628,7 +12654,11 @@ mod hostrecv_tests {
                 ext
             ))
             .unwrap_err();
-            assert!(e.contains("`r` (node 3)") && e.contains("@hv_param"), "{}", e);
+            assert!(
+                e.contains("`r` (node 3)") && e.contains("@hv_param"),
+                "{}",
+                e
+            );
         }
     }
 
@@ -12665,7 +12695,10 @@ mod hostrecv_tests {
         assert!(d[0].ts.is_empty(), "sent at the loadbang instant (ts 0)");
         assert_eq!(
             t.templates[d[0].tpl],
-            ("F".to_string(), vec![TAtom::C(MAtom::F(7.0)), TAtom::C(MAtom::F(8.0))])
+            (
+                "F".to_string(),
+                vec![TAtom::C(MAtom::F(7.0)), TAtom::C(MAtom::F(8.0))]
+            )
         );
         assert_eq!(p.warnings.len(), 1, "{:?}", p.warnings);
         assert!(p.warnings[0].contains("receive `bar`"), "{:?}", p.warnings);
@@ -12686,7 +12719,11 @@ mod hostrecv_tests {
             head, tail
         ))
         .unwrap_err();
-        assert!(e.contains("`r` (node 6)") && e.contains(LS_SEND_RECV_REFUSAL), "{}", e);
+        assert!(
+            e.contains("`r` (node 6)") && e.contains(LS_SEND_RECV_REFUSAL),
+            "{}",
+            e
+        );
         // A `send` with no name element does nothing (HvControlList.c:449-452).
         let p = build(&format!("{}#X msg 0 0 send;\n{}", head, tail)).expect("lowers");
         assert!(p.is_some());
@@ -12712,11 +12749,21 @@ mod hostrecv_tests {
         assert_eq!(t.deferred[0].len(), 1);
         assert!(p.warnings.is_empty(), "{:?}", p.warnings);
         let e = build(&body("append")).unwrap_err();
-        assert!(e.contains("`symbol` (node 3)") && e.contains(SYMBOL_HASH_ARG_REFUSAL), "{}", e);
-        let e = build("#X obj 0 0 loadbang;\n#X obj 0 0 symbol foo;\n#X obj 0 0 print;\n\
-                       #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n")
+        assert!(
+            e.contains("`symbol` (node 3)") && e.contains(SYMBOL_HASH_ARG_REFUSAL),
+            "{}",
+            e
+        );
+        let e = build(
+            "#X obj 0 0 loadbang;\n#X obj 0 0 symbol foo;\n#X obj 0 0 print;\n\
+                       #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+        )
         .unwrap_err();
-        assert!(e.contains("`symbol` (node 1)") && e.contains(SYMBOL_HASH_ARG_REFUSAL), "{}", e);
+        assert!(
+            e.contains("`symbol` (node 1)") && e.contains(SYMBOL_HASH_ARG_REFUSAL),
+            "{}",
+            e
+        );
     }
 
     /// desugar_gui keeps a GUI whose receive name has no sender only if it has an outgoing edge
@@ -12733,7 +12780,11 @@ mod hostrecv_tests {
         .expect("lowers")
         .expect("has control");
         assert_eq!(p.warnings.len(), 1);
-        assert!(p.warnings[0].contains("`hsl` (node 3): receive `knob`"), "{:?}", p.warnings);
+        assert!(
+            p.warnings[0].contains("`hsl` (node 3): receive `knob`"),
+            "{:?}",
+            p.warnings
+        );
         // Unconnected: left as it was (refused, s48_r05's shape).
         let d = desugar_gui(&pp(&format!(
             "#X obj 0 0 hsl 128 15 0 127 0 0 empty knob {};\n",
