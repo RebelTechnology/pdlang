@@ -246,6 +246,43 @@ converted in f64 inside the dispatch (ARM: soft-double calls there). Examples (m
 test-metro.pd: D = 2, N = 17, W = **81** words, `pdlang_ctx_size()` = **336**; test-line.pd: W = **157**,
 **640** bytes.
 
+**Cycle 50 (additive): control tables** (`control::table_defs`, docs/DESIGN-control-runtime.md section 18). Only in
+a patch that USES control tables (`control::uses_control_tables`: a `tabread` / `tabwrite` box or an `#X array`
+record), one slot per declared table (a `table NAME [SIZE [@hv_table]]` object or an `#X array` record) follows
+EVERY other slot of the module (4a-4r and the k-rate constants), in declaration order (`#X array` records in
+file order, then `table` objects in node order); every earlier patch keeps its layout and bytes (`--compare-bin` vs
+`19b1314`: corpus 2388 / 0, corpus-errors 864 / 0, corpus-negative 336 / 0 differing):
+
+| order | words | type | per |
+|---|---|---|---|
+| 4s | `tabT_buf` | f32 x `len` | one control table: hvcc's `HvTable` buffer (`hTable_getLength` = `hTable_getSize` = `len` under HV_SIMD_NONE) |
+
+* **Size.** `len` is hvcc's: an `#X array` = `max(int(SIZE), #A values)` (pd2hv `finalize_array`; a non-empty value
+  list sets the size, HLangTable); a `table` object = its integer SIZE, 0 when absent. A zero-length table gets NO slot.
+  At most 2^20 floats per table (4 MiB), else refused (r50_08). No SIMD padding and no mirror word: nothing pdlang
+  emits reads past `len` (hvcc allocates `size + HV_N_SIMD`; under HV_SIMD_NONE `size == len`).
+* **Alignment.** 4 bytes (the slot grid). hvcc's SIMD buffer alignment is not needed: no vector load touches a table.
+* **Init.** `pdlang_init` writes hvcc's CONSTRUCTION contents into the garbage ctx: a table with any non-zero bit
+  pattern is `memcpy`'d from a private constant `pdlang_tabT_init` (`[len x float]`, each `#A` value rounded once to
+  binary32 exactly as hvcc's `{float(v)}f` C literal, then zeros); an all-zero table is `memset` to 0
+  (`hTable_init` / `hTable_initWithData` zero the buffer first). `#A` start indices are ignored and rows appended in
+  record order, as pd2hv does.
+* **Run time.** Nothing reads or writes these words after `pdlang_init` yet: every `tabread` / `tabwrite` reachable
+  from the static or timed schedule is FOLDED at compile time on a copy of the same contents (its reads become
+  print atoms), and a table reached from the run-time queue (`metro`) or by a signal object (`tabread~`, `tabwrite~`,
+  `tabosc4~`, `tabplay~`) is refused. So the ctx copy is hvcc's state at `hv_<name>_new` (before the loadbang), not
+  after the compile-time writes. There is no host API (`hv_table_get` / `@hv_table` accessors) this cycle.
+* **Unused tables.** A patch whose `table` objects nothing reads or writes (hvcc's test-table: one `table hello
+  256`) gets no slot: nothing could observe it, and every such earlier patch keeps its bytes.
+* **Delay tables.** A `table del-NAME` the delay-line plan owns (a bare vd~ table, cycle 33) keeps its delay-line
+  slot only (no second copy: test-vd.pd's bytes are unchanged).
+* **Render ABI.** `pdlang_render` holds no table storage (nothing reads it at run time); its print trace is the same
+  folded trace.
+
+Example (measured from the emitted IR): test-tabread.pd = 2 earlier words + `tab0_buf` (3 words, `{1, 0, -1}`) at
+byte offset 8 = 20 B -> `pdlang_ctx_size()` = **32**. Unit test `ctx_control_table_storage_init` runs `pdlang_init` on
+a 0xA5 ctx and reads the words back.
+
 `dac~` channel arguments (B24, cycle 36) change no state: they only select which dac~
 inlet feeds pdlang's L / R output channel. The output layout stays `[bs L][bs R]`; a
 `dac~ 1` patch (one channel in hvcc) writes `+0.0` on R.

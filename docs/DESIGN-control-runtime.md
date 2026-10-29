@@ -800,3 +800,61 @@ resolved token; nothing changed here. Probes q49c (`a\$0` in two instances, root
 herr35_h09_two_loadbangs (TEST_LINE + an unconnected 2nd loadbang; sweep.py vs hvcc PASS, SNR inf native + emcc ->
 retired) and herr39_e04_print_label_dollar (retired). rc scan: 14 = the merge's 10 + test-loadbang + test-top_level_dollar_args.
 New refusal rows r49_01 (loadbang priority arg) and r49_02 (`symbol foo`); hvcc accepts both.
+
+## 18. Control tables: `table`, `#X array` graphs, `tabread`, `tabwrite` (cycle 50, B19 step 13)
+
+Quotes: `harness/evidence/tables-cycle50/hvcc_quotes.txt` (`quotes.py`, 25 blocks, stale 0) and the GENERATED C of the
+8 table vectors `hvcc_gen_C.txt` (`gen_c.py`, runs hvcc). Code: `Project/src/control.rs` (`TableDef`, `table_defs`,
+`table_ref`, `table_resolves`, `expansion` `"tabread"` / `"tabwrite"`, `Sim::table_prim`, `HV_TABREAD` / `HV_TABWRITE`
+/ `HV_TABLEN`, `MAX_DEPTH_SIM`, `ControlPlan::build`'s stack thread), `Project/src/pdtree.rs` (`array_decls`,
+`Patch::arrays`), `Project/src/slice0.rs` (the ctx table slots, docs/STATE-ABI.md 4s).
+
+**Declarations** (`table_defs`, run first in `ControlPlan::build` for every patch). An `#X array NAME SIZE TYPE FLAG`
+record is read as pd2hv does [P3]: the `$`-resolved name atom split on ' ' (`NAME @hv_table` = extern), size
+`int(Decimal(SIZE))`, the element type and save flag NOT read; every `#A` row of that array APPENDED in record order,
+its start index ignored, a row with a non-number skipped [P5]; then `finalize_array`: length `max(SIZE, #values)`,
+zero-padded [P1] (a non-empty list sets the size, [R1]). A `table NAME [SIZE [@hv_table]]` object: length = SIZE, 0
+when absent [P6]. Values are binary32 exactly as hvcc's C literal `{float(v)}f` [C1] (`c_float_literal`). Tables are
+ONE public namespace at the root [P8] [R6]: a `$0` name is unique only by its resolved text (`1001-array2`), and a
+second table of one name is refused (hvcc raises, [R4] [R5]). Under HV_SIMD_NONE (every oracle column) `size ==
+length` [C2] [C4] [C5], so there is no padding to model.
+
+**Readers and writers.** `tabread NAME` / `tabwrite NAME` are hvcc's libs/pd abstractions, transcribed object for
+object with the file's indices (`expansion`): tabread = `route set` -> (`set`: `__tabread` inlet 1) | else `t f b`,
+whose `b` drives tabread.pd's `symbol $1` -> `table $1 length` -> `system` -> `- 1` -> `min` inlet 1 and whose `f` goes
+`max 0` -> `min 0` -> `__tabread` inlet 0 [P9]; tabwrite = inlet 0 -> `route set` -> (`set`: inlet 2) | else inlet 0,
+inlet 1 -> inlet 1 [P10]. `route`, `t`, `max`, `min`, `-` are the existing lowering (so `route`'s float-bits match,
+casts and stateful `min` are hvcc's). Three primitives fold on a compile-time copy of the tables (`Sim::table_prim`):
+* `__tabread` [C6]: inlet 0 a float >= 0 with a table -> `x = (hv_uint32_t) f`; `x < len` -> output `buf[x]`; inlet 1 a
+  symbol -> the table of that name, or NULL (later reads print nothing).
+* `__tabwrite` [C7]: `x = 0`; inlet 1 a float >= 0 with `(u32) f < len` -> `x`, else `x` is kept; inlet 0 a float ->
+  `buf[x] = f`; inlet 2 a symbol -> retarget (x kept).
+* the length source `__tablen` stands for `symbol $1` -> msg -> `system` [C8]: it ALWAYS names the CREATION-ARG table
+  (`$1`), so after a `set` the index is still clamped to the OLD table's `len - 1` and only then checked against the
+  new table (probe p50d: `set rb` then `2` prints nothing; its Pd-style golden n50 is rejected).
+A `tabread` / `tabwrite` counts as a value object (observable through `print` like cycle 43's; a `tabwrite` is
+observed through its table, its outlet never sends). The tables live in the `Sim`, so the timed path (forks included)
+reads and writes them in hvcc's queue order (`test_extern_table`: write at t 0, read after `del 1`; probe p50e).
+
+**Recursion.** test-array's 100-step `f` / `+ 1` / `sel 100` loop through `tabread` is synchronous recursion deeper
+than the old 256 bound (hvcc recurses on the C stack). The static / timed simulation now follows depth 4096
+(`MAX_DEPTH_SIM`; the run-time queue keeps 256) on a thread with a 1 GiB virtual stack (`ControlPlan::build`); unit
+test `deep_finite_recursion_is_simulated` (300 steps).
+
+**Storage.** `docs/STATE-ABI.md` 4s: per declared table `len` f32 words after every other ctx slot, written by
+`pdlang_init` with the CONSTRUCTION contents. Run-time code does not touch them (every reachable read / write is
+folded), so the ctx copy is hvcc's state before the loadbang; no host table API this cycle.
+
+**Refused** (positioned; NEW rows r50_01..r50_09, hvcc on each in `logs/refusals_hvcc.log`): two tables of one name
+(hvcc rejects), an `@hv_table` name outside `[A-Za-z0-9_]` (hvcc rejects), a non-finite `#A` value (hvcc's hv2ir
+crashes, no C), a `tabwrite` at an index past the end of the table a `set` retargeted it to (hvcc writes out of
+bounds), a fractional / non-integer `table` size (hvcc reads `int("2.5")` as 0: not modelled), a numeric `table`
+name, a table read from the run-time queue (`metro`), a table over 2^20 floats, a `tabwrite` index >= 2^32 (C UB);
+an argless `tabread` / `tabwrite` names hvcc's ERROR_MISSING_REQUIRED_ARGUMENT (test_tabread_no_args); a `tabread` /
+`tabwrite` of an UNDECLARED table keeps its pre-cycle-50 text (rows h06, s48_r04; hvcc rejects it too). Signal-rate
+table objects (`tabread~`, `tabwrite~`, `tabread4~`, `tabosc4~`, `tabplay~`) stay refused, unchanged.
+
+**Measured** (`harness/evidence/tables-cycle50.txt`): test_table, test_tabread, test_tabwrite, test_array,
+test_variable_args, test_tabwrite_hv_table, test_extern_table MATCH all 7 columns + ARM; test_array_long still MATCH;
+probes p50a-e MATCH (goldens written first, hvcc agrees: hvN=G), n50 rejected; `variable_args.pd` as a root
+(`$N` = 0) = hvcc native + emcc. test_poly (`poly`) and test_list_store2 (host `r`) are not table problems.

@@ -729,6 +729,12 @@ pub struct TableDef {
 /// after it where hvcc rejects the shape too).
 const TABLE_REFUSAL: &str = "control table";
 
+/// Cycle 50: does `patch` use control tables (a `tabread` / `tabwrite` box or an `#X array`
+/// record)? Only such a patch has its table declarations checked and stored (docs/STATE-ABI.md 4s).
+pub fn uses_control_tables(patch: &Patch) -> bool {
+    !patch.arrays.is_empty() || patch.nodes.iter().any(is_table_obj)
+}
+
 fn is_table_obj(n: &Node) -> bool {
     n.kind == NodeKind::Object && matches!(n.name.as_str(), "tabread" | "tabwrite")
 }
@@ -4803,10 +4809,14 @@ impl ControlPlan {
         // Cycle 47: shapes hvcc itself rejects at generation (its expect-error
         // vectors) are refused first, naming hvcc's cause.
         check_hvcc_rejects(patch)?;
-        // Cycle 50: every control table declaration, checked as hvcc builds it (a second table
-        // of one name, an `@hv_table` name that is not [A-Za-z0-9_]+, a non-finite `#A` value are refused even
-        // where nothing reads the table).
-        table_defs(patch)?;
+        // Cycle 50: in a patch that uses control tables, every table declaration is checked as
+        // hvcc builds it (a second table of one name, an `@hv_table` name that is not
+        // [A-Za-z0-9_]+, a non-finite `#A` value are refused even where nothing reads that
+        // table). A patch without a `tabread` / `tabwrite` / `#X array` is unchanged (its
+        // `table` objects keep their earlier checks: B50, a bare vd~ table's).
+        if uses_control_tables(patch) {
+            table_defs(patch)?;
+        }
         // Cycle 45: the static (cycle-35..44) path first, unchanged. Only a patch it
         // refuses AND whose control part is timed and decoupled from the signal
         // graph tries the timed path; the static diagnostic is kept unless the
@@ -4864,7 +4874,11 @@ impl ControlPlan {
         };
         // Cycle 43: value objects observed only through `print` are lowered; the
         // rest keep their refusal text (B26).
-        let defs = table_defs(patch)?;
+        let defs = if uses_control_tables(patch) {
+            table_defs(patch)?
+        } else {
+            Vec::new()
+        };
         let observable =
             observable_values(aug_res.as_ref().map(|(a, _)| a).unwrap_or(patch), &defs);
         // Refused classes anywhere in a control patch (section 5). Cycle 41: an

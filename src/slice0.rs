@@ -5245,7 +5245,7 @@ fn build_graph_module_inner<'ctx>(
     // rest 0; `hTable_init`: zeros). Every read / write reachable from the static or timed
     // schedule is folded at compile time on a copy (docs/DESIGN-control-runtime.md section 18),
     // so nothing at run time reads or writes these words yet (docs/STATE-ABI.md 4s).
-    if let Some(c) = st.ctxp {
+    if let (Some(c), true) = (st.ctxp, crate::control::uses_control_tables(patch)) {
         // A `table del-<name>` the delay-line plan owns (cycle 33: a bare vd~ table, hvcc's
         // verbatim test-vd.pd) keeps its delay-line storage only (no second copy, no IR change).
         let delay_owned = |nm: &str| {
