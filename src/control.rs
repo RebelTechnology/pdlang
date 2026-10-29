@@ -10849,7 +10849,18 @@ fn lib_template_opts(src: &str, n: &Node, zero_default: bool) -> Result<Tmpl, St
                     i + 1,
                     n.name
                 );
-                return Err(cerr(n, &format!("{} (its `@hv_arg` is a float)", why)));
+                return Err(cerr(
+                    n,
+                    &format!(
+                        "{} ({})",
+                        why,
+                        if zero_default {
+                            "pd2hv substitutes it as text into `\\$k`; only numbers are verified"
+                        } else {
+                            "its `@hv_arg` is a float"
+                        }
+                    ),
+                ));
             }
         }
     }
