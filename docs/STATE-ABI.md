@@ -251,6 +251,21 @@ A timed template is now a print OR an action (`TimedPlan::acts`, empty on every 
 (4qh / 4qi), calling `pdlang_host_print(ctx, label, now, [bang], 1)` for each print an outlet's bang reaches. No call
 depends on the host's block partition (unit test `sigctl_targets_delivery`: blocks of 1024 and 7 / 1500 / 64).
 
+**Cycle 56 (additive): several `snapshot~`s; timed plans below the sample-rate floor** (DESIGN-control-runtime section 24).
+A plan with K root `snapshot~`s allocates K (4qf, 4qg) pairs, in `SigCtl::snaps` order (hvcc's signal-function order),
+where the cells 4qf / 4qg stood; a `TAtom::Snap(k)` atom reads pair k's 4qg, a `TAct::SnapArm(k)` action sets pair k's
+4qf. With K = 1 the layout is exactly cycle 53's (one pair, same position; `--compare-bin` vs `e5d2920`: corpus 2388 / 0,
+master corpus-errors 1026 identical + the retired r53_01 x 6, negative 336 / 0). After the sample's signal,
+`pdlang_process` services the pairs in that order.
+
+*Timed plans below the sample-rate floor (B62, defined, never out of bounds).* A timed tree that the unrestricted
+exploration cannot tabulate (more than 64 sample-rate-dependent orderings) is built again assuming `sr >=
+TIMED_SR_FLOOR_HZ` (8000 Hz); the plan records it (`TimedPlan::sr_floor`). `pdlang_init` still evaluates every remaining
+guard on the run-time u32 sums. For `sr >= 8000` the trace is hvcc's. Below it, two timestamps that only tie (or invert by
+the one-sample `snapshot~` term) at such a rate keep the order they have at 8 kHz: the output is then NOT necessarily
+hvcc's (as for `sr > pdlang_ctx_max_sr()`), every table index stays in bounds. Every plan the unrestricted exploration
+tabulates has `sr_floor = None` and is unchanged. Unit test `b62_floor_only_when_unrestricted_tree_is_too_large`.
+
 **Cycle 46 (additive): the run-time control queue** (`control::QueuePlan`, docs/DESIGN-control-runtime.md section 14).
 Only in a control patch the RUN-TIME QUEUE path lowers (a self-rearming delay: `metro`, control `line`, a `del` /
 `pipe` re-arming its own left inlet), ONE block of 4-byte words follows the cells of 4a-4l (such a patch has no 4m-4q
