@@ -4479,7 +4479,10 @@ fn build_graph_module<'ctx>(
 ) -> Result<Module<'ctx>, String> {
     // Cycle 51 (B19 step 14): hvcc's GUI value objects as pd2hv builds them (a GUI whose
     // reading is not proven is left as it was, so its refusal is unchanged).
-    let desugared = crate::control::desugar_gui(patch);
+    // Cycle 56: a message into a cyclone bitwise abstraction goes nowhere in hvcc (dropped, with
+    // the message chain that only fed it); every other patch is unchanged.
+    let cyc = crate::control::drop_cyclone_bitwise_messages(patch);
+    let desugared = crate::control::desugar_gui(&cyc);
     let patch = &desugared;
     let m = build_graph_module_inner(ctx, name, patch, noise_seeds, abi, max_sr)?;
     crate::control::check_lowered_classes(patch)?;

@@ -2220,6 +2220,56 @@ fn gui_name(a: Option<&str>, none: &str) -> Result<Option<String>, ()> {
     }
 }
 
+/// Cycle 56 (w1-cyclone): hvcc's handling of a MESSAGE into a cyclone bitwise abstraction
+/// (`bitand~` `bitor~` `bitxor~` `bitnot~`, libs/cyclone/*.pd: `inlet~` -> `__bit_*~f` only). Its
+/// generated C builds such a message and sends it nowhere (test-bit-and's `mode $1`,
+/// `harness/evidence/cyclone-cycle56/hvcc_gen_C.txt`), so the edge is dropped. A message box or an
+/// unnamed radio (`vradio` / `hradio`, every name `empty`) whose EVERY outgoing edge led only to
+/// such dropped edges then has no effect at all and is removed with its incoming edges, repeatedly
+/// (test-bit-and's `1` -> `vradio` -> `mode $1`). A patch without such an edge is returned unchanged.
+pub fn drop_cyclone_bitwise_messages(patch: &Patch) -> Patch {
+    let is_sig = |i: usize| patch.node(i).map(is_signal_obj).unwrap_or(false);
+    let into_bitwise = |e: &Edge| {
+        patch
+            .node(e.dst_node)
+            .map(|d| d.kind == NodeKind::Object && crate::slice0::is_cyclone_bitwise(&d.name))
+            .unwrap_or(false)
+            && !is_sig(e.src_node)
+    };
+    if !patch.edges.iter().any(into_bitwise) {
+        return patch.clone();
+    }
+    let pure = |n: &Node| match (n.kind, n.name.as_str()) {
+        (NodeKind::Placeholder, "msg") => true,
+        (NodeKind::Object, "vradio" | "hradio") => n.args.iter().all(|a| match a {
+            Arg::Sym(s) => s == "empty" || s.starts_with('#'),
+            _ => true,
+        }),
+        _ => false,
+    };
+    let mut p = patch.clone();
+    p.edges.retain(|e| !into_bitwise(e));
+    // Nodes that lost an outgoing edge; a pure one left with none is removed (with its inputs).
+    let mut lost: Vec<usize> = patch
+        .edges
+        .iter()
+        .filter(|e| into_bitwise(e))
+        .map(|e| e.src_node)
+        .collect();
+    while let Some(i) = lost.pop() {
+        let Some(n) = p.node(i).cloned() else {
+            continue;
+        };
+        if !pure(&n) || p.edges.iter().any(|e| e.src_node == i) {
+            continue;
+        }
+        lost.extend(p.edges.iter().filter(|e| e.dst_node == i).map(|e| e.src_node));
+        p.edges.retain(|e| e.dst_node != i);
+        p.nodes.retain(|x| x.index != i);
+    }
+    p
+}
+
 /// Cycle 51: hvcc's GUI value objects, as pd2hv builds them, BEFORE the control layer sees the
 /// patch. A GUI whose hvcc reading is proven is rewritten; every other GUI is left exactly as it
 /// was, so its pre-cycle-51 refusal fires unchanged (B26).
