@@ -4,19 +4,20 @@
 > change** as we learn. Revised by the judge each cycle. Version it in the
 > heading.
 
-**Plan version:** 52 (judge, post-cycle-50)
+**Plan version:** 53 (judge, post-cycle-51)
 **Current phase:** **Phase 3 — breadth.**
-**pdlang passes 94 of hvcc's 108 `tests/test_control.py` run vectors** line-exact vs golden AND hvcc `HV_SIMD_NONE`, native + wasm, ARM link,
-and gates the 6 expect vectors (100 of 108 gated; left: test_float, test_gui, test_gui_send_receive (GUI atoms), test_inlet, test_threshold
-(signal↔control), test_poly (`poly`), test_list_store2 (host `r`), test_select (B53)). **44 signal objects + 71 control objects; 12 verbatim
-`tests/pd/signal` patches + 94 verbatim control vectors, all gated.**
-Gate: corpus 243 rows (gated leg 169.2 s at N=1), `sweep-err` 153, `sweep-neg` 17, `ctlvec-pdlang` 94 run vectors + 6 expect rows + 92 probes +
-14 negatives + 20 long-render rows (228 rows), `cli_hygiene`, `pdtree_corpus` (quick; asserts Hvcc ≠ Pdparse = the 8 carriers), `model`
+**pdlang passes 96 of hvcc's 108 `tests/test_control.py` run vectors** line-exact vs golden AND hvcc `HV_SIMD_NONE`, native + wasm, ARM link,
+and gates the 6 expect vectors (102 of 108 gated; left: test_gui_send_receive, test_list_store2 (`list store` `send` method), test_poly
+(`poly`), test_inlet, test_threshold (signal↔control), test_select (B53)). **44 signal objects + 75 control objects (matrix count, aliases
+once); 12 verbatim `tests/pd/signal` patches + 96 verbatim control vectors, all gated.**
+Gate: corpus 243 rows (gated leg 178.0 s at N=1), `sweep-err` 156, `sweep-neg` 17, `ctlvec-pdlang` 96 run vectors + 6 expect rows + 100 probes +
+15 negatives + 20 long-render rows (239 rows), `cli_hygiene`, `pdtree_corpus` (quick; asserts Hvcc ≠ Pdparse = the 8 carriers), `model`
 tier (delay + control + timed legs, 15 timed rows); non-gating `inexact=1` (`o3_neg_hi`, B40) / `nonfinite=11` (B30). The tree front end
-(`pdtree::load_patch_file`, `Compat::Hvcc`, abstractions flattened, `#X array` records) feeds ONE graph-walking lowering pass
-(`slice0::build_graph_module`) with TWO state ABIs: `pdlang_render` (the oracle path) and the host-owned `pdlang_ctx_size` / `pdlang_init` /
-`pdlang_process` (`docs/STATE-ABI.md`, incl. control-table storage 4s), plus the optional `pdlang_host_print` import; the control simulator /
-queue planner lives in `Project/src/control.rs`.
+(`pdtree::load_patch_file`, `Compat::Hvcc`, abstractions flattened, `#X array` records finalized as pd2hv does) feeds ONE graph-walking lowering
+pass (`slice0::build_graph_module`, GUI value objects desugared first by `control::desugar_gui`) with TWO state ABIs: `pdlang_render` (the oracle
+path) and the host-owned `pdlang_ctx_size` / `pdlang_init` / `pdlang_process` (`docs/STATE-ABI.md`, incl. control-table storage 4s), plus the
+optional `pdlang_host_print` import; the control simulator / queue planner lives in `Project/src/control.rs`. There is NO host message-input
+entry point yet (B60).
 **Toolchain:** pinned container `ci/Dockerfile`, image `pdlang-ci:c30` = `sha256:de3392f0…cfb1` (LLVM 23.1.4 + `inkwell =0.11.0` `llvm23-1`, Rust
 1.99.1, wasi-sdk 34.0, wasmtime 50.0.0, ARM GNU 15.2.1-1.1, gcc 13.3.0, Python 3.12.3 hvcc venv, emcc 6.0.13). `ci/run.sh` re-execs itself through
 `ci/container.sh`.
@@ -26,12 +27,13 @@ only); expect rows: hvcc's own notification + a pdlang refusal naming the cause.
 only by libm vs hvcc's approximation — no row uses it yet. **hvcc references are built ONCE per run (N=1, operator 2026-10-29)**; the judge runs
 one stability sweep (`ci/run.sh sweep --n 4 --emcc-n 2`) whenever a cycle changes the hvcc pin, the container or the harness code that builds
 hvcc — last run cycle 42 (239/239 inf).
-**Bench:** test-osc 1.1500 ns/sample (ratio 0.2286) — no emit change on the bench path.
-**Next: cycle 51 (K=1, D101):** `w1-gui` — fix B59 (`#X array` length as hvcc finalizes it), then GUI atoms (`floatatom`, `hradio`, `vsl` and the
-GUI value objects sharing their hvcc code path) for test_float, test_gui, test_gui_send_receive; test_poly (B52) stretch.
+**Bench:** test-osc 1.1506 ns/sample (ratio 0.2287) — no emit change on the bench path.
+**Next: cycle 52 (K=1, D102):** `w1-hostrecv` — a `receive` with no in-patch sender accepted as a host entry point the current ABI never drives
+(clang-style warning; `@hv_param` / `@hv_event` stay refused; any run-time send to a computed name forbids it) → test_gui_send_receive; `list store`
+`send <name>` → test_list_store2; then `poly` (B52) → test_poly.
 Phase 2 stays CHARACTERIZED; IR opt / fast-math = Phase 4; DevX suite (clang-style CLI/diagnostics, D57, B57) = Phase 4; `expr` family Phase 5 (D26).
 Open risks **R15** (cross-target numerics), **R19** (scratch isolation), **R26** (control layer). APPROVALS queue EMPTY. No open operator request.
-**Last updated:** 2026-10-29 (cycle 50 judge ruling, Plan v52)
+**Last updated:** 2026-10-29 (cycle 51 judge ruling, Plan v53)
 
 ## Strategy (from the design docs & KB)
 
@@ -80,16 +82,18 @@ Ship the runtime as **bitcode**, LTO it with the patch. Gate everything on an
 
 *(Replace this section each cycle: it holds only the next cycle's focus. Past cycles are in PROGRESS.md.)*
 
-**B59 + GUI atoms (G1, B19 step 14) — cycle 51 (D101), K=1 serial: w1-gui.**
-- **w1-gui (G1).** First B59: an `#X array` whose `#A` value count differs from its declared size gets hvcc's length and contents (pd2hv
-  `finalize_array` + HLangTable, quoted in `harness/evidence/tables-cycle50/hvcc_quotes.txt` P1 / R1); judge probe j23 MATCH. Then hvcc's GUI
-  value objects (`floatatom`, `hradio`, `vsl`; the quotes decide which others share the code path: `bng`, `tgl`, `nbx`, `hsl`, `vradio`,
-  `symbolatom`, `cnv`) with their send / receive symbols, quoted op for op, predicted first, lowered in the static and timed paths. Targets:
-  test_float, test_gui, test_gui_send_receive (≥ 2); test_poly stretch. One owner for the front end and `control.rs`, so K=1.
+**Receives with no in-patch sender + `poly` (G1, B19 step 15, B52) — cycle 52 (D102), K=1 serial: w1-hostrecv.**
+- **w1-hostrecv (G1).** First D102: a control `receive` / `r` (incl. a GUI's generated receive) whose name has NO in-patch sender is a host
+  entry point; pdlang's ABI has no message input (B60), so in every run it never fires — exactly hvcc with a host that never sends, which is what
+  hvcc's own tests do. Lower it as such, print a clang-style `warning:` naming it, keep `@hv_param` / `@hv_event` receives REFUSED, and keep it
+  REFUSED whenever anything in the patch can send to a name computed at run time (`list store` `send`, an argument-less `s`, a `;` part with a `$`
+  receiver) unless the name is proven at compile time. Retire only the corpus-errors rows whose shape now lowers AND matches hvcc. Target:
+  test_gui_send_receive. Then `list store`'s `send <name>` method (test_list_store2: `r foo` / `r $0-x` are fed by it — NOT host input, judge 51),
+  then `poly` (`libs/pd/poly.pd`, quoted op for op, predicted first) → test_poly. One owner for `control.rs` and the front end, so K=1.
 
-**Do NOT this cycle:** signal-rate table objects, host access APIs for `@hv_table` / GUI receive names beyond what a vector's trace needs, S5,
-`snapshot~` / `threshold~` / `inlet~` (test_inlet, test_threshold), host `r` input (test_list_store2), the clang-style CLI (D57, B57), IR opt /
-fast-math (B22), > 2 output channels (B28), B-OP1, B-OP4, B55, B58.
+**Do NOT this cycle:** a host message-input ABI (B60), signal-rate table objects, `snapshot~` / `threshold~` / `inlet~` (test_inlet,
+test_threshold: cycle 53 candidate), the clang-style CLI beyond the one warning line (D57, B57), IR opt / fast-math (B22), > 2 output channels
+(B28), B-OP1, B-OP4, B53, B55, B58.
 
 ## Open risks (judge maintains)
 
@@ -112,11 +116,12 @@ fast-math (B22), > 2 output channels (B28), B-OP1, B-OP4, B55, B58.
 
 - **R26** *(OPEN — G1 breadth)* **The remaining hvcc verbatim tests need more of the control/message layer.** Lowered so
   far: the static loadbang schedule, the run-time ctx queue (`metro`, control `line`, `del`), `print`, value / routing /
-  list / timed objects, abstractions with `$0` / `$N`, loadbang order, control tables. 94 of hvcc's 108 control run vectors
-  and 12 verbatim `tests/pd/signal` patches are gated. Still open: GUI atoms (cycle 51, D101), `poly`, signal-rate table
-  objects, signal↔control conversion, host message input (B19, B39, B49, B52–B59, B-OP3 S5). Tables are folded at compile
-  time only (no run-time table access yet). Mitigation: model each new class first (`harness/control_model.py`), then lower
-  it and gate the verbatim vectors as they land; every judge writes fresh probes from the quoted hvcc code (j23 found B59).
+  list / timed objects, abstractions with `$0` / `$N`, loadbang order, control tables, GUI value objects. 96 of hvcc's 108
+  control run vectors and 12 verbatim `tests/pd/signal` patches are gated. Still open: receives with no in-patch sender
+  (cycle 52, D102), `list store` `send`, `poly`, signal-rate table objects, signal↔control conversion, host message input (B19, B39, B49,
+  B52–B58, B60, B-OP3 S5). Tables are folded at compile time only (no run-time table access yet). Mitigation: model each
+  new class first (`harness/control_model.py`), then lower it and gate the verbatim vectors as they land; every judge
+  writes fresh probes from the quoted hvcc code (j23 found B59, fixed cycle 51).
 
 ## Decisions (binding only; judge maintains)
 
@@ -402,11 +407,15 @@ explained by that cycle's ruling in PROGRESS.md / PROGRESS-ARCHIVE.md.)*
   (4) Rename: every live reference (ci/run.sh, harness/bench.sh, harness/sweep.py, docs, tasks, README, the dispatcher) now says `Project/`.
   Verbatim history (PROGRESS.md, PROGRESS-ARCHIVE.md, progress/fragments/, harness/evidence/) is left as recorded: there `src/src/X` means
   today's `Project/src/X`.
-- D101 (cycle 50, judge): **cycle 51 = K=1: `w1-gui` — B59 first, then GUI atoms.** B59 is a silent wrong trace (never a refusal),
-  so it goes ahead of breadth; the fix lives in the front end (`pdtree` array records) and `control.rs` `table_defs`, the GUI atoms in
-  `control.rs` and the front end too, so one owner. Of the 8 vectors left, GUI atoms are the largest group (3) and loadbang-driven; `poly` (B52)
-  is a stretch; signal↔control (test_inlet, test_threshold) and host input (test_list_store2) wait for a signal / host cycle; test_select stays
-  B53.
+- D102 (cycle 51, judge): **a `receive` with no in-patch sender is a host entry point that pdlang's current ABI never drives.**
+  hvcc keeps such a receive as an extern receiver the host may address (`hv_sendMessageToReceiver`); its own tests never send, so the
+  observable trace is "never fires". pdlang has no message-input entry point (B60), so it lowers that receive as one that never fires,
+  and MUST print a clang-style `warning:` naming the receive and that host message input is not implemented, so nothing is silently lost.
+  "No in-patch sender" must be PROVEN: any object that can send to a name chosen at run time (`list store` `send`, `s` without an argument or
+  with its right inlet fed, a `;` part with a `$` receiver) makes every unproven receive stay refused (a wrong "never fires" is a silent wrong
+  trace, the B50 class: test_list_store2's `r foo` is fed by `list store send foo`).
+  `@hv_param` / `@hv_event` receives (explicit host parameters, the OWL path) stay REFUSED until B60. When B60 lands, these receives become its
+  entry points. Cycle 52 = K=1 `w1-hostrecv` (this rule, then `poly`, B52): one owner for `control.rs`.
 - D-OP1 (operator, 2026-10-29): **Maths uses the standard library; small divergence from hvcc is accepted.** New
   kernels compute maths with libm / LLVM intrinsics, never by copying hvcc's approximations. Rows that differ only for
   that reason pass the C1 libm bar (CHARTER). The approximations already copied (the `osc~`/`cos~` polynomial) stay

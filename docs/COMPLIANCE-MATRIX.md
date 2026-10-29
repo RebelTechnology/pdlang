@@ -5,7 +5,7 @@ Owner: the JUDGE (Plan D13). An at-a-glance map of how much of hvcc's Pd object 
 itself (C6). Evidence and commentary live in the PROGRESS rulings and `harness/evidence/`,
 not here.
 
-Last updated: cycle 50
+Last updated: cycle 51
 
 ## Legend
 
@@ -93,6 +93,10 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `tabhead` | table I/O | none | — | — |
 | `makenote` `stripnote` | MIDI note helpers | subset | trace | trace |
 | `tgl` | toggle | subset | trace | trace |
+| `bng` | bang GUI | subset | trace | trace |
+| `floatatom` | number box | subset | trace | trace |
+| `symbolatom` | symbol box | subset | trace | trace |
+| `nbx` `hsl` `vsl` `hradio` `vradio` `knob` | GUI value | subset | trace | trace |
 | `midiin` `notein` `ctlin` … | MIDI | none | — | — |
 | `expr` `if` | expression (Phase 5) | none | — | — |
 
@@ -112,8 +116,10 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `$0` / `$N` creation arguments substituted per instance | PASS |
 | Several loadbangs fire deeper first, then in instantiation order | PASS |
 | `$0` / `$N` in `print` labels resolved | PASS |
-| `#A` contents and table length as hvcc finalizes them | FAIL |
+| `#A` contents and table length as hvcc finalizes them | PASS |
 | Table names public: one namespace across abstractions | PASS |
+| GUI send / receive wired after every `#X connect` | PASS |
+| GUI send / receive per sub-canvas and per abstraction instance | PASS |
 | `tabread` clamps by its creation-argument table, also after `set` | PASS |
 | Persistent-state ABI (`render-emit-ctx`) identical to `pdlang_render` | PASS |
 | ARM hard-float ABI (AAPCS-VFP, FPv4-SP-D16) | links |
@@ -124,8 +130,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 |---|---|
 | Signal objects lowered (`subset` or `static`) | 44 of 55 listed |
 | Signal objects `inf` on native and wasm | 44 |
-| Control objects lowered (`static` or `subset`) | 71 |
-| hvcc verbatim `tests/test_control.py` vectors passing native + wasm (trace) | 94 of 108 |
+| Control objects lowered (`static` or `subset`) | 75 |
+| hvcc verbatim `tests/test_control.py` vectors passing native + wasm (trace) | 96 of 108 |
 | hvcc verbatim `tests/pd/signal/*.pd` passing native + wasm | 12 |
 | Objects with Parser `full` | 0 |
 | Objects fully compliant | 0 |
