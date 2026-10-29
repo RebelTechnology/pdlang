@@ -2443,9 +2443,17 @@ fn trigger_casts(n: &Node) -> Result<Vec<Cast>, String> {
                 "a" => Ok(Cast::A),
                 "b" => Ok(Cast::B),
                 "f" => Ok(Cast::F),
+                // `s` is a cast hvcc has and pdlang does not (row herr35_h18, text kept).
+                "s" => Err(cerr(n, "trigger cast `s` is not supported (only a, b, f)")),
+                // Cycle 47: any other cast is rejected by pd2hv too
+                // (PdTriggerObject: "Heavy only supports arguments 'a', 'f', 's', and 'b'.").
                 other => Err(cerr(
                     n,
-                    &format!("trigger cast `{}` is not supported (only a, b, f)", other),
+                    &format!(
+                        "trigger cast `{}` is not supported (only a, b, f): {} \
+                         (ERROR_TRIGGER_ABFS: only a, f, s, b)",
+                        other, HVCC_REJECTS
+                    ),
                 )),
             },
         })
@@ -3749,11 +3757,72 @@ fn print_only_nodes(
     }
 }
 
+/// Cycle 47: the marker of a diagnostic for a shape hvcc rejects at generation too
+/// (pd2hv / the hvcc stage), so pdlang's refusal is hvcc's own verdict.
+pub const HVCC_REJECTS: &str = "hvcc rejects it too";
+
+/// Cycle 47: shapes hvcc rejects at generation that no earlier pdlang check names
+/// (hvcc's expect-error vectors test_top_level_lets, test_extern_names_capitals):
+/// - a top-level `inlet~` / `outlet~` (PdGraph.validate_configuration, `is_root`:
+///   ERROR_NO_TOPLEVEL_SIGNAL_LETS, "Top-level graphs may not contain inlet~ or
+///   outlet~ objects. Use adc~ and dac~.");
+/// - two extern receivers of one kind (`r <name> @hv_param` = input parameter,
+///   `@hv_event` = input event) whose names differ only in case
+///   (compiler.py `check_extern_name_conflicts`: `v[0].upper() == u[0].upper()`).
+pub fn check_hvcc_rejects(patch: &Patch) -> Result<(), String> {
+    for n in &patch.nodes {
+        if n.kind == NodeKind::Object
+            && (n.name == "inlet~" || n.name == "outlet~")
+            && !patch.nesting.contains_key(&n.index)
+        {
+            return Err(cerr(
+                n,
+                &format!(
+                    "top-level graphs may not contain inlet~ or outlet~ objects (use adc~ and \
+                     dac~): {} (ERROR_NO_TOPLEVEL_SIGNAL_LETS)",
+                    HVCC_REJECTS
+                ),
+            ));
+        }
+    }
+    for (tag, kind) in [("@hv_param", "input parameter"), ("@hv_event", "input event")] {
+        // hvcc sorts the list by name (`list.sort(key=lambda x: x[0])`) and reports
+        // the first pair (i < j) whose upper-cased names are equal.
+        let mut names: Vec<String> = patch
+            .nodes
+            .iter()
+            .filter(|n| is_recv_obj(n))
+            .filter(|n| matches!(n.args.get(1), Some(Arg::Sym(s)) if s == tag))
+            .filter_map(|n| match n.args.first() {
+                Some(Arg::Sym(s)) => Some(s.clone()),
+                _ => None,
+            })
+            .collect();
+        names.sort();
+        names.dedup();
+        for i in 0..names.len() {
+            for j in i + 1..names.len() {
+                if names[i].to_uppercase() == names[j].to_uppercase() {
+                    return Err(format!(
+                        "control: conflicting {} names `{}` and `{}` (extern names become \
+                         capitalised enums; capital letters may not be the only difference): {}",
+                        kind, names[i], names[j], HVCC_REJECTS
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 impl ControlPlan {
     /// Build the static schedule for `patch`. `Ok(None)`: the patch has no
     /// control at all (no msg / loadbang / t / del / bng / line~ and no edge into
     /// a phasor~) — every such patch is lowered exactly as before.
     pub fn build(patch: &Patch) -> Result<Option<ControlPlan>, String> {
+        // Cycle 47: shapes hvcc itself rejects at generation (its expect-error
+        // vectors) are refused first, naming hvcc's cause.
+        check_hvcc_rejects(patch)?;
         // Cycle 45: the static (cycle-35..44) path first, unchanged. Only a patch it
         // refuses AND whose control part is timed and decoupled from the signal
         // graph tries the timed path; the static diagnostic is kept unless the
