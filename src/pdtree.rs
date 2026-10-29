@@ -1,7 +1,8 @@
 //! pdlang canvas-TREE Pd patch parser (cycle 46, BACKLOG B-OP3 step S2, `docs/DESIGN-parser.md` §2).
 //!
 //! **The production front end (cycle 47, B-OP3 S3).** Every `.pd` the `pdlang` binary reads goes
-//! through [`parse_patch_file`]: [`PdFile::parse`] then [`PdFile::to_patch`] under [`PRODUCTION`].
+//! through [`parse_patch_file`]: [`PdFile::parse`] then [`PdFile::to_patch`] under [`PRODUCTION`]
+//! (`Compat::Hvcc` since S4: hvcc's ordinal rule and escaped spaces; S3 shipped `Compat::Pdparse`).
 //! S2 (cycle 46) proved `to_patch(Compat::Pdparse) == pdparse::parse_patch` on every reachable
 //! file before anything depended on it; the proof is the test `pdtree::tests::pdtree_corpus`
 //! (`cargo test --lib -- --ignored pdtree_corpus`, in `ci/run.sh quick`).
@@ -558,12 +559,14 @@ pub fn to_patch(f: &PdFile, compat: Compat) -> Result<Patch, ParseError> {
     f.to_patch(compat)
 }
 
-/// The compatibility profile the `pdlang` binary ships with.
-pub const PRODUCTION: Compat = Compat::Pdparse;
+/// The compatibility profile the `pdlang` binary ships with: hvcc's reading (cycle 47, S4 — D1 and
+/// D2 fixed; S3 shipped `Compat::Pdparse`).
+pub const PRODUCTION: Compat = Compat::Hvcc;
 
 /// THE front end of the `pdlang` binary: parse `text` (read from `path`, used for positions)
 /// into the canvas tree and lower it to a [`Patch`] under [`PRODUCTION`]. A rejected file returns
-/// the same [`ParseError`] (record number + reason) `pdparse::parse_patch` returned for it.
+/// the same [`ParseError`] (record number + reason) `pdparse::parse_patch` returns for it (the D1 /
+/// D2 fixes change no accept / reject: measured by the corpus driver).
 pub fn parse_patch_file(path: &str, text: &str) -> Result<Patch, ParseError> {
     PdFile::parse(path, text).to_patch(PRODUCTION)
 }
@@ -1369,7 +1372,8 @@ mod tests {
 
     /// S3 (cycle 47): the binary's entry point `parse_patch_file` == `parse_patch` on an accept
     /// case (a flattened control sub-patch) and on reject cases (same record number AND the
-    /// same `Display` text `main.rs` prints after `PARSE FAILED: `).
+    /// same `Display` text `main.rs` prints after `PARSE FAILED: `). No D1 / D2 construct in them,
+    /// so this holds under either profile; on a D1 file the entry point is `Compat::Hvcc` (S4).
     #[test]
     fn s3_entry_point_equals_parse_patch() {
         let accept = "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#N canvas 0 0 1 1 sub 0;\n\
@@ -1388,7 +1392,15 @@ mod tests {
             assert_eq!(a, b);
             assert_eq!(a.to_string(), b.to_string());
         }
-        assert_eq!(PRODUCTION, Compat::Pdparse);
+        assert_eq!(PRODUCTION, Compat::Hvcc);
+        let d1 =
+            "#N canvas 0 0 1 1 10;\n#X declare -path a;\n#X obj 0 0 loadbang;\n#X obj 0 0 print;\n\
+                  #X connect 0 0 1 0;\n";
+        assert_eq!(
+            parse_patch_file("d.pd", d1),
+            tree(d1).to_patch(Compat::Hvcc)
+        );
+        assert_ne!(parse_patch_file("d.pd", d1), pdparse::parse_patch(d1));
     }
 
     /// The cycle-41 control flattening, the cycle-42 `@hv_obj` collapse and D3 (signal sub-patch
