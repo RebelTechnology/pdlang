@@ -5019,6 +5019,15 @@ const LOWERED_CONTROL: &[&str] = &[
     "metro",
     "line",
     "tgl",
+    // Cycle 54: the MIDI input objects (libs/pd/<x>in.pd on the run-time queue path).
+    "notein",
+    "ctlin",
+    "bendin",
+    "pgmin",
+    "touchin",
+    "polytouchin",
+    "midiin",
+    "midirealtimein",
 ];
 
 /// Classes whose box is output-neutral in hvcc when it has NO connection (quoted):
@@ -5364,6 +5373,20 @@ impl ControlPlan {
         // `table` objects keep their earlier checks: B50, a bare vd~ table's).
         if uses_control_tables(patch) {
             table_defs(patch)?;
+        }
+        // Cycle 54 (B60 step 1): a patch with a MIDI input object is lowered on the run-time queue
+        // path (its receives are host receivers), when its control part is decoupled from the
+        // signal graph; every other patch keeps its path (no such object in any earlier row).
+        if let Some(m) = patch.nodes.iter().find(|n| is_midi_in_obj(n)) {
+            if !midi_decoupled(patch) {
+                return Err(cerr(m, MIDI_SIGNAL_REFUSAL));
+            }
+            return build_queue(patch).map(|q| {
+                Some(ControlPlan {
+                    queue: Some(q),
+                    ..ControlPlan::default()
+                })
+            });
         }
         // Cycle 45: the static (cycle-35..44) path first, unchanged. Only a patch it
         // refuses AND whose control part is timed and decoupled from the signal
@@ -9761,6 +9784,342 @@ const LIB_MAKENOTE: &str = r#"#N canvas 156 563 504 438 10;
 #X connect 21 2 5 0;
 "#;
 
+// ---- cycle 54 (B60 step 1): the MIDI input objects ------------------------------------------
+// hvcc's libs/pd/<x>in.pd, VERBATIM (harness/evidence/midiin-cycle54/hvcc_quotes.txt [L1]-[L8]). Each
+// receives on `r __hv_<x>in` (a HOST receiver, [C1]) and is expanded object for object by
+// `lib_template` on the run-time queue path; `\$k` with no creation arg is 0 ([A1]).
+/// `hvcc/interpreters/pd2hv/libs/pd/notein.pd`, verbatim.
+const LIB_NOTEIN: &str = r#"#N canvas 692 314 379 296 10;
+#X text 18 13 data0/pitch data1/velocity channel;
+#X obj 140 69 unpack f f f;
+#X obj 23 39 loadbang;
+#X obj 23 67 i \$1;
+#X obj 203 212 spigot;
+#X obj 22 181 spigot;
+#X obj 87 181 spigot;
+#X obj 209 100 + 1;
+#X obj 140 214 spigot;
+#X obj 23 99 == 0;
+#X obj 209 147 ==;
+#X obj 209 181 t f f;
+#X obj 23 124 t f f;
+#X obj 22 250 outlet;
+#X obj 140 247 outlet;
+#X obj 301 250 outlet;
+#X obj 140 38 r __hv_notein;
+#X obj 301 219 max 1;
+#X connect 1 0 8 0;
+#X connect 1 0 5 0;
+#X connect 1 1 6 0;
+#X connect 1 1 4 0;
+#X connect 1 2 7 0;
+#X connect 2 0 3 0;
+#X connect 3 0 9 0;
+#X connect 3 0 10 1;
+#X connect 4 0 14 0;
+#X connect 5 0 13 0;
+#X connect 6 0 14 0;
+#X connect 7 0 10 0;
+#X connect 7 0 17 0;
+#X connect 8 0 13 0;
+#X connect 9 0 12 0;
+#X connect 10 0 11 0;
+#X connect 11 0 8 1;
+#X connect 11 1 4 1;
+#X connect 12 0 5 1;
+#X connect 12 1 6 1;
+#X connect 16 0 1 0;
+#X connect 17 0 15 0;
+"#;
+/// `hvcc/interpreters/pd2hv/libs/pd/ctlin.pd`, verbatim.
+const LIB_CTLIN: &str = r#"#N canvas 881 247 766 648 12;
+#X obj 14 591 outlet;
+#X obj 229 591 outlet;
+#X obj 551 591 outlet;
+#X obj 33 60 loadbang;
+#X text 19 24 data1/value data0/cc# channel;
+#X obj 438 56 r __hv_ctlin;
+#X obj 33 93 t a a;
+#X obj 33 118 i \$1;
+#X obj 120 118 i \$2;
+#X obj 438 81 unpack f f f;
+#X obj 519 117 + 1;
+#X obj 519 201 max 1;
+#X obj 393 225 ==;
+#X obj 33 143 t f f;
+#X obj 33 168 == 0;
+#X obj 14 258 spigot;
+#X obj 70 258 spigot;
+#X obj 354 294 spigot;
+#X text 120 259 0 args case;
+#X obj 416 436 spigot 1, f 11;
+#X obj 31 414 spigot 1;
+#X obj 33 371 == 0;
+#X text 507 441 this should close if there is 2 args set, f 13;
+#X text 178 69 the special case when first argument is 0 is buggy at
+the moment, f 25;
+#X obj 31 543 spigot 1;
+#X obj 416 483 spigot 1;
+#X obj 551 303 spigot;
+#X obj 120 143 t f f;
+#X obj 590 270 != 0;
+#X obj 519 269 t f f;
+#X obj 468 221 t a a;
+#X obj 469 460 == 0;
+#X obj 84 501 ==;
+#X text 607 305 2 args case;
+#X obj 519 338 t f f;
+#X obj 551 366 spigot;
+#X text 605 365 0 arg case;
+#X text 420 509 1 arg case;
+#X obj 416 402 f;
+#X obj 590 337 t a;
+#X text 98 536 this will keep open unless there is a second arg and
+it doesn't match, f 15;
+#X text 102 409 this will close if there is 0 arg set, f 11;
+#X obj 393 255 t f b f;
+#X obj 33 193 t f f f f;
+#X connect 3 0 6 0;
+#X connect 5 0 9 0;
+#X connect 6 0 7 0;
+#X connect 6 1 8 0;
+#X connect 7 0 13 0;
+#X connect 8 0 27 0;
+#X connect 9 0 15 0;
+#X connect 9 0 17 0;
+#X connect 9 1 16 0;
+#X connect 9 1 12 0;
+#X connect 9 2 10 0;
+#X connect 10 0 11 0;
+#X connect 11 0 29 0;
+#X connect 12 0 42 0;
+#X connect 13 0 14 0;
+#X connect 13 1 12 1;
+#X connect 14 0 43 0;
+#X connect 15 0 0 0;
+#X connect 16 0 1 0;
+#X connect 17 0 20 0;
+#X connect 19 0 25 0;
+#X connect 20 0 24 0;
+#X connect 21 0 20 1;
+#X connect 24 0 0 0;
+#X connect 25 0 1 0;
+#X connect 26 0 32 0;
+#X connect 27 0 32 1;
+#X connect 27 1 30 0;
+#X connect 28 0 26 1;
+#X connect 29 0 34 0;
+#X connect 29 1 26 0;
+#X connect 30 0 31 0;
+#X connect 30 1 28 0;
+#X connect 31 0 25 1;
+#X connect 32 0 24 1;
+#X connect 34 0 38 1;
+#X connect 34 1 35 0;
+#X connect 35 0 2 0;
+#X connect 38 0 19 0;
+#X connect 39 0 35 1;
+#X connect 42 0 17 1;
+#X connect 42 1 38 0;
+#X connect 42 2 19 1;
+#X connect 43 0 21 0;
+#X connect 43 1 15 1;
+#X connect 43 2 16 1;
+#X connect 43 3 39 0;
+"#;
+/// `hvcc/interpreters/pd2hv/libs/pd/bendin.pd`, verbatim.
+const LIB_BENDIN: &str = r#"#N canvas 114 229 459 438 10;
+#X obj 209 337 outlet;
+#X obj 152 76 unpack f f;
+#X obj 152 47 r __hv_bendin;
+#X obj 50 307 outlet;
+#X obj 83 104 loadbang;
+#X obj 83 174 == 0;
+#X obj 83 128 i \$1;
+#X obj 50 266 spigot;
+#X obj 209 101 + 1;
+#X obj 209 236 spigot;
+#X obj 215 175 ==;
+#X obj 152 237 spigot;
+#X obj 215 200 t f f;
+#X obj 209 313 max 1;
+#X text 226 78 bend value and channel/port;
+#X obj 83 197 t f f;
+#X obj 150 270 spigot;
+#X connect 1 0 11 0;
+#X connect 1 0 7 0;
+#X connect 1 1 8 0;
+#X connect 2 0 1 0;
+#X connect 4 0 6 0;
+#X connect 5 0 15 0;
+#X connect 6 0 5 0;
+#X connect 6 0 10 1;
+#X connect 7 0 3 0;
+#X connect 8 0 10 0;
+#X connect 8 0 16 0;
+#X connect 8 0 9 0;
+#X connect 9 0 13 0;
+#X connect 10 0 12 0;
+#X connect 11 0 3 0;
+#X connect 12 0 11 1;
+#X connect 12 1 9 1;
+#X connect 13 0 0 0;
+#X connect 15 0 7 1;
+#X connect 15 1 16 1;
+#X connect 16 0 13 0;
+"#;
+/// `hvcc/interpreters/pd2hv/libs/pd/pgmin.pd`, verbatim.
+const LIB_PGMIN: &str = r#"#N canvas 114 229 459 438 10;
+#X obj 209 337 outlet;
+#X obj 152 76 unpack f f;
+#X obj 50 334 outlet;
+#X obj 83 104 loadbang;
+#X obj 83 174 == 0;
+#X obj 83 128 i \$1;
+#X obj 50 266 spigot;
+#X obj 209 101 + 1;
+#X obj 209 236 spigot;
+#X obj 215 175 ==;
+#X obj 152 237 spigot;
+#X obj 215 200 t f f;
+#X obj 209 313 max 1;
+#X obj 83 197 t f f;
+#X obj 150 270 spigot;
+#X obj 152 47 r __hv_pgmin;
+#X text 226 78 program value and channel/port;
+#X obj 50 299 + 1;
+#X connect 1 0 10 0;
+#X connect 1 0 6 0;
+#X connect 1 1 7 0;
+#X connect 3 0 5 0;
+#X connect 4 0 13 0;
+#X connect 5 0 4 0;
+#X connect 5 0 9 1;
+#X connect 6 0 17 0;
+#X connect 7 0 9 0;
+#X connect 7 0 14 0;
+#X connect 7 0 8 0;
+#X connect 8 0 12 0;
+#X connect 9 0 11 0;
+#X connect 10 0 17 0;
+#X connect 11 0 10 1;
+#X connect 11 1 8 1;
+#X connect 12 0 0 0;
+#X connect 13 0 6 1;
+#X connect 13 1 14 1;
+#X connect 14 0 12 0;
+#X connect 15 0 1 0;
+#X connect 17 0 2 0;
+"#;
+/// `hvcc/interpreters/pd2hv/libs/pd/touchin.pd`, verbatim.
+const LIB_TOUCHIN: &str = r#"#N canvas 114 229 459 438 10;
+#X obj 209 337 outlet;
+#X obj 152 76 unpack f f;
+#X obj 50 334 outlet;
+#X obj 83 104 loadbang;
+#X obj 83 174 == 0;
+#X obj 83 128 i \$1;
+#X obj 50 266 spigot;
+#X obj 209 101 + 1;
+#X obj 209 236 spigot;
+#X obj 215 175 ==;
+#X obj 152 237 spigot;
+#X obj 215 200 t f f;
+#X obj 209 313 max 1;
+#X obj 83 197 t f f;
+#X obj 150 270 spigot;
+#X obj 152 47 r __hv_touchin;
+#X text 226 78 pressure value and channel/port;
+#X connect 1 0 10 0;
+#X connect 1 0 6 0;
+#X connect 1 1 7 0;
+#X connect 3 0 5 0;
+#X connect 4 0 13 0;
+#X connect 5 0 4 0;
+#X connect 5 0 9 1;
+#X connect 6 0 2 0;
+#X connect 7 0 9 0;
+#X connect 7 0 14 0;
+#X connect 7 0 8 0;
+#X connect 8 0 12 0;
+#X connect 9 0 11 0;
+#X connect 10 0 2 0;
+#X connect 11 0 10 1;
+#X connect 11 1 8 1;
+#X connect 12 0 0 0;
+#X connect 13 0 6 1;
+#X connect 13 1 14 1;
+#X connect 14 0 12 0;
+#X connect 15 0 1 0;
+"#;
+/// `hvcc/interpreters/pd2hv/libs/pd/polytouchin.pd`, verbatim.
+const LIB_POLYTOUCHIN: &str = r#"#N canvas 692 314 379 296 10;
+#X obj 140 69 unpack f f f;
+#X obj 23 39 loadbang;
+#X obj 23 67 i \$1;
+#X obj 203 212 spigot;
+#X obj 22 181 spigot;
+#X obj 87 181 spigot;
+#X obj 209 100 + 1;
+#X obj 140 214 spigot;
+#X obj 23 99 == 0;
+#X obj 209 147 ==;
+#X obj 209 181 t f f;
+#X obj 23 124 t f f;
+#X obj 22 250 outlet;
+#X obj 140 247 outlet;
+#X obj 301 250 outlet;
+#X obj 301 219 max 1;
+#X obj 140 38 r __hv_polytouchin;
+#X text 18 13 data0/note data1/pressure channel;
+#X connect 0 0 7 0;
+#X connect 0 0 4 0;
+#X connect 0 1 5 0;
+#X connect 0 1 3 0;
+#X connect 0 2 6 0;
+#X connect 1 0 2 0;
+#X connect 2 0 8 0;
+#X connect 2 0 9 1;
+#X connect 3 0 13 0;
+#X connect 4 0 12 0;
+#X connect 5 0 13 0;
+#X connect 6 0 9 0;
+#X connect 6 0 15 0;
+#X connect 7 0 12 0;
+#X connect 8 0 11 0;
+#X connect 9 0 10 0;
+#X connect 10 0 7 1;
+#X connect 10 1 3 1;
+#X connect 11 0 4 1;
+#X connect 11 1 5 1;
+#X connect 15 0 14 0;
+#X connect 16 0 0 0;
+"#;
+/// `hvcc/interpreters/pd2hv/libs/pd/midiin.pd`, verbatim.
+const LIB_MIDIIN: &str = r#"#N canvas 814 376 208 199 10;
+#X obj 77 126 outlet;
+#X obj 20 148 outlet;
+#X obj 20 37 r __hv_midiin;
+#X text 18 13 data port;
+#X obj 20 61 unpack f f;
+#X obj 77 93 + 1;
+#X connect 2 0 4 0;
+#X connect 4 0 1 0;
+#X connect 4 1 5 0;
+#X connect 5 0 0 0;
+"#;
+/// `hvcc/interpreters/pd2hv/libs/pd/midirealtimein.pd`, verbatim.
+const LIB_MIDIREALTIMEIN: &str = r#"#N canvas 951 312 204 190 12;
+#X obj 86 148 outlet;
+#X obj 20 148 outlet;
+#X text 23 13 data port;
+#X obj 20 61 unpack f f;
+#X obj 20 37 r __hv_midirealtimein;
+#X connect 3 0 1 0;
+#X connect 3 1 0 0;
+#X connect 4 0 3 0;
+"#;
+
 // ---- the queue path: diagnostics ---------------------------------------------
 
 /// Cycle 46: a class the run-time queue path does not lower.
@@ -9797,7 +10156,77 @@ pub const QUEUE_VALUE_REFUSAL: &str =
 pub const QUEUE_ARGS_REFUSAL: &str =
     "creation args of a libs/pd abstraction that pdlang does not verify on the run-time queue path";
 
-const QUEUE_NEW: [&str; 11] = [
+/// Cycle 54: one step of a host event list: `Ok((hash, delay_ms, floats))` = a
+/// `pdlang_send_message` call between blocks, `Err(n)` = a `pdlang_process` of n samples.
+pub type HostEvent = Result<(u32, f64, Vec<f32>), u32>;
+
+/// Cycle 54 (B60 step 1): hvcc's MIDI input objects (libs/pd/<x>in.pd, quotes [L1]-[L8]).
+pub const MIDI_IN_CLASSES: [&str; 8] = [
+    "notein",
+    "ctlin",
+    "bendin",
+    "pgmin",
+    "touchin",
+    "polytouchin",
+    "midiin",
+    "midirealtimein",
+];
+/// Cycle 54: the receivers they listen on = hvcc's `count_midi_objects` list (quotes [C1]); in a
+/// patch with a MIDI input object every receive of one of these names is a HOST receiver.
+pub const MIDI_IN_RECEIVERS: [&str; 8] = [
+    "__hv_bendin",
+    "__hv_ctlin",
+    "__hv_midiin",
+    "__hv_midirealtimein",
+    "__hv_notein",
+    "__hv_pgmin",
+    "__hv_polytouchin",
+    "__hv_touchin",
+];
+/// Cycle 54: host messages of 1..=HOST_MAX_FLOATS floats are delivered (one compiled dispatch
+/// target per receiver and float count); any other count is refused by `pdlang_send_message`.
+pub const HOST_MAX_FLOATS: u32 = 4;
+/// Cycle 54: queue nodes for pending host messages (hvcc: an 11 KB input ring buffer, test_midi.cpp's
+/// `hv_heavy_new_with_options(48000.0, 10, 11, 0)`); a send beyond them returns 0 (hvcc: false).
+pub const HOST_NODES: u32 = 256;
+/// Cycle 54: a MIDI input object whose patch couples control and signal objects.
+pub const MIDI_SIGNAL_REFUSAL: &str = "a MIDI input object in a patch whose control part has an edge to \
+     or from a signal object is not lowered (B60 step 1: host messages run on the control-only run-time \
+     queue; hvcc accepts it)";
+
+/// Cycle 54: is `n` one of hvcc's MIDI input objects?
+pub fn is_midi_in_obj(n: &Node) -> bool {
+    n.kind == NodeKind::Object && MIDI_IN_CLASSES.contains(&n.name.as_str())
+}
+
+fn midi_lib(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "notein" => LIB_NOTEIN,
+        "ctlin" => LIB_CTLIN,
+        "bendin" => LIB_BENDIN,
+        "pgmin" => LIB_PGMIN,
+        "touchin" => LIB_TOUCHIN,
+        "polytouchin" => LIB_POLYTOUCHIN,
+        "midiin" => LIB_MIDIIN,
+        "midirealtimein" => LIB_MIDIREALTIMEIN,
+        _ => return None,
+    })
+}
+
+/// Cycle 54: a patch with a MIDI input object goes to the run-time queue path; only when no edge
+/// joins a signal object and a control object (the queue is control-only).
+fn midi_decoupled(patch: &Patch) -> bool {
+    patch
+        .edges
+        .iter()
+        .all(|e| match (patch.node(e.src_node), patch.node(e.dst_node)) {
+            (Some(s), Some(d)) => is_signal_obj(s) == is_signal_obj(d),
+            _ => false,
+        })
+}
+
+const QUEUE_NEW: [&str; 12] = [
+    MIDI_SIGNAL_REFUSAL,
     QUEUE_OBJ_REFUSAL,
     QUEUE_BINOP_REFUSAL,
     QUEUE_UNOP_REFUSAL,
@@ -9851,6 +10280,10 @@ pub enum QE {
     Now,
     /// Float `i` of the dispatched message's payload.
     Pay(u32),
+    /// Cycle 54: `hv_floor_f` / `hv_ceil_f` (HvControlUnop.c:42-43, `__floor` / `__ceil` of
+    /// libs/pd/int.pd) on a run-time value.
+    Floor(QV),
+    Ceil(QV),
 }
 
 /// A run-time branch condition.
@@ -9910,6 +10343,9 @@ pub enum QShape {
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct QTarget {
     pub delay: Option<u32>,
+    /// Cycle 54 (B60 step 1): a HOST target: the receiver hash a host addresses through
+    /// `pdlang_send_message` (hvcc's `hv_sendMessageToReceiver`); its shape is `npay` floats.
+    pub host: Option<u32>,
     pub shape: Vec<QShape>,
     pub npay: u32,
     pub nlocals: u32,
@@ -9943,6 +10379,9 @@ pub struct QueuePlan {
     pub capacity: u32,
     /// The most payload floats of any target.
     pub max_pay: u32,
+    /// Cycle 54: queue nodes reserved for host messages (0 = no host target: the layout and IR
+    /// of every earlier queue patch are unchanged).
+    pub host_nodes: u32,
 }
 
 /// hvcc's `cBinop_perform_op` for the ops the run-time dispatch evaluates
@@ -10022,6 +10461,31 @@ impl QueuePlan {
         m.prints
     }
 
+    /// Cycle 54: the reference run of a host event list (`Ok((hash, delay_ms, floats))` = a
+    /// `pdlang_send_message` call between blocks, `Err(n)` = a `pdlang_process` of n samples).
+    #[allow(clippy::type_complexity)]
+    pub fn run_host(
+        &self,
+        sr: f64,
+        events: &[HostEvent],
+    ) -> (Vec<(u32, String, Vec<TVal>)>, Vec<i32>) {
+        let mut m = QMachine::new(self, sr);
+        let mut now: u32 = 0;
+        let mut rcs = Vec::new();
+        for e in events {
+            match e {
+                Ok((h, ms, f)) => rcs.push(m.host_send(now, *h, *ms, f)),
+                Err(n) => {
+                    for _ in 0..*n {
+                        m.before_sample(now);
+                        now += 1;
+                    }
+                }
+            }
+        }
+        (m.prints, rcs)
+    }
+
     /// The same with the host processing `parts` block sizes in turn (the ctx
     /// ABI's partition independence: delivery is per sample).
     pub fn run_partitioned(&self, sr: f64, parts: &[u32]) -> Vec<(u32, String, Vec<TVal>)> {
@@ -10062,6 +10526,8 @@ struct QMachine<'a> {
     cells: Vec<f32>,
     prints: Vec<(u32, String, Vec<TVal>)>,
     max_used: u32,
+    /// Cycle 54: queue nodes holding a pending host message.
+    hcnt: u32,
 }
 
 impl<'a> QMachine<'a> {
@@ -10081,6 +10547,7 @@ impl<'a> QMachine<'a> {
             cells: p.cells.clone(),
             prints: Vec::new(),
             max_used: 1,
+            hcnt: 0,
         };
         m.tgt[0] = 0; // the ctor's bang @ ts 0 to __hv_init (Heavy_NAME.cpp:66-68)
         m
@@ -10124,7 +10591,49 @@ impl<'a> QMachine<'a> {
             let pay = self.pay[b].clone();
             self.exec(t, ts, &pay);
             self.tgt[b] = -1; // mq_pop after sendMessage
+            if self.p.targets[t].host.is_some() {
+                self.hcnt -= 1;
+            }
         }
+    }
+
+    /// Cycle 54: `pdlang_send_message(ctx, hash, delay_ms, f, n)` between process calls, `now` =
+    /// the samples processed so far (hvcc's blockStartTimestamp). Returns the ABI's result.
+    fn host_send(&mut self, now: u32, hash: u32, delay_ms: f64, f: &[f32]) -> i32 {
+        let n = f.len() as u32;
+        let t = self
+            .p
+            .targets
+            .iter()
+            .position(|t| t.host == Some(hash) && t.npay == n);
+        let t = match t {
+            Some(t) => t,
+            // a receiver this patch has, but a float count it was not compiled for
+            None if self.p.targets.iter().any(|t| t.host == Some(hash)) => return 0,
+            // hvcc: queued, then dropped at drain (`default: return;`, [Q3])
+            None => return 1,
+        };
+        if self.hcnt >= self.p.host_nodes {
+            return 0;
+        }
+        let k = self
+            .tgt
+            .iter()
+            .position(|x| *x < 0)
+            .expect("a free node (host_nodes reserved)");
+        let ts = now.wrapping_add((delay_ms.max(0.0) * (self.sr / 1000.0)) as u32);
+        self.ts[k] = ts;
+        self.sq[k] = self.seq;
+        self.seq = self.seq.wrapping_add(1);
+        self.tgt[k] = t as i32;
+        for (j, x) in f.iter().enumerate() {
+            self.pay[k][j] = *x;
+        }
+        if ts < self.qmin {
+            self.qmin = ts;
+        }
+        self.hcnt += 1;
+        1
     }
 
     fn exec(&mut self, t: usize, ts: u32, pay: &[f32]) {
@@ -10150,6 +10659,8 @@ impl<'a> QMachine<'a> {
                         QE::Sr => self.sr as f32,
                         QE::Now => ts as f32,
                         QE::Pay(j) => pay[*j as usize],
+                        QE::Floor(a) => Self::val(loc, a).floor(),
+                        QE::Ceil(a) => Self::val(loc, a).ceil(),
                     };
                     loc[*i as usize] = v;
                 }
@@ -10253,6 +10764,13 @@ fn lib_dollar(tok: &str, vals: &[Arg]) -> Option<Arg> {
 /// (`PdParser.__resolve_object_args`), inlets / outlets ordered by x (stable),
 /// `, f N` width suffixes stripped.
 fn lib_template(src: &str, n: &Node) -> Result<Tmpl, String> {
+    lib_template_opts(src, n, false)
+}
+
+/// Cycle 54: `zero_default` = pd2hv's reading of a `\$k` that has neither a creation arg nor an
+/// `@hv_arg` default: "0" (`PdParser.__resolve_object_args`, quotes [A1]); the abstraction then
+/// takes as many args as its highest `\$k` (the MIDI input objects, which declare no `@hv_arg`).
+fn lib_template_opts(src: &str, n: &Node, zero_default: bool) -> Result<Tmpl, String> {
     let mut recs: Vec<Vec<String>> = Vec::new();
     let mut cur = String::new();
     for li in src.lines() {
@@ -10301,7 +10819,24 @@ fn lib_template(src: &str, n: &Node) -> Result<Tmpl, String> {
             }
         }
     }
-    let nargs = defaults.iter().map(|(k, _)| *k).max().unwrap_or(0);
+    let mut nargs = defaults.iter().map(|(k, _)| *k).max().unwrap_or(0);
+    if zero_default {
+        for t in &recs {
+            for tok in t.iter().skip(2) {
+                let mut rest = tok.as_str();
+                while let Some(i) = rest.find("\\$") {
+                    let digits: String = rest[i + 2..]
+                        .chars()
+                        .take_while(|c| c.is_ascii_digit())
+                        .collect();
+                    if let Ok(k) = digits.parse::<usize>() {
+                        nargs = nargs.max(k);
+                    }
+                    rest = &rest[i + 2..];
+                }
+            }
+        }
+    }
     if n.args.len() > nargs {
         return Err(cerr(
             n,
@@ -10325,7 +10860,18 @@ fn lib_template(src: &str, n: &Node) -> Result<Tmpl, String> {
                     i + 1,
                     n.name
                 );
-                return Err(cerr(n, &format!("{} (its `@hv_arg` is a float)", why)));
+                return Err(cerr(
+                    n,
+                    &format!(
+                        "{} ({})",
+                        why,
+                        if zero_default {
+                            "pd2hv substitutes it as text into `\\$k`; only numbers are verified"
+                        } else {
+                            "its `@hv_arg` is a float"
+                        }
+                    ),
+                ));
             }
         }
     }
@@ -10448,7 +10994,7 @@ fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), String> {
                     None
                 };
             }
-            if is_value_obj(n) || queue_lib(&n.name).is_some() {
+            if is_value_obj(n) || queue_lib(&n.name).is_some() || midi_lib(&n.name).is_some() {
                 Some((n.clone(), has_input))
             } else {
                 None
@@ -10462,9 +11008,11 @@ fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), String> {
         if rounds > 10_000 {
             return Err(cerr(&x, QUEUE_SIZE_REFUSAL));
         }
-        let t = match queue_lib(&x.name) {
-            Some(src) => lib_template(src, &x)?,
-            None => expansion(&x, has_input)?.expect("value objects expand"),
+        let t = match (queue_lib(&x.name), midi_lib(&x.name)) {
+            (Some(src), _) => lib_template(src, &x)?,
+            // Cycle 54: a MIDI input object = its libs/pd text, `\$k` defaulting to 0.
+            (None, Some(src)) => lib_template_opts(src, &x, true)?,
+            (None, None) => expansion(&x, has_input)?.expect("value objects expand"),
         };
         let org = origin
             .get(&x.index)
@@ -10604,6 +11152,8 @@ struct QSim<'a> {
     origin: SynOrigin,
     cells: Vec<f32>,
     cell_of: HashMap<usize, u32>,
+    /// Cycle 54: `__pack`'s element cells, per (node, element).
+    pack_cells: HashMap<(usize, usize), u32>,
     delays: Vec<QDelay>,
     delay_of: HashMap<usize, u32>,
     targets: Vec<QTarget>,
@@ -10917,6 +11467,67 @@ impl<'a> QSim<'a> {
                 }
                 _ => return Ok(()), // cSystem_onMessage: `else return;`
             }
+        }
+        // Cycle 54: libs/pd/int.pd's `__floor` / `__ceil` (HvControlUnop.c:42-43) on a run-time
+        // float; a bang / symbol: cUnop_onMessage acts on floats only.
+        if nm == HV_FLOOR || nm == HV_CEIL {
+            let v = match &first_f {
+                Some(v) => v.clone(),
+                None => return Ok(()),
+            };
+            let r = match v {
+                QV::K(x) => QV::K(if nm == HV_FLOOR { x.floor() } else { x.ceil() }),
+                l => self.let_(
+                    out,
+                    if nm == HV_FLOOR {
+                        QE::Floor(l)
+                    } else {
+                        QE::Ceil(l)
+                    },
+                )?,
+            };
+            return self.emit(node, 0, &[QAtom::F(r)], out, depth);
+        }
+        // Cycle 54: `__pack` (cPack_onMessage, HvControlPack.c:39-67) with run-time floats: one
+        // state cell per element (init = the creation values); inlet 0 stores elements
+        // min(N, len)-1 .. 0 that are floats (a bang is skipped) and sends every element; inlet j > 0
+        // stores a float at j. A symbol (hvcc stores a hash) is refused.
+        if nm == HV_PACK {
+            let width = n.args.len();
+            if inlet >= width {
+                return Err(cerr(n, &format!("`pack` has no inlet {}", inlet)));
+            }
+            let cells: Vec<u32> = (0..width)
+                .map(|i| {
+                    if let Some(c) = self.pack_cells.get(&(node, i)) {
+                        return *c;
+                    }
+                    let c = self.cells.len() as u32;
+                    self.cells.push(c_float_literal(num(i)));
+                    self.pack_cells.insert((node, i), c);
+                    c
+                })
+                .collect();
+            if inlet == 0 {
+                for i in (0..width.min(msg.len())).rev() {
+                    match &msg[i] {
+                        QAtom::F(v) => self.push(out, QStmt::Store(cells[i], v.clone()))?,
+                        QAtom::Sym(_) => return Err(cerr(n, QUEUE_VALUE_REFUSAL)),
+                        QAtom::Bang => {}
+                    }
+                }
+                let mut m = Vec::with_capacity(width);
+                for c in &cells {
+                    let v = self.let_(out, QE::Load(*c))?;
+                    m.push(QAtom::F(v));
+                }
+                return self.emit(node, 0, &m, out, depth);
+            }
+            return match &msg[0] {
+                QAtom::F(v) => self.push(out, QStmt::Store(cells[inlet], v.clone())),
+                QAtom::Sym(_) => Err(cerr(n, QUEUE_VALUE_REFUSAL)),
+                QAtom::Bang => Ok(()),
+            };
         }
         if is_hv_prim(n) {
             return Err(cerr(n, QUEUE_OBJ_REFUSAL));
@@ -11565,9 +12176,24 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
             }
         }
     }
+    // Cycle 54 (B60 step 1): in a patch with a MIDI input object, every receive of one of hvcc's
+    // MIDI input receiver names is a HOST receiver (addressed by its hash, `pdlang_send_message`).
+    let midi = patch.nodes.iter().any(is_midi_in_obj);
+    let mut host_names: Vec<String> = if midi {
+        bus.keys()
+            .filter(|k| MIDI_IN_RECEIVERS.contains(&k.as_str()))
+            .cloned()
+            .collect()
+    } else {
+        Vec::new()
+    };
+    host_names.sort();
     for n in &p.nodes {
-        if is_recv_obj(n) && !senders.contains(&bus_name(n)?) {
-            return Err(cerr(n, QUEUE_HOST_REFUSAL));
+        if is_recv_obj(n) {
+            let nm = bus_name(n)?;
+            if !senders.contains(&nm) && !host_names.contains(&nm) {
+                return Err(cerr(n, QUEUE_HOST_REFUSAL));
+            }
         }
         if n.kind == NodeKind::Object && !is_signal_obj(n) {
             if let Some(why) = refused_reason(n) {
@@ -11638,6 +12264,7 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
         origin,
         cells: Vec::new(),
         cell_of: HashMap::new(),
+        pack_cells: HashMap::new(),
         delays,
         delay_of,
         targets: vec![QTarget::default()],
@@ -11652,6 +12279,38 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
     }
     sim.targets[0].body = body;
     sim.targets[0].nlocals = sim.nloc;
+    // Cycle 54: one HOST target per (host receiver, float count 1..=HOST_MAX_FLOATS): the message's
+    // floats go out of every receiver of the name, in hvcc's receiver order (the bus order, as an
+    // in-patch `s`), at the message's own ts (Heavy_NAME.cpp scheduleMessageForReceiver, [Q3]).
+    for name in &host_names {
+        let h = hv_hash_str(name);
+        let rs = sim.bus.get(name).cloned().unwrap_or_default();
+        for k in 1..=HOST_MAX_FLOATS {
+            if sim.targets.len() >= MAX_QUEUE_TARGETS {
+                return Err(format!("control: {}", QUEUE_SIZE_REFUSAL));
+            }
+            sim.nloc = 0;
+            let mut body = Vec::new();
+            let mut msg = Vec::new();
+            for j in 0..k {
+                let l = sim.nloc;
+                sim.nloc += 1;
+                body.push(QStmt::Let(l, QE::Pay(j)));
+                msg.push(QAtom::F(QV::L(l)));
+            }
+            for r in &rs {
+                sim.emit(*r, 0, &msg, &mut body, 0)?;
+            }
+            sim.targets.push(QTarget {
+                delay: None,
+                host: Some(h),
+                shape: vec![QShape::F; k as usize],
+                npay: k,
+                nlocals: sim.nloc,
+                body,
+            });
+        }
+    }
     while let Some(t) = sim.todo.pop() {
         sim.nloc = 0;
         let tg = sim.targets[t as usize].clone();
@@ -11751,7 +12410,12 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
         delays[d].bound = *b;
     }
     let nflush = delays.iter().filter(|d| d.flushed).count();
-    let capacity = (HV_DELAY_SLOTS * nd + 1 + nflush) as u32;
+    let host_nodes = if targets.iter().any(|t| t.host.is_some()) {
+        HOST_NODES
+    } else {
+        0
+    };
+    let capacity = (HV_DELAY_SLOTS * nd + 1 + nflush) as u32 + host_nodes;
     let max_pay = targets.iter().map(|t| t.npay).max().unwrap_or(0);
     Ok(QueuePlan {
         cells: sim.cells,
@@ -11759,6 +12423,7 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
         targets,
         capacity,
         max_pay,
+        host_nodes,
     })
 }
 
@@ -13431,5 +14096,182 @@ mod sigctl_tests {
         )
         .unwrap_err();
         assert!(!SIGCTL_NEW.iter().any(|t| e.contains(t)), "{}", e);
+    }
+}
+
+#[cfg(test)]
+mod midiin_tests {
+    use super::*;
+    use crate::pdparse::parse_patch;
+
+    const MIDI: &str =
+        "/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/midi";
+
+    fn plan(pd: &str) -> QueuePlan {
+        ControlPlan::build(&parse_patch(pd).expect("parses"))
+            .expect("lowers")
+            .expect("engaged")
+            .queue
+            .expect("a queue plan")
+    }
+    fn err(pd: &str) -> String {
+        ControlPlan::build(&parse_patch(pd).expect("parses")).expect_err("refused")
+    }
+    /// An event list (harness/midi_test_events.txt format).
+    pub fn events(text: &str) -> Vec<HostEvent> {
+        let mut v = Vec::new();
+        for l in text.lines() {
+            let t: Vec<&str> = l.split_whitespace().collect();
+            match t.first() {
+                Some(&"send") => v.push(Ok((
+                    u32::from_str_radix(t[1], 16).unwrap(),
+                    t[2].parse().unwrap(),
+                    t[3..]
+                        .iter()
+                        .map(|x| if *x == "?" { 0.0 } else { x.parse().unwrap() })
+                        .collect(),
+                ))),
+                Some(&"process") => v.push(Err(t[1].parse().unwrap())),
+                _ => {}
+            }
+        }
+        v
+    }
+    fn trace(q: &QueuePlan, ev: &str) -> Vec<String> {
+        q.run_host(48000.0, &events(ev))
+            .0
+            .into_iter()
+            .map(|(ts, l, a)| {
+                let s: Vec<String> = a
+                    .iter()
+                    .map(|x| match x {
+                        TVal::Bang => "bang".into(),
+                        TVal::F(f) => format!("{}", f),
+                        TVal::S(s) => s.clone(),
+                    })
+                    .collect();
+                format!(
+                    "[@ {:.3}] {}: {}",
+                    ts as f64 * 1000.0 / 48000.0,
+                    l,
+                    s.join(" ")
+                )
+            })
+            .collect()
+    }
+
+    /// The receiver identities = hvcc's test_midi.cpp hashes (quotes [D4]).
+    #[test]
+    fn midi_receiver_hashes_are_hvccs() {
+        let want = [
+            ("__hv_notein", 0x67E3_7CA3u32),
+            ("__hv_ctlin", 0x41BE_0F9C),
+            ("__hv_polytouchin", 0xBC53_0F59),
+            ("__hv_pgmin", 0x2E1E_A03D),
+            ("__hv_touchin", 0x5539_25BD),
+            ("__hv_bendin", 0x3083_F0F7),
+            ("__hv_midiin", 0x1496_31BE),
+            ("__hv_midirealtimein", 0x6FFF_0BCF),
+        ];
+        for (n, h) in want {
+            assert_eq!(hv_hash_str(n), h, "{}", n);
+            assert!(MIDI_IN_RECEIVERS.contains(&n));
+        }
+    }
+
+    /// The reference machine reproduces the goldens of the notein / ctlin families on the
+    /// committed test_midi event list.
+    #[test]
+    fn reference_matches_notein_ctlin_goldens() {
+        let ev = std::fs::read_to_string(format!(
+            "{}/../harness/midi_test_events.txt",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap();
+        for f in [
+            "test-notein",
+            "test-notein-channel",
+            "test-ctlin",
+            "test-ctlin-controller-channel",
+        ] {
+            let pd = std::fs::read_to_string(format!("{}/{}.pd", MIDI, f)).unwrap();
+            let g = std::fs::read_to_string(format!("{}/{}.golden.txt", MIDI, f)).unwrap();
+            let q = plan(&pd);
+            assert_eq!(q.host_nodes, HOST_NODES);
+            assert_eq!(trace(&q, &ev), g.lines().collect::<Vec<_>>(), "{}", f);
+        }
+    }
+
+    /// `pdlang_send_message`'s results: unknown hash 1 (hvcc queues and drops), a count with no
+    /// target 0, more than HOST_NODES pending 0; a delayed send lands at ts = now + delay samples.
+    #[test]
+    fn host_send_results_and_bound() {
+        let q = plan("#N canvas 0 0 100 100 10;\n#X obj 0 0 touchin;\n#X obj 0 30 print t;\n#X connect 0 0 1 0;\n");
+        let mut ev = vec![
+            Ok((0x1234_5678, 0.0, vec![1.0])),
+            Ok((0x5539_25BD, 0.0, vec![1.0, 2.0, 3.0, 4.0, 5.0])),
+        ];
+        for i in 0..(HOST_NODES + 1) {
+            ev.push(Ok((0x5539_25BD, 0.0, vec![i as f32, 0.0])));
+        }
+        ev.push(Err(1));
+        let (p, rc) = q.run_host(48000.0, &ev);
+        assert_eq!(rc[0], 1);
+        assert_eq!(rc[1], 0);
+        assert!(rc[2..2 + HOST_NODES as usize].iter().all(|r| *r == 1));
+        assert_eq!(rc[2 + HOST_NODES as usize], 0);
+        assert_eq!(p.len(), HOST_NODES as usize);
+        let (p, _) = q.run_host(
+            48000.0,
+            &[Err(100), Ok((0x5539_25BD, 1.0, vec![9.0, 0.0])), Err(200)],
+        );
+        assert_eq!(p[0].0, 148);
+    }
+
+    /// `int`'s floor / ceil and `pack` on run-time host floats (probe p54d's shape).
+    #[test]
+    fn int_and_pack_on_host_floats() {
+        let pd = std::fs::read_to_string(format!(
+            "{}/../harness/evidence/midiin-cycle54/probes/p54d_touch_int.pd",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap();
+        let q = plan(&pd);
+        let t = trace(&q, "send 553925bd 0 7 0\nsend 553925bd 0 10 1\nprocess 1\n");
+        assert_eq!(
+            t,
+            [
+                "[@ 0.000] pos: 2",
+                "[@ 0.000] neg: -2",
+                "[@ 0.000] pos: 3",
+                "[@ 0.000] neg: -3"
+            ]
+        );
+        let q = plan(&std::fs::read_to_string(format!("{}/test-bendin.pd", MIDI)).unwrap());
+        let t = trace(&q, "send 3083f0f7 0 5 3\nprocess 1\n");
+        assert_eq!(t, ["[@ 0.000] print: 5 4"]);
+    }
+
+    /// Refusals: coupled to a signal object, too many / non-number creation args; a plain `r
+    /// __hv_notein` without a MIDI object keeps D102 (never fires, no queue plan).
+    #[test]
+    fn midi_refusals_and_d102_unchanged() {
+        let e = err("#N canvas 0 0 100 100 10;\n#X obj 0 0 notein;\n#X obj 0 30 osc~;\n#X obj 0 60 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n");
+        assert!(
+            e.contains(MIDI_SIGNAL_REFUSAL) && e.contains("(node 0)"),
+            "{}",
+            e
+        );
+        let e = err("#N canvas 0 0 100 100 10;\n#X obj 0 0 notein 1 2;\n#X obj 0 30 print n;\n#X connect 0 0 1 0;\n");
+        assert!(
+            e.contains(QUEUE_ARGS_REFUSAL) && e.contains("at most 1"),
+            "{}",
+            e
+        );
+        let e = err("#N canvas 0 0 100 100 10;\n#X obj 0 0 ctlin foo;\n#X obj 0 30 print n;\n#X connect 0 0 1 0;\n");
+        assert!(e.contains(QUEUE_ARGS_REFUSAL), "{}", e);
+        let p = ControlPlan::build(&parse_patch("#N canvas 0 0 100 100 10;\n#X obj 0 0 r __hv_notein;\n#X obj 0 30 print n;\n#X connect 0 0 1 0;\n").unwrap())
+            .unwrap();
+        assert!(p.map(|c| c.queue.is_none()).unwrap_or(true));
     }
 }

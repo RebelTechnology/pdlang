@@ -1018,3 +1018,47 @@ objects). The `snapshot~` / `threshold~` input is any signal pdlang's graph walk
 the probes use `phasor~` (exact values) and `sig~`; a transcendental input would print libm-dependent digits
 (D-OP1; not probed). Only HV_SIMD_NONE timing is reproduced (the oracle's). A control `line` / `metro` patch with these
 objects goes to the run-time queue, which refuses them (not measured). ARM: link only.
+
+## 22. Host message input and the MIDI input objects (cycle 54, B60 step 1)
+
+Quotes (file:line, verbatim): `harness/evidence/midiin-cycle54/hvcc_quotes.txt` (`quotes.py`, 23 blocks, stale 0). Code:
+`Project/src/control.rs` (`MIDI_IN_CLASSES`, `MIDI_IN_RECEIVERS`, `LIB_NOTEIN` ... `LIB_MIDIREALTIMEIN`, `lib_template_opts`,
+`midi_decoupled`, `build_queue`'s host targets, `QTarget::host`, `QE::Floor` / `QE::Ceil`, QSim's `__pack`, `QMachine::host_send`,
+`QueuePlan::run_host`), `Project/src/slice0.rs` (`build_queue_send` = `pdlang_q_send`, the exported `pdlang_send_message`,
+`QLayout::hcnt`). ABI: `docs/STATE-ABI.md` "Host message input". Driver: `harness/midi_vectors.py`.
+
+**What hvcc's test does** [D1]-[D6]. `test_midi.cpp` reads `test_midi.mid` and, for every event of track 0 in file order,
+calls `sendMessageToReceiverV(<hash>, 0, ...)` (note on/off -> NOTEIN `(pitch, velocity or 0, ch)`, 0xA0 -> POLYTOUCHIN
+`(pressure, note, ch)`, 0xB0 -> CTLIN `(value, cc, ch)`, 0xC0 -> PGMIN `(program, ch)`, 0xD0 -> TOUCHIN, 0xE0 -> BENDIN
+`((d2 << 7) | d1, ch)`, ch 0-based; a realtime status, incl. the 0xFF end-of-track meta event, -> MIDIREALTIMEIN with an
+undefined 2nd float), then ONE `hv_processInline` of 1024 samples. `__hv_midiin` is never sent, so hvcc's own build prints
+nothing for test-midiin, whose golden has 465 lines: upstream marks it `@SkipTest`; here it is ORACLE-BLOCKED (D103).
+Every message has ts 0 and is drained after the constructor's loadbang [Q2] [Q4] [Q6].
+
+**The MIDI objects** are hvcc's libs/pd abstractions, expanded VERBATIM (`LIB_*`) by `lib_template_opts` with pd2hv's rule
+that a `\$k` with no creation arg is "0" [A1] (so `notein` = `notein 0`; an object takes as many args as its highest `\$k`;
+more, or a non-number, is refused). Their bodies (`unpack`, `spigot`, `i`, `==`, `+ 1`, `max 1`, `t`, `f`, `loadbang`) go
+through the existing value-object expansion; two primitives were added to the run-time queue: `__floor` / `__ceil` (libs/pd
+int.pd, `floorf` / `ceilf`, `llvm.floor` / `llvm.ceil`) and `__pack` on run-time floats (one cell per element, hvcc's
+cPack_onMessage). hvcc's quirks come with the text: `ctlin`'s argument cases, the channel outlet's `max 1` that fires even
+when the channel filter drops the message, `pgmin`'s `+ 1`.
+
+**Path.** A patch with a MIDI input object goes straight to the run-time control queue (§14), if no edge joins a signal and a
+control object (else `MIDI_SIGNAL_REFUSAL`, row r54_01). There every `r` of a MIDI receiver name is a HOST receiver: for each
+name and each float count 1..=4 a dispatch target (`QTarget::host` = the name's hash) sends the payload floats out of every
+receiver of the name. `pdlang_send_message` queues such a node (STATE-ABI). The pending-message proof treats a host target like
+a delay's (any number may arrive), so a host body that schedules on a delay without clearing it first is refused as before.
+Every patch without a MIDI input object keeps its path, IR and bytes; a host-less `r` elsewhere keeps D102.
+
+**Measured** (`harness/evidence/midiin-cycle54.txt`). The event list `harness/midi_test_events.txt` (164 sends + `process
+1024`) is extracted by compiling test_midi.cpp VERBATIM against a stub Heavy API, over the .mid that create_test_midi.cpp
+writes (midifile @ 78a85f5: hvcc's checkout lacks the submodule). hvcc's C + test_midi.cpp verbatim (hvT) == hvcc's C +
+`midi_hv_main.c` fed the list (hvN) on all 14 (`logs/hvcc_oracle_verbatim.log`). 13 vectors MATCH all 7 columns + ARM
+(`targets-match.txt`); test_midiin: hvN = hvE = pdlang = empty, golden 465 lines (oracle-blocked). Probes p54a (two notein),
+p54b (`notein 1` channel filter -> `+ 100` / `sel 60`), p54c (host messages vs a `del` at one ts, a delayed send), p54d
+(`touchin` -> `/ 3` -> `i`, floor and ceil) MATCH, goldens hand-written first and equal to hvcc's; n54 rejected.
+
+**Honest limits.** 1..=4 floats per host message, 256 pending (hvcc: any count, an 11 KB buffer). Only float atoms (no
+symbol / bang from the host). `@hv_param` / `@hv_event` / OWL receives and a MIDI patch coupled to the signal graph stay
+refused (later B60 steps). The MIDI OUTPUT objects (`noteout` ...) are not lowered (r54_04). Only HV_SIMD_NONE timing (the
+oracle's); a send from inside the print hook is not modelled. ARM: link only.

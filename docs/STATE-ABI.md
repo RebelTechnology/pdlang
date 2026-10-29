@@ -13,6 +13,8 @@ anchor's IR/object are byte-identical to before (proof:
 int32_t pdlang_ctx_size(void);                         /* bytes to allocate, a multiple of 16, >= 16 */
 void    pdlang_init(void *ctx, double sr);             /* initialise EVERY state cell + k-rate constant */
 void    pdlang_process(void *ctx, float *out, int32_t n); /* ONE block: out[0..n) = L, out[n..2n) = R */
+/* cycle 54, only in a patch with a host receiver (see "Host message input" at the end): */
+int32_t pdlang_send_message(void *ctx, uint32_t receiver_hash, double delay_ms, const float *atoms, int32_t n);
 ```
 
 Emitted by `pdlang render-emit-ctx | render-emit-ctx-wasm | render-emit-ctx-arm
@@ -445,3 +447,46 @@ void pdlang_host_print(void *ctx, const char *label, uint32_t ts_samples,
 - **Known gap:** the signal sweep's render shims do not define the hook, so a print + signal patch
   is not a `harness/corpus.txt` row (its link would fail); its trace is gated by `ctlvec-pdlang`
   (`p3_order_width_dac`), its audio is not.
+
+## Host message input: `pdlang_send_message` (cycle 54, B60 step 1)
+
+```c
+int32_t pdlang_send_message(void *ctx, uint32_t receiver_hash, double delay_ms,
+                            const float *atoms, int32_t n);   /* 1 = queued, 0 = refused */
+```
+
+hvcc's `hv_sendMessageToReceiver(c, hash, delayMs, m)` for a message of `n` floats (quotes:
+`harness/evidence/midiin-cycle54/hvcc_quotes.txt` [Q1]-[Q7]). Emitted ONLY by the ctx ABI, and ONLY for a patch with
+a HOST receiver: today, a patch holding a MIDI input object (`notein ctlin bendin pgmin touchin polytouchin midiin
+midirealtimein`), whose every `r` of one of hvcc's MIDI receiver names (`__hv_notein`, `__hv_ctlin`, ... [C1]) is
+host-addressed. Every other module (all earlier patches) has no such symbol and the same bytes (compare-bin vs
+`3ed8c2d`: 2388 / 0, 990 / 0, 336 / 0). `pdlang_render` has no host input: there a host receiver never fires.
+
+- **Receiver identity = hvcc's hash** of the receive name (`hv_string_to_hash`, MurmurHash2 [Q7]), because that is how
+  a host addresses hvcc's receivers (`HV_HASH_NOTEIN 0x67E37CA3` in test_midi.cpp [D4]); a host written for hvcc's
+  API passes the same constant (unit test `midi_receiver_hashes_are_hvccs`).
+- **Timestamp:** `ts = now + (uint32_t)(max(0, delay_ms) * (sr / 1000.0))`, f64, with `now` = the samples processed
+  so far = hvcc's `blockStartTimestamp` between `process` calls [Q1] (a NaN / huge delay is C UB in hvcc; pdlang's
+  `fptoui` is not characterised).
+- **Queue order:** the message becomes a node of the run-time control queue (4r) with the next insertion number, so
+  it runs at its `ts`, FIFO behind every message already queued for that ts — hvcc drains its input queue into `mq`
+  at the start of the next `process()` and `mq_addMessageByTimestamp` is FIFO on ties [Q4] [Q6]; nothing runs between a
+  host's call and that next `process`, so the order is the same. The constructor's loadbang (node 0, ts 0) precedes
+  every host message at ts 0 [Q2]; probe p54c (a `del 10` queued at ts 0 vs host messages sent at 10 ms with delay 0
+  and 5) MATCHES hvcc.
+- **Dispatch:** each receiver of the name, in hvcc's receiver order (the bus order), gets the floats as one message
+  ([Q3]; probe p54a: two `notein`).
+- **Results:** `1` queued; `1` also for a hash with no receiver in this patch (hvcc queues it and drops it at the
+  drain, [Q3] `default: return;`); `0` for `n` outside 1..=4 (`HOST_MAX_FLOATS`: one compiled dispatch target per
+  receiver and float count; hvcc would deliver any count — a pdlang limit) and when 256 host messages
+  (`HOST_NODES`) are already pending (hvcc returns false when its 11 KB input ring buffer is full; the capacities
+  differ). Unit tests `host_send_results_and_bound`, `jit_equals_reference_host_input`.
+- **Contract:** call it between `pdlang_process` calls (not from inside `pdlang_host_print`: hvcc would stamp such
+  a message with the block start and run it next block, pdlang with the current sample — not modelled); not
+  thread-safe per ctx (rule 5).
+
+**Layout (cell group 4r, additive).** In a queue patch with host targets the node count is `N = 8 x D + 1 + F +
+256`, the payload width `P >= 4`, and ONE word follows the scratch word: `q_hcnt` (u32, pending host messages,
+init 0; incremented by a send, decremented when such a node is dispatched). Example (measured from the emitted IR):
+verbatim `test-notein.pd` (D = 0): N = 257, P = 4, 5 dispatch targets (the loadbang + `__hv_notein` x 1..4 floats),
+`pdlang_ctx_size()` = **7280**.
