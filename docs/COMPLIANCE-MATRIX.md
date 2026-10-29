@@ -5,7 +5,7 @@ Owner: the JUDGE (Plan D13). An at-a-glance map of how much of hvcc's Pd object 
 itself (C6). Evidence and commentary live in the PROGRESS rulings and `harness/evidence/`,
 not here.
 
-Last updated: cycle 42
+Last updated: cycle 43
 
 ## Legend
 
@@ -73,13 +73,14 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `&&` `\|\|` `&` `\|` `<<` `>>` | logical / bitwise | static | trace | trace |
 | `>` `<` `==` `!=` `>=` `<=` | comparison | static | trace | trace |
 | `sqrt` `abs` `exp` `log` `sin` `cos` `tan` `atan` `wrap` | unary math | static | trace | trace |
-| `float`/`f` `int`/`i` | storage | none | — | — |
+| `float`/`f` `int`/`i` | storage | static | trace | trace |
 | `bang`/`b` | bang | static | trace | trace |
 | `metro` `timer` | timing | none | — | — |
-| `pack` `unpack` | list pack / unpack | none | — | — |
+| `pack` `unpack` | list pack / unpack | static | trace | trace |
 | `list` | list ops | none | — | — |
-| `route` `select`/`sel` `moses` | routing | none | — | — |
-| `spigot` `change` `swap` | gating | none | — | — |
+| `route` `select`/`sel` `moses` | routing | static | trace | trace |
+| `spigot` `change` `swap` | gating | static | trace | trace |
+| `clip` `mtof` `ftom` `dbtopow` `dbtorms` `powtodb` `rmstodb` | unit conversion | static | trace | trace |
 | `random` | random | none | — | — |
 | `tabread` `tabwrite` `tabhead` | table I/O | none | — | — |
 | `midiin` `notein` `ctlin` `makenote` … | MIDI | none | — | — |
@@ -102,8 +103,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 |---|---|
 | Signal objects lowered (`subset` or `static`) | 44 of 55 listed |
 | Signal objects `inf` on native and wasm | 44 |
-| Control objects lowered (`static`) | 40 |
-| hvcc verbatim `tests/test_control.py` vectors passing native + wasm (trace) | 42 of 108 |
+| Control objects lowered (`static`) | 57 |
+| hvcc verbatim `tests/test_control.py` vectors passing native + wasm (trace) | 60 of 108 |
 | hvcc verbatim `tests/pd/signal/*.pd` passing native + wasm | 12 |
 | Objects with Parser `full` | 0 |
 | Objects fully compliant | 0 |
