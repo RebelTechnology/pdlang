@@ -5,7 +5,7 @@ Owner: the JUDGE (Plan D13). An at-a-glance map of how much of hvcc's Pd object 
 itself (C6). Evidence and commentary live in the PROGRESS rulings and `harness/evidence/`,
 not here.
 
-Last updated: cycle 46
+Last updated: cycle 47
 
 ## Legend
 
@@ -85,9 +85,11 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `route` `select`/`sel` `moses` | routing | static | trace | trace |
 | `spigot` `change` `swap` | gating | static | trace | trace |
 | `clip` `mtof` `ftom` `dbtopow` `dbtorms` `powtodb` `rmstodb` | unit conversion | static | trace | trace |
-| `random` | random | none | — | — |
+| `random` | random | subset | trace | trace |
 | `tabread` `tabwrite` `tabhead` | table I/O | none | — | — |
-| `midiin` `notein` `ctlin` `makenote` … | MIDI | none | — | — |
+| `makenote` `stripnote` | MIDI note helpers | subset | trace | trace |
+| `tgl` | toggle | subset | trace | trace |
+| `midiin` `notein` `ctlin` … | MIDI | none | — | — |
 | `expr` `if` | expression (Phase 5) | none | — | — |
 
 ## hvcc behaviours
@@ -98,6 +100,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Fused multiply-add where hvcc fuses (`fma_replacement`) | PASS |
 | Signed zero at `dac~` (`y + 0.0f`) | PASS |
 | Control fan-out in `#X connect` file order | PASS |
+| `#X declare` / `#X f` records take no object ordinal | PASS |
+| Escaped space kept in one atom | PASS |
+| Empty object box ignored | PASS |
 | Persistent-state ABI (`render-emit-ctx`) identical to `pdlang_render` | PASS |
 | ARM hard-float ABI (AAPCS-VFP, FPv4-SP-D16) | links |
 
@@ -107,8 +112,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 |---|---|
 | Signal objects lowered (`subset` or `static`) | 44 of 55 listed |
 | Signal objects `inf` on native and wasm | 44 |
-| Control objects lowered (`static` or `subset`) | 63 |
-| hvcc verbatim `tests/test_control.py` vectors passing native + wasm (trace) | 74 of 108 |
+| Control objects lowered (`static` or `subset`) | 67 |
+| hvcc verbatim `tests/test_control.py` vectors passing native + wasm (trace) | 80 of 108 |
 | hvcc verbatim `tests/pd/signal/*.pd` passing native + wasm | 12 |
 | Objects with Parser `full` | 0 |
 | Objects fully compliant | 0 |

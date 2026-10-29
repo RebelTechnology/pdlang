@@ -1,6 +1,9 @@
 //! pdlang -- the library behind the `pdlang` driver.
 //!
-//! * [`pdparse`]: pdlang's own `.pd` patch parser;
+//! * [`pdtree`]: the `.pd` front end the driver ships (Pd tokenizer [`pdlex`] + canvas tree,
+//!   lowered to a [`pdparse::Patch`] by `pdtree::parse_patch_file`, cycle 47 B-OP3 S3);
+//! * [`pdparse`]: the `Patch` data model, and the legacy flat parser `parse_patch` the unit tests
+//!   still call;
 //! * [`slice0`]: the graph walk that lowers a parsed patch to LLVM IR
 //!   (`pdlang_render`, or the persistent-state ABI of docs/STATE-ABI.md);
 //! * [`control`]: the static control (message) schedule;

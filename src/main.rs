@@ -23,12 +23,12 @@
 //! to stderr and exit 2 without writing any file.
 
 use inkwell::context::Context;
-use pdlang::pdparse;
 use pdlang::slice0::{
     build_ctx_module_from_graph_opts, build_module_from_graph_opts, DEFAULT_MAX_SR,
     DEFAULT_MAX_SR_ARM,
 };
 use pdlang::{emit_arm_object, emit_native_object, emit_object_for_triple, init_all_targets};
+use pdlang::{pdparse, pdtree};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -135,7 +135,7 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
             return 13;
         }
     };
-    let patch = match pdparse::parse_patch(&text) {
+    let patch = match pdtree::parse_patch_file(&pd, &text) {
         Ok(p) => p,
         Err(e) => {
             eprintln!("PARSE FAILED: {}", e);
@@ -144,6 +144,15 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
     };
     println!("== parsed {} ==", pd);
     print!("{}", pdparse::dump(&patch));
+
+    // A box hvcc would resolve to a user abstraction is refused, not lowered (pdtree::user_abstractions).
+    let abs = pdtree::user_abstractions(&pdtree::PdFile::parse(&pd, &text));
+    if !abs.is_empty() {
+        for d in &abs {
+            eprintln!("{}", d.render(&pd));
+        }
+        return 15;
+    }
 
     init_all_targets();
     let ctx = Context::create();
@@ -378,6 +387,28 @@ mod tests {
         let exists = o.exists();
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(rc, 13);
+        assert!(!exists);
+    }
+
+    /// S3: a patch the front end rejects is still rc 14 (`PARSE FAILED`) and writes no output.
+    #[test]
+    fn rejected_patch_is_rc_14() {
+        let base = std::env::var_os("KIROCREW_SCRATCH")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        let dir = base.join(format!("pdlang_cli_reject_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pd = dir.join("bad.pd");
+        std::fs::write(&pd, "#N canvas 0 0 1 1 10;\n#X connect 0 x 0 0;\n").unwrap();
+        let o = dir.join("x.o");
+        let rc = run(&argv(&[
+            "render-emit-mul",
+            pd.to_str().unwrap(),
+            o.to_str().unwrap(),
+        ]));
+        let exists = o.exists();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(rc, 14);
         assert!(!exists);
     }
 }

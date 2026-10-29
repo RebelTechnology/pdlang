@@ -4345,6 +4345,9 @@ fn build_graph_module<'ctx>(
         match ControlPlan::build(patch) {
             Ok(ref p) if plan_prints(p) || crate::control::is_control_only(patch) => {}
             Err(e) if has_print_obj => return Err(e),
+            // Cycle 47: a shape hvcc rejects too (its expect-error vectors, e.g.
+            // test_trigger_invalid_args: a lone `t f 1 2 b a e`) names its cause.
+            Err(e) if e.contains(crate::control::HVCC_REJECTS) => return Err(e),
             _ => return Err("patch has no dac~ node".to_string()),
         }
     }
