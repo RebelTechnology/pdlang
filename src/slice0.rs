@@ -5246,9 +5246,17 @@ fn build_graph_module_inner<'ctx>(
     // schedule is folded at compile time on a copy (docs/DESIGN-control-runtime.md section 18),
     // so nothing at run time reads or writes these words yet (docs/STATE-ABI.md 4s).
     if let Some(c) = st.ctxp {
+        // A `table del-<name>` the delay-line plan owns (cycle 33: a bare vd~ table, hvcc's
+        // verbatim test-vd.pd) keeps its delay-line storage only (no second copy, no IR change).
+        let delay_owned = |nm: &str| {
+            srp.delay
+                .tables
+                .iter()
+                .any(|t| nm == t.name || nm == format!("del-{}", t.name))
+        };
         for (ti, d) in crate::control::table_defs(patch)?.iter().enumerate() {
             let words = d.len as usize;
-            if words == 0 {
+            if words == 0 || delay_owned(&d.name) {
                 continue;
             }
             let buf = st.alloc_words(&builder, c, f32t.into(), &format!("tab{}_buf", ti), words);
@@ -5258,11 +5266,8 @@ fn build_graph_module_inner<'ctx>(
                     .build_memset(buf, 4, ctx.i8_type().const_zero(), bytes)
                     .unwrap();
             } else {
-                let vals: Vec<FloatValue> = d
-                    .init
-                    .iter()
-                    .map(|v| f32t.const_float(*v as f64))
-                    .collect();
+                let vals: Vec<FloatValue> =
+                    d.init.iter().map(|v| f32t.const_float(*v as f64)).collect();
                 let aty = f32t.array_type(words as u32);
                 let g = module.add_global(aty, None, &format!("pdlang_tab{}_init", ti));
                 g.set_linkage(Linkage::Private);
@@ -11430,6 +11435,68 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Cycle 50 (B19 step 13, docs/STATE-ABI.md 4s): every control table with at least one element
+    /// gets `len` f32 words AFTER every other slot; `pdlang_init` writes hvcc's construction
+    /// contents (`#A` values, zero-padded; a `table` object: zeros) into a garbage ctx, and
+    /// `pdlang_ctx_size` covers them. A patch without a table has no such slot (unchanged IR).
+    #[test]
+    fn ctx_control_table_storage_init() {
+        use inkwell::targets::{InitializationConfig, Target};
+        use inkwell::OptimizationLevel;
+        let text = "#N canvas 0 0 100 100 10;\n#X obj 10 10 osc~ 440;\n#X obj 10 40 dac~;\n\
+            #N canvas 0 22 450 278 (subpatch) 0;\n#X array a 4 float 3;\n#A 0 1 0 -1;\n\
+            #X restore 10 10 graph;\n#X obj 10 10 table z 2;\n#X obj 10 10 table e;\n\
+            #X connect 0 0 1 0;\n";
+        let patch = crate::pdtree::parse_patch_file("t.pd", text).expect("parses");
+        let ctx = Context::create();
+        let m =
+            build_ctx_module_from_graph_seeded(&ctx, "pdlang_graph", &patch, None).expect("lowers");
+        let ir = m.print_to_string().to_string();
+        let init = ir_fn(&ir, "pdlang_init");
+        let off = |name: &str| -> usize {
+            let k = init
+                .find(&format!(
+                    "%{} = getelementptr inbounds i8, ptr %ctx, i32 ",
+                    name
+                ))
+                .unwrap_or_else(|| panic!("no {} in init:\n{}", name, init));
+            let rest = &init[k..];
+            let rest = &rest[rest.find("i32 ").unwrap() + 4..];
+            rest[..rest.find('\n').unwrap()].trim().parse().unwrap()
+        };
+        let (o0, o1) = (off("tab0_buf"), off("tab1_buf"));
+        assert_eq!(o1, o0 + 16, "tab1 follows tab0's 4 words");
+        assert!(
+            !init.contains("%tab2_buf"),
+            "a zero-length table has no slot"
+        );
+        assert!(ir.contains("@pdlang_tab0_init = private constant [4 x float]"));
+        Target::initialize_native(&InitializationConfig::default()).expect("native target");
+        let ee = m
+            .create_jit_execution_engine(OptimizationLevel::None)
+            .expect("jit engine");
+        type SizeFn = unsafe extern "C" fn() -> i32;
+        type InitFn = unsafe extern "C" fn(*mut u8, f64);
+        let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.expect("size");
+        let initf = unsafe { ee.get_function::<InitFn>("pdlang_init") }.expect("init");
+        let sz = unsafe { size.call() } as usize;
+        assert!(sz >= o1 + 8 && sz.is_multiple_of(16));
+        let mut buf = vec![0xA5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5u128; sz / 16];
+        unsafe { initf.call(buf.as_mut_ptr() as *mut u8, 48000.0) };
+        let bytes: &[u8] = unsafe { std::slice::from_raw_parts(buf.as_ptr() as *const u8, sz) };
+        let word = |o: usize| f32::from_le_bytes(bytes[o..o + 4].try_into().unwrap());
+        let got: Vec<f32> = (0..6).map(|i| word(o0 + 4 * i)).collect();
+        assert_eq!(got, vec![1.0, 0.0, -1.0, 0.0, 0.0, 0.0]);
+        // no table: no tab slot at all
+        let plain = build_ctx_from_text(
+            &ctx,
+            "#N canvas 0 0 100 100 10;\n#X obj 10 10 osc~ 440;\n\
+            #X obj 10 40 dac~;\n#X connect 0 0 1 0;\n",
+            &[],
+        );
+        assert!(!plain.print_to_string().to_string().contains("tab0"));
     }
 
     /// `pdlang_ctx_size` covers every slot: the all-kinds patch has 20 four-byte

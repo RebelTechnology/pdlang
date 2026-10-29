@@ -2869,6 +2869,38 @@ mod tests {
         )
     }
 
+    /// Cycle 50 (B19 step 13): the binary's front end fills `Patch::arrays` from the tree — the
+    /// name `$`-resolved (root `$0` = 1001, [A16]), an escaped space kept (`b @hv_table`), `#A`
+    /// rows appended in record order (a row with a non-number skipped, [P5]); `to_patch` and
+    /// `pdparse::parse_patch` leave it empty.
+    #[test]
+    fn array_records_reach_the_patch() {
+        let text = "#N canvas 0 0 100 100 10;\n#N canvas 0 22 450 278 (subpatch) 0;\n\
+            #X array \\$0-a 3 float 3;\n#A 0 1 2;\n#A 5 3;\n#A 0 4 nope;\n#X restore 10 10 graph;\n\
+            #N canvas 0 22 450 278 (subpatch) 0;\n#X array b\\ @hv_table 1 float 2;\n\
+            #X restore 10 10 graph;\n";
+        let p = load_patch_file("t.pd", text).expect("loads");
+        let got: Vec<(String, String, Vec<String>)> = p
+            .arrays
+            .iter()
+            .map(|a| (a.name.clone(), a.size.clone(), a.values.clone()))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                (
+                    "1001-a".into(),
+                    "3".into(),
+                    vec!["1".into(), "2".into(), "3".into()]
+                ),
+                ("b @hv_table".into(), "1".into(), vec![]),
+            ]
+        );
+        assert_eq!(p.arrays[0].at, "t.pd:3:1");
+        assert!(tree(text).to_patch(Compat::Hvcc).unwrap().arrays.is_empty());
+        assert!(pdparse::parse_patch(text).unwrap().arrays.is_empty());
+    }
+
     #[test]
     #[ignore]
     fn pdtree_corpus() {
