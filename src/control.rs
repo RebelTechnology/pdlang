@@ -2220,6 +2220,61 @@ fn gui_name(a: Option<&str>, none: &str) -> Result<Option<String>, ()> {
     }
 }
 
+/// Cycle 56 (w1-cyclone): hvcc's handling of a MESSAGE into a cyclone bitwise abstraction
+/// (`bitand~` `bitor~` `bitxor~` `bitnot~`, libs/cyclone/*.pd: `inlet~` -> `__bit_*~f` only). Its
+/// generated C builds such a message and sends it nowhere (test-bit-and's `mode $1`,
+/// `harness/evidence/cyclone-cycle56/hvcc_gen_C.txt`), so the edge is dropped. A message box or an
+/// unnamed radio (`vradio` / `hradio`, every name `empty`) whose EVERY outgoing edge led only to
+/// such dropped edges then has no effect at all and is removed with its incoming edges, repeatedly
+/// (test-bit-and's `1` -> `vradio` -> `mode $1`). A patch without such an edge is returned unchanged.
+pub fn drop_cyclone_bitwise_messages(patch: &Patch) -> Patch {
+    let is_sig = |i: usize| patch.node(i).map(is_signal_obj).unwrap_or(false);
+    let into_bitwise = |e: &Edge| {
+        patch
+            .node(e.dst_node)
+            .map(|d| d.kind == NodeKind::Object && crate::slice0::is_cyclone_bitwise(&d.name))
+            .unwrap_or(false)
+            && !is_sig(e.src_node)
+    };
+    if !patch.edges.iter().any(into_bitwise) {
+        return patch.clone();
+    }
+    let pure = |n: &Node| match (n.kind, n.name.as_str()) {
+        (NodeKind::Placeholder, "msg") => true,
+        (NodeKind::Object, "vradio" | "hradio") => n.args.iter().all(|a| match a {
+            Arg::Sym(s) => s == "empty" || s.starts_with('#'),
+            _ => true,
+        }),
+        _ => false,
+    };
+    let mut p = patch.clone();
+    p.edges.retain(|e| !into_bitwise(e));
+    // Nodes that lost an outgoing edge; a pure one left with none is removed (with its inputs).
+    let mut lost: Vec<usize> = patch
+        .edges
+        .iter()
+        .filter(|e| into_bitwise(e))
+        .map(|e| e.src_node)
+        .collect();
+    while let Some(i) = lost.pop() {
+        let Some(n) = p.node(i).cloned() else {
+            continue;
+        };
+        if !pure(&n) || p.edges.iter().any(|e| e.src_node == i) {
+            continue;
+        }
+        lost.extend(
+            p.edges
+                .iter()
+                .filter(|e| e.dst_node == i)
+                .map(|e| e.src_node),
+        );
+        p.edges.retain(|e| e.dst_node != i);
+        p.nodes.retain(|x| x.index != i);
+    }
+    p
+}
+
 /// Cycle 51: hvcc's GUI value objects, as pd2hv builds them, BEFORE the control layer sees the
 /// patch. A GUI whose hvcc reading is proven is rewritten; every other GUI is left exactly as it
 /// was, so its pre-cycle-51 refusal fires unchanged (B26).
@@ -2672,6 +2727,12 @@ fn observable_values(patch: &Patch, defs: &[TableDef], sigctl: bool) -> HashSet<
                 }
                 if d.kind == NodeKind::Object && d.name == "print" {
                     print = true;
+                }
+                // Cycle 56: a message into a timed `sig~` ends there (its value cell, an
+                // action); what follows `sig~` is the signal graph, read back only through a
+                // `snapshot~` whose own control outlet is reached separately.
+                if sigctl && d.kind == NodeKind::Object && d.name == "sig~" {
+                    continue;
                 }
             }
             stack.extend(succ(x));
@@ -3373,6 +3434,9 @@ struct Sim<'a> {
     /// Cycle 53: the timed path lowers `sig~` / `snapshot~` / `threshold~` messages (a patch with
     /// a signal -> control object); `false` everywhere else.
     sigctl: bool,
+    /// Cycle 56: per `snapshot~` node, its position in hvcc's signal-function order (the index
+    /// of its `TAtom::Snap` / `TAct::SnapArm` cell); empty everywhere else.
+    snap_k: HashMap<usize, usize>,
 }
 
 const MAX_DEPTH: usize = 256;
@@ -5287,6 +5351,8 @@ pub fn check_lowered_classes(patch: &Patch) -> Result<(), String> {
                 if !gui_named
                     && (LOWERED_SIGNAL.contains(&c)
                         || LOWERED_CONTROL.contains(&c)
+                        // Cycle 56: the cyclone comparison / bitwise signal classes.
+                        || crate::slice0::is_cyclone_signal_class(c)
                         || float_obj_value(n).is_some())
                 {
                     continue;
@@ -5951,12 +6017,21 @@ impl ControlPlan {
                     .collect()
             };
             let (snaps, thrs) = (of("snapshot~"), of("threshold~"));
-            if snaps.len() > 1 || thrs.len() > 1 {
+            // Cycle 56: several `snapshot~`s on the root canvas are ordered as hvcc's signal
+            // functions (`snapshot_signal_order`); a nested one next to another, or a second
+            // `threshold~`, keeps the cycle-53 refusal (B26).
+            let nested = |n: &&Node| n.index >= NESTED_INDEX_BASE;
+            if (snaps.len() > 1 && snaps.iter().any(nested)) || thrs.len() > 1 {
                 return Err(cerr(
-                    if snaps.len() > 1 { snaps[1] } else { thrs[1] },
+                    if thrs.len() > 1 {
+                        thrs[1]
+                    } else {
+                        snaps.iter().copied().find(nested).unwrap_or(snaps[1])
+                    },
                     SIGCTL_MANY_REFUSAL,
                 ));
             }
+            let snaps = snapshot_signal_order(patch, &snaps);
             let thr = match thrs.first() {
                 None => None,
                 Some(t) => {
@@ -6000,10 +6075,7 @@ impl ControlPlan {
                     })
                 }
             };
-            Some(SigCtl {
-                snap: snaps.first().map(|n| n.index),
-                thr,
-            })
+            Some(SigCtl { snaps, thr })
         } else {
             None
         };
@@ -6038,6 +6110,10 @@ impl ControlPlan {
             tab_cur: HashMap::new(),
             tab_x: HashMap::new(),
             sigctl,
+            snap_k: sigctl_plan
+                .as_ref()
+                .map(|s| s.snaps.iter().enumerate().map(|(k, n)| (*n, k)).collect())
+                .unwrap_or_default(),
         };
         let mut root_ops = Vec::new();
         for lb in &loadbangs {
@@ -6426,6 +6502,64 @@ fn thr_args(n: &Node) -> Result<(f32, f32, f32, f32), String> {
     Ok((v[0], t_deb, v[2], r_deb))
 }
 
+/// Cycle 56: the first node index of a flattened sub-canvas (pdparse `SUB_BASE`): a node below
+/// it is on the root canvas.
+const NESTED_INDEX_BASE: usize = crate::pdparse::SUB_BASE;
+
+/// Cycle 56 (w1-cyclone): hvcc's order of the `snapshot~` signal functions [N4]. hv2ir
+/// `HeavyGraph.order_signal_objects`: for every LEAF of the graph (an object with no outgoing
+/// connection) in object order, `get_parent_order` = a post-order walk over each inlet's
+/// connections (inlet order, connection order), each object placed once; `__hv_sample_f` runs
+/// in that order. pdlang applies it to the flattened patch: leaves in node-index order (root
+/// file order), parents by (inlet, `#X connect` order). Only root-canvas `snapshot~`s reach here
+/// when there are several (`NESTED_INDEX_BASE`).
+fn snapshot_signal_order(patch: &Patch, snaps: &[&Node]) -> Vec<usize> {
+    let want: HashSet<usize> = snaps.iter().map(|n| n.index).collect();
+    let mut nodes: Vec<usize> = patch.nodes.iter().map(|n| n.index).collect();
+    nodes.sort_unstable();
+    let mut seen: HashSet<usize> = HashSet::new();
+    let mut order: Vec<usize> = Vec::new();
+    for &leaf in &nodes {
+        if patch.edges.iter().any(|e| e.src_node == leaf) {
+            continue;
+        }
+        // iterative post-order over parents
+        let mut stack: Vec<(usize, bool)> = vec![(leaf, false)];
+        while let Some((x, done)) = stack.pop() {
+            if done {
+                if want.contains(&x) {
+                    order.push(x);
+                }
+                continue;
+            }
+            if !seen.insert(x) {
+                continue;
+            }
+            stack.push((x, true));
+            let mut ins: Vec<(usize, usize, usize)> = patch
+                .edges
+                .iter()
+                .enumerate()
+                .filter(|(_, e)| e.dst_node == x)
+                .map(|(i, e)| (e.dst_inlet, i, e.src_node))
+                .collect();
+            ins.sort_unstable();
+            // pushed in reverse so the first inlet's first connection is walked first
+            for (_, _, p) in ins.into_iter().rev() {
+                if !seen.contains(&p) {
+                    stack.push((p, false));
+                }
+            }
+        }
+    }
+    for n in snaps {
+        if !order.contains(&n.index) {
+            order.push(n.index);
+        }
+    }
+    order
+}
+
 /// Cycle 53: does the patch hold a signal -> control object (`snapshot~`, `threshold~`)?
 fn has_sigctl(patch: &Patch) -> bool {
     patch
@@ -6597,7 +6731,8 @@ pub enum TAtom {
     C(MAtom),
     Timer(usize),
     /// Cycle 53: the value `snapshot~` read (its ctx cell, written at the end of the read sample).
-    Snap,
+    /// Cycle 56: the cell of the k-th `snapshot~` of `SigCtl::snaps`.
+    Snap(usize),
 }
 
 /// Cycle 53 (w1-sigctl): what a timed template DOES when its event is delivered (before the
@@ -6613,7 +6748,8 @@ pub enum TAct {
     SchmittState { v: f32 },
     /// The `snapshot~` read at THIS sample (`__hv_sample_f` after the chunk's messages, [N2]):
     /// arm it; the per-sample code stores the input sample into the snap cell and disarms.
-    SnapArm,
+    /// Cycle 56: of the k-th `snapshot~` of `SigCtl::snaps`.
+    SnapArm(usize),
 }
 
 /// Cycle 53: `threshold~` = libs/pd/threshold~.pd = `__schmitt~f $1 $2 $3 $4` [T1]: the creation
@@ -6632,8 +6768,10 @@ pub struct ThrPlan {
 /// Cycle 53: the signal -> control objects of a timed plan (at most one of each).
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct SigCtl {
-    /// The `snapshot~` node, if any (its value feeds `TAtom::Snap` print atoms only).
-    pub snap: Option<usize>,
+    /// The `snapshot~` nodes, in hvcc's signal-function order (their values feed
+    /// `TAtom::Snap(k)` print atoms only). Cycle 53: at most one; cycle 56: several, all on the
+    /// root canvas.
+    pub snaps: Vec<usize>,
     pub thr: Option<ThrPlan>,
 }
 
@@ -6673,6 +6811,10 @@ pub struct TimedPlan {
     /// Cycle 53: per template, its action (aligned with `templates`); EMPTY on every plan without a
     /// signal -> control class (all prints, unchanged IR).
     pub acts: Vec<TAct>,
+    /// Cycle 56 (B62): `Some(hz)` when the tree was built under the sample-rate floor
+    /// [`TIMED_SR_FLOOR_HZ`] (the unrestricted tree exceeded [`MAX_TIMED_LEAVES`]); `None` on every
+    /// plan the unrestricted exploration tabulates (unchanged trees and IR).
+    pub sr_floor: Option<f64>,
 }
 
 /// A value of the reference trace (`TimedPlan::trace_at`).
@@ -6761,7 +6903,7 @@ impl TimedPlan {
                         ))
                     }
                     // A run-time signal value: not known to the compile-time reference.
-                    TAtom::Snap => TVal::S("<snapshot~>".into()),
+                    TAtom::Snap(_) => TVal::S("<snapshot~>".into()),
                 })
                 .collect();
             out.push((ts, label.clone(), vals));
@@ -6791,8 +6933,8 @@ enum RawAtom {
         now: TsExpr,
         start: Option<TsExpr>,
     },
-    /// Cycle 53: `snapshot~`'s run-time value.
-    Snap,
+    /// Cycle 53: `snapshot~`'s run-time value. Cycle 56: of the k-th `snapshot~` (SigCtl::snaps).
+    Snap(usize),
 }
 
 #[derive(Clone, Debug)]
@@ -6858,8 +7000,9 @@ struct TState {
     dispatches: usize,
     /// Cycle 52: every receiver name a `list store` `send` used (D102's proof).
     ls_sent: std::collections::BTreeSet<String>,
-    /// Cycle 53: the pending `snapshot~` read node (hvcc's single `o->i`, [N3]).
-    snap_pending: Option<usize>,
+    /// Cycle 53: the pending `snapshot~` read node (hvcc's single `o->i`, [N3]). Cycle 56: one
+    /// per `snapshot~` node (its own sSample slot).
+    snap_pending: HashMap<usize, usize>,
 }
 
 impl<'a> Sim<'a> {
@@ -7053,11 +7196,16 @@ impl<'a> Sim<'a> {
                 if inlet != 0 {
                     return Err(cerr(n, TIMED_INLET_REFUSAL));
                 }
-                if self.tq().snap_pending.is_none() {
+                if !self.tq().snap_pending.contains_key(&n.index) {
+                    // Cycle 56: several `snapshot~`s read at the end of the SAME chunk run in
+                    // hvcc's signal-function order (their `__hv_sample_f` calls, [N4]); each
+                    // schedules its float in that order. The read node's seq is SNAP_SEQ plus
+                    // that position, so equal-ts reads pop in signal order, after every message.
+                    let k = self.snap_k.get(&n.index).copied().unwrap_or(0) as u64;
                     let now = self.tq().now.clone();
                     let st = self.tq();
-                    st.seq += 1;
-                    let seq = SNAP_SEQ + st.seq;
+                    st.seq += 1; // unchanged numbering of every later message (cycle 53)
+                    let seq = SNAP_SEQ + k;
                     st.q.push(TNode {
                         ts: now,
                         seq,
@@ -7066,7 +7214,7 @@ impl<'a> Sim<'a> {
                         live: true,
                         kind: TNodeKind::SnapRead,
                     });
-                    st.snap_pending = Some(st.q.len() - 1);
+                    st.snap_pending.insert(n.index, st.q.len() - 1);
                 }
                 Ok(true)
             }
@@ -7155,14 +7303,15 @@ impl<'a> Sim<'a> {
             // Cycle 53: the end of chunk `ts`: __hv_sample_f reads this sample and schedules its
             // float at ts + 1 sample, after every message already queued for that ts [N2 O1].
             TNodeKind::SnapRead => {
+                let k = self.snap_k.get(&node.delay).copied().unwrap_or(0);
                 let st = self.tq();
-                st.snap_pending = None;
+                st.snap_pending.remove(&node.delay);
                 st.events.push(RawEv {
                     ts: node.ts.clone(),
                     label: String::new(),
                     atoms: Vec::new(),
                     deferred: false,
-                    act: TAct::SnapArm,
+                    act: TAct::SnapArm(k),
                 });
                 let ts = ts_push_sample(&node.ts);
                 if ts_total_ms(&ts) >= TIMED_MAX_TOTAL_MS {
@@ -7183,6 +7332,7 @@ impl<'a> Sim<'a> {
             // The float out of `snapshot~` (sSample_sendMessage): each receiver must be a
             // `print` inlet (its value is a run-time sample, like `timer`'s).
             TNodeKind::SnapOut => {
+                let k = self.snap_k.get(&node.delay).copied().unwrap_or(0);
                 let dsts = self.out.get(&(node.delay, 0)).cloned().unwrap_or_default();
                 for (d, di) in dsts {
                     let dn2 = self.node(d)?;
@@ -7193,7 +7343,7 @@ impl<'a> Sim<'a> {
                     self.tq().events.push(RawEv {
                         ts: node.ts.clone(),
                         label,
-                        atoms: vec![RawAtom::Snap],
+                        atoms: vec![RawAtom::Snap(k)],
                         deferred: false,
                         act: TAct::Print,
                     });
@@ -7322,7 +7472,7 @@ fn apply_constraint(lo: f64, hi: f64, c: &(f64, f64, bool)) -> Option<(f64, f64)
 }
 
 fn r_interval(asm: &[(TsExpr, TsExpr, bool)]) -> (f64, f64) {
-    let (mut lo, mut hi) = (0.0f64, f64::INFINITY);
+    let (mut lo, mut hi) = (R_FLOOR.with(|f| f.get()), f64::INFINITY);
     for (x, y, v) in asm {
         if let Some((l, h)) = apply_constraint(lo, hi, &le_constraint(x, y, *v)) {
             lo = l;
@@ -7413,9 +7563,38 @@ fn explore(
     }
 }
 
+/// Cycle 56 (B62): the sample-rate floor of a timed tree that the unrestricted exploration could
+/// not tabulate. Every ordering of two timestamps that can only tie (or invert by the one-sample
+/// `snapshot~` term) below this rate is decided as at every rate >= it; the tree's guards still
+/// compare the run-time sums. docs/STATE-ABI.md "Timed plans below the sample-rate floor".
+pub const TIMED_SR_FLOOR_HZ: f64 = 8000.0;
+
+thread_local! {
+    /// The lower bound on r = sr / 1000 that [`r_interval`] starts from (0 = every sr > 0).
+    static R_FLOOR: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
+}
+
 /// Run hvcc's queue from the loadbang instant (already propagated into `sim`)
 /// to exhaustion on every sample-rate-dependent ordering; collect the templates.
+/// Cycle 56 (B62): a tree too large to tabulate for every sr > 0 is explored again under the
+/// sample-rate floor [`TIMED_SR_FLOOR_HZ`]; every tree the unrestricted exploration tabulates is
+/// kept exactly (no plan that lowered before changes).
 fn explore_timed(sim: Sim) -> Result<(TimedPlan, std::collections::BTreeSet<String>), String> {
+    match explore_timed_at(sim.clone()) {
+        Err(e) if e.contains(TIMED_BOUND_REFUSAL) => {
+            R_FLOOR.with(|f| f.set(TIMED_SR_FLOOR_HZ / 1000.0));
+            let r = explore_timed_at(sim);
+            R_FLOOR.with(|f| f.set(0.0));
+            r.map(|(mut p, s)| {
+                p.sr_floor = Some(TIMED_SR_FLOOR_HZ);
+                (p, s)
+            })
+        }
+        r => r,
+    }
+}
+
+fn explore_timed_at(sim: Sim) -> Result<(TimedPlan, std::collections::BTreeSet<String>), String> {
     let mut acc = TAcc {
         leaves: Vec::new(),
         forks: 0,
@@ -7440,7 +7619,7 @@ fn explore_timed(sim: Sim) -> Result<(TimedPlan, std::collections::BTreeSet<Stri
                         timers.push((now.clone(), start.clone()));
                         TAtom::Timer(timers.len() - 1)
                     }
-                    RawAtom::Snap => TAtom::Snap,
+                    RawAtom::Snap(k) => TAtom::Snap(*k),
                 })
                 .collect();
             let key = (r.label.clone(), atoms);
@@ -7483,6 +7662,7 @@ fn explore_timed(sim: Sim) -> Result<(TimedPlan, std::collections::BTreeSet<Stri
             deferred,
             tree,
             acts,
+            sr_floor: None,
         },
         acc.ls_sent,
     ))
@@ -14301,12 +14481,12 @@ mod sigctl_tests {
         )
         .unwrap()
         .unwrap();
-        assert_eq!(p.sigctl.as_ref().unwrap().snap, Some(3));
+        assert_eq!(p.sigctl.as_ref().unwrap().snaps, vec![3]);
         let tp = p.timed.as_ref().unwrap();
         let leaf = &tp.leaves[tp.leaf_at(48000.0)];
         let arms = leaf
             .iter()
-            .filter(|e| tp.act(e.tpl) == TAct::SnapArm)
+            .filter(|e| tp.act(e.tpl) == TAct::SnapArm(0))
             .count();
         assert_eq!(arms, 1);
         let prints: Vec<&TEvent> = leaf
@@ -14317,7 +14497,7 @@ mod sigctl_tests {
         assert_eq!(prints[0].ts, vec![TS_ONE_SAMPLE]);
         assert_eq!(
             tp.templates[prints[0].tpl],
-            ("P".to_string(), vec![TAtom::Snap])
+            ("P".to_string(), vec![TAtom::Snap(0)])
         );
     }
 
@@ -14395,6 +14575,115 @@ mod sigctl_tests {
         )
         .unwrap_err();
         assert!(!SIGCTL_NEW.iter().any(|t| e.contains(t)), "{}", e);
+    }
+
+    /// Cycle 56: several root `snapshot~`s are ordered as hvcc's signal functions: leaves (no
+    /// outgoing edge) in node order, each walked parents-first. Print `B` (node 2) comes before
+    /// print `A` (node 5), so snapshot~ 6 (feeding B) is first although it is later in the file.
+    #[test]
+    fn snapshot_signal_order_follows_leaves() {
+        let p = build(
+            "#X obj 0 0 loadbang;\n#X obj 0 0 phasor~ 375;\n#X obj 0 0 print B;\n\
+             #X obj 0 0 snapshot~;\n#X obj 0 0 sig~ 0.5;\n#X obj 0 0 print A;\n\
+             #X obj 0 0 snapshot~;\n#X connect 0 0 3 0;\n#X connect 0 0 6 0;\n\
+             #X connect 1 0 3 0;\n#X connect 4 0 6 0;\n#X connect 3 0 5 0;\n#X connect 6 0 2 0;\n",
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(p.sigctl.as_ref().unwrap().snaps, vec![6, 3]);
+        let tp = p.timed.as_ref().unwrap();
+        assert_eq!(tp.sr_floor, None);
+        let leaf = &tp.leaves[tp.leaf_at(48000.0)];
+        let prints: Vec<&(String, Vec<TAtom>)> = leaf
+            .iter()
+            .filter(|e| tp.act(e.tpl) == TAct::Print)
+            .map(|e| &tp.templates[e.tpl])
+            .collect();
+        assert_eq!(
+            prints,
+            vec![
+                &("B".to_string(), vec![TAtom::Snap(0)]),
+                &("A".to_string(), vec![TAtom::Snap(1)])
+            ]
+        );
+    }
+
+    /// Cycle 56: a `snapshot~` inside a sub-canvas next to another keeps the cycle-53 refusal.
+    #[test]
+    fn nested_second_snapshot_refused() {
+        let e = build(
+            "#X obj 0 0 loadbang;\n#X obj 0 0 phasor~ 375;\n\
+             #X obj 0 0 snapshot~;\n#X obj 0 0 print A;\n#N canvas 0 0 300 300 sub 0;\n\
+             #X obj 0 0 inlet;\n#X obj 0 0 sig~ 1;\n#X obj 0 0 snapshot~;\n#X obj 0 0 print B;\n\
+             #X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+             #X restore 0 0 pd sub;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n\
+             #X connect 2 0 3 0;\n#X connect 0 0 4 0;\n",
+        )
+        .unwrap_err();
+        assert!(e.contains(SIGCTL_MANY_REFUSAL), "{}", e);
+    }
+
+    /// Cycle 56 (B62): five loadbang-fired `del`s in an order whose ties at a very low sample rate
+    /// fork the tree past MAX_TIMED_LEAVES lower under the sample-rate floor; four keep the
+    /// unrestricted tree (`sr_floor` None, no plan that lowered before changes).
+    #[test]
+    fn b62_floor_only_when_unrestricted_tree_is_too_large() {
+        let dels = |n: usize| -> String {
+            let ms = [1.0, 2.0, 2.5, 2.75, 4.0];
+            let mut s = format!(
+                "#X obj 0 0 loadbang;\n#X obj 0 0 t{};\n#X obj 0 0 print X;\n",
+                " b".repeat(n)
+            );
+            for m in ms.iter().take(n) {
+                s += &format!("#X obj 0 0 del {};\n", m);
+            }
+            s += "#X connect 0 0 1 0;\n";
+            for k in 0..n {
+                s += &format!(
+                    "#X connect 1 {} {} 0;\n#X connect {} 0 2 0;\n",
+                    k,
+                    3 + k,
+                    3 + k
+                );
+            }
+            s
+        };
+        let p4 = build(&dels(4)).unwrap().unwrap();
+        assert_eq!(p4.timed.as_ref().unwrap().sr_floor, None);
+        let p5 = build(&dels(5)).unwrap().unwrap();
+        let tp = p5.timed.as_ref().unwrap();
+        assert_eq!(tp.sr_floor, Some(TIMED_SR_FLOOR_HZ));
+        assert!(tp.leaves.len() <= MAX_TIMED_LEAVES);
+        // at 48 kHz: del 1, 2, 2.5, 2.75, 4 in time order
+        assert_eq!(tp.trace_at(48000.0, 48000).len(), 5);
+        assert_eq!(
+            R_FLOOR.with(|f| f.get()),
+            0.0,
+            "the floor is reset after the retry"
+        );
+    }
+
+    /// Cycle 56: a message into a cyclone bitwise abstraction is dropped (hvcc sends it nowhere),
+    /// with the message box / unnamed radio chain that only fed it; any other patch is unchanged.
+    #[test]
+    fn cyclone_bitwise_messages_dropped() {
+        let p = crate::pdparse::parse_patch(
+            "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X msg 0 0 1;\n\
+             #X obj 0 0 vradio 15 1 0 4 empty empty empty 0 -8 0 10 #dcdcdc #000000 #000000 0;\n\
+             #X msg 0 0 mode \\$1;\n#X obj 0 0 sig~ 3;\n#X obj 0 0 cyclone/bitand~;\n\
+             #X obj 0 0 print P;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+             #X connect 3 0 5 0;\n#X connect 4 0 5 0;\n#X connect 0 0 6 0;\n",
+        )
+        .unwrap();
+        let q = drop_cyclone_bitwise_messages(&p);
+        let idx: Vec<usize> = q.nodes.iter().map(|n| n.index).collect();
+        assert_eq!(idx, vec![0, 4, 5, 6]);
+        assert_eq!(q.edges.len(), 2); // sig~ -> bitand~, loadbang -> print
+        let plain = crate::pdparse::parse_patch(
+            "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X msg 0 0 1;\n#X connect 0 0 1 0;\n",
+        )
+        .unwrap();
+        assert_eq!(drop_cyclone_bitwise_messages(&plain), plain);
     }
 }
 

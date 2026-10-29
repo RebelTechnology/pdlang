@@ -283,6 +283,17 @@ enum Signal {
     /// → `hv_min_f` → `fminf`, `HV_SIMD_NONE`), non-NaN-propagating, NOT an
     /// `fcmp olt + select`. Commutative, 0 fast-math, no new kernel.
     Min(usize, Box<Signal>, BinRight),
+    /// Cycle 56 (w1-cyclone): hvcc's cyclone comparison binops (`PdBinopObject
+    /// __PD_HEAVY_DICT_CYCLONE`: `lessthan~` `<~` ... `notequals~`, also spelled
+    /// `cyclone/…`) and the cyclone bitwise abstractions (`libs/cyclone/bitand~.pd` =
+    /// `__bit_and~f`, `bitor~` = `__bit_or~f`, `bitxor~` = `__exc_or~f`). `(source node
+    /// index, op, left signal, right operand)`: the same operand shape as `Max` /
+    /// `Min`. HV_SIMD_NONE (HvMath.h): `(a OP b) ? 1.0f : 0.0f` (ordered fcmp; `!=` is
+    /// C's unordered-or-not-equal) and `(float) ((int) a OP (int) b)` (fptosi, the
+    /// integer op, sitofp). 0 fast-math, no new kernel.
+    Cmp(usize, CmpOp, Box<Signal>, BinRight),
+    /// Cycle 56: `libs/cyclone/bitnot~.pd` = `__bit_not~f`: `(float) ~((int) x)`.
+    BitNot(usize, Box<Signal>),
     /// A standalone `phasor~ <f>` node (cycle 17, D41) — a constant-frequency
     /// SOURCE: `(source node index, phase-slot index)`. hvcc reduces a
     /// `phasor~` with nothing on inlet 0 to `__phasor_k~f` (`HLangPhasor.py`),
@@ -500,6 +511,58 @@ impl UnOp {
     }
 }
 
+/// Cycle 56 (w1-cyclone): the cyclone comparison / bitwise signal ops (`Signal::Cmp`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum CmpOp {
+    Gt,
+    Gte,
+    Lt,
+    Lte,
+    Eq,
+    Neq,
+    BitAnd,
+    BitOr,
+    BitXor,
+}
+
+/// Cycle 56: the binary cyclone signal class of `name` (pd2hv `PdBinopObject
+/// __PD_HEAVY_DICT_CYCLONE`, bare and `cyclone/` spellings; and the `libs/cyclone`
+/// bitwise abstractions, found by pd2hv as `libs/cyclone/<name>.pd` or, spelled
+/// `cyclone/<name>`, as `libs/cyclone/<name>.pd` through `libs/<sub>/`). `true` = a
+/// bitwise abstraction (its creation args are not read by its body).
+fn cyclone_binop(name: &str) -> Option<(CmpOp, bool)> {
+    let b = name.strip_prefix("cyclone/").unwrap_or(name);
+    Some(match b {
+        ">~" | "greaterthan~" => (CmpOp::Gt, false),
+        ">=~" | "greaterthaneq~" => (CmpOp::Gte, false),
+        "<~" | "lessthan~" => (CmpOp::Lt, false),
+        "<=~" | "lessthaneq~" => (CmpOp::Lte, false),
+        "==~" | "equals~" => (CmpOp::Eq, false),
+        "!=~" | "notequals~" => (CmpOp::Neq, false),
+        "bitand~" => (CmpOp::BitAnd, true),
+        "bitor~" => (CmpOp::BitOr, true),
+        "bitxor~" => (CmpOp::BitXor, true),
+        _ => return None,
+    })
+}
+
+/// Cycle 56: `bitnot~` / `cyclone/bitnot~` (`libs/cyclone/bitnot~.pd` = `__bit_not~f`).
+fn is_cyclone_bitnot(name: &str) -> bool {
+    name.strip_prefix("cyclone/").unwrap_or(name) == "bitnot~"
+}
+
+/// Cycle 56: a cyclone bitwise abstraction (`bitand~` `bitor~` `bitxor~` `bitnot~`): its
+/// `inlet~`s feed the heavy signal op only, so hvcc's generated C builds a message sent into
+/// one and sends it NOWHERE (test-bit-and's `mode $1`, `hvcc_gen_C.txt`).
+pub fn is_cyclone_bitwise(name: &str) -> bool {
+    matches!(cyclone_binop(name), Some((_, true))) || is_cyclone_bitnot(name)
+}
+
+/// Cycle 56: every cyclone signal class pdlang's signal walk lowers.
+pub fn is_cyclone_signal_class(name: &str) -> bool {
+    cyclone_binop(name).is_some() || is_cyclone_bitnot(name)
+}
+
 impl Signal {
     /// The parsed node index this signal is the output of (the memoisation key).
     fn node_index(&self) -> usize {
@@ -513,6 +576,8 @@ impl Signal {
             Signal::Div(ni, _, _) => *ni,
             Signal::Max(ni, _, _) => *ni,
             Signal::Min(ni, _, _) => *ni,
+            Signal::Cmp(ni, _, _, _) => *ni,
+            Signal::BitNot(ni, _) => *ni,
             Signal::Floor(ni, _) => *ni,
             Signal::RPole(ni, _, _) => *ni,
             Signal::RZero(ni, _, _) => *ni,
@@ -1028,6 +1093,8 @@ impl FmaPlan {
             Signal::Div(ni, l, r) => Signal::Div(ni, bx(l)?, br(r)?),
             Signal::Max(ni, l, r) => Signal::Max(ni, bx(l)?, br(r)?),
             Signal::Min(ni, l, r) => Signal::Min(ni, bx(l)?, br(r)?),
+            Signal::Cmp(ni, op, l, r) => Signal::Cmp(ni, op, bx(l)?, br(r)?),
+            Signal::BitNot(ni, s) => Signal::BitNot(ni, bx(s)?),
             Signal::Floor(ni, s) => Signal::Floor(ni, bx(s)?),
             Signal::Unary(ni, op, s) => Signal::Unary(ni, op, bx(s)?),
             Signal::SqrtPos(ni, s) => Signal::SqrtPos(ni, bx(s)?),
@@ -2983,6 +3050,47 @@ fn resolve_edge(
             let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
             Ok(Signal::VdRead(src.index, k, Box::new(input)))
         }
+        // Cycle 56 (w1-cyclone): the cyclone comparison binops (HLangBinop `ff` / `f_`
+        // forms, as `max~`) and the cyclone bitwise abstractions (`inlet~` x-order = the heavy
+        // op's inlets; NO creation arg is read by their body, so an arg is refused rather than
+        // guessed; a missing inlet-1 signal is refused by resolve_signal as for any binop).
+        name if cyclone_binop(name).is_some() => {
+            let (op, bitwise) = cyclone_binop(name).expect("checked");
+            if bitwise && !src.args.is_empty() {
+                return Err(format!(
+                    "`{}` (node {}) has creation args: hvcc's libs/cyclone/{}.pd body reads none \
+                     (its `__{}~f` takes two signals), which pdlang does not model",
+                    name,
+                    src.index,
+                    name.strip_prefix("cyclone/").unwrap_or(name),
+                    match op {
+                        CmpOp::BitAnd => "bit_and",
+                        CmpOp::BitOr => "bit_or",
+                        _ => "exc_or",
+                    }
+                ));
+            }
+            let left = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
+            let right = if bitwise {
+                BinRight::Signal(Box::new(resolve_signal(
+                    patch, src.index, 1, oscs_order, lops_order, noises_order, srp,
+                )?))
+            } else {
+                resolve_binop_right(patch, src, name, oscs_order, lops_order, noises_order, srp)?
+            };
+            Ok(Signal::Cmp(src.index, op, Box::new(left), right))
+        }
+        name if is_cyclone_bitnot(name) => {
+            if !src.args.is_empty() {
+                return Err(format!(
+                    "`{}` (node {}) has creation args: hvcc's libs/cyclone/bitnot~.pd body reads \
+                     none, which pdlang does not model",
+                    name, src.index
+                ));
+            }
+            let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
+            Ok(Signal::BitNot(src.index, Box::new(input)))
+        }
         other => Err(format!(
             "node {} inlet {} is driven by `{}`, expected osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/abs~/exp~/q8_sqrt~/sqrt~/cos~/rpole~/rzero~/rzero_rev~/biquad~/cpole~/czero~/czero_rev~/r~ (osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/abs~/exp~/q8_sqrt~/sqrt~/cos~/rpole~/rzero~/rzero_rev~/biquad~/cpole~/czero~/czero_rev~/s~/r~/dac~ scope)",
             dst_node, dst_inlet, other
@@ -3504,6 +3612,66 @@ fn eval_node<'ctx>(
                 ),
             };
             build_fp_binop_intrinsic(module, builder, f32t, "llvm.maxnum.f32", l, r, "max")
+        }
+        Signal::Cmp(_, op, left, right) => {
+            // Cycle 56: HvMath.h HV_SIMD_NONE. Comparisons: `(bIn0 OP bIn1) ? 1.0f : 0.0f`
+            // (C's `<` `<=` `>` `>=` `==` are ordered, `!=` is unordered-or-unequal). Bitwise:
+            // `(float) ((int) bIn0 OP (int) bIn1)` = fptosi (C's truncating cast; out of the
+            // i32 range it is C UB in hvcc, poison here: not modelled), the i32 op, sitofp.
+            let l = eval_node(
+                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+            );
+            let r = match right {
+                BinRight::Scalar(s) => f32t.const_float(*s),
+                BinRight::Signal(rs) => eval_node(
+                    rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                ),
+            };
+            use inkwell::FloatPredicate as P;
+            let pred = match op {
+                CmpOp::Gt => Some(P::OGT),
+                CmpOp::Gte => Some(P::OGE),
+                CmpOp::Lt => Some(P::OLT),
+                CmpOp::Lte => Some(P::OLE),
+                CmpOp::Eq => Some(P::OEQ),
+                CmpOp::Neq => Some(P::UNE),
+                _ => None,
+            };
+            if let Some(p) = pred {
+                let c = builder.build_float_compare(p, l, r, "ccmp").unwrap();
+                builder
+                    .build_select(c, f32t.const_float(1.0), f32t.const_float(0.0), "ccmp_sel")
+                    .unwrap()
+                    .into_float_value()
+            } else {
+                let li = builder
+                    .build_float_to_signed_int(l, i32t, "cbit_l")
+                    .unwrap();
+                let ri = builder
+                    .build_float_to_signed_int(r, i32t, "cbit_r")
+                    .unwrap();
+                let v = match op {
+                    CmpOp::BitAnd => builder.build_and(li, ri, "cbit_and").unwrap(),
+                    CmpOp::BitOr => builder.build_or(li, ri, "cbit_or").unwrap(),
+                    _ => builder.build_xor(li, ri, "cbit_xor").unwrap(),
+                };
+                builder
+                    .build_signed_int_to_float(v, f32t, "cbit_f")
+                    .unwrap()
+            }
+        }
+        Signal::BitNot(_, input) => {
+            // Cycle 56: `(float) hv_bit_not_i((int) bIn)` = `(float) ~((int) x)`.
+            let x = eval_node(
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+            );
+            let xi = builder
+                .build_float_to_signed_int(x, i32t, "cbnot_i")
+                .unwrap();
+            let v = builder.build_not(xi, "cbnot").unwrap();
+            builder
+                .build_signed_int_to_float(v, f32t, "cbnot_f")
+                .unwrap()
         }
         Signal::Min(_, left, right) => {
             // `min~`: a call to the `llvm.minnum.f32` intrinsic — the LLVM
@@ -4321,7 +4489,10 @@ fn build_graph_module<'ctx>(
 ) -> Result<Module<'ctx>, String> {
     // Cycle 51 (B19 step 14): hvcc's GUI value objects as pd2hv builds them (a GUI whose
     // reading is not proven is left as it was, so its refusal is unchanged).
-    let desugared = crate::control::desugar_gui(patch);
+    // Cycle 56: a message into a cyclone bitwise abstraction goes nowhere in hvcc (dropped, with
+    // the message chain that only fed it); every other patch is unchanged.
+    let cyc = crate::control::drop_cyclone_bitwise_messages(patch);
+    let desugared = crate::control::desugar_gui(&cyc);
     let patch = &desugared;
     let m = build_graph_module_inner(ctx, name, patch, noise_seeds, abi, max_sr)?;
     crate::control::check_lowered_classes(patch)?;
@@ -4563,12 +4734,17 @@ fn build_graph_module_inner<'ctx>(
         }
     };
     let scp = srp.ctl.as_ref().and_then(|c| c.sigctl.clone());
-    let sig_snap = sc_input(
-        scp.as_ref().and_then(|s| s.snap),
-        &mut oscs_order,
-        &mut lops_order,
-        &mut noises_order,
-    )?;
+    // Cycle 56: one input per `snapshot~` (SigCtl::snaps order); a single `snapshot~` resolves
+    // exactly as in cycle 53 (same slot interning order).
+    let mut sig_snap: Vec<Option<Signal>> = Vec::new();
+    for sn in scp.as_ref().map(|s| s.snaps.clone()).unwrap_or_default() {
+        sig_snap.push(sc_input(
+            Some(sn),
+            &mut oscs_order,
+            &mut lops_order,
+            &mut noises_order,
+        )?);
+    }
     let sig_thr = sc_input(
         scp.as_ref().and_then(|s| s.thr.as_ref().map(|t| t.node)),
         &mut oscs_order,
@@ -4582,7 +4758,10 @@ fn build_graph_module_inner<'ctx>(
     let fma_plan = FmaPlan::build(patch, &srp);
     let sig_l = sig_l.map(|s| fma_plan.apply(s)).transpose()?;
     let sig_r = sig_r.map(|s| fma_plan.apply(s)).transpose()?;
-    let sig_snap = sig_snap.map(|s| fma_plan.apply(s)).transpose()?;
+    let sig_snap = sig_snap
+        .into_iter()
+        .map(|s| s.map(|s| fma_plan.apply(s)).transpose())
+        .collect::<Result<Vec<Option<Signal>>, String>>()?;
     let sig_thr = sig_thr.map(|s| fma_plan.apply(s)).transpose()?;
     let var_inputs = var_inputs
         .into_iter()
@@ -5762,8 +5941,8 @@ struct SigCtlRt<'ctx> {
     acts: Vec<crate::control::TAct>,
     /// The value cell of every message-driven `sig~` (CtlRt::sigs).
     sig_cells: Vec<(usize, PointerValue<'ctx>)>,
-    /// `snapshot~`: (armed i32, value f32).
-    snap: Option<(PointerValue<'ctx>, PointerValue<'ctx>)>,
+    /// `snapshot~`: (armed i32, value f32). Cycle 56: one pair per `snapshot~` (SigCtl::snaps).
+    snap: Vec<(PointerValue<'ctx>, PointerValue<'ctx>)>,
     thr: Option<ThrRt<'ctx>>,
 }
 
@@ -6291,13 +6470,17 @@ fn build_timed_init<'ctx>(
     // Cycle 53: the signal -> control cells, after every earlier timed cell, only when the plan has
     // a signal -> control object.
     let sc = sigctl.map(|scp| {
-        let snap = scp.snap.map(|_| {
-            let arm = st.alloc(builder, i32t.into(), "snap_arm");
-            builder.build_store(arm, i32t.const_zero()).unwrap();
-            let v = st.alloc(builder, f32t.into(), "snap_v");
-            builder.build_store(v, f32t.const_float(0.0)).unwrap();
-            (arm, v)
-        });
+        let snap: Vec<(PointerValue<'ctx>, PointerValue<'ctx>)> = scp
+            .snaps
+            .iter()
+            .map(|_| {
+                let arm = st.alloc(builder, i32t.into(), "snap_arm");
+                builder.build_store(arm, i32t.const_zero()).unwrap();
+                let v = st.alloc(builder, f32t.into(), "snap_v");
+                builder.build_store(v, f32t.const_float(0.0)).unwrap();
+                (arm, v)
+            })
+            .collect();
         let thr = scp.thr.as_ref().map(|t| {
             // sSchmitt_init [T3]: state 0, debounceCounter 0.
             let state = st.alloc(builder, f32t.into(), "thr_state");
@@ -6456,8 +6639,8 @@ fn emit_timed_delivery<'ctx>(
                         builder.build_store(th.state, f32t.const_float(st)).unwrap();
                         builder.build_store(th.cnt, i32t.const_zero()).unwrap();
                     }
-                    TAct::SnapArm => {
-                        let (arm, _) = sc.snap.expect("snapshot~ cells");
+                    TAct::SnapArm(k) => {
+                        let (arm, _) = *sc.snap.get(k).expect("snapshot~ cells");
                         builder.build_store(arm, i32t.const_int(1, false)).unwrap();
                     }
                     TAct::Print => unreachable!(),
@@ -6469,13 +6652,13 @@ fn emit_timed_delivery<'ctx>(
         let (label, atoms) = &t.templates[k];
         let has_timer = atoms
             .iter()
-            .any(|a| matches!(a, TAtom::Timer(_) | TAtom::Snap));
+            .any(|a| matches!(a, TAtom::Timer(_) | TAtom::Snap(_)));
         if !has_timer {
             let consts: Vec<MAtom> = atoms
                 .iter()
                 .map(|a| match a {
                     TAtom::C(m) => m.clone(),
-                    TAtom::Timer(_) | TAtom::Snap => unreachable!(),
+                    TAtom::Timer(_) | TAtom::Snap(_) => unreachable!(),
                 })
                 .collect();
             let (f, lab, arr, n) = print_call_args(module, label, &consts);
@@ -6530,11 +6713,12 @@ fn emit_timed_delivery<'ctx>(
                         (1, v, ptrt.const_null())
                     }
                     // Cycle 53: the value snapshot~ read (written at the end of its read sample).
-                    TAtom::Snap => {
-                        let (_, vp) =
-                            t.sc.as_ref()
-                                .and_then(|sc| sc.snap)
-                                .expect("snapshot~ cells");
+                    TAtom::Snap(sk) => {
+                        let (_, vp) = *t
+                            .sc
+                            .as_ref()
+                            .and_then(|sc| sc.snap.get(*sk))
+                            .expect("snapshot~ cells");
                         let v = builder
                             .build_load(f32t, vp, "tev.snap")
                             .unwrap()
@@ -6660,7 +6844,7 @@ fn emit_deferred_delivery<'ctx>(
         if action
             || atoms
                 .iter()
-                .any(|a| matches!(a, TAtom::Timer(_) | TAtom::Snap))
+                .any(|a| matches!(a, TAtom::Timer(_) | TAtom::Snap(_)))
         {
             builder.build_unconditional_branch(bcheck).unwrap();
             continue;
@@ -6669,7 +6853,7 @@ fn emit_deferred_delivery<'ctx>(
             .iter()
             .map(|a| match a {
                 TAtom::C(m) => m.clone(),
-                TAtom::Timer(_) | TAtom::Snap => unreachable!(),
+                TAtom::Timer(_) | TAtom::Snap(_) => unreachable!(),
             })
             .collect();
         let (f, lab, arr, n) = print_call_args(module, label, &consts);
@@ -7019,7 +7203,7 @@ struct SampleGraph<'a> {
     sig_r: &'a Option<Signal>,
     /// Cycle 53: the signal into `snapshot~` / `threshold~` inlet 0 (`None` without one: hvcc's
     /// zero buffer); both `None` on every patch without a signal -> control object.
-    sig_snap: &'a Option<Signal>,
+    sig_snap: &'a [Option<Signal>],
     sig_thr: &'a Option<Signal>,
 }
 
@@ -7429,9 +7613,10 @@ fn emit_block_loop<'ctx>(
                         None => f32t.const_float(0.0), // no signal connection: hvcc's zero buffer
                     }
                 };
-            if let Some((arm, vp)) = sc.snap {
+            // Cycle 56: every `snapshot~`, in hvcc's signal-function order (SigCtl::snaps).
+            for (k, (arm, vp)) in sc.snap.iter().copied().enumerate() {
                 // __hv_sample_f [N2]: an armed read stores this sample and resets the slot.
-                let v = input(g.sig_snap, &mut cache);
+                let v = input(&g.sig_snap[k], &mut cache);
                 let a = builder
                     .build_load(i32t, arm, "snap.arm.v")
                     .unwrap()
@@ -7804,7 +7989,11 @@ fn emit_ctx_process<'ctx>(
             sc: t.sc.as_ref().map(|sc| SigCtlRt {
                 acts: sc.acts.clone(),
                 sig_cells: sc.sig_cells.iter().map(|(n, p)| (*n, remap(*p))).collect(),
-                snap: sc.snap.map(|(a, v)| (remap(a), remap(v))),
+                snap: sc
+                    .snap
+                    .iter()
+                    .map(|(a, v)| (remap(*a), remap(*v)))
+                    .collect(),
                 thr: sc.thr.as_ref().map(|th| ThrRt {
                     state: remap(th.state),
                     cnt: remap(th.cnt),
@@ -16220,6 +16409,29 @@ mod timed_delivery_tests {
                 r(110250, "rest", "bang"),
             ]
         );
+    }
+
+    /// Cycle 56 (w1-cyclone): three `snapshot~`s banged in ONE instant read the cyclone ops'
+    /// HV_SIMD_NONE values (`bitand~` -7.3 & 11 = 9, `lessthan~` 2.5 < 2.3 = 0, `bitnot~` ~(-7) =
+    /// 6) and print one sample later in hvcc's signal-function order (A, B, C: the order of their
+    /// leaf prints); block-partition and sample-rate independent.
+    #[test]
+    fn cyclone_ops_three_snapshots_one_instant() {
+        let pd = "#N canvas 0 0 400 400 12;\n#X obj 0 0 loadbang;\n#X obj 0 0 t b b;\n\
+                  #X obj 0 0 sig~ -7.3;\n#X obj 0 0 sig~ 11;\n#X obj 0 0 cyclone/bitand~;\n\
+                  #X obj 0 0 snapshot~;\n#X obj 0 0 print A;\n#X obj 0 0 sig~ 2.5;\n\
+                  #X obj 0 0 sig~ 2.3;\n#X obj 0 0 cyclone/lessthan~;\n#X obj 0 0 snapshot~;\n\
+                  #X obj 0 0 print B;\n#X obj 0 0 cyclone/bitnot~;\n#X obj 0 0 snapshot~;\n\
+                  #X obj 0 0 print C;\n#X connect 0 0 1 0;\n#X connect 1 0 5 0;\n\
+                  #X connect 1 1 10 0;\n#X connect 1 1 13 0;\n#X connect 2 0 4 0;\n\
+                  #X connect 3 0 4 1;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n\
+                  #X connect 7 0 9 0;\n#X connect 8 0 9 1;\n#X connect 9 0 10 0;\n\
+                  #X connect 10 0 11 0;\n#X connect 2 0 12 0;\n#X connect 12 0 13 0;\n\
+                  #X connect 13 0 14 0;\n";
+        let want = vec![r(1, "A", "9"), r(1, "B", "0"), r(1, "C", "6")];
+        assert_eq!(run(pd, 48000.0, 1024, &[1024]), want);
+        assert_eq!(run(pd, 48000.0, 1024, &[1, 7, 64]), want);
+        assert_eq!(run(pd, 44100.0, 1024, &[1024]), want);
     }
 
     /// Cycle 53: snapshot~ of phasor~ 375 (out = (n mod 128) / 128 exactly): one read for two

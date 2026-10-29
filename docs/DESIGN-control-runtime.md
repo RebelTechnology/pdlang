@@ -1108,3 +1108,66 @@ the libs' fixed counts; a user `s __hv_<x>out @hv_param` is lowered only with ex
 / `@hv_event` sends (parameter outputs) stay refused. The test_midi_out.cpp VERBATIM build (an hvT column) was not run: the
 hvcc checkout's midifile submodule is empty (B64); the event list is shared with test_midi.cpp, whose verbatim run matched
 in cycle 54, and the two mains differ only in the hook. HV_SIMD_NONE timing only; ARM link only (no hardware run).
+
+## 24. Several `snapshot~`s, B62, the cyclone comparison / bitwise signal objects (cycle 56)
+
+Quotes (file:line, verbatim): `harness/evidence/cyclone-cycle56/hvcc_quotes.txt` (`quotes.py`, 18 blocks, stale 0); hvcc's
+generated C of test-lt-gt / test-bit-and / test-bit-not: `hvcc_gen_C.txt` (`gen_c.py`); hvcc's own result on all 13 vectors:
+`logs/hvcc_oracle.log` (`hvcc_oracle.py`: hvN = hvE = G on all 13 non-skipped; test_bit_shift @skip upstream). Code:
+`Project/src/slice0.rs` (`CmpOp`, `cyclone_binop`, `Signal::Cmp` / `Signal::BitNot`, the per-sample loop over the snapshot
+pairs), `Project/src/control.rs` (`snapshot_signal_order`, `SigCtl::snaps`, `TAtom::Snap(k)`, `TAct::SnapArm(k)`,
+`drop_cyclone_bitwise_messages`, `explore_timed` + `TIMED_SR_FLOOR_HZ`). Cells: `docs/STATE-ABI.md` "Cycle 56".
+
+**hvcc.** The comparison spellings (`>~` `greaterthan~` ... `!=~` `notequals~`, bare or `cyclone/`) are PdBinopObject
+binops [P1 P2]: HV_SIMD_NONE `(a OP b) ? 1.0f : 0.0f` [H1]. `bitand~` `bitor~` `bitxor~` `bitnot~` are libs/cyclone
+abstractions [P3 L1-L4]: two `inlet~` (x order) into `__bit_and~f` / `__bit_or~f` / `__exc_or~f`, `(float)((int) a OP (int)
+b)`, and `(float) ~((int) x)` [H2 H3]; their bodies read no creation arg, and a MESSAGE into their `inlet~` is built by the
+generated C and sent nowhere (test-bit-and's `mode $1`, `hvcc_gen_C.txt`). Each `snapshot~` has its own sample slot [N1];
+the `__hv_sample_f` calls run in hv2ir's signal order: for every leaf (no outgoing connection) in object order, a
+post-order walk over its inlets' connections [N4-N6].
+
+**Blockers found (measured on the master binary, bisected with `bisect.py`; the timed path's hidden reason read with a
+temporary debug print, removed).** Every target was refused with the static text "`snapshot~` ... outside the static
+loadbang schedule" because the timed path refused first:
+1. lt-gt / lte-gte / eq-neq: "a loadbang / bng with an input" -- the fed `bng` was not observable: its walk went through
+   the timed `sig~` into the signal graph. Fixed: the walk ends at a timed `sig~` (its value is an action).
+2. the class: "`cyclone/lessthan~` ... is driven by" / B50. Fixed: `Signal::Cmp` / `Signal::BitNot`.
+3. lt-gt / lte-gte / bit-* / exc-or: two `snapshot~`s (SIGCTL_MANY_REFUSAL). Fixed: several root `snapshot~`s.
+4. lt-gt / lte-gte, after 1-3: the timed bound (B62): 576 leaves. hvcc's `t_delays` alone lowers (its dels are
+   scheduled in ms order); with two `snapshot~`s read at del times every `snapshot~` read (seq above every message) and
+   every `+1 sample` output forks against each later del on a tie possible only below ~1 kHz. j30 (seven dels): > 1024.
+5. bit-not / bit-and / bit-or / exc-or: not timed-eligible -- the `mode $1` message edge into the bitwise object (and,
+   in bit-*, the `1` -> `vradio` chain feeding it). Fixed: `drop_cyclone_bitwise_messages`, as hvcc.
+
+**What is lowered.**
+- The cyclone classes in the signal walk: comparisons with the binop operand shapes (`f_` arg or `ff` two signals; an arg
+  plus a signal into the right inlet keeps the binop refusal, which hvcc rejects too: r56_03), as `fcmp` (OGT OGE OLT OLE
+  OEQ UNE) + select 1.0 / 0.0; bitwise as `fptosi` + `and` / `or` / `xor` / `not` + `sitofp` (0 fast-math, no kernel).
+- A message into a bitwise object is dropped, and with it every message box / unnamed `vradio` / `hradio` whose only
+  outputs led there (repeatedly). Any other patch is untouched (the function returns a clone).
+- Several ROOT `snapshot~`s, ordered by `snapshot_signal_order` (hvcc's rule on the flattened patch: leaves in node order,
+  parents by (inlet, connection order)). Each has its own pending read (`snap_pending` per node), its read node seq =
+  `SNAP_SEQ + k` (k = its order), so equal-ts reads pop in signal order after every message, and each output is
+  scheduled in that order (probe p56c: the `snapshot~` LATER in the file prints FIRST because its print is the first
+  leaf; n56, the file-order golden, is rejected by hvcc and pdlang alike). A nested `snapshot~` next to another, and two
+  `threshold~`s, keep the cycle-53 refusal (r56_02).
+- B62: `explore_timed` runs the unchanged exploration; only if it is refused by the bound does it explore again with
+  `r = sr / 1000 >= 8` (`R_FLOOR`, the start of `r_interval`): every tie or one-sample inversion feasible only below 8 kHz is
+  decided as at 8 kHz. test-lt-gt: 576 leaves -> within 64, 792 bytes of ARM `.text` (30.5 kB if the bound were raised to
+  1024 instead). j30, the 5-del bisect patches ctl5 / ctl7 / j30C now lower and MATCH hvcc. STATE-ABI states the contract.
+
+**Measured** (`harness/evidence/cyclone-cycle56.txt`). The 7 targets MATCH all 7 columns + ARM on the first run
+(`logs/targets_first_run.log`); probes p56a (arg vs signal right inlet, a message-driven `sig~` set at 0 and 1 ms), p56b
+(bitwise on -3.7 / 6.9 / 1000000.5: -1, -5, 2, -1e+06, 1e+06), p56c (two `snapshot~`s per instant, six dels scheduled out of
+ms order), p56d (retired r53_01) MATCH with hvN = hvE = G (goldens hand-written first), n56 rejected; j30 MATCH. compare-bin
+and the rc scan = `predicted.txt` (14 rc changes: the 7 targets x 2). Unit tests: `cyclone_ops_three_snapshots_one_instant`
+(JIT, 48 / 44.1 kHz, blocks 1024 and 1 / 7 / 64), `snapshot_signal_order_follows_leaves`, `nested_second_snapshot_refused`,
+`b62_floor_only_when_unrestricted_tree_is_too_large`, `cyclone_bitwise_messages_dropped`.
+
+**Honest limits.** The int conversion of the bitwise ops is `fptosi`: outside the i32 range it is UB in hvcc's C and poison
+in LLVM (not probed, not modelled). Bitwise objects with creation args are refused although hvcc ignores the args (r56_01,
+hvcc prints `X: 5`: the smallest next step). Several `snapshot~`s only on the root canvas. Below 8 kHz a floor plan may
+order tie-only events differently from hvcc (documented). HV_SIMD_NONE only (hvcc's SSE / AVX legs, which the upstream test
+also asserts on x86, return all-ones masks and round the `snapshot~` time to 4 samples: not reproduced, as every control
+row). The transcendental cyclone vectors (atan2, sinx / cosx / tanx families, poltocar_cartopol) and test_bitsafe (`expr~`)
+stay refused with the class named. ARM: link only.
