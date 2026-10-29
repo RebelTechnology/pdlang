@@ -6244,9 +6244,11 @@ mod tests {
             e
         );
         // the remaining value-computation classes keep their old text (B26);
-        // cycle 43: `f` into a print is lowered, `random` / `list` stay refused
+        // cycle 43: `f` into a print is lowered, `list` stays refused. Cycle 47: `random` is
+        // libs/pd/random.pd now; an output before any `seed` is refused for its real cause
+        // (hvcc's build-dependent compile-time seed; no corpus-errors row carried the old text).
         let e = one("random 4", "1").unwrap_err();
-        assert!(e.contains("value computation is not modelled"), "{}", e);
+        assert!(e.contains(RANDOM_SEED_REFUSAL), "{}", e);
         assert_eq!(prints(&one("f", "1").unwrap().unwrap()), vec!["print: 1"]);
     }
 
