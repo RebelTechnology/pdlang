@@ -817,7 +817,10 @@ impl Tmpl {
 }
 
 fn o(name: &str, args: &[f64]) -> TObj {
-    TObj::Obj(name.to_string(), args.iter().map(|v| Arg::Num(*v)).collect())
+    TObj::Obj(
+        name.to_string(),
+        args.iter().map(|v| Arg::Num(*v)).collect(),
+    )
 }
 fn os(name: &str, args: &[&str]) -> TObj {
     TObj::Obj(
@@ -1047,7 +1050,13 @@ fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, String> {
                     TObj::Outlet(0),
                     TObj::Inlet(0),
                 ],
-                &[(0, 0, 5, 1), (1, 0, 4, 1), (4, 0, 5, 0), (5, 0, 6, 0), (7, 0, 4, 0)],
+                &[
+                    (0, 0, 5, 1),
+                    (1, 0, 4, 1),
+                    (4, 0, 5, 0),
+                    (5, 0, 6, 0),
+                    (7, 0, 4, 0),
+                ],
             )
         }
         // libs/pd/mtof.pd
@@ -1276,10 +1285,7 @@ fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, String> {
             let mut objs = vec![
                 TObj::Inlet(0),
                 TObj::Inlet(1),
-                TObj::Obj(
-                    HV_SWITCH.to_string(),
-                    n.args.clone(),
-                ),
+                TObj::Obj(HV_SWITCH.to_string(), n.args.clone()),
                 TObj::Outlet(k),
             ];
             if route {
@@ -1377,10 +1383,7 @@ fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, String> {
 /// `patch`, repeatedly (an expansion may contain `f`, `int`, `route`).
 /// Returns the expanded patch and, per synthetic node, the user's node it came
 /// from. `skip`: value nodes left in place (their refusal fires later).
-fn expand_values(
-    patch: &Patch,
-    skip: &HashSet<usize>,
-) -> Result<(Patch, HashMap<usize, (usize, String)>), String> {
+fn expand_values(patch: &Patch, skip: &HashSet<usize>) -> Result<(Patch, SynOrigin), String> {
     let mut p = patch.clone();
     let mut origin: HashMap<usize, (usize, String)> = HashMap::new();
     let mut next = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
@@ -1584,6 +1587,9 @@ fn observable_values(patch: &Patch) -> HashSet<usize> {
     }
     ok
 }
+
+/// Per synthetic node of the value-object expansion: the user's node (index, class).
+type SynOrigin = HashMap<usize, (usize, String)>;
 
 /// The diagnostic every cycle-43 primitive gives when reached from a `del` dispatch.
 const VALUE_DEL_REFUSAL: &str = "a value / routing / conversion object (`f` `int` `change` \
@@ -2340,7 +2346,11 @@ impl<'a> Sim<'a> {
                 let n = self.node(node)?;
                 let own = format!(
                     "control: `{}` (node {}):",
-                    if n.name.is_empty() { "(empty)" } else { &n.name },
+                    if n.name.is_empty() {
+                        "(empty)"
+                    } else {
+                        &n.name
+                    },
                     n.index
                 );
                 if e.starts_with(&own) {
@@ -2489,10 +2499,11 @@ impl<'a> Sim<'a> {
             // whole stored message; inlet j > 0 stores element 0 at j (a symbol:
             // `msg_getSymbol(m, 1)`, past the end of a 1-element message).
             let width = n.args.len();
-            if !self.pack_vals.contains_key(&node) {
-                let init = (0..width).map(|i| MAtom::F(c_float_literal(num(i)))).collect();
-                self.pack_vals.insert(node, init);
-            }
+            self.pack_vals.entry(node).or_insert_with(|| {
+                (0..width)
+                    .map(|i| MAtom::F(c_float_literal(num(i))))
+                    .collect()
+            });
             if inlet >= width {
                 return Err(cerr(n, &format!("`pack` has no inlet {}", inlet)));
             }
@@ -2506,7 +2517,9 @@ impl<'a> Sim<'a> {
                 let upto = width.min(msg.len());
                 for i in (0..upto).rev() {
                     match &msg[i] {
-                        MAtom::F(v) => self.pack_vals.get_mut(&node).expect("pack")[i] = MAtom::F(*v),
+                        MAtom::F(v) => {
+                            self.pack_vals.get_mut(&node).expect("pack")[i] = MAtom::F(*v)
+                        }
                         MAtom::Sym(_) | MAtom::Stop => return Err(sym_err()),
                         MAtom::Bang => {}
                     }
@@ -4385,12 +4398,23 @@ mod tests {
 
     #[test]
     fn f_and_i_cold_hot_lists() {
-        let r = vplan("f 2.5", &[("bang", 0), ("7", 1), ("bang", 0), ("3 9", 0)], &["F"]).unwrap();
+        let r = vplan(
+            "f 2.5",
+            &[("bang", 0), ("7", 1), ("bang", 0), ("3 9", 0)],
+            &["F"],
+        )
+        .unwrap();
         assert_eq!(r, vec!["F: 2.5", "F: 7", "F: 3 9"]);
         // int.pd: f -> t a a -> `> 0` -> if -> floor (true) / ceil (false)
         let r = vplan(
             "i 9.7",
-            &[("bang", 0), ("-2.5", 1), ("bang", 0), ("4.9 1", 0), ("-0.5", 0)],
+            &[
+                ("bang", 0),
+                ("-2.5", 1),
+                ("bang", 0),
+                ("4.9 1", 0),
+                ("-0.5", 0),
+            ],
             &["I"],
         )
         .unwrap();
@@ -4408,7 +4432,17 @@ mod tests {
     fn change_repeats_set_and_signed_zero() {
         let r = vplan(
             "change 3",
-            &[("3", 0), ("4", 0), ("4", 0), ("set 9", 0), ("9", 0), ("bang", 0), ("set", 0), ("-0", 0), ("2 5", 0)],
+            &[
+                ("3", 0),
+                ("4", 0),
+                ("4", 0),
+                ("set 9", 0),
+                ("9", 0),
+                ("bang", 0),
+                ("set", 0),
+                ("-0", 0),
+                ("2 5", 0),
+            ],
             &["C"],
         )
         .unwrap();
@@ -4421,25 +4455,75 @@ mod tests {
     #[test]
     fn moses_spigot_swap_clip() {
         // moses' `>=` is stateful only when its right inlet is wired (a list stores k)
-        let r = vplan("moses 5", &[("5", 0), ("4.99", 0), ("10", 1), ("7", 0), ("8 2", 0), ("7", 0)], &["L", "R"]).unwrap();
+        let r = vplan(
+            "moses 5",
+            &[
+                ("5", 0),
+                ("4.99", 0),
+                ("10", 1),
+                ("7", 0),
+                ("8 2", 0),
+                ("7", 0),
+            ],
+            &["L", "R"],
+        )
+        .unwrap();
         assert_eq!(r, vec!["R: 5", "L: 4.99", "L: 7", "R: 8 2", "R: 7"]);
         let r = vplan("moses 5", &[("4 2", 0), ("4", 0)], &["L", "R"]).unwrap();
-        assert_eq!(r, vec!["R: 4 2", "L: 4"], "unwired right inlet: the `_k` form");
-        let r = vplan("spigot", &[("1", 0), ("0.5", 1), ("x 1", 0), ("-0", 1), ("2", 0), ("3 4", 1), ("bang", 0)], &["S"]).unwrap();
+        assert_eq!(
+            r,
+            vec!["R: 4 2", "L: 4"],
+            "unwired right inlet: the `_k` form"
+        );
+        let r = vplan(
+            "spigot",
+            &[
+                ("1", 0),
+                ("0.5", 1),
+                ("x 1", 0),
+                ("-0", 1),
+                ("2", 0),
+                ("3 4", 1),
+                ("bang", 0),
+            ],
+            &["S"],
+        )
+        .unwrap();
         assert_eq!(r, vec!["S: x 1", "S: bang"]);
-        let r = vplan("swap 2", &[("9", 0), ("5", 1), ("bang", 0), ("1 2", 0), ("symbol z", 0)], &["L", "R"]).unwrap();
-        assert_eq!(r, vec!["R: 9", "L: 2", "R: 9", "L: 5", "R: 1", "L: 5", "L: 5"]);
+        let r = vplan(
+            "swap 2",
+            &[("9", 0), ("5", 1), ("bang", 0), ("1 2", 0), ("symbol z", 0)],
+            &["L", "R"],
+        )
+        .unwrap();
+        assert_eq!(
+            r,
+            vec!["R: 9", "L: 2", "R: 9", "L: 5", "R: 1", "L: 5", "L: 5"]
+        );
         let r = vplan("clip -1 1", &[("3", 0), ("-7", 0), ("5 0.5", 0)], &["K"]).unwrap();
         assert_eq!(r, vec!["K: 1", "K: -1", "K: 0.5"]);
         let r = vplan("clip 0 10", &[("4", 2), ("6 2", 0), ("6", 0)], &["K"]).unwrap();
-        assert_eq!(r, vec!["K: 2", "K: 2"], "wired upper inlet: `min` stores the list's k");
+        assert_eq!(
+            r,
+            vec!["K: 2", "K: 2"],
+            "wired upper inlet: `min` stores the list's k"
+        );
     }
 
     #[test]
     fn sel_route_cases_and_reject() {
         let r = vplan(
             "sel 1 2.5 foo",
-            &[("2.5", 0), ("symbol foo", 0), ("3", 0), ("1 7", 0), ("bang", 0), ("foo 3", 0), ("symbol 1", 0), ("9", 1)],
+            &[
+                ("2.5", 0),
+                ("symbol foo", 0),
+                ("3", 0),
+                ("1 7", 0),
+                ("bang", 0),
+                ("foo 3", 0),
+                ("symbol 1", 0),
+                ("9", 1),
+            ],
             &["s0", "s1", "s2", "sR"],
         )
         .unwrap();
@@ -4450,15 +4534,42 @@ mod tests {
         );
         let r = vplan(
             "route 3 bar",
-            &[("3 x y", 0), ("bar 9", 0), ("bar", 0), ("3", 0), ("symbol bar", 0), ("baz 1", 0)],
+            &[
+                ("3 x y", 0),
+                ("bar 9", 0),
+                ("bar", 0),
+                ("3", 0),
+                ("symbol bar", 0),
+                ("baz 1", 0),
+            ],
             &["r0", "r1", "rR"],
         )
         .unwrap();
-        assert_eq!(r, vec!["r0: x y", "r1: 9", "r1: bang", "r0: bang", "r1: bar", "rR: baz 1"]);
+        assert_eq!(
+            r,
+            vec![
+                "r0: x y",
+                "r1: 9",
+                "r1: bang",
+                "r0: bang",
+                "r1: bar",
+                "rR: baz 1"
+            ]
+        );
         // route's `float` first case wraps a lone float (ControlSwitchcase)
-        let r = vplan("route float", &[("2", 0), ("float 3", 0), ("2 3", 0)], &["L", "R"]).unwrap();
+        let r = vplan(
+            "route float",
+            &[("2", 0), ("float 3", 0), ("2 3", 0)],
+            &["L", "R"],
+        )
+        .unwrap();
         assert_eq!(r, vec!["L: 2", "L: 3", "R: 2 3"]);
-        let r = vplan("select float", &[("symbol float", 0), ("3", 0)], &["L", "R"]).unwrap();
+        let r = vplan(
+            "select float",
+            &[("symbol float", 0), ("3", 0)],
+            &["L", "R"],
+        )
+        .unwrap();
         assert_eq!(r, vec!["L: bang", "R: 3"]);
         let e = vplan("sel", &[("1", 0)], &["A"]).unwrap_err();
         assert!(e.contains("needs at least one argument"), "{}", e);
@@ -4485,7 +4596,12 @@ mod tests {
         assert!(e.contains("ERROR_PACK_FLOAT_ARGUMENTS"), "{}", e);
         let e = vplan("pack f f", &[("symbol x", 1)], &["P"]).unwrap_err();
         assert!(e.contains("a symbol into `pack`"), "{}", e);
-        let r = vplan("unpack f s f", &[("a 2 b 4", 0), ("5", 0), ("bang", 0)], &["U0", "U1", "U2"]).unwrap();
+        let r = vplan(
+            "unpack f s f",
+            &[("a 2 b 4", 0), ("5", 0), ("bang", 0)],
+            &["U0", "U1", "U2"],
+        )
+        .unwrap();
         assert_eq!(r, vec!["U2: b", "U1: 2", "U0: a", "U0: 5", "U0: bang"]);
         let e = vplan("unpack", &[("1", 0)], &["U"]).unwrap_err();
         assert!(e.contains("needs at least one argument"), "{}", e);
@@ -4524,7 +4640,11 @@ mod tests {
             #X obj 0 0 line~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
             #X connect 2 0 3 0;\n";
         let e = plan(pd).unwrap_err();
-        assert!(e.contains("`f` (node 1): value computation is not modelled"), "{}", e);
+        assert!(
+            e.contains("`f` (node 1): value computation is not modelled"),
+            "{}",
+            e
+        );
         // fed but reaching no print: refused too
         let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 mtof;\n\
             #X obj 0 0 print;\n#X connect 0 0 1 0;\n";
