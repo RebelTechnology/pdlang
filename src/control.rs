@@ -1570,7 +1570,13 @@ fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, String> {
                     TObj::Outlet(2),
                     TObj::Skip,
                 ],
-                &[(0, 0, 3, 0), (2, 0, 3, 1), (3, 0, 1, 0), (3, 1, 4, 0), (3, 2, 5, 0)],
+                &[
+                    (0, 0, 3, 0),
+                    (2, 0, 3, 1),
+                    (3, 0, 1, 0),
+                    (3, 1, 4, 0),
+                    (3, 2, 5, 0),
+                ],
             )
         }
         // Cycle 44: libs/pd/until.pd, object for object (file indices 0..18) and
@@ -1580,28 +1586,28 @@ fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, String> {
             abs_args(n, &[])?;
             tmpl(
                 vec![
-                    TObj::Inlet(0),                   // 0 inlet
-                    os("t", &["f", "f"]),             // 1
-                    o("spigot", &[0.0]),              // 2
-                    o("<", &[]),                      // 3
-                    o("f", &[]),                      // 4
-                    o("+", &[1.0]),                   // 5
-                    TObj::Outlet(0),                  // 6 outlet
-                    o("moses", &[1.0]),               // 7
-                    o("int", &[]),                    // 8
-                    os("t", &["f", "b"]),             // 9
-                    TObj::Inlet(1),                   // 10 inlet
-                    m("0"),                           // 11
-                    os("t", &["f", "b"]),             // 12
-                    m("1"),                           // 13
-                    o("spigot", &[1.0]),              // 14
-                    m("input needs to be >= 1"),      // 15
+                    TObj::Inlet(0),              // 0 inlet
+                    os("t", &["f", "f"]),        // 1
+                    o("spigot", &[0.0]),         // 2
+                    o("<", &[]),                 // 3
+                    o("f", &[]),                 // 4
+                    o("+", &[1.0]),              // 5
+                    TObj::Outlet(0),             // 6 outlet
+                    o("moses", &[1.0]),          // 7
+                    o("int", &[]),               // 8
+                    os("t", &["f", "b"]),        // 9
+                    TObj::Inlet(1),              // 10 inlet
+                    m("0"),                      // 11
+                    os("t", &["f", "b"]),        // 12
+                    m("1"),                      // 13
+                    o("spigot", &[1.0]),         // 14
+                    m("input needs to be >= 1"), // 15
                     TObj::ObjBody(
                         "print".to_string(),
                         vec!["(heavy)".into(), "until".into(), "error".into()],
                     ), // 16
-                    o("f", &[0.0]),                   // 17
-                    os("t", &["b", "f"]),             // 18
+                    o("f", &[0.0]),              // 17
+                    os("t", &["b", "f"]),        // 18
                 ],
                 &[
                     (0, 0, 12, 0),
@@ -5397,13 +5403,22 @@ mod tests {
         assert_eq!(list_trim(&[f(3.0), sy("list")]), vec![f(3.0), sy("list")]);
         // cList_untrim / wrap_symbol.
         assert_eq!(list_untrim(&[sy("a")]), vec![sy("symbol"), sy("a")]);
-        assert_eq!(list_untrim(&[sy("a"), f(1.0)]), vec![sy("list"), sy("a"), f(1.0)]);
+        assert_eq!(
+            list_untrim(&[sy("a"), f(1.0)]),
+            vec![sy("list"), sy("a"), f(1.0)]
+        );
         assert_eq!(list_untrim(&[MAtom::Stop]), vec![sy("symbol"), MAtom::Stop]);
         assert_eq!(list_untrim(&[f(1.0), sy("a")]), vec![f(1.0), sy("a")]);
         // cList_combine_lists: a lone bang is empty.
-        assert_eq!(list_combine(&[MAtom::Bang], &[MAtom::Bang]), vec![MAtom::Bang]);
+        assert_eq!(
+            list_combine(&[MAtom::Bang], &[MAtom::Bang]),
+            vec![MAtom::Bang]
+        );
         assert_eq!(list_combine(&[MAtom::Bang], &[f(2.0)]), vec![f(2.0)]);
-        assert_eq!(list_combine(&[MAtom::Bang, f(1.0)], &[f(2.0)]), vec![MAtom::Bang, f(1.0), f(2.0)]);
+        assert_eq!(
+            list_combine(&[MAtom::Bang, f(1.0)], &[f(2.0)]),
+            vec![MAtom::Bang, f(1.0), f(2.0)]
+        );
         // cList_slice: negative end, out of range, tags.
         let m = [sy("a"), f(1.0), sy("b")];
         assert_eq!(list_slice(&m, 0, 1), vec![sy("symbol"), sy("a")]);
@@ -5415,16 +5430,33 @@ mod tests {
         // (int) msg_getFloat: a bang reads 0.0f; a symbol / past the end / overflow refused.
         assert_eq!(list_int_at(&[MAtom::Bang], 0, "x"), Ok(0));
         assert_eq!(list_int_at(&[f(-1.9)], 0, "x"), Ok(-1));
-        assert!(list_int_at(&[sy("a")], 0, "x").unwrap_err().contains("SYMBOL"));
-        assert!(list_int_at(&[f(1.0)], 1, "x").unwrap_err().contains("past the end"));
-        assert!(list_int_at(&[f(3e9)], 0, "x").unwrap_err().contains("undefined"));
+        assert!(list_int_at(&[sy("a")], 0, "x")
+            .unwrap_err()
+            .contains("SYMBOL"));
+        assert!(list_int_at(&[f(1.0)], 1, "x")
+            .unwrap_err()
+            .contains("past the end"));
+        assert!(list_int_at(&[f(3e9)], 0, "x")
+            .unwrap_err()
+            .contains("undefined"));
     }
 
     #[test]
     fn list_append_prepend_cold_hot_and_bare_list() {
-        let r = vplan("list append", &[("x 2", 1), ("bang", 0), ("3 y", 0), ("symbol z", 0)], &["A"]);
-        assert_eq!(r.unwrap(), vec!["A: list x 2", "A: 3 y x 2", "A: list z x 2"]);
-        let r = vplan("list prepend", &[("1 2", 1), ("symbol w", 0), ("list", 1), ("symbol q", 0)], &["P"]);
+        let r = vplan(
+            "list append",
+            &[("x 2", 1), ("bang", 0), ("3 y", 0), ("symbol z", 0)],
+            &["A"],
+        );
+        assert_eq!(
+            r.unwrap(),
+            vec!["A: list x 2", "A: 3 y x 2", "A: list z x 2"]
+        );
+        let r = vplan(
+            "list prepend",
+            &[("1 2", 1), ("symbol w", 0), ("list", 1), ("symbol q", 0)],
+            &["P"],
+        );
         assert_eq!(r.unwrap(), vec!["P: 1 2 w", "P: symbol q"]);
         // bare `list` = `list append` (the @hv_arg default).
         let r = vplan("list", &[("list", 0), ("4 b", 0)], &["L"]);
@@ -5435,23 +5467,51 @@ mod tests {
     fn list_split_outlet_order_and_point() {
         let r = vplan(
             "list split",
-            &[("1 2", 0), ("2", 1), ("a b c", 0), ("list 7 8", 0), ("symbol k", 0), ("bang", 0), ("-1", 1), ("4 5", 0)],
+            &[
+                ("1 2", 0),
+                ("2", 1),
+                ("a b c", 0),
+                ("list 7 8", 0),
+                ("symbol k", 0),
+                ("bang", 0),
+                ("-1", 1),
+                ("4 5", 0),
+            ],
             &["S0", "S1", "S2"],
         );
         assert_eq!(
             r.unwrap(),
             vec![
-                "S1: 1 2", "S0: bang", "S1: symbol c", "S0: list a b", "S1: bang", "S0: 7 8",
-                "S2: symbol k", "S2: bang"
+                "S1: 1 2",
+                "S0: bang",
+                "S1: symbol c",
+                "S0: list a b",
+                "S1: bang",
+                "S0: 7 8",
+                "S2: symbol k",
+                "S2: bang"
             ]
         );
     }
 
     #[test]
     fn list_trim_and_length() {
-        let r = vplan("list trim", &[("list 1 2", 0), ("symbol s", 0), ("foo 1", 0), ("symbol", 0)], &["T"]);
+        let r = vplan(
+            "list trim",
+            &[
+                ("list 1 2", 0),
+                ("symbol s", 0),
+                ("foo 1", 0),
+                ("symbol", 0),
+            ],
+            &["T"],
+        );
         assert_eq!(r.unwrap(), vec!["T: 1 2", "T: s", "T: foo 1", "T: bang"]);
-        let r = vplan("list length", &[("list", 0), ("bang", 0), ("symbol a", 0), ("a b c", 0)], &["N"]);
+        let r = vplan(
+            "list length",
+            &[("list", 0), ("bang", 0), ("symbol a", 0), ("a b c", 0)],
+            &["N"],
+        );
         assert_eq!(r.unwrap(), vec!["N: 0", "N: 1", "N: 1", "N: 3"]);
     }
 
@@ -5490,22 +5550,36 @@ mod tests {
 
     #[test]
     fn list_refusals() {
-        let err = |obj: &str, msgs: &[(&str, usize)], outs: &[&str]| vplan(obj, msgs, outs).unwrap_err();
+        let err =
+            |obj: &str, msgs: &[(&str, usize)], outs: &[&str]| vplan(obj, msgs, outs).unwrap_err();
         assert!(err("list fromsymbol", &[("1", 0)], &["L"]).contains("has no type `fromsymbol`"));
         assert!(err("list 3 4", &[("1", 0)], &["L"]).contains("has no type `3`"));
         assert!(err("list split 2", &[("1", 0)], &["L"]).contains("passes only `$1`"));
         assert!(err("list store", &[("send foo", 0)], &["L"]).contains("the `send` message"));
-        assert!(err("list store", &[("a b", 1), ("insert 1 x", 0)], &["L"]).contains("use-after-free"));
-        assert!(err("list store", &[("a b", 1), ("append 1", 0)], &["L"]).contains("use-after-free"));
-        assert!(err("list store", &[("a b", 1), ("delete 1", 0)], &["L"]).contains("use-after-free"));
+        assert!(
+            err("list store", &[("a b", 1), ("insert 1 x", 0)], &["L"]).contains("use-after-free")
+        );
+        assert!(
+            err("list store", &[("a b", 1), ("append 1", 0)], &["L"]).contains("use-after-free")
+        );
+        assert!(
+            err("list store", &[("a b", 1), ("delete 1", 0)], &["L"]).contains("use-after-free")
+        );
         // a rebuild that keeps no copied symbol is fine (test_list_store3's `delete 0 -1`)
         assert_eq!(
-            vplan("list store", &[("a b", 1), ("delete 0 -1", 0), ("bang", 0)], &["L"]).unwrap(),
+            vplan(
+                "list store",
+                &[("a b", 1), ("delete 0 -1", 0), ("bang", 0)],
+                &["L"]
+            )
+            .unwrap(),
             vec!["L: bang"]
         );
         assert!(err("list split", &[("symbol x", 1), ("1 2", 0)], &["L"]).contains("SYMBOL"));
         assert!(err("list store", &[("get", 0)], &["L"]).contains("past the end"));
-        assert!(err("list store", &[("1 2", 1), ("set -1 5", 0)], &["L"]).contains("before the start"));
+        assert!(
+            err("list store", &[("1 2", 1), ("set -1 5", 0)], &["L"]).contains("before the start")
+        );
         assert!(err("until 5", &[("1", 0)], &["U"]).contains("at most 0 creation arg"));
     }
 
@@ -5517,7 +5591,9 @@ mod tests {
              #X connect 3 1 2 1;\n",
             HEAD42
         );
-        assert!(plan(&pd).unwrap_err().contains("while its own output is still being propagated"));
+        assert!(plan(&pd)
+            .unwrap_err()
+            .contains("while its own output is still being propagated"));
         let pd = format!(
             "{}#X obj 0 0 t b b;\n#X msg 0 0 5;\n#X msg 0 0 symbol b;\n#X obj 0 0 list append;\n\
              #X obj 0 0 pack f s;\n#X obj 0 0 print;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
@@ -5525,21 +5601,35 @@ mod tests {
              #X connect 5 0 6 0;\n",
             HEAD42
         );
-        assert!(plan(&pd).unwrap_err().contains("may come from a list object's buffer"));
+        assert!(plan(&pd)
+            .unwrap_err()
+            .contains("may come from a list object's buffer"));
     }
 
     #[test]
     fn pack_symbol_slots() {
-        let r = vplan("pack f s", &[("symbol bla", 1), ("3", 0), ("bang", 0)], &["P"]);
+        let r = vplan(
+            "pack f s",
+            &[("symbol bla", 1), ("3", 0), ("bang", 0)],
+            &["P"],
+        );
         assert_eq!(r.unwrap(), vec!["P: 3 bla", "P: 3 bla"]);
         let r = vplan("pack 100 s", &[("symbol bla", 1), ("10", 0)], &["P"]);
         assert_eq!(r.unwrap(), vec!["P: 10 bla"]);
         // an `f` slot keeps the cycle-43 refusal text (row herr43_e03, B26)
         let e = vplan("pack f f", &[("symbol x", 1)], &["P"]).unwrap_err();
-        assert!(e.contains("a symbol into `pack` (hvcc stores a hash"), "{}", e);
+        assert!(
+            e.contains("a symbol into `pack` (hvcc stores a hash"),
+            "{}",
+            e
+        );
         // a lone symbol (msg_getSymbol(m, 1) past the end) keeps it too
         let e = vplan("pack f s", &[("x", 1)], &["P"]).unwrap_err();
-        assert!(e.contains("a symbol into `pack` (hvcc stores a hash"), "{}", e);
+        assert!(
+            e.contains("a symbol into `pack` (hvcc stores a hash"),
+            "{}",
+            e
+        );
     }
 
     #[test]
@@ -5561,13 +5651,21 @@ mod tests {
             HEAD42
         );
         let e = plan(&pd).unwrap_err();
-        assert!(e.contains("`list` (node 1): value computation is not modelled"), "{}", e);
+        assert!(
+            e.contains("`list` (node 1): value computation is not modelled"),
+            "{}",
+            e
+        );
         let pd = format!(
             "{}#X obj 0 0 until;\n#X obj 0 0 line~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n\
              #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
             HEAD42
         );
         let e = plan(&pd).unwrap_err();
-        assert!(e.contains("`until` (node 1): value computation is not modelled"), "{}", e);
+        assert!(
+            e.contains("`until` (node 1): value computation is not modelled"),
+            "{}",
+            e
+        );
     }
 }
