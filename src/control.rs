@@ -10156,6 +10156,10 @@ pub const QUEUE_VALUE_REFUSAL: &str =
 pub const QUEUE_ARGS_REFUSAL: &str =
     "creation args of a libs/pd abstraction that pdlang does not verify on the run-time queue path";
 
+/// Cycle 54: one step of a host event list: `Ok((hash, delay_ms, floats))` = a
+/// `pdlang_send_message` call between blocks, `Err(n)` = a `pdlang_process` of n samples.
+pub type HostEvent = Result<(u32, f64, Vec<f32>), u32>;
+
 /// Cycle 54 (B60 step 1): hvcc's MIDI input objects (libs/pd/<x>in.pd, quotes [L1]-[L8]).
 pub const MIDI_IN_CLASSES: [&str; 8] = [
     "notein",
@@ -10463,7 +10467,7 @@ impl QueuePlan {
     pub fn run_host(
         &self,
         sr: f64,
-        events: &[Result<(u32, f64, Vec<f32>), u32>],
+        events: &[HostEvent],
     ) -> (Vec<(u32, String, Vec<TVal>)>, Vec<i32>) {
         let mut m = QMachine::new(self, sr);
         let mut now: u32 = 0;
@@ -14114,7 +14118,7 @@ mod midiin_tests {
         ControlPlan::build(&parse_patch(pd).expect("parses")).expect_err("refused")
     }
     /// An event list (harness/midi_test_events.txt format).
-    pub fn events(text: &str) -> Vec<Result<(u32, f64, Vec<f32>), u32>> {
+    pub fn events(text: &str) -> Vec<HostEvent> {
         let mut v = Vec::new();
         for l in text.lines() {
             let t: Vec<&str> = l.split_whitespace().collect();

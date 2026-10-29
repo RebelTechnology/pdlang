@@ -17816,7 +17816,7 @@ mod host_input_tests {
         SEEN.with(|s| s.borrow_mut().push((ts, l, t.join(" "))));
     }
 
-    type Ev = Result<(u32, f64, Vec<f32>), u32>;
+    type Ev = crate::control::HostEvent;
 
     fn events(text: &str) -> Vec<Ev> {
         let mut v = Vec::new();
