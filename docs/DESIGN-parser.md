@@ -1,7 +1,9 @@
 # pdlang — DESIGN: the Pd front end (tokenizer, canvas-tree parser, `expr` grammar, migration)
 
-> **Status:** design, cycle 45 (`w2-parser`, BACKLOG B-OP3 first half, Plan D90). Part 1 is PROTOTYPED and proven
-> (`Project/src/pdlex.rs`, not wired into any emit path). Parts 2–4 are design only: nothing here switches the front end.
+> **Status:** design, cycle 45 (`w2-parser`, BACKLOG B-OP3 first half, Plan D90); **cycle 46 (`w2-parsetree`, S2, D92):
+> Part 2's tree parser and its `Compat::Pdparse` adapter are IMPLEMENTED and proven** (`Project/src/pdtree.rs`, §2.7).
+> Part 1 is PROTOTYPED and proven (`Project/src/pdlex.rs`). Neither is wired into any emit path; parts 3–4 (and §2.3 /
+> §2.4, abstractions and `$`-resolution) are design only: nothing here switches the front end.
 > **Evidence:** `harness/evidence/parser-cycle45/` — `inventory.py` → `inventory.txt` / `counts.json` / `manifest.tsv`
 > (the measured construct inventory), `expr_inventory.py` → `expr_inventory.txt`, `driver_report.txt` (the tokenizer run
 > over every file + the differential against `pdparse`), `hvcc_quotes.txt` (every hvcc / Pd source line this design relies
@@ -84,6 +86,25 @@ token class and per escape (`unit_tests.log`).
 ## 2. The patch parser: a canvas TREE
 
 ### 2.1 Data model
+
+As implemented in cycle 46 (`pdtree.rs`; names as in the code, abstractions are S6 and not modelled yet):
+
+```text
+PdFile   { path, src, records: Vec<Rec>, canvases: Vec<Canvas> (canvases[0] = root, then header order), diags: Vec<Diag> }
+Rec      { atoms: Vec<pdlex::Token>, width, start: Pos, end (byte of its `;`), terminated, canvas: Option<CanvasId>,
+           role: Header(c) | Restore(c) | UnmatchedRestore | Plain }      (a restore belongs to the PARENT canvas)
+Canvas   { header, restore, depth (root 1), parent, kind: Root | Subpatch{name} | HvObj{ty, args} | Graph
+           | OtherRestore{word} | Unclosed, records (all it owns, file order), items, connects, arrays{name, size, data: #A},
+           declares, coords, widths (#X f), children (restore order) }
+Item     { ordinal, rec, pos, x, y, width, kind: Obj{class, args} | Msg | Text | FloatAtom | SymbolAtom (atoms) | Sub(c) }
+Connect  { rec, pos, src, outlet, dst, inlet }                           (ordinals of its own canvas)
+```
+
+The tree is built LENIENTLY: malformed nesting / records are positioned `Diag`s (`record-before-canvas`,
+`unsupported-chunk`, `bad-record`, `restore-mismatch`, `unclosed-canvas`, `missing-xy`, `bad-connect`, `connect-range`,
+`unknown-record`, `unknown-chunk`; warnings `orphan-width`, `orphan-array-data`), rendered clang-style by `PdFile::check`,
+because the adapter must reproduce `parse_patch` on files pdparse accepts flat. The cycle-45 sketch below is the target
+shape S6 extends (`Abstraction{file, args, dollar_zero}`):
 
 ```text
 PdFile   { path, canvases: Vec<Canvas> (canvases[0] = root), diags }
@@ -180,6 +201,33 @@ node rule; its 6 flattened parses have identical node multisets. Every differenc
   and symbols in Pd; `check_nonfinite_args` refuses them where hvcc does (B34), so the end result agrees. Every other
   obj-arg atom classifies identically under both rules (Pd's float set is a subset of Rust's).
 
+### 2.7 S2 as built and measured (cycle 46)
+
+* **The adapter** `PdFile::to_patch(Compat::Pdparse)`: the canvas structure (which record opens / closes / belongs to which
+  canvas, children in restore order, depths) is the TREE's; each record's CONTENT is pdparse's legacy view of the record's
+  raw byte span (`Rec::start..Rec::end`: Rust `trim` / `split_whitespace`, raw escapes kept, pdparse's textual
+  `, f N` rule) — that view is what reproduces **D2**; pdparse's ordinal rule (every `#X` but `connect` / `coords` /
+  `array` takes one) reproduces **D1**; pdparse's flatten-eligibility rule evaluated per tree canvas (control `pd`
+  sub-patches only, `@hv_obj log2 / log10` collapse, else the flat parse over all records) reproduces **D3**. The
+  flattening (`flatten_frame`) and the flat record loop are pdparse's code moved unchanged (§2.5), incl. its error texts and
+  record numbers (file-level, or frame-local inside a flattened sub-patch). Design change vs §2.5: none in substance; the
+  one addition is the raw span per record (`pdlex::Record::end`, the only `pdlex.rs` change), without which D2 cannot be
+  reproduced from Pd-rule tokens.
+* **Not reproduced, by design, both measured 0 carriers:** an even backslash run before `;` (`\\;`: pdparse keeps the
+  record open, Pd ends it), and a record whose `#N canvas` / `#X restore` keyword the two views read differently (an
+  escaped keyword byte) — the adapter returns a positioned `ParseError` naming the disagreement instead of guessing.
+* **Proof** (`cargo test --lib -- --ignored pdtree_corpus`, in the container; portable: no manifest, files found under
+  the mounted hvcc root, the worktree's 3 corpora and the working-tree `const TEST_*_PD` anchors — cross-checked against
+  `sweep.parse_corpus`: same 342 corpus files, the 40 anchor texts byte-identical): 765 distinct files (hvcc tests 293,
+  hvcc libs 142, corpus 199 / corpus-errors 126 / corpus-negative 56 entries), 17 978 records, **0 panics**,
+  parse_patch accepts 765; `to_patch == parse_patch` **identical 763 + 2 identical bitwise** (the 2 B34 `nan` rows,
+  where `==` is false because NaN != NaN — parse_patch vs itself too), **different 0**; parse_patch deterministic.
+  Carriers equal cycle 45's: **D1 6** (5 flat: test-declare, test-dollar_arg, test-float, test-loadbang, test-route; +
+  test-subpatch flattened), **D2 2** (test-extern_table, test-tabwrite_hv_table), **D3 112** (99 hvcc libs + 13 hvcc tests);
+  0 of each in the 3 corpora. The tree itself reports 0 errors on all 765 files (2 `unescaped-dollar` lexer warnings in the
+  intended `e_dollar` probe): under the hvcc ordinal rule every connect of every file resolves. A mutant (pdparse's
+  `declare` treated as a non-node) is caught: different = 5. OwlProgram: NOT RUN (not mounted).
+
 ## 3. The `expr` grammar
 
 ### 3.1 What the oracle actually accepts
@@ -270,7 +318,7 @@ bench).
 | step | what | gate (beyond the standing one) | unlocks |
 |---|---|---|---|
 | S1 (cycle 45, done) | `pdlex` tokenizer + this design | 0 panics over 764 files; = Python port per file; differential vs pdparse explained | — |
-| S2 | tree parser `PdFile` + `to_patch(Compat::Pdparse)`, NOT wired in | `to_patch == parse_patch` (struct equality) on all 764 files, incl. D1–D3 reproduced | — |
+| S2 (cycle 46, done) | tree parser `PdFile` + `to_patch(Compat::Pdparse)`, NOT wired in | `to_patch == parse_patch` (struct equality) on all reachable files (765: 0 different), D1–D3 reproduced (6 / 2 / 112) | — |
 | S3 | switch `main.rs` / `slice0` / `control` to the tree front end in `Compat::Pdparse` | compare-bin **0 differing** on the 3 corpora; refs IDENTICAL; ctlvec bad=0; sweep-err refusals unchanged | positions available for diagnostics |
 | S4 | hvcc ordinal rule + escaped spaces (fix D1, D2) | differing set ⊆ the 7 predicted files (5 `declare`, `test-subpatch`, 2 `\ `) — inventory: 0 of them in the 3 corpora, so compare-bin stays 0 | prerequisite for test_route, test_float, test_dollar_arg, test_loadbang, test_declare |
 | S5 | one ordinal space per canvas + general `pd` sub-patch flattening incl. signal sub-patches (fix D3) | compare-bin 0 differing predicted (no D3 file is in the 3 corpora); new sub-patch probes MATCH | test_subpatch, test_inlet (with `inlet~`/`snapshot~`), sub-patch probes |
@@ -290,4 +338,6 @@ then MATCHES is measured when that step runs, not claimed here.
   discards.
 * Pd quotes are from Pd `master` 75381de (2026-10-29), not a pinned Pd release; `binbuf_text` has been stable for years but
   a later Pd could differ.
-* Parts 2–4 are design: no tree parser, adapter, abstraction loader or expr parser exists yet.
+* Parts 3–4 are design; of Part 2 only the tree + `Compat::Pdparse` exist (S2): no abstraction loader, no `$`-resolution,
+  no `Compat::Hvcc`, no expr parser yet. The S2 proof covers the files the container mounts; the 3 OwlProgram files were
+  not run in cycle 46 (cycle 45 tokenized a scratch snapshot of them).
