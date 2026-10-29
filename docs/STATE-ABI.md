@@ -224,6 +224,29 @@ stamped `blockStartTimestamp`, drained at the start of the next `process()`). **
 block partition, exactly as hvcc's do** (unit test `deferred_list_store_send_delivery`: blocks of 1024, 1000, and
 7 / 1500 samples); an event sent in the last processed block is never printed.
 
+**Cycle 53 (additive): the signal -> control cells** (`control::SigCtl`, DESIGN-control-runtime section 21). Only in a timed
+plan of a patch with a `snapshot~` and / or a `threshold~` (`ControlPlan::sigctl` is `Some`), these cells follow every
+earlier timed cell (after 4q and 4qa-4qe, allocated after the decision tree's stores); every other plan keeps its layout
+and bytes (`--compare-bin` vs `2036e2b`: corpus 2388 / 0 differing, corpus-errors 942 / 0, negative 336 / 0). A
+message-driven `sig~` of such a plan uses its existing cycle-36 value cell (`ksig<i>_v`), now also written by the
+timed table's actions.
+
+| order | slots | type | per |
+|---|---|---|---|
+| 4qf | `snap_arm` | i32 | (`snapshot~` only) 1 = a read is due at the end of this sample (hvcc's `o->i` set), else 0 |
+| 4qg | `snap_v` | f32 | (`snapshot~` only) the last value read; a `TAtom::Snap` print atom reads it |
+| 4qh | `thr_state` | f32 | (`threshold~` only) `SignalSchmitt.state` (0 / 1; 0 at init) |
+| 4qi | `thr_cnt` | i32 | (`threshold~` only) `debounceCounter` (0 at init) |
+| 4qj | `thr_tk` | i32 | (`threshold~` only) `(int)(tDeb * sr / 1000.0)` in double, computed once by `pdlang_init` |
+| 4qk | `thr_rk` | i32 | (`threshold~` only) `(int)(rDeb * sr / 1000.0)` |
+
+A timed template is now a print OR an action (`TimedPlan::acts`, empty on every earlier plan): delivered like a print
+(before the sample, table order), an action stores a `sig~` value, sets 4qh := (v != 0) ? 1 : 0 and 4qi := 0
+(`threshold~`'s right inlet), or sets 4qf := 1. After the sample's signal, `pdlang_process` evaluates the
+`snapshot~` input (if 4qf: 4qg := that sample, then 4qf := 0) and runs `__hv_schmitt_f` on the `threshold~` input
+(4qh / 4qi), calling `pdlang_host_print(ctx, label, now, [bang], 1)` for each print an outlet's bang reaches. No call
+depends on the host's block partition (unit test `sigctl_targets_delivery`: blocks of 1024 and 7 / 1500 / 64).
+
 **Cycle 46 (additive): the run-time control queue** (`control::QueuePlan`, docs/DESIGN-control-runtime.md section 14).
 Only in a control patch the RUN-TIME QUEUE path lowers (a self-rearming delay: `metro`, control `line`, a `del` /
 `pipe` re-arming its own left inlet), ONE block of 4-byte words follows the cells of 4a-4l (such a patch has no 4m-4q
