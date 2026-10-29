@@ -5350,6 +5350,13 @@ impl ControlPlan {
         // Cycle 47: shapes hvcc itself rejects at generation (its expect-error
         // vectors) are refused first, naming hvcc's cause.
         check_hvcc_rejects(patch)?;
+        // Cycle 53: a sub-patch `inlet~` the front end kept (pdparse::splice_child): a message into
+        // one with no signal connection and a connected left outlet.
+        if let Some(n) = patch.nodes.iter().find(|n| {
+            n.kind == NodeKind::Object && n.name == "inlet~" && patch.nesting.contains_key(&n.index)
+        }) {
+            return Err(cerr(n, SIGCTL_LET_ORDER_REFUSAL));
+        }
         // Cycle 50: in a patch that uses control tables, every table declaration is checked as
         // hvcc builds it (a second table of one name, an `@hv_table` name that is not
         // [A-Za-z0-9_]+, a non-finite `#A` value are refused even where nothing reads that
@@ -6401,7 +6408,11 @@ pub const SIGCTL_DEB_REFUSAL: &str = "a `threshold~` dead time whose `(int)(ms *
      overflows an int at some sample rate <= 192 kHz (C undefined behaviour in hvcc)";
 pub const SIGCTL_INLET_REFUSAL: &str = "a signal into a signal -> control object inlet other \
      than its left (signal) inlet";
-const SIGCTL_NEW: [&str; 6] = [
+pub const SIGCTL_LET_ORDER_REFUSAL: &str = "a message into a sub-patch `inlet~` that has no signal \
+     connection while its left outlet is connected: whether hvcc sends the message there is not modelled \
+     (cycle 53, probe p53e: it did not)";
+const SIGCTL_NEW: [&str; 7] = [
+    SIGCTL_LET_ORDER_REFUSAL,
     SIGCTL_MANY_REFUSAL,
     SIGCTL_SNAP_OUT_REFUSAL,
     SIGCTL_THR_OUT_REFUSAL,

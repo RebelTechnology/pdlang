@@ -1623,10 +1623,16 @@ mod legacy {
                     .chain(cp.nodes.iter())
                     .any(|n| n.index == i && pdparse::sig_src_node(n))
             };
-            edges = pdparse::splice_child(
+            let (spliced, keep) = pdparse::splice_child(
                 &edges, &cp.edges, *r_node, &inlets, &outlets, &sig_inlet, &sig_src,
             );
-            let drop: Vec<usize> = inlets.iter().chain(outlets.iter()).copied().collect();
+            edges = spliced;
+            let drop: Vec<usize> = inlets
+                .iter()
+                .chain(outlets.iter())
+                .filter(|i| !keep.contains(i))
+                .copied()
+                .collect();
             out.nodes
                 .extend(cp.nodes.into_iter().filter(|n| !drop.contains(&n.index)));
             out.nesting.extend(cp.nesting);
