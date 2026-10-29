@@ -5889,7 +5889,12 @@ fn build_timed_init<'ctx>(
     let term_v: HashMap<u32, IntValue<'ctx>> = terms
         .iter()
         .enumerate()
-        .map(|(i, ms)| (ms.to_bits(), ms2samples_ir(builder, sr, *ms, &format!("tev_t{}", i))))
+        .map(|(i, ms)| {
+            (
+                ms.to_bits(),
+                ms2samples_ir(builder, sr, *ms, &format!("tev_t{}", i)),
+            )
+        })
         .collect();
     let sum = |e: &[f32], nm: &str| -> IntValue<'ctx> {
         let mut acc = i32t.const_zero();
@@ -6006,7 +6011,18 @@ fn build_timed_init<'ctx>(
             }
         }
     }
-    emit(&tp.tree, tp, builder, func, join, &sum, (n, ts, tpl), f, nf, srk);
+    emit(
+        &tp.tree,
+        tp,
+        builder,
+        func,
+        join,
+        &sum,
+        (n, ts, tpl),
+        f,
+        nf,
+        srk,
+    );
     builder.position_at_end(join);
     TimedRt {
         next,
@@ -6134,7 +6150,8 @@ fn emit_timed_delivery<'ctx>(
             for (i, a) in atoms.iter().enumerate() {
                 let idx = [i32t.const_zero(), i32t.const_int(i as u64, false)];
                 // SAFETY: i < atoms.len(), inside the alloca.
-                let ep = unsafe { builder.build_in_bounds_gep(arr_ty, arr, &idx, "tev.ap") }.unwrap();
+                let ep =
+                    unsafe { builder.build_in_bounds_gep(arr_ty, arr, &idx, "tev.ap") }.unwrap();
                 let (ty, fv, sp) = match a {
                     TAtom::C(MAtom::Bang) => (0u64, f32t.const_float(0.0), ptrt.const_null()),
                     TAtom::C(MAtom::F(v)) => (1, f32t.const_float(*v as f64), ptrt.const_null()),
@@ -6163,9 +6180,7 @@ fn emit_timed_delivery<'ctx>(
                     }
                 };
                 let p0 = builder.build_struct_gep(st_ty, ep, 0, "tev.a0").unwrap();
-                builder
-                    .build_store(p0, i32t.const_int(ty, false))
-                    .unwrap();
+                builder.build_store(p0, i32t.const_int(ty, false)).unwrap();
                 let p1 = builder.build_struct_gep(st_ty, ep, 1, "tev.a1").unwrap();
                 builder.build_store(p1, fv).unwrap();
                 let p2 = builder.build_struct_gep(st_ty, ep, 2, "tev.a2").unwrap();
@@ -15224,5 +15239,172 @@ mod tests {
             pdparse::parse_patch(&line.replace("#X obj 0 0 dac~;\n", "#X obj 0 0 f;\n")).unwrap();
         let e = build_module_from_graph(&ctx, "n", &nodac).unwrap_err();
         assert_eq!(e, "patch has no dac~ node");
+    }
+}
+
+/// Cycle 45: the timed event table is delivered by `pdlang_process` (JIT, ctx ABI).
+#[cfg(test)]
+mod timed_delivery_tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    #[repr(C)]
+    struct Atom {
+        ty: u32,
+        f: f32,
+        s: *const std::os::raw::c_char,
+    }
+
+    thread_local! {
+        static SEEN: RefCell<Vec<(u32, String, String)>> = const { RefCell::new(Vec::new()) };
+    }
+
+    extern "C" fn hook(
+        _c: *mut u8,
+        label: *const std::os::raw::c_char,
+        ts: u32,
+        a: *const Atom,
+        n: i32,
+    ) {
+        let l = unsafe { std::ffi::CStr::from_ptr(label) }
+            .to_string_lossy()
+            .into_owned();
+        let atoms = unsafe { std::slice::from_raw_parts(a, n as usize) };
+        let t: Vec<String> = atoms
+            .iter()
+            .map(|x| match x.ty {
+                0 => "bang".to_string(),
+                1 => format!("{}", x.f),
+                _ => unsafe { std::ffi::CStr::from_ptr(x.s) }
+                    .to_string_lossy()
+                    .into_owned(),
+            })
+            .collect();
+        SEEN.with(|s| s.borrow_mut().push((ts, l, t.join(" "))));
+    }
+
+    /// Run the ctx module: init at `sr`, process `total` samples in `parts` chunks;
+    /// return every print the module called.
+    fn run(pd: &str, sr: f64, total: usize, parts: &[usize]) -> Vec<(u32, String, String)> {
+        use inkwell::targets::{InitializationConfig, Target};
+        use inkwell::OptimizationLevel;
+        Target::initialize_native(&InitializationConfig::default()).expect("native target");
+        let ctx = Context::create();
+        let patch = pdparse::parse_patch(pd).unwrap();
+        let m = build_ctx_module_from_graph_seeded(&ctx, "t", &patch, None).expect("lowers");
+        m.verify().expect("verifies");
+        let ee = m
+            .create_jit_execution_engine(OptimizationLevel::None)
+            .expect("jit");
+        let f = m
+            .get_function("pdlang_host_print")
+            .expect("imports the print hook");
+        ee.add_global_mapping(&f, hook as *const () as usize);
+        type SizeFn = unsafe extern "C" fn() -> i32;
+        type InitFn = unsafe extern "C" fn(*mut u8, f64);
+        type ProcFn = unsafe extern "C" fn(*mut u8, *mut f32, i32);
+        let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
+        let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
+        let proc_ = unsafe { ee.get_function::<ProcFn>("pdlang_process") }.unwrap();
+        let sz = unsafe { size.call() } as usize;
+        let mut ctxbuf = vec![0xA5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5u128; sz / 16];
+        let cp = ctxbuf.as_mut_ptr() as *mut u8;
+        let mut out = vec![0f32; 2 * parts.iter().max().unwrap()];
+        SEEN.with(|s| s.borrow_mut().clear());
+        unsafe { init.call(cp, sr) };
+        assert!(
+            SEEN.with(|s| s.borrow().is_empty()),
+            "nothing is printed from pdlang_init"
+        );
+        let (mut pos, mut k) = (0usize, 0usize);
+        while pos < total {
+            let c = parts[k % parts.len()].min(total - pos);
+            k += 1;
+            unsafe { proc_.call(cp, out.as_mut_ptr(), c as i32) };
+            pos += c;
+        }
+        SEEN.with(|s| s.borrow().clone())
+    }
+
+    fn up(name: &str) -> String {
+        std::fs::read_to_string(format!(
+            "/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control/{}",
+            name
+        ))
+        .unwrap()
+    }
+
+    fn r(ts: u32, l: &str, a: &str) -> (u32, String, String) {
+        (ts, l.to_string(), a.to_string())
+    }
+
+    /// Process-time delivery: each event at its OWN timestamp, only once `now`
+    /// reaches it; an event past the processed horizon is NOT printed; any host
+    /// partition gives the same calls; the JIT equals the Rust reference.
+    #[test]
+    fn process_time_delivery_and_horizon() {
+        let pipe = up("test-pipe.pd");
+        assert_eq!(
+            run(&pipe, 48000.0, 0, &[1]),
+            vec![],
+            "no process call, no print"
+        );
+        assert_eq!(
+            run(&pipe, 48000.0, 1024, &[1024]),
+            vec![r(0, "print", "100")]
+        );
+        let full = vec![
+            r(0, "print", "100"),
+            r(48000, "print", "1 500"),
+            r(52800, "print", "-200"),
+        ];
+        assert_eq!(run(&pipe, 48000.0, 100 * 1024, &[1024]), full);
+        assert_eq!(run(&pipe, 48000.0, 100 * 1024, &[1, 7, 64, 480, 13]), full);
+        assert_eq!(
+            run(&pipe, 48000.0, 48000, &[4096]).len(),
+            1,
+            "ts 48000 is sample 48000"
+        );
+        assert_eq!(run(&pipe, 48000.0, 48001, &[4096]).len(), 2);
+        let timer = up("test-timer.pd");
+        let want = vec![
+            r(3312, "print", "69"),
+            r(10272, "print", "214"),
+            r(16560, "print", "345"),
+        ];
+        assert_eq!(run(&timer, 48000.0, 20 * 1024, &[1024]), want);
+        // 44.1 kHz: every timestamp and timer value from the run-time sr.
+        let plan = crate::control::ControlPlan::build(&pdparse::parse_patch(&timer).unwrap())
+            .unwrap()
+            .unwrap()
+            .timed
+            .unwrap();
+        let reference: Vec<(u32, String, String)> = plan
+            .trace_at(44100.0, 20 * 1024)
+            .into_iter()
+            .map(|(ts, l, v)| {
+                let a = match &v[0] {
+                    crate::control::TVal::F(f) => format!("{}", f),
+                    _ => unreachable!(),
+                };
+                (ts, l, a)
+            })
+            .collect();
+        assert_eq!(run(&timer, 44100.0, 20 * 1024, &[333]), reference);
+        assert_eq!(reference[0].0, crate::control::ms2samples(69.0, 44100.0));
+    }
+
+    /// A timed module imports the hook and calls it only from pdlang_process; a
+    /// static-schedule print patch still prints from pdlang_init (unchanged).
+    #[test]
+    fn timed_ir_shape() {
+        let ctx = Context::create();
+        let patch = pdparse::parse_patch(&up("test-delay.pd")).unwrap();
+        let m = build_ctx_module_from_graph_seeded(&ctx, "t", &patch, None).unwrap();
+        let ir = m.print_to_string().to_string();
+        let init = ir.split("define void @pdlang_process").next().unwrap();
+        assert!(!init.contains("call void @pdlang_host_print"));
+        assert!(ir.contains("tev.check"));
+        assert!(!ir.contains("fast"), "no fast-math flags");
     }
 }

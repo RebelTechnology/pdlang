@@ -4260,12 +4260,13 @@ fn timed_eligible(patch: &Patch) -> bool {
     if !patch.nodes.iter().any(is_timed_obj) {
         return false;
     }
-    patch.edges.iter().all(|e| {
-        match (patch.node(e.src_node), patch.node(e.dst_node)) {
+    patch
+        .edges
+        .iter()
+        .all(|e| match (patch.node(e.src_node), patch.node(e.dst_node)) {
             (Some(s), Some(d)) => is_signal_obj(s) == is_signal_obj(d),
             _ => false,
-        }
-    })
+        })
 }
 
 /// `refused_reason`, with the timed path's classes: `pipe` / `timer` are lowered,
@@ -4321,7 +4322,7 @@ fn check_self_rearming(
         let mut stack: Vec<usize> = ctl_succ(patch, out, send_name, bus, start);
         let feeds_left = |v: usize| {
             out.iter()
-                .any(|((s, _), ds)| *s == v && ds.iter().any(|d| *d == (start, 0)))
+                .any(|((s, _), ds)| *s == v && ds.contains(&(start, 0)))
         };
         if feeds_left(start) {
             return Err(cerr(n, TIMED_QUEUE_REFUSAL));
@@ -4433,7 +4434,11 @@ impl TimedPlan {
             match t {
                 TTree::Leaf(i) => return *i,
                 TTree::Le { x, y, yes, no } => {
-                    t = if ts_eval(x, sr) <= ts_eval(y, sr) { yes } else { no };
+                    t = if ts_eval(x, sr) <= ts_eval(y, sr) {
+                        yes
+                    } else {
+                        no
+                    };
                 }
             }
         }
@@ -4611,7 +4616,10 @@ impl<'a> Sim<'a> {
             let mut ops = Vec::new();
             self.emit(n.index, 0, &msg, None, &mut ops, depth)?;
             if !ops.is_empty() {
-                return Err(cerr(n, "a timed dispatch reached a signal object (internal)"));
+                return Err(cerr(
+                    n,
+                    "a timed dispatch reached a signal object (internal)",
+                ));
             }
         }
         self.tq().flushing.remove(&n.index);
@@ -4747,7 +4755,10 @@ impl<'a> Sim<'a> {
         let mut ops = Vec::new();
         self.emit(node.delay, 0, &node.msg, None, &mut ops, 0)?;
         if !ops.is_empty() {
-            return Err(cerr(dn, "a timed dispatch reached a signal object (internal)"));
+            return Err(cerr(
+                dn,
+                "a timed dispatch reached a signal object (internal)",
+            ));
         }
         Ok(())
     }
@@ -4757,7 +4768,11 @@ impl<'a> Sim<'a> {
 /// x is dominated term by term (ms2samples is non-decreasing in ms, extra terms
 /// are >= 0); else the path's assumptions (and the linear bounds they imply) may
 /// decide it; `None` = fork.
-fn decide_le(x: &[f32], y: &[f32], asm: &[(TsExpr, TsExpr, bool)]) -> (TsExpr, TsExpr, Option<bool>) {
+fn decide_le(
+    x: &[f32],
+    y: &[f32],
+    asm: &[(TsExpr, TsExpr, bool)],
+) -> (TsExpr, TsExpr, Option<bool>) {
     let (xc, yc) = cancel_common(x, y);
     if xc.is_empty() {
         return (xc, yc, Some(true));
@@ -4862,7 +4877,11 @@ struct TAcc {
     forks: usize,
 }
 
-fn explore(mut sim: Sim, asm: Vec<(TsExpr, TsExpr, bool)>, acc: &mut TAcc) -> Result<TTree, String> {
+fn explore(
+    mut sim: Sim,
+    asm: Vec<(TsExpr, TsExpr, bool)>,
+    acc: &mut TAcc,
+) -> Result<TTree, String> {
     loop {
         let live: Vec<usize> = {
             let st = sim.tq();
@@ -6533,42 +6552,243 @@ mod tests {
     }
 }
 
+/// Cycle 45: the timed static class (DESIGN-control-timed section 6 step 1).
 #[cfg(test)]
-mod timed_explore_dump {
+mod timed_tests {
     use super::*;
     use crate::pdparse::parse_patch;
 
+    fn tplan(pd: &str) -> TimedPlan {
+        let p = ControlPlan::build(&parse_patch(pd).expect("parses"))
+            .expect("lowers")
+            .expect("engaged");
+        p.timed.expect("a timed plan")
+    }
+
+    fn up(name: &str) -> String {
+        std::fs::read_to_string(format!(
+            "/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control/{}",
+            name
+        ))
+        .expect("hvcc test patch")
+    }
+
+    fn ev(name: &str) -> String {
+        std::fs::read_to_string(format!(
+            "{}/../harness/evidence/{}",
+            env!("CARGO_MANIFEST_DIR"),
+            name
+        ))
+        .expect("evidence patch")
+    }
+
+    /// (ts, label, atoms-as-text) of the reference trace.
+    fn tr(p: &TimedPlan, sr: f64, horizon: u64) -> Vec<(u32, String, String)> {
+        p.trace_at(sr, horizon)
+            .into_iter()
+            .map(|(ts, l, v)| {
+                let t: Vec<String> = v
+                    .iter()
+                    .map(|a| match a {
+                        TVal::Bang => "bang".to_string(),
+                        TVal::F(f) => format!("{}", f),
+                        TVal::S(s) => s.clone(),
+                    })
+                    .collect();
+                (ts, l, t.join(" "))
+            })
+            .collect()
+    }
+
+    fn row(ts: u32, l: &str, a: &str) -> (u32, String, String) {
+        (ts, l.to_string(), a.to_string())
+    }
+
+    /// The event table of test-delay.pd: re-trigger + stop of `delay 10`, a float
+    /// into `delay 5` sets the delay, a right-inlet float into `del 5`.
     #[test]
-    #[ignore]
-    fn dump_timed_targets() {
-        let up = "/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control/";
-        let ev = concat!(env!("CARGO_MANIFEST_DIR"), "/../harness/evidence/");
-        let files = [
-            format!("{}test-delay.pd", up),
-            format!("{}test-pipe.pd", up),
-            format!("{}test-timer.pd", up),
-            format!("{}test-metro.pd", up),
-            format!("{}test-line.pd", up),
-            format!("{}timedmodel-cycle44/probes/t1_del_same_sample_fifo.pd", ev),
-            format!("{}timedmodel-cycle44/probes/t3_pipe_pending_flush_slots.pd", ev),
-            format!("{}timedmodel-cycle44/probes/t2_metro_stopped_by_del_timer.pd", ev),
-        ];
-        for f in files.iter() {
-            let txt = std::fs::read_to_string(f).unwrap();
-            let p = ControlPlan::build(&parse_patch(&txt).unwrap());
-            match p {
-                Ok(Some(p)) => match &p.timed {
-                    Some(t) => {
-                        println!("== {} leaves={} cap={}", f, t.leaves.len(), t.capacity());
-                        for (ts, l, v) in t.trace_at(48000.0, 100 * 1024) {
-                            println!("  [@ {:.3}] {}: {:?}", 1000.0 * ts as f64 / 48000.0, l, v);
-                        }
-                    }
-                    None => println!("== {} static plan", f),
-                },
-                Ok(None) => println!("== {} none", f),
-                Err(e) => println!("== {} ERR {}", f, e),
-            }
+    fn event_table_test_delay() {
+        let p = tplan(&up("test-delay.pd"));
+        assert_eq!(
+            tr(&p, 48000.0, 1024),
+            vec![
+                row(384, "print", "first"),
+                row(480, "print", "second"),
+                row(720, "print", "third")
+            ]
+        );
+        assert!(p.has_print());
+        assert!(p.leaves.len() <= MAX_TIMED_LEAVES);
+    }
+
+    /// Equal timestamps are FIFO by insertion (HvMessageQueue.c): three `del 10`
+    /// scheduled on one sample fire in insertion order, and a `del 0` scheduled
+    /// during the first one runs after all three (probe t1).
+    #[test]
+    fn fifo_ties_t1() {
+        let p = tplan(&ev("timedmodel-cycle44/probes/t1_del_same_sample_fifo.pd"));
+        assert_eq!(
+            tr(&p, 48000.0, 1024),
+            vec![
+                row(1, "print", "E"),
+                row(480, "print", "A"),
+                row(480, "print", "B"),
+                row(480, "print", "C"),
+                row(480, "print", "D")
+            ]
+        );
+    }
+
+    /// ms -> samples is `(hv_uint32_t)(fmaxf(0,ms) * sr / 1000.0)`: truncated, per
+    /// term; `del 0.03` = 1.44 -> 1 sample; a sum of truncations can differ from
+    /// the truncation of the sum, which flips the FIFO order with the sample rate.
+    #[test]
+    fn ms_to_samples_truncation_and_sr_dependent_order() {
+        assert_eq!(ms2samples(0.03, 48000.0), 1);
+        assert_eq!(ms2samples(2.51, 48000.0), 120);
+        assert_eq!(ms2samples(5.0, 44100.0), 220);
+        assert_eq!(ms2samples(-3.0, 48000.0), 0);
+        assert_eq!(ts_eval(&[5.0, 5.0], 44100.0), 440);
+        assert_eq!(ts_eval(&[10.0], 44100.0), 441);
+        let p = tplan(&ev("ctltimed-cycle45/probes/c6_sr_dependent_order.pd"));
+        assert!(p.leaves.len() >= 2, "the order is sr-dependent: a guard");
+        assert_eq!(
+            tr(&p, 48000.0, 1024),
+            vec![
+                row(240, "print", "5"),
+                row(480, "print", "ten"),
+                row(480, "print", "twice")
+            ]
+        );
+        let t44 = tr(&p, 44100.0, 1024);
+        assert_eq!(t44[1], row(440, "print", "twice"));
+        assert_eq!(t44[2], row(441, "print", "ten"));
+        // timer at 44.1 kHz: (float) 220 / ((float) 44100 / 1000), f32.
+        assert_eq!(
+            timer_value(220, None, 44100.0),
+            220.0f32 / (44100.0f32 / 1000.0)
+        );
+        assert_eq!(t44[0].2, format!("{}", 220.0f32 / (44100.0f32 / 1000.0)));
+    }
+
+    /// Cancellation: `del` re-trigger / `stop`, `pipe` `clear` / `flush` (slot order,
+    /// re-stamped to now), a right-inlet change before a re-trigger.
+    #[test]
+    fn cancellation_retrigger_stop_clear_flush() {
+        let c1 = tplan(&ev(
+            "ctltimed-cycle45/probes/c1_del_retrigger_rightinlet.pd",
+        ));
+        assert_eq!(
+            tr(&c1, 48000.0, 1024),
+            vec![
+                row(192, "print", "D"),
+                row(336, "print", "B"),
+                row(672, "print", "A")
+            ]
+        );
+        let t3 = tplan(&ev(
+            "timedmodel-cycle44/probes/t3_pipe_pending_flush_slots.pd",
+        ));
+        assert_eq!(
+            tr(&t3, 48000.0, 1024),
+            vec![
+                row(96, "print", "1"),
+                row(96, "print", "2 7"),
+                row(96, "print", "9"),
+                row(288, "print", "5")
+            ]
+        );
+        let c2 = tplan(&ev("ctltimed-cycle45/probes/c2_pipe_clear_between.pd"));
+        assert_eq!(
+            tr(&c2, 48000.0, 100 * 1024),
+            vec![
+                row(144, "print", "1"),
+                row(144, "print", "foo 5"),
+                row(1200, "print", "4")
+            ]
+        );
+    }
+
+    /// The horizon: an event at or past the processed sample count is not in the
+    /// trace (test-pipe: 1 iteration prints only the flushed `100`).
+    #[test]
+    fn horizon_bounds_the_trace() {
+        let p = tplan(&up("test-pipe.pd"));
+        assert_eq!(tr(&p, 48000.0, 1024), vec![row(0, "print", "100")]);
+        assert_eq!(
+            tr(&p, 48000.0, 100 * 1024),
+            vec![
+                row(0, "print", "100"),
+                row(48000, "print", "1 500"),
+                row(52800, "print", "-200")
+            ]
+        );
+        assert_eq!(
+            tr(&p, 48000.0, 48000).len(),
+            1,
+            "ts 48000 needs 48001 samples"
+        );
+        assert_eq!(tr(&p, 48000.0, 48001).len(), 2);
+        let t = tplan(&up("test-timer.pd"));
+        assert_eq!(
+            tr(&t, 48000.0, 20 * 1024),
+            vec![
+                row(3312, "print", "69"),
+                row(10272, "print", "214"),
+                row(16560, "print", "345")
+            ]
+        );
+    }
+
+    /// Guards that hold for EVERY sample rate are decided at compile time; only
+    /// an undecidable one forks.
+    #[test]
+    fn decide_le_rules() {
+        let none: Vec<(TsExpr, TsExpr, bool)> = Vec::new();
+        assert_eq!(decide_le(&[], &[5.0], &none).2, Some(true));
+        assert_eq!(decide_le(&[5.0], &[5.0, 3.0], &none).2, Some(true));
+        assert_eq!(decide_le(&[3.0, 4.0], &[5.0, 4.0], &none).2, Some(true));
+        assert_eq!(decide_le(&[10.0], &[5.0], &none).2, None);
+        assert_eq!(decide_le(&[5.0, 5.0], &[10.0], &none).2, None);
+        let asm = vec![(vec![10.0f32], vec![5.0f32], false)];
+        assert_eq!(decide_le(&[10.0], &[5.0], &asm).2, Some(false));
+    }
+
+    /// metro / control line / a self-rearming del get the NEW run-time-queue
+    /// diagnostic; a 9th pending message, a timer into a binop are refused.
+    #[test]
+    fn timed_refusals() {
+        for f in ["test-metro.pd", "test-line.pd"] {
+            let e = ControlPlan::build(&parse_patch(&up(f)).unwrap()).unwrap_err();
+            assert!(e.contains(TIMED_QUEUE_REFUSAL), "{}: {}", f, e);
         }
+        for (f, want) in [
+            ("r03_self_rearming_del.pd", TIMED_QUEUE_REFUSAL),
+            ("r04_nine_pending_pipe.pd", TIMED_SLOTS_REFUSAL),
+            ("r05_flush_reenters_pipe.pd", TIMED_QUEUE_REFUSAL),
+            ("r06_ts_2pow32.pd", TIMED_TS_REFUSAL),
+            ("r07_timer_into_binop.pd", TIMED_TIMER_OUT),
+            ("r08_timer_arg.pd", TIMED_TIMER_ARGS),
+            ("r09_pipe_two_args.pd", TIMED_PIPE_ARGS),
+            ("r10_del_overflow_inf.pd", TIMED_MS_REFUSAL),
+        ] {
+            let pd = ev(&format!("ctltimed-cycle45/herr/{}", f));
+            let e = ControlPlan::build(&parse_patch(&pd).unwrap()).unwrap_err();
+            assert!(e.contains(want), "{}: {}", f, e);
+        }
+    }
+
+    /// A patch the static schedule lowers keeps its static plan (no timed plan).
+    #[test]
+    fn static_patches_keep_the_static_plan() {
+        let line = "#N canvas 0 0 300 300 10;\n#X obj 10 10 loadbang;\n#X obj 10 40 del 5;\n\
+                    #X msg 10 70 1 10;\n#X obj 10 100 line~;\n#X obj 10 130 dac~;\n\
+                    #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+                    #X connect 3 0 4 0;\n";
+        let p = ControlPlan::build(&parse_patch(line).unwrap())
+            .unwrap()
+            .unwrap();
+        assert!(p.timed.is_none());
+        assert_eq!(p.dispatches.len(), 1);
     }
 }
