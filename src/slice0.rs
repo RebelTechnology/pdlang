@@ -283,6 +283,17 @@ enum Signal {
     /// → `hv_min_f` → `fminf`, `HV_SIMD_NONE`), non-NaN-propagating, NOT an
     /// `fcmp olt + select`. Commutative, 0 fast-math, no new kernel.
     Min(usize, Box<Signal>, BinRight),
+    /// Cycle 56 (w1-cyclone): hvcc's cyclone comparison binops (`PdBinopObject
+    /// __PD_HEAVY_DICT_CYCLONE`: `lessthan~` `<~` ... `notequals~`, also spelled
+    /// `cyclone/…`) and the cyclone bitwise abstractions (`libs/cyclone/bitand~.pd` =
+    /// `__bit_and~f`, `bitor~` = `__bit_or~f`, `bitxor~` = `__exc_or~f`). `(source node
+    /// index, op, left signal, right operand)`: the same operand shape as `Max` /
+    /// `Min`. HV_SIMD_NONE (HvMath.h): `(a OP b) ? 1.0f : 0.0f` (ordered fcmp; `!=` is
+    /// C's unordered-or-not-equal) and `(float) ((int) a OP (int) b)` (fptosi, the
+    /// integer op, sitofp). 0 fast-math, no new kernel.
+    Cmp(usize, CmpOp, Box<Signal>, BinRight),
+    /// Cycle 56: `libs/cyclone/bitnot~.pd` = `__bit_not~f`: `(float) ~((int) x)`.
+    BitNot(usize, Box<Signal>),
     /// A standalone `phasor~ <f>` node (cycle 17, D41) — a constant-frequency
     /// SOURCE: `(source node index, phase-slot index)`. hvcc reduces a
     /// `phasor~` with nothing on inlet 0 to `__phasor_k~f` (`HLangPhasor.py`),
@@ -500,6 +511,58 @@ impl UnOp {
     }
 }
 
+/// Cycle 56 (w1-cyclone): the cyclone comparison / bitwise signal ops (`Signal::Cmp`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum CmpOp {
+    Gt,
+    Gte,
+    Lt,
+    Lte,
+    Eq,
+    Neq,
+    BitAnd,
+    BitOr,
+    BitXor,
+}
+
+/// Cycle 56: the binary cyclone signal class of `name` (pd2hv `PdBinopObject
+/// __PD_HEAVY_DICT_CYCLONE`, bare and `cyclone/` spellings; and the `libs/cyclone`
+/// bitwise abstractions, found by pd2hv as `libs/cyclone/<name>.pd` or, spelled
+/// `cyclone/<name>`, as `libs/cyclone/<name>.pd` through `libs/<sub>/`). `true` = a
+/// bitwise abstraction (its creation args are not read by its body).
+fn cyclone_binop(name: &str) -> Option<(CmpOp, bool)> {
+    let b = name.strip_prefix("cyclone/").unwrap_or(name);
+    Some(match b {
+        ">~" | "greaterthan~" => (CmpOp::Gt, false),
+        ">=~" | "greaterthaneq~" => (CmpOp::Gte, false),
+        "<~" | "lessthan~" => (CmpOp::Lt, false),
+        "<=~" | "lessthaneq~" => (CmpOp::Lte, false),
+        "==~" | "equals~" => (CmpOp::Eq, false),
+        "!=~" | "notequals~" => (CmpOp::Neq, false),
+        "bitand~" => (CmpOp::BitAnd, true),
+        "bitor~" => (CmpOp::BitOr, true),
+        "bitxor~" => (CmpOp::BitXor, true),
+        _ => return None,
+    })
+}
+
+/// Cycle 56: `bitnot~` / `cyclone/bitnot~` (`libs/cyclone/bitnot~.pd` = `__bit_not~f`).
+fn is_cyclone_bitnot(name: &str) -> bool {
+    name.strip_prefix("cyclone/").unwrap_or(name) == "bitnot~"
+}
+
+/// Cycle 56: a cyclone bitwise abstraction (`bitand~` `bitor~` `bitxor~` `bitnot~`): its
+/// `inlet~`s feed the heavy signal op only, so hvcc's generated C builds a message sent into
+/// one and sends it NOWHERE (test-bit-and's `mode $1`, `hvcc_gen_C.txt`).
+pub fn is_cyclone_bitwise(name: &str) -> bool {
+    matches!(cyclone_binop(name), Some((_, true))) || is_cyclone_bitnot(name)
+}
+
+/// Cycle 56: every cyclone signal class pdlang's signal walk lowers.
+pub fn is_cyclone_signal_class(name: &str) -> bool {
+    cyclone_binop(name).is_some() || is_cyclone_bitnot(name)
+}
+
 impl Signal {
     /// The parsed node index this signal is the output of (the memoisation key).
     fn node_index(&self) -> usize {
@@ -513,6 +576,8 @@ impl Signal {
             Signal::Div(ni, _, _) => *ni,
             Signal::Max(ni, _, _) => *ni,
             Signal::Min(ni, _, _) => *ni,
+            Signal::Cmp(ni, _, _, _) => *ni,
+            Signal::BitNot(ni, _) => *ni,
             Signal::Floor(ni, _) => *ni,
             Signal::RPole(ni, _, _) => *ni,
             Signal::RZero(ni, _, _) => *ni,
@@ -1028,6 +1093,8 @@ impl FmaPlan {
             Signal::Div(ni, l, r) => Signal::Div(ni, bx(l)?, br(r)?),
             Signal::Max(ni, l, r) => Signal::Max(ni, bx(l)?, br(r)?),
             Signal::Min(ni, l, r) => Signal::Min(ni, bx(l)?, br(r)?),
+            Signal::Cmp(ni, op, l, r) => Signal::Cmp(ni, op, bx(l)?, br(r)?),
+            Signal::BitNot(ni, s) => Signal::BitNot(ni, bx(s)?),
             Signal::Floor(ni, s) => Signal::Floor(ni, bx(s)?),
             Signal::Unary(ni, op, s) => Signal::Unary(ni, op, bx(s)?),
             Signal::SqrtPos(ni, s) => Signal::SqrtPos(ni, bx(s)?),
@@ -2983,6 +3050,47 @@ fn resolve_edge(
             let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
             Ok(Signal::VdRead(src.index, k, Box::new(input)))
         }
+        // Cycle 56 (w1-cyclone): the cyclone comparison binops (HLangBinop `ff` / `f_`
+        // forms, as `max~`) and the cyclone bitwise abstractions (`inlet~` x-order = the heavy
+        // op's inlets; NO creation arg is read by their body, so an arg is refused rather than
+        // guessed; a missing inlet-1 signal is refused by resolve_signal as for any binop).
+        name if cyclone_binop(name).is_some() => {
+            let (op, bitwise) = cyclone_binop(name).expect("checked");
+            if bitwise && !src.args.is_empty() {
+                return Err(format!(
+                    "`{}` (node {}) has creation args: hvcc's libs/cyclone/{}.pd body reads none \
+                     (its `__{}~f` takes two signals), which pdlang does not model",
+                    name,
+                    src.index,
+                    name.strip_prefix("cyclone/").unwrap_or(name),
+                    match op {
+                        CmpOp::BitAnd => "bit_and",
+                        CmpOp::BitOr => "bit_or",
+                        _ => "exc_or",
+                    }
+                ));
+            }
+            let left = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
+            let right = if bitwise {
+                BinRight::Signal(Box::new(resolve_signal(
+                    patch, src.index, 1, oscs_order, lops_order, noises_order, srp,
+                )?))
+            } else {
+                resolve_binop_right(patch, src, name, oscs_order, lops_order, noises_order, srp)?
+            };
+            Ok(Signal::Cmp(src.index, op, Box::new(left), right))
+        }
+        name if is_cyclone_bitnot(name) => {
+            if !src.args.is_empty() {
+                return Err(format!(
+                    "`{}` (node {}) has creation args: hvcc's libs/cyclone/bitnot~.pd body reads \
+                     none, which pdlang does not model",
+                    name, src.index
+                ));
+            }
+            let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
+            Ok(Signal::BitNot(src.index, Box::new(input)))
+        }
         other => Err(format!(
             "node {} inlet {} is driven by `{}`, expected osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/abs~/exp~/q8_sqrt~/sqrt~/cos~/rpole~/rzero~/rzero_rev~/biquad~/cpole~/czero~/czero_rev~/r~ (osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/abs~/exp~/q8_sqrt~/sqrt~/cos~/rpole~/rzero~/rzero_rev~/biquad~/cpole~/czero~/czero_rev~/s~/r~/dac~ scope)",
             dst_node, dst_inlet, other
@@ -3504,6 +3612,56 @@ fn eval_node<'ctx>(
                 ),
             };
             build_fp_binop_intrinsic(module, builder, f32t, "llvm.maxnum.f32", l, r, "max")
+        }
+        Signal::Cmp(_, op, left, right) => {
+            // Cycle 56: HvMath.h HV_SIMD_NONE. Comparisons: `(bIn0 OP bIn1) ? 1.0f : 0.0f`
+            // (C's `<` `<=` `>` `>=` `==` are ordered, `!=` is unordered-or-unequal). Bitwise:
+            // `(float) ((int) bIn0 OP (int) bIn1)` = fptosi (C's truncating cast; out of the
+            // i32 range it is C UB in hvcc, poison here: not modelled), the i32 op, sitofp.
+            let l = eval_node(
+                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+            );
+            let r = match right {
+                BinRight::Scalar(s) => f32t.const_float(*s),
+                BinRight::Signal(rs) => eval_node(
+                    rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                ),
+            };
+            use inkwell::FloatPredicate as P;
+            let pred = match op {
+                CmpOp::Gt => Some(P::OGT),
+                CmpOp::Gte => Some(P::OGE),
+                CmpOp::Lt => Some(P::OLT),
+                CmpOp::Lte => Some(P::OLE),
+                CmpOp::Eq => Some(P::OEQ),
+                CmpOp::Neq => Some(P::UNE),
+                _ => None,
+            };
+            if let Some(p) = pred {
+                let c = builder.build_float_compare(p, l, r, "ccmp").unwrap();
+                builder
+                    .build_select(c, f32t.const_float(1.0), f32t.const_float(0.0), "ccmp_sel")
+                    .unwrap()
+                    .into_float_value()
+            } else {
+                let li = builder.build_float_to_signed_int(l, i32t, "cbit_l").unwrap();
+                let ri = builder.build_float_to_signed_int(r, i32t, "cbit_r").unwrap();
+                let v = match op {
+                    CmpOp::BitAnd => builder.build_and(li, ri, "cbit_and").unwrap(),
+                    CmpOp::BitOr => builder.build_or(li, ri, "cbit_or").unwrap(),
+                    _ => builder.build_xor(li, ri, "cbit_xor").unwrap(),
+                };
+                builder.build_signed_int_to_float(v, f32t, "cbit_f").unwrap()
+            }
+        }
+        Signal::BitNot(_, input) => {
+            // Cycle 56: `(float) hv_bit_not_i((int) bIn)` = `(float) ~((int) x)`.
+            let x = eval_node(
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+            );
+            let xi = builder.build_float_to_signed_int(x, i32t, "cbnot_i").unwrap();
+            let v = builder.build_not(xi, "cbnot").unwrap();
+            builder.build_signed_int_to_float(v, f32t, "cbnot_f").unwrap()
         }
         Signal::Min(_, left, right) => {
             // `min~`: a call to the `llvm.minnum.f32` intrinsic — the LLVM

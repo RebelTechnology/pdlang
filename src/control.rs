@@ -2673,6 +2673,12 @@ fn observable_values(patch: &Patch, defs: &[TableDef], sigctl: bool) -> HashSet<
                 if d.kind == NodeKind::Object && d.name == "print" {
                     print = true;
                 }
+                // Cycle 56: a message into a timed `sig~` ends there (its value cell, an
+                // action); what follows `sig~` is the signal graph, read back only through a
+                // `snapshot~` whose own control outlet is reached separately.
+                if sigctl && d.kind == NodeKind::Object && d.name == "sig~" {
+                    continue;
+                }
             }
             stack.extend(succ(x));
         }
@@ -5287,6 +5293,8 @@ pub fn check_lowered_classes(patch: &Patch) -> Result<(), String> {
                 if !gui_named
                     && (LOWERED_SIGNAL.contains(&c)
                         || LOWERED_CONTROL.contains(&c)
+                        // Cycle 56: the cyclone comparison / bitwise signal classes.
+                        || crate::slice0::is_cyclone_signal_class(c)
                         || float_obj_value(n).is_some())
                 {
                     continue;
@@ -5411,6 +5419,12 @@ impl ControlPlan {
         match Self::build_mode(patch, false) {
             Ok(p) => Ok(p),
             Err(e) => {
+                if std::env::var_os("PDLANG_DEBUG_TIMED").is_some() {
+                    eprintln!("DEBUG static: {e}; eligible={}", timed_eligible(patch));
+                    if timed_eligible(patch) {
+                        eprintln!("DEBUG timed: {:?}", Self::build_mode(patch, true).err());
+                    }
+                }
                 if !timed_eligible(patch) {
                     return Err(e);
                 }
