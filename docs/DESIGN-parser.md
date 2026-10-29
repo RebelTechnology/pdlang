@@ -315,10 +315,9 @@ unresolvable `$N` in an `@hv_obj` restore (hvcc passes `None` = default); a miss
 defaults; an atom holding both `$1` and `$10` (hvcc's replacement order is a Python set's); a creation argument that is
 not one plain atom (space, backslash, `$`, `;`, `,`); a user `NAME.pd` in a search path where NAME is a class an hvcc
 library abstraction looks up outside its own dir (it would change that library: the `HVCC_LIB_COST` fall-through list);
-a user abstraction after a class whose `$0` cost depends on its args (`pdnam~`). **Ownership hold:** the args of `print`,
-`delwrite~`, `delread~`, `delread4~`, `vd~` are NOT resolved (`DOLLAR_HELD`), so their pre-S6 `$` refusals stay — two
-`corpus-errors.txt` rows (w2's file this cycle: `herr33_h4_dollar`, `herr39_e04_print_label_dollar`) gate exactly those;
-lifting the hold = delete the list + retire those rows.
+a user abstraction after a class whose `$0` cost depends on its args (`pdnam~`). **Ownership hold:** the args of
+`delwrite~`, `delread~`, `delread4~`, `vd~` are NOT resolved (`DOLLAR_HELD`), so their pre-S6 `$` refusal stays (row
+`herr33_h4_dollar`). (Cycle 48 also held `print`; cycle 49 lifted that half, §2.10.)
 
 **Measured** (pinned image; evidence `harness/evidence/abstractions-cycle48.txt`):
 * Targets: test_declare, test_local_search, test_dollar_arg **MATCH all 7 columns + ARM**; test_route (not a named
@@ -334,6 +333,22 @@ lifting the hold = delete the list + retire those rows.
   load ≥ 1 abstraction, 9 resolve `$` only, 137 refused by the loader (hvcc's own library files read as roots, and hvcc
   tests whose local abstractions hold signal objects), **0 of each in the 3 corpora**, every other file ==
   `parse_patch_file` (623, mismatch 0). hvcc's own `$0` per instance = pdlang's on all 8 loading files.
+
+### 2.10 S6 landed on master's B50, and the `print` hold lifted (cycle 49)
+
+**Landing.** `cycle48/w1-abstractions` (tip `1593e59`) merged with no conflict onto master `8f0a4a3` (B50's
+`control::check_lowered_classes` runs on the Patch the loader returns, so both apply). Predicted first
+(`harness/evidence/abstractions2-cycle49/predicted_merge.txt`), then measured vs a debug build of `8f0a4a3`: compare-bin
+corpus 2388 / 0, corpus-errors 864 / 0, corpus-negative 336 / 0; rc scan 10 changes = the 5 cycle-48 files (all
+predicted); `ci/run.sh full` EXIT 0 on the merge code.
+
+**`print` left `DOLLAR_HELD` (B56 first half).** A `print` box's args are resolved like any `#X obj` arg ([D2] of
+`abstractions2-cycle49/hvcc_quotes.txt`: class AND args go through `__resolve_object_args`), so its RAW first token, the
+label control.rs reads (`print_label`), is hvcc's: `print a\$0` at the root -> `a1001`, `print a\$1` -> `a0`
+(measured by hvcc, `ctlstrict-cycle48/logs/labels_hvcc.log`), and in an abstraction instance `a<its $0>` (probe q49c:
+two instances print `a1003` / `a1005`, = hvcc's counter after `loadbang` (+1) and each instance's own `print` (+1)). The
+delay-line names stay held (what hvcc names that table: not measured). Row `herr39_e04_print_label_dollar` is retired:
+its patch, copied with a golden (`probes/e04c49_print_label_dollar0`), MATCHES (`1001-x: bang`).
 
 ## 3. The `expr` grammar
 

@@ -761,3 +761,42 @@ time (s48_r11), a delay fed by two delays.
 `a\$0` -> `a1001` (hvcc's `$` resolution, front end: refused); `ab\ ` -> `ab ` in hvcc but pdlang's front end keeps `ab\`
 (a trailing escaped space is lost, B-OP3) -> refused, not misprinted (probe `herr/s48_r09_*.pd`, rc 15; not a
 corpus-errors row: the `pdtree_corpus` driver counts its trailing `\ ` as a D2 carrier).
+
+## 17. Several loadbangs, the `symbol` value object, `$` print labels (cycle 49)
+
+Quotes: `harness/evidence/abstractions2-cycle49/hvcc_quotes.txt` (`quotes.py`, 14 blocks, stale 0). Code:
+`Project/src/control.rs` (the loadbang block of `ControlPlan::build_mode`, `LOADBANG_PRIORITY_ARG_REFUSAL`,
+`LOADBANG_1000_REFUSAL`; `expansion` `"symbol"`, `SYMBOL_HASH_ARG_REFUSAL`, `is_value_obj`, `LOWERED_CONTROL`),
+`Project/src/pdtree.rs` (`DOLLAR_HELD`). No ctx field: `docs/STATE-ABI.md` is unchanged.
+
+**Loadbang order.** A loadbang is `libs/pd/loadbang.pd` = `r __hv_init \$1` one canvas below its box [L1]. pd2hv gives
+every receive-family object a CLASS-level construction counter `instance` [L2] and, with no explicit priority, the
+priority `depth * 1000 - instance` [L4] (`get_depth`: root 1, +1 per sub-canvas or abstraction instance [L5]); hv2ir
+moves the receivers' connections onto one `__receive` sorted by priority DESCENDING [L8]. PdParser constructs a
+sub-canvas's objects when it reaches its `#N canvas` line [L6] and an abstraction's when it reaches its `#X obj` line
+[L7], so `instance` order = TEXT order with every sub-canvas and instance read in place = the flattened Patch's nesting
+serial. pdlang now emits every loadbang (user and library) sorted by (depth descending, serial ascending) -- before,
+more than one USER loadbang was refused. Still refused: a loadbang creation arg beside another loadbang (it IS the
+priority [L3]; not modelled); a patch of >= 1000 nodes with several loadbangs (instance differences could reach 1000
+and invert depths; every receive-family object is, or is expanded from, one node, poly.pd excepted, which is not
+lowered); a library loadbang at a user loadbang's depth (cycle 47's tie refusal, unchanged). Measured: test_loadbang
+MATCH x7 + ARM; probe q49a (root, a `pd sub`, an abstraction and a nested abstraction: `inner, sub, abs, root`, sub
+before abs = text order at depth 2) MATCH; its reversed golden n49 is rejected; unit test `several_loadbangs_hvcc_order`.
+
+**`symbol`.** `libs/pd/symbol.pd` is float.pd's shape: inlet(x13) -> `@hv_obj __var \$1` inlet 0, inlet(x124) ->
+inlet 1, outlet [S1]. `__var`'s arg is `value_type: auto` [S2] and ir2c initialises a str with `cVar_init_s` (a hash)
+and anything else with `cVar_init_f` [S3]; measured on the pinned hvcc (`logs/symbol_hvcc_init.log`): `symbol 0`,
+`symbol 2.5` and a bare `symbol` -> `cVar_init_f` (0, 2.5, 0), `symbol foo` -> `cVar_init_s`. So a numeric `symbol` is
+exactly `f` at run time [S4] and is expanded to the same `__var` template (static and timed paths share it); `symbol
+<word>` is refused (`SYMBOL_HASH_ARG_REFUSAL`; hvcc accepts it), and a symbol INTO it keeps `f`'s refusal. Measured:
+test_top_level_dollar_args (`symbol \$2` at the root = `symbol 0`) MATCH x7 + ARM; probe q49b (`symbol \$1` in two
+instances, 5 and 7, the second set to 9 through its right inlet) MATCH; unit test `symbol_value_object`.
+
+**`$` in print labels.** The front end now resolves `print`'s args (DESIGN-parser §2.10), so `print_label` sees hvcc's
+resolved token; nothing changed here. Probes q49c (`a\$0` in two instances, root `r\$0-x`, root `b\$1`) and e04c49 MATCH.
+
+**Corpus effect (predicted first, `predicted_ctl.txt`).** compare-bin vs `8f0a4a3`: corpus 2388 / 0, corpus-negative
+336 / 0, master's corpus-errors 852 identical + 12 emits that change from refused to emitted = exactly rows
+herr35_h09_two_loadbangs (TEST_LINE + an unconnected 2nd loadbang; sweep.py vs hvcc PASS, SNR inf native + emcc ->
+retired) and herr39_e04_print_label_dollar (retired). rc scan: 14 = the merge's 10 + test-loadbang + test-top_level_dollar_args.
+New refusal rows r49_01 (loadbang priority arg) and r49_02 (`symbol foo`); hvcc accepts both.
