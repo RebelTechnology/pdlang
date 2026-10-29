@@ -554,3 +554,71 @@ the trace ends where the host stops, like hvcc's `num_iterations x 1024` horizon
 **Not lowered here.** test_loadbang (abstraction search + `declare`, w2's parser work); a timed dispatch that drives a signal object
 (`herr40_e01_fanout_binop_after_del` stays refused: its del drives `line~` through a binop, outside this control-only class); host
 input. Wrap of a `hv_uint32_t` timestamp is not modelled (bounded instead).
+
+## 14. The run-time control queue: `metro`, control `line`, self-rearming delays (cycle 46)
+
+Spec: `docs/DESIGN-control-timed.md` sections 2-3 and 6 step 2, executable model `harness/control_timed_model.py` (read-only
+here). New hvcc quotes: `harness/evidence/ctlqueue-cycle46/hvcc_C_quotes.txt` (`quotes.sh`). Code: `Project/src/control.rs`
+(`build_queue`, `QueuePlan`, `QSim`, the reference machine `QMachine`), `Project/src/slice0.rs` (`build_queue_init`,
+`build_queue_fns`, `emit_queue_delivery`). Layout: `docs/STATE-ABI.md` 4r.
+
+**When.** Only a patch the cycle-45 timed path refuses with "needs hvcc's run-time message queue" (TIMED_QUEUE_REFUSAL: a
+`metro`, a control `line`, a `del` / `pipe` whose output reaches its own left inlet) tries the queue. Every patch the static
+or the timed path lowers keeps its plan, IR and bytes (`--compare-bin` vs the cycle base: corpus 2388 / 0 differing,
+corpus-negative 336 / 0, corpus-errors 714 identical + exactly the 7 retired rows, `logs/compare_bin.log`). A queue refusal
+keeps the cycle-45 text as its prefix and appends `; the run-time control queue refuses it: <reason>` (B26: no
+corpus-errors row moves).
+
+**What is lowered, and how.** The graph is the one pd2hv/hv2ir builds. `metro`, `line`, `del` / `delay`, `pipe`, `timer`,
+`samplerate~` are expanded from the VERBATIM text of hvcc's `libs/pd/*.pd` (embedded as `LIB_*`; `pd @hv_obj <type>`
+sub-canvases are the heavy primitive, `\$k` resolved against the creation args or the `@hv_arg` defaults, inlets / outlets
+ordered by x). No `metro` or `line` semantics are written by hand: `line` is its 52-object body (an inner `metro`, `route stop
+set`, `unpack`, `sel`, stateful binops) through the cycle-43/44 value-object expansion and the primitives below.
+Receivers of `__hv_init` (every `loadbang`, the libraries' own included) fire deeper canvas first, then in parse order
+(`PdReceiveObject` priority `depth*1000 - instance`), so `metro`'s own loadbang sets its period before the user's bang.
+
+At compile time each dispatch TARGET — the loadbang, and each `__delay`'s output for each message shape — becomes a
+body: the depth-first propagation from that outlet, hvcc's call order, with message TYPES known and float VALUES
+run-time f32. Primitives: `__delay` (inlet 0: `flush` / `clear` / schedule a copy into the first free of 8 slots; inlet
+1: ms; inlet 2: `(hv_uint32_t) fmaxf(0, f)` samples), `system` (`samplerate` = `(float) sr`, `currentTime` = `(float)
+ts`), `__var`, `__if`, `__switchcase` (a run-time float is matched by its binary32 BITS against each case hash, and a float
+whose bits are `hash("symbol")` takes hvcc's `msgIndex = 1` branch), `__slice`, `__cast_b`, `t a/b/f`, message boxes
+(`,` parts, `$N`), the control binops `+ - * / max min < <= > >= == !=` (`HvControlBinop.c` in f32; `/` is `k != 0 ? f / k :
+0`, max / min are LLVM `maxnum` / `minnum` = `fmaxf` / `fminf`), unops on CONSTANTS only (folded), `print`, internal `s` /
+`r` buses. Constant operands fold exactly as before (`binop_eval`); nothing that depends on a run-time timestamp, a state
+cell or the sample rate is folded.
+
+**The queue** is hvcc's (`HvMessageQueue.c`): nodes ordered by (ts, insertion number), so a message scheduled with the
+current ts runs after every node already queued at that ts (FIFO, probe t2's `stop` at sample 240 cancels the tick queued
+just after it). Per sample, before the sample, every node with `ts <= now` is dispatched in that order (`HV_SIMD_NONE`'s
+`ts < n + 1`; the trace depends only on (label, atoms, ts), DESIGN-control-timed section 4): its delay slot is cleared
+first (`cDelay_clearExecutingMessage`), the body runs with the node's OWN ts, then the node is freed (`mq_pop` after
+`sendMessage`). The host's horizon bounds the trace exactly as hvcc's `num_iterations x 1024`. The capacity is static:
+`N = 8 x D + 1 + F` nodes (D delays, F flushed delays). A compile-time abstract interpretation of every body (a Sched adds
+one pending message, a `clear` / `flush` empties, an `if` takes the larger arm, iterated to a fixed point) PROVES at most 8
+pending messages per delay — `del` / `metro` clear before they schedule (bound 1), j12's `7 \, 8` into `pipe 3` has bound
+2 — or the patch is refused; the queue cannot overflow at run time.
+
+**Measured** (`harness/evidence/ctlqueue-cycle46.txt`). test_metro, test_line, probe t2 and judge probe j12 MATCH all 7
+columns + ARM; probes q1, q1 at 44.1 kHz, q2, q4 MATCH (goldens hand-written first; model == golden), negative n46
+rejected; the retired rows r01 r02 r03 r05 MATCH; long renders (no golden) line-exact vs hvcc native + emcc: test-metro x
+1000, test-line x 200, t2 x 1000, j12 x 1000, q5 x 1000 (19131 lines: three free-running metros, a counter, a retargeted
+control `line`).
+
+**Refused (NEW diagnostics, 9 rows in `harness/corpus-errors.txt`; hvcc ACCEPTS every one, `logs/refusals_hvcc.log`).**
+- a delay whose pending bound cannot be proven <= 8 — a `pipe` fed by a periodic `metro` (q46_r02, probe q3: hvcc prints
+  q3's hand-written golden; the bound has no notion of time, so a 2 ms pipe behind a 5 ms metro is refused);
+- a metro / delay period whose samples are not a `hv_uint32_t` at some sr <= 192 kHz (a constant; C UB in the cast);
+- host input (a `r` with no internal sender, GUI atoms), a `;` remote send from a dispatch (B39);
+- a unop, or a binop other than the twelve above, on a run-time value (q46_r05 `sqrt`, q46_r06 `pow`);
+- a symbol stored by a value object (hvcc stores its hash; q46_r07);
+- creation args a libs/pd abstraction drops (`metro 1 120 permin`: hvcc ticks every 1 ms, Pd every 500 ms; q46_r08);
+- a flushed message that can reach its own delay's schedule or flush (`HvControlDelay.c:37-41` orphans it). A `clear`
+  returning during the flush is lowered (r05: hvcc's in-place memclear is mirrored and its trace MATCHES);
+- bodies over 50 000 statements, 256 targets, or a synchronous message loop (depth 256).
+
+**Honest limits.** A run-time float that drives a delay in samples or ms beyond `hv_uint32_t` is C UB in hvcc; pdlang
+emits `fptoui` (not characterised against hvcc). Timestamps and insertion numbers wrap after 2^32 (24.9 h at 48 kHz; not
+modelled). A NaN reaching `print` prints what the host's `printf` makes of it. A dispatch never reaches a signal object
+(the queue path needs the control part decoupled from the signal graph, as the timed path does). ARM: link only (no
+hardware run). A run-time ms into a delay is converted in f64 inside the dispatch (soft-double on Cortex-M4).
