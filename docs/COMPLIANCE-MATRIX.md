@@ -5,7 +5,7 @@ Owner: the JUDGE (Plan D13). An at-a-glance map of how much of hvcc's Pd object 
 itself (C6). Evidence and commentary live in the PROGRESS rulings and `harness/evidence/`,
 not here.
 
-Last updated: cycle 61
+Last updated: cycle 62
 
 ## Legend
 
@@ -53,6 +53,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `ftom~` `powtodb~` `rmstodb~` | unit conversion (log2) | subset | inf | inf |
 | `dac~` | audio output | subset | inf | inf |
 | `adc~` | audio input | subset | inf | inf |
+| `inlet~` `outlet~` | sub-patch signal let | subset | inf | inf |
 | `snapshot~` | signal to control | subset | trace | trace |
 | `threshold~` | signal to control (Schmitt trigger) | subset | trace | trace |
 | `lessthan~` `greaterthan~` `lessthaneq~` `greaterthaneq~` `equals~` `notequals~` | cyclone comparison | subset | trace | trace |
@@ -133,6 +134,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Receive with no in-patch sender never fires, with a warning | PASS |
 | `list store` `send` delivered at the next block, stamped with the sending block | PASS |
 | Sub-patch `inlet~` carries a signal and messages (control half on outlet 1) | PASS |
+| Signal lets ranked by x per canvas and flattened as pass-throughs (nested, fan-in, fan-out) | PASS |
 | `snapshot~` reads the sample of its last message, output stamped one sample later | PASS |
 | Several `snapshot~`s in one instant print in hvcc's signal (leaf post-order) order | PASS |
 | Cyclone bitwise ops truncate each operand to int; a message into their `inlet~` is dropped | PASS |
@@ -156,8 +158,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 
 | Metric | Count |
 |---|---|
-| Signal objects lowered (`subset` or `static`) | 72 of 82 listed |
-| Signal objects `inf` on native and wasm | 45 |
+| Signal objects lowered (`subset` or `static`) | 74 of 84 listed |
+| Signal objects `inf` on native and wasm | 47 |
 | Control objects lowered (`static` or `subset`) | 89 |
 | hvcc verbatim `tests/test_control.py` vectors passing native + wasm (trace) | 99 of 108 |
 | hvcc verbatim `tests/test_midi.py` vectors passing native + wasm (trace) | 13 of 14 |
