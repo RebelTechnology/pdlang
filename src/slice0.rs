@@ -16154,15 +16154,17 @@ mod tests {
         let lower =
             |pd: &str| build_module_from_graph(&ctx, "m", &pdparse::parse_patch(pd).unwrap());
         let metro = CTL_TEST_LINE.replace("del 500", "metro 500");
-        let e = lower(&metro).unwrap_err();
-        assert!(e.contains("metro") && e.contains("periodic"), "{}", e);
+        // Cycle 63 (B70): line~ is a run-time queue target, so a metro into it lowers (= retired row
+        // herr35_h01_metro, this very shape, MATCH hvcc native + emcc).
+        assert!(lower(&metro).is_ok());
         // Cycle 40: control fan-out is lowered (hvcc's #X connect order), so this
         // shape (t outlet 0 -> msg AND line~) now compiles.
         let fanout = format!("{}#X connect 5 0 1 0;\n", CTL_TEST_LINE);
         assert!(lower(&fanout).is_ok());
         let sym = CTL_TEST_LINE.replace("#X msg 147 95 1;", "#X msg 147 95 set 1;");
-        let e = lower(&sym).unwrap_err();
-        assert!(e.contains("symbols other than `stop`"), "{}", e);
+        // Cycle 63 (B70): `set 1` into a queue-driven line~ is ignored as by sLine_onMessage (= retired row
+        // herr35_h07_symbol, this shape, MATCH hvcc).
+        assert!(lower(&sym).is_ok());
         let into_dac = CTL_TEST_LINE.replace("#X connect 9 0 1 0;", "#X connect 9 0 2 0;");
         let e = lower(&into_dac).unwrap_err();
         assert!(e.contains("signal-only") && e.contains("dac~"), "{}", e);

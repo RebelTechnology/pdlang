@@ -8287,13 +8287,24 @@ mod tests {
     fn section5_hard_errors() {
         let head = "#N canvas 0 0 300 300 10;\n#X obj 10 10 loadbang;\n#X obj 10 160 line~;\n\
                     #X obj 10 190 dac~ 1;\n#X connect 1 0 2 0;\n";
-        let err = |extra: &str| plan(&format!("{}{}", head, extra)).unwrap_err();
-        // value object
-        let e = err("#X obj 50 50 f 3;\n#X connect 0 0 3 0;\n#X connect 3 0 1 0;\n");
-        assert!(e.contains("value computation"), "{}", e);
-        // metro
-        let e = err("#X obj 50 50 metro 100;\n#X connect 0 0 3 0;\n#X connect 3 0 1 0;\n");
-        assert!(e.contains("periodic"), "{}", e);
+        // Cycle 63 (B70): the STATIC path's own diagnostics (unchanged); the public build now lowers several of these
+        // line~-fed shapes on the run-time queue (their corpus-errors twins are retired, MATCH hvcc).
+        let err = |extra: &str| plan_static(&format!("{}{}", head, extra)).unwrap_err();
+        // value object: cycle 63 (B70) -- `f` into a queue-driven line~ lowers on the queue (= retired rows
+        // herr35_h02_value_f / qe1_float_obj, MATCH hvcc); so does a metro (= herr35_h01_metro)
+        let ok = |extra: &str| {
+            plan(&format!("{}{}", head, extra))
+                .unwrap()
+                .unwrap()
+                .queue
+                .is_some()
+        };
+        assert!(ok(
+            "#X obj 50 50 f 3;\n#X connect 0 0 3 0;\n#X connect 3 0 1 0;\n"
+        ));
+        assert!(ok(
+            "#X obj 50 50 metro 100;\n#X connect 0 0 3 0;\n#X connect 3 0 1 0;\n"
+        ));
         // control out (cycle 39: `print` is lowered; cycle 41: `s` is an internal
         // bus; `outlet` keeps the refusal)
         let e = err("#X obj 50 50 outlet;\n#X connect 0 0 3 0;\n");
@@ -8489,15 +8500,17 @@ mod tests {
     #[test]
     fn print_refusals() {
         let head = "#N canvas 0 0 300 300 10;\n#X obj 10 10 loadbang;\n";
-        // symbol into a t whose other outlet reaches line~: still refused, old text
-        let e = plan(&format!(
+        // symbol into a t whose other outlet reaches line~: cycle 63 (B70) -- line~ is a queue target and ignores
+        // a symbol (sLine_onMessage), so the patch lowers on the queue (= retired row herr39_e03, MATCH hvcc)
+        let q = plan(&format!(
             "{}#X msg 0 0 symbol a;\n#X obj 0 0 t a a;\n#X obj 0 0 print;\n#X obj 0 0 line~;\n\
              #X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
              #X connect 2 1 4 0;\n#X connect 4 0 5 0;\n",
             head
         ))
-        .unwrap_err();
-        assert!(e.contains("symbols other than `stop`"), "{}", e);
+        .unwrap()
+        .unwrap();
+        assert!(q.queue.is_some());
         // print reached from a del dispatch
         let e = plan_static(&format!(
             "{}#X obj 0 0 del 10;\n#X obj 0 0 print;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
@@ -9377,16 +9390,12 @@ mod tests {
 
     #[test]
     fn value_objects_outside_print_keep_old_refusals() {
-        // into a signal object: the pre-cycle-43 text, verbatim (B26)
+        // into a signal object: cycle 63 (B70) -- a queue-driven line~ now takes it on the run-time queue (=
+        // retired row herr35_qe1_float_obj, MATCH hvcc); before, the pre-cycle-43 text
         let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 f 3;\n\
             #X obj 0 0 line~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
             #X connect 2 0 3 0;\n";
-        let e = plan(pd).unwrap_err();
-        assert!(
-            e.contains("`f` (node 1): value computation is not modelled"),
-            "{}",
-            e
-        );
+        assert!(plan(pd).unwrap().unwrap().queue.is_some());
         // fed but reaching no print: refused too
         let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 mtof;\n\
             #X obj 0 0 print;\n#X connect 0 0 1 0;\n";
@@ -9400,7 +9409,10 @@ mod tests {
             #X obj 0 0 bng 15 250 50 0 empty empty empty 17 7 0 10 -262144 -1 -1;\n\
             #X obj 0 0 line~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
             #X connect 2 0 3 0;\n";
-        let e = plan(pd).unwrap_err();
+        // Cycle 63 (B70): the static path keeps it; the public build lowers it on the queue (a bang into the
+        // queue-driven line~ is ignored, sLine_onMessage).
+        let e = plan_static(pd).unwrap_err();
+        assert!(plan(pd).unwrap().unwrap().queue.is_some());
         assert!(e.contains("a loadbang / bng with an input"), "{}", e);
     }
 
@@ -9693,12 +9705,9 @@ mod tests {
              #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
             HEAD42
         );
-        let e = plan(&pd).unwrap_err();
-        assert!(
-            e.contains("`until` (node 1): value computation is not modelled"),
-            "{}",
-            e
-        );
+        // Cycle 63 (B70): the queue now drives `line~`; a bang into `until`'s left inlet sends nothing (its `t f b`
+        // drops it, as the static model above), so the line~ is never set: the patch lowers on the queue.
+        assert!(plan(&pd).unwrap().unwrap().queue.is_some());
     }
 }
 
@@ -17415,9 +17424,10 @@ mod binop_var_tests {
              #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
             H
         );
-        let e = plan(&line).unwrap_err();
-        assert!(e.contains(STATIC_RUNTIME_TIMED_REFUSAL), "{}", e);
-        assert!(!e.contains("run-time control queue refuses"), "{}", e);
+        // Cycle 63 (B70): `line~` is now a queue target, so a metro into it LOWERS on the queue (the retired
+        // corpus-errors row herr35_h01_metro is this shape and MATCHES hvcc, fire1-cycle63/retired/).
+        let q = plan(&line).unwrap().unwrap().queue.unwrap();
+        assert_eq!(q.line_cells.len(), 1);
         // A metro into an osc~'s PHASE inlet: the queue's own cause after the static text.
         let ph = format!(
             "{}#X obj 0 0 loadbang;\n#X obj 0 0 metro 1;\n#X msg 0 0 0.5;\n#X obj 0 0 osc~ 100;\n#X obj 0 0 dac~;\n\
