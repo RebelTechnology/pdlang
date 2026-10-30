@@ -548,6 +548,16 @@ pub fn queue_diag(patch: &Patch) -> Result<String, String> {
     ))
 }
 
+/// Cycle 67 (measurement only, `pdlang dev queue-diag --all`): [`crate::control::queue_census`] after the same
+/// front-end rewrites as [`queue_diag`]: every reason the run-time queue path refuses the patch, one per line.
+pub fn queue_census(patch: &Patch) -> Vec<String> {
+    let cyc = crate::control::drop_cyclone_bitwise_messages(patch);
+    let cyc = crate::control::insert_cyclone_cmp_vars(&cyc);
+    let cyc = crate::control::insert_binop_vars(&cyc);
+    let p = crate::control::desugar_gui(&cyc);
+    crate::control::queue_census(&p)
+}
+
 pub fn adc_num_inputs(patch: &Patch) -> Result<usize, String> {
     let mut m = 0;
     for n in patch.nodes.iter().filter(|n| n.name == "adc~") {
@@ -2852,6 +2862,27 @@ fn resolve_edge(
             // Cycle 35 (R26): a phasor~ driven by the static loadbang schedule
             // (`crate::control`) or by a signal on inlet 0 takes the arms below.
             let mode = srp.ctl.as_ref().and_then(|c| c.phasor_mode(src.index));
+            // Cycle 67 (w1-fm3): a run-time-queue-driven phasor~ (control into its frequency inlet only,
+            // control::q_phasor_target): its slot's inc is the creation arg's (sPhasor_k_init), the queue's cell
+            // holds the live increment; pre-seeded each sample after the due messages (emit_block_loop).
+            let queue_driven = mode.is_none()
+                && srp
+                    .ctl
+                    .as_ref()
+                    .map(|c| c.queue.is_some() && c.oscs.contains(&src.index))
+                    .unwrap_or(false);
+            if queue_driven {
+                let freq = match src.args.first() {
+                    None => 0.0,
+                    Some(a) => a.as_num().ok_or_else(|| {
+                        format!("phasor~ (node {}) frequency arg is not a number", src.index)
+                    })?,
+                };
+                if !oscs_order.iter().any(|(ni, _)| *ni == src.index) {
+                    oscs_order.push((src.index, arg_f32(freq) as f64));
+                }
+                return Ok(Signal::Ctl(src.index));
+            }
             if let Some(mode) = mode {
                 if let Some(e) = patch.edges.iter().find(|e| {
                     e.dst_node == src.index
@@ -5651,6 +5682,43 @@ fn build_graph_module_inner<'ctx>(
             &mut noises_order,
         )?);
     }
+    // Cycle 67 (w1-fm3, Rule C): the signal into each queue-lowered snapshot~ (plan order), resolved after
+    // every earlier tree (no other patch's slot order changes). A nested patch with >= 2 of them: their plan
+    // order must be hvcc's per-graph order (HvGraphs), else refused.
+    let qsnap_nodes: Vec<usize> = srp
+        .ctl
+        .as_ref()
+        .and_then(|c| c.queue.as_ref())
+        .map(|q| q.snaps.iter().map(|s| s.node).collect())
+        .unwrap_or_default();
+    if qsnap_nodes.len() >= 2 && !patch.canvases.is_empty() {
+        let hg = HvGraphs { patch };
+        for i in 0..qsnap_nodes.len() {
+            for j in i + 1..qsnap_nodes.len() {
+                let (a, b) = (qsnap_nodes[i], qsnap_nodes[j]);
+                match hg.before(a, b) {
+                    Ok(true) => {}
+                    Ok(false) | Err(_) => {
+                        return Err(format!(
+                            "control: `snapshot~` (node {}): two run-time-queue snapshot~s (nodes {} and {}) \
+                             in a nested patch whose hvcc signal order pdlang cannot prove equal to its plan \
+                             order are not lowered (B-OP3 S5; hvcc accepts it)",
+                            a, a, b
+                        ))
+                    }
+                }
+            }
+        }
+    }
+    let mut sig_qsnap: Vec<Option<Signal>> = Vec::new();
+    for sn in qsnap_nodes {
+        sig_qsnap.push(sc_input(
+            Some(sn),
+            &mut oscs_order,
+            &mut lops_order,
+            &mut noises_order,
+        )?);
+    }
 
     // hvcc's fma_replacement (cycle 26, R16): rewrite the resolved trees AFTER
     // resolution, so slot interning order (and every non-fusing patch's IR) is
@@ -5664,6 +5732,10 @@ fn build_graph_module_inner<'ctx>(
         .collect::<Result<Vec<Option<Signal>>, String>>()?;
     let sig_thr = sig_thr.map(|s| fma_plan.apply(s)).transpose()?;
     let sig_env = sig_env
+        .into_iter()
+        .map(|s| s.map(|s| fma_plan.apply(s)).transpose())
+        .collect::<Result<Vec<Option<Signal>>, String>>()?;
+    let sig_qsnap = sig_qsnap
         .into_iter()
         .map(|s| s.map(|s| fma_plan.apply(s)).transpose())
         .collect::<Result<Vec<Option<Signal>>, String>>()?;
@@ -6498,6 +6570,7 @@ fn build_graph_module_inner<'ctx>(
                     sig_snap: &sig_snap,
                     sig_thr: &sig_thr,
                     sig_env: &sig_env,
+                    sig_qsnap: &sig_qsnap,
                 },
             );
             return Ok(module);
@@ -6555,6 +6628,7 @@ fn build_graph_module_inner<'ctx>(
             sig_snap: &sig_snap,
             sig_thr: &sig_thr,
             sig_env: &sig_env,
+            sig_qsnap: &sig_qsnap,
         },
         out,
         block_base,
@@ -8124,7 +8198,12 @@ fn build_ctl_rt<'ctx>(
                     builder
                         .build_store(qwc(builder, qr.base, w, "q.oscinc"), oscs[slot].inc)
                         .unwrap();
-                    qr.inc_words.push((*node, slot, w));
+                    if q.phasor_nodes.contains(node) {
+                        // Cycle 67: a queue-driven phasor~ (sPhasor_k_init: the creation arg's increment).
+                        qr.phasor_words.push((*node, slot, w));
+                    } else {
+                        qr.inc_words.push((*node, slot, w));
+                    }
                 }
             }
             for (node, c) in &q.sig_cells {
@@ -8166,6 +8245,8 @@ struct SampleGraph<'a> {
     sig_thr: &'a Option<Signal>,
     /// Cycle 64 (B70): the signal into each queue-lowered `env~` (QueuePlan::envs order); empty otherwise.
     sig_env: &'a [Option<Signal>],
+    /// Cycle 67 (w1-fm3, Rule C): the signal into each queue-lowered `snapshot~` (QueuePlan::snaps order).
+    sig_qsnap: &'a [Option<Signal>],
 }
 
 /// Emit `for (i = 0; i < bs; ++i) { L, R, s~ var writes }` into `func`, writing
@@ -8328,6 +8409,16 @@ fn emit_block_loop<'ctx>(
                     oscs[*slot].phase_ptr,
                     inc,
                 );
+                cache.insert(*node, y);
+            }
+            // Cycle 67 (w1-fm3, quotes fm3-cycle67 [P5]): a queue-driven phasor~ = __hv_phasor_k_f with the
+            // cell's increment (read after this sample's due messages, [Q1]); no cosine stage.
+            for (node, slot, w) in q.phasor_words.iter() {
+                let inc = builder
+                    .build_load(i32t, qwc(builder, q.base, *w, "qph.p"), "qph_inc.v")
+                    .unwrap()
+                    .into_int_value();
+                let y = phasor_sample(builder, f32t, i32t, oscs[*slot].phase_ptr, inc);
                 cache.insert(*node, y);
             }
             // Cycle 63 (B70): __hv_line_f HV_SIMD_NONE (quotes fire1-cycle63 [L5]) on a queue-driven
@@ -8893,6 +8984,30 @@ fn emit_block_loop<'ctx>(
             }
         }
     }
+    // Cycle 67 (w1-fm3, Rule C): each queue-lowered snapshot~ after this sample's signal (__hv_sample_f among
+    // the signal functions, quotes fm3-cycle67 [S2]), in hvcc's signal order: an armed one queues this sample's
+    // input at ts = this sample + 1 (delivered before the NEXT sample, [Q1]).
+    if let (Some(cl), Some(now)) = (ctl, now_cur) {
+        if let Some(q) = &cl.queue {
+            if !q.snap_fns.is_empty() {
+                let ts = builder
+                    .build_int_add(now, i32t.const_int(1, false), "qsnap.ts")
+                    .unwrap();
+                for (k, (_, f)) in q.snap_fns.iter().enumerate() {
+                    let x = match &g.sig_qsnap[k] {
+                        Some(sg) => eval_node(
+                            sg, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds,
+                            &mut cache,
+                        ),
+                        None => f32t.const_float(0.0),
+                    };
+                    builder
+                        .build_call(*f, &[q.base.into(), x.into(), ts.into()], "")
+                        .unwrap();
+                }
+            }
+        }
+    }
     // Delayed vars: evaluate each s~ input (memoised, once per sample) and
     // store it for the NEXT sample's read (hvcc's `__hv_varwrite_f`).
     for (i, input) in g.var_inputs.iter().enumerate() {
@@ -9175,9 +9290,11 @@ fn emit_ctx_process<'ctx>(
             cells_off: q.cells_off,
             sig_words: q.sig_words.clone(),
             inc_words: q.inc_words.clone(),
+            phasor_words: q.phasor_words.clone(),
             line_words: q.line_words.clone(),
             bp_words: q.bp_words.clone(),
             env_fns: q.env_fns.clone(),
+            snap_fns: q.snap_fns.clone(),
         }),
         k: ctl_k_slots
             .iter()
@@ -18144,12 +18261,17 @@ struct QueueRt<'ctx> {
     sig_words: Vec<(usize, usize)>,
     /// Cycle 59: per queue-driven osc~: (node, phase slot, word of its i32 increment cell).
     inc_words: Vec<(usize, usize, usize)>,
+    /// Cycle 67 (w1-fm3): per queue-driven phasor~: (node, phase slot, word of its i32 increment cell).
+    phasor_words: Vec<(usize, usize, usize)>,
     /// Cycle 63 (B70): per queue-driven line~: (node, word of its first cell n; then x m t).
     line_words: Vec<(usize, usize)>,
     /// Cycle 63 (B70): per queue-driven bp~: (node, word of its first coefficient cell b0; then a1 a2).
     bp_words: Vec<(usize, usize)>,
     /// Cycle 64 (B70): per env~ (plan order = hvcc's signal order): (node, its `pdlang_env<k>` kernel).
     env_fns: Vec<(usize, FunctionValue<'ctx>)>,
+    /// Cycle 67 (w1-fm3, Rule C): per queue-lowered snapshot~ (plan order = hvcc's signal order): (node, its
+    /// `pdlang_qsnap<k>` kernel).
+    snap_fns: Vec<(usize, FunctionValue<'ctx>)>,
 }
 
 /// Every constant ms a `SetMs` statement uses (their samples are computed by init).
@@ -18307,6 +18429,14 @@ fn build_queue_init<'ctx>(
         env_inits.push(build_env_init(module, builder, q, &lay, k));
         env_fns.push(build_env_kernel(module, builder, q, &lay, k));
     }
+    let snap_fns: Vec<(usize, FunctionValue<'ctx>)> = (0..q.snaps.len())
+        .map(|k| {
+            (
+                q.snaps[k].node,
+                build_snap_kernel(module, builder, q, &lay, k),
+            )
+        })
+        .collect();
     builder.position_at_end(saved);
     for f in &env_inits {
         builder.build_call(*f, &[base.into()], "").unwrap();
@@ -18320,6 +18450,7 @@ fn build_queue_init<'ctx>(
         cells_off: lay.cells,
         sig_words: Vec::new(),
         inc_words: Vec::new(),
+        phasor_words: Vec::new(),
         line_words: Vec::new(),
         bp_words: Vec::new(),
         env_fns: q
@@ -18328,6 +18459,7 @@ fn build_queue_init<'ctx>(
             .zip(env_fns)
             .map(|(e, f)| (e.node, f))
             .collect(),
+        snap_fns,
     }
 }
 
@@ -18447,6 +18579,135 @@ fn build_env_init<'ctx>(
     builder.build_store(ip, i1).unwrap();
     builder.build_unconditional_branch(l2c).unwrap();
     builder.position_at_end(done);
+    builder.build_return(None).unwrap();
+    f
+}
+
+/// Cycle 67 (w1-fm3, Rule C): `pdlang_qsnap<k>(base, x, ts)`: __hv_sample_f HV_SIMD_NONE (quotes fm3-cycle67 [S2]): if
+/// the snapshot~'s armed cell is set, clear it and queue ONE float `x` (this sample's input) for its target at `ts`
+/// (= this sample + 1) with the next insertion number (equal-ts FIFO, [M1]) -- the same queue insertion as the env~
+/// kernel and `pdlang_q_send`. A snapshot~ holds at most one pending message (its capacity is reserved).
+fn build_snap_kernel<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    q: &crate::control::QueuePlan,
+    lay: &QLayout,
+    k: usize,
+) -> FunctionValue<'ctx> {
+    let llctx = module.get_context();
+    let i32t = llctx.i32_type();
+    let f32t = llctx.f32_type();
+    let ptrt = llctx.ptr_type(AddressSpace::default());
+    let s = &q.snaps[k];
+    let f = module.add_function(
+        &format!("pdlang_qsnap{}", k),
+        llctx
+            .void_type()
+            .fn_type(&[ptrt.into(), f32t.into(), i32t.into()], false),
+        Some(Linkage::Internal),
+    );
+    let base = f.get_nth_param(0).unwrap().into_pointer_value();
+    let x = f.get_nth_param(1).unwrap().into_float_value();
+    let ts = f.get_nth_param(2).unwrap().into_int_value();
+    let entry = llctx.append_basic_block(f, "entry");
+    let bsend = llctx.append_basic_block(f, "send");
+    let bret = llctx.append_basic_block(f, "ret");
+    builder.position_at_end(entry);
+    let ap = qwc(builder, base, lay.cells + s.cell as usize, "snap.ap");
+    let armed = builder
+        .build_load(f32t, ap, "snap.armed")
+        .unwrap()
+        .into_float_value();
+    let is = builder
+        .build_float_compare(
+            inkwell::FloatPredicate::ONE,
+            armed,
+            f32t.const_float(0.0),
+            "snap.is",
+        )
+        .unwrap();
+    builder.build_conditional_branch(is, bsend, bret).unwrap();
+    builder.position_at_end(bret);
+    builder.build_return(None).unwrap();
+    builder.position_at_end(bsend);
+    builder.build_store(ap, f32t.const_float(0.0)).unwrap();
+    // queue it: the first free node (one node per snapshot~ is reserved in the capacity)
+    let zero = i32t.const_zero();
+    let one = i32t.const_int(1, false);
+    let kp = builder.build_alloca(i32t, "k").unwrap();
+    builder.build_store(kp, zero).unwrap();
+    let floop = llctx.append_basic_block(f, "free.loop");
+    let fnext = llctx.append_basic_block(f, "free.next");
+    let fgot = llctx.append_basic_block(f, "free.got");
+    builder.build_unconditional_branch(floop).unwrap();
+    builder.position_at_end(floop);
+    let kv = builder
+        .build_load(i32t, kp, "k.v")
+        .unwrap()
+        .into_int_value();
+    let tgi = builder
+        .build_int_add(i32t.const_int(lay.tg as u64, false), kv, "tgi")
+        .unwrap();
+    let tgv = builder
+        .build_load(i32t, qw(builder, base, tgi, "tgp"), "tg")
+        .unwrap()
+        .into_int_value();
+    let free = builder
+        .build_int_compare(IntPredicate::SLT, tgv, zero, "free")
+        .unwrap();
+    builder.build_conditional_branch(free, fgot, fnext).unwrap();
+    builder.position_at_end(fnext);
+    let k1 = builder.build_int_add(kv, one, "k1").unwrap();
+    builder.build_store(kp, k1).unwrap();
+    builder.build_unconditional_branch(floop).unwrap();
+    builder.position_at_end(fgot);
+    let at = |w: usize, nm: &str| {
+        builder
+            .build_int_add(i32t.const_int(w as u64, false), kv, nm)
+            .unwrap()
+    };
+    builder
+        .build_store(qw(builder, base, at(lay.ts, "tsi"), "tsp"), ts)
+        .unwrap();
+    let seqp = qwc(builder, base, QW_SEQ, "seqp");
+    let seq = builder
+        .build_load(i32t, seqp, "seq")
+        .unwrap()
+        .into_int_value();
+    builder
+        .build_store(qw(builder, base, at(lay.sq, "sqi"), "sqp"), seq)
+        .unwrap();
+    builder
+        .build_store(seqp, builder.build_int_add(seq, one, "seq1").unwrap())
+        .unwrap();
+    builder
+        .build_store(
+            qw(builder, base, tgi, "tgp2"),
+            i32t.const_int(s.target as u64, false),
+        )
+        .unwrap();
+    let pidx = builder
+        .build_int_add(
+            i32t.const_int(lay.pay as u64, false),
+            builder
+                .build_int_mul(kv, i32t.const_int(lay.p as u64, false), "pm")
+                .unwrap(),
+            "pi",
+        )
+        .unwrap();
+    builder
+        .build_store(qw(builder, base, pidx, "pp"), x)
+        .unwrap();
+    let minp = qwc(builder, base, QW_MIN, "minp");
+    let qmin = builder
+        .build_load(i32t, minp, "qmin")
+        .unwrap()
+        .into_int_value();
+    let lt = builder
+        .build_int_compare(IntPredicate::ULT, ts, qmin, "lt.min")
+        .unwrap();
+    let nmin = builder.build_select(lt, ts, qmin, "nmin").unwrap();
+    builder.build_store(minp, nmin).unwrap();
     builder.build_return(None).unwrap();
     f
 }
