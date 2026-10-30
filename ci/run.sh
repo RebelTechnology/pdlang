@@ -47,6 +47,9 @@
 #                     # cycle 54 judge, GATED, the LAST leg of `full`: harness/midi_vectors.py, hvcc's
 #                     # tests/test_midi.py events into hvcc (native + emcc) and pdlang (pdlang_send_message,
 #                     # native + wasm) line-exact vs golden + hvcc; ARM link; a negative row rejected.
+#   ci/run.sh paramvec [param_vectors.py args]
+#                     # cycle 58 judge, GATED, the LAST leg of `full`: harness/param_vectors.py, host
+#                     # parameters (@hv_param / @hv_event / @raw / @owl) vs mainline hvcc + its descriptor.
 #   ci/run.sh ctlvec [control_vectors.py args]
 #                     # cycle 38 (task 38.2), NON-GATING, NOT in `full`: harness/test_control_vectors.py
 #                     # (runner self-test), then harness/control_vectors.py over every test call in
@@ -287,7 +290,8 @@ full () {
   ctlvec_pdlang_run "$BIN"
   cyclone_run "$BIN"
   midivec_run "$BIN"
-  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; pdlang print traces line-exact; cyclone signal traces line-exact; MIDI host-input traces line-exact)"
+  paramvec_run "$BIN"
+  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; pdlang print traces line-exact; cyclone signal traces line-exact; MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc)"
 }
 
 # bench tier: MEASUREMENT (cycle 5). Not a pass/fail gate.
@@ -743,6 +747,43 @@ cyclone () {
   say "cyclone tier: PASS"
 }
 
+# paramvec (cycle 58 judge, B60 step 3): host parameters, GATED, the LAST leg of `full` (after midivec).
+# harness/param_vectors.py: `@hv_param` / `@hv_event` / `@raw` / `@owl` receives driven through
+# pdlang_send_message and sends through pdlang_host_send, vs mainline hvcc (native gcc + emcc) driven by the same
+# host sends (7 columns + ARM link) and the parameter descriptor (pdlang_param_info) vs hvcc's metadata
+# (descN / descW / descD). Rows: w1-hvparam's p58a-f + negative n58 + the two OWL descriptor rows (HeavyTest,
+# witch-template), and the cycle-58 judge's j42 / j43. 11 rows, ~13 s.
+PARAMVEC_LISTS=("$HARNESS/evidence/hvparam-cycle58/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle58/paramvec-rows.txt")
+paramvec_run () {
+  local bin="$1" t0 rc f rows=()
+  shift
+  t0=$(date +%s)
+  cd "$ROOT" || fail "no repo root"   # the row lists hold repo-relative paths
+  for f in "${PARAMVEC_LISTS[@]}"; do
+    [ -f "$f" ] || fail "paramvec: row list $f missing"
+    # shellcheck disable=SC2207
+    rows+=($(cat "$f"))
+  done
+  say "paramvec: harness/param_vectors.py --pdlang (host parameters: 8 probes + 1 negative + 2 OWL descriptor rows)"
+  python3 "$HARNESS/param_vectors.py" --pdlang "$bin" --jobs 4 --scratch "$KIROCREW_SCRATCH/pdlang_paramvec" "${rows[@]}" "$@"
+  rc=$?
+  echo "paramvec wall time: $(( $(date +%s) - t0 )) s"
+  [ $rc -eq 0 ] || fail "paramvec: a host-parameter trace or descriptor differs from the golden / hvcc, or the negative row was not rejected (rc=$rc)"
+  echo "paramvec: PASS (every row line-exact native + wasm; descriptors = hvcc; ARM links; the negative row rejected)"
+}
+
+paramvec () {
+  versions
+  cd "$SRC" || fail "no Project dir"
+  say "cargo build"
+  cargo build || fail "cargo build failed"
+  BIN="$CARGO_TARGET_DIR/debug/pdlang"
+  [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
+  cd "$ROOT" || fail "no repo root"
+  paramvec_run "$BIN" "$@"
+  say "paramvec tier: PASS"
+}
+
 # ctlvec tier (cycle 38, task 38.2): the tests/pd/control vector oracle, hvcc side only.
 # NON-GATING and NOT part of `full`: hvcc's own failures are findings, not CI failures.
 ctlvec () {
@@ -777,5 +818,6 @@ case "${1:-}" in
   ctlvec-pdlang) shift; ctlvec_pdlang "$@" ;;
   midivec) shift; midivec "$@" ;;
   cyclone) shift; cyclone "$@" ;;
-  *) echo "usage: ci/run.sh {quick|full|bench|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|cyclone [control_vectors.py args]|midivec [midi_vectors.py args]}" >&2; exit 2 ;;
+  paramvec) shift; paramvec "$@" ;;
+  *) echo "usage: ci/run.sh {quick|full|bench|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|cyclone [control_vectors.py args]|midivec [midi_vectors.py args]|paramvec [param_vectors.py args]}" >&2; exit 2 ;;
 esac
