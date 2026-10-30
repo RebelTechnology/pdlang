@@ -18,6 +18,9 @@
 #   (quick also runs harness/test_sweep.py, the sweep.py self-test, since cycle 35)
 #   ci/run.sh bench   # native cycles/sample measurement (pdlang vs hvcc) — a
 #                     # NUMBER, not a pass/fail; exits non-zero only on a harness error
+#   ci/run.sh fm [fm_report.py args]
+#                     # cycle 65 (B-OP5 step 1), REPORT-ONLY, NOT in `full`: harness/fm_report.py, one line per
+#                     # FascinationMachine top-level patch (hvcc result + pdlang first refusal or parity result)
 #   ci/run.sh sweep [sweep.py args]
 #                     # cargo build, then harness/sweep.py --corpus: every corpus patch
 #                     # (anchors + verbatim hvcc tests + probes) x native/wasm/ARM x
@@ -826,10 +829,33 @@ ctlvec () {
   say "ctlvec tier: PASS (runner complete; hvcc-side findings are listed in the table above, NOT gated)"
 }
 
+# fm tier (cycle 65, w1-fm1, BACKLOG B-OP5 step 1): REPORT-ONLY, NOT in `full`. harness/fm_report.py on the
+# FascinationMachine corpus (mounted read-only by ci/container.sh, PDLANG_FM_SRC): one line per top-level patch --
+# hvcc's result, then pdlang's first refusal or (once it compiles for native + wasm + ARM) its parity result.
+# Exits 0 whatever the per-patch result; non-zero only on a runner error.
+fm () {
+  local t0 rc
+  t0=$(date +%s)
+  versions
+  cd "$SRC" || fail "no Project dir"
+  say "cargo build"
+  cargo build || fail "cargo build failed"
+  BIN="$CARGO_TARGET_DIR/debug/pdlang"
+  [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
+  cd "$ROOT" || fail "no repo root"
+  say "fm: harness/fm_report.py (FascinationMachine I..V, report-only)"
+  python3 "$HARNESS/fm_report.py" --pdlang "$BIN" --scratch "$KIROCREW_SCRATCH/pdlang_fm" "$@"
+  rc=$?
+  echo "fm wall time: $(( $(date +%s) - t0 )) s"
+  [ $rc -eq 0 ] || fail "fm: runner error (rc=$rc)"
+  say "fm tier: done (report-only)"
+}
+
 case "${1:-}" in
   quick) quick ;;
   full)  full ;;
   bench) bench ;;
+  fm) shift; fm "$@" ;;
   sweep) shift; sweep "$@" ;;
   sweep-neg) shift; sweep_neg "$@" ;;
   sweep-err) shift; sweep_err "$@" ;;
@@ -839,5 +865,5 @@ case "${1:-}" in
   midivec) shift; midivec "$@" ;;
   cyclone) shift; cyclone "$@" ;;
   paramvec) shift; paramvec "$@" ;;
-  *) echo "usage: ci/run.sh {quick|full|bench|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|cyclone [control_vectors.py args]|midivec [midi_vectors.py args]|paramvec [param_vectors.py args]}" >&2; exit 2 ;;
+  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|cyclone [control_vectors.py args]|midivec [midi_vectors.py args]|paramvec [param_vectors.py args]}" >&2; exit 2 ;;
 esac
