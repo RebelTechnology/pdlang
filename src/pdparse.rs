@@ -824,7 +824,11 @@ fn parse_flat_opts(text: &str, nested: bool) -> Result<Patch, ParseError> {
                         // which refuses `2.0` / `1e0` that `f64` parsing would accept.
                         // Cycle 39: `print` keeps its raw label token (hvcc's label is
                         // the arg TEXT: `print 1.50` prints `1.50:`).
-                        let body = if (name == "dac~" || name == "print") && toks.len() > 5 {
+                        // Cycle 61 (B66): `adc~` keeps its raw channel tokens like `dac~`
+                        // (the same PdAudioIoObject int() parse, quotes adc-cycle61 [P2]).
+                        let body = if (name == "dac~" || name == "adc~" || name == "print")
+                            && toks.len() > 5
+                        {
                             toks[5..].iter().map(|t| (*t).to_string()).collect()
                         } else {
                             Vec::new()
