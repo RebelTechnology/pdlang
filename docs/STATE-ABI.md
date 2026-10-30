@@ -599,10 +599,39 @@ master's corpus-errors 1062 / 0, negative 336 / 0; `harness/evidence/hvparam-cyc
 - **Layout.** As cycle 54's host input (cell group 4r with `q_hcnt`) whenever the patch has an extern receive; an
   `@hv_event` name adds one bang target. No cell is added for the descriptor (constants) or for a send.
 - **Scope (refused).** A host parameter in a patch whose control part has an edge to or from a signal object
-  (PARAM_SIGNAL_REFUSAL, r58_01: both OWL targets stop here, hvcc accepts); shapes hvcc REJECTS, with hvcc's cause (default
+  (PARAM_SIGNAL_REFUSAL, r58_01: both OWL targets stop here, hvcc accepts) — **cycle 59: except the couplings of
+  "Run-time control into the signal graph" below** (r58_01 is retired); shapes hvcc REJECTS, with hvcc's cause (default
   outside [min, max] r58_03, conflicting attributes r58_02 or kinds r58_09 of one receiver name, a `@raw_*` key without a
   value r58_07, a name outside [A-Za-z0-9_] r58_08, names differing only in case); shapes pdlang does not reproduce, the
   cause named (PARAM_SHAPE_REFUSAL): a non-numeric min / max / default (hvcc warns and keeps the values read so far, r58_06),
   a result that depends on Python's set iteration order (`@raw`'s numbers and a `@raw_<key>` for the same key, r58_05: hvcc
   gives min 0.0 or 0.2 depending on PYTHONHASHSEED, measured), a non-finite value, a numeric name / raw value / type token,
   a priority beside `@raw`, two extern sends of one name with different attributes.
+
+## Run-time control into the signal graph: queue-driven `sig~` / `osc~` cells (cycle 59, B67 = B60 step 4)
+
+Quotes: `harness/evidence/paramsig-cycle59/hvcc_quotes.txt` ([P1]-[P4], [V1]-[V3], [S1]-[S4], [Q1]-[Q4]); hvcc's generated C
+of HeavyTest.pd and two probes: `hvcc_gen_C.txt`.
+
+- **Which patches.** A host-parameter patch (cycle 58's run-time queue path) whose control part meets the signal graph only
+  through control edges into (a) a `sig~` — including the `sig~ 0` / `sig~ <k>` pdlang inserts for pd2hv's `var` at a
+  vanilla signal binop inlet fed only by control ([P1] [P2]; hv2ir `fc`, [V2]) — or (b) the frequency inlet of an `osc~`
+  with no signal there (its inner phasor is `__phasor_k~f`, [V3]). Any other coupling keeps PARAM_SIGNAL_REFUSAL; a
+  run-time message into an osc~'s phase inlet is QUEUE_OSC_PHASE_REFUSAL; a binop inlet fed by a signal AND control is
+  refused with hvcc's own cause (MIXED_INLET_REFUSAL: hvcc rejects it).
+- **Layout.** No new cell group: each such `sig~` / `osc~` owns ONE word of the queue's state-cell area (4r `cells`),
+  allocated FIRST in node order (`QueuePlan::sig_cells` / `osc_cells`). A `sig~` cell holds its f32 value, init = the
+  sig~'s arg (the inserted var: 0, or the binop's arg for `fc` — `sVarf_init(.., k, ..)`, [S1]). An `osc~` cell holds the
+  **i32 phase increment** (written by `pdlang_init` after the queue block: the creation arg's increment, 0 for a bare
+  `osc~` — `sPhasor_k_init(.., 0.0f, ..)` in hvcc's C). Its phase stays in the osc~'s own phase slot. A queue plan with
+  neither has empty lists: the layout and the IR of every earlier queue patch are unchanged.
+- **Writes (dispatch time).** A float into a sig~ cell = `v = f` (`sVarf_onMessage` HV_SIMD_NONE, [S1]: floats only, a bang
+  / symbol is ignored). A float into an osc~ cell = `inc = (int32)(f * (2^32 / sr))` with the product in DOUBLE and the
+  run-time sample rate (the queue's f64 sr words, `sPhasor_k_updateFrequency` [S3]); the phase is kept.
+- **Reads (per sample).** In `pdlang_process`'s per-sample loop, after that sample's due queue messages (`pdlang_q_run`,
+  [Q2]: hvcc delivers every message with ts < t + 1 before sample t's signal functions), each sig~ cell is loaded
+  (`__hv_varread_f`, [S2]) and each osc~ runs its kernel with the cell's increment. So a message with timestamp t changes
+  sample t's sig~ value and the osc~ increment applied AFTER sample t's output (the phasor outputs before it increments).
+  A host send with delay d ms lands at `now + (uint32)(d * sr / 1000)` (cycle 54), i.e. mid-block when d > 0.
+- **Measured.** HeavyTest.pd (verbatim) and probes p59a-e, r58_01: audio = hvcc native gcc HV_SIMD_NONE and emcc, inf dB
+  (`param_vectors.py` `--probe-audio` rows, `harness/evidence/paramsig-cycle59/logs/`).

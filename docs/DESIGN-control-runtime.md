@@ -1266,3 +1266,48 @@ probe p58f covers it.
 are not printed by pdlang; the float attributes go through `c_float_literal` (token -> f64 -> shortest repr -> f32 parse), the
 same pipeline as hvcc's (token -> Python float -> repr -> C float literal), so equal by construction (and measured equal on
 every value tested). HV_SIMD_NONE timing only; ARM: link only.
+
+## 27. A run-time control value driving the signal graph; B65 (e) (cycle 59, B67 = B60 step 4)
+
+Evidence: `harness/evidence/paramsig-cycle59/` (quotes first: `hvcc_quotes.txt` 15 blocks, `hvcc_gen_C.txt`; predicted
+before the compare-bin; logs). As built and measured:
+
+1. **Front end (pd2hv, before the control layer and the signal walk): `control::insert_binop_vars`.** For the vanilla
+   signal binops `+~ -~ *~ /~ max~ min~ pow~` ([P1]): a LEFT inlet fed only by control -> a `sig~ 0` (pd2hv's heavy `var
+   0`, [P2] — the same `var` a user `sig~` is, [P3]); a RIGHT inlet of an arg-less binop fed only by control -> `sig~ 0`; a
+   RIGHT inlet of a one-numeric-arg binop fed only by control, with a signal on the left -> `sig~ <arg>` and the arg removed
+   (hv2ir `fc` = `__mul~f` + `__var~f` k = arg, [V2]); an arg-less `+~` / `-~` with NOTHING on the right -> arg 0 (pd2hv's
+   k = 0.0, hv2ir's `f_` identity: one left connection passes through, several become `__add~f(c0, rest)`, which pdlang
+   already models for `+~ 0`, section "InletOrder" of slice0). Re-pointed control connections are APPENDED to the edge list
+   (pd2hv appends the new connection and removes the old, [P2]); that is why hvcc's HeavyTest calls `s Send1` BEFORE the var
+   although the patch connects `*~` first (hvcc_gen_C.txt). Mixed (signal + control) inlets, unconnected inlets and
+   non-numeric args are left as they were. Cycle 57's cyclone insertion is unchanged (it keeps edges in place).
+2. **Static path (B65 e).** A loadbang-time message into such a var is cycle 36's message-driven `sig~` (CtlOp::SigSet):
+   r57_03 (`3` -> vanilla `*~ 2` -> `snapshot~` after `del 1`) now lowers and prints hvcc's `M: 6` at 1.021 ms (retired).
+3. **Run-time queue path.** A host-parameter patch is accepted when every control -> signal edge goes into a queue signal
+   target (`q_sig_target`: a `sig~` with control on inlet 0 only, or an `osc~` with control and no signal on its frequency
+   inlet) and no signal -> control edge exists (`param_coupling_ok`); else cycle 58's PARAM_SIGNAL_REFUSAL (B26), or
+   MIXED_INLET_REFUSAL (hvcc's own cause, it rejects a mixed binop inlet). `build_queue` allocates each target's state cell
+   first; `QSim` lowers a float into a sig~ as `QStmt::Store(cell, v)` ([S1]; a bang / symbol is ignored) and into an
+   osc~'s frequency inlet as `QStmt::SetInc { cell, f }` (`(int32)(f * (2^32 / sr))`, double product, run-time sr, [S3]);
+   a message into an osc~'s phase inlet is refused (QUEUE_OSC_PHASE_REFUSAL; hvcc accepts, r59_01). `ControlPlan.sigs` /
+   `.oscs` list the targets so the signal walk treats them as message-driven (`Signal::Ctl`); a bare queue-driven `osc~`
+   starts at frequency 0 (hvcc's `sPhasor_k_init(.., 0.0f, ..)`; the static path keeps its "no numeric freq arg" refusal).
+4. **slice0.** The cells live in the queue block (STATE-ABI "Run-time control into the signal graph"); `pdlang_init` writes
+   each osc~ cell's initial increment; the per-sample loop reads every sig~ / osc~ cell right after `pdlang_q_run` ([Q2]).
+5. **Run-time `pow`.** The queue evaluates `pow` (HvControlBinop.c:57 `(f > 0) ? powf(f, k) : 0`, a nobuiltin libm `powf`
+   call, D-OP1), so `mtof` (libs/pd/mtof.pd) works on a run-time value (p59e: 60 -> 261.626, audio inf dB native and wasm:
+   glibc / wasi-libc `powf` agreed with hvcc's on every value probed). q46_r06 (metro counter -> `pow 2`) is retired.
+   QUEUE_BINOP_REFUSAL's text is unchanged (B26) although `pow` is now evaluated.
+6. **Oracle.** `param_vectors.py --probe-audio`: the same event list into hvcc native gcc HV_SIMD_NONE and emcc and into
+   pdlang native and wasm, every hook silent, the `dac~` output as raw f32 (`audio` argv mode of `param_hv_main.c` /
+   `pdlang_param_shim.c`); `aN` / `aW` = snr_cluster vs hvcc native / emcc (C1 bar 90 dB), `aG` = a hand-written audio spot
+   golden (`<stem>.audio.txt`: `val` f32-exact, `eq` / `ne` bit comparisons) on hvcc native AND pdlang native.
+7. **Measured.** HeavyTest.pd (verbatim) a full run row: trace (send hooks + `print hello`) line-exact, audio inf dB native
+   and wasm; probes p59a (osc~ frequency changed mid-block), p59b (both inlets + `fc`), p59c (a `del` value mid-block), p59d
+   (two updates in one sample), p59e (mtof): PASS first run; n59 rejected. witch-template.pd next blockers, in order:
+   the queue's run-time `mod` (metro counter), then a run-time `sin` (control unop), then `adc~` (B66).
+8. **Not done / limits.** HV_SIMD_NONE only (hvcc's SIMD var ramps `sVarf_update` step/reverse are not modelled); an
+   osc~ phase message from the queue; `phasor~` / `line~` / other signal objects driven by the queue; signal -> control on
+   the queue (snapshot~, r59_05); MIDI patches coupled to the signal graph (r54_01, unchanged path); run-time `mod` and
+   control unops (`sin`, ...); the static path's bare message-driven `osc~`; ARM link only (R15).
