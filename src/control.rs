@@ -15696,8 +15696,9 @@ mod misc_tests {
             "{}",
             e
         );
+        // Cycle 68: `lop~`'s cutoff is a queue target now (Rule D); `phasor~`'s phase inlet is still refused.
         let snap = "#N canvas 0 0 300 200 10;\n#X obj 10 10 r G @hv_param 0 1 0;\n#X obj 10 40 osc~ 220;\n\
-                    #X obj 10 70 snapshot~;\n#X obj 10 100 print S;\n#X obj 100 40 dac~;\n#X obj 100 70 lop~;\n\
+                    #X obj 10 70 snapshot~;\n#X obj 10 100 print S;\n#X obj 100 40 dac~;\n#X obj 100 70 phasor~;\n\
                     #X connect 0 0 5 1;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 1 0 4 0;\n\
                     #X connect 1 0 5 0;\n";
         let p = parse_patch(snap).unwrap();
@@ -18342,17 +18343,21 @@ mod binop_var_tests {
         // corpus-errors row herr35_h01_metro is this shape and MATCHES hvcc, fire1-cycle63/retired/).
         let q = plan(&line).unwrap().unwrap().queue.unwrap();
         assert_eq!(q.line_cells.len(), 1);
-        // A metro into an osc~'s PHASE inlet: the queue's own cause after the static text.
+        // A metro into an osc~'s PHASE inlet with a CONSTANT phase: cycle 68 (w1-fm4, Rule E) lowers it on the queue
+        // (the retired corpus-errors row r60_01 is this shape and MATCHES hvcc, fm4-cycle68/retired/).
         let ph = format!(
             "{}#X obj 0 0 loadbang;\n#X obj 0 0 metro 1;\n#X msg 0 0 0.5;\n#X obj 0 0 osc~ 100;\n#X obj 0 0 dac~;\n\
              #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 1;\n#X connect 3 0 4 0;\n",
             H
         );
-        let e = plan(&ph).unwrap_err();
+        let qph = plan(&ph).unwrap().unwrap().queue.unwrap();
+        assert_eq!((qph.osc_cells.len(), qph.phase_cells.len()), (1, 1));
+        // ... while a phase that wraps to exactly 1.0 keeps the static text with the queue's cause appended.
+        let e = plan(&ph.replace("msg 0 0 0.5", "msg 0 0 2")).unwrap_err();
         assert!(
             e.contains(STATIC_RUNTIME_TIMED_REFUSAL)
                 && e.contains("; the run-time control queue refuses it: ")
-                && e.contains(QUEUE_OSC_PHASE_REFUSAL),
+                && e.contains(QUEUE_OSC_PHASE_WRAP_REFUSAL),
             "{}",
             e
         );
