@@ -18620,9 +18620,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     B::Shl | B::Shr => {
                         // The count's low 5 bits (x86 `sal`/`sar` and wasm `i32.shl`/`shr_s` mask so; C UB
                         // outside 0..31).
-                        let c = b
-                            .build_and(ik, i32t.const_int(31, false), "shc")
-                            .unwrap();
+                        let c = b.build_and(ik, i32t.const_int(31, false), "shc").unwrap();
                         let r = if op == B::Shl {
                             b.build_left_shift(fi, c, "shl").unwrap()
                         } else {
@@ -18893,6 +18891,31 @@ mod queue_delivery_tests {
         );
         assert_eq!(run(&m, 48000.0, 4800, &[64]).len(), 1);
         assert_eq!(run(&m, 48000.0, 4801, &[64]).len(), 2);
+    }
+
+    /// Cycle 60 (B69): the run-time binops / unops this cycle adds (mod % div << >> & | && || atan2, abs sin exp
+    /// log sqrt wrap ...): the JIT's IR equals the reference machine (`control::rt_binop` / `rt_unop`) for every
+    /// host partition and two sample rates, on the cycle's own probes (each value a run-time counter).
+    #[test]
+    fn jit_equals_reference_runtime_binops_unops() {
+        for stem in [
+            "p60b_runtime_mod_div_negative",
+            "p60c_runtime_unops_domain_edges",
+            "p60d_runtime_bitwise_logical_atan2",
+            "q46_r05_runtime_unop",
+        ] {
+            let pd = read(&format!(
+                "{}/../harness/evidence/queueops-cycle60/probes/{}.pd",
+                env!("CARGO_MANIFEST_DIR"),
+                stem
+            ));
+            for sr in [48000.0, 44100.0] {
+                let want = reference(&pd, sr, 4096);
+                assert!(!want.is_empty(), "{}", stem);
+                assert_eq!(run(&pd, sr, 4096, &[1024]), want, "{}", stem);
+                assert_eq!(run(&pd, sr, 4096, &[1, 7, 64, 480, 13]), want, "{}", stem);
+            }
+        }
     }
 }
 
@@ -19668,5 +19691,34 @@ mod param_signal_tests {
                   #X obj 0 0 osc~ 3;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n";
         let s = ir(pd);
         assert!(!s.contains("qsig.v") && !s.contains("qosc_inc.v") && !s.contains("q.oscinc"));
+    }
+
+    /// Cycle 60 (B69): a run-time `sin` / `exp` / `atan2` is ONE nobuiltin libm call each (D-OP1, no LLVM sin / exp
+    /// intrinsic); the int ops convert with the defined `llvm.fptosi.sat` (never a bare `fptosi`, poison out of
+    /// range), and the queue drives a `sig~` / `osc~` with NO host parameter in the patch (j44's shape).
+    #[test]
+    fn runtime_unops_call_libm_and_int_ops_use_fptosi_sat() {
+        let dir = format!(
+            "{}/../harness/evidence/queueops-cycle60/probes",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let rd = |s: &str| std::fs::read_to_string(format!("{}/{}.pd", dir, s)).unwrap();
+        let e = ir(&rd("p60e_witch_ramp_sin_into_sig"));
+        assert!(e.contains("call float @sinf(") && e.contains("nobuiltin"));
+        assert!(!e.contains("llvm.sin"), "no LLVM sin intrinsic");
+        assert!(
+            e.contains("qsig.v"),
+            "the queue writes the sig~ cell (no host parameter)"
+        );
+        let c = ir(&rd("p60c_runtime_unops_domain_edges"));
+        assert!(c.contains("call float @expf(") && c.contains("call float @logf("));
+        assert!(!c.contains("llvm.exp") && !c.contains("llvm.log."));
+        let b = ir(&rd("p60b_runtime_mod_div_negative"));
+        assert!(b.contains("llvm.fptosi.sat.i32.f32"));
+        assert!(!b.contains(" fptosi float"), "no bare fptosi");
+        let d = ir(&rd("p60d_runtime_bitwise_logical_atan2"));
+        assert!(d.contains("call float @atan2f(") && d.contains("ashr") && d.contains("shl i32"));
+        let a = ir(&rd("j44_metro_counter_into_signal"));
+        assert!(a.contains("qsig.v") && a.contains("q.oscinc"));
     }
 }

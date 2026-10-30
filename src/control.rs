@@ -16800,4 +16800,184 @@ mod binop_var_tests {
         let q = qp(&pd);
         assert!(q.sig_cells.is_empty() && q.osc_cells.is_empty());
     }
+
+    fn plan(pd: &str) -> Result<Option<ControlPlan>, String> {
+        ControlPlan::build(&insert_binop_vars(&parse_patch(pd).unwrap()))
+    }
+
+    /// Cycle 60 (B69 a): j44's shape -- an in-patch `metro` counter into a binop var and an osc~ frequency, NO host
+    /// parameter -- takes the run-time queue path (it was refused by the static path's runtime-timed text).
+    #[test]
+    fn metro_into_signal_without_a_host_parameter_takes_the_queue() {
+        let pd = format!(
+            "{}#X obj 0 0 loadbang;\n#X obj 0 0 metro 1;\n#X obj 0 0 f;\n#X obj 0 0 + 1;\n#X obj 0 0 osc~;\n\
+             #X obj 0 0 sig~ 0.25;\n#X obj 0 0 *~ 3;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+             #X connect 2 0 3 0;\n#X connect 3 0 2 1;\n#X connect 2 0 4 0;\n#X connect 2 0 6 1;\n\
+             #X connect 5 0 6 0;\n#X connect 4 0 7 0;\n#X connect 6 0 7 1;\n",
+            H
+        );
+        let cp = plan(&pd).unwrap().unwrap();
+        let q = cp.queue.as_ref().expect("the run-time queue");
+        assert_eq!((q.sig_cells.len(), q.osc_cells.len()), (1, 1));
+        assert_eq!(
+            q.cells[q.sig_cells[0].1 as usize], 3.0,
+            "fc: the var's k = the arg"
+        );
+        assert_eq!((cp.sigs.len(), cp.oscs.len()), (1, 1));
+        assert!(!has_host_param(&parse_patch(&pd).unwrap()));
+    }
+
+    /// Cycle 60 (B69 a): every other coupling keeps its refusal text (B26): a metro into `line~` (not a queue
+    /// target) keeps the static runtime-timed text; a coupled patch the static path refuses for another reason is
+    /// not retried; a coupled queue patch the queue refuses keeps the static text as the prefix.
+    #[test]
+    fn other_couplings_keep_their_refusal() {
+        let line = format!(
+            "{}#X obj 0 0 loadbang;\n#X obj 0 0 metro 1;\n#X obj 0 0 line~;\n#X obj 0 0 dac~;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+            H
+        );
+        let e = plan(&line).unwrap_err();
+        assert!(e.contains(STATIC_RUNTIME_TIMED_REFUSAL), "{}", e);
+        assert!(!e.contains("run-time control queue refuses"), "{}", e);
+        // A metro into an osc~'s PHASE inlet: the queue's own cause after the static text.
+        let ph = format!(
+            "{}#X obj 0 0 loadbang;\n#X obj 0 0 metro 1;\n#X msg 0 0 0.5;\n#X obj 0 0 osc~ 100;\n#X obj 0 0 dac~;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 1;\n#X connect 3 0 4 0;\n",
+            H
+        );
+        let e = plan(&ph).unwrap_err();
+        assert!(
+            e.contains(STATIC_RUNTIME_TIMED_REFUSAL)
+                && e.contains("; the run-time control queue refuses it: ")
+                && e.contains(QUEUE_OSC_PHASE_REFUSAL),
+            "{}",
+            e
+        );
+        // A metro into a `lop~` cutoff (not a queue target): the static text alone.
+        let lp = format!(
+            "{}#X obj 0 0 loadbang;\n#X obj 0 0 metro 1;\n#X obj 0 0 noise~;\n#X obj 0 0 lop~ 100;\n\
+             #X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 3 1;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n",
+            H
+        );
+        let e = plan(&lp).unwrap_err();
+        assert!(
+            e.contains(STATIC_RUNTIME_TIMED_REFUSAL)
+                && !e.contains("run-time control queue refuses"),
+            "{}",
+            e
+        );
+    }
+
+    /// Cycle 60 (B69 b): the run-time binops as hvcc's cBinop_perform_op (quotes queueops-cycle60 [B1]): negative
+    /// operands, a 0 divisor, the unipolar `mod`, truncating `div` / `%`, shifts on the count's low 5 bits, and the
+    /// C traps / out-of-range casts given a defined value (fptosi.sat: NaN -> 0, saturating).
+    #[test]
+    fn run_time_binops_match_hvcc_c() {
+        use BinOp::*;
+        let t = [
+            (ModUni, -3.0, 2.0, 1.0),
+            (ModUni, -2.0, 2.0, 0.0),
+            (ModUni, 7.0, 0.0, 0.0),
+            (ModUni, -1.0, -3.0, 2.0),
+            (ModUni, 5.0, 0.5, 0.0),
+            (ModBi, -3.0, 2.0, -1.0),
+            (ModBi, 3.0, -2.0, 1.0),
+            (ModBi, 7.0, 0.0, 0.0),
+            (ModBi, 7.0, 0.9, 0.0),
+            (IntDiv, -3.0, 2.0, -1.0),
+            (IntDiv, 7.5, 2.0, 3.0),
+            (IntDiv, 7.0, 0.0, 0.0),
+            (IntDiv, -2147483648.0, -1.0, -2147483648.0),
+            (Shl, -2.0, 2.0, -8.0),
+            (Shl, 1.0, 33.0, 2.0),
+            (Shr, -3.0, 1.0, -2.0),
+            (BitAnd, -2.0, 3.0, 2.0),
+            (BitOr, -2.0, 1.0, -1.0),
+            (BitAnd, f32::NAN, -1.0, 0.0),
+            (LogAnd, 2.0, 0.0, 0.0),
+            (LogAnd, -0.5, 3.0, 1.0),
+            (LogOr, 0.0, -0.0, 0.0),
+            (LogOr, 0.0, 1e-30, 1.0),
+            (Atan2, 0.0, 0.0, 0.0),
+            (Atan2, 0.0, 1.0, 0.0),
+        ];
+        for (op, f, k, want) in t {
+            let got = rt_binop(op, f, k);
+            assert_eq!(
+                got.to_bits(),
+                (want as f32).to_bits(),
+                "{:?}({}, {})",
+                op,
+                f,
+                k
+            );
+        }
+        assert!(rt_binop_ok(ModUni) && rt_binop_ok(Atan2) && rt_binop_ok(Shl));
+        // Inside C's defined domain the run-time op equals the static fold (binop_eval).
+        for op in [
+            ModUni, ModBi, IntDiv, Shl, Shr, BitAnd, BitOr, LogAnd, LogOr, Atan2,
+        ] {
+            for f in [-7.0f32, -2.5, -1.0, 0.0, 1.0, 3.0, 100.25] {
+                for k in [-3.0f32, -1.0, 1.0, 2.0, 5.0] {
+                    if let Ok(s) = binop_eval(op, f, k) {
+                        assert_eq!(
+                            rt_binop(op, f, k).to_bits(),
+                            s.to_bits(),
+                            "{:?}({}, {})",
+                            op,
+                            f,
+                            k
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// Cycle 60 (B69 b): the run-time unops as cUnop_onMessage ([U1]): domain edges give 0 (`sqrt`, `log*` of x <= 0),
+    /// `wrap` of a negative is in [0, 1), and every value equals the static fold (unop_eval) where it is defined.
+    #[test]
+    fn run_time_unops_match_hvcc_c() {
+        use UnOp::*;
+        assert_eq!(rt_unop(Sqrt, -1.0), 0.0);
+        assert_eq!(rt_unop(Log, 0.0), 0.0);
+        assert_eq!(rt_unop(Log2, -4.0), 0.0);
+        assert_eq!(rt_unop(Log10, 0.0), 0.0);
+        assert_eq!(rt_unop(Wrap, -0.5), 0.5);
+        assert_eq!(rt_unop(Wrap, -2.25), 0.75);
+        assert_eq!(rt_unop(Abs, -0.5), 0.5);
+        for op in [
+            Abs, Sin, Cos, Tan, Atan, Exp, Log, Log2, Log10, Sqrt, Wrap, Floor, Ceil,
+        ] {
+            for f in [-2.5f32, -0.5, 0.0, 0.5, 1.0, 2.5, 10.0] {
+                if let Ok(s) = unop_eval(op, f) {
+                    assert_eq!(rt_unop(op, f).to_bits(), s.to_bits(), "{:?}({})", op, f);
+                }
+            }
+        }
+    }
+
+    /// Cycle 60 (B69 b): a run-time `mod` / `sin` lowers on the queue (was QUEUE_BINOP_REFUSAL / QUEUE_UNOP_REFUSAL);
+    /// a constant operand pair is still folded at compile time (no local).
+    #[test]
+    fn run_time_mod_and_sin_lower_on_the_queue() {
+        let pd = format!(
+            "{}#X obj 0 0 loadbang;\n#X obj 0 0 metro 1;\n#X obj 0 0 f;\n#X obj 0 0 + 1;\n#X obj 0 0 mod 4;\n\
+             #X obj 0 0 sin;\n#X obj 0 0 print S;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+             #X connect 3 0 2 1;\n#X connect 2 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n",
+            H
+        );
+        let q = plan(&pd).unwrap().unwrap().queue.unwrap();
+        let mut stmts = Vec::new();
+        for t in &q.targets {
+            walk_stmts(&t.body, true, &mut stmts);
+        }
+        assert!(stmts
+            .iter()
+            .any(|(s, _)| matches!(s, QStmt::Let(_, QE::Bin(BinOp::ModUni, QV::L(_), QV::K(_))))));
+        assert!(stmts
+            .iter()
+            .any(|(s, _)| matches!(s, QStmt::Let(_, QE::Un(UnOp::Sin, QV::L(_))))));
+    }
 }
