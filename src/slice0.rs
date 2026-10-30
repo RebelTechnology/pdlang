@@ -9671,13 +9671,14 @@ mod tests {
         );
     }
 
-    /// A `-~` / `/~` with no scalar arg AND no signal on inlet 1 is an honest
-    /// hard error, never a silent guess (C6) — same discipline as `*~`/`+~`.
+    /// A `/~` with no scalar arg AND no signal on inlet 1 is an honest hard error, never a silent guess
+    /// (C6). Cycle 59: an arg-less `-~` is pd2hv's k = 0.0 (paramsig-cycle59 [P1]), hv2ir's `f_` identity
+    /// ([V2]): it lowers exactly as `-~ 0`.
     #[test]
     fn sub_div_with_no_second_operand_is_error() {
         let ctx = Context::create();
-        for class in ["-~", "/~"] {
-            let pd = format!(
+        let pd = |class: &str| {
+            format!(
                 "#N canvas 0 0 300 200 10;\n\
                  #X obj 23 21 osc~ 440;\n\
                  #X obj 23 51 {};\n\
@@ -9686,38 +9687,47 @@ mod tests {
                  #X connect 1 0 2 0;\n\
                  #X connect 1 0 2 1;\n",
                 class
-            );
-            let patch = pdparse::parse_patch(&pd).expect("parses");
-            let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
-            assert!(
-                err.contains("no signal on inlet 1") || err.contains("no connection into"),
-                "{}: {}",
-                class,
-                err
-            );
-        }
-    }
-
-    /// A `+~` with no scalar arg AND no signal on inlet 1 is an honest hard
-    /// error, never a silent guess (C6) — same discipline as `*~`.
-    #[test]
-    fn add_with_no_second_operand_is_error() {
-        // osc~ 440 -> +~ (no arg), second inlet left unfed.
-        let pd = "#N canvas 0 0 300 200 10;\n\
-            #X obj 23 21 osc~ 440;\n\
-            #X obj 23 51 +~;\n\
-            #X obj 23 81 dac~;\n\
-            #X connect 0 0 1 0;\n\
-            #X connect 1 0 2 0;\n\
-            #X connect 1 0 2 1;\n";
-        let ctx = Context::create();
-        let patch = pdparse::parse_patch(pd).expect("parses");
+            )
+        };
+        let patch = pdparse::parse_patch(&pd("/~")).expect("parses");
         let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
         assert!(
             err.contains("no signal on inlet 1") || err.contains("no connection into"),
-            "{}",
+            "/~: {}",
             err
         );
+        let ir = |c: &str| {
+            let p = pdparse::parse_patch(&pd(c)).expect("parses");
+            let m = build_module_from_graph(&ctx, "m", &p).expect("lowers");
+            m.print_to_string().to_string()
+        };
+        assert_eq!(ir("-~"), ir("-~ 0"));
+    }
+
+    /// Cycle 59: an arg-less `+~` with nothing on inlet 1 is pd2hv's k = 0.0 (paramsig-cycle59 [P1]),
+    /// hv2ir's `f_` identity ([V2] lines 101-126): it lowers exactly as `+~ 0` (before cycle 59: refused).
+    #[test]
+    fn add_with_no_second_operand_is_error() {
+        // osc~ 440 -> +~ (no arg), second inlet left unfed.
+        let pd = |c: &str| {
+            format!(
+                "#N canvas 0 0 300 200 10;\n\
+                 #X obj 23 21 osc~ 440;\n\
+                 #X obj 23 51 {};\n\
+                 #X obj 23 81 dac~;\n\
+                 #X connect 0 0 1 0;\n\
+                 #X connect 1 0 2 0;\n\
+                 #X connect 1 0 2 1;\n",
+                c
+            )
+        };
+        let ctx = Context::create();
+        let ir = |c: &str| {
+            let p = pdparse::parse_patch(&pd(c)).expect("parses");
+            let m = build_module_from_graph(&ctx, "m", &p).expect("lowers");
+            m.print_to_string().to_string()
+        };
+        assert_eq!(ir("+~"), ir("+~ 0"));
     }
 
     /// A `*~` with no scalar arg AND no signal on inlet 1 is an honest hard
