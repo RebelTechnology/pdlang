@@ -24,13 +24,13 @@ Gate: `harness/forms/gate.py --pdlang <bin> --scratch <dir>` runs every PASSING 
 | 1 | `delay` | 18 | 15 | 1 | 1 | 1 | 0 | no | [harness/forms/delay.md](../harness/forms/delay.md) |
 | 1 | `metro` | 15 | 13 | 1 | 0 | 0 | 1 | no | [harness/forms/metro.md](../harness/forms/metro.md) |
 | 1 | `float` | 15 | 9 | 6 | 0 | 0 | 0 | no | [harness/forms/float.md](../harness/forms/float.md) |
-| 2 | `pack` | 20 | 17 | 1 | 0 | 2 | 0 | no | [harness/forms/pack.md](../harness/forms/pack.md) |
-| 2 | `unpack` | 12 | 11 | 0 | 0 | 1 | 0 | yes | [harness/forms/unpack.md](../harness/forms/unpack.md) |
-| 2 | `route` | 19 | 16 | 0 | 0 | 3 | 0 | yes | [harness/forms/route.md](../harness/forms/route.md) |
-| 2 | `select` / `sel` | 18 | 15 | 0 | 0 | 3 | 0 | yes | [harness/forms/select.md](../harness/forms/select.md) |
-| 2 | `trigger` / `t` | 18 | 11 | 4 | 0 | 3 | 0 | no | [harness/forms/trigger.md](../harness/forms/trigger.md) |
-| 2 | `moses` | 15 | 13 | 2 | 0 | 0 | 0 | no | [harness/forms/moses.md](../harness/forms/moses.md) |
-| 2 | `spigot` | 14 | 13 | 0 | 0 | 1 | 0 | yes | [harness/forms/spigot.md](../harness/forms/spigot.md) |
-| 2 | `line` (control) | 19 | 19 | 0 | 0 | 0 | 0 | yes | [harness/forms/line_ctl.md](../harness/forms/line_ctl.md) |
+| 2 | `pack` | 21 | 18 | 1 | 0 | 2 | 0 | no | [harness/forms/pack.md](../harness/forms/pack.md) |
+| 2 | `unpack` | 13 | 12 | 0 | 0 | 1 | 0 | yes | [harness/forms/unpack.md](../harness/forms/unpack.md) |
+| 2 | `route` | 20 | 17 | 0 | 0 | 3 | 0 | yes | [harness/forms/route.md](../harness/forms/route.md) |
+| 2 | `select` / `sel` | 19 | 16 | 0 | 0 | 3 | 0 | yes | [harness/forms/select.md](../harness/forms/select.md) |
+| 2 | `trigger` / `t` | 19 | 12 | 4 | 0 | 3 | 0 | no | [harness/forms/trigger.md](../harness/forms/trigger.md) |
+| 2 | `moses` | 16 | 14 | 2 | 0 | 0 | 0 | no | [harness/forms/moses.md](../harness/forms/moses.md) |
+| 2 | `spigot` | 15 | 14 | 0 | 0 | 1 | 0 | yes | [harness/forms/spigot.md](../harness/forms/spigot.md) |
+| 2 | `line` (control) | 21 | 21 | 0 | 0 | 0 | 0 | yes | [harness/forms/line_ctl.md](../harness/forms/line_ctl.md) |
 
-Total forms: 285 (batch 1: 150, batch 2: 135).
+Total forms: 294 (batch 1: 150, batch 2: 144).
