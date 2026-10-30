@@ -2969,9 +2969,9 @@ fn refused_reason(n: &Node) -> Option<&'static str> {
         // Cycle 61 (B66): `adc~` left this list: it is a signal source (no control inlet or outlet in
         // hvcc, quotes adc-cycle61 [P3]), lowered by slice0 on the ctx ABI; the render ABI refuses it
         // there ("driven by `adc~`"), so a control patch containing one no longer fails here.
-        "r" | "receive" | "inlet" | "notein" | "ctlin" | "bendin" | "pgmin"
-        | "touchin" | "key" | "keyup" | "hslider" | "vslider" | "hsl" | "vsl" | "nbx" | "tgl"
-        | "toggle" | "hradio" | "vradio" | "hdl" | "vdl" | "knob" => {
+        "r" | "receive" | "inlet" | "notein" | "ctlin" | "bendin" | "pgmin" | "touchin" | "key"
+        | "keyup" | "hslider" | "vslider" | "hsl" | "vsl" | "nbx" | "tgl" | "toggle" | "hradio"
+        | "vradio" | "hdl" | "vdl" | "knob" => {
             "runtime / host input is outside the static loadbang schedule"
         }
         "env~" | "snapshot~" | "threshold~" | "bang~" | "sig2float~" => {
