@@ -548,6 +548,16 @@ pub fn queue_diag(patch: &Patch) -> Result<String, String> {
     ))
 }
 
+/// Cycle 67 (measurement only, `pdlang dev queue-diag --all`): [`crate::control::queue_census`] after the same
+/// front-end rewrites as [`queue_diag`]: every reason the run-time queue path refuses the patch, one per line.
+pub fn queue_census(patch: &Patch) -> Vec<String> {
+    let cyc = crate::control::drop_cyclone_bitwise_messages(patch);
+    let cyc = crate::control::insert_cyclone_cmp_vars(&cyc);
+    let cyc = crate::control::insert_binop_vars(&cyc);
+    let p = crate::control::desugar_gui(&cyc);
+    crate::control::queue_census(&p)
+}
+
 pub fn adc_num_inputs(patch: &Patch) -> Result<usize, String> {
     let mut m = 0;
     for n in patch.nodes.iter().filter(|n| n.name == "adc~") {

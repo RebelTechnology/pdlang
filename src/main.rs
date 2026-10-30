@@ -160,7 +160,7 @@ fn dev(args: &[String]) -> u8 {
                 }
             };
             let Some(pd) = rest.get(3) else {
-                eprintln!("usage: pdlang dev queue-diag <file.pd> [--random-seed s1,..]");
+                eprintln!("usage: pdlang dev queue-diag <file.pd> [--random-seed s1,..] [--all]");
                 return EXIT_USAGE;
             };
             let text = match std::fs::read_to_string(pd) {
@@ -184,6 +184,13 @@ fn dev(args: &[String]) -> u8 {
                 }
             };
             patch.random_seeds = seeds;
+            // Cycle 67 (measurement only): `--all` lists EVERY refusal of the queue path (census).
+            if rest.iter().skip(4).any(|a| a == "--all") {
+                for l in pdlang::slice0::queue_census(&patch) {
+                    println!("{}", l);
+                }
+                return 0;
+            }
             match pdlang::slice0::queue_diag(&patch) {
                 Ok(s) => {
                     println!("queue: OK {}", s);

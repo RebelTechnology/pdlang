@@ -5877,19 +5877,24 @@ impl ControlPlan {
                     .iter()
                     .find(|n| matches!(extern_decl(n), Ok(Some(_))))
                     .expect("an extern node");
-                return Err(cerr(n, PARAM_SIGNAL_REFUSAL));
+                // Cycle 67 (w1-fm3): the text names the first extern, not the cause; append the first
+                // coupling the queue does not lower (B26: the prefix is unchanged).
+                let cause = param_coupling_failures(patch)
+                    .into_iter()
+                    .next()
+                    .unwrap_or_else(|| "(no failing coupling found)".to_string());
+                return Err(param_signal_refusal_with(n, &cause));
             }
             // Cycle 63 (B70): a coupling only the cycle-63 targets (`line~`, `bp~`'s centre frequency) allow:
             // a queue refusal reports the cycle-58 / 59 text unchanged (B26).
             if !param_coupling_ok_c62(patch) {
-                let q = if check_lowered_classes_opts(patch, false).is_ok() {
-                    build_queue(patch).ok()
-                } else {
-                    None
+                let q = match check_lowered_classes_opts(patch, false) {
+                    Ok(()) => build_queue(patch),
+                    Err(ce) => Err(ce),
                 };
                 return match q {
-                    Some(q) => Ok(Some(queue_plan_with_signal_cells(q))),
-                    None => {
+                    Ok(q) => Ok(Some(queue_plan_with_signal_cells(q))),
+                    Err(qe) => {
                         if let Some(n) = mixed_binop_inlet(patch) {
                             return Err(cerr(n, MIXED_INLET_REFUSAL));
                         }
@@ -5898,7 +5903,8 @@ impl ControlPlan {
                             .iter()
                             .find(|n| matches!(extern_decl(n), Ok(Some(_))))
                             .expect("an extern node");
-                        Err(cerr(n, PARAM_SIGNAL_REFUSAL))
+                        // Cycle 67 (w1-fm3): append the class check's / queue's own refusal (B26 prefix kept).
+                        Err(param_signal_refusal_with(n, &qe))
                     }
                 };
             }
@@ -11940,6 +11946,86 @@ fn param_coupling_with(patch: &Patch, tgt: fn(&Patch, &Node) -> bool) -> bool {
         })
 }
 
+/// Cycle 67 (w1-fm3 step 1, unmask): the coupling edges [`param_coupling_ok`] rejects, in edge order, each
+/// described as `<kind>: `S` (node a) outlet o -> `D` (node b) inlet i`. Measurement / diagnostics only.
+pub fn param_coupling_failures(patch: &Patch) -> Vec<String> {
+    let mut out = Vec::new();
+    for e in &patch.edges {
+        let (Some(s), Some(d)) = (patch.node(e.src_node), patch.node(e.dst_node)) else {
+            out.push(format!(
+                "an edge to a missing node: node {} outlet {} -> node {} inlet {}",
+                e.src_node, e.src_outlet, e.dst_node, e.dst_inlet
+            ));
+            continue;
+        };
+        let ok =
+            is_signal_obj(s) == is_signal_obj(d) || (!is_signal_obj(s) && q_sig_target(patch, d));
+        if ok {
+            continue;
+        }
+        let kind = if is_signal_obj(s) {
+            "a signal -> control edge"
+        } else {
+            "a control edge into a signal object the queue does not drive"
+        };
+        out.push(format!(
+            "{}: `{}` (node {}) outlet {} -> `{}` (node {}) inlet {}",
+            kind, s.name, s.index, e.src_outlet, d.name, d.index, e.dst_inlet
+        ));
+    }
+    out
+}
+
+/// Cycle 67 (w1-fm3 step 1): [`PARAM_SIGNAL_REFUSAL`] (kept, B26) with the true cause appended: `cause` is the
+/// failing coupling ([`param_coupling_failures`]'s first) or the class check's / queue's own refusal.
+fn param_signal_refusal_with(n: &Node, cause: &str) -> String {
+    format!(
+        "{}; the run-time control queue refuses it: {}",
+        cerr(n, PARAM_SIGNAL_REFUSAL),
+        cause
+    )
+}
+
+/// Cycle 67 (w1-fm3 step 1, measurement only, `pdlang dev queue-diag --all`): EVERY reason the run-time queue
+/// path refuses `patch` (already front-end rewritten), not only the first: (1) each coupling edge
+/// [`param_coupling_ok`] rejects; (2) the class check (env~ admitted) and [`build_queue`] run repeatedly, each
+/// refusal recorded and its node removed (with its edges) before the next run, until both pass or 400 rounds.
+/// Removing a node is a CENSUS approximation (a later refusal may only exist because of the removal, or be hidden
+/// by it); it is never used to compile anything.
+pub fn queue_census(patch: &Patch) -> Vec<String> {
+    let mut out: Vec<String> = param_coupling_failures(patch)
+        .into_iter()
+        .map(|s| format!("coupling: {}", s))
+        .collect();
+    let mut p = patch.clone();
+    for _ in 0..400 {
+        let r = check_lowered_classes_env(&p, true, true)
+            .map(|_| ())
+            .and_then(|_| build_queue(&p).map(|_| ()));
+        let Err(e) = r else {
+            out.push("queue: OK after the removals above".to_string());
+            return out;
+        };
+        let idx = e
+            .find("(node ")
+            .and_then(|i| e[i + 6..].split(')').next())
+            .and_then(|s| s.trim().parse::<usize>().ok());
+        out.push(format!("refusal: {}", e));
+        match idx {
+            Some(i) if p.node(i).is_some() => {
+                p.nodes.retain(|n| n.index != i);
+                p.edges.retain(|ed| ed.src_node != i && ed.dst_node != i);
+            }
+            _ => {
+                out.push("stop: the refusal names no node to remove".to_string());
+                return out;
+            }
+        }
+    }
+    out.push("stop: 400 rounds".to_string());
+    out
+}
+
 /// Cycle 60 (B69 a): the static path's refusal of a run-time timed class (`metro`, `pipe`, `timer`, ...): the
 /// exact text of [`refused_reason`]'s arm (B26).
 const STATIC_RUNTIME_TIMED_REFUSAL: &str =
@@ -15231,6 +15317,48 @@ mod misc_tests {
 
     fn v(s: &[&str]) -> Vec<String> {
         s.iter().map(|x| x.to_string()).collect()
+    }
+
+    /// Cycle 67 (w1-fm3 step 1): PARAM_SIGNAL_REFUSAL keeps its text and names the true cause after it.
+    #[test]
+    fn param_signal_refusal_names_the_failing_coupling() {
+        let to_phasor = "#N canvas 0 0 300 200 10;\n#X obj 10 10 r F @hv_param 0 1000 0;\n\
+                         #X obj 10 40 phasor~;\n#X obj 10 70 dac~;\n#X connect 0 0 1 0;\n\
+                         #X connect 1 0 2 0;\n#X connect 1 0 2 1;\n";
+        let e = ControlPlan::build(&parse_patch(to_phasor).unwrap()).unwrap_err();
+        assert!(e.contains(PARAM_SIGNAL_REFUSAL), "{}", e);
+        assert!(
+            e.ends_with(
+                "; the run-time control queue refuses it: a control edge into a signal object the \
+                 queue does not drive: `r` (node 0) outlet 0 -> `phasor~` (node 1) inlet 0"
+            ),
+            "{}",
+            e
+        );
+        let snap = "#N canvas 0 0 300 200 10;\n#X obj 10 10 r G @hv_param 0 1 0;\n#X obj 10 40 osc~ 220;\n\
+                    #X obj 10 70 snapshot~;\n#X obj 10 100 print S;\n#X obj 100 40 dac~;\n\
+                    #X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 1 0 4 0;\n";
+        let p = parse_patch(snap).unwrap();
+        let f = param_coupling_failures(&p);
+        assert_eq!(f.len(), 2, "{:?}", f);
+        assert!(
+            f[0].starts_with("a control edge into a signal object"),
+            "{:?}",
+            f
+        );
+        assert!(
+            f[1].starts_with("a signal -> control edge: `snapshot~`"),
+            "{:?}",
+            f
+        );
+        // the census lists the couplings first, then the queue's own refusals
+        let c = queue_census(&p);
+        assert!(
+            c[0].starts_with("coupling: ") && c[1].starts_with("coupling: "),
+            "{:?}",
+            c
+        );
+        assert!(c.len() > 2, "{:?}", c);
     }
 
     /// The embedded LIB_* texts are byte-identical to hvcc's libs/pd files.
