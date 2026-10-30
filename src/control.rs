@@ -18078,6 +18078,112 @@ mod binop_var_tests {
         assert!(!q_phasor_target(&ps, ps.node(1).unwrap()));
     }
 
+    /// Cycle 68 (w1-fm4, Rule D): a parameter into lop~'s cutoff inlet: three cells (k, b, fc = the creation arg),
+    /// a dispatch that stores fc, then b, then k ([t a a]: outlet 1 first); hip~ stores fc, then g, then b; a SIGNAL
+    /// into the cutoff inlet, a control edge into inlet 0, or an edge into inlet 2 is no target.
+    #[test]
+    fn a_parameter_into_a_lop_or_hip_cutoff_runs_its_chain_on_the_queue() {
+        for (cls, fc0, gain_first) in [("lop~ 500", 500.0f32, false), ("hip~", 0.0, true)] {
+            let pd = format!(
+                "{}#X obj 0 0 r Fc @hv_param 0 20000 0;\n#X obj 0 0 sig~ 1;\n#X obj 0 0 {};\n#X obj 0 0 dac~;\n\
+                 #X connect 0 0 2 1;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+                H, cls
+            );
+            let p = parse_patch(&pd).unwrap();
+            assert!(q_lop_target(&p, p.node(2).unwrap()), "{}", cls);
+            assert!(q_sig_target(&p, p.node(2).unwrap()), "{}", cls);
+            let q = qp(&pd);
+            assert_eq!(q.lop_cells.len(), 1, "{}", cls);
+            assert_eq!(q.lop_cells[0].0, 2);
+            let c = q.lop_cells[0].1;
+            assert_eq!(
+                q.cells[c as usize + 2],
+                fc0,
+                "{}: fc cell = the creation arg",
+                cls
+            );
+            let body = q
+                .targets
+                .iter()
+                .find(|t| {
+                    t.body
+                        .iter()
+                        .any(|s| matches!(s, QStmt::Store(x, _) if *x == c + 2))
+                })
+                .map(|t| t.body.clone())
+                .expect("a dispatch writes the fc cell");
+            let pos = |cell: u32| {
+                body.iter()
+                    .position(|s| matches!(s, QStmt::Store(x, _) if *x == cell))
+                    .expect("stored")
+            };
+            assert!(
+                pos(c + 2) < pos(c) && pos(c + 2) < pos(c + 1),
+                "{}: [f $1] first",
+                cls
+            );
+            assert_eq!(
+                pos(c) < pos(c + 1),
+                gain_first,
+                "{}: [t a a] outlet 1 first",
+                cls
+            );
+            for bad in [
+                pd.replace("connect 1 0 2 0", "connect 1 0 2 1"),
+                pd.replace("connect 0 0 2 1", "connect 0 0 2 0"),
+                pd.replace("connect 0 0 2 1", "connect 0 0 2 2"),
+            ] {
+                let pb = parse_patch(&bad).unwrap();
+                assert!(!q_lop_target(&pb, pb.node(2).unwrap()), "{}: {}", cls, bad);
+            }
+        }
+    }
+
+    /// Cycle 68 (w1-fm4, Rule E): a constant phase into a signal-frequency osc~ (bits from phasor_phase_bits + the
+    /// pending flag); a k-rate osc~ with a phase edge gets both its increment cell and phase cells; a run-time phase
+    /// value keeps QUEUE_OSC_PHASE_REFUSAL; a phase that wraps to 1.0 is refused, named.
+    #[test]
+    fn a_constant_phase_message_sets_an_osc_phase_on_the_queue() {
+        let pd = format!(
+            "{}#X obj 0 0 r P @hv_event;\n#X msg 0 0 1.6;\n#X obj 0 0 sig~ 750;\n#X obj 0 0 osc~;\n#X obj 0 0 dac~;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 3 1;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n",
+            H
+        );
+        let p = parse_patch(&pd).unwrap();
+        assert!(q_osc_phase_target(&p, p.node(3).unwrap()));
+        let q = qp(&pd);
+        assert!(q.osc_cells.is_empty());
+        assert_eq!(q.phase_cells.len(), 1);
+        let c = q.phase_cells[0].1;
+        let bits = phasor_phase_bits(1.6).unwrap();
+        assert!(q.targets.iter().any(|t| t
+            .body
+            .windows(2)
+            .any(|w| w[0] == QStmt::SetBits { cell: c, bits }
+                && w[1] == QStmt::Store(c + 1, QV::K(1.0)))));
+        // k-rate (a parameter on the frequency inlet): an increment cell AND phase cells
+        let k = format!(
+            "{}#X obj 0 0 r F @hv_param 0 2000 0;\n#X obj 0 0 r P @hv_event;\n#X msg 0 0 -0.4;\n\
+             #X obj 0 0 osc~ 300;\n#X obj 0 0 dac~;\n#X connect 0 0 3 0;\n#X connect 1 0 2 0;\n\
+             #X connect 2 0 3 1;\n#X connect 3 0 4 0;\n",
+            H
+        );
+        let qk = qp(&k);
+        assert_eq!((qk.osc_cells.len(), qk.phase_cells.len()), (1, 1));
+        // a run-time phase value (a parameter straight into the phase inlet): the cycle-59 refusal, unchanged
+        let rt = format!(
+            "{}#X obj 0 0 r Ph @hv_param 0 1 0;\n#X obj 0 0 osc~ 440;\n#X obj 0 0 dac~;\n\
+             #X connect 0 0 1 1;\n#X connect 1 0 2 0;\n",
+            H
+        );
+        let e = ControlPlan::build(&insert_binop_vars(&parse_patch(&rt).unwrap())).unwrap_err();
+        assert!(e.contains(QUEUE_OSC_PHASE_REFUSAL), "{}", e);
+        // a constant that wraps to exactly 1.0 ((u32)(1.0 * 2^32) is undefined in C)
+        let one = k.replace("msg 0 0 -0.4", "msg 0 0 2");
+        let e = ControlPlan::build(&insert_binop_vars(&parse_patch(&one).unwrap())).unwrap_err();
+        assert!(e.contains(QUEUE_OSC_PHASE_WRAP_REFUSAL), "{}", e);
+    }
+
     /// Cycle 67 (w1-fm3, Rule C): an armed snapshot~ (control + signal into inlet 0) is a queue node both ways: a
     /// Store into its armed cell, one target per snapshot~ in signal order; with an env~ it is refused, named.
     #[test]
