@@ -490,6 +490,154 @@ pub fn sig_src_node(n: &Node) -> bool {
         && n.name != "inlet~"
 }
 
+/// Cycle 62 (B72 = B-OP3 S5): the internal class of a sub-patch `inlet~` the S5 flattening KEEPS as
+/// an identity signal node (hvcc keeps the sub-patch as a `__graph` whose inlet buffer IS the parent
+/// source's, quotes sigsub-cycle62 [V1] [V12]). A Pd token has no space, so no `#X obj` can spell it.
+pub const SIG_LET_IN: &str = "@let inlet~";
+/// Cycle 62: the kept sub-patch `outlet~` (its buffer IS the inner source's, [V12]).
+pub const SIG_LET_OUT: &str = "@let outlet~";
+/// Cycle 62: the `outlet~` of a sub-patch that holds NO signal object: hvcc leaves such a sub-graph
+/// out of the parent's signal order ([V14] `HeavyGraph.does_process_signal`), so its outlet buffers
+/// stay hvcc's ZERO buffer. Kept as its own class so the lowering refuses any use of it (never
+/// lowered as silence).
+pub const SIG_LET_ZERO: &str = "@let outlet~ zero";
+
+/// Cycle 62: one of the S5 kept signal lets.
+pub fn is_sig_let(name: &str) -> bool {
+    name == SIG_LET_IN || name == SIG_LET_OUT || name == SIG_LET_ZERO
+}
+
+/// Cycle 62 (S5): the internal inlet index an edge INTO a kept `inlet~` from inside its own canvas
+/// is moved to (the parent's edges use inlet 0), so the lowering can refuse it by position.
+pub const SIG_LET_INNER_INLET: usize = 1;
+
+/// Cycle 62 (B72 = B-OP3 S5): splice one flattened child canvas that holds signal lets into its
+/// parent's edges. `inlets` / `outlets`: the child's let objects, `inlet` + `inlet~` x-ranked in ONE
+/// sequence and `outlet` + `outlet~` in another (pd2hv `PdGraph.add_object`, [P5]); `is_sig(i)`: is
+/// let object `i` an `inlet~` / `outlet~`. Returns (the new parent edge list, the let objects to drop).
+///
+/// * A plain `inlet` / `outlet` is the cycle-41 rule (as [`splice_child`] without `inlet~`): an edge
+///   into the box's inlet k is replaced IN PLACE by the edges out of the k-th let; the child's edges
+///   into a plain `outlet` j are replaced by the parent's edges out of the box's outlet j (appended
+///   with the child's edges); an inner edge into a plain `inlet` object is kept as it is.
+/// * A signal let is KEPT (the caller renames it [`SIG_LET_IN`] / [`SIG_LET_OUT`]): every parent edge
+///   into the box's inlet k / out of its outlet j is rewired IN PLACE to the let node (inlet 0 /
+///   outlet 0), and the child's own edges from / into it stay. So the let's fan-in is ONE inlet list —
+///   the parent's connections into the `__graph` inlet, folded in the parent, and the child's
+///   connections into the `__outlet`, folded in the child, as hvcc's `cascade_expansion` does [V10] —
+///   and the let passes its value through [V12]. An edge into an `inlet~` object from inside its own
+///   canvas moves to [`SIG_LET_INNER_INLET`] (refused by the lowering).
+/// * An `inlet~` with NO parent connection: hvcc removes its inner connections
+///   (`_remove_unused_inlet_connections`, [V7]); it is dropped with them.
+pub fn splice_child_s5(
+    edges: &[Edge],
+    cp_edges: &[Edge],
+    r_node: usize,
+    inlets: &[usize],
+    outlets: &[usize],
+    is_sig: &dyn Fn(usize) -> bool,
+) -> (Vec<Edge>, Vec<usize>) {
+    let out_of = |j: usize| -> Vec<(usize, usize)> {
+        edges
+            .iter()
+            .filter(|e| e.src_node == r_node && e.src_outlet == j)
+            .map(|e| (e.dst_node, e.dst_inlet))
+            .collect()
+    };
+    // A child edge into a PLAIN outlet j becomes the parent's edges out of outlet j.
+    let expand_dst = |d: usize, di: usize| -> Vec<(usize, usize)> {
+        match outlets.iter().position(|&o| o == d) {
+            Some(j) if !is_sig(d) => out_of(j),
+            _ => vec![(d, di)],
+        }
+    };
+    let fed = |k: usize| {
+        edges
+            .iter()
+            .any(|e| e.dst_node == r_node && e.dst_inlet == k)
+    };
+    // Signal inlets the parent does not feed: dropped with their inner connections ([V7]).
+    let dead: Vec<usize> = inlets
+        .iter()
+        .enumerate()
+        .filter(|(k, &il)| is_sig(il) && !fed(*k))
+        .map(|(_, &il)| il)
+        .collect();
+    let mut child_edges: Vec<Edge> = Vec::new();
+    for e in cp_edges {
+        let src_plain_inlet = inlets.contains(&e.src_node) && !is_sig(e.src_node);
+        if src_plain_inlet || dead.contains(&e.src_node) {
+            continue;
+        }
+        if is_sig(e.dst_node) && inlets.contains(&e.dst_node) {
+            if !dead.contains(&e.dst_node) {
+                child_edges.push(Edge {
+                    dst_inlet: SIG_LET_INNER_INLET,
+                    ..e.clone()
+                });
+            }
+            continue;
+        }
+        for (d, di) in expand_dst(e.dst_node, e.dst_inlet) {
+            child_edges.push(Edge {
+                src_node: e.src_node,
+                src_outlet: e.src_outlet,
+                dst_node: d,
+                dst_inlet: di,
+            });
+        }
+    }
+    let mut new_edges: Vec<Edge> = Vec::new();
+    for e in edges {
+        if e.src_node == r_node {
+            if let Some(&ol) = outlets.get(e.src_outlet) {
+                if is_sig(ol) {
+                    new_edges.push(Edge {
+                        src_node: ol,
+                        src_outlet: 0,
+                        dst_node: e.dst_node,
+                        dst_inlet: e.dst_inlet,
+                    });
+                }
+            }
+            continue; // a plain outlet's edges come from the child's edges into it
+        }
+        if e.dst_node == r_node {
+            if let Some(&il) = inlets.get(e.dst_inlet) {
+                if is_sig(il) {
+                    new_edges.push(Edge {
+                        src_node: e.src_node,
+                        src_outlet: e.src_outlet,
+                        dst_node: il,
+                        dst_inlet: 0,
+                    });
+                } else {
+                    for ce in cp_edges.iter().filter(|c| c.src_node == il) {
+                        for (d, di) in expand_dst(ce.dst_node, ce.dst_inlet) {
+                            new_edges.push(Edge {
+                                src_node: e.src_node,
+                                src_outlet: e.src_outlet,
+                                dst_node: d,
+                                dst_inlet: di,
+                            });
+                        }
+                    }
+                }
+            }
+            continue;
+        }
+        new_edges.push(e.clone());
+    }
+    new_edges.extend(child_edges);
+    let drop: Vec<usize> = inlets
+        .iter()
+        .chain(outlets.iter())
+        .filter(|&&i| !is_sig(i) || dead.contains(&i))
+        .copied()
+        .collect();
+    (new_edges, drop)
+}
+
 /// One canvas while walking a nested patch.
 struct Frame {
     /// Its raw records (the opening `#N canvas` first).

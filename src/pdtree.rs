@@ -1430,6 +1430,9 @@ mod legacy {
         kids: Vec<usize>,
         depth: u32,
         flattenable: bool,
+        /// Cycle 62 (S5): a `~` object box made the historical rule refuse this canvas (kept apart
+        /// from `flattenable`, which is every OTHER reason: arrays, `#X coords`, `#A`).
+        tilde: bool,
         opaque: bool,
     }
 
@@ -1444,6 +1447,7 @@ mod legacy {
                 kids: Vec::new(),
                 depth: c.depth,
                 flattenable: true,
+                tilde: false,
                 opaque: false,
             })
             .collect();
@@ -1517,7 +1521,7 @@ mod legacy {
                                 .map(|c| c.ends_with('~') && !(sigctl && *c != "outlet~"))
                                 .unwrap_or(false)
                         {
-                            fr.flattenable = false;
+                            fr.tilde = true;
                         }
                         let x = toks.get(2).and_then(|t| t.parse::<i64>().ok()).unwrap_or(0);
                         fr.meta.push((x, serial));
@@ -1540,17 +1544,41 @@ mod legacy {
         if frames.is_empty() || unclosed || frames.iter().any(|fr| !fr.opaque && !fr.flattenable) {
             return Ok(None);
         }
+        // The historical rule (cycle 41 / 53): no `~` box anywhere (bar the sigctl exception).
+        let s5 = if frames.iter().all(|fr| fr.opaque || !fr.tilde) {
+            false
+        } else if compat == Compat::Hvcc
+            && frames
+                .iter()
+                .any(|fr| !fr.opaque && fr.depth > 1 && fr.tilde)
+        {
+            // Cycle 62 (B72 = B-OP3 S5): a file the historical rule parses flat (D3) ONLY because a
+            // SUB-canvas holds a `~` box takes the signal sub-patch flattening (hvcc's reading:
+            // Compat::Hvcc only, so Compat::Pdparse stays pdparse::parse_patch, the S2 proof).
+            true
+        } else {
+            return Ok(None);
+        };
         let mut next_base = 0usize;
-        Ok(Some(flatten_frame(&frames, 0, 0, &mut next_base, compat)?))
+        Ok(Some(flatten_frame(
+            &frames,
+            0,
+            0,
+            &mut next_base,
+            compat,
+            s5,
+        )?))
     }
 
-    /// pdparse's `flatten_frame` (the splice is pdparse's [`pdparse::splice_child`], cycle 53).
+    /// pdparse's `flatten_frame` (the splice is pdparse's [`pdparse::splice_child`], cycle 53; with
+    /// `s5`, cycle 62's [`pdparse::splice_child_s5`]).
     fn flatten_frame(
         frames: &[Frame],
         fi: usize,
         base: usize,
         next_base: &mut usize,
         compat: Compat,
+        s5: bool,
     ) -> Result<Patch, ParseError> {
         let f = &frames[fi];
         let text = f.recs.join(";\n") + ";\n";
@@ -1597,7 +1625,7 @@ mod legacy {
         for (r_node, &child) in restores.iter().zip(f.kids.iter()) {
             *next_base += 1;
             let cbase = pdparse::SUB_BASE * *next_base;
-            let cp = flatten_frame(frames, child, cbase, next_base, compat)?;
+            let cp = flatten_frame(frames, child, cbase, next_base, compat, s5)?;
             // inlet / inlet~ share ONE x-ordered let sequence (PdGraph.add_object, cycle 53).
             let lets = |names: &[&str]| -> Vec<usize> {
                 let mut v: Vec<(i64, usize)> = cp
@@ -1614,6 +1642,52 @@ mod legacy {
                 v.sort_by_key(|p| p.0);
                 v.into_iter().map(|p| p.1).collect()
             };
+            if s5 {
+                // Cycle 62 (S5): `outlet` / `outlet~` share one x-ranked sequence too ([P5]); the
+                // signal lets are kept as identity nodes (pdparse::splice_child_s5).
+                let inlets = lets(&["inlet", "inlet~"]);
+                let outlets = lets(&["outlet", "outlet~"]);
+                let is_sig = |i: usize| {
+                    cp.nodes
+                        .iter()
+                        .any(|n| n.index == i && (n.name == "inlet~" || n.name == "outlet~"))
+                };
+                // [V14]: does this sub-graph (its own sub-canvases included) process a signal?
+                let processes = cp.nodes.iter().any(|n| {
+                    n.kind == NodeKind::Object
+                        && n.name.ends_with('~')
+                        && n.name != "inlet~"
+                        && n.name != "outlet~"
+                        && !pdparse::is_sig_let(&n.name)
+                });
+                let (spliced, drop) = pdparse::splice_child_s5(
+                    &edges, &cp.edges, *r_node, &inlets, &outlets, &is_sig,
+                );
+                edges = spliced;
+                let own = |i: usize| inlets.contains(&i) || outlets.contains(&i);
+                out.nodes.extend(
+                    cp.nodes
+                        .into_iter()
+                        .filter(|n| !drop.contains(&n.index))
+                        .map(|mut n| {
+                            if own(n.index) && n.name == "inlet~" {
+                                n.name = pdparse::SIG_LET_IN.to_string();
+                            } else if own(n.index) && n.name == "outlet~" {
+                                n.name = if processes {
+                                    pdparse::SIG_LET_OUT
+                                } else {
+                                    pdparse::SIG_LET_ZERO
+                                }
+                                .to_string();
+                            }
+                            n
+                        }),
+                );
+                out.nesting.extend(cp.nesting);
+                out.nonfinite_args.extend(cp.nonfinite_args);
+                out.ignored_records += cp.ignored_records;
+                continue;
+            }
             let inlets = lets(&["inlet", "inlet~"]);
             let outlets = lets(&["outlet"]);
             let sig_inlet = |i: usize| cp.nodes.iter().any(|n| n.index == i && n.name == "inlet~");
