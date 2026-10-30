@@ -18255,6 +18255,91 @@ mod binop_var_tests {
         }
     }
 
+    /// Cycle 69 (w1-fm5): libs/pd vcf~.pd's q chain folded (quotes fm5-cycle69 [V1] [V9] [V10]): moses 1e-05's two
+    /// branches, the threshold itself, NaN and a negative q.
+    #[test]
+    fn vcf_q_values_folds_the_moses_chain() {
+        let r = |q: f32| vcf_q_values(q).map(f32::to_bits);
+        let b = |v: [f32; 3]| v.map(f32::to_bits);
+        assert_eq!(r(2.0), b([2.0, 0.5, 1.5]));
+        assert_eq!(r(0.0), b([-1.0, -1.0, 1.0]));
+        assert_eq!(r(-3.0), b([-1.0, -1.0, 1.0]));
+        assert_eq!(r(f32::NAN), b([-1.0, -1.0, 1.0]));
+        let thr = c_float_literal(1e-05);
+        assert_eq!(
+            vcf_q_values(thr)[0].to_bits(),
+            thr.to_bits(),
+            "q >= 1e-05f takes the right outlet"
+        );
+        let below = f32::from_bits(thr.to_bits() - 1);
+        assert_eq!(r(below), b([-1.0, -1.0, 1.0]));
+        let q = 0.3f32;
+        let amp = 2.0f32 - 2.0f32 / (q + 2.0f32);
+        assert_eq!(r(q), b([q, 1.0f32 / q, amp]));
+    }
+
+    /// Cycle 69 (w1-fm5): a parameter into vcf~'s q inlet 2: four cells (the creation q's folded values, then q),
+    /// a dispatch that stores q, then an If on q >= 1e-05f writing the three values in each arm; a signal into
+    /// inlet 2, a control edge into inlet 0 / 1, or an edge into inlet 3 is no target.
+    #[test]
+    fn a_parameter_into_a_vcf_q_runs_its_chain_on_the_queue() {
+        let pd = format!(
+            "{}#X obj 0 0 r Q @hv_param 0 10 1;\n#X obj 0 0 sig~ 1;\n#X obj 0 0 sig~ 1000;\n#X obj 0 0 vcf~ 2;\n\
+             #X obj 0 0 dac~;\n#X connect 0 0 3 2;\n#X connect 1 0 3 0;\n#X connect 2 0 3 1;\n#X connect 3 0 4 0;\n",
+            H
+        );
+        let p = parse_patch(&pd).unwrap();
+        assert!(q_vcf_target(&p, p.node(3).unwrap()));
+        assert!(q_sig_target(&p, p.node(3).unwrap()));
+        let q = qp(&pd);
+        assert_eq!(q.vcf_cells.len(), 1);
+        assert_eq!(q.vcf_cells[0].0, 3);
+        let c = q.vcf_cells[0].1 as usize;
+        let want = vcf_q_values(2.0);
+        assert_eq!(
+            q.cells[c..c + 4]
+                .iter()
+                .map(|v| v.to_bits())
+                .collect::<Vec<_>>(),
+            [want[0], want[1], want[2], 2.0]
+                .iter()
+                .map(|v| v.to_bits())
+                .collect::<Vec<_>>()
+        );
+        let body = q
+            .targets
+            .iter()
+            .find(|t| {
+                t.body
+                    .iter()
+                    .any(|s| matches!(s, QStmt::Store(x, _) if *x as usize == c + 3))
+            })
+            .map(|t| t.body.clone())
+            .expect("a dispatch writes the q cell");
+        let arms = body
+            .iter()
+            .find_map(|s| match s {
+                QStmt::If(QCond::NonZero(_), a, b) => Some((a.clone(), b.clone())),
+                _ => None,
+            })
+            .expect("a run-time q is an If on q >= 1e-05f");
+        for arm in [&arms.0, &arms.1] {
+            for j in 0..3 {
+                assert!(arm
+                    .iter()
+                    .any(|s| matches!(s, QStmt::Store(x, _) if *x as usize == c + j)));
+            }
+        }
+        for bad in [
+            pd.replace("connect 0 0 3 2", "connect 1 0 3 2"),
+            pd.replace("connect 0 0 3 2", "connect 0 0 3 1"),
+            pd.replace("connect 0 0 3 2", "connect 0 0 3 3"),
+        ] {
+            let pb = parse_patch(&bad).unwrap();
+            assert!(!q_vcf_target(&pb, pb.node(3).unwrap()), "{}", bad);
+        }
+    }
+
     /// Cycle 68 (w1-fm4, Rule E): a constant phase into a signal-frequency osc~ (bits from phasor_phase_bits + the
     /// pending flag); a k-rate osc~ with a phase edge gets both its increment cell and phase cells; a run-time phase
     /// value keeps QUEUE_OSC_PHASE_REFUSAL; a phase that wraps to 1.0 is refused, named.

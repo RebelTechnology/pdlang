@@ -12467,14 +12467,86 @@ mod tests {
         let patch = pdparse::parse_patch(none).expect("parses");
         assert!(build_module_from_graph(&ctx, "m", &patch).is_err());
         // rpole~ is a user object since cycle 28 and cpole~ since cycle 31 (its
-        // creation args ignored); vcf~ is still out of scope.
+        // creation args ignored); vcf~ since cycle 69, but not with its centre-frequency
+        // inlet 1 unconnected (an unverified hvcc reduction, refused by name).
         let rp = osc_lop_pd(" 440").replace("lop~ 440", "cpole~ 0.5");
         let patch = pdparse::parse_patch(&rp).expect("parses");
         assert!(build_module_from_graph(&ctx, "m", &patch).is_ok());
         let vcf = osc_lop_pd(" 440").replace("lop~ 440", "vcf~ 0.5");
         let patch = pdparse::parse_patch(&vcf).expect("parses");
         let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
-        assert!(err.contains("vcf~"), "{}", err);
+        assert!(
+            err.contains("vcf~") && err.contains("inlet 1 is unconnected"),
+            "{}",
+            err
+        );
+    }
+
+    /// Cycle 69 (w1-fm5): `vcf~` (libs/pd/vcf~.pd, quotes fm5-cycle69 [V1]): both outlets of a connected vcf~ lower;
+    /// its IR calls the libm `cosf` (hvcc's @hv_obj __cos~f) and carries no fma and no fast-math; a non-numeric q, an
+    /// unconnected signal inlet, a q message outside the run-time queue, and an edge into inlet 3 are refused by name.
+    #[test]
+    fn vcf_lowers_both_outlets_and_refuses_unverified_shapes() {
+        let ctx = Context::create();
+        let pd = |vcf: &str, extra: &str| {
+            format!(
+                "#N canvas 0 0 300 200 10;\n#X obj 23 21 phasor~ 440;\n#X obj 120 21 sig~ 1000;\n#X obj 23 51 {};\n\
+                 #X obj 23 81 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n#X connect 2 0 3 0;\n\
+                 #X connect 2 1 3 1;\n{}",
+                vcf, extra
+            )
+        };
+        for v in ["vcf~", "vcf~ 3", "vcf~ 0.00001", "vcf~ 600 23"] {
+            let patch = pdparse::parse_patch(&pd(v, "")).expect("parses");
+            let m = build_module_from_graph(&ctx, "m", &patch)
+                .unwrap_or_else(|e| panic!("{}: {}", v, e));
+            let ir = m.print_to_string().to_string();
+            assert!(ir.contains("@cosf("), "{}: libm cosf", v);
+            assert!(
+                !ir.contains("call float @llvm.fma"),
+                "{}: no fma call inside vcf~ ([V12]; the module may still declare it)",
+                v
+            );
+            assert!(
+                !ir.contains(" fast ") && !ir.contains(" contract "),
+                "{}: no fast-math",
+                v
+            );
+        }
+        let patch = pdparse::parse_patch(&pd("vcf~ foo", "")).expect("parses");
+        let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
+        assert!(
+            err.contains("vcf~") && err.contains("not a number"),
+            "{}",
+            err
+        );
+        let unf = pd("vcf~ 2", "").replace("#X connect 0 0 2 0;\n", "");
+        let patch = pdparse::parse_patch(&unf).expect("parses");
+        let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
+        assert!(err.contains("inlet 0 is unconnected"), "{}", err);
+        let in3 = pd("vcf~ 2", "#X connect 1 0 2 3;\n");
+        let patch = pdparse::parse_patch(&in3).expect("parses");
+        let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
+        assert!(err.contains("vcf~") && err.contains("inlet 3"), "{}", err);
+    }
+
+    /// Cycle 69 (w1-fm5): hvcc's vd~.pd / delread4~.pd read only `$1` (quotes [VD1] [VD2]): an arg after the table
+    /// name is ignored; the name's own checks are unchanged.
+    #[test]
+    fn vd_name_ignores_args_after_the_name() {
+        let one = |body: &str| {
+            let p = pdparse::parse_patch(&format!(
+                "#N canvas 0 0 300 200 10;\n#X obj 0 0 {};\n",
+                body
+            ))
+            .expect("parses");
+            vd_name(&p.nodes[0])
+        };
+        assert_eq!(one("vd~ dl 100").unwrap(), "dl");
+        assert_eq!(one("delread4~ dl 5 7").unwrap(), "dl");
+        assert_eq!(one("vd~ dl").unwrap(), "dl");
+        assert!(one("vd~ 5 dl").unwrap_err().contains("numeric table name"));
+        assert!(one("vd~").unwrap_err().contains("no table name"));
     }
 
     /// C2 + minimal surface: lop~ IR carries ZERO fast-math flags and declares
