@@ -399,6 +399,46 @@ number (`harness/evidence/tables-cycle50/hvcc_quotes.txt` [P3] [P5]) — plus th
   1's print fires). The splice keeps the `inlet~` with the edge into it, and the control layer refuses it, positioned
   (corpus-errors r53_08). `outlet~` in a sub-canvas keeps D3.
 
+### 2.14 S5: signal sub-patches (cycle 62, B72 = B-OP3 S5, as built and measured)
+
+Quotes: `harness/evidence/sigsub-cycle62/hvcc_quotes.txt` [P1]–[V15]; hvcc's generated C: `hvcc_gen_C.txt`.
+
+* **What hvcc does.** pd2hv gives every canvas its own ordinal counter and the whole sub-canvas ONE ordinal in its parent
+  [P1] [P2]; `inlet` + `inlet~` are x-ranked in one list, `outlet` + `outlet~` in another (stable sort) [P5]; only the
+  ROOT graph refuses an `inlet~` / `outlet~` [P7]. hv2ir does NOT flatten: a sub-patch stays a `__graph` object [V1] [V9]
+  whose inlet buffer IS the parent source's and whose outlet buffer IS the inner source's (a pass-through) [V12];
+  `cascade_expansion` folds a fan-in per graph — into a sub-patch inlet in the PARENT, into an `outlet~` in the CHILD
+  [V10]; an inlet the parent does not feed loses its inner connections [V7]. **A sub-graph with no signal object** (an
+  `inlet~` wired straight to an `outlet~`) is not in its parent's signal order, so its outlet stays hvcc's ZERO buffer
+  [V14] (measured, `logs/diag_passthru.log`).
+* **Gate (byte identity by construction).** `pdtree::legacy::nested` keeps the historical rule (cycle 41 / 53) for every
+  file it already flattens or parses flat. ONLY a file that falls back to the flat D3 parse because a SUB-canvas holds a
+  `~` box, and is otherwise flattenable, takes S5 — and only under `Compat::Hvcc` (the shipping profile), so
+  `Compat::Pdparse` stays `pdparse::parse_patch` (the S2 proof). The `pdtree_corpus` driver asserts Hvcc ≠ Pdparse on
+  exactly the D1 + D2 + S5 carriers and that no S5 carrier is in the corpora (measured: 2 S5 carriers, hvcc's
+  `speed/test-00-fire.pd` / `test-01-fire.pd`; static scan `shape_scan62.py` agrees).
+* **Splice** (`pdparse::splice_child_s5`): a plain `inlet` / `outlet` is the cycle-41 rule; a signal let is KEPT as an
+  internal identity node `@let inlet~` / `@let outlet~` (a class no `#X obj` can spell): the parent's edges into / out of
+  the box at that let are rewired IN PLACE, so the let's own inlet list is exactly hvcc's (and `InletOrder`'s reduce
+  moves stay per graph); `slice0::resolve_edge` passes the let's folded fan-in through (no arithmetic). fma fusion
+  across a let follows hvcc (a mul into a let fuses only where a cascade add sits there: s62b, 5 fmas = hvcc's). An
+  unfed `inlet~` is dropped with its inner edges [V7]. Nested sub-patches flatten bottom-up. The same rule inlines a
+  SIGNAL user abstraction (probe p62f MATCH).
+* **Refused with the true cause** (`control::check_sig_subpatch`; hvcc ACCEPTS each, `logs/refusals_hvcc.log`): the
+  ZERO-buffer shapes — a sub-patch with no signal object (`@let outlet~ zero`, r62_01), an `outlet~` with nothing inside
+  (r62_02) — a message through a signal let (r62_03), an order-dependent class inside a signal sub-patch (`delwrite~`
+  family, `s~` / `r~` / `throw~` / `catch~`, `tab*~`: hvcc runs a sub-graph at its place in the parent's signal order,
+  r62_04), a `dac~` inside one in a patch with more than two `dac~`. A ROOT `inlet~` / `outlet~` keeps
+  ERROR_NO_TOPLEVEL_SIGNAL_LETS (now keyed on nesting depth ≤ 1, so it also covers a flattened file: hvcc's
+  `guerilla/parts/filterit_bp.pd` now gets that text, hvcc's own verdict for a root patch).
+* **Measured.** compare-bin vs `4616cad`: corpus 2388 / 0 differing, corpus-errors 1134 / 0, negative 336 / 0; rc scan
+  293 files / 0; text scan: 6 changes (rc 15 → 15) in test-00-fire / test-01-fire / filterit_bp, all predicted /
+  ADDENDUM 1. j48 + p62a / c / d / e / f MATCH native + wasm (aN / aW inf); n62 rejected; sweep s62a–d 4 / 4 inf.
+* **Left for S5 / later:** D3 stays for a multi-canvas file whose `~` boxes are ONLY on the root with control sub-patches
+  (not a signal sub-patch; general flattening there moves gated control vectors, not attempted), and for sub-canvases
+  with arrays / `#X coords` / graph restores; the ZERO-buffer shapes and the order classes above are refused, not
+  lowered; messages through signal lets are refused.
+
 ## 3. The `expr` grammar
 
 ### 3.1 What the oracle actually accepts
@@ -492,7 +532,7 @@ bench).
 | S2 (cycle 46, done) | tree parser `PdFile` + `to_patch(Compat::Pdparse)`, NOT wired in | `to_patch == parse_patch` (struct equality) on all reachable files (765: 0 different), D1–D3 reproduced (6 / 2 / 112) | — |
 | S3 (cycle 47, done) | switch the binary (`main.rs`, its only parse) to the tree front end in `Compat::Pdparse` | compare-bin **0 differing** on the 3 corpora (2388 / 768 / 336); `full` EXIT 0 | positions available for diagnostics |
 | S4 (cycle 47, done) | hvcc ordinal rule + escaped spaces (fix D1, D2) as production; user-abstraction guard | predicted set committed first; compare-bin 0; Hvcc ≠ Pdparse on exactly the 8 carriers; = hvcc's reading 8 / 8 | test_subpatch MATCH; prerequisite for test_route, test_float, test_dollar_arg, test_loadbang, test_declare |
-| S5 | one ordinal space per canvas + general `pd` sub-patch flattening incl. signal sub-patches (fix D3) | compare-bin 0 differing predicted (no D3 file is in the 3 corpora); new sub-patch probes MATCH | test_subpatch, test_inlet (with `inlet~`/`snapshot~`), sub-patch probes |
+| S5 (cycle 62, done for signal sub-patches; see §2.14) | signal sub-patch flattening (`inlet~` / `outlet~` in `pd` sub-canvases, nested; signal user abstractions fall out) | predicted set first; compare-bin 0 / 0 / 0, rc scan 0; Hvcc ≠ Pdparse on the 8 D1/D2 + 2 S5 carriers; probes MATCH | j48, 5 own probes + 4 sweep rows MATCH; hvcc's fire patches reach their control blockers. LEFT: D3 for root-only `~` + control sub-patches, arrays / `#X coords` / graphs in sub-canvases |
 | S6 part 1 (cycle 48, done) | user abstractions (local dir, `declare -path`, hvcc order §2.3), `$0` counter and `$N` substitution (§2.4), inlined + flattened (control only) | predicted set first; compare-bin 0; vectors MATCH 7/7 + ARM; shadowing probe (local `mtof.pd`) as hvcc | MEASURED: test_declare, test_local_search, test_dollar_arg, test_route MATCH; test_loadbang / test_top_level_dollar_args / test_variable_args wait on `control.rs` |
 | S6 part 2 | signal abstractions (needs S5), `@hv_arg` defaults, `floatatom` via its abstraction, lifting the `DOLLAR_HELD` hold | as S6 part 1 | test_list_store2, signal_expr / signal_cyclone tests (`t_delays*`), guerilla |
 | S7 (Phase 4, D57) | clang-style diagnostics from the tree's positions (`-fdiagnostics-format=json`) | DevX suite baseline first (D57) | DevX scenarios |
@@ -515,6 +555,7 @@ then MATCHES is measured when that step runs, not claimed here.
   command line (hvcc joins a relative `-path` onto `search_paths[0]` a second time, so with a RELATIVE root path hvcc's own
   declare lookup goes wrong — pdlang uses the root's directory once); a `ParseError` from the inlined (virtual) text carries
   virtual record numbers (none seen); `HVCC_LIB_COST` is valid for the pinned hvcc only (regenerate with `gen_libcost.py`
-  on a new pin); `@hv_arg`, signal abstractions and GOP (`#X coords`) abstractions are refused. `Compat::Hvcc`'s escaped-space rule is applied to the trimmed record
+  on a new pin); `@hv_arg` and GOP (`#X coords`) abstractions are refused (a SIGNAL abstraction is inlined since cycle
+  62 where the S5 rule holds, §2.14). `Compat::Hvcc`'s escaped-space rule is applied to the trimmed record
   text, so a record ending in `\ ` (0 in the corpus) loses that space as before. The S2 proof covers the files the container mounts; the 3 OwlProgram files were
   not run in cycle 46 (cycle 45 tokenized a scratch snapshot of them).
