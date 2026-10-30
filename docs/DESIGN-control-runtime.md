@@ -1658,3 +1658,57 @@ ADDENDUM 1, probes + `paramvec-rows.txt`, `qsize_note.txt`, `pipe_note.txt`, `ce
    queue census (`census_step5.txt`) no longer lists vcf~; it sees only queue refusals, not the signal walk's.
 8. **Limits.** A q message on the static (loadbang-only) path into vcf~ is refused (no static q chain); an
    unconnected vcf~ signal inlet; HV_SIMD_NONE only; ARM link only for the new rows (R15: newlib's cosf unmeasured).
+
+## 35. FascinationMachine step 6: nested run-time-queue `snapshot~`s in hvcc's per-graph order, a signal-fed `phasor~` on the queue, a `vcf~` q on any control route (cycle 70, B-OP5)
+
+Evidence: `harness/evidence/fm6-cycle70/` (quotes `hvcc_quotes.txt` [O1]-[C7] + ADDENDUM 1 [H1]-[H4] [R1], `predicted.txt`
++ ADDENDA 1-3, probes + `paramvec-rows.txt`, `census_step6.txt`, logs). FascinationMachine III now compiles for all three
+targets and MATCHES hvcc (the first of the five).
+
+1. **Rule G: the order of several queue `snapshot~`s in a nested patch.** hvcc orders each GRAPH on its own [O1]: its
+   leaves in object-dict order, each preceded depth-first by its unordered parents over ALL inlet connections [O2]; a
+   sub-patch / abstraction is ONE object of its parent and runs contiguously there [O4] [O7]. A control `outlet` is a
+   `__outlet` IR object kept at its ordinal [O6] [O8]; its message goes to the graph's outlet connections, so inside its
+   graph it is a LEAF whether or not the parent connects it [O9] [O10]. Two snapshot~s armed for one sample queue their
+   floats at the same timestamp, FIFO [S2] [S4]: their `__hv_sample_f` order is their delivery order.
+   - Built: `Patch::hv_outlets` (each control outlet of a flattened sub-canvas -> its in-canvas sources; the splice drops
+     the node) and `Patch::hv_tree` (the canvas tree of EITHER flattening; the historical cycle-53 path fills both only
+     for a Compat::Hvcc file with a signal -> control object, so every other patch stays equal to `parse_patch`).
+     `HvGraphs::snap()` reads `hv_tree`, models the outlets as kept leaves and so never needs the cycle-66 "spliced
+     outlet" refusal; `HvGraphs::delay()` is the cycle-66 model byte for byte (`canvases`, texts in `HV_WHAT_DELAY`).
+     `hv_snap_order` orders every pair by `before`, Kahn with plan-index ties; slice0 calls each `pdlang_qsnap<k>` in
+     that order (cells, slot interning and the queue plan unchanged). A pair the model does not prove is refused with its
+     cause appended ("... cannot prove: <cause> (B-OP3 S5; hvcc accepts it)").
+   - **Master rendered a wrong order** (measured, `logs/probes_master_22a98cd.log`): a sub-patch holding `snapshot~` but
+     no `outlet~` takes the historical flattening, `canvases` stayed empty and the cycle-67 guard never ran, so p70a-c
+     compiled on master and printed in pdlang's flat plan order, not hvcc's. Fixed by `hv_tree`.
+   - III: chronos.pd's three outlets 1-3 are unconnected in III (the old guard's Err came from treating their `/ 2` as
+     leaves); with the outlets modelled the order is chronos osc~ snapshot~, chronos phasor~ snapshot~, random_source's
+     -- exactly hvcc's generated C for III.
+2. **Rule H: a signal-fed `phasor~` on the queue** ([H1]-[H4]). With Rule G, III stopped at random_source.pd's `sig~` ->
+   `phasor~` (the signal walk). hvcc picks `__phasor~f` by the connection format alone; `queue_plan_with_signal_cells`
+   now sets `ControlPlan::phasors` = every phasor~ with >= 1 inlet-0 edge, all from signal objects, nothing into inlet 1
+   (`PhasorMode::Signal`, the kernel slice0 has lowered on the static path since cycle 35). One rule.
+3. **The seed map for an abstraction's `noise~` / `random`** ([R1]; harness only). III's `noise~` lives in
+   random_source.pd; `param_vectors.seed_boxes` read the root file only. `seed_boxes_deep` walks user abstractions; an
+   abstraction box is mapped only when its (kind, range) class has one box in the tree (the multiplier check cannot tell
+   two apart), else the cycle-63 root-only list. hvcc's build and run are unchanged.
+4. **Rule I: a `vcf~` q on any control route** ([C1]-[C7]; judge j69b). vcf~ inlet 2 is `inlet q`, an ordinary control
+   connection into the q chain; nothing depends on the sender. `c63_queue_entry` += any `q_vcf_target` (the cycle-69
+   shape), so a delay's msg (j69b) or a loadbang msg (p70f) drives q on the queue. The static path's text for vcf~ inlet
+   2 is now `VCF_Q_STATIC_REFUSAL` (a control inlet, lowered only on the queue), never "signal-only object"; when no
+   queue path takes the patch, "; the run-time control queue does not take this patch: <first unlowered coupling | MIDI
+   | mixed inlet>" is appended, and a vcf-only queue entry that the class check / queue refuses appends that cause
+   (corpus-errors `r70_01`).
+5. **Measured.** compare-bin x3 vs debug master `22a98cd`: corpus 2436 / 0 differing, corpus-errors 1074 / 0, negative
+   336 / 0, rc scan 0 / 293 (= predicted each time). Own rows (7): p70a (two snapshot~s, outlet leaf order), p70b (one
+   level deeper, two sub-patches), p70c (an UNCONNECTED outlet decides, chronos's shape), p70d (j69b byte copy), p70e
+   (signal-fed phasor~, spot golden from `mkgold.py`), p70f (vcf~ q from a loadbang msg) PASS aN / aW inf -- the hand
+   goldens equal hvcc native AND emcc before any pdlang run (`logs/hvspot_1.log`); n70 (A / B swapped) rejected.
+   `ci/run.sh fm --events-dir harness/evidence/fm6-cycle70`: III PARITY MATCH (natH / descN MATCH, ARM OK, aN inf,
+   wasmE MATCH, aW inf; 179 200 samples with the three @owl parameters moved; hvcc peak L ~0.58 / R ~0.46, no zero
+   sample). Unit tests `slice0::fm6_cycle70_tests` (3) + `control::fm6_cycle70_tests` (3): lib 435 -> 441.
+6. **Limits.** I: the queue-size bound (B77) and, behind it, the same snapshot~ shapes (not re-measured with the bound
+   lifted); II: the `pipe` 8-slot bound (B77), and its abstraction noise~ seeds are not mapped (two noise~ of one class);
+   IV: `tonic`'s arrays; V: `s~` in a signal sub-patch. The census (`census_step6.txt`) is unchanged from master: it sees
+   queue refusals only. A snapshot~ pair tied on one leaf is still refused (DFS connection order not modelled).
