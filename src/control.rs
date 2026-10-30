@@ -13350,9 +13350,11 @@ fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), String> {
                 };
             }
             // Cycle 67 (w1-fm3, quotes fm3-cycle67 [T1]-[T3]): a fed, unnamed `tgl` = libs/pd tgl.pd, as the
-            // static path's expand_values (cycle 47); an unfed or named one keeps QUEUE_HOST_REFUSAL (B26).
+            // static path's expand_values (cycle 47); a named one keeps QUEUE_HOST_REFUSAL (B26).
+            // Cycle 68 (w1-fm4, Rule F): so is an UNFED unnamed tgl -- tgl.pd has no loadbang, so with nothing into
+            // its inlet hvcc's graph never outputs (inert); e.g. chronos.pd's tgl behind an unconnected inlet.
             if n.name == "tgl" {
-                return is_fed_gui_lib(n, has_input).then(|| (n.clone(), has_input));
+                return tgl_names_empty(n).then(|| (n.clone(), has_input));
             }
             if is_value_obj(n) || queue_lib(&n.name).is_some() || midi_lib(&n.name).is_some() {
                 Some((n.clone(), has_input))
@@ -13372,7 +13374,11 @@ fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), String> {
             (Some(src), _) => lib_template(src, &x)?,
             // Cycle 54: a MIDI input object = its libs/pd text, `\$k` defaulting to 0.
             (None, Some(src)) => lib_template_opts(src, &x, true)?,
-            (None, None) => expansion(&x, has_input)?.expect("value objects expand"),
+            // Cycle 68 (w1-fm4, Rule F): an unfed unnamed tgl gets the same tgl.pd template (the template does not
+            // depend on the input; the gate in `expansion` is the static path's).
+            (None, None) => {
+                expansion(&x, has_input || x.name == "tgl")?.expect("value objects expand")
+            }
         };
         let org = origin
             .get(&x.index)
@@ -18245,7 +18251,23 @@ mod binop_var_tests {
             H, tgl
         ))
         .unwrap();
-        let e = build_queue(&unfed).unwrap_err();
+        // Cycle 68 (w1-fm4, Rule F): an UNFED unnamed tgl is expanded too (tgl.pd, inert: no loadbang) ...
+        let (xu, _, _) = expand_queue(&unfed).unwrap();
+        assert!(
+            !xu.nodes.iter().any(|n| n.name == "tgl"),
+            "the unfed tgl is expanded"
+        );
+        let qu = build_queue(&unfed).expect("an unfed unnamed tgl is inert on the queue");
+        assert_eq!(qu.phasor_nodes.len(), 1);
+        // ... while a NAMED one keeps QUEUE_HOST_REFUSAL (B26).
+        let named = parse_patch(&format!(
+            "{}#X obj 0 0 r F @hv_param;\n#X obj 0 0 {};\n#X obj 0 0 print T;\n#X obj 0 0 phasor~;\n\
+             #X obj 0 0 dac~;\n#X connect 0 0 3 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n",
+            H,
+            tgl.replace("empty empty empty", "empty nm empty")
+        ))
+        .unwrap();
+        let e = build_queue(&named).unwrap_err();
         assert!(e.contains(QUEUE_HOST_REFUSAL), "{}", e);
     }
 
