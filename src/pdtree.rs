@@ -1081,8 +1081,12 @@ impl Expander {
                 Some("array") => 3,
                 _ => r.atoms.len(),
             };
-            let held =
-                sel == Some("obj") && w(4).map(|c| DOLLAR_HELD.contains(&c)).unwrap_or(false);
+            // Cycle 66 (B74 (b)): inside an inlined ABSTRACTION file a delay-line name is resolved like
+            // any arg (hvcc's rule, fm1-cycle65 [D6]): its `$0-x` names one table per instance, which
+            // the delay plan needs. The ROOT file keeps the hold (its rows stay byte-identical).
+            let held = is_root
+                && sel == Some("obj")
+                && w(4).map(|c| DOLLAR_HELD.contains(&c)).unwrap_or(false);
             // Cycle 65 (B-OP5 step 1): `#X coords` (graph-on-parent) in any canvas of an inlined
             // ABSTRACTION file is display-only for hvcc (fm1-cycle65/hvcc_quotes.txt [G1]: `pass`):
             // it is dropped from the inlined text, so the abstraction flattens as if it had none. It
@@ -1677,6 +1681,14 @@ mod legacy {
                     &edges, &cp.edges, *r_node, &inlets, &outlets, &is_sig,
                 );
                 edges = spliced;
+                // Cycle 66 (B74 (b)): the canvas tree for hvcc's per-graph signal order (the child's
+                // id, its parent's id, its ordinal = the restore node's local index in the parent).
+                out.canvases.insert(
+                    cbase / pdparse::SUB_BASE,
+                    (base / pdparse::SUB_BASE, *r_node - base),
+                );
+                out.canvases
+                    .extend(cp.canvases.iter().map(|(k, v)| (*k, *v)));
                 let own = |i: usize| inlets.contains(&i) || outlets.contains(&i);
                 out.nodes.extend(
                     cp.nodes
@@ -3662,7 +3674,11 @@ mod s5_cycle62_tests {
             #X obj 10 10 inlet~;\n#X obj 10 30 delwrite~ dl 10;\n#X obj 80 30 delread~ dl 1;\n\
             #X obj 80 60 outlet~;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X restore 10 50 pd g;\n\
             #X obj 10 90 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
-        let e = crate::control::check_sig_subpatch(&hv(d)).unwrap_err();
+        // Cycle 66 (B74 (b)): the delay family is lowered in hvcc's per-graph order (slice0 hv mode);
+        // a signal send inside the sub-patch keeps the S5 order-class refusal.
+        assert!(crate::control::check_sig_subpatch(&hv(d)).is_ok());
+        let s = d.replace("delwrite~ dl 10", "s~ dl");
+        let e = crate::control::check_sig_subpatch(&hv(&s)).unwrap_err();
         assert!(e.contains("order-dependent class"), "{}", e);
         // A ROOT-canvas outlet~ in a flattened (S5) file keeps hvcc's top-level text.
         let r = "#N canvas 0 0 400 300 10;\n#N canvas 0 0 300 200 g 0;\n#X obj 10 10 osc~ 3;\n\

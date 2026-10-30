@@ -152,6 +152,12 @@ pub struct Patch {
     /// control receivers of one name deeper-first, then in instantiation order
     /// (`PdReceiveObject.to_hv` priority).
     pub nesting: std::collections::BTreeMap<usize, (u32, usize)>,
+    /// Cycle 66 (B74 (b)): filled ONLY by the S5 signal sub-patch flattening (empty for every other
+    /// patch): per flattened sub-canvas id `k` — its nodes have indices in `[k * SUB_BASE, (k + 1) *
+    /// SUB_BASE)`, the root canvas is id 0 — `(parent canvas id, the sub-canvas's ordinal in its parent)`.
+    /// hvcc keeps every sub-canvas as ONE graph object of its parent at that ordinal and orders each
+    /// graph's signal objects separately (quotes fm2-cycle66 [O1]-[O6]); `slice0` reads this tree.
+    pub canvases: std::collections::BTreeMap<usize, (usize, usize)>,
     /// Cycle 50 (B19 step 13): every `#X array` declaration of the patch, in file order, as
     /// hvcc's pd2hv reads it (`harness/evidence/tables-cycle50/hvcc_quotes.txt` [P1]-[P5]).
     /// Filled ONLY by the binary's front end (`pdtree::parse_patch_file` /

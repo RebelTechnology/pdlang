@@ -467,6 +467,51 @@ static walk + one-box wrappers per abstraction instance shape + the top-level re
   schedule; whether the run-time queue takes them inside these patches is measured only once the patches get there).
   The flattening refusal text still names the FIRST inlined abstraction, not the canvas that is unflattenable (IV).
 
+### 2.16 FascinationMachine step 2: delay lines inside a signal sub-patch in hvcc's per-graph order (cycle 66, B-OP5 / B74 (b), as built and measured)
+
+Quotes: `harness/evidence/fm2-cycle66/hvcc_quotes.txt` [O1]-[Y3] (quotes.py, 23 blocks, stale 0); model and predictions:
+`predicted.txt` (+ ADDENDUM 1).
+
+* **What hvcc does.** Each GRAPH is ordered on its own [O1]: its LEAVES (no outlet connection inside the graph, [O3]) in
+  object-dict order, each preceded by its not-yet-ordered parents depth-first over ALL inlet connections [O2]. A
+  sub-canvas / abstraction instance is ONE object of its parent; its body is ordered inside it (stopping at its inlet
+  objects) and runs contiguously at its place in the parent [O4]-[O7]. The dict order is pd2hv's ordinal order [D1]-[D4]
+  except that reduce appends the replacements of every object that does not reduce to itself at the END [D6]: graphs
+  (every `lib/pd` class: delwrite~, vd~, delread~, osc~, lop~, line~, sig~, ...; sub-canvases; abstractions, [K1]) and the
+  IR lets [K2] [K3] stay; `dac~` [K4] and the binops `*~ +~ -~ /~ max~ min~ pow~` [K5] [K6] move to the end. Hence at the
+  root a delwrite~ (a kept leaf) runs before the dac~ chain (pdlang's historical write-then-read rule), but inside a
+  sub-patch an `outlet~` leaf at a lower ordinal than the delwrite~ pulls its vd~ BEFORE the write (vd~ with d = 0 reads
+  the previous sample there) [Y3]; delread~ has a 1-sample minimum [Y2].
+* **Built.** (1) `Patch::canvases` (pdparse, filled by the S5 branch of `pdtree::legacy::flatten_frame`): per flattened
+  sub-canvas id (node index / `SUB_BASE`), its parent id and ordinal. Empty for every other patch (PartialEq-neutral
+  for the `pdtree_corpus` driver). (2) `slice0::HvGraphs::before(x, y)`: at the lowest common graph of two nodes, the
+  items holding them; ancestor -> first; else the first leaf (kept leaves by ordinal, then replaced ones) whose closure
+  holds each decides; a tie (same first leaf, unrelated), a leaf of unclassified class on the path, an item sending a
+  CONTROL message out of the graph on the path (a spliced `outlet`, whose ordinal is lost) or a never-reached item is
+  REFUSED with its cause. (3) `hv_delay_seq`: a topological order of every read / write (each reader vs its writer by
+  `before`, every reader in a writer's input chain before it), Kahn with node-index ties; a cycle is refused.
+  (4) `DelayPlan::hv_seq` is `Some` only when a delay-family node has nesting depth > 1 (hv mode): the cascaded /
+  cross-coupled refusals and the delwrite~ fan-in refusal are lifted there (fan-in is the generic cascade); the
+  emission runs the reads (delread~ loads, vd~ memoised evaluation) and writes in `hv_seq` order instead of the
+  historical read-first / writes / read-after phases. Every other patch takes the historical path (same IR).
+  (5) `control::check_sig_subpatch` no longer refuses `delwrite~ delread~ delread4~ vd~` inside a sub-patch
+  (`SIGSUB_DELAY_CLASSES`); `s~ r~ send~ receive~ throw~ catch~ tab*~` keep the S5 refusal, and a hv-mode patch that
+  also has one of them anywhere is refused (`HV_SEQ_OTHER_ORDER`). (6) `pdtree` resolves `$` in a delay-line object's
+  args inside an inlined ABSTRACTION file (`$0-x` = one table per instance, hvcc's rule); the root file keeps the
+  `DOLLAR_HELD` hold (rows herr32_e_dollar / herr33_h4_dollar unchanged).
+* **Measured.** hvcc native = the hand-written audio goldens of p66a-f before any pdlang run, n66 mismatches
+  (`logs/hvcc_audio_check_run1.log`); probes p66a (same sub-patch, read first), p66b (writer in a sub-patch), p66c (reader
+  in a sub-patch), p66d (two abstraction instances, `$0` tables), p66e (cross-coupled pingpong), p66f (delread~ in a
+  sub-patch) + the retired row r62_04 PASS, aN / aW inf; n66 (wrong golden) rejected (`logs/probes_run3.log`).
+  compare-bin vs debug `d34296d`: corpus 2436 / 0 differing, master's corpus-errors 1092 identical / 0 differing / 6
+  emits = r62_04 rc 15 -> 0 (predicted), negative 336 / 0; rc scan 0 of 293. Unit tests `slice0::fm2_cycle66_tests` (5).
+  FascinationMachine (`ci/run.sh fm`): I, II, III move past `delwrite~` / `vd~` to a host-parameter receive in a patch
+  with control <-> signal edges (B60 step 3); V stops at `s~` in `birds`; IV unchanged (tonic, arrays). Still 0 of 5.
+* **Left.** `s~` / `r~` (and throw~ / catch~ / tab*~) inside a signal sub-patch: the same `HvGraphs` model applies
+  (remap_send_receive adds the `__varwrite~f` to the send's own graph, after its kept objects and before reduce's
+  replacements, [D7]) but SendRecvPlan's read kinds are not yet re-derived from it; a delay patch that also has a
+  signal send / receive; DFS-connection-order ties; spliced control outlets on a delay path.
+
 ## 3. The `expr` grammar
 
 ### 3.1 What the oracle actually accepts

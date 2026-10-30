@@ -732,6 +732,58 @@ pub fn is_cyclone_comparison(name: &str) -> bool {
 }
 
 impl Signal {
+    /// Cycle 66: the direct sub-trees of this node (every operand, in no particular order).
+    fn kids(&self) -> Vec<&Signal> {
+        fn br(r: &BinRight) -> Option<&Signal> {
+            match r {
+                BinRight::Signal(s) => Some(s),
+                BinRight::Scalar(_) => None,
+            }
+        }
+        match self {
+            Signal::Mul(_, l, r)
+            | Signal::Add(_, l, r)
+            | Signal::Sub(_, l, r)
+            | Signal::Div(_, l, r)
+            | Signal::Max(_, l, r)
+            | Signal::Min(_, l, r)
+            | Signal::Cmp(_, _, l, r) => std::iter::once(&**l).chain(br(r)).collect(),
+            Signal::Fma(_, a, b, c) => std::iter::once(&**a).chain(br(b)).chain(br(c)).collect(),
+            Signal::Atan2(_, a, b) | Signal::Samphold(_, _, a, b) => vec![&**a, &**b],
+            Signal::BitNot(_, s)
+            | Signal::Floor(_, s)
+            | Signal::Unary(_, _, s)
+            | Signal::SqrtPos(_, s)
+            | Signal::RPole(_, _, s)
+            | Signal::RZero(_, _, s)
+            | Signal::HipGain(_, _, s)
+            | Signal::Biquad(_, _, s)
+            | Signal::VdRead(_, _, s)
+            | Signal::PhasorSig(_, _, s)
+            | Signal::OscSig(_, _, s) => vec![&**s],
+            Signal::RPoleSig(_, _, x, a) | Signal::RZeroSig(_, _, x, a, _) => {
+                std::iter::once(&**x).chain(a.as_deref()).collect()
+            }
+            Signal::CFilt(_, _, _, _, _, ins) => ins.iter().flatten().collect(),
+            Signal::Osc(..)
+            | Signal::Sig(..)
+            | Signal::Phasor(..)
+            | Signal::Noise(..)
+            | Signal::VarRead(..)
+            | Signal::DelRead(..)
+            | Signal::Ctl(..)
+            | Signal::Adc(..) => Vec::new(),
+        }
+    }
+
+    /// Cycle 66: the sub-tree whose memo key is `node` (depth-first), if any.
+    fn find(&self, node: usize) -> Option<&Signal> {
+        if self.node_index() == node {
+            return Some(self);
+        }
+        self.kids().into_iter().find_map(|k| k.find(node))
+    }
+
     /// The parsed node index this signal is the output of (the memoisation key).
     fn node_index(&self) -> usize {
         match self {
@@ -1398,6 +1450,10 @@ struct DelayPlan {
     /// Indices into `vds` of the reached vd~ that read a `delwrite~` table, in
     /// first-encounter order.
     used_vd: std::cell::RefCell<Vec<usize>>,
+    /// Cycle 66 (B74 (b)): `Some` iff a delay-line object sits inside a signal sub-patch: every
+    /// read and write in hvcc's per-graph signal order (`hv_delay_seq`); the emission then runs
+    /// them in this order instead of the historical read-first / writes / read-after phases.
+    hv_seq: Option<Vec<DelOp>>,
 }
 
 /// One `vd~ <name>` / `delread4~ <name>` (cycle 33, B14).
@@ -1501,6 +1557,30 @@ impl DelayPlan {
     fn build(patch: &Patch) -> Result<DelayPlan, String> {
         use std::collections::HashSet;
         let mut plan = DelayPlan::default();
+        // Cycle 66 (B74 (b)): a delay-line object inside a signal sub-patch takes hvcc's per-graph
+        // order (`hv_delay_seq`); every other patch keeps the historical rules below unchanged.
+        let hv_mode = patch.nodes.iter().any(|n| {
+            crate::control::SIGSUB_DELAY_CLASSES.contains(&n.name.as_str())
+                && patch
+                    .nesting
+                    .get(&n.index)
+                    .map(|d| d.0 > 1)
+                    .unwrap_or(false)
+        });
+        if hv_mode {
+            if let Some(o) = patch
+                .nodes
+                .iter()
+                .find(|n| HV_SEQ_OTHER_ORDER.contains(&n.name.as_str()))
+            {
+                return Err(format!(
+                    "{} (node {}): a patch with a delay line inside a signal sub-patch AND a signal \
+                     send / receive / throw / catch / table object is not lowered: their relative order \
+                     in hvcc's per-graph schedule is not modelled (B-OP3 S5, cycle 66)",
+                    o.name, o.index
+                ));
+            }
+        }
         let mut nodes: Vec<&pdparse::Node> = patch.nodes.iter().collect();
         nodes.sort_by_key(|n| n.index);
         for n in &nodes {
@@ -1532,7 +1612,7 @@ impl DelayPlan {
                         }
                     }
                     let ins = patch.edges.iter().filter(|e| e.dst_node == n.index).count();
-                    if ins != 1 {
+                    if ins != 1 && !(hv_mode && ins > 1) {
                         return Err(format!(
                             "delwrite~ (node {}) has {} connections into its inlet: exactly one \
                              is supported (unconnected / fan-in into delwrite~ is unverified)",
@@ -1742,6 +1822,33 @@ impl DelayPlan {
             seen
         };
         let anc: Vec<HashSet<usize>> = plan.tables.iter().map(|t| ancestors(t.writer)).collect();
+        if hv_mode {
+            // Cycle 66: every read / write in hvcc's order (cascades and cross-coupled lines
+            // included); only a vd~ whose delay time depends on a delay read stays refused.
+            let readers_nodes: HashSet<usize> = plan
+                .readers
+                .iter()
+                .map(|r| r.node)
+                .chain(plan.vds.iter().map(|v| v.node))
+                .collect();
+            for v in plan.vds.iter() {
+                if let Some(r) = ancestors(v.node).iter().find(|x| readers_nodes.contains(x)) {
+                    return Err(format!(
+                        "vd~ (node {}) delay time depends on the delay-line read (node {}): that \
+                         schedule is not verified",
+                        v.node, r
+                    ));
+                }
+            }
+            let seq = hv_delay_seq(patch, &plan, &anc)?;
+            for r in plan.readers.iter_mut() {
+                let wi = seq.iter().position(|o| *o == DelOp::Write(r.table));
+                let ri = seq.iter().position(|o| *o == DelOp::Read(r.node));
+                r.read_first = matches!((ri, wi), (Some(a), Some(b)) if a < b);
+            }
+            plan.hv_seq = Some(seq);
+            return Ok(plan);
+        }
         for r in plan.readers.iter_mut() {
             for (ti, a) in anc.iter().enumerate() {
                 if !a.contains(&r.node) {
@@ -1824,6 +1931,380 @@ impl DelayPlan {
             }
         })
     }
+}
+
+// ---- cycle 66 (w1-fm2, B74 (b)): hvcc's per-graph signal order for the delay family ----------
+//
+// Quotes `harness/evidence/fm2-cycle66/hvcc_quotes.txt`. hvcc orders each GRAPH on its own [O1]:
+// for every LEAF (no outlet connection inside its graph, [O3]) in the graph's object-dict order, the
+// depth-first parent order [O2], each object once. A sub-canvas / abstraction instance is ONE object
+// of its parent [D2] [D3] whose body runs contiguously at its place [O6] [O7]. The dict order is
+// pd2hv's ordinal order [D1]-[D4], except that reduce appends every REPLACED object's replacements at
+// the end [D6]: kept = graphs (lib/pd classes, sub-canvases, abstractions, [K1]) and the IR lets
+// [K2] [K3]; replaced = dac~ / adc~ [K4] and the HLang binops [K5] [K6].
+
+/// One read or write of a delay line, in hvcc's order (cycle 66).
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum DelOp {
+    /// A `delread~` / `vd~` / `delread4~` node.
+    Read(usize),
+    /// A table (index into `DelayPlan::tables`): its `delwrite~`.
+    Write(usize),
+}
+
+/// Cycle 66: the order classes the delay order model does not cover (a patch with one AND a delay
+/// line inside a sub-patch is refused).
+const HV_SEQ_OTHER_ORDER: &[&str] = &[
+    "s~",
+    "send~",
+    "r~",
+    "receive~",
+    "throw~",
+    "catch~",
+    "tabwrite~",
+    "tabread~",
+    "tabread4~",
+    "tabosc4~",
+    "tabplay~",
+    "tabreceive~",
+    "tabsend~",
+];
+
+/// Cycle 66: Pd classes hvcc REPLACES in reduce (re-added at the end of their graph's dict):
+/// `dac~` / `adc~` (HLangDac / HLangAdc, [K3] [K4]) and the HLang binops ([K5] [K6]).
+const HV_REPLACED: &[&str] = &[
+    "dac~", "adc~", "+~", "-~", "*~", "/~", "max~", "min~", "pow~",
+];
+
+/// Cycle 66: Pd `~` classes that are `libs/pd/<class>.pd` graphs (pd2hv [K1]: KEPT in place), from the
+/// directory listing of mainline hvcc `interpreters/pd2hv/libs/pd/`.
+const HV_KEPT_LIB: &[&str] = &[
+    "abs~",
+    "biquad~",
+    "bp~",
+    "clip~",
+    "cos~",
+    "cpole~",
+    "czero_rev~",
+    "czero~",
+    "dbtopow~",
+    "dbtorms~",
+    "delread4~",
+    "delread~",
+    "delwrite~",
+    "env~",
+    "exp~",
+    "ftom~",
+    "hip~",
+    "line~",
+    "lop~",
+    "mtof~",
+    "noise~",
+    "osc~",
+    "phasor~",
+    "powtodb~",
+    "q8_rsqrt~",
+    "q8_sqrt~",
+    "rmstodb~",
+    "rpole~",
+    "rsqrt~",
+    "rzero_rev~",
+    "rzero~",
+    "samphold~",
+    "samplerate~",
+    "sig~",
+    "snapshot~",
+    "sqrt~",
+    "tabosc4~",
+    "tabplay~",
+    "tabread4~",
+    "tabread~",
+    "tabwrite~",
+    "threshold~",
+    "vcf~",
+    "vd~",
+    "wrap~",
+];
+
+/// One object of an hvcc graph as pdlang's flattened patch holds it (cycle 66).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+enum HvItem {
+    Node(usize),
+    Graph(usize),
+}
+
+/// The canvas tree of an S5-flattened patch (`Patch::canvases`) and the per-graph order queries.
+struct HvGraphs<'p> {
+    patch: &'p Patch,
+}
+
+impl<'p> HvGraphs<'p> {
+    fn canvas_of(&self, node: usize) -> usize {
+        node / pdparse::SUB_BASE
+    }
+    fn parent(&self, c: usize) -> Option<usize> {
+        self.patch.canvases.get(&c).map(|p| p.0)
+    }
+    /// Canvas ids from `c` up to the root (0).
+    fn chain(&self, c: usize) -> Vec<usize> {
+        let mut v = vec![c];
+        let mut x = c;
+        while let Some(p) = self.parent(x) {
+            v.push(p);
+            x = p;
+        }
+        v
+    }
+    /// The item of graph `g` that holds `node` (None: `node` is not inside `g`).
+    fn rep(&self, g: usize, node: usize) -> Option<HvItem> {
+        let mut c = self.canvas_of(node);
+        if c == g {
+            return Some(HvItem::Node(node));
+        }
+        loop {
+            let p = self.parent(c)?;
+            if p == g {
+                return Some(HvItem::Graph(c));
+            }
+            c = p;
+        }
+    }
+    fn ordinal(&self, g: usize, it: HvItem) -> usize {
+        match it {
+            HvItem::Node(n) => n - g * pdparse::SUB_BASE,
+            HvItem::Graph(c) => self
+                .patch
+                .canvases
+                .get(&c)
+                .map(|p| p.1)
+                .unwrap_or(usize::MAX),
+        }
+    }
+    /// hvcc's verdict for two objects `x`, `y` (node indices, x != y): does `x` run before `y`
+    /// in the frame? `Err` where hvcc's order is not proven by the model (refused, C6).
+    fn before(&self, x: usize, y: usize) -> Result<bool, String> {
+        use std::collections::{BTreeSet, HashMap};
+        let cx = self.chain(self.canvas_of(x));
+        let cy = self.chain(self.canvas_of(y));
+        let g = *cx
+            .iter()
+            .find(|c| cy.contains(c))
+            .ok_or("no common canvas (internal)")?;
+        let a = self.rep(g, x).ok_or("internal: no item for x")?;
+        let b = self.rep(g, y).ok_or("internal: no item for y")?;
+        if a == b {
+            return Err(format!("internal: nodes {} and {} share an item", x, y));
+        }
+        // The graph's connections between its items, and the items with an edge leaving the graph
+        // that is not a kept signal let (a spliced control outlet: hvcc's leaf is the outlet object,
+        // whose place the flattening lost).
+        let mut preds: HashMap<HvItem, BTreeSet<HvItem>> = HashMap::new();
+        let mut has_out: BTreeSet<HvItem> = BTreeSet::new();
+        let mut ext: BTreeSet<HvItem> = BTreeSet::new();
+        let mut items: BTreeSet<HvItem> = BTreeSet::new();
+        for n in &self.patch.nodes {
+            if n.kind == pdparse::NodeKind::Placeholder && n.name == "restore" {
+                continue;
+            }
+            if let Some(it) = self.rep(g, n.index) {
+                items.insert(it);
+            }
+        }
+        for e in &self.patch.edges {
+            let s = self.rep(g, e.src_node);
+            let d = self.rep(g, e.dst_node);
+            match (s, d) {
+                (Some(s), Some(d)) if s != d => {
+                    preds.entry(d).or_default().insert(s);
+                    has_out.insert(s);
+                }
+                (Some(s), None) => {
+                    let let_out = match s {
+                        HvItem::Node(sn) => self
+                            .patch
+                            .node(sn)
+                            .map(|n| pdparse::is_sig_let(&n.name))
+                            .unwrap_or(false),
+                        HvItem::Graph(_) => false,
+                    };
+                    if !let_out {
+                        ext.insert(s);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let closure = |it: HvItem| -> BTreeSet<HvItem> {
+            let mut seen: BTreeSet<HvItem> = BTreeSet::new();
+            let mut st = vec![it];
+            seen.insert(it);
+            while let Some(z) = st.pop() {
+                for p in preds.get(&z).into_iter().flatten() {
+                    if seen.insert(*p) {
+                        st.push(*p);
+                    }
+                }
+            }
+            seen
+        };
+        let ca = closure(a);
+        let cb = closure(b);
+        if cb.contains(&a) {
+            return Ok(true);
+        }
+        if ca.contains(&b) {
+            return Ok(false);
+        }
+        let name = |it: HvItem| -> String {
+            match it {
+                HvItem::Node(n) => self
+                    .patch
+                    .node(n)
+                    .map(|n| n.name.clone())
+                    .unwrap_or_default(),
+                HvItem::Graph(c) => format!("sub-canvas {}", c),
+            }
+        };
+        // Leaves in hvcc's dict order: kept ones by ordinal, then the replaced ones by ordinal.
+        let mut leaves: Vec<(bool, usize, HvItem)> = Vec::new();
+        for it in items.iter().copied() {
+            let cl = closure(it);
+            let relevant = cl.contains(&a) || cl.contains(&b);
+            if ext.contains(&it) && relevant {
+                return Err(format!(
+                    "`{}` inside the sub-patch sends a message out of it on the path of a delay-line \
+                     read / write: hvcc's leaf there is the sub-patch's `outlet`, whose place in the \
+                     signal order pdlang does not model (B-OP3 S5, cycle 66)",
+                    name(it)
+                ));
+            }
+            if has_out.contains(&it) {
+                continue;
+            }
+            let replaced = match it {
+                HvItem::Graph(_) => false,
+                HvItem::Node(n) => {
+                    let nm = self.patch.node(n).map(|n| n.name.as_str()).unwrap_or("");
+                    if HV_REPLACED.contains(&nm) {
+                        true
+                    } else if HV_KEPT_LIB.contains(&nm) || pdparse::is_sig_let(nm) {
+                        false
+                    } else if relevant {
+                        return Err(format!(
+                            "`{}` ends a path through a delay-line read / write inside a signal \
+                             sub-patch: whether hvcc keeps it in place or re-adds it at the end of \
+                             its graph (reduce) is not modelled (B-OP3 S5, cycle 66)",
+                            nm
+                        ));
+                    } else {
+                        continue;
+                    }
+                }
+            };
+            leaves.push((replaced, self.ordinal(g, it), it));
+        }
+        leaves.sort();
+        let first = |it: HvItem| leaves.iter().position(|l| closure(l.2).contains(&it));
+        match (first(a), first(b)) {
+            (Some(fa), Some(fb)) if fa < fb => Ok(true),
+            (Some(fa), Some(fb)) if fa > fb => Ok(false),
+            (Some(_), Some(_)) => Err(format!(
+                "`{}` and `{}` (a delay-line read and write in a signal sub-patch) are first reached \
+                 from the same leaf: their order depends on hvcc's connection order there, which is \
+                 not modelled (B-OP3 S5, cycle 66)",
+                name(a),
+                name(b)
+            )),
+            _ => Err(format!(
+                "`{}` or `{}` (a delay-line read / write in a signal sub-patch) is reached from no \
+                 leaf of its graph: hvcc's signal order for it is not modelled (B-OP3 S5, cycle 66)",
+                name(a),
+                name(b)
+            )),
+        }
+    }
+}
+
+/// Cycle 66 (B74 (b)): every read and write of the delay plan in an order hvcc's schedule
+/// produces: each reader before / after its own table's writer as `HvGraphs::before` says, and
+/// every reader in a writer's input chain (`anc`, all edges) before that writer (its value is
+/// pulled when the write evaluates its input). Kahn's algorithm, ties by (node index); a cycle
+/// is refused.
+fn hv_delay_seq(
+    patch: &Patch,
+    plan: &DelayPlan,
+    anc: &[std::collections::HashSet<usize>],
+) -> Result<Vec<DelOp>, String> {
+    use std::collections::BTreeSet;
+    let hg = HvGraphs { patch };
+    let mut ops: Vec<DelOp> = Vec::new();
+    for (ti, t) in plan.tables.iter().enumerate() {
+        if t.bare.is_none() {
+            ops.push(DelOp::Write(ti));
+        }
+    }
+    let readers: Vec<(usize, usize)> = plan
+        .readers
+        .iter()
+        .map(|r| (r.node, r.table))
+        .chain(plan.vds.iter().map(|v| (v.node, v.table)))
+        .collect();
+    for (n, _) in &readers {
+        ops.push(DelOp::Read(*n));
+    }
+    let key = |o: &DelOp| -> usize {
+        match o {
+            DelOp::Read(n) => *n,
+            DelOp::Write(ti) => plan.tables[*ti].writer,
+        }
+    };
+    let mut edges: BTreeSet<(usize, usize)> = BTreeSet::new(); // (from op idx, to op idx)
+    let idx = |o: DelOp| ops.iter().position(|x| *x == o).expect("op");
+    for (n, t) in &readers {
+        if plan.tables[*t].bare.is_some() {
+            continue;
+        }
+        let w = plan.tables[*t].writer;
+        let (ri, wi) = (idx(DelOp::Read(*n)), idx(DelOp::Write(*t)));
+        if hg.before(*n, w)? {
+            edges.insert((ri, wi));
+        } else {
+            edges.insert((wi, ri));
+        }
+    }
+    for (ti, a) in anc.iter().enumerate() {
+        if plan.tables[ti].bare.is_some() {
+            continue;
+        }
+        for (n, _) in readers.iter().filter(|(n, _)| a.contains(n)) {
+            edges.insert((idx(DelOp::Read(*n)), idx(DelOp::Write(ti))));
+        }
+    }
+    let mut indeg: Vec<usize> = vec![0; ops.len()];
+    for (_, b) in &edges {
+        indeg[*b] += 1;
+    }
+    let mut ready: BTreeSet<(usize, usize)> = (0..ops.len())
+        .filter(|i| indeg[*i] == 0)
+        .map(|i| (key(&ops[i]), i))
+        .collect();
+    let mut seq: Vec<DelOp> = Vec::new();
+    while let Some(&(k, i)) = ready.iter().next() {
+        ready.remove(&(k, i));
+        seq.push(ops[i]);
+        for (_, b) in edges.iter().filter(|(a, _)| *a == i) {
+            indeg[*b] -= 1;
+            if indeg[*b] == 0 {
+                ready.insert((key(&ops[*b]), *b));
+            }
+        }
+    }
+    if seq.len() != ops.len() {
+        return Err("the delay-line reads and writes of this patch have no order consistent with \
+                    hvcc's schedule and their input chains (a cycle): not lowered (B-OP3 S5, cycle 66)"
+            .to_string());
+    }
+    Ok(seq)
 }
 
 /// hvcc's table capacity for `delwrite~ .. <wms>` at sample rate `sr`, in its
@@ -5915,6 +6396,7 @@ fn build_graph_module_inner<'ctx>(
             }
         }
         del_rt.inputs = del_inputs;
+        del_rt.plan_tables = del_tables.clone();
     }
 
     // --- the static loadbang event schedule (cycle 35, R26) -------------------
@@ -6246,6 +6728,9 @@ struct DelayRt<'ctx> {
     s1k: Option<FloatValue<'ctx>>,
     /// Per used vd~ (first-encounter order): its table index.
     vds: Vec<usize>,
+    /// Cycle 66: per used table (the index `tables` uses), its index in `DelayPlan::tables`
+    /// (read only by the hvcc-order emission, `DelayPlan::hv_seq`).
+    plan_tables: Vec<usize>,
 }
 
 /// What one `vd~` needs in the per-sample body (cycle 33): its table's buffer,
@@ -8090,18 +8575,19 @@ fn emit_block_loop<'ctx>(
             advance(rp, r, size, &format!("delr{}_r", k));
             cache.insert(node, v);
         };
-        for k in 0..dl.readers.len() {
-            if dl.readers[k].2 {
-                read(k, &mut cache);
-            }
-        }
-        for (ti, input) in dl.inputs.iter().enumerate() {
-            let input = match input {
+        let write_table = |ti: usize,
+                           cache: &mut std::collections::HashMap<usize, FloatValue<'ctx>>,
+                           mirror_due: &mut Vec<(
+            PointerValue<'ctx>,
+            IntValue<'ctx>,
+            IntValue<'ctx>,
+        )>| {
+            let input = match &dl.inputs[ti] {
                 Some(i) => i,
-                None => continue,
+                None => return,
             };
             let x = eval_node(
-                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, &mut cache,
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
             );
             let (wp, buf, size) = dl.tables[ti];
             let w = builder
@@ -8148,10 +8634,55 @@ fn emit_block_loop<'ctx>(
                 mirror_due.push((buf, size, due));
             }
             advance(wp, w, size, &format!("del{}_w", ti));
-        }
-        for k in 0..dl.readers.len() {
-            if !dl.readers[k].2 {
-                read(k, &mut cache);
+        };
+        match g.srp.delay.hv_seq.as_ref() {
+            None => {
+                for k in 0..dl.readers.len() {
+                    if dl.readers[k].2 {
+                        read(k, &mut cache);
+                    }
+                }
+                for ti in 0..dl.inputs.len() {
+                    write_table(ti, &mut cache, &mut mirror_due);
+                }
+                for k in 0..dl.readers.len() {
+                    if !dl.readers[k].2 {
+                        read(k, &mut cache);
+                    }
+                }
+            }
+            Some(seq) => {
+                // Cycle 66 (B74 (b)): every read / write in hvcc's per-graph order; a vd~ is
+                // evaluated (memoised) at its place, a delread~ loaded there; unreached ones skipped.
+                let roots: Vec<&Signal> = g
+                    .sig_l
+                    .iter()
+                    .chain(g.sig_r.iter())
+                    .chain(dl.inputs.iter().flatten())
+                    .chain(g.sig_snap.iter().flatten())
+                    .chain(g.sig_thr.iter())
+                    .chain(g.sig_env.iter().flatten())
+                    .chain(g.var_inputs.iter())
+                    .collect();
+                for op in seq {
+                    match op {
+                        DelOp::Read(node) => {
+                            if let Some(k) = dl.readers.iter().position(|r| r.3 == *node) {
+                                read(k, &mut cache);
+                            } else if let Some(s) = roots.iter().find_map(|r| r.find(*node)) {
+                                eval_node(
+                                    s, module, builder, fma_fn, f32t, i32t, oscs, lops, noises,
+                                    vds, &mut cache,
+                                );
+                            }
+                        }
+                        DelOp::Write(pt) => {
+                            if let Some(ti) = dl.plan_tables.iter().position(|t| t == pt) {
+                                write_table(ti, &mut cache, &mut mirror_due);
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -8739,6 +9270,7 @@ fn emit_ctx_process<'ctx>(
             .collect(),
         s1k: s1k_slot.map(|sl| load_f(sl, "vd_s1k.v")),
         vds: dl.vds.clone(),
+        plan_tables: dl.plan_tables.clone(),
     };
     let bs64 = builder.build_int_z_extend(n, i64t, "bs64").unwrap();
     emit_block_loop(
@@ -21030,5 +21562,117 @@ mod env_cycle64_tests {
         assert_eq!(l[1023].to_bits(), 0f32.to_bits());
         assert_eq!(l[1024].to_bits(), v.to_bits());
         assert_eq!(l[1099].to_bits(), v.to_bits());
+    }
+}
+
+/// Cycle 66 (w1-fm2, B74 (b)): delay lines inside a signal sub-patch in hvcc's per-graph signal order
+/// (quotes harness/evidence/fm2-cycle66/hvcc_quotes.txt; probes fm2-cycle66/probes p66a-f, n66).
+#[cfg(test)]
+mod fm2_cycle66_tests {
+    use super::*;
+
+    const SUB_READ_FIRST: &str = "#N canvas 0 0 400 300 10;\n#X obj 10 10 sig~ 1;\n\
+        #N canvas 0 0 300 200 dly 0;\n#X obj 10 10 inlet~;\n#X obj 100 60 vd~ t;\n#X obj 100 100 outlet~;\n\
+        #X obj 10 60 delwrite~ t 100;\n#X obj 100 10 sig~ 0;\n#X connect 0 0 3 0;\n#X connect 4 0 1 0;\n\
+        #X connect 1 0 2 0;\n#X restore 10 50 pd dly;\n#X obj 10 90 dac~;\n#X connect 0 0 1 0;\n\
+        #X connect 1 0 2 0;\n#X connect 1 0 2 1;\n";
+    const WRITER_IN_SUB: &str = "#N canvas 0 0 400 300 10;\n#X obj 10 10 sig~ 1;\n#X obj 150 10 sig~ 0;\n\
+        #X obj 150 50 vd~ t;\n#X obj 150 90 dac~;\n#N canvas 0 0 300 200 wr 0;\n#X obj 10 10 inlet~;\n\
+        #X obj 10 60 delwrite~ t 100;\n#X connect 0 0 1 0;\n#X restore 10 50 pd wr;\n#X connect 0 0 4 0;\n\
+        #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n";
+    const PINGPONG_SUB: &str = "#N canvas 0 0 400 300 10;\n#X obj 10 10 sig~ 1;\n\
+        #N canvas 0 0 400 300 pp 0;\n#X obj 10 10 inlet~;\n#X obj 200 200 outlet~;\n\
+        #X obj 10 120 delwrite~ a 100;\n#X obj 200 120 delwrite~ b 100;\n#X obj 10 160 vd~ a;\n\
+        #X obj 200 160 vd~ b;\n#X obj 300 10 sig~ 0;\n#X obj 200 60 *~ 0.5;\n#X connect 0 0 2 0;\n\
+        #X connect 5 0 2 0;\n#X connect 4 0 7 0;\n#X connect 7 0 3 0;\n#X connect 4 0 1 0;\n\
+        #X connect 6 0 4 0;\n#X connect 6 0 5 0;\n#X restore 10 50 pd pp;\n#X obj 10 90 dac~;\n\
+        #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n";
+
+    fn parse(pd: &str) -> Patch {
+        crate::pdtree::parse_patch_file("t.pd", pd).expect("parses")
+    }
+
+    /// The S5 flattening records the canvas tree: `pd dly` is canvas 1, ordinal 1 of the root.
+    #[test]
+    fn canvases_recorded_by_the_s5_flattening() {
+        let p = parse(SUB_READ_FIRST);
+        assert_eq!(p.canvases.get(&1), Some(&(0, 1)));
+        assert_eq!(p.canvases.len(), 1);
+        // A flat patch records none (every pre-cycle-66 Patch is unchanged).
+        let flat = parse("#N canvas 0 0 100 100 10;\n#X obj 0 0 osc~ 1;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n");
+        assert!(flat.canvases.is_empty());
+    }
+
+    /// [O1]-[O3] [D6] [K1]-[K4]: inside a sub-patch the outlet~ leaf (ordinal 2) is taken before the
+    /// delwrite~ leaf (ordinal 3): the vd~ reads first. At the root a sub-patch writer (a kept leaf)
+    /// runs before dac~ (replaced, last): the vd~ reads after.
+    #[test]
+    fn hv_order_per_graph() {
+        let p = parse(SUB_READ_FIRST);
+        let plan = DelayPlan::build(&p).expect("plans");
+        let seq = plan.hv_seq.clone().expect("hv mode");
+        assert_eq!(seq, vec![DelOp::Read(plan.vds[0].node), DelOp::Write(0)]);
+        let p = parse(WRITER_IN_SUB);
+        let plan = DelayPlan::build(&p).expect("plans");
+        assert_eq!(
+            plan.hv_seq.clone().expect("hv mode"),
+            vec![DelOp::Write(0), DelOp::Read(plan.vds[0].node)]
+        );
+    }
+
+    /// Cross-coupled lines (the pingpong2vd~ shape): both vd~ before both writes.
+    #[test]
+    fn hv_order_cross_coupled() {
+        let p = parse(PINGPONG_SUB);
+        let plan = DelayPlan::build(&p).expect("plans (a cascade is no longer refused in hv mode)");
+        let seq = plan.hv_seq.clone().expect("hv mode");
+        assert_eq!(seq.len(), 4);
+        assert!(matches!(seq[0], DelOp::Read(_)) && matches!(seq[1], DelOp::Read(_)));
+        assert!(matches!(seq[2], DelOp::Write(_)) && matches!(seq[3], DelOp::Write(_)));
+    }
+
+    /// A delay line in a sub-patch AND a signal send in the patch: refused with the cycle-66 cause;
+    /// the S5 check no longer refuses the delay classes themselves, still `s~` inside a sub-patch.
+    #[test]
+    fn hv_mode_refusals() {
+        let mixed = SUB_READ_FIRST.replace(
+            "#X obj 10 90 dac~;\n",
+            "#X obj 10 90 dac~;\n#X obj 200 10 s~ q;\n",
+        );
+        let e = DelayPlan::build(&parse(&mixed)).expect_err("refused");
+        assert!(e.contains("cycle 66") && e.contains("s~"), "{}", e);
+        assert!(crate::control::check_sig_subpatch(&parse(SUB_READ_FIRST)).is_ok());
+        let s_in_sub = SUB_READ_FIRST.replace("delwrite~ t 100", "s~ t");
+        let e = crate::control::check_sig_subpatch(&parse(&s_in_sub)).expect_err("refused");
+        assert!(e.contains("order-dependent class"), "{}", e);
+    }
+
+    /// JIT the cross-coupled patch: the hand-written golden of probe p66e (hvcc native = it, measured).
+    #[test]
+    fn jit_cross_coupled_matches_hvcc_golden() {
+        use inkwell::targets::{InitializationConfig, Target};
+        use inkwell::OptimizationLevel;
+        Target::initialize_native(&InitializationConfig::default()).expect("native target");
+        let ctx = Context::create();
+        let patch = parse(PINGPONG_SUB);
+        let m = build_ctx_module_from_graph_seeded(&ctx, "t", &patch, None).expect("lowers");
+        m.verify().expect("verifies");
+        let ee = m
+            .create_jit_execution_engine(OptimizationLevel::None)
+            .expect("jit");
+        type SizeFn = unsafe extern "C" fn() -> i32;
+        type InitFn = unsafe extern "C" fn(*mut u8, f64);
+        type ProcFn = unsafe extern "C" fn(*mut u8, *mut f32, i32);
+        let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
+        let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
+        let proc_ = unsafe { ee.get_function::<ProcFn>("pdlang_process") }.unwrap();
+        let sz = unsafe { size.call() } as usize;
+        let mut ctxbuf = vec![0u128; sz / 16 + 1];
+        let cp = ctxbuf.as_mut_ptr() as *mut u8;
+        unsafe { init.call(cp, 48000.0) };
+        let mut out = vec![0f32; 2 * 8];
+        unsafe { proc_.call(cp, out.as_mut_ptr(), 8) };
+        assert_eq!(&out[..7], &[0.0, 1.0, 1.0, 1.5, 1.5, 1.75, 1.75]);
+        assert_eq!(&out[8..15], &[0.0, 1.0, 1.0, 1.5, 1.5, 1.75, 1.75]);
     }
 }
