@@ -1577,6 +1577,10 @@ mod legacy {
             return Ok(None);
         };
         let mut next_base = 0usize;
+        // Cycle 70 (w1-fm6): record the canvas tree for the snapshot~ order model also on the historical path, but
+        // only where a queue snapshot~ can be (a file with a signal -> control object) and only for Compat::Hvcc:
+        // every other historical patch stays equal to pdparse::parse_patch (S3 / S4, the pdtree_corpus driver).
+        let tree = compat == Compat::Hvcc && sigctl;
         Ok(Some(flatten_frame(
             &frames,
             0,
@@ -1584,11 +1588,14 @@ mod legacy {
             &mut next_base,
             compat,
             s5,
+            tree,
         )?))
     }
 
     /// pdparse's `flatten_frame` (the splice is pdparse's [`pdparse::splice_child`], cycle 53; with
-    /// `s5`, cycle 62's [`pdparse::splice_child_s5`]).
+    /// `s5`, cycle 62's [`pdparse::splice_child_s5`]). `tree` (cycle 70): fill `Patch::hv_tree` / `hv_outlets`
+    /// on the historical path too.
+    #[allow(clippy::too_many_arguments)]
     fn flatten_frame(
         frames: &[Frame],
         fi: usize,
@@ -1596,6 +1603,7 @@ mod legacy {
         next_base: &mut usize,
         compat: Compat,
         s5: bool,
+        tree: bool,
     ) -> Result<Patch, ParseError> {
         let f = &frames[fi];
         let text = f.recs.join(";\n") + ";\n";
@@ -1642,7 +1650,7 @@ mod legacy {
         for (r_node, &child) in restores.iter().zip(f.kids.iter()) {
             *next_base += 1;
             let cbase = pdparse::SUB_BASE * *next_base;
-            let cp = flatten_frame(frames, child, cbase, next_base, compat, s5)?;
+            let cp = flatten_frame(frames, child, cbase, next_base, compat, s5, tree)?;
             // inlet / inlet~ share ONE x-ordered let sequence (PdGraph.add_object, cycle 53).
             let lets = |names: &[&str]| -> Vec<usize> {
                 let mut v: Vec<(i64, usize)> = cp
@@ -1677,6 +1685,19 @@ mod legacy {
                         && n.name != "outlet~"
                         && !pdparse::is_sig_let(&n.name)
                 });
+                // Cycle 70 (w1-fm6): every CONTROL outlet of this child and what feeds it inside the child
+                // (before the splice drops it): hvcc's `__outlet` leaf ([O8] [O9]).
+                for &o in outlets.iter().filter(|o| !is_sig(**o)) {
+                    let srcs: Vec<usize> = cp
+                        .edges
+                        .iter()
+                        .filter(|e| e.dst_node == o)
+                        .map(|e| e.src_node)
+                        .collect();
+                    out.hv_outlets.insert(o, srcs);
+                }
+                out.hv_outlets
+                    .extend(cp.hv_outlets.iter().map(|(k, v)| (*k, v.clone())));
                 let (spliced, drop) = pdparse::splice_child_s5(
                     &edges, &cp.edges, *r_node, &inlets, &outlets, &is_sig,
                 );
@@ -1689,6 +1710,12 @@ mod legacy {
                 );
                 out.canvases
                     .extend(cp.canvases.iter().map(|(k, v)| (*k, *v)));
+                // Cycle 70: the same tree for the snapshot~ order model (both flattenings fill hv_tree).
+                out.hv_tree.insert(
+                    cbase / pdparse::SUB_BASE,
+                    (base / pdparse::SUB_BASE, *r_node - base),
+                );
+                out.hv_tree.extend(cp.hv_tree.iter().map(|(k, v)| (*k, *v)));
                 let own = |i: usize| inlets.contains(&i) || outlets.contains(&i);
                 out.nodes.extend(
                     cp.nodes
@@ -1715,6 +1742,29 @@ mod legacy {
             }
             let inlets = lets(&["inlet", "inlet~"]);
             let outlets = lets(&["outlet"]);
+            // Cycle 70 (w1-fm6): the canvas tree and every (control) outlet with its in-canvas sources for the
+            // run-time-queue snapshot~ order model (`Patch::hv_tree` / `hv_outlets`): a sub-patch holding
+            // snapshot~ but no `outlet~` takes THIS (historical, cycle 53) flattening, not S5. `canvases` stays
+            // S5-only (the delay / s~ rules read it). `tree` = Compat::Hvcc and a signal -> control object in the
+            // file: every other historical patch must stay equal to pdparse::parse_patch.
+            if tree {
+                out.hv_tree.insert(
+                    cbase / pdparse::SUB_BASE,
+                    (base / pdparse::SUB_BASE, *r_node - base),
+                );
+                out.hv_tree.extend(cp.hv_tree.iter().map(|(k, v)| (*k, *v)));
+                for &o in &outlets {
+                    let srcs: Vec<usize> = cp
+                        .edges
+                        .iter()
+                        .filter(|e| e.dst_node == o)
+                        .map(|e| e.src_node)
+                        .collect();
+                    out.hv_outlets.insert(o, srcs);
+                }
+                out.hv_outlets
+                    .extend(cp.hv_outlets.iter().map(|(k, v)| (*k, v.clone())));
+            }
             let sig_inlet = |i: usize| cp.nodes.iter().any(|n| n.index == i && n.name == "inlet~");
             let sig_src = |i: usize| {
                 out.nodes
