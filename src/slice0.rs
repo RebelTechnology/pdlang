@@ -17032,11 +17032,13 @@ mod tests {
         assert!(err(&mk("vd~ a", "")).contains("unconnected"));
         // no delwrite~ of that name (and no table)
         assert!(err(&wired("vd~ b", "")).contains("no delwrite~"));
-        // $N / numeric / missing / extra name args
+        // $N / numeric / missing name args
         assert!(err(&wired("vd~ \\$1", "")).contains("`$`"));
         assert!(err(&wired("vd~ 3", "")).contains("numeric table name"));
         assert!(err(&wired("vd~", "")).contains("no table name"));
-        assert!(err(&wired("vd~ a 5", "")).contains("exactly one arg"));
+        // Cycle 69 (w1-fm5): an arg after the name is ignored, as hvcc's vd~.pd reads only $1 (quotes
+        // fm5-cycle69 [VD1]); it used to be the "exactly one arg" hard error.
+        assert!(delay_build(&wired("vd~ a 5", ""), &[], false, DEFAULT_MAX_SR).is_ok());
         // fan-in into the delay-time inlet
         assert!(err(&wired("vd~ a", "#X connect 0 0 3 0;\n")).contains("fan-in"));
         // a message box into vd~ (message edge)
