@@ -5,7 +5,7 @@ Owner: the JUDGE (Plan D13). An at-a-glance map of how much of hvcc's Pd object 
 itself (C6). Evidence and commentary live in the PROGRESS rulings and `harness/evidence/`,
 not here.
 
-Last updated: cycle 57
+Last updated: cycle 58
 
 ## Legend
 
@@ -141,6 +141,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Host message input queued at hvcc's timestamp, after the loadbang, in send order | PASS |
 | MIDI input libs/pd quirks: channel filter, `pgmin` + 1, channel outlet `max 1` | PASS |
 | Host output: an extern `@hv_param` send reaches the host hook, then in-patch receivers | PASS |
+| Host parameters (`@hv_param` `@hv_event` `@raw` `@owl`): host-driven, no default sent at init, no clamping | PASS |
+| Parameter descriptor = hvcc's metadata (attributes, `@owl` defaults, unconnected externs dropped) | PASS |
 | MIDI output libs/pd quirks: channel − 1 clamped at 0, `bendout` + 8192, `pgmout` − 1 | PASS |
 | Persistent-state ABI (`render-emit-ctx`) identical to `pdlang_render` | PASS |
 | ARM hard-float ABI (AAPCS-VFP, FPv4-SP-D16) | links |

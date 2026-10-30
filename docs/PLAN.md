@@ -4,7 +4,7 @@
 > change** as we learn. Revised by the judge each cycle. Version it in the
 > heading.
 
-**Plan version:** 59 (judge, post-cycle-57)
+**Plan version:** 60 (judge, post-cycle-58)
 **Current phase:** **Phase 3 — breadth.**
 **pdlang passes 99 of hvcc's 108 `tests/test_control.py` run vectors** line-exact vs golden AND hvcc `HV_SIMD_NONE`, native + wasm, ARM link,
 and gates the 6 expect vectors (105 of 108 gated). Left: test_poly (`poly`, B52, parked: needs a non-flat `libs/pd` expander + run-time tables)
@@ -15,8 +15,8 @@ through `pdlang_send_message`; test_midiin oracle-blocked, D103). **`test_midi_o
 test_bitsafe, `expr~`, Phase 5). Not started: the `expr` suites (Phase 5). **71 signal objects + 89 control
 objects (matrix count, aliases once); 12 verbatim `tests/pd/signal` patches + 99 verbatim control vectors + 26 MIDI vectors + 12 cyclone vectors,
 all gated.**
-Gate: corpus 243 rows (gated leg 164 s at N=1), `sweep-err` 177, `sweep-neg` 17, `ctlvec-pdlang` 99 run vectors + 6 expect rows + 117 probes +
-17 negatives + 20 long-render rows (261 rows), `cyclone` (12 test_signal_cyclone vectors + 13 probes + 2 negatives, 27 rows), `midivec` (13 test_midi + 13 test_midi_out vectors + 15 probes + 2 negatives, 43 rows), `cli_hygiene`, `pdtree_corpus` (quick; asserts Hvcc ≠ Pdparse = the 8 carriers), `model`
+Gate: corpus 243 rows (gated leg 164 s at N=1), `sweep-err` 186, `sweep-neg` 17, `ctlvec-pdlang` 99 run vectors + 6 expect rows + 117 probes +
+17 negatives + 20 long-render rows (261 rows), `cyclone` (12 test_signal_cyclone vectors + 13 probes + 2 negatives, 27 rows), `midivec` (13 test_midi + 13 test_midi_out vectors + 15 probes + 2 negatives, 43 rows), `paramvec` (8 host-parameter probes + 1 negative + 2 OWL descriptor rows, 11 rows), `cli_hygiene`, `pdtree_corpus` (quick; asserts Hvcc ≠ Pdparse = the 8 carriers), `model`
 tier (delay + control + timed legs, 15 timed rows); non-gating `inexact=1` (`o3_neg_hi`, B40) / `nonfinite=11` (B30). The tree front end
 (`pdtree::load_patch_file`, `Compat::Hvcc`, abstractions flattened, `#X array` records finalized as pd2hv does) feeds ONE graph-walking lowering
 pass (`slice0::build_graph_module`, GUI value objects desugared first by `control::desugar_gui`) with TWO state ABIs: `pdlang_render` (the oracle
@@ -26,7 +26,11 @@ simulator / queue planner lives in `Project/src/control.rs`. Signal → control 
 runs on the timed path only (several root `snapshot~`s since cycle 56; values reach `print`). A `receive` with no in-patch sender never fires and prints a clang-style `warning:` (D102), except the MIDI input
 receivers, which the host drives through `pdlang_send_message(ctx, hash, delay_ms, atoms, n)` (STATE-ABI "Host message input"). A send to an
 `__hv_<x>out` name (the MIDI output objects) calls the optional host import `pdlang_host_send(ctx, hash, ts_samples, floats, n)` (STATE-ABI
-"Host output"); no other `@hv_param` / `@hv_event` send or receive is lowered yet (B60 rest). **`test_signal_cyclone.py`: 12 of 13**
+"Host output"); **host parameters (cycle 58):** `r <name> @hv_param [min max default type]` / `@hv_event` / `@raw` / `@owl` receives are host
+receivers driven through `pdlang_send_message` (floats, or a bang for `@hv_event`), the matching sends call `pdlang_host_send`, and
+`pdlang_param_info(index, *info)` exports a descriptor equal to hvcc's metadata (STATE-ABI "Host parameters"; gated by `ci/run.sh paramvec`,
+11 rows) — but only on the control-only run-time queue: a parameter that drives the signal graph is refused (B67), so neither OWL patch runs
+yet. **`test_signal_cyclone.py`: 12 of 13**
 non-skipped vectors MATCH (comparison + bitwise, cycle 56; the transcendental ops as `nobuiltin` libm calls — hvcc's HV_SIMD_NONE calls the same
 libm, so no row needs the libm bar — and pd2hv's `var` for a control-only comparison inlet, cycle 57); left: test_bitsafe (`expr~`, Phase 5).
 Several root `snapshot~`s per patch run in hvcc's signal order; a timed tree too large for the bound is retried with an 8 kHz sample-rate floor
@@ -40,13 +44,14 @@ only); expect rows: hvcc's own notification + a pdlang refusal naming the cause.
 only by libm vs hvcc's approximation — no row uses it yet. **hvcc references are built ONCE per run (N=1, operator 2026-10-29)**; the judge runs
 one stability sweep (`ci/run.sh sweep --n 4 --emcc-n 2`) whenever a cycle changes the hvcc pin, the container or the harness code that builds
 hvcc — last run cycle 42 (239/239 inf).
-**Bench:** see BENCH-HISTORY row 57 — no emit change on the bench path (numbers carried from row 53).
-**Next: cycle 58 (K=1):** `w1-hvparam` — B60 step 3, the host PARAMETER path (the OWL path): `r <name> @hv_param [min max default]` and
-`@hv_event` receives as host entry points driven through `pdlang_send_message`, mainline hvcc's `@raw` / deprecated `@owl` attributes on them,
-`s <name> @hv_param` sends to `pdlang_host_send`, and an exported parameter descriptor table — oracle: mainline hvcc driven by the same host sends.
+**Bench:** see BENCH-HISTORY row 58 — no emit change on the bench path (numbers carried from row 53).
+**Next: cycle 59 (K=1):** `w1-paramsig` — B67 (B60 step 4): a host parameter (or any run-time-queue control value) driving the signal
+graph — control into a signal object's inlet (`*~ 2000` left inlet, `osc~` frequency), as hvcc lowers it, quoted first — + B65 (e) (a message
+into a vanilla signal binop). Target: OwlProgram `HeavyTest.pd` as a full run row (audio SNR + print / send-hook trace) native + wasm vs
+mainline hvcc driven by the same host sends; witch-template's next blocker named (`adc~` = B66, out).
 Phase 2 stays CHARACTERIZED; IR opt / fast-math = Phase 4; DevX suite (clang-style CLI/diagnostics, D57, B57) = Phase 4; `expr` family Phase 5 (D26).
 Open risks **R6** (audio input, B66), **R15** (cross-target numerics), **R19** (scratch isolation), **R26** (control layer). APPROVALS queue EMPTY. No open operator request.
-**Last updated:** 2026-10-29 (cycle 57 judge ruling, Plan v59)
+**Last updated:** 2026-10-30 (cycle 58 judge ruling, Plan v60)
 
 ## Strategy (from the design docs & KB)
 
@@ -95,32 +100,29 @@ Ship the runtime as **bitcode**, LTO it with the patch. Gate everything on an
 
 *(Replace this section each cycle: it holds only the next cycle's focus. Past cycles are in PROGRESS.md.)*
 
-**The host parameter path (G1, the OWL path: B60 step 3) — cycle 58, K=1 serial: w1-hvparam.**
-- **w1-hvparam (G1).** Every local OWL patch (`OwlProgram/TestPatches/HeavyTest/HeavyTest.pd`, `owl-patches/MyPatches/witch-template.pd`)
-  drives its DSP through `r <name> @owl <slot> [min max default]` / `s <name> @owl <slot>`, which MAINLINE hvcc accepts as a deprecated alias
-  of `@raw` and exports as a parameter (`PdReceiveObject.py` / `PdSendObject.py`, `parse_pd_raw_args`). pdlang refuses them (B60 rest).
-  Lower, after quoting hvcc first: (1) `r <name> @hv_param [min max default [type]]` (+ `@raw` / `@owl` attributes) and `r <name> @hv_event`
-  as host entry points driven through the existing `pdlang_send_message` (cycle 54) with hvcc's hash of the name, incl. hvcc's
-  validation (default outside [min, max] → not exported, a warning) and whatever hvcc does at init (quote: whether the default is sent);
-  (2) `s <name> @hv_param` / `@hv_event` sends → the existing `pdlang_host_send` import (cycle 55; r55_04 retires if it matches);
-  (3) an exported parameter descriptor table (name, hash, min, max, default, type, raw attributes) — STATE-ABI section; (4) a host-input
-  oracle: mainline hvcc built with a driver that sends the same floats / bangs at the same times, trace line-exact. The receive side is
-  pdlang's D102 class (an extern receive): every rule of D102 still holds for a PLAIN `r` with no sender.
-  Targets: hvcc's `test_extern_names_capitals` expect row (EMPTY notification: today a pdlang refusal) becomes a run row if it matches; the
-  `@hv_param` / `@owl` receives + sends of HeavyTest.pd and witch-template.pd lowered up to the first other blocker (`adc~` is B66, out).
-  `adc~` (B66), signal-rate tables, `poly` (B52) out.
+**A host parameter driving the signal graph (G1, the OWL path: B67 = B60 step 4, + B65 e) — cycle 59, K=1 serial: w1-paramsig.**
+- **w1-paramsig (G1).** Cycle 58 lowered host parameters on the control-only run-time queue: descriptors of both OWL patches equal hvcc's,
+  but both emits are refused (PARAM_SIGNAL_REFUSAL) because the parameter feeds a signal object: `HeavyTest.pd` `r Osc1 @owl A` -> `*~ 2000`
+  (control into a signal binop's LEFT inlet) -> `osc~`, `r Osc3 @owl C` -> `osc~` (control frequency); `witch-template.pd` `r GainL @owl A`
+  -> `*~`. Quote first how pd2hv / hv2ir / ir2c lower a control connection into a signal inlet (the `var` / `sig~` pd2hv inserts, the
+  `__var~f` / `sVarf` cell, when in the sample loop a queued message's new value takes effect under HV_SIMD_NONE), then lower it: the value
+  becomes a ctx cell written by the run-time queue at hvcc's sample, read by the signal loop. B65 (e) (a message into a vanilla `*~ 2`,
+  r57_03) is the same shape from a loadbang / in-patch source: lower it too if the mechanism covers it. Oracle: `param_vectors.py` grows an
+  AUDIO comparison (pdlang vs hvcc native gcc and emcc, the same host sends, snr_cluster vs the C1 bar) beside the trace columns.
+  Targets: `HeavyTest.pd` a full run row (audio + `print hello` + the `s Send* @owl` hook trace); witch-template's next blocker named (`adc~`
+  = B66, out); r58_01 / r57_03 retired if they now lower and match.
 
-**Do NOT this cycle:** `adc~` / audio input (B66), `expr~` / test_bitsafe, `midiout`, MIDI coupled to the signal graph (r54_01), `poly` (B52),
-run-time table access, `tabread~` …, `env~`, B43 / B53 / test_midiin (oracle-blocked, D103), B61, B63 (unless a parameter row needs a bang /
-symbol host message — then the smallest extension, measured), B64, B65, the clang-style CLI beyond warnings (D57, B57), IR opt / fast-math (B22),
-> 2 output channels (B28), B-OP1, B-OP4, B55, B58.
+**Do NOT this cycle:** `adc~` / audio input (B66), `expr~` / test_bitsafe, `midiout`, MIDI coupled to the signal graph (r54_01, unless the same
+mechanism covers it — then measured, no new oracle), `poly` (B52), run-time table access, `tabread~` …, `env~`, B43 / B53 / test_midiin
+(oracle-blocked, D103), B61, B63, B64, B65 (b)-(d) (f), B68, the clang-style CLI beyond warnings (D57, B57), IR opt / fast-math (B22), > 2
+output channels (B28), B-OP1, B-OP4, B55, B58.
 
 ## Open risks (judge maintains)
 
 *(Open risks only. When a risk closes, remove it and record the closure in the PROGRESS ruling.)*
 
 - **R6** *(OPEN — audio input)* `adc~` is not lowered and no driver feeds input (B66). Every local OWL patch template uses `adc~`; it is the
-  next OWL blocker after the parameter path (cycle 58).
+  next OWL blocker after a parameter driving the signal graph (B67, cycle 59).
 
 - **R15** *(OPEN — cross-target numerics)* **Transcendentals use each target's libm.** Native lowers to glibc, wasm to
   wasi-libc / emcc, ARM to newlib at link time; control unops/binops are folded at compile time with the host glibc.
@@ -140,9 +142,9 @@ symbol host message — then the smallest extension, measured), B64, B65, the cl
   in-patch sender (never fire, warning), `list store` `send` (deferred delivery). `snapshot~` / `threshold~` / the `inlet~` control half (timed path). 99 of hvcc's 108 control run vectors and
   12 verbatim `tests/pd/signal` patches are gated. Host message input (MIDI input receivers, cycle 54) and host output (MIDI output sends,
   cycle 55) lowered; several root `snapshot~`s, the cyclone comparison / bitwise signal objects and the B62 sample-rate-floor retry (cycle 56);
-  the cyclone transcendental objects and control-only comparison inlets (cycle 57).
-  Still open: host parameters `@hv_param` / `@hv_event` / `@owl` (B60 step 3, cycle 58), `adc~` (B66), `midiout`,
-  `@hv_param` / OWL receives (B60), `poly` (needs a non-flat
+  the cyclone transcendental objects and control-only comparison inlets (cycle 57); host parameters `@hv_param` / `@hv_event` / `@raw` /
+  `@owl` on the control-only run-time queue + the descriptor (cycle 58).
+  Still open: a host parameter / run-time control value driving the signal graph (B67, cycle 59), `adc~` (B66), `midiout`, `poly` (needs a non-flat
   `libs/pd` expander + run-time table access), signal-rate table objects, signal → control on the run-time queue path
   (B19, B39, B49, B52–B58, B61, B65, B-OP3 S5). Tables are folded at compile time only (no run-time table access yet). Mitigation: model each new class first
   (`harness/control_model.py`), then lower it and gate the verbatim vectors as they land; every judge writes fresh probes from
@@ -439,8 +441,8 @@ explained by that cycle's ruling in PROGRESS.md / PROGRESS-ARCHIVE.md.)*
   "No in-patch sender" must be PROVEN: any object that can send to a name chosen at run time (`list store` `send`, `s` without an argument or
   with its right inlet fed, a `;` part with a `$` receiver) makes every unproven receive stay refused (a wrong "never fires" is a silent wrong
   trace, the B50 class: test_list_store2's `r foo` is fed by `list store send foo`).
-  `@hv_param` / `@hv_event` receives (explicit host parameters, the OWL path) stay REFUSED until B60. When B60 lands, these receives become its
-  entry points. *(Lowered cycle 52: one warning per name; the only run-time-named sender, `list store` `send`, is simulated.)*
+  `@hv_param` / `@hv_event` receives (explicit host parameters, the OWL path) are B60's host entry points (lowered cycle 58); D102's
+  never-fires rule holds only for a PLAIN `r` whose name is no extern. *(Lowered cycle 52: one warning per name; the only run-time-named sender, `list store` `send`, is simulated.)*
 - D103 (cycle 52, judge): **an ORACLE-BLOCKED vector is neither a target nor a count.** When hvcc's OWN build of a verbatim test disagrees
   with the upstream golden on a target (hvN ≠ G or hvE ≠ G, reproduced or read from a worker log and recorded), the vector has no valid
   oracle on that target (C1 is per target): it is not scheduled, it does not count toward "N of 108", and pdlang keeps refusing the shape
