@@ -3727,8 +3727,12 @@ mod s5_cycle62_tests {
         // Cycle 66 (B74 (b)): the delay family is lowered in hvcc's per-graph order (slice0 hv mode);
         // a signal send inside the sub-patch keeps the S5 order-class refusal.
         assert!(crate::control::check_sig_subpatch(&hv(d)).is_ok());
+        // Cycle 71 (B-OP5 step 7): `s~` / `r~` pass this check too (slice0 orders them per graph or refuses);
+        // `throw~` keeps the S5 order-class refusal.
         let s = d.replace("delwrite~ dl 10", "s~ dl");
-        let e = crate::control::check_sig_subpatch(&hv(&s)).unwrap_err();
+        assert!(crate::control::check_sig_subpatch(&hv(&s)).is_ok());
+        let t = d.replace("delwrite~ dl 10", "throw~ dl");
+        let e = crate::control::check_sig_subpatch(&hv(&t)).unwrap_err();
         assert!(e.contains("order-dependent class"), "{}", e);
         // A ROOT-canvas outlet~ in a flattened (S5) file keeps hvcc's top-level text.
         let r = "#N canvas 0 0 400 300 10;\n#N canvas 0 0 300 200 g 0;\n#X obj 10 10 osc~ 3;\n\
