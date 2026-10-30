@@ -2345,6 +2345,134 @@ pub fn insert_cyclone_cmp_vars(patch: &Patch) -> Patch {
     p
 }
 
+/// Cycle 59 (B67 / B65 e): the VANILLA signal binops pd2hv's `PdBinopObject` covers (quotes
+/// paramsig-cycle59 [P1]: `+~ -~ *~ /~ max~ min~ pow~`; the cyclone comparisons keep cycle 57's
+/// [`insert_cyclone_cmp_vars`]).
+pub const VANILLA_SIG_BINOPS: [&str; 7] = ["+~", "-~", "*~", "/~", "max~", "min~", "pow~"];
+
+/// Cycle 59 (B67 = B60 step 4, B65 e): pd2hv's control -> signal conversion at a VANILLA signal binop's
+/// inlet, BEFORE the control layer and the signal walk see the patch (quotes paramsig-cycle59 [P1] [P2]
+/// [V1] [V2]):
+/// * LEFT inlet fed ONLY by control connections -> a `var 0` (pdlang's message-driven `sig~ 0`, the same
+///   heavy `var` [P3]) whose signal outlet feeds the left inlet;
+/// * RIGHT inlet of a binop WITHOUT a creation arg, fed only by control -> the same `var 0`;
+/// * RIGHT inlet of a binop WITH a numeric creation arg, fed only by control (hv2ir's `fc` [V2]:
+///   `__var~f` k = the arg + `__varread~f` into inlet 1 of the two-signal op) -> a `sig~ <arg>` into the
+///   right inlet and the arg removed from the binop (it becomes the two-signal `ff` op) — only when the
+///   left inlet carries a signal (else the shape is left as it was);
+/// * the re-pointed control connections are APPENDED to the edge list (pd2hv appends the new connection
+///   and removes the old one, [P2]): that is the order hvcc's receivers fan out in (hvcc_gen_C.txt:
+///   HeavyTest's `r Osc1` calls `s Send1` before the var).
+///
+/// An inlet with a mixed signal + control feed, an unconnected inlet, a non-numeric arg: unchanged (their
+/// earlier diagnostics stand). A patch with no such inlet is returned unchanged (byte-identical).
+pub fn insert_binop_vars(patch: &Patch) -> Patch {
+    let sig_src = |i: usize| {
+        patch
+            .node(i)
+            .map(|n| {
+                is_signal_obj(n) && !matches!(n.name.as_str(), "snapshot~" | "threshold~" | "env~")
+            })
+            .unwrap_or(false)
+    };
+    // (binop node, inlet, the var's init value, clear the binop's arg)
+    let mut todo: Vec<(usize, usize, f64, bool)> = Vec::new();
+    // pd2hv's k of an arg-less binop is 0.0 ([P1] lines 126-133): an arg-less `+~` / `-~` with NOTHING
+    // on its right inlet is hv2ir's `f_` identity (k = 0, [V2] lines 101-126: one left connection
+    // passes through, several become `__add~f(c0, rest)`), i.e. exactly `+~ 0` / `-~ 0`.
+    let mut zero_k: Vec<usize> = Vec::new();
+    for n in &patch.nodes {
+        if n.kind != NodeKind::Object || !VANILLA_SIG_BINOPS.contains(&n.name.as_str()) {
+            continue;
+        }
+        let ins = |inlet: usize| -> Vec<&Edge> {
+            patch
+                .edges
+                .iter()
+                .filter(|e| e.dst_node == n.index && e.dst_inlet == inlet)
+                .collect()
+        };
+        let ctl_only = |es: &[&Edge]| !es.is_empty() && es.iter().all(|e| !sig_src(e.src_node));
+        let left = ins(0);
+        let left_ctl = ctl_only(&left);
+        if left_ctl {
+            todo.push((n.index, 0, 0.0, false));
+        }
+        let right = ins(1);
+        if right.is_empty()
+            && n.args.is_empty()
+            && matches!(n.name.as_str(), "+~" | "-~")
+            && !left.is_empty()
+            && (left_ctl || left.iter().all(|e| sig_src(e.src_node)))
+        {
+            zero_k.push(n.index);
+        }
+        if ctl_only(&right) {
+            if n.args.is_empty() {
+                todo.push((n.index, 1, 0.0, false));
+            } else if n.args.len() == 1 {
+                let left_sig =
+                    left_ctl || (!left.is_empty() && left.iter().all(|e| sig_src(e.src_node)));
+                if let (Some(k), true) = (n.args[0].as_num(), left_sig) {
+                    todo.push((n.index, 1, k, true));
+                }
+            }
+        }
+    }
+    if todo.is_empty() && zero_k.is_empty() {
+        return patch.clone();
+    }
+    let mut p = patch.clone();
+    for b in &zero_k {
+        if let Some(n) = p.nodes.iter_mut().find(|n| n.index == *b) {
+            n.args = vec![Arg::Num(0.0)];
+        }
+    }
+    let first = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    for (next, (binop, inlet, k, clear)) in (first..).zip(todo) {
+        p.nodes.push(Node {
+            index: next,
+            kind: NodeKind::Object,
+            name: "sig~".to_string(),
+            args: vec![Arg::Num(k)],
+            body: Vec::new(),
+        });
+        if clear {
+            if let Some(b) = p.nodes.iter_mut().find(|n| n.index == binop) {
+                b.args.clear();
+            }
+        }
+        // [P2]: the var -> inlet connection first, then every re-pointed control connection, all
+        // appended (in the inlet's connection order); the old ones removed.
+        let moved: Vec<Edge> = p
+            .edges
+            .iter()
+            .filter(|e| e.dst_node == binop && e.dst_inlet == inlet)
+            .cloned()
+            .collect();
+        p.edges
+            .retain(|e| !(e.dst_node == binop && e.dst_inlet == inlet));
+        p.edges.push(Edge {
+            src_node: next,
+            src_outlet: 0,
+            dst_node: binop,
+            dst_inlet: inlet,
+        });
+        for e in moved {
+            p.edges.push(Edge {
+                src_node: e.src_node,
+                src_outlet: e.src_outlet,
+                dst_node: next,
+                dst_inlet: 0,
+            });
+        }
+        if let Some(m) = patch.nesting.get(&binop).cloned() {
+            p.nesting.insert(next, m);
+        }
+    }
+    p
+}
+
 /// Cycle 51: hvcc's GUI value objects, as pd2hv builds them, BEFORE the control layer sees the
 /// patch. A GUI whose hvcc reading is proven is rewritten; every other GUI is left exactly as it
 /// was, so its pre-cycle-51 refusal fires unchanged (B26).
@@ -5545,7 +5673,15 @@ impl ControlPlan {
         // is decoupled from the signal graph. hvcc's own errors on the declarations come first.
         if has_host_param(patch) {
             host_params(patch)?;
-            if !midi_decoupled(patch) {
+            // Cycle 59 (B67 = B60 step 4): a parameter (or any run-time queue value) may drive the
+            // signal graph through a message-driven `sig~` (pd2hv's binop var, [P1]) or an `osc~`'s
+            // frequency inlet; every other coupling keeps cycle 58's refusal (B26).
+            if !param_coupling_ok(patch) {
+                // hvcc's own error first: a signal binop inlet fed by a signal AND a control edge is
+                // HLangBinop's 'm' format (quotes paramsig-cycle59 [V2] lines 215-220: an ERROR).
+                if let Some(n) = mixed_binop_inlet(patch) {
+                    return Err(cerr(n, MIXED_INLET_REFUSAL));
+                }
                 let n = patch
                     .nodes
                     .iter()
@@ -5554,8 +5690,17 @@ impl ControlPlan {
                 return Err(cerr(n, PARAM_SIGNAL_REFUSAL));
             }
             return build_queue(patch).map(|q| {
+                // The signal walk accepts the queue's sig~ / osc~ targets as message-driven ones.
+                let sigs = q
+                    .sig_cells
+                    .iter()
+                    .map(|(node, c)| (*node, q.cells[*c as usize]))
+                    .collect();
+                let oscs = q.osc_cells.iter().map(|(node, _)| *node).collect();
                 Some(ControlPlan {
                     queue: Some(q),
+                    sigs,
+                    oscs,
                     ..ControlPlan::default()
                 })
             });
@@ -11400,8 +11545,74 @@ fn midi_decoupled(patch: &Patch) -> bool {
         })
 }
 
-const QUEUE_NEW: [&str; 18] = [
+/// Cycle 59 (B67): a run-time message into an `osc~`'s PHASE inlet (sPhasor_k_onMessage inlet 1, quotes
+/// paramsig-cycle59 [S4]: `phase = (hv_uint32_t)(wrap01(p) * 2^32)` with hvcc's while-loop wrap) is not
+/// lowered on the run-time queue (hvcc accepts it).
+pub const QUEUE_OSC_PHASE_REFUSAL: &str = "a run-time message into the phase inlet of `osc~` is not \
+     lowered (B67: the run-time control queue drives an osc~'s frequency inlet only; hvcc accepts it)";
+
+/// Cycle 59 (B67): hvcc REJECTS a signal binop inlet fed by both a signal and a control connection
+/// (HLangBinop.reduce, quotes paramsig-cycle59 [V2]: "A binary operator cannot have both a signal and control
+/// connection to the same inlet").
+pub const MIXED_INLET_REFUSAL: &str = "a signal binop inlet has both a signal and a control connection \
+     (hvcc rejects it: \"A binary operator cannot have both a signal and control connection to the same inlet\")";
+
+/// Cycle 59: the first (node order) VANILLA signal binop with an inlet fed by a signal AND a control edge.
+fn mixed_binop_inlet(p: &Patch) -> Option<&Node> {
+    let is_sig = |i: usize| {
+        p.node(i)
+            .map(|n| {
+                is_signal_obj(n) && !matches!(n.name.as_str(), "snapshot~" | "threshold~" | "env~")
+            })
+            .unwrap_or(false)
+    };
+    p.nodes.iter().find(|n| {
+        n.kind == NodeKind::Object
+            && VANILLA_SIG_BINOPS.contains(&n.name.as_str())
+            && (0..2).any(|inlet| {
+                let ins: Vec<&Edge> = p
+                    .edges
+                    .iter()
+                    .filter(|e| e.dst_node == n.index && e.dst_inlet == inlet)
+                    .collect();
+                ins.iter().any(|e| is_sig(e.src_node)) && ins.iter().any(|e| !is_sig(e.src_node))
+            })
+    })
+}
+
+/// Cycle 59 (B67): is `n` a signal object the run-time queue writes: a `sig~` (incl. pd2hv's inserted
+/// binop var, [P1] [P3]) with a CONTROL edge into inlet 0 and no signal edge, or an `osc~` with a control
+/// edge into inlet 0 or 1 and NO signal on its frequency inlet 0 (its inner phasor is `__phasor_k~f`, [V3])?
+fn q_sig_target(p: &Patch, n: &Node) -> bool {
+    if n.kind != NodeKind::Object || !matches!(n.name.as_str(), "sig~" | "osc~") {
+        return false;
+    }
+    let ins: Vec<&Edge> = p.edges.iter().filter(|e| e.dst_node == n.index).collect();
+    let is_sig = |e: &Edge| p.node(e.src_node).map(is_signal_obj).unwrap_or(false);
+    let ctl = ins.iter().any(|e| !is_sig(e));
+    let sig0 = ins.iter().any(|e| e.dst_inlet == 0 && is_sig(e));
+    ctl && !sig0 && (n.name == "osc~" || ins.iter().all(|e| e.dst_inlet == 0))
+}
+
+/// Cycle 59 (B67): a host-parameter patch whose control part meets the signal graph ONLY through
+/// edges from a control object into a run-time queue signal target ([`q_sig_target`]); no signal ->
+/// control edge. (`midi_decoupled` patches pass trivially.)
+fn param_coupling_ok(patch: &Patch) -> bool {
+    patch
+        .edges
+        .iter()
+        .all(|e| match (patch.node(e.src_node), patch.node(e.dst_node)) {
+            (Some(s), Some(d)) => {
+                is_signal_obj(s) == is_signal_obj(d)
+                    || (!is_signal_obj(s) && q_sig_target(patch, d))
+            }
+            _ => false,
+        })
+}
+
+const QUEUE_NEW: [&str; 19] = [
     PARAM_SIGNAL_REFUSAL,
+    QUEUE_OSC_PHASE_REFUSAL,
     PARAM_SHAPE_REFUSAL,
     PARAM_SEND_SHAPE_REFUSAL,
     MIDI_SIGNAL_REFUSAL,
@@ -11515,6 +11726,14 @@ pub enum QStmt {
         delay: u32,
         v: QV,
     },
+    /// Cycle 59 (B67): a float into the frequency inlet of a message-driven `osc~` (its inner
+    /// `__phasor_k~f`, quotes paramsig-cycle59 [S3] [S4]): the i32 increment held in state cell `cell`
+    /// becomes `(hv_int32_t)(f * (2^32 / sr))` with the product in DOUBLE and the run-time sr; the phase
+    /// is kept. (A float into a message-driven `sig~` is a plain [`QStmt::Store`] into its cell, [S1].)
+    SetInc {
+        cell: u32,
+        f: QV,
+    },
 }
 
 /// The shape of one atom of a scheduled message (its floats are the payload).
@@ -11572,6 +11791,15 @@ pub struct QueuePlan {
     /// Cycle 58 (B60 step 3): the exported parameter descriptor (`pdlang_param_info`), empty for
     /// a patch without an extern receive / send (no symbol is emitted then).
     pub params: Vec<HostParam>,
+    /// Cycle 59 (B67): the message-driven `sig~` (incl. pd2hv's inserted binop vars) the queue writes,
+    /// as (node, state cell): the cell holds the f32 value the signal loop reads each sample (after
+    /// that sample's due messages, [Q2]); its init value is the sig~'s arg. Empty on every earlier
+    /// queue plan (unchanged layout and IR).
+    pub sig_cells: Vec<(usize, u32)>,
+    /// Cycle 59 (B67): the message-driven `osc~` (control on its frequency inlet) the queue drives, as
+    /// (node, state cell): the cell holds the i32 phase increment (init: the creation arg's, written by
+    /// the signal lowering's init). Empty on every earlier queue plan.
+    pub osc_cells: Vec<(usize, u32)>,
 }
 
 /// hvcc's `cBinop_perform_op` for the ops the run-time dispatch evaluates
@@ -11598,6 +11826,14 @@ pub fn rt_binop(op: BinOp, f: f32, k: f32) -> f32 {
         BinOp::Gte => b(f >= k),
         BinOp::Eq => b(f == k),
         BinOp::Neq => b(f != k),
+        // Cycle 59 (B67): HvControlBinop.c:57, hv_pow_f = powf (the run-time IR calls libm `powf`).
+        BinOp::Pow => {
+            if f > 0.0 {
+                f.powf(k)
+            } else {
+                0.0
+            }
+        }
         _ => unreachable!("not a run-time queue binop"),
     }
 }
@@ -11617,6 +11853,7 @@ fn rt_binop_ok(op: BinOp) -> bool {
             | BinOp::Gte
             | BinOp::Eq
             | BinOp::Neq
+            | BinOp::Pow
     )
 }
 
@@ -11867,6 +12104,11 @@ impl<'a> QMachine<'a> {
                     loc[*i as usize] = v;
                 }
                 QStmt::Store(c, v) => self.cells[*c as usize] = Self::val(loc, v),
+                // Cycle 59: the osc~ increment, kept as the cell's bits (the IR stores an i32 there).
+                QStmt::SetInc { cell, f } => {
+                    let inc = (Self::val(loc, f) as f64 * (4294967296.0 / self.sr)) as i32;
+                    self.cells[*cell as usize] = f32::from_bits(inc as u32);
+                }
                 QStmt::If(c, a, b) => {
                     let yes = match c {
                         QCond::BitsEq(v, h) => Self::val(loc, v).to_bits() == *h,
@@ -12373,6 +12615,10 @@ struct QSim<'a> {
     todo: Vec<u32>,
     nloc: u32,
     nstmt: usize,
+    /// Cycle 59 (B67): message-driven `sig~` node -> its value cell; frequency-driven `osc~` -> its
+    /// increment cell.
+    sig_cell: HashMap<usize, u32>,
+    osc_cell: HashMap<usize, u32>,
 }
 
 const SYMBOL_HASH_NOTE: &str = "symbol";
@@ -12743,6 +12989,28 @@ impl<'a> QSim<'a> {
         }
         if is_hv_prim(n) {
             return Err(cerr(n, QUEUE_OBJ_REFUSAL));
+        }
+        // Cycle 59 (B67): a message into a message-driven `sig~` (incl. pd2hv's inserted binop var):
+        // sVarf_onMessage [S1] HV_SIMD_NONE `v = msg_getFloat(m, 0)` iff element 0 is a float (a bang /
+        // symbol is ignored). Into the frequency inlet of an `osc~`: sPhasor_k_onMessage [S4] inlet 0,
+        // floats only, the increment from the run-time sr [S3].
+        if let Some(c) = self.sig_cell.get(&node).cloned() {
+            if inlet != 0 {
+                return Err(cerr(n, &format!("sig~ has no control inlet {}", inlet)));
+            }
+            return match first_f {
+                Some(v) => self.push(out, QStmt::Store(c, v)),
+                None => Ok(()),
+            };
+        }
+        if let Some(c) = self.osc_cell.get(&node).cloned() {
+            if inlet != 0 {
+                return Err(cerr(n, QUEUE_OSC_PHASE_REFUSAL));
+            }
+            return match first_f {
+                Some(f) => self.push(out, QStmt::SetInc { cell: c, f }),
+                None => Ok(()),
+            };
         }
         if n.kind == NodeKind::Object {
             if let Some(op) = binop_of(nm) {
@@ -13555,7 +13823,29 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
         todo: Vec::new(),
         nloc: 0,
         nstmt: 0,
+        sig_cell: HashMap::new(),
+        osc_cell: HashMap::new(),
     };
+    // Cycle 59 (B67): every message-driven `sig~` / frequency-driven `osc~` (a control edge into it) gets
+    // its state cell FIRST, in node order, so it exists even if no dispatch reaches it. Its init value:
+    // the sig~'s arg ([P3] [S1]); an osc~'s cell is a placeholder (its i32 increment is written by init).
+    let mut sig_cells = Vec::new();
+    let mut osc_cells = Vec::new();
+    for n in &p.nodes {
+        if !q_sig_target(&p, n) {
+            continue;
+        }
+        if n.name == "sig~" {
+            let k = n.args.first().and_then(|a| a.as_num()).unwrap_or(0.0);
+            let c = sim.cell(n.index, c_float_literal(k));
+            sim.sig_cell.insert(n.index, c);
+            sig_cells.push((n.index, c));
+        } else {
+            let c = sim.cell(n.index, 0.0);
+            sim.osc_cell.insert(n.index, c);
+            osc_cells.push((n.index, c));
+        }
+    }
     let mut body = Vec::new();
     for i in &inits {
         sim.emit(*i, 0, &[QAtom::Bang], &mut body, 0)?;
@@ -13718,6 +14008,8 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
         max_pay,
         host_nodes,
         params,
+        sig_cells,
+        osc_cells,
     })
 }
 
@@ -16177,5 +16469,211 @@ mod host_param_decl_tests {
             let e = ControlPlan::build(&parse_patch(&h(m)).unwrap()).unwrap_err();
             assert!(e.contains(PARAM_SEND_SHAPE_REFUSAL), "{}: {}", m, e);
         }
+    }
+}
+
+#[cfg(test)]
+mod binop_var_tests {
+    //! Cycle 59 (w1-paramsig, B67 + B65 e): pd2hv's `var` insertion at a VANILLA signal binop inlet fed only by
+    //! control, hv2ir's `fc` var, the arg-less `+~` / `-~` k = 0, and the run-time queue's sig~ / osc~ cells
+    //! (`harness/evidence/paramsig-cycle59/hvcc_quotes.txt` [P1] [P2] [V2] [S1] [S3] [S4]).
+    use super::*;
+    use crate::pdparse::parse_patch;
+
+    fn e(s: usize, so: usize, d: usize, di: usize) -> Edge {
+        Edge {
+            src_node: s,
+            src_outlet: so,
+            dst_node: d,
+            dst_inlet: di,
+        }
+    }
+
+    #[test]
+    fn control_only_left_inlet_gets_a_var_with_its_edges_appended() {
+        // r Osc1 -> *~ 2000 (left) and -> s Send1: the re-pointed edge goes LAST ([P2]).
+        let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 *~ 2000;\n#X obj 0 0 r Osc1;\n#X obj 0 0 s Send1;\n\
+                  #X obj 0 0 dac~;\n#X connect 1 0 0 0;\n#X connect 1 0 2 0;\n#X connect 0 0 3 0;\n";
+        let p = parse_patch(pd).unwrap();
+        let q = insert_binop_vars(&p);
+        let v = q.nodes.last().unwrap();
+        assert_eq!(
+            (v.name.as_str(), v.args.clone()),
+            ("sig~", vec![Arg::Num(0.0)])
+        );
+        assert_eq!(
+            q.node(0).unwrap().args,
+            vec![Arg::Num(2000.0)],
+            "the arg stays (f_)"
+        );
+        let i = v.index;
+        assert_eq!(
+            q.edges,
+            vec![e(1, 0, 2, 0), e(0, 0, 3, 0), e(i, 0, 0, 0), e(1, 0, i, 0)]
+        );
+    }
+
+    #[test]
+    fn control_right_inlet_with_an_arg_is_hv2ir_fc() {
+        // osc~ -> *~ 3 (left signal), r K -> right: `sig~ 3` into inlet 1, the binop loses its arg ([V2]).
+        let pd =
+            "#N canvas 0 0 100 100 10;\n#X obj 0 0 osc~ 440;\n#X obj 0 0 *~ 3;\n#X obj 0 0 r K;\n\
+                  #X connect 0 0 1 0;\n#X connect 2 0 1 1;\n";
+        let q = insert_binop_vars(&parse_patch(pd).unwrap());
+        let v = q.nodes.last().unwrap();
+        assert_eq!(
+            (v.name.as_str(), v.args.clone()),
+            ("sig~", vec![Arg::Num(3.0)])
+        );
+        assert!(q.node(1).unwrap().args.is_empty());
+        assert!(q.edges.contains(&e(v.index, 0, 1, 1)) && q.edges.contains(&e(2, 0, v.index, 0)));
+        // a no-arg binop's right inlet: `var 0`.
+        let pd0 = pd.replace("*~ 3", "*~");
+        let q0 = insert_binop_vars(&parse_patch(&pd0).unwrap());
+        assert_eq!(q0.nodes.last().unwrap().args, vec![Arg::Num(0.0)]);
+    }
+
+    #[test]
+    fn argless_add_with_nothing_on_the_right_is_k_zero() {
+        let pd =
+            "#N canvas 0 0 100 100 10;\n#X obj 0 0 osc~ 1;\n#X obj 0 0 osc~ 2;\n#X obj 0 0 +~;\n\
+                  #X obj 0 0 -~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 0 0 3 0;\n";
+        let q = insert_binop_vars(&parse_patch(pd).unwrap());
+        assert_eq!(q.node(2).unwrap().args, vec![Arg::Num(0.0)]);
+        assert_eq!(q.node(3).unwrap().args, vec![Arg::Num(0.0)]);
+        assert_eq!(q.nodes.len(), 4, "no var inserted");
+    }
+
+    #[test]
+    fn untouched_shapes_return_the_same_patch() {
+        for pd in [
+            // two signals, an arg with nothing on the right, a mixed left inlet, an unconnected left.
+            "#N canvas 0 0 100 100 10;\n#X obj 0 0 osc~ 1;\n#X obj 0 0 *~;\n#X obj 0 0 osc~ 2;\n\
+             #X connect 0 0 1 0;\n#X connect 2 0 1 1;\n",
+            "#N canvas 0 0 100 100 10;\n#X obj 0 0 osc~ 1;\n#X obj 0 0 *~ 0.5;\n#X connect 0 0 1 0;\n",
+            "#N canvas 0 0 100 100 10;\n#X obj 0 0 osc~ 1;\n#X obj 0 0 *~ 2;\n#X msg 0 0 3;\n\
+             #X connect 0 0 1 0;\n#X connect 2 0 1 0;\n",
+            "#N canvas 0 0 100 100 10;\n#X obj 0 0 *~ 2;\n#X msg 0 0 3;\n#X connect 1 0 0 1;\n",
+        ] {
+            let p = parse_patch(pd).unwrap();
+            assert_eq!(insert_binop_vars(&p), p, "{}", pd);
+        }
+    }
+
+    const H: &str = "#N canvas 0 0 100 100 10;\n";
+
+    fn qp(pd: &str) -> QueuePlan {
+        let p = insert_binop_vars(&parse_patch(pd).unwrap());
+        ControlPlan::build(&p)
+            .expect("lowers")
+            .expect("engaged")
+            .queue
+            .expect("queue")
+    }
+
+    #[test]
+    fn a_parameter_into_a_var_is_a_store_into_its_cell() {
+        let pd = format!(
+            "{}#X obj 0 0 r A @hv_param 0 1 0;\n#X obj 0 0 osc~ 3;\n#X obj 0 0 *~;\n#X obj 0 0 dac~;\n\
+             #X connect 0 0 2 1;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+            H
+        );
+        let q = qp(&pd);
+        assert_eq!(q.sig_cells.len(), 1);
+        let (_, c) = q.sig_cells[0];
+        assert_eq!(q.cells[c as usize], 0.0, "var init 0 ([P2])");
+        let host = q
+            .targets
+            .iter()
+            .find(|t| t.host.is_some() && t.npay == 1)
+            .unwrap();
+        assert!(host
+            .body
+            .iter()
+            .any(|s| matches!(s, QStmt::Store(x, QV::L(_)) if *x == c)));
+        // ControlPlan exposes it as a message-driven sig~ for the signal walk.
+        let cp = ControlPlan::build(&insert_binop_vars(&parse_patch(&pd).unwrap()))
+            .unwrap()
+            .unwrap();
+        assert_eq!(cp.sigs.len(), 1);
+        assert!(cp.oscs.is_empty());
+    }
+
+    #[test]
+    fn a_parameter_into_osc_frequency_sets_the_increment() {
+        let pd = format!(
+            "{}#X obj 0 0 r F @hv_param 0 1000 0;\n#X obj 0 0 osc~;\n#X obj 0 0 dac~;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+            H
+        );
+        let q = qp(&pd);
+        assert_eq!(q.osc_cells.len(), 1);
+        let c = q.osc_cells[0].1;
+        assert!(q.targets.iter().any(|t| t
+            .body
+            .iter()
+            .any(|s| matches!(s, QStmt::SetInc { cell, .. } if *cell == c))));
+        // its phase inlet is refused, named.
+        let e = ControlPlan::build(
+            &parse_patch(&pd.replace("connect 0 0 1 0", "connect 0 0 1 1")).unwrap(),
+        )
+        .unwrap_err();
+        assert!(e.contains(QUEUE_OSC_PHASE_REFUSAL), "{}", e);
+    }
+
+    #[test]
+    fn other_couplings_keep_the_parameter_refusal_and_mixed_inlets_get_hvcc_cause() {
+        // phasor~ frequency, snapshot~ (signal -> control): cycle 58's text (B26).
+        for pd in [
+            format!("{}#X obj 0 0 r F @hv_param;\n#X obj 0 0 phasor~;\n#X obj 0 0 dac~;\n\
+                     #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n", H),
+            format!("{}#X obj 0 0 r G @hv_param;\n#X obj 0 0 osc~ 2;\n#X obj 0 0 snapshot~;\n\
+                     #X obj 0 0 print S;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n", H),
+        ] {
+            let e = ControlPlan::build(&insert_binop_vars(&parse_patch(&pd).unwrap())).unwrap_err();
+            assert!(e.contains(PARAM_SIGNAL_REFUSAL), "{}", e);
+        }
+        let pd = format!(
+            "{}#X obj 0 0 r G @hv_param;\n#X obj 0 0 osc~ 2;\n#X obj 0 0 *~;\n#X obj 0 0 dac~;\n\
+             #X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+            H
+        );
+        let e = ControlPlan::build(&insert_binop_vars(&parse_patch(&pd).unwrap())).unwrap_err();
+        assert!(
+            e.contains(MIXED_INLET_REFUSAL) && e.contains("`*~` (node 2)"),
+            "{}",
+            e
+        );
+    }
+
+    #[test]
+    fn run_time_pow_is_hvccs_positive_base_rule() {
+        assert_eq!(rt_binop(BinOp::Pow, 2.0, 3.0), 8.0);
+        assert_eq!(rt_binop(BinOp::Pow, 0.0, 2.0), 0.0);
+        assert_eq!(
+            rt_binop(BinOp::Pow, -2.0, 2.0),
+            0.0,
+            "f <= 0 -> 0 (HvControlBinop.c:57)"
+        );
+        assert!(rt_binop_ok(BinOp::Pow));
+        // mtof on a host parameter lowers (libs/pd/mtof.pd's `pow` on a run-time value).
+        let pd = format!(
+            "{}#X obj 0 0 r N @hv_param 0 127 60;\n#X obj 0 0 mtof;\n#X obj 0 0 osc~;\n#X obj 0 0 dac~;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+            H
+        );
+        let q = qp(&pd);
+        assert_eq!(q.osc_cells.len(), 1);
+    }
+
+    #[test]
+    fn a_parameter_patch_without_signal_coupling_has_no_signal_cells() {
+        let pd = format!(
+            "{}#X obj 0 0 r A @hv_param;\n#X obj 0 0 print A;\n#X obj 0 0 osc~ 3;\n#X obj 0 0 dac~;\n\
+             #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n",
+            H
+        );
+        let q = qp(&pd);
+        assert!(q.sig_cells.is_empty() && q.osc_cells.is_empty());
     }
 }

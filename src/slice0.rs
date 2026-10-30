@@ -2158,9 +2158,17 @@ fn resolve_edge(
             // Cycle 42 (B38): with a signal frequency the arg is unused
             // (`sPhasor_init` takes none), so a bare `osc~` is fine there.
             let sig_freq = osc_signal_driven(patch, src.index);
+            // Cycle 59 (B67): a bare `osc~` driven by the run-time queue starts at frequency 0
+            // (hvcc's generated C, paramsig-cycle59/hvcc_gen_C.txt: `sPhasor_k_init(&.., 0.0f, ..)`).
+            // The static-schedule path keeps its refusal (no corpus row moves, B26).
+            let q_osc = srp
+                .ctl
+                .as_ref()
+                .map(|c| c.queue.is_some() && c.oscs.contains(&src.index))
+                .unwrap_or(false);
             let freq = match src.args.first().and_then(|a| a.as_num()) {
                 Some(f) => f,
-                None if sig_freq && src.args.is_empty() => 0.0,
+                None if (sig_freq || q_osc) && src.args.is_empty() => 0.0,
                 None => {
                     return Err(format!("osc~ (node {}) has no numeric freq arg", src.index))
                 }
@@ -4708,6 +4716,8 @@ fn build_graph_module<'ctx>(
     let cyc = crate::control::drop_cyclone_bitwise_messages(patch);
     // Cycle 57 (B65 a): a control-only inlet of a cyclone comparison gets pd2hv's `var` (sig~).
     let cyc = crate::control::insert_cyclone_cmp_vars(&cyc);
+    // Cycle 59 (B67, B65 e): a control-only inlet of a VANILLA signal binop gets pd2hv's `var` too.
+    let cyc = crate::control::insert_binop_vars(&cyc);
     let desugared = crate::control::desugar_gui(&cyc);
     let patch = &desugared;
     let m = build_graph_module_inner(ctx, name, patch, noise_seeds, abi, max_sr)?;
@@ -7187,6 +7197,8 @@ fn build_ctl_rt<'ctx>(
     let kosc: Vec<(usize, usize, PointerValue)> = cp
         .oscs
         .iter()
+        // Cycle 59: a run-time queue plan's osc~ increments live in the queue's state cells.
+        .filter(|_| cp.queue.is_none())
         .filter_map(|node| slot_of(*node).map(|s| (*node, s)))
         // Cycle 42 (B38): a signal-frequency osc~ (f2sc slot) is evaluated in
         // the graph walk (`Signal::OscSig`); only its phase messages apply here.
@@ -7201,6 +7213,8 @@ fn build_ctl_rt<'ctx>(
     let sigs: Vec<(usize, PointerValue)> = cp
         .sigs
         .iter()
+        // Cycle 59: a run-time queue plan's sig~ values live in the queue's state cells.
+        .filter(|_| cp.queue.is_none())
         .enumerate()
         .map(|(i, (node, v0))| {
             let p = st.alloc(builder, f32t.into(), &format!("ksig{}_v", i));
@@ -7392,6 +7406,28 @@ fn build_ctl_rt<'ctx>(
         .queue
         .as_ref()
         .map(|q| build_queue_init(module, builder, st, sr, q, print_ctx));
+    // Cycle 59 (B67): the queue-driven osc~ increment cells start at the creation arg's increment
+    // (sPhasor_k_init, quotes paramsig-cycle59 [S4]: the constant osc~'s own `inc`).
+    let queue = queue.map(|mut qr| {
+        if let Some(q) = cp.queue.as_ref() {
+            for (node, c) in &q.osc_cells {
+                if let Some(slot) = slot_of(*node) {
+                    if oscs[slot].f2sc.is_some() {
+                        continue;
+                    }
+                    let w = qr.cells_off + *c as usize;
+                    builder
+                        .build_store(qwc(builder, qr.base, w, "q.oscinc"), oscs[slot].inc)
+                        .unwrap();
+                    qr.inc_words.push((*node, slot, w));
+                }
+            }
+            for (node, c) in &q.sig_cells {
+                qr.sig_words.push((*node, qr.cells_off + *c as usize));
+            }
+        }
+        qr
+    });
     let rt = CtlRt {
         now,
         ev,
@@ -7517,6 +7553,32 @@ fn emit_block_loop<'ctx>(
         }
         if let Some(q) = &cl.queue {
             emit_queue_delivery(ctx, builder, func, q, now_v);
+            // Cycle 59 (B67): the queue-driven signal cells, read AFTER this sample's due messages
+            // (Heavy_NAME.cpp's per-sample loop, quotes paramsig-cycle59 [Q2]): a sig~ is
+            // `__hv_varread_f` ([S2]), an osc~ the osc~ kernel with the cell's increment.
+            for (node, w) in q.sig_words.iter() {
+                let y = builder
+                    .build_load(f32t, qwc(builder, q.base, *w, "qsig.p"), "qsig.v")
+                    .unwrap()
+                    .into_float_value();
+                cache.insert(*node, y);
+            }
+            for (node, slot, w) in q.inc_words.iter() {
+                let inc = builder
+                    .build_load(i32t, qwc(builder, q.base, *w, "qosc.p"), "qosc_inc.v")
+                    .unwrap()
+                    .into_int_value();
+                let y = osc_sample(
+                    module,
+                    builder,
+                    fma_fn,
+                    f32t,
+                    i32t,
+                    oscs[*slot].phase_ptr,
+                    inc,
+                );
+                cache.insert(*node, y);
+            }
         }
         if cl.ndisp > 0 {
             let bcheck = ctx.append_basic_block(func, "ev.check");
@@ -8229,6 +8291,9 @@ fn emit_ctx_process<'ctx>(
             print_ctx: pctx,
             send: q.send,
             params: q.params.clone(),
+            cells_off: q.cells_off,
+            sig_words: q.sig_words.clone(),
+            inc_words: q.inc_words.clone(),
         }),
         k: ctl_k_slots
             .iter()
@@ -9606,13 +9671,14 @@ mod tests {
         );
     }
 
-    /// A `-~` / `/~` with no scalar arg AND no signal on inlet 1 is an honest
-    /// hard error, never a silent guess (C6) — same discipline as `*~`/`+~`.
+    /// A `/~` with no scalar arg AND no signal on inlet 1 is an honest hard error, never a silent guess
+    /// (C6). Cycle 59: an arg-less `-~` is pd2hv's k = 0.0 (paramsig-cycle59 [P1]), hv2ir's `f_` identity
+    /// ([V2]): it lowers exactly as `-~ 0`.
     #[test]
     fn sub_div_with_no_second_operand_is_error() {
         let ctx = Context::create();
-        for class in ["-~", "/~"] {
-            let pd = format!(
+        let pd = |class: &str| {
+            format!(
                 "#N canvas 0 0 300 200 10;\n\
                  #X obj 23 21 osc~ 440;\n\
                  #X obj 23 51 {};\n\
@@ -9621,38 +9687,47 @@ mod tests {
                  #X connect 1 0 2 0;\n\
                  #X connect 1 0 2 1;\n",
                 class
-            );
-            let patch = pdparse::parse_patch(&pd).expect("parses");
-            let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
-            assert!(
-                err.contains("no signal on inlet 1") || err.contains("no connection into"),
-                "{}: {}",
-                class,
-                err
-            );
-        }
-    }
-
-    /// A `+~` with no scalar arg AND no signal on inlet 1 is an honest hard
-    /// error, never a silent guess (C6) — same discipline as `*~`.
-    #[test]
-    fn add_with_no_second_operand_is_error() {
-        // osc~ 440 -> +~ (no arg), second inlet left unfed.
-        let pd = "#N canvas 0 0 300 200 10;\n\
-            #X obj 23 21 osc~ 440;\n\
-            #X obj 23 51 +~;\n\
-            #X obj 23 81 dac~;\n\
-            #X connect 0 0 1 0;\n\
-            #X connect 1 0 2 0;\n\
-            #X connect 1 0 2 1;\n";
-        let ctx = Context::create();
-        let patch = pdparse::parse_patch(pd).expect("parses");
+            )
+        };
+        let patch = pdparse::parse_patch(&pd("/~")).expect("parses");
         let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
         assert!(
             err.contains("no signal on inlet 1") || err.contains("no connection into"),
-            "{}",
+            "/~: {}",
             err
         );
+        let ir = |c: &str| {
+            let p = pdparse::parse_patch(&pd(c)).expect("parses");
+            let m = build_module_from_graph(&ctx, "m", &p).expect("lowers");
+            m.print_to_string().to_string()
+        };
+        assert_eq!(ir("-~"), ir("-~ 0"));
+    }
+
+    /// Cycle 59: an arg-less `+~` with nothing on inlet 1 is pd2hv's k = 0.0 (paramsig-cycle59 [P1]),
+    /// hv2ir's `f_` identity ([V2] lines 101-126): it lowers exactly as `+~ 0` (before cycle 59: refused).
+    #[test]
+    fn add_with_no_second_operand_is_error() {
+        // osc~ 440 -> +~ (no arg), second inlet left unfed.
+        let pd = |c: &str| {
+            format!(
+                "#N canvas 0 0 300 200 10;\n\
+                 #X obj 23 21 osc~ 440;\n\
+                 #X obj 23 51 {};\n\
+                 #X obj 23 81 dac~;\n\
+                 #X connect 0 0 1 0;\n\
+                 #X connect 1 0 2 0;\n\
+                 #X connect 1 0 2 1;\n",
+                c
+            )
+        };
+        let ctx = Context::create();
+        let ir = |c: &str| {
+            let p = pdparse::parse_patch(&pd(c)).expect("parses");
+            let m = build_module_from_graph(&ctx, "m", &p).expect("lowers");
+            m.print_to_string().to_string()
+        };
+        assert_eq!(ir("+~"), ir("+~ 0"));
     }
 
     /// A `*~` with no scalar arg AND no signal on inlet 1 is an honest hard
@@ -17145,6 +17220,12 @@ struct QueueRt<'ctx> {
     send: Option<FunctionValue<'ctx>>,
     /// Cycle 58: the parameter descriptor (exported by the ctx ABI only, `pdlang_param_info`).
     params: Vec<crate::control::HostParam>,
+    /// Cycle 59 (B67): the word index of the first state cell (QLayout::cells).
+    cells_off: usize,
+    /// Cycle 59: per queue-driven sig~: (node, word of its f32 value cell).
+    sig_words: Vec<(usize, usize)>,
+    /// Cycle 59: per queue-driven osc~: (node, phase slot, word of its i32 increment cell).
+    inc_words: Vec<(usize, usize, usize)>,
 }
 
 /// Every constant ms a `SetMs` statement uses (their samples are computed by init).
@@ -17287,6 +17368,9 @@ fn build_queue_init<'ctx>(
         print_ctx,
         send,
         params: q.params.clone(),
+        cells_off: lay.cells,
+        sig_words: Vec::new(),
+        inc_words: Vec::new(),
     }
 }
 
@@ -18376,6 +18460,38 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     b.build_store(qwc(b, self.base, self.lay.ds + d, "dsp"), s)
                         .unwrap();
                 }
+                QStmt::SetInc { cell, f } => {
+                    // Cycle 59 (B67): sPhasor_k_updateFrequency HV_SIMD_NONE (quotes paramsig-cycle59
+                    // [S3]): step.s = (hv_int32_t)(f * (HV_PHASOR_2_32 / r)), r = the run-time sr
+                    // (double), the product in double, C truncation (fptosi, as the static
+                    // `freq_to_inc`); inc = step.s; the phase is kept.
+                    let x = self.v(f, loc);
+                    let lo = b
+                        .build_int_z_extend(self.ldi(self.lay.sr64, "srlo"), i64t, "srlo64")
+                        .unwrap();
+                    let hi = b
+                        .build_int_z_extend(self.ldi(self.lay.sr64 + 1, "srhi"), i64t, "srhi64")
+                        .unwrap();
+                    let hs = b
+                        .build_left_shift(hi, i64t.const_int(32, false), "srhs")
+                        .unwrap();
+                    let bits = b.build_or(hs, lo, "srbits").unwrap();
+                    let sr = b
+                        .build_bit_cast(bits, f64t, "sr64")
+                        .unwrap()
+                        .into_float_value();
+                    let scale = b
+                        .build_float_div(f64t.const_float(4294967296.0), sr, "two32_over_sr")
+                        .unwrap();
+                    let xe = b.build_float_ext(x, f64t, "fe").unwrap();
+                    let prod = b.build_float_mul(xe, scale, "freq_scaled").unwrap();
+                    let inc = b.build_float_to_signed_int(prod, i32t, "inc").unwrap();
+                    b.build_store(
+                        qwc(b, self.base, self.lay.cells + *cell as usize, "incp"),
+                        inc,
+                    )
+                    .unwrap();
+                }
             }
         }
     }
@@ -18422,6 +18538,17 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             B::Gte => cmp(FP::OGE),
             B::Eq => cmp(FP::OEQ),
             B::Neq => cmp(FP::UNE),
+            // Cycle 59 (B67, `mtof` on a run-time value): HvControlBinop.c:57 `(f > 0.0f) ?
+            // hv_pow_f(f, k) : 0.0f`, hv_pow_f = libm `powf` (HvUtils.h:258; D-OP1: a nobuiltin libm
+            // call, as the cyclone kernels). The call is evaluated unconditionally and selected away
+            // for f <= 0 (powf has no side effect the patch can observe).
+            B::Pow => {
+                let pos = b.build_float_compare(FP::OGT, f, zero, "powpos").unwrap();
+                let p = libm_call_f32(self.module, b, f32t, "powf", &[f, k]);
+                b.build_select(pos, p, zero, "powv")
+                    .unwrap()
+                    .into_float_value()
+            }
             _ => unreachable!("not a run-time queue binop (control::rt_binop_ok)"),
         }
     }
@@ -19277,5 +19404,72 @@ mod host_param_tests {
         let r = build_module_from_graph(&ctx, "r", &pdparse::parse_patch(&pd).unwrap())
             .expect("the render ABI lowers it");
         assert!(r.get_function("pdlang_param_info").is_none());
+    }
+}
+
+#[cfg(test)]
+mod param_signal_tests {
+    //! Cycle 59 (w1-paramsig, B67): the run-time queue drives the signal graph through state cells
+    //! (`harness/evidence/paramsig-cycle59/hvcc_quotes.txt` [S1]-[S4] [Q2]).
+    use super::*;
+
+    fn ir(pd: &str) -> String {
+        let ctx = Context::create();
+        let p = crate::pdparse::parse_patch(pd).expect("parses");
+        let m = build_ctx_module_from_graph_opts(&ctx, "t", &p, None, 192_000).expect("lowers");
+        let s = m.print_to_string().to_string();
+        // The module borrows `ctx`: drop it before `ctx` goes (a tail expression would outlive it).
+        drop(m);
+        s
+    }
+
+    const HEAVYTEST_SHAPE: &str = "#N canvas 0 0 100 100 10;\n#X obj 0 0 r Osc1 @owl A;\n#X obj 0 0 *~ 2000;\n\
+        #X obj 0 0 osc~;\n#X obj 0 0 r Osc3 @owl C;\n#X obj 0 0 osc~;\n#X obj 0 0 +~;\n#X obj 0 0 dac~;\n\
+        #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n#X connect 2 0 5 0;\n\
+        #X connect 4 0 5 0;\n#X connect 5 0 6 0;\n";
+
+    #[test]
+    fn queue_cells_are_read_in_the_sample_loop_and_written_by_the_dispatch() {
+        let s = ir(HEAVYTEST_SHAPE);
+        assert!(s.contains("pdlang_q_run"));
+        assert!(
+            s.contains("%qsig.v = load float"),
+            "the var read per sample"
+        );
+        assert!(
+            s.contains("%qosc_inc.v = load i32"),
+            "the osc~ increment read per sample"
+        );
+        // the dispatch: f * (2^32 / sr) in double, fptosi to i32.
+        assert!(s.contains("two32_over_sr") && s.contains("fptosi double"));
+        // the osc~ init increment stored into its queue cell by init.
+        assert!(s.contains("q.oscinc"));
+    }
+
+    #[test]
+    fn mtof_on_a_parameter_calls_libm_powf_nobuiltin() {
+        let pd =
+            "#N canvas 0 0 100 100 10;\n#X obj 0 0 r N @hv_param 0 127 60;\n#X obj 0 0 mtof;\n\
+                  #X obj 0 0 osc~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+                  #X connect 2 0 3 0;\n";
+        let s = ir(pd);
+        assert!(
+            s.contains("declare float @powf(float, float)"),
+            "{}",
+            &s[..400.min(s.len())]
+        );
+        assert!(s.contains("call float @powf(") && s.contains("nobuiltin"));
+        assert!(
+            !s.contains("llvm.pow"),
+            "no LLVM pow intrinsic (D-OP1: the libm call)"
+        );
+    }
+
+    #[test]
+    fn a_patch_without_the_coupling_has_no_queue_signal_reads() {
+        let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 r A @hv_param;\n#X obj 0 0 print A;\n\
+                  #X obj 0 0 osc~ 3;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n";
+        let s = ir(pd);
+        assert!(!s.contains("qsig.v") && !s.contains("qosc_inc.v") && !s.contains("q.oscinc"));
     }
 }
