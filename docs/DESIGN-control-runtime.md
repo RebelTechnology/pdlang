@@ -1712,3 +1712,69 @@ targets and MATCHES hvcc (the first of the five).
    lifted); II: the `pipe` 8-slot bound (B77), and its abstraction noise~ seeds are not mapped (two noise~ of one class);
    IV: `tonic`'s arrays; V: `s~` in a signal sub-patch. The census (`census_step6.txt`) is unchanged from master: it sees
    queue refusals only. A snapshot~ pair tied on one leaf is still refused (DFS connection order not modelled).
+
+## 36. B79 (`[symbol stop(` into `delay`), FascinationMachine III gated + benchmarked, `s~` / `r~` inside a signal sub-patch (cycle 71, B-OP5 step 7)
+
+Quotes `harness/evidence/fm7-cycle71/hvcc_quotes.txt` (quotes.py, stale 0, committed before any code); predictions
+`predicted.txt` (+ ADDENDUM 1); logs under `harness/evidence/fm7-cycle71/logs/`.
+
+1. **B79, a wrong output on master.** hvcc's generated `__switchcase` ([W1], ControlSwitchcase.get_C_impl) sets
+   `msgIndex = 1` when element 0 hashes to `symbol` and switches on `msg_getHash(m, msgIndex)`; the chosen outlet gets
+   the ORIGINAL message. A lone `symbol` reads past the end: `hv_assert` in msg_getHash ([W2]); hvcc's reference build
+   aborts (measured, `logs/e71a_hvcc_assert.log`). delay.pd ([W5]) routes inlet 0 through `__switchcase stop`. The
+   queue path expands delay.pd verbatim (its generic `switchcase` already had the rule); the STATIC schedule and the
+   TIMED table hand-write `del` / `delay` and tested element 0 only, so `[symbol stop(` took the default (clear +
+   reschedule): an extra bang (del18, p71a). Fix: `control::switchcase_key` (hvcc's msgIndex rule) + `del_is_stop`,
+   used by both hand-written paths; a lone `symbol` is refused (`DEL_LONE_SYMBOL_REFUSAL`; corpus-errors `e71a`, where
+   the static schedule's symbol text is the one reported). The default path is unchanged (the time is set only by a
+   float element 0, [W6]).
+2. **Switchcase audit** ([A1]: every libs/pd file naming `__switchcase`, with the connections into it computed from
+   the text). metro / pipe / line / timer on the queue expand the abstraction (generic rule): `p71c` (`symbol stop`
+   into a running metro) PASS on master and branch. sel / select / route / swap / random are value-object templates
+   through the generic static switchcase (rule present): `p71e` (sel, `symbol foo` / `symbol baz`) PASS; `p71d` (route
+   with a symbol) is REFUSED by the static schedule's symbol rule (no wrong output). pipe / line / spigot have no
+   switchcase in hvcc (pipe's flush / clear compare element 0 only, as pdlang). threshold~'s switchcase IS fed by its
+   left `inlet~ -~>` (`set` -> slice -> `__schmitt~f` inlet 1); pdlang makes every left-inlet message a no-op (cycle
+   53, p53c measured = hvcc), the same with or without the symbol skip. delwrite~ / tab*~ control messages are not
+   lowered. w2-forms1's 18 delay forms: del18 PASS (was FAIL), the other 15 control rows PASS as on master, del14 /
+   del15 refused with the same texts (`logs/delforms_master.log`, `delforms_b79.log`).
+3. **FascinationMachine III gated.** `ci/run.sh full` ends with `fm_gate_run`: `harness/fm_report.py --top
+   FascinationMachineIII.pd --gate FascinationMachineIII.pd --events-dir harness/evidence/fm6-cycle70` (the cycle-70
+   parity events), which exits 1 unless III's line is `PARITY MATCH` (natH / descN MATCH, ARM links, aN / aW inf or
+   >= 90 dB). `ci/run.sh fm-gate` runs the leg alone. I, II, IV, V stay report-only (`ci/run.sh fm`). Wall: 18 s
+   (`logs/fm_gate.log`); the FAIL path of the same code shown on V (`logs/fm_gate_negative.log`, exit 1). hvcc's build
+   and run are unchanged (the same fm_report.py functions; only the patch selection and the exit code are new).
+4. **III benchmarked** (`bench71.py`, the bench64 method, 11 interleaved reps, report-only, D19): hvcc gcc -O2
+   HV_SIMD_NONE 105.10 ns/sample vs pdlang 117.12 ns/sample (ratio 1.114, pdlang SLOWER), outputs byte-identical over
+   179 200 samples. ARM `.text` (Cortex-M4F -O2): pdlang `p_a.o` 164 868 B vs hvcc 52 512 B (patch 38 800 + runtime
+   13 712), 3.14x larger. Both are G4 findings, not fixed here.
+5. **`s~` / `r~` inside a signal sub-patch** ([R1]-[R13]). Measured first: hvcc's own C for V reads the birds
+   `$0-modall` var (`__hv_varread_f`, process loop line 3337) BEFORE writing it (line 3562): the previous sample,
+   where the flat rule says the current one. Model: remap_send_receive (root, all names, BEFORE reduce) removes s~ /
+   r~ and add_object's `__var~f` + `__varwrite~f` (the s~'s input) and a `__varread~f` (the r~'s outlet) at the END
+   of the s~ / r~'s OWN graph's dict, after every kept object (graphs, IR objects incl. `inlet~` / `outlet~`) and
+   before every object reduce replaces (dac~ / adc~ / HLang binops). Leaves in dict order with depth-first parents;
+   the varread is a root, placed by the first leaf that reaches it. So: read first (Delayed) iff the write's own chain
+   or a KEPT leaf of the graph reaches it; write first (Alias) iff only REPLACED leaves do. Built:
+   `control::SIGSUB_SENDRECV_CLASSES` pass the cycle-62 guard; `slice0::SendRecvPlan::sub_graph_reads` +
+   `HvGraphs::var_read_first` resolve each r~ for the proved shapes: every send / receive of the patch in sub-canvases,
+   one canvas per name, one connected s~ per name, one sending name per canvas, and (with delay lines in the patch) no
+   delay-line object in an s~ input chain; DelayPlan's cycle-66 guard exempts these classes only then. Everything else
+   is refused with its cause (unit tests `slice0::fm7_cycle71_tests::sub_graph_refusals`; corpus-errors `e71b`).
+   Probes (goldens = hvcc native + emcc before any pdlang run, `logs/probes_hvcc_only_step4.log`): p71f (outlet~ leaf:
+   Delayed), p71g (a dac~ inside the sub: Alias), p71h (two `$0` instances, V's birds shape) PASS aN / aW inf; n71b
+   (the flat rule's golden) rejected (`logs/probes_step4.log`). V's birds: `var_read_first` = read first, = hvcc's C
+   (unit test `fm_v_birds_read_first`).
+6. **V's next blocker (measured, `logs/fm.log`)**: `delread~ (node 5242914) has an incoming edge ...: runtime
+   delay-time messages are not supported` -- pingpong5~'s delay time driven by a control message (slice0 DelayPlan).
+   With only the cycle-62 guard lifted (before the slice0 change), the first refusal was the control part's
+   `@hv __random` (inside `random`) on the run-time queue; both stand between V and a parity row. V's s~ resolution is
+   therefore proved by the model and hvcc's C, not by a V render.
+7. **Measured.** compare-bin x2 vs debug master `614d017`: corpus 2436 / 0 differing, corpus-errors 1080 / 0, negative
+   336 / 0, rc scan 0 / 293 (= predicted both times). Unit tests: lib 441 -> 446 (+2 B79 `control::timed_tests`, +3
+   `slice0::fm7_cycle71_tests`).
+8. **Limits.** A name used in two graphs, an s~ / r~ at the root beside one in a sub-patch, two connected s~ of one
+   name in a sub-patch, two sending names in one canvas, a delay-line object in an s~ input chain, a sub-patch r~
+   reaching a leaf of unmodelled class or an outlet message: refused (hvcc accepts them). `throw~` / `catch~` and the
+   table classes inside a sub-patch keep the cycle-62 refusal. route with a symbol message stays refused (static
+   symbol rule).
