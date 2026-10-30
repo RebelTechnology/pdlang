@@ -764,7 +764,8 @@ cyclone () {
 # 42 rows, ~45 s.
 # Cycle 62 judge (B72): + w1-sigsub's signal sub-patch rows and the cycle-62 judge's j50-j52 / jn50. 53 rows, ~52 s.
 # Cycle 63 judge (B54/B70): + w1-fire1's rows (hvcc's speed patches test-01-fire / test-03-fire verbatim, p63a-d, n63,
-# the 9 retired line~ / comma rows) and the cycle-63 judge's j54 / jn54. 71 rows, ~75 s.("$HARNESS/evidence/hvparam-cycle58/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle58/paramvec-rows.txt"
+# the 9 retired line~ / comma rows) and the cycle-63 judge's j54 / jn54. 71 rows, ~75 s.
+PARAMVEC_LISTS=("$HARNESS/evidence/hvparam-cycle58/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle58/paramvec-rows.txt"
                 "$HARNESS/evidence/paramsig-cycle59/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle59/paramvec-rows.txt"
                 "$HARNESS/evidence/queueops-cycle60/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle60/paramvec-rows.txt"
                 "$HARNESS/evidence/adc-cycle61/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle61/paramvec-rows.txt"
