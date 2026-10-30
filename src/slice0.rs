@@ -1601,11 +1601,19 @@ impl DelayPlan {
                     .unwrap_or(false)
         });
         if hv_mode {
-            if let Some(o) = patch
+            // Cycle 71 (w1-fm7): when every signal send / receive is inside a sub-canvas,
+            // `SendRecvPlan::sub_graph_reads` orders them (or refuses with its cause), and this delay model refuses
+            // any delay-line order an `s~` leaf would decide (`s~` is neither kept nor replaced in `before`).
+            let sr_all_sub = patch
                 .nodes
                 .iter()
-                .find(|n| HV_SEQ_OTHER_ORDER.contains(&n.name.as_str()))
-            {
+                .filter(|n| sendrecv_class(&n.name).is_some())
+                .all(|n| n.index / pdparse::SUB_BASE != 0);
+            if let Some(o) = patch.nodes.iter().find(|n| {
+                HV_SEQ_OTHER_ORDER.contains(&n.name.as_str())
+                    && !(sr_all_sub
+                        && crate::control::SIGSUB_SENDRECV_CLASSES.contains(&n.name.as_str()))
+            }) {
                 return Err(format!(
                     "{} (node {}): a patch with a delay line inside a signal sub-patch AND a signal \
                      send / receive / throw / catch / table object is not lowered: their relative order \
@@ -2339,6 +2347,122 @@ impl<'p> HvGraphs<'p> {
             )),
         }
     }
+
+    /// Cycle 71 (w1-fm7, B-OP5 step 7): does hvcc run the `__varread~f` of `r~` node `r` BEFORE the
+    /// `__varwrite~f` of `s~` node `s` (both in ONE sub-canvas `g`)? Quotes fm7-cycle71: remap_send_receive
+    /// [R5] (before reduce [R4]) removes the s~ / r~ and add_object's the var objects at the END of `g`'s dict
+    /// [R8]: after every kept object ([R9]: graphs, IR objects incl. `outlet~` [R13]), before every object reduce
+    /// replaces (dac~ / adc~ / the HLang binops, [R9]). Leaves in dict order, parents depth-first [R10]-[R12]; the
+    /// varread is a root, so it is placed by the first leaf whose parents reach it. Hence: read first iff the
+    /// write's own input chain reaches the read, or a KEPT leaf of `g` does; write first iff only REPLACED leaves
+    /// reach it. Any other relevant leaf (a class whose kept / replaced status is not modelled, an edge leaving `g`
+    /// that is not a kept signal let) or no leaf at all: `Err` (refused with its cause, C6).
+    fn var_read_first(&self, s: usize, r: usize) -> Result<bool, String> {
+        use std::collections::{BTreeSet, HashMap};
+        let g = self.canvas_of(s);
+        if self.canvas_of(r) != g {
+            return Err("internal: s~ and r~ in different graphs".to_string());
+        }
+        let mut preds: HashMap<HvItem, BTreeSet<HvItem>> = HashMap::new();
+        let mut has_out: BTreeSet<HvItem> = BTreeSet::new();
+        let mut ext: BTreeSet<HvItem> = BTreeSet::new();
+        let mut items: BTreeSet<HvItem> = BTreeSet::new();
+        for n in &self.patch.nodes {
+            if n.kind == pdparse::NodeKind::Placeholder && n.name == "restore" {
+                continue;
+            }
+            if let Some(it) = self.rep(g, n.index) {
+                items.insert(it);
+            }
+        }
+        for e in &self.patch.edges {
+            match (self.rep(g, e.src_node), self.rep(g, e.dst_node)) {
+                (Some(a), Some(b)) if a != b => {
+                    preds.entry(b).or_default().insert(a);
+                    has_out.insert(a);
+                }
+                (Some(a), None) => {
+                    let let_out = match a {
+                        HvItem::Node(sn) => self
+                            .patch
+                            .node(sn)
+                            .map(|n| pdparse::is_sig_let(&n.name))
+                            .unwrap_or(false),
+                        HvItem::Graph(_) => false,
+                    };
+                    if !let_out {
+                        ext.insert(a);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let closure = |it: HvItem| -> BTreeSet<HvItem> {
+            let mut seen: BTreeSet<HvItem> = BTreeSet::new();
+            let mut st = vec![it];
+            seen.insert(it);
+            while let Some(z) = st.pop() {
+                for p in preds.get(&z).into_iter().flatten() {
+                    if seen.insert(*p) {
+                        st.push(*p);
+                    }
+                }
+            }
+            seen
+        };
+        let (rd, wr) = (HvItem::Node(r), HvItem::Node(s));
+        if closure(wr).contains(&rd) {
+            return Ok(true); // the write's input chain pulls the read first ([R11])
+        }
+        let (mut kept, mut replaced) = (false, false);
+        for it in items.iter().copied() {
+            if it == wr || !closure(it).contains(&rd) {
+                continue;
+            }
+            let nm = match it {
+                HvItem::Node(n) => self
+                    .patch
+                    .node(n)
+                    .map(|n| n.name.clone())
+                    .unwrap_or_default(),
+                HvItem::Graph(c) => format!("sub-canvas {}", c),
+            };
+            if ext.contains(&it) {
+                return Err(format!(
+                    "`{}` inside the sub-patch sends a message out of it on the path of a signal `r~`: hvcc's \
+                     leaf there is the sub-patch's `outlet`, whose place in the signal order pdlang does not \
+                     model (B-OP3 S5, cycle 71)",
+                    nm
+                ));
+            }
+            if has_out.contains(&it) {
+                continue;
+            }
+            match it {
+                HvItem::Graph(_) => kept = true,
+                HvItem::Node(_) if HV_REPLACED.contains(&nm.as_str()) => replaced = true,
+                HvItem::Node(_) if HV_KEPT_LIB.contains(&nm.as_str()) || pdparse::is_sig_let(&nm) => {
+                    kept = true
+                }
+                HvItem::Node(_) => {
+                    return Err(format!(
+                        "`{}` ends a path from a signal `r~` inside a signal sub-patch: whether hvcc keeps it in \
+                         place or re-adds it at the end of its graph (reduce) is not modelled (B-OP3 S5, cycle 71)",
+                        nm
+                    ))
+                }
+            }
+        }
+        match (kept, replaced) {
+            (true, _) => Ok(true),
+            (false, true) => Ok(false),
+            (false, false) => Err(
+                "a signal `r~` inside a signal sub-patch is reached from no leaf of its graph: hvcc's signal \
+                 order for it is not modelled (B-OP3 S5, cycle 71)"
+                    .to_string(),
+            ),
+        }
+    }
 }
 
 /// Cycle 70 (w1-fm6, Rule G): the order (indices into `nodes`, the queue plan's snapshot~ order) in which hvcc runs
@@ -2605,6 +2729,12 @@ impl SendRecvPlan {
         if objs.is_empty() {
             return Ok(plan);
         }
+        // Cycle 71 (w1-fm7, B-OP5 step 7): an s~ / r~ inside a signal sub-patch takes hvcc's per-graph order
+        // (`sub_graph_reads`); every other patch keeps the historical rules below unchanged.
+        if objs.iter().any(|(ni, _, _)| ni / pdparse::SUB_BASE != 0) {
+            Self::sub_graph_reads(patch, &mut plan, &objs)?;
+            return Ok(plan);
+        }
         if !plan.delay.is_empty() {
             return Err(format!(
                 "{} (node {}) in a patch with delwrite~/delread~: the relative schedule order of \
@@ -2729,6 +2859,141 @@ impl SendRecvPlan {
             plan.reads.insert(*ri, kind);
         }
         Ok(plan)
+    }
+
+    /// Cycle 71 (w1-fm7, B-OP5 step 7, B74 (b)): resolve every `r~` of a patch with an `s~` / `r~` inside a signal
+    /// sub-patch by hvcc's per-graph order (`HvGraphs::var_read_first`, quotes fm7-cycle71 [R1]-[R13]). The shapes
+    /// proved: every send / receive of the patch inside sub-canvases (none at the root), every object of a name in
+    /// ONE canvas, at most one name with a connected `s~` per canvas, at most one connected `s~` per name, and (with
+    /// delay lines in the patch) no delay-line object in any `s~`'s input chain, so the var and the delay lines share
+    /// no value that depends on where in the sample pdlang evaluates it. Anything else: refused with its cause.
+    fn sub_graph_reads(
+        patch: &Patch,
+        plan: &mut SendRecvPlan,
+        objs: &[(usize, bool, String)],
+    ) -> Result<(), String> {
+        use std::collections::{HashMap, HashSet};
+        let cv = |ni: usize| ni / pdparse::SUB_BASE;
+        let nm_of = |ni: usize| patch.node(ni).map(|n| n.name.clone()).unwrap_or_default();
+        if let Some((ni, _, _)) = objs.iter().find(|(ni, _, _)| cv(*ni) == 0) {
+            return Err(format!(
+                "{} (node {}): a signal send / receive at the root of a patch that has one inside a signal \
+                 sub-patch: their order across graphs is not modelled (B-OP3 S5, cycle 71)",
+                nm_of(*ni),
+                ni
+            ));
+        }
+        let mut canvas_of_name: HashMap<&str, usize> = HashMap::new();
+        for (ni, _, nm) in objs {
+            if let Some(c) = canvas_of_name.insert(nm.as_str(), cv(*ni)) {
+                if c != cv(*ni) {
+                    return Err(format!(
+                        "{} (node {}): the signal send / receive name is used in two graphs (sub-canvases {} and \
+                         {}): hvcc's order of its var across graphs is not modelled (B-OP3 S5, cycle 71)",
+                        nm_of(*ni),
+                        ni,
+                        c,
+                        cv(*ni)
+                    ));
+                }
+            }
+        }
+        let connected = |ni: usize| patch.edges.iter().any(|e| e.dst_node == ni);
+        let mut send_names: HashMap<usize, HashSet<&str>> = HashMap::new();
+        for (ni, is_send, nm) in objs {
+            if *is_send && connected(*ni) {
+                send_names.entry(cv(*ni)).or_default().insert(nm.as_str());
+            }
+        }
+        if let Some((c, _)) = send_names.iter().find(|(_, v)| v.len() > 1) {
+            return Err(format!(
+                "sub-canvas {} holds connected signal sends of more than one name: the order of their \
+                 __varwrite~f leaves (remap order) is not modelled inside a signal sub-patch (B-OP3 S5, cycle 71)",
+                c
+            ));
+        }
+        let ancestors = |start: usize| -> HashSet<usize> {
+            let mut seen: HashSet<usize> = HashSet::new();
+            let mut stack = vec![start];
+            while let Some(x) = stack.pop() {
+                for e in patch.edges.iter().filter(|e| e.dst_node == x) {
+                    if seen.insert(e.src_node) {
+                        stack.push(e.src_node);
+                    }
+                }
+            }
+            seen
+        };
+        let hg = HvGraphs::delay(patch);
+        for (ri, is_send, nm) in objs {
+            if *is_send {
+                if !plan.delay.is_empty() && connected(*ri) {
+                    if let Some(d) = ancestors(*ri).into_iter().find(|x| {
+                        patch
+                            .node(*x)
+                            .map(|n| {
+                                crate::control::SIGSUB_DELAY_CLASSES.contains(&n.name.as_str())
+                            })
+                            .unwrap_or(false)
+                    }) {
+                        return Err(format!(
+                            "{} (node {}): its input chain holds the delay-line object node {}: the order of a \
+                             __varwrite~f against the delay line's reads and writes is not modelled (B-OP3 S5, \
+                             cycle 71)",
+                            nm_of(*ri),
+                            ri,
+                            d
+                        ));
+                    }
+                }
+                continue;
+            }
+            let disp = nm
+                .strip_prefix("sndrcv_sig_")
+                .or_else(|| nm.strip_prefix("thrwctch_sig_"))
+                .unwrap_or(nm);
+            let sends: Vec<usize> = objs
+                .iter()
+                .filter(|(ni, s, n)| *s && n == nm && connected(*ni))
+                .map(|(ni, _, _)| *ni)
+                .collect();
+            let kind = match sends.as_slice() {
+                [] => ReadKind::Error(format!(
+                    "r~ (node {}) `{}` has no connected s~ with that name: hvcc drops it and its \
+                     connections (unconnected-inlet semantics not reproduced in pdlang)",
+                    ri, disp
+                )),
+                [s] if !patch.edges.iter().any(|e| e.src_node == *ri) => ReadKind::Alias(*s), // value unused
+                [s] => {
+                    let first = hg.var_read_first(*s, *ri).map_err(|cause| {
+                        format!(
+                            "{} (node {}) `{}` inside a signal sub-patch: {}",
+                            nm_of(*ri),
+                            ri,
+                            disp,
+                            cause
+                        )
+                    })?;
+                    if first {
+                        ReadKind::Delayed(*s)
+                    } else {
+                        ReadKind::Alias(*s)
+                    }
+                }
+                _ => {
+                    return Err(format!(
+                        "{} (node {}) `{}` inside a signal sub-patch has {} connected s~: only one is modelled \
+                         (B-OP3 S5, cycle 71)",
+                        nm_of(*ri),
+                        ri,
+                        disp,
+                        sends.len()
+                    ))
+                }
+            };
+            plan.reads.insert(*ri, kind);
+        }
+        Ok(())
     }
 
     /// Intern the one-sample var slot written by `s~` node `s`.
@@ -22458,8 +22723,12 @@ mod fm2_cycle66_tests {
         let e = DelayPlan::build(&parse(&mixed)).expect_err("refused");
         assert!(e.contains("cycle 66") && e.contains("s~"), "{}", e);
         assert!(crate::control::check_sig_subpatch(&parse(SUB_READ_FIRST)).is_ok());
+        // Cycle 71: `s~` inside a sub-patch passes the S5 check (SendRecvPlan::sub_graph_reads orders it);
+        // `throw~` keeps the order-class refusal.
         let s_in_sub = SUB_READ_FIRST.replace("delwrite~ t 100", "s~ t");
-        let e = crate::control::check_sig_subpatch(&parse(&s_in_sub)).expect_err("refused");
+        assert!(crate::control::check_sig_subpatch(&parse(&s_in_sub)).is_ok());
+        let t_in_sub = SUB_READ_FIRST.replace("delwrite~ t 100", "throw~ t");
+        let e = crate::control::check_sig_subpatch(&parse(&t_in_sub)).expect_err("refused");
         assert!(e.contains("order-dependent class"), "{}", e);
     }
 
@@ -22569,6 +22838,124 @@ mod fm6_cycle70_tests {
             HvGraphs::delay(&q).before(B + 1, B + 3).unwrap_err(),
             "`+` ends a path through a delay-line read / write inside a signal sub-patch: whether hvcc keeps it \
              in place or re-adds it at the end of its graph (reduce) is not modelled (B-OP3 S5, cycle 66)"
+        );
+    }
+}
+
+/// Cycle 71 (w1-fm7, B-OP5 step 7): signal `s~` / `r~` inside a signal sub-patch in hvcc's per-graph order
+/// (quotes `harness/evidence/fm7-cycle71/hvcc_quotes.txt` [R1]-[R13]).
+#[cfg(test)]
+mod fm7_cycle71_tests {
+    use super::*;
+
+    const B: usize = pdparse::SUB_BASE;
+
+    fn load(rel: &str) -> Patch {
+        let path = format!(
+            "{}/../harness/evidence/fm7-cycle71/probes/{}",
+            env!("CARGO_MANIFEST_DIR"),
+            rel
+        );
+        let text = std::fs::read_to_string(&path).expect("probe");
+        crate::pdtree::load_patch_file(&path, &text).expect("loads")
+    }
+
+    fn reads(p: &Patch) -> Vec<(usize, ReadKind)> {
+        let srp = SendRecvPlan::build(p).expect("plans");
+        let mut v: Vec<(usize, ReadKind)> = srp.reads.into_iter().collect();
+        v.sort_by_key(|x| x.0);
+        v
+    }
+
+    /// p71f: outlet~ (a kept IR leaf) reaches the read first -> the previous sample; p71g: only a dac~ (replaced by
+    /// reduce, after the remap's varwrite) reaches it -> the current sample; p71h: two `$0` instances, each its own
+    /// var in its own graph, both read first.
+    #[test]
+    fn sub_graph_read_order_probes() {
+        assert_eq!(
+            reads(&load("p71f_sr_sub_read_first.pd")),
+            vec![(B + 2, ReadKind::Delayed(B + 1))]
+        );
+        assert_eq!(
+            reads(&load("p71g_sr_sub_dac_write_first.pd")),
+            vec![(B + 2, ReadKind::Alias(B + 1))]
+        );
+        let r = reads(&load("p71h_two_instances_dollar0.pd"));
+        assert_eq!(r.len(), 2, "{:?}", r);
+        for (ri, k) in r {
+            assert_eq!(k, ReadKind::Delayed(ri - 1), "instance read {}", ri);
+        }
+    }
+
+    /// The refused shapes keep a cause (C6): an s~ / r~ at the root beside one in a sub-patch, one name in two
+    /// graphs, two connected s~ of one name in a sub-patch, a sub-patch read reaching an unmodelled leaf.
+    #[test]
+    fn sub_graph_refusals() {
+        let base = "#N canvas 0 0 400 300 10;\n#X obj 10 10 sig~ 1;\n#N canvas 0 0 300 200 sr 0;\n\
+            #X obj 10 10 inlet~;\n#X obj 10 60 s~ q;\n#X obj 100 10 r~ q;\n#X obj 100 60 outlet~;\n\
+            #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X restore 10 50 pd sr;\n#X obj 10 90 dac~;\n\
+            #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+        let parse = |t: &str| crate::pdtree::parse_patch_file("t.pd", t).expect("parses");
+        let root = base.replace(
+            "#X obj 10 90 dac~;\n",
+            "#X obj 10 90 dac~;\n#X obj 200 10 r~ z;\n",
+        );
+        let e = SendRecvPlan::build(&parse(&root)).unwrap_err();
+        assert!(e.contains("at the root") && e.contains("cycle 71"), "{}", e);
+        let two = format!(
+            "{}#N canvas 0 0 100 100 b 0;\n#X obj 0 0 r~ q;\n#X obj 0 30 outlet~;\n#X connect 0 0 1 0;\n\
+             #X restore 0 0 pd b;\n#X connect 3 0 2 1;\n",
+            base
+        );
+        let e = SendRecvPlan::build(&parse(&two)).unwrap_err();
+        assert!(e.contains("two graphs"), "{}", e);
+        let sends = base.replace(
+            "#X obj 100 60 outlet~;\n",
+            "#X obj 100 60 outlet~;\n#X obj 200 60 s~ q;\n#X connect 0 0 4 0;\n",
+        );
+        let e = SendRecvPlan::build(&parse(&sends)).unwrap_err();
+        assert!(e.contains("2 connected s~"), "{}", e);
+        let ext = base
+            .replace(
+                "#X obj 100 60 outlet~;\n",
+                "#X obj 100 60 snapshot~;\n#X obj 100 90 outlet;\n#X connect 3 0 4 0;\n",
+            )
+            .replace(
+                "#X connect 1 0 2 0;\n",
+                "#X obj 10 120 print;\n#X connect 1 0 3 0;\n",
+            );
+        let e = SendRecvPlan::build(&parse(&ext)).unwrap_err();
+        assert!(
+            e.contains("sends a message out of it") && e.contains("cycle 71"),
+            "{}",
+            e
+        );
+    }
+
+    /// FascinationMachine V's birds (used in place, read-only; skipped where the corpus is absent): its `$0-modall`
+    /// read resolves to the PREVIOUS sample, as hvcc's generated C orders it (varread at the loop's start, varwrite
+    /// later; predicted.txt ADDENDUM 1).
+    #[test]
+    fn fm_v_birds_read_first() {
+        let fm = std::env::var("PDLANG_FM_SRC").unwrap_or_else(|_| {
+            "/work/crew/workspace/owl-patch-repos/FascinationMachine".into()
+        });
+        let path = format!("{}/FascinationMachineV.pd", fm);
+        let text = match std::fs::read_to_string(&path) {
+            Ok(t) => t,
+            Err(_) => return,
+        };
+        let p = crate::pdtree::load_patch_file(&path, &text).expect("loads");
+        assert_eq!(p.node(B + 48).map(|n| n.name.as_str()), Some("s~"));
+        assert_eq!(p.node(B + 49).map(|n| n.name.as_str()), Some("r~"));
+        assert_eq!(HvGraphs::delay(&p).var_read_first(B + 48, B + 49), Ok(true));
+        // Measured (fragment): SendRecvPlan::build stops earlier, in DelayPlan, on a control message into a
+        // pingpong5~ `delread~` (runtime delay-time messages): a later V blocker, not this cycle's.
+        let e = SendRecvPlan::build(&p).unwrap_err();
+        assert!(
+            e.contains("delread~") && e.contains("runtime delay-time messages"),
+            "{}",
+            e
         );
     }
 }
