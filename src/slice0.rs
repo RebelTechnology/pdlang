@@ -21639,13 +21639,11 @@ mod fm2_cycle66_tests {
             "#X obj 10 90 dac~;\n",
             "#X obj 10 90 dac~;\n#X obj 200 10 s~ q;\n",
         );
-        let e = DelayPlan::build(&parse(&mixed)).err().expect("refused");
+        let e = DelayPlan::build(&parse(&mixed)).expect_err("refused");
         assert!(e.contains("cycle 66") && e.contains("s~"), "{}", e);
         assert!(crate::control::check_sig_subpatch(&parse(SUB_READ_FIRST)).is_ok());
         let s_in_sub = SUB_READ_FIRST.replace("delwrite~ t 100", "s~ t");
-        let e = crate::control::check_sig_subpatch(&parse(&s_in_sub))
-            .err()
-            .expect("refused");
+        let e = crate::control::check_sig_subpatch(&parse(&s_in_sub)).expect_err("refused");
         assert!(e.contains("order-dependent class"), "{}", e);
     }
 
