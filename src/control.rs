@@ -5866,7 +5866,7 @@ impl ControlPlan {
             // Cycle 59 (B67 = B60 step 4): a parameter (or any run-time queue value) may drive the
             // signal graph through a message-driven `sig~` (pd2hv's binop var, [P1]) or an `osc~`'s
             // frequency inlet; every other coupling keeps cycle 58's refusal (B26).
-            if !param_coupling_ok(patch) {
+            if !param_coupling_ok_c67(patch) {
                 // hvcc's own error first: a signal binop inlet fed by a signal AND a control edge is
                 // HLangBinop's 'm' format (quotes paramsig-cycle59 [V2] lines 215-220: an ERROR).
                 if let Some(n) = mixed_binop_inlet(patch) {
@@ -11845,6 +11845,11 @@ fn midi_decoupled(patch: &Patch) -> bool {
 pub const QUEUE_OSC_PHASE_REFUSAL: &str = "a run-time message into the phase inlet of `osc~` is not \
      lowered (B67: the run-time control queue drives an osc~'s frequency inlet only; hvcc accepts it)";
 
+/// Cycle 67 (w1-fm3, Rule C): a queue-lowered `snapshot~` in a patch that also has an `env~` (their joint signal
+/// order on the queue is not modelled).
+pub const QUEUE_SNAP_ENV_REFUSAL: &str = "a run-time-queue `snapshot~` in a patch that also has an `env~` is not \
+     lowered (their joint hvcc signal order on the run-time queue is not modelled; hvcc accepts it)";
+
 /// Cycle 59 (B67): hvcc REJECTS a signal binop inlet fed by both a signal and a control connection
 /// (HLangBinop.reduce, quotes paramsig-cycle59 [V2]: "A binary operator cannot have both a signal and control
 /// connection to the same inlet").
@@ -11946,6 +11951,41 @@ fn param_coupling_ok_c62(patch: &Patch) -> bool {
     param_coupling_with(patch, q_sig_target_c62)
 }
 
+/// Cycle 67 (w1-fm3, Rule C, quotes fm3-cycle67 [S1] [S2]): a `snapshot~` the run-time queue lowers: every incoming
+/// edge into inlet 0 (its one `inlet~ -~>`), at least one from a SIGNAL object and at least one from a control
+/// object (the message that arms it).
+fn q_snap_node(p: &Patch, n: &Node) -> bool {
+    if n.kind != NodeKind::Object || n.name != "snapshot~" {
+        return false;
+    }
+    let ins: Vec<&Edge> = p.edges.iter().filter(|e| e.dst_node == n.index).collect();
+    let is_sig = |e: &Edge| p.node(e.src_node).map(is_signal_obj).unwrap_or(false);
+    ins.iter().all(|e| e.dst_inlet == 0)
+        && ins.iter().any(|e| is_sig(e))
+        && ins.iter().any(|e| !is_sig(e))
+}
+
+/// Cycle 67 (w1-fm3): the HOST-PARAMETER path's coupling check: [`param_coupling_ok`] plus a [`q_snap_node`]
+/// `snapshot~` in both directions (a control edge into it, an edge out of it into a control object). Only the
+/// host-parameter route uses it (every other route keeps its own check, B26).
+fn param_coupling_ok_c67(patch: &Patch) -> bool {
+    patch
+        .edges
+        .iter()
+        .all(|e| match (patch.node(e.src_node), patch.node(e.dst_node)) {
+            (Some(s), Some(d)) => param_edge_ok_c67(patch, s, d),
+            _ => false,
+        })
+}
+
+fn param_edge_ok_c67(patch: &Patch, s: &Node, d: &Node) -> bool {
+    if q_snap_node(patch, s) && !is_signal_obj(d) {
+        return true;
+    }
+    is_signal_obj(s) == is_signal_obj(d)
+        || (!is_signal_obj(s) && (q_sig_target(patch, d) || q_snap_node(patch, d)))
+}
+
 fn param_coupling_with(patch: &Patch, tgt: fn(&Patch, &Node) -> bool) -> bool {
     patch
         .edges
@@ -11970,8 +12010,7 @@ pub fn param_coupling_failures(patch: &Patch) -> Vec<String> {
             ));
             continue;
         };
-        let ok =
-            is_signal_obj(s) == is_signal_obj(d) || (!is_signal_obj(s) && q_sig_target(patch, d));
+        let ok = param_edge_ok_c67(patch, s, d);
         if ok {
             continue;
         }
@@ -12413,6 +12452,15 @@ pub struct QEnv {
     pub target: u32,
 }
 
+/// Cycle 67 (w1-fm3, Rule C): one queue-lowered `snapshot~` (quotes fm3-cycle67 [S2]), in hvcc's signal order:
+/// its armed cell (f32 word, 0 = __HV_SAMPLE_NULL) and the target its queued float runs.
+#[derive(Clone, Debug, PartialEq)]
+pub struct QSnap {
+    pub node: usize,
+    pub cell: u32,
+    pub target: u32,
+}
+
 /// One `__delay` (libs/pd/delay.pd, pipe.pd, metro.pd), in creation order.
 #[derive(Clone, Debug, PartialEq)]
 pub struct QDelay {
@@ -12472,6 +12520,9 @@ pub struct QueuePlan {
     /// Cycle 64 (B70): the `env~`s whose message enters the queue, in hvcc's signal-function order
     /// ([Q5]: their equal-stamp messages are FIFO in that order). Empty on every earlier queue plan.
     pub envs: Vec<QEnv>,
+    /// Cycle 67 (w1-fm3, Rule C): the queue-lowered `snapshot~`s, in hvcc's signal-function order. Empty on every
+    /// earlier queue plan.
+    pub snaps: Vec<QSnap>,
 }
 
 /// hvcc's `cBinop_perform_op` for every op the run-time dispatch evaluates (quotes queueops-cycle60 [B1],
@@ -13419,6 +13470,8 @@ struct QSim<'a> {
     /// q clamped as the loadbang chain's `[max 0.001]`, quotes [B1]).
     line_cell: HashMap<usize, u32>,
     bp_cell: HashMap<usize, (u32, f32)>,
+    /// Cycle 67 (w1-fm3, Rule C): queue-lowered `snapshot~` -> its armed cell.
+    snap_cell: HashMap<usize, u32>,
 }
 
 const SYMBOL_HASH_NOTE: &str = "symbol";
@@ -13922,6 +13975,10 @@ impl<'a> QSim<'a> {
                 Some(v) => self.push(out, QStmt::Store(c, v)),
                 None => Ok(()),
             };
+        }
+        // Cycle 67 (w1-fm3, Rule C): sSample_onMessage [S2]: ANY message arms a queue-lowered snapshot~.
+        if let Some(c) = self.snap_cell.get(&node).cloned() {
+            return self.push(out, QStmt::Store(c, QV::K(1.0)));
         }
         if let Some(c) = self.osc_cell.get(&node).cloned() {
             if inlet != 0 {
@@ -14766,6 +14823,7 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
         rand_cells: Vec::new(),
         line_cell: HashMap::new(),
         bp_cell: HashMap::new(),
+        snap_cell: HashMap::new(),
     };
     // Cycle 59 (B67): every message-driven `sig~` / frequency-driven `osc~` (a control edge into it) gets
     // its state cell FIRST, in node order, so it exists even if no dispatch reaches it. Its init value:
@@ -14818,6 +14876,21 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
             sim.osc_cell.insert(n.index, c);
             osc_cells.push((n.index, c));
         }
+    }
+    // Cycle 67 (w1-fm3, Rule C): each queue-lowered snapshot~'s armed cell (0 = __HV_SAMPLE_NULL, sSample_init
+    // [S2]), appended after every earlier cell. A snapshot~ the queue does not lower keeps its refusal.
+    let snap_nodes: Vec<&Node> = p.nodes.iter().filter(|n| q_snap_node(&p, n)).collect();
+    if !snap_nodes.is_empty()
+        && p.nodes
+            .iter()
+            .any(|n| n.kind == NodeKind::Object && n.name == "env~")
+    {
+        return Err(cerr(snap_nodes[0], QUEUE_SNAP_ENV_REFUSAL));
+    }
+    for n in &snap_nodes {
+        let c = sim.cells.len() as u32;
+        sim.cells.push(0.0);
+        sim.snap_cell.insert(n.index, c);
     }
     let mut body = Vec::new();
     for i in &inits {
@@ -14906,6 +14979,35 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
                 target: t,
             });
         }
+    }
+    // Cycle 67 (w1-fm3, Rule C): one target per queue-lowered snapshot~ ([S2]: its float leaves the outlet into
+    // every receiver), in hvcc's signal order (snapshot_signal_order; equal-stamp FIFO [M1]). Nested patches: the
+    // order across sub-graphs is checked by slice0 (HvGraphs) or refused there.
+    let mut snaps: Vec<QSnap> = Vec::new();
+    for node in snapshot_signal_order(&p, &snap_nodes) {
+        if sim.targets.len() >= MAX_QUEUE_TARGETS {
+            return Err(format!("control: {}", QUEUE_SIZE_REFUSAL));
+        }
+        sim.nloc = 0;
+        let mut body = Vec::new();
+        let l = sim.nloc;
+        sim.nloc += 1;
+        body.push(QStmt::Let(l, QE::Pay(0)));
+        sim.emit(node, 0, &[QAtom::F(QV::L(l))], &mut body, 0)?;
+        let t = sim.targets.len() as u32;
+        sim.targets.push(QTarget {
+            shape: vec![QShape::F],
+            npay: 1,
+            nlocals: sim.nloc,
+            body,
+            ..QTarget::default()
+        });
+        let cell = *sim.snap_cell.get(&node).expect("snapshot~ cell");
+        snaps.push(QSnap {
+            node,
+            cell,
+            target: t,
+        });
     }
     while let Some(t) = sim.todo.pop() {
         sim.nloc = 0;
@@ -15013,7 +15115,10 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
     };
     // Cycle 64: one node per env~ (at most one of its messages is pending: it is stamped at or before the next
     // frame and dispatched before that frame's signal, [Q2], so the next window cannot complete first).
-    let capacity = (HV_DELAY_SLOTS * nd + 1 + nflush) as u32 + host_nodes + envs.len() as u32;
+    let capacity = (HV_DELAY_SLOTS * nd + 1 + nflush) as u32
+        + host_nodes
+        + envs.len() as u32
+        + snaps.len() as u32;
     let max_pay = targets.iter().map(|t| t.npay).max().unwrap_or(0);
     let mut line_cells: Vec<(usize, u32)> = sim.line_cell.iter().map(|(n, c)| (*n, *c)).collect();
     line_cells.sort_unstable();
@@ -15041,6 +15146,7 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
         line_cells,
         bp_cells,
         envs,
+        snaps,
     })
 }
 
@@ -15362,8 +15468,9 @@ mod misc_tests {
             e
         );
         let snap = "#N canvas 0 0 300 200 10;\n#X obj 10 10 r G @hv_param 0 1 0;\n#X obj 10 40 osc~ 220;\n\
-                    #X obj 10 70 snapshot~;\n#X obj 10 100 print S;\n#X obj 100 40 dac~;\n\
-                    #X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 1 0 4 0;\n";
+                    #X obj 10 70 snapshot~;\n#X obj 10 100 print S;\n#X obj 100 40 dac~;\n#X obj 100 70 lop~;\n\
+                    #X connect 0 0 5 1;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 1 0 4 0;\n\
+                    #X connect 1 0 5 0;\n";
         let p = parse_patch(snap).unwrap();
         let f = param_coupling_failures(&p);
         assert_eq!(f.len(), 2, "{:?}", f);
@@ -17702,7 +17809,7 @@ mod binop_var_tests {
             format!("{}#X obj 0 0 r F @hv_param;\n#X obj 0 0 phasor~;\n#X obj 0 0 dac~;\n\
                      #X connect 0 0 1 1;\n#X connect 1 0 2 0;\n", H),
             format!("{}#X obj 0 0 r G @hv_param;\n#X obj 0 0 osc~ 2;\n#X obj 0 0 snapshot~;\n\
-                     #X obj 0 0 print S;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n", H),
+                     #X obj 0 0 print S;\n#X connect 0 0 3 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n", H),
         ] {
             let e = ControlPlan::build(&insert_binop_vars(&parse_patch(&pd).unwrap())).unwrap_err();
             assert!(e.contains(PARAM_SIGNAL_REFUSAL), "{}", e);
@@ -17746,6 +17853,42 @@ mod binop_var_tests {
         );
         let ps = parse_patch(&sig).unwrap();
         assert!(!q_phasor_target(&ps, ps.node(1).unwrap()));
+    }
+
+    /// Cycle 67 (w1-fm3, Rule C): an armed snapshot~ (control + signal into inlet 0) is a queue node both ways: a
+    /// Store into its armed cell, one target per snapshot~ in signal order; with an env~ it is refused, named.
+    #[test]
+    fn a_parameter_armed_snapshot_runs_on_the_queue() {
+        let pd = format!(
+            "{}#X obj 0 0 r G @hv_param 0 1 0;\n#X obj 0 0 osc~ 2;\n#X obj 0 0 snapshot~;\n\
+             #X obj 0 0 print S;\n#X obj 0 0 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n\
+             #X connect 2 0 3 0;\n#X connect 1 0 4 0;\n",
+            H
+        );
+        let p = parse_patch(&pd).unwrap();
+        assert!(q_snap_node(&p, p.node(2).unwrap()));
+        assert!(param_coupling_ok_c67(&p) && !param_coupling_ok(&p));
+        let q = qp(&pd);
+        assert_eq!(q.snaps.len(), 1);
+        let s = &q.snaps[0];
+        assert_eq!((s.node, q.cells[s.cell as usize]), (2, 0.0));
+        assert!(q.targets.iter().any(|t| t
+            .body
+            .iter()
+            .any(|x| matches!(x, QStmt::Store(c, QV::K(v)) if *c == s.cell && *v == 1.0))));
+        // signal only (never armed): not a queue snapshot~
+        let un =
+            parse_patch(&pd.replace("#X connect 0 0 2 0;\n", "#X connect 0 0 3 0;\n")).unwrap();
+        assert!(!q_snap_node(&un, un.node(2).unwrap()));
+        // beside an env~: refused with its own text
+        let env = format!(
+            "{}#X obj 0 0 r G @hv_param 0 1 0;\n#X obj 0 0 osc~ 2;\n#X obj 0 0 snapshot~;\n\
+             #X obj 0 0 print S;\n#X obj 0 0 env~;\n#X obj 0 0 print E;\n#X connect 0 0 2 0;\n\
+             #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 1 0 4 0;\n#X connect 4 0 5 0;\n",
+            H
+        );
+        let e = build_queue(&insert_binop_vars(&parse_patch(&env).unwrap())).unwrap_err();
+        assert!(e.contains(QUEUE_SNAP_ENV_REFUSAL), "{}", e);
     }
 
     /// Cycle 67 (w1-fm3, Rule A): a fed unnamed tgl is its libs/pd body on the queue; an unfed one keeps
