@@ -5,7 +5,7 @@ Owner: the JUDGE (Plan D13). An at-a-glance map of how much of hvcc's Pd object 
 itself (C6). Evidence and commentary live in the PROGRESS rulings and `harness/evidence/`,
 not here.
 
-Last updated: cycle 62
+Last updated: cycle 63
 
 ## Legend
 
@@ -39,7 +39,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `abs~` `exp~` `sqrt~` `q8_sqrt~` `cos~` | unary math | subset | inf | inf |
 | `sig~` | constant to signal | subset | inf | inf |
 | `noise~` | white noise | subset | inf | inf |
-| `line~` | ramp generator | static | inf | inf |
+| `line~` | ramp generator | subset | inf | inf |
 | `lop~` `hip~` `bp~` | low-pass / high-pass / band-pass | subset | inf | inf |
 | `rpole~` `rzero~` `rzero_rev~` | raw real filters | subset | inf | inf |
 | `cpole~` `czero~` `czero_rev~` | raw complex filters | subset | inf | inf |
@@ -71,7 +71,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Pd object | Role | Parser | Native | Wasm |
 |---|---|---|---|---|
 | `loadbang` | init bang | static | via audio | via audio |
-| `msg` (message box) | message | static | via audio | via audio |
+| `msg` (message box) | message | subset | via audio | via audio |
 | `trigger`/`t` | ordered fan-out | static | via audio | via audio |
 | `delay`/`del` | delay | subset | trace | trace |
 | `pipe` | delayed message | subset | trace | trace |
@@ -149,6 +149,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | In-patch run-time control (`metro`, `del`) drives a signal binop var / `osc~` frequency without a host parameter | PASS |
 | Run-time control binops / unops as hvcc's C: integer `mod` `%` `div` on truncated operands, libm transcendentals | PASS |
 | Audio input read per sample before the signal functions; input count = the highest `adc~` channel, a missing channel reads 0 | PASS |
+| `random` on the run-time queue seeded with the `cRandom_init` seed hvcc baked into its build | PASS |
+| Run-time `line~` messages as HvSignalLine (a new ramp starts from x + m; a 0 ms ramp holds one sample) | PASS |
+| A run-time `bp~` centre frequency recomputes the biquad coefficients through bp~.pd's f32 chain | PASS |
 | Parameter descriptor = hvcc's metadata (attributes, `@owl` defaults, unconnected externs dropped) | PASS |
 | MIDI output libs/pd quirks: channel − 1 clamped at 0, `bendout` + 8192, `pgmout` − 1 | PASS |
 | Persistent-state ABI (`render-emit-ctx`) identical to `pdlang_render` | PASS |
@@ -166,6 +169,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | hvcc verbatim `tests/test_midi_out.py` non-skipped vectors passing native + wasm (trace) | 13 of 13 |
 | hvcc verbatim `tests/test_signal_cyclone.py` non-skipped vectors passing native + wasm (trace) | 12 of 13 |
 | hvcc verbatim `tests/pd/signal/*.pd` passing native + wasm | 12 |
+| hvcc verbatim `tests/pd/speed/*.pd` passing native + wasm (audio) | 2 |
 | OwlProgram patches passing native + wasm (audio + trace) | 3 |
 | Objects with Parser `full` | 0 |
 | Objects fully compliant | 0 |
