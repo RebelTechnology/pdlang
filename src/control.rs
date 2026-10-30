@@ -1267,6 +1267,34 @@ pub fn atom_hash(a: &MAtom) -> u32 {
     }
 }
 
+/// Cycle 71 (B79): a lone `symbol` atom into `del` / `delay` (hvcc's switchcase reads element 1 of a
+/// 1-element message: `hv_assert(i < msg_getNumElements(m))` in msg_getHash, quotes fm7-cycle71 [W2]).
+pub const DEL_LONE_SYMBOL_REFUSAL: &str =
+    "a lone `symbol` atom into `del` / `delay`: hvcc's switchcase reads \
+     element 1 of a 1-element message (msg_getHash past the end, an assert in hvcc)";
+
+/// Cycle 71 (B79): the element hvcc's generated `__switchcase` switches on (ControlSwitchcase.get_C_impl, quotes
+/// fm7-cycle71 [W1]): element 1 when element 0 hashes to "symbol" (a `symbol` symbol, or a float whose bits are that
+/// hash), else element 0. `None` for an empty message; `Some(None)` for a lone `symbol` (hvcc asserts, [W2]).
+pub fn switchcase_key(msg: &[MAtom]) -> Option<Option<&MAtom>> {
+    let first = msg.first()?;
+    if atom_hash(first) == hv_hash_str("symbol") {
+        Some(msg.get(1))
+    } else {
+        Some(Some(first))
+    }
+}
+
+/// Cycle 71 (B79): does a message into `del` / `delay` inlet 0 take delay.pd's `__switchcase stop` case
+/// (quotes [W1] [W5])? `Err` for a lone `symbol` (refused, hvcc asserts).
+fn del_is_stop(n: &Node, msg: &[MAtom]) -> Result<bool, String> {
+    match switchcase_key(msg) {
+        None => Ok(false),
+        Some(None) => Err(cerr(n, DEL_LONE_SYMBOL_REFUSAL)),
+        Some(Some(k)) => Ok(atom_hash(k) == hv_hash_str("stop")),
+    }
+}
+
 /// Python's `float(token)` accepts digit-group underscores (`1_0` = 10) that
 /// Rust's parse refuses: such a token's case hash would differ, so it is refused.
 fn py_float_ambiguous(t: &str) -> bool {
@@ -4810,13 +4838,18 @@ impl<'a> Sim<'a> {
                         Ok(())
                     }
                     0 => {
+                        // Cycle 71 (B79): delay.pd's `__switchcase stop` skips a leading `symbol`
+                        // (`[symbol stop(` takes the stop case); a lone `symbol` is refused.
+                        let stop = del_is_stop(n, msg)?;
+                        let st = self.dels.get_mut(&node).expect("del state");
                         if let Some(p) = st.pending.take() {
                             self.disp[p].1 = true; // cancelled (hv_cancelMessage)
                         }
-                        match msg.first() {
-                            Some(MAtom::Stop) => return Ok(()),
-                            Some(MAtom::F(v)) => st.ms = *v,
-                            _ => {}
+                        if stop {
+                            return Ok(());
+                        }
+                        if let Some(MAtom::F(v)) = msg.first() {
+                            st.ms = *v;
                         }
                         let ms = st.ms;
                         let dfs = self.next_dfs.entry(cur).or_insert(0);
@@ -7662,8 +7695,10 @@ impl<'a> Sim<'a> {
                 // bang. Inlet 1 -> `__delay` inlet 1 (a float sets the ms).
                 match inlet {
                     0 => {
+                        // Cycle 71 (B79): the switchcase skips a leading `symbol` ([W1] [W5]).
+                        let stop = del_is_stop(n, msg)?;
                         self.tclear(n)?;
-                        if msg.first() == Some(&MAtom::Stop) {
+                        if stop {
                             return Ok(true);
                         }
                         if let Some(MAtom::F(v)) = msg.first() {
@@ -9868,6 +9903,73 @@ mod timed_tests {
 
     fn row(ts: u32, l: &str, a: &str) -> (u32, String, String) {
         (ts, l.to_string(), a.to_string())
+    }
+
+    /// Cycle 71 (B79): hvcc's switchcase key -- element 1 after a leading `symbol` (a symbol, or a float whose
+    /// bits are its hash), else element 0; a lone `symbol` has none (hvcc asserts).
+    #[test]
+    fn b79_switchcase_key() {
+        let sy = |s: &str| MAtom::Sym(s.to_string());
+        let hs = f32::from_bits(hv_hash_str("symbol"));
+        assert_eq!(switchcase_key(&[]), None);
+        assert_eq!(switchcase_key(&[MAtom::Stop]), Some(Some(&MAtom::Stop)));
+        assert_eq!(
+            switchcase_key(&[sy("symbol"), MAtom::Stop]),
+            Some(Some(&MAtom::Stop))
+        );
+        assert_eq!(
+            switchcase_key(&[MAtom::F(hs), MAtom::Stop]),
+            Some(Some(&MAtom::Stop))
+        );
+        assert_eq!(switchcase_key(&[sy("symbol")]), Some(None));
+        assert_eq!(
+            switchcase_key(&[sy("dog"), MAtom::Stop]),
+            Some(Some(&sy("dog")))
+        );
+        let n = parse_patch("#N canvas 0 0 10 10 10;\n#X obj 0 0 delay 5;\n")
+            .expect("parses")
+            .nodes[0]
+            .clone();
+        assert!(del_is_stop(&n, &[sy("symbol"), MAtom::Stop]).unwrap());
+        assert!(!del_is_stop(&n, &[sy("symbol"), sy("dog")]).unwrap());
+        assert!(!del_is_stop(&n, &[sy("symbol"), MAtom::F(7.0)]).unwrap());
+        assert!(!del_is_stop(&n, &[MAtom::Bang]).unwrap());
+        let e = del_is_stop(&n, &[sy("symbol")]).unwrap_err();
+        assert!(e.contains(DEL_LONE_SYMBOL_REFUSAL), "{}", e);
+    }
+
+    /// Cycle 71 (B79): `[symbol stop(` into a pending `delay` cancels it (stop case), on the timed table (del18's
+    /// shape, probe p71a) and the static schedule alike; `symbol dog` / `symbol 7` take the default (clear +
+    /// reschedule, the time unchanged: element 0 is not a float), probe p71b.
+    #[test]
+    fn b79_symbol_stop_into_delay() {
+        let trace = |pd: &str| -> Vec<(u32, String, String)> {
+            let p = ControlPlan::build(&parse_patch(pd).expect("parses"))
+                .expect("lowers")
+                .expect("engaged");
+            tr(p.timed.as_ref().expect("a timed plan"), 48000.0, 4096)
+        };
+        assert_eq!(
+            trace(&ev("fm7-cycle71/probes/p71a_del_symstop_same_instant.pd")),
+            vec![row(144, "E", "bang")]
+        );
+        assert_eq!(
+            trace(&ev("fm7-cycle71/probes/p71b_del_symdog_sym7_retrigger.pd")),
+            vec![row(1200, "D", "bang"), row(2400, "D", "bang")]
+        );
+        let p = ControlPlan::build_mode(
+            &parse_patch(&ev("fm7-cycle71/probes/p71a_del_symstop_same_instant.pd"))
+                .expect("parses"),
+            false,
+        );
+        if let Ok(Some(p)) = p {
+            let live: Vec<usize> = p.dispatches.iter().map(|d| d.del_node).collect();
+            assert!(
+                !live.contains(&4),
+                "the static schedule cancels delay 10: {:?}",
+                live
+            );
+        }
     }
 
     /// The event table of test-delay.pd: re-trigger + stop of `delay 10`, a float
