@@ -753,7 +753,11 @@ cyclone () {
 # host sends (7 columns + ARM link) and the parameter descriptor (pdlang_param_info) vs hvcc's metadata
 # (descN / descW / descD). Rows: w1-hvparam's p58a-f + negative n58 + the two OWL descriptor rows (HeavyTest,
 # witch-template), and the cycle-58 judge's j42 / j43. 11 rows, ~13 s.
-PARAMVEC_LISTS=("$HARNESS/evidence/hvparam-cycle58/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle58/paramvec-rows.txt")
+# Cycle 59 judge (B67): + w1-paramsig's audio rows (`--probe-audio`: aN / aW = snr_cluster vs hvcc native gcc /
+# emcc, aG = spot golden) HeavyTest.pd (verbatim OWL patch, full run row), p59a-e, r58_01, its trace rows r57_03 /
+# q46_r06, negative n59, and the cycle-59 judge's j44b / j45. 23 rows, ~25 s.
+PARAMVEC_LISTS=("$HARNESS/evidence/hvparam-cycle58/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle58/paramvec-rows.txt"
+                "$HARNESS/evidence/paramsig-cycle59/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle59/paramvec-rows.txt")
 paramvec_run () {
   local bin="$1" t0 rc f rows=()
   shift
@@ -764,12 +768,12 @@ paramvec_run () {
     # shellcheck disable=SC2207
     rows+=($(cat "$f"))
   done
-  say "paramvec: harness/param_vectors.py --pdlang (host parameters: 8 probes + 1 negative + 2 OWL descriptor rows)"
+  say "paramvec: harness/param_vectors.py --pdlang (host parameters: 19 probes (9 with audio, incl. OwlProgram HeavyTest.pd) + 2 negatives + 2 OWL descriptor rows)"
   python3 "$HARNESS/param_vectors.py" --pdlang "$bin" --jobs 4 --scratch "$KIROCREW_SCRATCH/pdlang_paramvec" "${rows[@]}" "$@"
   rc=$?
   echo "paramvec wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "paramvec: a host-parameter trace or descriptor differs from the golden / hvcc, or the negative row was not rejected (rc=$rc)"
-  echo "paramvec: PASS (every row line-exact native + wasm; descriptors = hvcc; ARM links; the negative row rejected)"
+  echo "paramvec: PASS (every row line-exact native + wasm; audio rows inf / >= 90 dB vs hvcc native + emcc; descriptors = hvcc; ARM links; the negative rows rejected)"
 }
 
 paramvec () {
