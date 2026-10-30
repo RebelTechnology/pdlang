@@ -23,6 +23,8 @@
 #                     # FascinationMachine top-level patch (hvcc result + pdlang first refusal or parity result)
 #   ci/run.sh fm-gate # cycle 71: cargo build + the `full` leg that FAILS unless every gated FascinationMachine
 #                     # patch (FM_GATE_PATCHES: III) is `PARITY MATCH` vs hvcc (native + wasm)
+#   ci/run.sh forms-gate
+#                     # cycle 71 judge: cargo build + the `full` leg harness/forms/gate.py (every passing B-OP6 form row)
 #   ci/run.sh sweep [sweep.py args]
 #                     # cargo build, then harness/sweep.py --corpus: every corpus patch
 #                     # (anchors + verbatim hvcc tests + probes) x native/wasm/ARM x
@@ -297,7 +299,8 @@ full () {
   midivec_run "$BIN"
   paramvec_run "$BIN"
   fm_gate_run "$BIN"
-  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; pdlang print traces line-exact; cyclone signal traces line-exact; MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc; FascinationMachine III matches hvcc)"
+  forms_gate_run "$BIN"
+  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; pdlang print traces line-exact; cyclone signal traces line-exact; MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc; FascinationMachine III matches hvcc; passing form rows match)"
 }
 
 # bench tier: MEASUREMENT (cycle 5). Not a pass/fail gate.
@@ -545,12 +548,13 @@ CTLVEC_JUDGE52="$HARNESS/evidence/judge-probes-cycle52/probes"  # the cycle-52 j
 CTLVEC_SC53="$HARNESS/evidence/sigctl-cycle53/probes"           # cycle 53: signal -> control (snapshot~, inlet~, threshold~)
 CTLVEC_JUDGE53="$HARNESS/evidence/judge-probes-cycle53/probes"  # the cycle-53 judge's j29 / j30b / j31
 CTLVEC_FM71="$HARNESS/evidence/fm7-cycle71/probes"              # cycle 71: B79 (`symbol stop` into delay) + switchcase audit
+CTLVEC_JUDGE71="$HARNESS/evidence/judge-probes-cycle71/probes"  # the cycle-71 judge's j71a / j71b / jn71 (B79 order + metro-fed del)
 HVCC_CONTROL="/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control"
 ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py args
   local bin="$1" t0 rc; shift
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
-  say "ctlvec-pdlang: harness/control_vectors.py --pdlang (99 hvcc control tests + 6 expect-error/-warning + 121 probes + 18 negatives + 20 long-render rows)"
+  say "ctlvec-pdlang: harness/control_vectors.py --pdlang (99 hvcc control tests + 6 expect-error/-warning + 123 probes + 19 negatives + 20 long-render rows)"
   python3 "$HARNESS/control_vectors.py" --pdlang "$bin" --jobs 4 \
     --scratch "$KIROCREW_SCRATCH/pdlang_ctlvec_pdlang" \
     --probe "$CTLVEC_PROBES/p1_g_floats.pd" --probe "$CTLVEC_PROBES/p2_symbols_dollar.pd" \
@@ -658,7 +662,9 @@ ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py ar
     --probe "$CTLVEC_JUDGE53/j31_snapshot_sig_same_instant_float_msg.pd" \
     --probe-it "2:$CTLVEC_FM71/p71a_del_symstop_same_instant.pd" --probe-it "4:$CTLVEC_FM71/p71b_del_symdog_sym7_retrigger.pd" \
     --probe-it "2:$CTLVEC_FM71/p71c_metro_symstop.pd" --probe-it "1:$CTLVEC_FM71/p71e_sel_symbol_prefix.pd" \
-    --probe-it-fail "2:$CTLVEC_FM71/n71_del_symstop_as_default.pd" "$@"
+    --probe-it-fail "2:$CTLVEC_FM71/n71_del_symstop_as_default.pd" \
+    --probe-it "3:$CTLVEC_JUDGE71/j71a_del_comma_symstop_order.pd" --probe-it "6:$CTLVEC_JUDGE71/j71b_metro_fed_del_symstop.pd" \
+    --probe-it-fail "6:$CTLVEC_JUDGE71/jn71_metro_fed_del_symstop_as_default.pd" "$@"
   rc=$?
   echo "ctlvec-pdlang wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "ctlvec-pdlang: a pdlang print trace differs from the golden / hvcc NONE, or the negative row was not rejected (rc=$rc)"
@@ -785,6 +791,8 @@ cyclone () {
 # jn69. 143 rows.
 # Cycle 70 judge (B-OP5 step 6): + w1-fm6's nested snapshot~ order / signal-fed phasor~ / vcf~ q rows (p70a-f, negative
 # n70) and the cycle-70 judge's j70a / j70b / jn70. 153 rows.
+# Cycle 71 judge (B-OP5 step 7): + w1-fm7's s~ / r~ in a signal sub-patch rows (p71f-h, negative n71b) and the
+# cycle-71 judge's j71c. 158 rows.
 PARAMVEC_LISTS=("$HARNESS/evidence/hvparam-cycle58/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle58/paramvec-rows.txt"
                 "$HARNESS/evidence/paramsig-cycle59/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle59/paramvec-rows.txt"
                 "$HARNESS/evidence/queueops-cycle60/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle60/paramvec-rows.txt"
@@ -797,7 +805,8 @@ PARAMVEC_LISTS=("$HARNESS/evidence/hvparam-cycle58/paramvec-rows.txt" "$HARNESS/
                 "$HARNESS/evidence/fm3-cycle67/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle67/paramvec-rows.txt"
                 "$HARNESS/evidence/fm4-cycle68/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle68/paramvec-rows.txt"
                 "$HARNESS/evidence/fm5-cycle69/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle69/paramvec-rows.txt"
-                "$HARNESS/evidence/fm6-cycle70/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle70/paramvec-rows.txt")
+                "$HARNESS/evidence/fm6-cycle70/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle70/paramvec-rows.txt"
+                "$HARNESS/evidence/fm7-cycle71/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle71/paramvec-rows.txt")
 paramvec_run () {
   local bin="$1" t0 rc f rows=()
   shift
@@ -808,7 +817,7 @@ paramvec_run () {
     # shellcheck disable=SC2207
     rows+=($(cat "$f"))
   done
-  say "paramvec: harness/param_vectors.py --pdlang (host parameters + run-time control + audio input + signal sub-patches + hvcc speed patches: 119 probes (91 with audio, incl. OwlProgram HeavyTest.pd, witch-template.pd, template.pd, hvcc test-00-fire / test-01-fire / test-03-fire / test-10..15-obj-*, 9 signal sub-patch rows, env~ probes, GOP / \$N-class abstraction probes, 10 delay-line-in-a-sub-patch rows, 12 tgl / phasor~ / snapshot~ queue rows, 9 lop~ / hip~ cutoff / osc~ phase / unfed tgl queue rows, 5 vcf~ / vd~ extra-arg rows) + 22 negatives + 2 OWL descriptor rows)"
+  say "paramvec: harness/param_vectors.py --pdlang (host parameters + run-time control + audio input + signal sub-patches + hvcc speed patches: 119 probes (91 with audio, incl. OwlProgram HeavyTest.pd, witch-template.pd, template.pd, hvcc test-00-fire / test-01-fire / test-03-fire / test-10..15-obj-*, 9 signal sub-patch rows, env~ probes, GOP / \$N-class abstraction probes, 10 delay-line-in-a-sub-patch rows, 12 tgl / phasor~ / snapshot~ queue rows, 9 lop~ / hip~ cutoff / osc~ phase / unfed tgl queue rows, 5 vcf~ / vd~ extra-arg rows, 4 s~ / r~ in a signal sub-patch rows) + 23 negatives + 2 OWL descriptor rows)"
   python3 "$HARNESS/param_vectors.py" --pdlang "$bin" --jobs 4 --scratch "$KIROCREW_SCRATCH/pdlang_paramvec" "${rows[@]}" "$@"
   rc=$?
   echo "paramvec wall time: $(( $(date +%s) - t0 )) s"
@@ -892,6 +901,32 @@ fm_gate_run () {
   echo "fm gate: PASS (${FM_GATE_PATCHES[*]}: PARITY MATCH native + wasm vs hvcc native + emcc)"
 }
 
+# forms gate leg (cycle 71 judge, BACKLOG B-OP6): harness/forms/gate.py (w2-forms2) runs every PASSING form row of the
+# per-object form inventory (batch 1: 70 sig + 37 ctl rows; batch 2: 124 ctl rows) through sweep.py / control_vectors.py
+# and exits non-zero on any failure. ~2 min (measured cycle 71: 117 s, jobs 8).
+forms_gate_run () {
+  local bin="$1" t0 rc
+  t0=$(date +%s)
+  cd "$ROOT" || fail "no repo root"
+  say "forms gate: harness/forms/gate.py (B-OP6 form inventory, every passing row of batch 1 + 2)"
+  python3 "$HARNESS/forms/gate.py" --pdlang "$bin" --scratch "$KIROCREW_SCRATCH/pdlang_forms_gate"
+  rc=$?
+  echo "forms gate wall time: $(( $(date +%s) - t0 )) s"
+  [ $rc -eq 0 ] || fail "forms gate: a form row that matched hvcc no longer does (or a runner error) (rc=$rc)"
+  echo "forms gate: PASS"
+}
+
+forms_gate () {
+  versions
+  cd "$SRC" || fail "no Project dir"
+  say "cargo build"
+  cargo build || fail "cargo build failed"
+  BIN="$CARGO_TARGET_DIR/debug/pdlang"
+  [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
+  forms_gate_run "$BIN"
+  say "forms-gate tier: PASS"
+}
+
 fm_gate () {
   versions
   cd "$SRC" || fail "no Project dir"
@@ -906,6 +941,7 @@ fm_gate () {
 case "${1:-}" in
   quick) quick ;;
   fm-gate) fm_gate ;;
+  forms-gate) forms_gate ;;
   full)  full ;;
   bench) bench ;;
   fm) shift; fm "$@" ;;
@@ -918,5 +954,5 @@ case "${1:-}" in
   midivec) shift; midivec "$@" ;;
   cyclone) shift; cyclone "$@" ;;
   paramvec) shift; paramvec "$@" ;;
-  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|fm-gate|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|cyclone [control_vectors.py args]|midivec [midi_vectors.py args]|paramvec [param_vectors.py args]}" >&2; exit 2 ;;
+  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|fm-gate|forms-gate|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|cyclone [control_vectors.py args]|midivec [midi_vectors.py args]|paramvec [param_vectors.py args]}" >&2; exit 2 ;;
 esac
