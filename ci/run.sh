@@ -765,12 +765,15 @@ cyclone () {
 # Cycle 62 judge (B72): + w1-sigsub's signal sub-patch rows and the cycle-62 judge's j50-j52 / jn50. 53 rows, ~52 s.
 # Cycle 63 judge (B54/B70): + w1-fire1's rows (hvcc's speed patches test-01-fire / test-03-fire verbatim, p63a-d, n63,
 # the 9 retired line~ / comma rows) and the cycle-63 judge's j54 / jn54. 71 rows, ~75 s.
+# Cycle 64 judge (B70 env~ part): + w1-fire2's rows (hvcc's speed patches test-00-fire and test-10..15-obj-* verbatim,
+# env~ / moses probes p64a-e, negative n64) and the cycle-64 judge's env~ probes j56-j58 / jn57 / jn58. 89 rows.
 PARAMVEC_LISTS=("$HARNESS/evidence/hvparam-cycle58/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle58/paramvec-rows.txt"
                 "$HARNESS/evidence/paramsig-cycle59/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle59/paramvec-rows.txt"
                 "$HARNESS/evidence/queueops-cycle60/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle60/paramvec-rows.txt"
                 "$HARNESS/evidence/adc-cycle61/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle61/paramvec-rows.txt"
                 "$HARNESS/evidence/sigsub-cycle62/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle62/paramvec-rows.txt"
-                "$HARNESS/evidence/fire1-cycle63/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle63/paramvec-rows.txt")
+                "$HARNESS/evidence/fire1-cycle63/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle63/paramvec-rows.txt"
+                "$HARNESS/evidence/fire2-cycle64/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle64/paramvec-rows.txt")
 paramvec_run () {
   local bin="$1" t0 rc f rows=()
   shift
@@ -781,7 +784,7 @@ paramvec_run () {
     # shellcheck disable=SC2207
     rows+=($(cat "$f"))
   done
-  say "paramvec: harness/param_vectors.py --pdlang (host parameters + run-time control + audio input + signal sub-patches + hvcc speed patches: 61 probes (45 with audio, incl. OwlProgram HeavyTest.pd, witch-template.pd, template.pd, hvcc test-01-fire.pd / test-03-fire.pd, 9 signal sub-patch rows) + 8 negatives + 2 OWL descriptor rows)"
+  say "paramvec: harness/param_vectors.py --pdlang (host parameters + run-time control + audio input + signal sub-patches + hvcc speed patches: 76 probes (54 with audio, incl. OwlProgram HeavyTest.pd, witch-template.pd, template.pd, hvcc test-00-fire / test-01-fire / test-03-fire / test-10..15-obj-*, 9 signal sub-patch rows, env~ probes) + 11 negatives + 2 OWL descriptor rows)"
   python3 "$HARNESS/param_vectors.py" --pdlang "$bin" --jobs 4 --scratch "$KIROCREW_SCRATCH/pdlang_paramvec" "${rows[@]}" "$@"
   rc=$?
   echo "paramvec wall time: $(( $(date +%s) - t0 )) s"
