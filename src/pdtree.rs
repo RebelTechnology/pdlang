@@ -904,9 +904,9 @@ pub fn load_patch_file_info(path: &str, text: &str) -> Result<(Patch, LoadInfo),
                     at,
                     "abstraction-unflattenable",
                     format!(
-                        "{}: pdlang inlines a user abstraction only where the control `pd` \
-                         flattening applies (no signal object, array, `#X coords` or graph in a \
-                         sub-canvas or abstraction; B-OP3 S5), so this patch is refused",
+                        "{}: pdlang inlines a user abstraction only where the `pd` flattening \
+                         applies (no array, `#X coords` or graph in a sub-canvas or abstraction; a \
+                         signal one under cycle 62's S5 rule; B-OP3 S5), so this patch is refused",
                         msg
                     ),
                 )
@@ -2448,6 +2448,18 @@ mod tests {
                     "root.pd",
                     &format!("{}#X obj 0 0 loadbang;\n#X obj 7 9 sig;\n", C),
                 ),
+                // Cycle 62: S5 inlines a SIGNAL abstraction (root.pd above); a GOP one stays refused.
+                (
+                    "gop.pd",
+                    &format!(
+                        "{}#X obj 0 0 osc~ 440;\n#X coords 0 1 99 -1 200 140 1;\n",
+                        C
+                    ),
+                ),
+                (
+                    "rootgop.pd",
+                    &format!("{}#X obj 0 0 loadbang;\n#X obj 7 9 gop;\n", C),
+                ),
                 ("lib/inlet.pd", C),
                 ("lib/root.pd", &format!("{}#X obj 0 0 f 3;\n", C)),
                 (
@@ -2463,9 +2475,13 @@ mod tests {
                 ),
             ],
         );
-        let e = refused(load(&d, "root.pd"));
+        // Cycle 62 (S5): the signal abstraction is inlined; its outlet~ is a kept let.
+        let (p, info) = load(&d, "root.pd").expect("S5 inlines a signal abstraction");
+        assert_eq!(info.instances, 1);
+        assert!(p.nodes.iter().any(|n| n.name == pdparse::SIG_LET_OUT));
+        let e = refused(load(&d, "rootgop.pd"));
         assert!(
-            e[0].contains("root.pd:3:1: error: `sig` (user abstraction"),
+            e[0].contains("rootgop.pd:3:1: error: `gop` (user abstraction"),
             "{}",
             e[0]
         );
