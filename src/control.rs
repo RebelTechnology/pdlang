@@ -5356,6 +5356,8 @@ const LOWERED_SIGNAL: &[&str] = &[
     "cpole~",
     "czero~",
     "czero_rev~",
+    // Cycle 69 (w1-fm5): libs/pd/vcf~.pd (slice0's `vcf~` composite).
+    "vcf~",
     "r~",
     "receive~",
     "catch~",
@@ -11895,6 +11897,43 @@ fn q_sig_target(p: &Patch, n: &Node) -> bool {
         || q_phasor_target(p, n)
         || q_lop_target(p, n)
         || q_osc_phase_target(p, n)
+        || q_vcf_target(p, n)
+}
+
+/// Cycle 69 (w1-fm5, quotes fm5-cycle69 [V1]): a `vcf~` whose q inlet 2 has at least one edge, every one from a
+/// CONTROL object, and every edge into its signal inlets 0 / 1 from a SIGNAL object (nothing into another inlet):
+/// the queue runs libs/pd vcf~.pd's q chain (`[f $1]` -> `[moses 1e-05]` -> invq / ampcorrect / min~ right) on each
+/// q message ([`vcf_q_values`] at run time).
+fn q_vcf_target(p: &Patch, n: &Node) -> bool {
+    if n.kind != NodeKind::Object || n.name != "vcf~" {
+        return false;
+    }
+    let ins: Vec<&Edge> = p.edges.iter().filter(|e| e.dst_node == n.index).collect();
+    let is_sig = |e: &Edge| p.node(e.src_node).map(is_signal_obj).unwrap_or(false);
+    ins.iter().any(|e| e.dst_inlet == 2)
+        && ins.iter().all(|e| match e.dst_inlet {
+            0 | 1 => is_sig(e),
+            2 => !is_sig(e),
+            _ => false,
+        })
+}
+
+/// Cycle 69 (w1-fm5): libs/pd vcf~.pd's q chain folded for a q value (quotes fm5-cycle69 [V1] [V9] [V10]), cBinop
+/// f32 ops in hvcc's order: `[moses 1e-05]` right (q >= 1e-05f): min~ right = q, invq = 1 / q, ampcorrect = 2 -
+/// 2 / (q + 2); left (q < 1e-05f, or NaN: `>=` is false): min~ right = -1, invq = -1, ampcorrect = 2 - 2 / (0 + 2)
+/// = 1 (msg 0 -> `+ 2` -> msg `2 $1` -> `/` -> msg `2 $1` -> `-`). Returns [min~ right, invq, ampcorrect].
+pub fn vcf_q_values(q: f32) -> [f32; 3] {
+    let thr = c_float_literal(1e-05);
+    if rt_binop(BinOp::Gte, q, thr) != 0.0 {
+        let invq = rt_binop(BinOp::Div, 1.0, q);
+        let s = rt_binop(BinOp::Add, q, 2.0);
+        let d = rt_binop(BinOp::Div, 2.0, s);
+        [q, invq, rt_binop(BinOp::Sub, 2.0, d)]
+    } else {
+        let s = rt_binop(BinOp::Add, 0.0, 2.0);
+        let d = rt_binop(BinOp::Div, 2.0, s);
+        [-1.0, -1.0, rt_binop(BinOp::Sub, 2.0, d)]
+    }
 }
 
 /// Cycle 68 (w1-fm4, Rule D, quotes fm4-cycle68 [L1] [L2]): a `lop~` / `hip~` whose cutoff inlet 1 has at least one
@@ -12590,6 +12629,10 @@ pub struct QueuePlan {
     /// phase as bits, a pending flag); each sample, after its due messages, a set flag copies the bits into the
     /// oscillator's phase and clears. Empty on every earlier plan.
     pub phase_cells: Vec<(usize, u32)>,
+    /// Cycle 69 (w1-fm5): the queue-driven `vcf~` q, as (node, first of its four cells: min~ right, invq, ampcorrect,
+    /// the stored q), initialised to the creation q's folded chain; the signal reads the first three each sample
+    /// after its due messages. Empty on every earlier plan.
+    pub vcf_cells: Vec<(usize, u32)>,
 }
 
 /// hvcc's `cBinop_perform_op` for every op the run-time dispatch evaluates (quotes queueops-cycle60 [B1],
@@ -13549,6 +13592,8 @@ struct QSim<'a> {
     lop_cell: HashMap<usize, u32>,
     /// Cycle 68 (w1-fm4, Rule E): an `osc~` whose phase the queue sets -> its first cell (bits, flag).
     phase_cell: HashMap<usize, u32>,
+    /// Cycle 69 (w1-fm5): a queue-driven `vcf~` q -> its first cell (qv, invq, amp, the stored q).
+    vcf_cell: HashMap<usize, u32>,
 }
 
 const SYMBOL_HASH_NOTE: &str = "symbol";
@@ -14127,6 +14172,48 @@ impl<'a> QSim<'a> {
             }
             self.push(out, QStmt::Store(c + 1, b))?;
             return self.push(out, QStmt::Store(c, gain));
+        }
+        // Cycle 69 (w1-fm5): a message into a queue-driven `vcf~`'s q inlet 2 (quotes fm5-cycle69 [V1]): its `[f $1]`
+        // (a float stores and continues, a bang continues with the stored q, a symbol is refused), then `[moses
+        // 1e-05]` and the invq / ampcorrect chains in hvcc's f32 order (`vcf_q_values`, here as queue ops); the
+        // three values land in their cells (the __var~f values [V11] the signal reads every sample).
+        if let Some(c) = self.vcf_cell.get(&node).cloned() {
+            if inlet != 2 {
+                return Err(cerr(
+                    n,
+                    &format!("vcf~ inlet {} is not driven by the queue", inlet),
+                ));
+            }
+            let q = match &msg[0] {
+                QAtom::F(v) => {
+                    self.push(out, QStmt::Store(c + 3, v.clone()))?;
+                    v.clone()
+                }
+                QAtom::Bang => self.let_(out, QE::Load(c + 3))?,
+                QAtom::Sym(_) => return Err(cerr(n, QUEUE_VALUE_REFUSAL)),
+            };
+            if let QV::K(k) = q {
+                let v = vcf_q_values(k);
+                for (j, x) in v.iter().enumerate() {
+                    self.push(out, QStmt::Store(c + j as u32, QV::K(*x)))?;
+                }
+                return Ok(());
+            }
+            let ge = self.bin(n, out, BinOp::Gte, q.clone(), QV::K(c_float_literal(1e-05)))?;
+            let mut hi = Vec::new();
+            let invq = self.bin(n, &mut hi, BinOp::Div, QV::K(1.0), q.clone())?;
+            let s = self.bin(n, &mut hi, BinOp::Add, q.clone(), QV::K(2.0))?;
+            let d = self.bin(n, &mut hi, BinOp::Div, QV::K(2.0), s)?;
+            let amp = self.bin(n, &mut hi, BinOp::Sub, QV::K(2.0), d)?;
+            self.push(&mut hi, QStmt::Store(c, q))?;
+            self.push(&mut hi, QStmt::Store(c + 1, invq))?;
+            self.push(&mut hi, QStmt::Store(c + 2, amp))?;
+            let lo_v = vcf_q_values(0.0);
+            let mut lo = Vec::new();
+            for (j, x) in lo_v.iter().enumerate() {
+                self.push(&mut lo, QStmt::Store(c + j as u32, QV::K(*x)))?;
+            }
+            return self.push(out, QStmt::If(QCond::NonZero(ge), hi, lo));
         }
         // Cycle 68 (w1-fm4, Rule E (a)): a message into a signal-frequency osc~'s phase inlet (sPhasor_onMessage
         // inlet 1, [O4]); its frequency inlet carries only signals, so nothing else reaches it here.
@@ -15010,6 +15097,7 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
         snap_cell: HashMap::new(),
         lop_cell: HashMap::new(),
         phase_cell: HashMap::new(),
+        vcf_cell: HashMap::new(),
     };
     // Cycle 59 (B67): every message-driven `sig~` / frequency-driven `osc~` (a control edge into it) gets
     // its state cell FIRST, in node order, so it exists even if no dispatch reaches it. Its init value:
@@ -15074,6 +15162,24 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
             let c = sim.cells.len() as u32;
             sim.cells.extend([0.0f32, 0.0, fc]);
             sim.lop_cell.insert(n.index, c);
+            continue;
+        }
+        if q_vcf_target(&p, n) {
+            // Cycle 69 (w1-fm5): the vcf~'s three k-rate values, initialised to the creation q's folded loadbang
+            // chain (`f $1` = $1, default 0, quotes fm5-cycle69 [V1]), then the stored q of its `[f $1]`.
+            let q = match n.args.first() {
+                None => 0.0,
+                Some(a) => match a.as_num() {
+                    Some(v) => c_float_literal(v),
+                    None => {
+                        return Err(cerr(n, "a `vcf~` q that is not a number is not supported"))
+                    }
+                },
+            };
+            let v = vcf_q_values(q);
+            let c = sim.cells.len() as u32;
+            sim.cells.extend([v[0], v[1], v[2], q]);
+            sim.vcf_cell.insert(n.index, c);
             continue;
         }
         if q_osc_phase_target(&p, n) {
@@ -15353,6 +15459,8 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
     lop_cells.sort_unstable();
     let mut phase_cells: Vec<(usize, u32)> = sim.phase_cell.iter().map(|(n, c)| (*n, *c)).collect();
     phase_cells.sort_unstable();
+    let mut vcf_cells: Vec<(usize, u32)> = sim.vcf_cell.iter().map(|(n, c)| (*n, *c)).collect();
+    vcf_cells.sort_unstable();
     let phasor_nodes: Vec<usize> = osc_cells
         .iter()
         .map(|(n, _)| *n)
@@ -15376,6 +15484,7 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
         snaps,
         lop_cells,
         phase_cells,
+        vcf_cells,
     })
 }
 
@@ -18143,6 +18252,91 @@ mod binop_var_tests {
                 let pb = parse_patch(&bad).unwrap();
                 assert!(!q_lop_target(&pb, pb.node(2).unwrap()), "{}: {}", cls, bad);
             }
+        }
+    }
+
+    /// Cycle 69 (w1-fm5): libs/pd vcf~.pd's q chain folded (quotes fm5-cycle69 [V1] [V9] [V10]): moses 1e-05's two
+    /// branches, the threshold itself, NaN and a negative q.
+    #[test]
+    fn vcf_q_values_folds_the_moses_chain() {
+        let r = |q: f32| vcf_q_values(q).map(f32::to_bits);
+        let b = |v: [f32; 3]| v.map(f32::to_bits);
+        assert_eq!(r(2.0), b([2.0, 0.5, 1.5]));
+        assert_eq!(r(0.0), b([-1.0, -1.0, 1.0]));
+        assert_eq!(r(-3.0), b([-1.0, -1.0, 1.0]));
+        assert_eq!(r(f32::NAN), b([-1.0, -1.0, 1.0]));
+        let thr = c_float_literal(1e-05);
+        assert_eq!(
+            vcf_q_values(thr)[0].to_bits(),
+            thr.to_bits(),
+            "q >= 1e-05f takes the right outlet"
+        );
+        let below = f32::from_bits(thr.to_bits() - 1);
+        assert_eq!(r(below), b([-1.0, -1.0, 1.0]));
+        let q = 0.3f32;
+        let amp = 2.0f32 - 2.0f32 / (q + 2.0f32);
+        assert_eq!(r(q), b([q, 1.0f32 / q, amp]));
+    }
+
+    /// Cycle 69 (w1-fm5): a parameter into vcf~'s q inlet 2: four cells (the creation q's folded values, then q),
+    /// a dispatch that stores q, then an If on q >= 1e-05f writing the three values in each arm; a signal into
+    /// inlet 2, a control edge into inlet 0 / 1, or an edge into inlet 3 is no target.
+    #[test]
+    fn a_parameter_into_a_vcf_q_runs_its_chain_on_the_queue() {
+        let pd = format!(
+            "{}#X obj 0 0 r Q @hv_param 0 10 1;\n#X obj 0 0 sig~ 1;\n#X obj 0 0 sig~ 1000;\n#X obj 0 0 vcf~ 2;\n\
+             #X obj 0 0 dac~;\n#X connect 0 0 3 2;\n#X connect 1 0 3 0;\n#X connect 2 0 3 1;\n#X connect 3 0 4 0;\n",
+            H
+        );
+        let p = parse_patch(&pd).unwrap();
+        assert!(q_vcf_target(&p, p.node(3).unwrap()));
+        assert!(q_sig_target(&p, p.node(3).unwrap()));
+        let q = qp(&pd);
+        assert_eq!(q.vcf_cells.len(), 1);
+        assert_eq!(q.vcf_cells[0].0, 3);
+        let c = q.vcf_cells[0].1 as usize;
+        let want = vcf_q_values(2.0);
+        assert_eq!(
+            q.cells[c..c + 4]
+                .iter()
+                .map(|v| v.to_bits())
+                .collect::<Vec<_>>(),
+            [want[0], want[1], want[2], 2.0]
+                .iter()
+                .map(|v| v.to_bits())
+                .collect::<Vec<_>>()
+        );
+        let body = q
+            .targets
+            .iter()
+            .find(|t| {
+                t.body
+                    .iter()
+                    .any(|s| matches!(s, QStmt::Store(x, _) if *x as usize == c + 3))
+            })
+            .map(|t| t.body.clone())
+            .expect("a dispatch writes the q cell");
+        let arms = body
+            .iter()
+            .find_map(|s| match s {
+                QStmt::If(QCond::NonZero(_), a, b) => Some((a.clone(), b.clone())),
+                _ => None,
+            })
+            .expect("a run-time q is an If on q >= 1e-05f");
+        for arm in [&arms.0, &arms.1] {
+            for j in 0..3 {
+                assert!(arm
+                    .iter()
+                    .any(|s| matches!(s, QStmt::Store(x, _) if *x as usize == c + j)));
+            }
+        }
+        for bad in [
+            pd.replace("connect 0 0 3 2", "connect 1 0 3 2"),
+            pd.replace("connect 0 0 3 2", "connect 0 0 3 1"),
+            pd.replace("connect 0 0 3 2", "connect 0 0 3 3"),
+        ] {
+            let pb = parse_patch(&bad).unwrap();
+            assert!(!q_vcf_target(&pb, pb.node(3).unwrap()), "{}", bad);
         }
     }
 

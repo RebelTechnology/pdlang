@@ -166,6 +166,10 @@ enum FilterKind {
     /// `samphold~` (cycle 38): two zeroed f32 cells — the control's `__del1~f`
     /// `x` (`ym_ptr`) and `SignalSamphold::s` (`x1_ptr`). No init constants.
     Samphold,
+    /// Cycle 69 (w1-fm5): `vcf~ <q>` (libs/pd/vcf~.pd, quotes fm5-cycle69 [V1]): the inner `@hv_obj __cpole~f`
+    /// (two zeroed cells `ymr` / `ymi`, NO `*~ -1` on its coefficient inlets, [V2] [V3]) plus the four k-rate
+    /// values `FilterInstance::vc` = [min~ right (q or -1), *~ invq (1/q or -1), *~ ampcorrect, 6.28319 / sr].
+    Vcf,
 }
 
 impl FilterKind {
@@ -215,6 +219,10 @@ struct FilterInstance<'ctx> {
     /// For a bp~ slot `ym_ptr` is the same cell as `bq.ym1` and `b` is `bq.a1`
     /// (kept so the shared table stays one shape; the Biquad eval reads `bq`).
     bq: Option<BiquadState<'ctx>>,
+    /// Cycle 69 (w1-fm5): vcf~ only — its three COMPILE-TIME k-rate values [min~ right, *~ invq, *~ ampcorrect]
+    /// (f32 constants folded from the creation q, `vcf_q_values`); the sr-dependent `6.28319 / sr` is `k`
+    /// (persisted to a ctx slot like every init-time value). See `FilterKind::Vcf`, `vcf_coef_key`.
+    vc: Option<[FloatValue<'ctx>; 3]>,
 }
 
 /// A signal expression the graph walk lowers per sample: the value feeding one
@@ -486,6 +494,11 @@ enum Signal {
     /// before any output is stored. Lowered (ctx ABI only, `pdlang_process_in`) as one f32
     /// load of `in[c * n + i]` at the START of each sample, pre-seeded into the memo.
     Adc(usize, usize),
+    /// Cycle 69 (w1-fm5): one k-rate value of a `vcf~` — `(filter slot, j)`: j = 0 min~ right (q or -1), 1 *~
+    /// invq, 2 *~ ampcorrect (the creation q's folded constants, `FilterInstance::vc`, or the run-time queue's
+    /// cells pre-seeded under `vcf_coef_key` after the sample's due messages), 3 = 6.28319 / sr
+    /// (`FilterInstance::k`). Memo key `vcf_coef_key(slot, j)`.
+    VcfCoef(usize, usize),
 }
 
 /// Cycle 61 (B66): memo key of `adc~` node `node`'s outlet `outlet`. A region
@@ -782,7 +795,8 @@ impl Signal {
             | Signal::VarRead(..)
             | Signal::DelRead(..)
             | Signal::Ctl(..)
-            | Signal::Adc(..) => Vec::new(),
+            | Signal::Adc(..)
+            | Signal::VcfCoef(..) => Vec::new(),
         }
     }
 
@@ -829,6 +843,7 @@ impl Signal {
             Signal::OscSig(ni, _, _) => *ni,
             Signal::Samphold(ni, _, _, _) => *ni,
             Signal::Adc(key, _) => *key,
+            Signal::VcfCoef(slot, j) => vcf_coef_key(*slot, *j),
         }
     }
 }
@@ -1385,6 +1400,7 @@ impl FmaPlan {
             | Signal::VarRead(..)
             | Signal::DelRead(..)
             | Signal::Adc(..)
+            | Signal::VcfCoef(..)
             | Signal::Ctl(..)) => leaf,
         })
     }
@@ -1479,7 +1495,14 @@ struct VdReader {
 /// The single `<name>` arg of a `vd~` / `delread4~` (hard errors for every
 /// unverified form, as `delay_args`).
 fn vd_name(n: &pdparse::Node) -> Result<String, String> {
-    match n.args.as_slice() {
+    // Cycle 69 (w1-fm5): hvcc's libs/pd/vd~.pd / delread4~.pd read only `$1` (`@hv_arg $1 table string "" true`,
+    // quotes fm5-cycle69 [VD1] [VD2]): a creation arg after the name is unused by hvcc, so it is ignored here too
+    // (FascinationMachine's pingpong2vd~.pd: `vd~ $0-ping 100`). The name's own checks are unchanged.
+    let args = match n.args.as_slice() {
+        [first, _, ..] => std::slice::from_ref(first),
+        a => a,
+    };
+    match args {
         [pdparse::Arg::Sym(s)] if s.contains('$') => Err(format!(
             "{} (node {}) table name `{}` contains `$`: dollar-argument names are not supported",
             n.name, n.index, s
@@ -3752,6 +3775,97 @@ fn resolve_edge(
             };
             Ok(Signal::CFilt(key, src.index, slot, kind, edge.src_outlet, ins))
         }
+        "vcf~" => {
+            // Cycle 69 (w1-fm5, B-OP5 step 5): hvcc's `libs/pd/vcf~.pd` (quotes fm5-cycle69 [V1]), op for op as
+            // its graph computes it (HV_SIMD_NONE; no fma applies inside it, [V12]):
+            //   inlets (x order): 0 = `inlet~ in`, 1 = `inlet~ f` (centre frequency, a SIGNAL), 2 = `inlet q`
+            //   w    = f * (6.28319 / sr)            *~ (13), right = the loadbang `/` (k-rate)
+            //   cf   = fmaxf(w, 1e-05f)              max~ 1e-05 (45)
+            //   m    = fminf(cf, qv)                 min~ (39), right = q (q >= 1e-05) or -1
+            //   omr  = m * invq                      *~ (14), right = 1 / q or -1
+            //   negr = omr - 1                       -~ (16), right = sig~ 1
+            //   re   = (in * omr) * amp              *~ (20), *~ (21), right = ampcorrect
+            //   c    = cosf(cf)                      @hv_obj __cos~f (34): libm, D-OP1
+            //   s    = sqrt~(1 - c * c)              *~ (24) square, -~ (25), libs/pd sqrt~ (masked)
+            //   __cpole~f(re, ZERO, negr * c, negr * s)   NO `*~ -1` (unlike the user cpole~, [V2])
+            // outlet 0 = the real output, outlet 1 = the imaginary one. qv / invq / amp come from the creation q
+            // (`control::vcf_q_values`, folded) or, when the run-time queue drives inlet 2, from its cells
+            // (`vcf_coef_key`, read each sample after the due messages, [Q1]).
+            let q_vcf = q_vcf_driven(srp, src.index);
+            if let Some(e) = patch.edges.iter().find(|e| {
+                e.dst_node == src.index && (e.dst_inlet >= 3 || (e.dst_inlet == 2 && !q_vcf))
+            }) {
+                return Err(format!(
+                    "vcf~ (node {}) inlet {} is connected (from node {}); a q message (control inlet 2) is \
+                     lowered only on the run-time control queue, and vcf~ has three inlets",
+                    src.index, e.dst_inlet, e.src_node
+                ));
+            }
+            if edge.src_outlet >= 2 {
+                return Err(format!(
+                    "vcf~ (node {}) outlet {} is connected; vcf~ has two outlets (0 = real, 1 = imaginary)",
+                    src.index, edge.src_outlet
+                ));
+            }
+            for k in 0..2 {
+                if !patch
+                    .edges
+                    .iter()
+                    .any(|e| e.dst_node == src.index && e.dst_inlet == k)
+                {
+                    return Err(format!(
+                        "vcf~ (node {}) signal inlet {} is unconnected: hvcc reduces the abstraction's inner \
+                         graph differently for that shape and it is not verified (connect inlets 0 and 1)",
+                        src.index, k
+                    ));
+                }
+            }
+            // $1 = q, default 0 (`f $1`); hvcc's C float literal of it.
+            let q = match src.args.first() {
+                None => 0.0f32,
+                Some(a) => arg_f32(a.as_num().ok_or_else(|| {
+                    format!("vcf~ (node {}) q arg is not a number", src.index)
+                })?),
+            };
+            let x = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
+            let f = resolve_signal(patch, src.index, 1, oscs_order, lops_order, noises_order, srp)?;
+            let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
+                Some(i) => i,
+                None => {
+                    lops_order.push((src.index, q, FilterKind::Vcf));
+                    lops_order.len() - 1
+                }
+            };
+            let k = |j: usize| vcf_inner_key(src.index, j);
+            let coef = |j: usize| BinRight::Signal(Box::new(Signal::VcfCoef(slot, j)));
+            let sig = |s: &Signal| BinRight::Signal(Box::new(s.clone()));
+            let w = Signal::Mul(k(0), Box::new(f), coef(3));
+            let cf = Signal::Max(k(1), Box::new(w), BinRight::Scalar(arg_f32(1e-05) as f64));
+            let m = Signal::Min(k(2), Box::new(cf.clone()), coef(0));
+            let omr = Signal::Mul(k(3), Box::new(m), coef(1));
+            let negr = Signal::Sub(k(4), Box::new(omr.clone()), BinRight::Scalar(1.0));
+            let re0 = Signal::Mul(k(5), Box::new(x), sig(&omr));
+            let re = Signal::Mul(k(6), Box::new(re0), coef(2));
+            let c = Signal::Unary(k(7), UnOp::Cos, Box::new(cf));
+            let c2 = Signal::Mul(k(8), Box::new(c.clone()), sig(&c));
+            let om = Signal::Sub(k(9), Box::new(Signal::Sig(k(10), 1.0)), sig(&c2));
+            let s = Signal::SqrtPos(k(11), Box::new(om));
+            let coefr = Signal::Mul(k(12), Box::new(negr.clone()), sig(&c));
+            let coefi = Signal::Mul(k(13), Box::new(negr), sig(&s));
+            let key = if edge.src_outlet == 0 {
+                src.index
+            } else {
+                cfilt_out1_key(src.index)
+            };
+            Ok(Signal::CFilt(
+                key,
+                src.index,
+                slot,
+                FilterKind::Vcf,
+                edge.src_outlet,
+                vec![Some(re), None, Some(coefr), Some(coefi)],
+            ))
+        }
         "r~" | "receive~" | "catch~" => {
             // Signal receive (cycle 23, D47): resolved per the hvcc-derived
             // `SendRecvPlan` (read-after-write alias, 2-send sum, or a delayed
@@ -4594,8 +4708,9 @@ fn eval_node<'ctx>(
                 FilterKind::BiquadArgs
                 | FilterKind::CPole
                 | FilterKind::CZero
-                | FilterKind::CZeroRev => {
-                    unreachable!("biquad~/cpole~/czero~ slots are lowered by Biquad/CFilt")
+                | FilterKind::CZeroRev
+                | FilterKind::Vcf => {
+                    unreachable!("biquad~/cpole~/czero~/vcf~ slots are lowered by Biquad/CFilt")
                 }
                 FilterKind::Samphold => {
                     unreachable!("samphold~ slots are lowered by Signal::Samphold")
@@ -4742,6 +4857,16 @@ fn eval_node<'ctx>(
                 "adc~ input {} (key {}) must be pre-seeded in the sample",
                 c, key
             )
+        }
+        Signal::VcfCoef(slot, j) => {
+            // Cycle 69: a queue-driven vcf~'s cells were pre-seeded under this key (memo hit above); otherwise
+            // the creation q's folded constant, or the init-time 6.28319 / sr.
+            let f = &lops[*slot];
+            if *j == 3 {
+                f.k.expect("vcf~ slot has 6.28319 / sr")
+            } else {
+                f.vc.expect("vcf~ slot has its q constants")[*j]
+            }
         }
         Signal::OscSig(_, i, input) => {
             // Cycle 42 (B38): osc~ with a signal frequency = hvcc's `__hv_phasor_f`
@@ -5151,14 +5276,18 @@ fn eval_node<'ctx>(
                     .into_float_value()
             };
             let (re, im) = match kind {
-                FilterKind::CPole => {
+                FilterKind::CPole | FilterKind::Vcf => {
                     // __hv_neg_f (`* -1.0f`) on each CONNECTED coefficient inlet,
                     // hvcc's ZERO buffer (+0.0, no neg) on an unconnected one, then
                     // __hv_cpole_f (HvSignalCPole.h, NONE):
                     //   yr = xr - (b2*ymr - b3*ymi);  yi = xi - (b2*ymi + b3*ymr);
                     //   ymr = yr; ymi = yi;     (ymr = ymi = 0 at sCPole_init)
+                    // Cycle 69: vcf~'s inner `@hv_obj __cpole~f` takes its coefficients with NO neg
+                    // (quotes fm5-cycle69 [V1] [V2]).
                     let zero = f32t.const_float(0.0);
+                    let raw = *kind == FilterKind::Vcf;
                     let neg = |a: Option<FloatValue<'ctx>>, n: &str| match a {
+                        Some(a) if raw => a,
                         Some(a) => mul(a, f32t.const_float(-1.0), n),
                         None => zero,
                     };
@@ -6039,6 +6168,7 @@ fn build_graph_module_inner<'ctx>(
                         x1_ptr: None,
                         g: None,
                         bq: None,
+                        vc: None,
                     }
                 }
                 FilterKind::Hip => {
@@ -6116,6 +6246,7 @@ fn build_graph_module_inner<'ctx>(
                         x1_ptr: Some(x1_ptr),
                         g: Some(g),
                         bq: None,
+                        vc: None,
                     }
                 }
                 FilterKind::Bp => {
@@ -6157,6 +6288,7 @@ fn build_graph_module_inner<'ctx>(
                             a1,
                             a2,
                         }),
+                        vc: None,
                     }
                 }
                 FilterKind::RPoleSig | FilterKind::RZeroSig | FilterKind::RZeroRevSig => {
@@ -6177,6 +6309,7 @@ fn build_graph_module_inner<'ctx>(
                         x1_ptr: None,
                         g: None,
                         bq: None,
+                        vc: None,
                     }
                 }
                 FilterKind::BiquadArgs => {
@@ -6217,6 +6350,7 @@ fn build_graph_module_inner<'ctx>(
                             a1: k(a1),
                             a2: k(a2),
                         }),
+                        vc: None,
                     }
                 }
                 FilterKind::CPole | FilterKind::CZero | FilterKind::CZeroRev => {
@@ -6243,6 +6377,54 @@ fn build_graph_module_inner<'ctx>(
                         x1_ptr: Some(c1),
                         g: None,
                         bq: None,
+                        vc: None,
+                    }
+                }
+                FilterKind::Vcf => {
+                    // Cycle 69 (w1-fm5): vcf~ (quotes fm5-cycle69 [V1]). Its own sr prefix (no other filter's
+                    // IR moves): kw = (sr_f != 0) ? 6.28319f / sr_f : 0 (the loadbang `/` of msg `6.28319 $1`
+                    // <- samplerate~, cBinop DIVIDE [V10]); the q chain's three values are compile-time
+                    // constants (`control::vcf_q_values`); then `sCPole_init` ymr = ymi = 0.0f.
+                    let sr_f = builder
+                        .build_float_trunc(sr, f32t, &format!("vcf{}_srf", i))
+                        .unwrap();
+                    let wdiv = builder
+                        .build_float_div(
+                            f32t.const_float(arg_f32(HV_LOP_TWO_PI) as f64),
+                            sr_f,
+                            &format!("vcf{}_wdiv", i),
+                        )
+                        .unwrap();
+                    let nz = builder
+                        .build_float_compare(
+                            inkwell::FloatPredicate::UNE,
+                            sr_f,
+                            zero,
+                            &format!("vcf{}_srnz", i),
+                        )
+                        .unwrap();
+                    let kw = builder
+                        .build_select(nz, wdiv, zero, &format!("vcf{}_kw", i))
+                        .unwrap()
+                        .into_float_value();
+                    let qv = crate::control::vcf_q_values(*fc);
+                    let c0 = st.alloc(&builder, f32t.into(), &format!("vcf{}_ymr", i));
+                    builder.build_store(c0, zero).unwrap();
+                    let c1 = st.alloc(&builder, f32t.into(), &format!("vcf{}_ymi", i));
+                    builder.build_store(c1, zero).unwrap();
+                    FilterInstance {
+                        kind: FilterKind::Vcf,
+                        ym_ptr: c0,
+                        k: Some(kw),
+                        b: zero,
+                        x1_ptr: Some(c1),
+                        g: None,
+                        bq: None,
+                        vc: Some([
+                            f32t.const_float(qv[0] as f64),
+                            f32t.const_float(qv[1] as f64),
+                            f32t.const_float(qv[2] as f64),
+                        ]),
                     }
                 }
                 FilterKind::Samphold => {
@@ -6260,6 +6442,7 @@ fn build_graph_module_inner<'ctx>(
                         x1_ptr: Some(c1),
                         g: None,
                         bq: None,
+                        vc: None,
                     }
                 }
             })
@@ -6537,6 +6720,13 @@ fn build_graph_module_inner<'ctx>(
                             .unwrap();
                         qr.lop_words.push((s, w));
                     }
+                }
+            }
+            // Cycle 69 (w1-fm5): a queue-driven vcf~'s q cells [qv, invq, amp, q]; their init values are the creation
+            // q's folded chain (compile-time, in `QueuePlan::cells`), so only the words are registered here.
+            for (node, c) in &q.vcf_cells {
+                if let Some(s) = lops_order.iter().position(|(ni, _, _)| ni == node) {
+                    qr.vcf_words.push((s, qr.cells_off + *c as usize));
                 }
             }
         }
@@ -8560,6 +8750,17 @@ fn emit_block_loop<'ctx>(
                     cache.insert(lop_coef_key(*slot, j), v);
                 }
             }
+            // Cycle 69 (w1-fm5): a queue-driven vcf~'s three k-rate values (the __var~f values its *~ / min~ read
+            // every sample, quotes fm5-cycle69 [V11]), after this sample's due messages ([Q1]).
+            for (slot, w) in q.vcf_words.iter() {
+                for j in 0..3 {
+                    let v = builder
+                        .build_load(f32t, qwc(builder, q.base, *w + j, "qvcf.p"), "qvcf.v")
+                        .unwrap()
+                        .into_float_value();
+                    cache.insert(vcf_coef_key(*slot, j), v);
+                }
+            }
         }
         if cl.ndisp > 0 {
             let bcheck = ctx.append_basic_block(func, "ev.check");
@@ -9386,6 +9587,7 @@ fn emit_ctx_process<'ctx>(
             line_words: q.line_words.clone(),
             bp_words: q.bp_words.clone(),
             lop_words: q.lop_words.clone(),
+            vcf_words: q.vcf_words.clone(),
             phase_words: q.phase_words.clone(),
             env_fns: q.env_fns.clone(),
             snap_fns: q.snap_fns.clone(),
@@ -9441,6 +9643,8 @@ fn emit_ctx_process<'ctx>(
                         a2: q.a2,
                     },
                 }),
+                // Cycle 69: compile-time constants only (valid in any function of the module).
+                vc: f.vc,
             }
         })
         .collect();
@@ -12263,14 +12467,86 @@ mod tests {
         let patch = pdparse::parse_patch(none).expect("parses");
         assert!(build_module_from_graph(&ctx, "m", &patch).is_err());
         // rpole~ is a user object since cycle 28 and cpole~ since cycle 31 (its
-        // creation args ignored); vcf~ is still out of scope.
+        // creation args ignored); vcf~ since cycle 69, but not with its centre-frequency
+        // inlet 1 unconnected (an unverified hvcc reduction, refused by name).
         let rp = osc_lop_pd(" 440").replace("lop~ 440", "cpole~ 0.5");
         let patch = pdparse::parse_patch(&rp).expect("parses");
         assert!(build_module_from_graph(&ctx, "m", &patch).is_ok());
         let vcf = osc_lop_pd(" 440").replace("lop~ 440", "vcf~ 0.5");
         let patch = pdparse::parse_patch(&vcf).expect("parses");
         let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
-        assert!(err.contains("vcf~"), "{}", err);
+        assert!(
+            err.contains("vcf~") && err.contains("inlet 1 is unconnected"),
+            "{}",
+            err
+        );
+    }
+
+    /// Cycle 69 (w1-fm5): `vcf~` (libs/pd/vcf~.pd, quotes fm5-cycle69 [V1]): both outlets of a connected vcf~ lower;
+    /// its IR calls the libm `cosf` (hvcc's @hv_obj __cos~f) and carries no fma and no fast-math; a non-numeric q, an
+    /// unconnected signal inlet, a q message outside the run-time queue, and an edge into inlet 3 are refused by name.
+    #[test]
+    fn vcf_lowers_both_outlets_and_refuses_unverified_shapes() {
+        let ctx = Context::create();
+        let pd = |vcf: &str, extra: &str| {
+            format!(
+                "#N canvas 0 0 300 200 10;\n#X obj 23 21 phasor~ 440;\n#X obj 120 21 sig~ 1000;\n#X obj 23 51 {};\n\
+                 #X obj 23 81 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n#X connect 2 0 3 0;\n\
+                 #X connect 2 1 3 1;\n{}",
+                vcf, extra
+            )
+        };
+        for v in ["vcf~", "vcf~ 3", "vcf~ 0.00001", "vcf~ 600 23"] {
+            let patch = pdparse::parse_patch(&pd(v, "")).expect("parses");
+            let m = build_module_from_graph(&ctx, "m", &patch)
+                .unwrap_or_else(|e| panic!("{}: {}", v, e));
+            let ir = m.print_to_string().to_string();
+            assert!(ir.contains("@cosf("), "{}: libm cosf", v);
+            assert!(
+                !ir.contains("call float @llvm.fma"),
+                "{}: no fma call inside vcf~ ([V12]; the module may still declare it)",
+                v
+            );
+            assert!(
+                !ir.contains(" fast ") && !ir.contains(" contract "),
+                "{}: no fast-math",
+                v
+            );
+        }
+        let patch = pdparse::parse_patch(&pd("vcf~ foo", "")).expect("parses");
+        let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
+        assert!(
+            err.contains("vcf~") && err.contains("not a number"),
+            "{}",
+            err
+        );
+        let unf = pd("vcf~ 2", "").replace("#X connect 0 0 2 0;\n", "");
+        let patch = pdparse::parse_patch(&unf).expect("parses");
+        let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
+        assert!(err.contains("inlet 0 is unconnected"), "{}", err);
+        let in3 = pd("vcf~ 2", "#X connect 1 0 2 3;\n");
+        let patch = pdparse::parse_patch(&in3).expect("parses");
+        let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
+        assert!(err.contains("vcf~") && err.contains("inlet 3"), "{}", err);
+    }
+
+    /// Cycle 69 (w1-fm5): hvcc's vd~.pd / delread4~.pd read only `$1` (quotes [VD1] [VD2]): an arg after the table
+    /// name is ignored; the name's own checks are unchanged.
+    #[test]
+    fn vd_name_ignores_args_after_the_name() {
+        let one = |body: &str| {
+            let p = pdparse::parse_patch(&format!(
+                "#N canvas 0 0 300 200 10;\n#X obj 0 0 {};\n",
+                body
+            ))
+            .expect("parses");
+            vd_name(&p.nodes[0])
+        };
+        assert_eq!(one("vd~ dl 100").unwrap(), "dl");
+        assert_eq!(one("delread4~ dl 5 7").unwrap(), "dl");
+        assert_eq!(one("vd~ dl").unwrap(), "dl");
+        assert!(one("vd~ 5 dl").unwrap_err().contains("numeric table name"));
+        assert!(one("vd~").unwrap_err().contains("no table name"));
     }
 
     /// C2 + minimal surface: lop~ IR carries ZERO fast-math flags and declares
@@ -16756,11 +17032,13 @@ mod tests {
         assert!(err(&mk("vd~ a", "")).contains("unconnected"));
         // no delwrite~ of that name (and no table)
         assert!(err(&wired("vd~ b", "")).contains("no delwrite~"));
-        // $N / numeric / missing / extra name args
+        // $N / numeric / missing name args
         assert!(err(&wired("vd~ \\$1", "")).contains("`$`"));
         assert!(err(&wired("vd~ 3", "")).contains("numeric table name"));
         assert!(err(&wired("vd~", "")).contains("no table name"));
-        assert!(err(&wired("vd~ a 5", "")).contains("exactly one arg"));
+        // Cycle 69 (w1-fm5): an arg after the name is ignored, as hvcc's vd~.pd reads only $1 (quotes
+        // fm5-cycle69 [VD1]); it used to be the "exactly one arg" hard error.
+        assert!(delay_build(&wired("vd~ a 5", ""), &[], false, DEFAULT_MAX_SR).is_ok());
         // fan-in into the delay-time inlet
         assert!(err(&wired("vd~ a", "#X connect 0 0 3 0;\n")).contains("fan-in"));
         // a message box into vd~ (message edge)
@@ -18363,6 +18641,8 @@ struct QueueRt<'ctx> {
     bp_words: Vec<(usize, usize)>,
     /// Cycle 68 (w1-fm4, Rule D): per queue-driven lop~ / hip~: (filter slot, word of its gain cell; then b).
     lop_words: Vec<(usize, usize)>,
+    /// Cycle 69 (w1-fm5): per queue-driven vcf~ q: (filter slot, word of its first cell qv; then invq, amp).
+    vcf_words: Vec<(usize, usize)>,
     /// Cycle 68 (w1-fm4, Rule E): per osc~ whose phase the queue sets: (phase slot, word of its bits cell; then flag).
     phase_words: Vec<(usize, usize)>,
     /// Cycle 64 (B70): per env~ (plan order = hvcc's signal order): (node, its `pdlang_env<k>` kernel).
@@ -18409,6 +18689,27 @@ fn bp_coef_key(node: usize, j: usize) -> usize {
 /// `usize::MAX / 256` is a region no other key uses (hip_inner_key is MAX/2, adc MAX/128, unop MAX/64, ...).
 fn lop_coef_key(slot: usize, j: usize) -> usize {
     usize::MAX / 256 - (slot * 2 + j)
+}
+
+/// Cycle 69 (w1-fm5): the memo key of the `j`-th inner node of a `vcf~` composite (j < 32). `usize::MAX / 512`
+/// downward: a region no other key uses (lop_coef_key is MAX/256, adc MAX/128, unop MAX/64, ...).
+fn vcf_inner_key(node: usize, j: usize) -> usize {
+    usize::MAX / 512 - (node * 32 + j)
+}
+
+/// Cycle 69 (w1-fm5): the memo / per-sample cache key of a vcf~'s k-rate value `j` (see `Signal::VcfCoef`), by its
+/// FILTER SLOT. `usize::MAX / 1024` downward, below `vcf_inner_key`'s region.
+fn vcf_coef_key(slot: usize, j: usize) -> usize {
+    usize::MAX / 1024 - (slot * 4 + j)
+}
+
+/// Cycle 69 (w1-fm5): does the run-time queue drive this vcf~'s q (inlet 2)?
+fn q_vcf_driven(srp: &SendRecvPlan, node: usize) -> bool {
+    srp.ctl
+        .as_ref()
+        .and_then(|c| c.queue.as_ref())
+        .map(|q| q.vcf_cells.iter().any(|(n, _)| *n == node))
+        .unwrap_or(false)
 }
 
 /// Cycle 68 (w1-fm4, Rule D): does the run-time queue drive this lop~ / hip~'s cutoff?
@@ -18577,6 +18878,7 @@ fn build_queue_init<'ctx>(
         line_words: Vec::new(),
         bp_words: Vec::new(),
         lop_words: Vec::new(),
+        vcf_words: Vec::new(),
         phase_words: Vec::new(),
         env_fns: q
             .envs
