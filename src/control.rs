@@ -5078,6 +5078,151 @@ fn print_only_nodes(
 /// (pd2hv / the hvcc stage), so pdlang's refusal is hvcc's own verdict.
 pub const HVCC_REJECTS: &str = "hvcc rejects it too";
 
+/// Cycle 62 (S5): a signal sub-patch with no signal object ([V14]).
+pub const SIGSUB_ZERO_REFUSAL: &str =
+    "this sub-patch holds no signal object (e.g. an `inlet~` wired \
+     straight to an `outlet~`): hvcc leaves such a sub-graph out of the signal order \
+     (HeavyGraph.does_process_signal) and its outlet~ delivers hvcc's zero buffer; pdlang does not \
+     lower that silence (B-OP3 S5)";
+/// Cycle 62 (S5): an `outlet~` with nothing connected inside, read by the parent.
+pub const SIGSUB_EMPTY_OUTLET_REFUSAL: &str = "this sub-patch `outlet~` has no signal connection \
+     inside its sub-patch: hvcc's parent reads its zero buffer there; pdlang does not lower that \
+     silence (B-OP3 S5)";
+/// Cycle 62 (S5): a message through a kept signal let.
+pub const SIGSUB_MESSAGE_REFUSAL: &str = "a message through a signal sub-patch's `inlet~` / \
+     `outlet~` is not lowered (B-OP3 S5 lowers its signal connections only)";
+/// Cycle 62 (S5): a connection into an `inlet~` object from inside its own sub-patch.
+pub const SIGSUB_INNER_INLET_REFUSAL: &str =
+    "a connection into an `inlet~` object from inside its \
+     own sub-patch is not lowered (B-OP3 S5)";
+
+/// Cycle 62 (S5): the signal classes whose result depends on the ORDER signal objects run in (a
+/// shared delay line, signal send / receive / throw / catch, a table read or written by signal):
+/// hvcc runs a sub-graph at its own place in its parent's signal order ([V12] [V13]), which S5 does
+/// not model, so one inside a signal sub-patch is refused.
+const SIGSUB_ORDER_CLASSES: &[&str] = &[
+    "delwrite~",
+    "delread~",
+    "delread4~",
+    "vd~",
+    "s~",
+    "send~",
+    "r~",
+    "receive~",
+    "throw~",
+    "catch~",
+    "tabwrite~",
+    "tabread~",
+    "tabread4~",
+    "tabosc4~",
+    "tabplay~",
+    "tabreceive~",
+    "tabsend~",
+];
+
+/// The Pd spelling of an S5 kept let (for diagnostics).
+fn sig_let_pd_name(name: &str) -> &'static str {
+    if name == crate::pdparse::SIG_LET_IN {
+        "inlet~"
+    } else {
+        "outlet~"
+    }
+}
+
+/// Cycle 62 (B72 = B-OP3 S5): refuse, with its cause, every signal sub-patch shape the S5
+/// flattening keeps but pdlang does not lower. A patch with no S5 let (every patch the historical
+/// front end parses) returns `Ok` at once, so no earlier diagnostic moves.
+pub fn check_sig_subpatch(patch: &Patch) -> Result<(), String> {
+    use crate::pdparse::{is_sig_let, SIG_LET_IN, SIG_LET_INNER_INLET, SIG_LET_OUT, SIG_LET_ZERO};
+    if !patch.nodes.iter().any(|n| is_sig_let(&n.name)) {
+        return Ok(());
+    }
+    let lerr = |n: &Node, what: &str| -> String {
+        format!(
+            "control: `{}` (node {}, in a sub-patch): {}",
+            sig_let_pd_name(&n.name),
+            n.index,
+            what
+        )
+    };
+    let node = |i: usize| patch.node(i);
+    // A source / destination that carries a SIGNAL on this outlet / inlet of a let edge: a `~`
+    // object other than the signal -> control classes (their outlets are messages), or a kept let.
+    let sig_src = |i: usize, o: usize| -> bool {
+        match node(i) {
+            Some(s) if s.name == SIG_LET_IN || s.name == SIG_LET_OUT => o == 0,
+            Some(s) => {
+                s.kind == NodeKind::Object
+                    && s.name.ends_with('~')
+                    && !crate::pdparse::is_sigctl_class(&s.name)
+                    && s.name != "env~"
+            }
+            None => false,
+        }
+    };
+    let sig_dst = |i: usize| -> bool {
+        node(i)
+            .map(|d| d.kind == NodeKind::Object && (d.name.ends_with('~') || is_sig_let(&d.name)))
+            .unwrap_or(false)
+    };
+    for n in patch.nodes.iter().filter(|n| is_sig_let(&n.name)) {
+        let outs: Vec<&Edge> = patch
+            .edges
+            .iter()
+            .filter(|e| e.src_node == n.index)
+            .collect();
+        let ins: Vec<&Edge> = patch
+            .edges
+            .iter()
+            .filter(|e| e.dst_node == n.index)
+            .collect();
+        if n.name == SIG_LET_ZERO && !outs.is_empty() {
+            return Err(lerr(n, SIGSUB_ZERO_REFUSAL));
+        }
+        if ins.iter().any(|e| e.dst_inlet == SIG_LET_INNER_INLET) {
+            return Err(lerr(n, SIGSUB_INNER_INLET_REFUSAL));
+        }
+        if ins.iter().any(|e| !sig_src(e.src_node, e.src_outlet))
+            || outs
+                .iter()
+                .any(|e| e.src_outlet != 0 || !sig_dst(e.dst_node))
+        {
+            return Err(lerr(n, SIGSUB_MESSAGE_REFUSAL));
+        }
+        if n.name == SIG_LET_OUT && ins.is_empty() && !outs.is_empty() {
+            return Err(lerr(n, SIGSUB_EMPTY_OUTLET_REFUSAL));
+        }
+    }
+    let inside = |n: &Node| {
+        patch
+            .nesting
+            .get(&n.index)
+            .map(|d| d.0 > 1)
+            .unwrap_or(false)
+    };
+    if let Some(n) = patch.nodes.iter().find(|n| {
+        n.kind == NodeKind::Object && inside(n) && SIGSUB_ORDER_CLASSES.contains(&n.name.as_str())
+    }) {
+        return Err(cerr(
+            n,
+            "inside a signal sub-patch: hvcc runs a sub-graph at its own place in its parent's signal \
+             order (HeavyGraph.order_signal_objects), which pdlang does not model for this \
+             order-dependent class (B-OP3 S5)",
+        ));
+    }
+    let dacs: Vec<&Node> = patch.nodes.iter().filter(|n| n.name == "dac~").collect();
+    if dacs.len() > 2 {
+        if let Some(n) = dacs.iter().find(|n| inside(n)) {
+            return Err(cerr(
+                n,
+                "inside a signal sub-patch, in a patch with more than two `dac~`: hvcc sums the \
+                 outputs in its signal order across sub-graphs, which pdlang does not model (B-OP3 S5)",
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Cycle 47: shapes hvcc rejects at generation that no earlier pdlang check names
 /// (hvcc's expect-error vectors test_top_level_lets, test_extern_names_capitals):
 /// - a top-level `inlet~` / `outlet~` (PdGraph.validate_configuration, `is_root`:
@@ -5088,9 +5233,15 @@ pub const HVCC_REJECTS: &str = "hvcc rejects it too";
 ///   (compiler.py `check_extern_name_conflicts`: `v[0].upper() == u[0].upper()`).
 pub fn check_hvcc_rejects(patch: &Patch) -> Result<(), String> {
     for n in &patch.nodes {
+        // Cycle 62 (S5): a ROOT-canvas let also when the file is flattened (its nodes carry
+        // nesting depth 1); a sub-patch let is kept under its internal `@let` class.
         if n.kind == NodeKind::Object
             && (n.name == "inlet~" || n.name == "outlet~")
-            && !patch.nesting.contains_key(&n.index)
+            && patch
+                .nesting
+                .get(&n.index)
+                .map(|d| d.0 <= 1)
+                .unwrap_or(true)
         {
             return Err(cerr(
                 n,
@@ -5554,6 +5705,8 @@ pub fn check_lowered_classes_opts(patch: &Patch, adc_ok: bool) -> Result<(), Str
                 format!("the `#X {}` record {}; {}", n.name, B50_NOT_LOWERED, hv)
             }
             NodeKind::Object if is_null_object(patch, n) => continue,
+            // Cycle 62 (S5): a kept sub-patch signal let (check_sig_subpatch refused its other uses).
+            NodeKind::Object if crate::pdparse::is_sig_let(&n.name) => continue,
             NodeKind::Object => {
                 let c = n.name.as_str();
                 let gui_named =
@@ -5642,6 +5795,8 @@ impl ControlPlan {
         // Cycle 47: shapes hvcc itself rejects at generation (its expect-error
         // vectors) are refused first, naming hvcc's cause.
         check_hvcc_rejects(patch)?;
+        // Cycle 62 (B72 = B-OP3 S5): the signal sub-patch shapes S5 does not lower, each with its cause.
+        check_sig_subpatch(patch)?;
         // Cycle 53: a sub-patch `inlet~` the front end kept (pdparse::splice_child): a message into
         // one with no signal connection and a connected left outlet.
         if let Some(n) = patch.nodes.iter().find(|n| {

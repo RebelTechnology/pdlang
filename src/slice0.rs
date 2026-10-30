@@ -3397,6 +3397,15 @@ fn resolve_edge(
                 _ => Signal::Atan2(key, b(in1), b(in0)),
             })
         }
+        // Cycle 62 (B72 = B-OP3 S5): a kept sub-patch `inlet~` / `outlet~` is a buffer pass-through
+        // (hvcc's `__graph` let, quotes sigsub-cycle62 [V12]): its value is its OWN inlet list folded
+        // as hvcc's `cascade_expansion` does ([V10]; the parent's connections into a sub-patch inlet,
+        // the child's into an outlet), no arithmetic of its own. Every shape hvcc gives its zero
+        // buffer, and every message through a let, is refused before lowering
+        // (`control::check_sig_subpatch`).
+        n if (n == pdparse::SIG_LET_IN || n == pdparse::SIG_LET_OUT) && edge.src_outlet == 0 => {
+            resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)
+        }
         other => Err(format!(
             "node {} inlet {} is driven by `{}`, expected osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/abs~/exp~/q8_sqrt~/sqrt~/cos~/rpole~/rzero~/rzero_rev~/biquad~/cpole~/czero~/czero_rev~/r~ (osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/abs~/exp~/q8_sqrt~/sqrt~/cos~/rpole~/rzero~/rzero_rev~/biquad~/cpole~/czero~/czero_rev~/s~/r~/dac~ scope)",
             dst_node, dst_inlet, other
