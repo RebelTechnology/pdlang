@@ -18006,6 +18006,11 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                             let y = self.v(y, loc);
                             self.bin(*op, x, y)
                         }
+                        // Cycle 60 (B69): every other control unop on a run-time value.
+                        QE::Un(op, x) => {
+                            let x = self.v(x, loc);
+                            self.un(*op, x)
+                        }
                         // Cycle 54: hv_floor_f / hv_ceil_f = floorf / ceilf (llvm.floor / llvm.ceil).
                         QE::Floor(x) | QE::Ceil(x) => {
                             let x = self.v(x, loc);
@@ -18549,7 +18554,199 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     .unwrap()
                     .into_float_value()
             }
-            _ => unreachable!("not a run-time queue binop (control::rt_binop_ok)"),
+            // Cycle 60 (B69): the rest of cBinop_perform_op (quotes queueops-cycle60 [B1] 30-58). hvcc's `(int) x` is
+            // C's conversion (undefined out of range); here LLVM's DEFINED `fptosi.sat` (NaN -> 0, saturating; the
+            // emcc oracle's non-trapping conversion). The C traps of hvcc (`INT_MIN / -1`, `% (int) k` with
+            // (int) k = 0 but k != 0) get a defined value instead of LLVM UB: no `sdiv` / `srem` by 0 or -1 is emitted.
+            B::IntDiv | B::ModBi | B::ModUni | B::Shl | B::Shr | B::BitAnd | B::BitOr => {
+                let i32t = self.module.get_context().i32_type();
+                let fi = self.fptosi_sat(f);
+                let ik = self.fptosi_sat(k);
+                let c0 = i32t.const_int(0, false);
+                let c1 = i32t.const_int(1, false);
+                let cm1 = i32t.const_int(u32::MAX as u64, false);
+                let itof = |i: inkwell::values::IntValue<'ctx>| {
+                    b.build_signed_int_to_float(i, f32t, "itof").unwrap()
+                };
+                let ikz = b
+                    .build_int_compare(inkwell::IntPredicate::EQ, ik, c0, "ikz")
+                    .unwrap();
+                let ikm1 = b
+                    .build_int_compare(inkwell::IntPredicate::EQ, ik, cm1, "ikm1")
+                    .unwrap();
+                let bad = b.build_or(ikz, ikm1, "ikbad").unwrap();
+                let safe = b
+                    .build_select(bad, c1, ik, "iksafe")
+                    .unwrap()
+                    .into_int_value();
+                match op {
+                    B::IntDiv => {
+                        // ik = -1: the wrapping negation (C: INT_MIN / -1 traps); ik = 0: 0.
+                        let q = b.build_int_signed_div(fi, safe, "idiv").unwrap();
+                        let neg = b.build_int_sub(c0, fi, "ineg").unwrap();
+                        let q = b
+                            .build_select(ikm1, neg, q, "idivv")
+                            .unwrap()
+                            .into_int_value();
+                        b.build_select(ikz, zero, itof(q), "idivf")
+                            .unwrap()
+                            .into_float_value()
+                    }
+                    B::ModBi => {
+                        // x % -1 = x % 1 = 0.
+                        let r = b.build_int_signed_rem(fi, safe, "bimod").unwrap();
+                        b.build_select(ikz, zero, itof(r), "bimodf")
+                            .unwrap()
+                            .into_float_value()
+                    }
+                    B::ModUni => {
+                        let r = b.build_int_signed_rem(fi, safe, "unimod").unwrap();
+                        let m = b
+                            .build_select(ikz, zero, itof(r), "unimodi")
+                            .unwrap()
+                            .into_float_value();
+                        let kz = b.build_float_compare(FP::OEQ, k, zero, "kz").unwrap();
+                        let m = b
+                            .build_select(kz, zero, m, "unimodk")
+                            .unwrap()
+                            .into_float_value();
+                        let neg = b.build_float_compare(FP::OLT, m, zero, "mneg").unwrap();
+                        let ak = self.intr1("llvm.fabs.f32", k);
+                        let mk = b.build_float_add(m, ak, "mk").unwrap();
+                        b.build_select(neg, mk, m, "unimodv")
+                            .unwrap()
+                            .into_float_value()
+                    }
+                    B::Shl | B::Shr => {
+                        // The count's low 5 bits (x86 `sal`/`sar` and wasm `i32.shl`/`shr_s` mask so; C UB
+                        // outside 0..31).
+                        let c = b
+                            .build_and(ik, i32t.const_int(31, false), "shc")
+                            .unwrap();
+                        let r = if op == B::Shl {
+                            b.build_left_shift(fi, c, "shl").unwrap()
+                        } else {
+                            b.build_right_shift(fi, c, true, "shr").unwrap()
+                        };
+                        itof(r)
+                    }
+                    B::BitAnd => itof(b.build_and(fi, ik, "band").unwrap()),
+                    _ => itof(b.build_or(fi, ik, "bor").unwrap()),
+                }
+            }
+            B::LogAnd | B::LogOr => {
+                let fz = b.build_float_compare(FP::OEQ, f, zero, "fz").unwrap();
+                let kz = b.build_float_compare(FP::OEQ, k, zero, "kz").unwrap();
+                let c = if op == B::LogAnd {
+                    b.build_or(fz, kz, "land").unwrap()
+                } else {
+                    b.build_and(fz, kz, "lor").unwrap()
+                };
+                b.build_select(c, zero, one, "logv")
+                    .unwrap()
+                    .into_float_value()
+            }
+            B::Atan2 => {
+                let fz = b.build_float_compare(FP::OEQ, f, zero, "fz").unwrap();
+                let kz = b.build_float_compare(FP::OEQ, k, zero, "kz").unwrap();
+                let both = b.build_and(fz, kz, "bothz").unwrap();
+                let a = libm_call_f32(self.module, b, f32t, "atan2f", &[f, k]);
+                b.build_select(both, zero, a, "atan2v")
+                    .unwrap()
+                    .into_float_value()
+            }
+        }
+    }
+
+    /// Cycle 60 (B69): `llvm.fptosi.sat.i32.f32` (defined for every f32: NaN -> 0, out of range saturates).
+    fn fptosi_sat(&self, x: FloatValue<'ctx>) -> inkwell::values::IntValue<'ctx> {
+        let llctx = self.module.get_context();
+        let i32t = llctx.i32_type();
+        let nm = "llvm.fptosi.sat.i32.f32";
+        let fty = i32t.fn_type(&[llctx.f32_type().into()], false);
+        let fun = self
+            .module
+            .get_function(nm)
+            .unwrap_or_else(|| self.module.add_function(nm, fty, None));
+        self.builder
+            .build_call(fun, &[x.into()], "fptosi")
+            .unwrap()
+            .try_as_basic_value()
+            .basic()
+            .expect("int")
+            .into_int_value()
+    }
+
+    /// Cycle 60: a one-argument f32 LLVM intrinsic (`llvm.fabs.f32`, `llvm.sqrt.f32`, `llvm.floor.f32`, ...).
+    fn intr1(&self, nm: &str, x: FloatValue<'ctx>) -> FloatValue<'ctx> {
+        let f32t = self.module.get_context().f32_type();
+        let fty = f32t.fn_type(&[f32t.into()], false);
+        let fun = self
+            .module
+            .get_function(nm)
+            .unwrap_or_else(|| self.module.add_function(nm, fty, None));
+        self.builder
+            .build_call(fun, &[x.into()], "intr")
+            .unwrap()
+            .try_as_basic_value()
+            .basic()
+            .expect("float")
+            .into_float_value()
+    }
+
+    /// Cycle 60 (B69): `cUnop_onMessage` (quotes queueops-cycle60 [U1] + [H1]) on a run-time f32, the ops
+    /// `control::rt_unop` covers: the transcendental ones as `nobuiltin` calls to the target libm's `sinf cosf tanf
+    /// atanf expf logf` (D-OP1: the functions hvcc's C calls), `fabsf sqrtf floorf ceilf` as the exact LLVM
+    /// intrinsics (IEEE-exact, the same value as the libm call), `log2` / `log10` = `K * logf(f)` with hvcc's f32
+    /// literals, `sqrt` / `log*` give 0 for f <= 0 (the call is evaluated and selected away, no observable effect),
+    /// `wrap` = `f - floorf(f)` (libs/pd/wrap.pd [L5]). No fast-math flag (C2).
+    fn un(&self, op: crate::control::UnOp, f: FloatValue<'ctx>) -> FloatValue<'ctx> {
+        use crate::control::UnOp as U;
+        use inkwell::FloatPredicate as FP;
+        let b = self.builder;
+        let f32t = self.module.get_context().f32_type();
+        let zero = f32t.const_float(0.0);
+        let pos = || b.build_float_compare(FP::OGT, f, zero, "upos").unwrap();
+        let sel = |c, x: FloatValue<'ctx>| {
+            b.build_select(c, x, zero, "uposv")
+                .unwrap()
+                .into_float_value()
+        };
+        let lib = |nm: &str| libm_call_f32(self.module, b, f32t, nm, &[f]);
+        match op {
+            U::Abs => self.intr1("llvm.fabs.f32", f),
+            U::Sin => lib("sinf"),
+            U::Cos => lib("cosf"),
+            U::Tan => lib("tanf"),
+            U::Atan => lib("atanf"),
+            U::Exp => lib("expf"),
+            U::Sqrt => {
+                let c = pos();
+                sel(c, self.intr1("llvm.sqrt.f32", f))
+            }
+            U::Log => {
+                let c = pos();
+                sel(c, lib("logf"))
+            }
+            U::Log2 | U::Log10 => {
+                let c = pos();
+                let kk = if op == U::Log2 {
+                    crate::control::unop_k_log2()
+                } else {
+                    crate::control::unop_k_log10()
+                };
+                let l = lib("logf");
+                let m = b
+                    .build_float_mul(f32t.const_float(kk.into()), l, "ulogk")
+                    .unwrap();
+                sel(c, m)
+            }
+            U::Wrap => {
+                let fl = self.intr1("llvm.floor.f32", f);
+                b.build_float_sub(f, fl, "wrap").unwrap()
+            }
+            U::Floor => self.intr1("llvm.floor.f32", f),
+            U::Ceil => self.intr1("llvm.ceil.f32", f),
         }
     }
 }
