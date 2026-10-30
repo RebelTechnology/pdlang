@@ -18528,6 +18528,17 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             B::Gte => cmp(FP::OGE),
             B::Eq => cmp(FP::OEQ),
             B::Neq => cmp(FP::UNE),
+            // Cycle 59 (B67, `mtof` on a run-time value): HvControlBinop.c:57 `(f > 0.0f) ?
+            // hv_pow_f(f, k) : 0.0f`, hv_pow_f = libm `powf` (HvUtils.h:258; D-OP1: a nobuiltin libm
+            // call, as the cyclone kernels). The call is evaluated unconditionally and selected away
+            // for f <= 0 (powf has no side effect the patch can observe).
+            B::Pow => {
+                let pos = b.build_float_compare(FP::OGT, f, zero, "powpos").unwrap();
+                let p = libm_call_f32(self.module, b, f32t, "powf", &[f, k]);
+                b.build_select(pos, p, zero, "powv")
+                    .unwrap()
+                    .into_float_value()
+            }
             _ => unreachable!("not a run-time queue binop (control::rt_binop_ok)"),
         }
     }

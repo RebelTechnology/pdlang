@@ -5677,6 +5677,11 @@ impl ControlPlan {
             // signal graph through a message-driven `sig~` (pd2hv's binop var, [P1]) or an `osc~`'s
             // frequency inlet; every other coupling keeps cycle 58's refusal (B26).
             if !param_coupling_ok(patch) {
+                // hvcc's own error first: a signal binop inlet fed by a signal AND a control edge is
+                // HLangBinop's 'm' format (quotes paramsig-cycle59 [V2] lines 215-220: an ERROR).
+                if let Some(n) = mixed_binop_inlet(patch) {
+                    return Err(cerr(n, MIXED_INLET_REFUSAL));
+                }
                 let n = patch
                     .nodes
                     .iter()
@@ -11546,6 +11551,35 @@ fn midi_decoupled(patch: &Patch) -> bool {
 pub const QUEUE_OSC_PHASE_REFUSAL: &str = "a run-time message into the phase inlet of `osc~` is not \
      lowered (B67: the run-time control queue drives an osc~'s frequency inlet only; hvcc accepts it)";
 
+/// Cycle 59 (B67): hvcc REJECTS a signal binop inlet fed by both a signal and a control connection
+/// (HLangBinop.reduce, quotes paramsig-cycle59 [V2]: "A binary operator cannot have both a signal and control
+/// connection to the same inlet").
+pub const MIXED_INLET_REFUSAL: &str = "a signal binop inlet has both a signal and a control connection \
+     (hvcc rejects it: \"A binary operator cannot have both a signal and control connection to the same inlet\")";
+
+/// Cycle 59: the first (node order) VANILLA signal binop with an inlet fed by a signal AND a control edge.
+fn mixed_binop_inlet(p: &Patch) -> Option<&Node> {
+    let is_sig = |i: usize| {
+        p.node(i)
+            .map(|n| {
+                is_signal_obj(n) && !matches!(n.name.as_str(), "snapshot~" | "threshold~" | "env~")
+            })
+            .unwrap_or(false)
+    };
+    p.nodes.iter().find(|n| {
+        n.kind == NodeKind::Object
+            && VANILLA_SIG_BINOPS.contains(&n.name.as_str())
+            && (0..2).any(|inlet| {
+                let ins: Vec<&Edge> = p
+                    .edges
+                    .iter()
+                    .filter(|e| e.dst_node == n.index && e.dst_inlet == inlet)
+                    .collect();
+                ins.iter().any(|e| is_sig(e.src_node)) && ins.iter().any(|e| !is_sig(e.src_node))
+            })
+    })
+}
+
 /// Cycle 59 (B67): is `n` a signal object the run-time queue writes: a `sig~` (incl. pd2hv's inserted
 /// binop var, [P1] [P3]) with a CONTROL edge into inlet 0 and no signal edge, or an `osc~` with a control
 /// edge into inlet 0 or 1 and NO signal on its frequency inlet 0 (its inner phasor is `__phasor_k~f`, [V3])?
@@ -11791,6 +11825,14 @@ pub fn rt_binop(op: BinOp, f: f32, k: f32) -> f32 {
         BinOp::Gte => b(f >= k),
         BinOp::Eq => b(f == k),
         BinOp::Neq => b(f != k),
+        // Cycle 59 (B67): HvControlBinop.c:57, hv_pow_f = powf (the run-time IR calls libm `powf`).
+        BinOp::Pow => {
+            if f > 0.0 {
+                f.powf(k)
+            } else {
+                0.0
+            }
+        }
         _ => unreachable!("not a run-time queue binop"),
     }
 }
@@ -11810,6 +11852,7 @@ fn rt_binop_ok(op: BinOp) -> bool {
             | BinOp::Gte
             | BinOp::Eq
             | BinOp::Neq
+            | BinOp::Pow
     )
 }
 
