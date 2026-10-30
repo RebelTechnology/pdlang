@@ -776,6 +776,8 @@ cyclone () {
 # negative n66) and the cycle-66 judge's j61-j63 / jn62. 110 rows.
 # Cycle 69 judge (B-OP5 step 5): + w1-fm5's vcf~ / vd~ rows (p69a-d, negative n69) and the cycle-69 judge's j69a /
 # jn69. 143 rows.
+# Cycle 70 judge (B-OP5 step 6): + w1-fm6's nested snapshot~ order / signal-fed phasor~ / vcf~ q rows (p70a-f, negative
+# n70) and the cycle-70 judge's j70a / j70b / jn70. 153 rows.
 PARAMVEC_LISTS=("$HARNESS/evidence/hvparam-cycle58/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle58/paramvec-rows.txt"
                 "$HARNESS/evidence/paramsig-cycle59/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle59/paramvec-rows.txt"
                 "$HARNESS/evidence/queueops-cycle60/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle60/paramvec-rows.txt"
@@ -787,7 +789,8 @@ PARAMVEC_LISTS=("$HARNESS/evidence/hvparam-cycle58/paramvec-rows.txt" "$HARNESS/
                 "$HARNESS/evidence/fm2-cycle66/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle66/paramvec-rows.txt"
                 "$HARNESS/evidence/fm3-cycle67/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle67/paramvec-rows.txt"
                 "$HARNESS/evidence/fm4-cycle68/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle68/paramvec-rows.txt"
-                "$HARNESS/evidence/fm5-cycle69/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle69/paramvec-rows.txt")
+                "$HARNESS/evidence/fm5-cycle69/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle69/paramvec-rows.txt"
+                "$HARNESS/evidence/fm6-cycle70/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle70/paramvec-rows.txt")
 paramvec_run () {
   local bin="$1" t0 rc f rows=()
   shift
