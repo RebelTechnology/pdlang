@@ -1459,3 +1459,58 @@ per-sample dispatch); hvcc's own C of test-01-fire's control part + process(), p
    `vline~`, other queue -> signal targets (phasor~, ...); a `random` inside an abstraction FILE is not seed-mapped by the
    harness; a run-time `seed` value; a ramp of more than 2^31 samples (C int overflow in hvcc, not modelled); the queue's
    reason for a swallowed refusal is not printed on the c63 route; ARM link only (R15: newlib's cosf / powf unmeasured).
+
+## 31. `env~` (signal -> control) on the run-time queue; `moses` on the queue; hvcc's speed patch test-00-fire.pd (cycle 64, B70, R28)
+
+Quotes (regenerating, stale 0): `harness/evidence/fire2-cycle64/hvcc_quotes.txt` (`quotes.py`, committed first: [E1]-[E10]
+env~.pd / heavy.ir `__env~f` / ir2c SignalEnvelope / HvSignalEnvelope.c HV_SIMD_NONE, [Q1]-[Q5] when the message runs,
+[M1]-[M4] moses.pd / `__if`); hvcc's own C of test-00-fire's env~ part + process(), p64a, p64d: `hvcc_gen_C.txt` (gen_c.py).
+Layout: docs/STATE-ABI.md "env~ on the run-time queue".
+
+1. **hvcc.** `env~` = heavy `__env~f windowSize period` (defaults 1024 / 512, ir2c `int()`), one signal inlet, one CONTROL
+   outlet. sEnv_init (HV_SIMD_NONE): window <= 1 -> 1; period <= 1 -> 1, > window -> window; hanning `0.5f * (1.0f -
+   cosf((float)(2.0 * M_PI * i) / (float)(window - 1)))`, normalised by their float sum. Per sample: `buffer[n] = x * x; n
+   += 1`; at `n >= window`: `sum += h[i] * buffer[i]` in index order, `dB = 4.342944819032518f * logf(sum) + 100.0f`,
+   clamped at 0 (logf(0) = -inf -> 0), SCHEDULED with timestamp `hv_getCurrentSample() + 1` where getCurrentSample is
+   `blockStartTimestamp` -- the START of the process() call, not the frame ([Q1]); then `buffer` shifts by `period` and
+   `n -= period`. The message runs before the NEXT frame's signal ([Q2]); a message queued in the render's last frame
+   does not run inside the render. `moses` = libs/pd/moses.pd: `[t a a]` -> `[>= k]` (its cold inlet = moses' right
+   inlet) -> `__if` k, then the value into `__if` inlet 0 (outlet k ? 1 : 0); hvcc's C fuses the constant-k `>=` into a
+   stateless `cBinop_k` (hvcc_gen_C.txt).
+2. **pdlang, control (control.rs).** `c64_queue_entry`: a patch with >= 1 `env~`, EVERY env~ a `q_env_source` (signal
+   edges into inlet 0 only, >= 1 outgoing edge), every other coupling a cycle-63 queue target (`param_coupling_c64`),
+   not MIDI-decoupled, no mixed binop inlet. It is tried BEFORE the static path (no such patch had a plan before: the
+   static path refused its env~, or engaged nothing and the class check refused it); if the queue (or the class check
+   with env~ admitted) refuses, the flow below runs unchanged, and where the static path names env~ the queue's cause is
+   appended (`; the run-time control queue refuses it: ...`). `build_queue` makes one target per env~ (`QTarget::env`,
+   shape [F], one payload float = the dB; body = the env~ outlet's propagation, [Q4]) in hvcc's signal order
+   (`snapshot_signal_order`: leaves in node order, parents first, [Q5]), `QueuePlan::envs` (`QEnv` node / window /
+   period / target, `env_args` = [E1] [E3] [E5]; a window above 16384 or a non-number is refused), capacity + 1 per env~.
+   `moses` needed nothing new: the value-object expansion of moses.pd and the queue's `__if` (cycle 46) lower it on
+   the queue (probe p64d; test-00-fire's two moses per crackles).
+3. **pdlang, signal (slice0.rs).** The env~ input is resolved like a snapshot~'s (`sc_input`, after every earlier tree, so
+   no other slot order moves) into `SampleGraph::sig_env`. `pdlang_env_init<k>` (called by init) computes the hanning
+   weights at run time with the target libm's `cosf` (nobuiltin); `pdlang_env<k>(block, x, ts)` runs after the sample's
+   signal: fmul / fadd without contraction, `logf` nobuiltin (D-OP1: the libm hvcc's C calls; no libm bar needed), the
+   select clamp, then a queue node exactly as `pdlang_q_send` queues one (first free node, next insertion number,
+   `q_min` lowered), then the forward shift loop. `ts` is the frame loop's start `now + 1`, read once before the loop.
+   The class check admits env~ only in a module that holds `pdlang_env_init0`.
+4. **Measured** (`harness/evidence/fire2-cycle64.txt`, logs/paramvec_run2.log). **hvcc's speed patch test-00-fire.pd
+   (verbatim, sha256 83c45a29) MATCHES hvcc native and emcc, aN / aW inf** (6.5 s, 4 noise~ + 4 random seeds from each
+   build). Discrimination (fire_stats64.py): the four `random 30`s are reached only through env~ -> moses -> moses ->
+   bang; rotating their seeds gives 27.7 dB, the patch with every env~ removed 22.3 dB, noise~ seeds rotated 1.9 dB: the
+   crackles fire and the env~ timing is load-bearing. test-10..15-obj-*.pd (verbatim) MATCH native + emcc inf. Probes
+   p64a (stamp blockStart + 1, two periods), p64b (env~ 256 128 on a line~ ramp), p64c (env~ -> / 100 -> sig~, audio spot
+   golden), p64d (moses on the queue, both outlets, the threshold from the right inlet at run time), p64e (env~ 300 200)
+   PASS; n64 (the per-frame stamp golden) rejected by hvcc and pdlang. compare-bin vs dcab21e: 0 differing on all three
+   corpora; rc scan 0 of 293 (= predicted.txt).
+5. **Next blockers** (fire_blockers64.py + `pdlang dev queue-diag`, measurement only): test-00-fire none (emits); test-02-fire
+   keeps the static texts in order (`moses` -> `random` -> sub-patch `outlet` -> `hip~` -> `t` signal edge -> `text`) because
+   no queue entry takes it; the queue's OWN verdict on the verbatim patch is the control sub-patch `outlet` of `pd
+   rand-trigger` (class not lowered), not moses.
+6. **Limits.** HV_SIMD_NONE only (the SSE / AVX sums and their 4 / 8-sample stamps are not modelled); an env~ fed by a
+   signal fan-in is refused (sc_input, cycle 53); hvcc's `hv_memcpy` shift overlaps (C UB) when period < window / 2: pdlang
+   copies forward (not probed against hvcc); several env~ in nested sub-patches use pdlang's flattened leaf order (the
+   fire patches' env~ chains are independent, so their order is unobservable there); a host-parameter or MIDI patch with
+   an env~ keeps its cycle-58 / 54 refusal; window <= 16384; the render ABI (`render-emit-mul*`) EMITS env~ patches (p64a: rc 0 on all six emit subcommands) but
+   no render-ABI run of one is measured (no sweep row); ARM link only (R15: newlib's cosf / logf unmeasured).

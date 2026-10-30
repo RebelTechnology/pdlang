@@ -149,6 +149,52 @@ fn dev(args: &[String]) -> u8 {
                 }
             }
         }
+        Some("queue-diag") => {
+            // Cycle 64: measurement only (fire_blockers64.py): the run-time queue's OWN verdict on a patch
+            // (`control::build_queue` after slice0's front-end rewrites), whichever route the patch takes.
+            let (rest, seeds) = match split_seed_flag(args, "--random-seed") {
+                Ok(x) => x,
+                Err(e) => {
+                    eprintln!("pdlang: error: {}", e);
+                    return EXIT_USAGE;
+                }
+            };
+            let Some(pd) = rest.get(3) else {
+                eprintln!("usage: pdlang dev queue-diag <file.pd> [--random-seed s1,..]");
+                return EXIT_USAGE;
+            };
+            let text = match std::fs::read_to_string(pd) {
+                Ok(t) => t,
+                Err(e) => {
+                    eprintln!("could not read patch {}: {}", pd, e);
+                    return 13;
+                }
+            };
+            let mut patch = match pdtree::load_patch_file(pd, &text) {
+                Ok(p) => p,
+                Err(pdtree::LoadError::Parse(e)) => {
+                    eprintln!("PARSE FAILED: {}", e);
+                    return 14;
+                }
+                Err(pdtree::LoadError::Refused(ds)) => {
+                    for d in &ds {
+                        eprintln!("{}", d);
+                    }
+                    return 15;
+                }
+            };
+            patch.random_seeds = seeds;
+            match pdlang::slice0::queue_diag(&patch) {
+                Ok(s) => {
+                    println!("queue: OK {}", s);
+                    0
+                }
+                Err(e) => {
+                    println!("queue: {}", e);
+                    15
+                }
+            }
+        }
         _ => {
             eprintln!("pdlang: error: unknown dev command");
             eprint!("{}", usage());

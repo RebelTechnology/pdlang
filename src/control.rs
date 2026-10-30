@@ -5690,6 +5690,11 @@ pub fn check_lowered_classes(patch: &Patch) -> Result<(), String> {
 /// `check_lowered_classes` with cycle 61's `adc~` (B66): `adc_ok` = the ctx ABI, which lowers
 /// `adc~` (connected or not: an unconnected one still counts toward hvcc's input channels).
 pub fn check_lowered_classes_opts(patch: &Patch, adc_ok: bool) -> Result<(), String> {
+    check_lowered_classes_env(patch, adc_ok, false)
+}
+
+/// Cycle 64 (B70): [`check_lowered_classes_opts`]; `env_ok` = the run-time queue lowered this patch's `env~`s.
+pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> Result<(), String> {
     let touched = |i: usize| {
         patch
             .edges
@@ -5698,6 +5703,9 @@ pub fn check_lowered_classes_opts(patch: &Patch, adc_ok: bool) -> Result<(), Str
     };
     for n in &patch.nodes {
         if adc_ok && n.kind == NodeKind::Object && n.name == "adc~" {
+            continue;
+        }
+        if env_ok && n.kind == NodeKind::Object && n.name == "env~" {
             continue;
         }
         let why: String = match n.kind {
@@ -5892,6 +5900,16 @@ impl ControlPlan {
             }
             return build_queue(patch).map(|q| Some(queue_plan_with_signal_cells(q)));
         }
+        // Cycle 64 (B70): a patch whose every `env~` is connected and whose couplings the run-time queue lowers
+        // (c64_queue_entry) goes to the queue FIRST: no such patch had a plan before (the static path refused
+        // its env~, or engaged nothing and the class check refused it). If the queue refuses it, the flow below
+        // runs unchanged and keeps its text (B26), with the queue's cause appended where the static path
+        // names env~.
+        if c64_queue_entry(patch) && check_lowered_classes_env(patch, false, true).is_ok() {
+            if let Ok(q) = build_queue(patch) {
+                return Ok(Some(queue_plan_with_signal_cells(q)));
+            }
+        }
         // Cycle 45: the static (cycle-35..44) path first, unchanged. Only a patch it
         // refuses AND whose control part is timed and decoupled from the signal
         // graph tries the timed path; the static diagnostic is kept unless the
@@ -5930,6 +5948,25 @@ impl ControlPlan {
                         return match build_queue(patch) {
                             Ok(q) => Ok(Some(queue_plan_with_signal_cells(q))),
                             Err(_) => Err(e),
+                        };
+                    }
+                    // Cycle 64 (B70): `env~` (signal -> control) on the run-time queue. Only a patch with a
+                    // connected env~ whose every coupling the queue lowers reaches it; the static text stays the
+                    // prefix and the queue's / class check's true cause is appended (the static text names env~,
+                    // which is no longer the cause).
+                    if c64_queue_entry(patch) {
+                        if let Err(ce) = check_lowered_classes_env(patch, false, true) {
+                            return Err(format!(
+                                "{}; the run-time control queue refuses it: {}",
+                                e, ce
+                            ));
+                        }
+                        return match build_queue(patch) {
+                            Ok(q) => Ok(Some(queue_plan_with_signal_cells(q))),
+                            Err(qe) => Err(format!(
+                                "{}; the run-time control queue refuses it: {}",
+                                e, qe
+                            )),
                         };
                     }
                     return Err(e);
@@ -11916,6 +11953,98 @@ fn c63_queue_entry(patch: &Patch) -> bool {
                     .any(|n| n.kind == NodeKind::Object && n.name == "random")))
 }
 
+/// Cycle 64 (B70): the largest `env~` window lowered (its state is 3 * window words of the queue block).
+pub const ENV_MAX_WINDOW: u32 = 16384;
+
+/// Cycle 64 (B70): an `env~` the run-time queue lowers: one or more SIGNAL edges into inlet 0 only (no
+/// message into it: heavy `__env~f` has a signal inlet only, quotes fire2-cycle64 [E2]) and at least one
+/// edge out of its control outlet.
+fn q_env_source(p: &Patch, n: &Node) -> bool {
+    if n.kind != NodeKind::Object || n.name != "env~" {
+        return false;
+    }
+    let ins: Vec<&Edge> = p.edges.iter().filter(|e| e.dst_node == n.index).collect();
+    let is_sig = |e: &Edge| {
+        p.node(e.src_node)
+            .map(crate::pdparse::sig_src_node)
+            .unwrap_or(false)
+    };
+    !ins.is_empty()
+        && ins.iter().all(|e| e.dst_inlet == 0 && is_sig(e))
+        && p.edges.iter().any(|e| e.src_node == n.index)
+}
+
+/// Cycle 64 (B70): `env~`'s window / period as hvcc builds them: libs/pd/env~.pd's `@hv_arg $1 windowSize float
+/// 1024` / `$2 period float 512` ([E1]), ir2c's `int(...)` (Python truncation, [E3]), then sEnv_init's
+/// HV_SIMD_NONE clamps ([E5]: window <= 1 -> 1; period <= 1 -> 1, period > window -> window).
+pub fn env_args(n: &Node) -> Result<(u32, u32), String> {
+    let arg = |k: usize, d: f64| -> Result<f64, String> {
+        match n.args.get(k) {
+            None => Ok(d),
+            Some(a) => match a.as_num() {
+                Some(v) if v.is_finite() => Ok(v),
+                _ => Err(cerr(
+                    n,
+                    "an `env~` window / period that is not a finite number is not supported",
+                )),
+            },
+        }
+    };
+    let w = arg(0, 1024.0)?.trunc();
+    let p = arg(1, 512.0)?.trunc();
+    if w > ENV_MAX_WINDOW as f64 {
+        return Err(cerr(
+            n,
+            "an `env~` window above 16384 samples is not supported (cycle 64)",
+        ));
+    }
+    let w = if w <= 1.0 { 1u32 } else { w as u32 };
+    let p = if p <= 1.0 {
+        1u32
+    } else if p > w as f64 {
+        w
+    } else {
+        p as u32
+    };
+    Ok((w, p))
+}
+
+/// Cycle 64 (B70): [`param_coupling_ok`] that also admits an edge out of a [`q_env_source`] `env~` into a control
+/// object (its message enters the run-time queue).
+fn param_coupling_c64(patch: &Patch) -> bool {
+    patch
+        .edges
+        .iter()
+        .all(|e| match (patch.node(e.src_node), patch.node(e.dst_node)) {
+            (Some(s), Some(d)) => {
+                if s.kind == NodeKind::Object && s.name == "env~" {
+                    // env~ -> control: the queue; env~ -> a signal object: refused (it has no signal outlet).
+                    !is_signal_obj(d) && q_env_source(patch, s)
+                } else {
+                    is_signal_obj(s) == is_signal_obj(d)
+                        || (!is_signal_obj(s) && q_sig_target(patch, d))
+                }
+            }
+            _ => false,
+        })
+}
+
+/// Cycle 64 (B70): a coupled patch the static path refused, with at least one `env~` and every `env~` a
+/// [`q_env_source`], whose every other coupling is a cycle-63 queue target. Patches without a connected `env~`
+/// never take this entry (their routes and texts are unchanged); a queue error keeps the static text (B26).
+fn c64_queue_entry(patch: &Patch) -> bool {
+    let envs: Vec<&Node> = patch
+        .nodes
+        .iter()
+        .filter(|n| n.kind == NodeKind::Object && n.name == "env~")
+        .collect();
+    !envs.is_empty()
+        && envs.iter().all(|n| q_env_source(patch, n))
+        && !midi_decoupled(patch)
+        && param_coupling_c64(patch)
+        && mixed_binop_inlet(patch).is_none()
+}
+
 /// Cycle 63 (B54): the user `random` boxes in FILE order (record order across canvases, hvcc's
 /// `cRandom_init` order, quotes [R5]): a flattened sub-patch node by its file position, else its index.
 pub fn random_boxes(patch: &Patch) -> Vec<usize> {
@@ -12149,6 +12278,21 @@ pub struct QTarget {
     pub npay: u32,
     pub nlocals: u32,
     pub body: Vec<QStmt>,
+    /// Cycle 64 (B70): an `env~` OUTLET target: the index into [`QueuePlan::envs`] whose message
+    /// (one float, the dB value, quotes fire2-cycle64 [E6]) the signal loop schedules.
+    pub env: Option<u32>,
+}
+
+/// Cycle 64 (B70): one `env~` (libs/pd/env~.pd = heavy `__env~f`, quotes fire2-cycle64 [E1]-[E7]) whose
+/// output message enters the run-time queue: its window / period after sEnv_init's HV_SIMD_NONE clamps
+/// ([E5]) and its dispatch target (the outlet's propagation, [Q4]). The signal loop owns its state
+/// (`n`, the hanning weights, the 2 * window buffer, in the queue block after every other word).
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct QEnv {
+    pub node: usize,
+    pub window: u32,
+    pub period: u32,
+    pub target: u32,
 }
 
 /// One `__delay` (libs/pd/delay.pd, pipe.pd, metro.pd), in creation order.
@@ -12204,6 +12348,9 @@ pub struct QueuePlan {
     /// coefficient cells b0 a1 a2; their init values are written by the signal lowering's init from the
     /// loadbang chain); the biquad reads them each sample. Empty on every earlier queue plan.
     pub bp_cells: Vec<(usize, u32)>,
+    /// Cycle 64 (B70): the `env~`s whose message enters the queue, in hvcc's signal-function order
+    /// ([Q5]: their equal-stamp messages are FIFO in that order). Empty on every earlier queue plan.
+    pub envs: Vec<QEnv>,
 }
 
 /// hvcc's `cBinop_perform_op` for every op the run-time dispatch evaluates (quotes queueops-cycle60 [B1],
@@ -14593,6 +14740,46 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
                 npay: k,
                 nlocals: sim.nloc,
                 body,
+                env: None,
+            });
+        }
+    }
+    // Cycle 64 (B70): one target per `env~` (quotes fire2-cycle64 [E6] [Q4]): the scheduled float leaves
+    // the env~'s outlet synchronously into every receiver (its `sEnv_<id>_sendMessage`), with the message's
+    // own ts. Ordered as hvcc's signal functions ([Q5]), so equal-stamp messages queue in that order.
+    let env_nodes: Vec<&Node> = p
+        .nodes
+        .iter()
+        .filter(|n| n.kind == NodeKind::Object && n.name == "env~")
+        .collect();
+    let mut envs: Vec<QEnv> = Vec::new();
+    if !env_nodes.is_empty() {
+        for node in snapshot_signal_order(&p, &env_nodes) {
+            let n = p.node(node).expect("env~ node");
+            let (window, period) = env_args(n)?;
+            if sim.targets.len() >= MAX_QUEUE_TARGETS {
+                return Err(format!("control: {}", QUEUE_SIZE_REFUSAL));
+            }
+            sim.nloc = 0;
+            let mut body = Vec::new();
+            let l = sim.nloc;
+            sim.nloc += 1;
+            body.push(QStmt::Let(l, QE::Pay(0)));
+            sim.emit(node, 0, &[QAtom::F(QV::L(l))], &mut body, 0)?;
+            let t = sim.targets.len() as u32;
+            sim.targets.push(QTarget {
+                shape: vec![QShape::F],
+                npay: 1,
+                nlocals: sim.nloc,
+                body,
+                env: Some(envs.len() as u32),
+                ..QTarget::default()
+            });
+            envs.push(QEnv {
+                node,
+                window,
+                period,
+                target: t,
             });
         }
     }
@@ -14700,7 +14887,9 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
     } else {
         0
     };
-    let capacity = (HV_DELAY_SLOTS * nd + 1 + nflush) as u32 + host_nodes;
+    // Cycle 64: one node per env~ (at most one of its messages is pending: it is stamped at or before the next
+    // frame and dispatched before that frame's signal, [Q2], so the next window cannot complete first).
+    let capacity = (HV_DELAY_SLOTS * nd + 1 + nflush) as u32 + host_nodes + envs.len() as u32;
     let max_pay = targets.iter().map(|t| t.npay).max().unwrap_or(0);
     let mut line_cells: Vec<(usize, u32)> = sim.line_cell.iter().map(|(n, c)| (*n, *c)).collect();
     line_cells.sort_unstable();
@@ -14721,6 +14910,7 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
         rand_cells,
         line_cells,
         bp_cells,
+        envs,
     })
 }
 
@@ -17782,5 +17972,112 @@ mod fire1_cycle63_tests {
             "#X obj 0 0 loadbang;\n#X msg 0 0 1 \\, 2;\n#X obj 0 0 print;\n#X connect 0 0 1 0;\n\
                         #X connect 1 0 2 0;\n";
         assert!(!c63_queue_entry(&pp(ctl_only, None)));
+    }
+}
+
+#[cfg(test)]
+mod fire2_cycle64_tests {
+    use super::*;
+    use crate::pdparse::parse_patch;
+
+    const H: &str = "#N canvas 0 0 400 300 10;\n";
+
+    fn pp(body: &str) -> Patch {
+        parse_patch(&format!("{}{}", H, body)).unwrap()
+    }
+
+    /// [E1] [E3] [E5]: the defaults 1024 / 512, Python int() truncation, HV_N_SIMD = 1 clamps (<= 1 -> 1, period >
+    /// window -> window), a window above ENV_MAX_WINDOW and a non-numeric arg refused.
+    #[test]
+    fn env_args_follow_senv_init() {
+        let a = |t: &str| {
+            let p = pp(&format!("#X obj 0 0 {};\n", t));
+            env_args(&p.nodes[0])
+        };
+        assert_eq!(a("env~").unwrap(), (1024, 512));
+        assert_eq!(a("env~ 256 128").unwrap(), (256, 128));
+        assert_eq!(a("env~ 300.7 200.9").unwrap(), (300, 200));
+        assert_eq!(a("env~ 0 0").unwrap(), (1, 1));
+        assert_eq!(a("env~ -5 -1").unwrap(), (1, 1));
+        assert_eq!(a("env~ 100 300").unwrap(), (100, 100));
+        assert_eq!(a("env~ 64").unwrap(), (64, 64));
+        assert!(a("env~ 20000").is_err());
+        assert!(a("env~ foo").is_err());
+    }
+
+    /// c64_queue_entry: only a patch whose every env~ has a signal input AND an output edge; an env~ with no output
+    /// (corpus-errors herr35_h05_env's shape), with no input, or no env~ at all keeps every earlier route.
+    #[test]
+    fn c64_entry_needs_connected_env() {
+        let ok =
+            "#X obj 0 0 sig~ 0.5;\n#X obj 0 0 env~;\n#X obj 0 0 print E;\n#X connect 0 0 1 0;\n\
+                  #X connect 1 0 2 0;\n";
+        assert!(c64_queue_entry(&pp(ok)));
+        let no_out =
+            "#X obj 0 0 sig~ 0.5;\n#X obj 0 0 env~;\n#X obj 0 0 print E;\n#X connect 0 0 1 0;\n";
+        assert!(!c64_queue_entry(&pp(no_out)));
+        let no_in = "#X obj 0 0 env~;\n#X obj 0 0 print E;\n#X connect 0 0 1 0;\n";
+        assert!(!c64_queue_entry(&pp(no_in)));
+        let two = format!("{}#X obj 0 0 env~;\n", ok);
+        assert!(!c64_queue_entry(&pp(&two)), "an unconnected second env~");
+        let none = "#X obj 0 0 loadbang;\n#X obj 0 0 print P;\n#X connect 0 0 1 0;\n";
+        assert!(!c64_queue_entry(&pp(none)));
+        // env~ into a signal object: no signal outlet in hvcc -> not this route
+        let to_sig =
+            "#X obj 0 0 sig~ 0.5;\n#X obj 0 0 env~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n\
+                      #X connect 1 0 2 0;\n";
+        assert!(!c64_queue_entry(&pp(to_sig)));
+    }
+
+    /// build_queue: one target per env~ (shape [F], one payload float, the env index), in hvcc's signal order, the
+    /// capacity +1 per env~, the dB message reaching the print and a moses on the same dispatch (probe p64d's class).
+    #[test]
+    fn env_targets_and_capacity() {
+        let t = "#X obj 0 0 sig~ 0.5;\n#X obj 0 0 env~ 256 128;\n#X obj 0 0 moses 50;\n#X obj 0 0 print LO;\n\
+                 #X obj 0 0 print HI;\n#X obj 0 0 env~;\n#X obj 0 0 print F;\n#X connect 0 0 1 0;\n\
+                 #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 1 4 0;\n#X connect 0 0 5 0;\n\
+                 #X connect 5 0 6 0;\n";
+        let plan = ControlPlan::build(&pp(t)).unwrap().unwrap();
+        let q = plan.queue.expect("a queue plan");
+        assert_eq!(q.envs.len(), 2);
+        // leaves in node order: print LO (3) walks back to env~ 1 first, print F (6) to env~ 5
+        assert_eq!(q.envs[0].node, 1);
+        assert_eq!((q.envs[0].window, q.envs[0].period), (256, 128));
+        assert_eq!(q.envs[1].node, 5);
+        assert_eq!((q.envs[1].window, q.envs[1].period), (1024, 512));
+        for (k, e) in q.envs.iter().enumerate() {
+            let tg = &q.targets[e.target as usize];
+            assert_eq!(tg.env, Some(k as u32));
+            assert_eq!(tg.shape, vec![QShape::F]);
+            assert_eq!(tg.npay, 1);
+        }
+        let prints = |b: &[QStmt]| {
+            fn walk(b: &[QStmt], out: &mut Vec<String>) {
+                for s in b {
+                    match s {
+                        QStmt::Print { label, .. } => out.push(label.clone()),
+                        QStmt::If(_, a, c) => {
+                            walk(a, out);
+                            walk(c, out);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            let mut v = Vec::new();
+            walk(b, &mut v);
+            v
+        };
+        // the If's then-branch is __if's k != 0 arm (outlet 1, HI), the else-branch outlet 0 (LO)
+        assert_eq!(
+            prints(&q.targets[q.envs[0].target as usize].body),
+            vec!["HI", "LO"]
+        );
+        assert_eq!(
+            prints(&q.targets[q.envs[1].target as usize].body),
+            vec!["F"]
+        );
+        // 8 x 0 delays + 1 + 0 flushed + 0 host + 2 env~
+        assert_eq!(q.capacity, 3);
     }
 }

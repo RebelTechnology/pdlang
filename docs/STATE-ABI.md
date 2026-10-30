@@ -681,3 +681,27 @@ void    pdlang_process_in(void *ctx, const float *in, float *out, int32_t n);
   OwlProgram `witch-template.pd` and `template.pd` (verbatim) trace + descriptor line-exact and audio inf dB vs hvcc
   native gcc HV_SIMD_NONE and emcc, native + wasm, ARM link; probes p61a / c / d / e the same; n61 (a mutant golden)
   rejected by hvcc's build and pdlang's.
+
+## `env~` on the run-time queue: the env~ words of cell group 4r (cycle 64, B70)
+
+Quotes: `harness/evidence/fire2-cycle64/hvcc_quotes.txt` ([E1]-[E10], [Q1]-[Q5], [M1]-[M4]; `quotes.py`, stale 0).
+
+- **Which modules.** A queue patch with a queue-lowered `env~` (control.rs `c64_queue_entry`: every env~ has a signal input
+  and an output edge). Every other module is byte-identical (compare-bin vs dcab21e: corpus 2436, corpus-errors 1104,
+  negative 336 files identical).
+- **Layout (additive).** After the LAST pre-cycle-64 word of 4r (the scratch word, or `q_hcnt`), per env~ in plan order
+  (hvcc's signal-function order): 1 word `n` (i32, `numSamplesInBuffer`), `window` f32 hanning weights, `2 x window`
+  f32 buffer (hvcc's `bufferLength = 2 * windowSize`, [E5]). The node count gains one node per env~: `N = 8 x D + 1 + F
+  (+ 256 host) + E`; at most one env~ message is pending per env~ (stamped at or before the next frame, dispatched
+  before it, [Q2]). The payload width P is at least 1 (the dB float).
+- **Init.** `pdlang_init` calls `pdlang_env_init<k>(block)`: `n = 0`; the hanning weights computed AT RUN TIME with the
+  target libm's `cosf` (nobuiltin) in hvcc's f32 order ([E5]), so native and wasm each match their own oracle. The
+  buffer is not initialised (hvcc's `hv_malloc` neither; only words below `n` are read).
+- **Per sample.** After the sample's signal (hvcc runs sEnv_process among the signal functions, [E7]): `pdlang_env<k>(
+  block, x, ts)` with `ts` = the `pdlang_process` call's START sample + 1 (hvcc's `hv_getCurrentSample` =
+  `blockStartTimestamp`, [Q1]): a completed window queues one node (target = the env~'s outlet target, payload = the dB
+  value, the next insertion number) exactly as `pdlang_q_send` does. So the printed stamp of an env~ message depends on
+  the host's block partition, as in hvcc (probe p64a: blocks of 1000 -> 20.854 ms twice; unit test
+  `env_stamp_is_block_start_plus_one`: blocks of 1 -> the completing frame + 1).
+- **Ctx state.** `pdlang_ctx_size()` grows by `(1 + 3 x window) x 4` bytes per env~ (test-00-fire: 4 x 12292 bytes); no
+  new import or export.
