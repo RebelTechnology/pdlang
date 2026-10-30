@@ -2802,9 +2802,18 @@ fn resolve_edge(
                     ));
                 }
             }
+            // Cycle 68 (w1-fm4, Rule E): a control edge into the phase inlet of an osc~ whose phase the run-time
+            // queue sets (its plan holds the phase cells; quotes fm4-cycle68 [O4] [O5]).
+            let q_phase = q_phase_driven(srp, src.index);
             if let Some(e) = patch.edges.iter().find(|e| {
                 e.dst_node == src.index
                     && !(sig_freq && e.dst_inlet == 0)
+                    && !(q_phase
+                        && e.dst_inlet == 1
+                        && !patch
+                            .node(e.src_node)
+                            .map(|n| n.name.ends_with('~'))
+                            .unwrap_or(false))
                     && (!msg_driven
                         || patch
                             .node(e.src_node)
@@ -3230,10 +3239,13 @@ fn resolve_edge(
             //
             // Inlet 1 is a CONTROL inlet (runtime cutoff) — out of scope, so any
             // edge into an inlet other than 0 is an honest hard error (C6).
+            // Cycle 68 (w1-fm4, Rule D): except cutoff edges into a lop~ the run-time queue
+            // drives (its plan holds the gain / b cells; quotes fm4-cycle68 [L1]).
+            let q_lop = q_lop_driven(srp, src.index);
             if let Some(e) = patch
                 .edges
                 .iter()
-                .find(|e| e.dst_node == src.index && e.dst_inlet != 0)
+                .find(|e| e.dst_node == src.index && e.dst_inlet != 0 && !(q_lop && e.dst_inlet == 1))
             {
                 return Err(format!(
                     "lop~ (node {}) inlet {} is connected (from node {}); runtime cutoff \
@@ -3279,10 +3291,12 @@ fn resolve_edge(
             //
             // Inlet 1 is a CONTROL inlet (runtime cutoff) — out of scope, so any
             // edge into an inlet other than 0 is an honest hard error (C6).
+            // Cycle 68 (w1-fm4, Rule D): except cutoff edges into a hip~ the run-time queue drives ([L2]).
+            let q_hip = q_lop_driven(srp, src.index);
             if let Some(e) = patch
                 .edges
                 .iter()
-                .find(|e| e.dst_node == src.index && e.dst_inlet != 0)
+                .find(|e| e.dst_node == src.index && e.dst_inlet != 0 && !(q_hip && e.dst_inlet == 1))
             {
                 return Err(format!(
                     "hip~ (node {}) inlet {} is connected (from node {}); runtime cutoff \
@@ -4588,15 +4602,20 @@ fn eval_node<'ctx>(
                 }
             };
             let g = match l.k {
-                Some(k) => builder.build_float_mul(x, k, &format!("{}_g", p)).unwrap(),
+                // Cycle 68 (w1-fm4, Rule D): a queue-driven lop~ reads k (and b below) loaded this sample.
+                Some(k) => {
+                    let k = cache.get(&lop_coef_key(*slot, 0)).copied().unwrap_or(k);
+                    builder.build_float_mul(x, k, &format!("{}_g", p)).unwrap()
+                }
                 None => x,
             };
+            let lb = cache.get(&lop_coef_key(*slot, 1)).copied().unwrap_or(l.b);
             let ym = builder
                 .build_load(f32t, l.ym_ptr, &format!("{}_ym", p))
                 .unwrap()
                 .into_float_value();
             let fb = builder
-                .build_float_mul(l.b, ym, &format!("{}_fb", p))
+                .build_float_mul(lb, ym, &format!("{}_fb", p))
                 .unwrap();
             let y = builder.build_float_sub(g, fb, &format!("{}_y", p)).unwrap();
             builder.build_store(l.ym_ptr, y).unwrap();
@@ -4628,6 +4647,8 @@ fn eval_node<'ctx>(
             let g = lops[*slot]
                 .g
                 .expect("HipGain slot must be a hip~ slot with a gain");
+            // Cycle 68 (w1-fm4, Rule D): a queue-driven hip~ reads g loaded this sample.
+            let g = cache.get(&lop_coef_key(*slot, 0)).copied().unwrap_or(g);
             builder.build_float_mul(z, g, "hip_out").unwrap()
         }
         Signal::Noise(_, slot) => {
@@ -6497,6 +6518,27 @@ fn build_graph_module_inner<'ctx>(
             for (node, c) in &q.line_cells {
                 qr.line_words.push((*node, qr.cells_off + *c as usize));
             }
+            // Cycle 68 (w1-fm4, Rule D): a queue-driven lop~ / hip~'s gain / b cells start at the loadbang
+            // chain's values (the constant filter's own init IR above, so the arithmetic is identical).
+            for (node, c) in &q.lop_cells {
+                let w = qr.cells_off + *c as usize;
+                if let Some(s) = lops_order.iter().position(|(ni, _, _)| ni == node) {
+                    let gain = match lops[s].kind {
+                        FilterKind::Lop => lops[s].k,
+                        FilterKind::Hip => lops[s].g,
+                        _ => None,
+                    };
+                    if let Some(gain) = gain {
+                        builder
+                            .build_store(qwc(&builder, qr.base, w, "q.lopg"), gain)
+                            .unwrap();
+                        builder
+                            .build_store(qwc(&builder, qr.base, w + 1, "q.lopb"), lops[s].b)
+                            .unwrap();
+                        qr.lop_words.push((s, w));
+                    }
+                }
+            }
         }
     }
 
@@ -8209,6 +8251,12 @@ fn build_ctl_rt<'ctx>(
             for (node, c) in &q.sig_cells {
                 qr.sig_words.push((*node, qr.cells_off + *c as usize));
             }
+            // Cycle 68 (w1-fm4, Rule E): an osc~ whose phase the queue sets: its (bits, flag) cells (both 0 at init).
+            for (node, c) in &q.phase_cells {
+                if let Some(slot) = slot_of(*node) {
+                    qr.phase_words.push((slot, qr.cells_off + *c as usize));
+                }
+            }
         }
         qr
     });
@@ -8385,6 +8433,39 @@ fn emit_block_loop<'ctx>(
         }
         if let Some(q) = &cl.queue {
             emit_queue_delivery(ctx, builder, func, q, now_v);
+            // Cycle 68 (w1-fm4, Rule E, quotes fm4-cycle68 [O4] [O5] [Q1]): a phase the queue set during this
+            // sample's due messages lands in the oscillator's phase BEFORE the sample's phasor runs ([O6]: the output
+            // is the current phase); the pending flag is cleared. (Before the k-rate osc~ kernels below.)
+            for (slot, w) in q.phase_words.iter() {
+                let fp = qwc(builder, q.base, *w + 1, "qphs.fp");
+                let flag = builder
+                    .build_load(f32t, fp, "qphs.f")
+                    .unwrap()
+                    .into_float_value();
+                let set = builder
+                    .build_float_compare(
+                        inkwell::FloatPredicate::UNE,
+                        flag,
+                        f32t.const_zero(),
+                        "qphs.set",
+                    )
+                    .unwrap();
+                let bits = builder
+                    .build_load(i32t, qwc(builder, q.base, *w, "qphs.bp"), "qphs.b")
+                    .unwrap()
+                    .into_int_value();
+                let pp = oscs[*slot].phase_ptr;
+                let old = builder
+                    .build_load(i32t, pp, "qphs.old")
+                    .unwrap()
+                    .into_int_value();
+                let ph = builder
+                    .build_select(set, bits, old, "qphs.ph")
+                    .unwrap()
+                    .into_int_value();
+                builder.build_store(pp, ph).unwrap();
+                builder.build_store(fp, f32t.const_zero()).unwrap();
+            }
             // Cycle 59 (B67): the queue-driven signal cells, read AFTER this sample's due messages
             // (Heavy_NAME.cpp's per-sample loop, quotes paramsig-cycle59 [Q2]): a sig~ is
             // `__hv_varread_f` ([S2]), an osc~ the osc~ kernel with the cell's increment.
@@ -8466,6 +8547,17 @@ fn emit_block_loop<'ctx>(
                         .unwrap()
                         .into_float_value();
                     cache.insert(bp_coef_key(*node, j), v);
+                }
+            }
+            // Cycle 68 (w1-fm4, Rule D, [V1] [R2] [Q1]): a queue-driven lop~ / hip~'s gain and rpole coefficient,
+            // read after this sample's due messages (the __var~f values hvcc's signal reads every sample).
+            for (slot, w) in q.lop_words.iter() {
+                for j in 0..2 {
+                    let v = builder
+                        .build_load(f32t, qwc(builder, q.base, *w + j, "qlop.p"), "qlop.v")
+                        .unwrap()
+                        .into_float_value();
+                    cache.insert(lop_coef_key(*slot, j), v);
                 }
             }
         }
@@ -9293,6 +9385,8 @@ fn emit_ctx_process<'ctx>(
             phasor_words: q.phasor_words.clone(),
             line_words: q.line_words.clone(),
             bp_words: q.bp_words.clone(),
+            lop_words: q.lop_words.clone(),
+            phase_words: q.phase_words.clone(),
             env_fns: q.env_fns.clone(),
             snap_fns: q.snap_fns.clone(),
         }),
@@ -18267,6 +18361,10 @@ struct QueueRt<'ctx> {
     line_words: Vec<(usize, usize)>,
     /// Cycle 63 (B70): per queue-driven bp~: (node, word of its first coefficient cell b0; then a1 a2).
     bp_words: Vec<(usize, usize)>,
+    /// Cycle 68 (w1-fm4, Rule D): per queue-driven lop~ / hip~: (filter slot, word of its gain cell; then b).
+    lop_words: Vec<(usize, usize)>,
+    /// Cycle 68 (w1-fm4, Rule E): per osc~ whose phase the queue sets: (phase slot, word of its bits cell; then flag).
+    phase_words: Vec<(usize, usize)>,
     /// Cycle 64 (B70): per env~ (plan order = hvcc's signal order): (node, its `pdlang_env<k>` kernel).
     env_fns: Vec<(usize, FunctionValue<'ctx>)>,
     /// Cycle 67 (w1-fm3, Rule C): per queue-lowered snapshot~ (plan order = hvcc's signal order): (node, its
@@ -18304,6 +18402,31 @@ fn queue_ms_consts(q: &crate::control::QueuePlan) -> Vec<f32> {
 /// 2 = a2): far above every node index, so it never meets a node's own memo entry.
 fn bp_coef_key(node: usize, j: usize) -> usize {
     usize::MAX - (node * 3 + j)
+}
+
+/// Cycle 68 (w1-fm4, Rule D): the per-sample cache key of a queue-driven lop~ / hip~'s cell `j` (0 = gain, 1 = b),
+/// by its FILTER SLOT (the RPole / HipGain kernels know the slot; hip~'s RPole carries an inner key, not the node).
+/// `usize::MAX / 256` is a region no other key uses (hip_inner_key is MAX/2, adc MAX/128, unop MAX/64, ...).
+fn lop_coef_key(slot: usize, j: usize) -> usize {
+    usize::MAX / 256 - (slot * 2 + j)
+}
+
+/// Cycle 68 (w1-fm4, Rule D): does the run-time queue drive this lop~ / hip~'s cutoff?
+fn q_lop_driven(srp: &SendRecvPlan, node: usize) -> bool {
+    srp.ctl
+        .as_ref()
+        .and_then(|c| c.queue.as_ref())
+        .map(|q| q.lop_cells.iter().any(|(n, _)| *n == node))
+        .unwrap_or(false)
+}
+
+/// Cycle 68 (w1-fm4, Rule E): does the run-time queue set this osc~'s phase?
+fn q_phase_driven(srp: &SendRecvPlan, node: usize) -> bool {
+    srp.ctl
+        .as_ref()
+        .and_then(|c| c.queue.as_ref())
+        .map(|q| q.phase_cells.iter().any(|(n, _)| *n == node))
+        .unwrap_or(false)
 }
 
 /// `base + idx` (i32 words).
@@ -18453,6 +18576,8 @@ fn build_queue_init<'ctx>(
         phasor_words: Vec::new(),
         line_words: Vec::new(),
         bp_words: Vec::new(),
+        lop_words: Vec::new(),
+        phase_words: Vec::new(),
         env_fns: q
             .envs
             .iter()
