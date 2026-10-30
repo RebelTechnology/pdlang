@@ -5905,7 +5905,8 @@ impl ControlPlan {
                     // on the run-time queue exactly as a host-parameter patch is (hvcc lowers both the same: quotes
                     // queueops-cycle60 [X1], hvcc_gen_C.txt j44 vs j44b). Only a patch the STATIC path refused for its
                     // run-time timing; every other refusal keeps its text (B26).
-                    if e.contains(STATIC_RUNTIME_TIMED_REFUSAL) && coupled_queue_eligible_c62(patch) {
+                    if e.contains(STATIC_RUNTIME_TIMED_REFUSAL) && coupled_queue_eligible_c62(patch)
+                    {
                         return match build_queue(patch) {
                             Ok(q) => Ok(Some(queue_plan_with_signal_cells(q))),
                             Err(qe) if is_new_queue_refusal(&qe) => Err(format!(
@@ -6105,6 +6106,8 @@ impl ControlPlan {
             .map(|n| n.index)
             .collect();
         let (exp, syn_origin) = expand_values(&aug, &skip)?;
+        // Cycle 63 (B54): the build seeds belong to the user `random` boxes, which the expansion replaces.
+        let rand_init = random_seed_map(patch)?;
         let patch = &exp;
         let node = |i: usize| {
             patch
@@ -6545,7 +6548,7 @@ impl ControlPlan {
             pack_vals: HashMap::new(),
             lists: HashMap::new(),
             rand_state: HashMap::new(),
-            rand_init: random_seed_map(patch)?,
+            rand_init,
             list_deep: HashMap::new(),
             list_active: HashSet::new(),
             list_fed,
@@ -11911,7 +11914,12 @@ pub fn random_boxes(patch: &Patch) -> Vec<usize> {
         .nodes
         .iter()
         .filter(|n| n.kind == NodeKind::Object && n.name == "random")
-        .map(|n| (patch.nesting.get(&n.index).map(|x| x.1).unwrap_or(n.index), n.index))
+        .map(|n| {
+            (
+                patch.nesting.get(&n.index).map(|x| x.1).unwrap_or(n.index),
+                n.index,
+            )
+        })
         .collect();
     v.sort_unstable();
     v.into_iter().map(|x| x.1).collect()
@@ -11935,8 +11943,12 @@ pub fn random_seed_map(patch: &Patch) -> Result<HashMap<usize, u32>, String> {
     }
     let mut m = HashMap::new();
     for (b, s) in boxes.iter().zip(seeds) {
-        let s32 = i32::try_from(*s)
-            .map_err(|_| format!("random seed {} is not a C int (cRandom_init takes an int)", s))?;
+        let s32 = i32::try_from(*s).map_err(|_| {
+            format!(
+                "random seed {} is not a C int (cRandom_init takes an int)",
+                s
+            )
+        })?;
         m.insert(*b, if s32 != 0 { s32 as u32 } else { 1 });
     }
     Ok(m)
@@ -12575,7 +12587,8 @@ impl<'a> QMachine<'a> {
                     match ms {
                         Some(ms) => {
                             let n_old = self.cells[c].to_bits() as i32;
-                            let (x, m, t) = (self.cells[c + 1], self.cells[c + 2], self.cells[c + 3]);
+                            let (x, m, t) =
+                                (self.cells[c + 1], self.cells[c + 2], self.cells[c + 3]);
                             let x = if n_old > 0 { x + m } else { t };
                             let n = ms2samples(Self::val(loc, ms), self.sr) as i32;
                             self.cells[c] = f32::from_bits(n as u32);
@@ -13596,7 +13609,10 @@ impl<'a> QSim<'a> {
         // coefficients land in their cells ([B3]: HV_SIMD_NONE computes nothing else).
         if let Some((c, qq)) = self.bp_cell.get(&node).cloned() {
             if inlet != 1 {
-                return Err(cerr(n, &format!("bp~ inlet {} is not driven by the queue", inlet)));
+                return Err(cerr(
+                    n,
+                    &format!("bp~ inlet {} is not driven by the queue", inlet),
+                ));
             }
             let fcell = c + 3;
             let f = match &msg[0] {
@@ -14499,12 +14515,15 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
                 None => 22050.0f32,
                 Some(a) => match a.as_num() {
                     Some(v) => c_float_literal(v),
-                    None => return Err(cerr(n, "a `bp~` fc that is not a number is not supported")),
+                    None => {
+                        return Err(cerr(n, "a `bp~` fc that is not a number is not supported"))
+                    }
                 },
             };
             let c = sim.cells.len() as u32;
             sim.cells.extend([0.0f32, 0.0, 0.0, fc]);
-            sim.bp_cell.insert(n.index, (c, q.max(c_float_literal(0.001))));
+            sim.bp_cell
+                .insert(n.index, (c, q.max(c_float_literal(0.001))));
             continue;
         }
         if n.name == "sig~" {
@@ -17536,5 +17555,220 @@ mod binop_var_tests {
         assert!(stmts
             .iter()
             .any(|(s, _)| matches!(s, QStmt::Let(_, QE::Un(UnOp::Sin, QV::L(_))))));
+    }
+}
+
+/// Cycle 63 (w1-fire1, B54 / B70): `random` seeded from the build, queue -> `line~`, queue -> `bp~` centre frequency, the
+/// new queue entry's guards (quotes harness/evidence/fire1-cycle63/hvcc_quotes.txt).
+#[cfg(test)]
+mod fire1_cycle63_tests {
+    use super::*;
+    use crate::pdparse::parse_patch;
+
+    const H: &str = "#N canvas 0 0 400 300 10;\n";
+
+    fn pp(body: &str, seeds: Option<Vec<i64>>) -> Patch {
+        let mut p = parse_patch(&format!("{}{}", H, body)).unwrap();
+        p.random_seeds = seeds;
+        p
+    }
+
+    fn all_stmts(q: &QueuePlan) -> Vec<QStmt> {
+        fn walk(b: &[QStmt], out: &mut Vec<QStmt>) {
+            for s in b {
+                out.push(s.clone());
+                if let QStmt::If(_, a, c) = s {
+                    walk(a, out);
+                    walk(c, out);
+                }
+            }
+        }
+        let mut v = Vec::new();
+        for t in &q.targets {
+            walk(&t.body, &mut v);
+        }
+        v
+    }
+
+    /// [R4] + [R5]: one seed per user `random` box in file order; 0 becomes 1; a negative C int wraps to u32; a wrong
+    /// count or a non-int seed is an error; no seeds = an empty map (every earlier path).
+    #[test]
+    fn random_seed_map_follows_c_random_init() {
+        let body = "#X obj 0 0 random 5;\n#X obj 0 0 random 7;\n#X obj 0 0 print;\n";
+        assert!(random_seed_map(&pp(body, None)).unwrap().is_empty());
+        let m = random_seed_map(&pp(body, Some(vec![0, -969670115]))).unwrap();
+        assert_eq!(m[&0], 1);
+        assert_eq!(m[&1], (-969670115i32) as u32);
+        assert!(random_seed_map(&pp(body, Some(vec![3])))
+            .unwrap_err()
+            .contains("2 random object(s) but 1"));
+        assert!(random_seed_map(&pp(body, Some(vec![3, 1 << 40])))
+            .unwrap_err()
+            .contains("not a C int"));
+    }
+
+    /// p63a's shape: a metro-driven `random` on the queue draws from the build seed ([R4]), a constant `seed` resets it
+    /// by bits; the reference machine prints the transcribed draws. Without seeds the queue keeps QUEUE_OBJ_REFUSAL.
+    #[test]
+    fn random_on_the_queue_draws_from_the_build_seed() {
+        let body = "#X obj 0 0 loadbang;\n#X obj 0 0 metro 1;\n#X obj 0 0 random 1000;\n#X obj 0 0 print R;\n\
+                    #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
+        let q = build_queue(&pp(body, Some(vec![12345]))).unwrap();
+        assert_eq!(q.rand_cells.len(), 1);
+        assert_eq!(q.cells[q.rand_cells[0] as usize].to_bits(), 12345);
+        assert!(all_stmts(&q)
+            .iter()
+            .any(|s| matches!(s, QStmt::Let(_, QE::Rand(_)))));
+        let pr = q.run(48000.0, 100);
+        let mut st = 12345u32;
+        let want: Vec<f32> = (0..3)
+            .map(|_| {
+                let (s, f) = random_step(st);
+                st = s;
+                (f * 1000.0).floor()
+            })
+            .collect();
+        let got: Vec<f32> = pr
+            .iter()
+            .take(3)
+            .map(|(_, _, v)| match v[0] {
+                TVal::F(x) => x,
+                _ => f32::NAN,
+            })
+            .collect();
+        assert_eq!(got, want);
+        let e = build_queue(&pp(body, None)).unwrap_err();
+        assert!(e.contains(QUEUE_OBJ_REFUSAL), "{}", e);
+        let seeded = "#X obj 0 0 loadbang;\n#X obj 0 0 metro 1;\n#X msg 0 0 seed 3;\n#X obj 0 0 random 9;\n\
+                      #X obj 0 0 print R;\n#X obj 0 0 t b b;\n#X connect 0 0 1 0;\n#X connect 1 0 5 0;\n\
+                      #X connect 5 1 2 0;\n#X connect 2 0 3 0;\n#X connect 5 0 3 0;\n#X connect 3 0 4 0;\n";
+        let q = build_queue(&pp(seeded, Some(vec![77]))).unwrap();
+        assert!(all_stmts(&q)
+            .iter()
+            .any(|s| matches!(s, QStmt::SetBits { bits: 3, .. })));
+    }
+
+    /// The static path folds a build-seeded `random` at compile time (m47_r01's shape now lowers with seeds; without
+    /// them it keeps RANDOM_SEED_REFUSAL).
+    #[test]
+    fn static_random_uses_the_build_seed() {
+        let body = "#X obj 0 0 loadbang;\n#X obj 0 0 random 100;\n#X obj 0 0 print R;\n\
+                    #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+        let e = ControlPlan::build(&pp(body, None)).unwrap_err();
+        assert!(e.contains(RANDOM_SEED_REFUSAL), "{}", e);
+        assert!(
+            ControlPlan::build(&pp(body, Some(vec![5]))).is_ok(),
+            "{:?}",
+            ControlPlan::build(&pp(body, Some(vec![5])))
+        );
+    }
+
+    /// [L1] [L4]: a control-driven line~ is a queue target (cells n x m t); `<v> <ms>` = a ramp, `<v>` = a jump,
+    /// `stop`; the reference machine reproduces HV_SIMD_NONE's `x = (n > 0) ? x + m : t` on a new ramp.
+    #[test]
+    fn line_target_cells_and_messages() {
+        let body = "#X obj 0 0 loadbang;\n#X obj 0 0 metro 5;\n#X msg 0 0 1 10 \\, 0.5 \\, stop;\n#X obj 0 0 line~;\n\
+                    #X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n";
+        let p = pp(body, None);
+        assert!(q_line_target(&p, p.node(3).unwrap()));
+        assert!(!q_sig_target_c62(&p, p.node(3).unwrap()));
+        let q = build_queue(&p).unwrap();
+        assert_eq!(q.line_cells, vec![(3, 0)]);
+        let s = all_stmts(&q);
+        assert!(s
+            .iter()
+            .any(|x| matches!(x, QStmt::LineSet { ms: Some(_), .. })));
+        assert!(s
+            .iter()
+            .any(|x| matches!(x, QStmt::LineSet { ms: None, .. })));
+        assert!(s.iter().any(|x| matches!(x, QStmt::LineStop(_))));
+        let mut m = QMachine::new(&q, 48000.0);
+        let mut loc = Vec::new();
+        let ramp1: &'static [QStmt] = Box::leak(
+            vec![QStmt::LineSet {
+                cell: 0,
+                v: QV::K(1.0),
+                ms: Some(QV::K(10.0)),
+            }]
+            .into_boxed_slice(),
+        );
+        let ramp2: &'static [QStmt] = Box::leak(
+            vec![QStmt::LineSet {
+                cell: 0,
+                v: QV::K(0.0),
+                ms: Some(QV::K(10.0)),
+            }]
+            .into_boxed_slice(),
+        );
+        m.walk(ramp1, 0, &[], &mut loc);
+        assert_eq!(m.cells[0].to_bits(), 480);
+        assert_eq!(m.cells[2], 1.0 / 480.0);
+        m.walk(ramp2, 0, &[], &mut loc);
+        assert_eq!(
+            m.cells[1],
+            1.0 / 480.0,
+            "n > 0: the new ramp starts at x + m"
+        );
+    }
+
+    /// [B1]: a bp~ with control on inlet 1 only is a queue target (b0 a1 a2 + the stored fc); a q edge keeps it off.
+    #[test]
+    fn bp_target_cells_and_chain() {
+        let body = "#X obj 0 0 loadbang;\n#X obj 0 0 metro 5;\n#X msg 0 0 2000;\n#X obj 0 0 sig~ 1;\n\
+                    #X obj 0 0 bp~ 300 2;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+                    #X connect 2 0 4 1;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n";
+        let p = pp(body, None);
+        assert!(q_bp_target(&p, p.node(4).unwrap()));
+        let q = build_queue(&p).unwrap();
+        assert_eq!(q.bp_cells.len(), 1);
+        let c = q.bp_cells[0].1 as usize;
+        assert_eq!(
+            q.cells[c + 3],
+            300.0,
+            "the stored fc starts at the creation arg"
+        );
+        let s = all_stmts(&q);
+        for k in 0..3u32 {
+            assert!(s
+                .iter()
+                .any(|x| matches!(x, QStmt::Store(cc, QV::L(_)) if *cc == c as u32 + k)));
+        }
+        assert!(s
+            .iter()
+            .any(|x| matches!(x, QStmt::Let(_, QE::Un(UnOp::Cos, _)))));
+        assert!(s
+            .iter()
+            .any(|x| matches!(x, QStmt::Let(_, QE::Bin(BinOp::Pow, _, _)))));
+        let q_edge = body.replace(
+            "#X connect 2 0 4 1;",
+            "#X connect 2 0 4 1;\n#X connect 2 0 4 2;",
+        );
+        let p2 = pp(&q_edge, None);
+        assert!(!q_bp_target(&p2, p2.node(4).unwrap()));
+    }
+
+    /// The new entry keeps the static text when the class check would refuse the patch (h05's shape: an unconnected
+    /// env~ beside a control-driven line~), and is not taken by a control-only patch.
+    #[test]
+    fn c63_entry_guards() {
+        let base =
+            "#X obj 0 0 loadbang;\n#X msg 0 0 1 \\, 0 5;\n#X obj 0 0 line~;\n#X obj 0 0 dac~;\n\
+                    #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
+        assert!(ControlPlan::build(&pp(base, None))
+            .unwrap()
+            .unwrap()
+            .queue
+            .is_some());
+        let with_env = format!("{}#X obj 0 0 env~;\n", base);
+        let e = ControlPlan::build(&pp(&with_env, None)).unwrap_err();
+        assert!(
+            e.contains("`env~`") && e.contains("control that reads a signal"),
+            "{}",
+            e
+        );
+        let ctl_only =
+            "#X obj 0 0 loadbang;\n#X msg 0 0 1 \\, 2;\n#X obj 0 0 print;\n#X connect 0 0 1 0;\n\
+                        #X connect 1 0 2 0;\n";
+        assert!(!c63_queue_entry(&pp(ctl_only, None)));
     }
 }

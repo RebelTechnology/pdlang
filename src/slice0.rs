@@ -7779,8 +7779,14 @@ fn emit_block_loop<'ctx>(
             for (node, w) in q.line_words.iter() {
                 let np = qwc(builder, q.base, *w, "qln.np");
                 let xp = qwc(builder, q.base, *w + 1, "qln.xp");
-                let n = builder.build_load(i32t, np, "qln.n").unwrap().into_int_value();
-                let x = builder.build_load(f32t, xp, "qln.x").unwrap().into_float_value();
+                let n = builder
+                    .build_load(i32t, np, "qln.n")
+                    .unwrap()
+                    .into_int_value();
+                let x = builder
+                    .build_load(f32t, xp, "qln.x")
+                    .unwrap()
+                    .into_float_value();
                 let m = builder
                     .build_load(f32t, qwc(builder, q.base, *w + 2, "qln.mp"), "qln.m")
                     .unwrap()
@@ -17602,7 +17608,11 @@ fn build_queue_init<'ctx>(
     for (c, v) in q.cells.iter().enumerate() {
         // Cycle 63 (B54): a `__random` state cell holds a u32, written by its bits.
         if q.rand_cells.contains(&(c as u32)) {
-            st_i(lay.cells + c, i32t.const_int(v.to_bits() as u64, false), "q.rcell");
+            st_i(
+                lay.cells + c,
+                i32t.const_int(v.to_bits() as u64, false),
+                "q.rcell",
+            );
             continue;
         }
         builder
@@ -18338,7 +18348,8 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                                 .unwrap();
                             let fl = b.build_unsigned_int_to_float(sh, f32t, "rnd.f").unwrap();
                             let k = crate::control::c_float_literal(0.000_000_119_209_29);
-                            b.build_float_mul(fl, f32t.const_float(k as f64), "rnd.v").unwrap()
+                            b.build_float_mul(fl, f32t.const_float(k as f64), "rnd.v")
+                                .unwrap()
                         }
                     };
                     loc.insert(*i, v);
@@ -18831,7 +18842,12 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                             let m = b.build_load(f32t, mp, "ln.m").unwrap().into_float_value();
                             let t = b.build_load(f32t, tp, "ln.t").unwrap().into_float_value();
                             let gt = b
-                                .build_int_compare(IntPredicate::SGT, n_old, i32t.const_zero(), "ln.gt")
+                                .build_int_compare(
+                                    IntPredicate::SGT,
+                                    n_old,
+                                    i32t.const_zero(),
+                                    "ln.gt",
+                                )
                                 .unwrap();
                             let xm = b.build_float_add(x, m, "ln.xm").unwrap();
                             let xn = b

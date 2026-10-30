@@ -344,10 +344,7 @@ fn split_noise_seed(args: &[String]) -> Result<(Vec<String>, Option<Vec<i64>>), 
 /// Cycle 63 (B54): strip `<flag> <s1[,s2..]>` (or `<flag>=<..>`) from the argv (`--noise-seed`,
 /// `--random-seed`). `--random-seed` takes the seeds hvcc's generated C passes to `cRandom_init` for
 /// each user `random` box, in file order (the harness reads them from hvcc's own C, never derives them).
-fn split_seed_flag(
-    args: &[String],
-    flag: &str,
-) -> Result<(Vec<String>, Option<Vec<i64>>), String> {
+fn split_seed_flag(args: &[String], flag: &str) -> Result<(Vec<String>, Option<Vec<i64>>), String> {
     let mut out = Vec::new();
     let mut seeds: Option<Vec<i64>> = None;
     let mut i = 0;
@@ -437,6 +434,29 @@ mod tests {
     #[test]
     fn version_exits_0() {
         assert_eq!(run(&argv(&["--version"])), 0);
+    }
+
+    /// Cycle 63 (B54): `--random-seed` is stripped like `--noise-seed` (both forms), signed C ints, given once.
+    #[test]
+    fn random_seed_flag_is_parsed_like_noise_seed() {
+        let a = argv(&[
+            "render-emit-ctx",
+            "x.pd",
+            "--random-seed",
+            "1,-2",
+            "y.o",
+            "--noise-seed=3",
+        ]);
+        let (rest, n) = split_noise_seed(&a).unwrap();
+        let (rest, r) = split_seed_flag(&rest, "--random-seed").unwrap();
+        assert_eq!(rest, argv(&["render-emit-ctx", "x.pd", "y.o"]));
+        assert_eq!(n, Some(vec![3]));
+        assert_eq!(r, Some(vec![1, -2]));
+        let twice = argv(&["--random-seed=1", "--random-seed=2"]);
+        assert!(split_seed_flag(&twice, "--random-seed")
+            .unwrap_err()
+            .contains("more than once"));
+        assert!(split_seed_flag(&argv(&["--random-seed"]), "--random-seed").is_err());
     }
 
     /// The usage text lists every command `run` dispatches.
