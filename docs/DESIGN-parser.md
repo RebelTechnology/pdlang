@@ -439,6 +439,34 @@ Quotes: `harness/evidence/sigsub-cycle62/hvcc_quotes.txt` [P1]–[V15]; hvcc's g
   with arrays / `#X coords` / graph restores; the ZERO-buffer shapes and the order classes above are refused, not
   lowered; messages through signal lets are refused.
 
+### 2.15 FascinationMachine step 1: graph-on-parent in an abstraction, `$N` classes (cycle 65, B-OP5, as built and measured)
+
+Quotes: `harness/evidence/fm1-cycle65/hvcc_quotes.txt` [G1]–[D8] (quotes.py, stale 0). Census: `census.txt` (census.py:
+static walk + one-box wrappers per abstraction instance shape + the top-level refusals).
+
+* **What hvcc does.** `#X coords` is `pass` in every canvas [G1] (graph-on-parent is display-only); a `#N canvas` inside
+  an abstraction FILE is an ordinary sub-canvas sharing that instance's `graph_args` (its `$0`) [C1] [C4]; an object's
+  CLASS atom is `$`-resolved like an argument [D1], looked up as an abstraction file first [D2], and a class that
+  `float()` accepts becomes `__var float(class)` with the box's other args DROPPED [D3].
+* **Built.** (1) `pdtree::Expander::expand`: a `#X coords` record in any canvas of an inlined ABSTRACTION file is
+  dropped from the inlined text (`LoadInfo::dropped_coords`); it takes no ordinal, so nothing moves. The ROOT file's own
+  records are untouched — a GOP sub-canvas of the user's file keeps its historical path (byte-identical; unit test).
+  (2) `control.rs`: a number class with extra args (`[3 4]`, `[\$1 junk]` → `-3 junk`) is `__var` of the number, the
+  args ignored (static + queue path), where it used to be refused. `$N` classes and `pd` sub-canvases inside an
+  abstraction needed no code: the parse-time `$` resolution (§2.9) already resolves the class atom, and the existing
+  flattening handles the depth (probes p65b–d).
+* **Measured.** compare-bin vs debug `7ec67c7`: corpus 2436 / 0 differing, corpus-errors 1098 identical / 0 differing /
+  6 emits = the retired row `ctl42_e12` (rc 15 → 0, predicted in ADDENDUM 1), negative 336 / 0; rc scan 0 of 293.
+  Probes p65a (GOP abstraction, signal + control lets, aN / aW inf), p65b, p65c, p65d, ctl42_e12 MATCH hvcc 7 / 7 + ARM;
+  n65 rejected. FascinationMachine (`ci/run.sh fm`): I, II, III now stop at `delwrite~` inside a signal sub-patch (the
+  S5 order-dependent class, §2.14; pingpong2vd~ / pingpong2vdhp~), V at `s~` inside one (birds); IV keeps the flattening
+  text (its own root has `pd` sub-canvases holding arrays). None compiles yet (no parity row).
+* **Left.** The S5 order classes inside a signal sub-patch (4 of 5 patches, the next blocker: hvcc's
+  `HeavyGraph.order_signal_objects` per sub-graph); tables / arrays (IV, quantizer2); and, behind those, run-time
+  control the census wrappers name (`metro`, `timer`, `snapshot~`, `select`, `int`, `f`, `mtof` outside the static
+  schedule; whether the run-time queue takes them inside these patches is measured only once the patches get there).
+  The flattening refusal text still names the FIRST inlined abstraction, not the canvas that is unflattenable (IV).
+
 ## 3. The `expr` grammar
 
 ### 3.1 What the oracle actually accepts
