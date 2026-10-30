@@ -829,6 +829,9 @@ pub struct LoadInfo {
     pub resolved_atoms: usize,
     /// The `$0` of every user-abstraction instance, in parse order (root = 1001 is not listed).
     pub dollar_zeros: Vec<u32>,
+    /// Cycle 65: `#X coords` records dropped from inlined abstraction files (graph-on-parent is
+    /// display-only for hvcc, fm1-cycle65 [G1]).
+    pub dropped_coords: usize,
 }
 
 /// Classes whose `$` args are NOT resolved (the pre-S6 refusal stays): a signal delay-line name
@@ -1080,6 +1083,16 @@ impl Expander {
             };
             let held =
                 sel == Some("obj") && w(4).map(|c| DOLLAR_HELD.contains(&c)).unwrap_or(false);
+            // Cycle 65 (B-OP5 step 1): `#X coords` (graph-on-parent) in any canvas of an inlined
+            // ABSTRACTION file is display-only for hvcc (fm1-cycle65/hvcc_quotes.txt [G1]: `pass`):
+            // it is dropped from the inlined text, so the abstraction flattens as if it had none. It
+            // takes no ordinal ([Q9]), so no index moves. The ROOT file's own records are untouched
+            // (a GOP sub-canvas there keeps its historical path, byte-identical).
+            if !is_root && sel == Some("coords") {
+                changed = true;
+                self.info.dropped_coords += 1;
+                continue;
+            }
             // resolve the atoms (raw text), as hvcc
             let mut new_raw: Vec<Option<String>> = vec![None; r.atoms.len()];
             for (k, t) in r.atoms.iter().enumerate() {
@@ -2448,7 +2461,9 @@ mod tests {
                     "root.pd",
                     &format!("{}#X obj 0 0 loadbang;\n#X obj 7 9 sig;\n", C),
                 ),
-                // Cycle 62: S5 inlines a SIGNAL abstraction (root.pd above); a GOP one stays refused.
+                // Cycle 62: S5 inlines a SIGNAL abstraction (root.pd above). Cycle 65: a GOP one
+                // (`#X coords`, display-only for hvcc, fm1-cycle65 [G1]) is inlined too; an ARRAY
+                // one stays refused.
                 (
                     "gop.pd",
                     &format!(
@@ -2459,6 +2474,14 @@ mod tests {
                 (
                     "rootgop.pd",
                     &format!("{}#X obj 0 0 loadbang;\n#X obj 7 9 gop;\n", C),
+                ),
+                (
+                    "arr.pd",
+                    &format!("{}#X obj 0 0 osc~ 440;\n#X array a 4 float 0;\n", C),
+                ),
+                (
+                    "rootarr.pd",
+                    &format!("{}#X obj 0 0 loadbang;\n#X obj 7 9 arr;\n", C),
                 ),
                 ("lib/inlet.pd", C),
                 ("lib/root.pd", &format!("{}#X obj 0 0 f 3;\n", C)),
@@ -2479,9 +2502,17 @@ mod tests {
         let (p, info) = load(&d, "root.pd").expect("S5 inlines a signal abstraction");
         assert_eq!(info.instances, 1);
         assert!(p.nodes.iter().any(|n| n.name == pdparse::SIG_LET_OUT));
-        let e = refused(load(&d, "rootgop.pd"));
+        // Cycle 65: the GOP abstraction is inlined, `#X coords` dropped (same patch as without it).
+        let (p, info) = load(&d, "rootgop.pd").expect("cycle 65 inlines a GOP abstraction");
+        assert_eq!((info.instances, info.dropped_coords), (1, 1));
         assert!(
-            e[0].contains("rootgop.pd:3:1: error: `gop` (user abstraction"),
+            names(&p).contains(&"osc~ 440".to_string()),
+            "{:?}",
+            names(&p)
+        );
+        let e = refused(load(&d, "rootarr.pd"));
+        assert!(
+            e[0].contains("rootarr.pd:3:1: error: `arr` (user abstraction"),
             "{}",
             e[0]
         );
@@ -2513,6 +2544,83 @@ mod tests {
             let b = parse_patch_file(path.to_str().unwrap(), &t).unwrap();
             assert_eq!(a, b, "{}", f);
         }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Cycle 65 (B-OP5 step 1, fm1-cycle65 [G1] [C1] [D1]-[D3]): `#X coords` in any canvas of an
+    /// inlined abstraction FILE is dropped (the patch equals the one without it); the ROOT file's
+    /// own GOP sub-canvas keeps its historical path; a `$N` class resolves to the creation arg (a
+    /// number = a bare-number box, a symbol = that class); a `pd` sub-canvas inside an abstraction
+    /// shares its instance's `$0`.
+    #[test]
+    fn fm1_cycle65_gop_dollar_class_subcanvas() {
+        let gop = "#X coords 0 -1 1 1 115 80 1 0 0;\n";
+        let body = "#X obj 0 0 inlet;\n#X obj 0 30 + 1;\n#X obj 0 60 outlet;\n\
+                    #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+        let sub = "#N canvas 0 0 50 50 inner 0;\n#X obj 0 0 inlet;\n#X obj 0 30 s \\$0-x;\n\
+                   #X connect 0 0 1 0;\n";
+        let d = absdir(
+            "fm1c65",
+            &[
+                ("a.pd", &format!("{}{}{}", C, body, gop)),
+                ("b.pd", &format!("{}{}", C, body)),
+                (
+                    "c.pd",
+                    &format!("{}#X obj 0 0 inlet;\n{}{}#X restore 0 40 pd inner;\n{}#X connect 0 0 1 0;\n", C, sub, gop, gop),
+                ),
+                (
+                    "d.pd",
+                    &format!("{}#X obj 0 0 inlet;\n{}#X restore 0 40 pd inner;\n#X connect 0 0 1 0;\n", C, sub),
+                ),
+                (
+                    "k.pd",
+                    &format!("{}#X obj 0 0 inlet;\n#X obj 0 30 \\$1;\n#X obj 0 60 \\$2 x;\n#X connect 0 0 1 0;\n", C),
+                ),
+                ("ra.pd", &format!("{}#X obj 0 0 loadbang;\n#X obj 0 30 a;\n#X obj 0 60 print;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n", C)),
+                ("rb.pd", &format!("{}#X obj 0 0 loadbang;\n#X obj 0 30 b;\n#X obj 0 60 print;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n", C)),
+                ("rc.pd", &format!("{}#X obj 0 0 loadbang;\n#X obj 0 30 c;\n#X obj 0 60 c;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n", C)),
+                ("rd.pd", &format!("{}#X obj 0 0 loadbang;\n#X obj 0 30 d;\n#X obj 0 60 d;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n", C)),
+                ("rk.pd", &format!("{}#X obj 0 0 loadbang;\n#X obj 0 30 k 0.5 print;\n#X connect 0 0 1 0;\n", C)),
+                (
+                    "rootgop.pd",
+                    &format!("{}#X obj 0 0 loadbang;\n#N canvas 0 0 50 50 g 0;\n#X obj 0 0 inlet;\n{}#X restore 0 30 pd g;\n#X connect 0 0 1 0;\n", C, gop),
+                ),
+            ],
+        );
+        // (a) GOP in the abstraction's own canvas: dropped, the same patch as without it.
+        let (pa, ia) = load(&d, "ra.pd").expect("GOP abstraction inlines");
+        let (pb, ib) = load(&d, "rb.pd").expect("plain abstraction inlines");
+        assert_eq!((ia.dropped_coords, ib.dropped_coords), (1, 0));
+        assert_eq!(names(&pa), names(&pb));
+        assert_eq!(pa.edges, pb.edges);
+        // (a') GOP in a sub-canvas of the abstraction AND its own canvas: both dropped; twice.
+        let (pc, ic) = load(&d, "rc.pd").expect("GOP sub-canvas in an abstraction inlines");
+        let (pd_, id) = load(&d, "rd.pd").expect("sub-canvas in an abstraction inlines");
+        assert_eq!((ic.dropped_coords, id.dropped_coords), (4, 0));
+        assert_eq!(names(&pc), names(&pd_));
+        // (c) each instance's sub-canvas takes ITS instance's $0 ([C1] [C4]): root 1001, the
+        // `loadbang` library instance 1002 (HVCC_LIB_COST), then 1003 and 1004.
+        assert_eq!(id.dollar_zeros, vec![1003, 1004]);
+        let n = names(&pd_);
+        assert!(
+            n.contains(&"s 1003-x".to_string()) && n.contains(&"s 1004-x".to_string()),
+            "{:?}",
+            n
+        );
+        // (b) `$1` = 0.5 is a bare-number box `0.5`; `$2` = print makes `print x` ([D1] [D3]).
+        let (pk, _) = load(&d, "rk.pd").expect("$N class resolves");
+        let n = names(&pk);
+        assert!(
+            n.contains(&"0.5".to_string()) && n.contains(&"print x".to_string()),
+            "{:?}",
+            n
+        );
+        // The ROOT file's GOP sub-canvas: untouched (EXACTLY parse_patch_file).
+        let p = d.join("rootgop.pd");
+        let t = std::fs::read_to_string(&p).unwrap();
+        let a = load_patch_file_info(p.to_str().unwrap(), &t).unwrap();
+        assert_eq!(a.1.dropped_coords, 0);
+        assert_eq!(a.0, parse_patch_file(p.to_str().unwrap(), &t).unwrap());
         let _ = std::fs::remove_dir_all(&d);
     }
 
