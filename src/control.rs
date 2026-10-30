@@ -11878,7 +11878,19 @@ fn mixed_binop_inlet(p: &Patch) -> Option<&Node> {
 /// binop var, [P1] [P3]) with a CONTROL edge into inlet 0 and no signal edge, or an `osc~` with a control
 /// edge into inlet 0 or 1 and NO signal on its frequency inlet 0 (its inner phasor is `__phasor_k~f`, [V3])?
 fn q_sig_target(p: &Patch, n: &Node) -> bool {
-    q_sig_target_c62(p, n) || q_line_target(p, n) || q_bp_target(p, n)
+    q_sig_target_c62(p, n) || q_line_target(p, n) || q_bp_target(p, n) || q_phasor_target(p, n)
+}
+
+/// Cycle 67 (w1-fm3, quotes fm3-cycle67 [P1]-[P5]): a `phasor~` whose every incoming edge is a CONTROL edge into its
+/// frequency inlet 0 (at least one; nothing into the phase inlet 1): HLangPhasor's `__phasor_k~f`, its increment
+/// driven by the queue exactly as an osc~'s frequency (sPhasor_k_updateFrequency).
+fn q_phasor_target(p: &Patch, n: &Node) -> bool {
+    if n.kind != NodeKind::Object || n.name != "phasor~" {
+        return false;
+    }
+    let ins: Vec<&Edge> = p.edges.iter().filter(|e| e.dst_node == n.index).collect();
+    let is_sig = |e: &Edge| p.node(e.src_node).map(is_signal_obj).unwrap_or(false);
+    !ins.is_empty() && ins.iter().all(|e| !is_sig(e) && e.dst_inlet == 0)
 }
 
 /// Cycle 63 (B70): a `line~` with a CONTROL edge and no signal edge (libs/pd/line~.pd: both inlets go to
@@ -12443,6 +12455,9 @@ pub struct QueuePlan {
     /// (node, state cell): the cell holds the i32 phase increment (init: the creation arg's, written by
     /// the signal lowering's init). Empty on every earlier queue plan.
     pub osc_cells: Vec<(usize, u32)>,
+    /// Cycle 67 (w1-fm3): the nodes of `osc_cells` that are a `phasor~` (`__phasor_k~f`, no cosine stage); the
+    /// cell is the same i32 increment. Empty on every earlier queue plan.
+    pub phasor_nodes: Vec<usize>,
     /// Cycle 63 (B54): the state cells that hold a `__random`'s u32 state as BITS (their init value is
     /// written by bits, never through a float constant). Empty on every earlier queue plan.
     pub rand_cells: Vec<u32>,
@@ -13215,6 +13230,11 @@ fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), String> {
                 } else {
                     None
                 };
+            }
+            // Cycle 67 (w1-fm3, quotes fm3-cycle67 [T1]-[T3]): a fed, unnamed `tgl` = libs/pd tgl.pd, as the
+            // static path's expand_values (cycle 47); an unfed or named one keeps QUEUE_HOST_REFUSAL (B26).
+            if n.name == "tgl" {
+                return is_fed_gui_lib(n, has_input).then(|| (n.clone(), has_input));
             }
             if is_value_obj(n) || queue_lib(&n.name).is_some() || midi_lib(&n.name).is_some() {
                 Some((n.clone(), has_input))
@@ -15001,6 +15021,11 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
     bp_cells.sort_unstable();
     let mut rand_cells = sim.rand_cells.clone();
     rand_cells.sort_unstable();
+    let phasor_nodes: Vec<usize> = osc_cells
+        .iter()
+        .map(|(n, _)| *n)
+        .filter(|n| p.node(*n).map(|x| x.name == "phasor~").unwrap_or(false))
+        .collect();
     Ok(QueuePlan {
         cells: sim.cells,
         delays,
@@ -15011,6 +15036,7 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
         params,
         sig_cells,
         osc_cells,
+        phasor_nodes,
         rand_cells,
         line_cells,
         bp_cells,
@@ -15323,14 +15349,14 @@ mod misc_tests {
     #[test]
     fn param_signal_refusal_names_the_failing_coupling() {
         let to_phasor = "#N canvas 0 0 300 200 10;\n#X obj 10 10 r F @hv_param 0 1000 0;\n\
-                         #X obj 10 40 phasor~;\n#X obj 10 70 dac~;\n#X connect 0 0 1 0;\n\
+                         #X obj 10 40 phasor~;\n#X obj 10 70 dac~;\n#X connect 0 0 1 1;\n\
                          #X connect 1 0 2 0;\n#X connect 1 0 2 1;\n";
         let e = ControlPlan::build(&parse_patch(to_phasor).unwrap()).unwrap_err();
         assert!(e.contains(PARAM_SIGNAL_REFUSAL), "{}", e);
         assert!(
             e.ends_with(
                 "; the run-time control queue refuses it: a control edge into a signal object the \
-                 queue does not drive: `r` (node 0) outlet 0 -> `phasor~` (node 1) inlet 0"
+                 queue does not drive: `r` (node 0) outlet 0 -> `phasor~` (node 1) inlet 1"
             ),
             "{}",
             e
@@ -17670,10 +17696,11 @@ mod binop_var_tests {
 
     #[test]
     fn other_couplings_keep_the_parameter_refusal_and_mixed_inlets_get_hvcc_cause() {
-        // phasor~ frequency, snapshot~ (signal -> control): cycle 58's text (B26).
+        // phasor~ PHASE inlet (cycle 67 lowered its frequency inlet), snapshot~ (signal -> control): cycle 58's
+        // text (B26).
         for pd in [
             format!("{}#X obj 0 0 r F @hv_param;\n#X obj 0 0 phasor~;\n#X obj 0 0 dac~;\n\
-                     #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n", H),
+                     #X connect 0 0 1 1;\n#X connect 1 0 2 0;\n", H),
             format!("{}#X obj 0 0 r G @hv_param;\n#X obj 0 0 osc~ 2;\n#X obj 0 0 snapshot~;\n\
                      #X obj 0 0 print S;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n", H),
         ] {
@@ -17691,6 +17718,63 @@ mod binop_var_tests {
             "{}",
             e
         );
+    }
+
+    /// Cycle 67 (w1-fm3, Rule B): a parameter into phasor~'s frequency inlet is a queue SetInc on its cell, and the
+    /// node is a phasor (no cosine stage); a phasor~ fed by a signal or with a phase edge is not a queue target.
+    #[test]
+    fn a_parameter_into_phasor_frequency_sets_its_increment() {
+        let pd = format!(
+            "{}#X obj 0 0 r F @hv_param 0 1 0;\n#X obj 0 0 phasor~ 3;\n#X obj 0 0 dac~;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+            H
+        );
+        let q = qp(&pd);
+        assert_eq!((q.osc_cells.len(), q.phasor_nodes.clone()), (1, vec![1]));
+        let c = q.osc_cells[0].1;
+        assert!(q.targets.iter().any(|t| t
+            .body
+            .iter()
+            .any(|s| matches!(s, QStmt::SetInc { cell, .. } if *cell == c))));
+        let p = parse_patch(&pd).unwrap();
+        assert!(q_phasor_target(&p, p.node(1).unwrap()));
+        let ph = parse_patch(&pd.replace("connect 0 0 1 0", "connect 0 0 1 1")).unwrap();
+        assert!(!q_phasor_target(&ph, ph.node(1).unwrap()));
+        let sig = format!(
+            "{}#X obj 0 0 osc~ 2;\n#X obj 0 0 phasor~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+            H
+        );
+        let ps = parse_patch(&sig).unwrap();
+        assert!(!q_phasor_target(&ps, ps.node(1).unwrap()));
+    }
+
+    /// Cycle 67 (w1-fm3, Rule A): a fed unnamed tgl is its libs/pd body on the queue; an unfed one keeps
+    /// QUEUE_HOST_REFUSAL (B26).
+    #[test]
+    fn a_fed_unnamed_tgl_runs_on_the_queue() {
+        let tgl = "tgl 15 0 empty empty empty 17 7 0 10 -262144 -1 -1 0 1";
+        let pd = format!(
+            "{}#X obj 0 0 r B @hv_event;\n#X obj 0 0 {};\n#X obj 0 0 print T;\n#X obj 0 0 phasor~;\n\
+             #X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 3 0;\n\
+             #X connect 3 0 4 0;\n",
+            H, tgl
+        );
+        let q = qp(&pd);
+        assert_eq!(q.phasor_nodes.len(), 1);
+        let p = parse_patch(&pd).unwrap();
+        let (x, _, _) = expand_queue(&p).unwrap();
+        assert!(
+            !x.nodes.iter().any(|n| n.name == "tgl"),
+            "the tgl is expanded"
+        );
+        let unfed = parse_patch(&format!(
+            "{}#X obj 0 0 r F @hv_param;\n#X obj 0 0 {};\n#X obj 0 0 print T;\n#X obj 0 0 phasor~;\n\
+             #X obj 0 0 dac~;\n#X connect 0 0 3 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n",
+            H, tgl
+        ))
+        .unwrap();
+        let e = build_queue(&unfed).unwrap_err();
+        assert!(e.contains(QUEUE_HOST_REFUSAL), "{}", e);
     }
 
     #[test]

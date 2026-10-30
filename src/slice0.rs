@@ -2862,6 +2862,27 @@ fn resolve_edge(
             // Cycle 35 (R26): a phasor~ driven by the static loadbang schedule
             // (`crate::control`) or by a signal on inlet 0 takes the arms below.
             let mode = srp.ctl.as_ref().and_then(|c| c.phasor_mode(src.index));
+            // Cycle 67 (w1-fm3): a run-time-queue-driven phasor~ (control into its frequency inlet only,
+            // control::q_phasor_target): its slot's inc is the creation arg's (sPhasor_k_init), the queue's cell
+            // holds the live increment; pre-seeded each sample after the due messages (emit_block_loop).
+            let queue_driven = mode.is_none()
+                && srp
+                    .ctl
+                    .as_ref()
+                    .map(|c| c.queue.is_some() && c.oscs.contains(&src.index))
+                    .unwrap_or(false);
+            if queue_driven {
+                let freq = match src.args.first() {
+                    None => 0.0,
+                    Some(a) => a.as_num().ok_or_else(|| {
+                        format!("phasor~ (node {}) frequency arg is not a number", src.index)
+                    })?,
+                };
+                if !oscs_order.iter().any(|(ni, _)| *ni == src.index) {
+                    oscs_order.push((src.index, arg_f32(freq) as f64));
+                }
+                return Ok(Signal::Ctl(src.index));
+            }
             if let Some(mode) = mode {
                 if let Some(e) = patch.edges.iter().find(|e| {
                     e.dst_node == src.index
@@ -8134,7 +8155,12 @@ fn build_ctl_rt<'ctx>(
                     builder
                         .build_store(qwc(builder, qr.base, w, "q.oscinc"), oscs[slot].inc)
                         .unwrap();
-                    qr.inc_words.push((*node, slot, w));
+                    if q.phasor_nodes.contains(node) {
+                        // Cycle 67: a queue-driven phasor~ (sPhasor_k_init: the creation arg's increment).
+                        qr.phasor_words.push((*node, slot, w));
+                    } else {
+                        qr.inc_words.push((*node, slot, w));
+                    }
                 }
             }
             for (node, c) in &q.sig_cells {
@@ -8338,6 +8364,16 @@ fn emit_block_loop<'ctx>(
                     oscs[*slot].phase_ptr,
                     inc,
                 );
+                cache.insert(*node, y);
+            }
+            // Cycle 67 (w1-fm3, quotes fm3-cycle67 [P5]): a queue-driven phasor~ = __hv_phasor_k_f with the
+            // cell's increment (read after this sample's due messages, [Q1]); no cosine stage.
+            for (node, slot, w) in q.phasor_words.iter() {
+                let inc = builder
+                    .build_load(i32t, qwc(builder, q.base, *w, "qph.p"), "qph_inc.v")
+                    .unwrap()
+                    .into_int_value();
+                let y = phasor_sample(builder, f32t, i32t, oscs[*slot].phase_ptr, inc);
                 cache.insert(*node, y);
             }
             // Cycle 63 (B70): __hv_line_f HV_SIMD_NONE (quotes fire1-cycle63 [L5]) on a queue-driven
@@ -9185,6 +9221,7 @@ fn emit_ctx_process<'ctx>(
             cells_off: q.cells_off,
             sig_words: q.sig_words.clone(),
             inc_words: q.inc_words.clone(),
+            phasor_words: q.phasor_words.clone(),
             line_words: q.line_words.clone(),
             bp_words: q.bp_words.clone(),
             env_fns: q.env_fns.clone(),
@@ -18154,6 +18191,8 @@ struct QueueRt<'ctx> {
     sig_words: Vec<(usize, usize)>,
     /// Cycle 59: per queue-driven osc~: (node, phase slot, word of its i32 increment cell).
     inc_words: Vec<(usize, usize, usize)>,
+    /// Cycle 67 (w1-fm3): per queue-driven phasor~: (node, phase slot, word of its i32 increment cell).
+    phasor_words: Vec<(usize, usize, usize)>,
     /// Cycle 63 (B70): per queue-driven line~: (node, word of its first cell n; then x m t).
     line_words: Vec<(usize, usize)>,
     /// Cycle 63 (B70): per queue-driven bp~: (node, word of its first coefficient cell b0; then a1 a2).
@@ -18330,6 +18369,7 @@ fn build_queue_init<'ctx>(
         cells_off: lay.cells,
         sig_words: Vec::new(),
         inc_words: Vec::new(),
+        phasor_words: Vec::new(),
         line_words: Vec::new(),
         bp_words: Vec::new(),
         env_fns: q
