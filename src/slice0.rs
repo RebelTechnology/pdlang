@@ -7731,7 +7731,13 @@ fn emit_block_loop<'ctx>(
     // Cycle 64 (B70): an env~ message's stamp is the process() call's START + 1 ([Q1]:
     // hv_getCurrentSample = blockStartTimestamp), read once before the frame loop.
     let env_ts: Option<IntValue<'ctx>> = match ctl {
-        Some(cl) if cl.queue.as_ref().map(|q| !q.env_fns.is_empty()).unwrap_or(false) => {
+        Some(cl)
+            if cl
+                .queue
+                .as_ref()
+                .map(|q| !q.env_fns.is_empty())
+                .unwrap_or(false) =>
+        {
             let s = builder
                 .build_load(i32t, cl.now, "env.blk")
                 .unwrap()
@@ -8345,7 +8351,8 @@ fn emit_block_loop<'ctx>(
             for (k, (_, f)) in q.env_fns.iter().enumerate() {
                 let x = match &g.sig_env[k] {
                     Some(sg) => eval_node(
-                        sg, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, &mut cache,
+                        sg, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds,
+                        &mut cache,
                     ),
                     None => f32t.const_float(0.0),
                 };
@@ -17832,7 +17839,10 @@ fn build_env_init<'ctx>(
     let wn = i32t.const_int(e.window as u64, false);
     builder.build_unconditional_branch(l1).unwrap();
     builder.position_at_end(l1);
-    let i = builder.build_load(i32t, ip, "i.v").unwrap().into_int_value();
+    let i = builder
+        .build_load(i32t, ip, "i.v")
+        .unwrap()
+        .into_int_value();
     let lt = builder
         .build_int_compare(IntPredicate::ULT, i, wn, "lt")
         .unwrap();
@@ -17856,8 +17866,13 @@ fn build_env_init<'ctx>(
     let hidx = builder
         .build_int_add(i32t.const_int(hw as u64, false), i, "hidx")
         .unwrap();
-    builder.build_store(qw(builder, base, hidx, "hp"), w).unwrap();
-    let s = builder.build_load(f32t, sp, "s").unwrap().into_float_value();
+    builder
+        .build_store(qw(builder, base, hidx, "hp"), w)
+        .unwrap();
+    let s = builder
+        .build_load(f32t, sp, "s")
+        .unwrap()
+        .into_float_value();
     let s1 = builder.build_float_add(s, w, "s1").unwrap();
     builder.build_store(sp, s1).unwrap();
     let i1 = builder
@@ -17871,7 +17886,10 @@ fn build_env_init<'ctx>(
     let l2c = llctx.append_basic_block(f, "n.check");
     builder.build_unconditional_branch(l2c).unwrap();
     builder.position_at_end(l2c);
-    let i = builder.build_load(i32t, ip, "j.v").unwrap().into_int_value();
+    let i = builder
+        .build_load(i32t, ip, "j.v")
+        .unwrap()
+        .into_int_value();
     let lt = builder
         .build_int_compare(IntPredicate::ULT, i, wn, "lt2")
         .unwrap();
@@ -17881,8 +17899,14 @@ fn build_env_init<'ctx>(
         .build_int_add(i32t.const_int(hw as u64, false), i, "hidx2")
         .unwrap();
     let hp = qw(builder, base, hidx, "hp2");
-    let hv = builder.build_load(f32t, hp, "hv").unwrap().into_float_value();
-    let s = builder.build_load(f32t, sp, "s2").unwrap().into_float_value();
+    let hv = builder
+        .build_load(f32t, hp, "hv")
+        .unwrap()
+        .into_float_value();
+    let s = builder
+        .build_load(f32t, sp, "s2")
+        .unwrap()
+        .into_float_value();
     let nv = builder.build_float_div(hv, s, "nv").unwrap();
     builder.build_store(hp, nv).unwrap();
     let i1 = builder
@@ -17936,7 +17960,9 @@ fn build_env_kernel<'ctx>(
     let bidx = builder
         .build_int_add(i32t.const_int(bw as u64, false), n, "bidx")
         .unwrap();
-    builder.build_store(qw(builder, base, bidx, "bp"), xx).unwrap();
+    builder
+        .build_store(qw(builder, base, bidx, "bp"), xx)
+        .unwrap();
     let n1 = builder
         .build_int_add(n, i32t.const_int(1, false), "n1")
         .unwrap();
@@ -17957,7 +17983,10 @@ fn build_env_kernel<'ctx>(
     let ld = llctx.append_basic_block(f, "sum.done");
     builder.build_unconditional_branch(lc).unwrap();
     builder.position_at_end(lc);
-    let i = builder.build_load(i32t, ip, "i.v").unwrap().into_int_value();
+    let i = builder
+        .build_load(i32t, ip, "i.v")
+        .unwrap()
+        .into_int_value();
     let lt = builder
         .build_int_compare(IntPredicate::ULT, i, wn, "lt")
         .unwrap();
@@ -17994,7 +18023,10 @@ fn build_env_kernel<'ctx>(
         .unwrap()
         .into_float_value();
     let pr = builder.build_float_mul(hv, bv, "hb").unwrap();
-    let s = builder.build_load(f32t, sp, "s").unwrap().into_float_value();
+    let s = builder
+        .build_load(f32t, sp, "s")
+        .unwrap()
+        .into_float_value();
     let s1 = builder.build_float_add(s, pr, "s1").unwrap();
     builder.build_store(sp, s1).unwrap();
     let i1 = builder
@@ -18003,14 +18035,13 @@ fn build_env_kernel<'ctx>(
     builder.build_store(ip, i1).unwrap();
     builder.build_unconditional_branch(lc).unwrap();
     builder.position_at_end(ld);
-    let sum = builder.build_load(f32t, sp, "sum.v").unwrap().into_float_value();
+    let sum = builder
+        .build_load(f32t, sp, "sum.v")
+        .unwrap()
+        .into_float_value();
     let lg = libm_call_f32(module, builder, f32t, "logf", &[sum]);
     // `4.342944819032518f`: the C literal rounded once from its decimal to binary32.
-    let kk = f32t.const_float(
-        "4.342944819032518"
-            .parse::<f32>()
-            .expect("an f32 literal") as f64,
-    );
+    let kk = f32t.const_float("4.342944819032518".parse::<f32>().expect("an f32 literal") as f64);
     let db0 = builder.build_float_mul(kk, lg, "db0").unwrap();
     let db1 = builder
         .build_float_add(db0, f32t.const_float(100.0), "db1")
@@ -18037,7 +18068,10 @@ fn build_env_kernel<'ctx>(
     let fgot = llctx.append_basic_block(f, "free.got");
     builder.build_unconditional_branch(floop).unwrap();
     builder.position_at_end(floop);
-    let kv = builder.build_load(i32t, kp, "k.v").unwrap().into_int_value();
+    let kv = builder
+        .build_load(i32t, kp, "k.v")
+        .unwrap()
+        .into_int_value();
     let tgi = builder
         .build_int_add(i32t.const_int(lay.tg as u64, false), kv, "tgi")
         .unwrap();
@@ -18063,7 +18097,10 @@ fn build_env_kernel<'ctx>(
         .build_store(qw(builder, base, at(lay.ts, "tsi"), "tsp"), ts)
         .unwrap();
     let seqp = qwc(builder, base, QW_SEQ, "seqp");
-    let seq = builder.build_load(i32t, seqp, "seq").unwrap().into_int_value();
+    let seq = builder
+        .build_load(i32t, seqp, "seq")
+        .unwrap()
+        .into_int_value();
     builder
         .build_store(qw(builder, base, at(lay.sq, "sqi"), "sqp"), seq)
         .unwrap();
@@ -18071,7 +18108,10 @@ fn build_env_kernel<'ctx>(
         .build_store(seqp, builder.build_int_add(seq, one, "seq1").unwrap())
         .unwrap();
     builder
-        .build_store(qw(builder, base, tgi, "tgp2"), i32t.const_int(e.target as u64, false))
+        .build_store(
+            qw(builder, base, tgi, "tgp2"),
+            i32t.const_int(e.target as u64, false),
+        )
         .unwrap();
     let pidx = builder
         .build_int_add(
@@ -18082,9 +18122,14 @@ fn build_env_kernel<'ctx>(
             "pi",
         )
         .unwrap();
-    builder.build_store(qw(builder, base, pidx, "pp"), db).unwrap();
+    builder
+        .build_store(qw(builder, base, pidx, "pp"), db)
+        .unwrap();
     let minp = qwc(builder, base, QW_MIN, "minp");
-    let qmin = builder.build_load(i32t, minp, "qmin").unwrap().into_int_value();
+    let qmin = builder
+        .build_load(i32t, minp, "qmin")
+        .unwrap()
+        .into_int_value();
     let lt = builder
         .build_int_compare(IntPredicate::ULT, ts, qmin, "lt.min")
         .unwrap();
@@ -18099,7 +18144,10 @@ fn build_env_kernel<'ctx>(
     let md = llctx.append_basic_block(f, "mv.done");
     builder.build_unconditional_branch(mc).unwrap();
     builder.position_at_end(mc);
-    let i = builder.build_load(i32t, ip, "m.v").unwrap().into_int_value();
+    let i = builder
+        .build_load(i32t, ip, "m.v")
+        .unwrap()
+        .into_int_value();
     let lt = builder
         .build_int_compare(IntPredicate::SLT, i, rem, "mlt")
         .unwrap();
@@ -18118,7 +18166,9 @@ fn build_env_kernel<'ctx>(
     let v = builder
         .build_load(f32t, qw(builder, base, src, "srcp"), "mv")
         .unwrap();
-    builder.build_store(qw(builder, base, dst, "dstp"), v).unwrap();
+    builder
+        .build_store(qw(builder, base, dst, "dstp"), v)
+        .unwrap();
     let i1 = builder.build_int_add(i, one, "m1").unwrap();
     builder.build_store(ip, i1).unwrap();
     builder.build_unconditional_branch(mc).unwrap();
@@ -20813,5 +20863,172 @@ mod adc_cycle61_tests {
         let t = "#N canvas 0 0 1 1 10;\n#X obj 0 0 adc~;\n#X obj 0 0 dac~;\n#X obj 0 0 loadbang;\n#X obj 0 0 print P;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n";
         let c = Context::create();
         assert!(ctx_mod(&c, t).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod env_cycle64_tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    #[repr(C)]
+    struct Atom {
+        ty: u32,
+        f: f32,
+        s: *const std::os::raw::c_char,
+    }
+
+    thread_local! {
+        static SEEN: RefCell<Vec<(u32, String, f32)>> = const { RefCell::new(Vec::new()) };
+    }
+
+    extern "C" fn hook(
+        _c: *mut u8,
+        label: *const std::os::raw::c_char,
+        ts: u32,
+        a: *const Atom,
+        n: i32,
+    ) {
+        let l = unsafe { std::ffi::CStr::from_ptr(label) }
+            .to_string_lossy()
+            .into_owned();
+        let atoms = unsafe { std::slice::from_raw_parts(a, n as usize) };
+        SEEN.with(|s| s.borrow_mut().push((ts, l, atoms[0].f)));
+    }
+
+    /// JIT run of `total` samples in blocks `parts` (cycled); returns (prints, L channel).
+    fn jit(pd: &str, total: u32, parts: &[u32]) -> (Vec<(u32, String, f32)>, Vec<f32>) {
+        use inkwell::targets::{InitializationConfig, Target};
+        use inkwell::OptimizationLevel;
+        Target::initialize_native(&InitializationConfig::default()).expect("native target");
+        let ctx = Context::create();
+        let patch = pdparse::parse_patch(pd).unwrap();
+        let m = build_ctx_module_from_graph_seeded(&ctx, "t", &patch, None).expect("lowers");
+        m.verify().expect("verifies");
+        assert!(
+            m.get_function("pdlang_env_init0").is_some(),
+            "the env~ kernels exist"
+        );
+        let ee = m
+            .create_jit_execution_engine(OptimizationLevel::None)
+            .expect("jit");
+        if let Some(f) = m.get_function("pdlang_host_print") {
+            ee.add_global_mapping(&f, hook as *const () as usize);
+        }
+        type SizeFn = unsafe extern "C" fn() -> i32;
+        type InitFn = unsafe extern "C" fn(*mut u8, f64);
+        type ProcFn = unsafe extern "C" fn(*mut u8, *mut f32, i32);
+        let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
+        let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
+        let proc_ = unsafe { ee.get_function::<ProcFn>("pdlang_process") }.unwrap();
+        let sz = unsafe { size.call() } as usize;
+        let mut ctxbuf = vec![0xA5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5u128; sz / 16];
+        let cp = ctxbuf.as_mut_ptr() as *mut u8;
+        SEEN.with(|s| s.borrow_mut().clear());
+        unsafe { init.call(cp, 48000.0) };
+        let mut left = total;
+        let mut k = 0usize;
+        let mut l = Vec::new();
+        while left > 0 {
+            let c = parts[k % parts.len()].min(left);
+            k += 1;
+            let mut out = vec![0f32; 2 * c as usize];
+            unsafe { proc_.call(cp, out.as_mut_ptr(), c as i32) };
+            l.extend_from_slice(&out[..c as usize]);
+            left -= c;
+        }
+        (SEEN.with(|s| s.borrow().clone()), l)
+    }
+
+    /// sEnv HV_SIMD_NONE (quotes fire2-cycle64 [E5]-[E7]) in f32, the reference for the JIT.
+    fn env_ref(x: impl Fn(usize) -> f32, total: usize, w: usize, p: usize) -> Vec<(usize, f32)> {
+        let mut h: Vec<f32> = (0..w)
+            .map(|i| {
+                let a = ((2.0 * std::f64::consts::PI * i as f64) as f32) / ((w - 1) as f32);
+                0.5f32 * (1.0f32 - a.cos())
+            })
+            .collect();
+        let s: f32 = h.iter().fold(0.0f32, |acc, v| acc + *v);
+        for v in h.iter_mut() {
+            *v /= s;
+        }
+        let k: f32 = "4.342944819032518".parse().unwrap();
+        let (mut buf, mut n, mut out) = (vec![0f32; 2 * w], 0usize, Vec::new());
+        for i in 0..total {
+            buf[n] = x(i) * x(i);
+            n += 1;
+            if n >= w {
+                let mut sum = 0.0f32;
+                for (hv, bv) in h.iter().zip(&buf[..w]) {
+                    sum += *hv * *bv;
+                }
+                let db = k * sum.ln() + 100.0;
+                out.push((i, if db < 0.0 { 0.0 } else { db }));
+                buf.copy_within(p..n, 0);
+                n -= p;
+            }
+        }
+        out
+    }
+
+    const P64A: &str = "#N canvas 0 0 400 300 10;\n#X obj 10 10 sig~ 0.5;\n#X obj 10 50 env~;\n\
+                        #X obj 10 90 print E;\n#X obj 120 90 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+                        #X connect 0 0 3 0;\n";
+
+    /// [Q1] [Q2]: the stamp is the process() call's START + 1 (blocks of 1000: 1001, 1001, 2001, 2001; blocks of 1:
+    /// the completing frame + 1), the value equals the f32 reference, a message queued in the LAST frame of the
+    /// render does not run inside it.
+    #[test]
+    fn env_stamp_is_block_start_plus_one() {
+        let r = env_ref(|_| 0.5, 3000, 1024, 512);
+        assert_eq!(
+            r.iter().map(|x| x.0).collect::<Vec<_>>(),
+            vec![1023, 1535, 2047, 2559]
+        );
+        let (p, _) = jit(P64A, 3000, &[1000]);
+        let st: Vec<u32> = p.iter().map(|x| x.0).collect();
+        assert_eq!(st, vec![1001, 1001, 2001, 2001]);
+        for (k, (_, l, v)) in p.iter().enumerate() {
+            assert_eq!(l, "E");
+            assert_eq!(v.to_bits(), r[k].1.to_bits(), "print {}", k);
+        }
+        let (p1, _) = jit(P64A, 3000, &[1]);
+        assert_eq!(
+            p1.iter().map(|x| x.0).collect::<Vec<_>>(),
+            vec![1024, 1536, 2048, 2560]
+        );
+        let (p7, _) = jit(P64A, 3000, &[7, 1500, 64]);
+        assert_eq!(p7.len(), 4);
+        // 2560 samples: the 4th window completes in frame 2559, its message would run before frame 2560
+        let (pe, _) = jit(P64A, 2560, &[1024]);
+        assert_eq!(pe.len(), 3);
+    }
+
+    /// [E5] window / period args on a ramp (p64b's class) and an env~ value driving a queue sig~ (p64c's class): the
+    /// sig~ takes the value from the frame after the window completes; partitions agree.
+    #[test]
+    fn env_args_ramp_and_sig_target() {
+        let ramp = "#N canvas 0 0 400 300 10;\n#X obj 10 10 loadbang;\n#X msg 10 40 1 10;\n#X obj 10 70 line~;\n\
+                    #X obj 10 110 env~ 256 128;\n#X obj 10 150 print E;\n#X obj 120 150 dac~;\n#X connect 0 0 1 0;\n\
+                    #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 2 0 5 0;\n";
+        let (p, l) = jit(ramp, 700, &[64]);
+        let r = env_ref(|i| l[i], 700, 256, 128);
+        assert_eq!(p.len(), r.len());
+        for (k, (_, _, v)) in p.iter().enumerate() {
+            assert_eq!(v.to_bits(), r[k].1.to_bits(), "print {}", k);
+        }
+        let (p2, _) = jit(ramp, 700, &[1, 13, 300]);
+        assert_eq!(
+            p2.iter().map(|x| x.2.to_bits()).collect::<Vec<_>>(),
+            p.iter().map(|x| x.2.to_bits()).collect::<Vec<_>>()
+        );
+        let sig = "#N canvas 0 0 400 300 10;\n#X obj 10 10 sig~ 0.5;\n#X obj 10 50 env~;\n#X obj 10 90 / 100;\n\
+                   #X obj 10 130 sig~;\n#X obj 10 170 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+                   #X connect 2 0 3 0;\n#X connect 3 0 4 0;\n";
+        let (_, l) = jit(sig, 1100, &[64]);
+        let v = env_ref(|_| 0.5, 1100, 1024, 512)[0].1 / 100.0;
+        assert_eq!(l[1023].to_bits(), 0f32.to_bits());
+        assert_eq!(l[1024].to_bits(), v.to_bits());
+        assert_eq!(l[1099].to_bits(), v.to_bits());
     }
 }
