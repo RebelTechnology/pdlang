@@ -2066,17 +2066,73 @@ enum HvItem {
     Graph(usize),
 }
 
+/// The words a refusal of [`HvGraphs::before`] uses for the objects it orders (cycle 70: the delay-line texts of
+/// cycle 66 are kept byte for byte, B26).
+struct HvWhat {
+    /// "on the path of <path>", "ends a path through <path> inside a signal sub-patch"
+    path: &'static str,
+    /// "(<pair>) are first reached from the same leaf"
+    pair: &'static str,
+    /// "(<one>) is reached from no leaf"
+    one: &'static str,
+    /// the closing tag, e.g. "(B-OP3 S5, cycle 66)"
+    tag: &'static str,
+}
+
+const HV_WHAT_DELAY: HvWhat = HvWhat {
+    path: "a delay-line read / write",
+    pair: "a delay-line read and write in a signal sub-patch",
+    one: "a delay-line read / write in a signal sub-patch",
+    tag: "(B-OP3 S5, cycle 66)",
+};
+
+const HV_WHAT_SNAP: HvWhat = HvWhat {
+    path: "a run-time-queue `snapshot~`",
+    pair: "two run-time-queue `snapshot~`s in nested graphs",
+    one: "a run-time-queue `snapshot~` in nested graphs",
+    tag: "(B-OP3 S5, cycle 70)",
+};
+
 /// The canvas tree of an S5-flattened patch (`Patch::canvases`) and the per-graph order queries.
 struct HvGraphs<'p> {
     patch: &'p Patch,
+    /// Cycle 70 (w1-fm6): model each sub-canvas's CONTROL outlet (`Patch::hv_outlets`, dropped by the splice) as
+    /// the `__outlet` leaf hvcc keeps at its ordinal ([O8] [O9] [O10]); an edge leaving a graph is then always
+    /// explained by such an outlet (or a kept signal let), so the cycle-66 "spliced outlet" refusal does not
+    /// arise. `false` (the delay-line caller): the cycle-66 model, unchanged.
+    lets: bool,
+    what: &'static HvWhat,
 }
 
 impl<'p> HvGraphs<'p> {
+    fn delay(patch: &'p Patch) -> Self {
+        HvGraphs {
+            patch,
+            lets: false,
+            what: &HV_WHAT_DELAY,
+        }
+    }
+    fn snap(patch: &'p Patch) -> Self {
+        HvGraphs {
+            patch,
+            lets: true,
+            what: &HV_WHAT_SNAP,
+        }
+    }
     fn canvas_of(&self, node: usize) -> usize {
         node / pdparse::SUB_BASE
     }
+    /// The canvas tree: S5's `canvases` for the delay model (cycle 66), the tree of either flattening for the
+    /// snapshot~ model (cycle 70, `Patch::hv_tree`).
+    fn tree(&self) -> &'p std::collections::BTreeMap<usize, (usize, usize)> {
+        if self.lets {
+            &self.patch.hv_tree
+        } else {
+            &self.patch.canvases
+        }
+    }
     fn parent(&self, c: usize) -> Option<usize> {
-        self.patch.canvases.get(&c).map(|p| p.0)
+        self.tree().get(&c).map(|p| p.0)
     }
     /// Canvas ids from `c` up to the root (0).
     fn chain(&self, c: usize) -> Vec<usize> {
@@ -2105,12 +2161,7 @@ impl<'p> HvGraphs<'p> {
     fn ordinal(&self, g: usize, it: HvItem) -> usize {
         match it {
             HvItem::Node(n) => n - g * pdparse::SUB_BASE,
-            HvItem::Graph(c) => self
-                .patch
-                .canvases
-                .get(&c)
-                .map(|p| p.1)
-                .unwrap_or(usize::MAX),
+            HvItem::Graph(c) => self.tree().get(&c).map(|p| p.1).unwrap_or(usize::MAX),
         }
     }
     /// hvcc's verdict for two objects `x`, `y` (node indices, x != y): does `x` run before `y`
@@ -2143,6 +2194,28 @@ impl<'p> HvGraphs<'p> {
                 items.insert(it);
             }
         }
+        // Cycle 70: the modelled control outlets (kept `__outlet` leaves) and the edges into them.
+        let mut outs: BTreeSet<usize> = BTreeSet::new();
+        if self.lets {
+            for (o, srcs) in &self.patch.hv_outlets {
+                let d = match self.rep(g, *o) {
+                    Some(d) => d,
+                    None => continue,
+                };
+                items.insert(d);
+                if let HvItem::Node(n) = d {
+                    outs.insert(n);
+                }
+                for s in srcs {
+                    if let Some(s) = self.rep(g, *s) {
+                        if s != d {
+                            preds.entry(d).or_default().insert(s);
+                            has_out.insert(s);
+                        }
+                    }
+                }
+            }
+        }
         for e in &self.patch.edges {
             let s = self.rep(g, e.src_node);
             let d = self.rep(g, e.dst_node);
@@ -2151,6 +2224,9 @@ impl<'p> HvGraphs<'p> {
                     preds.entry(d).or_default().insert(s);
                     has_out.insert(s);
                 }
+                // Cycle 70: with the outlets modelled, an edge leaving `g` is a spliced outlet's (already an
+                // edge into its `__outlet` above) or a kept signal let's.
+                (Some(_), None) if self.lets => {}
                 (Some(s), None) => {
                     let let_out = match s {
                         HvItem::Node(sn) => self
@@ -2205,10 +2281,12 @@ impl<'p> HvGraphs<'p> {
             let relevant = cl.contains(&a) || cl.contains(&b);
             if ext.contains(&it) && relevant {
                 return Err(format!(
-                    "`{}` inside the sub-patch sends a message out of it on the path of a delay-line \
-                     read / write: hvcc's leaf there is the sub-patch's `outlet`, whose place in the \
-                     signal order pdlang does not model (B-OP3 S5, cycle 66)",
-                    name(it)
+                    "`{}` inside the sub-patch sends a message out of it on the path of {}: hvcc's \
+                     leaf there is the sub-patch's `outlet`, whose place in the signal order pdlang \
+                     does not model {}",
+                    name(it),
+                    self.what.path,
+                    self.what.tag
                 ));
             }
             if has_out.contains(&it) {
@@ -2216,6 +2294,8 @@ impl<'p> HvGraphs<'p> {
             }
             let replaced = match it {
                 HvItem::Graph(_) => false,
+                // Cycle 70: a modelled control outlet is hvcc's kept `__outlet` ([O6] [O9]).
+                HvItem::Node(n) if outs.contains(&n) => false,
                 HvItem::Node(n) => {
                     let nm = self.patch.node(n).map(|n| n.name.as_str()).unwrap_or("");
                     if HV_REPLACED.contains(&nm) {
@@ -2224,10 +2304,10 @@ impl<'p> HvGraphs<'p> {
                         false
                     } else if relevant {
                         return Err(format!(
-                            "`{}` ends a path through a delay-line read / write inside a signal \
-                             sub-patch: whether hvcc keeps it in place or re-adds it at the end of \
-                             its graph (reduce) is not modelled (B-OP3 S5, cycle 66)",
-                            nm
+                            "`{}` ends a path through {} inside a signal sub-patch: whether hvcc \
+                             keeps it in place or re-adds it at the end of its graph (reduce) is \
+                             not modelled {}",
+                            nm, self.what.path, self.what.tag
                         ));
                     } else {
                         continue;
@@ -2242,20 +2322,71 @@ impl<'p> HvGraphs<'p> {
             (Some(fa), Some(fb)) if fa < fb => Ok(true),
             (Some(fa), Some(fb)) if fa > fb => Ok(false),
             (Some(_), Some(_)) => Err(format!(
-                "`{}` and `{}` (a delay-line read and write in a signal sub-patch) are first reached \
-                 from the same leaf: their order depends on hvcc's connection order there, which is \
-                 not modelled (B-OP3 S5, cycle 66)",
+                "`{}` and `{}` ({}) are first reached from the same leaf: their order depends on \
+                 hvcc's connection order there, which is not modelled {}",
                 name(a),
-                name(b)
+                name(b),
+                self.what.pair,
+                self.what.tag
             )),
             _ => Err(format!(
-                "`{}` or `{}` (a delay-line read / write in a signal sub-patch) is reached from no \
-                 leaf of its graph: hvcc's signal order for it is not modelled (B-OP3 S5, cycle 66)",
+                "`{}` or `{}` ({}) is reached from no leaf of its graph: hvcc's signal order for it \
+                 is not modelled {}",
                 name(a),
-                name(b)
+                name(b),
+                self.what.one,
+                self.what.tag
             )),
         }
     }
+}
+
+/// Cycle 70 (w1-fm6, Rule G): the order (indices into `nodes`, the queue plan's snapshot~ order) in which hvcc runs
+/// the `__hv_sample_f` of each run-time-queue `snapshot~` of an S5-nested patch: every pair ordered by
+/// `HvGraphs::before` with the control outlets modelled ([O1]-[O10]), Kahn with plan-index ties. Two snapshot~s
+/// armed for one sample queue their floats at the same timestamp, so this is also their delivery order ([S2]
+/// [S4]). A pair the model does not prove, or a cycle, is refused with its cause (hvcc accepts the patch).
+fn hv_snap_order(patch: &Patch, nodes: &[usize]) -> Result<Vec<usize>, String> {
+    use std::collections::BTreeSet;
+    let hg = HvGraphs::snap(patch);
+    let n = nodes.len();
+    let mut succ: Vec<Vec<usize>> = vec![Vec::new(); n];
+    let mut indeg: Vec<usize> = vec![0; n];
+    for i in 0..n {
+        for j in i + 1..n {
+            let (a, b) = (nodes[i], nodes[j]);
+            let first = hg.before(a, b).map_err(|cause| {
+                format!(
+                    "control: `snapshot~` (node {}): two run-time-queue snapshot~s (nodes {} and {}) in a \
+                     nested patch whose hvcc signal order pdlang cannot prove: {} (B-OP3 S5; hvcc accepts it)",
+                    a, a, b, cause
+                )
+            })?;
+            let (x, y) = if first { (i, j) } else { (j, i) };
+            succ[x].push(y);
+            indeg[y] += 1;
+        }
+    }
+    let mut ready: BTreeSet<usize> = (0..n).filter(|i| indeg[*i] == 0).collect();
+    let mut order: Vec<usize> = Vec::new();
+    while let Some(&i) = ready.iter().next() {
+        ready.remove(&i);
+        order.push(i);
+        for &k in &succ[i] {
+            indeg[k] -= 1;
+            if indeg[k] == 0 {
+                ready.insert(k);
+            }
+        }
+    }
+    if order.len() != n {
+        return Err(format!(
+            "control: `snapshot~` (node {}): the run-time-queue snapshot~s of this nested patch have no signal \
+             order consistent with hvcc's per-graph order (a cycle in pdlang's model) (B-OP3 S5; hvcc accepts it)",
+            nodes[0]
+        ));
+    }
+    Ok(order)
 }
 
 /// Cycle 66 (B74 (b)): every read and write of the delay plan in an order hvcc's schedule
@@ -2269,7 +2400,7 @@ fn hv_delay_seq(
     anc: &[std::collections::HashSet<usize>],
 ) -> Result<Vec<DelOp>, String> {
     use std::collections::BTreeSet;
-    let hg = HvGraphs { patch };
+    let hg = HvGraphs::delay(patch);
     let mut ops: Vec<DelOp> = Vec::new();
     for (ti, t) in plan.tables.iter().enumerate() {
         if t.bare.is_none() {
@@ -5841,25 +5972,16 @@ fn build_graph_module_inner<'ctx>(
         .and_then(|c| c.queue.as_ref())
         .map(|q| q.snaps.iter().map(|s| s.node).collect())
         .unwrap_or_default();
-    if qsnap_nodes.len() >= 2 && !patch.canvases.is_empty() {
-        let hg = HvGraphs { patch };
-        for i in 0..qsnap_nodes.len() {
-            for j in i + 1..qsnap_nodes.len() {
-                let (a, b) = (qsnap_nodes[i], qsnap_nodes[j]);
-                match hg.before(a, b) {
-                    Ok(true) => {}
-                    Ok(false) | Err(_) => {
-                        return Err(format!(
-                            "control: `snapshot~` (node {}): two run-time-queue snapshot~s (nodes {} and {}) \
-                             in a nested patch whose hvcc signal order pdlang cannot prove equal to its plan \
-                             order are not lowered (B-OP3 S5; hvcc accepts it)",
-                            a, a, b
-                        ))
-                    }
-                }
-            }
-        }
-    }
+    // Cycle 70 (w1-fm6, Rule G): in a nested patch with >= 2 of them, the per-sample `__hv_sample_f` calls run in
+    // hvcc's per-graph signal order ([O1]-[O10]; equal-ts FIFO [S4]) whatever the plan order; a pair whose order
+    // the model does not prove is refused with its cause. Every other patch: plan order (identity, same IR).
+    // (`hv_tree`: S5 or historical flattening -- a sub-patch with snapshot~ and no outlet~ is historical, and its
+    // plan order is NOT hvcc's order in general: probes p70a-c, which master renders in the wrong order.)
+    let qsnap_order: Vec<usize> = if qsnap_nodes.len() >= 2 && !patch.hv_tree.is_empty() {
+        hv_snap_order(patch, &qsnap_nodes)?
+    } else {
+        (0..qsnap_nodes.len()).collect()
+    };
     let mut sig_qsnap: Vec<Option<Signal>> = Vec::new();
     for sn in qsnap_nodes {
         sig_qsnap.push(sc_input(
@@ -6803,6 +6925,7 @@ fn build_graph_module_inner<'ctx>(
                     sig_thr: &sig_thr,
                     sig_env: &sig_env,
                     sig_qsnap: &sig_qsnap,
+                    qsnap_order: &qsnap_order,
                 },
             );
             return Ok(module);
@@ -6861,6 +6984,7 @@ fn build_graph_module_inner<'ctx>(
             sig_thr: &sig_thr,
             sig_env: &sig_env,
             sig_qsnap: &sig_qsnap,
+            qsnap_order: &qsnap_order,
         },
         out,
         block_base,
@@ -8485,6 +8609,9 @@ struct SampleGraph<'a> {
     sig_env: &'a [Option<Signal>],
     /// Cycle 67 (w1-fm3, Rule C): the signal into each queue-lowered `snapshot~` (QueuePlan::snaps order).
     sig_qsnap: &'a [Option<Signal>],
+    /// Cycle 70 (w1-fm6, Rule G): the order of the per-sample `pdlang_qsnap<k>` calls (indices into `sig_qsnap`):
+    /// hvcc's per-graph signal order in a nested patch, else the identity.
+    qsnap_order: &'a [usize],
 }
 
 /// Emit `for (i = 0; i < bs; ++i) { L, R, s~ var writes }` into `func`, writing
@@ -9286,7 +9413,8 @@ fn emit_block_loop<'ctx>(
                 let ts = builder
                     .build_int_add(now, i32t.const_int(1, false), "qsnap.ts")
                     .unwrap();
-                for (k, (_, f)) in q.snap_fns.iter().enumerate() {
+                for &k in g.qsnap_order {
+                    let f = &q.snap_fns[k].1;
                     let x = match &g.sig_qsnap[k] {
                         Some(sg) => eval_node(
                             sg, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds,
@@ -22362,5 +22490,85 @@ mod fm2_cycle66_tests {
         unsafe { proc_.call(cp, out.as_mut_ptr(), 8) };
         assert_eq!(&out[..7], &[0.0, 1.0, 1.0, 1.5, 1.5, 1.75, 1.75]);
         assert_eq!(&out[8..15], &[0.0, 1.0, 1.0, 1.5, 1.5, 1.75, 1.75]);
+    }
+}
+
+#[cfg(test)]
+mod fm6_cycle70_tests {
+    use super::*;
+
+    const P70A: &str = include_str!(
+        "../../harness/evidence/fm6-cycle70/probes/p70a_two_snaps_sub_outlet_order.pd"
+    );
+    const P70B: &str =
+        include_str!("../../harness/evidence/fm6-cycle70/probes/p70b_nested_subs_outlet_order.pd");
+    const P70C: &str =
+        include_str!("../../harness/evidence/fm6-cycle70/probes/p70c_unconnected_outlet_leaf.pd");
+
+    fn parse(pd: &str) -> Patch {
+        crate::pdtree::parse_patch_file("t.pd", pd).expect("parses")
+    }
+
+    const B: usize = pdparse::SUB_BASE;
+
+    /// The S5 flattening records every control outlet of a sub-canvas with its in-canvas sources ([O8] [O9]),
+    /// connected in the parent (p70a's two) or not (p70c's outlet 2, fed by `+ 1`); a flat patch records none.
+    #[test]
+    fn hv_outlets_recorded() {
+        let p = parse(P70A);
+        // snapshot~ and no outlet~: the historical (cycle 53) flattening, so `canvases` (S5-only) stays empty
+        assert!(p.canvases.is_empty());
+        assert_eq!(p.hv_tree.get(&1), Some(&(0, 1)));
+        assert_eq!(p.hv_outlets.get(&(B + 5)), Some(&vec![B + 4]));
+        assert_eq!(p.hv_outlets.get(&(B + 6)), Some(&vec![B + 3]));
+        assert_eq!(p.hv_outlets.len(), 2);
+        let p = parse(P70C);
+        assert_eq!(p.hv_outlets.get(&(B + 6)), Some(&vec![B + 5]));
+        assert_eq!(p.hv_outlets.len(), 3);
+        let flat = parse("#N canvas 0 0 100 100 10;\n#X obj 0 0 osc~ 1;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n");
+        assert!(flat.hv_outlets.is_empty());
+    }
+
+    /// Rule G ([O1]-[O10]): the outlet leaves decide. p70a: outlet object 5 (sig~ 7's snapshot~) is the first leaf;
+    /// p70b: the same one level up (`pd Y` before `pd X` inside `pd outer`); p70c: an UNCONNECTED outlet (object 6,
+    /// via `+ 1`) puts sig~ 3's snapshot~ first -- the cycle-66 delay model refuses that shape (its `+ 1` leaf).
+    #[test]
+    fn snap_order_follows_outlet_leaves() {
+        let p = parse(P70A);
+        assert_eq!(HvGraphs::snap(&p).before(B + 4, B + 3), Ok(true));
+        assert_eq!(hv_snap_order(&p, &[B + 3, B + 4]), Ok(vec![1, 0]));
+        let p = parse(P70B);
+        let (x, y) = (2 * B + 2, 3 * B + 2);
+        assert_eq!(HvGraphs::snap(&p).before(y, x), Ok(true));
+        assert_eq!(hv_snap_order(&p, &[x, y]), Ok(vec![1, 0]));
+        let p = parse(P70C);
+        assert_eq!(HvGraphs::snap(&p).before(B + 3, B + 4), Ok(true));
+        assert_eq!(hv_snap_order(&p, &[B + 4, B + 3]), Ok(vec![1, 0]));
+        assert!(HvGraphs::delay(&p).before(B + 3, B + 4).is_err());
+    }
+
+    /// The delay-line model keeps its cycle-66 texts byte for byte (HvWhat, B26).
+    #[test]
+    fn delay_texts_unchanged() {
+        let p = parse(P70C);
+        let e = HvGraphs::delay(&p).before(B + 3, B + 4).unwrap_err();
+        assert_eq!(
+            e,
+            "`snapshot~` inside the sub-patch sends a message out of it on the path of a delay-line read / write: \
+             hvcc's leaf there is the sub-patch's `outlet`, whose place in the signal order pdlang does not model \
+             (B-OP3 S5, cycle 66)"
+        );
+        // p70a's chronos-free shape without the `+ 1`: the cycle-66 "same" text for a leaf of unknown class.
+        let q = parse(
+            "#N canvas 0 0 450 300 10;\n#N canvas 0 0 400 300 s 0;\n#X obj 10 10 sig~ 3;\n#X obj 10 60 snapshot~;\n\
+             #X obj 200 10 sig~ 7;\n#X obj 200 60 snapshot~;\n#X obj 200 90 + 1;\n#X connect 0 0 1 0;\n\
+             #X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 1 0 4 1;\n#X restore 10 50 pd s;\n\
+             #X obj 0 0 osc~ 1;\n#X obj 0 0 dac~;\n#X connect 1 0 2 0;\n",
+        );
+        assert_eq!(
+            HvGraphs::delay(&q).before(B + 1, B + 3).unwrap_err(),
+            "`+` ends a path through a delay-line read / write inside a signal sub-patch: whether hvcc keeps it \
+             in place or re-adds it at the end of its graph (reduce) is not modelled (B-OP3 S5, cycle 66)"
+        );
     }
 }

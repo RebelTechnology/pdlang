@@ -158,6 +158,17 @@ pub struct Patch {
     /// hvcc keeps every sub-canvas as ONE graph object of its parent at that ordinal and orders each
     /// graph's signal objects separately (quotes fm2-cycle66 [O1]-[O6]); `slice0` reads this tree.
     pub canvases: std::collections::BTreeMap<usize, (usize, usize)>,
+    /// Cycle 70 (w1-fm6, B-OP5 step 6): filled ONLY by the Compat::Hvcc sub-patch flattening, S5 or historical (empty
+    /// for a flat patch): per CONTROL `outlet` of a flattened sub-canvas -- dropped from `nodes` by the splice, its index still
+    /// `canvas base + ordinal` -- the nodes connected into it inside its canvas (connection order). hvcc keeps every
+    /// such outlet as a `__outlet` object of its graph, a LEAF there whether the parent connects it or not (quotes
+    /// fm6-cycle70 [O8] [O9] [O10]); `slice0::HvGraphs` models it for the run-time-queue snapshot~ order.
+    pub hv_outlets: std::collections::BTreeMap<usize, Vec<usize>>,
+    /// Cycle 70 (w1-fm6): the canvas tree of EITHER flattening (Compat::Hvcc front end only; empty for a flat patch):
+    /// `canvases`' entries for S5, and the same `(parent id, ordinal)` for a sub-patch the historical (cycle 41 / 53)
+    /// rule flattens -- e.g. one holding `snapshot~` but no `outlet~`. Read only by the snapshot~ order model;
+    /// `canvases` keeps its S5-only meaning.
+    pub hv_tree: std::collections::BTreeMap<usize, (usize, usize)>,
     /// Cycle 50 (B19 step 13): every `#X array` declaration of the patch, in file order, as
     /// hvcc's pd2hv reads it (`harness/evidence/tables-cycle50/hvcc_quotes.txt` [P1]-[P5]).
     /// Filled ONLY by the binary's front end (`pdtree::parse_patch_file` /
