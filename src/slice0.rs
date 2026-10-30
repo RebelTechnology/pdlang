@@ -529,6 +529,25 @@ pub fn adc_channels(n: &pdparse::Node) -> Result<Vec<usize>, String> {
 /// Cycle 61 (B66): hvcc's `numInputBuffers` = `max(input_channel_set)` over EVERY `adc~` of the
 /// patch, connected or not (quotes [V2] [V4]; measured: an unconnected `adc~ 4` gives 4,
 /// hvcc_gen_C.txt g4). 0 without an `adc~`.
+/// Cycle 64 (measurement only, `pdlang dev queue-diag`): the run-time queue's own verdict on `patch` after the
+/// front-end rewrites `build_graph_module` applies first, and the class check with env~ admitted; the route a real
+/// emit takes may report a different (earlier) text (B26).
+pub fn queue_diag(patch: &Patch) -> Result<String, String> {
+    let cyc = crate::control::drop_cyclone_bitwise_messages(patch);
+    let cyc = crate::control::insert_cyclone_cmp_vars(&cyc);
+    let cyc = crate::control::insert_binop_vars(&cyc);
+    let p = crate::control::desugar_gui(&cyc);
+    crate::control::check_lowered_classes_env(&p, true, true)?;
+    let q = crate::control::build_queue(&p)?;
+    Ok(format!(
+        "targets {} delays {} envs {} capacity {}",
+        q.targets.len(),
+        q.delays.len(),
+        q.envs.len(),
+        q.capacity
+    ))
+}
+
 pub fn adc_num_inputs(patch: &Patch) -> Result<usize, String> {
     let mut m = 0;
     for n in patch.nodes.iter().filter(|n| n.name == "adc~") {
