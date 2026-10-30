@@ -19,7 +19,7 @@ emcc), `refused` (pdlang refuses it; its exact diagnostic), `MISMATCH` (pdlang c
 | `lop~` | 14 | 6 | 8 | 0 | 0 | 0 | no | [harness/forms/lop.md](../harness/forms/lop.md) |
 | `line~` | 15 | 14 | 1 | 0 | 0 | 0 | no | [harness/forms/line.md](../harness/forms/line.md) |
 | `delay` | 18 | 15 | 1 | 1 | 1 | 0 | no | [harness/forms/delay.md](../harness/forms/delay.md) |
-| `metro` | 14 | 12 | 1 | 0 | 0 | 1 | no | [harness/forms/metro.md](../harness/forms/metro.md) |
+| `metro` | 15 | 13 | 1 | 0 | 0 | 1 | no | [harness/forms/metro.md](../harness/forms/metro.md) |
 | `float` | 15 | 9 | 6 | 0 | 0 | 0 | no | [harness/forms/float.md](../harness/forms/float.md) |
 
-Total forms: 149.
+Total forms: 150.
