@@ -1311,3 +1311,50 @@ before the compare-bin; logs). As built and measured:
    osc~ phase message from the queue; `phasor~` / `line~` / other signal objects driven by the queue; signal -> control on
    the queue (snapshot~, r59_05); MIDI patches coupled to the signal graph (r54_01, unchanged path); run-time `mod` and
    control unops (`sin`, ...); the static path's bare message-driven `osc~`; ARM link only (R15).
+
+## 28. Run-time control into the signal graph without a host parameter; every control binop / unop on the run-time queue (cycle 60, B69)
+
+Quotes (regenerating, stale 0): `harness/evidence/queueops-cycle60/hvcc_quotes.txt` ([B1] [B2] HvControlBinop.c, [U1]
+HvControlUnop.c, [H1] HvUtils.h's libm macros, [M1]-[M5] pd2hv / hv2ir / ir2c name maps, [L1]-[L8] the libs/pd unop
+abstractions, [X1] every hv2ir / ir2c line that mentions an extern); hvcc's own C of witch-template.pd, j44 and j44b:
+`hvcc_gen_C.txt` (gen_c.py).
+
+1. **(a) No host parameter needed.** hvcc lowers a signal-coupled control path the same with or without an extern
+   receive: [X1] shows every extern-dependent line is receive / send / table / metadata code, and the generated C of j44
+   (no extern) vs j44b (+ one connected `r Dummy @hv_param`), with object ids collapsed and lines sorted, differs only by
+   the Dummy receiver's switch case, its descriptor entry, `getParameterInfo`'s count and a buffer-register renaming in
+   `process()`. pdlang: a patch with no extern / MIDI object that the STATIC path refuses with its runtime-timed text
+   (`STATIC_RUNTIME_TIMED_REFUSAL`: `metro` / `pipe` / `timer` ...), that the timed path cannot take (its control part is
+   coupled to the signal graph), and whose every coupling is a cycle-59 queue target (`coupled_queue_eligible` =
+   `param_coupling_ok` + no mixed binop inlet) is built by `build_queue` exactly as a host-parameter patch
+   (`queue_plan_with_signal_cells`). A queue refusal appends its cause after the static text (the cycle-46 pattern,
+   r60_01: an osc~ phase message); any other queue error keeps the static text. A patch the static path lowers, or that it
+   refuses for another reason, never reaches the branch (compare-bin: 0 differing).
+2. **(b) The run-time binops** (`rt_binop`, slice0 `bin`), [B1] op for op: `div` (libs/pd/div.pd, the stateful
+   `__intdiv`), `%` / `mod` (`__bimod` / `__unimod`: C `%` truncates, `mod` adds `|k|` to a negative remainder, `mod`'s 0
+   test is on the FLOAT k), `<< >> & |` on int casts, `&& ||` on `== 0.0f`, `atan2` (`(f == 0 && k == 0) ? 0 :
+   atan2f`, a nobuiltin libm call). hvcc's `(int) x` is C's conversion (UB out of range); the IR uses LLVM's defined
+   `llvm.fptosi.sat.i32.f32` (NaN -> 0, saturating = wasm's non-trapping conversion the emcc oracle uses; x86 gcc gives
+   INT_MIN there -- such a row has no valid oracle). No `sdiv` / `srem` by 0 or -1 is emitted: `ik == 0` gives 0 as hvcc;
+   `INT_MIN / -1` (a SIGFPE in hvcc native) gives the wrapping negation; `mod k` with 0 < |k| < 1 (hvcc divides by
+   `(int) k` = 0: a trap) gives 0. Shift counts use their low 5 bits (x86 / wasm; ARM's low byte differs, R15).
+   A constant operand pair is still folded by `binop_eval` with its refusals (unchanged).
+3. **(b) The run-time unops** (`QE::Un`, `rt_unop`, slice0 `un`), [U1] + [H1]: `sin cos tan atan exp log` are
+   nobuiltin calls to the target libm's `sinf cosf tanf atanf expf logf` (D-OP1: the functions hvcc's C calls), `abs sqrt
+   floor ceil` the IEEE-exact LLVM intrinsics, `log2` / `log10` = hvcc's f32 literal times `logf`, `sqrt` / `log*` of
+   x <= 0 = 0, `exp` = `fminf(x, 87.3365f)` (a list's element 1 replaces the clamp, [L6]) then `expf`, `wrap` = `x -
+   floorf(x)` ([L5]). The other HLangUnop names (asin, sinh, ...) are reachable only as an `@hv_obj <name>` sub-patch,
+   which pdlang's front end lowers only for log2 / log10 (unchanged). No libm bar needed: hvcc calls the same libm.
+4. **slice0.** No new cell, no ABI change: the new ops are pure SSA in the dispatch bodies; `QE::Un` is one more `Let`.
+   The JIT equals the reference machine (`QueuePlan::run`) on the cycle's probes for every host partition and two rates.
+5. **Measured.** j44 (byte copy of the judge's probe) PASS as an audio row (trace line-exact, aN / aW inf, aG MATCH);
+   p60a (metro `mod 3` sequencer into an osc~ frequency + a `*~` var, no extern), p60e (witch-template's ramp -> `sin` ->
+   `sig~`, no extern) PASS with audio; p60b (`mod` / `%` / `div` on negatives and 0 divisors), p60c (unops incl. `log 0`,
+   `sqrt` of a negative, `wrap` of negatives), p60d (`<< >> & | && || atan2`), q46_r05 (retired) PASS (trace); n60
+   (`mod` as bipolar) rejected. All first run. witch-template.pd's ONLY remaining refusal is `adc~` (B66), all four emits;
+   with `adc~` replaced by `sig~ 0` it compiles on all four (logs/owl_blockers.log).
+6. **Not done / limits.** `phasor~`'s frequency from the queue (r59_02, r60_02: phasor~ has no queue increment cell; the
+   stretch needs a phasor~ arm in slice0's queue path, not done); an osc~ phase message (r59_01, r60_01); MIDI coupled to
+   the signal graph (r54_01, r55_02: the MIDI branch keeps its refusal); `line~` / `vline~` / signal -> control on the
+   queue (B70); a run-time `(int)` of an out-of-range float, `INT_MIN / -1`, `mod k` with 0 < |k| < 1 (C UB / traps in
+   hvcc: defined here, no oracle); HV_SIMD_NONE only; ARM link only (R15: newlib's libm and ARM's shift semantics unmeasured).

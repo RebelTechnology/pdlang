@@ -635,3 +635,9 @@ of HeavyTest.pd and two probes: `hvcc_gen_C.txt`.
   A host send with delay d ms lands at `now + (uint32)(d * sr / 1000)` (cycle 54), i.e. mid-block when d > 0.
 - **Measured.** HeavyTest.pd (verbatim) and probes p59a-e, r58_01: audio = hvcc native gcc HV_SIMD_NONE and emcc, inf dB
   (`param_vectors.py` `--probe-audio` rows, `harness/evidence/paramsig-cycle59/logs/`).
+- **Cycle 60 (B69): no ABI change.** The same cells are now also allocated for a patch with NO host parameter whose
+  in-patch run-time control (`metro`, ...) reaches only these targets (j44, p60a, p60e: audio inf dB vs hvcc native and
+  emcc). Such a patch exports no `pdlang_send_message` / `pdlang_param_info` beyond what its own receivers need (j44's
+  descriptor is empty, as hvcc's: `descN/W/D MATCH`). The new run-time binops / unops are SSA values inside the dispatch
+  bodies: no new word in the queue block, no new import or export; the libm functions they call (`sinf cosf tanf atanf
+  expf logf atan2f`) are resolved by the target libc at link time, like the cyclone kernels' (cycle 57).
