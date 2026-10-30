@@ -1554,3 +1554,49 @@ Built and measured by w1-fm3 (evidence `harness/evidence/fm3-cycle67/`: quotes `
    counts are in `census_step3c.txt` (lop~ / hip~ cutoff 4 of 5 between them, vcf~ 2, unfed tgl 2, pipe bound 1, queue
    size 1). A snapshot~ beside an env~, a snapshot~ fed only by a signal, and snapshot~ on the static / no-parameter
    queue routes are unchanged.
+
+## 33. FascinationMachine step 4: a run-time `lop~` / `hip~` cutoff, a constant `osc~` phase and an unfed unnamed `tgl` on the run-time queue (cycle 68, B-OP5)
+
+Evidence: `harness/evidence/fm4-cycle68/` (quotes `hvcc_quotes.txt` [L1]-[Q1], `predicted.txt` + ADDENDUM 1, probes,
+census). All three rules are on the run-time queue only; every static / timed path is unchanged.
+
+1. **Rule D: a run-time `lop~` / `hip~` cutoff.** `q_lop_target`: a `lop~` / `hip~` with >= 1 edge into the cutoff inlet 1,
+   every one from a control object, every inlet-0 edge from a signal object, nothing into another inlet. It joins
+   `q_sig_target` (the host-parameter coupling check accepts the control edge); it is NOT in `c63_queue_entry`'s trigger
+   list, so a non-parameter patch whose only queue target is a lop~ keeps its static text. State: three cells
+   `[gain, b, fc]` (`QueuePlan::lop_cells`); fc = the creation arg (lop~ 22050, hip~ 0); gain / b are written at init by
+   slice0 from the SAME init IR a constant lop~ / hip~ uses (byte-identical arithmetic). A cutoff message is
+   libs/pd's `[f $1]` (a float stores fc, a bang reuses it, a symbol is `QUEUE_VALUE_REFUSAL`) then, in f32 queue ops
+   (`QSim::lop_chain`, cBinop semantics):
+   - lop~ [L1]: `w = 6.28319 / sr; k = max(min(fc * w, 1), 0); b = k - 1` (b stored first: `[t a a]` outlet 1);
+   - hip~ [L2]: `w = (max(fc, 1) * 6.28319) / sr; c = max(min(1 - w, 1), 0); g = (c + 1) * 0.5; b = c * -1` (g first).
+   Each sample, after its due messages [Q1], slice0 loads gain / b into the per-sample cache (`lop_coef_key(slot, j)`,
+   key region `usize::MAX / 256`); `Signal::RPole` reads b (and lop~'s k) and `Signal::HipGain` reads g from it -- the
+   `__var~f` values hvcc's `__hv_rpole_f` / `__hv_mul_f` read every sample [V1] [R2]. The lop~ / hip~ arms accept the
+   inlet-1 edge only for such a node.
+2. **Rule E: a constant phase into `osc~`.** Targets: `q_osc_phase_target` (a SIGNAL frequency -- every inlet-0 edge from
+   a signal object -- and >= 1 control edge into inlet 1: `__phasor~f`, sPhasor_onMessage [O4]) and the cycle-59 k-rate
+   osc~ with a phase edge (`__phasor_k~f`, sPhasor_k_onMessage [O5]). Two cells `[bits, flag]` per such osc~
+   (`QueuePlan::phase_cells`). A float CONSTANT p: `bits = phasor_phase_bits(p)` (the static fold: hvcc's f32 wrap loops,
+   then `(u32)(p * 2^32)` in double) as `SetBits` + `Store(flag, 1)`; a p that wraps to exactly 1.0 or is not finite is
+   `QUEUE_OSC_PHASE_WRAP_REFUSAL`; a RUN-TIME value keeps `QUEUE_OSC_PHASE_REFUSAL` (B26: the wrap loops are not lowered at
+   run time -- honest limit, r59_01 unchanged); a bang / symbol is ignored. Each sample, right after its due messages and
+   BEFORE the k-rate oscillator kernels, a set flag copies the bits into the oscillator's phase and clears ([O6]: the
+   sample's output is the current phase). The increment is untouched.
+3. **Rule F: an unfed unnamed `tgl`.** `expand_queue` expands an unnamed `tgl` into libs/pd tgl.pd whether fed or not (cycle
+   67 required a feeder). tgl.pd has no loadbang, so an unfed one never outputs -- hvcc's graph exactly. Found by the
+   census: chronos.pd's tgl is fed only by chronos's `inlet`, which FascinationMachine I and II leave unconnected. A named
+   tgl keeps `QUEUE_HOST_REFUSAL`.
+4. **Measured.** compare-bin vs debug master `656a2a2` (twice): corpus 2436 / 0 differing; corpus-errors 0 differing + 6
+   emit changes = `r60_01_metro_to_osc_phase` rc 15 -> 0 (retired, B26); negative 336 / 0; rc scan 0 / 293 -- as predicted.
+   Own rows (8): p68a (lop~ cutoff mid-block, clip to 0 = hold, clip to 1 = pass-through), p68b (hip~ cutoff 0.25 Hz ->
+   `max 1`), p68c (signal-frequency osc~, phases 0.3 and 1.6 -> wrap), p68d (k-rate osc~, phase -0.4 and a frequency in
+   the same instant), p68e (one parameter into a lop~ AND a hip~), p68f (an unfed unnamed tgl), retired r60_01 -- all PASS
+   aN / aW inf, hvcc native = the hand goldens; n68 (a one-sample-late golden) rejected. The first osc~ golden model was
+   unfused and 1 ulp off at phase 0.6: hvcc's generated C fuses the polynomial's two `+~` into `__hv_fma_f` = `fmaf` on
+   native (HvUtils.h:262; emcc unfused); corrected from the hvcc-only check before any pdlang run.
+5. **Honest limits / next.** FascinationMachine is still 0 of 5 (`census_step4b.txt`): I stops at the queue-size limit
+   (`dispatch program is too large`), II at the `pipe` 8-slot bound, III at `vcf~` (also V: 2 of 5, 5 boxes), IV at
+   `tonic`'s arrays, V at `s~` in a signal sub-patch (behind it `vcf~` and `@hv __random`). A run-time phase VALUE (a
+   parameter straight into the phase inlet), a lop~ / hip~ whose cutoff is driven only on a non-parameter queue route,
+   and `phasor~`'s phase inlet are not lowered.
