@@ -1514,3 +1514,43 @@ Layout: docs/STATE-ABI.md "env~ on the run-time queue".
    fire patches' env~ chains are independent, so their order is unobservable there); a host-parameter or MIDI patch with
    an env~ keeps its cycle-58 / 54 refusal; window <= 16384; the render ABI (`render-emit-mul*`) EMITS env~ patches (p64a: rc 0 on all six emit subcommands) but
    no render-ABI run of one is measured (no sweep row); ARM link only (R15: newlib's cosf / logf unmeasured).
+
+## 32. FascinationMachine step 3: the host-parameter refusal names its cause; fed `tgl`, `phasor~` frequency and `snapshot~` on the run-time queue (cycle 67, B-OP5)
+
+Built and measured by w1-fm3 (evidence `harness/evidence/fm3-cycle67/`: quotes `hvcc_quotes.txt` [T1]-[T3] [P1]-[P5] [Q1]
+[S1] [S2] [M1], `predicted.txt` + ADDENDUM 1 / 2, probes + `paramvec-rows.txt`, `census_hidden.txt` / `census_step3a.txt` /
+`census_step3c.txt`, compare-bin logs 1-3).
+
+1. **Unmask (no behaviour change).** `PARAM_SIGNAL_REFUSAL` is kept verbatim as the prefix (B26) and gains
+   `; the run-time control queue refuses it: <cause>`: on the coupling-check site the first coupling edge the check
+   rejects (`param_coupling_failures`: "a signal -> control edge: ..." or "a control edge into a signal object the queue
+   does not drive: ...", with both nodes, the outlet and the inlet), on the c62 site the class check's / `build_queue`'s
+   own error. `pdlang dev queue-diag <f> --all` (dev-only, `control::queue_census`) lists EVERY failing coupling and every
+   class-check / queue refusal (each refusal's node removed before the next run: a census approximation, never used to
+   compile).
+2. **Rule A: a fed, unnamed `tgl` on the queue.** `expand_queue` expands it into libs/pd `tgl.pd` (`inlet -> [f 1] ->
+   outlet`, `[f 1] -> [== 0] -> [f 1]` cold inlet) with the same `expansion` template the static path has used since cycle
+   47. An unfed or named tgl keeps `QUEUE_HOST_REFUSAL`.
+3. **Rule B: `phasor~` frequency.** `q_phasor_target`: a `phasor~` whose every incoming edge is a CONTROL edge into inlet 0
+   (none into the phase inlet) is a queue signal target (HLangPhasor -> `__phasor_k~f`). Its cell is the osc~ frequency
+   cell of cycle 59 (`QStmt::SetInc` = sPhasor_k_updateFrequency with the run-time sr; a bang / symbol ignored); its
+   initial increment is the creation arg's (default 0). `QueuePlan::phasor_nodes` marks it; slice0 reads the cell after
+   the sample's due messages and runs `__hv_phasor_k_f` (`phasor_sample`, no cosine stage).
+4. **Rule C: `snapshot~`.** `q_snap_node`: every edge into inlet 0, at least one from a signal object and one from a
+   control object. Only the HOST-PARAMETER route accepts it (`param_coupling_ok_c67`; every other route keeps its own
+   check). State: one armed f32 cell (0 = `__HV_SAMPLE_NULL`), appended after every earlier cell; ANY message into it is
+   `Store(cell, 1.0)` (sSample_onMessage). One queue target per snapshot~ (`QueuePlan::snaps`, `snapshot_signal_order`)
+   whose float leaves its outlet. Per sample, after the sample's signal, each `pdlang_qsnap<k>(base, x, now + 1)` (x =
+   the snapshot~'s input this sample) queues the float when armed, with the next insertion seq (equal-ts FIFO), and
+   disarms; one queue node per snapshot~ is reserved in the capacity. Refused, named: a patch with both a queue
+   snapshot~ and an `env~` (`QUEUE_SNAP_ENV_REFUSAL`), and >= 2 queue snapshot~s in an S5-nested patch whose plan order
+   `HvGraphs::before` does not prove (slice0).
+5. **Measured.** compare-bin vs debug master `421325b`: corpus 2436 / 0 differing every time; corpus-errors step 1 = 12
+   diagnostic-suffix diffs (r59_02, r59_05), steps 2 / 3 = r59_02 then r59_05 rc 15 -> 0 (both retired with goldens);
+   negative 336 / 0; rc scan 0 / 293. Own rows (12): p67a-h + retired r59_02 / r59_05 PASS (aN / aW inf; hvcc native =
+   the hand goldens), n67 (audio) + n67s (trace) rejected.
+6. **Honest limits.** FascinationMachine is still 0 of 5: I / III stop at a control `lop~` cutoff, II at `osc~`'s phase
+   inlet, IV at `tonic`'s arrays, V at `s~` in a signal sub-patch (NOT lowered this cycle). The remaining keys and their
+   counts are in `census_step3c.txt` (lop~ / hip~ cutoff 4 of 5 between them, vcf~ 2, unfed tgl 2, pipe bound 1, queue
+   size 1). A snapshot~ beside an env~, a snapshot~ fed only by a signal, and snapshot~ on the static / no-parameter
+   queue routes are unchanged.
