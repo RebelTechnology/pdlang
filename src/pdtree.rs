@@ -3032,6 +3032,8 @@ mod tests {
         let mut hv_reject_change: Vec<String> = Vec::new();
         let mut conns: Vec<String> = Vec::new();
         let mut d12_labels: Vec<String> = Vec::new();
+        // Cycle 62 (S5): files Compat::Pdparse parses flat (D3) that Compat::Hvcc flattens.
+        let mut s5_labels: Vec<String> = Vec::new();
         // S6 part 1 (cycle 48): load_patch_file per file
         let mut s6_loaded: Vec<String> = Vec::new();
         let mut s6_resolved_only: Vec<String> = Vec::new();
@@ -3110,6 +3112,11 @@ mod tests {
                 Ok(h) => {
                     if h.is_ok() != a.is_ok() {
                         hv_reject_change.push(format!("{} [{}]", label, set));
+                    }
+                    if let (Ok(pa), Ok(ph)) = (&a, &h) {
+                        if f.canvases.len() > 1 && pa.nesting.is_empty() && !ph.nesting.is_empty() {
+                            s5_labels.push(label.clone());
+                        }
                     }
                     if !bits_eq(&h, &a) {
                         hv_labels.push(label.clone());
@@ -3269,13 +3276,20 @@ mod tests {
         ));
         d12_labels.sort();
         d12_labels.dedup();
+        // Cycle 62 (S5): Compat::Hvcc differs on the D1 + D2 carriers AND the S5 carriers.
+        let mut expect_hv: Vec<String> =
+            d12_labels.iter().chain(s5_labels.iter()).cloned().collect();
+        expect_hv.sort();
+        expect_hv.dedup();
         s.push(format!(
-            "S4 Compat::Hvcc vs Compat::Pdparse: different={} (in corpora {}); = the D1 + D2 carriers ({}): {}; \
-             accept/reject changed={}",
+            "S4 Compat::Hvcc vs Compat::Pdparse: different={} (in corpora {}); = the D1 + D2 carriers ({}) + \
+             the S5 carriers ({}, in corpora {}): {}; accept/reject changed={}",
             hv_differ.len(),
             in_corpora(&hv_differ),
             d12_labels.len(),
-            hv_labels == d12_labels,
+            s5_labels.len(),
+            in_corpora(&s5_labels),
+            hv_labels == expect_hv,
             hv_reject_change.len()
         ));
         s.push(format!(
@@ -3314,6 +3328,12 @@ mod tests {
         s.extend(hv_differ.iter().cloned());
         s.push("## S4: accept / reject changed by Compat::Hvcc".into());
         s.extend(hv_reject_change.iter().cloned());
+        s.push("## S5: Compat::Pdparse flat (D3), Compat::Hvcc flattened (cycle 62)".into());
+        s.extend(
+            s5_labels
+                .iter()
+                .map(|l| format!("{} [{}]", l, sets[l].join(","))),
+        );
         s.push("## S6: loads user abstractions".into());
         s.extend(s6_loaded.iter().cloned());
         s.push("## S6: resolves `$` only (no abstraction)".into());
@@ -3346,8 +3366,14 @@ mod tests {
             differ.len()
         );
         assert_eq!(
-            hv_labels, d12_labels,
-            "Compat::Hvcc must differ from Compat::Pdparse on exactly the D1 + D2 carriers"
+            hv_labels, expect_hv,
+            "Compat::Hvcc must differ from Compat::Pdparse on exactly the D1 + D2 + S5 carriers"
+        );
+        assert_eq!(
+            in_corpora(&s5_labels),
+            0,
+            "S5 must not change any corpus file (cycle 62 prediction): {:?}",
+            s5_labels
         );
         assert!(
             hv_reject_change.is_empty(),
@@ -3367,5 +3393,187 @@ mod tests {
             (0, 0, 0),
             "S6 must not change any corpus file (cycle 48 prediction)"
         );
+    }
+}
+
+/// Cycle 62 (B72 = B-OP3 S5): the signal sub-patch flattening, rule by rule
+/// (quotes harness/evidence/sigsub-cycle62/hvcc_quotes.txt).
+#[cfg(test)]
+mod s5_cycle62_tests {
+    use super::*;
+    use crate::pdparse::{SIG_LET_IN, SIG_LET_INNER_INLET, SIG_LET_OUT, SIG_LET_ZERO};
+
+    /// j48 (judge, cycle 61): `adc~ 2 1` inside `pd in`, two outlet~, fan-in with a root adc~.
+    const J48: &str =
+        "#N canvas 0 0 400 300 10;\n#N canvas 0 0 300 200 in 0;\n#X obj 10 10 adc~ 2 1;\n\
+        #X obj 10 60 outlet~;\n#X obj 80 60 outlet~;\n#X connect 0 0 1 0;\n#X connect 0 1 2 0;\n\
+        #X restore 10 10 pd in;\n#X obj 10 60 *~ 0.5;\n#X obj 120 10 adc~ 1;\n#X obj 10 120 dac~;\n\
+        #X obj 200 10 loadbang;\n#X obj 200 40 print J;\n#X connect 0 0 3 0;\n#X connect 0 1 1 0;\n\
+        #X connect 1 0 3 1;\n#X connect 2 0 3 1;\n#X connect 4 0 5 0;\n";
+
+    fn hv(text: &str) -> Patch {
+        parse_patch_file("t.pd", text).expect("parses")
+    }
+    fn named<'a>(p: &'a Patch, name: &str) -> Vec<&'a pdparse::Node> {
+        p.nodes.iter().filter(|n| n.name == name).collect()
+    }
+
+    #[test]
+    fn s5_flattens_signal_subpatch_hvcc_only() {
+        let p = hv(J48);
+        // Flattened (nesting), the two outlet~ kept as identity lets, no `outlet~` class left.
+        assert!(!p.nesting.is_empty());
+        assert_eq!(named(&p, SIG_LET_OUT).len(), 2);
+        assert!(named(&p, "outlet~").is_empty());
+        // The parent's edges out of the box are rewired IN PLACE to the lets: dac~ (root 3)
+        // inlet 0 <- outlet 0 (x 10), `*~ 0.5` (root 1) <- outlet 1 (x 80).
+        let lets: Vec<usize> = named(&p, SIG_LET_OUT).iter().map(|n| n.index).collect();
+        let first = p
+            .edges
+            .iter()
+            .position(|e| e.dst_node == 3 && e.dst_inlet == 0)
+            .unwrap();
+        assert!(lets.contains(&p.edges[first].src_node));
+        // Compat::Pdparse is pdparse::parse_patch (D3, flat): the S2 proof holds.
+        let f = PdFile::parse("t.pd", J48);
+        let pd = f.to_patch(Compat::Pdparse).unwrap();
+        assert!(pd.nesting.is_empty());
+        assert_eq!(pd, pdparse::parse_patch(J48).unwrap());
+    }
+
+    #[test]
+    fn s5_lets_x_ranked_over_both_kinds() {
+        // outlet~ x120 (local 1), outlet~ x10 (local 2), outlet x60 (local 4): box outlets by x:
+        // 0 = local 2 (signal), 1 = local 4 (control), 2 = local 1 (signal) [P5].
+        let t = "#N canvas 0 0 400 300 10;\n#N canvas 0 0 300 200 both 0;\n#X obj 10 10 adc~ 1 2;\n\
+            #X obj 120 80 outlet~;\n#X obj 10 80 outlet~;\n#X obj 200 10 loadbang;\n#X obj 60 80 outlet;\n\
+            #X obj 120 40 *~ -1;\n#X connect 0 0 2 0;\n#X connect 0 1 5 0;\n#X connect 5 0 1 0;\n\
+            #X connect 3 0 4 0;\n#X restore 10 10 pd both;\n#X obj 10 60 dac~;\n#X obj 200 60 print C;\n\
+            #X connect 0 0 1 0;\n#X connect 0 2 1 1;\n#X connect 0 1 2 0;\n";
+        let p = hv(t);
+        let base = pdparse::SUB_BASE;
+        // dac~ L <- let local 2, dac~ R <- let local 1, print <- loadbang (control outlet spliced).
+        assert!(p
+            .edges
+            .iter()
+            .any(|e| e.src_node == base + 2 && e.dst_node == 1 && e.dst_inlet == 0));
+        assert!(p
+            .edges
+            .iter()
+            .any(|e| e.src_node == base + 1 && e.dst_node == 1 && e.dst_inlet == 1));
+        assert!(p
+            .edges
+            .iter()
+            .any(|e| e.src_node == base + 3 && e.dst_node == 2));
+        assert!(p.node(base + 4).is_none(), "the plain outlet is dropped");
+    }
+
+    #[test]
+    fn s5_inlet_fanin_kept_in_place_order() {
+        // Three parent sources into inlet~ in connect order B, R, A: rewired in place, in that order.
+        let t = "#N canvas 0 0 400 300 10;\n#X obj 10 10 adc~ 1 2;\n#X obj 10 40 *~ 1048576;\n\
+            #X obj 120 40 *~ -1048576;\n#N canvas 0 0 300 200 mix 0;\n#X obj 10 10 inlet~;\n#X obj 10 30 *~ 3;\n\
+            #X obj 10 60 outlet~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X restore 10 100 pd mix;\n\
+            #X obj 10 160 dac~;\n#X connect 2 0 3 0;\n#X connect 0 1 3 0;\n#X connect 1 0 3 0;\n\
+            #X connect 3 0 4 0;\n";
+        let p = hv(t);
+        let il = named(&p, SIG_LET_IN)[0].index;
+        let srcs: Vec<(usize, usize)> = p
+            .edges
+            .iter()
+            .filter(|e| e.dst_node == il)
+            .map(|e| (e.src_node, e.src_outlet))
+            .collect();
+        assert_eq!(srcs, vec![(2, 0), (0, 1), (1, 0)]);
+    }
+
+    #[test]
+    fn s5_unfed_inlet_dropped_with_its_connections() {
+        // [V7]: an inlet~ the parent does not feed loses its inner connections.
+        let t = "#N canvas 0 0 400 300 10;\n#N canvas 0 0 300 200 g 0;\n#X obj 10 10 inlet~;\n\
+            #X obj 10 30 osc~ 100;\n#X obj 10 50 +~;\n#X obj 10 80 outlet~;\n#X connect 0 0 2 1;\n\
+            #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X restore 10 10 pd g;\n#X obj 10 60 dac~;\n\
+            #X connect 0 0 1 0;\n";
+        let p = hv(t);
+        assert!(named(&p, SIG_LET_IN).is_empty());
+        assert!(!p
+            .edges
+            .iter()
+            .any(|e| e.dst_node == pdparse::SUB_BASE + 2 && e.dst_inlet == 1));
+    }
+
+    #[test]
+    fn s5_zero_buffer_shapes_refused_with_cause() {
+        // [V14]: a sub-patch with no signal object -> hvcc's ZERO buffer: refused, never silence.
+        let t = "#N canvas 0 0 400 300 10;\n#X obj 10 10 sig~ 0.5;\n#N canvas 0 0 300 200 mix 0;\n\
+            #X obj 10 10 inlet~;\n#X obj 10 60 outlet~;\n#X connect 0 0 1 0;\n#X restore 10 100 pd mix;\n\
+            #X obj 10 160 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+        let p = hv(t);
+        assert_eq!(named(&p, SIG_LET_ZERO).len(), 1);
+        let e = crate::control::check_sig_subpatch(&p).unwrap_err();
+        assert!(e.contains(crate::control::SIGSUB_ZERO_REFUSAL), "{}", e);
+        // An outlet~ with nothing inside (another object makes the sub-graph run).
+        let t2 = "#N canvas 0 0 400 300 10;\n#N canvas 0 0 300 200 g 0;\n#X obj 10 10 osc~ 3;\n\
+            #X obj 10 60 outlet~;\n#X obj 80 60 outlet~;\n#X connect 0 0 1 0;\n#X restore 10 10 pd g;\n\
+            #X obj 10 60 dac~;\n#X connect 0 0 1 0;\n#X connect 0 1 1 1;\n";
+        let e2 = crate::control::check_sig_subpatch(&hv(t2)).unwrap_err();
+        assert!(
+            e2.contains(crate::control::SIGSUB_EMPTY_OUTLET_REFUSAL),
+            "{}",
+            e2
+        );
+    }
+
+    #[test]
+    fn s5_messages_order_classes_and_root_lets_refused() {
+        // A message into a sub-patch inlet~ from the parent.
+        let m = "#N canvas 0 0 400 300 10;\n#X obj 10 10 loadbang;\n#N canvas 0 0 300 200 g 0;\n\
+            #X obj 10 10 inlet~;\n#X obj 10 30 *~ 2;\n#X obj 10 60 outlet~;\n#X connect 0 0 1 0;\n\
+            #X connect 1 0 2 0;\n#X restore 10 50 pd g;\n#X obj 10 90 dac~;\n#X connect 0 0 1 0;\n\
+            #X connect 1 0 2 0;\n";
+        let e = crate::control::check_sig_subpatch(&hv(m)).unwrap_err();
+        assert!(e.contains(crate::control::SIGSUB_MESSAGE_REFUSAL), "{}", e);
+        // An order-dependent class inside a signal sub-patch.
+        let d = "#N canvas 0 0 400 300 10;\n#X obj 10 10 osc~ 3;\n#N canvas 0 0 300 200 g 0;\n\
+            #X obj 10 10 inlet~;\n#X obj 10 30 delwrite~ dl 10;\n#X obj 80 30 delread~ dl 1;\n\
+            #X obj 80 60 outlet~;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X restore 10 50 pd g;\n\
+            #X obj 10 90 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+        let e = crate::control::check_sig_subpatch(&hv(d)).unwrap_err();
+        assert!(e.contains("order-dependent class"), "{}", e);
+        // A ROOT-canvas outlet~ in a flattened (S5) file keeps hvcc's top-level text.
+        let r = "#N canvas 0 0 400 300 10;\n#N canvas 0 0 300 200 g 0;\n#X obj 10 10 osc~ 3;\n\
+            #X obj 10 60 outlet~;\n#X connect 0 0 1 0;\n#X restore 10 10 pd g;\n#X obj 10 60 outlet~;\n\
+            #X connect 0 0 1 0;\n";
+        let p = hv(r);
+        assert!(!p.nesting.is_empty());
+        let e = crate::control::check_hvcc_rejects(&p).unwrap_err();
+        assert!(e.contains("ERROR_NO_TOPLEVEL_SIGNAL_LETS"), "{}", e);
+        // An edge into an inlet~ object from inside its own canvas moves to the internal inlet.
+        let i = "#N canvas 0 0 400 300 10;\n#X obj 10 10 osc~ 3;\n#N canvas 0 0 300 200 g 0;\n\
+            #X obj 10 10 inlet~;\n#X obj 10 30 *~ 2;\n#X obj 10 60 outlet~;\n#X obj 80 5 sig~ 1;\n\
+            #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 0 0;\n#X restore 10 50 pd g;\n\
+            #X obj 10 90 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+        let p = hv(i);
+        assert!(p.edges.iter().any(|e| e.dst_inlet == SIG_LET_INNER_INLET
+            && p.node(e.dst_node)
+                .map(|n| n.name == SIG_LET_IN)
+                .unwrap_or(false)));
+        let e = crate::control::check_sig_subpatch(&p).unwrap_err();
+        assert!(
+            e.contains(crate::control::SIGSUB_INNER_INLET_REFUSAL),
+            "{}",
+            e
+        );
+    }
+
+    #[test]
+    fn s5_root_only_tilde_and_control_subpatch_keeps_d3() {
+        // `~` objects only at the ROOT, a control-only sub-patch: the historical D3 parse (no S5).
+        let t = "#N canvas 0 0 400 300 10;\n#X obj 10 10 osc~ 3;\n#N canvas 0 0 300 200 c 0;\n\
+            #X obj 10 10 inlet;\n#X obj 10 40 outlet;\n#X connect 0 0 1 0;\n#X restore 10 50 pd c;\n\
+            #X obj 10 90 dac~;\n#X connect 0 0 2 0;\n";
+        let p = hv(t);
+        assert!(p.nesting.is_empty());
+        assert_eq!(p, pdparse::parse_patch(t).unwrap());
     }
 }
