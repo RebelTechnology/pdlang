@@ -1702,6 +1702,12 @@ mod legacy {
                 );
                 out.canvases
                     .extend(cp.canvases.iter().map(|(k, v)| (*k, *v)));
+                // Cycle 70: the same tree for the snapshot~ order model (both flattenings fill hv_tree).
+                out.hv_tree.insert(
+                    cbase / pdparse::SUB_BASE,
+                    (base / pdparse::SUB_BASE, *r_node - base),
+                );
+                out.hv_tree.extend(cp.hv_tree.iter().map(|(k, v)| (*k, *v)));
                 let own = |i: usize| inlets.contains(&i) || outlets.contains(&i);
                 out.nodes.extend(
                     cp.nodes
@@ -1728,6 +1734,29 @@ mod legacy {
             }
             let inlets = lets(&["inlet", "inlet~"]);
             let outlets = lets(&["outlet"]);
+            // Cycle 70 (w1-fm6): the canvas tree and every (control) outlet with its in-canvas sources for the
+            // run-time-queue snapshot~ order model (`Patch::hv_tree` / `hv_outlets`): a sub-patch holding
+            // snapshot~ but no `outlet~` takes THIS (historical, cycle 53) flattening, not S5. `canvases` stays
+            // S5-only (the delay / s~ rules read it). Compat::Hvcc only: Compat::Pdparse must stay equal to
+            // pdparse::parse_patch (the pdtree_corpus driver).
+            if compat == Compat::Hvcc {
+                out.hv_tree.insert(
+                    cbase / pdparse::SUB_BASE,
+                    (base / pdparse::SUB_BASE, *r_node - base),
+                );
+                out.hv_tree.extend(cp.hv_tree.iter().map(|(k, v)| (*k, *v)));
+                for &o in &outlets {
+                    let srcs: Vec<usize> = cp
+                        .edges
+                        .iter()
+                        .filter(|e| e.dst_node == o)
+                        .map(|e| e.src_node)
+                        .collect();
+                    out.hv_outlets.insert(o, srcs);
+                }
+                out.hv_outlets
+                    .extend(cp.hv_outlets.iter().map(|(k, v)| (*k, v.clone())));
+            }
             let sig_inlet = |i: usize| cp.nodes.iter().any(|n| n.index == i && n.name == "inlet~");
             let sig_src = |i: usize| {
                 out.nodes

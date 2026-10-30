@@ -2122,8 +2122,17 @@ impl<'p> HvGraphs<'p> {
     fn canvas_of(&self, node: usize) -> usize {
         node / pdparse::SUB_BASE
     }
+    /// The canvas tree: S5's `canvases` for the delay model (cycle 66), the tree of either flattening for the
+    /// snapshot~ model (cycle 70, `Patch::hv_tree`).
+    fn tree(&self) -> &'p std::collections::BTreeMap<usize, (usize, usize)> {
+        if self.lets {
+            &self.patch.hv_tree
+        } else {
+            &self.patch.canvases
+        }
+    }
     fn parent(&self, c: usize) -> Option<usize> {
-        self.patch.canvases.get(&c).map(|p| p.0)
+        self.tree().get(&c).map(|p| p.0)
     }
     /// Canvas ids from `c` up to the root (0).
     fn chain(&self, c: usize) -> Vec<usize> {
@@ -2152,12 +2161,7 @@ impl<'p> HvGraphs<'p> {
     fn ordinal(&self, g: usize, it: HvItem) -> usize {
         match it {
             HvItem::Node(n) => n - g * pdparse::SUB_BASE,
-            HvItem::Graph(c) => self
-                .patch
-                .canvases
-                .get(&c)
-                .map(|p| p.1)
-                .unwrap_or(usize::MAX),
+            HvItem::Graph(c) => self.tree().get(&c).map(|p| p.1).unwrap_or(usize::MAX),
         }
     }
     /// hvcc's verdict for two objects `x`, `y` (node indices, x != y): does `x` run before `y`
@@ -5971,7 +5975,9 @@ fn build_graph_module_inner<'ctx>(
     // Cycle 70 (w1-fm6, Rule G): in a nested patch with >= 2 of them, the per-sample `__hv_sample_f` calls run in
     // hvcc's per-graph signal order ([O1]-[O10]; equal-ts FIFO [S4]) whatever the plan order; a pair whose order
     // the model does not prove is refused with its cause. Every other patch: plan order (identity, same IR).
-    let qsnap_order: Vec<usize> = if qsnap_nodes.len() >= 2 && !patch.canvases.is_empty() {
+    // (`hv_tree`: S5 or historical flattening -- a sub-patch with snapshot~ and no outlet~ is historical, and its
+    // plan order is NOT hvcc's order in general: probes p70a-c, which master renders in the wrong order.)
+    let qsnap_order: Vec<usize> = if qsnap_nodes.len() >= 2 && !patch.hv_tree.is_empty() {
         hv_snap_order(patch, &qsnap_nodes)?
     } else {
         (0..qsnap_nodes.len()).collect()
@@ -22484,5 +22490,85 @@ mod fm2_cycle66_tests {
         unsafe { proc_.call(cp, out.as_mut_ptr(), 8) };
         assert_eq!(&out[..7], &[0.0, 1.0, 1.0, 1.5, 1.5, 1.75, 1.75]);
         assert_eq!(&out[8..15], &[0.0, 1.0, 1.0, 1.5, 1.5, 1.75, 1.75]);
+    }
+}
+
+#[cfg(test)]
+mod fm6_cycle70_tests {
+    use super::*;
+
+    const P70A: &str = include_str!(
+        "../../harness/evidence/fm6-cycle70/probes/p70a_two_snaps_sub_outlet_order.pd"
+    );
+    const P70B: &str =
+        include_str!("../../harness/evidence/fm6-cycle70/probes/p70b_nested_subs_outlet_order.pd");
+    const P70C: &str =
+        include_str!("../../harness/evidence/fm6-cycle70/probes/p70c_unconnected_outlet_leaf.pd");
+
+    fn parse(pd: &str) -> Patch {
+        crate::pdtree::parse_patch_file("t.pd", pd).expect("parses")
+    }
+
+    const B: usize = pdparse::SUB_BASE;
+
+    /// The S5 flattening records every control outlet of a sub-canvas with its in-canvas sources ([O8] [O9]),
+    /// connected in the parent (p70a's two) or not (p70c's outlet 2, fed by `+ 1`); a flat patch records none.
+    #[test]
+    fn hv_outlets_recorded() {
+        let p = parse(P70A);
+        // snapshot~ and no outlet~: the historical (cycle 53) flattening, so `canvases` (S5-only) stays empty
+        assert!(p.canvases.is_empty());
+        assert_eq!(p.hv_tree.get(&1), Some(&(0, 1)));
+        assert_eq!(p.hv_outlets.get(&(B + 5)), Some(&vec![B + 4]));
+        assert_eq!(p.hv_outlets.get(&(B + 6)), Some(&vec![B + 3]));
+        assert_eq!(p.hv_outlets.len(), 2);
+        let p = parse(P70C);
+        assert_eq!(p.hv_outlets.get(&(B + 6)), Some(&vec![B + 5]));
+        assert_eq!(p.hv_outlets.len(), 3);
+        let flat = parse("#N canvas 0 0 100 100 10;\n#X obj 0 0 osc~ 1;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n");
+        assert!(flat.hv_outlets.is_empty());
+    }
+
+    /// Rule G ([O1]-[O10]): the outlet leaves decide. p70a: outlet object 5 (sig~ 7's snapshot~) is the first leaf;
+    /// p70b: the same one level up (`pd Y` before `pd X` inside `pd outer`); p70c: an UNCONNECTED outlet (object 6,
+    /// via `+ 1`) puts sig~ 3's snapshot~ first -- the cycle-66 delay model refuses that shape (its `+ 1` leaf).
+    #[test]
+    fn snap_order_follows_outlet_leaves() {
+        let p = parse(P70A);
+        assert_eq!(HvGraphs::snap(&p).before(B + 4, B + 3), Ok(true));
+        assert_eq!(hv_snap_order(&p, &[B + 3, B + 4]), Ok(vec![1, 0]));
+        let p = parse(P70B);
+        let (x, y) = (2 * B + 2, 3 * B + 2);
+        assert_eq!(HvGraphs::snap(&p).before(y, x), Ok(true));
+        assert_eq!(hv_snap_order(&p, &[x, y]), Ok(vec![1, 0]));
+        let p = parse(P70C);
+        assert_eq!(HvGraphs::snap(&p).before(B + 3, B + 4), Ok(true));
+        assert_eq!(hv_snap_order(&p, &[B + 4, B + 3]), Ok(vec![1, 0]));
+        assert!(HvGraphs::delay(&p).before(B + 3, B + 4).is_err());
+    }
+
+    /// The delay-line model keeps its cycle-66 texts byte for byte (HvWhat, B26).
+    #[test]
+    fn delay_texts_unchanged() {
+        let p = parse(P70C);
+        let e = HvGraphs::delay(&p).before(B + 3, B + 4).unwrap_err();
+        assert_eq!(
+            e,
+            "`snapshot~` inside the sub-patch sends a message out of it on the path of a delay-line read / write: \
+             hvcc's leaf there is the sub-patch's `outlet`, whose place in the signal order pdlang does not model \
+             (B-OP3 S5, cycle 66)"
+        );
+        // p70a's chronos-free shape without the `+ 1`: the cycle-66 "same" text for a leaf of unknown class.
+        let q = parse(
+            "#N canvas 0 0 450 300 10;\n#N canvas 0 0 400 300 s 0;\n#X obj 10 10 sig~ 3;\n#X obj 10 60 snapshot~;\n\
+             #X obj 200 10 sig~ 7;\n#X obj 200 60 snapshot~;\n#X obj 200 90 + 1;\n#X connect 0 0 1 0;\n\
+             #X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 1 0 4 1;\n#X restore 10 50 pd s;\n\
+             #X obj 0 0 osc~ 1;\n#X obj 0 0 dac~;\n#X connect 1 0 2 0;\n",
+        );
+        assert_eq!(
+            HvGraphs::delay(&q).before(B + 1, B + 3).unwrap_err(),
+            "`+` ends a path through a delay-line read / write inside a signal sub-patch: whether hvcc keeps it \
+             in place or re-adds it at the end of its graph (reduce) is not modelled (B-OP3 S5, cycle 66)"
+        );
     }
 }

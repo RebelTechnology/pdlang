@@ -5950,15 +5950,27 @@ impl ControlPlan {
                     // lower (a queue-driven `line~` / `bp~` centre frequency, or `random` with the build's
                     // seeds); any queue error keeps the static text unchanged (B26).
                     if c63_queue_entry(patch) {
+                        // Cycle 70 (w1-fm6): a patch that enters ONLY for a queue-driven `vcf~` q (j69b) has the
+                        // cycle-70 static text (VCF_Q_STATIC_REFUSAL), which names no cause of its own: the
+                        // class check's / queue's true cause is appended. Every other entry keeps B26.
+                        let vcf_only = c63_vcf_only_entry(patch);
                         // A plan whose patch the class check (B50, run after the plan by slice0) would refuse is
                         // not taken either: the static text stays (B26; an unconnected `env~` / `tabread` / named
                         // `bng` beside a queue-driven line~). `adc~` counts as unlowered here (conservative: the
                         // render ABI refuses it with its own text).
-                        if check_lowered_classes_opts(patch, false).is_err() {
-                            return Err(e);
+                        if let Err(ce) = check_lowered_classes_opts(patch, false) {
+                            return Err(if vcf_only {
+                                format!("{}; the run-time control queue refuses it: {}", e, ce)
+                            } else {
+                                e
+                            });
                         }
                         return match build_queue(patch) {
                             Ok(q) => Ok(Some(queue_plan_with_signal_cells(patch, q))),
+                            Err(qe) if vcf_only => Err(format!(
+                                "{}; the run-time control queue refuses it: {}",
+                                e, qe
+                            )),
                             Err(_) => Err(e),
                         };
                     }
@@ -5980,6 +5992,24 @@ impl ControlPlan {
                                 e, qe
                             )),
                         };
+                    }
+                    // Cycle 70 (w1-fm6): the vcf~ q text names no cause of its own; name why the queue does not
+                    // take the patch (the first coupling it does not lower, as cycle 67's unmask).
+                    if e.contains(VCF_Q_STATIC_REFUSAL) {
+                        let cause = if midi_decoupled(patch) {
+                            "a MIDI object decouples the patch from the queue".to_string()
+                        } else if let Some(n) = mixed_binop_inlet(patch) {
+                            cerr(n, MIXED_INLET_REFUSAL)
+                        } else {
+                            param_coupling_failures(patch)
+                                .into_iter()
+                                .next()
+                                .unwrap_or_else(|| "(no failing coupling found)".to_string())
+                        };
+                        return Err(format!(
+                            "{}; the run-time control queue does not take this patch: {}",
+                            e, cause
+                        ));
                     }
                     return Err(e);
                 }
@@ -6260,6 +6290,13 @@ impl ControlPlan {
                 if e.dst_inlet >= n_in {
                     return Err(cerr(d, TIMED_INLET_REFUSAL));
                 }
+            } else if d.name == "vcf~" && e.dst_inlet == 2 {
+                // Cycle 70 (w1-fm6): vcf~ inlet 2 is libs/pd vcf~.pd's CONTROL `inlet q` ([C1]-[C3]), not a
+                // signal inlet: say so (the generic text below called vcf~ "signal-only", judge cycle 69).
+                return Err(format!(
+                    "control: message edge from `{}` (node {}) into `vcf~` (node {}) inlet 2: {}",
+                    s.name, s.index, d.index, VCF_Q_STATIC_REFUSAL
+                ));
             } else if is_signal_obj(d) && d.name != "line~" && d.name != "phasor~" {
                 return Err(format!(
                     "control: message edge from `{}` (node {}) into the signal-only object `{}` \
@@ -7073,6 +7110,11 @@ fn has_sigctl(patch: &Patch) -> bool {
         .iter()
         .any(|n| n.kind == NodeKind::Object && crate::pdparse::is_sigctl_class(&n.name))
 }
+
+/// Cycle 70 (w1-fm6): a q message into `vcf~`'s control inlet 2 outside the run-time control queue.
+pub const VCF_Q_STATIC_REFUSAL: &str = "the q inlet of `vcf~` is a control inlet (libs/pd vcf~.pd `inlet \
+     q`); pdlang lowers a q message only on the run-time control queue (cycle 69 / 70), not on the static \
+     loadbang schedule";
 
 /// Cycle 53: the NEW diagnostics of the signal -> control objects (reported as they are, B26).
 pub const SIGCTL_MANY_REFUSAL: &str =
@@ -12204,7 +12246,25 @@ fn c63_queue_entry(patch: &Patch) -> bool {
                 && patch
                     .nodes
                     .iter()
-                    .any(|n| n.kind == NodeKind::Object && n.name == "random")))
+                    .any(|n| n.kind == NodeKind::Object && n.name == "random"))
+            // Cycle 70 (w1-fm6, Rule I): a `vcf~` q driven on ANY control route (a delay's output, a loadbang
+            // msg, ...), not only a host parameter: hvcc runs the same q chain whatever sends the message
+            // (quotes fm6-cycle70 [C1]-[C7]; judge probe j69b).
+            || patch.nodes.iter().any(|n| q_vcf_target(patch, n)))
+}
+
+/// Cycle 70 (w1-fm6): [`c63_queue_entry`] holds for this patch ONLY because of a queue-driven `vcf~` q.
+fn c63_vcf_only_entry(patch: &Patch) -> bool {
+    patch.nodes.iter().any(|n| q_vcf_target(patch, n))
+        && !patch
+            .nodes
+            .iter()
+            .any(|n| q_line_target(patch, n) || q_bp_target(patch, n))
+        && !(patch.random_seeds.is_some()
+            && patch
+                .nodes
+                .iter()
+                .any(|n| n.kind == NodeKind::Object && n.name == "random"))
 }
 
 /// Cycle 64 (B70): the largest `env~` window lowered (its state is 3 * window words of the queue block).
@@ -19031,5 +19091,83 @@ mod fire2_cycle64_tests {
         );
         // 8 x 0 delays + 1 + 0 flushed + 0 host + 2 env~
         assert_eq!(q.capacity, 3);
+    }
+}
+
+#[cfg(test)]
+mod fm6_cycle70_tests {
+    use super::*;
+    use crate::pdparse::parse_patch;
+
+    const H: &str = "#N canvas 0 0 400 300 10;\n";
+
+    fn pp(body: &str) -> Patch {
+        parse_patch(&format!("{}{}", H, body)).unwrap()
+    }
+
+    /// Rule H ([H1]): a queue plan marks a phasor~ whose inlet 0 takes only SIGNAL edges as `PhasorMode::Signal`;
+    /// a control-fed phasor~ (q_phasor_target), one with a phase edge, or one with no edge is not marked.
+    #[test]
+    fn queue_signal_phasor_modes() {
+        let sigfed = pp(
+            "#X obj 0 0 r F @hv_param 0 1000 0;\n#X obj 0 0 sig~;\n#X obj 0 0 phasor~ 99;\n\
+             #X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+        );
+        assert_eq!(queue_signal_phasors(&sigfed), vec![(2, PhasorMode::Signal)]);
+        let plan = ControlPlan::build(&sigfed).unwrap().expect("a queue plan");
+        assert!(plan.queue.is_some());
+        assert_eq!(plan.phasor_mode(2), Some(PhasorMode::Signal));
+        let ctlfed = pp(
+            "#X obj 0 0 r F @hv_param 0 1000 0;\n#X obj 0 0 phasor~;\n#X obj 0 0 dac~;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+        );
+        assert!(queue_signal_phasors(&ctlfed).is_empty());
+        let phase = pp(
+            "#X obj 0 0 sig~ 3;\n#X obj 0 0 phasor~;\n#X obj 0 0 msg 0;\n#X connect 0 0 1 0;\n\
+             #X connect 2 0 1 1;\n",
+        );
+        assert!(queue_signal_phasors(&phase).is_empty());
+        let unfed = pp("#X obj 0 0 phasor~ 3;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n");
+        assert!(queue_signal_phasors(&unfed).is_empty());
+    }
+
+    /// Rule I ([C1]-[C7], j69b): a vcf~ q driven by a delay's msg (no host parameter) enters the queue; a vcf~
+    /// without a q edge does not; the vcf-only flag is false when a line~ / bp~ target also enters.
+    #[test]
+    fn vcf_q_any_route_enters_the_queue() {
+        let j69b = pp("#X obj 0 0 loadbang;\n#X obj 0 0 delay 2;\n#X msg 0 0 -1;\n#X obj 0 0 sig~ 0.25;\n\
+             #X obj 0 0 sig~ 1000;\n#X obj 0 0 vcf~ 2;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+             #X connect 2 0 5 2;\n#X connect 3 0 5 0;\n#X connect 4 0 5 1;\n#X connect 5 0 6 0;\n");
+        assert!(c63_queue_entry(&j69b));
+        assert!(c63_vcf_only_entry(&j69b));
+        let plan = ControlPlan::build(&j69b).unwrap().expect("a queue plan");
+        assert!(plan.queue.is_some());
+        let noq = pp(
+            "#X obj 0 0 sig~ 0.25;\n#X obj 0 0 sig~ 1000;\n#X obj 0 0 vcf~ 2;\n#X obj 0 0 dac~;\n\
+             #X connect 0 0 2 0;\n#X connect 1 0 2 1;\n#X connect 2 0 3 0;\n",
+        );
+        assert!(!c63_queue_entry(&noq));
+    }
+
+    /// Rule I's refusal text: a vcf~ q route the queue does not take names the vcf~ inlet as a CONTROL inlet and the
+    /// coupling that keeps the queue out (corpus-errors r70_01's shape); never the "signal-only object" text.
+    #[test]
+    fn vcf_q_refusal_names_its_cause() {
+        let p = pp(
+            "#X obj 0 0 loadbang;\n#X obj 0 0 delay 2;\n#X msg 0 0 -1;\n#X obj 0 0 sig~ 0.25;\n\
+             #X obj 0 0 sig~ 1000;\n#X obj 0 0 vcf~ 2;\n#X obj 0 0 dac~;\n#X obj 0 0 samphold~;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 5 2;\n#X connect 3 0 5 0;\n\
+             #X connect 4 0 5 1;\n#X connect 5 0 6 0;\n#X connect 5 1 7 0;\n#X connect 2 0 7 1;\n\
+             #X connect 7 0 6 1;\n",
+        );
+        let e = ControlPlan::build(&p).unwrap_err();
+        assert!(e.contains(VCF_Q_STATIC_REFUSAL), "{}", e);
+        assert!(
+            e.contains("the run-time control queue does not take this patch"),
+            "{}",
+            e
+        );
+        assert!(e.contains("`samphold~` (node 7) inlet 1"), "{}", e);
+        assert!(!e.contains("signal-only object `vcf~`"), "{}", e);
     }
 }
