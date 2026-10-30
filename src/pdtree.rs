@@ -1577,6 +1577,10 @@ mod legacy {
             return Ok(None);
         };
         let mut next_base = 0usize;
+        // Cycle 70 (w1-fm6): record the canvas tree for the snapshot~ order model also on the historical path, but
+        // only where a queue snapshot~ can be (a file with a signal -> control object) and only for Compat::Hvcc:
+        // every other historical patch stays equal to pdparse::parse_patch (S3 / S4, the pdtree_corpus driver).
+        let tree = compat == Compat::Hvcc && sigctl;
         Ok(Some(flatten_frame(
             &frames,
             0,
@@ -1584,11 +1588,14 @@ mod legacy {
             &mut next_base,
             compat,
             s5,
+            tree,
         )?))
     }
 
     /// pdparse's `flatten_frame` (the splice is pdparse's [`pdparse::splice_child`], cycle 53; with
-    /// `s5`, cycle 62's [`pdparse::splice_child_s5`]).
+    /// `s5`, cycle 62's [`pdparse::splice_child_s5`]). `tree` (cycle 70): fill `Patch::hv_tree` / `hv_outlets`
+    /// on the historical path too.
+    #[allow(clippy::too_many_arguments)]
     fn flatten_frame(
         frames: &[Frame],
         fi: usize,
@@ -1596,6 +1603,7 @@ mod legacy {
         next_base: &mut usize,
         compat: Compat,
         s5: bool,
+        tree: bool,
     ) -> Result<Patch, ParseError> {
         let f = &frames[fi];
         let text = f.recs.join(";\n") + ";\n";
@@ -1642,7 +1650,7 @@ mod legacy {
         for (r_node, &child) in restores.iter().zip(f.kids.iter()) {
             *next_base += 1;
             let cbase = pdparse::SUB_BASE * *next_base;
-            let cp = flatten_frame(frames, child, cbase, next_base, compat, s5)?;
+            let cp = flatten_frame(frames, child, cbase, next_base, compat, s5, tree)?;
             // inlet / inlet~ share ONE x-ordered let sequence (PdGraph.add_object, cycle 53).
             let lets = |names: &[&str]| -> Vec<usize> {
                 let mut v: Vec<(i64, usize)> = cp
@@ -1737,9 +1745,9 @@ mod legacy {
             // Cycle 70 (w1-fm6): the canvas tree and every (control) outlet with its in-canvas sources for the
             // run-time-queue snapshot~ order model (`Patch::hv_tree` / `hv_outlets`): a sub-patch holding
             // snapshot~ but no `outlet~` takes THIS (historical, cycle 53) flattening, not S5. `canvases` stays
-            // S5-only (the delay / s~ rules read it). Compat::Hvcc only: Compat::Pdparse must stay equal to
-            // pdparse::parse_patch (the pdtree_corpus driver).
-            if compat == Compat::Hvcc {
+            // S5-only (the delay / s~ rules read it). `tree` = Compat::Hvcc and a signal -> control object in the
+            // file: every other historical patch must stay equal to pdparse::parse_patch.
+            if tree {
                 out.hv_tree.insert(
                     cbase / pdparse::SUB_BASE,
                     (base / pdparse::SUB_BASE, *r_node - base),
