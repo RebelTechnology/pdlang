@@ -5,7 +5,7 @@ Owner: the JUDGE (Plan D13). An at-a-glance map of how much of hvcc's Pd object 
 itself (C6). Evidence and commentary live in the PROGRESS rulings and `harness/evidence/`,
 not here.
 
-Last updated: cycle 59
+Last updated: cycle 60
 
 ## Legend
 
@@ -75,12 +75,12 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `delay`/`del` | delay | subset | trace | trace |
 | `pipe` | delayed message | subset | trace | trace |
 | `print` | debug print | subset | trace | trace |
-| `+` `-` `*` `/` `div` | arithmetic | static | trace | trace |
+| `+` `-` `*` `/` `div` | arithmetic | subset | trace | trace |
 | `send`/`s` `receive`/`r` | control bus | subset | trace | trace |
-| `pow` `min` `max` `mod` `%` `atan2` | binary math | static | trace | trace |
-| `&&` `\|\|` `&` `\|` `<<` `>>` | logical / bitwise | static | trace | trace |
+| `pow` `min` `max` `mod` `%` `atan2` | binary math | subset | trace | trace |
+| `&&` `\|\|` `&` `\|` `<<` `>>` | logical / bitwise | subset | trace | trace |
 | `>` `<` `==` `!=` `>=` `<=` | comparison | static | trace | trace |
-| `sqrt` `abs` `exp` `log` `sin` `cos` `tan` `atan` `wrap` | unary math | static | trace | trace |
+| `sqrt` `abs` `exp` `log` `sin` `cos` `tan` `atan` `wrap` | unary math | subset | trace | trace |
 | `float`/`f` `int`/`i` | storage | static | trace | trace |
 | `symbol` | symbol storage | subset | trace | trace |
 | `bang`/`b` | bang | static | trace | trace |
@@ -144,6 +144,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Host parameters (`@hv_param` `@hv_event` `@raw` `@owl`): host-driven, no default sent at init, no clamping | PASS |
 | A control-only vanilla signal binop inlet becomes a `var` (pd2hv; `fc` var = the arg), queued value applied before its sample | PASS |
 | A queued value into `osc~`'s frequency updates the increment and keeps the phase | PASS |
+| In-patch run-time control (`metro`, `del`) drives a signal binop var / `osc~` frequency without a host parameter | PASS |
+| Run-time control binops / unops as hvcc's C: integer `mod` `%` `div` on truncated operands, libm transcendentals | PASS |
 | Parameter descriptor = hvcc's metadata (attributes, `@owl` defaults, unconnected externs dropped) | PASS |
 | MIDI output libs/pd quirks: channel − 1 clamped at 0, `bendout` + 8192, `pgmout` − 1 | PASS |
 | Persistent-state ABI (`render-emit-ctx`) identical to `pdlang_render` | PASS |
