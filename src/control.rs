@@ -591,10 +591,10 @@ pub fn exp_clamp() -> f32 {
 
 /// `1.442695040888963f` / `0.434294481903252f` (HvControlUnop.c:36-37): C float
 /// literals, rounded once from the decimal.
-fn unop_k_log2() -> f32 {
+pub fn unop_k_log2() -> f32 {
     "1.442695040888963".parse::<f32>().expect("literal")
 }
-fn unop_k_log10() -> f32 {
+pub fn unop_k_log10() -> f32 {
     "0.434294481903252".parse::<f32>().expect("literal")
 }
 
@@ -5689,21 +5689,7 @@ impl ControlPlan {
                     .expect("an extern node");
                 return Err(cerr(n, PARAM_SIGNAL_REFUSAL));
             }
-            return build_queue(patch).map(|q| {
-                // The signal walk accepts the queue's sig~ / osc~ targets as message-driven ones.
-                let sigs = q
-                    .sig_cells
-                    .iter()
-                    .map(|(node, c)| (*node, q.cells[*c as usize]))
-                    .collect();
-                let oscs = q.osc_cells.iter().map(|(node, _)| *node).collect();
-                Some(ControlPlan {
-                    queue: Some(q),
-                    sigs,
-                    oscs,
-                    ..ControlPlan::default()
-                })
-            });
+            return build_queue(patch).map(|q| Some(queue_plan_with_signal_cells(q)));
         }
         // Cycle 45: the static (cycle-35..44) path first, unchanged. Only a patch it
         // refuses AND whose control part is timed and decoupled from the signal
@@ -5713,6 +5699,21 @@ impl ControlPlan {
             Ok(p) => Ok(p),
             Err(e) => {
                 if !timed_eligible(patch) {
+                    // Cycle 60 (B69 a): a patch with NO host parameter whose run-time control (a `metro`, `del`,
+                    // control `line`, ...) reaches the signal graph only through the cycle-59 queue targets is lowered
+                    // on the run-time queue exactly as a host-parameter patch is (hvcc lowers both the same: quotes
+                    // queueops-cycle60 [X1], hvcc_gen_C.txt j44 vs j44b). Only a patch the STATIC path refused for its
+                    // run-time timing; every other refusal keeps its text (B26).
+                    if e.contains(STATIC_RUNTIME_TIMED_REFUSAL) && coupled_queue_eligible(patch) {
+                        return match build_queue(patch) {
+                            Ok(q) => Ok(Some(queue_plan_with_signal_cells(q))),
+                            Err(qe) if is_new_queue_refusal(&qe) => Err(format!(
+                                "{}; the run-time control queue refuses it: {}",
+                                e, qe
+                            )),
+                            Err(_) => Err(e),
+                        };
+                    }
                     return Err(e);
                 }
                 match Self::build_mode(patch, true) {
@@ -11610,6 +11611,35 @@ fn param_coupling_ok(patch: &Patch) -> bool {
         })
 }
 
+/// Cycle 60 (B69 a): the static path's refusal of a run-time timed class (`metro`, `pipe`, `timer`, ...): the
+/// exact text of [`refused_reason`]'s arm (B26).
+const STATIC_RUNTIME_TIMED_REFUSAL: &str =
+    "a periodic / runtime-timed control object is outside the static loadbang schedule";
+
+/// Cycle 60 (B69 a): a patch with no host parameter / MIDI object whose control part IS coupled to the signal graph,
+/// and only through the cycle-59 run-time queue targets ([`param_coupling_ok`]; no signal -> control edge, no binop
+/// inlet fed by a signal and a control edge).
+fn coupled_queue_eligible(patch: &Patch) -> bool {
+    !midi_decoupled(patch) && param_coupling_ok(patch) && mixed_binop_inlet(patch).is_none()
+}
+
+/// Cycle 59 / 60: the plan of a run-time queue whose `sig~` / `osc~` cells the signal walk reads (the signal walk
+/// accepts the queue's sig~ / osc~ targets as message-driven ones).
+fn queue_plan_with_signal_cells(q: QueuePlan) -> ControlPlan {
+    let sigs = q
+        .sig_cells
+        .iter()
+        .map(|(node, c)| (*node, q.cells[*c as usize]))
+        .collect();
+    let oscs = q.osc_cells.iter().map(|(node, _)| *node).collect();
+    ControlPlan {
+        queue: Some(q),
+        sigs,
+        oscs,
+        ..ControlPlan::default()
+    }
+}
+
 const QUEUE_NEW: [&str; 19] = [
     PARAM_SIGNAL_REFUSAL,
     QUEUE_OSC_PHASE_REFUSAL,
@@ -11676,6 +11706,8 @@ pub enum QE {
     /// libs/pd/int.pd) on a run-time value.
     Floor(QV),
     Ceil(QV),
+    /// Cycle 60 (B69): any other control unop on a run-time value ([`rt_unop`]).
+    Un(UnOp, QV),
 }
 
 /// A run-time branch condition.
@@ -11802,11 +11834,16 @@ pub struct QueuePlan {
     pub osc_cells: Vec<(usize, u32)>,
 }
 
-/// hvcc's `cBinop_perform_op` for the ops the run-time dispatch evaluates
-/// (HvControlBinop.c:24-111): f32, `/` is `k != 0 ? f / k : 0`, max / min are
-/// `fmaxf` / `fminf` (LLVM `maxnum` / `minnum`), comparisons give 1.0f / 0.0f.
+/// hvcc's `cBinop_perform_op` for every op the run-time dispatch evaluates (quotes queueops-cycle60 [B1],
+/// HvControlBinop.c:24-61): f32, `/` is `k != 0 ? f / k : 0`, max / min are `fmaxf` / `fminf` (LLVM `maxnum` /
+/// `minnum`), comparisons give 1.0f / 0.0f. Cycle 60 (B69): every other op, as the run-time IR computes it.
+/// hvcc's `(int) f` is C's float -> int conversion, undefined outside the int range; the IR uses LLVM's defined
+/// `fptosi.sat` there (= Rust's saturating `as i32`: NaN -> 0), the emcc oracle's non-trapping wasm conversion; a
+/// `% 0`-shaped C division by zero (`mod k` with 0 < |k| < 1, or `INT_MIN / -1`) is a C trap in hvcc and is
+/// given a defined value here (0, or the wrapping result) -- never reached by a row with a valid oracle.
 pub fn rt_binop(op: BinOp, f: f32, k: f32) -> f32 {
     let b = |c: bool| if c { 1.0 } else { 0.0 };
+    let i = |x: f32| x as i32;
     match op {
         BinOp::Add => f + k,
         BinOp::Sub => f - k,
@@ -11834,27 +11871,96 @@ pub fn rt_binop(op: BinOp, f: f32, k: f32) -> f32 {
                 0.0
             }
         }
-        _ => unreachable!("not a run-time queue binop"),
+        // Cycle 60 (B69), [B1] 30-58.
+        BinOp::IntDiv => match i(k) {
+            0 => 0.0,
+            ik => i(f).wrapping_div(ik) as f32,
+        },
+        BinOp::ModBi => match i(k) {
+            0 => 0.0,
+            ik => i(f).wrapping_rem(ik) as f32,
+        },
+        BinOp::ModUni => {
+            let m = if k == 0.0 {
+                0.0
+            } else {
+                match i(k) {
+                    0 => 0.0,
+                    ik => i(f).wrapping_rem(ik) as f32,
+                }
+            };
+            if m < 0.0 {
+                m + k.abs()
+            } else {
+                m
+            }
+        }
+        BinOp::Shl => i(f).wrapping_shl(i(k) as u32) as f32,
+        BinOp::Shr => i(f).wrapping_shr(i(k) as u32) as f32,
+        BinOp::BitAnd => (i(f) & i(k)) as f32,
+        BinOp::BitOr => (i(f) | i(k)) as f32,
+        BinOp::LogAnd => b(!(f == 0.0 || k == 0.0)),
+        BinOp::LogOr => b(!(f == 0.0 && k == 0.0)),
+        BinOp::Atan2 => {
+            if f == 0.0 && k == 0.0 {
+                0.0
+            } else {
+                f.atan2(k)
+            }
+        }
     }
 }
 
-fn rt_binop_ok(op: BinOp) -> bool {
-    matches!(
-        op,
-        BinOp::Add
-            | BinOp::Sub
-            | BinOp::Mul
-            | BinOp::Div
-            | BinOp::Max
-            | BinOp::Min
-            | BinOp::Lt
-            | BinOp::Lte
-            | BinOp::Gt
-            | BinOp::Gte
-            | BinOp::Eq
-            | BinOp::Neq
-            | BinOp::Pow
-    )
+/// Cycle 60 (B69): `cUnop_onMessage` (quotes queueops-cycle60 [U1], HvControlUnop.c:19-51) on a run-time f32, as the
+/// run-time IR computes it (libm `sinf cosf tanf atanf expf logf`, D-OP1); `Exp` here is the inner `__exp` (the
+/// `[min 87.3365]` of libs/pd/exp.pd [L6] is a `QE::Bin(Min, ..)` before it), `Wrap` is libs/pd/wrap.pd's
+/// `x - floorf(x)` [L5].
+pub fn rt_unop(op: UnOp, f: f32) -> f32 {
+    match op {
+        UnOp::Abs => f.abs(),
+        UnOp::Sin => f.sin(),
+        UnOp::Cos => f.cos(),
+        UnOp::Tan => f.tan(),
+        UnOp::Atan => f.atan(),
+        UnOp::Exp => f.exp(),
+        UnOp::Log => {
+            if f > 0.0 {
+                f.ln()
+            } else {
+                0.0
+            }
+        }
+        UnOp::Log2 => {
+            if f > 0.0 {
+                unop_k_log2() * f.ln()
+            } else {
+                0.0
+            }
+        }
+        UnOp::Log10 => {
+            if f > 0.0 {
+                unop_k_log10() * f.ln()
+            } else {
+                0.0
+            }
+        }
+        UnOp::Sqrt => {
+            if f > 0.0 {
+                f.sqrt()
+            } else {
+                0.0
+            }
+        }
+        UnOp::Wrap => f - f.floor(),
+        UnOp::Floor => f.floor(),
+        UnOp::Ceil => f.ceil(),
+    }
+}
+
+/// Cycle 60 (B69): every control binop is evaluated on the run-time queue (was: + - * / max min pow and the
+/// comparisons). Kept as a function so the one call site reads as before.
+fn rt_binop_ok(_op: BinOp) -> bool {
+    true
 }
 
 /// `(hv_uint32_t) hv_max_f(0.0f, v)` (HvControlDelay.c:77), saturating where C
@@ -12100,6 +12206,7 @@ impl<'a> QMachine<'a> {
                         QE::Pay(j) => pay[*j as usize],
                         QE::Floor(a) => Self::val(loc, a).floor(),
                         QE::Ceil(a) => Self::val(loc, a).ceil(),
+                        QE::Un(op, a) => rt_unop(*op, Self::val(loc, a)),
                     };
                     loc[*i as usize] = v;
                 }
@@ -13024,22 +13131,39 @@ impl<'a> QSim<'a> {
                     ));
                 }
                 let f0 = match &first_f {
-                    Some(QV::K(v)) => *v,
-                    Some(QV::L(_)) => return Err(cerr(n, QUEUE_UNOP_REFUSAL)),
+                    Some(v) => v.clone(),
                     None => return Ok(()),
                 };
-                let x = if op == UnOp::Exp {
-                    let kk = match msg.get(1) {
-                        Some(QAtom::F(QV::K(v))) => *v,
-                        Some(QAtom::F(QV::L(_))) => return Err(cerr(n, QUEUE_UNOP_REFUSAL)),
-                        _ => exp_clamp(),
+                // A constant: folded at compile time exactly as before (unop_eval, its refusals).
+                // Cycle 60 (B69): a run-time value is evaluated on the queue ([U1] [L5] [L6], rt_unop).
+                let f0k = match &f0 {
+                    QV::K(v) => Some(*v),
+                    QV::L(_) => None,
+                };
+                let kk = if op == UnOp::Exp {
+                    match msg.get(1) {
+                        Some(QAtom::F(v)) => v.clone(),
+                        _ => QV::K(exp_clamp()),
+                    }
+                } else {
+                    QV::K(0.0)
+                };
+                if let (Some(v), QV::K(kc)) = (f0k, &kk) {
+                    let x = if op == UnOp::Exp {
+                        binop_eval(BinOp::Min, v, *kc).map_err(|e| cerr(n, &e))?
+                    } else {
+                        v
                     };
-                    binop_eval(BinOp::Min, f0, kk).map_err(|e| cerr(n, &e))?
+                    let r = unop_eval(op, x).map_err(|e| cerr(n, &e))?;
+                    return self.emit(node, 0, &[QAtom::F(QV::K(r))], out, depth);
+                }
+                let x = if op == UnOp::Exp {
+                    self.bin(n, out, BinOp::Min, f0, kk)?
                 } else {
                     f0
                 };
-                let r = unop_eval(op, x).map_err(|e| cerr(n, &e))?;
-                return self.emit(node, 0, &[QAtom::F(QV::K(r))], out, depth);
+                let r = self.let_(out, QE::Un(op, x))?;
+                return self.emit(node, 0, &[QAtom::F(r)], out, depth);
             }
         }
         match nm {
@@ -16675,5 +16799,185 @@ mod binop_var_tests {
         );
         let q = qp(&pd);
         assert!(q.sig_cells.is_empty() && q.osc_cells.is_empty());
+    }
+
+    fn plan(pd: &str) -> Result<Option<ControlPlan>, String> {
+        ControlPlan::build(&insert_binop_vars(&parse_patch(pd).unwrap()))
+    }
+
+    /// Cycle 60 (B69 a): j44's shape -- an in-patch `metro` counter into a binop var and an osc~ frequency, NO host
+    /// parameter -- takes the run-time queue path (it was refused by the static path's runtime-timed text).
+    #[test]
+    fn metro_into_signal_without_a_host_parameter_takes_the_queue() {
+        let pd = format!(
+            "{}#X obj 0 0 loadbang;\n#X obj 0 0 metro 1;\n#X obj 0 0 f;\n#X obj 0 0 + 1;\n#X obj 0 0 osc~;\n\
+             #X obj 0 0 sig~ 0.25;\n#X obj 0 0 *~ 3;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+             #X connect 2 0 3 0;\n#X connect 3 0 2 1;\n#X connect 2 0 4 0;\n#X connect 2 0 6 1;\n\
+             #X connect 5 0 6 0;\n#X connect 4 0 7 0;\n#X connect 6 0 7 1;\n",
+            H
+        );
+        let cp = plan(&pd).unwrap().unwrap();
+        let q = cp.queue.as_ref().expect("the run-time queue");
+        assert_eq!((q.sig_cells.len(), q.osc_cells.len()), (1, 1));
+        assert_eq!(
+            q.cells[q.sig_cells[0].1 as usize], 3.0,
+            "fc: the var's k = the arg"
+        );
+        assert_eq!((cp.sigs.len(), cp.oscs.len()), (1, 1));
+        assert!(!has_host_param(&parse_patch(&pd).unwrap()));
+    }
+
+    /// Cycle 60 (B69 a): every other coupling keeps its refusal text (B26): a metro into `line~` (not a queue
+    /// target) keeps the static runtime-timed text; a coupled patch the static path refuses for another reason is
+    /// not retried; a coupled queue patch the queue refuses keeps the static text as the prefix.
+    #[test]
+    fn other_couplings_keep_their_refusal() {
+        let line = format!(
+            "{}#X obj 0 0 loadbang;\n#X obj 0 0 metro 1;\n#X obj 0 0 line~;\n#X obj 0 0 dac~;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+            H
+        );
+        let e = plan(&line).unwrap_err();
+        assert!(e.contains(STATIC_RUNTIME_TIMED_REFUSAL), "{}", e);
+        assert!(!e.contains("run-time control queue refuses"), "{}", e);
+        // A metro into an osc~'s PHASE inlet: the queue's own cause after the static text.
+        let ph = format!(
+            "{}#X obj 0 0 loadbang;\n#X obj 0 0 metro 1;\n#X msg 0 0 0.5;\n#X obj 0 0 osc~ 100;\n#X obj 0 0 dac~;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 1;\n#X connect 3 0 4 0;\n",
+            H
+        );
+        let e = plan(&ph).unwrap_err();
+        assert!(
+            e.contains(STATIC_RUNTIME_TIMED_REFUSAL)
+                && e.contains("; the run-time control queue refuses it: ")
+                && e.contains(QUEUE_OSC_PHASE_REFUSAL),
+            "{}",
+            e
+        );
+        // A metro into a `lop~` cutoff (not a queue target): the static text alone.
+        let lp = format!(
+            "{}#X obj 0 0 loadbang;\n#X obj 0 0 metro 1;\n#X obj 0 0 noise~;\n#X obj 0 0 lop~ 100;\n\
+             #X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 3 1;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n",
+            H
+        );
+        let e = plan(&lp).unwrap_err();
+        assert!(
+            e.contains(STATIC_RUNTIME_TIMED_REFUSAL)
+                && !e.contains("run-time control queue refuses"),
+            "{}",
+            e
+        );
+    }
+
+    /// Cycle 60 (B69 b): the run-time binops as hvcc's cBinop_perform_op (quotes queueops-cycle60 [B1]): negative
+    /// operands, a 0 divisor, the unipolar `mod`, truncating `div` / `%`, shifts on the count's low 5 bits, and the
+    /// C traps / out-of-range casts given a defined value (fptosi.sat: NaN -> 0, saturating).
+    #[test]
+    fn run_time_binops_match_hvcc_c() {
+        use BinOp::*;
+        let t = [
+            (ModUni, -3.0, 2.0, 1.0),
+            (ModUni, -2.0, 2.0, 0.0),
+            (ModUni, 7.0, 0.0, 0.0),
+            (ModUni, -1.0, -3.0, 2.0),
+            (ModUni, 5.0, 0.5, 0.0),
+            (ModBi, -3.0, 2.0, -1.0),
+            (ModBi, 3.0, -2.0, 1.0),
+            (ModBi, 7.0, 0.0, 0.0),
+            (ModBi, 7.0, 0.9, 0.0),
+            (IntDiv, -3.0, 2.0, -1.0),
+            (IntDiv, 7.5, 2.0, 3.0),
+            (IntDiv, 7.0, 0.0, 0.0),
+            (IntDiv, -2147483648.0, -1.0, -2147483648.0),
+            (Shl, -2.0, 2.0, -8.0),
+            (Shl, 1.0, 33.0, 2.0),
+            (Shr, -3.0, 1.0, -2.0),
+            (BitAnd, -2.0, 3.0, 2.0),
+            (BitOr, -2.0, 1.0, -1.0),
+            (BitAnd, f32::NAN, -1.0, 0.0),
+            (LogAnd, 2.0, 0.0, 0.0),
+            (LogAnd, -0.5, 3.0, 1.0),
+            (LogOr, 0.0, -0.0, 0.0),
+            (LogOr, 0.0, 1e-30, 1.0),
+            (Atan2, 0.0, 0.0, 0.0),
+            (Atan2, 0.0, 1.0, 0.0),
+        ];
+        for (op, f, k, want) in t {
+            let got = rt_binop(op, f, k);
+            assert_eq!(
+                got.to_bits(),
+                (want as f32).to_bits(),
+                "{:?}({}, {})",
+                op,
+                f,
+                k
+            );
+        }
+        assert!(rt_binop_ok(ModUni) && rt_binop_ok(Atan2) && rt_binop_ok(Shl));
+        // Inside C's defined domain the run-time op equals the static fold (binop_eval).
+        for op in [
+            ModUni, ModBi, IntDiv, Shl, Shr, BitAnd, BitOr, LogAnd, LogOr, Atan2,
+        ] {
+            for f in [-7.0f32, -2.5, -1.0, 0.0, 1.0, 3.0, 100.25] {
+                for k in [-3.0f32, -1.0, 1.0, 2.0, 5.0] {
+                    if let Ok(s) = binop_eval(op, f, k) {
+                        assert_eq!(
+                            rt_binop(op, f, k).to_bits(),
+                            s.to_bits(),
+                            "{:?}({}, {})",
+                            op,
+                            f,
+                            k
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// Cycle 60 (B69 b): the run-time unops as cUnop_onMessage ([U1]): domain edges give 0 (`sqrt`, `log*` of x <= 0),
+    /// `wrap` of a negative is in [0, 1), and every value equals the static fold (unop_eval) where it is defined.
+    #[test]
+    fn run_time_unops_match_hvcc_c() {
+        use UnOp::*;
+        assert_eq!(rt_unop(Sqrt, -1.0), 0.0);
+        assert_eq!(rt_unop(Log, 0.0), 0.0);
+        assert_eq!(rt_unop(Log2, -4.0), 0.0);
+        assert_eq!(rt_unop(Log10, 0.0), 0.0);
+        assert_eq!(rt_unop(Wrap, -0.5), 0.5);
+        assert_eq!(rt_unop(Wrap, -2.25), 0.75);
+        assert_eq!(rt_unop(Abs, -0.5), 0.5);
+        for op in [
+            Abs, Sin, Cos, Tan, Atan, Exp, Log, Log2, Log10, Sqrt, Wrap, Floor, Ceil,
+        ] {
+            for f in [-2.5f32, -0.5, 0.0, 0.5, 1.0, 2.5, 10.0] {
+                if let Ok(s) = unop_eval(op, f) {
+                    assert_eq!(rt_unop(op, f).to_bits(), s.to_bits(), "{:?}({})", op, f);
+                }
+            }
+        }
+    }
+
+    /// Cycle 60 (B69 b): a run-time `mod` / `sin` lowers on the queue (was QUEUE_BINOP_REFUSAL / QUEUE_UNOP_REFUSAL);
+    /// a constant operand pair is still folded at compile time (no local).
+    #[test]
+    fn run_time_mod_and_sin_lower_on_the_queue() {
+        let pd = format!(
+            "{}#X obj 0 0 loadbang;\n#X obj 0 0 metro 1;\n#X obj 0 0 f;\n#X obj 0 0 + 1;\n#X obj 0 0 mod 4;\n\
+             #X obj 0 0 sin;\n#X obj 0 0 print S;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+             #X connect 3 0 2 1;\n#X connect 2 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n",
+            H
+        );
+        let q = plan(&pd).unwrap().unwrap().queue.unwrap();
+        let mut stmts = Vec::new();
+        for t in &q.targets {
+            walk_stmts(&t.body, true, &mut stmts);
+        }
+        assert!(stmts
+            .iter()
+            .any(|(s, _)| matches!(s, QStmt::Let(_, QE::Bin(BinOp::ModUni, QV::L(_), QV::K(_))))));
+        assert!(stmts
+            .iter()
+            .any(|(s, _)| matches!(s, QStmt::Let(_, QE::Un(UnOp::Sin, QV::L(_))))));
     }
 }
