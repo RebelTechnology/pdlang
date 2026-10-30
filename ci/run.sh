@@ -544,12 +544,13 @@ CTLVEC_RETIRED52="$HARNESS/evidence/hostrecv-cycle52/retired"   # cycle 52: corp
 CTLVEC_JUDGE52="$HARNESS/evidence/judge-probes-cycle52/probes"  # the cycle-52 judge's j27b / j28
 CTLVEC_SC53="$HARNESS/evidence/sigctl-cycle53/probes"           # cycle 53: signal -> control (snapshot~, inlet~, threshold~)
 CTLVEC_JUDGE53="$HARNESS/evidence/judge-probes-cycle53/probes"  # the cycle-53 judge's j29 / j30b / j31
+CTLVEC_FM71="$HARNESS/evidence/fm7-cycle71/probes"              # cycle 71: B79 (`symbol stop` into delay) + switchcase audit
 HVCC_CONTROL="/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control"
 ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py args
   local bin="$1" t0 rc; shift
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
-  say "ctlvec-pdlang: harness/control_vectors.py --pdlang (99 hvcc control tests + 6 expect-error/-warning + 117 probes + 17 negatives + 20 long-render rows)"
+  say "ctlvec-pdlang: harness/control_vectors.py --pdlang (99 hvcc control tests + 6 expect-error/-warning + 121 probes + 18 negatives + 20 long-render rows)"
   python3 "$HARNESS/control_vectors.py" --pdlang "$bin" --jobs 4 \
     --scratch "$KIROCREW_SCRATCH/pdlang_ctlvec_pdlang" \
     --probe "$CTLVEC_PROBES/p1_g_floats.pd" --probe "$CTLVEC_PROBES/p2_symbols_dollar.pd" \
@@ -654,7 +655,10 @@ ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py ar
     --probe-it-fail "2:$CTLVEC_SC53/n53_snapshot_stamped_same_sample.pd" \
     --probe-it "2:$CTLVEC_JUDGE53/j29_snapshot_phasor440_blocks.pd" \
     --probe "$CTLVEC_JUDGE53/j30b_threshold_snapshot_four_dels.pd" \
-    --probe "$CTLVEC_JUDGE53/j31_snapshot_sig_same_instant_float_msg.pd" "$@"
+    --probe "$CTLVEC_JUDGE53/j31_snapshot_sig_same_instant_float_msg.pd" \
+    --probe-it "2:$CTLVEC_FM71/p71a_del_symstop_same_instant.pd" --probe-it "4:$CTLVEC_FM71/p71b_del_symdog_sym7_retrigger.pd" \
+    --probe-it "2:$CTLVEC_FM71/p71c_metro_symstop.pd" --probe-it "1:$CTLVEC_FM71/p71e_sel_symbol_prefix.pd" \
+    --probe-it-fail "2:$CTLVEC_FM71/n71_del_symstop_as_default.pd" "$@"
   rc=$?
   echo "ctlvec-pdlang wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "ctlvec-pdlang: a pdlang print trace differs from the golden / hvcc NONE, or the negative row was not rejected (rc=$rc)"
