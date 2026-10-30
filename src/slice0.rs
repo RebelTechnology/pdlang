@@ -1495,7 +1495,14 @@ struct VdReader {
 /// The single `<name>` arg of a `vd~` / `delread4~` (hard errors for every
 /// unverified form, as `delay_args`).
 fn vd_name(n: &pdparse::Node) -> Result<String, String> {
-    match n.args.as_slice() {
+    // Cycle 69 (w1-fm5): hvcc's libs/pd/vd~.pd / delread4~.pd read only `$1` (`@hv_arg $1 table string "" true`,
+    // quotes fm5-cycle69 [VD1] [VD2]): a creation arg after the name is unused by hvcc, so it is ignored here too
+    // (FascinationMachine's pingpong2vd~.pd: `vd~ $0-ping 100`). The name's own checks are unchanged.
+    let args = match n.args.as_slice() {
+        [first, _, ..] => std::slice::from_ref(first),
+        a => a,
+    };
+    match args {
         [pdparse::Arg::Sym(s)] if s.contains('$') => Err(format!(
             "{} (node {}) table name `{}` contains `$`: dollar-argument names are not supported",
             n.name, n.index, s
