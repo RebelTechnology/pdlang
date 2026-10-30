@@ -1677,6 +1677,19 @@ mod legacy {
                         && n.name != "outlet~"
                         && !pdparse::is_sig_let(&n.name)
                 });
+                // Cycle 70 (w1-fm6): every CONTROL outlet of this child and what feeds it inside the child
+                // (before the splice drops it): hvcc's `__outlet` leaf ([O8] [O9]).
+                for &o in outlets.iter().filter(|o| !is_sig(**o)) {
+                    let srcs: Vec<usize> = cp
+                        .edges
+                        .iter()
+                        .filter(|e| e.dst_node == o)
+                        .map(|e| e.src_node)
+                        .collect();
+                    out.hv_outlets.insert(o, srcs);
+                }
+                out.hv_outlets
+                    .extend(cp.hv_outlets.iter().map(|(k, v)| (*k, v.clone())));
                 let (spliced, drop) = pdparse::splice_child_s5(
                     &edges, &cp.edges, *r_node, &inlets, &outlets, &is_sig,
                 );

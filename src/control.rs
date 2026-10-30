@@ -5895,7 +5895,7 @@ impl ControlPlan {
                     Err(ce) => Err(ce),
                 };
                 return match q {
-                    Ok(q) => Ok(Some(queue_plan_with_signal_cells(q))),
+                    Ok(q) => Ok(Some(queue_plan_with_signal_cells(patch, q))),
                     Err(qe) => {
                         if let Some(n) = mixed_binop_inlet(patch) {
                             return Err(cerr(n, MIXED_INLET_REFUSAL));
@@ -5910,7 +5910,7 @@ impl ControlPlan {
                     }
                 };
             }
-            return build_queue(patch).map(|q| Some(queue_plan_with_signal_cells(q)));
+            return build_queue(patch).map(|q| Some(queue_plan_with_signal_cells(patch, q)));
         }
         // Cycle 64 (B70): a patch whose every `env~` is connected and whose couplings the run-time queue lowers
         // (c64_queue_entry) goes to the queue FIRST: no such patch had a plan before (the static path refused
@@ -5919,7 +5919,7 @@ impl ControlPlan {
         // names env~.
         if c64_queue_entry(patch) && check_lowered_classes_env(patch, false, true).is_ok() {
             if let Ok(q) = build_queue(patch) {
-                return Ok(Some(queue_plan_with_signal_cells(q)));
+                return Ok(Some(queue_plan_with_signal_cells(patch, q)));
             }
         }
         // Cycle 45: the static (cycle-35..44) path first, unchanged. Only a patch it
@@ -5938,7 +5938,7 @@ impl ControlPlan {
                     if e.contains(STATIC_RUNTIME_TIMED_REFUSAL) && coupled_queue_eligible_c62(patch)
                     {
                         return match build_queue(patch) {
-                            Ok(q) => Ok(Some(queue_plan_with_signal_cells(q))),
+                            Ok(q) => Ok(Some(queue_plan_with_signal_cells(patch, q))),
                             Err(qe) if is_new_queue_refusal(&qe) => Err(format!(
                                 "{}; the run-time control queue refuses it: {}",
                                 e, qe
@@ -5958,7 +5958,7 @@ impl ControlPlan {
                             return Err(e);
                         }
                         return match build_queue(patch) {
-                            Ok(q) => Ok(Some(queue_plan_with_signal_cells(q))),
+                            Ok(q) => Ok(Some(queue_plan_with_signal_cells(patch, q))),
                             Err(_) => Err(e),
                         };
                     }
@@ -5974,7 +5974,7 @@ impl ControlPlan {
                             ));
                         }
                         return match build_queue(patch) {
-                            Ok(q) => Ok(Some(queue_plan_with_signal_cells(q))),
+                            Ok(q) => Ok(Some(queue_plan_with_signal_cells(patch, q))),
                             Err(qe) => Err(format!(
                                 "{}; the run-time control queue refuses it: {}",
                                 e, qe
@@ -12348,7 +12348,7 @@ pub fn random_seed_map(patch: &Patch) -> Result<HashMap<usize, u32>, String> {
 
 /// Cycle 59 / 60: the plan of a run-time queue whose `sig~` / `osc~` cells the signal walk reads (the signal walk
 /// accepts the queue's sig~ / osc~ targets as message-driven ones).
-fn queue_plan_with_signal_cells(q: QueuePlan) -> ControlPlan {
+fn queue_plan_with_signal_cells(patch: &Patch, q: QueuePlan) -> ControlPlan {
     let sigs = q
         .sig_cells
         .iter()
@@ -12359,8 +12359,37 @@ fn queue_plan_with_signal_cells(q: QueuePlan) -> ControlPlan {
         queue: Some(q),
         sigs,
         oscs,
+        phasors: queue_signal_phasors(patch),
         ..ControlPlan::default()
     }
+}
+
+/// Cycle 70 (w1-fm6, Rule H): on the run-time queue, every `phasor~` whose frequency inlet 0 takes only SIGNAL
+/// edges (>= 1) and whose phase inlet 1 takes nothing is hvcc's signal-rate `__phasor~f` (HLangPhasor.reduce,
+/// format `f_`, quotes fm6-cycle70 [H1]) -- the same `PhasorMode::Signal` slice0 has lowered on the static path since
+/// cycle 35 (FascinationMachine III's random_source.pd: `sig~` -> `phasor~`). Node order.
+fn queue_signal_phasors(patch: &Patch) -> Vec<(usize, PhasorMode)> {
+    patch
+        .nodes
+        .iter()
+        .filter(|n| n.kind == NodeKind::Object && n.name == "phasor~")
+        .filter(|n| {
+            let ins: Vec<&Edge> = patch
+                .edges
+                .iter()
+                .filter(|e| e.dst_node == n.index)
+                .collect();
+            !ins.is_empty()
+                && ins.iter().all(|e| {
+                    e.dst_inlet == 0
+                        && patch
+                            .node(e.src_node)
+                            .map(crate::pdparse::sig_src_node)
+                            .unwrap_or(false)
+                })
+        })
+        .map(|n| (n.index, PhasorMode::Signal))
+        .collect()
 }
 
 const QUEUE_NEW: [&str; 20] = [
