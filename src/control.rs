@@ -11845,6 +11845,12 @@ fn midi_decoupled(patch: &Patch) -> bool {
 pub const QUEUE_OSC_PHASE_REFUSAL: &str = "a run-time message into the phase inlet of `osc~` is not \
      lowered (B67: the run-time control queue drives an osc~'s frequency inlet only; hvcc accepts it)";
 
+/// Cycle 68 (w1-fm4, Rule E): a CONSTANT phase on the run-time queue whose hvcc wrap (`while (p < 0) p += 1; while
+/// (p > 1) p -= 1;`, quotes fm4-cycle68 [O4] [O5]) ends at exactly 1.0 or is not finite: `(hv_uint32_t)(p * 2^32)` is
+/// undefined in C there.
+pub const QUEUE_OSC_PHASE_WRAP_REFUSAL: &str = "a run-time-queue message into the phase inlet of `osc~` whose phase \
+     wraps to exactly 1.0 or is not finite ((hv_uint32_t)(p * 2^32) is undefined in C) is not lowered";
+
 /// Cycle 67 (w1-fm3, Rule C): a queue-lowered `snapshot~` in a patch that also has an `env~` (their joint signal
 /// order on the queue is not modelled).
 pub const QUEUE_SNAP_ENV_REFUSAL: &str = "a run-time-queue `snapshot~` in a patch that also has an `env~` is not \
@@ -11883,7 +11889,59 @@ fn mixed_binop_inlet(p: &Patch) -> Option<&Node> {
 /// binop var, [P1] [P3]) with a CONTROL edge into inlet 0 and no signal edge, or an `osc~` with a control
 /// edge into inlet 0 or 1 and NO signal on its frequency inlet 0 (its inner phasor is `__phasor_k~f`, [V3])?
 fn q_sig_target(p: &Patch, n: &Node) -> bool {
-    q_sig_target_c62(p, n) || q_line_target(p, n) || q_bp_target(p, n) || q_phasor_target(p, n)
+    q_sig_target_c62(p, n)
+        || q_line_target(p, n)
+        || q_bp_target(p, n)
+        || q_phasor_target(p, n)
+        || q_lop_target(p, n)
+        || q_osc_phase_target(p, n)
+}
+
+/// Cycle 68 (w1-fm4, Rule D, quotes fm4-cycle68 [L1] [L2]): a `lop~` / `hip~` whose cutoff inlet 1 has at least one
+/// edge, every one from a CONTROL object, every edge into its signal inlet 0 from a SIGNAL object, and no edge into
+/// any other inlet: the queue runs libs/pd lop~.pd / hip~.pd's coefficient chain on each cutoff message.
+fn q_lop_target(p: &Patch, n: &Node) -> bool {
+    if n.kind != NodeKind::Object || !matches!(n.name.as_str(), "lop~" | "hip~") {
+        return false;
+    }
+    let ins: Vec<&Edge> = p.edges.iter().filter(|e| e.dst_node == n.index).collect();
+    let is_sig = |e: &Edge| p.node(e.src_node).map(is_signal_obj).unwrap_or(false);
+    ins.iter().any(|e| e.dst_inlet == 1)
+        && ins.iter().all(|e| match e.dst_inlet {
+            0 => is_sig(e),
+            1 => !is_sig(e),
+            _ => false,
+        })
+}
+
+/// Cycle 68 (w1-fm4, Rule E, quotes [O1] [O2] [O4]): an `osc~` with a SIGNAL frequency (every inlet-0 edge from a
+/// signal object, at least one: HLangPhasor's `__phasor~f`) and at least one CONTROL edge into its phase inlet 1
+/// (every inlet-1 edge from a control object): the queue sets the phase (sPhasor_onMessage inlet 1).
+fn q_osc_phase_target(p: &Patch, n: &Node) -> bool {
+    if n.kind != NodeKind::Object || n.name != "osc~" {
+        return false;
+    }
+    let ins: Vec<&Edge> = p.edges.iter().filter(|e| e.dst_node == n.index).collect();
+    let is_sig = |e: &Edge| p.node(e.src_node).map(is_signal_obj).unwrap_or(false);
+    ins.iter().any(|e| e.dst_inlet == 0)
+        && ins.iter().any(|e| e.dst_inlet == 1)
+        && ins.iter().all(|e| match e.dst_inlet {
+            0 => is_sig(e),
+            1 => !is_sig(e),
+            _ => false,
+        })
+}
+
+/// Cycle 68 (w1-fm4, Rule E): an osc~ the queue drives that has a CONTROL edge into its phase inlet 1 (either
+/// [`q_osc_phase_target`] or the k-rate frequency target of cycle 59 with a phase edge).
+fn q_has_phase_edge(p: &Patch, n: &Node) -> bool {
+    n.kind == NodeKind::Object
+        && n.name == "osc~"
+        && p.edges.iter().any(|e| {
+            e.dst_node == n.index
+                && e.dst_inlet == 1
+                && !p.node(e.src_node).map(is_signal_obj).unwrap_or(false)
+        })
 }
 
 /// Cycle 67 (w1-fm3, quotes fm3-cycle67 [P1]-[P5]): a `phasor~` whose every incoming edge is a CONTROL edge into its
@@ -12266,9 +12324,10 @@ fn queue_plan_with_signal_cells(q: QueuePlan) -> ControlPlan {
     }
 }
 
-const QUEUE_NEW: [&str; 19] = [
+const QUEUE_NEW: [&str; 20] = [
     PARAM_SIGNAL_REFUSAL,
     QUEUE_OSC_PHASE_REFUSAL,
+    QUEUE_OSC_PHASE_WRAP_REFUSAL,
     PARAM_SHAPE_REFUSAL,
     PARAM_SEND_SHAPE_REFUSAL,
     MIDI_SIGNAL_REFUSAL,
@@ -12523,6 +12582,14 @@ pub struct QueuePlan {
     /// Cycle 67 (w1-fm3, Rule C): the queue-lowered `snapshot~`s, in hvcc's signal-function order. Empty on every
     /// earlier queue plan.
     pub snaps: Vec<QSnap>,
+    /// Cycle 68 (w1-fm4, Rule D): the queue-driven `lop~` / `hip~` cutoff, as (node, first of its three cells gain b
+    /// fc: lop~'s k / hip~'s g, the rpole coefficient, the stored cutoff). gain and b start at the loadbang chain's
+    /// values (written by the signal lowering's init); the filter reads them each sample. Empty on every earlier plan.
+    pub lop_cells: Vec<(usize, u32)>,
+    /// Cycle 68 (w1-fm4, Rule E): the `osc~`s whose phase the queue sets, as (node, first of its two cells: the u32
+    /// phase as bits, a pending flag); each sample, after its due messages, a set flag copies the bits into the
+    /// oscillator's phase and clears. Empty on every earlier plan.
+    pub phase_cells: Vec<(usize, u32)>,
 }
 
 /// hvcc's `cBinop_perform_op` for every op the run-time dispatch evaluates (quotes queueops-cycle60 [B1],
@@ -13283,9 +13350,11 @@ fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), String> {
                 };
             }
             // Cycle 67 (w1-fm3, quotes fm3-cycle67 [T1]-[T3]): a fed, unnamed `tgl` = libs/pd tgl.pd, as the
-            // static path's expand_values (cycle 47); an unfed or named one keeps QUEUE_HOST_REFUSAL (B26).
+            // static path's expand_values (cycle 47); a named one keeps QUEUE_HOST_REFUSAL (B26).
+            // Cycle 68 (w1-fm4, Rule F): so is an UNFED unnamed tgl -- tgl.pd has no loadbang, so with nothing into
+            // its inlet hvcc's graph never outputs (inert); e.g. chronos.pd's tgl behind an unconnected inlet.
             if n.name == "tgl" {
-                return is_fed_gui_lib(n, has_input).then(|| (n.clone(), has_input));
+                return tgl_names_empty(n).then(|| (n.clone(), has_input));
             }
             if is_value_obj(n) || queue_lib(&n.name).is_some() || midi_lib(&n.name).is_some() {
                 Some((n.clone(), has_input))
@@ -13305,7 +13374,11 @@ fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), String> {
             (Some(src), _) => lib_template(src, &x)?,
             // Cycle 54: a MIDI input object = its libs/pd text, `\$k` defaulting to 0.
             (None, Some(src)) => lib_template_opts(src, &x, true)?,
-            (None, None) => expansion(&x, has_input)?.expect("value objects expand"),
+            // Cycle 68 (w1-fm4, Rule F): an unfed unnamed tgl gets the same tgl.pd template (the template does not
+            // depend on the input; the gate in `expansion` is the static path's).
+            (None, None) => {
+                expansion(&x, has_input || x.name == "tgl")?.expect("value objects expand")
+            }
         };
         let org = origin
             .get(&x.index)
@@ -13472,6 +13545,10 @@ struct QSim<'a> {
     bp_cell: HashMap<usize, (u32, f32)>,
     /// Cycle 67 (w1-fm3, Rule C): queue-lowered `snapshot~` -> its armed cell.
     snap_cell: HashMap<usize, u32>,
+    /// Cycle 68 (w1-fm4, Rule D): queue-driven `lop~` / `hip~` -> its first cell (gain, b, fc).
+    lop_cell: HashMap<usize, u32>,
+    /// Cycle 68 (w1-fm4, Rule E): an `osc~` whose phase the queue sets -> its first cell (bits, flag).
+    phase_cell: HashMap<usize, u32>,
 }
 
 const SYMBOL_HASH_NOTE: &str = "symbol";
@@ -13561,6 +13638,65 @@ impl<'a> QSim<'a> {
         let g2 = self.bin(n, out, BinOp::Mul, onemr, QV::K(2.0))?;
         let b0 = self.bin(n, out, BinOp::Mul, g2, s)?;
         Ok((b0, a1, a2))
+    }
+
+    /// Cycle 68 (w1-fm4, Rule D): libs/pd lop~.pd / hip~.pd's cutoff chain (quotes fm4-cycle68 [L1] [L2] [L3], the
+    /// queue's cBinop ops [B1]-[B3]) on a run-time fc, in hvcc's f32 order -- the same ops slice0 folds at init for a
+    /// constant lop~ / hip~. Returns (gain, b):
+    ///   lop~: w = 6.28319 / sr;  k = max(min(fc * w, 1), 0);  (k, k - 1)
+    ///   hip~: w = (max(fc, 1) * 6.28319) / sr;  c = max(min(1 - w, 1), 0);  ((c + 1) * 0.5, c * -1)
+    // `6.28319` is hvcc's literal (hz2rad's `[msg 6.28319 $1]`, hip~'s `[* 6.28319]`), not TAU.
+    #[allow(clippy::approx_constant)]
+    fn lop_chain(
+        &mut self,
+        n: &Node,
+        out: &mut Vec<QStmt>,
+        fc: QV,
+        hip: bool,
+    ) -> Result<(QV, QV), String> {
+        let two_pi = QV::K(6.28319f64 as f32);
+        let sr = self.let_(out, QE::Sr)?;
+        if !hip {
+            let w = self.bin(n, out, BinOp::Div, two_pi, sr)?;
+            let kx = self.bin(n, out, BinOp::Mul, fc, w)?;
+            let kmin = self.bin(n, out, BinOp::Min, kx, QV::K(1.0))?;
+            let k = self.bin(n, out, BinOp::Max, kmin, QV::K(0.0))?;
+            let b = self.bin(n, out, BinOp::Sub, k.clone(), QV::K(1.0))?;
+            return Ok((k, b));
+        }
+        let fce = self.bin(n, out, BinOp::Max, fc, QV::K(1.0))?;
+        let wx = self.bin(n, out, BinOp::Mul, fce, two_pi)?;
+        let w = self.bin(n, out, BinOp::Div, wx, sr)?;
+        let c0 = self.bin(n, out, BinOp::Sub, QV::K(1.0), w)?;
+        let cmin = self.bin(n, out, BinOp::Min, c0, QV::K(1.0))?;
+        let c = self.bin(n, out, BinOp::Max, cmin, QV::K(0.0))?;
+        let c1 = self.bin(n, out, BinOp::Add, c.clone(), QV::K(1.0))?;
+        let g = self.bin(n, out, BinOp::Mul, c1, QV::K(0.5))?;
+        let b = self.bin(n, out, BinOp::Mul, c, QV::K(-1.0))?;
+        Ok((g, b))
+    }
+
+    /// Cycle 68 (w1-fm4, Rule E): a message into a queue osc~'s phase inlet ([O4] [O5]): element 0 a float CONSTANT
+    /// -> the static fold `phasor_phase_bits` (hvcc's f32 wrap loops, then (u32)(p * 2^32) in double) written as bits
+    /// into cell `c`, and the pending flag `c + 1` set; a run-time value keeps QUEUE_OSC_PHASE_REFUSAL (the wrap loops
+    /// are not lowered at run time); a bang / symbol is ignored (msg_isFloat false).
+    fn phase_msg(
+        &mut self,
+        n: &Node,
+        out: &mut Vec<QStmt>,
+        msg: &[QAtom],
+        c: u32,
+    ) -> Result<(), String> {
+        match &msg[0] {
+            QAtom::F(QV::K(p)) => {
+                let bits =
+                    phasor_phase_bits(*p).ok_or_else(|| cerr(n, QUEUE_OSC_PHASE_WRAP_REFUSAL))?;
+                self.push(out, QStmt::SetBits { cell: c, bits })?;
+                self.push(out, QStmt::Store(c + 1, QV::K(1.0)))
+            }
+            QAtom::F(QV::L(_)) => Err(cerr(n, QUEUE_OSC_PHASE_REFUSAL)),
+            _ => Ok(()),
+        }
     }
 
     fn target(&mut self, delay: u32, msg: &[QAtom]) -> Result<(u32, Vec<QV>), String> {
@@ -13963,6 +14099,48 @@ impl<'a> QSim<'a> {
             self.push(out, QStmt::Store(c + 1, a1))?;
             return self.push(out, QStmt::Store(c, b0));
         }
+        // Cycle 68 (w1-fm4, Rule D): a message into a queue-driven `lop~` / `hip~`'s cutoff inlet: the abstraction's
+        // `[f $1]` (a float stores and continues, a bang continues with the stored fc), then its coefficient chain
+        // (quotes fm4-cycle68 [L1] [L2]) in hvcc's f32 order; the gain (lop~ k / hip~ g) and the rpole coefficient
+        // land in their cells (the __var~f values [V1] the filter reads every sample [R2]).
+        if let Some(c) = self.lop_cell.get(&node).cloned() {
+            if inlet != 1 {
+                return Err(cerr(
+                    n,
+                    &format!("{} inlet {} is not driven by the queue", n.name, inlet),
+                ));
+            }
+            let fcell = c + 2;
+            let f = match &msg[0] {
+                QAtom::F(v) => {
+                    self.push(out, QStmt::Store(fcell, v.clone()))?;
+                    v.clone()
+                }
+                QAtom::Bang => self.let_(out, QE::Load(fcell))?,
+                QAtom::Sym(_) => return Err(cerr(n, QUEUE_VALUE_REFUSAL)),
+            };
+            let (gain, b) = self.lop_chain(n, out, f, n.name == "hip~")?;
+            // [t a a]: outlet 1 first (lop~: b via `- 1` -> sig~; hip~: g via `+ 1` -> `* 0.5`), then outlet 0.
+            if n.name == "hip~" {
+                self.push(out, QStmt::Store(c, gain))?;
+                return self.push(out, QStmt::Store(c + 1, b));
+            }
+            self.push(out, QStmt::Store(c + 1, b))?;
+            return self.push(out, QStmt::Store(c, gain));
+        }
+        // Cycle 68 (w1-fm4, Rule E (a)): a message into a signal-frequency osc~'s phase inlet (sPhasor_onMessage
+        // inlet 1, [O4]); its frequency inlet carries only signals, so nothing else reaches it here.
+        if !self.osc_cell.contains_key(&node) {
+            if let Some(c) = self.phase_cell.get(&node).cloned() {
+                if inlet != 1 {
+                    return Err(cerr(
+                        n,
+                        &format!("osc~ inlet {} is not driven by the queue", inlet),
+                    ));
+                }
+                return self.phase_msg(n, out, msg, c);
+            }
+        }
         // Cycle 59 (B67): a message into a message-driven `sig~` (incl. pd2hv's inserted binop var):
         // sVarf_onMessage [S1] HV_SIMD_NONE `v = msg_getFloat(m, 0)` iff element 0 is a float (a bang /
         // symbol is ignored). Into the frequency inlet of an `osc~`: sPhasor_k_onMessage [S4] inlet 0,
@@ -13982,6 +14160,12 @@ impl<'a> QSim<'a> {
         }
         if let Some(c) = self.osc_cell.get(&node).cloned() {
             if inlet != 0 {
+                // Cycle 68 (w1-fm4, Rule E (b)): sPhasor_k_onMessage inlet 1 ([O5]) on a k-rate osc~ with phase cells.
+                if inlet == 1 {
+                    if let Some(pc) = self.phase_cell.get(&node).cloned() {
+                        return self.phase_msg(n, out, msg, pc);
+                    }
+                }
                 return Err(cerr(n, QUEUE_OSC_PHASE_REFUSAL));
             }
             return match first_f {
@@ -14824,6 +15008,8 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
         line_cell: HashMap::new(),
         bp_cell: HashMap::new(),
         snap_cell: HashMap::new(),
+        lop_cell: HashMap::new(),
+        phase_cell: HashMap::new(),
     };
     // Cycle 59 (B67): every message-driven `sig~` / frequency-driven `osc~` (a control edge into it) gets
     // its state cell FIRST, in node order, so it exists even if no dispatch reaches it. Its init value:
@@ -14866,6 +15052,37 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
                 .insert(n.index, (c, q.max(c_float_literal(0.001))));
             continue;
         }
+        if q_lop_target(&p, n) {
+            // Cycle 68 (w1-fm4, Rule D): gain / b placeholders (init writes the loadbang chain's values) and the
+            // stored cutoff: `[f $1]` holds the creation fc ([L1] `@hv_arg $1 fc float 22050`, [L2] `... fc float 0`).
+            let dflt = if n.name == "lop~" { 22050.0 } else { 0.0 };
+            let fc = match n.args.first() {
+                None => dflt,
+                Some(a) => match a.as_num() {
+                    Some(v) => c_float_literal(v),
+                    None => {
+                        return Err(cerr(
+                            n,
+                            &format!(
+                                "a `{}` cutoff that is not a number is not supported",
+                                n.name
+                            ),
+                        ))
+                    }
+                },
+            };
+            let c = sim.cells.len() as u32;
+            sim.cells.extend([0.0f32, 0.0, fc]);
+            sim.lop_cell.insert(n.index, c);
+            continue;
+        }
+        if q_osc_phase_target(&p, n) {
+            // Cycle 68 (w1-fm4, Rule E): a signal-frequency osc~'s phase cells (bits, pending flag), both 0.
+            let c = sim.cells.len() as u32;
+            sim.cells.extend([0.0f32, 0.0]);
+            sim.phase_cell.insert(n.index, c);
+            continue;
+        }
         if n.name == "sig~" {
             let k = n.args.first().and_then(|a| a.as_num()).unwrap_or(0.0);
             let c = sim.cell(n.index, c_float_literal(k));
@@ -14875,6 +15092,12 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
             let c = sim.cell(n.index, 0.0);
             sim.osc_cell.insert(n.index, c);
             osc_cells.push((n.index, c));
+            if q_has_phase_edge(&p, n) {
+                // Cycle 68 (w1-fm4, Rule E (b)): a k-rate osc~'s phase cells (bits, pending flag), both 0.
+                let pc = sim.cells.len() as u32;
+                sim.cells.extend([0.0f32, 0.0]);
+                sim.phase_cell.insert(n.index, pc);
+            }
         }
     }
     // Cycle 67 (w1-fm3, Rule C): each queue-lowered snapshot~'s armed cell (0 = __HV_SAMPLE_NULL, sSample_init
@@ -15126,6 +15349,10 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
     bp_cells.sort_unstable();
     let mut rand_cells = sim.rand_cells.clone();
     rand_cells.sort_unstable();
+    let mut lop_cells: Vec<(usize, u32)> = sim.lop_cell.iter().map(|(n, c)| (*n, *c)).collect();
+    lop_cells.sort_unstable();
+    let mut phase_cells: Vec<(usize, u32)> = sim.phase_cell.iter().map(|(n, c)| (*n, *c)).collect();
+    phase_cells.sort_unstable();
     let phasor_nodes: Vec<usize> = osc_cells
         .iter()
         .map(|(n, _)| *n)
@@ -15147,6 +15374,8 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
         bp_cells,
         envs,
         snaps,
+        lop_cells,
+        phase_cells,
     })
 }
 
@@ -15467,8 +15696,9 @@ mod misc_tests {
             "{}",
             e
         );
+        // Cycle 68: `lop~`'s cutoff is a queue target now (Rule D); `phasor~`'s phase inlet is still refused.
         let snap = "#N canvas 0 0 300 200 10;\n#X obj 10 10 r G @hv_param 0 1 0;\n#X obj 10 40 osc~ 220;\n\
-                    #X obj 10 70 snapshot~;\n#X obj 10 100 print S;\n#X obj 100 40 dac~;\n#X obj 100 70 lop~;\n\
+                    #X obj 10 70 snapshot~;\n#X obj 10 100 print S;\n#X obj 100 40 dac~;\n#X obj 100 70 phasor~;\n\
                     #X connect 0 0 5 1;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 1 0 4 0;\n\
                     #X connect 1 0 5 0;\n";
         let p = parse_patch(snap).unwrap();
@@ -17855,6 +18085,112 @@ mod binop_var_tests {
         assert!(!q_phasor_target(&ps, ps.node(1).unwrap()));
     }
 
+    /// Cycle 68 (w1-fm4, Rule D): a parameter into lop~'s cutoff inlet: three cells (k, b, fc = the creation arg),
+    /// a dispatch that stores fc, then b, then k ([t a a]: outlet 1 first); hip~ stores fc, then g, then b; a SIGNAL
+    /// into the cutoff inlet, a control edge into inlet 0, or an edge into inlet 2 is no target.
+    #[test]
+    fn a_parameter_into_a_lop_or_hip_cutoff_runs_its_chain_on_the_queue() {
+        for (cls, fc0, gain_first) in [("lop~ 500", 500.0f32, false), ("hip~", 0.0, true)] {
+            let pd = format!(
+                "{}#X obj 0 0 r Fc @hv_param 0 20000 0;\n#X obj 0 0 sig~ 1;\n#X obj 0 0 {};\n#X obj 0 0 dac~;\n\
+                 #X connect 0 0 2 1;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+                H, cls
+            );
+            let p = parse_patch(&pd).unwrap();
+            assert!(q_lop_target(&p, p.node(2).unwrap()), "{}", cls);
+            assert!(q_sig_target(&p, p.node(2).unwrap()), "{}", cls);
+            let q = qp(&pd);
+            assert_eq!(q.lop_cells.len(), 1, "{}", cls);
+            assert_eq!(q.lop_cells[0].0, 2);
+            let c = q.lop_cells[0].1;
+            assert_eq!(
+                q.cells[c as usize + 2],
+                fc0,
+                "{}: fc cell = the creation arg",
+                cls
+            );
+            let body = q
+                .targets
+                .iter()
+                .find(|t| {
+                    t.body
+                        .iter()
+                        .any(|s| matches!(s, QStmt::Store(x, _) if *x == c + 2))
+                })
+                .map(|t| t.body.clone())
+                .expect("a dispatch writes the fc cell");
+            let pos = |cell: u32| {
+                body.iter()
+                    .position(|s| matches!(s, QStmt::Store(x, _) if *x == cell))
+                    .expect("stored")
+            };
+            assert!(
+                pos(c + 2) < pos(c) && pos(c + 2) < pos(c + 1),
+                "{}: [f $1] first",
+                cls
+            );
+            assert_eq!(
+                pos(c) < pos(c + 1),
+                gain_first,
+                "{}: [t a a] outlet 1 first",
+                cls
+            );
+            for bad in [
+                pd.replace("connect 1 0 2 0", "connect 1 0 2 1"),
+                pd.replace("connect 0 0 2 1", "connect 0 0 2 0"),
+                pd.replace("connect 0 0 2 1", "connect 0 0 2 2"),
+            ] {
+                let pb = parse_patch(&bad).unwrap();
+                assert!(!q_lop_target(&pb, pb.node(2).unwrap()), "{}: {}", cls, bad);
+            }
+        }
+    }
+
+    /// Cycle 68 (w1-fm4, Rule E): a constant phase into a signal-frequency osc~ (bits from phasor_phase_bits + the
+    /// pending flag); a k-rate osc~ with a phase edge gets both its increment cell and phase cells; a run-time phase
+    /// value keeps QUEUE_OSC_PHASE_REFUSAL; a phase that wraps to 1.0 is refused, named.
+    #[test]
+    fn a_constant_phase_message_sets_an_osc_phase_on_the_queue() {
+        let pd = format!(
+            "{}#X obj 0 0 r P @hv_event;\n#X msg 0 0 1.6;\n#X obj 0 0 sig~ 750;\n#X obj 0 0 osc~;\n#X obj 0 0 dac~;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 3 1;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n",
+            H
+        );
+        let p = parse_patch(&pd).unwrap();
+        assert!(q_osc_phase_target(&p, p.node(3).unwrap()));
+        let q = qp(&pd);
+        assert!(q.osc_cells.is_empty());
+        assert_eq!(q.phase_cells.len(), 1);
+        let c = q.phase_cells[0].1;
+        let bits = phasor_phase_bits(1.6).unwrap();
+        assert!(q.targets.iter().any(|t| t
+            .body
+            .windows(2)
+            .any(|w| w[0] == QStmt::SetBits { cell: c, bits }
+                && w[1] == QStmt::Store(c + 1, QV::K(1.0)))));
+        // k-rate (a parameter on the frequency inlet): an increment cell AND phase cells
+        let k = format!(
+            "{}#X obj 0 0 r F @hv_param 0 2000 0;\n#X obj 0 0 r P @hv_event;\n#X msg 0 0 -0.4;\n\
+             #X obj 0 0 osc~ 300;\n#X obj 0 0 dac~;\n#X connect 0 0 3 0;\n#X connect 1 0 2 0;\n\
+             #X connect 2 0 3 1;\n#X connect 3 0 4 0;\n",
+            H
+        );
+        let qk = qp(&k);
+        assert_eq!((qk.osc_cells.len(), qk.phase_cells.len()), (1, 1));
+        // a run-time phase value (a parameter straight into the phase inlet): the cycle-59 refusal, unchanged
+        let rt = format!(
+            "{}#X obj 0 0 r Ph @hv_param 0 1 0;\n#X obj 0 0 osc~ 440;\n#X obj 0 0 dac~;\n\
+             #X connect 0 0 1 1;\n#X connect 1 0 2 0;\n",
+            H
+        );
+        let e = ControlPlan::build(&insert_binop_vars(&parse_patch(&rt).unwrap())).unwrap_err();
+        assert!(e.contains(QUEUE_OSC_PHASE_REFUSAL), "{}", e);
+        // a constant that wraps to exactly 1.0 ((u32)(1.0 * 2^32) is undefined in C)
+        let one = k.replace("msg 0 0 -0.4", "msg 0 0 2");
+        let e = ControlPlan::build(&insert_binop_vars(&parse_patch(&one).unwrap())).unwrap_err();
+        assert!(e.contains(QUEUE_OSC_PHASE_WRAP_REFUSAL), "{}", e);
+    }
+
     /// Cycle 67 (w1-fm3, Rule C): an armed snapshot~ (control + signal into inlet 0) is a queue node both ways: a
     /// Store into its armed cell, one target per snapshot~ in signal order; with an env~ it is refused, named.
     #[test]
@@ -17916,7 +18252,23 @@ mod binop_var_tests {
             H, tgl
         ))
         .unwrap();
-        let e = build_queue(&unfed).unwrap_err();
+        // Cycle 68 (w1-fm4, Rule F): an UNFED unnamed tgl is expanded too (tgl.pd, inert: no loadbang) ...
+        let (xu, _, _) = expand_queue(&unfed).unwrap();
+        assert!(
+            !xu.nodes.iter().any(|n| n.name == "tgl"),
+            "the unfed tgl is expanded"
+        );
+        let qu = build_queue(&unfed).expect("an unfed unnamed tgl is inert on the queue");
+        assert_eq!(qu.phasor_nodes.len(), 1);
+        // ... while a NAMED one keeps QUEUE_HOST_REFUSAL (B26).
+        let named = parse_patch(&format!(
+            "{}#X obj 0 0 r F @hv_param;\n#X obj 0 0 {};\n#X obj 0 0 print T;\n#X obj 0 0 phasor~;\n\
+             #X obj 0 0 dac~;\n#X connect 0 0 3 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n",
+            H,
+            tgl.replace("empty empty empty", "empty nm empty")
+        ))
+        .unwrap();
+        let e = build_queue(&named).unwrap_err();
         assert!(e.contains(QUEUE_HOST_REFUSAL), "{}", e);
     }
 
@@ -17991,17 +18343,21 @@ mod binop_var_tests {
         // corpus-errors row herr35_h01_metro is this shape and MATCHES hvcc, fire1-cycle63/retired/).
         let q = plan(&line).unwrap().unwrap().queue.unwrap();
         assert_eq!(q.line_cells.len(), 1);
-        // A metro into an osc~'s PHASE inlet: the queue's own cause after the static text.
+        // A metro into an osc~'s PHASE inlet with a CONSTANT phase: cycle 68 (w1-fm4, Rule E) lowers it on the queue
+        // (the retired corpus-errors row r60_01 is this shape and MATCHES hvcc, fm4-cycle68/retired/).
         let ph = format!(
             "{}#X obj 0 0 loadbang;\n#X obj 0 0 metro 1;\n#X msg 0 0 0.5;\n#X obj 0 0 osc~ 100;\n#X obj 0 0 dac~;\n\
              #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 1;\n#X connect 3 0 4 0;\n",
             H
         );
-        let e = plan(&ph).unwrap_err();
+        let qph = plan(&ph).unwrap().unwrap().queue.unwrap();
+        assert_eq!((qph.osc_cells.len(), qph.phase_cells.len()), (1, 1));
+        // ... while a phase that wraps to exactly 1.0 keeps the static text with the queue's cause appended.
+        let e = plan(&ph.replace("msg 0 0 0.5", "msg 0 0 2")).unwrap_err();
         assert!(
             e.contains(STATIC_RUNTIME_TIMED_REFUSAL)
                 && e.contains("; the run-time control queue refuses it: ")
-                && e.contains(QUEUE_OSC_PHASE_REFUSAL),
+                && e.contains(QUEUE_OSC_PHASE_WRAP_REFUSAL),
             "{}",
             e
         );
