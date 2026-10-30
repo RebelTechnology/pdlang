@@ -64,6 +64,7 @@ fn run(args: &[String]) -> u8 {
         Some("render-emit-ctx") => render_emit_mul(args, Target::Native, true),
         Some("render-emit-ctx-wasm") => render_emit_mul(args, Target::Wasm, true),
         Some("render-emit-ctx-arm") => render_emit_mul(args, Target::Arm, true),
+        Some("dev") => dev(args),
         Some("--version") => {
             println!("pdlang version {}", env!("CARGO_PKG_VERSION"));
             0
@@ -89,6 +90,63 @@ enum Target {
 }
 
 /// `pdlang render-emit-{mul,ctx}[-wasm|-arm] <file.pd> <out.o> [out.ll] [options]`
+/// Cycle 58: internal test commands (`pdlang dev ...`, the operator's CLI rule: they are not the
+/// public interface). `dev param-info <file.pd>`: the host-parameter descriptor the ctx module
+/// exports (`pdlang_param_info`, docs/STATE-ABI.md "Host parameters"), computed from the front
+/// end alone, one line per entry; floats as their IEEE-754 bits. Exit 0 (also with no
+/// parameter: one `#` line), 13 unreadable, 14 parse error, 15 refused (the diagnostic on stderr).
+fn dev(args: &[String]) -> u8 {
+    match args.get(2).map(|s| s.as_str()) {
+        Some("param-info") => {
+            let Some(pd) = args.get(3) else {
+                eprintln!("usage: pdlang dev param-info <file.pd>");
+                return EXIT_USAGE;
+            };
+            let text = match std::fs::read_to_string(pd) {
+                Ok(t) => t,
+                Err(e) => {
+                    eprintln!("could not read patch {}: {}", pd, e);
+                    return 13;
+                }
+            };
+            let patch = match pdtree::load_patch_file(pd, &text) {
+                Ok(p) => p,
+                Err(pdtree::LoadError::Parse(e)) => {
+                    eprintln!("PARSE FAILED: {}", e);
+                    return 14;
+                }
+                Err(pdtree::LoadError::Refused(ds)) => {
+                    for d in &ds {
+                        eprintln!("{}", d);
+                    }
+                    return 15;
+                }
+            };
+            match pdlang::control::host_params(&patch) {
+                Ok(None) => {
+                    println!("# no host parameters");
+                    0
+                }
+                Ok(Some((desc, _, _))) => {
+                    for line in pdlang::control::param_info_lines(&desc) {
+                        println!("{}", line);
+                    }
+                    0
+                }
+                Err(e) => {
+                    eprintln!("{}", e);
+                    15
+                }
+            }
+        }
+        _ => {
+            eprintln!("pdlang: error: unknown dev command");
+            eprint!("{}", usage());
+            EXIT_USAGE
+        }
+    }
+}
+
 /// Parse the patch, print the parse dump, lower it through the graph walk
 /// (`ctx_abi`: the persistent-state ABI module instead of `pdlang_render`),
 /// verify, emit the object for `target`, then print the `.ll` (after emission, so

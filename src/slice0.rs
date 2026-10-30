@@ -4761,7 +4761,9 @@ fn build_graph_module_inner<'ctx>(
             || patch
                 .nodes
                 .iter()
-                .any(|n| crate::control::is_midi_obj(n) || n.name == "midiout");
+                .any(|n| crate::control::is_midi_obj(n) || n.name == "midiout")
+            // Cycle 58: so does a patch with a host parameter (an extern receive / send).
+            || crate::control::has_host_param(patch);
         // Cycle 40: a dac~-less patch made ONLY of lowered control objects
         // (hvcc's test-empty_patch / test-hanging_binop: no dac~, no print op)
         // renders silent stereo too (docs/STATE-ABI.md).
@@ -8226,6 +8228,7 @@ fn emit_ctx_process<'ctx>(
             run: q.run,
             print_ctx: pctx,
             send: q.send,
+            params: q.params.clone(),
         }),
         k: ctl_k_slots
             .iter()
@@ -8406,7 +8409,112 @@ fn emit_ctx_process<'ctx>(
                 .unwrap();
             builder.build_return(Some(&r)).unwrap();
         }
+        // 6. Cycle 58 (B60 step 3): `int32_t pdlang_param_info(int32_t index, pdlang_param_info_t
+        // *info)`, the exported parameter descriptor (docs/STATE-ABI.md "Host parameters"):
+        // emitted ONLY for a patch with an extern receive / send, so every other module is
+        // byte-identical.
+        if let Some(q) = cl.queue.as_ref() {
+            if !q.params.is_empty() {
+                build_param_info(module, builder, &q.params);
+            }
+        }
     }
+}
+
+/// Cycle 58 (B60 step 3): the descriptor function. hvcc's `getParameterInfo(index, info)`
+/// (quotes [G4] [H1]) with the same field prefix {name, hash, type, min, max, default} and two
+/// more strings {raw, type}; entries 0..k = hvcc's extern receivers in its order, then the out
+/// parameters, then the out events (hvcc lists those only in its header enums, [G5]). Returns
+/// the number of entries; `info == NULL` only counts; an index out of range fills hvcc's
+/// "invalid parameter index" entry.
+fn build_param_info<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    ps: &[crate::control::HostParam],
+) {
+    let c = module.get_context();
+    let i32t = c.i32_type();
+    let f32t = c.f32_type();
+    let ptrt = c.ptr_type(AddressSpace::default());
+    let st = c.struct_type(
+        &[
+            ptrt.into(),
+            i32t.into(),
+            i32t.into(),
+            f32t.into(),
+            f32t.into(),
+            f32t.into(),
+            ptrt.into(),
+            ptrt.into(),
+        ],
+        false,
+    );
+    let fty = i32t.fn_type(&[i32t.into(), ptrt.into()], false);
+    let f = module.add_function("pdlang_param_info", fty, Some(Linkage::External));
+    let idx = f.get_nth_param(0).unwrap().into_int_value();
+    let info = f.get_nth_param(1).unwrap().into_pointer_value();
+    let count = i32t.const_int(ps.len() as u64, false);
+    let entry = c.append_basic_block(f, "entry");
+    let bfill = c.append_basic_block(f, "fill");
+    let bnull = c.append_basic_block(f, "null");
+    builder.position_at_end(entry);
+    let isnull = builder.build_is_null(info, "isnull").unwrap();
+    builder
+        .build_conditional_branch(isnull, bnull, bfill)
+        .unwrap();
+    builder.position_at_end(bnull);
+    builder.build_return(Some(&count)).unwrap();
+    builder.position_at_end(bfill);
+    let bdef = c.append_basic_block(f, "invalid");
+    let cases: Vec<_> = (0..ps.len())
+        .map(|i| {
+            (
+                i32t.const_int(i as u64, false),
+                c.append_basic_block(f, "p"),
+            )
+        })
+        .collect();
+    builder.build_switch(idx, bdef, &cases).unwrap();
+    let store = |name: &str, hash: u32, ty: u32, v: [f32; 3], raw: &str, vt: &str, tag: &str| {
+        let s = |s: &str, nm: &str| {
+            builder
+                .build_global_string_ptr(s, nm)
+                .unwrap()
+                .as_pointer_value()
+        };
+        let fields: [inkwell::values::BasicValueEnum; 8] = [
+            s(name, &format!("pi.{}.name", tag)).into(),
+            i32t.const_int(hash as u64, false).into(),
+            i32t.const_int(ty as u64, false).into(),
+            f32t.const_float(v[0] as f64).into(),
+            f32t.const_float(v[1] as f64).into(),
+            f32t.const_float(v[2] as f64).into(),
+            s(raw, &format!("pi.{}.raw", tag)).into(),
+            s(vt, &format!("pi.{}.type", tag)).into(),
+        ];
+        for (k, x) in fields.iter().enumerate() {
+            let p = builder
+                .build_struct_gep(st, info, k as u32, "pi.f")
+                .unwrap();
+            builder.build_store(p, *x).unwrap();
+        }
+        builder.build_return(Some(&count)).unwrap();
+    };
+    for (i, (_, bb)) in cases.iter().enumerate() {
+        builder.position_at_end(*bb);
+        let p = &ps[i];
+        store(
+            &p.name,
+            p.hash,
+            p.ptype,
+            [p.min, p.max, p.def],
+            &p.raw,
+            &p.vtype,
+            &i.to_string(),
+        );
+    }
+    builder.position_at_end(bdef);
+    store("invalid parameter index", 0, 0, [0.0; 3], "", "", "x");
 }
 
 /// Build the `pdlang_render` module for a patch given as TEXT, by parsing it and
@@ -17035,6 +17143,8 @@ struct QueueRt<'ctx> {
     print_ctx: PointerValue<'ctx>,
     /// Cycle 54: `pdlang_q_send` (only with host targets).
     send: Option<FunctionValue<'ctx>>,
+    /// Cycle 58: the parameter descriptor (exported by the ctx ABI only, `pdlang_param_info`).
+    params: Vec<crate::control::HostParam>,
 }
 
 /// Every constant ms a `SetMs` statement uses (their samples are computed by init).
@@ -17176,6 +17286,7 @@ fn build_queue_init<'ctx>(
         run,
         print_ctx,
         send,
+        params: q.params.clone(),
     }
 }
 
@@ -18829,5 +18940,342 @@ mod host_output_tests {
         let m = build("#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X msg 0 30 5;\n#X obj 0 60 pgmout;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n");
         assert!(m.get_function("pdlang_host_send").is_some());
         assert!(m.get_function("pdlang_send_message").is_none());
+    }
+}
+
+/// Cycle 58 (w1-hvparam, B60 step 3): host parameters through the ctx ABI.
+#[cfg(test)]
+mod host_param_tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    #[repr(C)]
+    struct Atom {
+        ty: u32,
+        f: f32,
+        s: *const std::os::raw::c_char,
+    }
+
+    /// `pdlang_param_info_t` (docs/STATE-ABI.md "Host parameters").
+    #[repr(C)]
+    struct Info {
+        name: *const std::os::raw::c_char,
+        hash: u32,
+        ty: i32,
+        min: f32,
+        max: f32,
+        def: f32,
+        raw: *const std::os::raw::c_char,
+        vtype: *const std::os::raw::c_char,
+    }
+
+    thread_local! {
+        static SEEN: RefCell<Vec<(u32, String, String)>> = const { RefCell::new(Vec::new()) };
+    }
+
+    extern "C" fn print_hook(
+        _c: *mut u8,
+        label: *const std::os::raw::c_char,
+        ts: u32,
+        a: *const Atom,
+        n: i32,
+    ) {
+        let l = unsafe { std::ffi::CStr::from_ptr(label) }
+            .to_string_lossy()
+            .into_owned();
+        let atoms = unsafe { std::slice::from_raw_parts(a, n as usize) };
+        let t: Vec<String> = atoms
+            .iter()
+            .map(|x| match x.ty {
+                0 => "bang".to_string(),
+                1 => format!("{:?}", x.f),
+                _ => unsafe { std::ffi::CStr::from_ptr(x.s) }
+                    .to_string_lossy()
+                    .into_owned(),
+            })
+            .collect();
+        SEEN.with(|s| s.borrow_mut().push((ts, l, t.join(" "))));
+    }
+
+    extern "C" fn send_hook(_c: *mut u8, hash: u32, ts: u32, f: *const f32, n: i32) {
+        let v: Vec<String> = unsafe { std::slice::from_raw_parts(f, n as usize) }
+            .iter()
+            .map(|x| format!("{:?}", x))
+            .collect();
+        let l = format!("{}{:08x}", crate::control::HOST_SEND_LABEL, hash);
+        SEEN.with(|s| s.borrow_mut().push((ts, l, v.join(" "))));
+    }
+
+    type Ev = crate::control::HostEvent;
+
+    /// A param_vectors.py event list: a receiver NAME is hashed with hvcc's hash (pdlang's
+    /// `hv_hash_str`, unit-tested against hvcc's constants since cycle 54).
+    fn events(text: &str) -> Vec<Ev> {
+        let mut v = Vec::new();
+        for l in text.lines() {
+            let t: Vec<&str> = l.split_whitespace().collect();
+            match t.first() {
+                Some(&"send") => v.push(Ok((
+                    match t[1].strip_prefix("0x") {
+                        Some(h) => u32::from_str_radix(h, 16).unwrap(),
+                        None => crate::control::hv_hash_str(t[1]),
+                    },
+                    t[2].parse().unwrap(),
+                    t[3..].iter().map(|x| x.parse().unwrap()).collect(),
+                ))),
+                Some(&"process") => v.push(Err(t[1].parse().unwrap())),
+                _ => {}
+            }
+        }
+        v
+    }
+
+    fn engine<'c>(
+        ctx: &'c Context,
+        pd: &str,
+    ) -> (Module<'c>, inkwell::execution_engine::ExecutionEngine<'c>) {
+        use inkwell::targets::{InitializationConfig, Target};
+        use inkwell::OptimizationLevel;
+        Target::initialize_native(&InitializationConfig::default()).expect("native target");
+        let patch = pdparse::parse_patch(pd).unwrap();
+        let m = build_ctx_module_from_graph_seeded(ctx, "t", &patch, None).expect("lowers");
+        m.verify().expect("verifies");
+        let ee = m
+            .create_jit_execution_engine(OptimizationLevel::None)
+            .expect("jit");
+        if let Some(f) = m.get_function("pdlang_host_print") {
+            ee.add_global_mapping(&f, print_hook as *const () as usize);
+        }
+        if let Some(f) = m.get_function("pdlang_host_send") {
+            ee.add_global_mapping(&f, send_hook as *const () as usize);
+        }
+        (m, ee)
+    }
+
+    /// JIT run: prints and host sends in one trace (their order matters); `process n` split
+    /// into `parts`. Returns (trace, pdlang_send_message results).
+    fn jit(pd: &str, ev: &[Ev], parts: &[u32]) -> (Vec<(u32, String, String)>, Vec<i32>) {
+        let ctx = Context::create();
+        let (_m, ee) = engine(&ctx, pd);
+        type SizeFn = unsafe extern "C" fn() -> i32;
+        type InitFn = unsafe extern "C" fn(*mut u8, f64);
+        type ProcFn = unsafe extern "C" fn(*mut u8, *mut f32, i32);
+        type SendFn = unsafe extern "C" fn(*mut u8, u32, f64, *const f32, i32) -> i32;
+        let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
+        let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
+        let proc_ = unsafe { ee.get_function::<ProcFn>("pdlang_process") }.unwrap();
+        let send = unsafe { ee.get_function::<SendFn>("pdlang_send_message") }.ok();
+        let sz = unsafe { size.call() } as usize;
+        let mut ctxbuf = vec![0xA5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5u128; sz / 16 + 1];
+        let cp = ctxbuf.as_mut_ptr() as *mut u8;
+        let mut out = vec![0f32; 2 * 4096];
+        SEEN.with(|s| s.borrow_mut().clear());
+        unsafe { init.call(cp, 48000.0) };
+        let mut rcs = Vec::new();
+        let mut k = 0usize;
+        for e in ev {
+            match e {
+                Ok((h, ms, f)) => {
+                    if let Some(s) = &send {
+                        rcs.push(unsafe { s.call(cp, *h, *ms, f.as_ptr(), f.len() as i32) });
+                    }
+                }
+                Err(n) => {
+                    let mut left = *n;
+                    while left > 0 {
+                        let c = parts[k % parts.len()].min(left);
+                        k += 1;
+                        unsafe { proc_.call(cp, out.as_mut_ptr(), c as i32) };
+                        left -= c;
+                    }
+                }
+            }
+        }
+        (SEEN.with(|s| s.borrow().clone()), rcs)
+    }
+
+    fn plan(pd: &str) -> crate::control::QueuePlan {
+        crate::control::ControlPlan::build(&pdparse::parse_patch(pd).unwrap())
+            .unwrap()
+            .unwrap()
+            .queue
+            .expect("a queue plan")
+    }
+
+    fn reference(pd: &str, ev: &[Ev]) -> (Vec<(u32, String, String)>, Vec<i32>) {
+        let (p, rc) = plan(pd).run_host(48000.0, ev);
+        let p = p
+            .into_iter()
+            .map(|(ts, l, v)| {
+                let a: Vec<String> = v
+                    .iter()
+                    .map(|x| match x {
+                        crate::control::TVal::Bang => "bang".to_string(),
+                        crate::control::TVal::F(f) => format!("{:?}", f),
+                        crate::control::TVal::S(s) => s.clone(),
+                    })
+                    .collect();
+                (ts, l, a.join(" "))
+            })
+            .collect();
+        (p, rc)
+    }
+
+    const PROBES: [&str; 6] = [
+        "p58a_two_params_one_instant",
+        "p58b_del_to_param_send",
+        "p58c_owl_default_quirk",
+        "p58d_digit_name_event_out",
+        "p58e_heavytest_ctl",
+        "p58f_unconnected_externs",
+    ];
+
+    fn probe(p: &str) -> (String, String) {
+        let b = format!(
+            "{}/../harness/evidence/hvparam-cycle58/probes/{}",
+            env!("CARGO_MANIFEST_DIR"),
+            p
+        );
+        (
+            std::fs::read_to_string(format!("{}.pd", b)).unwrap(),
+            std::fs::read_to_string(format!("{}.events.txt", b)).unwrap(),
+        )
+    }
+
+    /// Every cycle-58 probe: the JIT's prints + host sends (and send results) equal the reference
+    /// machine, for block partitions 1024 and 1,7,64,480,13; a bang (n = 0) reaches an @hv_event
+    /// receiver; n = 0 to a float-only receiver and 5 floats are refused (0), an unknown hash is 1.
+    #[test]
+    fn jit_equals_reference_host_params() {
+        for p in PROBES {
+            let (pd, evs) = probe(p);
+            let mut ev = events(&evs);
+            ev.insert(0, Ok((0x0BAD_F00D, 0.0, vec![1.0])));
+            ev.push(Err(64));
+            let want = reference(&pd, &ev);
+            assert!(!want.0.is_empty(), "{}", p);
+            assert_eq!(jit(&pd, &ev, &[1024]), want, "{}", p);
+            assert_eq!(jit(&pd, &ev, &[1, 7, 64, 480, 13]), want, "{}", p);
+        }
+        let (pd, _) = probe("p58a_two_params_one_instant");
+        let a = crate::control::hv_hash_str("A");
+        let b = crate::control::hv_hash_str("B");
+        let ev = vec![
+            Ok((a, 0.0, vec![])),
+            Ok((a, 0.0, vec![1.0, 2.0, 3.0, 4.0, 5.0])),
+            Ok((b, 0.0, vec![])),
+            Ok((0x0BAD_F00D, 0.0, vec![])),
+            Err(16),
+        ];
+        let (p, rc) = jit(&pd, &ev, &[16]);
+        assert_eq!(rc, vec![0, 0, 1, 1]);
+        assert_eq!(p, vec![(0, "B".to_string(), "bang".to_string())]);
+        assert_eq!((p, rc), reference(&pd, &ev));
+    }
+
+    /// The JIT's `pdlang_param_info` returns the plan's descriptor field by field (and the count
+    /// for a NULL info, hvcc's "invalid parameter index" entry past the end).
+    #[test]
+    fn param_info_reads_back_the_plan() {
+        type InfoFn = unsafe extern "C" fn(i32, *mut Info) -> i32;
+        let s = |p: *const std::os::raw::c_char| {
+            unsafe { std::ffi::CStr::from_ptr(p) }
+                .to_string_lossy()
+                .into_owned()
+        };
+        for p in PROBES {
+            let (pd, _) = probe(p);
+            let want = plan(&pd).params;
+            assert!(!want.is_empty(), "{}", p);
+            let ctx = Context::create();
+            let (_m, ee) = engine(&ctx, &pd);
+            let f = unsafe { ee.get_function::<InfoFn>("pdlang_param_info") }.expect("exported");
+            let n = unsafe { f.call(0, std::ptr::null_mut()) };
+            assert_eq!(n as usize, want.len(), "{}", p);
+            for (i, w) in want.iter().enumerate() {
+                let mut x = Info {
+                    name: std::ptr::null(),
+                    hash: 0,
+                    ty: -1,
+                    min: f32::NAN,
+                    max: f32::NAN,
+                    def: f32::NAN,
+                    raw: std::ptr::null(),
+                    vtype: std::ptr::null(),
+                };
+                assert_eq!(unsafe { f.call(i as i32, &mut x) }, n);
+                assert_eq!(
+                    (
+                        s(x.name),
+                        x.hash,
+                        x.ty as u32,
+                        x.min.to_bits(),
+                        x.max.to_bits(),
+                        x.def.to_bits(),
+                        s(x.raw),
+                        s(x.vtype)
+                    ),
+                    (
+                        w.name.clone(),
+                        w.hash,
+                        w.ptype,
+                        w.min.to_bits(),
+                        w.max.to_bits(),
+                        w.def.to_bits(),
+                        w.raw.clone(),
+                        w.vtype.clone()
+                    ),
+                    "{} entry {}",
+                    p,
+                    i
+                );
+            }
+            let mut x = Info {
+                name: std::ptr::null(),
+                hash: 7,
+                ty: 7,
+                min: 1.0,
+                max: 1.0,
+                def: 1.0,
+                raw: std::ptr::null(),
+                vtype: std::ptr::null(),
+            };
+            assert_eq!(unsafe { f.call(n, &mut x) }, n);
+            assert_eq!(
+                (s(x.name), x.hash, x.ty, x.min, s(x.raw)),
+                (
+                    "invalid parameter index".to_string(),
+                    0,
+                    0,
+                    0.0,
+                    String::new()
+                )
+            );
+        }
+    }
+
+    /// `pdlang_param_info` exists ONLY in a module with an extern receive / send; a MIDI module
+    /// (cycles 54 / 55: its libs' extern sends are not parameters) and a plain queue patch have none.
+    #[test]
+    fn param_info_only_when_needed() {
+        let ctx = Context::create();
+        let build = |pd: &str| {
+            build_ctx_module_from_graph_seeded(&ctx, "t", &pdparse::parse_patch(pd).unwrap(), None)
+                .unwrap()
+        };
+        let (pd, _) = probe("p58b_del_to_param_send");
+        let m = build(&pd);
+        assert!(m.get_function("pdlang_param_info").is_some());
+        assert!(m.get_function("pdlang_host_send").is_some());
+        let m = build("#N canvas 0 0 100 100 10;\n#X obj 0 0 notein;\n#X obj 0 30 print n;\n#X connect 0 0 1 0;\n");
+        assert!(m.get_function("pdlang_param_info").is_none());
+        let m = build("#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X msg 0 30 5;\n#X obj 0 60 pgmout;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n");
+        assert!(m.get_function("pdlang_param_info").is_none());
+        let m = build("#N canvas 0 0 100 100 10;\n#X obj 0 0 metro 10;\n#X obj 0 30 print m;\n#X obj 0 60 loadbang;\n#X connect 0 0 1 0;\n#X connect 2 0 0 0;\n");
+        assert!(m.get_function("pdlang_param_info").is_none());
+        // the render ABI never exports it
+        let r = build_module_from_graph(&ctx, "r", &pdparse::parse_patch(&pd).unwrap())
+            .expect("the render ABI lowers it");
+        assert!(r.get_function("pdlang_param_info").is_none());
     }
 }

@@ -540,4 +540,69 @@ thumbv7em: the firmware).
   has no host receiver, so no `pdlang_send_message` and no `q_hcnt` word (unit test `host_send_import_only_when_needed`).
 - **Scope (refused).** `midiout` (MIDIOUT_REFUSAL, r55_01); a MIDI output object in a patch whose control part touches the
   signal graph (r55_02); creation args beyond the abstraction's `\$k` (r55_03); a message into a `s __hv_<x>out
-  @hv_param` that is not exactly that many floats (r55_04). Any other `s <name> @hv_param` keeps its earlier refusal.
+  @hv_param` that is not exactly that many floats (r55_04). Any other `s <name> @hv_param` keeps its earlier refusal (until
+  cycle 58: it is a host parameter send now, "Host parameters" below).
+
+## Host parameters: `pdlang_param_info`, extern receives and sends (cycle 58, B60 step 3)
+
+```c
+typedef struct {
+  const char *name;   /* hvcc's display name (the receive / send name as written) */
+  uint32_t hash;      /* hvcc's hash of the name (hv_string_to_hash)               */
+  int32_t type;       /* hvcc's HvParameterType: 0 PARAMETER_IN, 1 PARAMETER_OUT,
+                         2 EVENT_IN, 3 EVENT_OUT                                     */
+  float min, max, def;/* the values hvcc's generated C carries; an event: 0, 0, 0   */
+  const char *raw;    /* the `@raw` / `@owl` value ("" if none)                     */
+  const char *vtype;  /* the `@hv_param` type argument ("float" by default, "" for a
+                         `@raw` / `@owl`-only declaration)                          */
+} pdlang_param_info_t;
+int32_t pdlang_param_info(int32_t index, pdlang_param_info_t *info);  /* returns the entry count */
+```
+
+hvcc's `hv_getParameterInfo(c, index, info)` (quotes: `harness/evidence/hvparam-cycle58/hvcc_quotes.txt` [G4] [H1] [H5])
+extended: the first six fields are `HvParameterInfo`'s, in its order; `raw` and `vtype` are added (hvcc keeps them only in its IR
+json / generator metadata). Exported ONLY by the ctx ABI, and ONLY for a patch with an extern receive or send of the
+parameter path; every other module has no such symbol and the same bytes (compare-bin vs debug `7d127c4`: corpus 2388 / 0,
+master's corpus-errors 1062 / 0, negative 336 / 0; `harness/evidence/hvparam-cycle58/logs/compare_bin_*`). Unit tests
+`param_info_only_when_needed`, `param_info_reads_back_the_plan`.
+
+- **Which declarations.** `r` / `receive` / `s` / `send` whose 2nd argument is `@hv_param` or `@hv_event`, or whose arguments
+  hold a whole `@raw` or (deprecated) `@owl` element, exactly as pd2hv decides it ([P1] [P3] [P5]): `@hv_param [min max default
+  type]` starts from 0 / 1 / 0.5 / "float" and is overwritten in order; `@raw` / `@owl` (every `owl` in every token read as `raw`,
+  so `@owl Bowl` gives raw `Braw`) set raw = the next token, min / max / default from the up to three numbers after it, or from
+  `@raw_min` / `@raw_max` / `@raw_default`; a default never given is `(max - min) / 2` (NOT the midpoint); `@raw` / `@owl` force
+  the kind to "param" and are not range-checked (witch-template's `Rate @owl E 4000 10 1000` has min 4000 > max 10). The MIDI
+  output abstractions' `s __hv_<x>out @hv_param` stay cycle 55's ("Host output" above; hvcc filters them from its out
+  parameters too, [C2]).
+- **Which entries, in what order.** hvcc drops a receive with no outgoing connection and a send with no incoming one before
+  anything else ([V6] [V7]); the rest: entries `0 .. k-1` = the extern RECEIVERS in hvcc's key order (all receives of one name
+  grouped, [V3]; the key is the name with a `_` before a leading digit, [V4]; params and events interleaved, as
+  getParameterInfo lists them), then the out PARAMETERS, then the out EVENTS, each in key order ([C2] [G5]: hvcc lists sends
+  only in its header enums). hvcc's getParameterInfo returns `k` (receivers only); `pdlang_param_info` returns ALL entries.
+- **Values.** `min` / `max` / `def` = hvcc's `{{v.attributes.min}}f` (the Python float's repr read as a C float literal,
+  `c_float_literal`); an event (in or out) carries 0 / 0 / 0 as getParameterInfo does. Measured equal to hvcc's metadata
+  field by field (floats as IEEE-754 bits) on every cycle-58 probe and both OWL targets (`harness/param_vectors.py`
+  columns descN / descW / descD).
+- **Arguments.** `info == NULL`: only the count. `index` in range: the entry (pointers to module constants, valid for the
+  module's lifetime). Out of range: hvcc's `"invalid parameter index"`, hash 0, type 0, 0 / 0 / 0, `raw` = `vtype` = "".
+  Callable at any time (it reads no ctx state; no `ctx` argument).
+- **Host input to an extern receive** = `pdlang_send_message(ctx, hash, delay_ms, atoms, n)` ("Host message input"): every
+  extern receive name is a HOST receiver (one dispatch target per float count 1..=4), and an `@hv_event` receiver also takes
+  **`n = 0` = a bang** (hvcc's `hv_sendBangToReceiver`, [H2] [H3]); `n = 0` to a float-only receiver returns 0. hvcc never
+  sends a parameter's default at init ([G3]: the constructor schedules only the loadbang) and never clamps a host value to
+  [min, max] (metadata only; probe p58a sends 12 to a max-10 receiver and both print 12). The same timestamps, queue order and
+  results as cycle 54; an unconnected extern receive is a target that dispatches to nothing (hvcc: queued and dropped).
+- **Host output from an extern send** = `pdlang_host_send(ctx, hash, ts, floats, n)` ("Host output"): called synchronously
+  BEFORE the in-patch receivers of the name ([G2], probe p58b), with `n` = 1..=4 floats or **`n = 0` = a bang**; any other
+  message (a symbol, 5+ floats) is refused (PARAM_SEND_SHAPE_REFUSAL, r58_04). The NAME is not passed: a host maps the hash
+  through `pdlang_param_info` (`harness/pdlang_param_shim.c` does).
+- **Layout.** As cycle 54's host input (cell group 4r with `q_hcnt`) whenever the patch has an extern receive; an
+  `@hv_event` name adds one bang target. No cell is added for the descriptor (constants) or for a send.
+- **Scope (refused).** A host parameter in a patch whose control part has an edge to or from a signal object
+  (PARAM_SIGNAL_REFUSAL, r58_01: both OWL targets stop here, hvcc accepts); shapes hvcc REJECTS, with hvcc's cause (default
+  outside [min, max] r58_03, conflicting attributes r58_02 or kinds r58_09 of one receiver name, a `@raw_*` key without a
+  value r58_07, a name outside [A-Za-z0-9_] r58_08, names differing only in case); shapes pdlang does not reproduce, the
+  cause named (PARAM_SHAPE_REFUSAL): a non-numeric min / max / default (hvcc warns and keeps the values read so far, r58_06),
+  a result that depends on Python's set iteration order (`@raw`'s numbers and a `@raw_<key>` for the same key, r58_05: hvcc
+  gives min 0.0 or 0.2 depending on PYTHONHASHSEED, measured), a non-finite value, a numeric name / raw value / type token,
+  a priority beside `@raw`, two extern sends of one name with different attributes.

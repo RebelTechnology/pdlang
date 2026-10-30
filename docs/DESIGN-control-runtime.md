@@ -1224,3 +1224,45 @@ and the rc scan = `predicted.txt` (10 rc changes: the 5 targets x 2). Unit tests
 `hv_assert(0)` stubs [H2-H13 H15]; those legs are not reproduced, as for every control row). The libm agreement is measured only at `%g` precision on the probed values; a 1-ulp libm difference
 between targets would be invisible to these rows (not characterised: none was observed). ARM: link only (newlib's libm is not
 executed, R15). test_bitsafe (`expr~`) stays refused.
+
+## 26. Host parameters: `@hv_param` / `@hv_event` / `@raw` / `@owl` receives and sends, the descriptor (cycle 58, B60 step 3)
+
+Quotes (file:line, verbatim): `harness/evidence/hvparam-cycle58/hvcc_quotes.txt` (`quotes.py`, 24 blocks, stale 0; blocks
+[V6] [V7] were added after the first oracle run, see below). hvcc's own result on the targets and the generated C of two
+probes (an extern receive, an extern send): `hvcc_gen_C.txt` (`gen_c.py`). Code: `Project/src/control.rs` (`ExternKind`,
+`ExternAttrs`, `extern_decl`, `parse_pd_raw_args`, `host_params`, `HostParam`, `param_info_lines`, `has_host_param`,
+`qbus_name`, the routing in `build_on_stack`, `build_queue`'s host targets / `param_send`, QSim's `s` branch,
+PARAM_SIGNAL_REFUSAL / PARAM_SHAPE_REFUSAL / PARAM_SEND_SHAPE_REFUSAL), `Project/src/slice0.rs` (`build_param_info` =
+`pdlang_param_info`), `Project/src/main.rs` (`pdlang dev param-info`). ABI: `docs/STATE-ABI.md` "Host parameters". Oracle:
+`harness/param_vectors.py`, `harness/param_hv_main.c`, `harness/pdlang_param_shim.c`.
+
+**hvcc's semantics** (quoted). pd2hv decides the extern per object ([P1] [P3] [P5]: the attribute walk, the range ERROR,
+`replace_owl`, the `@raw` numbers and keys, default = (max - min) / 2, no range check on `@raw`); hv2ir REMOVES a receive with
+no outgoing and a send with no incoming connection ([V6] [V7]), then applies the name rule ([V1] [V2]) and groups the
+receives of one name ([V3]: one kind, one attribute dict); the hvcc stage checks capitals per list ([C1]) and builds the in /
+out lists ([C2]); ir2c lists the receivers in key order in getParameterInfo ([G1] [G4]) and the sends only in its header enums
+([G5]); an extern send calls the send hook first ([G2]); the constructor sends no default ([G3]); a host message is queued
+with `blockStart + delay` ([H4], as cycle 54).
+
+**Built.** A patch with a parameter-path extern goes to the run-time queue path (§14, §22), decoupled from the signal graph or
+refused (PARAM_SIGNAL_REFUSAL). hvcc's own errors on the declarations come first, as hvcc's cause (`HVCC_REJECTS`); every
+shape whose hvcc result pdlang cannot reproduce exactly is refused with that cause (PARAM_SHAPE_REFUSAL: a non-numeric attribute
+hvcc only warns about, a Python-set-order-dependent `@raw` combination, a non-finite value, ...). In the queue: every extern
+receive name is a host receiver (targets for 1..=4 floats, + a bang target for `@hv_event`, n = 0); every extern send becomes
+`QStmt::HostSend` (1..=4 floats, or no atom for a bang) before its bus receivers; the plan carries the descriptor
+(`QueuePlan::params`) that slice0 emits as `pdlang_param_info`. Every patch without such an extern is unchanged (compare-bin
+0 differing on all three corpora, rc scan 0 changes, as predicted in `predicted.txt` before the run).
+
+**Measured** (`harness/evidence/hvparam-cycle58.txt`). Probes p58a-f (goldens hand-written from the quotes, committed before
+any run): PASS all 7 trace columns + ARM + the three descriptor columns, hvcc's own build agreeing with every golden; n58
+rejected. HeavyTest.pd and witch-template.pd (verbatim): descriptors equal hvcc's field by field; both refused with
+PARAM_SIGNAL_REFUSAL (parameters drive `*~` / `osc~`), witch-template also needs `adc~` (B66). test_extern_names_capitals:
+hvcc REJECTS it (hvcc stage), pdlang refuses with the same cause; it stays an expect-error row. The first oracle run found that
+hvcc drops unconnected externs (witch-template's `Button1` / `Button4`): [V6] [V7] were quoted then and the rule implemented;
+probe p58f covers it.
+
+**Honest limits.** Control-only patches (the OWL path's real shape, a parameter driving the signal graph, is the next step);
+1..=4 floats or a bang from / to the host (no symbol); hvcc's warnings (a removed unconnected extern, a non-numeric attribute)
+are not printed by pdlang; the float attributes go through `c_float_literal` (token -> f64 -> shortest repr -> f32 parse), the
+same pipeline as hvcc's (token -> Python float -> repr -> C float literal), so equal by construction (and measured equal on
+every value tested). HV_SIMD_NONE timing only; ARM: link only.
