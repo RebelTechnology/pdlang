@@ -16470,3 +16470,180 @@ mod host_param_decl_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod binop_var_tests {
+    //! Cycle 59 (w1-paramsig, B67 + B65 e): pd2hv's `var` insertion at a VANILLA signal binop inlet fed only by
+    //! control, hv2ir's `fc` var, the arg-less `+~` / `-~` k = 0, and the run-time queue's sig~ / osc~ cells
+    //! (`harness/evidence/paramsig-cycle59/hvcc_quotes.txt` [P1] [P2] [V2] [S1] [S3] [S4]).
+    use super::*;
+    use crate::pdparse::parse_patch;
+
+    fn e(s: usize, so: usize, d: usize, di: usize) -> Edge {
+        Edge {
+            src_node: s,
+            src_outlet: so,
+            dst_node: d,
+            dst_inlet: di,
+        }
+    }
+
+    #[test]
+    fn control_only_left_inlet_gets_a_var_with_its_edges_appended() {
+        // r Osc1 -> *~ 2000 (left) and -> s Send1: the re-pointed edge goes LAST ([P2]).
+        let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 *~ 2000;\n#X obj 0 0 r Osc1;\n#X obj 0 0 s Send1;\n\
+                  #X obj 0 0 dac~;\n#X connect 1 0 0 0;\n#X connect 1 0 2 0;\n#X connect 0 0 3 0;\n";
+        let p = parse_patch(pd).unwrap();
+        let q = insert_binop_vars(&p);
+        let v = q.nodes.last().unwrap();
+        assert_eq!((v.name.as_str(), v.args.clone()), ("sig~", vec![Arg::Num(0.0)]));
+        assert_eq!(q.node(0).unwrap().args, vec![Arg::Num(2000.0)], "the arg stays (f_)");
+        let i = v.index;
+        assert_eq!(
+            q.edges,
+            vec![e(1, 0, 2, 0), e(0, 0, 3, 0), e(i, 0, 0, 0), e(1, 0, i, 0)]
+        );
+    }
+
+    #[test]
+    fn control_right_inlet_with_an_arg_is_hv2ir_fc() {
+        // osc~ -> *~ 3 (left signal), r K -> right: `sig~ 3` into inlet 1, the binop loses its arg ([V2]).
+        let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 osc~ 440;\n#X obj 0 0 *~ 3;\n#X obj 0 0 r K;\n\
+                  #X connect 0 0 1 0;\n#X connect 2 0 1 1;\n";
+        let q = insert_binop_vars(&parse_patch(pd).unwrap());
+        let v = q.nodes.last().unwrap();
+        assert_eq!((v.name.as_str(), v.args.clone()), ("sig~", vec![Arg::Num(3.0)]));
+        assert!(q.node(1).unwrap().args.is_empty());
+        assert!(q.edges.contains(&e(v.index, 0, 1, 1)) && q.edges.contains(&e(2, 0, v.index, 0)));
+        // a no-arg binop's right inlet: `var 0`.
+        let pd0 = pd.replace("*~ 3", "*~");
+        let q0 = insert_binop_vars(&parse_patch(&pd0).unwrap());
+        assert_eq!(q0.nodes.last().unwrap().args, vec![Arg::Num(0.0)]);
+    }
+
+    #[test]
+    fn argless_add_with_nothing_on_the_right_is_k_zero() {
+        let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 osc~ 1;\n#X obj 0 0 osc~ 2;\n#X obj 0 0 +~;\n\
+                  #X obj 0 0 -~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 0 0 3 0;\n";
+        let q = insert_binop_vars(&parse_patch(pd).unwrap());
+        assert_eq!(q.node(2).unwrap().args, vec![Arg::Num(0.0)]);
+        assert_eq!(q.node(3).unwrap().args, vec![Arg::Num(0.0)]);
+        assert_eq!(q.nodes.len(), 4, "no var inserted");
+    }
+
+    #[test]
+    fn untouched_shapes_return_the_same_patch() {
+        for pd in [
+            // two signals, an arg with nothing on the right, a mixed left inlet, an unconnected left.
+            "#N canvas 0 0 100 100 10;\n#X obj 0 0 osc~ 1;\n#X obj 0 0 *~;\n#X obj 0 0 osc~ 2;\n\
+             #X connect 0 0 1 0;\n#X connect 2 0 1 1;\n",
+            "#N canvas 0 0 100 100 10;\n#X obj 0 0 osc~ 1;\n#X obj 0 0 *~ 0.5;\n#X connect 0 0 1 0;\n",
+            "#N canvas 0 0 100 100 10;\n#X obj 0 0 osc~ 1;\n#X obj 0 0 *~ 2;\n#X msg 0 0 3;\n\
+             #X connect 0 0 1 0;\n#X connect 2 0 1 0;\n",
+            "#N canvas 0 0 100 100 10;\n#X obj 0 0 *~ 2;\n#X msg 0 0 3;\n#X connect 1 0 0 1;\n",
+        ] {
+            let p = parse_patch(pd).unwrap();
+            assert_eq!(insert_binop_vars(&p), p, "{}", pd);
+        }
+    }
+
+    const H: &str = "#N canvas 0 0 100 100 10;\n";
+
+    fn qp(pd: &str) -> QueuePlan {
+        let p = insert_binop_vars(&parse_patch(pd).unwrap());
+        ControlPlan::build(&p)
+            .expect("lowers")
+            .expect("engaged")
+            .queue
+            .expect("queue")
+    }
+
+    #[test]
+    fn a_parameter_into_a_var_is_a_store_into_its_cell() {
+        let pd = format!(
+            "{}#X obj 0 0 r A @hv_param 0 1 0;\n#X obj 0 0 osc~ 3;\n#X obj 0 0 *~;\n#X obj 0 0 dac~;\n\
+             #X connect 0 0 2 1;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+            H
+        );
+        let q = qp(&pd);
+        assert_eq!(q.sig_cells.len(), 1);
+        let (_, c) = q.sig_cells[0];
+        assert_eq!(q.cells[c as usize], 0.0, "var init 0 ([P2])");
+        let host = q.targets.iter().find(|t| t.host.is_some() && t.npay == 1).unwrap();
+        assert!(host.body.iter().any(|s| matches!(s, QStmt::Store(x, QV::L(_)) if *x == c)));
+        // ControlPlan exposes it as a message-driven sig~ for the signal walk.
+        let cp = ControlPlan::build(&insert_binop_vars(&parse_patch(&pd).unwrap()))
+            .unwrap()
+            .unwrap();
+        assert_eq!(cp.sigs.len(), 1);
+        assert!(cp.oscs.is_empty());
+    }
+
+    #[test]
+    fn a_parameter_into_osc_frequency_sets_the_increment() {
+        let pd = format!(
+            "{}#X obj 0 0 r F @hv_param 0 1000 0;\n#X obj 0 0 osc~;\n#X obj 0 0 dac~;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+            H
+        );
+        let q = qp(&pd);
+        assert_eq!(q.osc_cells.len(), 1);
+        let c = q.osc_cells[0].1;
+        assert!(q.targets.iter().any(|t| t
+            .body
+            .iter()
+            .any(|s| matches!(s, QStmt::SetInc { cell, .. } if *cell == c))));
+        // its phase inlet is refused, named.
+        let e = ControlPlan::build(&parse_patch(&pd.replace("connect 0 0 1 0", "connect 0 0 1 1")).unwrap())
+            .unwrap_err();
+        assert!(e.contains(QUEUE_OSC_PHASE_REFUSAL), "{}", e);
+    }
+
+    #[test]
+    fn other_couplings_keep_the_parameter_refusal_and_mixed_inlets_get_hvcc_cause() {
+        // phasor~ frequency, snapshot~ (signal -> control): cycle 58's text (B26).
+        for pd in [
+            format!("{}#X obj 0 0 r F @hv_param;\n#X obj 0 0 phasor~;\n#X obj 0 0 dac~;\n\
+                     #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n", H),
+            format!("{}#X obj 0 0 r G @hv_param;\n#X obj 0 0 osc~ 2;\n#X obj 0 0 snapshot~;\n\
+                     #X obj 0 0 print S;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n", H),
+        ] {
+            let e = ControlPlan::build(&insert_binop_vars(&parse_patch(&pd).unwrap())).unwrap_err();
+            assert!(e.contains(PARAM_SIGNAL_REFUSAL), "{}", e);
+        }
+        let pd = format!(
+            "{}#X obj 0 0 r G @hv_param;\n#X obj 0 0 osc~ 2;\n#X obj 0 0 *~;\n#X obj 0 0 dac~;\n\
+             #X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+            H
+        );
+        let e = ControlPlan::build(&insert_binop_vars(&parse_patch(&pd).unwrap())).unwrap_err();
+        assert!(e.contains(MIXED_INLET_REFUSAL) && e.contains("`*~` (node 2)"), "{}", e);
+    }
+
+    #[test]
+    fn run_time_pow_is_hvccs_positive_base_rule() {
+        assert_eq!(rt_binop(BinOp::Pow, 2.0, 3.0), 8.0);
+        assert_eq!(rt_binop(BinOp::Pow, 0.0, 2.0), 0.0);
+        assert_eq!(rt_binop(BinOp::Pow, -2.0, 2.0), 0.0, "f <= 0 -> 0 (HvControlBinop.c:57)");
+        assert!(rt_binop_ok(BinOp::Pow));
+        // mtof on a host parameter lowers (libs/pd/mtof.pd's `pow` on a run-time value).
+        let pd = format!(
+            "{}#X obj 0 0 r N @hv_param 0 127 60;\n#X obj 0 0 mtof;\n#X obj 0 0 osc~;\n#X obj 0 0 dac~;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+            H
+        );
+        let q = qp(&pd);
+        assert_eq!(q.osc_cells.len(), 1);
+    }
+
+    #[test]
+    fn a_parameter_patch_without_signal_coupling_has_no_signal_cells() {
+        let pd = format!(
+            "{}#X obj 0 0 r A @hv_param;\n#X obj 0 0 print A;\n#X obj 0 0 osc~ 3;\n#X obj 0 0 dac~;\n\
+             #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n",
+            H
+        );
+        let q = qp(&pd);
+        assert!(q.sig_cells.is_empty() && q.osc_cells.is_empty());
+    }
+}
