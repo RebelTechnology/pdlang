@@ -5165,6 +5165,11 @@ const SIGSUB_ORDER_CLASSES: &[&str] = &[
 /// (`slice0::DelayPlan`, quotes fm2-cycle66) or refuses the shape with its cause.
 pub const SIGSUB_DELAY_CLASSES: &[&str] = &["delwrite~", "delread~", "delread4~", "vd~"];
 
+/// Cycle 71 (B-OP5 step 7, B74 (b)): the signal send / receive classes of [`SIGSUB_ORDER_CLASSES`] that ARE
+/// lowered inside a signal sub-patch: `slice0::SendRecvPlan` resolves each `r~` with hvcc's per-graph order of
+/// `__varread~f` against `__varwrite~f` (quotes fm7-cycle71 [R1]-[R13]) or refuses the shape with its cause.
+pub const SIGSUB_SENDRECV_CLASSES: &[&str] = &["s~", "send~", "r~", "receive~"];
+
 /// The Pd spelling of an S5 kept let (for diagnostics).
 fn sig_let_pd_name(name: &str) -> &'static str {
     if name == crate::pdparse::SIG_LET_IN {
@@ -5250,6 +5255,7 @@ pub fn check_sig_subpatch(patch: &Patch) -> Result<(), String> {
             && inside(n)
             && SIGSUB_ORDER_CLASSES.contains(&n.name.as_str())
             && !SIGSUB_DELAY_CLASSES.contains(&n.name.as_str())
+            && !SIGSUB_SENDRECV_CLASSES.contains(&n.name.as_str())
     }) {
         return Err(cerr(
             n,
