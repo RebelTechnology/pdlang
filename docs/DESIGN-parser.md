@@ -196,7 +196,9 @@ Every consumer (`main.rs:138`, `slice0`, `control`) reads `pdparse::Patch { node
 nesting }`. The new front end produces the tree, then an adapter `PdFile::to_patch(Compat)` builds that same `Patch`:
 * `Compat::Pdparse` reproduces today's `Patch` bit for bit — including the three defects below, the cycle-41 control `pd`
   flattening (`SUB_BASE * k + local` indices, inlets / outlets x-sorted as [H18], edges re-routed through them), the
-  cycle-42 `@hv_obj log2 / log10` collapse, `body` raw tokens for `msg` / `dac~` / `print`, and the `f64` arg rule.
+  cycle-42 `@hv_obj log2 / log10` collapse, `body` raw tokens for `msg` / `dac~` / `print` (cycle 61: and `adc~`, whose
+  channel args hvcc parses with the same `int()`; changed in BOTH front ends, so the equality below is kept), and the
+  `f64` arg rule.
   Its gate is STRUCTURAL: `to_patch(Compat::Pdparse) == parse_patch()` on all 764 manifest files (the differential driver
   of §1.3 already checks the record / atom half of this on every file), then `--compare-bin` 0 differing.
 * `Compat::Hvcc` is the target: hvcc's ordinal rule (§2.2), escaped spaces kept, one ordinal space per canvas.

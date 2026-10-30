@@ -1358,3 +1358,42 @@ abstractions, [X1] every hv2ir / ir2c line that mentions an extern); hvcc's own 
    the signal graph (r54_01, r55_02: the MIDI branch keeps its refusal); `line~` / `vline~` / signal -> control on the
    queue (B70); a run-time `(int)` of an out-of-range float, `INT_MIN / -1`, `mod k` with 0 < |k| < 1 (C UB / traps in
    hvcc: defined here, no oracle); HV_SIMD_NONE only; ARM link only (R15: newlib's libm and ARM's shift semantics unmeasured).
+
+## 29. Audio input: `adc~` on the host-owned ABI; an input-fed parameter oracle (cycle 61, B66)
+
+Quotes: `harness/evidence/adc-cycle61/hvcc_quotes.txt` ([P1]-[O3], `quotes.py`, committed first); hvcc's generated C of
+witch-template.pd, template.pd and six shapes `gen/g1..g6`: `hvcc_gen_C.txt` (`gen_c.py`). ABI: docs/STATE-ABI.md
+"Audio input".
+
+1. **hvcc's lowering.** pd2hv makes `adc~` a heavy `adc` with `channels` (`[1, 2]` without an arg, else `int()` of each
+   arg; a control connection into it is an error) [P2]; hv2ir's HLangAdc has no inlet and one `~f>` outlet per channel,
+   and reduces each CONNECTED outlet k to a `__inlet` whose buffer is `("input", channels[k] - 1)` [V1]; every adc
+   adds all its channels to the graph's input set [V2], numInputBuffers = its max [V4]. ir2c spells the buffer `I<k>`
+   [C1] and loads every input buffer at each sample (HV_SIMD_NONE) after the due messages and before the signal
+   functions [C2]; `__hv_load_f` copies the bits [C5]. The host passes them non-interleaved (`processInline` [C3]).
+2. **pdlang (slice0.rs).** `Signal::Adc(key, c)` is a leaf reached only on the ctx ABI (`SendRecvPlan::adc_ok`); every
+   reached outlet is loaded once per sample from `in[c * n + i]` and pre-seeded into the per-sample memo (like the
+   delayed `r~` and the control-driven sources), so the rest of the graph (binops, the FMA plan, fan-in, dac~) is the
+   existing lowering. `pdlang_process_in` + `pdlang_num_inputs` replace `pdlang_process` for such a module. The fan-in
+   order replays HLangAdc.reduce in `InletOrder` (its connections move to their destination list's end, outlet by
+   outlet, in object order with the binops [V6]): measured on g5 (adc~ before the `*~`) and g6 (after it), unit test
+   `adc_fanin_order_is_hvcc_reduce_order` discriminates the two orders.
+3. **Front end / control.** pdparse.rs and pdtree.rs keep `adc~`'s raw arg tokens (`Node::body`, like `dac~`: hvcc's
+   `int()` refuses `2.0`); control.rs drops `adc~` from the static path's host-input refusal list (it has no control
+   let) and `check_lowered_classes_opts` admits it on the ctx ABI (an unconnected `adc~` still counts as input).
+   `pdlang dev param-info` prints `# inputs N` first for a patch with `adc~` (the drivers' `info` print the same line).
+4. **Oracle (param_vectors.py).** ONE input, 2 channels x 4096 samples of exact dyadic values (ramps through 0, a dc, +1,
+   -0.0, -1), written ONCE per run to `<scratch>/adc_input.f32`; a row whose patch has `adc~` gets the file's next n
+   samples per channel as `in <c> <hex bits>` lines before each `process <n>`; param_hv_main.c (gcc + emcc) and the
+   shim decode the same bits into a non-interleaved block (zero for a channel beyond the file's two). A row without
+   `adc~` gets no `in` line; param_hv_main.c then passes NULL as before. New row kind `--probe-audio-fail` (an audio
+   negative: EXPECTED-FAIL ok iff the spot golden fails on hvcc native AND pdlang native).
+5. **Measured.** witch-template.pd and template.pd (verbatim OwlProgram patches): PASS — trace line-exact (witch:
+   Sine / Ramp / Button5 extern sends), descriptor (incl. `# inputs 2`) N / W / D MATCH, audio aN / aW inf dB, spot
+   golden MATCH, ARM link. Probes p61a (`adc~ 1 2` passthrough, 544 samples in mixed blocks, -0.0 -> +0.0), p61c
+   (`adc~ 2 3`: 3 inputs, channel 3 absent -> 0), p61d (`adc~` x host parameter + print), p61e (`adc~` into a `*~` var
+   driven by loadbang -> del) PASS; n61 rejected. compare-bin vs master: 0 differing; rc scan 0.
+6. **Not done / limits.** The render ABI does not lower `adc~` (the sweep / render drivers have no input; R6); `adc~`
+   in a sub-patch is flattened but not probed; channels > 2 on OWL are out of bounds in hvcc's own c2owl wrapper (O1);
+   p61b (the p61e shape + a `print` on the del) is refused by the static path's pre-existing B71 (a) text (r61_01;
+   hvcc accepts it); HV_SIMD_NONE only; ARM link only (R15).
