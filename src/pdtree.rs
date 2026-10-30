@@ -1081,8 +1081,12 @@ impl Expander {
                 Some("array") => 3,
                 _ => r.atoms.len(),
             };
-            let held =
-                sel == Some("obj") && w(4).map(|c| DOLLAR_HELD.contains(&c)).unwrap_or(false);
+            // Cycle 66 (B74 (b)): inside an inlined ABSTRACTION file a delay-line name is resolved like
+            // any arg (hvcc's rule, fm1-cycle65 [D6]): its `$0-x` names one table per instance, which
+            // the delay plan needs. The ROOT file keeps the hold (its rows stay byte-identical).
+            let held = is_root
+                && sel == Some("obj")
+                && w(4).map(|c| DOLLAR_HELD.contains(&c)).unwrap_or(false);
             // Cycle 65 (B-OP5 step 1): `#X coords` (graph-on-parent) in any canvas of an inlined
             // ABSTRACTION file is display-only for hvcc (fm1-cycle65/hvcc_quotes.txt [G1]: `pass`):
             // it is dropped from the inlined text, so the abstraction flattens as if it had none. It
@@ -1677,6 +1681,14 @@ mod legacy {
                     &edges, &cp.edges, *r_node, &inlets, &outlets, &is_sig,
                 );
                 edges = spliced;
+                // Cycle 66 (B74 (b)): the canvas tree for hvcc's per-graph signal order (the child's
+                // id, its parent's id, its ordinal = the restore node's local index in the parent).
+                out.canvases.insert(
+                    cbase / pdparse::SUB_BASE,
+                    (base / pdparse::SUB_BASE, *r_node - base),
+                );
+                out.canvases
+                    .extend(cp.canvases.iter().map(|(k, v)| (*k, *v)));
                 let own = |i: usize| inlets.contains(&i) || outlets.contains(&i);
                 out.nodes.extend(
                     cp.nodes
