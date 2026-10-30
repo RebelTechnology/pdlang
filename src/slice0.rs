@@ -19420,8 +19420,14 @@ mod param_signal_tests {
     fn queue_cells_are_read_in_the_sample_loop_and_written_by_the_dispatch() {
         let s = ir(HEAVYTEST_SHAPE);
         assert!(s.contains("pdlang_q_run"));
-        assert!(s.contains("%qsig.v = load float"), "the var read per sample");
-        assert!(s.contains("%qosc_inc.v = load i32"), "the osc~ increment read per sample");
+        assert!(
+            s.contains("%qsig.v = load float"),
+            "the var read per sample"
+        );
+        assert!(
+            s.contains("%qosc_inc.v = load i32"),
+            "the osc~ increment read per sample"
+        );
         // the dispatch: f * (2^32 / sr) in double, fptosi to i32.
         assert!(s.contains("two32_over_sr") && s.contains("fptosi double"));
         // the osc~ init increment stored into its queue cell by init.
@@ -19430,13 +19436,21 @@ mod param_signal_tests {
 
     #[test]
     fn mtof_on_a_parameter_calls_libm_powf_nobuiltin() {
-        let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 r N @hv_param 0 127 60;\n#X obj 0 0 mtof;\n\
+        let pd =
+            "#N canvas 0 0 100 100 10;\n#X obj 0 0 r N @hv_param 0 127 60;\n#X obj 0 0 mtof;\n\
                   #X obj 0 0 osc~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
                   #X connect 2 0 3 0;\n";
         let s = ir(pd);
-        assert!(s.contains("declare float @powf(float, float)"), "{}", &s[..400.min(s.len())]);
+        assert!(
+            s.contains("declare float @powf(float, float)"),
+            "{}",
+            &s[..400.min(s.len())]
+        );
         assert!(s.contains("call float @powf(") && s.contains("nobuiltin"));
-        assert!(!s.contains("llvm.pow"), "no LLVM pow intrinsic (D-OP1: the libm call)");
+        assert!(
+            !s.contains("llvm.pow"),
+            "no LLVM pow intrinsic (D-OP1: the libm call)"
+        );
     }
 
     #[test]

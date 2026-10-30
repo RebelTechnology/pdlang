@@ -11603,7 +11603,8 @@ fn param_coupling_ok(patch: &Patch) -> bool {
         .iter()
         .all(|e| match (patch.node(e.src_node), patch.node(e.dst_node)) {
             (Some(s), Some(d)) => {
-                is_signal_obj(s) == is_signal_obj(d) || (!is_signal_obj(s) && q_sig_target(patch, d))
+                is_signal_obj(s) == is_signal_obj(d)
+                    || (!is_signal_obj(s) && q_sig_target(patch, d))
             }
             _ => false,
         })
@@ -16496,8 +16497,15 @@ mod binop_var_tests {
         let p = parse_patch(pd).unwrap();
         let q = insert_binop_vars(&p);
         let v = q.nodes.last().unwrap();
-        assert_eq!((v.name.as_str(), v.args.clone()), ("sig~", vec![Arg::Num(0.0)]));
-        assert_eq!(q.node(0).unwrap().args, vec![Arg::Num(2000.0)], "the arg stays (f_)");
+        assert_eq!(
+            (v.name.as_str(), v.args.clone()),
+            ("sig~", vec![Arg::Num(0.0)])
+        );
+        assert_eq!(
+            q.node(0).unwrap().args,
+            vec![Arg::Num(2000.0)],
+            "the arg stays (f_)"
+        );
         let i = v.index;
         assert_eq!(
             q.edges,
@@ -16508,11 +16516,15 @@ mod binop_var_tests {
     #[test]
     fn control_right_inlet_with_an_arg_is_hv2ir_fc() {
         // osc~ -> *~ 3 (left signal), r K -> right: `sig~ 3` into inlet 1, the binop loses its arg ([V2]).
-        let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 osc~ 440;\n#X obj 0 0 *~ 3;\n#X obj 0 0 r K;\n\
+        let pd =
+            "#N canvas 0 0 100 100 10;\n#X obj 0 0 osc~ 440;\n#X obj 0 0 *~ 3;\n#X obj 0 0 r K;\n\
                   #X connect 0 0 1 0;\n#X connect 2 0 1 1;\n";
         let q = insert_binop_vars(&parse_patch(pd).unwrap());
         let v = q.nodes.last().unwrap();
-        assert_eq!((v.name.as_str(), v.args.clone()), ("sig~", vec![Arg::Num(3.0)]));
+        assert_eq!(
+            (v.name.as_str(), v.args.clone()),
+            ("sig~", vec![Arg::Num(3.0)])
+        );
         assert!(q.node(1).unwrap().args.is_empty());
         assert!(q.edges.contains(&e(v.index, 0, 1, 1)) && q.edges.contains(&e(2, 0, v.index, 0)));
         // a no-arg binop's right inlet: `var 0`.
@@ -16523,7 +16535,8 @@ mod binop_var_tests {
 
     #[test]
     fn argless_add_with_nothing_on_the_right_is_k_zero() {
-        let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 osc~ 1;\n#X obj 0 0 osc~ 2;\n#X obj 0 0 +~;\n\
+        let pd =
+            "#N canvas 0 0 100 100 10;\n#X obj 0 0 osc~ 1;\n#X obj 0 0 osc~ 2;\n#X obj 0 0 +~;\n\
                   #X obj 0 0 -~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 0 0 3 0;\n";
         let q = insert_binop_vars(&parse_patch(pd).unwrap());
         assert_eq!(q.node(2).unwrap().args, vec![Arg::Num(0.0)]);
@@ -16569,8 +16582,15 @@ mod binop_var_tests {
         assert_eq!(q.sig_cells.len(), 1);
         let (_, c) = q.sig_cells[0];
         assert_eq!(q.cells[c as usize], 0.0, "var init 0 ([P2])");
-        let host = q.targets.iter().find(|t| t.host.is_some() && t.npay == 1).unwrap();
-        assert!(host.body.iter().any(|s| matches!(s, QStmt::Store(x, QV::L(_)) if *x == c)));
+        let host = q
+            .targets
+            .iter()
+            .find(|t| t.host.is_some() && t.npay == 1)
+            .unwrap();
+        assert!(host
+            .body
+            .iter()
+            .any(|s| matches!(s, QStmt::Store(x, QV::L(_)) if *x == c)));
         // ControlPlan exposes it as a message-driven sig~ for the signal walk.
         let cp = ControlPlan::build(&insert_binop_vars(&parse_patch(&pd).unwrap()))
             .unwrap()
@@ -16594,8 +16614,10 @@ mod binop_var_tests {
             .iter()
             .any(|s| matches!(s, QStmt::SetInc { cell, .. } if *cell == c))));
         // its phase inlet is refused, named.
-        let e = ControlPlan::build(&parse_patch(&pd.replace("connect 0 0 1 0", "connect 0 0 1 1")).unwrap())
-            .unwrap_err();
+        let e = ControlPlan::build(
+            &parse_patch(&pd.replace("connect 0 0 1 0", "connect 0 0 1 1")).unwrap(),
+        )
+        .unwrap_err();
         assert!(e.contains(QUEUE_OSC_PHASE_REFUSAL), "{}", e);
     }
 
@@ -16617,14 +16639,22 @@ mod binop_var_tests {
             H
         );
         let e = ControlPlan::build(&insert_binop_vars(&parse_patch(&pd).unwrap())).unwrap_err();
-        assert!(e.contains(MIXED_INLET_REFUSAL) && e.contains("`*~` (node 2)"), "{}", e);
+        assert!(
+            e.contains(MIXED_INLET_REFUSAL) && e.contains("`*~` (node 2)"),
+            "{}",
+            e
+        );
     }
 
     #[test]
     fn run_time_pow_is_hvccs_positive_base_rule() {
         assert_eq!(rt_binop(BinOp::Pow, 2.0, 3.0), 8.0);
         assert_eq!(rt_binop(BinOp::Pow, 0.0, 2.0), 0.0);
-        assert_eq!(rt_binop(BinOp::Pow, -2.0, 2.0), 0.0, "f <= 0 -> 0 (HvControlBinop.c:57)");
+        assert_eq!(
+            rt_binop(BinOp::Pow, -2.0, 2.0),
+            0.0,
+            "f <= 0 -> 0 (HvControlBinop.c:57)"
+        );
         assert!(rt_binop_ok(BinOp::Pow));
         // mtof on a host parameter lowers (libs/pd/mtof.pd's `pow` on a run-time value).
         let pd = format!(
