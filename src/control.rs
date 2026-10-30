@@ -5127,6 +5127,11 @@ const SIGSUB_ORDER_CLASSES: &[&str] = &[
     "tabsend~",
 ];
 
+/// Cycle 66 (B74 (b)): the delay-line classes of [`SIGSUB_ORDER_CLASSES`] that ARE lowered inside a
+/// signal sub-patch: `slice0` emits their reads and writes in hvcc's per-graph signal order
+/// (`slice0::DelayPlan`, quotes fm2-cycle66) or refuses the shape with its cause.
+pub const SIGSUB_DELAY_CLASSES: &[&str] = &["delwrite~", "delread~", "delread4~", "vd~"];
+
 /// The Pd spelling of an S5 kept let (for diagnostics).
 fn sig_let_pd_name(name: &str) -> &'static str {
     if name == crate::pdparse::SIG_LET_IN {
@@ -5208,7 +5213,10 @@ pub fn check_sig_subpatch(patch: &Patch) -> Result<(), String> {
             .unwrap_or(false)
     };
     if let Some(n) = patch.nodes.iter().find(|n| {
-        n.kind == NodeKind::Object && inside(n) && SIGSUB_ORDER_CLASSES.contains(&n.name.as_str())
+        n.kind == NodeKind::Object
+            && inside(n)
+            && SIGSUB_ORDER_CLASSES.contains(&n.name.as_str())
+            && !SIGSUB_DELAY_CLASSES.contains(&n.name.as_str())
     }) {
         return Err(cerr(
             n,
