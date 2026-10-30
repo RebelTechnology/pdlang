@@ -11,6 +11,8 @@
 #   * the repo / worktree root (read-write)
 #   * the hvcc oracle checkout   $PDLANG_HVCC_SRC (read-only)
 #   * $KIROCREW_SCRATCH          (read-write; cargo home, target dir, builds)
+#   * the FascinationMachine corpus $PDLANG_FM_SRC (read-only; cycle 65, `ci/run.sh fm`;
+#     skipped with a note when absent)
 # The container runs as the HOST uid:gid, with HOME inside scratch, so nothing in
 # the tree or scratch becomes root-owned.
 #
@@ -22,6 +24,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
 IMAGE="${PDLANG_IMAGE:-pdlang-ci:c30}"
 HVCC_SRC="${PDLANG_HVCC_SRC:-/work/crew/workspace/owl-hvcc-migration/upstream/hvcc}"
+FM_SRC="${PDLANG_FM_SRC:-/work/crew/workspace/owl-patch-repos/FascinationMachine}"
 : "${KIROCREW_SCRATCH:=/tmp/pdlang_ci_scratch}"
 mkdir -p "$KIROCREW_SCRATCH/home" "$KIROCREW_SCRATCH/cargo_home"
 DOCKER="${DOCKER:-docker}"
@@ -50,10 +53,20 @@ run () {
   for v in CARGO_TARGET_DIR BENCH_WARMUP BENCH_REPS PDLANG_CTX_PARTITION; do
     [ -n "${!v:-}" ] && envs+=(-e "$v=${!v}")
   done
+  # Cycle 65 (B-OP5 step 1): the FascinationMachine corpus, READ-ONLY, at the same absolute path (used in
+  # place, never copied); skipped with a note when the directory is absent.
+  local fm=()
+  if [ -d "$FM_SRC" ]; then
+    fm=(-v "$FM_SRC:$FM_SRC:ro")
+    envs+=(-e "PDLANG_FM_SRC=$FM_SRC")
+  else
+    echo "ci/container.sh: note: FascinationMachine corpus $FM_SRC absent, not mounted" >&2
+  fi
   exec "$DOCKER" run --rm ${tty[@]+"${tty[@]}"} \
     --user "$(id -u):$(id -g)" \
     -v "$ROOT:$ROOT" \
     -v "$HVCC_SRC:$HVCC_SRC:ro" \
+    ${fm[@]+"${fm[@]}"} \
     -v "$KIROCREW_SCRATCH:$KIROCREW_SCRATCH" \
     -w "$PWD" \
     "${envs[@]}" \
