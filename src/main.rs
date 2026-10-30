@@ -122,6 +122,16 @@ fn dev(args: &[String]) -> u8 {
                     return 15;
                 }
             };
+            // Cycle 61 (B66): a patch with an `adc~` first prints hvcc's input channel count
+            // (getNumInputChannels; param_hv_main.c / pdlang_param_shim.c `info` print the same line).
+            match pdlang::slice0::adc_num_inputs(&patch) {
+                Ok(0) => {}
+                Ok(n) => println!("# inputs {}", n),
+                Err(e) => {
+                    eprintln!("{}", e);
+                    return 15;
+                }
+            }
             match pdlang::control::host_params(&patch) {
                 Ok(None) => {
                     println!("# no host parameters");

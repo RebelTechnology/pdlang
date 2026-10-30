@@ -479,6 +479,64 @@ enum Signal {
     /// `sDel1_init` x = 0, `sSamphold_init` s = 0. Lowered as one `fcmp olt` + a
     /// `select` (identical for every input incl. NaN), two zeroed f32 cells.
     Samphold(usize, usize, Box<Signal>, Box<Signal>),
+    /// Cycle 61 (B66): an `adc~` outlet — `(memo key, input buffer index)`. hvcc's HLangAdc
+    /// reduces outlet k to a `__inlet` whose buffer is `("input", channels[k] - 1)` (quotes
+    /// adc-cycle61 [V1]) and the generated process() loads EVERY input buffer of the sample
+    /// with `__hv_load_f(inputBuffers[i]+n, ..)` = `*bOut = *bIn` on HV_SIMD_NONE ([C2] [C5])
+    /// before any output is stored. Lowered (ctx ABI only, `pdlang_process_in`) as one f32
+    /// load of `in[c * n + i]` at the START of each sample, pre-seeded into the memo.
+    Adc(usize, usize),
+}
+
+/// Cycle 61 (B66): memo key of `adc~` node `node`'s outlet `outlet`. A region
+/// (`usize::MAX / 128` downward) below `usize::MAX / 64` (the catch / fan-in regions above
+/// it) and distinct per (node, outlet) for outlet < 64.
+fn adc_out_key(node: usize, outlet: usize) -> usize {
+    usize::MAX / 128 - 64 * node - outlet
+}
+
+/// Cycle 61 (B66): hvcc's `adc~` channel list (pd2hv PdAudioIoObject.to_hv, quotes adc-cycle61
+/// [P2]): no creation arg = `[1, 2]`, else Python `int()` of every arg. Outlet k reads channel
+/// `channels[k]` (one-indexed). Hard errors (C6): a non-integer arg (hvcc's int() raises), a
+/// channel outside 1..=64 (channel 0 makes hvcc index input buffer -1; > 64 is unverified).
+pub fn adc_channels(n: &pdparse::Node) -> Result<Vec<usize>, String> {
+    if n.body.is_empty() {
+        return Ok(vec![1, 2]);
+    }
+    n.body
+        .iter()
+        .map(|tok| {
+            let digits = tok.strip_prefix('+').unwrap_or(tok);
+            if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(format!(
+                    "adc~ (node {}) channel argument `{}` is not an integer (hvcc parses it with \
+                     int())",
+                    n.index, tok
+                ));
+            }
+            let c: u64 = digits.parse().unwrap_or(u64::MAX);
+            if !(1..=64).contains(&c) {
+                return Err(format!(
+                    "adc~ (node {}) channel {} is outside 1..64",
+                    n.index, tok
+                ));
+            }
+            Ok(c as usize)
+        })
+        .collect()
+}
+
+/// Cycle 61 (B66): hvcc's `numInputBuffers` = `max(input_channel_set)` over EVERY `adc~` of the
+/// patch, connected or not (quotes [V2] [V4]; measured: an unconnected `adc~ 4` gives 4,
+/// hvcc_gen_C.txt g4). 0 without an `adc~`.
+pub fn adc_num_inputs(patch: &Patch) -> Result<usize, String> {
+    let mut m = 0;
+    for n in patch.nodes.iter().filter(|n| n.name == "adc~") {
+        for c in adc_channels(n)? {
+            m = m.max(c);
+        }
+    }
+    Ok(m)
 }
 
 /// Memo key of OUTLET 1 (imaginary) of a `cpole~` / `czero~` / `czero_rev~`
@@ -689,6 +747,7 @@ impl Signal {
             Signal::PhasorSig(ni, _, _) => *ni,
             Signal::OscSig(ni, _, _) => *ni,
             Signal::Samphold(ni, _, _, _) => *ni,
+            Signal::Adc(key, _) => *key,
         }
     }
 }
@@ -775,6 +834,13 @@ struct SendRecvPlan {
     /// The static loadbang event schedule (cycle 35, R26; `crate::control`).
     /// `None` for every patch without control.
     ctl: Option<ControlPlan>,
+    /// Cycle 61 (B66): `adc~` is lowered (ctx ABI only; the render ABI keeps its refusal text).
+    adc_ok: bool,
+    /// Cycle 61: every reached `adc~` outlet `(memo key, input buffer index)`, first-encounter
+    /// order; each is loaded at the start of every sample (`emit_block_loop`).
+    adc_used: std::cell::RefCell<Vec<(usize, usize)>>,
+    /// Cycle 61: hvcc's numInputBuffers (`adc_num_inputs`); 0 = no `adc~` (or the render ABI).
+    num_inputs: usize,
 }
 
 /// Pseudo-inlet holding the REST of an identity binop's split left-inlet list
@@ -907,6 +973,22 @@ impl InletOrder {
 
         // 3. reduce: binops in file order (dac~ and abstractions never permute).
         for n in &nodes {
+            // Cycle 61 (B66): HLangAdc.reduce replaces the adc by `__inlet` objects, appending
+            // each connection at its destination inlet's end, outlet by outlet (quotes adc-cycle61
+            // [V1] [V6]; measured on a fan-in, hvcc_gen_C.txt g5).
+            if n.name == "adc~" {
+                let outlets = adc_channels(n).map(|c| c.len()).unwrap_or(0);
+                for o in 0..outlets {
+                    let es: Vec<usize> = out_edges(n.index)
+                        .into_iter()
+                        .filter(|&i| patch.edges[i].src_outlet == o)
+                        .collect();
+                    for i in es {
+                        io.move_to_end(i);
+                    }
+                }
+                continue;
+            }
             if !matches!(n.name.as_str(), "*~" | "+~" | "-~" | "/~" | "max~" | "min~") {
                 continue;
             }
@@ -1221,6 +1303,7 @@ impl FmaPlan {
             | Signal::Noise(..)
             | Signal::VarRead(..)
             | Signal::DelRead(..)
+            | Signal::Adc(..)
             | Signal::Ctl(..)) => leaf,
         })
     }
@@ -2372,6 +2455,34 @@ fn resolve_edge(
                 return Err(format!("line~ (node {}) has no outlet {}", src.index, edge.src_outlet));
             }
             Ok(Signal::Ctl(src.index))
+        }
+        "adc~" if srp.adc_ok => {
+            // Cycle 61 (B66): hvcc's HLangAdc (quotes adc-cycle61 [P2] [P3] [V1]): no inlet, outlet k
+            // reads input buffer `channels[k] - 1`. pd2hv refuses a control connection into adc~
+            // ([P2] validate_configuration); heavy.lang.json's adc has no inlet at all, so ANY
+            // incoming edge is refused here.
+            if let Some(e) = patch.edges.iter().find(|e| e.dst_node == src.index) {
+                return Err(format!(
+                    "adc~ (node {}) has an incoming connection (from node {}, inlet {}): hvcc's adc \
+                     has no inlet",
+                    src.index, e.src_node, e.dst_inlet
+                ));
+            }
+            let chans = adc_channels(src)?;
+            let c = *chans.get(edge.src_outlet).ok_or_else(|| {
+                format!(
+                    "adc~ (node {}) has {} outlet(s) but outlet {} is connected",
+                    src.index,
+                    chans.len(),
+                    edge.src_outlet
+                )
+            })?;
+            let key = adc_out_key(src.index, edge.src_outlet);
+            let mut used = srp.adc_used.borrow_mut();
+            if !used.iter().any(|(k, _)| *k == key) {
+                used.push((key, c - 1));
+            }
+            Ok(Signal::Adc(key, c - 1))
         }
         "sig~" => {
             // `sig~` is a constant SOURCE (a `SignalVar`), NOT a binop: it has
@@ -4047,6 +4158,13 @@ fn eval_node<'ctx>(
                 ni
             )
         }
+        Signal::Adc(key, c) => {
+            // Cycle 61: loaded at the start of the sample and pre-seeded (emit_block_loop).
+            unreachable!(
+                "adc~ input {} (key {}) must be pre-seeded in the sample",
+                c, key
+            )
+        }
         Signal::OscSig(_, i, input) => {
             // Cycle 42 (B38): osc~ with a signal frequency = hvcc's `__hv_phasor_f`
             // (HvSignalPhasor.h:102-107, HV_SIMD_NONE) followed by the osc~.pd
@@ -4721,7 +4839,7 @@ fn build_graph_module<'ctx>(
     let desugared = crate::control::desugar_gui(&cyc);
     let patch = &desugared;
     let m = build_graph_module_inner(ctx, name, patch, noise_seeds, abi, max_sr)?;
-    crate::control::check_lowered_classes(patch)?;
+    crate::control::check_lowered_classes_opts(patch, matches!(abi, StateAbi::Ctx))?;
     Ok(m)
 }
 
@@ -4803,6 +4921,12 @@ fn build_graph_module_inner<'ctx>(
     }
     let mut srp = SendRecvPlan::build(patch)?;
     srp.ctl = ctl_plan;
+    // Cycle 61 (B66): `adc~` is lowered on the ctx ABI only (an input buffer, `pdlang_process_in`);
+    // the render ABI (`pdlang_render`, the sweep oracle path) keeps its refusal text.
+    if matches!(abi, StateAbi::Ctx) {
+        srp.adc_ok = true;
+        srp.num_inputs = adc_num_inputs(patch)?;
+    }
     let srp = srp;
     let has_print = plan_prints(&srp.ctl);
     // A dac~ inlet with NO connection renders silence, as hvcc's (its output
@@ -5858,6 +5982,7 @@ fn build_graph_module_inner<'ctx>(
         out,
         block_base,
         bs64,
+        None,
     );
     builder.build_unconditional_branch(binc).unwrap();
 
@@ -7484,6 +7609,7 @@ fn emit_block_loop<'ctx>(
     out: PointerValue<'ctx>,
     block_base: IntValue<'ctx>,
     bs64: IntValue<'ctx>,
+    inp: Option<PointerValue<'ctx>>,
 ) {
     let f32t = ctx.f32_type();
     let i32t = ctx.i32_type();
@@ -7523,6 +7649,27 @@ fn emit_block_loop<'ctx>(
     // once; a *~ feeding both dac~ inlets multiplies once). L then R, matching
     // the hand-built osc~/dac~ emission order for byte-identity on test-osc.pd.
     let mut cache: std::collections::HashMap<usize, FloatValue> = std::collections::HashMap::new();
+    // Cycle 61 (B66): every reached `adc~` outlet reads `in[c * n + i]` (hvcc's processInline
+    // layout, quotes adc-cycle61 [C3]) at the START of the sample, before any output store
+    // ([C2]: the loads precede the signal functions), so an in-place host (in == out) is safe.
+    if let Some(inp) = inp {
+        for (key, c) in g.srp.adc_used.borrow().iter() {
+            let base = builder
+                .build_int_mul(i64t.const_int(*c as u64, false), bs64, "adc.base")
+                .unwrap();
+            let idx = builder.build_int_add(base, i_cur, "adc.idx").unwrap();
+            let p = unsafe {
+                builder
+                    .build_in_bounds_gep(f32t, inp, &[idx], "adc.p")
+                    .unwrap()
+            };
+            let v = builder
+                .build_load(f32t, p, &format!("adc{}.v", c))
+                .unwrap()
+                .into_float_value();
+            cache.insert(*key, v);
+        }
+    }
     // vd~ handles (cycle 33; empty without vd~).
     let vd_insts = dl.vd_insts();
     let vds = &vd_insts[..];
@@ -8184,16 +8331,34 @@ fn emit_ctx_process<'ctx>(
         .unwrap_or_default();
     builder.build_return(None).unwrap();
 
-    // 2. pdlang_process(ctx, out, n).
-    let fn_ty = voidt.fn_type(&[i8ptr.into(), f32ptr.into(), i32t.into()], false);
-    let pf = module.add_function("pdlang_process", fn_ty, Some(Linkage::External));
+    // 2. pdlang_process(ctx, out, n). Cycle 61 (B66): a patch with an `adc~` (hvcc numInputBuffers
+    // > 0) gets `pdlang_process_in(ctx, in, out, n)` INSTEAD (the host must supply its input,
+    // `in[c*n .. c*n+n)` = channel c + 1 for c < pdlang_num_inputs()); every other module keeps
+    // the 3-argument `pdlang_process`, byte-identical.
+    let ni = g.srp.num_inputs;
+    let (pf, inp, out, n) = if ni > 0 {
+        let fn_ty = voidt.fn_type(
+            &[i8ptr.into(), f32ptr.into(), f32ptr.into(), i32t.into()],
+            false,
+        );
+        let pf = module.add_function("pdlang_process_in", fn_ty, Some(Linkage::External));
+        let inp = pf.get_nth_param(1).unwrap().into_pointer_value();
+        inp.set_name("in");
+        let out = pf.get_nth_param(2).unwrap().into_pointer_value();
+        let n = pf.get_nth_param(3).unwrap().into_int_value();
+        (pf, Some(inp), out, n)
+    } else {
+        let fn_ty = voidt.fn_type(&[i8ptr.into(), f32ptr.into(), i32t.into()], false);
+        let pf = module.add_function("pdlang_process", fn_ty, Some(Linkage::External));
+        let out = pf.get_nth_param(1).unwrap().into_pointer_value();
+        let n = pf.get_nth_param(2).unwrap().into_int_value();
+        (pf, None, out, n)
+    };
     let entry = ctx.append_basic_block(pf, "entry");
     builder.position_at_end(entry);
     let pctx = pf.get_nth_param(0).unwrap().into_pointer_value();
     pctx.set_name("ctx");
-    let out = pf.get_nth_param(1).unwrap().into_pointer_value();
     out.set_name("out");
-    let n = pf.get_nth_param(2).unwrap().into_int_value();
     n.set_name("n");
     let pp: Vec<PointerValue> = st
         .slots
@@ -8404,6 +8569,7 @@ fn emit_ctx_process<'ctx>(
         out,
         i64t.const_zero(),
         bs64,
+        inp,
     );
     builder.build_return(None).unwrap();
 
@@ -8415,6 +8581,17 @@ fn emit_ctx_process<'ctx>(
     builder
         .build_return(Some(&i32t.const_int(st.ctx_size(), false)))
         .unwrap();
+
+    // 3b. Cycle 61 (B66): `int32_t pdlang_num_inputs(void)` = hvcc's getNumInputChannels
+    // (numInputBuffers, quotes adc-cycle61 [C6] [V4]), emitted only with `pdlang_process_in`.
+    if ni > 0 {
+        let nf = module.add_function("pdlang_num_inputs", sz_ty, Some(Linkage::External));
+        let entry = ctx.append_basic_block(nf, "entry");
+        builder.position_at_end(entry);
+        builder
+            .build_return(Some(&i32t.const_int(ni as u64, false)))
+            .unwrap();
+    }
 
     // 4. pdlang_ctx_max_sr() (cycle 32, D62 Option A): emitted only when the
     // patch has delay lines, so every other ctx module is byte-identical.
