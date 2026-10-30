@@ -641,3 +641,43 @@ of HeavyTest.pd and two probes: `hvcc_gen_C.txt`.
   descriptor is empty, as hvcc's: `descN/W/D MATCH`). The new run-time binops / unops are SSA values inside the dispatch
   bodies: no new word in the queue block, no new import or export; the libm functions they call (`sinf cosf tanf atanf
   expf logf atan2f`) are resolved by the target libc at link time, like the cyclone kernels' (cycle 57).
+
+## Audio input: `adc~`, `pdlang_process_in` and `pdlang_num_inputs` (cycle 61, B66)
+
+Quotes: `harness/evidence/adc-cycle61/hvcc_quotes.txt` (21 blocks, `quotes.py`, stale 0); hvcc's generated C of the two
+OWL templates and of six `adc~` shapes: `hvcc_gen_C.txt` (`gen_c.py`).
+
+```c
+/* ONLY in a ctx module whose patch has an adc~ (hvcc numInputBuffers > 0), and then INSTEAD of pdlang_process: */
+int32_t pdlang_num_inputs(void);   /* = hvcc's getNumInputChannels() = max channel over EVERY adc~ (connected or not) */
+void    pdlang_process_in(void *ctx, const float *in, float *out, int32_t n);
+        /* in[c*n .. c*n+n) = input channel c+1 for c < pdlang_num_inputs(); out as pdlang_process's (L, then R) */
+```
+
+- **Which modules.** `render-emit-ctx | -ctx-wasm | -ctx-arm` of a patch containing `adc~`. A module without `adc~` is
+  byte-identical to before (its `pdlang_process(ctx, out, n)` is emitted by the same code, no `pdlang_num_inputs`;
+  compare-bin vs master 90740bf: 2388 corpus files identical). The render ABI (`pdlang_render`, `render-emit-mul*`, the
+  sweep oracle path) still refuses `adc~` ("node N inlet K is driven by `adc~`, expected ..."). The host links exactly
+  one of the two process entry points (the shims declare both weak: `harness/pdlang_param_shim.c`).
+- **Channels.** hvcc's rules ([P2] [V1] [V2] [V4]): no creation arg = channels `[1, 2]`; else Python `int()` of each arg;
+  outlet k reads input channel `channels[k]` (one-indexed). `pdlang_num_inputs()` = the maximum channel over every
+  `adc~` of the patch, including an unconnected one (`adc~ 4` alone = 4 inputs, measured: hvcc_gen_C.txt g4). A
+  non-integer arg or a channel outside 1..64 is refused (hvcc's int() raises; channel 0 makes hvcc index buffer -1);
+  any edge into an `adc~` is refused (hvcc's adc has no inlet).
+- **Layout.** NON-interleaved, block-major, exactly hvcc's `processInline` ([C3]): `n` samples of channel 1, then `n`
+  of channel 2, ... (`pdlang_num_inputs() * n` floats). The host must supply every channel: hvcc reads
+  `inputBuffers[i]` for every i < numInputBuffers without a bound ([C2] [C3]); c2owl's OWL wrapper passes its two
+  buffers in place ([O1]), so on OWL a channel > 2 is out of bounds in hvcc too. The param drivers zero-fill channels
+  beyond their 2-channel input file (`harness/param_hv_main.c`, `pdlang_param_shim.c`, identical code).
+- **When it is read.** At the START of each sample, before the sample's control dispatch and before any output store,
+  one f32 load per reached `adc~` outlet (`Signal::Adc`, pre-seeded into the per-sample memo): hvcc loads every input
+  buffer after the sample's messages and before the signal functions ([C2]); the order against control is
+  unobservable (a load). So `in == out` (an in-place host, c2owl's) is safe: sample i's inputs are read before sample
+  i's outputs are written, and no later sample's input is overwritten (unit test `adc_in_place_host_is_safe`). The
+  value is the input bits (`__hv_load_f` = `*bOut = *bIn`, [C5]); through a `dac~` it gets the dac~'s `x + 0.0`, so an
+  input `-0.0` comes out `+0.0`, as in hvcc.
+- **Ctx state.** None: `adc~` adds no slot (`pdlang_ctx_size()` unchanged by it), no import, no global.
+- **Measured** (`param_vectors.py --probe-audio`, one shared deterministic input, `harness/evidence/adc-cycle61/`):
+  OwlProgram `witch-template.pd` and `template.pd` (verbatim) trace + descriptor line-exact and audio inf dB vs hvcc
+  native gcc HV_SIMD_NONE and emcc, native + wasm, ARM link; probes p61a / c / d / e the same; n61 (a mutant golden)
+  rejected by hvcc's build and pdlang's.

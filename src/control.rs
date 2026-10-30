@@ -2966,9 +2966,12 @@ fn refused_reason(n: &Node) -> Option<&'static str> {
         };
     }
     Some(match nm {
-        "adc~" | "r" | "receive" | "inlet" | "notein" | "ctlin" | "bendin" | "pgmin"
-        | "touchin" | "key" | "keyup" | "hslider" | "vslider" | "hsl" | "vsl" | "nbx" | "tgl"
-        | "toggle" | "hradio" | "vradio" | "hdl" | "vdl" | "knob" => {
+        // Cycle 61 (B66): `adc~` left this list: it is a signal source (no control inlet or outlet in
+        // hvcc, quotes adc-cycle61 [P3]), lowered by slice0 on the ctx ABI; the render ABI refuses it
+        // there ("driven by `adc~`"), so a control patch containing one no longer fails here.
+        "r" | "receive" | "inlet" | "notein" | "ctlin" | "bendin" | "pgmin" | "touchin" | "key"
+        | "keyup" | "hslider" | "vslider" | "hsl" | "vsl" | "nbx" | "tgl" | "toggle" | "hradio"
+        | "vradio" | "hdl" | "vdl" | "knob" => {
             "runtime / host input is outside the static loadbang schedule"
         }
         "env~" | "snapshot~" | "threshold~" | "bang~" | "sig2float~" => {
@@ -5519,6 +5522,12 @@ pub fn hvcc_class_source(class: &str) -> Option<String> {
 /// other check accepted the patch, so no refused patch changes its diagnostic (B26).
 /// ONE diagnostic, for the first such node in file order.
 pub fn check_lowered_classes(patch: &Patch) -> Result<(), String> {
+    check_lowered_classes_opts(patch, false)
+}
+
+/// `check_lowered_classes` with cycle 61's `adc~` (B66): `adc_ok` = the ctx ABI, which lowers
+/// `adc~` (connected or not: an unconnected one still counts toward hvcc's input channels).
+pub fn check_lowered_classes_opts(patch: &Patch, adc_ok: bool) -> Result<(), String> {
     let touched = |i: usize| {
         patch
             .edges
@@ -5526,6 +5535,9 @@ pub fn check_lowered_classes(patch: &Patch) -> Result<(), String> {
             .any(|e| e.src_node == i || e.dst_node == i)
     };
     for n in &patch.nodes {
+        if adc_ok && n.kind == NodeKind::Object && n.name == "adc~" {
+            continue;
+        }
         let why: String = match n.kind {
             // `text` = pd2hv's comment; `restore` = a sub-canvas box (`pd NAME` /
             // `graph`) whose contents are nodes of their own, checked one by one.

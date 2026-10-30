@@ -1722,7 +1722,10 @@ mod legacy {
                             } else {
                                 Vec::new()
                             };
-                            let body = if (name == "dac~" || name == "print") && toks.len() > 5 {
+                            // Cycle 61: `adc~` keeps its raw channel tokens too (pdparse.rs).
+                            let body = if (name == "dac~" || name == "adc~" || name == "print")
+                                && toks.len() > 5
+                            {
                                 toks[5..].iter().map(|t| (*t).to_string()).collect()
                             } else {
                                 Vec::new()
