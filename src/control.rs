@@ -3812,12 +3812,8 @@ impl<'a> Sim<'a> {
                  loadbang instant folds its stored value)",
             ));
         }
-        if !n.args.is_empty() {
-            return Err(cerr(
-                n,
-                "a number object with extra args is not supported (pd2hv keeps only the number)",
-            ));
-        }
+        // Cycle 65 (fm1-cycle65 [D3]): pd2hv makes `__var` with ONE arg float(class) and DROPS the
+        // box's other args (`[3 4]`, `[\$1 junk]` -> `__var 3`), so they are ignored here too.
         if inlet > 1 {
             return Err(cerr(n, &format!("a number object has no inlet {}", inlet)));
         }
@@ -9029,6 +9025,22 @@ mod tests {
         );
     }
 
+    /// Cycle 65 (fm1-cycle65 [D3]): pd2hv makes `__var float(class)` and DROPS a number class's
+    /// other args, so `[3 4]` (the retired row ctl42_e12) and `[-3 junk]` (a `$1 junk` class
+    /// after substitution) behave as `[3]` / `[-3]`.
+    #[test]
+    fn fm1_cycle65_number_class_args_dropped() {
+        let p = plan(&format!(
+            "{}#X obj 0 0 t b b;\n#X msg 0 0 4;\n#X obj 0 0 3 4;\n#X obj 0 0 -3 junk;\n\
+             #X obj 0 0 print;\n#X connect 0 0 1 0;\n#X connect 1 1 4 0;\n#X connect 1 0 2 0;\n\
+             #X connect 2 0 3 0;\n#X connect 3 0 5 0;\n#X connect 4 0 5 0;\n",
+            HEAD42
+        ))
+        .unwrap()
+        .unwrap();
+        assert_eq!(prints(&p), vec!["print: -3", "print: 4"]);
+    }
+
     #[test]
     fn exp_clamp_list_and_wrap_and_bang_obj() {
         let p = plan(&format!(
@@ -13536,9 +13548,7 @@ impl<'a> QSim<'a> {
             if inlet > 1 {
                 return Err(cerr(n, &format!("`__var` has no inlet {}", inlet)));
             }
-            if nm != HV_VAR && !n.args.is_empty() {
-                return Err(cerr(n, "a number object with extra args is not supported (pd2hv keeps only the number)"));
-            }
+            // Cycle 65 ([D3]): a number class's extra args are dropped, as pd2hv does.
             let init = if nm == HV_VAR {
                 c_float_literal(num(0))
             } else {
