@@ -1600,3 +1600,61 @@ census). All three rules are on the run-time queue only; every static / timed pa
    `tonic`'s arrays, V at `s~` in a signal sub-patch (behind it `vcf~` and `@hv __random`). A run-time phase VALUE (a
    parameter straight into the phase inlet), a lop~ / hip~ whose cutoff is driven only on a non-parameter queue route,
    and `phasor~`'s phase inlet are not lowered.
+
+## 34. FascinationMachine step 5: `vcf~` (static + a run-time q on the queue), `vd~` extra args; the `pipe` bound and the queue-size limit measured (cycle 69, B-OP5)
+
+Evidence: `harness/evidence/fm5-cycle69/` (quotes `hvcc_quotes.txt` [P1]-[Q1] + ADDENDUM 1 [VD1] [VD2], `predicted.txt` +
+ADDENDUM 1, probes + `paramvec-rows.txt`, `qsize_note.txt`, `pipe_note.txt`, `census_step5.txt`, logs).
+
+1. **`vcf~` = libs/pd/vcf~.pd ([V1]).** Inlets by x: 0 = `inlet~ in`, 1 = `inlet~ f` (the centre frequency, a SIGNAL),
+   2 = `inlet q` (control); outlet 0 = real, outlet 1 = imaginary. slice0's `vcf~` arm builds hvcc's signal graph op
+   for op from existing kernels, memoised per node (`vcf_inner_key`): `w = f * kw` (`kw = 6.28319f / sr`, the loadbang
+   `/`, init-time, persisted in the filter's `k` slot); `cf = fmaxf(w, 1e-05f)`; `m = fminf(cf, qv)`; `omr = m *
+   invq`; `negr = omr - 1`; `re = (x * omr) * amp`; `c = cosf(cf)` (the `@hv_obj __cos~f`: libm, nobuiltin, D-OP1 --
+   NOT the cos~ polynomial; the sub-canvas body is not used by hvcc); `s = sqrt~(1 - c * c)` (the masked root,
+   `Signal::SqrtPos`); then `__cpole~f(re, ZERO, negr * c, negr * s)` as `Signal::CFilt` with the new
+   `FilterKind::Vcf` = the cpole recurrence WITHOUT the user cpole~'s `*~ -1` ([V2]: vcf~.pd feeds `__cpole~f`
+   directly; probe n69 proves the difference). No fma applies inside the abstraction ([V12]: `*~ (14)` has two
+   outlet connections, `*~ (24)` feeds `-~ (25)`'s right inlet), and the composite's synthetic keys never meet the
+   FmaPlan. Inlets 0 and 1 must be connected (an unconnected one is an unverified hvcc reduction, refused by name);
+   a q edge is accepted only when the queue drives it.
+2. **The q chain** ([V1] [V9] [V10]): `[f $1]` -> `[moses 1e-05]`: q >= 1e-05f -> (min~ right, invq, ampcorrect) =
+   (q, 1/q, 2 - 2/(q + 2)); else (incl. NaN) -> (-1, -1, 1). `control::vcf_q_values` folds it in cBinop f32 (the
+   creation q, default 0: `FilterInstance::vc`, compile-time constants). On the queue (`q_vcf_target`: control edges
+   into inlet 2, signal edges into 0 / 1; joins `q_sig_target`): four cells [qv, invq, amp, q] initialised to the
+   folded creation values (no init IR); a float stores q (a bang reuses it, a symbol is QUEUE_VALUE_REFUSAL); a
+   constant q stores the folded values, a run-time q emits `If(q >= 1e-05f)` over the two store sets. slice0 loads the
+   three cells into the per-sample cache (`vcf_coef_key`, `QueueRt::vcf_words`) right after the sample's due messages
+   ([Q1], the `__var~f` values [V11]); `Signal::VcfCoef` reads the cache, else the constants. STATE-ABI unchanged (two
+   zeroed state words per vcf~ = cpole~'s, queue cells only for a queue-driven q; no existing offset moves).
+3. **`vd~` / `delread4~` extra args.** hvcc's vd~.pd / delread4~.pd declare and read only `$1` ([VD1] [VD2]), so an arg
+   after the table name is ignored (FascinationMachine's pingpong2vd~.pd: `vd~ $0-ping 100`); found by `ci/run.sh fm`
+   once vcf~ let III reach the signal walk. Probe p69d: `vd~ dl 100` equals `vd~ dl` bit for bit.
+4. **Measured.** Own rows (5, `paramvec-rows.txt`): p69a (static q 0.3, a moving signal centre frequency from 0 = the
+   1e-05 clamp, min~ biting above ~2.3 kHz, both outlets), p69b (a host-parameter q: 0 = moses left / passthrough
+   mid-block, 5, 0.2 at a block start), p69c (vcf_2pole~'s shape: two vcf~ in series through outlet 1, one q into
+   both, 1e-06 below the threshold), p69d (vd~ extra arg) PASS aN / aW inf, spot goldens (written from the quotes,
+   committed first) = hvcc native AND emcc before any pdlang run (`hvspot_1.log`, `hvspot_2.log`); n69 (the
+   user-cpole~ negation) rejected by hvcc and pdlang. compare-bin vs debug master `05a1edd`: corpus 2436 / 0 differing,
+   corpus-errors 1074 / 0, negative 336 / 0, rc scan 0 / 293 = predicted (no corpus row has vcf~ or a two-arg vd~).
+5. **The `pipe` 8-slot bound (FascinationMachine II) -- not proved; reason measured (`pipe_note.txt`).** hvcc's
+   reference build has no `-DNDEBUG` ([A2]), so a 9th message on one `__delay` aborts hvcc ([D2] [A1]): no defined
+   drop to model. II's two pipes are swinger4.pd's `pipe $1` fed by the metro chain; the count proof sees 32 `Sched`
+   on one path of the metro body (path-insensitive over FascinationMachine's complementary spigot pairs: 2 per level
+   over 5 levels) and the pipe's ms is written at run time by the `Tempo` host bodies (the cycle-48 timing bound needs
+   a constant delay). A sound bound exists in principle (the pipe delay t/8 and the metro period t come from the same
+   host value at every tick, so successive windows are disjoint) but needs a path-sensitive pending walk with a
+   proven complementary-pair invariant and a relational timing bound; not built. QUEUE_SLOTS_REFUSAL unchanged.
+6. **The queue-size limit (FascinationMachine I) -- measured, kept (`qsize_note.txt`).** `MAX_QUEUE_STMTS` (50 000)
+   trips; the program is finite: 55 643 statements, 22 targets (a pure size bound, not a loop; II 33 277, III 5 577).
+   With the bound raised AND the two-snapshot~ guard bypassed (temporary instrumentation, measurement only), the native
+   emit takes 135.7 s for a 24.8 MB object, ARM 175.6 s / 16.6 MB, wasm > 900 s: not a reasonable compile, so the bound
+   is not lifted. The size is the fully unrolled dispatch bodies (every path through the spigot / sel trees as
+   straight-line IR); sharing sub-bodies is a code-generation task.
+7. **FascinationMachine after step 5: still 0 of 5** (`logs/fm_final.log`): I queue size; II `pipe`; III (moved: vcf~,
+   then the vd~ arg, now) two queue snapshot~s in a nested patch whose hvcc order pdlang cannot prove (cycle 67's Rule
+   C guard; I meets the same guard behind its size limit; with it bypassed III's next is a fed `phasor~` frequency on
+   the signal walk); IV `tonic` arrays; V `s~` in a signal sub-patch (behind it, on the queue, `@hv __random`). The
+   queue census (`census_step5.txt`) no longer lists vcf~; it sees only queue refusals, not the signal walk's.
+8. **Limits.** A q message on the static (loadbang-only) path into vcf~ is refused (no static q chain); an
+   unconnected vcf~ signal inlet; HV_SIMD_NONE only; ARM link only for the new rows (R15: newlib's cosf unmeasured).
