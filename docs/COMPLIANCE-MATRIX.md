@@ -5,7 +5,7 @@ Owner: the JUDGE (Plan D13). An at-a-glance map of how much of hvcc's Pd object 
 itself (C6). Evidence and commentary live in the PROGRESS rulings and `harness/evidence/`,
 not here.
 
-Last updated: cycle 58
+Last updated: cycle 59
 
 ## Legend
 
@@ -142,6 +142,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | MIDI input libs/pd quirks: channel filter, `pgmin` + 1, channel outlet `max 1` | PASS |
 | Host output: an extern `@hv_param` send reaches the host hook, then in-patch receivers | PASS |
 | Host parameters (`@hv_param` `@hv_event` `@raw` `@owl`): host-driven, no default sent at init, no clamping | PASS |
+| A control-only vanilla signal binop inlet becomes a `var` (pd2hv; `fc` var = the arg), queued value applied before its sample | PASS |
+| A queued value into `osc~`'s frequency updates the increment and keeps the phase | PASS |
 | Parameter descriptor = hvcc's metadata (attributes, `@owl` defaults, unconnected externs dropped) | PASS |
 | MIDI output libs/pd quirks: channel − 1 clamped at 0, `bendout` + 8192, `pgmout` − 1 | PASS |
 | Persistent-state ABI (`render-emit-ctx`) identical to `pdlang_render` | PASS |
@@ -159,6 +161,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | hvcc verbatim `tests/test_midi_out.py` non-skipped vectors passing native + wasm (trace) | 13 of 13 |
 | hvcc verbatim `tests/test_signal_cyclone.py` non-skipped vectors passing native + wasm (trace) | 12 of 13 |
 | hvcc verbatim `tests/pd/signal/*.pd` passing native + wasm | 12 |
+| OwlProgram patches passing native + wasm (audio + trace) | 1 |
 | Objects with Parser `full` | 0 |
 | Objects fully compliant | 0 |
 
