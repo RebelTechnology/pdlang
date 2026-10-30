@@ -5,7 +5,7 @@ Owner: the JUDGE (Plan D13). An at-a-glance map of how much of hvcc's Pd object 
 itself (C6). Evidence and commentary live in the PROGRESS rulings and `harness/evidence/`,
 not here.
 
-Last updated: cycle 60
+Last updated: cycle 61
 
 ## Legend
 
@@ -52,7 +52,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `mtof~` `dbtopow~` `dbtorms~` | unit conversion | subset | inf | inf |
 | `ftom~` `powtodb~` `rmstodb~` | unit conversion (log2) | subset | inf | inf |
 | `dac~` | audio output | subset | inf | inf |
-| `adc~` | audio input | none | — | — |
+| `adc~` | audio input | subset | inf | inf |
 | `snapshot~` | signal to control | subset | trace | trace |
 | `threshold~` | signal to control (Schmitt trigger) | subset | trace | trace |
 | `lessthan~` `greaterthan~` `lessthaneq~` `greaterthaneq~` `equals~` `notequals~` | cyclone comparison | subset | trace | trace |
@@ -146,6 +146,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A queued value into `osc~`'s frequency updates the increment and keeps the phase | PASS |
 | In-patch run-time control (`metro`, `del`) drives a signal binop var / `osc~` frequency without a host parameter | PASS |
 | Run-time control binops / unops as hvcc's C: integer `mod` `%` `div` on truncated operands, libm transcendentals | PASS |
+| Audio input read per sample before the signal functions; input count = the highest `adc~` channel, a missing channel reads 0 | PASS |
 | Parameter descriptor = hvcc's metadata (attributes, `@owl` defaults, unconnected externs dropped) | PASS |
 | MIDI output libs/pd quirks: channel − 1 clamped at 0, `bendout` + 8192, `pgmout` − 1 | PASS |
 | Persistent-state ABI (`render-emit-ctx`) identical to `pdlang_render` | PASS |
@@ -155,15 +156,15 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 
 | Metric | Count |
 |---|---|
-| Signal objects lowered (`subset` or `static`) | 71 of 82 listed |
-| Signal objects `inf` on native and wasm | 44 |
+| Signal objects lowered (`subset` or `static`) | 72 of 82 listed |
+| Signal objects `inf` on native and wasm | 45 |
 | Control objects lowered (`static` or `subset`) | 89 |
 | hvcc verbatim `tests/test_control.py` vectors passing native + wasm (trace) | 99 of 108 |
 | hvcc verbatim `tests/test_midi.py` vectors passing native + wasm (trace) | 13 of 14 |
 | hvcc verbatim `tests/test_midi_out.py` non-skipped vectors passing native + wasm (trace) | 13 of 13 |
 | hvcc verbatim `tests/test_signal_cyclone.py` non-skipped vectors passing native + wasm (trace) | 12 of 13 |
 | hvcc verbatim `tests/pd/signal/*.pd` passing native + wasm | 12 |
-| OwlProgram patches passing native + wasm (audio + trace) | 1 |
+| OwlProgram patches passing native + wasm (audio + trace) | 3 |
 | Objects with Parser `full` | 0 |
 | Objects fully compliant | 0 |
 
