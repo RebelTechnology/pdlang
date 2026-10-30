@@ -5870,9 +5870,14 @@ impl ControlPlan {
             // Cycle 63 (B70): a coupling only the cycle-63 targets (`line~`, `bp~`'s centre frequency) allow:
             // a queue refusal reports the cycle-58 / 59 text unchanged (B26).
             if !param_coupling_ok_c62(patch) {
-                return match build_queue(patch) {
-                    Ok(q) => Ok(Some(queue_plan_with_signal_cells(q))),
-                    Err(_) => {
+                let q = if check_lowered_classes_opts(patch, false).is_ok() {
+                    build_queue(patch).ok()
+                } else {
+                    None
+                };
+                return match q {
+                    Some(q) => Ok(Some(queue_plan_with_signal_cells(q))),
+                    None => {
                         if let Some(n) = mixed_binop_inlet(patch) {
                             return Err(cerr(n, MIXED_INLET_REFUSAL));
                         }
@@ -5914,6 +5919,13 @@ impl ControlPlan {
                     // lower (a queue-driven `line~` / `bp~` centre frequency, or `random` with the build's
                     // seeds); any queue error keeps the static text unchanged (B26).
                     if c63_queue_entry(patch) {
+                        // A plan whose patch the class check (B50, run after the plan by slice0) would refuse is
+                        // not taken either: the static text stays (B26; an unconnected `env~` / `tabread` / named
+                        // `bng` beside a queue-driven line~). `adc~` counts as unlowered here (conservative: the
+                        // render ABI refuses it with its own text).
+                        if check_lowered_classes_opts(patch, false).is_err() {
+                            return Err(e);
+                        }
                         return match build_queue(patch) {
                             Ok(q) => Ok(Some(queue_plan_with_signal_cells(q))),
                             Err(_) => Err(e),
