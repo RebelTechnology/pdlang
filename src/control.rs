@@ -13198,6 +13198,8 @@ impl<'a> QSim<'a> {
     ///   omega = (fc * 6.28319f) / sr;  c2 = cosf(omega) * 2;  onemr = fminf(omega / qq, 1);
     ///   r = onemr * -1 + 1;  a2 = ((r > 0 ? powf(r, 2) : 0) * -1) * -1;  a1 = (r * c2) * -1;
     ///   b0 = (onemr * 2) * (onemr + r * omega).
+    // `6.28319` is hvcc's literal (bp~.pd's `[* 6.28319]`), not TAU.
+    #[allow(clippy::approx_constant)]
     fn bp_chain(
         &mut self,
         n: &Node,
