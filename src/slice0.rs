@@ -2831,10 +2831,18 @@ fn resolve_edge(
             //
             // Inlets 1 (fc) and 2 (q) are CONTROL inlets (runtime retune) — out
             // of scope, so any edge into an inlet other than 0 is a hard error (C6).
+            // Cycle 63 (B70): except fc edges into a bp~ the run-time queue drives (its plan holds the
+            // coefficient cells; quotes fire1-cycle63 [B1] [B3]).
+            let q_bp = srp
+                .ctl
+                .as_ref()
+                .and_then(|c| c.queue.as_ref())
+                .map(|q| q.bp_cells.iter().any(|(n, _)| *n == src.index))
+                .unwrap_or(false);
             if let Some(e) = patch
                 .edges
                 .iter()
-                .find(|e| e.dst_node == src.index && e.dst_inlet != 0)
+                .find(|e| e.dst_node == src.index && e.dst_inlet != 0 && !(q_bp && e.dst_inlet == 1))
             {
                 return Err(format!(
                     "bp~ (node {}) inlet {} is connected (from node {}); runtime fc/q \
@@ -4114,7 +4122,7 @@ fn eval_node<'ctx>(
                 .build_float_mul(f, f32t.const_float(HV_NOISE_OUT_SCALE as f64), "noise_out")
                 .unwrap()
         }
-        Signal::Biquad(_, slot, input) => {
+        Signal::Biquad(ni, slot, input) => {
             // bp~ = hvcc `__hv_biquad_k_f` HV_SIMD_NONE, C left-to-right:
             //   y = ((((b0*x + b1*xm1) + b2*xm2) - a1*ym1) - a2*ym2)
             //   xm2 = xm1; xm1 = x; ym2 = ym1; ym1 = y;
@@ -4129,6 +4137,15 @@ fn eval_node<'ctx>(
                 .bq
                 .as_ref()
                 .expect("Biquad slot must be a bp~ slot with biquad state");
+            // Cycle 63 (B70): a queue-driven bp~ reads b0 a1 a2 loaded this sample (emit_block_loop).
+            let (qb0, qa1, qa2) = match (
+                cache.get(&bp_coef_key(*ni, 0)),
+                cache.get(&bp_coef_key(*ni, 1)),
+                cache.get(&bp_coef_key(*ni, 2)),
+            ) {
+                (Some(b0), Some(a1), Some(a2)) => (*b0, *a1, *a2),
+                _ => (q.b0, q.a1, q.a2),
+            };
             let ld = |p: PointerValue<'ctx>, n: &str| {
                 builder.build_load(f32t, p, n).unwrap().into_float_value()
             };
@@ -4136,14 +4153,14 @@ fn eval_node<'ctx>(
             let xm2 = ld(q.xm2, "bq_xm2");
             let ym1 = ld(q.ym1, "bq_ym1");
             let ym2 = ld(q.ym2, "bq_ym2");
-            let p0 = builder.build_float_mul(q.b0, x, "bq_p0").unwrap();
+            let p0 = builder.build_float_mul(qb0, x, "bq_p0").unwrap();
             let p1 = builder.build_float_mul(q.b1, xm1, "bq_p1").unwrap();
             let s1 = builder.build_float_add(p0, p1, "bq_s1").unwrap();
             let p2 = builder.build_float_mul(q.b2, xm2, "bq_p2").unwrap();
             let s2 = builder.build_float_add(s1, p2, "bq_s2").unwrap();
-            let p3 = builder.build_float_mul(q.a1, ym1, "bq_p3").unwrap();
+            let p3 = builder.build_float_mul(qa1, ym1, "bq_p3").unwrap();
             let s3 = builder.build_float_sub(s2, p3, "bq_s3").unwrap();
-            let p4 = builder.build_float_mul(q.a2, ym2, "bq_p4").unwrap();
+            let p4 = builder.build_float_mul(qa2, ym2, "bq_p4").unwrap();
             let y = builder.build_float_sub(s3, p4, "bq_y").unwrap();
             builder.build_store(q.xm2, xm1).unwrap();
             builder.build_store(q.xm1, x).unwrap();
@@ -5857,10 +5874,32 @@ fn build_graph_module_inner<'ctx>(
 
     // --- the static loadbang event schedule (cycle 35, R26) -------------------
     // Emitted ONLY for a patch with control, so every other module is unchanged.
-    let ctl_rt: Option<CtlRt> = srp
+    let mut ctl_rt: Option<CtlRt> = srp
         .ctl
         .as_ref()
         .map(|cp| build_ctl_rt(&module, &builder, &st, sr, two32, &oscs_order, &oscs, cp));
+    // Cycle 63 (B70): a queue-driven bp~'s coefficient cells start at the loadbang chain's values (the
+    // constant bp~'s own init, bp_coeffs_ir); a queue-driven line~'s four cells are zero (sLine_init).
+    if let (Some(cl), Some(cp)) = (ctl_rt.as_mut(), srp.ctl.as_ref()) {
+        if let (Some(qr), Some(q)) = (cl.queue.as_mut(), cp.queue.as_ref()) {
+            for (node, c) in &q.bp_cells {
+                let w = qr.cells_off + *c as usize;
+                if let Some(s) = lops_order.iter().position(|(ni, _, _)| ni == node) {
+                    if let Some(bq) = lops[s].bq.as_ref() {
+                        for (j, v) in [bq.b0, bq.a1, bq.a2].iter().enumerate() {
+                            builder
+                                .build_store(qwc(&builder, qr.base, w + j, "q.bpc"), *v)
+                                .unwrap();
+                        }
+                        qr.bp_words.push((*node, w));
+                    }
+                }
+            }
+            for (node, c) in &q.line_cells {
+                qr.line_words.push((*node, qr.cells_off + *c as usize));
+            }
+        }
+    }
 
     // --- control tables (cycle 50, B19 step 13): hvcc's `HvTable` buffers in the ctx --------
     // Ctx ABI only, AFTER every other slot (no existing offset moves) and only for a patch that
@@ -7735,6 +7774,53 @@ fn emit_block_loop<'ctx>(
                 );
                 cache.insert(*node, y);
             }
+            // Cycle 63 (B70): __hv_line_f HV_SIMD_NONE (quotes fire1-cycle63 [L5]) on a queue-driven
+            // line~'s cells: out = (n < 0) ? t : x; n -= 1; x += m.
+            for (node, w) in q.line_words.iter() {
+                let np = qwc(builder, q.base, *w, "qln.np");
+                let xp = qwc(builder, q.base, *w + 1, "qln.xp");
+                let n = builder
+                    .build_load(i32t, np, "qln.n")
+                    .unwrap()
+                    .into_int_value();
+                let x = builder
+                    .build_load(f32t, xp, "qln.x")
+                    .unwrap()
+                    .into_float_value();
+                let m = builder
+                    .build_load(f32t, qwc(builder, q.base, *w + 2, "qln.mp"), "qln.m")
+                    .unwrap()
+                    .into_float_value();
+                let t = builder
+                    .build_load(f32t, qwc(builder, q.base, *w + 3, "qln.tp"), "qln.t")
+                    .unwrap()
+                    .into_float_value();
+                let neg = builder
+                    .build_int_compare(IntPredicate::SLT, n, i32t.const_zero(), "qln.neg")
+                    .unwrap();
+                let y = builder
+                    .build_select(neg, t, x, "qln.y")
+                    .unwrap()
+                    .into_float_value();
+                let n1 = builder
+                    .build_int_sub(n, i32t.const_int(1, false), "qln.n1")
+                    .unwrap();
+                builder.build_store(np, n1).unwrap();
+                let x1 = builder.build_float_add(x, m, "qln.x1").unwrap();
+                builder.build_store(xp, x1).unwrap();
+                cache.insert(*node, y);
+            }
+            // Cycle 63 (B70): a queue-driven bp~'s coefficients, read after this sample's due messages
+            // ([Q1], [B5]: __hv_biquad_k_f reads them from the struct every sample).
+            for (node, w) in q.bp_words.iter() {
+                for j in 0..3 {
+                    let v = builder
+                        .build_load(f32t, qwc(builder, q.base, *w + j, "qbp.p"), "qbp.v")
+                        .unwrap()
+                        .into_float_value();
+                    cache.insert(bp_coef_key(*node, j), v);
+                }
+            }
         }
         if cl.ndisp > 0 {
             let bcheck = ctx.append_basic_block(func, "ev.check");
@@ -8468,6 +8554,8 @@ fn emit_ctx_process<'ctx>(
             cells_off: q.cells_off,
             sig_words: q.sig_words.clone(),
             inc_words: q.inc_words.clone(),
+            line_words: q.line_words.clone(),
+            bp_words: q.bp_words.clone(),
         }),
         k: ctl_k_slots
             .iter()
@@ -16066,15 +16154,17 @@ mod tests {
         let lower =
             |pd: &str| build_module_from_graph(&ctx, "m", &pdparse::parse_patch(pd).unwrap());
         let metro = CTL_TEST_LINE.replace("del 500", "metro 500");
-        let e = lower(&metro).unwrap_err();
-        assert!(e.contains("metro") && e.contains("periodic"), "{}", e);
+        // Cycle 63 (B70): line~ is a run-time queue target, so a metro into it lowers (= retired row
+        // herr35_h01_metro, this very shape, MATCH hvcc native + emcc).
+        assert!(lower(&metro).is_ok());
         // Cycle 40: control fan-out is lowered (hvcc's #X connect order), so this
         // shape (t outlet 0 -> msg AND line~) now compiles.
         let fanout = format!("{}#X connect 5 0 1 0;\n", CTL_TEST_LINE);
         assert!(lower(&fanout).is_ok());
         let sym = CTL_TEST_LINE.replace("#X msg 147 95 1;", "#X msg 147 95 set 1;");
-        let e = lower(&sym).unwrap_err();
-        assert!(e.contains("symbols other than `stop`"), "{}", e);
+        // Cycle 63 (B70): `set 1` into a queue-driven line~ is ignored as by sLine_onMessage (= retired row
+        // herr35_h07_symbol, this shape, MATCH hvcc).
+        assert!(lower(&sym).is_ok());
         let into_dac = CTL_TEST_LINE.replace("#X connect 9 0 1 0;", "#X connect 9 0 2 0;");
         let e = lower(&into_dac).unwrap_err();
         assert!(e.contains("signal-only") && e.contains("dac~"), "{}", e);
@@ -17412,6 +17502,10 @@ struct QueueRt<'ctx> {
     sig_words: Vec<(usize, usize)>,
     /// Cycle 59: per queue-driven osc~: (node, phase slot, word of its i32 increment cell).
     inc_words: Vec<(usize, usize, usize)>,
+    /// Cycle 63 (B70): per queue-driven line~: (node, word of its first cell n; then x m t).
+    line_words: Vec<(usize, usize)>,
+    /// Cycle 63 (B70): per queue-driven bp~: (node, word of its first coefficient cell b0; then a1 a2).
+    bp_words: Vec<(usize, usize)>,
 }
 
 /// Every constant ms a `SetMs` statement uses (their samples are computed by init).
@@ -17438,6 +17532,12 @@ fn queue_ms_consts(q: &crate::control::QueuePlan) -> Vec<f32> {
         walk(&t.body, &mut out);
     }
     out
+}
+
+/// Cycle 63 (B70): the per-sample memo key of a queue-driven bp~'s coefficient `j` (0 = b0, 1 = a1,
+/// 2 = a2): far above every node index, so it never meets a node's own memo entry.
+fn bp_coef_key(node: usize, j: usize) -> usize {
+    usize::MAX - (node * 3 + j)
 }
 
 /// `base + idx` (i32 words).
@@ -17508,6 +17608,15 @@ fn build_queue_init<'ctx>(
         st_i(lay.msk + i, v, "q.msk");
     }
     for (c, v) in q.cells.iter().enumerate() {
+        // Cycle 63 (B54): a `__random` state cell holds a u32, written by its bits.
+        if q.rand_cells.contains(&(c as u32)) {
+            st_i(
+                lay.cells + c,
+                i32t.const_int(v.to_bits() as u64, false),
+                "q.rcell",
+            );
+            continue;
+        }
         builder
             .build_store(
                 qwc(builder, base, lay.cells + c, "q.cell"),
@@ -17557,6 +17666,8 @@ fn build_queue_init<'ctx>(
         cells_off: lay.cells,
         sig_words: Vec::new(),
         inc_words: Vec::new(),
+        line_words: Vec::new(),
+        bp_words: Vec::new(),
     }
 }
 
@@ -18217,6 +18328,31 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                                 .expect("float")
                                 .into_float_value()
                         }
+                        // Cycle 63 (B54): cRandom_onMessage inlet 0 ([R4]) on the cell's u32 state.
+                        QE::Rand(c) => {
+                            let p = qwc(b, self.base, self.lay.cells + *c as usize, "rndp");
+                            let st = b.build_load(i32t, p, "rnd.s").unwrap().into_int_value();
+                            let s64 = b.build_int_z_extend(st, i64t, "rnd.s64").unwrap();
+                            let pr = b
+                                .build_int_mul(s64, i64t.const_int(279_470_273, false), "rnd.mul")
+                                .unwrap();
+                            let r = b
+                                .build_int_unsigned_rem(
+                                    pr,
+                                    i64t.const_int(4_294_967_291, false),
+                                    "rnd.rem",
+                                )
+                                .unwrap();
+                            let s = b.build_int_truncate(r, i32t, "rnd.new").unwrap();
+                            b.build_store(p, s).unwrap();
+                            let sh = b
+                                .build_right_shift(s, i32t.const_int(9, false), false, "rnd.sh")
+                                .unwrap();
+                            let fl = b.build_unsigned_int_to_float(sh, f32t, "rnd.f").unwrap();
+                            let k = crate::control::c_float_literal(0.000_000_119_209_29);
+                            b.build_float_mul(fl, f32t.const_float(k as f64), "rnd.v")
+                                .unwrap()
+                        }
                     };
                     loc.insert(*i, v);
                 }
@@ -18683,8 +18819,126 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     )
                     .unwrap();
                 }
+                QStmt::SetBits { cell, bits } => {
+                    b.build_store(
+                        qwc(b, self.base, self.lay.cells + *cell as usize, "bitsp"),
+                        i32t.const_int(*bits as u64, false),
+                    )
+                    .unwrap();
+                }
+                // Cycle 63 (B70): sLine_onMessage HV_SIMD_NONE (quotes fire1-cycle63 [L4]) on the four
+                // cells n (i32) x m t of a queue-driven line~.
+                QStmt::LineSet { cell, v, ms } => {
+                    let w = self.lay.cells + *cell as usize;
+                    let v = self.v(v, loc);
+                    let np = qwc(b, self.base, w, "ln.np");
+                    let xp = qwc(b, self.base, w + 1, "ln.xp");
+                    let mp = qwc(b, self.base, w + 2, "ln.mp");
+                    let tp = qwc(b, self.base, w + 3, "ln.tp");
+                    match ms {
+                        Some(ms) => {
+                            let msv = self.v(ms, loc);
+                            let ns = self.ms_samples(msv);
+                            let n_old = b.build_load(i32t, np, "ln.n").unwrap().into_int_value();
+                            let x = b.build_load(f32t, xp, "ln.x").unwrap().into_float_value();
+                            let m = b.build_load(f32t, mp, "ln.m").unwrap().into_float_value();
+                            let t = b.build_load(f32t, tp, "ln.t").unwrap().into_float_value();
+                            let gt = b
+                                .build_int_compare(
+                                    IntPredicate::SGT,
+                                    n_old,
+                                    i32t.const_zero(),
+                                    "ln.gt",
+                                )
+                                .unwrap();
+                            let xm = b.build_float_add(x, m, "ln.xm").unwrap();
+                            let xn = b
+                                .build_select(gt, xm, t, "ln.xn")
+                                .unwrap()
+                                .into_float_value();
+                            b.build_store(np, ns).unwrap();
+                            b.build_store(xp, xn).unwrap();
+                            let nf = b.build_signed_int_to_float(ns, f32t, "ln.nf").unwrap();
+                            let d = b.build_float_sub(v, xn, "ln.d").unwrap();
+                            let mm = b.build_float_div(d, nf, "ln.mm").unwrap();
+                            b.build_store(mp, mm).unwrap();
+                            b.build_store(tp, v).unwrap();
+                        }
+                        None => {
+                            b.build_store(np, i32t.const_zero()).unwrap();
+                            b.build_store(xp, v).unwrap();
+                            b.build_store(mp, f32t.const_float(0.0)).unwrap();
+                            b.build_store(tp, v).unwrap();
+                        }
+                    }
+                }
+                QStmt::LineStop(cell) => {
+                    let w = self.lay.cells + *cell as usize;
+                    let np = qwc(b, self.base, w, "ls.np");
+                    let xp = qwc(b, self.base, w + 1, "ls.xp");
+                    let mp = qwc(b, self.base, w + 2, "ls.mp");
+                    let tp = qwc(b, self.base, w + 3, "ls.tp");
+                    let n_old = b.build_load(i32t, np, "ls.n").unwrap().into_int_value();
+                    let x = b.build_load(f32t, xp, "ls.x").unwrap().into_float_value();
+                    let m = b.build_load(f32t, mp, "ls.m").unwrap().into_float_value();
+                    let t = b.build_load(f32t, tp, "ls.t").unwrap().into_float_value();
+                    let gt = b
+                        .build_int_compare(IntPredicate::SGT, n_old, i32t.const_zero(), "ls.gt")
+                        .unwrap();
+                    let xm = b.build_float_add(x, m, "ls.xm").unwrap();
+                    let xs = b
+                        .build_select(gt, xm, t, "ls.xs")
+                        .unwrap()
+                        .into_float_value();
+                    b.build_store(np, i32t.const_zero()).unwrap();
+                    b.build_store(xp, xs).unwrap();
+                    b.build_store(mp, f32t.const_float(0.0)).unwrap();
+                    b.build_store(tp, xs).unwrap();
+                }
             }
         }
+    }
+
+    /// Cycle 63: `(int) hv_millisecondsToSamples(ms)` = `(hv_uint32_t)(hv_max_f(0.0f, ms) * sampleRate /
+    /// 1000.0)` with the run-time double sr (quotes fire1-cycle63 [D3]), the QStmt::SetMs run-time arm.
+    fn ms_samples(&self, x: FloatValue<'ctx>) -> IntValue<'ctx> {
+        let b = self.builder;
+        let llctx = self.module.get_context();
+        let (i32t, i64t, f32t, f64t) = (
+            llctx.i32_type(),
+            llctx.i64_type(),
+            llctx.f32_type(),
+            llctx.f64_type(),
+        );
+        let m = build_fp_binop_intrinsic(
+            self.module,
+            b,
+            f32t,
+            "llvm.maxnum.f32",
+            x,
+            f32t.const_float(0.0),
+            "lnmsm",
+        );
+        let lo = b
+            .build_int_z_extend(self.ldi(self.lay.sr64, "lnsrlo"), i64t, "lnsrlo64")
+            .unwrap();
+        let hi = b
+            .build_int_z_extend(self.ldi(self.lay.sr64 + 1, "lnsrhi"), i64t, "lnsrhi64")
+            .unwrap();
+        let hs = b
+            .build_left_shift(hi, i64t.const_int(32, false), "lnsrhs")
+            .unwrap();
+        let bits = b.build_or(hs, lo, "lnsrbits").unwrap();
+        let sr = b
+            .build_bit_cast(bits, f64t, "lnsr64")
+            .unwrap()
+            .into_float_value();
+        let me = b.build_float_ext(m, f64t, "lnmse").unwrap();
+        let a = b.build_float_mul(me, sr, "lnmsr").unwrap();
+        let c = b
+            .build_float_div(a, f64t.const_float(1000.0), "lnms")
+            .unwrap();
+        b.build_float_to_unsigned_int(c, i32t, "lnsmp").unwrap()
     }
 
     /// `cBinop_perform_op` (HvControlBinop.c), the ops `control::rt_binop` covers.

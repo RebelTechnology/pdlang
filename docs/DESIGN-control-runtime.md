@@ -1397,3 +1397,65 @@ witch-template.pd, template.pd and six shapes `gen/g1..g6`: `hvcc_gen_C.txt` (`g
    in a sub-patch is flattened but not probed; channels > 2 on OWL are out of bounds in hvcc's own c2owl wrapper (O1);
    p61b (the p61e shape + a `print` on the del) is refused by the static path's pre-existing B71 (a) text (r61_01;
    hvcc accepts it); HV_SIMD_NONE only; ARM link only (R15).
+
+## 30. hvcc's speed patch test-01-fire.pd: `random` seeded from the build, queue -> `line~`, queue -> `bp~` centre frequency (cycle 63, B54 + B70 parts, R28)
+
+Quotes (regenerating, stale 0): `harness/evidence/fire1-cycle63/hvcc_quotes.txt` (`quotes.py`, committed first: [R1]-[R6]
+random, [M1] [M2] the `,` box, [D1]-[D3] delay re-arm + ms -> samples, [L1]-[L5] line~, [B1]-[B7] bp~, [U1] log, [Q1] the
+per-sample dispatch); hvcc's own C of test-01-fire's control part + process(), p63b, p63d: `hvcc_gen_C.txt` (gen_c.py).
+
+1. **(a) `random` seeded from the build ([R2] [R3] [R4]).** hv2ir draws each `random`'s seed at REDUCE time from Python's
+   unseeded `random` and bakes it into the C as `cRandom_init(&cRandom_<id>, <int seed>)`; the init order is object order,
+   a sub-graph's list at its own position ([R5]) = the FILE record order of the boxes. Every `noise~` adds one more (its own
+   `random 8.38861e+06`, [R6]). pdlang: `Patch::random_seeds` from the internal option `--random-seed s1[,s2..]` on the
+   `render-emit-*` subcommands (beside `--noise-seed`; no public flag), one per user `random` box in file order
+   (`control::random_boxes`: a flattened node by its file position, else its index); `random_seed_map` gives each box
+   `state = seed != 0 ? seed : 1` (a C int into a u32). The QUEUE lowers `__random` with its state in a cell held as BITS
+   (`QueuePlan::rand_cells`, written by bits at init; `QE::Rand(c)`: `state = (u64 state * 279470273) % 4294967291`,
+   stored back, value `(float)(state >> 9) * 0.00000011920929f`; a constant `seed` is `QStmt::SetBits`, a run-time seed is
+   refused with QUEUE_VALUE_REFUSAL); the STATIC / timed path folds it at compile time from the same state (`Sim::rand_init`,
+   taken from the patch BEFORE the value-object expansion). Without `--random-seed` nothing changes: the static path keeps
+   RANDOM_SEED_REFUSAL, the queue QUEUE_OBJ_REFUSAL (B26). **Oracle:** `param_vectors.py` reads hvcc's seeds from EACH
+   build's `Heavy_heavy.cpp` (`hvcc_seeds`), splits them by box kind in file order (`seed_boxes`: `random [N]` / `noise~`)
+   and CHECKS every position against the multiplier in that cRandom's `_sendMessage` (the box's range; noise~ = 8388610):
+   a mismatch is a row ERROR, never a silent mis-seed; a random inside an abstraction FILE is not mapped (error). A probe
+   whose golden depends on the seeds carries `<stem>.hvseed.txt`: hvcc is then generated with Python's `random` pinned
+   (`run_hvcc_pinned`, the harness.py --hvcc-seed shape; 3 builds gave identical seeds, logs/seeds63.log). Rows without
+   `random` / `noise~` / `.hvseed.txt` get no option and the unpinned build (unchanged).
+2. **(b) the `,` box.** Already lowered by the queue since cycle 46 (`split_msg` local parts, in order, each with the
+   incoming `$k`, [M2]); the static path still refuses it. Cycle 63 only makes such patches REACH the queue (below).
+3. **(c) queue -> `line~` ([L1]-[L5]).** A `line~` with control edges only (`q_line_target`) gets four queue cells n (i32
+   bits) x m t, zero at init (sLine_init). `QStmt::LineSet { v, ms: Some }` = HV_SIMD_NONE's ramp: `x = (n > 0) ? x + m :
+   t; n = (int)(u32)(fmaxf(0, ms) * sr / 1000.0) (double, run-time sr); m = (v - x) / (float) n; t = v` (note the extra
+   `x + m` step when a ramp is interrupted -- probe p63c's discriminator, n63 rejects the Pd-style restart); `ms: None` =
+   a jump; `LineStop` = `x = (n > 0) ? x + m : t; n = 0; m = 0; t = x`; any inlet ([L1]: both go to `__line~f`, which
+   ignores it); a bang / another symbol is ignored. Per sample, AFTER the due messages ([Q1]): `out = (n < 0) ? t : x; n
+   -= 1; x += m` ([L5]), pre-seeded into the memo (`QueueRt::line_words`).
+4. **(d) queue -> `bp~` centre frequency ([B1]-[B5]).** A `bp~` with control on inlet 1 only (`q_bp_target`; a q edge on
+   inlet 2 keeps the old refusal) gets cells b0 a1 a2 (init = the constant bp~'s loadbang chain values, `bp_coeffs_ir`,
+   written by the signal lowering's init) + the stored fc (`[f $1]`, init = the creation fc; a bang re-sends it). An fc
+   message runs bp~.pd's chain on the queue in hvcc's f32 ops (`QSim::bp_chain`: `omega = (fc * 6.28319f) / sr`, `c2 =
+   cosf(omega) * 2`, `onemr = fminf(omega / max(q, 0.001f), 1)`, `r = onemr * -1 + 1`, `a2 = ((r > 0 ? powf(r, 2) : 0) *
+   -1) * -1`, `a1 = (r * c2) * -1`, `b0 = (onemr * 2) * (onemr + r * omega)`; cosf / powf are the libm calls hvcc's C makes,
+   D-OP1) and stores the three coefficients; `__hv_biquad_k_f` reads them every sample after the due messages ([B3]:
+   HV_SIMD_NONE recomputes nothing else; the filter state is kept).
+5. **Reaching the queue.** `c63_queue_entry`: a coupled patch the STATIC path refused, queue-eligible with the cycle-63
+   targets (`q_sig_target` = sig~ / osc~ / line~ / bp~-fc), that has a queue-driven line~ / bp~ or a seeded random, and
+   that passes the class check (B50; else an unconnected env~ / tabread / named bng beside it would change the text) --
+   ANY queue error returns the static text unchanged (B26). The cycle-60 runtime-timed entry keeps the cycle-62 targets
+   (`coupled_queue_eligible_c62`, its texts unchanged); a host-parameter patch that only the new targets make coupling-ok
+   tries the queue and otherwise keeps the cycle-58/59 text.
+6. **Measured** (`harness/evidence/fire1-cycle63.txt`). **hvcc's speed patch test-01-fire.pd (verbatim, sha256 ec033ba7,
+   6.5 s) MATCHES hvcc native and emcc: aN inf, aW inf** (4 noise~ + 8 random seeds from each build); seed rotation
+   discriminates (random seeds rotated by one box: 24.4 dB; noise~: 1.7 dB); each firegen's delay loop re-arms 8-17 times
+   in the span (fire_stats.py). test-03-fire.pd (verbatim; its only blocker was the harness's missing noise~ seed) MATCH.
+   Probes p63a (two unseeded randoms on the queue, a `seed` reset; golden from hvcc's pinned seeds), p63b (`,` boxes into
+   print + line~), p63c (an interrupted ramp, stop, jump), p63d (bp~ fc changed at sample 48 mid-block) PASS first run; n63
+   rejected. 9 corpus-errors rows lower now and MATCH (retired, B26). compare-bin vs 542c2c4: corpus / negative 0
+   differing, corpus-errors exactly the 9 retired rows; rc scan 0.
+7. **Next blockers** (fire_blockers63.py): test-00-fire `env~` (then emits); test-02-fire `moses`, then (static text)
+   `random`, then a control `outlet` of a sub-patch, then a signal edge into a `t`.
+8. **Limits.** HV_SIMD_NONE only (SIMD line~ / biquad_k coefficient layouts are not modelled); bp~'s q from the queue,
+   `vline~`, other queue -> signal targets (phasor~, ...); a `random` inside an abstraction FILE is not seed-mapped by the
+   harness; a run-time `seed` value; a ramp of more than 2^31 samples (C int overflow in hvcc, not modelled); the queue's
+   reason for a swallowed refusal is not printed on the c63 route; ARM link only (R15: newlib's cosf / powf unmeasured).

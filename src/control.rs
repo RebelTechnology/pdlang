@@ -3600,6 +3600,9 @@ struct Sim<'a> {
     /// Cycle 47: each `__random`'s `o->state` once a `seed` set it (absent: hvcc's
     /// compile-time Python seed, not reproducible).
     rand_state: HashMap<usize, u32>,
+    /// Cycle 63 (B54): each user `random` box's build-seeded initial state ([`random_seed_map`] of the
+    /// patch as given; empty without `--random-seed`): an output before any `seed` starts from it.
+    rand_init: HashMap<usize, u32>,
     /// Cycle 44: per `list store`, which elements of `o->list` are symbols whose
     /// STRINGS live in `o->list`'s own buffer (the cold inlet's `msg_copy`); a
     /// rebuild that keeps one of them reads freed memory in hvcc.
@@ -4638,7 +4641,15 @@ impl<'a> Sim<'a> {
                 0 => {
                     let st = match self.rand_state.get(&node) {
                         Some(s) => *s,
-                        None => return Err(cerr(n, RANDOM_SEED_REFUSAL)),
+                        // Cycle 63 (B54): the build's seed for this box, when the caller supplied it.
+                        None => match self
+                            .syn_origin
+                            .get(&node)
+                            .and_then(|o| self.rand_init.get(&o.0))
+                        {
+                            Some(s) => *s,
+                            None => return Err(cerr(n, RANDOM_SEED_REFUSAL)),
+                        },
                     };
                     let (st, f) = random_step(st);
                     self.rand_state.insert(node, st);
@@ -5856,6 +5867,29 @@ impl ControlPlan {
                     .expect("an extern node");
                 return Err(cerr(n, PARAM_SIGNAL_REFUSAL));
             }
+            // Cycle 63 (B70): a coupling only the cycle-63 targets (`line~`, `bp~`'s centre frequency) allow:
+            // a queue refusal reports the cycle-58 / 59 text unchanged (B26).
+            if !param_coupling_ok_c62(patch) {
+                let q = if check_lowered_classes_opts(patch, false).is_ok() {
+                    build_queue(patch).ok()
+                } else {
+                    None
+                };
+                return match q {
+                    Some(q) => Ok(Some(queue_plan_with_signal_cells(q))),
+                    None => {
+                        if let Some(n) = mixed_binop_inlet(patch) {
+                            return Err(cerr(n, MIXED_INLET_REFUSAL));
+                        }
+                        let n = patch
+                            .nodes
+                            .iter()
+                            .find(|n| matches!(extern_decl(n), Ok(Some(_))))
+                            .expect("an extern node");
+                        Err(cerr(n, PARAM_SIGNAL_REFUSAL))
+                    }
+                };
+            }
             return build_queue(patch).map(|q| Some(queue_plan_with_signal_cells(q)));
         }
         // Cycle 45: the static (cycle-35..44) path first, unchanged. Only a patch it
@@ -5871,13 +5905,30 @@ impl ControlPlan {
                     // on the run-time queue exactly as a host-parameter patch is (hvcc lowers both the same: quotes
                     // queueops-cycle60 [X1], hvcc_gen_C.txt j44 vs j44b). Only a patch the STATIC path refused for its
                     // run-time timing; every other refusal keeps its text (B26).
-                    if e.contains(STATIC_RUNTIME_TIMED_REFUSAL) && coupled_queue_eligible(patch) {
+                    if e.contains(STATIC_RUNTIME_TIMED_REFUSAL) && coupled_queue_eligible_c62(patch)
+                    {
                         return match build_queue(patch) {
                             Ok(q) => Ok(Some(queue_plan_with_signal_cells(q))),
                             Err(qe) if is_new_queue_refusal(&qe) => Err(format!(
                                 "{}; the run-time control queue refuses it: {}",
                                 e, qe
                             )),
+                            Err(_) => Err(e),
+                        };
+                    }
+                    // Cycle 63 (B54 / B70): a coupled patch the static path refused that the queue may now
+                    // lower (a queue-driven `line~` / `bp~` centre frequency, or `random` with the build's
+                    // seeds); any queue error keeps the static text unchanged (B26).
+                    if c63_queue_entry(patch) {
+                        // A plan whose patch the class check (B50, run after the plan by slice0) would refuse is
+                        // not taken either: the static text stays (B26; an unconnected `env~` / `tabread` / named
+                        // `bng` beside a queue-driven line~). `adc~` counts as unlowered here (conservative: the
+                        // render ABI refuses it with its own text).
+                        if check_lowered_classes_opts(patch, false).is_err() {
+                            return Err(e);
+                        }
+                        return match build_queue(patch) {
+                            Ok(q) => Ok(Some(queue_plan_with_signal_cells(q))),
                             Err(_) => Err(e),
                         };
                     }
@@ -6055,6 +6106,8 @@ impl ControlPlan {
             .map(|n| n.index)
             .collect();
         let (exp, syn_origin) = expand_values(&aug, &skip)?;
+        // Cycle 63 (B54): the build seeds belong to the user `random` boxes, which the expansion replaces.
+        let rand_init = random_seed_map(patch)?;
         let patch = &exp;
         let node = |i: usize| {
             patch
@@ -6495,6 +6548,7 @@ impl ControlPlan {
             pack_vals: HashMap::new(),
             lists: HashMap::new(),
             rand_state: HashMap::new(),
+            rand_init,
             list_deep: HashMap::new(),
             list_active: HashSet::new(),
             list_fed,
@@ -8233,13 +8287,24 @@ mod tests {
     fn section5_hard_errors() {
         let head = "#N canvas 0 0 300 300 10;\n#X obj 10 10 loadbang;\n#X obj 10 160 line~;\n\
                     #X obj 10 190 dac~ 1;\n#X connect 1 0 2 0;\n";
-        let err = |extra: &str| plan(&format!("{}{}", head, extra)).unwrap_err();
-        // value object
-        let e = err("#X obj 50 50 f 3;\n#X connect 0 0 3 0;\n#X connect 3 0 1 0;\n");
-        assert!(e.contains("value computation"), "{}", e);
-        // metro
-        let e = err("#X obj 50 50 metro 100;\n#X connect 0 0 3 0;\n#X connect 3 0 1 0;\n");
-        assert!(e.contains("periodic"), "{}", e);
+        // Cycle 63 (B70): the STATIC path's own diagnostics (unchanged); the public build now lowers several of these
+        // line~-fed shapes on the run-time queue (their corpus-errors twins are retired, MATCH hvcc).
+        let err = |extra: &str| plan_static(&format!("{}{}", head, extra)).unwrap_err();
+        // value object: cycle 63 (B70) -- `f` into a queue-driven line~ lowers on the queue (= retired rows
+        // herr35_h02_value_f / qe1_float_obj, MATCH hvcc); so does a metro (= herr35_h01_metro)
+        let ok = |extra: &str| {
+            plan(&format!("{}{}", head, extra))
+                .unwrap()
+                .unwrap()
+                .queue
+                .is_some()
+        };
+        assert!(ok(
+            "#X obj 50 50 f 3;\n#X connect 0 0 3 0;\n#X connect 3 0 1 0;\n"
+        ));
+        assert!(ok(
+            "#X obj 50 50 metro 100;\n#X connect 0 0 3 0;\n#X connect 3 0 1 0;\n"
+        ));
         // control out (cycle 39: `print` is lowered; cycle 41: `s` is an internal
         // bus; `outlet` keeps the refusal)
         let e = err("#X obj 50 50 outlet;\n#X connect 0 0 3 0;\n");
@@ -8435,15 +8500,17 @@ mod tests {
     #[test]
     fn print_refusals() {
         let head = "#N canvas 0 0 300 300 10;\n#X obj 10 10 loadbang;\n";
-        // symbol into a t whose other outlet reaches line~: still refused, old text
-        let e = plan(&format!(
+        // symbol into a t whose other outlet reaches line~: cycle 63 (B70) -- line~ is a queue target and ignores
+        // a symbol (sLine_onMessage), so the patch lowers on the queue (= retired row herr39_e03, MATCH hvcc)
+        let q = plan(&format!(
             "{}#X msg 0 0 symbol a;\n#X obj 0 0 t a a;\n#X obj 0 0 print;\n#X obj 0 0 line~;\n\
              #X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
              #X connect 2 1 4 0;\n#X connect 4 0 5 0;\n",
             head
         ))
-        .unwrap_err();
-        assert!(e.contains("symbols other than `stop`"), "{}", e);
+        .unwrap()
+        .unwrap();
+        assert!(q.queue.is_some());
         // print reached from a del dispatch
         let e = plan_static(&format!(
             "{}#X obj 0 0 del 10;\n#X obj 0 0 print;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
@@ -9323,16 +9390,12 @@ mod tests {
 
     #[test]
     fn value_objects_outside_print_keep_old_refusals() {
-        // into a signal object: the pre-cycle-43 text, verbatim (B26)
+        // into a signal object: cycle 63 (B70) -- a queue-driven line~ now takes it on the run-time queue (=
+        // retired row herr35_qe1_float_obj, MATCH hvcc); before, the pre-cycle-43 text
         let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 f 3;\n\
             #X obj 0 0 line~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
             #X connect 2 0 3 0;\n";
-        let e = plan(pd).unwrap_err();
-        assert!(
-            e.contains("`f` (node 1): value computation is not modelled"),
-            "{}",
-            e
-        );
+        assert!(plan(pd).unwrap().unwrap().queue.is_some());
         // fed but reaching no print: refused too
         let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 mtof;\n\
             #X obj 0 0 print;\n#X connect 0 0 1 0;\n";
@@ -9346,7 +9409,10 @@ mod tests {
             #X obj 0 0 bng 15 250 50 0 empty empty empty 17 7 0 10 -262144 -1 -1;\n\
             #X obj 0 0 line~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
             #X connect 2 0 3 0;\n";
-        let e = plan(pd).unwrap_err();
+        // Cycle 63 (B70): the static path keeps it; the public build lowers it on the queue (a bang into the
+        // queue-driven line~ is ignored, sLine_onMessage).
+        let e = plan_static(pd).unwrap_err();
+        assert!(plan(pd).unwrap().unwrap().queue.is_some());
         assert!(e.contains("a loadbang / bng with an input"), "{}", e);
     }
 
@@ -9639,12 +9705,9 @@ mod tests {
              #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
             HEAD42
         );
-        let e = plan(&pd).unwrap_err();
-        assert!(
-            e.contains("`until` (node 1): value computation is not modelled"),
-            "{}",
-            e
-        );
+        // Cycle 63 (B70): the queue now drives `line~`; a bang into `until`'s left inlet sends nothing (its `t f b`
+        // drops it, as the static model above), so the line~ is never set: the patch lowers on the queue.
+        assert!(plan(&pd).unwrap().unwrap().queue.is_some());
     }
 }
 
@@ -11752,6 +11815,40 @@ fn mixed_binop_inlet(p: &Patch) -> Option<&Node> {
 /// binop var, [P1] [P3]) with a CONTROL edge into inlet 0 and no signal edge, or an `osc~` with a control
 /// edge into inlet 0 or 1 and NO signal on its frequency inlet 0 (its inner phasor is `__phasor_k~f`, [V3])?
 fn q_sig_target(p: &Patch, n: &Node) -> bool {
+    q_sig_target_c62(p, n) || q_line_target(p, n) || q_bp_target(p, n)
+}
+
+/// Cycle 63 (B70): a `line~` with a CONTROL edge and no signal edge (libs/pd/line~.pd: both inlets go to
+/// heavy `__line~f`, which ignores the inlet, quotes fire1-cycle63 [L1] [L4]): the queue drives its state.
+fn q_line_target(p: &Patch, n: &Node) -> bool {
+    if n.kind != NodeKind::Object || n.name != "line~" {
+        return false;
+    }
+    let ins: Vec<&Edge> = p.edges.iter().filter(|e| e.dst_node == n.index).collect();
+    let is_sig = |e: &Edge| p.node(e.src_node).map(is_signal_obj).unwrap_or(false);
+    !ins.is_empty() && ins.iter().all(|e| !is_sig(e) && e.dst_inlet <= 1)
+}
+
+/// Cycle 63 (B70): a `bp~` whose centre-frequency inlet 1 has a CONTROL edge, with no edge into its q
+/// inlet 2 and no control edge into its signal inlet 0 (quotes [B1]: each fc message reruns bp~'s
+/// coefficient chain with the creation q and the loadbang's sample rate).
+fn q_bp_target(p: &Patch, n: &Node) -> bool {
+    if n.kind != NodeKind::Object || n.name != "bp~" {
+        return false;
+    }
+    let ins: Vec<&Edge> = p.edges.iter().filter(|e| e.dst_node == n.index).collect();
+    let is_sig = |e: &Edge| p.node(e.src_node).map(is_signal_obj).unwrap_or(false);
+    ins.iter().any(|e| e.dst_inlet == 1)
+        && ins.iter().all(|e| match e.dst_inlet {
+            0 => is_sig(e),
+            1 => !is_sig(e),
+            _ => false,
+        })
+}
+
+/// Cycle 59 (B67): the cycle-59..62 queue signal targets (`sig~`, `osc~`), kept so that a patch only the
+/// cycle-63 targets make eligible keeps its earlier refusal text when the queue refuses it (B26).
+fn q_sig_target_c62(p: &Patch, n: &Node) -> bool {
     if n.kind != NodeKind::Object || !matches!(n.name.as_str(), "sig~" | "osc~") {
         return false;
     }
@@ -11766,13 +11863,21 @@ fn q_sig_target(p: &Patch, n: &Node) -> bool {
 /// edges from a control object into a run-time queue signal target ([`q_sig_target`]); no signal ->
 /// control edge. (`midi_decoupled` patches pass trivially.)
 fn param_coupling_ok(patch: &Patch) -> bool {
+    param_coupling_with(patch, q_sig_target)
+}
+
+/// Cycle 63: [`param_coupling_ok`] with the cycle-59..62 targets only.
+fn param_coupling_ok_c62(patch: &Patch) -> bool {
+    param_coupling_with(patch, q_sig_target_c62)
+}
+
+fn param_coupling_with(patch: &Patch, tgt: fn(&Patch, &Node) -> bool) -> bool {
     patch
         .edges
         .iter()
         .all(|e| match (patch.node(e.src_node), patch.node(e.dst_node)) {
             (Some(s), Some(d)) => {
-                is_signal_obj(s) == is_signal_obj(d)
-                    || (!is_signal_obj(s) && q_sig_target(patch, d))
+                is_signal_obj(s) == is_signal_obj(d) || (!is_signal_obj(s) && tgt(patch, d))
             }
             _ => false,
         })
@@ -11788,6 +11893,74 @@ const STATIC_RUNTIME_TIMED_REFUSAL: &str =
 /// inlet fed by a signal and a control edge).
 fn coupled_queue_eligible(patch: &Patch) -> bool {
     !midi_decoupled(patch) && param_coupling_ok(patch) && mixed_binop_inlet(patch).is_none()
+}
+
+/// Cycle 63: [`coupled_queue_eligible`] with the cycle-59..62 targets only.
+fn coupled_queue_eligible_c62(patch: &Patch) -> bool {
+    !midi_decoupled(patch) && param_coupling_ok_c62(patch) && mixed_binop_inlet(patch).is_none()
+}
+
+/// Cycle 63 (B54 / B70): a coupled patch the static path refused that the run-time queue may now lower: it
+/// is queue-eligible with the cycle-63 targets and has a queue-driven `line~` / `bp~` centre frequency, or
+/// a `random` with the build's seeds supplied. A queue error keeps the static text unchanged (B26).
+fn c63_queue_entry(patch: &Patch) -> bool {
+    coupled_queue_eligible(patch)
+        && (patch
+            .nodes
+            .iter()
+            .any(|n| q_line_target(patch, n) || q_bp_target(patch, n))
+            || (patch.random_seeds.is_some()
+                && patch
+                    .nodes
+                    .iter()
+                    .any(|n| n.kind == NodeKind::Object && n.name == "random")))
+}
+
+/// Cycle 63 (B54): the user `random` boxes in FILE order (record order across canvases, hvcc's
+/// `cRandom_init` order, quotes [R5]): a flattened sub-patch node by its file position, else its index.
+pub fn random_boxes(patch: &Patch) -> Vec<usize> {
+    let mut v: Vec<(usize, usize)> = patch
+        .nodes
+        .iter()
+        .filter(|n| n.kind == NodeKind::Object && n.name == "random")
+        .map(|n| {
+            (
+                patch.nesting.get(&n.index).map(|x| x.1).unwrap_or(n.index),
+                n.index,
+            )
+        })
+        .collect();
+    v.sort_unstable();
+    v.into_iter().map(|x| x.1).collect()
+}
+
+/// Cycle 63 (B54): each user `random` box's initial `__random` state from the build's seeds
+/// (`cRandom_init`: `state = seed != 0 ? seed : 1`, an int into a hv_uint32_t, quotes [R4]); empty
+/// without seeds. A seed count other than the box count, or a seed outside C's int, is an error.
+pub fn random_seed_map(patch: &Patch) -> Result<HashMap<usize, u32>, String> {
+    let seeds = match &patch.random_seeds {
+        None => return Ok(HashMap::new()),
+        Some(s) => s,
+    };
+    let boxes = random_boxes(patch);
+    if seeds.len() != boxes.len() {
+        return Err(format!(
+            "patch has {} random object(s) but {} random seed(s) were supplied",
+            boxes.len(),
+            seeds.len()
+        ));
+    }
+    let mut m = HashMap::new();
+    for (b, s) in boxes.iter().zip(seeds) {
+        let s32 = i32::try_from(*s).map_err(|_| {
+            format!(
+                "random seed {} is not a C int (cRandom_init takes an int)",
+                s
+            )
+        })?;
+        m.insert(*b, if s32 != 0 { s32 as u32 } else { 1 });
+    }
+    Ok(m)
 }
 
 /// Cycle 59 / 60: the plan of a run-time queue whose `sig~` / `osc~` cells the signal walk reads (the signal walk
@@ -11875,6 +12048,11 @@ pub enum QE {
     Ceil(QV),
     /// Cycle 60 (B69): any other control unop on a run-time value ([`rt_unop`]).
     Un(UnOp, QV),
+    /// Cycle 63 (B54): one `cRandom_onMessage` inlet-0 step on the u32 state held (as bits) in state cell
+    /// `c` (quotes fire1-cycle63 [R4]): `state = (u32)((u64 state * 279470273) % 4294967291)`, stored
+    /// back; the value is `(float)(state >> 9) * 0.00000011920929f`. Side-effecting: evaluated exactly
+    /// once, where the dispatch reaches it (as every `Let`).
+    Rand(u32),
 }
 
 /// A run-time branch condition.
@@ -11932,6 +12110,22 @@ pub enum QStmt {
     SetInc {
         cell: u32,
         f: QV,
+    },
+    /// Cycle 63 (B70): `sLine_onMessage` HV_SIMD_NONE (quotes fire1-cycle63 [L4]) on a queue-driven
+    /// `line~` whose state is the four cells `cell..cell+3` = n (i32 bits), x, m, t. `ms: Some` = a ramp:
+    /// `x = (n > 0) ? x + m : t; n = (int) hv_millisecondsToSamples(ms); m = (v - x) / (float) n; t = v`;
+    /// `ms: None` = a jump: `n = 0; x = v; m = 0; t = v`.
+    LineSet {
+        cell: u32,
+        v: QV,
+        ms: Option<QV>,
+    },
+    /// Cycle 63 (B70): `stop`: `x = (n > 0) ? x + m : t; n = 0; m = 0; t = x` ([L4]).
+    LineStop(u32),
+    /// Cycle 63 (B54): a compile-time u32 written into a cell as BITS (a `seed` into `__random`).
+    SetBits {
+        cell: u32,
+        bits: u32,
     },
 }
 
@@ -11999,6 +12193,17 @@ pub struct QueuePlan {
     /// (node, state cell): the cell holds the i32 phase increment (init: the creation arg's, written by
     /// the signal lowering's init). Empty on every earlier queue plan.
     pub osc_cells: Vec<(usize, u32)>,
+    /// Cycle 63 (B54): the state cells that hold a `__random`'s u32 state as BITS (their init value is
+    /// written by bits, never through a float constant). Empty on every earlier queue plan.
+    pub rand_cells: Vec<u32>,
+    /// Cycle 63 (B70): the queue-driven `line~` as (node, first of its four cells n x m t, all zero at
+    /// init = sLine_init [L3]); the signal loop runs `__hv_line_f` on them each sample after the due
+    /// messages. Empty on every earlier queue plan.
+    pub line_cells: Vec<(usize, u32)>,
+    /// Cycle 63 (B70): the `bp~` whose centre frequency the queue sets, as (node, first of its three
+    /// coefficient cells b0 a1 a2; their init values are written by the signal lowering's init from the
+    /// loadbang chain); the biquad reads them each sample. Empty on every earlier queue plan.
+    pub bp_cells: Vec<(usize, u32)>,
 }
 
 /// hvcc's `cBinop_perform_op` for every op the run-time dispatch evaluates (quotes queueops-cycle60 [B1],
@@ -12374,10 +12579,50 @@ impl<'a> QMachine<'a> {
                         QE::Floor(a) => Self::val(loc, a).floor(),
                         QE::Ceil(a) => Self::val(loc, a).ceil(),
                         QE::Un(op, a) => rt_unop(*op, Self::val(loc, a)),
+                        QE::Rand(c) => {
+                            let (s, f) = random_step(self.cells[*c as usize].to_bits());
+                            self.cells[*c as usize] = f32::from_bits(s);
+                            f
+                        }
                     };
                     loc[*i as usize] = v;
                 }
                 QStmt::Store(c, v) => self.cells[*c as usize] = Self::val(loc, v),
+                QStmt::SetBits { cell, bits } => self.cells[*cell as usize] = f32::from_bits(*bits),
+                // Cycle 63 (B70): sLine_onMessage HV_SIMD_NONE ([L4]); n is kept as the cell's i32 bits.
+                QStmt::LineSet { cell, v, ms } => {
+                    let c = *cell as usize;
+                    let v = Self::val(loc, v);
+                    match ms {
+                        Some(ms) => {
+                            let n_old = self.cells[c].to_bits() as i32;
+                            let (x, m, t) =
+                                (self.cells[c + 1], self.cells[c + 2], self.cells[c + 3]);
+                            let x = if n_old > 0 { x + m } else { t };
+                            let n = ms2samples(Self::val(loc, ms), self.sr) as i32;
+                            self.cells[c] = f32::from_bits(n as u32);
+                            self.cells[c + 1] = x;
+                            self.cells[c + 2] = (v - x) / (n as f32);
+                            self.cells[c + 3] = v;
+                        }
+                        None => {
+                            self.cells[c] = f32::from_bits(0);
+                            self.cells[c + 1] = v;
+                            self.cells[c + 2] = 0.0;
+                            self.cells[c + 3] = v;
+                        }
+                    }
+                }
+                QStmt::LineStop(cell) => {
+                    let c = *cell as usize;
+                    let n_old = self.cells[c].to_bits() as i32;
+                    let (x, m, t) = (self.cells[c + 1], self.cells[c + 2], self.cells[c + 3]);
+                    let x = if n_old > 0 { x + m } else { t };
+                    self.cells[c] = f32::from_bits(0);
+                    self.cells[c + 1] = x;
+                    self.cells[c + 2] = 0.0;
+                    self.cells[c + 3] = x;
+                }
                 // Cycle 59: the osc~ increment, kept as the cell's bits (the IR stores an i32 there).
                 QStmt::SetInc { cell, f } => {
                     let inc = (Self::val(loc, f) as f64 * (4294967296.0 / self.sr)) as i32;
@@ -12893,6 +13138,14 @@ struct QSim<'a> {
     /// increment cell.
     sig_cell: HashMap<usize, u32>,
     osc_cell: HashMap<usize, u32>,
+    /// Cycle 63 (B54): user `random` box -> its build-seeded initial state ([`random_seed_map`]).
+    rand_init: HashMap<usize, u32>,
+    /// Cycle 63: the cells holding a `__random` state as bits.
+    rand_cells: Vec<u32>,
+    /// Cycle 63 (B70): queue-driven `line~` -> its first state cell; `bp~` -> (first coefficient cell, its
+    /// q clamped as the loadbang chain's `[max 0.001]`, quotes [B1]).
+    line_cell: HashMap<usize, u32>,
+    bp_cell: HashMap<usize, (u32, f32)>,
 }
 
 const SYMBOL_HASH_NOTE: &str = "symbol";
@@ -12946,6 +13199,42 @@ impl<'a> QSim<'a> {
             return Err(cerr(n, QUEUE_BINOP_REFUSAL));
         }
         self.let_(out, QE::Bin(op, a, b))
+    }
+
+    /// Cycle 63 (B70): libs/pd/bp~.pd's coefficient chain (quotes fire1-cycle63 [B1]) on a run-time fc, in
+    /// hvcc's message order and f32 ops (the same formulas slice0's `bp_coeffs_ir` folds at init; `pow 2`
+    /// is the queue's run-time `pow`, hvcc's `powf` call [B1]):
+    ///   omega = (fc * 6.28319f) / sr;  c2 = cosf(omega) * 2;  onemr = fminf(omega / qq, 1);
+    ///   r = onemr * -1 + 1;  a2 = ((r > 0 ? powf(r, 2) : 0) * -1) * -1;  a1 = (r * c2) * -1;
+    ///   b0 = (onemr * 2) * (onemr + r * omega).
+    // `6.28319` is hvcc's literal (bp~.pd's `[* 6.28319]`), not TAU.
+    #[allow(clippy::approx_constant)]
+    fn bp_chain(
+        &mut self,
+        n: &Node,
+        out: &mut Vec<QStmt>,
+        fc: QV,
+        qq: f32,
+    ) -> Result<(QV, QV, QV), String> {
+        let fcx = self.bin(n, out, BinOp::Mul, fc, QV::K(6.28319f64 as f32))?;
+        let sr = self.let_(out, QE::Sr)?;
+        let omega = self.bin(n, out, BinOp::Div, fcx, sr)?;
+        let c = self.let_(out, QE::Un(UnOp::Cos, omega.clone()))?;
+        let c2 = self.bin(n, out, BinOp::Mul, c, QV::K(2.0))?;
+        let odiv = self.bin(n, out, BinOp::Div, omega.clone(), QV::K(qq))?;
+        let onemr = self.bin(n, out, BinOp::Min, odiv, QV::K(1.0))?;
+        let rneg = self.bin(n, out, BinOp::Mul, onemr.clone(), QV::K(-1.0))?;
+        let r = self.bin(n, out, BinOp::Add, rneg, QV::K(1.0))?;
+        let pw = self.bin(n, out, BinOp::Pow, r.clone(), QV::K(2.0))?;
+        let coef2 = self.bin(n, out, BinOp::Mul, pw, QV::K(-1.0))?;
+        let a2 = self.bin(n, out, BinOp::Mul, coef2, QV::K(-1.0))?;
+        let coef1 = self.bin(n, out, BinOp::Mul, r.clone(), c2)?;
+        let a1 = self.bin(n, out, BinOp::Mul, coef1, QV::K(-1.0))?;
+        let rw = self.bin(n, out, BinOp::Mul, r, omega)?;
+        let s = self.bin(n, out, BinOp::Add, onemr.clone(), rw)?;
+        let g2 = self.bin(n, out, BinOp::Mul, onemr, QV::K(2.0))?;
+        let b0 = self.bin(n, out, BinOp::Mul, g2, s)?;
+        Ok((b0, a1, a2))
     }
 
     fn target(&mut self, delay: u32, msg: &[QAtom]) -> Result<(u32, Vec<QV>), String> {
@@ -13261,8 +13550,94 @@ impl<'a> QSim<'a> {
                 QAtom::Bang => Ok(()),
             };
         }
+        // Cycle 63 (B54): `__random` (cRandom_onMessage, quotes fire1-cycle63 [R4]) with its build-seeded
+        // state in a cell (as bits). Without the build's seed for its box the queue refuses it exactly as
+        // before (QUEUE_OBJ_REFUSAL, B26).
+        if nm == HV_RANDOM {
+            let org = self.origin.get(&node).map(|o| o.0).unwrap_or(node);
+            let init = match self.rand_init.get(&org) {
+                Some(s) => *s,
+                None => return Err(cerr(n, QUEUE_OBJ_REFUSAL)),
+            };
+            let c = match self.cell_of.get(&node) {
+                Some(c) => *c,
+                None => {
+                    let c = self.cell(node, f32::from_bits(init));
+                    self.rand_cells.push(c);
+                    c
+                }
+            };
+            return match inlet {
+                0 => {
+                    let v = self.let_(out, QE::Rand(c))?;
+                    self.emit(node, 0, &[QAtom::F(v)], out, depth)
+                }
+                1 => match &msg[0] {
+                    QAtom::F(QV::K(f)) => {
+                        let s =
+                            random_seed_of(*f).ok_or_else(|| cerr(n, RANDOM_SEED_RANGE_REFUSAL))?;
+                        self.push(out, QStmt::SetBits { cell: c, bits: s })
+                    }
+                    QAtom::F(QV::L(_)) => Err(cerr(n, QUEUE_VALUE_REFUSAL)),
+                    _ => Ok(()), // msg_isFloat false: ignored
+                },
+                _ => Err(cerr(n, &format!("`__random` has no inlet {}", inlet))),
+            };
+        }
         if is_hv_prim(n) {
             return Err(cerr(n, QUEUE_OBJ_REFUSAL));
+        }
+        // Cycle 63 (B70): a message into a queue-driven `line~` (sLine_onMessage ignores the inlet, quotes
+        // fire1-cycle63 [L1] [L4]): `<v> <ms>` a ramp, `<v>` (or a float and a non-float) a jump, `stop`.
+        if let Some(c) = self.line_cell.get(&node).cloned() {
+            if inlet > 1 {
+                return Err(cerr(n, &format!("line~ has no inlet {}", inlet)));
+            }
+            return match (&msg[0], msg.get(1)) {
+                (QAtom::F(v), Some(QAtom::F(ms))) => self.push(
+                    out,
+                    QStmt::LineSet {
+                        cell: c,
+                        v: v.clone(),
+                        ms: Some(ms.clone()),
+                    },
+                ),
+                (QAtom::F(v), _) => self.push(
+                    out,
+                    QStmt::LineSet {
+                        cell: c,
+                        v: v.clone(),
+                        ms: None,
+                    },
+                ),
+                (QAtom::Sym(s), _) if s == "stop" => self.push(out, QStmt::LineStop(c)),
+                _ => Ok(()), // a bang / another symbol: neither branch of sLine_onMessage
+            };
+        }
+        // Cycle 63 (B70): a message into a queue-driven `bp~`'s centre-frequency inlet: libs/pd/bp~.pd's
+        // `[f $1]` (stores a float, outputs it; a bang outputs the stored value) then the coefficient chain
+        // ([B1]) with the creation q and the loadbang's sample rate, in hvcc's f32 order; the three biquad
+        // coefficients land in their cells ([B3]: HV_SIMD_NONE computes nothing else).
+        if let Some((c, qq)) = self.bp_cell.get(&node).cloned() {
+            if inlet != 1 {
+                return Err(cerr(
+                    n,
+                    &format!("bp~ inlet {} is not driven by the queue", inlet),
+                ));
+            }
+            let fcell = c + 3;
+            let f = match &msg[0] {
+                QAtom::F(v) => {
+                    self.push(out, QStmt::Store(fcell, v.clone()))?;
+                    v.clone()
+                }
+                QAtom::Bang => self.let_(out, QE::Load(fcell))?,
+                QAtom::Sym(_) => return Err(cerr(n, QUEUE_VALUE_REFUSAL)),
+            };
+            let (b0, a1, a2) = self.bp_chain(n, out, f, qq)?;
+            self.push(out, QStmt::Store(c + 2, a2))?;
+            self.push(out, QStmt::Store(c + 1, a1))?;
+            return self.push(out, QStmt::Store(c, b0));
         }
         // Cycle 59 (B67): a message into a message-driven `sig~` (incl. pd2hv's inserted binop var):
         // sVarf_onMessage [S1] HV_SIMD_NONE `v = msg_getFloat(m, 0)` iff element 0 is a float (a bang /
@@ -14116,6 +14491,10 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
         nstmt: 0,
         sig_cell: HashMap::new(),
         osc_cell: HashMap::new(),
+        rand_init: random_seed_map(patch)?,
+        rand_cells: Vec::new(),
+        line_cell: HashMap::new(),
+        bp_cell: HashMap::new(),
     };
     // Cycle 59 (B67): every message-driven `sig~` / frequency-driven `osc~` (a control edge into it) gets
     // its state cell FIRST, in node order, so it exists even if no dispatch reaches it. Its init value:
@@ -14124,6 +14503,38 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
     let mut osc_cells = Vec::new();
     for n in &p.nodes {
         if !q_sig_target(&p, n) {
+            continue;
+        }
+        if q_line_target(&p, n) {
+            // Cycle 63 (B70): sLine_init: n = 0, x = m = t = 0 ([L3]).
+            let c = sim.cells.len() as u32;
+            sim.cells.extend([0.0f32; 4]);
+            sim.line_cell.insert(n.index, c);
+            continue;
+        }
+        if q_bp_target(&p, n) {
+            // Cycle 63 (B70): b0 a1 a2 placeholders (init writes the loadbang chain's values); q is the
+            // creation arg (default 1, [B1] `@hv_arg $2 q float 1`) through `[max 0.001]`.
+            let q = match n.args.get(1) {
+                None => 1.0f32,
+                Some(a) => match a.as_num() {
+                    Some(v) => c_float_literal(v),
+                    None => return Err(cerr(n, "a `bp~` q that is not a number is not supported")),
+                },
+            };
+            let fc = match n.args.first() {
+                None => 22050.0f32,
+                Some(a) => match a.as_num() {
+                    Some(v) => c_float_literal(v),
+                    None => {
+                        return Err(cerr(n, "a `bp~` fc that is not a number is not supported"))
+                    }
+                },
+            };
+            let c = sim.cells.len() as u32;
+            sim.cells.extend([0.0f32, 0.0, 0.0, fc]);
+            sim.bp_cell
+                .insert(n.index, (c, q.max(c_float_literal(0.001))));
             continue;
         }
         if n.name == "sig~" {
@@ -14291,6 +14702,12 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
     };
     let capacity = (HV_DELAY_SLOTS * nd + 1 + nflush) as u32 + host_nodes;
     let max_pay = targets.iter().map(|t| t.npay).max().unwrap_or(0);
+    let mut line_cells: Vec<(usize, u32)> = sim.line_cell.iter().map(|(n, c)| (*n, *c)).collect();
+    line_cells.sort_unstable();
+    let mut bp_cells: Vec<(usize, u32)> = sim.bp_cell.iter().map(|(n, c)| (*n, c.0)).collect();
+    bp_cells.sort_unstable();
+    let mut rand_cells = sim.rand_cells.clone();
+    rand_cells.sort_unstable();
     Ok(QueuePlan {
         cells: sim.cells,
         delays,
@@ -14301,6 +14718,9 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
         params,
         sig_cells,
         osc_cells,
+        rand_cells,
+        line_cells,
+        bp_cells,
     })
 }
 
@@ -17004,9 +17424,10 @@ mod binop_var_tests {
              #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
             H
         );
-        let e = plan(&line).unwrap_err();
-        assert!(e.contains(STATIC_RUNTIME_TIMED_REFUSAL), "{}", e);
-        assert!(!e.contains("run-time control queue refuses"), "{}", e);
+        // Cycle 63 (B70): `line~` is now a queue target, so a metro into it LOWERS on the queue (the retired
+        // corpus-errors row herr35_h01_metro is this shape and MATCHES hvcc, fire1-cycle63/retired/).
+        let q = plan(&line).unwrap().unwrap().queue.unwrap();
+        assert_eq!(q.line_cells.len(), 1);
         // A metro into an osc~'s PHASE inlet: the queue's own cause after the static text.
         let ph = format!(
             "{}#X obj 0 0 loadbang;\n#X obj 0 0 metro 1;\n#X msg 0 0 0.5;\n#X obj 0 0 osc~ 100;\n#X obj 0 0 dac~;\n\
@@ -17146,5 +17567,220 @@ mod binop_var_tests {
         assert!(stmts
             .iter()
             .any(|(s, _)| matches!(s, QStmt::Let(_, QE::Un(UnOp::Sin, QV::L(_))))));
+    }
+}
+
+/// Cycle 63 (w1-fire1, B54 / B70): `random` seeded from the build, queue -> `line~`, queue -> `bp~` centre frequency, the
+/// new queue entry's guards (quotes harness/evidence/fire1-cycle63/hvcc_quotes.txt).
+#[cfg(test)]
+mod fire1_cycle63_tests {
+    use super::*;
+    use crate::pdparse::parse_patch;
+
+    const H: &str = "#N canvas 0 0 400 300 10;\n";
+
+    fn pp(body: &str, seeds: Option<Vec<i64>>) -> Patch {
+        let mut p = parse_patch(&format!("{}{}", H, body)).unwrap();
+        p.random_seeds = seeds;
+        p
+    }
+
+    fn all_stmts(q: &QueuePlan) -> Vec<QStmt> {
+        fn walk(b: &[QStmt], out: &mut Vec<QStmt>) {
+            for s in b {
+                out.push(s.clone());
+                if let QStmt::If(_, a, c) = s {
+                    walk(a, out);
+                    walk(c, out);
+                }
+            }
+        }
+        let mut v = Vec::new();
+        for t in &q.targets {
+            walk(&t.body, &mut v);
+        }
+        v
+    }
+
+    /// [R4] + [R5]: one seed per user `random` box in file order; 0 becomes 1; a negative C int wraps to u32; a wrong
+    /// count or a non-int seed is an error; no seeds = an empty map (every earlier path).
+    #[test]
+    fn random_seed_map_follows_c_random_init() {
+        let body = "#X obj 0 0 random 5;\n#X obj 0 0 random 7;\n#X obj 0 0 print;\n";
+        assert!(random_seed_map(&pp(body, None)).unwrap().is_empty());
+        let m = random_seed_map(&pp(body, Some(vec![0, -969670115]))).unwrap();
+        assert_eq!(m[&0], 1);
+        assert_eq!(m[&1], (-969670115i32) as u32);
+        assert!(random_seed_map(&pp(body, Some(vec![3])))
+            .unwrap_err()
+            .contains("2 random object(s) but 1"));
+        assert!(random_seed_map(&pp(body, Some(vec![3, 1 << 40])))
+            .unwrap_err()
+            .contains("not a C int"));
+    }
+
+    /// p63a's shape: a metro-driven `random` on the queue draws from the build seed ([R4]), a constant `seed` resets it
+    /// by bits; the reference machine prints the transcribed draws. Without seeds the queue keeps QUEUE_OBJ_REFUSAL.
+    #[test]
+    fn random_on_the_queue_draws_from_the_build_seed() {
+        let body = "#X obj 0 0 loadbang;\n#X obj 0 0 metro 1;\n#X obj 0 0 random 1000;\n#X obj 0 0 print R;\n\
+                    #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
+        let q = build_queue(&pp(body, Some(vec![12345]))).unwrap();
+        assert_eq!(q.rand_cells.len(), 1);
+        assert_eq!(q.cells[q.rand_cells[0] as usize].to_bits(), 12345);
+        assert!(all_stmts(&q)
+            .iter()
+            .any(|s| matches!(s, QStmt::Let(_, QE::Rand(_)))));
+        let pr = q.run(48000.0, 100);
+        let mut st = 12345u32;
+        let want: Vec<f32> = (0..3)
+            .map(|_| {
+                let (s, f) = random_step(st);
+                st = s;
+                (f * 1000.0).floor()
+            })
+            .collect();
+        let got: Vec<f32> = pr
+            .iter()
+            .take(3)
+            .map(|(_, _, v)| match v[0] {
+                TVal::F(x) => x,
+                _ => f32::NAN,
+            })
+            .collect();
+        assert_eq!(got, want);
+        let e = build_queue(&pp(body, None)).unwrap_err();
+        assert!(e.contains(QUEUE_OBJ_REFUSAL), "{}", e);
+        let seeded = "#X obj 0 0 loadbang;\n#X obj 0 0 metro 1;\n#X msg 0 0 seed 3;\n#X obj 0 0 random 9;\n\
+                      #X obj 0 0 print R;\n#X obj 0 0 t b b;\n#X connect 0 0 1 0;\n#X connect 1 0 5 0;\n\
+                      #X connect 5 1 2 0;\n#X connect 2 0 3 0;\n#X connect 5 0 3 0;\n#X connect 3 0 4 0;\n";
+        let q = build_queue(&pp(seeded, Some(vec![77]))).unwrap();
+        assert!(all_stmts(&q)
+            .iter()
+            .any(|s| matches!(s, QStmt::SetBits { bits: 3, .. })));
+    }
+
+    /// The static path folds a build-seeded `random` at compile time (m47_r01's shape now lowers with seeds; without
+    /// them it keeps RANDOM_SEED_REFUSAL).
+    #[test]
+    fn static_random_uses_the_build_seed() {
+        let body = "#X obj 0 0 loadbang;\n#X obj 0 0 random 100;\n#X obj 0 0 print R;\n\
+                    #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+        let e = ControlPlan::build(&pp(body, None)).unwrap_err();
+        assert!(e.contains(RANDOM_SEED_REFUSAL), "{}", e);
+        assert!(
+            ControlPlan::build(&pp(body, Some(vec![5]))).is_ok(),
+            "{:?}",
+            ControlPlan::build(&pp(body, Some(vec![5])))
+        );
+    }
+
+    /// [L1] [L4]: a control-driven line~ is a queue target (cells n x m t); `<v> <ms>` = a ramp, `<v>` = a jump,
+    /// `stop`; the reference machine reproduces HV_SIMD_NONE's `x = (n > 0) ? x + m : t` on a new ramp.
+    #[test]
+    fn line_target_cells_and_messages() {
+        let body = "#X obj 0 0 loadbang;\n#X obj 0 0 metro 5;\n#X msg 0 0 1 10 \\, 0.5 \\, stop;\n#X obj 0 0 line~;\n\
+                    #X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n";
+        let p = pp(body, None);
+        assert!(q_line_target(&p, p.node(3).unwrap()));
+        assert!(!q_sig_target_c62(&p, p.node(3).unwrap()));
+        let q = build_queue(&p).unwrap();
+        assert_eq!(q.line_cells, vec![(3, 0)]);
+        let s = all_stmts(&q);
+        assert!(s
+            .iter()
+            .any(|x| matches!(x, QStmt::LineSet { ms: Some(_), .. })));
+        assert!(s
+            .iter()
+            .any(|x| matches!(x, QStmt::LineSet { ms: None, .. })));
+        assert!(s.iter().any(|x| matches!(x, QStmt::LineStop(_))));
+        let mut m = QMachine::new(&q, 48000.0);
+        let mut loc = Vec::new();
+        let ramp1: &'static [QStmt] = Box::leak(
+            vec![QStmt::LineSet {
+                cell: 0,
+                v: QV::K(1.0),
+                ms: Some(QV::K(10.0)),
+            }]
+            .into_boxed_slice(),
+        );
+        let ramp2: &'static [QStmt] = Box::leak(
+            vec![QStmt::LineSet {
+                cell: 0,
+                v: QV::K(0.0),
+                ms: Some(QV::K(10.0)),
+            }]
+            .into_boxed_slice(),
+        );
+        m.walk(ramp1, 0, &[], &mut loc);
+        assert_eq!(m.cells[0].to_bits(), 480);
+        assert_eq!(m.cells[2], 1.0 / 480.0);
+        m.walk(ramp2, 0, &[], &mut loc);
+        assert_eq!(
+            m.cells[1],
+            1.0 / 480.0,
+            "n > 0: the new ramp starts at x + m"
+        );
+    }
+
+    /// [B1]: a bp~ with control on inlet 1 only is a queue target (b0 a1 a2 + the stored fc); a q edge keeps it off.
+    #[test]
+    fn bp_target_cells_and_chain() {
+        let body = "#X obj 0 0 loadbang;\n#X obj 0 0 metro 5;\n#X msg 0 0 2000;\n#X obj 0 0 sig~ 1;\n\
+                    #X obj 0 0 bp~ 300 2;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+                    #X connect 2 0 4 1;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n";
+        let p = pp(body, None);
+        assert!(q_bp_target(&p, p.node(4).unwrap()));
+        let q = build_queue(&p).unwrap();
+        assert_eq!(q.bp_cells.len(), 1);
+        let c = q.bp_cells[0].1 as usize;
+        assert_eq!(
+            q.cells[c + 3],
+            300.0,
+            "the stored fc starts at the creation arg"
+        );
+        let s = all_stmts(&q);
+        for k in 0..3u32 {
+            assert!(s
+                .iter()
+                .any(|x| matches!(x, QStmt::Store(cc, QV::L(_)) if *cc == c as u32 + k)));
+        }
+        assert!(s
+            .iter()
+            .any(|x| matches!(x, QStmt::Let(_, QE::Un(UnOp::Cos, _)))));
+        assert!(s
+            .iter()
+            .any(|x| matches!(x, QStmt::Let(_, QE::Bin(BinOp::Pow, _, _)))));
+        let q_edge = body.replace(
+            "#X connect 2 0 4 1;",
+            "#X connect 2 0 4 1;\n#X connect 2 0 4 2;",
+        );
+        let p2 = pp(&q_edge, None);
+        assert!(!q_bp_target(&p2, p2.node(4).unwrap()));
+    }
+
+    /// The new entry keeps the static text when the class check would refuse the patch (h05's shape: an unconnected
+    /// env~ beside a control-driven line~), and is not taken by a control-only patch.
+    #[test]
+    fn c63_entry_guards() {
+        let base =
+            "#X obj 0 0 loadbang;\n#X msg 0 0 1 \\, 0 5;\n#X obj 0 0 line~;\n#X obj 0 0 dac~;\n\
+                    #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
+        assert!(ControlPlan::build(&pp(base, None))
+            .unwrap()
+            .unwrap()
+            .queue
+            .is_some());
+        let with_env = format!("{}#X obj 0 0 env~;\n", base);
+        let e = ControlPlan::build(&pp(&with_env, None)).unwrap_err();
+        assert!(
+            e.contains("`env~`") && e.contains("control that reads a signal"),
+            "{}",
+            e
+        );
+        let ctl_only =
+            "#X obj 0 0 loadbang;\n#X msg 0 0 1 \\, 2;\n#X obj 0 0 print;\n#X connect 0 0 1 0;\n\
+                        #X connect 1 0 2 0;\n";
+        assert!(!c63_queue_entry(&pp(ctl_only, None)));
     }
 }

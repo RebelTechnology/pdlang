@@ -158,6 +158,12 @@ pub struct Patch {
     /// `pdtree::load_patch_file`, which read the canvas tree); `parse_patch` and
     /// `pdtree::to_patch` leave it empty (an array is a record, not a node).
     pub arrays: Vec<ArrayDecl>,
+    /// Cycle 63 (B54): the build's `random` seeds -- the integers hvcc's generated C passes to
+    /// `cRandom_init(&cRandom_<id>, <seed>)` for each user `random` box (quotes fire1-cycle63 [R2] [R3]),
+    /// one per box in FILE order (the internal `render-emit-*` option `--random-seed s1[,s2..]`, read by
+    /// the harness from hvcc's own C, as `--noise-seed`). `None` (every earlier path): no seed is known
+    /// and an unseeded `random` output keeps its cycle-47 refusal.
+    pub random_seeds: Option<Vec<i64>>,
 }
 
 /// Cycle 50: one `#X array NAME SIZE TYPE FLAG` record + its `#A` rows, as pd2hv reads it.
