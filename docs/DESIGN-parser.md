@@ -512,6 +512,41 @@ Quotes: `harness/evidence/fm2-cycle66/hvcc_quotes.txt` [O1]-[Y3] (quotes.py, 23 
   replacements, [D7]) but SendRecvPlan's read kinds are not yet re-derived from it; a delay patch that also has a
   signal send / receive; DFS-connection-order ties; spliced control outlets on a delay path.
 
+### 2.17 FascinationMachine step 9: root `#X array` graphs in a patch with a user abstraction (cycle 73, B-OP5, as built and measured)
+
+Quotes: `harness/evidence/fm9-cycle73/hvcc_quotes.txt` (quotes.py, 30 blocks, stale 0: [A1]-[A8] pd2hv, [B1]-[B7] hv2ir,
+[C1]-[C5] the C, [S1]-[S4] a `set NAME`, [F1]-[F6] the corpus).
+
+* **What hvcc does.** A `#N canvas` inside a canvas is a sub-graph, ONE object (one ordinal) of its parent, whatever its
+  `#X restore` word (`graph` as `pd`) [A2] [A3]. `#X array NAME SIZE TYPE FLAGS` adds a `table` to the CURRENT graph with
+  NO ordinal; TYPE and the save FLAGS are never read [A4]; `#A START v...` rows append [A6]; `#X coords` is `pass` [A5];
+  finalize_array runs at the restore / the next array (B59) [A1]. The table has scope `public` [A7] and registers UNIQUE
+  in the ROOT graph [B2]-[B4], so a `tabread NAME` in any graph (an abstraction) finds it by name [B5] [B6].
+* **The cycle-72 refusal, from the code.** `load_patch_file` inlines each user abstraction as a `pd` sub-canvas and runs
+  the control `pd` flattening (`legacy::flattened`); that returned `None` for any `#X restore x y graph` (not `pd`) and
+  for any `#X array` / `#A` / `#X coords` at canvas depth > 1, and the caller then blamed the FIRST abstraction
+  instance (`first_abs`) -- FascinationMachine IV's `tonic` at 2:1, although IV's cause was its two root array graphs
+  (`tonic.pd`'s own GOP record is a ROOT `#X coords`, dropped since cycle 65; III instantiates `tonic` and matches).
+* **Built.** (1) `pdtree::is_root_array_graph(f, c)`: a canvas closed by `graph`, child of the root canvas (depth 2), that
+  owns only its header, `#X array` records, their `#A` rows and `#X coords` (no item, child canvas or connect; >= 1
+  array). (2) `legacy::nested(.., array_graphs)`: with `true` (only from `flattened_with_arrays`, the S6 path) such a
+  canvas is a CHILD like a `pd` one (its restore placeholder keeps its ordinal; it flattens to nothing) and its array /
+  coords / `#A` records no longer make the file unflattenable. `legacy::to_patch` passes `false`: an abstraction-free
+  file keeps its historical path (D3 flat parse) byte for byte. (3) Its tables reach `Patch::arrays` exactly as on the
+  flat path (`array_decls` of the `$`-resolved file, cycle 50/51). (4) `array_unflattenable(root)`: when the flattening
+  still refuses and a ROOT-file `#X array` is outside a root array graph, the refusal is positioned at that array and
+  names where it is (a sub-canvas that is not a graph / a graph nested at depth N / a graph that also holds other
+  records); otherwise the cycle-72 text (the cause is elsewhere).
+* **Measured.** compare-bin vs debug master `cdd6558` (`predicted.txt` written first): corpus 2460 / 0 differing,
+  master's corpus-errors 1098 identical + r50_07 x 6 refused -> compiles (rule B of DESIGN-control-runtime §38), negative
+  336 / 0, rc scan 0 of 293. Probes (goldens = hvcc native + emcc first): p73a (static read, clamps), p73c (two arrays in
+  one graph, save flags 0, B59 sizes 8 and 1) PASS; e73a (an array graph nested in a root `pd` sub-canvas) refused with
+  the new text (hvcc compiles it). Unit tests `pdtree::fm9_tests` (4).
+* **Left.** Array graphs anywhere but the root canvas of the root file (inside a `pd` sub-canvas, inside an abstraction:
+  hvcc reads both); a `graph` canvas holding objects. Found while probing, OLDER than this cycle (master refuses it
+  too): a patch whose `~` objects are all in the ROOT canvas plus a control-only user abstraction is refused by the
+  historical "no `~` box anywhere" rule of the control `pd` flattening (p73d; the generic text blames the abstraction).
+
 ## 3. The `expr` grammar
 
 ### 3.1 What the oracle actually accepts
