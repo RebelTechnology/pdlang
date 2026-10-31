@@ -3663,14 +3663,24 @@ mod tests {
             "load_patch_file != parse_patch_file on a file that loads nothing: {:?}",
             s6_mismatch
         );
+        // Cycle 73 (w1-fm9): ONE corpus row exists to be refused BY the loader: corpus-errors
+        // e73a_array_graph_in_pd_sub (an `#X array` graph nested in a root `pd` sub-canvas next to a user
+        // abstraction, whose refusal text names the array). It is counted apart, by exact path; every other
+        // corpus file must still be untouched by S6.
+        let s6_by_design = |v: &Vec<String>| {
+            v.iter()
+                .filter(|s| s.contains("fm9-cycle73/herr/e73a_array_graph_in_pd_sub.pd"))
+                .count()
+        };
         assert_eq!(
             (
                 in_corpora(&s6_loaded),
                 in_corpora(&s6_resolved_only),
-                in_corpora(&s6_refused)
+                in_corpora(&s6_refused) - s6_by_design(&s6_refused),
+                s6_by_design(&s6_refused)
             ),
-            (0, 0, 0),
-            "S6 must not change any corpus file (cycle 48 prediction)"
+            (0, 0, 0, 1),
+            "S6 must not change any corpus file (cycle 48 prediction) but the cycle-73 loader-refusal row"
         );
     }
 }
