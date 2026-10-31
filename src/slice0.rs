@@ -20378,6 +20378,25 @@ struct QGen<'a, 'ctx> {
 }
 
 impl<'a, 'ctx> QGen<'a, 'ctx> {
+    /// Cycle 73 (w1-fm9): read-only queue table `t` ([`crate::control::QueuePlan::tables`]) as a private constant
+    /// `[len x float]` global `pdlang_qtab<t>` holding its exact binary32 contents (created once per module).
+    fn table_global(&self, t: u32) -> inkwell::values::GlobalValue<'ctx> {
+        let name = format!("pdlang_qtab{}", t);
+        if let Some(g) = self.module.get_global(&name) {
+            return g;
+        }
+        let f32t = self.module.get_context().f32_type();
+        let data = &self.q.tables[t as usize];
+        let vals: Vec<FloatValue<'ctx>> =
+            data.iter().map(|x| f32t.const_float(*x as f64)).collect();
+        let aty = f32t.array_type(data.len() as u32);
+        let g = self.module.add_global(aty, None, &name);
+        g.set_initializer(&f32t.const_array(&vals));
+        g.set_constant(true);
+        g.set_linkage(Linkage::Private);
+        g
+    }
+
     fn v(
         &self,
         v: &crate::control::QV,
@@ -20500,6 +20519,26 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                             b.build_float_mul(fl, f32t.const_float(k as f64), "rnd.v")
                                 .unwrap()
                         }
+                        // Cycle 73 (w1-fm9): hTable_getBuffer(t)[(hv_uint32_t) f] of a read-only table: a
+                        // private constant global (not state); reached only under QCond::TabIn (in range).
+                        QE::TabRead(t, x) => {
+                            let x = self.v(x, loc);
+                            let g = self.table_global(*t);
+                            let ix = b.build_float_to_unsigned_int(x, i32t, "tab.i").unwrap();
+                            let len = self.q.tables[*t as usize].len() as u64;
+                            let aty = f32t.array_type(len as u32);
+                            // SAFETY: ix < len (the TabIn guard), inside the global.
+                            let p = unsafe {
+                                b.build_in_bounds_gep(
+                                    aty,
+                                    g.as_pointer_value(),
+                                    &[i32t.const_zero(), ix],
+                                    "tab.p",
+                                )
+                            }
+                            .unwrap();
+                            b.build_load(f32t, p, "tab.v").unwrap().into_float_value()
+                        }
                     };
                     loc.insert(*i, v);
                 }
@@ -20525,6 +20564,22 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                             let v = self.v(v, loc);
                             b.build_float_compare(FP::UNE, v, f32t.const_float(0.0), "nz")
                                 .unwrap()
+                        }
+                        // Cycle 73 (w1-fm9): cTabread's guard, `f >= 0.0f && f < (float) len` (ordered: NaN false).
+                        QCond::TabIn(v, len) => {
+                            let v = self.v(v, loc);
+                            let ge = b
+                                .build_float_compare(FP::OGE, v, f32t.const_float(0.0), "tab.ge")
+                                .unwrap();
+                            let lt = b
+                                .build_float_compare(
+                                    FP::OLT,
+                                    v,
+                                    f32t.const_float(*len as f64),
+                                    "tab.lt",
+                                )
+                                .unwrap();
+                            b.build_and(ge, lt, "tab.in").unwrap()
                         }
                     };
                     let bt = llctx.append_basic_block(self.f, "if.t");

@@ -615,6 +615,72 @@ pub fn array_decls(f: &PdFile) -> Vec<pdparse::ArrayDecl> {
     v.into_iter().map(|(_, a)| a).collect()
 }
 
+/// Cycle 73 (w1-fm9, B-OP5 step 9, `harness/evidence/fm9-cycle73/hvcc_quotes.txt` [A2]-[A7] [B2]-[B6]): is
+/// canvas `c` of `f` an ARRAY GRAPH of the root canvas -- a sub-canvas closed by `#X restore x y graph`, whose
+/// parent is the root canvas, that owns nothing but its header, `#X array` records, their `#A` rows and
+/// `#X coords`? pd2hv reads it as a sub-graph holding only `table` objects (no pd ordinal, scope `public`, so
+/// registered in the ROOT graph whatever graph holds it, [A4] [A7] [B3]) and `#X coords` is `pass` [A5]: the
+/// sub-graph adds no object, no let and no connection, and its tables are the same tables the flat (D3) parse of
+/// an abstraction-free file already builds from [`array_decls`]. The control `pd` flattening of a file with a
+/// user abstraction accepts such a canvas (it flattens to nothing); every other canvas holding an array keeps the
+/// refusal ([`array_unflattenable`]).
+pub fn is_root_array_graph(f: &PdFile, c: &Canvas) -> bool {
+    if c.kind != CanvasKind::Graph || c.depth != 2 || c.parent != Some(0) || c.arrays.is_empty() {
+        return false;
+    }
+    if !c.items.is_empty() || !c.children.is_empty() || !c.connects.is_empty() {
+        return false;
+    }
+    let data: Vec<usize> = c
+        .arrays
+        .iter()
+        .flat_map(|a| std::iter::once(a.rec).chain(a.data.iter().copied()))
+        .collect();
+    c.records.iter().all(|&ri| {
+        let r = &f.records[ri];
+        ri == c.header
+            || data.contains(&ri)
+            || (r.text(0) == Some("#X") && r.text(1) == Some("coords"))
+    })
+}
+
+/// Cycle 73 (w1-fm9): the TRUE cause when the control `pd` flattening of a file with a user abstraction refuses
+/// it because of an `#X array` of the ROOT file in a canvas that is not an [`is_root_array_graph`] (a `pd`
+/// sub-canvas, a nested graph, a graph holding other records): a positioned error at that `#X array` record.
+/// `None` when every root-file array is in an array graph (the cause is elsewhere: the generic text).
+fn array_unflattenable(root: &PdFile) -> Option<String> {
+    for c in root.canvases.iter().filter(|c| c.depth > 1) {
+        if c.arrays.is_empty() || is_root_array_graph(root, c) {
+            continue;
+        }
+        let a = &c.arrays[0];
+        let rec = &root.records[a.rec];
+        let name = a.name.as_ref().map(|t| t.text.clone()).unwrap_or_default();
+        let where_ = if c.kind != CanvasKind::Graph {
+            "a sub-canvas that is not a graph".to_string()
+        } else if c.depth != 2 {
+            format!("a graph nested at canvas depth {}", c.depth)
+        } else {
+            "a graph that also holds other records".to_string()
+        };
+        return Some(
+            diag(
+                Severity::Error,
+                rec.start,
+                "array-unflattenable",
+                format!(
+                    "`#X array {}`: in a patch with a user abstraction pdlang lowers an `#X array` only in a \
+                     graph sub-canvas of the root canvas that holds nothing but `#X array` / `#A` / `#X coords` \
+                     records (cycle 73, B-OP5 step 9); this one is in {}, so this patch is refused",
+                    name, where_
+                ),
+            )
+            .render(&root.path),
+        );
+    }
+    None
+}
+
 // ---------------------------------------------------------------------------------------------
 // S6 part 1 (cycle 48, D96): user abstractions, `$0` / `$N`, `#X declare -path`.
 // Quotes: harness/evidence/abstractions-cycle48/hvcc_quotes.txt [A1]-[A24].
@@ -897,10 +963,15 @@ pub fn load_patch_file_info(path: &str, text: &str) -> Result<(Patch, LoadInfo),
     let virt = virt.expect("changed");
     let vf = PdFile::parse(path, &virt);
     let mut patch = if ex.info.instances > 0 {
-        match legacy::flattened(&vf, PRODUCTION) {
+        match legacy::flattened_with_arrays(&vf, PRODUCTION) {
             Ok(Some(p)) => p,
             Err(e) => return Err(LoadError::Parse(e)),
             Ok(None) => {
+                // Cycle 73 (w1-fm9): an `#X array` of the root file outside an array graph names itself
+                // (the cycle-72 text blamed the first abstraction instance, e.g. FascinationMachine IV's `tonic`).
+                if let Some(e) = array_unflattenable(&root) {
+                    return Err(LoadError::Refused(vec![e]));
+                }
                 let (msg, at, file) = ex.first_abs.clone().expect("an instance");
                 return Err(LoadError::Refused(vec![diag(
                     Severity::Error,
@@ -1422,7 +1493,7 @@ mod legacy {
             .filter(|r| r.trim().starts_with("#N canvas"))
             .count();
         if canvases >= 2 {
-            if let Some(p) = nested(f, &raws, compat)? {
+            if let Some(p) = nested(f, &raws, compat, false)? {
                 return Ok(p);
             }
         }
@@ -1435,9 +1506,17 @@ mod legacy {
 
     /// The control `pd` flattening ONLY (S6: an inlined abstraction must flatten): `Ok(None)`
     /// where pdparse's eligibility rule would fall back to the flat (D3) parse.
-    pub(super) fn flattened(f: &PdFile, compat: Compat) -> Result<Option<Patch>, ParseError> {
+    ///
+    /// Cycle 73 (w1-fm9, B-OP5 step 9): this S6 path also accepts an ARRAY GRAPH of the root canvas
+    /// ([`is_root_array_graph`]): it is a child canvas like a `pd` one (one ordinal, its restore placeholder kept)
+    /// that flattens to nothing; its `#X array` / `#A` / `#X coords` records no longer make the file
+    /// unflattenable. The abstraction-free path ([`to_patch`], D3) is unchanged.
+    pub(super) fn flattened_with_arrays(
+        f: &PdFile,
+        compat: Compat,
+    ) -> Result<Option<Patch>, ParseError> {
         let raws: Vec<&str> = (0..f.records.len()).map(|i| f.raw(i)).collect();
-        nested(f, &raws, compat)
+        nested(f, &raws, compat, true)
     }
 
     /// One canvas while flattening (pdparse's `Frame`), built from a tree canvas.
@@ -1454,7 +1533,18 @@ mod legacy {
     }
 
     /// pdparse's `parse_nested`, with the canvas stack replaced by the tree's ownership.
-    fn nested(f: &PdFile, raws: &[&str], compat: Compat) -> Result<Option<Patch>, ParseError> {
+    fn nested(
+        f: &PdFile,
+        raws: &[&str],
+        compat: Compat,
+        array_graphs: bool,
+    ) -> Result<Option<Patch>, ParseError> {
+        // Cycle 73: the canvases that are root array graphs (only with `array_graphs`, the S6 path).
+        let agraph: Vec<bool> = f
+            .canvases
+            .iter()
+            .map(|c| array_graphs && is_root_array_graph(f, c))
+            .collect();
         let mut frames: Vec<Frame> = f
             .canvases
             .iter()
@@ -1502,10 +1592,12 @@ mod legacy {
                 Role::UnmatchedRestore => return Ok(None),
                 Role::Restore(child) => {
                     let parent = owner_rec;
-                    if toks.get(4) != Some(&"pd") {
+                    if agraph[child] && toks.get(4) == Some(&"graph") {
+                        // Cycle 73: a root array graph is a child like a `pd` one ([A2] [A3]).
+                        frames[parent].kids.push(child);
+                    } else if toks.get(4) != Some(&"pd") {
                         return Ok(None);
-                    }
-                    if toks.get(5) == Some(&"@hv_obj") {
+                    } else if toks.get(5) == Some(&"@hv_obj") {
                         let known = toks
                             .get(6)
                             .map(|t| pdparse::HV_OBJ_COLLAPSED.contains(t))
@@ -1527,7 +1619,8 @@ mod legacy {
                     Some("connect") => {}
                     Some(sel @ ("declare" | "f")) if is_non_node_x_record(sel, compat) => {}
                     Some("coords") | Some("array") => {
-                        if fr.depth > 1 {
+                        // Cycle 73: not in a root array graph ([A4] [A5]: no ordinal, `pass`).
+                        if fr.depth > 1 && !agraph[cur] {
                             fr.flattenable = false;
                         }
                     }
@@ -1545,7 +1638,7 @@ mod legacy {
                         serial += 1;
                     }
                 }
-            } else if toks.first() == Some(&"#A") && fr.depth > 1 {
+            } else if toks.first() == Some(&"#A") && fr.depth > 1 && !agraph[cur] {
                 fr.flattenable = false;
             }
             if owner_rec != cur {
@@ -3570,14 +3663,24 @@ mod tests {
             "load_patch_file != parse_patch_file on a file that loads nothing: {:?}",
             s6_mismatch
         );
+        // Cycle 73 (w1-fm9): ONE corpus row exists to be refused BY the loader: corpus-errors
+        // e73a_array_graph_in_pd_sub (an `#X array` graph nested in a root `pd` sub-canvas next to a user
+        // abstraction, whose refusal text names the array). It is counted apart, by exact path; every other
+        // corpus file must still be untouched by S6.
+        let s6_by_design = |v: &Vec<String>| {
+            v.iter()
+                .filter(|s| s.contains("fm9-cycle73/herr/e73a_array_graph_in_pd_sub.pd"))
+                .count()
+        };
         assert_eq!(
             (
                 in_corpora(&s6_loaded),
                 in_corpora(&s6_resolved_only),
-                in_corpora(&s6_refused)
+                in_corpora(&s6_refused) - s6_by_design(&s6_refused),
+                s6_by_design(&s6_refused)
             ),
-            (0, 0, 0),
-            "S6 must not change any corpus file (cycle 48 prediction)"
+            (0, 0, 0, 1),
+            "S6 must not change any corpus file (cycle 48 prediction) but the cycle-73 loader-refusal row"
         );
     }
 }
@@ -3769,5 +3872,150 @@ mod s5_cycle62_tests {
         let p = hv(t);
         assert!(p.nesting.is_empty());
         assert_eq!(p, pdparse::parse_patch(t).unwrap());
+    }
+}
+
+/// Cycle 73 (w1-fm9, B-OP5 step 9): root `#X array` graphs in a file with a user abstraction
+/// (`harness/evidence/fm9-cycle73/hvcc_quotes.txt` [A2]-[A7]).
+#[cfg(test)]
+mod fm9_tests {
+    use super::*;
+
+    const C: &str = "#N canvas 0 0 100 100 10;\n";
+    const RD: &str = "#N canvas 0 0 100 100 10;\n#X obj 0 0 inlet;\n#X obj 0 30 tabread \\$1;\n\
+                      #X obj 0 60 outlet;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+    const GRAPH: &str =
+        "#N canvas 0 22 450 278 (subpatch) 0;\n#X array ta 4 float 3;\n#A 0 1 2 3 4;\n\
+                         #X coords 0 1 4 -1 200 140 1;\n#X restore 200 10 graph;\n";
+
+    fn dir(tag: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
+        let base = std::env::var_os("KIROCREW_SCRATCH")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        let d = base.join(format!("pdtree_fm9_{}_{}", tag, std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        for (n, t) in files {
+            std::fs::write(d.join(n), t).unwrap();
+        }
+        d
+    }
+
+    fn load(d: &std::path::Path, root: &str) -> Result<Patch, LoadError> {
+        let p = d.join(root);
+        let text = std::fs::read_to_string(&p).unwrap();
+        load_patch_file(p.to_str().unwrap(), &text)
+    }
+
+    fn refused(r: Result<Patch, LoadError>) -> String {
+        match r {
+            Err(LoadError::Refused(v)) => v.join("\n"),
+            other => panic!("expected a refusal, got {:?}", other.map(|p| p.nodes.len())),
+        }
+    }
+
+    /// A root array graph next to a user abstraction is accepted: the abstraction is inlined, the
+    /// graph keeps its one ordinal (its restore placeholder), and its table is the flat parse's.
+    #[test]
+    fn root_array_graph_with_abstraction_accepted() {
+        let root = format!(
+            "{}#X obj 10 10 loadbang;\n#X obj 10 40 rd ta;\n#X obj 10 70 print a;\n{}\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+            C, GRAPH
+        );
+        let d = dir("ok", &[("rd.pd", RD), ("main73.pd", &root)]);
+        let p = load(&d, "main73.pd").expect("accepted");
+        assert_eq!(p.arrays.len(), 1);
+        assert_eq!(p.arrays[0].name, "ta");
+        assert_eq!(p.arrays[0].values, vec!["1", "2", "3", "4"]);
+        assert!(p.arrays[0].finalized);
+        assert!(p
+            .nodes
+            .iter()
+            .any(|n| n.index == 3 && n.kind == NodeKind::Placeholder && n.name == "restore"));
+        assert!(p.nodes.iter().any(|n| n.name == "tabread"));
+        // the root print still takes the edge from the inlined tabread (the abstraction's outlet spliced)
+        let print = p.nodes.iter().find(|n| n.name == "print").unwrap().index;
+        let tr = p.nodes.iter().find(|n| n.name == "tabread").unwrap().index;
+        assert!(p
+            .edges
+            .iter()
+            .any(|e| e.src_node == tr && e.dst_node == print));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Two arrays in one graph and a graph with only `#X coords` besides: still an array graph.
+    #[test]
+    fn is_root_array_graph_shapes() {
+        let f = PdFile::parse(
+            "t.pd",
+            &format!(
+                "{}#N canvas 0 0 1 1 (subpatch) 0;\n#X array a 2 float 0;\n#A 0 1 2 3;\n\
+                 #X array b 1 float 2;\n#X coords 0 1 2 -1 200 140 1;\n#X restore 0 0 graph;\n\
+                 #N canvas 0 0 1 1 (subpatch) 0;\n#X array c 2 float 3;\n#X obj 0 0 f;\n\
+                 #X restore 0 0 graph;\n#N canvas 0 0 1 1 sub 0;\n#X array d 2 float 3;\n\
+                 #X restore 0 0 pd sub;\n#N canvas 0 0 1 1 (subpatch) 0;\n#X coords 0 1 2 -1 200 140 1;\n\
+                 #X restore 0 0 graph;\n",
+                C
+            ),
+        );
+        let got: Vec<bool> = f
+            .canvases
+            .iter()
+            .map(|c| is_root_array_graph(&f, c))
+            .collect();
+        // root, the two-array graph, a graph holding an object, a `pd` canvas, a graph with no array
+        assert_eq!(got, vec![false, true, false, false, false]);
+    }
+
+    /// An array outside a root array graph names itself (not the abstraction instance).
+    #[test]
+    fn array_outside_root_graph_names_itself() {
+        let nested = format!(
+            "{}#X obj 10 10 rd tg;\n#N canvas 0 22 450 278 sub 0;\n{}#X restore 200 10 pd sub;\n",
+            C,
+            GRAPH.replace(" ta ", " tg ")
+        );
+        let inpd = format!(
+            "{}#X obj 10 10 rd tp;\n#N canvas 0 22 450 278 sub 0;\n#X array tp 2 float 3;\n\
+             #X restore 200 10 pd sub;\n",
+            C
+        );
+        let other = format!(
+            "{}#X obj 10 10 rd tq;\n#N canvas 0 22 450 278 (subpatch) 0;\n#X array tq 2 float 3;\n\
+             #X obj 0 0 f;\n#X restore 200 10 graph;\n",
+            C
+        );
+        let d = dir(
+            "err",
+            &[
+                ("rd.pd", RD),
+                ("n.pd", &nested),
+                ("p.pd", &inpd),
+                ("o.pd", &other),
+            ],
+        );
+        let e = refused(load(&d, "n.pd"));
+        assert!(e.contains("n.pd:5:1: error: `#X array tg`"), "{}", e);
+        assert!(e.contains("a graph nested at canvas depth 3"), "{}", e);
+        let e = refused(load(&d, "p.pd"));
+        assert!(e.contains("`#X array tp`") && e.contains("a sub-canvas that is not a graph"));
+        let e = refused(load(&d, "o.pd"));
+        assert!(e.contains("`#X array tq`") && e.contains("a graph that also holds other records"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// The abstraction-free path is unchanged: a root array graph next to a `pd` sub-canvas still
+    /// takes the flat (D3) parse, so `nesting` stays empty (byte-identical to cycle 72).
+    #[test]
+    fn abstraction_free_file_unchanged() {
+        let t = format!(
+            "{}#X obj 10 10 loadbang;\n#N canvas 0 0 1 1 s 0;\n#X obj 0 0 inlet;\n\
+             #X restore 0 0 pd s;\n{}#X connect 0 0 1 0;\n",
+            C, GRAPH
+        );
+        let p = parse_patch_file("t.pd", &t).expect("parses");
+        assert!(p.nesting.is_empty());
+        assert_eq!(p.arrays.len(), 1);
     }
 }

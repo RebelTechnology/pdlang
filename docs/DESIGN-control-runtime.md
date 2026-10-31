@@ -1847,3 +1847,50 @@ run; phase A (hvcc native + emcc only) `logs/phaseA_ctl.log` / `logs/phaseA_audi
    schedule's timed table (the same `Sim` code, a `del` dispatch) takes the same two rules: probe p72g (`t s` and a
    `pack` symbol from a `del 10` dispatch) PASS (`logs/phaseB_ctl_p72g.log`); `pipe` / `timer` dispatches are not
    probed. FascinationMachine V is not yet gated in `full` (the judge's call) nor benchmarked.
+
+## 38. FascinationMachine step 9: IV's root `#X array` graphs and a read-only `tabread` on the run-time queue (cycle 73, B-OP5)
+
+Quotes: `harness/evidence/fm9-cycle73/hvcc_quotes.txt` (quotes.py, 30 blocks, stale 0; base quotes committed `eea288a`
+before any implementation or exploratory run; ADDENDUM S1-S4 + F6 `9d89175` after the step-1 / step-2 `ci/run.sh fm`
+runs showed quantizer2's `set`, before the first implementation commit `a059a1e`; ADDENDUM 2 (C5) with the probes).
+Probes and goldens: `fm9-cycle73/probes/` (GOLDENS.md), committed before any run; phase A (hvcc native + emcc only)
+`logs/phaseA_ctl.log` / `logs/phaseA_audio*.log`, then phase B (`logs/phaseB_rows2.log`).
+
+1. **Step 1 (rule A, DESIGN-parser §2.17).** IV's two root `graph` sub-canvases (`minor_scale` / `major_scale`, 128 floats
+   each, flags 1) are accepted by the S6 `pd` flattening; their tables reach `Patch::arrays` as on the flat path. IV's
+   next blocker, measured (`logs/fm_step1.log`): `tabread` (inside quantizer2) `is not lowered by the run-time control
+   queue (cycle 46)`.
+2. **What hvcc does with `tabread` at run time** ([C1]-[C5] [S1]-[S4]). libs/pd/tabread.pd: a float x -> `t f b`: the bang
+   first -> `symbol $1` -> `table $1 length` -> system = `(float) hTable_getLength` -> `- 1` -> `min`'s right; then x ->
+   `max 0` -> `min` -> `__tabread`: cTabread inlet 0 outputs `buffer[(hv_uint32_t) x]` iff x >= 0 and x < size (on the
+   message's own timestamp); a bang makes nothing (`__cast_f`, [C5]); inlet 1 (`route set`) re-targets the table by
+   hash (`hv_table_get` -> the public tables' switch [S2]-[S4]): `set NAME` of the tabread's OWN table returns the same
+   HvTable (a no-op). FascinationMachine's quantizer2 sends exactly that at its loadbang (`loadbang` -> bng 5 ->
+   `[set minor_scale(`, [F6]); the step-2 run measured it (`logs/fm_step2.log`: the first rule refused the `set`).
+3. **Built (rule B).** `control::expand_queue` splices libs/pd/tabread.pd (the cycle-50 template, `__tablen` standing
+   for the length chain) for a `tabread` whose creation-arg table is declared and non-empty in a patch with NO `tabwrite`
+   (`queue_tabread`): the table is READ-ONLY on the queue. `QSim::send_inner`: `__tablen` emits the constant length;
+   `__tabread` inlet 0 on a run-time float emits `QStmt::If(QCond::TabIn(f, len), [Let(l, QE::TabRead(t, f)), emit l])`
+   (a compile-time float folds exactly); inlet 1 `set` of its own table = no-op, a float / bang = ignored, another table
+   = `QUEUE_TABSET_REFUSAL` (in `QUEUE_NEW`, so the queue reason is reported). `QueuePlan::tables` holds each read table's
+   exact binary32 contents (empty on every earlier plan). IR (`slice0::QGen`): a private constant `[len x float]` global
+   `pdlang_qtab<t>`; `TabIn` = `fcmp oge f, 0` and `fcmp olt f, (float) len` (NaN false; equal to cTabread's integer test
+   for every f below 2^32, the cast's defined range), `TabRead` = `fptoui` + in-bounds GEP + load. Not state: STATE-ABI
+   unchanged. The reference machine (`QMachine::walk`) mirrors both.
+4. **FascinationMachine IV matches hvcc** (`logs/fm_step3.log`, `logs/fm_IV_events.log`): default events `PARITY MATCH
+   natH=MATCH descN=MATCH arm=OK aN=inf wasmE=MATCH aW=inf samples=48128`; with `FascinationMachineIV.events.txt`
+   (`mk_events73.py`: Tempo / Transposition / Intensity set and moved at blocks 0, 90, 160, 220, 310, some mid-block)
+   `PARITY MATCH ... aN=inf ... aW=inf samples=204800 events=file`. III and V unchanged (PARITY MATCH). The third of the
+   five. Proposed gate row (the judge gates it): `FascinationMachineIV.pd:$HARNESS/evidence/fm9-cycle73`.
+5. **Probes.** p73a (static loadbang read with the clamps), p73b (`--probe-it 2`: metro 10 -> counter -> `tabread tb`
+   on the run-time queue, [7 8 9 0] from d 2 + n 3, plus the loadbang's `set tb` no-op), p73c (two arrays in one graph,
+   save flags 0, finalized sizes 8 and 1) PASS 7/7 + ARM; p73e (audio: the same counter into a SIGNAL abstraction
+   `tabread` -> `sig~` -> `outlet~` -> dac~) PASS aN / aW inf, aG MATCH; n73a (a golden without tabread.pd's clamp)
+   EXPECTED-FAIL ok. Retired corpus-errors row r50_07_tabread_in_queue (a metro's BANG into tabread prints nothing,
+   [C5]): sweep native inf / wasm-vs-emcc inf; its print trace is empty on hvcc native + emcc and pdlang alike.
+   New refusal rows: e73a (DESIGN-parser §2.17), e73b (`set ti` of another table into a queue `tabread th`; hvcc
+   compiles it and prints 1 4 4 4 4, `logs/herr.log`). Unit tests `control::queue_tabread_tests` (3).
+6. **Limits.** `tabread` on the queue in a patch with a `tabwrite` (a mutable table) keeps QUEUE_OBJ_REFUSAL; a run-time
+   `set` of another table is refused; `tabread~` / `tabosc4~` etc. are not touched. p73d (p73e's shape with `sig~` and
+   `dac~` in the ROOT canvas and a control-only abstraction) is refused by the older historical flattening rule, measured
+   identically on the master base binary (fragment); not this cycle's rule.

@@ -12650,7 +12650,9 @@ fn queue_signal_phasors(patch: &Patch) -> Vec<(usize, PhasorMode)> {
         .collect()
 }
 
-const QUEUE_NEW: [&str; 20] = [
+const QUEUE_NEW: [&str; 21] = [
+    // Cycle 73 (w1-fm9): a `set` of another table into a queue-driven `tabread`.
+    QUEUE_TABSET_REFUSAL,
     PARAM_SIGNAL_REFUSAL,
     QUEUE_OSC_PHASE_REFUSAL,
     QUEUE_OSC_PHASE_WRAP_REFUSAL,
@@ -12724,6 +12726,10 @@ pub enum QE {
     /// back; the value is `(float)(state >> 9) * 0.00000011920929f`. Side-effecting: evaluated exactly
     /// once, where the dispatch reaches it (as every `Let`).
     Rand(u32),
+    /// Cycle 73 (w1-fm9, B-OP5 step 9): `hTable_getBuffer(table)[(hv_uint32_t) f]` of READ-ONLY table `t`
+    /// ([`QueuePlan::tables`]; quotes fm9-cycle73 [C2] [C4]). Only reached under a [`QCond::TabIn`] of the same
+    /// value and table length, so the index is in range.
+    TabRead(u32, QV),
 }
 
 /// A run-time branch condition.
@@ -12733,6 +12739,10 @@ pub enum QCond {
     BitsEq(QV, u32),
     /// `v != 0.0f`.
     NonZero(QV),
+    /// Cycle 73 (w1-fm9): cTabread_onMessage's guard on a float ([C4]: `f >= 0.0f` and
+    /// `(hv_uint32_t) f < hTable_getSize`) for a table of `len` floats (HV_SIMD_NONE: size == length):
+    /// `f >= 0.0f && f < (float) len` (equal for every f below 2^32, the cast's defined range; NaN: false).
+    TabIn(QV, u32),
 }
 
 /// One statement of a dispatch body (structured; executed in order).
@@ -12920,6 +12930,12 @@ pub struct QueuePlan {
     /// the stored q), initialised to the creation q's folded chain; the signal reads the first three each sample
     /// after its due messages. Empty on every earlier plan.
     pub vcf_cells: Vec<(usize, u32)>,
+    /// Cycle 73 (w1-fm9, B-OP5 step 9): the control tables a run-time `__tabread` reads, as their exact binary32
+    /// contents (hTable_initWithData / hTable_init, quotes fm9-cycle73 [C1] [C2]). READ-ONLY: a queue plan holds a
+    /// table only when no dispatch writes or re-targets it (a `tabwrite`, a `set`, keep their refusals), so the
+    /// IR emits each as a private constant global, not state (docs/STATE-ABI.md unchanged). Empty on every
+    /// earlier plan.
+    pub tables: Vec<Vec<f32>>,
 }
 
 /// hvcc's `cBinop_perform_op` for every op the run-time dispatch evaluates (quotes queueops-cycle60 [B1],
@@ -13300,6 +13316,9 @@ impl<'a> QMachine<'a> {
                             self.cells[*c as usize] = f32::from_bits(s);
                             f
                         }
+                        QE::TabRead(t, a) => {
+                            self.p.tables[*t as usize][Self::val(loc, a) as u32 as usize]
+                        }
                     };
                     loc[*i as usize] = v;
                 }
@@ -13348,6 +13367,10 @@ impl<'a> QMachine<'a> {
                     let yes = match c {
                         QCond::BitsEq(v, h) => Self::val(loc, v).to_bits() == *h,
                         QCond::NonZero(v) => Self::val(loc, v) != 0.0,
+                        QCond::TabIn(v, len) => {
+                            let f = Self::val(loc, v);
+                            f >= 0.0 && f < *len as f32
+                        }
                     };
                     self.walk(if yes { a } else { b }, ts, pay, loc);
                 }
@@ -13666,10 +13689,19 @@ fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), String> {
     let mut origin: SynOrigin = HashMap::new();
     let mut next = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
     let mut rounds = 0;
+    // Cycle 73 (w1-fm9): the tables a run-time `tabread` may read ([`queue_tabread`]).
+    let tdefs = if uses_control_tables(patch) {
+        table_defs(patch).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     loop {
         let pick = p.nodes.iter().find_map(|n| {
             if n.kind != NodeKind::Object {
                 return None;
+            }
+            if queue_tabread(&p, n, &tdefs) {
+                return Some((n.clone(), true));
             }
             let has_input = p.edges.iter().any(|e| e.dst_node == n.index);
             if n.name == "bng" {
@@ -13881,7 +13913,18 @@ struct QSim<'a> {
     phase_cell: HashMap<usize, u32>,
     /// Cycle 69 (w1-fm5): a queue-driven `vcf~` q -> its first cell (qv, invq, amp, the stored q).
     vcf_cell: HashMap<usize, u32>,
+    /// Cycle 73 (w1-fm9): every control table of the patch ([`table_defs`]) by name, and the ones a run-time
+    /// `__tabread` reads (name -> index into `tables`, the plan's read-only [`QueuePlan::tables`]).
+    tab_defs: HashMap<String, Vec<f32>>,
+    tab_idx: HashMap<String, u32>,
+    tables: Vec<Vec<f32>>,
 }
+
+/// Cycle 73 (w1-fm9, B-OP5 step 9): a `set` (a symbol on `__tabread` inlet 1, quotes fm9-cycle73 [C3] [C4]) on the
+/// run-time queue: the read-only table lowering does not re-target a table at run time.
+pub const QUEUE_TABSET_REFUSAL: &str = "a `set` naming another table into `tabread` on the run-time control \
+     queue (it re-targets the table at run time) is not lowered (cycle 73 lowers `tabread` of its own read-only \
+     table only)";
 
 const SYMBOL_HASH_NOTE: &str = "symbol";
 
@@ -14374,6 +14417,63 @@ impl<'a> QSim<'a> {
                     _ => Ok(()), // msg_isFloat false: ignored
                 },
                 _ => Err(cerr(n, &format!("`__random` has no inlet {}", inlet))),
+            };
+        }
+        // Cycle 73 (w1-fm9, B-OP5 step 9, quotes fm9-cycle73 [C3] [C4]): libs/pd/tabread.pd on the run-time queue,
+        // for a READ-ONLY table (no `tabwrite` in the patch, [`queue_tabread`]). `__tablen` (tabread.pd's `symbol $1`
+        // -> `table $1 length` -> system) outputs `(float) hTable_getLength` of the creation-arg table; `__tabread`
+        // inlet 0: a float f >= 0 with (hv_uint32_t) f < size outputs buffer[f], anything else nothing; inlet 1
+        // (`set`): its own table is a no-op, another table (a run-time re-target) is refused ([S1]-[S4]).
+        if nm == HV_TABLEN || nm == HV_TABREAD {
+            let t = match n.args.first() {
+                Some(Arg::Sym(s)) => s.clone(),
+                _ => return Err(cerr(n, "a table primitive without a table name (internal)")),
+            };
+            let data = match self.tab_defs.get(&t) {
+                Some(d) => d.clone(),
+                None => return Err(cerr(n, "tabread's table is not declared (internal)")),
+            };
+            let len = data.len() as u32;
+            if nm == HV_TABLEN {
+                return self.emit(node, 0, &[QAtom::F(QV::K(len as f32))], out, depth);
+            }
+            return match inlet {
+                0 => {
+                    let f = match &msg[0] {
+                        QAtom::F(v) => v.clone(),
+                        _ => return Ok(()), // msg_isFloat false: nothing
+                    };
+                    if let QV::K(x) = f {
+                        // a compile-time index: cTabread folded exactly
+                        if x >= 0.0 && x < len as f32 {
+                            let v = data[x as u32 as usize];
+                            return self.emit(node, 0, &[QAtom::F(QV::K(v))], out, depth);
+                        }
+                        return Ok(());
+                    }
+                    let ti = match self.tab_idx.get(&t) {
+                        Some(i) => *i,
+                        None => {
+                            let i = self.tables.len() as u32;
+                            self.tables.push(data);
+                            self.tab_idx.insert(t.clone(), i);
+                            i
+                        }
+                    };
+                    let mut a = Vec::new();
+                    let v = self.let_(&mut a, QE::TabRead(ti, f.clone()))?;
+                    self.emit(node, 0, &[QAtom::F(v)], &mut a, depth)?;
+                    self.push(out, QStmt::If(QCond::TabIn(f, len), a, Vec::new()))
+                }
+                // inlet 1 (quotes [C4] [S1]-[S4]): msg_isHashLike false (a float / bang) is ignored; `set NAME` of
+                // the tabread's OWN creation-arg table re-targets it to the same HvTable (a no-op, e.g.
+                // FascinationMachine's quantizer2 at its loadbang); any other name changes the table at run time.
+                1 => match &msg[0] {
+                    QAtom::Sym(s) if *s == t => Ok(()),
+                    QAtom::Sym(_) => Err(cerr(n, QUEUE_TABSET_REFUSAL)),
+                    _ => Ok(()),
+                },
+                _ => Err(cerr(n, &format!("`__tabread` has no inlet {}", inlet))),
             };
         }
         if is_hv_prim(n) {
@@ -15387,6 +15487,9 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
         lop_cell: HashMap::new(),
         phase_cell: HashMap::new(),
         vcf_cell: HashMap::new(),
+        tab_defs: queue_table_defs(patch)?,
+        tab_idx: HashMap::new(),
+        tables: Vec::new(),
     };
     // Cycle 59 (B67): every message-driven `sig~` / frequency-driven `osc~` (a control edge into it) gets
     // its state cell FIRST, in node order, so it exists even if no dispatch reaches it. Its init value:
@@ -15774,7 +15877,34 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
         lop_cells,
         phase_cells,
         vcf_cells,
+        tables: sim.tables,
     })
+}
+
+/// Cycle 73 (w1-fm9): the control tables of a queue patch by name ([`table_defs`]; only when the patch uses
+/// control tables, so every earlier queue patch builds nothing new). A table shape [`table_defs`] refuses keeps
+/// its refusal.
+fn queue_table_defs(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, String> {
+    if !uses_control_tables(patch) {
+        return Ok(HashMap::new());
+    }
+    Ok(table_defs(patch)?
+        .into_iter()
+        .map(|d| (d.name, d.init))
+        .collect())
+}
+
+/// Cycle 73 (w1-fm9): does the queue expansion splice libs/pd/tabread.pd for `n`? A `tabread` whose single
+/// creation-arg table is declared ([`table_resolves`]) in a patch with no `tabwrite` (a written table is not
+/// read-only); every other `tabread` keeps QUEUE_OBJ_REFUSAL unexpanded (B26).
+fn queue_tabread(p: &Patch, n: &Node, defs: &[TableDef]) -> bool {
+    n.kind == NodeKind::Object
+        && n.name == "tabread"
+        && table_resolves(n, defs)
+        && !p
+            .nodes
+            .iter()
+            .any(|m| m.kind == NodeKind::Object && m.name == "tabwrite")
 }
 
 #[cfg(test)]
@@ -19487,5 +19617,94 @@ mod fm8_cycle72_tests {
         let e = ControlPlan::build(&load("herr/e72c_pack_symbol_left_into_float.pd"))
             .expect_err("refused");
         assert!(e.contains("a symbol into `f` / `float`"), "{}", e);
+    }
+}
+
+/// Cycle 73 (w1-fm9, B-OP5 step 9): read-only `tabread` on the run-time queue
+/// (`harness/evidence/fm9-cycle73/hvcc_quotes.txt` [A1] [B1] [C3]-[C5] [S1]-[S4]).
+#[cfg(test)]
+mod queue_tabread_tests {
+    use super::*;
+    use crate::pdtree::parse_patch_file;
+
+    const HEAD: &str =
+        "#N canvas 0 0 600 400 10;\n#X obj 10 10 loadbang;\n#X obj 10 40 metro 10;\n\
+                        #X obj 10 70 f;\n#X obj 50 70 + 1;\n#X obj 10 100 tabread tb;\n\
+                        #X obj 10 130 print b;\n";
+    const ARR: &str = "#N canvas 0 22 450 278 (subpatch) 0;\n#X array tb 2 float 1;\n#A 0 7 8 9;\n\
+                       #X restore 200 10 graph;\n";
+    const WIRES: &str = "#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+                         #X connect 3 0 2 1;\n#X connect 2 0 4 0;\n#X connect 4 0 5 0;\n";
+
+    fn build(t: &str) -> Result<ControlPlan, String> {
+        ControlPlan::build(&parse_patch_file("t.pd", t).expect("parses"))
+            .map(|p| p.expect("engaged"))
+    }
+
+    fn floats(q: &QueuePlan, samples: u64) -> Vec<(u32, f32)> {
+        q.run(48000.0, samples)
+            .into_iter()
+            .map(|(ts, _, v)| match v.as_slice() {
+                [TVal::F(x)] => (ts, *x),
+                other => panic!("not one float: {:?}", other),
+            })
+            .collect()
+    }
+
+    /// p73b's shape in one file: metro 10 -> counter -> `tabread tb` ([7 8 9 0], B59): the clamp
+    /// of tabread.pd, then buffer[x]; one read-only table in the plan, read at run time.
+    #[test]
+    fn metro_counter_reads_constant_table() {
+        let t = format!("{}{}{}", HEAD, ARR, WIRES);
+        let p = build(&t).expect("lowered");
+        let q = p.queue.expect("a queue plan");
+        assert_eq!(q.tables, vec![vec![7.0, 8.0, 9.0, 0.0]]);
+        assert_eq!(
+            floats(&q, 2048),
+            vec![(0, 7.0), (480, 8.0), (960, 9.0), (1440, 0.0), (1920, 0.0)]
+        );
+        fn has_tabread(b: &[QStmt]) -> bool {
+            b.iter().any(|s| match s {
+                QStmt::Let(_, QE::TabRead(0, _)) => true,
+                QStmt::If(_, a, c) => has_tabread(a) || has_tabread(c),
+                _ => false,
+            })
+        }
+        assert!(q.targets.iter().any(|t| has_tabread(&t.body)));
+    }
+
+    /// `set` of the tabread's own table is a no-op (quantizer2's loadbang); another table is refused.
+    #[test]
+    fn set_own_table_noop_other_refused() {
+        let own = format!(
+            "{}#X msg 120 40 set tb;\n{}{}#X connect 0 0 6 0;\n#X connect 6 0 4 0;\n",
+            HEAD, ARR, WIRES
+        );
+        let q = build(&own).expect("lowered").queue.expect("queue");
+        assert_eq!(floats(&q, 1024).len(), 3);
+        let other = format!(
+            "{}#X msg 120 40 set tc;\n{}#N canvas 0 22 450 278 (subpatch) 0;\n#X array tc 2 float 3;\n\
+             #A 0 1 2;\n#X restore 200 10 graph;\n{}\
+             #X connect 0 0 6 0;\n#X connect 6 0 4 0;\n",
+            HEAD, ARR, WIRES
+        );
+        let e = build(&other).expect_err("refused");
+        assert!(e.contains(QUEUE_TABSET_REFUSAL), "{}", e);
+    }
+
+    /// A patch with a `tabwrite` keeps the cycle-46 refusal on its queue `tabread` (not read-only);
+    /// a ROOT-canvas array that is the last of its canvas is never finalized (B59: [7 8 9]).
+    #[test]
+    fn tabwrite_keeps_refusal_constant_index_folds() {
+        let w = format!("{}{}#X obj 200 200 tabwrite tb;\n{}", HEAD, ARR, WIRES);
+        let e = build(&w).expect_err("refused");
+        assert!(e.contains(QUEUE_OBJ_REFUSAL), "{}", e);
+        let k = "#N canvas 0 0 600 400 10;\n#X obj 10 10 loadbang;\n#X obj 10 40 metro 10;\n\
+                 #X msg 10 70 2;\n#X obj 10 100 tabread tb;\n#X obj 10 130 print b;\n\
+                 #X array tb 2 float 1;\n#A 0 7 8 9;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+                 #X connect 2 0 3 0;\n#X connect 3 0 4 0;\n";
+        let q = build(k).expect("lowered").queue.expect("queue");
+        assert!(q.tables.iter().all(|t| t == &vec![7.0, 8.0, 9.0]));
+        assert_eq!(floats(&q, 1024), vec![(0, 9.0), (480, 9.0), (960, 9.0)]);
     }
 }
