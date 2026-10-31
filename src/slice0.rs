@@ -1586,6 +1586,27 @@ fn delay_args(n: &pdparse::Node) -> Result<(String, f32), String> {
     Ok((name, ms32))
 }
 
+/// Cycle 72 (w1-fm8, B-OP5 step 8): an edge from a SIGNAL outlet into `delread~`'s inlet 0 (its
+/// `inlet delay-ms`, a control inlet in hvcc's libs/pd/delread~.pd) carries nothing in hvcc: the
+/// `__inlet` forwards control connections only (HIrInlet.get_ir_on_message, quotes fm8-cycle72 [D3]) and
+/// the signal buffer it is given is read by no object (the generated C computes the source and drops the
+/// buffer, measured on `d72a`). Vanilla Pd refuses to make a signal -> control connection (the edge is
+/// dropped at load), so both leave the delay at its creation argument. True only for a source pdlang knows
+/// to have signal outlets only (a lowered signal class other than the signal -> control ones); every other
+/// edge into `delread~` keeps its refusal.
+fn delread_dropped_signal_edge(patch: &Patch, e: &pdparse::Edge) -> bool {
+    if e.dst_inlet != 0 {
+        return false;
+    }
+    match patch.nodes.iter().find(|m| m.index == e.src_node) {
+        Some(src) => {
+            src.kind == pdparse::NodeKind::Object
+                && crate::control::is_signal_only_outlet_class(&src.name)
+        }
+        None => false,
+    }
+}
+
 impl DelayPlan {
     fn build(patch: &Patch) -> Result<DelayPlan, String> {
         use std::collections::HashSet;
@@ -1676,6 +1697,9 @@ impl DelayPlan {
             }
             let (name, rms) = delay_args(n)?;
             for e in patch.edges.iter() {
+                if e.dst_node == n.index && delread_dropped_signal_edge(patch, e) {
+                    continue;
+                }
                 if e.dst_node == n.index {
                     return Err(format!(
                         "delread~ (node {}) has an incoming edge (from node {} into inlet {}): \
@@ -17076,13 +17100,16 @@ mod tests {
                 w, r, extra
             )
         };
-        // any edge into delread~
-        assert!(err(&base(
-            "delwrite~ a 10",
-            "delread~ a 5",
-            "#X connect 0 0 2 0;\n"
-        ))
-        .contains("incoming edge"));
+        // Cycle 72 (w1-fm8): a SIGNAL edge into delread~ inlet 0 (`sig~` -> `delread~`) is dropped as hvcc drops it
+        // (quotes fm8-cycle72 [D2]-[D7]): it lowers now; every other edge into delread~ keeps "incoming edge"
+        // (fm8_cycle72_tests::delread_other_edges_keep_refusal).
+        assert!(delay_build(
+            &base("delwrite~ a 10", "delread~ a 5", "#X connect 0 0 2 0;\n"),
+            &[],
+            false,
+            DEFAULT_MAX_SR
+        )
+        .is_ok());
         // read ms > write ms
         assert!(err(&base("delwrite~ a 10", "delread~ a 10.5", "")).contains("longer than"));
         // delread~ without delwrite~
@@ -22949,13 +22976,89 @@ mod fm7_cycle71_tests {
         assert_eq!(p.node(B + 48).map(|n| n.name.as_str()), Some("s~"));
         assert_eq!(p.node(B + 49).map(|n| n.name.as_str()), Some("r~"));
         assert_eq!(HvGraphs::delay(&p).var_read_first(B + 48, B + 49), Ok(true));
-        // Measured (fragment): SendRecvPlan::build stops earlier, in DelayPlan, on a control message into a
-        // pingpong5~ `delread~` (runtime delay-time messages): a later V blocker, not this cycle's.
-        let e = SendRecvPlan::build(&p).unwrap_err();
+        // Cycle 71 measured SendRecvPlan::build stopping in DelayPlan on pingpong5~'s `line~` -> `delread~`
+        // (runtime delay-time messages). Cycle 72 (w1-fm8): that SIGNAL edge is dropped as hvcc drops it (quotes
+        // fm8-cycle72 [D2]-[D7]), so the plan builds; the birds read stays the previous sample and both pingpong5~
+        // reads keep their creation-argument 100 ms.
+        let srp = SendRecvPlan::build(&p).expect("plans");
+        assert_eq!(srp.reads.get(&(B + 49)), Some(&ReadKind::Delayed(B + 48)));
+        assert_eq!(srp.delay.readers.len(), 2);
+        assert!(srp.delay.readers.iter().all(|r| r.rms == 100.0));
+    }
+}
+
+/// Cycle 72 (w1-fm8, B-OP5 step 8): a SIGNAL edge into `delread~`'s inlet 0 (hvcc's control `inlet delay-ms`) is
+/// dropped, the delay staying at its creation argument (quotes fm8-cycle72 [D1]-[D7]); probes p72a-c, row e72a.
+#[cfg(test)]
+mod fm8_cycle72_tests {
+    use super::*;
+
+    fn load(rel: &str) -> Patch {
+        let path = format!(
+            "{}/../harness/evidence/fm8-cycle72/{}",
+            env!("CARGO_MANIFEST_DIR"),
+            rel
+        );
+        let text = std::fs::read_to_string(&path).expect("probe");
+        crate::pdtree::load_patch_file(&path, &text).expect("loads")
+    }
+
+    #[test]
+    fn delread_signal_edge_dropped() {
+        for (rel, n) in [
+            ("probes/p72a_line_into_delread.pd", 1usize),
+            ("probes/p72b_line_ramp_two_delreads.pd", 2),
+            ("probes/p72c_sub_line_into_delread.pd", 1),
+        ] {
+            let p = load(rel);
+            let plan = DelayPlan::build(&p).unwrap_or_else(|e| panic!("{}: {}", rel, e));
+            assert_eq!(plan.readers.len(), n, "{}", rel);
+            let e = p
+                .edges
+                .iter()
+                .find(|e| {
+                    p.node(e.dst_node)
+                        .map(|d| d.name == "delread~")
+                        .unwrap_or(false)
+                })
+                .expect("an edge into delread~");
+            assert!(delread_dropped_signal_edge(&p, e), "{}", rel);
+        }
+        // p72b's delays are the creation arguments, whatever the line~ carries
+        let p = load("probes/p72b_line_ramp_two_delreads.pd");
+        let plan = DelayPlan::build(&p).expect("plans");
+        let mut ms: Vec<f32> = plan.readers.iter().map(|r| r.rms).collect();
+        ms.sort_by(|a, b| a.partial_cmp(b).expect("finite"));
+        assert_eq!(ms, vec![2.0, 3.0]);
+    }
+
+    #[test]
+    fn delread_other_edges_keep_refusal() {
+        // a control message into delread~ (the [D1] re-seek path): refused (the control part's text first)
+        let p = load("herr/e72a_ctl_float_into_delread.pd");
+        let e = match DelayPlan::build(&p) {
+            Err(e) => e,
+            Ok(_) => panic!("e72a: refused"),
+        };
         assert!(
-            e.contains("delread~") && e.contains("runtime delay-time messages"),
+            e.contains("runtime delay-time messages are not supported"),
             "{}",
             e
         );
+        // a signal -> control object's outlet (snapshot~: a control outlet) into delread~: not dropped
+        let pd = "#N canvas 0 0 400 300 10;\n#X obj 10 10 sig~ 1;\n#X obj 10 40 delwrite~ q 100;\n\
+                  #X obj 100 10 snapshot~;\n#X obj 100 70 delread~ q 10;\n#X obj 100 100 dac~;\n\
+                  #X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n";
+        let p = pdparse::parse_patch(pd).expect("parses");
+        let e = p
+            .edges
+            .iter()
+            .find(|e| e.dst_node == 3)
+            .expect("edge into delread~");
+        assert!(!delread_dropped_signal_edge(&p, e));
+        assert!(DelayPlan::build(&p).is_err());
+        assert!(crate::control::is_signal_only_outlet_class("line~"));
+        assert!(!crate::control::is_signal_only_outlet_class("env~"));
+        assert!(!crate::control::is_signal_only_outlet_class("threshold~"));
     }
 }
