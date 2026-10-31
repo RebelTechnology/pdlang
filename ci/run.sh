@@ -555,7 +555,7 @@ ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py ar
   local bin="$1" t0 rc; shift
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
-  say "ctlvec-pdlang: harness/control_vectors.py --pdlang (99 hvcc control tests + 6 expect-error/-warning + 126 probes + 20 negatives + 20 long-render rows)"
+  say "ctlvec-pdlang: harness/control_vectors.py --pdlang (99 hvcc control tests + 6 expect-error/-warning + 127 probes + 20 negatives + 20 long-render rows)"
   python3 "$HARNESS/control_vectors.py" --pdlang "$bin" --jobs 4 \
     --scratch "$KIROCREW_SCRATCH/pdlang_ctlvec_pdlang" \
     --probe "$CTLVEC_PROBES/p1_g_floats.pd" --probe "$CTLVEC_PROBES/p2_symbols_dollar.pd" \
@@ -667,7 +667,8 @@ ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py ar
     --probe-it "3:$CTLVEC_JUDGE71/j71a_del_comma_symstop_order.pd" --probe-it "6:$CTLVEC_JUDGE71/j71b_metro_fed_del_symstop.pd" \
     --probe-it-fail "6:$CTLVEC_JUDGE71/jn71_metro_fed_del_symstop_as_default.pd" \
     --probe "$CTLVEC_FM72/p72d_trigger_s_casts.pd" --probe "$CTLVEC_FM72/p72e_trigger_mixed_s_symbol.pd" \
-    --probe "$CTLVEC_FM72/p72f_pack_symbol_left.pd" --probe-fail "$CTLVEC_FM72/n72a_trigger_s_as_anything.pd" "$@"
+    --probe "$CTLVEC_FM72/p72f_pack_symbol_left.pd" --probe "$CTLVEC_FM72/p72g_timed_trigger_s_pack.pd" \
+    --probe-fail "$CTLVEC_FM72/n72a_trigger_s_as_anything.pd" "$@"
   rc=$?
   echo "ctlvec-pdlang wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "ctlvec-pdlang: a pdlang print trace differs from the golden / hvcc NONE, or the negative row was not rejected (rc=$rc)"
