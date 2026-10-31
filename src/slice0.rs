@@ -1586,6 +1586,27 @@ fn delay_args(n: &pdparse::Node) -> Result<(String, f32), String> {
     Ok((name, ms32))
 }
 
+/// Cycle 72 (w1-fm8, B-OP5 step 8): an edge from a SIGNAL outlet into `delread~`'s inlet 0 (its
+/// `inlet delay-ms`, a control inlet in hvcc's libs/pd/delread~.pd) carries nothing in hvcc: the
+/// `__inlet` forwards control connections only (HIrInlet.get_ir_on_message, quotes fm8-cycle72 [D3]) and
+/// the signal buffer it is given is read by no object (the generated C computes the source and drops the
+/// buffer, measured on `d72a`). Vanilla Pd refuses to make a signal -> control connection (the edge is
+/// dropped at load), so both leave the delay at its creation argument. True only for a source pdlang knows
+/// to have signal outlets only (a lowered signal class other than the signal -> control ones); every other
+/// edge into `delread~` keeps its refusal.
+fn delread_dropped_signal_edge(patch: &Patch, e: &pdparse::Edge) -> bool {
+    if e.dst_inlet != 0 {
+        return false;
+    }
+    match patch.nodes.iter().find(|m| m.index == e.src_node) {
+        Some(src) => {
+            src.kind == pdparse::NodeKind::Object
+                && crate::control::is_signal_only_outlet_class(&src.name)
+        }
+        None => false,
+    }
+}
+
 impl DelayPlan {
     fn build(patch: &Patch) -> Result<DelayPlan, String> {
         use std::collections::HashSet;
@@ -1676,6 +1697,9 @@ impl DelayPlan {
             }
             let (name, rms) = delay_args(n)?;
             for e in patch.edges.iter() {
+                if e.dst_node == n.index && delread_dropped_signal_edge(patch, e) {
+                    continue;
+                }
                 if e.dst_node == n.index {
                     return Err(format!(
                         "delread~ (node {}) has an incoming edge (from node {} into inlet {}): \

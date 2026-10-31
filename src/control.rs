@@ -5410,6 +5410,16 @@ const LOWERED_SIGNAL: &[&str] = &[
     "send~",
 ];
 
+/// Cycle 72 (w1-fm8): a class pdlang lowers whose every outlet carries a SIGNAL (a [`LOWERED_SIGNAL`] class
+/// other than the sinks and the signal -> control objects `snapshot~` / `threshold~` / `env~`).
+pub fn is_signal_only_outlet_class(c: &str) -> bool {
+    LOWERED_SIGNAL.contains(&c)
+        && !matches!(
+            c,
+            "snapshot~" | "threshold~" | "env~" | "dac~" | "delwrite~" | "throw~" | "s~" | "send~"
+        )
+}
+
 /// pdlang's control classes (static schedule, timed table, run-time queue, value
 /// expansion, binops / unops). `bng` / `tgl` only without a send / receive name.
 const LOWERED_CONTROL: &[&str] = &[
