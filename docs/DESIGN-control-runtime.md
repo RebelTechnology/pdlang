@@ -1778,3 +1778,72 @@ Quotes `harness/evidence/fm7-cycle71/hvcc_quotes.txt` (quotes.py, stale 0, commi
    reaching a leaf of unmodelled class or an outlet message: refused (hvcc accepts them). `throw~` / `catch~` and the
    table classes inside a sub-patch keep the cycle-62 refusal. route with a symbol message stays refused (static
    symbol rule).
+
+## 37. FascinationMachine step 8: a signal into `delread~`'s inlet 0 is dropped (V matches hvcc), `@hv __random` on the queue measured; `t s` and a symbol into `pack`'s left inlet (cycle 72, B-OP5, B81 BF-10 / BF-11)
+
+Quotes: `harness/evidence/fm8-cycle72/hvcc_quotes.txt` (quotes.py, 21 blocks, stale 0, committed `f24ea40` before the
+first code commit `3269ce0`). Probes and goldens: `fm8-cycle72/probes/` (GOLDENS.md), committed `f2ef50f` before any
+run; phase A (hvcc native + emcc only) `logs/phaseA_ctl.log` / `logs/phaseA_audio.log`, then phase B.
+
+1. **What hvcc does with an edge into `delread~` inlet 0** ([D1]-[D9]). libs/pd/delread~.pd's inlet 0 is `inlet
+   delay-ms`, a CONTROL `inlet`: a float sets `* $2`'s operand and re-runs `t a a a` -> `__tabhead` / samplerate /
+   `max HV_N_SIMD` / `-` -> `t b a a` -> `__delay` + the `__tabread~f` seek + `clear` (the table read is re-seeked by
+   messages only). A connection takes its SOURCE outlet's type ([D2]-[D5]; line~.pd's `outlet~ ~f>`), so FascinationMachine
+   V's pingpong5~ (`hsl` -> `[$1 5(` -> `line~` -> `delread~ $0-ping 100` / `$0-pong 100`) gives the inlet a SIGNAL
+   connection; the `__inlet` forwards control connections only ([D6]) and no object makes a message from a signal
+   connection ([D7]). Measured on hvcc's generated C for that shape (`t1`, scratch): `__hv_line_f(&sLine_..., Bf1)`
+   then `__hv_tabread_f(&sTabread_..., Bf1)` overwrites the buffer, and no control function reads the line~: the delay
+   stays at its creation argument. Vanilla Pd refuses a signal -> control connection at load (the edge is dropped), so
+   both agree (G6). `vd~` / `delread4~` have a SIGNAL inlet 0 (`inlet~`, [D8] [D9]): their delay time is their normal
+   signal input (cycle 33), not this rule.
+2. **Built.** `slice0::DelayPlan::build` skips an edge into `delread~` inlet 0 whose source is an object of a class
+   pdlang lowers with signal outlets only (`control::is_signal_only_outlet_class`: a `LOWERED_SIGNAL` class other than
+   the sinks and `snapshot~` / `threshold~` / `env~`), `slice0::delread_dropped_signal_edge`. The read is then the
+   cycle-32 fixed read at the creation argument, and the source is not pulled (no output depends on it; hvcc computes
+   it into a dead buffer). Every other edge into `delread~` keeps its refusal: a CONTROL message (the [D1] re-seek
+   path; the control part reports `a message edge into a signal-only object is not supported` first, row `e72a`), a
+   signal -> control object's outlet, a sub-patch `outlet~`. Probes: p72a (`line~` -> `delread~`), p72b (V's fan-out:
+   ONE line~ ramping 0 -> 50 ms over 960 samples -- a new value every sample, inside every block -- into two delread~
+   of two tables: no delay ever changes, per block or per sample), p72c (p72a inside a signal sub-patch, the cycle-66
+   per-graph delay order) PASS aN / aW inf, aG MATCH; n72b (a golden that applies the line~ as the delay) EXPECTED-FAIL
+   ok (`logs/phaseB_audio_step1.log`). Retired corpus-errors row `herr32_e_edge` (`osc~` -> `delread~` inlet 0): MATCH
+   inf native + wasm (`logs/sweep_retired.log`).
+3. **`@hv __random` on the run-time queue** ([R1]-[R4]): already lowered since cycle 63 (B54: `QE::Rand` on a cell
+   holding the state as bits) WHEN the build's seed for the box is supplied; hvcc draws the seed at compile time with
+   Python's unseeded `random` ([R2]), so pdlang takes hvcc's own (`param_vectors.hvcc_seeds`, which maps the one
+   `random 40` inside birds.pd). Measured (`logs/vseed72.log`): V without seeds -> rc 15 `@hv __random ... is not
+   lowered by the run-time control queue (cycle 46)` (cycle 71's development-build measurement); with hvcc's seeds
+   (`--noise-seed 1961586819 --random-seed 988782993` for that build) -> rc 0. No code change was needed.
+4. **FascinationMachine V matches hvcc** (`logs/fm.log`, `ci/run.sh fm --events-dir harness/evidence/fm8-cycle72`):
+   `PARITY MATCH natH=MATCH descN=MATCH arm=OK aN=inf wasmE=MATCH aW=inf samples=204800 events=file` with Birds /
+   Tweetiness / Intensity set and moved at blocks 0, 100, 170, 230, 300 (`FascinationMachineV.events.txt`, from
+   `mk_events72.py`), so birds.pd's `metro 1000` -> `random 40` -> `moses` -> `pd presets` fires five times. The
+   second of the five (after III). With the default events (94 blocks) it also matches (48 128 samples).
+5. **BF-10: `t s`** ([C1]-[C4]): HLangSequence turns each `s` / `symbol` cast into a `__cast_s`; HV_CAST_SYMBOL sends
+   element 0 a bang -> the SYMBOL `bang`, a float -> the SYMBOL `float`, a symbol -> the message as is, a hash ->
+   nothing. Built on the static schedule (`control::Cast::S`, `cast_s`): only for a trigger whose every edge (at least
+   one) goes straight to a `print` inlet 0 (`trigger_s_to_print`), so the symbol messages reach nothing but the print
+   hook, as cycle 39's symbol atoms. Anything else keeps `trigger cast `s` is not supported (only a, b, f)` (B26: rows
+   herr35_h18 -- outlet 3 into a `del` -- and new `e72b`); the run-time queue keeps it too. Forms: f71_tr06 / tr07 /
+   tr08 / tr16 MATCH native + wasm vs golden and hvcc NONE + emcc (`logs/phaseB_ctl_step3.log`); probes p72d (bang /
+   float / `symbol dog` / `foo bar` / `stop`), p72e (`t b s f a` on `symbol stop` and on 5) PASS; n72a (`s` as `a`)
+   rejected.
+6. **BF-11: a symbol into `pack`'s left inlet** ([P1]-[P4]): cPack_onMessage inlet 0 stores a SYMBOL (or HASH) element
+   as a HASH (`msg_setHash(msg_getHash)`, hv_string_to_hash), which msg_toString prints `0x%X`. Built on the static
+   schedule: when every successor of the `__pack` is print-only (`Sim::successors_print_only`), the element is stored as
+   the text `0x<hash>` (the only thing that can reach it is a print hook, which prints exactly that); a cycle-52 hash
+   atom and every other route keep the refusal (`e72c`: `f` refuses the stored hash first). The run-time queue keeps
+   QUEUE_VALUE_REFUSAL. f71_pk16 MATCH; probe p72f (`foo 5`, `7`, `symbol bar` into `pack 0 0 0`: `0x8FEA6375 5 0`,
+   `7 5 0`, `0x6D60E6E 0x27F6E557 0`) PASS.
+7. **Measured.** compare-bin 1 vs debug master `a357cd4` (`compare_bin.sh`, predicted.txt first): corpus 2436 / 0
+   differing; master corpus-errors 1086 identical, 0 differing, 6 emit changes = `herr32_e_edge` x 6 emits (refused ->
+   compiles, the predicted one); negative 336 / 0; rc scan 0 / 293. Unit tests: lib 446 -> 452
+   (`control::fm8_cycle72_tests` x4, `slice0::fm8_cycle72_tests` x2); `slice0::tests::delay_hard_errors` and
+   `fm7_cycle71_tests::fm_v_birds_read_first` updated to the new rule (a `sig~` edge into delread~ lowers; V's
+   SendRecvPlan builds, both pingpong5~ reads at 100 ms).
+8. **Limits.** A CONTROL delay time into `delread~` (the [D1] `__tabhead` / `__delay` re-seek on the message path) is not
+   lowered: neither V nor any corpus patch has one (row e72a). `t s` into anything but a print, a symbol into `pack`'s
+   left inlet whose pack output reaches a non-print object, and both on the run-time queue: refused. The static
+   schedule's timed table (the same `Sim` code, a `del` dispatch) takes the same two rules: probe p72g (`t s` and a
+   `pack` symbol from a `del 10` dispatch) PASS (`logs/phaseB_ctl_p72g.log`); `pipe` / `timer` dispatches are not
+   probed. FascinationMachine V is not yet gated in `full` (the judge's call) nor benchmarked.
