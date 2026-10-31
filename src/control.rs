@@ -3536,9 +3536,64 @@ enum Cast {
     A,
     B,
     F,
+    /// Cycle 72 (w1-fm8, BF-10): hvcc's `__cast_s` (HLangSequence.reduce, cCast_onMessage HV_CAST_SYMBOL, quotes
+    /// fm8-cycle72 [C2] [C4]). Only from [`trigger_casts_s`], i.e. a trigger whose every edge goes to a `print`.
+    S,
 }
 
+/// The refusal text of a `t s` pdlang does not lower (row herr35_h18, text kept, B26).
+const TRIGGER_S_REFUSAL: &str = "trigger cast `s` is not supported (only a, b, f)";
+
 fn trigger_casts(n: &Node) -> Result<Vec<Cast>, String> {
+    trigger_casts_opt(n, false)
+}
+
+/// Cycle 72 (BF-10): [`trigger_casts`] with the `s` cast accepted ([`Cast::S`]).
+fn trigger_casts_s(n: &Node) -> Result<Vec<Cast>, String> {
+    trigger_casts_opt(n, true)
+}
+
+/// Cycle 72 (BF-10): does trigger `n` have an `s` cast, and does every control edge out of it (at least one) go
+/// straight to inlet 0 of a `print`? Only then is `s` lowered: the symbol messages `__cast_s` makes (`bang`,
+/// `float`, or the incoming symbol message) reach nothing but a print hook, as cycle 39's symbol atoms.
+fn trigger_s_to_print(
+    patch: &Patch,
+    out: &HashMap<(usize, usize), Vec<(usize, usize)>>,
+    n: &Node,
+) -> bool {
+    let has_s = n.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == "s"));
+    if !has_s {
+        return false;
+    }
+    let dsts: Vec<&(usize, usize)> = out
+        .iter()
+        .filter(|((src, _), _)| *src == n.index)
+        .flat_map(|(_, d)| d.iter())
+        .collect();
+    let edges_out = patch.edges.iter().filter(|e| e.src_node == n.index).count();
+    !dsts.is_empty()
+        && dsts.len() == edges_out
+        && dsts.iter().all(|(d, inlet)| {
+            *inlet == 0
+                && patch
+                    .node(*d)
+                    .map(|m| m.kind == NodeKind::Object && m.name == "print")
+                    .unwrap_or(false)
+        })
+}
+
+/// Cycle 72 (BF-10): cCast_onMessage HV_CAST_SYMBOL ([C4]) on a static-schedule message: element 0 a bang -> the
+/// symbol `bang`, a float -> the symbol `float`, a symbol -> the message as is; a hash (or nothing) -> no output.
+fn cast_s(msg: &[MAtom]) -> Option<Vec<MAtom>> {
+    match msg.first()? {
+        MAtom::Bang => Some(vec![MAtom::Sym("bang".to_string())]),
+        MAtom::F(_) => Some(vec![MAtom::Sym("float".to_string())]),
+        a @ MAtom::Sym(_) if hash_atom(a).is_some() => None,
+        MAtom::Sym(_) | MAtom::Stop => Some(msg.to_vec()),
+    }
+}
+
+fn trigger_casts_opt(n: &Node, s_ok: bool) -> Result<Vec<Cast>, String> {
     if n.args.is_empty() {
         return Ok(vec![Cast::B, Cast::B]);
     }
@@ -3550,8 +3605,9 @@ fn trigger_casts(n: &Node) -> Result<Vec<Cast>, String> {
                 "a" => Ok(Cast::A),
                 "b" => Ok(Cast::B),
                 "f" => Ok(Cast::F),
+                "s" if s_ok => Ok(Cast::S),
                 // `s` is a cast hvcc has and pdlang does not (row herr35_h18, text kept).
-                "s" => Err(cerr(n, "trigger cast `s` is not supported (only a, b, f)")),
+                "s" => Err(cerr(n, TRIGGER_S_REFUSAL)),
                 // Cycle 47: any other cast is rejected by pd2hv too
                 // (PdTriggerObject: "Heavy only supports arguments 'a', 'f', 's', and 'b'.").
                 other => Err(cerr(
@@ -4605,6 +4661,17 @@ impl<'a> Sim<'a> {
                         MAtom::F(v) => {
                             self.pack_vals.get_mut(&node).expect("pack")[i] = MAtom::F(*v)
                         }
+                        // Cycle 72 (w1-fm8, BF-11): `case HV_MSG_SYMBOL: case HV_MSG_HASH: msg_setHash(o->msg,
+                        // i, msg_getHash(m, i))` (quotes fm8-cycle72 [P1] [P2]): the element is stored as a HASH,
+                        // which hvcc's print renders `0x%X` ([P4]). Lowered only when every successor of the pack
+                        // is print-only (the stored hash then reaches nothing but a print hook, printed as its
+                        // text); a cycle-52 hash atom keeps the refusal.
+                        a @ (MAtom::Sym(_) | MAtom::Stop)
+                            if hash_atom(a).is_none() && self.successors_print_only(node) =>
+                        {
+                            self.pack_vals.get_mut(&node).expect("pack")[i] =
+                                MAtom::Sym(format!("0x{:X}", atom_hash(a)))
+                        }
                         MAtom::Sym(_) | MAtom::Stop => return Err(sym_err()),
                         MAtom::Bang => {}
                     }
@@ -4777,7 +4844,11 @@ impl<'a> Sim<'a> {
         }
         match n.name.as_str() {
             "t" | "trigger" => {
-                let casts = trigger_casts(n)?;
+                let casts = if trigger_s_to_print(self.patch, &self.out, n) {
+                    trigger_casts_s(n)?
+                } else {
+                    trigger_casts(n)?
+                };
                 for k in (0..casts.len()).rev() {
                     match casts[k] {
                         Cast::A => self.emit(node, k, msg, cur, ops, depth)?,
@@ -4785,6 +4856,11 @@ impl<'a> Sim<'a> {
                         Cast::F => {
                             if let Some(MAtom::F(v)) = msg.first() {
                                 self.emit(node, k, &[MAtom::F(*v)], cur, ops, depth)?;
+                            }
+                        }
+                        Cast::S => {
+                            if let Some(w) = cast_s(msg) {
+                                self.emit(node, k, &w, cur, ops, depth)?;
                             }
                         }
                     }
@@ -6474,7 +6550,11 @@ impl ControlPlan {
                     return Err(cerr(n, "line~ creation arguments are not supported"))
                 }
                 "t" | "trigger" => {
-                    trigger_casts(n)?;
+                    if trigger_s_to_print(patch, &out, n) {
+                        trigger_casts_s(n)?;
+                    } else {
+                        trigger_casts(n)?;
+                    }
                 }
                 "del" | "delay" => {
                     let ms = del_arg_ms(n)?;
@@ -14521,6 +14601,8 @@ impl<'a> QSim<'a> {
                     match casts[k] {
                         Cast::A => self.emit(node, k, msg, out, depth)?,
                         Cast::B => self.emit(node, k, &[QAtom::Bang], out, depth)?,
+                        // Cycle 72: trigger_casts never yields `s` (the queue keeps its refusal).
+                        Cast::S => return Err(cerr(n, TRIGGER_S_REFUSAL)),
                         Cast::F => {
                             if let Some(v) = &first_f {
                                 self.emit(node, k, &[QAtom::F(v.clone())], out, depth)?;
@@ -19287,5 +19369,123 @@ mod fm6_cycle70_tests {
         );
         assert!(e.contains("`samphold~` (node 7) inlet 1"), "{}", e);
         assert!(!e.contains("signal-only object `vcf~`"), "{}", e);
+    }
+}
+
+/// Cycle 72 (w1-fm8, BF-10 / BF-11): `t s` (hvcc's `__cast_s`) and a symbol into `pack`'s left inlet (a stored
+/// HASH, printed `0x%X`) on the static schedule, quotes fm8-cycle72 [C2] [C4] [P1]-[P4]; probes p72d-f.
+#[cfg(test)]
+mod fm8_cycle72_tests {
+    use super::*;
+    use crate::pdparse::parse_patch;
+
+    fn load(rel: &str) -> Patch {
+        let path = format!(
+            "{}/../harness/evidence/fm8-cycle72/{}",
+            env!("CARGO_MANIFEST_DIR"),
+            rel
+        );
+        let text = std::fs::read_to_string(&path).expect("probe");
+        crate::pdtree::load_patch_file(&path, &text).expect("loads")
+    }
+
+    /// The root print calls of a static plan, as `<label>: <atoms>` (symbols as text, floats `%g`-like).
+    fn prints(p: &Patch) -> Vec<String> {
+        let plan = ControlPlan::build(p).expect("lowers").expect("engaged");
+        plan.root_ops
+            .iter()
+            .filter_map(|o| match o {
+                CtlOp::Print { label, atoms } => Some(format!(
+                    "{}: {}",
+                    label,
+                    atoms
+                        .iter()
+                        .map(|a| match a {
+                            MAtom::Bang => "bang".to_string(),
+                            MAtom::F(v) => format!("{}", v),
+                            MAtom::Stop => "stop".to_string(),
+                            MAtom::Sym(s) => s.clone(),
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                )),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn bf10_trigger_s_into_print() {
+        assert_eq!(
+            prints(&load("probes/p72d_trigger_s_casts.pd")),
+            vec![
+                "S: bang",
+                "S: float",
+                "S: symbol dog",
+                "S: foo bar",
+                "S: stop"
+            ]
+        );
+        assert_eq!(
+            prints(&load("probes/p72e_trigger_mixed_s_symbol.pd")),
+            vec![
+                "Pa: symbol stop",
+                "Ps: symbol stop",
+                "Pb: bang",
+                "Pa: 5",
+                "Pf: 5",
+                "Ps: float",
+                "Pb: bang"
+            ]
+        );
+    }
+
+    #[test]
+    fn bf10_trigger_s_elsewhere_keeps_refusal() {
+        let e =
+            ControlPlan::build(&load("herr/e72b_trigger_s_into_float.pd")).expect_err("refused");
+        assert!(e.ends_with(TRIGGER_S_REFUSAL), "{}", e);
+        // a `t s` with an edge into a print's inlet 0 AND one into a float: refused (not every edge is a print)
+        let pd = "#N canvas 0 0 400 300 10;\n#X obj 10 10 loadbang;\n#X msg 10 40 3;\n#X obj 10 70 t s s;\n\
+                  #X obj 10 100 print P;\n#X obj 100 100 f;\n#X obj 100 130 print F;\n#X connect 0 0 1 0;\n\
+                  #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 1 4 0;\n#X connect 4 0 5 0;\n";
+        let e = ControlPlan::build(&crate::pdtree::load_patch_file("t_s_s.pd", pd).expect("loads"))
+            .expect_err("refused");
+        assert!(e.ends_with(TRIGGER_S_REFUSAL), "{}", e);
+        let _ = parse_patch;
+    }
+
+    #[test]
+    fn bf10_cast_s_rule() {
+        assert_eq!(
+            cast_s(&[MAtom::Bang]),
+            Some(vec![MAtom::Sym("bang".into())])
+        );
+        assert_eq!(
+            cast_s(&[MAtom::F(3.0), MAtom::F(4.0)]),
+            Some(vec![MAtom::Sym("float".into())])
+        );
+        let m = vec![MAtom::Sym("symbol".into()), MAtom::Sym("x".into())];
+        assert_eq!(cast_s(&m), Some(m.clone()));
+        assert_eq!(cast_s(&[MAtom::Stop]), Some(vec![MAtom::Stop]));
+        assert_eq!(cast_s(&[]), None);
+        assert_eq!(
+            cast_s(&[MAtom::Sym(format!("{}3:foo", HASH_TAG))]),
+            None,
+            "a hash element: cCast_onMessage's default case sends nothing"
+        );
+    }
+
+    #[test]
+    fn bf11_pack_symbol_left_stores_hash() {
+        assert_eq!(hv_hash_str("foo"), 0x8FEA_6375);
+        assert_eq!(hv_hash_str("symbol"), 0x06D6_0E6E);
+        assert_eq!(
+            prints(&load("probes/p72f_pack_symbol_left.pd")),
+            vec!["K: 0x8FEA6375 5 0", "K: 7 5 0", "K: 0x6D60E6E 0x27F6E557 0"]
+        );
+        let e = ControlPlan::build(&load("herr/e72c_pack_symbol_left_into_float.pd"))
+            .expect_err("refused");
+        assert!(e.contains("a symbol into `f` / `float`"), "{}", e);
     }
 }
