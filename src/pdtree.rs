@@ -3864,3 +3864,148 @@ mod s5_cycle62_tests {
         assert_eq!(p, pdparse::parse_patch(t).unwrap());
     }
 }
+
+/// Cycle 73 (w1-fm9, B-OP5 step 9): root `#X array` graphs in a file with a user abstraction
+/// (`harness/evidence/fm9-cycle73/hvcc_quotes.txt` [A2]-[A7]).
+#[cfg(test)]
+mod fm9_tests {
+    use super::*;
+
+    const C: &str = "#N canvas 0 0 100 100 10;\n";
+    const RD: &str = "#N canvas 0 0 100 100 10;\n#X obj 0 0 inlet;\n#X obj 0 30 tabread \\$1;\n\
+                      #X obj 0 60 outlet;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+    const GRAPH: &str =
+        "#N canvas 0 22 450 278 (subpatch) 0;\n#X array ta 4 float 3;\n#A 0 1 2 3 4;\n\
+                         #X coords 0 1 4 -1 200 140 1;\n#X restore 200 10 graph;\n";
+
+    fn dir(tag: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
+        let base = std::env::var_os("KIROCREW_SCRATCH")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        let d = base.join(format!("pdtree_fm9_{}_{}", tag, std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        for (n, t) in files {
+            std::fs::write(d.join(n), t).unwrap();
+        }
+        d
+    }
+
+    fn load(d: &std::path::Path, root: &str) -> Result<Patch, LoadError> {
+        let p = d.join(root);
+        let text = std::fs::read_to_string(&p).unwrap();
+        load_patch_file(p.to_str().unwrap(), &text)
+    }
+
+    fn refused(r: Result<Patch, LoadError>) -> String {
+        match r {
+            Err(LoadError::Refused(v)) => v.join("\n"),
+            other => panic!("expected a refusal, got {:?}", other.map(|p| p.nodes.len())),
+        }
+    }
+
+    /// A root array graph next to a user abstraction is accepted: the abstraction is inlined, the
+    /// graph keeps its one ordinal (its restore placeholder), and its table is the flat parse's.
+    #[test]
+    fn root_array_graph_with_abstraction_accepted() {
+        let root = format!(
+            "{}#X obj 10 10 loadbang;\n#X obj 10 40 rd ta;\n#X obj 10 70 print a;\n{}\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+            C, GRAPH
+        );
+        let d = dir("ok", &[("rd.pd", RD), ("main73.pd", &root)]);
+        let p = load(&d, "main73.pd").expect("accepted");
+        assert_eq!(p.arrays.len(), 1);
+        assert_eq!(p.arrays[0].name, "ta");
+        assert_eq!(p.arrays[0].values, vec!["1", "2", "3", "4"]);
+        assert!(p.arrays[0].finalized);
+        assert!(p
+            .nodes
+            .iter()
+            .any(|n| n.index == 3 && n.kind == NodeKind::Placeholder && n.name == "restore"));
+        assert!(p.nodes.iter().any(|n| n.name == "tabread"));
+        // the root print still takes the edge from the inlined tabread (the abstraction's outlet spliced)
+        let print = p.nodes.iter().find(|n| n.name == "print").unwrap().index;
+        let tr = p.nodes.iter().find(|n| n.name == "tabread").unwrap().index;
+        assert!(p
+            .edges
+            .iter()
+            .any(|e| e.src_node == tr && e.dst_node == print));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Two arrays in one graph and a graph with only `#X coords` besides: still an array graph.
+    #[test]
+    fn is_root_array_graph_shapes() {
+        let f = PdFile::parse(
+            "t.pd",
+            &format!(
+                "{}#N canvas 0 0 1 1 (subpatch) 0;\n#X array a 2 float 0;\n#A 0 1 2 3;\n\
+                 #X array b 1 float 2;\n#X coords 0 1 2 -1 200 140 1;\n#X restore 0 0 graph;\n\
+                 #N canvas 0 0 1 1 (subpatch) 0;\n#X array c 2 float 3;\n#X obj 0 0 f;\n\
+                 #X restore 0 0 graph;\n#N canvas 0 0 1 1 sub 0;\n#X array d 2 float 3;\n\
+                 #X restore 0 0 pd sub;\n#N canvas 0 0 1 1 (subpatch) 0;\n#X coords 0 1 2 -1 200 140 1;\n\
+                 #X restore 0 0 graph;\n",
+                C
+            ),
+        );
+        let got: Vec<bool> = f
+            .canvases
+            .iter()
+            .map(|c| is_root_array_graph(&f, c))
+            .collect();
+        // root, the two-array graph, a graph holding an object, a `pd` canvas, a graph with no array
+        assert_eq!(got, vec![false, true, false, false, false]);
+    }
+
+    /// An array outside a root array graph names itself (not the abstraction instance).
+    #[test]
+    fn array_outside_root_graph_names_itself() {
+        let nested = format!(
+            "{}#X obj 10 10 rd tg;\n#N canvas 0 22 450 278 sub 0;\n{}#X restore 200 10 pd sub;\n",
+            C,
+            GRAPH.replace(" ta ", " tg ")
+        );
+        let inpd = format!(
+            "{}#X obj 10 10 rd tp;\n#N canvas 0 22 450 278 sub 0;\n#X array tp 2 float 3;\n\
+             #X restore 200 10 pd sub;\n",
+            C
+        );
+        let other = format!(
+            "{}#X obj 10 10 rd tq;\n#N canvas 0 22 450 278 (subpatch) 0;\n#X array tq 2 float 3;\n\
+             #X obj 0 0 f;\n#X restore 200 10 graph;\n",
+            C
+        );
+        let d = dir(
+            "err",
+            &[
+                ("rd.pd", RD),
+                ("n.pd", &nested),
+                ("p.pd", &inpd),
+                ("o.pd", &other),
+            ],
+        );
+        let e = refused(load(&d, "n.pd"));
+        assert!(e.contains("n.pd:5:1: error: `#X array tg`"), "{}", e);
+        assert!(e.contains("a graph nested at canvas depth 3"), "{}", e);
+        let e = refused(load(&d, "p.pd"));
+        assert!(e.contains("`#X array tp`") && e.contains("a sub-canvas that is not a graph"));
+        let e = refused(load(&d, "o.pd"));
+        assert!(e.contains("`#X array tq`") && e.contains("a graph that also holds other records"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// The abstraction-free path is unchanged: a root array graph next to a `pd` sub-canvas still
+    /// takes the flat (D3) parse, so `nesting` stays empty (byte-identical to cycle 72).
+    #[test]
+    fn abstraction_free_file_unchanged() {
+        let t = format!(
+            "{}#X obj 10 10 loadbang;\n#N canvas 0 0 1 1 s 0;\n#X obj 0 0 inlet;\n\
+             #X restore 0 0 pd s;\n{}#X connect 0 0 1 0;\n",
+            C, GRAPH
+        );
+        let p = parse_patch_file("t.pd", &t).expect("parses");
+        assert!(p.nesting.is_empty());
+        assert_eq!(p.arrays.len(), 1);
+    }
+}

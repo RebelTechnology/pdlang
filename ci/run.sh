@@ -551,12 +551,13 @@ CTLVEC_FM71="$HARNESS/evidence/fm7-cycle71/probes"              # cycle 71: B79 
 CTLVEC_JUDGE71="$HARNESS/evidence/judge-probes-cycle71/probes"  # the cycle-71 judge's j71a / j71b / jn71 (B79 order + metro-fed del)
 CTLVEC_FM72="$HARNESS/evidence/fm8-cycle72/probes"              # cycle 72: BF-10 `t s` into print, BF-11 a symbol into pack's left inlet
 CTLVEC_JUDGE72="$HARNESS/evidence/judge-probes-cycle72/probes"  # the cycle-72 judge's j72a / j72b / jn72 (timed `t s f b`, pack symbol then right inlet)
+CTLVEC_FM73="$HARNESS/evidence/fm9-cycle73/probes"              # cycle 73: root `#X array` graphs with a user abstraction, read-only tabread on the queue
 HVCC_CONTROL="/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control"
 ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py args
   local bin="$1" t0 rc; shift
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
-  say "ctlvec-pdlang: harness/control_vectors.py --pdlang (99 hvcc control tests + 6 expect-error/-warning + 129 probes + 21 negatives + 20 long-render rows)"
+  say "ctlvec-pdlang: harness/control_vectors.py --pdlang (99 hvcc control tests + 6 expect-error/-warning + 129 probes + 21 negatives + 20 long-render rows; cycle 73: + 3 probes + 1 negative)"
   python3 "$HARNESS/control_vectors.py" --pdlang "$bin" --jobs 4 \
     --scratch "$KIROCREW_SCRATCH/pdlang_ctlvec_pdlang" \
     --probe "$CTLVEC_PROBES/p1_g_floats.pd" --probe "$CTLVEC_PROBES/p2_symbols_dollar.pd" \
@@ -671,7 +672,9 @@ ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py ar
     --probe "$CTLVEC_FM72/p72f_pack_symbol_left.pd" --probe "$CTLVEC_FM72/p72g_timed_trigger_s_pack.pd" \
     --probe-fail "$CTLVEC_FM72/n72a_trigger_s_as_anything.pd" \
     --probe "$CTLVEC_JUDGE72/j72a_del_trigger_s_f_b.pd" --probe "$CTLVEC_JUDGE72/j72b_pack_symbol_then_right_then_bang.pd" \
-    --probe-fail "$CTLVEC_JUDGE72/jn72_pack_symbol_kept_as_text.pd" "$@"
+    --probe-fail "$CTLVEC_JUDGE72/jn72_pack_symbol_kept_as_text.pd" \
+    --probe "$CTLVEC_FM73/p73a_root_graph_static_read.pd" --probe-it "2:$CTLVEC_FM73/p73b_root_graph_queue_counter.pd" \
+    --probe "$CTLVEC_FM73/p73c_two_arrays_one_graph_flag0.pd" --probe-fail "$CTLVEC_FM73/n73a_tabread_without_clamp.pd" "$@"
   rc=$?
   echo "ctlvec-pdlang wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "ctlvec-pdlang: a pdlang print trace differs from the golden / hvcc NONE, or the negative row was not rejected (rc=$rc)"
