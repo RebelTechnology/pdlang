@@ -22,7 +22,7 @@
 #                     # cycle 65 (B-OP5 step 1), REPORT-ONLY, NOT in `full`: harness/fm_report.py, one line per
 #                     # FascinationMachine top-level patch (hvcc result + pdlang first refusal or parity result)
 #   ci/run.sh fm-gate # cycle 71: cargo build + the `full` leg that FAILS unless every gated FascinationMachine
-#                     # patch (FM_GATE_PATCHES: III, V) is `PARITY MATCH` vs hvcc (native + wasm)
+#                     # patch (FM_GATE_PATCHES: III, IV, V) is `PARITY MATCH` vs hvcc (native + wasm)
 #   ci/run.sh forms-gate
 #                     # cycle 71 judge: cargo build + the `full` leg harness/forms/gate.py (every passing B-OP6 form row)
 #   ci/run.sh sweep [sweep.py args]
@@ -551,13 +551,14 @@ CTLVEC_FM71="$HARNESS/evidence/fm7-cycle71/probes"              # cycle 71: B79 
 CTLVEC_JUDGE71="$HARNESS/evidence/judge-probes-cycle71/probes"  # the cycle-71 judge's j71a / j71b / jn71 (B79 order + metro-fed del)
 CTLVEC_FM72="$HARNESS/evidence/fm8-cycle72/probes"              # cycle 72: BF-10 `t s` into print, BF-11 a symbol into pack's left inlet
 CTLVEC_JUDGE72="$HARNESS/evidence/judge-probes-cycle72/probes"  # the cycle-72 judge's j72a / j72b / jn72 (timed `t s f b`, pack symbol then right inlet)
+CTLVEC_JUDGE73="$HARNESS/evidence/judge-probes-cycle73/probes"  # the cycle-73 judge's j73a / j73b / jn73 (queue tabread of a fractional / negative index, del into two root array graphs)
 CTLVEC_FM73="$HARNESS/evidence/fm9-cycle73/probes"              # cycle 73: root `#X array` graphs with a user abstraction, read-only tabread on the queue
 HVCC_CONTROL="/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control"
 ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py args
   local bin="$1" t0 rc; shift
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
-  say "ctlvec-pdlang: harness/control_vectors.py --pdlang (99 hvcc control tests + 6 expect-error/-warning + 129 probes + 21 negatives + 20 long-render rows; cycle 73: + 3 probes + 1 negative)"
+  say "ctlvec-pdlang: harness/control_vectors.py --pdlang (99 hvcc control tests + 6 expect-error/-warning + 129 probes + 21 negatives + 20 long-render rows; cycle 73: + 5 probes + 2 negatives)"
   python3 "$HARNESS/control_vectors.py" --pdlang "$bin" --jobs 4 \
     --scratch "$KIROCREW_SCRATCH/pdlang_ctlvec_pdlang" \
     --probe "$CTLVEC_PROBES/p1_g_floats.pd" --probe "$CTLVEC_PROBES/p2_symbols_dollar.pd" \
@@ -674,7 +675,9 @@ ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py ar
     --probe "$CTLVEC_JUDGE72/j72a_del_trigger_s_f_b.pd" --probe "$CTLVEC_JUDGE72/j72b_pack_symbol_then_right_then_bang.pd" \
     --probe-fail "$CTLVEC_JUDGE72/jn72_pack_symbol_kept_as_text.pd" \
     --probe "$CTLVEC_FM73/p73a_root_graph_static_read.pd" --probe-it "2:$CTLVEC_FM73/p73b_root_graph_queue_counter.pd" \
-    --probe "$CTLVEC_FM73/p73c_two_arrays_one_graph_flag0.pd" --probe-fail "$CTLVEC_FM73/n73a_tabread_without_clamp.pd" "$@"
+    --probe "$CTLVEC_FM73/p73c_two_arrays_one_graph_flag0.pd" --probe-fail "$CTLVEC_FM73/n73a_tabread_without_clamp.pd" \
+    --probe-it "2:$CTLVEC_JUDGE73/j73a_queue_fractional_index.pd" --probe "$CTLVEC_JUDGE73/j73b_del_two_graphs_short_A.pd" \
+    --probe-fail "$CTLVEC_JUDGE73/jn73_declared_size_kept.pd" "$@"
   rc=$?
   echo "ctlvec-pdlang wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "ctlvec-pdlang: a pdlang print trace differs from the golden / hvcc NONE, or the negative row was not rejected (rc=$rc)"
@@ -818,7 +821,7 @@ PARAMVEC_LISTS=("$HARNESS/evidence/hvparam-cycle58/paramvec-rows.txt" "$HARNESS/
                 "$HARNESS/evidence/fm5-cycle69/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle69/paramvec-rows.txt"
                 "$HARNESS/evidence/fm6-cycle70/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle70/paramvec-rows.txt"
                 "$HARNESS/evidence/fm7-cycle71/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle71/paramvec-rows.txt"
-                "$HARNESS/evidence/fm8-cycle72/paramvec-rows.txt")
+                "$HARNESS/evidence/fm8-cycle72/paramvec-rows.txt" "$HARNESS/evidence/fm9-cycle73/paramvec-rows.txt")
 paramvec_run () {
   local bin="$1" t0 rc f rows=()
   shift
@@ -901,8 +904,11 @@ fm () {
 # Cycle 72 judge: + FascinationMachine V (PARITY MATCH since cycle 72) with ITS events
 # (harness/evidence/fm8-cycle72/FascinationMachineV.events.txt). fm_report.py takes one --events-dir, so each gated
 # patch is a `<patch>:<events dir>` pair and runs in its own fm_report.py call (rc = the first failure).
-FM_GATE_PATCHES=(FascinationMachineIII.pd FascinationMachineV.pd)
-FM_GATE_ROWS=("FascinationMachineIII.pd:$HARNESS/evidence/fm6-cycle70" "FascinationMachineV.pd:$HARNESS/evidence/fm8-cycle72")
+# Cycle 73 judge: + FascinationMachine IV (PARITY MATCH since cycle 73) with ITS events
+# (harness/evidence/fm9-cycle73/FascinationMachineIV.events.txt).
+FM_GATE_PATCHES=(FascinationMachineIII.pd FascinationMachineIV.pd FascinationMachineV.pd)
+FM_GATE_ROWS=("FascinationMachineIII.pd:$HARNESS/evidence/fm6-cycle70" "FascinationMachineIV.pd:$HARNESS/evidence/fm9-cycle73"
+              "FascinationMachineV.pd:$HARNESS/evidence/fm8-cycle72")
 fm_gate_run () {
   local bin="$1" t0 rc=0 r g ev
   t0=$(date +%s)
@@ -927,7 +933,7 @@ forms_gate_run () {
   local bin="$1" t0 rc
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
-  say "forms gate: harness/forms/gate.py (B-OP6 form inventory, every passing row of batch 1 + 2 + 3)"
+  say "forms gate: harness/forms/gate.py (B-OP6 form inventory, every passing row of batch 1 + 2 + 3 + 4)"
   python3 "$HARNESS/forms/gate.py" --pdlang "$bin" --scratch "$KIROCREW_SCRATCH/pdlang_forms_gate"
   rc=$?
   echo "forms gate wall time: $(( $(date +%s) - t0 )) s"
