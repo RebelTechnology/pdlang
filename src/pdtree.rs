@@ -615,6 +615,72 @@ pub fn array_decls(f: &PdFile) -> Vec<pdparse::ArrayDecl> {
     v.into_iter().map(|(_, a)| a).collect()
 }
 
+/// Cycle 73 (w1-fm9, B-OP5 step 9, `harness/evidence/fm9-cycle73/hvcc_quotes.txt` [A2]-[A7] [B2]-[B6]): is
+/// canvas `c` of `f` an ARRAY GRAPH of the root canvas -- a sub-canvas closed by `#X restore x y graph`, whose
+/// parent is the root canvas, that owns nothing but its header, `#X array` records, their `#A` rows and
+/// `#X coords`? pd2hv reads it as a sub-graph holding only `table` objects (no pd ordinal, scope `public`, so
+/// registered in the ROOT graph whatever graph holds it, [A4] [A7] [B3]) and `#X coords` is `pass` [A5]: the
+/// sub-graph adds no object, no let and no connection, and its tables are the same tables the flat (D3) parse of
+/// an abstraction-free file already builds from [`array_decls`]. The control `pd` flattening of a file with a
+/// user abstraction accepts such a canvas (it flattens to nothing); every other canvas holding an array keeps the
+/// refusal ([`array_unflattenable`]).
+pub fn is_root_array_graph(f: &PdFile, c: &Canvas) -> bool {
+    if c.kind != CanvasKind::Graph || c.depth != 2 || c.parent != Some(0) || c.arrays.is_empty() {
+        return false;
+    }
+    if !c.items.is_empty() || !c.children.is_empty() || !c.connects.is_empty() {
+        return false;
+    }
+    let data: Vec<usize> = c
+        .arrays
+        .iter()
+        .flat_map(|a| std::iter::once(a.rec).chain(a.data.iter().copied()))
+        .collect();
+    c.records.iter().all(|&ri| {
+        let r = &f.records[ri];
+        ri == c.header
+            || data.contains(&ri)
+            || (r.text(0) == Some("#X") && r.text(1) == Some("coords"))
+    })
+}
+
+/// Cycle 73 (w1-fm9): the TRUE cause when the control `pd` flattening of a file with a user abstraction refuses
+/// it because of an `#X array` of the ROOT file in a canvas that is not an [`is_root_array_graph`] (a `pd`
+/// sub-canvas, a nested graph, a graph holding other records): a positioned error at that `#X array` record.
+/// `None` when every root-file array is in an array graph (the cause is elsewhere: the generic text).
+fn array_unflattenable(root: &PdFile) -> Option<String> {
+    for c in root.canvases.iter().filter(|c| c.depth > 1) {
+        if c.arrays.is_empty() || is_root_array_graph(root, c) {
+            continue;
+        }
+        let a = &c.arrays[0];
+        let rec = &root.records[a.rec];
+        let name = a.name.as_ref().map(|t| t.text.clone()).unwrap_or_default();
+        let where_ = if c.kind != CanvasKind::Graph {
+            "a sub-canvas that is not a graph".to_string()
+        } else if c.depth != 2 {
+            format!("a graph nested at canvas depth {}", c.depth)
+        } else {
+            "a graph that also holds other records".to_string()
+        };
+        return Some(
+            diag(
+                Severity::Error,
+                rec.start,
+                "array-unflattenable",
+                format!(
+                    "`#X array {}`: in a patch with a user abstraction pdlang lowers an `#X array` only in a \
+                     graph sub-canvas of the root canvas that holds nothing but `#X array` / `#A` / `#X coords` \
+                     records (cycle 73, B-OP5 step 9); this one is in {}, so this patch is refused",
+                    name, where_
+                ),
+            )
+            .render(&root.path),
+        );
+    }
+    None
+}
+
 // ---------------------------------------------------------------------------------------------
 // S6 part 1 (cycle 48, D96): user abstractions, `$0` / `$N`, `#X declare -path`.
 // Quotes: harness/evidence/abstractions-cycle48/hvcc_quotes.txt [A1]-[A24].
@@ -897,10 +963,15 @@ pub fn load_patch_file_info(path: &str, text: &str) -> Result<(Patch, LoadInfo),
     let virt = virt.expect("changed");
     let vf = PdFile::parse(path, &virt);
     let mut patch = if ex.info.instances > 0 {
-        match legacy::flattened(&vf, PRODUCTION) {
+        match legacy::flattened_with_arrays(&vf, PRODUCTION) {
             Ok(Some(p)) => p,
             Err(e) => return Err(LoadError::Parse(e)),
             Ok(None) => {
+                // Cycle 73 (w1-fm9): an `#X array` of the root file outside an array graph names itself
+                // (the cycle-72 text blamed the first abstraction instance, e.g. FascinationMachine IV's `tonic`).
+                if let Some(e) = array_unflattenable(&root) {
+                    return Err(LoadError::Refused(vec![e]));
+                }
                 let (msg, at, file) = ex.first_abs.clone().expect("an instance");
                 return Err(LoadError::Refused(vec![diag(
                     Severity::Error,
@@ -1422,7 +1493,7 @@ mod legacy {
             .filter(|r| r.trim().starts_with("#N canvas"))
             .count();
         if canvases >= 2 {
-            if let Some(p) = nested(f, &raws, compat)? {
+            if let Some(p) = nested(f, &raws, compat, false)? {
                 return Ok(p);
             }
         }
@@ -1435,9 +1506,17 @@ mod legacy {
 
     /// The control `pd` flattening ONLY (S6: an inlined abstraction must flatten): `Ok(None)`
     /// where pdparse's eligibility rule would fall back to the flat (D3) parse.
-    pub(super) fn flattened(f: &PdFile, compat: Compat) -> Result<Option<Patch>, ParseError> {
+    ///
+    /// Cycle 73 (w1-fm9, B-OP5 step 9): this S6 path also accepts an ARRAY GRAPH of the root canvas
+    /// ([`is_root_array_graph`]): it is a child canvas like a `pd` one (one ordinal, its restore placeholder kept)
+    /// that flattens to nothing; its `#X array` / `#A` / `#X coords` records no longer make the file
+    /// unflattenable. The abstraction-free path ([`to_patch`], D3) is unchanged.
+    pub(super) fn flattened_with_arrays(
+        f: &PdFile,
+        compat: Compat,
+    ) -> Result<Option<Patch>, ParseError> {
         let raws: Vec<&str> = (0..f.records.len()).map(|i| f.raw(i)).collect();
-        nested(f, &raws, compat)
+        nested(f, &raws, compat, true)
     }
 
     /// One canvas while flattening (pdparse's `Frame`), built from a tree canvas.
@@ -1454,7 +1533,18 @@ mod legacy {
     }
 
     /// pdparse's `parse_nested`, with the canvas stack replaced by the tree's ownership.
-    fn nested(f: &PdFile, raws: &[&str], compat: Compat) -> Result<Option<Patch>, ParseError> {
+    fn nested(
+        f: &PdFile,
+        raws: &[&str],
+        compat: Compat,
+        array_graphs: bool,
+    ) -> Result<Option<Patch>, ParseError> {
+        // Cycle 73: the canvases that are root array graphs (only with `array_graphs`, the S6 path).
+        let agraph: Vec<bool> = f
+            .canvases
+            .iter()
+            .map(|c| array_graphs && is_root_array_graph(f, c))
+            .collect();
         let mut frames: Vec<Frame> = f
             .canvases
             .iter()
@@ -1502,10 +1592,12 @@ mod legacy {
                 Role::UnmatchedRestore => return Ok(None),
                 Role::Restore(child) => {
                     let parent = owner_rec;
-                    if toks.get(4) != Some(&"pd") {
+                    if agraph[child] && toks.get(4) == Some(&"graph") {
+                        // Cycle 73: a root array graph is a child like a `pd` one ([A2] [A3]).
+                        frames[parent].kids.push(child);
+                    } else if toks.get(4) != Some(&"pd") {
                         return Ok(None);
-                    }
-                    if toks.get(5) == Some(&"@hv_obj") {
+                    } else if toks.get(5) == Some(&"@hv_obj") {
                         let known = toks
                             .get(6)
                             .map(|t| pdparse::HV_OBJ_COLLAPSED.contains(t))
@@ -1527,7 +1619,8 @@ mod legacy {
                     Some("connect") => {}
                     Some(sel @ ("declare" | "f")) if is_non_node_x_record(sel, compat) => {}
                     Some("coords") | Some("array") => {
-                        if fr.depth > 1 {
+                        // Cycle 73: not in a root array graph ([A4] [A5]: no ordinal, `pass`).
+                        if fr.depth > 1 && !agraph[cur] {
                             fr.flattenable = false;
                         }
                     }
@@ -1545,7 +1638,7 @@ mod legacy {
                         serial += 1;
                     }
                 }
-            } else if toks.first() == Some(&"#A") && fr.depth > 1 {
+            } else if toks.first() == Some(&"#A") && fr.depth > 1 && !agraph[cur] {
                 fr.flattenable = false;
             }
             if owner_rec != cur {
