@@ -22,7 +22,7 @@
 #                     # cycle 65 (B-OP5 step 1), REPORT-ONLY, NOT in `full`: harness/fm_report.py, one line per
 #                     # FascinationMachine top-level patch (hvcc result + pdlang first refusal or parity result)
 #   ci/run.sh fm-gate # cycle 71: cargo build + the `full` leg that FAILS unless every gated FascinationMachine
-#                     # patch (FM_GATE_PATCHES: III) is `PARITY MATCH` vs hvcc (native + wasm)
+#                     # patch (FM_GATE_PATCHES: III, V) is `PARITY MATCH` vs hvcc (native + wasm)
 #   ci/run.sh forms-gate
 #                     # cycle 71 judge: cargo build + the `full` leg harness/forms/gate.py (every passing B-OP6 form row)
 #   ci/run.sh sweep [sweep.py args]
@@ -300,7 +300,7 @@ full () {
   paramvec_run "$BIN"
   fm_gate_run "$BIN"
   forms_gate_run "$BIN"
-  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; pdlang print traces line-exact; cyclone signal traces line-exact; MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc; FascinationMachine III matches hvcc; passing form rows match)"
+  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; pdlang print traces line-exact; cyclone signal traces line-exact; MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc; FascinationMachine III + V match hvcc; passing form rows match)"
 }
 
 # bench tier: MEASUREMENT (cycle 5). Not a pass/fail gate.
@@ -550,12 +550,13 @@ CTLVEC_JUDGE53="$HARNESS/evidence/judge-probes-cycle53/probes"  # the cycle-53 j
 CTLVEC_FM71="$HARNESS/evidence/fm7-cycle71/probes"              # cycle 71: B79 (`symbol stop` into delay) + switchcase audit
 CTLVEC_JUDGE71="$HARNESS/evidence/judge-probes-cycle71/probes"  # the cycle-71 judge's j71a / j71b / jn71 (B79 order + metro-fed del)
 CTLVEC_FM72="$HARNESS/evidence/fm8-cycle72/probes"              # cycle 72: BF-10 `t s` into print, BF-11 a symbol into pack's left inlet
+CTLVEC_JUDGE72="$HARNESS/evidence/judge-probes-cycle72/probes"  # the cycle-72 judge's j72a / j72b / jn72 (timed `t s f b`, pack symbol then right inlet)
 HVCC_CONTROL="/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control"
 ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py args
   local bin="$1" t0 rc; shift
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
-  say "ctlvec-pdlang: harness/control_vectors.py --pdlang (99 hvcc control tests + 6 expect-error/-warning + 127 probes + 20 negatives + 20 long-render rows)"
+  say "ctlvec-pdlang: harness/control_vectors.py --pdlang (99 hvcc control tests + 6 expect-error/-warning + 129 probes + 21 negatives + 20 long-render rows)"
   python3 "$HARNESS/control_vectors.py" --pdlang "$bin" --jobs 4 \
     --scratch "$KIROCREW_SCRATCH/pdlang_ctlvec_pdlang" \
     --probe "$CTLVEC_PROBES/p1_g_floats.pd" --probe "$CTLVEC_PROBES/p2_symbols_dollar.pd" \
@@ -668,7 +669,9 @@ ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py ar
     --probe-it-fail "6:$CTLVEC_JUDGE71/jn71_metro_fed_del_symstop_as_default.pd" \
     --probe "$CTLVEC_FM72/p72d_trigger_s_casts.pd" --probe "$CTLVEC_FM72/p72e_trigger_mixed_s_symbol.pd" \
     --probe "$CTLVEC_FM72/p72f_pack_symbol_left.pd" --probe "$CTLVEC_FM72/p72g_timed_trigger_s_pack.pd" \
-    --probe-fail "$CTLVEC_FM72/n72a_trigger_s_as_anything.pd" "$@"
+    --probe-fail "$CTLVEC_FM72/n72a_trigger_s_as_anything.pd" \
+    --probe "$CTLVEC_JUDGE72/j72a_del_trigger_s_f_b.pd" --probe "$CTLVEC_JUDGE72/j72b_pack_symbol_then_right_then_bang.pd" \
+    --probe-fail "$CTLVEC_JUDGE72/jn72_pack_symbol_kept_as_text.pd" "$@"
   rc=$?
   echo "ctlvec-pdlang wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "ctlvec-pdlang: a pdlang print trace differs from the golden / hvcc NONE, or the negative row was not rejected (rc=$rc)"
@@ -797,6 +800,7 @@ cyclone () {
 # n70) and the cycle-70 judge's j70a / j70b / jn70. 153 rows.
 # Cycle 71 judge (B-OP5 step 7): + w1-fm7's s~ / r~ in a signal sub-patch rows (p71f-h, negative n71b) and the
 # cycle-71 judge's j71c. 158 rows.
+# Cycle 72 judge (B-OP5 step 8): + w1-fm8's signal-into-delread~ rows (p72a-c, negative n72b). 162 rows.
 PARAMVEC_LISTS=("$HARNESS/evidence/hvparam-cycle58/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle58/paramvec-rows.txt"
                 "$HARNESS/evidence/paramsig-cycle59/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle59/paramvec-rows.txt"
                 "$HARNESS/evidence/queueops-cycle60/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle60/paramvec-rows.txt"
@@ -810,7 +814,8 @@ PARAMVEC_LISTS=("$HARNESS/evidence/hvparam-cycle58/paramvec-rows.txt" "$HARNESS/
                 "$HARNESS/evidence/fm4-cycle68/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle68/paramvec-rows.txt"
                 "$HARNESS/evidence/fm5-cycle69/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle69/paramvec-rows.txt"
                 "$HARNESS/evidence/fm6-cycle70/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle70/paramvec-rows.txt"
-                "$HARNESS/evidence/fm7-cycle71/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle71/paramvec-rows.txt")
+                "$HARNESS/evidence/fm7-cycle71/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle71/paramvec-rows.txt"
+                "$HARNESS/evidence/fm8-cycle72/paramvec-rows.txt")
 paramvec_run () {
   local bin="$1" t0 rc f rows=()
   shift
@@ -889,17 +894,24 @@ fm () {
 # regress): in `full`, harness/fm_report.py on FascinationMachine III ONLY (it matches since cycle 70), with the
 # same parameter events as its cycle-70 parity row (harness/evidence/fm6-cycle70/FascinationMachineIII.events.txt):
 # hvcc native + emcc vs pdlang native + wasm (aN / aW inf or >= 90 dB, trace + descriptor MATCH, ARM links). FAILS
-# unless III's line is `PARITY MATCH`. I, II, IV, V stay report-only (`ci/run.sh fm`). ~40 s (measured cycle 71).
-FM_GATE_PATCHES=(FascinationMachineIII.pd)
+# unless III's line is `PARITY MATCH`. I, II, IV stay report-only (`ci/run.sh fm`). ~40 s (measured cycle 71).
+# Cycle 72 judge: + FascinationMachine V (PARITY MATCH since cycle 72) with ITS events
+# (harness/evidence/fm8-cycle72/FascinationMachineV.events.txt). fm_report.py takes one --events-dir, so each gated
+# patch is a `<patch>:<events dir>` pair and runs in its own fm_report.py call (rc = the first failure).
+FM_GATE_PATCHES=(FascinationMachineIII.pd FascinationMachineV.pd)
+FM_GATE_ROWS=("FascinationMachineIII.pd:$HARNESS/evidence/fm6-cycle70" "FascinationMachineV.pd:$HARNESS/evidence/fm8-cycle72")
 fm_gate_run () {
-  local bin="$1" t0 rc g gates=()
+  local bin="$1" t0 rc=0 r g ev
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
-  for g in "${FM_GATE_PATCHES[@]}"; do gates+=(--top "$g" --gate "$g"); done
   say "fm gate: harness/fm_report.py --gate ${FM_GATE_PATCHES[*]} (FascinationMachine patches that match hvcc; the rest report-only)"
-  python3 "$HARNESS/fm_report.py" --pdlang "$bin" --scratch "$KIROCREW_SCRATCH/pdlang_fm_gate" \
-    --events-dir "$HARNESS/evidence/fm6-cycle70" "${gates[@]}"
-  rc=$?
+  for r in "${FM_GATE_ROWS[@]}"; do
+    g="${r%%:*}"; ev="${r#*:}"
+    python3 "$HARNESS/fm_report.py" --pdlang "$bin" --scratch "$KIROCREW_SCRATCH/pdlang_fm_gate" \
+      --events-dir "$ev" --top "$g" --gate "$g"
+    r=$?
+    [ $rc -eq 0 ] && rc=$r
+  done
   echo "fm gate wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "fm gate: a gated FascinationMachine patch no longer matches hvcc (or a runner error) (rc=$rc)"
   echo "fm gate: PASS (${FM_GATE_PATCHES[*]}: PARITY MATCH native + wasm vs hvcc native + emcc)"
@@ -912,7 +924,7 @@ forms_gate_run () {
   local bin="$1" t0 rc
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
-  say "forms gate: harness/forms/gate.py (B-OP6 form inventory, every passing row of batch 1 + 2)"
+  say "forms gate: harness/forms/gate.py (B-OP6 form inventory, every passing row of batch 1 + 2 + 3)"
   python3 "$HARNESS/forms/gate.py" --pdlang "$bin" --scratch "$KIROCREW_SCRATCH/pdlang_forms_gate"
   rc=$?
   echo "forms gate wall time: $(( $(date +%s) - t0 )) s"
