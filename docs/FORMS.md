@@ -45,6 +45,11 @@ golden written from the quotes), sig rows for dac~ (one constant per hvcc output
 adc~ (`param_vectors.py --probe-audio`: the shared input and an audio spot golden). Rows tagged `nan`
 predict x86's negative default NaN (`-nan`) natively; rows tagged `szero` print a -0.
 
+Batch 14 (cycle 83) adds ctl rows for the signal-to-control bridges and the control tables (the trace vs a
+golden written from the quotes), sig rows for dac~ (one constant per hvcc output buffer) and par rows for
+adc~ (`param_vectors.py --probe-audio`: the shared input and an audio spot golden). Rows tagged `nan`
+predict x86's negative default NaN (`-nan`) natively; rows tagged `szero` print a -0.
+
 | batch | object | forms | lowered, MATCH | refused | MISMATCH | hvcc rejects | not run | Parser `full`? | table |
 |---|---|---|---|---|---|---|---|---|---|
 | 1 | `osc~` | 17 | 11 | 5 | 0 | 1 | 0 | no | [harness/forms/osc.md](../harness/forms/osc.md) |
@@ -159,5 +164,13 @@ predict x86's negative default NaN (`-nan`) natively; rows tagged `szero` print 
 | 14 | `tabread` (control) | 25 | 19 | 3 | 0 | 3 | 0 | no | [harness/forms/tabread.md](../harness/forms/tabread.md) |
 | 14 | `tabwrite` (control) | 24 | 18 | 3 | 0 | 3 | 0 | no | [harness/forms/tabwrite.md](../harness/forms/tabwrite.md) |
 | 14 | `table` (control) | 19 | 4 | 12 | 0 | 2 | 1 | no | [harness/forms/table.md](../harness/forms/table.md) |
+| 14 | `snapshot~` (control) | 20 | 15 | 3 | 1 | 1 | 0 | no | [harness/forms/sig_snapshot.md](../harness/forms/sig_snapshot.md) |
+| 14 | `env~` (control) | 23 | 19 | 2 | 0 | 2 | 0 | no | [harness/forms/sig_env.md](../harness/forms/sig_env.md) |
+| 14 | `threshold~` (control) | 26 | 21 | 2 | 1 | 2 | 0 | no | [harness/forms/sig_threshold.md](../harness/forms/sig_threshold.md) |
+| 14 | `adc~` (audio input) | 16 | 11 | 0 | 0 | 5 | 0 | yes | [harness/forms/sig_adc.md](../harness/forms/sig_adc.md) |
+| 14 | `dac~` (signal) | 19 | 7 | 4 | 2 | 6 | 0 | no | [harness/forms/sig_dac.md](../harness/forms/sig_dac.md) |
+| 14 | `tabread` (control) | 25 | 19 | 3 | 0 | 3 | 0 | no | [harness/forms/tabread.md](../harness/forms/tabread.md) |
+| 14 | `tabwrite` (control) | 24 | 18 | 3 | 0 | 3 | 0 | no | [harness/forms/tabwrite.md](../harness/forms/tabwrite.md) |
+| 14 | `table` (control) | 19 | 4 | 12 | 0 | 2 | 1 | no | [harness/forms/table.md](../harness/forms/table.md) |
 
-Total forms: 2572 (batch 1: 150, batch 2: 144, batch 3: 134, batch 4: 120, batch 5: 226, batch 6: 240, batch 7: 232, batch 8: 259, batch 9: 204, batch 10: 219, batch 11: 166, batch 12: 156, batch 13: 151, batch 14: 171).
+Total forms: 2744 (batch 1: 150, batch 2: 144, batch 3: 134, batch 4: 120, batch 5: 226, batch 6: 240, batch 7: 232, batch 8: 259, batch 9: 204, batch 10: 219, batch 11: 166, batch 12: 156, batch 13: 151, batch 14: 171, batch 14: 172).
