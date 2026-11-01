@@ -99,14 +99,55 @@ fn param_body(obj: &str, inlet: usize, k2: &str) -> String {
 fn hip_fc_list_element_1_is_the_max_operand() {
     let q = build_queue(&pp(&param_body("hip~ 100", 1, "2000"))).unwrap();
     let s = all_stmts(&q);
-    assert!(s
-        .iter()
-        .any(|x| matches!(x, QStmt::Let(_, QE::Bin(BinOp::Max, QV::L(_), QV::K(v))) if *v == 2000.0)));
+    assert!(s.iter().any(
+        |x| matches!(x, QStmt::Let(_, QE::Bin(BinOp::Max, QV::L(_), QV::K(v))) if *v == 2000.0)
+    ));
     let q1 = build_queue(&pp(&param_body("hip~ 100", 1, "foo"))).unwrap();
     let s1 = all_stmts(&q1);
     assert!(s1
         .iter()
         .any(|x| matches!(x, QStmt::Let(_, QE::Bin(BinOp::Max, QV::L(_), QV::K(v))) if *v == 1.0)));
+}
+
+/// B90 audit: a host parameter straight into lop~'s cutoff / vcf~'s q lowers its 1-float target; the 2..4-float
+/// host targets (a host LIST, which hvcc's abstraction would store element 1 of) are not compiled, so
+/// pdlang_send_message returns 0 for them (STATE-ABI), never a wrong output. bp~ keeps all four (lowered).
+#[test]
+fn host_lists_into_lop_and_vcf_get_no_target() {
+    for (obj, inlet) in [("lop~ 1000", 1), ("vcf~ 1", 2), ("bp~ 1000 5", 1)] {
+        let mut b = format!(
+            "#X obj 0 0 r fc @hv_param 0 1000 100;\n#X obj 0 0 osc~ 300;\n#X obj 0 0 {};\n#X obj 0 0 dac~;\n\
+             #X obj 0 0 sig~ 1000;\n#X connect 0 0 2 {};\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+            obj, inlet
+        );
+        if obj.starts_with("vcf~") {
+            b.push_str("#X connect 4 0 2 1;\n");
+        }
+        let q = build_queue(&pp(&b)).unwrap();
+        let pays: Vec<u32> = q
+            .targets
+            .iter()
+            .filter(|t| t.host.is_some())
+            .map(|t| t.npay)
+            .collect();
+        let want: Vec<u32> = if obj.starts_with("bp~") {
+            vec![1, 2, 3, 4]
+        } else {
+            vec![1]
+        };
+        assert_eq!(pays, want, "{}", obj);
+        // The reference machine's pdlang_send_message result: a 1-float message is taken (non-zero); a 2-float
+        // list to lop~ / vcf~ is a float count the module was not compiled for: 0 (the host is told).
+        let h = hv_hash_str("fc");
+        let ev: Vec<HostEvent> = vec![
+            Ok((h, 0.0, vec![500.0])),
+            Ok((h, 0.0, vec![500.0, 9.0])),
+            Err(64),
+        ];
+        let (_, rcs) = q.run_host(48000.0, &ev);
+        assert_ne!(rcs[0], 0, "{}", obj);
+        assert_eq!(rcs[1] == 0, !obj.starts_with("bp~"), "{}: {:?}", obj, rcs);
+    }
 }
 
 /// B90 audit (P13 P06, P18-P20): a float element 1 into lop~'s cutoff or vcf~'s q would be STORED by a cBinop

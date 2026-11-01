@@ -5260,7 +5260,7 @@ fn rfilt_jit_match_hvcc_across_blocks() {
 }
 
 /// Unverified shapes are hard errors (C6): sqrt~ inlet 1, a filter's inlet
-/// 2, no input. Creation args are ignored (hvcc measured: `rpole~ 0.9` with
+/// 2, sqrt~ with no input (a filter with no input lowers since cycle 82). Creation args are ignored (hvcc measured: `rpole~ 0.9` with
 /// nothing on inlet 1 renders like `rpole~`).
 #[test]
 fn sqrt_rfilt_hard_errors_and_args_ignored() {
@@ -5296,7 +5296,11 @@ fn sqrt_rfilt_hard_errors_and_args_ignored() {
                  #X connect 0 0 1 0;\n",
             obj
         );
-        assert!(build_module_from_graph(&ctx, "m", &pdparse::parse_patch(&none).unwrap()).is_err());
+        // Cycle 82 (B78 BF-24): an unconnected inlet 0 of rpole~ / rzero~ / rzero_rev~ now lowers as hvcc's ZERO
+        // buffer (quotes12 F19 F21 F22, Q23; forms rp11 rz09 rr09 MATCH hvcc, harness/evidence/bp-cycle82/bf24/);
+        // sqrt~ with no input stays a hard error.
+        let none_res = build_module_from_graph(&ctx, "m", &pdparse::parse_patch(&none).unwrap());
+        assert_eq!(none_res.is_err(), obj == "sqrt~", "{} with no input", obj);
         let plain = build_from_text(&ctx, "a", &rfilt_pd(obj, false))
             .print_to_string()
             .to_string();

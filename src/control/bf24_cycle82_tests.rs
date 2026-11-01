@@ -28,13 +28,27 @@ fn a_message_into_a_plain_inlet_is_dropped_with_its_msg() {
     let p = pp(&body("rpole~", 1));
     let (q, w) = drop_plain_inlet_messages(&p);
     assert!(!q.edges.iter().any(|e| e.dst_node == 0 && e.dst_inlet == 1));
-    assert!(q.node(4).is_none(), "the msg box that only fed the dropped edge is removed");
+    assert!(
+        q.node(4).is_none(),
+        "the msg box that only fed the dropped edge is removed"
+    );
     assert!(!q.edges.iter().any(|e| e.dst_node == 4));
-    assert!(q.edges.iter().any(|e| e.src_node == 1 && e.dst_node == 0 && e.dst_inlet == 0));
+    assert!(q
+        .edges
+        .iter()
+        .any(|e| e.src_node == 1 && e.dst_node == 0 && e.dst_inlet == 0));
     assert!(q.edges.iter().any(|e| e.src_node == 0 && e.dst_node == 5));
     assert_eq!(w.len(), 1);
-    assert!(w[0].starts_with("pdlang: warning: control: `rpole~` (node 0): "), "{}", w[0]);
-    assert!(w[0].contains("signal inlet 1 of `rpole~` is ignored"), "{}", w[0]);
+    assert!(
+        w[0].starts_with("pdlang: warning: control: `rpole~` (node 0): "),
+        "{}",
+        w[0]
+    );
+    assert!(
+        w[0].contains("signal inlet 1 of `rpole~` is ignored"),
+        "{}",
+        w[0]
+    );
 }
 
 /// P23: rzero~ rzero_rev~ czero~ czero_rev~ carry pd2hv's own warning text; one warning per object.
@@ -52,7 +66,10 @@ fn zero_filters_carry_the_pd2hv_warning_text() {
             w[0]
         );
     }
-    let two = body("rzero~", 1).replace("#X connect 0 0 5 0;", "#X connect 0 0 5 0;\n#X connect 4 0 0 0;");
+    let two = body("rzero~", 1).replace(
+        "#X connect 0 0 5 0;",
+        "#X connect 0 0 5 0;\n#X connect 4 0 0 0;",
+    );
     let (_, w) = drop_plain_inlet_messages(&pp(&two));
     assert_eq!(w.len(), 1, "one warning per object, not per edge");
 }
@@ -79,7 +96,11 @@ fn only_plain_signal_inlets_are_touched() {
     assert_eq!(w.len(), 1);
     let p = pp(&body("lop~ 100", 1));
     let (q, w) = drop_plain_inlet_messages(&p);
-    assert_eq!(q.edges.len(), p.edges.len(), "lop~ is not a plain PdGraph filter");
+    assert_eq!(
+        q.edges.len(),
+        p.edges.len(),
+        "lop~ is not a plain PdGraph filter"
+    );
     assert!(w.is_empty());
 }
 
