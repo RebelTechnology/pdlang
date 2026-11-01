@@ -22,7 +22,7 @@
 #                     # cycle 65 (B-OP5 step 1), REPORT-ONLY, NOT in `full`: harness/fm_report.py, one line per
 #                     # FascinationMachine top-level patch (hvcc result + pdlang first refusal or parity result)
 #   ci/run.sh fm-gate # cycle 71: cargo build + the `full` leg that FAILS unless every gated FascinationMachine
-#                     # patch (FM_GATE_PATCHES: I, III, IV, V) is `PARITY MATCH` vs hvcc (native + wasm)
+#                     # patch (FM_GATE_PATCHES: I, II (cycle 79), III, IV, V) is `PARITY MATCH` vs hvcc (native + wasm)
 #   ci/run.sh forms-gate
 #                     # cycle 71 judge: cargo build + the `full` leg harness/forms/gate.py (every passing B-OP6 form row)
 #   ci/run.sh sweep [sweep.py args]
@@ -300,7 +300,7 @@ full () {
   paramvec_run "$BIN"
   fm_gate_run "$BIN"
   forms_gate_run "$BIN"
-  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; pdlang print traces line-exact; cyclone signal traces line-exact; MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc; FascinationMachine I + III + IV + V match hvcc; passing form rows match)"
+  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; pdlang print traces line-exact; cyclone signal traces line-exact; MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc; FascinationMachine I + II + III + IV + V match hvcc; passing form rows match)"
 }
 
 # bench tier: MEASUREMENT (cycle 5). Not a pass/fail gate.
@@ -819,6 +819,8 @@ cyclone () {
 # Cycle 71 judge (B-OP5 step 7): + w1-fm7's s~ / r~ in a signal sub-patch rows (p71f-h, negative n71b) and the
 # cycle-71 judge's j71c. 158 rows.
 # Cycle 72 judge (B-OP5 step 8): + w1-fm8's signal-into-delread~ rows (p72a-c, negative n72b). 162 rows.
+# Cycle 79 (w1-fm15, E1 = A): + the 9 declared-range pending-proof probes that compile BY DEFAULT now (p76a-c, j76b,
+# p77a, p77b, p78a, p78b, j78a; moved out of harness/corpus-errors.txt with their existing goldens). 172 rows.
 PARAMVEC_LISTS=("$HARNESS/evidence/hvparam-cycle58/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle58/paramvec-rows.txt"
                 "$HARNESS/evidence/paramsig-cycle59/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle59/paramvec-rows.txt"
                 "$HARNESS/evidence/queueops-cycle60/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle60/paramvec-rows.txt"
@@ -833,7 +835,8 @@ PARAMVEC_LISTS=("$HARNESS/evidence/hvparam-cycle58/paramvec-rows.txt" "$HARNESS/
                 "$HARNESS/evidence/fm5-cycle69/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle69/paramvec-rows.txt"
                 "$HARNESS/evidence/fm6-cycle70/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle70/paramvec-rows.txt"
                 "$HARNESS/evidence/fm7-cycle71/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle71/paramvec-rows.txt"
-                "$HARNESS/evidence/fm8-cycle72/paramvec-rows.txt" "$HARNESS/evidence/fm9-cycle73/paramvec-rows.txt")
+                "$HARNESS/evidence/fm8-cycle72/paramvec-rows.txt" "$HARNESS/evidence/fm9-cycle73/paramvec-rows.txt"
+                "$HARNESS/evidence/fm15-cycle79/paramvec-rows.txt")
 paramvec_run () {
   local bin="$1" t0 rc f rows=()
   shift
@@ -844,7 +847,7 @@ paramvec_run () {
     # shellcheck disable=SC2207
     rows+=($(cat "$f"))
   done
-  say "paramvec: harness/param_vectors.py --pdlang (host parameters + run-time control + audio input + signal sub-patches + hvcc speed patches: 119 probes (91 with audio, incl. OwlProgram HeavyTest.pd, witch-template.pd, template.pd, hvcc test-00-fire / test-01-fire / test-03-fire / test-10..15-obj-*, 9 signal sub-patch rows, env~ probes, GOP / \$N-class abstraction probes, 10 delay-line-in-a-sub-patch rows, 12 tgl / phasor~ / snapshot~ queue rows, 9 lop~ / hip~ cutoff / osc~ phase / unfed tgl queue rows, 5 vcf~ / vd~ extra-arg rows, 4 s~ / r~ in a signal sub-patch rows) + 23 negatives + 2 OWL descriptor rows)"
+  say "paramvec: harness/param_vectors.py --pdlang (host parameters + run-time control + audio input + signal sub-patches + hvcc speed patches: 119 probes (91 with audio, incl. OwlProgram HeavyTest.pd, witch-template.pd, template.pd, hvcc test-00-fire / test-01-fire / test-03-fire / test-10..15-obj-*, 9 signal sub-patch rows, env~ probes, GOP / \$N-class abstraction probes, 10 delay-line-in-a-sub-patch rows, 12 tgl / phasor~ / snapshot~ queue rows, 9 lop~ / hip~ cutoff / osc~ phase / unfed tgl queue rows, 5 vcf~ / vd~ extra-arg rows, 4 s~ / r~ in a signal sub-patch rows, 9 declared-range pending-proof rows) + 23 negatives + 2 OWL descriptor rows)"
   python3 "$HARNESS/param_vectors.py" --pdlang "$bin" --jobs 4 --scratch "$KIROCREW_SCRATCH/pdlang_paramvec" "${rows[@]}" "$@"
   rc=$?
   echo "paramvec wall time: $(( $(date +%s) - t0 )) s"
@@ -920,8 +923,12 @@ fm () {
 # (harness/evidence/fm9-cycle73/FascinationMachineIV.events.txt).
 # Cycle 74 judge: + FascinationMachine I (PARITY MATCH since cycle 74, shared queue dispatch bodies) with ITS events
 # (harness/evidence/fm10-cycle74/FascinationMachineI.events.txt).
-FM_GATE_PATCHES=(FascinationMachineI.pd FascinationMachineIII.pd FascinationMachineIV.pd FascinationMachineV.pd)
-FM_GATE_ROWS=("FascinationMachineI.pd:$HARNESS/evidence/fm10-cycle74"
+# Cycle 79 (w1-fm15, E1 = A: declared host ranges are the default): + FascinationMachine II (compiles by default; its
+# two `fmperc~` noise seeds mapped structurally by param_vectors.hvcc_seeds) with its IN-RANGE events
+# (harness/evidence/fm12-cycle76/FascinationMachineII.events.txt). 5 of 5 gated.
+FM_GATE_PATCHES=(FascinationMachineI.pd FascinationMachineII.pd FascinationMachineIII.pd FascinationMachineIV.pd
+                 FascinationMachineV.pd)
+FM_GATE_ROWS=("FascinationMachineI.pd:$HARNESS/evidence/fm10-cycle74" "FascinationMachineII.pd:$HARNESS/evidence/fm12-cycle76"
               "FascinationMachineIII.pd:$HARNESS/evidence/fm6-cycle70" "FascinationMachineIV.pd:$HARNESS/evidence/fm9-cycle73"
               "FascinationMachineV.pd:$HARNESS/evidence/fm8-cycle72")
 fm_gate_run () {

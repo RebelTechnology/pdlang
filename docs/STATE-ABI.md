@@ -607,7 +607,22 @@ master's corpus-errors 1062 / 0, negative 336 / 0; `harness/evidence/hvparam-cyc
   a result that depends on Python's set iteration order (`@raw`'s numbers and a `@raw_<key>` for the same key, r58_05: hvcc
   gives min 0.0 or 0.2 depending on PYTHONHASHSEED, measured), a non-finite value, a numeric name / raw value / type token,
   a priority beside `@raw`, two extern sends of one name with different attributes.
-- **The declared range is NOT a contract (cycle 76, w1-fm12; ESCALATE E1 open).** pdlang, like hvcc, accepts any float a
+- **Host parameter ranges are a host contract (cycle 79, w1-fm15; ESCALATE E1 answered A by the operator, 2026-11-01).**
+  The declared range of a host parameter -- the `min max` of `@hv_param` / `@owl` (PARAMETER_IN entries of
+  `pdlang_param_info`) -- is a CONTRACT on the host: it sends only floats in [min, max] to that receiver. The compiler's
+  compile-time proofs rely on it: the run-time queue's pending bounds (a `pipe` / `del` delay, a `metro` period, a burst
+  length derived from a parameter; DESIGN-control-runtime sections 41-44, Rules I / T / T4) assume every such float lies
+  in its declared range, by DEFAULT. A float OUTSIDE the declared range is UNDEFINED BEHAVIOUR, as in hvcc: hvcc does not
+  clamp either, and its build may abort (`hv_assert`, `HvControlDelay.c:61`, a 9th pending message in a `__delay`; what
+  pdlang's emitted code then does is not specified and not measured). **No clamping is emitted**; the ABI (every entry
+  point, layout and descriptor above) and the emitted code are UNCHANGED by the contract -- it only decides which patches
+  are admitted (byte-identical output for every patch that compiled before, fm15-cycle79 compare-bin). The sample-rate
+  floor still applies and is NOT part of this contract (the operator did not decide it): Rules T / T4 are proven only for
+  sr >= 8000 Hz (`TIMED_SR_FLOOR_HZ`, `QueuePlan::sr_floor`, below). An INTERNAL, measurement-only opt-out, the compiler's
+  environment variable `PDLANG_ASSUME_PARAM_RANGE=0`, restores the pre-cycle-79 behaviour (no range assumption: such
+  patches are refused); it is not a flag and not part of this ABI. The history below (cycles 76-78) is kept as written;
+  "the switch ON" there is the default since cycle 79.
+- **The declared range before the contract (cycle 76, w1-fm12; ESCALATE E1 then open).** pdlang, like hvcc, accepts any float a
   host sends. An INTERNAL, default-off switch, the environment variable `PDLANG_ASSUME_PARAM_RANGE=1` read by the compiler
   (not a flag, not part of this ABI, not in the emitted code), lets the run-time queue's pending proof assume that every
   float sent to a PARAMETER_IN receiver lies in its declared [min, max] (DESIGN-control-runtime section 41, Rule I). It only
