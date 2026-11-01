@@ -1,0 +1,1591 @@
+//! The persistent-state ABI's slots and the control run time (static / timed / sig->ctl delivery).
+
+use super::*;
+
+/// Which state ABI a graph module is emitted for (cycle 24, Plan D48 / R13).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum StateAbi {
+    /// `pdlang_render(out, sr, bs, nblk)`: every state cell is an entry-block
+    /// `alloca`, all blocks rendered in ONE call (the oracle path, unchanged).
+    Render,
+    /// `pdlang_ctx_size` / `pdlang_init(ctx, sr)` / `pdlang_process(ctx, out, n)`:
+    /// every state cell and every k-rate init constant lives in the host-owned
+    /// `ctx`; one `pdlang_process` call renders one block. See docs/STATE-ABI.md.
+    Ctx,
+}
+
+/// Bytes per ctx slot. Every state cell / k-rate constant pdlang emits today is
+/// an f32 or i32 (osc~/phasor~ phase + inc, filter cells + coefficients, noise~
+/// LCG, s~/r~ var), so the layout is a flat array of 4-byte slots.
+pub(super) const CTX_SLOT_BYTES: u64 = 4;
+/// Host allocation alignment (and size granularity) of the ctx (STATE-ABI.md).
+const CTX_ALIGN: u64 = 16;
+
+/// The ONE state allocator (PLAN R13): every per-object state cell is created
+/// through `alloc`, so the render ABI gets the historical entry-block `alloca`
+/// (same type, same name => byte-identical IR) and the ctx ABI gets a slot in
+/// the host-owned context at the next 4-byte offset.
+pub(super) struct StateAlloc<'ctx> {
+    /// `Some(ctx)` (the `i8*` param of the current function) in the ctx ABI.
+    pub(super) ctxp: Option<PointerValue<'ctx>>,
+    /// Ctx ABI only: (type, name, pointer-in-pdlang_init, first word, words) per
+    /// slot, in slot order. Every cell is one 4-byte word except a delay table
+    /// buffer (cycle 32), one slot of `capacity + 1` words.
+    #[allow(clippy::type_complexity)]
+    pub(super) slots: std::cell::RefCell<
+        Vec<(
+            BasicTypeEnum<'ctx>,
+            String,
+            PointerValue<'ctx>,
+            usize,
+            usize,
+        )>,
+    >,
+}
+
+impl<'ctx> StateAlloc<'ctx> {
+    pub(super) fn new(ctxp: Option<PointerValue<'ctx>>) -> Self {
+        StateAlloc {
+            ctxp,
+            slots: std::cell::RefCell::new(Vec::new()),
+        }
+    }
+
+    /// A pointer to one fresh 4-byte state cell of type `ty` (f32 or i32).
+    pub(super) fn alloc(
+        &self,
+        builder: &Builder<'ctx>,
+        ty: BasicTypeEnum<'ctx>,
+        name: &str,
+    ) -> PointerValue<'ctx> {
+        match self.ctxp {
+            None => entry_alloca(builder, ty, name),
+            Some(c) => self.alloc_words(builder, c, ty, name, 1),
+        }
+    }
+
+    /// Ctx ABI: one slot of `words` consecutive 4-byte words at the next offset.
+    pub(super) fn alloc_words(
+        &self,
+        builder: &Builder<'ctx>,
+        c: PointerValue<'ctx>,
+        ty: BasicTypeEnum<'ctx>,
+        name: &str,
+        words: usize,
+    ) -> PointerValue<'ctx> {
+        let off = self.words();
+        let p = ctx_slot_ptr(builder, c, off, name);
+        self.slots
+            .borrow_mut()
+            .push((ty, name.to_string(), p, off, words));
+        p
+    }
+
+    /// A pointer to `n` consecutive 4-byte cells of type `ty` (cycle 35: the
+    /// control schedule's `sts` / `ord` tables): an entry-block `[n x ty]`
+    /// alloca in the render ABI, one `n`-word slot in the ctx ABI.
+    pub(super) fn alloc_array(
+        &self,
+        builder: &Builder<'ctx>,
+        ty: inkwell::types::IntType<'ctx>,
+        name: &str,
+        n: usize,
+    ) -> PointerValue<'ctx> {
+        match self.ctxp {
+            None => entry_alloca(builder, ty.array_type(n as u32), name),
+            Some(c) => self.alloc_words(builder, c, ty.into(), name, n),
+        }
+    }
+
+    /// Ctx ABI: 4-byte words allocated so far.
+    fn words(&self) -> usize {
+        self.slots.borrow().iter().map(|s| s.4).sum()
+    }
+
+    /// Ctx ABI: the slot index of a pointer this allocator returned in pdlang_init.
+    pub(super) fn index_of(&self, p: PointerValue<'ctx>) -> usize {
+        self.slots
+            .borrow()
+            .iter()
+            .position(|(_, _, q, _, _)| *q == p)
+            .expect("pointer was allocated by this StateAlloc")
+    }
+
+    /// Ctx ABI: bytes the host must allocate (whole 16-byte units, at least one).
+    pub(super) fn ctx_size(&self) -> u64 {
+        let raw = self.words() as u64 * CTX_SLOT_BYTES;
+        raw.div_ceil(CTX_ALIGN).max(1) * CTX_ALIGN
+    }
+}
+
+/// `ctx + idx * 4` (an i8 GEP) — slot `idx` of the ctx. Pointers are opaque
+/// (LLVM >= 15), so the slot's element type lives on each load/store, not here.
+pub(super) fn ctx_slot_ptr<'ctx>(
+    builder: &Builder<'ctx>,
+    ctxp: PointerValue<'ctx>,
+    idx: usize,
+    name: &str,
+) -> PointerValue<'ctx> {
+    let llctx = ctxp.get_type().get_context();
+    let off = llctx
+        .i32_type()
+        .const_int(idx as u64 * CTX_SLOT_BYTES, false);
+    // SAFETY: `off` is within the host-allocated ctx (pdlang_ctx_size covers it).
+    unsafe { builder.build_in_bounds_gep(llctx.i8_type(), ctxp, &[off], name) }.unwrap()
+}
+
+/// Delay-line handles for the per-sample body (cycle 32). Empty for every patch
+/// without a reached `delread~`.
+#[derive(Default)]
+pub(super) struct DelayRt<'ctx> {
+    /// Per used table (first-use order): (write head `w`, buffer base, `size`).
+    pub(super) tables: Vec<(PointerValue<'ctx>, PointerValue<'ctx>, IntValue<'ctx>)>,
+    /// Per used reader (first-encounter order): (read head `r`, table index,
+    /// read-before-write, delread~ node index).
+    pub(super) readers: Vec<(PointerValue<'ctx>, usize, bool, usize)>,
+    /// Per used table: the resolved signal feeding its `delwrite~` (`None` for
+    /// a bare vd~ table, cycle 33: never written).
+    pub(super) inputs: Vec<Option<Signal>>,
+    /// vd~ (cycle 33). Per used table (empty without vd~): `Some((table head
+    /// cell, SZ, SZ - 1))` when a vd~ reads the table.
+    #[allow(clippy::type_complexity)]
+    pub(super) vt: Vec<Option<(PointerValue<'ctx>, FloatValue<'ctx>, FloatValue<'ctx>)>>,
+    /// `(float) sr / 1000.0f` for vd~ (`None` without vd~).
+    pub(super) s1k: Option<FloatValue<'ctx>>,
+    /// Per used vd~ (first-encounter order): its table index.
+    pub(super) vds: Vec<usize>,
+    /// Cycle 66: per used table (the index `tables` uses), its index in `DelayPlan::tables`
+    /// (read only by the hvcc-order emission, `DelayPlan::hv_seq`).
+    pub(super) plan_tables: Vec<usize>,
+}
+
+/// What one `vd~` needs in the per-sample body (cycle 33): its table's buffer,
+/// remote head cell and k-rate constants.
+#[derive(Clone, Copy)]
+pub(super) struct VdInst<'ctx> {
+    pub(super) buf: PointerValue<'ctx>,
+    pub(super) th: PointerValue<'ctx>,
+    pub(super) sz: FloatValue<'ctx>,
+    pub(super) szm1: FloatValue<'ctx>,
+    pub(super) s1k: FloatValue<'ctx>,
+}
+
+impl<'ctx> DelayRt<'ctx> {
+    /// The per-vd~ handles, in `Signal::VdRead` index order.
+    pub(super) fn vd_insts(&self) -> Vec<VdInst<'ctx>> {
+        self.vds
+            .iter()
+            .map(|ti| {
+                let (th, sz, szm1) = self.vt[*ti].expect("vd~ table has vd state");
+                VdInst {
+                    buf: self.tables[*ti].1,
+                    th,
+                    sz,
+                    szm1,
+                    s1k: self.s1k.expect("vd~ s1k"),
+                }
+            })
+            .collect()
+    }
+}
+
+/// One control-schedule state update, resolved to cells (cycle 35, R26; see
+/// `crate::control::CtlOp` for hvcc's semantics). `k` indexes `CtlRt::k`, the
+/// sr-dependent i32 constants computed once by init.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum RtOp<'ctx> {
+    Ramp {
+        line: usize,
+        v: f32,
+        k: usize,
+    },
+    Jump {
+        line: usize,
+        v: f32,
+    },
+    Stop {
+        line: usize,
+    },
+    Freq {
+        kph: usize,
+        k: usize,
+    },
+    Phase {
+        slot: usize,
+        u: u32,
+    },
+    /// Cycle 36: a message-driven osc~'s increment (`kosc` index).
+    OscFreq {
+        kosc: usize,
+        k: usize,
+    },
+    /// Cycle 36: a message-driven sig~'s value (`sigs` index).
+    Sig {
+        sig: usize,
+        v: f32,
+    },
+    /// Cycle 39: `pdlang_host_print(ctx, label, ts, atoms, n)` (docs/STATE-ABI.md).
+    Print {
+        f: FunctionValue<'ctx>,
+        ctxp: PointerValue<'ctx>,
+        label: PointerValue<'ctx>,
+        atoms: PointerValue<'ctx>,
+        n: u32,
+    },
+}
+
+/// The static loadbang event schedule at run time (cycle 35, R26;
+/// docs/DESIGN-control.md section 4, docs/STATE-ABI.md). `None` for every patch
+/// without control (byte-identical IR).
+pub(super) struct CtlRt<'ctx> {
+    /// Absolute sample counter (u32, wraps like hvcc's timestamps).
+    pub(super) now: PointerValue<'ctx>,
+    /// Next undelivered dispatch rank.
+    pub(super) ev: PointerValue<'ctx>,
+    /// Per rank: the dispatch timestamp (`[ndisp x i32]`).
+    pub(super) sts: PointerValue<'ctx>,
+    /// Per rank: the dispatch index (`[ndisp x i32]`).
+    pub(super) ord: PointerValue<'ctx>,
+    pub(super) ndisp: usize,
+    /// Per dispatch index: its updates in order.
+    pub(super) disp_ops: Vec<Vec<RtOp<'ctx>>>,
+    /// Per `line~` (file order): (node, [n, x, m, t] cells).
+    pub(super) lines: Vec<(usize, [PointerValue<'ctx>; 4])>,
+    /// Per message-driven `phasor~`: (node, phase slot, increment cell).
+    pub(super) kph: Vec<(usize, usize, PointerValue<'ctx>)>,
+    /// Cycle 36: per message-driven `osc~`: (node, phase slot, increment cell).
+    pub(super) kosc: Vec<(usize, usize, PointerValue<'ctx>)>,
+    /// Cycle 36: per message-driven `sig~`: (node, f32 value cell).
+    pub(super) sigs: Vec<(usize, PointerValue<'ctx>)>,
+    /// The sr-dependent i32 constants (line~ ramp lengths, phasor~ increments).
+    pub(super) k: Vec<IntValue<'ctx>>,
+    /// Cycle 45: the timed print-event table (docs/STATE-ABI.md 4m-4q); `None`
+    /// on every static-schedule patch (unchanged IR).
+    pub(super) timed: Option<TimedRt<'ctx>>,
+    /// Cycle 46: the run-time control queue (docs/STATE-ABI.md 4r); `None` on every
+    /// patch without a queue plan (unchanged IR).
+    pub(super) queue: Option<QueueRt<'ctx>>,
+}
+
+/// Cycle 45: the init-computed print-event table of a timed plan
+/// (control::TimedPlan), delivered by the per-sample loop when `now >= ts`.
+#[derive(Clone)]
+pub(super) struct TimedRt<'ctx> {
+    /// Next undelivered event (i32).
+    pub(super) next: PointerValue<'ctx>,
+    /// Events in the chosen leaf (i32).
+    pub(super) n: PointerValue<'ctx>,
+    /// `[cap x i32]` timestamps.
+    pub(super) ts: PointerValue<'ctx>,
+    /// `[cap x i32]` template indices.
+    pub(super) tpl: PointerValue<'ctx>,
+    /// `[cap * nf x f32]` timer values (only if some template has one).
+    pub(super) f: Option<PointerValue<'ctx>>,
+    pub(super) nf: usize,
+    pub(super) templates: Vec<(String, Vec<crate::control::TAtom>)>,
+    /// `pdlang_host_print`'s ctx argument (the current function's ctx, or NULL).
+    pub(super) print_ctx: PointerValue<'ctx>,
+    /// Cycle 52: the deferred (`list store` `send`) events; `None` on every plan without one.
+    pub(super) def: Option<DeferredRt<'ctx>>,
+    /// Cycle 53: the signal -> control cells (`snapshot~`, `threshold~`, timed `sig~` values);
+    /// `None` on every plan without a signal -> control object (unchanged layout and IR).
+    pub(super) sc: Option<SigCtlRt<'ctx>>,
+}
+
+/// Cycle 53 (w1-sigctl): the run-time state of the signal -> control objects of a timed plan
+/// (docs/STATE-ABI.md 4qf-4qk, docs/DESIGN-control-runtime.md section 21).
+#[derive(Clone)]
+pub(super) struct SigCtlRt<'ctx> {
+    /// Per template, its action (control::TimedPlan::acts; empty = all prints).
+    pub(super) acts: Vec<crate::control::TAct>,
+    /// The value cell of every message-driven `sig~` (CtlRt::sigs).
+    pub(super) sig_cells: Vec<(usize, PointerValue<'ctx>)>,
+    /// `snapshot~`: (armed i32, value f32). Cycle 56: one pair per `snapshot~` (SigCtl::snaps).
+    pub(super) snap: Vec<(PointerValue<'ctx>, PointerValue<'ctx>)>,
+    pub(super) thr: Option<ThrRt<'ctx>>,
+}
+
+/// Cycle 53: `threshold~`'s `SignalSchmitt` [T3/T4]: state (f32), debounceCounter (i32), the two
+/// dead times in samples (i32, computed once in init from the run-time sr), its thresholds and
+/// the print labels of each outlet.
+#[derive(Clone)]
+pub(super) struct ThrRt<'ctx> {
+    pub(super) state: PointerValue<'ctx>,
+    pub(super) cnt: PointerValue<'ctx>,
+    pub(super) tk: PointerValue<'ctx>,
+    pub(super) rk: PointerValue<'ctx>,
+    pub(super) t_val: f32,
+    pub(super) r_val: f32,
+    pub(super) outs: [Vec<String>; 2],
+}
+
+/// Cycle 52: the chosen leaf's DEFERRED print events (control::TimedPlan::deferred) and the
+/// start of the previous block (the host's previous process() call / render block).
+#[derive(Clone)]
+pub(super) struct DeferredRt<'ctx> {
+    /// Next undelivered deferred event (i32).
+    pub(super) next: PointerValue<'ctx>,
+    /// Deferred events in the chosen leaf (i32).
+    pub(super) n: PointerValue<'ctx>,
+    /// `[dcap x i32]` the send timestamps.
+    pub(super) ts: PointerValue<'ctx>,
+    /// `[dcap x i32]` template indices.
+    pub(super) tpl: PointerValue<'ctx>,
+    /// The sample index of the current block's first sample, from the previous block (i32).
+    pub(super) prev: PointerValue<'ctx>,
+}
+
+/// hvcc's `(hv_uint32_t)(hv_max_f(0.0f, ms) * sampleRate / 1000.0)`
+/// (HeavyContext.hpp:39): `fmaxf(0, ms)` folded (ms is a literal), then double
+/// multiply, double divide, `fptoui` to u32. Init-time only.
+pub(super) fn ms2samples_ir<'ctx>(
+    builder: &Builder<'ctx>,
+    sr: FloatValue<'ctx>,
+    ms: f32,
+    nm: &str,
+) -> IntValue<'ctx> {
+    let llctx = sr.get_type().get_context();
+    let m = if ms > 0.0 { ms } else { 0.0 };
+    let a = builder
+        .build_float_mul(
+            llctx.f64_type().const_float(m as f64),
+            sr,
+            &format!("{}_msr", nm),
+        )
+        .unwrap();
+    let b = builder
+        .build_float_div(
+            a,
+            llctx.f64_type().const_float(1000.0),
+            &format!("{}_ms", nm),
+        )
+        .unwrap();
+    builder
+        .build_float_to_unsigned_int(b, llctx.i32_type(), &format!("{}_smp", nm))
+        .unwrap()
+}
+
+/// Apply control updates (cycle 35), every op in hvcc's type and order
+/// (HvSignalLine.c:76-81 / 99-104 / 132-137, HvSignalPhasor.c:74-77 / 102-115).
+pub(super) fn emit_rt_ops<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    ops: &[RtOp<'ctx>],
+    cl: &CtlRt<'ctx>,
+    oscs: &[OscInstance<'ctx>],
+) {
+    let zf = f32t.const_float(0.0);
+    // `(o->n > 0) ? (o->x + o->m) : o->t` — the current output value.
+    let current = |line: usize, nm: &str| {
+        let [np, xp, mp, tp] = cl.lines[line].1;
+        let n = builder
+            .build_load(i32t, np, &format!("{}_n", nm))
+            .unwrap()
+            .into_int_value();
+        let x = builder
+            .build_load(f32t, xp, &format!("{}_x", nm))
+            .unwrap()
+            .into_float_value();
+        let m = builder
+            .build_load(f32t, mp, &format!("{}_m", nm))
+            .unwrap()
+            .into_float_value();
+        let t = builder
+            .build_load(f32t, tp, &format!("{}_t", nm))
+            .unwrap()
+            .into_float_value();
+        let pos = builder
+            .build_int_compare(
+                IntPredicate::SGT,
+                n,
+                i32t.const_zero(),
+                &format!("{}_pos", nm),
+            )
+            .unwrap();
+        let xm = builder
+            .build_float_add(x, m, &format!("{}_xm", nm))
+            .unwrap();
+        builder
+            .build_select(pos, xm, t, &format!("{}_cur", nm))
+            .unwrap()
+            .into_float_value()
+    };
+    for op in ops {
+        match *op {
+            RtOp::Ramp { line, v, k } => {
+                let [np, xp, mp, tp] = cl.lines[line].1;
+                let xn = current(line, &format!("lr{}", line));
+                let n = cl.k[k];
+                builder.build_store(np, n).unwrap();
+                let vv = f32t.const_float(v as f64);
+                let d = builder
+                    .build_float_sub(vv, xn, &format!("lr{}_d", line))
+                    .unwrap();
+                let nf = builder
+                    .build_signed_int_to_float(n, f32t, &format!("lr{}_nf", line))
+                    .unwrap();
+                let m = builder
+                    .build_float_div(d, nf, &format!("lr{}_slope", line))
+                    .unwrap();
+                builder.build_store(xp, xn).unwrap();
+                builder.build_store(mp, m).unwrap();
+                builder.build_store(tp, vv).unwrap();
+            }
+            RtOp::Jump { line, v } => {
+                let [np, xp, mp, tp] = cl.lines[line].1;
+                let vv = f32t.const_float(v as f64);
+                builder.build_store(np, i32t.const_zero()).unwrap();
+                builder.build_store(xp, vv).unwrap();
+                builder.build_store(mp, zf).unwrap();
+                builder.build_store(tp, vv).unwrap();
+            }
+            RtOp::Stop { line } => {
+                let [np, xp, mp, tp] = cl.lines[line].1;
+                let x = current(line, &format!("ls{}", line));
+                builder.build_store(np, i32t.const_zero()).unwrap();
+                builder.build_store(xp, x).unwrap();
+                builder.build_store(mp, zf).unwrap();
+                builder.build_store(tp, x).unwrap();
+            }
+            RtOp::Freq { kph, k } => {
+                builder.build_store(cl.kph[kph].2, cl.k[k]).unwrap();
+            }
+            RtOp::Phase { slot, u } => {
+                builder
+                    .build_store(oscs[slot].phase_ptr, i32t.const_int(u as u64, false))
+                    .unwrap();
+            }
+            RtOp::OscFreq { kosc, k } => {
+                builder.build_store(cl.kosc[kosc].2, cl.k[k]).unwrap();
+            }
+            RtOp::Sig { sig, v } => {
+                builder
+                    .build_store(cl.sigs[sig].1, f32t.const_float(v as f64))
+                    .unwrap();
+            }
+            RtOp::Print {
+                f,
+                ctxp,
+                label,
+                atoms,
+                n,
+            } => {
+                // The loadbang instant: hvcc's message timestamp is 0.
+                builder
+                    .build_call(
+                        f,
+                        &[
+                            ctxp.into(),
+                            label.into(),
+                            i32t.const_zero().into(),
+                            atoms.into(),
+                            i32t.const_int(n as u64, false).into(),
+                        ],
+                        "",
+                    )
+                    .unwrap();
+            }
+        }
+    }
+}
+
+/// Cycle 39: the `pdlang_atom` constant array + label string of one `print`
+/// call, as private rodata globals, and the `pdlang_host_print` import (declared
+/// on first use, so a module without `print` has no import). The atom layout is
+/// C's `struct { uint32_t type; float f; const char *s; }` (type 0 bang, 1 float,
+/// 2 symbol); LLVM's data layout pads it exactly as the target's C ABI does.
+pub(super) fn print_call_args<'ctx>(
+    module: &Module<'ctx>,
+    label: &str,
+    atoms: &[crate::control::MAtom],
+) -> (
+    FunctionValue<'ctx>,
+    PointerValue<'ctx>,
+    PointerValue<'ctx>,
+    u32,
+) {
+    use crate::control::MAtom;
+    let llctx = module.get_context();
+    let i32t = llctx.i32_type();
+    let f32t = llctx.f32_type();
+    let ptrt = llctx.ptr_type(AddressSpace::default());
+    let f = module.get_function("pdlang_host_print").unwrap_or_else(|| {
+        let ty = llctx.void_type().fn_type(
+            &[
+                ptrt.into(),
+                ptrt.into(),
+                i32t.into(),
+                ptrt.into(),
+                i32t.into(),
+            ],
+            false,
+        );
+        module.add_function("pdlang_host_print", ty, Some(Linkage::External))
+    });
+    let fresh = |prefix: &str| -> String {
+        let mut k = 0usize;
+        while module.get_global(&format!("{}{}", prefix, k)).is_some() {
+            k += 1;
+        }
+        format!("{}{}", prefix, k)
+    };
+    let cstr = |text: &str| -> PointerValue<'ctx> {
+        let v = llctx.const_string(text.as_bytes(), true);
+        let g = module.add_global(v.get_type(), None, &fresh("pdlang_print_str"));
+        g.set_initializer(&v);
+        g.set_constant(true);
+        g.set_linkage(Linkage::Private);
+        g.set_unnamed_addr(true);
+        g.as_pointer_value()
+    };
+    let lab = cstr(label);
+    let st = llctx.struct_type(&[i32t.into(), f32t.into(), ptrt.into()], false);
+    let elems: Vec<_> = atoms
+        .iter()
+        .map(|a| {
+            let (ty, fv, sp) = match a {
+                MAtom::Bang => (0u64, 0.0f64, ptrt.const_null()),
+                MAtom::F(v) => (1, *v as f64, ptrt.const_null()),
+                MAtom::Stop => (2, 0.0, cstr("stop")),
+                MAtom::Sym(t) => (2, 0.0, cstr(t)),
+            };
+            st.const_named_struct(&[
+                i32t.const_int(ty, false).into(),
+                f32t.const_float(fv).into(),
+                sp.into(),
+            ])
+        })
+        .collect();
+    let arr = st.const_array(&elems);
+    let g = module.add_global(arr.get_type(), None, &fresh("pdlang_print_atoms"));
+    g.set_initializer(&arr);
+    g.set_constant(true);
+    g.set_linkage(Linkage::Private);
+    g.set_unnamed_addr(true);
+    (f, lab, g.as_pointer_value(), atoms.len() as u32)
+}
+
+/// Cycle 45: the timed plan's init half (docs/STATE-ABI.md 4m-4q). Allocates the
+/// event table, computes every `(hv_uint32_t)(ms * sr / 1000.0)` term once, walks
+/// the plan's decision tree (`sum(x) <= sum(y)`, u32) for the run-time `sr`, and
+/// stores the chosen leaf's events: timestamp, template, and each `timer` value
+/// (`((float) now - (float) start) / ((float) sr / 1000)`, f32, control::timer_value).
+/// Leaves the builder in the join block.
+fn build_timed_init<'ctx>(
+    builder: &Builder<'ctx>,
+    st: &StateAlloc<'ctx>,
+    sr: FloatValue<'ctx>,
+    tp: &crate::control::TimedPlan,
+    print_ctx: PointerValue<'ctx>,
+    sigctl: Option<&crate::control::SigCtl>,
+    sig_cells: &[(usize, PointerValue<'ctx>)],
+) -> TimedRt<'ctx> {
+    use crate::control::TTree;
+    use std::collections::HashMap;
+    let llctx = sr.get_type().get_context();
+    let i32t = llctx.i32_type();
+    let f32t = llctx.f32_type();
+    let cap = tp.capacity().max(1);
+    let nf = tp.floats_per_event();
+    let next = st.alloc(builder, i32t.into(), "tev_next");
+    builder.build_store(next, i32t.const_zero()).unwrap();
+    let n = st.alloc(builder, i32t.into(), "tev_n");
+    builder.build_store(n, i32t.const_zero()).unwrap();
+    let ts = st.alloc_array(builder, i32t, "tev_ts", cap);
+    let tpl = st.alloc_array(builder, i32t, "tev_tpl", cap);
+    let f = if nf > 0 {
+        Some(st.alloc_array(builder, i32t, "tev_f", cap * nf))
+    } else {
+        None
+    };
+    // Every distinct term, computed once before the tree (dominates every use).
+    let mut terms: Vec<f32> = Vec::new();
+    let mut add = |e: &[f32]| {
+        for v in e {
+            if !terms.iter().any(|t| t.to_bits() == v.to_bits()) {
+                terms.push(*v);
+            }
+        }
+    };
+    fn walk<'t>(t: &'t TTree, out: &mut Vec<&'t [f32]>) {
+        if let TTree::Le { x, y, yes, no } = t {
+            out.push(x);
+            out.push(y);
+            walk(yes, out);
+            walk(no, out);
+        }
+    }
+    let mut guards: Vec<&[f32]> = Vec::new();
+    walk(&tp.tree, &mut guards);
+    for g in &guards {
+        add(g);
+    }
+    for leaf in tp.leaves.iter().chain(tp.deferred.iter()) {
+        for ev in leaf {
+            add(&ev.ts);
+            for (a, b) in &ev.timers {
+                add(a);
+                if let Some(b) = b {
+                    add(b);
+                }
+            }
+        }
+    }
+    let term_v: HashMap<u32, IntValue<'ctx>> = terms
+        .iter()
+        .enumerate()
+        .map(|(i, ms)| {
+            (
+                ms.to_bits(),
+                // Cycle 53: the exact one-sample term of a `snapshot~` output.
+                if ms.to_bits() == crate::control::TS_ONE_SAMPLE.to_bits() {
+                    i32t.const_int(1, false)
+                } else {
+                    ms2samples_ir(builder, sr, *ms, &format!("tev_t{}", i))
+                },
+            )
+        })
+        .collect();
+    let sum = |e: &[f32], nm: &str| -> IntValue<'ctx> {
+        let mut acc = i32t.const_zero();
+        for (k, v) in e.iter().enumerate() {
+            acc = builder
+                .build_int_add(acc, term_v[&v.to_bits()], &format!("{}_{}", nm, k))
+                .unwrap();
+        }
+        acc
+    };
+    // `(float) hv_getSampleRate / 1000` (`system samplerate` -> `[/ 1000]`).
+    let srk = if nf > 0 {
+        let srf = builder.build_float_trunc(sr, f32t, "tev_srf").unwrap();
+        Some(
+            builder
+                .build_float_div(srf, f32t.const_float(1000.0), "tev_srk")
+                .unwrap(),
+        )
+    } else {
+        None
+    };
+    let func = builder
+        .get_insert_block()
+        .and_then(|b| b.get_parent())
+        .expect("builder in a function");
+    let join = llctx.append_basic_block(func, "tev.join");
+    #[allow(clippy::too_many_arguments)]
+    fn emit<'ctx>(
+        t: &TTree,
+        tp: &crate::control::TimedPlan,
+        builder: &Builder<'ctx>,
+        func: FunctionValue<'ctx>,
+        join: inkwell::basic_block::BasicBlock<'ctx>,
+        sum: &dyn Fn(&[f32], &str) -> IntValue<'ctx>,
+        cells: (PointerValue<'ctx>, PointerValue<'ctx>, PointerValue<'ctx>),
+        f: Option<PointerValue<'ctx>>,
+        nf: usize,
+        srk: Option<FloatValue<'ctx>>,
+        dcells: Option<(PointerValue<'ctx>, PointerValue<'ctx>, PointerValue<'ctx>)>,
+    ) {
+        let llctx = cells.0.get_type().get_context();
+        let i32t = llctx.i32_type();
+        let f32t = llctx.f32_type();
+        let (n, ts, tpl) = cells;
+        match t {
+            TTree::Leaf(li) => {
+                let leaf = &tp.leaves[*li];
+                builder
+                    .build_store(n, i32t.const_int(leaf.len() as u64, false))
+                    .unwrap();
+                for (e, ev) in leaf.iter().enumerate() {
+                    let ei = i32t.const_int(e as u64, false);
+                    let tv = sum(&ev.ts, &format!("tev_l{}_e{}", li, e));
+                    builder
+                        .build_store(ctl_elem(builder, ts, ei, "tev_tsp"), tv)
+                        .unwrap();
+                    builder
+                        .build_store(
+                            ctl_elem(builder, tpl, ei, "tev_tplp"),
+                            i32t.const_int(ev.tpl as u64, false),
+                        )
+                        .unwrap();
+                    for (j, (now, start)) in ev.timers.iter().enumerate() {
+                        let nm = format!("tev_l{}_e{}_f{}", li, e, j);
+                        let nowv = builder
+                            .build_unsigned_int_to_float(sum(now, &nm), f32t, &format!("{}_n", nm))
+                            .unwrap();
+                        let startv = match start {
+                            Some(s) => builder
+                                .build_unsigned_int_to_float(
+                                    sum(s, &format!("{}_s0", nm)),
+                                    f32t,
+                                    &format!("{}_s", nm),
+                                )
+                                .unwrap(),
+                            None => f32t.const_float(0.0),
+                        };
+                        let d = builder
+                            .build_float_sub(nowv, startv, &format!("{}_d", nm))
+                            .unwrap();
+                        let k = srk.expect("timer k");
+                        let q = builder.build_float_div(d, k, &format!("{}_q", nm)).unwrap();
+                        let nz = builder
+                            .build_float_compare(
+                                inkwell::FloatPredicate::UNE,
+                                k,
+                                f32t.const_float(0.0),
+                                &format!("{}_nz", nm),
+                            )
+                            .unwrap();
+                        let v = builder
+                            .build_select(nz, q, f32t.const_float(0.0), &format!("{}_v", nm))
+                            .unwrap();
+                        let fi = i32t.const_int((e * nf + j) as u64, false);
+                        builder
+                            .build_store(ctl_elem(builder, f.expect("tev_f"), fi, "tev_fp"), v)
+                            .unwrap();
+                    }
+                }
+                // Cycle 52: the leaf's deferred events (send timestamp + template).
+                if let Some((dn, dts, dtpl)) = dcells {
+                    let dl = &tp.deferred[*li];
+                    builder
+                        .build_store(dn, i32t.const_int(dl.len() as u64, false))
+                        .unwrap();
+                    for (e, ev) in dl.iter().enumerate() {
+                        let ei = i32t.const_int(e as u64, false);
+                        let tv = sum(&ev.ts, &format!("tdv_l{}_e{}", li, e));
+                        builder
+                            .build_store(ctl_elem(builder, dts, ei, "tdv_tsp"), tv)
+                            .unwrap();
+                        builder
+                            .build_store(
+                                ctl_elem(builder, dtpl, ei, "tdv_tplp"),
+                                i32t.const_int(ev.tpl as u64, false),
+                            )
+                            .unwrap();
+                    }
+                }
+                builder.build_unconditional_branch(join).unwrap();
+            }
+            TTree::Le { x, y, yes, no } => {
+                let a = sum(x, "tev_gx");
+                let b = sum(y, "tev_gy");
+                let c = builder
+                    .build_int_compare(IntPredicate::ULE, a, b, "tev_le")
+                    .unwrap();
+                let by = llctx.append_basic_block(func, "tev.le");
+                let bn = llctx.append_basic_block(func, "tev.gt");
+                builder.build_conditional_branch(c, by, bn).unwrap();
+                builder.position_at_end(by);
+                emit(yes, tp, builder, func, join, sum, cells, f, nf, srk, dcells);
+                builder.position_at_end(bn);
+                emit(no, tp, builder, func, join, sum, cells, f, nf, srk, dcells);
+            }
+        }
+    }
+    // Cycle 52: the deferred table's cells come after every earlier timed cell, and only
+    // when the plan has deferred events (every other plan keeps its layout and IR).
+    let def = if tp.deferred.is_empty() {
+        None
+    } else {
+        let dcap = tp
+            .deferred
+            .iter()
+            .map(|l| l.len())
+            .max()
+            .unwrap_or(0)
+            .max(1);
+        let dnext = st.alloc(builder, i32t.into(), "tdv_next");
+        builder.build_store(dnext, i32t.const_zero()).unwrap();
+        let dn = st.alloc(builder, i32t.into(), "tdv_n");
+        builder.build_store(dn, i32t.const_zero()).unwrap();
+        let dts = st.alloc_array(builder, i32t, "tdv_ts", dcap);
+        let dtpl = st.alloc_array(builder, i32t, "tdv_tpl", dcap);
+        let prev = st.alloc(builder, i32t.into(), "tdv_prev");
+        builder.build_store(prev, i32t.const_zero()).unwrap();
+        Some(DeferredRt {
+            next: dnext,
+            n: dn,
+            ts: dts,
+            tpl: dtpl,
+            prev,
+        })
+    };
+    let dcells = def.as_ref().map(|d| (d.n, d.ts, d.tpl));
+    emit(
+        &tp.tree,
+        tp,
+        builder,
+        func,
+        join,
+        &sum,
+        (n, ts, tpl),
+        f,
+        nf,
+        srk,
+        dcells,
+    );
+    builder.position_at_end(join);
+    // Cycle 53: the signal -> control cells, after every earlier timed cell, only when the plan has
+    // a signal -> control object.
+    let sc = sigctl.map(|scp| {
+        let snap: Vec<(PointerValue<'ctx>, PointerValue<'ctx>)> = scp
+            .snaps
+            .iter()
+            .map(|_| {
+                let arm = st.alloc(builder, i32t.into(), "snap_arm");
+                builder.build_store(arm, i32t.const_zero()).unwrap();
+                let v = st.alloc(builder, f32t.into(), "snap_v");
+                builder.build_store(v, f32t.const_float(0.0)).unwrap();
+                (arm, v)
+            })
+            .collect();
+        let thr = scp.thr.as_ref().map(|t| {
+            // sSchmitt_init [T3]: state 0, debounceCounter 0.
+            let state = st.alloc(builder, f32t.into(), "thr_state");
+            builder.build_store(state, f32t.const_float(0.0)).unwrap();
+            let cnt = st.alloc(builder, i32t.into(), "thr_cnt");
+            builder.build_store(cnt, i32t.const_zero()).unwrap();
+            // `(int) (deb * hv_getSampleRate(_c) / 1000.0f)` [T4 T5]: float * double -> double,
+            // / 1000.0 (double), `fptosi` (thr_args bounds it below 2^31 at 192 kHz).
+            let deb = |d: f32, nm: &str| -> PointerValue<'ctx> {
+                let f64t = llctx.f64_type();
+                let dv = builder
+                    .build_float_mul(f64t.const_float(d as f64), sr, &format!("{}_m", nm))
+                    .unwrap();
+                let q = builder
+                    .build_float_div(dv, f64t.const_float(1000.0), &format!("{}_q", nm))
+                    .unwrap();
+                let k = builder
+                    .build_float_to_signed_int(q, i32t, &format!("{}_k", nm))
+                    .unwrap();
+                let p = st.alloc(builder, i32t.into(), nm);
+                builder.build_store(p, k).unwrap();
+                p
+            };
+            let tk = deb(t.t_deb, "thr_tk");
+            let rk = deb(t.r_deb, "thr_rk");
+            ThrRt {
+                state,
+                cnt,
+                tk,
+                rk,
+                t_val: t.t_val,
+                r_val: t.r_val,
+                outs: t.outs.clone(),
+            }
+        });
+        SigCtlRt {
+            acts: tp.acts.clone(),
+            sig_cells: sig_cells.to_vec(),
+            snap,
+            thr,
+        }
+    });
+    TimedRt {
+        next,
+        n,
+        ts,
+        tpl,
+        f,
+        nf,
+        templates: tp.templates.clone(),
+        print_ctx,
+        def,
+        sc,
+    }
+}
+
+/// A private NUL-terminated rodata string (cycle 45; same form as print_call_args').
+pub(super) fn timed_cstr<'ctx>(module: &Module<'ctx>, text: &str) -> PointerValue<'ctx> {
+    let llctx = module.get_context();
+    let mut k = 0usize;
+    while module.get_global(&format!("pdlang_tev_str{}", k)).is_some() {
+        k += 1;
+    }
+    let v = llctx.const_string(text.as_bytes(), true);
+    let g = module.add_global(v.get_type(), None, &format!("pdlang_tev_str{}", k));
+    g.set_initializer(&v);
+    g.set_constant(true);
+    g.set_linkage(Linkage::Private);
+    g.set_unnamed_addr(true);
+    g.as_pointer_value()
+}
+
+/// Cycle 45: per sample, before the sample: deliver every timed event with
+/// `ts <= now` in table order (hvcc dispatches every message with `ts < n + 1`
+/// before sample n, HV_SIMD_NONE), calling `pdlang_host_print(ctx, label, ts,
+/// atoms, n)` with the event's OWN timestamp. An event past the last processed
+/// sample is never printed (the host's horizon, like hvcc's).
+pub(super) fn emit_timed_delivery<'ctx>(
+    ctx: &'ctx Context,
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    func: FunctionValue<'ctx>,
+    t: &TimedRt<'ctx>,
+    now_v: IntValue<'ctx>,
+) {
+    use crate::control::{MAtom, TAtom};
+    let i32t = ctx.i32_type();
+    let f32t = ctx.f32_type();
+    let ptrt = ctx.ptr_type(AddressSpace::default());
+    let bcheck = ctx.append_basic_block(func, "tev.check");
+    let bts = ctx.append_basic_block(func, "tev.ts");
+    let bgo = ctx.append_basic_block(func, "tev.go");
+    let bdone = ctx.append_basic_block(func, "tev.done");
+    builder.build_unconditional_branch(bcheck).unwrap();
+    builder.position_at_end(bcheck);
+    let e = builder
+        .build_load(i32t, t.next, "tev.e")
+        .unwrap()
+        .into_int_value();
+    let nv = builder
+        .build_load(i32t, t.n, "tev.nv")
+        .unwrap()
+        .into_int_value();
+    let lt = builder
+        .build_int_compare(IntPredicate::ULT, e, nv, "tev.lt")
+        .unwrap();
+    builder.build_conditional_branch(lt, bts, bdone).unwrap();
+    builder.position_at_end(bts);
+    let tsv = builder
+        .build_load(i32t, ctl_elem(builder, t.ts, e, "tev.tsp"), "tev.tsv")
+        .unwrap()
+        .into_int_value();
+    let due = builder
+        .build_int_compare(IntPredicate::ULE, tsv, now_v, "tev.due")
+        .unwrap();
+    builder.build_conditional_branch(due, bgo, bdone).unwrap();
+    builder.position_at_end(bgo);
+    let e1 = builder
+        .build_int_add(e, i32t.const_int(1, false), "tev.e1")
+        .unwrap();
+    builder.build_store(t.next, e1).unwrap();
+    let tp = builder
+        .build_load(i32t, ctl_elem(builder, t.tpl, e, "tev.tplp"), "tev.tpl")
+        .unwrap()
+        .into_int_value();
+    let cases: Vec<_> = (0..t.templates.len())
+        .map(|k| {
+            (
+                i32t.const_int(k as u64, false),
+                ctx.append_basic_block(func, &format!("tev.t{}", k)),
+            )
+        })
+        .collect();
+    builder.build_switch(tp, bcheck, &cases).unwrap();
+    let st_ty = ctx.struct_type(&[i32t.into(), f32t.into(), ptrt.into()], false);
+    for (k, (_, bb)) in cases.iter().enumerate() {
+        builder.position_at_end(*bb);
+        // Cycle 53: a signal -> control action instead of a print.
+        if let Some(sc) = &t.sc {
+            use crate::control::TAct;
+            let act = sc.acts.get(k).cloned().unwrap_or(TAct::Print);
+            if act != TAct::Print {
+                match act {
+                    TAct::Sig { node, v } => {
+                        let p = sc
+                            .sig_cells
+                            .iter()
+                            .find(|(n, _)| *n == node)
+                            .map(|(_, p)| *p)
+                            .expect("a timed sig~ has a value cell");
+                        builder.build_store(p, f32t.const_float(v as f64)).unwrap();
+                    }
+                    TAct::SchmittState { v } => {
+                        let th = sc.thr.as_ref().expect("threshold~ cells");
+                        let st = if v != 0.0 { 1.0 } else { 0.0 };
+                        builder.build_store(th.state, f32t.const_float(st)).unwrap();
+                        builder.build_store(th.cnt, i32t.const_zero()).unwrap();
+                    }
+                    TAct::SnapArm(k) => {
+                        let (arm, _) = *sc.snap.get(k).expect("snapshot~ cells");
+                        builder.build_store(arm, i32t.const_int(1, false)).unwrap();
+                    }
+                    TAct::Print => unreachable!(),
+                }
+                builder.build_unconditional_branch(bcheck).unwrap();
+                continue;
+            }
+        }
+        let (label, atoms) = &t.templates[k];
+        let has_timer = atoms
+            .iter()
+            .any(|a| matches!(a, TAtom::Timer(_) | TAtom::Snap(_)));
+        if !has_timer {
+            let consts: Vec<MAtom> = atoms
+                .iter()
+                .map(|a| match a {
+                    TAtom::C(m) => m.clone(),
+                    TAtom::Timer(_) | TAtom::Snap(_) => unreachable!(),
+                })
+                .collect();
+            let (f, lab, arr, n) = print_call_args(module, label, &consts);
+            builder
+                .build_call(
+                    f,
+                    &[
+                        t.print_ctx.into(),
+                        lab.into(),
+                        tsv.into(),
+                        arr.into(),
+                        i32t.const_int(n as u64, false).into(),
+                    ],
+                    "",
+                )
+                .unwrap();
+        } else {
+            // A runtime atom array (entry-block alloca), filled per call.
+            let (f, lab, _, _) = print_call_args(module, label, &[]);
+            let arr_ty = st_ty.array_type(atoms.len() as u32);
+            let arr = entry_alloca(builder, arr_ty, &format!("tev.atoms{}", k));
+            let mut fj = 0usize;
+            for (i, a) in atoms.iter().enumerate() {
+                let idx = [i32t.const_zero(), i32t.const_int(i as u64, false)];
+                // SAFETY: i < atoms.len(), inside the alloca.
+                let ep =
+                    unsafe { builder.build_in_bounds_gep(arr_ty, arr, &idx, "tev.ap") }.unwrap();
+                let (ty, fv, sp) = match a {
+                    TAtom::C(MAtom::Bang) => (0u64, f32t.const_float(0.0), ptrt.const_null()),
+                    TAtom::C(MAtom::F(v)) => (1, f32t.const_float(*v as f64), ptrt.const_null()),
+                    TAtom::C(MAtom::Stop) => (2, f32t.const_float(0.0), timed_cstr(module, "stop")),
+                    TAtom::C(MAtom::Sym(s)) => (2, f32t.const_float(0.0), timed_cstr(module, s)),
+                    TAtom::Timer(_) => {
+                        let fi = builder
+                            .build_int_add(
+                                builder
+                                    .build_int_mul(e, i32t.const_int(t.nf as u64, false), "tev.fe")
+                                    .unwrap(),
+                                i32t.const_int(fj as u64, false),
+                                "tev.fi",
+                            )
+                            .unwrap();
+                        fj += 1;
+                        let v = builder
+                            .build_load(
+                                f32t,
+                                ctl_elem(builder, t.f.expect("tev_f"), fi, "tev.fp"),
+                                "tev.fv",
+                            )
+                            .unwrap()
+                            .into_float_value();
+                        (1, v, ptrt.const_null())
+                    }
+                    // Cycle 53: the value snapshot~ read (written at the end of its read sample).
+                    TAtom::Snap(sk) => {
+                        let (_, vp) = *t
+                            .sc
+                            .as_ref()
+                            .and_then(|sc| sc.snap.get(*sk))
+                            .expect("snapshot~ cells");
+                        let v = builder
+                            .build_load(f32t, vp, "tev.snap")
+                            .unwrap()
+                            .into_float_value();
+                        (1, v, ptrt.const_null())
+                    }
+                };
+                let p0 = builder.build_struct_gep(st_ty, ep, 0, "tev.a0").unwrap();
+                builder.build_store(p0, i32t.const_int(ty, false)).unwrap();
+                let p1 = builder.build_struct_gep(st_ty, ep, 1, "tev.a1").unwrap();
+                builder.build_store(p1, fv).unwrap();
+                let p2 = builder.build_struct_gep(st_ty, ep, 2, "tev.a2").unwrap();
+                builder.build_store(p2, sp).unwrap();
+            }
+            builder
+                .build_call(
+                    f,
+                    &[
+                        t.print_ctx.into(),
+                        lab.into(),
+                        tsv.into(),
+                        arr.into(),
+                        i32t.const_int(atoms.len() as u64, false).into(),
+                    ],
+                    "",
+                )
+                .unwrap();
+        }
+        builder.build_unconditional_branch(bcheck).unwrap();
+    }
+    builder.position_at_end(bdone);
+}
+
+/// Cycle 52: at the FIRST sample of a block (a host process() call / render block), before
+/// that sample's timed delivery: every deferred event whose send timestamp is before this
+/// block (`ts < now`: it was sent during an earlier block) is printed, in table order, stamped
+/// with the previous block's first sample (hvcc: the `list store` `send` went into the input
+/// queue stamped `blockStartTimestamp`, drained at the start of the next process() call,
+/// HeavyContext.cpp:114-136, Heavy_NAME.cpp:178-187); then `prev = now`.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn emit_deferred_delivery<'ctx>(
+    ctx: &'ctx Context,
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    func: FunctionValue<'ctx>,
+    t: &TimedRt<'ctx>,
+    d: &DeferredRt<'ctx>,
+    now_v: IntValue<'ctx>,
+    first: IntValue<'ctx>,
+) {
+    use crate::control::{MAtom, TAtom};
+    let i32t = ctx.i32_type();
+    let bfirst = ctx.append_basic_block(func, "tdv.first");
+    let bcheck = ctx.append_basic_block(func, "tdv.check");
+    let bts = ctx.append_basic_block(func, "tdv.ts");
+    let bgo = ctx.append_basic_block(func, "tdv.go");
+    let bset = ctx.append_basic_block(func, "tdv.set");
+    let bdone = ctx.append_basic_block(func, "tdv.done");
+    builder
+        .build_conditional_branch(first, bfirst, bdone)
+        .unwrap();
+    builder.position_at_end(bfirst);
+    let prev = builder
+        .build_load(i32t, d.prev, "tdv.prev")
+        .unwrap()
+        .into_int_value();
+    builder.build_unconditional_branch(bcheck).unwrap();
+    builder.position_at_end(bcheck);
+    let e = builder
+        .build_load(i32t, d.next, "tdv.e")
+        .unwrap()
+        .into_int_value();
+    let nv = builder
+        .build_load(i32t, d.n, "tdv.nv")
+        .unwrap()
+        .into_int_value();
+    let lt = builder
+        .build_int_compare(IntPredicate::ULT, e, nv, "tdv.lt")
+        .unwrap();
+    builder.build_conditional_branch(lt, bts, bset).unwrap();
+    builder.position_at_end(bts);
+    let tsv = builder
+        .build_load(i32t, ctl_elem(builder, d.ts, e, "tdv.tsp"), "tdv.tsv")
+        .unwrap()
+        .into_int_value();
+    let due = builder
+        .build_int_compare(IntPredicate::ULT, tsv, now_v, "tdv.due")
+        .unwrap();
+    builder.build_conditional_branch(due, bgo, bset).unwrap();
+    builder.position_at_end(bgo);
+    let e1 = builder
+        .build_int_add(e, i32t.const_int(1, false), "tdv.e1")
+        .unwrap();
+    builder.build_store(d.next, e1).unwrap();
+    let tp = builder
+        .build_load(i32t, ctl_elem(builder, d.tpl, e, "tdv.tplp"), "tdv.tpl")
+        .unwrap()
+        .into_int_value();
+    let cases: Vec<_> = (0..t.templates.len())
+        .map(|k| {
+            (
+                i32t.const_int(k as u64, false),
+                ctx.append_basic_block(func, &format!("tdv.t{}", k)),
+            )
+        })
+        .collect();
+    builder.build_switch(tp, bcheck, &cases).unwrap();
+    for (k, (_, bb)) in cases.iter().enumerate() {
+        builder.position_at_end(*bb);
+        let (label, atoms) = &t.templates[k];
+        // A deferred event's atoms are compile-time constants (the stored list at send time);
+        // a timer template is never deferred (it has no `list store` path), so it is skipped.
+        // Cycle 53: neither is a snapshot~ template, nor an action (never deferred).
+        let action =
+            t.sc.as_ref()
+                .map(|sc| {
+                    sc.acts
+                        .get(k)
+                        .map(|a| *a != crate::control::TAct::Print)
+                        .unwrap_or(false)
+                })
+                .unwrap_or(false);
+        if action
+            || atoms
+                .iter()
+                .any(|a| matches!(a, TAtom::Timer(_) | TAtom::Snap(_)))
+        {
+            builder.build_unconditional_branch(bcheck).unwrap();
+            continue;
+        }
+        let consts: Vec<MAtom> = atoms
+            .iter()
+            .map(|a| match a {
+                TAtom::C(m) => m.clone(),
+                TAtom::Timer(_) | TAtom::Snap(_) => unreachable!(),
+            })
+            .collect();
+        let (f, lab, arr, n) = print_call_args(module, label, &consts);
+        builder
+            .build_call(
+                f,
+                &[
+                    t.print_ctx.into(),
+                    lab.into(),
+                    prev.into(),
+                    arr.into(),
+                    i32t.const_int(n as u64, false).into(),
+                ],
+                "",
+            )
+            .unwrap();
+        builder.build_unconditional_branch(bcheck).unwrap();
+    }
+    builder.position_at_end(bset);
+    builder.build_store(d.prev, now_v).unwrap();
+    builder.build_unconditional_branch(bdone).unwrap();
+    builder.position_at_end(bdone);
+}
+
+/// `p + i` for an i32 cell table (render alloca or ctx slot).
+pub(super) fn ctl_elem<'ctx>(
+    builder: &Builder<'ctx>,
+    base: PointerValue<'ctx>,
+    idx: IntValue<'ctx>,
+    nm: &str,
+) -> PointerValue<'ctx> {
+    let i32t = idx.get_type().get_context().i32_type();
+    // SAFETY: 0 <= idx < ndisp, inside the table (callers check `idx < ndisp`).
+    unsafe { builder.build_in_bounds_gep(i32t, base, &[idx], nm) }.unwrap()
+}
+
+/// Build the control schedule's cells, sr-dependent constants and dispatch
+/// order in the init path (render entry / `pdlang_init`), and apply the
+/// loadbang instant (cycle 35, R26; DESIGN-control section 4.2-4.3).
+///
+/// The dispatch order is hvcc's message queue replayed at init: repeatedly the
+/// smallest `(ts, rank(parent), dfs)` among the not-yet-ranked dispatches whose
+/// parent is ranked (the root has rank 0). That is exactly the queue's pop
+/// order — sorted by timestamp, FIFO by insertion, a child inserted during its
+/// parent's dispatch in depth-first order — at the RUNTIME sample rate
+/// (`ControlPlan::order_at` is the same algorithm in Rust). Unrolled, O(D^2).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn build_ctl_rt<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    st: &StateAlloc<'ctx>,
+    sr: FloatValue<'ctx>,
+    two32: FloatValue<'ctx>,
+    oscs_order: &[(usize, f64)],
+    oscs: &[OscInstance<'ctx>],
+    cp: &ControlPlan,
+) -> CtlRt<'ctx> {
+    let llctx = sr.get_type().get_context();
+    let i32t = llctx.i32_type();
+    let f32t = llctx.f32_type();
+    let f64t = llctx.f64_type();
+    let i1t = llctx.bool_type();
+    let zi = i32t.const_zero();
+    let zf = f32t.const_float(0.0);
+    let now = st.alloc(builder, i32t.into(), "ctl_now");
+    builder.build_store(now, zi).unwrap();
+    let ev = st.alloc(builder, i32t.into(), "ctl_ev");
+    builder.build_store(ev, zi).unwrap();
+    let nd = cp.dispatches.len();
+    let (sts, ord) = if nd == 0 {
+        (now, now)
+    } else {
+        (
+            st.alloc_array(builder, i32t, "ctl_sts", nd),
+            st.alloc_array(builder, i32t, "ctl_ord", nd),
+        )
+    };
+    let lines: Vec<(usize, [PointerValue; 4])> = cp
+        .lines
+        .iter()
+        .enumerate()
+        .map(|(li, node)| {
+            let c = |nm: &str, ty: BasicTypeEnum<'ctx>| {
+                st.alloc(builder, ty, &format!("line{}_{}", li, nm))
+            };
+            let n = c("n", i32t.into());
+            builder.build_store(n, zi).unwrap();
+            let x = c("x", f32t.into());
+            builder.build_store(x, zf).unwrap();
+            let m = c("m", f32t.into());
+            builder.build_store(m, zf).unwrap();
+            let t = c("t", f32t.into());
+            builder.build_store(t, zf).unwrap();
+            (*node, [n, x, m, t])
+        })
+        .collect();
+    let slot_of = |node: usize| oscs_order.iter().position(|(ni, _)| *ni == node);
+    let kph: Vec<(usize, usize, PointerValue)> = cp
+        .phasors
+        .iter()
+        .filter(|(_, m)| *m == PhasorMode::Control)
+        .filter_map(|(node, _)| slot_of(*node).map(|s| (*node, s)))
+        .enumerate()
+        .map(|(i, (node, slot))| {
+            let p = st.alloc(builder, i32t.into(), &format!("kph{}_inc", i));
+            builder.build_store(p, oscs[slot].inc).unwrap();
+            (node, slot, p)
+        })
+        .collect();
+    // Cycle 36 (appended after every cycle-35 cell: additive layout): the
+    // message-driven osc~ increment cells (initial value = the arg's increment,
+    // exactly as the constant osc~), then the sig~ value cells (= the arg).
+    let kosc: Vec<(usize, usize, PointerValue)> = cp
+        .oscs
+        .iter()
+        // Cycle 59: a run-time queue plan's osc~ increments live in the queue's state cells.
+        .filter(|_| cp.queue.is_none())
+        .filter_map(|node| slot_of(*node).map(|s| (*node, s)))
+        // Cycle 42 (B38): a signal-frequency osc~ (f2sc slot) is evaluated in
+        // the graph walk (`Signal::OscSig`); only its phase messages apply here.
+        .filter(|(_, s)| oscs[*s].f2sc.is_none())
+        .enumerate()
+        .map(|(i, (node, slot))| {
+            let p = st.alloc(builder, i32t.into(), &format!("kosc{}_inc", i));
+            builder.build_store(p, oscs[slot].inc).unwrap();
+            (node, slot, p)
+        })
+        .collect();
+    let sigs: Vec<(usize, PointerValue)> = cp
+        .sigs
+        .iter()
+        // Cycle 59: a run-time queue plan's sig~ values live in the queue's state cells.
+        .filter(|_| cp.queue.is_none())
+        .enumerate()
+        .map(|(i, (node, v0))| {
+            let p = st.alloc(builder, f32t.into(), &format!("ksig{}_v", i));
+            builder
+                .build_store(p, f32t.const_float(*v0 as f64))
+                .unwrap();
+            (*node, p)
+        })
+        .collect();
+    let mut k: Vec<IntValue> = Vec::new();
+    // Cycle 39: `print`'s ctx argument: the ctx pointer (ctx ABI) or NULL (the
+    // render ABI has no host context).
+    let print_ctx = st
+        .ctxp
+        .unwrap_or_else(|| llctx.ptr_type(AddressSpace::default()).const_null());
+    let conv = |ops: &[CtlOp], k: &mut Vec<IntValue<'ctx>>| -> Vec<RtOp<'ctx>> {
+        let mut out = Vec::new();
+        for op in ops {
+            match *op {
+                CtlOp::Print {
+                    ref label,
+                    ref atoms,
+                } => {
+                    let (f, label, atoms, n) = print_call_args(module, label, atoms);
+                    out.push(RtOp::Print {
+                        f,
+                        ctxp: print_ctx,
+                        label,
+                        atoms,
+                        n,
+                    });
+                }
+                CtlOp::LineRamp { node, v, ms } => {
+                    let line = cp
+                        .lines
+                        .iter()
+                        .position(|n| *n == node)
+                        .expect("line~ cell");
+                    k.push(ms2samples_ir(builder, sr, ms, &format!("ctlk{}", k.len())));
+                    out.push(RtOp::Ramp {
+                        line,
+                        v,
+                        k: k.len() - 1,
+                    });
+                }
+                CtlOp::LineJump { node, v } => {
+                    let line = cp
+                        .lines
+                        .iter()
+                        .position(|n| *n == node)
+                        .expect("line~ cell");
+                    out.push(RtOp::Jump { line, v });
+                }
+                CtlOp::LineStop { node } => {
+                    let line = cp
+                        .lines
+                        .iter()
+                        .position(|n| *n == node)
+                        .expect("line~ cell");
+                    out.push(RtOp::Stop { line });
+                }
+                CtlOp::PhasorFreq { node, f } => {
+                    // An unreached phasor~ has no cells: its updates are unobservable.
+                    if let Some(i) = kph.iter().position(|x| x.0 == node) {
+                        k.push(freq_to_inc(builder, f64t, i32t, sr, two32, f as f64));
+                        out.push(RtOp::Freq {
+                            kph: i,
+                            k: k.len() - 1,
+                        });
+                    } else if let Some(i) = kosc.iter().position(|x| x.0 == node) {
+                        // Cycle 36: osc~'s inner `__phasor_k~f`, the same increment.
+                        k.push(freq_to_inc(builder, f64t, i32t, sr, two32, f as f64));
+                        out.push(RtOp::OscFreq {
+                            kosc: i,
+                            k: k.len() - 1,
+                        });
+                    }
+                }
+                CtlOp::SigSet { node, v } => {
+                    if let Some(i) = sigs.iter().position(|x| x.0 == node) {
+                        out.push(RtOp::Sig { sig: i, v });
+                    }
+                }
+                CtlOp::PhasorPhase { node, phase } => {
+                    if let Some(slot) = slot_of(node) {
+                        out.push(RtOp::Phase { slot, u: phase });
+                    }
+                }
+            }
+        }
+        out
+    };
+    let root_ops = conv(&cp.root_ops, &mut k);
+    let disp_ops: Vec<Vec<RtOp>> = cp.dispatches.iter().map(|d| conv(&d.ops, &mut k)).collect();
+    // Dispatch timestamps: ts(parent) + ms2samples(ms), u32 wrapping (hvcc's
+    // `msg_setTimestamp(m, ts + o->delay)`).
+    let mut ts: Vec<IntValue> = Vec::new();
+    for (i, d) in cp.dispatches.iter().enumerate() {
+        let p = d.parent.map(|p| ts[p]).unwrap_or(zi);
+        let o = ms2samples_ir(builder, sr, d.ms, &format!("ctld{}", i));
+        ts.push(
+            builder
+                .build_int_add(p, o, &format!("ctld{}_ts", i))
+                .unwrap(),
+        );
+    }
+    // The queue order (see the doc comment), unrolled.
+    let fls = i1t.const_zero();
+    let tru = i1t.const_all_ones();
+    let mut ranked: Vec<IntValue> = vec![fls; nd];
+    let mut rank: Vec<IntValue> = vec![zi; nd];
+    for r in 0..nd {
+        let nm = |s: &str| format!("ctlsel{}_{}", r, s);
+        let mut have = fls;
+        let mut b_i = zi;
+        let mut b_ts = zi;
+        let mut b_pr = zi;
+        let mut b_dfs = zi;
+        for (di, d) in cp.dispatches.iter().enumerate() {
+            let (pr, pok) = match d.parent {
+                None => (zi, tru),
+                Some(p) => (rank[p], ranked[p]),
+            };
+            let nr = builder.build_not(ranked[di], &nm("nr")).unwrap();
+            let elig = builder.build_and(nr, pok, &nm("elig")).unwrap();
+            let dfs = i32t.const_int(d.dfs as u64, false);
+            let cmp = |p: IntPredicate, a: IntValue<'ctx>, b: IntValue<'ctx>, s: &str| {
+                builder.build_int_compare(p, a, b, &nm(s)).unwrap()
+            };
+            let ts_lt = cmp(IntPredicate::ULT, ts[di], b_ts, "tslt");
+            let ts_eq = cmp(IntPredicate::EQ, ts[di], b_ts, "tseq");
+            let pr_lt = cmp(IntPredicate::ULT, pr, b_pr, "prlt");
+            let pr_eq = cmp(IntPredicate::EQ, pr, b_pr, "preq");
+            let dfs_lt = cmp(IntPredicate::ULT, dfs, b_dfs, "dfslt");
+            let t1 = builder.build_and(pr_eq, dfs_lt, &nm("t1")).unwrap();
+            let t2 = builder.build_or(pr_lt, t1, &nm("t2")).unwrap();
+            let t3 = builder.build_and(ts_eq, t2, &nm("t3")).unwrap();
+            let less = builder.build_or(ts_lt, t3, &nm("less")).unwrap();
+            let nh = builder.build_not(have, &nm("nh")).unwrap();
+            let better = builder.build_or(nh, less, &nm("better")).unwrap();
+            let take = builder.build_and(elig, better, &nm("take")).unwrap();
+            let sel = |a: IntValue<'ctx>, b: IntValue<'ctx>, s: &str| {
+                builder
+                    .build_select(take, a, b, &nm(s))
+                    .unwrap()
+                    .into_int_value()
+            };
+            b_i = sel(i32t.const_int(di as u64, false), b_i, "bi");
+            b_ts = sel(ts[di], b_ts, "bts");
+            b_pr = sel(pr, b_pr, "bpr");
+            b_dfs = sel(dfs, b_dfs, "bdfs");
+            have = builder.build_or(have, take, &nm("have")).unwrap();
+        }
+        let ri = i32t.const_int(r as u64, false);
+        builder
+            .build_store(ctl_elem(builder, sts, ri, &nm("sts")), b_ts)
+            .unwrap();
+        builder
+            .build_store(ctl_elem(builder, ord, ri, &nm("ord")), b_i)
+            .unwrap();
+        for di in 0..nd {
+            let is = builder
+                .build_int_compare(
+                    IntPredicate::EQ,
+                    b_i,
+                    i32t.const_int(di as u64, false),
+                    &nm("is"),
+                )
+                .unwrap();
+            ranked[di] = builder.build_or(ranked[di], is, &nm("rk")).unwrap();
+            rank[di] = builder
+                .build_select(
+                    is,
+                    i32t.const_int(r as u64 + 1, false),
+                    rank[di],
+                    &nm("rank"),
+                )
+                .unwrap()
+                .into_int_value();
+        }
+    }
+    // Cycle 45: the timed event table (appended after every earlier cell).
+    let timed = cp
+        .timed
+        .as_ref()
+        .map(|tp| build_timed_init(builder, st, sr, tp, print_ctx, cp.sigctl.as_ref(), &sigs));
+    // Cycle 46: the run-time queue block (appended after every earlier cell).
+    let queue = cp
+        .queue
+        .as_ref()
+        .map(|q| build_queue_init(module, builder, st, sr, q, print_ctx));
+    // Cycle 59 (B67): the queue-driven osc~ increment cells start at the creation arg's increment
+    // (sPhasor_k_init, quotes paramsig-cycle59 [S4]: the constant osc~'s own `inc`).
+    let queue = queue.map(|mut qr| {
+        if let Some(q) = cp.queue.as_ref() {
+            for (node, c) in &q.osc_cells {
+                if let Some(slot) = slot_of(*node) {
+                    if oscs[slot].f2sc.is_some() {
+                        continue;
+                    }
+                    let w = qr.cells_off + *c as usize;
+                    builder
+                        .build_store(qwc(builder, qr.base, w, "q.oscinc"), oscs[slot].inc)
+                        .unwrap();
+                    if q.phasor_nodes.contains(node) {
+                        // Cycle 67: a queue-driven phasor~ (sPhasor_k_init: the creation arg's increment).
+                        qr.phasor_words.push((*node, slot, w));
+                    } else {
+                        qr.inc_words.push((*node, slot, w));
+                    }
+                }
+            }
+            for (node, c) in &q.sig_cells {
+                qr.sig_words.push((*node, qr.cells_off + *c as usize));
+            }
+            // Cycle 68 (w1-fm4, Rule E): an osc~ whose phase the queue sets: its (bits, flag) cells (both 0 at init).
+            for (node, c) in &q.phase_cells {
+                if let Some(slot) = slot_of(*node) {
+                    qr.phase_words.push((slot, qr.cells_off + *c as usize));
+                }
+            }
+        }
+        qr
+    });
+    let rt = CtlRt {
+        now,
+        ev,
+        sts,
+        ord,
+        ndisp: nd,
+        disp_ops,
+        lines,
+        kph,
+        kosc,
+        sigs,
+        k,
+        timed,
+        queue,
+    };
+    // The loadbang instant (ts 0): delivered before sample 0.
+    emit_rt_ops(builder, f32t, i32t, &root_ops, &rt, oscs);
+    rt
+}

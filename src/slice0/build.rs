@@ -1,0 +1,1514 @@
+//! The public module builders and the graph walk (`build_graph_module_inner`).
+
+use super::*;
+
+/// Build the `pdlang_render` module for an arbitrary (in-scope) patch by WALKING
+/// THE PARSED GRAPH — the single lowering pass that replaces the two cycle-10
+/// chain builders. It finds the `dac~`, resolves the `Signal` feeding each of
+/// its inlets (0 = L, 1 = R) from the parsed edges, allocates one phase slot per
+/// `osc~` in first-encounter order, and in the inner loop evaluates each inlet's
+/// signal and stores it. Scope: `osc~`/`sig~`/`*~`/`+~`/`-~`/`/~`/`dac~` (both
+/// scalar and two-signal binops; `sig~` a constant source); any other object or
+/// missing endpoint is a hard error (C6). Reuses the existing `osc_sample` +
+/// plain `build_float_mul` / `build_float_add` / `build_float_sub` /
+/// `build_float_div` and a `sig~` `ConstantFP` — no new kernel, 0 fast-math.
+///
+/// Output geometry matches the osc~/dac~ slice: stereo, block-major,
+/// `[bs L][bs R]` within each block (see the module header + `render_driver.c`).
+pub fn build_module_from_graph<'ctx>(
+    ctx: &'ctx Context,
+    name: &str,
+    patch: &Patch,
+) -> Result<Module<'ctx>, String> {
+    build_module_from_graph_seeded(ctx, name, patch, None)
+}
+
+/// `build_module_from_graph` with the per-build `noise~` seeds (cycle 21, D45).
+///
+/// `noise_seeds[k]` is the integer seed of the k-th `noise~` object of the patch
+/// in FILE order (ascending parsed node index, counting every `noise~` node,
+/// connected or not). hvcc reduces objects in that order and bakes one
+/// `cRandom_init(.., <seed>)` per noise~ into its C; the harness prints them
+/// (`--print-hvcc-seeds`, cRandom_init order) and the CLI takes them as
+/// `--noise-seed s1[,s2..]`. A patch with a reachable noise~ and NO seeds is an
+/// honest HARD ERROR (C6): hvcc has no canonical seed — it draws a fresh one per
+/// build — so there is no default pdlang could truthfully claim to match. A seed
+/// count different from the patch's noise~ count is likewise a hard error.
+pub fn build_module_from_graph_seeded<'ctx>(
+    ctx: &'ctx Context,
+    name: &str,
+    patch: &Patch,
+    noise_seeds: Option<&[i64]>,
+) -> Result<Module<'ctx>, String> {
+    build_graph_module(
+        ctx,
+        name,
+        patch,
+        noise_seeds,
+        StateAbi::Render,
+        DEFAULT_MAX_SR,
+    )
+}
+
+/// `build_module_from_graph_seeded` with an explicit compile-time maximum sample
+/// rate (cycle 32, Plan D62 Option A): the capacity of every `delwrite~` table
+/// is its size at `max_sr`. No effect on patches without delay lines.
+pub fn build_module_from_graph_opts<'ctx>(
+    ctx: &'ctx Context,
+    name: &str,
+    patch: &Patch,
+    noise_seeds: Option<&[i64]>,
+    max_sr: u32,
+) -> Result<Module<'ctx>, String> {
+    build_graph_module(ctx, name, patch, noise_seeds, StateAbi::Render, max_sr)
+}
+
+/// `build_ctx_module_from_graph_seeded` with an explicit compile-time maximum
+/// sample rate (cycle 32, see `build_module_from_graph_opts`).
+pub fn build_ctx_module_from_graph_opts<'ctx>(
+    ctx: &'ctx Context,
+    name: &str,
+    patch: &Patch,
+    noise_seeds: Option<&[i64]>,
+    max_sr: u32,
+) -> Result<Module<'ctx>, String> {
+    build_graph_module(ctx, name, patch, noise_seeds, StateAbi::Ctx, max_sr)
+}
+
+/// The persistent-state ABI module for the SAME graphs (and the same hard
+/// errors) as `build_module_from_graph_seeded` (cycle 24, Plan D48 / R13):
+/// ```c
+/// int32_t pdlang_ctx_size(void);                     /* bytes, 16-aligned */
+/// void    pdlang_init(void *ctx, double sr);         /* zero/seed all state */
+/// void    pdlang_process(void *ctx, float *out, int32_t n); /* one block */
+/// ```
+/// Every cell that is an `alloca` in `pdlang_render` lives in the host-owned
+/// ctx (flat 4-byte slots, allocation order — docs/STATE-ABI.md); `pdlang_init`
+/// runs today's exact init instruction sequence and stores the k-rate constants
+/// in ctx; `pdlang_process` runs the shared per-sample body for one block
+/// (`out[0..n)` = L, `out[n..2n)` = R). No arithmetic differs from the render
+/// path, so init + per-block process is bit-identical to `pdlang_render`.
+pub fn build_ctx_module_from_graph_seeded<'ctx>(
+    ctx: &'ctx Context,
+    name: &str,
+    patch: &Patch,
+    noise_seeds: Option<&[i64]>,
+) -> Result<Module<'ctx>, String> {
+    build_graph_module(ctx, name, patch, noise_seeds, StateAbi::Ctx, DEFAULT_MAX_SR)
+}
+
+/// hvcc's `dac~` channel map (cycle 36, B24): for pdlang's two output channels
+/// (L = 0, R = 1) the dac~ inlet feeding it, if any. hvcc parses each arg with
+/// Python's `int()` (PdAudioIoObject.py:50), gives the dac~ one inlet per arg
+/// (HLangDac.py:37) and adds inlet i into output buffer `args[i] - 1`
+/// (HLangDac.py:46-50); no args = channels `[1, 2]`. hvcc renders
+/// `max(channels)` buffers (HeavyGraph.py:894), so a `dac~ 1` patch has ONE
+/// channel there and pdlang's R stays `+0.0`. Hard errors (pdlang's shims are
+/// fixed stereo; shapes not proven against hvcc): a channel outside 1..2, a
+/// non-integer arg, two inlets on one channel (the order of the two `__add~f`
+/// into one buffer is not verified), and an edge into an inlet the args do not
+/// create.
+fn dac_channel_map(patch: &Patch, dac: &pdparse::Node) -> Result<[Option<usize>; 2], String> {
+    if dac.body.is_empty() {
+        return Ok([Some(0), Some(1)]);
+    }
+    let mut chan: [Option<usize>; 2] = [None, None];
+    for (i, tok) in dac.body.iter().enumerate() {
+        let digits = tok.strip_prefix('+').unwrap_or(tok);
+        if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(format!(
+                "dac~ (node {}) channel argument `{}` is not an integer (hvcc parses it with \
+                 int())",
+                dac.index, tok
+            ));
+        }
+        let c: u64 = digits.parse().unwrap_or(u64::MAX);
+        if !(1..=2).contains(&c) {
+            return Err(format!(
+                "dac~ (node {}) channel {} is outside 1..2: pdlang renders stereo only",
+                dac.index, tok
+            ));
+        }
+        let c = (c - 1) as usize;
+        if let Some(j) = chan[c] {
+            return Err(format!(
+                "dac~ (node {}) inlets {} and {} both write channel {}: two dac~ inlets on one \
+                 channel are not verified against hvcc",
+                dac.index,
+                j,
+                i,
+                c + 1
+            ));
+        }
+        chan[c] = Some(i);
+    }
+    if let Some(e) = patch
+        .edges
+        .iter()
+        .find(|e| e.dst_node == dac.index && e.dst_inlet >= dac.body.len())
+    {
+        return Err(format!(
+            "dac~ (node {}) has {} inlet(s) but node {} connects to inlet {}",
+            dac.index,
+            dac.body.len(),
+            e.src_node,
+            e.dst_inlet
+        ));
+    }
+    Ok(chan)
+}
+
+/// The one graph-walk lowering behind both ABIs (`abi` picks where state lives
+/// and which entry points are emitted; the per-sample lowering is shared).
+/// Cycle 48 (B50): the lowering below, then — only for a patch it ACCEPTED, so no
+/// refused patch changes its diagnostic (B26) — `control::check_lowered_classes`:
+/// a box of a class pdlang does not lower is refused wherever it sits instead of
+/// being dropped because neither the signal walk nor the control plan reached it.
+fn build_graph_module<'ctx>(
+    ctx: &'ctx Context,
+    name: &str,
+    patch: &Patch,
+    noise_seeds: Option<&[i64]>,
+    abi: StateAbi,
+    max_sr: u32,
+) -> Result<Module<'ctx>, String> {
+    // Cycle 51 (B19 step 14): hvcc's GUI value objects as pd2hv builds them (a GUI whose
+    // reading is not proven is left as it was, so its refusal is unchanged).
+    // Cycle 56: a message into a cyclone bitwise abstraction goes nowhere in hvcc (dropped, with
+    // the message chain that only fed it); every other patch is unchanged.
+    let cyc = crate::control::drop_cyclone_bitwise_messages(patch);
+    // Cycle 57 (B65 a): a control-only inlet of a cyclone comparison gets pd2hv's `var` (sig~).
+    let cyc = crate::control::insert_cyclone_cmp_vars(&cyc);
+    // Cycle 59 (B67, B65 e): a control-only inlet of a VANILLA signal binop gets pd2hv's `var` too.
+    let cyc = crate::control::insert_binop_vars(&cyc);
+    let desugared = crate::control::desugar_gui(&cyc);
+    let patch = &desugared;
+    let m = build_graph_module_inner(ctx, name, patch, noise_seeds, abi, max_sr)?;
+    crate::control::check_lowered_classes_env(
+        patch,
+        matches!(abi, StateAbi::Ctx),
+        // Cycle 64: only a module whose queue lowered the env~s (their kernels exist) admits them.
+        m.get_function("pdlang_env_init0").is_some(),
+    )?;
+    Ok(m)
+}
+
+fn build_graph_module_inner<'ctx>(
+    ctx: &'ctx Context,
+    name: &str,
+    patch: &Patch,
+    noise_seeds: Option<&[i64]>,
+    abi: StateAbi,
+    max_sr: u32,
+) -> Result<Module<'ctx>, String> {
+    // Resolve the two dac~ inlets to signal trees, interning oscillators in
+    // first-encounter order (L inlet first, then R) so phase-slot allocation
+    // order matches the hand-built osc~/dac~ builder for test-osc.pd.
+    // Cycle 40 (B34): `inf` / `nan` creation-arg text is refused first.
+    crate::pdparse::check_nonfinite_args(patch)?;
+    let dac = patch.nodes.iter().find(|n| n.name == "dac~");
+    // Cycle 39: a patch with a `print` op may have no dac~ (hvcc's control tests:
+    // test-print.pd); it renders silent stereo. Every other dac~-less patch keeps
+    // the historical error, decided BEFORE the control plan so no diagnostic moves.
+    let plan_prints = |p: &Option<ControlPlan>| {
+        p.as_ref()
+            .map(|c| {
+                c.all_ops().any(|o| matches!(o, CtlOp::Print { .. }))
+                    // Cycle 45: a timed plan's print events.
+                    || c.timed.as_ref().map(|t| t.has_print()).unwrap_or(false)
+                    // Cycle 46: a run-time queue plan's prints.
+                    || c.queue.as_ref().map(|q| q.has_print()).unwrap_or(false)
+                    // Cycle 55: a run-time queue plan's host output calls (test_midi_out: no dac~, no print).
+                    || c.queue.as_ref().map(|q| q.has_host_send()).unwrap_or(false)
+                    // Cycle 53: a `threshold~` whose bangs reach a print (run-time prints).
+                    || c
+                        .sigctl
+                        .as_ref()
+                        .and_then(|s| s.thr.as_ref())
+                        .map(|t| t.outs.iter().any(|o| !o.is_empty()))
+                        .unwrap_or(false)
+            })
+            .unwrap_or(false)
+    };
+    if dac.is_none() {
+        // A dac~-less patch that contains a `print` object reports its control
+        // diagnostic (the reason it cannot print); any other keeps the old text.
+        let has_print_obj = patch.nodes.iter().any(|n| n.name == "print")
+            // Cycle 55: a MIDI patch (hvcc's test_midi_out vectors have no dac~ and no print) reports
+            // its control diagnostic too, not "patch has no dac~ node".
+            || patch
+                .nodes
+                .iter()
+                .any(|n| crate::control::is_midi_obj(n) || n.name == "midiout")
+            // Cycle 58: so does a patch with a host parameter (an extern receive / send).
+            || crate::control::has_host_param(patch);
+        // Cycle 40: a dac~-less patch made ONLY of lowered control objects
+        // (hvcc's test-empty_patch / test-hanging_binop: no dac~, no print op)
+        // renders silent stereo too (docs/STATE-ABI.md).
+        match ControlPlan::build(patch) {
+            Ok(ref p) if plan_prints(p) || crate::control::is_control_only(patch) => {}
+            Err(e) if has_print_obj => return Err(e),
+            // Cycle 47: a shape hvcc rejects too (its expect-error vectors, e.g.
+            // test_trigger_invalid_args: a lone `t f 1 2 b a e`) names its cause.
+            Err(e) if e.contains(crate::control::HVCC_REJECTS) => return Err(e),
+            _ => return Err("patch has no dac~ node".to_string()),
+        }
+    }
+
+    let mut oscs_order: Vec<(usize, f64)> = Vec::new();
+    let mut lops_order: Vec<(usize, f32, FilterKind)> = Vec::new();
+    let mut noises_order: Vec<usize> = Vec::new();
+    // Signal s~/r~ plan (cycle 23, D47): hvcc's var write/read order, computed
+    // once from the whole patch (a patch with no s~/r~ gets an empty plan).
+    // Control first (cycle 35): its section-5 hard errors name the control cause.
+    let ctl_plan = ControlPlan::build(patch)?;
+    // Cycle 52 (D102): one warning per receive name with no in-patch sender, on stderr (the
+    // emitted module is unaffected).
+    if let Some(c) = &ctl_plan {
+        for w in &c.warnings {
+            eprintln!("{}", w);
+        }
+    }
+    let mut srp = SendRecvPlan::build(patch)?;
+    srp.ctl = ctl_plan;
+    // Cycle 61 (B66): `adc~` is lowered on the ctx ABI only (an input buffer, `pdlang_process_in`);
+    // the render ABI (`pdlang_render`, the sweep oracle path) keeps its refusal text.
+    if matches!(abi, StateAbi::Ctx) {
+        srp.adc_ok = true;
+        srp.num_inputs = adc_num_inputs(patch)?;
+    }
+    let srp = srp;
+    let has_print = plan_prints(&srp.ctl);
+    // A dac~ inlet with NO connection renders silence, as hvcc's (its output
+    // buffer is zeroed and nothing is added). Needed by hvcc's verbatim
+    // test-send_receive.pd (dac~ inlet 1 unconnected). A connected inlet takes
+    // the unchanged path, so every prior patch's IR is untouched.
+    let dac_index = dac.map(|d| d.index).unwrap_or(usize::MAX);
+    let dac_inlet_connected = |k: usize| {
+        dac.is_some()
+            && patch
+                .edges
+                .iter()
+                .any(|e| e.dst_node == dac_index && e.dst_inlet == k)
+    };
+    // Cycle 36 (B24): hvcc routes dac~ inlet i to output channel args[i] - 1
+    // (HLangDac.py:46-50; no args = [1, 2], PdAudioIoObject.py:47-51). `chan[c]`
+    // is the dac~ inlet feeding pdlang's output channel c (L = 0, R = 1); the
+    // no-arg / `dac~ 1 2` / `dac~ 1` maps are the identity, so their IR is unchanged.
+    let chan = match dac {
+        Some(d) => dac_channel_map(patch, d)?,
+        None => [None, None],
+    };
+    let chan_connected = |c: usize| chan[c].map(dac_inlet_connected).unwrap_or(false);
+    let sig_l = if chan_connected(0) {
+        Some(resolve_signal(
+            patch,
+            dac_index,
+            chan[0].expect("connected channel has an inlet"),
+            &mut oscs_order,
+            &mut lops_order,
+            &mut noises_order,
+            &srp,
+        )?)
+    } else {
+        None
+    };
+    let sig_r = if chan_connected(1) {
+        Some(resolve_signal(
+            patch,
+            dac_index,
+            chan[1].expect("connected channel has an inlet"),
+            &mut oscs_order,
+            &mut lops_order,
+            &mut noises_order,
+            &srp,
+        )?)
+    } else {
+        None
+    };
+    if dac.is_some() && sig_l.is_none() && sig_r.is_none() && !has_print {
+        return Err(format!("dac~ (node {}) has no connected inlet", dac_index));
+    }
+    // The input of every interned one-sample var's s~ (resolved AFTER the dac~
+    // trees, so prior patches' slot order is unchanged; resolving a var input
+    // may intern further vars, hence the index loop).
+    let mut var_inputs: Vec<Signal> = Vec::new();
+    while var_inputs.len() < srp.vars.borrow().len() {
+        let s = srp.vars.borrow()[var_inputs.len()];
+        var_inputs.push(resolve_signal(
+            patch,
+            s,
+            0,
+            &mut oscs_order,
+            &mut lops_order,
+            &mut noises_order,
+            &srp,
+        )?);
+    }
+    let var_sends: Vec<usize> = srp.vars.borrow().clone();
+
+    // Delay lines (cycle 32): the tables of every reached delread~, in
+    // first-use order, and each table's writer input (resolved AFTER the dac~
+    // trees and s~ vars, so no prior patch's slot order changes; a writer's
+    // input may reach more readers of its own table — feedback — hence the loop).
+    let dp = &srp.delay;
+    let mut del_tables: Vec<usize> = Vec::new();
+    let mut del_inputs: Vec<Option<Signal>> = Vec::new();
+    loop {
+        for ri in dp.used.borrow().iter() {
+            let t = dp.readers[*ri].table;
+            if !del_tables.contains(&t) {
+                del_tables.push(t);
+            }
+        }
+        // vd~ tables (cycle 33) after every fixed-reader table: a patch without
+        // vd~ keeps its table order (and IR) unchanged.
+        for vi in dp.used_vd.borrow().iter() {
+            let t = dp.vds[*vi].table;
+            if !del_tables.contains(&t) {
+                del_tables.push(t);
+            }
+        }
+        if del_inputs.len() == del_tables.len() {
+            break;
+        }
+        let tb = &dp.tables[del_tables[del_inputs.len()]];
+        if tb.bare.is_some() {
+            // Bare vd~ table (cycle 33): never written, no input.
+            del_inputs.push(None);
+            continue;
+        }
+        let w = tb.writer;
+        del_inputs.push(Some(resolve_signal(
+            patch,
+            w,
+            0,
+            &mut oscs_order,
+            &mut lops_order,
+            &mut noises_order,
+            &srp,
+        )?));
+    }
+    let del_used: Vec<usize> = dp.used.borrow().clone();
+    let vd_used: Vec<usize> = dp.used_vd.borrow().clone();
+    // Cycle 53: the signal into each signal -> control object's inlet 0 (resolved after every
+    // earlier tree, so no other patch's slot order changes). Only its SIGNAL connections count
+    // (its messages are the control plan's); none = hvcc's zero buffer; a fan-in is refused.
+    let sc_input = |node: Option<usize>,
+                    oscs_order: &mut Vec<(usize, f64)>,
+                    lops_order: &mut Vec<(usize, f32, FilterKind)>,
+                    noises_order: &mut Vec<usize>|
+     -> Result<Option<Signal>, String> {
+        let node = match node {
+            Some(n) => n,
+            None => return Ok(None),
+        };
+        let sig: Vec<&pdparse::Edge> = patch
+            .edges
+            .iter()
+            .filter(|e| {
+                e.dst_node == node
+                    && e.dst_inlet == 0
+                    && patch
+                        .node(e.src_node)
+                        .map(crate::pdparse::sig_src_node)
+                        .unwrap_or(false)
+            })
+            .collect();
+        match sig.as_slice() {
+            [] => Ok(None),
+            [e] => Ok(Some(resolve_edge(
+                patch,
+                e,
+                node,
+                0,
+                oscs_order,
+                lops_order,
+                noises_order,
+                &srp,
+            )?)),
+            _ => Err(format!(
+                "control: node {} inlet 0 has {} signal connections: a signal fan-in into a \
+                 signal -> control object is not verified (cycle 53)",
+                node,
+                sig.len()
+            )),
+        }
+    };
+    let scp = srp.ctl.as_ref().and_then(|c| c.sigctl.clone());
+    // Cycle 56: one input per `snapshot~` (SigCtl::snaps order); a single `snapshot~` resolves
+    // exactly as in cycle 53 (same slot interning order).
+    let mut sig_snap: Vec<Option<Signal>> = Vec::new();
+    for sn in scp.as_ref().map(|s| s.snaps.clone()).unwrap_or_default() {
+        sig_snap.push(sc_input(
+            Some(sn),
+            &mut oscs_order,
+            &mut lops_order,
+            &mut noises_order,
+        )?);
+    }
+    let sig_thr = sc_input(
+        scp.as_ref().and_then(|s| s.thr.as_ref().map(|t| t.node)),
+        &mut oscs_order,
+        &mut lops_order,
+        &mut noises_order,
+    )?;
+    // Cycle 64 (B70): the signal into each queue-lowered env~ (plan order), resolved after every earlier
+    // tree (no other patch's slot order changes).
+    let env_nodes: Vec<usize> = srp
+        .ctl
+        .as_ref()
+        .and_then(|c| c.queue.as_ref())
+        .map(|q| q.envs.iter().map(|e| e.node).collect())
+        .unwrap_or_default();
+    let mut sig_env: Vec<Option<Signal>> = Vec::new();
+    for en in env_nodes {
+        sig_env.push(sc_input(
+            Some(en),
+            &mut oscs_order,
+            &mut lops_order,
+            &mut noises_order,
+        )?);
+    }
+    // Cycle 67 (w1-fm3, Rule C): the signal into each queue-lowered snapshot~ (plan order), resolved after
+    // every earlier tree (no other patch's slot order changes). A nested patch with >= 2 of them: their plan
+    // order must be hvcc's per-graph order (HvGraphs), else refused.
+    let qsnap_nodes: Vec<usize> = srp
+        .ctl
+        .as_ref()
+        .and_then(|c| c.queue.as_ref())
+        .map(|q| q.snaps.iter().map(|s| s.node).collect())
+        .unwrap_or_default();
+    // Cycle 70 (w1-fm6, Rule G): in a nested patch with >= 2 of them, the per-sample `__hv_sample_f` calls run in
+    // hvcc's per-graph signal order ([O1]-[O10]; equal-ts FIFO [S4]) whatever the plan order; a pair whose order
+    // the model does not prove is refused with its cause. Every other patch: plan order (identity, same IR).
+    // (`hv_tree`: S5 or historical flattening -- a sub-patch with snapshot~ and no outlet~ is historical, and its
+    // plan order is NOT hvcc's order in general: probes p70a-c, which master renders in the wrong order.)
+    let qsnap_order: Vec<usize> = if qsnap_nodes.len() >= 2 && !patch.hv_tree.is_empty() {
+        hv_snap_order(patch, &qsnap_nodes)?
+    } else {
+        (0..qsnap_nodes.len()).collect()
+    };
+    let mut sig_qsnap: Vec<Option<Signal>> = Vec::new();
+    for sn in qsnap_nodes {
+        sig_qsnap.push(sc_input(
+            Some(sn),
+            &mut oscs_order,
+            &mut lops_order,
+            &mut noises_order,
+        )?);
+    }
+
+    // hvcc's fma_replacement (cycle 26, R16): rewrite the resolved trees AFTER
+    // resolution, so slot interning order (and every non-fusing patch's IR) is
+    // unchanged.
+    let fma_plan = FmaPlan::build(patch, &srp);
+    let sig_l = sig_l.map(|s| fma_plan.apply(s)).transpose()?;
+    let sig_r = sig_r.map(|s| fma_plan.apply(s)).transpose()?;
+    let sig_snap = sig_snap
+        .into_iter()
+        .map(|s| s.map(|s| fma_plan.apply(s)).transpose())
+        .collect::<Result<Vec<Option<Signal>>, String>>()?;
+    let sig_thr = sig_thr.map(|s| fma_plan.apply(s)).transpose()?;
+    let sig_env = sig_env
+        .into_iter()
+        .map(|s| s.map(|s| fma_plan.apply(s)).transpose())
+        .collect::<Result<Vec<Option<Signal>>, String>>()?;
+    let sig_qsnap = sig_qsnap
+        .into_iter()
+        .map(|s| s.map(|s| fma_plan.apply(s)).transpose())
+        .collect::<Result<Vec<Option<Signal>>, String>>()?;
+    let var_inputs = var_inputs
+        .into_iter()
+        .map(|s| fma_plan.apply(s))
+        .collect::<Result<Vec<Signal>, String>>()?;
+    let del_inputs = del_inputs
+        .into_iter()
+        .map(|s| s.map(|s| fma_plan.apply(s)).transpose())
+        .collect::<Result<Vec<Option<Signal>>, String>>()?;
+    // Compile-time capacity per used table at `max_sr` (Option A, D62).
+    let del_caps: Vec<u32> = del_tables
+        .iter()
+        .map(|t| {
+            let tb = &dp.tables[*t];
+            let cap = match tb.bare {
+                Some(n) => n as u64,
+                None => delay_size_at(max_sr, tb.wms),
+            };
+            if cap > DELAY_MAX_CAP as u64 {
+                Err(format!(
+                    "delwrite~ (node {}) `{}` needs {} samples at the max sample rate {} Hz: \
+                     more than the {} supported",
+                    tb.writer, tb.name, cap, max_sr, DELAY_MAX_CAP
+                ))
+            } else {
+                Ok(cap as u32)
+            }
+        })
+        .collect::<Result<Vec<u32>, String>>()?;
+
+    // Per-noise~ init state from its seed (file-order rank among ALL noise~).
+    let mut all_noise: Vec<usize> = patch
+        .nodes
+        .iter()
+        .filter(|n| n.name == "noise~")
+        .map(|n| n.index)
+        .collect();
+    all_noise.sort_unstable();
+    // Supplied seeds must match the patch's noise~ count even when no noise~
+    // is reachable (a stray seed list is a caller mistake, not silently dropped).
+    if let Some(seeds) = noise_seeds {
+        if seeds.len() != all_noise.len() {
+            return Err(format!(
+                "patch has {} noise~ object(s) but {} noise seed(s) were supplied",
+                all_noise.len(),
+                seeds.len()
+            ));
+        }
+    }
+    let noise_inits: Vec<i32> = if noises_order.is_empty() {
+        Vec::new()
+    } else {
+        let seeds = noise_seeds.ok_or_else(|| {
+            format!(
+                "patch has {} noise~ object(s) but no seed was supplied: hvcc draws a fresh \
+                 `random` seed per build, so pdlang needs the build's seed(s) explicitly \
+                 (--noise-seed s1[,s2..], file order; read them from hvcc's generated C)",
+                all_noise.len()
+            )
+        })?;
+        noises_order
+            .iter()
+            .map(|ni| {
+                let rank = all_noise
+                    .iter()
+                    .position(|a| a == ni)
+                    .expect("noise~ node listed");
+                hv_noise_init_state(seeds[rank])
+            })
+            .collect()
+    };
+
+    let module = ctx.create_module(name);
+    let builder = ctx.create_builder();
+
+    let f32t = ctx.f32_type();
+    let f64t = ctx.f64_type();
+    let i32t = ctx.i32_type();
+    let i64t = ctx.i64_type();
+    let f32ptr = ctx.ptr_type(AddressSpace::default());
+    let i8ptr = ctx.ptr_type(AddressSpace::default());
+    let voidt = ctx.void_type();
+
+    // llvm.fma.f32 — the same true FMA the osc~ kernel uses (SLICE0-OSC-NOTES §2).
+    let fma_ty = f32t.fn_type(&[f32t.into(), f32t.into(), f32t.into()], false);
+    let fma_fn = module.add_function("llvm.fma.f32", fma_ty, None);
+
+    // The init-side function. Render ABI: `void pdlang_render(float* out,
+    // double sr, i32 blockSize, i32 numBlocks)` — init AND the block loop in one
+    // call (byte-identical to every prior cycle). Ctx ABI (cycle 24, D48):
+    // `void pdlang_init(void* ctx, double sr)` — the SAME init instruction
+    // sequence, but every state cell lives in the host-owned `ctx` and the
+    // k-rate constants are stored there for `pdlang_process` to load.
+    let (func, sr, render_params, st) = match abi {
+        StateAbi::Render => {
+            let fn_ty = voidt.fn_type(
+                &[f32ptr.into(), f64t.into(), i32t.into(), i32t.into()],
+                false,
+            );
+            let func = module.add_function("pdlang_render", fn_ty, Some(Linkage::External));
+            let entry = ctx.append_basic_block(func, "entry");
+            builder.position_at_end(entry);
+            let out = func.get_nth_param(0).unwrap().into_pointer_value();
+            let sr = func.get_nth_param(1).unwrap().into_float_value();
+            let bs = func.get_nth_param(2).unwrap().into_int_value();
+            let nblk = func.get_nth_param(3).unwrap().into_int_value();
+            (func, sr, Some((out, bs, nblk)), StateAlloc::new(None))
+        }
+        StateAbi::Ctx => {
+            let fn_ty = voidt.fn_type(&[i8ptr.into(), f64t.into()], false);
+            let func = module.add_function("pdlang_init", fn_ty, Some(Linkage::External));
+            let entry = ctx.append_basic_block(func, "entry");
+            builder.position_at_end(entry);
+            let ctxp = func.get_nth_param(0).unwrap().into_pointer_value();
+            ctxp.set_name("ctx");
+            let sr = func.get_nth_param(1).unwrap().into_float_value();
+            sr.set_name("sr");
+            (func, sr, None, StateAlloc::new(Some(ctxp)))
+        }
+    };
+
+    // --- phase increments: one per oscillator, in first-encounter order ------
+    // (Computed up front, exactly as the hand-built osc~/dac~ builder does, so
+    // the SSA naming sequence is identical for test-osc.pd → byte-identical IR.)
+    let two32 = f64t.const_float(4294967296.0);
+    let incs: Vec<IntValue> = oscs_order
+        .iter()
+        .map(|(_, freq)| freq_to_inc(&builder, f64t, i32t, sr, two32, *freq))
+        .collect();
+
+    // --- one phase accumulator (uint32) per oscillator -----------------------
+    // The first two slots keep the historical names phase_l / phase_r so the
+    // two-oscillator osc~/dac~ shape stays byte-identical; a third+ oscillator
+    // (not reachable in the osc~/*~/dac~ scope today) would get phaseN.
+    let phase_name = |i: usize| -> String {
+        match i {
+            0 => "phase_l".to_string(),
+            1 => "phase_r".to_string(),
+            n => format!("phase{}", n),
+        }
+    };
+    let phase_ptrs: Vec<PointerValue> = (0..oscs_order.len())
+        .map(|i| st.alloc(&builder, i32t.into(), &phase_name(i)))
+        .collect();
+    for p in &phase_ptrs {
+        builder.build_store(*p, i32t.const_zero()).unwrap();
+    }
+
+    // Signal-rate phasor~ slots (cycle 35): one `f2sc = (float)(2^32 / sr)`
+    // (`sPhasor_init`), emitted ONLY when such a slot exists.
+    let mut sig_slots: Vec<usize> = srp
+        .ctl
+        .as_ref()
+        .map(|c| {
+            c.phasors
+                .iter()
+                .filter(|p| p.1 == PhasorMode::Signal)
+                .filter_map(|p| oscs_order.iter().position(|(ni, _)| *ni == p.0))
+                .collect()
+        })
+        .unwrap_or_default();
+    // Cycle 42 (B38): a signal-frequency osc~'s inner `__phasor~f` shares the
+    // same f2sc (`sPhasor_init`); appended, so cycle-35 slots are unchanged.
+    for (i, (ni, _)) in oscs_order.iter().enumerate() {
+        if osc_signal_driven(patch, *ni) && !sig_slots.contains(&i) {
+            sig_slots.push(i);
+        }
+    }
+    let f2sc = if sig_slots.is_empty() {
+        None
+    } else {
+        let q = builder.build_float_div(two32, sr, "phs_2_32_sr").unwrap();
+        Some(builder.build_float_trunc(q, f32t, "phs_f2sc").unwrap())
+    };
+    let oscs: Vec<OscInstance> = oscs_order
+        .iter()
+        .enumerate()
+        .map(|(i, (node_index, _))| OscInstance {
+            node_index: *node_index,
+            phase_ptr: phase_ptrs[i],
+            inc: incs[i],
+            f2sc: if sig_slots.contains(&i) { f2sc } else { None },
+        })
+        .collect();
+    // node_index is retained for provenance/debuggability of the instance table.
+    debug_assert!(oscs.iter().all(|o| patch.node(o.node_index).is_some()));
+
+    // --- lop~ / hip~ init (cycle 19 D43, cycle 20 D44): hvcc's loadbang control
+    // chains, folded. Emitted ONLY when the patch has a lop~ or hip~ (so every
+    // filter-free module, incl. test-osc.pd, is byte-identical; a lop~-only module
+    // is byte-identical to cycle 19). The hip~ chain is in the Hip arm below. lop~
+    // reproduces hvcc's f32 control math in its order (evidence §1):
+    //   sr_f = (float) sr                          cSystem "samplerate"
+    //   w    = (sr_f != 0) ? 6.28319f / sr_f : 0   cBinop DIVIDE (msg `6.28319 $1`)
+    //   k    = fminf(fc * w, 1.0f)                 cBinop MULTIPLY, then MIN 1
+    //   k    = fmaxf(k, 0.0f)                      cBinop MAX 0      (clip 0 1)
+    //   b    = k - 1.0f                            cBinop SUBTRACT 1 -> sig~
+    // computed once from the RUNTIME sample rate; one zeroed f32 `ym` per lop~.
+    let lops: Vec<FilterInstance> = if lops_order.is_empty() {
+        Vec::new()
+    } else {
+        // Shared prefix. With any lop~ present it is EXACTLY cycle 19's
+        // (srf, wdiv, srnz, w — same names, same order), so lop~-only modules are
+        // byte-identical; a hip~-only module emits just `sr_f` + the sr != 0 test
+        // (hip~'s divide is per-instance: `(max(fc,1) * 6.28319f) / sr`).
+        let any_lop = lops_order.iter().any(|(_, _, k)| *k == FilterKind::Lop);
+        let zero = f32t.const_float(0.0);
+        let one = f32t.const_float(1.0);
+        // The cycle-28 user filters (rpole~/rzero~/rzero_rev~) need no prefix:
+        // a module whose filters are ALL user filters emits none (`None`).
+        let prefix = if !lops_order.iter().any(|(_, _, k)| k.is_composite()) {
+            None
+        } else if any_lop {
+            let sr_f = builder.build_float_trunc(sr, f32t, "lop_srf").unwrap();
+            let w_div = builder
+                .build_float_div(f32t.const_float(HV_LOP_TWO_PI), sr_f, "lop_wdiv")
+                .unwrap();
+            let sr_nz = builder
+                .build_float_compare(inkwell::FloatPredicate::UNE, sr_f, zero, "lop_srnz")
+                .unwrap();
+            let w = builder
+                .build_select(sr_nz, w_div, zero, "lop_w")
+                .unwrap()
+                .into_float_value();
+            Some((sr_f, sr_nz, Some(w)))
+        } else if lops_order.iter().any(|(_, _, k)| *k == FilterKind::Hip) {
+            let sr_f = builder.build_float_trunc(sr, f32t, "hip_srf").unwrap();
+            let sr_nz = builder
+                .build_float_compare(inkwell::FloatPredicate::UNE, sr_f, zero, "hip_srnz")
+                .unwrap();
+            Some((sr_f, sr_nz, None))
+        } else {
+            // bp~-only module (cycle 22): same `sr_f` + `sr != 0` prefix, own names.
+            let sr_f = builder.build_float_trunc(sr, f32t, "bp_srf").unwrap();
+            let sr_nz = builder
+                .build_float_compare(inkwell::FloatPredicate::UNE, sr_f, zero, "bp_srnz")
+                .unwrap();
+            Some((sr_f, sr_nz, None))
+        };
+        let pre = || prefix.expect("composite prefix emitted when a lop~/hip~/bp~ exists");
+        lops_order
+            .iter()
+            .enumerate()
+            .map(|(i, (_, fc, kind))| match kind {
+                FilterKind::Lop => {
+                    let w = pre().2.expect("lop~ prefix emitted when any lop~ exists");
+                    let kx = builder
+                        .build_float_mul(f32t.const_float(*fc as f64), w, &format!("lop{}_kx", i))
+                        .unwrap();
+                    let kmin = build_fp_binop_intrinsic(
+                        &module,
+                        &builder,
+                        f32t,
+                        "llvm.minnum.f32",
+                        kx,
+                        one,
+                        &format!("lop{}_kmin", i),
+                    );
+                    let k = build_fp_binop_intrinsic(
+                        &module,
+                        &builder,
+                        f32t,
+                        "llvm.maxnum.f32",
+                        kmin,
+                        zero,
+                        &format!("lop{}_k", i),
+                    );
+                    let b = builder
+                        .build_float_sub(k, one, &format!("lop{}_b", i))
+                        .unwrap();
+                    let ym_ptr = st.alloc(&builder, f32t.into(), &format!("lop{}_ym", i));
+                    builder.build_store(ym_ptr, zero).unwrap();
+                    FilterInstance {
+                        kind: FilterKind::Lop,
+                        ym_ptr,
+                        k: Some(k),
+                        b,
+                        x1_ptr: None,
+                        g: None,
+                        bq: None,
+                        vc: None,
+                    }
+                }
+                FilterKind::Hip => {
+                    let (sr_f, sr_nz, _) = pre();
+                    // hvcc's hip~ loadbang chain (generated C, evidence §1), all f32:
+                    //   fce = fmaxf(fc, 1.0f)                   cBinop_k MAX 1
+                    //   wx  = fce * 6.28319f                    cBinop_k MULTIPLY
+                    //   w   = (sr_f != 0) ? wx / sr_f : 0       cBinop DIVIDE (k = sr)
+                    //   c0  = 1.0f - w                          msg `1 $1` -> SUBTRACT
+                    //   c   = fmaxf(fminf(c0, 1.0f), 0.0f)      clip 0 1 (MIN, MAX)
+                    //   g   = (c + 1.0f) * 0.5f                 t a a right (first)
+                    //   b   = c * -1.0f                         t a a left -> sig~
+                    let fce = build_fp_binop_intrinsic(
+                        &module,
+                        &builder,
+                        f32t,
+                        "llvm.maxnum.f32",
+                        f32t.const_float(*fc as f64),
+                        one,
+                        &format!("hip{}_fce", i),
+                    );
+                    let wx = builder
+                        .build_float_mul(
+                            fce,
+                            f32t.const_float(HV_LOP_TWO_PI),
+                            &format!("hip{}_wx", i),
+                        )
+                        .unwrap();
+                    let wdiv = builder
+                        .build_float_div(wx, sr_f, &format!("hip{}_wdiv", i))
+                        .unwrap();
+                    let w = builder
+                        .build_select(sr_nz, wdiv, zero, &format!("hip{}_w", i))
+                        .unwrap()
+                        .into_float_value();
+                    let c0 = builder
+                        .build_float_sub(one, w, &format!("hip{}_c0", i))
+                        .unwrap();
+                    let cmin = build_fp_binop_intrinsic(
+                        &module,
+                        &builder,
+                        f32t,
+                        "llvm.minnum.f32",
+                        c0,
+                        one,
+                        &format!("hip{}_cmin", i),
+                    );
+                    let c = build_fp_binop_intrinsic(
+                        &module,
+                        &builder,
+                        f32t,
+                        "llvm.maxnum.f32",
+                        cmin,
+                        zero,
+                        &format!("hip{}_c", i),
+                    );
+                    let c1 = builder
+                        .build_float_add(c, one, &format!("hip{}_c1", i))
+                        .unwrap();
+                    let g = builder
+                        .build_float_mul(c1, f32t.const_float(0.5), &format!("hip{}_g", i))
+                        .unwrap();
+                    let b = builder
+                        .build_float_mul(c, f32t.const_float(-1.0), &format!("hip{}_b", i))
+                        .unwrap();
+                    let ym_ptr = st.alloc(&builder, f32t.into(), &format!("hip{}_ym", i));
+                    builder.build_store(ym_ptr, zero).unwrap();
+                    let x1_ptr = st.alloc(&builder, f32t.into(), &format!("hip{}_x1", i));
+                    builder.build_store(x1_ptr, zero).unwrap();
+                    FilterInstance {
+                        kind: FilterKind::Hip,
+                        ym_ptr,
+                        k: None,
+                        b,
+                        x1_ptr: Some(x1_ptr),
+                        g: Some(g),
+                        bq: None,
+                        vc: None,
+                    }
+                }
+                FilterKind::Bp => {
+                    let (sr_f, sr_nz, _) = pre();
+                    // hvcc's bp~ loadbang chain (bp_coeffs_ir, evidence section 1),
+                    // then four zeroed f32 cells (sBiquad_k_init), allocated here
+                    // with every other filter state (centralised, PLAN R13).
+                    let node = patch
+                        .node(lops_order[i].0)
+                        .expect("bp~ slot node exists (interned by resolve_signal)");
+                    let (fc_n, q) = bp_args(node).expect("bp~ args validated by resolve_signal");
+                    debug_assert_eq!(fc_n.to_bits(), fc.to_bits());
+                    let (b0, a1, a2) =
+                        bp_coeffs_ir(&module, &builder, f32t, sr_f, sr_nz, *fc, q, i);
+                    let cell = |s: &str| {
+                        let p = st.alloc(&builder, f32t.into(), &format!("bp{}_{}", i, s));
+                        builder.build_store(p, zero).unwrap();
+                        p
+                    };
+                    let xm1 = cell("xm1");
+                    let xm2 = cell("xm2");
+                    let ym1 = cell("ym1");
+                    let ym2 = cell("ym2");
+                    FilterInstance {
+                        kind: FilterKind::Bp,
+                        ym_ptr: ym1,
+                        k: None,
+                        b: a1,
+                        x1_ptr: None,
+                        g: None,
+                        bq: Some(BiquadState {
+                            xm1,
+                            xm2,
+                            ym1,
+                            ym2,
+                            b0,
+                            b1: zero,
+                            b2: zero,
+                            a1,
+                            a2,
+                        }),
+                        vc: None,
+                    }
+                }
+                FilterKind::RPoleSig | FilterKind::RZeroSig | FilterKind::RZeroRevSig => {
+                    // Cycle 28 user filters: ONE zeroed f32 cell (`sRPole_init`
+                    // `ym = 0.0f` / `sDel1_init` `x = 0.0f`), no init constants
+                    // (the coefficient is a per-sample signal). `b` is unused.
+                    let nm = match kind {
+                        FilterKind::RPoleSig => format!("rpole{}_ym", i),
+                        _ => format!("rzero{}_x1", i),
+                    };
+                    let ym_ptr = st.alloc(&builder, f32t.into(), &nm);
+                    builder.build_store(ym_ptr, zero).unwrap();
+                    FilterInstance {
+                        kind: *kind,
+                        ym_ptr,
+                        k: None,
+                        b: zero,
+                        x1_ptr: None,
+                        g: None,
+                        bq: None,
+                        vc: None,
+                    }
+                }
+                FilterKind::BiquadArgs => {
+                    // biquad~ (cycle 31): sBiquad_k_init with the creation-arg
+                    // coefficients + the folded loadbang a1/a2 (`biquad_args`):
+                    // compile-time f32 constants (no sr dependence, no init code),
+                    // then four zeroed cells, centralised here (R13).
+                    let node = patch
+                        .node(lops_order[i].0)
+                        .expect("biquad~ slot node exists (interned by resolve_signal)");
+                    let (b0, b1, b2, a1, a2) =
+                        biquad_args(node).expect("biquad~ args validated by resolve_signal");
+                    let k = |v: f32| f32t.const_float(v as f64);
+                    let cell = |s: &str| {
+                        let p = st.alloc(&builder, f32t.into(), &format!("biquad{}_{}", i, s));
+                        builder.build_store(p, zero).unwrap();
+                        p
+                    };
+                    let xm1 = cell("xm1");
+                    let xm2 = cell("xm2");
+                    let ym1 = cell("ym1");
+                    let ym2 = cell("ym2");
+                    FilterInstance {
+                        kind: FilterKind::BiquadArgs,
+                        ym_ptr: ym1,
+                        k: None,
+                        b: k(a1),
+                        x1_ptr: None,
+                        g: None,
+                        bq: Some(BiquadState {
+                            xm1,
+                            xm2,
+                            ym1,
+                            ym2,
+                            b0: k(b0),
+                            b1: k(b1),
+                            b2: k(b2),
+                            a1: k(a1),
+                            a2: k(a2),
+                        }),
+                        vc: None,
+                    }
+                }
+                FilterKind::CPole | FilterKind::CZero | FilterKind::CZeroRev => {
+                    // cpole~: `sCPole_init` ymr = ymi = 0.0f; czero~ / czero_rev~:
+                    // two `sDel1_init` x = 0.0f (of a, then of b). No constants.
+                    let (n0, n1) = match kind {
+                        FilterKind::CPole => ("ymr", "ymi"),
+                        _ => ("xa", "xb"),
+                    };
+                    let p = match kind {
+                        FilterKind::CPole => "cpole",
+                        FilterKind::CZero => "czero",
+                        _ => "czrev",
+                    };
+                    let c0 = st.alloc(&builder, f32t.into(), &format!("{}{}_{}", p, i, n0));
+                    builder.build_store(c0, zero).unwrap();
+                    let c1 = st.alloc(&builder, f32t.into(), &format!("{}{}_{}", p, i, n1));
+                    builder.build_store(c1, zero).unwrap();
+                    FilterInstance {
+                        kind: *kind,
+                        ym_ptr: c0,
+                        k: None,
+                        b: zero,
+                        x1_ptr: Some(c1),
+                        g: None,
+                        bq: None,
+                        vc: None,
+                    }
+                }
+                FilterKind::Vcf => {
+                    // Cycle 69 (w1-fm5): vcf~ (quotes fm5-cycle69 [V1]). Its own sr prefix (no other filter's
+                    // IR moves): kw = (sr_f != 0) ? 6.28319f / sr_f : 0 (the loadbang `/` of msg `6.28319 $1`
+                    // <- samplerate~, cBinop DIVIDE [V10]); the q chain's three values are compile-time
+                    // constants (`control::vcf_q_values`); then `sCPole_init` ymr = ymi = 0.0f.
+                    let sr_f = builder
+                        .build_float_trunc(sr, f32t, &format!("vcf{}_srf", i))
+                        .unwrap();
+                    let wdiv = builder
+                        .build_float_div(
+                            f32t.const_float(arg_f32(HV_LOP_TWO_PI) as f64),
+                            sr_f,
+                            &format!("vcf{}_wdiv", i),
+                        )
+                        .unwrap();
+                    let nz = builder
+                        .build_float_compare(
+                            inkwell::FloatPredicate::UNE,
+                            sr_f,
+                            zero,
+                            &format!("vcf{}_srnz", i),
+                        )
+                        .unwrap();
+                    let kw = builder
+                        .build_select(nz, wdiv, zero, &format!("vcf{}_kw", i))
+                        .unwrap()
+                        .into_float_value();
+                    let qv = crate::control::vcf_q_values(*fc);
+                    let c0 = st.alloc(&builder, f32t.into(), &format!("vcf{}_ymr", i));
+                    builder.build_store(c0, zero).unwrap();
+                    let c1 = st.alloc(&builder, f32t.into(), &format!("vcf{}_ymi", i));
+                    builder.build_store(c1, zero).unwrap();
+                    FilterInstance {
+                        kind: FilterKind::Vcf,
+                        ym_ptr: c0,
+                        k: Some(kw),
+                        b: zero,
+                        x1_ptr: Some(c1),
+                        g: None,
+                        bq: None,
+                        vc: Some([
+                            f32t.const_float(qv[0] as f64),
+                            f32t.const_float(qv[1] as f64),
+                            f32t.const_float(qv[2] as f64),
+                        ]),
+                    }
+                }
+                FilterKind::Samphold => {
+                    // samphold~ (cycle 38): `sDel1_init` x = 0.0f (the control's
+                    // delay) then `sSamphold_init` s = 0.0f. No constants.
+                    let c0 = st.alloc(&builder, f32t.into(), &format!("samphold{}_x1", i));
+                    builder.build_store(c0, zero).unwrap();
+                    let c1 = st.alloc(&builder, f32t.into(), &format!("samphold{}_s", i));
+                    builder.build_store(c1, zero).unwrap();
+                    FilterInstance {
+                        kind: FilterKind::Samphold,
+                        ym_ptr: c0,
+                        k: None,
+                        b: zero,
+                        x1_ptr: Some(c1),
+                        g: None,
+                        bq: None,
+                        vc: None,
+                    }
+                }
+            })
+            .collect()
+    };
+
+    // --- noise~ state (cycle 21, D45): one i32 slot per noise~, allocated here
+    // with the other state slots (PLAN R13: centralised), initialised to the
+    // folded loadbang `random` value. Emitted ONLY when the patch has a noise~, so
+    // every noise-free module is byte-identical to before.
+    let noises: Vec<PointerValue> = noise_inits
+        .iter()
+        .enumerate()
+        .map(|(i, init)| {
+            let p = st.alloc(&builder, i32t.into(), &format!("noise{}_x", i));
+            builder
+                .build_store(p, i32t.const_int(*init as u32 as u64, false))
+                .unwrap();
+            p
+        })
+        .collect();
+
+    // One f32 slot per delayed s~/r~ var (cycle 23, D47), zero-initialised like
+    // hvcc's `sVarf_init(.., 0.0f, 0.0f, false)`; allocated here with the other
+    // per-object state (centralised, R13). Empty for every patch without a
+    // delayed r~, so no prior IR changes.
+    let var_ptrs: Vec<PointerValue> = (0..var_sends.len())
+        .map(|i| {
+            let p = st.alloc(&builder, f32t.into(), &format!("srvar{}", i));
+            builder.build_store(p, f32t.const_float(0.0)).unwrap();
+            p
+        })
+        .collect();
+
+    // --- delay lines (cycle 32, R25 / D62; docs/DESIGN-delay.md §1, §4) -------
+    // Emitted ONLY when a delread~ is reached, so every other module is
+    // byte-identical. hvcc's loadbang chain, in float32 exactly as it runs:
+    //   srf  = (float) sr                        cSystem "samplerate"
+    //   sr1k = srf / 1000.0f                     cBinop_k DIVIDE (k != 0)
+    //   delwrite~:  n = sr1k * wms; size = (int) ceilf(n)     `resize $1`
+    //   delread~:   D = fmaxf(sr1k * rms, 1.0f)  `max @HV_N_SIMD` (HV_N_SIMD = 1)
+    //               h = (u32) |0 - D| = trunc(D); r0 = size - h   __tabread~f float
+    // plus two guards that are the identity for every sr <= max_sr (capacity is
+    // monotone in sr): size is clamped to [1, cap] and h to [1, size], so an
+    // `sr > max_sr` (or a non-finite / non-positive sr) can never index outside
+    // the buffer (docs/STATE-ABI.md). Heads: w = 0 per table, r = r0 per reader;
+    // the buffer (cap + 1 words: hvcc's `size + HV_N_SIMD` mirror slot, never
+    // read by a fixed-delay read) is zeroed. Render ABI: the buffer is an
+    // internal zero-initialised global (NOT a stack array: up to cap*4 bytes,
+    // R23), re-zeroed at every call; ctx ABI: a ctx slot of cap + 1 words.
+    let mut del_rt = DelayRt::default();
+    if !del_tables.is_empty() {
+        let srf = builder.build_float_trunc(sr, f32t, "del_srf").unwrap();
+        let sr1k = builder
+            .build_float_div(srf, f32t.const_float(1000.0), "del_sr1k")
+            .unwrap();
+        let one = f32t.const_float(1.0);
+        let mut sizes: Vec<(IntValue, FloatValue)> = Vec::new();
+        for (ti, t) in del_tables.iter().enumerate() {
+            let tb = &dp.tables[*t];
+            if let Some(n) = tb.bare {
+                // Bare vd~ table (cycle 33): `hTable_init(n)`, size n (HV_N_SIMD = 1).
+                sizes.push((i32t.const_int(n as u64, false), f32t.const_float(n as f64)));
+                continue;
+            }
+            let n = builder
+                .build_float_mul(
+                    sr1k,
+                    f32t.const_float(tb.wms as f64),
+                    &format!("del{}_n", ti),
+                )
+                .unwrap();
+            let c = unary_f32(&module, &builder, f32t, "llvm.ceil.f32", n);
+            let ge1 = builder
+                .build_float_compare(
+                    inkwell::FloatPredicate::OGE,
+                    c,
+                    one,
+                    &format!("del{}_ge1", ti),
+                )
+                .unwrap();
+            let c1 = builder
+                .build_select(ge1, c, one, &format!("del{}_c1", ti))
+                .unwrap()
+                .into_float_value();
+            let capf = f32t.const_float(del_caps[ti] as f64);
+            let lecap = builder
+                .build_float_compare(
+                    inkwell::FloatPredicate::OLE,
+                    c1,
+                    capf,
+                    &format!("del{}_lecap", ti),
+                )
+                .unwrap();
+            let c2 = builder
+                .build_select(lecap, c1, capf, &format!("del{}_sizef", ti))
+                .unwrap()
+                .into_float_value();
+            let size = builder
+                .build_float_to_unsigned_int(c2, i32t, &format!("del{}_size", ti))
+                .unwrap();
+            sizes.push((size, c2));
+        }
+        let mut r0s: Vec<IntValue> = Vec::new();
+        for (k, ri) in del_used.iter().enumerate() {
+            let rd = &dp.readers[*ri];
+            let ti = del_tables
+                .iter()
+                .position(|t| *t == rd.table)
+                .expect("table used");
+            let (size, sizef) = sizes[ti];
+            let d0 = builder
+                .build_float_mul(
+                    sr1k,
+                    f32t.const_float(rd.rms as f64),
+                    &format!("delr{}_d0", k),
+                )
+                .unwrap();
+            let d = build_fp_binop_intrinsic(
+                &module,
+                &builder,
+                f32t,
+                "llvm.maxnum.f32",
+                d0,
+                one,
+                &format!("delr{}_d", k),
+            );
+            let le = builder
+                .build_float_compare(
+                    inkwell::FloatPredicate::OLE,
+                    d,
+                    sizef,
+                    &format!("delr{}_le", k),
+                )
+                .unwrap();
+            let dc = builder
+                .build_select(le, d, sizef, &format!("delr{}_dc", k))
+                .unwrap()
+                .into_float_value();
+            let h = builder
+                .build_float_to_unsigned_int(dc, i32t, &format!("delr{}_h", k))
+                .unwrap();
+            r0s.push(
+                builder
+                    .build_int_sub(size, h, &format!("delr{}_r0", k))
+                    .unwrap(),
+            );
+        }
+        // Heads (state cells, centralised in the one allocator, R13).
+        let w_ptrs: Vec<PointerValue> = (0..del_tables.len())
+            .map(|ti| {
+                let p = st.alloc(&builder, i32t.into(), &format!("del{}_w", ti));
+                builder.build_store(p, i32t.const_zero()).unwrap();
+                p
+            })
+            .collect();
+        for (k, ri) in del_used.iter().enumerate() {
+            let rd = &dp.readers[*ri];
+            let ti = del_tables
+                .iter()
+                .position(|t| *t == rd.table)
+                .expect("table used");
+            let p = st.alloc(&builder, i32t.into(), &format!("delr{}_r", k));
+            builder.build_store(p, r0s[k]).unwrap();
+            del_rt.readers.push((p, ti, rd.read_first, rd.node));
+        }
+        // Buffers: cap + 1 words each, zeroed.
+        for (ti, cap) in del_caps.iter().enumerate() {
+            let words = *cap as usize + 1;
+            let buf = match st.ctxp {
+                None => {
+                    let aty = f32t.array_type(words as u32);
+                    let g = module.add_global(aty, None, &format!("pdlang_del{}_buf", ti));
+                    g.set_linkage(Linkage::Internal);
+                    g.set_initializer(&aty.const_zero());
+                    g.set_alignment(16);
+                    g.as_pointer_value()
+                }
+                Some(c) => {
+                    st.alloc_words(&builder, c, f32t.into(), &format!("del{}_buf", ti), words)
+                }
+            };
+            builder
+                .build_memset(
+                    buf,
+                    4,
+                    ctx.i8_type().const_zero(),
+                    i32t.const_int(words as u64 * CTX_SLOT_BYTES, false),
+                )
+                .unwrap();
+            del_rt.tables.push((w_ptrs[ti], buf, sizes[ti].0));
+        }
+        // vd~ (cycle 33, B14): per table a vd~ reads, hvcc's remote table head
+        // (`HvTable.head`, 0 at `hTable_init`, set to `w + 1` by every
+        // `__hv_tabwrite_f`) and the k-rate constants of `vd~.pd`'s loadbang
+        // chain (priority -1, so after delwrite~'s `resize`):
+        //   SZ   = (float) size        `table del-$1 size` -> `system`
+        //   SZm1 = SZ - 1.0f           `- 1` (cBinop_k SUBTRACT)
+        //   s1k  = (float) sr / 1000.0f `samplerate~` -> `/ 1000` (== del_sr1k)
+        // Emitted ONLY when a vd~ is reached: every other module is unchanged.
+        if !vd_used.is_empty() {
+            del_rt.s1k = Some(sr1k);
+            for (ti, t) in del_tables.iter().enumerate() {
+                let has_vd = vd_used.iter().any(|vi| dp.vds[*vi].table == *t);
+                if !has_vd {
+                    del_rt.vt.push(None);
+                    continue;
+                }
+                let th = st.alloc(&builder, i32t.into(), &format!("del{}_th", ti));
+                builder.build_store(th, i32t.const_zero()).unwrap();
+                let szf = builder
+                    .build_unsigned_int_to_float(sizes[ti].0, f32t, &format!("del{}_szf", ti))
+                    .unwrap();
+                let szm1 = builder
+                    .build_float_sub(szf, one, &format!("del{}_szm1", ti))
+                    .unwrap();
+                del_rt.vt.push(Some((th, szf, szm1)));
+            }
+            for vi in vd_used.iter() {
+                let t = dp.vds[*vi].table;
+                del_rt.vds.push(
+                    del_tables
+                        .iter()
+                        .position(|x| *x == t)
+                        .expect("vd~ table used"),
+                );
+            }
+        }
+        del_rt.inputs = del_inputs;
+        del_rt.plan_tables = del_tables.clone();
+    }
+
+    // --- the static loadbang event schedule (cycle 35, R26) -------------------
+    // Emitted ONLY for a patch with control, so every other module is unchanged.
+    let mut ctl_rt: Option<CtlRt> = srp
+        .ctl
+        .as_ref()
+        .map(|cp| build_ctl_rt(&module, &builder, &st, sr, two32, &oscs_order, &oscs, cp));
+    // Cycle 63 (B70): a queue-driven bp~'s coefficient cells start at the loadbang chain's values (the
+    // constant bp~'s own init, bp_coeffs_ir); a queue-driven line~'s four cells are zero (sLine_init).
+    if let (Some(cl), Some(cp)) = (ctl_rt.as_mut(), srp.ctl.as_ref()) {
+        if let (Some(qr), Some(q)) = (cl.queue.as_mut(), cp.queue.as_ref()) {
+            for (node, c) in &q.bp_cells {
+                let w = qr.cells_off + *c as usize;
+                if let Some(s) = lops_order.iter().position(|(ni, _, _)| ni == node) {
+                    if let Some(bq) = lops[s].bq.as_ref() {
+                        for (j, v) in [bq.b0, bq.a1, bq.a2].iter().enumerate() {
+                            builder
+                                .build_store(qwc(&builder, qr.base, w + j, "q.bpc"), *v)
+                                .unwrap();
+                        }
+                        qr.bp_words.push((*node, w));
+                    }
+                }
+            }
+            for (node, c) in &q.line_cells {
+                qr.line_words.push((*node, qr.cells_off + *c as usize));
+            }
+            // Cycle 68 (w1-fm4, Rule D): a queue-driven lop~ / hip~'s gain / b cells start at the loadbang
+            // chain's values (the constant filter's own init IR above, so the arithmetic is identical).
+            for (node, c) in &q.lop_cells {
+                let w = qr.cells_off + *c as usize;
+                if let Some(s) = lops_order.iter().position(|(ni, _, _)| ni == node) {
+                    let gain = match lops[s].kind {
+                        FilterKind::Lop => lops[s].k,
+                        FilterKind::Hip => lops[s].g,
+                        _ => None,
+                    };
+                    if let Some(gain) = gain {
+                        builder
+                            .build_store(qwc(&builder, qr.base, w, "q.lopg"), gain)
+                            .unwrap();
+                        builder
+                            .build_store(qwc(&builder, qr.base, w + 1, "q.lopb"), lops[s].b)
+                            .unwrap();
+                        qr.lop_words.push((s, w));
+                    }
+                }
+            }
+            // Cycle 69 (w1-fm5): a queue-driven vcf~'s q cells [qv, invq, amp, q]; their init values are the creation
+            // q's folded chain (compile-time, in `QueuePlan::cells`), so only the words are registered here.
+            for (node, c) in &q.vcf_cells {
+                if let Some(s) = lops_order.iter().position(|(ni, _, _)| ni == node) {
+                    qr.vcf_words.push((s, qr.cells_off + *c as usize));
+                }
+            }
+        }
+    }
+
+    // --- control tables (cycle 50, B19 step 13): hvcc's `HvTable` buffers in the ctx --------
+    // Ctx ABI only, AFTER every other slot (no existing offset moves) and only for a patch that
+    // declares a table: per table with at least one element (declaration order: `#X array`
+    // records, then `table` objects) one slot of `len` f32 words, written by `pdlang_init` with
+    // hvcc's CONSTRUCTION contents (`hTable_initWithData`: the `#A` values as C literals, the
+    // rest 0; `hTable_init`: zeros). Every read / write reachable from the static or timed
+    // schedule is folded at compile time on a copy (docs/DESIGN-control-runtime.md section 18),
+    // so nothing at run time reads or writes these words yet (docs/STATE-ABI.md 4s).
+    if let (Some(c), true) = (st.ctxp, crate::control::uses_control_tables(patch)) {
+        // A `table del-<name>` the delay-line plan owns (cycle 33: a bare vd~ table, hvcc's
+        // verbatim test-vd.pd) keeps its delay-line storage only (no second copy, no IR change).
+        let delay_owned = |nm: &str| {
+            srp.delay
+                .tables
+                .iter()
+                .any(|t| nm == t.name || nm == format!("del-{}", t.name))
+        };
+        for (ti, d) in crate::control::table_defs(patch)?.iter().enumerate() {
+            let words = d.len as usize;
+            if words == 0 || delay_owned(&d.name) {
+                continue;
+            }
+            let buf = st.alloc_words(&builder, c, f32t.into(), &format!("tab{}_buf", ti), words);
+            let bytes = i32t.const_int(words as u64 * CTX_SLOT_BYTES, false);
+            if d.init.iter().all(|v| v.to_bits() == 0) {
+                builder
+                    .build_memset(buf, 4, ctx.i8_type().const_zero(), bytes)
+                    .unwrap();
+            } else {
+                let vals: Vec<FloatValue> =
+                    d.init.iter().map(|v| f32t.const_float(*v as f64)).collect();
+                let aty = f32t.array_type(words as u32);
+                let g = module.add_global(aty, None, &format!("pdlang_tab{}_init", ti));
+                g.set_linkage(Linkage::Private);
+                g.set_constant(true);
+                g.set_initializer(&f32t.const_array(&vals));
+                g.set_alignment(4);
+                builder
+                    .build_memcpy(buf, 4, g.as_pointer_value(), 4, bytes)
+                    .map_err(|e| format!("control table init: {}", e))?;
+            }
+        }
+    }
+
+    let (out, bs, nblk) = match render_params {
+        Some(p) => p,
+        None => {
+            // Ctx ABI: finish pdlang_init, then emit pdlang_process + ctx_size.
+            emit_ctx_process(
+                ctx,
+                &module,
+                &builder,
+                &st,
+                fma_fn,
+                &oscs,
+                &lops,
+                &noises,
+                &var_ptrs,
+                &del_rt,
+                ctl_rt.as_ref(),
+                max_sr,
+                &SampleGraph {
+                    srp: &srp,
+                    var_sends: &var_sends,
+                    var_inputs: &var_inputs,
+                    sig_l: &sig_l,
+                    sig_r: &sig_r,
+                    sig_snap: &sig_snap,
+                    sig_thr: &sig_thr,
+                    sig_env: &sig_env,
+                    sig_qsnap: &sig_qsnap,
+                    qsnap_order: &qsnap_order,
+                },
+            );
+            return Ok(module);
+        }
+    };
+
+    let bs64 = builder.build_int_z_extend(bs, i64t, "bs64").unwrap();
+    let nblk64 = builder.build_int_z_extend(nblk, i64t, "nblk64").unwrap();
+    let two_bs = builder
+        .build_int_mul(bs64, i64t.const_int(2, false), "two_bs")
+        .unwrap();
+
+    // for (b=0; b<nblk; ++b)
+    let bcheck = ctx.append_basic_block(func, "b.check");
+    let bbody = ctx.append_basic_block(func, "b.body");
+    let binc = ctx.append_basic_block(func, "b.inc");
+    let bend = ctx.append_basic_block(func, "b.end");
+    let b_slot = entry_alloca(&builder, i64t, "b");
+    builder.build_store(b_slot, i64t.const_zero()).unwrap();
+    builder.build_unconditional_branch(bcheck).unwrap();
+
+    builder.position_at_end(bcheck);
+    let b_cur = builder
+        .build_load(i64t, b_slot, "b.cur")
+        .unwrap()
+        .into_int_value();
+    let b_lt = builder
+        .build_int_compare(IntPredicate::ULT, b_cur, nblk64, "b.lt")
+        .unwrap();
+    builder.build_conditional_branch(b_lt, bbody, bend).unwrap();
+
+    builder.position_at_end(bbody);
+    let block_base = builder.build_int_mul(b_cur, two_bs, "block_base").unwrap();
+
+    // inner: for (i=0; i<bs; ++i) — the per-sample body, shared with the ctx
+    // ABI's pdlang_process (cycle 24). Leaves the builder at `i.end`.
+    emit_block_loop(
+        ctx,
+        &module,
+        &builder,
+        func,
+        fma_fn,
+        &oscs,
+        &lops,
+        &noises,
+        &var_ptrs,
+        &del_rt,
+        ctl_rt.as_ref(),
+        &SampleGraph {
+            srp: &srp,
+            var_sends: &var_sends,
+            var_inputs: &var_inputs,
+            sig_l: &sig_l,
+            sig_r: &sig_r,
+            sig_snap: &sig_snap,
+            sig_thr: &sig_thr,
+            sig_env: &sig_env,
+            sig_qsnap: &sig_qsnap,
+            qsnap_order: &qsnap_order,
+        },
+        out,
+        block_base,
+        bs64,
+        None,
+    );
+    builder.build_unconditional_branch(binc).unwrap();
+
+    builder.position_at_end(binc);
+    let b_next = builder
+        .build_int_add(b_cur, i64t.const_int(1, false), "b.next")
+        .unwrap();
+    builder.build_store(b_slot, b_next).unwrap();
+    builder.build_unconditional_branch(bcheck).unwrap();
+
+    builder.position_at_end(bend);
+    builder.build_return(None).unwrap();
+
+    Ok(module)
+}
