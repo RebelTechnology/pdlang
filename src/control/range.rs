@@ -1,0 +1,364 @@
+//! Rule I: the pending bound under the declared parameter ranges (`Iv`, `RangeFacts`).
+
+use super::*;
+
+// ---- cycle 76 (w1-fm12, B77 (a), ESCALATE E1): Rule I -- the pending bound under the DECLARED parameter range ------
+//
+// docs/DESIGN-control-runtime.md section 41, harness/evidence/fm12-cycle76/design.txt. Cycles 76-78: INTERNAL and default
+// OFF (only with PDLANG_ASSUME_PARAM_RANGE=1); since cycle 79 the DEFAULT (see below). Only where the count and the
+// cycle-48 / Rule R bounds all refused. An interval analysis whose ONLY bounded non-constant sources are the payloads of host targets of PARAMETER_IN
+// receivers with a finite declared [min, max] (the assumption under test: hvcc does not clamp them), then section 14a's
+// window bound with X's largest delay and M's smallest period taken from the intervals.
+
+//
+// ---- cycle 79 (w1-fm15, E1 answered A, DESIGN-control-runtime section 44): the declared range is a HOST CONTRACT
+// (docs/STATE-ABI.md "Host parameter ranges are a host contract") and Rules I / T / T4 run BY DEFAULT. The variable
+// survives only as an INTERNAL, measurement-only OPT-OUT: PDLANG_ASSUME_PARAM_RANGE=0 restores the pre-cycle-79
+// behaviour (no range assumption). Not a public flag; any other value, or unset, = the default (ON). Emitted code is
+// unchanged for every patch that compiled before; the 8 kHz sample-rate floor (QueuePlan::sr_floor, B62) is unchanged.
+
+/// The INTERNAL opt-out of the range contract (measurement only; not a public flag, not part of the ABI).
+pub const ASSUME_PARAM_RANGE_ENV: &str = "PDLANG_ASSUME_PARAM_RANGE";
+
+#[cfg(test)]
+thread_local! {
+    /// Unit tests set the switch per test thread (never through the process environment, which tests share).
+    pub(super) static RANGE_SWITCH_TEST: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// Does this process assume the declared host-parameter ranges (Rules I / T / T4)? Cycle 79: yes unless the internal
+/// opt-out `PDLANG_ASSUME_PARAM_RANGE=0` is set.
+pub fn assume_param_range() -> bool {
+    #[cfg(test)]
+    if let Some(v) = RANGE_SWITCH_TEST.with(|c| c.get()) {
+        return v;
+    }
+    range_switch_from(std::env::var(ASSUME_PARAM_RANGE_ENV).ok().as_deref())
+}
+
+/// The switch's value for an environment value (`None` = unset): only `"0"` opts out.
+pub(super) fn range_switch_from(v: Option<&str>) -> bool {
+    v != Some("0")
+}
+
+/// A set of f32 run-time values: every non-NaN value lies in [lo, hi] (held as f64, but every bound is an f32 value
+/// or an infinity; a value may BE an infinity when the bound is infinite); `nan`: the value may be NaN. lo > hi = no
+/// non-NaN value.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Iv {
+    pub lo: f64,
+    pub hi: f64,
+    pub nan: bool,
+}
+
+impl Iv {
+    pub const TOP: Iv = Iv {
+        lo: f64::NEG_INFINITY,
+        hi: f64::INFINITY,
+        nan: true,
+    };
+    pub(super) const EMPTY: Iv = Iv {
+        lo: f64::INFINITY,
+        hi: f64::NEG_INFINITY,
+        nan: false,
+    };
+    pub fn k(v: f32) -> Iv {
+        if v.is_nan() {
+            Iv {
+                nan: true,
+                ..Iv::EMPTY
+            }
+        } else {
+            Iv {
+                lo: v as f64,
+                hi: v as f64,
+                nan: false,
+            }
+        }
+    }
+    pub(super) fn range(lo: f64, hi: f64) -> Iv {
+        Iv { lo, hi, nan: false }
+    }
+    pub(super) fn empty(&self) -> bool {
+        self.lo > self.hi
+    }
+    pub fn join(&self, o: &Iv) -> Iv {
+        Iv {
+            lo: self.lo.min(o.lo),
+            hi: self.hi.max(o.hi),
+            nan: self.nan || o.nan,
+        }
+    }
+    fn has(&self, v: f64) -> bool {
+        self.lo <= v && v <= self.hi
+    }
+    /// The corner rule of `f` over the four corners, computed IN f32 (every bound is an f32 value or an infinity, so
+    /// the casts are exact): one correctly rounded f32 operation is monotone in each operand on each region where the
+    /// exact operation is (round-to-nearest is monotone), so its extremes over the box are the rounded corners --
+    /// exactly what rt_binop / hvcc's C compute for those operands. A NaN corner (inf - inf, 0 * inf, inf / inf)
+    /// gives TOP.
+    fn corners(a: &Iv, b: &Iv, f: &dyn Fn(f32, f32) -> f32) -> Iv {
+        let (al, ah, bl, bh) = (a.lo as f32, a.hi as f32, b.lo as f32, b.hi as f32);
+        let cs = [f(al, bl), f(al, bh), f(ah, bl), f(ah, bh)];
+        if cs.iter().any(|c| c.is_nan()) {
+            return Iv::TOP;
+        }
+        let lo = cs.iter().map(|c| *c as f64).fold(f64::INFINITY, f64::min);
+        let hi = cs
+            .iter()
+            .map(|c| *c as f64)
+            .fold(f64::NEG_INFINITY, f64::max);
+        Iv {
+            lo,
+            hi,
+            nan: a.nan || b.nan,
+        }
+    }
+    /// rt_binop over intervals (sound: the result covers rt_binop of every pair of covered values).
+    pub fn bin(op: BinOp, a: &Iv, b: &Iv) -> Iv {
+        match op {
+            BinOp::Lt | BinOp::Lte | BinOp::Gt | BinOp::Gte | BinOp::Eq | BinOp::Neq => {
+                Iv::range(0.0, 1.0)
+            }
+            BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Max | BinOp::Min => {
+                if a.empty() || b.empty() {
+                    // one side has no non-NaN value: NaN (or nothing) for + - * /; max / min return the other side
+                    return match op {
+                        BinOp::Max | BinOp::Min if a.empty() && !b.empty() => Iv {
+                            nan: b.nan || a.nan,
+                            ..*b
+                        },
+                        BinOp::Max | BinOp::Min if b.empty() && !a.empty() => Iv {
+                            nan: a.nan || b.nan,
+                            ..*a
+                        },
+                        _ => Iv {
+                            nan: a.nan || b.nan,
+                            ..Iv::EMPTY
+                        },
+                    };
+                }
+                match op {
+                    BinOp::Add => {
+                        let mut r = Iv::corners(a, b, &|x, y| x + y);
+                        r.nan |= (a.hi == f64::INFINITY && b.lo == f64::NEG_INFINITY)
+                            || (a.lo == f64::NEG_INFINITY && b.hi == f64::INFINITY);
+                        r
+                    }
+                    BinOp::Sub => {
+                        let mut r = Iv::corners(a, b, &|x, y| x - y);
+                        r.nan |= (a.hi == f64::INFINITY && b.hi == f64::INFINITY)
+                            || (a.lo == f64::NEG_INFINITY && b.lo == f64::NEG_INFINITY);
+                        r
+                    }
+                    BinOp::Mul => {
+                        let inf = |v: &Iv| v.lo.is_infinite() || v.hi.is_infinite();
+                        let mut r = Iv::corners(a, b, &|x, y| x * y);
+                        r.nan |= (a.has(0.0) && inf(b)) || (b.has(0.0) && inf(a));
+                        r
+                    }
+                    BinOp::Div => {
+                        // hvcc: `k != 0 ? f / k : 0` -- a divisor that may be 0 (or tiny) is not bounded here
+                        if b.has(0.0) {
+                            return Iv::TOP;
+                        }
+                        let inf = |v: &Iv| v.lo.is_infinite() || v.hi.is_infinite();
+                        let mut r = Iv::corners(a, b, &|x, y| x / y);
+                        r.nan |= inf(a) && inf(b);
+                        r
+                    }
+                    BinOp::Max | BinOp::Min => {
+                        let mx = op == BinOp::Max;
+                        let f = |x: f64, y: f64| if mx { x.max(y) } else { x.min(y) };
+                        let mut r = Iv {
+                            lo: f(a.lo, b.lo),
+                            hi: f(a.hi, b.hi),
+                            nan: a.nan || b.nan,
+                        };
+                        // fmaxf / fminf: a NaN operand yields the OTHER operand
+                        if a.nan {
+                            r = r.join(b);
+                        }
+                        if b.nan {
+                            r = r.join(a);
+                        }
+                        r
+                    }
+                    _ => Iv::TOP,
+                }
+            }
+            _ => Iv::TOP,
+        }
+    }
+}
+
+/// The intervals Rule I reads: per target, every local's interval (locals are defined once per target).
+pub struct RangeFacts {
+    pub loc: Vec<HashMap<u32, Iv>>,
+}
+
+/// Cells whose `cells` value is not what a load reads (signal-side cells) or that something other than `Store`
+/// writes: always TOP.
+pub(super) fn range_wild_cells(targets: &[QTarget], ext: &HashSet<u32>) -> HashSet<u32> {
+    let mut w: HashSet<u32> = ext.clone();
+    for t in targets {
+        non_store_cells(&t.body, &mut w);
+    }
+    w
+}
+
+/// One walk of a flat body for [`range_facts`]. `t0`: Some(cell state) = target 0, flow-sensitive from the exact
+/// init values (a store replaces, an `If` joins its arms); None = any other body (a load reads `global`, a store is
+/// joined into `stores`). Err(()) = a `Flush` in target 0 (a flushed body would run inside it): the rule gives up.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn range_walk(
+    body: &[QStmt],
+    loc: &mut HashMap<u32, Iv>,
+    t0: &mut Option<HashMap<u32, Iv>>,
+    global: &HashMap<u32, Iv>,
+    wild: &HashSet<u32>,
+    pay: &[Iv],
+    stores: &mut HashMap<u32, Iv>,
+    pays: &mut HashMap<u32, Vec<Iv>>,
+    tw: &mut Option<TWalk>,
+) -> Result<(), ()> {
+    let val = |v: &QV, loc: &HashMap<u32, Iv>| -> Iv {
+        match v {
+            QV::K(k) => Iv::k(*k),
+            QV::L(l) => loc.get(l).cloned().unwrap_or(Iv::TOP),
+        }
+    };
+    for s in body {
+        match s {
+            QStmt::Let(l, e) => {
+                // Cycle 77 (Rule T, pass 2 only): T2's elapsed-time seed, the exact fold of point operands.
+                if let Some(w) = tw.as_mut() {
+                    if let Some(v) = w.on_let(*l, e, loc) {
+                        loc.insert(*l, v);
+                        continue;
+                    }
+                }
+                let v = match e {
+                    QE::Load(c) => {
+                        if wild.contains(c) {
+                            Iv::TOP
+                        } else if let Some(st) = t0.as_ref() {
+                            st.get(c).cloned().unwrap_or(Iv::TOP)
+                        } else {
+                            global.get(c).cloned().unwrap_or(Iv::TOP)
+                        }
+                    }
+                    QE::Bin(op, a, b) => Iv::bin(*op, &val(a, loc), &val(b, loc)),
+                    QE::Sr | QE::Now => Iv::range(0.0, f64::INFINITY),
+                    QE::Pay(j) => pay.get(*j as usize).cloned().unwrap_or(Iv::TOP),
+                    QE::Floor(a) => {
+                        let a = val(a, loc);
+                        Iv {
+                            lo: a.lo.floor(),
+                            hi: a.hi.floor(),
+                            nan: a.nan,
+                        }
+                    }
+                    QE::Ceil(a) => {
+                        let a = val(a, loc);
+                        Iv {
+                            lo: a.lo.ceil(),
+                            hi: a.hi.ceil(),
+                            nan: a.nan,
+                        }
+                    }
+                    QE::Rand(_) => Iv::range(0.0, 1.0),
+                    QE::Un(..) | QE::TabRead(..) => Iv::TOP,
+                };
+                loc.insert(*l, v);
+            }
+            QStmt::Store(c, v) => {
+                if let Some(w) = tw.as_mut() {
+                    w.any.insert(*c);
+                    w.all.insert(*c);
+                }
+                let v = val(v, loc);
+                if let Some(st) = t0.as_mut() {
+                    st.insert(*c, v);
+                } else {
+                    let e = stores.entry(*c).or_insert(Iv::EMPTY);
+                    *e = e.join(&v);
+                }
+            }
+            QStmt::Sched {
+                target, pay: pv, ..
+            } => {
+                let vs: Vec<Iv> = pv.iter().map(|v| val(v, loc)).collect();
+                let e = pays.entry(*target).or_default();
+                for (j, v) in vs.iter().enumerate() {
+                    if e.len() <= j {
+                        e.push(Iv::EMPTY);
+                    }
+                    e[j] = e[j].join(v);
+                }
+            }
+            QStmt::Flush(_) if t0.is_some() => return Err(()),
+            QStmt::If(c, a, b) => {
+                // Cycle 77 (Rule T, pass 2 only): an `If` decided for every value of its operand's interval walks only
+                // the taken arm; the path facts of the arms are kept apart and met afterwards.
+                let dec = match tw.as_ref() {
+                    Some(_) => decide_cond(c, loc),
+                    None => None,
+                };
+                let saved = tw.as_ref().map(|w| (w.any.clone(), w.all.clone()));
+                let arm = |body: &[QStmt],
+                           st: &mut Option<HashMap<u32, Iv>>,
+                           loc: &mut HashMap<u32, Iv>,
+                           stores: &mut HashMap<u32, Iv>,
+                           pays: &mut HashMap<u32, Vec<Iv>>,
+                           tw: &mut Option<TWalk>|
+                 -> Result<Option<PathSets>, ()> {
+                    if let (Some(w), Some((any, all))) = (tw.as_mut(), saved.as_ref()) {
+                        w.any = any.clone();
+                        w.all = all.clone();
+                    }
+                    range_walk(body, loc, st, global, wild, pay, stores, pays, tw)?;
+                    Ok(tw.as_ref().map(|w| (w.any.clone(), w.all.clone())))
+                };
+                if let Some(st) = t0.as_ref() {
+                    let base = st.clone();
+                    let mut sa = Some(base.clone());
+                    let mut sb = Some(base);
+                    let (mut pa, mut pb) = (None, None);
+                    if dec != Some(false) {
+                        pa = arm(a, &mut sa, loc, stores, pays, tw)?;
+                    }
+                    if dec != Some(true) {
+                        pb = arm(b, &mut sb, loc, stores, pays, tw)?;
+                    }
+                    let (sa, sb) = (sa.unwrap_or_default(), sb.unwrap_or_default());
+                    let j = match dec {
+                        Some(true) => sa,
+                        Some(false) => sb,
+                        None => {
+                            let mut j = sa.clone();
+                            for (c, v) in &sb {
+                                let e = j.entry(*c).or_insert(*v);
+                                *e = e.join(v);
+                            }
+                            j
+                        }
+                    };
+                    *t0 = Some(j);
+                    meet_paths(tw, pa, pb);
+                } else {
+                    let (mut pa, mut pb) = (None, None);
+                    if dec != Some(false) {
+                        pa = arm(a, t0, loc, stores, pays, tw)?;
+                    }
+                    if dec != Some(true) {
+                        pb = arm(b, t0, loc, stores, pays, tw)?;
+                    }
+                    meet_paths(tw, pa, pb);
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}

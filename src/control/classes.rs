@@ -1,0 +1,733 @@
+//! Class checks: hvcc's own rejections, signal sub-patches and the B50 no-silent-drop rule.
+
+use super::*;
+
+/// Cycle 47: the marker of a diagnostic for a shape hvcc rejects at generation too
+/// (pd2hv / the hvcc stage), so pdlang's refusal is hvcc's own verdict.
+pub const HVCC_REJECTS: &str = "hvcc rejects it too";
+
+/// Cycle 62 (S5): a signal sub-patch with no signal object ([V14]).
+pub const SIGSUB_ZERO_REFUSAL: &str =
+    "this sub-patch holds no signal object (e.g. an `inlet~` wired \
+     straight to an `outlet~`): hvcc leaves such a sub-graph out of the signal order \
+     (HeavyGraph.does_process_signal) and its outlet~ delivers hvcc's zero buffer; pdlang does not \
+     lower that silence (B-OP3 S5)";
+/// Cycle 62 (S5): an `outlet~` with nothing connected inside, read by the parent.
+pub const SIGSUB_EMPTY_OUTLET_REFUSAL: &str = "this sub-patch `outlet~` has no signal connection \
+     inside its sub-patch: hvcc's parent reads its zero buffer there; pdlang does not lower that \
+     silence (B-OP3 S5)";
+/// Cycle 62 (S5): a message through a kept signal let.
+pub const SIGSUB_MESSAGE_REFUSAL: &str = "a message through a signal sub-patch's `inlet~` / \
+     `outlet~` is not lowered (B-OP3 S5 lowers its signal connections only)";
+/// Cycle 62 (S5): a connection into an `inlet~` object from inside its own sub-patch.
+pub const SIGSUB_INNER_INLET_REFUSAL: &str =
+    "a connection into an `inlet~` object from inside its \
+     own sub-patch is not lowered (B-OP3 S5)";
+
+/// Cycle 62 (S5): the signal classes whose result depends on the ORDER signal objects run in (a
+/// shared delay line, signal send / receive / throw / catch, a table read or written by signal):
+/// hvcc runs a sub-graph at its own place in its parent's signal order ([V12] [V13]), which S5 does
+/// not model, so one inside a signal sub-patch is refused.
+const SIGSUB_ORDER_CLASSES: &[&str] = &[
+    "delwrite~",
+    "delread~",
+    "delread4~",
+    "vd~",
+    "s~",
+    "send~",
+    "r~",
+    "receive~",
+    "throw~",
+    "catch~",
+    "tabwrite~",
+    "tabread~",
+    "tabread4~",
+    "tabosc4~",
+    "tabplay~",
+    "tabreceive~",
+    "tabsend~",
+];
+
+/// Cycle 66 (B74 (b)): the delay-line classes of [`SIGSUB_ORDER_CLASSES`] that ARE lowered inside a
+/// signal sub-patch: `slice0` emits their reads and writes in hvcc's per-graph signal order
+/// (`slice0::DelayPlan`, quotes fm2-cycle66) or refuses the shape with its cause.
+pub const SIGSUB_DELAY_CLASSES: &[&str] = &["delwrite~", "delread~", "delread4~", "vd~"];
+
+/// Cycle 71 (B-OP5 step 7, B74 (b)): the signal send / receive classes of [`SIGSUB_ORDER_CLASSES`] that ARE
+/// lowered inside a signal sub-patch: `slice0::SendRecvPlan` resolves each `r~` with hvcc's per-graph order of
+/// `__varread~f` against `__varwrite~f` (quotes fm7-cycle71 [R1]-[R13]) or refuses the shape with its cause.
+pub const SIGSUB_SENDRECV_CLASSES: &[&str] = &["s~", "send~", "r~", "receive~"];
+
+/// The Pd spelling of an S5 kept let (for diagnostics).
+fn sig_let_pd_name(name: &str) -> &'static str {
+    if name == crate::pdparse::SIG_LET_IN {
+        "inlet~"
+    } else {
+        "outlet~"
+    }
+}
+
+/// Cycle 62 (B72 = B-OP3 S5): refuse, with its cause, every signal sub-patch shape the S5
+/// flattening keeps but pdlang does not lower. A patch with no S5 let (every patch the historical
+/// front end parses) returns `Ok` at once, so no earlier diagnostic moves.
+pub fn check_sig_subpatch(patch: &Patch) -> Result<(), String> {
+    use crate::pdparse::{is_sig_let, SIG_LET_IN, SIG_LET_INNER_INLET, SIG_LET_OUT, SIG_LET_ZERO};
+    if !patch.nodes.iter().any(|n| is_sig_let(&n.name)) {
+        return Ok(());
+    }
+    let lerr = |n: &Node, what: &str| -> String {
+        format!(
+            "control: `{}` (node {}, in a sub-patch): {}",
+            sig_let_pd_name(&n.name),
+            n.index,
+            what
+        )
+    };
+    let node = |i: usize| patch.node(i);
+    // A source / destination that carries a SIGNAL on this outlet / inlet of a let edge: a `~`
+    // object other than the signal -> control classes (their outlets are messages), or a kept let.
+    let sig_src = |i: usize, o: usize| -> bool {
+        match node(i) {
+            Some(s) if s.name == SIG_LET_IN || s.name == SIG_LET_OUT => o == 0,
+            Some(s) => {
+                s.kind == NodeKind::Object
+                    && s.name.ends_with('~')
+                    && !crate::pdparse::is_sigctl_class(&s.name)
+                    && s.name != "env~"
+            }
+            None => false,
+        }
+    };
+    let sig_dst = |i: usize| -> bool {
+        node(i)
+            .map(|d| d.kind == NodeKind::Object && (d.name.ends_with('~') || is_sig_let(&d.name)))
+            .unwrap_or(false)
+    };
+    for n in patch.nodes.iter().filter(|n| is_sig_let(&n.name)) {
+        let outs: Vec<&Edge> = patch
+            .edges
+            .iter()
+            .filter(|e| e.src_node == n.index)
+            .collect();
+        let ins: Vec<&Edge> = patch
+            .edges
+            .iter()
+            .filter(|e| e.dst_node == n.index)
+            .collect();
+        if n.name == SIG_LET_ZERO && !outs.is_empty() {
+            return Err(lerr(n, SIGSUB_ZERO_REFUSAL));
+        }
+        if ins.iter().any(|e| e.dst_inlet == SIG_LET_INNER_INLET) {
+            return Err(lerr(n, SIGSUB_INNER_INLET_REFUSAL));
+        }
+        if ins.iter().any(|e| !sig_src(e.src_node, e.src_outlet))
+            || outs
+                .iter()
+                .any(|e| e.src_outlet != 0 || !sig_dst(e.dst_node))
+        {
+            return Err(lerr(n, SIGSUB_MESSAGE_REFUSAL));
+        }
+        if n.name == SIG_LET_OUT && ins.is_empty() && !outs.is_empty() {
+            return Err(lerr(n, SIGSUB_EMPTY_OUTLET_REFUSAL));
+        }
+    }
+    let inside = |n: &Node| {
+        patch
+            .nesting
+            .get(&n.index)
+            .map(|d| d.0 > 1)
+            .unwrap_or(false)
+    };
+    if let Some(n) = patch.nodes.iter().find(|n| {
+        n.kind == NodeKind::Object
+            && inside(n)
+            && SIGSUB_ORDER_CLASSES.contains(&n.name.as_str())
+            && !SIGSUB_DELAY_CLASSES.contains(&n.name.as_str())
+            && !SIGSUB_SENDRECV_CLASSES.contains(&n.name.as_str())
+    }) {
+        return Err(cerr(
+            n,
+            "inside a signal sub-patch: hvcc runs a sub-graph at its own place in its parent's signal \
+             order (HeavyGraph.order_signal_objects), which pdlang does not model for this \
+             order-dependent class (B-OP3 S5)",
+        ));
+    }
+    let dacs: Vec<&Node> = patch.nodes.iter().filter(|n| n.name == "dac~").collect();
+    if dacs.len() > 2 {
+        if let Some(n) = dacs.iter().find(|n| inside(n)) {
+            return Err(cerr(
+                n,
+                "inside a signal sub-patch, in a patch with more than two `dac~`: hvcc sums the \
+                 outputs in its signal order across sub-graphs, which pdlang does not model (B-OP3 S5)",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Cycle 47: shapes hvcc rejects at generation that no earlier pdlang check names
+/// (hvcc's expect-error vectors test_top_level_lets, test_extern_names_capitals):
+/// - a top-level `inlet~` / `outlet~` (PdGraph.validate_configuration, `is_root`:
+///   ERROR_NO_TOPLEVEL_SIGNAL_LETS, "Top-level graphs may not contain inlet~ or
+///   outlet~ objects. Use adc~ and dac~.");
+/// - two extern receivers of one kind (`r <name> @hv_param` = input parameter,
+///   `@hv_event` = input event) whose names differ only in case
+///   (compiler.py `check_extern_name_conflicts`: `v[0].upper() == u[0].upper()`).
+pub fn check_hvcc_rejects(patch: &Patch) -> Result<(), String> {
+    for n in &patch.nodes {
+        // Cycle 62 (S5): a ROOT-canvas let also when the file is flattened (its nodes carry
+        // nesting depth 1); a sub-patch let is kept under its internal `@let` class.
+        if n.kind == NodeKind::Object
+            && (n.name == "inlet~" || n.name == "outlet~")
+            && patch
+                .nesting
+                .get(&n.index)
+                .map(|d| d.0 <= 1)
+                .unwrap_or(true)
+        {
+            return Err(cerr(
+                n,
+                &format!(
+                    "top-level graphs may not contain inlet~ or outlet~ objects (use adc~ and \
+                     dac~): {} (ERROR_NO_TOPLEVEL_SIGNAL_LETS)",
+                    HVCC_REJECTS
+                ),
+            ));
+        }
+    }
+    for (tag, kind) in [
+        ("@hv_param", "input parameter"),
+        ("@hv_event", "input event"),
+    ] {
+        // hvcc sorts the list by name (`list.sort(key=lambda x: x[0])`) and reports
+        // the first pair (i < j) whose upper-cased names are equal.
+        let mut names: Vec<String> = patch
+            .nodes
+            .iter()
+            .filter(|n| is_recv_obj(n))
+            .filter(|n| matches!(n.args.get(1), Some(Arg::Sym(s)) if s == tag))
+            .filter_map(|n| match n.args.first() {
+                Some(Arg::Sym(s)) => Some(s.clone()),
+                _ => None,
+            })
+            .collect();
+        names.sort();
+        names.dedup();
+        for i in 0..names.len() {
+            for j in i + 1..names.len() {
+                if names[i].to_uppercase() == names[j].to_uppercase() {
+                    return Err(format!(
+                        "control: conflicting {} names `{}` and `{}` (extern names become \
+                         capitalised enums; capital letters may not be the only difference): {}",
+                        kind, names[i], names[j], HVCC_REJECTS
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+// ---- cycle 48 (w2-ctlstrict, B50): no box is dropped silently ----------------
+//
+// hvcc resolves EVERY `#X obj` box (PdParser.graph_from_file, quotes in
+// harness/evidence/ctlstrict-cycle48/hvcc_quotes.txt): a user abstraction, then
+// `libs/pd_converted`, `libs/heavy_converted`, `libs/pd`, `libs/heavy`, `libs/else`,
+// `libs/cyclone`, `libs/<sub>/`, then `__PD_CLASSES` (+ the PdBinopObject spellings),
+// then a float literal; anything else is `ERROR_UNKNOWN_OBJECT` ("Don't know how to
+// parse object ..."), connected or not. pdlang lowered only what its signal walk
+// (from `dac~`) and its control plan reach, so an unconnected box of a class it does
+// not lower vanished (B50; cycle 47 test-loadbang printed a WRONG trace that way).
+
+/// The class marker of the B50 diagnostic.
+pub const B50_NOT_LOWERED: &str = "is not lowered by pdlang (an unconnected or unreachable box is \
+     not dropped silently)";
+
+/// pdlang's signal classes (the `slice0::resolve_edge` arms + its sinks).
+pub(super) const LOWERED_SIGNAL: &[&str] = &[
+    "osc~",
+    "phasor~",
+    "line~",
+    "sig~",
+    // Cycle 53: the signal -> control objects (timed path).
+    "snapshot~",
+    "threshold~",
+    "*~",
+    "+~",
+    "-~",
+    "/~",
+    "max~",
+    "min~",
+    "clip~",
+    "wrap~",
+    "lop~",
+    "hip~",
+    "noise~",
+    "bp~",
+    "abs~",
+    "exp~",
+    "q8_sqrt~",
+    "mtof~",
+    "dbtopow~",
+    "dbtorms~",
+    "ftom~",
+    "powtodb~",
+    "rmstodb~",
+    "samphold~",
+    "cos~",
+    "sqrt~",
+    "rpole~",
+    "rzero~",
+    "rzero_rev~",
+    "biquad~",
+    "cpole~",
+    "czero~",
+    "czero_rev~",
+    // Cycle 69 (w1-fm5): libs/pd/vcf~.pd (slice0's `vcf~` composite).
+    "vcf~",
+    "r~",
+    "receive~",
+    "catch~",
+    "delread~",
+    "vd~",
+    "delread4~",
+    "dac~",
+    "delwrite~",
+    "throw~",
+    "s~",
+    "send~",
+];
+
+/// Cycle 72 (w1-fm8): a class pdlang lowers whose every outlet carries a SIGNAL (a [`LOWERED_SIGNAL`] class
+/// other than the sinks and the signal -> control objects `snapshot~` / `threshold~` / `env~`).
+pub fn is_signal_only_outlet_class(c: &str) -> bool {
+    LOWERED_SIGNAL.contains(&c)
+        && !matches!(
+            c,
+            "snapshot~" | "threshold~" | "env~" | "dac~" | "delwrite~" | "throw~" | "s~" | "send~"
+        )
+}
+
+/// pdlang's control classes (static schedule, timed table, run-time queue, value
+/// expansion, binops / unops). `bng` / `tgl` only without a send / receive name.
+pub(super) const LOWERED_CONTROL: &[&str] = &[
+    "loadbang",
+    "t",
+    "trigger",
+    "del",
+    "delay",
+    "bng",
+    "print",
+    "s",
+    "send",
+    "r",
+    "receive",
+    "+",
+    "-",
+    "*",
+    "/",
+    "div",
+    "mod",
+    "%",
+    "<<",
+    ">>",
+    "&",
+    "|",
+    "==",
+    "!=",
+    "&&",
+    "||",
+    "<",
+    "<=",
+    ">",
+    ">=",
+    "max",
+    "min",
+    "pow",
+    "atan2",
+    "abs",
+    "sin",
+    "cos",
+    "tan",
+    "atan",
+    "exp",
+    "log",
+    "sqrt",
+    "wrap",
+    "@hv_obj log2",
+    "@hv_obj log10",
+    "bang",
+    "b",
+    "f",
+    "float",
+    "symbol",
+    "i",
+    "int",
+    "change",
+    "moses",
+    "sel",
+    "select",
+    "route",
+    "spigot",
+    "swap",
+    "pack",
+    "unpack",
+    "clip",
+    "mtof",
+    "ftom",
+    "dbtopow",
+    "dbtorms",
+    "powtodb",
+    "rmstodb",
+    "list",
+    "until",
+    "stripnote",
+    "random",
+    "makenote",
+    "pipe",
+    "timer",
+    "metro",
+    "line",
+    "tgl",
+    // Cycle 54: the MIDI input objects (libs/pd/<x>in.pd on the run-time queue path).
+    "notein",
+    "ctlin",
+    "bendin",
+    "pgmin",
+    "touchin",
+    "polytouchin",
+    "midiin",
+    "midirealtimein",
+    // Cycle 55: the MIDI output objects (libs/pd/<x>out.pd on the run-time queue path).
+    "noteout",
+    "ctlout",
+    "bendout",
+    "pgmout",
+    "touchout",
+    "polytouchout",
+];
+
+/// Classes whose box is output-neutral in hvcc when it has NO connection (quoted):
+/// `declare` (libs/pd/declare.pd: one comment; `#X declare` records, not boxes, add
+/// search paths), `cnv` (libs/pd/cnv.pd: one comment), `block~` (PdParser: replaced by
+/// a comment, WARNING_USELESS_OBJECT).
+const NEUTRAL_UNCONNECTED: &[&str] = &["declare", "cnv", "block~"];
+
+/// hvcc's class names at the pinned checkout (6fa166d): the files of `libs/pd` (117),
+/// `libs/heavy` (3), `libs/heavy_converted` (1), `libs/else` (2) and `libs/cyclone`
+/// (20; also spelled `else/…` / `cyclone/…` through `libs/<sub>/`), `__PD_CLASSES`
+/// (PdParser.py:797-825) and `PdBinopObject.__PD_HEAVY_DICT` (PdBinopObject.py:28-77).
+/// `hvcc_class_list_matches_checkout` re-derives it from the checkout.
+pub const HVCC_CLASSES_LIBS: &[(&str, &[&str])] = &[
+    (
+        "pd",
+        &[
+            "abs",
+            "abs~",
+            "atan",
+            "atan2",
+            "b",
+            "bang",
+            "bang~",
+            "bendin",
+            "bendout",
+            "biquad~",
+            "bng",
+            "bp~",
+            "change",
+            "clip",
+            "clip~",
+            "cnv",
+            "cos",
+            "cos~",
+            "cpole~",
+            "ctlin",
+            "ctlout",
+            "czero_rev~",
+            "czero~",
+            "dbtopow",
+            "dbtopow~",
+            "dbtorms",
+            "dbtorms~",
+            "declare",
+            "del",
+            "delay",
+            "delread4~",
+            "delread~",
+            "delwrite~",
+            "div",
+            "env~",
+            "exp",
+            "exp~",
+            "f",
+            "float",
+            "floatatom",
+            "ftom",
+            "ftom~",
+            "hip~",
+            "hradio",
+            "hsl",
+            "i",
+            "int",
+            "line",
+            "line~",
+            "list",
+            "loadbang",
+            "log",
+            "lop~",
+            "makenote",
+            "metro",
+            "midiin",
+            "midiout",
+            "midirealtimein",
+            "moses",
+            "mtof",
+            "mtof~",
+            "nbx",
+            "noise~",
+            "notein",
+            "noteout",
+            "osc~",
+            "pgmin",
+            "pgmout",
+            "phasor~",
+            "pipe",
+            "poly",
+            "polytouchin",
+            "polytouchout",
+            "powtodb",
+            "powtodb~",
+            "print",
+            "q8_rsqrt~",
+            "q8_sqrt~",
+            "random",
+            "rmstodb",
+            "rmstodb~",
+            "rpole~",
+            "rsqrt~",
+            "rzero_rev~",
+            "rzero~",
+            "samphold~",
+            "samplerate~",
+            "sig~",
+            "sin",
+            "snapshot~",
+            "spigot",
+            "sqrt",
+            "sqrt~",
+            "stripnote",
+            "swap",
+            "symbol",
+            "symbolatom",
+            "tabosc4~",
+            "tabplay~",
+            "tabread",
+            "tabread4~",
+            "tabread~",
+            "tabwrite",
+            "tabwrite~",
+            "tan",
+            "tgl",
+            "threshold~",
+            "timer",
+            "touchin",
+            "touchout",
+            "until",
+            "vcf~",
+            "vd~",
+            "vradio",
+            "vsl",
+            "wrap",
+            "wrap~",
+        ],
+    ),
+    ("heavy", &["conv~", "lorenz~", "pdnam~"]),
+    ("heavy_converted", &["lorenz~"]),
+    ("else", &["knob", "popmenu"]),
+    (
+        "cyclone",
+        &[
+            "acosh~",
+            "acos~",
+            "asinh~",
+            "asin~",
+            "atan2~",
+            "atanh~",
+            "atan~",
+            "bitand~",
+            "bitnot~",
+            "bitor~",
+            "bitsafe~",
+            "bitxor~",
+            "cartopol~",
+            "cosh~",
+            "cosx~",
+            "poltocar~",
+            "sinh~",
+            "sinx~",
+            "tanh~",
+            "tanx~",
+        ],
+    ),
+];
+
+/// `__PD_CLASSES` keys + the PdBinopObject Pd spellings.
+pub const HVCC_CLASSES_PY: &[&str] = &[
+    "adc~", "dac~", "expr", "expr~", "inlet", "inlet~", "outlet", "outlet~", "pack", "pd", "route",
+    "sel", "select", "t", "trigger", "table", "unpack", "s", "send", "s~", "send~", "throw~", "r",
+    "receive", "r~", "receive~", "catch~", "+", "+~", "-", "-~", "*", "*~", "/", "/~", "mod", "%",
+    "max", "max~", "min", "min~", "&", "&&", "|", "||", "==", "!=", "<", "<=", ">", ">=", "pow",
+    "pow~", ">>", "<<",
+];
+
+/// `PdBinopObject.__PD_HEAVY_DICT_CYCLONE` (also spelled `cyclone/…`).
+pub const HVCC_CLASSES_CYCLONE_BINOP: &[&str] = &[
+    ">~",
+    "greaterthan~",
+    ">=~",
+    "greaterthaneq~",
+    "<~",
+    "lessthan~",
+    "<=~",
+    "lessthaneq~",
+    "==~",
+    "equals~",
+    "!=~",
+    "notequals~",
+];
+
+/// Where hvcc finds `class` (a box class), if it knows it at all (ignoring user
+/// abstractions, which the front end loads or refuses before lowering).
+pub fn hvcc_class_source(class: &str) -> Option<String> {
+    let (sub, base) = match class.split_once('/') {
+        Some((s, b)) if s == "else" || s == "cyclone" => (Some(s), b),
+        _ => (None, class),
+    };
+    for (dir, names) in HVCC_CLASSES_LIBS {
+        if names.contains(&base) && sub.map(|s| s == *dir).unwrap_or(true) {
+            let ext = if *dir == "heavy_converted" {
+                "hv.json"
+            } else {
+                "pd"
+            };
+            return Some(format!("libs/{}/{}.{}", dir, base, ext));
+        }
+    }
+    if (sub.is_none() && HVCC_CLASSES_PY.contains(&class))
+        || (sub != Some("else") && HVCC_CLASSES_CYCLONE_BINOP.contains(&base))
+    {
+        return Some("PdParser.__PD_CLASSES / PdBinopObject".to_string());
+    }
+    None
+}
+
+/// Cycle 48 (B50): refuse every node of `patch` whose class pdlang does not lower
+/// and whose box is not provably output-neutral in hvcc, wherever it sits
+/// (connected, unconnected, unreachable). Called by `slice0` ONLY after every
+/// other check accepted the patch, so no refused patch changes its diagnostic (B26).
+/// ONE diagnostic, for the first such node in file order.
+pub fn check_lowered_classes(patch: &Patch) -> Result<(), String> {
+    check_lowered_classes_opts(patch, false)
+}
+
+/// `check_lowered_classes` with cycle 61's `adc~` (B66): `adc_ok` = the ctx ABI, which lowers
+/// `adc~` (connected or not: an unconnected one still counts toward hvcc's input channels).
+pub fn check_lowered_classes_opts(patch: &Patch, adc_ok: bool) -> Result<(), String> {
+    check_lowered_classes_env(patch, adc_ok, false)
+}
+
+/// Cycle 64 (B70): [`check_lowered_classes_opts`]; `env_ok` = the run-time queue lowered this patch's `env~`s.
+pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> Result<(), String> {
+    let touched = |i: usize| {
+        patch
+            .edges
+            .iter()
+            .any(|e| e.src_node == i || e.dst_node == i)
+    };
+    for n in &patch.nodes {
+        if adc_ok && n.kind == NodeKind::Object && n.name == "adc~" {
+            continue;
+        }
+        if env_ok && n.kind == NodeKind::Object && n.name == "env~" {
+            continue;
+        }
+        let why: String = match n.kind {
+            // `text` = pd2hv's comment; `restore` = a sub-canvas box (`pd NAME` /
+            // `graph`) whose contents are nodes of their own, checked one by one.
+            NodeKind::Placeholder if matches!(n.name.as_str(), "msg" | "text" | "restore") => {
+                continue
+            }
+            NodeKind::Placeholder => {
+                let hv = match n.name.as_str() {
+                    "floatatom" | "symbolatom" => {
+                        format!("hvcc knows the class (libs/pd/{}.pd)", n.name)
+                    }
+                    _ => format!("{} (\"Don't know how to parse line\")", HVCC_REJECTS),
+                };
+                format!("the `#X {}` record {}; {}", n.name, B50_NOT_LOWERED, hv)
+            }
+            NodeKind::Object if is_null_object(patch, n) => continue,
+            // Cycle 62 (S5): a kept sub-patch signal let (check_sig_subpatch refused its other uses).
+            NodeKind::Object if crate::pdparse::is_sig_let(&n.name) => continue,
+            NodeKind::Object => {
+                let c = n.name.as_str();
+                let gui_named =
+                    (c == "bng" && !bng_names_empty(n)) || (c == "tgl" && !tgl_names_empty(n));
+                if !gui_named
+                    && (LOWERED_SIGNAL.contains(&c)
+                        || LOWERED_CONTROL.contains(&c)
+                        // Cycle 56: the cyclone comparison / bitwise signal classes.
+                        || crate::slice0::is_cyclone_signal_class(c)
+                        || float_obj_value(n).is_some())
+                {
+                    continue;
+                }
+                // Cycle 50: a `tabread` / `tabwrite` of a declared table is lowered; one that
+                // names no table keeps this check's text (hvcc rejects it too: "Cannot find
+                // table named").
+                if is_table_obj(n) && table_resolves(n, &table_defs(patch).unwrap_or_default()) {
+                    continue;
+                }
+                if !touched(n.index)
+                    && (NEUTRAL_UNCONNECTED.contains(&c) || (c == "table" && !n.args.is_empty()))
+                {
+                    continue;
+                }
+                if gui_named {
+                    format!(
+                        "a `{}` with a send / receive name {}; hvcc knows the class (libs/pd/{}.pd)",
+                        c, B50_NOT_LOWERED, c
+                    )
+                } else if NEUTRAL_UNCONNECTED.contains(&c) || c == "table" {
+                    format!(
+                        "class `{}` {} except as an unconnected box{} (output-neutral in hvcc)",
+                        c,
+                        B50_NOT_LOWERED,
+                        if c == "table" { " with a name" } else { "" }
+                    )
+                } else if c.is_empty() {
+                    format!("an empty box with a connection {}", B50_NOT_LOWERED)
+                } else if c.contains('$') {
+                    format!(
+                        "class `{}` {}; a `$` in a class name is resolved by hvcc (not checked here)",
+                        c, B50_NOT_LOWERED
+                    )
+                } else {
+                    match hvcc_class_source(c) {
+                        Some(src) => format!(
+                            "class `{}` {}; hvcc knows the class ({}), pdlang does not lower it yet",
+                            c, B50_NOT_LOWERED, src
+                        ),
+                        None => format!(
+                            "class `{}` {}; {} (ERROR_UNKNOWN_OBJECT: Don't know how to parse \
+                             object \"{}\")",
+                            c, B50_NOT_LOWERED, HVCC_REJECTS, c
+                        ),
+                    }
+                }
+            }
+        };
+        return Err(cerr(n, &why));
+    }
+    Ok(())
+}
