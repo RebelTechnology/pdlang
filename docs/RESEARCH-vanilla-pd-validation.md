@@ -1,7 +1,7 @@
-# pdlang — Research note: validating & benchmarking against vanilla Pure Data (Phase 4)
+# pdlang — Research note: validating & benchmarking against vanilla Pure Data (Phase 4b)
 
 > **Status:** research note, grounded in a web survey of the libpd / vanilla-Pd
-> offline-render landscape (2026-10-27). Feeds **Phase 4 (Harden)**, per operator
+> offline-render landscape (2026-10-27). Feeds **Phase 4b (vanilla Pd comparison)**, per operator
 > request: beyond hvcc, pdlang should be validated and benchmarked against **vanilla
 > Pure Data itself** (Miller Puckette's `pd`, the actual reference implementation).
 > **Why this matters:** hvcc is a reference *compiler* — it has its own codegen and
@@ -9,7 +9,7 @@
 > pdlang mirrored hvcc's op graph). hvcc and vanilla Pd are NOT guaranteed to agree
 > sample-for-sample. Vanilla Pd is the ground-truth semantics; validating against it
 > catches cases where pdlang+hvcc agree with each other but both diverge from what Pd
-> actually does. **Scope:** Phase 4 only (harden) — not a Phase-1/2 gate. Honesty
+> actually does. **Scope:** Phase 4b only — not a Phase-1/2 gate. Honesty
 > (C6): no vanilla-Pd number is claimed until the harness below is built and run.
 
 ---
@@ -117,7 +117,7 @@ an automated harness.
 
 ## 5. One-line summary for the plan
 
-Phase 4 adds vanilla Pd as a **third reference renderer via libpd** plugged into the
+Phase 4b adds vanilla Pd as a **third reference renderer via libpd** plugged into the
 existing SNR-cluster oracle and bench harness (`libpd_process_float` where the hvcc
 driver calls `hv_processInline`), giving a ground-truth `snr(pd, pdlang)` validation
 and a `pd`-vs-`pdlang` cycles/sample number — with `pd -nogui -nrt` + `writesf~` as a
