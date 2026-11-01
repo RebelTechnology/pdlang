@@ -13155,6 +13155,19 @@ impl QueuePlan {
         self.procs.len()
     }
 
+    /// Cycle 74 (w1-fm10, measurement): (flat statements, shared statements) of the dispatch program -- every target's
+    /// flat body; every target's emitted body (`sbody`, else `body`) plus every proc (an If = 1 + arms, a Call = 1).
+    pub fn program_sizes(&self) -> (usize, usize) {
+        let flat = self.targets.iter().map(|t| qsize(&t.body)).sum();
+        let shared = self
+            .targets
+            .iter()
+            .map(|t| qsize(t.sbody.as_ref().unwrap_or(&t.body)))
+            .sum::<usize>()
+            + self.procs.iter().map(|p| qsize(&p.body)).sum::<usize>();
+        (flat, shared)
+    }
+
     /// Cycle 54: the reference run of a host event list (`Ok((hash, delay_ms, floats))` = a
     /// `pdlang_send_message` call between blocks, `Err(n)` = a `pdlang_process` of n samples).
     #[allow(clippy::type_complexity)]

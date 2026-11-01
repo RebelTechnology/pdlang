@@ -552,12 +552,17 @@ pub fn queue_diag(patch: &Patch) -> Result<String, String> {
     let p = crate::control::desugar_gui(&cyc);
     crate::control::check_lowered_classes_env(&p, true, true)?;
     let q = crate::control::build_queue(&p)?;
+    // Cycle 74 (w1-fm10): + the dispatch program's flat / shared statement counts and its shared bodies.
+    let (flat, shared) = q.program_sizes();
     Ok(format!(
-        "targets {} delays {} envs {} capacity {}",
+        "targets {} delays {} envs {} capacity {} flat-stmts {} shared-stmts {} procs {}",
         q.targets.len(),
         q.delays.len(),
         q.envs.len(),
-        q.capacity
+        q.capacity,
+        flat,
+        shared,
+        q.n_procs()
     ))
 }
 
