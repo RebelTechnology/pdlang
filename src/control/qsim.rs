@@ -1,0 +1,1284 @@
+//! Run-time queue path: the evaluator `QSim` that builds the dispatch program.
+
+use super::*;
+
+// ---- the queue path: the evaluator ----------------------------------------------
+
+pub(super) struct QSim<'a> {
+    pub(super) p: &'a Patch,
+    pub(super) pos: HashMap<usize, usize>,
+    pub(super) out: HashMap<(usize, usize), Vec<(usize, usize)>>,
+    pub(super) send_name: HashMap<usize, String>,
+    /// Cycle 55: the extern MIDI output sends: node -> (hvcc hash, float count).
+    pub(super) host_send: HashMap<usize, (u32, u32)>,
+    /// Cycle 58: the extern PARAMETER sends: node -> hvcc hash (1..=4 floats or a bang).
+    pub(super) param_send: HashMap<usize, u32>,
+    pub(super) bus: HashMap<String, Vec<usize>>,
+    pub(super) stateful: HashSet<usize>,
+    pub(super) origin: SynOrigin,
+    pub(super) cells: Vec<f32>,
+    pub(super) cell_of: HashMap<usize, u32>,
+    /// Cycle 54: `__pack`'s element cells, per (node, element).
+    pub(super) pack_cells: HashMap<(usize, usize), u32>,
+    pub(super) delays: Vec<QDelay>,
+    pub(super) delay_of: HashMap<usize, u32>,
+    pub(super) targets: Vec<QTarget>,
+    pub(super) tkey: HashMap<(u32, Vec<QShape>), u32>,
+    pub(super) todo: Vec<u32>,
+    pub(super) nloc: u32,
+    pub(super) nstmt: usize,
+    /// Cycle 59 (B67): message-driven `sig~` node -> its value cell; frequency-driven `osc~` -> its
+    /// increment cell.
+    pub(super) sig_cell: HashMap<usize, u32>,
+    pub(super) osc_cell: HashMap<usize, u32>,
+    /// Cycle 63 (B54): user `random` box -> its build-seeded initial state ([`random_seed_map`]).
+    pub(super) rand_init: HashMap<usize, u32>,
+    /// Cycle 63: the cells holding a `__random` state as bits.
+    pub(super) rand_cells: Vec<u32>,
+    /// Cycle 63 (B70): queue-driven `line~` -> its first state cell; `bp~` -> (first coefficient cell, its
+    /// q clamped as the loadbang chain's `[max 0.001]`, quotes [B1]).
+    pub(super) line_cell: HashMap<usize, u32>,
+    pub(super) bp_cell: HashMap<usize, (u32, f32)>,
+    /// Cycle 67 (w1-fm3, Rule C): queue-lowered `snapshot~` -> its armed cell.
+    pub(super) snap_cell: HashMap<usize, u32>,
+    /// Cycle 68 (w1-fm4, Rule D): queue-driven `lop~` / `hip~` -> its first cell (gain, b, fc).
+    pub(super) lop_cell: HashMap<usize, u32>,
+    /// Cycle 68 (w1-fm4, Rule E): an `osc~` whose phase the queue sets -> its first cell (bits, flag).
+    pub(super) phase_cell: HashMap<usize, u32>,
+    /// Cycle 69 (w1-fm5): a queue-driven `vcf~` q -> its first cell (qv, invq, amp, the stored q).
+    pub(super) vcf_cell: HashMap<usize, u32>,
+    /// Cycle 73 (w1-fm9): every control table of the patch ([`table_defs`]) by name, and the ones a run-time
+    /// `__tabread` reads (name -> index into `tables`, the plan's read-only [`QueuePlan::tables`]).
+    pub(super) tab_defs: HashMap<String, Vec<f32>>,
+    pub(super) tab_idx: HashMap<String, u32>,
+    pub(super) tables: Vec<Vec<f32>>,
+    /// Cycle 74 (w1-fm10, B77 (b)): the statement bound of this pass (MAX_QUEUE_FLAT_STMTS for both passes; the
+    /// shared program's own bound is checked by [`share_plan`]).
+    pub(super) stmt_max: usize,
+    /// Cycle 74 (w1-fm10): pass 2 (MEMO mode): each (node, inlet, message) send is generated once, as a proc.
+    pub(super) memo: Option<QMemo>,
+}
+
+/// Cycle 74 (w1-fm10, B77 (b)): one atom of a send's EXACT key: a bang, a symbol, a constant float's bits, or a run-time
+/// float as the index of its first occurrence among the message's run-time floats (a proc parameter).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum QKAtom {
+    B,
+    S(String),
+    K(u32),
+    P(u32),
+}
+
+/// Cycle 74 (w1-fm10): pass 2's memo -- exact key (node, inlet, atoms) -> proc, the procs, and which are being built.
+#[derive(Default)]
+pub(super) struct QMemo {
+    keys: HashMap<(usize, usize, Vec<QKAtom>), u32>,
+    pub(super) procs: Vec<QProc>,
+    busy: Vec<bool>,
+}
+
+/// Cycle 73 (w1-fm9, B-OP5 step 9): a `set` (a symbol on `__tabread` inlet 1, quotes fm9-cycle73 [C3] [C4]) on the
+/// run-time queue: the read-only table lowering does not re-target a table at run time.
+pub const QUEUE_TABSET_REFUSAL: &str = "a `set` naming another table into `tabread` on the run-time control \
+     queue (it re-targets the table at run time) is not lowered (cycle 73 lowers `tabread` of its own read-only \
+     table only)";
+
+const SYMBOL_HASH_NOTE: &str = "symbol";
+
+impl<'a> QSim<'a> {
+    fn node(&self, i: usize) -> Result<&'a Node, String> {
+        self.pos
+            .get(&i)
+            .map(|k| &self.p.nodes[*k])
+            .ok_or_else(|| format!("control: edge endpoint node {} not found", i))
+    }
+
+    fn push(&mut self, out: &mut Vec<QStmt>, s: QStmt) -> Result<(), String> {
+        self.nstmt += 1;
+        if self.nstmt > self.stmt_max {
+            return Err(format!("control: {}", QUEUE_SIZE_REFUSAL));
+        }
+        out.push(s);
+        Ok(())
+    }
+
+    fn let_(&mut self, out: &mut Vec<QStmt>, e: QE) -> Result<QV, String> {
+        let l = self.nloc;
+        self.nloc += 1;
+        self.push(out, QStmt::Let(l, e))?;
+        Ok(QV::L(l))
+    }
+
+    pub(super) fn cell(&mut self, node: usize, init: f32) -> u32 {
+        if let Some(c) = self.cell_of.get(&node) {
+            return *c;
+        }
+        let c = self.cells.len() as u32;
+        self.cells.push(init);
+        self.cell_of.insert(node, c);
+        c
+    }
+
+    fn bin(
+        &mut self,
+        n: &Node,
+        out: &mut Vec<QStmt>,
+        op: BinOp,
+        a: QV,
+        b: QV,
+    ) -> Result<QV, String> {
+        if let (QV::K(x), QV::K(y)) = (&a, &b) {
+            return binop_eval(op, *x, *y).map(QV::K).map_err(|e| cerr(n, &e));
+        }
+        if !rt_binop_ok(op) {
+            return Err(cerr(n, QUEUE_BINOP_REFUSAL));
+        }
+        self.let_(out, QE::Bin(op, a, b))
+    }
+
+    /// Cycle 63 (B70): libs/pd/bp~.pd's coefficient chain (quotes fire1-cycle63 [B1]) on a run-time fc, in
+    /// hvcc's message order and f32 ops (the same formulas slice0's `bp_coeffs_ir` folds at init; `pow 2`
+    /// is the queue's run-time `pow`, hvcc's `powf` call [B1]):
+    ///   omega = (fc * 6.28319f) / sr;  c2 = cosf(omega) * 2;  onemr = fminf(omega / qq, 1);
+    ///   r = onemr * -1 + 1;  a2 = ((r > 0 ? powf(r, 2) : 0) * -1) * -1;  a1 = (r * c2) * -1;
+    ///   b0 = (onemr * 2) * (onemr + r * omega).
+    // `6.28319` is hvcc's literal (bp~.pd's `[* 6.28319]`), not TAU.
+    #[allow(clippy::approx_constant)]
+    fn bp_chain(
+        &mut self,
+        n: &Node,
+        out: &mut Vec<QStmt>,
+        fc: QV,
+        qq: f32,
+    ) -> Result<(QV, QV, QV), String> {
+        let fcx = self.bin(n, out, BinOp::Mul, fc, QV::K(6.28319f64 as f32))?;
+        let sr = self.let_(out, QE::Sr)?;
+        let omega = self.bin(n, out, BinOp::Div, fcx, sr)?;
+        let c = self.let_(out, QE::Un(UnOp::Cos, omega.clone()))?;
+        let c2 = self.bin(n, out, BinOp::Mul, c, QV::K(2.0))?;
+        let odiv = self.bin(n, out, BinOp::Div, omega.clone(), QV::K(qq))?;
+        let onemr = self.bin(n, out, BinOp::Min, odiv, QV::K(1.0))?;
+        let rneg = self.bin(n, out, BinOp::Mul, onemr.clone(), QV::K(-1.0))?;
+        let r = self.bin(n, out, BinOp::Add, rneg, QV::K(1.0))?;
+        let pw = self.bin(n, out, BinOp::Pow, r.clone(), QV::K(2.0))?;
+        let coef2 = self.bin(n, out, BinOp::Mul, pw, QV::K(-1.0))?;
+        let a2 = self.bin(n, out, BinOp::Mul, coef2, QV::K(-1.0))?;
+        let coef1 = self.bin(n, out, BinOp::Mul, r.clone(), c2)?;
+        let a1 = self.bin(n, out, BinOp::Mul, coef1, QV::K(-1.0))?;
+        let rw = self.bin(n, out, BinOp::Mul, r, omega)?;
+        let s = self.bin(n, out, BinOp::Add, onemr.clone(), rw)?;
+        let g2 = self.bin(n, out, BinOp::Mul, onemr, QV::K(2.0))?;
+        let b0 = self.bin(n, out, BinOp::Mul, g2, s)?;
+        Ok((b0, a1, a2))
+    }
+
+    /// Cycle 68 (w1-fm4, Rule D): libs/pd lop~.pd / hip~.pd's cutoff chain (quotes fm4-cycle68 [L1] [L2] [L3], the
+    /// queue's cBinop ops [B1]-[B3]) on a run-time fc, in hvcc's f32 order -- the same ops slice0 folds at init for a
+    /// constant lop~ / hip~. Returns (gain, b):
+    ///   lop~: w = 6.28319 / sr;  k = max(min(fc * w, 1), 0);  (k, k - 1)
+    ///   hip~: w = (max(fc, 1) * 6.28319) / sr;  c = max(min(1 - w, 1), 0);  ((c + 1) * 0.5, c * -1)
+    // `6.28319` is hvcc's literal (hz2rad's `[msg 6.28319 $1]`, hip~'s `[* 6.28319]`), not TAU.
+    #[allow(clippy::approx_constant)]
+    fn lop_chain(
+        &mut self,
+        n: &Node,
+        out: &mut Vec<QStmt>,
+        fc: QV,
+        hip: bool,
+    ) -> Result<(QV, QV), String> {
+        let two_pi = QV::K(6.28319f64 as f32);
+        let sr = self.let_(out, QE::Sr)?;
+        if !hip {
+            let w = self.bin(n, out, BinOp::Div, two_pi, sr)?;
+            let kx = self.bin(n, out, BinOp::Mul, fc, w)?;
+            let kmin = self.bin(n, out, BinOp::Min, kx, QV::K(1.0))?;
+            let k = self.bin(n, out, BinOp::Max, kmin, QV::K(0.0))?;
+            let b = self.bin(n, out, BinOp::Sub, k.clone(), QV::K(1.0))?;
+            return Ok((k, b));
+        }
+        let fce = self.bin(n, out, BinOp::Max, fc, QV::K(1.0))?;
+        let wx = self.bin(n, out, BinOp::Mul, fce, two_pi)?;
+        let w = self.bin(n, out, BinOp::Div, wx, sr)?;
+        let c0 = self.bin(n, out, BinOp::Sub, QV::K(1.0), w)?;
+        let cmin = self.bin(n, out, BinOp::Min, c0, QV::K(1.0))?;
+        let c = self.bin(n, out, BinOp::Max, cmin, QV::K(0.0))?;
+        let c1 = self.bin(n, out, BinOp::Add, c.clone(), QV::K(1.0))?;
+        let g = self.bin(n, out, BinOp::Mul, c1, QV::K(0.5))?;
+        let b = self.bin(n, out, BinOp::Mul, c, QV::K(-1.0))?;
+        Ok((g, b))
+    }
+
+    /// Cycle 68 (w1-fm4, Rule E): a message into a queue osc~'s phase inlet ([O4] [O5]): element 0 a float CONSTANT
+    /// -> the static fold `phasor_phase_bits` (hvcc's f32 wrap loops, then (u32)(p * 2^32) in double) written as bits
+    /// into cell `c`, and the pending flag `c + 1` set; a run-time value keeps QUEUE_OSC_PHASE_REFUSAL (the wrap loops
+    /// are not lowered at run time); a bang / symbol is ignored (msg_isFloat false).
+    fn phase_msg(
+        &mut self,
+        n: &Node,
+        out: &mut Vec<QStmt>,
+        msg: &[QAtom],
+        c: u32,
+    ) -> Result<(), String> {
+        match &msg[0] {
+            QAtom::F(QV::K(p)) => {
+                let bits =
+                    phasor_phase_bits(*p).ok_or_else(|| cerr(n, QUEUE_OSC_PHASE_WRAP_REFUSAL))?;
+                self.push(out, QStmt::SetBits { cell: c, bits })?;
+                self.push(out, QStmt::Store(c + 1, QV::K(1.0)))
+            }
+            QAtom::F(QV::L(_)) => Err(cerr(n, QUEUE_OSC_PHASE_REFUSAL)),
+            _ => Ok(()),
+        }
+    }
+
+    fn target(&mut self, delay: u32, msg: &[QAtom]) -> Result<(u32, Vec<QV>), String> {
+        let shape: Vec<QShape> = msg
+            .iter()
+            .map(|a| match a {
+                QAtom::Bang => QShape::B,
+                QAtom::Sym(s) => QShape::S(s.clone()),
+                QAtom::F(_) => QShape::F,
+            })
+            .collect();
+        let pay: Vec<QV> = msg
+            .iter()
+            .filter_map(|a| match a {
+                QAtom::F(v) => Some(v.clone()),
+                _ => None,
+            })
+            .collect();
+        let key = (delay, shape.clone());
+        if let Some(t) = self.tkey.get(&key) {
+            return Ok((*t, pay));
+        }
+        let t = self.targets.len() as u32;
+        if self.targets.len() >= MAX_QUEUE_TARGETS {
+            return Err(format!("control: {}", QUEUE_SIZE_REFUSAL));
+        }
+        self.targets.push(QTarget {
+            delay: Some(delay),
+            npay: pay.len() as u32,
+            shape,
+            ..QTarget::default()
+        });
+        self.tkey.insert(key, t);
+        self.todo.push(t);
+        Ok((t, pay))
+    }
+
+    pub(super) fn emit(
+        &mut self,
+        src: usize,
+        outlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let dsts = match self.out.get(&(src, outlet)) {
+            Some(v) => v.clone(),
+            None => return Ok(()),
+        };
+        for (d, di) in dsts {
+            self.send(d, di, msg, out, depth + 1)?;
+        }
+        Ok(())
+    }
+
+    fn send(
+        &mut self,
+        node: usize,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        if self.memo.is_none() {
+            return self.send_plain(node, inlet, msg, out, depth);
+        }
+        // Cycle 74 (w1-fm10, B77 (b)), pass 2: the send's exact key; its run-time floats become the parameters.
+        let mut args: Vec<u32> = Vec::new();
+        let key: Vec<QKAtom> = msg
+            .iter()
+            .map(|a| match a {
+                QAtom::Bang => QKAtom::B,
+                QAtom::Sym(s) => QKAtom::S(s.clone()),
+                QAtom::F(QV::K(k)) => QKAtom::K(k.to_bits()),
+                QAtom::F(QV::L(l)) => QKAtom::P(match args.iter().position(|x| x == l) {
+                    Some(i) => i as u32,
+                    None => {
+                        args.push(*l);
+                        (args.len() - 1) as u32
+                    }
+                }),
+            })
+            .collect();
+        let key = (node, inlet, key);
+        let found = self.memo.as_ref().and_then(|m| m.keys.get(&key).cloned());
+        let p = match found {
+            Some(p) => {
+                if self.memo.as_ref().map(|m| m.busy[p as usize]) == Some(true) {
+                    // pass 1 terminated, so a send cannot reach its own key (internal).
+                    return Err(cerr(self.node(node)?, QUEUE_SIZE_REFUSAL));
+                }
+                p
+            }
+            None => {
+                let m = self.memo.as_mut().expect("memo");
+                let p = m.procs.len() as u32;
+                m.procs.push(QProc::default());
+                m.busy.push(true);
+                m.keys.insert(key, p);
+                let pmsg: Vec<QAtom> = msg
+                    .iter()
+                    .map(|a| match a {
+                        QAtom::F(QV::L(l)) => QAtom::F(QV::L(
+                            args.iter().position(|x| x == l).expect("param") as u32,
+                        )),
+                        a => a.clone(),
+                    })
+                    .collect();
+                let saved = self.nloc;
+                self.nloc = args.len() as u32;
+                let mut body = Vec::new();
+                let r = self.send_plain(node, inlet, &pmsg, &mut body, depth);
+                let nl = self.nloc;
+                self.nloc = saved;
+                r?;
+                let m = self.memo.as_mut().expect("memo");
+                m.procs[p as usize] = QProc {
+                    nparams: args.len() as u32,
+                    nlocals: nl,
+                    body,
+                };
+                m.busy[p as usize] = false;
+                p
+            }
+        };
+        self.push(
+            out,
+            QStmt::Call {
+                proc: p,
+                args: args.into_iter().map(QV::L).collect(),
+            },
+        )
+    }
+
+    fn send_plain(
+        &mut self,
+        node: usize,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let r = self.send_inner(node, inlet, msg, out, depth);
+        match (r, self.origin.get(&node).cloned()) {
+            (Err(e), Some((org, on))) => {
+                // Only a diagnostic raised BY this synthetic node names the user's object.
+                let n = self.node(node)?;
+                let own = format!(
+                    "control: `{}` (node {}):",
+                    if n.name.is_empty() {
+                        "(empty)"
+                    } else {
+                        &n.name
+                    },
+                    n.index
+                );
+                if e.starts_with(&own) && !e.contains("(inside `") {
+                    Err(format!("{} (inside `{}`, node {})", e, on, org))
+                } else {
+                    Err(e)
+                }
+            }
+            (r, _) => r,
+        }
+    }
+
+    fn send_inner(
+        &mut self,
+        node: usize,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let n = self.node(node)?;
+        if depth > MAX_DEPTH {
+            return Err(cerr(n, QUEUE_SIZE_REFUSAL));
+        }
+        if msg.is_empty() {
+            return Err(cerr(n, "an empty message (internal)"));
+        }
+        if n.kind == NodeKind::Placeholder {
+            if n.name != "msg" {
+                return Err(cerr(n, QUEUE_OBJ_REFUSAL));
+            }
+            let sp = split_msg(n)?;
+            if !sp.remote.is_empty() {
+                return Err(cerr(n, QUEUE_REMOTE_REFUSAL));
+            }
+            if sp.local.is_empty() {
+                return Err(cerr(n, "an empty message box is not supported"));
+            }
+            for part in sp.local {
+                let body = parse_msg_tokens(n, &part, true)?;
+                let mut m = Vec::with_capacity(body.len());
+                for a in body {
+                    match a {
+                        BoxAtom::Lit(MAtom::F(v)) => m.push(QAtom::F(QV::K(v))),
+                        BoxAtom::Lit(MAtom::Bang) => m.push(QAtom::Bang),
+                        BoxAtom::Lit(MAtom::Stop) => m.push(QAtom::Sym("stop".into())),
+                        BoxAtom::Lit(MAtom::Sym(s)) => m.push(QAtom::Sym(s)),
+                        BoxAtom::Dollar(k) => match msg.get(k - 1) {
+                            Some(x) => m.push(x.clone()),
+                            None => {
+                                return Err(cerr(
+                                    n,
+                                    &format!(
+                                    "`${}` beyond the incoming {}-atom message (hv_assert in hvcc)",
+                                    k,
+                                    msg.len()
+                                ),
+                                ))
+                            }
+                        },
+                    }
+                }
+                if m.is_empty() {
+                    return Err(cerr(n, "an empty message box is not supported"));
+                }
+                self.emit(node, 0, &m, out, depth)?;
+            }
+            return Ok(());
+        }
+        let nm = n.name.as_str();
+        let first_f = match &msg[0] {
+            QAtom::F(v) => Some(v.clone()),
+            _ => None,
+        };
+        let num = |i: usize| n.args.get(i).and_then(|a| a.as_num()).unwrap_or(0.0);
+        if nm == HV_VAR || float_obj_value(n).is_some() {
+            if inlet > 1 {
+                return Err(cerr(n, &format!("`__var` has no inlet {}", inlet)));
+            }
+            // Cycle 65 ([D3]): a number class's extra args are dropped, as pd2hv does.
+            let init = if nm == HV_VAR {
+                c_float_literal(num(0))
+            } else {
+                float_obj_value(n).expect("number")
+            };
+            let c = self.cell(node, init);
+            match (&msg[0], inlet) {
+                (QAtom::Sym(_), _) => return Err(cerr(n, QUEUE_VALUE_REFUSAL)),
+                (QAtom::Bang, 0) => {
+                    let v = self.let_(out, QE::Load(c))?;
+                    return self.emit(node, 0, &[QAtom::F(v)], out, depth);
+                }
+                (QAtom::F(v), 0) => {
+                    self.push(out, QStmt::Store(c, v.clone()))?;
+                    return self.emit(node, 0, msg, out, depth);
+                }
+                (QAtom::F(v), 1) => return self.push(out, QStmt::Store(c, v.clone())),
+                _ => return Ok(()),
+            }
+        }
+        if nm.starts_with(HV_SWITCH) {
+            if inlet != 0 {
+                return Err(cerr(n, "`__switchcase` has one inlet"));
+            }
+            return self.switchcase(n, msg, out, depth);
+        }
+        if nm == HV_SLICE {
+            if inlet != 0 {
+                return Err(cerr(n, "only inlet 0 of `__slice` is supported"));
+            }
+            let i = num(0) as i64;
+            let len = num(1) as i64;
+            let ne = msg.len() as i64;
+            if i < ne {
+                let mut x = ne - i;
+                if len > 0 {
+                    x = x.min(len);
+                }
+                let part = msg[i as usize..(i + x) as usize].to_vec();
+                return self.emit(node, 0, &part, out, depth);
+            }
+            return self.emit(node, 1, &[QAtom::Bang], out, depth);
+        }
+        if nm == HV_CAST_B || is_bang_obj(n) {
+            if inlet != 0 {
+                return Err(cerr(n, "`__cast_b` has one inlet"));
+            }
+            return self.emit(node, 0, &[QAtom::Bang], out, depth);
+        }
+        if nm == HV_UNUSED_INLET {
+            return Ok(());
+        }
+        if nm == HV_IF {
+            let c = self.cell(node, if num(0) != 0.0 { 1.0 } else { 0.0 });
+            return match inlet {
+                0 => {
+                    let k = self.let_(out, QE::Load(c))?;
+                    let mut a = Vec::new();
+                    let mut b = Vec::new();
+                    self.emit(node, 1, msg, &mut a, depth)?;
+                    self.emit(node, 0, msg, &mut b, depth)?;
+                    self.push(out, QStmt::If(QCond::NonZero(k), a, b))
+                }
+                1 => {
+                    if let Some(v) = first_f {
+                        let nz = self.bin(n, out, BinOp::Neq, v, QV::K(0.0))?;
+                        self.push(out, QStmt::Store(c, nz))?;
+                    }
+                    Ok(())
+                }
+                _ => Err(cerr(n, &format!("`__if` has no inlet {}", inlet))),
+            };
+        }
+        if nm == "@hv __delay" {
+            return self.delay(n, inlet, msg, out);
+        }
+        if nm == "@hv system" {
+            match &msg[0] {
+                QAtom::Sym(s) if s == "samplerate" => {
+                    let v = self.let_(out, QE::Sr)?;
+                    return self.emit(node, 0, &[QAtom::F(v)], out, depth);
+                }
+                QAtom::Sym(s) if s == "currentTime" => {
+                    let v = self.let_(out, QE::Now)?;
+                    return self.emit(node, 0, &[QAtom::F(v)], out, depth);
+                }
+                QAtom::Sym(s)
+                    if matches!(
+                        s.as_str(),
+                        "numInputChannels" | "numOutputChannels" | "table"
+                    ) =>
+                {
+                    return Err(cerr(n, QUEUE_OBJ_REFUSAL));
+                }
+                _ => return Ok(()), // cSystem_onMessage: `else return;`
+            }
+        }
+        // Cycle 54: libs/pd/int.pd's `__floor` / `__ceil` (HvControlUnop.c:42-43) on a run-time
+        // float; a bang / symbol: cUnop_onMessage acts on floats only.
+        if nm == HV_FLOOR || nm == HV_CEIL {
+            let v = match &first_f {
+                Some(v) => v.clone(),
+                None => return Ok(()),
+            };
+            let r = match v {
+                QV::K(x) => QV::K(if nm == HV_FLOOR { x.floor() } else { x.ceil() }),
+                l => self.let_(
+                    out,
+                    if nm == HV_FLOOR {
+                        QE::Floor(l)
+                    } else {
+                        QE::Ceil(l)
+                    },
+                )?,
+            };
+            return self.emit(node, 0, &[QAtom::F(r)], out, depth);
+        }
+        // Cycle 54: `__pack` (cPack_onMessage, HvControlPack.c:39-67) with run-time floats: one
+        // state cell per element (init = the creation values); inlet 0 stores elements
+        // min(N, len)-1 .. 0 that are floats (a bang is skipped) and sends every element; inlet j > 0
+        // stores a float at j. A symbol (hvcc stores a hash) is refused.
+        if nm == HV_PACK {
+            let width = n.args.len();
+            if inlet >= width {
+                return Err(cerr(n, &format!("`pack` has no inlet {}", inlet)));
+            }
+            let cells: Vec<u32> = (0..width)
+                .map(|i| {
+                    if let Some(c) = self.pack_cells.get(&(node, i)) {
+                        return *c;
+                    }
+                    let c = self.cells.len() as u32;
+                    self.cells.push(c_float_literal(num(i)));
+                    self.pack_cells.insert((node, i), c);
+                    c
+                })
+                .collect();
+            if inlet == 0 {
+                for i in (0..width.min(msg.len())).rev() {
+                    match &msg[i] {
+                        QAtom::F(v) => self.push(out, QStmt::Store(cells[i], v.clone()))?,
+                        QAtom::Sym(_) => return Err(cerr(n, QUEUE_VALUE_REFUSAL)),
+                        QAtom::Bang => {}
+                    }
+                }
+                let mut m = Vec::with_capacity(width);
+                for c in &cells {
+                    let v = self.let_(out, QE::Load(*c))?;
+                    m.push(QAtom::F(v));
+                }
+                return self.emit(node, 0, &m, out, depth);
+            }
+            return match &msg[0] {
+                QAtom::F(v) => self.push(out, QStmt::Store(cells[inlet], v.clone())),
+                QAtom::Sym(_) => Err(cerr(n, QUEUE_VALUE_REFUSAL)),
+                QAtom::Bang => Ok(()),
+            };
+        }
+        // Cycle 63 (B54): `__random` (cRandom_onMessage, quotes fire1-cycle63 [R4]) with its build-seeded
+        // state in a cell (as bits). Without the build's seed for its box the queue refuses it exactly as
+        // before (QUEUE_OBJ_REFUSAL, B26).
+        if nm == HV_RANDOM {
+            let org = self.origin.get(&node).map(|o| o.0).unwrap_or(node);
+            let init = match self.rand_init.get(&org) {
+                Some(s) => *s,
+                None => return Err(cerr(n, QUEUE_OBJ_REFUSAL)),
+            };
+            let c = match self.cell_of.get(&node) {
+                Some(c) => *c,
+                None => {
+                    let c = self.cell(node, f32::from_bits(init));
+                    self.rand_cells.push(c);
+                    c
+                }
+            };
+            return match inlet {
+                0 => {
+                    let v = self.let_(out, QE::Rand(c))?;
+                    self.emit(node, 0, &[QAtom::F(v)], out, depth)
+                }
+                1 => match &msg[0] {
+                    QAtom::F(QV::K(f)) => {
+                        let s =
+                            random_seed_of(*f).ok_or_else(|| cerr(n, RANDOM_SEED_RANGE_REFUSAL))?;
+                        self.push(out, QStmt::SetBits { cell: c, bits: s })
+                    }
+                    QAtom::F(QV::L(_)) => Err(cerr(n, QUEUE_VALUE_REFUSAL)),
+                    _ => Ok(()), // msg_isFloat false: ignored
+                },
+                _ => Err(cerr(n, &format!("`__random` has no inlet {}", inlet))),
+            };
+        }
+        // Cycle 73 (w1-fm9, B-OP5 step 9, quotes fm9-cycle73 [C3] [C4]): libs/pd/tabread.pd on the run-time queue,
+        // for a READ-ONLY table (no `tabwrite` in the patch, [`queue_tabread`]). `__tablen` (tabread.pd's `symbol $1`
+        // -> `table $1 length` -> system) outputs `(float) hTable_getLength` of the creation-arg table; `__tabread`
+        // inlet 0: a float f >= 0 with (hv_uint32_t) f < size outputs buffer[f], anything else nothing; inlet 1
+        // (`set`): its own table is a no-op, another table (a run-time re-target) is refused ([S1]-[S4]).
+        if nm == HV_TABLEN || nm == HV_TABREAD {
+            let t = match n.args.first() {
+                Some(Arg::Sym(s)) => s.clone(),
+                _ => return Err(cerr(n, "a table primitive without a table name (internal)")),
+            };
+            let data = match self.tab_defs.get(&t) {
+                Some(d) => d.clone(),
+                None => return Err(cerr(n, "tabread's table is not declared (internal)")),
+            };
+            let len = data.len() as u32;
+            if nm == HV_TABLEN {
+                return self.emit(node, 0, &[QAtom::F(QV::K(len as f32))], out, depth);
+            }
+            return match inlet {
+                0 => {
+                    let f = match &msg[0] {
+                        QAtom::F(v) => v.clone(),
+                        _ => return Ok(()), // msg_isFloat false: nothing
+                    };
+                    if let QV::K(x) = f {
+                        // a compile-time index: cTabread folded exactly
+                        if x >= 0.0 && x < len as f32 {
+                            let v = data[x as u32 as usize];
+                            return self.emit(node, 0, &[QAtom::F(QV::K(v))], out, depth);
+                        }
+                        return Ok(());
+                    }
+                    let ti = match self.tab_idx.get(&t) {
+                        Some(i) => *i,
+                        None => {
+                            let i = self.tables.len() as u32;
+                            self.tables.push(data);
+                            self.tab_idx.insert(t.clone(), i);
+                            i
+                        }
+                    };
+                    let mut a = Vec::new();
+                    let v = self.let_(&mut a, QE::TabRead(ti, f.clone()))?;
+                    self.emit(node, 0, &[QAtom::F(v)], &mut a, depth)?;
+                    self.push(out, QStmt::If(QCond::TabIn(f, len), a, Vec::new()))
+                }
+                // inlet 1 (quotes [C4] [S1]-[S4]): msg_isHashLike false (a float / bang) is ignored; `set NAME` of
+                // the tabread's OWN creation-arg table re-targets it to the same HvTable (a no-op, e.g.
+                // FascinationMachine's quantizer2 at its loadbang); any other name changes the table at run time.
+                1 => match &msg[0] {
+                    QAtom::Sym(s) if *s == t => Ok(()),
+                    QAtom::Sym(_) => Err(cerr(n, QUEUE_TABSET_REFUSAL)),
+                    _ => Ok(()),
+                },
+                _ => Err(cerr(n, &format!("`__tabread` has no inlet {}", inlet))),
+            };
+        }
+        if is_hv_prim(n) {
+            return Err(cerr(n, QUEUE_OBJ_REFUSAL));
+        }
+        // Cycle 63 (B70): a message into a queue-driven `line~` (sLine_onMessage ignores the inlet, quotes
+        // fire1-cycle63 [L1] [L4]): `<v> <ms>` a ramp, `<v>` (or a float and a non-float) a jump, `stop`.
+        if let Some(c) = self.line_cell.get(&node).cloned() {
+            if inlet > 1 {
+                return Err(cerr(n, &format!("line~ has no inlet {}", inlet)));
+            }
+            return match (&msg[0], msg.get(1)) {
+                (QAtom::F(v), Some(QAtom::F(ms))) => self.push(
+                    out,
+                    QStmt::LineSet {
+                        cell: c,
+                        v: v.clone(),
+                        ms: Some(ms.clone()),
+                    },
+                ),
+                (QAtom::F(v), _) => self.push(
+                    out,
+                    QStmt::LineSet {
+                        cell: c,
+                        v: v.clone(),
+                        ms: None,
+                    },
+                ),
+                (QAtom::Sym(s), _) if s == "stop" => self.push(out, QStmt::LineStop(c)),
+                _ => Ok(()), // a bang / another symbol: neither branch of sLine_onMessage
+            };
+        }
+        // Cycle 63 (B70): a message into a queue-driven `bp~`'s centre-frequency inlet: libs/pd/bp~.pd's
+        // `[f $1]` (stores a float, outputs it; a bang outputs the stored value) then the coefficient chain
+        // ([B1]) with the creation q and the loadbang's sample rate, in hvcc's f32 order; the three biquad
+        // coefficients land in their cells ([B3]: HV_SIMD_NONE computes nothing else).
+        if let Some((c, qq)) = self.bp_cell.get(&node).cloned() {
+            if inlet != 1 {
+                return Err(cerr(
+                    n,
+                    &format!("bp~ inlet {} is not driven by the queue", inlet),
+                ));
+            }
+            let fcell = c + 3;
+            let f = match &msg[0] {
+                QAtom::F(v) => {
+                    self.push(out, QStmt::Store(fcell, v.clone()))?;
+                    v.clone()
+                }
+                QAtom::Bang => self.let_(out, QE::Load(fcell))?,
+                QAtom::Sym(_) => return Err(cerr(n, QUEUE_VALUE_REFUSAL)),
+            };
+            let (b0, a1, a2) = self.bp_chain(n, out, f, qq)?;
+            self.push(out, QStmt::Store(c + 2, a2))?;
+            self.push(out, QStmt::Store(c + 1, a1))?;
+            return self.push(out, QStmt::Store(c, b0));
+        }
+        // Cycle 68 (w1-fm4, Rule D): a message into a queue-driven `lop~` / `hip~`'s cutoff inlet: the abstraction's
+        // `[f $1]` (a float stores and continues, a bang continues with the stored fc), then its coefficient chain
+        // (quotes fm4-cycle68 [L1] [L2]) in hvcc's f32 order; the gain (lop~ k / hip~ g) and the rpole coefficient
+        // land in their cells (the __var~f values [V1] the filter reads every sample [R2]).
+        if let Some(c) = self.lop_cell.get(&node).cloned() {
+            if inlet != 1 {
+                return Err(cerr(
+                    n,
+                    &format!("{} inlet {} is not driven by the queue", n.name, inlet),
+                ));
+            }
+            let fcell = c + 2;
+            let f = match &msg[0] {
+                QAtom::F(v) => {
+                    self.push(out, QStmt::Store(fcell, v.clone()))?;
+                    v.clone()
+                }
+                QAtom::Bang => self.let_(out, QE::Load(fcell))?,
+                QAtom::Sym(_) => return Err(cerr(n, QUEUE_VALUE_REFUSAL)),
+            };
+            let (gain, b) = self.lop_chain(n, out, f, n.name == "hip~")?;
+            // [t a a]: outlet 1 first (lop~: b via `- 1` -> sig~; hip~: g via `+ 1` -> `* 0.5`), then outlet 0.
+            if n.name == "hip~" {
+                self.push(out, QStmt::Store(c, gain))?;
+                return self.push(out, QStmt::Store(c + 1, b));
+            }
+            self.push(out, QStmt::Store(c + 1, b))?;
+            return self.push(out, QStmt::Store(c, gain));
+        }
+        // Cycle 69 (w1-fm5): a message into a queue-driven `vcf~`'s q inlet 2 (quotes fm5-cycle69 [V1]): its `[f $1]`
+        // (a float stores and continues, a bang continues with the stored q, a symbol is refused), then `[moses
+        // 1e-05]` and the invq / ampcorrect chains in hvcc's f32 order (`vcf_q_values`, here as queue ops); the
+        // three values land in their cells (the __var~f values [V11] the signal reads every sample).
+        if let Some(c) = self.vcf_cell.get(&node).cloned() {
+            if inlet != 2 {
+                return Err(cerr(
+                    n,
+                    &format!("vcf~ inlet {} is not driven by the queue", inlet),
+                ));
+            }
+            let q = match &msg[0] {
+                QAtom::F(v) => {
+                    self.push(out, QStmt::Store(c + 3, v.clone()))?;
+                    v.clone()
+                }
+                QAtom::Bang => self.let_(out, QE::Load(c + 3))?,
+                QAtom::Sym(_) => return Err(cerr(n, QUEUE_VALUE_REFUSAL)),
+            };
+            if let QV::K(k) = q {
+                let v = vcf_q_values(k);
+                for (j, x) in v.iter().enumerate() {
+                    self.push(out, QStmt::Store(c + j as u32, QV::K(*x)))?;
+                }
+                return Ok(());
+            }
+            let ge = self.bin(n, out, BinOp::Gte, q.clone(), QV::K(c_float_literal(1e-05)))?;
+            let mut hi = Vec::new();
+            let invq = self.bin(n, &mut hi, BinOp::Div, QV::K(1.0), q.clone())?;
+            let s = self.bin(n, &mut hi, BinOp::Add, q.clone(), QV::K(2.0))?;
+            let d = self.bin(n, &mut hi, BinOp::Div, QV::K(2.0), s)?;
+            let amp = self.bin(n, &mut hi, BinOp::Sub, QV::K(2.0), d)?;
+            self.push(&mut hi, QStmt::Store(c, q))?;
+            self.push(&mut hi, QStmt::Store(c + 1, invq))?;
+            self.push(&mut hi, QStmt::Store(c + 2, amp))?;
+            let lo_v = vcf_q_values(0.0);
+            let mut lo = Vec::new();
+            for (j, x) in lo_v.iter().enumerate() {
+                self.push(&mut lo, QStmt::Store(c + j as u32, QV::K(*x)))?;
+            }
+            return self.push(out, QStmt::If(QCond::NonZero(ge), hi, lo));
+        }
+        // Cycle 68 (w1-fm4, Rule E (a)): a message into a signal-frequency osc~'s phase inlet (sPhasor_onMessage
+        // inlet 1, [O4]); its frequency inlet carries only signals, so nothing else reaches it here.
+        if !self.osc_cell.contains_key(&node) {
+            if let Some(c) = self.phase_cell.get(&node).cloned() {
+                if inlet != 1 {
+                    return Err(cerr(
+                        n,
+                        &format!("osc~ inlet {} is not driven by the queue", inlet),
+                    ));
+                }
+                return self.phase_msg(n, out, msg, c);
+            }
+        }
+        // Cycle 59 (B67): a message into a message-driven `sig~` (incl. pd2hv's inserted binop var):
+        // sVarf_onMessage [S1] HV_SIMD_NONE `v = msg_getFloat(m, 0)` iff element 0 is a float (a bang /
+        // symbol is ignored). Into the frequency inlet of an `osc~`: sPhasor_k_onMessage [S4] inlet 0,
+        // floats only, the increment from the run-time sr [S3].
+        if let Some(c) = self.sig_cell.get(&node).cloned() {
+            if inlet != 0 {
+                return Err(cerr(n, &format!("sig~ has no control inlet {}", inlet)));
+            }
+            return match first_f {
+                Some(v) => self.push(out, QStmt::Store(c, v)),
+                None => Ok(()),
+            };
+        }
+        // Cycle 67 (w1-fm3, Rule C): sSample_onMessage [S2]: ANY message arms a queue-lowered snapshot~.
+        if let Some(c) = self.snap_cell.get(&node).cloned() {
+            return self.push(out, QStmt::Store(c, QV::K(1.0)));
+        }
+        if let Some(c) = self.osc_cell.get(&node).cloned() {
+            if inlet != 0 {
+                // Cycle 68 (w1-fm4, Rule E (b)): sPhasor_k_onMessage inlet 1 ([O5]) on a k-rate osc~ with phase cells.
+                if inlet == 1 {
+                    if let Some(pc) = self.phase_cell.get(&node).cloned() {
+                        return self.phase_msg(n, out, msg, pc);
+                    }
+                }
+                return Err(cerr(n, QUEUE_OSC_PHASE_REFUSAL));
+            }
+            return match first_f {
+                Some(f) => self.push(out, QStmt::SetInc { cell: c, f }),
+                None => Ok(()),
+            };
+        }
+        if n.kind == NodeKind::Object {
+            if let Some(op) = binop_of(nm) {
+                return self.binop(n, op, inlet, msg, out, depth);
+            }
+            if let Some(op) = unop_of(nm) {
+                if inlet != 0 {
+                    return Err(cerr(
+                        n,
+                        &format!("a control unop has one inlet in hvcc (no inlet {})", inlet),
+                    ));
+                }
+                let f0 = match &first_f {
+                    Some(v) => v.clone(),
+                    None => return Ok(()),
+                };
+                // A constant: folded at compile time exactly as before (unop_eval, its refusals).
+                // Cycle 60 (B69): a run-time value is evaluated on the queue ([U1] [L5] [L6], rt_unop).
+                let f0k = match &f0 {
+                    QV::K(v) => Some(*v),
+                    QV::L(_) => None,
+                };
+                let kk = if op == UnOp::Exp {
+                    match msg.get(1) {
+                        Some(QAtom::F(v)) => v.clone(),
+                        _ => QV::K(exp_clamp()),
+                    }
+                } else {
+                    QV::K(0.0)
+                };
+                if let (Some(v), QV::K(kc)) = (f0k, &kk) {
+                    let x = if op == UnOp::Exp {
+                        binop_eval(BinOp::Min, v, *kc).map_err(|e| cerr(n, &e))?
+                    } else {
+                        v
+                    };
+                    let r = unop_eval(op, x).map_err(|e| cerr(n, &e))?;
+                    return self.emit(node, 0, &[QAtom::F(QV::K(r))], out, depth);
+                }
+                let x = if op == UnOp::Exp {
+                    self.bin(n, out, BinOp::Min, f0, kk)?
+                } else {
+                    f0
+                };
+                let r = self.let_(out, QE::Un(op, x))?;
+                return self.emit(node, 0, &[QAtom::F(r)], out, depth);
+            }
+        }
+        match nm {
+            "t" | "trigger" => {
+                let casts = trigger_casts(n)?;
+                for k in (0..casts.len()).rev() {
+                    match casts[k] {
+                        Cast::A => self.emit(node, k, msg, out, depth)?,
+                        Cast::B => self.emit(node, k, &[QAtom::Bang], out, depth)?,
+                        // Cycle 72: trigger_casts never yields `s` (the queue keeps its refusal).
+                        Cast::S => return Err(cerr(n, TRIGGER_S_REFUSAL)),
+                        Cast::F => {
+                            if let Some(v) = &first_f {
+                                self.emit(node, k, &[QAtom::F(v.clone())], out, depth)?;
+                            }
+                        }
+                    }
+                }
+                Ok(())
+            }
+            "print" => {
+                if inlet != 0 {
+                    return Err(cerr(n, &format!("print has no inlet {}", inlet)));
+                }
+                let label = print_label(n)?;
+                self.push(
+                    out,
+                    QStmt::Print {
+                        label,
+                        atoms: msg.to_vec(),
+                    },
+                )
+            }
+            "s" | "send" => {
+                // Cycle 55: an extern MIDI output send calls the host's hook FIRST, then the
+                // in-patch receivers of its name (ControlSend.get_C_impl, quotes [G1]).
+                if let Some((hash, k)) = self.host_send.get(&node).cloned() {
+                    let fl: Option<Vec<QV>> = msg
+                        .iter()
+                        .map(|a| match a {
+                            QAtom::F(v) => Some(v.clone()),
+                            _ => None,
+                        })
+                        .collect();
+                    match fl {
+                        Some(f) if f.len() == k as usize => {
+                            self.push(out, QStmt::HostSend { hash, atoms: f })?
+                        }
+                        _ => return Err(cerr(n, HOST_SEND_SHAPE_REFUSAL)),
+                    }
+                }
+                // Cycle 58 (B60 step 3): an extern PARAMETER send calls the hook first too ([G2]),
+                // with 1..=4 floats (n floats) or a bang (n = 0, docs/STATE-ABI.md "Host output").
+                if let Some(hash) = self.param_send.get(&node).cloned() {
+                    let fl: Option<Vec<QV>> = msg
+                        .iter()
+                        .map(|a| match a {
+                            QAtom::F(v) => Some(v.clone()),
+                            _ => None,
+                        })
+                        .collect();
+                    match (fl, msg) {
+                        (Some(f), _) if (1..=HOST_MAX_FLOATS as usize).contains(&f.len()) => {
+                            self.push(out, QStmt::HostSend { hash, atoms: f })?
+                        }
+                        (_, [QAtom::Bang]) => self.push(
+                            out,
+                            QStmt::HostSend {
+                                hash,
+                                atoms: Vec::new(),
+                            },
+                        )?,
+                        _ => return Err(cerr(n, PARAM_SEND_SHAPE_REFUSAL)),
+                    }
+                }
+                let rs = self
+                    .send_name
+                    .get(&node)
+                    .and_then(|nm| self.bus.get(nm))
+                    .cloned()
+                    .unwrap_or_default();
+                for r in rs {
+                    self.emit(r, 0, msg, out, depth)?;
+                }
+                Ok(())
+            }
+            _ => Err(cerr(n, QUEUE_OBJ_REFUSAL)),
+        }
+    }
+
+    /// `cBinop_onMessage` / `cBinop_k_onMessage` (HvControlBinop.c), the model's
+    /// `Runtime.binop`.
+    fn binop(
+        &mut self,
+        n: &Node,
+        op: BinOp,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let node = n.index;
+        let k0 = binop_arg(n, op)?;
+        let f0 = match &msg[0] {
+            QAtom::F(v) => v.clone(),
+            _ => return Ok(()),
+        };
+        let second = match msg.get(1) {
+            Some(QAtom::F(v)) => Some(v.clone()),
+            _ => None,
+        };
+        if self.stateful.contains(&node) {
+            let c = self.cell(node, k0);
+            match inlet {
+                0 => {
+                    if let Some(v) = second {
+                        self.push(out, QStmt::Store(c, v))?;
+                    }
+                    let k = self.let_(out, QE::Load(c))?;
+                    let r = self.bin(n, out, op, f0, k)?;
+                    self.emit(node, 0, &[QAtom::F(r)], out, depth)
+                }
+                1 => self.push(out, QStmt::Store(c, f0)),
+                _ => Err(cerr(n, &format!("a control binop has no inlet {}", inlet))),
+            }
+        } else {
+            if inlet != 0 {
+                return Ok(());
+            }
+            let k = second.unwrap_or(QV::K(k0));
+            let r = self.bin(n, out, op, f0, k)?;
+            self.emit(node, 0, &[QAtom::F(r)], out, depth)
+        }
+    }
+
+    /// The generated `cSwitchcase_*_onMessage` (ControlSwitchcase.get_C_impl).
+    fn switchcase(
+        &mut self,
+        n: &Node,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let route = n.name.ends_with(" route");
+        let hsym = hv_hash_str(SYMBOL_HASH_NOTE);
+        match &msg[0] {
+            QAtom::F(QV::L(_)) => {
+                // msgIndex = 1 iff element 0 hashes to "symbol": a float whose bits are
+                // that hash (8.0519e-35) at run time.
+                let v = match &msg[0] {
+                    QAtom::F(v) => v.clone(),
+                    _ => unreachable!(),
+                };
+                let mut a = Vec::new();
+                if msg.len() > 1 {
+                    self.switch_at(n, msg, 1, route, &mut a, depth)?;
+                } // len 1: hvcc reads past the message (UB): nothing is sent
+                let mut b = Vec::new();
+                self.switch_at(n, msg, 0, route, &mut b, depth)?;
+                self.push(out, QStmt::If(QCond::BitsEq(v, hsym), a, b))
+            }
+            first => {
+                let h0 = match first {
+                    QAtom::Bang => 0xFFFF_FFFF,
+                    QAtom::Sym(s) => hv_hash_str(s),
+                    QAtom::F(QV::K(v)) => v.to_bits(),
+                    QAtom::F(QV::L(_)) => unreachable!(),
+                };
+                let idx = if h0 == hsym { 1 } else { 0 };
+                if idx >= msg.len() {
+                    return Err(cerr(
+                        n,
+                        "a lone `symbol` atom into `sel` / `route` / `swap`: hvcc reads element 1 of a 1-element message (msg_getHash past the end, undefined)",
+                    ));
+                }
+                self.switch_at(n, msg, idx, route, out, depth)
+            }
+        }
+    }
+
+    fn switch_at(
+        &mut self,
+        n: &Node,
+        msg: &[QAtom],
+        idx: usize,
+        route: bool,
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let node = n.index;
+        if route
+            && idx == 0
+            && matches!(n.args.first(), Some(Arg::Sym(s)) if s == "float")
+            && msg.len() == 1
+            && matches!(msg[0], QAtom::F(_))
+        {
+            let w = vec![QAtom::Sym("float".to_string()), msg[0].clone()];
+            return self.emit(node, 0, &w, out, depth);
+        }
+        let k = n.args.len();
+        let hashes: Vec<u32> = n
+            .args
+            .iter()
+            .map(|a| case_hash(n, a))
+            .collect::<Result<_, _>>()?;
+        match &msg[idx] {
+            QAtom::F(QV::L(l)) => {
+                // run time: the first case whose hash equals the float's bits
+                let v = QV::L(*l);
+                let mut chain: Vec<QStmt> = Vec::new();
+                self.emit(node, k, msg, &mut chain, depth)?;
+                for i in (0..k).rev() {
+                    let mut a = Vec::new();
+                    self.emit(node, i, msg, &mut a, depth)?;
+                    chain = vec![QStmt::If(QCond::BitsEq(v.clone(), hashes[i]), a, chain)];
+                    self.nstmt += 1;
+                }
+                for s in chain {
+                    self.push(out, s)?;
+                }
+                Ok(())
+            }
+            a => {
+                let h = match a {
+                    QAtom::Bang => 0xFFFF_FFFF,
+                    QAtom::Sym(s) => hv_hash_str(s),
+                    QAtom::F(QV::K(v)) => v.to_bits(),
+                    QAtom::F(QV::L(_)) => unreachable!(),
+                };
+                for (i, hc) in hashes.iter().enumerate() {
+                    if *hc == h {
+                        return self.emit(node, i, msg, out, depth);
+                    }
+                }
+                self.emit(node, k, msg, out, depth)
+            }
+        }
+    }
+
+    /// `cDelay_onMessage` (HvControlDelay.c:25-83).
+    fn delay(
+        &mut self,
+        n: &Node,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
+        let d = match self.delay_of.get(&n.index) {
+            Some(d) => *d,
+            None => return Err(cerr(n, "unknown __delay (internal)")),
+        };
+        match inlet {
+            0 => match &msg[0] {
+                QAtom::Sym(s) if s == "flush" => {
+                    self.delays[d as usize].flushed = true;
+                    self.push(out, QStmt::Flush(d))
+                }
+                QAtom::Sym(s) if s == "clear" => self.push(out, QStmt::Clear(d)),
+                _ => {
+                    let (t, pay) = self.target(d, msg)?;
+                    self.push(
+                        out,
+                        QStmt::Sched {
+                            delay: d,
+                            target: t,
+                            pay,
+                        },
+                    )
+                }
+            },
+            1 => match &msg[0] {
+                QAtom::F(v) => {
+                    if let QV::K(ms) = v {
+                        if !ms.is_finite() || (ms.max(0.0) as f64) * 192.0 >= 4294967296.0 {
+                            return Err(cerr(n, QUEUE_PERIOD_REFUSAL));
+                        }
+                    }
+                    self.push(
+                        out,
+                        QStmt::SetMs {
+                            delay: d,
+                            ms: v.clone(),
+                        },
+                    )
+                }
+                _ => Ok(()),
+            },
+            2 => match &msg[0] {
+                QAtom::F(v) => {
+                    if let QV::K(x) = v {
+                        if !(x.is_nan() || (x.max(0.0) as f64) < 4294967296.0) {
+                            return Err(cerr(n, QUEUE_PERIOD_REFUSAL));
+                        }
+                    }
+                    self.push(
+                        out,
+                        QStmt::SetSamples {
+                            delay: d,
+                            v: v.clone(),
+                        },
+                    )
+                }
+                _ => Ok(()),
+            },
+            _ => Err(cerr(n, &format!("`__delay` has no inlet {}", inlet))),
+        }
+    }
+}
+
+/// Upper bound of pending messages per delay through `body` (sound: a Clear /
+/// Flush empties, a Sched adds one, an If takes the larger arm).
+pub(super) fn pend_walk(
+    p: &[QTarget],
+    body: &[QStmt],
+    st: &mut Vec<u32>,
+    hi: &mut Vec<u32>,
+    depth: usize,
+) -> Result<(), ()> {
+    if depth > 32 {
+        return Err(());
+    }
+    for s in body {
+        match s {
+            QStmt::Sched { delay, .. } => {
+                let d = *delay as usize;
+                st[d] += 1;
+                hi[d] = hi[d].max(st[d]);
+                if st[d] > 64 {
+                    return Err(());
+                }
+            }
+            QStmt::Clear(d) => st[*d as usize] = 0,
+            QStmt::Flush(d) => {
+                for _ in 0..HV_DELAY_SLOTS {
+                    for t in p.iter().filter(|t| t.delay == Some(*d)) {
+                        pend_walk(p, &t.body, st, hi, depth + 1)?;
+                    }
+                }
+                st[*d as usize] = 0;
+            }
+            QStmt::If(_, a, b) => {
+                let mut sa = st.clone();
+                let mut sb = st.clone();
+                pend_walk(p, a, &mut sa, hi, depth)?;
+                pend_walk(p, b, &mut sb, hi, depth)?;
+                for i in 0..st.len() {
+                    st[i] = sa[i].max(sb[i]);
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}

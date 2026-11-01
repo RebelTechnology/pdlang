@@ -1,0 +1,877 @@
+//! Static-path expansion of libs/pd abstractions and heavy-language objects into `@hv` primitive templates.
+
+use super::*;
+
+/// One object of an expansion template.
+#[derive(Clone, Debug)]
+pub(super) enum TObj {
+    /// A comment of the abstraction (keeps the transcribed indices verbatim).
+    Skip,
+    /// An abstraction inlet / outlet, with its port number (pd2hv orders an
+    /// abstraction's inlets and outlets by x position).
+    Inlet(usize),
+    Outlet(usize),
+    /// An object (class name + args).
+    Obj(String, Vec<Arg>),
+    /// A message box (body tokens).
+    Msg(Vec<String>),
+    /// Cycle 44: an object whose RAW body tokens matter (`print <label> ...`:
+    /// `print_label` reads the first body token): class name + tokens.
+    ObjBody(String, Vec<String>),
+}
+
+/// An expansion: objects + connections `(src, outlet, dst, inlet)` in the
+/// abstraction's connection order.
+#[derive(Clone, Debug)]
+pub(super) struct Tmpl {
+    pub(super) objs: Vec<TObj>,
+    pub(super) conns: Vec<(usize, usize, usize, usize)>,
+}
+
+impl Tmpl {
+    pub(super) fn n_ports(&self, inlet: bool) -> usize {
+        self.objs
+            .iter()
+            .filter_map(|o| match (o, inlet) {
+                (TObj::Inlet(j), true) | (TObj::Outlet(j), false) => Some(j + 1),
+                _ => None,
+            })
+            .max()
+            .unwrap_or(0)
+    }
+}
+
+fn o(name: &str, args: &[f64]) -> TObj {
+    TObj::Obj(
+        name.to_string(),
+        args.iter().map(|v| Arg::Num(*v)).collect(),
+    )
+}
+fn os(name: &str, args: &[&str]) -> TObj {
+    TObj::Obj(
+        name.to_string(),
+        args.iter().map(|s| Arg::Sym(s.to_string())).collect(),
+    )
+}
+fn m(body: &str) -> TObj {
+    TObj::Msg(body.split_whitespace().map(|t| t.to_string()).collect())
+}
+fn tmpl(objs: Vec<TObj>, conns: &[(usize, usize, usize, usize)]) -> Tmpl {
+    Tmpl {
+        objs,
+        conns: conns.to_vec(),
+    }
+}
+
+/// The `\$k` values of an abstraction (`@hv_arg \$k <name> float <default>`):
+/// creation args where given (numbers only), else the defaults.
+fn abs_args(n: &Node, defaults: &[f64]) -> Result<Vec<f64>, String> {
+    if n.args.len() > defaults.len() {
+        return Err(cerr(
+            n,
+            &format!(
+                "`{}` takes at most {} creation arg(s) in hvcc's libs/pd abstraction (extra args \
+                 are not verified)",
+                n.name,
+                defaults.len()
+            ),
+        ));
+    }
+    let mut v = defaults.to_vec();
+    for (i, a) in n.args.iter().enumerate() {
+        match a {
+            Arg::Num(x) if x.is_finite() => v[i] = *x,
+            _ => {
+                return Err(cerr(
+                    n,
+                    &format!(
+                        "`{}` creation arg {} is not a finite number (hvcc's `@hv_arg` is a float)",
+                        n.name,
+                        i + 1
+                    ),
+                ))
+            }
+        }
+    }
+    Ok(v)
+}
+
+/// The expansion of one value object, or `None` for a heavy primitive / a class
+/// that is not expanded. Templates are transcribed from
+/// `hvcc/interpreters/pd2hv/libs/pd/<name>.pd` with the file's object indices
+/// (comments kept as `Skip`); `pd @hv_obj <t> ...` sub-patches are the heavy
+/// object `<t>` (pd2hv ignores their canvas).
+pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, String> {
+    let t = match n.name.as_str() {
+        // libs/pd/f.pd, float.pd: inlet(x13) -> __var in 0, inlet(x124) -> in 1.
+        "f" | "float" => {
+            let a = abs_args(n, &[0.0])?;
+            tmpl(
+                vec![
+                    TObj::Skip,
+                    o(HV_VAR, &[a[0]]),
+                    TObj::Outlet(0),
+                    TObj::Inlet(0),
+                    TObj::Inlet(1),
+                ],
+                &[(1, 0, 2, 0), (3, 0, 1, 0), (4, 0, 1, 1)],
+            )
+        }
+        // Cycle 49: libs/pd/symbol.pd = float.pd's shape: inlet(x13) -> `__var \$1` in 0,
+        // inlet(x124) -> in 1, one outlet. hvcc's `__var` arg is `value_type: auto`
+        // (heavy.ir.json): measured (abstractions2-cycle49/logs/symbol_hvcc_init.log)
+        // `symbol 0` / `symbol 2.5` / a bare `symbol` -> cVar_init_f(k), `symbol foo`
+        // -> cVar_init_s (HV_MSG_HASH). A numeric `symbol` is therefore `f` at run time.
+        "symbol" => {
+            if let Some(Arg::Sym(_)) = n.args.first() {
+                return Err(cerr(n, SYMBOL_HASH_ARG_REFUSAL));
+            }
+            let a = abs_args(n, &[0.0])?;
+            tmpl(
+                vec![
+                    TObj::Inlet(0),
+                    TObj::Outlet(0),
+                    o(HV_VAR, &[a[0]]),
+                    TObj::Inlet(1),
+                    TObj::Skip,
+                ],
+                &[(0, 0, 2, 0), (2, 0, 1, 0), (3, 0, 2, 1)],
+            )
+        }
+        // libs/pd/i.pd: `int \$1` between two inlets and an outlet.
+        "i" => {
+            let a = abs_args(n, &[0.0])?;
+            tmpl(
+                vec![
+                    TObj::Inlet(0),
+                    TObj::Inlet(1),
+                    TObj::Outlet(0),
+                    TObj::Skip,
+                    o("int", &[a[0]]),
+                ],
+                &[(0, 0, 4, 0), (1, 0, 4, 1), (4, 0, 2, 0)],
+            )
+        }
+        // libs/pd/int.pd
+        "int" => {
+            let a = abs_args(n, &[0.0])?;
+            tmpl(
+                vec![
+                    TObj::Inlet(0),
+                    o("f", &[a[0]]),
+                    TObj::Inlet(1),
+                    TObj::Outlet(0),
+                    o(HV_IF, &[a[0]]),
+                    o(">", &[0.0]),
+                    o(HV_FLOOR, &[]),
+                    o(HV_CEIL, &[]),
+                    TObj::Skip,
+                    os("t", &["a", "a"]),
+                ],
+                &[
+                    (0, 0, 1, 0),
+                    (1, 0, 9, 0),
+                    (2, 0, 1, 1),
+                    (4, 0, 7, 0),
+                    (4, 1, 6, 0),
+                    (5, 0, 4, 1),
+                    (6, 0, 3, 0),
+                    (7, 0, 3, 0),
+                    (9, 0, 4, 0),
+                    (9, 1, 5, 0),
+                ],
+            )
+        }
+        // libs/pd/change.pd (`pd @hv_obj if` with no arg: heavy.lang `if` k 0)
+        "change" => {
+            let a = abs_args(n, &[0.0])?;
+            tmpl(
+                vec![
+                    o(HV_IF, &[0.0]),
+                    os("t", &["f", "f"]),
+                    TObj::Outlet(0),
+                    os("route", &["bang", "set"]),
+                    o("!=", &[a[0]]),
+                    TObj::Skip,
+                    TObj::Inlet(0),
+                    os("t", &["f", "f"]),
+                    o("f", &[a[0]]),
+                ],
+                &[
+                    (0, 1, 1, 0),
+                    (1, 0, 8, 0),
+                    (1, 1, 4, 1),
+                    (3, 0, 8, 0),
+                    (3, 1, 4, 1),
+                    (3, 1, 8, 1),
+                    (3, 2, 7, 0),
+                    (4, 0, 0, 1),
+                    (6, 0, 3, 0),
+                    (7, 0, 0, 0),
+                    (7, 1, 4, 0),
+                    (8, 0, 2, 0),
+                ],
+            )
+        }
+        // libs/pd/moses.pd (`pd @hv_obj __if`: heavy.ir `__if` k 0)
+        "moses" => {
+            let a = abs_args(n, &[0.0])?;
+            tmpl(
+                vec![
+                    TObj::Inlet(0),
+                    TObj::Inlet(1),
+                    TObj::Outlet(0),
+                    TObj::Outlet(1),
+                    o(">=", &[a[0]]),
+                    TObj::Skip,
+                    os("t", &["a", "a"]),
+                    o(HV_IF, &[0.0]),
+                ],
+                &[
+                    (0, 0, 6, 0),
+                    (1, 0, 4, 1),
+                    (4, 0, 7, 1),
+                    (6, 0, 7, 0),
+                    (6, 1, 4, 0),
+                    (7, 0, 2, 0),
+                    (7, 1, 3, 0),
+                ],
+            )
+        }
+        // libs/pd/spigot.pd
+        "spigot" => {
+            let a = abs_args(n, &[0.0])?;
+            tmpl(
+                vec![
+                    TObj::Inlet(0),
+                    TObj::Inlet(1),
+                    TObj::Outlet(0),
+                    TObj::Skip,
+                    o(HV_IF, &[a[0]]),
+                ],
+                &[(0, 0, 4, 0), (1, 0, 4, 1), (4, 1, 2, 0)],
+            )
+        }
+        // libs/pd/swap.pd (`pd @hv_obj __switchcase bang`: HvSwitchcase, not route)
+        "swap" => {
+            let a = abs_args(n, &[0.0])?;
+            tmpl(
+                vec![
+                    TObj::Inlet(0),
+                    TObj::Inlet(1),
+                    TObj::Outlet(0),
+                    TObj::Outlet(1),
+                    o("f", &[]),
+                    os("t", &["b", "b"]),
+                    os("t", &["b", "f"]),
+                    o("f", &[a[0]]),
+                    os(HV_SWITCH, &["bang"]),
+                    TObj::Skip,
+                ],
+                &[
+                    (0, 0, 8, 0),
+                    (1, 0, 7, 1),
+                    (4, 0, 3, 0),
+                    (5, 0, 7, 0),
+                    (5, 1, 4, 0),
+                    (6, 0, 7, 0),
+                    (6, 1, 4, 0),
+                    (7, 0, 2, 0),
+                    (8, 0, 5, 0),
+                    (8, 1, 6, 0),
+                ],
+            )
+        }
+        // libs/pd/clip.pd (inlets by x: x14 = 0, x61 = 1, x104 = 2)
+        "clip" => {
+            let a = abs_args(n, &[0.0, 1.0])?;
+            tmpl(
+                vec![
+                    TObj::Inlet(1),
+                    TObj::Inlet(2),
+                    TObj::Skip,
+                    TObj::Skip,
+                    o("min", &[a[1]]),
+                    o("max", &[a[0]]),
+                    TObj::Outlet(0),
+                    TObj::Inlet(0),
+                ],
+                &[
+                    (0, 0, 5, 1),
+                    (1, 0, 4, 1),
+                    (4, 0, 5, 0),
+                    (5, 0, 6, 0),
+                    (7, 0, 4, 0),
+                ],
+            )
+        }
+        // libs/pd/mtof.pd
+        "mtof" => {
+            abs_args(n, &[])?;
+            tmpl(
+                vec![
+                    TObj::Skip,
+                    TObj::Inlet(0),
+                    TObj::Outlet(0),
+                    o("*", &[440.0]),
+                    o("-", &[69.0]),
+                    o("/", &[12.0]),
+                    o("pow", &[1.0]),
+                    m("2"),
+                    os("t", &["a", "a"]),
+                ],
+                &[
+                    (1, 0, 4, 0),
+                    (3, 0, 2, 0),
+                    (4, 0, 5, 0),
+                    (5, 0, 8, 0),
+                    (6, 0, 3, 0),
+                    (7, 0, 6, 0),
+                    (8, 0, 7, 0),
+                    (8, 1, 6, 1),
+                ],
+            )
+        }
+        // libs/pd/ftom.pd (`pd @hv_obj __log2` = HLangUnop `__log2`)
+        "ftom" => {
+            abs_args(n, &[])?;
+            tmpl(
+                vec![
+                    TObj::Inlet(0),
+                    TObj::Outlet(0),
+                    o("/", &[440.0]),
+                    o("*", &[12.0]),
+                    o("+", &[69.0]),
+                    TObj::Skip,
+                    os("t", &["f", "f"]),
+                    o(">", &[0.0]),
+                    m("-1500"),
+                    o(HV_IF, &[0.0]),
+                    o("@hv_obj log2", &[]),
+                ],
+                &[
+                    (0, 0, 6, 0),
+                    (2, 0, 10, 0),
+                    (3, 0, 4, 0),
+                    (4, 0, 1, 0),
+                    (6, 0, 9, 0),
+                    (6, 1, 7, 0),
+                    (7, 0, 9, 1),
+                    (8, 0, 1, 0),
+                    (9, 0, 8, 0),
+                    (9, 1, 2, 0),
+                    (10, 0, 3, 0),
+                ],
+            )
+        }
+        // libs/pd/dbtopow.pd
+        "dbtopow" => {
+            abs_args(n, &[])?;
+            tmpl(
+                vec![
+                    m("10"),
+                    o("pow", &[]),
+                    o("-", &[100.0]),
+                    TObj::Inlet(0),
+                    TObj::Outlet(0),
+                    os("t", &["f", "f"]),
+                    o(">", &[0.0]),
+                    m("0"),
+                    o("min", &[870.0]),
+                    os("t", &["a", "a"]),
+                    o(HV_IF, &[0.0]),
+                    o("/", &[10.0]),
+                ],
+                &[
+                    (0, 0, 1, 0),
+                    (1, 0, 4, 0),
+                    (2, 0, 11, 0),
+                    (3, 0, 5, 0),
+                    (5, 0, 10, 0),
+                    (5, 1, 6, 0),
+                    (6, 0, 10, 1),
+                    (7, 0, 4, 0),
+                    (8, 0, 2, 0),
+                    (9, 0, 0, 0),
+                    (9, 1, 1, 1),
+                    (10, 0, 7, 0),
+                    (10, 1, 8, 0),
+                    (11, 0, 9, 0),
+                ],
+            )
+        }
+        // libs/pd/dbtorms.pd
+        "dbtorms" => {
+            abs_args(n, &[])?;
+            tmpl(
+                vec![
+                    m("10"),
+                    o("pow", &[]),
+                    o("-", &[100.0]),
+                    TObj::Inlet(0),
+                    TObj::Outlet(0),
+                    os("t", &["f", "f"]),
+                    o(">", &[0.0]),
+                    o("min", &[485.0]),
+                    m("0"),
+                    o(HV_IF, &[0.0]),
+                    o("/", &[20.0]),
+                    os("t", &["a", "a"]),
+                ],
+                &[
+                    (0, 0, 1, 0),
+                    (1, 0, 4, 0),
+                    (2, 0, 10, 0),
+                    (3, 0, 5, 0),
+                    (5, 0, 9, 0),
+                    (5, 1, 6, 0),
+                    (6, 0, 9, 1),
+                    (7, 0, 2, 0),
+                    (8, 0, 4, 0),
+                    (9, 0, 8, 0),
+                    (9, 1, 7, 0),
+                    (10, 0, 11, 0),
+                    (11, 0, 0, 0),
+                    (11, 1, 1, 1),
+                ],
+            )
+        }
+        // libs/pd/powtodb.pd (`pd @hv_obj __log10` = HLangUnop `__log10`)
+        "powtodb" => {
+            abs_args(n, &[])?;
+            tmpl(
+                vec![
+                    TObj::Inlet(0),
+                    TObj::Outlet(0),
+                    os("t", &["f", "f"]),
+                    m("0"),
+                    o("+", &[100.0]),
+                    o("max", &[0.0]),
+                    o(">", &[0.0]),
+                    o("*", &[10.0]),
+                    o(HV_IF, &[0.0]),
+                    o("@hv_obj log10", &[]),
+                ],
+                &[
+                    (0, 0, 2, 0),
+                    (2, 0, 8, 0),
+                    (2, 1, 6, 0),
+                    (3, 0, 1, 0),
+                    (4, 0, 5, 0),
+                    (5, 0, 1, 0),
+                    (6, 0, 8, 1),
+                    (7, 0, 4, 0),
+                    (8, 0, 3, 0),
+                    (8, 1, 9, 0),
+                    (9, 0, 7, 0),
+                ],
+            )
+        }
+        // libs/pd/rmstodb.pd
+        "rmstodb" => {
+            abs_args(n, &[])?;
+            tmpl(
+                vec![
+                    TObj::Inlet(0),
+                    TObj::Outlet(0),
+                    os("t", &["f", "f"]),
+                    m("0"),
+                    o("*", &[20.0]),
+                    o("+", &[100.0]),
+                    o("max", &[0.0]),
+                    o(">", &[0.0]),
+                    o(HV_IF, &[0.0]),
+                    o("@hv_obj log10", &[]),
+                ],
+                &[
+                    (0, 0, 2, 0),
+                    (2, 0, 8, 0),
+                    (2, 1, 7, 0),
+                    (3, 0, 1, 0),
+                    (4, 0, 5, 0),
+                    (5, 0, 6, 0),
+                    (6, 0, 1, 0),
+                    (7, 0, 8, 1),
+                    (8, 0, 3, 0),
+                    (8, 1, 9, 0),
+                    (9, 0, 4, 0),
+                ],
+            )
+        }
+        // PdSelectObject.to_hv / PdRouteObject.to_hv: inlet -> __switchcase; case i ->
+        // `__cast_b` (select) or `slice 1 -1` (both slice outlets, route) -> outlet i;
+        // the default outlet N -> outlet N; an unconnected right inlet (hvcc: "The
+        // right inlet of select/route is not supported. It will not do anything.").
+        "sel" | "select" | "route" => {
+            if n.args.is_empty() {
+                return Err(cerr(
+                    n,
+                    &format!(
+                        "`{}` needs at least one argument (hvcc: \"At least one argument is \
+                         required.\")",
+                        n.name
+                    ),
+                ));
+            }
+            let mut seen = HashSet::new();
+            for a in &n.args {
+                if !seen.insert(case_hash(n, a)?) {
+                    return Err(cerr(
+                        n,
+                        &format!(
+                            "`{}` has two cases with the same hash (hvcc: \"All arguments ... must \
+                             be unique\", or a duplicate C `case` label)",
+                            n.name
+                        ),
+                    ));
+                }
+            }
+            let route = n.name == "route";
+            let k = n.args.len();
+            let mut objs = vec![
+                TObj::Inlet(0),
+                TObj::Inlet(1),
+                TObj::Obj(HV_SWITCH.to_string(), n.args.clone()),
+                TObj::Outlet(k),
+            ];
+            if route {
+                // the switchcase knows it is a route (the `float` special case)
+                objs[2] = TObj::Obj(format!("{} route", HV_SWITCH), n.args.clone());
+            }
+            let mut conns = vec![(0, 0, 2, 0), (2, k, 3, 0)];
+            // hvcc warns ("The right inlet of select is not supported. It will not do
+            // anything.") and the message goes nowhere: a sink stands for it.
+            objs.push(o(HV_UNUSED_INLET, &[]));
+            conns.push((1, 0, objs.len() - 1, 0));
+            for i in 0..k {
+                let x = objs.len();
+                if route {
+                    objs.push(o(HV_SLICE, &[1.0, -1.0]));
+                } else {
+                    objs.push(o(HV_CAST_B, &[]));
+                }
+                objs.push(TObj::Outlet(i));
+                conns.push((2, i, x, 0));
+                conns.push((x, 0, x + 1, 0));
+                if route {
+                    conns.push((x, 1, x + 1, 0));
+                }
+            }
+            Tmpl { objs, conns }
+        }
+        // PdUnpackObject.to_hv: for i in reversed(range(N)): slice i 1 (inlet ->
+        // slice_i, slice_i -> outlet i), so the inlet fans out to slice N-1 first.
+        "unpack" => {
+            if n.args.is_empty() {
+                return Err(cerr(
+                    n,
+                    "`unpack` needs at least one argument (hvcc: \"Unpack requires at least one \
+                     argument.\")",
+                ));
+            }
+            let k = n.args.len();
+            let mut objs = vec![TObj::Inlet(0)];
+            let mut conns = Vec::new();
+            for i in (0..k).rev() {
+                let x = objs.len();
+                objs.push(o(HV_SLICE, &[i as f64, 1.0]));
+                objs.push(TObj::Outlet(i));
+                conns.push((0, 0, x, 0));
+                conns.push((x, 0, x + 1, 0));
+            }
+            Tmpl { objs, conns }
+        }
+        // PdPackObject: `__pack` with `values` (no args: [0.0, 0.0]; a number;
+        // `f` / `float`, or `s` / `symbol` after the first, -> 0.0).
+        "pack" => {
+            let mut vals = Vec::new();
+            if n.args.is_empty() {
+                vals = vec![0.0, 0.0];
+            }
+            for (i, a) in n.args.iter().enumerate() {
+                match a {
+                    Arg::Num(v) if v.is_finite() => vals.push(*v),
+                    Arg::Sym(s) if s == "f" || s == "float" => vals.push(0.0),
+                    Arg::Sym(s) if i > 0 && (s == "s" || s == "symbol") => vals.push(0.0),
+                    _ => {
+                        return Err(cerr(
+                            n,
+                            &format!(
+                                "`pack` argument {} is not supported (hvcc: \
+                                 ERROR_PACK_FLOAT_ARGUMENTS)",
+                                i + 1
+                            ),
+                        ))
+                    }
+                }
+            }
+            let k = vals.len();
+            let mut objs: Vec<TObj> = (0..k).map(TObj::Inlet).collect();
+            // Cycle 44: a slot declared `s` / `symbol` keeps that marker as its arg
+            // (its value is still 0.0, `Sim::prim` reads `as_num` -> 0.0); only such
+            // a slot may store a symbol (test_pack_symbol, cPack_onMessage inlet j>0).
+            let pargs: Vec<Arg> = vals
+                .iter()
+                .enumerate()
+                .map(|(i, v)| match n.args.get(i) {
+                    Some(Arg::Sym(s)) if i > 0 && (s == "s" || s == "symbol") => {
+                        Arg::Sym("s".to_string())
+                    }
+                    _ => Arg::Num(*v),
+                })
+                .collect();
+            objs.push(TObj::Obj(HV_PACK.to_string(), pargs));
+            objs.push(TObj::Outlet(0));
+            let mut conns: Vec<(usize, usize, usize, usize)> =
+                (0..k).map(|j| (j, 0, k, j)).collect();
+            conns.push((k, 0, k + 1, 0));
+            Tmpl { objs, conns }
+        }
+        // Cycle 44: libs/pd/list.pd = inlet(x55) -> `pd @hv_obj __list \$1` in 0,
+        // inlet(x192) -> in 1; its outlets 0/1/2 -> outlet x55 / x123 / x192. Only
+        // `\$1` (`@hv_arg \$1 type string append false`) reaches `__list`.
+        "list" => {
+            let ty = match n.args.as_slice() {
+                [] => "append".to_string(),
+                [Arg::Sym(s)] if LIST_TYPES.contains(&s.as_str()) => s.clone(),
+                [Arg::Sym(s), _, ..] if LIST_TYPES.contains(&s.as_str()) => {
+                    return Err(cerr(
+                        n,
+                        &format!(
+                            "`list {}` with creation args after the sub-selector: hvcc's \
+                             libs/pd/list.pd passes only `$1` to `__list` and drops the rest \
+                             (Pd would use them), so it is not supported",
+                            s
+                        ),
+                    ))
+                }
+                [a, ..] => {
+                    let t = match a {
+                        Arg::Sym(s) => s.clone(),
+                        Arg::Num(v) => format!("{}", v),
+                    };
+                    return Err(cerr(
+                        n,
+                        &format!(
+                            "`list {}`: hvcc's `__list` has no type `{}` (HvControlList.h \
+                             hvListType: append prepend split store trim length), so it is not \
+                             supported",
+                            t, t
+                        ),
+                    ));
+                }
+            };
+            tmpl(
+                vec![
+                    TObj::Inlet(0),
+                    TObj::Outlet(0),
+                    TObj::Inlet(1),
+                    os(HV_LIST, &[ty.as_str()]),
+                    TObj::Outlet(1),
+                    TObj::Outlet(2),
+                    TObj::Skip,
+                ],
+                &[
+                    (0, 0, 3, 0),
+                    (2, 0, 3, 1),
+                    (3, 0, 1, 0),
+                    (3, 1, 4, 0),
+                    (3, 2, 5, 0),
+                ],
+            )
+        }
+        // Cycle 44: libs/pd/until.pd, object for object (file indices 0..18) and
+        // connection for connection (file order). Inlets by x: obj 0 (x39) = 0,
+        // obj 10 (x170) = 1; one outlet (obj 6).
+        "until" => {
+            abs_args(n, &[])?;
+            tmpl(
+                vec![
+                    TObj::Inlet(0),              // 0 inlet
+                    os("t", &["f", "f"]),        // 1
+                    o("spigot", &[0.0]),         // 2
+                    o("<", &[]),                 // 3
+                    o("f", &[]),                 // 4
+                    o("+", &[1.0]),              // 5
+                    TObj::Outlet(0),             // 6 outlet
+                    o("moses", &[1.0]),          // 7
+                    o("int", &[]),               // 8
+                    os("t", &["f", "b"]),        // 9
+                    TObj::Inlet(1),              // 10 inlet
+                    m("0"),                      // 11
+                    os("t", &["f", "b"]),        // 12
+                    m("1"),                      // 13
+                    o("spigot", &[1.0]),         // 14
+                    m("input needs to be >= 1"), // 15
+                    TObj::ObjBody(
+                        "print".to_string(),
+                        vec!["(heavy)".into(), "until".into(), "error".into()],
+                    ), // 16
+                    o("f", &[0.0]),              // 17
+                    os("t", &["b", "f"]),        // 18
+                ],
+                &[
+                    (0, 0, 12, 0),
+                    (1, 0, 2, 0),
+                    (1, 1, 3, 0),
+                    (2, 0, 9, 0),
+                    (3, 0, 2, 1),
+                    (4, 0, 1, 0),
+                    (5, 0, 4, 0),
+                    (7, 0, 15, 0),
+                    (7, 1, 18, 0),
+                    (8, 0, 7, 0),
+                    (9, 0, 14, 0),
+                    (9, 1, 6, 0),
+                    (10, 0, 11, 0),
+                    (11, 0, 14, 1),
+                    (12, 0, 8, 0),
+                    (12, 1, 13, 0),
+                    (13, 0, 14, 1),
+                    (14, 0, 5, 0),
+                    (15, 0, 16, 0),
+                    (17, 0, 4, 0),
+                    (18, 0, 17, 0),
+                    (18, 1, 3, 1),
+                ],
+            )
+        }
+        // libs/pd/bng.pd: inlet -> `@hv_obj __cast_b` -> outlet (an input-less bng
+        // stays the inert cycle-35 source).
+        "bng" if has_input => tmpl(
+            vec![TObj::Inlet(0), o(HV_CAST_B, &[]), TObj::Outlet(0)],
+            &[(0, 0, 1, 0), (1, 0, 2, 0)],
+        ),
+        // Cycle 47: libs/pd/stripnote.pd, random.pd, makenote.pd, expanded from their
+        // VERBATIM text (`lib_template`, as the cycle-46 queue path does): `\$k` takes
+        // the creation arg, else the `@hv_arg` default.
+        "stripnote" | "random" | "makenote" => {
+            let (src, defaults) = static_lib(&n.name).expect("a static lib");
+            abs_args(n, defaults)?;
+            heavy_lang_names(lib_template(src, n)?)?
+        }
+        // Cycle 47: libs/pd/tgl.pd (`[f 1]` -> outlet, `[f 1]` -> `[== 0]` -> its cold
+        // inlet). pd2hv passes the GUI record's args to tgl.pd, which has no `\$k`, so
+        // they are dropped (the send / receive names are checked by the caller).
+        "tgl" if has_input => {
+            let mut bare = n.clone();
+            bare.args.clear();
+            heavy_lang_names(lib_template(LIB_TGL, &bare)?)?
+        }
+        // Cycle 50 (B19 step 13): libs/pd/tabread.pd ([P9]), transcribed with the file's object
+        // indices: 0 inlet, 1 outlet, 2 `@hv_obj __tabread $1`, 3 `route set`, 4 text,
+        // 5 `@hv_obj system`, 6 `max 0`, 7 `t f b`, 8 `symbol $1`, 9 `min 0`,
+        // 10 msg `table $1 length`, 11 `- 1`. Objects 8 -> 10 -> 5 (symbol, the message, system)
+        // are ONE length source here (`__tablen`, at 8): a bang from `t`'s right outlet always
+        // makes them output `(float) hTable_getLength` of the CREATION-ARG table ($1) at the
+        // message's timestamp ([C8]) and nothing else; 5 and 10 are skipped.
+        "tabread" => {
+            let t = Arg::Sym(table_ref(n).ok_or_else(|| cerr(n, "tabread: no table name"))?);
+            tmpl(
+                vec![
+                    TObj::Inlet(0),
+                    TObj::Outlet(0),
+                    TObj::Obj(HV_TABREAD.to_string(), vec![t.clone()]),
+                    os("route", &["set"]),
+                    TObj::Skip,
+                    TObj::Skip,
+                    o("max", &[0.0]),
+                    os("t", &["f", "b"]),
+                    TObj::Obj(HV_TABLEN.to_string(), vec![t]),
+                    o("min", &[0.0]),
+                    TObj::Skip,
+                    o("-", &[1.0]),
+                ],
+                &[
+                    (0, 0, 3, 0),
+                    (2, 0, 1, 0),
+                    (3, 0, 2, 1),
+                    (3, 1, 7, 0),
+                    (6, 0, 9, 0),
+                    (7, 0, 6, 0),
+                    (7, 1, 8, 0),
+                    (8, 0, 11, 0),
+                    (9, 0, 2, 0),
+                    (11, 0, 9, 1),
+                ],
+            )
+        }
+        // Cycle 50: libs/pd/tabwrite.pd ([P10]): 0 inlet (x 12), 1 inlet (x 82), 2 outlet,
+        // 3 `@hv_obj __tabwrite $1` (inlets by x: 142 -> 0, 206 -> 1, 257 -> 2), 4 `route set`,
+        // 5 text. `__tabwrite` never sends (cTabwrite), so the outlet stays silent.
+        "tabwrite" => {
+            let t = Arg::Sym(table_ref(n).ok_or_else(|| cerr(n, "tabwrite: no table name"))?);
+            tmpl(
+                vec![
+                    TObj::Inlet(0),
+                    TObj::Inlet(1),
+                    TObj::Outlet(0),
+                    TObj::Obj(HV_TABWRITE.to_string(), vec![t]),
+                    os("route", &["set"]),
+                    TObj::Skip,
+                ],
+                &[
+                    (0, 0, 4, 0),
+                    (1, 0, 3, 1),
+                    (3, 0, 2, 0),
+                    (4, 0, 3, 2),
+                    (4, 1, 3, 0),
+                ],
+            )
+        }
+        _ => return Ok(None),
+    };
+    Ok(Some(t))
+}
+
+/// Cycle 47: the libs/pd abstractions the static / timed paths expand from their
+/// verbatim text, with their `@hv_arg` defaults (the creation-arg check).
+fn static_lib(name: &str) -> Option<(&'static str, &'static [f64])> {
+    Some(match name {
+        // no `@hv_arg`
+        "stripnote" => (LIB_STRIPNOTE, &[]),
+        // `@hv_arg \$1 range float 2 false`
+        "random" => (LIB_RANDOM, &[2.0]),
+        // `@hv_arg \$1 velocity float 0 false`, `@hv_arg \$2 duration float 0 false`
+        "makenote" => (LIB_MAKENOTE, &[0.0, 0.0]),
+        _ => return None,
+    })
+}
+
+/// Cycle 47: a `pd @hv_obj <t>` sub-canvas names a HeavyLang object (hv2ir reduces
+/// it to an IR object): `floor` -> `__floor` (HLangUnop), `slice` -> `__slice`
+/// (HLangSlice), `random` -> `__random` (HLangRandom.reduce). IR names (`__...`)
+/// are kept as they are.
+fn heavy_lang_names(mut t: Tmpl) -> Result<Tmpl, String> {
+    for ob in t.objs.iter_mut() {
+        if let TObj::Obj(name, _) = ob {
+            match name.as_str() {
+                "@hv floor" => *name = HV_FLOOR.to_string(),
+                "@hv slice" => *name = HV_SLICE.to_string(),
+                "@hv random" => *name = HV_RANDOM.to_string(),
+                _ => {}
+            }
+        }
+    }
+    Ok(t)
+}
+
+/// Cycle 47: a `tgl` record `tgl size init send receive label ...`: pd2hv reads the
+/// send / receive names at args 2 / 3 (PdParser.py `arg_index` "tgl": (2, 3)) and
+/// treats only the literal `empty` as "no name".
+pub(super) fn tgl_names_empty(n: &Node) -> bool {
+    let name = |i: usize| matches!(n.args.get(i), Some(Arg::Sym(s)) if s == "empty");
+    name(2) && name(3)
+}
+
+/// Cycle 47: a GUI object lowered through its libs/pd abstraction: a `bng` (cycle 43)
+/// or a `tgl` (cycle 47) with an input and no send / receive name.
+pub(super) fn is_fed_gui_lib(n: &Node, has_input: bool) -> bool {
+    n.kind == NodeKind::Object
+        && has_input
+        && match n.name.as_str() {
+            "bng" => bng_names_empty(n),
+            "tgl" => tgl_names_empty(n),
+            _ => false,
+        }
+}

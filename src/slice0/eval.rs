@@ -1,0 +1,924 @@
+//! `eval_node`: one node's per-sample lowering to IR.
+
+use super::*;
+
+/// Evaluate a resolved `Signal` to an f32 value inside the inner loop, MEMOISED
+/// by source node index (`cache`): a node is lowered exactly ONCE per sample and
+/// its value reused by every consumer — so a shared `osc~` advances its phase
+/// once, and a shared `*~` multiplies once (correct Pd dataflow). Reuses ONLY
+/// the existing kernels: `osc_sample` for `osc~`, plain `build_float_mul` for
+/// `*~`, plain `build_float_add` for `+~`, plain `build_float_sub` for `-~`,
+/// plain `build_float_div` for `/~` (the last WRAPPED in hvcc's divide-by-zero
+/// guard) — all 0 fast-math, C2. Pure codegen — no new kernel.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn eval_node<'ctx>(
+    sig: &Signal,
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    fma_fn: inkwell::values::FunctionValue<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    oscs: &[OscInstance<'ctx>],
+    lops: &[FilterInstance<'ctx>],
+    noises: &[PointerValue<'ctx>],
+    vds: &[VdInst<'ctx>],
+    cache: &mut std::collections::HashMap<usize, FloatValue<'ctx>>,
+) -> FloatValue<'ctx> {
+    // One value per node per sample: if this node was already lowered this
+    // sample, reuse it (do NOT re-advance an osc~ / re-multiply a *~).
+    if let Some(v) = cache.get(&sig.node_index()) {
+        return *v;
+    }
+    let val = match sig {
+        Signal::Osc(_, i) => {
+            let o = &oscs[*i];
+            osc_sample(module, builder, fma_fn, f32t, i32t, o.phase_ptr, o.inc)
+        }
+        Signal::Phasor(_, i) => {
+            // `phasor~`: hvcc's `__hv_phasor_k_f` ramp — NO polynomial, NO fma.
+            let o = &oscs[*i];
+            phasor_sample(builder, f32t, i32t, o.phase_ptr, o.inc)
+        }
+        Signal::Sig(_, k) => {
+            // `sig~`: a plain `ConstantFP` — the creation-arg constant, the same
+            // value on every sample (and every channel). NO kernel call, NO
+            // arithmetic op, 0 fast-math (C2). This is the whole lowering: a
+            // leaf constant source. hvcc's `sig~` fills the output block with
+            // the same constant (`__var_k~f` with step=0, or `__hv_zero_f` when
+            // k=0), so an f32 `const_float` per sample matches it exactly.
+            f32t.const_float(*k as f64)
+        }
+        Signal::Mul(_, left, right) => {
+            let l = eval_node(
+                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+            );
+            match right {
+                BinRight::Scalar(s) => {
+                    let scalar = f32t.const_float(*s);
+                    builder.build_float_mul(l, scalar, "mul").unwrap()
+                }
+                BinRight::Signal(rs) => {
+                    let r = eval_node(
+                        rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                    );
+                    builder.build_float_mul(l, r, "mul").unwrap()
+                }
+            }
+        }
+        Signal::Add(_, left, right) => {
+            // `+~`: a plain `fadd float` (0 fast-math, C2) — the sibling of the
+            // `*~` plain fmul. Two signals, or signal×scalar, exactly like `*~`.
+            let l = eval_node(
+                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+            );
+            match right {
+                BinRight::Scalar(s) => {
+                    let scalar = f32t.const_float(*s);
+                    builder.build_float_add(l, scalar, "add").unwrap()
+                }
+                BinRight::Signal(rs) => {
+                    let r = eval_node(
+                        rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                    );
+                    builder.build_float_add(l, r, "add").unwrap()
+                }
+            }
+        }
+        Signal::Sub(_, left, right) => {
+            // `-~`: a plain `fsub float` (0 fast-math, C2) — `left - right`.
+            // NON-COMMUTATIVE: `l` is the LEFT operand (inlet 0, minuend), the
+            // scalar/second-signal the RIGHT (subtrahend). Matches hvcc's
+            // `__hv_sub_f` (`bIn0 - bIn1`). No new kernel.
+            let l = eval_node(
+                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+            );
+            match right {
+                BinRight::Scalar(s) => {
+                    let scalar = f32t.const_float(*s);
+                    builder.build_float_sub(l, scalar, "sub").unwrap()
+                }
+                BinRight::Signal(rs) => {
+                    let r = eval_node(
+                        rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                    );
+                    builder.build_float_sub(l, r, "sub").unwrap()
+                }
+            }
+        }
+        Signal::Div(_, left, right) => {
+            // `/~`: a plain `fdiv float` (0 fast-math, C2) — `left / right`,
+            // NON-COMMUTATIVE (`l` = inlet 0 dividend, right = divisor) — WRAPPED
+            // in hvcc's divide-by-zero guard. hvcc's `__hv_div_f` scalar path
+            // (`-DHV_SIMD_NONE`, what the harness compiles) is
+            // `(bIn1 != 0.0f) ? (bIn0/bIn1) : 0.0f`, so a bare fdiv would diverge
+            // wherever the divisor sample (an osc~ output) crosses zero. We MATCH
+            // hvcc: `is_zero = (right == 0); result = select(is_zero, 0.0, l/right)`
+            // (C1 parity — matching hvcc, not inventing a guard it lacks).
+            let l = eval_node(
+                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+            );
+            let r = match right {
+                BinRight::Scalar(s) => f32t.const_float(*s),
+                BinRight::Signal(rs) => eval_node(
+                    rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                ),
+            };
+            let quotient = builder.build_float_div(l, r, "div").unwrap();
+            let zero = f32t.const_float(0.0);
+            // `right == 0.0` — ordered-equal; matches C `!=`'s complement for the
+            // finite oscillator divisors here (no NaN divisor occurs).
+            let is_zero = builder
+                .build_float_compare(inkwell::FloatPredicate::OEQ, r, zero, "divzero")
+                .unwrap();
+            // select(is_zero, 0.0, quotient) == hvcc's `(d!=0) ? q : 0`.
+            builder
+                .build_select(is_zero, zero, quotient, "divguard")
+                .unwrap()
+                .into_float_value()
+        }
+        Signal::Max(_, left, right) => {
+            // `max~`: a call to the `llvm.maxnum.f32` intrinsic — the LLVM
+            // equivalent of hvcc's `fmaxf` (`__hv_max_f` → `hv_max_f` → `fmaxf`,
+            // `HV_SIMD_NONE`). NOT an `fcmp ogt`+`select` (which propagates NaN
+            // and mishandles signed zero, diverging from `fmaxf`). C1 = match
+            // hvcc. Commutative, but keep `l` = inlet 0, `r` = arg/inlet 1 for
+            // provenance. 0 fast-math, no new kernel.
+            let l = eval_node(
+                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+            );
+            let r = match right {
+                BinRight::Scalar(s) => f32t.const_float(*s),
+                BinRight::Signal(rs) => eval_node(
+                    rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                ),
+            };
+            build_fp_binop_intrinsic(module, builder, f32t, "llvm.maxnum.f32", l, r, "max")
+        }
+        Signal::Cmp(_, op, left, right) => {
+            // Cycle 56: HvMath.h HV_SIMD_NONE. Comparisons: `(bIn0 OP bIn1) ? 1.0f : 0.0f`
+            // (C's `<` `<=` `>` `>=` `==` are ordered, `!=` is unordered-or-unequal). Bitwise:
+            // `(float) ((int) bIn0 OP (int) bIn1)` = fptosi (C's truncating cast; out of the
+            // i32 range it is C UB in hvcc, poison here: not modelled), the i32 op, sitofp.
+            let l = eval_node(
+                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+            );
+            let r = match right {
+                BinRight::Scalar(s) => f32t.const_float(*s),
+                BinRight::Signal(rs) => eval_node(
+                    rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                ),
+            };
+            use inkwell::FloatPredicate as P;
+            let pred = match op {
+                CmpOp::Gt => Some(P::OGT),
+                CmpOp::Gte => Some(P::OGE),
+                CmpOp::Lt => Some(P::OLT),
+                CmpOp::Lte => Some(P::OLE),
+                CmpOp::Eq => Some(P::OEQ),
+                CmpOp::Neq => Some(P::UNE),
+                _ => None,
+            };
+            if let Some(p) = pred {
+                let c = builder.build_float_compare(p, l, r, "ccmp").unwrap();
+                builder
+                    .build_select(c, f32t.const_float(1.0), f32t.const_float(0.0), "ccmp_sel")
+                    .unwrap()
+                    .into_float_value()
+            } else {
+                let li = builder
+                    .build_float_to_signed_int(l, i32t, "cbit_l")
+                    .unwrap();
+                let ri = builder
+                    .build_float_to_signed_int(r, i32t, "cbit_r")
+                    .unwrap();
+                let v = match op {
+                    CmpOp::BitAnd => builder.build_and(li, ri, "cbit_and").unwrap(),
+                    CmpOp::BitOr => builder.build_or(li, ri, "cbit_or").unwrap(),
+                    _ => builder.build_xor(li, ri, "cbit_xor").unwrap(),
+                };
+                builder
+                    .build_signed_int_to_float(v, f32t, "cbit_f")
+                    .unwrap()
+            }
+        }
+        Signal::BitNot(_, input) => {
+            // Cycle 56: `(float) hv_bit_not_i((int) bIn)` = `(float) ~((int) x)`.
+            let x = eval_node(
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+            );
+            let xi = builder
+                .build_float_to_signed_int(x, i32t, "cbnot_i")
+                .unwrap();
+            let v = builder.build_not(xi, "cbnot").unwrap();
+            builder
+                .build_signed_int_to_float(v, f32t, "cbnot_f")
+                .unwrap()
+        }
+        Signal::Min(_, left, right) => {
+            // `min~`: a call to the `llvm.minnum.f32` intrinsic — the LLVM
+            // equivalent of hvcc's `fminf` (`__hv_min_f` → `hv_min_f` → `fminf`,
+            // `HV_SIMD_NONE`). NOT an `fcmp olt`+`select`. C1 = match hvcc.
+            // Commutative, 0 fast-math, no new kernel.
+            let l = eval_node(
+                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+            );
+            let r = match right {
+                BinRight::Scalar(s) => f32t.const_float(*s),
+                BinRight::Signal(rs) => eval_node(
+                    rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                ),
+            };
+            build_fp_binop_intrinsic(module, builder, f32t, "llvm.minnum.f32", l, r, "min")
+        }
+        Signal::Floor(_, input) => {
+            // Internal unary floor (wrap~'s inner `__floor~f`): a call to the
+            // `llvm.floor.f32` intrinsic = hvcc's `floorf` (HV_SIMD_NONE). The
+            // input is memoised, so when wrap~'s `-~` already lowered it this
+            // sample, this is a cache hit (no second phasor~ advance). 0 fast-math.
+            let x = eval_node(
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+            );
+            floor_f32(module, builder, f32t, x)
+        }
+        Signal::RPole(_, slot, input) => {
+            // lop~ = `*~ k` folded into hvcc's `__hv_rpole_f` (HV_SIMD_NONE):
+            //   g = x * k;  y = g - b * ym;  ym = y;
+            // `x * k` keeps hvcc's operand order (`__hv_mul_f(signal, k)`), and
+            // `b * ym` is `bIn1 * o->ym`. Plain fmul/fmul/fsub — NO fma
+            // contraction and NO fast-math flags (C2): hvcc's C is compiled at
+            // -O2 -std=c11/c++11 (ISO => -ffp-contract=off) on baseline x86-64.
+            // Exactly ONE load and ONE store of this lop~'s state slot per
+            // sample; the whole node is memoised by the lop~ index, so a fanned
+            // lop~ output updates its state once.
+            let x = eval_node(
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+            );
+            let l = &lops[*slot];
+            // lop~ folds its `*~ k` here (`k = Some`); hip~'s RPole input is the
+            // raw x (`k = None`, hvcc wires inlet~ straight into __rpole~f). SSA
+            // names keep lop~'s `lop_*` so its emitted IR is byte-identical.
+            let p = match l.kind {
+                FilterKind::Lop => "lop",
+                FilterKind::Hip => "hip",
+                FilterKind::Bp => unreachable!("bp~ slots are lowered by Signal::Biquad"),
+                FilterKind::RPoleSig | FilterKind::RZeroSig | FilterKind::RZeroRevSig => {
+                    unreachable!("user rpole~/rzero~ slots are lowered by RPoleSig/RZeroSig")
+                }
+                FilterKind::BiquadArgs
+                | FilterKind::CPole
+                | FilterKind::CZero
+                | FilterKind::CZeroRev
+                | FilterKind::Vcf => {
+                    unreachable!("biquad~/cpole~/czero~/vcf~ slots are lowered by Biquad/CFilt")
+                }
+                FilterKind::Samphold => {
+                    unreachable!("samphold~ slots are lowered by Signal::Samphold")
+                }
+            };
+            let g = match l.k {
+                // Cycle 68 (w1-fm4, Rule D): a queue-driven lop~ reads k (and b below) loaded this sample.
+                Some(k) => {
+                    let k = cache.get(&lop_coef_key(*slot, 0)).copied().unwrap_or(k);
+                    builder.build_float_mul(x, k, &format!("{}_g", p)).unwrap()
+                }
+                None => x,
+            };
+            let lb = cache.get(&lop_coef_key(*slot, 1)).copied().unwrap_or(l.b);
+            let ym = builder
+                .build_load(f32t, l.ym_ptr, &format!("{}_ym", p))
+                .unwrap()
+                .into_float_value();
+            let fb = builder
+                .build_float_mul(lb, ym, &format!("{}_fb", p))
+                .unwrap();
+            let y = builder.build_float_sub(g, fb, &format!("{}_y", p)).unwrap();
+            builder.build_store(l.ym_ptr, y).unwrap();
+            y
+        }
+        Signal::RZero(_, slot, input) => {
+            // hip~'s inner `rzero~` (a = 1), hvcc `__hv_del1_f` HV_SIMD_NONE:
+            //   d = o->x; o->x = x;  then  z = x - d * 1.0f
+            // Exactly ONE load and ONE store of the delay slot per sample (the
+            // node is memoised). `* 1.0f` omitted: exact identity (see Signal doc).
+            let x = eval_node(
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+            );
+            let x1 = lops[*slot]
+                .x1_ptr
+                .expect("RZero slot must be a hip~ slot with a delay cell");
+            let d = builder
+                .build_load(f32t, x1, "hip_d1")
+                .unwrap()
+                .into_float_value();
+            builder.build_store(x1, x).unwrap();
+            builder.build_float_sub(x, d, "hip_z").unwrap()
+        }
+        Signal::HipGain(_, slot, input) => {
+            // hip~'s output `*~ g`: hvcc `__hv_varread_f(g)` + `__hv_mul_f(z, g)`.
+            let z = eval_node(
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+            );
+            let g = lops[*slot]
+                .g
+                .expect("HipGain slot must be a hip~ slot with a gain");
+            // Cycle 68 (w1-fm4, Rule D): a queue-driven hip~ reads g loaded this sample.
+            let g = cache.get(&lop_coef_key(*slot, 0)).copied().unwrap_or(g);
+            builder.build_float_mul(z, g, "hip_out").unwrap()
+        }
+        Signal::Noise(_, slot) => {
+            // hvcc noise~ (HV_SIMD_NONE): `__hv_mul_i` = `bIn0 * bIn1` on `int`
+            // (wrapping two's-complement — a plain LLVM `mul`, no nsw/nuw),
+            // `__hv_cast_if` = `(float) bIn` (`sitofp`, round-to-nearest),
+            // `__hv_mul_f` by the k-rate constant 4.65661e-10f; then `vario`
+            // writes the multiplied state back. ONE load + ONE store per sample
+            // (memoised by node index). No fast-math, no fma (C2).
+            let x = noises[*slot];
+            let s = builder
+                .build_load(i32t, x, "noise_s")
+                .unwrap()
+                .into_int_value();
+            let s2 = builder
+                .build_int_mul(s, i32t.const_int(HV_NOISE_LCG_MUL, false), "noise_s2")
+                .unwrap();
+            builder.build_store(x, s2).unwrap();
+            let f = builder
+                .build_signed_int_to_float(s2, f32t, "noise_f")
+                .unwrap();
+            builder
+                .build_float_mul(f, f32t.const_float(HV_NOISE_OUT_SCALE as f64), "noise_out")
+                .unwrap()
+        }
+        Signal::Biquad(ni, slot, input) => {
+            // bp~ = hvcc `__hv_biquad_k_f` HV_SIMD_NONE, C left-to-right:
+            //   y = ((((b0*x + b1*xm1) + b2*xm2) - a1*ym1) - a2*ym2)
+            //   xm2 = xm1; xm1 = x; ym2 = ym1; ym1 = y;
+            // Five plain fmul, two fadd, two fsub — NO fma contraction, NO
+            // fast-math flags (C2; hvcc's C is -O2 ISO => -ffp-contract=off).
+            // Exactly four loads + four stores of this bp~'s cells per sample;
+            // the node is memoised by the bp~ index, so a fanned bp~ updates once.
+            let x = eval_node(
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+            );
+            let q = lops[*slot]
+                .bq
+                .as_ref()
+                .expect("Biquad slot must be a bp~ slot with biquad state");
+            // Cycle 63 (B70): a queue-driven bp~ reads b0 a1 a2 loaded this sample (emit_block_loop).
+            let (qb0, qa1, qa2) = match (
+                cache.get(&bp_coef_key(*ni, 0)),
+                cache.get(&bp_coef_key(*ni, 1)),
+                cache.get(&bp_coef_key(*ni, 2)),
+            ) {
+                (Some(b0), Some(a1), Some(a2)) => (*b0, *a1, *a2),
+                _ => (q.b0, q.a1, q.a2),
+            };
+            let ld = |p: PointerValue<'ctx>, n: &str| {
+                builder.build_load(f32t, p, n).unwrap().into_float_value()
+            };
+            let xm1 = ld(q.xm1, "bq_xm1");
+            let xm2 = ld(q.xm2, "bq_xm2");
+            let ym1 = ld(q.ym1, "bq_ym1");
+            let ym2 = ld(q.ym2, "bq_ym2");
+            let p0 = builder.build_float_mul(qb0, x, "bq_p0").unwrap();
+            let p1 = builder.build_float_mul(q.b1, xm1, "bq_p1").unwrap();
+            let s1 = builder.build_float_add(p0, p1, "bq_s1").unwrap();
+            let p2 = builder.build_float_mul(q.b2, xm2, "bq_p2").unwrap();
+            let s2 = builder.build_float_add(s1, p2, "bq_s2").unwrap();
+            let p3 = builder.build_float_mul(qa1, ym1, "bq_p3").unwrap();
+            let s3 = builder.build_float_sub(s2, p3, "bq_s3").unwrap();
+            let p4 = builder.build_float_mul(qa2, ym2, "bq_p4").unwrap();
+            let y = builder.build_float_sub(s3, p4, "bq_y").unwrap();
+            builder.build_store(q.xm2, xm1).unwrap();
+            builder.build_store(q.xm1, x).unwrap();
+            builder.build_store(q.ym2, ym1).unwrap();
+            builder.build_store(q.ym1, y).unwrap();
+            y
+        }
+        Signal::DelRead(ni, k) => {
+            // Loaded at its fixed point of the sample and pre-seeded into
+            // `cache` (emit_block_loop); reaching here is a compiler bug.
+            unreachable!(
+                "delread~ (node {}, reader {}) must be pre-seeded in the sample",
+                ni, k
+            )
+        }
+        Signal::Ctl(ni) => {
+            // Computed after the sample's due control events and pre-seeded into
+            // `cache` (emit_block_loop, cycle 35); reaching here is a compiler bug.
+            unreachable!(
+                "control-driven node {} must be pre-seeded in the sample",
+                ni
+            )
+        }
+        Signal::Adc(key, c) => {
+            // Cycle 61: loaded at the start of the sample and pre-seeded (emit_block_loop).
+            unreachable!(
+                "adc~ input {} (key {}) must be pre-seeded in the sample",
+                c, key
+            )
+        }
+        Signal::VcfCoef(slot, j) => {
+            // Cycle 69: a queue-driven vcf~'s cells were pre-seeded under this key (memo hit above); otherwise
+            // the creation q's folded constant, or the init-time 6.28319 / sr.
+            let f = &lops[*slot];
+            if *j == 3 {
+                f.k.expect("vcf~ slot has 6.28319 / sr")
+            } else {
+                f.vc.expect("vcf~ slot has its q constants")[*j]
+            }
+        }
+        Signal::OscSig(_, i, input) => {
+            // Cycle 42 (B38): osc~ with a signal frequency = hvcc's `__hv_phasor_f`
+            // (HvSignalPhasor.h:102-107, HV_SIMD_NONE) followed by the osc~.pd
+            // cosine stage, in hvcc's generated order (hvcc_quotes.txt sec. 5):
+            //   p = bits((phase>>9)|0x3F800000) - 1.0f; phase += (int)(in * f2sc);
+            //   x = (|p - 0.5| - 0.25) * 2pi; x2 = x*x; x3 = x*x2; x5 = x3*x2;
+            //   s = fma(x3, c3, x); s = fma(x5, c5, s)
+            // A SEPARATE emitter from osc_sample / PhasorSig (value names `oss_`)
+            // so no existing patch's IR moves. 2 llvm.fma.f32, 0 fast-math (C2).
+            let fin = eval_node(
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+            );
+            let o = &oscs[*i];
+            let f2sc = o.f2sc.expect("signal-frequency osc~ slot has f2sc");
+            let phase = builder
+                .build_load(i32t, o.phase_ptr, "oss_phase")
+                .unwrap()
+                .into_int_value();
+            let shifted = builder
+                .build_right_shift(phase, i32t.const_int(9, false), false, "oss_sh")
+                .unwrap();
+            let ored = builder
+                .build_or(shifted, i32t.const_int(0x3F80_0000, false), "oss_or")
+                .unwrap();
+            let as_f32 = builder
+                .build_bit_cast(ored, f32t, "oss_f")
+                .unwrap()
+                .into_float_value();
+            let p = builder
+                .build_float_sub(as_f32, f32t.const_float(1.0), "oss_p")
+                .unwrap();
+            let step_f = builder.build_float_mul(fin, f2sc, "oss_stepf").unwrap();
+            let step = builder
+                .build_float_to_signed_int(step_f, i32t, "oss_step")
+                .unwrap();
+            let next = builder.build_int_add(phase, step, "oss_next").unwrap();
+            builder.build_store(o.phase_ptr, next).unwrap();
+            let pm = builder
+                .build_float_sub(p, f32t.const_float(0.5), "oss_pm")
+                .unwrap();
+            let absf = fabs_f32(module, builder, f32t, pm);
+            let y = builder
+                .build_float_sub(absf, f32t.const_float(0.25), "oss_y")
+                .unwrap();
+            let x = builder
+                .build_float_mul(y, f32t.const_float(TWO_PI), "oss_x")
+                .unwrap();
+            let x2 = builder.build_float_mul(x, x, "oss_x2").unwrap();
+            let x3 = builder.build_float_mul(x, x2, "oss_x3").unwrap();
+            let x5 = builder.build_float_mul(x3, x2, "oss_x5").unwrap();
+            let fma = |a: FloatValue<'ctx>, b: FloatValue<'ctx>, c: FloatValue<'ctx>, nm: &str| {
+                builder
+                    .build_call(fma_fn, &[a.into(), b.into(), c.into()], nm)
+                    .unwrap()
+                    .try_as_basic_value()
+                    .basic()
+                    .unwrap()
+                    .into_float_value()
+            };
+            let s1 = fma(x3, f32t.const_float(C3), x, "oss_s1");
+            fma(x5, f32t.const_float(C5), s1, "oss_s2")
+        }
+        Signal::PhasorSig(_, i, input) => {
+            // `__hv_phasor_f` HV_SIMD_NONE (HvSignalPhasor.h:102-107), in order:
+            //   uphase.u = (phase >> 9) | 0x3F800000; out = uphase.f - 1.0f;
+            //   phase += (int)(in * f2sc)        (f32 multiply, fptosi, u32 wrap)
+            let x = eval_node(
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+            );
+            let o = &oscs[*i];
+            let f2sc = o.f2sc.expect("signal-rate phasor~ slot has f2sc");
+            let phase = builder
+                .build_load(i32t, o.phase_ptr, "phs_phase")
+                .unwrap()
+                .into_int_value();
+            let shifted = builder
+                .build_right_shift(phase, i32t.const_int(9, false), false, "phs_sh")
+                .unwrap();
+            let ored = builder
+                .build_or(shifted, i32t.const_int(0x3F80_0000, false), "phs_or")
+                .unwrap();
+            let as_f32 = builder
+                .build_bit_cast(ored, f32t, "phs_f")
+                .unwrap()
+                .into_float_value();
+            let out = builder
+                .build_float_sub(as_f32, f32t.const_float(1.0), "phs_out")
+                .unwrap();
+            let step_f = builder.build_float_mul(x, f2sc, "phs_stepf").unwrap();
+            let step = builder
+                .build_float_to_signed_int(step_f, i32t, "phs_step")
+                .unwrap();
+            let next = builder.build_int_add(phase, step, "phs_next").unwrap();
+            builder.build_store(o.phase_ptr, next).unwrap();
+            out
+        }
+        Signal::Samphold(_, slot, x, ctl) => {
+            // samphold~ (cycle 38), hvcc HV_SIMD_NONE in its generated order:
+            //   d = del1.x; del1.x = c;            __hv_del1_f(c)
+            //   lt = (c < d) ? 1.0f : 0.0f         __hv_lt_f(c, d)
+            //   if (lt != 0.0f) s = x; out = s     __hv_samphold_f(x, lt)
+            // `lt != 0` is exactly `fcmp olt c, d` (false for NaN either way).
+            let xv = eval_node(
+                x, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+            );
+            let cv = eval_node(
+                ctl, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+            );
+            let l = &lops[*slot];
+            let s_ptr = l.x1_ptr.expect("samphold~ slot has its s cell");
+            let d = builder
+                .build_load(f32t, l.ym_ptr, "sh_d")
+                .unwrap()
+                .into_float_value();
+            builder.build_store(l.ym_ptr, cv).unwrap();
+            let lt = builder
+                .build_float_compare(inkwell::FloatPredicate::OLT, cv, d, "sh_lt")
+                .unwrap();
+            let s_old = builder
+                .build_load(f32t, s_ptr, "sh_s")
+                .unwrap()
+                .into_float_value();
+            let s = builder
+                .build_select(lt, xv, s_old, "sh_out")
+                .unwrap()
+                .into_float_value();
+            builder.build_store(s_ptr, s).unwrap();
+            s
+        }
+        Signal::VdRead(_, k, input) => {
+            // `vd~` / `delread4~` (cycle 33, B14) — hvcc's `libs/pd/vd~.pd` as
+            // its GENERATED process() runs it on HV_SIMD_NONE (evidence
+            // harness/evidence/vd-cycle33.txt §1), op for op, f32 unless noted:
+            //   H    = (float) table->head        __hv_tabhead_f (u32 -> f32)
+            //   a0   = H + -1.0f                  __hv_var_k_f_r(-1) ; __hv_add_f
+            //   d    = in * s1k                   __hv_mul_f (ms -> samples)
+            //   d    = fminf(d, SZ - 1)           __hv_min_f
+            //   d    = fmaxf(d, 0.0f)             __hv_zero_f ; __hv_max_f
+            //   x    = a0 - d                     __hv_sub_f
+            //   f    = floorf(x)                  __hv_floor_f
+            //   wv   = (f < 0) ? SZ : 0.0f        __hv_lt_f ; __hv_and_f(SZ, lt)
+            //   i    = (int) (f + wv)  (i32)      __hv_add_f ; __hv_cast_fi
+            //   b    = buf[i + 1], a = buf[i]     __hv_add_i ; __hv_tabread_if x2
+            //   y    = fmaf(b - a, x - f, a)      __hv_sub_f x2 ; __hv_fma_f
+            // `__hv_and_f` NONE returns SZ when lt == 1 and 0 when lt == 0 (SZ >= 1
+            // always, init clamps), so it is a select. 0 <= i <= size - 1 because
+            // 0 <= H <= size and 0 <= d <= size - 1, so i + 1 <= size (the mirror
+            // slot). Plain IEEE ops + llvm.{minnum,maxnum,floor,fma}.f32, 0
+            // fast-math (C2).
+            let din = eval_node(
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+            );
+            let v = vds[*k];
+            let nm = |s: &str| format!("vd{}_{}", k, s);
+            let th = builder
+                .build_load(i32t, v.th, &nm("th"))
+                .unwrap()
+                .into_int_value();
+            let hf = builder
+                .build_unsigned_int_to_float(th, f32t, &nm("h"))
+                .unwrap();
+            let a0 = builder
+                .build_float_add(hf, f32t.const_float(-1.0), &nm("a0"))
+                .unwrap();
+            let d = builder.build_float_mul(din, v.s1k, &nm("d")).unwrap();
+            let d1 = build_fp_binop_intrinsic(
+                module,
+                builder,
+                f32t,
+                "llvm.minnum.f32",
+                d,
+                v.szm1,
+                &nm("dmin"),
+            );
+            let d2 = build_fp_binop_intrinsic(
+                module,
+                builder,
+                f32t,
+                "llvm.maxnum.f32",
+                d1,
+                f32t.const_float(0.0),
+                &nm("dmax"),
+            );
+            let x = builder.build_float_sub(a0, d2, &nm("x")).unwrap();
+            let f = floor_f32(module, builder, f32t, x);
+            let lt = builder
+                .build_float_compare(
+                    inkwell::FloatPredicate::OLT,
+                    f,
+                    f32t.const_float(0.0),
+                    &nm("lt"),
+                )
+                .unwrap();
+            let wv = builder
+                .build_select(lt, v.sz, f32t.const_float(0.0), &nm("wv"))
+                .unwrap()
+                .into_float_value();
+            let idxf = builder.build_float_add(f, wv, &nm("idxf")).unwrap();
+            let i = builder
+                .build_float_to_signed_int(idxf, i32t, &nm("i"))
+                .unwrap();
+            let i1 = builder
+                .build_int_add(i, i32t.const_int(1, false), &nm("i1"))
+                .unwrap();
+            // SAFETY: 0 <= i, i + 1 <= size <= cap (see above), inside cap + 1 words.
+            let pb = unsafe { builder.build_in_bounds_gep(f32t, v.buf, &[i1], &nm("pb")) }.unwrap();
+            let pa = unsafe { builder.build_in_bounds_gep(f32t, v.buf, &[i], &nm("pa")) }.unwrap();
+            let b = builder
+                .build_load(f32t, pb, &nm("b"))
+                .unwrap()
+                .into_float_value();
+            let a = builder
+                .build_load(f32t, pa, &nm("a"))
+                .unwrap()
+                .into_float_value();
+            let diff = builder.build_float_sub(b, a, &nm("diff")).unwrap();
+            let frac = builder.build_float_sub(x, f, &nm("frac")).unwrap();
+            builder
+                .build_call(fma_fn, &[diff.into(), frac.into(), a.into()], &nm("y"))
+                .unwrap()
+                .try_as_basic_value()
+                .basic()
+                .unwrap()
+                .into_float_value()
+        }
+        Signal::VarRead(ni, slot) => {
+            // Delayed r~ reads are loaded ONCE at the start of each sample and
+            // pre-seeded into `cache` (build_module_from_graph_seeded), so the
+            // memo lookup above always hits; reaching here is a compiler bug.
+            unreachable!(
+                "delayed r~ (node {}, var slot {}) must be pre-seeded at sample start",
+                ni, slot
+            )
+        }
+        Signal::Fma(_, a, b, c) => {
+            // hvcc `__hv_fma_f` HV_SIMD_NONE = `fmaf(a, b, c)` (one rounding):
+            // the `llvm.fma.f32` intrinsic, no fast-math flag (C2).
+            let la = eval_node(
+                a, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+            );
+            let operand = |r: &BinRight,
+                           cache: &mut std::collections::HashMap<usize, FloatValue<'ctx>>|
+             -> FloatValue<'ctx> {
+                match r {
+                    BinRight::Scalar(s) => f32t.const_float(*s),
+                    BinRight::Signal(rs) => eval_node(
+                        rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                    ),
+                }
+            };
+            let lb = operand(b, cache);
+            let lc = operand(c, cache);
+            builder
+                .build_call(fma_fn, &[la.into(), lb.into(), lc.into()], "fma")
+                .unwrap()
+                .try_as_basic_value()
+                .basic()
+                .unwrap()
+                .into_float_value()
+        }
+        Signal::Unary(_, op, input) => {
+            // hvcc `__hv_abs_f` / `__hv_exp_f` / `__hv_sqrt_f` HV_SIMD_NONE =
+            // fabsf / expf / sqrtf: one intrinsic call, 0 fast-math (C2).
+            let x = eval_node(
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+            );
+            if *op == UnOp::Log2 {
+                log2_f32(module, builder, f32t, x)
+            } else if op.is_libm() {
+                libm_call_f32(module, builder, f32t, op.intrinsic(), &[x])
+            } else if *op == UnOp::Bitsafe {
+                // hvcc __hv_bitsafe_f NONE: isnan(x) || isinf(x) ? 0.0f : x.
+                let a = unary_f32(module, builder, f32t, "llvm.fabs.f32", x);
+                let finite = builder
+                    .build_float_compare(
+                        inkwell::FloatPredicate::OLT,
+                        a,
+                        f32t.const_float(f64::INFINITY),
+                        "bitsafe_fin",
+                    )
+                    .unwrap();
+                builder
+                    .build_select(finite, x, f32t.const_float(0.0), "bitsafe")
+                    .unwrap()
+                    .into_float_value()
+            } else {
+                unary_f32(module, builder, f32t, op.intrinsic(), x)
+            }
+        }
+        Signal::Atan2(_, left, right) => {
+            // Cycle 57: hvcc __hv_atan2_f NONE = atan2f(bIn0, bIn1), the target libm's.
+            let l = eval_node(
+                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+            );
+            let r = eval_node(
+                right, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+            );
+            libm_call_f32(module, builder, f32t, "atan2f", &[l, r])
+        }
+        Signal::SqrtPos(_, input) => {
+            // hvcc sqrt~ (HV_SIMD_NONE, generated C order):
+            //   gt = (x > 0.0f) ? 1.0f : 0.0f;  s = sqrtf(x);
+            //   out = (gt == 0 || s == 0) ? 0.0f : s   (gt is 1.0 otherwise)
+            // `fcmp ogt` is false for NaN / -0.0 / +0.0 (as C's `>`), so those
+            // give +0.0; `sqrtf` of a negative is NaN but masked. 0 fast-math.
+            let x = eval_node(
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+            );
+            let zero = f32t.const_float(0.0);
+            let gt = builder
+                .build_float_compare(inkwell::FloatPredicate::OGT, x, zero, "sqrt_gt")
+                .unwrap();
+            let s = unary_f32(module, builder, f32t, "llvm.sqrt.f32", x);
+            let s_nz = builder
+                .build_float_compare(inkwell::FloatPredicate::UNE, s, zero, "sqrt_snz")
+                .unwrap();
+            let keep = builder.build_and(gt, s_nz, "sqrt_keep").unwrap();
+            builder
+                .build_select(keep, s, zero, "sqrt_and")
+                .unwrap()
+                .into_float_value()
+        }
+        Signal::RPoleSig(_, slot, input, coef) => {
+            // hvcc rpole~ (HV_SIMD_NONE): `b = a * -1.0f` (`__hv_neg_f`; the ZERO
+            // buffer when inlet 1 is unconnected), `y = x - b * ym; ym = y`.
+            // ONE load + ONE store of this node's own cell per sample (memoised).
+            let x = eval_node(
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+            );
+            let b = match coef {
+                Some(c) => {
+                    let a = eval_node(
+                        c, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                    );
+                    builder
+                        .build_float_mul(a, f32t.const_float(-1.0), "rpole_b")
+                        .unwrap()
+                }
+                None => f32t.const_float(0.0),
+            };
+            let ym_ptr = lops[*slot].ym_ptr;
+            let ym = builder
+                .build_load(f32t, ym_ptr, "rpole_ym")
+                .unwrap()
+                .into_float_value();
+            let fb = builder.build_float_mul(b, ym, "rpole_fb").unwrap();
+            let y = builder.build_float_sub(x, fb, "rpole_y").unwrap();
+            builder.build_store(ym_ptr, y).unwrap();
+            y
+        }
+        Signal::RZeroSig(_, slot, input, coef, rev) => {
+            // hvcc rzero~ / rzero_rev~ (HV_SIMD_NONE): `d = o->x; o->x = x;`
+            //   rzero~:     z = x - d * a        (unconnected a: z = x)
+            //   rzero_rev~: z = d - x * a        (unconnected a: z = d)
+            // ONE load + ONE store of this node's own delay cell per sample.
+            let x = eval_node(
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+            );
+            let a = coef.as_ref().map(|c| {
+                eval_node(
+                    c, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                )
+            });
+            let x1 = lops[*slot].ym_ptr;
+            let d = builder
+                .build_load(f32t, x1, "rzero_d")
+                .unwrap()
+                .into_float_value();
+            builder.build_store(x1, x).unwrap();
+            let (keep, scaled) = if *rev { (d, x) } else { (x, d) };
+            match a {
+                Some(a) => {
+                    let p = builder.build_float_mul(scaled, a, "rzero_p").unwrap();
+                    builder.build_float_sub(keep, p, "rzero_z").unwrap()
+                }
+                None => keep,
+            }
+        }
+        Signal::CFilt(_, ni, slot, kind, outlet, ins) => {
+            // cpole~ / czero~ / czero_rev~ (cycle 31), hvcc HV_SIMD_NONE, op for
+            // op as in hvcc's generated C (evidence section 1). Both outlets are
+            // computed here once per sample; the OTHER outlet's value is stored
+            // in the memo under its own key so its consumers reuse it.
+            let mut v: Vec<Option<FloatValue<'ctx>>> = Vec::with_capacity(4);
+            for s in ins.iter() {
+                v.push(s.as_ref().map(|s| {
+                    eval_node(
+                        s, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                    )
+                }));
+            }
+            let f = &lops[*slot];
+            let c0 = f.ym_ptr;
+            let c1 = f.x1_ptr.expect("complex filter slot has two cells");
+            let ld = |p: PointerValue<'ctx>, n: &str| {
+                builder.build_load(f32t, p, n).unwrap().into_float_value()
+            };
+            let mul = |a, b, n: &str| builder.build_float_mul(a, b, n).unwrap();
+            let fma = |a: FloatValue<'ctx>, b: FloatValue<'ctx>, c: FloatValue<'ctx>, n: &str| {
+                builder
+                    .build_call(fma_fn, &[a.into(), b.into(), c.into()], n)
+                    .unwrap()
+                    .try_as_basic_value()
+                    .basic()
+                    .unwrap()
+                    .into_float_value()
+            };
+            let (re, im) = match kind {
+                FilterKind::CPole | FilterKind::Vcf => {
+                    // __hv_neg_f (`* -1.0f`) on each CONNECTED coefficient inlet,
+                    // hvcc's ZERO buffer (+0.0, no neg) on an unconnected one, then
+                    // __hv_cpole_f (HvSignalCPole.h, NONE):
+                    //   yr = xr - (b2*ymr - b3*ymi);  yi = xi - (b2*ymi + b3*ymr);
+                    //   ymr = yr; ymi = yi;     (ymr = ymi = 0 at sCPole_init)
+                    // Cycle 69: vcf~'s inner `@hv_obj __cpole~f` takes its coefficients with NO neg
+                    // (quotes fm5-cycle69 [V1] [V2]).
+                    let zero = f32t.const_float(0.0);
+                    let raw = *kind == FilterKind::Vcf;
+                    let neg = |a: Option<FloatValue<'ctx>>, n: &str| match a {
+                        Some(a) if raw => a,
+                        Some(a) => mul(a, f32t.const_float(-1.0), n),
+                        None => zero,
+                    };
+                    let xr = v[0].expect("cpole~ inlet 0 is connected (resolve)");
+                    let xi = v[1].unwrap_or(zero);
+                    let b2 = neg(v[2], "cpole_b2");
+                    let b3 = neg(v[3], "cpole_b3");
+                    let ymr = ld(c0, "cpole_ymr");
+                    let ymi = ld(c1, "cpole_ymi");
+                    let p0 = mul(b2, ymr, "cpole_p0");
+                    let p1 = mul(b3, ymi, "cpole_p1");
+                    let dr = builder.build_float_sub(p0, p1, "cpole_dr").unwrap();
+                    let yr = builder.build_float_sub(xr, dr, "cpole_yr").unwrap();
+                    let p2 = mul(b2, ymi, "cpole_p2");
+                    let p3 = mul(b3, ymr, "cpole_p3");
+                    let di = builder.build_float_add(p2, p3, "cpole_di").unwrap();
+                    let yi = builder.build_float_sub(xi, di, "cpole_yi").unwrap();
+                    builder.build_store(c0, yr).unwrap();
+                    builder.build_store(c1, yi).unwrap();
+                    (yr, yi)
+                }
+                FilterKind::CZero | FilterKind::CZeroRev => {
+                    let a = v[0].expect("czero~ inlets connected (resolve)");
+                    let b = v[1].expect("czero~ inlets connected (resolve)");
+                    let c = v[2].expect("czero~ inlets connected (resolve)");
+                    let d = v[3].expect("czero~ inlets connected (resolve)");
+                    // __hv_del1_f (NONE): `out = o->x; o->x = in` (x = 0 at init),
+                    // on a (cell 0, `e`) and on b (cell 1, `f`).
+                    let ea = ld(c0, "czero_ea");
+                    builder.build_store(c0, a).unwrap();
+                    let eb = ld(c1, "czero_eb");
+                    builder.build_store(c1, b).unwrap();
+                    if *kind == FilterKind::CZero {
+                        // libs/pd/czero~.pd + generated C (fma_replacement fuses the
+                        // lower-index `*~` 12 = eb*c into `+~` 14; `*~` 3 = d*eb into
+                        // `-~` 11 inlet 0 is __hv_fms_f = two roundings):
+                        //   im = b - fmaf(eb, c, ea*d)
+                        //   re = a + ((d*eb) - (ea*c))
+                        let p = mul(ea, d, "czero_p");
+                        let s = fma(eb, c, p, "czero_s");
+                        let im = builder.build_float_sub(b, s, "czero_im").unwrap();
+                        let q = mul(ea, c, "czero_q");
+                        let m = mul(d, eb, "czero_m");
+                        let t = builder.build_float_sub(m, q, "czero_t").unwrap();
+                        let re = builder.build_float_add(a, t, "czero_re").unwrap();
+                        (re, im)
+                    } else {
+                        // libs/pd/czero_rev~.pd + generated C (`*~` 12 = a*d fuses
+                        // into `+~` 15; `*~` 10 = a*c into `-~` 9 inlet 0 = fms):
+                        //   im = eb - fmaf(a, d, b*c)
+                        //   re = ea - ((a*c) - (b*d))
+                        let p = mul(b, c, "czrev_p");
+                        let s = fma(a, d, p, "czrev_s");
+                        let im = builder.build_float_sub(eb, s, "czrev_im").unwrap();
+                        let q = mul(b, d, "czrev_q");
+                        let m = mul(a, c, "czrev_m");
+                        let t = builder.build_float_sub(m, q, "czrev_t").unwrap();
+                        let re = builder.build_float_sub(ea, t, "czrev_re").unwrap();
+                        (re, im)
+                    }
+                }
+                _ => unreachable!("CFilt slot kind is cpole~/czero~/czero_rev~"),
+            };
+            cache.insert(*ni, re);
+            cache.insert(cfilt_out1_key(*ni), im);
+            if *outlet == 0 {
+                re
+            } else {
+                im
+            }
+        }
+    };
+    cache.insert(sig.node_index(), val);
+    val
+}

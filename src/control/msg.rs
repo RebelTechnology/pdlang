@@ -1,0 +1,685 @@
+//! Message boxes, labels, buses, remote sends, trigger casts and the static path's refusal reasons.
+
+use super::*;
+
+/// Per synthetic node of the value-object expansion: the user's node (index, class).
+pub(super) type SynOrigin = HashMap<usize, (usize, String)>;
+
+/// The diagnostic every cycle-43 primitive gives when reached from a `del` dispatch.
+pub(super) const VALUE_DEL_REFUSAL: &str =
+    "a value / routing / conversion object (`f` `int` `change` \
+     `moses` `sel` `route` `spigot` `swap` `pack` `unpack` `clip` `mtof` `ftom` `dbtopow` \
+     `dbtorms` `powtodb` `rmstodb`, a fed `bng`) reached from a scheduled del bang is not \
+     supported (only the loadbang instant folds it)";
+
+/// Cycle 44: the diagnostic a `list` object gives when reached from a `del` dispatch.
+pub(super) const LIST_DEL_REFUSAL: &str =
+    "a `list` object reached from a scheduled del bang is not \
+     supported (only the loadbang instant folds hvcc's `__list`)";
+
+/// A short reason for a control class outside the static schedule (section 5).
+pub(super) fn refused_reason(n: &Node) -> Option<&'static str> {
+    let nm = n.name.as_str();
+    if n.kind == NodeKind::Placeholder {
+        return match nm {
+            "floatatom" | "symbolatom" => Some("a GUI atom is runtime / host input"),
+            "msg" | "text" | "restore" => None,
+            _ => Some("not part of the static loadbang schedule"),
+        };
+    }
+    Some(match nm {
+        // Cycle 61 (B66): `adc~` left this list: it is a signal source (no control inlet or outlet in
+        // hvcc, quotes adc-cycle61 [P3]), lowered by slice0 on the ctx ABI; the render ABI refuses it
+        // there ("driven by `adc~`"), so a control patch containing one no longer fails here.
+        "r" | "receive" | "inlet" | "notein" | "ctlin" | "bendin" | "pgmin" | "touchin" | "key"
+        | "keyup" | "hslider" | "vslider" | "hsl" | "vsl" | "nbx" | "tgl" | "toggle" | "hradio"
+        | "vradio" | "hdl" | "vdl" | "knob" => {
+            "runtime / host input is outside the static loadbang schedule"
+        }
+        "env~" | "snapshot~" | "threshold~" | "bang~" | "sig2float~" => {
+            "control that reads a signal is outside the static loadbang schedule"
+        }
+        "outlet" | "noteout" | "ctlout" => "control output is outside the static loadbang schedule",
+        "table" | "tabwrite~" | "tabread" | "tabwrite" | "tabread~" | "tabread4~" | "tabosc4~"
+        | "array" => "tables are outside the static loadbang schedule",
+        "metro" | "pipe" | "timer" | "realtime" | "cputime" => {
+            "a periodic / runtime-timed control object is outside the static loadbang schedule"
+        }
+        // Cycle 42: the control binops / unops (`max min mod pow == != > < >= <= && ||
+        // abs sqrt exp log wrap` ...) are lowered (binop_of / unop_of) and left
+        // this list; every remaining class keeps this exact text (B26).
+        "f" | "float" | "i" | "int" | "sel" | "select" | "route" | "spigot" | "pack" | "unpack"
+        | "random" | "moses" | "change" | "swap" | "list" | "value" | "v" | "line" | "vline~"
+        | "clip" | "mtof" | "ftom" | "dbtorms" | "rmstodb" | "samplerate~" | "until"
+        | "makefilename" | "unpack~" => {
+            "value computation is not modelled by the static loadbang schedule"
+        }
+        _ => return None,
+    })
+}
+
+/// `{float(text)}f`: hvcc writes Python's `repr(float(text))` as a C float
+/// literal; the C compiler rounds that DECIMAL once to binary32. `format!("{:?}",
+/// f64)` is the shortest round-trip decimal (the same value as Python's repr),
+/// and `str::parse::<f32>` rounds a decimal correctly (nearest-even) — no double
+/// rounding through the f64.
+pub fn c_float_literal(v: f64) -> f32 {
+    let s = format!("{:?}", v);
+    s.parse::<f32>().unwrap_or(v as f32)
+}
+
+/// `while (p < 0) p += 1; while (p > 1) p -= 1;` in float, then
+/// `(hv_uint32_t)(p * 2^32)` (HvSignalPhasor.c:102-115). `None` where C is UB
+/// or never terminates (non-finite, or p == 1.0 -> 2^32 out of range).
+pub fn phasor_phase_bits(p: f32) -> Option<u32> {
+    if !p.is_finite() {
+        return None;
+    }
+    let mut p = p;
+    while p < 0.0 {
+        p += 1.0;
+    }
+    while p > 1.0 {
+        p -= 1.0;
+    }
+    let u = p as f64 * 4294967296.0;
+    if !(0.0..4294967296.0).contains(&u) {
+        return None;
+    }
+    Some(u as u32)
+}
+
+pub(super) fn cerr(n: &Node, what: &str) -> String {
+    format!(
+        "control: `{}` (node {}): {}",
+        if n.name.is_empty() {
+            "(empty)"
+        } else {
+            &n.name
+        },
+        n.index,
+        what
+    )
+}
+
+/// A symbol token pdlang passes through verbatim (cycle 39): no backslash
+/// escape, no `$`, no quote, and printable ASCII only — so hvcc's
+/// `msg_setSymbol(m, i, "<token>")` C literal and pdlang's rodata string agree.
+pub(super) fn plain_symbol(t: &str) -> bool {
+    !t.is_empty()
+        && t.bytes()
+            .all(|b| (0x21..0x7f).contains(&b) && b != b'\\' && b != b'$' && b != b'"')
+}
+
+/// hvcc's `print` label (cycle 39): the RAW first argument token
+/// (`libs/pd/print.pd` `@hv_arg \$1 label string print false`; measured: `print 012`
+/// -> `012`, `print 1.50` -> `1.50`, `print x y` -> `x`), default `print`.
+pub fn print_label(n: &Node) -> Result<String, String> {
+    match n.body.first() {
+        None => Ok("print".to_string()),
+        Some(t) if plain_symbol(t) => Ok(t.clone()),
+        Some(t) if c_literal_label(t).is_some() => Ok(c_literal_label(t).expect("checked")),
+        Some(t) => Err(cerr(
+            n,
+            &format!(
+                "print label `{}` (a `$`, backslash or quote in the label) is not supported",
+                t
+            ),
+        )),
+    }
+}
+
+/// Cycle 48 (B51): hvcc writes the label token into a C string literal
+/// (`ControlPrint.get_C_onMessage`: `cPrint_onMessage(_c, m, "<label>")`) after its
+/// `split_line` turned each `\ ` into a space, so what it PRINTS is the C reading of
+/// the token. Measured (harness/evidence/ctlstrict-cycle48/logs/labels_hvcc.log):
+/// `a\ b` -> `a b`, `a\ \ b` -> `a  b`, `\ ab` -> ` ab`, `a\\b` -> `a\b`; `a"b`, `a\,b`,
+/// `a\;b` do not compile (hvcc's C build fails); `a\$1` -> `a0` and `a\$0` -> `a1001`
+/// are hvcc's `$` resolution (front-end, B-OP3 S6). Lowered here: printable ASCII and
+/// spaces with every backslash part of a `\\` pair (printed as one `\`), not at the end
+/// (a token ending in `\\` was split differently by hvcc's `(?<!\\) ` rule), no `$`,
+/// no quote. Everything else keeps the refusal.
+pub(super) fn c_literal_label(t: &str) -> Option<String> {
+    if t.is_empty() || t.ends_with("\\\\") {
+        return None;
+    }
+    let mut out = String::new();
+    let mut it = t.bytes();
+    while let Some(b) = it.next() {
+        match b {
+            b'\\' => match it.next() {
+                Some(b'\\') => out.push('\\'),
+                _ => return None,
+            },
+            b'$' | b'"' => return None,
+            0x20..=0x7e => out.push(b as char),
+            _ => return None,
+        }
+    }
+    Some(out)
+}
+
+/// Parse a message-box body (the raw tokens after `#X msg x y`). Symbols other
+/// than `stop` are refused, exactly as before cycle 39.
+pub fn parse_msg_body(n: &Node) -> Result<Vec<BoxAtom>, String> {
+    parse_msg_body_opts(n, false)
+}
+
+/// `parse_msg_body`, with `allow_sym` (cycle 39): accept any other plain symbol
+/// token (`symbol`, `dog`) and a naked `$` as [`MAtom::Sym`] — for a message box
+/// whose every path reaches a `print` (hvcc: `msg_setSymbol(m, i, "<token>")`).
+/// Tokens with a backslash or an embedded `$` (other than `$N` / `\$N`) keep their
+/// refusal.
+pub fn parse_msg_body_opts(n: &Node, allow_sym: bool) -> Result<Vec<BoxAtom>, String> {
+    parse_msg_tokens(n, &n.body, allow_sym)
+}
+
+/// The atoms of one message (part): the cycle-35 / 39 token rules.
+pub(super) fn parse_msg_tokens(
+    n: &Node,
+    toks: &[String],
+    allow_sym: bool,
+) -> Result<Vec<BoxAtom>, String> {
+    let mut out = Vec::new();
+    for t in toks {
+        if t.contains(',') || t.contains(';') {
+            return Err(cerr(
+                n,
+                "message boxes with `,` or `;` are not supported by the static schedule",
+            ));
+        }
+        if let Ok(v) = t.parse::<f64>() {
+            out.push(BoxAtom::Lit(MAtom::F(c_float_literal(v))));
+            continue;
+        }
+        match t.as_str() {
+            "bang" => out.push(BoxAtom::Lit(MAtom::Bang)),
+            "stop" => out.push(BoxAtom::Lit(MAtom::Stop)),
+            _ => {
+                let d = t.strip_prefix('\\').unwrap_or(t);
+                if allow_sym && t == "$" {
+                    // A naked `$` (test-naked_dollar.pd `\$1 $`): hvcc keeps it
+                    // as the symbol `$` (golden `print: 1 $`).
+                    out.push(BoxAtom::Lit(MAtom::Sym("$".to_string())));
+                    continue;
+                }
+                if let Some(num) = d.strip_prefix('$') {
+                    match num.parse::<usize>() {
+                        Ok(k) if k >= 1 => out.push(BoxAtom::Dollar(k)),
+                        _ => {
+                            return Err(cerr(
+                                n,
+                                &format!(
+                                    "message atom `{}` ($0 / non-numeric $) is not supported",
+                                    t
+                                ),
+                            ))
+                        }
+                    }
+                } else if allow_sym && plain_symbol(t) {
+                    out.push(BoxAtom::Lit(MAtom::Sym(t.clone())));
+                } else {
+                    return Err(cerr(
+                        n,
+                        &format!(
+                            "symbol atom `{}`: symbols other than `stop` are not supported by the \
+                             static schedule",
+                            t
+                        ),
+                    ));
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Cycle 41: does this message box use hvcc's `,` sequencing or `;` remote
+/// sends (a body token containing `,` or `;` — Pd writes them as `\,` / `\;`)?
+pub fn is_seq_msg(n: &Node) -> bool {
+    n.kind == NodeKind::Placeholder
+        && n.name == "msg"
+        && n.body.iter().any(|t| t.contains(',') || t.contains(';'))
+}
+
+/// Cycle 41: hvcc's message-box split, op for op from
+/// `interpreters/pd2hv/PdMessageObject.py:__init__`:
+/// `semi_split = obj_args[0].replace(r"\$", "$").split(r"\;")`, empty strings
+/// removed; `local = [li.strip().split() for li in semi_split[0].split(r"\,") if
+/// len(li.strip()) > 0]`; every later `\;` part is a remote message
+/// `{receiver: l_split[0], message: l_split[1:]}`. (`obj_args[0]` is the record's
+/// tokens joined by one space, `PdParser.py` `" ".join(line[4:])`.)
+#[derive(Clone, Debug, PartialEq)]
+pub struct MsgSplit {
+    /// The local messages, each a token list, sent out of the box's outlet in order.
+    pub local: Vec<Vec<String>>,
+    /// The remote messages: (receiver name, the message tokens — which may hold `\,`).
+    pub remote: Vec<(String, Vec<String>)>,
+}
+
+pub fn split_msg(n: &Node) -> Result<MsgSplit, String> {
+    let s = n.body.join(" ").replace("\\$", "$");
+    let semi: Vec<&str> = s.split("\\;").filter(|x| !x.is_empty()).collect();
+    let local = match semi.first() {
+        Some(first) => first
+            .split("\\,")
+            .filter(|li| !li.trim().is_empty())
+            .map(|li| li.split_whitespace().map(|t| t.to_string()).collect())
+            .collect(),
+        None => Vec::new(),
+    };
+    let mut remote = Vec::new();
+    for li in semi.iter().skip(1) {
+        let toks: Vec<String> = li.split_whitespace().map(|t| t.to_string()).collect();
+        match toks.split_first() {
+            None => {
+                // hvcc: `l_split[0]` of an all-blank part is an IndexError at generation.
+                return Err(cerr(
+                    n,
+                    "a `;` remote message with no receiver name (hvcc fails at generation: \
+                     IndexError in PdMessageObject) is not supported",
+                ));
+            }
+            Some((recv, msg)) => remote.push((recv.clone(), msg.to_vec())),
+        }
+    }
+    Ok(MsgSplit { local, remote })
+}
+
+/// Cycle 41: a control send / receive name (`s` / `send` / `r` / `receive`):
+/// the first arg, `""` when there is none (`PdSendObject` / `PdReceiveObject`:
+/// "send objects don't necessarily need to have a name"; a bare `s` reaches a
+/// bare `r`, test-send_receive.pd). Only a plain symbol name is supported.
+pub fn bus_name(n: &Node) -> Result<String, String> {
+    match n.args.as_slice() {
+        [] => Ok(String::new()),
+        [Arg::Sym(s)] if plain_symbol(s) => Ok(s.clone()),
+        [Arg::Sym(s)] => Err(cerr(
+            n,
+            &format!(
+                "control send / receive name `{}` (a `$`, backslash or quote in the name) is \
+                 not supported",
+                s
+            ),
+        )),
+        [Arg::Num(_)] => Err(cerr(
+            n,
+            "a numeric control send / receive name is not supported (hvcc renames it)",
+        )),
+        _ => Err(cerr(
+            n,
+            "a control send / receive with more than one argument (`@hv_param`, `@hv_event`, a \
+             receiver priority) is not supported",
+        )),
+    }
+}
+
+/// Cycle 52: the `body` tag of a `send` / `receive` that desugar_gui generated for a GUI.
+pub(super) const GUI_GEN_TAG: &str = "__gui";
+
+/// Cycle 52 (D102): the control receives of one plan that have no in-patch `s` sender
+/// (first node per name, file order) and the refusal the first of them had before cycle 52.
+#[derive(Default)]
+pub(super) struct HostLess {
+    pub(super) recv: Vec<(usize, String)>,
+    pub(super) legacy: Option<String>,
+}
+
+/// Cycle 52: the diagnostics introduced by cycle 52 (reported as they are, never replaced by a
+/// host-less receive's pre-cycle-52 refusal).
+pub(super) const C52_NEW: [&str; 2] = [LS_SEND_NAME_REFUSAL, LS_SEND_RECV_REFUSAL];
+
+/// Cycle 52: `list store` `send` with a name element that is not a symbol.
+pub const LS_SEND_NAME_REFUSAL: &str = "a `list store` `send` whose name element is not a symbol \
+     (hvcc hashes a symbol; any other atom gives hash 0, HvControlList.c cList_store_send) is not \
+     supported";
+/// Cycle 52: a receiver of a `list store` `send` must feed only `print` inlets directly.
+pub const LS_SEND_RECV_REFUSAL: &str =
+    "a receive reached by `list store` `send` (delivered through \
+     hvcc's input queue at the start of the NEXT process() call, stamped with the current call's \
+     start: HeavyContext.cpp sendMessageToReceiver) must connect only to `print` inlets: any \
+     other object would run at a host-block-dependent time, which pdlang does not model";
+
+/// Cycle 52 (D102): can a message out of `start` reach a signal object, following the raw
+/// patch's edges and its `s` / `send` buses (by name)?
+pub(super) fn raw_reaches_signal(patch: &Patch, start: usize) -> bool {
+    let mut seen = HashSet::new();
+    let mut stack = vec![start];
+    while let Some(x) = stack.pop() {
+        if !seen.insert(x) {
+            continue;
+        }
+        let Some(xn) = patch.node(x) else { continue };
+        if x != start && is_signal_obj(xn) {
+            return true;
+        }
+        for e in patch.edges.iter().filter(|e| e.src_node == x) {
+            stack.push(e.dst_node);
+        }
+        if is_send_obj(xn) {
+            if let Ok(nm) = bus_name(xn) {
+                for r in patch.nodes.iter().filter(|r| is_recv_obj(r)) {
+                    if bus_name(r).ok().as_deref() == Some(nm.as_str()) {
+                        stack.push(r.index);
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
+/// Cycle 52: the static path's refusal of a `list store` `send` (or of the hash atom a
+/// HV_SYMHASH `symbol` sends into a `list store`): the timed path lowers or names the cause.
+pub(super) fn static_ls_artifact(patch: &Patch, e: &str) -> bool {
+    patch.nodes.iter().any(is_list_store)
+        && (e.contains("the `send` message (hvcc's `hv_sendMessageToReceiver`")
+            || (e.contains(SYMBOL_HASH_ARG_REFUSAL)
+                && patch.nodes.iter().any(|n| symhash_ok(patch, n))))
+}
+
+/// Cycle 52: a `list store` object (`list store`, hvcc `__list` HV_LIST_STORE).
+pub(super) fn is_list_store(n: &Node) -> bool {
+    n.kind == NodeKind::Object
+        && n.name == "list"
+        && matches!(n.args.first(), Some(Arg::Sym(s)) if s == "store")
+}
+
+pub(super) fn is_send_obj(n: &Node) -> bool {
+    n.kind == NodeKind::Object && (n.name == "s" || n.name == "send")
+}
+
+pub(super) fn is_recv_obj(n: &Node) -> bool {
+    n.kind == NodeKind::Object && (n.name == "r" || n.name == "receive")
+}
+
+/// Cycle 41: hvcc's `PdParser.__create_send_recv` (pd2hv/PdParser.py): for every
+/// message box with remote (`;`) parts, in graph order, and for each remote part
+/// in order, a NEW message box (the part's tokens) and a NEW `send <receiver>`
+/// are added, the new box is connected from every upstream object of the
+/// original box (`for conn in conns["0"]: g.add_parsed_connection(up_index, 0,
+/// msg_index, 0)` — always OUTLET 0 of the upstream object) and to the send.
+/// These connections are appended after every `#X connect` of the file, so the
+/// remote parts fire after the upstream outlet's other receivers.
+/// Returns the augmented patch and, per added node, the original box it came from.
+pub(super) fn augment_remote(patch: &Patch) -> Result<(Patch, HashMap<usize, usize>), String> {
+    let mut aug = patch.clone();
+    let mut origin = HashMap::new();
+    let mut next = patch.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    for n in &patch.nodes {
+        if !is_seq_msg(n) {
+            continue;
+        }
+        let split = split_msg(n)?;
+        if split.remote.is_empty() {
+            continue;
+        }
+        if patch
+            .nesting
+            .get(&n.index)
+            .map(|p| p.0 > 1)
+            .unwrap_or(false)
+        {
+            return Err(cerr(
+                n,
+                "a message box with `;` remote messages inside a sub-patch is not supported \
+                 (hvcc wires its remote parts from the sub-patch's own upstream objects)",
+            ));
+        }
+        let conns: Vec<&Edge> = patch
+            .edges
+            .iter()
+            .filter(|e| e.dst_node == n.index && e.dst_inlet == 0)
+            .collect();
+        if let Some(e) = conns.iter().find(|e| e.src_outlet != 0) {
+            return Err(cerr(
+                n,
+                &format!(
+                    "a message box with `;` remote messages fed from outlet {} of node {}: hvcc \
+                     re-wires its remote parts from OUTLET 0 of that object (pd2hv \
+                     __create_send_recv); not supported",
+                    e.src_outlet, e.src_node
+                ),
+            ));
+        }
+        for (recv, msg) in &split.remote {
+            if !plain_symbol(recv) || recv.parse::<f64>().is_ok() {
+                return Err(cerr(
+                    n,
+                    &format!(
+                        "`;` remote receiver name `{}` (a number, `$`, backslash or quote) is not \
+                         supported",
+                        recv
+                    ),
+                ));
+            }
+            let m = next;
+            let s = next + 1;
+            next += 2;
+            aug.nodes.push(Node {
+                index: m,
+                kind: NodeKind::Placeholder,
+                name: "msg".to_string(),
+                args: Vec::new(),
+                body: msg.clone(),
+            });
+            aug.nodes.push(Node {
+                index: s,
+                kind: NodeKind::Object,
+                name: "send".to_string(),
+                args: vec![Arg::Sym(recv.clone())],
+                body: Vec::new(),
+            });
+            origin.insert(m, n.index);
+            origin.insert(s, n.index);
+            for c in &conns {
+                aug.edges.push(Edge {
+                    src_node: c.src_node,
+                    src_outlet: 0,
+                    dst_node: m,
+                    dst_inlet: 0,
+                });
+            }
+            aug.edges.push(Edge {
+                src_node: m,
+                src_outlet: 0,
+                dst_node: s,
+                dst_inlet: 0,
+            });
+        }
+    }
+    Ok((aug, origin))
+}
+
+/// The pre-cycle-41 diagnostic for a `,` / `;` message box, kept verbatim (B26) for
+/// the shapes that stay refused: one reached from a `del` dispatch, or one whose
+/// output can reach a signal object.
+pub const SEQ_REFUSAL: &str =
+    "message boxes with `,` or `;` are not supported by the static schedule";
+
+/// `$N` substitution of one message (part): hvcc's `msg_setElementToFrom(m, i, n, N-1)`.
+pub(super) fn substitute(n: &Node, body: &[BoxAtom], msg: &[MAtom]) -> Result<Vec<MAtom>, String> {
+    let mut m = Vec::with_capacity(body.len());
+    for a in body {
+        match a {
+            BoxAtom::Lit(x) => m.push(x.clone()),
+            BoxAtom::Dollar(k) => match msg.get(k - 1) {
+                Some(x) => m.push(x.clone()),
+                None => {
+                    return Err(cerr(
+                        n,
+                        &format!(
+                            "`${}` beyond the incoming {}-atom message (hv_assert in hvcc)",
+                            k,
+                            msg.len()
+                        ),
+                    ))
+                }
+            },
+        }
+    }
+    Ok(m)
+}
+
+/// The control successors of `node`: its outlet receivers, or (a send) the
+/// receivers of its bus.
+pub(super) fn ctl_succ(
+    patch: &Patch,
+    out: &HashMap<(usize, usize), Vec<(usize, usize)>>,
+    send_name: &HashMap<usize, String>,
+    bus: &HashMap<String, Vec<usize>>,
+    node: usize,
+) -> Vec<usize> {
+    if let Some(nm) = send_name.get(&node) {
+        return bus.get(nm).cloned().unwrap_or_default();
+    }
+    let mut v: Vec<usize> = out
+        .iter()
+        .filter(|((s, _), _)| *s == node)
+        .flat_map(|(_, d)| d.iter().map(|(x, _)| *x))
+        .collect();
+    v.sort_unstable();
+    v.dedup();
+    let _ = patch;
+    v
+}
+
+/// Cycle 41: can a message out of `start` reach a signal object?
+pub(super) fn reaches_signal(
+    patch: &Patch,
+    out: &HashMap<(usize, usize), Vec<(usize, usize)>>,
+    send_name: &HashMap<usize, String>,
+    bus: &HashMap<String, Vec<usize>>,
+    start: usize,
+) -> bool {
+    let mut seen = HashSet::new();
+    let mut stack = vec![start];
+    while let Some(x) = stack.pop() {
+        if !seen.insert(x) {
+            continue;
+        }
+        for d in ctl_succ(patch, out, send_name, bus, x) {
+            if patch.node(d).map(is_signal_obj).unwrap_or(false) {
+                return true;
+            }
+            stack.push(d);
+        }
+    }
+    false
+}
+
+/// A `[t ...]` cast.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Cast {
+    A,
+    B,
+    F,
+    /// Cycle 72 (w1-fm8, BF-10): hvcc's `__cast_s` (HLangSequence.reduce, cCast_onMessage HV_CAST_SYMBOL, quotes
+    /// fm8-cycle72 [C2] [C4]). Only from [`trigger_casts_s`], i.e. a trigger whose every edge goes to a `print`.
+    S,
+}
+
+/// The refusal text of a `t s` pdlang does not lower (row herr35_h18, text kept, B26).
+pub(super) const TRIGGER_S_REFUSAL: &str = "trigger cast `s` is not supported (only a, b, f)";
+
+pub(super) fn trigger_casts(n: &Node) -> Result<Vec<Cast>, String> {
+    trigger_casts_opt(n, false)
+}
+
+/// Cycle 72 (BF-10): [`trigger_casts`] with the `s` cast accepted ([`Cast::S`]).
+pub(super) fn trigger_casts_s(n: &Node) -> Result<Vec<Cast>, String> {
+    trigger_casts_opt(n, true)
+}
+
+/// Cycle 72 (BF-10): does trigger `n` have an `s` cast, and does every control edge out of it (at least one) go
+/// straight to inlet 0 of a `print`? Only then is `s` lowered: the symbol messages `__cast_s` makes (`bang`,
+/// `float`, or the incoming symbol message) reach nothing but a print hook, as cycle 39's symbol atoms.
+pub(super) fn trigger_s_to_print(
+    patch: &Patch,
+    out: &HashMap<(usize, usize), Vec<(usize, usize)>>,
+    n: &Node,
+) -> bool {
+    let has_s = n.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == "s"));
+    if !has_s {
+        return false;
+    }
+    let dsts: Vec<&(usize, usize)> = out
+        .iter()
+        .filter(|((src, _), _)| *src == n.index)
+        .flat_map(|(_, d)| d.iter())
+        .collect();
+    let edges_out = patch.edges.iter().filter(|e| e.src_node == n.index).count();
+    !dsts.is_empty()
+        && dsts.len() == edges_out
+        && dsts.iter().all(|(d, inlet)| {
+            *inlet == 0
+                && patch
+                    .node(*d)
+                    .map(|m| m.kind == NodeKind::Object && m.name == "print")
+                    .unwrap_or(false)
+        })
+}
+
+/// Cycle 72 (BF-10): cCast_onMessage HV_CAST_SYMBOL ([C4]) on a static-schedule message: element 0 a bang -> the
+/// symbol `bang`, a float -> the symbol `float`, a symbol -> the message as is; a hash (or nothing) -> no output.
+pub(super) fn cast_s(msg: &[MAtom]) -> Option<Vec<MAtom>> {
+    match msg.first()? {
+        MAtom::Bang => Some(vec![MAtom::Sym("bang".to_string())]),
+        MAtom::F(_) => Some(vec![MAtom::Sym("float".to_string())]),
+        a @ MAtom::Sym(_) if hash_atom(a).is_some() => None,
+        MAtom::Sym(_) | MAtom::Stop => Some(msg.to_vec()),
+    }
+}
+
+fn trigger_casts_opt(n: &Node, s_ok: bool) -> Result<Vec<Cast>, String> {
+    if n.args.is_empty() {
+        return Ok(vec![Cast::B, Cast::B]);
+    }
+    n.args
+        .iter()
+        .map(|a| match a {
+            Arg::Num(_) => Ok(Cast::F),
+            Arg::Sym(s) => match s.as_str() {
+                "a" => Ok(Cast::A),
+                "b" => Ok(Cast::B),
+                "f" => Ok(Cast::F),
+                "s" if s_ok => Ok(Cast::S),
+                // `s` is a cast hvcc has and pdlang does not (row herr35_h18, text kept).
+                "s" => Err(cerr(n, TRIGGER_S_REFUSAL)),
+                // Cycle 47: any other cast is rejected by pd2hv too
+                // (PdTriggerObject: "Heavy only supports arguments 'a', 'f', 's', and 'b'.").
+                other => Err(cerr(
+                    n,
+                    &format!(
+                        "trigger cast `{}` is not supported (only a, b, f): {} \
+                         (ERROR_TRIGGER_ABFS: only a, f, s, b)",
+                        other, HVCC_REJECTS
+                    ),
+                )),
+            },
+        })
+        .collect()
+}
+
+pub(super) fn del_arg_ms(n: &Node) -> Result<f32, String> {
+    match n.args.as_slice() {
+        [] => Ok(0.0),
+        [Arg::Num(v)] => Ok(c_float_literal(*v)),
+        [Arg::Sym(_)] => Err(cerr(n, "the delay time arg is not a number")),
+        _ => Err(cerr(
+            n,
+            "del with more than one arg (time units) is not supported",
+        )),
+    }
+}
+
+/// bng record args: `size hold interrupt init send receive label ...` — the send
+/// and receive names are args 4 and 5 (`PdParser.py:571`).
+pub(super) fn bng_names_empty(n: &Node) -> bool {
+    let name = |i: usize| match n.args.get(i) {
+        None => true,
+        Some(Arg::Sym(s)) => s == "empty" || s == "-",
+        Some(Arg::Num(_)) => false,
+    };
+    name(4) && name(5)
+}

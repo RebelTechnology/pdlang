@@ -1,0 +1,761 @@
+//! Patch rewrites before the schedule: cyclone binops, signal-binop `__var`s, GUI objects, value-object expansion.
+
+use super::*;
+
+// ---------------------------------------------------------------------------------------------
+// Cycle 51 (B19 step 14, D101): hvcc's GUI value objects, desugared the way pd2hv builds them
+// (harness/evidence/gui-cycle51/hvcc_quotes.txt [G1]-[G12]).
+// ---------------------------------------------------------------------------------------------
+
+/// PdParser.py `arg_index` [G1]: (class, send arg index, receive arg index) of the IEM GUIs pd2hv
+/// wires to a `send` / `receive` (`popmenu` is not lowered: its library body is not a `float`).
+const GUI_NAME_ARGS: &[(&str, usize, usize)] = &[
+    ("nbx", 6, 7),
+    ("vsl", 6, 7),
+    ("hsl", 6, 7),
+    ("vradio", 4, 5),
+    ("hradio", 4, 5),
+    ("bng", 4, 5),
+    ("tgl", 2, 3),
+    ("knob", 5, 6),
+];
+
+/// The classes whose library body is `inlet -> float 0 -> outlet` (libs/pd/nbx.pd, hsl.pd,
+/// vsl.pd, hradio.pd, vradio.pd, libs/else/knob.pd [G8] [G9]).
+const GUI_FLOAT_LIBS: &[&str] = &["nbx", "hsl", "vsl", "hradio", "vradio", "knob"];
+
+/// One GUI name as pd2hv reads it: the "no name" token (`empty` for an IEM GUI, `-` for a
+/// floatatom) -> `Ok(None)`; a plain symbol -> `Ok(Some)`; anything pdlang does not prove (a
+/// number, `$`, a backslash, a quote, a space, a missing atom) -> `Err(())`.
+fn gui_name(a: Option<&str>, none: &str) -> Result<Option<String>, ()> {
+    match a {
+        Some(t) if t == none => Ok(None),
+        Some(t) if plain_symbol(t) && t.parse::<f64>().is_err() => Ok(Some(t.to_string())),
+        _ => Err(()),
+    }
+}
+
+/// Cycle 56 (w1-cyclone): hvcc's handling of a MESSAGE into a cyclone bitwise abstraction
+/// (`bitand~` `bitor~` `bitxor~` `bitnot~`, libs/cyclone/*.pd: `inlet~` -> `__bit_*~f` only). Its
+/// generated C builds such a message and sends it nowhere (test-bit-and's `mode $1`,
+/// `harness/evidence/cyclone-cycle56/hvcc_gen_C.txt`), so the edge is dropped. A message box or an
+/// unnamed radio (`vradio` / `hradio`, every name `empty`) whose EVERY outgoing edge led only to
+/// such dropped edges then has no effect at all and is removed with its incoming edges, repeatedly
+/// (test-bit-and's `1` -> `vradio` -> `mode $1`). A patch without such an edge is returned unchanged.
+pub fn drop_cyclone_bitwise_messages(patch: &Patch) -> Patch {
+    let is_sig = |i: usize| patch.node(i).map(is_signal_obj).unwrap_or(false);
+    let into_bitwise = |e: &Edge| {
+        patch
+            .node(e.dst_node)
+            .map(|d| d.kind == NodeKind::Object && crate::slice0::is_cyclone_bitwise(&d.name))
+            .unwrap_or(false)
+            && !is_sig(e.src_node)
+    };
+    if !patch.edges.iter().any(into_bitwise) {
+        return patch.clone();
+    }
+    let pure = |n: &Node| match (n.kind, n.name.as_str()) {
+        (NodeKind::Placeholder, "msg") => true,
+        (NodeKind::Object, "vradio" | "hradio") => n.args.iter().all(|a| match a {
+            Arg::Sym(s) => s == "empty" || s.starts_with('#'),
+            _ => true,
+        }),
+        _ => false,
+    };
+    let mut p = patch.clone();
+    p.edges.retain(|e| !into_bitwise(e));
+    // Nodes that lost an outgoing edge; a pure one left with none is removed (with its inputs).
+    let mut lost: Vec<usize> = patch
+        .edges
+        .iter()
+        .filter(|e| into_bitwise(e))
+        .map(|e| e.src_node)
+        .collect();
+    while let Some(i) = lost.pop() {
+        let Some(n) = p.node(i).cloned() else {
+            continue;
+        };
+        if !pure(&n) || p.edges.iter().any(|e| e.src_node == i) {
+            continue;
+        }
+        lost.extend(
+            p.edges
+                .iter()
+                .filter(|e| e.dst_node == i)
+                .map(|e| e.src_node),
+        );
+        p.edges.retain(|e| e.dst_node != i);
+        p.nodes.retain(|x| x.index != i);
+    }
+    p
+}
+
+/// Cycle 57 (w1-cyclone2, B65 a): pd2hv's `PdBinopObject.validate_configuration` ([P2],
+/// `harness/evidence/cyclone2-cycle57/hvcc_quotes.txt`) for the cyclone COMPARISON binops
+/// (`>~` `greaterthan~` ... `notequals~`): an inlet fed ONLY by control connections gets an
+/// inserted `var 0` (= `sig~ 0`), every control connection into that inlet re-pointed at its
+/// inlet 0 and the var wired into the binop's inlet — the left inlet always, the right inlet
+/// only when the binop has no creation arg (with an arg it is the `k` of the `_k` form). The new
+/// `sig~` takes the next free node index (pd2hv `add_object` appends it) and its binop's nesting.
+/// An inlet with NO connection is left alone (pdlang still refuses it), as is every vanilla
+/// binop (`*~` ...: not this task's scope). A patch without such an inlet is returned unchanged.
+pub fn insert_cyclone_cmp_vars(patch: &Patch) -> Patch {
+    // A `snapshot~` / `threshold~` / `env~` outlet is a CONTROL outlet (`-->` in pd2hv).
+    let sig_src = |i: usize| {
+        patch
+            .node(i)
+            .map(|n| {
+                is_signal_obj(n) && !matches!(n.name.as_str(), "snapshot~" | "threshold~" | "env~")
+            })
+            .unwrap_or(false)
+    };
+    let mut todo: Vec<(usize, usize)> = Vec::new();
+    for n in &patch.nodes {
+        if n.kind != NodeKind::Object || !crate::slice0::is_cyclone_comparison(&n.name) {
+            continue;
+        }
+        for inlet in 0..2 {
+            if inlet == 1 && !n.args.is_empty() {
+                continue;
+            }
+            let ins: Vec<&Edge> = patch
+                .edges
+                .iter()
+                .filter(|e| e.dst_node == n.index && e.dst_inlet == inlet)
+                .collect();
+            if !ins.is_empty() && ins.iter().all(|e| !sig_src(e.src_node)) {
+                todo.push((n.index, inlet));
+            }
+        }
+    }
+    if todo.is_empty() {
+        return patch.clone();
+    }
+    let mut p = patch.clone();
+    let first = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    for (next, (binop, inlet)) in (first..).zip(todo) {
+        p.nodes.push(Node {
+            index: next,
+            kind: NodeKind::Object,
+            name: "sig~".to_string(),
+            args: vec![Arg::Num(0.0)],
+            body: Vec::new(),
+        });
+        for e in p.edges.iter_mut() {
+            if e.dst_node == binop && e.dst_inlet == inlet {
+                e.dst_node = next;
+                e.dst_inlet = 0;
+            }
+        }
+        p.edges.push(Edge {
+            src_node: next,
+            src_outlet: 0,
+            dst_node: binop,
+            dst_inlet: inlet,
+        });
+        if let Some(m) = patch.nesting.get(&binop).cloned() {
+            p.nesting.insert(next, m);
+        }
+    }
+    p
+}
+
+/// Cycle 59 (B67 / B65 e): the VANILLA signal binops pd2hv's `PdBinopObject` covers (quotes
+/// paramsig-cycle59 [P1]: `+~ -~ *~ /~ max~ min~ pow~`; the cyclone comparisons keep cycle 57's
+/// [`insert_cyclone_cmp_vars`]).
+pub const VANILLA_SIG_BINOPS: [&str; 7] = ["+~", "-~", "*~", "/~", "max~", "min~", "pow~"];
+
+/// Cycle 59 (B67 = B60 step 4, B65 e): pd2hv's control -> signal conversion at a VANILLA signal binop's
+/// inlet, BEFORE the control layer and the signal walk see the patch (quotes paramsig-cycle59 [P1] [P2]
+/// [V1] [V2]):
+/// * LEFT inlet fed ONLY by control connections -> a `var 0` (pdlang's message-driven `sig~ 0`, the same
+///   heavy `var` [P3]) whose signal outlet feeds the left inlet;
+/// * RIGHT inlet of a binop WITHOUT a creation arg, fed only by control -> the same `var 0`;
+/// * RIGHT inlet of a binop WITH a numeric creation arg, fed only by control (hv2ir's `fc` [V2]:
+///   `__var~f` k = the arg + `__varread~f` into inlet 1 of the two-signal op) -> a `sig~ <arg>` into the
+///   right inlet and the arg removed from the binop (it becomes the two-signal `ff` op) — only when the
+///   left inlet carries a signal (else the shape is left as it was);
+/// * the re-pointed control connections are APPENDED to the edge list (pd2hv appends the new connection
+///   and removes the old one, [P2]): that is the order hvcc's receivers fan out in (hvcc_gen_C.txt:
+///   HeavyTest's `r Osc1` calls `s Send1` before the var).
+///
+/// An inlet with a mixed signal + control feed, an unconnected inlet, a non-numeric arg: unchanged (their
+/// earlier diagnostics stand). A patch with no such inlet is returned unchanged (byte-identical).
+pub fn insert_binop_vars(patch: &Patch) -> Patch {
+    let sig_src = |i: usize| {
+        patch
+            .node(i)
+            .map(|n| {
+                is_signal_obj(n) && !matches!(n.name.as_str(), "snapshot~" | "threshold~" | "env~")
+            })
+            .unwrap_or(false)
+    };
+    // (binop node, inlet, the var's init value, clear the binop's arg)
+    let mut todo: Vec<(usize, usize, f64, bool)> = Vec::new();
+    // pd2hv's k of an arg-less binop is 0.0 ([P1] lines 126-133): an arg-less `+~` / `-~` with NOTHING
+    // on its right inlet is hv2ir's `f_` identity (k = 0, [V2] lines 101-126: one left connection
+    // passes through, several become `__add~f(c0, rest)`), i.e. exactly `+~ 0` / `-~ 0`.
+    let mut zero_k: Vec<usize> = Vec::new();
+    for n in &patch.nodes {
+        if n.kind != NodeKind::Object || !VANILLA_SIG_BINOPS.contains(&n.name.as_str()) {
+            continue;
+        }
+        let ins = |inlet: usize| -> Vec<&Edge> {
+            patch
+                .edges
+                .iter()
+                .filter(|e| e.dst_node == n.index && e.dst_inlet == inlet)
+                .collect()
+        };
+        let ctl_only = |es: &[&Edge]| !es.is_empty() && es.iter().all(|e| !sig_src(e.src_node));
+        let left = ins(0);
+        let left_ctl = ctl_only(&left);
+        if left_ctl {
+            todo.push((n.index, 0, 0.0, false));
+        }
+        let right = ins(1);
+        if right.is_empty()
+            && n.args.is_empty()
+            && matches!(n.name.as_str(), "+~" | "-~")
+            && !left.is_empty()
+            && (left_ctl || left.iter().all(|e| sig_src(e.src_node)))
+        {
+            zero_k.push(n.index);
+        }
+        if ctl_only(&right) {
+            if n.args.is_empty() {
+                todo.push((n.index, 1, 0.0, false));
+            } else if n.args.len() == 1 {
+                let left_sig =
+                    left_ctl || (!left.is_empty() && left.iter().all(|e| sig_src(e.src_node)));
+                if let (Some(k), true) = (n.args[0].as_num(), left_sig) {
+                    todo.push((n.index, 1, k, true));
+                }
+            }
+        }
+    }
+    if todo.is_empty() && zero_k.is_empty() {
+        return patch.clone();
+    }
+    let mut p = patch.clone();
+    for b in &zero_k {
+        if let Some(n) = p.nodes.iter_mut().find(|n| n.index == *b) {
+            n.args = vec![Arg::Num(0.0)];
+        }
+    }
+    let first = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    for (next, (binop, inlet, k, clear)) in (first..).zip(todo) {
+        p.nodes.push(Node {
+            index: next,
+            kind: NodeKind::Object,
+            name: "sig~".to_string(),
+            args: vec![Arg::Num(k)],
+            body: Vec::new(),
+        });
+        if clear {
+            if let Some(b) = p.nodes.iter_mut().find(|n| n.index == binop) {
+                b.args.clear();
+            }
+        }
+        // [P2]: the var -> inlet connection first, then every re-pointed control connection, all
+        // appended (in the inlet's connection order); the old ones removed.
+        let moved: Vec<Edge> = p
+            .edges
+            .iter()
+            .filter(|e| e.dst_node == binop && e.dst_inlet == inlet)
+            .cloned()
+            .collect();
+        p.edges
+            .retain(|e| !(e.dst_node == binop && e.dst_inlet == inlet));
+        p.edges.push(Edge {
+            src_node: next,
+            src_outlet: 0,
+            dst_node: binop,
+            dst_inlet: inlet,
+        });
+        for e in moved {
+            p.edges.push(Edge {
+                src_node: e.src_node,
+                src_outlet: e.src_outlet,
+                dst_node: next,
+                dst_inlet: 0,
+            });
+        }
+        if let Some(m) = patch.nesting.get(&binop).cloned() {
+            p.nesting.insert(next, m);
+        }
+    }
+    p
+}
+
+/// Cycle 51: hvcc's GUI value objects, as pd2hv builds them, BEFORE the control layer sees the
+/// patch. A GUI whose hvcc reading is proven is rewritten; every other GUI is left exactly as it
+/// was, so its pre-cycle-51 refusal fires unchanged (B26).
+/// * `floatatom` ([G2]: libs/pd/floatatom.pd `inlet -> f $1 -> outlet`; hvcc's generated C
+///   initialises that `__var` to 0.0, measured in gui-cycle51/hvcc_gen_C.txt) -> `f` (init 0).
+/// * `nbx` `hsl` `vsl` `hradio` `vradio` `knob` ([G8] [G9]: `inlet -> float 0 -> outlet`; no
+///   limits, no init flag, no clamping) -> `float 0`.
+/// * `bng` / `tgl` keep their cycle-43 / cycle-47 library expansions; only their names are
+///   cleared here (the names become the `send` / `receive` below).
+/// * a send name -> a NEW `send NAME` fed from the GUI's outlet 0, a receive name -> a NEW
+///   `receive NAME` into its inlet 0 (`__create_send_recv` [G4]: added after every `#X connect`
+///   of the canvas, all sends first, then all receives, each in object order). `empty` / `-` =
+///   no name; a symbolatom's names are IGNORED by pd2hv ([G2]).
+/// * a GUI that is fed (an edge or a receive name) but has no outgoing connection and no send
+///   name is inert (its value is never read), and an unconnected `symbolatom` is inert ([G15]:
+///   `symbol $1` = `symbol symbolatom`, a var nothing reads) -> a comment. A fully unconnected
+///   floatatom / IEM GUI is not inert: it becomes its library body (`f` / `float 0`).
+///
+/// Not proven, so left as it was: a name that is a number or holds `$` / `\` / `"` / a space; a
+/// record too short for pd2hv's index (an IndexError in hvcc); a connection to an inlet / from
+/// an outlet other than 0; send name == receive name; a receive name with no in-patch sender
+/// whose GUI has no outgoing connection or whose output can reach a signal object (cycle 52,
+/// D102: otherwise it is kept, and its generated `receive` never fires) or with a second receiver (the receiver order of the
+/// generated receives is not modelled); a GUI with a send name whose outlet also feeds a message box with `;` / `,` parts
+/// (pd2hv adds remote sends before the GUI sends, augment_remote after).
+pub fn desugar_gui(patch: &Patch) -> Patch {
+    struct Cand {
+        idx: usize,
+        send: Option<String>,
+        recv: Option<String>,
+        inert: bool,
+    }
+    let has_in = |i: usize| patch.edges.iter().any(|e| e.dst_node == i);
+    let has_out = |i: usize| patch.edges.iter().any(|e| e.src_node == i);
+    let mut cands: Vec<Cand> = Vec::new();
+    for n in &patch.nodes {
+        let names = match (n.kind, n.name.as_str()) {
+            (NodeKind::Object, c) => match GUI_NAME_ARGS.iter().find(|(k, _, _)| *k == c) {
+                Some((_, si, ri)) => {
+                    let arg = |i: usize| match n.args.get(i) {
+                        Some(Arg::Sym(s)) => Some(s.as_str()),
+                        _ => None,
+                    };
+                    match (gui_name(arg(*si), "empty"), gui_name(arg(*ri), "empty")) {
+                        (Ok(s), Ok(r)) => (s, r),
+                        _ => continue,
+                    }
+                }
+                None => continue,
+            },
+            // [G2]: obj_args = the record from `floatatom` on, so receive = obj_args[8] =
+            // body[5], send = obj_args[9] = body[6] (body = the atoms after x y).
+            (NodeKind::Placeholder, "floatatom") => {
+                let tok = |i: usize| n.body.get(i).map(|s| s.as_str());
+                match (gui_name(tok(6), "-"), gui_name(tok(5), "-")) {
+                    (Ok(s), Ok(r)) => (s, r),
+                    _ => continue,
+                }
+            }
+            (NodeKind::Placeholder, "symbolatom") => {
+                if !has_in(n.index) && !has_out(n.index) {
+                    cands.push(Cand {
+                        idx: n.index,
+                        send: None,
+                        recv: None,
+                        inert: true,
+                    });
+                }
+                continue;
+            }
+            _ => continue,
+        };
+        let (send, recv) = names;
+        // An unnamed `bng` / `tgl` is not touched at all: its cycle-43 / cycle-47 path is kept
+        // exactly (B26; every already-passing vector holding one keeps its bytes).
+        if matches!(n.name.as_str(), "bng" | "tgl") && send.is_none() && recv.is_none() {
+            continue;
+        }
+        let ports_ok = patch.edges.iter().all(|e| {
+            (e.dst_node != n.index || e.dst_inlet == 0)
+                && (e.src_node != n.index || e.src_outlet == 0)
+        });
+        if !ports_ok || (send.is_some() && send == recv) {
+            continue;
+        }
+        if send.is_some()
+            && patch.edges.iter().any(|e| {
+                e.src_node == n.index && patch.node(e.dst_node).map(is_seq_msg).unwrap_or(false)
+            })
+        {
+            continue;
+        }
+        // Inert: FED (an edge or a receive name) but its value never leaves (no outgoing
+        // connection, no send name). A fully unconnected GUI is NOT inert: it becomes its lowered
+        // library body like any other box (B50: never dropped silently).
+        let inert = send.is_none() && !has_out(n.index) && (has_in(n.index) || recv.is_some());
+        cands.push(Cand {
+            idx: n.index,
+            send,
+            recv,
+            inert,
+        });
+    }
+    // A receive name needs an in-patch sender (an `s` / `send` with an input, or another lowered
+    // GUI's send name) and no other receiver; drop candidates until that holds (fixpoint).
+    let plain_senders: HashSet<String> = patch
+        .nodes
+        .iter()
+        .filter(|n| is_send_obj(n) && has_in(n.index))
+        .filter_map(|n| bus_name(n).ok())
+        .collect();
+    let plain_recv: Vec<String> = patch
+        .nodes
+        .iter()
+        .filter(|n| is_recv_obj(n))
+        .filter_map(|n| bus_name(n).ok())
+        .collect();
+    loop {
+        let senders: HashSet<String> = plain_senders
+            .iter()
+            .cloned()
+            .chain(cands.iter().filter_map(|c| c.send.clone()))
+            .collect();
+        let all_recv: Vec<Option<String>> = cands.iter().map(|c| c.recv.clone()).collect();
+        let before = cands.len();
+        cands.retain(|c| match &c.recv {
+            None => true,
+            Some(r) => {
+                // Cycle 52 (D102): a receive name with no in-patch sender is kept too when the
+                // GUI has an outgoing connection and its output cannot reach a signal object:
+                // its generated `receive` is then a host-less receive the control layer lowers
+                // as never firing (with a warning). An unconnected GUI keeps its refusal (B26).
+                (senders.contains(r) || (has_out(c.idx) && !raw_reaches_signal(patch, c.idx)))
+                    && !plain_recv.contains(r)
+                    && all_recv.iter().filter(|x| x.as_ref() == Some(r)).count() == 1
+            }
+        });
+        if cands.len() == before {
+            break;
+        }
+    }
+    if cands.is_empty() {
+        return patch.clone();
+    }
+    let mut p = patch.clone();
+    let mut next = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    let mut sends: Vec<(usize, String)> = Vec::new();
+    let mut recvs: Vec<(usize, String)> = Vec::new();
+    for c in &cands {
+        let n = p
+            .nodes
+            .iter_mut()
+            .find(|n| n.index == c.idx)
+            .expect("candidate node");
+        if c.inert {
+            n.kind = NodeKind::Placeholder;
+            n.name = "text".to_string();
+            n.args.clear();
+            n.body.clear();
+            p.edges.retain(|e| e.dst_node != c.idx);
+            continue;
+        }
+        match n.name.as_str() {
+            "bng" | "tgl" => {
+                let (_, si, ri) = *GUI_NAME_ARGS
+                    .iter()
+                    .find(|(k, _, _)| *k == n.name)
+                    .expect("gui class");
+                n.args[si] = Arg::Sym("empty".to_string());
+                n.args[ri] = Arg::Sym("empty".to_string());
+            }
+            "floatatom" => {
+                n.kind = NodeKind::Object;
+                n.name = "f".to_string();
+                n.args.clear();
+                n.body.clear();
+            }
+            k if GUI_FLOAT_LIBS.contains(&k) => {
+                n.name = "float".to_string();
+                n.args = vec![Arg::Num(0.0)];
+                n.body.clear();
+            }
+            _ => unreachable!("gui class"),
+        }
+        if let Some(s) = &c.send {
+            sends.push((c.idx, s.clone()));
+        }
+        if let Some(r) = &c.recv {
+            recvs.push((c.idx, r.clone()));
+        }
+    }
+    // Cycle 52: each generated box records its GUI (class, node) in `body` (read only by the
+    // D102 warning, which names the GUI the user wrote).
+    let gui_class: HashMap<usize, String> = cands
+        .iter()
+        .filter_map(|c| patch.node(c.idx).map(|n| (c.idx, n.name.clone())))
+        .collect();
+    let mut add = |p: &mut Patch, gui: usize, class: &str, name: String, out: bool| {
+        p.nodes.push(Node {
+            index: next,
+            kind: NodeKind::Object,
+            name: class.to_string(),
+            args: vec![Arg::Sym(name)],
+            body: vec![
+                GUI_GEN_TAG.to_string(),
+                gui_class.get(&gui).cloned().unwrap_or_default(),
+                gui.to_string(),
+            ],
+        });
+        let (src, dst) = if out { (gui, next) } else { (next, gui) };
+        p.edges.push(Edge {
+            src_node: src,
+            src_outlet: 0,
+            dst_node: dst,
+            dst_inlet: 0,
+        });
+        if let Some(m) = patch.nesting.get(&gui).cloned() {
+            p.nesting.insert(next, m);
+        }
+        next += 1;
+    };
+    for (gui, name) in sends {
+        add(&mut p, gui, "send", name, true);
+    }
+    for (gui, name) in recvs {
+        add(&mut p, gui, "receive", name, false);
+    }
+    p
+}
+
+/// Splice the expansions of every value object (and `bng` with an input) into
+/// `patch`, repeatedly (an expansion may contain `f`, `int`, `route`).
+/// Returns the expanded patch and, per synthetic node, the user's node it came
+/// from. `skip`: value nodes left in place (their refusal fires later).
+pub(super) fn expand_values(
+    patch: &Patch,
+    skip: &HashSet<usize>,
+) -> Result<(Patch, SynOrigin), String> {
+    let mut p = patch.clone();
+    let mut origin: HashMap<usize, (usize, String)> = HashMap::new();
+    let mut next = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    let mut rounds = 0;
+    loop {
+        let pick = p.nodes.iter().find_map(|n| {
+            if skip.contains(&n.index) || n.kind != NodeKind::Object {
+                return None;
+            }
+            let has_input = p.edges.iter().any(|e| e.dst_node == n.index);
+            if n.name == "bng" && !(has_input && bng_names_empty(n)) {
+                return None;
+            }
+            if n.name == "tgl" {
+                // Cycle 47: libs/pd/tgl.pd, like a fed bng.
+                return is_fed_gui_lib(n, has_input).then(|| (n.clone(), has_input));
+            }
+            if !(is_value_obj(n) || is_table_obj(n) || n.name == "bng") {
+                return None;
+            }
+            Some((n.clone(), has_input))
+        });
+        let (x, has_input) = match pick {
+            Some(v) => v,
+            None => return Ok((p, origin)),
+        };
+        rounds += 1;
+        if rounds > 10_000 {
+            return Err(cerr(&x, "value-object expansion does not terminate"));
+        }
+        let t = expansion(&x, has_input)?.expect("value objects expand");
+        let org = origin
+            .get(&x.index)
+            .cloned()
+            .unwrap_or((x.index, x.name.clone()));
+        let n_in = t.n_ports(true);
+        let n_out = t.n_ports(false);
+        for e in &p.edges {
+            if e.src_node == x.index && e.dst_node == x.index {
+                return Err(cerr(
+                    &x,
+                    &format!(
+                        "is connected to its own inlet (outlet {} -> inlet {}): hvcc fails at \
+                         generation on a control self-connection, so it is not supported",
+                        e.src_outlet, e.dst_inlet
+                    ),
+                ));
+            }
+            if e.dst_node == x.index && e.dst_inlet >= n_in {
+                return Err(cerr(&x, &format!("has no inlet {} in hvcc", e.dst_inlet)));
+            }
+            if e.src_node == x.index && e.src_outlet >= n_out {
+                return Err(cerr(&x, &format!("has no outlet {} in hvcc", e.src_outlet)));
+            }
+        }
+        // New nodes.
+        let mut map: HashMap<usize, usize> = HashMap::new();
+        let mut inlet_obj: HashMap<usize, usize> = HashMap::new();
+        let mut outlet_obj: HashMap<usize, usize> = HashMap::new();
+        for (ti, ob) in t.objs.iter().enumerate() {
+            let node = match ob {
+                TObj::Skip => continue,
+                TObj::Inlet(j) => {
+                    inlet_obj.insert(*j, ti);
+                    continue;
+                }
+                TObj::Outlet(j) => {
+                    outlet_obj.insert(ti, *j);
+                    continue;
+                }
+                TObj::Obj(name, args) => Node {
+                    index: next,
+                    kind: NodeKind::Object,
+                    name: name.clone(),
+                    args: args.clone(),
+                    body: Vec::new(),
+                },
+                TObj::ObjBody(name, toks) => Node {
+                    index: next,
+                    kind: NodeKind::Object,
+                    name: name.clone(),
+                    args: toks.iter().map(|t| Arg::Sym(t.clone())).collect(),
+                    body: toks.clone(),
+                },
+                TObj::Msg(body) => Node {
+                    index: next,
+                    kind: NodeKind::Placeholder,
+                    name: "msg".to_string(),
+                    args: Vec::new(),
+                    body: body.clone(),
+                },
+            };
+            map.insert(ti, next);
+            origin.insert(next, org.clone());
+            p.nodes.push(node);
+            next += 1;
+        }
+        let outer_out = |j: usize| -> Vec<(usize, usize)> {
+            p.edges
+                .iter()
+                .filter(|e| e.src_node == x.index && e.src_outlet == j)
+                .map(|e| (e.dst_node, e.dst_inlet))
+                .collect()
+        };
+        // The targets of a template connection's destination (an outlet resolves
+        // to that outlet's outer connections, in order).
+        let resolve = |b: usize, bi: usize| -> Vec<(usize, usize)> {
+            match outlet_obj.get(&b) {
+                Some(j) => outer_out(*j),
+                None => vec![(map[&b], bi)],
+            }
+        };
+        let mut edges = Vec::new();
+        for e in &p.edges {
+            if e.src_node == x.index {
+                continue;
+            }
+            if e.dst_node == x.index {
+                if let Some(ti) = inlet_obj.get(&e.dst_inlet) {
+                    for (a, _ao, b, bi) in &t.conns {
+                        if a == ti {
+                            for (d, di) in resolve(*b, *bi) {
+                                edges.push(Edge {
+                                    src_node: e.src_node,
+                                    src_outlet: e.src_outlet,
+                                    dst_node: d,
+                                    dst_inlet: di,
+                                });
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
+            edges.push(e.clone());
+        }
+        for (a, ao, b, bi) in &t.conns {
+            if let Some(&sa) = map.get(a) {
+                for (d, di) in resolve(*b, *bi) {
+                    edges.push(Edge {
+                        src_node: sa,
+                        src_outlet: *ao,
+                        dst_node: d,
+                        dst_inlet: di,
+                    });
+                }
+            }
+        }
+        p.edges = edges;
+        p.nodes.retain(|n| n.index != x.index);
+    }
+}
+
+/// Cycle 43: the value objects (and inputs-fed `bng`s) of `patch` whose output
+/// is OBSERVED only through `print`: every node reachable from it (edges of any
+/// outlet, control buses) is a control object, and a `print` is among them —
+/// or the node has no input at all (inert; hvcc removes it). Every other value
+/// object (one that can reach a signal object, or a fed one whose output reaches
+/// no print) keeps its pre-cycle-43 refusal, text unchanged (B26): parity of a
+/// value object driving a signal is not verified by any vector this cycle.
+pub(super) fn observable_values(patch: &Patch, defs: &[TableDef], sigctl: bool) -> HashSet<usize> {
+    let mut bus: HashMap<String, Vec<usize>> = HashMap::new();
+    for n in &patch.nodes {
+        if is_recv_obj(n) {
+            if let Ok(nm) = bus_name(n) {
+                bus.entry(nm).or_default().push(n.index);
+            }
+        }
+    }
+    let succ = |i: usize| -> Vec<usize> {
+        let mut v: Vec<usize> = patch
+            .edges
+            .iter()
+            .filter(|e| e.src_node == i)
+            .map(|e| e.dst_node)
+            .collect();
+        if let Some(n) = patch.node(i) {
+            if is_send_obj(n) {
+                if let Ok(nm) = bus_name(n) {
+                    v.extend(bus.get(&nm).cloned().unwrap_or_default());
+                }
+            }
+        }
+        v
+    };
+    let mut ok = HashSet::new();
+    for n in &patch.nodes {
+        let fed = patch.edges.iter().any(|e| e.dst_node == n.index);
+        // Cycle 50: a `tabread` / `tabwrite` of a declared table is a value object here; a
+        // `tabwrite` is observed through its table (its outlet never sends: cTabwrite).
+        let tab = is_table_obj(n) && table_resolves(n, defs);
+        if !(is_value_obj(n)
+            || tab
+            || (n.kind == NodeKind::Object && n.name == "bng" && fed)
+            || (n.name == "tgl" && is_fed_gui_lib(n, fed)))
+        {
+            continue;
+        }
+        if tab && n.name == "tabwrite" {
+            ok.insert(n.index);
+            continue;
+        }
+        let mut seen = HashSet::new();
+        let mut stack = succ(n.index);
+        let (mut sig, mut print) = (false, false);
+        while let Some(x) = stack.pop() {
+            if !seen.insert(x) {
+                continue;
+            }
+            if let Some(d) = patch.node(x) {
+                if is_signal_obj(d)
+                    && !(sigctl && (d.name == "sig~" || crate::pdparse::is_sigctl_class(&d.name)))
+                {
+                    sig = true;
+                }
+                if d.kind == NodeKind::Object && d.name == "print" {
+                    print = true;
+                }
+                // Cycle 56: a message into a timed `sig~` ends there (its value cell, an
+                // action); what follows `sig~` is the signal graph, read back only through a
+                // `snapshot~` whose own control outlet is reached separately.
+                if sigctl && d.kind == NodeKind::Object && d.name == "sig~" {
+                    continue;
+                }
+            }
+            stack.extend(succ(x));
+        }
+        if !sig && (print || !fed) {
+            ok.insert(n.index);
+        }
+    }
+    ok
+}

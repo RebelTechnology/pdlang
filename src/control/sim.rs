@@ -1,0 +1,1547 @@
+//! The static schedule: the compile-time message simulation `Sim` (loadbang / del dispatches).
+
+use super::*;
+
+#[derive(Clone, Default)]
+pub(super) struct DelSt {
+    ms: f32,
+    /// The dispatch (None = root) whose propagation touched this del.
+    owner: Option<Option<usize>>,
+    pub(super) pending: Option<usize>,
+}
+
+#[derive(Clone)]
+pub(super) struct Sim<'a> {
+    pub(super) patch: &'a Patch,
+    /// Every control receiver of (node, outlet), in `#X connect` FILE order —
+    /// hvcc's call order (cycle 40, docs/DESIGN-control-runtime.md section 6).
+    pub(super) out: HashMap<(usize, usize), Vec<(usize, usize)>>,
+    /// Cycle 41: each control send's bus name.
+    pub(super) send_name: HashMap<usize, String>,
+    /// Cycle 41: per bus name, its receivers in hvcc's call order (file order).
+    pub(super) bus: HashMap<String, Vec<usize>>,
+    /// Cycle 41: `,` / `;` message boxes (and those built from `;` parts) ->
+    /// the original message box.
+    pub(super) seq_origin: HashMap<usize, usize>,
+    /// Cycle 40: each control binop's stored right operand `k` (`cBinop_init`).
+    pub(super) binop_k: HashMap<usize, f32>,
+    /// Cycle 40: binops with a connected right inlet (hvcc's stateful `__add`
+    /// form, `cBinop_onMessage`); the rest are the `__add_k` constant form
+    /// (`cBinop_k_onMessage`: a list's 2nd element is used, NOT stored).
+    pub(super) binop_stateful: HashSet<usize>,
+    /// Cycle 42: each bare-number object's stored value (`__var`, `cVar_init_f`).
+    pub(super) var_val: HashMap<usize, f32>,
+    /// Cycle 43: each `__if`'s `k` (`cIf_init(&o, k != 0)`).
+    pub(super) if_k: HashMap<usize, bool>,
+    /// Cycle 43: each `__pack`'s stored message (`cPack_init` floats).
+    pub(super) pack_vals: HashMap<usize, Vec<MAtom>>,
+    /// Cycle 44: each `__list`'s `o->list` (`cList_init`: a lone bang).
+    pub(super) lists: HashMap<usize, Vec<MAtom>>,
+    /// Cycle 47: each `__random`'s `o->state` once a `seed` set it (absent: hvcc's
+    /// compile-time Python seed, not reproducible).
+    pub(super) rand_state: HashMap<usize, u32>,
+    /// Cycle 63 (B54): each user `random` box's build-seeded initial state ([`random_seed_map`] of the
+    /// patch as given; empty without `--random-seed`): an output before any `seed` starts from it.
+    pub(super) rand_init: HashMap<usize, u32>,
+    /// Cycle 44: per `list store`, which elements of `o->list` are symbols whose
+    /// STRINGS live in `o->list`'s own buffer (the cold inlet's `msg_copy`); a
+    /// rebuild that keeps one of them reads freed memory in hvcc.
+    pub(super) list_deep: HashMap<usize, Vec<bool>>,
+    /// Cycle 44: `__list` nodes whose output is being propagated right now (their
+    /// outgoing message may point into `o->list`).
+    pub(super) list_active: HashSet<usize>,
+    /// Cycle 44: (node, inlet) reachable from a `__list` outlet (its symbols may
+    /// point into a list object's buffer): a pointer store there is refused.
+    pub(super) list_fed: HashSet<(usize, usize)>,
+    /// Cycle 43: per synthetic node of the value-object expansion, the user's
+    /// node it came from (named in its diagnostics).
+    pub(super) syn_origin: HashMap<usize, (usize, String)>,
+    /// Messages delivered so far (a fan-out blow-up guard).
+    pub(super) sends: usize,
+    /// Cycle 39: message boxes whose every path reaches a `print` (symbols allowed).
+    pub(super) print_only: HashSet<usize>,
+    pub(super) phasor_mode: HashMap<usize, PhasorMode>,
+    pub(super) dels: HashMap<usize, DelSt>,
+    pub(super) disp: Vec<(Dispatch, bool)>,
+    pub(super) next_dfs: HashMap<Option<usize>, u32>,
+    /// Cycle 45: the timed class (`docs/DESIGN-control-timed.md` section 6 step 1):
+    /// hvcc's message queue simulated at compile time with symbolic timestamps.
+    /// `None` on the static (cycle-35) path, so nothing there changes.
+    pub(super) tq: Option<TState>,
+    /// Cycle 50 (B19 step 13): every control table's contents, by name (`table_defs`), as the
+    /// compile-time simulation reads and writes them; per `__tabread` / `__tabwrite` its
+    /// current table (`None` = hvcc's NULL after a `set` naming no table) and per
+    /// `__tabwrite` its index `x` (cTabwrite_init: 0).
+    pub(super) tables: HashMap<String, Vec<f32>>,
+    pub(super) tab_cur: HashMap<usize, Option<String>>,
+    pub(super) tab_x: HashMap<usize, u32>,
+    /// Cycle 53: the timed path lowers `sig~` / `snapshot~` / `threshold~` messages (a patch with
+    /// a signal -> control object); `false` everywhere else.
+    pub(super) sigctl: bool,
+    /// Cycle 56: per `snapshot~` node, its position in hvcc's signal-function order (the index
+    /// of its `TAtom::Snap` / `TAct::SnapArm` cell); empty everywhere else.
+    pub(super) snap_k: HashMap<usize, usize>,
+}
+
+pub(super) const MAX_DEPTH: usize = 256;
+/// Cycle 50: the synchronous message depth the STATIC / TIMED compile-time simulation follows
+/// (hvcc's own recursion runs on the C stack; test-array's 100-step `f` / `+ 1` / `sel 100` loop
+/// through `tabread` is deeper than [`MAX_DEPTH`]). The run-time queue path keeps [`MAX_DEPTH`].
+const MAX_DEPTH_SIM: usize = 4096;
+/// Cycle 50: the stack of the thread [`ControlPlan::build`] runs on (virtual; Linux commits
+/// only what the recursion touches). A debug build's `send` -> `send_inner` -> `emit` frames
+/// at [`MAX_DEPTH_SIM`] levels need far more than a default 8 MiB main-thread stack.
+pub(super) const CTL_STACK_BYTES: usize = 1 << 30;
+/// Upper bound on compile-time message deliveries (cycle 40: fan-out can grow
+/// a trigger tree exponentially).
+pub const MAX_SENDS: usize = 100_000;
+/// Upper bound on scheduled `del` dispatches (the init-time order selection is
+/// unrolled, O(D^2)).
+pub const MAX_DISPATCHES: usize = 64;
+
+impl<'a> Sim<'a> {
+    pub(super) fn node(&self, i: usize) -> Result<&'a Node, String> {
+        self.patch
+            .node(i)
+            .ok_or_else(|| format!("control: edge endpoint node {} not found", i))
+    }
+
+    pub(super) fn emit(
+        &mut self,
+        src: usize,
+        outlet: usize,
+        msg: &[MAtom],
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+        depth: usize,
+    ) -> Result<(), String> {
+        // A fan-out calls its receivers one after another in connection order,
+        // each propagation running to completion first (depth-first).
+        let dsts = match self.out.get(&(src, outlet)) {
+            Some(v) => v.clone(),
+            None => return Ok(()),
+        };
+        for (d, di) in dsts {
+            self.send(d, di, msg, cur, ops, depth + 1)?;
+        }
+        Ok(())
+    }
+
+    /// Cycle 40: `cBinop_onMessage` / `cBinop_k_onMessage` (HvControlBinop.c):
+    /// inlet 0, element 0 a float: (stateful) `if (msg_isFloat(m, 1)) o->k =
+    /// msg_getFloat(m, 1)` then output `op(m[0], o->k)`; (constant `_k` form)
+    /// output `op(m[0], msg_isFloat(m, 1) ? m[1] : k)`. Inlet 1, element 0 a
+    /// float: `o->k = m[0]`. Anything else (a bang, a symbol) is ignored — hvcc
+    /// does NOT re-output on a bang ("Heavy does not support sending bangs to
+    /// binop objects to return the previous output").
+    #[allow(clippy::too_many_arguments)]
+    fn binop(
+        &mut self,
+        n: &'a Node,
+        op: BinOp,
+        inlet: usize,
+        msg: &[MAtom],
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+        depth: usize,
+    ) -> Result<(), String> {
+        if cur.is_some() {
+            return Err(cerr(
+                n,
+                "a control binop reached from a scheduled del bang is not supported (only the \
+                 loadbang instant folds binops)",
+            ));
+        }
+        let node = n.index;
+        let k0 = binop_arg(n, op)?;
+        let k = *self.binop_k.entry(node).or_insert(k0);
+        let f0 = match msg.first() {
+            Some(MAtom::F(v)) => *v,
+            _ => return Ok(()), // msg_isFloat(m, 0) false: ignored
+        };
+        match inlet {
+            0 => {
+                let second = match msg.get(1) {
+                    Some(MAtom::F(v)) => Some(*v),
+                    _ => None,
+                };
+                let kk = if self.binop_stateful.contains(&node) {
+                    if let Some(v) = second {
+                        self.binop_k.insert(node, v);
+                    }
+                    self.binop_k[&node]
+                } else {
+                    second.unwrap_or(k)
+                };
+                let r = binop_eval(op, f0, kk).map_err(|e| cerr(n, &e))?;
+                self.emit(node, 0, &[MAtom::F(r)], cur, ops, depth)
+            }
+            1 => {
+                self.binop_k.insert(node, f0);
+                Ok(())
+            }
+            _ => Err(cerr(n, &format!("a control binop has no inlet {}", inlet))),
+        }
+    }
+
+    /// Cycle 42: `cUnop_onMessage` (HvControlUnop.c:19-51): element 0 a float ->
+    /// output `op(m[0])`; anything else is ignored. `exp` is `libs/pd/exp.pd`:
+    /// first its `[min 87.3365]` (`cBinop_k_onMessage`: the k is a list's 2nd
+    /// element if it is a float), then `__exp`; `wrap` is `libs/pd/wrap.pd`
+    /// (`__cast_f` keeps element 0 only, then `x - floorf(x)`).
+    #[allow(clippy::too_many_arguments)]
+    fn unop(
+        &mut self,
+        n: &'a Node,
+        op: UnOp,
+        inlet: usize,
+        msg: &[MAtom],
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+        depth: usize,
+    ) -> Result<(), String> {
+        if cur.is_some() {
+            return Err(cerr(
+                n,
+                "a control unop reached from a scheduled del bang is not supported (only the \
+                 loadbang instant folds unops)",
+            ));
+        }
+        if inlet != 0 {
+            return Err(cerr(
+                n,
+                &format!("a control unop has one inlet in hvcc (no inlet {})", inlet),
+            ));
+        }
+        let f0 = match msg.first() {
+            Some(MAtom::F(v)) => *v,
+            _ => return Ok(()), // msg_isFloat(m, 0) false: ignored
+        };
+        let x = if op == UnOp::Exp {
+            let kk = match msg.get(1) {
+                Some(MAtom::F(v)) => *v,
+                _ => exp_clamp(),
+            };
+            binop_eval(BinOp::Min, f0, kk).map_err(|e| cerr(n, &e))?
+        } else {
+            f0
+        };
+        let r = unop_eval(op, x).map_err(|e| cerr(n, &e))?;
+        self.emit(n.index, 0, &[MAtom::F(r)], cur, ops, depth)
+    }
+
+    /// Cycle 42: a bare-number object = hvcc's `__var` (HvControlVar.c:35-80):
+    /// inlet 0 bang -> output the stored float; a float (element 0) -> store it
+    /// and send the WHOLE message on; inlet 1 float -> store. A symbol would be
+    /// stored as a hash (not modelled: refused); anything else is ignored.
+    #[allow(clippy::too_many_arguments)]
+    fn float_var(
+        &mut self,
+        n: &'a Node,
+        init: f32,
+        inlet: usize,
+        msg: &[MAtom],
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+        depth: usize,
+    ) -> Result<(), String> {
+        if cur.is_some() {
+            return Err(cerr(
+                n,
+                "a number object reached from a scheduled del bang is not supported (only the \
+                 loadbang instant folds its stored value)",
+            ));
+        }
+        // Cycle 65 (fm1-cycle65 [D3]): pd2hv makes `__var` with ONE arg float(class) and DROPS the
+        // box's other args (`[3 4]`, `[\$1 junk]` -> `__var 3`), so they are ignored here too.
+        if inlet > 1 {
+            return Err(cerr(n, &format!("a number object has no inlet {}", inlet)));
+        }
+        let node = n.index;
+        let cur_v = *self.var_val.entry(node).or_insert(init);
+        match msg.first() {
+            Some(MAtom::Bang) if inlet == 0 => {
+                self.emit(node, 0, &[MAtom::F(cur_v)], cur, ops, depth)
+            }
+            Some(MAtom::F(v)) => {
+                self.var_val.insert(node, *v);
+                if inlet == 0 {
+                    self.emit(node, 0, msg, cur, ops, depth)
+                } else {
+                    Ok(())
+                }
+            }
+            Some(MAtom::Sym(_)) | Some(MAtom::Stop) => Err(cerr(
+                n,
+                "a symbol into a number object (hvcc stores its hash) is not supported",
+            )),
+            _ => Ok(()),
+        }
+    }
+
+    /// Deliver `msg` to (`node`, `inlet`). Cycle 43: a diagnostic raised BY a
+    /// synthetic node of the value-object expansion names the user's object it
+    /// came from.
+    fn send(
+        &mut self,
+        node: usize,
+        inlet: usize,
+        msg: &[MAtom],
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let r = self.send_inner(node, inlet, msg, cur, ops, depth);
+        match (r, self.syn_origin.get(&node).cloned()) {
+            (Err(e), Some((org, on))) => {
+                let n = self.node(node)?;
+                let own = format!(
+                    "control: `{}` (node {}):",
+                    if n.name.is_empty() {
+                        "(empty)"
+                    } else {
+                        &n.name
+                    },
+                    n.index
+                );
+                if e.starts_with(&own) {
+                    Err(format!("{} (inside `{}`, node {})", e, on, org))
+                } else {
+                    Err(e)
+                }
+            }
+            (r, _) => r,
+        }
+    }
+
+    /// Cycle 44: is every control successor of `node` print-only (symbol-safe)?
+    fn successors_print_only(&self, node: usize) -> bool {
+        let d = ctl_succ(self.patch, &self.out, &self.send_name, &self.bus, node);
+        d.iter().all(|x| self.print_only.contains(x))
+    }
+
+    /// Cycle 44: `cList_onMessage` (HvControlList.c:391-510), op for op, at the
+    /// loadbang instant. `o->list` starts as a lone bang (`cList_init`).
+    #[allow(clippy::too_many_arguments)]
+    fn list_msg(
+        &mut self,
+        n: &'a Node,
+        inlet: usize,
+        msg: &[MAtom],
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let node = n.index;
+        let ty = match n.args.first() {
+            Some(Arg::Sym(s)) => s.clone(),
+            _ => return Err(cerr(n, "`__list` without a type")),
+        };
+        if msg.is_empty() {
+            return Ok(());
+        }
+        if self.list_active.contains(&node) {
+            return Err(cerr(
+                n,
+                &format!(
+                    "`list {}` receives a message while its own output is still being \
+                     propagated (a feedback path): hvcc's outgoing message may point into the \
+                     stored list it is about to replace (use-after-free), so it is not supported",
+                    ty
+                ),
+            ));
+        }
+        let st = self
+            .lists
+            .entry(node)
+            .or_insert_with(|| vec![MAtom::Bang])
+            .clone();
+        let e = |w: String| cerr(n, &format!("`list {}`: {}", ty, w));
+        match inlet {
+            0 => match ty.as_str() {
+                // cList_onAppend: untrim(combine(trim(m), o->list)) -> outlet 0.
+                "append" => {
+                    let out = list_untrim(&list_combine(&list_trim(msg), &st));
+                    self.lemit(node, 0, &out, cur, ops, depth)
+                }
+                // cList_onPrepend: untrim(combine(o->list, trim(m))) -> outlet 0.
+                "prepend" => {
+                    let out = list_untrim(&list_combine(&st, &list_trim(msg)));
+                    self.lemit(node, 0, &out, cur, ops, depth)
+                }
+                "split" => {
+                    // A message whose element 0 is a bang -> outlet 2 unchanged.
+                    if msg[0] == MAtom::Bang {
+                        return self.lemit(node, 2, msg, cur, ops, depth);
+                    }
+                    // cList_onSplit (:189-214).
+                    let m1 = list_trim(msg);
+                    let ne = m1.len() as i64;
+                    let split = list_int_at(&st, 0, "the split point").map_err(e)? as i64;
+                    if split > ne {
+                        if ne == 1 && sym_of(&m1[0]).is_some() {
+                            let w = vec![MAtom::Sym("symbol".to_string()), m1[0].clone()];
+                            self.lemit(node, 2, &w, cur, ops, depth)
+                        } else {
+                            self.lemit(node, 2, &m1, cur, ops, depth)
+                        }
+                    } else if split >= 0 {
+                        let n1 = list_slice(&m1, 0, split);
+                        let n2 = list_slice(&m1, split, ne);
+                        self.lemit(node, 1, &n2, cur, ops, depth)?;
+                        self.lemit(node, 0, &n1, cur, ops, depth)
+                    } else {
+                        Ok(())
+                    }
+                }
+                // cList_onLength: numElements, minus 1 after a leading list/symbol.
+                "length" => {
+                    let mut ne = msg.len();
+                    if matches!(sym_of(&msg[0]), Some("list") | Some("symbol")) {
+                        ne -= 1;
+                    }
+                    self.lemit(node, 0, &[MAtom::F(ne as f32)], cur, ops, depth)
+                }
+                "trim" => {
+                    let out = list_trim(msg);
+                    self.lemit(node, 0, &out, cur, ops, depth)
+                }
+                "store" => self.list_store(n, &ty, msg, st, cur, ops, depth),
+                _ => Err(cerr(n, "unknown `__list` type")),
+            },
+            // inlet 1: append / prepend / store: o->list = copy(trim(m)); split:
+            // element 0 copied into o->list[0]; trim / length: ignored.
+            1 => {
+                match ty.as_str() {
+                    "append" | "prepend" | "store" => {
+                        // `msg_copy` copies the symbol STRINGS into the new buffer.
+                        let v = list_trim(msg);
+                        let deep = v.iter().map(|a| sym_of(a).is_some()).collect();
+                        self.lists.insert(node, v);
+                        self.list_deep.insert(node, deep);
+                    }
+                    "split" => {
+                        let mut v = st;
+                        v[0] = msg[0].clone();
+                        self.lists.insert(node, v);
+                    }
+                    _ => {}
+                }
+                Ok(())
+            }
+            _ => Err(cerr(n, &format!("`__list` has no inlet {}", inlet))),
+        }
+    }
+
+    /// Cycle 44: `emit` from a `__list`, marking it active (its message may point
+    /// into its stored list) for the whole propagation.
+    fn lemit(
+        &mut self,
+        node: usize,
+        outlet: usize,
+        msg: &[MAtom],
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+        depth: usize,
+    ) -> Result<(), String> {
+        self.list_active.insert(node);
+        let r = self.emit(node, outlet, msg, cur, ops, depth);
+        self.list_active.remove(&node);
+        r
+    }
+
+    /// Cycle 44: `list store` inlet 0 (HvControlList.c:409-474 + the store
+    /// handlers :236-386).
+    #[allow(clippy::too_many_arguments)]
+    fn list_store(
+        &mut self,
+        n: &'a Node,
+        ty: &str,
+        msg: &[MAtom],
+        st: Vec<MAtom>,
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let node = n.index;
+        let e = |w: String| cerr(n, &format!("`list {}`: {}", ty, w));
+        // A bang (element 0) -> untrim(o->list) on outlet 0.
+        if msg[0] == MAtom::Bang {
+            let out = list_untrim(&st);
+            return self.lemit(node, 0, &out, cur, ops, depth);
+        }
+        let m1 = list_trim(msg);
+        let ne = m1.len();
+        let list_len = st.len() as i64;
+        let cmd = m1.first().and_then(sym_of).map(|s| s.to_string());
+        // Cycle 52: a hash atom (HV_SYMHASH) is lowered only as a `send` name (element 1).
+        if let Some((i, (sn, _))) = msg
+            .iter()
+            .enumerate()
+            .find_map(|(i, a)| hash_atom(a).map(|h| (i, h)))
+        {
+            let _ = i;
+            let only_name = cmd.as_deref() == Some("send")
+                && m1
+                    .iter()
+                    .enumerate()
+                    .all(|(k, a)| k == 1 || hash_atom(a).is_none());
+            if !only_name || self.tq.is_none() {
+                return Err(hash_refusal(sn));
+            }
+        }
+        let deep = self
+            .list_deep
+            .get(&node)
+            .cloned()
+            .unwrap_or_else(|| vec![false; st.len()]);
+        // A rebuild (insert / delete / append / prepend) that keeps elements
+        // [a, b) of the old o->list: hvcc then `msg_free`s the old buffer, so a kept
+        // symbol whose string lives there dangles.
+        let kept_deep = |ranges: &[(i64, i64)]| {
+            ranges.iter().any(|(a, b)| {
+                (*a.max(&0)..*b.min(&list_len)).any(|i| deep.get(i as usize) == Some(&true))
+            })
+        };
+        let uaf = |what: &str| {
+            e(format!(
+                "`{}` rebuilds the stored list while it keeps a symbol copied in by the right \
+                 inlet: hvcc frees the old buffer that symbol's string lives in (use-after-free; \
+                 measured: emcc hvcc prints garbage), so it is not supported",
+                what
+            ))
+        };
+        let fed = self.list_fed.contains(&(node, 0));
+        let ptr_store = |what: &str, payload: &[MAtom]| -> Result<(), String> {
+            if fed && payload.iter().any(|a| sym_of(a).is_some()) {
+                Err(e(format!(
+                    "`{}` stores a symbol that may come from another list object's buffer \
+                     (hvcc copies only the pointer; that buffer can be freed later), so it is not \
+                     supported",
+                    what
+                )))
+            } else {
+                Ok(())
+            }
+        };
+        match cmd.as_deref() {
+            Some("get") => {
+                // cList_store_get: index = (int) m1[1]; with a length (int) m1[2]
+                // (< 0: to the end); the slice -> outlet 1 if it is a bang, else 0.
+                let index = list_int_at(&m1, 1, "the `get` index").map_err(e)? as i64;
+                let end = if ne >= 3 {
+                    let length = list_int_at(&m1, 2, "the `get` length").map_err(e)? as i64;
+                    if length < 0 {
+                        list_len
+                    } else {
+                        list_i32(index + length, "`get` index + length").map_err(e)?
+                    }
+                } else {
+                    list_i32(index + 1, "`get` index + 1").map_err(e)?
+                };
+                let out = list_slice(&st, index, end);
+                let o = if out[0] == MAtom::Bang { 1 } else { 0 };
+                self.lemit(node, o, &out, cur, ops, depth)
+            }
+            Some("set") => {
+                // cList_store_set: overwrite from index; superfluous items ignored.
+                let index = list_int_at(&m1, 1, "the `set` index").map_err(e)? as i64;
+                let payload = ne as i64 - 2;
+                list_i32(index + payload, "`set` index + payload length").map_err(e)?;
+                let count = if index + payload > list_len {
+                    list_len - index
+                } else {
+                    payload
+                };
+                if count > 0 && index < 0 {
+                    return Err(e(format!(
+                        "`set` at index {}: hvcc writes before the start of the stored list \
+                         (undefined), so it is not supported",
+                        index
+                    )));
+                }
+                ptr_store("set", &m1[2.min(ne)..])?;
+                let mut v = st;
+                let mut d = deep.clone();
+                for i in 0..count.max(0) {
+                    v[(index + i) as usize] = m1[(2 + i) as usize].clone();
+                    d[(index + i) as usize] = false;
+                }
+                self.lists.insert(node, v);
+                self.list_deep.insert(node, d);
+                Ok(())
+            }
+            Some("insert") => {
+                // cList_store_insert: head [0, c) + payload m1[2..] + tail [c, len).
+                let index = list_int_at(&m1, 1, "the `insert` index").map_err(e)? as i64;
+                let c = index.clamp(0, list_len);
+                if ne < 2 {
+                    return Ok(()); // payloadLen 0 (the index read above is defined)
+                }
+                let payload: Vec<MAtom> = m1[2..].to_vec();
+                if payload.is_empty() {
+                    return Ok(());
+                }
+                ptr_store("insert", &payload)?;
+                if kept_deep(&[(0, c), (c, list_len)]) {
+                    return Err(uaf("insert"));
+                }
+                let head = (c > 0).then(|| list_slice(&st, 0, c));
+                let tail = (c < list_len).then(|| list_slice(&st, c, list_len));
+                let v = match (head, tail) {
+                    (Some(h), Some(t)) => list_combine(&list_combine(&h, &payload), &t),
+                    (Some(h), None) => list_combine(&h, &payload),
+                    (None, Some(t)) => list_combine(&payload, &t),
+                    (None, None) => payload,
+                };
+                self.lists.insert(node, v);
+                self.list_deep.remove(&node);
+                Ok(())
+            }
+            Some("delete") => {
+                // cList_store_delete: keep [0, index) + [end, len).
+                let index = list_int_at(&m1, 1, "the `delete` index").map_err(e)? as i64;
+                let mut end = if ne >= 3 {
+                    let count = list_int_at(&m1, 2, "the `delete` count").map_err(e)? as i64;
+                    if count < 0 {
+                        list_len
+                    } else {
+                        list_i32(index + count, "`delete` index + count").map_err(e)?
+                    }
+                } else {
+                    list_i32(index + 1, "`delete` index + 1").map_err(e)?
+                };
+                if end > list_len {
+                    end = list_len;
+                }
+                let head = (index > 0).then(|| list_slice(&st, 0, index));
+                let tail = (end < list_len).then(|| list_slice(&st, end, list_len));
+                let mut keep = Vec::new();
+                if index > 0 {
+                    keep.push((0, index));
+                }
+                if end < list_len {
+                    keep.push((end, list_len));
+                }
+                if kept_deep(&keep) {
+                    return Err(uaf("delete"));
+                }
+                let v = match (head, tail) {
+                    (Some(h), Some(t)) => list_combine(&h, &t),
+                    (Some(h), None) => h,
+                    (None, Some(t)) => t,
+                    (None, None) => vec![MAtom::Bang],
+                };
+                self.lists.insert(node, v);
+                self.list_deep.remove(&node);
+                Ok(())
+            }
+            Some(c @ ("append" | "prepend")) => {
+                let sl = list_slice(&m1, 1, ne as i64);
+                ptr_store(c, &sl)?;
+                if kept_deep(&[(0, list_len)]) {
+                    return Err(uaf(c));
+                }
+                let v = if c == "append" {
+                    list_combine(&st, &sl)
+                } else {
+                    list_combine(&sl, &st)
+                };
+                self.lists.insert(node, v);
+                self.list_deep.remove(&node);
+                Ok(())
+            }
+            Some("send") if self.tq.is_none() => Err(e(
+                "the `send` message (hvcc's `hv_sendMessageToReceiver` enqueues the stored list \
+                 on the input message queue for a later block, a runtime-timed dispatch) is not \
+                 supported"
+                    .to_string(),
+            )),
+            // Cycle 52, timed path: cList_store_send (HvControlList.c:376-386): element 1 a
+            // symbol -> its hash; `untrim(o->list)` to that receiver with delay 0 =
+            // `blockStartTimestamp` into the INPUT queue (HeavyContext.cpp:114-136), drained at
+            // the start of the NEXT process() call (Heavy_NAME.cpp:178-187), before any message
+            // of that call (an older timestamp, HvMessageQueue.c:90-95). Fewer than 2 elements:
+            // nothing (:449-452). No outlet fires. Every receiver of the name must feed only
+            // `print`: each print becomes a DEFERRED event (TimedPlan::deferred).
+            Some("send") => {
+                if ne < 2 {
+                    return Ok(());
+                }
+                let name = match (hash_atom(&m1[1]), sym_of(&m1[1])) {
+                    // HV_MSG_HASH: `h = msg_getHash(m1, 1)` = the symbol's own hash.
+                    (Some((_, w)), _) => w.to_string(),
+                    (None, Some(s)) => s.to_string(),
+                    _ => return Err(e(LS_SEND_NAME_REFUSAL.to_string())),
+                };
+                let out = list_untrim(&st);
+                let now = self.tq().now.clone();
+                self.tq().ls_sent.insert(name.clone());
+                let rs = self.bus.get(&name).cloned().unwrap_or_default();
+                for r in rs {
+                    let rn = self.node(r)?;
+                    for (d, di) in self.out.get(&(r, 0)).cloned().unwrap_or_default() {
+                        let dn = self.node(d)?;
+                        if !(dn.kind == NodeKind::Object && dn.name == "print" && di == 0) {
+                            return Err(cerr(rn, LS_SEND_RECV_REFUSAL));
+                        }
+                        let label = print_label(dn)?;
+                        self.tq().events.push(RawEv {
+                            ts: now.clone(),
+                            label,
+                            atoms: out.iter().cloned().map(RawAtom::C).collect(),
+                            deferred: true,
+                            act: TAct::Print,
+                        });
+                    }
+                }
+                Ok(())
+            }
+            // No command matched / not a symbol: untrim(combine(m1, o->list)).
+            _ => {
+                let out = list_untrim(&list_combine(&m1, &st));
+                self.lemit(node, 0, &out, cur, ops, depth)
+            }
+        }
+    }
+
+    /// Cycle 43: the heavy primitives of the value-object expansion
+    /// (`HvControlVar.c`, `HvControlIf.c`, the generated `cSwitchcase_*`,
+    /// `HvControlSlice.c`, `HvControlPack.c`, `HV_CAST_BANG`), at the loadbang
+    /// instant only. `Ok(false)`: not a primitive.
+    #[allow(clippy::too_many_arguments)]
+    /// Cycle 50 (B19 step 13): `__tabread` / `__tabwrite` op for op (HvControlTabread.c /
+    /// HvControlTabwrite.c, quotes [C6] [C7]) and tabread.pd's length source ([P9] [C8]),
+    /// folded on the compile-time copy of the tables (HV_SIMD_NONE: size == length, [C5]).
+    #[allow(clippy::too_many_arguments)]
+    fn table_prim(
+        &mut self,
+        n: &'a Node,
+        inlet: usize,
+        msg: &[MAtom],
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let node = n.index;
+        let own = match n.args.first() {
+            Some(Arg::Sym(s)) => s.clone(),
+            _ => return Err(cerr(n, "a table primitive without a table name (internal)")),
+        };
+        let nm = n.name.as_str();
+        if nm == HV_TABLEN {
+            // `symbol $1` -> `table $1 length` -> system: `(float) hTable_getLength`.
+            let len = self
+                .tables
+                .get(&own)
+                .map(|b| b.len())
+                .ok_or_else(|| cerr(n, "tabread's table is not declared (internal)"))?;
+            return self.emit(node, 0, &[MAtom::F(len as f32)], cur, ops, depth);
+        }
+        let cur_t = self
+            .tab_cur
+            .entry(node)
+            .or_insert_with(|| Some(own.clone()))
+            .clone();
+        // msg_isHashLike(m, 0): a symbol (`stop` included); hv_table_get by its hash.
+        let retarget = |s: &mut Self, a: Option<&MAtom>| {
+            let name = match a {
+                Some(MAtom::Sym(t)) => Some(t.clone()),
+                Some(MAtom::Stop) => Some("stop".to_string()),
+                _ => None,
+            };
+            if let Some(t) = name {
+                let found = s.tables.contains_key(&t).then_some(t);
+                s.tab_cur.insert(node, found);
+            }
+        };
+        // `(hv_uint32_t) f` of a float >= 0 is defined only below 2^32.
+        let index = |f: f32| -> Result<u32, String> {
+            if f >= 4_294_967_296.0 {
+                Err(cerr(
+                    n,
+                    &format!(
+                        "{}: index {} is outside hv_uint32_t (hvcc's `(hv_uint32_t)` cast is undefined in C)",
+                        TABLE_REFUSAL, f
+                    ),
+                ))
+            } else {
+                Ok(f as u32)
+            }
+        };
+        if nm == HV_TABREAD {
+            match inlet {
+                0 => {
+                    let f = match msg.first() {
+                        Some(MAtom::F(v)) if *v >= 0.0 => *v,
+                        _ => return Ok(()),
+                    };
+                    let t = match cur_t {
+                        Some(t) => t,
+                        None => return Ok(()),
+                    };
+                    let x = index(f)? as usize;
+                    let v = self.tables[&t].get(x).copied();
+                    match v {
+                        Some(v) => self.emit(node, 0, &[MAtom::F(v)], cur, ops, depth),
+                        None => Ok(()),
+                    }
+                }
+                1 => {
+                    retarget(self, msg.first());
+                    Ok(())
+                }
+                _ => Err(cerr(n, &format!("`__tabread` has no inlet {}", inlet))),
+            }
+        } else {
+            let x = *self.tab_x.entry(node).or_insert(0);
+            match inlet {
+                0 => {
+                    if let (Some(MAtom::F(v)), Some(t)) = (msg.first(), cur_t) {
+                        let buf = self.tables.get_mut(&t).expect("a declared table");
+                        if x as usize >= buf.len() {
+                            return Err(cerr(
+                                n,
+                                &format!(
+                                    "{}: a write at index {} of `{}` ({} floats) after a `set`: \
+                                     hvcc writes past the end of the table's buffer (its index \
+                                     was checked against the previous table)",
+                                    TABLE_REFUSAL,
+                                    x,
+                                    t,
+                                    buf.len()
+                                ),
+                            ));
+                        }
+                        buf[x as usize] = *v;
+                    }
+                    Ok(())
+                }
+                1 => {
+                    if let (Some(MAtom::F(v)), Some(t)) = (msg.first(), cur_t) {
+                        if *v >= 0.0 {
+                            let xi = index(*v)?;
+                            if (xi as usize) < self.tables[&t].len() {
+                                self.tab_x.insert(node, xi);
+                            }
+                        }
+                    }
+                    Ok(())
+                }
+                2 => {
+                    retarget(self, msg.first());
+                    Ok(())
+                }
+                _ => Err(cerr(n, &format!("`__tabwrite` has no inlet {}", inlet))),
+            }
+        }
+    }
+
+    fn prim(
+        &mut self,
+        n: &'a Node,
+        inlet: usize,
+        msg: &[MAtom],
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+        depth: usize,
+    ) -> Result<bool, String> {
+        if !is_hv_prim(n) || unop_of(&n.name).is_some() {
+            return Ok(false);
+        }
+        if cur.is_some() && n.name == HV_LIST {
+            return Err(cerr(n, LIST_DEL_REFUSAL));
+        }
+        if cur.is_some() {
+            return Err(cerr(n, VALUE_DEL_REFUSAL));
+        }
+        let node = n.index;
+        let num = |i: usize| n.args.get(i).and_then(|a| a.as_num()).unwrap_or(0.0);
+        if n.name == HV_LIST {
+            self.list_msg(n, inlet, msg, cur, ops, depth)?;
+            return Ok(true);
+        }
+        let nm = n.name.as_str();
+        if nm == HV_TABREAD || nm == HV_TABWRITE || nm == HV_TABLEN {
+            self.table_prim(n, inlet, msg, cur, ops, depth)?;
+            return Ok(true);
+        }
+        if nm == HV_SYMHASH {
+            // Cycle 52: cVar_onMessage inlet 0 bang with `o->e` = HV_MSG_HASH (cVar_init_s):
+            // `msg_initWithHash(n, ts, o->e.data.h)` on outlet 0. Anything else would change
+            // the var (a float / symbol is stored): not lowered.
+            let w = match n.args.first() {
+                Some(Arg::Sym(w)) => w.clone(),
+                _ => return Err(hash_refusal(node)),
+            };
+            return match (inlet, msg.first()) {
+                (0, Some(MAtom::Bang)) => {
+                    let h = MAtom::Sym(format!("{}{}:{}", HASH_TAG, node, w));
+                    self.emit(node, 0, &[h], cur, ops, depth)?;
+                    Ok(true)
+                }
+                _ => Err(hash_refusal(node)),
+            };
+        }
+        if nm == HV_VAR {
+            // cVar_onMessage (HvControlVar.c:35-83): inlet 0 bang -> the stored
+            // float; a float -> stored, the WHOLE message sent on; inlet 1 a float
+            // -> stored. A symbol is stored as its hash (HV_MSG_HASH): refused.
+            let init = c_float_literal(num(0));
+            let v = *self.var_val.entry(node).or_insert(init);
+            match (inlet, msg.first()) {
+                (_, Some(MAtom::Sym(_))) | (_, Some(MAtom::Stop)) => Err(cerr(
+                    n,
+                    "a symbol into `f` / `float` (hvcc's `__var` stores its hash, HV_MSG_HASH, and outputs it) is not supported",
+                )),
+                (0, Some(MAtom::Bang)) => {
+                    self.emit(node, 0, &[MAtom::F(v)], cur, ops, depth)?;
+                    Ok(true)
+                }
+                (0, Some(MAtom::F(x))) => {
+                    self.var_val.insert(node, *x);
+                    self.emit(node, 0, msg, cur, ops, depth)?;
+                    Ok(true)
+                }
+                (1, Some(MAtom::F(x))) => {
+                    self.var_val.insert(node, *x);
+                    Ok(true)
+                }
+                (0 | 1, _) => Ok(true),
+                _ => Err(cerr(n, &format!("`__var` has no inlet {}", inlet))),
+            }
+        } else if nm == HV_IF {
+            // cIf_onMessage (HvControlIf.c:24-41): inlet 0 -> outlet `k ? 1 : 0`
+            // (the whole message); inlet 1 a float -> `k = (f != 0.0f)`.
+            let k = *self.if_k.entry(node).or_insert(num(0) != 0.0);
+            match inlet {
+                0 => {
+                    self.emit(node, if k { 1 } else { 0 }, msg, cur, ops, depth)?;
+                    Ok(true)
+                }
+                1 => {
+                    if let Some(MAtom::F(x)) = msg.first() {
+                        self.if_k.insert(node, *x != 0.0);
+                    }
+                    Ok(true)
+                }
+                _ => Err(cerr(n, &format!("`__if` has no inlet {}", inlet))),
+            }
+        } else if nm.starts_with(HV_SWITCH) {
+            // The generated cSwitchcase_*_onMessage (ControlSwitchcase.get_C_impl):
+            // `msgIndex = 1` when element 0 hashes to "symbol"; route's `float`
+            // first case wraps a lone float as `float <f>` for case 0; then the
+            // first case whose hash equals msg_getHash(m, msgIndex) gets `m`, else
+            // the default outlet (N) gets `m`.
+            if inlet != 0 {
+                return Err(cerr(n, "`__switchcase` has one inlet"));
+            }
+            let route = nm.ends_with(" route");
+            let k = n.args.len();
+            let first = match msg.first() {
+                Some(a) => a,
+                None => return Ok(true),
+            };
+            let idx = if atom_hash(first) == hv_hash_str("symbol") {
+                1
+            } else {
+                0
+            };
+            if idx >= msg.len() {
+                return Err(cerr(
+                    n,
+                    "a lone `symbol` atom into `sel` / `route` / `swap`: hvcc reads element 1 of a 1-element message (msg_getHash past the end, undefined)",
+                ));
+            }
+            if route
+                && matches!(n.args.first(), Some(Arg::Sym(s)) if s == "float")
+                && msg.len() == 1
+                && matches!(msg[0], MAtom::F(_))
+            {
+                let w = vec![MAtom::Sym("float".to_string()), msg[0].clone()];
+                self.emit(node, 0, &w, cur, ops, depth)?;
+                return Ok(true);
+            }
+            let h = atom_hash(&msg[idx]);
+            for (i, a) in n.args.iter().enumerate() {
+                if case_hash(n, a)? == h {
+                    self.emit(node, i, msg, cur, ops, depth)?;
+                    return Ok(true);
+                }
+            }
+            self.emit(node, k, msg, cur, ops, depth)?;
+            Ok(true)
+        } else if nm == HV_SLICE {
+            // cSlice_onMessage (HvControlSlice.c:25-62), inlet 0.
+            if inlet != 0 {
+                return Err(cerr(n, "only inlet 0 of `__slice` is supported"));
+            }
+            let i = num(0) as i64;
+            let len = num(1) as i64;
+            let ne = msg.len() as i64;
+            if i < ne {
+                let mut x = ne - i;
+                if len > 0 {
+                    x = x.min(len);
+                }
+                let part = msg[i as usize..(i + x) as usize].to_vec();
+                self.emit(node, 0, &part, cur, ops, depth)?;
+            } else {
+                self.emit(node, 1, &[MAtom::Bang], cur, ops, depth)?;
+            }
+            Ok(true)
+        } else if nm == HV_PACK {
+            // cPack_onMessage (HvControlPack.c:39-67): inlet 0 stores elements
+            // min(N, len)-1 .. 0 (floats; a symbol becomes a HASH) and sends the
+            // whole stored message; inlet j > 0 stores element 0 at j (a symbol:
+            // `msg_getSymbol(m, 1)`, past the end of a 1-element message).
+            let width = n.args.len();
+            self.pack_vals.entry(node).or_insert_with(|| {
+                (0..width)
+                    .map(|i| MAtom::F(c_float_literal(num(i))))
+                    .collect()
+            });
+            if inlet >= width {
+                return Err(cerr(n, &format!("`pack` has no inlet {}", inlet)));
+            }
+            let sym_err = || {
+                cerr(
+                    n,
+                    "a symbol into `pack` (hvcc stores a hash, or reads element 1 of the message) is not supported",
+                )
+            };
+            if inlet == 0 {
+                let upto = width.min(msg.len());
+                for i in (0..upto).rev() {
+                    match &msg[i] {
+                        MAtom::F(v) => {
+                            self.pack_vals.get_mut(&node).expect("pack")[i] = MAtom::F(*v)
+                        }
+                        // Cycle 72 (w1-fm8, BF-11): `case HV_MSG_SYMBOL: case HV_MSG_HASH: msg_setHash(o->msg,
+                        // i, msg_getHash(m, i))` (quotes fm8-cycle72 [P1] [P2]): the element is stored as a HASH,
+                        // which hvcc's print renders `0x%X` ([P4]). Lowered only when every successor of the pack
+                        // is print-only (the stored hash then reaches nothing but a print hook, printed as its
+                        // text); a cycle-52 hash atom keeps the refusal.
+                        a @ (MAtom::Sym(_) | MAtom::Stop)
+                            if hash_atom(a).is_none() && self.successors_print_only(node) =>
+                        {
+                            self.pack_vals.get_mut(&node).expect("pack")[i] =
+                                MAtom::Sym(format!("0x{:X}", atom_hash(a)))
+                        }
+                        MAtom::Sym(_) | MAtom::Stop => return Err(sym_err()),
+                        MAtom::Bang => {}
+                    }
+                }
+                let out = self.pack_vals[&node].clone();
+                self.emit(node, 0, &out, cur, ops, depth)?;
+            } else {
+                match msg.first() {
+                    Some(MAtom::F(v)) => {
+                        self.pack_vals.get_mut(&node).expect("pack")[inlet] = MAtom::F(*v)
+                    }
+                    // Cycle 44 (test_pack_symbol): `msg_setSymbol(o->msg, letIn,
+                    // msg_getSymbol(m, 1))` — accepted only into a slot declared `s` /
+                    // `symbol`, when element 1 exists and is a symbol (else hvcc reads
+                    // past the end / a float's bits), and the pack's every successor
+                    // is print-only (the symbol it then outputs is printed or dropped).
+                    Some(MAtom::Sym(_)) | Some(MAtom::Stop)
+                        if matches!(n.args.get(inlet), Some(Arg::Sym(s)) if s == "s")
+                            && msg.get(1).and_then(sym_of).is_some()
+                            && self.successors_print_only(node)
+                            && self.list_fed.contains(&(node, inlet)) =>
+                    {
+                        return Err(cerr(
+                            n,
+                            "a symbol into a `pack` `s` slot that may come from a list object's \
+                             buffer (hvcc stores only the pointer; that buffer can be freed later) \
+                             is not supported",
+                        ));
+                    }
+                    Some(MAtom::Sym(_)) | Some(MAtom::Stop)
+                        if matches!(n.args.get(inlet), Some(Arg::Sym(s)) if s == "s")
+                            && msg.get(1).and_then(sym_of).is_some()
+                            && self.successors_print_only(node) =>
+                    {
+                        self.pack_vals.get_mut(&node).expect("pack")[inlet] = msg[1].clone()
+                    }
+                    Some(MAtom::Sym(_)) | Some(MAtom::Stop) => return Err(sym_err()),
+                    _ => {}
+                }
+            }
+            Ok(true)
+        } else if nm == HV_UNUSED_INLET {
+            Ok(true)
+        } else if nm == HV_CAST_B {
+            // HV_CAST_BANG (HvControlCast.c:22-26): any message -> a bang.
+            if inlet != 0 {
+                return Err(cerr(n, "`__cast_b` has one inlet"));
+            }
+            self.emit(node, 0, &[MAtom::Bang], cur, ops, depth)?;
+            Ok(true)
+        } else if nm == HV_RANDOM {
+            // Cycle 47: cRandom_onMessage (HvControlRandom.c:27-46). Inlet 0, any
+            // message: state = (u32)((u64 state * 279470273) % 4294967291), out
+            // `(float)(state >> 9) * 0.00000011920929f`. Inlet 1, element 0 a float:
+            // state = (hv_uint32_t) f. The initial state is hvcc's compile-time Python
+            // seed (HLangRandom.reduce, unseeded): an output before a seed is refused.
+            match inlet {
+                0 => {
+                    let st = match self.rand_state.get(&node) {
+                        Some(s) => *s,
+                        // Cycle 63 (B54): the build's seed for this box, when the caller supplied it.
+                        None => match self
+                            .syn_origin
+                            .get(&node)
+                            .and_then(|o| self.rand_init.get(&o.0))
+                        {
+                            Some(s) => *s,
+                            None => return Err(cerr(n, RANDOM_SEED_REFUSAL)),
+                        },
+                    };
+                    let (st, f) = random_step(st);
+                    self.rand_state.insert(node, st);
+                    self.emit(node, 0, &[MAtom::F(f)], cur, ops, depth)?;
+                    Ok(true)
+                }
+                1 => {
+                    if let Some(MAtom::F(f)) = msg.first() {
+                        let s =
+                            random_seed_of(*f).ok_or_else(|| cerr(n, RANDOM_SEED_RANGE_REFUSAL))?;
+                        self.rand_state.insert(node, s);
+                    }
+                    Ok(true)
+                }
+                _ => Err(cerr(n, &format!("`__random` has no inlet {}", inlet))),
+            }
+        } else {
+            Err(cerr(n, "unknown heavy primitive"))
+        }
+    }
+
+    fn send_inner(
+        &mut self,
+        node: usize,
+        inlet: usize,
+        msg: &[MAtom],
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let n = self.node(node)?;
+        if depth > MAX_DEPTH_SIM {
+            return Err(cerr(
+                n,
+                "control message recursion (a message loop) is not supported",
+            ));
+        }
+        self.sends += 1;
+        if self.sends > MAX_SENDS {
+            return Err(cerr(
+                n,
+                &format!(
+                    "more than {} control messages at compile time (a fan-out blow-up) is not \
+                     supported",
+                    MAX_SENDS
+                ),
+            ));
+        }
+        if self.prim(n, inlet, msg, cur, ops, depth)? {
+            return Ok(());
+        }
+        if n.kind == NodeKind::Object {
+            if let Some(op) = binop_of(&n.name) {
+                return self.binop(n, op, inlet, msg, cur, ops, depth);
+            }
+            if let Some(op) = unop_of(&n.name) {
+                return self.unop(n, op, inlet, msg, cur, ops, depth);
+            }
+            if let Some(v) = float_obj_value(n) {
+                return self.float_var(n, v, inlet, msg, cur, ops, depth);
+            }
+            if is_bang_obj(n) {
+                // `HV_CAST_BANG`: any message on its one inlet becomes a bang.
+                if inlet != 0 {
+                    return Err(cerr(
+                        n,
+                        &format!("`bang` has one inlet (no inlet {})", inlet),
+                    ));
+                }
+                return self.emit(node, 0, &[MAtom::Bang], cur, ops, depth);
+            }
+        }
+        if n.kind == NodeKind::Placeholder && n.name == "msg" {
+            let allow = self.print_only.contains(&node);
+            if let Some(org) = self.seq_origin.get(&node).copied() {
+                // Cycle 41: hvcc's `cMsg_*_sendMessage` builds and sends each local
+                // part in order (ControlMessage.get_C_impl: per part
+                // `msg_init(m, len, msg_getTimestamp(n))`, `msg_setElementToFrom(m,
+                // i, n, k-1)` for `$k`, then every receiver), only at the loadbang
+                // instant.
+                let on = self.node(org)?;
+                if cur.is_some() {
+                    return Err(cerr(on, SEQ_REFUSAL));
+                }
+                for part in split_msg(n)?.local {
+                    let body = parse_msg_tokens(on, &part, allow)?;
+                    let m = substitute(on, &body, msg)?;
+                    self.emit(node, 0, &m, cur, ops, depth)?;
+                }
+                return Ok(());
+            }
+            let body = parse_msg_body_opts(n, allow)?;
+            let m = substitute(n, &body, msg)?;
+            if m.is_empty() {
+                return Err(cerr(n, "an empty message box is not supported"));
+            }
+            return self.emit(node, 0, &m, cur, ops, depth);
+        }
+        if self.tq.is_some() && self.timed_send(n, inlet, msg, depth)? {
+            return Ok(());
+        }
+        match n.name.as_str() {
+            "t" | "trigger" => {
+                let casts = if trigger_s_to_print(self.patch, &self.out, n) {
+                    trigger_casts_s(n)?
+                } else {
+                    trigger_casts(n)?
+                };
+                for k in (0..casts.len()).rev() {
+                    match casts[k] {
+                        Cast::A => self.emit(node, k, msg, cur, ops, depth)?,
+                        Cast::B => self.emit(node, k, &[MAtom::Bang], cur, ops, depth)?,
+                        Cast::F => {
+                            if let Some(MAtom::F(v)) = msg.first() {
+                                self.emit(node, k, &[MAtom::F(*v)], cur, ops, depth)?;
+                            }
+                        }
+                        Cast::S => {
+                            if let Some(w) = cast_s(msg) {
+                                self.emit(node, k, &w, cur, ops, depth)?;
+                            }
+                        }
+                    }
+                }
+                Ok(())
+            }
+            "s" | "send" => {
+                // Cycle 41: `cSend_*_sendMessage` calls the grouped receiver,
+                // which calls every receiver's connections in hvcc's order.
+                if cur.is_some() {
+                    return Err(cerr(
+                        n,
+                        "a control send reached from a scheduled del bang is not supported (only \
+                         the loadbang instant routes control buses)",
+                    ));
+                }
+                let rs = self
+                    .send_name
+                    .get(&node)
+                    .and_then(|nm| self.bus.get(nm))
+                    .cloned()
+                    .unwrap_or_default();
+                for r in rs {
+                    self.emit(r, 0, msg, cur, ops, depth)?;
+                }
+                Ok(())
+            }
+            "del" | "delay" => {
+                let init_ms = del_arg_ms(n)?;
+                let st = self.dels.entry(node).or_insert_with(|| DelSt {
+                    ms: init_ms,
+                    ..DelSt::default()
+                });
+                match st.owner {
+                    None => st.owner = Some(cur),
+                    Some(o) if o == cur => {}
+                    Some(_) => {
+                        return Err(cerr(
+                            n,
+                            "a del reached from more than one scheduled instant (a self-\
+                             retriggering del / metro-like loop, or a del re-armed by a later \
+                             del) is outside the static schedule",
+                        ))
+                    }
+                }
+                match inlet {
+                    1 => {
+                        if let Some(MAtom::F(v)) = msg.first() {
+                            st.ms = *v;
+                        }
+                        Ok(())
+                    }
+                    0 => {
+                        // Cycle 71 (B79): delay.pd's `__switchcase stop` skips a leading `symbol`
+                        // (`[symbol stop(` takes the stop case); a lone `symbol` is refused.
+                        let stop = del_is_stop(n, msg)?;
+                        let st = self.dels.get_mut(&node).expect("del state");
+                        if let Some(p) = st.pending.take() {
+                            self.disp[p].1 = true; // cancelled (hv_cancelMessage)
+                        }
+                        if stop {
+                            return Ok(());
+                        }
+                        if let Some(MAtom::F(v)) = msg.first() {
+                            st.ms = *v;
+                        }
+                        let ms = st.ms;
+                        let dfs = self.next_dfs.entry(cur).or_insert(0);
+                        let d = Dispatch {
+                            parent: cur,
+                            dfs: *dfs,
+                            del_node: node,
+                            ms,
+                            ops: Vec::new(),
+                        };
+                        *dfs += 1;
+                        self.disp.push((d, false));
+                        let id = self.disp.len() - 1;
+                        self.dels.get_mut(&node).expect("del state").pending = Some(id);
+                        if self.disp.len() > MAX_DISPATCHES * 4 {
+                            return Err(cerr(n, "too many scheduled del bangs"));
+                        }
+                        Ok(())
+                    }
+                    _ => Err(cerr(n, &format!("del inlet {} is not supported", inlet))),
+                }
+            }
+            "line~" => {
+                if inlet > 1 {
+                    return Err(cerr(n, &format!("line~ has no inlet {}", inlet)));
+                }
+                // sLine_onMessage ignores letIn (HvSignalLine.c:44-46).
+                match (msg.first(), msg.get(1)) {
+                    (Some(MAtom::F(v)), Some(MAtom::F(ms))) => ops.push(CtlOp::LineRamp {
+                        node,
+                        v: *v,
+                        ms: *ms,
+                    }),
+                    (Some(MAtom::F(v)), _) => ops.push(CtlOp::LineJump { node, v: *v }),
+                    (Some(MAtom::Stop), _) => ops.push(CtlOp::LineStop { node }),
+                    _ => {} // a bang: msg_isFloat and compareSymbol(stop) both false
+                }
+                Ok(())
+            }
+            "phasor~" => {
+                let mode = *self
+                    .phasor_mode
+                    .get(&node)
+                    .expect("phasor~ with an edge has a mode");
+                let v = match msg.first() {
+                    Some(MAtom::F(v)) => *v,
+                    _ => return Ok(()), // msg_isFloat false: ignored
+                };
+                match (inlet, mode) {
+                    (1, _) => {
+                        let phase = phasor_phase_bits(v).ok_or_else(|| {
+                            cerr(
+                                n,
+                                &format!(
+                                    "phase {} wraps to a value whose (uint32)(p * 2^32) is \
+                                     undefined in C (non-finite or exactly 1.0)",
+                                    v
+                                ),
+                            )
+                        })?;
+                        ops.push(CtlOp::PhasorPhase { node, phase });
+                    }
+                    (0, PhasorMode::Control) => ops.push(CtlOp::PhasorFreq { node, f: v }),
+                    (0, PhasorMode::Signal) => unreachable!("rejected by validate"),
+                    _ => return Err(cerr(n, &format!("phasor~ has no inlet {}", inlet))),
+                }
+                Ok(())
+            }
+            "sig~" => {
+                // sVarf_onMessage (HvSignalVar.c:41-45): only a float element 0
+                // updates `v` (HV_SIMD_NONE `o->v = k`, :31-32); bang / stop ignored.
+                if let Some(MAtom::F(v)) = msg.first() {
+                    ops.push(CtlOp::SigSet { node, v: *v });
+                }
+                Ok(())
+            }
+            "osc~" => {
+                // libs/pd/osc~.pd: inlet 0 (`-~>`) -> @hv_obj phasor inlet 0, inlet
+                // `phase` -> inlet 1; with no signal on inlet 0 it is hvcc's
+                // `__phasor_k~f`, so the ops are the control phasor~'s.
+                let v = match msg.first() {
+                    Some(MAtom::F(v)) => *v,
+                    _ => return Ok(()), // msg_isFloat false: ignored
+                };
+                match inlet {
+                    0 => ops.push(CtlOp::PhasorFreq { node, f: v }),
+                    _ => {
+                        let phase = phasor_phase_bits(v).ok_or_else(|| {
+                            cerr(
+                                n,
+                                &format!(
+                                    "osc~ phase {} wraps to a value whose (uint32)(p * 2^32) \
+                                     is undefined in C (non-finite or exactly 1.0)",
+                                    v
+                                ),
+                            )
+                        })?;
+                        ops.push(CtlOp::PhasorPhase { node, phase });
+                    }
+                }
+                Ok(())
+            }
+            "print" => {
+                if cur.is_some() {
+                    return Err(cerr(
+                        n,
+                        "a `print` reached from a scheduled del bang is not supported (only the \
+                         loadbang instant is printed; its runtime timestamp is not modelled)",
+                    ));
+                }
+                if inlet != 0 {
+                    return Err(cerr(n, &format!("print has no inlet {}", inlet)));
+                }
+                ops.push(CtlOp::Print {
+                    label: print_label(n)?,
+                    atoms: msg.to_vec(),
+                });
+                Ok(())
+            }
+            _ => Err(cerr(
+                n,
+                "receives a control message but is not a supported control target (msg, t, \
+                 del, line~, phasor~)",
+            )),
+        }
+    }
+}
+
+/// Cycle 44: every (node, inlet) a message out of a `__list` (other than `list
+/// length`, which outputs a fresh float) can reach through any control path
+/// (edges in `#X connect` order, control buses).
+pub(super) fn list_fed_inlets(
+    patch: &Patch,
+    out: &HashMap<(usize, usize), Vec<(usize, usize)>>,
+    send_name: &HashMap<usize, String>,
+    bus: &HashMap<String, Vec<usize>>,
+) -> HashSet<(usize, usize)> {
+    let succ = |node: usize| -> Vec<(usize, usize)> {
+        if let Some(nm) = send_name.get(&node) {
+            let mut v = Vec::new();
+            for r in bus.get(nm).cloned().unwrap_or_default() {
+                for ((s, _), d) in out.iter() {
+                    if *s == r {
+                        v.extend(d.iter().copied());
+                    }
+                }
+            }
+            return v;
+        }
+        out.iter()
+            .filter(|((s, _), _)| *s == node)
+            .flat_map(|(_, d)| d.iter().copied())
+            .collect()
+    };
+    let mut seen: HashSet<(usize, usize)> = HashSet::new();
+    let mut stack: Vec<(usize, usize)> = Vec::new();
+    for n in &patch.nodes {
+        if n.name == HV_LIST && !matches!(n.args.first(), Some(Arg::Sym(t)) if t == "length") {
+            stack.extend(succ(n.index));
+        }
+    }
+    while let Some(x) = stack.pop() {
+        if seen.insert(x) {
+            stack.extend(succ(x.0));
+        }
+    }
+    seen
+}
+
+/// Cycle 39: the `msg` / `t` nodes whose EVERY outgoing control edge leads (via
+/// further such nodes) to a `print`, with at least one edge — the only places a
+/// symbol atom may travel. Least fixpoint, so a message loop is never included.
+pub(super) fn print_only_nodes(
+    patch: &Patch,
+    out: &HashMap<(usize, usize), Vec<(usize, usize)>>,
+    send_name: &HashMap<usize, String>,
+    bus: &HashMap<String, Vec<usize>>,
+    seq_origin: &HashMap<usize, usize>,
+    timed: bool,
+) -> HashSet<usize> {
+    // Cycle 53: on the timed path of a patch with a signal -> control object, `snapshot~` (any
+    // message only stores its timestamp [N2]), `threshold~` (inlet 0: always a no-op; inlet 1:
+    // `msg_isFloat` [T3]) and `sig~` (`msg_isFloat` [O2]) never pass a symbol on.
+    let sigctl = timed && has_sigctl(patch);
+    // Cycle 40: a control binop is a symbol sink too (`msg_isFloat(m, 0)` false:
+    // the message is dropped on either inlet), and it only ever outputs floats.
+    let mut good: HashSet<usize> = patch
+        .nodes
+        .iter()
+        .filter(|n| {
+            n.kind == NodeKind::Object
+                && (n.name == "print"
+                    || binop_of(&n.name).is_some()
+                    // Cycle 42: unops drop a symbol (`msg_isFloat(m, 0)` false; exp's
+                    // `[min]` and wrap's `__cast_f` too) and `bang` turns it into a bang.
+                    || unop_of(&n.name).is_some()
+                    || is_bang_obj(n)
+                    // Cycle 43: `__cast_b` turns a symbol into a bang; `__var` and
+                    // `__pack` refuse a symbol at fold time (their inlet 1+ never
+                    // forward), so a symbol cannot pass them silently.
+                    || n.name == HV_CAST_B
+                    || n.name == HV_PACK
+                    || n.name == HV_UNUSED_INLET
+                    // Cycle 44: `list length` outputs only a float.
+                    || (n.name == HV_LIST
+                        && matches!(n.args.first(), Some(Arg::Sym(t)) if t == "length"))
+                    // Cycle 45 (timed path): `del` takes any symbol (`stop` clears, any
+                    // other is the default case: a bang), `timer` replaces any message.
+                    || (timed && matches!(n.name.as_str(), "del" | "delay" | "timer"))
+                    // Cycle 47: `__random` outputs a fresh float on inlet 0 (any
+                    // message) and ignores a non-float on inlet 1 (`msg_isFloat`).
+                    || n.name == HV_RANDOM
+                    // Cycle 50: `__tabread` drops a non-float on inlet 0 and takes a symbol on
+                    // inlet 1 (`set`), outputting only floats; `__tabwrite` takes a symbol on
+                    // inlet 2 and never sends; the length source outputs one float.
+                    || n.name == HV_TABREAD
+                    || n.name == HV_TABWRITE
+                    || n.name == HV_TABLEN
+                    || (sigctl
+                        && (n.name == "sig~" || crate::pdparse::is_sigctl_class(&n.name))))
+        })
+        .map(|n| n.index)
+        .collect();
+    loop {
+        let mut grew = false;
+        for n in &patch.nodes {
+            // Cycle 41: control sends / receives relay too; a send with no
+            // receiver, a receive with no connection and a `,` / `;` box whose
+            // local output is unconnected drop the message (vacuously print-only).
+            let bus_obj = is_send_obj(n) || is_recv_obj(n);
+            // Cycle 43: `__var` (forwards a list whose 2nd+ element may be a
+            // symbol), `__if`, `__switchcase` and `__slice` forward the message.
+            let relay = (n.kind == NodeKind::Placeholder && n.name == "msg")
+                || (n.kind == NodeKind::Object && (n.name == "t" || n.name == "trigger"))
+                || bus_obj
+                || (n.kind == NodeKind::Object
+                    && (n.name == HV_VAR
+                        || n.name == HV_IF
+                        || n.name.starts_with(HV_SWITCH)
+                        || n.name == HV_SLICE
+                        // Cycle 44: `__list` forwards (and tags) symbols.
+                        || n.name == HV_LIST
+                        // Cycle 45 (timed path): `pipe` schedules a copy of the whole
+                        // message (`flush` / `clear` are its commands).
+                        || (timed && n.name == "pipe")));
+            if !relay || good.contains(&n.index) {
+                continue;
+            }
+            let dsts = ctl_succ(patch, out, send_name, bus, n.index);
+            let vacuous_ok = bus_obj || seq_origin.contains_key(&n.index);
+            // A non-signal edge out of this node that `out` does not hold (an
+            // input-less bng never is a dst; signal edges are refused) cannot
+            // exist, so `out` is the node's whole fan-out.
+            if (vacuous_ok || !dsts.is_empty()) && dsts.iter().all(|d| good.contains(d)) {
+                good.insert(n.index);
+                grew = true;
+            }
+        }
+        if !grew {
+            return good;
+        }
+    }
+}

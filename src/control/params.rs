@@ -1,0 +1,1312 @@
+//! Host parameters (`@hv_param` / `@hv_event`), signal coupling of the queue path, `env~`, `random` seeds.
+
+use super::*;
+
+// ---- cycle 58 (w1-hvparam, B60 step 3): host PARAMETERS ----------------------------------
+//
+// hvcc's extern receives / sends (quotes: harness/evidence/hvparam-cycle58/hvcc_quotes.txt):
+// `r <name> @hv_param [min max default type]` / `@hv_event`, and the `@raw` / deprecated `@owl`
+// attributes ([P1] [P3] [P5]). A patch holding one goes to the run-time queue path (as a MIDI
+// patch, cycles 54 / 55): an extern receive is a HOST receiver addressed by hvcc's hash of its
+// name (`pdlang_send_message`), an extern send calls the host output hook (`pdlang_host_send`),
+// and the module exports a descriptor (`pdlang_param_info`, docs/STATE-ABI.md "Host
+// parameters") with the values hvcc's metadata carries ([G4] [G5] [C2]).
+
+/// Cycle 58: the kind of an extern receive / send ([P1] [P3]: `@hv_param` -> "param",
+/// `@hv_event` -> "event"; `@raw` / `@owl` force "param").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExternKind {
+    Param,
+    Event,
+}
+
+/// Cycle 58: an extern receive's / send's `attributes` dict as pd2hv builds it ([P1] [P3] [P5]):
+/// `None` = the key is absent (an `@hv_event` has none; a `@raw` / `@owl` one has no `type`).
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct ExternAttrs {
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+    pub default: Option<f64>,
+    pub typ: Option<String>,
+    pub raw: Option<String>,
+}
+
+impl ExternAttrs {
+    fn is_empty(&self) -> bool {
+        *self == ExternAttrs::default()
+    }
+}
+
+/// Cycle 58: one entry of the exported parameter descriptor (docs/STATE-ABI.md "Host
+/// parameters"). `ptype` is hvcc's `HvParameterType` ([H1]): 0 PARAMETER_IN, 1 PARAMETER_OUT,
+/// 2 EVENT_IN, 3 EVENT_OUT. `min` / `max` / `def` are the f32 values hvcc's generated C carries
+/// (`{{v.attributes.min}}f`, [G4]: the Python float's repr read as a C float literal); an event
+/// carries 0 / 0 / 0 as getParameterInfo does. `raw` / `vtype` = the `raw` / `type` attribute
+/// strings, "" when absent.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HostParam {
+    pub name: String,
+    pub hash: u32,
+    pub ptype: u32,
+    pub min: f32,
+    pub max: f32,
+    pub def: f32,
+    pub raw: String,
+    pub vtype: String,
+}
+
+/// Cycle 58: an extern receive / send in a patch whose control part touches the signal graph.
+pub const PARAM_SIGNAL_REFUSAL: &str = "a host parameter (an `@hv_param` / `@hv_event` / `@raw` / \
+     `@owl` receive or send) in a patch whose control part has an edge to or from a signal object is \
+     not lowered (B60 step 3: host parameters run on the control-only run-time queue; hvcc accepts it)";
+/// Cycle 58: an extern receive / send shape pdlang does not reproduce (the cause follows).
+pub const PARAM_SHAPE_REFUSAL: &str = "this host parameter declaration is not lowered";
+/// Cycle 58: a message into an extern parameter send that is neither 1..=4 floats nor a bang.
+pub const PARAM_SEND_SHAPE_REFUSAL: &str = "a message into an extern parameter send (`s <name> \
+     @hv_param` / `@hv_event` / `@raw` / `@owl`) that is not 1..=4 floats or a bang is not lowered \
+     (`pdlang_host_send` passes floats; hvcc's send hook gets any message)";
+
+/// A token of pd2hv's `obj_args` after `replace_owl` ([P5]): a symbol, or a number pdlang's
+/// lexer read (its text is gone, so it is never used where hvcc reads the string).
+#[derive(Clone, Debug)]
+enum RawTok {
+    S(String),
+    N(f64),
+}
+
+/// Python's `float(s)` on a symbol token: `Err(true)` = certainly a ValueError (hvcc's except
+/// path); `Err(false)` = a spelling Python may accept (`inf`, `nan`, `1_0`, ...) that pdlang's
+/// lexer kept as a symbol: refused, not guessed.
+fn py_float_sym(s: &str) -> Result<f64, bool> {
+    let t = s.trim().to_ascii_lowercase();
+    let u = t.trim_start_matches(['+', '-']);
+    // Python reads `inf` / `infinity` / `nan` (any case, signed) and digits with `_` separators.
+    let maybe = matches!(u, "inf" | "infinity" | "nan")
+        || (t.contains(|c: char| c.is_ascii_digit()) && t.replace('_', "").parse::<f64>().is_ok());
+    Err(!maybe)
+}
+
+fn ext_err(n: &Node, why: &str) -> String {
+    cerr(n, &format!("{}: {}", PARAM_SHAPE_REFUSAL, why))
+}
+
+/// Cycle 58: hvcc's `[A-Za-z0-9_]` rule for an extern name ([V1] [V2]: `re.search(r"\W", name)`
+/// is an ERROR; Python's `\w` also takes non-ASCII letters, which pdlang refuses).
+fn extern_name_ok(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+/// Cycle 58: pd2hv's extern declaration of a control `r` / `receive` / `s` / `send` ([P1] [P3]
+/// [P5] [V1] [V2]). `Ok(None)`: not an extern (a plain bus, or a shape the bus code refuses as
+/// before). `Ok(Some((kind, attrs)))`: exactly the extern / attributes pd2hv records. `Err`: a
+/// shape hvcc REJECTS (its error, `HVCC_REJECTS`) or one pdlang does not reproduce (the cause
+/// named, `PARAM_SHAPE_REFUSAL`).
+pub fn extern_decl(n: &Node) -> Result<Option<(ExternKind, ExternAttrs)>, String> {
+    let recv = is_recv_obj(n);
+    if !(recv || is_send_obj(n)) || n.args.len() < 2 {
+        return Ok(None);
+    }
+    let sym = |i: usize| match n.args.get(i) {
+        Some(Arg::Sym(s)) => Some(s.as_str()),
+        _ => None,
+    };
+    let tag = match sym(1) {
+        Some("@hv_param") => Some(ExternKind::Param),
+        Some("@hv_event") => Some(ExternKind::Event),
+        _ => None,
+    };
+    // [P1] [P3]: `'@raw' in self.obj_args or '@owl' in self.obj_args` (whole elements).
+    let has_raw = n
+        .args
+        .iter()
+        .any(|a| matches!(a, Arg::Sym(s) if s == "@raw" || s == "@owl"));
+    if tag.is_none() && !has_raw {
+        return Ok(None);
+    }
+    match n.args.first() {
+        Some(Arg::Sym(s)) if plain_symbol(s) => {}
+        Some(Arg::Sym(_)) => {
+            return Err(ext_err(n, "a `$`, backslash or quote in the name"));
+        }
+        _ => return Err(ext_err(n, "a numeric extern name (hvcc prefixes `_`)")),
+    };
+    if recv && tag.is_none() {
+        // `int(self.obj_args[1])` would set a receiver PRIORITY: not with an extern.
+        if let Some(Arg::Num(_)) = n.args.get(1) {
+            return Err(ext_err(n, "a receiver priority beside `@raw` / `@owl`"));
+        }
+    }
+    let mut kind = tag;
+    let mut at = ExternAttrs::default();
+    if kind == Some(ExternKind::Param) {
+        // [P1]: defaults, then args[2], [3], [4] as float and [5] as str, in order; a
+        // non-number is hvcc's WARNING (the values read so far stay), a missing arg ends it.
+        at = ExternAttrs {
+            min: Some(0.0),
+            max: Some(1.0),
+            default: Some(0.5),
+            typ: Some("float".into()),
+            raw: None,
+        };
+        for (i, slot) in [2usize, 3, 4].into_iter().enumerate() {
+            let v = match n.args.get(slot) {
+                None => break,
+                Some(Arg::Num(v)) => *v,
+                Some(Arg::Sym(s)) => match py_float_sym(s) {
+                    Ok(v) => v,
+                    Err(true) => {
+                        return Err(ext_err(
+                            n,
+                            &format!(
+                                "a non-numeric min / max / default `{}` (hvcc warns \"must be \
+                                 numbers\" and keeps the values read so far; hvcc accepts it)",
+                                s
+                            ),
+                        ))
+                    }
+                    Err(false) => {
+                        return Err(ext_err(
+                            n,
+                            &format!("`{}` (Python's float() may read it as a number)", s),
+                        ))
+                    }
+                },
+            };
+            match i {
+                0 => at.min = Some(v),
+                1 => at.max = Some(v),
+                _ => at.default = Some(v),
+            }
+        }
+        match n.args.get(5) {
+            None => {}
+            Some(Arg::Sym(s)) => at.typ = Some(s.clone()),
+            Some(_) => {
+                return Err(ext_err(
+                    n,
+                    "a numeric parameter type (hvcc keeps the token's text)",
+                ))
+            }
+        }
+        let (mn, mx, d) = (at.min.unwrap(), at.max.unwrap(), at.default.unwrap());
+        let what = if recv { "Receiver" } else { "Send" };
+        // Python's `not (a <= b)` (true for a NaN, too).
+        let le = |a: f64, b: f64| {
+            matches!(
+                a.partial_cmp(&b),
+                Some(std::cmp::Ordering::Less | std::cmp::Ordering::Equal)
+            )
+        };
+        if !le(mn, d) {
+            return Err(cerr(
+                n,
+                &format!(
+                    "default parameter value is less than the minimum ({} < {}; \"{} will not be \
+                     exported\", an ERROR): {}",
+                    d, mn, what, HVCC_REJECTS
+                ),
+            ));
+        }
+        if !le(d, mx) {
+            return Err(cerr(
+                n,
+                &format!(
+                    "default parameter value is greater than the maximum ({} > {}; \"{} will not \
+                     be exported\", an ERROR): {}",
+                    d, mx, what, HVCC_REJECTS
+                ),
+            ));
+        }
+    }
+    if has_raw {
+        let raw = parse_pd_raw_args(n)?;
+        // `self.__attributes.update(pd_raw_args)`; extern forced to "param".
+        at.min = raw.min;
+        at.max = raw.max;
+        at.default = raw.default;
+        at.raw = raw.raw;
+        kind = Some(ExternKind::Param);
+    }
+    for v in [at.min, at.max, at.default].into_iter().flatten() {
+        if !v.is_finite() {
+            return Err(ext_err(
+                n,
+                &format!(
+                    "a non-finite min / max / default `{}` (hvcc's generated C writes it as `{}f`, \
+                     which is not a C float literal)",
+                    v, v
+                ),
+            ));
+        }
+    }
+    Ok(kind.map(|k| (k, at)))
+}
+
+/// Cycle 58: pd2hv's `parse_pd_raw_args` ([P5]) on `n`'s args. Its keys are walked in a Python
+/// SET's order (the string-hash order of the process), so every case whose result depends on
+/// that order is refused; the rest is the dict hvcc builds, error for error.
+fn parse_pd_raw_args(n: &Node) -> Result<ExternAttrs, String> {
+    // replace_owl: every token's substring "owl" -> "raw" (also inside a value).
+    let toks: Vec<RawTok> = n
+        .args
+        .iter()
+        .map(|a| match a {
+            Arg::Sym(s) => RawTok::S(s.replace("owl", "raw")),
+            Arg::Num(v) => RawTok::N(*v),
+        })
+        .collect();
+    let idx = |k: &str| {
+        toks.iter()
+            .position(|t| matches!(t, RawTok::S(s) if s == k))
+    };
+    let rej = |m: String| {
+        cerr(
+            n,
+            &format!("{} (a PdRawException, an ERROR): {}", m, HVCC_REJECTS),
+        )
+    };
+    let num = |t: Option<&RawTok>| -> Result<Option<f64>, String> {
+        match t {
+            None => Ok(None),
+            Some(RawTok::N(v)) => Ok(Some(*v)),
+            Some(RawTok::S(s)) => match py_float_sym(s) {
+                Ok(v) => Ok(Some(v)),
+                Err(true) => Ok(None),
+                Err(false) => Err(ext_err(
+                    n,
+                    &format!("`{}` (Python's float() may read it as a number)", s),
+                )),
+            },
+        }
+    };
+    let mut at = ExternAttrs {
+        min: Some(0.0),
+        max: Some(1.0),
+        ..ExternAttrs::default()
+    };
+    // '@raw' / '@raw_param': raw = the next token.
+    let mut raw_vals: Vec<String> = Vec::new();
+    for key in ["@raw", "@raw_param"] {
+        if let Some(i) = idx(key) {
+            match toks.get(i + 1) {
+                None => {
+                    return Err(rej(format!(
+                        "`{}` annotation missing assigned parameter",
+                        key
+                    )))
+                }
+                Some(RawTok::S(s)) => raw_vals.push(s.clone()),
+                Some(RawTok::N(_)) => {
+                    return Err(ext_err(
+                        n,
+                        "a numeric `@raw` / `@owl` value (hvcc keeps the token's text)",
+                    ))
+                }
+            }
+        }
+    }
+    if raw_vals.len() == 2 && raw_vals[0] != raw_vals[1] {
+        return Err(ext_err(
+            n,
+            "both `@raw` and `@raw_param` with different values (hvcc's result depends on Python's \
+             set iteration order)",
+        ));
+    }
+    at.raw = raw_vals.first().cloned();
+    // '@raw' then tries min / max / default = float of the 3 tokens after its value; the
+    // first IndexError / ValueError keeps the defaults for the rest.
+    let mut from_raw: Vec<(&str, f64)> = Vec::new();
+    if let Some(i) = idx("@raw") {
+        for (k, key) in ["min", "max", "default"].into_iter().enumerate() {
+            match num(toks.get(i + 2 + k))? {
+                Some(v) => from_raw.push((key, v)),
+                None => break,
+            }
+        }
+    }
+    // '@raw_min' / '@raw_max' / '@raw_default': float of the next token, else an ERROR.
+    let mut from_key: Vec<(&str, f64)> = Vec::new();
+    for key in ["min", "max", "default"] {
+        let tag = format!("@raw_{}", key);
+        if let Some(i) = idx(&tag) {
+            match toks.get(i + 1) {
+                None => {
+                    return Err(rej(format!("`{}` annotation is missing its value", tag)));
+                }
+                t => match num(t)? {
+                    Some(v) => from_key.push((key, v)),
+                    None => {
+                        let s = match t {
+                            Some(RawTok::S(s)) => s.clone(),
+                            _ => String::new(),
+                        };
+                        return Err(rej(format!(
+                            "`{}` annotation value `{}` is not numeric",
+                            tag, s
+                        )));
+                    }
+                },
+            }
+        }
+    }
+    for (k, v) in &from_raw {
+        if let Some((_, w)) = from_key.iter().find(|(kk, _)| kk == k) {
+            if v.to_bits() != w.to_bits() {
+                return Err(ext_err(
+                    n,
+                    &format!(
+                        "`{}` set both by `@raw`'s numbers and by `@raw_{}` (hvcc's result depends \
+                         on Python's set iteration order)",
+                        k, k
+                    ),
+                ));
+            }
+        }
+    }
+    for (k, v) in from_raw.iter().chain(from_key.iter()) {
+        match *k {
+            "min" => at.min = Some(*v),
+            "max" => at.max = Some(*v),
+            _ => at.default = Some(*v),
+        }
+    }
+    if at.default.is_none() {
+        // `(attrdict["max"] - attrdict["min"]) / 2.0` -- NOT the midpoint.
+        at.default = Some((at.max.unwrap() - at.min.unwrap()) / 2.0);
+    }
+    Ok(at)
+}
+
+/// Cycle 58: hvcc's code key of an extern name ([V2] [V4]: a leading `_` before a digit).
+fn extern_key(name: &str) -> String {
+    if name.as_bytes().first().is_some_and(|b| b.is_ascii_digit()) {
+        format!("_{}", name)
+    } else {
+        name.to_string()
+    }
+}
+
+/// Cycle 58: the host parameters of `patch` (its extern receives and sends; the MIDI output
+/// abstractions' `s __hv_<x>out @hv_param` are cycle 55's and not listed, as hvcc filters them
+/// from its out parameters, [C2]). `Ok(None)`: no extern at all. Grouping ([V3]): every receive
+/// of a name is one receiver whose extern is the group's one non-None kind (two kinds: hvcc's
+/// ERROR) and whose attributes are its first non-empty dict (another, different, non-empty one:
+/// hvcc's ERROR). Sends of one name must agree too (hvcc keeps one of them in its metadata,
+/// [C2]; pdlang does not model which). Returns (descriptor, in-receiver names + kinds, extern
+/// send nodes + hash).
+#[allow(clippy::type_complexity)]
+pub fn host_params(
+    patch: &Patch,
+) -> Result<
+    Option<(
+        Vec<HostParam>,
+        Vec<(String, ExternKind)>,
+        HashMap<usize, u32>,
+    )>,
+    String,
+> {
+    let mut recv: Vec<(String, Option<(ExternKind, ExternAttrs)>, &Node)> = Vec::new();
+    let mut send: Vec<(String, (ExternKind, ExternAttrs), &Node)> = Vec::new();
+    // Names + kinds of EVERY extern receive (connected or not): each is a host receiver, so the queue
+    // accepts it (an unconnected one dispatches to nothing, as hvcc drops a message to it, [G4]).
+    let mut all_recv: BTreeMap<String, ExternKind> = BTreeMap::new();
+    let mut send_hash: HashMap<usize, u32> = HashMap::new();
+    let mut any = false;
+    // hvcc REMOVES a receive whose outlet has no connection and a send whose inlet has none
+    // (HLangReceive / HLangSend.reduce, connection format `_`, a warning; quote [V6] [V7]) before
+    // grouping, the name rule ([V1] [V2]) and the metadata, so only connected externs count there.
+    let has_out = |n: &Node| patch.edges.iter().any(|e| e.src_node == n.index);
+    let has_in = |n: &Node| patch.edges.iter().any(|e| e.dst_node == n.index);
+    for n in &patch.nodes {
+        if !(is_recv_obj(n) || is_send_obj(n)) {
+            continue;
+        }
+        if is_send_obj(n) && host_send_of(n).is_some() {
+            continue; // cycle 55's MIDI output sends
+        }
+        let d = extern_decl(n)?;
+        let Some(Arg::Sym(nm)) = n.args.first() else {
+            continue;
+        };
+        if let Some((k, _)) = &d {
+            any = true;
+            if is_recv_obj(n) {
+                all_recv.entry(nm.clone()).or_insert(*k);
+            } else {
+                send_hash.insert(n.index, hv_hash_str(nm));
+            }
+            let live = if is_recv_obj(n) {
+                has_out(n)
+            } else {
+                has_in(n)
+            };
+            if live && !extern_name_ok(nm) {
+                return Err(cerr(
+                    n,
+                    &format!(
+                        "parameter and event names may only contain alphanumeric characters or \
+                         underscore: `{}`: {}",
+                        nm, HVCC_REJECTS
+                    ),
+                ));
+            }
+        }
+        if is_recv_obj(n) {
+            if has_out(n) {
+                recv.push((nm.clone(), d, n));
+            }
+        } else if let Some(d) = d {
+            if has_in(n) {
+                send.push((nm.clone(), d, n));
+            }
+        }
+    }
+    if !any {
+        return Ok(None);
+    }
+    let mut groups: BTreeMap<String, Vec<(Option<(ExternKind, ExternAttrs)>, &Node)>> =
+        BTreeMap::new();
+    for (nm, d, n) in recv {
+        groups.entry(nm).or_default().push((d, n));
+    }
+    let mut ins: Vec<(String, String, ExternKind, ExternAttrs)> = Vec::new();
+    for (nm, g) in &groups {
+        let kinds: BTreeSet<u8> = g
+            .iter()
+            .filter_map(|(d, _)| d.as_ref().map(|(k, _)| *k as u8))
+            .collect();
+        if kinds.is_empty() {
+            continue;
+        }
+        if kinds.len() > 1 {
+            return Err(cerr(
+                g[0].1,
+                &format!(
+                    "parameter `{}` has conflicting extern types (param != event): {}",
+                    nm, HVCC_REJECTS
+                ),
+            ));
+        }
+        let kind = g
+            .iter()
+            .find_map(|(d, _)| d.as_ref().map(|(k, _)| *k))
+            .unwrap();
+        let attrs: Vec<(&ExternAttrs, &Node)> = g
+            .iter()
+            .filter_map(|(d, n)| d.as_ref().map(|(_, a)| (a, *n)))
+            .filter(|(a, _)| !a.is_empty())
+            .collect();
+        if let Some((a0, _)) = attrs.first() {
+            if let Some((_, n)) = attrs.iter().find(|(a, _)| a != a0) {
+                return Err(cerr(
+                    n,
+                    &format!(
+                        "conflicting min/max/default values for parameter `{}`: {}",
+                        nm, HVCC_REJECTS
+                    ),
+                ));
+            }
+        }
+        let a = attrs.first().map(|(a, _)| (*a).clone()).unwrap_or_default();
+        ins.push((extern_key(nm), nm.clone(), kind, a));
+    }
+    // hvcc sorts by the code KEY (`_` before a leading digit), not the name ([G1] [C2]).
+    ins.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut outs: BTreeMap<(u8, String), (String, ExternAttrs)> = BTreeMap::new();
+    for (nm, (k, a), n) in &send {
+        let key = (*k as u8, extern_key(nm));
+        if let Some((_, a0)) = outs.get(&key) {
+            if a0 != a {
+                return Err(ext_err(
+                    n,
+                    &format!(
+                        "two extern sends `{}` with different attributes (hvcc's metadata keeps \
+                         one of them; pdlang does not model which)",
+                        nm
+                    ),
+                ));
+            }
+        }
+        if outs
+            .keys()
+            .any(|(kk, s)| *kk != *k as u8 && *s == extern_key(nm))
+        {
+            return Err(ext_err(
+                n,
+                &format!("extern sends `{}` of both kinds (param and event)", nm),
+            ));
+        }
+        outs.insert(key, (nm.clone(), a.clone()));
+    }
+    // [C1] for every list (the in-parameter / in-event pair of the receives is checked first, with
+    // its cycle-47 text, by check_hvcc_rejects; `@raw` / `@owl` receives and the sends here).
+    let lists: [(&str, Vec<String>); 4] = [
+        (
+            "input parameter",
+            ins.iter()
+                .filter(|x| x.2 == ExternKind::Param)
+                .map(|x| x.0.clone())
+                .collect(),
+        ),
+        (
+            "input event",
+            ins.iter()
+                .filter(|x| x.2 == ExternKind::Event)
+                .map(|x| x.0.clone())
+                .collect(),
+        ),
+        (
+            "output parameter",
+            outs.keys()
+                .filter(|k| k.0 == 0)
+                .map(|k| k.1.clone())
+                .collect(),
+        ),
+        (
+            "output event",
+            outs.keys()
+                .filter(|k| k.0 == 1)
+                .map(|k| k.1.clone())
+                .collect(),
+        ),
+    ];
+    for (kind, keys) in &lists {
+        for i in 0..keys.len() {
+            for j in i + 1..keys.len() {
+                if keys[i].to_uppercase() == keys[j].to_uppercase() {
+                    return Err(format!(
+                        "control: conflicting {} names `{}` and `{}` (extern names become \
+                         capitalised enums; capital letters may not be the only difference): {}",
+                        kind, keys[i], keys[j], HVCC_REJECTS
+                    ));
+                }
+            }
+        }
+    }
+    let f = |v: Option<f64>| v.map(c_float_literal).unwrap_or(0.0);
+    let mut desc = Vec::new();
+    // [G4]: getParameterInfo = the extern receivers in key order (params and events together).
+    for (_, nm, k, a) in &ins {
+        let ev = *k == ExternKind::Event;
+        desc.push(HostParam {
+            name: nm.clone(),
+            hash: hv_hash_str(nm),
+            ptype: if ev { 2 } else { 0 },
+            min: if ev { 0.0 } else { f(a.min) },
+            max: if ev { 0.0 } else { f(a.max) },
+            def: if ev { 0.0 } else { f(a.default) },
+            raw: a.raw.clone().unwrap_or_default(),
+            vtype: a.typ.clone().unwrap_or_default(),
+        });
+    }
+    // [C2] [G5]: then the out parameters, then the out events, each in key order.
+    for ((k, _), (nm, a)) in &outs {
+        let ev = *k == 1;
+        desc.push(HostParam {
+            name: nm.clone(),
+            hash: hv_hash_str(nm),
+            ptype: if ev { 3 } else { 1 },
+            min: if ev { 0.0 } else { f(a.min) },
+            max: if ev { 0.0 } else { f(a.max) },
+            def: if ev { 0.0 } else { f(a.default) },
+            raw: a.raw.clone().unwrap_or_default(),
+            vtype: a.typ.clone().unwrap_or_default(),
+        });
+    }
+    // The host receivers: every extern receive name; a name a CONNECTED group declares takes that
+    // group's kind (an `@hv_event` group also takes a host bang).
+    let mut names: Vec<(String, ExternKind)> = all_recv.into_iter().collect();
+    for (nm, k) in names.iter_mut() {
+        if let Some(x) = ins.iter().find(|x| &x.1 == nm) {
+            *k = x.2;
+        }
+    }
+    Ok(Some((desc, names, send_hash)))
+}
+
+/// Cycle 58: the descriptor as text, one line per entry, in the format the parameter oracle's
+/// drivers print from `pdlang_param_info` / hvcc's `hv_getParameterInfo` + metadata
+/// (harness/param_vectors.py): `param <i> <name> hash=0x%08X type=%d min=0x%08X max=0x%08X
+/// def=0x%08X raw=<raw> vtype=<type>`, floats as IEEE-754 bits (an exact comparison).
+pub fn param_info_lines(desc: &[HostParam]) -> Vec<String> {
+    desc.iter()
+        .enumerate()
+        .map(|(i, p)| {
+            format!(
+                "param {} {} hash=0x{:08X} type={} min=0x{:08X} max=0x{:08X} def=0x{:08X} raw={} \
+                 vtype={}",
+                i,
+                p.name,
+                p.hash,
+                p.ptype,
+                p.min.to_bits(),
+                p.max.to_bits(),
+                p.def.to_bits(),
+                p.raw,
+                p.vtype
+            )
+        })
+        .collect()
+}
+
+/// Cycle 58: does `patch` hold an extern receive / send of the parameter path?
+pub fn has_host_param(patch: &Patch) -> bool {
+    patch.nodes.iter().any(|n| {
+        (is_recv_obj(n) || (is_send_obj(n) && host_send_of(n).is_none()))
+            && !matches!(extern_decl(n), Ok(None))
+    })
+}
+
+/// Cycle 58: the receive / send name of a bus node, extern or not (an extern's name is its first
+/// arg; every other node keeps `bus_name`'s rules).
+pub(super) fn qbus_name(n: &Node) -> Result<String, String> {
+    match extern_decl(n) {
+        Ok(Some(_)) => match n.args.first() {
+            Some(Arg::Sym(s)) => Ok(s.clone()),
+            _ => bus_name(n),
+        },
+        Err(e) => Err(e),
+        Ok(None) => bus_name(n),
+    }
+}
+
+pub(super) fn midi_lib(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "notein" => LIB_NOTEIN,
+        "ctlin" => LIB_CTLIN,
+        "bendin" => LIB_BENDIN,
+        "pgmin" => LIB_PGMIN,
+        "touchin" => LIB_TOUCHIN,
+        "polytouchin" => LIB_POLYTOUCHIN,
+        "midiin" => LIB_MIDIIN,
+        "midirealtimein" => LIB_MIDIREALTIMEIN,
+        // Cycle 55: the MIDI output objects.
+        "noteout" => LIB_NOTEOUT,
+        "ctlout" => LIB_CTLOUT,
+        "bendout" => LIB_BENDOUT,
+        "pgmout" => LIB_PGMOUT,
+        "touchout" => LIB_TOUCHOUT,
+        "polytouchout" => LIB_POLYTOUCHOUT,
+        _ => return None,
+    })
+}
+
+/// Cycle 54: a patch with a MIDI input object goes to the run-time queue path; only when no edge
+/// joins a signal object and a control object (the queue is control-only).
+pub(super) fn midi_decoupled(patch: &Patch) -> bool {
+    patch
+        .edges
+        .iter()
+        .all(|e| match (patch.node(e.src_node), patch.node(e.dst_node)) {
+            (Some(s), Some(d)) => is_signal_obj(s) == is_signal_obj(d),
+            _ => false,
+        })
+}
+
+/// Cycle 59 (B67): a run-time message into an `osc~`'s PHASE inlet (sPhasor_k_onMessage inlet 1, quotes
+/// paramsig-cycle59 [S4]: `phase = (hv_uint32_t)(wrap01(p) * 2^32)` with hvcc's while-loop wrap) is not
+/// lowered on the run-time queue (hvcc accepts it).
+pub const QUEUE_OSC_PHASE_REFUSAL: &str = "a run-time message into the phase inlet of `osc~` is not \
+     lowered (B67: the run-time control queue drives an osc~'s frequency inlet only; hvcc accepts it)";
+
+/// Cycle 68 (w1-fm4, Rule E): a CONSTANT phase on the run-time queue whose hvcc wrap (`while (p < 0) p += 1; while
+/// (p > 1) p -= 1;`, quotes fm4-cycle68 [O4] [O5]) ends at exactly 1.0 or is not finite: `(hv_uint32_t)(p * 2^32)` is
+/// undefined in C there.
+pub const QUEUE_OSC_PHASE_WRAP_REFUSAL: &str = "a run-time-queue message into the phase inlet of `osc~` whose phase \
+     wraps to exactly 1.0 or is not finite ((hv_uint32_t)(p * 2^32) is undefined in C) is not lowered";
+
+/// Cycle 67 (w1-fm3, Rule C): a queue-lowered `snapshot~` in a patch that also has an `env~` (their joint signal
+/// order on the queue is not modelled).
+pub const QUEUE_SNAP_ENV_REFUSAL: &str = "a run-time-queue `snapshot~` in a patch that also has an `env~` is not \
+     lowered (their joint hvcc signal order on the run-time queue is not modelled; hvcc accepts it)";
+
+/// Cycle 59 (B67): hvcc REJECTS a signal binop inlet fed by both a signal and a control connection
+/// (HLangBinop.reduce, quotes paramsig-cycle59 [V2]: "A binary operator cannot have both a signal and control
+/// connection to the same inlet").
+pub const MIXED_INLET_REFUSAL: &str = "a signal binop inlet has both a signal and a control connection \
+     (hvcc rejects it: \"A binary operator cannot have both a signal and control connection to the same inlet\")";
+
+/// Cycle 59: the first (node order) VANILLA signal binop with an inlet fed by a signal AND a control edge.
+pub(super) fn mixed_binop_inlet(p: &Patch) -> Option<&Node> {
+    let is_sig = |i: usize| {
+        p.node(i)
+            .map(|n| {
+                is_signal_obj(n) && !matches!(n.name.as_str(), "snapshot~" | "threshold~" | "env~")
+            })
+            .unwrap_or(false)
+    };
+    p.nodes.iter().find(|n| {
+        n.kind == NodeKind::Object
+            && VANILLA_SIG_BINOPS.contains(&n.name.as_str())
+            && (0..2).any(|inlet| {
+                let ins: Vec<&Edge> = p
+                    .edges
+                    .iter()
+                    .filter(|e| e.dst_node == n.index && e.dst_inlet == inlet)
+                    .collect();
+                ins.iter().any(|e| is_sig(e.src_node)) && ins.iter().any(|e| !is_sig(e.src_node))
+            })
+    })
+}
+
+/// Cycle 59 (B67): is `n` a signal object the run-time queue writes: a `sig~` (incl. pd2hv's inserted
+/// binop var, [P1] [P3]) with a CONTROL edge into inlet 0 and no signal edge, or an `osc~` with a control
+/// edge into inlet 0 or 1 and NO signal on its frequency inlet 0 (its inner phasor is `__phasor_k~f`, [V3])?
+pub(super) fn q_sig_target(p: &Patch, n: &Node) -> bool {
+    q_sig_target_c62(p, n)
+        || q_line_target(p, n)
+        || q_bp_target(p, n)
+        || q_phasor_target(p, n)
+        || q_lop_target(p, n)
+        || q_osc_phase_target(p, n)
+        || q_vcf_target(p, n)
+}
+
+/// Cycle 69 (w1-fm5, quotes fm5-cycle69 [V1]): a `vcf~` whose q inlet 2 has at least one edge, every one from a
+/// CONTROL object, and every edge into its signal inlets 0 / 1 from a SIGNAL object (nothing into another inlet):
+/// the queue runs libs/pd vcf~.pd's q chain (`[f $1]` -> `[moses 1e-05]` -> invq / ampcorrect / min~ right) on each
+/// q message ([`vcf_q_values`] at run time).
+pub(super) fn q_vcf_target(p: &Patch, n: &Node) -> bool {
+    if n.kind != NodeKind::Object || n.name != "vcf~" {
+        return false;
+    }
+    let ins: Vec<&Edge> = p.edges.iter().filter(|e| e.dst_node == n.index).collect();
+    let is_sig = |e: &Edge| p.node(e.src_node).map(is_signal_obj).unwrap_or(false);
+    ins.iter().any(|e| e.dst_inlet == 2)
+        && ins.iter().all(|e| match e.dst_inlet {
+            0 | 1 => is_sig(e),
+            2 => !is_sig(e),
+            _ => false,
+        })
+}
+
+/// Cycle 69 (w1-fm5): libs/pd vcf~.pd's q chain folded for a q value (quotes fm5-cycle69 [V1] [V9] [V10]), cBinop
+/// f32 ops in hvcc's order: `[moses 1e-05]` right (q >= 1e-05f): min~ right = q, invq = 1 / q, ampcorrect = 2 -
+/// 2 / (q + 2); left (q < 1e-05f, or NaN: `>=` is false): min~ right = -1, invq = -1, ampcorrect = 2 - 2 / (0 + 2)
+/// = 1 (msg 0 -> `+ 2` -> msg `2 $1` -> `/` -> msg `2 $1` -> `-`). Returns [min~ right, invq, ampcorrect].
+pub fn vcf_q_values(q: f32) -> [f32; 3] {
+    let thr = c_float_literal(1e-05);
+    if rt_binop(BinOp::Gte, q, thr) != 0.0 {
+        let invq = rt_binop(BinOp::Div, 1.0, q);
+        let s = rt_binop(BinOp::Add, q, 2.0);
+        let d = rt_binop(BinOp::Div, 2.0, s);
+        [q, invq, rt_binop(BinOp::Sub, 2.0, d)]
+    } else {
+        let s = rt_binop(BinOp::Add, 0.0, 2.0);
+        let d = rt_binop(BinOp::Div, 2.0, s);
+        [-1.0, -1.0, rt_binop(BinOp::Sub, 2.0, d)]
+    }
+}
+
+/// Cycle 68 (w1-fm4, Rule D, quotes fm4-cycle68 [L1] [L2]): a `lop~` / `hip~` whose cutoff inlet 1 has at least one
+/// edge, every one from a CONTROL object, every edge into its signal inlet 0 from a SIGNAL object, and no edge into
+/// any other inlet: the queue runs libs/pd lop~.pd / hip~.pd's coefficient chain on each cutoff message.
+pub(super) fn q_lop_target(p: &Patch, n: &Node) -> bool {
+    if n.kind != NodeKind::Object || !matches!(n.name.as_str(), "lop~" | "hip~") {
+        return false;
+    }
+    let ins: Vec<&Edge> = p.edges.iter().filter(|e| e.dst_node == n.index).collect();
+    let is_sig = |e: &Edge| p.node(e.src_node).map(is_signal_obj).unwrap_or(false);
+    ins.iter().any(|e| e.dst_inlet == 1)
+        && ins.iter().all(|e| match e.dst_inlet {
+            0 => is_sig(e),
+            1 => !is_sig(e),
+            _ => false,
+        })
+}
+
+/// Cycle 68 (w1-fm4, Rule E, quotes [O1] [O2] [O4]): an `osc~` with a SIGNAL frequency (every inlet-0 edge from a
+/// signal object, at least one: HLangPhasor's `__phasor~f`) and at least one CONTROL edge into its phase inlet 1
+/// (every inlet-1 edge from a control object): the queue sets the phase (sPhasor_onMessage inlet 1).
+pub(super) fn q_osc_phase_target(p: &Patch, n: &Node) -> bool {
+    if n.kind != NodeKind::Object || n.name != "osc~" {
+        return false;
+    }
+    let ins: Vec<&Edge> = p.edges.iter().filter(|e| e.dst_node == n.index).collect();
+    let is_sig = |e: &Edge| p.node(e.src_node).map(is_signal_obj).unwrap_or(false);
+    ins.iter().any(|e| e.dst_inlet == 0)
+        && ins.iter().any(|e| e.dst_inlet == 1)
+        && ins.iter().all(|e| match e.dst_inlet {
+            0 => is_sig(e),
+            1 => !is_sig(e),
+            _ => false,
+        })
+}
+
+/// Cycle 68 (w1-fm4, Rule E): an osc~ the queue drives that has a CONTROL edge into its phase inlet 1 (either
+/// [`q_osc_phase_target`] or the k-rate frequency target of cycle 59 with a phase edge).
+pub(super) fn q_has_phase_edge(p: &Patch, n: &Node) -> bool {
+    n.kind == NodeKind::Object
+        && n.name == "osc~"
+        && p.edges.iter().any(|e| {
+            e.dst_node == n.index
+                && e.dst_inlet == 1
+                && !p.node(e.src_node).map(is_signal_obj).unwrap_or(false)
+        })
+}
+
+/// Cycle 67 (w1-fm3, quotes fm3-cycle67 [P1]-[P5]): a `phasor~` whose every incoming edge is a CONTROL edge into its
+/// frequency inlet 0 (at least one; nothing into the phase inlet 1): HLangPhasor's `__phasor_k~f`, its increment
+/// driven by the queue exactly as an osc~'s frequency (sPhasor_k_updateFrequency).
+pub(super) fn q_phasor_target(p: &Patch, n: &Node) -> bool {
+    if n.kind != NodeKind::Object || n.name != "phasor~" {
+        return false;
+    }
+    let ins: Vec<&Edge> = p.edges.iter().filter(|e| e.dst_node == n.index).collect();
+    let is_sig = |e: &Edge| p.node(e.src_node).map(is_signal_obj).unwrap_or(false);
+    !ins.is_empty() && ins.iter().all(|e| !is_sig(e) && e.dst_inlet == 0)
+}
+
+/// Cycle 63 (B70): a `line~` with a CONTROL edge and no signal edge (libs/pd/line~.pd: both inlets go to
+/// heavy `__line~f`, which ignores the inlet, quotes fire1-cycle63 [L1] [L4]): the queue drives its state.
+pub(super) fn q_line_target(p: &Patch, n: &Node) -> bool {
+    if n.kind != NodeKind::Object || n.name != "line~" {
+        return false;
+    }
+    let ins: Vec<&Edge> = p.edges.iter().filter(|e| e.dst_node == n.index).collect();
+    let is_sig = |e: &Edge| p.node(e.src_node).map(is_signal_obj).unwrap_or(false);
+    !ins.is_empty() && ins.iter().all(|e| !is_sig(e) && e.dst_inlet <= 1)
+}
+
+/// Cycle 63 (B70): a `bp~` whose centre-frequency inlet 1 has a CONTROL edge, with no edge into its q
+/// inlet 2 and no control edge into its signal inlet 0 (quotes [B1]: each fc message reruns bp~'s
+/// coefficient chain with the creation q and the loadbang's sample rate).
+pub(super) fn q_bp_target(p: &Patch, n: &Node) -> bool {
+    if n.kind != NodeKind::Object || n.name != "bp~" {
+        return false;
+    }
+    let ins: Vec<&Edge> = p.edges.iter().filter(|e| e.dst_node == n.index).collect();
+    let is_sig = |e: &Edge| p.node(e.src_node).map(is_signal_obj).unwrap_or(false);
+    ins.iter().any(|e| e.dst_inlet == 1)
+        && ins.iter().all(|e| match e.dst_inlet {
+            0 => is_sig(e),
+            1 => !is_sig(e),
+            _ => false,
+        })
+}
+
+/// Cycle 59 (B67): the cycle-59..62 queue signal targets (`sig~`, `osc~`), kept so that a patch only the
+/// cycle-63 targets make eligible keeps its earlier refusal text when the queue refuses it (B26).
+pub(super) fn q_sig_target_c62(p: &Patch, n: &Node) -> bool {
+    if n.kind != NodeKind::Object || !matches!(n.name.as_str(), "sig~" | "osc~") {
+        return false;
+    }
+    let ins: Vec<&Edge> = p.edges.iter().filter(|e| e.dst_node == n.index).collect();
+    let is_sig = |e: &Edge| p.node(e.src_node).map(is_signal_obj).unwrap_or(false);
+    let ctl = ins.iter().any(|e| !is_sig(e));
+    let sig0 = ins.iter().any(|e| e.dst_inlet == 0 && is_sig(e));
+    ctl && !sig0 && (n.name == "osc~" || ins.iter().all(|e| e.dst_inlet == 0))
+}
+
+/// Cycle 59 (B67): a host-parameter patch whose control part meets the signal graph ONLY through
+/// edges from a control object into a run-time queue signal target ([`q_sig_target`]); no signal ->
+/// control edge. (`midi_decoupled` patches pass trivially.)
+pub(super) fn param_coupling_ok(patch: &Patch) -> bool {
+    param_coupling_with(patch, q_sig_target)
+}
+
+/// Cycle 63: [`param_coupling_ok`] with the cycle-59..62 targets only.
+pub(super) fn param_coupling_ok_c62(patch: &Patch) -> bool {
+    param_coupling_with(patch, q_sig_target_c62)
+}
+
+/// Cycle 67 (w1-fm3, Rule C, quotes fm3-cycle67 [S1] [S2]): a `snapshot~` the run-time queue lowers: every incoming
+/// edge into inlet 0 (its one `inlet~ -~>`), at least one from a SIGNAL object and at least one from a control
+/// object (the message that arms it).
+pub(super) fn q_snap_node(p: &Patch, n: &Node) -> bool {
+    if n.kind != NodeKind::Object || n.name != "snapshot~" {
+        return false;
+    }
+    let ins: Vec<&Edge> = p.edges.iter().filter(|e| e.dst_node == n.index).collect();
+    let is_sig = |e: &Edge| p.node(e.src_node).map(is_signal_obj).unwrap_or(false);
+    ins.iter().all(|e| e.dst_inlet == 0)
+        && ins.iter().any(|e| is_sig(e))
+        && ins.iter().any(|e| !is_sig(e))
+}
+
+/// Cycle 67 (w1-fm3): the HOST-PARAMETER path's coupling check: [`param_coupling_ok`] plus a [`q_snap_node`]
+/// `snapshot~` in both directions (a control edge into it, an edge out of it into a control object). Only the
+/// host-parameter route uses it (every other route keeps its own check, B26).
+pub(super) fn param_coupling_ok_c67(patch: &Patch) -> bool {
+    patch
+        .edges
+        .iter()
+        .all(|e| match (patch.node(e.src_node), patch.node(e.dst_node)) {
+            (Some(s), Some(d)) => param_edge_ok_c67(patch, s, d),
+            _ => false,
+        })
+}
+
+fn param_edge_ok_c67(patch: &Patch, s: &Node, d: &Node) -> bool {
+    if q_snap_node(patch, s) && !is_signal_obj(d) {
+        return true;
+    }
+    is_signal_obj(s) == is_signal_obj(d)
+        || (!is_signal_obj(s) && (q_sig_target(patch, d) || q_snap_node(patch, d)))
+}
+
+fn param_coupling_with(patch: &Patch, tgt: fn(&Patch, &Node) -> bool) -> bool {
+    patch
+        .edges
+        .iter()
+        .all(|e| match (patch.node(e.src_node), patch.node(e.dst_node)) {
+            (Some(s), Some(d)) => {
+                is_signal_obj(s) == is_signal_obj(d) || (!is_signal_obj(s) && tgt(patch, d))
+            }
+            _ => false,
+        })
+}
+
+/// Cycle 67 (w1-fm3 step 1, unmask): the coupling edges [`param_coupling_ok`] rejects, in edge order, each
+/// described as `<kind>: `S` (node a) outlet o -> `D` (node b) inlet i`. Measurement / diagnostics only.
+pub fn param_coupling_failures(patch: &Patch) -> Vec<String> {
+    let mut out = Vec::new();
+    for e in &patch.edges {
+        let (Some(s), Some(d)) = (patch.node(e.src_node), patch.node(e.dst_node)) else {
+            out.push(format!(
+                "an edge to a missing node: node {} outlet {} -> node {} inlet {}",
+                e.src_node, e.src_outlet, e.dst_node, e.dst_inlet
+            ));
+            continue;
+        };
+        let ok = param_edge_ok_c67(patch, s, d);
+        if ok {
+            continue;
+        }
+        let kind = if is_signal_obj(s) {
+            "a signal -> control edge"
+        } else {
+            "a control edge into a signal object the queue does not drive"
+        };
+        out.push(format!(
+            "{}: `{}` (node {}) outlet {} -> `{}` (node {}) inlet {}",
+            kind, s.name, s.index, e.src_outlet, d.name, d.index, e.dst_inlet
+        ));
+    }
+    out
+}
+
+/// Cycle 67 (w1-fm3 step 1): [`PARAM_SIGNAL_REFUSAL`] (kept, B26) with the true cause appended: `cause` is the
+/// failing coupling ([`param_coupling_failures`]'s first) or the class check's / queue's own refusal.
+pub(super) fn param_signal_refusal_with(n: &Node, cause: &str) -> String {
+    format!(
+        "{}; the run-time control queue refuses it: {}",
+        cerr(n, PARAM_SIGNAL_REFUSAL),
+        cause
+    )
+}
+
+/// Cycle 67 (w1-fm3 step 1, measurement only, `pdlang dev queue-diag --all`): EVERY reason the run-time queue
+/// path refuses `patch` (already front-end rewritten), not only the first: (1) each coupling edge
+/// [`param_coupling_ok`] rejects; (2) the class check (env~ admitted) and [`build_queue`] run repeatedly, each
+/// refusal recorded and its node removed (with its edges) before the next run, until both pass or 400 rounds.
+/// Removing a node is a CENSUS approximation (a later refusal may only exist because of the removal, or be hidden
+/// by it); it is never used to compile anything.
+pub fn queue_census(patch: &Patch) -> Vec<String> {
+    let mut out: Vec<String> = param_coupling_failures(patch)
+        .into_iter()
+        .map(|s| format!("coupling: {}", s))
+        .collect();
+    let mut p = patch.clone();
+    for _ in 0..400 {
+        let r = check_lowered_classes_env(&p, true, true)
+            .map(|_| ())
+            .and_then(|_| build_queue(&p).map(|_| ()));
+        let Err(e) = r else {
+            out.push("queue: OK after the removals above".to_string());
+            return out;
+        };
+        let idx = e
+            .find("(node ")
+            .and_then(|i| e[i + 6..].split(')').next())
+            .and_then(|s| s.trim().parse::<usize>().ok());
+        out.push(format!("refusal: {}", e));
+        match idx {
+            Some(i) if p.node(i).is_some() => {
+                p.nodes.retain(|n| n.index != i);
+                p.edges.retain(|ed| ed.src_node != i && ed.dst_node != i);
+            }
+            _ => {
+                out.push("stop: the refusal names no node to remove".to_string());
+                return out;
+            }
+        }
+    }
+    out.push("stop: 400 rounds".to_string());
+    out
+}
+
+/// Cycle 60 (B69 a): the static path's refusal of a run-time timed class (`metro`, `pipe`, `timer`, ...): the
+/// exact text of [`refused_reason`]'s arm (B26).
+pub(super) const STATIC_RUNTIME_TIMED_REFUSAL: &str =
+    "a periodic / runtime-timed control object is outside the static loadbang schedule";
+
+/// Cycle 60 (B69 a): a patch with no host parameter / MIDI object whose control part IS coupled to the signal graph,
+/// and only through the cycle-59 run-time queue targets ([`param_coupling_ok`]; no signal -> control edge, no binop
+/// inlet fed by a signal and a control edge).
+fn coupled_queue_eligible(patch: &Patch) -> bool {
+    !midi_decoupled(patch) && param_coupling_ok(patch) && mixed_binop_inlet(patch).is_none()
+}
+
+/// Cycle 63: [`coupled_queue_eligible`] with the cycle-59..62 targets only.
+pub(super) fn coupled_queue_eligible_c62(patch: &Patch) -> bool {
+    !midi_decoupled(patch) && param_coupling_ok_c62(patch) && mixed_binop_inlet(patch).is_none()
+}
+
+/// Cycle 63 (B54 / B70): a coupled patch the static path refused that the run-time queue may now lower: it
+/// is queue-eligible with the cycle-63 targets and has a queue-driven `line~` / `bp~` centre frequency, or
+/// a `random` with the build's seeds supplied. A queue error keeps the static text unchanged (B26).
+pub(super) fn c63_queue_entry(patch: &Patch) -> bool {
+    coupled_queue_eligible(patch)
+        && (patch
+            .nodes
+            .iter()
+            .any(|n| q_line_target(patch, n) || q_bp_target(patch, n))
+            || (patch.random_seeds.is_some()
+                && patch
+                    .nodes
+                    .iter()
+                    .any(|n| n.kind == NodeKind::Object && n.name == "random"))
+            // Cycle 70 (w1-fm6, Rule I): a `vcf~` q driven on ANY control route (a delay's output, a loadbang
+            // msg, ...), not only a host parameter: hvcc runs the same q chain whatever sends the message
+            // (quotes fm6-cycle70 [C1]-[C7]; judge probe j69b).
+            || patch.nodes.iter().any(|n| q_vcf_target(patch, n)))
+}
+
+/// Cycle 70 (w1-fm6): [`c63_queue_entry`] holds for this patch ONLY because of a queue-driven `vcf~` q.
+pub(super) fn c63_vcf_only_entry(patch: &Patch) -> bool {
+    patch.nodes.iter().any(|n| q_vcf_target(patch, n))
+        && !patch
+            .nodes
+            .iter()
+            .any(|n| q_line_target(patch, n) || q_bp_target(patch, n))
+        && !(patch.random_seeds.is_some()
+            && patch
+                .nodes
+                .iter()
+                .any(|n| n.kind == NodeKind::Object && n.name == "random"))
+}
+
+/// Cycle 64 (B70): the largest `env~` window lowered (its state is 3 * window words of the queue block).
+pub const ENV_MAX_WINDOW: u32 = 16384;
+
+/// Cycle 64 (B70): an `env~` the run-time queue lowers: one or more SIGNAL edges into inlet 0 only (no
+/// message into it: heavy `__env~f` has a signal inlet only, quotes fire2-cycle64 [E2]) and at least one
+/// edge out of its control outlet.
+fn q_env_source(p: &Patch, n: &Node) -> bool {
+    if n.kind != NodeKind::Object || n.name != "env~" {
+        return false;
+    }
+    let ins: Vec<&Edge> = p.edges.iter().filter(|e| e.dst_node == n.index).collect();
+    let is_sig = |e: &Edge| {
+        p.node(e.src_node)
+            .map(crate::pdparse::sig_src_node)
+            .unwrap_or(false)
+    };
+    !ins.is_empty()
+        && ins.iter().all(|e| e.dst_inlet == 0 && is_sig(e))
+        && p.edges.iter().any(|e| e.src_node == n.index)
+}
+
+/// Cycle 64 (B70): `env~`'s window / period as hvcc builds them: libs/pd/env~.pd's `@hv_arg $1 windowSize float
+/// 1024` / `$2 period float 512` ([E1]), ir2c's `int(...)` (Python truncation, [E3]), then sEnv_init's
+/// HV_SIMD_NONE clamps ([E5]: window <= 1 -> 1; period <= 1 -> 1, period > window -> window).
+pub fn env_args(n: &Node) -> Result<(u32, u32), String> {
+    let arg = |k: usize, d: f64| -> Result<f64, String> {
+        match n.args.get(k) {
+            None => Ok(d),
+            Some(a) => match a.as_num() {
+                Some(v) if v.is_finite() => Ok(v),
+                _ => Err(cerr(
+                    n,
+                    "an `env~` window / period that is not a finite number is not supported",
+                )),
+            },
+        }
+    };
+    let w = arg(0, 1024.0)?.trunc();
+    let p = arg(1, 512.0)?.trunc();
+    if w > ENV_MAX_WINDOW as f64 {
+        return Err(cerr(
+            n,
+            "an `env~` window above 16384 samples is not supported (cycle 64)",
+        ));
+    }
+    let w = if w <= 1.0 { 1u32 } else { w as u32 };
+    let p = if p <= 1.0 {
+        1u32
+    } else if p > w as f64 {
+        w
+    } else {
+        p as u32
+    };
+    Ok((w, p))
+}
+
+/// Cycle 64 (B70): [`param_coupling_ok`] that also admits an edge out of a [`q_env_source`] `env~` into a control
+/// object (its message enters the run-time queue).
+fn param_coupling_c64(patch: &Patch) -> bool {
+    patch
+        .edges
+        .iter()
+        .all(|e| match (patch.node(e.src_node), patch.node(e.dst_node)) {
+            (Some(s), Some(d)) => {
+                if s.kind == NodeKind::Object && s.name == "env~" {
+                    // env~ -> control: the queue; env~ -> a signal object: refused (it has no signal outlet).
+                    !is_signal_obj(d) && q_env_source(patch, s)
+                } else {
+                    is_signal_obj(s) == is_signal_obj(d)
+                        || (!is_signal_obj(s) && q_sig_target(patch, d))
+                }
+            }
+            _ => false,
+        })
+}
+
+/// Cycle 64 (B70): a coupled patch the static path refused, with at least one `env~` and every `env~` a
+/// [`q_env_source`], whose every other coupling is a cycle-63 queue target. Patches without a connected `env~`
+/// never take this entry (their routes and texts are unchanged); a queue error keeps the static text (B26).
+pub(super) fn c64_queue_entry(patch: &Patch) -> bool {
+    let envs: Vec<&Node> = patch
+        .nodes
+        .iter()
+        .filter(|n| n.kind == NodeKind::Object && n.name == "env~")
+        .collect();
+    !envs.is_empty()
+        && envs.iter().all(|n| q_env_source(patch, n))
+        && !midi_decoupled(patch)
+        && param_coupling_c64(patch)
+        && mixed_binop_inlet(patch).is_none()
+}
+
+/// Cycle 63 (B54): the user `random` boxes in FILE order (record order across canvases, hvcc's
+/// `cRandom_init` order, quotes [R5]): a flattened sub-patch node by its file position, else its index.
+pub fn random_boxes(patch: &Patch) -> Vec<usize> {
+    let mut v: Vec<(usize, usize)> = patch
+        .nodes
+        .iter()
+        .filter(|n| n.kind == NodeKind::Object && n.name == "random")
+        .map(|n| {
+            (
+                patch.nesting.get(&n.index).map(|x| x.1).unwrap_or(n.index),
+                n.index,
+            )
+        })
+        .collect();
+    v.sort_unstable();
+    v.into_iter().map(|x| x.1).collect()
+}
+
+/// Cycle 63 (B54): each user `random` box's initial `__random` state from the build's seeds
+/// (`cRandom_init`: `state = seed != 0 ? seed : 1`, an int into a hv_uint32_t, quotes [R4]); empty
+/// without seeds. A seed count other than the box count, or a seed outside C's int, is an error.
+pub fn random_seed_map(patch: &Patch) -> Result<HashMap<usize, u32>, String> {
+    let seeds = match &patch.random_seeds {
+        None => return Ok(HashMap::new()),
+        Some(s) => s,
+    };
+    let boxes = random_boxes(patch);
+    if seeds.len() != boxes.len() {
+        return Err(format!(
+            "patch has {} random object(s) but {} random seed(s) were supplied",
+            boxes.len(),
+            seeds.len()
+        ));
+    }
+    let mut m = HashMap::new();
+    for (b, s) in boxes.iter().zip(seeds) {
+        let s32 = i32::try_from(*s).map_err(|_| {
+            format!(
+                "random seed {} is not a C int (cRandom_init takes an int)",
+                s
+            )
+        })?;
+        m.insert(*b, if s32 != 0 { s32 as u32 } else { 1 });
+    }
+    Ok(m)
+}
+
+/// Cycle 59 / 60: the plan of a run-time queue whose `sig~` / `osc~` cells the signal walk reads (the signal walk
+/// accepts the queue's sig~ / osc~ targets as message-driven ones).
+pub(super) fn queue_plan_with_signal_cells(patch: &Patch, q: QueuePlan) -> ControlPlan {
+    let sigs = q
+        .sig_cells
+        .iter()
+        .map(|(node, c)| (*node, q.cells[*c as usize]))
+        .collect();
+    let oscs = q.osc_cells.iter().map(|(node, _)| *node).collect();
+    ControlPlan {
+        queue: Some(q),
+        sigs,
+        oscs,
+        phasors: queue_signal_phasors(patch),
+        ..ControlPlan::default()
+    }
+}
+
+/// Cycle 70 (w1-fm6, Rule H): on the run-time queue, every `phasor~` whose frequency inlet 0 takes only SIGNAL
+/// edges (>= 1) and whose phase inlet 1 takes nothing is hvcc's signal-rate `__phasor~f` (HLangPhasor.reduce,
+/// format `f_`, quotes fm6-cycle70 [H1]) -- the same `PhasorMode::Signal` slice0 has lowered on the static path since
+/// cycle 35 (FascinationMachine III's random_source.pd: `sig~` -> `phasor~`). Node order.
+pub(super) fn queue_signal_phasors(patch: &Patch) -> Vec<(usize, PhasorMode)> {
+    patch
+        .nodes
+        .iter()
+        .filter(|n| n.kind == NodeKind::Object && n.name == "phasor~")
+        .filter(|n| {
+            let ins: Vec<&Edge> = patch
+                .edges
+                .iter()
+                .filter(|e| e.dst_node == n.index)
+                .collect();
+            !ins.is_empty()
+                && ins.iter().all(|e| {
+                    e.dst_inlet == 0
+                        && patch
+                            .node(e.src_node)
+                            .map(crate::pdparse::sig_src_node)
+                            .unwrap_or(false)
+                })
+        })
+        .map(|n| (n.index, PhasorMode::Signal))
+        .collect()
+}
+
+const QUEUE_NEW: [&str; 21] = [
+    // Cycle 73 (w1-fm9): a `set` of another table into a queue-driven `tabread`.
+    QUEUE_TABSET_REFUSAL,
+    PARAM_SIGNAL_REFUSAL,
+    QUEUE_OSC_PHASE_REFUSAL,
+    QUEUE_OSC_PHASE_WRAP_REFUSAL,
+    PARAM_SHAPE_REFUSAL,
+    PARAM_SEND_SHAPE_REFUSAL,
+    MIDI_SIGNAL_REFUSAL,
+    MIDI_OUT_SIGNAL_REFUSAL,
+    MIDIOUT_REFUSAL,
+    HOST_SEND_SHAPE_REFUSAL,
+    QUEUE_OBJ_REFUSAL,
+    QUEUE_BINOP_REFUSAL,
+    QUEUE_UNOP_REFUSAL,
+    QUEUE_REMOTE_REFUSAL,
+    QUEUE_SLOTS_REFUSAL,
+    QUEUE_FLUSH_REFUSAL,
+    QUEUE_PERIOD_REFUSAL,
+    QUEUE_HOST_REFUSAL,
+    QUEUE_SIZE_REFUSAL,
+    QUEUE_VALUE_REFUSAL,
+    QUEUE_ARGS_REFUSAL,
+];
+
+pub(super) fn is_new_queue_refusal(e: &str) -> bool {
+    QUEUE_NEW.iter().any(|t| e.contains(t))
+}
+
+/// Upper bound on the statements of all dispatch bodies together. Cycle 74 (w1-fm10, B77 (b)): of the SHARED program
+/// the IR emits (every target `sbody` / flat body plus every outlined [`QProc`]; an `If` is 1 + its arms, a `Call`
+/// is 1).
+pub const MAX_QUEUE_STMTS: usize = 50_000;
+/// Cycle 74 (w1-fm10, B77 (b)): upper bound on the FLAT (fully inlined) program the analyses walk (the pending-slot
+/// proof, the timing bound, the flush check). FascinationMachine I is 55 643 statements flat.
+pub const MAX_QUEUE_FLAT_STMTS: usize = 1_000_000;
+/// Upper bound on the dispatch targets (delay x message shape).
+pub const MAX_QUEUE_TARGETS: usize = 256;

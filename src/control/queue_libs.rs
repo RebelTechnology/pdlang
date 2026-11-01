@@ -1,0 +1,414 @@
+//! Run-time queue path: libs/pd abstraction templates and the queue expansion.
+
+use super::*;
+
+// ---- the queue path: libs/pd abstractions -----------------------------------------
+
+/// The `\$k` value of an abstraction arg: the creation arg, else the `@hv_arg` default.
+fn lib_dollar(tok: &str, vals: &[Arg]) -> Option<Arg> {
+    let k: usize = tok.strip_prefix("\\$")?.parse().ok()?;
+    vals.get(k.checked_sub(1)?).cloned()
+}
+
+/// pd2hv's `graph_from_canvas` for the flat abstractions pdlang embeds verbatim
+/// (`LIB_*`): one object per record (`#X text` a comment), a `pd @hv_obj <type>
+/// args` sub-canvas = the heavy object `@hv <type>` (its inner records ignored),
+/// `\$k` resolved against the creation args or the `@hv_arg` defaults
+/// (`PdParser.__resolve_object_args`), inlets / outlets ordered by x (stable),
+/// `, f N` width suffixes stripped.
+pub(super) fn lib_template(src: &str, n: &Node) -> Result<Tmpl, String> {
+    lib_template_opts(src, n, false)
+}
+
+/// Cycle 54: `zero_default` = pd2hv's reading of a `\$k` that has neither a creation arg nor an
+/// `@hv_arg` default: "0" (`PdParser.__resolve_object_args`, quotes [A1]); the abstraction then
+/// takes as many args as its highest `\$k` (the MIDI input objects, which declare no `@hv_arg`).
+fn lib_template_opts(src: &str, n: &Node, zero_default: bool) -> Result<Tmpl, String> {
+    let mut recs: Vec<Vec<String>> = Vec::new();
+    let mut cur = String::new();
+    for li in src.lines() {
+        let li = li.trim_end();
+        if !cur.is_empty() {
+            cur.push(' ');
+        }
+        cur.push_str(li);
+        if cur.ends_with(';') && !cur.ends_with("\\;") {
+            let mut r = cur[..cur.len() - 1].to_string();
+            if let Some(p) = r.rfind(", f ") {
+                if r[p + 4..].chars().all(|c| c.is_ascii_digit()) && p + 4 < r.len() {
+                    r.truncate(p);
+                }
+            }
+            recs.push(r.split(' ').map(|t| t.to_string()).collect());
+            cur.clear();
+        }
+    }
+    // @hv_arg defaults of the ROOT canvas.
+    let mut defaults: Vec<(usize, Arg)> = Vec::new();
+    {
+        let mut depth = 0;
+        for t in &recs {
+            if t[0] == "#N" && t[1] == "canvas" {
+                depth += 1;
+            } else if t[0] == "#X" && t[1] == "restore" {
+                depth -= 1;
+            } else if depth == 1
+                && t[0] == "#X"
+                && t[1] == "text"
+                && t.get(4).map(|s| s.as_str()) == Some("@hv_arg")
+            {
+                let k: usize = t[5]
+                    .trim_start_matches("\\$")
+                    .parse()
+                    .map_err(|_| "lib @hv_arg".to_string())?;
+                let v = match t[7].as_str() {
+                    "float" | "int" => Arg::Num(
+                        t[8].parse()
+                            .map_err(|_| "lib @hv_arg default".to_string())?,
+                    ),
+                    _ => Arg::Sym(t[8].clone()),
+                };
+                defaults.push((k, v));
+            }
+        }
+    }
+    let mut nargs = defaults.iter().map(|(k, _)| *k).max().unwrap_or(0);
+    if zero_default {
+        for t in &recs {
+            for tok in t.iter().skip(2) {
+                let mut rest = tok.as_str();
+                while let Some(i) = rest.find("\\$") {
+                    let digits: String = rest[i + 2..]
+                        .chars()
+                        .take_while(|c| c.is_ascii_digit())
+                        .collect();
+                    if let Ok(k) = digits.parse::<usize>() {
+                        nargs = nargs.max(k);
+                    }
+                    rest = &rest[i + 2..];
+                }
+            }
+        }
+    }
+    if n.args.len() > nargs {
+        return Err(cerr(
+            n,
+            &format!(
+                "{}: `{}` takes at most {} creation arg(s) in hvcc's libs/pd/{}.pd",
+                QUEUE_ARGS_REFUSAL, n.name, nargs, n.name
+            ),
+        ));
+    }
+    let mut vals: Vec<Arg> = vec![Arg::Num(0.0); nargs];
+    for (k, v) in &defaults {
+        vals[k - 1] = v.clone();
+    }
+    for (i, a) in n.args.iter().enumerate() {
+        match a {
+            Arg::Num(x) if x.is_finite() => vals[i] = a.clone(),
+            _ => {
+                let why = format!(
+                    "{}: creation arg {} of `{}` is not a finite number",
+                    QUEUE_ARGS_REFUSAL,
+                    i + 1,
+                    n.name
+                );
+                return Err(cerr(
+                    n,
+                    &format!(
+                        "{} ({})",
+                        why,
+                        if zero_default {
+                            "pd2hv substitutes it as text into `\\$k`; only numbers are verified"
+                        } else {
+                            "its `@hv_arg` is a float"
+                        }
+                    ),
+                ));
+            }
+        }
+    }
+    let resolve = |toks: &[String]| -> Result<Vec<Arg>, String> {
+        toks.iter()
+            .map(|t| {
+                if t.contains('$') {
+                    lib_dollar(t, &vals).ok_or_else(|| cerr(n, "lib `$` arg not resolved"))
+                } else if let Ok(v) = t.parse::<f64>() {
+                    Ok(Arg::Num(v))
+                } else {
+                    Ok(Arg::Sym(t.clone()))
+                }
+            })
+            .collect()
+    };
+    let mut objs: Vec<TObj> = Vec::new();
+    let mut lets: Vec<(usize, i64, bool)> = Vec::new(); // (obj index, x, is_inlet)
+    let mut conns = Vec::new();
+    let mut depth = 0;
+    for t in &recs {
+        match (t[0].as_str(), t[1].as_str()) {
+            ("#N", "canvas") => depth += 1,
+            ("#X", "restore") => {
+                depth -= 1;
+                if depth == 1 {
+                    if t.get(5).map(|s| s.as_str()) != Some("@hv_obj") {
+                        return Err(cerr(n, "lib sub-canvas without @hv_obj"));
+                    }
+                    let args = resolve(&t[7..])?;
+                    objs.push(TObj::Obj(format!("@hv {}", t[6]), args));
+                }
+            }
+            _ if depth > 1 => {}
+            ("#X", "obj") => {
+                let name = t[4].as_str();
+                if name == "inlet" || name == "outlet" {
+                    let x: i64 = t[2].parse().unwrap_or(0);
+                    lets.push((objs.len(), x, name == "inlet"));
+                    objs.push(TObj::Skip); // replaced below
+                } else {
+                    objs.push(TObj::Obj(name.to_string(), resolve(&t[5..])?));
+                }
+            }
+            ("#X", "msg") => objs.push(TObj::Msg(t[4..].to_vec())),
+            ("#X", "text") => objs.push(TObj::Skip),
+            ("#X", "connect") => {
+                let v: Vec<usize> = t[2..6]
+                    .iter()
+                    .map(|s| s.parse().unwrap_or(usize::MAX))
+                    .collect();
+                conns.push((v[0], v[1], v[2], v[3]));
+            }
+            _ => {
+                return Err(cerr(
+                    n,
+                    "unexpected record in an embedded libs/pd abstraction",
+                ))
+            }
+        }
+    }
+    for is_in in [true, false] {
+        let mut v: Vec<(usize, i64)> = lets
+            .iter()
+            .filter(|l| l.2 == is_in)
+            .map(|l| (l.0, l.1))
+            .collect();
+        v.sort_by_key(|x| x.1); // stable
+        for (j, (oi, _)) in v.iter().enumerate() {
+            objs[*oi] = if is_in {
+                TObj::Inlet(j)
+            } else {
+                TObj::Outlet(j)
+            };
+        }
+    }
+    Ok(Tmpl { objs, conns })
+}
+
+/// The abstractions the queue path expands from their verbatim text.
+fn queue_lib(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "metro" => LIB_METRO,
+        "line" => LIB_LINE,
+        "delay" => LIB_DELAY,
+        "del" => LIB_DEL,
+        "pipe" => LIB_PIPE,
+        "timer" => LIB_TIMER,
+        "samplerate~" => LIB_SAMPLERATE,
+        _ => return None,
+    })
+}
+
+/// Per node of the expanded graph: (canvas depth of the graph it is in, parse key)
+/// — hvcc's receiver priority order is (deeper first, then instantiation order).
+type QMeta = HashMap<usize, (u32, Vec<usize>)>;
+
+/// Splice every value object and every queue abstraction into `patch`
+/// (expand_values' splice, plus the parse-order metadata).
+pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), String> {
+    let mut p = patch.clone();
+    let mut meta: QMeta = HashMap::new();
+    for n in &p.nodes {
+        let (d, s) = patch.nesting.get(&n.index).cloned().unwrap_or((1, n.index));
+        meta.insert(n.index, (d, vec![s]));
+    }
+    let mut origin: SynOrigin = HashMap::new();
+    let mut next = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    let mut rounds = 0;
+    // Cycle 73 (w1-fm9): the tables a run-time `tabread` may read ([`queue_tabread`]).
+    let tdefs = if uses_control_tables(patch) {
+        table_defs(patch).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    loop {
+        let pick = p.nodes.iter().find_map(|n| {
+            if n.kind != NodeKind::Object {
+                return None;
+            }
+            if queue_tabread(&p, n, &tdefs) {
+                return Some((n.clone(), true));
+            }
+            let has_input = p.edges.iter().any(|e| e.dst_node == n.index);
+            if n.name == "bng" {
+                return if has_input && bng_names_empty(n) {
+                    Some((n.clone(), has_input))
+                } else {
+                    None
+                };
+            }
+            // Cycle 67 (w1-fm3, quotes fm3-cycle67 [T1]-[T3]): a fed, unnamed `tgl` = libs/pd tgl.pd, as the
+            // static path's expand_values (cycle 47); a named one keeps QUEUE_HOST_REFUSAL (B26).
+            // Cycle 68 (w1-fm4, Rule F): so is an UNFED unnamed tgl -- tgl.pd has no loadbang, so with nothing into
+            // its inlet hvcc's graph never outputs (inert); e.g. chronos.pd's tgl behind an unconnected inlet.
+            if n.name == "tgl" {
+                return tgl_names_empty(n).then(|| (n.clone(), has_input));
+            }
+            if is_value_obj(n) || queue_lib(&n.name).is_some() || midi_lib(&n.name).is_some() {
+                Some((n.clone(), has_input))
+            } else {
+                None
+            }
+        });
+        let (x, has_input) = match pick {
+            Some(v) => v,
+            None => return Ok((p, meta, origin)),
+        };
+        rounds += 1;
+        if rounds > 10_000 {
+            return Err(cerr(&x, QUEUE_SIZE_REFUSAL));
+        }
+        let t = match (queue_lib(&x.name), midi_lib(&x.name)) {
+            (Some(src), _) => lib_template(src, &x)?,
+            // Cycle 54: a MIDI input object = its libs/pd text, `\$k` defaulting to 0.
+            (None, Some(src)) => lib_template_opts(src, &x, true)?,
+            // Cycle 68 (w1-fm4, Rule F): an unfed unnamed tgl gets the same tgl.pd template (the template does not
+            // depend on the input; the gate in `expansion` is the static path's).
+            (None, None) => {
+                expansion(&x, has_input || x.name == "tgl")?.expect("value objects expand")
+            }
+        };
+        let org = origin
+            .get(&x.index)
+            .cloned()
+            .unwrap_or((x.index, x.name.clone()));
+        let (xd, xk) = meta.get(&x.index).cloned().unwrap_or((1, vec![x.index]));
+        let n_in = t.n_ports(true);
+        let n_out = t.n_ports(false);
+        for e in &p.edges {
+            if e.src_node == x.index && e.dst_node == x.index {
+                return Err(cerr(
+                    &x,
+                    &format!(
+                        "is connected to its own inlet (outlet {} -> inlet {}): hvcc fails at \
+                         generation on a control self-connection, so it is not supported",
+                        e.src_outlet, e.dst_inlet
+                    ),
+                ));
+            }
+            if e.dst_node == x.index && e.dst_inlet >= n_in {
+                return Err(cerr(&x, &format!("has no inlet {} in hvcc", e.dst_inlet)));
+            }
+            if e.src_node == x.index && e.src_outlet >= n_out {
+                return Err(cerr(&x, &format!("has no outlet {} in hvcc", e.src_outlet)));
+            }
+        }
+        let mut map: HashMap<usize, usize> = HashMap::new();
+        let mut inlet_obj: HashMap<usize, usize> = HashMap::new();
+        let mut outlet_obj: HashMap<usize, usize> = HashMap::new();
+        for (ti, ob) in t.objs.iter().enumerate() {
+            let node = match ob {
+                TObj::Skip => continue,
+                TObj::Inlet(j) => {
+                    inlet_obj.insert(*j, ti);
+                    continue;
+                }
+                TObj::Outlet(j) => {
+                    outlet_obj.insert(ti, *j);
+                    continue;
+                }
+                TObj::Obj(name, args) => Node {
+                    index: next,
+                    kind: NodeKind::Object,
+                    name: name.clone(),
+                    args: args.clone(),
+                    body: Vec::new(),
+                },
+                TObj::ObjBody(name, toks) => Node {
+                    index: next,
+                    kind: NodeKind::Object,
+                    name: name.clone(),
+                    args: toks.iter().map(|t| Arg::Sym(t.clone())).collect(),
+                    body: toks.clone(),
+                },
+                TObj::Msg(body) => Node {
+                    index: next,
+                    kind: NodeKind::Placeholder,
+                    name: "msg".to_string(),
+                    args: Vec::new(),
+                    body: body.clone(),
+                },
+            };
+            map.insert(ti, next);
+            origin.insert(next, org.clone());
+            let mut k = xk.clone();
+            k.push(ti);
+            meta.insert(next, (xd + 1, k));
+            p.nodes.push(node);
+            next += 1;
+        }
+        let outer_out = |j: usize| -> Vec<(usize, usize)> {
+            p.edges
+                .iter()
+                .filter(|e| e.src_node == x.index && e.src_outlet == j)
+                .map(|e| (e.dst_node, e.dst_inlet))
+                .collect()
+        };
+        let resolve = |b: usize, bi: usize| -> Vec<(usize, usize)> {
+            match outlet_obj.get(&b) {
+                Some(j) => outer_out(*j),
+                None => match map.get(&b) {
+                    Some(m) => vec![(*m, bi)],
+                    None => Vec::new(),
+                },
+            }
+        };
+        let mut edges = Vec::new();
+        for e in &p.edges {
+            if e.src_node == x.index {
+                continue;
+            }
+            if e.dst_node == x.index {
+                if let Some(ti) = inlet_obj.get(&e.dst_inlet) {
+                    for (a, _ao, b, bi) in &t.conns {
+                        if a == ti {
+                            for (d, di) in resolve(*b, *bi) {
+                                edges.push(Edge {
+                                    src_node: e.src_node,
+                                    src_outlet: e.src_outlet,
+                                    dst_node: d,
+                                    dst_inlet: di,
+                                });
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
+            edges.push(e.clone());
+        }
+        for (a, ao, b, bi) in &t.conns {
+            if let Some(&sa) = map.get(a) {
+                for (d, di) in resolve(*b, *bi) {
+                    edges.push(Edge {
+                        src_node: sa,
+                        src_outlet: *ao,
+                        dst_node: d,
+                        dst_inlet: di,
+                    });
+                }
+            }
+        }
+        p.edges = edges;
+        p.nodes.retain(|n| n.index != x.index);
+    }
+}
