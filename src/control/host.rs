@@ -36,7 +36,7 @@ pub const QUEUE_SIZE_REFUSAL: &str =
 pub const QUEUE_VALUE_REFUSAL: &str =
     "a symbol stored by a value object (hvcc stores its hash) is not lowered by the run-time queue";
 // Cycle 83 (B91): cycle 82's QUEUE_LOP_LIST_REFUSAL / QUEUE_VCF_LIST_REFUSAL are gone: a list into lop~'s cutoff /
-// vcf~'s q is lowered (the stored cBinop k / moses threshold, quotes83 L04 L12-L20).
+// vcf~'s q is lowered (hz2rad's stored cBinop k; moses' per-message threshold, quotes83 L04 L05 L12-L20 L28).
 pub const QUEUE_ARGS_REFUSAL: &str =
     "creation args of a libs/pd abstraction that pdlang does not verify on the run-time queue path";
 

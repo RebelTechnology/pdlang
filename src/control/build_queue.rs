@@ -695,10 +695,7 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
                 };
                 let v = vcf_q_values(q);
                 let c = sim.cells.len() as u32;
-                // Cycle 83 (B91, quotes83 L19 L20): + `[moses 1e-05]`'s stored threshold (its cBinop `[>= $1]`'s
-                // k, initialised to the argument 1e-05; a list's float element 1 replaces it).
-                sim.cells
-                    .extend([v[0], v[1], v[2], q, c_float_literal(1e-05)]);
+                sim.cells.extend([v[0], v[1], v[2], q]);
                 sim.vcf_cell.insert(n.index, c);
                 continue;
             }
@@ -957,7 +954,6 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
         span(&mut ext, *c, 2);
     }
     for c in sim.vcf_cell.values() {
-        // the 5th cell (moses' stored threshold, cycle 83) is the queue's alone: not a signal-side cell
         span(&mut ext, *c, 4);
     }
     for c in &sim.rand_cells {
