@@ -16605,12 +16605,12 @@ fn range_walk(
                 };
                 let saved = tw.as_ref().map(|w| (w.any.clone(), w.all.clone()));
                 let arm = |body: &[QStmt],
-                               st: &mut Option<HashMap<u32, Iv>>,
-                               loc: &mut HashMap<u32, Iv>,
-                               stores: &mut HashMap<u32, Iv>,
-                               pays: &mut HashMap<u32, Vec<Iv>>,
-                               tw: &mut Option<TWalk>|
-                 -> Result<Option<(HashSet<u32>, HashSet<u32>)>, ()> {
+                           st: &mut Option<HashMap<u32, Iv>>,
+                           loc: &mut HashMap<u32, Iv>,
+                           stores: &mut HashMap<u32, Iv>,
+                           pays: &mut HashMap<u32, Vec<Iv>>,
+                           tw: &mut Option<TWalk>|
+                 -> Result<Option<PathSets>, ()> {
                     if let (Some(w), Some((any, all))) = (tw.as_mut(), saved.as_ref()) {
                         w.any = any.clone();
                         w.all = all.clone();
@@ -16665,6 +16665,9 @@ fn range_walk(
 //
 // docs/DESIGN-control-runtime.md section 42, harness/evidence/fm13-cycle77/design.txt. Used ONLY by Rule T (switch ON);
 // Rule I's own analysis (pass 1) runs range_walk with `tw = None`, exactly as in cycle 76.
+
+/// The cells stored before on SOME path / on EVERY path of a body, after one `If` arm.
+type PathSets = (HashSet<u32>, HashSet<u32>);
 
 /// T2's configuration: the TIMESTAMP cells (cell -> (the delay P whose bodies store / load it, q_lo = the lower bound
 /// in ms of `(Now - Load(c)) / (sr / 1000)` in P's bodies, an f32 value)) and the sr-cell recognizer (Rule R's).
@@ -16872,11 +16875,7 @@ fn decide_cond(c: &QCond, loc: &HashMap<u32, Iv>) -> Option<bool> {
 }
 
 /// After an `If`: a cell is stored on SOME path if it is on some arm's, on EVERY path if it is on every walked arm's.
-fn meet_paths(
-    tw: &mut Option<TWalk>,
-    pa: Option<(HashSet<u32>, HashSet<u32>)>,
-    pb: Option<(HashSet<u32>, HashSet<u32>)>,
-) {
+fn meet_paths(tw: &mut Option<TWalk>, pa: Option<PathSets>, pb: Option<PathSets>) {
     let Some(w) = tw.as_mut() else { return };
     let arms: Vec<(HashSet<u32>, HashSet<u32>)> = pa.into_iter().chain(pb).collect();
     if arms.is_empty() {
@@ -17439,10 +17438,14 @@ fn timing_bound_feeder_why(
     }
     // T1: M is restartable.
     if !restartable(targets, m) {
-        return Err(format!("T1: a Sched(d{}) without a Clear before it on some path", m));
+        return Err(format!(
+            "T1: a Sched(d{}) without a Clear before it on some path",
+            m
+        ));
     }
     // Pass 1: Rule I's facts (only the declared ranges), and the delay writes.
-    let facts1 = range_facts(targets, cells, ext, ranges).ok_or("no interval fixed point (pass 1)")?;
+    let facts1 =
+        range_facts(targets, cells, ext, ranges).ok_or("no interval fixed point (pass 1)")?;
     let mut lets_of: Vec<HashMap<u32, QE>> = Vec::new();
     for t in targets {
         let mut mm = HashMap::new();
@@ -17486,11 +17489,17 @@ fn timing_bound_feeder_why(
         if !*all_now || wild.contains(c) || !init.is_finite() || init > 0.0 {
             continue;
         }
-        let ps: HashSet<Option<u32>> = tis.iter().filter(|ti| **ti != 0).map(|ti| targets[*ti].delay).collect();
+        let ps: HashSet<Option<u32>> = tis
+            .iter()
+            .filter(|ti| **ti != 0)
+            .map(|ti| targets[*ti].delay)
+            .collect();
         if ps.len() != 1 {
             continue;
         }
-        let Some(p) = *ps.iter().next().unwrap() else { continue };
+        let Some(p) = *ps.iter().next().unwrap() else {
+            continue;
+        };
         if !restartable(targets, p) {
             continue;
         }
@@ -17553,7 +17562,8 @@ fn timing_bound_feeder_why(
         sr_ok,
         sr_t0,
     });
-    let facts = range_facts_ex(targets, cells, ext, ranges, Some(cfg)).ok_or("no interval fixed point (pass 2)")?;
+    let facts = range_facts_ex(targets, cells, ext, ranges, Some(cfg))
+        .ok_or("no interval fixed point (pass 2)")?;
     // The writes REACHED in pass 2 (an arm the walk decided unreachable defines no local: its write is dead).
     let ivof = |ti: usize, v: &QV| -> Option<Iv> {
         match v {
@@ -17573,9 +17583,14 @@ fn timing_bound_feeder_why(
             continue;
         }
         if !w.ms {
-            return Err(format!("d{}'s delay written in samples (t{})", w.delay, w.target));
+            return Err(format!(
+                "d{}'s delay written in samples (t{})",
+                w.delay, w.target
+            ));
         }
-        let Some(iv) = ivof(w.target, &w.v) else { continue };
+        let Some(iv) = ivof(w.target, &w.v) else {
+            continue;
+        };
         if iv.empty() && !iv.nan {
             continue;
         }
@@ -17594,7 +17609,10 @@ fn timing_bound_feeder_why(
     }
     let den = lo_m * r_f * (1.0 - 1e-9) - 1.0;
     if den < 1.0 {
-        return Err(format!("T3: M's smallest delay {} ms gives no spacing at the floor", lo_m));
+        return Err(format!(
+            "T3: M's smallest delay {} ms gives no spacing at the floor",
+            lo_m
+        ));
     }
     let rho = hi_x * r_f * (1.0 + 1e-9) / den;
     let c0 = sched_count_ps(&targets[0].body, xd, pairs) as f64;
@@ -20129,6 +20147,247 @@ mod strict_tests {
             }
         }
         assert!(n > 100_000, "checked {} pairs", n);
+    }
+
+    fn fm13_probe(stem: &str) -> Option<String> {
+        std::fs::read_to_string(format!(
+            "{}/harness/evidence/fm13-cycle77/probes/{}.pd",
+            EV, stem
+        ))
+        .ok()
+    }
+
+    /// The queue plan with Rule I / T's internal switch set for this test thread only.
+    fn qplan_sw(pd: &str, on: bool) -> Result<QueuePlan, String> {
+        RANGE_SWITCH_TEST.with(|c| c.set(Some(on)));
+        let r = ControlPlan::build(&parse_patch(pd).expect("parses"))
+            .map(|p| p.expect("plan").queue.expect("queue plan"));
+        RANGE_SWITCH_TEST.with(|c| c.set(None));
+        r
+    }
+
+    /// Cycle 77 (w1-fm13, B77 (a)): Rule T on the cycle's probes (fm13-cycle77/design.txt): refused OFF; ON p77a (T1: a
+    /// restartable del, 30 ms vs pipe 50) bound 2, p77b (T2: a timer quotient / 4 sets the del, vs pipe 100) bound 3, both
+    /// plans record the B62 floor; the negative n77 (a pipe feeder that never clears) refused ON and OFF. A plan Rule I
+    /// admits (p76a) records no floor.
+    #[test]
+    fn b77_rule_t_probe_bounds() {
+        for (stem, origin, b) in [
+            ("p77a_restart_del_pipe", 11, 2),
+            ("p77b_timer_del_pipe", 13, 3),
+        ] {
+            if let Some(pd) = fm13_probe(stem) {
+                let e = pipe_bound_sw(&pd, origin, false).unwrap_err();
+                assert!(e.contains(QUEUE_SLOTS_REFUSAL), "{}: {}", stem, e);
+                assert_eq!(pipe_bound_sw(&pd, origin, true), Ok(b), "{}", stem);
+                assert_eq!(
+                    qplan_sw(&pd, true).unwrap().sr_floor,
+                    Some(TIMED_SR_FLOOR_HZ),
+                    "{}",
+                    stem
+                );
+            }
+        }
+        if let Some(pd) = fm13_probe("n77_pipe_feeder_no_clear") {
+            for on in [false, true] {
+                let e = qplan_sw(&pd, on).unwrap_err();
+                assert!(e.contains(QUEUE_SLOTS_REFUSAL), "{}", e);
+            }
+        }
+        if let Some(pd) = fm12_probe("p76a_param_pipe_delay") {
+            assert_eq!(qplan_sw(&pd, true).unwrap().sr_floor, None);
+        }
+    }
+
+    /// T1's walk: every Sched(d) needs a Clear(d) before it on its path (own bodies / target 0 start clear).
+    #[test]
+    fn b77_rule_t_restart_walk() {
+        let sched = || QStmt::Sched {
+            delay: 3,
+            target: 1,
+            pay: vec![],
+        };
+        let cond = || QCond::NonZero(QV::L(0));
+        // clear then schedule, twice
+        let ok = vec![QStmt::Clear(3), sched(), QStmt::Clear(3), sched()];
+        assert_eq!(restart_walk(&ok, 3, false), Some(false));
+        // a second Sched without a Clear between
+        assert_eq!(
+            restart_walk(&[QStmt::Clear(3), sched(), sched()], 3, false),
+            None
+        );
+        // an unknown start (another body) needs the Clear; an own body starts clear
+        assert_eq!(restart_walk(&[sched()], 3, false), None);
+        assert_eq!(restart_walk(&[sched()], 3, true), Some(false));
+        // a Clear in ONE arm only does not cover a Sched after the If
+        let one_arm = vec![QStmt::If(cond(), vec![QStmt::Clear(3)], vec![]), sched()];
+        assert_eq!(restart_walk(&one_arm, 3, false), None);
+        let both = vec![
+            QStmt::If(cond(), vec![QStmt::Clear(3)], vec![QStmt::Clear(3)]),
+            sched(),
+        ];
+        assert_eq!(restart_walk(&both, 3, false), Some(false));
+        // II's phoreo shape: If(spigot) { Clear; Sched } then Clear; Sched
+        let phoreo = vec![
+            QStmt::If(cond(), vec![QStmt::Clear(3), sched()], vec![]),
+            QStmt::Clear(3),
+            sched(),
+        ];
+        assert_eq!(restart_walk(&phoreo, 3, false), Some(false));
+        // a flush of d, another delay's statements, a Call: refused / ignored as documented
+        assert_eq!(restart_walk(&[QStmt::Flush(3)], 3, true), None);
+        assert_eq!(
+            restart_walk(
+                &[QStmt::Sched {
+                    delay: 4,
+                    target: 1,
+                    pay: vec![]
+                }],
+                3,
+                false
+            ),
+            Some(false)
+        );
+        assert_eq!(
+            restart_walk(
+                &[QStmt::Call {
+                    proc: 0,
+                    args: vec![]
+                }],
+                3,
+                true
+            ),
+            None
+        );
+    }
+
+    /// The pass-2 walk's constant decisions and point folds are exact for every covered value.
+    #[test]
+    fn b77_rule_t_decide_and_fold() {
+        let mut loc: HashMap<u32, Iv> = HashMap::new();
+        loc.insert(0, Iv::k(1.0));
+        loc.insert(1, Iv::k(0.0));
+        loc.insert(2, Iv::range(0.0, 1.0));
+        loc.insert(3, Iv::TOP);
+        loc.insert(4, Iv::range(2.0, 5.0));
+        let one = 1.0f32.to_bits();
+        let sym = 114691694u32;
+        assert_eq!(decide_cond(&QCond::BitsEq(QV::L(0), one), &loc), Some(true));
+        assert_eq!(
+            decide_cond(&QCond::BitsEq(QV::L(0), sym), &loc),
+            Some(false)
+        );
+        // a zero point may be +0 or -0: equal to the bits of 0 is NOT decided, other hashes are false
+        assert_eq!(decide_cond(&QCond::BitsEq(QV::L(1), 0), &loc), None);
+        assert_eq!(
+            decide_cond(&QCond::BitsEq(QV::L(1), 0x8000_0000), &loc),
+            None
+        );
+        assert_eq!(
+            decide_cond(&QCond::BitsEq(QV::L(1), one), &loc),
+            Some(false)
+        );
+        // an interval: decided false only when the hash's float lies outside it
+        assert_eq!(decide_cond(&QCond::BitsEq(QV::L(2), one), &loc), None);
+        assert_eq!(
+            decide_cond(&QCond::BitsEq(QV::L(4), one), &loc),
+            Some(false)
+        );
+        assert_eq!(decide_cond(&QCond::BitsEq(QV::L(3), one), &loc), None);
+        assert_eq!(decide_cond(&QCond::NonZero(QV::L(1)), &loc), Some(false));
+        assert_eq!(decide_cond(&QCond::NonZero(QV::L(4)), &loc), Some(true));
+        assert_eq!(decide_cond(&QCond::NonZero(QV::L(2)), &loc), None);
+        assert_eq!(decide_cond(&QCond::NonZero(QV::L(3)), &loc), None);
+        // point folds: exact (phoreo's (0 + 1) % 2), both zero signs tried; libm ops are not folded
+        let f = fold_points(BinOp::ModBi, &QV::L(0), &QV::K(2.0), &loc).unwrap();
+        assert_eq!((f.lo, f.hi, f.nan), (1.0, 1.0, false));
+        let z = fold_points(BinOp::Div, &QV::K(1.0), &QV::L(1), &loc).unwrap();
+        assert_eq!((z.lo, z.hi, z.nan), (0.0, 0.0, false));
+        assert!(fold_points(BinOp::Add, &QV::L(2), &QV::K(1.0), &loc).is_none());
+        assert!(fold_points(BinOp::Pow, &QV::L(0), &QV::K(2.0), &loc).is_none());
+        let lt = fold_points(BinOp::Lt, &QV::L(1), &QV::L(0), &loc).unwrap();
+        assert_eq!((lt.lo, lt.hi), (1.0, 1.0));
+    }
+
+    /// T2 + T3's arithmetic against hvcc's exact conversions ([T3] [T4] [T6], [M1]), brute force over sr in [8 kHz,
+    /// 192 kHz]: (a) a metro period written as max(fl(B * S), 1) samples is >= floor(lo_B r (1 - 1e-5)); (b) for two
+    /// timestamps N >= T + Pmin below 2^32, hvcc's `timer` quotient ((float) N - (float) T) / ((float) sr / 1000) is >=
+    /// q_lo; (c) for M writes v >= v_lo and X delays x <= hi_x, floor(Dx / Dm) + 1 <= floor(rho) + 1 (the ratio at the
+    /// floor bounds every higher rate). Counts the checked cases.
+    #[test]
+    fn b77_rule_t_elapsed_and_window_brute_force() {
+        let ms2s = |ms: f32, sr: f64| -> u64 { (ms.max(0.0) as f64 * sr / 1000.0) as u64 };
+        let r_f = TIMED_SR_FLOOR_HZ / 1000.0;
+        let mut n = 0u64;
+        let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+        let mut rnd = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        for (lo_b, k) in [(250.0f64, 4.0f32), (200.0, 4.0), (100.0, 1.0), (40.0, 2.0)] {
+            let q_lo = (lo_b * (1.0 - 1e-5) - 257.0 / r_f) * (1.0 - 1e-6);
+            for i in 0..4000 {
+                let sr = if i % 4 == 0 {
+                    [8000.0, 44100.0, 48000.0, 96000.0, 192000.0][i % 5]
+                } else {
+                    8000.0 + (rnd() % 184_001) as f64
+                };
+                let srf = sr as f32;
+                let s = srf / 1000.0;
+                // (a) metro period samples
+                let b = (lo_b as f32) * (1.0 + (rnd() % 1000) as f32 / 1000.0);
+                let dp = (b * s).max(1.0).max(0.0) as u64;
+                let pmin = (lo_b * (sr / 1000.0) * (1.0 - 1e-5)).floor() as u64;
+                assert!(dp >= pmin.max(1), "sr {} B {}: {} < {}", sr, b, dp, pmin);
+                n += 1;
+                // (b) the timer quotient for timestamps Pmin apart, near 0 and near 2^32
+                for base in [
+                    0u64,
+                    rnd() % (1 << 24),
+                    (1u64 << 32) - pmin - 1 - (rnd() % 1000),
+                ] {
+                    let t = base;
+                    let nn = t + pmin;
+                    if nn >= 1 << 32 {
+                        continue;
+                    }
+                    let e = (nn as u32) as f32 - (t as u32) as f32;
+                    let q = e / s;
+                    assert!(
+                        q as f64 >= q_lo,
+                        "sr {} T {} N {}: q {} < {}",
+                        sr,
+                        t,
+                        nn,
+                        q,
+                        q_lo
+                    );
+                    // (c) the window: M's delay from that quotient / k, X up to hi_x
+                    let v = q / k;
+                    let v_lo = q_lo / k as f64;
+                    let hi_x = 137.5f64;
+                    let dm = ms2s(v, sr);
+                    let dx = ms2s(hi_x as f32, sr);
+                    let den = v_lo * r_f * (1.0 - 1e-9) - 1.0;
+                    if den >= 1.0 {
+                        let rho = hi_x * r_f * (1.0 + 1e-9) / den;
+                        assert!(dm >= 1, "sr {} v {}", sr, v);
+                        assert!(
+                            dx / dm <= rho.floor() as u64,
+                            "sr {} dx {} dm {} rho {}",
+                            sr,
+                            dx,
+                            dm,
+                            rho
+                        );
+                    }
+                    n += 1;
+                }
+            }
+        }
+        assert!(n > 40_000, "checked {}", n);
     }
 
     /// B48: the timing argument's window bound holds for every sr (brute force over the
