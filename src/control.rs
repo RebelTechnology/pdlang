@@ -15365,7 +15365,14 @@ fn set_samples_lb(body: &[QStmt], cells: &[f32], m: u32) -> Option<Vec<(f64, f64
 }
 
 /// The timing bound on the pending messages of delay `x` (see above), if it holds.
-fn timing_bound(targets: &[QTarget], cells: &[f32], delays: &[QDelay], x: usize) -> Option<u32> {
+/// Cycle 75 (w1-fm11): c0 / c are Rule P's path-sensitive counts (never larger than sched_count's).
+fn timing_bound(
+    targets: &[QTarget],
+    cells: &[f32],
+    delays: &[QDelay],
+    x: usize,
+    pairs: &HashMap<u32, Vec<u32>>,
+) -> Option<u32> {
     let xd = x as u32;
     // (1) the one feeding delay M.
     let mut feeders: HashSet<u32> = HashSet::new();
@@ -15439,11 +15446,11 @@ fn timing_bound(targets: &[QTarget], cells: &[f32], delays: &[QDelay], x: usize)
     }
     let xp = (xms.max(0.0) as f64) / 1000.0 * (1.0 + 1e-6);
     let window = ((2.0 * xp / alpha).ceil() - 1.0).max(0.0) + 1.0;
-    let c0 = sched_count(&targets[0].body, xd) as f64;
+    let c0 = sched_count_ps(&targets[0].body, xd, pairs) as f64;
     let c = targets
         .iter()
         .filter(|t| t.delay == Some(m))
-        .map(|t| sched_count(&t.body, xd))
+        .map(|t| sched_count_ps(&t.body, xd, pairs))
         .max()
         .unwrap_or(0) as f64;
     let b = c0 + c * window;
@@ -15470,6 +15477,828 @@ fn touches_delay(p: &[QTarget], body: &[QStmt], d: u32, depth: usize) -> bool {
         QStmt::If(_, a, b) => touches_delay(p, a, d, depth) || touches_delay(p, b, d, depth),
         _ => false,
     })
+}
+
+// ---- cycle 75 (w1-fm11, B77 (a) + B82): exclusive gate pairs and a relational timing bound -----------------------
+//
+// docs/DESIGN-control-runtime.md section 40, harness/evidence/fm11-cycle75/design.txt. Two additions to the pending
+// proof, consulted only where the count fixed point fails (pend_walk is unchanged):
+//  Rule P: `sched_count_ps` counts the `Sched`s on one path with facts about EXCLUSIVE `__if` gate pairs (two cells
+//          never both nonzero, proven from their stores), so a tree of complementary spigot pairs counts one path
+//          instead of the sum of its arms (FascinationMachine II: 32 -> 1).
+//  Rule R: `timing_bound_rel` bounds a delay X fed by one self-rearming delay M whose delays are both run-time values,
+//          from the relation Dx <= Dm proven at the end of every body that writes them (II: pipe = tempo / 8 vs the
+//          metro period tempo, both from one host value).
+
+/// A gate cell's truth as a symbolic predicate of one local (or a constant).
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum GTruth {
+    Const(bool),
+    /// `x != 0.0f` of local x.
+    Nz(u32),
+    /// `x == 0.0f` of local x.
+    Z(u32),
+}
+
+/// The lets of a flat body (every `Let`, If arms included; locals are defined once per target).
+fn body_lets(body: &[QStmt], m: &mut HashMap<u32, QE>) {
+    for s in body {
+        match s {
+            QStmt::Let(l, e) => {
+                m.insert(*l, e.clone());
+            }
+            QStmt::If(_, a, b) => {
+                body_lets(a, m);
+                body_lets(b, m);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Is `v` the constant zero (0.0 or -0.0)?
+fn qv_is_zero(v: &QV) -> bool {
+    matches!(v, QV::K(k) if *k == 0.0)
+}
+
+/// The truth of `v != 0.0f` (what `__if` tests) as a [`GTruth`]: `Neq(y, 0)` / `Eq(y, 0)` give exactly 1.0f / 0.0f
+/// (rt_binop: C `!=` / `==`), so `(y != 0) != 0` is `y != 0` and `(y == 0) != 0` is `y == 0`.
+fn gate_truth(v: &QV, lets: &HashMap<u32, QE>) -> GTruth {
+    match v {
+        QV::K(k) => GTruth::Const(*k != 0.0),
+        QV::L(l) => match lets.get(l) {
+            Some(QE::Bin(BinOp::Neq, QV::L(y), z)) if qv_is_zero(z) => gate_truth(&QV::L(*y), lets),
+            Some(QE::Bin(BinOp::Eq, QV::L(y), z)) if qv_is_zero(z) => {
+                match gate_truth(&QV::L(*y), lets) {
+                    GTruth::Const(b) => GTruth::Const(!b),
+                    GTruth::Nz(x) => GTruth::Z(x),
+                    GTruth::Z(x) => GTruth::Nz(x),
+                }
+            }
+            _ => GTruth::Nz(*l),
+        },
+    }
+}
+
+/// Can `a != 0` and `b != 0` both hold?
+fn gate_exclusive(a: GTruth, b: GTruth) -> bool {
+    match (a, b) {
+        (GTruth::Const(false), _) | (_, GTruth::Const(false)) => true,
+        (GTruth::Z(x), GTruth::Nz(y)) | (GTruth::Nz(x), GTruth::Z(y)) => x == y,
+        _ => false,
+    }
+}
+
+/// The cells written by something other than a `Store` (and so never a gate cell).
+fn non_store_cells(body: &[QStmt], out: &mut HashSet<u32>) {
+    for s in body {
+        match s {
+            QStmt::Let(_, QE::Rand(c)) => {
+                out.insert(*c);
+            }
+            QStmt::SetBits { cell, .. } | QStmt::SetInc { cell, .. } => {
+                out.insert(*cell);
+            }
+            QStmt::LineSet { cell, .. } | QStmt::LineStop(cell) => {
+                for i in 0..4 {
+                    out.insert(cell + i);
+                }
+            }
+            QStmt::If(_, a, b) => {
+                non_store_cells(a, out);
+                non_store_cells(b, out);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Rule P: the EXCLUSIVE pairs among `gates` (the `__if` cells), as a partner list per cell. (a, b) is exclusive iff
+/// the init values are not both nonzero and, in every statement list of every body, each `Store` into a or b is one
+/// half of an adjacent couple Store(a, va) / Store(b, vb) (any order; only `Let`s between, none loading a or b) whose
+/// values are never both nonzero. Then no statement outside a couple sees both nonzero.
+fn exclusive_pairs(
+    targets: &[QTarget],
+    cells: &[f32],
+    gates: &HashSet<u32>,
+) -> HashMap<u32, Vec<u32>> {
+    let mut bad: HashSet<u32> = HashSet::new();
+    for t in targets {
+        non_store_cells(&t.body, &mut bad);
+    }
+    // Candidates: the next Store across only Lets.
+    fn cands(b: &[QStmt], out: &mut HashSet<(u32, u32)>) {
+        for (i, s) in b.iter().enumerate() {
+            if let QStmt::Store(a, _) = s {
+                let mut j = i + 1;
+                while j < b.len() && matches!(b[j], QStmt::Let(..)) {
+                    j += 1;
+                }
+                if let Some(QStmt::Store(c, _)) = b.get(j) {
+                    if c != a {
+                        out.insert(((*a).min(*c), (*a).max(*c)));
+                    }
+                }
+            }
+            if let QStmt::If(_, x, y) = s {
+                cands(x, out);
+                cands(y, out);
+            }
+        }
+    }
+    let mut cand = HashSet::new();
+    for t in targets {
+        cands(&t.body, &mut cand);
+    }
+    // Check one candidate over one statement list (recursively).
+    fn ok_list(b: &[QStmt], a: u32, c: u32, lets: &HashMap<u32, QE>) -> bool {
+        let mut i = 0;
+        while i < b.len() {
+            match &b[i] {
+                QStmt::Store(x, vx) if *x == a || *x == c => {
+                    let other = if *x == a { c } else { a };
+                    let mut j = i + 1;
+                    while j < b.len() {
+                        match &b[j] {
+                            QStmt::Let(_, QE::Load(y)) if *y == a || *y == c => return false,
+                            QStmt::Let(..) => j += 1,
+                            _ => break,
+                        }
+                    }
+                    match b.get(j) {
+                        Some(QStmt::Store(y, vy)) if *y == other => {
+                            if !gate_exclusive(gate_truth(vx, lets), gate_truth(vy, lets)) {
+                                return false;
+                            }
+                            i = j + 1;
+                            continue;
+                        }
+                        _ => return false,
+                    }
+                }
+                QStmt::If(_, x, y) if !ok_list(x, a, c, lets) || !ok_list(y, a, c, lets) => {
+                    return false
+                }
+                _ => {}
+            }
+            i += 1;
+        }
+        true
+    }
+    let mut lets_of: Vec<HashMap<u32, QE>> = Vec::new();
+    for t in targets {
+        let mut m = HashMap::new();
+        body_lets(&t.body, &mut m);
+        lets_of.push(m);
+    }
+    let mut out: HashMap<u32, Vec<u32>> = HashMap::new();
+    let mut cv: Vec<(u32, u32)> = cand.into_iter().collect();
+    cv.sort_unstable();
+    for (a, c) in cv {
+        if !gates.contains(&a) || !gates.contains(&c) || bad.contains(&a) || bad.contains(&c) {
+            continue;
+        }
+        let (ia, ic) = match (cells.get(a as usize), cells.get(c as usize)) {
+            (Some(x), Some(y)) => (*x, *y),
+            _ => continue,
+        };
+        if ia != 0.0 && ic != 0.0 {
+            continue;
+        }
+        if targets
+            .iter()
+            .zip(&lets_of)
+            .all(|(t, l)| ok_list(&t.body, a, c, l))
+        {
+            out.entry(a).or_default().push(c);
+            out.entry(c).or_default().push(a);
+        }
+    }
+    out
+}
+
+/// Facts of [`sched_count_ps`]: cell truths that hold now, local = cell associations (the cell unchanged since the
+/// local loaded it), local truths.
+#[derive(Clone, Default, PartialEq)]
+struct GFacts {
+    cell: HashMap<u32, bool>,
+    assoc: HashMap<u32, u32>,
+    ltruth: HashMap<u32, bool>,
+}
+
+impl GFacts {
+    fn forget(&mut self, c: u32) {
+        self.cell.remove(&c);
+        self.assoc.retain(|_, x| *x != c);
+    }
+    fn meet(a: &GFacts, b: &GFacts) -> GFacts {
+        let keep = |x: &HashMap<u32, bool>, y: &HashMap<u32, bool>| {
+            x.iter()
+                .filter(|(k, v)| y.get(k) == Some(v))
+                .map(|(k, v)| (*k, *v))
+                .collect::<HashMap<u32, bool>>()
+        };
+        GFacts {
+            cell: keep(&a.cell, &b.cell),
+            assoc: a
+                .assoc
+                .iter()
+                .filter(|(k, v)| b.assoc.get(k) == Some(v))
+                .map(|(k, v)| (*k, *v))
+                .collect(),
+            ltruth: keep(&a.ltruth, &b.ltruth),
+        }
+    }
+}
+
+/// Rule P: the most states [`sched_count_ps`] keeps apart; more are merged into one (their common facts, the
+/// largest count), which is sound and only loses precision.
+const PS_MAX_STATES: usize = 512;
+
+/// Rule P: the most `Sched` on delay `x` along one FEASIBLE path of `body` under the exclusive `pairs` (no flush
+/// recursion, as [`sched_count`]; never larger than it). The walk carries a SET of (facts, count) states: an `If` on
+/// a gate whose truth a state knows sends that state down one arm only, and a state's facts survive the `If` (the
+/// arms' states are not met), so two sibling `If`s on an exclusive pair are never both taken on one path. Facts are
+/// kept only about pair cells.
+fn sched_count_ps(body: &[QStmt], x: u32, pairs: &HashMap<u32, Vec<u32>>) -> u32 {
+    type St = Vec<(GFacts, u32)>;
+    fn norm(mut v: St) -> St {
+        let mut out: St = Vec::new();
+        for (f, n) in v.drain(..) {
+            match out.iter_mut().find(|(g, _)| *g == f) {
+                Some((_, m)) => *m = (*m).max(n),
+                None => out.push((f, n)),
+            }
+        }
+        if out.len() > PS_MAX_STATES {
+            let mut it = out.into_iter();
+            let (mut f, mut n) = it.next().expect("state");
+            for (g, m) in it {
+                f = GFacts::meet(&f, &g);
+                n = n.max(m);
+            }
+            return vec![(f, n)];
+        }
+        out
+    }
+    fn walk(body: &[QStmt], x: u32, pairs: &HashMap<u32, Vec<u32>>, mut sts: St) -> St {
+        for s in body {
+            match s {
+                QStmt::Let(l, QE::Load(c)) if pairs.contains_key(c) => {
+                    for (f, _) in sts.iter_mut() {
+                        f.assoc.insert(*l, *c);
+                        if let Some(t) = f.cell.get(c).copied() {
+                            f.ltruth.insert(*l, t);
+                        }
+                    }
+                }
+                QStmt::Let(_, QE::Rand(c)) => sts.iter_mut().for_each(|(f, _)| f.forget(*c)),
+                QStmt::Store(c, v) if pairs.contains_key(c) => {
+                    for (f, _) in sts.iter_mut() {
+                        f.forget(*c);
+                        if let QV::K(k) = v {
+                            f.cell.insert(*c, *k != 0.0);
+                        }
+                    }
+                    sts = norm(sts);
+                }
+                QStmt::SetBits { cell, .. } | QStmt::SetInc { cell, .. } => {
+                    sts.iter_mut().for_each(|(f, _)| f.forget(*cell))
+                }
+                QStmt::LineSet { cell, .. } | QStmt::LineStop(cell) => {
+                    for (f, _) in sts.iter_mut() {
+                        for i in 0..4 {
+                            f.forget(cell + i);
+                        }
+                    }
+                }
+                // A flush runs other bodies here: they may store any cell.
+                QStmt::Flush(_) => {
+                    sts.iter_mut().for_each(|(f, _)| *f = GFacts::default());
+                    sts = norm(sts);
+                }
+                QStmt::Sched { delay, .. } if *delay == x => {
+                    sts.iter_mut().for_each(|(_, n)| *n = n.saturating_add(1))
+                }
+                QStmt::If(c, a, b) => {
+                    let mut sa: St = Vec::new();
+                    let mut sb: St = Vec::new();
+                    for (f, n) in sts.drain(..) {
+                        let l = match c {
+                            QCond::NonZero(QV::L(l)) => Some(*l),
+                            _ => None,
+                        };
+                        // A local's truth: recorded, or its cell's (unchanged since the load) known now.
+                        let known = l.and_then(|l| {
+                            f.ltruth
+                                .get(&l)
+                                .copied()
+                                .or_else(|| f.assoc.get(&l).and_then(|c| f.cell.get(c).copied()))
+                        });
+                        match known {
+                            Some(true) => sa.push((f, n)),
+                            Some(false) => sb.push((f, n)),
+                            None => {
+                                let mut fa = f.clone();
+                                let mut fb = f;
+                                if let Some(l) = l {
+                                    if let Some(cc) = fa.assoc.get(&l).copied() {
+                                        fa.ltruth.insert(l, true);
+                                        fb.ltruth.insert(l, false);
+                                        fa.cell.insert(cc, true);
+                                        for p in pairs.get(&cc).into_iter().flatten() {
+                                            fa.cell.insert(*p, false);
+                                        }
+                                        fb.cell.insert(cc, false);
+                                    }
+                                }
+                                sa.push((fa, n));
+                                sb.push((fb, n));
+                            }
+                        }
+                    }
+                    let mut ra = if sa.is_empty() {
+                        Vec::new()
+                    } else {
+                        walk(a, x, pairs, sa)
+                    };
+                    let rb = if sb.is_empty() {
+                        Vec::new()
+                    } else {
+                        walk(b, x, pairs, sb)
+                    };
+                    ra.extend(rb);
+                    sts = norm(ra);
+                }
+                _ => {}
+            }
+        }
+        sts
+    }
+    if pairs.is_empty() {
+        return sched_count(body, x);
+    }
+    walk(body, x, pairs, vec![(GFacts::default(), 0)])
+        .into_iter()
+        .map(|(_, n)| n)
+        .max()
+        .unwrap_or(0)
+}
+
+/// Rule R's margin: a pipe-to-period scale must be at most `1 - REL_MARGIN` (f32 / f64 rounding of the two delay
+/// computations is below 2^-21 relative; design.txt).
+const REL_MARGIN: f64 = 1e-5;
+
+/// The base of a delay value: a local or a constant ms.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum RBase {
+    L(u32),
+    K(f32),
+}
+
+/// The relation state of Rule R at one point of a body.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum RState {
+    /// Dx <= Dm holds now.
+    Holds,
+    /// Neither delay is known relative to the other.
+    Unk,
+    /// Dx = ms2samples(base * scale) (scale >= 0); Dm unknown.
+    PendX(RBase, f64),
+    /// Dm = max(1, base * sr / 1000) in samples; Dx unknown.
+    PendM(RBase),
+    Bad,
+}
+
+/// Rule R: the pending bound of delay `x` from a RELATIONAL timing argument (design.txt, DESIGN-control-runtime
+/// section 40), if it holds: `(bound, strict)`.
+fn timing_bound_rel(
+    targets: &[QTarget],
+    cells: &[f32],
+    delays: &[QDelay],
+    x: usize,
+    pairs: &HashMap<u32, Vec<u32>>,
+    ext: &HashSet<u32>,
+) -> Option<u32> {
+    let xd = x as u32;
+    // R1: the one feeding delay M.
+    let mut feeders: HashSet<u32> = HashSet::new();
+    for t in &targets[1..] {
+        if sched_count(&t.body, xd) > 0 {
+            feeders.insert(t.delay?);
+        }
+    }
+    if feeders.len() != 1 {
+        return None;
+    }
+    let m = *feeders.iter().next()?;
+    if m == xd || targets.is_empty() {
+        return None;
+    }
+    let mut x_written = false;
+    for (ti, t) in targets.iter().enumerate() {
+        let own_m = t.delay == Some(m);
+        let mut all = Vec::new();
+        walk_stmts(&t.body, true, &mut all);
+        for (s, _) in all {
+            match s {
+                QStmt::Sched { delay, .. }
+                    if (*delay == xd || *delay == m) && !(ti == 0 || own_m) =>
+                {
+                    return None
+                }
+                QStmt::SetMs { delay, .. } | QStmt::SetSamples { delay, .. }
+                    if (*delay == xd || *delay == m) && own_m =>
+                {
+                    return None
+                }
+                QStmt::SetMs { delay, .. } | QStmt::SetSamples { delay, .. } if *delay == xd => {
+                    x_written = true
+                }
+                // R2: no flush reaches X or M.
+                QStmt::Flush(e)
+                    if *e == xd
+                        || *e == m
+                        || targets.iter().filter(|u| u.delay == Some(*e)).any(|u| {
+                            touches_delay(targets, &u.body, xd, 0)
+                                || touches_delay(targets, &u.body, m, 0)
+                        }) =>
+                {
+                    return None
+                }
+                _ => {}
+            }
+        }
+    }
+    // R1: at most one M message is ever pending.
+    if sched_count_ps(&targets[0].body, m, pairs) > 1
+        || targets
+            .iter()
+            .filter(|t| t.delay == Some(m))
+            .any(|t| sched_count_ps(&t.body, m, pairs) > 1)
+    {
+        return None;
+    }
+    let xms = delays.get(x)?.init_ms;
+    let mms = delays.get(m as usize)?.init_ms;
+    if !xms.is_finite() || !mms.is_finite() {
+        return None;
+    }
+    // The cells that hold f32(f32(sr) / 1000): every store is Div(Sr, 1000), and target 0 stores it at top level.
+    let mut lets_of: Vec<HashMap<u32, QE>> = Vec::new();
+    for t in targets {
+        let mut mm = HashMap::new();
+        body_lets(&t.body, &mut mm);
+        lets_of.push(mm);
+    }
+    let is_sr_div = |v: &QV, lets: &HashMap<u32, QE>| -> bool {
+        if let QV::L(q) = v {
+            if let Some(QE::Bin(BinOp::Div, QV::L(r), QV::K(k))) = lets.get(q) {
+                return *k == 1000.0 && matches!(lets.get(r), Some(QE::Sr));
+            }
+        }
+        false
+    };
+    let mut sr_cell_ok: HashMap<u32, bool> = HashMap::new();
+    for (t, lets) in targets.iter().zip(&lets_of) {
+        let mut all = Vec::new();
+        walk_stmts(&t.body, true, &mut all);
+        for (s, _) in all {
+            if let QStmt::Store(c, v) = s {
+                let ok = is_sr_div(v, lets);
+                let e = sr_cell_ok.entry(*c).or_insert(true);
+                *e = *e && ok;
+            }
+        }
+    }
+    let sr_t0: HashSet<u32> = targets[0]
+        .body
+        .iter()
+        .filter_map(|s| match s {
+            QStmt::Store(c, _) if sr_cell_ok.get(c) == Some(&true) => Some(*c),
+            _ => None,
+        })
+        .collect();
+    let mut ratio = 0.0f64;
+    for (ti, t) in targets.iter().enumerate() {
+        let lets = &lets_of[ti];
+        let mut ctx = RelCtx {
+            xd,
+            m,
+            lets,
+            cells,
+            sr_cell_ok: &sr_cell_ok,
+            sr_t0: &sr_t0,
+            ext,
+            t0: ti == 0,
+            stored: HashSet::new(),
+            const_loc: HashMap::new(),
+            sr_ready: HashSet::new(),
+            ratio: &mut ratio,
+        };
+        let (st0, xk0) = if ti == 0 {
+            let s = if xms <= 0.0 {
+                RState::Holds
+            } else {
+                match ctx.cmp_const(xms as f64, mms) {
+                    true => RState::Holds,
+                    false => RState::Unk,
+                }
+            };
+            (s, Some(xms))
+        } else if !x_written {
+            (RState::Holds, Some(xms))
+        } else {
+            (RState::Holds, None)
+        };
+        let (st, xk) = ctx.walk(&t.body, st0, xk0, true);
+        let end = match (st, xk) {
+            (RState::Holds, _) => true,
+            (_, Some(c)) if c <= 0.0 || c.is_nan() => true,
+            (RState::PendM(RBase::K(cm)), Some(cx)) => ctx.cmp_const(cx as f64, cm),
+            _ => false,
+        };
+        if !end {
+            return None;
+        }
+    }
+    let strict = ratio <= (1.0 - REL_MARGIN) / 2.0;
+    let c0 = sched_count_ps(&targets[0].body, xd, pairs);
+    let c = targets
+        .iter()
+        .filter(|t| t.delay == Some(m))
+        .map(|t| sched_count_ps(&t.body, xd, pairs))
+        .max()
+        .unwrap_or(0);
+    let b = c0 as u64 + c as u64 * if strict { 1 } else { 2 };
+    if b <= HV_DELAY_SLOTS as u64 {
+        Some(b as u32)
+    } else {
+        None
+    }
+}
+
+/// The walk of Rule R over one body (see [`RState`]).
+struct RelCtx<'r> {
+    xd: u32,
+    m: u32,
+    lets: &'r HashMap<u32, QE>,
+    cells: &'r [f32],
+    sr_cell_ok: &'r HashMap<u32, bool>,
+    /// The sr cells target 0 stores at TOP level (valid in every other body: target 0 runs first, to completion).
+    sr_t0: &'r HashSet<u32>,
+    /// Cells the signal side writes or initialises (their `cells` value is not their value at the loadbang).
+    ext: &'r HashSet<u32>,
+    t0: bool,
+    /// Target 0 only: cells stored so far (a load of any other cell reads its init value).
+    stored: HashSet<u32>,
+    /// Target 0 only: locals that loaded a not-yet-stored cell (= its init value).
+    const_loc: HashMap<u32, f32>,
+    /// Target 0 only: the sr cells stored at top level so far.
+    sr_ready: HashSet<u32>,
+    /// The largest Dx / Dm scale used to establish the relation.
+    ratio: &'r mut f64,
+}
+
+impl RelCtx<'_> {
+    /// cx <= cm * (1 - margin) for constant ms values (cx > 0); records the ratio.
+    fn cmp_const(&mut self, cx: f64, cm: f32) -> bool {
+        let cm = cm as f64;
+        if cm.is_nan() || cm <= 0.0 || !cx.is_finite() || cx > cm * (1.0 - REL_MARGIN) {
+            return false;
+        }
+        *self.ratio = self.ratio.max(cx / cm);
+        true
+    }
+
+    fn base(&self, v: &QV) -> Option<RBase> {
+        match v {
+            QV::K(k) if k.is_finite() => Some(RBase::K(*k)),
+            QV::K(_) => None,
+            QV::L(l) => Some(match self.const_loc.get(l) {
+                Some(k) if k.is_finite() => RBase::K(*k),
+                Some(_) => return None,
+                None => RBase::L(*l),
+            }),
+        }
+    }
+
+    /// X's ms value: (base, scale) or Zero (Dx = 0 whatever sr is).
+    fn x_form(&self, v: &QV) -> Option<(RBase, f64)> {
+        if let QV::L(l) = v {
+            if !self.const_loc.contains_key(l) {
+                match self.lets.get(l) {
+                    Some(QE::Bin(BinOp::Div, b, QV::K(k))) if *k > 0.0 && k.is_finite() => {
+                        return Some((self.base(b)?, 1.0 / *k as f64))
+                    }
+                    Some(QE::Bin(BinOp::Mul, b, QV::K(k)))
+                    | Some(QE::Bin(BinOp::Mul, QV::K(k), b))
+                        if *k >= 0.0 && k.is_finite() =>
+                    {
+                        return Some((self.base(b)?, *k as f64))
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Some((self.base(v)?, 1.0))
+    }
+
+    /// Is `v` a local holding f32(f32(sr) / 1000) here?
+    fn is_s(&self, v: &QV) -> bool {
+        let QV::L(l) = v else { return false };
+        match self.lets.get(l) {
+            Some(QE::Bin(BinOp::Div, QV::L(r), QV::K(k))) => {
+                *k == 1000.0 && matches!(self.lets.get(r), Some(QE::Sr))
+            }
+            Some(QE::Load(c)) => {
+                self.sr_cell_ok.get(c) == Some(&true)
+                    && if self.t0 {
+                        self.sr_ready.contains(c)
+                    } else {
+                        // target 0 runs to completion before any other body and stores the cell at top level
+                        self.sr_t0.contains(c)
+                    }
+            }
+            _ => false,
+        }
+    }
+
+    /// M's samples value `max(base * S, 1)` (either operand order): its base.
+    fn m_form(&self, v: &QV) -> Option<RBase> {
+        let QV::L(l) = v else { return None };
+        let p = match self.lets.get(l) {
+            Some(QE::Bin(BinOp::Max, p, QV::K(one))) | Some(QE::Bin(BinOp::Max, QV::K(one), p))
+                if *one == 1.0 =>
+            {
+                p
+            }
+            _ => return None,
+        };
+        let QV::L(pl) = p else { return None };
+        match self.lets.get(pl) {
+            Some(QE::Bin(BinOp::Mul, a, b)) => {
+                if self.is_s(b) {
+                    self.base(a)
+                } else if self.is_s(a) {
+                    self.base(b)
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// An X write of (base, scale) in state `st` with X's known constant ms `xk`.
+    fn on_x(&mut self, st: RState, b: RBase, s: f64) -> RState {
+        if let RBase::K(k) = b {
+            let v = k as f64 * s;
+            if v <= 0.0 {
+                *self.ratio = self.ratio.max(0.0);
+                return RState::Holds;
+            }
+        }
+        match st {
+            RState::PendM(mb) if mb == b && s <= 1.0 - REL_MARGIN => {
+                *self.ratio = self.ratio.max(s);
+                RState::Holds
+            }
+            RState::PendM(RBase::K(cm)) => match b {
+                RBase::K(k) if self.cmp_const(k as f64 * s, cm) => RState::Holds,
+                _ => RState::PendX(b, s),
+            },
+            RState::Bad => RState::Bad,
+            _ => RState::PendX(b, s),
+        }
+    }
+
+    /// An M write of base `b` in state `st`.
+    fn on_m(&mut self, st: RState, b: RBase, xk: Option<f32>) -> RState {
+        if let Some(cx) = xk {
+            if cx <= 0.0 || cx.is_nan() {
+                return RState::Holds;
+            }
+            if let RBase::K(cm) = b {
+                if self.cmp_const(cx as f64, cm) {
+                    return RState::Holds;
+                }
+            }
+        }
+        match st {
+            RState::PendX(xb, s) if xb == b && s <= 1.0 - REL_MARGIN => {
+                *self.ratio = self.ratio.max(s);
+                RState::Holds
+            }
+            RState::PendX(RBase::K(k), s) => match b {
+                RBase::K(cm) if self.cmp_const(k as f64 * s, cm) => RState::Holds,
+                _ => RState::PendM(b),
+            },
+            RState::Bad => RState::Bad,
+            _ => RState::PendM(b),
+        }
+    }
+
+    fn walk(
+        &mut self,
+        body: &[QStmt],
+        mut st: RState,
+        mut xk: Option<f32>,
+        top: bool,
+    ) -> (RState, Option<f32>) {
+        for s in body {
+            match s {
+                QStmt::Let(l, QE::Load(c))
+                    if self.t0 && !self.stored.contains(c) && !self.ext.contains(c) =>
+                {
+                    if let Some(v) = self.cells.get(*c as usize) {
+                        self.const_loc.insert(*l, *v);
+                    }
+                }
+                QStmt::Store(c, _) => {
+                    self.stored.insert(*c);
+                    if self.t0 && top && self.sr_cell_ok.get(c) == Some(&true) {
+                        self.sr_ready.insert(*c);
+                    }
+                }
+                QStmt::Let(_, QE::Rand(c)) => {
+                    self.stored.insert(*c);
+                }
+                QStmt::SetBits { cell, .. } | QStmt::SetInc { cell, .. } => {
+                    self.stored.insert(*cell);
+                }
+                QStmt::LineSet { cell, .. } | QStmt::LineStop(cell) => {
+                    for i in 0..4 {
+                        self.stored.insert(cell + i);
+                    }
+                }
+                QStmt::SetMs { delay, ms } if *delay == self.xd => match self.x_form(ms) {
+                    Some((b, sc)) => {
+                        xk = match b {
+                            RBase::K(k) => Some((k as f64 * sc) as f32),
+                            RBase::L(_) => None,
+                        };
+                        st = self.on_x(st, b, sc);
+                    }
+                    None => st = RState::Bad,
+                },
+                QStmt::SetSamples { delay, v } if *delay == self.xd => {
+                    // Only a constant <= 0 (Dx = 0) is recognised in samples.
+                    match v {
+                        QV::K(k) if *k <= 0.0 || k.is_nan() => {
+                            xk = Some(0.0);
+                            st = RState::Holds;
+                        }
+                        _ => st = RState::Bad,
+                    }
+                }
+                QStmt::SetSamples { delay, v } if *delay == self.m => match self.m_form(v) {
+                    Some(b) => st = self.on_m(st, b, xk),
+                    None => st = RState::Bad,
+                },
+                // M's delay in ms has no max(1, .): unrecognised.
+                QStmt::SetMs { delay, .. } if *delay == self.m => st = RState::Bad,
+                QStmt::Flush(_) => {
+                    if st != RState::Holds {
+                        st = RState::Bad;
+                    }
+                    xk = None;
+                }
+                QStmt::If(_, a, b) => {
+                    let saved = (
+                        self.stored.clone(),
+                        self.const_loc.clone(),
+                        self.sr_ready.clone(),
+                    );
+                    let (sa, xa) = self.walk(a, st, xk, false);
+                    let after_a = (self.stored.clone(), self.const_loc.clone());
+                    self.stored = saved.0.clone();
+                    self.sr_ready = saved.2.clone();
+                    let (sb, xb) = self.walk(b, st, xk, false);
+                    // A cell stored in either arm is stored after the If; arm-local constants stay in their arm.
+                    self.stored.extend(after_a.0);
+                    for (k, v) in after_a.1 {
+                        self.const_loc.entry(k).or_insert(v);
+                    }
+                    self.sr_ready = saved.2;
+                    st = if sa == sb {
+                        sa
+                    } else if sa == RState::Holds && sb == RState::Holds {
+                        RState::Holds
+                    } else {
+                        RState::Bad
+                    };
+                    xk = if xa.map(f32::to_bits) == xb.map(f32::to_bits) {
+                        xa
+                    } else {
+                        None
+                    };
+                }
+                _ => {}
+            }
+        }
+        (st, xk)
+    }
 }
 
 // ---- cycle 74 (w1-fm10, B77 (b)): shared dispatch bodies --------------------------------------------------------
@@ -16391,6 +17220,47 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
     // delay the count cannot bound may get a TIMING bound (`timing_bound`: a delay fed
     // only by one constant-period self-rearming delay); it then holds that value.
     let mut timed: HashMap<usize, u32> = HashMap::new();
+    // Cycle 75 (w1-fm11): Rule P's exclusive `__if` gate pairs and the cells the signal side writes or initialises
+    // (DESIGN-control-runtime section 40).
+    let mut ext: HashSet<u32> = HashSet::new();
+    let span = |out: &mut HashSet<u32>, c: u32, w: u32| {
+        for i in 0..w {
+            out.insert(c + i);
+        }
+    };
+    for (_, c) in sig_cells.iter().chain(osc_cells.iter()) {
+        span(&mut ext, *c, 1);
+    }
+    for c in sim.line_cell.values() {
+        span(&mut ext, *c, 4);
+    }
+    for c in sim.bp_cell.values() {
+        span(&mut ext, c.0, 3);
+    }
+    for c in sim.lop_cell.values() {
+        span(&mut ext, *c, 3);
+    }
+    for c in sim.phase_cell.values() {
+        span(&mut ext, *c, 2);
+    }
+    for c in sim.vcf_cell.values() {
+        span(&mut ext, *c, 4);
+    }
+    for c in &sim.rand_cells {
+        span(&mut ext, *c, 1);
+    }
+    for s in &snaps {
+        span(&mut ext, s.cell, 1);
+    }
+    let gates: HashSet<u32> = sim
+        .cell_of
+        .iter()
+        .filter(|(n, c)| {
+            !ext.contains(c) && sim.p.node(**n).map(|x| x.name == HV_IF).unwrap_or(false)
+        })
+        .map(|(_, c)| *c)
+        .collect();
+    let pairs = exclusive_pairs(&targets, &sim.cells, &gates);
     let mut bound;
     let mut converged;
     'proof: loop {
@@ -16418,7 +17288,11 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
             }
             if let Some(d) = (0..nd).find(|d| hi[*d] > HV_DELAY_SLOTS as u32) {
                 if hi[d] != u32::MAX && !timed.contains_key(&d) {
-                    if let Some(b) = timing_bound(&targets, &sim.cells, &delays, d) {
+                    if let Some(b) =
+                        timing_bound(&targets, &sim.cells, &delays, d, &pairs).or_else(|| {
+                            timing_bound_rel(&targets, &sim.cells, &delays, d, &pairs, &ext)
+                        })
+                    {
                         timed.insert(d, b);
                         continue 'proof;
                     }
@@ -17476,10 +18350,10 @@ mod strict_tests {
             "{}/harness/evidence/ctlstrict-cycle48/herr/s48_r11_pipe_metro_period_changed.pd",
             EV
         ));
+        // Cycle 75 (w1-fm11): it is not the cycle-48 rule's, but Rule R bounds it: pipe 2 ms vs the periods 5 ms
+        // (loadbang) and 3 ms (the del's message), ratio 2/3 >= 1/2 -> c0 + 2c = 3.
         if let Ok(pd) = r11 {
-            assert!(pipe_bound(&pd, 2)
-                .unwrap_err()
-                .contains(QUEUE_SLOTS_REFUSAL));
+            assert_eq!(pipe_bound(&pd, 2), Ok(3));
         }
         // A pipe fed by TWO metros is not fed by one constant-period delay.
         let two = "#N canvas 0 0 400 300 10;\n#X obj 10 10 loadbang;\n#X obj 10 40 metro 5;\n\
@@ -17489,6 +18363,232 @@ mod strict_tests {
         assert!(pipe_bound(two, 2)
             .unwrap_err()
             .contains(QUEUE_SLOTS_REFUSAL));
+    }
+
+    fn fm11_probe(stem: &str) -> Option<String> {
+        std::fs::read_to_string(format!(
+            "{}/harness/evidence/fm11-cycle75/probes/{}.pd",
+            EV, stem
+        ))
+        .ok()
+    }
+
+    /// Cycle 75 (w1-fm11, B77 (a) + B82): Rule R and Rule P on the cycle's probes (DESIGN-control-runtime section 40).
+    #[test]
+    fn b77_rule_r_and_p_probe_bounds() {
+        // p75a: pipe 4 ms behind a metro whose period goes 10 -> 12 ms at run time: ratio 0.4 < 1/2 (strict),
+        // c0 = c = 3 -> 6.
+        if let Some(pd) = fm11_probe("p75a_metro_pipe_burst3_period_changed") {
+            assert_eq!(pipe_bound(&pd, 7), Ok(6));
+        }
+        // p75b: an exclusive spigot pair in front of the pipe: 4 messages per tick on one path (8 path-insensitive),
+        // the cycle-48 window 1 -> c0 + c = 8.
+        if let Some(pd) = fm11_probe("p75b_pair_gated_pipe") {
+            assert_eq!(pipe_bound(&pd, 18), Ok(8));
+        }
+        // p75c: pipe = t / 4 and metro period = t from one run-time value: strict, 1 + 1.
+        if let Some(pd) = fm11_probe("p75c_runtime_tempo_pipe_metro") {
+            assert_eq!(pipe_bound(&pd, 5), Ok(2));
+        }
+        // n75: pipe = 10 t: hvcc's 9th message aborts; still refused.
+        if let Some(pd) = fm11_probe("n75_tempo_pipe_ten_periods") {
+            let e = pipe_bound(&pd, 5).unwrap_err();
+            assert!(e.contains(QUEUE_SLOTS_REFUSAL), "{}", e);
+        }
+    }
+
+    /// Rule R's arithmetic (design.txt): with hvcc's exact conversions ([D2] [D5] [M1]) Dx = ms2samples(f32(t * s))
+    /// and Dm = (u32) fmaxf(0, fmaxf(f32(t * f32(f32(sr) / 1000)), 1)), Dx <= Dm for s <= 1 - 1e-5 and Dx < Dm for
+    /// s <= (1 - 1e-5) / 2, for every t and sr with t * sr / 1000 < 2^32 (the C conversions' defined range).
+    #[test]
+    fn b77_rule_r_relation_brute_force() {
+        let srs = [
+            1.0f64, 7.0, 37.0, 1000.0, 8000.0, 11025.0, 22050.0, 32000.0, 44100.0, 48000.0,
+            88200.0, 96000.0, 176400.0, 192000.0, 47999.0, 44099.5,
+        ];
+        let scales = [
+            1.0f64 / 8.0,
+            0.25,
+            (1.0 - REL_MARGIN) / 2.0,
+            0.75,
+            1.0 - REL_MARGIN,
+        ];
+        let mut ts: Vec<f32> = vec![
+            -1.0e9,
+            -1.0,
+            -0.0,
+            0.0,
+            f32::NAN,
+            1.0e-30,
+            1.0e-3,
+            0.02,
+            0.5,
+            1.0,
+            3.0,
+        ];
+        let mut t = 0.001f32;
+        while t < 4.0e7 {
+            ts.push(t);
+            ts.push(f32::from_bits(t.to_bits() + 1));
+            t *= 1.37;
+        }
+        for t in 1..2000 {
+            ts.push(t as f32 * 0.25);
+        }
+        for sr in srs {
+            let s = (sr as f32) / 1000.0f32; // f32(f32(sr) / 1000), metro.pd's [samplerate~] [/ 1000]
+            for &t in &ts {
+                let p = t * s;
+                let dm_f = p.max(1.0).max(0.0); // [max 1] then hv_max_f(0, .) (fmaxf: NaN -> the other)
+                if dm_f.is_nan() || dm_f >= 4294967296.0 {
+                    continue; // outside the defined conversion range (C UB in hvcc)
+                }
+                let dm = dm_f as u32;
+                for &sc in &scales {
+                    let ms = if sc == 0.25 {
+                        t / 4.0
+                    } else if sc == 1.0 / 8.0 {
+                        t / 8.0
+                    } else {
+                        t * sc as f32
+                    };
+                    let dx = ms2samples(ms, sr);
+                    assert!(
+                        dx <= dm,
+                        "sr {} t {} scale {}: Dx {} > Dm {}",
+                        sr,
+                        t,
+                        sc,
+                        dx,
+                        dm
+                    );
+                    if sc <= (1.0 - REL_MARGIN) / 2.0 {
+                        assert!(
+                            dx < dm,
+                            "sr {} t {} scale {}: Dx {} >= Dm {} (strict)",
+                            sr,
+                            t,
+                            sc,
+                            dx,
+                            dm
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// Rule R refuses a run-time pipe delay the metro period does not follow, and a metro period written in ms.
+    #[test]
+    fn b77_rule_r_needs_both_delays_from_one_value() {
+        // A `del 1` sets the PIPE's delay from a counter (t / 4) while the metro keeps its constant 8 ms: the pipe can
+        // grow past any period (refused).
+        let only_x = "#N canvas 0 0 400 300 10;\n#X obj 10 10 loadbang;\n#X obj 10 40 t b b;\n\
+                      #X obj 10 80 metro 8;\n#X obj 10 150 pipe 2;\n#X obj 10 180 print P;\n\
+                      #X obj 300 40 del 1;\n#X obj 300 70 metro 30;\n#X obj 300 100 f;\n#X obj 340 100 + 1;\n\
+                      #X obj 300 130 * 200;\n#X obj 360 220 / 4;\n\
+                      #X connect 0 0 1 0;\n#X connect 1 1 5 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+                      #X connect 3 0 4 0;\n#X connect 5 0 6 0;\n#X connect 6 0 7 0;\n#X connect 7 0 8 0;\n\
+                      #X connect 8 0 7 1;\n#X connect 7 0 9 0;\n#X connect 9 0 10 0;\n#X connect 10 0 3 1;\n";
+        let e = pipe_bound(only_x, 3).unwrap_err();
+        assert!(e.contains(QUEUE_SLOTS_REFUSAL), "{}", e);
+        // The same value into the pipe (t / 4) and the metro period (t) is bounded (p75c's shape, here with `* 2`).
+        let both = only_x.replace(
+            "#X connect 10 0 3 1;\n",
+            "#X connect 10 0 3 1;\n#X connect 9 0 2 1;\n",
+        );
+        assert_eq!(pipe_bound(&both, 3), Ok(2));
+    }
+
+    /// Rule P's pair proof: exclusive only for adjacent couples of never-both-nonzero values, nothing reading
+    /// either cell between the two halves, init values not both nonzero.
+    #[test]
+    fn b77_rule_p_exclusive_pairs_unit() {
+        let gates: HashSet<u32> = [0u32, 1, 2].into_iter().collect();
+        let t = |body: Vec<QStmt>| QTarget {
+            body,
+            ..Default::default()
+        };
+        // (x == 0) != 0 into c0 and x != 0 into c1 from one local x = L0, a Let between: exclusive.
+        let good = vec![
+            QStmt::Let(0, QE::Load(2)),
+            QStmt::Let(1, QE::Bin(BinOp::Eq, QV::L(0), QV::K(0.0))),
+            QStmt::Let(2, QE::Bin(BinOp::Neq, QV::L(1), QV::K(0.0))),
+            QStmt::Store(0, QV::L(2)),
+            QStmt::Let(3, QE::Bin(BinOp::Neq, QV::L(0), QV::K(0.0))),
+            QStmt::Store(1, QV::L(3)),
+        ];
+        let p = exclusive_pairs(&[t(good.clone())], &[1.0, 0.0, 0.0], &gates);
+        assert_eq!(p.get(&0), Some(&vec![1]));
+        // Both initially nonzero: not exclusive.
+        assert!(exclusive_pairs(&[t(good.clone())], &[1.0, 1.0, 0.0], &gates).is_empty());
+        // The constants 1 / 1: not exclusive; 0 / 1: exclusive.
+        let k = |a: f32, b: f32| vec![QStmt::Store(0, QV::K(a)), QStmt::Store(1, QV::K(b))];
+        assert!(exclusive_pairs(&[t(k(1.0, 1.0))], &[1.0, 0.0, 0.0], &gates).is_empty());
+        assert!(!exclusive_pairs(&[t(k(0.0, 1.0))], &[1.0, 0.0, 0.0], &gates).is_empty());
+        // A load of a pair cell between the halves: not exclusive.
+        let mut rd = k(0.0, 1.0);
+        rd.insert(1, QStmt::Let(9, QE::Load(1)));
+        assert!(exclusive_pairs(&[t(rd)], &[1.0, 0.0, 0.0], &gates).is_empty());
+        // A lone store of one cell anywhere (another body): not exclusive.
+        assert!(exclusive_pairs(
+            &[t(k(0.0, 1.0)), t(vec![QStmt::Store(0, QV::K(1.0))])],
+            &[1.0, 0.0, 0.0],
+            &gates
+        )
+        .is_empty());
+        // A cell that is not an `__if` gate: never paired.
+        let only01: HashSet<u32> = [0u32].into_iter().collect();
+        assert!(exclusive_pairs(&[t(k(0.0, 1.0))], &[1.0, 0.0, 0.0], &only01).is_empty());
+        // The count: sibling Ifs on an exclusive pair, each with 3 Scheds -> 3 on one path (6 path-insensitive).
+        let arm = || {
+            vec![
+                QStmt::Sched {
+                    delay: 0,
+                    target: 1,
+                    pay: vec![],
+                };
+                3
+            ]
+        };
+        let body = vec![
+            QStmt::Let(10, QE::Load(0)),
+            QStmt::If(QCond::NonZero(QV::L(10)), arm(), vec![]),
+            QStmt::Let(11, QE::Load(1)),
+            QStmt::If(QCond::NonZero(QV::L(11)), arm(), vec![]),
+        ];
+        let pairs = exclusive_pairs(&[t(k(0.0, 1.0))], &[1.0, 0.0, 0.0], &gates);
+        assert_eq!(sched_count(&body, 0), 6);
+        assert_eq!(sched_count_ps(&body, 0, &pairs), 3);
+        // A store into the partner between the two Ifs: both may run.
+        let mut b2 = body.clone();
+        b2.insert(2, QStmt::Store(1, QV::K(1.0)));
+        assert_eq!(sched_count_ps(&b2, 0, &pairs), 6);
+        // Both locals loaded first; the else arm then stores the partner (l11 keeps the OLD value): on the then path
+        // l11 = old c1 = 0 (skipped), on the else path the store's fact is not l11's (it may run): 3 either way.
+        let b3 = vec![
+            QStmt::Let(10, QE::Load(0)),
+            QStmt::Let(11, QE::Load(1)),
+            QStmt::If(
+                QCond::NonZero(QV::L(10)),
+                arm(),
+                vec![QStmt::Store(1, QV::K(1.0))],
+            ),
+            QStmt::If(QCond::NonZero(QV::L(11)), arm(), vec![]),
+        ];
+        assert_eq!(sched_count_ps(&b3, 0, &pairs), 3);
+        // ... and with the then arm storing 1 into the partner after its Scheds, the second If may run: 6.
+        let b4 = vec![
+            QStmt::Let(10, QE::Load(0)),
+            QStmt::If(
+                QCond::NonZero(QV::L(10)),
+                [arm(), vec![QStmt::Store(1, QV::K(1.0))]].concat(),
+                vec![],
+            ),
+            QStmt::Let(11, QE::Load(1)),
+            QStmt::If(QCond::NonZero(QV::L(11)), arm(), vec![]),
+        ];
+        assert_eq!(sched_count_ps(&b4, 0, &pairs), 6);
     }
 
     /// B48: the timing argument's window bound holds for every sr (brute force over the
