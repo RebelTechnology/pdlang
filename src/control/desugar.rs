@@ -90,6 +90,102 @@ pub fn drop_cyclone_bitwise_messages(patch: &Patch) -> Patch {
     p
 }
 
+/// Cycle 82 (w1-bp, B78 BF-24): the signal-only inlets of hvcc's plain-PdGraph filter abstractions (pd2hv loads
+/// them as plain PdGraphs, quotes12 F01 / quotes82 P23): every inlet of `rpole~` `rzero~` `rzero_rev~` (2) and
+/// `cpole~` `czero~` `czero_rev~` (4), and `bp~`'s inlet 0 (quotes82 P24-P27, P01). Each is a plain `[inlet~]`.
+/// -> the number of such inlets, counted from inlet 0 (0 = the object has none).
+fn plain_signal_inlets(n: &Node) -> usize {
+    if n.kind != NodeKind::Object {
+        return 0;
+    }
+    match n.name.as_str() {
+        "rpole~" | "rzero~" | "rzero_rev~" => 2,
+        "cpole~" | "czero~" | "czero_rev~" => 4,
+        "bp~" => 1,
+        _ => 0,
+    }
+}
+
+/// Cycle 82 (w1-bp, B78 BF-24): a CONTROL message into a plain `[inlet~]` of those abstractions goes nowhere in
+/// hvcc: the graph inlet forwards a message only along its control outlet connections (F20 / quotes82 P28), and a
+/// plain `[inlet~]`'s inner connections are signal connections (F41), so the inner object reads the inlet's signal
+/// (the ZERO buffer when no signal is connected, F22). The edge is dropped, with the message chain that only fed it
+/// (as [`drop_cyclone_bitwise_messages`]), and one warning per object names what is ignored: for `rzero~`
+/// `rzero_rev~` `czero~` `czero_rev~` pd2hv's own warning text (P23); for `rpole~` `cpole~` `bp~` (where pd2hv
+/// prints none) the same cause in pdlang's words. A source with a control outlet (`snapshot~` `threshold~` `env~`)
+/// sends messages too. An edge into an inlet the object does not have is kept (its refusal is unchanged). A patch
+/// without such an edge is returned unchanged, with no warning.
+pub fn drop_plain_inlet_messages(patch: &Patch) -> (Patch, Vec<String>) {
+    let ctl_src = |i: usize| {
+        patch
+            .node(i)
+            .map(|n| {
+                !is_signal_obj(n) || matches!(n.name.as_str(), "snapshot~" | "threshold~" | "env~")
+            })
+            .unwrap_or(false)
+    };
+    let into_plain = |e: &Edge| {
+        patch
+            .node(e.dst_node)
+            .map(|d| e.dst_inlet < plain_signal_inlets(d))
+            .unwrap_or(false)
+            && ctl_src(e.src_node)
+    };
+    if !patch.edges.iter().any(into_plain) {
+        return (patch.clone(), Vec::new());
+    }
+    let mut warns = Vec::new();
+    let mut seen = HashSet::new();
+    for e in patch.edges.iter().filter(|e| into_plain(e)) {
+        if !seen.insert(e.dst_node) {
+            continue;
+        }
+        let d = patch.node(e.dst_node).expect("edge target exists");
+        let text = if matches!(
+            d.name.as_str(),
+            "rzero~" | "rzero_rev~" | "czero~" | "czero_rev~"
+        ) {
+            format!(
+                "[{}] accepts only signal input. Arguments and control connections are ignored.",
+                d.name
+            )
+        } else {
+            format!(
+                "a control message into signal inlet {} of `{}` is ignored (hvcc: the inlet is a plain \
+                 [inlet~]; the inner object reads its signal, zero when none is connected)",
+                e.dst_inlet, d.name
+            )
+        };
+        warns.push(format!("pdlang: warning: {}", cerr(d, &text)));
+    }
+    let pure = |n: &Node| n.kind == NodeKind::Placeholder && n.name == "msg";
+    let mut p = patch.clone();
+    p.edges.retain(|e| !into_plain(e));
+    let mut lost: Vec<usize> = patch
+        .edges
+        .iter()
+        .filter(|e| into_plain(e))
+        .map(|e| e.src_node)
+        .collect();
+    while let Some(i) = lost.pop() {
+        let Some(n) = p.node(i).cloned() else {
+            continue;
+        };
+        if !pure(&n) || p.edges.iter().any(|e| e.src_node == i) {
+            continue;
+        }
+        lost.extend(
+            p.edges
+                .iter()
+                .filter(|e| e.dst_node == i)
+                .map(|e| e.src_node),
+        );
+        p.edges.retain(|e| e.dst_node != i);
+        p.nodes.retain(|x| x.index != i);
+    }
+    (p, warns)
+}
+
 /// Cycle 57 (w1-cyclone2, B65 a): pd2hv's `PdBinopObject.validate_configuration` ([P2],
 /// `harness/evidence/cyclone2-cycle57/hvcc_quotes.txt`) for the cyclone COMPARISON binops
 /// (`>~` `greaterthan~` ... `notequals~`): an inlet fed ONLY by control connections gets an

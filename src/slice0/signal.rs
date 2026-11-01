@@ -449,6 +449,7 @@ pub fn adc_channels(n: &pdparse::Node) -> Result<Vec<usize>, String> {
 /// emit takes may report a different (earlier) text (B26).
 pub fn queue_diag(patch: &Patch) -> Result<String, String> {
     let cyc = crate::control::drop_cyclone_bitwise_messages(patch);
+    let cyc = crate::control::drop_plain_inlet_messages(&cyc).0;
     let cyc = crate::control::insert_cyclone_cmp_vars(&cyc);
     let cyc = crate::control::insert_binop_vars(&cyc);
     let p = crate::control::desugar_gui(&cyc);
@@ -472,6 +473,7 @@ pub fn queue_diag(patch: &Patch) -> Result<String, String> {
 /// front-end rewrites as [`queue_diag`]: every reason the run-time queue path refuses the patch, one per line.
 pub fn queue_census(patch: &Patch) -> Vec<String> {
     let cyc = crate::control::drop_cyclone_bitwise_messages(patch);
+    let cyc = crate::control::drop_plain_inlet_messages(&cyc).0;
     let cyc = crate::control::insert_cyclone_cmp_vars(&cyc);
     let cyc = crate::control::insert_binop_vars(&cyc);
     let p = crate::control::desugar_gui(&cyc);

@@ -808,7 +808,17 @@ pub(super) fn resolve_edge(
                 ));
             }
             let (fc, _q) = bp_args(src)?;
-            let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
+            // Cycle 82 (B78 BF-24): inlet 0 with NO connection (e.g. a dropped control message): the heavy
+            // biquad's inlet 0 reads the ZERO buffer (F19 F21 F22), so the kernel runs on x = 0.
+            let input = if patch
+                .edges
+                .iter()
+                .any(|e| e.dst_node == src.index && e.dst_inlet == 0)
+            {
+                resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?
+            } else {
+                Signal::Sig(zero_inlet_key(src.index), 0.0)
+            };
             // One filter slot (4 biquad cells) per bp~, first-encounter order,
             // shared with lop~/hip~'s slot table (centralised state allocation, R13).
             let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
@@ -992,7 +1002,24 @@ pub(super) fn resolve_edge(
                     src.name, src.index, e.dst_inlet, e.src_node, src.name
                 ));
             }
-            let x = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
+            // Cycle 82 (B78 BF-24): inlet 0 with NO connection (e.g. after a control message into it was dropped,
+            // control::drop_plain_inlet_messages): hvcc disconnects the [inlet~]'s inner connections (F19).
+            // rpole~: the IR `__rpole~f` reads the ZERO buffer (F21 F22), so x = 0 through the kernel. rzero~ /
+            // rzero_rev~: the `[-~]` / `[*~]` fed by x is a binop with an empty left inlet, removed by hv2ir (Q23),
+            // and what is left outputs exactly +0 (rzero~: nothing reaches outlet~; rzero_rev~: `[-~]` becomes
+            // `- 0` = a pass-through of `__del1~f` of ZERO).
+            let has_x = patch
+                .edges
+                .iter()
+                .any(|e| e.dst_node == src.index && e.dst_inlet == 0);
+            if !has_x && src.name != "rpole~" {
+                return Ok(Signal::Sig(zero_inlet_key(src.index), 0.0));
+            }
+            let x = if has_x {
+                resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?
+            } else {
+                Signal::Sig(zero_inlet_key(src.index), 0.0)
+            };
             let coef = if patch
                 .edges
                 .iter()

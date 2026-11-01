@@ -955,7 +955,7 @@ forms_gate_run () {
   local bin="$1" t0 rc
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
-  say "forms gate: harness/forms/gate.py (B-OP6 form inventory, every passing row of batch 1-12 + the cycle-81 binop rows)"
+  say "forms gate: harness/forms/gate.py (B-OP6 form inventory, every passing row of batch 1-13 + the cycle-81 binop and cycle-82 B90 rows)"
   python3 "$HARNESS/forms/gate.py" --pdlang "$bin" --scratch "$KIROCREW_SCRATCH/pdlang_forms_gate"
   rc=$?
   echo "forms gate wall time: $(( $(date +%s) - t0 )) s"
