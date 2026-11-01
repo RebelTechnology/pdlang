@@ -163,6 +163,12 @@ pub(super) fn bp_coeffs_ir<'ctx>(
 /// hip~ node's own index). Drawn from a region (`usize::MAX / 2` downward) that
 /// cannot meet `clip_inner_key`/`wrap_inner_key` (`usize::MAX` downward) for any
 /// realistic node index, and distinct per (hip~, j).
+/// Cycle 82 (B78 BF-24): the memo key of the ZERO buffer an unconnected signal inlet 0 of `rpole~` / `rzero~` /
+/// `rzero_rev~` / `bp~` reads (a `Signal::Sig` of 0). `usize::MAX / 2048` is below every other synthetic key range.
+pub(super) fn zero_inlet_key(node: usize) -> usize {
+    usize::MAX / 2048 - node
+}
+
 pub(super) fn hip_inner_key(hip_index: usize, j: usize) -> usize {
     usize::MAX / 2 - 2 * hip_index - j
 }

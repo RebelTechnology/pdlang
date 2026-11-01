@@ -378,3 +378,8 @@ mod binfull_cycle81_tests;
 /// lop~ / vcf~ lists (`harness/evidence/bp-cycle82/hvcc_quotes82.txt` P01-P22).
 #[cfg(test)]
 mod bp_list_cycle82_tests;
+
+/// Cycle 82 (w1-bp, B78 BF-24): a control message into a plain-PdGraph [inlet~] is dropped with a warning, and an
+/// unconnected inlet 0 of rpole~ rzero~ rzero_rev~ bp~ lowers (quotes82 P23-P28, quotes12 F19-F22 F41).
+#[cfg(test)]
+mod bf24_cycle82_tests;
