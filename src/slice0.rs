@@ -20105,6 +20105,52 @@ fn build_queue_fns<'ctx>(
     let tfns: Vec<FunctionValue> = (0..q.targets.len())
         .map(|k| module.add_function(&format!("pdlang_q_t{}", k), tty, Some(Linkage::Internal)))
         .collect();
+    // Cycle 74 (w1-fm10, B77 (b)): one internal function per shared dispatch body, `void pdlang_q_p<j>(ptr base, ptr
+    // ctx, i32 ts, float x nparams)` (docs/DESIGN-control-runtime.md section 39). None on a plan without procs.
+    let pfns: Vec<FunctionValue> = q
+        .procs
+        .iter()
+        .enumerate()
+        .map(|(j, pr)| {
+            let mut ps: Vec<inkwell::types::BasicMetadataTypeEnum> =
+                vec![ptrt.into(), ptrt.into(), i32t.into()];
+            ps.extend(
+                (0..pr.nparams)
+                    .map(|_| -> inkwell::types::BasicMetadataTypeEnum { llctx.f32_type().into() }),
+            );
+            module.add_function(
+                &format!("pdlang_q_p{}", j),
+                voidt.fn_type(&ps, false),
+                Some(Linkage::Internal),
+            )
+        })
+        .collect();
+    for (j, pr) in q.procs.iter().enumerate() {
+        let f = pfns[j];
+        let entry = llctx.append_basic_block(f, "entry");
+        builder.position_at_end(entry);
+        let g = QGen {
+            module,
+            builder,
+            f,
+            base: f.get_nth_param(0).unwrap().into_pointer_value(),
+            pctx: f.get_nth_param(1).unwrap().into_pointer_value(),
+            ts: f.get_nth_param(2).unwrap().into_int_value(),
+            // a shared body never reads a payload (QE::Pay is only at a target's top level)
+            pay: ptrt.const_null(),
+            lay: *lay,
+            q,
+            msk,
+            tfns: &tfns,
+            pfns: &pfns,
+        };
+        let mut loc = std::collections::HashMap::new();
+        for i in 0..pr.nparams {
+            loc.insert(i, f.get_nth_param(3 + i).unwrap().into_float_value());
+        }
+        g.stmts(&pr.body, &mut loc);
+        builder.build_return(None).unwrap();
+    }
     for (k, t) in q.targets.iter().enumerate() {
         let f = tfns[k];
         let entry = llctx.append_basic_block(f, "entry");
@@ -20121,9 +20167,11 @@ fn build_queue_fns<'ctx>(
             q,
             msk,
             tfns: &tfns,
+            pfns: &pfns,
         };
         let mut loc = std::collections::HashMap::new();
-        g.stmts(&t.body, &mut loc);
+        // Cycle 74 (w1-fm10): the shared form when the plan has one.
+        g.stmts(t.sbody.as_ref().unwrap_or(&t.body), &mut loc);
         builder.build_return(None).unwrap();
     }
     // pdlang_q_run(base, ctx, now)
@@ -20375,6 +20423,8 @@ struct QGen<'a, 'ctx> {
     q: &'a crate::control::QueuePlan,
     msk: &'a [f32],
     tfns: &'a [FunctionValue<'ctx>],
+    /// Cycle 74 (w1-fm10): the shared dispatch bodies' functions (`QueuePlan::procs`).
+    pfns: &'a [FunctionValue<'ctx>],
 }
 
 impl<'a, 'ctx> QGen<'a, 'ctx> {
@@ -21096,6 +21146,18 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     b.build_store(xp, xs).unwrap();
                     b.build_store(mp, f32t.const_float(0.0)).unwrap();
                     b.build_store(tp, xs).unwrap();
+                }
+                // Cycle 74 (w1-fm10, B77 (b)): a shared dispatch body, called with the dispatch's ts.
+                QStmt::Call { proc, args } => {
+                    let mut av: Vec<inkwell::values::BasicMetadataValueEnum> =
+                        vec![self.base.into(), self.pctx.into(), self.ts.into()];
+                    av.extend(
+                        args.iter()
+                            .map(|a| -> inkwell::values::BasicMetadataValueEnum {
+                                self.v(a, loc).into()
+                            }),
+                    );
+                    b.build_call(self.pfns[*proc as usize], &av, "").unwrap();
                 }
             }
         }
