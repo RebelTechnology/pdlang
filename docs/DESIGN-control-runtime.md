@@ -1950,3 +1950,64 @@ Evidence: `harness/evidence/fm10-cycle74/` (`baseline.txt`, `design.txt` + ADDEN
    (4) and the >= 2-sites rule are heuristics, measured only on these patches (V's `.text` grew by 104 B). Deep chains of
    outlined calls use the C stack (at most MAX_DEPTH frames, as hvcc's nested sendMessage calls do; not measured on
    hardware). The flat program is still built for the analyses (bounded at 1 000 000 statements).
+
+## 40. A sound bound on CONCURRENTLY pending `pipe` messages: exclusive gate pairs and a relational timing bound (cycle 75, B-OP5 step 11 = B77 (a) + B82)
+
+Evidence: `harness/evidence/fm11-cycle75/` (baseline.txt, design.txt, predicted.txt, hvcc_quotes.txt [D1]-[D7] [M1] [P1]).
+Code: `Project/src/control.rs` -- `exclusive_pairs`, `sched_count_ps` (Rule P), `timing_bound_rel` + `RelCtx` (Rule R),
+called from `build_queue`'s pending fixed point; `timing_bound` (section 14a) now takes Rule P's counts.
+
+1. **What failed (measured on master 3ae8fe1, `baseline.sh` + the never-committed `qproof.patch`).** FascinationMachine II's
+   two swinger4 `pipe`s were refused by the run-time queue's pending proof for two reasons. (a) PATH-INSENSITIVITY: the
+   metro dispatch reaches each pipe through five levels of sibling `If NonZero(Load a) / If NonZero(Load b)` pairs whose
+   cells are always stored together as `a = (x == 0) != 0`, `b = x != 0`; `sched_count` / `pend_walk` add both siblings:
+   2^5 = 32 per tick where hvcc schedules one. (b) RUN-TIME DELAY: section 14a's timing bound needs a constant pipe delay
+   and a metro period written only by the loadbang; II's host bodies write pipe #1's delay `t / 8`, pipe #2's `t / 4` and
+   the metro period `max(t * sr / 1000, 1)` from ONE local t (the `Tempo` value).
+2. **Rule P (exclusive `__if` gate pairs).** A pair (a, b) of `__if` cells (not written by the signal side, written only by
+   `Store`) is exclusive when the init values are not both nonzero and every store into either is one half of an
+   ADJACENT couple Store(a, va) / Store(b, vb) in one statement list (only `Let`s between, none loading a or b) with va /
+   vb never both nonzero: constants, or `y == 0` / `y != 0` of ONE local (Eq / Neq give exactly 1.0f / 0.0f; C `==` /
+   `!=` are complementary for every f32 incl. NaN and -0). Then a and b are never both nonzero outside a couple, and no
+   `If` sits inside a couple. `sched_count_ps` walks a body with a SET of (facts, count) states (facts = truths of pair
+   cells now, local = cell associations while the cell is unstored, local truths): an `If` on a gate whose truth a state
+   knows sends that state down one arm; an unknown gate splits the state (then: c != 0 and its partners == 0; else: c ==
+   0); the arms' states are kept apart afterwards (not met), so two sibling Ifs on an exclusive pair are never both
+   taken on one path; a store forgets the cell's facts and associations, a flush forgets everything; more than 512
+   states are merged (common facts, largest count). It never exceeds `sched_count`. Used only in the timing bounds (c0, c);
+   `pend_walk` (the count fixed point) is unchanged, so no bound that converged before moves.
+3. **Rule R (relational timing bound).** For a delay X the count cannot bound, with ONE feeding delay M (as 14a):
+   R1 Sched(X) and Sched(M) only in target 0 and M's own bodies, at most one Sched(M) on any path of target 0 and of each
+   M body (one M chain: s_{k+1} = s_k + Dm_k); R2 no flush reaches X or M, M's bodies write neither delay; R3 the relation
+   "Dx <= Dm" holds at the end of every body, by an abstract walk (Holds / Unk / PendX(base, scale) / PendM(base) / Bad)
+   over the recognised writes -- X: SetMs of `base`, `base / k` (k > 0), `base * c` (c >= 0) or a constant; M: SetSamples
+   of `max(base * S, 1)` with S = f32(f32(sr) / 1000) (a cell every store of which is `Sr / 1000`, stored at target 0's
+   top level before the load, or inline); base = one local, or a constant (in target 0 a load of a not-yet-stored value
+   cell is its init constant). A matched pair needs the same base and scale <= 1 - 1e-5; an X write of a constant <= 0
+   (Dx = 0) holds against any Dm; two constants compare numerically; If arms must end in equal states (two Holds merge).
+   Arithmetic (unit test `b77_rule_r_relation_brute_force`, hvcc's exact conversions [D2] [D5] [M1]): Dx <= Dm for scale
+   <= 1 - 1e-5 and Dx < Dm for scale <= (1 - 1e-5) / 2, for every t and sr with t * sr / 1000 < 2^32. Bound: tick k's X
+   messages are due at s_k + Dx_k <= s_{k+1}; on a tie they still queue behind tick k+1 (FIFO): pending(X) <= c0 + 2c, and
+   c0 + c when strict (c0 / c = Rule P's counts of target 0 / the largest M body). A rule that cannot be shown leaves
+   the refusal (QUEUE_SLOTS_REFUSAL, text unchanged).
+4. **Measured.** FascinationMachine II: pipe #1 (d1): c0 = c = 1 (was 32), M = the metro, scale 1/8 -> strict, bound 2;
+   pipe #2 (d2): c = 1 (was 32) but R1 fails (its only feeder, phoreo's `del` d7, is also scheduled by the metro's
+   dispatch) and R3 fails (d7's delay is phoreo's `timer` value (Now - prev) / 4, not t). II's first refusal moved from
+   `pipe` (node 2097171) to `pipe` (node 3145747), same text (`logs/fm.log`). That refusal is CORRECT, measured with
+   hvcc's own II build (`hvII.py`, `logs/hvII.log`): a host Tempo alternating 1 at each metro tick and -1000 (outside the
+   declared OWL range [0, 1]) between ticks makes pipe #2's delay 75 s; hvcc ABORTS on its 9th Sched at 10.4 s
+   (`HvControlDelay.c:61` assertion). With Tempo alternating 1 / 0 (in range) for 30 s pipe #2 peaks at 2. Lifting it
+   needs a host-parameter range assumption (operator decision), not a proof. compare-bin vs master
+   (`logs/compare_bin1_*`): corpus.txt 2472 identical, corpus-negative 336 identical, master corpus-errors 1104 identical +
+   s48_r11 x 6 (refused -> lowers, predicted.txt item 2; retired against the MATCHING probe p75d); rc scan 0 / 293.
+   Probes (goldens hand-written first = hvcc native + emcc first try, `logs/phaseA_ctl.log`): p75a (3 per metro tick into
+   a pipe, metro period changed at run time; 18 messages, 3 at once), p75b (an exclusive spigot pair in front of a pipe,
+   4 per tick: Rule P 4, path-insensitive 8), p75c (pipe = t / 4 and metro period = t from one run-time value), p75d
+   (s48_r11's shape) MATCH native + wasm + emcc, ARM links; n75 (pipe = 10 t) aborts hvcc and stays refused
+   (corpus-errors).
+5. **Limits.** B82's own probe pi22 is on the TIMED static path, not the queue: its exploration over every sr > 0 finds a
+   real 9-pending ordering (below ~50 Hz all 16 one-shot delays land on ts 0 and hvcc aborts), so it stays refused; the
+   B62 sample-rate floor would admit it but would also admit a patch hvcc aborts on (not done). Rule R covers one feeder
+   and the recognised write forms only; values with t * sr / 1000 >= 2^32 are undefined behaviour in hvcc's C
+   conversions and not covered (pdlang's own conversion there is LLVM's `fptoui`, as for every run-time delay before).
+   The 512-state cap and the 1e-5 margin are measured only on these patches.
