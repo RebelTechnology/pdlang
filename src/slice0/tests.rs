@@ -509,9 +509,9 @@ fn sub_div_scalars_are_live_in_codegen() {
     );
 }
 
-/// A `/~` with no scalar arg AND no signal on inlet 1 is an honest hard error, never a silent guess
-/// (C6). Cycle 59: an arg-less `-~` is pd2hv's k = 0.0 (paramsig-cycle59 [P1]), hv2ir's `f_` identity
-/// ([V2]): it lowers exactly as `-~ 0`.
+/// Cycle 59: an arg-less `-~` is pd2hv's k = 0.0 (paramsig-cycle59 [P1]), hv2ir's `f_` identity
+/// ([V2]): it lowers exactly as `-~ 0`. Cycle 83 (B78 BF-5, quotes83 L22 L25): an arg-less `/~` with nothing
+/// on inlet 1 is k = 0 too (`f_`: `__div~f` with `__var_k~f` 0): it lowers exactly as `/~ 0` (before: refused).
 #[test]
 fn sub_div_with_no_second_operand_is_error() {
     let ctx = Context::create();
@@ -527,19 +527,16 @@ fn sub_div_with_no_second_operand_is_error() {
             class
         )
     };
-    let patch = pdparse::parse_patch(&pd("/~")).expect("parses");
-    let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
-    assert!(
-        err.contains("no signal on inlet 1") || err.contains("no connection into"),
-        "/~: {}",
-        err
-    );
     let ir = |c: &str| {
         let p = pdparse::parse_patch(&pd(c)).expect("parses");
         let m = build_module_from_graph(&ctx, "m", &p).expect("lowers");
         m.print_to_string().to_string()
     };
     assert_eq!(ir("-~"), ir("-~ 0"));
+    assert_eq!(ir("/~"), ir("/~ 0"));
+    // a non-number argument is k = 0 as well (pd2hv's warning; the IR is the `<op> 0` one)
+    assert_eq!(ir("/~ foo"), ir("/~ 0"));
+    assert_eq!(ir("-~ foo"), ir("-~ 0"));
 }
 
 /// Cycle 59: an arg-less `+~` with nothing on inlet 1 is pd2hv's k = 0.0 (paramsig-cycle59 [P1]),
@@ -933,13 +930,14 @@ fn minmax_distinct_from_arithmetic() {
     }
 }
 
-/// A `max~` / `min~` with no scalar arg AND no signal on inlet 1 is an honest
-/// hard error, never a silent guess (C6) — same discipline as the other binops.
+/// Cycle 83 (B78 BF-5, quotes83 L22 L25): a `max~` / `min~` with no argument and nothing on inlet 1 is pd2hv's
+/// k = 0 (hv2ir `f_`: `__max~f` / `__min~f` with `__var_k~f` 0): it lowers exactly as `max~ 0` / `min~ 0`, and so
+/// does a non-number argument (before cycle 83: refused). `*~` / `+~` with a non-number argument stay refused.
 #[test]
 fn minmax_with_no_second_operand_is_error() {
     let ctx = Context::create();
-    for class in ["max~", "min~"] {
-        let pd = format!(
+    let pd = |class: &str| {
+        format!(
             "#N canvas 0 0 300 200 10;\n\
                  #X obj 23 21 osc~ 440;\n\
                  #X obj 23 51 {};\n\
@@ -948,15 +946,25 @@ fn minmax_with_no_second_operand_is_error() {
                  #X connect 1 0 2 0;\n\
                  #X connect 1 0 2 1;\n",
             class
+        )
+    };
+    let ir = |c: &str| {
+        let p = pdparse::parse_patch(&pd(c)).expect("parses");
+        let m = build_module_from_graph(&ctx, "m", &p).expect("lowers");
+        m.print_to_string().to_string()
+    };
+    for class in ["max~", "min~"] {
+        assert_eq!(ir(class), ir(&format!("{} 0", class)), "{}", class);
+        assert_eq!(
+            ir(&format!("{} foo", class)),
+            ir(&format!("{} 0", class)),
+            "{}",
+            class
         );
-        let patch = pdparse::parse_patch(&pd).expect("parses");
-        let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
-        assert!(
-            err.contains("no signal on inlet 1") || err.contains("no connection into"),
-            "{}: {}",
-            class,
-            err
-        );
+    }
+    for class in ["*~ foo", "+~ foo"] {
+        let p = pdparse::parse_patch(&pd(class)).expect("parses");
+        assert!(build_module_from_graph(&ctx, "m", &p).is_err(), "{}", class);
     }
 }
 

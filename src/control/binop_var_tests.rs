@@ -555,18 +555,16 @@ fn other_couplings_keep_their_refusal() {
         "{}",
         e
     );
-    // A metro into a `lop~` cutoff (not a queue target): the static text alone.
+    // A metro into a `lop~` cutoff: cycle 83 (w1-lists, B91) makes lop~ / hip~ queue targets on every control route
+    // (as cycle 70's vcf~ q), so it LOWERS on the queue (probes harness/evidence/lists-cycle83/, b82_a10 and the
+    // b83 metro rows MATCH hvcc).
     let lp = format!(
             "{}#X obj 0 0 loadbang;\n#X obj 0 0 metro 1;\n#X obj 0 0 noise~;\n#X obj 0 0 lop~ 100;\n\
              #X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 3 1;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n",
             H
         );
-    let e = plan(&lp).unwrap_err();
-    assert!(
-        e.contains(STATIC_RUNTIME_TIMED_REFUSAL) && !e.contains("run-time control queue refuses"),
-        "{}",
-        e
-    );
+    let q = plan(&lp).unwrap().unwrap().queue.unwrap();
+    assert_eq!(q.lop_cells.len(), 1);
 }
 
 /// Cycle 60 (B69 b): the run-time binops as hvcc's cBinop_perform_op (quotes queueops-cycle60 [B1]): negative

@@ -183,6 +183,11 @@ fn build_graph_module<'ctx>(
     for w in &plain_warns {
         eprintln!("{}", w);
     }
+    // Cycle 83 (B78 BF-5): pd2hv's warning for a non-number first argument of `-~` `/~` `max~` `min~` (k = 0,
+    // set by insert_binop_vars below).
+    for w in crate::control::binop_arg_warnings(&cyc) {
+        eprintln!("{}", w);
+    }
     // Cycle 57 (B65 a): a control-only inlet of a cyclone comparison gets pd2hv's `var` (sig~).
     let cyc = crate::control::insert_cyclone_cmp_vars(&cyc);
     // Cycle 59 (B67, B65 e): a control-only inlet of a VANILLA signal binop gets pd2hv's `var` too.
@@ -1353,6 +1358,29 @@ fn build_graph_module_inner<'ctx>(
                         builder
                             .build_store(qwc(&builder, qr.base, w + 1, "q.lopb"), lops[s].b)
                             .unwrap();
+                        if lops[s].kind == FilterKind::Lop {
+                            // Cycle 83 (B91, quotes83 L12 L14): hz2rad's stored cBinop k starts at the loadbang's
+                            // `6.28319 $1` -> `/`: (sr_f != 0) ? 6.28319f / sr_f : 0 (the queue's own run-time
+                            // divide, so a float message's k is the value it computed before cycle 83).
+                            let f32t = gain.get_type();
+                            let zero = f32t.const_float(0.0);
+                            let srf = builder.build_float_trunc(sr, f32t, "q.lopk_srf").unwrap();
+                            let wdiv = builder
+                                .build_float_div(f32t.const_float(HV_LOP_TWO_PI), srf, "q.lopk_div")
+                                .unwrap();
+                            let nz = builder
+                                .build_float_compare(
+                                    inkwell::FloatPredicate::UNE,
+                                    srf,
+                                    zero,
+                                    "q.lopk_nz",
+                                )
+                                .unwrap();
+                            let kw = builder.build_select(nz, wdiv, zero, "q.lopk").unwrap();
+                            builder
+                                .build_store(qwc(&builder, qr.base, w + 3, "q.lopkw"), kw)
+                                .unwrap();
+                        }
                         qr.lop_words.push((s, w));
                     }
                 }

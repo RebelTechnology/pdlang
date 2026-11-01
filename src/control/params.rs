@@ -1070,7 +1070,10 @@ pub(super) fn c63_queue_entry(patch: &Patch) -> bool {
             // Cycle 70 (w1-fm6, Rule I): a `vcf~` q driven on ANY control route (a delay's output, a loadbang
             // msg, ...), not only a host parameter: hvcc runs the same q chain whatever sends the message
             // (quotes fm6-cycle70 [C1]-[C7]; judge probe j69b).
-            || patch.nodes.iter().any(|n| q_vcf_target(patch, n)))
+            || patch.nodes.iter().any(|n| q_vcf_target(patch, n))
+            // Cycle 83 (B91): a `lop~` / `hip~` cutoff driven on ANY control route (a delay's output, a `[metro]`,
+            // ...), as vcf~ above: hvcc runs the same libs/pd chain whatever sends the message (quotes83 L12-L14).
+            || patch.nodes.iter().any(|n| q_lop_target(patch, n)))
 }
 
 /// Cycle 70 (w1-fm6): [`c63_queue_entry`] holds for this patch ONLY because of a queue-driven `vcf~` q.
