@@ -15463,9 +15463,14 @@ fn touches_delay(p: &[QTarget], body: &[QStmt], d: u32, depth: usize) -> bool {
 //
 // docs/DESIGN-control-runtime.md section 39, harness/evidence/fm10-cycle74/design.txt. Pass 1 of build_queue (MEMO
 // mode) generated every (node, inlet, message) send once, as a proc, and a `Call` at each site. `share_plan` keeps a
-// proc as a function (OUTLINED) iff it has >= 2 call sites and its flat size is >= 2 statements, inlines every other
+// proc as a function (OUTLINED) iff it has >= 2 call sites and its flat size is >= OUTLINE_MIN_STMTS, inlines every other
 // call back (locals renamed into the caller), and CHECKS that expanding every call gives pass 0's flat bodies (up to
 // local renaming) and that both passes allocated the same cells, targets, delays and tables.
+
+/// The smallest flat body (statements, every call expanded) kept as a function when it is reached from >= 2 places.
+/// A smaller one is inlined at each site: `metro`'s own tick (libs/pd/metro.pd: a `Sched` + its outlet, reached from
+/// the start bang and from every tick) would otherwise turn every metro patch's 2-statement tail into a call.
+const OUTLINE_MIN_STMTS: u64 = 4;
 
 /// The shared form of a plan: per target its `sbody` and local count (None = run the flat body), the outlined procs.
 struct SharedPlan {
@@ -15762,7 +15767,7 @@ fn share_plan(s0: &QSim, s1: &QSim, o0: PassSide, o1: PassSide) -> Result<Shared
     }
     let mut fs = vec![None; np];
     let outlined: Vec<bool> = (0..np)
-        .map(|p| sites[p] >= 2 && proc_flat_size(p, procs, &mut fs) >= 2)
+        .map(|p| sites[p] >= 2 && proc_flat_size(p, procs, &mut fs) >= OUTLINE_MIN_STMTS)
         .collect();
     let none = |_: usize| false;
     if !outlined.iter().any(|x| *x) {
@@ -16561,6 +16566,111 @@ mod queue_tests {
     /// The shim's text (harness/pdlang_print_shim.c) of the reference run.
     fn lines(q: &QueuePlan, sr: f64, samples: u64) -> Vec<String> {
         q.run(sr, samples).iter().map(|e| fmt_line(e, sr)).collect()
+    }
+
+    // ---- cycle 74 (w1-fm10, B77 (b)): shared dispatch bodies (DESIGN-control-runtime section 39) ----------------
+
+    fn lines_flat(q: &QueuePlan, sr: f64, samples: u64) -> Vec<String> {
+        q.run_flat(sr, samples)
+            .iter()
+            .map(|e| fmt_line(e, sr))
+            .collect()
+    }
+
+    /// The probes of harness/evidence/fm10-cycle74/probes: their hand-written goldens (= hvcc native + emcc, phase A)
+    /// from the SHARED program and from the flat one; each probe's receiver is reached from two places, so the plan
+    /// has at least one outlined body.
+    #[test]
+    fn share74_probes_match_goldens_shared_and_flat() {
+        for stem in [
+            "p74d_two_metros_one_receiver_same_instant",
+            "p74b_tbb_same_send_twice",
+            "p74c_del_metro_shared_body_rearm",
+        ] {
+            let q = qplan(&read(&ev(&format!("fm10-cycle74/probes/{}.pd", stem))));
+            let g: Vec<String> = read(&ev(&format!("fm10-cycle74/probes/{}.golden.txt", stem)))
+                .lines()
+                .map(|s| s.to_string())
+                .collect();
+            assert!(q.n_procs() > 0, "{}: no shared body", stem);
+            assert!(q.targets.iter().all(|t| t.sbody.is_some()), "{}", stem);
+            assert_eq!(lines(&q, 48000.0, 1024), g, "{} shared", stem);
+            assert_eq!(lines_flat(&q, 48000.0, 1024), g, "{} flat", stem);
+        }
+    }
+
+    /// The negative n74 (a golden in which each call restarts from the dispatch's initial state) is NOT what the
+    /// shared program prints.
+    #[test]
+    fn share74_negative_differs() {
+        let stem = "n74_tbb_shared_body_state_not_kept";
+        let q = qplan(&read(&ev(&format!("fm10-cycle74/probes/{}.pd", stem))));
+        let g: Vec<String> = read(&ev(&format!("fm10-cycle74/probes/{}.golden.txt", stem)))
+            .lines()
+            .map(|s| s.to_string())
+            .collect();
+        assert_ne!(lines(&q, 48000.0, 1024), g);
+    }
+
+    /// A queue patch with no send reached from two places keeps the flat plan exactly (no proc, no sbody): its IR is
+    /// the pre-cycle-74 IR.
+    #[test]
+    fn share74_no_repeated_send_keeps_flat_plan() {
+        let q = qplan(
+            "#N canvas 0 0 400 300 10;\n#X obj 10 10 loadbang;\n#X obj 10 40 metro 5;\n#X obj 10 70 print X;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+        );
+        assert_eq!(q.n_procs(), 0, "{:#?}", q.procs);
+        assert!(q.targets.iter().all(|t| t.sbody.is_none()));
+    }
+
+    /// `levels` x `t b b` after `metro 1000` (the queue path): each tick's flat program holds 2^levels prints.
+    fn doubling_chain(levels: usize) -> String {
+        let mut s = String::from(
+            "#N canvas 0 0 400 300 10;\n#X obj 10 10 loadbang;\n#X obj 10 40 metro 1000;\n",
+        );
+        for i in 0..levels {
+            s += &format!("#X obj 10 {} t b b;\n", 70 + 30 * i);
+        }
+        s += "#X obj 10 900 print D;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+        for i in 0..levels {
+            let next = if i + 1 < levels { i + 3 } else { levels + 2 };
+            s += &format!(
+                "#X connect {} 1 {} 0;\n#X connect {} 0 {} 0;\n",
+                i + 2,
+                next,
+                i + 2,
+                next
+            );
+        }
+        s
+    }
+
+    /// A program over the old 50 000-statement bound flat (2 ticks' bodies of 2^16 = 65 536 prints each) but small
+    /// shared now lowers, and runs exactly as the flat one: 65 536 `D: bang` at 0 ms.
+    #[test]
+    fn share74_flat_over_old_bound_lowers_shared() {
+        let q = qplan(&doubling_chain(16));
+        assert!(q.n_procs() >= 15, "procs {}", q.n_procs());
+        let shared: usize = q
+            .targets
+            .iter()
+            .map(|t| qsize(t.sbody.as_ref().expect("sbody")))
+            .sum::<usize>()
+            + q.procs.iter().map(|p| qsize(&p.body)).sum::<usize>();
+        assert!(shared < 400, "shared size {}", shared);
+        let a = lines(&q, 48000.0, 100);
+        assert_eq!(a.len(), 65536);
+        assert!(a.iter().all(|l| l == "[@ 0.000] D: bang"));
+        assert_eq!(lines_flat(&q, 48000.0, 100), a);
+    }
+
+    /// The flat program the analyses walk stays bounded: 2^21 prints (> MAX_QUEUE_FLAT_STMTS) keep the size
+    /// refusal.
+    #[test]
+    fn share74_flat_bound_still_refused() {
+        let e = qerr(&doubling_chain(21));
+        assert!(e.contains(QUEUE_SIZE_REFUSAL), "{}", e);
     }
     fn fmt_line(e: &(u32, String, Vec<TVal>), sr: f64) -> String {
         let (ts, l, v) = e;
