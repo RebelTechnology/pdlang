@@ -673,6 +673,11 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
                 };
                 let c = sim.cells.len() as u32;
                 sim.cells.extend([0.0f32, 0.0, fc]);
+                if n.name == "lop~" {
+                    // Cycle 83 (B91, quotes83 L12 L14): hz2rad's stored cBinop k (a placeholder: init writes the
+                    // loadbang chain's 6.28319 / sr; a list's float element 1 replaces it).
+                    sim.cells.push(0.0);
+                }
                 sim.lop_cell.insert(n.index, c);
                 continue;
             }
@@ -690,7 +695,10 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
                 };
                 let v = vcf_q_values(q);
                 let c = sim.cells.len() as u32;
-                sim.cells.extend([v[0], v[1], v[2], q]);
+                // Cycle 83 (B91, quotes83 L19 L20): + `[moses 1e-05]`'s stored threshold (its cBinop `[>= $1]`'s
+                // k, initialised to the argument 1e-05; a list's float element 1 replaces it).
+                sim.cells
+                    .extend([v[0], v[1], v[2], q, c_float_literal(1e-05)]);
                 sim.vcf_cell.insert(n.index, c);
                 continue;
             }
@@ -764,25 +772,10 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
                 if k == 0 {
                     msg.push(QAtom::Bang);
                 }
-                // Cycle 82 (B90 audit): a host LIST (k >= 2 floats) that reaches a lop~ cutoff / vcf~ q (refused:
-                // hvcc's abstraction would store element 1, quotes82 P06 P13 P18-P20) gets no target, so that
-                // float count is one the module "was not compiled for": pdlang_send_message returns 0 for it
-                // (docs/STATE-ABI.md), never a wrong output. Every other error stays a compile-time refusal.
-                let mut skip = false;
+                // Cycle 83 (B91): a host LIST into a lop~ cutoff / vcf~ q is lowered (the stored cBinop k / moses
+                // threshold), so every float count 1..4 gets its target again (cycle 82 dropped the 2..4-float ones).
                 for r in &rs {
-                    if let Err(e) = sim.emit(*r, 0, &msg, &mut body, 0) {
-                        if k >= 2
-                            && (e.contains(QUEUE_LOP_LIST_REFUSAL)
-                                || e.contains(QUEUE_VCF_LIST_REFUSAL))
-                        {
-                            skip = true;
-                            break;
-                        }
-                        return Err(e);
-                    }
-                }
-                if skip {
-                    continue;
+                    sim.emit(*r, 0, &msg, &mut body, 0)?;
                 }
                 sim.targets.push(QTarget {
                     delay: None,
@@ -955,13 +948,16 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
     for c in sim.bp_cell.values() {
         span(&mut ext, c.0, 3);
     }
-    for c in sim.lop_cell.values() {
-        span(&mut ext, *c, 3);
+    for (node, c) in sim.lop_cell.iter() {
+        // Cycle 83 (B91): a lop~ has a 4th cell (hz2rad's stored k).
+        let lop = sim.p.node(*node).map(|n| n.name == "lop~").unwrap_or(false);
+        span(&mut ext, *c, if lop { 4 } else { 3 });
     }
     for c in sim.phase_cell.values() {
         span(&mut ext, *c, 2);
     }
     for c in sim.vcf_cell.values() {
+        // the 5th cell (moses' stored threshold, cycle 83) is the queue's alone: not a signal-side cell
         span(&mut ext, *c, 4);
     }
     for c in &sim.rand_cells {
