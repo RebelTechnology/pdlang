@@ -555,6 +555,7 @@ CTLVEC_JUDGE73="$HARNESS/evidence/judge-probes-cycle73/probes"  # the cycle-73 j
 CTLVEC_FM73="$HARNESS/evidence/fm9-cycle73/probes"              # cycle 73: root `#X array` graphs with a user abstraction, read-only tabread on the queue
 CTLVEC_FM74="$HARNESS/evidence/fm10-cycle74/probes"             # cycle 74: shared run-time queue dispatch bodies (one receiver from two places, a re-entered body, timed paths into one)
 CTLVEC_JUDGE74="$HARNESS/evidence/judge-probes-cycle74/probes"  # the cycle-74 judge's j74a / j74b / nj74 (a shared queue body called with different run-time floats; a branch on that parameter)
+CTLVEC_FM75="$HARNESS/evidence/fm11-cycle75/probes"             # cycle 75: the pending proof's Rules P / R (exclusive spigot pair, a run-time metro period, a pipe delay and a metro period from one value; s48_r11's shape)
 HVCC_CONTROL="/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control"
 ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py args
   local bin="$1" t0 rc; shift
@@ -684,7 +685,9 @@ ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py ar
     --probe "$CTLVEC_FM74/p74c_del_metro_shared_body_rearm.pd" --probe "$CTLVEC_FM74/p74d_two_metros_one_receiver_same_instant.pd" \
     --probe-fail "$CTLVEC_FM74/n74_tbb_shared_body_state_not_kept.pd" \
     --probe "$CTLVEC_JUDGE74/j74a_shared_body_runtime_float_param.pd" --probe "$CTLVEC_JUDGE74/j74b_shared_body_branch_on_param.pd" \
-    --probe-fail "$CTLVEC_JUDGE74/nj74_shared_body_param_frozen.pd" "$@"
+    --probe-fail "$CTLVEC_JUDGE74/nj74_shared_body_param_frozen.pd" \
+    --probe-it "3:$CTLVEC_FM75/p75a_metro_pipe_burst3_period_changed.pd" --probe "$CTLVEC_FM75/p75b_pair_gated_pipe.pd" \
+    --probe-it "3:$CTLVEC_FM75/p75c_runtime_tempo_pipe_metro.pd" --probe "$CTLVEC_FM75/p75d_s48_r11_metro_period_changed.pd" "$@"
   rc=$?
   echo "ctlvec-pdlang wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "ctlvec-pdlang: a pdlang print trace differs from the golden / hvcc NONE, or the negative row was not rejected (rc=$rc)"
