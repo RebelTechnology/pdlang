@@ -2011,3 +2011,63 @@ called from `build_queue`'s pending fixed point; `timing_bound` (section 14a) no
    and the recognised write forms only; values with t * sr / 1000 >= 2^32 are undefined behaviour in hvcc's C
    conversions and not covered (pdlang's own conversion there is LLVM's `fptoui`, as for every run-time delay before).
    The 512-state cap and the 1e-5 margin are measured only on these patches.
+
+## 41. The pending proof under the DECLARED host-parameter range: Rule I behind an internal switch (cycle 76, B-OP5 step 12 = B77 (a), ESCALATE E1)
+
+Evidence: `harness/evidence/fm12-cycle76/` (baseline.txt, design.txt + ADDENDUM 1, predicted.txt, probes/GOLDENS.md).
+Code: `Project/src/control.rs` -- `assume_param_range` (the switch), `Iv` (intervals), `range_facts` / `range_walk` (the
+analysis), `sr_cells` / `range_writes`, `timing_bound_range` (Rule I), called LAST in `build_queue`'s pending fixed point
+(after section 14a's `timing_bound` and section 40's `timing_bound_rel`).
+
+1. **The switch.** `PDLANG_ASSUME_PARAM_RANGE=1` in the compiler's environment; anything else = OFF, and Rule I is never
+   called. It is INTERNAL (no public flag, no default change, not an ABI contract -- STATE-ABI "Host parameters"; E1 asks
+   the operator whether the declared range may be assumed). It only decides whether a plan is built: Rule I adds no
+   statement, cell, target or delay, and QDelay::bound is not read by the IR, so a patch accepted without it compiles to
+   the same bytes with it (measured: compare-bin ON vs master, below).
+2. **The interval analysis.** A value is an interval [lo, hi] of f32 values (bounds held as f64, always f32 values or
+   infinities) plus "may be NaN". The ONLY non-constant bounded seeds are the payloads of the host targets of PARAMETER_IN
+   receivers (descriptor type 0) with a finite declared min <= max: [min, max]. Every other host payload (MIDI receivers,
+   `@hv_event`, a range-less parameter), every env~ payload, Sr, Now, TabRead, the unops other than floor / ceil, pow,
+   div / mod / %, and every cell the signal side writes or something other than `Store` writes, is unbounded. Transfer:
+   rt_binop's semantics, the corners of + - * / computed IN f32 (one correctly rounded f32 operation is monotone in each
+   operand wherever the exact one is, so its extremes over a box are the rounded corners; ADDENDUM 1: an outward widening
+   made `ceil(20 * (1 - T))` reach 21), a divisor interval holding 0 gives TOP (hvcc's `k != 0 ? f / k : 0`), max / min
+   cover the other operand when one may be NaN (fmaxf / fminf), comparisons are [0, 1], floor / ceil of the bounds. Target
+   0 is walked once flow-sensitively from the exact init values (it runs to completion before any other body; a Flush in
+   target 0 abandons the rule); every other body reads a cell as its end-of-target-0 value joined with every value any
+   other body stores, to a fixed point over cells and delay-target payloads (the join of every Sched's payload), bounds
+   still moving after 8 rounds widened to infinity. Unit test `b77_rule_i_interval_soundness_brute_force` checks the
+   transfer against rt_binop on sampled pairs (corners, interior points, signed zeros, infinities, NaN operands).
+3. **Rule I.** For a delay X every earlier rule refused, with ONE feeding delay M: I1 Sched(X) and Sched(M) only in target
+   0 and M's bodies, at most one M message pending (Rule R1); I2 no flush reaches X or M; I3 X's delay is written only by
+   SetMs (a pipe / del): hi_x = the largest of init_ms(X) and every write's hi; I4 M's delay is written only in metro.pd's
+   form SetSamples(M, max(B * S, 1)) (S = sr / 1000, section 40's recognizer), at least once at target 0's top level, and
+   lo_m = the smallest B.lo > 0 (a SetMs(M) refuses: a `del`'s Dm can be 0 at a low sr); I5 hi_x * 192 and hi_m * 192 <
+   2^32 (hv_uint32_t's range for sr <= 192 kHz, as QUEUE_PERIOD_REFUSAL); no NaN. Then section 14a's window with x' =
+   hi_x / 1000 (+1e-6) and alpha = lo_m / 1000 (-1e-5): pending(X) <= c0 + c * (max(0, ceil(2 x' / alpha) - 1) + 1) for
+   every sr > 0 (c0 / c = Rule P's counts), accepted iff <= 8. It never admits a patch whose IN-RANGE behaviour exceeds 8:
+   for any run whose host values all lie in their declared ranges the intervals cover every delay and period it uses, and
+   the window argument bounds its pending count by the formula (design.txt).
+4. **Measured.** compare-bin vs master 8e11a9c (`logs/compare_bin1_*` switch OFF, `logs/compare_bin2_*` switch ON):
+   corpus.txt 2472, master corpus-errors 1116, corpus-negative 336 files identical, rc scan 0 / 293 changes -- both modes.
+   Probes (goldens written first, = hvcc native + emcc first try, `logs/phaseA_hvcc.log`; `logs/paramvec_on.log` /
+   `paramvec_off.log`): p76a (a parameter sets a pipe's delay 1..9 ms behind metro 10), p76b (a parameter sets the metro
+   period 10..30 ms in front of pipe 8), p76c (two parameters, one each) are refused OFF and MATCH native + wasm (+ ARM
+   link, descriptors) ON, bound 3 each; n76 (A * 1000 ms pipe behind metro 50, A = 1 in range) aborts hvcc's own build and
+   is refused ON and OFF. The four are corpus-errors refusal rows (the default). FascinationMachine II ON: pipe #2's delay
+   interval is exactly [62.5, 137.5] ms from Tempo's [0, 1] (`logs/range_diag.log`, the never-committed
+   `range_diag.patch`), but Rule I stops at I1 -- its feeder d7 (phoreo's `del`) is also scheduled by the metro's dispatch
+   (twice) and twice on one path of target 0 -- and I4 fails too (d7's delay is the `timer` quotient (Now - stored ts) /
+   (sr / 1000) / 4: unbounded, NaN-possible in intervals). II stays refused at `pipe` (node 3145747), same text, ON and OFF
+   (`logs/fm_on.log`, `logs/fm_off.log`).
+5. **What II would need beyond the range (analysis, not built).** T1 a restartable feeder (every Sched(d7) preceded by
+   Clear(d7): one pending, consecutive dispatches >= the current delay apart); T2 an elapsed-time lower bound for `timer`
+   (a stored ts loaded in a LATER metro dispatch is >= the metro's minimum period old; needs a path check and a target-0
+   constant walk so the first load follows a store); T3 at a very low sample rate the spacing argument itself fails (d7's
+   delay in samples is about floor(Dm / 4) of the metro's Dm, 0 once 250 ms * sr / 1000 < 4, i.e. below ~16 Hz), so a
+   bound "for every sr > 0" needs a sample-rate floor as well. Measured on hvcc's own II with in-range events at 1 Hz ..
+   48 kHz (`hvII76.py`, `logs/hvII76.log`): it never aborts; pipe #2 peaks at 2-3 pending (4 at 16 Hz) -- consistent with
+   a small true bound, but no proof exists yet.
+6. **Limits.** Rule I knows one feeder, SetMs writes for X and metro-form writes for M; it assumes every float sent to a
+   parameter receiver (also in a 2..4-float list) is in range. Out-of-range input is outside the proof; pdlang does not
+   clamp (hvcc does not either, [G4]).

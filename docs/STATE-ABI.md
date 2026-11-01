@@ -607,6 +607,14 @@ master's corpus-errors 1062 / 0, negative 336 / 0; `harness/evidence/hvparam-cyc
   a result that depends on Python's set iteration order (`@raw`'s numbers and a `@raw_<key>` for the same key, r58_05: hvcc
   gives min 0.0 or 0.2 depending on PYTHONHASHSEED, measured), a non-finite value, a numeric name / raw value / type token,
   a priority beside `@raw`, two extern sends of one name with different attributes.
+- **The declared range is NOT a contract (cycle 76, w1-fm12; ESCALATE E1 open).** pdlang, like hvcc, accepts any float a
+  host sends. An INTERNAL, default-off switch, the environment variable `PDLANG_ASSUME_PARAM_RANGE=1` read by the compiler
+  (not a flag, not part of this ABI, not in the emitted code), lets the run-time queue's pending proof assume that every
+  float sent to a PARAMETER_IN receiver lies in its declared [min, max] (DESIGN-control-runtime section 41, Rule I). It only
+  decides whether a patch is ADMITTED: the emitted code and every layout above are the same either way, and nothing is
+  clamped. For a patch admitted only under the switch, out-of-range input is outside the proof: the pending bound may not
+  hold (what pdlang's queue then does is not measured), and hvcc's own build may abort there, as FascinationMachine II's
+  does. It stays a measurement aid until the operator answers E1.
 
 ## Run-time control into the signal graph: queue-driven `sig~` / `osc~` cells (cycle 59, B67 = B60 step 4)
 
