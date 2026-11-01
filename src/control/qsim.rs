@@ -4,6 +4,16 @@ use super::*;
 
 // ---- the queue path: the evaluator ----------------------------------------------
 
+/// Cycle 82 (B90, quotes82 P05 P06): a message's element 1 when it is a FLOAT -- what hvcc's cBinop / cBinop_k
+/// read as the right operand of a list into the left inlet (`msg_isFloat(m, 1)`). A single float, a bang or a
+/// non-float element 1 gives None.
+pub(super) fn list_operand(msg: &[QAtom]) -> Option<QV> {
+    match (msg.first(), msg.get(1)) {
+        (Some(QAtom::F(_)), Some(QAtom::F(v))) => Some(v.clone()),
+        _ => None,
+    }
+}
+
 pub(super) struct QSim<'a> {
     pub(super) p: &'a Patch,
     pub(super) pos: HashMap<usize, usize>,
@@ -150,8 +160,11 @@ impl<'a> QSim<'a> {
         out: &mut Vec<QStmt>,
         fc: QV,
         qq: f32,
+        kmul: Option<QV>,
     ) -> Result<(QV, QV, QV), String> {
-        let fcx = self.bin(n, out, BinOp::Mul, fc, QV::K(6.28319f64 as f32))?;
+        // Cycle 82 (B90): `kmul` = a list's float element 1, the cBinop_k's operand in place of 6.28319 (P05).
+        let k = kmul.unwrap_or(QV::K(6.28319f64 as f32));
+        let fcx = self.bin(n, out, BinOp::Mul, fc, k)?;
         let sr = self.let_(out, QE::Sr)?;
         let omega = self.bin(n, out, BinOp::Div, fcx, sr)?;
         let c = self.let_(out, QE::Un(UnOp::Cos, omega.clone()))?;
@@ -185,6 +198,7 @@ impl<'a> QSim<'a> {
         out: &mut Vec<QStmt>,
         fc: QV,
         hip: bool,
+        kmax: Option<QV>,
     ) -> Result<(QV, QV), String> {
         let two_pi = QV::K(6.28319f64 as f32);
         let sr = self.let_(out, QE::Sr)?;
@@ -196,7 +210,9 @@ impl<'a> QSim<'a> {
             let b = self.bin(n, out, BinOp::Sub, k.clone(), QV::K(1.0))?;
             return Ok((k, b));
         }
-        let fce = self.bin(n, out, BinOp::Max, fc, QV::K(1.0))?;
+        // Cycle 82 (B90 audit, quotes82 P16 P17): hip~'s `[max 1]` is a cBinop_k: a list's float element 1 is its
+        // operand for this message (P05).
+        let fce = self.bin(n, out, BinOp::Max, fc, kmax.unwrap_or(QV::K(1.0)))?;
         let wx = self.bin(n, out, BinOp::Mul, fce, two_pi)?;
         let w = self.bin(n, out, BinOp::Div, wx, sr)?;
         let c0 = self.bin(n, out, BinOp::Sub, QV::K(1.0), w)?;
@@ -762,7 +778,11 @@ impl<'a> QSim<'a> {
                 QAtom::Bang => self.let_(out, QE::Load(fcell))?,
                 QAtom::Sym(_) => return Err(cerr(n, QUEUE_VALUE_REFUSAL)),
             };
-            let (b0, a1, a2) = self.bp_chain(n, out, f, qq)?;
+            // Cycle 82 (B90, quotes82 P01-P05 P10): `[f $1]` stores element 0 and forwards the WHOLE list; the
+            // cBinop_k `[* 6.28319]` takes a FLOAT element 1 as its operand for this message only (nothing
+            // persists: a later float / bang uses 6.28319 again). A bang outputs one float (no element 1).
+            let kmul = list_operand(msg);
+            let (b0, a1, a2) = self.bp_chain(n, out, f, qq, kmul)?;
             self.push(out, QStmt::Store(c + 2, a2))?;
             self.push(out, QStmt::Store(c + 1, a1))?;
             return self.push(out, QStmt::Store(c, b0));
@@ -787,7 +807,14 @@ impl<'a> QSim<'a> {
                 QAtom::Bang => self.let_(out, QE::Load(fcell))?,
                 QAtom::Sym(_) => return Err(cerr(n, QUEUE_VALUE_REFUSAL)),
             };
-            let (gain, b) = self.lop_chain(n, out, f, n.name == "hip~")?;
+            // Cycle 82 (B90 audit): a list's float element 1. hip~: the cBinop_k `[max 1]`'s operand (P16 P17, P05).
+            // lop~: hz2rad's right-connected `[*]` (a cBinop) would STORE it as its k for every later message
+            // (P13 P06): not lowered, refused.
+            let k2 = list_operand(msg);
+            if k2.is_some() && n.name == "lop~" {
+                return Err(cerr(n, QUEUE_LOP_LIST_REFUSAL));
+            }
+            let (gain, b) = self.lop_chain(n, out, f, n.name == "hip~", k2)?;
             // [t a a]: outlet 1 first (lop~: b via `- 1` -> sig~; hip~: g via `+ 1` -> `* 0.5`), then outlet 0.
             if n.name == "hip~" {
                 self.push(out, QStmt::Store(c, gain))?;
@@ -806,6 +833,11 @@ impl<'a> QSim<'a> {
                     n,
                     &format!("vcf~ inlet {} is not driven by the queue", inlet),
                 ));
+            }
+            // Cycle 82 (B90 audit, quotes82 P18-P20): a list with a float element 1 reaches `[moses 1e-05]`'s
+            // cBinop `[>= $1]` (which would STORE it as the threshold, P06) and the cBinop_k `[+ 2]`: not lowered.
+            if matches!(msg[0], QAtom::F(_)) && list_operand(msg).is_some() {
+                return Err(cerr(n, QUEUE_VCF_LIST_REFUSAL));
             }
             let q = match &msg[0] {
                 QAtom::F(v) => {

@@ -177,6 +177,12 @@ fn build_graph_module<'ctx>(
     // Cycle 56: a message into a cyclone bitwise abstraction goes nowhere in hvcc (dropped, with
     // the message chain that only fed it); every other patch is unchanged.
     let cyc = crate::control::drop_cyclone_bitwise_messages(patch);
+    // Cycle 82 (B78 BF-24): a message into a plain [inlet~] of rpole~ rzero~ rzero_rev~ cpole~ czero~ czero_rev~ (or
+    // bp~'s inlet 0) goes nowhere in hvcc: dropped, with one warning per object on stderr.
+    let (cyc, plain_warns) = crate::control::drop_plain_inlet_messages(&cyc);
+    for w in &plain_warns {
+        eprintln!("{}", w);
+    }
     // Cycle 57 (B65 a): a control-only inlet of a cyclone comparison gets pd2hv's `var` (sig~).
     let cyc = crate::control::insert_cyclone_cmp_vars(&cyc);
     // Cycle 59 (B67, B65 e): a control-only inlet of a VANILLA signal binop gets pd2hv's `var` too.
