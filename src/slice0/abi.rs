@@ -147,12 +147,41 @@ pub(super) fn emit_block_loop<'ctx>(
             .into_int_value();
         now_cur = Some(now_v);
         if let Some(t) = &cl.timed {
+            // Cycle 84 (B93): a threshold~ whose bangs reach a print can hold a bang from the previous call.
+            let thr_flush =
+                t.sc.as_ref()
+                    .and_then(|s| s.thr.as_ref())
+                    .filter(|th| th.outs.iter().any(|o| !o.is_empty()));
             // Cycle 52: deferred (`list store` `send`) events, at a block's first sample.
             if let Some(d) = &t.def {
                 let first = builder
                     .build_int_compare(IntPredicate::EQ, i_cur, i64t.const_zero(), "tdv.i0")
                     .unwrap();
+                if let Some(th) = thr_flush {
+                    // A held bang and the deferred events share the timestamp only after a 1-sample call (the
+                    // bang: that call's sample; the events: its start): the bang was queued first (M22), so
+                    // it goes first then; otherwise the events' earlier timestamp goes first.
+                    let prev = builder
+                        .build_load(i32t, d.prev, "thrf.prev")
+                        .unwrap()
+                        .into_int_value();
+                    let pts = builder
+                        .build_load(i32t, th.pts, "thrf.pts0")
+                        .unwrap()
+                        .into_int_value();
+                    let tie = builder
+                        .build_int_compare(IntPredicate::EQ, pts, prev, "thrf.tie")
+                        .unwrap();
+                    let c = builder.build_and(first, tie, "thrf.c0").unwrap();
+                    emit_thr_flush(ctx, module, builder, func, t, th, c);
+                }
                 emit_deferred_delivery(ctx, module, builder, func, t, d, now_v, first);
+            }
+            if let Some(th) = thr_flush {
+                let first = builder
+                    .build_int_compare(IntPredicate::EQ, i_cur, i64t.const_zero(), "thrf.i0")
+                    .unwrap();
+                emit_thr_flush(ctx, module, builder, func, t, th, first);
             }
             emit_timed_delivery(ctx, module, builder, func, t, now_v);
         }
@@ -759,17 +788,39 @@ pub(super) fn emit_block_loop<'ctx>(
                     .unwrap()
                     .into_int_value();
                 builder.build_store(th.cnt, nc).unwrap();
+                // Cycle 84 (B93, quotes dac-cycle84 M19 M23): hvcc SCHEDULES the bang stamped with this sample; it
+                // is sent before the next sample, i.e. at the start of the NEXT process() call when this is the
+                // call's last sample: held in `pend` / `pts` then (emit_thr_flush), printed now otherwise.
+                let last_i = builder
+                    .build_int_sub(bs64, i64t.const_int(1, false), "thr.lasti")
+                    .unwrap();
+                let is_last = builder
+                    .build_int_compare(IntPredicate::EQ, i_cur, last_i, "thr.last")
+                    .unwrap();
                 // The bang reaches each print of the outlet (`__cast_b` passes a bang), in order.
-                for (fire, labels, nm) in
-                    [(rest, &th.outs[1], "thr.r"), (trig, &th.outs[0], "thr.t")]
-                {
+                for (fire, labels, nm, k) in [
+                    (rest, &th.outs[1], "thr.r", 1u64),
+                    (trig, &th.outs[0], "thr.t", 0u64),
+                ] {
                     if labels.is_empty() {
                         continue;
                     }
                     let bgo = ctx.append_basic_block(func, &format!("{}.go", nm));
+                    let bhold = ctx.append_basic_block(func, &format!("{}.hold", nm));
+                    let bnow = ctx.append_basic_block(func, &format!("{}.now", nm));
                     let bnext = ctx.append_basic_block(func, &format!("{}.next", nm));
                     builder.build_conditional_branch(fire, bgo, bnext).unwrap();
                     builder.position_at_end(bgo);
+                    builder
+                        .build_conditional_branch(is_last, bhold, bnow)
+                        .unwrap();
+                    builder.position_at_end(bhold);
+                    builder
+                        .build_store(th.pend, i32t.const_int(k + 1, false))
+                        .unwrap();
+                    builder.build_store(th.pts, now_v).unwrap();
+                    builder.build_unconditional_branch(bnext).unwrap();
+                    builder.position_at_end(bnow);
                     for lab in labels {
                         let (f, lp, arr, n) =
                             print_call_args(module, lab, &[crate::control::MAtom::Bang]);
@@ -879,6 +930,68 @@ pub(super) fn emit_block_loop<'ctx>(
     builder.build_unconditional_branch(icheck).unwrap();
 
     builder.position_at_end(iend);
+}
+
+/// Cycle 84 (B93, quotes dac-cycle84 M19 M23 M25): when `cond`, print the `threshold~` bang held from the previous
+/// process() call's last sample (`pend` = outlet + 1) to each print of its outlet, stamped with the sample it was
+/// computed at (`pts`), and clear it. hvcc sends it before the first sample of the next call; a bang held at the
+/// end of the last call is never printed (no later call), as in hvcc.
+fn emit_thr_flush<'ctx>(
+    ctx: &'ctx Context,
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    func: FunctionValue<'ctx>,
+    t: &TimedRt<'ctx>,
+    th: &ThrRt<'ctx>,
+    cond: IntValue<'ctx>,
+) {
+    let i32t = ctx.i32_type();
+    let bgo = ctx.append_basic_block(func, "thrf.go");
+    let bdone = ctx.append_basic_block(func, "thrf.done");
+    builder.build_conditional_branch(cond, bgo, bdone).unwrap();
+    builder.position_at_end(bgo);
+    let p = builder
+        .build_load(i32t, th.pend, "thrf.p")
+        .unwrap()
+        .into_int_value();
+    let ts = builder
+        .build_load(i32t, th.pts, "thrf.ts")
+        .unwrap()
+        .into_int_value();
+    builder.build_store(th.pend, i32t.const_zero()).unwrap();
+    let cases: Vec<_> = (0..2usize)
+        .filter(|k| !th.outs[*k].is_empty())
+        .map(|k| {
+            (
+                k,
+                i32t.const_int(k as u64 + 1, false),
+                ctx.append_basic_block(func, &format!("thrf.o{}", k)),
+            )
+        })
+        .collect();
+    let sw: Vec<_> = cases.iter().map(|(_, v, b)| (*v, *b)).collect();
+    builder.build_switch(p, bdone, &sw).unwrap();
+    for (k, _, bb) in &cases {
+        builder.position_at_end(*bb);
+        for lab in &th.outs[*k] {
+            let (f, lp, arr, n) = print_call_args(module, lab, &[crate::control::MAtom::Bang]);
+            builder
+                .build_call(
+                    f,
+                    &[
+                        t.print_ctx.into(),
+                        lp.into(),
+                        ts.into(),
+                        arr.into(),
+                        i32t.const_int(n as u64, false).into(),
+                    ],
+                    "",
+                )
+                .unwrap();
+        }
+        builder.build_unconditional_branch(bdone).unwrap();
+    }
+    builder.position_at_end(bdone);
 }
 
 /// Ctx ABI tail (cycle 24, D48). The builder is at the end of `pdlang_init`,
@@ -1104,6 +1217,8 @@ pub(super) fn emit_ctx_process<'ctx>(
                     cnt: remap(th.cnt),
                     tk: remap(th.tk),
                     rk: remap(th.rk),
+                    pend: remap(th.pend),
+                    pts: remap(th.pts),
                     t_val: th.t_val,
                     r_val: th.r_val,
                     outs: th.outs.clone(),
