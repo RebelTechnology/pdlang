@@ -100,13 +100,30 @@ pub(super) fn binop_always_stateful(op: BinOp) -> bool {
 /// Cycle 81 (B78 BF-5 / BF-7): the PdBinopObject binops whose creation args pdlang
 /// reads exactly as pd2hv does (quotes81 K01-K04): `k = float(obj_args[0])`, a
 /// first arg that Python's `float()` rejects WARNS and gives `k = 0.0`, and every
-/// arg after the first is dropped. `min` / `max` keep their refusal (B41), and the
-/// batch-7 binops (`& | && || << >>`) are not opened here.
+/// arg after the first is dropped. `min` / `max` keep their refusal (B41). Cycle 81
+/// checkpoint 2: batch 7's `& | && || << >>` (PdBinopObjects too, K02 / K03).
 pub(super) fn binop_args_pd2hv(op: BinOp) -> bool {
     use BinOp::*;
     matches!(
         op,
-        Add | Sub | Mul | Div | ModUni | ModBi | Pow | Eq | Neq | Lt | Lte | Gt | Gte
+        Add | Sub
+            | Mul
+            | Div
+            | ModUni
+            | ModBi
+            | Pow
+            | Eq
+            | Neq
+            | Lt
+            | Lte
+            | Gt
+            | Gte
+            | BitAnd
+            | BitOr
+            | LogAnd
+            | LogOr
+            | Shl
+            | Shr
     )
 }
 
@@ -172,13 +189,11 @@ pub fn binop_arg_warning(n: &Node) -> Option<String> {
 /// The cold-inlet initial value: `cBinop_init(&o, {float(k)}f)` /
 /// `cBinop_k_onMessage(..., {float(k)}f, ...)` (`ControlBinop.py`).
 pub fn binop_arg(n: &Node, op: BinOp) -> Result<f32, String> {
-    if op == BinOp::Atan2 && !n.args.is_empty() {
-        // libs/pd/atan2.pd has no `\$1`: the arg would be silently dropped.
-        return Err(cerr(
-            n,
-            "an `atan2` creation arg is ignored by hvcc's libs/pd/atan2.pd (no `$1`), so it is \
-             not supported",
-        ));
+    if op == BinOp::Atan2 {
+        // Cycle 81 (B78 BF-20): libs/pd/atan2.pd has no `\$1` (quotes81 K14): every
+        // creation arg is dropped, unread and unconverted (no warning); k = the
+        // `__atan2` IR default 1.
+        return Ok(binop_default(op));
     }
     if binop_bf5_arg(n, op).is_some() {
         // BF-5: `float(obj_args[0])` raises -> k = 0.0 (the warning: binop_arg_warning).
@@ -274,9 +289,11 @@ pub(super) fn binop_nan_text(op: BinOp, f: f32, k: f32) -> String {
 /// Cycle 81 (B78 BF-19): the six comparisons. `(f OP k) ? 1.0f : 0.0f` is C-defined
 /// for a NaN operand (an ordered comparison with a NaN is false, `==` false, `!=`
 /// true; quotes81 K10 / K11), so the result never depends on the NaN's sign / payload.
+/// Checkpoint 2: `&&` / `||` too (K13: they only test `== 0.0f`, false for a NaN, so
+/// a NaN counts as true).
 pub(super) fn binop_nan_insensitive(op: BinOp) -> bool {
     use BinOp::*;
-    matches!(op, Eq | Neq | Lt | Lte | Gt | Gte)
+    matches!(op, Eq | Neq | Lt | Lte | Gt | Gte | LogAnd | LogOr)
 }
 
 /// [`binop_eval`] without the NaN-result refusal: `Ok(NaN)` where C's result is a NaN

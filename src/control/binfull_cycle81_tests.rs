@@ -102,15 +102,13 @@ fn bf5_symbol_arg_is_zero_with_a_warning() {
     assert_eq!(out(&one("/ foo")), vec!["o0: 0"]); // (k != 0) ? f/k : 0
 }
 
-/// BF-5 applies only where Python's float() raises; `div` / `min` / `max` / batch 7 keep their refusals.
+/// BF-5 applies only where Python's float() raises; `div` / `min` / `max` keep their refusals.
 #[test]
 fn bf5_scope() {
     let refused =
         "a control binop needs no creation arg or one number (other args are not verified)";
     // `div foo`: hvcc REJECTS it (K08, `__intdiv` cannot convert k): still refused.
-    for obj in [
-        "div foo", "min foo", "max foo", "min 2 9", "max 2 9", "& foo", "| 2 9", "<< foo",
-    ] {
+    for obj in ["div foo", "min foo", "max foo", "min 2 9", "max 2 9"] {
         let e = plan(&one(obj)).expect_err(obj);
         assert!(e.contains(refused), "{}: {}", obj, e);
     }
@@ -204,9 +202,106 @@ fn bf19_observable_nan_stays_refused() {
         BinOp::Max,
         BinOp::Min,
         BinOp::Add,
-        BinOp::LogAnd,
+        BinOp::BitAnd,
+        BinOp::Shl,
         BinOp::Atan2,
     ] {
         assert!(!binop_nan_insensitive(op), "{:?}", op);
+    }
+    // inf - inf into atan2 (f76_at35): atan2f(NaN, 1) is a NaN, printed: still refused.
+    let e = plan(&nan_into("atan2")).expect_err("at35");
+    assert!(e.contains(nan), "{}", e);
+}
+
+// ---- checkpoint 2: batch 7 (`& | && || << >>`, `atan2`) ----
+
+/// BF-5 / BF-7 for the batch-7 PdBinopObjects (K02 / K03), with the values of the batch-7 tables (rows 12 / 13).
+#[test]
+fn batch7_bf5_bf7() {
+    for (obj, want) in [
+        ("& foo", "0"),
+        ("& 2 9", "2"),
+        ("| foo", "7"),
+        ("| 8 9", "15"),
+        ("&& foo", "0"),
+        ("&& 2 9", "1"),
+        ("|| foo", "1"),
+        ("|| 0 9", "1"),
+        ("<< foo", "7"),
+        ("<< 2 9", "28"),
+        (">> foo", "7"),
+        (">> 1 9", "3"),
+    ] {
+        assert_eq!(out(&one(obj)), vec![format!("o0: {}", want)], "{}", obj);
+    }
+    let p = plan(&one("<< foo")).unwrap().unwrap();
+    assert_eq!(
+        p.warnings,
+        vec![
+            "pdlang: warning: control: `<<` (node 0): \"foo\" cannot be resolved to a number. \
+             Defaulting to zero."
+                .to_string()
+        ]
+    );
+    // The shift count UB rule is unchanged (BF-21): still refused.
+    for obj in ["<< 32", ">> -1"] {
+        let e = plan(&one(obj)).expect_err(obj);
+        assert!(
+            e.contains("is outside 0..31: undefined in C"),
+            "{}: {}",
+            obj,
+            e
+        );
+    }
+}
+
+/// BF-19: a NaN into `&&` / `||` counts as true (K13: only `== 0.0f` is tested).
+#[test]
+fn batch7_bf19_logic() {
+    assert_eq!(out(&nan_into("&& 1")), vec!["o0: 1"]);
+    assert_eq!(out(&nan_into("|| 0")), vec!["o0: 1"]);
+    assert_eq!(binop_eval(BinOp::LogAnd, f32::NAN, 0.0).unwrap(), 0.0);
+    assert_eq!(binop_eval(BinOp::LogOr, 0.0, f32::NAN).unwrap(), 1.0);
+}
+
+/// BF-20: every `atan2` creation arg is ignored (K14: no `$1`), k = 1, no warning; also `inf` / `nan` text, which
+/// hvcc never converts. Args hvcc never reads (a binop's args after the first) may be `inf` text too.
+#[test]
+fn batch7_bf20_atan2_args_and_unread_inf_text() {
+    let base = out(&one("atan2"));
+    for obj in [
+        "atan2 2",
+        "atan2 foo",
+        "atan2 2 9",
+        "atan2 inf",
+        "atan2 nan 3",
+    ] {
+        let p = plan(&one(obj)).expect(obj).expect("has control");
+        assert_eq!(prints(&p), base, "{}", obj);
+        assert!(p.warnings.is_empty(), "{}: {:?}", obj, p.warnings);
+    }
+    assert_eq!(out(&one("+ 2 inf")), vec!["o0: 9"]);
+    assert_eq!(out(&one("div 2 nan")), vec!["o0: 3"]);
+    // B34's text check (pdparse::check_nonfinite_args, run by the graph build): an unread arg passes; the FIRST
+    // arg is converted by hvcc (`+ inf`: hv2ir fails, U14) and `min` / `max` are not opened: still refused.
+    use crate::pdparse::check_nonfinite_args;
+    let chk = |obj: &str| check_nonfinite_args(&parse_patch(&one(obj)).expect("parses"));
+    for obj in [
+        "+ 2 inf",
+        "div 2 nan",
+        "atan2 inf",
+        "atan2 nan 3",
+        "<< 1 -inf",
+    ] {
+        assert!(chk(obj).is_ok(), "{}: {:?}", obj, chk(obj));
+    }
+    for obj in ["+ inf", "> nan", "max 2 inf", "min 2 inf"] {
+        let e = chk(obj).expect_err(obj);
+        assert!(
+            e.contains("hvcc cannot convert inf / nan text"),
+            "{}: {}",
+            obj,
+            e
+        );
     }
 }

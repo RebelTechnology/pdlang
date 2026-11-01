@@ -189,9 +189,10 @@ impl<'a> Sim<'a> {
 
     /// Cycle 81 (B78 BF-19): may a compile-time NaN result of control binop `node` be
     /// emitted? Only when its outlet has at least one receiver and EVERY receiver is
-    /// one of the six comparisons (either inlet): each turns the NaN into exactly 0 or
-    /// 1 as C does (quotes81 K10-K12), so its sign / payload is never observed. Any
-    /// other receiver (a `print`, a send, arithmetic) keeps the NaN refusal.
+    /// a NaN-insensitive binop ([`binop_nan_insensitive`]: the six comparisons, `&&`,
+    /// `||`; either inlet): each turns the NaN into exactly 0 or 1 as C does (quotes81
+    /// K10-K13), so its sign / payload is never observed. Any other receiver (a
+    /// `print`, a send, arithmetic, `min` / `max`) keeps the NaN refusal.
     fn nan_only_compared(&self, node: usize) -> bool {
         match self.out.get(&(node, 0)) {
             Some(dsts) if !dsts.is_empty() => dsts.iter().all(|(d, _)| {
