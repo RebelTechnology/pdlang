@@ -615,6 +615,13 @@ master's corpus-errors 1062 / 0, negative 336 / 0; `harness/evidence/hvparam-cyc
   clamped. For a patch admitted only under the switch, out-of-range input is outside the proof: the pending bound may not
   hold (what pdlang's queue then does is not measured), and hvcc's own build may abort there, as FascinationMachine II's
   does. It stays a measurement aid until the operator answers E1.
+  *Cycle 77 (w1-fm13), the same switch, Rule T (DESIGN-control-runtime section 42):* with it ON the proof may also admit a
+  delay fed by a RESTARTABLE `del` (every schedule after a clear) whose delay may come from a `timer` measurement; Rule T's
+  bound is proven only for sr >= `TIMED_SR_FLOOR_HZ` (8000 Hz, B62's floor, "Timed plans below the sample-rate floor"),
+  and the plan records it (`QueuePlan::sr_floor`, not read by the IR: no layout or code change; None on every other plan).
+  Below that rate the pending bound is not proven: a schedule that finds the delay's 8 slots (or the queue) full is
+  dropped by the emitted guard (defined, never out of bounds), where hvcc's build trips hv_assert. Like the range, the
+  floor is not a contract while E1 is open.
 
 ## Run-time control into the signal graph: queue-driven `sig~` / `osc~` cells (cycle 59, B67 = B60 step 4)
 
