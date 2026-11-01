@@ -667,3 +667,8 @@ mod fm8_cycle72_tests;
 /// `harness/evidence/dac-cycle84/hvcc_quotes84.txt` M01-M17; probes dac-cycle84/probes, herr).
 #[cfg(test)]
 mod multi_dac_cycle84_tests;
+
+/// Cycle 84 (w1-dac, B93 / B76 (e)): threshold~'s last-sample bang waits for the next process() call; env~'s plain
+/// inlet~ drops messages and an env~ with no input reads zeros (quotes dac-cycle84 M18-M32).
+#[cfg(test)]
+mod threshold_env_cycle84_tests;
