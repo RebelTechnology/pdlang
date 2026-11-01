@@ -16320,7 +16320,14 @@ impl RelCtx<'_> {
 // receivers with a finite declared [min, max] (the assumption under test: hvcc does not clamp them), then section 14a's
 // window bound with X's largest delay and M's smallest period taken from the intervals.
 
-/// The internal switch of Rule I (not a public flag, not an ABI contract: E1 is open).
+//
+// ---- cycle 79 (w1-fm15, E1 answered A, DESIGN-control-runtime section 44): the declared range is a HOST CONTRACT
+// (docs/STATE-ABI.md "Host parameter ranges are a host contract") and Rules I / T / T4 run BY DEFAULT. The variable
+// survives only as an INTERNAL, measurement-only OPT-OUT: PDLANG_ASSUME_PARAM_RANGE=0 restores the pre-cycle-79
+// behaviour (no range assumption). Not a public flag; any other value, or unset, = the default (ON). Emitted code is
+// unchanged for every patch that compiled before; the 8 kHz sample-rate floor (QueuePlan::sr_floor, B62) is unchanged.
+
+/// The INTERNAL opt-out of the range contract (measurement only; not a public flag, not part of the ABI).
 pub const ASSUME_PARAM_RANGE_ENV: &str = "PDLANG_ASSUME_PARAM_RANGE";
 
 #[cfg(test)]
@@ -16329,15 +16336,19 @@ thread_local! {
     static RANGE_SWITCH_TEST: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
 }
 
-/// Is Rule I switched on for this process?
+/// Does this process assume the declared host-parameter ranges (Rules I / T / T4)? Cycle 79: yes unless the internal
+/// opt-out `PDLANG_ASSUME_PARAM_RANGE=0` is set.
 pub fn assume_param_range() -> bool {
     #[cfg(test)]
     if let Some(v) = RANGE_SWITCH_TEST.with(|c| c.get()) {
         return v;
     }
-    std::env::var(ASSUME_PARAM_RANGE_ENV)
-        .map(|v| v == "1")
-        .unwrap_or(false)
+    range_switch_from(std::env::var(ASSUME_PARAM_RANGE_ENV).ok().as_deref())
+}
+
+/// The switch's value for an environment value (`None` = unset): only `"0"` opts out.
+fn range_switch_from(v: Option<&str>) -> bool {
+    v != Some("0")
 }
 
 /// A set of f32 run-time values: every non-NaN value lies in [lo, hi] (held as f64, but every bound is an f32 value
@@ -19418,7 +19429,8 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
         .collect();
     let pairs = exclusive_pairs(&targets, &sim.cells, &gates);
     // Cycle 76 (w1-fm12): Rule I's declared ranges (receiver hash -> [min, max] of every PARAMETER_IN entry with a
-    // finite range), only with the internal switch ON (PDLANG_ASSUME_PARAM_RANGE=1); None = OFF, Rule I is not called.
+    // finite range); cycle 79: the default (the host contract), None only under the internal opt-out
+    // PDLANG_ASSUME_PARAM_RANGE=0 (Rule I is not called).
     let ranges: Option<HashMap<u32, (f32, f32)>> = if assume_param_range() {
         Some(
             params
@@ -20814,6 +20826,39 @@ mod strict_tests {
         let r = pipe_bound(pd, origin);
         RANGE_SWITCH_TEST.with(|c| c.set(None));
         r
+    }
+
+    /// Cycle 79 (w1-fm15, E1 = A): the range contract is the DEFAULT; only `PDLANG_ASSUME_PARAM_RANGE=0` opts out.
+    #[test]
+    fn e1_range_contract_is_default() {
+        assert!(range_switch_from(None), "unset = ON");
+        assert!(range_switch_from(Some("1")));
+        assert!(range_switch_from(Some("")));
+        assert!(range_switch_from(Some("yes")));
+        assert!(!range_switch_from(Some("0")), "0 = the internal opt-out");
+        // with no per-thread override, a test thread sees the process default (the gates never set the variable)
+        if std::env::var(ASSUME_PARAM_RANGE_ENV).is_err() {
+            RANGE_SWITCH_TEST.with(|c| c.set(None));
+            assert!(assume_param_range());
+        }
+    }
+
+    /// Cycle 79: the default (no per-thread override, variable unset) bounds the probes exactly as the switch ON did.
+    #[test]
+    fn e1_default_bounds_rule_i_probes() {
+        if std::env::var(ASSUME_PARAM_RANGE_ENV).is_ok() {
+            return;
+        }
+        for stem in [
+            "p76a_param_pipe_delay",
+            "p76b_param_metro_period",
+            "p76c_two_params_pipe_metro",
+        ] {
+            if let Some(pd) = fm12_probe(stem) {
+                RANGE_SWITCH_TEST.with(|c| c.set(None));
+                assert_eq!(pipe_bound(&pd, 5), Ok(3), "{}", stem);
+            }
+        }
     }
 
     /// Cycle 76 (w1-fm12, B77 (a), E1): Rule I on the cycle's probes -- refused with the switch OFF, bounded ON
