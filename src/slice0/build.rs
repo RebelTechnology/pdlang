@@ -110,6 +110,18 @@ pub fn build_ctx_module_from_graph_seeded<'ctx>(
 /// create.
 fn dac_channel_map(patch: &Patch, dac: &pdparse::Node) -> Result<[Option<usize>; 2], String> {
     if dac.body.is_empty() {
+        // Cycle 84: a no-arg dac~ has two inlets (M01: channels [1, 2]); hvcc rejects an edge into a third
+        // (its connection is out of range: `list index out of range`).
+        if let Some(e) = patch
+            .edges
+            .iter()
+            .find(|e| e.dst_node == dac.index && e.dst_inlet >= 2)
+        {
+            return Err(format!(
+                "dac~ (node {}) has 2 inlet(s) but node {} connects to inlet {}",
+                dac.index, e.src_node, e.dst_inlet
+            ));
+        }
         return Ok([Some(0), Some(1)]);
     }
     let mut chan: [Option<usize>; 2] = [None, None];
@@ -156,6 +168,38 @@ fn dac_channel_map(patch: &Patch, dac: &pdparse::Node) -> Result<[Option<usize>;
         ));
     }
     Ok(chan)
+}
+
+/// Cycle 84 (B92): the memo-key inlet slots of the sum of several dac~s (`fanin_add_key(first dac~, 5 + c, j)`):
+/// a dac~ has inlets 0 / 1 only (pdlang renders 2 channels) and 7 is `IDENT_REST_INLET`, so no key collides.
+const DAC_SUM_INLET: usize = 5;
+
+/// Cycle 84 (B92): every `(dac~ node, inlet)` WITH a connection, per output channel (L = 0, R = 1), in hvcc's
+/// order of their `__add~f` objects (quotes dac-cycle84 M02 M07 M10-M13). Two adds into one buffer commute
+/// bit for bit (`s2 + (s1 + 0)`, M15 M16), so their order is only decided (`hv_dac_order`, refused when not
+/// proven) for a channel with three or more. A dac~ with nothing connected adds nothing (M02).
+fn dac_adds(patch: &Patch, dacs: &[&pdparse::Node]) -> Result<[Vec<(usize, usize)>; 2], String> {
+    let mut adds: [Vec<(usize, usize)>; 2] = [Vec::new(), Vec::new()];
+    for d in dacs {
+        let chan = dac_channel_map(patch, d)?;
+        for (c, inlet) in chan.iter().enumerate() {
+            if let Some(k) = *inlet {
+                if patch
+                    .edges
+                    .iter()
+                    .any(|e| e.dst_node == d.index && e.dst_inlet == k)
+                {
+                    adds[c].push((d.index, k));
+                }
+            }
+        }
+    }
+    for (c, list) in adds.iter_mut().enumerate() {
+        if list.len() >= 3 {
+            *list = hv_dac_order(patch, list, c)?;
+        }
+    }
+    Ok(adds)
 }
 
 /// The one graph-walk lowering behind both ABIs (`abi` picks where state lives
@@ -294,52 +338,95 @@ fn build_graph_module_inner<'ctx>(
     // buffer is zeroed and nothing is added). Needed by hvcc's verbatim
     // test-send_receive.pd (dac~ inlet 1 unconnected). A connected inlet takes
     // the unchanged path, so every prior patch's IR is untouched.
-    let dac_index = dac.map(|d| d.index).unwrap_or(usize::MAX);
-    let dac_inlet_connected = |k: usize| {
-        dac.is_some()
-            && patch
-                .edges
-                .iter()
-                .any(|e| e.dst_node == dac_index && e.dst_inlet == k)
-    };
-    // Cycle 36 (B24): hvcc routes dac~ inlet i to output channel args[i] - 1
-    // (HLangDac.py:46-50; no args = [1, 2], PdAudioIoObject.py:47-51). `chan[c]`
-    // is the dac~ inlet feeding pdlang's output channel c (L = 0, R = 1); the
-    // no-arg / `dac~ 1 2` / `dac~ 1` maps are the identity, so their IR is unchanged.
-    let chan = match dac {
-        Some(d) => dac_channel_map(patch, d)?,
-        None => [None, None],
-    };
-    let chan_connected = |c: usize| chan[c].map(dac_inlet_connected).unwrap_or(false);
-    let sig_l = if chan_connected(0) {
-        Some(resolve_signal(
-            patch,
-            dac_index,
-            chan[0].expect("connected channel has an inlet"),
-            &mut oscs_order,
-            &mut lops_order,
-            &mut noises_order,
-            &srp,
-        )?)
+    // Cycle 84 (B92): several `dac~` objects all add into the shared output buffers (quotes dac-cycle84 M01-M17):
+    // channel c is the left fold of every connected dac~ inlet that hvcc routes to it, in hvcc's signal order.
+    // A patch with ONE dac~ keeps the path below unchanged (byte-identical IR).
+    let dacs: Vec<&pdparse::Node> = patch.nodes.iter().filter(|n| n.name == "dac~").collect();
+    let (sig_l, sig_r) = if dacs.len() > 1 {
+        let adds = dac_adds(patch, &dacs)?;
+        let mut sigs: [Option<Signal>; 2] = [None, None];
+        for (c, list) in adds.iter().enumerate() {
+            for (j, &(d, k)) in list.iter().enumerate() {
+                let s = resolve_signal(
+                    patch,
+                    d,
+                    k,
+                    &mut oscs_order,
+                    &mut lops_order,
+                    &mut noises_order,
+                    &srp,
+                )?;
+                // __hv_add_f(signal, O, O) (M14 M15): the next dac~'s signal + the buffer so far.
+                sigs[c] = Some(match sigs[c].take() {
+                    None => s,
+                    Some(acc) => Signal::Add(
+                        fanin_add_key(dacs[0].index, DAC_SUM_INLET + c, j),
+                        Box::new(s),
+                        BinRight::Signal(Box::new(acc)),
+                    ),
+                });
+            }
+        }
+        let [sig_l, sig_r] = sigs;
+        if sig_l.is_none() && sig_r.is_none() && !has_print {
+            return Err(format!(
+                "no `dac~` of the patch (nodes {}) has a connected inlet",
+                dacs.iter()
+                    .map(|d| d.index.to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+        (sig_l, sig_r)
     } else {
-        None
+        let dac_index = dac.map(|d| d.index).unwrap_or(usize::MAX);
+        let dac_inlet_connected = |k: usize| {
+            dac.is_some()
+                && patch
+                    .edges
+                    .iter()
+                    .any(|e| e.dst_node == dac_index && e.dst_inlet == k)
+        };
+        // Cycle 36 (B24): hvcc routes dac~ inlet i to output channel args[i] - 1
+        // (HLangDac.py:46-50; no args = [1, 2], PdAudioIoObject.py:47-51). `chan[c]`
+        // is the dac~ inlet feeding pdlang's output channel c (L = 0, R = 1); the
+        // no-arg / `dac~ 1 2` / `dac~ 1` maps are the identity, so their IR is unchanged.
+        let chan = match dac {
+            Some(d) => dac_channel_map(patch, d)?,
+            None => [None, None],
+        };
+        let chan_connected = |c: usize| chan[c].map(dac_inlet_connected).unwrap_or(false);
+        let sig_l = if chan_connected(0) {
+            Some(resolve_signal(
+                patch,
+                dac_index,
+                chan[0].expect("connected channel has an inlet"),
+                &mut oscs_order,
+                &mut lops_order,
+                &mut noises_order,
+                &srp,
+            )?)
+        } else {
+            None
+        };
+        let sig_r = if chan_connected(1) {
+            Some(resolve_signal(
+                patch,
+                dac_index,
+                chan[1].expect("connected channel has an inlet"),
+                &mut oscs_order,
+                &mut lops_order,
+                &mut noises_order,
+                &srp,
+            )?)
+        } else {
+            None
+        };
+        if dac.is_some() && sig_l.is_none() && sig_r.is_none() && !has_print {
+            return Err(format!("dac~ (node {}) has no connected inlet", dac_index));
+        }
+        (sig_l, sig_r)
     };
-    let sig_r = if chan_connected(1) {
-        Some(resolve_signal(
-            patch,
-            dac_index,
-            chan[1].expect("connected channel has an inlet"),
-            &mut oscs_order,
-            &mut lops_order,
-            &mut noises_order,
-            &srp,
-        )?)
-    } else {
-        None
-    };
-    if dac.is_some() && sig_l.is_none() && sig_r.is_none() && !has_print {
-        return Err(format!("dac~ (node {}) has no connected inlet", dac_index));
-    }
     // The input of every interned one-sample var's s~ (resolved AFTER the dac~
     // trees, so prior patches' slot order is unchanged; resolving a var input
     // may intern further vars, hence the index loop).

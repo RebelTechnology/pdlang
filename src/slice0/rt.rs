@@ -314,6 +314,10 @@ pub(super) struct ThrRt<'ctx> {
     pub(super) cnt: PointerValue<'ctx>,
     pub(super) tk: PointerValue<'ctx>,
     pub(super) rk: PointerValue<'ctx>,
+    /// Cycle 84 (B93): a bang computed at a process() call's LAST sample, held for the next call (quotes
+    /// dac-cycle84 M19 M23): 0 = none, k + 1 = outlet k (i32), and its timestamp (i32).
+    pub(super) pend: PointerValue<'ctx>,
+    pub(super) pts: PointerValue<'ctx>,
     pub(super) t_val: f32,
     pub(super) r_val: f32,
     pub(super) outs: [Vec<String>; 2],
@@ -865,11 +869,18 @@ fn build_timed_init<'ctx>(
             };
             let tk = deb(t.t_deb, "thr_tk");
             let rk = deb(t.r_deb, "thr_rk");
+            // Cycle 84 (B93): no bang pending at init.
+            let pend = st.alloc(builder, i32t.into(), "thr_pend");
+            builder.build_store(pend, i32t.const_zero()).unwrap();
+            let pts = st.alloc(builder, i32t.into(), "thr_pts");
+            builder.build_store(pts, i32t.const_zero()).unwrap();
             ThrRt {
                 state,
                 cnt,
                 tk,
                 rk,
+                pend,
+                pts,
                 t_val: t.t_val,
                 r_val: t.r_val,
                 outs: t.outs.clone(),

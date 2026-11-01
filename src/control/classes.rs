@@ -152,16 +152,8 @@ pub fn check_sig_subpatch(patch: &Patch) -> Result<(), String> {
              order-dependent class (B-OP3 S5)",
         ));
     }
-    let dacs: Vec<&Node> = patch.nodes.iter().filter(|n| n.name == "dac~").collect();
-    if dacs.len() > 2 {
-        if let Some(n) = dacs.iter().find(|n| inside(n)) {
-            return Err(cerr(
-                n,
-                "inside a signal sub-patch, in a patch with more than two `dac~`: hvcc sums the \
-                 outputs in its signal order across sub-graphs, which pdlang does not model (B-OP3 S5)",
-            ));
-        }
-    }
+    // Cycle 84 (B92): several `dac~` (also inside sub-patches) are summed in hvcc's order by
+    // `slice0::hv_dac_order` (refused there when the order is not proven).
     Ok(())
 }
 
