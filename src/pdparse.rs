@@ -231,13 +231,26 @@ fn string_arg(class: &str, pos: usize) -> bool {
     }
 }
 
+/// Cycle 81 (B78 BF-7 / BF-20, harness/evidence/ctlbin-cycle81/hvcc_quotes81.txt): arg positions
+/// hvcc never reads, so never converts: a control binop's args after the first (pd2hv
+/// PdBinopObject reads only `obj_args[0]`, K03; `div` reads only `$1`, K07) and every
+/// `atan2` arg (libs/pd/atan2.pd has no `$1`, K14). `min` / `max` are not listed (B41).
+fn unread_arg(class: &str, pos: usize) -> bool {
+    match class {
+        "atan2" => true,
+        "+" | "-" | "*" | "/" | "div" | "mod" | "%" | "pow" | ">" | "<" | ">=" | "<=" | "=="
+        | "!=" | "&" | "|" | "&&" | "||" | "<<" | ">>" => pos >= 1,
+        _ => false,
+    }
+}
+
 /// Cycle 40 (B34): refuse `inf` / `nan` creation-arg TEXT where hvcc expects a
 /// float (hvcc fails at generation; numeric overflow such as `1e39` stays a
 /// number and is accepted).
 pub fn check_nonfinite_args(patch: &Patch) -> Result<(), String> {
     for (idx, pos, tok) in &patch.nonfinite_args {
         let class = patch.node(*idx).map(|n| n.name.as_str()).unwrap_or("");
-        if string_arg(class, *pos) {
+        if string_arg(class, *pos) || unread_arg(class, *pos) {
             continue;
         }
         return Err(format!(
