@@ -5927,11 +5927,17 @@ impl ControlPlan {
     pub fn build(patch: &Patch) -> Result<Option<ControlPlan>, String> {
         // Cycle 50: deep (finite) synchronous message recursion is simulated on a thread with
         // a large stack (MAX_DEPTH_SIM); the result is the same as on the caller's thread.
+        // Cycle 76 (w1-fm12): a unit test's per-thread Rule I switch follows the build onto that thread.
+        #[cfg(test)]
+        let sw = RANGE_SWITCH_TEST.with(|c| c.get());
         std::thread::scope(|s| {
             match std::thread::Builder::new()
                 .stack_size(CTL_STACK_BYTES)
-                .spawn_scoped(s, || Self::build_on_stack(patch))
-            {
+                .spawn_scoped(s, move || {
+                    #[cfg(test)]
+                    RANGE_SWITCH_TEST.with(|c| c.set(sw));
+                    Self::build_on_stack(patch)
+                }) {
                 Ok(h) => h.join().unwrap_or_else(|p| std::panic::resume_unwind(p)),
                 Err(e) => Err(format!(
                     "control: could not start the control-plan thread: {}",
@@ -16312,8 +16318,18 @@ impl RelCtx<'_> {
 /// The internal switch of Rule I (not a public flag, not an ABI contract: E1 is open).
 pub const ASSUME_PARAM_RANGE_ENV: &str = "PDLANG_ASSUME_PARAM_RANGE";
 
+#[cfg(test)]
+thread_local! {
+    /// Unit tests set the switch per test thread (never through the process environment, which tests share).
+    static RANGE_SWITCH_TEST: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
 /// Is Rule I switched on for this process?
 pub fn assume_param_range() -> bool {
+    #[cfg(test)]
+    if let Some(v) = RANGE_SWITCH_TEST.with(|c| c.get()) {
+        return v;
+    }
     std::env::var(ASSUME_PARAM_RANGE_ENV)
         .map(|v| v == "1")
         .unwrap_or(false)
@@ -19326,6 +19342,180 @@ mod strict_tests {
             QStmt::If(QCond::NonZero(QV::L(11)), arm(), vec![]),
         ];
         assert_eq!(sched_count_ps(&b4, 0, &pairs), 6);
+    }
+
+    fn fm12_probe(stem: &str) -> Option<String> {
+        std::fs::read_to_string(format!(
+            "{}/harness/evidence/fm12-cycle76/probes/{}.pd",
+            EV, stem
+        ))
+        .ok()
+    }
+
+    /// `pipe_bound` with Rule I's internal switch set for this test thread only.
+    fn pipe_bound_sw(pd: &str, origin: usize, on: bool) -> Result<u32, String> {
+        RANGE_SWITCH_TEST.with(|c| c.set(Some(on)));
+        let r = pipe_bound(pd, origin);
+        RANGE_SWITCH_TEST.with(|c| c.set(None));
+        r
+    }
+
+    /// Cycle 76 (w1-fm12, B77 (a), E1): Rule I on the cycle's probes -- refused with the switch OFF, bounded ON
+    /// (design.txt: x' / alpha 9 / 10, 8 / 10, 6 / 10 -> window 2 -> c0 + 2c = 3); the negative stays refused ON.
+    #[test]
+    fn b77_rule_i_probe_bounds() {
+        for stem in [
+            "p76a_param_pipe_delay",
+            "p76b_param_metro_period",
+            "p76c_two_params_pipe_metro",
+        ] {
+            if let Some(pd) = fm12_probe(stem) {
+                let e = pipe_bound_sw(&pd, 5, false).unwrap_err();
+                assert!(e.contains(QUEUE_SLOTS_REFUSAL), "{}: {}", stem, e);
+                assert_eq!(pipe_bound_sw(&pd, 5, true), Ok(3), "{}", stem);
+            }
+        }
+        if let Some(pd) = fm12_probe("n76_param_pipe_twenty_periods") {
+            for on in [false, true] {
+                let e = pipe_bound_sw(&pd, 5, on).unwrap_err();
+                assert!(e.contains(QUEUE_SLOTS_REFUSAL), "{}", e);
+            }
+        }
+    }
+
+    /// Rule I's seeds are ONLY declared parameter ranges: a pipe delay from an `@hv_event` receive (no range), or from
+    /// an in-patch counter (unbounded), stays refused with the switch ON; a pipe delay from a parameter whose range is
+    /// larger than the metro period allows (A * 100 ms behind metro 10: window 20) is refused too.
+    #[test]
+    fn b77_rule_i_needs_a_declared_range() {
+        let shape = |recv: &str, scale: &str| {
+            format!(
+                "#N canvas 0 0 500 400 10;\n#X obj 10 10 loadbang;\n#X obj 10 40 metro 10;\n#X obj 10 70 f;\n\
+                 #X obj 60 100 + 1;\n#X obj 10 100 t f f;\n#X obj 10 160 pipe 3;\n#X obj 10 190 print P;\n\
+                 #X obj 150 10 {};\n#X obj 150 40 * {};\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+                 #X connect 2 0 4 0;\n#X connect 4 1 3 0;\n#X connect 3 0 2 1;\n#X connect 4 0 5 0;\n\
+                 #X connect 5 0 6 0;\n#X connect 7 0 8 0;\n#X connect 8 0 5 1;\n",
+                recv, scale
+            )
+        };
+        // In range: A * 4 ms (0..4 ms) behind metro 10: x' 4 / alpha 10 -> window 1 -> c0 + c = 2.
+        assert_eq!(
+            pipe_bound_sw(&shape("r A @hv_param 0 1 0", "4"), 5, true),
+            Ok(2)
+        );
+        assert!(pipe_bound_sw(&shape("r A @hv_param 0 1 0", "4"), 5, false).is_err());
+        // An @hv_event receive carries no range: TOP.
+        let e = pipe_bound_sw(&shape("r A @hv_event", "4"), 5, true).unwrap_err();
+        assert!(e.contains(QUEUE_SLOTS_REFUSAL), "{}", e);
+        // The range is used as declared: [0, 100] * 4 ms = 400 ms behind metro 10 -> window 80 -> refused.
+        let e = pipe_bound_sw(&shape("r A @hv_param 0 100 0", "4"), 5, true).unwrap_err();
+        assert!(e.contains(QUEUE_SLOTS_REFUSAL), "{}", e);
+        // A pipe delay from the metro's own counter (no host value): unbounded -> refused ON.
+        let counter = "#N canvas 0 0 500 400 10;\n#X obj 10 10 loadbang;\n#X obj 10 40 metro 10;\n#X obj 10 70 f;\n\
+                       #X obj 60 100 + 1;\n#X obj 10 100 t f f f;\n#X obj 10 160 pipe 3;\n#X obj 10 190 print P;\n\
+                       #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 4 0;\n#X connect 4 2 3 0;\n\
+                       #X connect 3 0 2 1;\n#X connect 4 1 5 1;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n";
+        let e = pipe_bound_sw(counter, 5, true).unwrap_err();
+        assert!(e.contains(QUEUE_SLOTS_REFUSAL), "{}", e);
+    }
+
+    /// Rule I's interval transfer functions are SOUND for rt_binop (hvcc's f32 semantics): for every op and every
+    /// pair of f32 values drawn from two intervals (corners, interior points, zeros, infinities), rt_binop's result
+    /// lies in the computed interval, or is NaN with the interval's `nan` set. Counts every checked pair.
+    #[test]
+    fn b77_rule_i_interval_soundness_brute_force() {
+        let ivs: Vec<(f32, f32)> = vec![
+            (0.0, 1.0),
+            (-1.0, 1.0),
+            (-3.5, -0.25),
+            (0.5, 20.0),
+            (250.0, 550.0),
+            (1e-30, 1e-20),
+            (-1e30, 1e30),
+            (3.0e38, f32::MAX),
+            (f32::NEG_INFINITY, 0.0),
+            (0.0, f32::INFINITY),
+            (f32::NEG_INFINITY, f32::INFINITY),
+            (7.0, 7.0),
+            (-0.0, 0.0),
+        ];
+        let pts = |lo: f32, hi: f32| -> Vec<f32> {
+            let mut v = vec![lo, hi];
+            for k in 1..8 {
+                let t = k as f64 / 8.0;
+                let m = (lo as f64) * (1.0 - t) + (hi as f64) * t;
+                if m.is_finite() {
+                    v.push(m as f32);
+                }
+            }
+            for z in [0.0f32, -0.0, 1.0, -1.0, 1e-38, 3.4e38] {
+                if lo <= z && z <= hi {
+                    v.push(z);
+                }
+            }
+            v.retain(|x| *x >= lo && *x <= hi);
+            v
+        };
+        let ops = [
+            BinOp::Add,
+            BinOp::Sub,
+            BinOp::Mul,
+            BinOp::Div,
+            BinOp::Max,
+            BinOp::Min,
+            BinOp::Lt,
+            BinOp::Gte,
+            BinOp::Eq,
+            BinOp::Neq,
+        ];
+        let mut n = 0u64;
+        for op in ops {
+            for &(alo, ahi) in &ivs {
+                for &(blo, bhi) in &ivs {
+                    for nan_a in [false, true] {
+                        let ia = Iv {
+                            lo: alo as f64,
+                            hi: ahi as f64,
+                            nan: nan_a,
+                        };
+                        let ib = Iv {
+                            lo: blo as f64,
+                            hi: bhi as f64,
+                            nan: false,
+                        };
+                        let r = Iv::bin(op, &ia, &ib);
+                        let mut xs = pts(alo, ahi);
+                        if nan_a {
+                            xs.push(f32::NAN);
+                        }
+                        for &x in &xs {
+                            for &y in &pts(blo, bhi) {
+                                let z = rt_binop(op, x, y);
+                                n += 1;
+                                if z.is_nan() {
+                                    assert!(
+                                        r.nan,
+                                        "{:?} {} {} -> NaN not covered by {:?}",
+                                        op, x, y, r
+                                    );
+                                } else {
+                                    assert!(
+                                        r.lo <= z as f64 && z as f64 <= r.hi,
+                                        "{:?} {} {} -> {} not in {:?}",
+                                        op,
+                                        x,
+                                        y,
+                                        z,
+                                        r
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(n > 100_000, "checked {} pairs", n);
     }
 
     /// B48: the timing argument's window bound holds for every sr (brute force over the
