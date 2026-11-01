@@ -1,0 +1,375 @@
+//! The signal send / receive plan (`s~` / `r~` / `throw~` / `catch~`).
+
+use super::*;
+
+impl SendRecvPlan {
+    pub(super) fn build(patch: &Patch) -> Result<SendRecvPlan, String> {
+        use std::collections::{HashMap, HashSet};
+        let mut plan = SendRecvPlan {
+            inlet_order: InletOrder::build(patch),
+            delay: DelayPlan::build(patch)?,
+            ..SendRecvPlan::default()
+        };
+        // (node index, is_send, name), file order.
+        let mut objs: Vec<(usize, bool, String)> = Vec::new();
+        let mut nodes: Vec<&pdparse::Node> = patch.nodes.iter().collect();
+        nodes.sort_by_key(|n| n.index);
+        for n in nodes {
+            let is_send = match sendrecv_class(&n.name) {
+                Some(s) => s,
+                None => continue,
+            };
+            let name = match n.args.as_slice() {
+                [pdparse::Arg::Sym(s)] if !s.contains('$') => s.clone(),
+                [] => {
+                    return Err(format!(
+                        "{} (node {}) has no name: an unnamed signal send/receive is not \
+                         supported",
+                        n.name, n.index
+                    ))
+                }
+                [pdparse::Arg::Num(x)] => {
+                    return Err(format!(
+                        "{} (node {}) has a numeric name `{}`: not supported (hvcc's handling \
+                         of numeric names is unverified)",
+                        n.name, n.index, x
+                    ))
+                }
+                [pdparse::Arg::Sym(s)] => {
+                    return Err(format!(
+                        "{} (node {}) name `{}` contains `$`: dollar-argument names are not \
+                         supported",
+                        n.name, n.index, s
+                    ))
+                }
+                _ => {
+                    return Err(format!(
+                        "{} (node {}) takes exactly one name argument, got {}",
+                        n.name,
+                        n.index,
+                        n.args.len()
+                    ))
+                }
+            };
+            // Structural checks (hard errors, C6).
+            for e in &patch.edges {
+                if e.src_node == n.index && is_send {
+                    return Err(format!(
+                        "{} (node {}) has an outgoing edge (outlet {} -> node {}): a signal send has no \
+                         outlet",
+                        n.name, n.index, e.src_outlet, e.dst_node
+                    ));
+                }
+                if e.dst_node == n.index && !is_send && n.name == "catch~" {
+                    return Err(format!(
+                        "catch~ (node {}) has an incoming edge (from node {}): hvcc's catch~ \
+                         receive has no inlet (hv2ir: connects to out-of-range let)",
+                        n.index, e.src_node
+                    ));
+                }
+                if e.dst_node == n.index && !is_send {
+                    return Err(format!(
+                        "{} (node {}) has an incoming edge (from node {}): hvcc rejects inlet \
+                         connections to [receive~]",
+                        n.name, n.index, e.src_node
+                    ));
+                }
+                if e.dst_node == n.index && is_send && e.dst_inlet != 0 {
+                    return Err(format!(
+                        "{} (node {}) inlet {} is connected: signal sends have one inlet",
+                        n.name, n.index, e.dst_inlet
+                    ));
+                }
+            }
+            // Several connections into a signal send (cycle 25, R18): hvcc moves
+            // them all onto the `__varwrite~f` (remap_send_receive, order
+            // preserved) and `cascade_expansion` sums them; the sum is lowered
+            // by `resolve_signal(s~, 0)` like any other fan-in.
+            objs.push((
+                n.index,
+                is_send,
+                format!("{}{}", sendrecv_ns(&n.name), name),
+            ));
+        }
+        if objs.is_empty() {
+            return Ok(plan);
+        }
+        // Cycle 71 (w1-fm7, B-OP5 step 7): an s~ / r~ inside a signal sub-patch takes hvcc's per-graph order
+        // (`sub_graph_reads`); every other patch keeps the historical rules below unchanged.
+        if objs.iter().any(|(ni, _, _)| ni / pdparse::SUB_BASE != 0) {
+            Self::sub_graph_reads(patch, &mut plan, &objs)?;
+            return Ok(plan);
+        }
+        if !plan.delay.is_empty() {
+            return Err(format!(
+                "{} (node {}) in a patch with delwrite~/delread~: the relative schedule order of \
+                 hvcc's __varwrite~f and __tabwrite~f leaves is not verified",
+                patch
+                    .node(objs[0].0)
+                    .map(|n| n.name.as_str())
+                    .unwrap_or("s~/r~"),
+                objs[0].0
+            ));
+        }
+
+        // Name registration order: first s~/r~ object of each name (file order).
+        let mut names: Vec<String> = Vec::new();
+        for (_, _, nm) in &objs {
+            if !names.contains(nm) {
+                names.push(nm.clone());
+            }
+        }
+        // Connected sends per name (hvcc's s_list), file order.
+        let s_list = |nm: &str| -> Vec<usize> {
+            objs.iter()
+                .filter(|(ni, s, n)| *s && n == nm && patch.edges.iter().any(|e| e.dst_node == *ni))
+                .map(|(ni, _, _)| *ni)
+                .collect()
+        };
+        // hvcc's write order (remap order).
+        let mut writes: Vec<usize> = Vec::new();
+        for nm in &names {
+            writes.extend(s_list(nm));
+        }
+        // Backward reachability (all edges) from each write's s~ node.
+        let ancestors = |start: usize| -> HashSet<usize> {
+            let mut seen: HashSet<usize> = HashSet::new();
+            let mut stack = vec![start];
+            while let Some(x) = stack.pop() {
+                for e in patch.edges.iter().filter(|e| e.dst_node == x) {
+                    if seen.insert(e.src_node) {
+                        stack.push(e.src_node);
+                    }
+                }
+            }
+            seen
+        };
+        let anc: Vec<HashSet<usize>> = writes.iter().map(|w| ancestors(*w)).collect();
+        let write_pos: HashMap<usize, usize> =
+            writes.iter().enumerate().map(|(i, w)| (*w, i)).collect();
+
+        // The user-facing name (without hvcc's namespace prefix) for messages.
+        let disp = |nm: &str| -> String {
+            nm.strip_prefix("sndrcv_sig_")
+                .or_else(|| nm.strip_prefix("thrwctch_sig_"))
+                .unwrap_or(nm)
+                .to_string()
+        };
+        for (ri, is_send, nm) in &objs {
+            if *is_send {
+                continue;
+            }
+            let sends = s_list(nm);
+            let first = anc.iter().position(|a| a.contains(ri));
+            let is_catch = patch.node(*ri).map(|n| n.name == "catch~").unwrap_or(false);
+            if is_catch {
+                // Cycle 38: catch~ = hvcc's receive in the `thrwctch_sig_`
+                // namespace. 1 throw: exactly the r~ rule. >= 2 throws: one
+                // `__add~f` per catch~ over per-throw reads, each read delayed iff
+                // the earliest write whose chain contains the catch~ is at or
+                // before that throw's own write (all reads of one catch~ feed one
+                // add tree, so they are scheduled together).
+                let kind = match sends.len() {
+                    0 => ReadKind::Error(format!(
+                        "catch~ (node {}) `{}` has no connected throw~ with that name: hvcc drops \
+                         it and its connections (not reproduced in pdlang)",
+                        ri,
+                        disp(nm)
+                    )),
+                    1 => {
+                        let s = sends[0];
+                        match first {
+                            Some(j) if write_pos[&s] >= j => ReadKind::Delayed(s),
+                            _ => ReadKind::Alias(s),
+                        }
+                    }
+                    _ => ReadKind::Mix(
+                        sends
+                            .iter()
+                            .map(|s| (*s, matches!(first, Some(j) if write_pos[s] >= j)))
+                            .collect(),
+                    ),
+                };
+                plan.reads.insert(*ri, kind);
+                continue;
+            }
+            let nm = &disp(nm);
+            let kind = match sends.len() {
+                0 => ReadKind::Error(format!(
+                    "r~ (node {}) `{}` has no connected s~ with that name: hvcc drops it and its \
+                     connections (unconnected-inlet semantics not reproduced in pdlang)",
+                    ri, nm
+                )),
+                1 => {
+                    let s = sends[0];
+                    match first {
+                        Some(j) if write_pos[&s] >= j => ReadKind::Delayed(s),
+                        _ => ReadKind::Alias(s),
+                    }
+                }
+                2 => match first {
+                    None => ReadKind::Sum2(sends[0], sends[1]),
+                    Some(_) => ReadKind::Error(format!(
+                        "r~ (node {}) `{}` with 2 sends lies inside a s~ input chain: hvcc's \
+                         per-send read order for that shape is not verified",
+                        ri, nm
+                    )),
+                },
+                k => ReadKind::Error(format!(
+                    "r~ (node {}) `{}` has {} connected s~: only 1 or 2 sends are verified \
+                     against hvcc",
+                    ri, nm, k
+                )),
+            };
+            plan.reads.insert(*ri, kind);
+        }
+        Ok(plan)
+    }
+
+    /// Cycle 71 (w1-fm7, B-OP5 step 7, B74 (b)): resolve every `r~` of a patch with an `s~` / `r~` inside a signal
+    /// sub-patch by hvcc's per-graph order (`HvGraphs::var_read_first`, quotes fm7-cycle71 [R1]-[R13]). The shapes
+    /// proved: every send / receive of the patch inside sub-canvases (none at the root), every object of a name in
+    /// ONE canvas, at most one name with a connected `s~` per canvas, at most one connected `s~` per name, and (with
+    /// delay lines in the patch) no delay-line object in any `s~`'s input chain, so the var and the delay lines share
+    /// no value that depends on where in the sample pdlang evaluates it. Anything else: refused with its cause.
+    fn sub_graph_reads(
+        patch: &Patch,
+        plan: &mut SendRecvPlan,
+        objs: &[(usize, bool, String)],
+    ) -> Result<(), String> {
+        use std::collections::{HashMap, HashSet};
+        let cv = |ni: usize| ni / pdparse::SUB_BASE;
+        let nm_of = |ni: usize| patch.node(ni).map(|n| n.name.clone()).unwrap_or_default();
+        if let Some((ni, _, _)) = objs.iter().find(|(ni, _, _)| cv(*ni) == 0) {
+            return Err(format!(
+                "{} (node {}): a signal send / receive at the root of a patch that has one inside a signal \
+                 sub-patch: their order across graphs is not modelled (B-OP3 S5, cycle 71)",
+                nm_of(*ni),
+                ni
+            ));
+        }
+        let mut canvas_of_name: HashMap<&str, usize> = HashMap::new();
+        for (ni, _, nm) in objs {
+            if let Some(c) = canvas_of_name.insert(nm.as_str(), cv(*ni)) {
+                if c != cv(*ni) {
+                    return Err(format!(
+                        "{} (node {}): the signal send / receive name is used in two graphs (sub-canvases {} and \
+                         {}): hvcc's order of its var across graphs is not modelled (B-OP3 S5, cycle 71)",
+                        nm_of(*ni),
+                        ni,
+                        c,
+                        cv(*ni)
+                    ));
+                }
+            }
+        }
+        let connected = |ni: usize| patch.edges.iter().any(|e| e.dst_node == ni);
+        let mut send_names: HashMap<usize, HashSet<&str>> = HashMap::new();
+        for (ni, is_send, nm) in objs {
+            if *is_send && connected(*ni) {
+                send_names.entry(cv(*ni)).or_default().insert(nm.as_str());
+            }
+        }
+        if let Some((c, _)) = send_names.iter().find(|(_, v)| v.len() > 1) {
+            return Err(format!(
+                "sub-canvas {} holds connected signal sends of more than one name: the order of their \
+                 __varwrite~f leaves (remap order) is not modelled inside a signal sub-patch (B-OP3 S5, cycle 71)",
+                c
+            ));
+        }
+        let ancestors = |start: usize| -> HashSet<usize> {
+            let mut seen: HashSet<usize> = HashSet::new();
+            let mut stack = vec![start];
+            while let Some(x) = stack.pop() {
+                for e in patch.edges.iter().filter(|e| e.dst_node == x) {
+                    if seen.insert(e.src_node) {
+                        stack.push(e.src_node);
+                    }
+                }
+            }
+            seen
+        };
+        let hg = HvGraphs::delay(patch);
+        for (ri, is_send, nm) in objs {
+            if *is_send {
+                if !plan.delay.is_empty() && connected(*ri) {
+                    if let Some(d) = ancestors(*ri).into_iter().find(|x| {
+                        patch
+                            .node(*x)
+                            .map(|n| {
+                                crate::control::SIGSUB_DELAY_CLASSES.contains(&n.name.as_str())
+                            })
+                            .unwrap_or(false)
+                    }) {
+                        return Err(format!(
+                            "{} (node {}): its input chain holds the delay-line object node {}: the order of a \
+                             __varwrite~f against the delay line's reads and writes is not modelled (B-OP3 S5, \
+                             cycle 71)",
+                            nm_of(*ri),
+                            ri,
+                            d
+                        ));
+                    }
+                }
+                continue;
+            }
+            let disp = nm
+                .strip_prefix("sndrcv_sig_")
+                .or_else(|| nm.strip_prefix("thrwctch_sig_"))
+                .unwrap_or(nm);
+            let sends: Vec<usize> = objs
+                .iter()
+                .filter(|(ni, s, n)| *s && n == nm && connected(*ni))
+                .map(|(ni, _, _)| *ni)
+                .collect();
+            let kind = match sends.as_slice() {
+                [] => ReadKind::Error(format!(
+                    "r~ (node {}) `{}` has no connected s~ with that name: hvcc drops it and its \
+                     connections (unconnected-inlet semantics not reproduced in pdlang)",
+                    ri, disp
+                )),
+                [s] if !patch.edges.iter().any(|e| e.src_node == *ri) => ReadKind::Alias(*s), // value unused
+                [s] => {
+                    let first = hg.var_read_first(*s, *ri).map_err(|cause| {
+                        format!(
+                            "{} (node {}) `{}` inside a signal sub-patch: {}",
+                            nm_of(*ri),
+                            ri,
+                            disp,
+                            cause
+                        )
+                    })?;
+                    if first {
+                        ReadKind::Delayed(*s)
+                    } else {
+                        ReadKind::Alias(*s)
+                    }
+                }
+                _ => {
+                    return Err(format!(
+                        "{} (node {}) `{}` inside a signal sub-patch has {} connected s~: only one is modelled \
+                         (B-OP3 S5, cycle 71)",
+                        nm_of(*ri),
+                        ri,
+                        disp,
+                        sends.len()
+                    ))
+                }
+            };
+            plan.reads.insert(*ri, kind);
+        }
+        Ok(())
+    }
+
+    /// Intern the one-sample var slot written by `s~` node `s`.
+    pub(super) fn var_slot(&self, s: usize) -> usize {
+        let mut v = self.vars.borrow_mut();
+        match v.iter().position(|x| *x == s) {
+            Some(i) => i,
+            None => {
+                v.push(s);
+                v.len() - 1
+            }
+        }
+    }
+}
