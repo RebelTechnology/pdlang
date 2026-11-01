@@ -12974,7 +12974,8 @@ pub struct QueuePlan {
     pub procs: Vec<QProc>,
     /// Cycle 77 (w1-fm13, Rule T, internal switch ON only): Some(TIMED_SR_FLOOR_HZ) when a delay's pending bound was
     /// proven by Rule T, which holds for sr >= that floor (B62's; docs/STATE-ABI.md "Host parameters"); None on every
-    /// other plan. Not read by the IR (no layout or code change).
+    /// other plan. Not read by the IR (no layout or code change). Cycle 78 (w1-fm14): also set when T4 proved a bound
+    /// whose resets a metro spaces (design.txt T4.4).
     pub sr_floor: Option<f64>,
 }
 
@@ -17646,6 +17647,816 @@ fn timing_bound_feeder(
     timing_bound_feeder_why(targets, cells, delays, x, pairs, ext, ranges).ok()
 }
 
+// ---- cycle 78 (w1-fm14, B77 (a)): T4 -- a per-burst COUNTING bound (a reset counter bounds the feeder's dispatches
+// between resets, a metro spaces the resets, a modulo counter gates the sends), proven for sr >= TIMED_SR_FLOOR_HZ ------
+//
+// docs/DESIGN-control-runtime.md section 43, harness/evidence/fm14-cycle78/design.txt (T4.0-T4.5). Switch ON only (it is
+// reached through Rule I's declared ranges), LAST in the chain, only for a delay every earlier rule (Rule T included)
+// refused.
+
+/// T4's literals: what one arm of an `If` asserts about the current dispatch.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum T4Lit {
+    /// `Inc(c) <= R` for an R whose every value is <= the f64 bound (finite).
+    Le(u32, f64),
+    /// `ModBi(Inc(g), m)` has the bits of the integer `v` (|v| < |m|): Inc(g) == v (mod |m|).
+    Hit(u32, i32, i32),
+}
+
+/// T4's abstract value of a local (or of a cell stored on the current path).
+#[derive(Clone, Debug, PartialEq)]
+enum T4V {
+    /// Exactly this f32.
+    K(f32),
+    /// Cell `c`'s value at the start of the body (no store into c before on any path).
+    Old(u32),
+    /// `Old(c) + 1.0f`.
+    Inc(u32),
+    /// `ModBi(Inc(g), K(m))`, m a non-zero integer.
+    Phase(u32, i32),
+    /// Exactly 1.0f or 0.0f: the truth of (literal, polarity); None = a 0 / 1 value of unknown truth.
+    Bool(Option<T4Lit>, bool),
+    Top,
+}
+
+/// A cell stored on the current path: on every path (its value), or on some paths only.
+#[derive(Clone, Debug, PartialEq)]
+enum T4Cell {
+    Stored(T4V),
+    Maybe,
+}
+
+/// One path-state of T4's walk of one body (the walk carries a SET of them, as Rule P's [`sched_count_ps`]: an `If`
+/// whose truth a state does not know sends a copy down each arm, and the states are not met after it, so sibling
+/// `If`s on an exclusive gate pair are never both taken on one path).
+#[derive(Clone, Debug, PartialEq)]
+struct T4St {
+    env: HashMap<u32, T4Cell>,
+    lits: Vec<(T4Lit, bool)>,
+    /// the most Sched(X) on one path so far
+    sx: u32,
+    /// the locals whose value depends on this path (a load of a cell stored on it, or such a local); every other
+    /// local's value is the same on every path and lives in [`T4Walk::loc`]
+    sloc: HashMap<u32, T4V>,
+    /// Rule P's facts: the truth of an exclusive-pair gate cell's value at body entry (only read while the cell is
+    /// not stored on the path)
+    pt: HashMap<u32, bool>,
+}
+
+impl T4St {
+    fn new() -> T4St {
+        T4St {
+            env: HashMap::new(),
+            lits: Vec::new(),
+            sx: 0,
+            sloc: HashMap::new(),
+            pt: HashMap::new(),
+        }
+    }
+}
+
+/// An `If`'s condition for T4: decided for every run, or undecided with the literal each arm asserts (and the
+/// exclusive-pair cell it tests, if any).
+enum T4Dec {
+    Taken(bool),
+    Open(Option<(T4Lit, bool)>, Option<(T4Lit, bool)>, Option<u32>),
+}
+
+/// The most path-states T4's walk keeps apart; more are joined into one (sound, only less precise).
+const T4_MAX_STATES: usize = 512;
+
+/// What T4's walk of M's bodies found: per Sched(M) its re-arm guard (counter cell, R's largest value), per Sched(X)
+/// its gate witness (counter cell, modulus, residue), and the most Sched(X) on one path.
+type T4Walked = (Vec<Option<(u32, f64)>>, Vec<Option<(u32, i32, i32)>>, u32);
+
+/// T4.1's walk of feeder M's dispatch bodies (design.txt): per Sched(M) its re-arm guard, per Sched(X) its gate witness.
+struct T4Walk<'a> {
+    x: u32,
+    m: u32,
+    /// the counters whose every store must be the one increment of the path (the enforcing pass)
+    tracked: HashSet<u32>,
+    /// Rule I's pass-1 intervals of this body's locals
+    iv: &'a HashMap<u32, Iv>,
+    /// Rule P's exclusive gate pairs
+    pairs: &'a HashMap<u32, Vec<u32>>,
+    /// the path-independent locals
+    loc: HashMap<u32, T4V>,
+    rearm: Vec<Option<(u32, f64)>>,
+    xw: Vec<Option<(u32, i32, i32)>>,
+    err: Option<String>,
+}
+
+impl T4Walk<'_> {
+    fn val(&self, st: &T4St, v: &QV) -> T4V {
+        match v {
+            QV::K(k) => T4V::K(*k),
+            QV::L(l) => st
+                .sloc
+                .get(l)
+                .or_else(|| self.loc.get(l))
+                .cloned()
+                .unwrap_or(T4V::Top),
+        }
+    }
+
+    /// The largest value of an operand (a constant, or Rule I's pass-1 interval of a local): finite, or None.
+    fn hi_of(&self, v: &QV) -> Option<f64> {
+        let iv = match v {
+            QV::K(k) => Iv::k(*k),
+            QV::L(l) => self.iv.get(l).cloned()?,
+        };
+        if iv.empty() || !iv.hi.is_finite() {
+            None
+        } else {
+            Some(iv.hi)
+        }
+    }
+
+    /// `Let(_, e)`'s value on this path, and whether it depends on the path (see [`T4St::sloc`]).
+    fn on_let(&self, e: &QE, st: &T4St) -> (T4V, bool) {
+        let dep = |v: &QV| matches!(v, QV::L(l) if st.sloc.contains_key(l));
+        let d = match e {
+            QE::Load(c) => st.env.contains_key(c),
+            QE::Bin(_, a, b) => dep(a) || dep(b),
+            QE::Floor(a) | QE::Ceil(a) | QE::Un(_, a) | QE::TabRead(_, a) => dep(a),
+            _ => false,
+        };
+        (self.on_let_v(e, st), d)
+    }
+
+    fn on_let_v(&self, e: &QE, st: &T4St) -> T4V {
+        match e {
+            QE::Load(c) => match st.env.get(c) {
+                Some(T4Cell::Stored(v)) => v.clone(),
+                Some(T4Cell::Maybe) => T4V::Top,
+                None => T4V::Old(*c),
+            },
+            QE::Bin(op, a, b) => {
+                let (va, vb) = (self.val(st, a), self.val(st, b));
+                let le = |c: u32, r: &QV| -> T4V {
+                    match self.hi_of(r) {
+                        Some(h) => T4V::Bool(Some(T4Lit::Le(c, h)), true),
+                        None => T4V::Bool(None, true),
+                    }
+                };
+                match (op, &va, &vb) {
+                    (BinOp::Add, T4V::Old(c), T4V::K(k)) | (BinOp::Add, T4V::K(k), T4V::Old(c))
+                        if *k == 1.0 =>
+                    {
+                        T4V::Inc(*c)
+                    }
+                    (BinOp::ModBi, T4V::Inc(g), T4V::K(k))
+                        if k.fract() == 0.0 && *k != 0.0 && k.abs() < 16777216.0 =>
+                    {
+                        T4V::Phase(*g, *k as i32)
+                    }
+                    (BinOp::Lte, T4V::Inc(c), _) | (BinOp::Lt, T4V::Inc(c), _) => le(*c, b),
+                    (BinOp::Gte, _, T4V::Inc(c)) | (BinOp::Gt, _, T4V::Inc(c)) => le(*c, a),
+                    (BinOp::Neq, T4V::Bool(l, p), T4V::K(z))
+                    | (BinOp::Neq, T4V::K(z), T4V::Bool(l, p))
+                        if *z == 0.0 =>
+                    {
+                        T4V::Bool(*l, *p)
+                    }
+                    (BinOp::Eq, T4V::Bool(l, p), T4V::K(z))
+                    | (BinOp::Eq, T4V::K(z), T4V::Bool(l, p))
+                        if *z == 0.0 =>
+                    {
+                        T4V::Bool(*l, !*p)
+                    }
+                    (op, T4V::K(x), T4V::K(y)) if !matches!(op, BinOp::Pow | BinOp::Atan2) => {
+                        T4V::K(rt_binop(*op, *x, *y))
+                    }
+                    (
+                        BinOp::Lt | BinOp::Lte | BinOp::Gt | BinOp::Gte | BinOp::Eq | BinOp::Neq,
+                        _,
+                        _,
+                    ) => T4V::Bool(None, true),
+                    _ => T4V::Top,
+                }
+            }
+            _ => T4V::Top,
+        }
+    }
+
+    fn decide(&self, c: &QCond, st: &T4St) -> T4Dec {
+        match c {
+            QCond::NonZero(v) => match self.val(st, v) {
+                T4V::K(x) => T4Dec::Taken(x != 0.0),
+                T4V::Bool(Some(l), p) => T4Dec::Open(Some((l, p)), Some((l, !p)), None),
+                // Rule P: an exclusive-pair gate cell's entry value, its truth known or recorded per arm
+                T4V::Old(g) if self.pairs.contains_key(&g) => match st.pt.get(&g) {
+                    Some(t) => T4Dec::Taken(*t),
+                    None => T4Dec::Open(None, None, Some(g)),
+                },
+                _ => T4Dec::Open(None, None, None),
+            },
+            QCond::BitsEq(v, h) => match self.val(st, v) {
+                T4V::K(x) => T4Dec::Taken(x.to_bits() == *h),
+                T4V::Phase(g, m) => {
+                    let f = f32::from_bits(*h);
+                    // (float) of an int: an integer, never -0.0, |.| < |m| ([Q5])
+                    if f.is_finite()
+                        && f.fract() == 0.0
+                        && (f.abs() as i64) < (m as i64).abs()
+                        && (f.to_bits() == *h)
+                        && !(f == 0.0 && *h != 0)
+                    {
+                        let l = T4Lit::Hit(g, m, f as i32);
+                        T4Dec::Open(Some((l, true)), Some((l, false)), None)
+                    } else {
+                        T4Dec::Taken(false)
+                    }
+                }
+                T4V::Bool(l, p) => {
+                    if *h == 1.0f32.to_bits() {
+                        match l {
+                            Some(l) => T4Dec::Open(Some((l, p)), Some((l, !p)), None),
+                            None => T4Dec::Open(None, None, None),
+                        }
+                    } else if *h == 0.0f32.to_bits() {
+                        match l {
+                            Some(l) => T4Dec::Open(Some((l, !p)), Some((l, p)), None),
+                            None => T4Dec::Open(None, None, None),
+                        }
+                    } else {
+                        T4Dec::Taken(false)
+                    }
+                }
+                _ => T4Dec::Open(None, None, None),
+            },
+            QCond::TabIn(..) => T4Dec::Open(None, None, None),
+        }
+    }
+
+    /// Two path-states as one (sound: what holds on either): a cell stored on both with different values is stored
+    /// with an unknown value, on one only maybe-stored; the literals and pair facts both hold, the larger count.
+    fn join(a: T4St, b: T4St) -> T4St {
+        let mut env = HashMap::new();
+        let keys: HashSet<u32> = a.env.keys().chain(b.env.keys()).cloned().collect();
+        for c in keys {
+            let (x, y) = (a.env.get(&c), b.env.get(&c));
+            let v = match (x, y) {
+                (Some(p), Some(q)) if p == q => p.clone(),
+                (Some(T4Cell::Stored(_)), Some(T4Cell::Stored(_))) => T4Cell::Stored(T4V::Top),
+                _ => T4Cell::Maybe,
+            };
+            env.insert(c, v);
+        }
+        let lits = a
+            .lits
+            .iter()
+            .filter(|l| b.lits.contains(l))
+            .cloned()
+            .collect();
+        // a path-dependent local: kept where both agree, else Top (it overrides the shared value)
+        let mut sloc = HashMap::new();
+        let lk: HashSet<u32> = a.sloc.keys().chain(b.sloc.keys()).cloned().collect();
+        for l in lk {
+            let v = match (a.sloc.get(&l), b.sloc.get(&l)) {
+                (Some(p), Some(q)) if p == q => p.clone(),
+                _ => T4V::Top,
+            };
+            sloc.insert(l, v);
+        }
+        let pt =
+            a.pt.iter()
+                .filter(|(k, v)| b.pt.get(k) == Some(v))
+                .map(|(k, v)| (*k, *v))
+                .collect();
+        T4St {
+            env,
+            lits,
+            sx: a.sx.max(b.sx),
+            sloc,
+            pt,
+        }
+    }
+
+    /// Merge equal states (the largest count); more than T4_MAX_STATES are joined into one.
+    fn norm(sts: Vec<T4St>) -> Vec<T4St> {
+        let mut out: Vec<T4St> = Vec::new();
+        for s in sts {
+            match out
+                .iter_mut()
+                .find(|o| o.env == s.env && o.lits == s.lits && o.sloc == s.sloc && o.pt == s.pt)
+            {
+                Some(o) => o.sx = o.sx.max(s.sx),
+                None => out.push(s),
+            }
+        }
+        if out.len() > T4_MAX_STATES {
+            let mut it = out.into_iter();
+            let first = it.next().expect("state");
+            return vec![it.fold(first, T4Walk::join)];
+        }
+        out
+    }
+
+    fn walk(&mut self, body: &[QStmt], mut sts: Vec<T4St>) -> Vec<T4St> {
+        for s in body {
+            if self.err.is_some() || sts.is_empty() {
+                return sts;
+            }
+            if let QStmt::If(c, a, b) = s {
+                let (mut sa, mut sb) = (Vec::new(), Vec::new());
+                for st in sts.drain(..) {
+                    match self.decide(c, &st) {
+                        T4Dec::Taken(true) => sa.push(st),
+                        T4Dec::Taken(false) => sb.push(st),
+                        T4Dec::Open(lt, le, g) => {
+                            let mut x = st.clone();
+                            let mut y = st;
+                            if let Some(l) = lt {
+                                x.lits.push(l);
+                            }
+                            if let Some(l) = le {
+                                y.lits.push(l);
+                            }
+                            if let Some(g) = g {
+                                x.pt.insert(g, true);
+                                for q in self.pairs.get(&g).into_iter().flatten() {
+                                    x.pt.insert(*q, false);
+                                }
+                                y.pt.insert(g, false);
+                            }
+                            sa.push(x);
+                            sb.push(y);
+                        }
+                    }
+                }
+                let mut ra = self.walk(a, sa);
+                let rb = self.walk(b, sb);
+                ra.extend(rb);
+                sts = T4Walk::norm(ra);
+                continue;
+            }
+            let mut next = Vec::with_capacity(sts.len());
+            for st in sts.drain(..) {
+                if let Some(st) = self.step(s, st) {
+                    next.push(st);
+                }
+            }
+            sts = next;
+        }
+        sts
+    }
+
+    /// One non-`If` statement on one path-state; None = an error was recorded.
+    fn step(&mut self, s: &QStmt, mut st: T4St) -> Option<T4St> {
+        {
+            match s {
+                QStmt::Let(l, e) => {
+                    let (v, dep) = self.on_let(e, &st);
+                    if dep {
+                        st.sloc.insert(*l, v);
+                    } else {
+                        st.sloc.remove(l);
+                        self.loc.insert(*l, v);
+                    }
+                }
+                QStmt::Store(c, v) => {
+                    let val = self.val(&st, v);
+                    if self.tracked.contains(c) && (st.env.contains_key(c) || val != T4V::Inc(*c)) {
+                        self.err = Some(format!(
+                            "T4: c{} is stored other than by one increment per dispatch",
+                            c
+                        ));
+                        return None;
+                    }
+                    st.env.insert(*c, T4Cell::Stored(val));
+                }
+                QStmt::Sched { delay, .. } if *delay == self.m => {
+                    let w = st
+                        .lits
+                        .iter()
+                        .filter_map(|(l, p)| match (l, p) {
+                            (T4Lit::Le(c, h), true)
+                                if st.env.get(c) == Some(&T4Cell::Stored(T4V::Inc(*c))) =>
+                            {
+                                Some((*c, *h))
+                            }
+                            _ => None,
+                        })
+                        .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
+                    self.rearm.push(w);
+                }
+                QStmt::Sched { delay, .. } if *delay == self.x => {
+                    let w = st.lits.iter().find_map(|(l, p)| match (l, p) {
+                        (T4Lit::Hit(g, m, v), true)
+                            if st.env.get(g) == Some(&T4Cell::Stored(T4V::Inc(*g))) =>
+                        {
+                            Some((*g, *m, *v))
+                        }
+                        _ => None,
+                    });
+                    self.xw.push(w);
+                    st.sx += 1;
+                }
+                // a flush runs other bodies here (they may store any cell): not modelled
+                QStmt::Flush(_) => {
+                    self.err = Some("T4: a flush in M's body".into());
+                    return None;
+                }
+                QStmt::Call { .. } => {
+                    self.err = Some("T4: a Call in a flat body".into());
+                    return None;
+                }
+                // a cell written other than by Store: its entry value is gone on this path
+                QStmt::SetBits { cell, .. } | QStmt::SetInc { cell, .. } => {
+                    if self.tracked.contains(cell) {
+                        self.err = Some(format!("T4: counter c{} written by a non-Store", cell));
+                        return None;
+                    }
+                    st.env.insert(*cell, T4Cell::Stored(T4V::Top));
+                }
+                QStmt::LineSet { cell, .. } | QStmt::LineStop(cell) => {
+                    for i in 0..4 {
+                        if self.tracked.contains(&(cell + i)) {
+                            self.err =
+                                Some(format!("T4: counter c{} written by a non-Store", cell + i));
+                            return None;
+                        }
+                        st.env.insert(cell + i, T4Cell::Stored(T4V::Top));
+                    }
+                }
+                _ => {}
+            }
+        }
+        if let QStmt::Let(_, QE::Rand(c)) = s {
+            if self.tracked.contains(c) {
+                self.err = Some(format!("T4: counter c{} written by a non-Store", c));
+                return None;
+            }
+            st.env.insert(*c, T4Cell::Stored(T4V::Top));
+        }
+        Some(st)
+    }
+}
+
+/// T4.2: in a reset body, every store into `c` is an integral constant and every Sched(m) follows one on its path.
+/// Returns the range [lo, hi] of c's value at the END of the paths that stored it (None = no path stores it), or Err.
+fn t4_reset_walk(
+    body: &[QStmt],
+    c: u32,
+    m: u32,
+    st: Option<(f32, f32, bool)>,
+) -> Result<Option<(f32, f32, bool)>, String> {
+    // st: Some((lo, hi, must)) = stored on some path (must: on every path) with these values; None = not stored
+    let mut st = st;
+    for s in body {
+        match s {
+            QStmt::Store(cc, v) if *cc == c => {
+                let QV::K(k) = v else {
+                    return Err(format!("T4: a reset stores a non-constant into c{}", c));
+                };
+                if k.fract() != 0.0 || k.abs() > 1048576.0 {
+                    return Err(format!("T4: a reset stores {} into c{}", k, c));
+                }
+                st = Some((*k, *k, true));
+            }
+            QStmt::Sched { delay, .. } if *delay == m => {
+                if !matches!(st, Some((_, _, true))) {
+                    return Err(format!(
+                        "T4: a Sched(d{}) outside its bodies without a reset of c{} before it",
+                        m, c
+                    ));
+                }
+            }
+            QStmt::If(_, a, b) => {
+                let ra = t4_reset_walk(a, c, m, st)?;
+                let rb = t4_reset_walk(b, c, m, st)?;
+                st = match (ra, rb) {
+                    (None, None) => None,
+                    (Some(p), None) | (None, Some(p)) => Some((p.0, p.1, false)),
+                    (Some(p), Some(q)) => Some((p.0.min(q.0), p.1.max(q.1), p.2 && q.2)),
+                };
+            }
+            QStmt::Call { .. } => return Err("T4: a Call in a flat body".into()),
+            _ => {}
+        }
+    }
+    Ok(st)
+}
+
+/// T4 for delay `x` (design.txt T4.0-T4.5): Ok((bound, needs the sr floor)) or Err(the first condition that fails).
+fn timing_bound_count_why(
+    targets: &[QTarget],
+    cells: &[f32],
+    delays: &[QDelay],
+    x: usize,
+    pairs: &HashMap<u32, Vec<u32>>,
+    ext: &HashSet<u32>,
+    ranges: &HashMap<u32, (f32, f32)>,
+) -> Result<(u32, bool), String> {
+    let xd = x as u32;
+    if targets.is_empty() {
+        return Err("no targets".into());
+    }
+    // T4.0: the one feeding delay M; X scheduled only in M's bodies; no flush reaches X or M; M restartable.
+    let mut feeders: HashSet<u32> = HashSet::new();
+    for t in &targets[1..] {
+        if sched_count(&t.body, xd) > 0 {
+            match t.delay {
+                Some(d) => {
+                    feeders.insert(d);
+                }
+                None => return Err("X is scheduled by a host / env body".into()),
+            }
+        }
+    }
+    if feeders.len() != 1 {
+        return Err(format!("{} feeding delays", feeders.len()));
+    }
+    let m = *feeders.iter().next().unwrap();
+    if m == xd {
+        return Err("X feeds itself".into());
+    }
+    if sched_count(&targets[0].body, xd) > 0 {
+        return Err("X is scheduled by target 0".into());
+    }
+    for t in targets {
+        let mut all = Vec::new();
+        walk_stmts(&t.body, true, &mut all);
+        for (s, _) in all {
+            if let QStmt::Flush(e) = s {
+                if *e == xd
+                    || *e == m
+                    || targets.iter().filter(|u| u.delay == Some(*e)).any(|u| {
+                        touches_delay(targets, &u.body, xd, 0)
+                            || touches_delay(targets, &u.body, m, 0)
+                    })
+                {
+                    return Err("a flush reaches X or M".into());
+                }
+            }
+        }
+    }
+    if !restartable(targets, m) {
+        return Err(format!(
+            "T1: a Sched(d{}) without a Clear before it on some path",
+            m
+        ));
+    }
+    let facts1 =
+        range_facts(targets, cells, ext, ranges).ok_or("no interval fixed point (pass 1)")?;
+    // T4.1: the discovery walk of M's bodies (witnesses), then the enforcing walk (the counters' stores).
+    let mbodies: Vec<usize> = (0..targets.len())
+        .filter(|ti| targets[*ti].delay == Some(m))
+        .collect();
+    let empty = HashMap::new();
+    let run = |tracked: &HashSet<u32>| -> Result<T4Walked, String> {
+        let (mut rearm, mut xw, mut sx) = (Vec::new(), Vec::new(), 0u32);
+        for ti in &mbodies {
+            let mut w = T4Walk {
+                x: xd,
+                m,
+                tracked: tracked.clone(),
+                iv: facts1.loc.get(*ti).unwrap_or(&empty),
+                pairs,
+                loc: HashMap::new(),
+                rearm: Vec::new(),
+                xw: Vec::new(),
+                err: None,
+            };
+            let sts = w.walk(&targets[*ti].body, vec![T4St::new()]);
+            if let Some(e) = w.err {
+                return Err(e);
+            }
+            rearm.extend(w.rearm);
+            xw.extend(w.xw);
+            sx = sts.iter().map(|s| s.sx).fold(sx, u32::max);
+        }
+        Ok((rearm, xw, sx))
+    };
+    let (rearm, xw, sx) = run(&HashSet::new())?;
+    if rearm.is_empty() {
+        return Err("T4: M never re-arms itself (no burst to count)".into());
+    }
+    let mut cc: Option<u32> = None;
+    let mut rhi = f64::NEG_INFINITY;
+    for w in &rearm {
+        let Some((c, h)) = w else {
+            return Err(format!("T4: a re-arm of d{} without a counter guard", m));
+        };
+        if cc.is_some() && cc != Some(*c) {
+            return Err("T4: two counters guard M's re-arms".into());
+        }
+        cc = Some(*c);
+        rhi = rhi.max(*h);
+    }
+    let c = cc.unwrap();
+    let gate = match xw.first() {
+        Some(Some(g)) if xw.iter().all(|w| w.as_ref() == Some(g)) && g.0 != c => Some(*g),
+        _ => None,
+    };
+    let mut tracked: HashSet<u32> = [c].into_iter().collect();
+    if let Some((g, _, _)) = gate {
+        tracked.insert(g);
+    }
+    run(&tracked)?;
+    // T4.2: the resets, and the counters' cells.
+    let wild = range_wild_cells(targets, ext);
+    for k in &tracked {
+        if wild.contains(k) {
+            return Err(format!("T4: counter c{} is not a plain Store cell", k));
+        }
+    }
+    let init = |k: u32| cells.get(k as usize).cloned().unwrap_or(f32::NAN);
+    if init(c).fract() != 0.0 || init(c).abs() > 1048576.0 {
+        return Err(format!("T4: counter c{}'s init {}", c, init(c)));
+    }
+    let mut kmin = f64::INFINITY;
+    let mut p: Option<u32> = None;
+    for (ti, t) in targets.iter().enumerate() {
+        if t.delay == Some(m) {
+            continue;
+        }
+        let mut all = Vec::new();
+        walk_stmts(&t.body, true, &mut all);
+        let mut stores_c = false;
+        for (s, _) in &all {
+            match s {
+                QStmt::Store(k, _) if gate.map(|g| g.0) == Some(*k) => {
+                    return Err(format!(
+                        "T4: the gate counter c{} is stored outside M's bodies",
+                        k
+                    ))
+                }
+                QStmt::Store(k, _) if *k == c => stores_c = true,
+                _ => {}
+            }
+        }
+        if !stores_c && sched_count(&t.body, m) == 0 {
+            continue;
+        }
+        if ti != 0 {
+            match t.delay {
+                Some(d) if d != m && d != xd && (p.is_none() || p == Some(d)) => p = Some(d),
+                _ => {
+                    return Err(format!(
+                        "T4: t{} resets c{} / schedules M outside target 0 and one metro",
+                        ti, c
+                    ))
+                }
+            }
+        }
+        if let Some((lo, _, _)) = t4_reset_walk(&t.body, c, m, None)? {
+            kmin = kmin.min(lo as f64);
+        }
+    }
+    if !kmin.is_finite() {
+        return Err(format!("T4: nothing resets c{}", c));
+    }
+    if !rhi.is_finite() || rhi.abs() >= 8388608.0 {
+        return Err(format!("T4: the re-arm bound {}", rhi));
+    }
+    let j = (rhi.floor() - kmin + 1.0).max(1.0);
+    if j > 1048576.0 {
+        return Err(format!("T4: {} dispatches per reset", j));
+    }
+    // T4.5's gate: the counter's init and its saturated value.
+    if let Some((g, gm, gv)) = gate {
+        if init(g).fract() != 0.0 || init(g).abs() > 16777216.0 {
+            return Err(format!("T4: gate counter c{}'s init {}", g, init(g)));
+        }
+        if rt_binop(BinOp::ModBi, 16777216.0, gm as f32).to_bits() == (gv as f32).to_bits() {
+            return Err("T4: a saturated gate counter would pass every message".into());
+        }
+    }
+    // T4.4: X's largest delay, the resets' spacing.
+    let mut lets_of: Vec<HashMap<u32, QE>> = Vec::new();
+    for t in targets {
+        let mut mm = HashMap::new();
+        body_lets(&t.body, &mut mm);
+        lets_of.push(mm);
+    }
+    let (sr_ok, sr_t0) = sr_cells(targets, &lets_of);
+    let mut writes: Vec<RWrite> = Vec::new();
+    for (ti, t) in targets.iter().enumerate() {
+        let mut ready = HashSet::new();
+        range_writes(
+            &t.body,
+            ti,
+            true,
+            &lets_of[ti],
+            &sr_ok,
+            &sr_t0,
+            &mut ready,
+            &mut writes,
+        );
+    }
+    let ivof = |ti: usize, v: &QV| -> Option<Iv> {
+        match v {
+            QV::K(k) => Some(Iv::k(*k)),
+            QV::L(l) => facts1.loc[ti].get(l).cloned(),
+        }
+    };
+    let xms = delays.get(x).ok_or("no such delay")?.init_ms;
+    if !xms.is_finite() {
+        return Err("non-finite init delay".into());
+    }
+    let mut hi_x = (xms as f64).max(0.0);
+    for w in writes.iter().filter(|w| w.delay == xd) {
+        if !w.ms {
+            return Err("X's delay written in samples".into());
+        }
+        let iv = ivof(w.target, &w.v).unwrap_or(Iv::TOP);
+        if iv.empty() && !iv.nan {
+            continue;
+        }
+        if iv.nan {
+            return Err(format!("X's write in t{} may be NaN", w.target));
+        }
+        hi_x = hi_x.max(iv.hi);
+    }
+    let lim = 4294967296.0 / 192.0;
+    if !hi_x.is_finite() || hi_x >= lim {
+        return Err(format!("X's largest delay {} ms", hi_x));
+    }
+    let r_f = TIMED_SR_FLOOR_HZ / 1000.0;
+    let n_e = match p {
+        None => 1.0,
+        Some(p) => {
+            // P: Rule T's T2 conditions on the metro (restartable, metro.pd's form, target 0 writes it first)
+            if !restartable(targets, p) {
+                return Err(format!("T4: the reset metro d{} is not restartable", p));
+            }
+            let mut lo_b = f64::INFINITY;
+            for w in writes.iter().filter(|w| w.delay == p) {
+                let Some(b) = (if w.ms { None } else { w.metro_base.as_ref() }) else {
+                    return Err(format!(
+                        "T4: d{}'s delay is not written in metro.pd's form",
+                        p
+                    ));
+                };
+                let iv = ivof(w.target, b).unwrap_or(Iv::TOP);
+                if iv.nan || !iv.lo.is_finite() || !iv.hi.is_finite() || iv.lo <= 0.0 {
+                    return Err(format!("T4: d{}'s period {:?} ms", p, iv));
+                }
+                lo_b = lo_b.min(iv.lo);
+            }
+            if !lo_b.is_finite() {
+                return Err(format!("T4: d{}'s period is never written", p));
+            }
+            let t0w: Vec<&QV> = writes
+                .iter()
+                .filter(|w| w.target == 0 && w.top && w.delay == p && w.metro_base.is_some())
+                .map(|w| &w.v)
+                .collect();
+            let mut written = false;
+            for s in &targets[0].body {
+                if let QStmt::SetSamples { delay, v } = s {
+                    if *delay == p && t0w.contains(&v) {
+                        written = true;
+                    }
+                }
+                if stmt_scheds(s, p) && !written {
+                    return Err(format!(
+                        "T4: target 0 schedules d{} before writing its period",
+                        p
+                    ));
+                }
+            }
+            let den = lo_b * r_f * (1.0 - 1e-5) - 1.0;
+            if den < 1.0 {
+                return Err(format!(
+                    "T4: d{}'s period {} ms gives no spacing at the floor",
+                    p, lo_b
+                ));
+            }
+            (hi_x * r_f * (1.0 + 1e-9) / den).floor() + 1.0
+        }
+    };
+    // T4.5: the bound.
+    let n = (n_e + 1.0) * j;
+    let b = match gate {
+        Some((_, gm, _)) => sx as f64 * (n / (gm.unsigned_abs() as f64)).ceil(),
+        None => sx as f64 * n,
+    };
+    if b <= HV_DELAY_SLOTS as f64 {
+        Ok((b as u32, p.is_some()))
+    } else {
+        Err(format!(
+            "T4: bound {} > 8 (resets per window {}, dispatches per reset {}, gate {:?}, sends per dispatch {}, hi_x {} ms)",
+            b, n_e, j, gate, sx, hi_x
+        ))
+    }
+}
+
+/// T4 (design.txt): the pending bound of delay `x` (and whether it needs sr >= TIMED_SR_FLOOR_HZ), if it holds.
+fn timing_bound_count(
+    targets: &[QTarget],
+    cells: &[f32],
+    delays: &[QDelay],
+    x: usize,
+    pairs: &HashMap<u32, Vec<u32>>,
+    ext: &HashSet<u32>,
+    ranges: &HashMap<u32, (f32, f32)>,
+) -> Option<(u32, bool)> {
+    timing_bound_count_why(targets, cells, delays, x, pairs, ext, ranges).ok()
+}
+
 // ---- cycle 74 (w1-fm10, B77 (b)): shared dispatch bodies --------------------------------------------------------
 //
 // docs/DESIGN-control-runtime.md section 39, harness/evidence/fm10-cycle74/design.txt. Pass 1 of build_queue (MEMO
@@ -18672,6 +19483,20 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
                                     sr_floor = Some(TIMED_SR_FLOOR_HZ);
                                 }
                                 b
+                            }
+                            None => None,
+                        })
+                        .or_else(|| match &ranges {
+                            // Cycle 78 (w1-fm14): T4, only with the internal switch ON; its bound holds for
+                            // sr >= TIMED_SR_FLOOR_HZ when a metro spaces the resets (recorded in QueuePlan::sr_floor).
+                            Some(r) => {
+                                let b = timing_bound_count(
+                                    &targets, &sim.cells, &delays, d, &pairs, &ext, r,
+                                );
+                                if let Some((_, true)) = b {
+                                    sr_floor = Some(TIMED_SR_FLOOR_HZ);
+                                }
+                                b.map(|(n, _)| n)
                             }
                             None => None,
                         })
@@ -20388,6 +21213,332 @@ mod strict_tests {
             }
         }
         assert!(n > 40_000, "checked {}", n);
+    }
+
+    fn fm14_probe(stem: &str) -> Option<String> {
+        std::fs::read_to_string(format!(
+            "{}/harness/evidence/fm14-cycle78/probes/{}.pd",
+            EV, stem
+        ))
+        .ok()
+    }
+
+    /// Cycle 78 (w1-fm14, B77 (a)): T4 on the cycle's probes (fm14-cycle78/design.txt): refused OFF; ON p78a (the direct
+    /// `sel` gate: 5 dispatches per reset, 1 reset per 50 ms window -> ceil(10 / 4)) bound 3, p78b (swinger4's spigot
+    /// gate, R <= 8 from a host range -> ceil(16 / 4)) bound 4, both record the B62 floor (a metro spaces the resets);
+    /// the negative n78 (40 per burst, 10 pass the gate at one ts; hvcc aborts) and judge 77's nj77 refused ON and OFF.
+    #[test]
+    fn b78_t4_probe_bounds() {
+        for (stem, origin, b) in [
+            ("p78a_burst_sel_pipe", 17, 3),
+            ("p78b_burst_spigot_pipe", 22, 4),
+        ] {
+            if let Some(pd) = fm14_probe(stem) {
+                let e = pipe_bound_sw(&pd, origin, false).unwrap_err();
+                assert!(e.contains(QUEUE_SLOTS_REFUSAL), "{}: {}", stem, e);
+                assert_eq!(pipe_bound_sw(&pd, origin, true), Ok(b), "{}", stem);
+                assert_eq!(
+                    qplan_sw(&pd, true).unwrap().sr_floor,
+                    Some(TIMED_SR_FLOOR_HZ),
+                    "{}",
+                    stem
+                );
+            }
+        }
+        let nj77 = std::fs::read_to_string(format!(
+            "{}/harness/evidence/judge-probes-cycle77/probes/nj77_ts0_timer_zero_del_burst.pd",
+            EV
+        ))
+        .ok();
+        for pd in [fm14_probe("n78_burst_gate_overflow"), nj77]
+            .into_iter()
+            .flatten()
+        {
+            for on in [false, true] {
+                let e = qplan_sw(&pd, on).unwrap_err();
+                assert!(e.contains(QUEUE_SLOTS_REFUSAL), "{}", e);
+            }
+        }
+    }
+
+    /// T4.1's walk of one body (M = d1, X = d2): (error, re-arm witnesses, gate witnesses, most X scheds on a path).
+    #[allow(clippy::type_complexity)]
+    fn t4run(
+        body: &[QStmt],
+        tracked: &[u32],
+        pairs: &HashMap<u32, Vec<u32>>,
+    ) -> (
+        Option<String>,
+        Vec<Option<(u32, f64)>>,
+        Vec<Option<(u32, i32, i32)>>,
+        u32,
+    ) {
+        let iv = HashMap::new();
+        let mut w = T4Walk {
+            x: 2,
+            m: 1,
+            tracked: tracked.iter().cloned().collect(),
+            iv: &iv,
+            pairs,
+            loc: HashMap::new(),
+            rearm: Vec::new(),
+            xw: Vec::new(),
+            err: None,
+        };
+        let sts = w.walk(body, vec![T4St::new()]);
+        let sx = sts.iter().map(|s| s.sx).max().unwrap_or(0);
+        (w.err, w.rearm, w.xw, sx)
+    }
+
+    /// T4.1: the re-arm guard and the gate are recognised in phoreo's / swinger4's IR shapes (the direct `sel` form and
+    /// the spigot-cell form), an unwitnessed Sched(X) is reported as such, a phase compared with a value it cannot hold
+    /// is an unreachable arm, the enforcing pass refuses a second increment on one path, and Rule P's exclusive pairs
+    /// keep two sibling gated copies off one path.
+    #[test]
+    fn b78_t4_walk_gate_and_rearm() {
+        let l = QV::L;
+        let k = QV::K;
+        let sched = |d: u32| QStmt::Sched {
+            delay: d,
+            target: 1,
+            pay: vec![],
+        };
+        let h3 = 3.0f32.to_bits();
+        // phoreo: C = c10, R = 5; swinger: G = c11, m = 4
+        let head = vec![
+            QStmt::Let(0, QE::Load(10)),
+            QStmt::Let(1, QE::Bin(BinOp::Add, l(0), k(1.0))),
+            QStmt::Store(10, l(1)),
+            QStmt::Let(2, QE::Bin(BinOp::Lte, l(1), k(5.0))),
+            QStmt::Let(3, QE::Bin(BinOp::Neq, l(2), k(0.0))),
+            QStmt::Store(12, l(3)),
+            QStmt::Let(4, QE::Load(12)),
+            QStmt::If(
+                QCond::NonZero(l(4)),
+                vec![QStmt::Clear(1), sched(1)],
+                vec![],
+            ),
+            QStmt::Let(5, QE::Load(11)),
+            QStmt::Let(6, QE::Bin(BinOp::Add, l(5), k(1.0))),
+            QStmt::Store(11, l(6)),
+            QStmt::Let(7, QE::Bin(BinOp::ModBi, l(6), k(4.0))),
+        ];
+        let np = HashMap::new();
+        // the direct form: If BitsEq(phase, 3.0f) { Sched(X) }
+        let mut direct = head.clone();
+        direct.push(QStmt::If(QCond::BitsEq(l(7), h3), vec![sched(2)], vec![]));
+        // (a witness is recorded per path-state that reaches the Sched: the re-arm If leaves two states here)
+        let all = |v: &[Option<(u32, i32, i32)>], w: Option<(u32, i32, i32)>| {
+            !v.is_empty() && v.iter().all(|x| *x == w)
+        };
+        let (e, re, xw, sx) = t4run(&direct, &[10, 11], &np);
+        assert_eq!(e, None);
+        assert_eq!(re, vec![Some((10, 5.0))]);
+        assert!(all(&xw, Some((11, 4, 3))), "{:?}", xw);
+        assert_eq!(sx, 1);
+        // swinger4's spigot form: sel 3 stores the two spigot cells, a later If on one of them sends
+        let mut spig = head.clone();
+        spig.push(QStmt::If(
+            QCond::BitsEq(l(7), 114691694),
+            vec![],
+            vec![QStmt::If(
+                QCond::BitsEq(l(7), h3),
+                vec![QStmt::Store(13, k(0.0)), QStmt::Store(14, k(1.0))],
+                vec![QStmt::Store(13, k(1.0)), QStmt::Store(14, k(0.0))],
+            )],
+        ));
+        spig.push(QStmt::Let(8, QE::Load(14)));
+        spig.push(QStmt::If(QCond::NonZero(l(8)), vec![sched(2)], vec![]));
+        let (e, re, xw, sx) = t4run(&spig, &[10, 11], &np);
+        assert_eq!(e, None);
+        assert_eq!(re, vec![Some((10, 5.0))]);
+        assert!(all(&xw, Some((11, 4, 3))), "{:?}", xw);
+        assert_eq!(sx, 1);
+        // a Sched(X) on the MISS arm has no witness
+        let mut miss = head.clone();
+        miss.push(QStmt::If(QCond::BitsEq(l(7), h3), vec![], vec![sched(2)]));
+        assert!(all(&t4run(&miss, &[], &np).2, None));
+        // a phase never equals 5.0f (|5| >= 4): that arm is unreachable, its Sched never counted
+        let mut never = head.clone();
+        never.push(QStmt::If(
+            QCond::BitsEq(l(7), 5.0f32.to_bits()),
+            vec![sched(2)],
+            vec![],
+        ));
+        let (_, _, xw, sx) = t4run(&never, &[], &np);
+        assert!(xw.is_empty());
+        assert_eq!(sx, 0);
+        // a re-arm without the guard
+        let bare = vec![QStmt::Clear(1), sched(1)];
+        assert_eq!(t4run(&bare, &[], &np).1, vec![None]);
+        // the enforcing pass: a second increment of G on one path
+        let mut twice = direct.clone();
+        twice.push(QStmt::Let(9, QE::Load(11)));
+        twice.push(QStmt::Let(15, QE::Bin(BinOp::Add, l(9), k(1.0))));
+        twice.push(QStmt::Store(11, l(15)));
+        assert!(t4run(&twice, &[10, 11], &np).0.is_some());
+        // a store of the counter that is not its increment
+        let mut other = direct.clone();
+        other.push(QStmt::Store(10, k(0.0)));
+        assert!(t4run(&other, &[10, 11], &np).0.is_some());
+        // two sibling copies of the gated swinger behind an EXCLUSIVE pair (c20, c21): one per path with Rule P's pairs
+        let copy = |base: u32| -> Vec<QStmt> {
+            vec![
+                QStmt::Let(base, QE::Load(11)),
+                QStmt::Let(base + 1, QE::Bin(BinOp::Add, l(base), k(1.0))),
+                QStmt::Store(11, l(base + 1)),
+                QStmt::Let(base + 2, QE::Bin(BinOp::ModBi, l(base + 1), k(4.0))),
+                QStmt::If(QCond::BitsEq(l(base + 2), h3), vec![sched(2)], vec![]),
+            ]
+        };
+        let sib = vec![
+            QStmt::Let(30, QE::Load(20)),
+            QStmt::If(QCond::NonZero(l(30)), copy(40), vec![]),
+            QStmt::Let(31, QE::Load(21)),
+            QStmt::If(QCond::NonZero(l(31)), copy(50), vec![]),
+        ];
+        let pairs: HashMap<u32, Vec<u32>> = [(20, vec![21]), (21, vec![20])].into_iter().collect();
+        let (e, _, xw, sx) = t4run(&sib, &[11], &pairs);
+        assert_eq!(e, None);
+        assert!(all(&xw, Some((11, 4, 3))), "{:?}", xw);
+        assert_eq!(sx, 1);
+        // without the pair facts both copies may run on one path: a second increment, refused
+        assert!(t4run(&sib, &[11], &np).0.is_some());
+    }
+
+    /// T4.2: a reset body stores integral constants into the counter before every Sched(M) on its path.
+    #[test]
+    fn b78_t4_reset_walk() {
+        let sched = || QStmt::Sched {
+            delay: 1,
+            target: 1,
+            pay: vec![],
+        };
+        let c = || QCond::NonZero(QV::L(0));
+        let phoreo = vec![
+            QStmt::Store(10, QV::K(0.0)),
+            QStmt::Store(10, QV::K(1.0)),
+            QStmt::If(c(), vec![QStmt::Clear(1), sched()], vec![]),
+            QStmt::Clear(1),
+            sched(),
+        ];
+        assert_eq!(
+            t4_reset_walk(&phoreo, 10, 1, None),
+            Ok(Some((1.0, 1.0, true)))
+        );
+        assert!(t4_reset_walk(&[sched()], 10, 1, None).is_err());
+        assert!(t4_reset_walk(&[QStmt::Store(10, QV::L(3))], 10, 1, None).is_err());
+        assert!(t4_reset_walk(&[QStmt::Store(10, QV::K(0.5))], 10, 1, None).is_err());
+        let one_arm = vec![
+            QStmt::If(c(), vec![QStmt::Store(10, QV::K(3.0))], vec![]),
+            sched(),
+        ];
+        assert!(t4_reset_walk(&one_arm, 10, 1, None).is_err());
+        let both = vec![
+            QStmt::If(
+                c(),
+                vec![QStmt::Store(10, QV::K(2.0))],
+                vec![QStmt::Store(10, QV::K(5.0))],
+            ),
+            sched(),
+        ];
+        assert_eq!(
+            t4_reset_walk(&both, 10, 1, None),
+            Ok(Some((2.0, 5.0, true)))
+        );
+        // a path that stores without scheduling is still a reset (its value counts), a body without either is none
+        let store_only = vec![QStmt::If(c(), vec![QStmt::Store(10, QV::K(4.0))], vec![])];
+        assert_eq!(
+            t4_reset_walk(&store_only, 10, 1, None),
+            Ok(Some((4.0, 4.0, false)))
+        );
+        assert_eq!(t4_reset_walk(&[QStmt::Clear(1)], 10, 1, None), Ok(None));
+    }
+
+    /// T4.5 / T4.4 by brute force: (a) among k consecutive f32 increments of a counter (hvcc's `+ 1`, saturating at
+    /// 2^24) at most ceil(k / |m|) give ModBi(g, m) with v's bits, for every m, v and start T4 accepts (it refuses a
+    /// (m, v) a saturated counter would hit); (b) a random schedule of resets (at ts 0, then >= Pmin apart) and of at
+    /// most J dispatches between two resets never puts more than (floor(W / Pmin) + 2) J dispatches in a closed window
+    /// of W samples. Counts the checked cases.
+    #[test]
+    fn b78_t4_counting_brute_force() {
+        let mut n = 0u64;
+        for m in [2i32, 3, 4, 5, 7, 8, -4] {
+            for v in -(m.abs() - 1)..m.abs() {
+                if rt_binop(BinOp::ModBi, 16777216.0, m as f32).to_bits() == (v as f32).to_bits() {
+                    continue; // T4 refuses this gate
+                }
+                let starts: Vec<f32> = (-40..40)
+                    .map(|x| x as f32)
+                    .chain((0..40).map(|x| 16777216.0 - x as f32))
+                    .collect();
+                for g0 in starts {
+                    for kk in 1..=40u32 {
+                        let mut g = g0;
+                        let mut hits = 0u32;
+                        for _ in 0..kk {
+                            g += 1.0;
+                            if rt_binop(BinOp::ModBi, g, m as f32).to_bits() == (v as f32).to_bits()
+                            {
+                                hits += 1;
+                            }
+                        }
+                        let cap = kk.div_ceil(m.unsigned_abs());
+                        assert!(
+                            hits <= cap,
+                            "m {} v {} g0 {} k {}: {} hits > {}",
+                            m,
+                            v,
+                            g0,
+                            kk,
+                            hits,
+                            cap
+                        );
+                        n += 1;
+                    }
+                }
+            }
+        }
+        // (b) xorshift schedules
+        let mut s: u64 = 0x9e3779b97f4a7c15;
+        let mut rnd = |lim: u64| -> u64 {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            s % lim.max(1)
+        };
+        for _ in 0..4000 {
+            let pmin = 1 + rnd(3000);
+            let w = rnd(3 * pmin);
+            let j = 1 + rnd(20);
+            let mut resets = vec![0u64];
+            while resets.len() < 12 {
+                let last = *resets.last().unwrap();
+                resets.push(last + pmin + rnd(2 * pmin));
+            }
+            let mut disp: Vec<u64> = Vec::new();
+            for (i, r) in resets.iter().enumerate() {
+                let end = resets.get(i + 1).cloned().unwrap_or(r + 4 * pmin);
+                let cnt = rnd(j + 1);
+                let mut t = *r;
+                for _ in 0..cnt {
+                    t += rnd(1 + (end - t) / 3);
+                    disp.push(t);
+                }
+            }
+            disp.sort_unstable();
+            let n_e = w / pmin + 1;
+            let cap = (n_e + 1) * j;
+            let mut lo = 0usize;
+            for hi in 0..disp.len() {
+                while disp[hi] - disp[lo] > w {
+                    lo += 1;
+                }
+                assert!((hi - lo + 1) as u64 <= cap, "W {} Pmin {} J {}", w, pmin, j);
+            }
+            n += 1;
+        }
+        assert!(n > 100_000, "checked {}", n);
     }
 
     /// B48: the timing argument's window bound holds for every sr (brute force over the

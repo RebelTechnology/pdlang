@@ -2129,3 +2129,58 @@ probes/GOLDENS.md). Code: `Project/src/control.rs` -- `restart_walk` / `restarta
 6. **Limits.** Rule T knows one feeder M with SetMs-only delay writes (a metro-form M stays Rule I's), timestamp cells
    stored only as `Now` by target 0 and one metro P, and the `(Now - Load(c)) / (sr / 1000)` quotient form of hvcc's
    `timer`; timestamps wrap after 2^32 (not modelled, section 14). The bound holds for sr >= 8 kHz only.
+
+## 43. A per-burst COUNTING bound (T4) behind the same internal switch: FascinationMachine II admitted and matching (cycle 78, B-OP5 step 14 = B77 (a))
+
+Evidence: `harness/evidence/fm14-cycle78/` (design.txt T4.0-T4.5, predicted.txt + ADDENDUM, logs/hvcc_quotes78.txt
+[Q1]-[Q8], probes/GOLDENS.md). Code: `Project/src/control.rs` -- `T4Lit` / `T4V` / `T4Cell` / `T4St` / `T4Walk` (the
+path walk), `t4_reset_walk`, `timing_bound_count_why` (T4), called LAST in `build_queue`'s pending fixed point after
+section 42's Rule T, only with `PDLANG_ASSUME_PARAM_RANGE=1`; `QueuePlan::sr_floor` when a metro spaces the resets.
+
+1. **Measured first (hvcc's own II).** `hvII78.py` (instrumented HvControlDelay.c / HvControlIf.c copies in scratch) on
+   the two in-range event files of cycles 75 / 76 and an adversarial in-range one (`II.adv78`: the metro at its shortest
+   period, pipe #2 at its longest delay, `repetitions` = 14), at 48 / 16 / 8 kHz: phoreo's `del` (d7) bursts are up to 15
+   schedules at one ts (2 trigger restarts + repetitions - 1 re-arms); swinger4 #2's pipe spigot is reached once per d7
+   dispatch and opens on exactly every 4th (`DDDgDgDGDgDgDgDG...`); pipe #2 peaks at 3 (at most 3 schedules in any 137.5 ms
+   window). A seeded random search (600 in-range inputs, 6 s each, 48 kHz and 8 kHz) peaked at 4, never aborted.
+2. **The rule.** For a delay X that every earlier rule refused: one feeding delay M (Sched(X) only in M's bodies, no flush,
+   M restartable: section 42's T1). A forward walk of M's flat bodies carries a SET of path-states (as Rule P's
+   `sched_count_ps`, with Rule P's exclusive-pair facts, so sibling gated copies are never both taken on one path; more
+   than 512 states are joined, soundly): per local an abstract value (a point, a cell's entry value `Old(c)`, `Inc(c)` =
+   `Old(c) + 1`, `Phase(g, m)` = `ModBi(Inc(g), m)`, a 0 / 1 `Bool` of a literal), per cell stored on the path its value,
+   the literals the taken arms assert (`Inc(c) <= R`, R's largest value from Rule I's pass-1 interval; `Phase == v`, v an
+   integer with |v| < |m| -- an arm comparing a phase with a value it cannot hold is unreachable, [Q5]). Required: every
+   re-arm Sched(M) under a `Inc(C) <= R` literal with C holding its increment; every store into C (and into the gate counter
+   G) in M's bodies the one increment of the path. Resets: every other body that stores C or schedules M is target 0 or a
+   body of ONE metro P (section 42's T2 conditions on P), stores only integral constants into C and schedules M only after
+   one (`t4_reset_walk`; kmin = C's smallest value at the end of such a path). Then <= J = max(1, floor(R_hi) - kmin + 1)
+   M dispatches between two resets; a closed window of X's longest delay W holds <= n_e = floor(rho) + 1 resets (rho =
+   hi_x r_F (1 + 1e-9) / (lo_B r_F (1 - 1e-5) - 1), the ratio at the 8 kHz floor bounds every higher rate; n_e = 1 without
+   a metro), so <= N = (n_e + 1) J dispatches; with the gate (every Sched(X) witnessed by `Phase(G, m) == v`, G
+   incremented at most once per dispatch and stored nowhere else, its f32 values consecutive up to 2^24 -- T4 refuses a
+   gate a saturated counter would always pass) at most ceil(N / |m|) of them send: pending(X) <= c_x ceil(N / |m|)
+   (else c_x N), accepted iff <= 8. Assumptions: none beyond Rules I / T's (the declared ranges, E1; the 8 kHz floor when
+   a metro spaces the resets). Unit tests: `b78_t4_probe_bounds`, `b78_t4_walk_gate_and_rearm`, `b78_t4_reset_walk`,
+   `b78_t4_counting_brute_force` (> 100 000 cases: ModBi hits among consecutive f32 increments incl. 2^24 saturation and
+   negative counters, and random reset / dispatch schedules vs the window bound).
+3. **FascinationMachine II: admitted and MATCHING.** With the switch ON T4 bounds pipe #2 (node 3145747) by 7 (C = phoreo's
+   counter, R_hi = 14, kmin = 1 -> J = 14; P = the swing metro, lo_B = 250 ms, hi_x = 137.5 ms -> rho 0.55, n_e = 1 ->
+   N = 28; G = swinger4 #2's counter, m = 4 -> ceil(28 / 4) = 7). Every other delay was already proven; all three emits
+   succeed. `ci/run.sh fm` ON then stops at the HARNESS: `param_vectors.hvcc_seeds` cannot map the two `noise~` (one in each
+   `fmperc~` instance: same (kind, range) class) and pdlang refuses without seeds (`logs/fm_on.log`). `parityII78.py` maps
+   them from hvcc's own C (each instance's constructor block holds its distinguishing creation args) and runs fm_report's
+   parity row unchanged otherwise: **PARITY MATCH natH descN arm=OK aN=inf wasmE aW=inf** on all three in-range event
+   files; the swapped seeds (control) MISMATCH at 16.6 / 19.9 / 18.2 dB (`logs/parityII78*.log`). Informative bench
+   (bench71, 11 reps, `logs/bench78_II.log`): pdlang 201.7 ns/sample vs hvcc -O2 112.7 (ratio 1.79, pdlang SLOWER), bytes
+   identical; ARM `.text` pdlang 78 812 B vs hvcc 60 468 B (1.30). Not gated (the default does not change before E1).
+4. **Measured, switch OFF / ON.** compare-bin vs master c0590ae (debug, detached scratch worktree): OFF corpus.txt 2472,
+   master corpus-errors 1188, corpus-negative 336 identical, rc scan 0 / 293; both ON identical (master's six ON-compiling
+   rows' objects byte-identical, `logs/cmp_emits78.log`); FascinationMachine I / III / IV / V objects identical OFF and ON.
+   Probes (goldens first, = hvcc native + emcc first try): p78a (the direct `sel 3` gate, bound 3), p78b (swinger4's
+   spigot gate with R from a host range, bound 4) refused OFF, MATCH every column + ARM ON; n78 (10 of a 40-burst pass the
+   gate at one ts: hvcc aborts) refused ON (bound 20) and OFF; cycle 76 / 77 / judge 76 / 77 rows unchanged.
+5. **Limits.** T4 knows one reset counter (constant resets in target 0 / one metro's bodies, one `+ 1` per dispatch, a `<=`
+   / `<` guard), one modulo gate counter (`% m` against an integer, through a `sel` arm or spigot cells set by it), M bodies
+   without flushes or calls; the per-path state set is capped (512, then joined). The bound holds for sr >= 8 kHz when a
+   metro spaces the resets. The fm harness does not map repeated-abstraction seeds (B-item proposed): `parityII78.py`'s
+   mapping is II-specific (it reads the two `fmperc~` instances' creation args).

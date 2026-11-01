@@ -622,6 +622,12 @@ master's corpus-errors 1062 / 0, negative 336 / 0; `harness/evidence/hvparam-cyc
   Below that rate the pending bound is not proven: a schedule that finds the delay's 8 slots (or the queue) full is
   dropped by the emitted guard (defined, never out of bounds), where hvcc's build trips hv_assert. Like the range, the
   floor is not a contract while E1 is open.
+  *Cycle 78 (w1-fm14), the same switch, T4 (DESIGN-control-runtime section 43):* with it ON the proof may also admit a
+  delay whose feeder `del` re-arms itself in BURSTS (a 0-sample delay included) when a counter reset by target 0 / a metro
+  bounds each burst and a `% m` / `sel` counter gates the sends (FascinationMachine II's phoreo + swinger4). T4 uses the
+  same two assumptions and nothing else: the declared ranges (here the burst length and the metro period) and, when a
+  metro spaces the resets, the same 8000 Hz floor (recorded in `QueuePlan::sr_floor` as for Rule T). No layout or code
+  change; the default (switch OFF) is unchanged.
 
 ## Run-time control into the signal graph: queue-driven `sig~` / `osc~` cells (cycle 59, B67 = B60 step 4)
 
