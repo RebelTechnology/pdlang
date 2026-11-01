@@ -6,13 +6,15 @@ use super::*;
 pub(super) type SynOrigin = HashMap<usize, (usize, String)>;
 
 /// The diagnostic every cycle-43 primitive gives when reached from a `del` dispatch.
-pub(super) const VALUE_DEL_REFUSAL: &str = "a value / routing / conversion object (`f` `int` `change` \
+pub(super) const VALUE_DEL_REFUSAL: &str =
+    "a value / routing / conversion object (`f` `int` `change` \
      `moses` `sel` `route` `spigot` `swap` `pack` `unpack` `clip` `mtof` `ftom` `dbtopow` \
      `dbtorms` `powtodb` `rmstodb`, a fed `bng`) reached from a scheduled del bang is not \
      supported (only the loadbang instant folds it)";
 
 /// Cycle 44: the diagnostic a `list` object gives when reached from a `del` dispatch.
-pub(super) const LIST_DEL_REFUSAL: &str = "a `list` object reached from a scheduled del bang is not \
+pub(super) const LIST_DEL_REFUSAL: &str =
+    "a `list` object reached from a scheduled del bang is not \
      supported (only the loadbang instant folds hvcc's `__list`)";
 
 /// A short reason for a control class outside the static schedule (section 5).
@@ -173,7 +175,11 @@ pub fn parse_msg_body_opts(n: &Node, allow_sym: bool) -> Result<Vec<BoxAtom>, St
 }
 
 /// The atoms of one message (part): the cycle-35 / 39 token rules.
-pub(super) fn parse_msg_tokens(n: &Node, toks: &[String], allow_sym: bool) -> Result<Vec<BoxAtom>, String> {
+pub(super) fn parse_msg_tokens(
+    n: &Node,
+    toks: &[String],
+    allow_sym: bool,
+) -> Result<Vec<BoxAtom>, String> {
     let mut out = Vec::new();
     for t in toks {
         if t.contains(',') || t.contains(';') {

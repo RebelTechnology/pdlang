@@ -522,7 +522,10 @@ pub fn desugar_gui(patch: &Patch) -> Patch {
 /// `patch`, repeatedly (an expansion may contain `f`, `int`, `route`).
 /// Returns the expanded patch and, per synthetic node, the user's node it came
 /// from. `skip`: value nodes left in place (their refusal fires later).
-pub(super) fn expand_values(patch: &Patch, skip: &HashSet<usize>) -> Result<(Patch, SynOrigin), String> {
+pub(super) fn expand_values(
+    patch: &Patch,
+    skip: &HashSet<usize>,
+) -> Result<(Patch, SynOrigin), String> {
     let mut p = patch.clone();
     let mut origin: HashMap<usize, (usize, String)> = HashMap::new();
     let mut next = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);

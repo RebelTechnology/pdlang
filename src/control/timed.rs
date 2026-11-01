@@ -1263,7 +1263,9 @@ thread_local! {
 /// Cycle 56 (B62): a tree too large to tabulate for every sr > 0 is explored again under the
 /// sample-rate floor [`TIMED_SR_FLOOR_HZ`]; every tree the unrestricted exploration tabulates is
 /// kept exactly (no plan that lowered before changes).
-pub(super) fn explore_timed(sim: Sim) -> Result<(TimedPlan, std::collections::BTreeSet<String>), String> {
+pub(super) fn explore_timed(
+    sim: Sim,
+) -> Result<(TimedPlan, std::collections::BTreeSet<String>), String> {
     match explore_timed_at(sim.clone()) {
         Err(e) if e.contains(TIMED_BOUND_REFUSAL) => {
             R_FLOOR.with(|f| f.set(TIMED_SR_FLOOR_HZ / 1000.0));
