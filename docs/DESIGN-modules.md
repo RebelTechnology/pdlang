@@ -1,0 +1,75 @@
+# pdlang — source module map (`Project/src/`)
+
+Cycle 80 (BACKLOG B-AUD1) split the two largest files, `control.rs` (990 KB) and `slice0.rs` (1016 KB), into
+modules. It was a pure move: same items, same names, same paths, same output (compare-bin 0 against master on the
+three corpora, the unit-test list identical). Use this page to find the ONE module a change belongs in, then read
+that module, not the whole tree. The map and the move's proofs are in `harness/evidence/aud1-cycle80/`.
+
+## How the modules fit together
+
+- `control.rs` and `slice0.rs` are still the module roots (Rust 2018 `foo.rs` + `foo/`). Each root holds its module
+  doc, its imports, a few core types, and the `mod` declarations.
+- Each child file starts with `use super::*;`, so it sees everything its root sees. The root re-imports each child
+  with `pub use child::*;` (or `use child::*;` when the child has no `pub` item). Every old path still works:
+  `crate::control::ControlPlan`, `pdlang::slice0::build_module_from_graph`, and so on.
+- A child item that the root, a sibling or a test uses is `pub(super)`: visible inside its root's subtree only.
+  Items that were `pub` before are still `pub`. A new item goes in the module of its concern. Make it `pub(super)`
+  only if another module of the same root uses it.
+- Each unit-test module has its own file next to the code (for example `control/queue_tests.rs`) but is still
+  declared in the ROOT (`#[cfg(test)] mod queue_tests;`). Its tests therefore keep their full names
+  (`control::queue_tests::...`). Add a test to the test module of its topic. Add a new test module in the root, in
+  the same way.
+- **Sweep anchors stay in `slice0.rs`.** `harness/sweep.py` reads every `const TEST_*_PD: &str = "...";` from
+  `Project/src/slice0.rs` (and `pdparse.rs`) BY FILE NAME. Each anchor is a `#[cfg(test)] const` in the slice0
+  root, and `slice0::tests` reaches it through `use super::*;`. A new anchor goes there, never in `slice0/tests.rs`.
+  An anchor in `slice0/tests.rs` would silently drop its sweep row.
+
+## `control` — the control (message) layer
+
+| File | Concern |
+|---|---|
+| `control.rs` | Module doc. `MAtom`, `BoxAtom`, `CtlOp`, `Dispatch`, `PhasorMode`, `ControlPlan` (the plan types). The class predicates `is_engaging`, `is_signal_obj`, `is_ctl_supported`, `is_control_only`, `is_null_object`. |
+| `ops.rs` | Control binops and unops: `BinOp`, `UnOp`, creation args, compile-time `binop_eval` / `unop_eval`. |
+| `prims.rs` | hvcc's control primitives: value / routing objects, `@hv` primitive names, `__symhash`, control tables (`TableDef`, `table_defs`), `__list` ops, message hashes (`hv_hash_str`, `atom_hash`), switchcase / del keys. |
+| `expand.rs` | Static-path templates (`TObj`, `Tmpl`) and `expansion` of libs/pd abstractions and heavy-language objects. |
+| `desugar.rs` | Patch rewrites done before the schedule: GUI desugar, cyclone bitwise / comparison `__var`s, signal-binop `__var`s, value-object expansion (`expand_values`, `observable_values`). |
+| `msg.rs` | Message boxes (`parse_msg_body`, `split_msg`), print labels, buses, host-less receives, remote sends (`augment_remote`), trigger casts, and the static path's refusal reasons. |
+| `sim.rs` | The static schedule: the compile-time message simulation `Sim` (struct and main `impl`), list-fed inlets, print-only nodes. |
+| `classes.rs` | Class checks: hvcc's own rejections (`check_hvcc_rejects`), signal sub-patches, and B50's lowered-class lists (`check_lowered_classes*`, `HVCC_CLASSES_*`). |
+| `plan.rs` | `impl ControlPlan`: which path a patch takes (static / timed / sig->ctl / queue) and the plan builders. Also `random_step` and `ms2samples`. |
+| `timed.rs` | The TIMED static class: symbolic timestamps (`TsExpr`), `TimedPlan`, the timed `impl Sim`, decision-tree exploration over sample rates, `TIMED_*` refusals. |
+| `libs.rs` | The verbatim hvcc libs/pd sources (`LIB_METRO` ... `LIB_POLYTOUCHOUT`) that the expansions read. |
+| `host.rs` | Run-time queue diagnostics (`QUEUE_*_REFUSAL`), `HostEvent`, and the MIDI input / output classes. |
+| `params.rs` | Host parameters (`extern_decl`, `HostParam`, `host_params`), the queue path's signal coupling (`q_*_target`, `param_coupling_*`), `env~` args, `random` seeds. |
+| `queue.rs` | The run-time queue program (`QV`, `QE`, `QStmt`, `QTarget`, `QueuePlan`), `rt_binop` / `rt_unop`, and the reference machine `QMachine` (`QueuePlan::run`). |
+| `queue_libs.rs` | Queue-path libs/pd templates and `expand_queue`. |
+| `qsim.rs` | The queue evaluator `QSim`, which builds the dispatch program. |
+| `bounds.rs` | Pending bounds: the metro-fed delay timing bound (Rule P), exclusive gate pairs and the relational bound (Rule R). |
+| `range.rs` | Rule I: the bound under the declared parameter ranges (`Iv`, `RangeFacts`, `PDLANG_ASSUME_PARAM_RANGE`). |
+| `rule_t.rs` | Rule T: the pass-2 elapsed-time walk and the restartable-feeder bound. |
+| `t4.rs` | T4: the per-burst counting bound. |
+| `build_queue.rs` | Shared dispatch bodies (outlining) and `build_queue`, the queue path's entry point. Also the queue table helpers. |
+| `*tests.rs` | 19 unit-test modules (`tests`, `timed_tests`, `queue_tests`, `strict_tests`, `binop_var_tests`, ...). |
+
+## `slice0` — the signal graph walk and IR emission
+
+| File | Concern |
+|---|---|
+| `slice0.rs` | Module doc, inkwell imports, hvcc constants, `hv_noise_init_state`, and ALL 39 sweep anchors (`TEST_*_PD`). |
+| `signal.rs` | The walk's value types: `Signal` and the osc / filter / biquad instances. Also `adc~` keys, the pub helpers (`adc_channels`, `queue_diag`, `queue_census`, ...), signal unops and cyclone classes. |
+| `plans.rs` | Per-patch lowering plans: `BinRight`, `ReadKind`, the `SendRecvPlan` struct, `InletOrder`, `FmaPlan`. |
+| `delay.rs` | The delay family: `DEFAULT_MAX_SR*`, `DelayTable` / `DelayReader` / `DelayPlan` / `VdReader`, delay args. |
+| `hv_order.rs` | hvcc's per-graph signal order for the delay family and `snapshot~` (`HvGraphs`). |
+| `sendrecv.rs` | `impl SendRecvPlan` (`s~` / `r~` / `throw~` / `catch~`). |
+| `resolve.rs` | Resolving an edge to the value it carries: `resolve_signal`, `resolve_fanin`, `resolve_edge`. |
+| `filters.rs` | Filter / unop creation args, inner state keys, the `cos~` expansion, the binop right operand. |
+| `eval.rs` | `eval_node`: the per-sample IR lowering of one node. |
+| `build.rs` | The pub builders (`build_module_from_graph*`, `build_ctx_module_from_graph*`) and the graph walk `build_graph_module_inner`. |
+| `rt.rs` | `StateAbi`, ctx slots (`StateAlloc`), and the control run time: the static / timed / deferred / sig->ctl delivery IR. |
+| `abi.rs` | The two ABIs' process loops: `emit_block_loop` (`pdlang_render`) and `emit_ctx_process` (ctx `pdlang_process`). |
+| `kernels.rs` | Parameter info, `build_module_from_text`, the `osc~` / `phasor~` kernels, scalar maths helpers (`log2_f32`, `libm_call_f32`, ...). |
+| `queue_init.rs` | The run-time queue: ctx layout (`QLayout`), init, the `env~` / `snapshot~` kernels, the host send. |
+| `queue_gen.rs` | The run-time queue's dispatch functions: `build_queue_fns` and `QGen` (a `QueuePlan` lowered to IR). |
+| `*tests.rs` | 13 unit-test modules. `tests.rs` is about 289 KB, the one file over the ~250 KB guideline. It is a single test module, and splitting it would rename its tests. |
+
+The other files (`lib.rs`, `main.rs`, `pdlex.rs`, `pdparse.rs`, `pdtree.rs`) did not change.
