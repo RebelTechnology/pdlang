@@ -1894,3 +1894,59 @@ Probes and goldens: `fm9-cycle73/probes/` (GOLDENS.md), committed before any run
    `set` of another table is refused; `tabread~` / `tabosc4~` etc. are not touched. p73d (p73e's shape with `sig~` and
    `dac~` in the ROOT canvas and a control-only abstraction) is refused by the older historical flattening rule, measured
    identically on the master base binary (fragment); not this cycle's rule.
+
+## 39. Shared run-time queue dispatch bodies: FascinationMachine I fits (cycle 74, B-OP5 step 10 = B77 (b))
+
+Evidence: `harness/evidence/fm10-cycle74/` (`baseline.txt`, `design.txt` + ADDENDUM 1 committed before the code;
+`hvcc_quotes.txt` [Q1]-[Q7] by `quotes.py`; `predicted.txt` before each compare-bin; `logs/`). Code:
+`control::QSim::send` (memo mode), `share_plan`, `QStmt::Call`, `QProc`, `QTarget::sbody`, `QMachine`;
+`slice0::build_queue_fns` / `QGen`.
+
+1. **The problem, measured** (baseline on master 71d6018 with a scratch-only instrumentation, `qstat.patch`). Section
+   14's dispatch bodies are fully unrolled: every path of a message is emitted again. FascinationMachine I: 74 194 send
+   calls reach only 861 distinct EXACT keys (node, inlet, the atoms with their constant bits), i.e. 98.8 % regenerate a
+   subtree already generated with the same message; the repetition is a power-of-two fan-out (spigot `__if` levels
+   reached 64 .. 2048 times), so the flat program is 55 643 statements (bound 50 000; with the bound raised the native
+   emit took 134.9 s / 24.8 MB, arm 180.8 s, wasm > 900 s). III 5 577 / 742 keys, IV 13 958 / 856, V 1 598 / 734.
+   hvcc's own C for I has 704 `_sendMessage` functions: one per object, called from every sender ([Q1] [Q2]).
+2. **Design, as built.** `build_queue` runs the SAME generation twice. Pass 0 is the flat program, unchanged except its
+   bound (`MAX_QUEUE_FLAT_STMTS` = 1 000 000); every analysis keeps reading it (`QTarget::body`: the pending-slot fixed
+   point, the timing bound, the flush check, `queue_ms_consts`), and every refusal is pass 0's own (B26). Pass 1 (MEMO
+   mode) generates each exact key ONCE as a `QProc` whose parameters are the message's run-time floats, with a
+   `QStmt::Call` at every site. `share_plan` keeps a proc as a function iff it has >= 2 call sites and a flat size >=
+   `OUTLINE_MIN_STMTS` = 4 (metro.pd's 2-statement tick tail, reached from the start bang and every tick, stays inline);
+   every other call is spliced back (locals renamed). No outlined proc -> `sbody` None, `procs` empty: pass 0's plan
+   and its pre-cycle-74 IR. Otherwise `MAX_QUEUE_STMTS` = 50 000 bounds the SHARED program (an If = 1 + arms, a Call = 1).
+   At every build `share_plan` CHECKS that pass 1 allocated the same cells / targets / delays / tables as pass 0 and that
+   expanding every call gives pass 0's flat body (locals renumbered in definition order); a mismatch is an internal
+   refusal. IR: one internal `void pdlang_q_p<j>(ptr base, ptr ctx, i32 ts, float x nparams)` per outlined proc; no IR
+   mid-end runs, so calls stay calls. STATE-ABI unchanged (a proc holds no state). The reference machine runs the shared
+   form (it is what the IR does); `QueuePlan::run_flat` runs the flat one for the unit-test cross-check.
+3. **Why order and timestamps cannot change.** A send's generation depends only on (node, inlet, message): the rest of
+   QSim's state is allocate-once (cells, targets, delays, tables, random cells) or read-only. A Call runs its whole body
+   at the call site, depth first, as the inline expansion did and as hvcc's synchronous `cX_sendMessage` calls do
+   ([Q2] [Q5] [Q6]); a body re-entered in one dispatch (`t b b` -> the same `s`) is two complete calls, the second seeing
+   the cells the first wrote. A proc receives the dispatch's ts (QE::Now, Print, HostSend, Sched), as hvcc stamps each
+   outgoing message with the incoming one's ([Q4] [Q6]). The queue (node order (ts, insertion number), FIFO ties, the
+   drain [Q7], slots, flush) is untouched. `harness/control_timed_model.py` is unchanged (read-only spec).
+4. **Measured.** Dispatch program, flat -> shared statements (`pdlang dev queue-diag`, which now prints both,
+   `logs/qdiag_after.log`): I 55 559 -> 1 184 (51 outlined bodies), III 5 545 -> 973 (46), IV 13 548 -> 1 217 (60),
+   V 1 602 -> 432 (16) (structural counts; the old bound counted 55 643 for I). I emits in 1.17 / 0.94 / 1.36 s native / wasm / arm
+   (objects 97 632 / 75 874 / 79 852 B), was 134.9 s / > 900 s / 180.8 s. **FascinationMachine I PARITY MATCH**: default
+   events aN = aW = inf (48 128 samples, `logs/fm_step1.log`); with `FascinationMachineI.events.txt` (`mk_events74.py`:
+   Tempo / Transposition / Intensity set and moved at blocks 0, 90, 160, 220, 310) `PARITY MATCH ... aN=inf ... aW=inf
+   samples=204800 events=file` (`logs/fm_step2_events.log`). Proposed gate row (the judge gates it):
+   `FascinationMachineI.pd:$HARNESS/evidence/fm10-cycle74`. Bench (fm7-cycle71/bench71.py, 11 reps, `logs/bench_master.log`
+   -> `logs/bench_after.log`): ARM `.text` III 164 868 -> 77 172 B (3.14x -> 1.47x hvcc), IV 237 936 -> 68 224 B (4.18x ->
+   1.20x), V 37 992 -> 38 096 B (0.847x -> 0.849x), I 70 880 B (1.27x); time ratio III 1.132 -> 1.118, IV 1.145 -> 1.125,
+   V 0.732 -> 0.756, I 0.895 (host noise level; every output byte-identical to hvcc -O2). Emit times III 1.19 / 1.07 /
+   1.71 s -> 0.78 / 0.57 / 1.01 s, IV 1.89 / 1.21 / 1.88 -> 0.83 / 0.64 / 1.02 s, V unchanged (~0.5 s).
+   compare-bin vs master: corpus.txt, master corpus-errors, corpus-negative 0 differing, rc scan 0 / 293; on every
+   committed probe patch (365) 50 queue probes differ in bytes, 0 rc changes. Probes (`probes/GOLDENS.md`, goldens
+   = hvcc native + emcc first): p74b (a re-entered body), p74c (metro + del into one body that re-arms a `del 1`), p74d
+   (two metros into one receiver in one instant) PASS 7/7 + ARM; p74a (the static timed class, kept as a row); n74
+   rejected.
+5. **Limits.** FascinationMachine II still stops at the `pipe` pending bound (B77 (a), unchanged). The outline threshold
+   (4) and the >= 2-sites rule are heuristics, measured only on these patches (V's `.text` grew by 104 B). Deep chains of
+   outlined calls use the C stack (at most MAX_DEPTH frames, as hvcc's nested sendMessage calls do; not measured on
+   hardware). The flat program is still built for the analyses (bounded at 1 000 000 statements).

@@ -553,12 +553,13 @@ CTLVEC_FM72="$HARNESS/evidence/fm8-cycle72/probes"              # cycle 72: BF-1
 CTLVEC_JUDGE72="$HARNESS/evidence/judge-probes-cycle72/probes"  # the cycle-72 judge's j72a / j72b / jn72 (timed `t s f b`, pack symbol then right inlet)
 CTLVEC_JUDGE73="$HARNESS/evidence/judge-probes-cycle73/probes"  # the cycle-73 judge's j73a / j73b / jn73 (queue tabread of a fractional / negative index, del into two root array graphs)
 CTLVEC_FM73="$HARNESS/evidence/fm9-cycle73/probes"              # cycle 73: root `#X array` graphs with a user abstraction, read-only tabread on the queue
+CTLVEC_FM74="$HARNESS/evidence/fm10-cycle74/probes"             # cycle 74: shared run-time queue dispatch bodies (one receiver from two places, a re-entered body, timed paths into one)
 HVCC_CONTROL="/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control"
 ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py args
   local bin="$1" t0 rc; shift
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
-  say "ctlvec-pdlang: harness/control_vectors.py --pdlang (99 hvcc control tests + 6 expect-error/-warning + 129 probes + 21 negatives + 20 long-render rows; cycle 73: + 5 probes + 2 negatives)"
+  say "ctlvec-pdlang: harness/control_vectors.py --pdlang (99 hvcc control tests + 6 expect-error/-warning + 129 probes + 21 negatives + 20 long-render rows; cycle 73: + 5 probes + 2 negatives; cycle 74: + 4 probes + 1 negative)"
   python3 "$HARNESS/control_vectors.py" --pdlang "$bin" --jobs 4 \
     --scratch "$KIROCREW_SCRATCH/pdlang_ctlvec_pdlang" \
     --probe "$CTLVEC_PROBES/p1_g_floats.pd" --probe "$CTLVEC_PROBES/p2_symbols_dollar.pd" \
@@ -677,7 +678,10 @@ ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py ar
     --probe "$CTLVEC_FM73/p73a_root_graph_static_read.pd" --probe-it "2:$CTLVEC_FM73/p73b_root_graph_queue_counter.pd" \
     --probe "$CTLVEC_FM73/p73c_two_arrays_one_graph_flag0.pd" --probe-fail "$CTLVEC_FM73/n73a_tabread_without_clamp.pd" \
     --probe-it "2:$CTLVEC_JUDGE73/j73a_queue_fractional_index.pd" --probe "$CTLVEC_JUDGE73/j73b_del_two_graphs_short_A.pd" \
-    --probe-fail "$CTLVEC_JUDGE73/jn73_declared_size_kept.pd" "$@"
+    --probe-fail "$CTLVEC_JUDGE73/jn73_declared_size_kept.pd" \
+    --probe "$CTLVEC_FM74/p74a_two_dels_one_receiver_same_instant.pd" --probe "$CTLVEC_FM74/p74b_tbb_same_send_twice.pd" \
+    --probe "$CTLVEC_FM74/p74c_del_metro_shared_body_rearm.pd" --probe "$CTLVEC_FM74/p74d_two_metros_one_receiver_same_instant.pd" \
+    --probe-fail "$CTLVEC_FM74/n74_tbb_shared_body_state_not_kept.pd" "$@"
   rc=$?
   echo "ctlvec-pdlang wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "ctlvec-pdlang: a pdlang print trace differs from the golden / hvcc NONE, or the negative row was not rejected (rc=$rc)"
