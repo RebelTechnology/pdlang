@@ -16301,6 +16301,721 @@ impl RelCtx<'_> {
     }
 }
 
+// ---- cycle 76 (w1-fm12, B77 (a), ESCALATE E1): Rule I -- the pending bound under the DECLARED parameter range ------
+//
+// docs/DESIGN-control-runtime.md section 41, harness/evidence/fm12-cycle76/design.txt. INTERNAL and default OFF: only
+// with PDLANG_ASSUME_PARAM_RANGE=1 in the environment, and only where the count and the cycle-48 / Rule R bounds all
+// refused. An interval analysis whose ONLY bounded non-constant sources are the payloads of host targets of PARAMETER_IN
+// receivers with a finite declared [min, max] (the assumption under test: hvcc does not clamp them), then section 14a's
+// window bound with X's largest delay and M's smallest period taken from the intervals.
+
+/// The internal switch of Rule I (not a public flag, not an ABI contract: E1 is open).
+pub const ASSUME_PARAM_RANGE_ENV: &str = "PDLANG_ASSUME_PARAM_RANGE";
+
+/// Is Rule I switched on for this process?
+pub fn assume_param_range() -> bool {
+    std::env::var(ASSUME_PARAM_RANGE_ENV)
+        .map(|v| v == "1")
+        .unwrap_or(false)
+}
+
+/// A set of f32 run-time values: every non-NaN value lies in [lo, hi] (f64; -inf / +inf allowed, and a value may BE an
+/// infinity when the bound is infinite); `nan`: the value may be NaN. lo > hi = no non-NaN value.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Iv {
+    pub lo: f64,
+    pub hi: f64,
+    pub nan: bool,
+}
+
+impl Iv {
+    pub const TOP: Iv = Iv {
+        lo: f64::NEG_INFINITY,
+        hi: f64::INFINITY,
+        nan: true,
+    };
+    const EMPTY: Iv = Iv {
+        lo: f64::INFINITY,
+        hi: f64::NEG_INFINITY,
+        nan: false,
+    };
+    pub fn k(v: f32) -> Iv {
+        if v.is_nan() {
+            Iv {
+                nan: true,
+                ..Iv::EMPTY
+            }
+        } else {
+            Iv {
+                lo: v as f64,
+                hi: v as f64,
+                nan: false,
+            }
+        }
+    }
+    fn range(lo: f64, hi: f64) -> Iv {
+        Iv { lo, hi, nan: false }
+    }
+    fn empty(&self) -> bool {
+        self.lo > self.hi
+    }
+    pub fn join(&self, o: &Iv) -> Iv {
+        Iv {
+            lo: self.lo.min(o.lo),
+            hi: self.hi.max(o.hi),
+            nan: self.nan || o.nan,
+        }
+    }
+    fn has(&self, v: f64) -> bool {
+        self.lo <= v && v <= self.hi
+    }
+    /// Widen OUTWARD by more than one f32 rounding (2^-24 relative, or a subnormal step) and saturate past f32::MAX.
+    fn round(mut self) -> Iv {
+        let ulp = 1.0 / 8388608.0; // 2^-23
+        let max = f32::MAX as f64;
+        if self.lo.is_finite() {
+            self.lo -= self.lo.abs() * ulp + 1e-44;
+            if self.lo < -max {
+                self.lo = f64::NEG_INFINITY;
+            }
+        }
+        if self.hi.is_finite() {
+            self.hi += self.hi.abs() * ulp + 1e-44;
+            if self.hi > max {
+                self.hi = f64::INFINITY;
+            }
+        }
+        self
+    }
+    /// The corner rule of `f` over the four corners; a NaN corner (inf - inf, 0 * inf, inf / inf) gives TOP.
+    fn corners(a: &Iv, b: &Iv, f: &dyn Fn(f64, f64) -> f64) -> Iv {
+        let cs = [f(a.lo, b.lo), f(a.lo, b.hi), f(a.hi, b.lo), f(a.hi, b.hi)];
+        if cs.iter().any(|c| c.is_nan()) {
+            return Iv::TOP;
+        }
+        let lo = cs.iter().cloned().fold(f64::INFINITY, f64::min);
+        let hi = cs.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+        Iv {
+            lo,
+            hi,
+            nan: a.nan || b.nan,
+        }
+        .round()
+    }
+    /// rt_binop over intervals (sound: the result covers rt_binop of every pair of covered values).
+    pub fn bin(op: BinOp, a: &Iv, b: &Iv) -> Iv {
+        match op {
+            BinOp::Lt | BinOp::Lte | BinOp::Gt | BinOp::Gte | BinOp::Eq | BinOp::Neq => {
+                Iv::range(0.0, 1.0)
+            }
+            BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Max | BinOp::Min => {
+                if a.empty() || b.empty() {
+                    // one side has no non-NaN value: NaN (or nothing) for + - * /; max / min return the other side
+                    return match op {
+                        BinOp::Max | BinOp::Min if a.empty() && !b.empty() => Iv {
+                            nan: b.nan || a.nan,
+                            ..*b
+                        },
+                        BinOp::Max | BinOp::Min if b.empty() && !a.empty() => Iv {
+                            nan: a.nan || b.nan,
+                            ..*a
+                        },
+                        _ => Iv {
+                            nan: a.nan || b.nan,
+                            ..Iv::EMPTY
+                        },
+                    };
+                }
+                match op {
+                    BinOp::Add => {
+                        let mut r = Iv::corners(a, b, &|x, y| x + y);
+                        r.nan |= (a.hi == f64::INFINITY && b.lo == f64::NEG_INFINITY)
+                            || (a.lo == f64::NEG_INFINITY && b.hi == f64::INFINITY);
+                        r
+                    }
+                    BinOp::Sub => {
+                        let mut r = Iv::corners(a, b, &|x, y| x - y);
+                        r.nan |= (a.hi == f64::INFINITY && b.hi == f64::INFINITY)
+                            || (a.lo == f64::NEG_INFINITY && b.lo == f64::NEG_INFINITY);
+                        r
+                    }
+                    BinOp::Mul => {
+                        let inf = |v: &Iv| v.lo.is_infinite() || v.hi.is_infinite();
+                        let mut r = Iv::corners(a, b, &|x, y| x * y);
+                        r.nan |= (a.has(0.0) && inf(b)) || (b.has(0.0) && inf(a));
+                        r
+                    }
+                    BinOp::Div => {
+                        // hvcc: `k != 0 ? f / k : 0` -- a divisor that may be 0 (or tiny) is not bounded here
+                        if b.has(0.0) {
+                            return Iv::TOP;
+                        }
+                        let inf = |v: &Iv| v.lo.is_infinite() || v.hi.is_infinite();
+                        let mut r = Iv::corners(a, b, &|x, y| x / y);
+                        r.nan |= inf(a) && inf(b);
+                        r
+                    }
+                    BinOp::Max | BinOp::Min => {
+                        let mx = op == BinOp::Max;
+                        let f = |x: f64, y: f64| if mx { x.max(y) } else { x.min(y) };
+                        let mut r = Iv {
+                            lo: f(a.lo, b.lo),
+                            hi: f(a.hi, b.hi),
+                            nan: a.nan || b.nan,
+                        };
+                        // fmaxf / fminf: a NaN operand yields the OTHER operand
+                        if a.nan {
+                            r = r.join(b);
+                        }
+                        if b.nan {
+                            r = r.join(a);
+                        }
+                        r
+                    }
+                    _ => Iv::TOP,
+                }
+            }
+            _ => Iv::TOP,
+        }
+    }
+}
+
+/// The intervals Rule I reads: per target, every local's interval (locals are defined once per target).
+pub struct RangeFacts {
+    pub loc: Vec<HashMap<u32, Iv>>,
+}
+
+/// Cells whose `cells` value is not what a load reads (signal-side cells) or that something other than `Store`
+/// writes: always TOP.
+fn range_wild_cells(targets: &[QTarget], ext: &HashSet<u32>) -> HashSet<u32> {
+    let mut w: HashSet<u32> = ext.clone();
+    for t in targets {
+        non_store_cells(&t.body, &mut w);
+    }
+    w
+}
+
+/// One walk of a flat body for [`range_facts`]. `t0`: Some(cell state) = target 0, flow-sensitive from the exact
+/// init values (a store replaces, an `If` joins its arms); None = any other body (a load reads `global`, a store is
+/// joined into `stores`). Err(()) = a `Flush` in target 0 (a flushed body would run inside it): the rule gives up.
+#[allow(clippy::too_many_arguments)]
+fn range_walk(
+    body: &[QStmt],
+    loc: &mut HashMap<u32, Iv>,
+    t0: &mut Option<HashMap<u32, Iv>>,
+    global: &HashMap<u32, Iv>,
+    wild: &HashSet<u32>,
+    pay: &[Iv],
+    stores: &mut HashMap<u32, Iv>,
+    pays: &mut HashMap<u32, Vec<Iv>>,
+) -> Result<(), ()> {
+    let val = |v: &QV, loc: &HashMap<u32, Iv>| -> Iv {
+        match v {
+            QV::K(k) => Iv::k(*k),
+            QV::L(l) => loc.get(l).cloned().unwrap_or(Iv::TOP),
+        }
+    };
+    for s in body {
+        match s {
+            QStmt::Let(l, e) => {
+                let v = match e {
+                    QE::Load(c) => {
+                        if wild.contains(c) {
+                            Iv::TOP
+                        } else if let Some(st) = t0.as_ref() {
+                            st.get(c).cloned().unwrap_or(Iv::TOP)
+                        } else {
+                            global.get(c).cloned().unwrap_or(Iv::TOP)
+                        }
+                    }
+                    QE::Bin(op, a, b) => Iv::bin(*op, &val(a, loc), &val(b, loc)),
+                    QE::Sr | QE::Now => Iv::range(0.0, f64::INFINITY),
+                    QE::Pay(j) => pay.get(*j as usize).cloned().unwrap_or(Iv::TOP),
+                    QE::Floor(a) => {
+                        let a = val(a, loc);
+                        Iv {
+                            lo: a.lo.floor(),
+                            hi: a.hi.floor(),
+                            nan: a.nan,
+                        }
+                    }
+                    QE::Ceil(a) => {
+                        let a = val(a, loc);
+                        Iv {
+                            lo: a.lo.ceil(),
+                            hi: a.hi.ceil(),
+                            nan: a.nan,
+                        }
+                    }
+                    QE::Rand(_) => Iv::range(0.0, 1.0),
+                    QE::Un(..) | QE::TabRead(..) => Iv::TOP,
+                };
+                loc.insert(*l, v);
+            }
+            QStmt::Store(c, v) => {
+                let v = val(v, loc);
+                if let Some(st) = t0.as_mut() {
+                    st.insert(*c, v);
+                } else {
+                    let e = stores.entry(*c).or_insert(Iv::EMPTY);
+                    *e = e.join(&v);
+                }
+            }
+            QStmt::Sched {
+                target, pay: pv, ..
+            } => {
+                let vs: Vec<Iv> = pv.iter().map(|v| val(v, loc)).collect();
+                let e = pays.entry(*target).or_default();
+                for (j, v) in vs.iter().enumerate() {
+                    if e.len() <= j {
+                        e.push(Iv::EMPTY);
+                    }
+                    e[j] = e[j].join(v);
+                }
+            }
+            QStmt::Flush(_) if t0.is_some() => return Err(()),
+            QStmt::If(_, a, b) => {
+                if let Some(st) = t0.as_ref() {
+                    let base = st.clone();
+                    let mut sa = Some(base.clone());
+                    range_walk(a, loc, &mut sa, global, wild, pay, stores, pays)?;
+                    let mut sb = Some(base);
+                    range_walk(b, loc, &mut sb, global, wild, pay, stores, pays)?;
+                    let (sa, sb) = (sa.unwrap_or_default(), sb.unwrap_or_default());
+                    let mut j = sa.clone();
+                    for (c, v) in &sb {
+                        let e = j.entry(*c).or_insert(*v);
+                        *e = e.join(v);
+                    }
+                    *t0 = Some(j);
+                } else {
+                    range_walk(a, loc, t0, global, wild, pay, stores, pays)?;
+                    range_walk(b, loc, t0, global, wild, pay, stores, pays)?;
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Rule I's interval analysis (design.txt): target 0 once, flow-sensitive from the exact init values; every other body
+/// to a fixed point over the cells (end-of-target-0 value joined with every other body's stores) and the delay
+/// targets' payloads (the join of every Sched into them). `ranges` = receiver hash -> declared [min, max] of a
+/// PARAMETER_IN receiver; every other host / env payload is TOP. None = target 0 flushes, or no fixed point.
+pub fn range_facts(
+    targets: &[QTarget],
+    cells: &[f32],
+    ext: &HashSet<u32>,
+    ranges: &HashMap<u32, (f32, f32)>,
+) -> Option<RangeFacts> {
+    if targets.is_empty() {
+        return None;
+    }
+    let wild = range_wild_cells(targets, ext);
+    let mut init: HashMap<u32, Iv> = HashMap::new();
+    for (c, v) in cells.iter().enumerate() {
+        let c = c as u32;
+        init.insert(
+            c,
+            if wild.contains(&c) {
+                Iv::TOP
+            } else {
+                Iv::k(*v)
+            },
+        );
+    }
+    let mut pays0: HashMap<u32, Vec<Iv>> = HashMap::new();
+    let mut loc0: HashMap<u32, Iv> = HashMap::new();
+    let mut st0 = Some(init);
+    let mut unused = HashMap::new();
+    range_walk(
+        &targets[0].body,
+        &mut loc0,
+        &mut st0,
+        &HashMap::new(),
+        &wild,
+        &[],
+        &mut unused,
+        &mut pays0,
+    )
+    .ok()?;
+    let post0 = st0.unwrap_or_default();
+    let host_pay = |t: &QTarget| -> Vec<Iv> {
+        let r = t.host.and_then(|h| ranges.get(&h)).cloned();
+        (0..t.npay)
+            .map(|_| match r {
+                Some((lo, hi)) => Iv::range(lo as f64, hi as f64),
+                None => Iv::TOP,
+            })
+            .collect()
+    };
+    let mut stores: HashMap<u32, Iv> = HashMap::new();
+    let mut pays = pays0.clone();
+    let mut locs: Vec<HashMap<u32, Iv>> = vec![HashMap::new(); targets.len()];
+    locs[0] = loc0;
+    for round in 0..24 {
+        let mut global = post0.clone();
+        for (c, v) in &stores {
+            let e = global.entry(*c).or_insert(*v);
+            *e = e.join(v);
+        }
+        let mut nstores: HashMap<u32, Iv> = HashMap::new();
+        let mut npays = pays0.clone();
+        for (ti, t) in targets.iter().enumerate().skip(1) {
+            let pay: Vec<Iv> = if t.host.is_some() {
+                host_pay(t)
+            } else if t.delay.is_some() {
+                let p = pays.get(&(ti as u32)).cloned().unwrap_or_default();
+                (0..t.npay as usize)
+                    .map(|j| p.get(j).cloned().unwrap_or(Iv::EMPTY))
+                    .collect()
+            } else {
+                vec![Iv::TOP; t.npay as usize]
+            };
+            let mut loc = HashMap::new();
+            let mut none = None;
+            range_walk(
+                &t.body,
+                &mut loc,
+                &mut none,
+                &global,
+                &wild,
+                &pay,
+                &mut nstores,
+                &mut npays,
+            )
+            .ok()?;
+            locs[ti] = loc;
+        }
+        if nstores == stores && npays == pays {
+            return Some(RangeFacts { loc: locs });
+        }
+        // Widening: a bound still moving after 8 rounds goes to its infinity.
+        if round >= 8 {
+            for (c, v) in nstores.iter_mut() {
+                if let Some(o) = stores.get(c) {
+                    if v.lo < o.lo {
+                        v.lo = f64::NEG_INFINITY;
+                    }
+                    if v.hi > o.hi {
+                        v.hi = f64::INFINITY;
+                    }
+                }
+            }
+            for (t, vs) in npays.iter_mut() {
+                if let Some(os) = pays.get(t) {
+                    for (j, v) in vs.iter_mut().enumerate() {
+                        if let Some(o) = os.get(j) {
+                            if v.lo < o.lo {
+                                v.lo = f64::NEG_INFINITY;
+                            }
+                            if v.hi > o.hi {
+                                v.hi = f64::INFINITY;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        stores = nstores;
+        pays = npays;
+    }
+    None
+}
+
+/// The cells that hold f32(f32(sr) / 1000) (every store anywhere is `Div(Sr, 1000)`) and those of them target 0 stores
+/// at top level (valid in every other body: target 0 runs to completion first) -- Rule R's recognizer, shared.
+fn sr_cells(
+    targets: &[QTarget],
+    lets_of: &[HashMap<u32, QE>],
+) -> (HashMap<u32, bool>, HashSet<u32>) {
+    let is_sr_div = |v: &QV, lets: &HashMap<u32, QE>| -> bool {
+        if let QV::L(q) = v {
+            if let Some(QE::Bin(BinOp::Div, QV::L(r), QV::K(k))) = lets.get(q) {
+                return *k == 1000.0 && matches!(lets.get(r), Some(QE::Sr));
+            }
+        }
+        false
+    };
+    let mut ok: HashMap<u32, bool> = HashMap::new();
+    for (t, lets) in targets.iter().zip(lets_of) {
+        let mut all = Vec::new();
+        walk_stmts(&t.body, true, &mut all);
+        for (s, _) in all {
+            if let QStmt::Store(c, v) = s {
+                let good = is_sr_div(v, lets);
+                let e = ok.entry(*c).or_insert(true);
+                *e = *e && good;
+            }
+        }
+    }
+    let t0: HashSet<u32> = targets[0]
+        .body
+        .iter()
+        .filter_map(|s| match s {
+            QStmt::Store(c, _) if ok.get(c) == Some(&true) => Some(*c),
+            _ => None,
+        })
+        .collect();
+    (ok, t0)
+}
+
+/// One write of a delay's delay, as Rule I reads it.
+struct RWrite {
+    target: usize,
+    delay: u32,
+    ms: bool,
+    v: QV,
+    /// metro.pd's form `max(B * S, 1)`: B (S recognised as sr / 1000 at this point).
+    metro_base: Option<QV>,
+    top: bool,
+}
+
+/// Every SetMs / SetSamples of `body` in order, with metro.pd's form recognised as Rule R does (in target 0 an sr cell
+/// counts only once target 0 has stored it at top level).
+#[allow(clippy::too_many_arguments)]
+fn range_writes(
+    body: &[QStmt],
+    ti: usize,
+    top: bool,
+    lets: &HashMap<u32, QE>,
+    sr_ok: &HashMap<u32, bool>,
+    sr_t0: &HashSet<u32>,
+    sr_ready: &mut HashSet<u32>,
+    out: &mut Vec<RWrite>,
+) {
+    let is_s = |v: &QV, ready: &HashSet<u32>| -> bool {
+        let QV::L(l) = v else { return false };
+        match lets.get(l) {
+            Some(QE::Bin(BinOp::Div, QV::L(r), QV::K(k))) => {
+                *k == 1000.0 && matches!(lets.get(r), Some(QE::Sr))
+            }
+            Some(QE::Load(c)) => {
+                sr_ok.get(c) == Some(&true)
+                    && if ti == 0 {
+                        ready.contains(c)
+                    } else {
+                        sr_t0.contains(c)
+                    }
+            }
+            _ => false,
+        }
+    };
+    let metro = |v: &QV, ready: &HashSet<u32>| -> Option<QV> {
+        let QV::L(l) = v else { return None };
+        let p = match lets.get(l) {
+            Some(QE::Bin(BinOp::Max, p, QV::K(one))) | Some(QE::Bin(BinOp::Max, QV::K(one), p))
+                if *one == 1.0 =>
+            {
+                p
+            }
+            _ => return None,
+        };
+        let QV::L(pl) = p else { return None };
+        match lets.get(pl) {
+            Some(QE::Bin(BinOp::Mul, a, b)) => {
+                if is_s(b, ready) {
+                    Some(a.clone())
+                } else if is_s(a, ready) {
+                    Some(b.clone())
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        }
+    };
+    for s in body {
+        match s {
+            QStmt::Store(c, _) if ti == 0 && top && sr_ok.get(c) == Some(&true) => {
+                sr_ready.insert(*c);
+            }
+            QStmt::SetMs { delay, ms } => out.push(RWrite {
+                target: ti,
+                delay: *delay,
+                ms: true,
+                v: ms.clone(),
+                metro_base: None,
+                top,
+            }),
+            QStmt::SetSamples { delay, v } => out.push(RWrite {
+                target: ti,
+                delay: *delay,
+                ms: false,
+                v: v.clone(),
+                metro_base: metro(v, sr_ready),
+                top,
+            }),
+            QStmt::If(_, a, b) => {
+                let saved = sr_ready.clone();
+                range_writes(a, ti, false, lets, sr_ok, sr_t0, sr_ready, out);
+                *sr_ready = saved.clone();
+                range_writes(b, ti, false, lets, sr_ok, sr_t0, sr_ready, out);
+                *sr_ready = saved;
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Rule I (see above, design.txt I1-I5): the pending bound of delay `x` from the declared-range intervals, if it holds.
+fn timing_bound_range(
+    targets: &[QTarget],
+    cells: &[f32],
+    delays: &[QDelay],
+    x: usize,
+    pairs: &HashMap<u32, Vec<u32>>,
+    ext: &HashSet<u32>,
+    ranges: &HashMap<u32, (f32, f32)>,
+) -> Option<u32> {
+    let xd = x as u32;
+    if targets.is_empty() {
+        return None;
+    }
+    // I1: the one feeding delay M.
+    let mut feeders: HashSet<u32> = HashSet::new();
+    for t in &targets[1..] {
+        if sched_count(&t.body, xd) > 0 {
+            feeders.insert(t.delay?);
+        }
+    }
+    if feeders.len() != 1 {
+        return None;
+    }
+    let m = *feeders.iter().next()?;
+    if m == xd {
+        return None;
+    }
+    for (ti, t) in targets.iter().enumerate() {
+        let own_m = t.delay == Some(m);
+        let mut all = Vec::new();
+        walk_stmts(&t.body, true, &mut all);
+        for (s, _) in all {
+            match s {
+                QStmt::Sched { delay, .. }
+                    if (*delay == xd || *delay == m) && !(ti == 0 || own_m) =>
+                {
+                    return None
+                }
+                // I2: no flush reaches X or M.
+                QStmt::Flush(e)
+                    if *e == xd
+                        || *e == m
+                        || targets.iter().filter(|u| u.delay == Some(*e)).any(|u| {
+                            touches_delay(targets, &u.body, xd, 0)
+                                || touches_delay(targets, &u.body, m, 0)
+                        }) =>
+                {
+                    return None
+                }
+                _ => {}
+            }
+        }
+    }
+    // I1: at most one M message is ever pending.
+    if sched_count_ps(&targets[0].body, m, pairs) > 1
+        || targets
+            .iter()
+            .filter(|t| t.delay == Some(m))
+            .any(|t| sched_count_ps(&t.body, m, pairs) > 1)
+    {
+        return None;
+    }
+    let facts = range_facts(targets, cells, ext, ranges)?;
+    let mut lets_of: Vec<HashMap<u32, QE>> = Vec::new();
+    for t in targets {
+        let mut mm = HashMap::new();
+        body_lets(&t.body, &mut mm);
+        lets_of.push(mm);
+    }
+    let (sr_ok, sr_t0) = sr_cells(targets, &lets_of);
+    let mut writes: Vec<RWrite> = Vec::new();
+    for (ti, t) in targets.iter().enumerate() {
+        let mut ready = HashSet::new();
+        range_writes(
+            &t.body,
+            ti,
+            true,
+            &lets_of[ti],
+            &sr_ok,
+            &sr_t0,
+            &mut ready,
+            &mut writes,
+        );
+    }
+    let ivof = |ti: usize, v: &QV| -> Iv {
+        match v {
+            QV::K(k) => Iv::k(*k),
+            QV::L(l) => facts.loc[ti].get(l).cloned().unwrap_or(Iv::TOP),
+        }
+    };
+    // I3: X's largest delay (ms), init included.
+    let xms = delays.get(x)?.init_ms;
+    if !xms.is_finite() {
+        return None;
+    }
+    let mut hi_x = xms as f64;
+    // I4: M's smallest period (ms) over metro.pd-form writes; target 0 writes it at top level.
+    let mut lo_m = f64::INFINITY;
+    let mut hi_m = f64::NEG_INFINITY;
+    let mut m_top0 = false;
+    for w in &writes {
+        if w.delay == xd {
+            if !w.ms {
+                return None;
+            }
+            let iv = ivof(w.target, &w.v);
+            if iv.nan {
+                return None;
+            }
+            hi_x = hi_x.max(iv.hi);
+        } else if w.delay == m {
+            if w.ms {
+                return None;
+            }
+            let b = w.metro_base.as_ref()?;
+            let iv = ivof(w.target, b);
+            if iv.nan {
+                return None;
+            }
+            lo_m = lo_m.min(iv.lo);
+            hi_m = hi_m.max(iv.hi);
+            if w.target == 0 && w.top {
+                m_top0 = true;
+            }
+        }
+    }
+    let lim = 4294967296.0 / 192.0;
+    if !m_top0
+        || !lo_m.is_finite()
+        || lo_m <= 0.0
+        || !hi_m.is_finite()
+        || hi_m >= lim
+        || !hi_x.is_finite()
+        || hi_x >= lim
+    {
+        return None;
+    }
+    // Section 14a's window on the interval bounds.
+    let xp = hi_x.max(0.0) / 1000.0 * (1.0 + 1e-6);
+    let alpha = lo_m / 1000.0 * (1.0 - 1e-5);
+    let window = ((2.0 * xp / alpha).ceil() - 1.0).max(0.0) + 1.0;
+    let c0 = sched_count_ps(&targets[0].body, xd, pairs) as f64;
+    let c = targets
+        .iter()
+        .filter(|t| t.delay == Some(m))
+        .map(|t| sched_count_ps(&t.body, xd, pairs))
+        .max()
+        .unwrap_or(0) as f64;
+    let b = c0 + c * window;
+    if b <= HV_DELAY_SLOTS as f64 {
+        Some(b as u32)
+    } else {
+        None
+    }
+}
+
 // ---- cycle 74 (w1-fm10, B77 (b)): shared dispatch bodies --------------------------------------------------------
 //
 // docs/DESIGN-control-runtime.md section 39, harness/evidence/fm10-cycle74/design.txt. Pass 1 of build_queue (MEMO
@@ -17261,6 +17976,21 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
         .map(|(_, c)| *c)
         .collect();
     let pairs = exclusive_pairs(&targets, &sim.cells, &gates);
+    // Cycle 76 (w1-fm12): Rule I's declared ranges (receiver hash -> [min, max] of every PARAMETER_IN entry with a
+    // finite range), only with the internal switch ON (PDLANG_ASSUME_PARAM_RANGE=1); None = OFF, Rule I is not called.
+    let ranges: Option<HashMap<u32, (f32, f32)>> = if assume_param_range() {
+        Some(
+            params
+                .iter()
+                .filter(|p| {
+                    p.ptype == 0 && p.min.is_finite() && p.max.is_finite() && p.min <= p.max
+                })
+                .map(|p| (p.hash, (p.min, p.max)))
+                .collect(),
+        )
+    } else {
+        None
+    };
     let mut bound;
     let mut converged;
     'proof: loop {
@@ -17288,9 +18018,16 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
             }
             if let Some(d) = (0..nd).find(|d| hi[*d] > HV_DELAY_SLOTS as u32) {
                 if hi[d] != u32::MAX && !timed.contains_key(&d) {
-                    if let Some(b) =
-                        timing_bound(&targets, &sim.cells, &delays, d, &pairs).or_else(|| {
+                    if let Some(b) = timing_bound(&targets, &sim.cells, &delays, d, &pairs)
+                        .or_else(|| {
                             timing_bound_rel(&targets, &sim.cells, &delays, d, &pairs, &ext)
+                        })
+                        .or_else(|| match &ranges {
+                            // Cycle 76 (w1-fm12): Rule I, only with the internal switch ON.
+                            Some(r) => timing_bound_range(
+                                &targets, &sim.cells, &delays, d, &pairs, &ext, r,
+                            ),
+                            None => None,
                         })
                     {
                         timed.insert(d, b);
