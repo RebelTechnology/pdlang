@@ -183,6 +183,11 @@ fn build_graph_module<'ctx>(
     for w in &plain_warns {
         eprintln!("{}", w);
     }
+    // Cycle 83 (B78 BF-5): pd2hv's warning for a non-number first argument of `-~` `/~` `max~` `min~` (k = 0,
+    // set by insert_binop_vars below).
+    for w in crate::control::binop_arg_warnings(&cyc) {
+        eprintln!("{}", w);
+    }
     // Cycle 57 (B65 a): a control-only inlet of a cyclone comparison gets pd2hv's `var` (sig~).
     let cyc = crate::control::insert_cyclone_cmp_vars(&cyc);
     // Cycle 59 (B67, B65 e): a control-only inlet of a VANILLA signal binop gets pd2hv's `var` too.

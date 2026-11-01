@@ -388,3 +388,8 @@ mod bf24_cycle82_tests;
 /// static / `[metro]` routes into lop~ / hip~ (`harness/evidence/lists-cycle83/hvcc_quotes83.txt` L01-L21).
 #[cfg(test)]
 mod lop_vcf_list_cycle83_tests;
+
+/// Cycle 83 (w1-lists, B78 BF-2 / BF-5): `-~` `/~` `max~` `min~`: an unconnected left inlet, a missing / non-number
+/// argument, a symbol-led message into the var (quotes83 L22-L27).
+#[cfg(test)]
+mod sigbinop_bf_cycle83_tests;
