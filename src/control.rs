@@ -16335,8 +16335,9 @@ pub fn assume_param_range() -> bool {
         .unwrap_or(false)
 }
 
-/// A set of f32 run-time values: every non-NaN value lies in [lo, hi] (f64; -inf / +inf allowed, and a value may BE an
-/// infinity when the bound is infinite); `nan`: the value may be NaN. lo > hi = no non-NaN value.
+/// A set of f32 run-time values: every non-NaN value lies in [lo, hi] (held as f64, but every bound is an f32 value
+/// or an infinity; a value may BE an infinity when the bound is infinite); `nan`: the value may be NaN. lo > hi = no
+/// non-NaN value.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Iv {
     pub lo: f64,
@@ -16385,38 +16386,27 @@ impl Iv {
     fn has(&self, v: f64) -> bool {
         self.lo <= v && v <= self.hi
     }
-    /// Widen OUTWARD by more than one f32 rounding (2^-24 relative, or a subnormal step) and saturate past f32::MAX.
-    fn round(mut self) -> Iv {
-        let ulp = 1.0 / 8388608.0; // 2^-23
-        let max = f32::MAX as f64;
-        if self.lo.is_finite() {
-            self.lo -= self.lo.abs() * ulp + 1e-44;
-            if self.lo < -max {
-                self.lo = f64::NEG_INFINITY;
-            }
-        }
-        if self.hi.is_finite() {
-            self.hi += self.hi.abs() * ulp + 1e-44;
-            if self.hi > max {
-                self.hi = f64::INFINITY;
-            }
-        }
-        self
-    }
-    /// The corner rule of `f` over the four corners; a NaN corner (inf - inf, 0 * inf, inf / inf) gives TOP.
-    fn corners(a: &Iv, b: &Iv, f: &dyn Fn(f64, f64) -> f64) -> Iv {
-        let cs = [f(a.lo, b.lo), f(a.lo, b.hi), f(a.hi, b.lo), f(a.hi, b.hi)];
+    /// The corner rule of `f` over the four corners, computed IN f32 (every bound is an f32 value or an infinity, so
+    /// the casts are exact): one correctly rounded f32 operation is monotone in each operand on each region where the
+    /// exact operation is (round-to-nearest is monotone), so its extremes over the box are the rounded corners --
+    /// exactly what rt_binop / hvcc's C compute for those operands. A NaN corner (inf - inf, 0 * inf, inf / inf)
+    /// gives TOP.
+    fn corners(a: &Iv, b: &Iv, f: &dyn Fn(f32, f32) -> f32) -> Iv {
+        let (al, ah, bl, bh) = (a.lo as f32, a.hi as f32, b.lo as f32, b.hi as f32);
+        let cs = [f(al, bl), f(al, bh), f(ah, bl), f(ah, bh)];
         if cs.iter().any(|c| c.is_nan()) {
             return Iv::TOP;
         }
-        let lo = cs.iter().cloned().fold(f64::INFINITY, f64::min);
-        let hi = cs.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+        let lo = cs.iter().map(|c| *c as f64).fold(f64::INFINITY, f64::min);
+        let hi = cs
+            .iter()
+            .map(|c| *c as f64)
+            .fold(f64::NEG_INFINITY, f64::max);
         Iv {
             lo,
             hi,
             nan: a.nan || b.nan,
         }
-        .round()
     }
     /// rt_binop over intervals (sound: the result covers rt_binop of every pair of covered values).
     pub fn bin(op: BinOp, a: &Iv, b: &Iv) -> Iv {
