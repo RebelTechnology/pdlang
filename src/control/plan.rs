@@ -20,7 +20,20 @@ impl ControlPlan {
                     RANGE_SWITCH_TEST.with(|c| c.set(sw));
                     Self::build_on_stack(patch)
                 }) {
-                Ok(h) => h.join().unwrap_or_else(|p| std::panic::resume_unwind(p)),
+                Ok(h) => h
+                    .join()
+                    .unwrap_or_else(|p| std::panic::resume_unwind(p))
+                    .map(|p| {
+                        // Cycle 81 (B78 BF-5): hvcc's warning for each non-number binop arg
+                        // (lowered with k = 0), first, in node order.
+                        p.map(|mut p| {
+                            let mut w: Vec<String> =
+                                patch.nodes.iter().filter_map(binop_arg_warning).collect();
+                            w.append(&mut p.warnings);
+                            p.warnings = w;
+                            p
+                        })
+                    }),
                 Err(e) => Err(format!(
                     "control: could not start the control-plan thread: {}",
                     e

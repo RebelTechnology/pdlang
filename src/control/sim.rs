@@ -173,7 +173,10 @@ impl<'a> Sim<'a> {
                 } else {
                     second.unwrap_or(k)
                 };
-                let r = binop_eval(op, f0, kk).map_err(|e| cerr(n, &e))?;
+                let r = binop_eval_raw(op, f0, kk).map_err(|e| cerr(n, &e))?;
+                if r.is_nan() && !self.nan_only_compared(node) {
+                    return Err(cerr(n, &binop_nan_text(op, f0, kk)));
+                }
                 self.emit(node, 0, &[MAtom::F(r)], cur, ops, depth)
             }
             1 => {
@@ -181,6 +184,25 @@ impl<'a> Sim<'a> {
                 Ok(())
             }
             _ => Err(cerr(n, &format!("a control binop has no inlet {}", inlet))),
+        }
+    }
+
+    /// Cycle 81 (B78 BF-19): may a compile-time NaN result of control binop `node` be
+    /// emitted? Only when its outlet has at least one receiver and EVERY receiver is
+    /// one of the six comparisons (either inlet): each turns the NaN into exactly 0 or
+    /// 1 as C does (quotes81 K10-K12), so its sign / payload is never observed. Any
+    /// other receiver (a `print`, a send, arithmetic) keeps the NaN refusal.
+    fn nan_only_compared(&self, node: usize) -> bool {
+        match self.out.get(&(node, 0)) {
+            Some(dsts) if !dsts.is_empty() => dsts.iter().all(|(d, _)| {
+                self.patch
+                    .node(*d)
+                    .filter(|m| m.kind == NodeKind::Object)
+                    .and_then(|m| binop_of(&m.name))
+                    .map(binop_nan_insensitive)
+                    .unwrap_or(false)
+            }),
+            _ => false,
         }
     }
 
