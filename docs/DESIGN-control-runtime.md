@@ -2071,3 +2071,61 @@ analysis), `sr_cells` / `range_writes`, `timing_bound_range` (Rule I), called LA
 6. **Limits.** Rule I knows one feeder, SetMs writes for X and metro-form writes for M; it assumes every float sent to a
    parameter receiver (also in a 2..4-float list) is in range. Out-of-range input is outside the proof; pdlang does not
    clamp (hvcc does not either, [G4]).
+
+## 42. A restartable feeder (T1) and a `timer` elapsed-time bound (T2): Rule T behind the same internal switch (cycle 77, B-OP5 step 13 = B77 (a))
+
+Evidence: `harness/evidence/fm13-cycle77/` (design.txt + ADDENDUM 1, predicted.txt + ADDENDUM, hvcc_quotes.txt [T1]-[T6],
+probes/GOLDENS.md). Code: `Project/src/control.rs` -- `restart_walk` / `restartable` (T1), `TCfg` / `TWalk` / `fold_points`
+/ `decide_cond` / `meet_paths` and `range_facts_ex` (T2's pass-2 walk), `timing_bound_feeder_why` (Rule T), called LAST in
+`build_queue`'s pending fixed point after section 41's Rule I, only with `PDLANG_ASSUME_PARAM_RANGE=1`; `QueuePlan::sr_floor`.
+
+1. **T1, a restartable feeder.** A delay M is restartable when, walking every body path by path, every `Sched(M)` follows a
+   `Clear(M)` with no `Sched(M)` between (target 0 and M's own dispatch bodies start "clear": nothing pending yet / the
+   executing message is removed first, [D3] [D4]; every other body starts unknown; a `Flush(M)` or a `Call` refuses).
+   Then at most ONE M message is ever pending, schedules and dispatches alternate, and consecutive M dispatches are at
+   least the smallest value M's delay register holds at a schedule apart -- whoever schedules M (a `del` restarted by a
+   metro's dispatch, and re-armed by its own body, as phoreo's `del`). Section 41's I1 (Sched(M) only in target 0 and M's
+   bodies, one per path) is not needed.
+2. **T2, an elapsed-time lower bound.** A TIMESTAMP cell c (every store anywhere is `Store(c, Now)`, in target 0 and in the
+   bodies of ONE delay P; init finite <= 0; not signal-written) of a restartable metro P (every write in metro.pd's form
+   `max(B * S, 1)`, B's pass-1 interval finite with lo_B > 0, target 0 writes it at top level before scheduling it): in a
+   body of P, on a path where c was not stored before, `Now - Load(c)` is the time since target 0, an EARLIER P dispatch
+   or the init, so >= Pmin = floor(lo_B r (1 - 1e-5)) samples; with hvcc's f32 timestamps ([T3] [T4], ts < 2^32: each
+   `(float)` within 128) the `timer` quotient q = (Now - Load(c)) / (sr / 1000) ([T1] [T5]) is >= (lo_B (1 - 1e-5) - 257 /
+   r) (1 - 1e-6) ms. PASS 2 of section 41's interval analysis seeds such a quotient with that bound (r at the floor,
+   rounded down to f32) and walks only the decided arm of an `If` whose operand's interval decides it (NonZero of an
+   interval without 0, BitsEq of a non-zero point or of a hash outside the interval; a zero point is +0 or -0), folding
+   binops / unops of point operands exactly with rt_binop / rt_unop (both zero signs tried; libm ops not folded). Pass 1
+   (Rule I's own facts) is unchanged, so no Rule I verdict moves.
+3. **T3, the sample-rate floor, and the bound.** A `del`'s delay floor(v r) can be 0 at a low rate and the f32 timestamp
+   rounding (256 samples) swamps Pmin when lo_B r is small: no spacing bound holds for every sr > 0. Rule T proves its
+   bound for sr >= `TIMED_SR_FLOOR_HZ` (8000 Hz, B62's existing floor, section 24; no new constant or flag) and records it
+   in `QueuePlan::sr_floor` (not read by the IR). For X fed only by M (Sched(X) in target 0 and M's bodies, no flush of X /
+   M, every X / M delay write a SetMs): pending(X) <= c0 + c (floor(rho) + 1), rho = hi_x r_F (1 + 1e-9) / (min(init_ms(M),
+   v_lo) r_F (1 - 1e-9) - 1) (hi_x / v_lo from pass 2; the ratio decreases in r, so its value at r_F bounds every sr >= F;
+   I5 as section 41), accepted iff <= 8. Below the floor the bound is not proven; the emitted `Sched` drops a message that
+   finds no free slot / node (defined, never out of bounds) where hvcc's build asserts (STATE-ABI "Host parameters").
+   Unit tests: `b77_rule_t_probe_bounds`, `b77_rule_t_restart_walk`, `b77_rule_t_decide_and_fold`,
+   `b77_rule_t_elapsed_and_window_brute_force` (hvcc's metro / timer / ms conversions at sampled sr in [8 kHz, 192 kHz],
+   timestamps near 0 and near 2^32).
+4. **Measured.** compare-bin vs master e39e987 (debug, detached scratch worktree): switch OFF corpus.txt 2472, master
+   corpus-errors 1158, corpus-negative 336 files identical, rc scan 0 / 293; ON vs master OFF and ON vs master ON the same
+   except exactly Rule I's p76a / p76b / p76c / j76b, which compile ON in both (their render-emit-ctx / -wasm / -arm
+   objects byte-identical to master's ON); FascinationMachine I / III / IV / V objects (the same three emits, fixed seeds)
+   byte-identical to master's OFF and ON (`logs/cmp_emits.log`). Probes (goldens written
+   first, = hvcc native + emcc first try): p77a (a metro restarts a self-re-arming `del 30` into `pipe 50`, bound 2) and
+   p77b (phoreo's shape: a parity-reset `timer` / 4 sets `del 60` into `pipe 100`, bound 3) are refused OFF and MATCH all
+   columns + ARM ON; n77 (a `pipe 1` feeder, which never clears, into `pipe 100`; hvcc aborts at 81 ms) is refused ON (T1)
+   and OFF. The three are corpus-errors refusal rows of the default.
+5. **FascinationMachine II: still refused, for a reason T1-T3 cannot remove.** Target 0's constant walk decides every gate
+   on the loadbang tick: the swing gate reaches phoreo's input, and phoreo's parity counter ([f] -> [+ 1] -> [% 2], the
+   value AFTER + 1) is 1, so its `timer` MEASURES at ts 0: d7's delay := (0 - 0) / (sr / 1000) / 4 = 0 ms, until the
+   third phoreo input measures again. hvcc's own II confirms it (`hvII77.py`, `logs/hvII77.log`, 48 kHz, in-range
+   events): phoreo's `del` is scheduled with a 0-sample delay 17 / 18 times and up to 15 / 9 times at ONE timestamp (its
+   `repetitions` loop re-arms at delay 0), while pipe #2 peaks at 3 / 2 -- the swing gates between them pass at most 3 of
+   such a burst. A SPACING proof is therefore wrong for d7 at every sample rate; II's next blocker is a COUNTING one: the
+   number of pipe #2 sends per d7 burst through swinger4's gate pattern and phoreo's repetition counter. II stays refused
+   at `pipe` (node 3145747), same text, ON and OFF (`logs/fm_on.log`, `logs/fm_off.log`).
+6. **Limits.** Rule T knows one feeder M with SetMs-only delay writes (a metro-form M stays Rule I's), timestamp cells
+   stored only as `Now` by target 0 and one metro P, and the `(Now - Load(c)) / (sr / 1000)` quotient form of hvcc's
+   `timer`; timestamps wrap after 2^32 (not modelled, section 14). The bound holds for sr >= 8 kHz only.
