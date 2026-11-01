@@ -97,20 +97,113 @@ pub(super) fn binop_always_stateful(op: BinOp) -> bool {
     matches!(op, BinOp::IntDiv | BinOp::Atan2)
 }
 
+/// Cycle 81 (B78 BF-5 / BF-7): the PdBinopObject binops whose creation args pdlang
+/// reads exactly as pd2hv does (quotes81 K01-K04): `k = float(obj_args[0])`, a
+/// first arg that Python's `float()` rejects WARNS and gives `k = 0.0`, and every
+/// arg after the first is dropped. `min` / `max` keep their refusal (B41). Cycle 81
+/// checkpoint 2: batch 7's `& | && || << >>` (PdBinopObjects too, K02 / K03).
+pub(super) fn binop_args_pd2hv(op: BinOp) -> bool {
+    use BinOp::*;
+    matches!(
+        op,
+        Add | Sub
+            | Mul
+            | Div
+            | ModUni
+            | ModBi
+            | Pow
+            | Eq
+            | Neq
+            | Lt
+            | Lte
+            | Gt
+            | Gte
+            | BitAnd
+            | BitOr
+            | LogAnd
+            | LogOr
+            | Shl
+            | Shr
+    )
+}
+
+/// Cycle 81 (B78 BF-7): binops whose args after the first are dropped by hvcc: the
+/// PdBinopObject ones above (`obj_args[1:]` are never read, K03 / K04) and `div`
+/// (`libs/pd/div.pd` reads only `$1`, K07). A non-number `div` arg stays refused:
+/// hvcc rejects it (`__intdiv` cannot convert `k`, K08).
+fn binop_drops_extra_args(op: BinOp) -> bool {
+    binop_args_pd2hv(op) || op == BinOp::IntDiv
+}
+
+/// Would Python's `float(s)` accept `s`? pdlang's parser makes a `Sym` only of a
+/// token Rust's `f64::from_str` rejects; Python additionally accepts `_` between
+/// two digits (`1_0` = 10). `None` = not known (a non-ASCII token, where Python
+/// also takes Unicode digits, or an unresolved `$` arg): never guessed.
+pub(super) fn py_float_accepts(s: &str) -> Option<bool> {
+    if !s.is_ascii() || s.contains('$') {
+        return None;
+    }
+    let t = s.trim_matches(|c: char| c.is_ascii_whitespace());
+    let b = t.as_bytes();
+    let unders_ok = b.iter().enumerate().all(|(i, c)| {
+        *c != b'_'
+            || (i > 0 && i + 1 < b.len() && b[i - 1].is_ascii_digit() && b[i + 1].is_ascii_digit())
+    });
+    Some(unders_ok && t.replace('_', "").parse::<f64>().is_ok())
+}
+
+/// Cycle 81 (B78 BF-5): the non-number first creation arg hvcc's PdBinopObject
+/// replaces with 0 (warning `"<arg>" cannot be resolved to a number. Defaulting to
+/// zero.`, K03), if this node has one.
+fn binop_bf5_arg(n: &Node, op: BinOp) -> Option<&str> {
+    if !binop_args_pd2hv(op) {
+        return None;
+    }
+    match n.args.first() {
+        Some(Arg::Sym(s)) if py_float_accepts(s) == Some(false) => Some(s.as_str()),
+        _ => None,
+    }
+}
+
+/// Cycle 81 (B78 BF-5): hvcc's compile-time WARNING for a non-number binop arg
+/// (K03, K05: a warning, the build goes on), as a pdlang warning on stderr.
+pub fn binop_arg_warning(n: &Node) -> Option<String> {
+    if n.kind != NodeKind::Object {
+        return None;
+    }
+    let op = binop_of(&n.name)?;
+    binop_bf5_arg(n, op).map(|s| {
+        format!(
+            "pdlang: warning: {}",
+            cerr(
+                n,
+                &format!(
+                    "\"{}\" cannot be resolved to a number. Defaulting to zero.",
+                    s
+                )
+            )
+        )
+    })
+}
+
 /// The cold-inlet initial value: `cBinop_init(&o, {float(k)}f)` /
 /// `cBinop_k_onMessage(..., {float(k)}f, ...)` (`ControlBinop.py`).
 pub fn binop_arg(n: &Node, op: BinOp) -> Result<f32, String> {
-    if op == BinOp::Atan2 && !n.args.is_empty() {
-        // libs/pd/atan2.pd has no `\$1`: the arg would be silently dropped.
-        return Err(cerr(
-            n,
-            "an `atan2` creation arg is ignored by hvcc's libs/pd/atan2.pd (no `$1`), so it is \
-             not supported",
-        ));
+    if op == BinOp::Atan2 {
+        // Cycle 81 (B78 BF-20): libs/pd/atan2.pd has no `\$1` (quotes81 K14): every
+        // creation arg is dropped, unread and unconverted (no warning); k = the
+        // `__atan2` IR default 1.
+        return Ok(binop_default(op));
+    }
+    if binop_bf5_arg(n, op).is_some() {
+        // BF-5: `float(obj_args[0])` raises -> k = 0.0 (the warning: binop_arg_warning).
+        return Ok(0.0);
     }
     match n.args.as_slice() {
         [] => Ok(binop_default(op)),
         [Arg::Num(v)] => Ok(c_float_literal(*v)),
+        // BF-7: only obj_args[0] / `$1` is read.
+        [Arg::Num(v), _, ..] if binop_drops_extra_args(op) => Ok(c_float_literal(*v)),
         _ => Err(cerr(
             n,
             "a control binop needs no creation arg or one number (other args are not verified)",
@@ -178,6 +271,34 @@ fn max_min(f: f32, k: f32, max: bool) -> Result<f32, String> {
 /// two's complement (gcc documents that semantics; clang / emcc emit the same
 /// `shl`); `>>` of a negative int is arithmetic (gcc / clang).
 pub fn binop_eval(op: BinOp, f: f32, k: f32) -> Result<f32, String> {
+    let r = binop_eval_raw(op, f, k)?;
+    if r.is_nan() {
+        return Err(binop_nan_text(op, f, k));
+    }
+    Ok(r)
+}
+
+/// The refusal of a compile-time NaN binop result (its sign / payload is target-defined).
+pub(super) fn binop_nan_text(op: BinOp, f: f32, k: f32) -> String {
+    format!(
+        "the control binop result {:?}({}, {}) is NaN: its sign / payload is target-defined",
+        op, f, k
+    )
+}
+
+/// Cycle 81 (B78 BF-19): the six comparisons. `(f OP k) ? 1.0f : 0.0f` is C-defined
+/// for a NaN operand (an ordered comparison with a NaN is false, `==` false, `!=`
+/// true; quotes81 K10 / K11), so the result never depends on the NaN's sign / payload.
+/// Checkpoint 2: `&&` / `||` too (K13: they only test `== 0.0f`, false for a NaN, so
+/// a NaN counts as true).
+pub(super) fn binop_nan_insensitive(op: BinOp) -> bool {
+    use BinOp::*;
+    matches!(op, Eq | Neq | Lt | Lte | Gt | Gte | LogAnd | LogOr)
+}
+
+/// [`binop_eval`] without the NaN-result refusal: `Ok(NaN)` where C's result is a NaN
+/// (the caller decides whether that NaN is observable, BF-19).
+pub(super) fn binop_eval_raw(op: BinOp, f: f32, k: f32) -> Result<f32, String> {
     let b = |c: bool| if c { 1.0f32 } else { 0.0 };
     let r = match op {
         BinOp::Add => f + k,
@@ -274,12 +395,6 @@ pub fn binop_eval(op: BinOp, f: f32, k: f32) -> Result<f32, String> {
             }
         }
     };
-    if r.is_nan() {
-        return Err(format!(
-            "the control binop result {:?}({}, {}) is NaN: its sign / payload is target-defined",
-            op, f, k
-        ));
-    }
     Ok(r)
 }
 

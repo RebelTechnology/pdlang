@@ -953,8 +953,9 @@ fn ctlmath_refusals() {
     };
     let e = one("sqrt 2", "4").unwrap_err();
     assert!(e.contains("a control unop takes no creation arg"), "{}", e);
-    let e = one("atan2 2", "4").unwrap_err();
-    assert!(e.contains("`atan2` creation arg is ignored"), "{}", e);
+    // Cycle 81 (B78 BF-20): `atan2 2` is no longer refused: hvcc ignores the arg (k = 1), as pdlang now does.
+    let p = one("atan2 2", "4").unwrap().unwrap();
+    assert_eq!(prints(&p), vec![format!("print: {}", 4.0f32.atan2(1.0))]);
     let e = one("mod 0.5", "3").unwrap_err();
     assert!(e.contains("divides by zero"), "{}", e);
     let e = one("<< 32", "1").unwrap_err();
