@@ -1,6 +1,6 @@
 # PROPOSAL — pdlang Developer-Experience (DevX) test suite
 
-**Status: ADOPTED for Phase 4 (Harden) — PLAN D57, operator 2026-10-28. Do not schedule it before Phase 4 opens.**
+**Status: ADOPTED for Phase 4a (DevX) — PLAN D57, operator 2026-10-28. Do not schedule it before Phase 4a opens.**
 
 ## 1. Purpose
 
@@ -229,4 +229,4 @@ Runner + rubric + the A and C scenarios can be built before items 2–3 exist; t
 4. **The embedded integration target (B03: OWL firmware vs a generic Cortex-M host) is on hold** until pdlang is a baseline
    working compiler. B03 is scored N/A until then.
 
-Adopted 2026-10-28 (PLAN D57): suite v0 is scheduled as part of Phase 4 (Harden).
+Adopted 2026-10-28 (PLAN D57): suite v0 is scheduled as part of Phase 4a (DevX).
