@@ -201,9 +201,16 @@ impl<'a> QSim<'a> {
         kmax: Option<QV>,
     ) -> Result<(QV, QV), String> {
         let two_pi = QV::K(6.28319f64 as f32);
-        let sr = self.let_(out, QE::Sr)?;
         if !hip {
-            let w = self.bin(n, out, BinOp::Div, two_pi, sr)?;
+            // Cycle 83 (B91): `kmax` is hz2rad's stored k (the caller loads cell c + 3: init 6.28319 / sr, or the
+            // last list's float element 1, quotes83 L04 L14).
+            let w = match kmax {
+                Some(k) => k,
+                None => {
+                    let sr = self.let_(out, QE::Sr)?;
+                    self.bin(n, out, BinOp::Div, two_pi, sr)?
+                }
+            };
             let kx = self.bin(n, out, BinOp::Mul, fc, w)?;
             let kmin = self.bin(n, out, BinOp::Min, kx, QV::K(1.0))?;
             let k = self.bin(n, out, BinOp::Max, kmin, QV::K(0.0))?;
@@ -212,6 +219,7 @@ impl<'a> QSim<'a> {
         }
         // Cycle 82 (B90 audit, quotes82 P16 P17): hip~'s `[max 1]` is a cBinop_k: a list's float element 1 is its
         // operand for this message (P05).
+        let sr = self.let_(out, QE::Sr)?;
         let fce = self.bin(n, out, BinOp::Max, fc, kmax.unwrap_or(QV::K(1.0)))?;
         let wx = self.bin(n, out, BinOp::Mul, fce, two_pi)?;
         let w = self.bin(n, out, BinOp::Div, wx, sr)?;
@@ -808,12 +816,17 @@ impl<'a> QSim<'a> {
                 QAtom::Sym(_) => return Err(cerr(n, QUEUE_VALUE_REFUSAL)),
             };
             // Cycle 82 (B90 audit): a list's float element 1. hip~: the cBinop_k `[max 1]`'s operand (P16 P17, P05).
-            // lop~: hz2rad's right-connected `[*]` (a cBinop) would STORE it as its k for every later message
-            // (P13 P06): not lowered, refused.
+            // Cycle 83 (B91, quotes83 L04 L12 L14): lop~: hz2rad's right-connected `[*]` (a cBinop) STORES it as
+            // its k (cell c + 3, init 6.28319 / sr) BEFORE multiplying; every later float / bang uses the stored k.
             let k2 = list_operand(msg);
-            if k2.is_some() && n.name == "lop~" {
-                return Err(cerr(n, QUEUE_LOP_LIST_REFUSAL));
-            }
+            let k2 = if n.name == "lop~" {
+                if let Some(v) = k2 {
+                    self.push(out, QStmt::Store(c + 3, v))?;
+                }
+                Some(self.let_(out, QE::Load(c + 3))?)
+            } else {
+                k2
+            };
             let (gain, b) = self.lop_chain(n, out, f, n.name == "hip~", k2)?;
             // [t a a]: outlet 1 first (lop~: b via `- 1` -> sig~; hip~: g via `+ 1` -> `* 0.5`), then outlet 0.
             if n.name == "hip~" {
@@ -834,11 +847,6 @@ impl<'a> QSim<'a> {
                     &format!("vcf~ inlet {} is not driven by the queue", inlet),
                 ));
             }
-            // Cycle 82 (B90 audit, quotes82 P18-P20): a list with a float element 1 reaches `[moses 1e-05]`'s
-            // cBinop `[>= $1]` (which would STORE it as the threshold, P06) and the cBinop_k `[+ 2]`: not lowered.
-            if matches!(msg[0], QAtom::F(_)) && list_operand(msg).is_some() {
-                return Err(cerr(n, QUEUE_VCF_LIST_REFUSAL));
-            }
             let q = match &msg[0] {
                 QAtom::F(v) => {
                     self.push(out, QStmt::Store(c + 3, v.clone()))?;
@@ -847,19 +855,50 @@ impl<'a> QSim<'a> {
                 QAtom::Bang => self.let_(out, QE::Load(c + 3))?,
                 QAtom::Sym(_) => return Err(cerr(n, QUEUE_VALUE_REFUSAL)),
             };
-            if let QV::K(k) = q {
-                let v = vcf_q_values(k);
+            // Cycle 83 (B91, quotes83 L05 L19 L20 L28): `[f $1]` forwards the WHOLE list into `[moses 1e-05]`.
+            // moses' inlet 1 is unconnected in vcf~.pd, so hv2ir prunes it (L28) and `[>= $1]` is a cBinop_k: a
+            // float element 1 is the threshold for THIS message only (else 1e-05); `__if` forwards the whole list,
+            // so the cBinop_k `[+ 2]` takes element 1 as its operand too (`[1 $1(` and min~'s var take element 0).
+            // Nothing is stored: a later float / bang compares with 1e-05 and adds 2.
+            let k2 = list_operand(msg);
+            let thr = k2.clone().unwrap_or(QV::K(c_float_literal(1e-05)));
+            if let (QV::K(qk), QV::K(tk), QV::K(pk)) = (&q, &thr, &k2.clone().unwrap_or(QV::K(2.0)))
+            {
+                // all constants: the chain folded at compile time (cycle 69's fold, with the list's operands)
+                let v = if rt_binop(BinOp::Gte, *qk, *tk) != 0.0 {
+                    let s = rt_binop(BinOp::Add, *qk, *pk);
+                    let d = rt_binop(BinOp::Div, 2.0, s);
+                    [
+                        *qk,
+                        rt_binop(BinOp::Div, 1.0, *qk),
+                        rt_binop(BinOp::Sub, 2.0, d),
+                    ]
+                } else {
+                    vcf_q_values(0.0)
+                };
                 for (j, x) in v.iter().enumerate() {
                     self.push(out, QStmt::Store(c + j as u32, QV::K(*x)))?;
                 }
                 return Ok(());
             }
-            let ge = self.bin(n, out, BinOp::Gte, q.clone(), QV::K(c_float_literal(1e-05)))?;
+            let ge = self.bin(n, out, BinOp::Gte, q.clone(), thr)?;
             let mut hi = Vec::new();
-            let invq = self.bin(n, &mut hi, BinOp::Div, QV::K(1.0), q.clone())?;
-            let s = self.bin(n, &mut hi, BinOp::Add, q.clone(), QV::K(2.0))?;
-            let d = self.bin(n, &mut hi, BinOp::Div, QV::K(2.0), s)?;
-            let amp = self.bin(n, &mut hi, BinOp::Sub, QV::K(2.0), d)?;
+            let plus = k2.unwrap_or(QV::K(2.0));
+            let (invq, amp) = if let (QV::K(qk), QV::K(pk)) = (&q, &plus) {
+                // constants: hvcc's cBinop f32 ops folded exactly as `vcf_q_values` does (rt_binop: `/` by 0 = 0)
+                let s = rt_binop(BinOp::Add, *qk, *pk);
+                let d = rt_binop(BinOp::Div, 2.0, s);
+                (
+                    QV::K(rt_binop(BinOp::Div, 1.0, *qk)),
+                    QV::K(rt_binop(BinOp::Sub, 2.0, d)),
+                )
+            } else {
+                let invq = self.bin(n, &mut hi, BinOp::Div, QV::K(1.0), q.clone())?;
+                let s = self.bin(n, &mut hi, BinOp::Add, q.clone(), plus)?;
+                let d = self.bin(n, &mut hi, BinOp::Div, QV::K(2.0), s)?;
+                let amp = self.bin(n, &mut hi, BinOp::Sub, QV::K(2.0), d)?;
+                (invq, amp)
+            };
             self.push(&mut hi, QStmt::Store(c, q))?;
             self.push(&mut hi, QStmt::Store(c + 1, invq))?;
             self.push(&mut hi, QStmt::Store(c + 2, amp))?;

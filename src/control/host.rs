@@ -35,14 +35,8 @@ pub const QUEUE_SIZE_REFUSAL: &str =
 /// Cycle 46: a symbol into `__var` / an abstraction arg pdlang does not verify.
 pub const QUEUE_VALUE_REFUSAL: &str =
     "a symbol stored by a value object (hvcc stores its hash) is not lowered by the run-time queue";
-/// Cycle 82 (B90 audit, quotes82 P13 P06): a list with a float element 1 into `lop~`'s cutoff inlet.
-pub const QUEUE_LOP_LIST_REFUSAL: &str =
-    "a list into the cutoff inlet of `lop~` is not supported: hvcc's lop~ (libs/pd lop~.pd, subpatch hz2rad) \
-     keeps the list's second element as the multiplier of every later cutoff";
-/// Cycle 82 (B90 audit, quotes82 P18-P20): a list with a float element 1 into `vcf~`'s q inlet.
-pub const QUEUE_VCF_LIST_REFUSAL: &str =
-    "a list into the q inlet of `vcf~` is not supported: hvcc's vcf~ (libs/pd vcf~.pd, [moses 1e-05]) keeps the \
-     list's second element as the q threshold";
+// Cycle 83 (B91): cycle 82's QUEUE_LOP_LIST_REFUSAL / QUEUE_VCF_LIST_REFUSAL are gone: a list into lop~'s cutoff /
+// vcf~'s q is lowered (hz2rad's stored cBinop k; moses' per-message threshold, quotes83 L04 L05 L12-L20 L28).
 pub const QUEUE_ARGS_REFUSAL: &str =
     "creation args of a libs/pd abstraction that pdlang does not verify on the run-time queue path";
 

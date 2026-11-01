@@ -278,6 +278,26 @@ pub const VANILLA_SIG_BINOPS: [&str; 7] = ["+~", "-~", "*~", "/~", "max~", "min~
 /// An inlet with a mixed signal + control feed, an unconnected inlet, a non-numeric arg: unchanged (their
 /// earlier diagnostics stand). A patch with no such inlet is returned unchanged (byte-identical).
 pub fn insert_binop_vars(patch: &Patch) -> Patch {
+    // Cycle 83 (B78 BF-5, quotes83 L22): for `-~` `/~` `max~` `min~`, pd2hv's k is 0.0 when the first argument
+    // is not a number (with its warning, [`binop_arg_warnings`]) and when there is no argument; with nothing on
+    // the right inlet that is hv2ir's `f_` with `__var_k~f` 0 (L25): exactly `<op> 0`.
+    let defaulted;
+    let patch = if patch.nodes.iter().any(|n| bf5_zero_arg(patch, n)) {
+        let mut p = patch.clone();
+        for n in p.nodes.iter_mut() {
+            if bf5_zero_arg(patch, n) {
+                if n.args.is_empty() {
+                    n.args.push(Arg::Num(0.0));
+                } else {
+                    n.args[0] = Arg::Num(0.0);
+                }
+            }
+        }
+        defaulted = p;
+        &defaulted
+    } else {
+        patch
+    };
     let sig_src = |i: usize| {
         patch
             .node(i)
@@ -306,7 +326,10 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
         let ctl_only = |es: &[&Edge]| !es.is_empty() && es.iter().all(|e| !sig_src(e.src_node));
         let left = ins(0);
         let left_ctl = ctl_only(&left);
-        if left_ctl {
+        // Cycle 83 (B78 BF-5, quotes83 L22 L23): pd2hv inserts the `var 0` into a LEFT inlet with NO connection
+        // too (`len(conns_left) == 0`): the left operand is 0 (`-~` `/~` `max~` `min~` only).
+        let left_none = left.is_empty() && BF5_SIG_BINOPS.contains(&n.name.as_str());
+        if left_ctl || left_none {
             todo.push((n.index, 0, 0.0, false));
         }
         let right = ins(1);
@@ -340,6 +363,7 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
         }
     }
     let first = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    let mut dead: Vec<usize> = Vec::new();
     for (next, (binop, inlet, k, clear)) in (first..).zip(todo) {
         p.nodes.push(Node {
             index: next,
@@ -369,7 +393,18 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
             dst_node: binop,
             dst_inlet: inlet,
         });
+        let bf2 = patch
+            .node(binop)
+            .map(|b| BF5_SIG_BINOPS.contains(&b.name.as_str()))
+            .unwrap_or(false);
         for e in moved {
+            // Cycle 83 (B78 BF-2, quotes83 L26): sVarf_onMessage ignores a message whose element 0 is not a
+            // float, so a `symbol x` / `set 3` message box into the var does nothing: its edge is dropped (and
+            // the box, if it fed nothing else, below).
+            if bf2 && patch.node(e.src_node).map(symbol_led_msg).unwrap_or(false) {
+                dead.push(e.src_node);
+                continue;
+            }
             p.edges.push(Edge {
                 src_node: e.src_node,
                 src_outlet: e.src_outlet,
@@ -381,7 +416,107 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
             p.nesting.insert(next, m);
         }
     }
+    while let Some(i) = dead.pop() {
+        let pure = p
+            .node(i)
+            .map(|n| n.kind == NodeKind::Placeholder && n.name == "msg")
+            .unwrap_or(false);
+        if !pure || p.edges.iter().any(|e| e.src_node == i) {
+            continue;
+        }
+        dead.extend(
+            p.edges
+                .iter()
+                .filter(|e| e.dst_node == i)
+                .map(|e| e.src_node),
+        );
+        p.edges.retain(|e| e.dst_node != i);
+        p.nodes.retain(|x| x.index != i);
+    }
     p
+}
+
+/// Cycle 83 (B78 BF-2 / BF-5): the signal binops whose unconnected-inlet, non-number-argument and symbol-message
+/// forms pdlang lowers as pd2hv does (`+~` `*~` `pow~` keep their earlier diagnostics: not verified this cycle).
+pub const BF5_SIG_BINOPS: [&str; 4] = ["-~", "/~", "max~", "min~"];
+
+/// Cycle 83 (BF-2, quotes83 L11 L26): a message box with ONE message whose element 0 is a symbol word (`symbol x`,
+/// `set 3`, `foo`; not a number, `bang`, `stop` or a `$N`): sVarf ignores it.
+pub fn symbol_led_msg(n: &Node) -> bool {
+    if n.kind != NodeKind::Placeholder || n.name != "msg" {
+        return false;
+    }
+    if n.body.iter().any(|t| t.contains(',') || t.contains(';')) {
+        return false;
+    }
+    match n.body.first() {
+        Some(t) => {
+            t.parse::<f64>().is_err()
+                && !matches!(t.as_str(), "bang" | "stop")
+                && !t.starts_with('$')
+                && !t.starts_with("\\$")
+                && t.chars()
+                    .next()
+                    .map(|c| c.is_ascii_alphabetic())
+                    .unwrap_or(false)
+        }
+        None => false,
+    }
+}
+
+/// Cycle 83 (B78 BF-5, quotes83 L22): a first argument Python's `float()` rejects (so pd2hv warns and uses 0):
+/// conservatively a token that starts with a letter and is not `inf` / `infinity` / `nan` (which `float()`
+/// accepts; hvcc then rejects them later, batch 10 sb29 / sb30).
+fn non_number_arg(a: &Arg) -> bool {
+    match a {
+        Arg::Num(_) => false,
+        Arg::Sym(s) => {
+            let l = s.trim_start_matches(['+', '-']).to_ascii_lowercase();
+            s.chars()
+                .next()
+                .map(|c| c.is_ascii_alphabetic())
+                .unwrap_or(false)
+                && !matches!(l.as_str(), "inf" | "infinity" | "nan")
+        }
+    }
+}
+
+/// Cycle 83 (B78 BF-5): a `-~` `/~` `max~` `min~` whose k pd2hv sets to 0: a non-number first argument, or no
+/// argument with NOTHING on the right inlet (a control-only right inlet keeps cycle 59's var).
+fn bf5_zero_arg(p: &Patch, n: &Node) -> bool {
+    if n.kind != NodeKind::Object || !BF5_SIG_BINOPS.contains(&n.name.as_str()) {
+        return false;
+    }
+    match n.args.first() {
+        Some(a) => non_number_arg(a),
+        None => !p
+            .edges
+            .iter()
+            .any(|e| e.dst_node == n.index && e.dst_inlet == 1),
+    }
+}
+
+/// Cycle 83 (B78 BF-5, quotes83 L22): pd2hv's warning for a non-number first argument of `-~` `/~` `max~` `min~`
+/// (`"<arg>" cannot be resolved to a number. Defaulting to zero.`), one per object, as `pdlang: warning:` lines.
+pub fn binop_arg_warnings(patch: &Patch) -> Vec<String> {
+    patch
+        .nodes
+        .iter()
+        .filter(|n| n.kind == NodeKind::Object && BF5_SIG_BINOPS.contains(&n.name.as_str()))
+        .filter_map(|n| match n.args.first() {
+            Some(a @ Arg::Sym(s)) if non_number_arg(a) => Some(format!(
+                "pdlang: warning: {}",
+                cerr(
+                    n,
+                    &format!(
+                        "\"{}\" cannot be resolved to a number. Defaulting to zero.",
+                        s
+                    )
+                )
+            )),
+            _ => None,
+        })
+        .collect()
 }
 
 /// Cycle 51: hvcc's GUI value objects, as pd2hv builds them, BEFORE the control layer sees the

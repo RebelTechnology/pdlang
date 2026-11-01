@@ -383,3 +383,13 @@ mod bp_list_cycle82_tests;
 /// unconnected inlet 0 of rpole~ rzero~ rzero_rev~ bp~ lowers (quotes82 P23-P28, quotes12 F19-F22 F41).
 #[cfg(test)]
 mod bf24_cycle82_tests;
+
+/// Cycle 83 (w1-lists, B91): a list into lop~'s cutoff / vcf~'s q (the stored cBinop k / moses threshold), and the
+/// static / `[metro]` routes into lop~ / hip~ (`harness/evidence/lists-cycle83/hvcc_quotes83.txt` L01-L21).
+#[cfg(test)]
+mod lop_vcf_list_cycle83_tests;
+
+/// Cycle 83 (w1-lists, B78 BF-2 / BF-5): `-~` `/~` `max~` `min~`: an unconnected left inlet, a missing / non-number
+/// argument, a symbol-led message into the var (quotes83 L22-L27).
+#[cfg(test)]
+mod sigbinop_bf_cycle83_tests;
