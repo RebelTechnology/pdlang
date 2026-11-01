@@ -2184,3 +2184,38 @@ section 42's Rule T, only with `PDLANG_ASSUME_PARAM_RANGE=1`; `QueuePlan::sr_flo
    without flushes or calls; the per-path state set is capped (512, then joined). The bound holds for sr >= 8 kHz when a
    metro spaces the resets. The fm harness does not map repeated-abstraction seeds (B-item proposed): `parityII78.py`'s
    mapping is II-specific (it reads the two `fmperc~` instances' creation args).
+
+## 44. The declared host-parameter range becomes the DEFAULT: a host contract (cycle 79, B-OP5 step 15, ESCALATE E1 answered A)
+
+1. **The decision.** The operator answered E1 (2026-11-01) with A: a host parameter's declared range is a host contract;
+   compile-time proofs may use it; input outside it is undefined behaviour, as in hvcc; emitted code and ABI unchanged;
+   range assumption is the DEFAULT, not an opt-in. The sample-rate floor is a separate point the answer does not decide.
+   The contract is written in `docs/STATE-ABI.md` ("Host parameter ranges are a host contract").
+2. **The flip.** `control::assume_param_range()` is true unless the compiler's environment holds
+   `PDLANG_ASSUME_PARAM_RANGE=0` (`range_switch_from`: only `"0"` opts out; unset or any other value = ON). Sections 41-43's
+   Rules I / T / T4 therefore run by default, in the same place in the pending-proof chain (last, only for a delay every
+   earlier rule refused). The opt-out is INTERNAL and measurement-only: no public flag, not part of the ABI. The 8 kHz floor
+   (`TIMED_SR_FLOOR_HZ`, `QueuePlan::sr_floor`) is unchanged. Unit tests keep setting the switch per thread; two new tests
+   (`e1_range_contract_is_default`, `e1_default_bounds_rule_i_probes`) pin the default.
+3. **Measured (harness/evidence/fm15-cycle79/, predicted.txt committed first).** compare-bin vs a debug master 219c4b5
+   (detached scratch worktree): this branch's default vs master ON -- corpus.txt 2472, master's corpus-errors 1164 (+ the
+   nine rows both compile, byte-compared in `logs/cmp_emits79.log`: 27 / 27 objects IDENTICAL), corpus-negative 336
+   identical, rc scan 0 / 293 changes; vs master OFF -- exactly the predicted nine rows now compile (p76a-c, j76b, p77a,
+   p77b, p78a, p78b, j78a) and n77's diagnostics differ (refused at the `pipe 100`, node 8, instead of the `pipe 1`, node
+   3; its corpus-errors regex follows), everything else identical; the opt-out vs master OFF -- 0 differences on all three
+   corpora + the rc scan. FascinationMachine I / III / IV / V objects identical to master OFF and ON; II compiles by
+   default and its objects equal master ON's.
+4. **Gated.** The nine rows left `harness/corpus-errors.txt` (sweep-err 203 -> 194) for gated paramvec probe rows with their
+   existing goldens (`fm15-cycle79/paramvec-rows.txt`, 163 -> 172 rows); the eight negatives (n76, n77, n78, j76a, nj76,
+   j77a, nj77, j78c) stay refusal rows, refused by default. FascinationMachine II joined the fm gate with its in-range
+   events (`fm12-cycle76/FascinationMachineII.events.txt`): PARITY MATCH aN = aW = inf; 5 of 5 FascinationMachine patches
+   gated. Its two `fmperc~` noise seeds are mapped by `param_vectors.hvcc_seeds`'s new STRUCTURAL check
+   (`structural_seed_order`: the k-th cRandom_init's constructor block must hold the f32 creation arguments that tell its
+   instance from every other same-class instance and none of theirs; unmappable = an error row, never a guess); a
+   swapped-seed control MISMATCHES (16.5 dB, `logs/swapII79.log`). Bench (bench71, 11 reps, informative): pdlang 199.9
+   ns/sample vs hvcc -O2 111.4 (1.80x slower, bytes identical); ARM `.text` 78 812 B vs 60 468 B (1.30) -- B80.
+5. **Limits.** The contract covers PARAMETER_IN receivers with a finite declared range only; an out-of-range host value is
+   undefined (no clamp is emitted; what the emitted queue then does is not measured). The proofs' own limits (sections
+   41-43: j76a, j78c conservative refusals) are unchanged. The structural seed check needs a numeric creation argument
+   that differs between instances, appearing in the instance's block before its random; instances with identical
+   arguments stay unmapped (an error row).
