@@ -373,3 +373,8 @@ mod queue_tabread_tests;
 /// comparison (`harness/evidence/ctlbin-cycle81/hvcc_quotes81.txt`).
 #[cfg(test)]
 mod binfull_cycle81_tests;
+
+/// Cycle 82 (w1-bp, B90): a list into bp~'s fc (element 1 = the cBinop_k's operand), hip~'s fc, and the refused
+/// lop~ / vcf~ lists (`harness/evidence/bp-cycle82/hvcc_quotes82.txt` P01-P22).
+#[cfg(test)]
+mod bp_list_cycle82_tests;
