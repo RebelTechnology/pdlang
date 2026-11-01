@@ -556,12 +556,13 @@ CTLVEC_FM73="$HARNESS/evidence/fm9-cycle73/probes"              # cycle 73: root
 CTLVEC_FM74="$HARNESS/evidence/fm10-cycle74/probes"             # cycle 74: shared run-time queue dispatch bodies (one receiver from two places, a re-entered body, timed paths into one)
 CTLVEC_JUDGE74="$HARNESS/evidence/judge-probes-cycle74/probes"  # the cycle-74 judge's j74a / j74b / nj74 (a shared queue body called with different run-time floats; a branch on that parameter)
 CTLVEC_FM75="$HARNESS/evidence/fm11-cycle75/probes"             # cycle 75: the pending proof's Rules P / R (exclusive spigot pair, a run-time metro period, a pipe delay and a metro period from one value; s48_r11's shape)
+CTLVEC_JUDGE75="$HARNESS/evidence/judge-probes-cycle75/probes"  # the cycle-75 judge's j75b (Rule R with a `* 0.75` scale, two messages per tick, the period changed at run time)
 HVCC_CONTROL="/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control"
 ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py args
   local bin="$1" t0 rc; shift
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
-  say "ctlvec-pdlang: harness/control_vectors.py --pdlang (99 hvcc control tests + 6 expect-error/-warning + 129 probes + 21 negatives + 20 long-render rows; cycle 73: + 5 probes + 2 negatives; cycle 74: + 6 probes + 2 negatives)"
+  say "ctlvec-pdlang: harness/control_vectors.py --pdlang (99 hvcc control tests + 6 expect-error/-warning + 129 probes + 21 negatives + 20 long-render rows; cycle 73: + 5 probes + 2 negatives; cycle 74: + 6 probes + 2 negatives; cycle 75: + 5 probes)"
   python3 "$HARNESS/control_vectors.py" --pdlang "$bin" --jobs 4 \
     --scratch "$KIROCREW_SCRATCH/pdlang_ctlvec_pdlang" \
     --probe "$CTLVEC_PROBES/p1_g_floats.pd" --probe "$CTLVEC_PROBES/p2_symbols_dollar.pd" \
@@ -687,7 +688,8 @@ ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py ar
     --probe "$CTLVEC_JUDGE74/j74a_shared_body_runtime_float_param.pd" --probe "$CTLVEC_JUDGE74/j74b_shared_body_branch_on_param.pd" \
     --probe-fail "$CTLVEC_JUDGE74/nj74_shared_body_param_frozen.pd" \
     --probe-it "3:$CTLVEC_FM75/p75a_metro_pipe_burst3_period_changed.pd" --probe "$CTLVEC_FM75/p75b_pair_gated_pipe.pd" \
-    --probe-it "3:$CTLVEC_FM75/p75c_runtime_tempo_pipe_metro.pd" --probe "$CTLVEC_FM75/p75d_s48_r11_metro_period_changed.pd" "$@"
+    --probe-it "3:$CTLVEC_FM75/p75c_runtime_tempo_pipe_metro.pd" --probe "$CTLVEC_FM75/p75d_s48_r11_metro_period_changed.pd" \
+    --probe-it "3:$CTLVEC_JUDGE75/j75b_pipe_three_quarter_period_two_per_tick.pd" "$@"
   rc=$?
   echo "ctlvec-pdlang wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "ctlvec-pdlang: a pdlang print trace differs from the golden / hvcc NONE, or the negative row was not rejected (rc=$rc)"
@@ -946,7 +948,7 @@ forms_gate_run () {
   local bin="$1" t0 rc
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
-  say "forms gate: harness/forms/gate.py (B-OP6 form inventory, every passing row of batch 1 + 2 + 3 + 4 + 5)"
+  say "forms gate: harness/forms/gate.py (B-OP6 form inventory, every passing row of batch 1 + 2 + 3 + 4 + 5 + 6)"
   python3 "$HARNESS/forms/gate.py" --pdlang "$bin" --scratch "$KIROCREW_SCRATCH/pdlang_forms_gate"
   rc=$?
   echo "forms gate wall time: $(( $(date +%s) - t0 )) s"
