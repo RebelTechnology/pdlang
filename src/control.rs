@@ -407,3 +407,7 @@ mod midirecv_cycle87_tests;
 /// Cycle 88 (w1-midisig): B99 (b), host MIDI I/O in a patch whose control part touches the signal graph.
 #[cfg(test)]
 mod midisig_cycle88_tests;
+
+/// Cycle 89 (w2-midiout): B99 (a) `midiout` and B99 (c) a user `[s __hv_<x>out @hv_param]` of a list.
+#[cfg(test)]
+mod midiout_cycle89_tests;

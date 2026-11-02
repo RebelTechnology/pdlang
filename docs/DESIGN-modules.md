@@ -40,7 +40,7 @@ that module, not the whole tree. The map and the move's proofs are in `harness/e
 | `plan.rs` | `impl ControlPlan`: which path a patch takes (static / timed / sig->ctl / queue) and the plan builders. Also `random_step` and `ms2samples`. `midi_signal_plan` (cycle 88, B99 (b)): a MIDI patch (input object, user `[r __hv_<x>in]` or output object) whose control part meets the signal graph takes the host-parameter path's coupling rules (`params.rs` `param_coupling_*`, `queue_plan_with_signal_cells`); any other coupling is refused with the MIDI text + the failing edge. |
 | `timed.rs` | The TIMED static class: symbolic timestamps (`TsExpr`), `TimedPlan`, the timed `impl Sim`, decision-tree exploration over sample rates, `TIMED_*` refusals. |
 | `libs.rs` | The verbatim hvcc libs/pd sources (`LIB_METRO` ... `LIB_POLYTOUCHOUT`) that the expansions read. |
-| `host.rs` | Run-time queue diagnostics (`QUEUE_*_REFUSAL`), `HostEvent`, and the MIDI input / output classes. `is_midi_in_recv` (cycle 87, B98): a receive of one of the 8 MIDI input receiver names is a host receiver with or without a MIDI input object. |
+| `host.rs` | Run-time queue diagnostics (`QUEUE_*_REFUSAL`), `HostEvent`, and the MIDI input / output classes. `is_midi_in_recv` (cycle 87, B98): a receive of one of the 8 MIDI input receiver names is a host receiver with or without a MIDI input object. Cycle 89 (B99 (a) + (c)): `midiout` is the seventh MIDI output class (`MIDI_OUT_CLASSES`, `LIB_MIDIOUT` in `libs.rs`, `midi_lib` in `params.rs`); `MIDI_OUT_SENDS` lists 8 host output sends, `__hv_midiout` and `__hv_midioutport` with `HOST_SEND_ANY` (the message passes as it arrives; `qsim.rs` `s` branch); `has_midi_out_send` / `host_send_of`: a USER `s __hv_<x>out @hv_param` is a host output call too (`plan.rs` routes such a patch to the queue like a MIDI object; the dac~-less diagnostic in `slice0/build.rs` names the control cause); texts `HOST_SEND_SHAPE_REFUSAL`, `HOST_SEND_ANY_SHAPE_REFUSAL`, `MIDI_SEND_SIGNAL_REFUSAL`. |
 | `params.rs` | Host parameters (`extern_decl`, `HostParam`, `host_params`), the queue path's signal coupling (`q_*_target`, `param_coupling_*`), `env~` args, `random` seeds. |
 | `queue.rs` | The run-time queue program (`QV`, `QE`, `QStmt`, `QTarget`, `QueuePlan`), `rt_binop` / `rt_unop`, and the reference machine `QMachine` (`QueuePlan::run`). |
 | `queue_libs.rs` | Queue-path libs/pd templates and `expand_queue`. |
@@ -50,7 +50,7 @@ that module, not the whole tree. The map and the move's proofs are in `harness/e
 | `rule_t.rs` | Rule T: the pass-2 elapsed-time walk and the restartable-feeder bound. |
 | `t4.rs` | T4: the per-burst counting bound. |
 | `build_queue.rs` | Shared dispatch bodies (outlining) and `build_queue`, the queue path's entry point. Also the queue table helpers. |
-| `*tests.rs` | 19 unit-test modules at cycle 80 (`tests`, `timed_tests`, `queue_tests`, `strict_tests`, `binop_var_tests`, ...), plus one per later cycle's topic (e.g. `hvinit_cycle85_tests`, `midirecv_cycle87_tests`). |
+| `*tests.rs` | 19 unit-test modules at cycle 80 (`tests`, `timed_tests`, `queue_tests`, `strict_tests`, `binop_var_tests`, ...), plus one per later cycle's topic (e.g. `hvinit_cycle85_tests`, `midirecv_cycle87_tests`, `midisig_cycle88_tests`, `midiout_cycle89_tests`: `midiout` and the user out-extern list sends, quotes `harness/evidence/midiout-cycle89/hvcc_quotes89.txt`). |
 
 ## `slice0` — the signal graph walk and IR emission
 

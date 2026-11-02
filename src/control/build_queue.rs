@@ -434,15 +434,9 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
     };
     let mut send_name: HashMap<usize, String> = HashMap::new();
     let mut bus: HashMap<String, Vec<usize>> = HashMap::new();
-    // Cycle 55 (B60 step 2): `midiout` stays refused; every `s __hv_<x>out @hv_param` (the MIDI
-    // output abstractions' extern sends, quotes [P1]) is a host output call.
-    if let Some(n) = p
-        .nodes
-        .iter()
-        .find(|n| n.kind == NodeKind::Object && n.name == "midiout")
-    {
-        return Err(cerr(n, MIDIOUT_REFUSAL));
-    }
+    // Cycle 55 (B60 step 2): every `s __hv_<x>out @hv_param` (the MIDI output abstractions' extern sends, quotes
+    // [P1]) is a host output call. Cycle 89 (B99 (a)): `midiout` (expanded above from its libs/pd text) is one of
+    // those abstractions, and `__hv_midiout` / `__hv_midioutport` are two more such sends.
     let mut host_send: HashMap<usize, (u32, u32)> = HashMap::new();
     // Cycle 58 (B60 step 3): the host parameters (extern receives / sends) of the expanded patch.
     let (params, param_recv, param_send) = host_params(&p)?.unwrap_or_default();

@@ -397,6 +397,8 @@ pub(super) const LOWERED_CONTROL: &[&str] = &[
     "pgmout",
     "touchout",
     "polytouchout",
+    // Cycle 89 (B99 (a)): libs/pd/midiout.pd on the run-time queue path.
+    "midiout",
 ];
 
 /// Classes whose box is output-neutral in hvcc when it has NO connection (quoted):

@@ -929,3 +929,23 @@ pub(super) const LIB_POLYTOUCHOUT: &str = r#"#N canvas 259 393 278 331 10;
 #X connect 9 1 0 1;
 #X connect 9 2 2 0;
 "#;
+
+// Cycle 89 (w2-midiout, B99 (a)): hvcc's libs/pd/midiout.pd, VERBATIM (harness/evidence/midiout-cycle89/hvcc_quotes89.txt
+// MO02). Its data inlet reaches `s __hv_midiout @hv_param` DIRECTLY (any message, unchanged); its port goes through
+// `[f \$1]` (also fed by the loadbang) to `s __hv_midioutport @hv_param`. Both sends are EXTERN sends, so on the
+// run-time queue path they are HOST OUTPUT calls (`QStmt::HostSend`, `pdlang_host_send`).
+/// `hvcc/interpreters/pd2hv/libs/pd/midiout.pd`, verbatim.
+pub(super) const LIB_MIDIOUT: &str = r#"#N canvas 1026 489 417 247 10;
+#X obj 56 62 inlet data;
+#X obj 140 63 inlet port;
+#X obj 56 190 s __hv_midiout @hv_param;
+#X obj 140 161 s __hv_midioutport @hv_param;
+#X text 33 28 data packed in message;
+#X obj 152 95 loadbang;
+#X obj 140 130 f \$1;
+#X text 223 66 port is on separate Heavy send;
+#X connect 0 0 2 0;
+#X connect 1 0 6 0;
+#X connect 5 0 6 0;
+#X connect 6 0 3 0;
+"#;

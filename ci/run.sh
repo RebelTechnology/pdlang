@@ -107,6 +107,12 @@ PATCH="/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal/tes
 BUILD="$KIROCREW_SCRATCH/pdlang_ci_build"
 mkdir -p "$BUILD"
 
+# hvcc reference store (cycle 89, BACKLOG B-OP1; harness/refcache.py, docs/TOOLCHAIN.md): every harness
+# process appends its cache events to this file; ONE summary line is printed when the run ends.
+export PDLANG_REFCACHE_STATS="$KIROCREW_SCRATCH/refcache-stats.$$"
+: > "$PDLANG_REFCACHE_STATS"
+trap 'python3 "$HARNESS/refcache.py" summary "$PDLANG_REFCACHE_STATS"; rm -f "$PDLANG_REFCACHE_STATS"' EXIT
+
 say()  { printf '\n=== %s ===\n' "$*"; }
 fail() { printf '\nCI FAIL: %s\n' "$*" >&2; exit 1; }
 
@@ -146,6 +152,8 @@ quick () {
   python3 "$HARNESS/test_control_vectors.py" || fail "harness/test_control_vectors.py failed"
   say "harness self-test (harness/test_control_model.py: the timed control model's queue / timestamp arithmetic, cycle 44)"
   python3 "$HARNESS/test_control_model.py" || fail "harness/test_control_model.py failed"
+  say "harness self-test (harness/test_refcache.py: hvcc reference store key / atomic write / verify / corrupt entry, cycle 89)"
+  python3 "$HARNESS/test_refcache.py" || fail "harness/test_refcache.py failed"
   echo "quick tier: PASS"
 }
 
@@ -955,7 +963,7 @@ forms_gate_run () {
   local bin="$1" t0 rc
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
-  say "forms gate: harness/forms/gate.py (B-OP6 form inventory, every passing row of batch 1-19 + the cycle-81 binop, cycle-82 B90, cycle-83 B91, cycle-84 B92, cycle-85 B95, cycle-86 B78d, cycle-87 B98 and cycle-88 B99 rows; legs sig ctl par midi)"
+  say "forms gate: harness/forms/gate.py (B-OP6 form inventory, every passing row of batch 1-19 + the cycle-81 binop, cycle-82 B90, cycle-83 B91, cycle-84 B92, cycle-85 B95, cycle-86 B78d, cycle-87 B98, cycle-88 B99 and cycle-89 B99a rows; legs sig ctl par midi)"
   python3 "$HARNESS/forms/gate.py" --pdlang "$bin" --scratch "$KIROCREW_SCRATCH/pdlang_forms_gate"
   rc=$?
   echo "forms gate wall time: $(( $(date +%s) - t0 )) s"

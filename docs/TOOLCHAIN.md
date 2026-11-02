@@ -57,7 +57,8 @@ worktree root (rw), the hvcc checkout (ro), and `$KIROCREW_SCRATCH` (rw; cargo
 home, cargo target dir, HOME and every build/render). It runs as the HOST
 uid:gid, so nothing in the tree or scratch becomes root-owned (checked: 0 files
 not owned by the host user after a full run). Overrides: `PDLANG_IMAGE`,
-`PDLANG_HVCC_SRC`, `KIROCREW_SCRATCH`.
+`PDLANG_HVCC_SRC`, `KIROCREW_SCRATCH`, and (cycle 89) `PDLANG_REFCACHE` / `PDLANG_REFCACHE_DIR`
+(see "The hvcc reference store" below).
 
 ## The wasm oracle in and out of the container (cycle 30, Plan D54)
 
@@ -75,6 +76,73 @@ not owned by the host user after a full run). Overrides: `PDLANG_IMAGE`,
   under `$WASMTIME` / the host wasmtime v13.
 - `EMCC_MODE=direct|docker` forces a mode. Both modes produced byte-identical
   hvcc renders on 11 patches (evidence `harness/evidence/wasm-reproof-cycle30.txt` §2).
+
+## The hvcc reference store (cycle 89, BACKLOG B-OP1 step 1)
+
+Every gate used to regenerate hvcc's references (hvcc codegen, gcc build + render, emcc build + wasmtime
+render) for every row of every run. `harness/refcache.py` keeps what the harness READS from an hvcc build in a
+content-addressed store, so a later run with an identical key reuses it. Step 1 covers the **sweep route**
+(`harness.render_n`, `emcc_oracle.render_n_emcc`, `harness.gen_info`: `ci/run.sh sweep`, `sweep-neg`, the quick
+sweep of `full`, forms `sig`, the two parity legs) and the **control route** (`control_vectors.hvcc_ctl_ref`:
+`ctlvec-pdlang`, `cyclone`, forms `ctl`). Not yet cached (step 2): `param_vectors.py`, `midi_vectors.py`,
+`fm_report.py` (so `paramvec`, `midivec`, `fm-gate`, forms `par` / `midi`), the hvcc-only `ctlvec` tier,
+`control_model.py`, `delay_model.py`. `sweep-err` never runs hvcc.
+
+- **Where.** `/work/crew/workspace/pdlang-cache/hvcc-refs` (operator's path, a sibling of the
+  repo and of `pdlang-worktrees/`, untracked). `ci/container.sh` creates it when missing and mounts it
+  read-write at the same path, and passes the image ID (`PDLANG_IMAGE_ID`). `PDLANG_REFCACHE_DIR` overrides
+  the path (tests, a fresh store for a cold run). Layout: `entries/<key>/` (artifact files + `manifest.json`),
+  `tmp/` (writers' staging).
+- **Key** = sha256 of the canonical JSON of: the route and artifact kind; the `.pd` file name and the sha256 of it
+  and of every abstraction it can load (`pd_inputs`: whitespace / `;` tokens of each loaded file are looked up as
+  `<dir>/<token>.pd` in the patch's directory and in each `#X declare -path`, transitively; hvcc's own `libs/` are
+  in the tree hash; an unrelated `.pd` next to it is not in the key); geometry (sr, bs, blocks, or iterations and
+  the `--probe-sr` rate); the hvcc seed pin; the build index `i` of `render_n` (an `--n 4` run has four entries);
+  `cc` / `emcc` and the build policy on the control route; the container image ID; the sha256 of the hvcc checkout
+  the venv python imports (everything but `.git`, `__pycache__`, `*.pyc`) and its commit; the sha256 of
+  `harness/refcache.py`; and the code that generates, builds or runs hvcc for that route: `harness.py` +
+  `render_driver.c` (native), plus `emcc_oracle.py` and the emcc / wasmtime paths (emcc), or the source text of
+  `run_hvcc`, `judge_notifs`, `build_heavy`, `hvcc_emcc_trace`, `_run`, `_lines`, `_no_core`, `hvcc_ctl_ref`,
+  `TestCall`, the hvcc driver script, the flag lists and the template main (control), or the B31 dead-fma
+  pass and its patterns (`gen-info`). The absolute location of the patch is not in the key.
+- **Stored** (values, not hvcc's C: hvcc names every object with a fresh random id at each build, so its C text
+  differs between two builds of one patch, measured cycle 89): native / emcc render = `out.f32` bytes +
+  `seeds.json` (+ `status.txt` for emcc); `gen-info` = seeds, `__hv_fma_f` count, the B31 analysis;
+  `ctl-ref` = hvcc's notifications dict, the native `HV_SIMD_NONE` trace lines, the emcc trace lines.
+  Failures (hvcc / gcc / emcc / wasmtime errors) are never stored; a build whose C has a `cRandom_init` and no
+  pinned seed is a random draw and is never stored (`bypass`).
+- **Modes** (`PDLANG_REFCACHE`, internal, no public flag): `on` (default) reads, and writes misses; `off` never
+  touches the store (today's behaviour exactly); `verify` rebuilds every reference and requires it to equal
+  the stored entry byte for byte: a difference raises `RefCacheMismatch` (`REFCACHE VERIFY MISMATCH key=<sha>
+  kind=<k> pd=<name>: <artifact>: stored N B vs fresh M B, first differing byte K`), the row / run FAILS, the entry
+  is never overwritten; a key with no entry is built and written like `on`. A missing / unwritable store dir, or
+  no image ID (not run through `ci/container.sh`), behaves as `off` with one warning line per process. A
+  damaged entry (size / sha256 / manifest mismatch) is reported (`CORRUPT entry <key>`), discarded and rebuilt
+  in `on`, a failure in `verify`.
+- **Summary line.** `ci/run.sh` prints one line when it ends (also on failure):
+  `refcache: mode=on dir=... hits=H misses=M writes=W verified=V verify_mismatches=X corrupt=C bypass=B`
+  (`python3 harness/refcache.py summary <stats file> --by-kind` adds the per-kind split; the stats file is
+  `$KIROCREW_SCRATCH/refcache-stats.<pid>`, one line per event, appended by every harness process).
+- **The judge's cold check.** After any hvcc, toolchain, image, harness or shim change, and every few cycles:
+  `PDLANG_REFCACHE=verify bash ci/run.sh full` (or `sweep`, `ctlvec-pdlang`, `cyclone`, `forms-gate`). Every cached
+  reference is rebuilt from scratch and compared with the store; exit non-zero names the key of any difference.
+  Then the store is wrong: remove the named `entries/<key>` (or the whole store) and find out why before trusting
+  any cached run. A store that has never been verified after a toolchain change is not evidence.
+- **What a hit is NOT.** The stored references are one sample of each build. A stability run (the build-to-build
+  spread of hvcc itself) needs fresh builds: `sweep.py` with `--n` or `--emcc-n` above 1 switches the store off
+  by itself (it prints `hvcc reference store OFF`; `PDLANG_REFCACHE=verify` stays on). The direct
+  `harness.py --n K` and `emcc_oracle.py --n K` self-checks (K above 1) do NOT; run them with
+  `PDLANG_REFCACHE=off`, as any hvcc / toolchain investigation. `verify` is the stronger determinism test: it
+  rebuilds everything and compares byte for byte.
+- **Housekeeping.** Any change to a file in the key leaves the old entries unused. A hit touches its
+  `manifest.json`, so `python3 harness/refcache.py gc --older-than-days 30` removes entries nobody read for 30
+  days (and killed writers' staging dirs older than a day); `python3 harness/refcache.py info` prints the entry
+  count and bytes. Measured size (cycle 89, after one cold `full`): 5348 entries, 833 MB (render entries
+  ~0.37 MB each: 100 blocks x 480 x 2 ch x 4 B; `ctl-ref` ~2.6 KB; `gen-info` ~50 B), 863 MB on disk. Every new
+  forms row adds two render entries (~0.75 MB); a change to a file in the key orphans the render entries (~0.8 GB):
+  run `gc --older-than-days N` now and then.
+- **Tests.** `python3 harness/test_refcache.py` (in `ci/run.sh quick`): key inputs, atomic write (crash, killed
+  writer, concurrent writers), verify, damaged entries, off == miss == hit == verify for each wired function.
 
 ## What the host still needs
 

@@ -163,3 +163,81 @@ fn host_send_import_only_when_needed() {
     assert!(m.get_function("pdlang_host_send").is_some());
     assert!(m.get_function("pdlang_send_message").is_none());
 }
+
+/// Cycle 89 (w2-midiout, B99 (a) + (c); quotes harness/evidence/midiout-cycle89/hvcc_quotes89.txt MO02 MO05 MO10): the
+/// JIT's host output calls of `midiout` (the data message as it arrives: a float, a list of 3 bytes, a bang = no floats; the
+/// port at init and on its inlet; a MIDI thru) and of a USER send of a LONGER list equal the reference machine's, for block
+/// partitions 1024 and 1,7,64,480,13; and the calls themselves are the ones the rule names.
+#[test]
+fn jit_equals_reference_midiout_and_user_sends() {
+    let h_data = 0x6511_DE55u32;
+    let h_port = 0x1657_07E4u32;
+    let h_note = 0x0D1D_4AC2u32;
+    let midiin = "149631be";
+    let cases: Vec<(&str, String, String)> = vec![
+        (
+            "a list of 3 bytes, a float and a bang into the data inlet, a port 2 at init",
+            "#N canvas 0 0 100 100 10;\n#X obj 0 0 midiout 2;\n#X obj 0 30 loadbang;\n#X msg 0 60 144 60 100;\n#X msg 60 60 7;\n#X msg 100 60 bang;\n#X connect 1 0 2 0;\n#X connect 1 0 3 0;\n#X connect 1 0 4 0;\n#X connect 2 0 0 0;\n#X connect 3 0 0 0;\n#X connect 4 0 0 0;\n".into(),
+            "process 1024\n".into(),
+        ),
+        (
+            "host MIDI thru, two bytes at two timestamps",
+            "#N canvas 0 0 100 100 10;\n#X obj 0 0 midiin;\n#X obj 0 30 midiout;\n#X connect 0 0 1 0;\n".into(),
+            format!("send {m} 0 144 0\nsend {m} 10 128 0\nprocess 1024\n", m = midiin),
+        ),
+        (
+            "the port inlet after a byte",
+            "#N canvas 0 0 100 100 10;\n#X obj 0 0 midiin;\n#X obj 0 30 midiout;\n#X obj 90 0 ctlin;\n#X connect 0 0 1 0;\n#X connect 2 0 1 1;\n".into(),
+            format!(
+                "send {m} 0 144 0\nsend 41be0f9c 2 5 7 0\nsend {m} 4 60 0\nprocess 1024\n",
+                m = midiin
+            ),
+        ),
+        (
+            "a user noteout send of a 4-float list",
+            "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X msg 0 30 60 100 3 9;\n#X obj 0 60 s __hv_noteout @hv_param;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n".into(),
+            "process 1024\n".into(),
+        ),
+    ];
+    for (what, pd, evs) in &cases {
+        let ev = events(evs);
+        let want = reference(pd, &ev);
+        assert!(!want.is_empty(), "{}", what);
+        assert_eq!(jit(pd, &ev, &[1024]), want, "{}", what);
+        assert_eq!(jit(pd, &ev, &[1, 7, 64, 480, 13]), want, "{}", what);
+    }
+    // The first case, call by call (the order among the init-instant calls is hvcc's init order, not pinned here).
+    let (_, pd, evs) = &cases[0];
+    let got = jit(pd, &events(evs), &[1024]);
+    let data: Vec<&Vec<f32>> = got.iter().filter(|c| c.1 == h_data).map(|c| &c.2).collect();
+    assert_eq!(
+        data,
+        [&vec![144.0, 60.0, 100.0], &vec![7.0], &Vec::<f32>::new()]
+    );
+    let port: Vec<&Vec<f32>> = got.iter().filter(|c| c.1 == h_port).map(|c| &c.2).collect();
+    assert_eq!(port, [&vec![2.0]]);
+    // The last case: the whole 4-float list reaches the host (the test hook reads the first 3).
+    let (_, pd, evs) = &cases[3];
+    let got = jit(pd, &events(evs), &[1024]);
+    assert_eq!(got, [(0, h_note, vec![60.0, 100.0, 3.0, 9.0])]);
+}
+
+/// Cycle 89: the import exists in a module with `midiout` and in one with only a USER `s __hv_<x>out @hv_param`; a user
+/// `s __hv_midiout @hv_param` is no host parameter (no descriptor), as hvcc filters it from its out parameters (MO15).
+#[test]
+fn host_send_import_for_midiout_and_user_sends() {
+    let ctx = Context::create();
+    let build = |pd: &str| {
+        build_ctx_module_from_graph_seeded(&ctx, "t", &pdparse::parse_patch(pd).unwrap(), None)
+            .unwrap()
+    };
+    let m = build("#N canvas 0 0 100 100 10;\n#X obj 0 0 midiin;\n#X obj 0 30 midiout;\n#X connect 0 0 1 0;\n");
+    assert!(m.get_function("pdlang_host_send").is_some());
+    assert!(m.get_function("pdlang_param_info").is_none());
+    let m = build("#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X msg 0 30 144;\n#X obj 0 60 s __hv_midiout @hv_param;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n");
+    assert!(m.get_function("pdlang_host_send").is_some());
+    assert!(m.get_function("pdlang_param_info").is_none());
+    // a plain (non-extern) send to the same name is no host call.
+    let m = build("#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X msg 0 30 144;\n#X obj 0 60 s __hv_midiout;\n#X obj 90 60 r __hv_midiout;\n#X obj 90 90 print r;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n");
+    assert!(m.get_function("pdlang_host_send").is_none());
+}
