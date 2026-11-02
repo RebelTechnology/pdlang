@@ -1965,7 +1965,11 @@ mod legacy {
                                 Vec::new()
                             };
                             // Cycle 61: `adc~` keeps its raw channel tokens too (pdparse.rs).
-                            let body = if (name == "dac~" || name == "adc~" || name == "print")
+                            // Cycle 85 (B95 / B58): `loadbang` / `r __hv_init` too (pdparse).
+                            let body = if (name == "dac~"
+                                || name == "adc~"
+                                || name == "print"
+                                || pdparse::keeps_hv_init_raw(&name, toks.get(5).copied()))
                                 && toks.len() > 5
                             {
                                 toks[5..].iter().map(|t| (*t).to_string()).collect()

@@ -684,7 +684,8 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Strin
         // connection for connection (file order). Inlets by x: obj 0 (x39) = 0,
         // obj 10 (x170) = 1; one outlet (obj 6).
         "until" => {
-            abs_args(n, &[])?;
+            // Cycle 85 (un13): until.pd has no `$n` and no @hv_arg (quotes init-cycle85 J28-J30): hvcc parses
+            // `[until 5]` as the same graph as `[until]`, so any creation args are ignored, as hvcc does.
             tmpl(
                 vec![
                     TObj::Inlet(0),              // 0 inlet

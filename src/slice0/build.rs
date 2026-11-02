@@ -220,7 +220,11 @@ fn build_graph_module<'ctx>(
     // reading is not proven is left as it was, so its refusal is unchanged).
     // Cycle 56: a message into a cyclone bitwise abstraction goes nowhere in hvcc (dropped, with
     // the message chain that only fed it); every other patch is unchanged.
-    let cyc = crate::control::drop_cyclone_bitwise_messages(patch);
+    // Cycle 85 (B95): a user `[r __hv_init]` is an init receiver: rewritten into a marked loadbang node
+    // (control::lower_hv_init) before every other rewrite, so every path fires it with the init bang. A patch
+    // without one is unchanged.
+    let hvi = crate::control::lower_hv_init(patch)?;
+    let cyc = crate::control::drop_cyclone_bitwise_messages(&hvi);
     // Cycle 82 (B78 BF-24): a message into a plain [inlet~] of rpole~ rzero~ rzero_rev~ cpole~ czero~ czero_rev~ (or
     // bp~'s inlet 0) goes nowhere in hvcc: dropped, with one warning per object on stderr.
     let (cyc, plain_warns) = crate::control::drop_plain_inlet_messages(&cyc);
