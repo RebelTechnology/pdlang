@@ -853,11 +853,17 @@ mod tests {
                         "obj" => {
                             let name = raw(4).unwrap_or_default();
                             let args = a.iter().skip(5).map(|t| raw_arg(t, src)).collect();
-                            let body = if (name == "dac~" || name == "print") && a.len() > 5 {
-                                a[5..].iter().map(|t| t.raw(src).into_owned()).collect()
-                            } else {
-                                Vec::new()
-                            };
+                            // Cycle 85: `loadbang` / `r __hv_init` keep raw tokens (pdparse).
+                            let hv_init = pdparse::keeps_hv_init_raw(
+                                &name,
+                                a.get(5).map(|t| t.raw(src).into_owned()).as_deref(),
+                            );
+                            let body =
+                                if (name == "dac~" || name == "print" || hv_init) && a.len() > 5 {
+                                    a[5..].iter().map(|t| t.raw(src).into_owned()).collect()
+                                } else {
+                                    Vec::new()
+                                };
                             push(
                                 &mut p,
                                 PNode {

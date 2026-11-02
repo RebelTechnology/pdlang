@@ -448,7 +448,8 @@ pub fn adc_channels(n: &pdparse::Node) -> Result<Vec<usize>, String> {
 /// front-end rewrites `build_graph_module` applies first, and the class check with env~ admitted; the route a real
 /// emit takes may report a different (earlier) text (B26).
 pub fn queue_diag(patch: &Patch) -> Result<String, String> {
-    let cyc = crate::control::drop_cyclone_bitwise_messages(patch);
+    let hvi = crate::control::lower_hv_init(patch)?;
+    let cyc = crate::control::drop_cyclone_bitwise_messages(&hvi);
     let cyc = crate::control::drop_plain_inlet_messages(&cyc).0;
     let cyc = crate::control::insert_cyclone_cmp_vars(&cyc);
     let cyc = crate::control::insert_binop_vars(&cyc);
@@ -472,7 +473,11 @@ pub fn queue_diag(patch: &Patch) -> Result<String, String> {
 /// Cycle 67 (measurement only, `pdlang dev queue-diag --all`): [`crate::control::queue_census`] after the same
 /// front-end rewrites as [`queue_diag`]: every reason the run-time queue path refuses the patch, one per line.
 pub fn queue_census(patch: &Patch) -> Vec<String> {
-    let cyc = crate::control::drop_cyclone_bitwise_messages(patch);
+    let hvi = match crate::control::lower_hv_init(patch) {
+        Ok(p) => p,
+        Err(e) => return vec![e],
+    };
+    let cyc = crate::control::drop_cyclone_bitwise_messages(&hvi);
     let cyc = crate::control::drop_plain_inlet_messages(&cyc).0;
     let cyc = crate::control::insert_cyclone_cmp_vars(&cyc);
     let cyc = crate::control::insert_binop_vars(&cyc);

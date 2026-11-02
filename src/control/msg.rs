@@ -17,12 +17,20 @@ pub(super) const LIST_DEL_REFUSAL: &str =
     "a `list` object reached from a scheduled del bang is not \
      supported (only the loadbang instant folds hvcc's `__list`)";
 
+/// Cycle 85: why a `symbolatom` is refused (it is not host input: hvcc wires no send / receive for one).
+pub const SYMBOLATOM_REFUSAL: &str = "a `symbolatom` is libs/pd/symbolatom.pd = [symbol $1] with $1 = the \
+     class name (hvcc wires no send / receive for it): a symbol-valued `__var` (it starts as hash(symbolatom)), \
+     which pdlang does not lower";
+
 /// A short reason for a control class outside the static schedule (section 5).
 pub(super) fn refused_reason(n: &Node) -> Option<&'static str> {
     let nm = n.name.as_str();
     if n.kind == NodeKind::Placeholder {
         return match nm {
-            "floatatom" | "symbolatom" => Some("a GUI atom is runtime / host input"),
+            "floatatom" => Some("a GUI atom is runtime / host input"),
+            // Cycle 85: batch 15 found the shared text FALSE for a symbolatom (hvcc wires no send / receive for it,
+            // quotes init-cycle85 J26 / J27): it is libs/pd [symbol $1], a symbol `__var` (BF-16).
+            "symbolatom" => Some(SYMBOLATOM_REFUSAL),
             "msg" | "text" | "restore" => None,
             _ => Some("not part of the static loadbang schedule"),
         };

@@ -210,6 +210,14 @@ impl Patch {
     }
 }
 
+/// Cycle 85 (B95 / B58): an object whose raw arg tokens are kept in `body`: a `loadbang`
+/// (libs/pd/loadbang.pd passes its argument TEXT to `r __hv_init \$1`) and a control
+/// `r` / `receive` of the name `__hv_init` (pd2hv's PdReceiveObject takes int() of the
+/// argument string as the receiver's priority; quotes init-cycle85 J02, J06).
+pub fn keeps_hv_init_raw(name: &str, first_arg: Option<&str>) -> bool {
+    name == "loadbang" || (matches!(name, "r" | "receive") && first_arg == Some("__hv_init"))
+}
+
 /// `inf` / `infinity` / `nan` text (any case, optional sign) that `f64::from_str`
 /// accepts: a token with no decimal digit that still parses as a number.
 pub fn is_nonfinite_text(t: &str) -> bool {
@@ -1010,7 +1018,13 @@ fn parse_flat_opts(text: &str, nested: bool) -> Result<Patch, ParseError> {
                         // the arg TEXT: `print 1.50` prints `1.50:`).
                         // Cycle 61 (B66): `adc~` keeps its raw channel tokens like `dac~`
                         // (the same PdAudioIoObject int() parse, quotes adc-cycle61 [P2]).
-                        let body = if (name == "dac~" || name == "adc~" || name == "print")
+                        // Cycle 85 (B95 / B58): `loadbang` and `r` / `receive __hv_init` keep
+                        // their raw arg tokens too: hvcc's receiver priority is int() of the
+                        // argument TEXT (quotes init-cycle85 J02, J06).
+                        let body = if (name == "dac~"
+                            || name == "adc~"
+                            || name == "print"
+                            || keeps_hv_init_raw(&name, toks.get(5).copied()))
                             && toks.len() > 5
                         {
                             toks[5..].iter().map(|t| (*t).to_string()).collect()

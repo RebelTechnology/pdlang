@@ -270,17 +270,15 @@ fn several_loadbangs_hvcc_order() {
     );
 }
 
-/// Cycle 49: a loadbang creation arg is its receiver's priority: refused beside
-/// another loadbang; alone it changes nothing (one receiver) and stays accepted.
+/// Cycle 49: a loadbang creation arg is its receiver's priority. Cycle 85 (B58): it is ordered as hvcc
+/// orders it (an explicit 5 below the plain loadbang's 2000 - 2), no longer refused.
 #[test]
-fn loadbang_priority_arg_refused_when_several() {
-    let two = "#N canvas 0 0 100 100 10;\n#X obj 10 10 loadbang 5;\n#X obj 10 40 print;\n\
-                   #X obj 90 10 loadbang;\n#X connect 0 0 1 0;\n#X connect 2 0 1 0;\n";
-    let e = build(two).unwrap_err();
-    assert!(e.contains(LOADBANG_PRIORITY_ARG_REFUSAL), "{}", e);
-    assert!(e.contains("`loadbang` (node 0)"), "{}", e);
+fn loadbang_priority_arg_ordered_when_several() {
+    let two = "#N canvas 0 0 100 100 10;\n#X obj 10 10 loadbang 5;\n#X obj 10 40 print a;\n\
+                   #X obj 90 10 loadbang;\n#X obj 90 40 print b;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n";
+    assert_eq!(prints(two), vec!["b: bang", "a: bang"]);
     let two_plain = two.replace("loadbang 5", "loadbang");
-    assert_eq!(prints(&two_plain), vec!["print: bang", "print: bang"]);
+    assert_eq!(prints(&two_plain), vec!["a: bang", "b: bang"]);
 }
 
 /// Cycle 49: a numeric `symbol` is libs/pd/symbol.pd's `__var` (cVar_init_f): bang

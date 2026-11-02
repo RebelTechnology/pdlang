@@ -205,9 +205,9 @@ fn section5_hard_errors() {
         "{}",
         e
     );
-    // > 1 loadbang (cycle 49: lowered in hvcc's order; a priority arg is refused)
-    let e = err("#X obj 50 50 loadbang 3;\n");
-    assert!(e.contains(LOADBANG_PRIORITY_ARG_REFUSAL), "{}", e);
+    // > 1 loadbang (cycle 49: lowered in hvcc's order; cycle 85 (B58): a priority arg is ordered as hvcc
+    // orders it, no longer refused)
+    assert!(plan_static(&format!("{}{}", head, "#X obj 50 50 loadbang 3;\n")).is_ok());
     // self-retriggering del
     let e = err(
         "#X obj 50 50 del 10;\n#X obj 50 80 t b b;\n#X connect 0 0 3 0;\n\
@@ -1502,7 +1502,11 @@ fn list_refusals() {
     assert!(err("list split", &[("symbol x", 1), ("1 2", 0)], &["L"]).contains("SYMBOL"));
     assert!(err("list store", &[("get", 0)], &["L"]).contains("past the end"));
     assert!(err("list store", &[("1 2", 1), ("set -1 5", 0)], &["L"]).contains("before the start"));
-    assert!(err("until 5", &[("1", 0)], &["U"]).contains("at most 0 creation arg"));
+    // Cycle 85 (un13): until.pd has no `$n`: an argument is ignored, as hvcc does.
+    assert_eq!(
+        vplan("until 5", &[("1", 0)], &["U"]),
+        Ok(vec!["U: bang".to_string()])
+    );
 }
 
 #[test]
