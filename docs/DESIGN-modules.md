@@ -32,14 +32,15 @@ that module, not the whole tree. The map and the move's proofs are in `harness/e
 | `ops.rs` | Control binops and unops: `BinOp`, `UnOp`, creation args, compile-time `binop_eval` / `unop_eval`. |
 | `prims.rs` | hvcc's control primitives: value / routing objects, `@hv` primitive names, `__symhash`, control tables (`TableDef`, `table_defs`), `__list` ops, message hashes (`hv_hash_str`, `atom_hash`), switchcase / del keys. |
 | `expand.rs` | Static-path templates (`TObj`, `Tmpl`) and `expansion` of libs/pd abstractions and heavy-language objects. |
-| `desugar.rs` | Patch rewrites done before the schedule: GUI desugar, cyclone bitwise / comparison `__var`s, signal-binop `__var`s, value-object expansion (`expand_values`, `observable_values`). |
+| `desugar.rs` | Patch rewrites done before the schedule: GUI desugar, cyclone bitwise / comparison `__var`s, signal-binop `__var`s, value-object expansion (`expand_values`, `observable_values`). `else_knob_as_knob` (cycle 86: `else/knob` is a `knob`; run before every other rewrite, and before `hvinit::lower_hv_init`). `lower_midi_remote_sends` (cycle 87, B39's MIDI half: a `;` remote send to a MIDI input receiver name becomes pd2hv's `[msg]` -> `[s <name>]`; run by `build_queue` only). |
+| `hvinit.rs` | Cycle 85 (B95): `lower_hv_init`, a user `[r __hv_init]` as an init receiver (run first by `ControlPlan::build`, after `else_knob_as_knob`). |
 | `msg.rs` | Message boxes (`parse_msg_body`, `split_msg`), print labels, buses, host-less receives, remote sends (`augment_remote`), trigger casts, and the static path's refusal reasons. |
 | `sim.rs` | The static schedule: the compile-time message simulation `Sim` (struct and main `impl`), list-fed inlets, print-only nodes. |
 | `classes.rs` | Class checks: hvcc's own rejections (`check_hvcc_rejects`), signal sub-patches, and B50's lowered-class lists (`check_lowered_classes*`, `HVCC_CLASSES_*`). |
 | `plan.rs` | `impl ControlPlan`: which path a patch takes (static / timed / sig->ctl / queue) and the plan builders. Also `random_step` and `ms2samples`. |
 | `timed.rs` | The TIMED static class: symbolic timestamps (`TsExpr`), `TimedPlan`, the timed `impl Sim`, decision-tree exploration over sample rates, `TIMED_*` refusals. |
 | `libs.rs` | The verbatim hvcc libs/pd sources (`LIB_METRO` ... `LIB_POLYTOUCHOUT`) that the expansions read. |
-| `host.rs` | Run-time queue diagnostics (`QUEUE_*_REFUSAL`), `HostEvent`, and the MIDI input / output classes. |
+| `host.rs` | Run-time queue diagnostics (`QUEUE_*_REFUSAL`), `HostEvent`, and the MIDI input / output classes. `is_midi_in_recv` (cycle 87, B98): a receive of one of the 8 MIDI input receiver names is a host receiver with or without a MIDI input object. |
 | `params.rs` | Host parameters (`extern_decl`, `HostParam`, `host_params`), the queue path's signal coupling (`q_*_target`, `param_coupling_*`), `env~` args, `random` seeds. |
 | `queue.rs` | The run-time queue program (`QV`, `QE`, `QStmt`, `QTarget`, `QueuePlan`), `rt_binop` / `rt_unop`, and the reference machine `QMachine` (`QueuePlan::run`). |
 | `queue_libs.rs` | Queue-path libs/pd templates and `expand_queue`. |
@@ -49,7 +50,7 @@ that module, not the whole tree. The map and the move's proofs are in `harness/e
 | `rule_t.rs` | Rule T: the pass-2 elapsed-time walk and the restartable-feeder bound. |
 | `t4.rs` | T4: the per-burst counting bound. |
 | `build_queue.rs` | Shared dispatch bodies (outlining) and `build_queue`, the queue path's entry point. Also the queue table helpers. |
-| `*tests.rs` | 19 unit-test modules (`tests`, `timed_tests`, `queue_tests`, `strict_tests`, `binop_var_tests`, ...). |
+| `*tests.rs` | 19 unit-test modules at cycle 80 (`tests`, `timed_tests`, `queue_tests`, `strict_tests`, `binop_var_tests`, ...), plus one per later cycle's topic (e.g. `hvinit_cycle85_tests`, `midirecv_cycle87_tests`). |
 
 ## `slice0` — the signal graph walk and IR emission
 
