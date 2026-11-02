@@ -77,16 +77,21 @@ not owned by the host user after a full run). Overrides: `PDLANG_IMAGE`,
 - `EMCC_MODE=direct|docker` forces a mode. Both modes produced byte-identical
   hvcc renders on 11 patches (evidence `harness/evidence/wasm-reproof-cycle30.txt` §2).
 
-## The hvcc reference store (cycle 89, BACKLOG B-OP1 step 1)
+## The hvcc reference store (cycle 89 step 1, cycle 90 step 2; BACKLOG B-OP1)
 
 Every gate used to regenerate hvcc's references (hvcc codegen, gcc build + render, emcc build + wasmtime
 render) for every row of every run. `harness/refcache.py` keeps what the harness READS from an hvcc build in a
-content-addressed store, so a later run with an identical key reuses it. Step 1 covers the **sweep route**
-(`harness.render_n`, `emcc_oracle.render_n_emcc`, `harness.gen_info`: `ci/run.sh sweep`, `sweep-neg`, the quick
-sweep of `full`, forms `sig`, the two parity legs) and the **control route** (`control_vectors.hvcc_ctl_ref`:
-`ctlvec-pdlang`, `cyclone`, forms `ctl`). Not yet cached (step 2): `param_vectors.py`, `midi_vectors.py`,
-`fm_report.py` (so `paramvec`, `midivec`, `fm-gate`, forms `par` / `midi`), the hvcc-only `ctlvec` tier,
-`control_model.py`, `delay_model.py`. `sweep-err` never runs hvcc.
+content-addressed store, so a later run with an identical key reuses it. Step 1 (cycle 89) covers the **sweep
+route** (`harness.render_n`, `emcc_oracle.render_n_emcc`, `harness.gen_info`: `ci/run.sh sweep`, `sweep-neg`, the
+quick sweep of `full`, forms `sig`, the two parity legs) and the **control route**
+(`control_vectors.hvcc_ctl_ref`: `ctlvec-pdlang`, `cyclone`, forms `ctl`). Step 2 (cycle 90) covers the **param
+route** (`param_vectors.hvcc_param_ref` for every probe / fail / audio / audiofail row, `hvcc_desc_ref` for the
+descriptor-only rows: `paramvec`, forms `par`, and the `--audio-probe` / `--audio-out-probe` rows of the midi leg),
+the **midi route** (`midi_vectors.hvcc_midi_ref`: `midivec`, forms `midi`) and the **FascinationMachine report**
+(`fm_report.hvcc_probe_ref` for hvcc's verdict + seeds, `hvcc_param_ref` for the parity row: `fm-gate`, `fm`).
+Not cached: the hvcc-only `ctlvec` tier, `control_model.py`, `delay_model.py`, `control_timed_model.py`, the
+`harness/forms/run_forms*.py` exploration scripts, `midi_vectors.py --verbatim` (it needs hvcc's C dir).
+`sweep-err` never runs hvcc.
 
 - **Where.** `/work/crew/workspace/pdlang-cache/hvcc-refs` (operator's path, a sibling of the
   repo and of `pdlang-worktrees/`, untracked). `ci/container.sh` creates it when missing and mounts it
@@ -105,12 +110,35 @@ sweep of `full`, forms `sig`, the two parity legs) and the **control route** (`c
   `run_hvcc`, `judge_notifs`, `build_heavy`, `hvcc_emcc_trace`, `_run`, `_lines`, `_no_core`, `hvcc_ctl_ref`,
   `TestCall`, the hvcc driver script, the flag lists and the template main (control), or the B31 dead-fma
   pass and its patterns (`gen-info`). The absolute location of the patch is not in the key.
+  Step 2 adds, per route (`refcache.code_key`): the sha256 of the resolved **event bytes** (the `in` lines of an
+  `adc~` row included), `cc`, `emcc`, and for the param route whether audio and pdlang seeds were asked for and the
+  `<stem>.hvseed.txt` pin value; the sha256 of the driver (`param_hv_main.c`, `midi_hv_main.c`,
+  `midi_out_hv_main.c`; keyed by file name + bytes); the source text of EVERY function on the hvcc side (param:
+  `run_hvcc`, `judge_notifs`, `TestCall`, `_lines`, `_no_core`, `mv.run`, `mv.lines`, `mv.hvcc_native`,
+  `run_hvcc_pinned`, `hvcc_build`, `write_meta`, `c_lit`, `hvcc_emcc`, `hvcc_seeds` + `seed_boxes_deep`,
+  `structural_seed_order`, `pd_records`, `_f32_nums`, `f32`, `blocks_of`, `decode_audio`, `audio_raw`, `pin_of`,
+  `_param_fresh`, `hvcc_param_ref`; midi: the same helpers with `hvcc_c`, `hvcc_emcc`, `_midi_fresh`,
+  `hvcc_midi_ref`; fm: `hvcc_result`, `_probe_fresh`, `hvcc_probe_ref` + the seed functions); and the constants
+  (hvcc driver script, SIMD / common / C / C++ flags, emcc / em++ / wasmtime / hvcc python paths). Editing any of
+  these, a docstring included, rebuilds that route's entries (over-keying costs a rebuild, never a wrong hit).
 - **Stored** (values, not hvcc's C: hvcc names every object with a fresh random id at each build, so its C text
   differs between two builds of one patch, measured cycle 89): native / emcc render = `out.f32` bytes +
   `seeds.json` (+ `status.txt` for emcc); `gen-info` = seeds, `__hv_fma_f` count, the B31 analysis;
   `ctl-ref` = hvcc's notifications dict, the native `HV_SIMD_NONE` trace lines, the emcc trace lines.
-  Failures (hvcc / gcc / emcc / wasmtime errors) are never stored; a build whose C has a `cRandom_init` and no
-  pinned seed is a random draw and is never stored (`bypass`).
+  Step 2: `param-ref` = `ref.json` (native `run` and `info` lines, emcc `run` and `info` lines, the pdlang seed
+  options `hvcc_seeds` derives from hvcc's C) + `audio_n.f32` / `audio_e.f32` (the raw `audio`-mode bytes of the
+  native exe and the emcc wasm, validated by `decode_audio` before they are stored; audio rows only);
+  `param-desc` = the `info` lines; `midi-ref` = the native and emcc `run` lines; `fm-probe` = hvcc's verdict
+  string + the seed options. Only a build that COMPILES is stored for `fm-probe`. Failures (hvcc / gcc / emcc /
+  wasmtime errors, a seed-mapping error: its text names random object ids) are never stored; a build whose C has
+  a `cRandom_init` and no pinned seed is a random draw and is never stored (`bypass`). In the param route a
+  `<stem>.hvseed.txt` pin makes the draw a function of the key, so those rows ARE stored. The midi route and
+  FascinationMachine have no pin: a patch with `random` / `noise~` is rebuilt every run (fm gate: see the
+  measured bypass count in the cycle-90 fragment).
+  **Never cached: a build index of 1 or more** (`inputs["build"] >= 1`, every route, every mode): a stored build
+  is ONE sample; `render_n` build 1, 2, ... of a stability run are always fresh, never read, never written
+  (`bypass`). This also makes `harness.py --n K` and `emcc_oracle.py --n K` safe without editing them: build 0
+  comes from the store, builds 1 .. K-1 are fresh.
 - **Modes** (`PDLANG_REFCACHE`, internal, no public flag): `on` (default) reads, and writes misses; `off` never
   touches the store (today's behaviour exactly); `verify` rebuilds every reference and requires it to equal
   the stored entry byte for byte: a difference raises `RefCacheMismatch` (`REFCACHE VERIFY MISMATCH key=<sha>
