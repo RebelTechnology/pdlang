@@ -153,9 +153,14 @@ fn int_and_pack_on_host_floats() {
 /// __hv_notein` without a MIDI object keeps D102 (never fires, no queue plan).
 #[test]
 fn midi_refusals_and_d102_unchanged() {
-    let e = err("#N canvas 0 0 100 100 10;\n#X obj 0 0 notein;\n#X obj 0 30 osc~;\n#X obj 0 60 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n");
+    // Cycle 88 (B99 (b)): notein -> osc~'s frequency lowers (the host-parameter coupling); a control edge into a
+    // signal inlet that coupling does not drive (bp~'s q) is refused, the failing edge named.
+    let _ = plan("#N canvas 0 0 100 100 10;\n#X obj 0 0 notein;\n#X obj 0 30 osc~;\n#X obj 0 60 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n");
+    let e = err("#N canvas 0 0 100 100 10;\n#X obj 0 0 notein;\n#X obj 90 0 osc~ 500;\n#X obj 0 30 bp~ 1000 2;\n#X obj 0 60 dac~;\n#X connect 0 0 2 2;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n");
     assert!(
-        e.contains(MIDI_SIGNAL_REFUSAL) && e.contains("(node 0)"),
+        e.contains(MIDI_SIGNAL_REFUSAL)
+            && e.contains("(node 0)")
+            && e.contains("`bp~` (node 2) inlet 2"),
         "{}",
         e
     );

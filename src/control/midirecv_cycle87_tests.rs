@@ -127,8 +127,16 @@ fn b98_signal_coupling() {
         trace(&q, "send 2e1ea03d 0 9 0\nprocess 1024\n"),
         ["[@ 0.000] oR: 9 0"]
     );
+    // Cycle 88 (B99 (b)): c87_sigc's chain (r -> unpack -> mtof -> osc~ -> dac~) now lowers; the refused shape below
+    // adds an env~ -> print (a signal -> control edge the host-parameter coupling does not lower).
+    let _ = plan(&format!(
+        "{}#X obj 0 0 r __hv_notein;\n#X obj 0 30 unpack f f f;\n#X obj 0 60 mtof;\n#X obj 0 90 osc~;\n\
+         #X obj 0 120 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n",
+        HEAD
+    ));
     let coupled = "#X obj 0 0 r __hv_notein;\n#X obj 0 30 unpack f f f;\n#X obj 0 60 mtof;\n#X obj 0 90 osc~;\n\
-         #X obj 0 120 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n";
+         #X obj 0 120 dac~;\n#X obj 100 120 env~;\n#X obj 100 150 print e;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+         #X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 3 0 5 0;\n#X connect 5 0 6 0;\n";
     let e = err(&format!("{}{}", HEAD, coupled));
     assert!(
         e.contains(MIDI_RECV_SIGNAL_REFUSAL) && e.contains("`r` (node 0)"),
@@ -137,7 +145,7 @@ fn b98_signal_coupling() {
     );
     let e = err(&format!("{}{}#X obj 200 0 notein;\n", HEAD, coupled));
     assert!(
-        e.contains(MIDI_SIGNAL_REFUSAL) && e.contains("`notein` (node 5)"),
+        e.contains(MIDI_SIGNAL_REFUSAL) && e.contains("`notein` (node 7)"),
         "{}",
         e
     );

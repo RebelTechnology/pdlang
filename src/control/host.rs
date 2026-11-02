@@ -74,19 +74,22 @@ pub const HOST_MAX_FLOATS: u32 = 4;
 /// `hv_heavy_new_with_options(48000.0, 10, 11, 0)`); a send beyond them returns 0 (hvcc: false).
 pub const HOST_NODES: u32 = 256;
 /// Cycle 54: a MIDI input object whose patch couples control and signal objects.
-pub const MIDI_SIGNAL_REFUSAL: &str = "a MIDI input object in a patch whose control part has an edge to \
-     or from a signal object is not lowered (B60 step 1: host messages run on the control-only run-time \
-     queue; hvcc accepts it)";
-/// Cycle 55: the same for a patch whose only MIDI objects are output objects.
-pub const MIDI_OUT_SIGNAL_REFUSAL: &str = "a MIDI output object in a patch whose control part has an edge \
-     to or from a signal object is not lowered (B60 step 2: host output runs on the control-only run-time \
-     queue; hvcc accepts it)";
+/// Cycle 88 (B99 (b)): such a patch is lowered when every coupling is one the host-parameter path lowers
+/// (`control::plan::midi_signal_plan`); the text names the rest, and the failing coupling is appended.
+pub const MIDI_SIGNAL_REFUSAL: &str = "a MIDI input object in a patch whose control part meets the signal \
+     graph through a coupling the run-time control queue does not lower (B99 (b): host MIDI input drives the signal \
+     graph only through the couplings a host parameter does; hvcc accepts it)";
+/// Cycle 55: the same for a patch whose only MIDI objects are output objects (cycle 88: the same rule).
+pub const MIDI_OUT_SIGNAL_REFUSAL: &str = "a MIDI output object in a patch whose control part meets the signal \
+     graph through a coupling the run-time control queue does not lower (B99 (b): a patch with host MIDI output \
+     drives the signal graph only through the couplings a host parameter does; hvcc accepts it)";
 
 /// Cycle 87 (B98): the same for a patch whose MIDI input is a user receive of one of the 8 receiver names and that
-/// has NO MIDI input object (the object's text above would be false for it).
+/// has NO MIDI input object (the object's text above would be false for it). Cycle 88: the same rule.
 pub const MIDI_RECV_SIGNAL_REFUSAL: &str = "a receive of a MIDI input receiver name (`r __hv_<x>in`, a host \
-     receiver) in a patch whose control part has an edge to or from a signal object is not lowered (B60 step 1: host \
-     messages run on the control-only run-time queue; hvcc accepts it)";
+     receiver) in a patch whose control part meets the signal graph through a coupling the run-time control queue \
+     does not lower (B99 (b): host MIDI input drives the signal graph only through the couplings a host parameter \
+     does; hvcc accepts it)";
 
 /// Cycle 54: is `n` one of hvcc's MIDI input objects?
 pub fn is_midi_in_obj(n: &Node) -> bool {
