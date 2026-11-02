@@ -160,6 +160,14 @@ fn hv_init_refusals() {
     );
     let e = build(&gui).unwrap_err();
     assert!(e.contains(HV_INIT_GUI_REFUSAL), "{}", e);
+    // a `list store` whose `send` may name `__hv_init` (its receiver is named at run time)
+    let ls = format!(
+        "{H}#X obj 20 20 r __hv_init;\n#X obj 150 20 print oR;\n#X obj 280 20 loadbang;\n\
+         #X msg 410 20 send __hv_init;\n#X obj 540 20 list store;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n\
+         #X connect 3 0 4 0;\n"
+    );
+    let e = build(&ls).unwrap_err();
+    assert!(e.contains(HV_INIT_SEND_REFUSAL), "{}", e);
 }
 
 /// A `\;` at the START of a message box is not a remote send (hvcc drops the empty first part: p85_hv15

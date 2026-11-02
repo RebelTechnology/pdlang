@@ -283,6 +283,22 @@ pub fn lower_hv_init(patch: &Patch) -> Result<Patch, String> {
         if let Some(n) = patch.nodes.iter().find(|n| sends_to_hv_init(patch, n)) {
             return Err(cerr(n, HV_INIT_SEND_REFUSAL));
         }
+        // `list store`'s `send <name>` names its receiver at run time (HvControlList.c cList_store_send): a
+        // message box naming `__hv_init` in a patch with a `list store` may be such a send (conservative).
+        let list_store = patch.nodes.iter().any(|n| {
+            n.kind == NodeKind::Object
+                && n.name == "list"
+                && matches!(n.args.first(), Some(Arg::Sym(s)) if s == "store")
+        });
+        if list_store {
+            if let Some(n) = patch.nodes.iter().find(|n| {
+                n.kind == NodeKind::Placeholder
+                    && n.name == "msg"
+                    && n.body.iter().any(|t| t == "__hv_init")
+            }) {
+                return Err(cerr(n, HV_INIT_SEND_REFUSAL));
+            }
+        }
     }
     if let Some(n) = patch.nodes.iter().find(|n| {
         is_gui_node(n)
