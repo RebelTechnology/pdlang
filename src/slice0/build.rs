@@ -300,7 +300,7 @@ fn build_graph_module_inner<'ctx>(
             || patch
                 .nodes
                 .iter()
-                .any(|n| crate::control::is_midi_obj(n))
+                .any(crate::control::is_midi_obj)
             // Cycle 89 (B99 (c)): so does a patch whose only MIDI object is a user `s __hv_<x>out @hv_param`.
             || crate::control::has_midi_out_send(patch)
             // Cycle 58: so does a patch with a host parameter (an extern receive / send).
