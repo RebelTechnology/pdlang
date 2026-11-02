@@ -90,6 +90,23 @@ pub fn drop_cyclone_bitwise_messages(patch: &Patch) -> Patch {
     p
 }
 
+/// Cycle 86 (B78, batch 16 kn17 kn18; quotes86 DL31-DL35): pd2hv resolves `else/knob` through its sub-directory
+/// rule to libs/else/knob.pd, the SAME file a plain `knob` resolves to, with the same GUI send / receive argument
+/// indices: the box is a `knob`. Renamed before every other rewrite; a patch without one is returned unchanged.
+pub fn else_knob_as_knob(patch: &Patch) -> Patch {
+    let is_ek = |n: &Node| n.kind == NodeKind::Object && n.name == "else/knob";
+    if !patch.nodes.iter().any(is_ek) {
+        return patch.clone();
+    }
+    let mut p = patch.clone();
+    for n in p.nodes.iter_mut() {
+        if is_ek(n) {
+            n.name = "knob".to_string();
+        }
+    }
+    p
+}
+
 /// Cycle 82 (w1-bp, B78 BF-24): the signal-only inlets of hvcc's plain-PdGraph filter abstractions (pd2hv loads
 /// them as plain PdGraphs, quotes12 F01 / quotes82 P23): every inlet of `rpole~` `rzero~` `rzero_rev~` (2) and
 /// `cpole~` `czero~` `czero_rev~` (4), and `bp~`'s inlet 0 (quotes82 P24-P27, P01). Each is a plain `[inlet~]`.
@@ -104,8 +121,21 @@ fn plain_signal_inlets(n: &Node) -> usize {
         "bp~" => 1,
         // Cycle 84 (B76 (e), quotes dac-cycle84 M26-M28): env~.pd's only inlet is a plain [inlet~].
         "env~" => 1,
+        // Cycle 86 (B78 BF-24, quotes86 DL01 DL05 DL06 DL14 DL18 DL22 DL24 DL25): samphold~.pd's two inlets,
+        // vd~.pd's / delread4~.pd's one, and vcf~.pd's `inlet~ in` / `inlet~ f` (its inlet 2 is `inlet q`).
+        "samphold~" | "vcf~" => 2,
+        "vd~" | "delread4~" => 1,
         _ => 0,
     }
+}
+
+/// Cycle 86 (B78 BF-24): the objects whose control-only plain `[inlet~]` is lowered as hvcc's ZERO buffer by an
+/// inserted `sig~ 0` (quotes86 DL09-DL11: an inlet fed only by a message keeps its inner connections, which read
+/// zero). For `vcf~`'s inlet 1 this differs from an UNCONNECTED inlet, whose binop chain hv2ir removes (DL12, DL26);
+/// for the others the two give the same numbers (DL14-DL17, DL20, DL28), and the zero source is the same.
+fn zero_buffer_inlet(n: &Node) -> bool {
+    n.kind == NodeKind::Object
+        && matches!(n.name.as_str(), "samphold~" | "vd~" | "delread4~" | "vcf~")
 }
 
 /// Cycle 82 (w1-bp, B78 BF-24): a CONTROL message into a plain `[inlet~]` of those abstractions goes nowhere in
@@ -184,6 +214,46 @@ pub fn drop_plain_inlet_messages(patch: &Patch) -> (Patch, Vec<String>) {
         );
         p.edges.retain(|e| e.dst_node != i);
         p.nodes.retain(|x| x.index != i);
+    }
+    // Cycle 86 (B78 BF-24): a zero-buffer inlet left with no (signal) edge gets a `sig~ 0`, in inlet order.
+    let mut zero_ins: Vec<(usize, usize)> = patch
+        .edges
+        .iter()
+        .filter(|e| into_plain(e))
+        .filter(|e| {
+            patch
+                .node(e.dst_node)
+                .map(zero_buffer_inlet)
+                .unwrap_or(false)
+        })
+        .map(|e| (e.dst_node, e.dst_inlet))
+        .collect();
+    zero_ins.sort_unstable();
+    zero_ins.dedup();
+    zero_ins.retain(|(d, k)| {
+        !p.edges
+            .iter()
+            .any(|e| e.dst_node == *d && e.dst_inlet == *k)
+    });
+    // Past every index of the INPUT patch (a removed message box's index is never reused).
+    let first = patch.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    for (next, (d, k)) in (first..).zip(zero_ins) {
+        p.nodes.push(Node {
+            index: next,
+            kind: NodeKind::Object,
+            name: "sig~".to_string(),
+            args: vec![Arg::Num(0.0)],
+            body: Vec::new(),
+        });
+        p.edges.push(Edge {
+            src_node: next,
+            src_outlet: 0,
+            dst_node: d,
+            dst_inlet: k,
+        });
+        if let Some(m) = patch.nesting.get(&d).cloned() {
+            p.nesting.insert(next, m);
+        }
     }
     (p, warns)
 }

@@ -668,6 +668,11 @@ mod fm8_cycle72_tests;
 #[cfg(test)]
 mod multi_dac_cycle84_tests;
 
+/// Cycle 86 (w1-delay, B78 BF-24 / BF-25 / BF-7): zero-buffer inlets of samphold~ vd~ delread4~ vcf~, `else/knob`,
+/// the `list APPEND` text (quotes `harness/evidence/delay-cycle86/hvcc_quotes86.txt` DL01-DL35).
+#[cfg(test)]
+mod inletzero_cycle86_tests;
+
 /// Cycle 84 (w1-dac, B93 / B76 (e)): threshold~'s last-sample bang waits for the next process() call; env~'s plain
 /// inlet~ drops messages and an env~ with no input reads zeros (quotes dac-cycle84 M18-M32).
 #[cfg(test)]
