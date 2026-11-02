@@ -398,3 +398,8 @@ mod lop_vcf_list_cycle83_tests;
 /// argument, a symbol-led message into the var (quotes83 L22-L27).
 #[cfg(test)]
 mod sigbinop_bf_cycle83_tests;
+
+/// Cycle 87 (w1-midirecv): B98 (a `[r __hv_<midi>]` is a host receiver without a MIDI object), BF-29 (the MIDI input
+/// objects' extra creation args), B39's MIDI half (a `;` remote send to a MIDI input receiver name).
+#[cfg(test)]
+mod midirecv_cycle87_tests;

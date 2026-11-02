@@ -90,7 +90,15 @@ fn lib_template_opts(src: &str, n: &Node, zero_default: bool) -> Result<Tmpl, St
             }
         }
     }
-    if n.args.len() > nargs {
+    // Cycle 87 (B78 BF-29): an abstraction's graph args are ALL its creation args and only a `\$k` written inside it
+    // reads one (quotes midirecv-cycle87 RV09 RV10): a MIDI input object's args past its highest `\$k` (notein's $1,
+    // ctlin's $2, none in midiin / midirealtimein: RV11-RV18) are never read, so hvcc ignores them, whatever they are.
+    let args: &[Arg] = if zero_default && is_midi_in_obj(n) && n.args.len() > nargs {
+        &n.args[..nargs]
+    } else {
+        &n.args
+    };
+    if args.len() > nargs {
         return Err(cerr(
             n,
             &format!(
@@ -103,7 +111,7 @@ fn lib_template_opts(src: &str, n: &Node, zero_default: bool) -> Result<Tmpl, St
     for (k, v) in &defaults {
         vals[k - 1] = v.clone();
     }
-    for (i, a) in n.args.iter().enumerate() {
+    for (i, a) in args.iter().enumerate() {
         match a {
             Arg::Num(x) if x.is_finite() => vals[i] = a.clone(),
             _ => {

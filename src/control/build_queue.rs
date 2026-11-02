@@ -393,6 +393,10 @@ fn share_plan(s0: &QSim, s1: &QSim, o0: PassSide, o1: PassSide) -> Result<Shared
 /// Cycle 46: build the run-time queue plan of a control-only timed patch that the
 /// cycle-45 static timed path refused with TIMED_QUEUE_REFUSAL.
 pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
+    // Cycle 87 (B39, MIDI half): a `;` remote send to a MIDI input receiver name is pd2hv's [msg] -> [s <name>]
+    // (quotes midirecv-cycle87 RV19-RV21); every other `;` shape is unchanged.
+    let lowered = lower_midi_remote_sends(patch);
+    let patch = &lowered;
     // metro periods: `max(1, period * (sr / 1000))` must be a hv_uint32_t for every
     // sr <= 192 kHz (a creation arg; a run-time period is characterised, not checked).
     for n in &patch.nodes {
