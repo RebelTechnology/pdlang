@@ -88,6 +88,8 @@ mod t4;
 use t4::*;
 mod build_queue;
 pub use build_queue::*;
+mod hvinit;
+pub use hvinit::*;
 
 /// One compile-time message atom.
 #[derive(Clone, Debug, PartialEq)]

@@ -403,9 +403,12 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
                 }
             }
         }
-        if n.kind == NodeKind::Placeholder && matches!(n.name.as_str(), "floatatom" | "symbolatom")
-        {
+        if n.kind == NodeKind::Placeholder && n.name == "floatatom" {
             return Err(cerr(n, QUEUE_HOST_REFUSAL));
+        }
+        // Cycle 85: a symbolatom is not host input (hvcc wires no send / receive for it, quotes init-cycle85 J27).
+        if n.kind == NodeKind::Placeholder && n.name == "symbolatom" {
+            return Err(cerr(n, SYMBOLATOM_REFUSAL));
         }
     }
     let (p, meta, origin) = expand_queue(patch)?;
@@ -543,6 +546,31 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
         .map(|n| n.index)
         .collect();
     inits.sort_by_key(|i| rank(*i));
+    // Cycle 85 (B95 / B58): hvcc's init order (hvinit::order_init: descending priority; a loadbang's receive is
+    // one canvas deeper than the loadbang, a user `r __hv_init`'s is its own canvas; equal keys keep `rank`).
+    if inits.len() > 1 {
+        let ierr = |i: usize, why: &str| {
+            let org = origin.get(&i).map(|o| o.0).unwrap_or(i);
+            match patch.node(org) {
+                Some(n) if n.index != i || !is_hv_init_recv(n) => cerr(n, why),
+                Some(n) => format!("control: `{}` (node {}): {}", init_class(n), n.index, why),
+                None => format!("control: `loadbang` (node {}): {}", i, why),
+            }
+        };
+        let mut rx = Vec::new();
+        for i in &inits {
+            let n = p.node(*i).expect("loadbang");
+            let (d, k) = meta.get(i).cloned().unwrap_or((1, vec![*i]));
+            rx.push(InitRx {
+                idx: *i,
+                explicit: init_priority(n).map_err(|why| ierr(*i, why))?,
+                rdepth: if is_hv_init_recv(n) { d } else { d + 1 },
+                serial: k,
+            });
+        }
+        let bound = recv_bound(patch).max(recv_bound(&p)).max(inits.len());
+        inits = order_init(&rx, bound).map_err(|(i, why)| ierr(i, why))?;
+    }
     for i in &inits {
         if p.edges.iter().any(|e| e.dst_node == *i) {
             let n = p.node(*i).expect("loadbang");

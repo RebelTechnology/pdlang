@@ -43,6 +43,10 @@ impl ControlPlan {
     }
 
     fn build_on_stack(patch: &Patch) -> Result<Option<ControlPlan>, String> {
+        // Cycle 85 (B95): a user `[r __hv_init]` is an init receiver (hvinit::lower_hv_init; slice0's
+        // build_graph_module applies it first, so this is a no-op there).
+        let lowered = lower_hv_init(patch)?;
+        let patch = &lowered;
         // Cycle 47: shapes hvcc itself rejects at generation (its expect-error
         // vectors) are refused first, naming hvcc's cause.
         check_hvcc_rejects(patch)?;
@@ -410,6 +414,8 @@ impl ControlPlan {
             })
             .map(|n| n.index)
             .collect();
+        // Cycle 85 (B58): the receive-instance bound of the patch as pd2hv sees it (before the expansion).
+        let init_bound0 = recv_bound(patch);
         let (exp, syn_origin) = expand_values(&aug, &skip)?;
         // Cycle 63 (B54): the build seeds belong to the user `random` boxes, which the expansion replaces.
         let rand_init = random_seed_map(patch)?;
@@ -584,13 +590,11 @@ impl ControlPlan {
             .collect();
         // Cycle 49 (w1-abstractions2): several user loadbangs (sub-canvases, abstraction
         // instances) are lowered in hvcc's order. Each loadbang is libs/pd/loadbang.pd =
-        // `r __hv_init \$1` (+ `@hv_arg \$1 priority int 0`): a creation arg would SET the
-        // receiver's priority (PdReceiveObject.__init__: `int(self.obj_args[1])`), so with
-        // more than one loadbang an arg is refused (not modelled).
+        // `r __hv_init \$1` (+ `@hv_arg \$1 priority int 0`). Cycle 85 (B58): a creation arg
+        // SETS the receiver's priority (int() of its text, quotes init-cycle85 J02 / J06) and is
+        // ordered by hvinit::order_init below; (B95) a user `r __hv_init` is one more init
+        // receiver (rewritten into a marked loadbang node by hvinit::lower_hv_init).
         if loadbangs.len() > 1 {
-            if let Some(u) = user_lbs.iter().find(|n| !n.args.is_empty()) {
-                return Err(cerr(u, LOADBANG_PRIORITY_ARG_REFUSAL));
-            }
             // priority `depth * 1000 - instance` orders by depth first ONLY while two
             // instance numbers differ by < 1000. pd2hv counts one instance per
             // receive-family object, and every such object is (or is expanded from) one
@@ -622,10 +626,21 @@ impl ControlPlan {
             Some((org, _)) => serial_of(*org),
             None => serial_of(n.index),
         };
+        // Cycle 85: the depth of the canvas HOLDING each init receiver's `r` (J03 / J04): a
+        // loadbang's is one deeper than the loadbang (inside loadbang.pd), a user `r __hv_init`'s
+        // is its own canvas. For loadbangs this is lb_depth + 1 everywhere (the cycle-47 / 49
+        // comparisons below are unchanged).
+        let rdepth = |n: &Node| {
+            if is_hv_init_recv(n) {
+                lb_depth(n)
+            } else {
+                lb_depth(n) + 1
+            }
+        };
         for u in &user_lbs {
             if let Some(l) = loadbangs
                 .iter()
-                .find(|l| syn_origin.contains_key(&l.index) && lb_depth(l) == lb_depth(u))
+                .find(|l| syn_origin.contains_key(&l.index) && rdepth(l) == rdepth(u))
             {
                 let (org, on) = syn_origin[&l.index].clone();
                 return Err(format!(
@@ -634,8 +649,34 @@ impl ControlPlan {
                 ));
             }
         }
+        let init_err = |n: &Node, why: &str| match syn_origin.get(&n.index) {
+            Some((org, on)) => format!("control: `{}` (node {}): {}", on, org, why),
+            None => format!("control: `{}` (node {}): {}", init_class(n), n.index, why),
+        };
         let mut loadbangs = loadbangs;
-        loadbangs.sort_by_key(|n| (std::cmp::Reverse(lb_depth(n)), lb_serial(n)));
+        if loadbangs.len() > 1 {
+            // Cycle 85 (B95 / B58): hvcc's order (hvinit::order_init: descending priority).
+            let mut rx = Vec::new();
+            for n in &loadbangs {
+                rx.push(InitRx {
+                    idx: n.index,
+                    explicit: init_priority(n).map_err(|why| init_err(n, why))?,
+                    rdepth: rdepth(n),
+                    serial: lb_serial(n),
+                });
+            }
+            let bound = init_bound0.max(recv_bound(patch)).max(loadbangs.len());
+            let order = order_init(&rx, bound).map_err(|(i, why)| {
+                let n = loadbangs
+                    .iter()
+                    .find(|n| n.index == i)
+                    .expect("an init receiver");
+                init_err(n, why)
+            })?;
+            let at: HashMap<usize, usize> =
+                order.iter().enumerate().map(|(k, i)| (*i, k)).collect();
+            loadbangs.sort_by_key(|n| at[&n.index]);
+        }
         for n in &patch.nodes {
             if n.kind != NodeKind::Object {
                 continue;
