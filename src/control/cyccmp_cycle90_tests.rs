@@ -224,6 +224,35 @@ fn symbol_led_messages_into_a_comparison_var_are_dropped() {
     }
 }
 
+/// CY09 (batch 19 ids 11 12): a message into a comparison (or vanilla binop) inlet that also has a signal connection is
+/// a shape hvcc REJECTS; the refusal now says so instead of calling the object "signal-only".
+#[test]
+fn a_message_into_a_mixed_binop_inlet_names_the_hvcc_rejection() {
+    for (o, inlet) in [
+        ("lessthan~", 0),
+        ("lessthan~", 1),
+        ("notequals~", 0),
+        ("-~", 1),
+    ] {
+        // node 1 = osc~ (signal), node 2 = phasor~ (signal), node 3 = msg (control)
+        let p = pp(&format!(
+            "#X obj 0 0 {};\n#X obj 0 0 osc~ 300;\n#X obj 0 0 phasor~ 100;\n#X msg 0 0 0.5;\n#X obj 0 0 loadbang;\n\
+             #X obj 0 0 dac~;\n#X connect 1 0 0 {};\n#X connect 2 0 0 {};\n#X connect 3 0 0 {};\n#X connect 4 0 3 0;\n\
+             #X connect 0 0 5 0;\n",
+            o, inlet, inlet, inlet
+        ));
+        let e = ControlPlan::build(&p).unwrap_err();
+        assert!(
+            e.contains(MIXED_INLET_REFUSAL),
+            "{} inlet {}: {}",
+            o,
+            inlet,
+            e
+        );
+        assert!(!e.contains("signal-only"), "{}", e);
+    }
+}
+
 /// CY02 (id 06) and CY09 (ids 11 12) stay as they were: hvcc rejects an argument with a SIGNAL into the right inlet
 /// and a mixed signal + control inlet, and pdlang keeps refusing them (nothing is rewritten for them).
 #[test]
