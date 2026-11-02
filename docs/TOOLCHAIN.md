@@ -133,8 +133,10 @@ Not cached: the hvcc-only `ctlvec` tier, `control_model.py`, `delay_model.py`, `
   wasmtime errors, a seed-mapping error: its text names random object ids) are never stored; a build whose C has
   a `cRandom_init` and no pinned seed is a random draw and is never stored (`bypass`). In the param route a
   `<stem>.hvseed.txt` pin makes the draw a function of the key, so those rows ARE stored. The midi route and
-  FascinationMachine have no pin: a patch with `random` / `noise~` is rebuilt every run (fm gate: see the
-  measured bypass count in the cycle-90 fragment).
+  FascinationMachine have no pin: a patch with `random` / `noise~` is rebuilt every run. Measured: of the fm
+  gate's five patches only FascinationMachine I is stored; II, III, IV and V bake a `cRandom_init` (8 bypass per
+  run), so the fm gate stays ~145 s on a warm run (its hvcc side is ~48 s of it, `fm-hvcc-time.txt`); paramvec
+  has 4 such rows.
   **Never cached: a build index of 1 or more** (`inputs["build"] >= 1`, every route, every mode): a stored build
   is ONE sample; `render_n` build 1, 2, ... of a stability run are always fresh, never read, never written
   (`bypass`). This also makes `harness.py --n K` and `emcc_oracle.py --n K` safe without editing them: build 0
