@@ -541,7 +541,8 @@ thumbv7em: the firmware).
 - **Layout.** Unchanged: no ctx cell is added (the array is an `alloca` in the dispatch function); a MIDI-output-only patch
   has no host receiver, so no `pdlang_send_message` and no `q_hcnt` word (unit test `host_send_import_only_when_needed`).
 - **Scope (refused).** `midiout` (MIDIOUT_REFUSAL, r55_01); a MIDI output object in a patch whose control part touches the
-  signal graph (r55_02); creation args beyond the abstraction's `\$k` (r55_03); a message into a `s __hv_<x>out
+  signal graph through a coupling the host-parameter path does not lower (cycle 88: r55_02 itself is lowered, see "Run-time
+  control into the signal graph" below); creation args beyond the abstraction's `\$k` (r55_03); a message into a `s __hv_<x>out
   @hv_param` that is not exactly that many floats (r55_04). Any other `s <name> @hv_param` keeps its earlier refusal (until
   cycle 58: it is a host parameter send now, "Host parameters" below).
 
@@ -657,6 +658,11 @@ of HeavyTest.pd and two probes: `hvcc_gen_C.txt`.
   with no signal there (its inner phasor is `__phasor_k~f`, [V3]). Any other coupling keeps PARAM_SIGNAL_REFUSAL; a
   run-time message into an osc~'s phase inlet is QUEUE_OSC_PHASE_REFUSAL; a binop inlet fed by a signal AND control is
   refused with hvcc's own cause (MIXED_INLET_REFUSAL: hvcc rejects it).
+  *Cycle 88 (B99 (b)):* a MIDI patch (a MIDI input object, a user `[r __hv_<x>in]` or a MIDI output object) whose control
+  part meets the signal graph takes the SAME coupling rules and the same cells (`control::plan::midi_signal_plan`): a host
+  MIDI message is a queue message like a parameter's (quotes `harness/evidence/midisig-cycle88/hvcc_quotes88.txt` MS02
+  MS04-MS09), and a MIDI output send still calls `pdlang_host_send` from the dispatch (MS20). No symbol, cell or entry
+  point is added; any other coupling keeps the MIDI object's / receiver's text with the failing edge appended.
 - **Layout.** No new cell group: each such `sig~` / `osc~` owns ONE word of the queue's state-cell area (4r `cells`),
   allocated FIRST in node order (`QueuePlan::sig_cells` / `osc_cells`). A `sig~` cell holds its f32 value, init = the
   sig~'s arg (the inserted var: 0, or the binop's arg for `fc` — `sVarf_init(.., k, ..)`, [S1]). An `osc~` cell holds the

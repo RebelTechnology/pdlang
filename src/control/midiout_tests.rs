@@ -130,13 +130,19 @@ fn midi_out_refusals() {
         "{}",
         e
     );
-    let e = err("#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X msg 0 30 60 100;\n#X obj 0 60 noteout;\n#X obj 90 30 osc~;\n#X obj 90 60 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 3 0;\n#X connect 3 0 4 0;\n");
+    // Cycle 88 (B99 (b)): r55_02 (noteout beside a msg -> osc~ frequency) and notein -> noteout + osc~ now lower;
+    // an env~ (signal -> control) coupling is refused with the object's text and the failing edge.
+    let _ = plan("#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X msg 0 30 60 100;\n#X obj 0 60 noteout;\n#X obj 90 30 osc~;\n#X obj 90 60 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 3 0;\n#X connect 3 0 4 0;\n");
+    let _ = plan("#N canvas 0 0 100 100 10;\n#X obj 0 0 notein;\n#X obj 0 30 noteout;\n#X obj 90 30 osc~;\n#X obj 90 60 dac~;\n#X connect 0 0 2 0;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n");
+    let e = err("#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X msg 0 30 60 100;\n#X obj 0 60 noteout;\n#X obj 90 30 osc~ 440;\n#X obj 90 60 dac~;\n#X obj 200 60 env~;\n#X obj 200 90 print e;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n#X connect 3 0 5 0;\n#X connect 5 0 6 0;\n");
     assert!(
-        e.contains(MIDI_OUT_SIGNAL_REFUSAL) && e.contains("(node 2)"),
+        e.contains(MIDI_OUT_SIGNAL_REFUSAL)
+            && e.contains("(node 2)")
+            && e.contains("a signal -> control edge: `env~` (node 5)"),
         "{}",
         e
     );
-    let e = err("#N canvas 0 0 100 100 10;\n#X obj 0 0 notein;\n#X obj 0 30 noteout;\n#X obj 90 30 osc~;\n#X obj 90 60 dac~;\n#X connect 0 0 2 0;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n");
+    let e = err("#N canvas 0 0 100 100 10;\n#X obj 0 0 notein;\n#X obj 0 30 noteout;\n#X obj 90 30 osc~;\n#X obj 90 60 dac~;\n#X obj 200 60 env~;\n#X obj 200 90 print e;\n#X connect 0 0 2 0;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 2 0 4 0;\n#X connect 4 0 5 0;\n");
     assert!(
         e.contains(MIDI_SIGNAL_REFUSAL) && e.contains("`notein`"),
         "{}",

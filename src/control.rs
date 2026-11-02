@@ -403,3 +403,7 @@ mod sigbinop_bf_cycle83_tests;
 /// objects' extra creation args), B39's MIDI half (a `;` remote send to a MIDI input receiver name).
 #[cfg(test)]
 mod midirecv_cycle87_tests;
+
+/// Cycle 88 (w1-midisig): B99 (b), host MIDI I/O in a patch whose control part touches the signal graph.
+#[cfg(test)]
+mod midisig_cycle88_tests;

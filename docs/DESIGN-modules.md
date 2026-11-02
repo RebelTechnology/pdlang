@@ -37,7 +37,7 @@ that module, not the whole tree. The map and the move's proofs are in `harness/e
 | `msg.rs` | Message boxes (`parse_msg_body`, `split_msg`), print labels, buses, host-less receives, remote sends (`augment_remote`), trigger casts, and the static path's refusal reasons. |
 | `sim.rs` | The static schedule: the compile-time message simulation `Sim` (struct and main `impl`), list-fed inlets, print-only nodes. |
 | `classes.rs` | Class checks: hvcc's own rejections (`check_hvcc_rejects`), signal sub-patches, and B50's lowered-class lists (`check_lowered_classes*`, `HVCC_CLASSES_*`). |
-| `plan.rs` | `impl ControlPlan`: which path a patch takes (static / timed / sig->ctl / queue) and the plan builders. Also `random_step` and `ms2samples`. |
+| `plan.rs` | `impl ControlPlan`: which path a patch takes (static / timed / sig->ctl / queue) and the plan builders. Also `random_step` and `ms2samples`. `midi_signal_plan` (cycle 88, B99 (b)): a MIDI patch (input object, user `[r __hv_<x>in]` or output object) whose control part meets the signal graph takes the host-parameter path's coupling rules (`params.rs` `param_coupling_*`, `queue_plan_with_signal_cells`); any other coupling is refused with the MIDI text + the failing edge. |
 | `timed.rs` | The TIMED static class: symbolic timestamps (`TsExpr`), `TimedPlan`, the timed `impl Sim`, decision-tree exploration over sample rates, `TIMED_*` refusals. |
 | `libs.rs` | The verbatim hvcc libs/pd sources (`LIB_METRO` ... `LIB_POLYTOUCHOUT`) that the expansions read. |
 | `host.rs` | Run-time queue diagnostics (`QUEUE_*_REFUSAL`), `HostEvent`, and the MIDI input / output classes. `is_midi_in_recv` (cycle 87, B98): a receive of one of the 8 MIDI input receiver names is a host receiver with or without a MIDI input object. |

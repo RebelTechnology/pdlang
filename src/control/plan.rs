@@ -90,7 +90,11 @@ impl ControlPlan {
                 } else {
                     MIDI_OUT_SIGNAL_REFUSAL
                 };
-                return Err(cerr(m, why));
+                // Cycle 88 (B99 (b)): host MIDI messages are run-time queue messages like host parameters (quotes
+                // midisig-cycle88 MS01-MS10: one scheduler queue, dispatched per sample before that sample's signal
+                // functions), so a MIDI patch whose control part meets the signal graph takes the host-parameter
+                // path's signal coupling; a coupling that path does not lower is refused with its cause.
+                return midi_signal_plan(patch, m, why);
             }
             return build_queue(patch).map(|q| {
                 Some(ControlPlan {
@@ -1146,4 +1150,44 @@ pub fn random_seed_of(f: f32) -> Option<u32> {
 pub fn ms2samples(ms: f32, sr: f64) -> u32 {
     let m = if ms > 0.0 { ms } else { 0.0 }; // fmaxf(0, ms): NaN -> 0
     (m as f64 * sr / 1000.0) as u32
+}
+
+/// Cycle 88 (B99 (b)): the plan of a MIDI patch (a MIDI input object, a user `[r __hv_<x>in]` or a MIDI output
+/// object; `m` is that node, `why` its refusal text) whose control part has an edge to or from a signal object. hvcc
+/// puts a host MIDI message on the one scheduler queue every control message uses and dispatches it per sample before
+/// that sample's signal functions (quotes midisig-cycle88 MS02 MS04-MS09), exactly as a host parameter's message, and
+/// an extern MIDI output send calls the send hook inside that dispatch (MS20). So the patch takes the host-parameter
+/// path's coupling rules (plan.rs `has_host_param` branch, cycles 59-70): a coupling that path does not lower is
+/// refused with `why` and the first failing coupling (or the queue's own refusal) appended.
+pub(super) fn midi_signal_plan(
+    patch: &Patch,
+    m: &Node,
+    why: &str,
+) -> Result<Option<ControlPlan>, String> {
+    let refuse = |cause: &str| {
+        format!(
+            "{}; the run-time control queue refuses it: {}",
+            cerr(m, why),
+            cause
+        )
+    };
+    if !param_coupling_ok_c67(patch) {
+        // hvcc's own error first (HLangBinop's 'm' format, quotes paramsig-cycle59 [V2]).
+        if let Some(n) = mixed_binop_inlet(patch) {
+            return Err(cerr(n, MIXED_INLET_REFUSAL));
+        }
+        let cause = param_coupling_failures(patch)
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| "(no failing coupling found)".to_string());
+        return Err(refuse(&cause));
+    }
+    if !param_coupling_ok_c62(patch) {
+        // A coupling only the cycle-63..70 targets allow: the class check first, as the host-parameter path.
+        return match check_lowered_classes_opts(patch, false).and_then(|_| build_queue(patch)) {
+            Ok(q) => Ok(Some(queue_plan_with_signal_cells(patch, q))),
+            Err(qe) => Err(refuse(&qe)),
+        };
+    }
+    build_queue(patch).map(|q| Some(queue_plan_with_signal_cells(patch, q)))
 }
