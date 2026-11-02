@@ -547,6 +547,12 @@ impl ControlPlan {
                     s.name, s.index, d.index, VCF_Q_STATIC_REFUSAL
                 ));
             } else if is_signal_obj(d) && d.name != "line~" && d.name != "phasor~" {
+                // Cycle 90 (quotes90 CY09): a message into a signal binop inlet that ALSO has a signal connection is the
+                // shape hvcc rejects ("A binary operator cannot have both a signal and control connection to the same
+                // inlet"); the generic text below ("signal-only object") named the wrong cause.
+                if binop_inlet_is_mixed(patch, d, e.dst_inlet) {
+                    return Err(cerr(d, MIXED_INLET_REFUSAL));
+                }
                 return Err(format!(
                     "control: message edge from `{}` (node {}) into the signal-only object `{}` \
                      (node {}) inlet {}: a message edge into a signal-only object is not \

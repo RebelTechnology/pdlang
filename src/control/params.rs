@@ -727,6 +727,30 @@ pub const QUEUE_SNAP_ENV_REFUSAL: &str = "a run-time-queue `snapshot~` in a patc
 pub const MIXED_INLET_REFUSAL: &str = "a signal binop inlet has both a signal and a control connection \
      (hvcc rejects it: \"A binary operator cannot have both a signal and control connection to the same inlet\")";
 
+/// Cycle 90: does inlet `inlet` of `n`, a VANILLA signal binop or a cyclone comparison, have both a signal and a control
+/// edge (hvcc rejects it, [`MIXED_INLET_REFUSAL`])? False for any other node.
+pub(super) fn binop_inlet_is_mixed(p: &Patch, n: &Node, inlet: usize) -> bool {
+    if n.kind != NodeKind::Object
+        || !(VANILLA_SIG_BINOPS.contains(&n.name.as_str())
+            || crate::slice0::is_cyclone_comparison(&n.name))
+    {
+        return false;
+    }
+    let is_sig = |i: usize| {
+        p.node(i)
+            .map(|x| {
+                is_signal_obj(x) && !matches!(x.name.as_str(), "snapshot~" | "threshold~" | "env~")
+            })
+            .unwrap_or(false)
+    };
+    let ins: Vec<&Edge> = p
+        .edges
+        .iter()
+        .filter(|e| e.dst_node == n.index && e.dst_inlet == inlet)
+        .collect();
+    ins.iter().any(|e| is_sig(e.src_node)) && ins.iter().any(|e| !is_sig(e.src_node))
+}
+
 /// Cycle 59: the first (node order) VANILLA signal binop with an inlet fed by a signal AND a control edge.
 pub(super) fn mixed_binop_inlet(p: &Patch) -> Option<&Node> {
     let is_sig = |i: usize| {
