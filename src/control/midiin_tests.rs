@@ -159,15 +159,12 @@ fn midi_refusals_and_d102_unchanged() {
         "{}",
         e
     );
-    let e = err("#N canvas 0 0 100 100 10;\n#X obj 0 0 notein 1 2;\n#X obj 0 30 print n;\n#X connect 0 0 1 0;\n");
-    assert!(
-        e.contains(QUEUE_ARGS_REFUSAL) && e.contains("at most 1"),
-        "{}",
-        e
-    );
+    // Cycle 87 (B78 BF-29): `notein 1 2` lowers (hvcc ignores the unread 2nd arg, quotes midirecv-cycle87 RV09-RV11).
+    let _ = plan("#N canvas 0 0 100 100 10;\n#X obj 0 0 notein 1 2;\n#X obj 0 30 print n;\n#X connect 0 0 1 0;\n");
     let e = err("#N canvas 0 0 100 100 10;\n#X obj 0 0 ctlin foo;\n#X obj 0 30 print n;\n#X connect 0 0 1 0;\n");
     assert!(e.contains(QUEUE_ARGS_REFUSAL), "{}", e);
-    let p = ControlPlan::build(&parse_patch("#N canvas 0 0 100 100 10;\n#X obj 0 0 r __hv_notein;\n#X obj 0 30 print n;\n#X connect 0 0 1 0;\n").unwrap())
-            .unwrap();
-    assert!(p.map(|c| c.queue.is_none()).unwrap_or(true));
+    // Cycle 87 (B98): a user [r __hv_notein] alone IS a host receiver on the queue (cycle 54 kept it off: a wrong
+    // output, the host message was dropped).
+    let p = plan("#N canvas 0 0 100 100 10;\n#X obj 0 0 r __hv_notein;\n#X obj 0 30 print n;\n#X connect 0 0 1 0;\n");
+    assert_eq!(p.host_nodes, HOST_NODES);
 }

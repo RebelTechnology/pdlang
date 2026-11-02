@@ -393,6 +393,10 @@ fn share_plan(s0: &QSim, s1: &QSim, o0: PassSide, o1: PassSide) -> Result<Shared
 /// Cycle 46: build the run-time queue plan of a control-only timed patch that the
 /// cycle-45 static timed path refused with TIMED_QUEUE_REFUSAL.
 pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
+    // Cycle 87 (B39, MIDI half): a `;` remote send to a MIDI input receiver name is pd2hv's [msg] -> [s <name>]
+    // (quotes midirecv-cycle87 RV19-RV21); every other `;` shape is unchanged.
+    let lowered = lower_midi_remote_sends(patch);
+    let patch = &lowered;
     // metro periods: `max(1, period * (sr / 1000))` must be a hv_uint32_t for every
     // sr <= 192 kHz (a creation arg; a run-time period is characterised, not checked).
     for n in &patch.nodes {
@@ -468,7 +472,12 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
     }
     // Cycle 54 (B60 step 1): in a patch with a MIDI input object, every receive of one of hvcc's
     // MIDI input receiver names is a HOST receiver (addressed by its hash, `pdlang_send_message`).
-    let midi = patch.nodes.iter().any(is_midi_in_obj);
+    // Cycle 87 (B98): with or without a MIDI input object (hvcc's receiver set keys on the receiver names, quotes
+    // midirecv-cycle87 RV01-RV05).
+    let midi = patch
+        .nodes
+        .iter()
+        .any(|n| is_midi_in_obj(n) || is_midi_in_recv(n));
     let mut host_names: Vec<String> = if midi {
         bus.keys()
             .filter(|k| MIDI_IN_RECEIVERS.contains(&k.as_str()))

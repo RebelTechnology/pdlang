@@ -1276,9 +1276,11 @@ pub(super) fn queue_signal_phasors(patch: &Patch) -> Vec<(usize, PhasorMode)> {
         .collect()
 }
 
-const QUEUE_NEW: [&str; 21] = [
+const QUEUE_NEW: [&str; 22] = [
     // Cycle 73 (w1-fm9): a `set` of another table into a queue-driven `tabread`.
     QUEUE_TABSET_REFUSAL,
+    // Cycle 87 (B98).
+    MIDI_RECV_SIGNAL_REFUSAL,
     PARAM_SIGNAL_REFUSAL,
     QUEUE_OSC_PHASE_REFUSAL,
     QUEUE_OSC_PHASE_WRAP_REFUSAL,
