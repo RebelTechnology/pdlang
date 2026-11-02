@@ -158,10 +158,12 @@ Not cached: the hvcc-only `ctlvec` tier, `control_model.py`, `delay_model.py`, `
   any cached run. A store that has never been verified after a toolchain change is not evidence.
 - **What a hit is NOT.** The stored references are one sample of each build. A stability run (the build-to-build
   spread of hvcc itself) needs fresh builds: `sweep.py` with `--n` or `--emcc-n` above 1 switches the store off
-  by itself (it prints `hvcc reference store OFF`; `PDLANG_REFCACHE=verify` stays on). The direct
-  `harness.py --n K` and `emcc_oracle.py --n K` self-checks (K above 1) do NOT; run them with
-  `PDLANG_REFCACHE=off`, as any hvcc / toolchain investigation. `verify` is the stronger determinism test: it
-  rebuilds everything and compares byte for byte.
+  by itself (it prints `hvcc reference store OFF`; `PDLANG_REFCACHE=verify` stays on). Since cycle 90 the direct
+  `harness.py --n K` and `emcc_oracle.py --n K` self-checks are safe too: build index 1 .. K-1 is never read or
+  stored (`bypass`); only build 0 comes from the store, so a stability measurement of hvcc itself still wants
+  `PDLANG_REFCACHE=off` (build 0 is a stored sample). `verify` is the stronger determinism test: it rebuilds
+  everything and compares byte for byte. The param / midi / fm routes cache ONE build per key too; their
+  unpinned `random` patches are the exception that is never stored.
 - **Housekeeping.** Any change to a file in the key leaves the old entries unused. A hit touches its
   `manifest.json`, so `python3 harness/refcache.py gc --older-than-days 30` removes entries nobody read for 30
   days (and killed writers' staging dirs older than a day); `python3 harness/refcache.py info` prints the entry
