@@ -673,6 +673,12 @@ mod multi_dac_cycle84_tests;
 #[cfg(test)]
 mod inletzero_cycle86_tests;
 
+/// Cycle 91 (w1-cycbit, B78 BF-7 / BF-24 / BF-25): `bitand~` `bitor~` `bitxor~` `bitnot~`: creation arguments are unused,
+/// an unconnected or message-only inlet reads hvcc's ZERO buffer (quotes `harness/evidence/cycbit-cycle91/hvcc_quotes91.txt`
+/// BT01-BT23).
+#[cfg(test)]
+mod cycbit_cycle91_tests;
+
 /// Cycle 84 (w1-dac, B93 / B76 (e)): threshold~'s last-sample bang waits for the next process() call; env~'s plain
 /// inlet~ drops messages and an env~ with no input reads zeros (quotes dac-cycle84 M18-M32).
 #[cfg(test)]

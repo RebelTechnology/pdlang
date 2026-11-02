@@ -62,7 +62,7 @@ that module, not the whole tree. The map and the move's proofs are in `harness/e
 | `delay.rs` | The delay family: `DEFAULT_MAX_SR*`, `DelayTable` / `DelayReader` / `DelayPlan` / `VdReader`, delay args. |
 | `hv_order.rs` | hvcc's per-graph signal order for the delay family and `snapshot~` (`HvGraphs`). |
 | `sendrecv.rs` | `impl SendRecvPlan` (`s~` / `r~` / `throw~` / `catch~`). |
-| `resolve.rs` | Resolving an edge to the value it carries: `resolve_signal`, `resolve_fanin`, `resolve_edge`. |
+| `resolve.rs` | Resolving an edge to the value it carries: `resolve_signal`, `resolve_fanin`, `resolve_edge`. Cycle 91 (B78 BF-7 / BF-24 / BF-25, quotes `harness/evidence/cycbit-cycle91/hvcc_quotes91.txt`): the four cyclone bitwise abstractions (`bitand~` `bitor~` `bitxor~` `bitnot~`, `Signal::Cmp` with a bitwise op / `Signal::BitNot`) read no creation argument, so none is checked (`libs/cyclone/bit*~.pd` has no `$n`); an inlet with no signal connection (never connected, or fed only by a message that `control::drop_cyclone_bitwise_messages` dropped, or pruned by an unconnected `[pd sub]` inlet~) is `Signal::Sig(zero_inlet_key(node), 0.0)`, hvcc's ZERO buffer (`x OP 0`, `0 OP y`, `0 OP 0`, `~0 = -1`). |
 | `filters.rs` | Filter / unop creation args, inner state keys, the `cos~` expansion, the binop right operand. |
 | `eval.rs` | `eval_node`: the per-sample IR lowering of one node. |
 | `build.rs` | The pub builders (`build_module_from_graph*`, `build_ctx_module_from_graph*`) and the graph walk `build_graph_module_inner`. |
@@ -71,6 +71,6 @@ that module, not the whole tree. The map and the move's proofs are in `harness/e
 | `kernels.rs` | Parameter info, `build_module_from_text`, the `osc~` / `phasor~` kernels, scalar maths helpers (`log2_f32`, `libm_call_f32`, ...). |
 | `queue_init.rs` | The run-time queue: ctx layout (`QLayout`), init, the `env~` / `snapshot~` kernels, the host send. |
 | `queue_gen.rs` | The run-time queue's dispatch functions: `build_queue_fns` and `QGen` (a `QueuePlan` lowered to IR). |
-| `*tests.rs` | 13 unit-test modules. `tests.rs` is about 289 KB, the one file over the ~250 KB guideline. It is a single test module, and splitting it would rename its tests. |
+| `*tests.rs` | 13 unit-test modules at cycle 80, plus one per later cycle's topic (e.g. `cycbit_cycle91_tests`: the four cyclone bitwise objects' unused creation arguments and zero-buffer inlets, 7 tests over batch 19's probes and `harness/evidence/cycbit-cycle91/probes/`). `tests.rs` is about 289 KB, the one file over the ~250 KB guideline. It is a single test module, and splitting it would rename its tests. |
 
 The other files (`lib.rs`, `main.rs`, `pdlex.rs`, `pdparse.rs`, `pdtree.rs`) did not change.
