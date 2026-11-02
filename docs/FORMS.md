@@ -215,7 +215,7 @@ hvcc's C), predicted as x86-64 does it (INT_MIN); one whose hvcc native and emcc
 | 18 | `pgmout` (MIDI output) | 31 | 23 | 7 | 0 | 1 | 0 | no | [harness/forms/midi_pgmout.md](../harness/forms/midi_pgmout.md) |
 | 18 | `touchout` (MIDI output) | 31 | 24 | 6 | 0 | 1 | 0 | no | [harness/forms/midi_touchout.md](../harness/forms/midi_touchout.md) |
 | 18 | `polytouchout` (MIDI output) | 35 | 27 | 6 | 0 | 2 | 0 | no | [harness/forms/midi_polytouchout.md](../harness/forms/midi_polytouchout.md) |
-| 18 | `midiout` (MIDI output) | 25 | 2 | 22 | 0 | 0 | 1 | no | [harness/forms/midi_midiout.md](../harness/forms/midi_midiout.md) |
+| 18 | `midiout` (MIDI output) | 25 | 22 | 2 | 0 | 0 | 1 | no | [harness/forms/midi_midiout.md](../harness/forms/midi_midiout.md) |
 | 19 | `lessthan~` (cyclone signal) | 41 | 26 | 10 | 0 | 5 | 0 | no | [harness/forms/sig_lessthan.md](../harness/forms/sig_lessthan.md) |
 | 19 | `greaterthan~` (cyclone signal) | 41 | 26 | 10 | 0 | 5 | 0 | no | [harness/forms/sig_greaterthan.md](../harness/forms/sig_greaterthan.md) |
 | 19 | `lessthaneq~` (cyclone signal) | 41 | 26 | 10 | 0 | 5 | 0 | no | [harness/forms/sig_lessthaneq.md](../harness/forms/sig_lessthaneq.md) |
