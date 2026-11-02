@@ -1043,11 +1043,33 @@ impl<'a> QSim<'a> {
                             _ => None,
                         })
                         .collect();
-                    match fl {
-                        Some(f) if f.len() == k as usize => {
-                            self.push(out, QStmt::HostSend { hash, atoms: f })?
+                    if k == HOST_SEND_ANY {
+                        // Cycle 89 (B99 (a), quotes89 MO02 MO10): `midiout`'s sends take the message as it
+                        // arrives. The hook reads element 0 as a float (MO05, MO08): a list of floats passes whole,
+                        // a bang reads 0 (MO07: the host gets no float); a symbol or a mixed message is refused.
+                        match (fl, msg) {
+                            (Some(f), _) if !f.is_empty() => {
+                                self.push(out, QStmt::HostSend { hash, atoms: f })?
+                            }
+                            (_, [QAtom::Bang]) => self.push(
+                                out,
+                                QStmt::HostSend {
+                                    hash,
+                                    atoms: Vec::new(),
+                                },
+                            )?,
+                            _ => return Err(cerr(n, HOST_SEND_ANY_SHAPE_REFUSAL)),
                         }
-                        _ => return Err(cerr(n, HOST_SEND_SHAPE_REFUSAL)),
+                    } else {
+                        // Cycle 55: the hook reads `k` fixed float indices; cycle 89 (B99 (c)): a list of at
+                        // least `k` floats is the same call (it reads the first `k`; quotes89 MO05 MO10), a
+                        // shorter one aborts hvcc's run (MO08 MO09) and stays refused.
+                        match fl {
+                            Some(f) if f.len() >= k as usize => {
+                                self.push(out, QStmt::HostSend { hash, atoms: f })?
+                            }
+                            _ => return Err(cerr(n, HOST_SEND_SHAPE_REFUSAL)),
+                        }
                     }
                 }
                 // Cycle 58 (B60 step 3): an extern PARAMETER send calls the hook first too ([G2]),

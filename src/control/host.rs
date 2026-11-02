@@ -84,6 +84,13 @@ pub const MIDI_OUT_SIGNAL_REFUSAL: &str = "a MIDI output object in a patch whose
      graph through a coupling the run-time control queue does not lower (B99 (b): a patch with host MIDI output \
      drives the signal graph only through the couplings a host parameter does; hvcc accepts it)";
 
+/// Cycle 89 (B99 (c)): the same for a patch whose only MIDI object is a USER `s __hv_<x>out @hv_param` (no MIDI output
+/// object, so the text above would be false for it). The same rule as cycle 88's.
+pub const MIDI_SEND_SIGNAL_REFUSAL: &str = "a user extern MIDI output send (`s __hv_<x>out @hv_param`) in a patch \
+     whose control part meets the signal graph through a coupling the run-time control queue does not lower (B99 \
+     (b): a patch with host MIDI output drives the signal graph only through the couplings a host parameter does; \
+     hvcc accepts it)";
+
 /// Cycle 87 (B98): the same for a patch whose MIDI input is a user receive of one of the 8 receiver names and that
 /// has NO MIDI input object (the object's text above would be false for it). Cycle 88: the same rule.
 pub const MIDI_RECV_SIGNAL_REFUSAL: &str = "a receive of a MIDI input receiver name (`r __hv_<x>in`, a host \
@@ -105,36 +112,47 @@ pub fn is_midi_in_recv(n: &Node) -> bool {
 }
 
 /// Cycle 55 (B60 step 2): hvcc's MIDI output objects pdlang lowers (libs/pd/<x>out.pd, quotes
-/// [L1]-[L6] of harness/evidence/midiout-cycle55/hvcc_quotes.txt). `midiout` is not one of them
-/// (MIDIOUT_REFUSAL).
-pub const MIDI_OUT_CLASSES: [&str; 6] = [
+/// [L1]-[L6] of harness/evidence/midiout-cycle55/hvcc_quotes.txt). Cycle 89 (B99 (a)): `midiout` is the seventh
+/// (libs/pd/midiout.pd, quotes89 MO02).
+pub const MIDI_OUT_CLASSES: [&str; 7] = [
     "noteout",
     "ctlout",
     "bendout",
     "pgmout",
     "touchout",
     "polytouchout",
+    "midiout",
 ];
+/// Cycle 89: the float count of a MIDI output send that takes ANY message (`__hv_midiout`, `__hv_midioutport`):
+/// the message passes to the host's send hook as it arrives (quotes89 MO02 MO10), not as a fixed `pack`.
+pub const HOST_SEND_ANY: u32 = 0;
 /// Cycle 55: the extern sends they end in (`s <name> @hv_param`, quotes [P1] [G1]) and the float
 /// count their `pack` always sends = the floats hvcc's test_midi_out.cpp send hook reads ([D4]).
 /// A send to one of these names is a HOST OUTPUT call (`QStmt::HostSend`, `pdlang_host_send`).
-pub const MIDI_OUT_SENDS: [(&str, u32); 6] = [
+/// Cycle 89 (B99 (a)): `__hv_midiout` and `__hv_midioutport` join them with [`HOST_SEND_ANY`]: hvcc filters both from
+/// its out parameters like the other six (quotes89 MO15), so neither is a host parameter any more.
+pub const MIDI_OUT_SENDS: [(&str, u32); 8] = [
     ("__hv_noteout", 3),
     ("__hv_ctlout", 3),
     ("__hv_polytouchout", 3),
     ("__hv_pgmout", 2),
     ("__hv_touchout", 2),
     ("__hv_bendout", 2),
+    ("__hv_midiout", HOST_SEND_ANY),
+    ("__hv_midioutport", HOST_SEND_ANY),
 ];
-/// Cycle 55: `midiout` (libs/pd/midiout.pd, quotes [L7]) stays refused.
-pub const MIDIOUT_REFUSAL: &str = "`midiout` is not lowered (B60 step 2 lowers noteout / ctlout / bendout / \
-     pgmout / touchout / polytouchout only: midiout sends ANY message unconverted to `__hv_midiout` and a \
-     loadbang-time port number to `__hv_midioutport`, and hvcc's own test_midiout vector is @SkipTest with no \
-     golden, so no oracle checks it); hvcc accepts it";
-/// Cycle 55: a message into a host-output send that is not exactly the floats hvcc's send hook reads.
+/// Cycle 55: a message into a host-output send that has fewer floats than its send hook reads.
+/// Cycle 89 (B99 (c)): a LIST of at least that many floats is lowered (the hook reads the first ones, quotes89 MO05
+/// MO10); this text is only for what stays refused: a message that is not all floats, or too short.
 pub const HOST_SEND_SHAPE_REFUSAL: &str = "a message into an extern MIDI output send (`s __hv_<x>out \
-     @hv_param`) that is not exactly the float count its libs/pd abstraction sends (hvcc's send hook reads \
-     fixed float indices of it, test_midi_out.cpp:66-117) is not lowered";
+     @hv_param`) that is not at least as many floats as the send hook reads (hvcc's hook reads fixed float \
+     indices, test_midi_out.cpp:66-117: a shorter message aborts hvcc's run on an hv_assert, msg_getFloat; a \
+     symbol or a mixed message is not passed to the host, which gets floats only) is not lowered";
+/// Cycle 89: a message into `__hv_midiout` / `__hv_midioutport` that is neither a bang nor all floats.
+pub const HOST_SEND_ANY_SHAPE_REFUSAL: &str = "a message into an extern MIDI output send that takes any message \
+     (`midiout`'s `s __hv_midiout @hv_param` / `s __hv_midioutport @hv_param`) that is not a bang or a list of \
+     floats is not lowered (`pdlang_host_send` passes floats to the host; hvcc's hook reads the first element as a \
+     float whatever its type: a symbol's bits are a pointer, build dependent)";
 /// Cycle 55: the reference trace's label for a host-output call (`QMachine` / `QueuePlan::run_host`):
 /// this prefix + the send hash as 8 hex digits; never a `print` label (those are plain symbols).
 pub const HOST_SEND_LABEL: &str = "\u{1}pdlang_host_send:";
@@ -142,6 +160,12 @@ pub const HOST_SEND_LABEL: &str = "\u{1}pdlang_host_send:";
 /// Cycle 55: is `n` one of the MIDI output objects pdlang lowers?
 pub fn is_midi_out_obj(n: &Node) -> bool {
     n.kind == NodeKind::Object && MIDI_OUT_CLASSES.contains(&n.name.as_str())
+}
+
+/// Cycle 89 (B99 (c)): does `patch` hold a user `s __hv_<x>out @hv_param` (a host output call, with or without a MIDI
+/// output object)? A dac~-less patch with one reports the control diagnostic, not "patch has no dac~ node".
+pub fn has_midi_out_send(patch: &Patch) -> bool {
+    patch.nodes.iter().any(|n| host_send_of(n).is_some())
 }
 
 /// Cycle 55: a MIDI input or output object (a patch with one goes to the run-time queue path).

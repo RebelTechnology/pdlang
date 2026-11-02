@@ -300,7 +300,9 @@ fn build_graph_module_inner<'ctx>(
             || patch
                 .nodes
                 .iter()
-                .any(|n| crate::control::is_midi_obj(n) || n.name == "midiout")
+                .any(|n| crate::control::is_midi_obj(n))
+            // Cycle 89 (B99 (c)): so does a patch whose only MIDI object is a user `s __hv_<x>out @hv_param`.
+            || crate::control::has_midi_out_send(patch)
             // Cycle 58: so does a patch with a host parameter (an extern receive / send).
             || crate::control::has_host_param(patch);
         // Cycle 40: a dac~-less patch made ONLY of lowered control objects
