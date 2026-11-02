@@ -645,6 +645,27 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Strin
                         ),
                     ))
                 }
+                // Cycle 86 (B78 BF-28, quotes86 DL29 DL30): ir2c upper-cases the type, so `list APPEND` /
+                // `list Split` are HV_LIST_APPEND / HV_LIST_SPLIT in hvcc's C: hvcc compiles them as `list
+                // append` / `list split`. Pd's list sub-selectors are lower case (batch 16: vanilla rejects these
+                // forms), so pdlang does not accept a case variant (G6).
+                [Arg::Sym(s), ..]
+                    if !LIST_TYPES.contains(&s.as_str())
+                        && LIST_TYPES.contains(&s.to_lowercase().as_str()) =>
+                {
+                    return Err(cerr(
+                        n,
+                        &format!(
+                            "`list {}`: hvcc upper-cases the list type (HV_LIST_{}) and compiles it as \
+                             `list {}`, but Pd's list sub-selectors are lower case and vanilla Pd does not \
+                             accept `list {}`, so pdlang does not support it",
+                            s,
+                            s.to_uppercase(),
+                            s.to_lowercase(),
+                            s
+                        ),
+                    ));
+                }
                 [a, ..] => {
                     let t = match a {
                         Arg::Sym(s) => s.clone(),

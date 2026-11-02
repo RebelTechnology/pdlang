@@ -1952,10 +1952,10 @@ fn vcf_lowers_both_outlets_and_refuses_unverified_shapes() {
         "{}",
         err
     );
+    // Cycle 86 (B78 BF-25, quotes86 DL27 DL28): an unconnected input inlet 0 lowers (the cpole~ input is ZERO).
     let unf = pd("vcf~ 2", "").replace("#X connect 0 0 2 0;\n", "");
     let patch = pdparse::parse_patch(&unf).expect("parses");
-    let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
-    assert!(err.contains("inlet 0 is unconnected"), "{}", err);
+    assert!(build_module_from_graph(&ctx, "m", &patch).is_ok());
     let in3 = pd("vcf~ 2", "#X connect 1 0 2 3;\n");
     let patch = pdparse::parse_patch(&in3).expect("parses");
     let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
@@ -5973,9 +5973,11 @@ fn delay_hard_errors() {
     assert!(err(&base("delwrite~ 3 10", "delread~ 3 5", "")).contains("numeric table name"));
     assert!(err(&base("delwrite~ a 10 1", "delread~ a 5", "")).contains("exactly two"));
     assert!(err(&base("delwrite~", "delread~ a 5", "")).contains("no table name"));
-    // vd~ / delread4~ with an unconnected delay-time inlet (cycle 33)
-    assert!(err(&base("delwrite~ a 10", "vd~ a", "")).contains("unconnected"));
-    assert!(err(&base("delwrite~ a 10", "delread4~ a", "")).contains("unconnected"));
+    // vd~ / delread4~ with an unconnected delay-time inlet: refused in cycle 33, lowered since cycle 86 (B78 BF-25,
+    // quotes86 DL20: d = 0; slice0/inletzero_cycle86_tests.rs renders it)
+    for r in ["vd~ a", "delread4~ a"] {
+        assert!(delay_build(&base("delwrite~ a 10", r, ""), &[], false, DEFAULT_MAX_SR).is_ok());
+    }
     // delwrite~ unconnected / fan-in / outlet edge
     let unconn =
         "#N canvas 0 0 300 200 10;\n#X obj 10 10 sig~ 0.5;\n#X obj 10 40 delwrite~ a 10;\n\
@@ -6284,8 +6286,8 @@ fn vd_hard_errors() {
         )
     };
     let wired = |vd: &str, extra: &str| mk(vd, &format!("#X connect 2 0 3 0;\n{}", extra));
-    // unconnected delay-time inlet
-    assert!(err(&mk("vd~ a", "")).contains("unconnected"));
+    // unconnected delay-time inlet: lowered since cycle 86 (B78 BF-25, d = 0)
+    assert!(delay_build(&mk("vd~ a", ""), &[], false, DEFAULT_MAX_SR).is_ok());
     // no delwrite~ of that name (and no table)
     assert!(err(&wired("vd~ b", "")).contains("no delwrite~"));
     // $N / numeric / missing name args
@@ -6301,7 +6303,8 @@ fn vd_hard_errors() {
     let msg = "#N canvas 0 0 300 200 10;\n#X obj 10 10 sig~ 0.5;\n#X obj 10 40 delwrite~ a 10;\n\
                    #X msg 110 10 2;\n#X obj 110 40 vd~ a;\n#X obj 10 100 dac~;\n#X connect 0 0 1 0;\n\
                    #X connect 2 0 3 0;\n#X connect 3 0 4 0;\n";
-    assert!(err(msg).contains("`msg`"), "{}", err(msg));
+    // cycle 86 (B78 BF-24, quotes86 DL07): dropped with a warning, the inlet reads ZERO (d = 0): it lowers
+    assert!(delay_build(msg, &[], false, DEFAULT_MAX_SR).is_ok());
     // vd~ feeding ANOTHER table's writer (cascade)
     let casc = "#N canvas 0 0 300 200 10;\n#X obj 10 10 sig~ 0.5;\n#X obj 10 40 delwrite~ a 10;\n\
                     #X obj 110 10 sig~ 2;\n#X obj 110 40 vd~ a;\n#X obj 110 70 delwrite~ b 10;\n\
@@ -7167,28 +7170,11 @@ fn samphold_jit_bit_exact_vs_hvcc_kernel() {
     assert!(held > 2, "the control must wrap several times");
 }
 
-/// samphold~ shapes outside the proven scope are hard errors (new messages).
+/// samphold~ shapes outside the proven scope are hard errors (new messages). Cycle 86 (B78 BF-25 / BF-7, quotes86
+/// DL14): an unconnected inlet (ZERO) and creation arguments (unused) lower; see slice0/inletzero_cycle86_tests.rs.
 #[test]
 fn samphold_out_of_scope_is_error() {
     let h = "#N canvas 0 0 1 1 10;\n";
-    let e = lower_err(&format!(
-        "{h}#X obj 0 0 osc~ 1234;\n#X obj 0 0 samphold~;\n#X obj 0 0 dac~;\n\
-             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n"
-    ));
-    assert!(
-        e.contains("samphold~ (node 1) inlet 1 is unconnected"),
-        "{}",
-        e
-    );
-    let e = lower_err(&format!(
-        "{h}#X obj 0 0 osc~ 1234;\n#X obj 0 0 phasor~ 9;\n#X obj 0 0 samphold~ 1;\n\
-             #X obj 0 0 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n#X connect 2 0 3 0;\n"
-    ));
-    assert!(
-        e.contains("samphold~ (node 2) has creation arguments"),
-        "{}",
-        e
-    );
     let e = lower_err(&format!(
         "{h}#X obj 0 0 osc~ 1234;\n#X obj 0 0 phasor~ 9;\n#X obj 0 0 samphold~;\n\
              #X obj 0 0 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n#X connect 1 0 2 2;\n\
