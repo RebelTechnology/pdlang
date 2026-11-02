@@ -129,6 +129,13 @@ const HV_WHAT_SNAP: HvWhat = HvWhat {
     tag: "(B-OP3 S5, cycle 70)",
 };
 
+const HV_WHAT_DAC: HvWhat = HvWhat {
+    path: "a `dac~` that adds into a shared output buffer",
+    pair: "two `dac~`s adding into one output buffer",
+    one: "a `dac~` adding into a shared output buffer",
+    tag: "(B92, cycle 84)",
+};
+
 /// The canvas tree of an S5-flattened patch (`Patch::canvases`) and the per-graph order queries.
 pub(super) struct HvGraphs<'p> {
     patch: &'p Patch,
@@ -153,6 +160,15 @@ impl<'p> HvGraphs<'p> {
             patch,
             lets: true,
             what: &HV_WHAT_SNAP,
+        }
+    }
+    /// Cycle 84 (B92): the order of the `__add~f` objects of several `dac~`s (quotes dac-cycle84 M07 M10 M11
+    /// M13): the snapshot~ model (control outlets modelled), with the dac~ words.
+    pub(super) fn dac(patch: &'p Patch) -> Self {
+        HvGraphs {
+            patch,
+            lets: true,
+            what: &HV_WHAT_DAC,
         }
     }
     fn canvas_of(&self, node: usize) -> usize {
@@ -536,6 +552,72 @@ pub(super) fn hv_snap_order(patch: &Patch, nodes: &[usize]) -> Result<Vec<usize>
             "control: `snapshot~` (node {}): the run-time-queue snapshot~s of this nested patch have no signal \
              order consistent with hvcc's per-graph order (a cycle in pdlang's model) (B-OP3 S5; hvcc accepts it)",
             nodes[0]
+        ));
+    }
+    Ok(order)
+}
+
+/// Cycle 84 (B92): hvcc's order of the `__add~f` objects that add into ONE output buffer, one per connected
+/// `(dac~ node, inlet)` in `adds` (quotes dac-cycle84 M02 M07 M10-M13): each dac~ is replaced by its adds at the
+/// end of its graph's dict, the leaves run in dict order with their parents depth-first, a sub-graph runs at its
+/// place. Every pair is ordered by [`HvGraphs::before`] (Kahn, ties by position in `adds`); two adds of ONE
+/// dac~ (a repeated channel argument) are a Python set in hvcc (M02), so their order is not proven. A pair the
+/// model does not prove, or a cycle, is refused with its cause (hvcc accepts the patch).
+pub(super) fn hv_dac_order(
+    patch: &Patch,
+    adds: &[(usize, usize)],
+    channel: usize,
+) -> Result<Vec<(usize, usize)>, String> {
+    use std::collections::BTreeSet;
+    let hg = HvGraphs::dac(patch);
+    let n = adds.len();
+    let mut succ: Vec<Vec<usize>> = vec![Vec::new(); n];
+    let mut indeg: Vec<usize> = vec![0; n];
+    for i in 0..n {
+        for j in i + 1..n {
+            let (a, b) = (adds[i].0, adds[j].0);
+            let first = if a == b {
+                Err(format!(
+                    "`dac~` (node {}) adds inlets {} and {} into one buffer: hvcc keeps one dac~'s adds in a \
+                     Python set, whose order is not fixed",
+                    a, adds[i].1, adds[j].1
+                ))
+            } else {
+                hg.before(a, b)
+            }
+            .map_err(|cause| {
+                format!(
+                    "`dac~` (node {}): {} signal connections add into output channel {} and pdlang cannot \
+                     prove hvcc's order of the adds (the sum is not associative): {} (B92; hvcc accepts it)",
+                    adds[0].0,
+                    n,
+                    channel + 1,
+                    cause
+                )
+            })?;
+            let (x, y) = if first { (i, j) } else { (j, i) };
+            succ[x].push(y);
+            indeg[y] += 1;
+        }
+    }
+    let mut ready: BTreeSet<usize> = (0..n).filter(|i| indeg[*i] == 0).collect();
+    let mut order: Vec<(usize, usize)> = Vec::new();
+    while let Some(&i) = ready.iter().next() {
+        ready.remove(&i);
+        order.push(adds[i]);
+        for &k in &succ[i] {
+            indeg[k] -= 1;
+            if indeg[k] == 0 {
+                ready.insert(k);
+            }
+        }
+    }
+    if order.len() != n {
+        return Err(format!(
+            "`dac~` (node {}): the dac~s adding into output channel {} have no order consistent with hvcc's \
+             per-graph signal order (a cycle in pdlang's model) (B92; hvcc accepts it)",
+            adds[0].0,
+            channel + 1
         ));
     }
     Ok(order)

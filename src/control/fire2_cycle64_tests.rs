@@ -26,8 +26,8 @@ fn env_args_follow_senv_init() {
     assert!(a("env~ foo").is_err());
 }
 
-/// c64_queue_entry: only a patch whose every env~ has a signal input AND an output edge; an env~ with no output
-/// (corpus-errors herr35_h05_env's shape), with no input, or no env~ at all keeps every earlier route.
+/// c64_queue_entry: only a patch whose every env~ has only signal inputs (none since cycle 84) AND an output edge;
+/// an env~ with no output (corpus-errors herr35_h05_env's shape) or no env~ at all keeps every earlier route.
 #[test]
 fn c64_entry_needs_connected_env() {
     let ok = "#X obj 0 0 sig~ 0.5;\n#X obj 0 0 env~;\n#X obj 0 0 print E;\n#X connect 0 0 1 0;\n\
@@ -36,8 +36,9 @@ fn c64_entry_needs_connected_env() {
     let no_out =
         "#X obj 0 0 sig~ 0.5;\n#X obj 0 0 env~;\n#X obj 0 0 print E;\n#X connect 0 0 1 0;\n";
     assert!(!c64_queue_entry(&pp(no_out)));
+    // Cycle 84 (B76 (e), quotes dac-cycle84 M29-M32): an env~ with NO input reads hvcc's zero buffer: it enters too.
     let no_in = "#X obj 0 0 env~;\n#X obj 0 0 print E;\n#X connect 0 0 1 0;\n";
-    assert!(!c64_queue_entry(&pp(no_in)));
+    assert!(c64_queue_entry(&pp(no_in)));
     let two = format!("{}#X obj 0 0 env~;\n", ok);
     assert!(!c64_queue_entry(&pp(&two)), "an unconnected second env~");
     let none = "#X obj 0 0 loadbang;\n#X obj 0 0 print P;\n#X connect 0 0 1 0;\n";

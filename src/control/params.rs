@@ -1106,8 +1106,9 @@ fn q_env_source(p: &Patch, n: &Node) -> bool {
             .map(crate::pdparse::sig_src_node)
             .unwrap_or(false)
     };
-    !ins.is_empty()
-        && ins.iter().all(|e| e.dst_inlet == 0 && is_sig(e))
+    // Cycle 84 (B76 (e), quotes dac-cycle84 M26 M29-M32): an env~ with NO input reads hvcc's ZERO buffer (its
+    // window sums to 0, log(0) = -inf, sent as 0 every period), lowered as such (slice0's env~ input is 0.0).
+    ins.iter().all(|e| e.dst_inlet == 0 && is_sig(e))
         && p.edges.iter().any(|e| e.src_node == n.index)
 }
 

@@ -102,6 +102,8 @@ fn plain_signal_inlets(n: &Node) -> usize {
         "rpole~" | "rzero~" | "rzero_rev~" => 2,
         "cpole~" | "czero~" | "czero_rev~" => 4,
         "bp~" => 1,
+        // Cycle 84 (B76 (e), quotes dac-cycle84 M26-M28): env~.pd's only inlet is a plain [inlet~].
+        "env~" => 1,
         _ => 0,
     }
 }
