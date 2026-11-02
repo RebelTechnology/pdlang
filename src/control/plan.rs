@@ -72,12 +72,21 @@ impl ControlPlan {
         // signal graph; every other patch keeps its path (no such object in any earlier row).
         // Cycle 55 (B60 step 2): so is a patch with a MIDI OUTPUT object (its extern sends are
         // host output calls); no earlier row has one but r54_04.
+        // Cycle 87 (B98): so is a patch whose only MIDI input is a user receive of a MIDI input receiver name (hvcc's
+        // receiver set keys on the names, quotes midirecv-cycle87 RV01-RV05): it was lowered on the static path with
+        // the receive inert, which dropped the host's MIDI input.
         let m_in = patch.nodes.iter().find(|n| is_midi_in_obj(n));
-        if let Some(m) = m_in.or_else(|| patch.nodes.iter().find(|n| is_midi_out_obj(n))) {
+        let r_in = patch.nodes.iter().find(|n| is_midi_in_recv(n));
+        if let Some(m) = m_in
+            .or(r_in)
+            .or_else(|| patch.nodes.iter().find(|n| is_midi_out_obj(n)))
+        {
             if !midi_decoupled(patch) {
                 // A patch with a MIDI input object keeps cycle 54's text (B26).
                 let why = if m_in.is_some() {
                     MIDI_SIGNAL_REFUSAL
+                } else if r_in.is_some() {
+                    MIDI_RECV_SIGNAL_REFUSAL
                 } else {
                     MIDI_OUT_SIGNAL_REFUSAL
                 };

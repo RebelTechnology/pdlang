@@ -107,6 +107,107 @@ pub fn else_knob_as_knob(patch: &Patch) -> Patch {
     p
 }
 
+/// Cycle 87 (B39, its MIDI half): a message box's `;` remote messages to one of hvcc's 8 MIDI input receiver names,
+/// as pd2hv builds them (quotes midirecv-cycle87 RV19-RV21): each remote part becomes a NEW message box (the part's
+/// atoms) -> a NEW `[s <receiver>]`, and every connection into the ORIGINAL box's inlet 0 is copied, from its source's
+/// OUTLET 0, into the new box's inlet 0, after all the patch's own connections (they fire after them: RV22). The
+/// original box keeps its local message. Only a box whose remote parts ALL name a MIDI input receiver with a
+/// non-empty message and whose local part is not empty is rewritten (every other `;` shape is unchanged: the queue
+/// keeps QUEUE_REMOTE_REFUSAL for it); a patch without one is returned unchanged. Run by `build_queue` only.
+pub fn lower_midi_remote_sends(patch: &Patch) -> Patch {
+    // (local tokens, [(receiver, raw message tokens)]) of a box that qualifies.
+    type Parts = (Vec<String>, Vec<(String, Vec<String>)>);
+    let parts = |n: &Node| -> Option<Parts> {
+        if !is_seq_msg(n) {
+            return None;
+        }
+        let sp = split_msg(n).ok()?;
+        if sp.remote.is_empty() || sp.local.is_empty() {
+            return None;
+        }
+        if n.body.iter().any(|t| t.contains("\\;") && t != "\\;") {
+            return None;
+        }
+        let mut groups = n.body.split(|t| t == "\\;");
+        let local: Vec<String> = groups.next()?.to_vec();
+        let mut rem = Vec::new();
+        for g in groups {
+            let (r, m) = g.split_first()?;
+            if !MIDI_IN_RECEIVERS.contains(&r.as_str()) || m.is_empty() {
+                return None;
+            }
+            rem.push((r.clone(), m.to_vec()));
+        }
+        // The raw split must agree with split_msg's (the same receivers, in order).
+        let names: Vec<&String> = rem.iter().map(|(r, _)| r).collect();
+        let want: Vec<&String> = sp.remote.iter().map(|(r, _)| r).collect();
+        if local.is_empty() || names != want {
+            return None;
+        }
+        Some((local, rem))
+    };
+    if !patch.nodes.iter().any(|n| parts(n).is_some()) {
+        return patch.clone();
+    }
+    let mut p = patch.clone();
+    let mut next = patch.nodes.iter().map(|n| n.index).max().unwrap_or(0) + 1;
+    let mut extra_edges = Vec::new();
+    for k in 0..patch.nodes.len() {
+        let n = &patch.nodes[k];
+        let (local, rem) = match parts(n) {
+            Some(v) => v,
+            None => continue,
+        };
+        p.nodes[k].body = local;
+        let ups: Vec<usize> = patch
+            .edges
+            .iter()
+            .filter(|e| e.dst_node == n.index && e.dst_inlet == 0)
+            .map(|e| e.src_node)
+            .collect();
+        let nest = patch.nesting.get(&n.index).cloned();
+        for (r, m) in rem {
+            let (mi, si) = (next, next + 1);
+            next += 2;
+            p.nodes.push(Node {
+                index: mi,
+                kind: NodeKind::Placeholder,
+                name: "msg".to_string(),
+                args: Vec::new(),
+                body: m,
+            });
+            p.nodes.push(Node {
+                index: si,
+                kind: NodeKind::Object,
+                name: "s".to_string(),
+                args: vec![Arg::Sym(r)],
+                body: Vec::new(),
+            });
+            if let Some((d, _)) = nest {
+                // After every file object (a send has no priority; only a receive's position is read).
+                p.nesting.insert(mi, (d, (1usize << 40) + mi));
+                p.nesting.insert(si, (d, (1usize << 40) + si));
+            }
+            for &u in &ups {
+                extra_edges.push(Edge {
+                    src_node: u,
+                    src_outlet: 0,
+                    dst_node: mi,
+                    dst_inlet: 0,
+                });
+            }
+            extra_edges.push(Edge {
+                src_node: mi,
+                src_outlet: 0,
+                dst_node: si,
+                dst_inlet: 0,
+            });
+        }
+    }
+    p.edges.extend(extra_edges);
+    p
+}
+
 /// Cycle 82 (w1-bp, B78 BF-24): the signal-only inlets of hvcc's plain-PdGraph filter abstractions (pd2hv loads
 /// them as plain PdGraphs, quotes12 F01 / quotes82 P23): every inlet of `rpole~` `rzero~` `rzero_rev~` (2) and
 /// `cpole~` `czero~` `czero_rev~` (4), and `bp~`'s inlet 0 (quotes82 P24-P27, P01). Each is a plain `[inlet~]`.
