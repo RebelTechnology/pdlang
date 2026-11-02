@@ -399,6 +399,12 @@ mod lop_vcf_list_cycle83_tests;
 #[cfg(test)]
 mod sigbinop_bf_cycle83_tests;
 
+/// Cycle 90 (w2-cyccmp, B78 BF-2 / BF-5 / BF-31): the same three families for the six cyclone comparisons
+/// (`lessthan~` ... `notequals~`): an unconnected left inlet, a missing / non-number argument, an argument plus
+/// messages into the right inlet (hv2ir's `fc`), a symbol-led message into the var (quotes90 CY01-CY19).
+#[cfg(test)]
+mod cyccmp_cycle90_tests;
+
 /// Cycle 87 (w1-midirecv): B98 (a `[r __hv_<midi>]` is a host receiver without a MIDI object), BF-29 (the MIDI input
 /// objects' extra creation args), B39's MIDI half (a `;` remote send to a MIDI input receiver name).
 #[cfg(test)]
