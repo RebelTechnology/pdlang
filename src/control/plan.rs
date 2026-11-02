@@ -77,18 +77,22 @@ impl ControlPlan {
         // the receive inert, which dropped the host's MIDI input.
         let m_in = patch.nodes.iter().find(|n| is_midi_in_obj(n));
         let r_in = patch.nodes.iter().find(|n| is_midi_in_recv(n));
-        if let Some(m) = m_in
-            .or(r_in)
-            .or_else(|| patch.nodes.iter().find(|n| is_midi_out_obj(n)))
-        {
+        // Cycle 89 (B99 (c)): so is a patch holding only a USER `[s __hv_<x>out @hv_param]` (no MIDI output object):
+        // hvcc's generated function for that extern send calls the host's send hook first, whoever wrote the send
+        // (quotes89 MO10), so it is the same host output call as an object's.
+        let o_in = patch.nodes.iter().find(|n| is_midi_out_obj(n));
+        let s_in = patch.nodes.iter().find(|n| host_send_of(n).is_some());
+        if let Some(m) = m_in.or(r_in).or(o_in).or(s_in) {
             if !midi_decoupled(patch) {
                 // A patch with a MIDI input object keeps cycle 54's text (B26).
                 let why = if m_in.is_some() {
                     MIDI_SIGNAL_REFUSAL
                 } else if r_in.is_some() {
                     MIDI_RECV_SIGNAL_REFUSAL
-                } else {
+                } else if o_in.is_some() {
                     MIDI_OUT_SIGNAL_REFUSAL
+                } else {
+                    MIDI_SEND_SIGNAL_REFUSAL
                 };
                 // Cycle 88 (B99 (b)): host MIDI messages are run-time queue messages like host parameters (quotes
                 // midisig-cycle88 MS01-MS10: one scheduler queue, dispatched per sample before that sample's signal

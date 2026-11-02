@@ -15,7 +15,8 @@ void    pdlang_init(void *ctx, double sr);             /* initialise EVERY state
 void    pdlang_process(void *ctx, float *out, int32_t n); /* ONE block: out[0..n) = L, out[n..2n) = R */
 /* cycle 54, only in a patch with a host receiver (see "Host message input" at the end): */
 int32_t pdlang_send_message(void *ctx, uint32_t receiver_hash, double delay_ms, const float *atoms, int32_t n);
-/* cycle 55, IMPORTED (declared, never defined) only by a patch with a MIDI output object (see "Host output"): */
+/* cycle 55, IMPORTED (declared, never defined) only by a patch with a MIDI output object or (cycle 89) a user
+   `s __hv_<x>out @hv_param` (see "Host output"): */
 void    pdlang_host_send(void *ctx, uint32_t send_hash, uint32_t ts_samples, const float *atoms, int32_t n);
 ```
 
@@ -523,16 +524,26 @@ thumbv7em: the firmware).
 
 - **When declared.** ONLY in a module whose run-time queue plan calls it: a patch holding `noteout` `ctlout` `bendout`
   `pgmout` `touchout` or `polytouchout`, whose libs/pd text ends in `s __hv_<x>out @hv_param` (pd2hv: an extern send, [P1]).
+  *Cycle 89 (B99 (a) + (c)):* also a patch holding `midiout` (libs/pd/midiout.pd: `s __hv_midiout @hv_param` fed directly by
+  the data inlet, `s __hv_midioutport @hv_param` fed by `[f $1]`), and a patch holding a USER `s __hv_<x>out @hv_param` with no
+  MIDI object (hvcc's generated function calls the send hook for any extern send, quotes
+  `harness/evidence/midiout-cycle89/hvcc_quotes89.txt` MO10).
   Every other module (all earlier patches) has no such symbol and the same bytes (compare-bin vs debug `1ff9f56`: corpus
   2388 / 0, master's corpus-errors 1008 identical + r54_04, negative 336 / 0; `logs/compare_bin_*`). Both ABIs declare it, with
   the same `ctx` argument the run-time queue passes to `pdlang_host_print` (the ctx ABI: the host's `ctx`).
 - **Arguments.** `send_hash` = hvcc's hash of the send name (`hv_string_to_hash`): `__hv_noteout` 0x0D1D4AC2, `__hv_ctlout`
   0xE5E2A040, `__hv_polytouchout` 0xD5ACA9D1, `__hv_pgmout` 0x8753E39E, `__hv_touchout` 0x476D4387, `__hv_bendout`
-  0xE8458013 (= test_midi_out.cpp's `HV_HASH_*OUT`, [D3]; unit test `midi_out_send_hashes_are_hvccs`). `ts_samples` = the
+  0xE8458013 (= test_midi_out.cpp's `HV_HASH_*OUT`, [D3]; unit test `midi_out_send_hashes_are_hvccs`); cycle 89: `__hv_midiout`
+  0x6511DE55 (the raw MIDI byte message) and `__hv_midioutport` 0x165707E4 (the port; hvcc's test hook has no case for it). `ts_samples` = the
   message's timestamp (cPack_onMessage stamps its output with the incoming message's ts, [G2]). `atoms[0..n)` = the floats
-  of the message, `n` = exactly what the abstraction's `pack` sends: 3 for noteout / ctlout / polytouchout, 2 for pgmout /
+  of the message, `n` = what the abstraction's `pack` sends: 3 for noteout / ctlout / polytouchout, 2 for pgmout /
   touchout / bendout (the indices hvcc's test hook reads, [D4]); a pointer to a per-call stack array (valid during the
   call only). The send NAME is not passed (the hash identifies it).
+  *Cycle 89:* a USER send (or `midiout`'s) passes the message AS IT ARRIVES: `n` = the message's float count, which for the six
+  fixed sends is at least what the hook reads (a LONGER list passes whole, the hook reads its first floats; a shorter one is
+  refused: hvcc aborts on an hv_assert), and for `__hv_midiout` / `__hv_midioutport` any `n >= 1` (a list of bytes is ONE call; the
+  test hook prints element 0 only), or **`n = 0` = a bang** (the hook reads 0, MO07). A symbol or a mixed message is never passed.
+  The ABI itself (the import's signature, the ctx layout) is unchanged.
 - **When called.** Synchronously from the dispatch, at the point hvcc's generated `cSend_*_sendMessage` calls the hook:
   BEFORE the in-patch receivers of the same name ([G1], probe p55d) and in dispatch order relative to `print` calls
   (probe p55c), from `pdlang_process` (or `pdlang_init` for the loadbang instant, as a print would).
@@ -540,11 +551,16 @@ thumbv7em: the firmware).
   (`[@ %.3f] noteout: %.0f %.0f %.0f`, ...).
 - **Layout.** Unchanged: no ctx cell is added (the array is an `alloca` in the dispatch function); a MIDI-output-only patch
   has no host receiver, so no `pdlang_send_message` and no `q_hcnt` word (unit test `host_send_import_only_when_needed`).
-- **Scope (refused).** `midiout` (MIDIOUT_REFUSAL, r55_01); a MIDI output object in a patch whose control part touches the
-  signal graph through a coupling the host-parameter path does not lower (cycle 88: r55_02 itself is lowered, see "Run-time
-  control into the signal graph" below); creation args beyond the abstraction's `\$k` (r55_03); a message into a `s __hv_<x>out
-  @hv_param` that is not exactly that many floats (r55_04). Any other `s <name> @hv_param` keeps its earlier refusal (until
-  cycle 58: it is a host parameter send now, "Host parameters" below).
+- **Scope (refused).** A MIDI output object in a patch whose control part touches the signal graph through a coupling the
+  host-parameter path does not lower (cycle 88: r55_02 itself is lowered, see "Run-time control into the signal graph" below);
+  creation args beyond the abstraction's `\$k` (r55_03; cycle 89: `midiout 3 5` reads 3 and is lowered, as the MIDI input objects'
+  extra arguments are, BF-29; a non-number creation argument stays refused); a message into a `s __hv_<x>out @hv_param` with fewer
+  floats than the hook reads or a non-float element (r55_04; cycle 89: HOST_SEND_SHAPE_REFUSAL), a symbol or a mixed message into
+  `__hv_midiout` / `__hv_midioutport` (HOST_SEND_ANY_SHAPE_REFUSAL), a symbol stored by `midiout`'s `[f $1]` (a symbol into the
+  port inlet: QUEUE_VALUE_REFUSAL). *Cycle 89:* `midiout` and both sends are LOWERED (MIDIOUT_REFUSAL and r55_01 are gone), and
+  neither `__hv_midiout` nor `__hv_midioutport` is a host parameter any more (hvcc filters them from its out parameters like the
+  other six, MO15: a user `s __hv_midiout @hv_param` was a descriptor entry before). Any other `s <name> @hv_param` is a host
+  parameter send (until cycle 58 it kept an earlier refusal; "Host parameters" below).
 
 ## Host parameters: `pdlang_param_info`, extern receives and sends (cycle 58, B60 step 3)
 
@@ -576,7 +592,7 @@ master's corpus-errors 1062 / 0, negative 336 / 0; `harness/evidence/hvparam-cyc
   `@raw_min` / `@raw_max` / `@raw_default`; a default never given is `(max - min) / 2` (NOT the midpoint); `@raw` / `@owl` force
   the kind to "param" and are not range-checked (witch-template's `Rate @owl E 4000 10 1000` has min 4000 > max 10). The MIDI
   output abstractions' `s __hv_<x>out @hv_param` stay cycle 55's ("Host output" above; hvcc filters them from its out
-  parameters too, [C2]).
+  parameters too, [C2]; cycle 89: that now includes `__hv_midiout` and `__hv_midioutport`).
 - **Which entries, in what order.** hvcc drops a receive with no outgoing connection and a send with no incoming one before
   anything else ([V6] [V7]); the rest: entries `0 .. k-1` = the extern RECEIVERS in hvcc's key order (all receives of one name
   grouped, [V3]; the key is the name with a `_` before a leading digit, [V4]; params and events interleaved, as

@@ -680,7 +680,8 @@ pub(super) fn midi_lib(name: &str) -> Option<&'static str> {
         "polytouchin" => LIB_POLYTOUCHIN,
         "midiin" => LIB_MIDIIN,
         "midirealtimein" => LIB_MIDIREALTIMEIN,
-        // Cycle 55: the MIDI output objects.
+        // Cycle 55: the MIDI output objects (cycle 89: and `midiout`).
+        "midiout" => LIB_MIDIOUT,
         "noteout" => LIB_NOTEOUT,
         "ctlout" => LIB_CTLOUT,
         "bendout" => LIB_BENDOUT,
@@ -1276,7 +1277,7 @@ pub(super) fn queue_signal_phasors(patch: &Patch) -> Vec<(usize, PhasorMode)> {
         .collect()
 }
 
-const QUEUE_NEW: [&str; 22] = [
+const QUEUE_NEW: [&str; 23] = [
     // Cycle 73 (w1-fm9): a `set` of another table into a queue-driven `tabread`.
     QUEUE_TABSET_REFUSAL,
     // Cycle 87 (B98).
@@ -1288,7 +1289,9 @@ const QUEUE_NEW: [&str; 22] = [
     PARAM_SEND_SHAPE_REFUSAL,
     MIDI_SIGNAL_REFUSAL,
     MIDI_OUT_SIGNAL_REFUSAL,
-    MIDIOUT_REFUSAL,
+    MIDI_SEND_SIGNAL_REFUSAL,
+    // Cycle 89 (B99 (a)): `midiout` is lowered; the text of a send it cannot lower replaces MIDIOUT_REFUSAL.
+    HOST_SEND_ANY_SHAPE_REFUSAL,
     HOST_SEND_SHAPE_REFUSAL,
     QUEUE_OBJ_REFUSAL,
     QUEUE_BINOP_REFUSAL,
