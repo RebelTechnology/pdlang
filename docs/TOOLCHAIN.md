@@ -164,15 +164,40 @@ Not cached: the hvcc-only `ctlvec` tier, `control_model.py`, `delay_model.py`, `
   `PDLANG_REFCACHE=off` (build 0 is a stored sample). `verify` is the stronger determinism test: it rebuilds
   everything and compares byte for byte. The param / midi / fm routes cache ONE build per key too; their
   unpinned `random` patches are the exception that is never stored.
-- **Housekeeping.** Any change to a file in the key leaves the old entries unused. A hit touches its
-  `manifest.json`, so `python3 harness/refcache.py gc --older-than-days 30` removes entries nobody read for 30
-  days (and killed writers' staging dirs older than a day); `python3 harness/refcache.py info` prints the entry
-  count and bytes. Measured size (cycle 89, after one cold `full`): 5348 entries, 833 MB (render entries
-  ~0.37 MB each: 100 blocks x 480 x 2 ch x 4 B; `ctl-ref` ~2.6 KB; `gen-info` ~50 B), 863 MB on disk. Every new
-  forms row adds two render entries (~0.75 MB); a change to a file in the key orphans the render entries (~0.8 GB):
-  run `gc --older-than-days N` now and then.
-- **Tests.** `python3 harness/test_refcache.py` (in `ci/run.sh quick`): key inputs, atomic write (crash, killed
-  writer, concurrent writers), verify, damaged entries, off == miss == hit == verify for each wired function.
+- **Housekeeping and the retention rule (PROPOSED in cycle 90; nothing runs automatically, the judge runs it).**
+  Any change to a file in a key leaves that route's old entries unused, and a change to `refcache.py`, the image
+  or the hvcc checkout (the "base" every key starts with) leaves ALL of them unused: they are never read again and
+  never removed. A hit touches its `manifest.json`, so last use is the manifest's mtime. Tools (all read-only
+  with `--dry-run`, which touches nothing, not even a last-used time):
+  `python3 harness/refcache.py info` (entries, bytes), `... bases` (entries grouped by the base their keys were
+  made with, the current base marked `CURRENT`; needs `PDLANG_IMAGE_ID`, `bash ci/container.sh image-id`),
+  `... gc [--dry-run] [--orphans] [--older-than-days N] [--max-bytes B]` (killed writers' staging dirs older than
+  a day are always listed; reasons: `orphan` = base differs from the current one or manifest unreadable, `old` =
+  not used for N days, `size` = least recently used first until the store fits in B bytes; `--orphans` refuses
+  to run without an image ID). Rule:
+  1. After a cycle that changed `refcache.py`, the image, the hvcc checkout or a toolchain pin: once the first
+     `full` on the new master has refilled the store, `gc --dry-run --orphans`, read it, then `gc --orphans`.
+     Safe by construction: no run with the current toolchain and code can hit an orphan.
+  2. Every ~10 cycles, or when `info` shows more than 3 GB: `gc --dry-run --older-than-days 14`, then without
+     `--dry-run`. This drops the entries of per-route key changes (a `harness.py` or driver edit leaves the base
+     alone). A live entry survives: every `full` (judge and workers) hits it.
+  3. Backstop: `gc --max-bytes 4000000000` (4 GB) after rule 2.
+  Measured (cycle 90, private store after one cold `full`, `harness/evidence/refcache2-cycle90/`): 5988 entries,
+  866 MB: `native-render` 1115 / 415 MB and `emcc-render` 1115 / 416 MB (~0.37 MB each: 100 blocks x 480 x 2 ch x
+  4 B), `ctl-ref` 2047 / 9 MB, `gen-info` 1071 / 1.3 MB, and the step-2 kinds `param-ref` 202 / 23 MB (an audio
+  row carries two f32 files: 0.77 MB each for hvcc's speed patches, 1.6 MB each for FascinationMachine I, the
+  largest entry at 3.3 MB), `midi-ref` 435 / 1 MB,
+  `param-desc` 2, `fm-probe` 1: step 2 adds 24 MB, 3 %. Each new forms row adds two render entries (~0.75 MB).
+  The shared store before this change: 5577 entries, 901 MB, all of one base; `gc --dry-run --orphans` run
+  from the cycle-90 tip lists all 5577 (the merge of this change re-bases the store: the first `full` after it is
+  COLD for every route; `gc-dry-run.txt` in the evidence dir).
+- **Tests.** `python3 harness/test_refcache.py` (in `ci/run.sh quick`; 74 tests, 2.7 s): key inputs of every
+  route (event bytes, pin, cc, emcc, audio, seeds, driver file, every function of the path, flags), atomic write
+  (crash, killed writer, concurrent writers), verify, damaged entries, build index >= 1, gc plan / dry run /
+  orphans / size cap, off == miss == hit == verify for each wired function (step 1: render, emcc render,
+  `gen_info`, `hvcc_ctl_ref`; step 2: `hvcc_param_ref`, `hvcc_desc_ref`, `hvcc_midi_ref`, `hvcc_probe_ref`, the
+  fm parity row), random draws and failures never stored, the hvcc-side command order of the param and midi
+  routes, `run_row` of the midi route uses the store except under `--verbatim`.
 
 ## What the host still needs
 
