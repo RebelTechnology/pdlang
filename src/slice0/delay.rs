@@ -377,14 +377,8 @@ impl DelayPlan {
                     ));
                 }
             }
+            // Cycle 86 (B78 BF-25): an unconnected delay-time inlet is a zero delay (resolve.rs, quotes86 DL20).
             let ins = patch.edges.iter().filter(|e| e.dst_node == n.index).count();
-            if ins == 0 {
-                return Err(format!(
-                    "{} (node {}) delay-time inlet is unconnected: not supported (unverified; \
-                     connect a signal, e.g. sig~ <ms>)",
-                    n.name, n.index
-                ));
-            }
             if ins > 1 {
                 return Err(format!(
                     "{} (node {}) has {} connections into its delay-time inlet: fan-in into \

@@ -223,7 +223,9 @@ fn build_graph_module<'ctx>(
     // Cycle 85 (B95): a user `[r __hv_init]` is an init receiver: rewritten into a marked loadbang node
     // (control::lower_hv_init) before every other rewrite, so every path fires it with the init bang. A patch
     // without one is unchanged.
-    let hvi = crate::control::lower_hv_init(patch)?;
+    // Cycle 86 (B78): `else/knob` is the same libs/else abstraction as `knob` (renamed first).
+    let ek = crate::control::else_knob_as_knob(patch);
+    let hvi = crate::control::lower_hv_init(&ek)?;
     let cyc = crate::control::drop_cyclone_bitwise_messages(&hvi);
     // Cycle 82 (B78 BF-24): a message into a plain [inlet~] of rpole~ rzero~ rzero_rev~ cpole~ czero~ czero_rev~ (or
     // bp~'s inlet 0) goes nowhere in hvcc: dropped, with one warning per object on stderr.

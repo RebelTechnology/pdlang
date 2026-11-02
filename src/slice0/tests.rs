@@ -1952,10 +1952,10 @@ fn vcf_lowers_both_outlets_and_refuses_unverified_shapes() {
         "{}",
         err
     );
+    // Cycle 86 (B78 BF-25, quotes86 DL27 DL28): an unconnected input inlet 0 lowers (the cpole~ input is ZERO).
     let unf = pd("vcf~ 2", "").replace("#X connect 0 0 2 0;\n", "");
     let patch = pdparse::parse_patch(&unf).expect("parses");
-    let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
-    assert!(err.contains("inlet 0 is unconnected"), "{}", err);
+    assert!(build_module_from_graph(&ctx, "m", &patch).is_ok());
     let in3 = pd("vcf~ 2", "#X connect 1 0 2 3;\n");
     let patch = pdparse::parse_patch(&in3).expect("parses");
     let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
@@ -7167,28 +7167,11 @@ fn samphold_jit_bit_exact_vs_hvcc_kernel() {
     assert!(held > 2, "the control must wrap several times");
 }
 
-/// samphold~ shapes outside the proven scope are hard errors (new messages).
+/// samphold~ shapes outside the proven scope are hard errors (new messages). Cycle 86 (B78 BF-25 / BF-7, quotes86
+/// DL14): an unconnected inlet (ZERO) and creation arguments (unused) lower; see slice0/inletzero_cycle86_tests.rs.
 #[test]
 fn samphold_out_of_scope_is_error() {
     let h = "#N canvas 0 0 1 1 10;\n";
-    let e = lower_err(&format!(
-        "{h}#X obj 0 0 osc~ 1234;\n#X obj 0 0 samphold~;\n#X obj 0 0 dac~;\n\
-             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n"
-    ));
-    assert!(
-        e.contains("samphold~ (node 1) inlet 1 is unconnected"),
-        "{}",
-        e
-    );
-    let e = lower_err(&format!(
-        "{h}#X obj 0 0 osc~ 1234;\n#X obj 0 0 phasor~ 9;\n#X obj 0 0 samphold~ 1;\n\
-             #X obj 0 0 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n#X connect 2 0 3 0;\n"
-    ));
-    assert!(
-        e.contains("samphold~ (node 2) has creation arguments"),
-        "{}",
-        e
-    );
     let e = lower_err(&format!(
         "{h}#X obj 0 0 osc~ 1234;\n#X obj 0 0 phasor~ 9;\n#X obj 0 0 samphold~;\n\
              #X obj 0 0 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n#X connect 1 0 2 2;\n\

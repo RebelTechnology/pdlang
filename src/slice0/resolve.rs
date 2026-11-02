@@ -925,9 +925,8 @@ pub(super) fn resolve_edge(
         }
         "samphold~" => {
             // Cycle 38 (see `Signal::Samphold`): inlet 0 = x, inlet 1 = the
-            // control signal; both must carry a signal (an unconnected inlet is
-            // hvcc's zero buffer: not verified here). Message edges are refused by
-            // `crate::control` (signal-only object). Args: none in samphold~.pd.
+            // control signal. Cycle 86: a message into either plain [inlet~] is
+            // dropped (with a warning) by `crate::control::drop_plain_inlet_messages`.
             if let Some(e) = patch
                 .edges
                 .iter()
@@ -939,28 +938,27 @@ pub(super) fn resolve_edge(
                     src.index, e.dst_inlet, e.src_node
                 ));
             }
-            for inlet in 0..2 {
-                if !patch
+            // Cycle 86 (B78 BF-25 / BF-7, quotes86 DL09-DL11 DL14-DL17): an inlet with NO connection loses its
+            // inner connections in hv2ir; the three inner objects are IR objects (never reduced), so each reads the
+            // ZERO buffer: x = 0 or c = 0 through the same kernel (a zero control never falls: y = 0). A control-only
+            // inlet arrives here as a `sig~ 0` (control::drop_plain_inlet_messages), the same zero. samphold~.pd
+            // has no `$n` and no @hv_arg (DL14): creation arguments are ignored, as hvcc does.
+            let has = |inlet: usize| {
+                patch
                     .edges
                     .iter()
                     .any(|e| e.dst_node == src.index && e.dst_inlet == inlet)
-                {
-                    return Err(format!(
-                        "samphold~ (node {}) inlet {} is unconnected: hvcc's zero-buffer input \
-                         is not verified for samphold~",
-                        src.index, inlet
-                    ));
-                }
-            }
-            if !src.args.is_empty() {
-                return Err(format!(
-                    "samphold~ (node {}) has creation arguments: hvcc's samphold~.pd declares \
-                     none and ignoring them is not verified in pdlang",
-                    src.index
-                ));
-            }
-            let x = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
-            let c = resolve_signal(patch, src.index, 1, oscs_order, lops_order, noises_order, srp)?;
+            };
+            let x = if has(0) {
+                resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?
+            } else {
+                Signal::Sig(zero_inlet_key(src.index), 0.0)
+            };
+            let c = if has(1) {
+                resolve_signal(patch, src.index, 1, oscs_order, lops_order, noises_order, srp)?
+            } else {
+                Signal::Sig(zero_inlet_key(src.index), 0.0)
+            };
             let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
                 Some(i) => i,
                 None => {
@@ -1223,18 +1221,26 @@ pub(super) fn resolve_edge(
                     src.index, edge.src_outlet
                 ));
             }
-            for k in 0..2 {
-                if !patch
-                    .edges
-                    .iter()
-                    .any(|e| e.dst_node == src.index && e.dst_inlet == k)
-                {
-                    return Err(format!(
-                        "vcf~ (node {}) signal inlet {} is unconnected: hvcc reduces the abstraction's inner \
-                         graph differently for that shape and it is not verified (connect inlets 0 and 1)",
-                        src.index, k
-                    ));
-                }
+            // Cycle 86 (B78 BF-25, quotes86 DL27 DL28): an unconnected inlet 0 (`inlet~ in`) feeds only the two
+            // `[*~]` of the input path: hvcc removes them (DL12) and the cpole~ input reads ZERO; pdlang computes
+            // (0 * omr) * amp through the same chain: the same 0 for the finite coefficients vcf~ computes. A
+            // control-only inlet arrives here as a `sig~ 0` (control::drop_plain_inlet_messages: hvcc's zero
+            // buffer). An unconnected inlet 1 (`inlet~ f`) stays refused: hvcc then removes the centre-frequency
+            // chain of binops (DL26), which pdlang does not model.
+            let has_x = patch
+                .edges
+                .iter()
+                .any(|e| e.dst_node == src.index && e.dst_inlet == 0);
+            if !patch
+                .edges
+                .iter()
+                .any(|e| e.dst_node == src.index && e.dst_inlet == 1)
+            {
+                return Err(format!(
+                    "vcf~ (node {}) signal inlet 1 is unconnected: hvcc reduces the abstraction's inner \
+                     graph differently for that shape and it is not verified (connect inlet 1)",
+                    src.index
+                ));
             }
             // $1 = q, default 0 (`f $1`); hvcc's C float literal of it.
             let q = match src.args.first() {
@@ -1243,7 +1249,11 @@ pub(super) fn resolve_edge(
                     format!("vcf~ (node {}) q arg is not a number", src.index)
                 })?),
             };
-            let x = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
+            let x = if has_x {
+                resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?
+            } else {
+                Signal::Sig(zero_inlet_key(src.index), 0.0)
+            };
             let f = resolve_signal(patch, src.index, 1, oscs_order, lops_order, noises_order, srp)?;
             let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
                 Some(i) => i,
@@ -1342,7 +1352,14 @@ pub(super) fn resolve_edge(
             let k = srp.delay.use_vd(src.index).ok_or_else(|| {
                 format!("{} (node {}) was not planned (internal error)", src.name, src.index)
             })?;
-            let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
+            // Cycle 86 (B78 BF-25, quotes86 DL20 DL23): an unconnected delay-time inlet: hvcc removes the [*~] /
+            // min~ / max~ chain (DL12) and [-~] passes the head through (DL13): d = 0, the same numbers as a
+            // ZERO delay through the chain, which pdlang computes. (A control-only inlet arrives as a `sig~ 0`.)
+            let input = if patch.edges.iter().any(|e| e.dst_node == src.index) {
+                resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?
+            } else {
+                Signal::Sig(zero_inlet_key(src.index), 0.0)
+            };
             Ok(Signal::VdRead(src.index, k, Box::new(input)))
         }
         // Cycle 56 (w1-cyclone): the cyclone comparison binops (HLangBinop `ff` / `f_`
