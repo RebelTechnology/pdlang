@@ -402,6 +402,7 @@ pub fn insert_cyclone_cmp_vars(patch: &Patch) -> Patch {
     }
     let mut p = patch.clone();
     let first = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    let mut dead: Vec<usize> = Vec::new();
     for (next, (binop, inlet)) in (first..).zip(todo) {
         p.nodes.push(Node {
             index: next,
@@ -410,12 +411,22 @@ pub fn insert_cyclone_cmp_vars(patch: &Patch) -> Patch {
             args: vec![Arg::Num(0.0)],
             body: Vec::new(),
         });
-        for e in p.edges.iter_mut() {
+        // Cycle 90 (B78 BF-2, quotes90 CY11 CY16): sVarf_onMessage ignores a message whose element 0 is not a float,
+        // so a `symbol x` / `set 3` message box into the var does nothing: its edge is dropped (and the box, if it
+        // fed nothing else, below). Every other control edge is re-pointed in place, in its order.
+        let mut kept: Vec<Edge> = Vec::with_capacity(p.edges.len());
+        for mut e in std::mem::take(&mut p.edges) {
             if e.dst_node == binop && e.dst_inlet == inlet {
+                if patch.node(e.src_node).map(symbol_led_msg).unwrap_or(false) {
+                    dead.push(e.src_node);
+                    continue;
+                }
                 e.dst_node = next;
                 e.dst_inlet = 0;
             }
+            kept.push(e);
         }
+        p.edges = kept;
         p.edges.push(Edge {
             src_node: next,
             src_outlet: 0,
@@ -426,7 +437,31 @@ pub fn insert_cyclone_cmp_vars(patch: &Patch) -> Patch {
             p.nesting.insert(next, m);
         }
     }
+    remove_dead_msgs(&mut p, dead);
     p
+}
+
+/// Cycle 83 / 90: remove the message boxes whose only job was feeding an edge that was dropped (a `symbol x` /
+/// `set 3` box into a binop var), and, transitively, the message boxes that fed only those. A box that still feeds
+/// anything else, and every non-message node, stays.
+fn remove_dead_msgs(p: &mut Patch, mut dead: Vec<usize>) {
+    while let Some(i) = dead.pop() {
+        let pure = p
+            .node(i)
+            .map(|n| n.kind == NodeKind::Placeholder && n.name == "msg")
+            .unwrap_or(false);
+        if !pure || p.edges.iter().any(|e| e.src_node == i) {
+            continue;
+        }
+        dead.extend(
+            p.edges
+                .iter()
+                .filter(|e| e.dst_node == i)
+                .map(|e| e.src_node),
+        );
+        p.edges.retain(|e| e.dst_node != i);
+        p.nodes.retain(|x| x.index != i);
+    }
 }
 
 /// Cycle 59 (B67 / B65 e): the VANILLA signal binops pd2hv's `PdBinopObject` covers (quotes
@@ -486,7 +521,10 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
     // passes through, several become `__add~f(c0, rest)`), i.e. exactly `+~ 0` / `-~ 0`.
     let mut zero_k: Vec<usize> = Vec::new();
     for n in &patch.nodes {
-        if n.kind != NodeKind::Object || !VANILLA_SIG_BINOPS.contains(&n.name.as_str()) {
+        // Cycle 90: + the six cyclone comparisons (the same `PdBinopObject`, quotes90 CY01 CY02); their control-only
+        // inlets without a creation arg were already converted by `insert_cyclone_cmp_vars` (cycle 57).
+        let cmp = crate::slice0::is_cyclone_comparison(&n.name);
+        if n.kind != NodeKind::Object || !(VANILLA_SIG_BINOPS.contains(&n.name.as_str()) || cmp) {
             continue;
         }
         let ins = |inlet: usize| -> Vec<&Edge> {
@@ -501,7 +539,8 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
         let left_ctl = ctl_only(&left);
         // Cycle 83 (B78 BF-5, quotes83 L22 L23): pd2hv inserts the `var 0` into a LEFT inlet with NO connection
         // too (`len(conns_left) == 0`): the left operand is 0 (`-~` `/~` `max~` `min~` only).
-        let left_none = left.is_empty() && BF5_SIG_BINOPS.contains(&n.name.as_str());
+        // Cycle 90: + the six cyclone comparisons (quotes90 CY02 CY08).
+        let left_none = left.is_empty() && is_bf5_binop(&n.name);
         if left_ctl || left_none {
             todo.push((n.index, 0, 0.0, false));
         }
@@ -517,9 +556,12 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
         if ctl_only(&right) {
             if n.args.is_empty() {
                 todo.push((n.index, 1, 0.0, false));
-            } else if n.args.len() == 1 {
-                let left_sig =
-                    left_ctl || (!left.is_empty() && left.iter().all(|e| sig_src(e.src_node)));
+            } else if n.args.len() == 1 || cmp {
+                // Cycle 90 (B78 BF-31, quotes90 CY02 CY05): a comparison reads only obj_args[0] (an extra argument
+                // is ignored, batch 19 lt14), and an unconnected left inlet is pd2hv's `var 0`, a signal.
+                let left_sig = left_ctl
+                    || left_none
+                    || (!left.is_empty() && left.iter().all(|e| sig_src(e.src_node)));
                 if let (Some(k), true) = (n.args[0].as_num(), left_sig) {
                     todo.push((n.index, 1, k, true));
                 }
@@ -568,7 +610,7 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
         });
         let bf2 = patch
             .node(binop)
-            .map(|b| BF5_SIG_BINOPS.contains(&b.name.as_str()))
+            .map(|b| is_bf5_binop(&b.name))
             .unwrap_or(false);
         for e in moved {
             // Cycle 83 (B78 BF-2, quotes83 L26): sVarf_onMessage ignores a message whose element 0 is not a
@@ -589,29 +631,21 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
             p.nesting.insert(next, m);
         }
     }
-    while let Some(i) = dead.pop() {
-        let pure = p
-            .node(i)
-            .map(|n| n.kind == NodeKind::Placeholder && n.name == "msg")
-            .unwrap_or(false);
-        if !pure || p.edges.iter().any(|e| e.src_node == i) {
-            continue;
-        }
-        dead.extend(
-            p.edges
-                .iter()
-                .filter(|e| e.dst_node == i)
-                .map(|e| e.src_node),
-        );
-        p.edges.retain(|e| e.dst_node != i);
-        p.nodes.retain(|x| x.index != i);
-    }
+    remove_dead_msgs(&mut p, dead);
     p
 }
 
 /// Cycle 83 (B78 BF-2 / BF-5): the signal binops whose unconnected-inlet, non-number-argument and symbol-message
 /// forms pdlang lowers as pd2hv does (`+~` `*~` `pow~` keep their earlier diagnostics: not verified this cycle).
+/// Cycle 90 adds the six cyclone comparisons ([`is_bf5_binop`]).
 pub const BF5_SIG_BINOPS: [&str; 4] = ["-~", "/~", "max~", "min~"];
+
+/// Cycle 90 (B78 BF-2 / BF-5 / BF-31, quotes90 CY01 CY02): a signal binop that gets pd2hv's unconnected-left var,
+/// its k = 0 default, its symbol-message drop and the `fc` form: the four of [`BF5_SIG_BINOPS`] and the six cyclone
+/// comparisons (`lessthan~` ... and their `<~` / `cyclone/` spellings), which are the same pd2hv `PdBinopObject`.
+pub fn is_bf5_binop(name: &str) -> bool {
+    BF5_SIG_BINOPS.contains(&name) || crate::slice0::is_cyclone_comparison(name)
+}
 
 /// Cycle 83 (BF-2, quotes83 L11 L26): a message box with ONE message whose element 0 is a symbol word (`symbol x`,
 /// `set 3`, `foo`; not a number, `bang`, `stop` or a `$N`): sVarf ignores it.
@@ -657,7 +691,7 @@ fn non_number_arg(a: &Arg) -> bool {
 /// Cycle 83 (B78 BF-5): a `-~` `/~` `max~` `min~` whose k pd2hv sets to 0: a non-number first argument, or no
 /// argument with NOTHING on the right inlet (a control-only right inlet keeps cycle 59's var).
 fn bf5_zero_arg(p: &Patch, n: &Node) -> bool {
-    if n.kind != NodeKind::Object || !BF5_SIG_BINOPS.contains(&n.name.as_str()) {
+    if n.kind != NodeKind::Object || !is_bf5_binop(&n.name) {
         return false;
     }
     match n.args.first() {
@@ -675,7 +709,7 @@ pub fn binop_arg_warnings(patch: &Patch) -> Vec<String> {
     patch
         .nodes
         .iter()
-        .filter(|n| n.kind == NodeKind::Object && BF5_SIG_BINOPS.contains(&n.name.as_str()))
+        .filter(|n| n.kind == NodeKind::Object && is_bf5_binop(&n.name))
         .filter_map(|n| match n.args.first() {
             Some(a @ Arg::Sym(s)) if non_number_arg(a) => Some(format!(
                 "pdlang: warning: {}",
