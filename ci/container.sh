@@ -13,11 +13,15 @@
 #   * $KIROCREW_SCRATCH          (read-write; cargo home, target dir, builds)
 #   * the FascinationMachine corpus $PDLANG_FM_SRC (read-only; cycle 65, `ci/run.sh fm`;
 #     skipped with a note when absent)
+#   * the hvcc reference store $PDLANG_REFCACHE_DIR (read-write; cycle 89, BACKLOG B-OP1; default
+#     /work/crew/workspace/pdlang-cache/hvcc-refs, created when missing; not mounted
+#     with PDLANG_REFCACHE=off). The container also gets PDLANG_IMAGE_ID (this image's ID) for the cache key.
 # The container runs as the HOST uid:gid, with HOME inside scratch, so nothing in
 # the tree or scratch becomes root-owned.
 #
 # Env knobs: PDLANG_IMAGE (tag, default pdlang-ci:c30), PDLANG_HVCC_SRC,
-# KIROCREW_SCRATCH (default /tmp/pdlang_ci_scratch, like ci/run.sh).
+# KIROCREW_SCRATCH (default /tmp/pdlang_ci_scratch, like ci/run.sh),
+# PDLANG_REFCACHE (on|off|verify, default on) and PDLANG_REFCACHE_DIR (cycle 89, see above).
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -25,6 +29,8 @@ ROOT="$(cd "$HERE/.." && pwd)"
 IMAGE="${PDLANG_IMAGE:-pdlang-ci:c30}"
 HVCC_SRC="${PDLANG_HVCC_SRC:-/work/crew/workspace/owl-hvcc-migration/upstream/hvcc}"
 FM_SRC="${PDLANG_FM_SRC:-/work/crew/workspace/owl-patch-repos/FascinationMachine}"
+REFCACHE_MODE="${PDLANG_REFCACHE:-on}"
+REFCACHE_DIR="${PDLANG_REFCACHE_DIR:-/work/crew/workspace/pdlang-cache/hvcc-refs}"
 : "${KIROCREW_SCRATCH:=/tmp/pdlang_ci_scratch}"
 mkdir -p "$KIROCREW_SCRATCH/home" "$KIROCREW_SCRATCH/cargo_home"
 DOCKER="${DOCKER:-docker}"
@@ -50,9 +56,25 @@ run () {
               -e "CARGO_HOME=$KIROCREW_SCRATCH/cargo_home"
               -e "PDLANG_IMAGE=$IMAGE")
   local v
-  for v in CARGO_TARGET_DIR BENCH_WARMUP BENCH_REPS PDLANG_CTX_PARTITION; do
+  for v in CARGO_TARGET_DIR BENCH_WARMUP BENCH_REPS PDLANG_CTX_PARTITION PDLANG_REFCACHE_STATS; do
     [ -n "${!v:-}" ] && envs+=(-e "$v=${!v}")
   done
+  # Cycle 89 (B-OP1 step 1): the hvcc reference store, READ-WRITE at the same absolute path, plus the
+  # image ID (part of every cache key). PDLANG_REFCACHE=off mounts nothing. An unusable store is not an
+  # error: the harness behaves as `off` with one warning line (harness/refcache.py).
+  local rc=()
+  case "$REFCACHE_MODE" in
+    off) envs+=(-e "PDLANG_REFCACHE=off") ;;
+    on|verify)
+      envs+=(-e "PDLANG_REFCACHE=$REFCACHE_MODE" -e "PDLANG_REFCACHE_DIR=$REFCACHE_DIR")
+      if mkdir -p "$REFCACHE_DIR" 2>/dev/null && [ -w "$REFCACHE_DIR" ]; then
+        rc=(-v "$REFCACHE_DIR:$REFCACHE_DIR")
+        envs+=(-e "PDLANG_IMAGE_ID=$("$DOCKER" image inspect --format '{{.Id}}' "$IMAGE")")
+      else
+        echo "ci/container.sh: note: hvcc reference store $REFCACHE_DIR cannot be created / written, not mounted" >&2
+      fi ;;
+    *) echo "ci/container.sh: PDLANG_REFCACHE must be on|off|verify, not '$REFCACHE_MODE'" >&2; exit 2 ;;
+  esac
   # Cycle 65 (B-OP5 step 1): the FascinationMachine corpus, READ-ONLY, at the same absolute path (used in
   # place, never copied); skipped with a note when the directory is absent.
   local fm=()
@@ -67,6 +89,7 @@ run () {
     -v "$ROOT:$ROOT" \
     -v "$HVCC_SRC:$HVCC_SRC:ro" \
     ${fm[@]+"${fm[@]}"} \
+    ${rc[@]+"${rc[@]}"} \
     -v "$KIROCREW_SCRATCH:$KIROCREW_SCRATCH" \
     -w "$PWD" \
     "${envs[@]}" \
