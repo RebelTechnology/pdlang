@@ -107,6 +107,12 @@ PATCH="/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal/tes
 BUILD="$KIROCREW_SCRATCH/pdlang_ci_build"
 mkdir -p "$BUILD"
 
+# hvcc reference store (cycle 89, BACKLOG B-OP1; harness/refcache.py, docs/TOOLCHAIN.md): every harness
+# process appends its cache events to this file; ONE summary line is printed when the run ends.
+export PDLANG_REFCACHE_STATS="$KIROCREW_SCRATCH/refcache-stats.$$"
+: > "$PDLANG_REFCACHE_STATS"
+trap 'python3 "$HARNESS/refcache.py" summary "$PDLANG_REFCACHE_STATS"; rm -f "$PDLANG_REFCACHE_STATS"' EXIT
+
 say()  { printf '\n=== %s ===\n' "$*"; }
 fail() { printf '\nCI FAIL: %s\n' "$*" >&2; exit 1; }
 
@@ -146,6 +152,8 @@ quick () {
   python3 "$HARNESS/test_control_vectors.py" || fail "harness/test_control_vectors.py failed"
   say "harness self-test (harness/test_control_model.py: the timed control model's queue / timestamp arithmetic, cycle 44)"
   python3 "$HARNESS/test_control_model.py" || fail "harness/test_control_model.py failed"
+  say "harness self-test (harness/test_refcache.py: hvcc reference store key / atomic write / verify / corrupt entry, cycle 89)"
+  python3 "$HARNESS/test_refcache.py" || fail "harness/test_refcache.py failed"
   echo "quick tier: PASS"
 }
 
