@@ -82,9 +82,23 @@ pub const MIDI_OUT_SIGNAL_REFUSAL: &str = "a MIDI output object in a patch whose
      to or from a signal object is not lowered (B60 step 2: host output runs on the control-only run-time \
      queue; hvcc accepts it)";
 
+/// Cycle 87 (B98): the same for a patch whose MIDI input is a user receive of one of the 8 receiver names and that
+/// has NO MIDI input object (the object's text above would be false for it).
+pub const MIDI_RECV_SIGNAL_REFUSAL: &str = "a receive of a MIDI input receiver name (`r __hv_<x>in`, a host \
+     receiver) in a patch whose control part has an edge to or from a signal object is not lowered (B60 step 1: host \
+     messages run on the control-only run-time queue; hvcc accepts it)";
+
 /// Cycle 54: is `n` one of hvcc's MIDI input objects?
 pub fn is_midi_in_obj(n: &Node) -> bool {
     n.kind == NodeKind::Object && MIDI_IN_CLASSES.contains(&n.name.as_str())
+}
+
+/// Cycle 87 (B98): is `n` a receive (`r` / `receive`) of one of hvcc's 8 MIDI input receiver names? hvcc's receiver
+/// set is every `__receive` grouped by NAME (quotes midirecv-cycle87 RV01 RV02), its MIDI inputs are the receivers of
+/// these names (RV03), and a host message reaches the receiver of its hash whatever objects the patch has (RV04 RV05):
+/// such a receive is a HOST receiver with or without a MIDI input object.
+pub fn is_midi_in_recv(n: &Node) -> bool {
+    is_recv_obj(n) && matches!(qbus_name(n), Ok(nm) if MIDI_IN_RECEIVERS.contains(&nm.as_str()))
 }
 
 /// Cycle 55 (B60 step 2): hvcc's MIDI output objects pdlang lowers (libs/pd/<x>out.pd, quotes
