@@ -474,7 +474,10 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
     // MIDI input receiver names is a HOST receiver (addressed by its hash, `pdlang_send_message`).
     // Cycle 87 (B98): with or without a MIDI input object (hvcc's receiver set keys on the receiver names, quotes
     // midirecv-cycle87 RV01-RV05).
-    let midi = patch.nodes.iter().any(|n| is_midi_in_obj(n) || is_midi_in_recv(n));
+    let midi = patch
+        .nodes
+        .iter()
+        .any(|n| is_midi_in_obj(n) || is_midi_in_recv(n));
     let mut host_names: Vec<String> = if midi {
         bus.keys()
             .filter(|k| MIDI_IN_RECEIVERS.contains(&k.as_str()))

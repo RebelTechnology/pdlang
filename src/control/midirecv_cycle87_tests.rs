@@ -29,7 +29,12 @@ fn trace(q: &QueuePlan, ev: &str) -> Vec<String> {
                     TVal::S(s) => s.clone(),
                 })
                 .collect();
-            format!("[@ {:.3}] {}: {}", ts as f64 * 1000.0 / 48000.0, l, s.join(" "))
+            format!(
+                "[@ {:.3}] {}: {}",
+                ts as f64 * 1000.0 / 48000.0,
+                l,
+                s.join(" ")
+            )
         })
         .collect()
 }
@@ -43,7 +48,10 @@ fn hash(n: &str) -> String {
 fn b98_every_midi_receiver_alone_is_a_host_receiver() {
     for (k, n) in MIDI_IN_RECEIVERS.iter().enumerate() {
         let cls = if k % 2 == 0 { "r" } else { "receive" };
-        let pd = format!("{}#X obj 0 0 {} {};\n#X obj 0 30 print oR;\n#X connect 0 0 1 0;\n", HEAD, cls, n);
+        let pd = format!(
+            "{}#X obj 0 0 {} {};\n#X obj 0 30 print oR;\n#X connect 0 0 1 0;\n",
+            HEAD, cls, n
+        );
         let p = parse_patch(&pd).unwrap();
         assert!(p.nodes.iter().any(is_midi_in_recv), "{}", n);
         assert!(!p.nodes.iter().any(is_midi_in_obj), "{}", n);
@@ -56,7 +64,13 @@ fn b98_every_midi_receiver_alone_is_a_host_receiver() {
 /// B98: a receive of any OTHER name is not a MIDI receiver (the static path keeps it).
 #[test]
 fn b98_other_names_are_not_midi_receivers() {
-    for n in ["__hv_noteout", "notein", "__hv_init", "x__hv_notein", "__hv_notein2"] {
+    for n in [
+        "__hv_noteout",
+        "notein",
+        "__hv_init",
+        "x__hv_notein",
+        "__hv_notein2",
+    ] {
         let p = parse_patch(&format!("{}#X obj 0 0 r {};\n", HEAD, n)).unwrap();
         assert!(!p.nodes.iter().any(is_midi_in_recv), "{}", n);
     }
@@ -109,13 +123,24 @@ fn b98_signal_coupling() {
          #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n",
         HEAD
     ));
-    assert_eq!(trace(&q, "send 2e1ea03d 0 9 0\nprocess 1024\n"), ["[@ 0.000] oR: 9 0"]);
+    assert_eq!(
+        trace(&q, "send 2e1ea03d 0 9 0\nprocess 1024\n"),
+        ["[@ 0.000] oR: 9 0"]
+    );
     let coupled = "#X obj 0 0 r __hv_notein;\n#X obj 0 30 unpack f f f;\n#X obj 0 60 mtof;\n#X obj 0 90 osc~;\n\
          #X obj 0 120 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n";
     let e = err(&format!("{}{}", HEAD, coupled));
-    assert!(e.contains(MIDI_RECV_SIGNAL_REFUSAL) && e.contains("`r` (node 0)"), "{}", e);
+    assert!(
+        e.contains(MIDI_RECV_SIGNAL_REFUSAL) && e.contains("`r` (node 0)"),
+        "{}",
+        e
+    );
     let e = err(&format!("{}{}#X obj 200 0 notein;\n", HEAD, coupled));
-    assert!(e.contains(MIDI_SIGNAL_REFUSAL) && e.contains("`notein` (node 5)"), "{}", e);
+    assert!(
+        e.contains(MIDI_SIGNAL_REFUSAL) && e.contains("`notein` (node 5)"),
+        "{}",
+        e
+    );
 }
 
 /// BF-29 (RV09-RV18): a creation arg past an abstraction's highest `$k` is never read: `notein 2 5` = `notein 2`,
@@ -132,7 +157,12 @@ fn bf29_extra_args_of_the_midi_input_objects_are_ignored() {
         ("polytouchin 0 0 0", "polytouchin", "bc530f59", "90 60 6"),
         ("midiin 3", "midiin", "149631be", "144 0"),
         ("midiin foo", "midiin", "149631be", "144 2"),
-        ("midirealtimein foo bar", "midirealtimein", "6fff0bcf", "248 0"),
+        (
+            "midirealtimein foo bar",
+            "midirealtimein",
+            "6fff0bcf",
+            "248 0",
+        ),
     ];
     for (a, b, h, v) in pairs {
         let ev = format!("send {} 0 {}\nsend {} 0 {}\nprocess 1024\n", h, v, h, v);
@@ -152,10 +182,24 @@ fn bf29_extra_args_of_the_midi_input_objects_are_ignored() {
 /// BF-29: an arg the abstraction DOES read keeps its check (`notein foo`: hvcc rejects `[i foo]`).
 #[test]
 fn bf29_a_read_arg_is_still_checked() {
-    let e = err(&format!("{}#X obj 0 0 notein foo;\n#X obj 0 30 print o0;\n#X connect 0 0 1 0;\n", HEAD));
-    assert!(e.contains(QUEUE_ARGS_REFUSAL) && e.contains("creation arg 1"), "{}", e);
-    let e = err(&format!("{}#X obj 0 0 ctlin 7 foo 5;\n#X obj 0 30 print o0;\n#X connect 0 0 1 0;\n", HEAD));
-    assert!(e.contains(QUEUE_ARGS_REFUSAL) && e.contains("creation arg 2"), "{}", e);
+    let e = err(&format!(
+        "{}#X obj 0 0 notein foo;\n#X obj 0 30 print o0;\n#X connect 0 0 1 0;\n",
+        HEAD
+    ));
+    assert!(
+        e.contains(QUEUE_ARGS_REFUSAL) && e.contains("creation arg 1"),
+        "{}",
+        e
+    );
+    let e = err(&format!(
+        "{}#X obj 0 0 ctlin 7 foo 5;\n#X obj 0 30 print o0;\n#X connect 0 0 1 0;\n",
+        HEAD
+    ));
+    assert!(
+        e.contains(QUEUE_ARGS_REFUSAL) && e.contains("creation arg 2"),
+        "{}",
+        e
+    );
 }
 
 /// B39 MIDI half (RV19-RV21): `[loadbang] -> [bang \; __hv_notein 60 100 0(` beside `notein` = [msg] -> [s].
@@ -178,13 +222,20 @@ fn b39_remote_send_to_a_midi_receiver_name() {
          #X msg 90 30 bang \\; __hv_bendin 7 1 \\; __hv_bendin 8 2;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n",
         HEAD
     ));
-    assert_eq!(trace(&q, "process 1024\n"), ["[@ 0.000] oR: 7 1", "[@ 0.000] oR: 8 2"]);
+    assert_eq!(
+        trace(&q, "process 1024\n"),
+        ["[@ 0.000] oR: 7 1", "[@ 0.000] oR: 8 2"]
+    );
 }
 
 /// B39: every other `;` shape on the queue keeps its refusal: a non-MIDI receiver, a mix, an empty remote message.
 #[test]
 fn b39_other_remote_shapes_stay_refused() {
-    for body in ["bang \\; foo 1", "bang \\; __hv_notein 1 2 3 \\; foo 1", "bang \\; __hv_notein"] {
+    for body in [
+        "bang \\; foo 1",
+        "bang \\; __hv_notein 1 2 3 \\; foo 1",
+        "bang \\; __hv_notein",
+    ] {
         let e = err(&format!(
             "{}#X obj 0 0 notein;\n#X obj 0 30 print o0;\n#X obj 90 0 loadbang;\n#X msg 90 30 {};\n\
              #X obj 0 60 s foo;\n#X obj 0 90 r foo;\n#X obj 0 120 print F;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n\
@@ -210,11 +261,27 @@ fn b39_rewrite_shape() {
     assert_eq!(q.nodes[1].body, ["1"]);
     let m = &q.nodes[3];
     let s = &q.nodes[4];
-    assert_eq!((m.name.as_str(), m.body.clone()), ("msg", vec!["5".to_string(), "0".to_string()]));
-    assert_eq!((s.name.as_str(), s.args.clone()), ("s", vec![Arg::Sym("__hv_touchin".into())]));
+    assert_eq!(
+        (m.name.as_str(), m.body.clone()),
+        ("msg", vec!["5".to_string(), "0".to_string()])
+    );
+    assert_eq!(
+        (s.name.as_str(), s.args.clone()),
+        ("s", vec![Arg::Sym("__hv_touchin".into())])
+    );
     assert_eq!(&q.edges[..2], &p.edges[..]);
-    assert_eq!((q.edges[2].src_node, q.edges[2].src_outlet, q.edges[2].dst_node), (0, 0, m.index));
-    assert_eq!((q.edges[3].src_node, q.edges[3].dst_node), (m.index, s.index));
+    assert_eq!(
+        (
+            q.edges[2].src_node,
+            q.edges[2].src_outlet,
+            q.edges[2].dst_node
+        ),
+        (0, 0, m.index)
+    );
+    assert_eq!(
+        (q.edges[3].src_node, q.edges[3].dst_node),
+        (m.index, s.index)
+    );
     // A patch without such a box is returned unchanged.
     let r = parse_patch(&format!("{}#X msg 0 0 1 \\; foo 2;\n", HEAD)).unwrap();
     assert_eq!(lower_midi_remote_sends(&r), r);
