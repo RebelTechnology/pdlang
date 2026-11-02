@@ -90,6 +90,9 @@ mod build_queue;
 pub use build_queue::*;
 mod hvinit;
 pub use hvinit::*;
+/// Cycle 85 (w1-init): B95 / B58, the symbolatom text, `until <arg>`.
+#[cfg(test)]
+mod hvinit_cycle85_tests;
 
 /// One compile-time message atom.
 #[derive(Clone, Debug, PartialEq)]
