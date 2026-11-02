@@ -145,14 +145,15 @@ pub const MIDI_OUT_SENDS: [(&str, u32); 8] = [
 /// Cycle 89 (B99 (c)): a LIST of at least that many floats is lowered (the hook reads the first ones, quotes89 MO05
 /// MO10); this text is only for what stays refused: a message that is not all floats, or too short.
 pub const HOST_SEND_SHAPE_REFUSAL: &str = "a message into an extern MIDI output send (`s __hv_<x>out \
-     @hv_param`) that is not at least as many floats as the send hook reads (hvcc's hook reads fixed float \
-     indices, test_midi_out.cpp:66-117: a shorter message aborts hvcc's run on an hv_assert, msg_getFloat; a \
-     symbol or a mixed message is not passed to the host, which gets floats only) is not lowered";
+     @hv_param`) with fewer floats than its send hook reads, or with an element that is not a float, is not \
+     lowered (hvcc's hook reads fixed float indices, test_midi_out.cpp:66-117: a shorter message aborts hvcc's run \
+     on an hv_assert in msg_getFloat; a symbol or a mixed message cannot be passed, `pdlang_host_send` gives the \
+     host floats only)";
 /// Cycle 89: a message into `__hv_midiout` / `__hv_midioutport` that is neither a bang nor all floats.
 pub const HOST_SEND_ANY_SHAPE_REFUSAL: &str = "a message into an extern MIDI output send that takes any message \
      (`midiout`'s `s __hv_midiout @hv_param` / `s __hv_midioutport @hv_param`) that is not a bang or a list of \
-     floats is not lowered (`pdlang_host_send` passes floats to the host; hvcc's hook reads the first element as a \
-     float whatever its type: a symbol's bits are a pointer, build dependent)";
+     floats is not lowered (`pdlang_host_send` gives the host floats only; hvcc's hook reads element 0 as a float \
+     whatever its type, and a symbol's bits are a pointer, so hvcc's own output is build dependent)";
 /// Cycle 55: the reference trace's label for a host-output call (`QMachine` / `QueuePlan::run_host`):
 /// this prefix + the send hash as 8 hex digits; never a `print` label (those are plain symbols).
 pub const HOST_SEND_LABEL: &str = "\u{1}pdlang_host_send:";
