@@ -5973,9 +5973,11 @@ fn delay_hard_errors() {
     assert!(err(&base("delwrite~ 3 10", "delread~ 3 5", "")).contains("numeric table name"));
     assert!(err(&base("delwrite~ a 10 1", "delread~ a 5", "")).contains("exactly two"));
     assert!(err(&base("delwrite~", "delread~ a 5", "")).contains("no table name"));
-    // vd~ / delread4~ with an unconnected delay-time inlet (cycle 33)
-    assert!(err(&base("delwrite~ a 10", "vd~ a", "")).contains("unconnected"));
-    assert!(err(&base("delwrite~ a 10", "delread4~ a", "")).contains("unconnected"));
+    // vd~ / delread4~ with an unconnected delay-time inlet: refused in cycle 33, lowered since cycle 86 (B78 BF-25,
+    // quotes86 DL20: d = 0; slice0/inletzero_cycle86_tests.rs renders it)
+    for r in ["vd~ a", "delread4~ a"] {
+        assert!(delay_build(&base("delwrite~ a 10", r, ""), &[], false, DEFAULT_MAX_SR).is_ok());
+    }
     // delwrite~ unconnected / fan-in / outlet edge
     let unconn =
         "#N canvas 0 0 300 200 10;\n#X obj 10 10 sig~ 0.5;\n#X obj 10 40 delwrite~ a 10;\n\
@@ -6284,8 +6286,8 @@ fn vd_hard_errors() {
         )
     };
     let wired = |vd: &str, extra: &str| mk(vd, &format!("#X connect 2 0 3 0;\n{}", extra));
-    // unconnected delay-time inlet
-    assert!(err(&mk("vd~ a", "")).contains("unconnected"));
+    // unconnected delay-time inlet: lowered since cycle 86 (B78 BF-25, d = 0)
+    assert!(delay_build(&mk("vd~ a", ""), &[], false, DEFAULT_MAX_SR).is_ok());
     // no delwrite~ of that name (and no table)
     assert!(err(&wired("vd~ b", "")).contains("no delwrite~"));
     // $N / numeric / missing name args
@@ -6301,7 +6303,8 @@ fn vd_hard_errors() {
     let msg = "#N canvas 0 0 300 200 10;\n#X obj 10 10 sig~ 0.5;\n#X obj 10 40 delwrite~ a 10;\n\
                    #X msg 110 10 2;\n#X obj 110 40 vd~ a;\n#X obj 10 100 dac~;\n#X connect 0 0 1 0;\n\
                    #X connect 2 0 3 0;\n#X connect 3 0 4 0;\n";
-    assert!(err(msg).contains("`msg`"), "{}", err(msg));
+    // cycle 86 (B78 BF-24, quotes86 DL07): dropped with a warning, the inlet reads ZERO (d = 0): it lowers
+    assert!(delay_build(msg, &[], false, DEFAULT_MAX_SR).is_ok());
     // vd~ feeding ANOTHER table's writer (cascade)
     let casc = "#N canvas 0 0 300 200 10;\n#X obj 10 10 sig~ 0.5;\n#X obj 10 40 delwrite~ a 10;\n\
                     #X obj 110 10 sig~ 2;\n#X obj 110 40 vd~ a;\n#X obj 110 70 delwrite~ b 10;\n\
