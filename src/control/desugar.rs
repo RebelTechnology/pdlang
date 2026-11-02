@@ -115,8 +115,9 @@ pub fn else_knob_as_knob(patch: &Patch) -> Patch {
 /// non-empty message and whose local part is not empty is rewritten (every other `;` shape is unchanged: the queue
 /// keeps QUEUE_REMOTE_REFUSAL for it); a patch without one is returned unchanged. Run by `build_queue` only.
 pub fn lower_midi_remote_sends(patch: &Patch) -> Patch {
-    // -> (local tokens, [(receiver, raw message tokens)]) when the box qualifies.
-    let parts = |n: &Node| -> Option<(Vec<String>, Vec<(String, Vec<String>)>)> {
+    // (local tokens, [(receiver, raw message tokens)]) of a box that qualifies.
+    type Parts = (Vec<String>, Vec<(String, Vec<String>)>);
+    let parts = |n: &Node| -> Option<Parts> {
         if !is_seq_msg(n) {
             return None;
         }
