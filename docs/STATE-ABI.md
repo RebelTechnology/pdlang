@@ -243,6 +243,8 @@ timed table's actions.
 | 4qi | `thr_cnt` | i32 | (`threshold~` only) `debounceCounter` (0 at init) |
 | 4qj | `thr_tk` | i32 | (`threshold~` only) `(int)(tDeb * sr / 1000.0)` in double, computed once by `pdlang_init` |
 | 4qk | `thr_rk` | i32 | (`threshold~` only) `(int)(rDeb * sr / 1000.0)` |
+| 4ql | `thr_pend` | i32 | (printing `threshold~` only, cycle 84) 0, or outlet + 1 of a bang made at the LAST sample of a `pdlang_process` call, held for the next call (0 at init) |
+| 4qm | `thr_pts` | i32 | (printing `threshold~` only, cycle 84) the held bang's sample timestamp; the next call prints it, stamped 4qm, before its first sample's timed delivery |
 
 A timed template is now a print OR an action (`TimedPlan::acts`, empty on every earlier plan): delivered like a print
 (before the sample, table order), an action stores a `sig~` value, sets 4qh := (v != 0) ? 1 : 0 and 4qi := 0
