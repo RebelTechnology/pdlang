@@ -1368,39 +1368,45 @@ pub(super) fn resolve_edge(
         // guessed; a missing inlet-1 signal is refused by resolve_signal as for any binop).
         name if cyclone_binop(name).is_some() => {
             let (op, bitwise) = cyclone_binop(name).expect("checked");
-            if bitwise && !src.args.is_empty() {
-                return Err(format!(
-                    "`{}` (node {}) has creation args: hvcc's libs/cyclone/{}.pd body reads none \
-                     (its `__{}~f` takes two signals), which pdlang does not model",
-                    name,
-                    src.index,
-                    name.strip_prefix("cyclone/").unwrap_or(name),
-                    match op {
-                        CmpOp::BitAnd => "bit_and",
-                        CmpOp::BitOr => "bit_or",
-                        _ => "exc_or",
-                    }
-                ));
-            }
-            let left = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
+            // Cycle 91 (B78 BF-7 / BF-24 / BF-25, quotes91 BT04-BT10 BT13-BT16): a bitwise abstraction's body has no
+            // `$n` and no @hv_arg, so a creation argument of any kind is never read (BT08 BT09): nothing is checked
+            // here. An inlet with no signal connection (never connected, or fed only by a message, which
+            // `drop_cyclone_bitwise_messages` dropped) is disconnected from the IR object, which then reads the ZERO
+            // buffer (BT13 BT14 BT15): `x OP 0`, `0 OP y`, or `0 OP 0`.
+            let has = |inlet: usize| {
+                patch
+                    .edges
+                    .iter()
+                    .any(|e| e.dst_node == src.index && e.dst_inlet == inlet)
+            };
+            let left = if !bitwise || has(0) {
+                resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?
+            } else {
+                Signal::Sig(zero_inlet_key(src.index), 0.0)
+            };
             let right = if bitwise {
-                BinRight::Signal(Box::new(resolve_signal(
-                    patch, src.index, 1, oscs_order, lops_order, noises_order, srp,
-                )?))
+                BinRight::Signal(Box::new(if has(1) {
+                    resolve_signal(patch, src.index, 1, oscs_order, lops_order, noises_order, srp)?
+                } else {
+                    Signal::Sig(zero_inlet_key(src.index), 0.0)
+                }))
             } else {
                 resolve_binop_right(patch, src, name, oscs_order, lops_order, noises_order, srp)?
             };
             Ok(Signal::Cmp(src.index, op, Box::new(left), right))
         }
         name if is_cyclone_bitnot(name) => {
-            if !src.args.is_empty() {
-                return Err(format!(
-                    "`{}` (node {}) has creation args: hvcc's libs/cyclone/bitnot~.pd body reads \
-                     none, which pdlang does not model",
-                    name, src.index
-                ));
-            }
-            let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
+            // Cycle 91 (B78 BF-7 / BF-24 / BF-25, quotes91 BT07 BT08 BT09 BT13-BT16 BT20): bitnot~.pd reads no
+            // argument; an inlet 0 with no signal connection reads the ZERO buffer: (float) ~0 = -1.
+            let input = if patch
+                .edges
+                .iter()
+                .any(|e| e.dst_node == src.index && e.dst_inlet == 0)
+            {
+                resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?
+            } else {
+                Signal::Sig(zero_inlet_key(src.index), 0.0)
+            };
             Ok(Signal::BitNot(src.index, Box::new(input)))
         }
         // Cycle 57 (w1-cyclone2): the cyclone transcendental abstractions (quotes [L1]-[L15]):
