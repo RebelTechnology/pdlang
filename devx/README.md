@@ -31,7 +31,9 @@ python3 devx/run_devx.py calibration <run-dir> <out-dir>                  # rewr
 bash ci/container.sh run python3 -m unittest discover -s devx -p 'test_run_devx.py' -v   # the unit tests
 ```
 
-The host's `python3` is 3.7: the `run` entry point only re-executes itself inside the container (Python 3.12).
+The host's `python3` is 3.7: `run` only re-executes itself inside the container (Python 3.12). The other sub-commands read the
+scenario files (`tomllib`, Python 3.11+), so run them in the container too:
+`bash ci/container.sh run python3 devx/run_devx.py report <run-dir> devx/reports/DEVX-<name>`.
 
 ## Layout
 
