@@ -224,7 +224,12 @@ impl ControlPlan {
         // its env~, or engaged nothing and the class check refused it). If the queue refuses it, the flow below
         // runs unchanged and keeps its text (B26), with the queue's cause appended where the static path
         // names env~.
-        if c64_queue_entry(patch) && check_lowered_classes_env(patch, false, true).is_ok() {
+        // Cycle 100 (w2-qin, B-OP7, quotes qin-cycle100 QI01-QI03): `adc~` is lowered on the ctx ABI, the only ABI with a run-time
+        // queue input (as in the plain-host-receiver flow of cycle 93 and the host-parameter flow of cycle 94), and has no control side
+        // at all, so the queue cannot change what it is. `adc_ok` was `false` here: jrp-encrypter and jrp-harm-reso (an `adc~` and a
+        // control `env~`) were refused for the `adc~`. slice0 runs the class check again with the ABI's own answer, so the render ABI
+        // still refuses an `adc~` with its text.
+        if c64_queue_entry(patch) && check_lowered_classes_env(patch, true, true).is_ok() {
             if let Ok(q) = build_queue(patch) {
                 return Ok(Some(queue_plan_with_signal_cells(patch, q)));
             }
@@ -263,9 +268,11 @@ impl ControlPlan {
                         let vcf_only = c63_vcf_only_entry(patch);
                         // A plan whose patch the class check (B50, run after the plan by slice0) would refuse is
                         // not taken either: the static text stays (B26; an unconnected `env~` / `tabread` / named
-                        // `bng` beside a queue-driven line~). `adc~` counts as unlowered here (conservative: the
-                        // render ABI refuses it with its own text).
-                        if let Err(ce) = check_lowered_classes_opts(patch, false) {
+                        // `bng` beside a queue-driven line~). Cycle 100 (w2-qin): `adc~` counts as LOWERED here, as at the
+                        // other queue entries (it was conservative: the render ABI refuses it with its own text, because
+                        // slice0 runs the class check again with the ABI's answer; the ctx ABI lowers it, quotes QI01-QI03;
+                        // row q100h: an `adc~` beside a host-less `metro` counter driving a `lop~` cutoff).
+                        if let Err(ce) = check_lowered_classes_opts(patch, true) {
                             return Err(if vcf_only {
                                 format!("{}; the run-time control queue refuses it: {}", e, ce)
                             } else {
@@ -286,7 +293,7 @@ impl ControlPlan {
                     // prefix and the queue's / class check's true cause is appended (the static text names env~,
                     // which is no longer the cause).
                     if c64_queue_entry(patch) {
-                        if let Err(ce) = check_lowered_classes_env(patch, false, true) {
+                        if let Err(ce) = check_lowered_classes_env(patch, true, true) {
                             return Err(format!(
                                 "{}; the run-time control queue refuses it: {}",
                                 e, ce

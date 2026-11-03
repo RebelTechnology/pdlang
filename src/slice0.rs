@@ -702,6 +702,12 @@ mod pow_cycle99_tests;
 #[cfg(test)]
 mod delsr_cycle96_tests;
 
+/// Cycle 100 (w2-qin, B-OP7): `adc~` beside a control `env~` / a `metro`-driven `lop~`, and an IEM value GUI with a receive name, on the run-time
+/// queue path (quotes `harness/evidence/qin-cycle100/hvcc_quotes100b.txt`; own rows `harness/forms/paramvec-rows-qin100.txt`,
+/// `sweep-rows-qin100.txt`).
+#[cfg(test)]
+mod qin_cycle100_tests;
+
 /// Cycle 84 (w1-dac, B93 / B76 (e)): threshold~'s last-sample bang waits for the next process() call; env~'s plain
 /// inlet~ drops messages and an env~ with no input reads zeros (quotes dac-cycle84 M18-M32).
 #[cfg(test)]

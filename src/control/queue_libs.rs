@@ -6,9 +6,11 @@ use super::*;
 
 /// Cycle 97 (w2-hpsig): the libs/pd abstractions on the run-time queue path whose creation args past the highest `\$k` /
 /// `@hv_arg` the abstraction writes are ignored, as pd2hv does for every abstraction (PdParser `graph_args = [$0] + obj_args`,
-/// no count check; only a `\$x` written inside is replaced; quotes HP01-HP03). Only `line` is listed: its extra-argument rows
-/// are measured (hp97 rows); every other abstraction keeps [`QUEUE_ARGS_REFUSAL`] until a row proves it.
-pub(super) const QUEUE_LINE_EXTRA_ARGS_IGNORED: [&str; 1] = ["line"];
+/// no count check; only a `\$x` written inside is replaced; quotes HP01-HP03). Only `line` and (cycle 100, w2-qin, jrp-harm-reso's
+/// `delay 80 1 msec`; quotes `harness/evidence/qin-cycle100/hvcc_quotes100b.txt` QI11-QI13: libs/pd/delay.pd writes `\$1` only) `delay`
+/// are listed: their extra-argument rows are measured (hp97 rows; `harness/forms/paramvec-rows-qin100.txt` q100a / q100b); every other
+/// abstraction keeps [`QUEUE_ARGS_REFUSAL`] until a row proves it.
+pub(super) const QUEUE_LINE_EXTRA_ARGS_IGNORED: [&str; 2] = ["line", "delay"];
 
 /// The `\$k` value of an abstraction arg: the creation arg, else the `@hv_arg` default.
 fn lib_dollar(tok: &str, vals: &[Arg]) -> Option<Arg> {
