@@ -1,0 +1,100 @@
+id = "C01-truncated-record"
+title = "Compile a patch whose last record is cut off (file corruption)"
+persona = "P1"
+compare = ["pdlang", "hvcc", "clang", "pd-vanilla"]
+judged = ["localisation", "cause_fix", "verbosity", "patcher_vocabulary"]
+task = """
+c01_trunc.pd was damaged when it was copied: the file ends in the middle of its last line. Compile it for
+the native target. If it fails, find the problem and say what is wrong and where. You know Pure Data well;
+you know the command line only a little.
+"""
+
+[ground_truth]
+file = "c01_trunc.pd"
+location = "line 4 (the fourth line of the file); counting the '#N canvas' line, it is record 5"
+cause = "the last record `#X connect 0 0 1` is cut off: it has no closing ';' and lacks its fourth number (the destination inlet)"
+fix = "restore the record: `#X connect 0 0 1 1;`, or delete the half line"
+vanilla_pd = "N/A in v0 (not installed); Pd would load the first records and drop the half record"
+reference_for_convention = "clang on c01_ref.c: `c01_ref.c:2:12: error: expected ';' at end of declaration`, source line, caret, fix-it"
+
+[tools.pdlang]
+docs_allowed = "pdlang --help: the command is render-emit-ctx."
+files = ["c01_trunc.pd"]
+artifacts = ["c01_*.o"]
+[[tools.pdlang.steps]]
+id = "build"
+cmd = "pdlang render-emit-ctx c01_trunc.pd c01_trunc.o"
+decisive = true
+
+[tools.hvcc]
+docs_allowed = "hvcc --help."
+files = ["c01_trunc.pd"]
+artifacts = ["out/c/*.c"]
+[[tools.hvcc.steps]]
+id = "build"
+cmd = "hvcc c01_trunc.pd -o out -n c01"
+decisive = true
+
+[tools.clang]
+docs_allowed = "clang --help. Reference run on the C analogue c01_ref.c."
+files = ["c01_ref.c"]
+artifacts = ["c01_*.o"]
+[[tools.clang.steps]]
+id = "build"
+cmd = "clang -c c01_ref.c -o c01_ref.o"
+decisive = true
+
+[[checks]]
+id = "rejects_the_damaged_file"
+kind = "exit_code"
+expect = "nonzero"
+
+[[checks]]
+id = "error_exit_code_is_1"
+kind = "exit_code"
+expect = 1
+
+[[checks]]
+id = "names_the_file"
+kind = "mentions"
+pattern = { pdlang = "c01_trunc", hvcc = "c01_trunc", clang = "c01_ref\\.c" }
+
+[[checks]]
+id = "gives_file_line_location"
+kind = "mentions"
+pattern = "[\\w./-]+\\.(pd|c):\\d+"
+
+[[checks]]
+id = "names_the_correct_location"
+kind = "mentions"
+pattern = { pdlang = "(?i)\\bline 4\\b|c01_trunc\\.pd:4\\b|\\brecord 5\\b", hvcc = "(?i)\\bline 4\\b|c01_trunc\\.pd:4\\b|\\brecord 5\\b", clang = "c01_ref\\.c:2:" }
+
+[[checks]]
+id = "states_the_real_cause"
+kind = "mentions"
+pattern = "(?i)unterminated|truncat|semicolon|expected ';'|missing ';'|end of file|not terminated|cut off"
+
+[[checks]]
+id = "suggests_a_fix"
+kind = "mentions"
+pattern = "(?i)did you mean|(^|\\s)(add|insert|append) |^\\s*\\|\\s+;\\s*$"
+
+[[checks]]
+id = "one_headline_per_error"
+kind = "count_lines"
+pattern = { pdlang = "FAILED|rror", hvcc = "rror", clang = "error:" }
+max = 1
+
+[[checks]]
+id = "no_internal_stage_names"
+kind = "absent"
+pattern = "Traceback|panicked|RUST_BACKTRACE|stack backtrace|LLVM ERROR|PARSE FAILED|GRAPH LOWERING|MODULE VERIFY|EMIT FAILED|pd2hv|hv2ir|ir2c"
+
+[[checks]]
+id = "diagnostic_lines_le_200_chars"
+kind = "max_line_length"
+n = 200
+
+[[checks]]
+id = "no_artifact_left_after_error"
+kind = "artifact_absent"

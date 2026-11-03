@@ -1,0 +1,23 @@
+# scenario: C04-bad-argument    tool: pdlang    persona: P1
+# task: c04_badarg.pd has [lop~ abc]: the cutoff frequency is not a number. Compile it for the native target.
+Say whether the tool accepted it; if it refused, find the problem, say what is wrong and where. You know
+Pure Data well; you know the command line only a little.
+# docs the user may consult: pdlang --help: the command is render-emit-ctx.
+
+$ pdlang render-emit-ctx c04_badarg.pd c04_badarg.o
+[stdout]
+== parsed c04_badarg.pd ==
+parsed patch: 3 node(s), 3 edge(s), 0 ignored record(s)
+nodes:
+  [0] <obj> osc~ 440
+  [1] <obj> lop~ abc
+  [2] <obj> dac~ (no args)
+edges:
+  0:0 -> 1:0
+  1:0 -> 2:0
+  1:0 -> 2:1
+[stderr]
+GRAPH LOWERING FAILED: lop~ (node 1) cutoff arg is not a number
+[exit 15 | 0.01s]
+
+# no usable artifact was produced

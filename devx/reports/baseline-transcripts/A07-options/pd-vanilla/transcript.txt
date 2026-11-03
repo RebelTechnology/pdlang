@@ -1,0 +1,7 @@
+# scenario: A07-options    tool: pd-vanilla    persona: P2
+# task: Build a07_saw.pd (phasor~ 110, scaled by 0.1, to both dac~ channels) four ways: optimised (-O2),
+with debug info (-g), for a 48000 Hz sample rate, and for a block size of 64. You know clang and expect
+its flag names. Find out from the tool whether each option exists and how it is spelled; try the clang
+spelling first where one exists. Report which options the tool accepted.
+# docs the user may consult: 
+# N/A (not installed; Phase 4b libpd)

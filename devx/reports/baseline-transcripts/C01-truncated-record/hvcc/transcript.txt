@@ -1,0 +1,10 @@
+# scenario: C01-truncated-record    tool: hvcc    persona: P1
+# task: c01_trunc.pd was damaged when it was copied: the file ends in the middle of its last line. Compile it for
+the native target. If it fails, find the problem and say what is wrong and where. You know Pure Data well;
+you know the command line only a little.
+# docs the user may consult: hvcc --help.
+
+$ hvcc c01_trunc.pd -o out -n c01
+[exit 0 | 0.28s]
+
+# first usable artifact after command 1 (build), 0.28s of command time

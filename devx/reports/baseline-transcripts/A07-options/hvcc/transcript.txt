@@ -1,0 +1,83 @@
+# scenario: A07-options    tool: hvcc    persona: P2
+# task: Build a07_saw.pd (phasor~ 110, scaled by 0.1, to both dac~ channels) four ways: optimised (-O2),
+with debug info (-g), for a 48000 Hz sample rate, and for a block size of 64. You know clang and expect
+its flag names. Find out from the tool whether each option exists and how it is spelled; try the clang
+spelling first where one exists. Report which options the tool accepted.
+# docs the user may consult: hvcc --help; the optimisation and debug flags go to the C compiler the user already knows.
+
+$ hvcc --help
+[stdout]
+usage: hvcc [-h] [-o OUT_DIR] [-p SEARCH_PATHS [SEARCH_PATHS ...]] [-n NAME]
+            [-m META] [-g GEN [GEN ...]] [-G [EXT_GEN ...]]
+            [--results_path RESULTS_PATH] [--nodsp] [--gui] [-v]
+            [--copyright COPYRIGHT] [-V]
+            in_path
+
+This is the Wasted Audio Heavy compiler. It compiles supported dataflow
+languages into C, and other supported frameworks.
+
+positional arguments:
+  in_path               The input dataflow file.
+
+options:
+  -h, --help            show this help message and exit
+  -o OUT_DIR, --out_dir OUT_DIR
+                        Build output path.
+  -p SEARCH_PATHS [SEARCH_PATHS ...], --search_paths SEARCH_PATHS [SEARCH_PATHS ...]
+                        Add a list of directories to search through for
+                        abstractions.
+  -n NAME, --name NAME  Provides a name for the generated Heavy context.
+  -m META, --meta META  Provide metadata file (json) for generator
+  -g GEN [GEN ...], --gen GEN [GEN ...]
+                        List of generator outputs: c, daisy, dpf, fmod, js,
+                        owl, pdext, unity, wwise.
+  -G [EXT_GEN ...], --ext-gen [EXT_GEN ...]
+                        Name of a Python module that implements a generator,
+                        see 'External Generators' docs page.
+  --results_path RESULTS_PATH
+                        Write results dictionary to the given path as a JSON-
+                        formatted string. Target directory will be created if
+                        it does not exist.
+  --nodsp               Disable DSP. Run as control-only patch.
+  --gui                 Parse GUI objects into IR.
+  -v, --verbose         Show debugging information.
+  --copyright COPYRIGHT
+                        A string indicating the owner of the copyright.
+  -V, --version         Print version and exit.
+[exit 0 | 0.24s]
+
+$ hvcc a07_saw.pd -o out -n a07
+[exit 0 | 0.28s]
+
+$ mkdir -p obj-O2 && cd obj-O2 && cc -O2 -c ../out/c/*.c && c++ -O2 -c ../out/c/*.cpp
+[exit 0 | 1.17s]
+
+$ mkdir -p obj-g && cd obj-g && cc -g -c ../out/c/*.c && c++ -g -c ../out/c/*.cpp
+[exit 0 | 0.89s]
+
+$ hvcc a07_saw.pd -o out_sr -n a07 --sample-rate 48000
+[stderr]
+usage: hvcc [-h] [-o OUT_DIR] [-p SEARCH_PATHS [SEARCH_PATHS ...]] [-n NAME]
+            [-m META] [-g GEN [GEN ...]] [-G [EXT_GEN ...]]
+            [--results_path RESULTS_PATH] [--nodsp] [--gui] [-v]
+            [--copyright COPYRIGHT] [-V]
+            in_path
+hvcc: error: unrecognized arguments: --sample-rate 48000
+[exit 2 | 0.23s]
+
+$ hvcc a07_saw.pd -o out_bs -n a07 --block-size 64
+[stderr]
+usage: hvcc [-h] [-o OUT_DIR] [-p SEARCH_PATHS [SEARCH_PATHS ...]] [-n NAME]
+            [-m META] [-g GEN [GEN ...]] [-G [EXT_GEN ...]]
+            [--results_path RESULTS_PATH] [--nodsp] [--gui] [-v]
+            [--copyright COPYRIGHT] [-V]
+            in_path
+hvcc: error: unrecognized arguments: --block-size 64
+[exit 2 | 0.24s]
+
+$ hvcc --version
+[stdout]
+0.17.3
+[exit 0 | 0.23s]
+
+# first usable artifact after command 3 (O2), 1.69s of command time

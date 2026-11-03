@@ -1,0 +1,159 @@
+{
+ "scenario": "C06-signal-control-mismatch",
+ "tool": "pdlang",
+ "persona": "P1",
+ "task": "c06_sig2ctl.pd connects the signal outlet of [osc~ 440] to the left inlet of [print c06], a control inlet.\nCompile it for the native target. If it fails, find the problem, say what is wrong and where. Then compile\nc06_ctl2sig.pd, which sends the message box [0.5( into the right inlet of [*~] (a signal inlet), and say\nwhether the tool accepted it. You know Pure Data well; you know the command line only a little.",
+ "docs_allowed": "pdlang --help: the command is render-emit-ctx.",
+ "diag_streams": [
+  "stderr"
+ ],
+ "artifact_globs": [
+  "c06_sig2ctl.o"
+ ],
+ "status": "ran",
+ "na_reason": null,
+ "steps": [
+  {
+   "cmd": "pdlang render-emit-ctx c06_sig2ctl.pd c06_sig2ctl.o",
+   "exit_code": 0,
+   "wall_s": 0.018,
+   "stdout": "== parsed c06_sig2ctl.pd ==\nparsed patch: 3 node(s), 3 edge(s), 0 ignored record(s)\nnodes:\n  [0] <obj> osc~ 440\n  [1] <obj> print c06\n  [2] <obj> dac~ (no args)\nedges:\n  0:0 -> 1:0\n  0:0 -> 2:0\n  0:0 -> 2:1\n== graph-walk module verified OK ==\n== emitted native object: c06_sig2ctl.o (triple x86_64-unknown-linux-gnu) ==\n== pdlang ctx-ABI .ll (pdlang_ctx_size/init/process, FROM THE PARSE) ==\n; ModuleID = 'pdlang_graph'\nsource_filename = \"pdlang_graph\"\ntarget datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n\n; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none)\ndeclare float @llvm.fma.f32(float, float, float) #0\n\ndefine void @pdlang_init(ptr %ctx, double %sr) {\nentry:\n  %two32_over_sr = fdiv double f0x41F0000000000000, %sr\n  %freq_scaled = fmul double 4.400000e+02, %two32_over_sr\n  %inc = fptosi double %freq_scaled to i32\n  %phase_l1 = bitcast ptr %ctx to ptr\n  store i32 0, ptr %phase_l1, align 4\n  %osc0_inc = getelementptr inbounds i8, ptr %ctx, i32 4\n  store i32 %inc, ptr %osc0_inc, align 4\n  ret void\n}\n\ndefine void @pdlang_process(ptr %ctx, ptr %out, i32 %n) {\nentry:\n  %osc0_inc = getelementptr inbounds i8, ptr %ctx, i32 4\n  %osc0_inc.v = load i32, ptr %osc0_inc, align 4\n  %bs64 = zext i32 %n to i64\n  %i = alloca i64, align 8\n  store i64 0, ptr %i, align 4\n  br label %i.check\n\ni.check:                                          ; preds = %i.body, %entry\n  %i.cur = load i64, ptr %i, align 4\n  %i.lt = icmp ult i64 %i.cur, %bs64\n  br i1 %i.lt, label %i.body, label %i.end\n\ni.body:                                           ; preds = %i.check\n  %0 = bitcast ptr %ctx to ptr\n  %phase = load i32, ptr %0, align 4\n  %phase_sh = lshr i32 %phase, 9\n  %phase_or = or i32 %phase_sh, 1065353216\n  %phase_f = bitcast i32 %phase_or to float\n  %p = fsub float %phase_f, 1.000000e+00\n  %phase_next = add i32 %phase, %osc0_inc.v\n  store i32 %phase_next, ptr %0, align 4\n  %pm = fsub float %p, 5.000000e-01\n  %absf = call float @llvm.fabs.f32(float %pm)\n  %y = fsub float %absf, 2.500000e-01\n  %x = fmul float %y, f0x40C90FDB\n  %x2 = fmul float %x, %x\n  %x3 = fmul float %x, %x2\n  %x5 = fmul float %x3, %x2\n  %s1 = call float @llvm.fma.f32(float %x3, float f0xBE2AAAAB, float %x)\n  %s2 = call float @llvm.fma.f32(float %x5, float f0x3C005762, float %s1)\n  %dac_l = fadd float %s2, 0.000000e+00\n  %idx_l = add i64 0, %i.cur\n  %gep = getelementptr float, ptr %out, i64 %idx_l\n  store float %dac_l, ptr %gep, align 4\n  %dac_r = fadd float %s2, 0.000000e+00\n  %idx_r0 = add i64 0, %bs64\n  %idx_r = add i64 %idx_r0, %i.cur\n  %gep1 = getelementptr float, ptr %out, i64 %idx_r\n  store float %dac_r, ptr %gep1, align 4\n  %i.next = add i64 %i.cur, 1\n  store i64 %i.next, ptr %i, align 4\n  br label %i.check\n\ni.end:                                            ; preds = %i.check\n  ret void\n}\n\n; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none)\ndeclare float @llvm.fabs.f32(float) #0\n\ndefine i32 @pdlang_ctx_size() {\nentry:\n  ret i32 16\n}\n\nattributes #0 = { nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none) }\n",
+   "stderr": "",
+   "id": "build",
+   "role": "user",
+   "decisive": true,
+   "stdout_bytes": 3207,
+   "stdout_sha256": "8fee48597d230add09b8a2356bb036af6e2fbc2c7203ec95a1d96a18ba739ac3",
+   "stdout_clipped": false,
+   "stderr_bytes": 0,
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_clipped": false
+  },
+  {
+   "cmd": "pdlang render-emit-ctx c06_ctl2sig.pd c06_ctl2sig.o",
+   "exit_code": 0,
+   "wall_s": 0.016,
+   "stdout": "== parsed c06_ctl2sig.pd ==\nparsed patch: 4 node(s), 4 edge(s), 0 ignored record(s)\nnodes:\n  [0] <obj> osc~ 440\n  [1] <placeholder> msg (no args)\n  [2] <obj> *~ (no args)\n  [3] <obj> dac~ (no args)\nedges:\n  0:0 -> 2:0\n  1:0 -> 2:1\n  2:0 -> 3:0\n  2:0 -> 3:1\n== graph-walk module verified OK ==\n== emitted native object: c06_ctl2sig.o (triple x86_64-unknown-linux-gnu) ==\n== pdlang ctx-ABI .ll (pdlang_ctx_size/init/process, FROM THE PARSE) ==\n; ModuleID = 'pdlang_graph'\nsource_filename = \"pdlang_graph\"\ntarget datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n\n; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none)\ndeclare float @llvm.fma.f32(float, float, float) #0\n\ndefine void @pdlang_init(ptr %ctx, double %sr) {\nentry:\n  %two32_over_sr = fdiv double f0x41F0000000000000, %sr\n  %freq_scaled = fmul double 4.400000e+02, %two32_over_sr\n  %inc = fptosi double %freq_scaled to i32\n  %phase_l1 = bitcast ptr %ctx to ptr\n  store i32 0, ptr %phase_l1, align 4\n  %ctl_now = getelementptr inbounds i8, ptr %ctx, i32 4\n  store i32 0, ptr %ctl_now, align 4\n  %ctl_ev = getelementptr inbounds i8, ptr %ctx, i32 8\n  store i32 0, ptr %ctl_ev, align 4\n  %ksig0_v = getelementptr inbounds i8, ptr %ctx, i32 12\n  store float 0.000000e+00, ptr %ksig0_v, align 4\n  %osc0_inc = getelementptr inbounds i8, ptr %ctx, i32 16\n  store i32 %inc, ptr %osc0_inc, align 4\n  ret void\n}\n\ndefine void @pdlang_process(ptr %ctx, ptr %out, i32 %n) {\nentry:\n  %ctl_ev = getelementptr inbounds i8, ptr %ctx, i32 8\n  %osc0_inc = getelementptr inbounds i8, ptr %ctx, i32 16\n  %osc0_inc.v = load i32, ptr %osc0_inc, align 4\n  %bs64 = zext i32 %n to i64\n  %i = alloca i64, align 8\n  store i64 0, ptr %i, align 4\n  br label %i.check\n\ni.check:                                          ; preds = %i.body, %entry\n  %i.cur = load i64, ptr %i, align 4\n  %i.lt = icmp ult i64 %i.cur, %bs64\n  br i1 %i.lt, label %i.body, label %i.end\n\ni.body:                                           ; preds = %i.check\n  %0 = bitcast ptr %ctx to ptr\n  %sunkaddr = getelementptr inbounds i8, ptr %ctx, i64 4\n  %ctl_now.v = load i32, ptr %sunkaddr, align 4\n  %sunkaddr3 = getelementptr inbounds i8, ptr %ctx, i64 12\n  %ksig.v = load float, ptr %sunkaddr3, align 4\n  %ctl_now.next = add i32 %ctl_now.v, 1\n  store i32 %ctl_now.next, ptr %sunkaddr, align 4\n  %phase = load i32, ptr %0, align 4\n  %phase_sh = lshr i32 %phase, 9\n  %phase_or = or i32 %phase_sh, 1065353216\n  %phase_f = bitcast i32 %phase_or to float\n  %p = fsub float %phase_f, 1.000000e+00\n  %phase_next = add i32 %phase, %osc0_inc.v\n  store i32 %phase_next, ptr %0, align 4\n  %pm = fsub float %p, 5.000000e-01\n  %absf = call float @llvm.fabs.f32(float %pm)\n  %y = fsub float %absf, 2.500000e-01\n  %x = fmul float %y, f0x40C90FDB\n  %x2 = fmul float %x, %x\n  %x3 = fmul float %x, %x2\n  %x5 = fmul float %x3, %x2\n  %s1 = call float @llvm.fma.f32(float %x3, float f0xBE2AAAAB, float %x)\n  %s2 = call float @llvm.fma.f32(float %x5, float f0x3C005762, float %s1)\n  %mul = fmul float %s2, %ksig.v\n  %dac_l = fadd float %mul, 0.000000e+00\n  %idx_l = add i64 0, %i.cur\n  %gep = getelementptr float, ptr %out, i64 %idx_l\n  store float %dac_l, ptr %gep, align 4\n  %dac_r = fadd float %mul, 0.000000e+00\n  %idx_r0 = add i64 0, %bs64\n  %idx_r = add i64 %idx_r0, %i.cur\n  %gep1 = getelementptr float, ptr %out, i64 %idx_r\n  store float %dac_r, ptr %gep1, align 4\n  %i.next = add i64 %i.cur, 1\n  store i64 %i.next, ptr %i, align 4\n  br label %i.check\n\ni.end:                                            ; preds = %i.check\n  ret void\n}\n\n; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none)\ndeclare float @llvm.fabs.f32(float) #0\n\ndefine i32 @pdlang_ctx_size() {\nentry:\n  ret i32 32\n}\n\nattributes #0 = { nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none) }\n",
+   "stderr": "",
+   "id": "build_ctl2sig",
+   "role": "user",
+   "decisive": false,
+   "stdout_bytes": 3942,
+   "stdout_sha256": "b0b553b9cdab60d9ab83ecb3e5b4032842ba7fc9498a58bd37f8a353642c14ef",
+   "stdout_clipped": false,
+   "stderr_bytes": 0,
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_clipped": false
+  }
+ ],
+ "artifacts": [
+  {
+   "path": "c06_sig2ctl.o",
+   "bytes": 1976,
+   "sha256": "575f09b869488d7e81124e5093dc0e33e2382ed352d891f2b22c771d5de1cea4",
+   "format": "elf-x86-64"
+  }
+ ],
+ "first_artifact": {
+  "step_id": "build",
+  "commands": 1,
+  "wall_s": 0.018,
+  "artifact": "c06_sig2ctl.o"
+ },
+ "files_after": [
+  "c06_ctl2sig.o",
+  "c06_ctl2sig.pd",
+  "c06_sig2ctl.o",
+  "c06_sig2ctl.pd"
+ ],
+ "inputs": [
+  "c06_sig2ctl.pd",
+  "c06_ctl2sig.pd"
+ ],
+ "checks": [
+  {
+   "id": "rejects_the_invalid_patch",
+   "kind": "exit_code",
+   "tool": "pdlang",
+   "result": "fail",
+   "detail": "exit 0, expected nonzero"
+  },
+  {
+   "id": "error_exit_code_is_1",
+   "kind": "exit_code",
+   "tool": "pdlang",
+   "result": "fail",
+   "detail": "exit 0, expected 1"
+  },
+  {
+   "id": "names_the_file",
+   "kind": "mentions",
+   "tool": "pdlang",
+   "result": "fail",
+   "detail": "no match for /c06_sig2ctl/"
+  },
+  {
+   "id": "gives_file_line_location",
+   "kind": "mentions",
+   "tool": "pdlang",
+   "result": "fail",
+   "detail": "no match for /[\\w./-]+\\.(pd|c):\\d+/"
+  },
+  {
+   "id": "names_the_destination_object",
+   "kind": "mentions",
+   "tool": "pdlang",
+   "result": "fail",
+   "detail": "no match for /print/"
+  },
+  {
+   "id": "states_signal_into_control_cause",
+   "kind": "mentions",
+   "tool": "pdlang",
+   "result": "fail",
+   "detail": "no match for /(?i)signal.*(control|message|non-?signal)|(control|message|non-?signal).*signal/"
+  },
+  {
+   "id": "gives_canvas_coordinates",
+   "kind": "mentions",
+   "tool": "pdlang",
+   "result": "fail",
+   "detail": "no match for /\\bx:\\s*30\\b.*\\by:\\s*70\\b|\\(\\s*30\\s*,\\s*70\\s*\\)|\\b30 70\\b/"
+  },
+  {
+   "id": "one_headline_per_error",
+   "kind": "count_lines",
+   "tool": "pdlang",
+   "result": "pass",
+   "detail": "0 lines match /FAILED|rror/, limit 1"
+  },
+  {
+   "id": "no_internal_stage_names",
+   "kind": "absent",
+   "tool": "pdlang",
+   "result": "pass",
+   "detail": "/Traceback|panicked|RUST_BACKTRACE|stack backtrace|LLVM ERROR|PARSE FAILED|GRAPH LOWERING|MODULE VERIFY|EMIT FAILED|pd2hv|hv2ir|ir2c/ absent"
+  },
+  {
+   "id": "diagnostic_lines_le_200_chars",
+   "kind": "max_line_length",
+   "tool": "pdlang",
+   "result": "pass",
+   "detail": "longest diagnostic line 0 chars, limit 200"
+  },
+  {
+   "id": "no_artifact_left_after_error",
+   "kind": "artifact_absent",
+   "tool": "pdlang",
+   "result": "fail",
+   "detail": "1 artifact(s) left behind"
+  },
+  {
+   "id": "accepts_the_valid_message_into_signal_inlet",
+   "kind": "step_exit",
+   "tool": "pdlang",
+   "result": "pass",
+   "detail": "step 'build_ctl2sig' exit 0, expected zero"
+  }
+ ]
+}

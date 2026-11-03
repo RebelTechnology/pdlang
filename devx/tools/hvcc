@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# DevX suite shim: the image has hvcc as a Python package (path-installed) but not its `hvcc`
+# console script. pyproject.toml declares `hvcc = "hvcc:main"`; setuptools' script wrapper is
+# `sys.exit(main())`. This reproduces exactly that, and nothing else.
+exec "${PDLANG_HVCC_PY:-/opt/hvcc-venv/bin/python}" -c 'import sys, hvcc; sys.argv[0] = "hvcc"; sys.exit(hvcc.main())' "$@"

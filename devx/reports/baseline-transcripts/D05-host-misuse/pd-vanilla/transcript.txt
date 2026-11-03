@@ -1,0 +1,8 @@
+# scenario: D05-host-misuse    tool: pd-vanilla    persona: P2
+# task: You wrote a C host for the code the tool generated from d05_sine.pd (osc~ 440 into dac~) and it plays a
+clean sine. Now your host has bugs. The suite's host program takes a mode that reproduces one mistake each:
+no-init (process before init), small-ctx (state buffer too small), short-out (output buffer too small),
+zero-block (a block of 0 frames). For each mistake, say what you see. You know C, gdb and clang well and
+Pure Data only a little. Is there a clear error, a crash, or silence?
+# docs the user may consult: 
+# N/A (not installed; Phase 4b libpd)

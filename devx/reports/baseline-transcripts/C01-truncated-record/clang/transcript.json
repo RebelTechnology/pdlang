@@ -1,0 +1,120 @@
+{
+ "scenario": "C01-truncated-record",
+ "tool": "clang",
+ "persona": "P1",
+ "task": "c01_trunc.pd was damaged when it was copied: the file ends in the middle of its last line. Compile it for\nthe native target. If it fails, find the problem and say what is wrong and where. You know Pure Data well;\nyou know the command line only a little.",
+ "docs_allowed": "clang --help. Reference run on the C analogue c01_ref.c.",
+ "diag_streams": [
+  "stderr"
+ ],
+ "artifact_globs": [
+  "c01_*.o"
+ ],
+ "status": "ran",
+ "na_reason": null,
+ "steps": [
+  {
+   "cmd": "clang -c c01_ref.c -o c01_ref.o",
+   "exit_code": 1,
+   "wall_s": 0.014,
+   "stdout": "",
+   "stderr": "c01_ref.c:2:12: error: expected ';' at end of declaration\n    2 |   int x = 1\n      |            ^\n      |            ;\n1 error generated.\n",
+   "id": "build",
+   "role": "user",
+   "decisive": true,
+   "stdout_bytes": 0,
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_clipped": false,
+   "stderr_bytes": 139,
+   "stderr_sha256": "e72d4a34e42d7f0f084d5d6231a69733aa7b2b7abe8253ebf449a8804fe27e7d",
+   "stderr_clipped": false
+  }
+ ],
+ "artifacts": [],
+ "first_artifact": null,
+ "files_after": [
+  "c01_ref.c"
+ ],
+ "inputs": [
+  "c01_ref.c"
+ ],
+ "checks": [
+  {
+   "id": "rejects_the_damaged_file",
+   "kind": "exit_code",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "exit 1, expected nonzero"
+  },
+  {
+   "id": "error_exit_code_is_1",
+   "kind": "exit_code",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "exit 1, expected 1"
+  },
+  {
+   "id": "names_the_file",
+   "kind": "mentions",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "matched 'c01_ref.c'"
+  },
+  {
+   "id": "gives_file_line_location",
+   "kind": "mentions",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "matched 'c01_ref.c:2'"
+  },
+  {
+   "id": "names_the_correct_location",
+   "kind": "mentions",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "matched 'c01_ref.c:2:'"
+  },
+  {
+   "id": "states_the_real_cause",
+   "kind": "mentions",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "matched \"expected ';'\""
+  },
+  {
+   "id": "suggests_a_fix",
+   "kind": "mentions",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "matched '      |            ;'"
+  },
+  {
+   "id": "one_headline_per_error",
+   "kind": "count_lines",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "1 lines match /error:/, limit 1"
+  },
+  {
+   "id": "no_internal_stage_names",
+   "kind": "absent",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "/Traceback|panicked|RUST_BACKTRACE|stack backtrace|LLVM ERROR|PARSE FAILED|GRAPH LOWERING|MODULE VERIFY|EMIT FAILED|pd2hv|hv2ir|ir2c/ absent"
+  },
+  {
+   "id": "diagnostic_lines_le_200_chars",
+   "kind": "max_line_length",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "longest diagnostic line 57 chars, limit 200"
+  },
+  {
+   "id": "no_artifact_left_after_error",
+   "kind": "artifact_absent",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "no artifact left behind"
+  }
+ ]
+}

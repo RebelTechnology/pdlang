@@ -1,0 +1,20 @@
+# CALIBRATION CAL-2
+# persona: P1
+# judged dimensions: localisation, cause_fix, verbosity, patcher_vocabulary
+# ground truth:
+#   file: c05_badinlet.pd
+#   object: dac~ (the destination); the connection is from osc~ 440
+#   pd_location: the connection is line 4 of the file (record 4 counting the '#N canvas' line): `#X connect 0 0 1 5;`; dac~ is object 1 at x=30 y=70
+#   cause: dac~ has inlets 0 and 1 (two, because it has no arguments); there is no inlet 5
+#   fix: connect to inlet 0 or 1
+
+# scenario: C05-bad-connection    tool: tool-X    persona: P1
+# task: c05_badinlet.pd connects [osc~ 440] to inlet 5 of [dac~], which has two inlets. Compile it for the native target. If it fails, find the problem, say what is wrong and where. You know Pure Data well; you know the command line only a little.
+# docs the user may consult: tool-X --help.
+
+$ tool-X c05_badinlet.pd -o out -n c05
+[stdout]
+  1) Error hv2ir: Connection [__graph.I8fRDp3G(c05_badinlet.hv.json/c05):0] ~f> [dac {channels:[1, 2]}:5] connects to out-of-range let: list index out of range
+[exit 1 | 0.24s]
+
+# no usable artifact was produced

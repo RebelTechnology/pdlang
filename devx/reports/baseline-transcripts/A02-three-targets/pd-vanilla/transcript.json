@@ -1,0 +1,84 @@
+{
+ "scenario": "A02-three-targets",
+ "tool": "pd-vanilla",
+ "persona": "P2",
+ "task": "You have a patch, a02_voice.pd (osc~ 220 into lop~ 1000, scaled by 0.1, to both dac~ channels). Build it\nas (1) a native object plus whatever header the C host needs, (2) a WebAssembly (wasm32) object, and\n(3) an object for a Cortex-M4F with hardware float (thumbv7em, hard-float ABI). Use only the tool's\n--help and the target toolchains you already know. Stop when the three objects exist. Report the\ncommands you typed.",
+ "docs_allowed": "",
+ "diag_streams": [
+  "stdout",
+  "stderr"
+ ],
+ "artifact_globs": [],
+ "status": "n/a",
+ "na_reason": "N/A (not installed; Phase 4b libpd)",
+ "steps": [],
+ "artifacts": [],
+ "first_artifact": null,
+ "files_after": [],
+ "inputs": [],
+ "checks": [
+  {
+   "id": "native_step_exits_zero",
+   "kind": "step_exit",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "wasm_step_exits_zero",
+   "kind": "step_exit",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "arm_step_exits_zero",
+   "kind": "step_exit",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "native_object_format",
+   "kind": "artifact_format",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "wasm_object_format",
+   "kind": "artifact_format",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "arm_object_format",
+   "kind": "artifact_format",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "header_for_host_api",
+   "kind": "artifact_exists",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "one_command_per_target",
+   "kind": "commands_total_max",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "native_step_is_quiet_le_2000_stdout_bytes",
+   "kind": "stdout_max_bytes",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  }
+ ]
+}

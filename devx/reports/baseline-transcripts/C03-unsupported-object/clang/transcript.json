@@ -1,0 +1,141 @@
+{
+ "scenario": "C03-unsupported-object",
+ "tool": "clang",
+ "persona": "P1",
+ "task": "c03_expr.pd uses [expr~ $v1*2], an object that exists in vanilla Pure Data. Compile it for the native\ntarget. If it fails, say whether the patch is wrong or the compiler is lacking something, and say where.\nYou know Pure Data well; you know the command line only a little. A second patch, c03_fft.pd ([fft~]),\nis tried afterwards.",
+ "docs_allowed": "clang --help. Reference run on the C analogue c03_ref.c for an i386 target.",
+ "diag_streams": [
+  "stderr"
+ ],
+ "artifact_globs": [
+  "c03_*.o"
+ ],
+ "status": "ran",
+ "na_reason": null,
+ "steps": [
+  {
+   "cmd": "clang --target=i386-linux-gnu -c c03_ref.c -o c03_ref.o",
+   "exit_code": 1,
+   "wall_s": 0.014,
+   "stdout": "",
+   "stderr": "c03_ref.c:1:16: error: __int128 is not supported on this target\n    1 | __int128 c03_f(__int128 x) {\n      |                ^\nc03_ref.c:1:1: error: __int128 is not supported on this target\n    1 | __int128 c03_f(__int128 x) {\n      | ^\n2 errors generated.\n",
+   "id": "build",
+   "role": "user",
+   "decisive": true,
+   "stdout_bytes": 0,
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_clipped": false,
+   "stderr_bytes": 256,
+   "stderr_sha256": "56f1428836b6ab60d149d0ed8ec7d46540fadf604404a05f17a419e5d350b2d3",
+   "stderr_clipped": false
+  }
+ ],
+ "artifacts": [],
+ "first_artifact": null,
+ "files_after": [
+  "c03_ref.c"
+ ],
+ "inputs": [
+  "c03_ref.c"
+ ],
+ "checks": [
+  {
+   "id": "rejects_the_patch",
+   "kind": "exit_code",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "exit 1, expected nonzero"
+  },
+  {
+   "id": "error_exit_code_is_1",
+   "kind": "exit_code",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "exit 1, expected 1"
+  },
+  {
+   "id": "names_the_file",
+   "kind": "mentions",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "matched 'c03_ref.c'"
+  },
+  {
+   "id": "gives_file_line_location",
+   "kind": "mentions",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "matched 'c03_ref.c:1'"
+  },
+  {
+   "id": "names_the_object",
+   "kind": "mentions",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "matched '__int128'"
+  },
+  {
+   "id": "gives_canvas_coordinates",
+   "kind": "mentions",
+   "tool": "clang",
+   "result": "n/a",
+   "detail": "no entry for this tool"
+  },
+  {
+   "id": "says_unsupported",
+   "kind": "mentions",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "matched 'not supported'"
+  },
+  {
+   "id": "does_not_call_it_unknown_or_invalid",
+   "kind": "absent",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "/(?i)unknown|invalid|undeclared|don't know how to parse|no such/ absent"
+  },
+  {
+   "id": "one_headline_per_error",
+   "kind": "count_lines",
+   "tool": "clang",
+   "result": "fail",
+   "detail": "2 lines match /error:/, limit 1"
+  },
+  {
+   "id": "no_internal_stage_names",
+   "kind": "absent",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "/Traceback|panicked|RUST_BACKTRACE|stack backtrace|LLVM ERROR|PARSE FAILED|GRAPH LOWERING|MODULE VERIFY|EMIT FAILED|pd2hv|hv2ir|ir2c/ absent"
+  },
+  {
+   "id": "diagnostic_lines_le_200_chars",
+   "kind": "max_line_length",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "longest diagnostic line 63 chars, limit 200"
+  },
+  {
+   "id": "no_artifact_left_after_error",
+   "kind": "artifact_absent",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "no artifact left behind"
+  },
+  {
+   "id": "fft_rejected",
+   "kind": "exit_code",
+   "tool": "clang",
+   "result": "n/a",
+   "detail": "check does not apply to this tool"
+  },
+  {
+   "id": "fft_says_unsupported",
+   "kind": "mentions",
+   "tool": "clang",
+   "result": "n/a",
+   "detail": "check does not apply to this tool"
+  }
+ ]
+}

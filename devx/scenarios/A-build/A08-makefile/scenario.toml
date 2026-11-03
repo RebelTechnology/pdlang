@@ -1,0 +1,266 @@
+id = "A08-makefile"
+title = "Build from a Makefile: scriptable CLI, exit codes, dependency files, machine-readable errors"
+persona = "P2"
+compare = ["pdlang", "hvcc", "clang", "pd-vanilla"]
+judged = ["scriptability", "discoverability", "verbosity"]
+task = """
+Put the build of a08_synth.pd into a Makefile (Makefile.<tool> is the one you wrote; make -f selects it).
+Check what a make user cares about: the build works and is quiet, a second `make` does nothing, editing
+the patch rebuilds, the same input gives the same object, a broken patch stops make, the tool's error
+exit code is 1 like clang's, the tool can write a dependency file (-MD -MF) so make tracks the patch, and
+it can print errors in a machine-readable form. Use only the tool's --help.
+"""
+
+[ground_truth]
+patch = "a08_synth.pd (good), a08_broken.pd (oscc~ typo)"
+reference_behaviour = "quiet on success; exit 1 on error; -MD -MF writes a make fragment; -fdiagnostics-format=sarif prints JSON diagnostics"
+note = """
+hvcc has no dependency-file option; its machine-readable result is --results_path <file> (JSON). pdlang
+has neither. The machine_diag step is each tool's nearest equivalent that a user would try.
+The Makefiles are hand-written for each tool and use the tool exactly as its --help shows.
+"""
+
+[tools.pdlang]
+docs_allowed = "pdlang --help (usage on stderr)."
+files = ["a08_synth.pd", "a08_broken.pd", "Makefile.pdlang"]
+artifacts = ["a08.o"]
+[[tools.pdlang.steps]]
+id = "help"
+cmd = "pdlang --help"
+[[tools.pdlang.steps]]
+id = "make1"
+cmd = "make -f Makefile.pdlang"
+decisive = true
+[[tools.pdlang.steps]]
+id = "save"
+suite = true
+cmd = "cp a08.o first.o"
+[[tools.pdlang.steps]]
+id = "make2"
+cmd = "make -f Makefile.pdlang"
+[[tools.pdlang.steps]]
+id = "touch"
+suite = true
+cmd = "sleep 1 && touch a08_synth.pd"
+[[tools.pdlang.steps]]
+id = "make3"
+cmd = "make -f Makefile.pdlang"
+[[tools.pdlang.steps]]
+id = "determ"
+suite = true
+cmd = "cmp first.o a08.o"
+[[tools.pdlang.steps]]
+id = "det12"
+suite = true
+cmd = "for i in $(seq 12); do pdlang render-emit-ctx a08_synth.pd det$i.o det$i.ll > /dev/null; done; echo objects=$(sha256sum det*.o | cut -d' ' -f1 | sort -u | wc -l) sources=$(sha256sum det*.ll | cut -d' ' -f1 | sort -u | wc -l)"
+[[tools.pdlang.steps]]
+id = "touch_broken"
+suite = true
+cmd = "sleep 1 && touch a08_broken.pd"
+[[tools.pdlang.steps]]
+id = "make_broken"
+cmd = "make -f Makefile.pdlang SRC=a08_broken.pd"
+[[tools.pdlang.steps]]
+id = "tool_err"
+cmd = "pdlang render-emit-ctx a08_broken.pd a08_err.o"
+[[tools.pdlang.steps]]
+id = "depfile"
+cmd = "pdlang render-emit-ctx a08_synth.pd a08_dep.o -MD -MF a08_dep.d"
+[[tools.pdlang.steps]]
+id = "machine_diag"
+cmd = "pdlang render-emit-ctx a08_broken.pd a08_json.o -fdiagnostics-format=json"
+
+[tools.hvcc]
+docs_allowed = "hvcc --help."
+files = ["a08_synth.pd", "a08_broken.pd", "Makefile.hvcc"]
+artifacts = ["obj/*.o"]
+[[tools.hvcc.steps]]
+id = "help"
+cmd = "hvcc --help"
+[[tools.hvcc.steps]]
+id = "make1"
+cmd = "make -f Makefile.hvcc"
+decisive = true
+[[tools.hvcc.steps]]
+id = "save"
+suite = true
+cmd = "cp obj/Heavy_a08.o first.o"
+[[tools.hvcc.steps]]
+id = "make2"
+cmd = "make -f Makefile.hvcc"
+[[tools.hvcc.steps]]
+id = "touch"
+suite = true
+cmd = "sleep 1 && touch a08_synth.pd"
+[[tools.hvcc.steps]]
+id = "make3"
+cmd = "make -f Makefile.hvcc"
+[[tools.hvcc.steps]]
+id = "determ"
+suite = true
+cmd = "cmp first.o obj/Heavy_a08.o"
+[[tools.hvcc.steps]]
+id = "det12"
+suite = true
+cmd = "for i in $(seq 12); do hvcc a08_synth.pd -o detgen -n a08 > /dev/null && cp detgen/c/Heavy_a08.cpp detsrc$i.txt && (cd detgen/c && c++ -c Heavy_a08.cpp -o ../../det$i.o); done; echo objects=$(sha256sum det*.o | cut -d' ' -f1 | sort -u | wc -l) sources=$(sha256sum detsrc*.txt | cut -d' ' -f1 | sort -u | wc -l)"
+[[tools.hvcc.steps]]
+id = "touch_broken"
+suite = true
+cmd = "sleep 1 && touch a08_broken.pd"
+[[tools.hvcc.steps]]
+id = "make_broken"
+cmd = "make -f Makefile.hvcc SRC=a08_broken.pd"
+[[tools.hvcc.steps]]
+id = "tool_err"
+cmd = "hvcc a08_broken.pd -o out_err -n a08"
+[[tools.hvcc.steps]]
+id = "machine_diag"
+cmd = "hvcc a08_broken.pd -o out_json -n a08 --results_path res.json"
+
+[tools.clang]
+docs_allowed = "clang --help. Reference run on a08_ref.c and a08_broken.c."
+files = ["a08_ref.c", "a08_broken.c", "Makefile.clang"]
+artifacts = ["a08.o"]
+[[tools.clang.steps]]
+id = "help"
+cmd = "clang --help"
+[[tools.clang.steps]]
+id = "make1"
+cmd = "make -f Makefile.clang"
+decisive = true
+[[tools.clang.steps]]
+id = "save"
+suite = true
+cmd = "cp a08.o first.o"
+[[tools.clang.steps]]
+id = "make2"
+cmd = "make -f Makefile.clang"
+[[tools.clang.steps]]
+id = "touch"
+suite = true
+cmd = "sleep 1 && touch a08_ref.c"
+[[tools.clang.steps]]
+id = "make3"
+cmd = "make -f Makefile.clang"
+[[tools.clang.steps]]
+id = "determ"
+suite = true
+cmd = "cmp first.o a08.o"
+[[tools.clang.steps]]
+id = "det12"
+suite = true
+cmd = "for i in $(seq 12); do clang -c a08_ref.c -o det$i.o; done; echo objects=$(sha256sum det*.o | cut -d' ' -f1 | sort -u | wc -l)"
+[[tools.clang.steps]]
+id = "touch_broken"
+suite = true
+cmd = "sleep 1 && touch a08_broken.c"
+[[tools.clang.steps]]
+id = "make_broken"
+cmd = "make -f Makefile.clang SRC=a08_broken.c"
+[[tools.clang.steps]]
+id = "tool_err"
+cmd = "clang -c a08_broken.c -o a08_err.o"
+[[tools.clang.steps]]
+id = "depfile"
+cmd = "clang -MD -MF a08_dep.d -c a08_ref.c -o a08_dep.o"
+[[tools.clang.steps]]
+id = "machine_diag"
+cmd = "clang -fdiagnostics-format=sarif -c a08_broken.c -o a08_json.o"
+
+[[checks]]
+id = "build_ok"
+kind = "step_exit"
+step = "make1"
+expect = "zero"
+
+[[checks]]
+id = "build_is_quiet_le_2000_stdout_bytes"
+kind = "stdout_max_bytes"
+step = "make1"
+n = 2000
+
+[[checks]]
+id = "second_make_does_nothing"
+kind = "mentions"
+step = "make2"
+stream = "all"
+pattern = "(?i)is up to date|nothing to be done"
+
+[[checks]]
+id = "edit_triggers_rebuild"
+kind = "mentions"
+step = "make3"
+stream = "stdout"
+pattern = "^(pdlang|hvcc|clang)\\b"
+
+[[checks]]
+id = "rebuild_after_edit_gives_same_object"
+kind = "step_exit"
+step = "determ"
+expect = "zero"
+informational = true
+
+[[checks]]
+id = "twelve_builds_give_one_object"
+kind = "mentions"
+step = "det12"
+stream = "stdout"
+pattern = "\\bobjects=1\\b"
+
+[[checks]]
+id = "twelve_builds_give_one_source"
+kind = "mentions"
+step = "det12"
+stream = "stdout"
+pattern = "\\bsources=1\\b"
+tools = ["pdlang", "hvcc"]
+
+[[checks]]
+id = "error_stops_make"
+kind = "step_exit"
+step = "make_broken"
+expect = "nonzero"
+
+[[checks]]
+id = "error_exit_code_is_1"
+kind = "exit_code"
+step = "tool_err"
+expect = 1
+
+[[checks]]
+id = "help_lists_depfile_option"
+kind = "mentions"
+step = "help"
+stream = "all"
+pattern = "(?i)(^|\\s)-M[DF]\\b|depfile|dependenc"
+
+[[checks]]
+id = "depfile_option_accepted"
+kind = "step_exit"
+step = "depfile"
+expect = "zero"
+tools = ["pdlang", "clang"]
+
+[[checks]]
+id = "depfile_written"
+kind = "artifact_exists"
+glob = "a08_dep.d"
+tools = ["pdlang", "clang"]
+
+[[checks]]
+id = "machine_readable_errors_on_stderr"
+kind = "json_output"
+step = "machine_diag"
+tools = ["pdlang", "clang"]
+
+[[checks]]
+id = "machine_readable_errors_in_results_file"
+kind = "json_output"
+step = "machine_diag"
+file = "res.json"
+tools = ["hvcc"]
+
+[[checks]]
+id = "no_unexpected_files"
+kind = "no_unexpected_files"
+allowed = ["a08.o", "a08.d", "a08.stamp", "a08_*", "first.o", "out*", "obj/*", "res.json", "det*"]

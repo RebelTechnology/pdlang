@@ -1,0 +1,95 @@
+# scenario: D01-non-finite-output    tool: clang    persona: P1
+# task: d01_overflow.pd multiplies [osc~ 440] by 100 and feeds the result to [exp~]. You build the patch, run it
+in your own application (a block-rendering host the suite supplies), and the output is not a clean sound.
+Find out which object first produced a NaN or inf, using only what the tool gives you. You know Pure Data
+well; you know C and the command line only a little. A second patch, d01_div0.pd (osc~ 440 divided by
+phasor~ 100 with [/~], where the phasor is exactly 0 at the start of every cycle), is run afterwards.
+# docs the user may consult: clang --help. Reference run on the C analogue d01_ref.c (integer division by zero, caught by UBSan).
+
+$ clang -g d01_ref.c -o d01_plain
+[exit 0 | 0.04s]
+
+$ ./d01_plain
+[exit 136 | 0.01s]
+
+$ clang --help | grep -i -E 'nan|finite|probe|sanitiz|assert'
+[stdout]
+  -cl-fast-relaxed-math   OpenCL only. Sets -cl-finite-math-only and -cl-unsafe-math-optimizations, and defines __FAST_RELAXED_MATH__.
+  -cl-finite-math-only    OpenCL only. Allow floating-point optimizations that assume arguments and results are not NaNs or +-Inf.
+  -fexperimental-sanitize-metadata-ignorelist=<value>
+                          Disable sanitizer metadata for modules and functions that match the provided special case list
+  -fexperimental-sanitize-metadata=<value>
+                          Specify the type of metadata to emit for binary analysis sanitizers
+  -ffinite-loops          Assume all non-trivial loops are finite.
+  -ffinite-math-only      Allow floating-point optimizations that assume arguments and results are not NaNs or +-inf. This defines the \_\_FINITE\_MATH\_ONLY\_\_ preprocessor macro.
+  -ffreestanding          Assert that the compilation takes place in a freestanding environment
+  -fgpu-sanitize          Enable sanitizer for supported offloading devices
+  -fhonor-nans            Specify that floating-point optimizations are not allowed that assume arguments and results are not NANs.
+  -fno-experimental-sanitize-metadata=<value>
+                          Disable emitting metadata for binary analysis sanitizers
+  -fno-finite-loops       Do not assume that any loop is finite.
+  -fno-pseudo-probe-for-profiling
+                          Do not emit pseudo probes for sample profiling
+  -fno-sanitize-address-globals-dead-stripping
+                          Disable linker dead stripping of globals in AddressSanitizer
+  -fno-sanitize-address-outline-instrumentation
+                          Use default code inlining logic for the address sanitizer
+  -fno-sanitize-address-poison-custom-array-cookie
+                          Disable poisoning array cookies when using custom operator new[] in AddressSanitizer
+  -fno-sanitize-address-use-after-scope
+                          Disable use-after-scope detection in AddressSanitizer
+  -fno-sanitize-address-use-odr-indicator
+  -fno-sanitize-alloc-token-extended
+  -fno-sanitize-alloc-token-fast-abi
+  -fno-sanitize-annotate-debug-info=<value>
+                          Do not allow compiler to annotate sanitizer instrumentation with extra debug info for the specified sanitizers
+  -fno-sanitize-annotate-debug-info
+                          Do not allow compiler to annotate sanitizer instrumentation with extra debug info for any sanitizers
+  -fno-sanitize-cfi-canonical-jump-tables
+  -fno-sanitize-cfi-cross-dso
+  -fno-sanitize-coverage=<value>
+                          Disable features of coverage instrumentation for Sanitizers
+  -fno-sanitize-debug-trap-reasons
+                          Alias for -fsanitize-debug-trap-reasons=none
+  -fno-sanitize-handler-preserve-all-regs
+  -fno-sanitize-hwaddress-experimental-aliasing
+                          Disable aliasing mode in HWAddressSanitizer
+[... 109 lines omitted ...]
+                          Specify the overflow patterns to exclude from arithmetic sanitizer instrumentation
+  -fsanitize-undefined-strip-path-components=<number>
+  -fsanitize=<check>      Turn on runtime checks for various forms of undefined or suspicious behavior. See user manual for available checks
+  -mamdgpu-ieee           Sets the IEEE bit in the expected default floating point  mode register. Floating point opcodes that support exception flag gathering quiet and propagate signaling NaN inputs per IEEE 754-2008. This option changes the ABI. (AMDGPU only)
+  -mno-stack-arg-probe    Disable stack probes which are enabled by default
+  -mstack-arg-probe       Enable stack probes
+  -mstack-probe-size=<value>
+                          Set the stack probe size
+  -shared-libsan          Dynamically link the sanitizer runtime
+  -static-libsan          Statically link the sanitizer runtime (Not supported for ASan, TSan or UBSan on darwin)
+[exit 0 | 0.01s]
+
+$ clang -g -fsanitize=integer-divide-by-zero d01_ref.c -o d01_ubsan
+[exit 0 | 0.09s]
+
+$ ./d01_ubsan
+[stderr]
+d01_ref.c:2:12: runtime error: division by zero
+SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior d01_ref.c:2:12 
+UndefinedBehaviorSanitizer:DEADLYSIGNAL
+==615==ERROR: UndefinedBehaviorSanitizer: FPE on unknown address 0x564ba35fe860 (pc 0x564ba35fe860 bp 0x7fff93063c10 sp 0x7fff93063c00 T615)
+    #0 0x564ba35fe860 in d01_div /work/crew/scratch/runtime-3a9a9a09/w1-devx0/devx-run/baseline/D01-non-finite-output/clang/work/d01_ref.c:2:12
+    #1 0x564ba35fe88a in main /work/crew/scratch/runtime-3a9a9a09/w1-devx0/devx-run/baseline/D01-non-finite-output/clang/work/d01_ref.c:5:10
+    #2 0x7f8fc68d71c9  (/lib/x86_64-linux-gnu/libc.so.6+0x2a1c9) (BuildId: a4a7992a8e66555c8141ab2a08a8465ff6e0ea65)
+    #3 0x7f8fc68d728a in __libc_start_main (/lib/x86_64-linux-gnu/libc.so.6+0x2a28a) (BuildId: a4a7992a8e66555c8141ab2a08a8465ff6e0ea65)
+    #4 0x564ba35d23c4 in _start (/work/crew/scratch/runtime-3a9a9a09/w1-devx0/devx-run/baseline/D01-non-finite-output/clang/work/d01_ubsan+0x53c4)
+
+==615==Register values:
+rax = 0x0000000000000001  rbx = 0x00007fff93063d58  rcx = 0x0000000000000000  rdx = 0x0000000000000000  
+rdi = 0x00007fff93062fe8  rsi = 0x0000000000000000  rbp = 0x00007fff93063c10  rsp = 0x00007fff93063c00  
+ r8 = 0x0000000000000073   r9 = 0x000000000000007c  r10 = 0x00000000ffffff00  r11 = 0x0000000000000246  
+r12 = 0x0000000000000001  r13 = 0x0000000000000000  r14 = 0x0000564ba3614658  r15 = 0x00007f8fc6c26000  
+UndefinedBehaviorSanitizer can not provide additional info.
+SUMMARY: UndefinedBehaviorSanitizer: FPE /work/crew/scratch/runtime-3a9a9a09/w1-devx0/devx-run/baseline/D01-non-finite-output/clang/work/d01_ref.c:2:12 in d01_div
+==615==ABORTING
+[exit 1 | 0.02s]
+
+# first usable artifact after command 1 (build), 0.04s of command time

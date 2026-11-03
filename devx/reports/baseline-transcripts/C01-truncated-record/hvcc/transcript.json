@@ -1,0 +1,203 @@
+{
+ "scenario": "C01-truncated-record",
+ "tool": "hvcc",
+ "persona": "P1",
+ "task": "c01_trunc.pd was damaged when it was copied: the file ends in the middle of its last line. Compile it for\nthe native target. If it fails, find the problem and say what is wrong and where. You know Pure Data well;\nyou know the command line only a little.",
+ "docs_allowed": "hvcc --help.",
+ "diag_streams": [
+  "stdout",
+  "stderr"
+ ],
+ "artifact_globs": [
+  "out/c/*.c"
+ ],
+ "status": "ran",
+ "na_reason": null,
+ "steps": [
+  {
+   "cmd": "hvcc c01_trunc.pd -o out -n c01",
+   "exit_code": 0,
+   "wall_s": 0.284,
+   "stdout": "",
+   "stderr": "",
+   "id": "build",
+   "role": "user",
+   "decisive": true,
+   "stdout_bytes": 0,
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_clipped": false,
+   "stderr_bytes": 0,
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_clipped": false
+  }
+ ],
+ "artifacts": [
+  {
+   "path": "out/c/HvLightPipe.c",
+   "bytes": 4824,
+   "sha256": "16182d546c0632a79a1a9e62b5dff95fe56d59d3d46e4dbeeb4295c16f45f851",
+   "format": "unknown"
+  },
+  {
+   "path": "out/c/HvMessage.c",
+   "bytes": 7445,
+   "sha256": "47f458ca3a5ecaed627c10a533b6f70c51256146bd1226ccb6f33554e6438016",
+   "format": "unknown"
+  },
+  {
+   "path": "out/c/HvMessagePool.c",
+   "bytes": 4680,
+   "sha256": "c167d695f93c246c5812a3551bf4f470bfb18e211b66f0ed5a488c9b1df28393",
+   "format": "unknown"
+  },
+  {
+   "path": "out/c/HvMessageQueue.c",
+   "bytes": 6071,
+   "sha256": "ba7e376ed6ae6f2894688c858c3570db80e88a785dfa03e4c41f9c496f1aa294",
+   "format": "unknown"
+  },
+  {
+   "path": "out/c/HvSignalPhasor.c",
+   "bytes": 4917,
+   "sha256": "601323e47d67f1012bdbfa0308ccf84488a78102314125547aa7530b2cf8e044",
+   "format": "unknown"
+  },
+  {
+   "path": "out/c/HvSignalVar.c",
+   "bytes": 2890,
+   "sha256": "49b282186aa430a7cccfd056633cf0a5cb5f6645d541e6f4d3f8f0a7e80491bd",
+   "format": "unknown"
+  },
+  {
+   "path": "out/c/HvTable.c",
+   "bytes": 4251,
+   "sha256": "25f31d1dbe7c1bb98789e1f3220e02b0e99934a1b308b3508d21db5a63ca02a7",
+   "format": "unknown"
+  },
+  {
+   "path": "out/c/HvUtils.c",
+   "bytes": 1653,
+   "sha256": "a3e1ef7bfc64c7bc0b3ae771ef4eef81661f92b8996f126f1aff1a93d19ff5b7",
+   "format": "unknown"
+  }
+ ],
+ "first_artifact": {
+  "step_id": "build",
+  "commands": 1,
+  "wall_s": 0.284,
+  "artifact": "out/c/HvLightPipe.c"
+ },
+ "files_after": [
+  "c01_trunc.pd",
+  "out/c/HeavyContext.cpp",
+  "out/c/HeavyContext.hpp",
+  "out/c/HeavyContextInterface.hpp",
+  "out/c/Heavy_c01.cpp",
+  "out/c/Heavy_c01.h",
+  "out/c/Heavy_c01.hpp",
+  "out/c/HvHeavy.cpp",
+  "out/c/HvHeavy.h",
+  "out/c/HvHeavyInternal.h",
+  "out/c/HvLightPipe.c",
+  "out/c/HvLightPipe.h",
+  "out/c/HvMath.h",
+  "out/c/HvMessage.c",
+  "out/c/HvMessage.h",
+  "out/c/HvMessagePool.c",
+  "out/c/HvMessagePool.h",
+  "out/c/HvMessageQueue.c",
+  "out/c/HvMessageQueue.h",
+  "out/c/HvSignalPhasor.c",
+  "out/c/HvSignalPhasor.h",
+  "out/c/HvSignalVar.c",
+  "out/c/HvSignalVar.h",
+  "out/c/HvTable.c",
+  "out/c/HvTable.h",
+  "out/c/HvUtils.c",
+  "out/c/HvUtils.h",
+  "out/hv/c01_trunc.hv.json",
+  "out/ir/c01.heavy.ir.json"
+ ],
+ "inputs": [
+  "c01_trunc.pd"
+ ],
+ "checks": [
+  {
+   "id": "rejects_the_damaged_file",
+   "kind": "exit_code",
+   "tool": "hvcc",
+   "result": "fail",
+   "detail": "exit 0, expected nonzero"
+  },
+  {
+   "id": "error_exit_code_is_1",
+   "kind": "exit_code",
+   "tool": "hvcc",
+   "result": "fail",
+   "detail": "exit 0, expected 1"
+  },
+  {
+   "id": "names_the_file",
+   "kind": "mentions",
+   "tool": "hvcc",
+   "result": "fail",
+   "detail": "no match for /c01_trunc/"
+  },
+  {
+   "id": "gives_file_line_location",
+   "kind": "mentions",
+   "tool": "hvcc",
+   "result": "fail",
+   "detail": "no match for /[\\w./-]+\\.(pd|c):\\d+/"
+  },
+  {
+   "id": "names_the_correct_location",
+   "kind": "mentions",
+   "tool": "hvcc",
+   "result": "fail",
+   "detail": "no match for /(?i)\\bline 4\\b|c01_trunc\\.pd:4\\b|\\brecord 5\\b/"
+  },
+  {
+   "id": "states_the_real_cause",
+   "kind": "mentions",
+   "tool": "hvcc",
+   "result": "fail",
+   "detail": "no match for /(?i)unterminated|truncat|semicolon|expected ';'|missing ';'|end of file|not terminated|cut off/"
+  },
+  {
+   "id": "suggests_a_fix",
+   "kind": "mentions",
+   "tool": "hvcc",
+   "result": "fail",
+   "detail": "no match for /(?i)did you mean|(^|\\s)(add|insert|append) |^\\s*\\|\\s+;\\s*$/"
+  },
+  {
+   "id": "one_headline_per_error",
+   "kind": "count_lines",
+   "tool": "hvcc",
+   "result": "pass",
+   "detail": "0 lines match /rror/, limit 1"
+  },
+  {
+   "id": "no_internal_stage_names",
+   "kind": "absent",
+   "tool": "hvcc",
+   "result": "pass",
+   "detail": "/Traceback|panicked|RUST_BACKTRACE|stack backtrace|LLVM ERROR|PARSE FAILED|GRAPH LOWERING|MODULE VERIFY|EMIT FAILED|pd2hv|hv2ir|ir2c/ absent"
+  },
+  {
+   "id": "diagnostic_lines_le_200_chars",
+   "kind": "max_line_length",
+   "tool": "hvcc",
+   "result": "pass",
+   "detail": "longest diagnostic line 0 chars, limit 200"
+  },
+  {
+   "id": "no_artifact_left_after_error",
+   "kind": "artifact_absent",
+   "tool": "hvcc",
+   "result": "fail",
+   "detail": "8 artifact(s) left behind"
+  }
+ ]
+}

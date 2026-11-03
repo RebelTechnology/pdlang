@@ -1,0 +1,162 @@
+{
+ "scenario": "C03-unsupported-object",
+ "tool": "hvcc",
+ "persona": "P1",
+ "task": "c03_expr.pd uses [expr~ $v1*2], an object that exists in vanilla Pure Data. Compile it for the native\ntarget. If it fails, say whether the patch is wrong or the compiler is lacking something, and say where.\nYou know Pure Data well; you know the command line only a little. A second patch, c03_fft.pd ([fft~]),\nis tried afterwards.",
+ "docs_allowed": "hvcc --help.",
+ "diag_streams": [
+  "stdout",
+  "stderr"
+ ],
+ "artifact_globs": [
+  "out/c/*.c"
+ ],
+ "status": "ran",
+ "na_reason": null,
+ "steps": [
+  {
+   "cmd": "hvcc c03_expr.pd -o out -n c03",
+   "exit_code": 1,
+   "wall_s": 0.36,
+   "stdout": "",
+   "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 1, in <module>\n  File \"/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/main.py\", line 112, in main\n    results = compile_dataflow(\n              ^^^^^^^^^^^^^^^^^\n  File \"/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/compiler.py\", line 305, in compile_dataflow\n    results.root[\"ir2c\"] = ir2c.ir2c.compile(\n                           ^^^^^^^^^^^^^^^^^^\n  File \"/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/generators/ir2c/ir2c.py\", line 292, in compile\n    obj_impl_lines.extend(obj_cls.get_C_obj_impl_code(\n                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/generators/ir2c/SignalExpr.py\", line 70, in get_C_obj_impl_code\n    expr_parser = ExprCWriter(expr)\n                  ^^^^^^^^^^^^^^^^^\n  File \"/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/generators/ir2c/expr/expr_c_writer.py\", line 54, in __init__\n    self.expr_tree: ExprNode = ExprArpeggioParser.parse_to_ast(expression)\n                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/generators/ir2c/expr/expr_arpeggio_parser.py\", line 55, in parse_to_ast\n    return cls.to_expr_tree(cls.parse(expr))\n                            ^^^^^^^^^^^^^^^\n  File \"/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/generators/ir2c/expr/expr_arpeggio_parser.py\", line 50, in parse\n    return expr_grammar.parse(expr)\n           ^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 1525, in parse\n    self.parse_tree = self._parse()\n                      ^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 1789, in _parse\n    return self.parser_model.parse(self)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 300, in parse\n    result = self._parse(parser)\n             ^^^^^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 379, in _parse\n    result = e.parse(parser)\n             ^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 300, in parse\n    result = self._parse(parser)\n             ^^^^^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 379, in _parse\n    result = e.parse(parser)\n             ^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 300, in parse\n    result = self._parse(parser)\n             ^^^^^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 379, in _parse\n    result = e.parse(parser)\n             ^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 300, in parse\n    result = self._parse(parser)\n             ^^^^^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 379, in _parse\n    result = e.parse(parser)\n             ^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 300, in parse\n    result = self._parse(parser)\n             ^^^^^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 379, in _parse\n    result = e.parse(parser)\n             ^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 300, in parse\n    result = self._parse(parser)\n             ^^^^^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 379, in _parse\n    result = e.parse(parser)\n             ^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 300, in parse\n    result = self._parse(parser)\n             ^^^^^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 379, in _parse\n    result = e.parse(parser)\n             ^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 300, in parse\n    result = self._parse(parser)\n             ^^^^^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 379, in _parse\n    result = e.parse(parser)\n             ^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 300, in parse\n    result = self._parse(parser)\n             ^^^^^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 379, in _parse\n    result = e.parse(parser)\n             ^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 300, in parse\n    result = self._parse(parser)\n             ^^^^^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 379, in _parse\n    result = e.parse(parser)\n             ^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 300, in parse\n    result = self._parse(parser)\n             ^^^^^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 379, in _parse\n    result = e.parse(parser)\n             ^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 300, in parse\n    result = self._parse(parser)\n             ^^^^^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 379, in _parse\n    result = e.parse(parser)\n             ^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 300, in parse\n    result = self._parse(parser)\n             ^^^^^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 432, in _parse\n    parser._nm_raise(self, c_pos, parser)\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 1731, in _nm_raise\n    raise self.nm\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 418, in _parse\n    result = e.parse(parser)\n             ^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 300, in parse\n    result = self._parse(parser)\n             ^^^^^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 432, in _parse\n    parser._nm_raise(self, c_pos, parser)\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 1731, in _nm_raise\n    raise self.nm\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 418, in _parse\n    result = e.parse(parser)\n             ^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 300, in parse\n    result = self._parse(parser)\n             ^^^^^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 379, in _parse\n    result = e.parse(parser)\n             ^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 798, in parse\n    result = self._parse(parser)\n             ^^^^^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 907, in _parse\n    parser._nm_raise(self, c_pos, parser)\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 1731, in _nm_raise\n    raise self.nm\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 418, in _parse\n    result = e.parse(parser)\n             ^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 300, in parse\n    result = self._parse(parser)\n             ^^^^^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 432, in _parse\n    parser._nm_raise(self, c_pos, parser)\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 1731, in _nm_raise\n    raise self.nm\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 418, in _parse\n    result = e.parse(parser)\n             ^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 300, in parse\n    result = self._parse(parser)\n             ^^^^^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 379, in _parse\n    result = e.parse(parser)\n             ^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 300, in parse\n    result = self._parse(parser)\n             ^^^^^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 432, in _parse\n    parser._nm_raise(self, c_pos, parser)\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 1731, in _nm_raise\n    raise self.nm\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 418, in _parse\n    result = e.parse(parser)\n             ^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 798, in parse\n    result = self._parse(parser)\n             ^^^^^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 864, in _parse\n    parser._nm_raise(self, c_pos, parser)\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 1731, in _nm_raise\n    raise self.nm\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 418, in _parse\n    result = e.parse(parser)\n             ^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 798, in parse\n    result = self._parse(parser)\n             ^^^^^^^^^^^^^^^^^^\n[... 82650 bytes omitted ...]\ner)\n             ^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 798, in parse\n    result = self._parse(parser)\n             ^^^^^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 864, in _parse\n    parser._nm_raise(self, c_pos, parser)\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 1731, in _nm_raise\n    raise self.nm\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 418, in _parse\n    result = e.parse(parser)\n             ^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 300, in parse\n    result = self._parse(parser)\n             ^^^^^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 379, in _parse\n    result = e.parse(parser)\n             ^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 300, in parse\n    result = self._parse(parser)\n             ^^^^^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 432, in _parse\n    parser._nm_raise(self, c_pos, parser)\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 1731, in _nm_raise\n    raise self.nm\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 418, in _parse\n    result = e.parse(parser)\n             ^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 798, in parse\n    result = self._parse(parser)\n             ^^^^^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 907, in _parse\n    parser._nm_raise(self, c_pos, parser)\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 1731, in _nm_raise\n    raise self.nm\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 418, in _parse\n    result = e.parse(parser)\n             ^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 798, in parse\n    result = self._parse(parser)\n             ^^^^^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 907, in _parse\n    parser._nm_raise(self, c_pos, parser)\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 1731, in _nm_raise\n    raise self.nm\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 418, in _parse\n    result = e.parse(parser)\n             ^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 798, in parse\n    result = self._parse(parser)\n             ^^^^^^^^^^^^^^^^^^^\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 907, in _parse\n    parser._nm_raise(self, c_pos, parser)\n  File \"/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py\", line 1731, in _nm_raise\n    raise self.nm\narpeggio.NoMatch: Expected '-' or '~' or '!' or num_f or num_i or var or '\\babs(?=\\()' or '\\bacos(?=\\()' or '\\bacosh(?=\\()' or '\\basin(?=\\()' or '\\basinh(?=\\()' or '\\batan(?=\\()' or '\\batan2(?=\\()' or '\\batanh(?=\\()' or '\\bcbrt(?=\\()' or '\\bceil(?=\\()' or '\\bcopysign(?=\\()' or '\\bcos(?=\\()' or '\\bcosh(?=\\()' or '\\bdrem(?=\\()' or '\\berf(?=\\()' or '\\berfc(?=\\()' or '\\bexp(?=\\()' or '\\bexpm1(?=\\()' or '\\bfact(?=\\()' or '\\bfinite(?=\\()' or '\\bfloat(?=\\()' or '\\bfloor(?=\\()' or '\\bfmod(?=\\()' or '\\bif(?=\\()' or '\\bimodf(?=\\()' or '\\bint(?=\\()' or '\\bisinf(?=\\()' or '\\bisnan(?=\\()' or '\\bldexp(?=\\()' or '\\bln(?=\\()' or '\\blog(?=\\()' or '\\blog10(?=\\()' or '\\blog1p(?=\\()' or '\\bmax(?=\\()' or '\\bmin(?=\\()' or '\\bmodf(?=\\()' or '\\bpow(?=\\()' or '\\bremainder(?=\\()' or '\\brint(?=\\()' or '\\bround(?=\\()' or '\\bnearbyint(?=\\()' or '\\bsin(?=\\()' or '\\bsinh(?=\\()' or '\\bsqrt(?=\\()' or '\\btan(?=\\()' or '\\btanh(?=\\()' or '\\btrunc(?=\\()' or '(' at position (1, 1) => '*\\$v1*2'.\n",
+   "id": "build",
+   "role": "user",
+   "decisive": true,
+   "stdout_bytes": 0,
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_clipped": false,
+   "stderr_bytes": 96650,
+   "stderr_sha256": "b73b36e86b8a614c6c74611cf94cd6f33052231732ef2b8469e1f73db3e020d6",
+   "stderr_clipped": true
+  },
+  {
+   "cmd": "hvcc c03_fft.pd -o out_fft -n c03fft",
+   "exit_code": 1,
+   "wall_s": 0.233,
+   "stdout": "  1) \u001b[91mError\u001b[0m pd2hv:  in \"\" @ (x:0, y:0): Don't know how to parse object \"fft~\". Is it an object supported by Heavy? Is it an abstraction? Have the search paths been correctly configured?\n  2) \u001b[91mError\u001b[0m pd2hv:  in \"\" @ (x:0, y:0): There was an error while connecting two objects. Have all objects been correctly instantiated? Have all inlets and outlets been declared?\n  3) \u001b[91mError\u001b[0m pd2hv:  in \"\" @ (x:0, y:0): There was an error while connecting two objects. Have all objects been correctly instantiated? Have all inlets and outlets been declared?\n  4) \u001b[91mError\u001b[0m pd2hv: [comment null object placeholder (fft~)] in \"\" @ (x:0, y:0): Connection made to non-existent inlet at [comment {'text': 'null object placeholder (fft~)'}]:0.\n",
+   "stderr": "",
+   "id": "build_fft",
+   "role": "user",
+   "decisive": false,
+   "stdout_bytes": 751,
+   "stdout_sha256": "f33f9b576ab2e725dfdfc113d8b2bf45da89b33f045530f23311c8dfbfb964a8",
+   "stdout_clipped": false,
+   "stderr_bytes": 0,
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_clipped": false
+  }
+ ],
+ "artifacts": [],
+ "first_artifact": null,
+ "files_after": [
+  "c03_expr.pd",
+  "c03_fft.pd",
+  "out/hv/c03_expr.hv.json",
+  "out/ir/c03.heavy.ir.json"
+ ],
+ "inputs": [
+  "c03_expr.pd",
+  "c03_fft.pd"
+ ],
+ "checks": [
+  {
+   "id": "rejects_the_patch",
+   "kind": "exit_code",
+   "tool": "hvcc",
+   "result": "pass",
+   "detail": "exit 1, expected nonzero"
+  },
+  {
+   "id": "error_exit_code_is_1",
+   "kind": "exit_code",
+   "tool": "hvcc",
+   "result": "pass",
+   "detail": "exit 1, expected 1"
+  },
+  {
+   "id": "names_the_file",
+   "kind": "mentions",
+   "tool": "hvcc",
+   "result": "fail",
+   "detail": "no match for /c03_expr/"
+  },
+  {
+   "id": "gives_file_line_location",
+   "kind": "mentions",
+   "tool": "hvcc",
+   "result": "fail",
+   "detail": "no match for /[\\w./-]+\\.(pd|c):\\d+/"
+  },
+  {
+   "id": "names_the_object",
+   "kind": "mentions",
+   "tool": "hvcc",
+   "result": "fail",
+   "detail": "no match for /expr~/"
+  },
+  {
+   "id": "gives_canvas_coordinates",
+   "kind": "mentions",
+   "tool": "hvcc",
+   "result": "fail",
+   "detail": "no match for /\\bx:\\s*30\\b.*\\by:\\s*70\\b|\\(\\s*30\\s*,\\s*70\\s*\\)|\\b30 70\\b/"
+  },
+  {
+   "id": "says_unsupported",
+   "kind": "mentions",
+   "tool": "hvcc",
+   "result": "fail",
+   "detail": "no match for /(?i)unsupported|not supported|not implemented|does not support|doesn't support/"
+  },
+  {
+   "id": "does_not_call_it_unknown_or_invalid",
+   "kind": "absent",
+   "tool": "hvcc",
+   "result": "pass",
+   "detail": "/(?i)unknown|invalid|undeclared|don't know how to parse|no such/ absent"
+  },
+  {
+   "id": "one_headline_per_error",
+   "kind": "count_lines",
+   "tool": "hvcc",
+   "result": "pass",
+   "detail": "0 lines match /rror/, limit 1"
+  },
+  {
+   "id": "no_internal_stage_names",
+   "kind": "absent",
+   "tool": "hvcc",
+   "result": "fail",
+   "detail": "found 'Traceback'"
+  },
+  {
+   "id": "diagnostic_lines_le_200_chars",
+   "kind": "max_line_length",
+   "tool": "hvcc",
+   "result": "fail",
+   "detail": "longest diagnostic line 971 chars, limit 200"
+  },
+  {
+   "id": "no_artifact_left_after_error",
+   "kind": "artifact_absent",
+   "tool": "hvcc",
+   "result": "pass",
+   "detail": "no artifact left behind"
+  },
+  {
+   "id": "fft_rejected",
+   "kind": "exit_code",
+   "tool": "hvcc",
+   "result": "info",
+   "detail": "(pass) exit 1, expected nonzero"
+  },
+  {
+   "id": "fft_says_unsupported",
+   "kind": "mentions",
+   "tool": "hvcc",
+   "result": "info",
+   "detail": "(fail) no match for /(?i)unsupported|not supported|not implemented|does not support|doesn't support/"
+  }
+ ]
+}

@@ -1,0 +1,167 @@
+{
+ "scenario": "A02-three-targets",
+ "tool": "pdlang",
+ "persona": "P2",
+ "task": "You have a patch, a02_voice.pd (osc~ 220 into lop~ 1000, scaled by 0.1, to both dac~ channels). Build it\nas (1) a native object plus whatever header the C host needs, (2) a WebAssembly (wasm32) object, and\n(3) an object for a Cortex-M4F with hardware float (thumbv7em, hard-float ABI). Use only the tool's\n--help and the target toolchains you already know. Stop when the three objects exist. Report the\ncommands you typed.",
+ "docs_allowed": "pdlang --help (usage on stderr). The three commands are the -wasm and -arm variants it lists.",
+ "diag_streams": [
+  "stderr"
+ ],
+ "artifact_globs": [
+  "native.o",
+  "wasm.o",
+  "arm.o"
+ ],
+ "status": "ran",
+ "na_reason": null,
+ "steps": [
+  {
+   "cmd": "pdlang render-emit-ctx a02_voice.pd native.o",
+   "exit_code": 0,
+   "wall_s": 0.017,
+   "stdout": "== parsed a02_voice.pd ==\nparsed patch: 4 node(s), 4 edge(s), 0 ignored record(s)\nnodes:\n  [0] <obj> osc~ 220\n  [1] <obj> lop~ 1000\n  [2] <obj> *~ 0.1\n  [3] <obj> dac~ (no args)\nedges:\n  0:0 -> 1:0\n  1:0 -> 2:0\n  2:0 -> 3:0\n  2:0 -> 3:1\n== graph-walk module verified OK ==\n== emitted native object: native.o (triple x86_64-unknown-linux-gnu) ==\n== pdlang ctx-ABI .ll (pdlang_ctx_size/init/process, FROM THE PARSE) ==\n; ModuleID = 'pdlang_graph'\nsource_filename = \"pdlang_graph\"\ntarget datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n\n; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none)\ndeclare float @llvm.fma.f32(float, float, float) #0\n\ndefine void @pdlang_init(ptr %ctx, double %sr) {\nentry:\n  %two32_over_sr = fdiv double f0x41F0000000000000, %sr\n  %freq_scaled = fmul double 2.200000e+02, %two32_over_sr\n  %inc = fptosi double %freq_scaled to i32\n  %phase_l1 = bitcast ptr %ctx to ptr\n  store i32 0, ptr %phase_l1, align 4\n  %lop_srf = fptrunc double %sr to float\n  %lop_w.frozen = freeze float %lop_srf\n  %lop_srnz = fcmp une float %lop_w.frozen, 0.000000e+00\n  br i1 %lop_srnz, label %select.true.sink, label %select.end\n\nselect.true.sink:                                 ; preds = %entry\n  %lop_wdiv = fdiv float 6.283190e+00, %lop_srf\n  br label %select.end\n\nselect.end:                                       ; preds = %entry, %select.true.sink\n  %lop_w = phi float [ %lop_wdiv, %select.true.sink ], [ 0.000000e+00, %entry ]\n  %lop0_kx = fmul float 1.000000e+03, %lop_w\n  %lop0_kmin = call float @llvm.minnum.f32(float %lop0_kx, float 1.000000e+00)\n  %lop0_k = call float @llvm.maxnum.f32(float %lop0_kmin, float 0.000000e+00)\n  %lop0_b = fsub float %lop0_k, 1.000000e+00\n  %lop0_ym = getelementptr inbounds i8, ptr %ctx, i32 4\n  store float 0.000000e+00, ptr %lop0_ym, align 4\n  %osc0_inc = getelementptr inbounds i8, ptr %ctx, i32 8\n  store i32 %inc, ptr %osc0_inc, align 4\n  %filt0_k = getelementptr inbounds i8, ptr %ctx, i32 12\n  store float %lop0_k, ptr %filt0_k, align 4\n  %filt0_b = getelementptr inbounds i8, ptr %ctx, i32 16\n  store float %lop0_b, ptr %filt0_b, align 4\n  ret void\n}\n\n; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none)\ndeclare float @llvm.minnum.f32(float, float) #0\n\n; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none)\ndeclare float @llvm.maxnum.f32(float, float) #0\n\ndefine void @pdlang_process(ptr %ctx, ptr %out, i32 %n) {\nentry:\n  %osc0_inc = getelementptr inbounds i8, ptr %ctx, i32 8\n  %filt0_k = getelementptr inbounds i8, ptr %ctx, i32 12\n  %filt0_b = getelementptr inbounds i8, ptr %ctx, i32 16\n  %osc0_inc.v = load i32, ptr %osc0_inc, align 4\n  %filt0_b.v = load float, ptr %filt0_b, align 4\n  %filt0_k.v = load float, ptr %filt0_k, align 4\n  %bs64 = zext i32 %n to i64\n  %i = alloca i64, align 8\n  store i64 0, ptr %i, align 4\n  br label %i.check\n\ni.check:                                          ; preds = %i.body, %entry\n  %i.cur = load i64, ptr %i, align 4\n  %i.lt = icmp ult i64 %i.cur, %bs64\n  br i1 %i.lt, label %i.body, label %i.end\n\ni.body:                                           ; preds = %i.check\n  %0 = bitcast ptr %ctx to ptr\n  %phase = load i32, ptr %0, align 4\n  %phase_sh = lshr i32 %phase, 9\n  %phase_or = or i32 %phase_sh, 1065353216\n  %phase_f = bitcast i32 %phase_or to float\n  %p = fsub float %phase_f, 1.000000e+00\n  %phase_next = add i32 %phase, %osc0_inc.v\n  store i32 %phase_next, ptr %0, align 4\n  %pm = fsub float %p, 5.000000e-01\n  %absf = call float @llvm.fabs.f32(float %pm)\n  %y = fsub float %absf, 2.500000e-01\n  %x = fmul float %y, f0x40C90FDB\n  %x2 = fmul float %x, %x\n  %x3 = fmul float %x, %x2\n  %x5 = fmul float %x3, %x2\n  %s1 = call float @llvm.fma.f32(float %x3, float f0xBE2AAAAB, float %x)\n  %s2 = call float @llvm.fma.f32(float %x5, float f0x3C005762, float %s1)\n  %lop_g = fmul float %s2, %filt0_k.v\n  %sunkaddr = getelementptr inbounds i8, ptr %ctx, i64 4\n  %lop_ym = load float, ptr %sunkaddr, align 4\n  %lop_fb = fmul float %filt0_b.v, %lop_ym\n  %lop_y = fsub float %lop_g, %lop_fb\n  store float %lop_y, ptr %sunkaddr, align 4\n  %mul = fmul float %lop_y, 1.000000e-01\n  %dac_l = fadd float %mul, 0.000000e+00\n  %idx_l = add i64 0, %i.cur\n  %gep = getelementptr float, ptr %out, i64 %idx_l\n  store float %dac_l, ptr %gep, align 4\n  %dac_r = fadd float %mul, 0.000000e+00\n  %idx_r0 = add i64 0, %bs64\n  %idx_r = add i64 %idx_r0, %i.cur\n  %gep1 = getelementptr float, ptr %out, i64 %idx_r\n  store float %dac_r, ptr %gep1, align 4\n  %i.next = add i64 %i.cur, 1\n  store i64 %i.next, ptr %i, align 4\n  br label %i.check\n\ni.end:                                            ; preds = %i.check\n  ret void\n}\n\n; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none)\ndeclare float @llvm.fabs.f32(float) #0\n\ndefine i32 @pdlang_ctx_size() {\nentry:\n  ret i32 32\n}\n\nattributes #0 = { nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none) }\n",
+   "stderr": "",
+   "id": "native",
+   "role": "user",
+   "decisive": false,
+   "stdout_bytes": 5138,
+   "stdout_sha256": "fece060085fb5124c01e44bf2bc193a612794c39d5d1c2460c6043df8da84956",
+   "stdout_clipped": false,
+   "stderr_bytes": 0,
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_clipped": false
+  },
+  {
+   "cmd": "pdlang render-emit-ctx-wasm a02_voice.pd wasm.o",
+   "exit_code": 0,
+   "wall_s": 0.016,
+   "stdout": "== parsed a02_voice.pd ==\nparsed patch: 4 node(s), 4 edge(s), 0 ignored record(s)\nnodes:\n  [0] <obj> osc~ 220\n  [1] <obj> lop~ 1000\n  [2] <obj> *~ 0.1\n  [3] <obj> dac~ (no args)\nedges:\n  0:0 -> 1:0\n  1:0 -> 2:0\n  2:0 -> 3:0\n  2:0 -> 3:1\n== graph-walk module verified OK ==\n== emitted wasm32 object: wasm.o (triple wasm32-unknown-unknown) ==\n== pdlang ctx-ABI .ll (pdlang_ctx_size/init/process, FROM THE PARSE) ==\n; ModuleID = 'pdlang_graph'\nsource_filename = \"pdlang_graph\"\ntarget datalayout = \"e-m:e-p:32:32-p10:8:8-p20:8:8-i64:64-i128:128-n32:64-S128-ni:1:10:20\"\ntarget triple = \"wasm32-unknown-unknown\"\n\n; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none)\ndeclare float @llvm.fma.f32(float, float, float) #0\n\ndefine void @pdlang_init(ptr %ctx, double %sr) #1 {\nentry:\n  %two32_over_sr = fdiv double f0x41F0000000000000, %sr\n  %freq_scaled = fmul double 2.200000e+02, %two32_over_sr\n  %inc = fptosi double %freq_scaled to i32\n  %phase_l1 = bitcast ptr %ctx to ptr\n  store i32 0, ptr %phase_l1, align 4\n  %lop_srf = fptrunc double %sr to float\n  %lop_wdiv = fdiv float 6.283190e+00, %lop_srf\n  %lop_srnz = fcmp une float %lop_srf, 0.000000e+00\n  %lop_w = select i1 %lop_srnz, float %lop_wdiv, float 0.000000e+00\n  %lop0_kx = fmul float 1.000000e+03, %lop_w\n  %lop0_kmin = call float @llvm.minnum.f32(float %lop0_kx, float 1.000000e+00)\n  %lop0_k = call float @llvm.maxnum.f32(float %lop0_kmin, float 0.000000e+00)\n  %lop0_b = fsub float %lop0_k, 1.000000e+00\n  %lop0_ym = getelementptr inbounds i8, ptr %ctx, i32 4\n  store float 0.000000e+00, ptr %lop0_ym, align 4\n  %osc0_inc = getelementptr inbounds i8, ptr %ctx, i32 8\n  store i32 %inc, ptr %osc0_inc, align 4\n  %filt0_k = getelementptr inbounds i8, ptr %ctx, i32 12\n  store float %lop0_k, ptr %filt0_k, align 4\n  %filt0_b = getelementptr inbounds i8, ptr %ctx, i32 16\n  store float %lop0_b, ptr %filt0_b, align 4\n  ret void\n}\n\n; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none)\ndeclare float @llvm.minnum.f32(float, float) #0\n\n; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none)\ndeclare float @llvm.maxnum.f32(float, float) #0\n\ndefine void @pdlang_process(ptr %ctx, ptr %out, i32 %n) #1 {\nentry:\n  %osc0_inc = getelementptr inbounds i8, ptr %ctx, i32 8\n  %filt0_k = getelementptr inbounds i8, ptr %ctx, i32 12\n  %filt0_b = getelementptr inbounds i8, ptr %ctx, i32 16\n  %osc0_inc.v = load i32, ptr %osc0_inc, align 4\n  %filt0_b.v = load float, ptr %filt0_b, align 4\n  %filt0_k.v = load float, ptr %filt0_k, align 4\n  %bs64 = zext i32 %n to i64\n  %i = alloca i64, align 8\n  store i64 0, ptr %i, align 4\n  br label %i.check\n\ni.check:                                          ; preds = %i.body, %entry\n  %i.cur = load i64, ptr %i, align 4\n  %i.lt = icmp ult i64 %i.cur, %bs64\n  br i1 %i.lt, label %i.body, label %i.end\n\ni.body:                                           ; preds = %i.check\n  %0 = bitcast ptr %ctx to ptr\n  %phase = load i32, ptr %0, align 4\n  %phase_sh = lshr i32 %phase, 9\n  %phase_or = or i32 %phase_sh, 1065353216\n  %phase_f = bitcast i32 %phase_or to float\n  %p = fsub float %phase_f, 1.000000e+00\n  %phase_next = add i32 %phase, %osc0_inc.v\n  store i32 %phase_next, ptr %0, align 4\n  %pm = fsub float %p, 5.000000e-01\n  %absf = call float @llvm.fabs.f32(float %pm)\n  %y = fsub float %absf, 2.500000e-01\n  %x = fmul float %y, f0x40C90FDB\n  %x2 = fmul float %x, %x\n  %x3 = fmul float %x, %x2\n  %x5 = fmul float %x3, %x2\n  %s1 = call float @llvm.fma.f32(float %x3, float f0xBE2AAAAB, float %x)\n  %s2 = call float @llvm.fma.f32(float %x5, float f0x3C005762, float %s1)\n  %lop_g = fmul float %s2, %filt0_k.v\n  %sunkaddr = getelementptr inbounds i8, ptr %ctx, i32 4\n  %lop_ym = load float, ptr %sunkaddr, align 4\n  %lop_fb = fmul float %filt0_b.v, %lop_ym\n  %lop_y = fsub float %lop_g, %lop_fb\n  store float %lop_y, ptr %sunkaddr, align 4\n  %mul = fmul float %lop_y, 1.000000e-01\n  %dac_l = fadd float %mul, 0.000000e+00\n  %idx_l = add i64 0, %i.cur\n  %gep = getelementptr float, ptr %out, i64 %idx_l\n  store float %dac_l, ptr %gep, align 4\n  %dac_r = fadd float %mul, 0.000000e+00\n  %idx_r0 = add i64 0, %bs64\n  %idx_r = add i64 %idx_r0, %i.cur\n  %gep1 = getelementptr float, ptr %out, i64 %idx_r\n  store float %dac_r, ptr %gep1, align 4\n  %i.next = add i64 %i.cur, 1\n  store i64 %i.next, ptr %i, align 4\n  br label %i.check\n\ni.end:                                            ; preds = %i.check\n  ret void\n}\n\n; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none)\ndeclare float @llvm.fabs.f32(float) #0\n\ndefine i32 @pdlang_ctx_size() #1 {\nentry:\n  ret i32 32\n}\n\nattributes #0 = { nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none) \"target-features\"=\"-atomics,+bulk-memory,+bulk-memory-opt,+call-indirect-overlong,-exception-handling,-extended-const,-fp16,-gc,-multimemory,+multivalue,+mutable-globals,+nontrapping-fptoint,+reference-types,-relaxed-atomics,-relaxed-simd,+sign-ext,-simd128,-tail-call,-wide-arithmetic\" }\nattributes #1 = { \"target-features\"=\"-atomics,+bulk-memory,+bulk-memory-opt,+call-indirect-overlong,-exception-handling,-extended-const,-fp16,-gc,-multimemory,+multivalue,+mutable-globals,+nontrapping-fptoint,+reference-types,-relaxed-atomics,-relaxed-simd,+sign-ext,-simd128,-tail-call,-wide-arithmetic\" }\n\n!llvm.module.flags = !{!0, !1, !2, !3, !4, !5, !6, !7}\n\n!0 = !{i32 1, !\"wasm-feature-bulk-memory\", i32 43}\n!1 = !{i32 1, !\"wasm-feature-bulk-memory-opt\", i32 43}\n!2 = !{i32 1, !\"wasm-feature-call-indirect-overlong\", i32 43}\n!3 = !{i32 1, !\"wasm-feature-multivalue\", i32 43}\n!4 = !{i32 1, !\"wasm-feature-mutable-globals\", i32 43}\n!5 = !{i32 1, !\"wasm-feature-nontrapping-fptoint\", i32 43}\n!6 = !{i32 1, !\"wasm-feature-reference-types\", i32 43}\n!7 = !{i32 1, !\"wasm-feature-sign-ext\", i32 43}\n",
+   "stderr": "",
+   "id": "wasm",
+   "role": "user",
+   "decisive": false,
+   "stdout_bytes": 5962,
+   "stdout_sha256": "177a2229a3d83794210e583f6cf603daa6f1979e91b2d12f61f10be6e6c79495",
+   "stdout_clipped": false,
+   "stderr_bytes": 0,
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_clipped": false
+  },
+  {
+   "cmd": "pdlang render-emit-ctx-arm a02_voice.pd arm.o",
+   "exit_code": 0,
+   "wall_s": 0.017,
+   "stdout": "== parsed a02_voice.pd ==\nparsed patch: 4 node(s), 4 edge(s), 0 ignored record(s)\nnodes:\n  [0] <obj> osc~ 220\n  [1] <obj> lop~ 1000\n  [2] <obj> *~ 0.1\n  [3] <obj> dac~ (no args)\nedges:\n  0:0 -> 1:0\n  1:0 -> 2:0\n  2:0 -> 3:0\n  2:0 -> 3:1\n== graph-walk module verified OK ==\n== emitted thumbv7em object: arm.o (triple thumbv7em-unknown-none-eabihf) ==\n== pdlang ctx-ABI .ll (pdlang_ctx_size/init/process, FROM THE PARSE) ==\n; ModuleID = 'pdlang_graph'\nsource_filename = \"pdlang_graph\"\ntarget datalayout = \"e-m:e-p:32:32-Fi8-i64:64-v128:64:128-a:0:32-n32-S64\"\ntarget triple = \"thumbv7em-unknown-none-eabihf\"\n\n; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none)\ndeclare float @llvm.fma.f32(float, float, float) #0\n\ndefine void @pdlang_init(ptr %ctx, double %sr) {\nentry:\n  %two32_over_sr = fdiv double f0x41F0000000000000, %sr\n  %freq_scaled = fmul double 2.200000e+02, %two32_over_sr\n  %inc = fptosi double %freq_scaled to i32\n  %phase_l1 = bitcast ptr %ctx to ptr\n  store i32 0, ptr %phase_l1, align 4\n  %lop_srf = fptrunc double %sr to float\n  %lop_wdiv = fdiv float 6.283190e+00, %lop_srf\n  %lop_srnz = fcmp une float %lop_srf, 0.000000e+00\n  %lop_w = select i1 %lop_srnz, float %lop_wdiv, float 0.000000e+00\n  %lop0_kx = fmul float 1.000000e+03, %lop_w\n  %lop0_kmin = call float @llvm.minnum.f32(float %lop0_kx, float 1.000000e+00)\n  %lop0_k = call float @llvm.maxnum.f32(float %lop0_kmin, float 0.000000e+00)\n  %lop0_b = fsub float %lop0_k, 1.000000e+00\n  %lop0_ym = getelementptr inbounds i8, ptr %ctx, i32 4\n  store float 0.000000e+00, ptr %lop0_ym, align 4\n  %osc0_inc = getelementptr inbounds i8, ptr %ctx, i32 8\n  store i32 %inc, ptr %osc0_inc, align 4\n  %filt0_k = getelementptr inbounds i8, ptr %ctx, i32 12\n  store float %lop0_k, ptr %filt0_k, align 4\n  %filt0_b = getelementptr inbounds i8, ptr %ctx, i32 16\n  store float %lop0_b, ptr %filt0_b, align 4\n  ret void\n}\n\n; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none)\ndeclare float @llvm.minnum.f32(float, float) #0\n\n; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none)\ndeclare float @llvm.maxnum.f32(float, float) #0\n\ndefine void @pdlang_process(ptr %ctx, ptr %out, i32 %n) {\nentry:\n  %osc0_inc = getelementptr inbounds i8, ptr %ctx, i32 8\n  %filt0_k = getelementptr inbounds i8, ptr %ctx, i32 12\n  %filt0_b = getelementptr inbounds i8, ptr %ctx, i32 16\n  %osc0_inc.v = load i32, ptr %osc0_inc, align 4\n  %filt0_b.v = load float, ptr %filt0_b, align 4\n  %filt0_k.v = load float, ptr %filt0_k, align 4\n  %i = alloca i64, align 8\n  br label %i.check\n\ni.check:                                          ; preds = %i.body, %entry\n  %i.next.sink = phi i64 [ %i.next, %i.body ], [ 0, %entry ]\n  %0 = zext i32 %n to i64\n  store i64 %i.next.sink, ptr %i, align 4\n  %i.cur = load i64, ptr %i, align 4\n  %i.lt = icmp ult i64 %i.cur, %0\n  br i1 %i.lt, label %i.body, label %i.end\n\ni.body:                                           ; preds = %i.check\n  %1 = zext i32 %n to i64\n  %2 = bitcast ptr %ctx to ptr\n  %phase = load i32, ptr %2, align 4\n  %phase_sh = lshr i32 %phase, 9\n  %phase_or = or i32 %phase_sh, 1065353216\n  %phase_f = bitcast i32 %phase_or to float\n  %p = fsub float %phase_f, 1.000000e+00\n  %phase_next = add i32 %phase, %osc0_inc.v\n  store i32 %phase_next, ptr %2, align 4\n  %pm = fsub float %p, 5.000000e-01\n  %absf = call float @llvm.fabs.f32(float %pm)\n  %y = fsub float %absf, 2.500000e-01\n  %x = fmul float %y, f0x40C90FDB\n  %x2 = fmul float %x, %x\n  %x3 = fmul float %x, %x2\n  %x5 = fmul float %x3, %x2\n  %s1 = call float @llvm.fma.f32(float %x3, float f0xBE2AAAAB, float %x)\n  %s2 = call float @llvm.fma.f32(float %x5, float f0x3C005762, float %s1)\n  %lop_g = fmul float %s2, %filt0_k.v\n  %sunkaddr = getelementptr inbounds i8, ptr %ctx, i32 4\n  %lop_ym = load float, ptr %sunkaddr, align 4\n  %lop_fb = fmul float %filt0_b.v, %lop_ym\n  %lop_y = fsub float %lop_g, %lop_fb\n  store float %lop_y, ptr %sunkaddr, align 4\n  %mul = fmul float %lop_y, 1.000000e-01\n  %dac_l = fadd float %mul, 0.000000e+00\n  %idx_l = add i64 0, %i.cur\n  %gep = getelementptr float, ptr %out, i64 %idx_l\n  store float %dac_l, ptr %gep, align 4\n  %dac_r = fadd float %mul, 0.000000e+00\n  %idx_r0 = add i64 0, %1\n  %idx_r = add i64 %idx_r0, %i.cur\n  %gep1 = getelementptr float, ptr %out, i64 %idx_r\n  store float %dac_r, ptr %gep1, align 4\n  %i.next = add i64 %i.cur, 1\n  br label %i.check\n\ni.end:                                            ; preds = %i.check\n  ret void\n}\n\n; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none)\ndeclare float @llvm.fabs.f32(float) #0\n\ndefine i32 @pdlang_ctx_size() {\nentry:\n  ret i32 32\n}\n\nattributes #0 = { nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none) }\n",
+   "stderr": "",
+   "id": "arm",
+   "role": "user",
+   "decisive": true,
+   "stdout_bytes": 4918,
+   "stdout_sha256": "495b9ba07fb1951216340c66940855d8a01d66c4e12a50e047cf2b4d3372b1f9",
+   "stdout_clipped": false,
+   "stderr_bytes": 0,
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_clipped": false
+  }
+ ],
+ "artifacts": [
+  {
+   "path": "native.o",
+   "bytes": 2336,
+   "sha256": "b321313f1f377f8bef0a96b6407dd7f88d9521e7010c6206b466aea3ff03bdc9",
+   "format": "elf-x86-64"
+  },
+  {
+   "path": "wasm.o",
+   "bytes": 793,
+   "sha256": "7521756f1d517de2e6c81558edc2cd257cb2c7f1b8c4dde6aed5b27f4853b3b1",
+   "format": "wasm"
+  },
+  {
+   "path": "arm.o",
+   "bytes": 1508,
+   "sha256": "8e24171f5b196da2b397fd12a89c1f1e221bb611c43f07e266cb1c78e58505f8",
+   "format": "elf-arm"
+  }
+ ],
+ "first_artifact": {
+  "step_id": "native",
+  "commands": 1,
+  "wall_s": 0.017,
+  "artifact": "native.o"
+ },
+ "files_after": [
+  "a02_voice.pd",
+  "arm.o",
+  "native.o",
+  "wasm.o"
+ ],
+ "inputs": [
+  "a02_voice.pd"
+ ],
+ "checks": [
+  {
+   "id": "native_step_exits_zero",
+   "kind": "step_exit",
+   "tool": "pdlang",
+   "result": "pass",
+   "detail": "step 'native' exit 0, expected zero"
+  },
+  {
+   "id": "wasm_step_exits_zero",
+   "kind": "step_exit",
+   "tool": "pdlang",
+   "result": "pass",
+   "detail": "step 'wasm' exit 0, expected zero"
+  },
+  {
+   "id": "arm_step_exits_zero",
+   "kind": "step_exit",
+   "tool": "pdlang",
+   "result": "pass",
+   "detail": "step 'arm' exit 0, expected zero"
+  },
+  {
+   "id": "native_object_format",
+   "kind": "artifact_format",
+   "tool": "pdlang",
+   "result": "pass",
+   "detail": "format elf-x86-64, expected elf-x86-64"
+  },
+  {
+   "id": "wasm_object_format",
+   "kind": "artifact_format",
+   "tool": "pdlang",
+   "result": "pass",
+   "detail": "format wasm, expected wasm"
+  },
+  {
+   "id": "arm_object_format",
+   "kind": "artifact_format",
+   "tool": "pdlang",
+   "result": "pass",
+   "detail": "format elf-arm, expected elf-arm"
+  },
+  {
+   "id": "header_for_host_api",
+   "kind": "artifact_exists",
+   "tool": "pdlang",
+   "result": "fail",
+   "detail": "no artifact produced"
+  },
+  {
+   "id": "one_command_per_target",
+   "kind": "commands_total_max",
+   "tool": "pdlang",
+   "result": "pass",
+   "detail": "3 commands, limit 3"
+  },
+  {
+   "id": "native_step_is_quiet_le_2000_stdout_bytes",
+   "kind": "stdout_max_bytes",
+   "tool": "pdlang",
+   "result": "fail",
+   "detail": "5138 stdout bytes, limit 2000"
+  }
+ ]
+}

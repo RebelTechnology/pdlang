@@ -1,0 +1,132 @@
+# scenario: A08-makefile    tool: hvcc    persona: P2
+# task: Put the build of a08_synth.pd into a Makefile (Makefile.<tool> is the one you wrote; make -f selects it).
+Check what a make user cares about: the build works and is quiet, a second `make` does nothing, editing
+the patch rebuilds, the same input gives the same object, a broken patch stops make, the tool's error
+exit code is 1 like clang's, the tool can write a dependency file (-MD -MF) so make tracks the patch, and
+it can print errors in a machine-readable form. Use only the tool's --help.
+# docs the user may consult: hvcc --help.
+
+$ hvcc --help
+[stdout]
+usage: hvcc [-h] [-o OUT_DIR] [-p SEARCH_PATHS [SEARCH_PATHS ...]] [-n NAME]
+            [-m META] [-g GEN [GEN ...]] [-G [EXT_GEN ...]]
+            [--results_path RESULTS_PATH] [--nodsp] [--gui] [-v]
+            [--copyright COPYRIGHT] [-V]
+            in_path
+
+This is the Wasted Audio Heavy compiler. It compiles supported dataflow
+languages into C, and other supported frameworks.
+
+positional arguments:
+  in_path               The input dataflow file.
+
+options:
+  -h, --help            show this help message and exit
+  -o OUT_DIR, --out_dir OUT_DIR
+                        Build output path.
+  -p SEARCH_PATHS [SEARCH_PATHS ...], --search_paths SEARCH_PATHS [SEARCH_PATHS ...]
+                        Add a list of directories to search through for
+                        abstractions.
+  -n NAME, --name NAME  Provides a name for the generated Heavy context.
+  -m META, --meta META  Provide metadata file (json) for generator
+  -g GEN [GEN ...], --gen GEN [GEN ...]
+                        List of generator outputs: c, daisy, dpf, fmod, js,
+                        owl, pdext, unity, wwise.
+  -G [EXT_GEN ...], --ext-gen [EXT_GEN ...]
+                        Name of a Python module that implements a generator,
+                        see 'External Generators' docs page.
+  --results_path RESULTS_PATH
+                        Write results dictionary to the given path as a JSON-
+                        formatted string. Target directory will be created if
+                        it does not exist.
+  --nodsp               Disable DSP. Run as control-only patch.
+  --gui                 Parse GUI objects into IR.
+  -v, --verbose         Show debugging information.
+  --copyright COPYRIGHT
+                        A string indicating the owner of the copyright.
+  -V, --version         Print version and exit.
+[exit 0 | 0.24s]
+
+$ make -f Makefile.hvcc
+[stdout]
+hvcc a08_synth.pd -o out -n a08
+mkdir -p obj && cd obj && cc -c ../out/c/*.c && c++ -c ../out/c/*.cpp
+touch a08.stamp
+[exit 0 | 1.10s]
+
+$ cp obj/Heavy_a08.o first.o   [suite check, not a user command]
+[exit 0 | 0.00s]
+
+$ make -f Makefile.hvcc
+[stdout]
+make: 'a08.stamp' is up to date.
+[exit 0 | 0.00s]
+
+$ sleep 1 && touch a08_synth.pd   [suite check, not a user command]
+[exit 0 | 1.00s]
+
+$ make -f Makefile.hvcc
+[stdout]
+hvcc a08_synth.pd -o out -n a08
+mkdir -p obj && cd obj && cc -c ../out/c/*.c && c++ -c ../out/c/*.cpp
+touch a08.stamp
+[exit 0 | 1.10s]
+
+$ cmp first.o obj/Heavy_a08.o   [suite check, not a user command]
+[exit 0 | 0.00s]
+
+$ for i in $(seq 12); do hvcc a08_synth.pd -o detgen -n a08 > /dev/null && cp detgen/c/Heavy_a08.cpp detsrc$i.txt && (cd detgen/c && c++ -c Heavy_a08.cpp -o ../../det$i.o); done; echo objects=$(sha256sum det*.o | cut -d' ' -f1 | sort -u | wc -l) sources=$(sha256sum detsrc*.txt | cut -d' ' -f1 | sort -u | wc -l)   [suite check, not a user command]
+[stdout]
+objects=2 sources=12
+[exit 0 | 5.35s]
+
+$ sleep 1 && touch a08_broken.pd   [suite check, not a user command]
+[exit 0 | 1.00s]
+
+$ make -f Makefile.hvcc SRC=a08_broken.pd
+[stdout]
+hvcc a08_broken.pd -o out -n a08
+  1) Error pd2hv:  in "" @ (x:0, y:0): Don't know how to parse object "oscc~". Is it an object supported by Heavy? Is it an abstraction? Have the search paths been correctly configured?
+  2) Error pd2hv:  in "" @ (x:0, y:0): There was an error while connecting two objects. Have all objects been correctly instantiated? Have all inlets and outlets been declared?
+[stderr]
+make: *** [Makefile.hvcc:5: a08.stamp] Error 1
+[exit 2 | 0.23s]
+
+$ hvcc a08_broken.pd -o out_err -n a08
+[stdout]
+  1) Error pd2hv:  in "" @ (x:0, y:0): Don't know how to parse object "oscc~". Is it an object supported by Heavy? Is it an abstraction? Have the search paths been correctly configured?
+  2) Error pd2hv:  in "" @ (x:0, y:0): There was an error while connecting two objects. Have all objects been correctly instantiated? Have all inlets and outlets been declared?
+[exit 1 | 0.23s]
+
+$ hvcc a08_broken.pd -o out_json -n a08 --results_path res.json
+[stdout]
+  1) Error pd2hv:  in "" @ (x:0, y:0): Don't know how to parse object "oscc~". Is it an object supported by Heavy? Is it an abstraction? Have the search paths been correctly configured?
+  2) Error pd2hv:  in "" @ (x:0, y:0): There was an error while connecting two objects. Have all objects been correctly instantiated? Have all inlets and outlets been declared?
+[stderr]
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/main.py", line 157, in main
+    json.dump(results.model_dump(), f)
+  File "/usr/lib/python3.12/json/__init__.py", line 179, in dump
+    for chunk in iterable:
+  File "/usr/lib/python3.12/json/encoder.py", line 432, in _iterencode
+    yield from _iterencode_dict(o, _current_indent_level)
+  File "/usr/lib/python3.12/json/encoder.py", line 406, in _iterencode_dict
+    yield from chunks
+  File "/usr/lib/python3.12/json/encoder.py", line 406, in _iterencode_dict
+    yield from chunks
+  File "/usr/lib/python3.12/json/encoder.py", line 406, in _iterencode_dict
+    yield from chunks
+  File "/usr/lib/python3.12/json/encoder.py", line 326, in _iterencode_list
+    yield from chunks
+  File "/usr/lib/python3.12/json/encoder.py", line 406, in _iterencode_dict
+    yield from chunks
+  File "/usr/lib/python3.12/json/encoder.py", line 439, in _iterencode
+    o = _default(o)
+        ^^^^^^^^^^^
+  File "/usr/lib/python3.12/json/encoder.py", line 180, in default
+    raise TypeError(f'Object of type {o.__class__.__name__} '
+TypeError: Object of type NotificationEnum is not JSON serializable
+[exit 1 | 0.24s]
+
+# first usable artifact after command 2 (make1), 1.34s of command time

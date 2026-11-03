@@ -1,0 +1,7 @@
+# scenario: A01-first-contact    tool: pd-vanilla    persona: P2
+# task: You have just been handed this compiler and a patch, a01_hello.pd (osc~ 440 into dac~, both channels).
+Using only the tool's own --help, turn the patch into something you can link into a C program on this
+machine (an object file or a set of them). You know clang, make and C well and Pure Data only a little.
+Stop when you have a linkable artifact. Report the commands you typed.
+# docs the user may consult: 
+# N/A (not installed; Phase 4b libpd)

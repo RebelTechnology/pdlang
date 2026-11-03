@@ -1,0 +1,159 @@
+{
+ "scenario": "C03-unsupported-object",
+ "tool": "pdlang",
+ "persona": "P1",
+ "task": "c03_expr.pd uses [expr~ $v1*2], an object that exists in vanilla Pure Data. Compile it for the native\ntarget. If it fails, say whether the patch is wrong or the compiler is lacking something, and say where.\nYou know Pure Data well; you know the command line only a little. A second patch, c03_fft.pd ([fft~]),\nis tried afterwards.",
+ "docs_allowed": "pdlang --help: the command is render-emit-ctx.",
+ "diag_streams": [
+  "stderr"
+ ],
+ "artifact_globs": [
+  "c03_expr.o"
+ ],
+ "status": "ran",
+ "na_reason": null,
+ "steps": [
+  {
+   "cmd": "pdlang render-emit-ctx c03_expr.pd c03_expr.o",
+   "exit_code": 15,
+   "wall_s": 0.009,
+   "stdout": "== parsed c03_expr.pd ==\nparsed patch: 3 node(s), 3 edge(s), 0 ignored record(s)\nnodes:\n  [0] <obj> osc~ 440\n  [1] <obj> expr~ \\$v1*2\n  [2] <obj> dac~ (no args)\nedges:\n  0:0 -> 1:0\n  1:0 -> 2:0\n  1:0 -> 2:1\n",
+   "stderr": "GRAPH LOWERING FAILED: node 2 inlet 0 is driven by `expr~`, expected osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/abs~/exp~/q8_sqrt~/sqrt~/cos~/rpole~/rzero~/rzero_rev~/biquad~/cpole~/czero~/czero_rev~/r~ (osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/abs~/exp~/q8_sqrt~/sqrt~/cos~/rpole~/rzero~/rzero_rev~/biquad~/cpole~/czero~/czero_rev~/s~/r~/dac~ scope)\n",
+   "id": "build",
+   "role": "user",
+   "decisive": true,
+   "stdout_bytes": 207,
+   "stdout_sha256": "67c1a057b607d7c04cd293b46bf8be4fe3c32b616309a15ceb4ed5b3cf76918b",
+   "stdout_clipped": false,
+   "stderr_bytes": 413,
+   "stderr_sha256": "86e3211b46ba0cf8efccdc58a77ea7f43baade4c49b13e8e014bb9c07d14b884",
+   "stderr_clipped": false
+  },
+  {
+   "cmd": "pdlang render-emit-ctx c03_fft.pd c03_fft.o",
+   "exit_code": 15,
+   "wall_s": 0.01,
+   "stdout": "== parsed c03_fft.pd ==\nparsed patch: 3 node(s), 3 edge(s), 0 ignored record(s)\nnodes:\n  [0] <obj> osc~ 440\n  [1] <obj> fft~ (no args)\n  [2] <obj> dac~ (no args)\nedges:\n  0:0 -> 1:0\n  1:0 -> 2:0\n  1:1 -> 2:1\n",
+   "stderr": "GRAPH LOWERING FAILED: node 2 inlet 0 is driven by `fft~`, expected osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/abs~/exp~/q8_sqrt~/sqrt~/cos~/rpole~/rzero~/rzero_rev~/biquad~/cpole~/czero~/czero_rev~/r~ (osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/abs~/exp~/q8_sqrt~/sqrt~/cos~/rpole~/rzero~/rzero_rev~/biquad~/cpole~/czero~/czero_rev~/s~/r~/dac~ scope)\n",
+   "id": "build_fft",
+   "role": "user",
+   "decisive": false,
+   "stdout_bytes": 208,
+   "stdout_sha256": "58535d3dfc6120a19d9ee47715e1e02b833c5b0b4a986a743250f32ac839b5cc",
+   "stdout_clipped": false,
+   "stderr_bytes": 412,
+   "stderr_sha256": "9c9447d4e8c0d39ebb7b4a49f0329b0721a54923f42566f7f1961176d34c62ea",
+   "stderr_clipped": false
+  }
+ ],
+ "artifacts": [],
+ "first_artifact": null,
+ "files_after": [
+  "c03_expr.pd",
+  "c03_fft.pd"
+ ],
+ "inputs": [
+  "c03_expr.pd",
+  "c03_fft.pd"
+ ],
+ "checks": [
+  {
+   "id": "rejects_the_patch",
+   "kind": "exit_code",
+   "tool": "pdlang",
+   "result": "pass",
+   "detail": "exit 15, expected nonzero"
+  },
+  {
+   "id": "error_exit_code_is_1",
+   "kind": "exit_code",
+   "tool": "pdlang",
+   "result": "fail",
+   "detail": "exit 15, expected 1"
+  },
+  {
+   "id": "names_the_file",
+   "kind": "mentions",
+   "tool": "pdlang",
+   "result": "fail",
+   "detail": "no match for /c03_expr/"
+  },
+  {
+   "id": "gives_file_line_location",
+   "kind": "mentions",
+   "tool": "pdlang",
+   "result": "fail",
+   "detail": "no match for /[\\w./-]+\\.(pd|c):\\d+/"
+  },
+  {
+   "id": "names_the_object",
+   "kind": "mentions",
+   "tool": "pdlang",
+   "result": "pass",
+   "detail": "matched 'expr~'"
+  },
+  {
+   "id": "gives_canvas_coordinates",
+   "kind": "mentions",
+   "tool": "pdlang",
+   "result": "fail",
+   "detail": "no match for /\\bx:\\s*30\\b.*\\by:\\s*70\\b|\\(\\s*30\\s*,\\s*70\\s*\\)|\\b30 70\\b/"
+  },
+  {
+   "id": "says_unsupported",
+   "kind": "mentions",
+   "tool": "pdlang",
+   "result": "fail",
+   "detail": "no match for /(?i)unsupported|not supported|not implemented|does not support|doesn't support/"
+  },
+  {
+   "id": "does_not_call_it_unknown_or_invalid",
+   "kind": "absent",
+   "tool": "pdlang",
+   "result": "pass",
+   "detail": "/(?i)unknown|invalid|undeclared|don't know how to parse|no such/ absent"
+  },
+  {
+   "id": "one_headline_per_error",
+   "kind": "count_lines",
+   "tool": "pdlang",
+   "result": "pass",
+   "detail": "1 lines match /FAILED|rror/, limit 1"
+  },
+  {
+   "id": "no_internal_stage_names",
+   "kind": "absent",
+   "tool": "pdlang",
+   "result": "fail",
+   "detail": "found 'GRAPH LOWERING'"
+  },
+  {
+   "id": "diagnostic_lines_le_200_chars",
+   "kind": "max_line_length",
+   "tool": "pdlang",
+   "result": "fail",
+   "detail": "longest diagnostic line 412 chars, limit 200"
+  },
+  {
+   "id": "no_artifact_left_after_error",
+   "kind": "artifact_absent",
+   "tool": "pdlang",
+   "result": "pass",
+   "detail": "no artifact left behind"
+  },
+  {
+   "id": "fft_rejected",
+   "kind": "exit_code",
+   "tool": "pdlang",
+   "result": "info",
+   "detail": "(pass) exit 15, expected nonzero"
+  },
+  {
+   "id": "fft_says_unsupported",
+   "kind": "mentions",
+   "tool": "pdlang",
+   "result": "info",
+   "detail": "(fail) no match for /(?i)unsupported|not supported|not implemented|does not support|doesn't support/"
+  }
+ ]
+}

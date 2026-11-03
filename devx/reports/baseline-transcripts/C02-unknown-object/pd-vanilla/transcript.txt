@@ -1,0 +1,6 @@
+# scenario: C02-unknown-object    tool: pd-vanilla    persona: P1
+# task: c02_typo.pd has an object that does not exist. Compile it for the native target. If it fails, find the
+problem, say what is wrong and where, and say how you would fix it. You know Pure Data well; you know the
+command line only a little.
+# docs the user may consult: 
+# N/A (not installed; Phase 4b libpd)

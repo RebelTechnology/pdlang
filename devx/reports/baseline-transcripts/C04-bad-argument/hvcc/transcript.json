@@ -1,0 +1,250 @@
+{
+ "scenario": "C04-bad-argument",
+ "tool": "hvcc",
+ "persona": "P1",
+ "task": "c04_badarg.pd has [lop~ abc]: the cutoff frequency is not a number. Compile it for the native target.\nSay whether the tool accepted it; if it refused, find the problem, say what is wrong and where. You know\nPure Data well; you know the command line only a little.",
+ "docs_allowed": "hvcc --help.",
+ "diag_streams": [
+  "stdout",
+  "stderr"
+ ],
+ "artifact_globs": [
+  "out/c/*.c"
+ ],
+ "status": "ran",
+ "na_reason": null,
+ "steps": [
+  {
+   "cmd": "hvcc c04_badarg.pd -o out -n c04",
+   "exit_code": 0,
+   "wall_s": 0.298,
+   "stdout": "",
+   "stderr": "",
+   "id": "build",
+   "role": "user",
+   "decisive": true,
+   "stdout_bytes": 0,
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_clipped": false,
+   "stderr_bytes": 0,
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_clipped": false
+  }
+ ],
+ "artifacts": [
+  {
+   "path": "out/c/HvControlBinop.c",
+   "bytes": 4072,
+   "sha256": "26effa00270b0ff774ab05398a75455c19f659a1bfba16c28544dbd1a7a0ec2e",
+   "format": "unknown"
+  },
+  {
+   "path": "out/c/HvControlSystem.c",
+   "bytes": 2283,
+   "sha256": "343a00c45c149062bac217ab40d8c3f9349e28f60f99652fb43eaae9b43d1c9f",
+   "format": "unknown"
+  },
+  {
+   "path": "out/c/HvControlVar.c",
+   "bytes": 2525,
+   "sha256": "8701037ada4dcfb0e15ae1e54e8ec8b886f98bc1f332919e89b6e30672159588",
+   "format": "unknown"
+  },
+  {
+   "path": "out/c/HvLightPipe.c",
+   "bytes": 4824,
+   "sha256": "16182d546c0632a79a1a9e62b5dff95fe56d59d3d46e4dbeeb4295c16f45f851",
+   "format": "unknown"
+  },
+  {
+   "path": "out/c/HvMessage.c",
+   "bytes": 7445,
+   "sha256": "47f458ca3a5ecaed627c10a533b6f70c51256146bd1226ccb6f33554e6438016",
+   "format": "unknown"
+  },
+  {
+   "path": "out/c/HvMessagePool.c",
+   "bytes": 4680,
+   "sha256": "c167d695f93c246c5812a3551bf4f470bfb18e211b66f0ed5a488c9b1df28393",
+   "format": "unknown"
+  },
+  {
+   "path": "out/c/HvMessageQueue.c",
+   "bytes": 6071,
+   "sha256": "ba7e376ed6ae6f2894688c858c3570db80e88a785dfa03e4c41f9c496f1aa294",
+   "format": "unknown"
+  },
+  {
+   "path": "out/c/HvSignalDel1.c",
+   "bytes": 1386,
+   "sha256": "ad537a77079030eae3199c4996d27430fcd0ffa7c50941f6549548c3e4436259",
+   "format": "unknown"
+  },
+  {
+   "path": "out/c/HvSignalPhasor.c",
+   "bytes": 4917,
+   "sha256": "601323e47d67f1012bdbfa0308ccf84488a78102314125547aa7530b2cf8e044",
+   "format": "unknown"
+  },
+  {
+   "path": "out/c/HvSignalRPole.c",
+   "bytes": 1724,
+   "sha256": "e7d765f3b41607dd2b2ed030c4968b37c5c9c09b7989e77299fe7a916d9de860",
+   "format": "unknown"
+  },
+  {
+   "path": "out/c/HvSignalVar.c",
+   "bytes": 2890,
+   "sha256": "49b282186aa430a7cccfd056633cf0a5cb5f6645d541e6f4d3f8f0a7e80491bd",
+   "format": "unknown"
+  },
+  {
+   "path": "out/c/HvTable.c",
+   "bytes": 4251,
+   "sha256": "25f31d1dbe7c1bb98789e1f3220e02b0e99934a1b308b3508d21db5a63ca02a7",
+   "format": "unknown"
+  },
+  {
+   "path": "out/c/HvUtils.c",
+   "bytes": 1653,
+   "sha256": "a3e1ef7bfc64c7bc0b3ae771ef4eef81661f92b8996f126f1aff1a93d19ff5b7",
+   "format": "unknown"
+  }
+ ],
+ "first_artifact": {
+  "step_id": "build",
+  "commands": 1,
+  "wall_s": 0.298,
+  "artifact": "out/c/HvControlBinop.c"
+ },
+ "files_after": [
+  "c04_badarg.pd",
+  "out/c/HeavyContext.cpp",
+  "out/c/HeavyContext.hpp",
+  "out/c/HeavyContextInterface.hpp",
+  "out/c/Heavy_c04.cpp",
+  "out/c/Heavy_c04.h",
+  "out/c/Heavy_c04.hpp",
+  "out/c/HvControlBinop.c",
+  "out/c/HvControlBinop.h",
+  "out/c/HvControlSystem.c",
+  "out/c/HvControlSystem.h",
+  "out/c/HvControlVar.c",
+  "out/c/HvControlVar.h",
+  "out/c/HvHeavy.cpp",
+  "out/c/HvHeavy.h",
+  "out/c/HvHeavyInternal.h",
+  "out/c/HvLightPipe.c",
+  "out/c/HvLightPipe.h",
+  "out/c/HvMath.h",
+  "out/c/HvMessage.c",
+  "out/c/HvMessage.h",
+  "out/c/HvMessagePool.c",
+  "out/c/HvMessagePool.h",
+  "out/c/HvMessageQueue.c",
+  "out/c/HvMessageQueue.h",
+  "out/c/HvSignalDel1.c",
+  "out/c/HvSignalDel1.h",
+  "out/c/HvSignalPhasor.c",
+  "out/c/HvSignalPhasor.h",
+  "out/c/HvSignalRPole.c",
+  "out/c/HvSignalRPole.h",
+  "out/c/HvSignalVar.c",
+  "out/c/HvSignalVar.h",
+  "out/c/HvTable.c",
+  "out/c/HvTable.h",
+  "out/c/HvUtils.c",
+  "out/c/HvUtils.h",
+  "out/hv/c04_badarg.hv.json",
+  "out/ir/c04.heavy.ir.json"
+ ],
+ "inputs": [
+  "c04_badarg.pd"
+ ],
+ "checks": [
+  {
+   "id": "refused_or_warned_not_silent",
+   "kind": "mentions",
+   "tool": "hvcc",
+   "result": "fail",
+   "detail": "no match for /(?i)error|warning|FAILED/"
+  },
+  {
+   "id": "refused_exit_code_is_1",
+   "kind": "exit_code",
+   "tool": "hvcc",
+   "result": "n/a",
+   "detail": "condition if_exit=nonzero not met (exit 0)"
+  },
+  {
+   "id": "names_the_file",
+   "kind": "mentions",
+   "tool": "hvcc",
+   "result": "n/a",
+   "detail": "condition if_exit=nonzero not met (exit 0)"
+  },
+  {
+   "id": "gives_file_line_location",
+   "kind": "mentions",
+   "tool": "hvcc",
+   "result": "n/a",
+   "detail": "condition if_exit=nonzero not met (exit 0)"
+  },
+  {
+   "id": "names_the_object",
+   "kind": "mentions",
+   "tool": "hvcc",
+   "result": "n/a",
+   "detail": "condition if_exit=nonzero not met (exit 0)"
+  },
+  {
+   "id": "names_the_bad_argument",
+   "kind": "mentions",
+   "tool": "hvcc",
+   "result": "n/a",
+   "detail": "condition if_exit=nonzero not met (exit 0)"
+  },
+  {
+   "id": "gives_the_objects_own_index",
+   "kind": "mentions",
+   "tool": "hvcc",
+   "result": "n/a",
+   "detail": "condition if_exit=nonzero not met (exit 0)"
+  },
+  {
+   "id": "gives_canvas_coordinates",
+   "kind": "mentions",
+   "tool": "hvcc",
+   "result": "n/a",
+   "detail": "condition if_exit=nonzero not met (exit 0)"
+  },
+  {
+   "id": "suggests_a_valid_argument",
+   "kind": "mentions",
+   "tool": "hvcc",
+   "result": "n/a",
+   "detail": "condition if_exit=nonzero not met (exit 0)"
+  },
+  {
+   "id": "one_headline_per_error",
+   "kind": "count_lines",
+   "tool": "hvcc",
+   "result": "n/a",
+   "detail": "condition if_exit=nonzero not met (exit 0)"
+  },
+  {
+   "id": "no_internal_stage_names",
+   "kind": "absent",
+   "tool": "hvcc",
+   "result": "n/a",
+   "detail": "condition if_exit=nonzero not met (exit 0)"
+  },
+  {
+   "id": "diagnostic_lines_le_200_chars",
+   "kind": "max_line_length",
+   "tool": "hvcc",
+   "result": "n/a",
+   "detail": "condition if_exit=nonzero not met (exit 0)"
+  }
+ ]
+}

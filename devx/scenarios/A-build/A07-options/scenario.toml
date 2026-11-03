@@ -1,0 +1,173 @@
+id = "A07-options"
+title = "Choosing options: optimisation level, debug info, sample rate, block size"
+persona = "P2"
+compare = ["pdlang", "hvcc", "clang", "pd-vanilla"]
+judged = ["discoverability", "scriptability", "verbosity"]
+task = """
+Build a07_saw.pd (phasor~ 110, scaled by 0.1, to both dac~ channels) four ways: optimised (-O2),
+with debug info (-g), for a 48000 Hz sample rate, and for a block size of 64. You know clang and expect
+its flag names. Find out from the tool whether each option exists and how it is spelled; try the clang
+spelling first where one exists. Report which options the tool accepted.
+"""
+
+[ground_truth]
+patch = "a07_saw.pd"
+reference_spelling = "-O2, -g; sample rate and block size are not clang concepts (runtime parameters of the generated code)"
+expected = """
+An option the tool does not know must be an error naming the option; an accepted option must change the
+output. Options are discoverable in --help. Anything else (silently swallowing an unknown flag, writing a
+file named after it) is a finding.
+"""
+
+[tools.pdlang]
+docs_allowed = "pdlang --help (usage on stderr)."
+files = ["a07_saw.pd"]
+artifacts = ["a07_*.o"]
+[[tools.pdlang.steps]]
+id = "help"
+cmd = "pdlang --help"
+[[tools.pdlang.steps]]
+id = "documented_max_sample_rate"
+cmd = "pdlang render-emit-ctx a07_saw.pd a07_msr.o --max-sample-rate 48000"
+[[tools.pdlang.steps]]
+id = "O2"
+cmd = "pdlang render-emit-ctx a07_saw.pd a07_o2.o -O2"
+[[tools.pdlang.steps]]
+id = "g"
+cmd = "pdlang render-emit-ctx a07_saw.pd a07_g.o -g"
+[[tools.pdlang.steps]]
+id = "sample_rate"
+cmd = "pdlang render-emit-ctx a07_saw.pd a07_sr.o --sample-rate 48000"
+[[tools.pdlang.steps]]
+id = "block_size"
+cmd = "pdlang render-emit-ctx a07_saw.pd a07_bs.o --block-size 64"
+[[tools.pdlang.steps]]
+id = "clang_style_driver"
+cmd = "pdlang -c a07_saw.pd -o a07_c.o"
+[[tools.pdlang.steps]]
+id = "version"
+cmd = "pdlang --version"
+
+[tools.hvcc]
+docs_allowed = "hvcc --help; the optimisation and debug flags go to the C compiler the user already knows."
+files = ["a07_saw.pd"]
+artifacts = ["obj-*/*.o"]
+[[tools.hvcc.steps]]
+id = "help"
+cmd = "hvcc --help"
+[[tools.hvcc.steps]]
+id = "generate"
+cmd = "hvcc a07_saw.pd -o out -n a07"
+[[tools.hvcc.steps]]
+id = "O2"
+cmd = "mkdir -p obj-O2 && cd obj-O2 && cc -O2 -c ../out/c/*.c && c++ -O2 -c ../out/c/*.cpp"
+[[tools.hvcc.steps]]
+id = "g"
+cmd = "mkdir -p obj-g && cd obj-g && cc -g -c ../out/c/*.c && c++ -g -c ../out/c/*.cpp"
+[[tools.hvcc.steps]]
+id = "sample_rate"
+cmd = "hvcc a07_saw.pd -o out_sr -n a07 --sample-rate 48000"
+[[tools.hvcc.steps]]
+id = "block_size"
+cmd = "hvcc a07_saw.pd -o out_bs -n a07 --block-size 64"
+[[tools.hvcc.steps]]
+id = "version"
+cmd = "hvcc --version"
+
+[tools.clang]
+docs_allowed = "clang --help. Reference run on a07_ref.c."
+files = ["a07_ref.c"]
+artifacts = ["a07_*.o"]
+[[tools.clang.steps]]
+id = "help"
+cmd = "clang --help"
+[[tools.clang.steps]]
+id = "O2"
+cmd = "clang -O2 -c a07_ref.c -o a07_o2.o"
+[[tools.clang.steps]]
+id = "g"
+cmd = "clang -g -c a07_ref.c -o a07_g.o"
+[[tools.clang.steps]]
+id = "version"
+cmd = "clang --version"
+
+[[checks]]
+id = "help_lists_opt_level"
+kind = "mentions"
+step = "help"
+stream = "all"
+pattern = "(^|\\s)-O\\d?\\b"
+
+[[checks]]
+id = "help_lists_debug_info"
+kind = "mentions"
+step = "help"
+stream = "all"
+pattern = "(?i)(^|\\s)-g\\b[^\\n]*debug"
+
+[[checks]]
+id = "help_lists_sample_rate"
+kind = "mentions"
+step = "help"
+stream = "all"
+pattern = "(?i)sample[-_ ]?rate"
+tools = ["pdlang", "hvcc"]
+
+[[checks]]
+id = "help_lists_block_size"
+kind = "mentions"
+step = "help"
+stream = "all"
+pattern = "(?i)block[-_ ]?size"
+tools = ["pdlang", "hvcc"]
+
+[[checks]]
+id = "opt_level_accepted"
+kind = "step_exit"
+step = "O2"
+expect = "zero"
+
+[[checks]]
+id = "debug_info_accepted"
+kind = "step_exit"
+step = "g"
+expect = "zero"
+
+[[checks]]
+id = "sample_rate_flag_accepted"
+kind = "step_exit"
+step = "sample_rate"
+expect = "zero"
+tools = ["pdlang", "hvcc"]
+
+[[checks]]
+id = "block_size_flag_accepted"
+kind = "step_exit"
+step = "block_size"
+expect = "zero"
+tools = ["pdlang", "hvcc"]
+
+[[checks]]
+id = "clang_style_driver_accepted"
+kind = "step_exit"
+step = "clang_style_driver"
+expect = "zero"
+tools = ["pdlang"]
+
+[[checks]]
+id = "version_flag_accepted"
+kind = "step_exit"
+step = "version"
+expect = "zero"
+
+[[checks]]
+id = "unknown_option_is_an_error"
+kind = "exit_code"
+step = { pdlang = "O2", hvcc = "sample_rate" }
+expect = "nonzero"
+tools = ["pdlang", "hvcc"]
+
+[[checks]]
+id = "no_file_named_after_a_flag"
+kind = "no_unexpected_files"
+allowed = ["a07_*.o", "out*", "obj-*"]
