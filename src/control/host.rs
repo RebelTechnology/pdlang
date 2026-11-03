@@ -231,12 +231,13 @@ pub const SENT_HOST_GLOBAL_CAUSE: &str =
 pub const SENT_HOST_LOCAL_CAUSE: &str = "at most 2 `$0`-derived (instance-private) receives that also have an in-patch sender are \
      made host receivers per patch (each costs five dispatch targets with the receive's whole body, about 700 bytes)";
 
+/// [`split_sent_host`]'s answer: (admitted (node, name), left out (node, name, cause)).
+pub(super) type SentSplit = (Vec<(usize, String)>, Vec<(usize, String, &'static str)>);
+
 /// Cycle 94 (B102): which of the receives that have an in-patch sender, given in file order as (user node, name), are made host
 /// receivers: the first [`SENT_HOST_GLOBAL_MAX`] global names and the first [`SENT_HOST_LOCAL_MAX`] `$0`-derived ones (a leading digit:
 /// hvcc's "1002-x"). -> (admitted, left out with the cause).
-pub(super) fn split_sent_host(
-    sent: &[(usize, String)],
-) -> (Vec<(usize, String)>, Vec<(usize, String, &'static str)>) {
+pub(super) fn split_sent_host(sent: &[(usize, String)]) -> SentSplit {
     let (mut g, mut l) = (0, 0);
     let (mut admitted, mut left) = (Vec::new(), Vec::new());
     for (i, nm) in sent {
