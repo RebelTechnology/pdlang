@@ -212,7 +212,9 @@ fn jit_equals_reference_plain_host_receivers() {
             .map(|(t, l, x)| (*t, l.to_string(), x.to_string()))
             .collect()
     };
-    let cases: Vec<(&str, Vec<Ev>, Vec<(u32, String, String)>, Vec<i32>)> = vec![
+    type Prints = Vec<(u32, String, String)>;
+    type Case = (&'static str, Vec<Ev>, Prints, Vec<i32>);
+    let cases: Vec<Case> = vec![
         (
             "p93a_unsent_print",
             vec![
