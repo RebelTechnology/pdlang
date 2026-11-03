@@ -956,6 +956,14 @@ pdlang's rule, from the cycle that added each part:
   - the queue accepts the patch only WITHOUT the sent names (a bound: more targets or statements): it is built as it was before
     cycle 94 (no patch that built is refused now), `pdlang_send_message` answers 0 for those hashes (never the 1 of a hash nothing
     receives), and the ctx ABI warns (`QueuePlan::no_host_input`);
+  - **a code-size limit.** Each such name costs five dispatch targets with the receive's whole downstream body, about 700 B of
+    native / ARM code (measured, `harness/evidence/hostall-cycle94/cost94.sh`: a first host receiver costs ~9.1 KB, the queue
+    runtime, each further name ~0.7 KB). FascinationMachine V has 18 internal `$0` buses; making every one a host receiver took
+    its ARM `.text` from 38096 to 49136 B (hvcc: 44860, so from smaller to larger: G4). So `host::split_sent_host` admits the
+    first `SENT_HOST_GLOBAL_MAX` = 8 global names (the buses a host is meant to address) and the first `SENT_HOST_LOCAL_MAX` = 2
+    `$0`-derived names (hvcc numbers `$0` from 1000, a leading digit: "1002-vol"; private to an abstraction instance in Pd, the host
+    must know the instance number) per patch, in file order; the others are left out exactly as the previous bullet, with ONE
+    warning per cause naming up to three of them. Every probe, j93e and the corpus are under both limits.
   - an `s` whose right inlet is connected (an hvcc ERROR, HA05) leaves the patch with no host receivers and its old refusal.
 
   The result codes are those of "Host message input" in STATE-ABI.md. A name with no receiver at all returns 1, as hvcc's

@@ -551,7 +551,11 @@ exports NO `pdlang_send_message` (a host cannot call it: a link error), and the 
 ABI; (b) a queue plan built WITHOUT the sent names (a bound: more dispatch targets or statements) exports the function and
 **returns 0** for the hash of each name left out (never the 1 of a hash nothing receives), with the same warning. Still 1: a hash
 with no receiver at all (hvcc: `sendMessageToReceiver` never looks at the hash, HA08). An `s` whose right inlet is connected is
-an hvcc error (HA05) and keeps its refusal. Probes: `harness/forms/paramvec-rows-hostall.txt` (8 trace / audio rows; the `;`
+an hvcc error (HA05) and keeps its refusal. **A limit:** each such receive costs five dispatch targets with its whole body (~0.7 KB of
+code; a first host receiver costs the ~9 KB queue runtime), so a patch makes at most 8 GLOBAL names and 2 `$0`-derived
+(instance-private, "1002-x") names that have an in-patch sender host receivers, in file order (`SENT_HOST_GLOBAL_MAX`,
+`SENT_HOST_LOCAL_MAX` in `control/host.rs`); the rest are case (b) above (one warning per cause, answered 0). FascinationMachine V,
+with all of its 18 internal buses admitted, grew from 38096 to 49136 B ARM `.text` (hvcc 44860). Probes: `harness/forms/paramvec-rows-hostall.txt` (8 trace / audio rows; the `;`
 sender h94g is the documented exception, a warning and no entry point).
 
 ## Host output: the `pdlang_host_send` import (cycle 55, B60 step 2)
