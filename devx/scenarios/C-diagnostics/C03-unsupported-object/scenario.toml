@@ -18,9 +18,10 @@ cause = "the patch is valid Pure Data; this compiler does not support [expr~]. T
 fix = "no patch fix; use a supported object or wait for support"
 vanilla_pd = "N/A in v0 (not installed); expr~ is part of vanilla Pd"
 note = """
-hvcc supports expr~ in its own grammar and fails here for an expression it cannot parse; pdlang does not
-implement expr~. c03_fft.pd ([fft~], valid in vanilla Pd, supported by neither tool) is run as an
-informational second step.
+pdlang does not implement expr~. hvcc has an expr~ implementation, but on the form Pd itself writes
+(`\$v1*2`, with the escaped dollar) its expression parser fails with a Python traceback; the same
+expression written `$v1*2` compiles (seen in a probe, not part of the scenario). c03_fft.pd ([fft~], valid in
+vanilla Pd, supported by neither tool) is run as an informational second step.
 """
 reference_for_convention = "clang --target=i386 on c03_ref.c: `error: __int128 is not supported on this target`"
 
