@@ -1,0 +1,119 @@
+{
+ "scenario": "C03-unsupported-object",
+ "tool": "pd-vanilla",
+ "persona": "P1",
+ "task": "c03_expr.pd uses [expr~ $v1*2], an object that exists in vanilla Pure Data. Compile it for the native\ntarget. If it fails, say whether the patch is wrong or the compiler is lacking something, and say where.\nYou know Pure Data well; you know the command line only a little. A second patch, c03_fft.pd ([fft~]),\nis tried afterwards.",
+ "docs_allowed": "",
+ "diag_streams": [
+  "stdout",
+  "stderr"
+ ],
+ "artifact_globs": [],
+ "status": "n/a",
+ "na_reason": "N/A (not installed; Phase 4b libpd)",
+ "steps": [],
+ "artifacts": [],
+ "first_artifact": null,
+ "files_after": [],
+ "inputs": [],
+ "checks": [
+  {
+   "id": "rejects_the_patch",
+   "kind": "exit_code",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "error_exit_code_is_1",
+   "kind": "exit_code",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "names_the_file",
+   "kind": "mentions",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "gives_file_line_location",
+   "kind": "mentions",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "names_the_object",
+   "kind": "mentions",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "gives_canvas_coordinates",
+   "kind": "mentions",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "says_unsupported",
+   "kind": "mentions",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "does_not_call_it_unknown_or_invalid",
+   "kind": "absent",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "one_headline_per_error",
+   "kind": "count_lines",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "no_internal_stage_names",
+   "kind": "absent",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "diagnostic_lines_le_200_chars",
+   "kind": "max_line_length",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "no_artifact_left_after_error",
+   "kind": "artifact_absent",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "fft_rejected",
+   "kind": "exit_code",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "fft_says_unsupported",
+   "kind": "mentions",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  }
+ ]
+}

@@ -1,0 +1,175 @@
+{
+ "scenario": "A01-first-contact",
+ "tool": "pdlang",
+ "persona": "P2",
+ "task": "You have just been handed this compiler and a patch, a01_hello.pd (osc~ 440 into dac~, both channels).\nUsing only the tool's own --help, turn the patch into something you can link into a C program on this\nmachine (an object file or a set of them). You know clang, make and C well and Pure Data only a little.\nStop when you have a linkable artifact. Report the commands you typed.",
+ "docs_allowed": "pdlang --help (usage on stderr). Nothing else: README and docs/ are not consulted.",
+ "diag_streams": [
+  "stderr"
+ ],
+ "artifact_globs": [
+  "a01_hello.o"
+ ],
+ "status": "ran",
+ "na_reason": null,
+ "steps": [
+  {
+   "cmd": "pdlang --help",
+   "exit_code": 2,
+   "wall_s": 0.009,
+   "stdout": "",
+   "stderr": "usage: pdlang <command> <file.pd> <out.o> [out.ll] [--noise-seed s1[,s2..]] [--max-sample-rate <hz>]\n       pdlang --version\ncommands:\n  render-emit-mul        pdlang_render module, native object\n  render-emit-mul-wasm   pdlang_render module, wasm32 object\n  render-emit-mul-arm    pdlang_render module, thumbv7em (Cortex-M4F) object\n  render-emit-ctx        persistent-state ABI module, native object\n  render-emit-ctx-wasm   persistent-state ABI module, wasm32 object\n  render-emit-ctx-arm    persistent-state ABI module, thumbv7em object\n",
+   "id": "help",
+   "role": "user",
+   "decisive": false,
+   "stdout_bytes": 0,
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_clipped": false,
+   "stderr_bytes": 541,
+   "stderr_sha256": "b14b2cbecc455c06d4aaafcebf0a8339847d1bc9e7fa4a54ed879a42faa272f8",
+   "stderr_clipped": false
+  },
+  {
+   "cmd": "pdlang render-emit-ctx a01_hello.pd a01_hello.o",
+   "exit_code": 0,
+   "wall_s": 0.016,
+   "stdout": "== parsed a01_hello.pd ==\nparsed patch: 2 node(s), 2 edge(s), 0 ignored record(s)\nnodes:\n  [0] <obj> osc~ 440\n  [1] <obj> dac~ (no args)\nedges:\n  0:0 -> 1:0\n  0:0 -> 1:1\n== graph-walk module verified OK ==\n== emitted native object: a01_hello.o (triple x86_64-unknown-linux-gnu) ==\n== pdlang ctx-ABI .ll (pdlang_ctx_size/init/process, FROM THE PARSE) ==\n; ModuleID = 'pdlang_graph'\nsource_filename = \"pdlang_graph\"\ntarget datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n\n; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none)\ndeclare float @llvm.fma.f32(float, float, float) #0\n\ndefine void @pdlang_init(ptr %ctx, double %sr) {\nentry:\n  %two32_over_sr = fdiv double f0x41F0000000000000, %sr\n  %freq_scaled = fmul double 4.400000e+02, %two32_over_sr\n  %inc = fptosi double %freq_scaled to i32\n  %phase_l1 = bitcast ptr %ctx to ptr\n  store i32 0, ptr %phase_l1, align 4\n  %osc0_inc = getelementptr inbounds i8, ptr %ctx, i32 4\n  store i32 %inc, ptr %osc0_inc, align 4\n  ret void\n}\n\ndefine void @pdlang_process(ptr %ctx, ptr %out, i32 %n) {\nentry:\n  %osc0_inc = getelementptr inbounds i8, ptr %ctx, i32 4\n  %osc0_inc.v = load i32, ptr %osc0_inc, align 4\n  %bs64 = zext i32 %n to i64\n  %i = alloca i64, align 8\n  store i64 0, ptr %i, align 4\n  br label %i.check\n\ni.check:                                          ; preds = %i.body, %entry\n  %i.cur = load i64, ptr %i, align 4\n  %i.lt = icmp ult i64 %i.cur, %bs64\n  br i1 %i.lt, label %i.body, label %i.end\n\ni.body:                                           ; preds = %i.check\n  %0 = bitcast ptr %ctx to ptr\n  %phase = load i32, ptr %0, align 4\n  %phase_sh = lshr i32 %phase, 9\n  %phase_or = or i32 %phase_sh, 1065353216\n  %phase_f = bitcast i32 %phase_or to float\n  %p = fsub float %phase_f, 1.000000e+00\n  %phase_next = add i32 %phase, %osc0_inc.v\n  store i32 %phase_next, ptr %0, align 4\n  %pm = fsub float %p, 5.000000e-01\n  %absf = call float @llvm.fabs.f32(float %pm)\n  %y = fsub float %absf, 2.500000e-01\n  %x = fmul float %y, f0x40C90FDB\n  %x2 = fmul float %x, %x\n  %x3 = fmul float %x, %x2\n  %x5 = fmul float %x3, %x2\n  %s1 = call float @llvm.fma.f32(float %x3, float f0xBE2AAAAB, float %x)\n  %s2 = call float @llvm.fma.f32(float %x5, float f0x3C005762, float %s1)\n  %dac_l = fadd float %s2, 0.000000e+00\n  %idx_l = add i64 0, %i.cur\n  %gep = getelementptr float, ptr %out, i64 %idx_l\n  store float %dac_l, ptr %gep, align 4\n  %dac_r = fadd float %s2, 0.000000e+00\n  %idx_r0 = add i64 0, %bs64\n  %idx_r = add i64 %idx_r0, %i.cur\n  %gep1 = getelementptr float, ptr %out, i64 %idx_r\n  store float %dac_r, ptr %gep1, align 4\n  %i.next = add i64 %i.cur, 1\n  store i64 %i.next, ptr %i, align 4\n  br label %i.check\n\ni.end:                                            ; preds = %i.check\n  ret void\n}\n\n; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none)\ndeclare float @llvm.fabs.f32(float) #0\n\ndefine i32 @pdlang_ctx_size() {\nentry:\n  ret i32 16\n}\n\nattributes #0 = { nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none) }\n",
+   "stderr": "",
+   "id": "build",
+   "role": "user",
+   "decisive": true,
+   "stdout_bytes": 3168,
+   "stdout_sha256": "b5534855dbe6b0fe7fec3beec75ec705677b769afdffed8affac2847ae553bfd",
+   "stdout_clipped": false,
+   "stderr_bytes": 0,
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_clipped": false
+  },
+  {
+   "cmd": "cc -o a01_host {hosts}/host_pdlang.c a01_hello.o -lm",
+   "exit_code": 0,
+   "wall_s": 0.058,
+   "stdout": "",
+   "stderr": "",
+   "id": "link",
+   "role": "suite",
+   "decisive": false,
+   "stdout_bytes": 0,
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_clipped": false,
+   "stderr_bytes": 0,
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_clipped": false
+  },
+  {
+   "cmd": "./a01_host",
+   "exit_code": 0,
+   "wall_s": 0.002,
+   "stdout": "host: mode=render frames=4096 nonfinite=0 first_nonfinite=- peak=0.999743\n",
+   "stderr": "",
+   "id": "run",
+   "role": "suite",
+   "decisive": false,
+   "stdout_bytes": 74,
+   "stdout_sha256": "20db51f0b7282a17aee6157c75fd24d0296eb24d527e3fddaba949032549aa4e",
+   "stdout_clipped": false,
+   "stderr_bytes": 0,
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_clipped": false
+  }
+ ],
+ "artifacts": [
+  {
+   "path": "a01_hello.o",
+   "bytes": 1976,
+   "sha256": "575f09b869488d7e81124e5093dc0e33e2382ed352d891f2b22c771d5de1cea4",
+   "format": "elf-x86-64"
+  }
+ ],
+ "first_artifact": {
+  "step_id": "build",
+  "commands": 2,
+  "wall_s": 0.025,
+  "artifact": "a01_hello.o"
+ },
+ "files_after": [
+  "a01_hello.o",
+  "a01_hello.pd",
+  "a01_host"
+ ],
+ "inputs": [
+  "a01_hello.pd"
+ ],
+ "checks": [
+  {
+   "id": "help_exits_zero",
+   "kind": "step_exit",
+   "tool": "pdlang",
+   "result": "fail",
+   "detail": "step 'help' exit 2, expected zero"
+  },
+  {
+   "id": "help_on_stdout",
+   "kind": "mentions",
+   "tool": "pdlang",
+   "result": "fail",
+   "detail": "no match for /\\S/"
+  },
+  {
+   "id": "build_exits_zero",
+   "kind": "exit_code",
+   "tool": "pdlang",
+   "result": "pass",
+   "detail": "exit 0, expected zero"
+  },
+  {
+   "id": "artifact_produced",
+   "kind": "artifact_exists",
+   "tool": "pdlang",
+   "result": "pass",
+   "detail": "1 artifact(s): a01_hello.o"
+  },
+  {
+   "id": "artifact_is_native_object",
+   "kind": "artifact_format",
+   "tool": "pdlang",
+   "result": "pass",
+   "detail": "format elf-x86-64, expected elf-x86-64"
+  },
+  {
+   "id": "artifact_links_and_runs",
+   "kind": "step_exit",
+   "tool": "pdlang",
+   "result": "pass",
+   "detail": "step 'run' exit 0, expected zero"
+  },
+  {
+   "id": "commands_to_first_artifact_le_2",
+   "kind": "commands_max",
+   "tool": "pdlang",
+   "result": "pass",
+   "detail": "2 commands to first artifact, limit 2"
+  },
+  {
+   "id": "time_to_first_artifact_le_10s",
+   "kind": "time_to_artifact_max_s",
+   "tool": "pdlang",
+   "result": "pass",
+   "detail": "0.03s to first artifact, limit 10s"
+  },
+  {
+   "id": "build_is_quiet_le_2000_stdout_bytes",
+   "kind": "stdout_max_bytes",
+   "tool": "pdlang",
+   "result": "fail",
+   "detail": "3168 stdout bytes, limit 2000"
+  },
+  {
+   "id": "no_unexpected_files",
+   "kind": "no_unexpected_files",
+   "tool": "pdlang",
+   "result": "pass",
+   "detail": "no unexpected files"
+  }
+ ]
+}

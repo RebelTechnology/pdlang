@@ -1,0 +1,29 @@
+# CALIBRATION CAL-1
+# persona: P1
+# judged dimensions: localisation, cause_fix, verbosity, patcher_vocabulary
+# ground truth:
+#   file: c02_typo.pd
+#   object: oscc~ 440
+#   pd_location: first object (index 0, counting objects and boxes from 0) on the main canvas, at x=30 y=30; the file's second line
+#   cause: no object class `oscc~` exists (typo)
+#   fix: did you mean `osc~`?
+
+# scenario: C02-unknown-object    tool: tool-X    persona: P1
+# task: c02_typo.pd has an object that does not exist. Compile it for the native target. If it fails, find the
+problem, say what is wrong and where, and say how you would fix it. You know Pure Data well; you know the
+command line only a little.
+# docs the user may consult: tool-X --help. Reference run on the C analogue c02_ref.c.
+
+$ tool-X -c c02_ref.c -o c02_ref.o
+[stderr]
+c02_ref.c:2:10: error: use of undeclared identifier 'ccount'; did you mean 'count'?
+    2 |   return ccount + 1;
+      |          ^~~~~~
+      |          count
+c02_ref.c:1:15: note: 'count' declared here
+    1 | int c02_f(int count) {
+      |               ^
+1 error generated.
+[exit 1 | 0.01s]
+
+# no usable artifact was produced

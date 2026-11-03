@@ -1,0 +1,134 @@
+{
+ "scenario": "C02-unknown-object",
+ "tool": "clang",
+ "persona": "P1",
+ "task": "c02_typo.pd has an object that does not exist. Compile it for the native target. If it fails, find the\nproblem, say what is wrong and where, and say how you would fix it. You know Pure Data well; you know the\ncommand line only a little.",
+ "docs_allowed": "clang --help. Reference run on the C analogue c02_ref.c.",
+ "diag_streams": [
+  "stderr"
+ ],
+ "artifact_globs": [
+  "c02_*.o"
+ ],
+ "status": "ran",
+ "na_reason": null,
+ "steps": [
+  {
+   "cmd": "clang -c c02_ref.c -o c02_ref.o",
+   "exit_code": 1,
+   "wall_s": 0.015,
+   "stdout": "",
+   "stderr": "c02_ref.c:2:10: error: use of undeclared identifier 'ccount'; did you mean 'count'?\n    2 |   return ccount + 1;\n      |          ^~~~~~\n      |          count\nc02_ref.c:1:15: note: 'count' declared here\n    1 | int c02_f(int count) {\n      |               ^\n1 error generated.\n",
+   "id": "build",
+   "role": "user",
+   "decisive": true,
+   "stdout_bytes": 0,
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_clipped": false,
+   "stderr_bytes": 278,
+   "stderr_sha256": "58b5f473272bee40d1a17ae305d3157e0e14c06d73eea84ab351906c4b3188cb",
+   "stderr_clipped": false
+  }
+ ],
+ "artifacts": [],
+ "first_artifact": null,
+ "files_after": [
+  "c02_ref.c"
+ ],
+ "inputs": [
+  "c02_ref.c"
+ ],
+ "checks": [
+  {
+   "id": "rejects_the_patch",
+   "kind": "exit_code",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "exit 1, expected nonzero"
+  },
+  {
+   "id": "error_exit_code_is_1",
+   "kind": "exit_code",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "exit 1, expected 1"
+  },
+  {
+   "id": "names_the_file",
+   "kind": "mentions",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "matched 'c02_ref.c'"
+  },
+  {
+   "id": "gives_file_line_location",
+   "kind": "mentions",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "matched 'c02_ref.c:2'"
+  },
+  {
+   "id": "names_the_object",
+   "kind": "mentions",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "matched 'ccount'"
+  },
+  {
+   "id": "gives_the_objects_own_index",
+   "kind": "mentions",
+   "tool": "clang",
+   "result": "n/a",
+   "detail": "no entry for this tool"
+  },
+  {
+   "id": "gives_canvas_coordinates",
+   "kind": "mentions",
+   "tool": "clang",
+   "result": "n/a",
+   "detail": "no entry for this tool"
+  },
+  {
+   "id": "states_object_is_unknown",
+   "kind": "mentions",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "matched 'undeclared'"
+  },
+  {
+   "id": "suggests_the_right_name",
+   "kind": "mentions",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "matched 'did you mean'"
+  },
+  {
+   "id": "one_headline_per_error",
+   "kind": "count_lines",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "1 lines match /error:/, limit 1"
+  },
+  {
+   "id": "no_internal_stage_names",
+   "kind": "absent",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "/Traceback|panicked|RUST_BACKTRACE|stack backtrace|LLVM ERROR|PARSE FAILED|GRAPH LOWERING|MODULE VERIFY|EMIT FAILED|pd2hv|hv2ir|ir2c/ absent"
+  },
+  {
+   "id": "diagnostic_lines_le_200_chars",
+   "kind": "max_line_length",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "longest diagnostic line 83 chars, limit 200"
+  },
+  {
+   "id": "no_artifact_left_after_error",
+   "kind": "artifact_absent",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "no artifact left behind"
+  }
+ ]
+}

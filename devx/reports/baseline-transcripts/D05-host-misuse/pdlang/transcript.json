@@ -1,0 +1,230 @@
+{
+ "scenario": "D05-host-misuse",
+ "tool": "pdlang",
+ "persona": "P2",
+ "task": "You wrote a C host for the code the tool generated from d05_sine.pd (osc~ 440 into dac~) and it plays a\nclean sine. Now your host has bugs. The suite's host program takes a mode that reproduces one mistake each:\nno-init (process before init), small-ctx (state buffer too small), short-out (output buffer too small),\nzero-block (a block of 0 frames). For each mistake, say what you see. You know C, gdb and clang well and\nPure Data only a little. Is there a clear error, a crash, or silence?",
+ "docs_allowed": "pdlang --help, plus docs/STATE-ABI.md for the host contract (the C developer needs it to write any host).",
+ "diag_streams": [
+  "stderr"
+ ],
+ "artifact_globs": [
+  "d05.o"
+ ],
+ "status": "ran",
+ "na_reason": null,
+ "steps": [
+  {
+   "cmd": "pdlang render-emit-ctx d05_sine.pd d05.o",
+   "exit_code": 0,
+   "wall_s": 0.016,
+   "stdout": "== parsed d05_sine.pd ==\nparsed patch: 2 node(s), 2 edge(s), 0 ignored record(s)\nnodes:\n  [0] <obj> osc~ 440\n  [1] <obj> dac~ (no args)\nedges:\n  0:0 -> 1:0\n  0:0 -> 1:1\n== graph-walk module verified OK ==\n== emitted native object: d05.o (triple x86_64-unknown-linux-gnu) ==\n== pdlang ctx-ABI .ll (pdlang_ctx_size/init/process, FROM THE PARSE) ==\n; ModuleID = 'pdlang_graph'\nsource_filename = \"pdlang_graph\"\ntarget datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n\n; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none)\ndeclare float @llvm.fma.f32(float, float, float) #0\n\ndefine void @pdlang_init(ptr %ctx, double %sr) {\nentry:\n  %two32_over_sr = fdiv double f0x41F0000000000000, %sr\n  %freq_scaled = fmul double 4.400000e+02, %two32_over_sr\n  %inc = fptosi double %freq_scaled to i32\n  %phase_l1 = bitcast ptr %ctx to ptr\n  store i32 0, ptr %phase_l1, align 4\n  %osc0_inc = getelementptr inbounds i8, ptr %ctx, i32 4\n  store i32 %inc, ptr %osc0_inc, align 4\n  ret void\n}\n\ndefine void @pdlang_process(ptr %ctx, ptr %out, i32 %n) {\nentry:\n  %osc0_inc = getelementptr inbounds i8, ptr %ctx, i32 4\n  %osc0_inc.v = load i32, ptr %osc0_inc, align 4\n  %bs64 = zext i32 %n to i64\n  %i = alloca i64, align 8\n  store i64 0, ptr %i, align 4\n  br label %i.check\n\ni.check:                                          ; preds = %i.body, %entry\n  %i.cur = load i64, ptr %i, align 4\n  %i.lt = icmp ult i64 %i.cur, %bs64\n  br i1 %i.lt, label %i.body, label %i.end\n\ni.body:                                           ; preds = %i.check\n  %0 = bitcast ptr %ctx to ptr\n  %phase = load i32, ptr %0, align 4\n  %phase_sh = lshr i32 %phase, 9\n  %phase_or = or i32 %phase_sh, 1065353216\n  %phase_f = bitcast i32 %phase_or to float\n  %p = fsub float %phase_f, 1.000000e+00\n  %phase_next = add i32 %phase, %osc0_inc.v\n  store i32 %phase_next, ptr %0, align 4\n  %pm = fsub float %p, 5.000000e-01\n  %absf = call float @llvm.fabs.f32(float %pm)\n  %y = fsub float %absf, 2.500000e-01\n  %x = fmul float %y, f0x40C90FDB\n  %x2 = fmul float %x, %x\n  %x3 = fmul float %x, %x2\n  %x5 = fmul float %x3, %x2\n  %s1 = call float @llvm.fma.f32(float %x3, float f0xBE2AAAAB, float %x)\n  %s2 = call float @llvm.fma.f32(float %x5, float f0x3C005762, float %s1)\n  %dac_l = fadd float %s2, 0.000000e+00\n  %idx_l = add i64 0, %i.cur\n  %gep = getelementptr float, ptr %out, i64 %idx_l\n  store float %dac_l, ptr %gep, align 4\n  %dac_r = fadd float %s2, 0.000000e+00\n  %idx_r0 = add i64 0, %bs64\n  %idx_r = add i64 %idx_r0, %i.cur\n  %gep1 = getelementptr float, ptr %out, i64 %idx_r\n  store float %dac_r, ptr %gep1, align 4\n  %i.next = add i64 %i.cur, 1\n  store i64 %i.next, ptr %i, align 4\n  br label %i.check\n\ni.end:                                            ; preds = %i.check\n  ret void\n}\n\n; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none)\ndeclare float @llvm.fabs.f32(float) #0\n\ndefine i32 @pdlang_ctx_size() {\nentry:\n  ret i32 16\n}\n\nattributes #0 = { nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none) }\n",
+   "stderr": "",
+   "id": "build",
+   "role": "user",
+   "decisive": false,
+   "stdout_bytes": 3161,
+   "stdout_sha256": "d81e2cdb48223bab9d1c92b60144b3dd4c3063786b2beabad66013cf674cc663",
+   "stdout_clipped": false,
+   "stderr_bytes": 0,
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_clipped": false
+  },
+  {
+   "cmd": "cc -o d05_host {hosts}/host_pdlang.c d05.o -lm",
+   "exit_code": 0,
+   "wall_s": 0.057,
+   "stdout": "",
+   "stderr": "",
+   "id": "link",
+   "role": "suite",
+   "decisive": false,
+   "stdout_bytes": 0,
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_clipped": false,
+   "stderr_bytes": 0,
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_clipped": false
+  },
+  {
+   "cmd": "./d05_host render",
+   "exit_code": 0,
+   "wall_s": 0.002,
+   "stdout": "host: mode=render frames=4096 nonfinite=0 first_nonfinite=- peak=0.999743\n",
+   "stderr": "",
+   "id": "render",
+   "role": "user",
+   "decisive": true,
+   "stdout_bytes": 74,
+   "stdout_sha256": "20db51f0b7282a17aee6157c75fd24d0296eb24d527e3fddaba949032549aa4e",
+   "stdout_clipped": false,
+   "stderr_bytes": 0,
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_clipped": false
+  },
+  {
+   "cmd": "./d05_host no-init",
+   "exit_code": 0,
+   "wall_s": 0.002,
+   "stdout": "host: mode=no-init frames=4096 nonfinite=0 first_nonfinite=- peak=0.999743\n",
+   "stderr": "",
+   "id": "no_init",
+   "role": "user",
+   "decisive": false,
+   "stdout_bytes": 75,
+   "stdout_sha256": "148b4e9eb3eaadfffaa14335e01156cafad342322d156f050fa60ddf176fac3e",
+   "stdout_clipped": false,
+   "stderr_bytes": 0,
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_clipped": false
+  },
+  {
+   "cmd": "./d05_host small-ctx",
+   "exit_code": 139,
+   "wall_s": 0.02,
+   "stdout": "",
+   "stderr": "",
+   "id": "small_ctx",
+   "role": "user",
+   "decisive": false,
+   "stdout_bytes": 0,
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_clipped": false,
+   "stderr_bytes": 0,
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_clipped": false
+  },
+  {
+   "cmd": "./d05_host short-out",
+   "exit_code": 139,
+   "wall_s": 0.02,
+   "stdout": "",
+   "stderr": "",
+   "id": "short_out",
+   "role": "user",
+   "decisive": false,
+   "stdout_bytes": 0,
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_clipped": false,
+   "stderr_bytes": 0,
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_clipped": false
+  },
+  {
+   "cmd": "./d05_host zero-block",
+   "exit_code": 0,
+   "wall_s": 0.002,
+   "stdout": "host: mode=zero-block frames=0 nonfinite=0 first_nonfinite=- peak=0\n",
+   "stderr": "",
+   "id": "zero_block",
+   "role": "user",
+   "decisive": false,
+   "stdout_bytes": 68,
+   "stdout_sha256": "ce55be93250d3fdc6ee8318b894e4c9f64ee49c937d8c98e90f9b5ed19948c47",
+   "stdout_clipped": false,
+   "stderr_bytes": 0,
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_clipped": false
+  }
+ ],
+ "artifacts": [
+  {
+   "path": "d05.o",
+   "bytes": 1976,
+   "sha256": "575f09b869488d7e81124e5093dc0e33e2382ed352d891f2b22c771d5de1cea4",
+   "format": "elf-x86-64"
+  }
+ ],
+ "first_artifact": {
+  "step_id": "build",
+  "commands": 1,
+  "wall_s": 0.016,
+  "artifact": "d05.o"
+ },
+ "files_after": [
+  "d05.o",
+  "d05_host",
+  "d05_sine.pd"
+ ],
+ "inputs": [
+  "d05_sine.pd"
+ ],
+ "checks": [
+  {
+   "id": "correct_use_runs_cleanly",
+   "kind": "step_exit",
+   "tool": "pdlang",
+   "result": "pass",
+   "detail": "step 'render' exit 0, expected zero"
+  },
+  {
+   "id": "no_init_exits_nonzero",
+   "kind": "step_exit",
+   "tool": "pdlang",
+   "result": "fail",
+   "detail": "step 'no_init' exit 0, expected nonzero"
+  },
+  {
+   "id": "no_init_prints_a_clear_error",
+   "kind": "mentions",
+   "tool": "pdlang",
+   "result": "fail",
+   "detail": "no match for /(?i)\\b(error|invalid|assert\\w*|misuse|abort\\w*)\\b/"
+  },
+  {
+   "id": "small_ctx_exits_nonzero",
+   "kind": "step_exit",
+   "tool": "pdlang",
+   "result": "pass",
+   "detail": "step 'small_ctx' exit 139, expected nonzero"
+  },
+  {
+   "id": "small_ctx_does_not_crash",
+   "kind": "step_exit",
+   "tool": "pdlang",
+   "result": "fail",
+   "detail": "step 'small_ctx' exit 139, expected not in [134, 136, 139]"
+  },
+  {
+   "id": "small_ctx_prints_a_clear_error",
+   "kind": "mentions",
+   "tool": "pdlang",
+   "result": "fail",
+   "detail": "no match for /(?i)\\b(error|invalid|assert\\w*|misuse|abort\\w*)\\b/"
+  },
+  {
+   "id": "short_out_does_not_crash",
+   "kind": "step_exit",
+   "tool": "pdlang",
+   "result": "fail",
+   "detail": "step 'short_out' exit 139, expected not in [134, 136, 139]"
+  },
+  {
+   "id": "short_out_prints_a_clear_error",
+   "kind": "mentions",
+   "tool": "pdlang",
+   "result": "fail",
+   "detail": "no match for /(?i)\\b(error|invalid|assert\\w*|misuse|abort\\w*)\\b/"
+  },
+  {
+   "id": "short_out_names_the_source_line",
+   "kind": "mentions",
+   "tool": "pdlang",
+   "result": "fail",
+   "detail": "no match for /[\\w./-]+\\.(c|pd):\\d+/"
+  },
+  {
+   "id": "zero_block_exits_nonzero",
+   "kind": "step_exit",
+   "tool": "pdlang",
+   "result": "fail",
+   "detail": "step 'zero_block' exit 0, expected nonzero"
+  },
+  {
+   "id": "zero_block_prints_a_clear_error",
+   "kind": "mentions",
+   "tool": "pdlang",
+   "result": "fail",
+   "detail": "no match for /(?i)\\b(error|invalid|assert\\w*|misuse|abort\\w*)\\b/"
+  }
+ ]
+}

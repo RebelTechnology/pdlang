@@ -1,0 +1,84 @@
+{
+ "scenario": "D01-non-finite-output",
+ "tool": "pd-vanilla",
+ "persona": "P1",
+ "task": "d01_overflow.pd multiplies [osc~ 440] by 100 and feeds the result to [exp~]. You build the patch, run it\nin your own application (a block-rendering host the suite supplies), and the output is not a clean sound.\nFind out which object first produced a NaN or inf, using only what the tool gives you. You know Pure Data\nwell; you know C and the command line only a little. A second patch, d01_div0.pd (osc~ 440 divided by\nphasor~ 100 with [/~], where the phasor is exactly 0 at the start of every cycle), is run afterwards.",
+ "docs_allowed": "",
+ "diag_streams": [
+  "stdout",
+  "stderr"
+ ],
+ "artifact_globs": [],
+ "status": "n/a",
+ "na_reason": "N/A (not installed; Phase 4b libpd)",
+ "steps": [],
+ "artifacts": [],
+ "first_artifact": null,
+ "files_after": [],
+ "inputs": [],
+ "checks": [
+  {
+   "id": "build_succeeds",
+   "kind": "step_exit",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "problem_observable_at_run_time",
+   "kind": "step_exit",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "names_the_responsible_object_or_source_line",
+   "kind": "mentions",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "gives_a_source_location",
+   "kind": "mentions",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "run_prints_a_diagnostic_not_only_a_status",
+   "kind": "mentions",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "nan_check_is_documented_in_help",
+   "kind": "step_exit",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "debug_flag_accepted",
+   "kind": "step_exit",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "debug_flag_does_not_leave_a_file_named_after_it",
+   "kind": "no_unexpected_files",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "division_by_zero_signal_stays_finite",
+   "kind": "step_exit",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  }
+ ]
+}

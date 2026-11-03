@@ -1,0 +1,412 @@
+{
+ "scenario": "A07-options",
+ "tool": "hvcc",
+ "persona": "P2",
+ "task": "Build a07_saw.pd (phasor~ 110, scaled by 0.1, to both dac~ channels) four ways: optimised (-O2),\nwith debug info (-g), for a 48000 Hz sample rate, and for a block size of 64. You know clang and expect\nits flag names. Find out from the tool whether each option exists and how it is spelled; try the clang\nspelling first where one exists. Report which options the tool accepted.",
+ "docs_allowed": "hvcc --help; the optimisation and debug flags go to the C compiler the user already knows.",
+ "diag_streams": [
+  "stdout",
+  "stderr"
+ ],
+ "artifact_globs": [
+  "obj-*/*.o"
+ ],
+ "status": "ran",
+ "na_reason": null,
+ "steps": [
+  {
+   "cmd": "hvcc --help",
+   "exit_code": 0,
+   "wall_s": 0.241,
+   "stdout": "usage: hvcc [-h] [-o OUT_DIR] [-p SEARCH_PATHS [SEARCH_PATHS ...]] [-n NAME]\n            [-m META] [-g GEN [GEN ...]] [-G [EXT_GEN ...]]\n            [--results_path RESULTS_PATH] [--nodsp] [--gui] [-v]\n            [--copyright COPYRIGHT] [-V]\n            in_path\n\nThis is the Wasted Audio Heavy compiler. It compiles supported dataflow\nlanguages into C, and other supported frameworks.\n\npositional arguments:\n  in_path               The input dataflow file.\n\noptions:\n  -h, --help            show this help message and exit\n  -o OUT_DIR, --out_dir OUT_DIR\n                        Build output path.\n  -p SEARCH_PATHS [SEARCH_PATHS ...], --search_paths SEARCH_PATHS [SEARCH_PATHS ...]\n                        Add a list of directories to search through for\n                        abstractions.\n  -n NAME, --name NAME  Provides a name for the generated Heavy context.\n  -m META, --meta META  Provide metadata file (json) for generator\n  -g GEN [GEN ...], --gen GEN [GEN ...]\n                        List of generator outputs: c, daisy, dpf, fmod, js,\n                        owl, pdext, unity, wwise.\n  -G [EXT_GEN ...], --ext-gen [EXT_GEN ...]\n                        Name of a Python module that implements a generator,\n                        see 'External Generators' docs page.\n  --results_path RESULTS_PATH\n                        Write results dictionary to the given path as a JSON-\n                        formatted string. Target directory will be created if\n                        it does not exist.\n  --nodsp               Disable DSP. Run as control-only patch.\n  --gui                 Parse GUI objects into IR.\n  -v, --verbose         Show debugging information.\n  --copyright COPYRIGHT\n                        A string indicating the owner of the copyright.\n  -V, --version         Print version and exit.\n",
+   "stderr": "",
+   "id": "help",
+   "role": "user",
+   "decisive": false,
+   "stdout_bytes": 1822,
+   "stdout_sha256": "7b8db6544a2c638d6c136ac1a2deb8bc3c7fe6f4d47da71e525fad00aa641403",
+   "stdout_clipped": false,
+   "stderr_bytes": 0,
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_clipped": false
+  },
+  {
+   "cmd": "hvcc a07_saw.pd -o out -n a07",
+   "exit_code": 0,
+   "wall_s": 0.279,
+   "stdout": "",
+   "stderr": "",
+   "id": "generate",
+   "role": "user",
+   "decisive": false,
+   "stdout_bytes": 0,
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_clipped": false,
+   "stderr_bytes": 0,
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_clipped": false
+  },
+  {
+   "cmd": "mkdir -p obj-O2 && cd obj-O2 && cc -O2 -c ../out/c/*.c && c++ -O2 -c ../out/c/*.cpp",
+   "exit_code": 0,
+   "wall_s": 1.165,
+   "stdout": "",
+   "stderr": "",
+   "id": "O2",
+   "role": "user",
+   "decisive": false,
+   "stdout_bytes": 0,
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_clipped": false,
+   "stderr_bytes": 0,
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_clipped": false
+  },
+  {
+   "cmd": "mkdir -p obj-g && cd obj-g && cc -g -c ../out/c/*.c && c++ -g -c ../out/c/*.cpp",
+   "exit_code": 0,
+   "wall_s": 0.893,
+   "stdout": "",
+   "stderr": "",
+   "id": "g",
+   "role": "user",
+   "decisive": false,
+   "stdout_bytes": 0,
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_clipped": false,
+   "stderr_bytes": 0,
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_clipped": false
+  },
+  {
+   "cmd": "hvcc a07_saw.pd -o out_sr -n a07 --sample-rate 48000",
+   "exit_code": 2,
+   "wall_s": 0.234,
+   "stdout": "",
+   "stderr": "usage: hvcc [-h] [-o OUT_DIR] [-p SEARCH_PATHS [SEARCH_PATHS ...]] [-n NAME]\n            [-m META] [-g GEN [GEN ...]] [-G [EXT_GEN ...]]\n            [--results_path RESULTS_PATH] [--nodsp] [--gui] [-v]\n            [--copyright COPYRIGHT] [-V]\n            in_path\nhvcc: error: unrecognized arguments: --sample-rate 48000\n",
+   "id": "sample_rate",
+   "role": "user",
+   "decisive": false,
+   "stdout_bytes": 0,
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_clipped": false,
+   "stderr_bytes": 320,
+   "stderr_sha256": "2ff60d5b4191c69a6697c27eeaea79b5d9e7ec4ef1a38c264de1df22cd540fc6",
+   "stderr_clipped": false
+  },
+  {
+   "cmd": "hvcc a07_saw.pd -o out_bs -n a07 --block-size 64",
+   "exit_code": 2,
+   "wall_s": 0.238,
+   "stdout": "",
+   "stderr": "usage: hvcc [-h] [-o OUT_DIR] [-p SEARCH_PATHS [SEARCH_PATHS ...]] [-n NAME]\n            [-m META] [-g GEN [GEN ...]] [-G [EXT_GEN ...]]\n            [--results_path RESULTS_PATH] [--nodsp] [--gui] [-v]\n            [--copyright COPYRIGHT] [-V]\n            in_path\nhvcc: error: unrecognized arguments: --block-size 64\n",
+   "id": "block_size",
+   "role": "user",
+   "decisive": false,
+   "stdout_bytes": 0,
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_clipped": false,
+   "stderr_bytes": 316,
+   "stderr_sha256": "fa273f3cfcbee157ca0878b2f8e97013910dc29aee1eb2c35726f3ae0a3c435f",
+   "stderr_clipped": false
+  },
+  {
+   "cmd": "hvcc --version",
+   "exit_code": 0,
+   "wall_s": 0.229,
+   "stdout": "0.17.3\n",
+   "stderr": "",
+   "id": "version",
+   "role": "user",
+   "decisive": false,
+   "stdout_bytes": 7,
+   "stdout_sha256": "a62bd57b15af08804d58a4f79926c6cdf88f9b15aa42b35864a9a9268106da43",
+   "stdout_clipped": false,
+   "stderr_bytes": 0,
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_clipped": false
+  }
+ ],
+ "artifacts": [
+  {
+   "path": "obj-O2/HeavyContext.o",
+   "bytes": 24712,
+   "sha256": "e3d6c55270b49af1454a61a56b904b6adb8e7321e59b78b06934d84fa17d05e4",
+   "format": "elf-x86-64"
+  },
+  {
+   "path": "obj-O2/Heavy_a07.o",
+   "bytes": 16400,
+   "sha256": "ae3e16f0bc42c649d28e0eef1d956c7073ba66c2ccf78a132dc88026b5cf854b",
+   "format": "elf-x86-64"
+  },
+  {
+   "path": "obj-O2/HvHeavy.o",
+   "bytes": 26928,
+   "sha256": "a98c3bfacd40cd5883dbf6c71f03ad4af85e35808ac68660757a5e3e6f71550e",
+   "format": "elf-x86-64"
+  },
+  {
+   "path": "obj-O2/HvLightPipe.o",
+   "bytes": 3616,
+   "sha256": "efa08d87dc3396d4aeda9837126e0983409f5387b8a9e27eb67bc994e1a0418d",
+   "format": "elf-x86-64"
+  },
+  {
+   "path": "obj-O2/HvMessage.o",
+   "bytes": 10312,
+   "sha256": "8842a9abe7d5d67bf742c872876653f5b84efee95d7f0741f469e8e48d3ace07",
+   "format": "elf-x86-64"
+  },
+  {
+   "path": "obj-O2/HvMessagePool.o",
+   "bytes": 4192,
+   "sha256": "b90d739a5cda860a1b06a68c79fd29d08dc171d7d73711c71fb1cf90e3ea6217",
+   "format": "elf-x86-64"
+  },
+  {
+   "path": "obj-O2/HvMessageQueue.o",
+   "bytes": 5064,
+   "sha256": "5051f536a4bc3cbd95d7d79400b0690a040794df92772501a2c3d520c5c9ec94",
+   "format": "elf-x86-64"
+  },
+  {
+   "path": "obj-O2/HvSignalPhasor.o",
+   "bytes": 3088,
+   "sha256": "ffe98910ef24453c7f8cf9b1a1226fbeca7aba7787664d32355c03086b6a9bbe",
+   "format": "elf-x86-64"
+  },
+  {
+   "path": "obj-O2/HvSignalVar.o",
+   "bytes": 2256,
+   "sha256": "e2d35a5369d45ad355a873bc3ac64268b0631a62e93a1cf5fe6026028adb7c09",
+   "format": "elf-x86-64"
+  },
+  {
+   "path": "obj-O2/HvTable.o",
+   "bytes": 4616,
+   "sha256": "6c4575d0e8174abdd8b07cff873bf07e5854dfb97cdd8f10c25ff3b049bd2531",
+   "format": "elf-x86-64"
+  },
+  {
+   "path": "obj-O2/HvUtils.o",
+   "bytes": 1552,
+   "sha256": "1001d02901d905a85109b30195d7a2cf529d3a98eee03b60977d574f13185332",
+   "format": "elf-x86-64"
+  },
+  {
+   "path": "obj-g/HeavyContext.o",
+   "bytes": 90888,
+   "sha256": "3e34043a6fb53cdbaffb2218516602220f6a913d019ce634071a1ed791f7f20f",
+   "format": "elf-x86-64"
+  },
+  {
+   "path": "obj-g/Heavy_a07.o",
+   "bytes": 68696,
+   "sha256": "04e47fd9b6b275c0826a09d20dda11434b3371060a487bd21a08fcbc5619f740",
+   "format": "elf-x86-64"
+  },
+  {
+   "path": "obj-g/HvHeavy.o",
+   "bytes": 73712,
+   "sha256": "32e51945f2ebc3e780073e9ff0f22237b2cc4cfcaf49f3fffa0c297c1236dac2",
+   "format": "elf-x86-64"
+  },
+  {
+   "path": "obj-g/HvLightPipe.o",
+   "bytes": 9824,
+   "sha256": "c99c084251412f69ec615bf4cd21b2690f4f318c625b5c91c5e5dde2d26a108e",
+   "format": "elf-x86-64"
+  },
+  {
+   "path": "obj-g/HvMessage.o",
+   "bytes": 25168,
+   "sha256": "93f5dd9959f1b3ed7e3780b6999fcf3977a918940125c4c45fd29af9cf79d633",
+   "format": "elf-x86-64"
+  },
+  {
+   "path": "obj-g/HvMessagePool.o",
+   "bytes": 13240,
+   "sha256": "dc9f7a8539d43833dcae9b82637b0f8216921d17f510e3f56f9901d806281353",
+   "format": "elf-x86-64"
+  },
+  {
+   "path": "obj-g/HvMessageQueue.o",
+   "bytes": 14800,
+   "sha256": "f829cf6126a7b68f73c38ea55040e2b041c135b4f391567fe233b0f32efa9528",
+   "format": "elf-x86-64"
+  },
+  {
+   "path": "obj-g/HvSignalPhasor.o",
+   "bytes": 11664,
+   "sha256": "a897bdf824ff9a5d430e028e34ea2b8e46f312bcf40a0a281e42a093cf6455d0",
+   "format": "elf-x86-64"
+  },
+  {
+   "path": "obj-g/HvSignalVar.o",
+   "bytes": 10144,
+   "sha256": "746bf9ac2b2015fd86d19459b27a18fa1e2d034db3288ec71897f7197a1a7467",
+   "format": "elf-x86-64"
+  },
+  {
+   "path": "obj-g/HvTable.o",
+   "bytes": 15480,
+   "sha256": "2e1930e48bc3aa8738285fd5bece60904e8fe09a435a9b8e95038995016bd95a",
+   "format": "elf-x86-64"
+  },
+  {
+   "path": "obj-g/HvUtils.o",
+   "bytes": 5424,
+   "sha256": "1a08d84e7779cfd91763bc21897b1d4ce4fc979891f5baad9aa6385d14a427be",
+   "format": "elf-x86-64"
+  }
+ ],
+ "first_artifact": {
+  "step_id": "O2",
+  "commands": 3,
+  "wall_s": 1.685,
+  "artifact": "obj-O2/HeavyContext.o"
+ },
+ "files_after": [
+  "a07_saw.pd",
+  "obj-O2/HeavyContext.o",
+  "obj-O2/Heavy_a07.o",
+  "obj-O2/HvHeavy.o",
+  "obj-O2/HvLightPipe.o",
+  "obj-O2/HvMessage.o",
+  "obj-O2/HvMessagePool.o",
+  "obj-O2/HvMessageQueue.o",
+  "obj-O2/HvSignalPhasor.o",
+  "obj-O2/HvSignalVar.o",
+  "obj-O2/HvTable.o",
+  "obj-O2/HvUtils.o",
+  "obj-g/HeavyContext.o",
+  "obj-g/Heavy_a07.o",
+  "obj-g/HvHeavy.o",
+  "obj-g/HvLightPipe.o",
+  "obj-g/HvMessage.o",
+  "obj-g/HvMessagePool.o",
+  "obj-g/HvMessageQueue.o",
+  "obj-g/HvSignalPhasor.o",
+  "obj-g/HvSignalVar.o",
+  "obj-g/HvTable.o",
+  "obj-g/HvUtils.o",
+  "out/c/HeavyContext.cpp",
+  "out/c/HeavyContext.hpp",
+  "out/c/HeavyContextInterface.hpp",
+  "out/c/Heavy_a07.cpp",
+  "out/c/Heavy_a07.h",
+  "out/c/Heavy_a07.hpp",
+  "out/c/HvHeavy.cpp",
+  "out/c/HvHeavy.h",
+  "out/c/HvHeavyInternal.h",
+  "out/c/HvLightPipe.c",
+  "out/c/HvLightPipe.h",
+  "out/c/HvMath.h",
+  "out/c/HvMessage.c",
+  "out/c/HvMessage.h",
+  "out/c/HvMessagePool.c",
+  "out/c/HvMessagePool.h",
+  "out/c/HvMessageQueue.c",
+  "out/c/HvMessageQueue.h",
+  "out/c/HvSignalPhasor.c",
+  "out/c/HvSignalPhasor.h",
+  "out/c/HvSignalVar.c",
+  "out/c/HvSignalVar.h",
+  "out/c/HvTable.c",
+  "out/c/HvTable.h",
+  "out/c/HvUtils.c",
+  "out/c/HvUtils.h",
+  "out/hv/a07_saw.hv.json",
+  "out/ir/a07.heavy.ir.json"
+ ],
+ "inputs": [
+  "a07_saw.pd"
+ ],
+ "checks": [
+  {
+   "id": "help_lists_opt_level",
+   "kind": "mentions",
+   "tool": "hvcc",
+   "result": "fail",
+   "detail": "no match for /(^|\\s)-O\\d?\\b/"
+  },
+  {
+   "id": "help_lists_debug_info",
+   "kind": "mentions",
+   "tool": "hvcc",
+   "result": "fail",
+   "detail": "no match for /(?i)(^|\\s)-g\\b[^\\n]*debug/"
+  },
+  {
+   "id": "help_lists_sample_rate",
+   "kind": "mentions",
+   "tool": "hvcc",
+   "result": "fail",
+   "detail": "no match for /(?i)sample[-_ ]?rate/"
+  },
+  {
+   "id": "help_lists_block_size",
+   "kind": "mentions",
+   "tool": "hvcc",
+   "result": "fail",
+   "detail": "no match for /(?i)block[-_ ]?size/"
+  },
+  {
+   "id": "opt_level_accepted",
+   "kind": "step_exit",
+   "tool": "hvcc",
+   "result": "pass",
+   "detail": "step 'O2' exit 0, expected zero"
+  },
+  {
+   "id": "debug_info_accepted",
+   "kind": "step_exit",
+   "tool": "hvcc",
+   "result": "pass",
+   "detail": "step 'g' exit 0, expected zero"
+  },
+  {
+   "id": "sample_rate_flag_accepted",
+   "kind": "step_exit",
+   "tool": "hvcc",
+   "result": "fail",
+   "detail": "step 'sample_rate' exit 2, expected zero"
+  },
+  {
+   "id": "block_size_flag_accepted",
+   "kind": "step_exit",
+   "tool": "hvcc",
+   "result": "fail",
+   "detail": "step 'block_size' exit 2, expected zero"
+  },
+  {
+   "id": "clang_style_driver_accepted",
+   "kind": "step_exit",
+   "tool": "hvcc",
+   "result": "n/a",
+   "detail": "check does not apply to this tool"
+  },
+  {
+   "id": "version_flag_accepted",
+   "kind": "step_exit",
+   "tool": "hvcc",
+   "result": "pass",
+   "detail": "step 'version' exit 0, expected zero"
+  },
+  {
+   "id": "unknown_option_is_an_error",
+   "kind": "exit_code",
+   "tool": "hvcc",
+   "result": "pass",
+   "detail": "exit 2, expected nonzero"
+  },
+  {
+   "id": "no_file_named_after_a_flag",
+   "kind": "no_unexpected_files",
+   "tool": "hvcc",
+   "result": "pass",
+   "detail": "no unexpected files"
+  }
+ ]
+}

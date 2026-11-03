@@ -1,0 +1,182 @@
+{
+ "scenario": "D05-host-misuse",
+ "tool": "clang",
+ "persona": "P2",
+ "task": "You wrote a C host for the code the tool generated from d05_sine.pd (osc~ 440 into dac~) and it plays a\nclean sine. Now your host has bugs. The suite's host program takes a mode that reproduces one mistake each:\nno-init (process before init), small-ctx (state buffer too small), short-out (output buffer too small),\nzero-block (a block of 0 frames). For each mistake, say what you see. You know C, gdb and clang well and\nPure Data only a little. Is there a clear error, a crash, or silence?",
+ "docs_allowed": "clang --help. Reference run on the C analogue d05_ref.c (a heap overflow, caught by AddressSanitizer).",
+ "diag_streams": [
+  "stderr"
+ ],
+ "artifact_globs": [
+  "d05_plain"
+ ],
+ "status": "ran",
+ "na_reason": null,
+ "steps": [
+  {
+   "cmd": "clang -g d05_ref.c -o d05_plain",
+   "exit_code": 0,
+   "wall_s": 0.047,
+   "stdout": "",
+   "stderr": "",
+   "id": "build",
+   "role": "user",
+   "decisive": false,
+   "stdout_bytes": 0,
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_clipped": false,
+   "stderr_bytes": 0,
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_clipped": false
+  },
+  {
+   "cmd": "./d05_plain",
+   "exit_code": 0,
+   "wall_s": 0.002,
+   "stdout": "",
+   "stderr": "",
+   "id": "render",
+   "role": "user",
+   "decisive": true,
+   "stdout_bytes": 0,
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_clipped": false,
+   "stderr_bytes": 0,
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_clipped": false
+  },
+  {
+   "cmd": "clang -g -fsanitize=address d05_ref.c -o d05_asan",
+   "exit_code": 0,
+   "wall_s": 0.161,
+   "stdout": "",
+   "stderr": "",
+   "id": "asan_build",
+   "role": "user",
+   "decisive": false,
+   "stdout_bytes": 0,
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_clipped": false,
+   "stderr_bytes": 0,
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_clipped": false
+  },
+  {
+   "cmd": "./d05_asan",
+   "exit_code": 1,
+   "wall_s": 0.023,
+   "stdout": "",
+   "stderr": "=================================================================\n==673==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x7b1eacfe0020 at pc 0x55a731d10816 bp 0x7ffdb44f76c0 sp 0x7ffdb44f76b8\nWRITE of size 4 at 0x7b1eacfe0020 thread T0\n    #0 0x55a731d10815 in main /work/crew/scratch/runtime-3a9a9a09/w1-devx0/devx-run/baseline/D05-host-misuse/clang/work/d05_ref.c:4:8\n    #1 0x7efeadb6a1c9  (/lib/x86_64-linux-gnu/libc.so.6+0x2a1c9) (BuildId: a4a7992a8e66555c8141ab2a08a8465ff6e0ea65)\n    #2 0x7efeadb6a28a in __libc_start_main (/lib/x86_64-linux-gnu/libc.so.6+0x2a28a) (BuildId: a4a7992a8e66555c8141ab2a08a8465ff6e0ea65)\n    #3 0x55a731c20354 in _start (/work/crew/scratch/runtime-3a9a9a09/w1-devx0/devx-run/baseline/D05-host-misuse/clang/work/d05_asan+0x2d354)\n\n0x7b1eacfe0020 is located 0 bytes after 16-byte region [0x7b1eacfe0010,0x7b1eacfe0020)\nallocated by thread T0 here:\n    #0 0x55a731cceb94 in malloc /home/runner/work/llvm-project/llvm-project/compiler-rt/lib/asan/asan_malloc_linux.cpp:109:3\n    #1 0x55a731d107d8 in main /work/crew/scratch/runtime-3a9a9a09/w1-devx0/devx-run/baseline/D05-host-misuse/clang/work/d05_ref.c:3:12\n    #2 0x7efeadb6a1c9  (/lib/x86_64-linux-gnu/libc.so.6+0x2a1c9) (BuildId: a4a7992a8e66555c8141ab2a08a8465ff6e0ea65)\n    #3 0x7efeadb6a28a in __libc_start_main (/lib/x86_64-linux-gnu/libc.so.6+0x2a28a) (BuildId: a4a7992a8e66555c8141ab2a08a8465ff6e0ea65)\n    #4 0x55a731c20354 in _start (/work/crew/scratch/runtime-3a9a9a09/w1-devx0/devx-run/baseline/D05-host-misuse/clang/work/d05_asan+0x2d354)\n\nSUMMARY: AddressSanitizer: heap-buffer-overflow /work/crew/scratch/runtime-3a9a9a09/w1-devx0/devx-run/baseline/D05-host-misuse/clang/work/d05_ref.c:4:8 in main\nShadow bytes around the buggy address:\n  0x7b1eacfdfd80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\n  0x7b1eacfdfe00: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\n  0x7b1eacfdfe80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\n  0x7b1eacfdff00: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\n  0x7b1eacfdff80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\n=>0x7b1eacfe0000: fa fa 00 00[fa]fa fa fa fa fa fa fa fa fa fa fa\n  0x7b1eacfe0080: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa\n  0x7b1eacfe0100: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa\n  0x7b1eacfe0180: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa\n  0x7b1eacfe0200: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa\n  0x7b1eacfe0280: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa\nShadow byte legend (one shadow byte represents 8 application bytes):\n  Addressable:           00\n  Partially addressable: 01 02 03 04 05 06 07 \n  Heap left redzone:       fa\n  Freed heap region:       fd\n  Stack left redzone:      f1\n  Stack mid redzone:       f2\n  Stack right redzone:     f3\n  Stack after return:      f5\n  Stack use after scope:   f8\n  Global redzone:          f9\n  Global init order:       f6\n  Poisoned by user:        f7\n  Container overflow:      fc\n  Array cookie:            ac\n  Intra object redzone:    bb\n  ASan internal:           fe\n  Left alloca redzone:     ca\n  Right alloca redzone:    cb\n==673==ABORTING\n",
+   "id": "short_out",
+   "role": "user",
+   "decisive": false,
+   "stdout_bytes": 0,
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_clipped": false,
+   "stderr_bytes": 3183,
+   "stderr_sha256": "c62a401559355c5f31ca07ba25150298d8e7d9f307334f000bae5138541f5724",
+   "stderr_clipped": false
+  }
+ ],
+ "artifacts": [
+  {
+   "path": "d05_plain",
+   "bytes": 17184,
+   "sha256": "ca1bdc80dae94b50f5b23e5da10df34da40e07da8557435383a0d8a6d72e90ae",
+   "format": "elf-x86-64"
+  }
+ ],
+ "first_artifact": {
+  "step_id": "build",
+  "commands": 1,
+  "wall_s": 0.047,
+  "artifact": "d05_plain"
+ },
+ "files_after": [
+  "d05_asan",
+  "d05_plain",
+  "d05_ref.c"
+ ],
+ "inputs": [
+  "d05_ref.c"
+ ],
+ "checks": [
+  {
+   "id": "correct_use_runs_cleanly",
+   "kind": "step_exit",
+   "tool": "clang",
+   "result": "n/a",
+   "detail": "check does not apply to this tool"
+  },
+  {
+   "id": "no_init_exits_nonzero",
+   "kind": "step_exit",
+   "tool": "clang",
+   "result": "n/a",
+   "detail": "step 'no_init' not run"
+  },
+  {
+   "id": "no_init_prints_a_clear_error",
+   "kind": "mentions",
+   "tool": "clang",
+   "result": "n/a",
+   "detail": "step 'no_init' not run"
+  },
+  {
+   "id": "small_ctx_exits_nonzero",
+   "kind": "step_exit",
+   "tool": "clang",
+   "result": "n/a",
+   "detail": "step 'small_ctx' not run"
+  },
+  {
+   "id": "small_ctx_does_not_crash",
+   "kind": "step_exit",
+   "tool": "clang",
+   "result": "n/a",
+   "detail": "step 'small_ctx' not run"
+  },
+  {
+   "id": "small_ctx_prints_a_clear_error",
+   "kind": "mentions",
+   "tool": "clang",
+   "result": "n/a",
+   "detail": "step 'small_ctx' not run"
+  },
+  {
+   "id": "short_out_does_not_crash",
+   "kind": "step_exit",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "step 'short_out' exit 1, expected not in [134, 136, 139]"
+  },
+  {
+   "id": "short_out_prints_a_clear_error",
+   "kind": "mentions",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "matched 'ERROR'"
+  },
+  {
+   "id": "short_out_names_the_source_line",
+   "kind": "mentions",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "matched '/work/crew/scratch/runtime-3a9a9a09/w1-devx0/devx-run/baseline/D05'"
+  },
+  {
+   "id": "zero_block_exits_nonzero",
+   "kind": "step_exit",
+   "tool": "clang",
+   "result": "n/a",
+   "detail": "step 'zero_block' not run"
+  },
+  {
+   "id": "zero_block_prints_a_clear_error",
+   "kind": "mentions",
+   "tool": "clang",
+   "result": "n/a",
+   "detail": "step 'zero_block' not run"
+  }
+ ]
+}

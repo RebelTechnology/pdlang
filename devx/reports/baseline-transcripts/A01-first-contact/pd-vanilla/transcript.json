@@ -1,0 +1,91 @@
+{
+ "scenario": "A01-first-contact",
+ "tool": "pd-vanilla",
+ "persona": "P2",
+ "task": "You have just been handed this compiler and a patch, a01_hello.pd (osc~ 440 into dac~, both channels).\nUsing only the tool's own --help, turn the patch into something you can link into a C program on this\nmachine (an object file or a set of them). You know clang, make and C well and Pure Data only a little.\nStop when you have a linkable artifact. Report the commands you typed.",
+ "docs_allowed": "",
+ "diag_streams": [
+  "stdout",
+  "stderr"
+ ],
+ "artifact_globs": [],
+ "status": "n/a",
+ "na_reason": "N/A (not installed; Phase 4b libpd)",
+ "steps": [],
+ "artifacts": [],
+ "first_artifact": null,
+ "files_after": [],
+ "inputs": [],
+ "checks": [
+  {
+   "id": "help_exits_zero",
+   "kind": "step_exit",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "help_on_stdout",
+   "kind": "mentions",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "build_exits_zero",
+   "kind": "exit_code",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "artifact_produced",
+   "kind": "artifact_exists",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "artifact_is_native_object",
+   "kind": "artifact_format",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "artifact_links_and_runs",
+   "kind": "step_exit",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "commands_to_first_artifact_le_2",
+   "kind": "commands_max",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "time_to_first_artifact_le_10s",
+   "kind": "time_to_artifact_max_s",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "build_is_quiet_le_2000_stdout_bytes",
+   "kind": "stdout_max_bytes",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "no_unexpected_files",
+   "kind": "no_unexpected_files",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  }
+ ]
+}

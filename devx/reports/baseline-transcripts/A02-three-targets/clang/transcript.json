@@ -1,0 +1,167 @@
+{
+ "scenario": "A02-three-targets",
+ "tool": "clang",
+ "persona": "P2",
+ "task": "You have a patch, a02_voice.pd (osc~ 220 into lop~ 1000, scaled by 0.1, to both dac~ channels). Build it\nas (1) a native object plus whatever header the C host needs, (2) a WebAssembly (wasm32) object, and\n(3) an object for a Cortex-M4F with hardware float (thumbv7em, hard-float ABI). Use only the tool's\n--help and the target toolchains you already know. Stop when the three objects exist. Report the\ncommands you typed.",
+ "docs_allowed": "clang --help and clang's documented --target / -mcpu / -mfpu flags. Reference run on a02_ref.c.",
+ "diag_streams": [
+  "stderr"
+ ],
+ "artifact_globs": [
+  "native.o",
+  "wasm.o",
+  "arm.o"
+ ],
+ "status": "ran",
+ "na_reason": null,
+ "steps": [
+  {
+   "cmd": "clang -c a02_ref.c -o native.o",
+   "exit_code": 0,
+   "wall_s": 0.015,
+   "stdout": "",
+   "stderr": "",
+   "id": "native",
+   "role": "user",
+   "decisive": false,
+   "stdout_bytes": 0,
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_clipped": false,
+   "stderr_bytes": 0,
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_clipped": false
+  },
+  {
+   "cmd": "clang --target=wasm32 -c a02_ref.c -o wasm.o",
+   "exit_code": 0,
+   "wall_s": 0.017,
+   "stdout": "",
+   "stderr": "",
+   "id": "wasm",
+   "role": "user",
+   "decisive": false,
+   "stdout_bytes": 0,
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_clipped": false,
+   "stderr_bytes": 0,
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_clipped": false
+  },
+  {
+   "cmd": "clang --target=thumbv7em-none-eabihf -mcpu=cortex-m4 -mfpu=fpv4-sp-d16 -c a02_ref.c -o arm.o",
+   "exit_code": 0,
+   "wall_s": 0.021,
+   "stdout": "",
+   "stderr": "",
+   "id": "arm",
+   "role": "user",
+   "decisive": true,
+   "stdout_bytes": 0,
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_clipped": false,
+   "stderr_bytes": 0,
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_clipped": false
+  }
+ ],
+ "artifacts": [
+  {
+   "path": "native.o",
+   "bytes": 1272,
+   "sha256": "d72e44dd302bf6bb42f791eb222c7b238a0e9978386c9301e54d31b892b832dc",
+   "format": "elf-x86-64"
+  },
+  {
+   "path": "wasm.o",
+   "bytes": 470,
+   "sha256": "ffd97a518b22552040b205186a48bb3b170f74e142e86681b483ca61591c35df",
+   "format": "wasm"
+  },
+  {
+   "path": "arm.o",
+   "bytes": 908,
+   "sha256": "f104a85185ab36ad0593d1f906f36ab1c527a7d1a61b79759aac962a7a01dac2",
+   "format": "elf-arm"
+  }
+ ],
+ "first_artifact": {
+  "step_id": "native",
+  "commands": 1,
+  "wall_s": 0.015,
+  "artifact": "native.o"
+ },
+ "files_after": [
+  "a02_ref.c",
+  "arm.o",
+  "native.o",
+  "wasm.o"
+ ],
+ "inputs": [
+  "a02_ref.c"
+ ],
+ "checks": [
+  {
+   "id": "native_step_exits_zero",
+   "kind": "step_exit",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "step 'native' exit 0, expected zero"
+  },
+  {
+   "id": "wasm_step_exits_zero",
+   "kind": "step_exit",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "step 'wasm' exit 0, expected zero"
+  },
+  {
+   "id": "arm_step_exits_zero",
+   "kind": "step_exit",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "step 'arm' exit 0, expected zero"
+  },
+  {
+   "id": "native_object_format",
+   "kind": "artifact_format",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "format elf-x86-64, expected elf-x86-64"
+  },
+  {
+   "id": "wasm_object_format",
+   "kind": "artifact_format",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "format wasm, expected wasm"
+  },
+  {
+   "id": "arm_object_format",
+   "kind": "artifact_format",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "format elf-arm, expected elf-arm"
+  },
+  {
+   "id": "header_for_host_api",
+   "kind": "artifact_exists",
+   "tool": "clang",
+   "result": "n/a",
+   "detail": "check does not apply to this tool"
+  },
+  {
+   "id": "one_command_per_target",
+   "kind": "commands_total_max",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "3 commands, limit 3"
+  },
+  {
+   "id": "native_step_is_quiet_le_2000_stdout_bytes",
+   "kind": "stdout_max_bytes",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "0 stdout bytes, limit 2000"
+  }
+ ]
+}

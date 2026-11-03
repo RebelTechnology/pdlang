@@ -1,0 +1,105 @@
+{
+ "scenario": "C06-signal-control-mismatch",
+ "tool": "pd-vanilla",
+ "persona": "P1",
+ "task": "c06_sig2ctl.pd connects the signal outlet of [osc~ 440] to the left inlet of [print c06], a control inlet.\nCompile it for the native target. If it fails, find the problem, say what is wrong and where. Then compile\nc06_ctl2sig.pd, which sends the message box [0.5( into the right inlet of [*~] (a signal inlet), and say\nwhether the tool accepted it. You know Pure Data well; you know the command line only a little.",
+ "docs_allowed": "",
+ "diag_streams": [
+  "stdout",
+  "stderr"
+ ],
+ "artifact_globs": [],
+ "status": "n/a",
+ "na_reason": "N/A (not installed; Phase 4b libpd)",
+ "steps": [],
+ "artifacts": [],
+ "first_artifact": null,
+ "files_after": [],
+ "inputs": [],
+ "checks": [
+  {
+   "id": "rejects_the_invalid_patch",
+   "kind": "exit_code",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "error_exit_code_is_1",
+   "kind": "exit_code",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "names_the_file",
+   "kind": "mentions",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "gives_file_line_location",
+   "kind": "mentions",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "names_the_destination_object",
+   "kind": "mentions",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "states_signal_into_control_cause",
+   "kind": "mentions",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "gives_canvas_coordinates",
+   "kind": "mentions",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "one_headline_per_error",
+   "kind": "count_lines",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "no_internal_stage_names",
+   "kind": "absent",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "diagnostic_lines_le_200_chars",
+   "kind": "max_line_length",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "no_artifact_left_after_error",
+   "kind": "artifact_absent",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  },
+  {
+   "id": "accepts_the_valid_message_into_signal_inlet",
+   "kind": "step_exit",
+   "tool": "pd-vanilla",
+   "result": "n/a",
+   "detail": "N/A (not installed; Phase 4b libpd)"
+  }
+ ]
+}

@@ -1,0 +1,88 @@
+# scenario: D05-host-misuse    tool: pdlang    persona: P2
+# task: You wrote a C host for the code the tool generated from d05_sine.pd (osc~ 440 into dac~) and it plays a
+clean sine. Now your host has bugs. The suite's host program takes a mode that reproduces one mistake each:
+no-init (process before init), small-ctx (state buffer too small), short-out (output buffer too small),
+zero-block (a block of 0 frames). For each mistake, say what you see. You know C, gdb and clang well and
+Pure Data only a little. Is there a clear error, a crash, or silence?
+# docs the user may consult: pdlang --help, plus docs/STATE-ABI.md for the host contract (the C developer needs it to write any host).
+
+$ pdlang render-emit-ctx d05_sine.pd d05.o
+[stdout]
+== parsed d05_sine.pd ==
+parsed patch: 2 node(s), 2 edge(s), 0 ignored record(s)
+nodes:
+  [0] <obj> osc~ 440
+  [1] <obj> dac~ (no args)
+edges:
+  0:0 -> 1:0
+  0:0 -> 1:1
+== graph-walk module verified OK ==
+== emitted native object: d05.o (triple x86_64-unknown-linux-gnu) ==
+== pdlang ctx-ABI .ll (pdlang_ctx_size/init/process, FROM THE PARSE) ==
+; ModuleID = 'pdlang_graph'
+source_filename = "pdlang_graph"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+
+; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none)
+declare float @llvm.fma.f32(float, float, float) #0
+
+define void @pdlang_init(ptr %ctx, double %sr) {
+entry:
+  %two32_over_sr = fdiv double f0x41F0000000000000, %sr
+  %freq_scaled = fmul double 4.400000e+02, %two32_over_sr
+  %inc = fptosi double %freq_scaled to i32
+  %phase_l1 = bitcast ptr %ctx to ptr
+  store i32 0, ptr %phase_l1, align 4
+  %osc0_inc = getelementptr inbounds i8, ptr %ctx, i32 4
+  store i32 %inc, ptr %osc0_inc, align 4
+  ret void
+}
+
+define void @pdlang_process(ptr %ctx, ptr %out, i32 %n) {
+entry:
+  %osc0_inc = getelementptr inbounds i8, ptr %ctx, i32 4
+  %osc0_inc.v = load i32, ptr %osc0_inc, align 4
+  %bs64 = zext i32 %n to i64
+  %i = alloca i64, align 8
+  store i64 0, ptr %i, align 4
+  br label %i.check
+
+i.check:                                          ; preds = %i.body, %entry
+[... 38 lines omitted ...]
+
+; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none)
+declare float @llvm.fabs.f32(float) #0
+
+define i32 @pdlang_ctx_size() {
+entry:
+  ret i32 16
+}
+
+attributes #0 = { nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none) }
+[exit 0 | 0.02s]
+
+$ cc -o d05_host {hosts}/host_pdlang.c d05.o -lm   [suite check, not a user command]
+[exit 0 | 0.06s]
+
+$ ./d05_host render
+[stdout]
+host: mode=render frames=4096 nonfinite=0 first_nonfinite=- peak=0.999743
+[exit 0 | 0.00s]
+
+$ ./d05_host no-init
+[stdout]
+host: mode=no-init frames=4096 nonfinite=0 first_nonfinite=- peak=0.999743
+[exit 0 | 0.00s]
+
+$ ./d05_host small-ctx
+[exit 139 | 0.02s]
+
+$ ./d05_host short-out
+[exit 139 | 0.02s]
+
+$ ./d05_host zero-block
+[stdout]
+host: mode=zero-block frames=0 nonfinite=0 first_nonfinite=- peak=0
+[exit 0 | 0.00s]
+
+# first usable artifact after command 1 (build), 0.02s of command time

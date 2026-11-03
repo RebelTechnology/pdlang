@@ -1,0 +1,27 @@
+{
+ "run_id": "baseline",
+ "versions": {
+  "pdlang": "pdlang version 0.0.1",
+  "hvcc": "hvcc 0.17.3",
+  "clang": "clang version 23.1.4 (https://github.com/llvm/llvm-project 7a941dfb2877a0b8cf30323fefa85ad019e0b0f5)",
+  "cc": "cc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+  "git_head": "bbb9316069c36b89fdcd2266b8ea48c9093a52b1",
+  "image": "pdlang-ci:c30",
+  "devx_or_project_dirty": false
+ },
+ "scenarios": [
+  "A01-first-contact",
+  "A02-three-targets",
+  "A07-options",
+  "A08-makefile",
+  "C01-truncated-record",
+  "C02-unknown-object",
+  "C03-unsupported-object",
+  "C04-bad-argument",
+  "C05-bad-connection",
+  "C06-signal-control-mismatch",
+  "D01-non-finite-output",
+  "D05-host-misuse"
+ ],
+ "started": "2026-11-03T08:55:31Z"
+}

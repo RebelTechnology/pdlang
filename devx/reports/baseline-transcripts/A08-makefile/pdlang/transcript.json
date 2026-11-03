@@ -1,0 +1,384 @@
+{
+ "scenario": "A08-makefile",
+ "tool": "pdlang",
+ "persona": "P2",
+ "task": "Put the build of a08_synth.pd into a Makefile (Makefile.<tool> is the one you wrote; make -f selects it).\nCheck what a make user cares about: the build works and is quiet, a second `make` does nothing, editing\nthe patch rebuilds, the same input gives the same object, a broken patch stops make, the tool's error\nexit code is 1 like clang's, the tool can write a dependency file (-MD -MF) so make tracks the patch, and\nit can print errors in a machine-readable form. Use only the tool's --help.",
+ "docs_allowed": "pdlang --help (usage on stderr).",
+ "diag_streams": [
+  "stderr"
+ ],
+ "artifact_globs": [
+  "a08.o"
+ ],
+ "status": "ran",
+ "na_reason": null,
+ "steps": [
+  {
+   "cmd": "pdlang --help",
+   "exit_code": 2,
+   "wall_s": 0.008,
+   "stdout": "",
+   "stderr": "usage: pdlang <command> <file.pd> <out.o> [out.ll] [--noise-seed s1[,s2..]] [--max-sample-rate <hz>]\n       pdlang --version\ncommands:\n  render-emit-mul        pdlang_render module, native object\n  render-emit-mul-wasm   pdlang_render module, wasm32 object\n  render-emit-mul-arm    pdlang_render module, thumbv7em (Cortex-M4F) object\n  render-emit-ctx        persistent-state ABI module, native object\n  render-emit-ctx-wasm   persistent-state ABI module, wasm32 object\n  render-emit-ctx-arm    persistent-state ABI module, thumbv7em object\n",
+   "id": "help",
+   "role": "user",
+   "decisive": false,
+   "stdout_bytes": 0,
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_clipped": false,
+   "stderr_bytes": 541,
+   "stderr_sha256": "b14b2cbecc455c06d4aaafcebf0a8339847d1bc9e7fa4a54ed879a42faa272f8",
+   "stderr_clipped": false
+  },
+  {
+   "cmd": "make -f Makefile.pdlang",
+   "exit_code": 0,
+   "wall_s": 0.017,
+   "stdout": "pdlang render-emit-ctx a08_synth.pd a08.o\n== parsed a08_synth.pd ==\nparsed patch: 3 node(s), 3 edge(s), 0 ignored record(s)\nnodes:\n  [0] <obj> osc~ 330\n  [1] <obj> *~ 0.1\n  [2] <obj> dac~ (no args)\nedges:\n  0:0 -> 1:0\n  1:0 -> 2:0\n  1:0 -> 2:1\n== graph-walk module verified OK ==\n== emitted native object: a08.o (triple x86_64-unknown-linux-gnu) ==\n== pdlang ctx-ABI .ll (pdlang_ctx_size/init/process, FROM THE PARSE) ==\n; ModuleID = 'pdlang_graph'\nsource_filename = \"pdlang_graph\"\ntarget datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n\n; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none)\ndeclare float @llvm.fma.f32(float, float, float) #0\n\ndefine void @pdlang_init(ptr %ctx, double %sr) {\nentry:\n  %two32_over_sr = fdiv double f0x41F0000000000000, %sr\n  %freq_scaled = fmul double 3.300000e+02, %two32_over_sr\n  %inc = fptosi double %freq_scaled to i32\n  %phase_l1 = bitcast ptr %ctx to ptr\n  store i32 0, ptr %phase_l1, align 4\n  %osc0_inc = getelementptr inbounds i8, ptr %ctx, i32 4\n  store i32 %inc, ptr %osc0_inc, align 4\n  ret void\n}\n\ndefine void @pdlang_process(ptr %ctx, ptr %out, i32 %n) {\nentry:\n  %osc0_inc = getelementptr inbounds i8, ptr %ctx, i32 4\n  %osc0_inc.v = load i32, ptr %osc0_inc, align 4\n  %bs64 = zext i32 %n to i64\n  %i = alloca i64, align 8\n  store i64 0, ptr %i, align 4\n  br label %i.check\n\ni.check:                                          ; preds = %i.body, %entry\n  %i.cur = load i64, ptr %i, align 4\n  %i.lt = icmp ult i64 %i.cur, %bs64\n  br i1 %i.lt, label %i.body, label %i.end\n\ni.body:                                           ; preds = %i.check\n  %0 = bitcast ptr %ctx to ptr\n  %phase = load i32, ptr %0, align 4\n  %phase_sh = lshr i32 %phase, 9\n  %phase_or = or i32 %phase_sh, 1065353216\n  %phase_f = bitcast i32 %phase_or to float\n  %p = fsub float %phase_f, 1.000000e+00\n  %phase_next = add i32 %phase, %osc0_inc.v\n  store i32 %phase_next, ptr %0, align 4\n  %pm = fsub float %p, 5.000000e-01\n  %absf = call float @llvm.fabs.f32(float %pm)\n  %y = fsub float %absf, 2.500000e-01\n  %x = fmul float %y, f0x40C90FDB\n  %x2 = fmul float %x, %x\n  %x3 = fmul float %x, %x2\n  %x5 = fmul float %x3, %x2\n  %s1 = call float @llvm.fma.f32(float %x3, float f0xBE2AAAAB, float %x)\n  %s2 = call float @llvm.fma.f32(float %x5, float f0x3C005762, float %s1)\n  %mul = fmul float %s2, 1.000000e-01\n  %dac_l = fadd float %mul, 0.000000e+00\n  %idx_l = add i64 0, %i.cur\n  %gep = getelementptr float, ptr %out, i64 %idx_l\n  store float %dac_l, ptr %gep, align 4\n  %dac_r = fadd float %mul, 0.000000e+00\n  %idx_r0 = add i64 0, %bs64\n  %idx_r = add i64 %idx_r0, %i.cur\n  %gep1 = getelementptr float, ptr %out, i64 %idx_r\n  store float %dac_r, ptr %gep1, align 4\n  %i.next = add i64 %i.cur, 1\n  store i64 %i.next, ptr %i, align 4\n  br label %i.check\n\ni.end:                                            ; preds = %i.check\n  ret void\n}\n\n; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none)\ndeclare float @llvm.fabs.f32(float) #0\n\ndefine i32 @pdlang_ctx_size() {\nentry:\n  ret i32 16\n}\n\nattributes #0 = { nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none) }\n",
+   "stderr": "",
+   "id": "make1",
+   "role": "user",
+   "decisive": true,
+   "stdout_bytes": 3276,
+   "stdout_sha256": "b0de528f3eefb285ae0ad7f66fe2ed5e9bebf524c8e608dcd4bf2c820c437dd9",
+   "stdout_clipped": false,
+   "stderr_bytes": 0,
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_clipped": false
+  },
+  {
+   "cmd": "cp a08.o first.o",
+   "exit_code": 0,
+   "wall_s": 0.004,
+   "stdout": "",
+   "stderr": "",
+   "id": "save",
+   "role": "suite",
+   "decisive": false,
+   "stdout_bytes": 0,
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_clipped": false,
+   "stderr_bytes": 0,
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_clipped": false
+  },
+  {
+   "cmd": "make -f Makefile.pdlang",
+   "exit_code": 0,
+   "wall_s": 0.004,
+   "stdout": "make: 'a08.o' is up to date.\n",
+   "stderr": "",
+   "id": "make2",
+   "role": "user",
+   "decisive": false,
+   "stdout_bytes": 29,
+   "stdout_sha256": "6ebc43c8ecae4dbd457998da0b655feca789766d5093bca68ed575e1fc1617ad",
+   "stdout_clipped": false,
+   "stderr_bytes": 0,
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_clipped": false
+  },
+  {
+   "cmd": "sleep 1 && touch a08_synth.pd",
+   "exit_code": 0,
+   "wall_s": 1.004,
+   "stdout": "",
+   "stderr": "",
+   "id": "touch",
+   "role": "suite",
+   "decisive": false,
+   "stdout_bytes": 0,
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_clipped": false,
+   "stderr_bytes": 0,
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_clipped": false
+  },
+  {
+   "cmd": "make -f Makefile.pdlang",
+   "exit_code": 0,
+   "wall_s": 0.019,
+   "stdout": "pdlang render-emit-ctx a08_synth.pd a08.o\n== parsed a08_synth.pd ==\nparsed patch: 3 node(s), 3 edge(s), 0 ignored record(s)\nnodes:\n  [0] <obj> osc~ 330\n  [1] <obj> *~ 0.1\n  [2] <obj> dac~ (no args)\nedges:\n  0:0 -> 1:0\n  1:0 -> 2:0\n  1:0 -> 2:1\n== graph-walk module verified OK ==\n== emitted native object: a08.o (triple x86_64-unknown-linux-gnu) ==\n== pdlang ctx-ABI .ll (pdlang_ctx_size/init/process, FROM THE PARSE) ==\n; ModuleID = 'pdlang_graph'\nsource_filename = \"pdlang_graph\"\ntarget datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n\n; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none)\ndeclare float @llvm.fma.f32(float, float, float) #0\n\ndefine void @pdlang_init(ptr %ctx, double %sr) {\nentry:\n  %two32_over_sr = fdiv double f0x41F0000000000000, %sr\n  %freq_scaled = fmul double 3.300000e+02, %two32_over_sr\n  %inc = fptosi double %freq_scaled to i32\n  %phase_l1 = bitcast ptr %ctx to ptr\n  store i32 0, ptr %phase_l1, align 4\n  %osc0_inc = getelementptr inbounds i8, ptr %ctx, i32 4\n  store i32 %inc, ptr %osc0_inc, align 4\n  ret void\n}\n\ndefine void @pdlang_process(ptr %ctx, ptr %out, i32 %n) {\nentry:\n  %osc0_inc = getelementptr inbounds i8, ptr %ctx, i32 4\n  %osc0_inc.v = load i32, ptr %osc0_inc, align 4\n  %bs64 = zext i32 %n to i64\n  %i = alloca i64, align 8\n  store i64 0, ptr %i, align 4\n  br label %i.check\n\ni.check:                                          ; preds = %i.body, %entry\n  %i.cur = load i64, ptr %i, align 4\n  %i.lt = icmp ult i64 %i.cur, %bs64\n  br i1 %i.lt, label %i.body, label %i.end\n\ni.body:                                           ; preds = %i.check\n  %0 = bitcast ptr %ctx to ptr\n  %phase = load i32, ptr %0, align 4\n  %phase_sh = lshr i32 %phase, 9\n  %phase_or = or i32 %phase_sh, 1065353216\n  %phase_f = bitcast i32 %phase_or to float\n  %p = fsub float %phase_f, 1.000000e+00\n  %phase_next = add i32 %phase, %osc0_inc.v\n  store i32 %phase_next, ptr %0, align 4\n  %pm = fsub float %p, 5.000000e-01\n  %absf = call float @llvm.fabs.f32(float %pm)\n  %y = fsub float %absf, 2.500000e-01\n  %x = fmul float %y, f0x40C90FDB\n  %x2 = fmul float %x, %x\n  %x3 = fmul float %x, %x2\n  %x5 = fmul float %x3, %x2\n  %s1 = call float @llvm.fma.f32(float %x3, float f0xBE2AAAAB, float %x)\n  %s2 = call float @llvm.fma.f32(float %x5, float f0x3C005762, float %s1)\n  %mul = fmul float %s2, 1.000000e-01\n  %dac_l = fadd float %mul, 0.000000e+00\n  %idx_l = add i64 0, %i.cur\n  %gep = getelementptr float, ptr %out, i64 %idx_l\n  store float %dac_l, ptr %gep, align 4\n  %dac_r = fadd float %mul, 0.000000e+00\n  %idx_r0 = add i64 0, %bs64\n  %idx_r = add i64 %idx_r0, %i.cur\n  %gep1 = getelementptr float, ptr %out, i64 %idx_r\n  store float %dac_r, ptr %gep1, align 4\n  %i.next = add i64 %i.cur, 1\n  store i64 %i.next, ptr %i, align 4\n  br label %i.check\n\ni.end:                                            ; preds = %i.check\n  ret void\n}\n\n; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none)\ndeclare float @llvm.fabs.f32(float) #0\n\ndefine i32 @pdlang_ctx_size() {\nentry:\n  ret i32 16\n}\n\nattributes #0 = { nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none) }\n",
+   "stderr": "",
+   "id": "make3",
+   "role": "user",
+   "decisive": false,
+   "stdout_bytes": 3276,
+   "stdout_sha256": "b0de528f3eefb285ae0ad7f66fe2ed5e9bebf524c8e608dcd4bf2c820c437dd9",
+   "stdout_clipped": false,
+   "stderr_bytes": 0,
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_clipped": false
+  },
+  {
+   "cmd": "cmp first.o a08.o",
+   "exit_code": 0,
+   "wall_s": 0.003,
+   "stdout": "",
+   "stderr": "",
+   "id": "determ",
+   "role": "suite",
+   "decisive": false,
+   "stdout_bytes": 0,
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_clipped": false,
+   "stderr_bytes": 0,
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_clipped": false
+  },
+  {
+   "cmd": "for i in $(seq 12); do pdlang render-emit-ctx a08_synth.pd det$i.o det$i.ll > /dev/null; done; echo objects=$(sha256sum det*.o | cut -d' ' -f1 | sort -u | wc -l) sources=$(sha256sum det*.ll | cut -d' ' -f1 | sort -u | wc -l)",
+   "exit_code": 0,
+   "wall_s": 0.181,
+   "stdout": "objects=1 sources=1\n",
+   "stderr": "",
+   "id": "det12",
+   "role": "suite",
+   "decisive": false,
+   "stdout_bytes": 20,
+   "stdout_sha256": "a90ac77f66325730e724cdd80121cec64ba7346e9da861b7afa0ca13b92e40f1",
+   "stdout_clipped": false,
+   "stderr_bytes": 0,
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_clipped": false
+  },
+  {
+   "cmd": "sleep 1 && touch a08_broken.pd",
+   "exit_code": 0,
+   "wall_s": 1.006,
+   "stdout": "",
+   "stderr": "",
+   "id": "touch_broken",
+   "role": "suite",
+   "decisive": false,
+   "stdout_bytes": 0,
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_clipped": false,
+   "stderr_bytes": 0,
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_clipped": false
+  },
+  {
+   "cmd": "make -f Makefile.pdlang SRC=a08_broken.pd",
+   "exit_code": 2,
+   "wall_s": 0.012,
+   "stdout": "pdlang render-emit-ctx a08_broken.pd a08.o\n== parsed a08_broken.pd ==\nparsed patch: 3 node(s), 3 edge(s), 0 ignored record(s)\nnodes:\n  [0] <obj> oscc~ 330\n  [1] <obj> *~ 0.1\n  [2] <obj> dac~ (no args)\nedges:\n  0:0 -> 1:0\n  1:0 -> 2:0\n  1:0 -> 2:1\n",
+   "stderr": "GRAPH LOWERING FAILED: node 1 inlet 0 is driven by `oscc~`, expected osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/abs~/exp~/q8_sqrt~/sqrt~/cos~/rpole~/rzero~/rzero_rev~/biquad~/cpole~/czero~/czero_rev~/r~ (osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/abs~/exp~/q8_sqrt~/sqrt~/cos~/rpole~/rzero~/rzero_rev~/biquad~/cpole~/czero~/czero_rev~/s~/r~/dac~ scope)\nmake: *** [Makefile.pdlang:5: a08.o] Error 15\n",
+   "id": "make_broken",
+   "role": "user",
+   "decisive": false,
+   "stdout_bytes": 247,
+   "stdout_sha256": "7b0d5993d4f6acff3a17b03147d4ae744f0646117711a1c908c73baf0d8f1bf8",
+   "stdout_clipped": false,
+   "stderr_bytes": 459,
+   "stderr_sha256": "737968b0cdefabfa1e3ed5f10f7625a30c046489a5fd23d1b971d67a222807c1",
+   "stderr_clipped": false
+  },
+  {
+   "cmd": "pdlang render-emit-ctx a08_broken.pd a08_err.o",
+   "exit_code": 15,
+   "wall_s": 0.009,
+   "stdout": "== parsed a08_broken.pd ==\nparsed patch: 3 node(s), 3 edge(s), 0 ignored record(s)\nnodes:\n  [0] <obj> oscc~ 330\n  [1] <obj> *~ 0.1\n  [2] <obj> dac~ (no args)\nedges:\n  0:0 -> 1:0\n  1:0 -> 2:0\n  1:0 -> 2:1\n",
+   "stderr": "GRAPH LOWERING FAILED: node 1 inlet 0 is driven by `oscc~`, expected osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/abs~/exp~/q8_sqrt~/sqrt~/cos~/rpole~/rzero~/rzero_rev~/biquad~/cpole~/czero~/czero_rev~/r~ (osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/abs~/exp~/q8_sqrt~/sqrt~/cos~/rpole~/rzero~/rzero_rev~/biquad~/cpole~/czero~/czero_rev~/s~/r~/dac~ scope)\n",
+   "id": "tool_err",
+   "role": "user",
+   "decisive": false,
+   "stdout_bytes": 204,
+   "stdout_sha256": "5d92082848aca2a0c8a7c5026a4edd2d1c01a1b615cca3e3cace3c68b6c97bec",
+   "stdout_clipped": false,
+   "stderr_bytes": 413,
+   "stderr_sha256": "212b27e4c49b85356ef4dcc8aab53cd78959e7bf9bfd1a2abb53e3446c4e9582",
+   "stderr_clipped": false
+  },
+  {
+   "cmd": "pdlang render-emit-ctx a08_synth.pd a08_dep.o -MD -MF a08_dep.d",
+   "exit_code": 0,
+   "wall_s": 0.016,
+   "stdout": "== parsed a08_synth.pd ==\nparsed patch: 3 node(s), 3 edge(s), 0 ignored record(s)\nnodes:\n  [0] <obj> osc~ 330\n  [1] <obj> *~ 0.1\n  [2] <obj> dac~ (no args)\nedges:\n  0:0 -> 1:0\n  1:0 -> 2:0\n  1:0 -> 2:1\n== graph-walk module verified OK ==\n== emitted native object: a08_dep.o (triple x86_64-unknown-linux-gnu) ==\n== pdlang ctx-ABI .ll (pdlang_ctx_size/init/process, FROM THE PARSE) ==\n; ModuleID = 'pdlang_graph'\nsource_filename = \"pdlang_graph\"\ntarget datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n\n; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none)\ndeclare float @llvm.fma.f32(float, float, float) #0\n\ndefine void @pdlang_init(ptr %ctx, double %sr) {\nentry:\n  %two32_over_sr = fdiv double f0x41F0000000000000, %sr\n  %freq_scaled = fmul double 3.300000e+02, %two32_over_sr\n  %inc = fptosi double %freq_scaled to i32\n  %phase_l1 = bitcast ptr %ctx to ptr\n  store i32 0, ptr %phase_l1, align 4\n  %osc0_inc = getelementptr inbounds i8, ptr %ctx, i32 4\n  store i32 %inc, ptr %osc0_inc, align 4\n  ret void\n}\n\ndefine void @pdlang_process(ptr %ctx, ptr %out, i32 %n) {\nentry:\n  %osc0_inc = getelementptr inbounds i8, ptr %ctx, i32 4\n  %osc0_inc.v = load i32, ptr %osc0_inc, align 4\n  %bs64 = zext i32 %n to i64\n  %i = alloca i64, align 8\n  store i64 0, ptr %i, align 4\n  br label %i.check\n\ni.check:                                          ; preds = %i.body, %entry\n  %i.cur = load i64, ptr %i, align 4\n  %i.lt = icmp ult i64 %i.cur, %bs64\n  br i1 %i.lt, label %i.body, label %i.end\n\ni.body:                                           ; preds = %i.check\n  %0 = bitcast ptr %ctx to ptr\n  %phase = load i32, ptr %0, align 4\n  %phase_sh = lshr i32 %phase, 9\n  %phase_or = or i32 %phase_sh, 1065353216\n  %phase_f = bitcast i32 %phase_or to float\n  %p = fsub float %phase_f, 1.000000e+00\n  %phase_next = add i32 %phase, %osc0_inc.v\n  store i32 %phase_next, ptr %0, align 4\n  %pm = fsub float %p, 5.000000e-01\n  %absf = call float @llvm.fabs.f32(float %pm)\n  %y = fsub float %absf, 2.500000e-01\n  %x = fmul float %y, f0x40C90FDB\n  %x2 = fmul float %x, %x\n  %x3 = fmul float %x, %x2\n  %x5 = fmul float %x3, %x2\n  %s1 = call float @llvm.fma.f32(float %x3, float f0xBE2AAAAB, float %x)\n  %s2 = call float @llvm.fma.f32(float %x5, float f0x3C005762, float %s1)\n  %mul = fmul float %s2, 1.000000e-01\n  %dac_l = fadd float %mul, 0.000000e+00\n  %idx_l = add i64 0, %i.cur\n  %gep = getelementptr float, ptr %out, i64 %idx_l\n  store float %dac_l, ptr %gep, align 4\n  %dac_r = fadd float %mul, 0.000000e+00\n  %idx_r0 = add i64 0, %bs64\n  %idx_r = add i64 %idx_r0, %i.cur\n  %gep1 = getelementptr float, ptr %out, i64 %idx_r\n  store float %dac_r, ptr %gep1, align 4\n  %i.next = add i64 %i.cur, 1\n  store i64 %i.next, ptr %i, align 4\n  br label %i.check\n\ni.end:                                            ; preds = %i.check\n  ret void\n}\n\n; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none)\ndeclare float @llvm.fabs.f32(float) #0\n\ndefine i32 @pdlang_ctx_size() {\nentry:\n  ret i32 16\n}\n\nattributes #0 = { nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none) }\n== wrote .ll to -MD ==\n",
+   "stderr": "",
+   "id": "depfile",
+   "role": "user",
+   "decisive": false,
+   "stdout_bytes": 3261,
+   "stdout_sha256": "50d6013bfd3835a70989433ea12f4456340b1a36471d135be2cff8affd1cc261",
+   "stdout_clipped": false,
+   "stderr_bytes": 0,
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_clipped": false
+  },
+  {
+   "cmd": "pdlang render-emit-ctx a08_broken.pd a08_json.o -fdiagnostics-format=json",
+   "exit_code": 15,
+   "wall_s": 0.01,
+   "stdout": "== parsed a08_broken.pd ==\nparsed patch: 3 node(s), 3 edge(s), 0 ignored record(s)\nnodes:\n  [0] <obj> oscc~ 330\n  [1] <obj> *~ 0.1\n  [2] <obj> dac~ (no args)\nedges:\n  0:0 -> 1:0\n  1:0 -> 2:0\n  1:0 -> 2:1\n",
+   "stderr": "GRAPH LOWERING FAILED: node 1 inlet 0 is driven by `oscc~`, expected osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/abs~/exp~/q8_sqrt~/sqrt~/cos~/rpole~/rzero~/rzero_rev~/biquad~/cpole~/czero~/czero_rev~/r~ (osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/abs~/exp~/q8_sqrt~/sqrt~/cos~/rpole~/rzero~/rzero_rev~/biquad~/cpole~/czero~/czero_rev~/s~/r~/dac~ scope)\n",
+   "id": "machine_diag",
+   "role": "user",
+   "decisive": false,
+   "stdout_bytes": 204,
+   "stdout_sha256": "5d92082848aca2a0c8a7c5026a4edd2d1c01a1b615cca3e3cace3c68b6c97bec",
+   "stdout_clipped": false,
+   "stderr_bytes": 413,
+   "stderr_sha256": "212b27e4c49b85356ef4dcc8aab53cd78959e7bf9bfd1a2abb53e3446c4e9582",
+   "stderr_clipped": false
+  }
+ ],
+ "artifacts": [
+  {
+   "path": "a08.o",
+   "bytes": 2040,
+   "sha256": "911770508527e34f7578772d6ea2302189f0ab48f5d7ed0989d977f260442931",
+   "format": "elf-x86-64"
+  }
+ ],
+ "first_artifact": {
+  "step_id": "make1",
+  "commands": 2,
+  "wall_s": 0.025,
+  "artifact": "a08.o"
+ },
+ "files_after": [
+  "-MD",
+  "Makefile.pdlang",
+  "a08.o",
+  "a08_broken.pd",
+  "a08_dep.o",
+  "a08_synth.pd",
+  "det1.ll",
+  "det1.o",
+  "det10.ll",
+  "det10.o",
+  "det11.ll",
+  "det11.o",
+  "det12.ll",
+  "det12.o",
+  "det2.ll",
+  "det2.o",
+  "det3.ll",
+  "det3.o",
+  "det4.ll",
+  "det4.o",
+  "det5.ll",
+  "det5.o",
+  "det6.ll",
+  "det6.o",
+  "det7.ll",
+  "det7.o",
+  "det8.ll",
+  "det8.o",
+  "det9.ll",
+  "det9.o",
+  "first.o"
+ ],
+ "inputs": [
+  "a08_synth.pd",
+  "a08_broken.pd",
+  "Makefile.pdlang"
+ ],
+ "checks": [
+  {
+   "id": "build_ok",
+   "kind": "step_exit",
+   "tool": "pdlang",
+   "result": "pass",
+   "detail": "step 'make1' exit 0, expected zero"
+  },
+  {
+   "id": "build_is_quiet_le_2000_stdout_bytes",
+   "kind": "stdout_max_bytes",
+   "tool": "pdlang",
+   "result": "fail",
+   "detail": "3276 stdout bytes, limit 2000"
+  },
+  {
+   "id": "second_make_does_nothing",
+   "kind": "mentions",
+   "tool": "pdlang",
+   "result": "pass",
+   "detail": "matched 'is up to date'"
+  },
+  {
+   "id": "edit_triggers_rebuild",
+   "kind": "mentions",
+   "tool": "pdlang",
+   "result": "pass",
+   "detail": "matched 'pdlang'"
+  },
+  {
+   "id": "rebuild_after_edit_gives_same_object",
+   "kind": "step_exit",
+   "tool": "pdlang",
+   "result": "info",
+   "detail": "(pass) step 'determ' exit 0, expected zero"
+  },
+  {
+   "id": "twelve_builds_give_one_object",
+   "kind": "mentions",
+   "tool": "pdlang",
+   "result": "pass",
+   "detail": "matched 'objects=1'"
+  },
+  {
+   "id": "twelve_builds_give_one_source",
+   "kind": "mentions",
+   "tool": "pdlang",
+   "result": "pass",
+   "detail": "matched 'sources=1'"
+  },
+  {
+   "id": "error_stops_make",
+   "kind": "step_exit",
+   "tool": "pdlang",
+   "result": "pass",
+   "detail": "step 'make_broken' exit 2, expected nonzero"
+  },
+  {
+   "id": "error_exit_code_is_1",
+   "kind": "exit_code",
+   "tool": "pdlang",
+   "result": "fail",
+   "detail": "exit 15, expected 1"
+  },
+  {
+   "id": "help_lists_depfile_option",
+   "kind": "mentions",
+   "tool": "pdlang",
+   "result": "fail",
+   "detail": "no match for /(?i)(^|\\s)-M[DF]\\b|depfile|dependenc/"
+  },
+  {
+   "id": "depfile_option_accepted",
+   "kind": "step_exit",
+   "tool": "pdlang",
+   "result": "pass",
+   "detail": "step 'depfile' exit 0, expected zero"
+  },
+  {
+   "id": "depfile_written",
+   "kind": "artifact_exists",
+   "tool": "pdlang",
+   "result": "fail",
+   "detail": "no artifact produced"
+  },
+  {
+   "id": "machine_readable_errors_on_stderr",
+   "kind": "json_output",
+   "tool": "pdlang",
+   "result": "fail",
+   "detail": "output is not JSON"
+  },
+  {
+   "id": "machine_readable_errors_in_results_file",
+   "kind": "json_output",
+   "tool": "pdlang",
+   "result": "n/a",
+   "detail": "check does not apply to this tool"
+  },
+  {
+   "id": "no_unexpected_files",
+   "kind": "no_unexpected_files",
+   "tool": "pdlang",
+   "result": "fail",
+   "detail": "unexpected: -MD"
+  }
+ ]
+}

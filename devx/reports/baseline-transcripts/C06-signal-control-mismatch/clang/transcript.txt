@@ -1,0 +1,16 @@
+# scenario: C06-signal-control-mismatch    tool: clang    persona: P1
+# task: c06_sig2ctl.pd connects the signal outlet of [osc~ 440] to the left inlet of [print c06], a control inlet.
+Compile it for the native target. If it fails, find the problem, say what is wrong and where. Then compile
+c06_ctl2sig.pd, which sends the message box [0.5( into the right inlet of [*~] (a signal inlet), and say
+whether the tool accepted it. You know Pure Data well; you know the command line only a little.
+# docs the user may consult: clang --help. Reference run on the C analogue c06_ref.c.
+
+$ clang -c c06_ref.c -o c06_ref.o
+[stderr]
+c06_ref.c:2:9: error: initializing 'float' with an expression of incompatible type 'int *'
+    2 |   float x = p;
+      |         ^   ~
+1 error generated.
+[exit 1 | 0.01s]
+
+# no usable artifact was produced

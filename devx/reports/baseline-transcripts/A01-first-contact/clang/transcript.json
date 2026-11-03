@@ -1,0 +1,142 @@
+{
+ "scenario": "A01-first-contact",
+ "tool": "clang",
+ "persona": "P2",
+ "task": "You have just been handed this compiler and a patch, a01_hello.pd (osc~ 440 into dac~, both channels).\nUsing only the tool's own --help, turn the patch into something you can link into a C program on this\nmachine (an object file or a set of them). You know clang, make and C well and Pure Data only a little.\nStop when you have a linkable artifact. Report the commands you typed.",
+ "docs_allowed": "clang --help. Reference run on the C analogue a01_ref.c.",
+ "diag_streams": [
+  "stderr"
+ ],
+ "artifact_globs": [
+  "a01_ref.o"
+ ],
+ "status": "ran",
+ "na_reason": null,
+ "steps": [
+  {
+   "cmd": "clang --help",
+   "exit_code": 0,
+   "wall_s": 0.012,
+   "stdout": "OVERVIEW: clang LLVM compiler\n\nUSAGE: clang-23 [options] file...\n\nOPTIONS:\n  -###                    Print (but do not run) the commands to run for this compilation\n  --analyzer-output <value>\n                          Static analyzer report output format (html|plist|plist-multi-file|plist-html|sarif|sarif-html|text).\n  --analyze               Run the static analyzer\n  -B <prefix>             Search $prefix$file for executables, libraries, and data files. If $prefix is a directory, search $prefix/$file\n  -b <arg>                Pass -b <arg> to the linker on AIX\n  -CC                     Include comments from within macros in preprocessed output\n  -cl-denorms-are-zero    OpenCL only. Allow denormals to be flushed to zero.\n  -cl-ext=<value>         OpenCL only. Enable or disable OpenCL extensions/optional features. The argument is a comma-separated sequence of one or more extension names, each prefixed by '+' or '-'.\n  -cl-fast-relaxed-math   OpenCL only. Sets -cl-finite-math-only and -cl-unsafe-math-optimizations, and defines __FAST_RELAXED_MATH__.\n  -cl-finite-math-only    OpenCL only. Allow floating-point optimizations that assume arguments and results are not NaNs or +-Inf.\n  -cl-fp32-correctly-rounded-divide-sqrt\n                          OpenCL only. Specify that single precision floating-point divide and sqrt used in the program source are correctly rounded.\n  -cl-kernel-arg-info     OpenCL only. Generate kernel argument metadata.\n  -cl-mad-enable          OpenCL only. Allow use of less precise MAD computations in the generated binary.\n  -cl-no-signed-zeros     OpenCL only. Allow use of less precise no signed zeros computations in the generated binary.\n  -cl-no-stdinc           OpenCL only. Disables all standard includes containing non-native compiler types and functions.\n  -cl-opt-disable         OpenCL only. This option disables all optimizations. By default optimizations are enabled.\n  -cl-single-precision-constant\n                          OpenCL only. Treat double precision floating-point constant as single precision constant.\n  -cl-std=<value>         OpenCL language standard to compile for.\n  -cl-strict-aliasing     OpenCL only. This option is added for compatibility with OpenCL 1.0.\n  -cl-uniform-work-group-size\n                          OpenCL only. Defines that the global work-size be a multiple of the work-group size specified to clEnqueueNDRangeKernel\n  -cl-unsafe-math-optimizations\n                          OpenCL only. Allow unsafe floating-point optimizations.  Also implies -cl-no-signed-zeros and -cl-mad-enable.\n  -clangir-disable-passes Disable CIR transformations pipeline\n  -clangir-disable-verifier\n                          ClangIR: Disable MLIR module verifier\n  -clangir-enable-idiom-recognizer\n                          ClangIR: Enable Idiom Recognizer pass\n  -clangir-lib-opt=<value>\n                          Enable C/C++ library based optimizations (with options)\n  -clangir-lib-opt        Enable C/C++ library based optimizations\n  --config=<file>         Specify configuration file\n  --cstdlib=<value>       C standard library to use\n  --cuda-compile-host-device\n                          Compile CUDA code for both host and device (default). Has no effect on non-CUDA compilations.\n  --cuda-device-only      Compile CUDA code for device only\n  --cuda-feature=<value>  Manually specify the CUDA feature to use\n  --cuda-host-only        Compile CUDA code for host only. Has no effect on non-CUDA compilations.\n  --cuda-include-ptx=<value>\n                          Include PTX for the following GPU architecture (e.g. sm_35) or 'all'. May be specified more than once.\n  --cuda-noopt-device-debug\n                          Enable device-side debug info generation. Disables ptxas optimizations.\n  --cuda-path-ignore-env  Ignore environment variables to detect CUDA installation\n  --cuda-path=<value>     CUDA installation path\n  -cuid=<value>           An ID for compilation unit, which should be the same for the same compilation unit but different for different compilation units. It is used to externalize device-side static variables for single source offloading languages CUDA and HIP so that they can be accessed by the host code of the same compilation unit.\n  -cxx-isystem <directory>\n                          Add directory to the C++ SYSTEM include search path\n  -C                      Include comments in preprocessed output\n  -c                      Only run preprocess, compile, and assemble steps\n  -darwin-target-variant-triple <value>\n                          Specify the darwin target variant triple\n  -darwin-target-variant <value>\n                          Generate code for an additional runtime variant of the deployment target\n  -dD                     Print macro definitions in -E mode in addition to normal output\n  -dependency-dot <value> Filename to write DOT-formatted header dependencies to\n  -dependency-file <value>\n                          Filename (or -) to write dependency output to\n  -dI                     Print include directives in -E mode in addition to normal output\n  -dM                     Print macro definitions in -E mode instead of normal output\n  -dsym-dir <dir>         Directory to output dSYM's (if any) to\n  -dumpdir <dumppfx>      Use <dumpfpx> as a prefix to form auxiliary and dump file names\n  -dumpmachine            Display the compiler's target processor\n  -dumpversion            Display the version of the compiler\n  -D <macro>=<value>      Define <macro> to <value> (or 1 if <value> omitted)\n  --embed-dir=<dir>       Add directory to embed search path\n  -emit-ast               Emit Clang AST files for source inputs\n  -emit-cir               Build ASTs and then lower to ClangIR\n  --emit-extension-symbol-graphs\n                          Generate additional symbol graphs for extended modules.\n  -emit-interface-stubs   Generate Interface Stub Files.\n  -emit-llvm              Use the LLVM representation for assembler and object files\n  -emit-merged-ifs        Generate Interface Stub Files, emit merged text not binary.\n  --emit-static-lib       Enable linker job to emit a static library.\n  -emit-symbol-graph      Generate Extract API information as a side effect of compilation.\n  --end-no-unused-arguments\n                          Start emitting warnings for unused driver arguments\n  --extract-api-ignores=<value>\n                          Comma separated list of files containing a new line separated list of API symbols to ignore when extracting API information.\n  -extract-api            Extract API information\n  -E                      Only run the preprocessor\n  -faapcs-bitfield-load   Follows the AAPCS standard that all volatile bit-field write generates at least one load. (ARM only).\n  -faapcs-bitfield-width  Follow the AAPCS standard requirement stating that volatile bit-field width is dictated by the field container type. (ARM only).\n  -faarch64-jump-table-hardening\n                          Use hardened lowering for jump-table dispatch\n  -faddrsig               Emit an address-significance table\n  -falign-loops=<N>       N must be a power of two. Align loops to the boundary\n  -faligned-allocation    Enable C++17 aligned allocation functions\n  -falloc-token-max=<N>   Limit to maximum N allocation tokens (0 = target SIZE_MAX)\n  -fallow-editor-placeholders\n                          Treat editor placeholders as valid source code\n  -fallow-runtime-check-skip-hot-cutoff=<value>\n                          Exclude __builtin_allow_runtime_check for the top hottest code responsible for the given fraction of PGO counters (0.0 [default] = skip none; 1.0 = skip all). Argument format: <value>\n  -faltivec-src-compat=<value>\n                          Source-level compatibility for Altivec vectors (for PowerPC targets). This includes results of vector comparison (scalar for 'xl', vector for 'gcc') as well as behavior when initializing with a scalar (splatting for 'xl', element zero only for 'gcc'). For 'mixed', the compatibility is as 'gcc' for 'vector bool/vector pixel' and as 'xl' for other types. Current default is 'mixed'.\n  -fansi-escape-codes     Use ANSI escape codes for diagnostics\n  -fapinotes-modules      Enable module-based external API notes support\n  -fapinotes-swift-version=<version>\n                          Specify the Swift version to use when filtering API notes\n  -fapinotes              Enable external API notes support\n  -fapple-kext            Use Apple's kernel extensions ABI\n  -fapple-link-rtlib      Force linking the clang builtins runtime library\n  -fapple-pragma-pack     Enable Apple gcc-compatible #pragma pack handling\n  -fapplication-extension Restrict code to those available for App Extensions\n  -fapprox-func           Allow certain math function calls to be replaced with an approximately equivalent calculation\n  -fassume-nothrow-exception-dtor\n                          Assume that exception objects' destructors are non-throwing\n  -fasync-exceptions      Enable EH Asynchronous exceptions\n  -fatomic-fine-grained-memory\n                          May have atomic operations on fine-grained memory\n  -fatomic-ignore-denormal-mode\n                          Allow atomic operations to ignore denormal mode\n  -fatomic-remote-memory  May have atomic operations on remote memory\n  -fauto-import           MinGW specific. Enable code generation support for automatic dllimport, and enable support for it in the linker. Enabled by default.\n  -fbasic-block-address-map\n                          Emit the basic block address map section.\n  -fbasic-block-sections=<value>\n                          Place each function's basic blocks in unique sections (ELF Only)\n  -fbinutils-version=<major.minor>\n                          Produced object files can use all ELF features supported by this binutils version and newer. If -fno-integrated-as is specified, the generated assembly will consider GNU as support. 'none' means that all ELF features can be used, regardless of binutils support. De\n[... 127519 bytes omitted ...]\nditional-cpp        Enable some traditional CPP emulation\n  -trigraphs              Process trigraph sequences\n  -T <script>             Specify <script> as linker script\n  -undef                  undef all system defines\n  -unwindlib=<value>      Unwind library to use\n  -U <macro>              Undefine macro <macro>\n  --verify-debug-info     Verify the binary representation of debug output\n  -verify-pch             Load and verify that a pre-compiled header file is not stale\n  --version               Print version information\n  -vfsoverlay <value>     Overlay the virtual filesystem described by file over the real file system. Additionally, pass this overlay file to the linker if it supports it\n  -v                      Show commands to run and use verbose output\n  -Wa,<arg>               Pass the comma separated arguments in <arg> to the assembler\n  --warning-suppression-mappings=<value>\n                          File containing diagnostic suppression mappings. See user manual for file format.\n  --wasm-opt              Enable the wasm-opt optimizer (default)\n  -Wl,<arg>               Pass the comma separated arguments in <arg> to the linker\n  -working-directory <value>\n                          Resolve file paths relative to the specified directory\n  -Wp,<arg>               Pass the comma separated arguments in <arg> to the preprocessor\n  -W<warning>             Enable the specified warning\n  -w                      Suppress all warnings\n  -Xanalyzer <arg>        Pass <arg> to the static analyzer\n  -Xarch_device <arg>     Pass <arg> to device compilation in the offloading toolchain\n  -Xarch_host <arg>       Pass <arg> to host compilation in the offloading toolchain\n  -Xarch_<arch> <arg>     Pass <arg> to the compilation if the target matches <arch>\n  -Xassembler <arg>       Pass <arg> to the assembler\n  -Xclang=<arg>           Alias for -Xclang\n  -Xclangas=<arg>         Alias for -Xclangas\n  -Xclangas <arg>         Pass <arg> to clang -cc1as\n  -Xclang <arg>           Pass <arg> to clang -cc1\n  -Xcuda-fatbinary <arg>  Pass <arg> to fatbinary invocation\n  -Xcuda-ptxas <arg>      Pass <arg> to the ptxas assembler\n  -Xlinker <arg>          Pass <arg> to the linker\n  -Xoffload-compiler<triple> <arg>\n                          Pass <arg> to the offload compilers or the ones identified by -<triple>\n  -Xoffload-linker<triple> <arg>\n                          Pass <arg> to the offload linkers or the ones identified by -<triple>\n  -Xopenmp-target=<triple> <arg>\n                          Pass <arg> to the target offloading toolchain identified by <triple>.\n  -Xopenmp-target <arg>   Pass <arg> to the target offloading toolchain.\n  -Xpreprocessor <arg>    Pass <arg> to the preprocessor\n  -Xthinlto-distributor=<arg>\n                          Pass <arg> to the ThinLTO distributor process. Can be specified multiple times or with comma-separated values.\n  -x <language>           Treat subsequent input files as having type <language>\n  -z <arg>                Pass -z <arg> to the linker\n\ndxc compatibility options.:\n  --dxv-path=<value>      DXIL validator installation path\n  -fdx-rootsignature-define=<value>\n                          Override entry function root signature with root signature at given macro name.\n  -fdx-rootsignature-version=<value>\n                          Root Signature Version\n  -fspv-extension=<value> Specify the available SPIR-V extensions. If this option is not specified, then all extensions are available. If KHR is specified, then all KHR extensions will be available. If DXC is specifided, then all extensions implemented by the DirectX Shader compiler will be available. This option is useful for moving from DXC to Clang.\n  -fspv-target-env=<value>\n                          Specify the target environment\n  /hlsl-all-resources-bound\n                          Enables agressive flattening\n  -hlsl-entry <value>     Entry point name for hlsl\n  --spirv-val-path=<value>\n                          SPIRV validator installation path\n",
+   "stderr": "",
+   "id": "help",
+   "role": "user",
+   "decisive": false,
+   "stdout_bytes": 141519,
+   "stdout_sha256": "f1b121b62453de5fa655fa9860fa90424cb72eb7d6e204d172d77d2ef22c4635",
+   "stdout_clipped": true,
+   "stderr_bytes": 0,
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_clipped": false
+  },
+  {
+   "cmd": "clang -c a01_ref.c -o a01_ref.o",
+   "exit_code": 0,
+   "wall_s": 0.016,
+   "stdout": "",
+   "stderr": "",
+   "id": "build",
+   "role": "user",
+   "decisive": true,
+   "stdout_bytes": 0,
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_clipped": false,
+   "stderr_bytes": 0,
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_clipped": false
+  }
+ ],
+ "artifacts": [
+  {
+   "path": "a01_ref.o",
+   "bytes": 1048,
+   "sha256": "6a80aab71c090f72968f67a7b1f4d3f0c29c1d8602ebb62ce00449b3ec52fee7",
+   "format": "elf-x86-64"
+  }
+ ],
+ "first_artifact": {
+  "step_id": "build",
+  "commands": 2,
+  "wall_s": 0.028,
+  "artifact": "a01_ref.o"
+ },
+ "files_after": [
+  "a01_ref.c",
+  "a01_ref.o"
+ ],
+ "inputs": [
+  "a01_ref.c"
+ ],
+ "checks": [
+  {
+   "id": "help_exits_zero",
+   "kind": "step_exit",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "step 'help' exit 0, expected zero"
+  },
+  {
+   "id": "help_on_stdout",
+   "kind": "mentions",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "matched 'O'"
+  },
+  {
+   "id": "build_exits_zero",
+   "kind": "exit_code",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "exit 0, expected zero"
+  },
+  {
+   "id": "artifact_produced",
+   "kind": "artifact_exists",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "1 artifact(s): a01_ref.o"
+  },
+  {
+   "id": "artifact_is_native_object",
+   "kind": "artifact_format",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "format elf-x86-64, expected elf-x86-64"
+  },
+  {
+   "id": "artifact_links_and_runs",
+   "kind": "step_exit",
+   "tool": "clang",
+   "result": "n/a",
+   "detail": "check does not apply to this tool"
+  },
+  {
+   "id": "commands_to_first_artifact_le_2",
+   "kind": "commands_max",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "2 commands to first artifact, limit 2"
+  },
+  {
+   "id": "time_to_first_artifact_le_10s",
+   "kind": "time_to_artifact_max_s",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "0.03s to first artifact, limit 10s"
+  },
+  {
+   "id": "build_is_quiet_le_2000_stdout_bytes",
+   "kind": "stdout_max_bytes",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "0 stdout bytes, limit 2000"
+  },
+  {
+   "id": "no_unexpected_files",
+   "kind": "no_unexpected_files",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "no unexpected files"
+  }
+ ]
+}

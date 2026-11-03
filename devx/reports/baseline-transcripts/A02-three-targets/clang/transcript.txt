@@ -1,0 +1,18 @@
+# scenario: A02-three-targets    tool: clang    persona: P2
+# task: You have a patch, a02_voice.pd (osc~ 220 into lop~ 1000, scaled by 0.1, to both dac~ channels). Build it
+as (1) a native object plus whatever header the C host needs, (2) a WebAssembly (wasm32) object, and
+(3) an object for a Cortex-M4F with hardware float (thumbv7em, hard-float ABI). Use only the tool's
+--help and the target toolchains you already know. Stop when the three objects exist. Report the
+commands you typed.
+# docs the user may consult: clang --help and clang's documented --target / -mcpu / -mfpu flags. Reference run on a02_ref.c.
+
+$ clang -c a02_ref.c -o native.o
+[exit 0 | 0.01s]
+
+$ clang --target=wasm32 -c a02_ref.c -o wasm.o
+[exit 0 | 0.02s]
+
+$ clang --target=thumbv7em-none-eabihf -mcpu=cortex-m4 -mfpu=fpv4-sp-d16 -c a02_ref.c -o arm.o
+[exit 0 | 0.02s]
+
+# first usable artifact after command 1 (native), 0.01s of command time
