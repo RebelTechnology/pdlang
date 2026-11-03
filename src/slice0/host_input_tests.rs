@@ -191,3 +191,123 @@ fn send_entry_only_with_host_receivers() {
     assert!(m.get_function("pdlang_send_message").is_none());
     assert!(m.get_function("pdlang_q_send").is_none());
 }
+
+/// Cycle 93 (B-OP7 (c), quotes harness/evidence/hostr-cycle93/hvcc_quotes93.txt): a plain `r NAME` that nothing in the patch
+/// sends to is a host receiver. The JIT equals the reference machine on the three trace probes (p93a-c, the goldens hvcc's own
+/// build agrees with) for two block partitions, and the result codes are cycle 54's: 1 queued, 1 for a hash with no receiver
+/// (hvcc queues and drops it), 0 for five floats.
+#[test]
+fn jit_equals_reference_plain_host_receivers() {
+    let root = env!("CARGO_MANIFEST_DIR");
+    let h = |n: &str| crate::control::hv_hash_str(n);
+    let probe = |n: &str| {
+        std::fs::read_to_string(format!(
+            "{}/../harness/evidence/hostr-cycle93/probes/{}.pd",
+            root, n
+        ))
+        .unwrap()
+    };
+    let strs = |v: &[(u32, &str, &str)]| -> Vec<(u32, String, String)> {
+        v.iter()
+            .map(|(t, l, x)| (*t, l.to_string(), x.to_string()))
+            .collect()
+    };
+    type Prints = Vec<(u32, String, String)>;
+    type Case = (&'static str, Vec<Ev>, Prints, Vec<i32>);
+    let cases: Vec<Case> = vec![
+        (
+            "p93a_unsent_print",
+            vec![
+                Ok((h("hostA"), 0.0, vec![3.0])),
+                Ok((h("hostA"), 0.0, vec![])),
+                Ok((h("hostA"), 0.0, vec![1.0, 2.0])),
+                Ok((h("Channel-B"), 0.0, vec![0.5])),
+                Err(64),
+                Ok((h("hostA"), 1.5, vec![7.0])),
+                Ok((h("Channel-B"), 0.0, vec![-2.0])),
+                Ok((0x0BAD_F00D, 0.0, vec![1.0])),
+                Ok((h("hostA"), 0.0, vec![1.0, 2.0, 3.0, 4.0, 5.0])),
+                Err(128),
+            ],
+            strs(&[
+                (0, "A", "3.0"),
+                (0, "A", "bang"),
+                (0, "A", "1.0 2.0"),
+                (0, "B", "0.5"),
+                (64, "B", "-2.0"),
+                (136, "A", "7.0"),
+            ]),
+            vec![1, 1, 1, 1, 1, 1, 1, 0],
+        ),
+        (
+            "p93b_beside_pair",
+            vec![
+                Ok((h("hostC"), 0.0, vec![9.0])),
+                Ok((h("hostC"), 0.5, vec![4.0])),
+                // the in-patch pair is not a host receiver: its hash reaches nothing (hvcc would deliver, quotes HR13)
+                Ok((h("pair"), 0.0, vec![1.0])),
+                Err(64),
+            ],
+            strs(&[
+                (0, "P", "5.0"),
+                (0, "C1", "9.0"),
+                (0, "C2", "9.0"),
+                (24, "C1", "4.0"),
+                (24, "C2", "4.0"),
+            ]),
+            vec![1, 1, 1],
+        ),
+        (
+            "p93c_bang_counter",
+            vec![
+                Ok((h("hostD"), 0.0, vec![])),
+                Ok((h("hostD"), 0.0, vec![])),
+                Ok((h("hostD"), 0.0, vec![10.0])),
+                Ok((h("hostD"), 0.0, vec![])),
+                Err(64),
+            ],
+            strs(&[
+                (0, "N", "0.0"),
+                (0, "N", "1.0"),
+                (0, "N", "10.0"),
+                (0, "N", "11.0"),
+            ]),
+            vec![1, 1, 1, 1],
+        ),
+    ];
+    for (name, ev, prints, rcs) in &cases {
+        let pd = probe(name);
+        let want = reference(&pd, ev);
+        assert_eq!(want, (prints.clone(), rcs.clone()), "reference {}", name);
+        assert_eq!(jit(&pd, ev, &[1024]), want, "jit 1024 {}", name);
+        assert_eq!(
+            jit(&pd, ev, &[1, 7, 64, 480, 13]),
+            want,
+            "jit parts {}",
+            name
+        );
+    }
+}
+
+/// Cycle 93: a receive with NO outgoing connection is no host receiver (hvcc removes it, quotes HR03): the entry point exists
+/// only for a connected one, and a render-ABI module never has it.
+#[test]
+fn plain_host_receiver_entry_point_only_when_connected() {
+    let ctx = Context::create();
+    let pd = |conn: &str| {
+        format!(
+            "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X obj 0 30 print m;\n#X obj 0 60 r foo;\n\
+             #X obj 0 90 print f;\n#X connect 0 0 1 0;\n{}",
+            conn
+        )
+    };
+    let with = pdparse::parse_patch(&pd("#X connect 2 0 3 0;\n")).unwrap();
+    let m = build_ctx_module_from_graph_seeded(&ctx, "t", &with, None).unwrap();
+    assert!(m.get_function("pdlang_send_message").is_some());
+    assert!(m.get_function("pdlang_param_info").is_none());
+    let without = pdparse::parse_patch(&pd("")).unwrap();
+    let m = build_ctx_module_from_graph_seeded(&ctx, "t", &without, None).unwrap();
+    assert!(m.get_function("pdlang_send_message").is_none());
+    let m = build_module_from_graph_seeded(&ctx, "t", &with, None).unwrap();
+    assert!(m.get_function("pdlang_send_message").is_none());
+}

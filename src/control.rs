@@ -330,6 +330,9 @@ mod gui_tests;
 /// Cycle 52 (w1-hostrecv): D102 host-less receives, `list store` `send`, the `symbol` hash name.
 #[cfg(test)]
 mod hostrecv_tests;
+// Cycle 93 (w1-hostr, B-OP7 (c)): a plain `r NAME` nothing sends to is a host receiver on the run-time queue.
+#[cfg(test)]
+mod hostr_cycle93_tests;
 
 /// Cycle 53 (w1-sigctl): signal -> control (`snapshot~`, `threshold~`) on the timed path.
 #[cfg(test)]
