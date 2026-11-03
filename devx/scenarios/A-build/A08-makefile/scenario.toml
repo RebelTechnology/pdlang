@@ -52,7 +52,7 @@ cmd = "cmp first.o a08.o"
 [[tools.pdlang.steps]]
 id = "touch_broken"
 suite = true
-cmd = "touch a08_broken.pd"
+cmd = "sleep 1 && touch a08_broken.pd"
 [[tools.pdlang.steps]]
 id = "make_broken"
 cmd = "make -f Makefile.pdlang SRC=a08_broken.pd"
@@ -98,7 +98,7 @@ cmd = "cmp first.o obj/Heavy_a08.o"
 [[tools.hvcc.steps]]
 id = "touch_broken"
 suite = true
-cmd = "touch a08_broken.pd"
+cmd = "sleep 1 && touch a08_broken.pd"
 [[tools.hvcc.steps]]
 id = "make_broken"
 cmd = "make -f Makefile.hvcc SRC=a08_broken.pd"
@@ -141,7 +141,7 @@ cmd = "cmp first.o a08.o"
 [[tools.clang.steps]]
 id = "touch_broken"
 suite = true
-cmd = "touch a08_broken.c"
+cmd = "sleep 1 && touch a08_broken.c"
 [[tools.clang.steps]]
 id = "make_broken"
 cmd = "make -f Makefile.clang SRC=a08_broken.c"

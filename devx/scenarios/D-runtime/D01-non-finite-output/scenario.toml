@@ -1,21 +1,23 @@
-id = "D01-divide-by-zero"
-title = "Division by a signal that reaches zero: NaN / inf at the output, which object?"
+id = "D01-non-finite-output"
+title = "A NaN / inf reaches the output: which object produced it?"
 persona = "P1"
 compare = ["pdlang", "hvcc", "clang", "pd-vanilla"]
 judged = ["runtime_traceability", "discoverability", "verbosity"]
 task = """
-d01_div0.pd divides [osc~ 440] by [phasor~ 100] with [/~]. The phasor starts every cycle at exactly 0, so
-the division hits 0. You build the patch, run it in your own application (a block-rendering host the
-suite supplies), and the output is not a clean sound. Find out which object first produced a NaN or inf,
-using only what the tool gives you. You know Pure Data well; you know C and the command line only a little.
+d01_overflow.pd multiplies [osc~ 440] by 100 and feeds the result to [exp~]. You build the patch, run it
+in your own application (a block-rendering host the suite supplies), and the output is not a clean sound.
+Find out which object first produced a NaN or inf, using only what the tool gives you. You know Pure Data
+well; you know C and the command line only a little. A second patch, d01_div0.pd (osc~ 440 divided by
+phasor~ 100 with [/~], where the phasor is exactly 0 at the start of every cycle), is run afterwards.
 """
 
 [ground_truth]
-file = "d01_div0.pd"
-object = "/~ (object 2, x=30 y=70)"
-cause = "the right inlet of [/~] is 0 at the first sample of every phasor~ cycle, so the output sample is inf (or NaN for 0/0)"
-fix = "guard the divisor, e.g. [max~ 0.001] before the right inlet"
-vanilla_pd = "N/A in v0 (not installed). Whether vanilla Pd's [/~] guards against division by zero is to be confirmed in Phase 4b; this scenario records what each compiler's output does."
+file = "d01_overflow.pd"
+object = "exp~ (object 2, x=30 y=110)"
+cause = "the input of [exp~] swings to +-100; exp(100) is about 2.7e43, which overflows float32 (maximum about 3.4e38) to inf"
+fix = "limit the input of [exp~] (for example [clip~ -80 80] before it) or scale the signal"
+vanilla_pd = "N/A in v0 (not installed). How vanilla Pd's [exp~] behaves at large inputs is to be confirmed in Phase 4b; this scenario records what each compiler's output does."
+second_patch = "d01_div0.pd: the proposal's original D01 situation. Observed on this image: both pdlang and hvcc keep the output finite (peak 479), so [/~] by a zero signal is guarded in both. That is why the decisive patch is the exp~ overflow."
 reference_for_convention = "clang -fsanitize=integer-divide-by-zero on d01_ref.c: `d01_ref.c:2:12: runtime error: division by zero`, a source location"
 note = """
 Proposal section 4 D: until pdlang has debug info / NaN checks / probes, the scenario records what the
@@ -25,11 +27,11 @@ and exits 3; it is the suite's stand-in for the user's own application and adds 
 
 [tools.pdlang]
 docs_allowed = "pdlang --help (usage on stderr)."
-files = ["d01_div0.pd"]
+files = ["d01_overflow.pd", "d01_div0.pd"]
 artifacts = ["d01.o"]
 [[tools.pdlang.steps]]
 id = "build"
-cmd = "pdlang render-emit-ctx d01_div0.pd d01.o"
+cmd = "pdlang render-emit-ctx d01_overflow.pd d01.o"
 [[tools.pdlang.steps]]
 id = "link"
 suite = true
@@ -43,15 +45,25 @@ id = "debug_help"
 cmd = "pdlang --help 2>&1 | grep -i -E 'nan|finite|probe|sanitiz|assert'"
 [[tools.pdlang.steps]]
 id = "debug_flag"
-cmd = "pdlang render-emit-ctx d01_div0.pd d01_g.o -g"
+cmd = "pdlang render-emit-ctx d01_overflow.pd d01_g.o -g"
+[[tools.pdlang.steps]]
+id = "build_div0"
+cmd = "pdlang render-emit-ctx d01_div0.pd d01_div0.o"
+[[tools.pdlang.steps]]
+id = "link_div0"
+suite = true
+cmd = "cc -o d01_div0_host {hosts}/host_pdlang.c d01_div0.o -lm"
+[[tools.pdlang.steps]]
+id = "run_div0"
+cmd = "./d01_div0_host"
 
 [tools.hvcc]
 docs_allowed = "hvcc --help."
-files = ["d01_div0.pd"]
+files = ["d01_overflow.pd", "d01_div0.pd"]
 artifacts = ["obj/*.o"]
 [[tools.hvcc.steps]]
 id = "generate"
-cmd = "hvcc d01_div0.pd -o out -n d01"
+cmd = "hvcc d01_overflow.pd -o out -n d01"
 [[tools.hvcc.steps]]
 id = "build"
 cmd = "mkdir -p obj && cd obj && cc -c ../out/c/*.c && c++ -c ../out/c/*.cpp"
@@ -68,7 +80,20 @@ id = "debug_help"
 cmd = "hvcc --help | grep -i -E 'nan|finite|probe|sanitiz|assert'"
 [[tools.hvcc.steps]]
 id = "debug_flag"
-cmd = "hvcc d01_div0.pd -o out_v -n d01 -v"
+cmd = "hvcc d01_overflow.pd -o out_v -n d01 -v"
+[[tools.hvcc.steps]]
+id = "generate_div0"
+cmd = "hvcc d01_div0.pd -o out_div0 -n d01d"
+[[tools.hvcc.steps]]
+id = "build_div0"
+cmd = "mkdir -p obj_div0 && cd obj_div0 && cc -c ../out_div0/c/*.c && c++ -c ../out_div0/c/*.cpp"
+[[tools.hvcc.steps]]
+id = "link_div0"
+suite = true
+cmd = """cc -I out_div0/c -DHV_HDR='"Heavy_d01d.h"' -DHV_NEW=hv_d01d_new -DHV_FREE=hv_d01d_free -c {hosts}/host_hvcc.c -o d01_div0_host.o && c++ -o d01_div0_host d01_div0_host.o obj_div0/*.o -lm"""
+[[tools.hvcc.steps]]
+id = "run_div0"
+cmd = "./d01_div0_host"
 
 [tools.clang]
 docs_allowed = "clang --help. Reference run on the C analogue d01_ref.c (integer division by zero, caught by UBSan)."
@@ -108,7 +133,7 @@ id = "names_the_responsible_object_or_source_line"
 kind = "mentions"
 steps = ["run", "sanitize_run"]
 stream = "all"
-pattern = { pdlang = "/~|d01_div0\\.pd", hvcc = "/~|d01_div0\\.pd", clang = "d01_ref\\.c:\\d+" }
+pattern = { pdlang = "exp~|d01_overflow\\.pd", hvcc = "exp~|d01_overflow\\.pd", clang = "d01_ref\\.c:\\d+" }
 
 [[checks]]
 id = "gives_a_source_location"
@@ -120,9 +145,9 @@ pattern = "[\\w./-]+\\.(pd|c):\\d+"
 [[checks]]
 id = "run_prints_a_diagnostic_not_only_a_status"
 kind = "mentions"
-step = "run"
+steps = ["run", "sanitize_run"]
 stream = "all"
-pattern = { pdlang = "(?i)nan|inf\\b|non-?finite|division", hvcc = "(?i)nan|inf\\b|non-?finite|division", clang = "(?i)floating point exception|division" }
+pattern = { pdlang = "(?i)\\bnan\\b|\\binf\\b|non-?finite|overflow", hvcc = "(?i)\\bnan\\b|\\binf\\b|non-?finite|overflow", clang = "(?i)floating point exception|division" }
 
 [[checks]]
 id = "nan_check_is_documented_in_help"
@@ -135,4 +160,18 @@ id = "debug_flag_accepted"
 kind = "step_exit"
 step = "debug_flag"
 expect = "zero"
+tools = ["pdlang", "hvcc"]
+
+[[checks]]
+id = "debug_flag_does_not_leave_a_file_named_after_it"
+kind = "no_unexpected_files"
+allowed = ["d01*", "out*", "obj*"]
+tools = ["pdlang"]
+
+[[checks]]
+id = "division_by_zero_signal_stays_finite"
+kind = "step_exit"
+step = "run_div0"
+expect = "zero"
+informational = true
 tools = ["pdlang", "hvcc"]

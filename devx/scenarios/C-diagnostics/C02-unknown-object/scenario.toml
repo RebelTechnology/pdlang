@@ -16,7 +16,7 @@ pd_location = "first object (index 0, counting objects and boxes from 0) on the 
 cause = "no object class `oscc~` exists (typo)"
 fix = "did you mean `osc~`?"
 vanilla_pd = "N/A in v0 (not installed); Pd prints `oscc~ 440 ... couldn't create`"
-reference_for_convention = "clang on c02_ref.c: `error: use of undeclared identifier 'cuont'; did you mean 'count'?` with caret and fix-it"
+reference_for_convention = "clang on c02_ref.c: `error: use of undeclared identifier 'ccount'; did you mean 'count'?` with caret and fix-it"
 
 [tools.pdlang]
 docs_allowed = "pdlang --help: the command is render-emit-ctx."
@@ -68,7 +68,7 @@ pattern = "[\\w./-]+\\.(pd|c):\\d+"
 [[checks]]
 id = "names_the_object"
 kind = "mentions"
-pattern = { pdlang = "oscc~", hvcc = "oscc~", clang = "cuont" }
+pattern = { pdlang = "oscc~", hvcc = "oscc~", clang = "ccount" }
 
 [[checks]]
 id = "gives_the_objects_own_index"

@@ -1,3 +1,3 @@
 int c02_f(int count) {
-  return cuont + 1;
+  return ccount + 1;
 }

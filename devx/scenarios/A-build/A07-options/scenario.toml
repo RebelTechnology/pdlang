@@ -103,7 +103,7 @@ id = "help_lists_debug_info"
 kind = "mentions"
 step = "help"
 stream = "all"
-pattern = "(^|\\s)-g\\b"
+pattern = "(?i)(^|\\s)-g\\b[^\\n]*debug"
 
 [[checks]]
 id = "help_lists_sample_rate"

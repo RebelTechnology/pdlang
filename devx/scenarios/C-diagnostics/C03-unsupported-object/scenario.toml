@@ -27,7 +27,7 @@ reference_for_convention = "clang --target=i386 on c03_ref.c: `error: __int128 i
 [tools.pdlang]
 docs_allowed = "pdlang --help: the command is render-emit-ctx."
 files = ["c03_expr.pd", "c03_fft.pd"]
-artifacts = ["c03_*.o"]
+artifacts = ["c03_expr.o"]
 [[tools.pdlang.steps]]
 id = "build"
 cmd = "pdlang render-emit-ctx c03_expr.pd c03_expr.o"

@@ -22,7 +22,7 @@ reference_for_convention = "clang on c05_ref.c: `error: no member named 'z' in '
 [tools.pdlang]
 docs_allowed = "pdlang --help: the command is render-emit-ctx."
 files = ["c05_badinlet.pd", "c05_badoutlet.pd"]
-artifacts = ["c05_*.o"]
+artifacts = ["c05_badinlet.o"]
 [[tools.pdlang.steps]]
 id = "build"
 cmd = "pdlang render-emit-ctx c05_badinlet.pd c05_badinlet.o"

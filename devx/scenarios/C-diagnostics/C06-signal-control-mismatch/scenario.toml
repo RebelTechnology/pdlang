@@ -23,7 +23,7 @@ reference_for_convention = "clang on c06_ref.c: `error: initializing 'float' wit
 [tools.pdlang]
 docs_allowed = "pdlang --help: the command is render-emit-ctx."
 files = ["c06_sig2ctl.pd", "c06_ctl2sig.pd"]
-artifacts = ["c06_*.o"]
+artifacts = ["c06_sig2ctl.o"]
 [[tools.pdlang.steps]]
 id = "build"
 cmd = "pdlang render-emit-ctx c06_sig2ctl.pd c06_sig2ctl.o"

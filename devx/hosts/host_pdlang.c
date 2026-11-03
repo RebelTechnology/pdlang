@@ -7,7 +7,7 @@
  * mode (default "render"):
  *   render      allocate pdlang_ctx_size() bytes (16-byte aligned), pdlang_init, 64 blocks of 64 frames.
  *   no-init     the same, but never call pdlang_init (host misuse).
- *   small-ctx   allocate HALF of pdlang_ctx_size() bytes, placed against a PROT_NONE guard page
+ *   small-ctx   allocate pdlang_ctx_size() - 16 bytes, placed against a PROT_NONE guard page
  *               (host misuse: ctx too small; any write past the end faults at once).
  *   short-out   the output buffer holds n floats, not 2n, placed against a guard page (host misuse).
  *   zero-block  pdlang_process with n = 0 (host misuse: the ABI requires n >= 1).
@@ -48,8 +48,9 @@ int main(int argc, char **argv) {
   float *out;
   int n = bs;
   if (!strcmp(mode, "small-ctx")) {
-    size_t half = (csz / 2) & ~(size_t)15;
-    ctx = guarded(half ? half : 16);
+    /* 16 bytes less than pdlang_ctx_size() asks for: always smaller than the state pdlang_init writes
+     * (the size is the used bytes rounded UP to 16), so the first write past the end faults. */
+    ctx = guarded(csz >= 16 ? csz - 16 : 0);
   } else {
     ctx = aligned_alloc(16, csz);
     if (!ctx) return 71;

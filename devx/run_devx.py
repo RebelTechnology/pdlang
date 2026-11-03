@@ -496,6 +496,8 @@ def run_command(cmd: str, cwd: Path, env: dict) -> dict:
     except subprocess.TimeoutExpired as e:
         code, out, err = 124, e.stdout or b"", (e.stderr or b"") + b"\n[suite: step timed out]"
     wall = time.monotonic() - t0
+    if code < 0:                  # bash exec'd the last command and it died on a signal: report as a shell does
+        code = 128 - code
     return {"cmd": cmd, "exit_code": code, "wall_s": round(wall, 3),
             "stdout": out.decode("utf-8", "replace"), "stderr": err.decode("utf-8", "replace")}
 
@@ -889,9 +891,76 @@ def calibration_deviation(judge: dict, reference: dict, limit: int = 1) -> list[
     return flags
 
 
+CAL_IDS = ("CAL-1", "CAL-2", "CAL-3")
+IMPACT_LEVELS = ("high", "medium", "low")
+
+
+def _squash(text: str) -> str:
+    return " ".join(text.split())
+
+
+def validate_sample(sample: dict, packet: dict | None = None) -> list[str]:
+    """Structural rules of judge_prompt.md. With the scenario packet, also: the dimensions are exactly the packet's
+    judged_dimensions and every evidence quote occurs verbatim (whitespace collapsed) in that tool's transcript."""
+    errs: list[str] = []
+    for key in ("scenario_id", "tools", "calibration"):
+        if key not in sample:
+            errs.append(f"missing '{key}'")
+    if errs:
+        return errs
+    for cid in CAL_IDS:
+        if cid not in sample["calibration"]:
+            errs.append(f"calibration lacks {cid}")
+    if not sample["tools"]:
+        errs.append("no tools scored")
+    for label, body in sample["tools"].items():
+        scores = body.get("scores", {})
+        if packet is not None and set(scores) != set(packet["judged_dimensions"]):
+            errs.append(f"{label}: dimensions {sorted(scores)} != judged {sorted(packet['judged_dimensions'])}")
+        transcript = _squash(packet["tools"].get(label, "")) if packet is not None else None
+        if packet is not None and label not in packet["tools"]:
+            errs.append(f"{label}: not a tool of this packet")
+        for dim, val in scores.items():
+            score = val.get("score") if isinstance(val, dict) else None
+            if score is None:
+                continue
+            if not isinstance(score, int) or isinstance(score, bool) or not 1 <= score <= 5:
+                errs.append(f"{label}/{dim}: score {score!r} is not an integer 1..5")
+                continue
+            quotes = [q for q in val.get("evidence", []) if isinstance(q, str) and q.strip()]
+            if not quotes:
+                errs.append(f"{label}/{dim}: a score needs at least one evidence quote")
+            elif transcript is not None:
+                for q in quotes:
+                    if _squash(q) not in transcript:
+                        errs.append(f"{label}/{dim}: evidence not verbatim in the transcript: {q[:60]!r}")
+        ov = body.get("overall")
+        if not isinstance(ov, int) or isinstance(ov, bool) or not 1 <= ov <= 5:
+            errs.append(f"{label}: overall {ov!r} is not an integer 1..5")
+        sug = body.get("suggestions", [])
+        if len(sug) > 3:
+            errs.append(f"{label}: more than three suggestions")
+        for s in sug:
+            if s.get("impact") not in IMPACT_LEVELS or s.get("effort") not in IMPACT_LEVELS:
+                errs.append(f"{label}: suggestion impact / effort must be high|medium|low")
+    return errs
+
+
 def cmd_aggregate(args) -> int:
     files = sorted(Path(args.samples).glob("*.json"))
-    samples = [json.loads(p.read_text()) for p in files]
+    packets: dict[str, dict] = {}
+    if args.packets:
+        for p in Path(args.packets).glob("*.json"):
+            if p.name != "LABEL-KEY.json":
+                packets[p.stem] = json.loads(p.read_text())
+    samples, rejected = [], []
+    for p in files:
+        s = json.loads(p.read_text())
+        errs = validate_sample(s, packets.get(s.get("scenario_id", "")))
+        if errs:
+            rejected.append({"file": p.name, "errors": errs})
+        else:
+            samples.append(s)
     by_scn: dict[str, list[dict]] = {}
     for s in samples:
         by_scn.setdefault(s["scenario_id"], []).append(s)
@@ -901,11 +970,33 @@ def cmd_aggregate(args) -> int:
     if ref_path.exists():
         ref = json.loads(ref_path.read_text())["scores"]
         for s in samples:
-            if "calibration" in s:
-                cal_flags += calibration_deviation(s["calibration"], ref)
-    out = {"scenarios": result, "calibration_flags": cal_flags,
-           "samples_per_scenario": {k: len(v) for k, v in by_scn.items()}}
+            for f in calibration_deviation(s["calibration"], ref):
+                cal_flags.append(dict(f, scenario=s["scenario_id"], sample=s.get("sample")))
+    out = {"scenarios": result, "calibration_flags": cal_flags, "rejected_samples": rejected,
+           "samples_per_scenario": {k: len(v) for k, v in by_scn.items()},
+           "calibration_reference": "provisional: operator to confirm"}
     print(json.dumps(out, indent=1))
+    return 0
+
+
+def cmd_calibration(args) -> int:
+    """Write devx/judge/calibration/CAL-N.txt: the blinded transcripts named in sources.json, with the task and ground truth."""
+    run_dir, out = Path(args.run_dir), Path(args.out)
+    srcs = json.loads((DEVX_DIR / "judge" / "calibration" / "sources.json").read_text())["sources"]
+    scenarios = {s["id"]: s for s in discover(DEVX_DIR / "scenarios")}
+    out.mkdir(parents=True, exist_ok=True)
+    for cid, src in sorted(srcs.items()):
+        tr = json.loads((run_dir / src["scenario"] / src["tool"] / "transcript.json").read_text())
+        scn = scenarios[src["scenario"]]
+        labels = {src["tool"]: "tool-X"}
+        path_map = {str(run_dir / src["scenario"] / src["tool"] / "work"): "$WORK", str(run_dir): "$RUN",
+                    "/home/user": "$HOME", "/home/user": "$HOME"}
+        body = redact(render_text(tr), labels, path_map)
+        head = [f"# CALIBRATION {cid}", f"# persona: {scn['persona']}", f"# judged dimensions: {', '.join(src['dims'])}",
+                "# ground truth:"] + [f"#   {k}: {v}" for k, v in scn.get("ground_truth", {}).items()
+                                      if k in ("file", "object", "pd_location", "location", "cause", "fix")]
+        (out / f"{cid}.txt").write_text("\n".join(head) + "\n\n" + body)
+    print(f"[devx] wrote {len(srcs)} calibration transcripts to {out}")
     return 0
 
 
@@ -937,7 +1028,12 @@ def main(argv: list[str] | None = None) -> int:
     jp.set_defaults(fn=cmd_judge_packet)
     ag = sub.add_parser("aggregate", help="median / spread over the judge's samples")
     ag.add_argument("samples", help="dir of judge sample JSON files")
+    ag.add_argument("--packets", help="dir of the packets the judge saw (enables the verbatim-evidence check)")
     ag.set_defaults(fn=cmd_aggregate)
+    cp = sub.add_parser("calibration", help="(re)write devx/judge/calibration/CAL-*.txt from a run dir")
+    cp.add_argument("run_dir")
+    cp.add_argument("out")
+    cp.set_defaults(fn=cmd_calibration)
     args = ap.parse_args(argv)
     return args.fn(args)
 
