@@ -24,14 +24,15 @@ Proposal section 4 D: until pdlang has debug info / NaN checks / probes, the sce
 user actually gets. That IS the finding. The host (devx/hosts/host_*.c) prints the first non-finite frame
 and exits 3; it is the suite's stand-in for the user's own application and adds nothing the tool did not give.
 """
+cycle97_change = "Cycle 97 (pdlang steps only): the pdlang step uses the clang-style driver, `pdlang -c <patch> -o <object>`, as `pdlang --help` (stdout) gives it, in place of the internal `render-emit-ctx` command of the baseline. The hvcc and clang steps and every check are unchanged."
 
 [tools.pdlang]
-docs_allowed = "pdlang --help (usage on stderr)."
+docs_allowed = "pdlang --help (on stdout)."
 files = ["d01_overflow.pd", "d01_div0.pd"]
 artifacts = ["d01.o"]
 [[tools.pdlang.steps]]
 id = "build"
-cmd = "pdlang render-emit-ctx d01_overflow.pd d01.o"
+cmd = "pdlang -c d01_overflow.pd -o d01.o"
 [[tools.pdlang.steps]]
 id = "link"
 suite = true
@@ -45,10 +46,10 @@ id = "debug_help"
 cmd = "pdlang --help 2>&1 | grep -i -E 'nan|finite|probe|sanitiz|assert'"
 [[tools.pdlang.steps]]
 id = "debug_flag"
-cmd = "pdlang render-emit-ctx d01_overflow.pd d01_g.o -g"
+cmd = "pdlang -c d01_overflow.pd -o d01_g.o -g"
 [[tools.pdlang.steps]]
 id = "build_div0"
-cmd = "pdlang render-emit-ctx d01_div0.pd d01_div0.o"
+cmd = "pdlang -c d01_div0.pd -o d01_div0.o"
 [[tools.pdlang.steps]]
 id = "link_div0"
 suite = true

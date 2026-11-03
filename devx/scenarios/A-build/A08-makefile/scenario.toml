@@ -13,6 +13,13 @@ it can print errors in a machine-readable form. Use only the tool's --help.
 
 [ground_truth]
 patch = "a08_synth.pd (good), a08_broken.pd (oscc~ typo)"
+cycle97_change = """
+Cycle 97 (pdlang steps and Makefile.pdlang only): the Makefile rule, the twelve builds, the broken-patch build,
+the dependency file and the machine-readable diagnostics use the clang-style driver (`pdlang -c <patch> -o <object>`,
+`-MD -MF`, `-fdiagnostics-format=json`) as `pdlang --help` lists them, in place of the internal `render-emit-ctx`
+command. The twelve-builds step writes the object with `-c` and the IR text with `-S -emit-llvm`. The hvcc and clang
+steps and every check are unchanged.
+"""
 reference_behaviour = "quiet on success; exit 1 on error; -MD -MF writes a make fragment; -fdiagnostics-format=sarif prints JSON diagnostics"
 note = """
 hvcc has no dependency-file option; its machine-readable result is --results_path <file> (JSON). pdlang
@@ -21,7 +28,7 @@ The Makefiles are hand-written for each tool and use the tool exactly as its --h
 """
 
 [tools.pdlang]
-docs_allowed = "pdlang --help (usage on stderr)."
+docs_allowed = "pdlang --help (on stdout)."
 files = ["a08_synth.pd", "a08_broken.pd", "Makefile.pdlang"]
 artifacts = ["a08.o"]
 [[tools.pdlang.steps]]
@@ -52,7 +59,7 @@ cmd = "cmp first.o a08.o"
 [[tools.pdlang.steps]]
 id = "det12"
 suite = true
-cmd = "for i in $(seq 12); do pdlang render-emit-ctx a08_synth.pd det$i.o det$i.ll > /dev/null; done; echo objects=$(sha256sum det*.o | cut -d' ' -f1 | sort -u | wc -l) sources=$(sha256sum det*.ll | cut -d' ' -f1 | sort -u | wc -l)"
+cmd = "for i in $(seq 12); do pdlang -c a08_synth.pd -o det$i.o && pdlang -S -emit-llvm a08_synth.pd -o det$i.ll; done; echo objects=$(sha256sum det*.o | cut -d' ' -f1 | sort -u | wc -l) sources=$(sha256sum det*.ll | cut -d' ' -f1 | sort -u | wc -l)"
 [[tools.pdlang.steps]]
 id = "touch_broken"
 suite = true
@@ -62,13 +69,13 @@ id = "make_broken"
 cmd = "make -f Makefile.pdlang SRC=a08_broken.pd"
 [[tools.pdlang.steps]]
 id = "tool_err"
-cmd = "pdlang render-emit-ctx a08_broken.pd a08_err.o"
+cmd = "pdlang -c a08_broken.pd -o a08_err.o"
 [[tools.pdlang.steps]]
 id = "depfile"
-cmd = "pdlang render-emit-ctx a08_synth.pd a08_dep.o -MD -MF a08_dep.d"
+cmd = "pdlang -c a08_synth.pd -o a08_dep.o -MD -MF a08_dep.d"
 [[tools.pdlang.steps]]
 id = "machine_diag"
-cmd = "pdlang render-emit-ctx a08_broken.pd a08_json.o -fdiagnostics-format=json"
+cmd = "pdlang -c a08_broken.pd -o a08_json.o -fdiagnostics-format=json"
 
 [tools.hvcc]
 docs_allowed = "hvcc --help."

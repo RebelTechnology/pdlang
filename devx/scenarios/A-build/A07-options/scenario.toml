@@ -12,6 +12,18 @@ spelling first where one exists. Report which options the tool accepted.
 
 [ground_truth]
 patch = "a07_saw.pd"
+cycle97_change = """
+Cycle 97 (pdlang steps and one check mapping): every pdlang step now uses the clang-style driver
+(`pdlang -c a07_saw.pd -o <object> <option>`) instead of the internal `render-emit-ctx` command, whose
+extra argument was taken as the path of an optional `.ll` file. With the driver, `-O2` and `-g` are known
+options, so the baseline's pdlang mapping of `unknown_option_is_an_error` to the step `O2` (which was an
+unknown option only because the old command swallowed it) is retargeted to `sample_rate`, the step that
+now exercises an option pdlang does not know; hvcc's mapping and the check's expectation (non-zero exit)
+are unchanged. `sample_rate_flag_accepted` and `block_size_flag_accepted` expected exit 0 and passed for
+pdlang in the baseline only because the flag was swallowed and a file named after it was written; pdlang
+has no such options (the sample rate is a run-time argument of `pdlang_init`), so both now fail the way
+hvcc's do.
+"""
 reference_spelling = "-O2, -g; sample rate and block size are not clang concepts (runtime parameters of the generated code)"
 expected = """
 An option the tool does not know must be an error naming the option; an accepted option must change the
@@ -20,7 +32,7 @@ file named after it) is a finding.
 """
 
 [tools.pdlang]
-docs_allowed = "pdlang --help (usage on stderr)."
+docs_allowed = "pdlang --help (on stdout)."
 files = ["a07_saw.pd"]
 artifacts = ["a07_*.o"]
 [[tools.pdlang.steps]]
@@ -28,19 +40,19 @@ id = "help"
 cmd = "pdlang --help"
 [[tools.pdlang.steps]]
 id = "documented_max_sample_rate"
-cmd = "pdlang render-emit-ctx a07_saw.pd a07_msr.o --max-sample-rate 48000"
+cmd = "pdlang -c a07_saw.pd -o a07_msr.o --max-sample-rate 48000"
 [[tools.pdlang.steps]]
 id = "O2"
-cmd = "pdlang render-emit-ctx a07_saw.pd a07_o2.o -O2"
+cmd = "pdlang -c a07_saw.pd -o a07_o2.o -O2"
 [[tools.pdlang.steps]]
 id = "g"
-cmd = "pdlang render-emit-ctx a07_saw.pd a07_g.o -g"
+cmd = "pdlang -c a07_saw.pd -o a07_g.o -g"
 [[tools.pdlang.steps]]
 id = "sample_rate"
-cmd = "pdlang render-emit-ctx a07_saw.pd a07_sr.o --sample-rate 48000"
+cmd = "pdlang -c a07_saw.pd -o a07_sr.o --sample-rate 48000"
 [[tools.pdlang.steps]]
 id = "block_size"
-cmd = "pdlang render-emit-ctx a07_saw.pd a07_bs.o --block-size 64"
+cmd = "pdlang -c a07_saw.pd -o a07_bs.o --block-size 64"
 [[tools.pdlang.steps]]
 id = "clang_style_driver"
 cmd = "pdlang -c a07_saw.pd -o a07_c.o"
@@ -163,7 +175,7 @@ expect = "zero"
 [[checks]]
 id = "unknown_option_is_an_error"
 kind = "exit_code"
-step = { pdlang = "O2", hvcc = "sample_rate" }
+step = { pdlang = "sample_rate", hvcc = "sample_rate" }
 expect = "nonzero"
 tools = ["pdlang", "hvcc"]
 
