@@ -135,7 +135,10 @@ pub(super) fn plain_host_recvs(p: &Patch) -> Vec<(usize, String)> {
     let mut senders: HashSet<String> = HashSet::new();
     for n in &p.nodes {
         if is_send_obj(n) {
-            if p.edges.iter().any(|e| e.dst_node == n.index && e.dst_inlet == 1) {
+            if p.edges
+                .iter()
+                .any(|e| e.dst_node == n.index && e.dst_inlet == 1)
+            {
                 return Vec::new();
             }
             if p.edges.iter().any(|e| e.dst_node == n.index) {
@@ -179,7 +182,9 @@ pub(super) const QUEUE_REFUSES_IT: &str = "; the run-time control queue refuses 
 /// box (desugar_gui's body tag), every other receive its own class and index.
 pub fn recv_label(patch: &Patch, i: usize) -> (String, String) {
     match patch.node(i) {
-        Some(n) if n.body.len() == 3 && n.body[0] == GUI_GEN_TAG => (n.body[1].clone(), n.body[2].clone()),
+        Some(n) if n.body.len() == 3 && n.body[0] == GUI_GEN_TAG => {
+            (n.body[1].clone(), n.body[2].clone())
+        }
         Some(n) => (n.name.clone(), i.to_string()),
         None => ("r".to_string(), i.to_string()),
     }
