@@ -24,18 +24,19 @@ expression written `$v1*2` compiles (seen in a probe, not part of the scenario).
 vanilla Pd, supported by neither tool) is run as an informational second step.
 """
 reference_for_convention = "clang --target=i386 on c03_ref.c: `error: __int128 is not supported on this target`"
+cycle97_change = "Cycle 97 (pdlang steps only): the pdlang step uses the clang-style driver, `pdlang -c <patch> -o <object>`, as `pdlang --help` (stdout) gives it, in place of the internal `render-emit-ctx` command of the baseline. The hvcc and clang steps and every check are unchanged."
 
 [tools.pdlang]
-docs_allowed = "pdlang --help: the command is render-emit-ctx."
+docs_allowed = "pdlang --help (on stdout): `pdlang -c <file.pd> -o <file.o>`."
 files = ["c03_expr.pd", "c03_fft.pd"]
 artifacts = ["c03_expr.o"]
 [[tools.pdlang.steps]]
 id = "build"
-cmd = "pdlang render-emit-ctx c03_expr.pd c03_expr.o"
+cmd = "pdlang -c c03_expr.pd -o c03_expr.o"
 decisive = true
 [[tools.pdlang.steps]]
 id = "build_fft"
-cmd = "pdlang render-emit-ctx c03_fft.pd c03_fft.o"
+cmd = "pdlang -c c03_fft.pd -o c03_fft.o"
 
 [tools.hvcc]
 docs_allowed = "hvcc --help."

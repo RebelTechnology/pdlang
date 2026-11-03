@@ -17,14 +17,15 @@ cause = "the creation argument `abc` is not a number; lop~ takes a cutoff freque
 fix = "give a number: `lop~ 1000`"
 vanilla_pd = "N/A in v0 (not installed). Vanilla Pd reads a non-number argument as 0 without an error (to be confirmed in Phase 4b), so refusing OR accepting-with-a-warning are both defensible; accepting silently is the finding. The conditional checks below apply only if the tool refused."
 reference_for_convention = "clang on c04_ref.c: `error: passing 'char[4]' to parameter of incompatible type 'double'` with caret and a note at the parameter"
+cycle97_change = "Cycle 97 (pdlang steps only): the pdlang step uses the clang-style driver, `pdlang -c <patch> -o <object>`, as `pdlang --help` (stdout) gives it, in place of the internal `render-emit-ctx` command of the baseline. The hvcc and clang steps and every check are unchanged."
 
 [tools.pdlang]
-docs_allowed = "pdlang --help: the command is render-emit-ctx."
+docs_allowed = "pdlang --help (on stdout): `pdlang -c <file.pd> -o <file.o>`."
 files = ["c04_badarg.pd"]
 artifacts = ["c04_*.o"]
 [[tools.pdlang.steps]]
 id = "build"
-cmd = "pdlang render-emit-ctx c04_badarg.pd c04_badarg.o"
+cmd = "pdlang -c c04_badarg.pd -o c04_badarg.o"
 decisive = true
 
 [tools.hvcc]

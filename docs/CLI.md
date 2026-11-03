@@ -1,0 +1,124 @@
+# pdlang command line
+
+`pdlang` is a compiler driver in the style of `clang`: one input patch, one output file, options in any order.
+This page describes the public driver (PLAN D108, D57). The internal commands the test harness drives are listed at the end.
+
+```
+pdlang [options] <file.pd>
+```
+
+A successful compile prints nothing, with one exception: the lowering prints `pdlang: warning: ...` lines on standard error for a few
+constructs it accepts but cannot honour (a receive that no object sends to, a receive that hvcc would deliver host messages to in a
+patch that exports no host input). Those lines are the lowering's own, they do not name the file or a line, and they can be longer
+than 200 characters; turning them into positioned `file:line:col: warning:` diagnostics is not done yet. A failed compile writes no
+output file, and an output that already exists is left as it was.
+
+## What the driver produces
+
+| Command | Output | Default name |
+|---|---|---|
+| `pdlang a.pd` or `pdlang -c a.pd` | object file | `a.o` |
+| `pdlang -S a.pd` | assembly | `a.s` |
+| `pdlang -c -emit-llvm a.pd` | LLVM bitcode | `a.bc` |
+| `pdlang -S -emit-llvm a.pd` | textual LLVM IR | `a.ll` |
+
+The default name is the input's name without its directory and `.pd`, with the new extension, in the current directory (as clang does).
+There is no link step: the object is meant to be linked into a host program (`docs/STATE-ABI.md`).
+
+### Which ABI the object exports
+
+The object always exports pdlang's persistent-state ABI (`docs/STATE-ABI.md`): `pdlang_ctx_size`, `pdlang_init` and `pdlang_process`,
+plus `pdlang_send_message`, `pdlang_param_info` and `pdlang_process_in` when the patch has host messages, parameters or audio input.
+No flag selects another ABI. The older render ABI exists only behind the internal `render-emit*` commands (see the end of this page).
+`-emit-header` writes a C header declaring exactly the entry points the object exports.
+
+## Options
+
+| Option | Meaning |
+|---|---|
+| `-c` | Compile to an object file (the default). |
+| `-S` | Compile to assembly. With `-emit-llvm`, textual LLVM IR. |
+| `-emit-llvm` | Emit LLVM IR: bitcode with `-c`, text with `-S`. |
+| `-o <file>` | Write the output to `<file>`; may appear anywhere on the line. With `-S`, `-o -` writes to standard output. |
+| `--target=<triple>` | `wasm32` (`wasm32-unknown-unknown`), `thumbv7em-none-eabihf` (Cortex-M4F, hard-float calling convention), or the host triple (the default). Any other triple is an error. `-target <triple>` and `--target <triple>` also work. |
+| `-O0` `-O1` `-O2` `-O3` | Accepted. **The level changes nothing yet**: the same code is generated at every level. |
+| `-g` | Accepted. No debug information is emitted yet. |
+| `-MD` | Write a make dependency file `<output>.d` listing the patch and every abstraction it loads. |
+| `-MF <file>` | With `-MD`, write the dependency file to `<file>`. |
+| `-emit-header[=<file>]` | Also write a C header for the object (default: the output's name with `.h`). |
+| `-fdiagnostics-format=clang\|json` | Diagnostics as text (the default) or as one line of JSON on standard error. |
+| `--max-sample-rate=<hz>` | Compile-time capacity of every `delwrite~` table (default 96000; 48000 for `thumbv7em-none-eabihf`). |
+| `--noise-seed=<s1,s2,..>` | The seeds hvcc passed to `cRandom_init` for each `noise~`, in file order, to reproduce an hvcc build. |
+| `--random-seed=<s1,..>` | The same for each `random` object. |
+| `-v` | Print the version and the target on standard error, then compile. |
+| `--version` | Print `pdlang version <n>` on standard output and exit 0. |
+| `-h`, `--help` | Print the usage on standard output and exit 0. |
+
+`--help` lists the public options only. The internal commands are not listed.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | Success (and `--help`, `--version`). |
+| 1 | Any error: a command-line error, an unreadable or invalid patch, a refused construct, a write failure. |
+
+## Diagnostics
+
+Command-line errors have the form
+
+```
+pdlang: error: unknown argument: '--sample-rate'
+pdlang: note: did you mean '--max-sample-rate'?
+```
+
+An error in a patch is printed like clang's, on standard error:
+
+```
+c02_typo.pd:2:14: error: unknown object class 'oscc~'
+#X obj 30 30 oscc~ 440;
+             ^
+c02_typo.pd:2:14: note: did you mean 'osc~'?
+c02_typo.pd:2:14: note: object 1 at canvas position (30, 30)
+```
+
+* The first line is `<file>:<line>:<col>: error: <message>`, or `<file>: error: <message>` when the position is not known. Lines and
+  columns are 1-based. The file is the path as given on the command line.
+* No line is longer than 200 characters. A longer message continues in `note:` lines.
+* Messages name no internal stage (there is no "GRAPH LOWERING FAILED").
+* `-fdiagnostics-format=json` prints one line on standard error: a JSON array with one object per diagnostic
+  (`file`, `line`, `column`, `severity`, `code`, `message`, `notes`; `line` and `column` are `null` without a position).
+
+### Positions
+
+Positioned (`file:line:col`) today:
+
+* a record that is cut off or cannot be parsed (the record's start);
+* an object class that is neither in hvcc's surface nor in vanilla Pd: `unknown object class 'X'`, checked before lowering, with a
+  "did you mean" note for a near miss;
+* a signal outlet connected to an inlet that takes messages only;
+* a class that is known but that pdlang does not lower yet (for example `expr~`): `unsupported object class 'expr~': pdlang does not
+  lower it yet`;
+* a bad connection and a bad argument of a box of the top-level canvas, where the message names the box unambiguously.
+
+Not positioned yet: errors in sub-patches and abstractions, and other lowering errors. They are printed as
+`<file>: error: <message>` with the box named by its ordinal in the file (`object N`) and its canvas position. Positions for every
+lowering error are BACKLOG B57.
+
+## Not supported yet
+
+* Reading the patch from standard input (`pdlang -`).
+* More than one input file.
+* Linking, executables, and running a patch.
+* `-O` levels and `-g` have no effect.
+* Warnings: there is no `-W` / `-Werror` and no warning diagnostics.
+* A target other than the host, `wasm32` and `thumbv7em-none-eabihf`.
+
+## Internal commands
+
+The test harness drives these and depends on their output, exit code 13 / 14 / 15 and error text: `render-emit-mul`,
+`render-emit-mul-wasm`, `render-emit-mul-arm` (the `pdlang_render` ABI), `render-emit-ctx`, `render-emit-ctx-wasm`,
+`render-emit-ctx-arm` (the persistent-state ABI), and the `dev ...` commands. They are not part of the public interface, are not
+listed by `--help`, and keep their output unchanged (a compare against the previous binary on `harness/corpus*.txt` finds 0 differing
+files). They are chosen by the first argument: `pdlang render-emit-ctx a.pd out.o` runs the internal command, not the driver. An input
+file cannot be named like one of these commands unless it is written `./render-emit-ctx`.

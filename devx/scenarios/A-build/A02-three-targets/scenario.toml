@@ -18,21 +18,28 @@ reference_for_convention = "clang -c, clang --target=wasm32 -c, clang --target=t
 note = """
 Linking the wasm and ARM objects into a host is not exercised in v0 (integration scenarios are optional
 per RC, proposal section 4 B). The check is that each object has the right container format.
+Cycle 97 (ground_truth change, pdlang steps only): the baseline run typed the three internal commands
+`render-emit-ctx`, `render-emit-ctx-wasm`, `render-emit-ctx-arm` and got no header. pdlang's clang-style driver
+selects the target with `--target=`, and `-emit-header` writes the C header of the native object beside it
+(`native.h`), so the three steps are `pdlang -c a02_voice.pd -o native.o -emit-header`, `... --target=wasm32` and
+`... --target=thumbv7em-none-eabihf`, as `pdlang --help` lists them. The hvcc and clang steps and every check
+are unchanged.
 """
+cycle97_change = "Cycle 97 (pdlang steps only): the pdlang step uses the clang-style driver, `pdlang -c <patch> -o <object>`, as `pdlang --help` (stdout) gives it, in place of the internal `render-emit-ctx` command of the baseline. The hvcc and clang steps and every check are unchanged."
 
 [tools.pdlang]
-docs_allowed = "pdlang --help (usage on stderr). The three commands are the -wasm and -arm variants it lists."
+docs_allowed = "pdlang --help (on stdout). The options are the ones it lists: -c, -o, --target=, -emit-header."
 files = ["a02_voice.pd"]
 artifacts = ["native.o", "wasm.o", "arm.o"]
 [[tools.pdlang.steps]]
 id = "native"
-cmd = "pdlang render-emit-ctx a02_voice.pd native.o"
+cmd = "pdlang -c a02_voice.pd -o native.o -emit-header"
 [[tools.pdlang.steps]]
 id = "wasm"
-cmd = "pdlang render-emit-ctx-wasm a02_voice.pd wasm.o"
+cmd = "pdlang -c a02_voice.pd -o wasm.o --target=wasm32"
 [[tools.pdlang.steps]]
 id = "arm"
-cmd = "pdlang render-emit-ctx-arm a02_voice.pd arm.o"
+cmd = "pdlang -c a02_voice.pd -o arm.o --target=thumbv7em-none-eabihf"
 decisive = true
 
 [tools.hvcc]

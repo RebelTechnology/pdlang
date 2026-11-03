@@ -1008,6 +1008,303 @@ pub fn hvcc_lib_cost(class: &str) -> Option<(u32, bool, &'static [&'static str])
         .map(|(_, c, a, f)| (*c, *a, *f))
 }
 
+// ---------------------------------------------------------------------------------------------
+// Cycle 97 (w1-cli0, PLAN D108 / D57): what the public driver (`Project/src/driver/`) asks the
+// front end BEFORE it lowers: which object classes does the file use that pdlang has never heard
+// of, and where is the object / connection a lowering message talks about. Nothing here is called
+// by `load_patch_file` or by the `render-emit-*` commands, so their output is unchanged.
+// ---------------------------------------------------------------------------------------------
+
+/// The object classes of vanilla Pure Data (the core objects of Pd 0.54 and the `extra/`
+/// externals that ship with it) that are NOT hvcc's: with [`HVCC_PD_CLASSES`] and the names in
+/// [`HVCC_LIB_COST`] (hvcc's whole surface, measured from its sources by `gen_libcost.py`) this is
+/// the set of classes the driver calls KNOWN (GOALS G6: hvcc's surface is a subset of vanilla's).
+/// A known class pdlang cannot lower yet is "unsupported"; a class in none of the sets is
+/// "unknown" (a typo, or a third-party external, which is a non-goal).
+#[rustfmt::skip]
+pub const VANILLA_PD_CLASSES: &[&str] = &[
+    // control
+    "bang", "b", "float", "f", "symbol", "int", "i", "send", "s", "receive", "r", "select", "sel",
+    "route", "pack", "unpack", "trigger", "t", "spigot", "moses", "until", "print", "makefilename",
+    "change", "swap", "value", "v", "delay", "del", "metro", "line", "timer", "cputime",
+    "realtime", "pipe", "makenote", "stripnote", "poly", "bag", "random", "loadbang", "closebang",
+    "declare", "namecanvas", "pdcontrol", "key", "keyup", "keyname", "openpanel", "savepanel",
+    "list", "array", "text", "qlist", "textfile", "binfile", "oscformat", "oscparse", "netsend",
+    "netreceive", "file", "clone", "pd", "inlet", "outlet", "table", "tabread", "tabwrite",
+    "tabread4", "tabplay", "tabreceive", "tabsend", "soundfiler", "stdout",
+    // arithmetic and maths
+    "+", "-", "*", "/", "pow", "==", "!=", ">", "<", ">=", "<=", "&", "&&", "|", "||", "%", "<<",
+    ">>", "mod", "div", "wrap", "abs", "sqrt", "exp", "log", "sin", "cos", "tan", "atan", "atan2",
+    "mtof", "ftom", "powtodb", "dbtopow", "rmstodb", "dbtorms", "max", "min", "clip", "expr",
+    // MIDI and system
+    "midiin", "midiout", "noteout", "notein", "ctlin", "ctlout", "pgmin", "pgmout", "bendin",
+    "bendout", "touchin", "touchout", "polytouchin", "polytouchout", "midirealtimein",
+    "midiclkin", "sysexin",
+    // data structures
+    "struct", "pointer", "get", "set", "element", "getsize", "setsize", "append", "scalar", "plot",
+    "drawpolygon", "filledpolygon", "drawcurve", "filledcurve", "drawnumber", "drawsymbol",
+    // GUI
+    "bng", "tgl", "nbx", "hsl", "vsl", "hradio", "vradio", "vu", "cnv",
+    // signal
+    "osc~", "phasor~", "cos~", "tabosc4~", "noise~", "*~", "+~", "-~", "/~", "max~",
+    "min~", "clip~", "wrap~", "abs~", "sqrt~", "rsqrt~", "q8_sqrt~", "q8_rsqrt~", "exp~", "log~",
+    "pow~", "mtof~", "ftom~", "dbtorms~", "rmstodb~", "powtodb~", "dbtopow~", "lop~", "hip~",
+    "bp~", "vcf~", "slop~", "biquad~", "rpole~", "rzero~", "rzero_rev~", "cpole~", "czero~",
+    "czero_rev~", "env~", "snapshot~", "sig~", "line~", "vline~", "delwrite~", "delread~",
+    "delread4~", "vd~", "tabwrite~", "tabread~", "tabread4~", "tabsend~", "tabreceive~",
+    "tabplay~", "adc~", "dac~", "block~", "switch~", "fft~", "ifft~", "rfft~", "rifft~", "framp~",
+    "print~", "readsf~", "writesf~", "bang~", "samplerate~", "samphold~", "catch~", "throw~",
+    "send~", "receive~", "s~", "r~", "expr~", "fexpr~", "inlet~", "outlet~",
+    // extra/ externals shipped with Pd
+    "sigmund~", "bonk~", "fiddle~", "choice", "loop~", "lrshift~", "pique", "pd~",
+];
+
+/// `true` when `class` is in hvcc's surface or in vanilla Pd (see [`VANILLA_PD_CLASSES`]).
+pub fn is_known_class(class: &str) -> bool {
+    HVCC_PD_CLASSES.contains(&class)
+        || HVCC_LIB_COST.iter().any(|(n, ..)| *n == class)
+        || VANILLA_PD_CLASSES.contains(&class)
+}
+
+/// Levenshtein distance of two class names (bytes: the names are ASCII in practice).
+fn edit_distance(a: &str, b: &str) -> usize {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.iter().enumerate() {
+        let mut cur = vec![i + 1];
+        for (j, cb) in b.iter().enumerate() {
+            let sub = prev[j] + usize::from(ca != cb);
+            cur.push(sub.min(prev[j + 1] + 1).min(cur[j] + 1));
+        }
+        prev = cur;
+    }
+    prev[b.len()]
+}
+
+/// The known class closest to `class` (clang's "did you mean"): within 2 edits, 1 for a name of
+/// 3 bytes or fewer; ties go to hvcc's surface, then to the shorter name, then alphabetically.
+pub fn suggest_class(class: &str, user_classes: &[String]) -> Option<String> {
+    let limit = if class.len() <= 3 { 1 } else { 2 };
+    let hvcc =
+        |n: &str| HVCC_PD_CLASSES.contains(&n) || HVCC_LIB_COST.iter().any(|(m, ..)| *m == n);
+    HVCC_PD_CLASSES
+        .iter()
+        .copied()
+        .chain(HVCC_LIB_COST.iter().map(|(n, ..)| *n))
+        .chain(VANILLA_PD_CLASSES.iter().copied())
+        .chain(user_classes.iter().map(|s| s.as_str()))
+        .filter(|n| *n != class && !n.contains(' '))
+        .map(|n| (edit_distance(class, n), !hvcc(n), n.len(), n))
+        .filter(|(d, ..)| *d <= limit)
+        .min()
+        .map(|(.., n)| n.to_string())
+}
+
+/// An object box whose class is neither in hvcc's surface nor in vanilla Pd nor a user
+/// abstraction of the patch ([`unknown_classes`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct UnknownClass {
+    /// The class as written (unescaped).
+    pub class: String,
+    /// Line:column of the class atom.
+    pub pos: Pos,
+    /// The canvas the box is in, and its ordinal there (Pd's "object N").
+    pub canvas: CanvasId,
+    pub ordinal: usize,
+    /// Canvas coordinates of the box.
+    pub x: Option<f64>,
+    pub y: Option<f64>,
+    /// Closest known class, if one is within a couple of edits.
+    pub suggestion: Option<String>,
+}
+
+/// Every `#X obj` of `f` (all canvases) whose class is not known: neither in hvcc's surface, nor
+/// in vanilla Pd, nor one of `user_classes` (the stems of the abstraction files the loader found).
+/// An empty box, a number, a `$` class and a class written with an `@hv_` prefix are skipped.
+pub fn unknown_classes(f: &PdFile, user_classes: &[String]) -> Vec<UnknownClass> {
+    let mut out = Vec::new();
+    for c in &f.canvases {
+        for it in &c.items {
+            let ItemKind::Obj {
+                class: Some(tok), ..
+            } = &it.kind
+            else {
+                continue;
+            };
+            if tok.kind != Kind::Symbol || tok.text.starts_with("@hv_") {
+                continue;
+            }
+            let cls = tok.text.as_str();
+            if is_known_class(cls) || user_classes.iter().any(|u| u == cls) {
+                continue;
+            }
+            out.push(UnknownClass {
+                class: cls.to_string(),
+                pos: tok.start,
+                canvas: c.id,
+                ordinal: it.ordinal,
+                x: it.x,
+                y: it.y,
+                suggestion: suggest_class(cls, user_classes),
+            });
+        }
+    }
+    out
+}
+
+/// Where in the ROOT canvas of a file something is (the driver's lowering messages speak of
+/// `node N`, hvcc's object ordinal, and of connections between ordinals).
+impl PdFile {
+    /// `true` when ordinals of the root canvas are also the lowering's node numbers: a root
+    /// canvas with no sub-patch box (a flattened or inlined one renumbers the nodes).
+    pub fn root_is_flat(&self) -> bool {
+        self.canvases
+            .first()
+            .is_some_and(|c| c.items.iter().all(|i| !matches!(i.kind, ItemKind::Sub(_))))
+    }
+
+    /// The item with ordinal `n` in the root canvas.
+    pub fn root_item(&self, n: usize) -> Option<&Item> {
+        self.canvases.first()?.items.get(n)
+    }
+
+    /// The class of an `#X obj` item (`None` for any other item or an empty box).
+    pub fn item_class(item: &Item) -> Option<&str> {
+        match &item.kind {
+            ItemKind::Obj {
+                class: Some(tok), ..
+            } => Some(tok.text.as_str()),
+            _ => None,
+        }
+    }
+
+    /// The first `#X obj` of the root canvas whose class is `class`.
+    pub fn root_item_of_class(&self, class: &str) -> Option<&Item> {
+        self.canvases
+            .first()?
+            .items
+            .iter()
+            .find(|i| Self::item_class(i) == Some(class))
+    }
+
+    /// The `#X connect` of the root canvas from ordinal `src` to ordinal `dst`, inlet `inlet`.
+    pub fn root_connect(&self, src: usize, dst: usize, inlet: usize) -> Option<&Connect> {
+        self.canvases
+            .first()?
+            .connects
+            .iter()
+            .find(|c| c.src == src && c.dst == dst && c.inlet == inlet)
+    }
+
+    /// Line `line` (1-based) of the source, without its line ending.
+    pub fn source_line(&self, line: u32) -> Option<&str> {
+        let n = (line as usize).checked_sub(1)?;
+        self.src
+            .split('\n')
+            .nth(n)
+            .map(|l| l.strip_suffix('\r').unwrap_or(l))
+    }
+}
+
+/// Classes of vanilla Pd / hvcc whose outlets are ALL signal outlets. A deliberately short list:
+/// `snapshot~`, `env~`, `bang~`, `sigmund~`, `fft~` and the like have control outlets and are not in it.
+#[rustfmt::skip]
+const SIGNAL_OUTLET_CLASSES: &[&str] = &[
+    "osc~", "phasor~", "noise~", "cos~", "tabosc4~", "sig~", "*~", "+~", "-~", "/~", "max~", "min~",
+    "clip~", "wrap~", "abs~", "sqrt~", "rsqrt~", "q8_sqrt~", "q8_rsqrt~", "exp~", "log~", "pow~",
+    "mtof~", "ftom~", "dbtorms~", "rmstodb~", "powtodb~", "dbtopow~", "lop~", "hip~", "bp~", "vcf~",
+    "slop~", "biquad~", "rpole~", "rzero~", "rzero_rev~", "cpole~", "czero~", "czero_rev~", "line~",
+    "vline~", "delread~", "delread4~", "vd~", "tabread~", "tabread4~", "adc~", "r~", "receive~",
+    "catch~", "==~", "!=~", ">~", "<~", ">=~", "<=~",
+];
+
+/// Classes of vanilla Pd / hvcc with NO signal inlet: every inlet takes messages only. Again short
+/// and certain (a class whose first inlet can take a signal in some form is not in it).
+#[rustfmt::skip]
+const CONTROL_INLET_CLASSES: &[&str] = &[
+    "print", "f", "float", "i", "int", "symbol", "bang", "b", "sel", "select", "route", "pack",
+    "unpack", "trigger", "t", "spigot", "moses", "until", "makefilename", "change", "swap", "value",
+    "v", "delay", "del", "metro", "line", "timer", "pipe", "makenote", "stripnote", "poly", "bag",
+    "random", "loadbang", "list", "send", "s", "receive", "r", "+", "-", "*", "/", "pow", "==",
+    "!=", ">", "<", ">=", "<=", "&", "&&", "|", "||", "%", "<<", ">>", "mod", "div", "wrap", "abs",
+    "sqrt", "exp", "log", "sin", "cos", "tan", "atan", "atan2", "mtof", "ftom", "powtodb", "dbtopow",
+    "rmstodb", "dbtorms", "max", "min", "clip", "midiin", "midiout", "noteout", "notein", "ctlin",
+    "ctlout", "pgmin", "pgmout", "bendin", "bendout", "touchin", "touchout", "tabread", "tabwrite",
+    "tabread4", "tabplay", "tabsend", "tabreceive", "bng", "tgl", "nbx", "hsl", "vsl", "hradio",
+    "vradio", "cnv",
+];
+
+/// A connection from a signal outlet to an inlet that takes messages only (Pd refuses it at load:
+/// "can't connect signal outlet to control inlet").
+#[derive(Debug, Clone, PartialEq)]
+pub struct SignalIntoControl {
+    /// The `#X connect` record.
+    pub pos: Pos,
+    pub canvas: CanvasId,
+    pub src: usize,
+    pub outlet: usize,
+    pub src_class: String,
+    pub dst: usize,
+    pub inlet: usize,
+    /// The destination box as written: its class and arguments (`print c06`), or `message box`.
+    pub dst_text: String,
+    pub dst_x: Option<f64>,
+    pub dst_y: Option<f64>,
+}
+
+/// Every connection of `f` (all canvases) from a signal outlet of a class in
+/// [`SIGNAL_OUTLET_CLASSES`] to a class in [`CONTROL_INLET_CLASSES`] or a message box.
+/// `user_classes` (abstraction names) shadow the built-ins and are skipped.
+pub fn signal_into_control(f: &PdFile, user_classes: &[String]) -> Vec<SignalIntoControl> {
+    let mut out = Vec::new();
+    for c in &f.canvases {
+        for k in &c.connects {
+            let (Some(s), Some(d)) = (c.items.get(k.src), c.items.get(k.dst)) else {
+                continue;
+            };
+            let Some(sc) = PdFile::item_class(s) else {
+                continue;
+            };
+            if !SIGNAL_OUTLET_CLASSES.contains(&sc) || user_classes.iter().any(|u| u == sc) {
+                continue;
+            }
+            let dst_text = match &d.kind {
+                ItemKind::Obj {
+                    class: Some(t),
+                    args,
+                } => {
+                    if !CONTROL_INLET_CLASSES.contains(&t.text.as_str())
+                        || user_classes.contains(&t.text)
+                    {
+                        continue;
+                    }
+                    let mut s = t.text.clone();
+                    for a in args {
+                        s.push(' ');
+                        s.push_str(&a.text);
+                    }
+                    s
+                }
+                ItemKind::Msg { .. } => "message box".to_string(),
+                _ => continue,
+            };
+            out.push(SignalIntoControl {
+                pos: k.pos,
+                canvas: c.id,
+                src: k.src,
+                outlet: k.outlet,
+                src_class: sc.to_string(),
+                dst: k.dst,
+                inlet: k.inlet,
+                dst_text,
+                dst_x: d.x,
+                dst_y: d.y,
+            });
+        }
+    }
+    out
+}
+
 /// One `$` atom resolved as hvcc's `__resolve_object_args` does ([A16]), on the RAW token text:
 /// for each distinct `$(\d+)` found, every `\$m` is replaced by `vals[m]` (missing: `0`).
 /// `Ok(None)`: nothing to replace. Errors: the `$1` / `$10` prefix ambiguity (hvcc iterates a
@@ -4021,5 +4318,173 @@ mod fm9_tests {
         let p = parse_patch_file("t.pd", &t).expect("parses");
         assert!(p.nesting.is_empty());
         assert_eq!(p.arrays.len(), 1);
+    }
+}
+
+/// Cycle 97 (w1-cli0, D108): the object-class check and the position helpers of the public driver.
+#[cfg(test)]
+mod cli97_tests {
+    use super::*;
+
+    const HEAD: &str = "#N canvas 0 50 450 300 12;\n";
+
+    fn tree(body: &str) -> PdFile {
+        PdFile::parse("t.pd", &format!("{}{}", HEAD, body))
+    }
+
+    #[test]
+    fn hvcc_surface_vanilla_and_user_classes_are_known() {
+        for c in [
+            "osc~",
+            "dac~",
+            "adc~",
+            "lop~",
+            "+~",
+            "*",
+            "pack",
+            "r",
+            "s~",
+            "line",
+            "metro",
+            "f",
+            "float",
+            "print",
+            "expr~",
+            "fft~",
+            "tabread4~",
+            "snapshot~",
+            "cyclone/cosh~",
+            "cosh~",
+            "bng",
+            "tgl",
+            "sigmund~",
+            "text",
+            "array",
+            "list",
+            "clone",
+            "pd",
+        ] {
+            assert!(is_known_class(c), "{} should be known", c);
+        }
+        for c in ["oscc~", "frobnicate", "sin~", "OSC~", "", "osc ~"] {
+            assert!(!is_known_class(c), "{} should be unknown", c);
+        }
+    }
+
+    #[test]
+    fn every_class_hvcc_has_a_library_file_for_is_known() {
+        for (n, ..) in HVCC_LIB_COST {
+            assert!(is_known_class(n), "{}", n);
+        }
+        for n in HVCC_PD_CLASSES {
+            assert!(is_known_class(n), "{}", n);
+        }
+    }
+
+    #[test]
+    fn unknown_classes_are_positioned_at_the_class_atom() {
+        let f = tree("#X obj 30 30 oscc~ 440;\n#X obj 30 60 dac~;\n#X obj 30 90 frobnicate 1 2;\n");
+        let u = unknown_classes(&f, &[]);
+        assert_eq!(u.len(), 2);
+        assert_eq!(
+            (u[0].class.as_str(), u[0].pos.line, u[0].pos.col),
+            ("oscc~", 2, 14)
+        );
+        assert_eq!((u[0].ordinal, u[0].x, u[0].y), (0, Some(30.0), Some(30.0)));
+        assert_eq!(u[0].suggestion.as_deref(), Some("osc~"));
+        assert_eq!(
+            (u[1].class.as_str(), u[1].pos.line, u[1].ordinal),
+            ("frobnicate", 4, 2)
+        );
+        assert_eq!(u[1].suggestion, None);
+    }
+
+    #[test]
+    fn a_user_abstraction_name_is_known() {
+        let f = tree("#X obj 30 30 voice 1;\n");
+        assert_eq!(unknown_classes(&f, &[]).len(), 1);
+        assert!(unknown_classes(&f, &["voice".to_string()]).is_empty());
+    }
+
+    #[test]
+    fn boxes_that_are_not_a_class_are_skipped() {
+        let f = tree(
+            "#X obj 30 30;\n#X obj 30 60 0.5;\n#X obj 30 90 \\$1;\n#X msg 30 120 oscc~;\n#X text 30 150 oscc~;\n#X floatatom 30 180 5 0 0 0 - - -;\n",
+        );
+        assert!(unknown_classes(&f, &[]).is_empty());
+    }
+
+    #[test]
+    fn sub_patches_are_searched_too() {
+        let f = tree("#N canvas 0 0 100 100 sub 0;\n#X obj 5 5 fooo;\n#X restore 30 30 pd sub;\n");
+        let u = unknown_classes(&f, &[]);
+        assert_eq!(u.len(), 1);
+        assert_eq!(
+            (u[0].class.as_str(), u[0].canvas, u[0].ordinal),
+            ("fooo", 1, 0)
+        );
+    }
+
+    #[test]
+    fn suggestions_are_the_nearest_known_class() {
+        assert_eq!(suggest_class("oscc~", &[]).as_deref(), Some("osc~"));
+        assert_eq!(suggest_class("phasr~", &[]).as_deref(), Some("phasor~"));
+        assert_eq!(suggest_class("metr", &[]).as_deref(), Some("metro"));
+        assert_eq!(suggest_class("xyzzy_plugh", &[]), None);
+        assert_eq!(
+            suggest_class("voic", &["voice".to_string()]).as_deref(),
+            Some("voice")
+        );
+        // a short name needs an exact edit: no wild guess for `q`
+        assert_eq!(suggest_class("qqq", &[]), None);
+    }
+
+    #[test]
+    fn a_signal_outlet_into_a_control_only_box_is_found() {
+        let f = tree(
+            "#X obj 30 30 osc~ 440;\n#X obj 30 70 print c06;\n#X obj 30 110 dac~;\n\
+             #X msg 100 30 0.5;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X connect 3 0 1 0;\n\
+             #X connect 0 0 3 0;\n",
+        );
+        let s = signal_into_control(&f, &[]);
+        assert_eq!(s.len(), 2);
+        assert_eq!((s[0].pos.line, s[0].pos.col), (6, 1));
+        assert_eq!((s[0].src, s[0].outlet, s[0].dst), (0, 0, 1));
+        assert_eq!(s[0].src_class, "osc~");
+        assert_eq!(s[0].dst_text, "print c06");
+        assert_eq!((s[0].dst_x, s[0].dst_y), (Some(30.0), Some(70.0)));
+        assert_eq!(s[1].dst_text, "message box");
+        // a user abstraction of that name shadows the built-in
+        assert!(signal_into_control(&f, &["print".to_string(), "osc~".to_string()]).is_empty());
+    }
+
+    #[test]
+    fn valid_signal_and_message_connections_are_not_reported() {
+        // message box into a signal inlet, signal into signal objects, a control object into a
+        // control object, and a signal object with a control outlet (snapshot~) are all fine
+        let f = tree(
+            "#X obj 30 30 osc~ 440;\n#X msg 120 30 0.5;\n#X obj 30 70 *~;\n#X obj 30 110 dac~;\n\
+             #X obj 200 30 snapshot~;\n#X obj 200 70 print s;\n#X obj 200 110 f;\n\
+             #X connect 0 0 2 0;\n#X connect 1 0 2 1;\n#X connect 2 0 3 0;\n#X connect 2 0 4 0;\n\
+             #X connect 4 0 5 0;\n#X connect 6 0 5 0;\n",
+        );
+        assert!(signal_into_control(&f, &[]).is_empty());
+    }
+
+    #[test]
+    fn position_helpers_read_the_root_canvas() {
+        let f = tree("#X obj 30 30 osc~ 440;\n#X obj 30 70 dac~;\n#X connect 0 0 1 5;\n");
+        assert!(f.root_is_flat());
+        assert_eq!(f.root_item(1).and_then(PdFile::item_class), Some("dac~"));
+        assert_eq!(f.root_item_of_class("dac~").map(|i| i.ordinal), Some(1));
+        assert!(f.root_item_of_class("nope").is_none());
+        let c = f.root_connect(0, 1, 5).expect("the connect");
+        assert_eq!((c.pos.line, c.pos.col), (4, 1));
+        assert!(f.root_connect(0, 1, 0).is_none());
+        assert_eq!(f.source_line(4), Some("#X connect 0 0 1 5;"));
+        assert_eq!(f.source_line(0), None);
+        assert_eq!(f.source_line(99), None);
+        let g = tree("#N canvas 0 0 1 1 s 0;\n#X restore 10 10 pd s;\n");
+        assert!(!g.root_is_flat());
     }
 }

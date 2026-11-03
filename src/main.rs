@@ -1,11 +1,20 @@
 //! pdlang command-line driver.
 //!
-//! Every command compiles a `.pd` patch given on the command line:
+//! The public interface is the clang-style driver in [`driver`] (cycle 97, PLAN D108):
+//!
+//! ```text
+//! pdlang [options] <file.pd>        # -c | -S | -emit-llvm, -o, --target=, -O<n>, -g, -MD, ...
+//! pdlang --help | --version
+//! ```
+//!
+//! Beside it stay the internal commands the test harness drives. They print the parse dump and
+//! the whole IR on stdout, use their own exit codes (13 unreadable, 14 parse error, 15 refused,
+//! 2 usage) and their output is byte-stable on purpose:
 //!
 //! ```text
 //! pdlang render-emit-mul[-wasm|-arm] <file.pd> <out.o> [out.ll] [options]
 //! pdlang render-emit-ctx[-wasm|-arm] <file.pd> <out.o> [out.ll] [options]
-//! pdlang --version
+//! pdlang dev <command> ...
 //! ```
 //!
 //! `render-emit-mul*` emits the `pdlang_render` module (the whole render in one
@@ -18,9 +27,11 @@
 //! one per `noise~` in file order) and `--max-sample-rate[=]<hz>` (the compile-time
 //! capacity of every `delwrite~` table; default 96000, 48000 on ARM).
 //!
-//! The command names are internal test commands; the clang-style driver comes
-//! later (Plan D57). No args, `--help`/`-h` and an unknown command print the usage
-//! to stderr and exit 2 without writing any file.
+//! Any first argument that is not one of those commands goes to the driver, which handles
+//! `--help` (stdout, exit 0), no arguments (an error, exit 1) and an unknown command (an
+//! unknown option or a second input file: an error, exit 1), writing no file.
+
+mod driver;
 
 use inkwell::context::Context;
 use pdlang::slice0::{
@@ -40,7 +51,8 @@ fn main() -> ExitCode {
     ExitCode::from(run(&args))
 }
 
-/// The usage text printed (to stderr) for no / an unknown command and `--help`.
+/// The usage text of the internal commands (printed to stderr on a usage error of `dev` or of a
+/// `render-emit-*` command; the public `--help` is `driver::opts::HELP`).
 fn usage() -> String {
     "usage: pdlang <command> <file.pd> <out.o> [out.ll] [--noise-seed s1[,s2..]] \
      [--max-sample-rate <hz>]\n\
@@ -65,19 +77,7 @@ fn run(args: &[String]) -> u8 {
         Some("render-emit-ctx-wasm") => render_emit_mul(args, Target::Wasm, true),
         Some("render-emit-ctx-arm") => render_emit_mul(args, Target::Arm, true),
         Some("dev") => dev(args),
-        Some("--version") => {
-            println!("pdlang version {}", env!("CARGO_PKG_VERSION"));
-            0
-        }
-        Some("--help") | Some("-h") | None => {
-            eprint!("{}", usage());
-            EXIT_USAGE
-        }
-        Some(other) => {
-            eprintln!("pdlang: error: unknown command '{}'", other);
-            eprint!("{}", usage());
-            EXIT_USAGE
-        }
+        _ => driver::run(args.get(1..).unwrap_or(&[])),
     }
 }
 
@@ -441,13 +441,17 @@ mod tests {
             .collect()
     }
 
-    /// B35: no args, `--help`, `-h`, an unknown command and the deleted
-    /// fixed-output commands exit 2 and write NO file. Run in-process from a
-    /// fresh, empty working directory (one test: the cwd is process-global), so
-    /// any relative output path a regressed command took (as `--help` / `-o`
+    /// B35 (cycle 97, D108): the internal commands used wrongly (a missing argument, an unknown
+    /// `dev` command) exit 2; the driver's command-line errors (no input, an option it does not
+    /// know, a second input file, a deleted command name) exit 1; `--help` / `-h` exit 0. None
+    /// writes a file. Run in-process from a fresh, empty working directory (one test: the cwd is
+    /// process-global), so any relative output path a regressed command took (as `--help` / `-o`
     /// once were) would land in that directory.
     #[test]
-    fn usage_paths_exit_2_and_write_nothing() {
+    fn usage_paths_exit_codes_and_write_nothing() {
+        let _g = crate::driver::tests::CWD
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let base = std::env::var_os("KIROCREW_SCRATCH")
             .map(PathBuf::from)
             .unwrap_or_else(std::env::temp_dir);
@@ -456,29 +460,30 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let old = std::env::current_dir().unwrap();
         std::env::set_current_dir(&dir).unwrap();
-        let cases: &[&[&str]] = &[
-            &[],
-            &["--help"],
-            &["-h"],
-            &["-o"],
-            &["out.o"],
-            &["frobnicate", "x.pd", "y.o"],
-            &["render-emit", "a.o", "a.ll"],
-            &["render-emit-wasm", "a.o", "a.ll"],
-            &["render-emit-arm", "a.o", "a.ll"],
-            &["render-emit-patch", "x.pd", "a.o", "a.ll"],
-            &["render-emit-mul"],
-            &["render-emit-ctx-arm", "x.pd"],
+        let cases: &[(&[&str], u8)] = &[
+            (&[], 1),
+            (&["--help"], 0),
+            (&["-h"], 0),
+            (&["-o"], 1),
+            (&["out.o"], 1),
+            (&["frobnicate", "x.pd", "y.o"], 1),
+            (&["render-emit", "a.o", "a.ll"], 1),
+            (&["render-emit-wasm", "a.o", "a.ll"], 1),
+            (&["render-emit-arm", "a.o", "a.ll"], 1),
+            (&["render-emit-patch", "x.pd", "a.o", "a.ll"], 1),
+            (&["render-emit-mul"], EXIT_USAGE),
+            (&["render-emit-ctx-arm", "x.pd"], EXIT_USAGE),
+            (&["dev"], EXIT_USAGE),
         ];
-        let codes: Vec<u8> = cases.iter().map(|c| run(&argv(c))).collect();
+        let codes: Vec<u8> = cases.iter().map(|(c, _)| run(&argv(c))).collect();
         let left: Vec<_> = std::fs::read_dir(&dir)
             .unwrap()
             .map(|e| e.unwrap().file_name())
             .collect();
         std::env::set_current_dir(&old).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
-        for (c, code) in cases.iter().zip(&codes) {
-            assert_eq!(*code, EXIT_USAGE, "argv {:?}", c);
+        for ((c, want), code) in cases.iter().zip(&codes) {
+            assert_eq!(code, want, "argv {:?}", c);
         }
         assert!(left.is_empty(), "usage paths wrote files: {:?}", left);
     }

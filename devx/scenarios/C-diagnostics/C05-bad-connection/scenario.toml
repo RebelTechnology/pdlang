@@ -18,18 +18,19 @@ cause = "dac~ has inlets 0 and 1 (two, because it has no arguments); there is no
 fix = "connect to inlet 0 or 1"
 vanilla_pd = "N/A in v0 (not installed); Pd reports the connection as failed"
 reference_for_convention = "clang on c05_ref.c: `error: no member named 'z' in 'struct c05_s'` with caret and the member access underlined"
+cycle97_change = "Cycle 97 (pdlang steps only): the pdlang step uses the clang-style driver, `pdlang -c <patch> -o <object>`, as `pdlang --help` (stdout) gives it, in place of the internal `render-emit-ctx` command of the baseline. The hvcc and clang steps and every check are unchanged."
 
 [tools.pdlang]
-docs_allowed = "pdlang --help: the command is render-emit-ctx."
+docs_allowed = "pdlang --help (on stdout): `pdlang -c <file.pd> -o <file.o>`."
 files = ["c05_badinlet.pd", "c05_badoutlet.pd"]
 artifacts = ["c05_badinlet.o"]
 [[tools.pdlang.steps]]
 id = "build"
-cmd = "pdlang render-emit-ctx c05_badinlet.pd c05_badinlet.o"
+cmd = "pdlang -c c05_badinlet.pd -o c05_badinlet.o"
 decisive = true
 [[tools.pdlang.steps]]
 id = "build_outlet"
-cmd = "pdlang render-emit-ctx c05_badoutlet.pd c05_badoutlet.o"
+cmd = "pdlang -c c05_badoutlet.pd -o c05_badoutlet.o"
 
 [tools.hvcc]
 docs_allowed = "hvcc --help."

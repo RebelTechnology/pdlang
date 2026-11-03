@@ -1,0 +1,519 @@
+//! Command-line parsing of the public driver (`pdlang [options] <file.pd>`), clang's conventions.
+//!
+//! The grammar is small and strict: every argument is either an option listed in [`HELP`] or the
+//! one input file. An unknown option, a missing option value, a second input file and a missing
+//! input are errors (`pdlang: error: ...`, exit 1) before anything is read or written.
+
+/// What the driver is asked to produce.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    /// `-c` (the default): an object file, or with `-emit-llvm` bitcode.
+    Object,
+    /// `-S`: assembly, or with `-emit-llvm` textual LLVM IR.
+    Assembly,
+}
+
+/// The `--target` of a compile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Target {
+    /// The host (the default).
+    Native,
+    /// `wasm32-unknown-unknown`.
+    Wasm,
+    /// `thumbv7em-none-eabihf` (Cortex-M4F, hard-float calling convention).
+    Arm,
+}
+
+/// A parsed compile request.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Options {
+    pub input: String,
+    /// `-o`; `None` = `<input stem>.<ext>` in the current directory.
+    pub output: Option<String>,
+    pub action: Action,
+    pub emit_llvm: bool,
+    pub target: Target,
+    /// `-O<n>`: accepted and recorded; it changes nothing yet (docs/CLI.md).
+    pub opt_level: Option<u8>,
+    /// `-g`: accepted and recorded; no debug information is emitted yet.
+    pub debug: bool,
+    pub verbose: bool,
+    /// `-MD`.
+    pub depfile: bool,
+    /// `-MF <file>` (requires `-MD`).
+    pub depfile_path: Option<String>,
+    /// `-emit-header[=<file>]`: `Some(None)` = the default path.
+    pub emit_header: Option<Option<String>>,
+    /// `-fdiagnostics-format=json`.
+    pub diag_json: bool,
+    /// `--max-sample-rate`: the compile-time capacity of every `delwrite~` table.
+    pub max_sample_rate: Option<u32>,
+    /// `--noise-seed` / `--random-seed`: the seeds hvcc's generated C passes to `cRandom_init`.
+    pub noise_seeds: Option<Vec<i64>>,
+    pub random_seeds: Option<Vec<i64>>,
+}
+
+/// What the command line asks for.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Parsed {
+    Help,
+    Version,
+    Compile(Box<Options>),
+}
+
+/// A command-line error: `pdlang: error: <message>` plus optional `pdlang: note:` lines.
+#[derive(Debug, Clone, PartialEq)]
+pub struct UsageError {
+    pub message: String,
+    pub notes: Vec<String>,
+}
+
+fn err(message: impl Into<String>) -> UsageError {
+    UsageError {
+        message: message.into(),
+        notes: Vec::new(),
+    }
+}
+
+/// The text of `pdlang --help` (standard output, exit 0).
+pub const HELP: &str = "\
+OVERVIEW: pdlang - a compiler for Pure Data patches
+
+USAGE: pdlang [options] <file.pd>
+
+Compiles one patch to an object file (-c, the default), to assembly (-S) or to LLVM IR
+(-emit-llvm). The object exports pdlang's persistent-state ABI: pdlang_ctx_size,
+pdlang_init and pdlang_process, plus pdlang_send_message, pdlang_param_info and
+pdlang_process_in when the patch has host messages, parameters or audio input
+(docs/STATE-ABI.md). No flag selects another ABI. -emit-header writes a C header that
+declares the entry points of the object. There is no link step.
+
+OPTIONS:
+  -c                      Compile to an object file (the default).
+  -S                      Compile to assembly. With -emit-llvm: textual LLVM IR.
+  -emit-llvm              Emit LLVM IR. With -c: bitcode (.bc). With -S: text (.ll).
+  -o <file>               Write the output to <file>. With -S, '-' is standard output.
+                          Default: the input's name with .o, .s, .bc or .ll, in the
+                          current directory.
+  --target=<triple>       wasm32, thumbv7em-none-eabihf (Cortex-M4F, hard float), or the
+                          host triple (the default).
+  -O0, -O1, -O2, -O3      Accepted. The level changes nothing yet: the same code is
+                          generated at every level.
+  -g                      Accepted. No debug information is emitted yet.
+  -MD                     Write a make dependency file next to the output (<output>.d):
+                          the patch and every abstraction it loads.
+  -MF <file>              With -MD, write the dependency file to <file>.
+  -emit-header[=<file>]   Also write a C header for the object (default: the output's
+                          name with .h).
+  -fdiagnostics-format=<clang|json>
+                          Diagnostics as 'file:line:col: error: message' (the default) or
+                          as one line of JSON on standard error.
+  --max-sample-rate=<hz>  Compile-time capacity of every delwrite~ table (default 96000;
+                          48000 for thumbv7em).
+  --noise-seed=<s1,s2,..> The seeds hvcc passed to cRandom_init for each noise~, in file
+                          order, to reproduce an hvcc build.
+  --random-seed=<s1,..>   The same for each random object.
+  -v                      Print the version and the target to standard error.
+  --version               Print the version and exit.
+  -h, --help              Print this help and exit.
+
+EXIT STATUS: 0 on success, 1 on any error. A compile prints nothing on success, apart from
+'pdlang: warning:' lines for a few constructs (a receive nothing sends to), and a failed
+compile leaves no output file.
+";
+
+/// Every option name, for the "did you mean" note.
+const KNOWN: &[&str] = &[
+    "-c",
+    "-S",
+    "-emit-llvm",
+    "-o",
+    "--target=",
+    "-O0",
+    "-O1",
+    "-O2",
+    "-O3",
+    "-g",
+    "-MD",
+    "-MF",
+    "-emit-header",
+    "-fdiagnostics-format=",
+    "--max-sample-rate",
+    "--noise-seed",
+    "--random-seed",
+    "-v",
+    "--version",
+    "--help",
+    "-h",
+];
+
+/// The option an unknown `arg` most likely meant: the one whose name ends with it
+/// (`--sample-rate` -> `--max-sample-rate`) or differs only in case.
+fn suggestion(arg: &str) -> Option<&'static str> {
+    let bare = arg.split('=').next().unwrap_or(arg).trim_start_matches('-');
+    if bare.len() < 3 {
+        return None;
+    }
+    KNOWN.iter().copied().find(|k| {
+        let kb = k.trim_start_matches('-').trim_end_matches('=');
+        kb.len() > 2 && (kb.ends_with(bare) || kb.eq_ignore_ascii_case(bare))
+    })
+}
+
+/// The target a `--target` value names. `host_triple` is the host's default triple.
+pub fn parse_target(value: &str, host_triple: &str) -> Result<Target, UsageError> {
+    match value {
+        "wasm32" | "wasm32-unknown-unknown" => Ok(Target::Wasm),
+        "thumbv7em-none-eabihf" | "thumbv7em-none-unknown-eabihf" => Ok(Target::Arm),
+        v if v == host_triple => Ok(Target::Native),
+        v => Err(UsageError {
+            message: format!("unknown target triple '{}'", v),
+            notes: vec![format!(
+                "the targets are: wasm32, thumbv7em-none-eabihf and the host triple ({})",
+                host_triple
+            )],
+        }),
+    }
+}
+
+fn parse_seeds(flag: &str, value: &str) -> Result<Vec<i64>, UsageError> {
+    value
+        .split(',')
+        .map(|t| t.trim().parse::<i64>())
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| err(format!("invalid value '{}' in '{}': {}", value, flag, e)))
+}
+
+fn parse_hz(value: &str) -> Result<u32, UsageError> {
+    let hz: u32 = value.trim().parse().map_err(|e| {
+        err(format!(
+            "invalid value '{}' in '--max-sample-rate': {}",
+            value, e
+        ))
+    })?;
+    if hz == 0 || hz > i32::MAX as u32 {
+        return Err(err(format!(
+            "invalid value '{}' in '--max-sample-rate': must be 1..2147483647",
+            value
+        )));
+    }
+    Ok(hz)
+}
+
+/// Parse `args` (argv without the program name). `host_triple` is the host's default triple.
+pub fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageError> {
+    let mut o = Options {
+        input: String::new(),
+        output: None,
+        action: Action::Object,
+        emit_llvm: false,
+        target: Target::Native,
+        opt_level: None,
+        debug: false,
+        verbose: false,
+        depfile: false,
+        depfile_path: None,
+        emit_header: None,
+        diag_json: false,
+        max_sample_rate: None,
+        noise_seeds: None,
+        random_seeds: None,
+    };
+    let mut inputs: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        let a = args[i].as_str();
+        // `-o x`, `-MF x`, `-target x`, `--target x`: the value is the next argument.
+        let mut sep_value = |name: &str| -> Result<String, UsageError> {
+            i += 1;
+            args.get(i).cloned().ok_or_else(|| {
+                err(format!(
+                    "argument to '{}' is missing (expected 1 value)",
+                    name
+                ))
+            })
+        };
+        match a {
+            "--help" | "-h" => return Ok(Parsed::Help),
+            "--version" => return Ok(Parsed::Version),
+            "-c" => o.action = Action::Object,
+            "-S" => o.action = Action::Assembly,
+            "-emit-llvm" | "--emit-llvm" => o.emit_llvm = true,
+            "-g" => o.debug = true,
+            "-v" => o.verbose = true,
+            "-MD" => o.depfile = true,
+            "-emit-header" | "--emit-header" => o.emit_header = Some(None),
+            "-O0" | "-O1" | "-O2" | "-O3" => o.opt_level = Some(a.as_bytes()[2] - b'0'),
+            "-o" => o.output = Some(sep_value("-o")?),
+            "-MF" => o.depfile_path = Some(sep_value("-MF")?),
+            "-target" | "--target" => o.target = parse_target(&sep_value(a)?, host_triple)?,
+            "--max-sample-rate" => o.max_sample_rate = Some(parse_hz(&sep_value(a)?)?),
+            "--noise-seed" => o.noise_seeds = Some(parse_seeds(a, &sep_value(a)?)?),
+            "--random-seed" => o.random_seeds = Some(parse_seeds(a, &sep_value(a)?)?),
+            _ if a.starts_with("--target=") => {
+                o.target = parse_target(&a["--target=".len()..], host_triple)?
+            }
+            _ if a.starts_with("--max-sample-rate=") => {
+                o.max_sample_rate = Some(parse_hz(&a["--max-sample-rate=".len()..])?)
+            }
+            _ if a.starts_with("--noise-seed=") => {
+                o.noise_seeds = Some(parse_seeds("--noise-seed", &a["--noise-seed=".len()..])?)
+            }
+            _ if a.starts_with("--random-seed=") => {
+                o.random_seeds = Some(parse_seeds("--random-seed", &a["--random-seed=".len()..])?)
+            }
+            _ if a.starts_with("-emit-header=") || a.starts_with("--emit-header=") => {
+                let v = a.split_once('=').map(|(_, v)| v).unwrap_or("");
+                if v.is_empty() {
+                    return Err(err(format!("argument to '{}' is missing", a)));
+                }
+                o.emit_header = Some(Some(v.to_string()));
+            }
+            _ if a.starts_with("-fdiagnostics-format=") => {
+                match &a["-fdiagnostics-format=".len()..] {
+                    "clang" => o.diag_json = false,
+                    "json" => o.diag_json = true,
+                    v => {
+                        return Err(err(format!(
+                            "invalid value '{}' in '-fdiagnostics-format={}'",
+                            v, v
+                        )))
+                    }
+                }
+            }
+            _ if a.starts_with("-o") && a.len() > 2 => {
+                // clang's joined form: `-ofile.o`.
+                o.output = Some(a[2..].to_string());
+            }
+            _ if a.starts_with('-') && a.len() > 1 => {
+                let mut e = err(format!("unknown argument: '{}'", a));
+                if let Some(s) = suggestion(a) {
+                    let s = s.trim_end_matches('=');
+                    e.notes.push(format!("did you mean '{}'?", s));
+                }
+                return Err(e);
+            }
+            _ => inputs.push(a.to_string()),
+        }
+        i += 1;
+    }
+    match inputs.len() {
+        0 => return Err(err("no input file")),
+        1 => o.input = inputs.remove(0),
+        _ => {
+            return Err(UsageError {
+                message: format!("more than one input file: {}", quoted(&inputs)),
+                notes: vec!["pdlang compiles one patch at a time".to_string()],
+            })
+        }
+    }
+    if o.depfile_path.is_some() && !o.depfile {
+        return Err(err("'-MF' needs '-MD'"));
+    }
+    if o.output.as_deref() == Some("-") {
+        if o.action != Action::Assembly {
+            return Err(err(
+                "cannot write an object or bitcode file to standard output; use -S or a file name",
+            ));
+        }
+        if o.depfile && o.depfile_path.is_none() {
+            return Err(err(
+                "'-MD' needs '-MF <file>' when the output is standard output",
+            ));
+        }
+        if matches!(o.emit_header, Some(None)) {
+            return Err(err(
+                "'-emit-header' needs '-emit-header=<file>' when the output is standard output",
+            ));
+        }
+    }
+    Ok(Parsed::Compile(Box::new(o)))
+}
+
+fn quoted(v: &[String]) -> String {
+    v.iter()
+        .map(|s| format!("'{}'", s))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HOST: &str = "x86_64-pc-linux-gnu";
+
+    fn p(a: &[&str]) -> Result<Parsed, UsageError> {
+        let v: Vec<String> = a.iter().map(|s| s.to_string()).collect();
+        parse(&v, HOST)
+    }
+
+    fn opts(a: &[&str]) -> Options {
+        match p(a).expect("parses") {
+            Parsed::Compile(o) => *o,
+            other => panic!("not a compile: {:?}", other),
+        }
+    }
+
+    fn msg(a: &[&str]) -> String {
+        p(a).expect_err("is an error").message
+    }
+
+    #[test]
+    fn defaults_are_a_native_object() {
+        let o = opts(&["x.pd"]);
+        assert_eq!(o.input, "x.pd");
+        assert_eq!(o.action, Action::Object);
+        assert!(!o.emit_llvm);
+        assert_eq!(o.target, Target::Native);
+        assert_eq!(o.output, None);
+    }
+
+    #[test]
+    fn help_and_version_win() {
+        assert_eq!(p(&["--help"]), Ok(Parsed::Help));
+        assert_eq!(p(&["-h"]), Ok(Parsed::Help));
+        assert_eq!(p(&["x.pd", "--version"]), Ok(Parsed::Version));
+    }
+
+    #[test]
+    fn o_takes_a_value_in_any_position_and_joined() {
+        assert_eq!(opts(&["-o", "a.o", "x.pd"]).output.as_deref(), Some("a.o"));
+        assert_eq!(opts(&["x.pd", "-o", "a.o"]).output.as_deref(), Some("a.o"));
+        assert_eq!(opts(&["x.pd", "-oa.o"]).output.as_deref(), Some("a.o"));
+        assert_eq!(
+            msg(&["x.pd", "-o"]),
+            "argument to '-o' is missing (expected 1 value)"
+        );
+    }
+
+    #[test]
+    fn actions_and_llvm() {
+        let o = opts(&["-S", "-emit-llvm", "x.pd"]);
+        assert_eq!((o.action, o.emit_llvm), (Action::Assembly, true));
+        let o = opts(&["-c", "x.pd", "-emit-llvm"]);
+        assert_eq!((o.action, o.emit_llvm), (Action::Object, true));
+    }
+
+    #[test]
+    fn targets() {
+        assert_eq!(opts(&["--target=wasm32", "x.pd"]).target, Target::Wasm);
+        assert_eq!(
+            opts(&["--target", "thumbv7em-none-eabihf", "x.pd"]).target,
+            Target::Arm
+        );
+        assert_eq!(opts(&["-target", HOST, "x.pd"]).target, Target::Native);
+        let e = p(&["--target=mips", "x.pd"]).unwrap_err();
+        assert_eq!(e.message, "unknown target triple 'mips'");
+        assert!(e.notes[0].contains("wasm32"));
+    }
+
+    #[test]
+    fn opt_levels_and_debug_are_accepted() {
+        for (f, n) in [("-O0", 0), ("-O1", 1), ("-O2", 2), ("-O3", 3)] {
+            assert_eq!(opts(&[f, "x.pd"]).opt_level, Some(n));
+        }
+        assert!(opts(&["-g", "x.pd"]).debug);
+        assert!(msg(&["-O4", "x.pd"]).contains("unknown argument: '-O4'"));
+    }
+
+    #[test]
+    fn unknown_option_is_named_and_gets_a_suggestion() {
+        let e = p(&["--sample-rate", "48000", "x.pd"]).unwrap_err();
+        assert_eq!(e.message, "unknown argument: '--sample-rate'");
+        assert_eq!(e.notes, vec!["did you mean '--max-sample-rate'?"]);
+        let e = p(&["--block-size", "64", "x.pd"]).unwrap_err();
+        assert_eq!(e.message, "unknown argument: '--block-size'");
+        assert!(e.notes.is_empty());
+        assert!(p(&["-frobnicate", "x.pd"]).is_err());
+    }
+
+    #[test]
+    fn input_count_is_exactly_one() {
+        assert_eq!(msg(&[]), "no input file");
+        assert_eq!(msg(&["-c"]), "no input file");
+        assert!(msg(&["a.pd", "b.pd"]).starts_with("more than one input file: 'a.pd', 'b.pd'"));
+        assert!(msg(&["render-emit-ctx2", "a.pd", "a.o"]).contains("more than one input file"));
+    }
+
+    #[test]
+    fn dependency_file_options() {
+        let o = opts(&["-MD", "-MF", "d.d", "x.pd"]);
+        assert!(o.depfile);
+        assert_eq!(o.depfile_path.as_deref(), Some("d.d"));
+        assert_eq!(msg(&["-MF", "d.d", "x.pd"]), "'-MF' needs '-MD'");
+    }
+
+    #[test]
+    fn diagnostics_format() {
+        assert!(opts(&["-fdiagnostics-format=json", "x.pd"]).diag_json);
+        assert!(!opts(&["-fdiagnostics-format=clang", "x.pd"]).diag_json);
+        assert_eq!(
+            msg(&["-fdiagnostics-format=sarif", "x.pd"]),
+            "invalid value 'sarif' in '-fdiagnostics-format=sarif'"
+        );
+    }
+
+    #[test]
+    fn header_option() {
+        assert_eq!(opts(&["-emit-header", "x.pd"]).emit_header, Some(None));
+        assert_eq!(
+            opts(&["-emit-header=a.h", "x.pd"]).emit_header,
+            Some(Some("a.h".to_string()))
+        );
+    }
+
+    #[test]
+    fn hvcc_compatible_value_options() {
+        let o = opts(&[
+            "--max-sample-rate",
+            "48000",
+            "--noise-seed=1,-2",
+            "--random-seed",
+            "7",
+            "x.pd",
+        ]);
+        assert_eq!(o.max_sample_rate, Some(48000));
+        assert_eq!(o.noise_seeds, Some(vec![1, -2]));
+        assert_eq!(o.random_seeds, Some(vec![7]));
+        assert!(msg(&["--max-sample-rate=0", "x.pd"]).contains("must be 1..2147483647"));
+        assert!(msg(&["--noise-seed=a", "x.pd"]).contains("invalid value 'a'"));
+    }
+
+    #[test]
+    fn standard_output_needs_a_text_format() {
+        assert!(p(&["-S", "-o", "-", "x.pd"]).is_ok());
+        assert!(msg(&["-o", "-", "x.pd"]).contains("cannot write an object"));
+        assert!(msg(&["-S", "-o", "-", "-MD", "x.pd"]).contains("'-MD' needs '-MF"));
+    }
+
+    #[test]
+    fn help_text_names_every_documented_option() {
+        for k in [
+            "-c",
+            "-S",
+            "-emit-llvm",
+            "-o <file>",
+            "--target=",
+            "-O0",
+            "-O3",
+            "-g",
+            "-MD",
+            "-MF",
+            "-emit-header",
+            "-fdiagnostics-format=",
+            "--max-sample-rate",
+            "--noise-seed",
+            "--random-seed",
+            "-v",
+            "--version",
+            "--help",
+        ] {
+            assert!(HELP.contains(k), "--help lacks {}", k);
+        }
+        assert!(
+            HELP.lines().all(|l| l.len() <= 100),
+            "a help line is too long"
+        );
+    }
+}
