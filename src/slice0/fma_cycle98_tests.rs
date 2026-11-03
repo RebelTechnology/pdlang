@@ -27,6 +27,7 @@ fn ir_of(p: &Patch) -> String {
     let ctx = Context::create();
     let m = build_module_from_graph(&ctx, "m", p).unwrap_or_else(|e| panic!("lowers: {}", e));
     let ir = m.print_to_string().to_string();
+    drop(m);
     ir
 }
 

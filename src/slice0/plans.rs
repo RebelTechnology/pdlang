@@ -417,9 +417,10 @@ impl HvReduce {
                 .collect();
             if outs.is_empty() {
                 // FM01: no outlet connection when its turn comes -> removed with its connections.
-                for k in 0..conns.len() {
-                    if conns[k].alive && conns[k].dst == n.index && !cross(&conns[k]) {
-                        conns[k].alive = false;
+                for c in conns.iter_mut() {
+                    if c.alive && c.dst == n.index && canvas_of_node(c.src) == canvas_of_node(c.dst)
+                    {
+                        c.alive = false;
                     }
                 }
                 continue;
