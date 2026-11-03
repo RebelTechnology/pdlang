@@ -119,7 +119,7 @@ impl ControlPlan {
                 // hvcc's own error first: a signal binop inlet fed by a signal AND a control edge is
                 // HLangBinop's 'm' format (quotes paramsig-cycle59 [V2] lines 215-220: an ERROR).
                 if let Some(n) = mixed_binop_inlet(patch) {
-                    return Err(cerr(n, MIXED_INLET_REFUSAL));
+                    return Err(binop_mix_refusal(patch, n));
                 }
                 let n = patch
                     .nodes
@@ -148,7 +148,7 @@ impl ControlPlan {
                     Ok(q) => Ok(Some(queue_plan_with_signal_cells(patch, q))),
                     Err(qe) => {
                         if let Some(n) = mixed_binop_inlet(patch) {
-                            return Err(cerr(n, MIXED_INLET_REFUSAL));
+                            return Err(binop_mix_refusal(patch, n));
                         }
                         let n = patch
                             .nodes
@@ -306,7 +306,7 @@ impl ControlPlan {
                         let cause = if midi_decoupled(patch) {
                             "a MIDI object decouples the patch from the queue".to_string()
                         } else if let Some(n) = mixed_binop_inlet(patch) {
-                            cerr(n, MIXED_INLET_REFUSAL)
+                            binop_mix_refusal(patch, n)
                         } else {
                             param_coupling_failures(patch)
                                 .into_iter()
@@ -611,7 +611,7 @@ impl ControlPlan {
                 // shape hvcc rejects ("A binary operator cannot have both a signal and control connection to the same
                 // inlet"); the generic text below ("signal-only object") named the wrong cause.
                 if binop_inlet_is_mixed(patch, d, e.dst_inlet) {
-                    return Err(cerr(d, MIXED_INLET_REFUSAL));
+                    return Err(binop_mix_refusal(patch, d));
                 }
                 return Err(format!(
                     "control: message edge from `{}` (node {}) into the signal-only object `{}` \
@@ -1245,7 +1245,7 @@ pub(super) fn midi_signal_plan(
     if !param_coupling_ok_c67(patch) {
         // hvcc's own error first (HLangBinop's 'm' format, quotes paramsig-cycle59 [V2]).
         if let Some(n) = mixed_binop_inlet(patch) {
-            return Err(cerr(n, MIXED_INLET_REFUSAL));
+            return Err(binop_mix_refusal(patch, n));
         }
         let cause = param_coupling_failures(patch)
             .into_iter()
