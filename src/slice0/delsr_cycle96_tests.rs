@@ -278,7 +278,7 @@ fn alias_of_a_delay_read_is_the_same_sample() {
         right.extend_from_slice(&all[b * 128 + 64..b * 128 + 128]);
     }
     assert_eq!(l, right);
-    assert!(l.iter().any(|x| *x == 0.5));
+    assert!(l.contains(&0.5));
 }
 
 /// Cascaded delay lines with an s~ / r~ pair (the cascade gate is lifted, cycle 96 step 1): lowered when no delay-line object
@@ -329,7 +329,10 @@ fn cascade_with_sends() {
             (6, 0, 7, 1),
         ],
     );
-    let e = srp_of(&bad).err().expect("refused");
+    let e = match srp_of(&bad) {
+        Ok(_) => panic!("expected a refusal"),
+        Err(e) => e,
+    };
     assert!(
         e.contains("its input chain holds the delay-line object") && e.contains("(B15, cycle 96)"),
         "{}",
