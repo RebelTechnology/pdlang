@@ -453,6 +453,7 @@ pub fn queue_diag(patch: &Patch) -> Result<String, String> {
     let cyc = crate::control::drop_cyclone_bitwise_messages(&hvi);
     let cyc = crate::control::drop_plain_inlet_messages(&cyc).0;
     let cyc = crate::control::insert_cyclone_cmp_vars(&cyc);
+    let cyc = crate::control::expand_clip_controls(&cyc);
     let cyc = crate::control::insert_binop_vars(&cyc);
     let p = crate::control::desugar_gui(&cyc);
     crate::control::check_lowered_classes_env(&p, true, true)?;
@@ -482,6 +483,7 @@ pub fn queue_census(patch: &Patch) -> Vec<String> {
     let cyc = crate::control::drop_cyclone_bitwise_messages(&hvi);
     let cyc = crate::control::drop_plain_inlet_messages(&cyc).0;
     let cyc = crate::control::insert_cyclone_cmp_vars(&cyc);
+    let cyc = crate::control::expand_clip_controls(&cyc);
     let cyc = crate::control::insert_binop_vars(&cyc);
     let p = crate::control::desugar_gui(&cyc);
     crate::control::queue_census(&p)

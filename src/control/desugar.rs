@@ -686,6 +686,107 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
     p
 }
 
+/// Cycle 95 (w1-ctlsig, BACKLOG B70, quotes `harness/evidence/ctlsig-cycle95/hvcc_quotes95.txt` CS20-CS23): a `clip~` whose
+/// CONTROL inlets 1 (lower) / 2 (upper) take message edges is hvcc's libs/pd/clip~.pd taken literally:
+/// `inlet~ -> [min~ $2] -> [max~ $1] -> outlet~`, inlet 1 into the RIGHT inlet of the `max~`, inlet 2 into the right inlet of the
+/// `min~`, `$1` = lower (default 0), `$2` = upper (default 1). Each of the two binops then has a creation argument AND control
+/// messages in its right inlet (hv2ir's `fc`), which [`insert_binop_vars`] (run next) turns into a message-driven `sig~ <arg>`
+/// feeding the right inlet, exactly as it does for a user-written `min~ 1` / `max~ 0`. The `max~` keeps the clip~'s node index
+/// (its outlet carries the clip~'s edges), the `min~` is appended. Only the shape hvcc builds and the queue can drive is rewritten:
+/// signal edges only into inlet 0 (at least one), control edges only into inlets 1 / 2, numeric or absent creation arguments;
+/// anything else (a `clip~` with no control edge, a signal into inlet 1 / 2, a control edge into inlet 0, a symbol argument) is
+/// returned unchanged and keeps its diagnostics (B26). A patch with no such `clip~` is returned unchanged.
+pub fn expand_clip_controls(patch: &Patch) -> Patch {
+    let sig_src = |i: usize| {
+        patch
+            .node(i)
+            .map(|n| {
+                is_signal_obj(n) && !matches!(n.name.as_str(), "snapshot~" | "threshold~" | "env~")
+            })
+            .unwrap_or(false)
+    };
+    let mut todo: Vec<(usize, f64, f64)> = Vec::new();
+    for n in &patch.nodes {
+        if n.kind != NodeKind::Object || n.name != "clip~" {
+            continue;
+        }
+        let into = |inlet: usize| -> Vec<&Edge> {
+            patch
+                .edges
+                .iter()
+                .filter(|e| e.dst_node == n.index && e.dst_inlet == inlet)
+                .collect()
+        };
+        let (i0, i1, i2) = (into(0), into(1), into(2));
+        let any_other = patch
+            .edges
+            .iter()
+            .any(|e| e.dst_node == n.index && e.dst_inlet > 2);
+        let arg = |k: usize, d: f64| -> Option<f64> {
+            match n.args.get(k) {
+                None => Some(d),
+                Some(a) => a.as_num().filter(|v| v.is_finite()),
+            }
+        };
+        let (Some(lo), Some(hi)) = (arg(0, 0.0), arg(1, 1.0)) else {
+            continue;
+        };
+        if any_other
+            || (i1.is_empty() && i2.is_empty())
+            || i0.is_empty()
+            || !i0.iter().all(|e| sig_src(e.src_node))
+            || !i1.iter().chain(i2.iter()).all(|e| !sig_src(e.src_node))
+        {
+            continue;
+        }
+        todo.push((n.index, lo, hi));
+    }
+    if todo.is_empty() {
+        return patch.clone();
+    }
+    let mut p = patch.clone();
+    let first = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    for (min_idx, (clip, lo, hi)) in (first..).zip(todo) {
+        // The clip~ box becomes the `max~ $1` (its outlet edges stay as they are); the `min~ $2` is new.
+        if let Some(n) = p.nodes.iter_mut().find(|n| n.index == clip) {
+            n.name = "max~".to_string();
+            n.args = vec![Arg::Num(lo)];
+        }
+        p.nodes.push(Node {
+            index: min_idx,
+            kind: NodeKind::Object,
+            name: "min~".to_string(),
+            args: vec![Arg::Num(hi)],
+            body: Vec::new(),
+        });
+        for e in p.edges.iter_mut() {
+            if e.dst_node == clip {
+                match e.dst_inlet {
+                    // inlet~ -> min~ left
+                    0 => e.dst_node = min_idx,
+                    // the upper threshold -> min~ right
+                    2 => {
+                        e.dst_node = min_idx;
+                        e.dst_inlet = 1;
+                    }
+                    // the lower threshold -> max~ right (the clip~ node itself)
+                    _ => {}
+                }
+            }
+        }
+        p.edges.push(Edge {
+            src_node: min_idx,
+            src_outlet: 0,
+            dst_node: clip,
+            dst_inlet: 0,
+        });
+        if let Some(m) = patch.nesting.get(&clip).cloned() {
+            p.nesting.insert(min_idx, m);
+        }
+    }
+    p
+}
+
 /// Cycle 83 (B78 BF-2 / BF-5): the signal binops whose unconnected-inlet, non-number-argument and symbol-message
 /// forms pdlang lowers as pd2hv does (`pow~` keeps its earlier diagnostics: not verified).
 /// Cycle 90 adds the six cyclone comparisons ([`is_bf5_binop`]). Cycle 92 adds `+~` and `*~` (quotes92 BN01 BN02: the

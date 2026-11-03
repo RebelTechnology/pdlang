@@ -46,15 +46,17 @@ fn v(s: &[&str]) -> Vec<String> {
 /// Cycle 67 (w1-fm3 step 1): PARAM_SIGNAL_REFUSAL keeps its text and names the true cause after it.
 #[test]
 fn param_signal_refusal_names_the_failing_coupling() {
-    let to_phasor = "#N canvas 0 0 300 200 10;\n#X obj 10 10 r F @hv_param 0 1000 0;\n\
-                         #X obj 10 40 phasor~;\n#X obj 10 70 dac~;\n#X connect 0 0 1 1;\n\
-                         #X connect 1 0 2 0;\n#X connect 1 0 2 1;\n";
+    // Cycle 95 (w1-ctlsig, B70): a control `phasor~`'s phase inlet is a queue target now; the SIGNAL-rate form (an `osc~` into
+    // inlet 0, hvcc's `__phasor~f`) with a parameter into its phase inlet 1 is not lowered and keeps the refusal.
+    let to_phasor = "#N canvas 0 0 300 200 10;\n#X obj 10 10 r F @hv_param 0 1000 0;\n#X obj 10 20 osc~ 220;\n\
+                         #X obj 10 40 phasor~;\n#X obj 10 70 dac~;\n#X connect 0 0 2 1;\n#X connect 1 0 2 0;\n\
+                         #X connect 2 0 3 0;\n#X connect 2 0 3 1;\n";
     let e = ControlPlan::build(&parse_patch(to_phasor).unwrap()).unwrap_err();
     assert!(e.contains(PARAM_SIGNAL_REFUSAL), "{}", e);
     assert!(
         e.ends_with(
             "; the run-time control queue refuses it: a control edge into a signal object the \
-                 queue does not drive: `r` (node 0) outlet 0 -> `phasor~` (node 1) inlet 1"
+                 queue does not drive: `r` (node 0) outlet 0 -> `phasor~` (node 2) inlet 1"
         ),
         "{}",
         e

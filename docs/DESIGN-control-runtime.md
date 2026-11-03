@@ -2251,3 +2251,46 @@ section 42's Rule T, only with `PDLANG_ASSUME_PARAM_RANGE=1`; `QueuePlan::sr_flo
    41-43: j76a, j78c conservative refusals) are unchanged. The structural seed check needs a numeric creation argument
    that differs between instances, appearing in the instance's block before its random; instances with identical
    arguments stay unmapped (an error row).
+
+## 45. A control `phasor~`'s phase inlet from any queue route, and a `clip~` whose thresholds take control edges (cycle 95, B70)
+
+Quotes: `harness/evidence/ctlsig-cycle95/hvcc_quotes95.txt` (CS01-CS23, `quotes95.py --check` stale 0, committed before any code).
+Census of the 22 library patches that list "a control edge into a signal object the queue does not drive":
+`harness/evidence/ctlsig-cycle95/CENSUS.md` / `census95.txt`. Seven of them are blocked by a control edge into the PHASE
+inlet 1 of a control `phasor~` (ACID_Groovebox, _LICH_Margot_Chorus, modulAtron, PhaseClocks, Holdstill, SlowCollapse,
+ChiptuneGroovebox).
+
+1. **What hvcc does.** `phasor~` is `@hv_obj phasor $1` (CS01). `HLangPhasor.reduce` picks the form from inlet 0 ALONE: a signal
+   there is `__phasor~f`, anything else (a control edge, or no edge) is the k-rate `__phasor_k~f` (CS02), whatever feeds the
+   phase inlet. `sPhasor_k_onMessage` reads a message only when its element 0 is a float (a bang, a symbol, a list's other
+   elements are never read, CS05 CS12): inlet 0 sets the increment `(int32)(f * (2^32 / sr))` with the run-time sample rate and
+   keeps the phase (CS04), inlet 1 sets the phase to `(uint32)(p * 2^32)` after `while (p < 0) p += 1; while (p > 1) p -= 1;`
+   (CS05 CS06 CS07). The output sample is the phase word shifted into a float mantissa, THEN `phase += inc` (CS08); a queued
+   message stamped t runs before the signal functions of sample t (CS09 CS10).
+2. **What pdlang did.** Cycle 67 lowered a `phasor~` whose every edge is a control edge into inlet 0 (`q_phasor_target`; an
+   increment cell, `SetInc`). Cycle 68 gave an `osc~` a (phase bits, pending flag) cell pair that the sample loop copies into the
+   oscillator's phase word before the sample's kernel runs. A control edge into a `phasor~`'s inlet 1 made the whole object "not a
+   queue target", so even its frequency edges were listed as refused.
+3. **The change (small, because the mechanism existed).** `q_phasor_target` admits control edges into inlet 0 and inlet 1;
+   `q_has_phase_edge` covers a `phasor~`, so `build_queue` allocates its phase cell pair; `qsim.rs` already routed an `osc_cell`
+   node's inlet 1 to `phase_msg`; the signal side (`slice0/abi.rs` `phase_words`, `rt.rs`) is generic over the phase slot and needed
+   no edit. A host-less patch (a `metro`, a `del` chain, a counter) enters the queue through `c63_queue_entry`, which now also
+   admits a patch with a queue-driven `phasor~` (the corpus-errors row r60_02 retired: lowered + MATCH, audio inf / inf). Only a
+   CONSTANT phase is lowered (a message box's float, a folded constant): a phase only known at run time (a host parameter straight
+   into inlet 1) needs hvcc's unbounded wrap loops, and a constant that wraps to exactly 1.0 makes `(uint32)(p * 2^32)` undefined;
+   both are refused with `phasor~`'s own texts (`QUEUE_PHASOR_PHASE_REFUSAL`, `QUEUE_PHASOR_PHASE_WRAP_REFUSAL`; the osc~ texts are
+   pinned, B26). A signal edge into either inlet still means `__phasor~f`, which is not queue-lowered.
+4. **`clip~` (the further target).** libs/pd/clip~.pd is `inlet~ -> [min~ $2] -> [max~ $1] -> outlet~` with inlet 1 into the max~'s
+   right inlet and inlet 2 into the min~'s (CS20). `control::expand_clip_controls` (before `insert_binop_vars`, at the three places
+   that run the front-end rewrites) turns a `clip~` with control edges into inlet 1 / 2 (signal edges only into inlet 0, numeric or
+   absent arguments) into that pair: the clip~ box becomes the `max~` (same index and outlet edges), a new `min~` is appended;
+   `insert_binop_vars` then gives each right inlet its message-driven `sig~ <arg>` (hv2ir's `fc`, CS21-CS23), the existing cycle-59
+   queue target. The static loadbang schedule takes the same shape (c95l). Every other `clip~` is returned unchanged.
+5. **Measured.** Probes c95a-l (hvcc native + emcc checked against hand-model goldens FIRST, `gold95.py`; then pdlang native +
+   wasm + ARM): all PASS, aN = aW = inf, aG MATCH; master refuses every one (`logs/`). compare-bin vs master: corpus.txt 2472 /
+   2472 identical, corpus-negative 336 / 336, corpus-errors 1272 identical + the 6 diagnostics of the one new row (c95n), rc scan 0 /
+   293. FascinationMachine I-V: native objects IDENTICAL on all five, ARM identical for I, II-V identical under the same seeds.
+6. **Limits.** A `phasor~` whose phase is a run-time value is refused (c95n, modulAtron and SlowCollapse's `r` -> inlet 1); a
+   host receive WITH an in-patch sender into inlet 1 compiles only when the sender's value is a folded constant (c95i), otherwise
+   the receive loses its host input with the B102 warning. `lop~` / `hip~` inlet 0, `osc~` inlet 0 fed by `r` / `random`, `adc~`,
+   `delread~` / `delwrite~` and `tabwrite~` inlets keep their refusals.
