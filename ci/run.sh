@@ -977,6 +977,8 @@ plib () {
   BIN="$CARGO_TARGET_DIR/debug/pdlang"
   [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
   cd "$ROOT" || fail "no repo root"
+  say "plib self-test (harness/test_plib.py: main-file rule, events, seed mapping, refusal causes)"
+  python3 "$HARNESS/test_plib.py" || fail "harness/test_plib.py failed"
   say "plib: harness/plib/plib_report.py (OWL patch library, report-only)"
   python3 "$HARNESS/plib/plib_report.py" --pdlang "$BIN" --scratch "$KIROCREW_SCRATCH/pdlang_plib" "$@"
   rc=$?
