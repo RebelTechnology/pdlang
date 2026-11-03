@@ -1,0 +1,138 @@
+id = "D01-divide-by-zero"
+title = "Division by a signal that reaches zero: NaN / inf at the output, which object?"
+persona = "P1"
+compare = ["pdlang", "hvcc", "clang", "pd-vanilla"]
+judged = ["runtime_traceability", "discoverability", "verbosity"]
+task = """
+d01_div0.pd divides [osc~ 440] by [phasor~ 100] with [/~]. The phasor starts every cycle at exactly 0, so
+the division hits 0. You build the patch, run it in your own application (a block-rendering host the
+suite supplies), and the output is not a clean sound. Find out which object first produced a NaN or inf,
+using only what the tool gives you. You know Pure Data well; you know C and the command line only a little.
+"""
+
+[ground_truth]
+file = "d01_div0.pd"
+object = "/~ (object 2, x=30 y=70)"
+cause = "the right inlet of [/~] is 0 at the first sample of every phasor~ cycle, so the output sample is inf (or NaN for 0/0)"
+fix = "guard the divisor, e.g. [max~ 0.001] before the right inlet"
+vanilla_pd = "N/A in v0 (not installed). Whether vanilla Pd's [/~] guards against division by zero is to be confirmed in Phase 4b; this scenario records what each compiler's output does."
+reference_for_convention = "clang -fsanitize=integer-divide-by-zero on d01_ref.c: `d01_ref.c:2:12: runtime error: division by zero`, a source location"
+note = """
+Proposal section 4 D: until pdlang has debug info / NaN checks / probes, the scenario records what the
+user actually gets. That IS the finding. The host (devx/hosts/host_*.c) prints the first non-finite frame
+and exits 3; it is the suite's stand-in for the user's own application and adds nothing the tool did not give.
+"""
+
+[tools.pdlang]
+docs_allowed = "pdlang --help (usage on stderr)."
+files = ["d01_div0.pd"]
+artifacts = ["d01.o"]
+[[tools.pdlang.steps]]
+id = "build"
+cmd = "pdlang render-emit-ctx d01_div0.pd d01.o"
+[[tools.pdlang.steps]]
+id = "link"
+suite = true
+cmd = "cc -o d01_host {hosts}/host_pdlang.c d01.o -lm"
+[[tools.pdlang.steps]]
+id = "run"
+cmd = "./d01_host"
+decisive = true
+[[tools.pdlang.steps]]
+id = "debug_help"
+cmd = "pdlang --help 2>&1 | grep -i -E 'nan|finite|probe|sanitiz|assert'"
+[[tools.pdlang.steps]]
+id = "debug_flag"
+cmd = "pdlang render-emit-ctx d01_div0.pd d01_g.o -g"
+
+[tools.hvcc]
+docs_allowed = "hvcc --help."
+files = ["d01_div0.pd"]
+artifacts = ["obj/*.o"]
+[[tools.hvcc.steps]]
+id = "generate"
+cmd = "hvcc d01_div0.pd -o out -n d01"
+[[tools.hvcc.steps]]
+id = "build"
+cmd = "mkdir -p obj && cd obj && cc -c ../out/c/*.c && c++ -c ../out/c/*.cpp"
+[[tools.hvcc.steps]]
+id = "link"
+suite = true
+cmd = """cc -I out/c -DHV_HDR='"Heavy_d01.h"' -DHV_NEW=hv_d01_new -DHV_FREE=hv_d01_free -c {hosts}/host_hvcc.c -o d01_host.o && c++ -o d01_host d01_host.o obj/*.o -lm"""
+[[tools.hvcc.steps]]
+id = "run"
+cmd = "./d01_host"
+decisive = true
+[[tools.hvcc.steps]]
+id = "debug_help"
+cmd = "hvcc --help | grep -i -E 'nan|finite|probe|sanitiz|assert'"
+[[tools.hvcc.steps]]
+id = "debug_flag"
+cmd = "hvcc d01_div0.pd -o out_v -n d01 -v"
+
+[tools.clang]
+docs_allowed = "clang --help. Reference run on the C analogue d01_ref.c (integer division by zero, caught by UBSan)."
+files = ["d01_ref.c"]
+artifacts = ["d01_plain"]
+[[tools.clang.steps]]
+id = "build"
+cmd = "clang -g d01_ref.c -o d01_plain"
+[[tools.clang.steps]]
+id = "run"
+cmd = "./d01_plain"
+decisive = true
+[[tools.clang.steps]]
+id = "debug_help"
+cmd = "clang --help | grep -i -E 'nan|finite|probe|sanitiz|assert'"
+[[tools.clang.steps]]
+id = "sanitize_build"
+cmd = "clang -g -fsanitize=integer-divide-by-zero d01_ref.c -o d01_ubsan"
+[[tools.clang.steps]]
+id = "sanitize_run"
+cmd = "./d01_ubsan"
+
+[[checks]]
+id = "build_succeeds"
+kind = "step_exit"
+step = "build"
+expect = "zero"
+
+[[checks]]
+id = "problem_observable_at_run_time"
+kind = "step_exit"
+step = "run"
+expect = { pdlang = 3, hvcc = 3, clang = [136, 8] }
+
+[[checks]]
+id = "names_the_responsible_object_or_source_line"
+kind = "mentions"
+steps = ["run", "sanitize_run"]
+stream = "all"
+pattern = { pdlang = "/~|d01_div0\\.pd", hvcc = "/~|d01_div0\\.pd", clang = "d01_ref\\.c:\\d+" }
+
+[[checks]]
+id = "gives_a_source_location"
+kind = "mentions"
+steps = ["run", "sanitize_run"]
+stream = "all"
+pattern = "[\\w./-]+\\.(pd|c):\\d+"
+
+[[checks]]
+id = "run_prints_a_diagnostic_not_only_a_status"
+kind = "mentions"
+step = "run"
+stream = "all"
+pattern = { pdlang = "(?i)nan|inf\\b|non-?finite|division", hvcc = "(?i)nan|inf\\b|non-?finite|division", clang = "(?i)floating point exception|division" }
+
+[[checks]]
+id = "nan_check_is_documented_in_help"
+kind = "step_exit"
+step = "debug_help"
+expect = "zero"
+
+[[checks]]
+id = "debug_flag_accepted"
+kind = "step_exit"
+step = "debug_flag"
+expect = "zero"
+tools = ["pdlang", "hvcc"]

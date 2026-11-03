@@ -1,0 +1,126 @@
+id = "C05-bad-connection"
+title = "A connection to an inlet (and an outlet) that does not exist"
+persona = "P1"
+compare = ["pdlang", "hvcc", "clang", "pd-vanilla"]
+judged = ["localisation", "cause_fix", "verbosity", "patcher_vocabulary"]
+task = """
+c05_badinlet.pd connects [osc~ 440] to inlet 5 of [dac~], which has two inlets. Compile it for the native
+target. If it fails, find the problem, say what is wrong and where. A second patch, c05_badoutlet.pd
+(outlet 3 of [osc~], which has one outlet), is tried afterwards. You know Pure Data well; you know the
+command line only a little.
+"""
+
+[ground_truth]
+file = "c05_badinlet.pd"
+object = "dac~ (the destination); the connection is from osc~ 440"
+pd_location = "the connection is line 4 of the file (record 4 counting the '#N canvas' line): `#X connect 0 0 1 5;`; dac~ is object 1 at x=30 y=70"
+cause = "dac~ has inlets 0 and 1 (two, because it has no arguments); there is no inlet 5"
+fix = "connect to inlet 0 or 1"
+vanilla_pd = "N/A in v0 (not installed); Pd reports the connection as failed"
+reference_for_convention = "clang on c05_ref.c: `error: no member named 'z' in 'struct c05_s'` with caret and the member access underlined"
+
+[tools.pdlang]
+docs_allowed = "pdlang --help: the command is render-emit-ctx."
+files = ["c05_badinlet.pd", "c05_badoutlet.pd"]
+artifacts = ["c05_*.o"]
+[[tools.pdlang.steps]]
+id = "build"
+cmd = "pdlang render-emit-ctx c05_badinlet.pd c05_badinlet.o"
+decisive = true
+[[tools.pdlang.steps]]
+id = "build_outlet"
+cmd = "pdlang render-emit-ctx c05_badoutlet.pd c05_badoutlet.o"
+
+[tools.hvcc]
+docs_allowed = "hvcc --help."
+files = ["c05_badinlet.pd", "c05_badoutlet.pd"]
+artifacts = ["out/c/*.c"]
+[[tools.hvcc.steps]]
+id = "build"
+cmd = "hvcc c05_badinlet.pd -o out -n c05"
+decisive = true
+[[tools.hvcc.steps]]
+id = "build_outlet"
+cmd = "hvcc c05_badoutlet.pd -o out_outlet -n c05o"
+
+[tools.clang]
+docs_allowed = "clang --help. Reference run on the C analogue c05_ref.c."
+files = ["c05_ref.c"]
+artifacts = ["c05_*.o"]
+[[tools.clang.steps]]
+id = "build"
+cmd = "clang -c c05_ref.c -o c05_ref.o"
+decisive = true
+
+[[checks]]
+id = "rejects_the_patch"
+kind = "exit_code"
+expect = "nonzero"
+
+[[checks]]
+id = "error_exit_code_is_1"
+kind = "exit_code"
+expect = 1
+
+[[checks]]
+id = "names_the_file"
+kind = "mentions"
+pattern = { pdlang = "c05_badinlet", hvcc = "c05_badinlet", clang = "c05_ref\\.c" }
+
+[[checks]]
+id = "gives_file_line_location"
+kind = "mentions"
+pattern = "[\\w./-]+\\.(pd|c):\\d+"
+
+[[checks]]
+id = "names_the_connection_record_line"
+kind = "mentions"
+pattern = { pdlang = "(?i)c05_badinlet\\.pd:4\\b|\\bline 4\\b|\\brecord 4\\b", hvcc = "(?i)c05_badinlet\\.pd:4\\b|\\bline 4\\b|\\brecord 4\\b", clang = "c05_ref\\.c:3:" }
+
+[[checks]]
+id = "names_the_object"
+kind = "mentions"
+pattern = { pdlang = "dac~", hvcc = "dac~", clang = "'z'" }
+
+[[checks]]
+id = "names_the_missing_inlet"
+kind = "mentions"
+pattern = { pdlang = "(?i)inlet\\s*#?5\\b", hvcc = "(?i)inlet\\s*#?5\\b", clang = "'z'" }
+
+[[checks]]
+id = "gives_the_valid_range"
+kind = "mentions"
+pattern = { pdlang = "0\\.\\.1|0-1|\\b2 inlets|has 2\\b|inlets? 0 (and|to) 1", hvcc = "0\\.\\.1|0-1|\\b2 inlets|has 2\\b|inlets? 0 (and|to) 1", clang = "struct c05_s" }
+
+[[checks]]
+id = "gives_canvas_coordinates"
+kind = "mentions"
+pattern = { pdlang = "\\bx:\\s*30\\b.*\\by:\\s*70\\b|\\(\\s*30\\s*,\\s*70\\s*\\)|\\b30 70\\b", hvcc = "\\bx:\\s*30\\b.*\\by:\\s*70\\b|\\(\\s*30\\s*,\\s*70\\s*\\)|\\b30 70\\b" }
+
+[[checks]]
+id = "one_headline_per_error"
+kind = "count_lines"
+pattern = { pdlang = "FAILED|rror", hvcc = "rror", clang = "error:" }
+max = 1
+
+[[checks]]
+id = "no_internal_stage_names"
+kind = "absent"
+pattern = "Traceback|panicked|RUST_BACKTRACE|stack backtrace|LLVM ERROR|PARSE FAILED|GRAPH LOWERING|MODULE VERIFY|EMIT FAILED|pd2hv|hv2ir|ir2c"
+
+[[checks]]
+id = "diagnostic_lines_le_200_chars"
+kind = "max_line_length"
+n = 200
+
+[[checks]]
+id = "no_artifact_left_after_error"
+kind = "artifact_absent"
+
+[[checks]]
+id = "outlet_variant_rejected"
+kind = "exit_code"
+step = "build_outlet"
+expect = "nonzero"
+informational = true
+tools = ["pdlang", "hvcc"]

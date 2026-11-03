@@ -1,0 +1,119 @@
+id = "C04-bad-argument"
+title = "A non-numeric creation argument (lop~ abc)"
+persona = "P1"
+compare = ["pdlang", "hvcc", "clang", "pd-vanilla"]
+judged = ["localisation", "cause_fix", "verbosity", "patcher_vocabulary"]
+task = """
+c04_badarg.pd has [lop~ abc]: the cutoff frequency is not a number. Compile it for the native target.
+Say whether the tool accepted it; if it refused, find the problem, say what is wrong and where. You know
+Pure Data well; you know the command line only a little.
+"""
+
+[ground_truth]
+file = "c04_badarg.pd"
+object = "lop~ abc"
+pd_location = "second object (index 1) at x=30 y=70"
+cause = "the creation argument `abc` is not a number; lop~ takes a cutoff frequency"
+fix = "give a number: `lop~ 1000`"
+vanilla_pd = "N/A in v0 (not installed). Vanilla Pd reads a non-number argument as 0 without an error (to be confirmed in Phase 4b), so refusing OR accepting-with-a-warning are both defensible; accepting silently is the finding. The conditional checks below apply only if the tool refused."
+reference_for_convention = "clang on c04_ref.c: `error: passing 'char[4]' to parameter of incompatible type 'double'` with caret and a note at the parameter"
+
+[tools.pdlang]
+docs_allowed = "pdlang --help: the command is render-emit-ctx."
+files = ["c04_badarg.pd"]
+artifacts = ["c04_*.o"]
+[[tools.pdlang.steps]]
+id = "build"
+cmd = "pdlang render-emit-ctx c04_badarg.pd c04_badarg.o"
+decisive = true
+
+[tools.hvcc]
+docs_allowed = "hvcc --help."
+files = ["c04_badarg.pd"]
+artifacts = ["out/c/*.c"]
+[[tools.hvcc.steps]]
+id = "build"
+cmd = "hvcc c04_badarg.pd -o out -n c04"
+decisive = true
+
+[tools.clang]
+docs_allowed = "clang --help. Reference run on the C analogue c04_ref.c."
+files = ["c04_ref.c"]
+artifacts = ["c04_*.o"]
+[[tools.clang.steps]]
+id = "build"
+cmd = "clang -c c04_ref.c -o c04_ref.o"
+decisive = true
+
+[[checks]]
+id = "refused_or_warned_not_silent"
+kind = "mentions"
+pattern = "(?i)error|warning|FAILED"
+stream = "all"
+
+[[checks]]
+id = "refused_exit_code_is_1"
+kind = "exit_code"
+expect = 1
+if_exit = "nonzero"
+
+[[checks]]
+id = "names_the_file"
+kind = "mentions"
+pattern = { pdlang = "c04_badarg", hvcc = "c04_badarg", clang = "c04_ref\\.c" }
+if_exit = "nonzero"
+
+[[checks]]
+id = "gives_file_line_location"
+kind = "mentions"
+pattern = "[\\w./-]+\\.(pd|c):\\d+"
+if_exit = "nonzero"
+
+[[checks]]
+id = "names_the_object"
+kind = "mentions"
+pattern = { pdlang = "lop~", hvcc = "lop~", clang = "sqrt" }
+if_exit = "nonzero"
+
+[[checks]]
+id = "names_the_bad_argument"
+kind = "mentions"
+pattern = { pdlang = "abc", hvcc = "abc", clang = "abc" }
+if_exit = "nonzero"
+
+[[checks]]
+id = "gives_the_objects_own_index"
+kind = "mentions"
+pattern = { pdlang = "(?i)\\b(node|object|obj)\\s*#?1\\b|#1\\b", hvcc = "(?i)\\b(node|object|obj)\\s*#?1\\b|#1\\b" }
+if_exit = "nonzero"
+
+[[checks]]
+id = "gives_canvas_coordinates"
+kind = "mentions"
+pattern = { pdlang = "\\bx:\\s*30\\b.*\\by:\\s*70\\b|\\(\\s*30\\s*,\\s*70\\s*\\)|\\b30 70\\b", hvcc = "\\bx:\\s*30\\b.*\\by:\\s*70\\b|\\(\\s*30\\s*,\\s*70\\s*\\)|\\b30 70\\b" }
+if_exit = "nonzero"
+
+[[checks]]
+id = "suggests_a_valid_argument"
+kind = "mentions"
+pattern = "(?i)did you mean|expected a number|must be a number|e\\.g\\.|try "
+if_exit = "nonzero"
+
+[[checks]]
+id = "one_headline_per_error"
+kind = "count_lines"
+pattern = { pdlang = "FAILED|rror", hvcc = "rror", clang = "error:" }
+max = 1
+if_exit = "nonzero"
+
+[[checks]]
+id = "no_internal_stage_names"
+kind = "absent"
+pattern = "Traceback|panicked|RUST_BACKTRACE|stack backtrace|LLVM ERROR|PARSE FAILED|GRAPH LOWERING|MODULE VERIFY|EMIT FAILED|pd2hv|hv2ir|ir2c"
+if_exit = "nonzero"
+
+[[checks]]
+id = "diagnostic_lines_le_200_chars"
+kind = "max_line_length"
+n = 200
+if_exit = "nonzero"

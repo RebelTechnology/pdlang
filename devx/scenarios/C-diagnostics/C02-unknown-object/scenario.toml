@@ -1,0 +1,111 @@
+id = "C02-unknown-object"
+title = "A typo in an object name (oscc~ for osc~)"
+persona = "P1"
+compare = ["pdlang", "hvcc", "clang", "pd-vanilla"]
+judged = ["localisation", "cause_fix", "verbosity", "patcher_vocabulary"]
+task = """
+c02_typo.pd has an object that does not exist. Compile it for the native target. If it fails, find the
+problem, say what is wrong and where, and say how you would fix it. You know Pure Data well; you know the
+command line only a little.
+"""
+
+[ground_truth]
+file = "c02_typo.pd"
+object = "oscc~ 440"
+pd_location = "first object (index 0, counting objects and boxes from 0) on the main canvas, at x=30 y=30; the file's second line"
+cause = "no object class `oscc~` exists (typo)"
+fix = "did you mean `osc~`?"
+vanilla_pd = "N/A in v0 (not installed); Pd prints `oscc~ 440 ... couldn't create`"
+reference_for_convention = "clang on c02_ref.c: `error: use of undeclared identifier 'cuont'; did you mean 'count'?` with caret and fix-it"
+
+[tools.pdlang]
+docs_allowed = "pdlang --help: the command is render-emit-ctx."
+files = ["c02_typo.pd"]
+artifacts = ["c02_*.o"]
+[[tools.pdlang.steps]]
+id = "build"
+cmd = "pdlang render-emit-ctx c02_typo.pd c02_typo.o"
+decisive = true
+
+[tools.hvcc]
+docs_allowed = "hvcc --help."
+files = ["c02_typo.pd"]
+artifacts = ["out/c/*.c"]
+[[tools.hvcc.steps]]
+id = "build"
+cmd = "hvcc c02_typo.pd -o out -n c02"
+decisive = true
+
+[tools.clang]
+docs_allowed = "clang --help. Reference run on the C analogue c02_ref.c."
+files = ["c02_ref.c"]
+artifacts = ["c02_*.o"]
+[[tools.clang.steps]]
+id = "build"
+cmd = "clang -c c02_ref.c -o c02_ref.o"
+decisive = true
+
+[[checks]]
+id = "rejects_the_patch"
+kind = "exit_code"
+expect = "nonzero"
+
+[[checks]]
+id = "error_exit_code_is_1"
+kind = "exit_code"
+expect = 1
+
+[[checks]]
+id = "names_the_file"
+kind = "mentions"
+pattern = { pdlang = "c02_typo", hvcc = "c02_typo", clang = "c02_ref\\.c" }
+
+[[checks]]
+id = "gives_file_line_location"
+kind = "mentions"
+pattern = "[\\w./-]+\\.(pd|c):\\d+"
+
+[[checks]]
+id = "names_the_object"
+kind = "mentions"
+pattern = { pdlang = "oscc~", hvcc = "oscc~", clang = "cuont" }
+
+[[checks]]
+id = "gives_the_objects_own_index"
+kind = "mentions"
+pattern = { pdlang = "(?i)\\b(node|object|obj)\\s*#?0\\b|#0\\b", hvcc = "(?i)\\b(node|object|obj)\\s*#?0\\b|#0\\b" }
+
+[[checks]]
+id = "gives_canvas_coordinates"
+kind = "mentions"
+pattern = { pdlang = "\\bx:\\s*30\\b.*\\by:\\s*30\\b|\\(\\s*30\\s*,\\s*30\\s*\\)|\\b30 30\\b", hvcc = "\\bx:\\s*30\\b.*\\by:\\s*30\\b|\\(\\s*30\\s*,\\s*30\\s*\\)|\\b30 30\\b" }
+
+[[checks]]
+id = "states_object_is_unknown"
+kind = "mentions"
+pattern = "(?i)unknown|undeclared|don't know how to parse|couldn't create|no such|unrecognized"
+
+[[checks]]
+id = "suggests_the_right_name"
+kind = "mentions"
+pattern = "(?i)did you mean"
+
+[[checks]]
+id = "one_headline_per_error"
+kind = "count_lines"
+pattern = { pdlang = "FAILED|rror", hvcc = "rror", clang = "error:" }
+max = 1
+
+[[checks]]
+id = "no_internal_stage_names"
+kind = "absent"
+pattern = "Traceback|panicked|RUST_BACKTRACE|stack backtrace|LLVM ERROR|PARSE FAILED|GRAPH LOWERING|MODULE VERIFY|EMIT FAILED|pd2hv|hv2ir|ir2c"
+
+[[checks]]
+id = "diagnostic_lines_le_200_chars"
+kind = "max_line_length"
+n = 200
+
+[[checks]]
+id = "no_artifact_left_after_error"
+kind = "artifact_absent"

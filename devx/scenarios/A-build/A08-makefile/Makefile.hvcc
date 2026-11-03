@@ -1,0 +1,7 @@
+# What a make user writes for hvcc after reading `hvcc --help`: generate C, then compile it.
+SRC ?= a08_synth.pd
+
+a08.stamp: $(SRC)
+	hvcc $< -o out -n a08
+	mkdir -p obj && cd obj && cc -c ../out/c/*.c && c++ -c ../out/c/*.cpp
+	touch $@

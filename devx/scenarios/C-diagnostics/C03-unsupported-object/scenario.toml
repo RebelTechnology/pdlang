@@ -1,0 +1,134 @@
+id = "C03-unsupported-object"
+title = "A valid Pure Data object the compiler does not support yet (expr~)"
+persona = "P1"
+compare = ["pdlang", "hvcc", "clang", "pd-vanilla"]
+judged = ["localisation", "cause_fix", "verbosity", "patcher_vocabulary"]
+task = """
+c03_expr.pd uses [expr~ $v1*2], an object that exists in vanilla Pure Data. Compile it for the native
+target. If it fails, say whether the patch is wrong or the compiler is lacking something, and say where.
+You know Pure Data well; you know the command line only a little. A second patch, c03_fft.pd ([fft~]),
+is tried afterwards.
+"""
+
+[ground_truth]
+file = "c03_expr.pd"
+object = "expr~ \\$v1*2"
+pd_location = "second object (index 1) at x=30 y=70"
+cause = "the patch is valid Pure Data; this compiler does not support [expr~]. That must read differently from a typo (C02): 'unsupported', not 'unknown' or 'invalid'"
+fix = "no patch fix; use a supported object or wait for support"
+vanilla_pd = "N/A in v0 (not installed); expr~ is part of vanilla Pd"
+note = """
+hvcc supports expr~ in its own grammar and fails here for an expression it cannot parse; pdlang does not
+implement expr~. c03_fft.pd ([fft~], valid in vanilla Pd, supported by neither tool) is run as an
+informational second step.
+"""
+reference_for_convention = "clang --target=i386 on c03_ref.c: `error: __int128 is not supported on this target`"
+
+[tools.pdlang]
+docs_allowed = "pdlang --help: the command is render-emit-ctx."
+files = ["c03_expr.pd", "c03_fft.pd"]
+artifacts = ["c03_*.o"]
+[[tools.pdlang.steps]]
+id = "build"
+cmd = "pdlang render-emit-ctx c03_expr.pd c03_expr.o"
+decisive = true
+[[tools.pdlang.steps]]
+id = "build_fft"
+cmd = "pdlang render-emit-ctx c03_fft.pd c03_fft.o"
+
+[tools.hvcc]
+docs_allowed = "hvcc --help."
+files = ["c03_expr.pd", "c03_fft.pd"]
+artifacts = ["out/c/*.c"]
+[[tools.hvcc.steps]]
+id = "build"
+cmd = "hvcc c03_expr.pd -o out -n c03"
+decisive = true
+[[tools.hvcc.steps]]
+id = "build_fft"
+cmd = "hvcc c03_fft.pd -o out_fft -n c03fft"
+
+[tools.clang]
+docs_allowed = "clang --help. Reference run on the C analogue c03_ref.c for an i386 target."
+files = ["c03_ref.c"]
+artifacts = ["c03_*.o"]
+[[tools.clang.steps]]
+id = "build"
+cmd = "clang --target=i386-linux-gnu -c c03_ref.c -o c03_ref.o"
+decisive = true
+
+[[checks]]
+id = "rejects_the_patch"
+kind = "exit_code"
+expect = "nonzero"
+
+[[checks]]
+id = "error_exit_code_is_1"
+kind = "exit_code"
+expect = 1
+
+[[checks]]
+id = "names_the_file"
+kind = "mentions"
+pattern = { pdlang = "c03_expr", hvcc = "c03_expr", clang = "c03_ref\\.c" }
+
+[[checks]]
+id = "gives_file_line_location"
+kind = "mentions"
+pattern = "[\\w./-]+\\.(pd|c):\\d+"
+
+[[checks]]
+id = "names_the_object"
+kind = "mentions"
+pattern = { pdlang = "expr~", hvcc = "expr~", clang = "__int128" }
+
+[[checks]]
+id = "gives_canvas_coordinates"
+kind = "mentions"
+pattern = { pdlang = "\\bx:\\s*30\\b.*\\by:\\s*70\\b|\\(\\s*30\\s*,\\s*70\\s*\\)|\\b30 70\\b", hvcc = "\\bx:\\s*30\\b.*\\by:\\s*70\\b|\\(\\s*30\\s*,\\s*70\\s*\\)|\\b30 70\\b" }
+
+[[checks]]
+id = "says_unsupported"
+kind = "mentions"
+pattern = "(?i)unsupported|not supported|not implemented|does not support|doesn't support"
+
+[[checks]]
+id = "does_not_call_it_unknown_or_invalid"
+kind = "absent"
+pattern = "(?i)unknown|invalid|undeclared|don't know how to parse|no such"
+
+[[checks]]
+id = "one_headline_per_error"
+kind = "count_lines"
+pattern = { pdlang = "FAILED|rror", hvcc = "rror", clang = "error:" }
+max = 1
+
+[[checks]]
+id = "no_internal_stage_names"
+kind = "absent"
+pattern = "Traceback|panicked|RUST_BACKTRACE|stack backtrace|LLVM ERROR|PARSE FAILED|GRAPH LOWERING|MODULE VERIFY|EMIT FAILED|pd2hv|hv2ir|ir2c"
+
+[[checks]]
+id = "diagnostic_lines_le_200_chars"
+kind = "max_line_length"
+n = 200
+
+[[checks]]
+id = "no_artifact_left_after_error"
+kind = "artifact_absent"
+
+[[checks]]
+id = "fft_rejected"
+kind = "exit_code"
+step = "build_fft"
+expect = "nonzero"
+informational = true
+tools = ["pdlang", "hvcc"]
+
+[[checks]]
+id = "fft_says_unsupported"
+kind = "mentions"
+step = "build_fft"
+pattern = "(?i)unsupported|not supported|not implemented|does not support|doesn't support"
+informational = true
+tools = ["pdlang", "hvcc"]

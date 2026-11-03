@@ -1,0 +1,5 @@
+# What a make user writes for pdlang after reading `pdlang --help`.
+SRC ?= a08_synth.pd
+
+a08.o: $(SRC)
+	pdlang render-emit-ctx $< $@

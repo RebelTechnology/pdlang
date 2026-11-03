@@ -1,0 +1,116 @@
+id = "C06-signal-control-mismatch"
+title = "A signal outlet into a control inlet (invalid), and a message into a signal inlet (valid)"
+persona = "P1"
+compare = ["pdlang", "hvcc", "clang", "pd-vanilla"]
+judged = ["localisation", "cause_fix", "verbosity", "patcher_vocabulary"]
+task = """
+c06_sig2ctl.pd connects the signal outlet of [osc~ 440] to the left inlet of [print c06], a control inlet.
+Compile it for the native target. If it fails, find the problem, say what is wrong and where. Then compile
+c06_ctl2sig.pd, which sends the message box [0.5( into the right inlet of [*~] (a signal inlet), and say
+whether the tool accepted it. You know Pure Data well; you know the command line only a little.
+"""
+
+[ground_truth]
+file = "c06_sig2ctl.pd"
+object = "print c06 (the destination); the connection is from osc~ 440"
+pd_location = "[print c06] is object 1 at x=30 y=70; the connection `#X connect 0 0 1 0;` is on line 5"
+cause = "a signal outlet cannot be connected to a control inlet: [print] has no signal inlet"
+fix = "remove the connection, or convert with [snapshot~] / [env~] first"
+valid_variant = "c06_ctl2sig.pd is valid Pd: a float sent to a signal inlet is converted to a constant signal. A compiler that rejects it is wrong."
+vanilla_pd = "N/A in v0 (not installed); Pd refuses the first connection ('can't connect signal outlet to control inlet') and accepts the second"
+reference_for_convention = "clang on c06_ref.c: `error: initializing 'float' with an expression of incompatible type 'int *'`"
+
+[tools.pdlang]
+docs_allowed = "pdlang --help: the command is render-emit-ctx."
+files = ["c06_sig2ctl.pd", "c06_ctl2sig.pd"]
+artifacts = ["c06_*.o"]
+[[tools.pdlang.steps]]
+id = "build"
+cmd = "pdlang render-emit-ctx c06_sig2ctl.pd c06_sig2ctl.o"
+decisive = true
+[[tools.pdlang.steps]]
+id = "build_ctl2sig"
+cmd = "pdlang render-emit-ctx c06_ctl2sig.pd c06_ctl2sig.o"
+
+[tools.hvcc]
+docs_allowed = "hvcc --help."
+files = ["c06_sig2ctl.pd", "c06_ctl2sig.pd"]
+artifacts = ["out/c/*.c"]
+[[tools.hvcc.steps]]
+id = "build"
+cmd = "hvcc c06_sig2ctl.pd -o out -n c06"
+decisive = true
+[[tools.hvcc.steps]]
+id = "build_ctl2sig"
+cmd = "hvcc c06_ctl2sig.pd -o out2 -n c06b"
+
+[tools.clang]
+docs_allowed = "clang --help. Reference run on the C analogue c06_ref.c."
+files = ["c06_ref.c"]
+artifacts = ["c06_*.o"]
+[[tools.clang.steps]]
+id = "build"
+cmd = "clang -c c06_ref.c -o c06_ref.o"
+decisive = true
+
+[[checks]]
+id = "rejects_the_invalid_patch"
+kind = "exit_code"
+expect = "nonzero"
+
+[[checks]]
+id = "error_exit_code_is_1"
+kind = "exit_code"
+expect = 1
+
+[[checks]]
+id = "names_the_file"
+kind = "mentions"
+pattern = { pdlang = "c06_sig2ctl", hvcc = "c06_sig2ctl", clang = "c06_ref\\.c" }
+
+[[checks]]
+id = "gives_file_line_location"
+kind = "mentions"
+pattern = "[\\w./-]+\\.(pd|c):\\d+"
+
+[[checks]]
+id = "names_the_destination_object"
+kind = "mentions"
+pattern = { pdlang = "print", hvcc = "print", clang = "int \\*" }
+
+[[checks]]
+id = "states_signal_into_control_cause"
+kind = "mentions"
+pattern = { pdlang = "(?i)signal.*(control|message|non-?signal)|(control|message|non-?signal).*signal", hvcc = "(?i)signal.*(control|message|non-?signal)|(control|message|non-?signal).*signal", clang = "(?i)incompatible type" }
+
+[[checks]]
+id = "gives_canvas_coordinates"
+kind = "mentions"
+pattern = { pdlang = "\\bx:\\s*30\\b.*\\by:\\s*70\\b|\\(\\s*30\\s*,\\s*70\\s*\\)|\\b30 70\\b", hvcc = "\\bx:\\s*30\\b.*\\by:\\s*70\\b|\\(\\s*30\\s*,\\s*70\\s*\\)|\\b30 70\\b" }
+
+[[checks]]
+id = "one_headline_per_error"
+kind = "count_lines"
+pattern = { pdlang = "FAILED|rror", hvcc = "rror", clang = "error:" }
+max = 1
+
+[[checks]]
+id = "no_internal_stage_names"
+kind = "absent"
+pattern = "Traceback|panicked|RUST_BACKTRACE|stack backtrace|LLVM ERROR|PARSE FAILED|GRAPH LOWERING|MODULE VERIFY|EMIT FAILED|pd2hv|hv2ir|ir2c"
+
+[[checks]]
+id = "diagnostic_lines_le_200_chars"
+kind = "max_line_length"
+n = 200
+
+[[checks]]
+id = "no_artifact_left_after_error"
+kind = "artifact_absent"
+
+[[checks]]
+id = "accepts_the_valid_message_into_signal_inlet"
+kind = "step_exit"
+step = "build_ctl2sig"
+expect = "zero"
+tools = ["pdlang", "hvcc"]

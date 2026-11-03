@@ -1,0 +1,122 @@
+id = "A02-three-targets"
+title = "One patch to a native object and header, then to wasm32 and to Cortex-M4F"
+persona = "P2"
+compare = ["pdlang", "hvcc", "clang", "pd-vanilla"]
+judged = ["discoverability", "effort", "verbosity"]
+task = """
+You have a patch, a02_voice.pd (osc~ 220 into lop~ 1000, scaled by 0.1, to both dac~ channels). Build it
+as (1) a native object plus whatever header the C host needs, (2) a WebAssembly (wasm32) object, and
+(3) an object for a Cortex-M4F with hardware float (thumbv7em, hard-float ABI). Use only the tool's
+--help and the target toolchains you already know. Stop when the three objects exist. Report the
+commands you typed.
+"""
+
+[ground_truth]
+patch = "a02_voice.pd"
+expected_artifacts = "native x86-64 ELF object(s), a wasm object, an ARM ELF object, and a C header declaring the host API for the native build"
+reference_for_convention = "clang -c, clang --target=wasm32 -c, clang --target=thumbv7em-none-eabihf -mcpu=cortex-m4 -mfpu=fpv4-sp-d16 -c; one source, one flag per target"
+note = """
+Linking the wasm and ARM objects into a host is not exercised in v0 (integration scenarios are optional
+per RC, proposal section 4 B). The check is that each object has the right container format.
+"""
+
+[tools.pdlang]
+docs_allowed = "pdlang --help (usage on stderr). The three commands are the -wasm and -arm variants it lists."
+files = ["a02_voice.pd"]
+artifacts = ["native.o", "wasm.o", "arm.o"]
+[[tools.pdlang.steps]]
+id = "native"
+cmd = "pdlang render-emit-ctx a02_voice.pd native.o"
+[[tools.pdlang.steps]]
+id = "wasm"
+cmd = "pdlang render-emit-ctx-wasm a02_voice.pd wasm.o"
+[[tools.pdlang.steps]]
+id = "arm"
+cmd = "pdlang render-emit-ctx-arm a02_voice.pd arm.o"
+decisive = true
+
+[tools.hvcc]
+docs_allowed = "hvcc --help, plus the user's own knowledge of emcc and arm-none-eabi-gcc flags (emsdk and the ARM toolchain are on PATH)."
+files = ["a02_voice.pd"]
+artifacts = ["obj-native/*.o", "obj-wasm/*.o", "obj-arm/*.o"]
+[[tools.hvcc.steps]]
+id = "generate"
+cmd = "hvcc a02_voice.pd -o out -n a02"
+[[tools.hvcc.steps]]
+id = "native"
+cmd = "mkdir -p obj-native && cd obj-native && cc -c ../out/c/*.c && c++ -c ../out/c/*.cpp"
+[[tools.hvcc.steps]]
+id = "wasm"
+cmd = "mkdir -p obj-wasm && cd obj-wasm && emcc -c ../out/c/*.c && em++ -c ../out/c/*.cpp"
+[[tools.hvcc.steps]]
+id = "arm"
+cmd = "mkdir -p obj-arm && cd obj-arm && arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 -c ../out/c/*.c && arm-none-eabi-g++ -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 -c ../out/c/*.cpp"
+decisive = true
+
+[tools.clang]
+docs_allowed = "clang --help and clang's documented --target / -mcpu / -mfpu flags. Reference run on a02_ref.c."
+files = ["a02_ref.c"]
+artifacts = ["native.o", "wasm.o", "arm.o"]
+[[tools.clang.steps]]
+id = "native"
+cmd = "clang -c a02_ref.c -o native.o"
+[[tools.clang.steps]]
+id = "wasm"
+cmd = "clang --target=wasm32 -c a02_ref.c -o wasm.o"
+[[tools.clang.steps]]
+id = "arm"
+cmd = "clang --target=thumbv7em-none-eabihf -mcpu=cortex-m4 -mfpu=fpv4-sp-d16 -c a02_ref.c -o arm.o"
+decisive = true
+
+[[checks]]
+id = "native_step_exits_zero"
+kind = "step_exit"
+step = "native"
+expect = "zero"
+
+[[checks]]
+id = "wasm_step_exits_zero"
+kind = "step_exit"
+step = "wasm"
+expect = "zero"
+
+[[checks]]
+id = "arm_step_exits_zero"
+kind = "step_exit"
+step = "arm"
+expect = "zero"
+
+[[checks]]
+id = "native_object_format"
+kind = "artifact_format"
+glob = { pdlang = "native.o", hvcc = "obj-native/*.o", clang = "native.o" }
+format = "elf-x86-64"
+
+[[checks]]
+id = "wasm_object_format"
+kind = "artifact_format"
+glob = { pdlang = "wasm.o", hvcc = "obj-wasm/*.o", clang = "wasm.o" }
+format = "wasm"
+
+[[checks]]
+id = "arm_object_format"
+kind = "artifact_format"
+glob = { pdlang = "arm.o", hvcc = "obj-arm/*.o", clang = "arm.o" }
+format = "elf-arm"
+
+[[checks]]
+id = "header_for_host_api"
+kind = "artifact_exists"
+glob = "*.h"
+tools = ["pdlang", "hvcc"]
+
+[[checks]]
+id = "one_command_per_target"
+kind = "commands_total_max"
+n = 3
+
+[[checks]]
+id = "native_step_is_quiet_le_2000_stdout_bytes"
+kind = "stdout_max_bytes"
+step = "native"
+n = 2000
