@@ -149,7 +149,7 @@ hvcc's C), predicted as x86-64 does it (INT_MIN); one whose hvcc native and emcc
 | 10 | `abs~` (signal) | 18 | 10 | 7 | 0 | 1 | 0 | no | [harness/forms/sig_abs.md](../harness/forms/sig_abs.md) |
 | 10 | `sqrt~` (signal) | 18 | 10 | 7 | 0 | 1 | 0 | no | [harness/forms/sig_sqrt.md](../harness/forms/sig_sqrt.md) |
 | 11 | `exp~` (signal) | 20 | 12 | 7 | 0 | 1 | 0 | no | [harness/forms/sig_exp.md](../harness/forms/sig_exp.md) |
-| 11 | `cos~` (signal) | 20 | 10 | 7 | 2 | 1 | 0 | no | [harness/forms/sig_cos.md](../harness/forms/sig_cos.md) |
+| 11 | `cos~` (signal) | 20 | 12 | 7 | 0 | 1 | 0 | no | [harness/forms/sig_cos.md](../harness/forms/sig_cos.md) |
 | 11 | `mtof~` (signal) | 20 | 11 | 8 | 0 | 1 | 0 | no | [harness/forms/sig_mtof.md](../harness/forms/sig_mtof.md) |
 | 11 | `ftom~` (signal) | 20 | 11 | 8 | 0 | 1 | 0 | no | [harness/forms/sig_ftom.md](../harness/forms/sig_ftom.md) |
 | 11 | `dbtopow~` (signal) | 22 | 13 | 8 | 0 | 1 | 0 | no | [harness/forms/sig_dbtopow.md](../harness/forms/sig_dbtopow.md) |
@@ -162,8 +162,8 @@ hvcc's C), predicted as x86-64 does it (INT_MIN); one whose hvcc native and emcc
 | 12 | `rzero~` (signal) | 17 | 14 | 2 | 0 | 1 | 0 | no | [harness/forms/sig_rzero.md](../harness/forms/sig_rzero.md) |
 | 12 | `rzero_rev~` (signal) | 17 | 14 | 2 | 0 | 1 | 0 | no | [harness/forms/sig_rzero_rev.md](../harness/forms/sig_rzero_rev.md) |
 | 12 | `cpole~` (signal) | 20 | 15 | 4 | 0 | 1 | 0 | no | [harness/forms/sig_cpole.md](../harness/forms/sig_cpole.md) |
-| 12 | `czero~` (signal) | 18 | 5 | 6 | 6 | 1 | 0 | no | [harness/forms/sig_czero.md](../harness/forms/sig_czero.md) |
-| 12 | `czero_rev~` (signal) | 18 | 4 | 6 | 7 | 1 | 0 | no | [harness/forms/sig_czero_rev.md](../harness/forms/sig_czero_rev.md) |
+| 12 | `czero~` (signal) | 18 | 11 | 6 | 0 | 1 | 0 | no | [harness/forms/sig_czero.md](../harness/forms/sig_czero.md) |
+| 12 | `czero_rev~` (signal) | 18 | 11 | 6 | 0 | 1 | 0 | no | [harness/forms/sig_czero_rev.md](../harness/forms/sig_czero_rev.md) |
 | 13 | `delwrite~` (signal) | 20 | 9 | 5 | 0 | 6 | 0 | no | [harness/forms/sig_delwrite.md](../harness/forms/sig_delwrite.md) |
 | 13 | `delread~` (signal) | 22 | 6 | 12 | 0 | 4 | 0 | no | [harness/forms/sig_delread.md](../harness/forms/sig_delread.md) |
 | 13 | `vd~` (signal) | 18 | 14 | 2 | 0 | 2 | 0 | no | [harness/forms/sig_vd.md](../harness/forms/sig_vd.md) |
@@ -222,9 +222,9 @@ hvcc's C), predicted as x86-64 does it (INT_MIN); one whose hvcc native and emcc
 | 19 | `greaterthaneq~` (cyclone signal) | 41 | 36 | 0 | 0 | 5 | 0 | yes | [harness/forms/sig_greaterthaneq.md](../harness/forms/sig_greaterthaneq.md) |
 | 19 | `equals~` (cyclone signal) | 41 | 36 | 0 | 0 | 5 | 0 | yes | [harness/forms/sig_equals.md](../harness/forms/sig_equals.md) |
 | 19 | `notequals~` (cyclone signal) | 41 | 36 | 0 | 0 | 5 | 0 | yes | [harness/forms/sig_notequals.md](../harness/forms/sig_notequals.md) |
-| 19 | `bitand~` (cyclone signal) | 32 | 21 | 7 | 0 | 1 | 3 | no | [harness/forms/sig_bitand.md](../harness/forms/sig_bitand.md) |
-| 19 | `bitor~` (cyclone signal) | 32 | 20 | 7 | 0 | 1 | 4 | no | [harness/forms/sig_bitor.md](../harness/forms/sig_bitor.md) |
-| 19 | `bitxor~` (cyclone signal) | 32 | 20 | 7 | 0 | 1 | 4 | no | [harness/forms/sig_bitxor.md](../harness/forms/sig_bitxor.md) |
-| 19 | `bitnot~` (cyclone signal) | 24 | 16 | 3 | 0 | 1 | 4 | no | [harness/forms/sig_bitnot.md](../harness/forms/sig_bitnot.md) |
+| 19 | `bitand~` (cyclone signal) | 32 | 28 | 0 | 0 | 1 | 3 | yes | [harness/forms/sig_bitand.md](../harness/forms/sig_bitand.md) |
+| 19 | `bitor~` (cyclone signal) | 32 | 27 | 0 | 0 | 1 | 4 | yes | [harness/forms/sig_bitor.md](../harness/forms/sig_bitor.md) |
+| 19 | `bitxor~` (cyclone signal) | 32 | 27 | 0 | 0 | 1 | 4 | yes | [harness/forms/sig_bitxor.md](../harness/forms/sig_bitxor.md) |
+| 19 | `bitnot~` (cyclone signal) | 24 | 19 | 0 | 0 | 1 | 4 | yes | [harness/forms/sig_bitnot.md](../harness/forms/sig_bitnot.md) |
 
 Total forms: 3746 (batch 1: 150, batch 2: 144, batch 3: 134, batch 4: 120, batch 5: 226, batch 6: 240, batch 7: 232, batch 8: 259, batch 9: 204, batch 10: 219, batch 11: 166, batch 12: 156, batch 13: 151, batch 14: 172, batch 15: 141, batch 16: 208, batch 17: 234, batch 18: 224, batch 19: 366).
