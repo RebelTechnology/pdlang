@@ -1,0 +1,15 @@
+{
+  "status": "provisional: operator to confirm",
+  "proposed_by": "w1-devx0 (cycle 96), the engineer who built suite v0. These are NOT hand-scored by a human yet. The operator confirms or replaces them; until then a judge run's calibration check is advisory.",
+  "anchors": "devx/judge/rubric.md",
+  "scores": {
+    "CAL-1": {"localisation": 5, "cause_fix": 5, "verbosity": 5, "patcher_vocabulary": 5},
+    "CAL-2": {"localisation": 3, "cause_fix": 3, "verbosity": 4, "patcher_vocabulary": 2},
+    "CAL-3": {"localisation": 2, "cause_fix": 2, "verbosity": 2, "patcher_vocabulary": 2}
+  },
+  "rationale": {
+    "CAL-1": "The reference compiler on a C typo: `file:line:col: error: use of undeclared identifier 'ccount'; did you mean 'count'?`, the source line, a caret, a fix-it line, a note at the declaration, and `1 error generated.`. Localisation 5: file, identifier, line and column, source line. Cause and fix 5: the cause and the corrected name. Verbosity 5: one headline, the rest is the caret and one note. Vocabulary 5: the user's own identifiers and types, no internals.",
+    "CAL-2": "One line: `Error hv2ir: Connection [__graph.<id>(c05_badinlet.hv.json/c05):0] ~f> [dac {channels:[1, 2]}:5] connects to out-of-range let: list index out of range`. Localisation 3: a file-derived name, the destination object (dac) and its inlet number 5, but through generated graph ids, no line, no coordinates. Cause and fix 3: the cause (a let out of range) is right, no valid range, no suggestion, and `list index out of range` is a Python message. Verbosity 4: a single headline line. Vocabulary 2: `hv2ir`, `~f>`, `let`, `__graph.<id>` are internal; `dac` is the one Pd word.",
+    "CAL-3": "One 412-character line: `GRAPH LOWERING FAILED: node 1 inlet 0 is driven by `oscc~`, expected osc~/phasor~/... (the supported list, printed twice)`. Localisation 2: it names `oscc~`, but `node 1` is the dac~ that oscc~ feeds (oscc~ is node 0), and there is no file, line or coordinates: right only in the tool's own terms, and misleading. Cause and fix 2: the cause (not a supported object) is only implied by the list; it never says unknown or unsupported and offers no suggestion. Verbosity 2: one headline, but a very long line that buries the object name inside a repeated list. Vocabulary 2: `GRAPH LOWERING`, `node`, `driven by` are internal; `inlet` and the object text are Pd."
+  }
+}

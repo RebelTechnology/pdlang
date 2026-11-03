@@ -1,0 +1,133 @@
+id = "A01-first-contact"
+title = "First contact: from --help to a linkable artifact for the hello-world patch"
+persona = "P2"
+compare = ["pdlang", "hvcc", "clang", "pd-vanilla"]
+judged = ["discoverability", "effort", "verbosity"]
+task = """
+You have just been handed this compiler and a patch, a01_hello.pd (osc~ 440 into dac~, both channels).
+Using only the tool's own --help, turn the patch into something you can link into a C program on this
+machine (an object file or a set of them). You know clang, make and C well and Pure Data only a little.
+Stop when you have a linkable artifact. Report the commands you typed.
+"""
+
+[ground_truth]
+patch = "a01_hello.pd"
+expected_artifact = "a native object (or objects) that links into a C host and renders a 440 Hz sine"
+reference_for_convention = "clang: `clang --help`, then `clang -c file.c -o file.o`; two commands, silent on success, exit 0"
+note = """
+The user commands are the ones a P2 user types after reading `--help` of each tool. pdlang's --help lists
+render-emit-mul and render-emit-ctx; the ctx command is chosen because its help line names the
+persistent-state module (init/process calls), the one a host links against. hvcc has no installed `hvcc`
+console script in the image; devx/tools/hvcc reproduces it exactly. The hvcc generated C/C++ is compiled with
+cc and c++ because the generated directory contains both .c and .cpp files (it has no Makefile).
+"""
+
+[tools.pdlang]
+docs_allowed = "pdlang --help (usage on stderr). Nothing else: README and docs/ are not consulted."
+files = ["a01_hello.pd"]
+artifacts = ["a01_hello.o"]
+[[tools.pdlang.steps]]
+id = "help"
+cmd = "pdlang --help"
+[[tools.pdlang.steps]]
+id = "build"
+cmd = "pdlang render-emit-ctx a01_hello.pd a01_hello.o"
+decisive = true
+[[tools.pdlang.steps]]
+id = "link"
+suite = true
+cmd = "cc -o a01_host {hosts}/host_pdlang.c a01_hello.o -lm"
+[[tools.pdlang.steps]]
+id = "run"
+suite = true
+cmd = "./a01_host"
+
+[tools.hvcc]
+docs_allowed = "hvcc --help. The user knows the generated C needs cc/c++; no hvcc docs page is consulted."
+files = ["a01_hello.pd"]
+artifacts = ["obj/*.o"]
+[[tools.hvcc.steps]]
+id = "help"
+cmd = "hvcc --help"
+[[tools.hvcc.steps]]
+id = "generate"
+cmd = "hvcc a01_hello.pd -o out -n a01"
+[[tools.hvcc.steps]]
+id = "build"
+cmd = "mkdir -p obj && cd obj && cc -c ../out/c/*.c && c++ -c ../out/c/*.cpp"
+decisive = true
+[[tools.hvcc.steps]]
+id = "link"
+suite = true
+cmd = """cc -I out/c -DHV_HDR='"Heavy_a01.h"' -DHV_NEW=hv_a01_new -DHV_FREE=hv_a01_free -c {hosts}/host_hvcc.c -o a01_host.o && c++ -o a01_host a01_host.o obj/*.o -lm"""
+[[tools.hvcc.steps]]
+id = "run"
+suite = true
+cmd = "./a01_host"
+
+[tools.clang]
+docs_allowed = "clang --help. Reference run on the C analogue a01_ref.c."
+files = ["a01_ref.c"]
+artifacts = ["a01_ref.o"]
+[[tools.clang.steps]]
+id = "help"
+cmd = "clang --help"
+[[tools.clang.steps]]
+id = "build"
+cmd = "clang -c a01_ref.c -o a01_ref.o"
+decisive = true
+
+[[checks]]
+id = "help_exits_zero"
+kind = "step_exit"
+step = "help"
+expect = "zero"
+
+[[checks]]
+id = "help_on_stdout"
+kind = "mentions"
+step = "help"
+stream = "stdout"
+pattern = "\\S"
+
+[[checks]]
+id = "build_exits_zero"
+kind = "exit_code"
+expect = "zero"
+
+[[checks]]
+id = "artifact_produced"
+kind = "artifact_exists"
+
+[[checks]]
+id = "artifact_is_native_object"
+kind = "artifact_format"
+format = "elf-x86-64"
+
+[[checks]]
+id = "artifact_links_and_runs"
+kind = "step_exit"
+step = "run"
+expect = "zero"
+tools = ["pdlang", "hvcc"]
+
+[[checks]]
+id = "commands_to_first_artifact_le_2"
+kind = "commands_max"
+n = 2
+
+[[checks]]
+id = "time_to_first_artifact_le_10s"
+kind = "time_to_artifact_max_s"
+n = 10
+
+[[checks]]
+id = "build_is_quiet_le_2000_stdout_bytes"
+kind = "stdout_max_bytes"
+step = "build"
+n = 2000
+
+[[checks]]
+id = "no_unexpected_files"
+kind = "no_unexpected_files"
+allowed = ["a01_hello.o", "a01_ref.o", "out/*", "obj/*", "a01_host*"]

@@ -124,3 +124,36 @@ read < write ms, two readers on one table, a reader BEFORE the writer in signal 
 render+ctx 0 differing vs native hvcc, wasm 0 differing vs the emcc oracle, `harness/delay_model.py` closed form
 agrees; ARM emit + hard-float link; 0 fast-math; ctx size == 4·(size_at_max_sr+1) + heads (pasted); 47 anchors
 `.ll`+`.o` byte-identical vs master; `ci/run.sh full` EXIT 0; `docs/STATE-ABI.md` updated additively.
+
+## 8. Cycle 96 (w2-delsr, B15): cascaded lines at the root, and `s~` / `r~` / `throw~` / `catch~` beside delay lines
+
+Quotes: `harness/evidence/delsr-cycle96/hvcc_quotes96.txt` (VS01-VS22). Own rows: `harness/forms/sweep-rows-delsr.txt` (28 rows,
+all inf native + wasm). Tests: `slice0/delsr_cycle96_tests.rs`.
+
+**Cascaded lines.** The cycle-95 fallback in `DelayPlan::build` (a cascade or cross-coupling the cycle-32 rules refuse is ordered by
+`hv_delay_seq`, hvcc's per-graph order) is no longer gated on a fan-in `delwrite~`; the two assertions that pinned plain cascades as
+refusals (`tests::delay_hard_errors`, `tests::vd_hard_errors`) assert the lowered shapes.
+
+**What decides the order of a var against a delay line.** In one graph's dict hvcc has (VS06 VS07 VS18-VS20): every KEPT object in
+object order (the `delwrite~` / `delread~` / `vd~` graph instances among them), then the `__var~f` / `__varwrite~f` / `__varread~f`
+objects `remap_send_receive` appended (names in registration order, VS04), then the objects reduce re-adds (`dac~`, the HLang binops,
+VS16 VS17). `order_signal_objects` walks the LEAVES in dict order, each with its parents depth-first (VS08 VS09); a `delwrite~` and a
+`__varwrite~f` are leaves (no outlet, VS10), a `__varread~f` is a root and is placed alone at the first leaf that reaches it.
+
+* A `delwrite~` leaf is a kept leaf and runs before every `__varwrite~f`. A `r~` whose value a delay-line writer's input chain reaches
+  is therefore read BEFORE the var is written (`ReadKind::Delayed`: the previous sample); one reached only by a var write or a `dac~`
+  after the write is `Alias` (the current sample). The object order of the `s~` and the `delwrite~` does not matter (rows ds01 ds02).
+* A delay READ whose only leaf is a var write or a `dac~` runs after the `delwrite~` of its table, which is what `DelayPlan` already
+  gives a reader outside its own writer's input chain. So the var leaves never change a delay read's order, and a `delread~` / `vd~`
+  inside an `s~`'s input chain needs no new delay model (rows ds05 ds07 ds15 ds16 = Cloud_Delay's and PD_Phaser's shapes).
+* `HvGraphs::var_reach(r, sends)` classifies the leaves that reach a `r~` / `catch~` as kept / var / replaced; `SendRecvPlan` turns
+  that into Alias / Delayed / the two-send sum / the `catch~` mix. An unmodelled leaf class is that read's own error. Without delay
+  lines the historical rule (var writes only) is untouched.
+* `build_module` resolves the var inputs and the delay writers' inputs in a loop until neither grows (an `r~` inside a writer's chain
+  interns a var of its own, pre-seeded at the sample start).
+
+**Cascade + root `s~` / `r~`.** `DelayPlan::build_in(.., force_hv)` accepts root-level `s~` / `r~` / `throw~` / `catch~` when no delay
+line is inside a sub-patch (rows ds13 ds19-ds22). **Refused, with their cause:** a delay-line object in the input chain of an `s~` in a
+patch with cascaded lines (not proven: in the per-graph emission each read is evaluated at its place in the sequence and nothing
+orders it against the `s~`'s input; no hvcc row was run for the lowered shape; corpus-errors `herr96_ds14_*`); a delay line inside a sub-patch with an `s~` / `r~` at the root (`herr96_ds24_*`, cycle 66);
+the cycle-71 sub-patch rules are unchanged (rows ds12 ds23 already lowered on master).

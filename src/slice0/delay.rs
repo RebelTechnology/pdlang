@@ -56,10 +56,12 @@ pub(super) struct DelayReader {
 /// verbatim patch, for a `delread~` placed BEFORE the `delwrite~` in file order,
 /// for two readers, and read-then-write when the reader feeds its own writer
 /// (feedback). Shapes whose order was NOT verified are hard errors: a reader in
-/// the input chain of ANOTHER table's writer (cascaded delays; cycle 95: a patch
-/// with a fan-in `delwrite~` retries that in hvcc's per-graph order, see `build`),
-/// and any patch mixing delay lines with signal `s~`/`r~` (both schedule leaf
-/// writes first; their relative order is unverified).
+/// the input chain of ANOTHER table's writer (cascaded delays; cycles 95 / 96: `build`
+/// retries that in hvcc's per-graph order). Signal `s~` / `r~` / `throw~` / `catch~` in the
+/// same patch (cycle 96, `SendRecvPlan`): hvcc puts the var objects after every kept graph in
+/// the root dict (quotes96 VS06-VS08), so the delay-line writes run before every var write and
+/// a read of a table outside its own writer's chain runs after that write whichever var leaf
+/// reaches it; only the var reads' own order needs `HvGraphs::var_reach`.
 #[derive(Debug, Default)]
 pub(super) struct DelayPlan {
     pub(super) tables: Vec<DelayTable>,
@@ -211,25 +213,19 @@ impl DelayPlan {
             // hvcc's per-graph order (`hv_delay_seq`, the model a delay line inside a sub-patch takes). hvcc orders the
             // ROOT graph with the same `order_signal_objects` it uses for a sub-canvas (quotes95d DF09 DF10); the model
             // refuses with its cause any shape it does not prove. A shape that still fails keeps the historical text.
-            //
-            // GATED on a `delwrite~` with FAN-IN somewhere in the patch: the shapes proven against hvcc so far are the
-            // fan-in ones (harness/evidence/delfan-cycle95: dc04, library patch messydelay). The plain single-connection
-            // cascades dc01-dc03 dc05 dc06 are proven too, but `tests::delay_hard_errors` / `tests::vd_hard_errors`
-            // (slice0/tests.rs, not this module's) pin two of them as refusals: lift this gate together with those two
-            // assertions (`cascade_fallback_tests.patch`).
-            Err(e) if e.contains("cascaded delay lines") && Self::has_writer_fanin(patch) => {
-                Self::build_in(patch, true).map_err(|_| e)
+            Err(e) if e.contains("cascaded delay lines") => {
+                // Cycle 96: a refusal of the retry that names its own cause (an `s~` chain holding a delay-line object) is
+                // the more specific text; every other failure keeps the historical one.
+                Self::build_in(patch, true).map_err(|e2| {
+                    if e2.contains("(B15, cycle 96)") {
+                        e2
+                    } else {
+                        e
+                    }
+                })
             }
             r => r,
         }
-    }
-
-    /// Some `delwrite~` has two or more connections into its inlet (cycle 95).
-    fn has_writer_fanin(patch: &Patch) -> bool {
-        patch.nodes.iter().any(|n| {
-            n.name == "delwrite~"
-                && patch.edges.iter().filter(|e| e.dst_node == n.index).count() > 1
-        })
     }
 
     fn build_in(patch: &Patch, force_hv: bool) -> Result<DelayPlan, String> {
@@ -255,10 +251,60 @@ impl DelayPlan {
                 .iter()
                 .filter(|n| sendrecv_class(&n.name).is_some())
                 .all(|n| n.index / pdparse::SUB_BASE != 0);
+            // Cycle 96 (w2-delsr, B15): cascaded lines forced into the per-graph order (`force_hv`) with NO delay-line
+            // object inside a sub-patch and every signal send / receive at the ROOT: the var leaves sit after every kept
+            // leaf of the root dict (quotes96 VS06 VS07 VS08), so they never decide a delay read's order -- unless an
+            // `s~`'s input chain holds a delay-line object, which stays refused (below).
+            let sub_delay = patch.nodes.iter().any(|n| {
+                crate::control::SIGSUB_DELAY_CLASSES.contains(&n.name.as_str())
+                    && patch
+                        .nesting
+                        .get(&n.index)
+                        .map(|d| d.0 > 1)
+                        .unwrap_or(false)
+            });
+            let sr_all_root = patch
+                .nodes
+                .iter()
+                .filter(|n| sendrecv_class(&n.name).is_some())
+                .all(|n| n.index / pdparse::SUB_BASE == 0);
+            let root_vars = force_hv && !sub_delay && sr_all_root;
+            if root_vars {
+                for s in patch.nodes.iter().filter(|n| {
+                    sendrecv_class(&n.name) == Some(true)
+                        && patch.edges.iter().any(|e| e.dst_node == n.index)
+                }) {
+                    // the delay-line objects among the input-chain ancestors of this send
+                    let mut seen: HashSet<usize> = HashSet::new();
+                    let mut st = vec![s.index];
+                    while let Some(x) = st.pop() {
+                        for e in patch.edges.iter().filter(|e| e.dst_node == x) {
+                            if seen.insert(e.src_node) {
+                                st.push(e.src_node);
+                            }
+                        }
+                    }
+                    if let Some(d) = patch.nodes.iter().find(|m| {
+                        seen.contains(&m.index)
+                            && (crate::control::SIGSUB_DELAY_CLASSES.contains(&m.name.as_str()))
+                    }) {
+                        return Err(format!(
+                            "{} (node {}): its input chain holds the delay-line object node {} in a patch with cascaded \
+                             delay lines: the order of that read against the signal send's var read is not modelled \
+                             (B15, cycle 96)",
+                            s.name, s.index, d.index
+                        ));
+                    }
+                }
+            }
             if let Some(o) = patch.nodes.iter().find(|n| {
                 HV_SEQ_OTHER_ORDER.contains(&n.name.as_str())
-                    && !(sr_all_sub
-                        && crate::control::SIGSUB_SENDRECV_CLASSES.contains(&n.name.as_str()))
+                    && !((sr_all_sub || root_vars)
+                        && (if root_vars {
+                            sendrecv_class(&n.name).is_some()
+                        } else {
+                            crate::control::SIGSUB_SENDRECV_CLASSES.contains(&n.name.as_str())
+                        }))
             }) {
                 return Err(format!(
                     "{} (node {}): a patch with a delay line inside a signal sub-patch AND a signal \

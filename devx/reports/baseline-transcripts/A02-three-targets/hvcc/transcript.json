@@ -1,0 +1,537 @@
+{
+ "scenario": "A02-three-targets",
+ "tool": "hvcc",
+ "persona": "P2",
+ "task": "You have a patch, a02_voice.pd (osc~ 220 into lop~ 1000, scaled by 0.1, to both dac~ channels). Build it\nas (1) a native object plus whatever header the C host needs, (2) a WebAssembly (wasm32) object, and\n(3) an object for a Cortex-M4F with hardware float (thumbv7em, hard-float ABI). Use only the tool's\n--help and the target toolchains you already know. Stop when the three objects exist. Report the\ncommands you typed.",
+ "docs_allowed": "hvcc --help, plus the user's own knowledge of emcc and arm-none-eabi-gcc flags (emsdk and the ARM toolchain are on PATH).",
+ "diag_streams": [
+  "stdout",
+  "stderr"
+ ],
+ "artifact_globs": [
+  "obj-native/*.o",
+  "obj-wasm/*.o",
+  "obj-arm/*.o"
+ ],
+ "status": "ran",
+ "na_reason": null,
+ "steps": [
+  {
+   "cmd": "hvcc a02_voice.pd -o out -n a02",
+   "exit_code": 0,
+   "wall_s": 0.305,
+   "stdout": "",
+   "stderr": "",
+   "id": "generate",
+   "role": "user",
+   "decisive": false,
+   "stdout_bytes": 0,
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_clipped": false,
+   "stderr_bytes": 0,
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_clipped": false
+  },
+  {
+   "cmd": "mkdir -p obj-native && cd obj-native && cc -c ../out/c/*.c && c++ -c ../out/c/*.cpp",
+   "exit_code": 0,
+   "wall_s": 1.007,
+   "stdout": "",
+   "stderr": "",
+   "id": "native",
+   "role": "user",
+   "decisive": false,
+   "stdout_bytes": 0,
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_clipped": false,
+   "stderr_bytes": 0,
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_clipped": false
+  },
+  {
+   "cmd": "mkdir -p obj-wasm && cd obj-wasm && emcc -c ../out/c/*.c && em++ -c ../out/c/*.cpp",
+   "exit_code": 0,
+   "wall_s": 0.896,
+   "stdout": "",
+   "stderr": "",
+   "id": "wasm",
+   "role": "user",
+   "decisive": false,
+   "stdout_bytes": 0,
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_clipped": false,
+   "stderr_bytes": 0,
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_clipped": false
+  },
+  {
+   "cmd": "mkdir -p obj-arm && cd obj-arm && arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 -c ../out/c/*.c && arm-none-eabi-g++ -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 -c ../out/c/*.cpp",
+   "exit_code": 0,
+   "wall_s": 0.991,
+   "stdout": "",
+   "stderr": "In file included from ../out/c/HvHeavy.h:20,\n                 from ../out/c/HvHeavyInternal.h:20,\n                 from ../out/c/HvControlBinop.h:20,\n                 from ../out/c/HvControlBinop.c:17:\n../out/c/HvUtils.h:31:4: warning: #warning Could not detect platform. Assuming Unix-like. [-Wcpp]\n   31 |   #warning Could not detect platform. Assuming Unix-like.\n      |    ^~~~~~~\nIn file included from ../out/c/HvHeavy.h:20,\n                 from ../out/c/HvHeavyInternal.h:20,\n                 from ../out/c/HvControlSystem.h:20,\n                 from ../out/c/HvControlSystem.c:17:\n../out/c/HvUtils.h:31:4: warning: #warning Could not detect platform. Assuming Unix-like. [-Wcpp]\n   31 |   #warning Could not detect platform. Assuming Unix-like.\n      |    ^~~~~~~\nIn file included from ../out/c/HvHeavy.h:20,\n                 from ../out/c/HvHeavyInternal.h:20,\n                 from ../out/c/HvControlVar.h:20,\n                 from ../out/c/HvControlVar.c:17:\n../out/c/HvUtils.h:31:4: warning: #warning Could not detect platform. Assuming Unix-like. [-Wcpp]\n   31 |   #warning Could not detect platform. Assuming Unix-like.\n      |    ^~~~~~~\nIn file included from ../out/c/HvLightPipe.h:20,\n                 from ../out/c/HvLightPipe.c:17:\n../out/c/HvUtils.h:31:4: warning: #warning Could not detect platform. Assuming Unix-like. [-Wcpp]\n   31 |   #warning Could not detect platform. Assuming Unix-like.\n      |    ^~~~~~~\nIn file included from ../out/c/HvMessage.h:20,\n                 from ../out/c/HvMessage.c:17:\n../out/c/HvUtils.h:31:4: warning: #warning Could not detect platform. Assuming Unix-like. [-Wcpp]\n   31 |   #warning Could not detect platform. Assuming Unix-like.\n      |    ^~~~~~~\nIn file included from ../out/c/HvMessagePool.h:20,\n                 from ../out/c/HvMessagePool.c:17:\n../out/c/HvUtils.h:31:4: warning: #warning Could not detect platform. Assuming Unix-like. [-Wcpp]\n   31 |   #warning Could not detect platform. Assuming Unix-like.\n      |    ^~~~~~~\nIn file included from ../out/c/HvMessage.h:20,\n                 from ../out/c/HvMessageQueue.h:20,\n                 from ../out/c/HvMessageQueue.c:17:\n../out/c/HvUtils.h:31:4: warning: #warning Could not detect platform. Assuming Unix-like. [-Wcpp]\n   31 |   #warning Could not detect platform. Assuming Unix-like.\n      |    ^~~~~~~\nIn file included from ../out/c/HvHeavy.h:20,\n                 from ../out/c/HvHeavyInternal.h:20,\n                 from ../out/c/HvSignalDel1.h:20,\n                 from ../out/c/HvSignalDel1.c:17:\n../out/c/HvUtils.h:31:4: warning: #warning Could not detect platform. Assuming Unix-like. [-Wcpp]\n   31 |   #warning Could not detect platform. Assuming Unix-like.\n      |    ^~~~~~~\nIn file included from ../out/c/HvHeavy.h:20,\n                 from ../out/c/HvHeavyInternal.h:20,\n                 from ../out/c/HvSignalPhasor.h:20,\n                 from ../out/c/HvSignalPhasor.c:17:\n../out/c/HvUtils.h:31:4: warning: #warning Could not detect platform. Assuming Unix-like. [-Wcpp]\n   31 |   #warning Could not detect platform. Assuming Unix-like.\n      |    ^~~~~~~\nIn file included from ../out/c/HvHeavy.h:20,\n                 from ../out/c/HvHeavyInternal.h:20,\n                 from ../out/c/HvSignalRPole.h:20,\n                 from ../out/c/HvSignalRPole.c:17:\n../out/c/HvUtils.h:31:4: warning: #warning Could not detect platform. Assuming Unix-like. [-Wcpp]\n   31 |   #warning Could not detect platform. Assuming Unix-like.\n      |    ^~~~~~~\nIn file included from ../out/c/HvHeavy.h:20,\n                 from ../out/c/HvHeavyInternal.h:20,\n                 from ../out/c/HvSignalVar.h:20,\n                 from ../out/c/HvSignalVar.c:17:\n../out/c/HvUtils.h:31:4: warning: #warning Could not detect platform. Assuming Unix-like. [-Wcpp]\n   31 |   #warning Could not detect platform. Assuming Unix-like.\n      |    ^~~~~~~\nIn file included from ../out/c/HvHeavy.h:20,\n                 from ../out/c/HvTable.h:20,\n                 from ../out/c/HvTable.c:17:\n../out/c/HvUtils.h:31:4: warning: #warning Could not detect platform. Assuming Unix-like. [-Wcpp]\n   31 |   #warning Could not detect platform. Assuming Unix-like.\n      |    ^~~~~~~\nIn file included from ../out/c/HvUtils.c:17:\n../out/c/HvUtils.h:31:4: warning: #warning Could not detect platform. Assuming Unix-like. [-Wcpp]\n   31 |   #warning Could not detect platform. Assuming Unix-like.\n      |    ^~~~~~~\nIn file included from ../out/c/HeavyContextInterface.hpp:20,\n                 from ../out/c/HeavyContext.hpp:20,\n                 from ../out/c/HeavyContext.cpp:17:\n../out/c/HvUtils.h:31:4: warning: #warning Could not detect platform. Assuming Unix-like. [-Wcpp]\n   31 |   #warning Could not detect platform. Assuming Unix-like.\n      |    ^~~~~~~\nIn file included from ../out/c/HeavyContextInterface.hpp:20,\n                 from ../out/c/HeavyContext.hpp:20,\n                 from ../out/c/Heavy_a02.hpp:37,\n                 from ../out/c/Heavy_a02.cpp:33:\n../out/c/HvUtils.h:31:4: warning: #warning Could not detect platform. Assuming Unix-like. [-Wcpp]\n   31 |   #warning Could not detect platform. Assuming Unix-like.\n      |    ^~~~~~~\nIn file included from ../out/c/HeavyContextInterface.hpp:20,\n                 from ../out/c/HeavyContext.hpp:20,\n                 from ../out/c/HvHeavy.cpp:17:\n../out/c/HvUtils.h:31:4: warning: #warning Could not detect platform. Assuming Unix-like. [-Wcpp]\n   31 |   #warning Could not detect platform. Assuming Unix-like.\n      |    ^~~~~~~\n",
+   "id": "arm",
+   "role": "user",
+   "decisive": true,
+   "stdout_bytes": 0,
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_clipped": false,
+   "stderr_bytes": 5489,
+   "stderr_sha256": "ffa0b07e993655c31a439b388ba2a48782e729976417b15380f20fc36aa7b15b",
+   "stderr_clipped": false
+  }
+ ],
+ "artifacts": [
+  {
+   "path": "obj-native/HeavyContext.o",
+   "bytes": 31104,
+   "sha256": "e49d03fe36360bafca12734d2c3453b635666990edb4575b28605ca2a47d3804",
+   "format": "elf-x86-64"
+  },
+  {
+   "path": "obj-native/Heavy_a02.o",
+   "bytes": 25696,
+   "sha256": "31ee0d23f2b9f6f60c413f68fca4fa69b93d1b0081b98685689c2fe38d01e669",
+   "format": "elf-x86-64"
+  },
+  {
+   "path": "obj-native/HvControlBinop.o",
+   "bytes": 7072,
+   "sha256": "469da9c4bd97b9259b6896daafc1d339a31fa705fd46287745c9807e2eb349c2",
+   "format": "elf-x86-64"
+  },
+  {
+   "path": "obj-native/HvControlSystem.o",
+   "bytes": 4488,
+   "sha256": "4bbbbca3f00cd1f934348a4d40dc3cd3b436a5d231dcdcd374e228bb8145daad",
+   "format": "elf-x86-64"
+  },
+  {
+   "path": "obj-native/HvControlVar.o",
+   "bytes": 4176,
+   "sha256": "873cfd3eb8e2c011dd5d3c32d73795012c13a52619ddebf94b640a28b6facf1e",
+   "format": "elf-x86-64"
+  },
+  {
+   "path": "obj-native/HvHeavy.o",
+   "bytes": 24536,
+   "sha256": "9fb92c876064cbfd717a3162ee11b80db8ad0c7376a85e11c80cb0d4a1ac8563",
+   "format": "elf-x86-64"
+  },
+  {
+   "path": "obj-native/HvLightPipe.o",
+   "bytes": 3800,
+   "sha256": "7dc9301bc7edc8f251b41861db40659527bee16b5925da62db305e3534619db5",
+   "format": "elf-x86-64"
+  },
+  {
+   "path": "obj-native/HvMessage.o",
+   "bytes": 12840,
+   "sha256": "46b8f2ddbbf43d981ada74569861cd7e3f3d5172974765766efb68397a585f1b",
+   "format": "elf-x86-64"
+  },
+  {
+   "path": "obj-native/HvMessagePool.o",
+   "bytes": 5000,
+   "sha256": "0013472da7d7a7534cb4c08d1a7681140b969b7f9ee9747e1353542f8716b87a",
+   "format": "elf-x86-64"
+  },
+  {
+   "path": "obj-native/HvMessageQueue.o",
+   "bytes": 5632,
+   "sha256": "4d273429eca2e32628b05cb642085f3a2fa1db202ff05272beb484bbb7e233d4",
+   "format": "elf-x86-64"
+  },
+  {
+   "path": "obj-native/HvSignalDel1.o",
+   "bytes": 1688,
+   "sha256": "70edccc3a8cac218487e8c17fe7986570e44d255aa02a1a3c7a0208e8ae8671a",
+   "format": "elf-x86-64"
+  },
+  {
+   "path": "obj-native/HvSignalPhasor.o",
+   "bytes": 4280,
+   "sha256": "81e3c2a8dcf456e4579e11ff2178902181039866f29107ee07477fc4207af94a",
+   "format": "elf-x86-64"
+  },
+  {
+   "path": "obj-native/HvSignalRPole.o",
+   "bytes": 1376,
+   "sha256": "8280e77b7cd8d252127b344555e7df7a40b20e28a430c197e26178c5679a7947",
+   "format": "elf-x86-64"
+  },
+  {
+   "path": "obj-native/HvSignalVar.o",
+   "bytes": 3528,
+   "sha256": "cf077b49b6e26cf5199138205a1c957fa41e2117041194e2880d13794dfcd472",
+   "format": "elf-x86-64"
+  },
+  {
+   "path": "obj-native/HvTable.o",
+   "bytes": 6552,
+   "sha256": "212d46bd357782622b76cc85e68137e73e1188f9164ff42aae3351406637a3fe",
+   "format": "elf-x86-64"
+  },
+  {
+   "path": "obj-native/HvUtils.o",
+   "bytes": 1944,
+   "sha256": "3e413faceab67ed91b02d6316e5973a4411c4813a03fdff2e7a65ca08a1ea631",
+   "format": "elf-x86-64"
+  },
+  {
+   "path": "obj-wasm/HeavyContext.o",
+   "bytes": 18997,
+   "sha256": "cda5ecb1f54109ca1d8a446b7b22879897a871d5d53af807884d64b64bf031fe",
+   "format": "wasm"
+  },
+  {
+   "path": "obj-wasm/Heavy_a02.o",
+   "bytes": 14448,
+   "sha256": "b98db131704cd24cc4c12b78714d2c5604cd980ea902160153c0835ce008e93e",
+   "format": "wasm"
+  },
+  {
+   "path": "obj-wasm/HvControlBinop.o",
+   "bytes": 4031,
+   "sha256": "1e2498fb4a459dac1a5c6c22e152716dc487410167cad718abf13e5a6300b890",
+   "format": "wasm"
+  },
+  {
+   "path": "obj-wasm/HvControlSystem.o",
+   "bytes": 2644,
+   "sha256": "5102ef5c55fa442a04ec149c2909f1680f2f54d6d4c29c6e9043fc34ab34a42a",
+   "format": "wasm"
+  },
+  {
+   "path": "obj-wasm/HvControlVar.o",
+   "bytes": 2711,
+   "sha256": "380ace2946a413d9ac19ece68e7885c694077bce68530eb9df495f9fed025ce6",
+   "format": "wasm"
+  },
+  {
+   "path": "obj-wasm/HvHeavy.o",
+   "bytes": 19266,
+   "sha256": "96e83a9451920dabf73f08a4a27518fa623715d9adae6e1f6672a951a226aaed",
+   "format": "wasm"
+  },
+  {
+   "path": "obj-wasm/HvLightPipe.o",
+   "bytes": 2572,
+   "sha256": "3d3cdca9f38fa6c88a8ca472c88e126d779441b95cc86ececed2e238cb3386e8",
+   "format": "wasm"
+  },
+  {
+   "path": "obj-wasm/HvMessage.o",
+   "bytes": 10074,
+   "sha256": "39c35d466665fbcc4e24e3c6b46f22f3b993cc7d57df6db878daa6893d31251d",
+   "format": "wasm"
+  },
+  {
+   "path": "obj-wasm/HvMessagePool.o",
+   "bytes": 3703,
+   "sha256": "4bb7876c1bb2cbe5dd6e9b15548a75ad136ba5ca1bacb7484c0f35ea20f2c56d",
+   "format": "wasm"
+  },
+  {
+   "path": "obj-wasm/HvMessageQueue.o",
+   "bytes": 4400,
+   "sha256": "7aa1b954b0b34a3886b278d970425f028476428b11af03420c6c14626cbbde78",
+   "format": "wasm"
+  },
+  {
+   "path": "obj-wasm/HvSignalDel1.o",
+   "bytes": 739,
+   "sha256": "02b44dbabc269ad470dfb24473bbf8c593990f8a46456bcaa56c5300d143c7a9",
+   "format": "wasm"
+  },
+  {
+   "path": "obj-wasm/HvSignalPhasor.o",
+   "bytes": 2633,
+   "sha256": "cae10bb5b52ece74cc7f23596624525848c2d380232529f848d1a0215c60a5e0",
+   "format": "wasm"
+  },
+  {
+   "path": "obj-wasm/HvSignalRPole.o",
+   "bytes": 557,
+   "sha256": "95d316287f1aeccc424f754cd31c3a9a6525f13108146c8f5c03f62cc0ecf63b",
+   "format": "wasm"
+  },
+  {
+   "path": "obj-wasm/HvSignalVar.o",
+   "bytes": 2340,
+   "sha256": "27af6695e095611434e9ee9a08ab17dca5244b648986f263b1b29b3ea468e91b",
+   "format": "wasm"
+  },
+  {
+   "path": "obj-wasm/HvTable.o",
+   "bytes": 4631,
+   "sha256": "bec5dfd0a3a02b6e826664fa0a83efa93057b5294aa230e41fa1ff7006325a6b",
+   "format": "wasm"
+  },
+  {
+   "path": "obj-wasm/HvUtils.o",
+   "bytes": 1061,
+   "sha256": "6d649018f96229204ca5bca031e3bfdd206a0ca703ced0576117c6baca92c708",
+   "format": "wasm"
+  },
+  {
+   "path": "obj-arm/HeavyContext.o",
+   "bytes": 24860,
+   "sha256": "506261a51a303acee7df1b1a3bf3417a5d22fa28ca0d54a824879c016c6a98fb",
+   "format": "elf-arm"
+  },
+  {
+   "path": "obj-arm/Heavy_a02.o",
+   "bytes": 21044,
+   "sha256": "f8a6699679456127959d25ef4e9199a7c1858fe764c9d4e8243d9270d7aafe4f",
+   "format": "elf-arm"
+  },
+  {
+   "path": "obj-arm/HvControlBinop.o",
+   "bytes": 3696,
+   "sha256": "da2faccc819ac1c5f37e78c939caddbbc56ba18770fcfb1984197547e39b0864",
+   "format": "elf-arm"
+  },
+  {
+   "path": "obj-arm/HvControlSystem.o",
+   "bytes": 2512,
+   "sha256": "1221e74260564544481587fdb39d82f6c20aba263f4700ce75bb654d0f27822e",
+   "format": "elf-arm"
+  },
+  {
+   "path": "obj-arm/HvControlVar.o",
+   "bytes": 2384,
+   "sha256": "bc5de45361bb0363d84515fe94666ea4418d13dcee2f9a90d97d32b3617a1f19",
+   "format": "elf-arm"
+  },
+  {
+   "path": "obj-arm/HvHeavy.o",
+   "bytes": 17160,
+   "sha256": "a9415883930c94e80afe24d61a7717177a21ddfe596a42c9f42fe698b30eeec1",
+   "format": "elf-arm"
+  },
+  {
+   "path": "obj-arm/HvLightPipe.o",
+   "bytes": 2304,
+   "sha256": "462dda7f5cbb1c88e18f2b17751e042435c868a1f967c5d55fc8101f29e3be27",
+   "format": "elf-arm"
+  },
+  {
+   "path": "obj-arm/HvMessage.o",
+   "bytes": 7064,
+   "sha256": "e23e4105d039df0a60cc3d55f6a7fcd69821c3aa1bfe4475ef4f0ab85bb9c818",
+   "format": "elf-arm"
+  },
+  {
+   "path": "obj-arm/HvMessagePool.o",
+   "bytes": 2896,
+   "sha256": "b9b393913e8a0b40e3cfd3c971ac364d4504d59bb83bf21929d40d55f4c62cb6",
+   "format": "elf-arm"
+  },
+  {
+   "path": "obj-arm/HvMessageQueue.o",
+   "bytes": 3188,
+   "sha256": "56aa7ff8d497e89526c1e44cc3a300ce558c8ba5ffb0da6a9ad170bf81efd565",
+   "format": "elf-arm"
+  },
+  {
+   "path": "obj-arm/HvSignalDel1.o",
+   "bytes": 1084,
+   "sha256": "2afd66c72f69a7cdfbbfc94c8bc2cbda87bd4dccd78fe3760425726744148618",
+   "format": "elf-arm"
+  },
+  {
+   "path": "obj-arm/HvSignalPhasor.o",
+   "bytes": 2884,
+   "sha256": "77c2f3f3991a26462a12025b43045f9c555ad7a0df335eeafe060596e0ff1b0a",
+   "format": "elf-arm"
+  },
+  {
+   "path": "obj-arm/HvSignalRPole.o",
+   "bytes": 856,
+   "sha256": "813db6866530db3fdbb9b4882af72a49e07a0c4f9c1e4d9b8131bf6b6a89f203",
+   "format": "elf-arm"
+  },
+  {
+   "path": "obj-arm/HvSignalVar.o",
+   "bytes": 2120,
+   "sha256": "0337e6d65af85e7ca70eaa160532435292e1d0985a93d411958c69fda0e6c5fc",
+   "format": "elf-arm"
+  },
+  {
+   "path": "obj-arm/HvTable.o",
+   "bytes": 3684,
+   "sha256": "3e1d1bf57e961db99d14def1c398baea9bd743cce3c436ff8c4bc2a014df1501",
+   "format": "elf-arm"
+  },
+  {
+   "path": "obj-arm/HvUtils.o",
+   "bytes": 1260,
+   "sha256": "715ee33edabc6c21a63ede61cfc4f6f61c3e7f6ba7018cf8377376110094936b",
+   "format": "elf-arm"
+  }
+ ],
+ "first_artifact": {
+  "step_id": "native",
+  "commands": 2,
+  "wall_s": 1.312,
+  "artifact": "obj-native/HeavyContext.o"
+ },
+ "files_after": [
+  "a02_voice.pd",
+  "obj-arm/HeavyContext.o",
+  "obj-arm/Heavy_a02.o",
+  "obj-arm/HvControlBinop.o",
+  "obj-arm/HvControlSystem.o",
+  "obj-arm/HvControlVar.o",
+  "obj-arm/HvHeavy.o",
+  "obj-arm/HvLightPipe.o",
+  "obj-arm/HvMessage.o",
+  "obj-arm/HvMessagePool.o",
+  "obj-arm/HvMessageQueue.o",
+  "obj-arm/HvSignalDel1.o",
+  "obj-arm/HvSignalPhasor.o",
+  "obj-arm/HvSignalRPole.o",
+  "obj-arm/HvSignalVar.o",
+  "obj-arm/HvTable.o",
+  "obj-arm/HvUtils.o",
+  "obj-native/HeavyContext.o",
+  "obj-native/Heavy_a02.o",
+  "obj-native/HvControlBinop.o",
+  "obj-native/HvControlSystem.o",
+  "obj-native/HvControlVar.o",
+  "obj-native/HvHeavy.o",
+  "obj-native/HvLightPipe.o",
+  "obj-native/HvMessage.o",
+  "obj-native/HvMessagePool.o",
+  "obj-native/HvMessageQueue.o",
+  "obj-native/HvSignalDel1.o",
+  "obj-native/HvSignalPhasor.o",
+  "obj-native/HvSignalRPole.o",
+  "obj-native/HvSignalVar.o",
+  "obj-native/HvTable.o",
+  "obj-native/HvUtils.o",
+  "obj-wasm/HeavyContext.o",
+  "obj-wasm/Heavy_a02.o",
+  "obj-wasm/HvControlBinop.o",
+  "obj-wasm/HvControlSystem.o",
+  "obj-wasm/HvControlVar.o",
+  "obj-wasm/HvHeavy.o",
+  "obj-wasm/HvLightPipe.o",
+  "obj-wasm/HvMessage.o",
+  "obj-wasm/HvMessagePool.o",
+  "obj-wasm/HvMessageQueue.o",
+  "obj-wasm/HvSignalDel1.o",
+  "obj-wasm/HvSignalPhasor.o",
+  "obj-wasm/HvSignalRPole.o",
+  "obj-wasm/HvSignalVar.o",
+  "obj-wasm/HvTable.o",
+  "obj-wasm/HvUtils.o",
+  "out/c/HeavyContext.cpp",
+  "out/c/HeavyContext.hpp",
+  "out/c/HeavyContextInterface.hpp",
+  "out/c/Heavy_a02.cpp",
+  "out/c/Heavy_a02.h",
+  "out/c/Heavy_a02.hpp",
+  "out/c/HvControlBinop.c",
+  "out/c/HvControlBinop.h",
+  "out/c/HvControlSystem.c",
+  "out/c/HvControlSystem.h",
+  "out/c/HvControlVar.c",
+  "out/c/HvControlVar.h",
+  "out/c/HvHeavy.cpp",
+  "out/c/HvHeavy.h",
+  "out/c/HvHeavyInternal.h",
+  "out/c/HvLightPipe.c",
+  "out/c/HvLightPipe.h",
+  "out/c/HvMath.h",
+  "out/c/HvMessage.c",
+  "out/c/HvMessage.h",
+  "out/c/HvMessagePool.c",
+  "out/c/HvMessagePool.h",
+  "out/c/HvMessageQueue.c",
+  "out/c/HvMessageQueue.h",
+  "out/c/HvSignalDel1.c",
+  "out/c/HvSignalDel1.h",
+  "out/c/HvSignalPhasor.c",
+  "out/c/HvSignalPhasor.h",
+  "out/c/HvSignalRPole.c",
+  "out/c/HvSignalRPole.h",
+  "out/c/HvSignalVar.c",
+  "out/c/HvSignalVar.h",
+  "out/c/HvTable.c",
+  "out/c/HvTable.h",
+  "out/c/HvUtils.c",
+  "out/c/HvUtils.h",
+  "out/hv/a02_voice.hv.json",
+  "out/ir/a02.heavy.ir.json"
+ ],
+ "inputs": [
+  "a02_voice.pd"
+ ],
+ "checks": [
+  {
+   "id": "native_step_exits_zero",
+   "kind": "step_exit",
+   "tool": "hvcc",
+   "result": "pass",
+   "detail": "step 'native' exit 0, expected zero"
+  },
+  {
+   "id": "wasm_step_exits_zero",
+   "kind": "step_exit",
+   "tool": "hvcc",
+   "result": "pass",
+   "detail": "step 'wasm' exit 0, expected zero"
+  },
+  {
+   "id": "arm_step_exits_zero",
+   "kind": "step_exit",
+   "tool": "hvcc",
+   "result": "pass",
+   "detail": "step 'arm' exit 0, expected zero"
+  },
+  {
+   "id": "native_object_format",
+   "kind": "artifact_format",
+   "tool": "hvcc",
+   "result": "pass",
+   "detail": "format elf-x86-64, expected elf-x86-64"
+  },
+  {
+   "id": "wasm_object_format",
+   "kind": "artifact_format",
+   "tool": "hvcc",
+   "result": "pass",
+   "detail": "format wasm, expected wasm"
+  },
+  {
+   "id": "arm_object_format",
+   "kind": "artifact_format",
+   "tool": "hvcc",
+   "result": "pass",
+   "detail": "format elf-arm, expected elf-arm"
+  },
+  {
+   "id": "header_for_host_api",
+   "kind": "artifact_exists",
+   "tool": "hvcc",
+   "result": "pass",
+   "detail": "17 artifact(s): out/c/Heavy_a02.h, out/c/HvControlBinop.h, out/c/HvControlSystem.h, out/c/HvControlVar.h"
+  },
+  {
+   "id": "one_command_per_target",
+   "kind": "commands_total_max",
+   "tool": "hvcc",
+   "result": "fail",
+   "detail": "4 commands, limit 3"
+  },
+  {
+   "id": "native_step_is_quiet_le_2000_stdout_bytes",
+   "kind": "stdout_max_bytes",
+   "tool": "hvcc",
+   "result": "pass",
+   "detail": "0 stdout bytes, limit 2000"
+  }
+ ]
+}

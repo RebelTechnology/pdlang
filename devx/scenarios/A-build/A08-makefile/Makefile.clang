@@ -1,0 +1,7 @@
+# Reference: the C analogue, with the dependency file make users expect from -MD -MF.
+SRC ?= a08_ref.c
+
+a08.o: $(SRC)
+	clang -MD -MF a08.d -c $< -o $@
+
+-include a08.d

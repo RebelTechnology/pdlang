@@ -100,17 +100,14 @@ impl SendRecvPlan {
             Self::sub_graph_reads(patch, &mut plan, &objs)?;
             return Ok(plan);
         }
-        if !plan.delay.is_empty() {
-            return Err(format!(
-                "{} (node {}) in a patch with delwrite~/delread~: the relative schedule order of \
-                 hvcc's __varwrite~f and __tabwrite~f leaves is not verified",
-                patch
-                    .node(objs[0].0)
-                    .map(|n| n.name.as_str())
-                    .unwrap_or("s~/r~"),
-                objs[0].0
-            ));
-        }
+        // Cycle 96 (w2-delsr, B15, quotes96 VS05-VS15): a patch with delay lines AND signal sends / receives at its root is
+        // lowered. In hvcc's root dict the kept graphs (every `delwrite~` / `delread~` / `vd~` instance) come first, then
+        // the var objects `remap_send_receive` appends, then the objects reduce re-adds (dac~, binops): the delay-line
+        // WRITES (kept leaves) run before every `__varwrite~f`, so a read reached by a kept leaf is the previous
+        // sample's, and a delay-line READ whose only leaf is a var write (or a dac~) runs after its table's write, which
+        // is exactly the order `DelayPlan` already gives a reader outside its own writer's input chain. The var order
+        // therefore only needs the extra leaf class (`HvGraphs::var_reach`); the delay model itself is unchanged.
+        let delay_on = !plan.delay.is_empty();
 
         // Name registration order: first s~/r~ object of each name (file order).
         let mut names: Vec<String> = Vec::new();
@@ -155,13 +152,53 @@ impl SendRecvPlan {
                 .unwrap_or(nm)
                 .to_string()
         };
+        // The leaves that reach a read: `(a kept leaf reaches it, position in `writes` of the first var write whose
+        // chain does)`. Without delay lines: the historical rule (var writes only). With delay lines: the leaf classes
+        // of `HvGraphs::var_reach` (cycle 96); an unmodelled leaf is the read's own error.
+        let hg = HvGraphs::delay(patch);
+        let reach = |ri: usize| -> Result<(bool, Option<usize>), String> {
+            if !delay_on {
+                return Ok((false, anc.iter().position(|a| a.contains(&ri))));
+            }
+            let r = hg.var_reach(ri, &writes)?;
+            Ok((
+                r.kept,
+                r.vars
+                    .iter()
+                    .filter_map(|s| write_pos.get(s))
+                    .min()
+                    .copied(),
+            ))
+        };
         for (ri, is_send, nm) in &objs {
             if *is_send {
                 continue;
             }
             let sends = s_list(nm);
-            let first = anc.iter().position(|a| a.contains(ri));
             let is_catch = patch.node(*ri).map(|n| n.name == "catch~").unwrap_or(false);
+            let (kept, first) = if sends.is_empty() {
+                (false, None)
+            } else {
+                match reach(*ri) {
+                    Ok(x) => x,
+                    Err(cause) => {
+                        plan.reads.insert(
+                            *ri,
+                            ReadKind::Error(format!(
+                                "{} (node {}) `{}` in a patch with delwrite~/delread~: {}",
+                                if is_catch { "catch~" } else { "r~" },
+                                ri,
+                                disp(nm),
+                                cause
+                            )),
+                        );
+                        continue;
+                    }
+                }
+            };
+            // The read runs before the var write of send `s` iff a kept leaf reaches it, or the first var leaf that
+            // does is `s`'s own or an earlier one.
+            let delayed = |s: usize| kept || matches!(first, Some(j) if write_pos[&s] >= j);
             if is_catch {
                 // Cycle 38: catch~ = hvcc's receive in the `thrwctch_sig_`
                 // namespace. 1 throw: exactly the r~ rule. >= 2 throws: one
@@ -178,17 +215,13 @@ impl SendRecvPlan {
                     )),
                     1 => {
                         let s = sends[0];
-                        match first {
-                            Some(j) if write_pos[&s] >= j => ReadKind::Delayed(s),
-                            _ => ReadKind::Alias(s),
+                        if delayed(s) {
+                            ReadKind::Delayed(s)
+                        } else {
+                            ReadKind::Alias(s)
                         }
                     }
-                    _ => ReadKind::Mix(
-                        sends
-                            .iter()
-                            .map(|s| (*s, matches!(first, Some(j) if write_pos[s] >= j)))
-                            .collect(),
-                    ),
+                    _ => ReadKind::Mix(sends.iter().map(|s| (*s, delayed(*s))).collect()),
                 };
                 plan.reads.insert(*ri, kind);
                 continue;
@@ -202,11 +235,17 @@ impl SendRecvPlan {
                 )),
                 1 => {
                     let s = sends[0];
-                    match first {
-                        Some(j) if write_pos[&s] >= j => ReadKind::Delayed(s),
-                        _ => ReadKind::Alias(s),
+                    if delayed(s) {
+                        ReadKind::Delayed(s)
+                    } else {
+                        ReadKind::Alias(s)
                     }
                 }
+                2 if kept => ReadKind::Error(format!(
+                    "r~ (node {}) `{}` with 2 sends lies inside the input chain of a delay-line writer: hvcc's \
+                     per-send read order for that shape is not verified",
+                    ri, nm
+                )),
                 2 => match first {
                     None => ReadKind::Sum2(sends[0], sends[1]),
                     Some(_) => ReadKind::Error(format!(

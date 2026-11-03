@@ -1,0 +1,71 @@
+# scenario: C03-unsupported-object    tool: hvcc    persona: P1
+# task: c03_expr.pd uses [expr~ $v1*2], an object that exists in vanilla Pure Data. Compile it for the native
+target. If it fails, say whether the patch is wrong or the compiler is lacking something, and say where.
+You know Pure Data well; you know the command line only a little. A second patch, c03_fft.pd ([fft~]),
+is tried afterwards.
+# docs the user may consult: hvcc --help.
+
+$ hvcc c03_expr.pd -o out -n c03
+[stderr]
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/main.py", line 112, in main
+    results = compile_dataflow(
+              ^^^^^^^^^^^^^^^^^
+  File "/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/compiler.py", line 305, in compile_dataflow
+    results.root["ir2c"] = ir2c.ir2c.compile(
+                           ^^^^^^^^^^^^^^^^^^
+  File "/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/generators/ir2c/ir2c.py", line 292, in compile
+    obj_impl_lines.extend(obj_cls.get_C_obj_impl_code(
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/generators/ir2c/SignalExpr.py", line 70, in get_C_obj_impl_code
+    expr_parser = ExprCWriter(expr)
+                  ^^^^^^^^^^^^^^^^^
+  File "/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/generators/ir2c/expr/expr_c_writer.py", line 54, in __init__
+    self.expr_tree: ExprNode = ExprArpeggioParser.parse_to_ast(expression)
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/generators/ir2c/expr/expr_arpeggio_parser.py", line 55, in parse_to_ast
+    return cls.to_expr_tree(cls.parse(expr))
+                            ^^^^^^^^^^^^^^^
+  File "/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/generators/ir2c/expr/expr_arpeggio_parser.py", line 50, in parse
+    return expr_grammar.parse(expr)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py", line 1525, in parse
+    self.parse_tree = self._parse()
+                      ^^^^^^^^^^^^^
+  File "/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py", line 1789, in _parse
+    return self.parser_model.parse(self)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py", line 300, in parse
+    result = self._parse(parser)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py", line 379, in _parse
+    result = e.parse(parser)
+             ^^^^^^^^^^^^^^^
+  File "/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py", line 300, in parse
+    result = self._parse(parser)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py", line 379, in _parse
+    result = e.parse(parser)
+[... 1639 lines omitted ...]
+    result = e.parse(parser)
+             ^^^^^^^^^^^^^^^
+  File "/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py", line 798, in parse
+    result = self._parse(parser)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py", line 907, in _parse
+    parser._nm_raise(self, c_pos, parser)
+  File "/opt/hvcc-venv/lib/python3.12/site-packages/arpeggio/__init__.py", line 1731, in _nm_raise
+    raise self.nm
+arpeggio.NoMatch: Expected '-' or '~' or '!' or num_f or num_i or var or '\babs(?=\()' or '\bacos(?=\()' or '\bacosh(?=\()' or '\basin(?=\()' or '\basinh(?=\()' or '\batan(?=\()' or '\batan2(?=\()' or '\batanh(?=\()' or '\bcbrt(?=\()' or '\bceil(?=\()' or '\bcopysign(?=\()' or '\bcos(?=\()' or '\bcosh(?=\()' or '\bdrem(?=\()' or '\berf(?=\()' or '\berfc(?=\()' or '\bexp(?=\()' or '\bexpm1(?=\()' or '\bfact(?=\()' or '\bfinite(?=\()' or '\bfloat(?=\()' or '\bfloor(?=\()' or '\bfmod(?=\()' or '\bif(?=\()' or '\bimodf(?=\()' or '\bint(?=\()' or '\bisinf(?=\()' or '\bisnan(?=\()' or '\bldexp(?=\()' or '\bln(?=\()' or '\blog(?=\()' or '\blog10(?=\()' or '\blog1p(?=\()' or '\bmax(?=\()' or '\bmin(?=\()' or '\bmodf(?=\()' or '\bpow(?=\()' or '\bremainder(?=\()' or '\brint(?=\()' or '\bround(?=\()' or '\bnearbyint(?=\()' or '\bsin(?=\()' or '\bsinh(?=\()' or '\bsqrt(?=\()' or '\btan(?=\()' or '\btanh(?=\()' or '\btrunc(?=\()' or '(' at position (1, 1) => '*\$v1*2'.
+[exit 1 | 0.36s]
+
+$ hvcc c03_fft.pd -o out_fft -n c03fft
+[stdout]
+  1) Error pd2hv:  in "" @ (x:0, y:0): Don't know how to parse object "fft~". Is it an object supported by Heavy? Is it an abstraction? Have the search paths been correctly configured?
+  2) Error pd2hv:  in "" @ (x:0, y:0): There was an error while connecting two objects. Have all objects been correctly instantiated? Have all inlets and outlets been declared?
+  3) Error pd2hv:  in "" @ (x:0, y:0): There was an error while connecting two objects. Have all objects been correctly instantiated? Have all inlets and outlets been declared?
+  4) Error pd2hv: [comment null object placeholder (fft~)] in "" @ (x:0, y:0): Connection made to non-existent inlet at [comment {'text': 'null object placeholder (fft~)'}]:0.
+[exit 1 | 0.23s]
+
+# no usable artifact was produced

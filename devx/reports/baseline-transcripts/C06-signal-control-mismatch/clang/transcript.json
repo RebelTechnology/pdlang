@@ -1,0 +1,127 @@
+{
+ "scenario": "C06-signal-control-mismatch",
+ "tool": "clang",
+ "persona": "P1",
+ "task": "c06_sig2ctl.pd connects the signal outlet of [osc~ 440] to the left inlet of [print c06], a control inlet.\nCompile it for the native target. If it fails, find the problem, say what is wrong and where. Then compile\nc06_ctl2sig.pd, which sends the message box [0.5( into the right inlet of [*~] (a signal inlet), and say\nwhether the tool accepted it. You know Pure Data well; you know the command line only a little.",
+ "docs_allowed": "clang --help. Reference run on the C analogue c06_ref.c.",
+ "diag_streams": [
+  "stderr"
+ ],
+ "artifact_globs": [
+  "c06_*.o"
+ ],
+ "status": "ran",
+ "na_reason": null,
+ "steps": [
+  {
+   "cmd": "clang -c c06_ref.c -o c06_ref.o",
+   "exit_code": 1,
+   "wall_s": 0.014,
+   "stdout": "",
+   "stderr": "c06_ref.c:2:9: error: initializing 'float' with an expression of incompatible type 'int *'\n    2 |   float x = p;\n      |         ^   ~\n1 error generated.\n",
+   "id": "build",
+   "role": "user",
+   "decisive": true,
+   "stdout_bytes": 0,
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_clipped": false,
+   "stderr_bytes": 155,
+   "stderr_sha256": "e8e23a52138a229f390ce476934875599b18074385fc1de92219bd8bee021b73",
+   "stderr_clipped": false
+  }
+ ],
+ "artifacts": [],
+ "first_artifact": null,
+ "files_after": [
+  "c06_ref.c"
+ ],
+ "inputs": [
+  "c06_ref.c"
+ ],
+ "checks": [
+  {
+   "id": "rejects_the_invalid_patch",
+   "kind": "exit_code",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "exit 1, expected nonzero"
+  },
+  {
+   "id": "error_exit_code_is_1",
+   "kind": "exit_code",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "exit 1, expected 1"
+  },
+  {
+   "id": "names_the_file",
+   "kind": "mentions",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "matched 'c06_ref.c'"
+  },
+  {
+   "id": "gives_file_line_location",
+   "kind": "mentions",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "matched 'c06_ref.c:2'"
+  },
+  {
+   "id": "names_the_destination_object",
+   "kind": "mentions",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "matched 'int *'"
+  },
+  {
+   "id": "states_signal_into_control_cause",
+   "kind": "mentions",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "matched 'incompatible type'"
+  },
+  {
+   "id": "gives_canvas_coordinates",
+   "kind": "mentions",
+   "tool": "clang",
+   "result": "n/a",
+   "detail": "no entry for this tool"
+  },
+  {
+   "id": "one_headline_per_error",
+   "kind": "count_lines",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "1 lines match /error:/, limit 1"
+  },
+  {
+   "id": "no_internal_stage_names",
+   "kind": "absent",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "/Traceback|panicked|RUST_BACKTRACE|stack backtrace|LLVM ERROR|PARSE FAILED|GRAPH LOWERING|MODULE VERIFY|EMIT FAILED|pd2hv|hv2ir|ir2c/ absent"
+  },
+  {
+   "id": "diagnostic_lines_le_200_chars",
+   "kind": "max_line_length",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "longest diagnostic line 90 chars, limit 200"
+  },
+  {
+   "id": "no_artifact_left_after_error",
+   "kind": "artifact_absent",
+   "tool": "clang",
+   "result": "pass",
+   "detail": "no artifact left behind"
+  },
+  {
+   "id": "accepts_the_valid_message_into_signal_inlet",
+   "kind": "step_exit",
+   "tool": "clang",
+   "result": "n/a",
+   "detail": "check does not apply to this tool"
+  }
+ ]
+}

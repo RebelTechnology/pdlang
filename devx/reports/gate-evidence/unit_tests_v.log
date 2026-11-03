@@ -1,0 +1,49 @@
+test_absent (test_run_devx.CheckTests.test_absent) ... ok
+test_artifact_checks (test_run_devx.CheckTests.test_artifact_checks) ... ok
+test_command_and_time_checks_count_only_user_steps (test_run_devx.CheckTests.test_command_and_time_checks_count_only_user_steps) ... ok
+test_decisive_step_defaults_to_the_last_user_step (test_run_devx.CheckTests.test_decisive_step_defaults_to_the_last_user_step) ... ok
+test_evaluate_checks_runs_every_check_of_a_scenario (test_run_devx.CheckTests.test_evaluate_checks_runs_every_check_of_a_scenario) ... ok
+test_exit_code_variants (test_run_devx.CheckTests.test_exit_code_variants) ... ok
+test_informational_checks_are_recorded_but_not_counted (test_run_devx.CheckTests.test_informational_checks_are_recorded_but_not_counted) ... ok
+test_json_output_from_stream_and_from_file (test_run_devx.CheckTests.test_json_output_from_stream_and_from_file) ... ok
+test_keyed_parameters_resolve_per_tool_and_are_na_without_an_entry (test_run_devx.CheckTests.test_keyed_parameters_resolve_per_tool_and_are_na_without_an_entry) ... ok
+test_line_limits_and_counts (test_run_devx.CheckTests.test_line_limits_and_counts) ... ok
+test_magic_format_detection (test_run_devx.CheckTests.test_magic_format_detection) ... ok
+test_mentions_flags_ansi_and_if_exit (test_run_devx.CheckTests.test_mentions_flags_ansi_and_if_exit) ... ok
+test_mentions_over_several_steps (test_run_devx.CheckTests.test_mentions_over_several_steps) ... ok
+test_mentions_uses_the_tools_diagnostic_streams (test_run_devx.CheckTests.test_mentions_uses_the_tools_diagnostic_streams) ... ok
+test_no_unexpected_files (test_run_devx.CheckTests.test_no_unexpected_files) ... ok
+test_stdout_max_bytes (test_run_devx.CheckTests.test_stdout_max_bytes) ... ok
+test_step_exit_names_the_step_and_is_na_when_missing (test_run_devx.CheckTests.test_step_exit_names_the_step_and_is_na_when_missing) ... ok
+test_tools_restriction_and_na_tool (test_run_devx.CheckTests.test_tools_restriction_and_na_tool) ... ok
+test_calibration_deviation_flags_more_than_one_point (test_run_devx.JudgeAggregationTests.test_calibration_deviation_flags_more_than_one_point) ... ok
+test_median_spread_and_flag (test_run_devx.JudgeAggregationTests.test_median_spread_and_flag) ... ok
+test_null_scores_are_ignored (test_run_devx.JudgeAggregationTests.test_null_scores_are_ignored) ... ok
+test_validate_sample_rules (test_run_devx.JudgeAggregationTests.test_validate_sample_rules) ... ok
+test_all_real_scenarios_load (test_run_devx.LoaderTests.test_all_real_scenarios_load) ... ok
+test_bad_toml_is_a_scenario_error (test_run_devx.LoaderTests.test_bad_toml_is_a_scenario_error) ... ok
+test_compare_tool_without_table_is_an_error (test_run_devx.LoaderTests.test_compare_tool_without_table_is_an_error) ... ok
+test_discover_filters_by_prefix (test_run_devx.LoaderTests.test_discover_filters_by_prefix) ... ok
+test_duplicate_step_id_is_an_error (test_run_devx.LoaderTests.test_duplicate_step_id_is_an_error) ... ok
+test_ground_truth_keys_name_no_tool (test_run_devx.LoaderTests.test_ground_truth_keys_name_no_tool) ... ok
+test_loads_minimal_scenario (test_run_devx.LoaderTests.test_loads_minimal_scenario) ... ok
+test_missing_key_is_an_error (test_run_devx.LoaderTests.test_missing_key_is_an_error) ... ok
+test_pd_vanilla_is_always_na (test_run_devx.LoaderTests.test_pd_vanilla_is_always_na) ... ok
+test_scenario_patch_stems_are_unique (test_run_devx.LoaderTests.test_scenario_patch_stems_are_unique) ... ok
+test_unknown_check_kind_is_an_error (test_run_devx.LoaderTests.test_unknown_check_kind_is_an_error) ... ok
+test_unknown_judged_dimension_is_an_error (test_run_devx.LoaderTests.test_unknown_judged_dimension_is_an_error) ... ok
+test_judge_packet_has_no_tool_names_and_skips_na_tools (test_run_devx.RedactionTests.test_judge_packet_has_no_tool_names_and_skips_na_tools) ... ok
+test_labels_are_deterministic_distinct_and_seed_dependent (test_run_devx.RedactionTests.test_labels_are_deterministic_distinct_and_seed_dependent) ... ok
+test_redact_normalises_paths_longest_first (test_run_devx.RedactionTests.test_redact_normalises_paths_longest_first) ... ok
+test_redact_replaces_every_tool_identity (test_run_devx.RedactionTests.test_redact_replaces_every_tool_identity) ... ok
+test_render_text_strips_ansi_clips_lines_and_marks_suite_steps (test_run_devx.RedactionTests.test_render_text_strips_ansi_clips_lines_and_marks_suite_steps) ... ok
+test_serialise_clips_long_output_but_keeps_size_and_hash (test_run_devx.RedactionTests.test_serialise_clips_long_output_but_keeps_size_and_hash) ... ok
+test_command_template_expands_hosts_dir (test_run_devx.RunnerMechanicsTests.test_command_template_expands_hosts_dir) ... ok
+test_report_marks_judged_dimensions_pending_and_pd_vanilla_na (test_run_devx.RunnerMechanicsTests.test_report_marks_judged_dimensions_pending_and_pd_vanilla_na) ... ok
+test_run_command_reports_signals_like_a_shell (test_run_devx.RunnerMechanicsTests.test_run_command_reports_signals_like_a_shell) ... ok
+test_run_tool_end_to_end (test_run_devx.RunnerMechanicsTests.test_run_tool_end_to_end) ... ok
+
+----------------------------------------------------------------------
+Ran 44 tests in 0.100s
+
+OK

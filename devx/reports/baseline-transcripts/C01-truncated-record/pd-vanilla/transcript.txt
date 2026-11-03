@@ -1,0 +1,6 @@
+# scenario: C01-truncated-record    tool: pd-vanilla    persona: P1
+# task: c01_trunc.pd was damaged when it was copied: the file ends in the middle of its last line. Compile it for
+the native target. If it fails, find the problem and say what is wrong and where. You know Pure Data well;
+you know the command line only a little.
+# docs the user may consult: 
+# N/A (not installed; Phase 4b libpd)

@@ -1,0 +1,16 @@
+# scenario: C05-bad-connection    tool: clang    persona: P1
+# task: c05_badinlet.pd connects [osc~ 440] to inlet 5 of [dac~], which has two inlets. Compile it for the native
+target. If it fails, find the problem, say what is wrong and where. A second patch, c05_badoutlet.pd
+(outlet 3 of [osc~], which has one outlet), is tried afterwards. You know Pure Data well; you know the
+command line only a little.
+# docs the user may consult: clang --help. Reference run on the C analogue c05_ref.c.
+
+$ clang -c c05_ref.c -o c05_ref.o
+[stderr]
+c05_ref.c:3:12: error: no member named 'z' in 'struct c05_s'
+    3 |   return s.z;
+      |          ~ ^
+1 error generated.
+[exit 1 | 0.01s]
+
+# no usable artifact was produced
