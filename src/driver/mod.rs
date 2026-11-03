@@ -296,18 +296,32 @@ fn refusal(file: &str, tree: &PdFile, s: &str) -> Diagnostic {
     }
 }
 
-/// Unknown-class diagnostics for the root file.
-fn class_diagnostics(file: &str, tree: &PdFile, info: &LoadInfo) -> Vec<Diagnostic> {
-    let user: Vec<String> = info
-        .files
+/// The stems of the abstraction files the loader read (they shadow the built-in classes).
+fn user_classes(info: &LoadInfo) -> Vec<String> {
+    info.files
         .iter()
         .filter_map(|f| {
             Path::new(f)
                 .file_stem()
                 .map(|s| s.to_string_lossy().to_string())
         })
-        .collect();
-    pdtree::unknown_classes(tree, &user)
+        .collect()
+}
+
+/// Where a box is, for a note: `object N at canvas position (x, y)`.
+fn box_at(ordinal: usize, canvas: usize, x: Option<f64>, y: Option<f64>) -> String {
+    format!(
+        "object {}{} at canvas position ({}, {})",
+        ordinal,
+        if canvas == 0 { "" } else { " of a sub-patch" },
+        x.unwrap_or(0.0),
+        y.unwrap_or(0.0)
+    )
+}
+
+/// Unknown-class diagnostics for the root file.
+fn class_diagnostics(file: &str, tree: &PdFile, user: &[String]) -> Vec<Diagnostic> {
+    pdtree::unknown_classes(tree, user)
         .into_iter()
         .map(|u| {
             let mut d = Diagnostic::error(
@@ -319,13 +333,31 @@ fn class_diagnostics(file: &str, tree: &PdFile, info: &LoadInfo) -> Vec<Diagnost
             if let Some(s) = &u.suggestion {
                 d = d.note(format!("did you mean '{}'?", s));
             }
-            d.note(format!(
-                "object {}{} at canvas position ({}, {})",
-                u.ordinal,
-                if u.canvas == 0 { "" } else { " of a sub-patch" },
-                u.x.unwrap_or(0.0),
-                u.y.unwrap_or(0.0)
+            d.note(box_at(u.ordinal, u.canvas, u.x, u.y))
+        })
+        .collect()
+}
+
+/// A signal outlet connected to an inlet that takes messages only.
+fn signal_diagnostics(file: &str, tree: &PdFile, user: &[String]) -> Vec<Diagnostic> {
+    pdtree::signal_into_control(tree, user)
+        .into_iter()
+        .map(|s| {
+            Diagnostic::error(
+                file,
+                "signal-into-control",
+                format!(
+                    "signal outlet {} of [{}] (object {}) is connected to a control inlet of [{}] (object {})",
+                    s.outlet, s.src_class, s.src, s.dst_text, s.dst
+                ),
+            )
+            .at(tree, s.pos.line, s.pos.col)
+            .note(format!(
+                "[{}] takes messages, not signals: {}",
+                s.dst_text,
+                box_at(s.dst, s.canvas, s.dst_x, s.dst_y)
             ))
+            .note("convert the signal with [snapshot~] or [env~] first, or remove the connection")
         })
         .collect()
 }
@@ -374,9 +406,11 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
             return EXIT_ERROR;
         }
     };
-    let classes = class_diagnostics(&o.input, &tree, &info);
-    if !classes.is_empty() {
-        report(&classes, o.diag_json, err);
+    let user = user_classes(&info);
+    let mut refused = class_diagnostics(&o.input, &tree, &user);
+    refused.extend(signal_diagnostics(&o.input, &tree, &user));
+    if !refused.is_empty() {
+        report(&refused, o.diag_json, err);
         return EXIT_ERROR;
     }
     patch.random_seeds = o.random_seeds.clone();

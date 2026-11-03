@@ -706,7 +706,8 @@ def _tool_cell(row: dict) -> str:
 def render_markdown(report: dict, scenarios: dict[str, dict], observed: str = "") -> str:
     m = report["meta"]
     v = m.get("versions", {})
-    L = ["# DevX suite v0: deterministic baseline", "",
+    L = ["# DevX suite v0: deterministic baseline" if m["run_id"] == "baseline"
+         else f"# DevX suite v0: deterministic results (run `{m['run_id']}`)", "",
          f"Run `{m['run_id']}`; pdlang tip `{v.get('git_head', '?')}`; {v.get('pdlang', '?')}; {v.get('hvcc', '?')}; "
          f"{v.get('clang', '?')}; image `{v.get('image', '?')}`.", "",
          "Judged dimensions are **pending (E1)**: the separate DevX judge scores them. Nothing below is a judged score. "

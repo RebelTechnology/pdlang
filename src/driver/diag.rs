@@ -255,11 +255,10 @@ pub fn from_lowering(msg: &str, w: &Where) -> Diagnostic {
                 d = d.at(w.tree, t.start.line, t.start.col);
             }
             d = d.note(format!(
-                "object {} at canvas position ({}, {}); it feeds object {}",
+                "object {} at canvas position ({}, {})",
                 it.ordinal,
                 it.x.unwrap_or(0.0),
                 it.y.unwrap_or(0.0),
-                nodes.first().map_or("?".to_string(), |n| n.to_string()),
             ));
         }
         d = d.note("see docs/FORMS.md for the objects pdlang lowers");
@@ -304,6 +303,17 @@ pub fn from_lowering(msg: &str, w: &Where) -> Diagnostic {
                     {
                         d.message = objects_for_nodes(first);
                         d = d.at(w.tree, t.start.line, t.start.col);
+                        if first.ends_with("arg is not a number") {
+                            if let Some(a) = args
+                                .iter()
+                                .find(|a| !matches!(a.kind, pdlang::pdlex::Kind::Float(_)))
+                            {
+                                d = d.note(format!(
+                                    "'{}' is not a number; this argument must be a number",
+                                    a.text
+                                ));
+                            }
+                        }
                         let bad: Vec<&str> = args.iter().map(|a| a.text.as_str()).collect();
                         d = d.note(format!(
                             "object {} is [{}{}{}] at canvas position ({}, {})",

@@ -395,6 +395,39 @@ fn a_known_class_that_is_not_lowered_says_unsupported() {
 }
 
 #[test]
+fn a_signal_outlet_into_print_is_refused_and_a_message_into_a_signal_inlet_is_not() {
+    let d = Dir::new("sigctl");
+    let bad = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 print c06;\n#X obj 30 110 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X connect 0 0 2 1;\n";
+    let pd = d.write("c06_sig2ctl.pd", bad);
+    let (rc, out, err) = drive(&[&pd, "-o", &d.p("x.o")]);
+    assert_eq!(rc, 1);
+    assert!(out.is_empty());
+    let lines: Vec<&str> = err.lines().collect();
+    // (the long path of the temporary directory may push "(object 1)" to a note line)
+    assert!(
+        lines[0].starts_with(&format!(
+            "{}:5:1: error: signal outlet 0 of [osc~] (object 0) is connected to a control inlet of [print c06]",
+            pd
+        )),
+        "{}",
+        lines[0]
+    );
+    assert!(err.contains("(object 1)"));
+    assert_eq!(lines[1], "#X connect 0 0 1 0;");
+    assert!(err.contains(
+        "note: [print c06] takes messages, not signals: object 1 at canvas position (30, 70)"
+    ));
+    assert!(err.contains("convert the signal with [snapshot~]"));
+    assert_eq!(err.matches("rror").count(), 1, "one headline: {}", err);
+    assert_eq!(d.files(), vec!["c06_sig2ctl.pd"]);
+
+    let ok = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X msg 120 30 0.5;\n#X obj 30 70 *~;\n#X obj 30 110 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n";
+    let pd = d.write("c06_ctl2sig.pd", ok);
+    let (rc, out, err) = drive(&[&pd, "-o", &d.p("y.o")]);
+    assert_eq!((rc, out.as_str(), err.as_str()), (0, "", ""));
+}
+
+#[test]
 fn a_bad_connection_points_at_its_connect_record() {
     let d = Dir::new("conn");
     let src = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 dac~;\n#X connect 0 0 1 5;\n";
@@ -429,6 +462,7 @@ fn a_bad_argument_points_at_its_box() {
         err
     );
     assert!(err.contains("[lop~ abc] at canvas position (30, 70)"));
+    assert!(err.contains("'abc' is not a number; this argument must be a number"));
 }
 
 #[test]

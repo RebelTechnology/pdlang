@@ -2,4 +2,4 @@
 SRC ?= a08_synth.pd
 
 a08.o: $(SRC)
-	pdlang render-emit-ctx $< $@
+	pdlang -c $< -o $@
