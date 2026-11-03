@@ -654,7 +654,9 @@ fn bus_receivers_in_file_order() {
             #X obj 200 0 r x;\n#X obj 300 0 r x;\n#X obj 250 0 r x;\n#X obj 0 0 print A;\n\
             #X obj 0 0 print B;\n#X obj 0 0 print C;\n#X connect 0 0 1 0;\n\
             #X connect 4 0 7 0;\n#X connect 3 0 6 0;\n#X connect 2 0 5 0;\n";
-    let p = plan(pd).unwrap().unwrap();
+    // The STATIC schedule's order (cycle 94, B102: `plan` now takes this patch on the run-time queue, where `x` is a host
+    // receiver; the queue's order is proven by `hostall_cycle94_tests`).
+    let p = plan_static(pd).unwrap().unwrap();
     assert_eq!(prints(&p), vec!["A: bang", "B: bang", "C: bang"]);
     // an `s` with no receiver is a no-op; cycle 52 (D102): an `r` with no sender never fires
     // (lowered, one warning; it was refused as host input before). Cycle 93 (B-OP7 (c)): it is a host receiver of a
@@ -680,7 +682,8 @@ fn subpatch_depth_first_and_inlet_x_order() {
             #X connect 2 0 3 0;\n#X restore 400 40 pd sub2;\n#X obj 400 100 print O;\n\
             #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 3 1 4 0;\n#X connect 3 0 5 0;\n\
             #X connect 3 0 6 0;\n#X connect 5 0 8 1;\n#X connect 6 0 8 0;\n#X connect 8 0 9 0;\n";
-    let p = plan(pd).unwrap().unwrap();
+    // The static schedule (cycle 94, B102: `w` has a sender, so `plan` takes the patch on the run-time queue).
+    let p = plan_static(pd).unwrap().unwrap();
     assert_eq!(prints(&p), vec!["SUB: bang", "TOP: bang", "O: 6"]);
 }
 

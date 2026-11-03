@@ -10,8 +10,8 @@ fn build(text: &str) -> Result<Option<ControlPlan>, String> {
 
 /// D102 (cycle 52), changed by cycle 93 (B-OP7 (c)): a CONNECTED receive with no in-patch sender is a HOST receiver on the
 /// run-time queue (it used to be lowered as one that never fires, with a warning): five dispatch targets per name (a bang and
-/// 1..4 floats), the same hash as hvcc's, no descriptor entry, no warning; a bus with a sender gets nothing; the loadbang
-/// trace is target 0's.
+/// 1..4 floats), the same hash as hvcc's, no descriptor entry, no warning; cycle 94 (B102): a bus WITH a sender gets the same
+/// five targets; the loadbang trace is target 0's.
 #[test]
 fn hostless_receive_is_a_host_receiver() {
     let p = build(
@@ -46,7 +46,16 @@ fn hostless_receive_is_a_host_receiver() {
             vec![QShape::F; 4]
         ]
     );
-    assert!(!q.targets.iter().any(|t| t.host == Some(hv_hash_str("bus"))));
+    // Cycle 94 (B102): `bus` HAS a sender and is a host receiver too (hvcc's switch ignores senders): five targets, but it is no
+    // entry of `plain_host` (that list is the receives nothing sends to).
+    assert_eq!(
+        q.targets
+            .iter()
+            .filter(|t| t.host == Some(hv_hash_str("bus")))
+            .count(),
+        5
+    );
+    assert!(q.no_host_input.is_empty());
     // The loadbang (target 0) prints A through the bus; both receives of `nobody` print in file order (B then C).
     let prints = |t: &QTarget| -> Vec<String> {
         t.body

@@ -2,7 +2,9 @@ use super::*;
 use crate::pdparse::parse_patch;
 
 fn tplan(pd: &str) -> TimedPlan {
-    let p = ControlPlan::build(&parse_patch(pd).expect("parses"))
+    // The TIMED path alone (cycle 94, B102: a patch whose receives have in-patch senders is taken by the run-time queue first
+    // by `ControlPlan::build`, which gives it host input; this module tests the timed schedule).
+    let p = ControlPlan::build_mode(&parse_patch(pd).expect("parses"), true)
         .expect("lowers")
         .expect("engaged");
     p.timed.expect("a timed plan")

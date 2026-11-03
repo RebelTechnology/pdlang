@@ -924,19 +924,51 @@ head, ties FIFO [S11]), and `print` shows the stamp, the start of the call the s
 calls `process` with 1024 samples [S12]. `symbol <word>` is a `__var` initialised with `cVar_init_s` = a HASH (cycle 49);
 banged it outputs the hash, which `send $1` copies into element 1 (test_list_store2's `symbol $0-x`).
 
-**D102 in pdlang.** A control `r` / `receive` with no in-patch `s` / `send` of its name is lowered as never firing — exact
-for every run pdlang can make, since it has no host message input (B60) — when its output cannot reach a signal object
-(`raw_reaches_signal`; a receive into `osc~` / `line~` keeps its refusal: not measured). ONE `pdlang: warning: control:
-`<class>` (node N): receive `<name>` has no in-patch sender; host message input is not implemented (B60), so it never
-fires` per name (first receive in file order; a GUI's generated receive names the GUI box) on stderr; the exit code and
-the emitted bytes are those of the same patch without the receive (compare-bin 0 differing). "No sender" is PROVEN: the
-only run-time-named sender is `list store` `send`, and the compile-time simulation (static and timed paths) runs every
-message exactly, so the names it sends are known; a receive whose name one of them used is not host-less (no warning).
-`@hv_param` / `@hv_event` receives stay refused (`bus_name`, positioned). The run-time queue path (`metro`, control
-`line`) keeps refusing host-less receives. If the patch is refused anyway, the receive's pre-cycle-52 refusal is
-reported (no corpus-errors row text moves, B26), except in a patch with a `list store` (where the real cause is named).
-`desugar_gui` keeps a GUI whose receive name has no sender when the GUI has an outgoing connection and cannot reach a
-signal object (its generated `receive` is then such a receive); an unconnected one keeps its refusal (s48_r05).
+**D102 in pdlang (cycle 52; rewritten cycle 93 and cycle 94).** hvcc's receiver switch covers EVERY connected `receive`
+([R1]-[R6]; w1-hostr's quotes HR04 HR10, cycle 94's HA01-HA08), so a host can address any of them by the hash of its name.
+pdlang's rule, from the cycle that added each part:
+
+- **Cycle 52 (the inert lowering).** A control `r` / `receive` with no in-patch `s` / `send` of its name is lowered as never
+  firing -- exact for every run pdlang could make before it had host message input (B60) -- when its output cannot reach a
+  signal object (`raw_reaches_signal`). ONE `pdlang: warning:` per name on stderr; the exit code and the emitted bytes are
+  those of the same patch without the receive. "No sender" is PROVEN: the only run-time-named sender is `list store` `send`,
+  and the compile-time simulation runs every message exactly. `desugar_gui` keeps a GUI whose receive name has no sender when
+  the GUI has an outgoing connection and cannot reach a signal object (its generated `receive` is then such a receive); an
+  unconnected one keeps its refusal (s48_r05).
+- **Cycle 93 (B-OP7 (c)): an unsent connected `r` is a HOST receiver.** On the ctx ABI the run-time queue takes the patch FIRST
+  (`host::plain_host_recvs_all` in `plan.rs`): five dispatch targets per name (a bang and 1..4 floats), hvcc's hash, no
+  descriptor entry (hvcc's `getParameterInfo` lists externs only, HR11), no warning. "No sender" is still proven (no `list
+  store`, no `s` whose right inlet is connected, every `s` / `;` name readable) or the receive stays refused. A patch the queue
+  does not take keeps the inert lowering of cycle 52, now with the warning "is not lowered as a host receiver in this patch (the
+  run-time control queue does not take it), so it never fires", and a refusal gets `; the run-time control queue refuses it:
+  <cause>` appended. On the render ABI (`pdlang_render`, no host input) such a receive never fires and the build warns, once per
+  name.
+- **Cycle 94 (B102): a receive that HAS an in-patch sender is a host receiver too.** hvcc delivers the host message to it (judge
+  93's j93e printed `P: 4`, `P: 2`; pdlang dropped the second). An in-patch `s` calls the receivers' code synchronously (HA01
+  HA02); a host message is queued at its own timestamp (HR16 HR17), so at one timestamp the order is the scheduler queue's:
+  FIFO on ties (HA03 HR18), the constructor's init message (loadbang) first (HA04) -- the existing host dispatch target already
+  does this, so the only change is which names get one. Every connected plain `r` (not extern, not a MIDI input name; a receive
+  of a lib expansion's own is skipped) gets the five targets whether or not something sends to it. A patch with such a receive
+  takes the run-time queue FIRST, whenever the queue accepts it (corpus: 3 of 206 patches change plan; plan scans in
+  `harness/evidence/hostall-cycle94/`). Where it does not:
+  - the queue refuses the patch (`;` remote sends, B39; a bound): the static or timed plan stays, exports no
+    `pdlang_send_message`, and the ctx ABI warns once per receive name with the queue's cause (`ControlPlan::no_host_input`);
+  - the queue accepts the patch only WITHOUT the sent names (a bound: more targets or statements): it is built as it was before
+    cycle 94 (no patch that built is refused now), `pdlang_send_message` answers 0 for those hashes (never the 1 of a hash nothing
+    receives), and the ctx ABI warns (`QueuePlan::no_host_input`);
+  - **a code-size limit.** Each such name costs five dispatch targets with the receive's whole downstream body, about 700 B of
+    native / ARM code (measured, `harness/evidence/hostall-cycle94/cost94.sh`: a first host receiver costs ~9.1 KB, the queue
+    runtime, each further name ~0.7 KB). FascinationMachine V has 18 internal `$0` buses; making every one a host receiver took
+    its ARM `.text` from 38096 to 49136 B (hvcc: 44860, so from smaller to larger: G4). So `host::split_sent_host` admits the
+    first `SENT_HOST_GLOBAL_MAX` = 8 global names (the buses a host is meant to address) and the first `SENT_HOST_LOCAL_MAX` = 2
+    `$0`-derived names (hvcc numbers `$0` from 1000, a leading digit: "1002-vol"; private to an abstraction instance in Pd, the host
+    must know the instance number) per patch, in file order; the others are left out exactly as the previous bullet, with ONE
+    warning per cause naming up to three of them. Every probe, j93e and the corpus are under both limits.
+  - an `s` whose right inlet is connected (an hvcc ERROR, HA05) leaves the patch with no host receivers and its old refusal.
+
+  The result codes are those of "Host message input" in STATE-ABI.md. A name with no receiver at all returns 1, as hvcc's
+  `hv_send*ToReceiver` does (HA08). The reference machine (`QueuePlan::run_host`) and the JIT agree on the probes
+  (`slice0::host_input_tests`).
 
 **`list store` `send` in pdlang.** Only on the timed path (a patch with a `list store` is now timed-eligible; the static
 path keeps its refusal text, which is then replaced by the timed verdict). Each receiver of the name, in hvcc's receiver

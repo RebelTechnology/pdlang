@@ -122,13 +122,19 @@ pub const HOST_RECV_SIGNAL_REFUSAL: &str = "a receive no object of the patch sen
 /// `send` whose right inlet is connected (the name then comes from a message). Judged on the patch BEFORE the queue expands
 /// its libs (an expanded `list store` is no longer recognisable).
 pub(super) fn runtime_named_sender(p: &Patch) -> bool {
-    p.nodes.iter().any(is_list_store)
-        || p.nodes.iter().any(|n| {
-            is_send_obj(n)
-                && p.edges
-                    .iter()
-                    .any(|e| e.dst_node == n.index && e.dst_inlet == 1)
-        })
+    p.nodes.iter().any(is_list_store) || send_right_inlet(p)
+}
+
+/// Cycle 94 (B102): is any `s` / `send` of `p` fed on its right inlet? hvcc REJECTS that connection (quotes hostall-cycle94 HA05:
+/// "Connections to the right inlet of a send object are not supported"); the static path refuses it with its own text. A patch with
+/// one has no host receivers at all, so the run-time queue never takes it first and never accepts what hvcc rejects.
+pub(super) fn send_right_inlet(p: &Patch) -> bool {
+    p.nodes.iter().any(|n| {
+        is_send_obj(n)
+            && p.edges
+                .iter()
+                .any(|e| e.dst_node == n.index && e.dst_inlet == 1)
+    })
 }
 
 /// Cycle 93 (B-OP7 (c)): the plain host receivers of `p`, as (first receive node of each name in file order, name): a
@@ -142,10 +148,29 @@ pub(super) fn runtime_named_sender(p: &Patch) -> bool {
 /// send to a name chosen at run time makes every receive unproven, so this returns nothing and the receives stay refused:
 /// a `list store` object (its `send` message), an `s` whose right inlet is connected, an `s` whose name is not a plain
 /// symbol, a message box whose `;` parts cannot be read.
+#[cfg(test)]
 pub(super) fn plain_host_recvs(p: &Patch) -> Vec<(usize, String)> {
-    if runtime_named_sender(p) {
+    plain_host_recvs_all(p)
+        .into_iter()
+        .filter(|(_, _, sent)| !*sent)
+        .map(|(i, nm, _)| (i, nm))
+        .collect()
+}
+
+/// Cycle 94 (B102): EVERY plain host receiver of `p`, as (first receive node of each name in file order, name, sent), where `sent`
+/// = a connected `s` / `send` or a `;` part of the patch sends to the name. hvcc's receiver switch does not look at senders
+/// (quotes hostr-cycle93 HR04 HR10 HR13), so a connected `r NAME` WITH an in-patch sender is host-addressable too; an in-patch
+/// send is a synchronous call (hostall-cycle94 HA01 HA02), a host message a queued one (HR16 HR17), so the host target runs the
+/// receive's connections exactly as the in-patch send does, at the host message's own timestamp.
+///
+/// D102's proof rule keeps its meaning for the receives it was about: a receive with NO in-patch sender is a host receiver only
+/// when "no sender" is PROVEN (no `list store`, no `s` with a connected right inlet, every `s` / `;` name readable); a receive
+/// WITH a sender needs no proof, so it is returned whatever else the patch holds.
+pub(super) fn plain_host_recvs_all(p: &Patch) -> Vec<(usize, String, bool)> {
+    if send_right_inlet(p) {
         return Vec::new();
     }
+    let mut unproven = runtime_named_sender(p);
     let mut senders: HashSet<String> = HashSet::new();
     for n in &p.nodes {
         if is_send_obj(n) {
@@ -154,17 +179,17 @@ pub(super) fn plain_host_recvs(p: &Patch) -> Vec<(usize, String)> {
                     Ok(nm) => {
                         senders.insert(nm);
                     }
-                    Err(_) => return Vec::new(),
+                    Err(_) => unproven = true,
                 }
             }
         } else if is_seq_msg(n) {
             match split_msg(n) {
                 Ok(sp) => senders.extend(sp.remote.into_iter().map(|(r, _)| r)),
-                Err(_) => return Vec::new(),
+                Err(_) => unproven = true,
             }
         }
     }
-    let mut out: Vec<(usize, String)> = Vec::new();
+    let mut out: Vec<(usize, String, bool)> = Vec::new();
     for n in &p.nodes {
         if !is_recv_obj(n)
             || !matches!(extern_decl(n), Ok(None))
@@ -173,14 +198,63 @@ pub(super) fn plain_host_recvs(p: &Patch) -> Vec<(usize, String)> {
             continue;
         }
         let Ok(nm) = bus_name(n) else { continue };
-        if senders.contains(&nm) || MIDI_IN_RECEIVERS.contains(&nm.as_str()) {
+        if MIDI_IN_RECEIVERS.contains(&nm.as_str()) {
             continue;
         }
-        if !out.iter().any(|(_, m)| *m == nm) {
-            out.push((n.index, nm));
+        let sent = senders.contains(&nm);
+        if !sent && unproven {
+            continue;
+        }
+        if !out.iter().any(|(_, m, _)| *m == nm) {
+            out.push((n.index, nm, sent));
         }
     }
     out
+}
+
+/// Cycle 94 (B102): how many receives that HAVE an in-patch sender one patch makes host receivers. Each costs five dispatch targets
+/// (a bang and 1..4 floats) with the receive's whole downstream body in each, about 700 B of code per name (measured with
+/// `harness/evidence/hostall-cycle94/cost94.sh`); making all of a large patch's internal buses addressable is not small
+/// (FascinationMachine V: 18 `$0` buses, ARM `.text` +29 %, from smaller than hvcc to larger: G4). The names over a limit are named
+/// in ONE warning and answered 0 by `pdlang_send_message`, like any name the plan cannot take. GLOBAL names (the buses a host is
+/// meant to address) get the larger share; a `$0`-derived name ("1002-vol": hvcc numbers `$0` from 1000, so it is private to its
+/// abstraction instance and the host must know the instance number) the smaller. A patch with up to this many of each (every probe,
+/// j93e, the corpus) is unaffected by the limits.
+pub const SENT_HOST_GLOBAL_MAX: usize = 8;
+/// Cycle 94 (B102): the share of `$0`-derived names, see [`SENT_HOST_GLOBAL_MAX`].
+pub const SENT_HOST_LOCAL_MAX: usize = 2;
+/// Cycle 94 (B102): the cause recorded for a global receive over [`SENT_HOST_GLOBAL_MAX`].
+pub const SENT_HOST_GLOBAL_CAUSE: &str =
+    "at most 8 receives that also have an in-patch sender are made host receivers per patch \
+     (each costs five dispatch targets with the receive's whole body, about 700 bytes)";
+/// Cycle 94 (B102): the cause recorded for a `$0`-derived receive over [`SENT_HOST_LOCAL_MAX`].
+pub const SENT_HOST_LOCAL_CAUSE: &str = "at most 2 `$0`-derived (instance-private) receives that also have an in-patch sender are \
+     made host receivers per patch (each costs five dispatch targets with the receive's whole body, about 700 bytes)";
+
+/// [`split_sent_host`]'s answer: (admitted (node, name), left out (node, name, cause)).
+pub(super) type SentSplit = (Vec<(usize, String)>, Vec<(usize, String, &'static str)>);
+
+/// Cycle 94 (B102): which of the receives that have an in-patch sender, given in file order as (user node, name), are made host
+/// receivers: the first [`SENT_HOST_GLOBAL_MAX`] global names and the first [`SENT_HOST_LOCAL_MAX`] `$0`-derived ones (a leading digit:
+/// hvcc's "1002-x"). -> (admitted, left out with the cause).
+pub(super) fn split_sent_host(sent: &[(usize, String)]) -> SentSplit {
+    let (mut g, mut l) = (0, 0);
+    let (mut admitted, mut left) = (Vec::new(), Vec::new());
+    for (i, nm) in sent {
+        let local = nm.starts_with(|c: char| c.is_ascii_digit());
+        let (n, max, why) = if local {
+            (&mut l, SENT_HOST_LOCAL_MAX, SENT_HOST_LOCAL_CAUSE)
+        } else {
+            (&mut g, SENT_HOST_GLOBAL_MAX, SENT_HOST_GLOBAL_CAUSE)
+        };
+        if *n < max {
+            *n += 1;
+            admitted.push((*i, nm.clone()));
+        } else {
+            left.push((*i, nm.clone(), why));
+        }
+    }
+    (admitted, left)
 }
 
 /// The separator before the run-time queue's own cause in a refusal that two paths share (cycles 46-93).

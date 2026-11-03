@@ -393,6 +393,41 @@ fn share_plan(s0: &QSim, s1: &QSim, o0: PassSide, o1: PassSide) -> Result<Shared
 /// Cycle 46: build the run-time queue plan of a control-only timed patch that the
 /// cycle-45 static timed path refused with TIMED_QUEUE_REFUSAL.
 pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
+    // Cycle 94 (B102): the receives that HAVE an in-patch sender are host receivers too. If that makes the build fail (more
+    // dispatch targets or statements than the queue bounds allow, a refusal in the larger dispatch program), the plan is built
+    // as it was before cycle 94 -- no patch that built then is refused now -- and the receives left out are recorded
+    // (`QueuePlan::no_host_input`): the compiler warns, and the send function answers 0 for their hashes, never 1.
+    // A host target costs code (five dispatch targets per name, ~700 B each name), so only `split_sent_host`'s share of these names
+    // is admitted per patch (SENT_HOST_GLOBAL_MAX global names, SENT_HOST_LOCAL_MAX `$0`-derived ones, in file order); the others are
+    // left out the same way (named, answered 0). Measured: FascinationMachine V grows by 29 % on ARM with every one of its 18
+    // internal `$0` buses admitted (harness/evidence/hostall-cycle94/).
+    let mut sent: Vec<(usize, String)> = Vec::new();
+    match build_queue_with(patch, true, &mut sent) {
+        Ok(mut q) => {
+            q.no_host_input = split_sent_host(&sent)
+                .1
+                .into_iter()
+                .map(|(i, nm, why)| (i, nm, why.to_string()))
+                .collect();
+            Ok(q)
+        }
+        Err(e) if !sent.is_empty() => {
+            let mut q = build_queue_with(patch, false, &mut Vec::new())?;
+            q.no_host_input = sent.into_iter().map(|(i, nm)| (i, nm, e.clone())).collect();
+            Ok(q)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// [`build_queue`] with the host receivers that have an in-patch sender (`sent_host`) or without them; `sent` collects the
+/// (user node, name) of ALL such receives in file order (filled whether or not the build then succeeds); `split_sent_host` says
+/// which of them are admitted as host receivers.
+fn build_queue_with(
+    patch: &Patch,
+    sent_host: bool,
+    sent: &mut Vec<(usize, String)>,
+) -> Result<QueuePlan, String> {
     // Cycle 87 (B39, MIDI half): a `;` remote send to a MIDI input receiver name is pd2hv's [msg] -> [s <name>]
     // (quotes midirecv-cycle87 RV19-RV21); every other `;` shape is unchanged.
     let lowered = lower_midi_remote_sends(patch);
@@ -497,14 +532,27 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
     let mut plain_host: Vec<(usize, String)> = Vec::new();
     // D102's proof rule runs on the patch BEFORE the libs are expanded (`runtime_named_sender`).
     let unproven = runtime_named_sender(patch);
-    for (i, nm) in plain_host_recvs(&p) {
-        if unproven {
-            break;
-        }
-        if !host_names.contains(&nm) {
+    // Cycle 94 (B102): a receive WITH an in-patch sender is a host receiver too (hvcc's switch ignores senders, HR04 HR10 HR13;
+    // the host target runs the receive's connections as the in-patch `s` does, at the message's timestamp, HA01-HA03). It is
+    // no entry of `plain_host` (that list feeds the render ABI's "never fires" warning, which is false for a sent receive).
+    let all_recvs = plain_host_recvs_all(&p);
+    for (i, nm, is_sent) in &all_recvs {
+        if *is_sent {
+            // Only a receive the USER wrote: a lib expansion's own internal `r $0-...` (poly, ...) is no entry point a host
+            // knows. `origin` holds the nodes the expansion synthesized.
+            if !origin.contains_key(i) && !host_names.contains(nm) {
+                sent.push((*i, nm.clone()));
+            }
+        } else if !unproven && !host_names.contains(nm) {
             host_names.push(nm.clone());
             host_events.insert(nm.clone());
-            plain_host.push((origin.get(&i).map(|o| o.0).unwrap_or(i), nm));
+            plain_host.push((origin.get(i).map(|o| o.0).unwrap_or(*i), nm.clone()));
+        }
+    }
+    if sent_host {
+        for (_, nm) in split_sent_host(sent).0 {
+            host_names.push(nm.clone());
+            host_events.insert(nm);
         }
     }
     host_names.sort();
@@ -1169,6 +1217,7 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
         host_nodes,
         params,
         plain_host,
+        no_host_input: Vec::new(),
         sig_cells,
         osc_cells,
         phasor_nodes,

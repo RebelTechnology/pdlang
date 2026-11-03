@@ -108,6 +108,43 @@ pub fn build_ctx_module_from_graph_seeded<'ctx>(
 /// non-integer arg, two inlets on one channel (the order of the two `__add~f`
 /// into one buffer is not verified), and an edge into an inlet the args do not
 /// create.
+/// Cycle 94 (B102): the `warning:` lines for receives that have an in-patch sender (so hvcc delivers host messages to them) but
+/// that the plan does not make host receivers: ONE line per distinct cause, naming up to three receives and the count of the
+/// rest (an OWL patch can have dozens of internal `$0` buses). `what` says what the module does with a host message to them.
+/// stderr only: the emitted module is unaffected.
+fn warn_sent_without_host_input(patch: &Patch, items: &[(usize, String, String)], what: &str) {
+    let mut causes: Vec<&String> = Vec::new();
+    for (_, _, c) in items {
+        if !causes.contains(&c) {
+            causes.push(c);
+        }
+    }
+    for cause in causes {
+        let group: Vec<&(usize, String, String)> = items.iter().filter(|x| &x.2 == cause).collect();
+        let named: Vec<String> = group
+            .iter()
+            .take(3)
+            .map(|(i, name, _)| {
+                let (cls, at) = crate::control::recv_label(patch, *i);
+                format!("`{}` (node {}) `{}`", cls, at, name)
+            })
+            .collect();
+        let more = if group.len() > 3 {
+            format!(" and {} more", group.len() - 3)
+        } else {
+            String::new()
+        };
+        eprintln!(
+            "pdlang: warning: control: {}{}: receive{} with an in-patch sender, which hvcc also delivers host messages to; {}: {}",
+            named.join(", "),
+            more,
+            if group.len() > 1 { "s" } else { "" },
+            what,
+            cause
+        );
+    }
+}
+
 fn dac_channel_map(patch: &Patch, dac: &pdparse::Node) -> Result<[Option<usize>; 2], String> {
     if dac.body.is_empty() {
         // Cycle 84: a no-arg dac~ has two inlets (M01: channels [1, 2]); hvcc rejects an edge into a third
@@ -337,6 +374,26 @@ fn build_graph_module_inner<'ctx>(
         // Cycle 93 (B-OP7 (c)): a receive nothing in the patch sends to is a HOST receiver on the ctx ABI
         // (`pdlang_send_message`); the render ABI (`pdlang_render`) has no host input, so there it never fires (D102's warning,
         // now true of the render ABI only). Stderr only: the emitted bytes are the same with or without it.
+        // Cycle 94 (B102): a receive that HAS an in-patch sender is host-addressable in hvcc too (it works in-patch here). On the
+        // ctx ABI a plan the run-time queue did not take exports no `pdlang_send_message` at all, so a host message to it cannot
+        // be sent: say so, once per name, with the queue's cause.
+        if matches!(abi, StateAbi::Ctx) {
+            warn_sent_without_host_input(
+                patch,
+                &c.no_host_input,
+                "this module has no host message input (no `pdlang_send_message`)",
+            );
+            // The run-time queue took the patch, but not with these receives as host targets (a queue bound): the module
+            // exports `pdlang_send_message` and answers 0 for their hashes.
+            if let Some(q) = &c.queue {
+                warn_sent_without_host_input(
+                    patch,
+                    &q.no_host_input,
+                    "the run-time control queue does not take it as a host receiver in this patch (`pdlang_send_message` \
+                     returns 0 for it)",
+                );
+            }
+        }
         if !matches!(abi, StateAbi::Ctx) {
             if let Some(q) = &c.queue {
                 for (i, name) in &q.plain_host {

@@ -499,7 +499,8 @@ the corpus, see the cycle-93 fragment). `pdlang_render` has no host input: there
 - **Dispatch:** each receiver of the name, in hvcc's receiver order (the bus order), gets the floats as one message
   ([Q3]; probe p54a: two `notein`).
 - **Results:** `1` queued; `1` also for a hash with no receiver in this patch (hvcc queues it and drops it at the
-  drain, [Q3] `default: return;`); `0` for `n` outside 1..=4 (`HOST_MAX_FLOATS`: one compiled dispatch target per
+  drain, [Q3] `default: return;`); `0` for the hash of a receive hvcc delivers to but this plan could not make a host target
+  (cycle 94, "Receives that HAVE an in-patch sender" below), for `n` outside 1..=4 (`HOST_MAX_FLOATS`: one compiled dispatch target per
   receiver and float count; hvcc would deliver any count — a pdlang limit) and when 256 host messages
   (`HOST_NODES`) are already pending (hvcc returns false when its 11 KB input ring buffer is full; the capacities
   differ). Unit tests `host_send_results_and_bound`, `jit_equals_reference_host_input`.
@@ -521,20 +522,41 @@ above: one dispatch target per float count 1..4 **and a bang** (`n = 0`, as an `
 `hv_sendBangToReceiver`, HR14 HR15); no descriptor entry (`pdlang_param_info` is not exported for a patch whose only host receivers
 are plain ones, matching hvcc's empty list); no extra cell. The receives of one name are one receiver whose connections run in
 hvcc's priority order (deeper first, same level in file order, HR02 HR04). Which receives: a connected `r` / `receive` (or a GUI's
-generated `receive`, gui-cycle51 G7) with a plain name that is no extern and no MIDI input name, in a patch where D102's proof rule
-holds: **no object can send to a name chosen at run time** (no `list store`, no `s` whose right inlet is connected, no `s` with a
-name pdlang cannot read) and **no connected `s` or `;` part of the patch sends to that name**. A receive with NO outgoing
+generated `receive`, gui-cycle51 G7) with a plain name that is no extern and no MIDI input name. For a receive NOTHING sends to (this
+paragraph's subject; cycle 94 added the ones with a sender, below) D102's proof rule must hold: **no object can send to a name chosen
+at run time** (no `list store`, no `s` whose right inlet is connected, no `s` with a name pdlang cannot read) and **no connected `s`
+or `;` part of the patch sends to that name**. A receive with NO outgoing
 connection is no receiver in hvcc (HR03) and cannot do anything: it is accepted as inert (it was refused as "host input"). The patch
 takes the run-time queue path when that path lowers it (with or without a signal graph: the host-parameter path's couplings, `osc~`
 frequency, `sig~`, binop vars, `line~`, ...); otherwise it keeps the flow it had (D102's inert lowering with a warning, or its
 refusal, now followed by the queue's own cause: `; the run-time control queue refuses it: <cause>`).
-Not changed this cycle, and recorded: **(1)** an `r NAME` that DOES have an in-patch `s NAME` is also host-addressable in hvcc (HR04
-HR10, HR13); pdlang's is not (its hash reaches no target; the send returns 1 and drops the message, as for any unknown hash).
-**(2)** the C API takes floats only: hvcc's symbol and lists longer than 4 floats (`hv_sendSymbolToReceiver`,
-`hv_sendMessageToReceiverV`) have no pdlang entry (`n > 4` returns 0). **(3)** `pdlang_render` has no host input: there such a
+Recorded limits: **(1)** the C API takes floats only: hvcc's symbol and lists longer than 4 floats (`hv_sendSymbolToReceiver`,
+`hv_sendMessageToReceiverV`) have no pdlang entry (`n > 4` returns 0). **(2)** `pdlang_render` has no host input: there such a
 receive never fires, and the build prints one `warning:` per name saying so (stderr only; the bytes are the same without it).
 Probes with hvcc's own traces and audio: `harness/forms/paramvec-rows-hostr.txt` (11 rows); 11 of the 16 OWL library patches that had
 this receive as their only run-time-queue blocker now MATCH hvcc (`harness/evidence/hostr-cycle93/plib/`).
+
+**Receives that HAVE an in-patch sender (cycle 94, B102).** hvcc's receiver switch ignores senders (quotes `hostr-cycle93`
+HR04 HR10 HR13), so a host message to `r NAME` reaches it although an `s NAME` or a `;` part of the patch also sends to it:
+judge 93's j93e (`loadbang -> 4 -> s hostM`, `r hostM -> print P`, a host 2 to `hostM`) prints `P: 4`, `P: 2` in hvcc and printed
+only `P: 4` in pdlang before cycle 94, with `pdlang_send_message` reporting success. Now every connected `r` (plain name, no extern,
+no MIDI input name) is a host receiver with the same five targets, hash, timestamp and queue order as above, whether or not
+anything sends to it. The in-patch `s` is a synchronous call into the receivers' code and the host message a queued one stamped
+`now + delay`, so at one timestamp a host message runs after the nodes already queued for it and before those queued later
+(FIFO on ties; quotes `harness/evidence/hostall-cycle94/hvcc_quotes94.txt` HA01-HA04), and the constructor's loadbang runs
+before a host message of ts 0. A patch with such a receive takes the run-time queue plan FIRST when the queue accepts it (so a
+static patch with an `s` / `r` pair gains `pdlang_send_message` and the queue layout: `docs/DESIGN-modules.md`). **No silent
+success:** (a) a plan the queue does not take (a `;` remote send, B39; a queue bound) stays on the static or timed schedule,
+exports NO `pdlang_send_message` (a host cannot call it: a link error), and the compiler warns, once per receive name, on the ctx
+ABI; (b) a queue plan built WITHOUT the sent names (a bound: more dispatch targets or statements) exports the function and
+**returns 0** for the hash of each name left out (never the 1 of a hash nothing receives), with the same warning. Still 1: a hash
+with no receiver at all (hvcc: `sendMessageToReceiver` never looks at the hash, HA08). An `s` whose right inlet is connected is
+an hvcc error (HA05) and keeps its refusal. **A limit:** each such receive costs five dispatch targets with its whole body (~0.7 KB of
+code; a first host receiver costs the ~9 KB queue runtime), so a patch makes at most 8 GLOBAL names and 2 `$0`-derived
+(instance-private, "1002-x") names that have an in-patch sender host receivers, in file order (`SENT_HOST_GLOBAL_MAX`,
+`SENT_HOST_LOCAL_MAX` in `control/host.rs`); the rest are case (b) above (one warning per cause, answered 0). FascinationMachine V,
+with all of its 18 internal buses admitted, grew from 38096 to 49136 B ARM `.text` (hvcc 44860). Probes: `harness/forms/paramvec-rows-hostall.txt` (8 trace / audio rows; the `;`
+sender h94g is the documented exception, a warning and no entry point).
 
 ## Host output: the `pdlang_host_send` import (cycle 55, B60 step 2)
 
