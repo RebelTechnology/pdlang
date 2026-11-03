@@ -1154,7 +1154,10 @@ pub(super) fn q_snap_sig_target(p: &Patch, n: &Node) -> bool {
         && n.name == "sig~"
         && q_sig_target_c62(p, n)
         && p.edges.iter().any(|e| {
-            e.dst_node == n.index && p.node(e.src_node).map(|s| q_snap_node(p, s)).unwrap_or(false)
+            e.dst_node == n.index
+                && p.node(e.src_node)
+                    .map(|s| q_snap_node(p, s))
+                    .unwrap_or(false)
         })
 }
 
@@ -1168,7 +1171,9 @@ pub(super) fn q_lop_input_var(p: &Patch, n: &Node) -> bool {
             e.dst_node == n.index
                 && e.dst_inlet == 0
                 && p.node(e.src_node)
-                    .map(|s| s.kind == NodeKind::Object && s.name == "sig~" && q_sig_target_c62(p, s))
+                    .map(|s| {
+                        s.kind == NodeKind::Object && s.name == "sig~" && q_sig_target_c62(p, s)
+                    })
                     .unwrap_or(false)
         })
 }

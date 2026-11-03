@@ -837,8 +837,7 @@ pub fn expand_lop_controls(patch: &Patch) -> Patch {
             .filter(|e| e.dst_node == lop && e.dst_inlet == 0)
             .cloned()
             .collect();
-        p.edges
-            .retain(|e| !(e.dst_node == lop && e.dst_inlet == 0));
+        p.edges.retain(|e| !(e.dst_node == lop && e.dst_inlet == 0));
         // HP21: the var -> inlet connection first, then every re-pointed control connection, all appended.
         p.edges.push(Edge {
             src_node: next,
