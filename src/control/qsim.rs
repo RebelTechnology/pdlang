@@ -243,14 +243,31 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         c: u32,
     ) -> Result<(), String> {
+        // Cycle 95 (w1-ctlsig, B70): a `phasor~` says so in its own refusal texts (the osc~ texts are pinned, B26).
+        let phasor = n.name == "phasor~";
         match &msg[0] {
             QAtom::F(QV::K(p)) => {
-                let bits =
-                    phasor_phase_bits(*p).ok_or_else(|| cerr(n, QUEUE_OSC_PHASE_WRAP_REFUSAL))?;
+                let bits = phasor_phase_bits(*p).ok_or_else(|| {
+                    cerr(
+                        n,
+                        if phasor {
+                            QUEUE_PHASOR_PHASE_WRAP_REFUSAL
+                        } else {
+                            QUEUE_OSC_PHASE_WRAP_REFUSAL
+                        },
+                    )
+                })?;
                 self.push(out, QStmt::SetBits { cell: c, bits })?;
                 self.push(out, QStmt::Store(c + 1, QV::K(1.0)))
             }
-            QAtom::F(QV::L(_)) => Err(cerr(n, QUEUE_OSC_PHASE_REFUSAL)),
+            QAtom::F(QV::L(_)) => Err(cerr(
+                n,
+                if phasor {
+                    QUEUE_PHASOR_PHASE_REFUSAL
+                } else {
+                    QUEUE_OSC_PHASE_REFUSAL
+                },
+            )),
             _ => Ok(()),
         }
     }

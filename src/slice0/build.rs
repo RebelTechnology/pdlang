@@ -280,6 +280,8 @@ fn build_graph_module<'ctx>(
     }
     // Cycle 57 (B65 a): a control-only inlet of a cyclone comparison gets pd2hv's `var` (sig~).
     let cyc = crate::control::insert_cyclone_cmp_vars(&cyc);
+    // Cycle 95 (B70): a `clip~` with control edges into its threshold inlets is libs/pd/clip~.pd's `min~` -> `max~` pair.
+    let cyc = crate::control::expand_clip_controls(&cyc);
     // Cycle 59 (B67, B65 e): a control-only inlet of a VANILLA signal binop gets pd2hv's `var` too.
     let cyc = crate::control::insert_binop_vars(&cyc);
     let desugared = crate::control::desugar_gui(&cyc);

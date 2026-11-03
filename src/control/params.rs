@@ -710,6 +710,17 @@ pub(super) fn midi_decoupled(patch: &Patch) -> bool {
 pub const QUEUE_OSC_PHASE_REFUSAL: &str = "a run-time message into the phase inlet of `osc~` is not \
      lowered (B67: the run-time control queue drives an osc~'s frequency inlet only; hvcc accepts it)";
 
+/// Cycle 95 (w1-ctlsig, B70): the same for a `phasor~`'s phase inlet 1 (`sPhasor_k_onMessage`, quotes `ctlsig-cycle95` CS05): a
+/// message whose value is only known at run time needs hvcc's unbounded `while (p < 0) p += 1; while (p > 1) p -= 1;` loops
+/// (they do not terminate for a large |p|), so only a constant phase (a message box's float, a folded constant) is lowered.
+pub const QUEUE_PHASOR_PHASE_REFUSAL: &str = "a run-time message into the phase inlet of `phasor~` whose value is only known at \
+     run time is not lowered (hvcc wraps it with unbounded `while` loops before (uint32)(p * 2^32); the run-time control queue \
+     lowers a constant phase only; hvcc accepts it)";
+
+/// Cycle 95 (w1-ctlsig, B70): the `phasor~` twin of [`QUEUE_OSC_PHASE_WRAP_REFUSAL`].
+pub const QUEUE_PHASOR_PHASE_WRAP_REFUSAL: &str = "a run-time-queue message into the phase inlet of `phasor~` whose phase \
+     wraps to exactly 1.0 or is not finite ((hv_uint32_t)(p * 2^32) is undefined in C) is not lowered";
+
 /// Cycle 68 (w1-fm4, Rule E): a CONSTANT phase on the run-time queue whose hvcc wrap (`while (p < 0) p += 1; while
 /// (p > 1) p -= 1;`, quotes fm4-cycle68 [O4] [O5]) ends at exactly 1.0 or is not finite: `(hv_uint32_t)(p * 2^32)` is
 /// undefined in C there.
@@ -859,10 +870,12 @@ pub(super) fn q_osc_phase_target(p: &Patch, n: &Node) -> bool {
 }
 
 /// Cycle 68 (w1-fm4, Rule E): an osc~ the queue drives that has a CONTROL edge into its phase inlet 1 (either
-/// [`q_osc_phase_target`] or the k-rate frequency target of cycle 59 with a phase edge).
+/// [`q_osc_phase_target`] or the k-rate frequency target of cycle 59 with a phase edge). Cycle 95 (w1-ctlsig, B70): a
+/// queue-driven `phasor~` ([`q_phasor_target`]) with a control edge into its phase inlet 1 is the same shape (quotes
+/// `harness/evidence/ctlsig-cycle95/hvcc_quotes95.txt` CS05: `sPhasor_k_onMessage` inlet 1 is `sPhasor_k_updatePhase`).
 pub(super) fn q_has_phase_edge(p: &Patch, n: &Node) -> bool {
     n.kind == NodeKind::Object
-        && n.name == "osc~"
+        && matches!(n.name.as_str(), "osc~" | "phasor~")
         && p.edges.iter().any(|e| {
             e.dst_node == n.index
                 && e.dst_inlet == 1
@@ -871,15 +884,18 @@ pub(super) fn q_has_phase_edge(p: &Patch, n: &Node) -> bool {
 }
 
 /// Cycle 67 (w1-fm3, quotes fm3-cycle67 [P1]-[P5]): a `phasor~` whose every incoming edge is a CONTROL edge into its
-/// frequency inlet 0 (at least one; nothing into the phase inlet 1): HLangPhasor's `__phasor_k~f`, its increment
-/// driven by the queue exactly as an osc~'s frequency (sPhasor_k_updateFrequency).
+/// frequency inlet 0 (at least one): HLangPhasor's `__phasor_k~f`, its increment driven by the queue exactly as an
+/// osc~'s frequency (sPhasor_k_updateFrequency). Cycle 95 (w1-ctlsig, B70, quotes `ctlsig-cycle95` CS02 CS05): the
+/// phase inlet 1 may take control edges too (HLangPhasor picks the form from inlet 0 alone; `sPhasor_k_onMessage` inlet
+/// 1 sets the phase), and a `phasor~` with control edges into inlet 1 ONLY keeps its creation frequency. A SIGNAL edge
+/// into either inlet, or any edge into another inlet, still makes it no target.
 pub(super) fn q_phasor_target(p: &Patch, n: &Node) -> bool {
     if n.kind != NodeKind::Object || n.name != "phasor~" {
         return false;
     }
     let ins: Vec<&Edge> = p.edges.iter().filter(|e| e.dst_node == n.index).collect();
     let is_sig = |e: &Edge| p.node(e.src_node).map(is_signal_obj).unwrap_or(false);
-    !ins.is_empty() && ins.iter().all(|e| !is_sig(e) && e.dst_inlet == 0)
+    !ins.is_empty() && ins.iter().all(|e| !is_sig(e) && e.dst_inlet <= 1)
 }
 
 /// Cycle 63 (B70): a `line~` with a CONTROL edge and no signal edge (libs/pd/line~.pd: both inlets go to
@@ -1098,7 +1114,12 @@ pub(super) fn c63_queue_entry(patch: &Patch) -> bool {
             || patch.nodes.iter().any(|n| q_vcf_target(patch, n))
             // Cycle 83 (B91): a `lop~` / `hip~` cutoff driven on ANY control route (a delay's output, a `[metro]`,
             // ...), as vcf~ above: hvcc runs the same libs/pd chain whatever sends the message (quotes83 L12-L14).
-            || patch.nodes.iter().any(|n| q_lop_target(patch, n)))
+            || patch.nodes.iter().any(|n| q_lop_target(patch, n))
+            // Cycle 95 (w1-ctlsig, B70): a `phasor~` driven on ANY control route (a `metro`, a `del`, a host-less
+            // receive chain, ...) and/or with a constant phase message into its inlet 1: hvcc runs the same
+            // `sPhasor_k_onMessage` whatever sends the message (quotes ctlsig-cycle95 CS02 CS05). A queue error keeps
+            // the static text (B26), as for the other entries.
+            || patch.nodes.iter().any(|n| q_phasor_target(patch, n)))
 }
 
 /// Cycle 70 (w1-fm6): [`c63_queue_entry`] holds for this patch ONLY because of a queue-driven `vcf~` q.
@@ -1107,7 +1128,7 @@ pub(super) fn c63_vcf_only_entry(patch: &Patch) -> bool {
         && !patch
             .nodes
             .iter()
-            .any(|n| q_line_target(patch, n) || q_bp_target(patch, n))
+            .any(|n| q_line_target(patch, n) || q_bp_target(patch, n) || q_phasor_target(patch, n))
         && !(patch.random_seeds.is_some()
             && patch
                 .nodes

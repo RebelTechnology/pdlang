@@ -188,8 +188,11 @@ fn a_parameter_into_phasor_frequency_sets_its_increment() {
         .any(|s| matches!(s, QStmt::SetInc { cell, .. } if *cell == c))));
     let p = parse_patch(&pd).unwrap();
     assert!(q_phasor_target(&p, p.node(1).unwrap()));
+    // Cycle 95 (w1-ctlsig, B70): a control edge into the PHASE inlet 1 keeps the phasor~ a queue target (hvcc picks the form from
+    // inlet 0 alone, quotes ctlsig-cycle95 CS02); it also has phase cells now.
     let ph = parse_patch(&pd.replace("connect 0 0 1 0", "connect 0 0 1 1")).unwrap();
-    assert!(!q_phasor_target(&ph, ph.node(1).unwrap()));
+    assert!(q_phasor_target(&ph, ph.node(1).unwrap()));
+    assert!(q_has_phase_edge(&ph, ph.node(1).unwrap()));
     let sig = format!(
             "{}#X obj 0 0 osc~ 2;\n#X obj 0 0 phasor~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
             H
