@@ -269,12 +269,48 @@ impl DelayPlan {
                             ));
                         }
                     }
+                    // Cycle 95 (w2-delfan, B-OP7 (i)): SEVERAL signal connections into the inlet are summed as
+                    // for every other inlet. hvcc's delwrite~ is a `__graph` whose single `inlet~ -~>` feeds
+                    // `__tabwrite~f` (quotes95d DF01); `cascade_expansion` folds the inlet's signal connections
+                    // left to right into `__add~f`s in list order, descending into graphs (DF04), and the list
+                    // order is the connect order as permuted by the reduce of the sources (DF06 DF07 DF08) --
+                    // exactly the order `resolve_signal` -> `InletOrder` already replays for every inlet (the
+                    // writer's input is resolved through it, build.rs). The sum is evaluated before the write
+                    // (DF09 DF10), so a `delread~` / `vd~` among the sources is the "read before write" case
+                    // `read_first` already marks. What stays refused: no connection at all, and a connection
+                    // repeated from one source outlet (a repeated `#X connect`; hvcc's treatment is not proven).
                     let ins = patch.edges.iter().filter(|e| e.dst_node == n.index).count();
-                    if ins != 1 && !(hv_mode && ins > 1) {
+                    if ins == 0 {
                         return Err(format!(
-                            "delwrite~ (node {}) has {} connections into its inlet: exactly one \
-                             is supported (unconnected / fan-in into delwrite~ is unverified)",
-                            n.index, ins
+                            "delwrite~ (node {}) has 0 connections into its inlet: an unconnected \
+                             delwrite~ is unverified (exactly one connection, or a fan-in of \
+                             several, is lowered)",
+                            n.index
+                        ));
+                    }
+                    if let Some((i, e)) = patch
+                        .edges
+                        .iter()
+                        .filter(|e| e.dst_node == n.index)
+                        .enumerate()
+                        .find(|(i, e)| {
+                            patch
+                                .edges
+                                .iter()
+                                .filter(|f| f.dst_node == n.index)
+                                .take(*i)
+                                .any(|f| f.src_node == e.src_node && f.src_outlet == e.src_outlet)
+                        })
+                    {
+                        return Err(format!(
+                            "delwrite~ (node {}) has the connection from node {} outlet {} \
+                             repeated (connection {} of {}): a repeated connection is not \
+                             lowered (exactly one connection per source outlet is supported)",
+                            n.index,
+                            e.src_node,
+                            e.src_outlet,
+                            i + 1,
+                            ins
                         ));
                     }
                     plan.tables.push(DelayTable {
@@ -587,3 +623,7 @@ impl DelayPlan {
         })
     }
 }
+
+// Cycle 95 (w2-delfan, B-OP7 (i)): signal fan-in into `delwrite~`.
+#[cfg(test)]
+mod fanin_cycle95_tests;
