@@ -213,14 +213,48 @@ pub(super) fn plain_host_recvs_all(p: &Patch) -> Vec<(usize, String, bool)> {
 }
 
 /// Cycle 94 (B102): how many receives that HAVE an in-patch sender one patch makes host receivers. Each costs five dispatch targets
-/// (a bang and 1..4 floats) with the receive's whole downstream body in each; the code-size cost (G4) of making all of a large
-/// patch's internal buses addressable is not small (FascinationMachine V: 18 `$0` buses, ARM `.text` +29 %, from smaller than hvcc to
-/// larger). The names over the limit are named in a warning and answered 0 by `pdlang_send_message`, like any name the plan cannot
-/// take. A patch with up to this many such receives (every probe, the corpus, j93e) is unaffected by the limit.
-pub const SENT_HOST_NAMES_MAX: usize = 6;
-/// Cycle 94 (B102): the cause recorded for a receive over [`SENT_HOST_NAMES_MAX`].
-pub const SENT_HOST_BUDGET_CAUSE: &str = "at most 6 receives that also have an in-patch sender are made host receivers per \
-     patch (each costs five dispatch targets with the receive's whole body; the global names first, then the `$0`-derived ones)";
+/// (a bang and 1..4 floats) with the receive's whole downstream body in each, about 700 B of code per name (measured with
+/// `harness/evidence/hostall-cycle94/cost94.sh`); making all of a large patch's internal buses addressable is not small
+/// (FascinationMachine V: 18 `$0` buses, ARM `.text` +29 %, from smaller than hvcc to larger: G4). The names over a limit are named
+/// in ONE warning and answered 0 by `pdlang_send_message`, like any name the plan cannot take. GLOBAL names (the buses a host is
+/// meant to address) get the larger share; a `$0`-derived name ("1002-vol": hvcc numbers `$0` from 1000, so it is private to its
+/// abstraction instance and the host must know the instance number) the smaller. A patch with up to this many of each (every probe,
+/// j93e, the corpus) is unaffected by the limits.
+pub const SENT_HOST_GLOBAL_MAX: usize = 8;
+/// Cycle 94 (B102): the share of `$0`-derived names, see [`SENT_HOST_GLOBAL_MAX`].
+pub const SENT_HOST_LOCAL_MAX: usize = 2;
+/// Cycle 94 (B102): the cause recorded for a global receive over [`SENT_HOST_GLOBAL_MAX`].
+pub const SENT_HOST_GLOBAL_CAUSE: &str =
+    "at most 8 receives that also have an in-patch sender are made host receivers per patch \
+     (each costs five dispatch targets with the receive's whole body, about 700 bytes)";
+/// Cycle 94 (B102): the cause recorded for a `$0`-derived receive over [`SENT_HOST_LOCAL_MAX`].
+pub const SENT_HOST_LOCAL_CAUSE: &str = "at most 2 `$0`-derived (instance-private) receives that also have an in-patch sender are \
+     made host receivers per patch (each costs five dispatch targets with the receive's whole body, about 700 bytes)";
+
+/// Cycle 94 (B102): which of the receives that have an in-patch sender, given in file order as (user node, name), are made host
+/// receivers: the first [`SENT_HOST_GLOBAL_MAX`] global names and the first [`SENT_HOST_LOCAL_MAX`] `$0`-derived ones (a leading digit:
+/// hvcc's "1002-x"). -> (admitted, left out with the cause).
+pub(super) fn split_sent_host(
+    sent: &[(usize, String)],
+) -> (Vec<(usize, String)>, Vec<(usize, String, &'static str)>) {
+    let (mut g, mut l) = (0, 0);
+    let (mut admitted, mut left) = (Vec::new(), Vec::new());
+    for (i, nm) in sent {
+        let local = nm.starts_with(|c: char| c.is_ascii_digit());
+        let (n, max, why) = if local {
+            (&mut l, SENT_HOST_LOCAL_MAX, SENT_HOST_LOCAL_CAUSE)
+        } else {
+            (&mut g, SENT_HOST_GLOBAL_MAX, SENT_HOST_GLOBAL_CAUSE)
+        };
+        if *n < max {
+            *n += 1;
+            admitted.push((*i, nm.clone()));
+        } else {
+            left.push((*i, nm.clone(), why));
+        }
+    }
+    (admitted, left)
+}
 
 /// The separator before the run-time queue's own cause in a refusal that two paths share (cycles 46-93).
 pub(super) const QUEUE_REFUSES_IT: &str = "; the run-time control queue refuses it: ";

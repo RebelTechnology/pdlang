@@ -131,34 +131,45 @@ fn plain_names(n: usize) -> Vec<String> {
     (0..n).map(|k| format!("n{k}")).collect()
 }
 
-/// At most SENT_HOST_NAMES_MAX receives that have an in-patch sender are made host receivers per patch (each costs five targets
-/// with the receive's whole body: FascinationMachine V grows by 29 % on ARM with its 18 internal buses); the rest are named with
-/// the cause, and the unsent `solo`-style receives are unaffected. The global names go first, the `$0`-derived ones (a leading
-/// digit: hvcc's "1002-x") after them, each group in file order.
+/// At most SENT_HOST_GLOBAL_MAX global and SENT_HOST_LOCAL_MAX `$0`-derived (a leading digit: hvcc's "1002-x") receives that have
+/// an in-patch sender are made host receivers per patch (each costs five targets with the receive's whole body, ~700 B:
+/// FascinationMachine V grows by 29 % on ARM with its 18 internal buses); the rest are named with the cause, and the unsent
+/// receives are unaffected. Each group is admitted in file order.
 #[test]
 fn only_so_many_sent_receives_are_host_receivers() {
-    let mut names = plain_names(8);
-    // a `$0`-style name FIRST in file order: still admitted last
-    names.insert(0, "1002-x".to_string());
+    let mut names = plain_names(10);
+    // three `$0`-style names FIRST in file order: the first two are admitted, the third is not
+    for (k, nm) in ["1002-x", "1003-x", "1004-x"].iter().enumerate() {
+        names.insert(k, nm.to_string());
+    }
     let p = build(&pairs_patch(1, &names)).unwrap().unwrap();
     let q = p.queue.expect("the queue takes the patch");
     assert_eq!(host_targets(&q, "u0"), 5);
-    for k in 0..SENT_HOST_NAMES_MAX {
+    for k in 0..SENT_HOST_GLOBAL_MAX {
         assert_eq!(host_targets(&q, &format!("n{k}")), 5, "n{k}");
     }
-    // left out: n6, n7, then the `$0` name (9 sent names in all)
-    assert_eq!(host_targets(&q, "n6"), 0);
-    assert_eq!(host_targets(&q, "1002-x"), 0);
-    let left: Vec<&str> = q.no_host_input.iter().map(|x| x.1.as_str()).collect();
-    assert_eq!(left, ["n6", "n7", "1002-x"]);
-    assert!(q
+    assert_eq!(host_targets(&q, "1002-x"), 5);
+    assert_eq!(host_targets(&q, "1003-x"), 5);
+    assert_eq!(host_targets(&q, "n8"), 0);
+    assert_eq!(host_targets(&q, "1004-x"), 0);
+    let left: Vec<(&str, &str)> = q
         .no_host_input
         .iter()
-        .all(|x| x.2 == SENT_HOST_BUDGET_CAUSE));
-    // within the limit nothing is left out
-    let p = build(&pairs_patch(1, &plain_names(SENT_HOST_NAMES_MAX)))
-        .unwrap()
-        .unwrap();
+        .map(|x| (x.1.as_str(), x.2.as_str()))
+        .collect();
+    assert_eq!(
+        left,
+        [
+            ("1004-x", SENT_HOST_LOCAL_CAUSE),
+            ("n8", SENT_HOST_GLOBAL_CAUSE),
+            ("n9", SENT_HOST_GLOBAL_CAUSE)
+        ]
+    );
+    // within the limits nothing is left out
+    let mut names = plain_names(SENT_HOST_GLOBAL_MAX);
+    names.push("1002-x".to_string());
+    names.push("1003-x".to_string());
+    let p = build(&pairs_patch(1, &names)).unwrap().unwrap();
     assert!(p.queue.unwrap().no_host_input.is_empty());
 }
 
@@ -177,7 +188,7 @@ fn a_queue_bound_leaves_the_sent_names_out_not_the_patch() {
         q.no_host_input
             .iter()
             .all(|(_, _, why)| why.contains("run-time control queue")
-                && why != SENT_HOST_BUDGET_CAUSE),
+                && why != SENT_HOST_GLOBAL_CAUSE),
         "{:?}",
         q.no_host_input[0]
     );

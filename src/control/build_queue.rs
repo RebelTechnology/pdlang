@@ -397,17 +397,17 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
     // dispatch targets or statements than the queue bounds allow, a refusal in the larger dispatch program), the plan is built
     // as it was before cycle 94 -- no patch that built then is refused now -- and the receives left out are recorded
     // (`QueuePlan::no_host_input`): the compiler warns, and the send function answers 0 for their hashes, never 1.
-    // A host target costs code (five dispatch targets per name), so at most SENT_HOST_NAMES_MAX of these names are admitted per
-    // patch -- the global names first, then the `$0`-derived (instance-private) ones, each group in file order; the others are
+    // A host target costs code (five dispatch targets per name, ~700 B each name), so only `split_sent_host`'s share of these names
+    // is admitted per patch (SENT_HOST_GLOBAL_MAX global names, SENT_HOST_LOCAL_MAX `$0`-derived ones, in file order); the others are
     // left out the same way (named, answered 0). Measured: FascinationMachine V grows by 29 % on ARM with every one of its 18
     // internal `$0` buses admitted (harness/evidence/hostall-cycle94/).
     let mut sent: Vec<(usize, String)> = Vec::new();
     match build_queue_with(patch, true, &mut sent) {
         Ok(mut q) => {
-            q.no_host_input = sent
+            q.no_host_input = split_sent_host(&sent)
+                .1
                 .into_iter()
-                .skip(SENT_HOST_NAMES_MAX)
-                .map(|(i, nm)| (i, nm, SENT_HOST_BUDGET_CAUSE.to_string()))
+                .map(|(i, nm, why)| (i, nm, why.to_string()))
                 .collect();
             Ok(q)
         }
@@ -421,8 +421,8 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
 }
 
 /// [`build_queue`] with the host receivers that have an in-patch sender (`sent_host`) or without them; `sent` collects the
-/// (user node, name) of ALL such receives in priority order (filled whether or not the build then succeeds); the first
-/// SENT_HOST_NAMES_MAX of them are the ones admitted as host receivers.
+/// (user node, name) of ALL such receives in file order (filled whether or not the build then succeeds); `split_sent_host` says
+/// which of them are admitted as host receivers.
 fn build_queue_with(
     patch: &Patch,
     sent_host: bool,
@@ -549,13 +549,10 @@ fn build_queue_with(
             plain_host.push((origin.get(i).map(|o| o.0).unwrap_or(*i), nm.clone()));
         }
     }
-    // The global names first (hvcc's `$0` expansion gives an instance-private name a leading number: "1002-vol"), then those, each
-    // group in file order (a stable sort).
-    sent.sort_by_key(|(_, nm)| nm.starts_with(|c: char| c.is_ascii_digit()));
     if sent_host {
-        for (_, nm) in sent.iter().take(SENT_HOST_NAMES_MAX) {
+        for (_, nm) in split_sent_host(sent).0 {
             host_names.push(nm.clone());
-            host_events.insert(nm.clone());
+            host_events.insert(nm);
         }
     }
     host_names.sort();

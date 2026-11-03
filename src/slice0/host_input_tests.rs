@@ -437,26 +437,26 @@ fn pairs_pd(unsent: usize, pairs: usize) -> String {
 }
 
 /// A receive hvcc addresses by hash (it has an in-patch sender) that this plan did not make a host target answers 0 -- never the 1
-/// of a hash nothing receives -- whether it was left out because of the per-patch limit on such receives (8 pairs: `n6` and
-/// `n7` are over SENT_HOST_NAMES_MAX = 6) or because the queue broke a bound with them (51 unsent names fill the 256 targets: no
+/// of a hash nothing receives -- whether it was left out because of the per-patch limit on such receives (10 pairs: `n8` and
+/// `n9` are over SENT_HOST_GLOBAL_MAX = 8) or because the queue broke a bound with them (51 unsent names fill the 256 targets: no
 /// pair fits). Admitted names are delivered (they print); the unsent ones and an unknown hash answer 1.
 #[test]
 fn a_dropped_sent_receive_answers_zero() {
     let h = |n: &str| crate::control::hv_hash_str(n);
     // (1) the limit
     let ev: Vec<Ev> = vec![
-        Ok((h("n7"), 0.0, vec![1.0])),
-        Ok((h("n6"), 0.0, vec![])),
+        Ok((h("n9"), 0.0, vec![1.0])),
+        Ok((h("n8"), 0.0, vec![])),
         Ok((h("n2"), 0.0, vec![3.0])),
         Ok((h("u0"), 0.0, vec![4.0])),
         Ok((0x0BAD_F00D, 0.0, vec![1.0])),
         Err(64),
     ];
-    let (prints, rcs) = jit(&pairs_pd(1, 8), &ev, &[1024]);
+    let (prints, rcs) = jit(&pairs_pd(1, 10), &ev, &[1024]);
     assert_eq!(rcs, vec![0, 0, 1, 1, 1]);
-    // n2 printed twice (the loadbang's 1 and the host's 3), n7 once (the loadbang's only), u0 once (the host's 4)
+    // n2 printed twice (the loadbang's 1 and the host's 3), n9 once (the loadbang's only), u0 once (the host's 4)
     let count = |l: &str| prints.iter().filter(|p| p.1 == l).count();
-    assert_eq!((count("n2"), count("n7"), count("u0")), (2, 1, 1));
+    assert_eq!((count("n2"), count("n9"), count("u0")), (2, 1, 1));
     // (2) a queue bound: the pairs are out, the patch still builds as before cycle 94
     let ev: Vec<Ev> = vec![
         Ok((h("n1"), 0.0, vec![1.0])),
