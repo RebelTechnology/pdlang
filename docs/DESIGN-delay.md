@@ -127,7 +127,7 @@ agrees; ARM emit + hard-float link; 0 fast-math; ctx size == 4·(size_at_max_sr+
 
 ## 8. Cycle 96 (w2-delsr, B15): cascaded lines at the root, and `s~` / `r~` / `throw~` / `catch~` beside delay lines
 
-Quotes: `harness/evidence/delsr-cycle96/hvcc_quotes96.txt` (VS01-VS22). Own rows: `harness/forms/sweep-rows-delsr.txt` (24 rows,
+Quotes: `harness/evidence/delsr-cycle96/hvcc_quotes96.txt` (VS01-VS22). Own rows: `harness/forms/sweep-rows-delsr.txt` (28 rows,
 all inf native + wasm). Tests: `slice0/delsr_cycle96_tests.rs`.
 
 **Cascaded lines.** The cycle-95 fallback in `DelayPlan::build` (a cascade or cross-coupling the cycle-32 rules refuse is ordered by
