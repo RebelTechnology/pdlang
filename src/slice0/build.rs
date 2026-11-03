@@ -282,6 +282,8 @@ fn build_graph_module<'ctx>(
     let cyc = crate::control::insert_cyclone_cmp_vars(&cyc);
     // Cycle 95 (B70): a `clip~` with control edges into its threshold inlets is libs/pd/clip~.pd's `min~` -> `max~` pair.
     let cyc = crate::control::expand_clip_controls(&cyc);
+    // Cycle 97 (w2-hpsig): a `lop~` whose inlet 0 takes control edges only gets PdLibSignalGraph's `var 0` in front of it.
+    let cyc = crate::control::expand_lop_controls(&cyc);
     // Cycle 59 (B67, B65 e): a control-only inlet of a VANILLA signal binop gets pd2hv's `var` too.
     let cyc = crate::control::insert_binop_vars(&cyc);
     let desugared = crate::control::desugar_gui(&cyc);
@@ -585,7 +587,12 @@ fn build_graph_module_inner<'ctx>(
     // Cycle 53: the signal into each signal -> control object's inlet 0 (resolved after every
     // earlier tree, so no other patch's slot order changes). Only its SIGNAL connections count
     // (its messages are the control plan's); none = hvcc's zero buffer; a fan-in is refused.
+    // Cycle 97 (w2-hpsig, _LICH_Margot_Chorus's `snapshot~` fed by three `*~`, quotes `harness/evidence/hpsig-cycle97/
+    // hvcc_quotes97.txt` HP16 HP40: HeavyGraph.cascade_expansion sums the SIGNAL connections of ANY inlet): a queue-lowered `snapshot~` (`fanin` = true) sums its signal connections as every other
+    // signal inlet does, hvcc's left fold of `__add~f` in `InletOrder`'s order (only the signal edges count; the arming
+    // messages are the control plan's). Every other signal -> control object keeps the cycle-53 refusal.
     let sc_input = |node: Option<usize>,
+                    fanin: bool,
                     oscs_order: &mut Vec<(usize, f64)>,
                     lops_order: &mut Vec<(usize, f32, FilterKind)>,
                     noises_order: &mut Vec<usize>|
@@ -594,6 +601,62 @@ fn build_graph_module_inner<'ctx>(
             Some(n) => n,
             None => return Ok(None),
         };
+        if fanin {
+            let order: Vec<usize> = srp
+                .inlet_order
+                .edges(node, 0)
+                .iter()
+                .copied()
+                .filter(|&i| {
+                    patch
+                        .node(patch.edges[i].src_node)
+                        .map(crate::pdparse::sig_src_node)
+                        .unwrap_or(false)
+                })
+                .collect();
+            if order.len() > 1 {
+                if let Some(&i) = order
+                    .iter()
+                    .find(|&&i| srp.inlet_order.dropped.contains(&patch.edges[i].src_node))
+                {
+                    return Err(format!(
+                        "control: node {} inlet 0 has {} signal connections and one comes from `*~ 0` (node {}), which hvcc \
+                         deletes with its connections: that fan-in is not verified",
+                        node,
+                        order.len(),
+                        patch.edges[i].src_node
+                    ));
+                }
+                let mut acc = resolve_edge(
+                    patch,
+                    &patch.edges[order[0]],
+                    node,
+                    0,
+                    oscs_order,
+                    lops_order,
+                    noises_order,
+                    &srp,
+                )?;
+                for (j, &i) in order.iter().enumerate().skip(1) {
+                    let next = resolve_edge(
+                        patch,
+                        &patch.edges[i],
+                        node,
+                        0,
+                        oscs_order,
+                        lops_order,
+                        noises_order,
+                        &srp,
+                    )?;
+                    acc = Signal::Add(
+                        fanin_add_key(node, 0, j),
+                        Box::new(acc),
+                        BinRight::Signal(Box::new(next)),
+                    );
+                }
+                return Ok(Some(acc));
+            }
+        }
         let sig: Vec<&pdparse::Edge> = patch
             .edges
             .iter()
@@ -633,6 +696,7 @@ fn build_graph_module_inner<'ctx>(
     for sn in scp.as_ref().map(|s| s.snaps.clone()).unwrap_or_default() {
         sig_snap.push(sc_input(
             Some(sn),
+            false,
             &mut oscs_order,
             &mut lops_order,
             &mut noises_order,
@@ -640,6 +704,7 @@ fn build_graph_module_inner<'ctx>(
     }
     let sig_thr = sc_input(
         scp.as_ref().and_then(|s| s.thr.as_ref().map(|t| t.node)),
+        false,
         &mut oscs_order,
         &mut lops_order,
         &mut noises_order,
@@ -656,6 +721,7 @@ fn build_graph_module_inner<'ctx>(
     for en in env_nodes {
         sig_env.push(sc_input(
             Some(en),
+            false,
             &mut oscs_order,
             &mut lops_order,
             &mut noises_order,
@@ -684,6 +750,7 @@ fn build_graph_module_inner<'ctx>(
     for sn in qsnap_nodes {
         sig_qsnap.push(sc_input(
             Some(sn),
+            true,
             &mut oscs_order,
             &mut lops_order,
             &mut noises_order,

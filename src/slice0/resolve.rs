@@ -486,13 +486,24 @@ pub(super) fn resolve_edge(
                 .as_ref()
                 .map(|c| c.sigs.iter().any(|x| x.0 == src.index))
                 .unwrap_or(false);
+            // Cycle 97 (w2-hpsig, _LICH_2LFO_GATER's `snapshot~ -> *~ right` var, quotes hpsig-cycle97 HP16 HP17): a
+            // queue-lowered `snapshot~` has a CONTROL outlet -- its float is a message scheduled for the next sample -- so
+            // an edge from one into a message-driven `sig~` is the message that sets the var, not a signal connection.
+            let q_snap_src = |i: usize| {
+                srp.ctl
+                    .as_ref()
+                    .and_then(|c| c.queue.as_ref())
+                    .map(|q| q.snaps.iter().any(|s| s.node == i))
+                    .unwrap_or(false)
+            };
             if let Some(e) = patch.edges.iter().find(|e| {
                 e.dst_node == src.index
                     && (!msg_driven
-                        || patch
+                        || (patch
                             .node(e.src_node)
                             .map(|n| n.name.ends_with('~'))
-                            .unwrap_or(false))
+                            .unwrap_or(false)
+                            && !q_snap_src(e.src_node)))
             }) {
                 return Err(format!(
                     "sig~ (node {}) inlet {} is connected (from node {}); sig~ has only a \
