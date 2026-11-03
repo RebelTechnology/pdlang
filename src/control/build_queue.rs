@@ -495,7 +495,12 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
     // HOST receiver too: hvcc keeps every connected receiver and a host addresses it by the hash of its name (quotes hostr-cycle93
     // HR03-HR10), whether or not it is an extern. It takes the floats (1..=4) and a bang, as an `@hv_event` does (HR14 HR15).
     let mut plain_host: Vec<(usize, String)> = Vec::new();
+    // D102's proof rule runs on the patch BEFORE the libs are expanded (`runtime_named_sender`).
+    let unproven = runtime_named_sender(patch);
     for (i, nm) in plain_host_recvs(&p) {
+        if unproven {
+            break;
+        }
         if !host_names.contains(&nm) {
             host_names.push(nm.clone());
             host_events.insert(nm.clone());

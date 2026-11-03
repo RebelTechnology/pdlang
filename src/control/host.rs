@@ -117,6 +117,20 @@ pub const HOST_RECV_SIGNAL_REFUSAL: &str = "a receive no object of the patch sen
      in a patch whose control part meets the signal graph through a coupling the run-time control queue does not lower \
      (B-OP7 (c): host messages run on the run-time control queue; hvcc accepts it)";
 
+/// Cycle 93 (B-OP7 (c)): D102's proof rule, the negative half: can anything in `p` send to a name chosen at run time? A
+/// `list store` object (its `send` message hashes a symbol into a receiver name, HvControlList.c cList_store_send), an `s` /
+/// `send` whose right inlet is connected (the name then comes from a message). Judged on the patch BEFORE the queue expands
+/// its libs (an expanded `list store` is no longer recognisable).
+pub(super) fn runtime_named_sender(p: &Patch) -> bool {
+    p.nodes.iter().any(is_list_store)
+        || p.nodes.iter().any(|n| {
+            is_send_obj(n)
+                && p.edges
+                    .iter()
+                    .any(|e| e.dst_node == n.index && e.dst_inlet == 1)
+        })
+}
+
 /// Cycle 93 (B-OP7 (c)): the plain host receivers of `p`, as (first receive node of each name in file order, name): a
 /// connected `r` / `receive` with a plain name, no extern declaration, no MIDI input receiver name (those are cycle 54 /
 /// 87's), whose name NO object of the patch sends to. hvcc keeps every receiver with an outgoing connection as a receiver
@@ -129,18 +143,12 @@ pub const HOST_RECV_SIGNAL_REFUSAL: &str = "a receive no object of the patch sen
 /// a `list store` object (its `send` message), an `s` whose right inlet is connected, an `s` whose name is not a plain
 /// symbol, a message box whose `;` parts cannot be read.
 pub(super) fn plain_host_recvs(p: &Patch) -> Vec<(usize, String)> {
-    if p.nodes.iter().any(is_list_store) {
+    if runtime_named_sender(p) {
         return Vec::new();
     }
     let mut senders: HashSet<String> = HashSet::new();
     for n in &p.nodes {
         if is_send_obj(n) {
-            if p.edges
-                .iter()
-                .any(|e| e.dst_node == n.index && e.dst_inlet == 1)
-            {
-                return Vec::new();
-            }
             if p.edges.iter().any(|e| e.dst_node == n.index) {
                 match qbus_name(n) {
                     Ok(nm) => {

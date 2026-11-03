@@ -657,12 +657,14 @@ fn bus_receivers_in_file_order() {
     let p = plan(pd).unwrap().unwrap();
     assert_eq!(prints(&p), vec!["A: bang", "B: bang", "C: bang"]);
     // an `s` with no receiver is a no-op; cycle 52 (D102): an `r` with no sender never fires
-    // (lowered, one warning; it was refused as host input before)
+    // (lowered, one warning; it was refused as host input before). Cycle 93 (B-OP7 (c)): it is a host receiver of a
+    // run-time queue plan (no warning, nothing in the static schedule).
     let pd = "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 s nobody;\n\
             #X obj 0 0 r foo;\n#X obj 0 0 print;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n";
     let p = plan(pd).unwrap().unwrap();
     assert!(prints(&p).is_empty());
-    assert_eq!(p.warnings.len(), 1, "{:?}", p.warnings);
+    assert!(p.warnings.is_empty(), "{:?}", p.warnings);
+    assert!(p.queue.is_some());
 }
 
 /// Deeper receivers fire first (sub-patch), and sub-patch inlets are ordered
