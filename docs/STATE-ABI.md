@@ -477,10 +477,12 @@ int32_t pdlang_send_message(void *ctx, uint32_t receiver_hash, double delay_ms,
 
 hvcc's `hv_sendMessageToReceiver(c, hash, delayMs, m)` for a message of `n` floats (quotes:
 `harness/evidence/midiin-cycle54/hvcc_quotes.txt` [Q1]-[Q7]). Emitted ONLY by the ctx ABI, and ONLY for a patch with
-a HOST receiver: today, a patch holding a MIDI input object (`notein ctlin bendin pgmin touchin polytouchin midiin
+a HOST receiver: a patch holding a MIDI input object (`notein ctlin bendin pgmin touchin polytouchin midiin
 midirealtimein`), whose every `r` of one of hvcc's MIDI receiver names (`__hv_notein`, `__hv_ctlin`, ... [C1]) is
-host-addressed. Every other module (all earlier patches) has no such symbol and the same bytes (compare-bin vs
-`3ed8c2d`: 2388 / 0, 990 / 0, 336 / 0). `pdlang_render` has no host input: there a host receiver never fires.
+host-addressed (cycle 87: a user `r __hv_<midi>` alone suffices); an extern receive (cycle 58, "Host parameters"); and (cycle 93)
+a plain `r NAME` that nothing in the patch sends to ("Plain host receivers" below). Every other module (all earlier patches) has
+no such symbol and the same bytes (compare-bin vs `3ed8c2d`: 2388 / 0, 990 / 0, 336 / 0; cycle 93 vs `19b71678`: 2472 files / 0 on
+the corpus, see the cycle-93 fragment). `pdlang_render` has no host input: there a host receiver never fires.
 
 - **Receiver identity = hvcc's hash** of the receive name (`hv_string_to_hash`, MurmurHash2 [Q7]), because that is how
   a host addresses hvcc's receivers (`HV_HASH_NOTEIN 0x67E37CA3` in test_midi.cpp [D4]); a host written for hvcc's
@@ -510,6 +512,29 @@ host-addressed. Every other module (all earlier patches) has no such symbol and 
 init 0; incremented by a send, decremented when such a node is dispatched). Example (measured from the emitted IR):
 verbatim `test-notein.pd` (D = 0): N = 257, P = 4, 5 dispatch targets (the loadbang + `__hv_notein` x 1..4 floats),
 `pdlang_ctx_size()` = **7280**.
+
+**Plain host receivers: a `r NAME` that nothing in the patch sends to (cycle 93, B-OP7 (c)).** hvcc keeps EVERY receive that has
+an outgoing connection as a receiver the host addresses by the hash of its name, `@hv_param` / `@hv_event` or not (quotes
+`harness/evidence/hostr-cycle93/hvcc_quotes93.txt` HR01-HR05, HR09, HR10); `getParameterInfo` lists only the externed ones (HR11).
+So such a receive is a HOST receiver on the ctx ABI, with the same entry point, hash, timestamp, queue order and result codes as
+above: one dispatch target per float count 1..4 **and a bang** (`n = 0`, as an `@hv_event` takes it: hvcc's
+`hv_sendBangToReceiver`, HR14 HR15); no descriptor entry (`pdlang_param_info` is not exported for a patch whose only host receivers
+are plain ones, matching hvcc's empty list); no extra cell. The receives of one name are one receiver whose connections run in
+hvcc's priority order (deeper first, same level in file order, HR02 HR04). Which receives: a connected `r` / `receive` (or a GUI's
+generated `receive`, gui-cycle51 G7) with a plain name that is no extern and no MIDI input name, in a patch where D102's proof rule
+holds: **no object can send to a name chosen at run time** (no `list store`, no `s` whose right inlet is connected, no `s` with a
+name pdlang cannot read) and **no connected `s` or `;` part of the patch sends to that name**. A receive with NO outgoing
+connection is no receiver in hvcc (HR03) and cannot do anything: it is accepted as inert (it was refused as "host input"). The patch
+takes the run-time queue path when that path lowers it (with or without a signal graph: the host-parameter path's couplings, `osc~`
+frequency, `sig~`, binop vars, `line~`, ...); otherwise it keeps the flow it had (D102's inert lowering with a warning, or its
+refusal, now followed by the queue's own cause: `; the run-time control queue refuses it: <cause>`).
+Not changed this cycle, and recorded: **(1)** an `r NAME` that DOES have an in-patch `s NAME` is also host-addressable in hvcc (HR04
+HR10, HR13); pdlang's is not (its hash reaches no target; the send returns 1 and drops the message, as for any unknown hash).
+**(2)** the C API takes floats only: hvcc's symbol and lists longer than 4 floats (`hv_sendSymbolToReceiver`,
+`hv_sendMessageToReceiverV`) have no pdlang entry (`n > 4` returns 0). **(3)** `pdlang_render` has no host input: there such a
+receive never fires, and the build prints one `warning:` per name saying so (stderr only; the bytes are the same without it).
+Probes with hvcc's own traces and audio: `harness/forms/paramvec-rows-hostr.txt` (11 rows); 11 of the 16 OWL library patches that had
+this receive as their only run-time-queue blocker now MATCH hvcc (`harness/evidence/hostr-cycle93/plib/`).
 
 ## Host output: the `pdlang_host_send` import (cycle 55, B60 step 2)
 
