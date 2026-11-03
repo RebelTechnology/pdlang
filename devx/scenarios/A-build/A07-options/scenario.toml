@@ -12,7 +12,7 @@ spelling first where one exists. Report which options the tool accepted.
 
 [ground_truth]
 patch = "a07_saw.pd"
-clang_spelling = "-O2, -g; sample rate and block size are not clang concepts (runtime parameters of the generated code)"
+reference_spelling = "-O2, -g; sample rate and block size are not clang concepts (runtime parameters of the generated code)"
 expected = """
 An option the tool does not know must be an error naming the option; an accepted option must change the
 output. Options are discoverable in --help. Anything else (silently swallowing an unknown flag, writing a

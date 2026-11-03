@@ -131,6 +131,13 @@ expect = "zero"
                     for f in cfg.get("files", []):
                         self.assertTrue((Path(s["_dir"]) / f).is_file(), f"{s['id']}: missing input {f}")
 
+    def test_ground_truth_keys_name_no_tool(self):
+        # the judge packet redacts values, not keys: a key such as `clang_reference` would leak an identity
+        for s in rd.discover(SCENARIOS):
+            for key in s.get("ground_truth", {}):
+                for name in ("pdlang", "hvcc", "clang", "heavy"):
+                    self.assertNotIn(name, key.lower(), f"{s['id']}: ground_truth key {key}")
+
     def test_discover_filters_by_prefix(self):
         self.assertEqual([s["id"][:3] for s in rd.discover(SCENARIOS, ["C0"])], ["C01", "C02", "C03", "C04", "C05", "C06"])
         self.assertEqual([s["id"][:3] for s in rd.discover(SCENARIOS, ["D01", "A02"])], ["A02", "D01"])
@@ -334,22 +341,26 @@ class RedactionTests(unittest.TestCase):
         self.assertEqual(out, "error in $WORK/a.pd and $RUN/x")
 
     def test_judge_packet_has_no_tool_names_and_skips_na_tools(self):
-        scn = {"id": "C02-x", "persona": "P1", "task": "Compile it.", "judged": ["localisation"],
-               "ground_truth": {"object": "oscc~"}}
+        scn = {"id": "C02-x", "persona": "P1", "task": "Compile it with pdlang or hvcc.", "judged": ["localisation"],
+               "ground_truth": {"object": "oscc~", "note": "pdlang prints node 1; hvcc says Heavy; clang is the reference"}}
         trs = {
             "pdlang": make_tr("pdlang", [step("b", 15, out="", err="GRAPH LOWERING FAILED in /w/pdlang/work/c.pd", decisive=True)]),
             "hvcc": make_tr("hvcc", [step("b", 1, out="  1) Error pd2hv: Heavy cannot parse", decisive=True)]),
+            "clang": make_tr("clang", [step("b", 1, err="c.c:1:1: error: clang says no", decisive=True)]),
             "pd-vanilla": make_tr("pd-vanilla", status="n/a", na_reason=rd.PD_VANILLA_NA),
         }
-        labels = rd.assign_labels(scn["id"], ["pdlang", "hvcc"], "seed")
+        labels = rd.assign_labels(scn["id"], ["pdlang", "hvcc", "clang"], "seed")
         pk = rd.judge_packet(trs, scn, labels, {"/w/pdlang/work": "$WORK"})
         blob = json.dumps(pk)
         self.assertEqual(set(pk["tools"]), set(labels.values()))
-        for name in ("pdlang", "hvcc", "Heavy"):
+        for name in ("pdlang", "hvcc", "Heavy", "clang"):
             self.assertNotIn(name, blob, name)
         self.assertIn("$WORK/c.pd", blob)
         self.assertEqual(pk["judged_dimensions"], ["localisation"])
-        self.assertEqual(pk["ground_truth"], {"object": "oscc~"})
+        self.assertEqual(pk["ground_truth"]["object"], "oscc~")
+        a, b, c = labels["pdlang"], labels["hvcc"], labels["clang"]
+        self.assertEqual(pk["ground_truth"]["note"], f"{a} prints node 1; {b} says {b}; {c} is the reference")
+        self.assertEqual(pk["task"], f"Compile it with {a} or {b}.")
         self.assertNotIn("pd-vanilla", blob)
 
     def test_render_text_strips_ansi_clips_lines_and_marks_suite_steps(self):

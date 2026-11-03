@@ -13,7 +13,7 @@ it can print errors in a machine-readable form. Use only the tool's --help.
 
 [ground_truth]
 patch = "a08_synth.pd (good), a08_broken.pd (oscc~ typo)"
-clang_reference = "quiet on success; exit 1 on error; -MD -MF writes a make fragment; -fdiagnostics-format=sarif prints JSON diagnostics"
+reference_behaviour = "quiet on success; exit 1 on error; -MD -MF writes a make fragment; -fdiagnostics-format=sarif prints JSON diagnostics"
 note = """
 hvcc has no dependency-file option; its machine-readable result is --results_path <file> (JSON). pdlang
 has neither. The machine_diag step is each tool's nearest equivalent that a user would try.

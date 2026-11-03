@@ -828,9 +828,9 @@ def judge_packet(tr_by_tool: dict[str, dict], scn: dict, labels: dict[str, str],
         if tr["status"] != "ran":
             continue
         tools[labels[tool]] = redact(render_text(tr), labels, path_map)
-    return {"scenario_id": scn["id"], "persona": scn["persona"], "task": scn["task"].strip(),
-            "ground_truth": scn.get("ground_truth", {}), "judged_dimensions": scn.get("judged", []),
-            "tools": tools}
+    truth = {k: redact(v, labels, path_map) if isinstance(v, str) else v for k, v in scn.get("ground_truth", {}).items()}
+    return {"scenario_id": scn["id"], "persona": scn["persona"], "task": redact(scn["task"].strip(), labels, path_map),
+            "ground_truth": truth, "judged_dimensions": scn.get("judged", []), "tools": tools}
 
 
 def cmd_judge_packet(args) -> int:
@@ -988,6 +988,12 @@ def cmd_calibration(args) -> int:
     for cid, src in sorted(srcs.items()):
         tr = json.loads((run_dir / src["scenario"] / src["tool"] / "transcript.json").read_text())
         scn = scenarios[src["scenario"]]
+        if src.get("steps"):                       # keep only the named steps (a calibration shows one task)
+            tr["steps"] = [s for s in tr["steps"] if s["id"] in src["steps"]]
+            if tr.get("first_artifact") and tr["first_artifact"]["step_id"] not in src["steps"]:
+                tr["first_artifact"] = None
+        if src.get("task"):
+            tr["task"] = src["task"]
         labels = {src["tool"]: "tool-X"}
         path_map = {str(run_dir / src["scenario"] / src["tool"] / "work"): "$WORK", str(run_dir): "$RUN",
                     "/home/user": "$HOME", "/home/user": "$HOME"}
