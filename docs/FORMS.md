@@ -70,8 +70,8 @@ hvcc's C), predicted as x86-64 does it (INT_MIN); one whose hvcc native and emcc
 |---|---|---|---|---|---|---|---|---|---|
 | 1 | `osc~` | 17 | 11 | 5 | 0 | 1 | 0 | no | [harness/forms/osc.md](../harness/forms/osc.md) |
 | 1 | `phasor~` | 17 | 13 | 3 | 0 | 1 | 0 | no | [harness/forms/phasor.md](../harness/forms/phasor.md) |
-| 1 | `*~` | 20 | 13 | 4 | 0 | 3 | 0 | no | [harness/forms/mul.md](../harness/forms/mul.md) |
-| 1 | `+~` | 19 | 13 | 3 | 0 | 3 | 0 | no | [harness/forms/add.md](../harness/forms/add.md) |
+| 1 | `*~` | 20 | 17 | 0 | 0 | 3 | 0 | yes | [harness/forms/mul.md](../harness/forms/mul.md) |
+| 1 | `+~` | 19 | 16 | 0 | 0 | 3 | 0 | yes | [harness/forms/add.md](../harness/forms/add.md) |
 | 1 | `lop~` | 14 | 6 | 8 | 0 | 0 | 0 | no | [harness/forms/lop.md](../harness/forms/lop.md) |
 | 1 | `line~` | 15 | 14 | 1 | 0 | 0 | 0 | no | [harness/forms/line.md](../harness/forms/line.md) |
 | 1 | `delay` | 18 | 15 | 1 | 1 | 1 | 0 | no | [harness/forms/delay.md](../harness/forms/delay.md) |
