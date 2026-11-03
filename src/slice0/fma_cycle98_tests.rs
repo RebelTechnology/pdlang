@@ -79,6 +79,7 @@ const COUNTS: &[(&str, usize)] = &[
     ("fb08_dead_late_feeder", 5),
     ("fb09_dead_dst_ident_then_dead", 5),
     ("fb10_add_then_dead", 2),
+    ("fb11_dead_other_binops", 5),
     // identity binops (FM07 FM08)
     ("fc01_ident_const0", 5),
     ("fc02_ident_unconnected", 5),
@@ -123,7 +124,12 @@ fn every_probe_has_a_count() {
     let mut files: Vec<String> = std::fs::read_dir(dir)
         .unwrap()
         .filter_map(|e| e.ok())
-        .map(|e| e.file_name().to_string_lossy().trim_end_matches(".pd").to_string())
+        .map(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .trim_end_matches(".pd")
+                .to_string()
+        })
         .collect();
     files.sort();
     let mut names: Vec<String> = COUNTS.iter().map(|c| c.0.to_string()).collect();
@@ -132,7 +138,13 @@ fn every_probe_has_a_count() {
 }
 
 /// JIT render of `sig~ a -> *~ <- sig~ b` through `tail` into a `dac~`: the value of sample 0.
-fn value_of(a: f32, b: f32, c: f32, mid: &[&str], edges: &[(usize, usize, usize, usize)]) -> (String, f32) {
+fn value_of(
+    a: f32,
+    b: f32,
+    c: f32,
+    mid: &[&str],
+    edges: &[(usize, usize, usize, usize)],
+) -> (String, f32) {
     // objects: 0 sig~ a, 1 sig~ b, 2 *~, 3 sig~ c, 4 +~, then `mid`, then dac~ last
     let mut objs: Vec<String> = vec![
         format!("sig~ {:?}", a),
@@ -177,28 +189,53 @@ fn jit_first(m: &Module) -> f32 {
 fn identity_passthrough_is_bit_exact_fma() {
     let mut discriminating = 0;
     for &(a, b, c) in &[
-        (f32::from_bits(0x3F80_0800), f32::from_bits(0x3F80_0800), -f32::from_bits(0x3F80_1000)),
+        (
+            f32::from_bits(0x3F80_0800),
+            f32::from_bits(0x3F80_0800),
+            -f32::from_bits(0x3F80_1000),
+        ),
         (0.1f32, 10.0, -1.0),
         (1.0 / 3.0, 3.0, -1.0),
         (0.3, 220.0 / 48000.0, 0.7),
     ] {
         // 5 `+~ 0`, 6 dac~ ; 2 -> 5 -> 4 ; 4 -> 6
-        let (ir, v) = value_of(a, b, c, &["+~ 0"], &[(2, 0, 5, 0), (5, 0, 4, 0), (4, 0, 6, 0)]);
+        let (ir, v) = value_of(
+            a,
+            b,
+            c,
+            &["+~ 0"],
+            &[(2, 0, 5, 0), (5, 0, 4, 0), (4, 0, 6, 0)],
+        );
         assert_eq!(fma_calls(&ir), 1, "{}", ir);
         assert!(!ir.contains("fmul float"), "{}", ir);
-        assert_eq!(v.to_bits(), a.mul_add(b, c).to_bits(), "fma({}, {}, {})", a, b, c);
+        assert_eq!(
+            v.to_bits(),
+            a.mul_add(b, c).to_bits(),
+            "fma({}, {}, {})",
+            a,
+            b,
+            c
+        );
         if (a * b + c).to_bits() != a.mul_add(b, c).to_bits() {
             discriminating += 1;
         }
     }
-    assert!(discriminating >= 2, "the triples must discriminate fused from unfused");
+    assert!(
+        discriminating >= 2,
+        "the triples must discriminate fused from unfused"
+    );
 }
 
 /// The same output through each identity spelling hvcc removes (`+~ 0`, `-~ 0`, `*~ 1`, `/~ 1`) and through two in a row.
 #[test]
 fn every_identity_spelling_and_a_chain_fuse() {
     let (a, b, c) = (0.1f32, 10.0f32, -1.0f32);
-    for mid in [vec!["-~ 0"], vec!["*~ 1"], vec!["/~ 1"], vec!["+~ 0", "+~ 0"]] {
+    for mid in [
+        vec!["-~ 0"],
+        vec!["*~ 1"],
+        vec!["/~ 1"],
+        vec!["+~ 0", "+~ 0"],
+    ] {
         let n = mid.len();
         // objects 5.. are the identities, dac~ last
         let mut edges = vec![(2, 0, 5, 0)];
@@ -246,12 +283,22 @@ fn dead_leaf_beside_a_live_add_still_fuses() {
     // 0 sig~ a, 1 sig~ b, 2 *~, 3 *~ 2 (dead), 4 sig~ c, 5 +~, 6 dac~
     let p = pd(
         &["sig~ 0.1", "sig~ 10", "*~", "*~ 2", "sig~ -1", "+~", "dac~"],
-        &[(0, 0, 2, 0), (1, 0, 2, 1), (2, 0, 3, 0), (2, 0, 5, 0), (4, 0, 5, 1), (5, 0, 6, 0)],
+        &[
+            (0, 0, 2, 0),
+            (1, 0, 2, 1),
+            (2, 0, 3, 0),
+            (2, 0, 5, 0),
+            (4, 0, 5, 1),
+            (5, 0, 6, 0),
+        ],
     );
     let ctx = Context::create();
     let m = build_module_from_graph(&ctx, "m", &p).expect("lowers");
     assert_eq!(fma_calls(&m.print_to_string().to_string()), 1);
-    assert_eq!(jit_first(&m).to_bits(), 0.1f32.mul_add(10.0, -1.0).to_bits());
+    assert_eq!(
+        jit_first(&m).to_bits(),
+        0.1f32.mul_add(10.0, -1.0).to_bits()
+    );
 }
 
 /// Refused with a true text, never a wrong output: a `*~` re-routed through an identity into a signal fan-in when the
@@ -261,14 +308,30 @@ fn reroute_into_a_fanin_is_refused_when_the_order_is_unproven() {
     // 0 sig~, 1 +~ 0 (identity, lower index), 2 *~ (the mul), 3 sig~, 4 sig~, 5 dac~
     let p = pd(
         &["sig~ 0.5", "+~ 0", "*~", "sig~ 0.25", "sig~ 0.125", "dac~"],
-        &[(0, 0, 2, 0), (3, 0, 2, 1), (2, 0, 1, 0), (1, 0, 5, 0), (4, 0, 5, 0)],
+        &[
+            (0, 0, 2, 0),
+            (3, 0, 2, 1),
+            (2, 0, 1, 0),
+            (1, 0, 5, 0),
+            (4, 0, 5, 0),
+        ],
     );
     let err = refusal(&p);
-    assert!(err.contains("fan-in") && err.contains("identity"), "{}", err);
+    assert!(
+        err.contains("fan-in") && err.contains("identity"),
+        "{}",
+        err
+    );
     // the same shape with the mul ahead of the identity in object order is proven (the modelled order) and lowers
     let ok = pd(
         &["sig~ 0.5", "*~", "+~ 0", "sig~ 0.25", "sig~ 0.125", "dac~"],
-        &[(0, 0, 1, 0), (3, 0, 1, 1), (1, 0, 2, 0), (2, 0, 5, 0), (4, 0, 5, 0)],
+        &[
+            (0, 0, 1, 0),
+            (3, 0, 1, 1),
+            (1, 0, 2, 0),
+            (2, 0, 5, 0),
+            (4, 0, 5, 0),
+        ],
     );
     let ctx = Context::create();
     build_module_from_graph(&ctx, "m", &ok).expect("lowers");
@@ -279,9 +342,28 @@ fn reroute_into_a_fanin_is_refused_when_the_order_is_unproven() {
 fn a_dead_object_other_than_snapshot_or_a_binop_is_still_refused() {
     // 0 sig~, 1 sig~, 2 *~, 3 lop~ 100 (dead), 4 sig~, 5 +~, 6 dac~
     let p = pd(
-        &["sig~ 0.5", "sig~ 0.25", "*~", "lop~ 100", "sig~ 0.125", "+~", "dac~"],
-        &[(0, 0, 2, 0), (1, 0, 2, 1), (2, 0, 3, 0), (2, 0, 5, 0), (4, 0, 5, 1), (5, 0, 6, 0)],
+        &[
+            "sig~ 0.5",
+            "sig~ 0.25",
+            "*~",
+            "lop~ 100",
+            "sig~ 0.125",
+            "+~",
+            "dac~",
+        ],
+        &[
+            (0, 0, 2, 0),
+            (1, 0, 2, 1),
+            (2, 0, 3, 0),
+            (2, 0, 5, 0),
+            (4, 0, 5, 1),
+            (5, 0, 6, 0),
+        ],
     );
     let err = refusal(&p);
-    assert!(err.contains("no outgoing edge") && err.contains("not verified"), "{}", err);
+    assert!(
+        err.contains("no outgoing edge") && err.contains("not verified"),
+        "{}",
+        err
+    );
 }

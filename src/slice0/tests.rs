@@ -4601,7 +4601,11 @@ fn fma_identity_passthrough_is_lowered_and_fuses() {
         .expect("lowers since cycle 98");
     let ir = m.print_to_string().to_string();
     assert_eq!(fma_calls(&ir), 1, "{}", ir);
-    assert!(!ir.contains("fmul float") && !has_non_dac_fadd(&ir), "{}", ir);
+    assert!(
+        !ir.contains("fmul float") && !has_non_dac_fadd(&ir),
+        "{}",
+        ir
+    );
     assert_eq!(
         jit_render(&m, 2)[0].to_bits(),
         0.1f32.mul_add(0.3, 0.7).to_bits()

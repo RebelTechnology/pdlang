@@ -687,7 +687,7 @@ mod binop_cycle92_tests;
 
 /// Cycle 98 (w2-fma, B-OP7): `FmaPlan` replays hvcc's `reduce` (dead binops removed in object order, identity binops passed
 /// through) before it counts a `*~`'s outlet connections (quotes `harness/evidence/fma-cycle98/hvcc_quotes98.txt` FM01-FM10;
-/// hvcc's C for 37 probes in `hvcc_c98.txt`; own rows `harness/forms/sweep-rows-fma98.txt`).
+/// hvcc's C for 38 probes in `hvcc_c98.txt`; own rows `harness/forms/sweep-rows-fma98.txt`).
 #[cfg(test)]
 mod fma_cycle98_tests;
 

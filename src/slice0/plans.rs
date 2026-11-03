@@ -562,7 +562,12 @@ impl FmaPlan {
     /// A `*~` connection re-routed through identity binops into a signal fan-in. hvcc appends the new connection to the
     /// destination's list when the identity is reduced (FM09), and again when the `*~` itself is reduced if that comes
     /// later; `InletOrder` models the first only. The one case it covers is a single identity reduced AFTER the `*~`.
-    fn fanin_reroute_unproven(patch: &Patch, io: &InletOrder, m: &pdparse::Node, c: &HvConn) -> bool {
+    fn fanin_reroute_unproven(
+        patch: &Patch,
+        io: &InletOrder,
+        m: &pdparse::Node,
+        c: &HvConn,
+    ) -> bool {
         if c.via.is_empty() {
             return false;
         }
