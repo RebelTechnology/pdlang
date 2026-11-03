@@ -691,6 +691,12 @@ mod binop_cycle92_tests;
 #[cfg(test)]
 mod fma_cycle98_tests;
 
+/// Cycle 99 (w1-pow, B-OP7): `pow~` lowered as hvcc lowers it (`Signal::Pow`, `llvm.pow.f32` = libm `powf`; quotes
+/// `harness/evidence/pow-cycle99/hvcc_quotes99.txt` PW01-PW18; hvcc's C for 33 probes in `hvcc_c99.txt`; own rows
+/// `harness/forms/sweep-rows-pow99.txt`).
+#[cfg(test)]
+mod pow_cycle99_tests;
+
 /// Cycle 96 (w2-delsr, B15): `s~` / `r~` / `throw~` / `catch~` beside delay lines, cascaded lines with them (quotes
 /// `harness/evidence/delsr-cycle96/hvcc_quotes96.txt` VS01-VS22; own rows `harness/forms/sweep-rows-delsr.txt`).
 #[cfg(test)]

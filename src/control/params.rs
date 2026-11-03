@@ -785,6 +785,59 @@ pub(super) fn mixed_binop_inlet(p: &Patch) -> Option<&Node> {
     })
 }
 
+/// Cycle 99 (w2-binsc, B-OP7 (e)): pdlang's front end reads a `pd` sub-patch FLAT when the file's `~` objects are all in the root
+/// canvas (docs/DESIGN-parser.md 2.6 D3; pdtree.rs `legacy::nested`, quotes99b PD01 PD02): the sub-patch's objects take root node
+/// numbers and its `#X connect` lines are read as root connections. A mixed inlet found in such a graph can come from those
+/// misread lines (FmPerc `fmperc.pd` and Kick_Drum `Kick.pd`: hvcc, which numbers each canvas on its own, BC10 BC13, sees no mixed
+/// inlet and compiles both, logs/shapes99b_*.txt), so [`MIXED_INLET_REFUSAL`]'s claim "hvcc rejects it" is not made for them.
+pub const FLAT_SUBPATCH_REFUSAL: &str = "the patch has a `pd` sub-patch that pdlang's front end reads flat (a file whose `~` \
+     objects are all in the root canvas: docs/DESIGN-parser.md D3), so the sub-patch's objects take root node numbers and its \
+     connections are read as root connections; the signal / control mix found at this inlet may be that misreading (hvcc reads \
+     each canvas on its own and is not shown to reject the patch), and the patch is not lowered";
+
+/// Cycle 99 (w2-binsc, B-OP7 (e)): an input of the inlet is a `pd @hv_obj <type>` box. pd2hv turns the box into a Heavy object of
+/// `<type>` (an hvcc IR object, quotes99b BC12) and types a connection by the SOURCE outlet's descriptor (BC06 BC08: `__rpole~f` has a
+/// signal outlet, BC09). pdlang keeps no type for the box (a Placeholder `restore`) and counts it as a control source, so the
+/// mix it reports is not hvcc's rule (Dustbowl `Dustbowl13.pd`: all three inputs of its `+~` are signals).
+pub const IR_BOX_REFUSAL: &str = "an input of this signal binop is a `pd @hv_obj <type>` box, an hvcc IR object that pdlang \
+     does not lower and keeps no type for (hvcc types the connection from the IR descriptor of <type>, so this is not hvcc's \
+     mixed-inlet rule); node";
+
+/// Cycle 99: the first object left in the graph by a flat-parsed sub-patch: a control `inlet` / `outlet` (a flattened sub-patch has
+/// its lets spliced away, so one that is still a node means the sub-patch was read flat).
+pub(super) fn flat_subpatch_let(p: &Patch) -> Option<&Node> {
+    p.nodes
+        .iter()
+        .find(|n| n.kind == NodeKind::Object && matches!(n.name.as_str(), "inlet" | "outlet"))
+}
+
+/// Cycle 99: the diagnostic for a signal binop `n` that pdlang's reading shows with a signal and a non-signal connection on one
+/// inlet. The gate that refuses the patch is unchanged ([`mixed_binop_inlet`], [`binop_inlet_is_mixed`]); only the CLAIM is
+/// narrowed to what is true: hvcc's rejection (`MIXED_INLET_REFUSAL`) only where the graph pdlang read is the patch's own and
+/// every source has a type. A flat-parsed sub-patch ([`FLAT_SUBPATCH_REFUSAL`]) is named first, then a `pd @hv_obj` box source
+/// ([`IR_BOX_REFUSAL`]).
+pub(super) fn binop_mix_refusal(p: &Patch, n: &Node) -> String {
+    if let Some(l) = flat_subpatch_let(p) {
+        return cerr(
+            n,
+            &format!(
+                "{} (the sub-patch's `{}` object, node {}, is still in the root graph)",
+                FLAT_SUBPATCH_REFUSAL, l.name, l.index
+            ),
+        );
+    }
+    let ir = p
+        .edges
+        .iter()
+        .filter(|e| e.dst_node == n.index)
+        .filter_map(|e| p.node(e.src_node))
+        .find(|s| s.kind == NodeKind::Placeholder && s.name == "restore");
+    if let Some(r) = ir {
+        return cerr(n, &format!("{} {}", IR_BOX_REFUSAL, r.index));
+    }
+    cerr(n, MIXED_INLET_REFUSAL)
+}
+
 /// Cycle 59 (B67): is `n` a signal object the run-time queue writes: a `sig~` (incl. pd2hv's inserted
 /// binop var, [P1] [P3]) with a CONTROL edge into inlet 0 and no signal edge, or an `osc~` with a control
 /// edge into inlet 0 or 1 and NO signal on its frequency inlet 0 (its inner phasor is `__phasor_k~f`, [V3])?

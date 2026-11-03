@@ -435,3 +435,7 @@ mod ctlsig_cycle95_tests;
 /// Cycle 97 (w2-hpsig): B70 / B-OP7, control edges into a `lop~` inlet 0, a `sig~` var set by a `snapshot~`, and `line`'s surplus args.
 #[cfg(test)]
 mod hpsig_cycle97_tests;
+
+/// Cycle 99 (w2-binsc): B-OP7 (e), a signal binop inlet fed by a signal AND a control edge where hvcc compiles the patch.
+#[cfg(test)]
+mod binsc_cycle99_tests;

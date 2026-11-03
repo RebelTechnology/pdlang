@@ -250,6 +250,8 @@ pub(super) const LOWERED_SIGNAL: &[&str] = &[
     "/~",
     "max~",
     "min~",
+    // Cycle 99 (w1-pow, B-OP7): the vanilla signal binop `pow~` (slice0's `Signal::Pow`, libm `powf`).
+    "pow~",
     "clip~",
     "wrap~",
     "lop~",

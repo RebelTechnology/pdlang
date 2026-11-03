@@ -266,6 +266,8 @@ fn build_graph_module<'ctx>(
     // Cycle 92 (B84 (f), quotes92 BN17-BN22): hvcc's hv2ir rejects a connection into / out of a let a cyclone bitwise
     // abstraction does not have; checked before the message-edge drop below.
     crate::control::check_cyclone_bitwise_lets(&hvi)?;
+    // Cycle 99 (w1-pow, quotes99 PW15): the same for a `pow~` (two inlets, one outlet; hvcc's C for pw33).
+    crate::control::check_pow_lets(&hvi)?;
     let cyc = crate::control::drop_cyclone_bitwise_messages(&hvi);
     // Cycle 82 (B78 BF-24): a message into a plain [inlet~] of rpole~ rzero~ rzero_rev~ cpole~ czero~ czero_rev~ (or
     // bp~'s inlet 0) goes nowhere in hvcc: dropped, with one warning per object on stderr.
@@ -275,6 +277,7 @@ fn build_graph_module<'ctx>(
     }
     // Cycle 83 (B78 BF-5): pd2hv's warning for a non-number first argument of `-~` `/~` `max~` `min~` (k = 0,
     // set by insert_binop_vars below).
+    // Cycle 99: + `pow~` (the same PdBinopObject, quotes99 PW02).
     for w in crate::control::binop_arg_warnings(&cyc) {
         eprintln!("{}", w);
     }

@@ -193,6 +193,14 @@ pub(super) enum Signal {
     /// → `hv_min_f` → `fminf`, `HV_SIMD_NONE`), non-NaN-propagating, NOT an
     /// `fcmp olt + select`. Commutative, 0 fast-math, no new kernel.
     Min(usize, Box<Signal>, BinRight),
+    /// Cycle 99 (w1-pow, B-OP7; quotes `harness/evidence/pow-cycle99/hvcc_quotes99.txt` PW01-PW18): a `pow~` node.
+    /// `(source node index, left signal = the base, right operand = the exponent)`: the same operand shape as `Max` / `Min`
+    /// (left inlet 0 a signal; right a scalar `pow~ <k>` argument or a signal on inlet 1). pd2hv's `pow~` is heavy `pow`
+    /// (PW01), hv2ir's `__pow~f` (PW05-PW07), and on `HV_SIMD_NONE` `__hv_pow_f` is `*bOut = hv_pow_f(bIn0, bIn1)` =
+    /// libm `powf(a, b)` with NO guard on either operand (PW11 PW12; the CONTROL `pow` is the one with `(f > 0) ? .. : 0`,
+    /// PW14). Lowered to the `llvm.pow.f32` intrinsic (D-OP1: libm / LLVM intrinsics, never hvcc's own approximation), which
+    /// is a `powf` call in every object. 0 fast-math (C2), no new kernel. NOT commutative.
+    Pow(usize, Box<Signal>, BinRight),
     /// Cycle 56 (w1-cyclone): hvcc's cyclone comparison binops (`PdBinopObject
     /// __PD_HEAVY_DICT_CYCLONE`: `lessthan~` `<~` ... `notequals~`, also spelled
     /// `cyclone/…`) and the cyclone bitwise abstractions (`libs/cyclone/bitand~.pd` =
@@ -690,6 +698,7 @@ impl Signal {
             | Signal::Div(_, l, r)
             | Signal::Max(_, l, r)
             | Signal::Min(_, l, r)
+            | Signal::Pow(_, l, r)
             | Signal::Cmp(_, _, l, r) => std::iter::once(&**l).chain(br(r)).collect(),
             Signal::Fma(_, a, b, c) => std::iter::once(&**a).chain(br(b)).chain(br(c)).collect(),
             Signal::Atan2(_, a, b) | Signal::Samphold(_, _, a, b) => vec![&**a, &**b],
@@ -740,6 +749,7 @@ impl Signal {
             Signal::Div(ni, _, _) => *ni,
             Signal::Max(ni, _, _) => *ni,
             Signal::Min(ni, _, _) => *ni,
+            Signal::Pow(ni, _, _) => *ni,
             Signal::Cmp(ni, _, _, _) => *ni,
             Signal::BitNot(ni, _) => *ni,
             Signal::Atan2(ni, _, _) => *ni,
