@@ -1128,11 +1128,23 @@ pub(super) fn c63_queue_entry(patch: &Patch) -> bool {
             // `sPhasor_k_onMessage` whatever sends the message (quotes ctlsig-cycle95 CS02 CS05). A queue error keeps
             // the static text (B26), as for the other entries.
             || patch.nodes.iter().any(|n| q_phasor_target(patch, n))
-            // Cycle 97 (w2-hpsig, quotes hpsig-cycle97 HP16 HP17 HP20 HP21): a `sig~` var set by a queue-lowered `snapshot~`
-            // (_LICH_2LFO_GATER) and a `lop~` whose inlet 0 is fed by a message-driven `sig~` (the var PdLibSignalGraph puts
-            // in front of it; TralfamadorianDelay): hvcc runs the same `sVarf_onMessage` whatever sends the message.
-            || patch.nodes.iter().any(|n| q_snap_sig_target(patch, n))
+            // Cycle 97 (w2-hpsig, quotes hpsig-cycle97 HP20 HP21): a `lop~` whose inlet 0 is fed by a message-driven `sig~`
+            // (the var PdLibSignalGraph puts in front of it; TralfamadorianDelay): hvcc runs the same `sVarf_onMessage`
+            // whatever sends the message.
             || patch.nodes.iter().any(|n| q_lop_input_var(patch, n)))
+        // Cycle 97 (w2-hpsig, quotes hpsig-cycle97 HP16 HP17): a `sig~` var set by a queue-lowered `snapshot~`
+        // (_LICH_2LFO_GATER). The snapshot~ is armed by a control edge (a `metro`, ...), which the plain coupling check
+        // does not admit; the host-parameter path's own check ([`param_coupling_ok_c67`]) does.
+        || c97_snap_sig_entry(patch)
+}
+
+/// Cycle 97 (w2-hpsig): a patch with a [`q_snap_sig_target`] whose every coupling is one the host-parameter path lowers
+/// ([`param_coupling_ok_c67`]: the `snapshot~` arming edge and its output into the var included).
+pub(super) fn c97_snap_sig_entry(patch: &Patch) -> bool {
+    !midi_decoupled(patch)
+        && mixed_binop_inlet(patch).is_none()
+        && param_coupling_ok_c67(patch)
+        && patch.nodes.iter().any(|n| q_snap_sig_target(patch, n))
 }
 
 /// Cycle 97 (w2-hpsig): a `sig~` target ([`q_sig_target_c62`]) with at least one edge from a queue-lowered `snapshot~`
