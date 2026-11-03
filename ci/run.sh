@@ -21,6 +21,10 @@
 #   ci/run.sh fm [fm_report.py args]
 #                     # cycle 65 (B-OP5 step 1), REPORT-ONLY, NOT in `full`: harness/fm_report.py, one line per
 #                     # FascinationMachine top-level patch (hvcc result + pdlang first refusal or parity result)
+#   ci/run.sh plib [plib_report.py args]
+#                     # cycle 92 (B-OP7 step 1), REPORT-ONLY, NOT in `full`: harness/plib/plib_report.py, one line per
+#                     # patch of the OWL patch library (70 with a source file; mounted read-only, PDLANG_PLIB_SRC):
+#                     # hvcc's verdict, pdlang's (MATCH / refused + first diagnostic / MISMATCH / harness limit), silent?
 #   ci/run.sh fm-gate # cycle 71: cargo build + the `full` leg that FAILS unless every gated FascinationMachine
 #                     # patch (FM_GATE_PATCHES: I, II (cycle 79), III, IV, V) is `PARITY MATCH` vs hvcc (native + wasm)
 #   ci/run.sh forms-gate
@@ -958,6 +962,31 @@ fm_gate_run () {
   echo "fm gate: PASS (${FM_GATE_PATCHES[*]}: PARITY MATCH native + wasm vs hvcc native + emcc)"
 }
 
+# plib tier (cycle 92, w2-plib, BACKLOG B-OP7 step 1): REPORT-ONLY, NOT in `full`. harness/plib/plib_report.py on the
+# OWL patch library (mounted read-only by ci/container.sh, PDLANG_PLIB_SRC): one line per patch with a source file --
+# hvcc's verdict, pdlang's (MATCH / MATCH-SILENT / REFUSED + first diagnostic / MISMATCH / LIMIT) and whether hvcc's
+# render under the generated events is silent; then the tallies, the refusal breakdown and ACID_Groovebox's line.
+# Exits 0 whatever the per-patch result; non-zero only on a runner error (missing corpus / binary / stale map).
+plib () {
+  local t0 rc
+  t0=$(date +%s)
+  versions
+  cd "$SRC" || fail "no Project dir"
+  say "cargo build"
+  cargo build || fail "cargo build failed"
+  BIN="$CARGO_TARGET_DIR/debug/pdlang"
+  [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
+  cd "$ROOT" || fail "no repo root"
+  say "plib self-test (harness/test_plib.py: main-file rule, events, seed mapping, refusal causes)"
+  python3 "$HARNESS/test_plib.py" || fail "harness/test_plib.py failed"
+  say "plib: harness/plib/plib_report.py (OWL patch library, report-only)"
+  python3 "$HARNESS/plib/plib_report.py" --pdlang "$BIN" --scratch "$KIROCREW_SCRATCH/pdlang_plib" "$@"
+  rc=$?
+  echo "plib wall time: $(( $(date +%s) - t0 )) s"
+  [ $rc -eq 0 ] || fail "plib: runner error (rc=$rc)"
+  say "plib tier: done (report-only)"
+}
+
 # forms gate leg (cycle 71 judge, BACKLOG B-OP6): harness/forms/gate.py (w2-forms2) runs every PASSING form row of the
 # per-object form inventory (batch 1: 70 sig + 37 ctl rows; batch 2: 124 ctl rows) through sweep.py / control_vectors.py
 # and exits non-zero on any failure. ~2 min (measured cycle 71: 117 s, jobs 8).
@@ -1002,6 +1031,7 @@ case "${1:-}" in
   full)  full ;;
   bench) bench ;;
   fm) shift; fm "$@" ;;
+  plib) shift; plib "$@" ;;
   sweep) shift; sweep "$@" ;;
   sweep-neg) shift; sweep_neg "$@" ;;
   sweep-err) shift; sweep_err "$@" ;;
@@ -1011,5 +1041,5 @@ case "${1:-}" in
   midivec) shift; midivec "$@" ;;
   cyclone) shift; cyclone "$@" ;;
   paramvec) shift; paramvec "$@" ;;
-  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|fm-gate|forms-gate|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|cyclone [control_vectors.py args]|midivec [midi_vectors.py args]|paramvec [param_vectors.py args]}" >&2; exit 2 ;;
+  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|fm-gate|forms-gate|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|cyclone [control_vectors.py args]|midivec [midi_vectors.py args]|paramvec [param_vectors.py args]}" >&2; exit 2 ;;
 esac
