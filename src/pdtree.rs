@@ -33,7 +33,9 @@
 //!   kept: `\$1`, `\,`); the width suffix is stripped by pdparse's own textual rule;
 //! * **D3**: a multi-canvas file is flattened (cycle-41 control `pd` flattening, cycle-42
 //!   `@hv_obj log2 / log10` collapse) only under pdparse's eligibility rule; any other is parsed
-//!   FLAT over all records in file order (sub-canvas objects take root ordinals).
+//!   FLAT over all records in file order (sub-canvas objects take root ordinals). `Compat::Hvcc`
+//!   narrows it (cycle 62: a `~` box in a sub-canvas; cycle 100: `~` boxes only in the root canvas
+//!   with control-only sub-canvases; DESIGN §2.14, §2.18); `Compat::Pdparse` keeps it whole.
 //!
 //! The canvas structure (which record opens / closes / belongs to which canvas, children in
 //! restore order, depths) comes from the TREE; the flattening code is pdparse's, moved here
