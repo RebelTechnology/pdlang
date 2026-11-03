@@ -692,7 +692,7 @@ mod binop_cycle92_tests;
 mod fma_cycle98_tests;
 
 /// Cycle 99 (w1-pow, B-OP7): `pow~` lowered as hvcc lowers it (`Signal::Pow`, `llvm.pow.f32` = libm `powf`; quotes
-/// `harness/evidence/pow-cycle99/hvcc_quotes99.txt` PW01-PW18; hvcc's C for 31 probes in `hvcc_c99.txt`; own rows
+/// `harness/evidence/pow-cycle99/hvcc_quotes99.txt` PW01-PW18; hvcc's C for 33 probes in `hvcc_c99.txt`; own rows
 /// `harness/forms/sweep-rows-pow99.txt`).
 #[cfg(test)]
 mod pow_cycle99_tests;

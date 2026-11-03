@@ -171,7 +171,10 @@ pub(super) fn resolve_edge(
             .map(|d| {
                 d.name == "dac~"
                     || (dst_inlet == 1
-                        && matches!(d.name.as_str(), "+~" | "-~" | "/~" | "max~" | "min~" | "pow~"))
+                        && matches!(
+                            d.name.as_str(),
+                            "+~" | "-~" | "/~" | "max~" | "min~" | "pow~"
+                        ))
             })
             .unwrap_or(false);
         if !ok {

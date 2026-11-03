@@ -10,7 +10,11 @@
 use super::*;
 
 fn load(rel: &str) -> Patch {
-    let path = format!("{}/../harness/evidence/pow-cycle99/probes/{}", env!("CARGO_MANIFEST_DIR"), rel);
+    let path = format!(
+        "{}/../harness/evidence/pow-cycle99/probes/{}",
+        env!("CARGO_MANIFEST_DIR"),
+        rel
+    );
     let text = std::fs::read_to_string(&path).expect("probe");
     crate::pdtree::load_patch_file(&path, &text).expect("loads")
 }
@@ -106,7 +110,10 @@ fn signal_base_and_signal_exponent() {
         let want = base[i].powf(exp[i]) * 0.2;
         assert!(same_pow(l[i], want), "sample {}: {} != {}", i, l[i], want);
     }
-    assert!(r.iter().all(|x| x.to_bits() == 0), "the right channel is +0");
+    assert!(
+        r.iter().all(|x| x.to_bits() == 0),
+        "the right channel is +0"
+    );
 }
 
 /// pw02 pw03 pw04: a creation argument is the exponent (2 of a NEGATIVE base is a real square, 0.5 and -1 of a positive base).
@@ -122,7 +129,14 @@ fn creation_argument_is_the_exponent() {
         let (base, _) = render(&chain_ref(base_chain), BS, BLOCKS);
         for i in 0..l.len() {
             let want = base[i].powf(k) * gain;
-            assert!(same_pow(l[i], want), "{} sample {}: {} != {}", rel, i, l[i], want);
+            assert!(
+                same_pow(l[i], want),
+                "{} sample {}: {} != {}",
+                rel,
+                i,
+                l[i],
+                want
+            );
         }
     }
 }
@@ -132,7 +146,11 @@ fn creation_argument_is_the_exponent() {
 fn zero_exponent_forms_are_one() {
     for rel in ["pw05_k_zero.pd", "pw06_noarg.pd", "pw07_symarg.pd"] {
         let (l, r) = render(&load(rel), BS, BLOCKS);
-        assert!(l.iter().all(|x| *x == 0.5), "{}: left not the constant 0.5", rel);
+        assert!(
+            l.iter().all(|x| *x == 0.5),
+            "{}: left not the constant 0.5",
+            rel
+        );
         assert!(r.iter().all(|x| x.to_bits() == 0), "{}: right not +0", rel);
     }
 }
@@ -142,7 +160,11 @@ fn zero_exponent_forms_are_one() {
 fn symbol_argument_warns_like_pd2hv() {
     let w = crate::control::binop_arg_warnings(&load("pw07_symarg.pd"));
     assert_eq!(w.len(), 1, "{:?}", w);
-    assert!(w[0].contains("\"foo\" cannot be resolved to a number. Defaulting to zero."), "{}", w[0]);
+    assert!(
+        w[0].contains("\"foo\" cannot be resolved to a number. Defaulting to zero."),
+        "{}",
+        w[0]
+    );
     assert!(crate::control::binop_arg_warnings(&load("pw06_noarg.pd")).is_empty());
     assert!(crate::control::binop_arg_warnings(&load("pw05_k_zero.pd")).is_empty());
 }
@@ -156,13 +178,23 @@ fn negative_base_fractional_exponent_is_nan() {
     let mut nan = 0;
     for i in 0..l.len() {
         if base[i] < 0.0 {
-            assert!(l[i].is_nan(), "sample {}: {} for the base {}", i, l[i], base[i]);
+            assert!(
+                l[i].is_nan(),
+                "sample {}: {} for the base {}",
+                i,
+                l[i],
+                base[i]
+            );
             nan += 1;
         } else {
             assert!(same_pow(l[i], base[i].powf(0.5) * 0.5), "sample {}", i);
         }
     }
-    assert!(nan > 100, "the cosine is negative for half the samples ({})", nan);
+    assert!(
+        nan > 100,
+        "the cosine is negative for half the samples ({})",
+        nan
+    );
 }
 
 /// pw09: base 0 (`sig~ 0`) with a signal exponent: 0 ^ negative is +inf, 0 ^ 0 is 1, 0 ^ positive is 0 (powf's own cases).
@@ -173,7 +205,14 @@ fn zero_base_follows_powf() {
     let (mut inf, mut zero, mut other) = (0, 0, 0);
     for i in 0..l.len() {
         let want = 0f32.powf(exp[i]) * 0.1;
-        assert!(same_pow(l[i], want), "sample {}: {} != {} (exponent {})", i, l[i], want, exp[i]);
+        assert!(
+            same_pow(l[i], want),
+            "sample {}: {} != {} (exponent {})",
+            i,
+            l[i],
+            want,
+            exp[i]
+        );
         if l[i].is_infinite() {
             inf += 1;
         } else if l[i] == 0.0 {
@@ -182,7 +221,13 @@ fn zero_base_follows_powf() {
             other += 1;
         }
     }
-    assert!(inf > 100 && zero > 100, "inf {} zero {} other {}", inf, zero, other);
+    assert!(
+        inf > 100 && zero > 100,
+        "inf {} zero {} other {}",
+        inf,
+        zero,
+        other
+    );
 }
 
 /// pw14: an unconnected LEFT inlet is pd2hv's `var 0` (PW02 (a)): 0 ^ x.
@@ -203,19 +248,31 @@ fn fan_in_sums_each_inlet() {
     let (a, _) = render(&chain_ref(&["osc~ 110"]), BS, BLOCKS);
     let (b, _) = render(&chain_ref(&["osc~ 77"]), BS, BLOCKS);
     for i in 0..l.len() {
-        assert!(same_pow(l[i], (a[i] + b[i]).powf(2.0) * 0.2), "pw11 sample {}", i);
+        assert!(
+            same_pow(l[i], (a[i] + b[i]).powf(2.0) * 0.2),
+            "pw11 sample {}",
+            i
+        );
     }
     // pw12: 1.5 ^ (osc~ 55 + osc~ 33) * 0.2.
     let (l, _) = render(&load("pw12_fanin_right.pd"), BS, BLOCKS);
     let (c, _) = render(&chain_ref(&["osc~ 55"]), BS, BLOCKS);
     let (d, _) = render(&chain_ref(&["osc~ 33"]), BS, BLOCKS);
     for i in 0..l.len() {
-        assert!(same_pow(l[i], 1.5f32.powf(c[i] + d[i]) * 0.2), "pw12 sample {}", i);
+        assert!(
+            same_pow(l[i], 1.5f32.powf(c[i] + d[i]) * 0.2),
+            "pw12 sample {}",
+            i
+        );
     }
     // pw13: (1.5 + osc~ 110) ^ (osc~ 55 + osc~ 33) * 0.2.
     let (l, _) = render(&load("pw13_fanin_both.pd"), BS, BLOCKS);
     for i in 0..l.len() {
-        assert!(same_pow(l[i], (1.5f32 + a[i]).powf(c[i] + d[i]) * 0.2), "pw13 sample {}", i);
+        assert!(
+            same_pow(l[i], (1.5f32 + a[i]).powf(c[i] + d[i]) * 0.2),
+            "pw13 sample {}",
+            i
+        );
     }
 }
 
@@ -224,7 +281,11 @@ fn fan_in_sums_each_inlet() {
 #[test]
 fn control_messages_drive_the_inlets() {
     let (l, _) = render(&load("pw16_ctl_right.pd"), BS, BLOCKS);
-    let (want, _) = render(&chain_ref(&["osc~ 110", "+~ 1.2", "pow~ 2.5", "*~ 0.2"]), BS, BLOCKS);
+    let (want, _) = render(
+        &chain_ref(&["osc~ 110", "+~ 1.2", "pow~ 2.5", "*~ 0.2"]),
+        BS,
+        BLOCKS,
+    );
     assert!(l.iter().any(|v| *v != 0.0));
     assert_eq!(bits(&l), bits(&want));
     let (l, _) = render(&load("pw19_ctl_left.pd"), BS, BLOCKS);
@@ -238,7 +299,11 @@ fn control_messages_drive_the_inlets() {
 #[test]
 fn symbol_message_leaves_the_var() {
     let (l, _) = render(&load("pw20_ctl_symbol.pd"), BS, BLOCKS);
-    let (want, _) = render(&chain_ref(&["osc~ 110", "+~ 1.2", "pow~ 2", "*~ 0.2"]), BS, BLOCKS);
+    let (want, _) = render(
+        &chain_ref(&["osc~ 110", "+~ 1.2", "pow~ 2", "*~ 0.2"]),
+        BS,
+        BLOCKS,
+    );
     assert!(l.iter().any(|v| *v != 0.0));
     assert_eq!(bits(&l), bits(&want));
 }
@@ -250,7 +315,11 @@ fn deleted_mul_into_the_exponent_is_zero() {
     let (l, _) = render(&load("pw26_deleted_mul_right.pd"), BS, BLOCKS);
     assert!(l.iter().all(|x| *x == 0.3f32), "x ^ +0 = 1, times 0.3");
     let e = refusal("pw27_deleted_mul_left.pd");
-    assert!(e.contains("is deleted by hvcc with its connections") && e.contains("pow~"), "{}", e);
+    assert!(
+        e.contains("is deleted by hvcc with its connections") && e.contains("pow~"),
+        "{}",
+        e
+    );
 }
 
 /// pw22: a `pow~` with no outlet connection is removed by hv2ir (quotes99 PW06); the `*~ 0.5` that fed it keeps its other consumer
@@ -260,7 +329,10 @@ fn dead_pow_is_removed() {
     let ir = ir_of(&load("pw22_dead_pow.pd"));
     assert!(!ir.contains("llvm.pow.f32"), "a dead pow~ is not lowered");
     let live = ir_of(&load("pw21_fma_after.pd"));
-    assert!(live.contains("llvm.pow.f32"), "a live pow~ calls the pow intrinsic");
+    assert!(
+        live.contains("llvm.pow.f32"),
+        "a live pow~ calls the pow intrinsic"
+    );
     // pw15: a lone pow~ (nothing connected) is removed and the patch lowers.
     assert!(!ir_of(&load("pw15_alone.pd")).contains("llvm.pow.f32"));
 }
@@ -271,7 +343,11 @@ fn dead_pow_is_removed() {
 fn fma_after_pow() {
     let ir = ir_of(&load("pw21_fma_after.pd"));
     assert_eq!(ir.matches("call float @llvm.fma.f32(").count(), 3, "{}", ir);
-    assert!(ir.contains("call float @llvm.fma.f32(float %pow, float 1.000000e-01, float 2.000000e-01)"), "{}", ir);
+    assert!(
+        ir.contains("call float @llvm.fma.f32(float %pow, float 1.000000e-01, float 2.000000e-01)"),
+        "{}",
+        ir
+    );
     assert_eq!(ir.matches("call float @llvm.pow.f32(").count(), 1);
 }
 
@@ -282,7 +358,12 @@ fn chains_library_shape_and_sub_patch_lower() {
         let ir = ir_of(&load(rel));
         assert!(ir.contains("llvm.pow.f32"), "{}", rel);
     }
-    assert_eq!(ir_of(&load("pw23_chain.pd")).matches("call float @llvm.pow.f32(").count(), 2);
+    assert_eq!(
+        ir_of(&load("pw23_chain.pd"))
+            .matches("call float @llvm.pow.f32(")
+            .count(),
+        2
+    );
     let (l, _) = render(&load("pw24_library_shape.pd"), BS, BLOCKS);
     let (e, _) = render(&chain_ref(&["osc~ 3", "+~ 0.0585", "*~ -4.4"]), BS, BLOCKS);
     for i in 0..l.len() {
@@ -295,11 +376,19 @@ fn chains_library_shape_and_sub_patch_lower() {
 #[test]
 fn refusals_carry_hvccs_reasons() {
     let e = refusal("pw30_arg_plus_sig.pd");
-    assert!(e.contains("signal outlet connected to nonsignal inlet"), "{}", e);
+    assert!(
+        e.contains("signal outlet connected to nonsignal inlet"),
+        "{}",
+        e
+    );
     for rel in ["pw31_mixed_right.pd", "pw32_mixed_left.pd"] {
         let e = refusal(rel);
         assert!(e.contains("A binary operator cannot have both a signal and control connection to the same inlet"), "{}", e);
     }
     let e = refusal("pw33_inlet2.pd");
-    assert!(e.contains("`pow~` (node 2) has no inlet 2") && e.contains("out-of-range let"), "{}", e);
+    assert!(
+        e.contains("`pow~` (node 2) has no inlet 2") && e.contains("out-of-range let"),
+        "{}",
+        e
+    );
 }
