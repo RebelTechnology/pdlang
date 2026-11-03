@@ -98,7 +98,7 @@ impl ControlPlan {
                 // midisig-cycle88 MS01-MS10: one scheduler queue, dispatched per sample before that sample's signal
                 // functions), so a MIDI patch whose control part meets the signal graph takes the host-parameter
                 // path's signal coupling; a coupling that path does not lower is refused with its cause.
-                return midi_signal_plan(patch, m, why);
+                return midi_signal_plan(patch, m, why, false);
             }
             return build_queue(patch).map(|q| {
                 Some(ControlPlan {
@@ -159,6 +159,49 @@ impl ControlPlan {
             }
             return build_queue(patch).map(|q| Some(queue_plan_with_signal_cells(patch, q)));
         }
+        // Cycle 93 (B-OP7 (c)): a patch holding a plain `r NAME` that NOTHING in it sends to (D102's proof rule,
+        // `plain_host_recvs`) goes to the run-time queue FIRST, like a MIDI or a host-parameter patch: hvcc keeps every
+        // connected receiver and the host addresses it by the hash of its name, extern or not (quotes hostr-cycle93 HR03-HR10),
+        // so the receive is a HOST receiver (`pdlang_send_message`), not one that never fires. A patch the queue does not take
+        // keeps the flow below unchanged (its D102 inert lowering, or its refusal) and, if that is a refusal, names the
+        // queue's cause after it (the old text blamed the receive, which is no longer the whole story).
+        let hostless = plain_host_recvs(patch);
+        if let Some((first, _)) = hostless.first() {
+            let attempt = if midi_decoupled(patch) {
+                build_queue(patch).map(|q| {
+                    Some(ControlPlan {
+                        queue: Some(q),
+                        ..ControlPlan::default()
+                    })
+                })
+            } else {
+                match patch.node(*first) {
+                    Some(m) => midi_signal_plan(patch, m, HOST_RECV_SIGNAL_REFUSAL, true),
+                    None => Err("(no receive node)".to_string()),
+                }
+            };
+            match attempt {
+                Ok(p) => return Ok(p),
+                Err(qe) => {
+                    let cause = match qe.rfind(QUEUE_REFUSES_IT) {
+                        Some(i) => qe[i + QUEUE_REFUSES_IT.len()..].to_string(),
+                        None => qe,
+                    };
+                    return match Self::build_static_family(patch) {
+                        Err(e) if !e.contains(&cause) && !e.contains(QUEUE_REFUSES_IT) => {
+                            Err(format!("{}{}{}", e, QUEUE_REFUSES_IT, cause))
+                        }
+                        other => other,
+                    };
+                }
+            }
+        }
+        Self::build_static_family(patch)
+    }
+
+    /// The paths a patch takes when it has no MIDI, host-parameter or host-receiver entry (cycle 93: the rest of
+    /// `build_on_stack`, moved here unchanged so that the host-receiver entry can fall back to it).
+    fn build_static_family(patch: &Patch) -> Result<Option<ControlPlan>, String> {
         // Cycle 64 (B70): a patch whose every `env~` is connected and whose couplings the run-time queue lowers
         // (c64_queue_entry) goes to the queue FIRST: no such patch had a plan before (the static path refused
         // its env~, or engaged nothing and the class check refused it). If the queue refuses it, the flow below
@@ -1064,16 +1107,15 @@ impl ControlPlan {
                 .filter(|(_, name)| !ls_sent.contains(name))
                 .map(|(i, name)| {
                     // A GUI's generated receive names the GUI box (desugar_gui's body tag).
-                    let (cls, at) = match patch.node(*i) {
-                        Some(n) if n.body.len() == 3 && n.body[0] == GUI_GEN_TAG => {
-                            (n.body[1].clone(), n.body[2].clone())
-                        }
-                        Some(n) => (n.name.clone(), i.to_string()),
-                        None => ("r".to_string(), i.to_string()),
-                    };
+                    let (cls, at) = recv_label(patch, *i);
+                    // Cycle 93 (B-OP7 (c)): a receive that is lowered as a HOST receiver never gets here (the run-time queue
+                    // takes the patch). This plan keeps the receive inert only where the queue does not take it: the receive
+                    // has no outgoing connection (hvcc removes it), or an object that can send to a run-time-chosen name keeps
+                    // "no sender" unproven, or the queue refuses the patch for another reason (`pdlang dev queue-diag` lists it).
                     format!(
                         "pdlang: warning: control: `{}` (node {}): receive `{}` has no in-patch \
-                         sender; host message input is not implemented (B60), so it never fires",
+                         sender and is not lowered as a host receiver in this patch (the run-time \
+                         control queue does not take it), so it never fires",
                         cls, at, name
                     )
                 })
@@ -1173,6 +1215,7 @@ pub(super) fn midi_signal_plan(
     patch: &Patch,
     m: &Node,
     why: &str,
+    adc_ok: bool,
 ) -> Result<Option<ControlPlan>, String> {
     let refuse = |cause: &str| {
         format!(
@@ -1194,7 +1237,9 @@ pub(super) fn midi_signal_plan(
     }
     if !param_coupling_ok_c62(patch) {
         // A coupling only the cycle-63..70 targets allow: the class check first, as the host-parameter path.
-        return match check_lowered_classes_opts(patch, false).and_then(|_| build_queue(patch)) {
+        // Cycle 93: `adc_ok` is true for a plain host receiver (it only exists on the ctx ABI, which lowers `adc~`; slice0 runs
+        // the class check again with the ABI's own answer, so the render ABI still refuses an `adc~` with its text).
+        return match check_lowered_classes_opts(patch, adc_ok).and_then(|_| build_queue(patch)) {
             Ok(q) => Ok(Some(queue_plan_with_signal_cells(patch, q))),
             Err(qe) => Err(refuse(&qe)),
         };

@@ -111,6 +111,80 @@ pub fn is_midi_in_recv(n: &Node) -> bool {
     is_recv_obj(n) && matches!(qbus_name(n), Ok(nm) if MIDI_IN_RECEIVERS.contains(&nm.as_str()))
 }
 
+/// Cycle 93 (B-OP7 (c)): the text of a patch with a plain host receiver whose control part meets the signal graph through a
+/// coupling the run-time queue does not lower (the cause is appended). Only ever the TAIL of another refusal.
+pub const HOST_RECV_SIGNAL_REFUSAL: &str = "a receive no object of the patch sends to (a plain `r NAME`, a host receiver) \
+     in a patch whose control part meets the signal graph through a coupling the run-time control queue does not lower \
+     (B-OP7 (c): host messages run on the run-time control queue; hvcc accepts it)";
+
+/// Cycle 93 (B-OP7 (c)): the plain host receivers of `p`, as (first receive node of each name in file order, name): a
+/// connected `r` / `receive` with a plain name, no extern declaration, no MIDI input receiver name (those are cycle 54 /
+/// 87's), whose name NO object of the patch sends to. hvcc keeps every receiver with an outgoing connection as a receiver
+/// the host addresses by the hash of its name, extern or not (quotes hostr-cycle93 HR03-HR05, HR09-HR10), and drops one
+/// with no outgoing connection (HR03), so an unconnected `r` is no host receiver.
+///
+/// D102's proof rule is unchanged: "no in-patch sender" must be PROVEN. A sender is any `s` / `send` with an incoming
+/// connection (hvcc removes one with none, quotes HR03's twin `HLangSend.reduce`), or a `;` remote part. Anything that can
+/// send to a name chosen at run time makes every receive unproven, so this returns nothing and the receives stay refused:
+/// a `list store` object (its `send` message), an `s` whose right inlet is connected, an `s` whose name is not a plain
+/// symbol, a message box whose `;` parts cannot be read.
+pub(super) fn plain_host_recvs(p: &Patch) -> Vec<(usize, String)> {
+    if p.nodes.iter().any(is_list_store) {
+        return Vec::new();
+    }
+    let mut senders: HashSet<String> = HashSet::new();
+    for n in &p.nodes {
+        if is_send_obj(n) {
+            if p.edges.iter().any(|e| e.dst_node == n.index && e.dst_inlet == 1) {
+                return Vec::new();
+            }
+            if p.edges.iter().any(|e| e.dst_node == n.index) {
+                match qbus_name(n) {
+                    Ok(nm) => {
+                        senders.insert(nm);
+                    }
+                    Err(_) => return Vec::new(),
+                }
+            }
+        } else if is_seq_msg(n) {
+            match split_msg(n) {
+                Ok(sp) => senders.extend(sp.remote.into_iter().map(|(r, _)| r)),
+                Err(_) => return Vec::new(),
+            }
+        }
+    }
+    let mut out: Vec<(usize, String)> = Vec::new();
+    for n in &p.nodes {
+        if !is_recv_obj(n)
+            || !matches!(extern_decl(n), Ok(None))
+            || !p.edges.iter().any(|e| e.src_node == n.index)
+        {
+            continue;
+        }
+        let Ok(nm) = bus_name(n) else { continue };
+        if senders.contains(&nm) || MIDI_IN_RECEIVERS.contains(&nm.as_str()) {
+            continue;
+        }
+        if !out.iter().any(|(_, m)| *m == nm) {
+            out.push((n.index, nm));
+        }
+    }
+    out
+}
+
+/// The separator before the run-time queue's own cause in a refusal that two paths share (cycles 46-93).
+pub(super) const QUEUE_REFUSES_IT: &str = "; the run-time control queue refuses it: ";
+
+/// Cycle 93 (B-OP7 (c)): how a receive is named in a diagnostic: (class, node). A GUI's generated receive names the GUI
+/// box (desugar_gui's body tag), every other receive its own class and index.
+pub fn recv_label(patch: &Patch, i: usize) -> (String, String) {
+    match patch.node(i) {
+        Some(n) if n.body.len() == 3 && n.body[0] == GUI_GEN_TAG => (n.body[1].clone(), n.body[2].clone()),
+        Some(n) => (n.name.clone(), i.to_string()),
+        None => ("r".to_string(), i.to_string()),
+    }
+}
+
 /// Cycle 55 (B60 step 2): hvcc's MIDI output objects pdlang lowers (libs/pd/<x>out.pd, quotes
 /// [L1]-[L6] of harness/evidence/midiout-cycle55/hvcc_quotes.txt). Cycle 89 (B99 (a)): `midiout` is the seventh
 /// (libs/pd/midiout.pd, quotes89 MO02).

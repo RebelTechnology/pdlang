@@ -334,6 +334,22 @@ fn build_graph_module_inner<'ctx>(
         for w in &c.warnings {
             eprintln!("{}", w);
         }
+        // Cycle 93 (B-OP7 (c)): a receive nothing in the patch sends to is a HOST receiver on the ctx ABI
+        // (`pdlang_send_message`); the render ABI (`pdlang_render`) has no host input, so there it never fires (D102's warning,
+        // now true of the render ABI only). Stderr only: the emitted bytes are the same with or without it.
+        if !matches!(abi, StateAbi::Ctx) {
+            if let Some(q) = &c.queue {
+                for (i, name) in &q.plain_host {
+                    let (cls, at) = crate::control::recv_label(patch, *i);
+                    eprintln!(
+                        "pdlang: warning: control: `{}` (node {}): receive `{}` has no in-patch sender; the render ABI \
+                         (`pdlang_render`) has no host message input (the ctx ABI delivers it through `pdlang_send_message`), \
+                         so it never fires there",
+                        cls, at, name
+                    );
+                }
+            }
+        }
     }
     let mut srp = SendRecvPlan::build(patch)?;
     srp.ctl = ctl_plan;
