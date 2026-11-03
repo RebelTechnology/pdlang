@@ -25,6 +25,10 @@
 #                     # cycle 92 (B-OP7 step 1), REPORT-ONLY, NOT in `full`: harness/plib/plib_report.py, one line per
 #                     # patch of the OWL patch library (70 with a source file; mounted read-only, PDLANG_PLIB_SRC):
 #                     # hvcc's verdict, pdlang's (MATCH / refused + first diagnostic / MISMATCH / harness limit), silent?
+#   ci/run.sh plib-gate [plib_report.py args]
+#                     # cycle 93 (B-OP7 (b)): cargo build + the `full` leg (after fm-gate) that FAILS unless every patch of
+#                     # harness/plib/gate-patches.txt (the 11 OWL library patches that match hvcc) keeps its pinned MATCH /
+#                     # MATCH-SILENT verdict; a patch that newly matches is reported (`--gate-all`), never a failure
 #   ci/run.sh fm-gate # cycle 71: cargo build + the `full` leg that FAILS unless every gated FascinationMachine
 #                     # patch (FM_GATE_PATCHES: I, II (cycle 79), III, IV, V) is `PARITY MATCH` vs hvcc (native + wasm)
 #   ci/run.sh forms-gate
@@ -313,8 +317,9 @@ full () {
   midivec_run "$BIN"
   paramvec_run "$BIN"
   fm_gate_run "$BIN"
+  plib_gate_run "$BIN"
   forms_gate_run "$BIN"
-  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; pdlang print traces line-exact; cyclone signal traces line-exact; MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc; FascinationMachine I + II + III + IV + V match hvcc; passing form rows match)"
+  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; pdlang print traces line-exact; cyclone signal traces line-exact; MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc; FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc; passing form rows match)"
 }
 
 # bench tier: MEASUREMENT (cycle 5). Not a pass/fail gate.
@@ -987,6 +992,35 @@ plib () {
   say "plib tier: done (report-only)"
 }
 
+# plib gate leg (cycle 93, w2-plibgate, BACKLOG B-OP7 (b)): harness/plib/plib_report.py --gate runs the OWL library
+# patches listed in harness/plib/gate-patches.txt (the 11 that match hvcc) and FAILS when one no longer keeps its pinned
+# MATCH / MATCH-SILENT verdict. A host without the library fails (like fm-gate without the FascinationMachine corpus):
+# plib_report.py exits 2 naming PDLANG_PLIB_SRC. Extra args go to plib_report.py (`--gate FILE`, `--gate-all`, `--jobs N`).
+plib_gate_run () {
+  local bin="$1" t0 rc; shift
+  t0=$(date +%s)
+  cd "$ROOT" || fail "no repo root"
+  say "plib gate self-test (harness/test_plib.py: gate-list parsing + verdict check, event generator, seeds, causes)"
+  python3 "$HARNESS/test_plib.py" || fail "harness/test_plib.py failed"
+  say "plib gate: harness/plib/plib_report.py --gate (OWL library patches that match hvcc; the rest report-only via ci/run.sh plib)"
+  python3 "$HARNESS/plib/plib_report.py" --pdlang "$bin" --scratch "$KIROCREW_SCRATCH/pdlang_plib_gate" --gate "$@"
+  rc=$?
+  echo "plib gate wall time: $(( $(date +%s) - t0 )) s"
+  [ $rc -eq 0 ] || fail "plib gate: a gated OWL library patch no longer matches hvcc (rc=1) or a runner error (rc=2) (rc=$rc)"
+  echo "plib gate: PASS (every patch of harness/plib/gate-patches.txt keeps its MATCH / MATCH-SILENT verdict vs hvcc)"
+}
+
+plib_gate () {
+  versions
+  cd "$SRC" || fail "no Project dir"
+  say "cargo build"
+  cargo build || fail "cargo build failed"
+  BIN="$CARGO_TARGET_DIR/debug/pdlang"
+  [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
+  plib_gate_run "$BIN" "$@"
+  say "plib-gate tier: PASS"
+}
+
 # forms gate leg (cycle 71 judge, BACKLOG B-OP6): harness/forms/gate.py (w2-forms2) runs every PASSING form row of the
 # per-object form inventory (batch 1: 70 sig + 37 ctl rows; batch 2: 124 ctl rows) through sweep.py / control_vectors.py
 # and exits non-zero on any failure. ~2 min (measured cycle 71: 117 s, jobs 8).
@@ -1032,6 +1066,7 @@ case "${1:-}" in
   bench) bench ;;
   fm) shift; fm "$@" ;;
   plib) shift; plib "$@" ;;
+  plib-gate) shift; plib_gate "$@" ;;
   sweep) shift; sweep "$@" ;;
   sweep-neg) shift; sweep_neg "$@" ;;
   sweep-err) shift; sweep_err "$@" ;;
@@ -1041,5 +1076,5 @@ case "${1:-}" in
   midivec) shift; midivec "$@" ;;
   cyclone) shift; cyclone "$@" ;;
   paramvec) shift; paramvec "$@" ;;
-  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|fm-gate|forms-gate|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|cyclone [control_vectors.py args]|midivec [midi_vectors.py args]|paramvec [param_vectors.py args]}" >&2; exit 2 ;;
+  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|plib-gate [plib_report.py args]|fm-gate|forms-gate|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|cyclone [control_vectors.py args]|midivec [midi_vectors.py args]|paramvec [param_vectors.py args]}" >&2; exit 2 ;;
 esac
