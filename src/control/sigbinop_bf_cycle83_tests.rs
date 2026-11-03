@@ -36,9 +36,7 @@ fn an_unconnected_left_inlet_gets_a_zero_var() {
             .iter()
             .any(|e| e.dst_node == 0 && e.dst_inlet == 1 && e.src_node == 1));
     }
-    // `pow~` keeps its earlier diagnostics (not verified): unchanged. (`+~` / `*~` joined the loop above in cycle 92.)
-    let p = pp("#X obj 0 0 pow~;\n#X obj 0 0 osc~ 300;\n#X obj 0 0 dac~;\n#X connect 1 0 0 1;\n#X connect 0 0 2 0;\n");
-    assert_eq!(insert_binop_vars(&p), p);
+    // (`+~` / `*~` joined the loop above in cycle 92, `pow~` in cycle 99: BF5_SIG_BINOPS holds all seven.)
 }
 
 /// L22 L25: no argument and nothing on the right inlet -> k = 0; a non-number argument -> k = 0 with pd2hv's
@@ -54,7 +52,8 @@ fn missing_or_non_number_args_are_zero() {
     for o in [
         "/~", "max~", "min~", "-~ foo", "/~ foo", "max~ bar", "min~ x1",
         // cycle 92: `+~` / `*~` too (quotes92 BN02)
-        "+~", "*~", "+~ foo", "*~ foo",
+        "+~", "*~", "+~ foo", "*~ foo", // cycle 99: `pow~` too (quotes99 PW02)
+        "pow~", "pow~ foo",
     ] {
         let q = insert_binop_vars(&pp(&body(o)));
         assert_eq!(
@@ -64,7 +63,7 @@ fn missing_or_non_number_args_are_zero() {
             o
         );
     }
-    for o in ["/~ inf", "max~ nan", "pow~ foo", "+~ inf"] {
+    for o in ["/~ inf", "max~ nan", "pow~ inf", "+~ inf"] {
         let p = pp(&body(o));
         // (Debug text: `nan` parses as Num(NaN), and NaN != NaN)
         assert_eq!(

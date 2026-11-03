@@ -158,15 +158,15 @@ fn zero_exponent_forms_are_one() {
 /// pw07: hvcc's warning for the non-number argument is printed once (pd2hv, quotes99 PW02 (c)); `pow~ 0` / a bare `pow~` print none.
 #[test]
 fn symbol_argument_warns_like_pd2hv() {
-    let w = crate::control::vanilla_binop_arg_warnings(&load("pw07_symarg.pd"));
+    let w = crate::control::binop_arg_warnings(&load("pw07_symarg.pd"));
     assert_eq!(w.len(), 1, "{:?}", w);
     assert!(
         w[0].contains("\"foo\" cannot be resolved to a number. Defaulting to zero."),
         "{}",
         w[0]
     );
-    assert!(crate::control::vanilla_binop_arg_warnings(&load("pw06_noarg.pd")).is_empty());
-    assert!(crate::control::vanilla_binop_arg_warnings(&load("pw05_k_zero.pd")).is_empty());
+    assert!(crate::control::binop_arg_warnings(&load("pw06_noarg.pd")).is_empty());
+    assert!(crate::control::binop_arg_warnings(&load("pw05_k_zero.pd")).is_empty());
 }
 
 /// pw08: a negative base with a fractional exponent is NaN, with no guard (quotes99 PW11 PW14): the samples where osc~ is

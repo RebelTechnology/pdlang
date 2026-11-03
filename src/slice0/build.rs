@@ -278,7 +278,7 @@ fn build_graph_module<'ctx>(
     // Cycle 83 (B78 BF-5): pd2hv's warning for a non-number first argument of `-~` `/~` `max~` `min~` (k = 0,
     // set by insert_binop_vars below).
     // Cycle 99: + `pow~` (the same PdBinopObject, quotes99 PW02).
-    for w in crate::control::vanilla_binop_arg_warnings(&cyc) {
+    for w in crate::control::binop_arg_warnings(&cyc) {
         eprintln!("{}", w);
     }
     // Cycle 57 (B65 a): a control-only inlet of a cyclone comparison gets pd2hv's `var` (sig~).
@@ -288,8 +288,7 @@ fn build_graph_module<'ctx>(
     // Cycle 97 (w2-hpsig): a `lop~` whose inlet 0 takes control edges only gets PdLibSignalGraph's `var 0` in front of it.
     let cyc = crate::control::expand_lop_controls(&cyc);
     // Cycle 59 (B67, B65 e): a control-only inlet of a VANILLA signal binop gets pd2hv's `var` too.
-    // Cycle 99: + `pow~` (insert_vanilla_binop_vars; the legacy insert_binop_vars leaves a `pow~` as it was).
-    let cyc = crate::control::insert_vanilla_binop_vars(&cyc);
+    let cyc = crate::control::insert_binop_vars(&cyc);
     let desugared = crate::control::desugar_gui(&cyc);
     let patch = &desugared;
     let m = build_graph_module_inner(ctx, name, patch, noise_seeds, abi, max_sr)?;
