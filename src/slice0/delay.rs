@@ -56,9 +56,10 @@ pub(super) struct DelayReader {
 /// verbatim patch, for a `delread~` placed BEFORE the `delwrite~` in file order,
 /// for two readers, and read-then-write when the reader feeds its own writer
 /// (feedback). Shapes whose order was NOT verified are hard errors: a reader in
-/// the input chain of ANOTHER table's writer (cascaded delays), and any patch
-/// mixing delay lines with signal `s~`/`r~` (both schedule leaf writes first;
-/// their relative order is unverified).
+/// the input chain of ANOTHER table's writer (cascaded delays; cycle 95: a patch
+/// with a fan-in `delwrite~` retries that in hvcc's per-graph order, see `build`),
+/// and any patch mixing delay lines with signal `s~`/`r~` (both schedule leaf
+/// writes first; their relative order is unverified).
 #[derive(Debug, Default)]
 pub(super) struct DelayPlan {
     pub(super) tables: Vec<DelayTable>,
@@ -205,18 +206,46 @@ pub(super) fn delread_dropped_signal_edge(patch: &Patch, e: &pdparse::Edge) -> b
 
 impl DelayPlan {
     pub(super) fn build(patch: &Patch) -> Result<DelayPlan, String> {
+        match Self::build_in(patch, false) {
+            // Cycle 95 (w2-delfan): a cascaded / cross-coupled shape the historical (cycle 32) rules refuse is tried in
+            // hvcc's per-graph order (`hv_delay_seq`, the model a delay line inside a sub-patch takes). hvcc orders the
+            // ROOT graph with the same `order_signal_objects` it uses for a sub-canvas (quotes95d DF09 DF10); the model
+            // refuses with its cause any shape it does not prove. A shape that still fails keeps the historical text.
+            //
+            // GATED on a `delwrite~` with FAN-IN somewhere in the patch: the shapes proven against hvcc so far are the
+            // fan-in ones (harness/evidence/delfan-cycle95: dc04, library patch messydelay). The plain single-connection
+            // cascades dc01-dc03 dc05 dc06 are proven too, but `tests::delay_hard_errors` / `tests::vd_hard_errors`
+            // (slice0/tests.rs, not this module's) pin two of them as refusals: lift this gate together with those two
+            // assertions (`cascade_fallback_tests.patch`).
+            Err(e) if e.contains("cascaded delay lines") && Self::has_writer_fanin(patch) => {
+                Self::build_in(patch, true).map_err(|_| e)
+            }
+            r => r,
+        }
+    }
+
+    /// Some `delwrite~` has two or more connections into its inlet (cycle 95).
+    fn has_writer_fanin(patch: &Patch) -> bool {
+        patch.nodes.iter().any(|n| {
+            n.name == "delwrite~"
+                && patch.edges.iter().filter(|e| e.dst_node == n.index).count() > 1
+        })
+    }
+
+    fn build_in(patch: &Patch, force_hv: bool) -> Result<DelayPlan, String> {
         use std::collections::HashSet;
         let mut plan = DelayPlan::default();
         // Cycle 66 (B74 (b)): a delay-line object inside a signal sub-patch takes hvcc's per-graph
         // order (`hv_delay_seq`); every other patch keeps the historical rules below unchanged.
-        let hv_mode = patch.nodes.iter().any(|n| {
-            crate::control::SIGSUB_DELAY_CLASSES.contains(&n.name.as_str())
-                && patch
-                    .nesting
-                    .get(&n.index)
-                    .map(|d| d.0 > 1)
-                    .unwrap_or(false)
-        });
+        let hv_mode = force_hv
+            || patch.nodes.iter().any(|n| {
+                crate::control::SIGSUB_DELAY_CLASSES.contains(&n.name.as_str())
+                    && patch
+                        .nesting
+                        .get(&n.index)
+                        .map(|d| d.0 > 1)
+                        .unwrap_or(false)
+            });
         if hv_mode {
             // Cycle 71 (w1-fm7): when every signal send / receive is inside a sub-canvas,
             // `SendRecvPlan::sub_graph_reads` orders them (or refuses with its cause), and this delay model refuses

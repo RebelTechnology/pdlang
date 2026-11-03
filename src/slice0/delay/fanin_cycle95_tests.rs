@@ -132,6 +132,48 @@ fn fanin_sum_order_is_hvccs_cascade_order() {
     assert_eq!(tail(&o5, &c5), 3.0);
 }
 
+/// Fan-in AND a cascade (a source from another line's reader): the historical rules refuse it, hvcc's per-graph order
+/// (`hv_delay_seq`) lowers it -- probe dc04 and library patch messydelay MATCH hvcc (`rows-cascade.txt`, `plib-cascade/`).
+#[test]
+fn fanin_with_a_cascade_lowers_in_hvccs_per_graph_order() {
+    let t = pd(
+        &[
+            "osc~ 300",
+            "osc~ 77",
+            "delwrite~ a 10",
+            "delread~ a 5",
+            "phasor~ 100",
+            "delwrite~ b 12",
+            "delread~ b 4",
+            "dac~",
+        ],
+        &[
+            (0, 0, 2, 0),
+            (1, 0, 2, 0),
+            (3, 0, 5, 0),
+            (4, 0, 5, 0),
+            (6, 0, 7, 0),
+            (3, 0, 7, 1),
+        ],
+    );
+    let plan = plan_of(&t).expect("plans");
+    assert!(plan.hv_seq.is_some(), "the per-graph order was used");
+    build_both(&t).expect("both ABIs");
+    // and the same cascade without any fan-in keeps the historical refusal (pinned by tests::delay_hard_errors)
+    let plain = pd(
+        &[
+            "sig~ 0.5",
+            "delwrite~ a 10",
+            "delread~ a 5",
+            "delwrite~ b 10",
+            "delread~ b 5",
+            "dac~",
+        ],
+        &[(0, 0, 1, 0), (2, 0, 3, 0), (4, 0, 5, 0)],
+    );
+    assert!(plan_of(&plain).is_err());
+}
+
 #[test]
 fn fanin_feedback_reader_is_read_first() {
     // osc~ and `delread~ a 5 -> *~ 0.5` both into the writer of `a`: the read is in the writer's input chain
@@ -194,23 +236,18 @@ fn fanin_refusals_that_remain() {
     ));
     assert!(e.contains("repeated") && e.contains("exactly one"), "{}", e);
     // two outlets of one object are two sources, not a repeat (an object with two signal outlets: adc~)
-    // a source from ANOTHER table's reader (cascaded delay lines) stays refused outside a sub-patch
+    // a source from ANOTHER table's reader (cascaded delay lines) with NO fan-in anywhere stays refused outside a sub-patch
+    // (`tests::delay_hard_errors` pins it; the gate in `DelayPlan::build` is lifted with that test, cascade_fallback_tests.patch)
     let e = err(pd(
         &[
-            "osc~ 300",
+            "sig~ 0.5",
             "delwrite~ a 10",
             "delread~ a 5",
             "delwrite~ b 10",
             "delread~ b 5",
             "dac~",
         ],
-        &[
-            (0, 0, 1, 0),
-            (2, 0, 3, 0),
-            (0, 0, 3, 0),
-            (4, 0, 5, 0),
-            (4, 0, 5, 1),
-        ],
+        &[(0, 0, 1, 0), (2, 0, 3, 0), (4, 0, 5, 0)],
     ));
     assert!(e.contains("cascaded delay lines"), "{}", e);
     // an edge into any other inlet of delwrite~ stays refused
