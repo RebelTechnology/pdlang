@@ -213,6 +213,17 @@ fn every_identity_spelling_and_a_chain_fuse() {
     }
 }
 
+/// compare-bin against master caught this while the module was written: a `*~` in the parent that feeds a sub-patch's `inlet~`
+/// beside an `osc~` fuses into the cascade add that sums the fan-in (the add lives in the parent graph; master's corpus row
+/// s62d_sub_filter matches hvcc's fma count with it), whatever canvas the `inlet~` node is in.
+#[test]
+fn mul_into_a_subpatch_inlet_fanin_still_fuses() {
+    // s62d_sub_filter with `osc~ 3` for its `noise~` (a noise~ needs seeds): 3 osc~ would be 6 fmas, this one adds 1.
+    let text = "#N canvas 0 0 400 300 10;\n#X obj 10 10 osc~ 1000;\n#N canvas 0 0 300 200 filt 0;\n#X obj 10 10 inlet~;\n#X obj 10 40 lop~ 500;\n#X obj 10 70 hip~ 50;\n#X obj 10 100 outlet~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X restore 10 50 pd filt;\n#X obj 120 10 osc~ 3;\n#X obj 120 40 *~ 0.1;\n#X obj 10 120 dac~;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 3 0 1 0;\n#X connect 1 0 4 0;\n#X connect 1 0 4 1;\n";
+    let ir = ir_of(&from_text(text));
+    assert_eq!(fma_calls(&ir), 5, "{}", ir);
+}
+
 /// A `*~` whose identity has TWO outlet connections gets two copies of its connection (FM08): no fusion (fc06).
 #[test]
 fn identity_with_two_consumers_does_not_fuse() {

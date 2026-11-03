@@ -375,8 +375,9 @@ struct HvConn {
 ///
 /// Everything else keeps its connections: a lib graph such as `snapshot~` (`__sample~f`, FM04, FM05) is kept and scheduled
 /// even when its outlet is unconnected (FM06), so a connection into it is a live outlet connection. A connection between two
-/// canvases ends in a kept `__outlet` / `__inlet` let: it is never removed and never fuses. A `*~ 0` (`dropped`) is left to
-/// the callers, which refuse a `*~` that feeds one.
+/// canvases ends in a kept `__outlet` / `__inlet` let, so the removal of the node behind it never takes the connection away
+/// (a mul in the parent that feeds a sub-patch's `inlet~` fan-in still fuses into the cascade add, which lives in the parent:
+/// s62d_sub_filter). A `*~ 0` (`dropped`) is left to the callers, which refuse a `*~` that feeds one.
 struct HvReduce {
     conns: Vec<HvConn>,
 }
@@ -546,9 +547,6 @@ impl FmaPlan {
                 continue; // fan-out (or no outlet): hvcc does not fuse.
             }
             let c = outs[0];
-            if canvas_of_node(c.src) != canvas_of_node(c.dst) {
-                continue; // an `__outlet` / `__inlet` let sits between the two graphs.
-            }
             let target = Self::target(patch, io, c.edge, &patch.edges[c.edge]);
             if let FmaTarget::Add(key, node) = target {
                 // The add needs an outlet connection of its own when fma_replacement runs (FM07, fb10).
