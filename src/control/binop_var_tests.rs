@@ -75,7 +75,8 @@ fn untouched_shapes_return_the_same_patch() {
         "#N canvas 0 0 100 100 10;\n#X obj 0 0 osc~ 1;\n#X obj 0 0 *~ 0.5;\n#X connect 0 0 1 0;\n",
         "#N canvas 0 0 100 100 10;\n#X obj 0 0 osc~ 1;\n#X obj 0 0 *~ 2;\n#X msg 0 0 3;\n\
              #X connect 0 0 1 0;\n#X connect 2 0 1 0;\n",
-        "#N canvas 0 0 100 100 10;\n#X obj 0 0 *~ 2;\n#X msg 0 0 3;\n#X connect 1 0 0 1;\n",
+        // (cycle 92: `+~` / `*~` with an unconnected left inlet now get the var 0 too; `pow~` still does not)
+        "#N canvas 0 0 100 100 10;\n#X obj 0 0 pow~ 2;\n#X msg 0 0 3;\n#X connect 1 0 0 1;\n",
     ] {
         let p = parse_patch(pd).unwrap();
         assert_eq!(insert_binop_vars(&p), p, "{}", pd);

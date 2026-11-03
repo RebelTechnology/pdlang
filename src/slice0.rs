@@ -679,6 +679,12 @@ mod inletzero_cycle86_tests;
 #[cfg(test)]
 mod cycbit_cycle91_tests;
 
+/// Cycle 92 (w1-binop, B78 BF-2 / BF-5, B84 (f)): `+~` `*~` unconnected-left / `foo` / non-float-message forms, the deleted
+/// `*~`, and the out-of-range lets of the cyclone bitwise objects (quotes `harness/evidence/binop-cycle92/hvcc_quotes92.txt`
+/// BN01-BN22).
+#[cfg(test)]
+mod binop_cycle92_tests;
+
 /// Cycle 84 (w1-dac, B93 / B76 (e)): threshold~'s last-sample bang waits for the next process() call; env~'s plain
 /// inlet~ drops messages and an env~ with no input reads zeros (quotes dac-cycle84 M18-M32).
 #[cfg(test)]
