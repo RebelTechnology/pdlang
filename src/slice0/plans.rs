@@ -331,12 +331,18 @@ pub(super) struct FmaPlan {
     /// `*~` nodes whose hvcc behaviour on THIS shape is unverified: lowering one
     /// is a hard error (C6), never a silent mismatch.
     errors: std::collections::HashMap<usize, String>,
+    /// Cycle 98: identity binops (`+~ 0`, `-~ 0`, `*~ 1`, `/~ 1`, one left connection) that hvcc replaces by a
+    /// pass-through of a `*~`'s connection (HP52, FM07, FM08). `apply` removes them from the tree, as hvcc removes
+    /// them from the graph; only identities fed by a `*~` are listed, so no other patch's IR moves.
+    unwrap: std::collections::HashSet<usize>,
 }
 
 /// What a `*~`'s single hvcc outlet connection lands on.
 enum FmaTarget {
-    /// An `__add~f` with this memo key: hvcc builds `__fma~f`.
-    Add(usize),
+    /// An `__add~f` with this memo key: hvcc builds `__fma~f`. The second field is the node (a `+~` or an identity
+    /// split) whose own outlet connections must be >= 1 when fma_replacement runs (FM07); `None` for a cascade add of
+    /// a fan-in, which always feeds its inlet.
+    Add(usize, Option<usize>),
     /// `__sub~f` inlet 0: hvcc builds `__fms~f` = `(a*b)-c`, value-identical to
     /// pdlang's `fmul`+`fsub` (no rewrite).
     Fms,
@@ -344,28 +350,138 @@ enum FmaTarget {
     None,
 }
 
+/// One hvcc connection while [`HvReduce`] replays `HeavyGraph.reduce` on the signal binops (cycle 98).
+#[derive(Clone, Debug)]
+struct HvConn {
+    src: usize,
+    dst: usize,
+    dst_inlet: usize,
+    /// The patch edge that stands for the connection in `InletOrder`: its own edge or, for a connection re-routed
+    /// through an identity binop, the identity's own outlet edge to the same destination.
+    edge: usize,
+    /// The identity binops the connection was re-routed through.
+    via: Vec<usize>,
+    alive: bool,
+}
+
+/// Cycle 98 (w2-fma, B-OP7; quotes `harness/evidence/fma-cycle98/hvcc_quotes98.txt` FM01-FM10, hvcc's C measured in
+/// `hvcc_c98.txt`): the connections a `*~` has when `fma_replacement` counts them. hvcc's `reduce` walks the object dict in
+/// insertion order (pd2hv's ordinal order, per graph) and, for each signal binop (`*~ +~ -~ /~ max~ min~`):
+///
+/// * no outlet connection at that moment -> the object is removed with its connections (FM01-FM03), so the binop's feeders
+///   lose that outlet. A dead chain keeps every member reduced before its consumer was removed (fb02 fb06 fb07);
+/// * an identity (`+~ 0`, `-~ 0`, `*~ 1`, `/~ 1`; a bare `+~` is `+~ 0`) with exactly one left connection -> the object is
+///   removed and its feeder's connection is replaced by one copy per outlet connection of the identity (HP52, FM08).
+///
+/// Everything else keeps its connections: a lib graph such as `snapshot~` (`__sample~f`, FM04, FM05) is kept and scheduled
+/// even when its outlet is unconnected (FM06), so a connection into it is a live outlet connection. A connection between two
+/// canvases ends in a kept `__outlet` / `__inlet` let, so the removal of the node behind it never takes the connection away
+/// (a mul in the parent that feeds a sub-patch's `inlet~` fan-in still fuses into the cascade add, which lives in the parent:
+/// s62d_sub_filter). A `*~ 0` (`dropped`) is left to the callers, which refuse a `*~` that feeds one.
+struct HvReduce {
+    conns: Vec<HvConn>,
+}
+
+fn canvas_of_node(n: usize) -> usize {
+    n / pdparse::SUB_BASE
+}
+
+impl HvReduce {
+    fn build(patch: &Patch, io: &InletOrder) -> HvReduce {
+        let mut conns: Vec<HvConn> = patch
+            .edges
+            .iter()
+            .enumerate()
+            .map(|(i, e)| HvConn {
+                src: e.src_node,
+                dst: e.dst_node,
+                dst_inlet: e.dst_inlet,
+                edge: i,
+                via: Vec::new(),
+                alive: true,
+            })
+            .collect();
+        let cross = |c: &HvConn| canvas_of_node(c.src) != canvas_of_node(c.dst);
+        let mut order: Vec<&pdparse::Node> = patch
+            .nodes
+            .iter()
+            .filter(|n| matches!(n.name.as_str(), "*~" | "+~" | "-~" | "/~" | "max~" | "min~"))
+            .collect();
+        order.sort_by_key(|n| n.index);
+        for n in order {
+            if io.dropped.contains(&n.index) {
+                continue;
+            }
+            let outs: Vec<usize> = (0..conns.len())
+                .filter(|&c| conns[c].alive && conns[c].src == n.index)
+                .collect();
+            if outs.is_empty() {
+                // FM01: no outlet connection when its turn comes -> removed with its connections.
+                for c in conns.iter_mut() {
+                    if c.alive && c.dst == n.index && canvas_of_node(c.src) == canvas_of_node(c.dst)
+                    {
+                        c.alive = false;
+                    }
+                }
+                continue;
+            }
+            let identity = match binop_scalar_arg(patch, n) {
+                Some(k) => match n.name.as_str() {
+                    "+~" | "-~" => k == 0.0,
+                    "*~" | "/~" => k == 1.0,
+                    _ => false,
+                },
+                None => false,
+            };
+            if !identity || io.ident_split.contains(&n.index) {
+                continue;
+            }
+            let left: Vec<usize> = (0..conns.len())
+                .filter(|&c| conns[c].alive && conns[c].dst == n.index && conns[c].dst_inlet == 0)
+                .collect();
+            if left.len() != 1 || cross(&conns[left[0]]) {
+                continue;
+            }
+            // HP52 / FM08: the feeder's connection is replaced by one copy per outlet connection of the identity.
+            let c = conns[left[0]].clone();
+            conns[left[0]].alive = false;
+            for &o in &outs {
+                let v = conns[o].clone();
+                conns[o].alive = false;
+                let mut via = c.via.clone();
+                via.push(n.index);
+                via.extend(v.via.iter().copied());
+                conns.push(HvConn {
+                    src: c.src,
+                    dst: v.dst,
+                    dst_inlet: v.dst_inlet,
+                    edge: v.edge,
+                    via,
+                    alive: true,
+                });
+            }
+        }
+        HvReduce { conns }
+    }
+
+    /// The outlet connections `src` has once `reduce` is done.
+    fn outs(&self, src: usize) -> Vec<&HvConn> {
+        self.conns
+            .iter()
+            .filter(|c| c.alive && c.src == src)
+            .collect()
+    }
+}
+
 impl FmaPlan {
     pub(super) fn build(patch: &Patch, srp: &SendRecvPlan) -> FmaPlan {
         let mut plan = FmaPlan::default();
         let io = &srp.inlet_order;
+        let sim = HvReduce::build(patch, io);
         let mut nodes: Vec<&pdparse::Node> = patch.nodes.iter().collect();
         nodes.sort_by_key(|n| n.index);
         let is_sink = |n: &pdparse::Node| {
             n.name == "dac~" || n.name == "delwrite~" || sendrecv_class(&n.name) == Some(true)
-        };
-        // A binop hvcc reduces to a pass-through (identity arg, one left edge).
-        let passthrough = |n: &pdparse::Node| -> bool {
-            match binop_scalar_arg(patch, n) {
-                Some(k) => {
-                    let ident = match n.name.as_str() {
-                        "+~" | "-~" => k == 0.0,
-                        "*~" | "/~" => k == 1.0,
-                        _ => false,
-                    };
-                    ident && !io.ident_split.contains(&n.index)
-                }
-                None => false,
-            }
         };
         for m in &nodes {
             if m.name != "*~" {
@@ -380,13 +496,11 @@ impl FmaPlan {
             if !is_mul {
                 continue;
             }
-            let outs: Vec<usize> = (0..patch.edges.len())
-                .filter(|&i| patch.edges[i].src_node == m.index)
-                .collect();
+            // Cycle 98: the connections hvcc has AFTER its reduce (dead binops removed, identities passed through).
+            let outs = sim.outs(m.index);
             let mut unverified: Option<String> = None;
-            for &i in &outs {
-                let e = &patch.edges[i];
-                let d = match patch.node(e.dst_node) {
+            for c in &outs {
+                let d = match patch.node(c.dst) {
                     Some(d) => d,
                     None => continue,
                 };
@@ -397,16 +511,28 @@ impl FmaPlan {
                          connections: the resulting fma_replacement is not verified",
                         m.index, d.index
                     ));
-                } else if passthrough(d) {
+                } else if Self::fanin_reroute_unproven(patch, io, m, c) {
                     unverified = Some(format!(
-                        "*~ (node {}) feeds the identity pass-through {} (node {}): hvcc re-routes \
-                         the connection before fma_replacement; that shape is not verified",
-                        m.index, d.name, d.index
+                        "*~ (node {}) reaches a fan-in at {} (node {}) through the identity {} \
+                         reduced {} it: hvcc appends the re-routed connection at that moment, and \
+                         the order of that sum is not verified",
+                        m.index,
+                        d.name,
+                        d.index,
+                        c.via
+                            .iter()
+                            .map(|v| format!("node {}", v))
+                            .collect::<Vec<_>>()
+                            .join(" and "),
+                        if c.via.len() == 1 { "before" } else { "around" }
                     ));
-                } else if dangling {
+                } else if dangling && d.name != "snapshot~" {
+                    // A binop with no outlet is removed (its connection is gone), a `snapshot~` is kept (FM04-FM06).
+                    // hvcc's treatment of any other dead object is not verified.
                     unverified = Some(format!(
-                        "*~ (node {}) feeds {} (node {}) which has no outgoing edge: hvcc's pruning \
-                         before fma_replacement is not verified",
+                        "*~ (node {}) feeds {} (node {}) which has no outgoing edge: whether hvcc \
+                         keeps that dead object before fma_replacement is not verified (only a \
+                         `snapshot~` and a binop are)",
                         m.index, d.name, d.index
                     ));
                 }
@@ -415,18 +541,54 @@ impl FmaPlan {
                 plan.errors.insert(m.index, msg);
                 continue;
             }
+            for c in &outs {
+                plan.unwrap.extend(c.via.iter().copied());
+            }
             if outs.len() != 1 {
                 continue; // fan-out (or no outlet): hvcc does not fuse.
             }
-            let i = outs[0];
-            let e = &patch.edges[i];
-            let target = Self::target(patch, io, i, e);
-            if let FmaTarget::Add(key) = target {
-                // An add already consumed by a lower-index mul is gone.
-                plan.fused.entry(key).or_insert(m.index);
+            let c = outs[0];
+            let target = Self::target(patch, io, c.edge, &patch.edges[c.edge]);
+            if let FmaTarget::Add(key, node) = target {
+                // The add needs an outlet connection of its own when fma_replacement runs (FM07, fb10).
+                if node.map(|n| !sim.outs(n).is_empty()).unwrap_or(true) {
+                    // An add already consumed by a lower-index mul is gone.
+                    plan.fused.entry(key).or_insert(m.index);
+                }
             }
         }
         plan
+    }
+
+    /// A `*~` connection re-routed through identity binops into a signal fan-in. hvcc appends the new connection to the
+    /// destination's list when the identity is reduced (FM09), and again when the `*~` itself is reduced if that comes
+    /// later; `InletOrder` models the first only. The one case it covers is a single identity reduced AFTER the `*~`.
+    fn fanin_reroute_unproven(
+        patch: &Patch,
+        io: &InletOrder,
+        m: &pdparse::Node,
+        c: &HvConn,
+    ) -> bool {
+        if c.via.is_empty() {
+            return false;
+        }
+        let list = |inlet: usize| Self::signal_edges(patch, io, c.dst, inlet).len();
+        let n = list(c.dst_inlet).max(list(IDENT_REST_INLET));
+        n > 1 && !(c.via.len() == 1 && c.via[0] > m.index)
+    }
+
+    /// The signal connections into `(dst, inlet)` in hvcc's order (see `InletOrder`): what `cascade_expansion` sums.
+    fn signal_edges(patch: &Patch, io: &InletOrder, dst: usize, inlet: usize) -> Vec<usize> {
+        io.edges(dst, inlet)
+            .iter()
+            .copied()
+            .filter(|&x| {
+                patch
+                    .node(patch.edges[x].src_node)
+                    .map(pdparse::sig_src_node)
+                    .unwrap_or(false)
+            })
+            .collect()
     }
 
     /// Classify the destination of the `*~` outlet edge `i` (= `e`).
@@ -440,14 +602,16 @@ impl FmaPlan {
         } else {
             return FmaTarget::None;
         };
-        let list = io.edges(e.dst_node, li);
+        // Only the SIGNAL connections of the inlet are summed by cascade_expansion (`cc = [c ... if c.is_signal]`, hvcc
+        // HeavyGraph.py:655): a `snapshot~` inlet 0 also takes the control bang. Cycle 98 (fe01, _LICH_Margot_Chorus).
+        let list = Self::signal_edges(patch, io, e.dst_node, li);
         if list.len() > 1 {
             // A cascade `__add~f`: c0 and c1 share the first add (key j = 1).
             let j = list.iter().position(|x| *x == i).unwrap_or(0).max(1);
-            return FmaTarget::Add(fanin_add_key(e.dst_node, li, j));
+            return FmaTarget::Add(fanin_add_key(e.dst_node, li, j), None);
         }
         if io.ident_split.contains(&e.dst_node) {
-            return FmaTarget::Add(e.dst_node);
+            return FmaTarget::Add(e.dst_node, Some(e.dst_node));
         }
         let d = match patch.node(e.dst_node) {
             Some(d) => d,
@@ -456,9 +620,10 @@ impl FmaPlan {
         let k = binop_scalar_arg(patch, d);
         match d.name.as_str() {
             "+~" => match k {
-                Some(k) if k != 0.0 => FmaTarget::Add(d.index),
-                Some(_) => FmaTarget::None, // pass-through (rejected above)
-                None if d.args.is_empty() => FmaTarget::Add(d.index),
+                Some(k) if k != 0.0 => FmaTarget::Add(d.index, Some(d.index)),
+                // An identity `+~ 0`: the connection never lands here, `HvReduce` re-routed it past the node.
+                Some(_) => FmaTarget::None,
+                None if d.args.is_empty() => FmaTarget::Add(d.index, Some(d.index)),
                 None => FmaTarget::None,
             },
             "-~" if e.dst_inlet == 0 => FmaTarget::Fms,
@@ -469,7 +634,26 @@ impl FmaPlan {
     /// Rewrite a resolved tree: every planned `Add(key, Mul(m, a, b), c)` (mul
     /// on either side) becomes `Fma(key, a, b, c)`; a `*~` with an unverified
     /// shape is a hard error.
+    /// Cycle 98: remove the identity binops hvcc passes a `*~`'s connection through (`unwrap`): `x + 0`, `x - 0`,
+    /// `x * 1`, `x / 1` with a creation-arg scalar become `x`. Anything that is not exactly that shape is left alone.
+    fn strip(&self, mut sig: Signal) -> Signal {
+        loop {
+            sig = match sig {
+                Signal::Add(ni, l, BinRight::Scalar(_))
+                | Signal::Sub(ni, l, BinRight::Scalar(_))
+                | Signal::Mul(ni, l, BinRight::Scalar(_))
+                | Signal::Div(ni, l, BinRight::Scalar(_))
+                    if self.unwrap.contains(&ni) =>
+                {
+                    *l
+                }
+                other => return other,
+            };
+        }
+    }
+
     pub(super) fn apply(&self, sig: Signal) -> Result<Signal, String> {
+        let sig = self.strip(sig);
         let bx = |s: Box<Signal>| -> Result<Box<Signal>, String> { Ok(Box::new(self.apply(*s)?)) };
         let br = |r: BinRight| -> Result<BinRight, String> {
             Ok(match r {
@@ -487,7 +671,13 @@ impl FmaPlan {
             Signal::Add(key, l, r) => match self.fused.get(&key) {
                 None => Signal::Add(key, bx(l)?, br(r)?),
                 Some(&m) => {
-                    let (a, b, c) = match (*l, r) {
+                    // The `*~` may reach the add through identity binops hvcc removed (cycle 98): look through them.
+                    let l = self.strip(*l);
+                    let r = match r {
+                        BinRight::Signal(rs) => BinRight::Signal(Box::new(self.strip(*rs))),
+                        scalar => scalar,
+                    };
+                    let (a, b, c) = match (l, r) {
                         (Signal::Mul(mi, a, b), c) if mi == m => (a, b, c),
                         (l, BinRight::Signal(rs)) => match *rs {
                             Signal::Mul(mi, a, b) if mi == m => {
