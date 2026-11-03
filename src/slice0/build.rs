@@ -266,6 +266,8 @@ fn build_graph_module<'ctx>(
     // Cycle 92 (B84 (f), quotes92 BN17-BN22): hvcc's hv2ir rejects a connection into / out of a let a cyclone bitwise
     // abstraction does not have; checked before the message-edge drop below.
     crate::control::check_cyclone_bitwise_lets(&hvi)?;
+    // Cycle 99 (w1-pow, quotes99 PW15): the same for a `pow~` (two inlets, one outlet; hvcc's C for pw33).
+    crate::control::check_pow_lets(&hvi)?;
     let cyc = crate::control::drop_cyclone_bitwise_messages(&hvi);
     // Cycle 82 (B78 BF-24): a message into a plain [inlet~] of rpole~ rzero~ rzero_rev~ cpole~ czero~ czero_rev~ (or
     // bp~'s inlet 0) goes nowhere in hvcc: dropped, with one warning per object on stderr.
@@ -275,7 +277,8 @@ fn build_graph_module<'ctx>(
     }
     // Cycle 83 (B78 BF-5): pd2hv's warning for a non-number first argument of `-~` `/~` `max~` `min~` (k = 0,
     // set by insert_binop_vars below).
-    for w in crate::control::binop_arg_warnings(&cyc) {
+    // Cycle 99: + `pow~` (the same PdBinopObject, quotes99 PW02).
+    for w in crate::control::vanilla_binop_arg_warnings(&cyc) {
         eprintln!("{}", w);
     }
     // Cycle 57 (B65 a): a control-only inlet of a cyclone comparison gets pd2hv's `var` (sig~).
@@ -285,7 +288,8 @@ fn build_graph_module<'ctx>(
     // Cycle 97 (w2-hpsig): a `lop~` whose inlet 0 takes control edges only gets PdLibSignalGraph's `var 0` in front of it.
     let cyc = crate::control::expand_lop_controls(&cyc);
     // Cycle 59 (B67, B65 e): a control-only inlet of a VANILLA signal binop gets pd2hv's `var` too.
-    let cyc = crate::control::insert_binop_vars(&cyc);
+    // Cycle 99: + `pow~` (insert_vanilla_binop_vars; the legacy insert_binop_vars leaves a `pow~` as it was).
+    let cyc = crate::control::insert_vanilla_binop_vars(&cyc);
     let desugared = crate::control::desugar_gui(&cyc);
     let patch = &desugared;
     let m = build_graph_module_inner(ctx, name, patch, noise_seeds, abi, max_sr)?;

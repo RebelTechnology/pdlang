@@ -239,7 +239,11 @@ impl InletOrder {
                 }
                 continue;
             }
-            if !matches!(n.name.as_str(), "*~" | "+~" | "-~" | "/~" | "max~" | "min~") {
+            // Cycle 99: + `pow~` (the same HLangBinop, quotes99 PW05; never an identity: PW07).
+            if !matches!(
+                n.name.as_str(),
+                "*~" | "+~" | "-~" | "/~" | "max~" | "min~" | "pow~"
+            ) {
                 continue;
             }
             if let Some(k) = binop_scalar_arg(patch, n) {
@@ -405,7 +409,12 @@ impl HvReduce {
         let mut order: Vec<&pdparse::Node> = patch
             .nodes
             .iter()
-            .filter(|n| matches!(n.name.as_str(), "*~" | "+~" | "-~" | "/~" | "max~" | "min~"))
+            .filter(|n| {
+                matches!(
+                    n.name.as_str(),
+                    "*~" | "+~" | "-~" | "/~" | "max~" | "min~" | "pow~"
+                )
+            })
             .collect();
         order.sort_by_key(|n| n.index);
         for n in order {
@@ -707,6 +716,7 @@ impl FmaPlan {
             Signal::Div(ni, l, r) => Signal::Div(ni, bx(l)?, br(r)?),
             Signal::Max(ni, l, r) => Signal::Max(ni, bx(l)?, br(r)?),
             Signal::Min(ni, l, r) => Signal::Min(ni, bx(l)?, br(r)?),
+            Signal::Pow(ni, l, r) => Signal::Pow(ni, bx(l)?, br(r)?),
             Signal::Cmp(ni, op, l, r) => Signal::Cmp(ni, op, bx(l)?, br(r)?),
             Signal::BitNot(ni, s) => Signal::BitNot(ni, bx(s)?),
             Signal::Atan2(ni, l, r) => Signal::Atan2(ni, bx(l)?, bx(r)?),
