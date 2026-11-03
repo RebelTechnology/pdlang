@@ -393,6 +393,29 @@ fn share_plan(s0: &QSim, s1: &QSim, o0: PassSide, o1: PassSide) -> Result<Shared
 /// Cycle 46: build the run-time queue plan of a control-only timed patch that the
 /// cycle-45 static timed path refused with TIMED_QUEUE_REFUSAL.
 pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
+    // Cycle 94 (B102): the receives that HAVE an in-patch sender are host receivers too. If that makes the build fail (more
+    // dispatch targets or statements than the queue bounds allow, a refusal in the larger dispatch program), the plan is built
+    // as it was before cycle 94 -- no patch that built then is refused now -- and the receives left out are recorded
+    // (`QueuePlan::no_host_input`): the compiler warns, and the send function answers 0 for their hashes, never 1.
+    let mut sent: Vec<(usize, String)> = Vec::new();
+    match build_queue_with(patch, true, &mut sent) {
+        Ok(q) => Ok(q),
+        Err(e) if !sent.is_empty() => {
+            let mut q = build_queue_with(patch, false, &mut Vec::new())?;
+            q.no_host_input = sent.into_iter().map(|(i, nm)| (i, nm, e.clone())).collect();
+            Ok(q)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// [`build_queue`] with the host receivers that have an in-patch sender (`sent_host`) or without them; `sent` collects the
+/// (user node, name) of those admitted as host receivers (filled whether or not the build then succeeds).
+fn build_queue_with(
+    patch: &Patch,
+    sent_host: bool,
+    sent: &mut Vec<(usize, String)>,
+) -> Result<QueuePlan, String> {
     // Cycle 87 (B39, MIDI half): a `;` remote send to a MIDI input receiver name is pd2hv's [msg] -> [s <name>]
     // (quotes midirecv-cycle87 RV19-RV21); every other `;` shape is unchanged.
     let lowered = lower_midi_remote_sends(patch);
@@ -497,14 +520,30 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
     let mut plain_host: Vec<(usize, String)> = Vec::new();
     // D102's proof rule runs on the patch BEFORE the libs are expanded (`runtime_named_sender`).
     let unproven = runtime_named_sender(patch);
-    for (i, nm) in plain_host_recvs(&p) {
-        if unproven {
-            break;
+    // Cycle 94 (B102): a receive WITH an in-patch sender is a host receiver too (hvcc's switch ignores senders, HR04 HR10 HR13;
+    // the host target runs the receive's connections as the in-patch `s` does, at the message's timestamp, HA01-HA03). It is
+    // no entry of `plain_host` (that list feeds the render ABI's "never fires" warning, which is false for a sent receive).
+    for (i, nm, is_sent) in plain_host_recvs_all(&p) {
+        if unproven && !is_sent {
+            continue;
+        }
+        if is_sent {
+            // Only a receive the USER wrote: a lib expansion's own internal `r $0-...` (poly, ...) is no entry point a host
+            // knows. `origin` holds the nodes the expansion synthesized.
+            if origin.contains_key(&i) || host_names.contains(&nm) {
+                continue;
+            }
+            sent.push((i, nm.clone()));
+            if !sent_host {
+                continue;
+            }
         }
         if !host_names.contains(&nm) {
             host_names.push(nm.clone());
             host_events.insert(nm.clone());
-            plain_host.push((origin.get(&i).map(|o| o.0).unwrap_or(i), nm));
+            if !is_sent {
+                plain_host.push((origin.get(&i).map(|o| o.0).unwrap_or(i), nm));
+            }
         }
     }
     host_names.sort();
@@ -1169,6 +1208,7 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
         host_nodes,
         params,
         plain_host,
+        no_host_input: Vec::new(),
         sig_cells,
         osc_cells,
         phasor_nodes,

@@ -337,6 +337,33 @@ fn build_graph_module_inner<'ctx>(
         // Cycle 93 (B-OP7 (c)): a receive nothing in the patch sends to is a HOST receiver on the ctx ABI
         // (`pdlang_send_message`); the render ABI (`pdlang_render`) has no host input, so there it never fires (D102's warning,
         // now true of the render ABI only). Stderr only: the emitted bytes are the same with or without it.
+        // Cycle 94 (B102): a receive that HAS an in-patch sender is host-addressable in hvcc too (it works in-patch here). On the
+        // ctx ABI a plan the run-time queue did not take exports no `pdlang_send_message` at all, so a host message to it cannot
+        // be sent: say so, once per name, with the queue's cause.
+        if matches!(abi, StateAbi::Ctx) {
+            for (i, name, cause) in &c.no_host_input {
+                let (cls, at) = crate::control::recv_label(patch, *i);
+                eprintln!(
+                    "pdlang: warning: control: `{}` (node {}): receive `{}` has an in-patch sender and hvcc also delivers host \
+                     messages to it, but this module has no host message input (no `pdlang_send_message`: the run-time control \
+                     queue does not take the patch: {})",
+                    cls, at, name, cause
+                );
+            }
+            // The run-time queue took the patch, but not with these receives as host targets (a queue bound): the module
+            // exports `pdlang_send_message` and answers 0 for their hashes.
+            if let Some(q) = &c.queue {
+                for (i, name, cause) in &q.no_host_input {
+                    let (cls, at) = crate::control::recv_label(patch, *i);
+                    eprintln!(
+                        "pdlang: warning: control: `{}` (node {}): receive `{}` has an in-patch sender and hvcc also delivers \
+                         host messages to it, but the run-time control queue cannot take it as a host receiver in this patch \
+                         (`pdlang_send_message` returns 0 for it): {}",
+                        cls, at, name, cause
+                    );
+                }
+            }
+        }
         if !matches!(abi, StateAbi::Ctx) {
             if let Some(q) = &c.queue {
                 for (i, name) in &q.plain_host {

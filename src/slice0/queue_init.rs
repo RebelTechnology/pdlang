@@ -948,6 +948,19 @@ fn build_queue_send<'ctx>(
             known = builder.build_or(known, hh, "known").unwrap();
         }
     }
+    // Cycle 94 (B102): a receive hvcc addresses by hash (it has an in-patch sender) that this plan could not make a host target:
+    // its hash is KNOWN, so the answer is 0 (not delivered), not the 1 of a hash nothing receives.
+    for (_, name, _) in &q.no_host_input {
+        let hh = builder
+            .build_int_compare(
+                IntPredicate::EQ,
+                hash,
+                i32t.const_int(crate::control::hv_hash_str(name) as u64, false),
+                "hr",
+            )
+            .unwrap();
+        known = builder.build_or(known, hh, "known").unwrap();
+    }
     let bnone = llctx.append_basic_block(f, "none");
     let bhave = llctx.append_basic_block(f, "have");
     let bfull = llctx.append_basic_block(f, "full");

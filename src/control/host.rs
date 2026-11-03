@@ -122,13 +122,19 @@ pub const HOST_RECV_SIGNAL_REFUSAL: &str = "a receive no object of the patch sen
 /// `send` whose right inlet is connected (the name then comes from a message). Judged on the patch BEFORE the queue expands
 /// its libs (an expanded `list store` is no longer recognisable).
 pub(super) fn runtime_named_sender(p: &Patch) -> bool {
-    p.nodes.iter().any(is_list_store)
-        || p.nodes.iter().any(|n| {
-            is_send_obj(n)
-                && p.edges
-                    .iter()
-                    .any(|e| e.dst_node == n.index && e.dst_inlet == 1)
-        })
+    p.nodes.iter().any(is_list_store) || send_right_inlet(p)
+}
+
+/// Cycle 94 (B102): is any `s` / `send` of `p` fed on its right inlet? hvcc REJECTS that connection (quotes hostall-cycle94 HA05:
+/// "Connections to the right inlet of a send object are not supported"); the static path refuses it with its own text. A patch with
+/// one has no host receivers at all, so the run-time queue never takes it first and never accepts what hvcc rejects.
+pub(super) fn send_right_inlet(p: &Patch) -> bool {
+    p.nodes.iter().any(|n| {
+        is_send_obj(n)
+            && p.edges
+                .iter()
+                .any(|e| e.dst_node == n.index && e.dst_inlet == 1)
+    })
 }
 
 /// Cycle 93 (B-OP7 (c)): the plain host receivers of `p`, as (first receive node of each name in file order, name): a
@@ -142,10 +148,29 @@ pub(super) fn runtime_named_sender(p: &Patch) -> bool {
 /// send to a name chosen at run time makes every receive unproven, so this returns nothing and the receives stay refused:
 /// a `list store` object (its `send` message), an `s` whose right inlet is connected, an `s` whose name is not a plain
 /// symbol, a message box whose `;` parts cannot be read.
+#[cfg(test)]
 pub(super) fn plain_host_recvs(p: &Patch) -> Vec<(usize, String)> {
-    if runtime_named_sender(p) {
+    plain_host_recvs_all(p)
+        .into_iter()
+        .filter(|(_, _, sent)| !*sent)
+        .map(|(i, nm, _)| (i, nm))
+        .collect()
+}
+
+/// Cycle 94 (B102): EVERY plain host receiver of `p`, as (first receive node of each name in file order, name, sent), where `sent`
+/// = a connected `s` / `send` or a `;` part of the patch sends to the name. hvcc's receiver switch does not look at senders
+/// (quotes hostr-cycle93 HR04 HR10 HR13), so a connected `r NAME` WITH an in-patch sender is host-addressable too; an in-patch
+/// send is a synchronous call (hostall-cycle94 HA01 HA02), a host message a queued one (HR16 HR17), so the host target runs the
+/// receive's connections exactly as the in-patch send does, at the host message's own timestamp.
+///
+/// D102's proof rule keeps its meaning for the receives it was about: a receive with NO in-patch sender is a host receiver only
+/// when "no sender" is PROVEN (no `list store`, no `s` with a connected right inlet, every `s` / `;` name readable); a receive
+/// WITH a sender needs no proof, so it is returned whatever else the patch holds.
+pub(super) fn plain_host_recvs_all(p: &Patch) -> Vec<(usize, String, bool)> {
+    if send_right_inlet(p) {
         return Vec::new();
     }
+    let mut unproven = runtime_named_sender(p);
     let mut senders: HashSet<String> = HashSet::new();
     for n in &p.nodes {
         if is_send_obj(n) {
@@ -154,17 +179,17 @@ pub(super) fn plain_host_recvs(p: &Patch) -> Vec<(usize, String)> {
                     Ok(nm) => {
                         senders.insert(nm);
                     }
-                    Err(_) => return Vec::new(),
+                    Err(_) => unproven = true,
                 }
             }
         } else if is_seq_msg(n) {
             match split_msg(n) {
                 Ok(sp) => senders.extend(sp.remote.into_iter().map(|(r, _)| r)),
-                Err(_) => return Vec::new(),
+                Err(_) => unproven = true,
             }
         }
     }
-    let mut out: Vec<(usize, String)> = Vec::new();
+    let mut out: Vec<(usize, String, bool)> = Vec::new();
     for n in &p.nodes {
         if !is_recv_obj(n)
             || !matches!(extern_decl(n), Ok(None))
@@ -173,11 +198,15 @@ pub(super) fn plain_host_recvs(p: &Patch) -> Vec<(usize, String)> {
             continue;
         }
         let Ok(nm) = bus_name(n) else { continue };
-        if senders.contains(&nm) || MIDI_IN_RECEIVERS.contains(&nm.as_str()) {
+        if MIDI_IN_RECEIVERS.contains(&nm.as_str()) {
             continue;
         }
-        if !out.iter().any(|(_, m)| *m == nm) {
-            out.push((n.index, nm));
+        let sent = senders.contains(&nm);
+        if !sent && unproven {
+            continue;
+        }
+        if !out.iter().any(|(_, m, _)| *m == nm) {
+            out.push((n.index, nm, sent));
         }
     }
     out
