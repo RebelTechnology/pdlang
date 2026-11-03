@@ -1963,6 +1963,13 @@ mod legacy {
             // SUB-canvas holds a `~` box takes the signal sub-patch flattening (hvcc's reading:
             // Compat::Hvcc only, so Compat::Pdparse stays pdparse::parse_patch, the S2 proof).
             true
+        } else if compat == Compat::Hvcc {
+            // Cycle 100 (B-OP7 (e) part 2, D3 narrowed): the `~` boxes are all in the ROOT canvas and every sub-canvas is
+            // control-only. The flat D3 parse would number the sub-patch's objects in the root and read its `#X connect`
+            // lines as root edges; hvcc numbers and connects each canvas on its own (quotes BD01, BC10, BC11, BC13), so the
+            // sub-patch flattens by the historical rule (`splice_child`), as in a file without `~` boxes. Compat::Hvcc only:
+            // Compat::Pdparse keeps the flat parse (the S2 proof). docs/DESIGN-parser.md D3.
+            false
         } else {
             return Ok(None);
         };
@@ -3534,6 +3541,22 @@ mod tests {
         assert!(pdparse::parse_patch(text).unwrap().arrays.is_empty());
     }
 
+    /// Cycle 100 (D3N, "D3 narrowed"): the files (path suffixes) `Compat::Hvcc` flattens that were read FLAT (D3) before,
+    /// because their `~` boxes are all in the root canvas and every sub-canvas is control-only. Measured by the driver on
+    /// hvcc's `tests/pd` (293), `libs/` (142) and the three corpora: one file. `test-02-fire.pd` is refused by the lowering
+    /// both before and after (`moses`: value computation), so it cannot be run against hvcc (docs/DESIGN-parser.md §2.18).
+    const D3N_CARRIERS: &[&str] = &["tests/pd/speed/test-02-fire.pd"];
+
+    /// Are all the `~` object boxes of `f` in its ROOT canvas (and at least one is there)?
+    fn tilde_only_in_root(f: &PdFile) -> bool {
+        let tilde = |c: &Canvas| {
+            c.items
+                .iter()
+                .any(|i| PdFile::item_class(i).is_some_and(|k| k.ends_with('~')))
+        };
+        f.canvases.first().is_some_and(tilde) && f.canvases.iter().skip(1).all(|c| !tilde(c))
+    }
+
     #[test]
     #[ignore]
     fn pdtree_corpus() {
@@ -3614,6 +3637,9 @@ mod tests {
         let mut d12_labels: Vec<String> = Vec::new();
         // Cycle 62 (S5): files Compat::Pdparse parses flat (D3) that Compat::Hvcc flattens.
         let mut s5_labels: Vec<String> = Vec::new();
+        // Cycle 100 (D3N, D3 narrowed): the part of `s5_labels` whose `~` boxes are all in the ROOT canvas (a control-only
+        // sub-patch, flattened by the historical rule since cycle 100).
+        let mut d3n_labels: Vec<String> = Vec::new();
         // S6 part 1 (cycle 48): load_patch_file per file
         let mut s6_loaded: Vec<String> = Vec::new();
         let mut s6_resolved_only: Vec<String> = Vec::new();
@@ -3696,6 +3722,9 @@ mod tests {
                     if let (Ok(pa), Ok(ph)) = (&a, &h) {
                         if f.canvases.len() > 1 && pa.nesting.is_empty() && !ph.nesting.is_empty() {
                             s5_labels.push(label.clone());
+                            if tilde_only_in_root(&f) {
+                                d3n_labels.push(label.clone());
+                            }
                         }
                     }
                     if !bits_eq(&h, &a) {
@@ -3863,11 +3892,12 @@ mod tests {
         expect_hv.dedup();
         s.push(format!(
             "S4 Compat::Hvcc vs Compat::Pdparse: different={} (in corpora {}); = the D1 + D2 carriers ({}) + \
-             the S5 carriers ({}, in corpora {}): {}; accept/reject changed={}",
+             the S5 carriers ({}, of which D3N = `~` boxes only in the root: {}; in corpora {}): {}; accept/reject changed={}",
             hv_differ.len(),
             in_corpora(&hv_differ),
             d12_labels.len(),
             s5_labels.len(),
+            d3n_labels.len(),
             in_corpora(&s5_labels),
             hv_labels == expect_hv,
             hv_reject_change.len()
@@ -3914,6 +3944,12 @@ mod tests {
                 .iter()
                 .map(|l| format!("{} [{}]", l, sets[l].join(","))),
         );
+        s.push("## D3N: Compat::Pdparse flat (D3), Compat::Hvcc flattened, `~` boxes only in the root (cycle 100)".into());
+        s.extend(
+            d3n_labels
+                .iter()
+                .map(|l| format!("{} [{}]", l, sets[l].join(","))),
+        );
         s.push("## S6: loads user abstractions".into());
         s.extend(s6_loaded.iter().cloned());
         s.push("## S6: resolves `$` only (no abstraction)".into());
@@ -3954,6 +3990,24 @@ mod tests {
             0,
             "S5 must not change any corpus file (cycle 62 prediction): {:?}",
             s5_labels
+        );
+        // Cycle 100 (D3N): the carriers of the narrowed D3 are exactly the pinned ones. A file that joins them must be
+        // run through the sweep against hvcc (or explained) before it is added to D3N_CARRIERS.
+        let mut d3n_got: Vec<&str> = d3n_labels
+            .iter()
+            .map(|l| {
+                D3N_CARRIERS
+                    .iter()
+                    .find(|c| l.ends_with(**c))
+                    .copied()
+                    .unwrap_or(l.as_str())
+            })
+            .collect();
+        d3n_got.sort_unstable();
+        assert_eq!(
+            d3n_got, D3N_CARRIERS,
+            "the D3N carriers (a control-only `pd` sub-patch in a file whose `~` boxes are all in the root) changed; \
+             sweep the new file against hvcc, then pin it in D3N_CARRIERS"
         );
         assert!(
             hv_reject_change.is_empty(),
@@ -4165,14 +4219,303 @@ mod s5_cycle62_tests {
     }
 
     #[test]
-    fn s5_root_only_tilde_and_control_subpatch_keeps_d3() {
-        // `~` objects only at the ROOT, a control-only sub-patch: the historical D3 parse (no S5).
+    fn s5_root_only_tilde_and_control_subpatch_flattens_hvcc_only() {
+        // `~` objects only at the ROOT, a control-only sub-patch: cycle 62 kept the flat D3 parse (no S5); cycle 100
+        // (B-OP7 (e) part 2) flattens it by the historical rule under Compat::Hvcc, and only there.
         let t = "#N canvas 0 0 400 300 10;\n#X obj 10 10 osc~ 3;\n#N canvas 0 0 300 200 c 0;\n\
             #X obj 10 10 inlet;\n#X obj 10 40 outlet;\n#X connect 0 0 1 0;\n#X restore 10 50 pd c;\n\
             #X obj 10 90 dac~;\n#X connect 0 0 2 0;\n";
         let p = hv(t);
-        assert!(p.nesting.is_empty());
-        assert_eq!(p, pdparse::parse_patch(t).unwrap());
+        assert!(!p.nesting.is_empty());
+        assert!(p
+            .nodes
+            .iter()
+            .all(|n| n.name != "inlet" && n.name != "outlet"));
+        let f = PdFile::parse("t.pd", t);
+        let pd = f.to_patch(Compat::Pdparse).unwrap();
+        assert!(pd.nesting.is_empty());
+        assert_eq!(pd, pdparse::parse_patch(t).unwrap());
+    }
+}
+
+/// Cycle 100 (w1-d3, B-OP7 (e) part 2): a control-only `pd` sub-patch in a file whose `~` objects are all in the
+/// ROOT canvas is flattened by the historical rule under `Compat::Hvcc` instead of being read FLAT (D3). Quotes:
+/// `harness/evidence/d3-cycle100/hvcc_quotes100.txt` (BD01-BD09, PE01-PE06) and cycle 99's BC06, BC07, BC10, BC11, BC13.
+#[cfg(test)]
+mod d3_cycle100_tests {
+    use super::*;
+    use crate::pdparse::SUB_BASE;
+
+    /// The miniature of FmPerc / Kick_Drum (cycle 99's `f99b_b05`): `r gate`, `osc~ -> *~ -> dac~`, and a control `pd ctl`
+    /// (`inlet -> outlet`) wired from the receive.
+    const B05: &str = "#N canvas 0 0 600 400 10;\n#X obj 10 10 r gate @hv_param 0 1 0.5;\n#X obj 10 40 osc~ 300;\n\
+        #X obj 10 90 *~;\n#X obj 10 130 dac~;\n#N canvas 0 0 450 300 ctl 0;\n#X obj 10 10 inlet;\n#X obj 10 40 f;\n\
+        #X obj 10 70 outlet;\n#X connect 0 0 2 0;\n#X restore 120 10 pd ctl;\n#X connect 0 0 4 0;\n#X connect 1 0 2 0;\n\
+        #X connect 2 0 3 0;\n#X connect 2 0 3 1;\n";
+
+    /// The same with a used sub-patch: `r gate -> pd ctl { inlet -> * 2 -> outlet } -> *~ right`.
+    const GAIN: &str = "#N canvas 0 0 600 400 10;\n#X obj 10 10 r gate @hv_param 0 1 0.5;\n#X obj 10 40 osc~ 300;\n\
+        #X obj 10 90 *~;\n#X obj 10 130 dac~;\n#N canvas 0 0 450 300 ctl 0;\n#X obj 10 10 inlet;\n#X obj 10 40 * 2;\n\
+        #X obj 10 70 outlet;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X restore 120 10 pd ctl;\n#X connect 0 0 4 0;\n\
+        #X connect 1 0 2 0;\n#X connect 4 0 2 1;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n";
+
+    /// A pd inside a pd (the inner one multiplies by 3, the outer adds 0.05), between a message box and `*~`'s right inlet.
+    const NESTED: &str = "#N canvas 0 0 600 400 10;\n#X obj 10 10 loadbang;\n#X msg 10 30 0.1;\n#X obj 10 90 osc~ 300;\n\
+        #X obj 10 130 *~;\n#X obj 10 170 dac~;\n#N canvas 0 0 450 300 outer 0;\n#X obj 10 10 inlet;\n\
+        #N canvas 0 0 300 200 inner 0;\n#X obj 10 10 inlet;\n#X obj 10 40 * 3;\n#X obj 10 70 outlet;\n#X connect 0 0 1 0;\n\
+        #X connect 1 0 2 0;\n#X restore 10 40 pd inner;\n#X obj 10 70 + 0.05;\n#X obj 10 100 outlet;\n#X connect 0 0 1 0;\n\
+        #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X restore 120 60 pd outer;\n#X connect 0 0 1 0;\n#X connect 1 0 5 0;\n\
+        #X connect 2 0 3 0;\n#X connect 5 0 3 1;\n#X connect 3 0 4 0;\n#X connect 3 0 4 1;\n";
+
+    /// Two sibling sub-patches in series.
+    const SIBLINGS: &str = "#N canvas 0 0 600 400 10;\n#X obj 10 10 loadbang;\n#X msg 10 30 0.1;\n#X obj 10 90 osc~ 300;\n\
+        #X obj 10 130 *~;\n#X obj 10 170 dac~;\n#N canvas 0 0 450 300 first 0;\n#X obj 10 10 inlet;\n#X obj 10 40 + 1;\n\
+        #X obj 10 70 outlet;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X restore 120 60 pd first;\n\
+        #N canvas 0 0 450 300 second 0;\n#X obj 10 10 inlet;\n#X obj 10 40 * 0.25;\n#X obj 10 70 outlet;\n#X connect 0 0 1 0;\n\
+        #X connect 1 0 2 0;\n#X restore 120 100 pd second;\n#X connect 0 0 1 0;\n#X connect 1 0 5 0;\n#X connect 5 0 6 0;\n\
+        #X connect 2 0 3 0;\n#X connect 6 0 3 1;\n#X connect 3 0 4 0;\n#X connect 3 0 4 1;\n";
+
+    /// The sub-patch's let objects are ranked by X, not by creation order (quote BD01): inlets R (x 100) then L (x 10),
+    /// outlets O2 (x 100) then O1 (x 10); L -> O2 and R -> O1. The box's inlet 0 is L, its outlet 0 is O1.
+    const LETS: &str = "#N canvas 0 0 600 400 10;\n#X obj 10 10 loadbang;\n#X msg 10 40 0.25;\n#X msg 120 40 0.75;\n\
+        #X obj 10 130 osc~ 300;\n#X obj 10 170 *~;\n#X obj 10 210 dac~;\n#N canvas 0 0 450 300 lets 0;\n\
+        #X obj 100 10 inlet;\n#X obj 10 10 inlet;\n#X obj 100 80 outlet;\n#X obj 10 80 outlet;\n#X connect 1 0 2 0;\n\
+        #X connect 0 0 3 0;\n#X restore 60 90 pd lets;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X connect 1 0 6 0;\n\
+        #X connect 2 0 6 1;\n#X connect 6 0 4 1;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 4 0 5 1;\n";
+
+    /// A signal through a control sub-patch's plain `inlet` / `outlet` (quote BD04: the inlet takes the signal type).
+    const THROUGH: &str = "#N canvas 0 0 600 400 10;\n#X obj 10 10 osc~ 300;\n#X obj 10 130 dac~;\n\
+        #N canvas 0 0 450 300 p 0;\n#X obj 10 10 inlet;\n#X obj 10 40 outlet;\n#X connect 0 0 1 0;\n#X restore 120 60 pd p;\n\
+        #X connect 0 0 2 0;\n#X connect 2 0 1 0;\n";
+
+    fn hv(t: &str) -> Patch {
+        parse_patch_file("t.pd", t).expect("parses")
+    }
+
+    fn idx(p: &Patch, name: &str) -> usize {
+        p.nodes.iter().find(|n| n.name == name).unwrap().index
+    }
+
+    fn has_edge(p: &Patch, s: usize, d: usize, i: usize) -> bool {
+        p.edges
+            .iter()
+            .any(|e| e.src_node == s && e.dst_node == d && e.dst_inlet == i)
+    }
+
+    /// The shared outcome: flattened (hvcc's one-canvas-per-numbering reading), no let object left in the graph.
+    fn flattened(p: &Patch) {
+        assert!(
+            !p.nesting.is_empty(),
+            "flattened: the canvas tree is recorded"
+        );
+        assert!(
+            p.nodes
+                .iter()
+                .all(|n| n.name != "inlet" && n.name != "outlet"),
+            "no control let object is left in the graph"
+        );
+    }
+
+    #[test]
+    fn b05_miniature_is_flattened_and_its_edges_are_the_roots_own() {
+        let p = hv(B05);
+        flattened(&p);
+        // hvcc: root edges 1->2, 2->3 twice; the sub-patch's own `inlet -> outlet` connects nothing to the root
+        // (the box's outlet is unconnected), and `f` is a loose node of the sub-patch (index SUB_BASE + 1).
+        let (osc, mul, dac) = (idx(&p, "osc~"), idx(&p, "*~"), idx(&p, "dac~"));
+        assert_eq!((osc, mul, dac), (1, 2, 3));
+        assert_eq!(p.edges.len(), 3, "{:?}", p.edges);
+        assert!(
+            has_edge(&p, osc, mul, 0) && has_edge(&p, mul, dac, 0) && has_edge(&p, mul, dac, 1)
+        );
+        assert_eq!(idx(&p, "f"), SUB_BASE + 1);
+        // Compat::Pdparse is untouched (the S2 proof): the flat parse, equal to parse_patch.
+        let f = PdFile::parse("t.pd", B05);
+        let flat = f.to_patch(Compat::Pdparse).unwrap();
+        assert!(flat.nesting.is_empty());
+        assert_eq!(flat, pdparse::parse_patch(B05).unwrap());
+        assert!(
+            flat.nodes.iter().any(|n| n.name == "inlet"),
+            "the flat read keeps the sub-patch's inlet in the root graph"
+        );
+    }
+
+    #[test]
+    fn a_used_control_subpatch_is_wired_through_its_lets() {
+        let p = hv(GAIN);
+        flattened(&p);
+        let (r, mul2, mulsig) = (idx(&p, "r"), idx(&p, "*"), idx(&p, "*~"));
+        assert_eq!(mul2, SUB_BASE + 1);
+        // r gate -> [pd ctl] inlet 0 -> [* 2] -> outlet 0 -> [*~] inlet 1, with no edge left on the box itself.
+        assert!(has_edge(&p, r, mul2, 0));
+        assert!(has_edge(&p, mul2, mulsig, 1));
+        assert!(
+            !has_edge(&p, r, 4, 0) && !has_edge(&p, 4, mulsig, 1),
+            "the box (node 4) is bypassed"
+        );
+    }
+
+    #[test]
+    fn nested_and_sibling_subpatches_chain_through() {
+        let p = hv(NESTED);
+        flattened(&p);
+        let msg = idx(&p, "msg");
+        let (m3, a, mulsig) = (idx(&p, "*"), idx(&p, "+"), idx(&p, "*~"));
+        assert!(
+            has_edge(&p, msg, m3, 0),
+            "msg -> outer inlet -> inner box -> inner inlet -> [* 3]"
+        );
+        assert!(
+            has_edge(&p, m3, a, 0),
+            "[* 3] -> inner outlet -> outer's [+ 0.05]"
+        );
+        assert!(
+            has_edge(&p, a, mulsig, 1),
+            "[+ 0.05] -> outer outlet -> [*~] inlet 1"
+        );
+        // the depths are hvcc's (BD09): the root is 1, the outer 2, the inner 3
+        let depth = |n: usize| p.nesting.get(&n).map(|(d, _)| *d);
+        assert_eq!((depth(a), depth(m3)), (Some(2), Some(3)));
+
+        let p = hv(SIBLINGS);
+        flattened(&p);
+        let msg = idx(&p, "msg");
+        let (plus, times, mulsig) = (idx(&p, "+"), idx(&p, "*"), idx(&p, "*~"));
+        assert!(
+            has_edge(&p, msg, plus, 0)
+                && has_edge(&p, plus, times, 0)
+                && has_edge(&p, times, mulsig, 1)
+        );
+        assert_ne!(
+            plus / SUB_BASE,
+            times / SUB_BASE,
+            "each sibling takes its own node-number block"
+        );
+    }
+
+    #[test]
+    fn lets_are_ranked_by_x_as_hvcc_does() {
+        let p = hv(LETS);
+        flattened(&p);
+        // msg 0.25 -> box inlet 0 = L (x 10) -> O2 (x 100) = box outlet 1 (unconnected); msg 0.75 -> box inlet 1 = R
+        // (x 100) -> O1 (x 10) = box outlet 0 -> [*~] inlet 1. So the 0.75 box reaches `*~`, the 0.25 box does not.
+        let msgs: Vec<&pdparse::Node> = p.nodes.iter().filter(|n| n.name == "msg").collect();
+        assert_eq!(msgs.len(), 2);
+        let mulsig = idx(&p, "*~");
+        let to_mul: Vec<usize> = msgs
+            .iter()
+            .filter(|m| has_edge(&p, m.index, mulsig, 1))
+            .map(|m| m.index)
+            .collect();
+        assert_eq!(to_mul.len(), 1, "{:?}", p.edges);
+        let reaching = msgs.iter().find(|m| m.index == to_mul[0]).unwrap();
+        assert_eq!(
+            reaching.index, 2,
+            "the 0.75 message (root ordinal 2) is the one that reaches [*~]"
+        );
+    }
+
+    #[test]
+    fn a_signal_through_a_plain_inlet_outlet_pair_is_one_edge() {
+        let p = hv(THROUGH);
+        flattened(&p);
+        assert!(
+            has_edge(&p, idx(&p, "osc~"), idx(&p, "dac~"), 0),
+            "{:?}",
+            p.edges
+        );
+        assert_eq!(p.edges.len(), 1);
+    }
+
+    /// The exits of the flatten rule that STAY: a sub-canvas the historical rule cannot take is still read flat, and
+    /// `Compat::Pdparse` reads every file here flat (it is `pdparse::parse_patch`, the S2 proof).
+    #[test]
+    fn the_other_flat_exits_stay_and_pdparse_is_unchanged() {
+        let array = B05.replace(
+            "#X obj 10 70 outlet;\n",
+            "#X obj 10 70 outlet;\n#X array tbl 3 float 3;\n",
+        );
+        let hv_obj = B05.replace(
+            "#X restore 120 10 pd ctl;",
+            "#X restore 120 10 pd @hv_obj bogus;",
+        );
+        let graph = B05.replace("#X restore 120 10 pd ctl;", "#X restore 120 10 graph;");
+        for (what, t) in [
+            ("array in the sub-canvas", &array),
+            ("unknown @hv_obj", &hv_obj),
+            ("graph restore", &graph),
+        ] {
+            let p = hv(t);
+            assert!(p.nesting.is_empty(), "{}: still the flat read", what);
+            let f = PdFile::parse("t.pd", t);
+            assert_eq!(
+                f.to_patch(Compat::Hvcc),
+                f.to_patch(Compat::Pdparse),
+                "{}",
+                what
+            );
+        }
+        for t in [B05, GAIN, NESTED, SIBLINGS, LETS, THROUGH] {
+            let f = PdFile::parse("t.pd", t);
+            let flat = f.to_patch(Compat::Pdparse).unwrap();
+            assert!(flat.nesting.is_empty());
+            assert_eq!(flat, pdparse::parse_patch(t).unwrap());
+        }
+    }
+
+    /// A `~` box in a SUB-canvas is still the S5 case (cycle 62), a file with no `~` box still the cycle-41 one.
+    #[test]
+    fn s5_and_the_tilde_free_case_are_untouched() {
+        let s5 = B05.replace("#X obj 10 40 f;", "#X obj 10 40 *~ 2;");
+        let p = hv(&s5);
+        assert!(!p.nesting.is_empty());
+        assert_eq!(idx(&p, "*~"), 2, "the root `*~` is node 2");
+        assert!(
+            p.nodes
+                .iter()
+                .any(|n| n.name == "*~" && n.index >= SUB_BASE),
+            "the sub-canvas `*~ 2` is flattened too"
+        );
+        let no_tilde = "#N canvas 0 0 400 300 10;\n#X obj 10 10 loadbang;\n#N canvas 0 0 300 200 c 0;\n#X obj 10 10 inlet;\n\
+            #X obj 10 40 outlet;\n#X connect 0 0 1 0;\n#X restore 10 50 pd c;\n#X connect 0 0 1 0;\n";
+        let h = hv(no_tilde);
+        assert!(!h.nesting.is_empty());
+        assert_eq!(h, pdparse::parse_patch(no_tilde).unwrap());
+    }
+
+    fn dir(tag: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
+        let base = std::env::var_os("KIROCREW_SCRATCH")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        let d = base.join(format!("pdtree_d3c100_{}_{}", tag, std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        for (n, t) in files {
+            std::fs::write(d.join(n), t).unwrap();
+        }
+        d
+    }
+
+    /// The abstraction path (`load_patch_file`, the S6 entry) asks the SAME `nested` (quote PE06): a control-only
+    /// abstraction beside root signal objects is inlined and flattened, where it used to be refused at the first instance.
+    #[test]
+    fn a_control_abstraction_beside_root_signal_objects_is_inlined_and_flattened() {
+        let root = "#N canvas 0 0 600 400 10;\n#X obj 10 10 loadbang;\n#X msg 10 40 0.3;\n#X obj 10 90 osc~ 300;\n\
+            #X obj 10 130 *~;\n#X obj 10 170 dac~;\n#X obj 120 60 d3sub;\n#X connect 0 0 1 0;\n#X connect 1 0 5 0;\n\
+            #X connect 2 0 3 0;\n#X connect 5 0 3 1;\n#X connect 3 0 4 0;\n#X connect 3 0 4 1;\n";
+        let sub = "#N canvas 0 0 450 300 10;\n#X obj 10 10 inlet;\n#X obj 10 40 * 2;\n#X obj 10 70 outlet;\n\
+            #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+        let d = dir("abs", &[("d3sub.pd", sub), ("main.pd", root)]);
+        let path = d.join("main.pd");
+        let p = load_patch_file(path.to_str().unwrap(), root).expect("loads");
+        flattened(&p);
+        let (msg, times, mulsig) = (idx(&p, "msg"), idx(&p, "*"), idx(&p, "*~"));
+        assert!(
+            has_edge(&p, msg, times, 0) && has_edge(&p, times, mulsig, 1),
+            "{:?}",
+            p.edges
+        );
+        let _ = std::fs::remove_dir_all(&d);
     }
 }
 
