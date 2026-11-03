@@ -1027,13 +1027,26 @@ pub fn param_coupling_failures(patch: &Patch) -> Vec<String> {
         } else {
             "a control edge into a signal object the queue does not drive"
         };
-        out.push(format!(
+        let mut text = format!(
             "{}: `{}` (node {}) outlet {} -> `{}` (node {}) inlet {}",
             kind, s.name, s.index, e.src_outlet, d.name, d.index, e.dst_inlet
-        ));
+        );
+        if d.name == "delread~" && e.dst_inlet == 0 && !is_signal_obj(s) {
+            text.push_str(DELREAD_TIME_REFUSAL);
+        }
+        out.push(text);
     }
     out
 }
+
+/// Cycle 97 (w2-hpsig, Pluck's `* -> delread~ inlet 0`, BACKLOG B86 (b), quotes `harness/evidence/hpsig-cycle97/hvcc_quotes97.txt`
+/// HP30-HP39): why a control message into `delread~`'s delay-time inlet is refused. In hvcc the message stores the milliseconds,
+/// reads the table's write-head word, re-seeks `__tabread~f` to `head - max(ms * sr / 1000, 1)` (a negative value wraps from the end
+/// of the table) and clears and re-arms two `__delay` timers that wrap the read head; pdlang's delay lines are a static schedule
+/// fixed at init (`docs/DESIGN-delay.md`) with no read-head cell the queue could set, and a delay beyond the line reads outside the
+/// table in hvcc.
+pub(super) const DELREAD_TIME_REFUSAL: &str = " (its delay-time inlet re-seeks the read head from the table's write head and re-arms two `__delay` \
+     timers in hvcc, libs/pd/delread~.pd; pdlang's delay lines are a static schedule fixed at init, so a run-time delay time is not lowered: B86 (b))";
 
 /// Cycle 67 (w1-fm3 step 1): [`PARAM_SIGNAL_REFUSAL`] (kept, B26) with the true cause appended: `cause` is the
 /// failing coupling ([`param_coupling_failures`]'s first) or the class check's / queue's own refusal.
