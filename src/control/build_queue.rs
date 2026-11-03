@@ -511,8 +511,13 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
     for n in &p.nodes {
         if is_recv_obj(n) {
             let nm = qbus_name(n)?;
-            // An unsent receive with NO outgoing connection is no receiver in hvcc (quotes HR03: removed): refused as before.
-            if !senders.contains(&nm) && !host_names.contains(&nm) {
+            // A receive that no `s` / `;` sends to and that is no host receiver is refused: a host or run-time input pdlang
+            // cannot prove away (D102). One with NO outgoing connection is no receiver in hvcc at all (quotes HR03: removed), so
+            // it cannot do anything, whoever sends to it: it is accepted as inert (the old text blamed host input for it).
+            if !senders.contains(&nm)
+                && !host_names.contains(&nm)
+                && p.edges.iter().any(|e| e.src_node == n.index)
+            {
                 return Err(cerr(n, QUEUE_HOST_REFUSAL));
             }
         }

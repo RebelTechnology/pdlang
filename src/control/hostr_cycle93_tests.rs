@@ -51,6 +51,25 @@ fn which_receives_are_host_receivers() {
     assert!(names(&p).is_empty());
 }
 
+/// An unsent receive with no outgoing connection is no receiver in hvcc (HR03): the queue accepts it as inert (it was refused as
+/// "host input"), and it makes no host target; a connected one beside it still does.
+#[test]
+fn an_unconnected_receive_is_inert_on_the_queue() {
+    let p = pp(
+        "#X obj 0 0 loadbang;\n#X obj 0 0 print a;\n#X obj 0 0 r zz;\n#X obj 0 0 r yy;\n#X obj 0 0 print y;\n\
+         #X connect 0 0 1 0;\n#X connect 3 0 4 0;\n",
+    );
+    let q = build_queue(&p).expect("lowers");
+    assert_eq!(q.plain_host, vec![(3, "yy".to_string())]);
+    assert!(!q.targets.iter().any(|t| t.host == Some(hv_hash_str("zz"))));
+    assert!(q.targets.iter().any(|t| t.host == Some(hv_hash_str("yy"))));
+    // all-unconnected: nothing is a host receiver, and the queue still lowers it
+    let p =
+        pp("#X obj 0 0 loadbang;\n#X obj 0 0 print a;\n#X obj 0 0 r zz;\n#X connect 0 0 1 0;\n");
+    let q = build_queue(&p).expect("lowers");
+    assert!(q.plain_host.is_empty() && q.targets.iter().all(|t| t.host.is_none()));
+}
+
 /// D102's proof rule is unchanged: anything that can send to a name chosen at run time keeps every receive unproven (it stays
 /// refused on the queue, with the old text).
 #[test]
