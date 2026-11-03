@@ -346,6 +346,7 @@ full () {
   quick
   build_candidates
   cli_hygiene
+  example_run "$BIN"
   ref_cmps
   parity "native" "$NATIVE_CAND"
   parity_wasm
@@ -1097,10 +1098,44 @@ fm_gate () {
   say "fm-gate tier: PASS"
 }
 
+# example tier (cycle 98, task 98.1; docs/USER-GUIDE.md): the user guide is RUN, not just written. examples/check_example.py
+#  * runs every `sh gate` / `sh gate-fail` block of docs/USER-GUIDE.md from the repo root with `pdlang` = $bin (the host program of
+#    examples/host-c built for native, wasm32 (run under wasmtime) and thumbv7em (linked) by the guide's own commands), compares each
+#    `text gate-expect` block with the command's output, and checks that a gate-fail command exits 1 and writes no output file;
+#  * compares the audio the native and the wasm32 host programs wrote, byte for byte, with the harness path on the same patch,
+#    parameter events and block count (pdlang render-emit-ctx[-wasm] + harness/pdlang_param_shim.c), plus the print trace, and
+#    requires a render with other parameter values to differ (so the comparison cannot pass vacuously);
+#  * runs `harness/gen_objects.py --check` (docs/OBJECTS.md equals the page generated from STATUS.md) and checks that a stale copy fails.
+# Regenerate the page after editing STATUS.md: python3 harness/gen_objects.py > docs/OBJECTS.md
+example_run () {
+  local bin="$1" t0 rc
+  t0=$(date +%s)
+  say "example: docs/USER-GUIDE.md commands + examples/host-c vs the harness render + docs/OBJECTS.md (examples/check_example.py)"
+  cd "$ROOT" || fail "no repo root"
+  python3 "$ROOT/examples/check_example.py" --repo "$ROOT" --pdlang "$bin" --out "$KIROCREW_SCRATCH/pdlang_example" \
+    --wasmtime "$WASMTIME" --wasi-sdk "$WASI_SDK"
+  rc=$?
+  echo "example wall time: $(( $(date +%s) - t0 )) s"
+  [ $rc -eq 0 ] || fail "example: a guide command, the host example's output, or docs/OBJECTS.md is wrong (check_example.py rc=$rc)"
+  echo "example: PASS"
+}
+
+example () {
+  versions
+  cd "$SRC" || fail "no Project dir"
+  say "cargo build"
+  cargo build || fail "cargo build failed"
+  BIN="$CARGO_TARGET_DIR/debug/pdlang"
+  [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
+  example_run "$BIN"
+  say "example tier: PASS"
+}
+
 case "${1:-}" in
   quick) quick ;;
   fm-gate) fm_gate ;;
   forms-gate) forms_gate ;;
+  example) example ;;
   full)  full ;;
   bench) bench ;;
   fm) shift; fm "$@" ;;
@@ -1115,5 +1150,5 @@ case "${1:-}" in
   midivec) shift; midivec "$@" ;;
   cyclone) shift; cyclone "$@" ;;
   paramvec) shift; paramvec "$@" ;;
-  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|plib-gate [plib_report.py args]|fm-gate|forms-gate|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|cyclone [control_vectors.py args]|midivec [midi_vectors.py args]|paramvec [param_vectors.py args]}" >&2; exit 2 ;;
+  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|plib-gate [plib_report.py args]|fm-gate|forms-gate|example|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|cyclone [control_vectors.py args]|midivec [midi_vectors.py args]|paramvec [param_vectors.py args]}" >&2; exit 2 ;;
 esac

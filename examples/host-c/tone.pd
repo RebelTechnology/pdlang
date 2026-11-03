@@ -3,7 +3,9 @@
 #X obj 30 70 osc~;
 #X obj 30 120 *~ 0.25;
 #X obj 30 170 dac~;
+#X obj 200 70 print Freq;
 #X connect 0 0 1 0;
+#X connect 0 0 4 0;
 #X connect 1 0 2 0;
 #X connect 2 0 3 0;
 #X connect 2 0 3 1;

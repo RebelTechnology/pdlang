@@ -48,8 +48,10 @@ arm)
   gcc=arm-none-eabi-gcc
   [ -n "${ARM_GNU_BIN:-}" ] && gcc="$ARM_GNU_BIN/arm-none-eabi-gcc"
   "$pdlang" -c -emit-header --target=thumbv7em-none-eabihf "$here/tone.pd" -o "$dir/tone.o"
+  # nosys.specs lets the stdio-using main.c link without a board support package (its stubs warn
+  # that _open, _write, ... do nothing); the host.elf is linked, not run: a real firmware has its own.
   "$gcc" -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 --specs=nosys.specs -O2 \
-    -I"$dir" -o "$dir/host.elf" "$here/main.c" "$dir/tone.o" -lm
+    -Wl,--no-warnings -Wl,--no-warn-execstack -I"$dir" -o "$dir/host.elf" "$here/main.c" "$dir/tone.o" -lm
   ;;
 esac
 echo "built $dir"

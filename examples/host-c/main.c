@@ -6,7 +6,8 @@
  * Renders <numBlocks> blocks of <blockSize> frames of tone.pd at <sampleRate>. The host sets the
  * patch's host parameter "Freq" to <freqA> before the first block and to <freqB> before block
  * numBlocks/2, and writes every block to <out.f32> as raw 32-bit floats: the block's left channel,
- * then its right channel (the layout pdlang_process fills). It prints what it finds on stdout.
+ * then its right channel (the layout pdlang_process fills). The patch's [print Freq] reaches the
+ * host through pdlang_host_print, which prints it on stdout.
  *
  * tone.h is written by `pdlang -emit-header`; it declares exactly the entry points of tone.o.
  * The contract behind each call is docs/STATE-ABI.md.
@@ -18,6 +19,26 @@
 #include <string.h>
 
 #include "tone.h"
+
+static double g_sr = 0;
+
+/* The patch contains a [print], so the object calls this function and the host must define it
+ * (the header lists it under "The host must define these"). ts_samples is the time of the message
+ * in samples since pdlang_init. The host formats the text: the object never does. */
+void pdlang_host_print(void *ctx, const char *label, uint32_t ts_samples, const pdlang_atom *atoms,
+                       int32_t n) {
+  (void)ctx;
+  printf("[@ %.3f] %s:", (double)(float)(1000.0 * (double)ts_samples / g_sr), label);
+  for (int32_t i = 0; i < n; ++i) {
+    if (atoms[i].type == 0)
+      printf(" bang");
+    else if (atoms[i].type == 1)
+      printf(" %g", (double)atoms[i].f);
+    else
+      printf(" %s", atoms[i].s);
+  }
+  printf("\n");
+}
 
 /* Set the host parameter with the given hash. Returns 0 when the patch refused the message. */
 static int set_param(void *ctx, uint32_t hash, float value) {
@@ -41,6 +62,7 @@ int main(int argc, char **argv) {
     fprintf(stderr, "bad sample rate, block size or block count\n");
     return 2;
   }
+  g_sr = sr;
 
   /* 1. The host owns the state: pdlang_ctx_size() bytes, 16-byte aligned (a multiple of 16, so
    *    C11 aligned_alloc is valid). pdlang allocates nothing itself. */

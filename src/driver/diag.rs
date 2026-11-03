@@ -279,7 +279,7 @@ pub fn from_lowering(msg: &str, w: &Where) -> Diagnostic {
                 it.y.unwrap_or(0.0),
             ));
         }
-        d = d.note("see docs/FORMS.md for the objects pdlang lowers");
+        d = d.note("see docs/OBJECTS.md for the objects pdlang compiles");
         return d;
     }
 
