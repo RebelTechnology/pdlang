@@ -6017,7 +6017,9 @@ fn delay_hard_errors() {
                   #X obj 10 70 delread~ a 5;\n#X obj 10 100 dac~;\n#X obj 10 130 s~ x;\n\
                   #X obj 10 160 r~ x;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n\
                   #X connect 0 0 4 0;\n#X connect 5 0 3 1;\n";
-    assert!(err(sr).contains("__varwrite~f"));
+    // cycle 96 (w2-delsr, B15): lowered in hvcc's order (the delay-line writes are kept leaves, before every var write;
+    // own rows harness/forms/sweep-rows-delsr.txt, tests in slice0/delsr_cycle96_tests.rs)
+    assert!(delay_build(sr, &[], false, DEFAULT_MAX_SR).is_ok());
 }
 
 #[test]
@@ -6345,12 +6347,12 @@ fn vd_hard_errors() {
     assert!(err(&bare("table del-n 10.5", "")).contains("integer size"));
     assert!(err(&bare("table del-n", "")).contains("integer size"));
     assert!(err(&bare("table del-n 10", "#X connect 4 0 3 0;\n")).contains("is connected"));
-    // vd~ + signal s~/r~ in one patch (unverified relative order, cycle 32 rule)
+    // vd~ + signal s~/r~ in one patch: refused by the cycle-32 rule until cycle 96 (w2-delsr, B15), now lowered in hvcc's order
     let sr = wired(
         "vd~ a",
         "#X obj 300 10 s~ q;\n#X obj 300 40 r~ q;\n#X connect 0 0 5 0;\n",
     );
-    assert!(err(&sr).contains("relative schedule order"), "{}", err(&sr));
+    assert!(delay_build(&sr, &[], false, DEFAULT_MAX_SR).is_ok());
     // cycle-32 errors still hold with a vd~ present: read > write
     let rw = wired(
         "vd~ a",

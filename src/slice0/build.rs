@@ -517,20 +517,6 @@ fn build_graph_module_inner<'ctx>(
     // trees, so prior patches' slot order is unchanged; resolving a var input
     // may intern further vars, hence the index loop).
     let mut var_inputs: Vec<Signal> = Vec::new();
-    while var_inputs.len() < srp.vars.borrow().len() {
-        let s = srp.vars.borrow()[var_inputs.len()];
-        var_inputs.push(resolve_signal(
-            patch,
-            s,
-            0,
-            &mut oscs_order,
-            &mut lops_order,
-            &mut noises_order,
-            &srp,
-        )?);
-    }
-    let var_sends: Vec<usize> = srp.vars.borrow().clone();
-
     // Delay lines (cycle 32): the tables of every reached delread~, in
     // first-use order, and each table's writer input (resolved AFTER the dac~
     // trees and s~ vars, so no prior patch's slot order changes; a writer's
@@ -538,41 +524,62 @@ fn build_graph_module_inner<'ctx>(
     let dp = &srp.delay;
     let mut del_tables: Vec<usize> = Vec::new();
     let mut del_inputs: Vec<Option<Signal>> = Vec::new();
+    // Cycle 96 (w2-delsr, B15): a writer's input can intern a var of its own (`r~` into a `delwrite~`: the previous
+    // sample's value, pre-seeded at the sample start), and a var's input can reach more delay reads; the two loops
+    // therefore repeat until neither grows (a patch with no `s~` / `r~` or no delay line runs each loop once, as before).
     loop {
-        for ri in dp.used.borrow().iter() {
-            let t = dp.readers[*ri].table;
-            if !del_tables.contains(&t) {
-                del_tables.push(t);
-            }
+        while var_inputs.len() < srp.vars.borrow().len() {
+            let s = srp.vars.borrow()[var_inputs.len()];
+            var_inputs.push(resolve_signal(
+                patch,
+                s,
+                0,
+                &mut oscs_order,
+                &mut lops_order,
+                &mut noises_order,
+                &srp,
+            )?);
         }
-        // vd~ tables (cycle 33) after every fixed-reader table: a patch without
-        // vd~ keeps its table order (and IR) unchanged.
-        for vi in dp.used_vd.borrow().iter() {
-            let t = dp.vds[*vi].table;
-            if !del_tables.contains(&t) {
-                del_tables.push(t);
+        loop {
+            for ri in dp.used.borrow().iter() {
+                let t = dp.readers[*ri].table;
+                if !del_tables.contains(&t) {
+                    del_tables.push(t);
+                }
             }
+            // vd~ tables (cycle 33) after every fixed-reader table: a patch without
+            // vd~ keeps its table order (and IR) unchanged.
+            for vi in dp.used_vd.borrow().iter() {
+                let t = dp.vds[*vi].table;
+                if !del_tables.contains(&t) {
+                    del_tables.push(t);
+                }
+            }
+            if del_inputs.len() == del_tables.len() {
+                break;
+            }
+            let tb = &dp.tables[del_tables[del_inputs.len()]];
+            if tb.bare.is_some() {
+                // Bare vd~ table (cycle 33): never written, no input.
+                del_inputs.push(None);
+                continue;
+            }
+            let w = tb.writer;
+            del_inputs.push(Some(resolve_signal(
+                patch,
+                w,
+                0,
+                &mut oscs_order,
+                &mut lops_order,
+                &mut noises_order,
+                &srp,
+            )?));
         }
-        if del_inputs.len() == del_tables.len() {
+        if var_inputs.len() == srp.vars.borrow().len() {
             break;
         }
-        let tb = &dp.tables[del_tables[del_inputs.len()]];
-        if tb.bare.is_some() {
-            // Bare vd~ table (cycle 33): never written, no input.
-            del_inputs.push(None);
-            continue;
-        }
-        let w = tb.writer;
-        del_inputs.push(Some(resolve_signal(
-            patch,
-            w,
-            0,
-            &mut oscs_order,
-            &mut lops_order,
-            &mut noises_order,
-            &srp,
-        )?));
     }
+    let var_sends: Vec<usize> = srp.vars.borrow().clone();
     let del_used: Vec<usize> = dp.used.borrow().clone();
     let vd_used: Vec<usize> = dp.used_vd.borrow().clone();
     // Cycle 53: the signal into each signal -> control object's inlet 0 (resolved after every
