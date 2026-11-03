@@ -141,7 +141,7 @@ def step_guide(guide: Path, repo: Path, env: Dict[str, str], out: Path) -> None:
             continue
         n += 1
         rc, text = run_block(b, env, repo)
-        first = b.text.strip().splitlines()[0] if b.text.strip() else ""
+        first = " ; ".join(ln.strip() for ln in b.text.strip().splitlines() if ln.strip())
         if b.has("gate"):
             if rc == 0:
                 RAN.append((f"guide:{b.line}", f"exit 0: {first}"))
@@ -261,7 +261,8 @@ def step_compare(repo: Path, binp: str, out: Path, env: Dict[str, str], wasmtime
     # information only: native vs wasm32 (each target's own libm)
     a, b = f32s(host_n), f32s(host_w)
     if len(a) == len(b):
-        say(f"   info: native vs wasm32 host output: max |difference| = {max(abs(x - y) for x, y in zip(a, b)):.3g}")
+        say(f"   info: native vs wasm32 host output: bytes equal = {host_n == host_w}, "
+            f"max |difference| = {max(abs(x - y) for x, y in zip(a, b)):.3g}")
 
 
 def step_objects(repo: Path, out: Path) -> None:
