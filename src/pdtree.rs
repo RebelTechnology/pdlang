@@ -1274,7 +1274,7 @@ pub fn signal_into_control(f: &PdFile, user_classes: &[String]) -> Vec<SignalInt
                     args,
                 } => {
                     if !CONTROL_INLET_CLASSES.contains(&t.text.as_str())
-                        || user_classes.iter().any(|u| *u == t.text)
+                        || user_classes.contains(&t.text)
                     {
                         continue;
                     }
