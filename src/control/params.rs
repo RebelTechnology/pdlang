@@ -933,7 +933,15 @@ pub(super) fn q_sig_target_c62(p: &Patch, n: &Node) -> bool {
         return false;
     }
     let ins: Vec<&Edge> = p.edges.iter().filter(|e| e.dst_node == n.index).collect();
-    let is_sig = |e: &Edge| p.node(e.src_node).map(is_signal_obj).unwrap_or(false);
+    // Cycle 97 (w2-hpsig, _LICH_2LFO_GATER, quotes hpsig-cycle97 HP16 HP17): for a `sig~` (the var pd2hv puts in front of a
+    // signal binop's control inlet, or a user's `sig~`) a queue-lowered `snapshot~` is a CONTROL source: its float is a message
+    // scheduled for the next sample (`__hv_sample_f`), which the queue delivers to the var's cell like any other message.
+    let snap_ctl = n.name == "sig~";
+    let is_sig = |e: &Edge| {
+        p.node(e.src_node)
+            .map(|s| is_signal_obj(s) && !(snap_ctl && q_snap_node(p, s)))
+            .unwrap_or(false)
+    };
     let ctl = ins.iter().any(|e| !is_sig(e));
     let sig0 = ins.iter().any(|e| e.dst_inlet == 0 && is_sig(e));
     ctl && !sig0 && (n.name == "osc~" || ins.iter().all(|e| e.dst_inlet == 0))
@@ -1119,7 +1127,38 @@ pub(super) fn c63_queue_entry(patch: &Patch) -> bool {
             // receive chain, ...) and/or with a constant phase message into its inlet 1: hvcc runs the same
             // `sPhasor_k_onMessage` whatever sends the message (quotes ctlsig-cycle95 CS02 CS05). A queue error keeps
             // the static text (B26), as for the other entries.
-            || patch.nodes.iter().any(|n| q_phasor_target(patch, n)))
+            || patch.nodes.iter().any(|n| q_phasor_target(patch, n))
+            // Cycle 97 (w2-hpsig, quotes hpsig-cycle97 HP16 HP17 HP20 HP21): a `sig~` var set by a queue-lowered `snapshot~`
+            // (_LICH_2LFO_GATER) and a `lop~` whose inlet 0 is fed by a message-driven `sig~` (the var PdLibSignalGraph puts
+            // in front of it; TralfamadorianDelay): hvcc runs the same `sVarf_onMessage` whatever sends the message.
+            || patch.nodes.iter().any(|n| q_snap_sig_target(patch, n))
+            || patch.nodes.iter().any(|n| q_lop_input_var(patch, n)))
+}
+
+/// Cycle 97 (w2-hpsig): a `sig~` target ([`q_sig_target_c62`]) with at least one edge from a queue-lowered `snapshot~`
+/// ([`q_snap_node`]): the snapshot~'s float is a message scheduled for the next sample (quotes HP17).
+pub(super) fn q_snap_sig_target(p: &Patch, n: &Node) -> bool {
+    n.kind == NodeKind::Object
+        && n.name == "sig~"
+        && q_sig_target_c62(p, n)
+        && p.edges.iter().any(|e| {
+            e.dst_node == n.index && p.node(e.src_node).map(|s| q_snap_node(p, s)).unwrap_or(false)
+        })
+}
+
+/// Cycle 97 (w2-hpsig): a `lop~` whose inlet 0 is fed by a message-driven `sig~` ([`q_sig_target_c62`]): the `var 0`
+/// `PdLibSignalGraph.validate_configuration` puts in front of a control-only inlet 0 (quotes HP21; the rewrite is
+/// [`expand_lop_controls`]).
+pub(super) fn q_lop_input_var(p: &Patch, n: &Node) -> bool {
+    n.kind == NodeKind::Object
+        && n.name == "lop~"
+        && p.edges.iter().any(|e| {
+            e.dst_node == n.index
+                && e.dst_inlet == 0
+                && p.node(e.src_node)
+                    .map(|s| s.kind == NodeKind::Object && s.name == "sig~" && q_sig_target_c62(p, s))
+                    .unwrap_or(false)
+        })
 }
 
 /// Cycle 70 (w1-fm6): [`c63_queue_entry`] holds for this patch ONLY because of a queue-driven `vcf~` q.

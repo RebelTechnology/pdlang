@@ -787,6 +787,80 @@ pub fn expand_clip_controls(patch: &Patch) -> Patch {
     p
 }
 
+/// Cycle 97 (w2-hpsig, TralfamadorianDelay's `r Orbit1Length -> lop~ 0.6`, quotes `harness/evidence/hpsig-cycle97/
+/// hvcc_quotes97.txt` HP20-HP23): a `lop~` is a `PdLibSignalGraph`, whose `validate_configuration` adds a `var 0` in front of
+/// its inlet 0 when that inlet has CONTROL connections and no signal connection (HP21), and re-points the control connections
+/// to the var (appended, in the inlet's connection order). pdlang's message-driven `sig~ 0` is that var, so the rewrite is the
+/// one [`insert_binop_vars`] does for a signal binop's left inlet: the `sig~ 0` takes the control edges, a signal edge `sig~ ->
+/// lop~` replaces them. Only `lop~` is rewritten (its creation cutoff and inlet 1 are untouched; `hip~` and the other
+/// `PdLibSignalGraph`s keep their earlier diagnostics until a row proves them); an inlet 0 with any signal edge, or none, is
+/// left as it was. A patch with no such `lop~` is returned unchanged.
+pub fn expand_lop_controls(patch: &Patch) -> Patch {
+    let sig_src = |i: usize| {
+        patch
+            .node(i)
+            .map(|n| {
+                is_signal_obj(n) && !matches!(n.name.as_str(), "snapshot~" | "threshold~" | "env~")
+            })
+            .unwrap_or(false)
+    };
+    let todo: Vec<usize> = patch
+        .nodes
+        .iter()
+        .filter(|n| n.kind == NodeKind::Object && n.name == "lop~")
+        .filter(|n| {
+            let ins: Vec<&Edge> = patch
+                .edges
+                .iter()
+                .filter(|e| e.dst_node == n.index && e.dst_inlet == 0)
+                .collect();
+            !ins.is_empty() && ins.iter().all(|e| !sig_src(e.src_node))
+        })
+        .map(|n| n.index)
+        .collect();
+    if todo.is_empty() {
+        return patch.clone();
+    }
+    let mut p = patch.clone();
+    let first = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    for (next, lop) in (first..).zip(todo) {
+        p.nodes.push(Node {
+            index: next,
+            kind: NodeKind::Object,
+            name: "sig~".to_string(),
+            args: vec![Arg::Num(0.0)],
+            body: Vec::new(),
+        });
+        let moved: Vec<Edge> = p
+            .edges
+            .iter()
+            .filter(|e| e.dst_node == lop && e.dst_inlet == 0)
+            .cloned()
+            .collect();
+        p.edges
+            .retain(|e| !(e.dst_node == lop && e.dst_inlet == 0));
+        // HP21: the var -> inlet connection first, then every re-pointed control connection, all appended.
+        p.edges.push(Edge {
+            src_node: next,
+            src_outlet: 0,
+            dst_node: lop,
+            dst_inlet: 0,
+        });
+        for e in moved {
+            p.edges.push(Edge {
+                src_node: e.src_node,
+                src_outlet: e.src_outlet,
+                dst_node: next,
+                dst_inlet: 0,
+            });
+        }
+        if let Some(m) = patch.nesting.get(&lop).cloned() {
+            p.nesting.insert(next, m);
+        }
+    }
+    p
+}
+
 /// Cycle 83 (B78 BF-2 / BF-5): the signal binops whose unconnected-inlet, non-number-argument and symbol-message
 /// forms pdlang lowers as pd2hv does (`pow~` keeps its earlier diagnostics: not verified).
 /// Cycle 90 adds the six cyclone comparisons ([`is_bf5_binop`]). Cycle 92 adds `+~` and `*~` (quotes92 BN01 BN02: the
