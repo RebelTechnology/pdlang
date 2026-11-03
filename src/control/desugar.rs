@@ -1010,8 +1010,8 @@ pub fn binop_arg_warnings(patch: &Patch) -> Vec<String> {
 /// Not proven, so left as it was: a name that is a number or holds `$` / `\` / `"` / a space; a
 /// record too short for pd2hv's index (an IndexError in hvcc); a connection to an inlet / from
 /// an outlet other than 0; send name == receive name; a receive name with no in-patch sender
-/// whose GUI has no outgoing connection or whose output can reach a signal object (cycle 52,
-/// D102: otherwise it is kept, and its generated `receive` never fires) or with a second receiver (the receiver order of the
+/// whose GUI has no outgoing connection, or (`bng`, `tgl`, `floatatom`; an IEM value GUI is kept since cycle 100) whose output can
+/// reach a signal object (cycle 52, D102: otherwise it is kept, and its generated `receive` never fires) or with a second receiver (the receiver order of the
 /// generated receives is not modelled); a GUI with a send name whose outlet also feeds a message box with `;` / `,` parts
 /// (pd2hv adds remote sends before the GUI sends, augment_remote after).
 pub fn desugar_gui(patch: &Patch) -> Patch {
@@ -1020,6 +1020,8 @@ pub fn desugar_gui(patch: &Patch) -> Patch {
         send: Option<String>,
         recv: Option<String>,
         inert: bool,
+        /// Cycle 100: an IEM value GUI whose library body is `inlet -> float 0 -> outlet` ([`GUI_FLOAT_LIBS`]).
+        float_lib: bool,
     }
     let has_in = |i: usize| patch.edges.iter().any(|e| e.dst_node == i);
     let has_out = |i: usize| patch.edges.iter().any(|e| e.src_node == i);
@@ -1055,6 +1057,7 @@ pub fn desugar_gui(patch: &Patch) -> Patch {
                         send: None,
                         recv: None,
                         inert: true,
+                        float_lib: false,
                     });
                 }
                 continue;
@@ -1090,6 +1093,7 @@ pub fn desugar_gui(patch: &Patch) -> Patch {
             send,
             recv,
             inert,
+            float_lib: n.kind == NodeKind::Object && GUI_FLOAT_LIBS.contains(&n.name.as_str()),
         });
     }
     // A receive name needs an in-patch sender (an `s` / `send` with an input, or another lowered
@@ -1121,7 +1125,16 @@ pub fn desugar_gui(patch: &Patch) -> Patch {
                 // GUI has an outgoing connection and its output cannot reach a signal object:
                 // its generated `receive` is then a host-less receive the control layer lowers
                 // as never firing (with a warning). An unconnected GUI keeps its refusal (B26).
-                (senders.contains(r) || (has_out(c.idx) && !raw_reaches_signal(patch, c.idx)))
+                // Cycle 100 (w2-qin, B-OP7: quadsine's `hsl ... \$0-a \$0-ra` sliders; quotes `harness/evidence/qin-cycle100/
+                // hvcc_quotes100b.txt` QI05-QI10): an IEM VALUE GUI (`hsl` `vsl` `nbx` `hradio` `vradio` `knob`, the library body
+                // `inlet -> float 0 -> outlet`) is kept whatever its output reaches. pd2hv adds the GUI's `receive` unconditionally
+                // (QI10); since cycle 93 a receive nothing sends to is a host receiver on the run-time queue (`plain_host_recvs_all`),
+                // so the old reason to keep the GUI as a refused `hsl` (the receive would never fire) no longer holds. On a path that
+                // is not the queue (the static schedule, the render ABI) the receive is a host-less one like a user `r NAME`, with
+                // its warning, or the patch keeps that path's refusal. `bng` and `tgl` keep the old test (their rows are cycle 35's
+                // `herr35_h15_bng_receive`).
+                (senders.contains(r)
+                    || (has_out(c.idx) && (c.float_lib || !raw_reaches_signal(patch, c.idx))))
                     && !plain_recv.contains(r)
                     && all_recv.iter().filter(|x| x.as_ref() == Some(r)).count() == 1
             }
