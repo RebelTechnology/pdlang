@@ -108,7 +108,7 @@ directory of `arm-none-eabi-gcc`) if your tools are elsewhere.
 
 ## Compile a patch
 
-The driver is modelled on `clang`: one input, one output, options in any order. `docs/CLI.md` lists every option.
+The driver is modelled on `clang`: one input, one output, options in any order. [CLI.md](CLI.md) lists every option.
 
 The example patch of this guide is `examples/host-c/tone.pd`: an oscillator whose frequency the host sets through a host
 parameter, written as a normal Pd receive with the `@hv_param` attribute that hvcc also understands.
@@ -373,8 +373,8 @@ Where the error is in a sub-patch or an abstraction, or comes from the later sta
 the line is `file: error: message` and the box is named by its number in the file and its position on the canvas
 (`object N at canvas position (x, y)`). A few constructs compile but cannot be honoured, and the compiler prints a
 `pdlang: warning:` line on standard error for them (for instance a receive that nothing in the patch sends to, when the patch is
-rendered through the older render ABI). Those lines are not positioned and can be long. `docs/CLI.md` has the full list of
-options, the exit codes and what is positioned.
+rendered through the older render ABI). Those lines are not positioned and can be long. [CLI.md](CLI.md) has the full list of
+options, the exit codes (0 for success, 1 for any error) and what is positioned.
 
 ## Which objects work
 

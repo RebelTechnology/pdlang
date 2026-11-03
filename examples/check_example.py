@@ -33,6 +33,7 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
@@ -296,8 +297,11 @@ def main() -> int:
     ap.add_argument("--wasi-sdk", default=os.environ.get("WASI_SDK", "/opt/wasi-sdk"))
     a = ap.parse_args()
     repo = Path(a.repo).resolve()
-    out = Path(a.out).resolve() / f"run.{os.getpid()}"
-    (out / "bin").mkdir(parents=True)
+    base = Path(a.out).resolve()
+    base.mkdir(parents=True, exist_ok=True)
+    # A fresh directory per run (a process id repeats across containers, so it cannot name one).
+    out = Path(tempfile.mkdtemp(prefix="run.", dir=str(base)))
+    (out / "bin").mkdir()
     os.symlink(Path(a.pdlang).resolve(), out / "bin" / "pdlang")
     os.symlink(Path(a.wasmtime).resolve() if os.path.exists(a.wasmtime) else a.wasmtime, out / "bin" / "wasmtime")
     env = dict(os.environ)
