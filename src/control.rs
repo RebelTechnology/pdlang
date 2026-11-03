@@ -439,3 +439,8 @@ mod hpsig_cycle97_tests;
 /// Cycle 99 (w2-binsc): B-OP7 (e), a signal binop inlet fed by a signal AND a control edge where hvcc compiles the patch.
 #[cfg(test)]
 mod binsc_cycle99_tests;
+
+/// Cycle 100 (w2-qin): B-OP7, `adc~`, an IEM value GUI with a receive name and extra `delay` creation arguments on the run-time queue path
+/// (quotes `harness/evidence/qin-cycle100/hvcc_quotes100b.txt` QI01-QI13; rows `harness/forms/paramvec-rows-qin100.txt`).
+#[cfg(test)]
+mod qin_cycle100_tests;

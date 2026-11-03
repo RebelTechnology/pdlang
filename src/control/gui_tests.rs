@@ -62,13 +62,14 @@ fn unproven_shapes_are_left_alone() {
         let p = pp(t);
         assert_eq!(desugar_gui(&p), p, "{}", t);
     };
-    // receive name with no in-patch sender (host input) whose output reaches a signal object,
-    // or with no outgoing connection (cycle 52: with a control-only outgoing edge it is kept)
-    same(&format!(
-        "#X obj 0 0 {} empty rx {};\n#X obj 0 0 osc~;\n#X obj 0 0 dac~;\n\
+    // receive name with no in-patch sender (host input) whose output reaches a signal object: an IEM VALUE GUI (`hsl`) is lowered
+    // since cycle 100 (qin_cycle100_tests: its `receive` is a host receiver on the run-time queue); a `bng` is kept
+    // (corpus-errors row herr35_h15_bng_receive)
+    same(
+        "#X obj 0 0 bng 15 250 50 0 empty rx empty 17 7 0 10 -1 -1 -1;\n#X obj 0 0 osc~;\n#X obj 0 0 dac~;\n\
              #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
-        HSL, TAIL
-    ));
+    );
+    // or with no outgoing connection (cycle 52: with a control-only outgoing edge it is kept)
     same(&format!("#X obj 0 0 {} empty rx {};\n", HSL, TAIL));
     // a numeric / `$` name
     same(&format!(
