@@ -19,7 +19,7 @@ fix = "no patch fix; use a supported object or wait for support"
 vanilla_pd = "N/A in v0 (not installed); expr~ is part of vanilla Pd"
 note = """
 pdlang does not implement expr~. hvcc has an expr~ implementation, but on the form Pd itself writes
-(`\$v1*2`, with the escaped dollar) its expression parser fails with a Python traceback; the same
+(`\\$v1*2`, with the escaped dollar) its expression parser fails with a Python traceback; the same
 expression written `$v1*2` compiles (seen in a probe, not part of the scenario). c03_fft.pd ([fft~], valid in
 vanilla Pd, supported by neither tool) is run as an informational second step.
 """
