@@ -565,10 +565,11 @@ fn add_with_no_second_operand_is_error() {
     assert_eq!(ir("+~"), ir("+~ 0"));
 }
 
-/// A `*~` with no scalar arg AND no signal on inlet 1 is an honest hard
-/// error, never a silent guess (C6).
+/// A `*~` with no scalar arg AND no signal on inlet 1 was an honest hard error (C6). Cycle 92 (B78 BF-5, quotes92 BN02
+/// BN08): pd2hv's k is 0.0 and hv2ir's `f_` with `*` k = 0 deletes the object, so it lowers exactly as `*~ 0` (a `+0` into
+/// the `dac~`).
 #[test]
-fn mul_with_no_second_operand_is_error() {
+fn mul_with_no_second_operand_is_k_zero() {
     // osc~ 440 -> *~ (no arg), second inlet left unfed.
     let pd = "#N canvas 0 0 300 200 10;\n\
             #X obj 23 21 osc~ 440;\n\
@@ -578,13 +579,12 @@ fn mul_with_no_second_operand_is_error() {
             #X connect 1 0 2 0;\n\
             #X connect 1 0 2 1;\n";
     let ctx = Context::create();
-    let patch = pdparse::parse_patch(pd).expect("parses");
-    let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
-    assert!(
-        err.contains("no signal on inlet 1") || err.contains("no connection into"),
-        "{}",
-        err
-    );
+    let ir = |text: &str| {
+        let patch = pdparse::parse_patch(text).expect("parses");
+        let m = build_module_from_graph(&ctx, "m", &patch).expect("lowers");
+        m.print_to_string().to_string()
+    };
+    assert_eq!(ir(pd), ir(&pd.replace("*~;", "*~ 0;")));
 }
 
 // ===================== CYCLE 14: sig~ ==================================
@@ -932,7 +932,7 @@ fn minmax_distinct_from_arithmetic() {
 
 /// Cycle 83 (B78 BF-5, quotes83 L22 L25): a `max~` / `min~` with no argument and nothing on inlet 1 is pd2hv's
 /// k = 0 (hv2ir `f_`: `__max~f` / `__min~f` with `__var_k~f` 0): it lowers exactly as `max~ 0` / `min~ 0`, and so
-/// does a non-number argument (before cycle 83: refused). `*~` / `+~` with a non-number argument stay refused.
+/// does a non-number argument (before cycle 83: refused). Cycle 92: `*~` / `+~` too (before: refused).
 #[test]
 fn minmax_with_no_second_operand_is_error() {
     let ctx = Context::create();
@@ -962,9 +962,14 @@ fn minmax_with_no_second_operand_is_error() {
             class
         );
     }
-    for class in ["*~ foo", "+~ foo"] {
-        let p = pdparse::parse_patch(&pd(class)).expect("parses");
-        assert!(build_module_from_graph(&ctx, "m", &p).is_err(), "{}", class);
+    // Cycle 92 (quotes92 BN02): `*~ foo` / `+~ foo` are k = 0 as well (before: refused).
+    for class in ["*~", "+~"] {
+        assert_eq!(
+            ir(&format!("{} foo", class)),
+            ir(&format!("{} 0", class)),
+            "{}",
+            class
+        );
     }
 }
 
