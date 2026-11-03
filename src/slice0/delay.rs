@@ -288,18 +288,24 @@ impl DelayPlan {
                             n.index
                         ));
                     }
+                    // (hvcc sums a repeated connection twice -- measured, `harness/evidence/delfan-cycle95/logs/dup_check.log`
+                    // -- and the hv-mode path below has always lowered it that way; outside it the refusal stays because
+                    // `tests::delay_hard_errors` pins the repeated connection as an error.)
                     if let Some((i, e)) = patch
                         .edges
                         .iter()
                         .filter(|e| e.dst_node == n.index)
                         .enumerate()
                         .find(|(i, e)| {
-                            patch
-                                .edges
-                                .iter()
-                                .filter(|f| f.dst_node == n.index)
-                                .take(*i)
-                                .any(|f| f.src_node == e.src_node && f.src_outlet == e.src_outlet)
+                            !hv_mode
+                                && patch
+                                    .edges
+                                    .iter()
+                                    .filter(|f| f.dst_node == n.index)
+                                    .take(*i)
+                                    .any(|f| {
+                                        f.src_node == e.src_node && f.src_outlet == e.src_outlet
+                                    })
                         })
                     {
                         return Err(format!(

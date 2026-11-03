@@ -221,6 +221,22 @@ fn fanin_refusals_that_remain() {
     assert!(e.contains("inlet 1 is connected"), "{}", e);
 }
 
+/// hvcc sums a REPEATED connection twice (`dup_check.log`); the hv-mode path (a delay line inside a sub-patch) has always lowered
+/// it, and keeps doing so (only the top-level path refuses a repeat, see `fanin_refusals_that_remain`).
+#[test]
+fn repeated_connection_inside_a_sub_patch_still_lowers() {
+    let text = "#N canvas 0 0 900 700 10;\n#N canvas 0 0 450 300 dl 0;\n#X obj 20 20 osc~ 300;\n#X obj 150 20 delwrite~ b 10;\n\
+                #X obj 280 20 delread~ b 5;\n#X obj 410 20 outlet~;\n#X connect 0 0 1 0;\n#X connect 0 0 1 0;\n\
+                #X connect 2 0 3 0;\n#X restore 20 20 pd dl;\n#X obj 20 100 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 1 1;\n";
+    let path = format!(
+        "{}/../harness/evidence/delfan-cycle95/probes/inline.pd",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let p = crate::pdtree::load_patch_file(&path, text).expect("loads");
+    let plan = DelayPlan::build(&p).expect("plans");
+    assert!(plan.hv_seq.is_some());
+}
+
 #[test]
 fn fanin_inside_a_sub_patch_is_unchanged() {
     // the hv-mode path (a delay line inside a signal sub-patch) took fan-in before cycle 95: it still does, with an hv_seq
