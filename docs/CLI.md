@@ -7,7 +7,11 @@ This page describes the public driver (PLAN D108, D57). The internal commands th
 pdlang [options] <file.pd>
 ```
 
-Nothing is printed on success. A failed compile writes no output file, and an output that already exists is left as it was.
+A successful compile prints nothing, with one exception: the lowering prints `pdlang: warning: ...` lines on standard error for a few
+constructs it accepts but cannot honour (a receive that no object sends to, a receive that hvcc would deliver host messages to in a
+patch that exports no host input). Those lines are the lowering's own, they do not name the file or a line, and they can be longer
+than 200 characters; turning them into positioned `file:line:col: warning:` diagnostics is not done yet. A failed compile writes no
+output file, and an output that already exists is left as it was.
 
 ## What the driver produces
 

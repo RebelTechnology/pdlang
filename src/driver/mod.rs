@@ -298,14 +298,20 @@ fn refusal(file: &str, tree: &PdFile, s: &str) -> Diagnostic {
 
 /// The stems of the abstraction files the loader read (they shadow the built-in classes).
 fn user_classes(info: &LoadInfo) -> Vec<String> {
-    info.files
-        .iter()
-        .filter_map(|f| {
-            Path::new(f)
-                .file_stem()
-                .map(|s| s.to_string_lossy().to_string())
-        })
-        .collect()
+    let mut out = Vec::new();
+    for f in &info.files {
+        // `[load_another]` and `[abs/load_another]` both name `<dir>/abs/load_another.pd`: every
+        // suffix of the path, without the extension, at a directory boundary.
+        let p = Path::new(f).with_extension("");
+        let parts: Vec<String> = p
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy().to_string())
+            .collect();
+        for i in 0..parts.len() {
+            out.push(parts[i..].join("/"));
+        }
+    }
+    out
 }
 
 /// Where a box is, for a note: `object N at canvas position (x, y)`.

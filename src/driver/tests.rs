@@ -535,6 +535,33 @@ fn a_failed_compile_keeps_an_existing_output_and_leaves_no_temporary_file() {
 }
 
 #[test]
+fn an_abstraction_in_a_subdirectory_is_not_an_unknown_class() {
+    // hvcc's tests/pd/control/test-local-search.pd writes `[abs/load_another]`.
+    let d = Dir::new("subdir");
+    std::fs::create_dir_all(d.0.join("abs")).unwrap();
+    d.write(
+        "abs/voice.pd",
+        "#N canvas 0 0 450 300 10;\n#X obj 10 10 osc~ 440;\n#X obj 10 40 outlet~;\n#X connect 0 0 1 0;\n",
+    );
+    let pd = d.write(
+        "main.pd",
+        "#N canvas 0 50 450 300 12;\n#X obj 30 30 abs/voice;\n#X obj 30 80 dac~;\n#X connect 0 0 1 0;\n",
+    );
+    let (rc, out, err) = drive(&[&pd, "-o", &d.p("m.o")]);
+    assert_eq!((rc, out.as_str(), err.as_str()), (0, "", ""));
+    assert!(std::path::Path::new(&d.p("m.o")).exists());
+    // The bare name of the same file is the class that `[voice]` would load from abs/ only with a
+    // path; without the directory it stays unknown, as in Pd.
+    let bare = d.write(
+        "bare.pd",
+        "#N canvas 0 50 450 300 12;\n#X obj 30 30 voice;\n#X obj 30 80 dac~;\n#X connect 0 0 1 0;\n",
+    );
+    let (rc, _, err) = drive(&[&bare, "-o", &d.p("b.o")]);
+    assert_eq!(rc, 1);
+    assert!(err.contains("unknown object class 'voice'"), "{}", err);
+}
+
+#[test]
 fn dependency_file_is_a_make_rule_for_the_output() {
     let d = Dir::new("dep");
     let pd = d.write("main.pd", HELLO);

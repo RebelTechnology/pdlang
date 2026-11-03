@@ -117,7 +117,8 @@ OPTIONS:
   --version               Print the version and exit.
   -h, --help              Print this help and exit.
 
-EXIT STATUS: 0 on success, 1 on any error. Nothing is printed on success and a failed
+EXIT STATUS: 0 on success, 1 on any error. A compile prints nothing on success, apart from
+'pdlang: warning:' lines for a few constructs (a receive nothing sends to), and a failed
 compile leaves no output file.
 ";
 
