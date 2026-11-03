@@ -509,7 +509,7 @@ impl FmaPlan {
                          connections: the resulting fma_replacement is not verified",
                         m.index, d.index
                     ));
-                } else if Self::fanin_reroute_unproven(io, m, c) {
+                } else if Self::fanin_reroute_unproven(patch, io, m, c) {
                     unverified = Some(format!(
                         "*~ (node {}) reaches a fan-in at {} (node {}) through the identity {} \
                          reduced {} it: hvcc appends the re-routed connection at that moment, and \
@@ -564,13 +564,27 @@ impl FmaPlan {
     /// A `*~` connection re-routed through identity binops into a signal fan-in. hvcc appends the new connection to the
     /// destination's list when the identity is reduced (FM09), and again when the `*~` itself is reduced if that comes
     /// later; `InletOrder` models the first only. The one case it covers is a single identity reduced AFTER the `*~`.
-    fn fanin_reroute_unproven(io: &InletOrder, m: &pdparse::Node, c: &HvConn) -> bool {
+    fn fanin_reroute_unproven(patch: &Patch, io: &InletOrder, m: &pdparse::Node, c: &HvConn) -> bool {
         if c.via.is_empty() {
             return false;
         }
-        let list = |inlet: usize| io.edges(c.dst, inlet).len();
+        let list = |inlet: usize| Self::signal_edges(patch, io, c.dst, inlet).len();
         let n = list(c.dst_inlet).max(list(IDENT_REST_INLET));
         n > 1 && !(c.via.len() == 1 && c.via[0] > m.index)
+    }
+
+    /// The signal connections into `(dst, inlet)` in hvcc's order (see `InletOrder`): what `cascade_expansion` sums.
+    fn signal_edges(patch: &Patch, io: &InletOrder, dst: usize, inlet: usize) -> Vec<usize> {
+        io.edges(dst, inlet)
+            .iter()
+            .copied()
+            .filter(|&x| {
+                patch
+                    .node(patch.edges[x].src_node)
+                    .map(pdparse::sig_src_node)
+                    .unwrap_or(false)
+            })
+            .collect()
     }
 
     /// Classify the destination of the `*~` outlet edge `i` (= `e`).
@@ -584,7 +598,9 @@ impl FmaPlan {
         } else {
             return FmaTarget::None;
         };
-        let list = io.edges(e.dst_node, li);
+        // Only the SIGNAL connections of the inlet are summed by cascade_expansion (`cc = [c ... if c.is_signal]`, hvcc
+        // HeavyGraph.py:655): a `snapshot~` inlet 0 also takes the control bang. Cycle 98 (fe01, _LICH_Margot_Chorus).
+        let list = Self::signal_edges(patch, io, e.dst_node, li);
         if list.len() > 1 {
             // A cascade `__add~f`: c0 and c1 share the first add (key j = 1).
             let j = list.iter().position(|x| *x == i).unwrap_or(0).max(1);
