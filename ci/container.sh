@@ -13,6 +13,8 @@
 #   * $KIROCREW_SCRATCH          (read-write; cargo home, target dir, builds)
 #   * the FascinationMachine corpus $PDLANG_FM_SRC (read-only; cycle 65, `ci/run.sh fm`;
 #     skipped with a note when absent)
+#   * the OWL patch library $PDLANG_PLIB_SRC (read-only; cycle 92, `ci/run.sh plib`; skipped with a note when
+#     absent)
 #   * the hvcc reference store $PDLANG_REFCACHE_DIR (read-write; cycle 89, BACKLOG B-OP1; default
 #     /work/crew/workspace/pdlang-cache/hvcc-refs, created when missing; not mounted
 #     with PDLANG_REFCACHE=off). The container also gets PDLANG_IMAGE_ID (this image's ID) for the cache key.
@@ -20,7 +22,7 @@
 # the tree or scratch becomes root-owned.
 #
 # Env knobs: PDLANG_IMAGE (tag, default pdlang-ci:c30), PDLANG_HVCC_SRC,
-# KIROCREW_SCRATCH (default /tmp/pdlang_ci_scratch, like ci/run.sh),
+# PDLANG_PLIB_SRC (cycle 92, the OWL patch library), KIROCREW_SCRATCH (default /tmp/pdlang_ci_scratch, like ci/run.sh),
 # PDLANG_REFCACHE (on|off|verify, default on) and PDLANG_REFCACHE_DIR (cycle 89, see above).
 set -euo pipefail
 
@@ -29,6 +31,7 @@ ROOT="$(cd "$HERE/.." && pwd)"
 IMAGE="${PDLANG_IMAGE:-pdlang-ci:c30}"
 HVCC_SRC="${PDLANG_HVCC_SRC:-/work/crew/workspace/owl-hvcc-migration/upstream/hvcc}"
 FM_SRC="${PDLANG_FM_SRC:-/work/crew/workspace/owl-patch-repos/FascinationMachine}"
+PLIB_SRC="${PDLANG_PLIB_SRC:-/work/crew/workspace/owl-patch-repos/PatchLibrary}"
 REFCACHE_MODE="${PDLANG_REFCACHE:-on}"
 REFCACHE_DIR="${PDLANG_REFCACHE_DIR:-/work/crew/workspace/pdlang-cache/hvcc-refs}"
 : "${KIROCREW_SCRATCH:=/tmp/pdlang_ci_scratch}"
@@ -84,11 +87,21 @@ run () {
   else
     echo "ci/container.sh: note: FascinationMachine corpus $FM_SRC absent, not mounted" >&2
   fi
+  # Cycle 92 (B-OP7 step 1): the OWL patch library, READ-ONLY, at the same absolute path (used in place, never
+  # copied: its authors' licences are unstated); skipped with a note when absent (`ci/run.sh plib` then stops).
+  local plib=()
+  if [ -d "$PLIB_SRC" ]; then
+    plib=(-v "$PLIB_SRC:$PLIB_SRC:ro")
+    envs+=(-e "PDLANG_PLIB_SRC=$PLIB_SRC")
+  else
+    echo "ci/container.sh: note: OWL patch library $PLIB_SRC absent, not mounted" >&2
+  fi
   exec "$DOCKER" run --rm ${tty[@]+"${tty[@]}"} \
     --user "$(id -u):$(id -g)" \
     -v "$ROOT:$ROOT" \
     -v "$HVCC_SRC:$HVCC_SRC:ro" \
     ${fm[@]+"${fm[@]}"} \
+    ${plib[@]+"${plib[@]}"} \
     ${rc[@]+"${rc[@]}"} \
     -v "$KIROCREW_SCRATCH:$KIROCREW_SCRATCH" \
     -w "$PWD" \
