@@ -507,6 +507,120 @@ impl<'p> HvGraphs<'p> {
             ),
         }
     }
+
+    /// Cycle 96 (w2-delsr, B15, quotes96 VS05-VS10): which LEAVES of `rd`'s graph reach the `__varread~f` of the signal
+    /// receive / catch node `rd` through their parent order, by the class that decides where hvcc places them in the
+    /// graph's dict: a KEPT leaf (a graph such as `delwrite~`, a kept IR object, a signal let) comes before every var
+    /// leaf, the VAR leaves (`__varwrite~f` of the connected sends `sends`, remap order) come next, a REPLACED leaf
+    /// (dac~, the HLang binops) last. `rd` is a root of the signal order, so it is placed at the first leaf (in dict
+    /// order) whose parents reach it. A leaf the model does not classify (an object that ends a path from `rd` and is
+    /// neither a kept class, a replaced class nor a connected send), or one with an edge leaving the graph that is not a
+    /// signal let, is `Err` with its cause. The caller turns the result into the read's kind.
+    pub(super) fn var_reach(&self, rd: usize, sends: &[usize]) -> Result<VarReach, String> {
+        use std::collections::{BTreeSet, HashMap};
+        let g = self.canvas_of(rd);
+        let mut preds: HashMap<HvItem, BTreeSet<HvItem>> = HashMap::new();
+        let mut has_out: BTreeSet<HvItem> = BTreeSet::new();
+        let mut ext: BTreeSet<HvItem> = BTreeSet::new();
+        let mut items: BTreeSet<HvItem> = BTreeSet::new();
+        for n in &self.patch.nodes {
+            if n.kind == pdparse::NodeKind::Placeholder && n.name == "restore" {
+                continue;
+            }
+            if let Some(it) = self.rep(g, n.index) {
+                items.insert(it);
+            }
+        }
+        for e in &self.patch.edges {
+            match (self.rep(g, e.src_node), self.rep(g, e.dst_node)) {
+                (Some(a), Some(b)) if a != b => {
+                    preds.entry(b).or_default().insert(a);
+                    has_out.insert(a);
+                }
+                (Some(a), None) => {
+                    let let_out = match a {
+                        HvItem::Node(sn) => self
+                            .patch
+                            .node(sn)
+                            .map(|n| pdparse::is_sig_let(&n.name))
+                            .unwrap_or(false),
+                        HvItem::Graph(_) => false,
+                    };
+                    if !let_out {
+                        ext.insert(a);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let closure = |it: HvItem| -> BTreeSet<HvItem> {
+            let mut seen: BTreeSet<HvItem> = BTreeSet::new();
+            let mut st = vec![it];
+            seen.insert(it);
+            while let Some(z) = st.pop() {
+                for p in preds.get(&z).into_iter().flatten() {
+                    if seen.insert(*p) {
+                        st.push(*p);
+                    }
+                }
+            }
+            seen
+        };
+        let rdi = HvItem::Node(rd);
+        let mut out = VarReach::default();
+        for it in items.iter().copied() {
+            if it == rdi || !closure(it).contains(&rdi) {
+                continue;
+            }
+            let nm = match it {
+                HvItem::Node(n) => self
+                    .patch
+                    .node(n)
+                    .map(|n| n.name.clone())
+                    .unwrap_or_default(),
+                HvItem::Graph(c) => format!("sub-canvas {}", c),
+            };
+            if ext.contains(&it) {
+                return Err(format!(
+                    "`{}` inside a sub-patch sends a message out of it on the path of a signal receive: hvcc's \
+                     leaf there is the sub-patch's `outlet`, whose place in the signal order pdlang does not \
+                     model (B15, cycle 96)",
+                    nm
+                ));
+            }
+            if has_out.contains(&it) {
+                continue;
+            }
+            match it {
+                HvItem::Graph(_) => out.kept = true,
+                HvItem::Node(n) if sends.contains(&n) => out.vars.push(n),
+                HvItem::Node(_) if HV_REPLACED.contains(&nm.as_str()) => out.replaced = true,
+                HvItem::Node(_) if HV_KEPT_LIB.contains(&nm.as_str()) || pdparse::is_sig_let(&nm) => {
+                    out.kept = true
+                }
+                HvItem::Node(_) => {
+                    return Err(format!(
+                        "`{}` ends a path from a signal receive in a patch with delay lines: whether hvcc keeps it \
+                         in place or re-adds it at the end of its graph (reduce) is not modelled (B15, cycle 96)",
+                        nm
+                    ))
+                }
+            }
+        }
+        Ok(out)
+    }
+}
+
+/// Cycle 96 (w2-delsr): the classes of the leaves that reach a signal receive (see [`HvGraphs::var_reach`]).
+#[derive(Debug, Default, Clone, PartialEq)]
+pub(super) struct VarReach {
+    /// A kept leaf (delay-line writer, kept IR object, signal let, sub-patch graph) reaches the read: it runs BEFORE
+    /// every `__varwrite~f` of the graph.
+    pub(super) kept: bool,
+    /// A replaced leaf (dac~, a binop with no outlet) reaches it: it runs after every var write.
+    pub(super) replaced: bool,
+    /// The connected send nodes (`__varwrite~f` leaves) whose input chain reaches it.
+    pub(super) vars: Vec<usize>,
 }
 
 /// Cycle 70 (w1-fm6, Rule G): the order (indices into `nodes`, the queue plan's snapshot~ order) in which hvcc runs

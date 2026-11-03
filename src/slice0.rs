@@ -685,6 +685,11 @@ mod cycbit_cycle91_tests;
 #[cfg(test)]
 mod binop_cycle92_tests;
 
+/// Cycle 96 (w2-delsr, B15): `s~` / `r~` / `throw~` / `catch~` beside delay lines, cascaded lines with them (quotes
+/// `harness/evidence/delsr-cycle96/hvcc_quotes96.txt` VS01-VS22; own rows `harness/forms/sweep-rows-delsr.txt`).
+#[cfg(test)]
+mod delsr_cycle96_tests;
+
 /// Cycle 84 (w1-dac, B93 / B76 (e)): threshold~'s last-sample bang waits for the next process() call; env~'s plain
 /// inlet~ drops messages and an env~ with no input reads zeros (quotes dac-cycle84 M18-M32).
 #[cfg(test)]
