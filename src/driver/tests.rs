@@ -1,0 +1,562 @@
+//! Tests of the public driver, in process: the exact standard output / standard error text, the
+//! exit status and the files left behind. `render-emit-ctx*` (`main.rs`) is the byte reference for
+//! the objects.
+
+use super::*;
+use std::sync::Mutex;
+
+/// `std::env::set_current_dir` is process-wide: a test that depends on the working directory
+/// holds this (also `main.rs`' usage test).
+pub(crate) static CWD: Mutex<()> = Mutex::new(());
+
+const HELLO: &str = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 80 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 1 1;\n";
+
+fn argv(a: &[&str]) -> Vec<String> {
+    a.iter().map(|s| s.to_string()).collect()
+}
+
+/// Run the driver on `a`: (status, stdout, stderr).
+fn drive(a: &[&str]) -> (u8, String, String) {
+    let (mut o, mut e) = (Vec::new(), Vec::new());
+    let rc = run_io(&argv(a), &mut o, &mut e);
+    (
+        rc,
+        String::from_utf8_lossy(&o).to_string(),
+        String::from_utf8_lossy(&e).to_string(),
+    )
+}
+
+struct Dir(PathBuf);
+
+impl Dir {
+    fn new(tag: &str) -> Dir {
+        let base = std::env::var_os("KIROCREW_SCRATCH")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        let d = base.join(format!("pdlang_driver_{}_{}", tag, std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        Dir(d)
+    }
+
+    fn p(&self, name: &str) -> String {
+        self.0.join(name).to_string_lossy().to_string()
+    }
+
+    fn write(&self, name: &str, text: &str) -> String {
+        std::fs::write(self.0.join(name), text).unwrap();
+        self.p(name)
+    }
+
+    fn files(&self) -> Vec<String> {
+        let mut v: Vec<String> = std::fs::read_dir(&self.0)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
+            .collect();
+        v.sort();
+        v
+    }
+}
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn help_goes_to_stdout_and_exits_0() {
+    for flag in ["--help", "-h"] {
+        let (rc, out, err) = drive(&[flag]);
+        assert_eq!((rc, err.as_str()), (0, ""));
+        assert_eq!(out, opts::HELP);
+    }
+    let (rc, out, err) = drive(&["--version"]);
+    assert_eq!(rc, 0);
+    assert_eq!(
+        out,
+        format!("pdlang version {}\n", env!("CARGO_PKG_VERSION"))
+    );
+    assert!(err.is_empty());
+}
+
+#[test]
+fn success_prints_nothing_and_matches_render_emit_ctx_byte_for_byte() {
+    let d = Dir::new("bytes");
+    let pd = d.write("hello.pd", HELLO);
+    for (target, legacy) in [
+        (None, "render-emit-ctx"),
+        (Some("wasm32"), "render-emit-ctx-wasm"),
+        (Some("thumbv7em-none-eabihf"), "render-emit-ctx-arm"),
+    ] {
+        let mine = d.p(&format!("mine_{}.o", legacy));
+        let theirs = d.p(&format!("theirs_{}.o", legacy));
+        let tflag = target.map(|t| format!("--target={}", t));
+        let mut a = vec![pd.as_str(), "-o", mine.as_str()];
+        if let Some(t) = &tflag {
+            a.push(t);
+        }
+        let (rc, out, err) = drive(&a);
+        assert_eq!(rc, 0, "{}: {}", legacy, err);
+        assert!(out.is_empty() && err.is_empty(), "{}: not silent", legacy);
+        assert_eq!(crate::run(&argv(&["pdlang", legacy, &pd, &theirs])), 0);
+        assert_eq!(
+            std::fs::read(&mine).unwrap(),
+            std::fs::read(&theirs).unwrap(),
+            "{}: object differs",
+            legacy
+        );
+    }
+    // Nothing else was left in the directory.
+    assert!(d.files().iter().all(|f| !f.contains("pdlang-tmp")));
+}
+
+#[test]
+fn llvm_ir_matches_render_emit_ctx_for_wasm_and_arm() {
+    let d = Dir::new("ll");
+    let pd = d.write("hello.pd", HELLO);
+    for (target, legacy) in [
+        ("wasm32", "render-emit-ctx-wasm"),
+        ("thumbv7em-none-eabihf", "render-emit-ctx-arm"),
+    ] {
+        let mine = d.p(&format!("mine_{}.ll", legacy));
+        let obj = d.p(&format!("x_{}.o", legacy));
+        let theirs = d.p(&format!("theirs_{}.ll", legacy));
+        let t = format!("--target={}", target);
+        let (rc, _, err) = drive(&["-S", "-emit-llvm", &t, "-o", &mine, &pd]);
+        assert_eq!((rc, err.as_str()), (0, ""));
+        assert_eq!(
+            crate::run(&argv(&["pdlang", legacy, &pd, &obj, &theirs])),
+            0
+        );
+        assert_eq!(
+            std::fs::read_to_string(&mine).unwrap(),
+            std::fs::read_to_string(&theirs).unwrap(),
+            "{}: IR differs",
+            legacy
+        );
+    }
+}
+
+#[test]
+fn assembly_and_bitcode_have_the_right_content() {
+    let d = Dir::new("asm");
+    let pd = d.write("hello.pd", HELLO);
+    let s = d.p("h.s");
+    let (rc, _, err) = drive(&["-S", &pd, "-o", &s]);
+    assert_eq!((rc, err.as_str()), (0, ""));
+    let asm = std::fs::read_to_string(&s).unwrap();
+    assert!(
+        asm.contains("pdlang_process"),
+        "no entry point in the assembly"
+    );
+    assert!(!asm.contains("\0"));
+
+    let bc = d.p("h.bc");
+    let (rc, _, err) = drive(&["-c", "-emit-llvm", &pd, "-o", &bc]);
+    assert_eq!((rc, err.as_str()), (0, ""));
+    assert_eq!(&std::fs::read(&bc).unwrap()[..4], b"BC\xC0\xDE");
+
+    let ll = d.p("h.ll");
+    let (rc, _, err) = drive(&["-S", "-emit-llvm", "--target=wasm32", &pd, "-o", &ll]);
+    assert_eq!((rc, err.as_str()), (0, ""));
+    let text = std::fs::read_to_string(&ll).unwrap();
+    assert!(text.contains("target triple = \"wasm32-unknown-unknown\""));
+    assert!(text.contains("define void @pdlang_process"));
+
+    let wasm = d.p("h.wasm.o");
+    let (rc, _, _) = drive(&["--target=wasm32", &pd, "-o", &wasm]);
+    assert_eq!(rc, 0);
+    assert_eq!(&std::fs::read(&wasm).unwrap()[..4], b"\0asm");
+    let arm = d.p("h.arm.o");
+    let (rc, _, _) = drive(&["--target=thumbv7em-none-eabihf", &pd, "-o", &arm]);
+    assert_eq!(rc, 0);
+    let e = std::fs::read(&arm).unwrap();
+    assert_eq!(&e[..4], b"\x7fELF");
+    assert_eq!(u16::from_le_bytes([e[18], e[19]]), 40, "not an ARM object");
+}
+
+#[test]
+fn standard_output_with_dash_o() {
+    let d = Dir::new("stdout");
+    let pd = d.write("hello.pd", HELLO);
+    let (rc, out, err) = drive(&["-S", "-emit-llvm", "--target=wasm32", "-o", "-", &pd]);
+    assert_eq!((rc, err.as_str()), (0, ""));
+    assert!(out.contains("define void @pdlang_process"));
+    let (rc, out, err) = drive(&["-S", "-o", "-", &pd]);
+    assert_eq!((rc, err.as_str()), (0, ""));
+    assert!(out.contains("pdlang_process"));
+    assert_eq!(d.files(), vec!["hello.pd"]);
+    let (rc, out, err) = drive(&["-o", "-", &pd]);
+    assert_eq!(rc, 1);
+    assert!(out.is_empty());
+    assert!(err.starts_with("pdlang: error: cannot write an object or bitcode file"));
+}
+
+#[test]
+fn default_output_is_named_after_the_input_in_the_current_directory() {
+    let _g = CWD.lock().unwrap_or_else(|e| e.into_inner());
+    let d = Dir::new("cwd");
+    let pd = d.write("hello.pd", HELLO);
+    let old = std::env::current_dir().unwrap();
+    std::env::set_current_dir(&d.0).unwrap();
+    let mut codes = Vec::new();
+    for a in [
+        vec![pd.as_str()],
+        vec!["-c", pd.as_str()],
+        vec!["-S", pd.as_str()],
+        vec!["-S", "-emit-llvm", pd.as_str()],
+        vec!["-c", "-emit-llvm", pd.as_str()],
+    ] {
+        codes.push(drive(&a).0);
+    }
+    let files = d.files();
+    std::env::set_current_dir(&old).unwrap();
+    assert_eq!(codes, vec![0; 5]);
+    assert_eq!(
+        files,
+        vec!["hello.bc", "hello.ll", "hello.o", "hello.pd", "hello.s"]
+    );
+}
+
+#[test]
+fn flags_are_accepted_silently_and_change_nothing() {
+    let d = Dir::new("flags");
+    let pd = d.write("hello.pd", HELLO);
+    let base = d.p("base.o");
+    assert_eq!(drive(&[&pd, "-o", &base]).0, 0);
+    let want = std::fs::read(&base).unwrap();
+    let sets: [&[&str]; 6] = [
+        &["-O0"],
+        &["-O1"],
+        &["-O2"],
+        &["-O3"],
+        &["-g"],
+        &["-O2", "-g"],
+    ];
+    for (i, extra) in sets.iter().enumerate() {
+        let o = d.p(&format!("f{}.o", i));
+        let mut a = vec![pd.as_str(), "-o", o.as_str()];
+        a.extend(extra.iter().copied());
+        let (rc, out, err) = drive(&a);
+        assert_eq!((rc, out.as_str(), err.as_str()), (0, "", ""), "{:?}", extra);
+        assert_eq!(
+            std::fs::read(&o).unwrap(),
+            want,
+            "{:?} changed the object",
+            extra
+        );
+    }
+}
+
+#[test]
+fn verbose_prints_the_version_and_target_on_stderr() {
+    let d = Dir::new("verbose");
+    let pd = d.write("hello.pd", HELLO);
+    let o = d.p("v.o");
+    let (rc, out, err) = drive(&["-v", "--target=wasm32", &pd, "-o", &o]);
+    assert_eq!(rc, 0);
+    assert!(out.is_empty());
+    assert_eq!(
+        err,
+        format!(
+            "pdlang version {}\nTarget: wasm32-unknown-unknown\n",
+            env!("CARGO_PKG_VERSION")
+        )
+    );
+}
+
+#[test]
+fn command_line_errors_name_the_problem_and_write_nothing() {
+    let d = Dir::new("cmdline");
+    let pd = d.write("hello.pd", HELLO);
+    let other = d.write("other.pd", HELLO);
+    let before = d.files();
+    let p = pd.as_str();
+    let cases: Vec<(Vec<&str>, &str)> = vec![
+        (vec![], "pdlang: error: no input file\n"),
+        (vec!["-c"], "pdlang: error: no input file\n"),
+        (
+            vec!["--sample-rate", "48000", p],
+            "pdlang: error: unknown argument: '--sample-rate'\npdlang: note: did you mean '--max-sample-rate'?\n",
+        ),
+        (
+            vec!["--block-size", "64", p],
+            "pdlang: error: unknown argument: '--block-size'\n",
+        ),
+        (
+            vec![p, "-o"],
+            "pdlang: error: argument to '-o' is missing (expected 1 value)\n",
+        ),
+        (
+            vec!["--target=mips", p],
+            "pdlang: error: unknown target triple 'mips'\n",
+        ),
+    ];
+    for (a, want) in &cases {
+        let (rc, out, err) = drive(a);
+        assert_eq!(rc, 1, "{:?}", a);
+        assert!(out.is_empty(), "{:?}", a);
+        assert!(err.starts_with(want), "{:?}: {}", a, err);
+    }
+    let (rc, _, err) = drive(&[&pd, &other]);
+    assert_eq!(rc, 1);
+    assert!(err.starts_with("pdlang: error: more than one input file: "));
+    let (rc, _, err) = drive(&["render-emit-nope", &pd, "x.o"]);
+    assert_eq!(rc, 1);
+    assert!(err.contains("more than one input file"));
+    let (rc, _, err) = drive(&["/nonexistent/dir/missing.pd"]);
+    assert_eq!(rc, 1);
+    assert_eq!(
+        err,
+        "pdlang: error: no such file or directory: '/nonexistent/dir/missing.pd'\n"
+    );
+    assert_eq!(d.files(), before, "a command-line error wrote a file");
+}
+
+/// The source of a patch with one object and a dac~.
+fn patch_with(obj: &str) -> String {
+    format!(
+        "#N canvas 0 50 450 300 12;\n#X obj 30 30 {};\n#X obj 30 80 dac~;\n#X connect 0 0 1 0;\n",
+        obj
+    )
+}
+
+#[test]
+fn an_unknown_class_is_refused_with_file_line_col_before_lowering() {
+    let d = Dir::new("unknown");
+    let pd = d.write("c02_typo.pd", &patch_with("oscc~ 440"));
+    let o = d.p("x.o");
+    let (rc, out, err) = drive(&[&pd, "-o", &o]);
+    assert_eq!(rc, 1);
+    assert!(out.is_empty());
+    let lines: Vec<&str> = err.lines().collect();
+    assert_eq!(
+        lines[0],
+        format!("{}:2:14: error: unknown object class 'oscc~'", pd)
+    );
+    assert_eq!(lines[1], "#X obj 30 30 oscc~ 440;");
+    assert_eq!(lines[2], format!("{}^", " ".repeat(13)));
+    assert_eq!(lines[3], format!("{}:2:14: note: did you mean 'osc~'?", pd));
+    assert_eq!(
+        lines[4],
+        format!("{}:2:14: note: object 0 at canvas position (30, 30)", pd)
+    );
+    assert_eq!(lines.len(), 5);
+    assert_eq!(d.files(), vec!["c02_typo.pd"], "a refusal left a file");
+}
+
+#[test]
+fn every_unknown_class_is_reported_and_known_ones_are_not() {
+    let d = Dir::new("unknown2");
+    let src = "#N canvas 0 50 450 300 12;\n#X obj 30 30 oscc~ 440;\n#X obj 30 60 frobnicate;\n#X obj 30 80 tabread4~ t;\n#X obj 30 100 expr~ $v1;\n#X obj 30 120 snapshot~;\n#X obj 30 140 dac~;\n";
+    let pd = d.write("p.pd", src);
+    let (rc, _, err) = drive(&[&pd, "-o", &d.p("p.o")]);
+    assert_eq!(rc, 1);
+    assert!(err.contains("p.pd:2:14: error: unknown object class 'oscc~'"));
+    assert!(err.contains("p.pd:3:14: error: unknown object class 'frobnicate'"));
+    // vanilla / hvcc classes pdlang may not lower are not "unknown".
+    for known in ["tabread4~", "expr~", "snapshot~", "dac~"] {
+        assert!(
+            !err.contains(&format!("unknown object class '{}'", known)),
+            "{} is a known class",
+            known
+        );
+    }
+}
+
+#[test]
+fn a_known_class_that_is_not_lowered_says_unsupported() {
+    let d = Dir::new("unsupported");
+    let src = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 expr~ \\$v1*2;\n#X obj 30 110 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n";
+    let pd = d.write("c03_expr.pd", src);
+    let (rc, out, err) = drive(&[&pd, "-o", &d.p("x.o")]);
+    assert_eq!(rc, 1);
+    assert!(out.is_empty());
+    let lines: Vec<&str> = err.lines().collect();
+    assert_eq!(
+        lines[0],
+        format!(
+            "{}:3:14: error: unsupported object class 'expr~': pdlang does not lower it yet",
+            pd
+        )
+    );
+    assert!(err.contains("object 1 at canvas position (30, 70)"));
+    for bad in [
+        "unknown",
+        "invalid",
+        "GRAPH LOWERING",
+        "FAILED",
+        "expected osc~",
+    ] {
+        assert!(!err.contains(bad), "{} in {}", bad, err);
+    }
+    assert_eq!(d.files(), vec!["c03_expr.pd"]);
+}
+
+#[test]
+fn a_bad_connection_points_at_its_connect_record() {
+    let d = Dir::new("conn");
+    let src = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 dac~;\n#X connect 0 0 1 5;\n";
+    let pd = d.write("c05_badinlet.pd", src);
+    let (rc, _, err) = drive(&[&pd, "-o", &d.p("x.o")]);
+    assert_eq!(rc, 1);
+    let lines: Vec<&str> = err.lines().collect();
+    assert_eq!(
+        lines[0],
+        format!(
+            "{}:4:1: error: dac~ (object 1) has 2 inlet(s) but object 0 connects to inlet 5",
+            pd
+        )
+    );
+    assert_eq!(lines[1], "#X connect 0 0 1 5;");
+    assert!(err.contains("object 1 is at canvas position (30, 70)"));
+}
+
+#[test]
+fn a_bad_argument_points_at_its_box() {
+    let d = Dir::new("arg");
+    let src = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 lop~ abc;\n#X obj 30 110 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n";
+    let pd = d.write("c04.pd", src);
+    let (rc, _, err) = drive(&[&pd, "-o", &d.p("x.o")]);
+    assert_eq!(rc, 1);
+    assert!(
+        err.starts_with(&format!(
+            "{}:3:14: error: lop~ (object 1) cutoff arg is not a number\n",
+            pd
+        )),
+        "{}",
+        err
+    );
+    assert!(err.contains("[lop~ abc] at canvas position (30, 70)"));
+}
+
+#[test]
+fn a_truncated_record_is_located_and_explained() {
+    let d = Dir::new("trunc");
+    let src = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 80 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 1";
+    let pd = d.write("c01_trunc.pd", src);
+    let (rc, out, err) = drive(&[&pd, "-o", &d.p("x.o")]);
+    assert_eq!(rc, 1);
+    assert!(out.is_empty());
+    let lines: Vec<&str> = err.lines().collect();
+    assert_eq!(
+        lines[0],
+        format!(
+            "{}:5:1: error: record 5 is cut off: it is not terminated by ';' and `#X connect` needs 4 integer fields",
+            pd
+        )
+    );
+    assert_eq!(lines[1], "#X connect 0 0 1");
+    assert!(err.contains("note: add the missing fields and the closing ';'"));
+    assert!(!err.contains("PARSE FAILED"));
+    assert_eq!(d.files(), vec!["c01_trunc.pd"]);
+}
+
+#[test]
+fn no_diagnostic_line_is_longer_than_200_characters() {
+    let d = Dir::new("long");
+    let class = "q".repeat(450);
+    let pd = d.write("long.pd", &patch_with(&class));
+    let (rc, _, err) = drive(&[&pd, "-o", &d.p("x.o")]);
+    assert_eq!(rc, 1);
+    assert!(err.lines().count() >= 4);
+    for l in err.lines() {
+        assert!(l.len() <= 200, "{} chars: {}", l.len(), l);
+    }
+    assert!(err.contains("error: unknown object class 'qqq"));
+}
+
+#[test]
+fn json_diagnostics_are_one_line_on_stderr() {
+    let d = Dir::new("json");
+    let pd = d.write("c02.pd", &patch_with("oscc~ 440"));
+    let (rc, out, err) = drive(&["-fdiagnostics-format=json", &pd, "-o", &d.p("x.o")]);
+    assert_eq!(rc, 1);
+    assert!(out.is_empty());
+    assert_eq!(err.lines().count(), 1);
+    assert!(err.starts_with("[{\"file\":"));
+    assert!(
+        err.contains("\"line\":2,\"column\":14,\"severity\":\"error\",\"code\":\"unknown-class\"")
+    );
+    assert!(err.contains("\"message\":\"unknown object class 'oscc~'\""));
+    assert!(err.contains("did you mean 'osc~'?"));
+}
+
+#[test]
+fn a_failed_compile_keeps_an_existing_output_and_leaves_no_temporary_file() {
+    let d = Dir::new("keep");
+    let bad = d.write("bad.pd", &patch_with("oscc~ 440"));
+    let out = d.write("a.o", "previous contents");
+    let (rc, _, _) = drive(&[&bad, "-o", &out]);
+    assert_eq!(rc, 1);
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), "previous contents");
+    assert_eq!(d.files(), vec!["a.o", "bad.pd"]);
+    // An output that cannot be written is an error with nothing left behind.
+    let good = d.write("good.pd", HELLO);
+    let (rc, _, err) = drive(&[&good, "-o", &d.p("no/such/dir/x.o")]);
+    assert_eq!(rc, 1);
+    assert!(err.contains("error:"), "{}", err);
+    assert_eq!(d.files(), vec!["a.o", "bad.pd", "good.pd"]);
+}
+
+#[test]
+fn dependency_file_is_a_make_rule_for_the_output() {
+    let d = Dir::new("dep");
+    let pd = d.write("main.pd", HELLO);
+    let o = d.p("m.o");
+    let dep = d.p("x.d");
+    let (rc, out, err) = drive(&["-MD", "-MF", &dep, &pd, "-o", &o]);
+    assert_eq!((rc, out.as_str(), err.as_str()), (0, "", ""));
+    assert_eq!(
+        std::fs::read_to_string(&dep).unwrap(),
+        format!("{}: {}\n", o, pd)
+    );
+    // -MD alone writes <output>.d next to the output.
+    let (rc, _, _) = drive(&["-MD", &pd, "-o", &o]);
+    assert_eq!(rc, 0);
+    assert!(std::path::Path::new(&d.p("m.d")).exists());
+    // The abstractions the loader read follow the patch; spaces are escaped.
+    assert_eq!(
+        depfile_text("a b.o", "p.pd", &["p.pd".into(), "dir/v 1.pd".into()]),
+        "a\\ b.o: p.pd dir/v\\ 1.pd\n"
+    );
+}
+
+#[test]
+fn emit_header_declares_exactly_what_the_object_defines() {
+    let d = Dir::new("header");
+    let pd = d.write("a02_voice.pd", HELLO);
+    let o = d.p("native.o");
+    let (rc, out, err) = drive(&["-emit-header", &pd, "-o", &o]);
+    assert_eq!((rc, out.as_str(), err.as_str()), (0, "", ""));
+    let h = std::fs::read_to_string(d.p("native.h")).unwrap();
+    assert!(h.contains("#ifndef PDLANG_A02_VOICE_H"));
+    assert!(h.contains("int32_t pdlang_ctx_size(void);"));
+    assert!(h.contains("void pdlang_init(void *ctx, double sr);"));
+    assert!(h.contains("void pdlang_process(void *ctx, float *out, int32_t n);"));
+    for absent in [
+        "pdlang_send_message",
+        "pdlang_param_info",
+        "pdlang_host_print",
+        "pdlang_process_in",
+        "pdlang_ctx_max_sr",
+    ] {
+        assert!(
+            !h.contains(absent),
+            "{} is not defined by this object",
+            absent
+        );
+    }
+    // A named header, next to an assembly output.
+    let hh = d.p("api.h");
+    let (rc, _, _) = drive(&[
+        "-S",
+        &format!("-emit-header={}", hh),
+        &pd,
+        "-o",
+        &d.p("n.s"),
+    ]);
+    assert_eq!(rc, 0);
+    assert_eq!(std::fs::read_to_string(&hh).unwrap(), h);
+}

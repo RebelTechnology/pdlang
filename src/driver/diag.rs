@@ -1,0 +1,484 @@
+//! The driver's diagnostics: clang's form, no stage names, no line over 200 characters.
+//!
+//! ```text
+//! c02_typo.pd:2:14: error: unknown object class 'oscc~'
+//! #X obj 30 30 oscc~ 440;
+//!              ^
+//! c02_typo.pd:2:14: note: did you mean 'osc~'?
+//! ```
+//!
+//! A message longer than the limit continues in `note:` lines. With
+//! `-fdiagnostics-format=json` the same diagnostics are one JSON array on one line of standard
+//! error. The lowering's own messages (`slice0` / `control`) are rewritten here: the stage prefix is
+//! dropped, `node N` becomes `object N` where the number is the box's ordinal in the file, and a
+//! position is attached where the message names a box or a connection of the root canvas
+//! unambiguously (docs/CLI.md, "Positions").
+
+use pdlang::pdtree::PdFile;
+
+/// The longest line the driver prints (the DevX suite's `diagnostic_lines_le_200_chars`).
+pub const MAX_LINE: usize = 200;
+/// How much of a source line is echoed under a diagnostic.
+const MAX_ECHO: usize = 120;
+
+/// A note under a diagnostic, optionally at a position of its own.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Note {
+    pub pos: Option<(u32, u32)>,
+    pub message: String,
+}
+
+/// One diagnostic.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Diagnostic {
+    pub file: String,
+    /// 1-based line and column.
+    pub pos: Option<(u32, u32)>,
+    pub message: String,
+    pub notes: Vec<Note>,
+    /// The source line at `pos`, echoed with a caret.
+    pub source_line: Option<String>,
+    /// A stable machine name (`unknown-class`, `unterminated-record`, ...).
+    pub code: &'static str,
+}
+
+impl Diagnostic {
+    pub fn error(file: &str, code: &'static str, message: impl Into<String>) -> Diagnostic {
+        Diagnostic {
+            file: file.to_string(),
+            pos: None,
+            message: message.into(),
+            notes: Vec::new(),
+            source_line: None,
+            code,
+        }
+    }
+
+    pub fn at(mut self, tree: &PdFile, line: u32, col: u32) -> Diagnostic {
+        self.pos = Some((line, col));
+        self.source_line = tree.source_line(line).map(|s| s.to_string());
+        self
+    }
+
+    pub fn note(mut self, message: impl Into<String>) -> Diagnostic {
+        self.notes.push(Note {
+            pos: None,
+            message: message.into(),
+        });
+        self
+    }
+}
+
+/// Split `text` into chunks of at most `max` bytes, at spaces where there is one (a UTF-8
+/// boundary otherwise).
+fn chunks(text: &str, max: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = text.trim_end();
+    while rest.len() > max {
+        let mut cut = max;
+        while !rest.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        let at = rest[..cut]
+            .rfind(' ')
+            .filter(|&i| i > cut / 2)
+            .unwrap_or(cut);
+        out.push(rest[..at].trim_end().to_string());
+        rest = rest[at..].trim_start();
+    }
+    out.push(rest.to_string());
+    out
+}
+
+fn prefix(file: &str, pos: Option<(u32, u32)>, word: &str) -> String {
+    match pos {
+        Some((l, c)) => format!("{}:{}:{}: {}: ", file, l, c, word),
+        None => format!("{}: {}: ", file, word),
+    }
+}
+
+/// A line of `text` for the screen: tabs as spaces, cut at [`MAX_ECHO`].
+fn echo(text: &str) -> String {
+    let t: String = text
+        .chars()
+        .map(|c| if c == '\t' { ' ' } else { c })
+        .collect();
+    if t.len() <= MAX_ECHO {
+        return t;
+    }
+    let mut cut = MAX_ECHO;
+    while !t.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    format!("{} ...", &t[..cut])
+}
+
+/// The diagnostic as clang prints it: every line at most [`MAX_LINE`] characters.
+pub fn render_text(d: &Diagnostic) -> Vec<String> {
+    let mut lines = Vec::new();
+    let head = prefix(&d.file, d.pos, "error");
+    let note_head = prefix(&d.file, d.pos, "note");
+    let room = MAX_LINE.saturating_sub(head.len()).max(40);
+    let mut parts = chunks(&d.message, room).into_iter();
+    lines.push(format!("{}{}", head, parts.next().unwrap_or_default()));
+    let more: Vec<String> = parts.collect();
+    if let (Some(src), Some((_, col))) = (&d.source_line, d.pos) {
+        let e = echo(src);
+        lines.push(e.clone());
+        if (col as usize) <= e.len() {
+            lines.push(format!("{}^", " ".repeat(col as usize - 1)));
+        }
+    }
+    for m in more {
+        lines.push(format!("{}{}", note_head, m));
+    }
+    for n in &d.notes {
+        let nh = prefix(&d.file, n.pos.or(d.pos), "note");
+        let room = MAX_LINE.saturating_sub(nh.len()).max(40);
+        for c in chunks(&n.message, room) {
+            lines.push(format!("{}{}", nh, c));
+        }
+    }
+    lines
+}
+
+/// JSON string escaping (RFC 8259).
+fn json_str(s: &str) -> String {
+    let mut o = String::with_capacity(s.len() + 2);
+    o.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => o.push_str("\\\""),
+            '\\' => o.push_str("\\\\"),
+            '\n' => o.push_str("\\n"),
+            '\r' => o.push_str("\\r"),
+            '\t' => o.push_str("\\t"),
+            c if (c as u32) < 0x20 => o.push_str(&format!("\\u{:04x}", c as u32)),
+            c => o.push(c),
+        }
+    }
+    o.push('"');
+    o
+}
+
+/// `-fdiagnostics-format=json`: one line, a JSON array with one object per diagnostic.
+pub fn render_json(ds: &[Diagnostic]) -> String {
+    let objs: Vec<String> = ds
+        .iter()
+        .map(|d| {
+            let (line, col) = match d.pos {
+                Some((l, c)) => (l.to_string(), c.to_string()),
+                None => ("null".to_string(), "null".to_string()),
+            };
+            let notes: Vec<String> = d.notes.iter().map(|n| json_str(&n.message)).collect();
+            format!(
+                "{{\"file\":{},\"line\":{},\"column\":{},\"severity\":{},\"code\":{},\"message\":{},\"notes\":[{}]}}",
+                json_str(&d.file),
+                line,
+                col,
+                json_str("error"),
+                json_str(d.code),
+                json_str(&d.message),
+                notes.join(",")
+            )
+        })
+        .collect();
+    format!("[{}]", objs.join(","))
+}
+
+/// What the driver learnt about the file while it loaded it (to place a lowering message).
+pub struct Where<'a> {
+    pub file: &'a str,
+    pub tree: &'a PdFile,
+    /// Root-canvas ordinals are the lowering's node numbers (no sub-patch box, no abstraction).
+    pub flat: bool,
+}
+
+/// The first `` `X` `` or `X (node N)` class named in `msg`.
+fn captures(msg: &str, open: &str, close: &str) -> Option<String> {
+    let a = msg.find(open)? + open.len();
+    let b = msg[a..].find(close)? + a;
+    Some(msg[a..b].to_string())
+}
+
+/// Every number following the word `node ` in `msg`, in order.
+fn node_numbers(msg: &str) -> Vec<usize> {
+    let mut out = Vec::new();
+    let mut rest = msg;
+    while let Some(i) = rest.find("node ") {
+        let tail = &rest[i + 5..];
+        let digits: String = tail.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if let Ok(n) = digits.parse() {
+            out.push(n);
+        }
+        rest = tail;
+    }
+    out
+}
+
+/// `node 1` -> `object 1` for the numbers that are the ordinals of the file.
+fn objects_for_nodes(msg: &str) -> String {
+    let mut out = String::new();
+    let mut rest = msg;
+    while let Some(i) = rest.find("node ") {
+        let (head, tail) = rest.split_at(i);
+        out.push_str(head);
+        let after = &tail[5..];
+        if after.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+            out.push_str("object ");
+        } else {
+            out.push_str("node ");
+        }
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+/// A lowering failure (`slice0` / `control` message) as a diagnostic.
+pub fn from_lowering(msg: &str, w: &Where) -> Diagnostic {
+    let msg = msg.trim();
+    let msg = msg.strip_prefix("control: ").unwrap_or(msg);
+    let first = msg.lines().next().unwrap_or(msg);
+    let mut d = Diagnostic::error(w.file, "lowering", first);
+    let nodes = node_numbers(first);
+
+    // `node 2 inlet 0 is driven by `expr~`, expected a/b/c ...`: a class the walk cannot lower.
+    if let Some(cls) = captures(first, "is driven by `", "`") {
+        d.code = "unsupported-class";
+        d.message = format!(
+            "unsupported object class '{}': pdlang does not lower it yet",
+            cls
+        );
+        if let Some(it) = w.tree.root_item_of_class(&cls) {
+            if let pdlang::pdtree::ItemKind::Obj { class: Some(t), .. } = &it.kind {
+                d = d.at(w.tree, t.start.line, t.start.col);
+            }
+            d = d.note(format!(
+                "object {} at canvas position ({}, {}); it feeds object {}",
+                it.ordinal,
+                it.x.unwrap_or(0.0),
+                it.y.unwrap_or(0.0),
+                nodes.first().map_or("?".to_string(), |n| n.to_string()),
+            ));
+        }
+        d = d.note("see docs/FORMS.md for the objects pdlang lowers");
+        return d;
+    }
+
+    if w.flat {
+        // `dac~ (node 1) has 2 inlet(s) but node 0 connects to inlet 5`: the connection.
+        if let (Some(&dst), Some(&src)) = (nodes.first(), nodes.get(1)) {
+            if let Some(inlet) = first
+                .split("connects to inlet ")
+                .nth(1)
+                .and_then(|t| t.split(|c: char| !c.is_ascii_digit()).next())
+                .and_then(|t| t.parse::<usize>().ok())
+            {
+                if let Some(c) = w.tree.root_connect(src, dst, inlet) {
+                    d.code = "bad-connection";
+                    d.message = objects_for_nodes(first);
+                    d = d.at(w.tree, c.pos.line, c.pos.col);
+                    if let Some(it) = w.tree.root_item(dst) {
+                        d = d.note(format!(
+                            "object {} is at canvas position ({}, {})",
+                            dst,
+                            it.x.unwrap_or(0.0),
+                            it.y.unwrap_or(0.0)
+                        ));
+                    }
+                    return d;
+                }
+            }
+        }
+        // `lop~ (node 1) cutoff arg is not a number`: the box the message starts with.
+        if let Some(&n) = nodes.first() {
+            if let Some(it) = w.tree.root_item(n) {
+                let named = first.split(" (node").next().unwrap_or("").trim_matches('`');
+                let cls = PdFile::item_class(it);
+                if cls == Some(named) {
+                    if let pdlang::pdtree::ItemKind::Obj {
+                        class: Some(t),
+                        args,
+                    } = &it.kind
+                    {
+                        d.message = objects_for_nodes(first);
+                        d = d.at(w.tree, t.start.line, t.start.col);
+                        let bad: Vec<&str> = args.iter().map(|a| a.text.as_str()).collect();
+                        d = d.note(format!(
+                            "object {} is [{}{}{}] at canvas position ({}, {})",
+                            it.ordinal,
+                            t.text,
+                            if bad.is_empty() { "" } else { " " },
+                            bad.join(" "),
+                            it.x.unwrap_or(0.0),
+                            it.y.unwrap_or(0.0)
+                        ));
+                        return d;
+                    }
+                }
+            }
+        }
+    }
+    // Anything else: the message as it is, with the file name.
+    d.message = first.to_string();
+    for extra in msg.lines().skip(1) {
+        if !extra.trim().is_empty() {
+            d = d.note(extra.trim());
+        }
+    }
+    d
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn d(msg: &str) -> Diagnostic {
+        Diagnostic::error("p.pd", "t", msg)
+    }
+
+    #[test]
+    fn short_message_is_one_line() {
+        assert_eq!(render_text(&d("boom")), vec!["p.pd: error: boom"]);
+    }
+
+    #[test]
+    fn long_message_continues_in_note_lines_all_within_the_limit() {
+        let words: Vec<String> = (0..120).map(|i| format!("word{}", i)).collect();
+        let long = words.join(" ");
+        let lines = render_text(&d(&long));
+        assert!(lines.len() > 2);
+        assert!(lines[0].starts_with("p.pd: error: word0 word1"));
+        assert!(lines[1..].iter().all(|l| l.starts_with("p.pd: note: ")));
+        assert!(lines.iter().all(|l| l.len() <= MAX_LINE), "{:?}", lines);
+        let joined: Vec<String> = lines
+            .iter()
+            .map(|l| l.splitn(3, ": ").nth(2).unwrap().to_string())
+            .collect();
+        assert_eq!(joined.join(" "), long);
+    }
+
+    #[test]
+    fn an_unbreakable_token_is_cut_at_the_limit() {
+        let long = "a/".repeat(300);
+        let lines = render_text(&d(&long));
+        assert!(lines.len() >= 3);
+        assert!(lines.iter().all(|l| l.len() <= MAX_LINE));
+    }
+
+    #[test]
+    fn json_is_one_line_and_escaped() {
+        let mut x = d("say \"hi\"\\");
+        x.pos = Some((2, 15));
+        x.notes.push(Note {
+            pos: None,
+            message: "did you mean 'osc~'?".into(),
+        });
+        let j = render_json(&[x]);
+        assert_eq!(
+            j,
+            "[{\"file\":\"p.pd\",\"line\":2,\"column\":15,\"severity\":\"error\",\"code\":\"t\",\"message\":\"say \\\"hi\\\"\\\\\",\"notes\":[\"did you mean 'osc~'?\"]}]"
+        );
+        assert!(!j.contains('\n'));
+    }
+
+    #[test]
+    fn node_words_become_object_words() {
+        assert_eq!(
+            objects_for_nodes("dac~ (node 1) has 2 inlet(s) but node 0 connects to inlet 5"),
+            "dac~ (object 1) has 2 inlet(s) but object 0 connects to inlet 5"
+        );
+        assert_eq!(node_numbers("a (node 3) b node 12 c"), vec![3, 12]);
+    }
+
+    fn tree(text: &str) -> PdFile {
+        PdFile::parse("p.pd", text)
+    }
+
+    #[test]
+    fn unsupported_class_message_is_rewritten_with_its_position() {
+        let t = tree(
+            "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 expr~ \\$v1*2;\n#X obj 30 110 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+        );
+        let w = Where {
+            file: "p.pd",
+            tree: &t,
+            flat: true,
+        };
+        let x = from_lowering(
+            "node 2 inlet 0 is driven by `expr~`, expected osc~/phasor~/sig~ (osc~/phasor~/s~/r~",
+            &w,
+        );
+        assert_eq!(x.code, "unsupported-class");
+        assert_eq!(
+            x.message,
+            "unsupported object class 'expr~': pdlang does not lower it yet"
+        );
+        assert_eq!(x.pos, Some((3, 14)));
+        let text = render_text(&x).join("\n");
+        assert!(text.contains("p.pd:3:14: error: unsupported object class 'expr~'"));
+        assert!(text.contains("object 1 at canvas position (30, 70)"));
+        assert!(!text.contains("expected"));
+    }
+
+    #[test]
+    fn bad_inlet_message_points_at_the_connect_record() {
+        let t = tree(
+            "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 dac~;\n#X connect 0 0 1 5;\n",
+        );
+        let w = Where {
+            file: "p.pd",
+            tree: &t,
+            flat: true,
+        };
+        let x = from_lowering(
+            "dac~ (node 1) has 2 inlet(s) but node 0 connects to inlet 5",
+            &w,
+        );
+        assert_eq!(x.pos, Some((4, 1)));
+        assert_eq!(
+            x.message,
+            "dac~ (object 1) has 2 inlet(s) but object 0 connects to inlet 5"
+        );
+        let text = render_text(&x);
+        assert_eq!(text[1], "#X connect 0 0 1 5;");
+        assert_eq!(text[2], "^");
+    }
+
+    #[test]
+    fn a_bad_argument_points_at_its_box() {
+        let t = tree(
+            "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 lop~ abc;\n#X connect 0 0 1 0;\n",
+        );
+        let w = Where {
+            file: "p.pd",
+            tree: &t,
+            flat: true,
+        };
+        let x = from_lowering("lop~ (node 1) cutoff arg is not a number", &w);
+        assert_eq!(x.pos, Some((3, 14)));
+        let text = render_text(&x).join("\n");
+        assert!(text.contains("p.pd:3:14: error: lop~ (object 1) cutoff arg is not a number"));
+        assert!(text.contains("[lop~ abc] at canvas position (30, 70)"));
+    }
+
+    #[test]
+    fn a_message_without_a_place_keeps_its_text_and_the_file() {
+        let t = tree("#N canvas 0 50 450 300 12;\n");
+        let w = Where {
+            file: "p.pd",
+            tree: &t,
+            flat: false,
+        };
+        let x = from_lowering("control: a thing went wrong\nsecond line", &w);
+        assert_eq!(x.pos, None);
+        assert_eq!(
+            render_text(&x),
+            vec![
+                "p.pd: error: a thing went wrong".to_string(),
+                "p.pd: note: second line".to_string()
+            ]
+        );
+    }
+}

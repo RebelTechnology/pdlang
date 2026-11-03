@@ -1,0 +1,230 @@
+//! `-emit-header`: the C header of an object (docs/STATE-ABI.md).
+//!
+//! The header declares exactly the `pdlang_*` entry points the module DEFINES (the host calls
+//! them) and the `pdlang_*` hooks it only DECLARES (the host must define them), read from the
+//! module itself, so a patch without host messages has no `pdlang_send_message` in its header
+//! and a patch that prints has `pdlang_host_print`. A `pdlang_*` function with external linkage
+//! that this table does not know is an error (the table is the one place a new ABI symbol is
+//! documented for C), never a silent omission.
+
+use inkwell::module::{Linkage, Module};
+
+/// Which side defines a symbol.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Side {
+    /// The object defines it; the host calls it.
+    Export,
+    /// The host defines it; the object calls it.
+    Import,
+}
+
+/// A type the header must declare before the functions that use it.
+const ATOM_TYPE: &str = "\
+typedef struct {
+  uint32_t type;       /* 0 bang, 1 float, 2 symbol */
+  float f;
+  const char *s;
+} pdlang_atom;
+";
+
+const PARAM_TYPE: &str = "\
+typedef struct {
+  const char *name;    /* the receive / send name as written */
+  uint32_t hash;       /* hvcc's hash of the name */
+  int32_t type;        /* 0 parameter in, 1 parameter out, 2 event in, 3 event out */
+  float min, max, def; /* an event: 0, 0, 0 */
+  const char *raw;     /* the @raw / @owl value (\"\" if none) */
+  const char *vtype;   /* the @hv_param type (\"float\" by default) */
+} pdlang_param_info_t;
+";
+
+/// (symbol, side, C declaration, comment, type it needs)
+type Entry = (&'static str, Side, &'static str, &'static str, &'static str);
+
+const TABLE: &[Entry] = &[
+    (
+        "pdlang_ctx_size",
+        Side::Export,
+        "int32_t pdlang_ctx_size(void);",
+        "Bytes of state to allocate (a multiple of 16). The host allocates it 16-byte aligned and frees it.",
+        "",
+    ),
+    (
+        "pdlang_ctx_max_sr",
+        Side::Export,
+        "int32_t pdlang_ctx_max_sr(void);",
+        "Highest sample rate (Hz) the delay lines are sized for; pdlang_init clamps above it.",
+        "",
+    ),
+    (
+        "pdlang_init",
+        Side::Export,
+        "void pdlang_init(void *ctx, double sr);",
+        "Initialise the state in ctx for sample rate sr. Call once before any process call.",
+        "",
+    ),
+    (
+        "pdlang_process",
+        Side::Export,
+        "void pdlang_process(void *ctx, float *out, int32_t n);",
+        "Render one block of n >= 1 frames: out[0..n) is the left channel, out[n..2n) the right.",
+        "",
+    ),
+    (
+        "pdlang_num_inputs",
+        Side::Export,
+        "int32_t pdlang_num_inputs(void);",
+        "Number of audio input channels the patch reads (the highest adc~ channel).",
+        "",
+    ),
+    (
+        "pdlang_process_in",
+        Side::Export,
+        "void pdlang_process_in(void *ctx, const float *in, float *out, int32_t n);",
+        "Like pdlang_process with input: in[c*n .. c*n+n) is input channel c+1.",
+        "",
+    ),
+    (
+        "pdlang_send_message",
+        Side::Export,
+        "int32_t pdlang_send_message(void *ctx, uint32_t receiver_hash, double delay_ms, const float *atoms, int32_t n);",
+        "Queue a message of n floats for a receiver; 1 = queued, 0 = refused.",
+        "",
+    ),
+    (
+        "pdlang_param_info",
+        Side::Export,
+        "int32_t pdlang_param_info(int32_t index, pdlang_param_info_t *info);",
+        "Describe host parameter number index; returns the number of entries.",
+        PARAM_TYPE,
+    ),
+    (
+        "pdlang_host_print",
+        Side::Import,
+        "void pdlang_host_print(void *ctx, const char *label, uint32_t ts_samples, const pdlang_atom *atoms, int32_t n);",
+        "Called for each [print label] message; ts_samples is the time within the run.",
+        ATOM_TYPE,
+    ),
+    (
+        "pdlang_host_send",
+        Side::Import,
+        "void pdlang_host_send(void *ctx, uint32_t send_hash, uint32_t ts_samples, const float *atoms, int32_t n);",
+        "Called for each message the patch sends to the host (MIDI out, extern sends).",
+        "",
+    ),
+];
+
+/// `PDLANG_<STEM>_H`: the include guard for the patch `stem`.
+pub fn guard(stem: &str) -> String {
+    let body: String = stem
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_uppercase()
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let lead = if body.starts_with(|c: char| c.is_ascii_digit()) {
+        "_"
+    } else {
+        ""
+    };
+    format!("PDLANG_{}{}_H", lead, body)
+}
+
+/// The header for `module`, compiled from the patch `patch_name`.
+pub fn generate(module: &Module, patch_name: &str, stem: &str) -> Result<String, String> {
+    let mut exports: Vec<&Entry> = Vec::new();
+    let mut imports: Vec<&Entry> = Vec::new();
+    for f in module.get_functions() {
+        let name = f.get_name().to_string_lossy().to_string();
+        if !name.starts_with("pdlang_") || name == "pdlang_render" {
+            continue;
+        }
+        let defined = f.count_basic_blocks() > 0;
+        let local = matches!(f.get_linkage(), Linkage::Internal | Linkage::Private);
+        if local {
+            continue;
+        }
+        match TABLE.iter().find(|e| e.0 == name) {
+            Some(e) if (e.1 == Side::Export) == defined => {
+                if defined {
+                    exports.push(e)
+                } else {
+                    imports.push(e)
+                }
+            }
+            Some(_) => {
+                return Err(format!(
+                    "the module {} '{}' but the header table says the other side does",
+                    if defined { "defines" } else { "only declares" },
+                    name
+                ))
+            }
+            None => {
+                return Err(format!(
+                    "the module has the entry point '{}' that -emit-header does not know",
+                    name
+                ))
+            }
+        }
+    }
+    let order = |e: &&Entry| TABLE.iter().position(|t| t.0 == e.0).unwrap_or(usize::MAX);
+    exports.sort_by_key(order);
+    imports.sort_by_key(order);
+
+    let g = guard(stem);
+    let mut h = String::new();
+    h.push_str(&format!(
+        "/* C interface of the object compiled from {}.\n * Generated by pdlang {}; the contract is docs/STATE-ABI.md. Do not edit. */\n",
+        patch_name,
+        env!("CARGO_PKG_VERSION")
+    ));
+    h.push_str(&format!(
+        "#ifndef {g}\n#define {g}\n\n#include <stdint.h>\n\n"
+    ));
+    h.push_str("#ifdef __cplusplus\nextern \"C\" {\n#endif\n\n");
+    let mut seen_types: Vec<&str> = Vec::new();
+    for e in exports.iter().chain(imports.iter()) {
+        if !e.4.is_empty() && !seen_types.contains(&e.4) {
+            seen_types.push(e.4);
+            h.push_str(e.4);
+            h.push('\n');
+        }
+    }
+    h.push_str("/* The object defines these: the host calls them. */\n\n");
+    for e in &exports {
+        h.push_str(&format!("/* {} */\n{}\n\n", e.3, e.2));
+    }
+    if !imports.is_empty() {
+        h.push_str("/* The host must define these: the object calls them. */\n\n");
+        for e in &imports {
+            h.push_str(&format!("/* {} */\n{}\n\n", e.3, e.2));
+        }
+    }
+    h.push_str("#ifdef __cplusplus\n}\n#endif\n\n");
+    h.push_str(&format!("#endif /* {g} */\n"));
+    Ok(h)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn guard_is_a_c_identifier() {
+        assert_eq!(guard("a02_voice"), "PDLANG_A02_VOICE_H");
+        assert_eq!(guard("my-patch.v2"), "PDLANG_MY_PATCH_V2_H");
+        assert_eq!(guard("2lfo"), "PDLANG__2LFO_H");
+    }
+
+    #[test]
+    fn every_table_declaration_names_its_symbol() {
+        for (name, _, decl, doc, _) in TABLE {
+            assert!(decl.contains(&format!(" {}(", name)) || decl.contains(&format!("*{}(", name)));
+            assert!(!doc.is_empty());
+        }
+    }
+}

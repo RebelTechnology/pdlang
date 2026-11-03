@@ -1,0 +1,532 @@
+//! The public driver: `pdlang [options] <file.pd>` (PLAN D108, D57; docs/CLI.md).
+//!
+//! clang's conventions: `-c` (default) / `-S` / `-emit-llvm`, `-o`, `--target=`, `-O0..-O3`,
+//! `-g`, `-MD` / `-MF`, `--help`, `--version`, errors as `file:line:col: error: message` on
+//! standard error with exit 1, nothing printed on success, and no output file after a failure.
+//!
+//! The harness keeps its own commands (`render-emit-*`, `dev ...`, `main.rs`): they print the
+//! parse dump and the IR, return rc 13 / 14 / 15 and are byte-stable on purpose. This module sits
+//! beside them and shares only the front end and the lowering.
+
+pub mod diag;
+mod header;
+pub mod opts;
+#[cfg(test)]
+pub(crate) mod tests;
+
+use diag::{render_json, render_text, Diagnostic, Where};
+use inkwell::context::Context;
+use inkwell::module::Module;
+use inkwell::targets::{
+    CodeModel, FileType, RelocMode, Target as LlvmTarget, TargetMachine, TargetTriple,
+};
+use inkwell::OptimizationLevel;
+use opts::{Action, Options, Parsed, Target};
+use pdlang::pdtree::{self, LoadError, LoadInfo, PdFile};
+use pdlang::slice0::{build_ctx_module_from_graph_opts, DEFAULT_MAX_SR, DEFAULT_MAX_SR_ARM};
+use pdlang::{emit_arm_object, emit_native_object, emit_object_for_triple, init_all_targets};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+/// Exit status of every failure of the driver (clang's).
+pub const EXIT_ERROR: u8 = 1;
+
+/// Run the driver on `args` (argv without the program name); returns the exit status.
+pub fn run(args: &[String]) -> u8 {
+    let so = std::io::stdout();
+    let se = std::io::stderr();
+    run_io(args, &mut so.lock(), &mut se.lock())
+}
+
+/// [`run`] with the two streams given (the unit tests read them).
+pub fn run_io(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
+    init_all_targets();
+    let host = TargetMachine::get_default_triple()
+        .as_str()
+        .to_string_lossy()
+        .to_string();
+    match opts::parse(args, &host) {
+        Ok(Parsed::Help) => {
+            let _ = out.write_all(opts::HELP.as_bytes());
+            0
+        }
+        Ok(Parsed::Version) => {
+            let _ = writeln!(out, "pdlang version {}", env!("CARGO_PKG_VERSION"));
+            0
+        }
+        Ok(Parsed::Compile(o)) => compile(&o, &host, out, err),
+        Err(e) => {
+            let _ = writeln!(err, "pdlang: error: {}", e.message);
+            for n in &e.notes {
+                let _ = writeln!(err, "pdlang: note: {}", n);
+            }
+            EXIT_ERROR
+        }
+    }
+}
+
+/// The extension of the default output.
+fn default_ext(o: &Options) -> &'static str {
+    match (o.action, o.emit_llvm) {
+        (Action::Object, false) => "o",
+        (Action::Object, true) => "bc",
+        (Action::Assembly, false) => "s",
+        (Action::Assembly, true) => "ll",
+    }
+}
+
+/// The input's name without directory and `.pd`.
+fn input_stem(input: &str) -> String {
+    Path::new(input)
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "a".to_string())
+}
+
+/// `path` with its extension replaced by `ext` (appended when it has none).
+fn with_ext(path: &str, ext: &str) -> String {
+    Path::new(path)
+        .with_extension(ext)
+        .to_string_lossy()
+        .to_string()
+}
+
+/// Where the outputs go.
+struct Paths {
+    /// `None` = standard output.
+    main: Option<String>,
+    depfile: Option<String>,
+    header: Option<String>,
+}
+
+fn paths(o: &Options) -> Paths {
+    let default_main = format!("{}.{}", input_stem(&o.input), default_ext(o));
+    let main = match o.output.as_deref() {
+        Some("-") => None,
+        Some(p) => Some(p.to_string()),
+        None => Some(default_main.clone()),
+    };
+    let base = main.clone().unwrap_or(default_main);
+    Paths {
+        depfile: o.depfile.then(|| {
+            o.depfile_path
+                .clone()
+                .unwrap_or_else(|| with_ext(&base, "d"))
+        }),
+        header: o
+            .emit_header
+            .as_ref()
+            .map(|h| h.clone().unwrap_or_else(|| with_ext(&base, "h"))),
+        main,
+    }
+}
+
+/// An output written next to its destination and renamed into place only when every output of the
+/// compile succeeded, so a failure leaves nothing behind (and an old output stays as it was).
+struct Staged {
+    tmp: PathBuf,
+    dest: PathBuf,
+}
+
+fn stage(dest: &str, role: &str) -> Staged {
+    let d = PathBuf::from(dest);
+    let name = d
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "out".to_string());
+    let tmp = d.with_file_name(format!(
+        ".{}.{}.pdlang-tmp-{}",
+        name,
+        role,
+        std::process::id()
+    ));
+    Staged { tmp, dest: d }
+}
+
+fn discard(staged: &[Staged]) {
+    for s in staged {
+        let _ = std::fs::remove_file(&s.tmp);
+    }
+}
+
+fn commit(staged: &[Staged]) -> Result<(), String> {
+    for s in staged {
+        std::fs::rename(&s.tmp, &s.dest)
+            .map_err(|e| format!("cannot write '{}': {}", s.dest.display(), e))?;
+    }
+    Ok(())
+}
+
+/// Print the diagnostics (text or JSON) on `err`.
+fn report(ds: &[Diagnostic], json: bool, err: &mut dyn Write) {
+    if json {
+        let _ = writeln!(err, "{}", render_json(ds));
+    } else {
+        for d in ds {
+            for l in render_text(d) {
+                let _ = writeln!(err, "{}", l);
+            }
+        }
+    }
+}
+
+/// The TargetMachine `emit_*_object` use for `target`, with the module stamped for it (for the
+/// outputs `lib.rs` has no function for: assembly, bitcode, textual IR).
+fn stamp(module: &Module, target: Target) -> Result<TargetMachine, String> {
+    let (triple, cpu, features, level, reloc) = match target {
+        Target::Native => (
+            TargetMachine::get_default_triple(),
+            TargetMachine::get_host_cpu_name().to_string(),
+            TargetMachine::get_host_cpu_features().to_string(),
+            OptimizationLevel::Aggressive,
+            RelocMode::PIC,
+        ),
+        Target::Wasm => (
+            TargetMachine::normalize_triple(&TargetTriple::create("wasm32-unknown-unknown")),
+            "generic".to_string(),
+            String::new(),
+            OptimizationLevel::Default,
+            RelocMode::Static,
+        ),
+        Target::Arm => (
+            TargetMachine::normalize_triple(&TargetTriple::create(pdlang::ARM_TRIPLE)),
+            pdlang::ARM_CPU.to_string(),
+            pdlang::ARM_FEATURES.to_string(),
+            OptimizationLevel::Default,
+            RelocMode::Static,
+        ),
+    };
+    let t = LlvmTarget::from_triple(&triple).map_err(|e| e.to_string())?;
+    let tm = t
+        .create_target_machine(&triple, &cpu, &features, level, reloc, CodeModel::Default)
+        .ok_or_else(|| "could not create the target machine".to_string())?;
+    module.set_triple(&triple);
+    module.set_data_layout(&tm.get_target_data().get_data_layout());
+    Ok(tm)
+}
+
+/// Stamp the module for `target` and run the target's code generator once, so the IR printed
+/// afterwards carries what code generation adds (the `target-features` attributes): the same text
+/// `render-emit-ctx*` writes to its `.ll`.
+fn prepare_ir(module: &Module, target: Target) -> Result<(), String> {
+    let tm = stamp(module, target)?;
+    tm.write_to_memory_buffer(module, FileType::Object)
+        .map(|_| ())
+        .map_err(|e| format!("could not generate code: {}", e))
+}
+
+/// A make rule: `target: input deps...`, spaces escaped.
+fn depfile_text(target: &str, input: &str, deps: &[String]) -> String {
+    let esc = |s: &str| s.replace(' ', "\\ ");
+    let mut line = format!("{}: {}", esc(target), esc(input));
+    for d in deps {
+        if d != input {
+            line.push(' ');
+            line.push_str(&esc(d));
+        }
+    }
+    line.push('\n');
+    line
+}
+
+type Loaded = (PdFile, pdlang::pdparse::Patch, LoadInfo);
+
+/// Load the patch: the tree (for positions), the loader's patch and what it read.
+fn load(o: &Options, text: &str) -> Result<Loaded, Vec<Diagnostic>> {
+    let tree = PdFile::parse(&o.input, text);
+    match pdtree::load_patch_file_info(&o.input, text) {
+        Ok((patch, info)) => Ok((tree, patch, info)),
+        Err(LoadError::Parse(e)) => Err(vec![parse_failure(&o.input, &tree, e.record, &e.reason)]),
+        Err(LoadError::Refused(ds)) => {
+            Err(ds.iter().map(|s| refusal(&o.input, &tree, s)).collect())
+        }
+    }
+}
+
+/// A `ParseError` (record number, reason) as a positioned diagnostic.
+fn parse_failure(file: &str, tree: &PdFile, record: usize, reason: &str) -> Diagnostic {
+    let rec = record.checked_sub(1).and_then(|i| tree.records.get(i));
+    // The lexer already says what is wrong with a record that is not closed.
+    let unterminated = rec.is_some_and(|r| {
+        tree.diags
+            .iter()
+            .any(|d| d.code == "unterminated-record" && d.pos.offset == r.start.offset)
+    });
+    match rec {
+        Some(r) if unterminated => Diagnostic::error(
+            file,
+            "unterminated-record",
+            format!(
+                "record {} is cut off: it is not terminated by ';' and {}",
+                record, reason
+            ),
+        )
+        .at(tree, r.start.line, r.start.col)
+        .note("add the missing fields and the closing ';' to this record, or delete it"),
+        Some(r) => Diagnostic::error(file, "parse", format!("record {}: {}", record, reason)).at(
+            tree,
+            r.start.line,
+            r.start.col,
+        ),
+        None => Diagnostic::error(file, "parse", format!("record {}: {}", record, reason)),
+    }
+}
+
+/// A loader refusal (already `file:line:col: error: message`) as a diagnostic with its source line.
+fn refusal(file: &str, tree: &PdFile, s: &str) -> Diagnostic {
+    // `<path>:<line>:<col>: error: <message>`; the path may be an abstraction's.
+    let mut parts = s.splitn(2, ": error: ");
+    let head = parts.next().unwrap_or("");
+    let msg = parts.next();
+    let mut it = head.rsplitn(3, ':');
+    let col = it.next().and_then(|c| c.parse::<u32>().ok());
+    let line = it.next().and_then(|c| c.parse::<u32>().ok());
+    let path = it.next();
+    match (msg, line, col, path) {
+        (Some(m), Some(l), Some(c), Some(p)) => {
+            let mut d = Diagnostic::error(p, "refused", m);
+            d.pos = Some((l, c));
+            if p == file {
+                d.source_line = tree.source_line(l).map(|x| x.to_string());
+            }
+            d
+        }
+        _ => Diagnostic::error(file, "refused", s),
+    }
+}
+
+/// Unknown-class diagnostics for the root file.
+fn class_diagnostics(file: &str, tree: &PdFile, info: &LoadInfo) -> Vec<Diagnostic> {
+    let user: Vec<String> = info
+        .files
+        .iter()
+        .filter_map(|f| {
+            Path::new(f)
+                .file_stem()
+                .map(|s| s.to_string_lossy().to_string())
+        })
+        .collect();
+    pdtree::unknown_classes(tree, &user)
+        .into_iter()
+        .map(|u| {
+            let mut d = Diagnostic::error(
+                file,
+                "unknown-class",
+                format!("unknown object class '{}'", u.class),
+            )
+            .at(tree, u.pos.line, u.pos.col);
+            if let Some(s) = &u.suggestion {
+                d = d.note(format!("did you mean '{}'?", s));
+            }
+            d.note(format!(
+                "object {}{} at canvas position ({}, {})",
+                u.ordinal,
+                if u.canvas == 0 { "" } else { " of a sub-patch" },
+                u.x.unwrap_or(0.0),
+                u.y.unwrap_or(0.0)
+            ))
+        })
+        .collect()
+}
+
+/// The whole compile. Returns the exit status.
+fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) -> u8 {
+    if o.verbose {
+        let _ = writeln!(err, "pdlang version {}", env!("CARGO_PKG_VERSION"));
+        let _ = writeln!(
+            err,
+            "Target: {}",
+            match o.target {
+                Target::Native => host,
+                Target::Wasm => "wasm32-unknown-unknown",
+                Target::Arm => pdlang::ARM_TRIPLE,
+            }
+        );
+    }
+    if o.input == "-" {
+        let _ = writeln!(
+            err,
+            "pdlang: error: reading the patch from standard input is not supported"
+        );
+        return EXIT_ERROR;
+    }
+    let text = match std::fs::read(&o.input) {
+        Ok(b) => String::from_utf8_lossy(&b).to_string(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let _ = writeln!(
+                err,
+                "pdlang: error: no such file or directory: '{}'",
+                o.input
+            );
+            return EXIT_ERROR;
+        }
+        Err(e) => {
+            let _ = writeln!(err, "pdlang: error: cannot read '{}': {}", o.input, e);
+            return EXIT_ERROR;
+        }
+    };
+
+    let (tree, mut patch, info) = match load(o, &text) {
+        Ok(x) => x,
+        Err(ds) => {
+            report(&ds, o.diag_json, err);
+            return EXIT_ERROR;
+        }
+    };
+    let classes = class_diagnostics(&o.input, &tree, &info);
+    if !classes.is_empty() {
+        report(&classes, o.diag_json, err);
+        return EXIT_ERROR;
+    }
+    patch.random_seeds = o.random_seeds.clone();
+
+    let max_sr = o.max_sample_rate.unwrap_or(match o.target {
+        Target::Arm => DEFAULT_MAX_SR_ARM,
+        _ => DEFAULT_MAX_SR,
+    });
+    let ctx = Context::create();
+    let module = match build_ctx_module_from_graph_opts(
+        &ctx,
+        "pdlang_graph",
+        &patch,
+        o.noise_seeds.as_deref(),
+        max_sr,
+    ) {
+        Ok(m) => m,
+        Err(e) => {
+            let w = Where {
+                file: &o.input,
+                tree: &tree,
+                flat: tree.root_is_flat() && info.instances == 0,
+            };
+            report(&[diag::from_lowering(&e, &w)], o.diag_json, err);
+            return EXIT_ERROR;
+        }
+    };
+    if let Err(e) = module.verify() {
+        let mut d = Diagnostic::error(
+            &o.input,
+            "internal",
+            "internal compiler error: the generated code failed verification",
+        );
+        for l in e.to_string().lines().take(8) {
+            d = d.note(l.trim());
+        }
+        report(&[d], o.diag_json, err);
+        return EXIT_ERROR;
+    }
+
+    let dest = paths(o);
+    let mut staged: Vec<Staged> = Vec::new();
+    match emit_all(o, &module, &dest, &info, &mut staged, out) {
+        Ok(()) => match commit(&staged) {
+            Ok(()) => 0,
+            Err(e) => {
+                discard(&staged);
+                report(&[Diagnostic::error(&o.input, "write", e)], o.diag_json, err);
+                EXIT_ERROR
+            }
+        },
+        Err(e) => {
+            discard(&staged);
+            report(&[Diagnostic::error(&o.input, "emit", e)], o.diag_json, err);
+            EXIT_ERROR
+        }
+    }
+}
+
+/// Write every output of the compile into its staging file (standard output for `-o -`).
+fn emit_all(
+    o: &Options,
+    module: &Module,
+    dest: &Paths,
+    info: &LoadInfo,
+    staged: &mut Vec<Staged>,
+    out: &mut dyn Write,
+) -> Result<(), String> {
+    // The header only reads the module.
+    let header_text = match &dest.header {
+        Some(_) => Some(header::generate(
+            module,
+            &Path::new(&o.input)
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| o.input.clone()),
+            &input_stem(&o.input),
+        )?),
+        None => None,
+    };
+
+    match &dest.main {
+        None => {
+            // Standard output: `-S` only (the option parser checked it).
+            let text = if o.emit_llvm {
+                prepare_ir(module, o.target)?;
+                module.print_to_string().to_string()
+            } else {
+                let tm = stamp(module, o.target)?;
+                let buf = tm
+                    .write_to_memory_buffer(module, FileType::Assembly)
+                    .map_err(|e| format!("could not generate assembly: {}", e))?;
+                String::from_utf8_lossy(buf.as_slice()).to_string()
+            };
+            out.write_all(text.as_bytes())
+                .and_then(|_| out.flush())
+                .map_err(|e| format!("cannot write to standard output: {}", e))?;
+        }
+        Some(path) => {
+            let s = stage(path, "out");
+            let tmp = s.tmp.clone();
+            staged.push(s);
+            match (o.action, o.emit_llvm) {
+                (Action::Object, false) => match o.target {
+                    Target::Native => emit_native_object(module, &tmp),
+                    Target::Wasm => emit_object_for_triple(
+                        module,
+                        &tmp,
+                        "wasm32-unknown-unknown",
+                        "generic",
+                        "",
+                    ),
+                    Target::Arm => emit_arm_object(module, &tmp),
+                }
+                .map(|_| ())
+                .map_err(|e| format!("could not generate code: {}", e))?,
+                (Action::Object, true) => {
+                    prepare_ir(module, o.target)?;
+                    if !module.write_bitcode_to_path(&tmp) {
+                        return Err(format!("cannot write bitcode to '{}'", path));
+                    }
+                }
+                (Action::Assembly, false) => {
+                    let tm = stamp(module, o.target)?;
+                    tm.write_to_file(module, FileType::Assembly, &tmp)
+                        .map_err(|e| format!("could not generate assembly: {}", e))?;
+                }
+                (Action::Assembly, true) => {
+                    prepare_ir(module, o.target)?;
+                    std::fs::write(&tmp, module.print_to_string().to_string().as_bytes())
+                        .map_err(|e| format!("cannot write '{}': {}", path, e))?;
+                }
+            }
+        }
+    }
+
+    if let (Some(path), Some(text)) = (&dest.header, header_text) {
+        let s = stage(path, "header");
+        std::fs::write(&s.tmp, text).map_err(|e| format!("cannot write '{}': {}", path, e))?;
+        staged.push(s);
+    }
+    if let Some(path) = &dest.depfile {
+        let target = dest
+            .main
+            .clone()
+            .unwrap_or_else(|| format!("{}.{}", input_stem(&o.input), default_ext(o)));
+        let s = stage(path, "dep");
+        std::fs::write(&s.tmp, depfile_text(&target, &o.input, &info.files))
+            .map_err(|e| format!("cannot write '{}': {}", path, e))?;
+        staged.push(s);
+    }
+    Ok(())
+}
