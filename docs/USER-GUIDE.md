@@ -1,0 +1,430 @@
+# pdlang user guide
+
+pdlang compiles a Pure Data patch (`.pd`) to an object file that you link into your own program, in the way `clang` compiles
+a C file. This guide takes you from a checkout of the repository to a C program that plays a patch, on three targets: your
+machine, WebAssembly (wasm32) and a Cortex-M4F microcontroller (thumbv7em).
+
+Every command in the guide that is marked as checked is run by the project's test gate (`ci/run.sh example`, part of
+`ci/run.sh full`) against the code in the same commit, and its output is compared with the text shown here. Section
+[What is and is not checked](#what-is-and-is-not-checked) lists the rest.
+
+* [What pdlang is, and is not](#what-pdlang-is-and-is-not)
+* [Install](#install)
+* [Compile a patch](#compile-a-patch)
+* [A host in C](#a-host-in-c)
+* [The ABI from the host's side](#the-abi-from-the-hosts-side)
+* [Diagnostics and exit codes](#diagnostics-and-exit-codes)
+* [Which objects work](#which-objects-work)
+* [Known limits](#known-limits)
+* [What is and is not checked](#what-is-and-is-not-checked)
+
+## What pdlang is, and is not
+
+**pdlang is** a compiler. It reads one patch (plus the abstractions the patch loads), builds LLVM IR for it and writes an
+object file, assembly or LLVM IR. The audio path is compiled code with no interpreter. The object refers only to functions that you
+define (the hooks below) and, depending on the patch, to the C library (`libm` maths, `memcpy`, `memset`) and, on ARM, to libgcc's
+soft-double helpers (the example's native object needs only its `print` hook; its wasm32 object also needs `fmaf`). The object
+exports a small C interface, the *persistent-state ABI*: you allocate a block of memory (the *ctx*), initialise it with the
+sample rate, and call `pdlang_process` once per audio block. You send messages and parameters to the patch with function
+calls and receive its `print` text and sends through functions that your program defines.
+
+**pdlang is measured against hvcc**, the Heavy compiler (Pure Data to C, used for OWL and Daisy patches). For the objects
+listed in [OBJECTS.md](OBJECTS.md), the audio that pdlang compiles is compared with the audio of hvcc's build of the same patch:
+`identical` means sample for sample, otherwise the match is 90 dB or better signal to noise. The control output (`print` text,
+messages sent to the host) is compared line for line. [STATUS.md](../STATUS.md) has the counts for hvcc's own test patches.
+
+**pdlang is not**
+* a Pure Data runtime or editor: it does not open a patch at run time and it has no GUI;
+* a replacement for vanilla Pure Data yet: the reference is hvcc, so an object or a form that hvcc does not have is not
+  supported, even when vanilla Pd has it (the project's plan is to widen to vanilla Pd later);
+* a compiler for the `expr`, `expr~` and `fexpr~` objects: they are refused by design until pdlang has an expression
+  compiler of its own;
+* able to compile every patch: [OBJECTS.md](OBJECTS.md) lists what works. **A patch pdlang cannot compile is refused with an
+  error that names the object and the line, and nothing is written. The project's rule is that it never produces a wrong
+  output silently**: the places where pdlang's output differs from hvcc's are measured and listed under
+  [Known limits](#known-limits). No wrong output is known today; that is a statement about what has been measured, not a
+  proof.
+
+## Install
+
+Everything below runs on Linux (x86-64). You need a checkout of the repository, `docker` and `bash`.
+
+### With the build container (the way the project builds and tests)
+
+The repository carries a container image definition (`ci/Dockerfile`) with every tool at a pinned version
+([TOOLCHAIN.md](TOOLCHAIN.md) lists the versions and their checksums). `ci/container.sh` builds the image the first time it
+is needed (a few minutes the first time) and runs a command in it with your working directory and your user id; the repository is
+mounted at the same path.
+From the root of the checkout:
+
+```sh
+ci/container.sh shell
+```
+
+Inside that shell, build the compiler (the first build downloads the Rust crates, `inkwell` among them, and takes a few
+minutes) and put it on the `PATH`:
+
+```sh
+cd Project && cargo build --release && cd ..
+export PATH="$PWD/Project/target/release:$PATH"
+pdlang --version
+```
+
+The binary is built for the image (Ubuntu 24.04). Use it inside the container. The rest of this guide runs in that shell, at
+the root of the checkout. For the commands that write files, make a directory for them:
+
+```sh
+export OUT=build
+mkdir -p "$OUT"
+```
+
+### Without the container (a plain `cargo build`)
+
+`pdlang` is a Rust program (`Project/`) that links LLVM through the `inkwell` crate. A plain build needs exactly what the image
+contains for that job ([TOOLCHAIN.md](TOOLCHAIN.md) has the versions and the checksums of the downloads):
+
+| What | Version | Notes |
+|---|---|---|
+| Rust (`rustc`, `cargo`) | 1.99.1 | `Project/rust-toolchain.toml` selects it for `rustup` users |
+| LLVM, with `llvm-config` and the static libraries | 23.1.4 | the `LLVM-23.1.4-Linux-X64` release archive of the LLVM project; set `LLVM_SYS_231_PREFIX` to its directory |
+| the system libraries of a static LLVM link | | `llvm-config --system-libs --link-static` prints `-lrt -ldl -lm -lz libzstd.a -lxml2`: the zlib, zstd (the static `libzstd.a`) and libxml2 development packages. The image also installs the libffi and ncurses ones |
+| a C toolchain | gcc 13 | `cc` links the compiler, and your host program |
+| network access | | crates.io, once, for `inkwell =0.11.0` with the `llvm23-1` feature (pinned in `Cargo.lock`) |
+
+Then `cd Project && cargo build --release` gives `Project/target/release/pdlang`. The build is **only tested inside the image**
+above; the project has not built pdlang on any other system, so a different LLVM major version (`inkwell` ties its feature to
+one) or an LLVM without static libraries will fail to build.
+
+### What you need to link and run your program
+
+| Target | To link | To run |
+|---|---|---|
+| native (your machine) | a C compiler (`cc`) and `libm` | the program |
+| wasm32 | wasi-sdk 34 (`clang`, `wasm-ld`, the wasi-libc sysroot) | wasmtime 50 (the project's tests run the program in it); a browser has not been tried |
+| thumbv7em | `arm-none-eabi-gcc` 15.2.1 (xPack build) with newlib | a Cortex-M4F board. **The project links ARM programs but does not run them** (no emulator, no hardware in the loop) |
+
+The image has all three. `build.sh` of the example below reads `WASI_SDK` (default `/opt/wasi-sdk`) and `ARM_GNU_BIN` (the
+directory of `arm-none-eabi-gcc`) if your tools are elsewhere.
+
+## Compile a patch
+
+The driver is modelled on `clang`: one input, one output, options in any order. [CLI.md](CLI.md) lists every option.
+
+The example patch of this guide is `examples/host-c/tone.pd`: an oscillator whose frequency the host sets through a host
+parameter, written as a normal Pd receive with the `@hv_param` attribute that hvcc also understands.
+
+```text
+[r Freq @hv_param 100 2000 440]      the host parameter: name, minimum, maximum, default
+|                      \
+[osc~]                  [print Freq]   the host also gets the value as text
+|
+[*~ 0.25]
+|   \
+[dac~]
+```
+
+Compile it for your machine. The output is `tone.o` in the directory you name; a successful compile prints nothing.
+
+```sh gate
+pdlang -c examples/host-c/tone.pd -o "$OUT/tone.o"
+```
+
+For WebAssembly and for a Cortex-M4F, name the target. One front end and one LLVM IR serve all three targets:
+
+```sh gate
+pdlang -c --target=wasm32 examples/host-c/tone.pd -o "$OUT/tone-wasm32.o"
+pdlang -c --target=thumbv7em-none-eabihf examples/host-c/tone.pd -o "$OUT/tone-thumbv7em.o"
+```
+
+* `pdlang a.pd` is `pdlang -c a.pd`: the object is `a.o` in the current directory.
+* `-S` writes assembly, `-S -emit-llvm` writes LLVM IR as text and `-c -emit-llvm` writes bitcode.
+* `-o <file>` names the output. `-O0` to `-O3` and `-g` are accepted and **change nothing yet**.
+* `--max-sample-rate=<hz>` sets the size of the delay lines (see [Known limits](#known-limits)). It is not the sample rate:
+  there is no sample-rate or block-size option, because the host passes the sample rate to `pdlang_init` and a block size to each
+  `pdlang_process` call.
+* There is no link step, no `-I` option and no way to read the patch from standard input. Abstractions are found next to the
+  patch and through `#X declare -path`.
+
+`-emit-header` also writes a C header with exactly the functions the object defines and the ones your program must define:
+
+```sh gate
+pdlang -c -emit-header examples/host-c/tone.pd -o "$OUT/tone-h.o"
+grep -E '^(int32_t|void) pdlang_' "$OUT/tone-h.h"
+```
+
+```text gate-expect
+int32_t pdlang_ctx_size(void);
+void pdlang_init(void *ctx, double sr);
+void pdlang_process(void *ctx, float *out, int32_t n);
+int32_t pdlang_send_message(void *ctx, uint32_t receiver_hash, double delay_ms, const float *atoms, int32_t n);
+int32_t pdlang_param_info(int32_t index, pdlang_param_info_t *info);
+void pdlang_host_print(void *ctx, const char *label, uint32_t ts_samples, const pdlang_atom *atoms, int32_t n);
+```
+
+`-MD` writes a make dependency file (the patch and every abstraction it loads), so `make` rebuilds when a patch changes:
+
+```sh gate
+pdlang -c -MD -MF "$OUT/tone.d" examples/host-c/tone.pd -o "$OUT/tone-dep.o"
+cat "$OUT/tone.d"
+```
+
+```text gate-expect
+$OUT/tone-dep.o: examples/host-c/tone.pd
+```
+
+## A host in C
+
+`examples/host-c/` holds a small program (`main.c`) that plays `tone.pd`. `build.sh` compiles the patch with the commands of the
+previous section and links the program for a target. It writes everything under the directory you give it.
+
+```sh gate
+bash examples/host-c/build.sh native "$OUT"
+```
+
+```text gate-expect
+built $OUT/native
+```
+
+Run it: 100 blocks of 64 frames at 48 kHz. The host sets `Freq` to 440 before the first block and to 880 before block 50, and
+writes the audio to `tone.f32` as raw 32-bit floats, block after block, the left channel and then the right channel of each
+block.
+
+```sh gate
+"$OUT/native/host" "$OUT/native/tone.f32" 48000 64 100 440 880
+```
+
+```text gate-expect
+parameter 0: Freq hash=0xE16C0078 type=0 min=100 max=2000 default=440
+[@ 0.000] Freq: 440
+[@ 66.667] Freq: 880
+rendered 100 blocks of 64 frames at 48000 Hz: ctx 7248 bytes, peak L 0.249936 R 0.249936
+```
+
+The first line is the patch's own description of its host parameter, read through the ABI. The `[@ ms] Freq: value` lines are the
+`[print Freq]` of the patch, delivered to the host. The last line is the host's.
+
+The same program on WebAssembly, under wasmtime (the output directory is given to the program as `/out`), and for the Cortex-M4F
+(linked, not run):
+
+```sh gate
+bash examples/host-c/build.sh wasm32 "$OUT"
+wasmtime run --dir "$OUT/wasm32::/out" "$OUT/wasm32/host.wasm" /out/tone.f32 48000 64 100 440 880
+```
+
+```text gate-expect
+built $OUT/wasm32
+parameter 0: Freq hash=0xE16C0078 type=0 min=100 max=2000 default=440
+[@ 0.000] Freq: 440
+[@ 66.667] Freq: 880
+rendered 100 blocks of 64 frames at 48000 Hz: ctx 7248 bytes, peak L 0.249936 R 0.249936
+```
+
+```sh gate
+bash examples/host-c/build.sh arm "$OUT"
+```
+
+```text gate-expect
+built $OUT/arm
+```
+
+The gate also renders the same patch the way the project's test harness does (`pdlang render-emit-ctx` and a test shim,
+`harness/pdlang_param_shim.c`) with the same parameter values at the same times, and requires the file this program wrote to be
+identical to it, byte for byte, on native and on wasm32.
+
+## The ABI from the host's side
+
+The contract is [STATE-ABI.md](STATE-ABI.md); this section is the host's view, with the lines of `main.c` that do it. `main.c` is
+the working code; the snippets below are checked to be lines of it.
+
+**The ctx.** You own the patch's state. Ask the object how much (`pdlang_ctx_size`, always a multiple of 16), allocate it
+16-byte aligned and free it yourself. pdlang allocates nothing and keeps no state outside the ctx, so you can run any number of
+instances of the same patch, each with its own ctx.
+
+```c from=examples/host-c/main.c
+const size_t size = (size_t)pdlang_ctx_size();
+void *ctx = aligned_alloc(16, size);
+```
+
+**Init.** `pdlang_init(ctx, sr)` sets every part of the state and everything that depends on the sample rate `sr`. Call it once
+before the first block. Calling it again resets the patch (phases, filters, delay lines) as if it had just started.
+
+```c from=examples/host-c/main.c
+pdlang_init(ctx, sr);
+```
+
+**Process.** `pdlang_process(ctx, out, n)` renders one block of `n >= 1` frames. `out` holds `2 * n` floats: the left channel in
+`out[0..n)` and the right channel in `out[n..2n)`. `n` may differ from call to call; the audio is the same whatever the
+partition into blocks. A patch has at most two output channels (`dac~` 1 and 2). A patch with an `adc~` has
+`pdlang_process_in(ctx, in, out, n)` instead, with `pdlang_num_inputs()` input channels laid out one after the other
+(`in[c*n .. c*n+n)` is channel `c + 1`).
+
+```c from=examples/host-c/main.c
+pdlang_process(ctx, block, bs); /* block[0..bs) = left, block[bs..2*bs) = right */
+```
+
+**Parameters.** A `[r Name @hv_param min max default]` is a parameter the host sets, and an `@hv_event` receive takes a bang.
+The patch describes them: `pdlang_param_info(i, &info)` returns, for entry `i`, the name, a hash of the name, the kind (0 parameter
+in, 1 parameter out, 2 event in, 3 event out) and the minimum, maximum and default; `pdlang_param_info(0, NULL)` returns how
+many entries there are. The loop of `main.c`:
+
+```c from=examples/host-c/main.c
+const int32_t nparams = pdlang_param_info(0, NULL); /* NULL: only the count */
+for (int32_t i = 0; i < nparams; ++i) {
+  pdlang_param_info_t info;
+  pdlang_param_info(i, &info);
+```
+
+**Messages and parameters in.** `pdlang_send_message(ctx, hash, delay_ms, floats, n)` queues a message of `n` floats (1 to 4; 0
+for a bang to an `@hv_event`) for the receive with that hash. It returns 1 when the message is queued and 0 when the patch
+cannot take it. `delay_ms` delays it from the current position: `0` means the first sample of the next block. Call it between
+`pdlang_process` calls. Any plain `[r name]` of the patch that is connected is addressable the same way, and so are the
+MIDI input objects (`notein`, `ctlin`, ...).
+
+```c from=examples/host-c/main.c
+return pdlang_send_message(ctx, hash, 0.0, &value, 1) == 1;
+```
+
+**The range is a contract.** The `min` and `max` of `@hv_param` are promises you make: send values inside them. pdlang
+does not clamp. A value outside the range is undefined behaviour in hvcc and in pdlang (some of what pdlang proves at
+compile time depends on the range), so a host that takes user input must clamp it itself.
+
+**Messages out.** Two functions are *yours to define*; the generated header lists the ones a patch needs, and a patch that
+needs one you did not define fails to link (it never silently drops the message). `pdlang_host_print(ctx, label, ts_samples,
+atoms, n)` receives what a `[print label]` prints: `atoms` are bangs, floats or symbols, and the text is yours to format
+(the object never formats text, which is why it needs no `printf`). `pdlang_host_send(ctx, hash, ts_samples, floats, n)`
+receives the messages of the MIDI output objects and of an `[s Name @hv_param]`. The example uses `pdlang_host_print` only;
+`pdlang_host_send` is described in STATE-ABI.md, "Host output", and is not exercised by this guide's example.
+
+```c from=examples/host-c/main.c
+void pdlang_host_print(void *ctx, const char *label, uint32_t ts_samples, const pdlang_atom *atoms,
+                       int32_t n) {
+```
+
+Rules to keep: one ctx must not be used by two threads at once; the sample rate is fixed per `pdlang_init`; do not read or write
+the ctx yourself (its layout changes between versions).
+
+## Diagnostics and exit codes
+
+A successful compile prints nothing and exits 0. Any failure exits 1, writes no output file and leaves an existing output as it
+was. Errors in the patch are printed the way `clang` prints them: `file:line:col: error: message`, the source line, a caret, and
+`note:` lines. Positions and columns start at 1. No line is longer than 200 characters: a longer message continues in `note:` lines.
+
+An object that does not exist:
+
+```sh gate-fail
+pdlang -c examples/host-c/typo.pd -o "$OUT/typo.o"
+```
+
+```text gate-expect
+examples/host-c/typo.pd:2:14: error: unknown object class 'oscc~'
+#X obj 30 30 oscc~ 440;
+             ^
+examples/host-c/typo.pd:2:14: note: did you mean 'osc~'?
+examples/host-c/typo.pd:2:14: note: object 0 at canvas position (30, 30)
+```
+
+An object that exists in Pure Data and that pdlang does not compile (here the `expr~` family):
+
+```sh gate-fail
+pdlang -c examples/host-c/expr.pd -o "$OUT/expr.o"
+```
+
+```text gate-expect
+examples/host-c/expr.pd:3:14: error: unsupported object class 'expr~': pdlang does not lower it yet
+#X obj 30 70 expr~ $v1 * 0.5;
+             ^
+examples/host-c/expr.pd:3:14: note: object 1 at canvas position (30, 70)
+examples/host-c/expr.pd:3:14: note: see docs/OBJECTS.md for the objects pdlang compiles
+```
+
+For a program that reads the diagnostics, `-fdiagnostics-format=json` prints one line of JSON on standard error (a list of
+objects with `file`, `line`, `column`, `severity`, `code`, `message` and `notes`):
+
+```sh gate-fail
+pdlang -fdiagnostics-format=json -c examples/host-c/typo.pd -o "$OUT/typo.o"
+```
+
+```text gate-expect
+[{"file":"examples/host-c/typo.pd","line":2,"column":14,"severity":"error","code":"unknown-class","message":"unknown object class 'oscc~'","notes":["did you mean 'osc~'?","object 0 at canvas position (30, 30)"]}]
+```
+
+A mistake on the command line starts with `pdlang: error:`:
+
+```sh gate-fail
+pdlang --sample-rate 48000 examples/host-c/tone.pd
+```
+
+```text gate-expect
+pdlang: error: unknown argument: '--sample-rate'
+pdlang: note: did you mean '--max-sample-rate'?
+pdlang: note: the sample rate and the block size are set by the host at run time (pdlang_init, pdlang_process), not when compiling
+```
+
+```sh gate-fail
+pdlang examples/host-c/tone.pd examples/host-c/typo.pd
+```
+
+```text gate-expect
+pdlang: error: more than one input file: 'examples/host-c/tone.pd', 'examples/host-c/typo.pd'
+pdlang: note: pdlang compiles one patch at a time
+```
+
+Where the error is in a sub-patch or an abstraction, or comes from the later stages of compilation, the position is not known yet:
+the line is `file: error: message` and the box is named by its number in the file and its position on the canvas
+(`object N at canvas position (x, y)`). A few constructs compile but cannot be honoured, and the compiler prints a
+`pdlang: warning:` line on standard error for them (for instance a receive that nothing in the patch sends to, when the patch is
+rendered through the older render ABI). Those lines are not positioned and can be long. [CLI.md](CLI.md) has the full list of
+options, the exit codes (0 for success, 1 for any error) and what is positioned.
+
+## Which objects work
+
+[OBJECTS.md](OBJECTS.md) is the list, generated from the project's status file: for every object, whether every form of it
+compiles (`full`) or only the forms pdlang has tested (`subset`; any other form is refused), and how its output compares with
+hvcc's on native and on wasm32.
+
+## Known limits
+
+What you cannot do yet, or that differs from what you may expect:
+
+* **Objects.** The `expr` family (`expr`, `expr~`, `fexpr~`) and `if` are not supported. Not supported either: `tabread~`,
+  `tabread4~`, `tabwrite~`, `tabplay~`, `tabosc4~`, `tabhead`, `bang~`, `bitsafe~`, `lorenz~`. For many other objects only the
+  tested forms compile ([OBJECTS.md](OBJECTS.md)). Patches built on features outside what hvcc supports are out of scope.
+* **Libraries.** Of the 69 patches of the OWL patch library that hvcc compiles, 33 match hvcc's output under pdlang's tests
+  today ([STATUS.md](../STATUS.md)); the others stop at an error that names the cause.
+* **Channels.** Output is stereo: `dac~` channels 1 and 2. More outputs are not supported.
+* **Host messages** carry 1 to 4 floats or a bang. hvcc's symbols and longer lists have no entry point. `pdlang_send_message`
+  returns 0 for a message the patch cannot take, and a host must look at it.
+* **Delay lines** are sized at compile time for the highest sample rate you will use: 96 kHz by default, 48 kHz for
+  thumbv7em; change it with `--max-sample-rate=<hz>`. Initialising at a higher rate gives shorter delays than hvcc's (never an
+  access outside the ctx); see STATE-ABI.md, "Delay lines".
+* **Sample rates below 8 kHz.** The compile-time proofs that bound some timed control (delays, `metro`) hold for 8 kHz and
+  above; below it, two events that are close in time may be ordered differently from hvcc's (STATE-ABI.md, "Timed plans below the
+  sample-rate floor").
+* **Numbers.** pdlang computes maths functions with the target's standard library (`libm`), so link with `-lm`. Results can differ
+  from hvcc's in the last bits where hvcc uses its own approximations; they are measured with the 90 dB bar, not required to be
+  identical. Native, wasm32 and ARM use different libms, so the same patch can differ slightly between them (the example's two
+  files above are bit-identical; that is not promised for every patch).
+* **Native objects** are compiled for the CPU of the machine that runs `pdlang` (its model and features), so link and run them on
+  a machine of the same kind; there is no option to choose another CPU. The wasm32 and thumbv7em objects do not depend on the
+  machine.
+* **ARM** is compiled and linked for the Cortex-M4F with the hard-float ABI (`FPv4-SP-D16`: no double precision instructions), and
+  it is **not run** by the project. Nobody has measured its audio against hvcc's yet.
+* **Compiler options.** `-O0` to `-O3` and `-g` change nothing. There are no warning options (`-W`, `-Werror`), no `-I`, no
+  linking, one input file, no standard input.
+* **Warnings** from the lowering have no file position.
+* **Thread safety.** A ctx is not thread safe; distinct ctxs are independent.
+* **Operating systems.** The project builds and tests on Linux only.
+* **Not tested here.** A wasm32 program in a browser or an AudioWorklet, and anything on a microcontroller.
+
+## What is and is not checked
+
+The commands marked `gate` and `gate-fail` in this file are the ones `ci/run.sh example` runs, in the order they appear here,
+from the repository root, with `pdlang` the driver of the commit under test. A `gate-fail` block must exit with status 1 and write
+no output file, and a `text gate-expect` block must equal the output of the command above it. The `c from=` snippets must be lines
+of `examples/host-c/main.c`. The page [OBJECTS.md](OBJECTS.md) must equal what `python3 harness/gen_objects.py` makes from
+`STATUS.md`.
+
+Not run by the gate, and run once by hand when this guide was written: `ci/container.sh shell`, the `cargo build --release` and
+`pdlang --version` lines of [Install](#install) (the gate builds with `cargo build`, the debug profile), and the `export` and
+`mkdir` lines. The table of requirements for a plain `cargo build` is read from `docs/TOOLCHAIN.md` and the Cargo files and has
+not been tried on a machine without the image.

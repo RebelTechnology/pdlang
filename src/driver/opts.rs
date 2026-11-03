@@ -88,6 +88,9 @@ pdlang_process_in when the patch has host messages, parameters or audio input
 (docs/STATE-ABI.md). No flag selects another ABI. -emit-header writes a C header that
 declares the entry points of the object. There is no link step.
 
+The sample rate and the block size are not compile options: the host passes the sample
+rate to pdlang_init and a block size to every pdlang_process call.
+
 OPTIONS:
   -c                      Compile to an object file (the default).
   -S                      Compile to assembly. With -emit-llvm: textual LLVM IR.
@@ -121,6 +124,27 @@ EXIT STATUS: 0 on success, 1 on any error. A compile prints nothing on success, 
 'pdlang: warning:' lines for a few constructs (a receive nothing sends to), and a failed
 compile leaves no output file.
 ";
+
+/// The note under an unknown `--sample-rate` / `--block-size`.
+const RUN_TIME_NOTE: &str = "the sample rate and the block size are set by the host at run time (pdlang_init, pdlang_process), not when compiling";
+
+/// Is `arg` an option for the sample rate or the block size (`--sample-rate`, `-r 48000`, `--blocksize=64`)?
+/// Those are the host's choice at run time, not compile options (the usual first guess of a new user).
+fn is_run_time_setting(arg: &str) -> bool {
+    let name: String = arg
+        .trim_start_matches('-')
+        .split('=')
+        .next()
+        .unwrap_or("")
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect::<String>()
+        .to_ascii_lowercase();
+    matches!(
+        name.as_str(),
+        "samplerate" | "sr" | "blocksize" | "bs" | "block"
+    )
+}
 
 /// Every option name, for the "did you mean" note.
 const KNOWN: &[&str] = &[
@@ -291,6 +315,9 @@ pub fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageError> {
                     let s = s.trim_end_matches('=');
                     e.notes.push(format!("did you mean '{}'?", s));
                 }
+                if is_run_time_setting(a) {
+                    e.notes.push(RUN_TIME_NOTE.to_string());
+                }
                 return Err(e);
             }
             _ => inputs.push(a.to_string()),
@@ -421,11 +448,31 @@ mod tests {
     fn unknown_option_is_named_and_gets_a_suggestion() {
         let e = p(&["--sample-rate", "48000", "x.pd"]).unwrap_err();
         assert_eq!(e.message, "unknown argument: '--sample-rate'");
-        assert_eq!(e.notes, vec!["did you mean '--max-sample-rate'?"]);
+        assert_eq!(
+            e.notes,
+            vec!["did you mean '--max-sample-rate'?", RUN_TIME_NOTE,]
+        );
         let e = p(&["--block-size", "64", "x.pd"]).unwrap_err();
         assert_eq!(e.message, "unknown argument: '--block-size'");
-        assert!(e.notes.is_empty());
-        assert!(p(&["-frobnicate", "x.pd"]).is_err());
+        assert_eq!(e.notes, vec![RUN_TIME_NOTE]);
+        // The same hint for the other spellings a user tries, and none for an unrelated typo.
+        for a in [
+            "--samplerate=48000",
+            "-sr",
+            "--blocksize",
+            "--bs=64",
+            "--block",
+        ] {
+            assert!(
+                p(&[a, "x.pd"])
+                    .unwrap_err()
+                    .notes
+                    .contains(&RUN_TIME_NOTE.to_string()),
+                "{}",
+                a
+            );
+        }
+        assert!(p(&["-frobnicate", "x.pd"]).unwrap_err().notes.is_empty());
     }
 
     #[test]
