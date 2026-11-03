@@ -4572,11 +4572,12 @@ fn fma_fanin_and_chain() {
     );
 }
 
-/// Shapes whose hvcc rewrite was NOT verified are hard errors (C6): a `*~`
-/// into an identity pass-through `+~ 0` (hvcc re-routes the connection
-/// before fma_replacement).
+/// A `*~` into an identity pass-through `+~ 0` is lowered as hvcc does since cycle 98 (hvcc re-routes the connection
+/// before fma_replacement, quotes `harness/evidence/fma-cycle98/hvcc_quotes98.txt` FM07 FM08; the shape was a hard error
+/// until then): the identity disappears, the `*~` fuses into the `+~` behind it, ONE rounding. Shapes that are still
+/// unverified are refused in `fma_cycle98_tests`.
 #[test]
-fn fma_unverified_shape_is_error() {
+fn fma_identity_passthrough_is_lowered_and_fuses() {
     let ctx = Context::create();
     let s = |x: &str| x.to_string();
     let pd = fma_pd(
@@ -4596,9 +4597,15 @@ fn fma_unverified_shape_is_error() {
             (4, 0, 5, 0),
         ],
     );
-    let err = build_module_from_graph(&ctx, "e", &pdparse::parse_patch(&pd).unwrap())
-        .expect_err("must be a hard error");
-    assert!(err.contains("pass-through"), "{}", err);
+    let m = build_module_from_graph(&ctx, "e", &pdparse::parse_patch(&pd).unwrap())
+        .expect("lowers since cycle 98");
+    let ir = m.print_to_string().to_string();
+    assert_eq!(fma_calls(&ir), 1, "{}", ir);
+    assert!(!ir.contains("fmul float") && !has_non_dac_fadd(&ir), "{}", ir);
+    assert_eq!(
+        jit_render(&m, 2)[0].to_bits(),
+        0.1f32.mul_add(0.3, 0.7).to_bits()
+    );
 }
 
 // ============ cycle 27: abs~ / exp~ / q8_sqrt~ + cos~ composite ============
