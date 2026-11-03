@@ -50,6 +50,10 @@ id = "determ"
 suite = true
 cmd = "cmp first.o a08.o"
 [[tools.pdlang.steps]]
+id = "det12"
+suite = true
+cmd = "for i in $(seq 12); do pdlang render-emit-ctx a08_synth.pd det$i.o det$i.ll > /dev/null; done; echo objects=$(sha256sum det*.o | cut -d' ' -f1 | sort -u | wc -l) sources=$(sha256sum det*.ll | cut -d' ' -f1 | sort -u | wc -l)"
+[[tools.pdlang.steps]]
 id = "touch_broken"
 suite = true
 cmd = "sleep 1 && touch a08_broken.pd"
@@ -96,6 +100,10 @@ id = "determ"
 suite = true
 cmd = "cmp first.o obj/Heavy_a08.o"
 [[tools.hvcc.steps]]
+id = "det12"
+suite = true
+cmd = "for i in $(seq 12); do hvcc a08_synth.pd -o detgen -n a08 > /dev/null && cp detgen/c/Heavy_a08.cpp detsrc$i.txt && (cd detgen/c && c++ -c Heavy_a08.cpp -o ../../det$i.o); done; echo objects=$(sha256sum det*.o | cut -d' ' -f1 | sort -u | wc -l) sources=$(sha256sum detsrc*.txt | cut -d' ' -f1 | sort -u | wc -l)"
+[[tools.hvcc.steps]]
 id = "touch_broken"
 suite = true
 cmd = "sleep 1 && touch a08_broken.pd"
@@ -138,6 +146,10 @@ cmd = "make -f Makefile.clang"
 id = "determ"
 suite = true
 cmd = "cmp first.o a08.o"
+[[tools.clang.steps]]
+id = "det12"
+suite = true
+cmd = "for i in $(seq 12); do clang -c a08_ref.c -o det$i.o; done; echo objects=$(sha256sum det*.o | cut -d' ' -f1 | sort -u | wc -l)"
 [[tools.clang.steps]]
 id = "touch_broken"
 suite = true
@@ -182,10 +194,26 @@ stream = "stdout"
 pattern = "^(pdlang|hvcc|clang)\\b"
 
 [[checks]]
-id = "same_input_same_object"
+id = "rebuild_after_edit_gives_same_object"
 kind = "step_exit"
 step = "determ"
 expect = "zero"
+informational = true
+
+[[checks]]
+id = "twelve_builds_give_one_object"
+kind = "mentions"
+step = "det12"
+stream = "stdout"
+pattern = "\\bobjects=1\\b"
+
+[[checks]]
+id = "twelve_builds_give_one_source"
+kind = "mentions"
+step = "det12"
+stream = "stdout"
+pattern = "\\bsources=1\\b"
+tools = ["pdlang", "hvcc"]
 
 [[checks]]
 id = "error_stops_make"
@@ -235,4 +263,4 @@ tools = ["hvcc"]
 [[checks]]
 id = "no_unexpected_files"
 kind = "no_unexpected_files"
-allowed = ["a08.o", "a08.d", "a08.stamp", "a08_*", "first.o", "out*", "obj/*", "res.json"]
+allowed = ["a08.o", "a08.d", "a08.stamp", "a08_*", "first.o", "out*", "obj/*", "res.json", "det*"]
