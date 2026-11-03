@@ -137,7 +137,10 @@ impl ControlPlan {
             // Cycle 63 (B70): a coupling only the cycle-63 targets (`line~`, `bp~`'s centre frequency) allow:
             // a queue refusal reports the cycle-58 / 59 text unchanged (B26).
             if !param_coupling_ok_c62(patch) {
-                let q = match check_lowered_classes_opts(patch, false) {
+                // Cycle 94 (B-OP7 (h)): `adc~` is lowered on the ctx ABI, the only ABI with host parameters, as in the plain-host
+                // receiver flow (cycle 93); slice0 runs the class check again with the ABI's own answer, so the render ABI
+                // still refuses an `adc~` with its text. It was `false` here: a host-parameter patch with an `adc~` was refused.
+                let q = match check_lowered_classes_opts(patch, true) {
                     Ok(()) => build_queue(patch),
                     Err(ce) => Err(ce),
                 };
@@ -165,8 +168,8 @@ impl ControlPlan {
         // so the receive is a HOST receiver (`pdlang_send_message`), not one that never fires. A patch the queue does not take
         // keeps the flow below unchanged (its D102 inert lowering, or its refusal) and, if that is a refusal, names the
         // queue's cause after it (the old text blamed the receive, which is no longer the whole story).
-        let hostless = plain_host_recvs(patch);
-        if let Some((first, _)) = hostless.first() {
+        let hostless = plain_host_recvs_all(patch);
+        if let Some((first, _, _)) = hostless.first() {
             let attempt = if midi_decoupled(patch) {
                 build_queue(patch).map(|q| {
                     Some(ControlPlan {
@@ -187,9 +190,23 @@ impl ControlPlan {
                         Some(i) => qe[i + QUEUE_REFUSES_IT.len()..].to_string(),
                         None => qe,
                     };
+                    // Cycle 94 (B102): only a receive nothing sends to makes the old text say the queue's cause (cycle 93); a
+                    // patch whose host receivers all HAVE a sender keeps its refusal text exactly (B26), and a plan it still gets
+                    // from the static family has no host input: the receives are named in `no_host_input`.
+                    let unsent = hostless.iter().any(|(_, _, sent)| !*sent);
                     return match Self::build_static_family(patch) {
-                        Err(e) if !e.contains(&cause) && !e.contains(QUEUE_REFUSES_IT) => {
+                        Err(e)
+                            if unsent && !e.contains(&cause) && !e.contains(QUEUE_REFUSES_IT) =>
+                        {
                             Err(format!("{}{}{}", e, QUEUE_REFUSES_IT, cause))
+                        }
+                        Ok(Some(mut plan)) if plan.queue.is_none() => {
+                            plan.no_host_input = hostless
+                                .iter()
+                                .filter(|(_, _, sent)| *sent)
+                                .map(|(i, nm, _)| (*i, nm.clone(), cause.clone()))
+                                .collect();
+                            Ok(Some(plan))
                         }
                         other => other,
                     };
@@ -1100,6 +1117,7 @@ impl ControlPlan {
             sigs,
             timed: timed_plan,
             queue: None,
+            no_host_input: Vec::new(),
             sigctl: sigctl_plan,
             warnings: hl
                 .recv

@@ -244,7 +244,8 @@ fn jit_equals_reference_plain_host_receivers() {
             vec![
                 Ok((h("hostC"), 0.0, vec![9.0])),
                 Ok((h("hostC"), 0.5, vec![4.0])),
-                // the in-patch pair is not a host receiver: its hash reaches nothing (hvcc would deliver, quotes HR13)
+                // cycle 94 (B102): the in-patch pair IS a host receiver (hvcc's switch ignores senders, quotes HR13): its
+                // `P: 1` comes in send order at ts 0, between hostC's two messages (ts 0 and 24)
                 Ok((h("pair"), 0.0, vec![1.0])),
                 Err(64),
             ],
@@ -252,6 +253,7 @@ fn jit_equals_reference_plain_host_receivers() {
                 (0, "P", "5.0"),
                 (0, "C1", "9.0"),
                 (0, "C2", "9.0"),
+                (0, "P", "1.0"),
                 (24, "C1", "4.0"),
                 (24, "C2", "4.0"),
             ]),
@@ -310,4 +312,160 @@ fn plain_host_receiver_entry_point_only_when_connected() {
     assert!(m.get_function("pdlang_send_message").is_none());
     let m = build_module_from_graph_seeded(&ctx, "t", &with, None).unwrap();
     assert!(m.get_function("pdlang_send_message").is_none());
+}
+
+// ---- cycle 94 (w1-hostall, BACKLOG B102) ----------------------------------------------------------------------------------
+
+/// Events of a probe's `.events.txt` (`send NAME delay_ms f...` / `process N`; `#` comments), the name hashed as hvcc does.
+fn events_by_name(text: &str) -> Vec<Ev> {
+    let mut v = Vec::new();
+    for l in text.lines() {
+        let t: Vec<&str> = l.split_whitespace().collect();
+        match t.first() {
+            Some(&"send") => v.push(Ok((
+                crate::control::hv_hash_str(t[1]),
+                t[2].parse().unwrap(),
+                t[3..].iter().map(|x| x.parse().unwrap()).collect(),
+            ))),
+            Some(&"process") => v.push(Err(t[1].parse().unwrap())),
+            _ => {}
+        }
+    }
+    v
+}
+
+/// "4.0" and "4" are the same atom: floats print through `{}`.
+fn atoms_norm(s: &str) -> String {
+    s.split_whitespace()
+        .map(|w| match w.parse::<f32>() {
+            Ok(f) => format!("{}", f),
+            Err(_) => w.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// A probe's golden (`[@ 1.333] P: 8`): (sample at 48 kHz, label, atoms).
+fn golden_lines(text: &str) -> Vec<(u32, String, String)> {
+    text.lines()
+        .filter(|l| l.starts_with("[@"))
+        .map(|l| {
+            let (ts, rest) = l[3..].split_once("] ").unwrap();
+            let (label, atoms) = rest.split_once(": ").unwrap();
+            (
+                (ts.parse::<f64>().unwrap() * 48.0).round() as u32,
+                label.to_string(),
+                atoms_norm(atoms),
+            )
+        })
+        .collect()
+}
+
+/// The B102 probes (goldens hvcc's own native and emcc builds agree with: `harness/forms/paramvec-rows-hostall.txt`): a host message
+/// to a receive that HAS an in-patch sender (a: j93e's shape with a float, a list, a bang and two later floats; b: two senders and
+/// two receives of the name; e / f: the order against an in-patch `del` output of the same timestamp, both ways; the `$0`
+/// (abstraction), signal, `;` and GUI probes c / d / g / h run in the rows file only). The JIT equals the reference
+/// machine for two block partitions AND the golden, with the result codes of any host receiver: 1 queued, 1 for a hash with no
+/// receiver (hvcc queues it and drops it, quote HA08), 0 for five floats.
+#[test]
+fn jit_equals_reference_and_hvcc_for_sent_host_receivers() {
+    let root = env!("CARGO_MANIFEST_DIR");
+    let dir = format!("{}/../harness/evidence/hostall-cycle94/probes", root);
+    for (stem, name) in [
+        ("h94a_sent_name", "hostM"),
+        ("h94b_two_senders", "q"),
+        ("h94e_host_after_del", "tick"),
+        ("h94f_del_then_host", "tick"),
+    ] {
+        let pd = std::fs::read_to_string(format!("{}/{}.pd", dir, stem)).unwrap();
+        let mut ev = events_by_name(
+            &std::fs::read_to_string(format!("{}/{}.events.txt", dir, stem)).unwrap(),
+        );
+        let golden =
+            golden_lines(&std::fs::read_to_string(format!("{}/{}.golden.txt", dir, stem)).unwrap());
+        // result codes: an unknown hash (1), five floats (0)
+        ev.insert(0, Ok((0x0BAD_F00D, 0.0, vec![1.0])));
+        ev.insert(
+            0,
+            Ok((
+                crate::control::hv_hash_str(name),
+                0.0,
+                vec![1.0, 2.0, 3.0, 4.0, 5.0],
+            )),
+        );
+        let want = reference(&pd, &ev);
+        let got: Vec<(u32, String, String)> = want
+            .0
+            .iter()
+            .map(|(t, l, a)| (*t, l.clone(), atoms_norm(a)))
+            .collect();
+        assert_eq!(got, golden, "reference vs hvcc golden {}", stem);
+        assert_eq!(&want.1[..2], &[0, 1], "result codes {}", stem);
+        assert_eq!(jit(&pd, &ev, &[1024]), want, "jit 1024 {}", stem);
+        assert_eq!(
+            jit(&pd, &ev, &[1, 7, 64, 480, 13]),
+            want,
+            "jit parts {}",
+            stem
+        );
+    }
+}
+
+/// `unsent` receives nothing sends to (`u0..`, host receivers printing `uK`) and `pairs` sender / receiver pairs `n0..` (a loadbang's
+/// `1` goes to every `s nK`, `r nK` prints `nK`).
+fn pairs_pd(unsent: usize, pairs: usize) -> String {
+    let mut t = String::from("#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X msg 0 0 1;\n");
+    let mut c = String::from("#X connect 0 0 1 0;\n");
+    for k in 0..unsent {
+        t.push_str(&format!("#X obj 0 0 r u{k};\n#X obj 0 0 print u{k};\n"));
+        c.push_str(&format!("#X connect {} 0 {} 0;\n", 2 + 2 * k, 3 + 2 * k));
+    }
+    let base = 2 + 2 * unsent;
+    for k in 0..pairs {
+        t.push_str(&format!(
+            "#X obj 0 0 s n{k};\n#X obj 0 0 r n{k};\n#X obj 0 0 print n{k};\n"
+        ));
+        c.push_str(&format!(
+            "#X connect 1 0 {} 0;\n#X connect {} 0 {} 0;\n",
+            base + 3 * k,
+            base + 3 * k + 1,
+            base + 3 * k + 2
+        ));
+    }
+    t.push_str(&c);
+    t
+}
+
+/// A receive hvcc addresses by hash (it has an in-patch sender) that this plan did not make a host target answers 0 -- never the 1
+/// of a hash nothing receives -- whether it was left out because of the per-patch limit on such receives (10 pairs: `n8` and
+/// `n9` are over SENT_HOST_GLOBAL_MAX = 8) or because the queue broke a bound with them (51 unsent names fill the 256 targets: no
+/// pair fits). Admitted names are delivered (they print); the unsent ones and an unknown hash answer 1.
+#[test]
+fn a_dropped_sent_receive_answers_zero() {
+    let h = |n: &str| crate::control::hv_hash_str(n);
+    // (1) the limit
+    let ev: Vec<Ev> = vec![
+        Ok((h("n9"), 0.0, vec![1.0])),
+        Ok((h("n8"), 0.0, vec![])),
+        Ok((h("n2"), 0.0, vec![3.0])),
+        Ok((h("u0"), 0.0, vec![4.0])),
+        Ok((0x0BAD_F00D, 0.0, vec![1.0])),
+        Err(64),
+    ];
+    let (prints, rcs) = jit(&pairs_pd(1, 10), &ev, &[1024]);
+    assert_eq!(rcs, vec![0, 0, 1, 1, 1]);
+    // n2 printed twice (the loadbang's 1 and the host's 3), n9 once (the loadbang's only), u0 once (the host's 4)
+    let count = |l: &str| prints.iter().filter(|p| p.1 == l).count();
+    assert_eq!((count("n2"), count("n9"), count("u0")), (2, 1, 1));
+    // (2) a queue bound: the pairs are out, the patch still builds as before cycle 94
+    let ev: Vec<Ev> = vec![
+        Ok((h("n1"), 0.0, vec![1.0])),
+        Ok((h("u50"), 0.0, vec![3.0])),
+        Ok((0x0BAD_F00D, 0.0, vec![1.0])),
+        Err(64),
+    ];
+    let (prints, rcs) = jit(&pairs_pd(51, 3), &ev, &[1024]);
+    assert_eq!(rcs, vec![0, 1, 1]);
+    assert_eq!(prints.iter().filter(|p| p.1 == "u50").count(), 1);
+    assert_eq!(prints.iter().filter(|p| p.1 == "n1").count(), 1);
 }

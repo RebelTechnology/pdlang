@@ -202,6 +202,11 @@ pub struct ControlPlan {
     /// in-patch sender (lowered as never firing). Printed on stderr by the lowering; never part
     /// of the emitted module.
     pub warnings: Vec<String>,
+    /// Cycle 94 (B102): the connected plain receives that HAVE an in-patch sender in a plan WITHOUT host input (the static or
+    /// timed schedule: the run-time queue refused the patch): (first receive node of the name, name, the queue's cause). hvcc
+    /// delivers a host message to such a receive; this plan exports no `pdlang_send_message`. One `warning:` per entry on the
+    /// ctx ABI (printed by the lowering, stderr only; the emitted module is unaffected). Empty on every queue plan.
+    pub no_host_input: Vec<(usize, String, String)>,
     /// Cycle 53 (w1-sigctl): the signal -> control objects of a timed plan (`snapshot~`,
     /// `threshold~`); `None` on every other plan (unchanged IR).
     pub sigctl: Option<SigCtl>,
@@ -331,6 +336,8 @@ mod gui_tests;
 #[cfg(test)]
 mod hostrecv_tests;
 // Cycle 93 (w1-hostr, B-OP7 (c)): a plain `r NAME` nothing sends to is a host receiver on the run-time queue.
+#[cfg(test)]
+mod hostall_cycle94_tests;
 #[cfg(test)]
 mod hostr_cycle93_tests;
 

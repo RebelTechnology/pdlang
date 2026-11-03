@@ -234,6 +234,12 @@ pub struct QueuePlan {
     /// name, with NO descriptor entry (hvcc's getParameterInfo lists externs only). Only the render ABI reads it (a warning:
     /// it has no host input); no layout or code depends on it.
     pub plain_host: Vec<(usize, String)>,
+    /// Cycle 94 (B102): receives that HAVE an in-patch sender and that hvcc therefore also addresses by hash, but that this
+    /// plan could NOT make host targets because the larger dispatch program broke a queue bound (the plan was built without
+    /// them): (first receive of the name in the user's patch, name, the cause). `pdlang_send_message` answers 0 for their
+    /// hashes (never 1: hvcc delivers), and the compiler warns once per name on the ctx ABI. Empty for every plan where all
+    /// of them are host targets (no layout or code depends on it beyond that answer).
+    pub no_host_input: Vec<(usize, String, String)>,
     /// Cycle 59 (B67): the message-driven `sig~` (incl. pd2hv's inserted binop vars) the queue writes,
     /// as (node, state cell): the cell holds the f32 value the signal loop reads each sample (after
     /// that sample's due messages, [Q2]); its init value is the sig~'s arg. Empty on every earlier
