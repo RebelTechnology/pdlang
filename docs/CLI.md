@@ -71,6 +71,7 @@ Command-line errors have the form
 ```
 pdlang: error: unknown argument: '--sample-rate'
 pdlang: note: did you mean '--max-sample-rate'?
+pdlang: note: the sample rate and the block size are set by the host at run time (pdlang_init, pdlang_process), not when compiling
 ```
 
 Like a patch diagnostic, a command-line error is never longer than 200 characters a line: a longer message (several long input

@@ -21,7 +21,9 @@ Every command in the guide that is marked as checked is run by the project's tes
 ## What pdlang is, and is not
 
 **pdlang is** a compiler. It reads one patch (plus the abstractions the patch loads), builds LLVM IR for it and writes an
-object file, assembly or LLVM IR. The audio path is compiled code with no interpreter and no run-time library. The object
+object file, assembly or LLVM IR. The audio path is compiled code with no interpreter. The object refers only to functions that you
+define (the hooks below) and, depending on the patch, to the C library (`libm` maths, `memcpy`, `memset`) and, on ARM, to libgcc's
+soft-double helpers (the example's native object needs only its `print` hook; its wasm32 object also needs `fmaf`). The object
 exports a small C interface, the *persistent-state ABI*: you allocate a block of memory (the *ctx*), initialise it with the
 sample rate, and call `pdlang_process` once per audio block. You send messages and parameters to the patch with function
 calls and receive its `print` text and sends through functions that your program defines.
@@ -137,7 +139,9 @@ pdlang -c --target=thumbv7em-none-eabihf examples/host-c/tone.pd -o "$OUT/tone-t
 * `pdlang a.pd` is `pdlang -c a.pd`: the object is `a.o` in the current directory.
 * `-S` writes assembly, `-S -emit-llvm` writes LLVM IR as text and `-c -emit-llvm` writes bitcode.
 * `-o <file>` names the output. `-O0` to `-O3` and `-g` are accepted and **change nothing yet**.
-* `--max-sample-rate=<hz>` sets the size of the delay lines (see [Known limits](#known-limits)).
+* `--max-sample-rate=<hz>` sets the size of the delay lines (see [Known limits](#known-limits)). It is not the sample rate:
+  there is no sample-rate or block-size option, because the host passes the sample rate to `pdlang_init` and a block size to each
+  `pdlang_process` call.
 * There is no link step, no `-I` option and no way to read the patch from standard input. Abstractions are found next to the
   patch and through `#X declare -path`.
 
@@ -353,6 +357,7 @@ pdlang --sample-rate 48000 examples/host-c/tone.pd
 ```text gate-expect
 pdlang: error: unknown argument: '--sample-rate'
 pdlang: note: did you mean '--max-sample-rate'?
+pdlang: note: the sample rate and the block size are set by the host at run time (pdlang_init, pdlang_process), not when compiling
 ```
 
 ```sh gate-fail
@@ -399,6 +404,9 @@ What you cannot do yet, or that differs from what you may expect:
   from hvcc's in the last bits where hvcc uses its own approximations; they are measured with the 90 dB bar, not required to be
   identical. Native, wasm32 and ARM use different libms, so the same patch can differ slightly between them (the example's two
   files above are bit-identical; that is not promised for every patch).
+* **Native objects** are compiled for the CPU of the machine that runs `pdlang` (its model and features), so link and run them on
+  a machine of the same kind; there is no option to choose another CPU. The wasm32 and thumbv7em objects do not depend on the
+  machine.
 * **ARM** is compiled and linked for the Cortex-M4F with the hard-float ABI (`FPv4-SP-D16`: no double precision instructions), and
   it is **not run** by the project. Nobody has measured its audio against hvcc's yet.
 * **Compiler options.** `-O0` to `-O3` and `-g` change nothing. There are no warning options (`-W`, `-Werror`), no `-I`, no
