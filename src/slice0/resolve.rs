@@ -160,8 +160,9 @@ pub(super) fn resolve_edge(
     }
     // Cycle 92 (B78 BF-5, quotes92 BN05 BN08): a `*~` whose k is 0 with nothing on its right inlet (`*~ 0`, `*~`, `*~ foo`)
     // is REMOVED by hv2ir together with its connections: its destination loses the connection. Into a `dac~` that is
-    // silence; into the RIGHT inlet of `+~` `-~` `/~` `max~` `min~` it leaves a right inlet with no connection, i.e. `<op> 0`
-    // (`max~` / `-~` / `+~` with a `+0` operand, `/~` guarded to 0). Into a LEFT inlet it removes the destination in turn
+    // silence; into the RIGHT inlet of `+~` `-~` `/~` `max~` `min~` `pow~` it leaves a right inlet with no connection, i.e.
+    // `<op> 0` (`max~` / `-~` / `+~` with a `+0` operand, `/~` guarded to 0, `pow~` x ^ +0 = 1: cycle 99 pw26, hvcc's C is
+    // `__hv_zero_f` as the exponent). Into a LEFT inlet it removes the destination in turn
     // (BN05), into anything else the effect is not modelled: refused, never a wrong output (master computed `x * 0` there,
     // 0 * inf = NaN and `+~ 3` = 3 where hvcc outputs 0). The value is +0 whatever the removed node's input is.
     if srp.inlet_order.dropped.contains(&src.index) {
@@ -170,7 +171,7 @@ pub(super) fn resolve_edge(
             .map(|d| {
                 d.name == "dac~"
                     || (dst_inlet == 1
-                        && matches!(d.name.as_str(), "+~" | "-~" | "/~" | "max~" | "min~"))
+                        && matches!(d.name.as_str(), "+~" | "-~" | "/~" | "max~" | "min~" | "pow~"))
             })
             .unwrap_or(false);
         if !ok {
@@ -568,6 +569,16 @@ pub(super) fn resolve_edge(
             let left = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
             let right = resolve_binop_right(patch, src, "min~", oscs_order, lops_order, noises_order, srp)?;
             Ok(Signal::Min(src.index, Box::new(left), right))
+        }
+        "pow~" => {
+            // Cycle 99 (w1-pow, quotes99 PW01-PW18): the same PdBinopObject as the other vanilla binops, so the same operand
+            // shape (left inlet 0 the base, a signal; right a scalar `pow~ <k>` argument or a signal on inlet 1 -- the argument
+            // plus a signal there is refused, as hvcc's `signal outlet connected to nonsignal inlet`). Lowered to
+            // `llvm.pow.f32` (= hvcc's libm `powf`), emitted in eval_node. A bare `pow~` with nothing on inlet 1 reaches
+            // here as `pow~ 0` (control::insert_binop_vars): x ^ 0.
+            let left = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
+            let right = resolve_binop_right(patch, src, "pow~", oscs_order, lops_order, noises_order, srp)?;
+            Ok(Signal::Pow(src.index, Box::new(left), right))
         }
         "clip~" => {
             // `clip~` is hvcc's first COMPOSITE abstraction (cycle 16, D40). It is

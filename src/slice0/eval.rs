@@ -230,6 +230,22 @@ pub(super) fn eval_node<'ctx>(
             };
             build_fp_binop_intrinsic(module, builder, f32t, "llvm.minnum.f32", l, r, "min")
         }
+        Signal::Pow(_, left, right) => {
+            // Cycle 99 (w1-pow): `pow~` = hvcc's `__hv_pow_f` HV_SIMD_NONE `*bOut = hv_pow_f(bIn0, bIn1)` = `powf(base,
+            // exponent)` (HvMath.h, HvUtils.h:258), no guard on either operand: a negative base with a fractional exponent
+            // is NaN, 0 ^ negative is +-inf, x ^ 0 is 1 (also for NaN). `llvm.pow.f32` is the LLVM form of `powf` (D-OP1);
+            // `l` = inlet 0 (the base), the argument / inlet 1 the exponent. 0 fast-math, no new kernel.
+            let l = eval_node(
+                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+            );
+            let r = match right {
+                BinRight::Scalar(s) => f32t.const_float(*s),
+                BinRight::Signal(rs) => eval_node(
+                    rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                ),
+            };
+            build_fp_binop_intrinsic(module, builder, f32t, "llvm.pow.f32", l, r, "pow")
+        }
         Signal::Floor(_, input) => {
             // Internal unary floor (wrap~'s inner `__floor~f`): a call to the
             // `llvm.floor.f32` intrinsic = hvcc's `floorf` (HV_SIMD_NONE). The

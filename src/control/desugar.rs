@@ -141,6 +141,40 @@ pub fn check_cyclone_bitwise_lets(patch: &Patch) -> Result<(), String> {
     Ok(())
 }
 
+/// Cycle 99 (w1-pow, quotes99 PW15; hvcc's C for pw33, `harness/evidence/pow-cycle99/hvcc_c99.txt`): a connection into
+/// an inlet >= 2 of a `pow~`, or out of an outlet >= 1, hits hv2ir's `connects to out-of-range let` (a heavy `pow` has two
+/// inlets and one outlet; quotes92 BN22 for the check itself), so hvcc rejects the patch; pdlang refuses it too. Only
+/// `pow~` is checked here: master compiles the same connection on the other vanilla binops (`+~` ... `min~`, probe pw34), a
+/// parity gap the judge may widen by passing more names.
+pub fn check_pow_lets(patch: &Patch) -> Result<(), String> {
+    let pow = |i: usize| {
+        patch
+            .node(i)
+            .filter(|n| n.kind == NodeKind::Object && n.name == "pow~")
+    };
+    for e in &patch.edges {
+        if let Some(d) = pow(e.dst_node) {
+            if e.dst_inlet >= 2 {
+                return Err(format!(
+                    "`pow~` (node {}) has no inlet {}: node {} is connected to it, but a heavy `pow` has 2 inlets (0, 1) and \
+                     hv2ir rejects a connection into an out-of-range let",
+                    d.index, e.dst_inlet, e.src_node
+                ));
+            }
+        }
+        if let Some(s) = pow(e.src_node) {
+            if e.src_outlet >= 1 {
+                return Err(format!(
+                    "`pow~` (node {}) has no outlet {}: it is connected to node {}, but a heavy `pow` has 1 outlet (0) and \
+                     hv2ir rejects a connection from an out-of-range let",
+                    s.index, e.src_outlet, e.dst_node
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Cycle 86 (B78, batch 16 kn17 kn18; quotes86 DL31-DL35): pd2hv resolves `else/knob` through its sub-directory
 /// rule to libs/else/knob.pd, the SAME file a plain `knob` resolves to, with the same GUI send / receive argument
 /// indices: the box is a `knob`. Renamed before every other rewrite; a patch without one is returned unchanged.
@@ -861,10 +895,12 @@ pub fn expand_lop_controls(patch: &Patch) -> Patch {
 }
 
 /// Cycle 83 (B78 BF-2 / BF-5): the signal binops whose unconnected-inlet, non-number-argument and symbol-message
-/// forms pdlang lowers as pd2hv does (`pow~` keeps its earlier diagnostics: not verified).
+/// forms pdlang lowers as pd2hv does.
 /// Cycle 90 adds the six cyclone comparisons ([`is_bf5_binop`]). Cycle 92 adds `+~` and `*~` (quotes92 BN01 BN02: the
 /// same `PdBinopObject` and the same hv2ir `ff` / `fc` / `f_` forms; `*~` with k = 0 is hv2ir's removed object, BN08).
-pub const BF5_SIG_BINOPS: [&str; 6] = ["+~", "-~", "*~", "/~", "max~", "min~"];
+/// Cycle 99 (w1-pow, quotes99 PW01 PW02 PW05-PW07) adds `pow~`, the last vanilla binop: the same `PdBinopObject`, the same
+/// `ff` / `fc` / `f_` forms, never an identity (`pow~ 1` is a real pow) and never removed for k = 0 (that is `*~` only).
+pub const BF5_SIG_BINOPS: [&str; 7] = ["+~", "-~", "*~", "/~", "max~", "min~", "pow~"];
 
 /// Cycle 90 (B78 BF-2 / BF-5 / BF-31, quotes90 CY01 CY02): a signal binop that gets pd2hv's unconnected-left var,
 /// its k = 0 default, its symbol-message drop and the `fc` form: the four of [`BF5_SIG_BINOPS`] and the six cyclone
