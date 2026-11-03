@@ -142,3 +142,77 @@ fn a_loadbang_phasor_stays_static() {
     .unwrap();
     assert!(plan.map(|p| p.queue.is_none()).unwrap_or(true));
 }
+
+// ---- clip~ with control edges into its threshold inlets (the further target; quotes CS20-CS23) ----
+
+const CLIP_CTL: &str = "#X obj 0 0 phasor~ 300;\n#X obj 0 0 r Lo @hv_param -1 1 0;\n#X obj 0 0 r Hi @hv_param -1 1 1;\n\
+                        #X obj 0 0 clip~ -0.4;\n#X obj 0 0 dac~;\n#X connect 0 0 3 0;\n#X connect 1 0 3 1;\n#X connect 2 0 3 2;\n\
+                        #X connect 3 0 4 0;\n";
+
+/// libs/pd/clip~.pd taken literally: the clip~ box becomes the `max~ $1` (it keeps its index and its outlet edges), a new `min~ $2`
+/// takes inlet 0, inlet 2 goes to the min~'s right inlet and inlet 1 stays on the max~'s right inlet; missing arguments take their
+/// defaults (lower 0 / upper 1).
+#[test]
+fn a_clip_with_control_thresholds_is_hvccs_min_max_pair() {
+    let q = expand_clip_controls(&pp(CLIP_CTL));
+    let mx = q.node(3).unwrap();
+    assert_eq!(
+        (mx.name.as_str(), mx.args.clone()),
+        ("max~", vec![Arg::Num(-0.4)])
+    );
+    let mn = q.nodes.last().unwrap();
+    assert_eq!(
+        (mn.name.as_str(), mn.args.clone()),
+        ("min~", vec![Arg::Num(1.0)])
+    );
+    let has = |s: usize, so: usize, d: usize, di: usize| {
+        q.edges
+            .iter()
+            .any(|e| (e.src_node, e.src_outlet, e.dst_node, e.dst_inlet) == (s, so, d, di))
+    };
+    assert!(has(0, 0, mn.index, 0), "inlet~ -> min~ left");
+    assert!(
+        has(2, 0, mn.index, 1),
+        "upper threshold (inlet 2) -> min~ right"
+    );
+    assert!(has(1, 0, 3, 1), "lower threshold (inlet 1) -> max~ right");
+    assert!(has(mn.index, 0, 3, 0), "min~ -> max~ left");
+    assert!(has(3, 0, 4, 0), "the clip~'s outlet edge is the max~'s");
+    assert!(!q.edges.iter().any(|e| e.dst_node == 3 && e.dst_inlet == 2));
+    // insert_binop_vars then gives each right inlet a message-driven `sig~ <arg>` (hv2ir's fc) and clears the args
+    let r = insert_binop_vars(&q);
+    assert!(r.node(3).unwrap().args.is_empty() && r.node(mn.index).unwrap().args.is_empty());
+    assert_eq!(r.nodes.iter().filter(|n| n.name == "sig~").count(), 2);
+}
+
+/// Every shape hvcc builds differently, or pdlang cannot drive, is left alone and keeps its diagnostics.
+#[test]
+fn other_clips_are_unchanged() {
+    for text in [
+        // no control edge at all
+        "#X obj 0 0 phasor~ 300;\n#X obj 0 0 clip~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+        // a SIGNAL into a threshold inlet
+        "#X obj 0 0 phasor~ 300;\n#X obj 0 0 sig~ 0.5;\n#X obj 0 0 clip~;\n#X obj 0 0 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n\
+         #X connect 2 0 3 0;\n",
+        // a control edge into the signal inlet 0
+        "#X obj 0 0 r X @hv_param 0 1 0;\n#X obj 0 0 clip~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+        // a symbol creation argument
+        "#X obj 0 0 phasor~ 300;\n#X obj 0 0 r Lo @hv_param -1 1 0;\n#X obj 0 0 clip~ foo;\n#X obj 0 0 dac~;\n#X connect 0 0 2 0;\n\
+         #X connect 1 0 2 1;\n#X connect 2 0 3 0;\n",
+    ] {
+        let p = pp(text);
+        assert_eq!(expand_clip_controls(&p), p, "{}", text);
+    }
+}
+
+#[test]
+fn a_clip_with_control_thresholds_takes_the_queue() {
+    // the front end of build_graph_module rewrites the clip~ before the plan is built (ControlPlan::build alone still sees `clip~`)
+    let p = insert_binop_vars(&expand_clip_controls(&pp(CLIP_CTL)));
+    let q = ControlPlan::build(&desugar_gui(&p))
+        .unwrap()
+        .expect("a plan")
+        .queue
+        .expect("a queue plan");
+    assert_eq!(q.sig_cells.len(), 2, "one message-driven var per threshold");
+}
