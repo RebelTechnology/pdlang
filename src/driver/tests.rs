@@ -374,6 +374,57 @@ fn a_long_missing_file_name_is_cut_into_note_lines() {
     assert!(rebuilt.contains(&path), "{}", rebuilt);
 }
 
+#[test]
+fn an_output_in_a_missing_directory_and_two_outputs_with_one_name_are_refused_before_writing() {
+    // Short relative names keep every message on one line (a long absolute path would be cut).
+    let _g = CWD.lock().unwrap_or_else(|e| e.into_inner());
+    let d = Dir::new("destinations");
+    d.write("hello.pd", HELLO);
+    let old = std::env::current_dir().unwrap();
+    std::env::set_current_dir(&d.0).unwrap();
+    let before = d.files();
+
+    let (rc, out, err) = drive(&["hello.pd", "-o", "no_such_dir/hello.o"]);
+    assert_eq!(rc, 1);
+    assert!(out.is_empty());
+    assert_eq!(
+        err,
+        "hello.pd: error: cannot write 'no_such_dir/hello.o': the directory 'no_such_dir' does not exist\n"
+    );
+    // The header and the dependency file are checked too.
+    let (rc, _, err) = drive(&["hello.pd", "-o", "a.o", "-emit-header=nope/a.h"]);
+    assert_eq!(rc, 1);
+    assert!(
+        err.contains("'nope/a.h': the directory 'nope' does not exist"),
+        "{}",
+        err
+    );
+    let (rc, _, err) = drive(&["hello.pd", "-o", "a.o", "-MD", "-MF", "nope/a.d"]);
+    assert_eq!(rc, 1);
+    assert!(
+        err.contains("'nope/a.d': the directory 'nope' does not exist"),
+        "{}",
+        err
+    );
+    // Two outputs with one name: the second would silently replace the first.
+    let (rc, out, err) = drive(&["hello.pd", "-o", "same.o", "-emit-header=same.o"]);
+    assert_eq!(rc, 1);
+    assert!(out.is_empty());
+    assert_eq!(
+        err,
+        "hello.pd: error: the output and the header would both be written to 'same.o'\n"
+    );
+    let (rc, _, err) = drive(&["hello.pd", "-o", "same.o", "-MD", "-MF", "same.o"]);
+    assert_eq!(rc, 1);
+    assert_eq!(
+        err,
+        "hello.pd: error: the output and the dependency file would both be written to 'same.o'\n"
+    );
+    let after = d.files();
+    std::env::set_current_dir(old).unwrap();
+    assert_eq!(after, before, "a refused compile wrote a file");
+}
+
 /// The source of a patch with one object and a dac~.
 fn patch_with(obj: &str) -> String {
     format!(

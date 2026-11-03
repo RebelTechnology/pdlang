@@ -482,6 +482,41 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
     }
 }
 
+/// Refuse, before anything is generated, what would fail or clobber later with a worse message: two
+/// outputs with one name (the second rename would silently replace the first), and an output in a
+/// directory that does not exist (the code generator reports only "No such file or directory").
+fn check_destinations(dest: &Paths) -> Result<(), String> {
+    let outs: Vec<(&str, &String)> = [
+        ("the output", dest.main.as_ref()),
+        ("the header", dest.header.as_ref()),
+        ("the dependency file", dest.depfile.as_ref()),
+    ]
+    .into_iter()
+    .filter_map(|(role, p)| p.map(|p| (role, p)))
+    .collect();
+    for (i, (ra, pa)) in outs.iter().enumerate() {
+        if let Some((rb, _)) = outs[i + 1..].iter().find(|(_, pb)| pb == pa) {
+            return Err(format!(
+                "{} and {} would both be written to '{}'",
+                ra, rb, pa
+            ));
+        }
+    }
+    for (_, p) in &outs {
+        let parent = Path::new(p.as_str()).parent();
+        if let Some(dir) = parent.filter(|d| !d.as_os_str().is_empty()) {
+            if !dir.is_dir() {
+                return Err(format!(
+                    "cannot write '{}': the directory '{}' does not exist",
+                    p,
+                    dir.display()
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Write every output of the compile into its staging file (standard output for `-o -`).
 fn emit_all(
     o: &Options,
@@ -492,6 +527,7 @@ fn emit_all(
     out: &mut dyn Write,
 ) -> Result<(), String> {
     // The header only reads the module.
+    check_destinations(dest)?;
     let header_text = match &dest.header {
         Some(_) => Some(header::generate(
             module,
