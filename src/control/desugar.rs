@@ -90,6 +90,57 @@ pub fn drop_cyclone_bitwise_messages(patch: &Patch) -> Patch {
     p
 }
 
+/// Cycle 92 (B84 (f), batch 19 ba29 bo29 bx29 bn23; quotes92 BN17-BN22): a connection into an inlet, or out of an outlet,
+/// that a cyclone bitwise abstraction does not have. A graph (an abstraction instance) has exactly the inlets and outlets
+/// its `[inlet~]` / `[outlet~]` objects declare (BN19 BN20): `bitand~` `bitor~` `bitxor~` have two inlets (0, 1), `bitnot~`
+/// one (BN17 BN18), all one outlet. hv2ir's `add_connection` raises `connects to out-of-range let` on any connection beyond
+/// them, a signal or a control one, whether or not the object reaches the `dac~` (BN21 BN22), so hvcc rejects the patch;
+/// pdlang refuses it too. Run BEFORE [`drop_cyclone_bitwise_messages`] (which would drop a control edge silently).
+pub fn check_cyclone_bitwise_lets(patch: &Patch) -> Result<(), String> {
+    let bitwise = |i: usize| {
+        patch
+            .node(i)
+            .filter(|n| n.kind == NodeKind::Object && crate::slice0::is_cyclone_bitwise(&n.name))
+    };
+    for e in &patch.edges {
+        if let Some(d) = bitwise(e.dst_node) {
+            let n_in = if d.name.strip_prefix("cyclone/").unwrap_or(&d.name) == "bitnot~" {
+                1
+            } else {
+                2
+            };
+            if e.dst_inlet >= n_in {
+                return Err(format!(
+                    "`{}` (node {}) has no inlet {}: node {} is connected to it, but hvcc's libs/cyclone/{}.pd has {} inlet{} \
+                     (0{}) and hv2ir rejects a connection into an out-of-range let",
+                    d.name,
+                    d.index,
+                    e.dst_inlet,
+                    e.src_node,
+                    d.name.strip_prefix("cyclone/").unwrap_or(&d.name),
+                    n_in,
+                    if n_in == 1 { "" } else { "s" },
+                    if n_in == 1 { "" } else { ", 1" },
+                ));
+            }
+        }
+        if let Some(s) = bitwise(e.src_node) {
+            if e.src_outlet >= 1 {
+                return Err(format!(
+                    "`{}` (node {}) has no outlet {}: it is connected to node {}, but hvcc's libs/cyclone/{}.pd has 1 outlet \
+                     (0) and hv2ir rejects a connection from an out-of-range let",
+                    s.name,
+                    s.index,
+                    e.src_outlet,
+                    e.dst_node,
+                    s.name.strip_prefix("cyclone/").unwrap_or(&s.name),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Cycle 86 (B78, batch 16 kn17 kn18; quotes86 DL31-DL35): pd2hv resolves `else/knob` through its sub-directory
 /// rule to libs/else/knob.pd, the SAME file a plain `knob` resolves to, with the same GUI send / receive argument
 /// indices: the box is a `knob`. Renamed before every other rewrite; a patch without one is returned unchanged.
@@ -636,9 +687,10 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
 }
 
 /// Cycle 83 (B78 BF-2 / BF-5): the signal binops whose unconnected-inlet, non-number-argument and symbol-message
-/// forms pdlang lowers as pd2hv does (`+~` `*~` `pow~` keep their earlier diagnostics: not verified this cycle).
-/// Cycle 90 adds the six cyclone comparisons ([`is_bf5_binop`]).
-pub const BF5_SIG_BINOPS: [&str; 4] = ["-~", "/~", "max~", "min~"];
+/// forms pdlang lowers as pd2hv does (`pow~` keeps its earlier diagnostics: not verified).
+/// Cycle 90 adds the six cyclone comparisons ([`is_bf5_binop`]). Cycle 92 adds `+~` and `*~` (quotes92 BN01 BN02: the
+/// same `PdBinopObject` and the same hv2ir `ff` / `fc` / `f_` forms; `*~` with k = 0 is hv2ir's removed object, BN08).
+pub const BF5_SIG_BINOPS: [&str; 6] = ["+~", "-~", "*~", "/~", "max~", "min~"];
 
 /// Cycle 90 (B78 BF-2 / BF-5 / BF-31, quotes90 CY01 CY02): a signal binop that gets pd2hv's unconnected-left var,
 /// its k = 0 default, its symbol-message drop and the `fc` form: the four of [`BF5_SIG_BINOPS`] and the six cyclone

@@ -342,7 +342,9 @@ pub(super) fn resolve_binop_right(
             {
                 return Err(format!(
                     "{} (node {}) has a scalar arg {} AND a connection into inlet 1 (from node \
-                     {}): a signal into the right inlet of a scalar-arg binop is not supported",
+                     {}): a signal into the right inlet of a scalar-arg binop is not supported \
+                     (hvcc rejects it too: `signal outlet connected to nonsignal inlet`; a \
+                     non-number argument counts as 0)",
                     class, src.index, scalar, e.src_node
                 ));
             }

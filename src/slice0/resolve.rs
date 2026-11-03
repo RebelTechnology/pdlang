@@ -158,6 +158,33 @@ pub(super) fn resolve_edge(
     if srp.inlet_order.ident_split.contains(&src.index) {
         return resolve_ident_split(patch, src, oscs_order, lops_order, noises_order, srp);
     }
+    // Cycle 92 (B78 BF-5, quotes92 BN05 BN08): a `*~` whose k is 0 with nothing on its right inlet (`*~ 0`, `*~`, `*~ foo`)
+    // is REMOVED by hv2ir together with its connections: its destination loses the connection. Into a `dac~` that is
+    // silence; into the RIGHT inlet of `+~` `-~` `/~` `max~` `min~` it leaves a right inlet with no connection, i.e. `<op> 0`
+    // (`max~` / `-~` / `+~` with a `+0` operand, `/~` guarded to 0). Into a LEFT inlet it removes the destination in turn
+    // (BN05), into anything else the effect is not modelled: refused, never a wrong output (master computed `x * 0` there,
+    // 0 * inf = NaN and `+~ 3` = 3 where hvcc outputs 0). The value is +0 whatever the removed node's input is.
+    if srp.inlet_order.dropped.contains(&src.index) {
+        let dst = patch.node(dst_node);
+        let ok = dst
+            .map(|d| {
+                d.name == "dac~"
+                    || (dst_inlet == 1
+                        && matches!(d.name.as_str(), "+~" | "-~" | "/~" | "max~" | "min~"))
+            })
+            .unwrap_or(false);
+        if !ok {
+            return Err(format!(
+                "`*~` (node {}) is deleted by hvcc with its connections (its k is 0 and nothing is connected to its right \
+                 inlet): the effect on node {} inlet {} ({}) is not modelled",
+                src.index,
+                dst_node,
+                dst_inlet,
+                dst.map(|d| d.name.as_str()).unwrap_or("?")
+            ));
+        }
+        return Ok(Signal::Sig(zero_inlet_key(src.index), 0.0));
+    }
     match src.name.as_str() {
         "osc~" => {
             // Cycle 42 (B38): with a signal frequency the arg is unused
