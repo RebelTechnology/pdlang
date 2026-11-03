@@ -431,3 +431,7 @@ mod midiout_cycle89_tests;
 /// Cycle 95 (w1-ctlsig): B70, a control `phasor~` on the run-time queue with control edges into its phase inlet 1.
 #[cfg(test)]
 mod ctlsig_cycle95_tests;
+
+/// Cycle 97 (w2-hpsig): B70 / B-OP7, control edges into a `lop~` inlet 0, a `sig~` var set by a `snapshot~`, and `line`'s surplus args.
+#[cfg(test)]
+mod hpsig_cycle97_tests;
