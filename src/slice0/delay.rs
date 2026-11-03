@@ -211,25 +211,11 @@ impl DelayPlan {
             // hvcc's per-graph order (`hv_delay_seq`, the model a delay line inside a sub-patch takes). hvcc orders the
             // ROOT graph with the same `order_signal_objects` it uses for a sub-canvas (quotes95d DF09 DF10); the model
             // refuses with its cause any shape it does not prove. A shape that still fails keeps the historical text.
-            //
-            // GATED on a `delwrite~` with FAN-IN somewhere in the patch: the shapes proven against hvcc so far are the
-            // fan-in ones (harness/evidence/delfan-cycle95: dc04, library patch messydelay). The plain single-connection
-            // cascades dc01-dc03 dc05 dc06 are proven too, but `tests::delay_hard_errors` / `tests::vd_hard_errors`
-            // (slice0/tests.rs, not this module's) pin two of them as refusals: lift this gate together with those two
-            // assertions (`cascade_fallback_tests.patch`).
-            Err(e) if e.contains("cascaded delay lines") && Self::has_writer_fanin(patch) => {
+            Err(e) if e.contains("cascaded delay lines") => {
                 Self::build_in(patch, true).map_err(|_| e)
             }
             r => r,
         }
-    }
-
-    /// Some `delwrite~` has two or more connections into its inlet (cycle 95).
-    fn has_writer_fanin(patch: &Patch) -> bool {
-        patch.nodes.iter().any(|n| {
-            n.name == "delwrite~"
-                && patch.edges.iter().filter(|e| e.dst_node == n.index).count() > 1
-        })
     }
 
     fn build_in(patch: &Patch, force_hv: bool) -> Result<DelayPlan, String> {

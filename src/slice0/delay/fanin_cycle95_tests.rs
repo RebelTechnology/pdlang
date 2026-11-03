@@ -159,7 +159,7 @@ fn fanin_with_a_cascade_lowers_in_hvccs_per_graph_order() {
     let plan = plan_of(&t).expect("plans");
     assert!(plan.hv_seq.is_some(), "the per-graph order was used");
     build_both(&t).expect("both ABIs");
-    // and the same cascade without any fan-in keeps the historical refusal (pinned by tests::delay_hard_errors)
+    // and the same cascade without any fan-in lowers too (the gate in DelayPlan::build is lifted)
     let plain = pd(
         &[
             "sig~ 0.5",
@@ -171,7 +171,7 @@ fn fanin_with_a_cascade_lowers_in_hvccs_per_graph_order() {
         ],
         &[(0, 0, 1, 0), (2, 0, 3, 0), (4, 0, 5, 0)],
     );
-    assert!(plan_of(&plain).is_err());
+    assert!(plan_of(&plain).is_ok());
 }
 
 #[test]
@@ -236,20 +236,7 @@ fn fanin_refusals_that_remain() {
     ));
     assert!(e.contains("repeated") && e.contains("exactly one"), "{}", e);
     // two outlets of one object are two sources, not a repeat (an object with two signal outlets: adc~)
-    // a source from ANOTHER table's reader (cascaded delay lines) with NO fan-in anywhere stays refused outside a sub-patch
-    // (`tests::delay_hard_errors` pins it; the gate in `DelayPlan::build` is lifted with that test, cascade_fallback_tests.patch)
-    let e = err(pd(
-        &[
-            "sig~ 0.5",
-            "delwrite~ a 10",
-            "delread~ a 5",
-            "delwrite~ b 10",
-            "delread~ b 5",
-            "dac~",
-        ],
-        &[(0, 0, 1, 0), (2, 0, 3, 0), (4, 0, 5, 0)],
-    ));
-    assert!(e.contains("cascaded delay lines"), "{}", e);
+
     // an edge into any other inlet of delwrite~ stays refused
     let e = err(pd(
         &["osc~ 300", "delwrite~ a 10", "delread~ a 5", "dac~"],

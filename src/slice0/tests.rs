@@ -6005,12 +6005,13 @@ fn delay_hard_errors() {
     let lone = "#N canvas 0 0 300 200 10;\n#X obj 10 10 sig~ 0.5;\n#X obj 10 40 delwrite~ a 10;\n\
                     #X obj 10 100 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n";
     assert!(err(lone).contains("has no delread~"));
-    // cascaded delay lines (order unverified)
+    // cascaded delay lines: refused until cycle 95, now lowered in hvcc's per-graph order (probe dc06 = this patch, MATCH vs
+    // hvcc native + emcc, harness/evidence/delfan-cycle95/rows-cascade.txt)
     let casc = "#N canvas 0 0 300 200 10;\n#X obj 10 10 sig~ 0.5;\n#X obj 10 40 delwrite~ a 10;\n\
                     #X obj 10 70 delread~ a 5;\n#X obj 10 100 delwrite~ b 10;\n\
                     #X obj 10 130 delread~ b 5;\n#X obj 10 160 dac~;\n#X connect 0 0 1 0;\n\
                     #X connect 2 0 3 0;\n#X connect 4 0 5 0;\n";
-    assert!(err(casc).contains("cascaded"));
+    assert!(delay_build(casc, &[], false, DEFAULT_MAX_SR).is_ok());
     // mixed with s~ / r~
     let sr = "#N canvas 0 0 300 200 10;\n#X obj 10 10 sig~ 0.5;\n#X obj 10 40 delwrite~ a 10;\n\
                   #X obj 10 70 delread~ a 5;\n#X obj 10 100 dac~;\n#X obj 10 130 s~ x;\n\
@@ -6316,7 +6317,8 @@ fn vd_hard_errors() {
                     #X obj 210 10 sig~ 1;\n#X obj 210 40 vd~ b;\n#X obj 10 100 dac~;\n\
                     #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n\
                     #X connect 5 0 6 0;\n#X connect 6 0 7 0;\n#X connect 3 0 7 1;\n";
-    assert!(err(casc).contains("not its own"), "{}", err(casc));
+    // cycle 95: lowered in hvcc's per-graph order (probe dc05 = this patch, MATCH vs hvcc native + emcc)
+    assert!(delay_build(casc, &[], false, DEFAULT_MAX_SR).is_ok());
     // delay time computed from a delay-line read
     let dep = "#N canvas 0 0 300 200 10;\n#X obj 10 10 sig~ 0.5;\n#X obj 10 40 delwrite~ a 10;\n\
                    #X obj 110 10 delread~ a 1;\n#X obj 110 40 vd~ a;\n#X obj 10 100 dac~;\n\
