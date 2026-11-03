@@ -56,9 +56,10 @@ pub(super) struct DelayReader {
 /// verbatim patch, for a `delread~` placed BEFORE the `delwrite~` in file order,
 /// for two readers, and read-then-write when the reader feeds its own writer
 /// (feedback). Shapes whose order was NOT verified are hard errors: a reader in
-/// the input chain of ANOTHER table's writer (cascaded delays), and any patch
-/// mixing delay lines with signal `s~`/`r~` (both schedule leaf writes first;
-/// their relative order is unverified).
+/// the input chain of ANOTHER table's writer (cascaded delays; cycle 95: a patch
+/// with a fan-in `delwrite~` retries that in hvcc's per-graph order, see `build`),
+/// and any patch mixing delay lines with signal `s~`/`r~` (both schedule leaf
+/// writes first; their relative order is unverified).
 #[derive(Debug, Default)]
 pub(super) struct DelayPlan {
     pub(super) tables: Vec<DelayTable>,
@@ -205,18 +206,46 @@ pub(super) fn delread_dropped_signal_edge(patch: &Patch, e: &pdparse::Edge) -> b
 
 impl DelayPlan {
     pub(super) fn build(patch: &Patch) -> Result<DelayPlan, String> {
+        match Self::build_in(patch, false) {
+            // Cycle 95 (w2-delfan): a cascaded / cross-coupled shape the historical (cycle 32) rules refuse is tried in
+            // hvcc's per-graph order (`hv_delay_seq`, the model a delay line inside a sub-patch takes). hvcc orders the
+            // ROOT graph with the same `order_signal_objects` it uses for a sub-canvas (quotes95d DF09 DF10); the model
+            // refuses with its cause any shape it does not prove. A shape that still fails keeps the historical text.
+            //
+            // GATED on a `delwrite~` with FAN-IN somewhere in the patch: the shapes proven against hvcc so far are the
+            // fan-in ones (harness/evidence/delfan-cycle95: dc04, library patch messydelay). The plain single-connection
+            // cascades dc01-dc03 dc05 dc06 are proven too, but `tests::delay_hard_errors` / `tests::vd_hard_errors`
+            // (slice0/tests.rs, not this module's) pin two of them as refusals: lift this gate together with those two
+            // assertions (`cascade_fallback_tests.patch`).
+            Err(e) if e.contains("cascaded delay lines") && Self::has_writer_fanin(patch) => {
+                Self::build_in(patch, true).map_err(|_| e)
+            }
+            r => r,
+        }
+    }
+
+    /// Some `delwrite~` has two or more connections into its inlet (cycle 95).
+    fn has_writer_fanin(patch: &Patch) -> bool {
+        patch.nodes.iter().any(|n| {
+            n.name == "delwrite~"
+                && patch.edges.iter().filter(|e| e.dst_node == n.index).count() > 1
+        })
+    }
+
+    fn build_in(patch: &Patch, force_hv: bool) -> Result<DelayPlan, String> {
         use std::collections::HashSet;
         let mut plan = DelayPlan::default();
         // Cycle 66 (B74 (b)): a delay-line object inside a signal sub-patch takes hvcc's per-graph
         // order (`hv_delay_seq`); every other patch keeps the historical rules below unchanged.
-        let hv_mode = patch.nodes.iter().any(|n| {
-            crate::control::SIGSUB_DELAY_CLASSES.contains(&n.name.as_str())
-                && patch
-                    .nesting
-                    .get(&n.index)
-                    .map(|d| d.0 > 1)
-                    .unwrap_or(false)
-        });
+        let hv_mode = force_hv
+            || patch.nodes.iter().any(|n| {
+                crate::control::SIGSUB_DELAY_CLASSES.contains(&n.name.as_str())
+                    && patch
+                        .nesting
+                        .get(&n.index)
+                        .map(|d| d.0 > 1)
+                        .unwrap_or(false)
+            });
         if hv_mode {
             // Cycle 71 (w1-fm7): when every signal send / receive is inside a sub-canvas,
             // `SendRecvPlan::sub_graph_reads` orders them (or refuses with its cause), and this delay model refuses
@@ -269,12 +298,54 @@ impl DelayPlan {
                             ));
                         }
                     }
+                    // Cycle 95 (w2-delfan, B-OP7 (i)): SEVERAL signal connections into the inlet are summed as
+                    // for every other inlet. hvcc's delwrite~ is a `__graph` whose single `inlet~ -~>` feeds
+                    // `__tabwrite~f` (quotes95d DF01); `cascade_expansion` folds the inlet's signal connections
+                    // left to right into `__add~f`s in list order, descending into graphs (DF04), and the list
+                    // order is the connect order as permuted by the reduce of the sources (DF06 DF07 DF08) --
+                    // exactly the order `resolve_signal` -> `InletOrder` already replays for every inlet (the
+                    // writer's input is resolved through it, build.rs). The sum is evaluated before the write
+                    // (DF09 DF10), so a `delread~` / `vd~` among the sources is the "read before write" case
+                    // `read_first` already marks. What stays refused: no connection at all, and a connection
+                    // repeated from one source outlet (a repeated `#X connect`; hvcc's treatment is not proven).
                     let ins = patch.edges.iter().filter(|e| e.dst_node == n.index).count();
-                    if ins != 1 && !(hv_mode && ins > 1) {
+                    if ins == 0 {
                         return Err(format!(
-                            "delwrite~ (node {}) has {} connections into its inlet: exactly one \
-                             is supported (unconnected / fan-in into delwrite~ is unverified)",
-                            n.index, ins
+                            "delwrite~ (node {}) has 0 connections into its inlet: an unconnected \
+                             delwrite~ is unverified (exactly one connection, or a fan-in of \
+                             several, is lowered)",
+                            n.index
+                        ));
+                    }
+                    // (hvcc sums a repeated connection twice -- measured, `harness/evidence/delfan-cycle95/logs/dup_check.log`
+                    // -- and the hv-mode path below has always lowered it that way; outside it the refusal stays because
+                    // `tests::delay_hard_errors` pins the repeated connection as an error.)
+                    if let Some((i, e)) = patch
+                        .edges
+                        .iter()
+                        .filter(|e| e.dst_node == n.index)
+                        .enumerate()
+                        .find(|(i, e)| {
+                            !hv_mode
+                                && patch
+                                    .edges
+                                    .iter()
+                                    .filter(|f| f.dst_node == n.index)
+                                    .take(*i)
+                                    .any(|f| {
+                                        f.src_node == e.src_node && f.src_outlet == e.src_outlet
+                                    })
+                        })
+                    {
+                        return Err(format!(
+                            "delwrite~ (node {}) has the connection from node {} outlet {} \
+                             repeated (connection {} of {}): a repeated connection is not \
+                             lowered (exactly one connection per source outlet is supported)",
+                            n.index,
+                            e.src_node,
+                            e.src_outlet,
+                            i + 1,
+                            ins
                         ));
                     }
                     plan.tables.push(DelayTable {
@@ -587,3 +658,7 @@ impl DelayPlan {
         })
     }
 }
+
+// Cycle 95 (w2-delfan, B-OP7 (i)): signal fan-in into `delwrite~`.
+#[cfg(test)]
+mod fanin_cycle95_tests;
