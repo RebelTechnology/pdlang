@@ -212,6 +212,16 @@ pub(super) fn plain_host_recvs_all(p: &Patch) -> Vec<(usize, String, bool)> {
     out
 }
 
+/// Cycle 94 (B102): how many receives that HAVE an in-patch sender one patch makes host receivers. Each costs five dispatch targets
+/// (a bang and 1..4 floats) with the receive's whole downstream body in each; the code-size cost (G4) of making all of a large
+/// patch's internal buses addressable is not small (FascinationMachine V: 18 `$0` buses, ARM `.text` +29 %, from smaller than hvcc to
+/// larger). The names over the limit are named in a warning and answered 0 by `pdlang_send_message`, like any name the plan cannot
+/// take. A patch with up to this many such receives (every probe, the corpus, j93e) is unaffected by the limit.
+pub const SENT_HOST_NAMES_MAX: usize = 6;
+/// Cycle 94 (B102): the cause recorded for a receive over [`SENT_HOST_NAMES_MAX`].
+pub const SENT_HOST_BUDGET_CAUSE: &str = "at most 6 receives that also have an in-patch sender are made host receivers per \
+     patch (each costs five dispatch targets with the receive's whole body; the global names first, then the `$0`-derived ones)";
+
 /// The separator before the run-time queue's own cause in a refusal that two paths share (cycles 46-93).
 pub(super) const QUEUE_REFUSES_IT: &str = "; the run-time control queue refuses it: ";
 

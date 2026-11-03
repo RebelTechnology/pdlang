@@ -101,38 +101,83 @@ fn a_remote_sender_keeps_the_static_plan_and_is_named() {
     assert!(p.warnings.is_empty(), "{:?}", p.warnings);
 }
 
-/// A patch the queue could take only WITHOUT its sent receives (a queue bound: five host targets per name, at most
-/// MAX_QUEUE_TARGETS targets) is built as it was before cycle 94: no patch that built is refused now, and the receives left out
-/// are named with the cause. 60 sent names would need 300 targets; the unsent `solo` still is a host receiver.
-#[test]
-fn a_queue_bound_leaves_the_sent_names_out_not_the_patch() {
-    let mut t = String::from(
-        "#X obj 0 0 loadbang;\n#X msg 0 0 1;\n#X obj 0 0 r solo;\n#X obj 0 0 print S;\n",
-    );
-    // nodes: 0 loadbang, 1 msg, 2 r solo, 3 print S; then per name k: s (4 + 3k), r (5 + 3k), print (6 + 3k)
-    let mut c = String::from("#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n");
-    let names = 60;
-    for k in 0..names {
+/// A patch with `unsent` receives nothing sends to (`u0..`, each a host receiver, five targets) and `sent` sender / receiver pairs
+/// (`names[k]`: `loadbang -> msg 1 -> s NAME`, `r NAME -> print NAME`), in this node order: 0 loadbang, 1 msg, then per unsent
+/// name `r uK`, `print uK`, then per pair `s`, `r`, `print`.
+fn pairs_patch(unsent: usize, names: &[String]) -> String {
+    let mut t = String::from("#X obj 0 0 loadbang;\n#X msg 0 0 1;\n");
+    let mut c = String::from("#X connect 0 0 1 0;\n");
+    for k in 0..unsent {
+        t.push_str(&format!("#X obj 0 0 r u{k};\n#X obj 0 0 print u{k};\n"));
+        c.push_str(&format!("#X connect {} 0 {} 0;\n", 2 + 2 * k, 3 + 2 * k));
+    }
+    let base = 2 + 2 * unsent;
+    for (k, nm) in names.iter().enumerate() {
         t.push_str(&format!(
-            "#X obj 0 0 s n{k};\n#X obj 0 0 r n{k};\n#X obj 0 0 print n{k};\n"
+            "#X obj 0 0 s {nm};\n#X obj 0 0 r {nm};\n#X obj 0 0 print {nm};\n"
         ));
         c.push_str(&format!(
-            "#X connect 1 0 {s} 0;\n#X connect {r} 0 {p} 0;\n",
-            s = 4 + 3 * k,
-            r = 5 + 3 * k,
-            p = 6 + 3 * k
+            "#X connect 1 0 {} 0;\n#X connect {} 0 {} 0;\n",
+            base + 3 * k,
+            base + 3 * k + 1,
+            base + 3 * k + 2
         ));
     }
     t.push_str(&c);
-    let p = build(&t).unwrap().unwrap();
+    t
+}
+
+fn plain_names(n: usize) -> Vec<String> {
+    (0..n).map(|k| format!("n{k}")).collect()
+}
+
+/// At most SENT_HOST_NAMES_MAX receives that have an in-patch sender are made host receivers per patch (each costs five targets
+/// with the receive's whole body: FascinationMachine V grows by 29 % on ARM with its 18 internal buses); the rest are named with
+/// the cause, and the unsent `solo`-style receives are unaffected. The global names go first, the `$0`-derived ones (a leading
+/// digit: hvcc's "1002-x") after them, each group in file order.
+#[test]
+fn only_so_many_sent_receives_are_host_receivers() {
+    let mut names = plain_names(8);
+    // a `$0`-style name FIRST in file order: still admitted last
+    names.insert(0, "1002-x".to_string());
+    let p = build(&pairs_patch(1, &names)).unwrap().unwrap();
     let q = p.queue.expect("the queue takes the patch");
-    assert_eq!(host_targets(&q, "solo"), 5);
+    assert_eq!(host_targets(&q, "u0"), 5);
+    for k in 0..SENT_HOST_NAMES_MAX {
+        assert_eq!(host_targets(&q, &format!("n{k}")), 5, "n{k}");
+    }
+    // left out: n6, n7, then the `$0` name (9 sent names in all)
+    assert_eq!(host_targets(&q, "n6"), 0);
+    assert_eq!(host_targets(&q, "1002-x"), 0);
+    let left: Vec<&str> = q.no_host_input.iter().map(|x| x.1.as_str()).collect();
+    assert_eq!(left, ["n6", "n7", "1002-x"]);
+    assert!(q
+        .no_host_input
+        .iter()
+        .all(|x| x.2 == SENT_HOST_BUDGET_CAUSE));
+    // within the limit nothing is left out
+    let p = build(&pairs_patch(1, &plain_names(SENT_HOST_NAMES_MAX)))
+        .unwrap()
+        .unwrap();
+    assert!(p.queue.unwrap().no_host_input.is_empty());
+}
+
+/// A patch the queue could take only WITHOUT its sent receives (a queue bound: at most MAX_QUEUE_TARGETS = 256 targets; 51 unsent
+/// names need exactly 256 with the loadbang's, three sent ones would add 15) is built as it was before cycle 94: no patch that
+/// built is refused now, and the receives left out are named with the cause.
+#[test]
+fn a_queue_bound_leaves_the_sent_names_out_not_the_patch() {
+    let p = build(&pairs_patch(51, &plain_names(3))).unwrap().unwrap();
+    let q = p.queue.expect("the queue takes the patch");
+    assert_eq!(host_targets(&q, "u50"), 5);
     assert_eq!(host_targets(&q, "n0"), 0);
-    assert_eq!(q.no_host_input.len(), names);
+    let left: Vec<&str> = q.no_host_input.iter().map(|x| x.1.as_str()).collect();
+    assert_eq!(left, ["n0", "n1", "n2"]);
     assert!(
         q.no_host_input
             .iter()
-            .all(|(_, _, why)| why.contains("run-time control queue")),
+            .all(|(_, _, why)| why.contains("run-time control queue")
+                && why != SENT_HOST_BUDGET_CAUSE),
         "{:?}",
         q.no_host_input[0]
     );

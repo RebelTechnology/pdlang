@@ -411,38 +411,61 @@ fn jit_equals_reference_and_hvcc_for_sent_host_receivers() {
     }
 }
 
-/// A receive hvcc addresses by hash (it has an in-patch sender) that the queue could not make a host target (a queue bound: 60
-/// sent names would need 300 of the 256 targets) answers 0 -- never the 1 of a hash nothing receives; the unsent `solo` and an
-/// unknown hash answer 1.
-#[test]
-fn a_dropped_sent_receive_answers_zero() {
-    let mut t = String::from(
-        "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X msg 0 0 1;\n#X obj 0 0 r solo;\n#X obj 0 0 print S;\n",
-    );
-    let mut c = String::from("#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n");
-    for k in 0..60 {
+/// `unsent` receives nothing sends to (`u0..`, host receivers printing `uK`) and `pairs` sender / receiver pairs `n0..` (a loadbang's
+/// `1` goes to every `s nK`, `r nK` prints `nK`).
+fn pairs_pd(unsent: usize, pairs: usize) -> String {
+    let mut t = String::from("#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X msg 0 0 1;\n");
+    let mut c = String::from("#X connect 0 0 1 0;\n");
+    for k in 0..unsent {
+        t.push_str(&format!("#X obj 0 0 r u{k};\n#X obj 0 0 print u{k};\n"));
+        c.push_str(&format!("#X connect {} 0 {} 0;\n", 2 + 2 * k, 3 + 2 * k));
+    }
+    let base = 2 + 2 * unsent;
+    for k in 0..pairs {
         t.push_str(&format!(
             "#X obj 0 0 s n{k};\n#X obj 0 0 r n{k};\n#X obj 0 0 print n{k};\n"
         ));
         c.push_str(&format!(
-            "#X connect 1 0 {s} 0;\n#X connect {r} 0 {p} 0;\n",
-            s = 4 + 3 * k,
-            r = 5 + 3 * k,
-            p = 6 + 3 * k
+            "#X connect 1 0 {} 0;\n#X connect {} 0 {} 0;\n",
+            base + 3 * k,
+            base + 3 * k + 1,
+            base + 3 * k + 2
         ));
     }
     t.push_str(&c);
+    t
+}
+
+/// A receive hvcc addresses by hash (it has an in-patch sender) that this plan did not make a host target answers 0 -- never the 1
+/// of a hash nothing receives -- whether it was left out because of the per-patch limit on such receives (8 pairs: `n6` and
+/// `n7` are over SENT_HOST_NAMES_MAX = 6) or because the queue broke a bound with them (51 unsent names fill the 256 targets: no
+/// pair fits). Admitted names are delivered (they print); the unsent ones and an unknown hash answer 1.
+#[test]
+fn a_dropped_sent_receive_answers_zero() {
     let h = |n: &str| crate::control::hv_hash_str(n);
+    // (1) the limit
     let ev: Vec<Ev> = vec![
         Ok((h("n7"), 0.0, vec![1.0])),
-        Ok((h("n59"), 0.0, vec![])),
-        Ok((h("solo"), 0.0, vec![3.0])),
+        Ok((h("n6"), 0.0, vec![])),
+        Ok((h("n2"), 0.0, vec![3.0])),
+        Ok((h("u0"), 0.0, vec![4.0])),
         Ok((0x0BAD_F00D, 0.0, vec![1.0])),
         Err(64),
     ];
-    let (prints, rcs) = jit(&t, &ev, &[1024]);
-    assert_eq!(rcs, vec![0, 0, 1, 1]);
-    // the dropped names never fire from the host; solo prints, and the loadbang's `1` reaches the 60 in-patch pairs
-    assert_eq!(prints.iter().filter(|p| p.1 == "S").count(), 1);
-    assert_eq!(prints.iter().filter(|p| p.1 == "n7").count(), 1);
+    let (prints, rcs) = jit(&pairs_pd(1, 8), &ev, &[1024]);
+    assert_eq!(rcs, vec![0, 0, 1, 1, 1]);
+    // n2 printed twice (the loadbang's 1 and the host's 3), n7 once (the loadbang's only), u0 once (the host's 4)
+    let count = |l: &str| prints.iter().filter(|p| p.1 == l).count();
+    assert_eq!((count("n2"), count("n7"), count("u0")), (2, 1, 1));
+    // (2) a queue bound: the pairs are out, the patch still builds as before cycle 94
+    let ev: Vec<Ev> = vec![
+        Ok((h("n1"), 0.0, vec![1.0])),
+        Ok((h("u50"), 0.0, vec![3.0])),
+        Ok((0x0BAD_F00D, 0.0, vec![1.0])),
+        Err(64),
+    ];
+    let (prints, rcs) = jit(&pairs_pd(51, 3), &ev, &[1024]);
+    assert_eq!(rcs, vec![0, 1, 1]);
+    assert_eq!(prints.iter().filter(|p| p.1 == "u50").count(), 1);
+    assert_eq!(prints.iter().filter(|p| p.1 == "n1").count(), 1);
 }

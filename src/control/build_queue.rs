@@ -397,9 +397,20 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
     // dispatch targets or statements than the queue bounds allow, a refusal in the larger dispatch program), the plan is built
     // as it was before cycle 94 -- no patch that built then is refused now -- and the receives left out are recorded
     // (`QueuePlan::no_host_input`): the compiler warns, and the send function answers 0 for their hashes, never 1.
+    // A host target costs code (five dispatch targets per name), so at most SENT_HOST_NAMES_MAX of these names are admitted per
+    // patch -- the global names first, then the `$0`-derived (instance-private) ones, each group in file order; the others are
+    // left out the same way (named, answered 0). Measured: FascinationMachine V grows by 29 % on ARM with every one of its 18
+    // internal `$0` buses admitted (harness/evidence/hostall-cycle94/).
     let mut sent: Vec<(usize, String)> = Vec::new();
     match build_queue_with(patch, true, &mut sent) {
-        Ok(q) => Ok(q),
+        Ok(mut q) => {
+            q.no_host_input = sent
+                .into_iter()
+                .skip(SENT_HOST_NAMES_MAX)
+                .map(|(i, nm)| (i, nm, SENT_HOST_BUDGET_CAUSE.to_string()))
+                .collect();
+            Ok(q)
+        }
         Err(e) if !sent.is_empty() => {
             let mut q = build_queue_with(patch, false, &mut Vec::new())?;
             q.no_host_input = sent.into_iter().map(|(i, nm)| (i, nm, e.clone())).collect();
@@ -410,7 +421,8 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
 }
 
 /// [`build_queue`] with the host receivers that have an in-patch sender (`sent_host`) or without them; `sent` collects the
-/// (user node, name) of those admitted as host receivers (filled whether or not the build then succeeds).
+/// (user node, name) of ALL such receives in priority order (filled whether or not the build then succeeds); the first
+/// SENT_HOST_NAMES_MAX of them are the ones admitted as host receivers.
 fn build_queue_with(
     patch: &Patch,
     sent_host: bool,
@@ -523,27 +535,27 @@ fn build_queue_with(
     // Cycle 94 (B102): a receive WITH an in-patch sender is a host receiver too (hvcc's switch ignores senders, HR04 HR10 HR13;
     // the host target runs the receive's connections as the in-patch `s` does, at the message's timestamp, HA01-HA03). It is
     // no entry of `plain_host` (that list feeds the render ABI's "never fires" warning, which is false for a sent receive).
-    for (i, nm, is_sent) in plain_host_recvs_all(&p) {
-        if unproven && !is_sent {
-            continue;
-        }
-        if is_sent {
+    let all_recvs = plain_host_recvs_all(&p);
+    for (i, nm, is_sent) in &all_recvs {
+        if *is_sent {
             // Only a receive the USER wrote: a lib expansion's own internal `r $0-...` (poly, ...) is no entry point a host
             // knows. `origin` holds the nodes the expansion synthesized.
-            if origin.contains_key(&i) || host_names.contains(&nm) {
-                continue;
+            if !origin.contains_key(i) && !host_names.contains(nm) {
+                sent.push((*i, nm.clone()));
             }
-            sent.push((i, nm.clone()));
-            if !sent_host {
-                continue;
-            }
-        }
-        if !host_names.contains(&nm) {
+        } else if !unproven && !host_names.contains(nm) {
             host_names.push(nm.clone());
             host_events.insert(nm.clone());
-            if !is_sent {
-                plain_host.push((origin.get(&i).map(|o| o.0).unwrap_or(i), nm));
-            }
+            plain_host.push((origin.get(i).map(|o| o.0).unwrap_or(*i), nm.clone()));
+        }
+    }
+    // The global names first (hvcc's `$0` expansion gives an instance-private name a leading number: "1002-vol"), then those, each
+    // group in file order (a stable sort).
+    sent.sort_by_key(|(_, nm)| nm.starts_with(|c: char| c.is_ascii_digit()));
+    if sent_host {
+        for (_, nm) in sent.iter().take(SENT_HOST_NAMES_MAX) {
+            host_names.push(nm.clone());
+            host_events.insert(nm.clone());
         }
     }
     host_names.sort();
