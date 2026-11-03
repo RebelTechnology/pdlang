@@ -137,7 +137,10 @@ impl ControlPlan {
             // Cycle 63 (B70): a coupling only the cycle-63 targets (`line~`, `bp~`'s centre frequency) allow:
             // a queue refusal reports the cycle-58 / 59 text unchanged (B26).
             if !param_coupling_ok_c62(patch) {
-                let q = match check_lowered_classes_opts(patch, false) {
+                // Cycle 94 (B-OP7 (h)): `adc~` is lowered on the ctx ABI, the only ABI with host parameters, as in the plain-host
+                // receiver flow (cycle 93); slice0 runs the class check again with the ABI's own answer, so the render ABI
+                // still refuses an `adc~` with its text. It was `false` here: a host-parameter patch with an `adc~` was refused.
+                let q = match check_lowered_classes_opts(patch, true) {
                     Ok(()) => build_queue(patch),
                     Err(ce) => Err(ce),
                 };
