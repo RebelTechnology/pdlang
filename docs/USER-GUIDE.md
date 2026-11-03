@@ -389,7 +389,7 @@ What you cannot do yet, or that differs from what you may expect:
 * **Objects.** The `expr` family (`expr`, `expr~`, `fexpr~`) and `if` are not supported. Not supported either: `tabread~`,
   `tabread4~`, `tabwrite~`, `tabplay~`, `tabosc4~`, `tabhead`, `bang~`, `bitsafe~`, `lorenz~`. For many other objects only the
   tested forms compile ([OBJECTS.md](OBJECTS.md)). Patches built on features outside what hvcc supports are out of scope.
-* **Libraries.** Of the 69 patches of the OWL patch library that hvcc compiles, 37 match hvcc's output under pdlang's tests
+* **Libraries.** Of the 69 patches of the OWL patch library that hvcc compiles, 40 match hvcc's output under pdlang's tests
   today ([STATUS.md](../STATUS.md)); the others stop at an error that names the cause.
 * **Channels.** Output is stereo: `dac~` channels 1 and 2. More outputs are not supported.
 * **Host messages** carry 1 to 4 floats or a bang. hvcc's symbols and longer lists have no entry point. `pdlang_send_message`
