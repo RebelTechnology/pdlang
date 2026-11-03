@@ -745,10 +745,8 @@ pub fn expand_clip_controls(patch: &Patch) -> Patch {
         return patch.clone();
     }
     let mut p = patch.clone();
-    let mut next = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
-    for (clip, lo, hi) in todo {
-        let min_idx = next;
-        next += 1;
+    let first = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    for (min_idx, (clip, lo, hi)) in (first..).zip(todo) {
         // The clip~ box becomes the `max~ $1` (its outlet edges stay as they are); the `min~ $2` is new.
         if let Some(n) = p.nodes.iter_mut().find(|n| n.index == clip) {
             n.name = "max~".to_string();
