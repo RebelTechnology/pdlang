@@ -142,6 +142,24 @@ pub fn render_text(d: &Diagnostic) -> Vec<String> {
     lines
 }
 
+/// A command-line level message (`pdlang: error: ...`, `pdlang: note: ...`) as lines of at most
+/// [`MAX_LINE`] characters: the first line is `pdlang: <word>: <start of the message>`, the rest of a
+/// long message continues in `pdlang: note: ...` lines (clang's form, as [`render_text`] does for a
+/// patch diagnostic).
+pub fn render_plain(word: &str, message: &str) -> Vec<String> {
+    let head = format!("pdlang: {}: ", word);
+    let note_head = "pdlang: note: ";
+    let room = MAX_LINE.saturating_sub(head.len()).max(40);
+    let mut parts = chunks(message, room).into_iter();
+    let mut lines = vec![format!("{}{}", head, parts.next().unwrap_or_default())];
+    // The `note:` head is one character shorter than the `error:` head, so a chunk cut for the
+    // error head always fits.
+    for p in parts {
+        lines.push(format!("{}{}", note_head, p));
+    }
+    lines
+}
+
 /// JSON string escaping (RFC 8259).
 fn json_str(s: &str) -> String {
     let mut o = String::with_capacity(s.len() + 2);
@@ -375,6 +393,26 @@ mod tests {
         let lines = render_text(&d(&long));
         assert!(lines.len() >= 3);
         assert!(lines.iter().all(|l| l.len() <= MAX_LINE));
+    }
+
+    #[test]
+    fn plain_message_is_one_line_when_short_and_wraps_into_notes_when_long() {
+        assert_eq!(
+            render_plain("error", "no input file"),
+            vec!["pdlang: error: no input file".to_string()]
+        );
+        let words: Vec<String> = (0..60).map(|i| format!("word{}", i)).collect();
+        let lines = render_plain("error", &words.join(" "));
+        assert!(lines.len() >= 2);
+        assert!(lines[0].starts_with("pdlang: error: word0 "));
+        assert!(lines[1..].iter().all(|l| l.starts_with("pdlang: note: ")));
+        assert!(lines.iter().all(|l| l.len() <= MAX_LINE), "{:?}", lines);
+        // Joined again the words are all there, in order.
+        let back: Vec<String> = lines
+            .iter()
+            .map(|l| l.splitn(3, ": ").nth(2).unwrap().to_string())
+            .collect();
+        assert_eq!(back.join(" "), words.join(" "));
     }
 
     #[test]

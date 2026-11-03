@@ -14,7 +14,7 @@ pub mod opts;
 #[cfg(test)]
 pub(crate) mod tests;
 
-use diag::{render_json, render_text, Diagnostic, Where};
+use diag::{render_json, render_plain, render_text, Diagnostic, Where};
 use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::targets::{
@@ -56,12 +56,22 @@ pub fn run_io(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
         }
         Ok(Parsed::Compile(o)) => compile(&o, &host, out, err),
         Err(e) => {
-            let _ = writeln!(err, "pdlang: error: {}", e.message);
+            plain_error(err, &e.message);
             for n in &e.notes {
-                let _ = writeln!(err, "pdlang: note: {}", n);
+                for l in render_plain("note", n) {
+                    let _ = writeln!(err, "{}", l);
+                }
             }
             EXIT_ERROR
         }
+    }
+}
+
+/// Print a command-line level error (`pdlang: error: ...`), a long one continued in `note:` lines
+/// so that no line is longer than 200 characters.
+fn plain_error(err: &mut dyn Write, message: &str) {
+    for l in render_plain("error", message) {
+        let _ = writeln!(err, "{}", l);
     }
 }
 
@@ -383,24 +393,20 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
         );
     }
     if o.input == "-" {
-        let _ = writeln!(
+        plain_error(
             err,
-            "pdlang: error: reading the patch from standard input is not supported"
+            "reading the patch from standard input is not supported",
         );
         return EXIT_ERROR;
     }
     let text = match std::fs::read(&o.input) {
         Ok(b) => String::from_utf8_lossy(&b).to_string(),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            let _ = writeln!(
-                err,
-                "pdlang: error: no such file or directory: '{}'",
-                o.input
-            );
+            plain_error(err, &format!("no such file or directory: '{}'", o.input));
             return EXIT_ERROR;
         }
         Err(e) => {
-            let _ = writeln!(err, "pdlang: error: cannot read '{}': {}", o.input, e);
+            plain_error(err, &format!("cannot read '{}': {}", o.input, e));
             return EXIT_ERROR;
         }
     };
