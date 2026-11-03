@@ -229,6 +229,11 @@ pub struct QueuePlan {
     /// Cycle 58 (B60 step 3): the exported parameter descriptor (`pdlang_param_info`), empty for
     /// a patch without an extern receive / send (no symbol is emitted then).
     pub params: Vec<HostParam>,
+    /// Cycle 93 (B-OP7 (c)): the plain host receivers (a `r NAME` nothing in the patch sends to), as (the first receive of the
+    /// name in the user's patch numbering, name). Each is a host target (floats 1..=4 and a bang) addressed by the hash of its
+    /// name, with NO descriptor entry (hvcc's getParameterInfo lists externs only). Only the render ABI reads it (a warning:
+    /// it has no host input); no layout or code depends on it.
+    pub plain_host: Vec<(usize, String)>,
     /// Cycle 59 (B67): the message-driven `sig~` (incl. pd2hv's inserted binop vars) the queue writes,
     /// as (node, state cell): the cell holds the f32 value the signal loop reads each sample (after
     /// that sample's due messages, [Q2]); its init value is the sig~'s arg. Empty on every earlier

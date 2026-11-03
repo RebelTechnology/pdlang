@@ -486,16 +486,38 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
             host_names.push(nm.clone());
         }
     }
-    let host_events: HashSet<String> = param_recv
+    let mut host_events: HashSet<String> = param_recv
         .iter()
         .filter(|(_, k)| *k == ExternKind::Event)
         .map(|(nm, _)| nm.clone())
         .collect();
+    // Cycle 93 (B-OP7 (c)): a plain `r NAME` that nothing in the patch sends to (D102's proof rule, `plain_host_recvs`) is a
+    // HOST receiver too: hvcc keeps every connected receiver and a host addresses it by the hash of its name (quotes hostr-cycle93
+    // HR03-HR10), whether or not it is an extern. It takes the floats (1..=4) and a bang, as an `@hv_event` does (HR14 HR15).
+    let mut plain_host: Vec<(usize, String)> = Vec::new();
+    // D102's proof rule runs on the patch BEFORE the libs are expanded (`runtime_named_sender`).
+    let unproven = runtime_named_sender(patch);
+    for (i, nm) in plain_host_recvs(&p) {
+        if unproven {
+            break;
+        }
+        if !host_names.contains(&nm) {
+            host_names.push(nm.clone());
+            host_events.insert(nm.clone());
+            plain_host.push((origin.get(&i).map(|o| o.0).unwrap_or(i), nm));
+        }
+    }
     host_names.sort();
     for n in &p.nodes {
         if is_recv_obj(n) {
             let nm = qbus_name(n)?;
-            if !senders.contains(&nm) && !host_names.contains(&nm) {
+            // A receive that no `s` / `;` sends to and that is no host receiver is refused: a host or run-time input pdlang
+            // cannot prove away (D102). One with NO outgoing connection is no receiver in hvcc at all (quotes HR03: removed), so
+            // it cannot do anything, whoever sends to it: it is accepted as inert (the old text blamed host input for it).
+            if !senders.contains(&nm)
+                && !host_names.contains(&nm)
+                && p.edges.iter().any(|e| e.src_node == n.index)
+            {
                 return Err(cerr(n, QUEUE_HOST_REFUSAL));
             }
         }
@@ -1146,6 +1168,7 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
         max_pay,
         host_nodes,
         params,
+        plain_host,
         sig_cells,
         osc_cells,
         phasor_nodes,

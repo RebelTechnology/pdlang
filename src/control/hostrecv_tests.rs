@@ -8,10 +8,12 @@ fn build(text: &str) -> Result<Option<ControlPlan>, String> {
     ControlPlan::build(&desugar_gui(&pp(text)))
 }
 
-/// D102: a receive with no in-patch sender is lowered (it never fires) with ONE warning per
-/// name, naming the first receive; a bus with a sender gets none.
+/// D102 (cycle 52), changed by cycle 93 (B-OP7 (c)): a CONNECTED receive with no in-patch sender is a HOST receiver on the
+/// run-time queue (it used to be lowered as one that never fires, with a warning): five dispatch targets per name (a bang and
+/// 1..4 floats), the same hash as hvcc's, no descriptor entry, no warning; a bus with a sender gets nothing; the loadbang
+/// trace is target 0's.
 #[test]
-fn hostless_receive_lowered_with_one_warning_per_name() {
+fn hostless_receive_is_a_host_receiver() {
     let p = build(
         "#X obj 0 0 loadbang;\n#X msg 0 0 1;\n#X obj 0 0 s bus;\n#X obj 0 0 r bus;\n\
              #X obj 0 0 print A;\n#X obj 0 0 r nobody;\n#X obj 0 0 print B;\n#X obj 0 0 r nobody;\n\
@@ -20,41 +22,71 @@ fn hostless_receive_lowered_with_one_warning_per_name() {
     )
     .expect("lowers")
     .expect("has control");
-    assert_eq!(p.warnings.len(), 1, "{:?}", p.warnings);
-    let w = &p.warnings[0];
+    assert!(p.warnings.is_empty(), "{:?}", p.warnings);
+    let q = p.queue.expect("a queue plan");
+    assert_eq!(q.plain_host, vec![(5, "nobody".to_string())]);
     assert!(
-        w.starts_with("pdlang: warning: control: `r` (node 5): receive `nobody`"),
-        "{}",
-        w
+        q.params.is_empty(),
+        "hvcc's getParameterInfo lists no plain receive"
     );
-    assert!(
-        w.contains("host message input is not implemented (B60)"),
-        "{}",
-        w
-    );
-    // The trace: only the bus fires.
-    let prints: Vec<String> = p
-        .all_ops()
-        .filter_map(|o| match o {
-            CtlOp::Print { label, .. } => Some(label.clone()),
-            _ => None,
-        })
+    let h = hv_hash_str("nobody");
+    let shapes: Vec<Vec<QShape>> = q
+        .targets
+        .iter()
+        .filter(|t| t.host == Some(h))
+        .map(|t| t.shape.clone())
         .collect();
-    assert_eq!(prints, ["A"]);
+    assert_eq!(
+        shapes,
+        vec![
+            vec![QShape::B],
+            vec![QShape::F],
+            vec![QShape::F; 2],
+            vec![QShape::F; 3],
+            vec![QShape::F; 4]
+        ]
+    );
+    assert!(!q.targets.iter().any(|t| t.host == Some(hv_hash_str("bus"))));
+    // The loadbang (target 0) prints A through the bus; both receives of `nobody` print in file order (B then C).
+    let prints = |t: &QTarget| -> Vec<String> {
+        t.body
+            .iter()
+            .filter_map(|s| match s {
+                QStmt::Print { label, .. } => Some(label.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(prints(&q.targets[0]), ["A"]);
+    let bang = q.targets.iter().find(|t| t.host == Some(h)).unwrap();
+    assert_eq!(prints(bang), ["B", "C"]);
 }
 
-/// A host-less receive whose output can reach a signal object keeps its refusal. Cycle 58 (B60
-/// step 3): `@hv_param` / `@hv_event` receives are no longer refused (D102's exception ends):
-/// they are host receivers of a queue plan with a descriptor entry.
+/// Cycle 93 (B-OP7 (c)): a host-less receive into a signal object the queue drives (`osc~`'s frequency inlet) is lowered on the
+/// queue with the osc~ cell; one the queue cannot drive (`osc~`'s PHASE inlet) is refused with the old text and the queue's own
+/// cause after it. Cycle 58 (B60 step 3): `@hv_param` / `@hv_event` receives are host receivers of a queue plan with a
+/// descriptor entry.
 #[test]
-fn hostless_receive_to_signal_and_extern_receives_stay_refused() {
-    let e = build(
-        "#X obj 0 0 loadbang;\n#X msg 0 0 1;\n#X obj 0 0 print p;\n#X obj 0 0 r f;\n\
+fn hostless_receive_to_signal_and_extern_receives() {
+    let sig = |inlet: usize| {
+        build(&format!(
+            "#X obj 0 0 loadbang;\n#X msg 0 0 1;\n#X obj 0 0 print p;\n#X obj 0 0 r f;\n\
              #X obj 0 0 osc~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
-             #X connect 3 0 4 0;\n#X connect 4 0 5 0;\n",
-    )
-    .unwrap_err();
+             #X connect 3 0 4 {};\n#X connect 4 0 5 0;\n",
+            inlet
+        ))
+    };
+    let q = sig(0).unwrap().unwrap().queue.expect("a queue plan");
+    assert_eq!(q.osc_cells.len(), 1);
+    assert!(q.targets.iter().any(|t| t.host == Some(hv_hash_str("f"))
+        && t.body.iter().any(|s| matches!(s, QStmt::SetInc { .. }))));
+    let e = sig(1).unwrap_err();
     assert!(e.contains("`r` (node 3): runtime / host input"), "{}", e);
+    assert!(
+        e.contains(QUEUE_REFUSES_IT) && e.contains(QUEUE_OSC_PHASE_REFUSAL),
+        "{}",
+        e
+    );
     for (ext, ptype) in [("@hv_param", 0), ("@hv_event", 2)] {
         let p = build(&format!(
                 "#X obj 0 0 loadbang;\n#X msg 0 0 1;\n#X obj 0 0 print p;\n#X obj 0 0 r g {};\n\
@@ -180,7 +212,8 @@ fn symbol_hash_only_as_a_send_name() {
 }
 
 /// desugar_gui keeps a GUI whose receive name has no sender only if it has an outgoing edge
-/// and cannot reach a signal object; the warning names the GUI box.
+/// and cannot reach a signal object. Cycle 93 (B-OP7 (c)): its generated `receive` (an ordinary one, quotes gui-cycle51 G4
+/// G7) is a host receiver on the queue; a diagnostic names the GUI box.
 #[test]
 fn gui_hostless_receive() {
     let tail = "empty -2 -8 0 10 #fcfcfc #000000 #000000 0 1";
@@ -192,12 +225,14 @@ fn gui_hostless_receive() {
     ))
     .expect("lowers")
     .expect("has control");
-    assert_eq!(p.warnings.len(), 1);
-    assert!(
-        p.warnings[0].contains("`hsl` (node 3): receive `knob`"),
-        "{:?}",
-        p.warnings
-    );
+    assert!(p.warnings.is_empty(), "{:?}", p.warnings);
+    let q = p.queue.expect("a queue plan");
+    assert_eq!(q.plain_host.len(), 1);
+    assert_eq!(q.plain_host[0].1, "knob");
+    assert!(q
+        .targets
+        .iter()
+        .any(|t| t.host == Some(hv_hash_str("knob"))));
     // Unconnected: left as it was (refused, s48_r05's shape).
     let d = desugar_gui(&pp(&format!(
         "#X obj 0 0 hsl 128 15 0 127 0 0 empty knob {};\n",
