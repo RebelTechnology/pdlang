@@ -314,6 +314,117 @@ fn command_line_errors_name_the_problem_and_write_nothing() {
     assert_eq!(d.files(), before, "a command-line error wrote a file");
 }
 
+#[test]
+fn a_long_command_line_error_continues_in_note_lines() {
+    // Judge 97: "more than one input file" with several long names was a single 287-character line.
+    let names: Vec<String> = (0..6)
+        .map(|i| format!("{}{}.pd", "patch_with_a_long_name_".repeat(2), i))
+        .collect();
+    let args: Vec<&str> = names.iter().map(|s| s.as_str()).collect();
+    let (rc, out, err) = drive(&args);
+    assert_eq!(rc, 1);
+    assert!(out.is_empty());
+    let lines: Vec<&str> = err.lines().collect();
+    assert!(
+        lines.iter().all(|l| l.len() <= diag::MAX_LINE),
+        "a line is longer than {}: {:?}",
+        diag::MAX_LINE,
+        lines
+    );
+    assert!(lines.len() >= 3, "{:?}", lines);
+    assert!(
+        lines[0].starts_with("pdlang: error: more than one input file: '"),
+        "{}",
+        lines[0]
+    );
+    // The continuation is `note:` lines, and nothing of the message is lost.
+    assert!(lines[1].starts_with("pdlang: note: "), "{}", lines[1]);
+    for n in &names {
+        assert!(err.contains(n.as_str()), "{} is missing from {}", n, err);
+    }
+    assert_eq!(
+        lines.last().copied(),
+        Some("pdlang: note: pdlang compiles one patch at a time")
+    );
+    // A message that fits stays one line.
+    let (_, _, short) = drive(&["a.pd", "b.pd"]);
+    assert_eq!(
+        short,
+        "pdlang: error: more than one input file: 'a.pd', 'b.pd'\npdlang: note: pdlang compiles one patch at a time\n"
+    );
+}
+
+#[test]
+fn a_long_missing_file_name_is_cut_into_note_lines() {
+    let path = format!("/nonexistent/{}/missing.pd", "d".repeat(260));
+    let (rc, out, err) = drive(&[&path]);
+    assert_eq!(rc, 1);
+    assert!(out.is_empty());
+    assert!(err.lines().all(|l| l.len() <= diag::MAX_LINE), "{}", err);
+    assert!(err.starts_with("pdlang: error: no such file or directory: '/nonexistent/"));
+    // Every character of the name is printed (a name with no space is cut at the limit).
+    let rebuilt: String = err
+        .lines()
+        .map(|l| {
+            l.strip_prefix("pdlang: error: ")
+                .or_else(|| l.strip_prefix("pdlang: note: "))
+                .unwrap()
+        })
+        .collect();
+    assert!(rebuilt.contains(&path), "{}", rebuilt);
+}
+
+#[test]
+fn an_output_in_a_missing_directory_and_two_outputs_with_one_name_are_refused_before_writing() {
+    // Short relative names keep every message on one line (a long absolute path would be cut).
+    let _g = CWD.lock().unwrap_or_else(|e| e.into_inner());
+    let d = Dir::new("destinations");
+    d.write("hello.pd", HELLO);
+    let old = std::env::current_dir().unwrap();
+    std::env::set_current_dir(&d.0).unwrap();
+    let before = d.files();
+
+    let (rc, out, err) = drive(&["hello.pd", "-o", "no_such_dir/hello.o"]);
+    assert_eq!(rc, 1);
+    assert!(out.is_empty());
+    assert_eq!(
+        err,
+        "hello.pd: error: cannot write 'no_such_dir/hello.o': the directory 'no_such_dir' does not exist\n"
+    );
+    // The header and the dependency file are checked too.
+    let (rc, _, err) = drive(&["hello.pd", "-o", "a.o", "-emit-header=nope/a.h"]);
+    assert_eq!(rc, 1);
+    assert!(
+        err.contains("'nope/a.h': the directory 'nope' does not exist"),
+        "{}",
+        err
+    );
+    let (rc, _, err) = drive(&["hello.pd", "-o", "a.o", "-MD", "-MF", "nope/a.d"]);
+    assert_eq!(rc, 1);
+    assert!(
+        err.contains("'nope/a.d': the directory 'nope' does not exist"),
+        "{}",
+        err
+    );
+    // Two outputs with one name: the second would silently replace the first.
+    let (rc, out, err) = drive(&["hello.pd", "-o", "same.o", "-emit-header=same.o"]);
+    assert_eq!(rc, 1);
+    assert!(out.is_empty());
+    assert_eq!(
+        err,
+        "hello.pd: error: the output and the header would both be written to 'same.o'\n"
+    );
+    let (rc, _, err) = drive(&["hello.pd", "-o", "same.o", "-MD", "-MF", "same.o"]);
+    assert_eq!(rc, 1);
+    assert_eq!(
+        err,
+        "hello.pd: error: the output and the dependency file would both be written to 'same.o'\n"
+    );
+    let after = d.files();
+    std::env::set_current_dir(old).unwrap();
+    assert_eq!(after, before, "a refused compile wrote a file");
+}
+
 /// The source of a patch with one object and a dac~.
 fn patch_with(obj: &str) -> String {
     format!(

@@ -2,6 +2,7 @@
 
 `pdlang` is a compiler driver in the style of `clang`: one input patch, one output file, options in any order.
 This page describes the public driver (PLAN D108, D57). The internal commands the test harness drives are listed at the end.
+For a walk-through from install to a host program, read [USER-GUIDE.md](USER-GUIDE.md); this page is the reference.
 
 ```
 pdlang [options] <file.pd>
@@ -39,7 +40,7 @@ No flag selects another ABI. The older render ABI exists only behind the interna
 | `-c` | Compile to an object file (the default). |
 | `-S` | Compile to assembly. With `-emit-llvm`, textual LLVM IR. |
 | `-emit-llvm` | Emit LLVM IR: bitcode with `-c`, text with `-S`. |
-| `-o <file>` | Write the output to `<file>`; may appear anywhere on the line. With `-S`, `-o -` writes to standard output. |
+| `-o <file>` | Write the output to `<file>`; may appear anywhere on the line. With `-S`, `-o -` writes to standard output. An output (also the header and the dependency file) in a directory that does not exist, or two outputs given the same name, is an error and nothing is written. |
 | `--target=<triple>` | `wasm32` (`wasm32-unknown-unknown`), `thumbv7em-none-eabihf` (Cortex-M4F, hard-float calling convention), or the host triple (the default). Any other triple is an error. `-target <triple>` and `--target <triple>` also work. |
 | `-O0` `-O1` `-O2` `-O3` | Accepted. **The level changes nothing yet**: the same code is generated at every level. |
 | `-g` | Accepted. No debug information is emitted yet. |
@@ -70,7 +71,12 @@ Command-line errors have the form
 ```
 pdlang: error: unknown argument: '--sample-rate'
 pdlang: note: did you mean '--max-sample-rate'?
+pdlang: note: the sample rate and the block size are set by the host at run time (pdlang_init, pdlang_process), not when compiling
 ```
+
+Like a patch diagnostic, a command-line error is never longer than 200 characters a line: a longer message (several long input
+file names after "more than one input file", a very long path in "no such file or directory") continues in further `pdlang: note:`
+lines, cut at a space where there is one.
 
 An error in a patch is printed like clang's, on standard error:
 
@@ -85,6 +91,8 @@ c02_typo.pd:2:14: note: object 1 at canvas position (30, 30)
 * The first line is `<file>:<line>:<col>: error: <message>`, or `<file>: error: <message>` when the position is not known. Lines and
   columns are 1-based. The file is the path as given on the command line.
 * No line is longer than 200 characters. A longer message continues in `note:` lines.
+* A class that pdlang knows and does not compile (`unsupported object class`) gets the note `see docs/OBJECTS.md for the objects
+  pdlang compiles`.
 * Messages name no internal stage (there is no "GRAPH LOWERING FAILED").
 * `-fdiagnostics-format=json` prints one line on standard error: a JSON array with one object per diagnostic
   (`file`, `line`, `column`, `severity`, `code`, `message`, `notes`; `line` and `column` are `null` without a position).

@@ -685,6 +685,12 @@ mod cycbit_cycle91_tests;
 #[cfg(test)]
 mod binop_cycle92_tests;
 
+/// Cycle 98 (w2-fma, B-OP7): `FmaPlan` replays hvcc's `reduce` (dead binops removed in object order, identity binops passed
+/// through) before it counts a `*~`'s outlet connections (quotes `harness/evidence/fma-cycle98/hvcc_quotes98.txt` FM01-FM10;
+/// hvcc's C for 38 probes in `hvcc_c98.txt`; own rows `harness/forms/sweep-rows-fma98.txt`).
+#[cfg(test)]
+mod fma_cycle98_tests;
+
 /// Cycle 96 (w2-delsr, B15): `s~` / `r~` / `throw~` / `catch~` beside delay lines, cascaded lines with them (quotes
 /// `harness/evidence/delsr-cycle96/hvcc_quotes96.txt` VS01-VS22; own rows `harness/forms/sweep-rows-delsr.txt`).
 #[cfg(test)]
