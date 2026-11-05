@@ -1,0 +1,180 @@
+# DESIGN — Pd's 64-sample message tick and `line~`'s block ramp in pd mode (cycle 104, w3-ticks, B105 step 3; G6)
+
+Design only; nothing here is implemented. pd mode is `-fcompat=pd` (PLAN D110; the default `-fcompat=hvcc` keeps today's
+output byte for byte). Evidence: `harness/evidence/pdticks-cycle104/` (`RESULTS.md` has the commands, the full table and the
+unknowns). Pd source: Pd 0.56-5, pure-data `f009fd8d` (the pin in `docs/TOOLCHAIN.md`); `file:line` below is in its `src/`.
+Background: `docs/RESEARCH-pd-vs-hvcc-kernels.md`, section "line~ (A) and message timing (A)".
+
+## 1. The measured rule
+
+Four rules, all measured on libpd renders against hvcc and pdlang (33 probe renders, 22 probes, host blocks 480 / 64 / 37,
+8 / 16 / 32 / 44.1 / 48 kHz). `check_rule.py` checks every step, ramp and oscillator row against rules T + X in Pd's own
+arithmetic: 292 Pd change samples, all match.
+
+- **T (tick).** A control message takes effect at the start of the 64-sample tick that holds its logical time, counted from
+  time 0; the host block size plays no part. Exactly: with Pd time `s` (rule X), the message runs in tick k with `A_k <= s <
+  A_(k+1)` and takes effect at sample `64 · k`, where `A_k` is Pd's tick end accumulated as `A_(k+1) = A_k + TPT`, `TPT =
+  (double)((float)64 / (float)sr) · 14112000`. Source: `m_sched.c:365-390` (`sched_tick` runs every clock with `c_settime <
+  next_sys_time`, the END of the tick about to be computed, then `dsp_tick()`), `m_sched.c:21-24` (`SYSTIMEPERTICK`: `int /
+  t_float`, so `64/sr` is rounded to f32), `m_class.c:74` (`pd_systime = 0`). Away from a tick boundary this is `floor(t /
+  64) · 64` with `t = ms · sr / 1000` real-valued. ON a boundary the f32 tick length decides: it is short at 44.1 / 48 kHz
+  and the other rates of the 44.1 / 48 families, so the message stays (t17: 768 at 48 kHz), and long at 8 / 16 / 32 kHz, so
+  the message runs one tick early (t22: 448 / 192 / 64 instead of 512 / 256 / 128). `tpt.txt` lists TPT per rate.
+- **X (exact time).** Logical time is real-valued: `clock_delay` sets `settime = systime + 14112 · ms` in double
+  (`m_sched.c:113-119`; `TIMEUNITPERMSEC = 32 · 441` per ms, `:21`), a clock fires with `systime = settime` (`:373`), so
+  re-arming (`metro`, `x_time.c:159-164`, `x_deltime` is `double`, `:148`) never truncates. hvcc truncates every delay to
+  `(hv_uint32_t)(ms · sr / 1000)` samples and accumulates the truncated counts. Rounding hvcc's truncated timestamps to the
+  grid is NOT enough: on `metro 7.01` it gets 83 of 213 Pd changes right (`naive_rule.txt`).
+- **O (order).** Messages run in exact-time order, ties in the order they were set (`clock_set`, `m_sched.c:88-111`). Two
+  messages that hvcc stamps with the same truncated sample run FIFO in hvcc but in time order in Pd (t21: final value 1 in
+  Pd, 2 in hvcc). All messages of a tick run before its first sample, so a cell written twice in one tick shows only the last
+  value (t06, t21).
+- **L (`line~`).** `d_ctl.c:92-124, 164-184, 193`: a ramp of `ms` starts at the tick where its message runs (rule T) and lasts
+  `nticks = max(1, (int)(ms · sr / (1000 · 64)))` whole ticks (f32 arithmetic: `x_inletwas · x_dspticktomsec`). Per tick,
+  `f = value; out = f; f += inc` for 64 samples with `inc = (1/64) · biginc`, then `value += biginc`, `biginc = (target -
+  value) / nticks` computed at the ramp's first tick; when no tick is left the output is `target`. hvcc: per-sample slope over
+  the truncated sample count.
+
+| Path | Source | Rows (host blocks) | Due (exact) | Pd | hvcc = pdlang today |
+|---|---|---|---|---|---|
+| `sig~` | `del 10` @48k | t01 (480, 64, 37) | 480 | 448 | 480 |
+| `sig~` | `del 10` @44.1k | t01 (480) | 441 | 384 | 441 |
+| `sig~` | `del 1` | t02 (480, 37) | 48 | 0 | 48 |
+| `sig~` | `del 10.3` | t03 (480, 37) | 494.4 | 448 | 494 |
+| `sig~` | `del 16` (on the grid) @48k | t17 (480, 37) | 768 | 768 | 768 |
+| `sig~` | `del 16` (on the grid) @32k / 16k / 8k | t22 (480) | 512 / 256 / 128 | 448 / 192 / 64 | 512 / 256 / 128 |
+| `sig~` | `pipe 10` | t05 (480) | 480 | 448 | 480 |
+| `sig~` | `metro 7` | t04 (480, 37) | 336 k | floor(336k/64)·64 (28/28) | 336 k |
+| `sig~` | `metro 7.01` | t20 (480) | 336.48 k | floor(336.48k/64)·64 (213/213) | 336 k |
+| `sig~`, 2 msgs | `del 10`, `del 10.4` | t06 (480) | 480, 499.2 | 448 (last value only) | 480, 499 |
+| `sig~`, 2 msgs | `del 10.31`, `del 10.30` | t21 (480) | 494.88, 494.4 | 448, time order | 494, FIFO order |
+| `phasor~` freq | `del 10` | t12 (480) | 480 | 448 | 480 |
+| `osc~` freq | `del 10` | t13 (480) | 480 | 448 | 480 (pdlang refuses) |
+| `*~` right float | `del 10` | t14 (480, 37) | 480 | 448 | 480 |
+| `delread~` time | `del 10` | t15 (480) | 480 | 448 | 480 (pdlang refuses) |
+| `line~` 100 ms @48k | `del 10` | t07 (480, 37) | 480 | 448, 4800 samples (75 ticks) | 480, 4800 |
+| `line~` 100 ms @44.1k | `del 10` | t08 (480) | 441 | 384, 4352 (68 ticks) | 441, 4410 |
+| `line~` 10 ms | `loadbang` | t09 (480) | 0 | 0, 448 (7 ticks) | 0, 480 |
+| `line~` 10.5 ms | `del 10` | t16 (480) | 480 | 448, 448 (7 ticks) | 480, 504 |
+| `line~` jump | `del 10` | t18 (480) | 480 | 448 | 480 |
+| `vline~` | `del 10` / own delay | t10, t11, t19 | 480 / 480 / 441 | 480 / 480 / 441 (sub-sample, NOT on the grid) | refused by both |
+
+## 2. Where pdlang decides a message's effect time today
+
+| Path | Plan / compile time | Init (sr known) | Run-time delivery |
+|---|---|---|---|
+| (1) static loadbang schedule (cycle 35: `del` / `pipe` -> `sig~`, `line~`, binop vars, phasor) | `control/plan.rs` (event table, `ms2samples` reference `:1227`) | `slice0/rt.rs` `build_ctl_rt` `:1274`, `ms2samples_ir` `:345` (calls `:1398` ramp lengths `ctlk`, `:1459` delays `ctld`) into `ctl_sts` / `ctl_ord` | `slice0/abi.rs` `emit_block_loop` `:330-360`: per sample, events with `ctl_sts[e] <= now` (`ev.due`) |
+| (2) timed static class (cycle 45: prints, `timer`, `snapshot~`) | `control/timed.rs` `ts_eval` `:515`, `decide_le` `:1058` (order of two timestamp sums for every sr >= 8 kHz) | `slice0/rt.rs` `build_timed_init` `:579` (`:649`) | `slice0/rt.rs` `emit_timed_delivery` `:931`; `emit_deferred_delivery` `:1132` (block start) |
+| (3) run-time queue (cycle 46+: `metro`, control `line`, re-arming delays, queue -> signal cells) | `control/build_queue.rs` `build_queue` `:395`; models `control/qsim.rs`, `QMachine` in `control.rs` | `slice0/queue_init.rs` `build_queue_init` `:235` (`:269`, `:276` init delays) | `slice0/queue_gen.rs` `QStmt::Sched` `:674` (node ts = own ts + samples), `ms_samples` `:1081` (run-time ms); `slice0/queue_init.rs` `emit_queue_delivery` `:1134` (`qmin <= now`) |
+| (4) host parameters / MIDI in | `control/params.rs` | | the host's call: on the queue or the ctl table at the host block |
+| `line~` kernel | `control/sim.rs` `:1330` (model) | ops `slice0/rt.rs` `CtlOp::LineRamp` `:1392`, `RtOp::Ramp` `:420`; queue `QStmt::LineSet` `queue_gen.rs:996`, `LineStop` `:1040` | `slice0/abi.rs` `:380-400` (`__hv_line_f`: `out = n<0 ? t : x; n -= 1; x += m`) |
+
+Every path stamps an event with an integer sample (hvcc's truncated count) and delivers it at that sample. `now`
+(`ctl_now`, `abi.rs:145`, `:452`) counts samples from 0 across host calls, so the grid of rule T is already available and is
+host-block independent (pdlang's hvcc-mode renders at 480 / 64 / 37 are identical, `ticks.log`).
+
+## 3. The pd-mode design
+
+**One idea: copy Pd's scheduler arithmetic, delivered at tick starts.** In pd mode an event carries its Pd time `s` (f64,
+Pd units, 14112 per ms; `s = parent s + 14112 · (f64) ms` with `ms` the f32 argument, rule X), and the ctx carries Pd's tick
+end `A` (f64) and `TPT` (f64, computed in `pdlang_init` exactly as `m_sched.c:23-24`). At every sample n with `n & 63 == 0`
+(a tick start; `now` already counts samples from 0 across host calls) the code does `A += TPT` and then dispatches every
+pending event with `s < A`, in `(s, set order)`, re-checking after each body so an event scheduled inside the tick also runs
+(Pd's `sched_tick` loop). At other samples nothing is delivered. This replaces the per-sample `key <= now` check in pd mode.
+
+Why not an integer key per event (`E = 64 · floor(s / TPT)`, corrected against `k · TPT`, and keep `key <= now`): it needs no
+per-tick work, but `k · TPT` differs from Pd's accumulated `A_k` after 10998-28534 ticks (`tpt.txt`), so a message within a
+few ULPs of a boundary could land one tick off. The accumulator costs one f64 add and compare per 64 samples and is exact. If
+the judge prefers the integer key, it is a drop-in: only the delivery comparison changes.
+
+Per path:
+
+1. **Static schedule (path 1)**. `s` does not depend on sr (it is a sum of `14112 · ms` terms in firing order), so the plan
+   computes every event's `s` at compile time and sorts the table by `(s, set order)` instead of hvcc's `(truncated ts,
+   FIFO)`; the order is then a plain comparison of known f64 values, true for every sr. `ctl_sts` holds `s` (f64 constants;
+   they can live outside the ctx). Delivery in `emit_block_loop` (`abi.rs:330-360`): at a tick start, `while ev < nd &&
+   sts[ev] < A`. `build_ctl_rt` no longer calls `ms2samples_ir` for delays in pd mode.
+2. **Run-time queue (path 3)**. A node's timestamp becomes `s` (f64). `QStmt::Sched` computes the child's `s = node s +
+   14112 · (f64) ms`, with `ms` the run-time f32 from `ms_samples`'s input (`queue_gen.rs:1081`, no truncation); insertion
+   orders by `(s, insertion)`. `emit_queue_delivery` runs at tick starts with `qmin < A`; it already re-reads `qmin` after each
+   pop. `metro` re-arms from the node's own `s` (rule X, t20). State: +4 bytes per node (u32 -> f64; N = 8·D + 1 + F nodes).
+3. **Timed class (path 2)**. Events that write a signal-visible cell (a `snapshot~` read time, a `timer` value) take the
+   static path's rule. A `print`'s reported timestamp has no Pd equivalent (Pd prints carry no sample time): keep hvcc's value
+   in pd mode until the judge decides otherwise (open question 1).
+4. **Host parameters, MIDI, deferred `list store` sends (paths 2 deferred, 4)** — unchanged in pd mode for now: where Pd
+   applies a host message is not measured (section 5).
+5. **`line~` (rule L)** — pd-mode ramp ops and a pd-mode kernel, a copy of `d_ctl.c`. The message ops (static
+   `CtlOp::LineRamp` / `LineJump` / `LineStop`, queue `QStmt::LineSet` / `LineStop`) do what `line_tilde_float` /
+   `line_tilde_stop` do (`:164-184`): a ramp sets `target` and `inletwas = ms` (`inletwas > 0` is the `x_retarget` flag); a
+   jump sets `value = target`, `ticksleft = 0`, `inletwas = 0`; `stop` sets `target = value`, `ticksleft = 0`, `inletwas = 0`.
+   The kernel at sample n, at a tick start (`n & 63 == 0`), does `line_tilde_perform`'s prologue (`:97-108`): flush a denormal
+   `value` (`PD_BIGORSMALL`), and if `inletwas > 0`: `nticks = max(1, (int)(f32 inletwas · f32 (sr / 64000)))`, `ticksleft =
+   nticks`, `biginc = (target - value) / nticks`, `inc = f32(1/64) · biginc`, `inletwas = 0`; then `f = value` if `ticksleft
+   > 0`, else `value = target`. Every sample outputs `f` (or `target`) and does `f += inc`; at the tick's last sample
+   `value += biginc`, `ticksleft -= 1` (`:109-115`). Keeping the retarget in the kernel, as Pd does, makes several messages in
+   one tick and the denormal flush come out in Pd's order. Cells: hvcc's four (n, x, m, t) become ticksleft, value, inc,
+   target, plus three f32 (`biginc`, the running `f`, `inletwas`). The kernel needs `now`, which the block loop has.
+
+**Interactions.**
+- **`vline~`** keeps Pd's sub-sample time (t10, t11, t19: not on the grid, `d_ctl.c:254-263`). pdlang and hvcc refuse
+  `vline~`; if it is ever lowered, it must place a segment at its sub-sample time inside the block (`s` relative to the
+  tick), not at the tick start.
+- **A host block that is not a multiple of 64** (37 measured): tick starts are found from the global `now`, so a tick start
+  in the middle of a host block is handled by the existing per-sample loop.
+- **Messages in the same tick**: all run at its first sample in `(s, set order)`; the cells show the last value (t06, t21);
+  `line~` takes the last ramp from the same block-border value.
+- **The timed proofs and their 8 kHz sample-rate floor** (PLAN D104, last sentence; `decide_le`): in pd mode, the ORDER of
+  two events is a comparison of `s` values, which do not depend on sr, so no ordering proof needs the floor. Which events
+  share a tick depends on sr, but that is decided at run time by `A` and needs no proof. The `__delay` 8-slot bound and the
+  static-table exactness conditions are hvcc lowering conditions; keep them unchanged in pd mode (Pd has no slot limit, so a
+  patch inside the bound behaves the same; a patch outside it stays refused).
+- **Wrap**: hvcc mode refuses timestamps >= 2^32 samples (about 24.9 h at 48 kHz). In pd mode `s` and `A` are f64, as in
+  Pd; keep the same limit on `now` so both modes refuse alike.
+- **`delread~` min delay, `phasor~` / `osc~` kernels**: separate B105 kernel items (research doc), not timing.
+
+**State, against the expected "none".** It is not none, but it is small and pd-mode only: two f64 in the ctx (`A`, `TPT`),
+each queue node's timestamp widened from u32 to f64, the static table's timestamps as f64 constants, and three more f32
+cells per `line~` (rule L). The hvcc-mode layout and `docs/STATE-ABI.md` are unchanged; the pd-mode layout needs its own
+STATE-ABI section.
+
+## 4. Tests that would prove it
+
+- **Unit (no render)**: pure Rust reference functions `pd_tpt(sr) -> f64`, `pd_time(ms_terms) -> f64` and `pd_effect(s, sr)
+  -> u32` (accumulating `A` as Pd does; `check_rule.py`'s `tpt` / `pd_effect` are the model), with the table of section 1 as
+  cases (t01 448 / 384, t02 0, t03 448, t17 768, t22 448 / 192 / 64, t04 / t20 every bang), and `pd_tpt` against `tpt.txt`
+  for the twelve listed rates. A pd-mode `line~` model (`nticks`, the per-tick values) against
+  `harness/evidence/pdkernels-cycle103/line_model.c`'s dump.
+- **Renders**: `harness/pdref.py --rows harness/evidence/pdticks-cycle104/rows.txt --pdlang-arg -fcompat=pd` (w2-pdref2 adds
+  `--pdlang-arg` this cycle): snr(pd, pdlang) = inf on t01-t05, t12, t14, t17, t18, t20-t22 at every geometry; t07-t09, t16
+  and hvcc's `test-line.pd` at 44.1 / 48 kHz (`k_line48`) inf or above 90 dB. `check_rule.py`'s pd prediction applied to the
+  pdlang column instead of hvcc's.
+- **hvcc mode unchanged**: `--compare-bin` over corpus, corpus-negative and corpus-errors with the default compat: 0
+  differing objects; the full gate green.
+
+## 5. Unknowns (C6)
+
+Not measured: where Pd applies a host message (`@hv_param`, `@owl`, MIDI in; `pd_render_driver.c` sends none), signal ->
+control timing in Pd (`snapshot~`, `env~`, `threshold~`), the deferred `list store` send, `del` / `metro` with `tempo` /
+`samps` units (`clock_setunit`, `m_sched.c:124`), several pending `pipe` lists, control `line`, `timer` (Pd reports exact
+elapsed ms), `del` chains, a boundary case at 11.025 / 22.05 / 88.2 / 96 / 176.4 / 192 kHz or a non-standard rate (only
+`tpt.txt`'s arithmetic, no render), renders long enough to see the accumulated drift of `A` (derived: 1 sample per
+9.3·10^7 at 48 kHz, `RESULTS.md`), `line~` inside `block~` (`x_dspticktomsec` uses the canvas block
+`n`, `d_ctl.c:193`; pdlang does not lower `block~`), and each `line~` sample value (only ramp starts and ends are checked
+here; the cycle-103 model covers the values at 44.1 kHz).
+
+Open questions for the judge: (1) what a `print` reports in pd mode (kept as hvcc); (2) whether pd mode should refuse the
+paths whose Pd timing is unknown (host parameters) or keep hvcc's timing there with a note.
+
+## 6. Steps (one engineer session each)
+
+1. **Static schedule, rules T + X + O** (path 1): `A` / `TPT` in the ctx and the tick-start delivery under `-fcompat=pd`;
+   compile-time `s` per event, the table sorted by `(s, set order)`; the unit tests above; renders t01-t03, t05, t12, t14,
+   t17, t21, t22 at their geometries, inf vs pd. `--compare-bin` hvcc mode 0 differing.
+2. **Run-time queue, rules T + X + O** (path 3): the f64 node time, `(s, insertion)` order, `s` from `QStmt::Sched` without
+   truncation, the tick-start `emit_queue_delivery`; the pd variant of `QSim` / `QMachine` for the existing queue tests;
+   renders t04, t06, t20 (and a `metro` at bs 37), inf vs pd.
+3. **`line~` rule L** on both paths: the pd ramp ops, the three cells, the kernel; renders t07-t09, t16, t18, `k_line48` and
+   hvcc's `test-line.pd` at 44.1 kHz.
+4. **Research**: extend the pd driver to send host messages at chosen samples (an `harness/` change), measure host
+   parameters and signal -> control timing in Pd, then decide paths 2 and 4.
+5. **Report**: the pdref corpus sweep with `--pdlang-arg -fcompat=pd`, before / after steps 1-3.
