@@ -64,6 +64,26 @@ impl Drop for Dir {
     }
 }
 
+/// Puts the working directory back when dropped (also when the test panics).
+struct Cwd(PathBuf);
+
+impl Drop for Cwd {
+    fn drop(&mut self) {
+        let _ = std::env::set_current_dir(&self.0);
+    }
+}
+
+/// Run the driver from inside `d`, with `a` naming its files relative to `d`. A diagnostic then
+/// starts with the short name (`c01.pd:5:1: error: ...`) whatever the scratch path, so a test can
+/// compare whole lines: a long absolute path would push the message past the printer's
+/// 200-character limit and split it across `error:` and `note:` lines (B8 (f)).
+fn drive_in(d: &Dir, a: &[&str]) -> (u8, String, String) {
+    let _g = CWD.lock().unwrap_or_else(|e| e.into_inner());
+    let _back = Cwd(std::env::current_dir().unwrap());
+    std::env::set_current_dir(&d.0).unwrap();
+    drive(a)
+}
+
 #[test]
 fn help_goes_to_stdout_and_exits_0() {
     for flag in ["--help", "-h"] {
@@ -436,9 +456,9 @@ fn patch_with(obj: &str) -> String {
 #[test]
 fn an_unknown_class_is_refused_with_file_line_col_before_lowering() {
     let d = Dir::new("unknown");
-    let pd = d.write("c02_typo.pd", &patch_with("oscc~ 440"));
-    let o = d.p("x.o");
-    let (rc, out, err) = drive(&[&pd, "-o", &o]);
+    d.write("c02_typo.pd", &patch_with("oscc~ 440"));
+    let pd = "c02_typo.pd";
+    let (rc, out, err) = drive_in(&d, &[pd, "-o", "x.o"]);
     assert_eq!(rc, 1);
     assert!(out.is_empty());
     let lines: Vec<&str> = err.lines().collect();
@@ -480,8 +500,9 @@ fn every_unknown_class_is_reported_and_known_ones_are_not() {
 fn a_known_class_that_is_not_lowered_says_unsupported() {
     let d = Dir::new("unsupported");
     let src = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 expr~ \\$v1*2;\n#X obj 30 110 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n";
-    let pd = d.write("c03_expr.pd", src);
-    let (rc, out, err) = drive(&[&pd, "-o", &d.p("x.o")]);
+    d.write("c03_expr.pd", src);
+    let pd = "c03_expr.pd";
+    let (rc, out, err) = drive_in(&d, &[pd, "-o", "x.o"]);
     assert_eq!(rc, 1);
     assert!(out.is_empty());
     let lines: Vec<&str> = err.lines().collect();
@@ -509,21 +530,15 @@ fn a_known_class_that_is_not_lowered_says_unsupported() {
 fn a_signal_outlet_into_print_is_refused_and_a_message_into_a_signal_inlet_is_not() {
     let d = Dir::new("sigctl");
     let bad = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 print c06;\n#X obj 30 110 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X connect 0 0 2 1;\n";
-    let pd = d.write("c06_sig2ctl.pd", bad);
-    let (rc, out, err) = drive(&[&pd, "-o", &d.p("x.o")]);
+    d.write("c06_sig2ctl.pd", bad);
+    let (rc, out, err) = drive_in(&d, &["c06_sig2ctl.pd", "-o", "x.o"]);
     assert_eq!(rc, 1);
     assert!(out.is_empty());
     let lines: Vec<&str> = err.lines().collect();
-    // (the long path of the temporary directory may push "(object 1)" to a note line)
-    assert!(
-        lines[0].starts_with(&format!(
-            "{}:5:1: error: signal outlet 0 of [osc~] (object 0) is connected to a control inlet of [print c06]",
-            pd
-        )),
-        "{}",
-        lines[0]
+    assert_eq!(
+        lines[0],
+        "c06_sig2ctl.pd:5:1: error: signal outlet 0 of [osc~] (object 0) is connected to a control inlet of [print c06] (object 1)"
     );
-    assert!(err.contains("(object 1)"));
     assert_eq!(lines[1], "#X connect 0 0 1 0;");
     assert!(err.contains(
         "note: [print c06] takes messages, not signals: object 1 at canvas position (30, 70)"
@@ -542,8 +557,9 @@ fn a_signal_outlet_into_print_is_refused_and_a_message_into_a_signal_inlet_is_no
 fn a_bad_connection_points_at_its_connect_record() {
     let d = Dir::new("conn");
     let src = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 dac~;\n#X connect 0 0 1 5;\n";
-    let pd = d.write("c05_badinlet.pd", src);
-    let (rc, _, err) = drive(&[&pd, "-o", &d.p("x.o")]);
+    d.write("c05_badinlet.pd", src);
+    let pd = "c05_badinlet.pd";
+    let (rc, _, err) = drive_in(&d, &[pd, "-o", "x.o"]);
     assert_eq!(rc, 1);
     let lines: Vec<&str> = err.lines().collect();
     assert_eq!(
@@ -561,8 +577,9 @@ fn a_bad_connection_points_at_its_connect_record() {
 fn a_bad_argument_points_at_its_box() {
     let d = Dir::new("arg");
     let src = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 lop~ abc;\n#X obj 30 110 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n";
-    let pd = d.write("c04.pd", src);
-    let (rc, _, err) = drive(&[&pd, "-o", &d.p("x.o")]);
+    d.write("c04.pd", src);
+    let pd = "c04.pd";
+    let (rc, _, err) = drive_in(&d, &[pd, "-o", "x.o"]);
     assert_eq!(rc, 1);
     assert!(
         err.starts_with(&format!(
@@ -580,8 +597,9 @@ fn a_bad_argument_points_at_its_box() {
 fn a_truncated_record_is_located_and_explained() {
     let d = Dir::new("trunc");
     let src = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 80 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 1";
-    let pd = d.write("c01_trunc.pd", src);
-    let (rc, out, err) = drive(&[&pd, "-o", &d.p("x.o")]);
+    d.write("c01_trunc.pd", src);
+    let pd = "c01_trunc.pd";
+    let (rc, out, err) = drive_in(&d, &[pd, "-o", "x.o"]);
     assert_eq!(rc, 1);
     assert!(out.is_empty());
     let lines: Vec<&str> = err.lines().collect();
@@ -602,8 +620,10 @@ fn a_truncated_record_is_located_and_explained() {
 fn no_diagnostic_line_is_longer_than_200_characters() {
     let d = Dir::new("long");
     let class = "q".repeat(450);
-    let pd = d.write("long.pd", &patch_with(&class));
-    let (rc, _, err) = drive(&[&pd, "-o", &d.p("x.o")]);
+    // A short file name: the prefix of a patch path longer than ~160 characters is itself past
+    // the limit, which no wrapping of the message can help.
+    d.write("long.pd", &patch_with(&class));
+    let (rc, _, err) = drive_in(&d, &["long.pd", "-o", "x.o"]);
     assert_eq!(rc, 1);
     assert!(err.lines().count() >= 4);
     for l in err.lines() {
