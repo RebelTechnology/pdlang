@@ -327,6 +327,8 @@ mod strict_tests;
 /// harness/evidence/tables-cycle50/hvcc_quotes.txt.
 #[cfg(test)]
 mod tables_tests;
+#[cfg(test)]
+mod tabw_cycle101_tests;
 
 /// Cycle 51 (B19 step 14): `desugar_gui`, rule by rule (gui-cycle51/hvcc_quotes.txt [G1]-[G18]).
 #[cfg(test)]

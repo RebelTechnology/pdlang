@@ -21,14 +21,14 @@
 # The container runs as the HOST uid:gid, with HOME inside scratch, so nothing in
 # the tree or scratch becomes root-owned.
 #
-# Env knobs: PDLANG_IMAGE (tag, default pdlang-ci:c30), PDLANG_HVCC_SRC,
+# Env knobs: PDLANG_IMAGE (tag, default pdlang-ci:c31), PDLANG_HVCC_SRC,
 # PDLANG_PLIB_SRC (cycle 92, the OWL patch library), KIROCREW_SCRATCH (default /tmp/pdlang_ci_scratch, like ci/run.sh),
 # PDLANG_REFCACHE (on|off|verify, default on) and PDLANG_REFCACHE_DIR (cycle 89, see above).
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
-IMAGE="${PDLANG_IMAGE:-pdlang-ci:c30}"
+IMAGE="${PDLANG_IMAGE:-pdlang-ci:c31}"
 HVCC_SRC="${PDLANG_HVCC_SRC:-/work/crew/workspace/owl-hvcc-migration/upstream/hvcc}"
 FM_SRC="${PDLANG_FM_SRC:-/work/crew/workspace/owl-patch-repos/FascinationMachine}"
 PLIB_SRC="${PDLANG_PLIB_SRC:-/work/crew/workspace/owl-patch-repos/PatchLibrary}"
