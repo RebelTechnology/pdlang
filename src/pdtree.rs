@@ -3714,10 +3714,17 @@ mod tests {
                         hv_reject_change.push(format!("{} [{}]", label, set));
                     }
                     if let (Ok(pa), Ok(ph)) = (&a, &h) {
-                        if f.canvases.len() > 1 && pa.nesting.is_empty() && !ph.nesting.is_empty() && g101_carrier(&f) {
+                        if f.canvases.len() > 1
+                            && pa.nesting.is_empty()
+                            && !ph.nesting.is_empty()
+                            && g101_carrier(&f)
+                        {
                             // Cycle 101: kept apart from S5 / D3N (their pinned predictions stay as they were).
                             g101_labels.push(label.clone());
-                        } else if f.canvases.len() > 1 && pa.nesting.is_empty() && !ph.nesting.is_empty() {
+                        } else if f.canvases.len() > 1
+                            && pa.nesting.is_empty()
+                            && !ph.nesting.is_empty()
+                        {
                             s5_labels.push(label.clone());
                             if tilde_only_in_root(&f) {
                                 d3n_labels.push(label.clone());
@@ -4483,7 +4490,11 @@ mod d3_cycle100_tests {
             assert!(!p.nesting.is_empty(), "{}: cycle 101 flattens it", what);
             let f = PdFile::parse("t.pd", t);
             let flat = f.to_patch(Compat::Pdparse).unwrap();
-            assert!(flat.nesting.is_empty(), "{}: Compat::Pdparse reads it flat", what);
+            assert!(
+                flat.nesting.is_empty(),
+                "{}: Compat::Pdparse reads it flat",
+                what
+            );
             assert_eq!(flat, pdparse::parse_patch(t).unwrap(), "{}", what);
         }
         for t in [B05, GAIN, NESTED, SIBLINGS, LETS, THROUGH] {
@@ -4738,7 +4749,11 @@ mod sublets101_tests {
             );
             let f = PdFile::parse("t.pd", t);
             let flat = f.to_patch(Compat::Pdparse).unwrap();
-            assert!(flat.nesting.is_empty(), "{}: Compat::Pdparse reads it flat", what);
+            assert!(
+                flat.nesting.is_empty(),
+                "{}: Compat::Pdparse reads it flat",
+                what
+            );
             assert_eq!(flat, pdparse::parse_patch(t).unwrap(), "{}", what);
         }
         // the tables are declared once each, wherever their graph sits (BE03 BE06)
