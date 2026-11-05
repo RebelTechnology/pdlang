@@ -3541,7 +3541,12 @@ mod tests {
     /// Cycle 101: the corpus files (path suffixes) the cycle-101 rule changes (G101 carriers in `corpus.txt` /
     /// `corpus-errors.txt` / `corpus-negative.txt`). Each was run through the sweep against hvcc (or explained) in
     /// harness/evidence/sublets-cycle101/ before it was pinned here.
-    const G101_CORPUS_CARRIERS: &[&str] = &[];
+    /// e73b and r50_03 keep their refusal text on master and the tip (logs/g101scan_r1.txt); s101_c2 is the cycle-101 row.
+    const G101_CORPUS_CARRIERS: &[&str] = &[
+        "harness/evidence/fm9-cycle73/herr/e73b_queue_set_other_table.pd",
+        "harness/evidence/sublets-cycle101/probes/s101_c2.pd",
+        "harness/evidence/tables-cycle50/herr/r50_03_array_value_inf.pd",
+    ];
 
     #[test]
     #[ignore]
@@ -4049,24 +4054,17 @@ mod tests {
             "load_patch_file != parse_patch_file on a file that loads nothing: {:?}",
             s6_mismatch
         );
-        // Cycle 73 (w1-fm9): ONE corpus row exists to be refused BY the loader: corpus-errors
-        // e73a_array_graph_in_pd_sub (an `#X array` graph nested in a root `pd` sub-canvas next to a user
-        // abstraction, whose refusal text names the array). It is counted apart, by exact path; every other
-        // corpus file must still be untouched by S6.
-        let s6_by_design = |v: &Vec<String>| {
-            v.iter()
-                .filter(|s| s.contains("fm9-cycle73/herr/e73a_array_graph_in_pd_sub.pd"))
-                .count()
-        };
+        // Cycle 73 (w1-fm9) kept ONE corpus row to be refused BY the loader (corpus-errors e73a_array_graph_in_pd_sub).
+        // Cycle 101 (B-OP7 (d)) retired it: that patch now loads, lowers and matches hvcc (its array graph nested in a
+        // `pd` sub-canvas no longer stops the flattening), so no corpus file is touched by S6 any more.
         assert_eq!(
             (
                 in_corpora(&s6_loaded),
                 in_corpora(&s6_resolved_only),
-                in_corpora(&s6_refused) - s6_by_design(&s6_refused),
-                s6_by_design(&s6_refused)
+                in_corpora(&s6_refused)
             ),
-            (0, 0, 0, 1),
-            "S6 must not change any corpus file (cycle 48 prediction) but the cycle-73 loader-refusal row"
+            (0, 0, 0),
+            "S6 must not change any corpus file (cycle 48 prediction)"
         );
     }
 }
@@ -4702,6 +4700,64 @@ mod fm9_tests {
         let flat = f.to_patch(Compat::Pdparse).unwrap();
         assert!(flat.nesting.is_empty());
         assert_eq!(flat, pdparse::parse_patch(&t).unwrap());
+    }
+}
+
+/// Cycle 101 (w1-sublets, B-OP7 (d), `harness/evidence/sublets-cycle101/hvcc_quotes101.txt` BE01-BE09): a sub-canvas holding
+/// `#X coords`, an `#X array` / `#A`, or closed by `#X restore x y graph`, at any depth, no longer sends the file to the flat
+/// (D3) parse under Compat::Hvcc, so its `inlet~` / `outlet~` stay sub-patch lets (never root objects); Compat::Pdparse is
+/// unchanged (the S2 proof). The probe files are the rows of `harness/forms/sweep-rows-sublets101.txt`.
+#[cfg(test)]
+mod sublets101_tests {
+    use super::*;
+
+    const A: &str = include_str!("../../harness/evidence/sublets-cycle101/probes/s101_a.pd");
+    const B: &str = include_str!("../../harness/evidence/sublets-cycle101/probes/s101_b.pd");
+    const C: &str = include_str!("../../harness/evidence/sublets-cycle101/probes/s101_c.pd");
+    const C2: &str = include_str!("../../harness/evidence/sublets-cycle101/probes/s101_c2.pd");
+    const D: &str = include_str!("../../harness/evidence/sublets-cycle101/probes/s101_d.pd");
+
+    /// No plain `inlet~` / `outlet~` survives at canvas depth 1 (or without a nesting record, the flat read).
+    fn no_root_signal_lets(p: &Patch) -> bool {
+        p.nodes
+            .iter()
+            .filter(|n| n.name == "inlet~" || n.name == "outlet~")
+            .all(|n| p.nesting.get(&n.index).is_some_and(|d| d.0 > 1))
+    }
+
+    #[test]
+    fn graph_on_parent_and_array_graph_sub_patches_are_flattened() {
+        for (what, t) in [("a", A), ("b", B), ("c", C), ("c2", C2), ("d", D)] {
+            let p = parse_patch_file("t.pd", t).unwrap_or_else(|e| panic!("{}: {:?}", what, e));
+            assert!(!p.nesting.is_empty(), "{}: flattened", what);
+            assert!(no_root_signal_lets(&p), "{}: {:?}", what, p.nodes);
+            assert!(
+                p.nodes.iter().any(|n| pdparse::is_sig_let(&n.name)),
+                "{}: the signal lets are kept as S5 identity nodes",
+                what
+            );
+            let f = PdFile::parse("t.pd", t);
+            let flat = f.to_patch(Compat::Pdparse).unwrap();
+            assert!(flat.nesting.is_empty(), "{}: Compat::Pdparse reads it flat", what);
+            assert_eq!(flat, pdparse::parse_patch(t).unwrap(), "{}", what);
+        }
+        // the tables are declared once each, wherever their graph sits (BE03 BE06)
+        assert_eq!(parse_patch_file("t.pd", C).unwrap().arrays.len(), 1);
+        assert_eq!(parse_patch_file("t.pd", D).unwrap().arrays[0].name, "t101d");
+    }
+
+    /// The graph-on-parent `#X coords` record takes no ordinal: s101_a reads the same with and without them.
+    #[test]
+    fn coords_take_no_ordinal() {
+        let bare: String = A
+            .lines()
+            .filter(|l| !l.starts_with("#X coords"))
+            .map(|l| format!("{}\n", l))
+            .collect();
+        let with = parse_patch_file("t.pd", A).unwrap();
+        let without = parse_patch_file("t.pd", &bare).unwrap();
+        assert_eq!(with.nodes, without.nodes);
+        assert_eq!(with.edges, without.edges);
     }
 }
 
