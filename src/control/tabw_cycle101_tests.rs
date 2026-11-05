@@ -18,7 +18,10 @@ fn tabwrite_sig_from_loadbang_has_true_text() {
     let e = ControlPlan::build(&pp(pd)).unwrap_err();
     assert!(e.starts_with("control: `tabwrite~` (node 2): "), "{e}");
     assert!(e.contains(SIGNAL_TABLE_REFUSAL), "{e}");
-    assert!(!e.contains("tables are outside the static loadbang schedule"), "{e}");
+    assert!(
+        !e.contains("tables are outside the static loadbang schedule"),
+        "{e}"
+    );
 }
 
 /// The three library patches' shape (a host `r` -> `sel` bang and a `stop` message into `tabwrite~`

@@ -62,7 +62,9 @@ pub(super) fn refused_reason(n: &Node) -> Option<&'static str> {
         // Cycle 101 (w2-tabw, B-OP7, quotes `harness/evidence/tabw-cycle101/hvcc_quotes101b.txt` TW01-TW14): the
         // signal-rate table objects get a true text (the shared one was misleading for them, B88 (d)).
         "tabwrite~" | "tabread~" | "tabread4~" | "tabosc4~" => SIGNAL_TABLE_REFUSAL,
-        "table" | "tabread" | "tabwrite" | "array" => "tables are outside the static loadbang schedule",
+        "table" | "tabread" | "tabwrite" | "array" => {
+            "tables are outside the static loadbang schedule"
+        }
         "metro" | "pipe" | "timer" | "realtime" | "cputime" => {
             "a periodic / runtime-timed control object is outside the static loadbang schedule"
         }
