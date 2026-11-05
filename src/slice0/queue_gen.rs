@@ -9,6 +9,7 @@ pub(super) fn build_queue_fns<'ctx>(
     q: &crate::control::QueuePlan,
     lay: &QLayout,
     msk: &[f32],
+    pd_cells: &[u32],
 ) -> FunctionValue<'ctx> {
     let llctx = module.get_context();
     let i32t = llctx.i32_type();
@@ -56,6 +57,7 @@ pub(super) fn build_queue_fns<'ctx>(
             msk,
             tfns: &tfns,
             pfns: &pfns,
+            pd_cells,
         };
         let mut loc = std::collections::HashMap::new();
         for i in 0..pr.nparams {
@@ -81,6 +83,7 @@ pub(super) fn build_queue_fns<'ctx>(
             msk,
             tfns: &tfns,
             pfns: &pfns,
+            pd_cells,
         };
         let mut loc = std::collections::HashMap::new();
         // Cycle 74 (w1-fm10): the shared form when the plan has one.
@@ -338,6 +341,8 @@ struct QGen<'a, 'ctx> {
     tfns: &'a [FunctionValue<'ctx>],
     /// Cycle 74 (w1-fm10): the shared dispatch bodies' functions (`QueuePlan::procs`).
     pfns: &'a [FunctionValue<'ctx>],
+    /// Cycle 104 (B105 step 1): the increment cells of pd-mode (`-fcompat=pd`) phasor~s; empty in hvcc mode.
+    pd_cells: &'a [u32],
 }
 
 impl<'a, 'ctx> QGen<'a, 'ctx> {
@@ -975,9 +980,14 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     let scale = b
                         .build_float_div(f64t.const_float(4294967296.0), sr, "two32_over_sr")
                         .unwrap();
-                    let xe = b.build_float_ext(x, f64t, "fe").unwrap();
-                    let prod = b.build_float_mul(xe, scale, "freq_scaled").unwrap();
-                    let inc = b.build_float_to_signed_int(prod, i32t, "inc").unwrap();
+                    let inc = if self.pd_cells.contains(cell) {
+                        // Cycle 104: Pd's step, rint((float)(f * (float)(1/sr)) * 2^32) mod 2^32.
+                        freq_to_inc_pd(self.module, b, f32t, i32t, sr, x)
+                    } else {
+                        let xe = b.build_float_ext(x, f64t, "fe").unwrap();
+                        let prod = b.build_float_mul(xe, scale, "freq_scaled").unwrap();
+                        b.build_float_to_signed_int(prod, i32t, "inc").unwrap()
+                    };
                     b.build_store(
                         qwc(b, self.base, self.lay.cells + *cell as usize, "incp"),
                         inc,

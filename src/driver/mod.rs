@@ -426,6 +426,7 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
         return EXIT_ERROR;
     }
     patch.random_seeds = o.random_seeds.clone();
+    patch.compat = o.compat;
 
     let max_sr = o.max_sample_rate.unwrap_or(match o.target {
         Target::Arm => DEFAULT_MAX_SR_ARM,

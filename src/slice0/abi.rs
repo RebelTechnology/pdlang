@@ -253,7 +253,14 @@ pub(super) fn emit_block_loop<'ctx>(
                     .build_load(i32t, qwc(builder, q.base, *w, "qph.p"), "qph_inc.v")
                     .unwrap()
                     .into_int_value();
-                let y = phasor_sample(builder, f32t, i32t, oscs[*slot].phase_ptr, inc);
+                let y = phasor_sample_mode(
+                    builder,
+                    f32t,
+                    i32t,
+                    oscs[*slot].phase_ptr,
+                    inc,
+                    oscs[*slot].pd,
+                );
                 cache.insert(*node, y);
             }
             // Cycle 63 (B70): __hv_line_f HV_SIMD_NONE (quotes fire1-cycle63 [L5]) on a queue-driven
@@ -419,7 +426,14 @@ pub(super) fn emit_block_loop<'ctx>(
                 .build_load(i32t, *incp, "kph_inc.v")
                 .unwrap()
                 .into_int_value();
-            let y = phasor_sample(builder, f32t, i32t, oscs[*slot].phase_ptr, inc);
+            let y = phasor_sample_mode(
+                builder,
+                f32t,
+                i32t,
+                oscs[*slot].phase_ptr,
+                inc,
+                oscs[*slot].pd,
+            );
             cache.insert(*node, y);
         }
         for (node, slot, incp) in cl.kosc.iter() {
@@ -1092,8 +1106,15 @@ pub(super) fn emit_ctx_process<'ctx>(
     // sr-dependent constants. Emitted ONLY when present (additive layout).
     let f2sc_slot: Option<usize> = oscs
         .iter()
+        .filter(|o| !o.pd)
         .find_map(|o| o.f2sc)
         .map(|v| store_const(v.into(), "phs_f2sc"));
+    // Cycle 104 (B105 step 1): a pd-mode signal-rate phasor~'s scale (only under -fcompat=pd).
+    let f2sc_pd_slot: Option<usize> = oscs
+        .iter()
+        .filter(|o| o.pd)
+        .find_map(|o| o.f2sc)
+        .map(|v| store_const(v.into(), "pdphs_conv32"));
     let ctl_k_slots: Vec<usize> = ctl
         .map(|cl| {
             cl.k.iter()
@@ -1147,6 +1168,7 @@ pub(super) fn emit_ctx_process<'ctx>(
             .into_float_value()
     };
     let f2sc_v: Option<FloatValue> = f2sc_slot.map(|sl| load_f(sl, "phs_f2sc.v"));
+    let f2sc_pd_v: Option<FloatValue> = f2sc_pd_slot.map(|sl| load_f(sl, "pdphs_conv32.v"));
     let p_oscs: Vec<OscInstance> = oscs
         .iter()
         .enumerate()
@@ -1157,7 +1179,8 @@ pub(super) fn emit_ctx_process<'ctx>(
                 .build_load(i32t, pp[inc_slots[i]], &format!("osc{}_inc.v", i))
                 .unwrap()
                 .into_int_value(),
-            f2sc: o.f2sc.and(f2sc_v),
+            f2sc: o.f2sc.and(if o.pd { f2sc_pd_v } else { f2sc_v }),
+            pd: o.pd,
         })
         .collect();
     let p_ctl: Option<CtlRt> = ctl.map(|cl| CtlRt {
