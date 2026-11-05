@@ -147,6 +147,32 @@ RUN curl -sSfL -o emsdk.tar.gz \
  && rm emsdk.tar.gz em.tar.xz node.tar.xz \
  && EM_CONFIG=/opt/emsdk/.emscripten /opt/emsdk/upstream/emscripten/emcc --version | head -1
 
+# ---- libpd 0.16.1 = vanilla Pure Data 0.56-5 (the Phase 4b reference; cycle 102) --
+# libpd vendors pure-data as a git submodule, which GitHub's archive of a commit does
+# not include, so the two pinned commits are fetched as separate archives and
+# sha256-checked: libpd tag 0.16.1 and the pure-data commit its `pure-data` submodule
+# points at (= pure-data tag 0.56-5). Built with libpd's own Makefile at its defaults
+# (float32, Pd's -O3 -ffast-math flags, the `extra` objects), STATIC=true for
+# /opt/libpd/lib/libpd.a; headers in /opt/libpd/include/libpd. Used only by the
+# report-only harness/pdref.py (harness/pd_render_driver.c), not by any gate.
+ARG LIBPD_VER=0.16.1
+ARG LIBPD_COMMIT=ba0dc63262901d658af8bbda5e619a60fa975e78
+ARG LIBPD_SHA256=7432b9108d6741f8ca5fd786ce83ed391d92b5197e93fd3762a5e81ae663095d
+ARG PD_VER=0.56-5
+ARG PD_COMMIT=f009fd8d7b537e209e09898d487fdf1bf547da2b
+ARG PD_SHA256=29ad07f1f13dd199e2ebcd3c486dca4c496e4874dd856c925dc3891e11e58267
+RUN curl -sSfL -o libpd.tar.gz https://github.com/libpd/libpd/archive/${LIBPD_COMMIT}.tar.gz \
+ && echo "${LIBPD_SHA256}  libpd.tar.gz" | sha256sum -c - \
+ && curl -sSfL -o pd.tar.gz https://github.com/pure-data/pure-data/archive/${PD_COMMIT}.tar.gz \
+ && echo "${PD_SHA256}  pd.tar.gz" | sha256sum -c - \
+ && mkdir libpd-src && tar xzf libpd.tar.gz -C libpd-src --strip-components=1 \
+ && tar xzf pd.tar.gz -C libpd-src/pure-data --strip-components=1 \
+ && make -C libpd-src -j"$(nproc)" STATIC=true libpd \
+ && make -C libpd-src STATIC=true prefix=/opt/libpd install \
+ && test -f /opt/libpd/lib/libpd.a && test -f /opt/libpd/include/libpd/z_libpd.h \
+ && grep -q '#define PD_BUGFIX_VERSION 5' libpd-src/pure-data/src/m_pd.h \
+ && rm -rf libpd-src libpd.tar.gz pd.tar.gz
+
 # ---- hvcc oracle venv (deps pinned by hash = the host venv's versions) ---------
 RUN printf '%s\n' \
   'Arpeggio==2.0.3 --hash=sha256:9374d9c531b62018b787635f37fd81c9a6ee69ef2d28c5db3cd18791b1f7db2f' \
@@ -175,10 +201,11 @@ ENV PATH=/opt/rust/bin:/opt/llvm/bin:/opt/arm-gnu/bin:/opt/wasmtime:/usr/local/b
     EM_CONFIG=/opt/emsdk/.emscripten \
     EMCC=/opt/emsdk/upstream/emscripten/emcc \
     EMXX=/opt/emsdk/upstream/emscripten/em++ \
+    PDLANG_LIBPD=/opt/libpd \
     CC=gcc CXX=g++
 
 LABEL org.opencontainers.image.title="pdlang-ci" \
       pdlang.llvm="${LLVM_VER}" pdlang.rust="${RUST_VER}" pdlang.wasi-sdk="${WASI_SDK_VER}" \
       pdlang.wasmtime="${WASMTIME_VER}" pdlang.arm-gnu="${ARM_GNU_VER}" pdlang.gcc="13.3.0" \
-      pdlang.python="3.12.3" pdlang.emcc="${EMSCRIPTEN_VER}"
+      pdlang.python="3.12.3" pdlang.emcc="${EMSCRIPTEN_VER}" pdlang.libpd="${LIBPD_VER}" pdlang.pd="${PD_VER}"
 WORKDIR /
