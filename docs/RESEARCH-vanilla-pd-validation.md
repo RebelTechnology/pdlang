@@ -122,3 +122,24 @@ existing SNR-cluster oracle and bench harness (`libpd_process_float` where the h
 driver calls `hv_processInline`), giving a ground-truth `snr(pd, pdlang)` validation
 and a `pd`-vs-`pdlang` cycles/sample number — with `pd -nogui -nrt` + `writesf~` as a
 cross-check. BSD-3, deterministic-by-SNR-cluster, Phase-4 scope only.
+
+## Status (cycle 102)
+
+Phase 4b step 1 is built; it is **report-only** and gates nothing.
+
+- **Pins:** libpd **0.16.1** (`ba0dc632…`) with vanilla Pd **0.56-5** (`f009fd8d…`, the commit libpd 0.16.1's
+  `pure-data` submodule points at), two sha256-checked archives, built static float32 with libpd's default
+  (Pd's own) flags into `/opt/libpd` of the **`pdlang-ci:c31`** image (`docs/TOOLCHAIN.md` has the digests).
+- **Renderer:** `harness/pd_render_driver.c` opens the patch with libpd, `pd dsp 1`, renders 64-frame ticks
+  until `bs * nblk` frames are covered (the last partial tick is cut), and writes `render_driver.c`'s `.f32`
+  layout. It asserts the sample count and counts `couldn't create` console lines (`create_errors=`).
+  Correction to section 2 above: 96000 samples at the default geometry are 2 channels × 48000 frames, i.e.
+  **750** ticks, not 1500.
+- **Report:** `harness/pdref.py` prints `snr(pd,pdlang)`, `snr(pd,hvcc)`, `snr(hvcc,pdlang)` per channel,
+  native target only (the first-named render is the reference). Command, inside the image from the repo root:
+  `python3 harness/pdref.py --bin $CARGO_TARGET_DIR/debug/pdlang --rows harness/evidence/libpd-cycle102/rows.txt`.
+- **First rows and numbers:** `harness/evidence/libpd-cycle102/RESULTS.md` (8 rows, B104's j98d / j98e
+  included).
+- **Not done:** gate wiring (`ci/run.sh`), the `pd` column in `ci/run.sh bench`, wasm / Cortex-M targets, a
+  pd stability (N-rebuild) check, FascinationMachine and OWL library runs, and any noise~ seed alignment (Pd's
+  `noise~` has its own generator, so noise rows compare different random streams).

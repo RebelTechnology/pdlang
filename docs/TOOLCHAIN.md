@@ -27,7 +27,15 @@ evidence `harness/evidence/toolchain-cycle29.txt`).
 | **hvcc** (the oracle) | **v0.17.3** (`../owl-hvcc-migration/upstream/hvcc`) | NOT copied into the image: bind-mounted read-only at its host path and put on the venv path by `hvcc.pth`, exactly as the host venv does. `PDLANG_HVCC_PY=/opt/hvcc-venv/bin/python` tells `harness.py` which interpreter to use. |
 | other apt (exact versions) | ca-certificates 20260816ubuntu0.24.04.1, curl 8.5.0-2ubuntu10.16, xz-utils 5.6.1+really5.4.5-1ubuntu0.4, zstd / libzstd-dev 1.5.5+dfsg2-2build1.1, libc6-dev 2.39-0ubuntu8.9, binutils 2.42-4ubuntu2.10, make 4.3-4.1build2, libffi-dev 3.4.6-1build1, zlib1g-dev 1:1.3.dfsg-3.1ubuntu2.3, libxml2-dev 2.9.14+dfsg-1.3ubuntu3.10, libncurses-dev 6.4+20240113-1ubuntu2.2, git 1:2.43.0-1ubuntu7.4, file 1:5.45-3build1 | `llvm-config --system-libs --link-static` = `-lrt -ldl -lm -lz libzstd.a -lxml2` |
 
-**Image built (cycle 30, current):** tag `pdlang-ci:c30`, image ID
+**Image built (cycle 102, current):** tag `pdlang-ci:c31`, image ID
+`sha256:bb9e14f575ddc374519b673f88ad50d11c03377bfd0e59cb1a6df2b731818d98`
+(17.2 GB, built 2026-11-05T18:12Z from a COLD cache, `docker build --no-cache`, ~5.3 min of
+build steps; log `harness/evidence/libpd-cycle102/docker-build-c31.log`). Same pins as c30 plus
+the libpd layer above; labels `pdlang.libpd=0.16.1`, `pdlang.pd=0.56-5`. `ci/container.sh`
+defaults to it. The new image ID changes every hvcc reference-store key, so the first runs in
+c31 are cold hvcc builds.
+
+**Image built (cycle 30):** tag `pdlang-ci:c30`, image ID
 `sha256:de3392f0a75e35464726cfa7bfb35fbf4b01feb29cdd86153b0444b7a564cfb1`
 (built 2026-10-28 ~10:30Z on top of the cached cycle-29 layers; adds the emsdk
 layer, then the unchanged hvcc-venv layer). `ci/container.sh` defaults to it.
