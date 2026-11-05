@@ -37,7 +37,7 @@ pub(super) fn eval_node<'ctx>(
         Signal::Phasor(_, i) => {
             // `phasor~`: hvcc's `__hv_phasor_k_f` ramp — NO polynomial, NO fma.
             let o = &oscs[*i];
-            phasor_sample(builder, f32t, i32t, o.phase_ptr, o.inc)
+            phasor_sample_mode(builder, f32t, i32t, o.phase_ptr, o.inc, o.pd)
         }
         Signal::Sig(_, k) => {
             // `sig~`: a plain `ConstantFP` — the creation-arg constant, the same
@@ -514,6 +514,21 @@ pub(super) fn eval_node<'ctx>(
             );
             let o = &oscs[*i];
             let f2sc = o.f2sc.expect("signal-rate phasor~ slot has f2sc");
+            if o.pd {
+                // Cycle 104 (B105 step 1, -fcompat=pd): Pd's d_osc.c phasor_perform: out = the
+                // phase rounded to the nearest float; dphase += in * conv, rounded to the 2^-32 grid.
+                let phase = builder
+                    .build_load(i32t, o.phase_ptr, "pdphs_phase")
+                    .unwrap()
+                    .into_int_value();
+                let out = pd_phase_out(builder, f32t, phase);
+                let xs = builder.build_float_mul(x, f2sc, "pdphs_x").unwrap();
+                let step = pd_step(module, builder, f32t, i32t, xs, false);
+                let next = builder.build_int_add(phase, step, "pdphs_next").unwrap();
+                builder.build_store(o.phase_ptr, next).unwrap();
+                cache.insert(sig.node_index(), out);
+                return out;
+            }
             let phase = builder
                 .build_load(i32t, o.phase_ptr, "phs_phase")
                 .unwrap()

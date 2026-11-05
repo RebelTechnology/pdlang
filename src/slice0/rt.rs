@@ -1421,7 +1421,12 @@ pub(super) fn build_ctl_rt<'ctx>(
                 CtlOp::PhasorFreq { node, f } => {
                     // An unreached phasor~ has no cells: its updates are unobservable.
                     if let Some(i) = kph.iter().position(|x| x.0 == node) {
-                        k.push(freq_to_inc(builder, f64t, i32t, sr, two32, f as f64));
+                        // Cycle 104 (B105 step 1): a pd-mode phasor~ takes Pd's step.
+                        k.push(if oscs[kph[i].1].pd {
+                            freq_to_inc_pd(module, builder, f32t, i32t, sr, f32t.const_float(f as f64))
+                        } else {
+                            freq_to_inc(builder, f64t, i32t, sr, two32, f as f64)
+                        });
                         out.push(RtOp::Freq {
                             kph: i,
                             k: k.len() - 1,
@@ -1547,7 +1552,17 @@ pub(super) fn build_ctl_rt<'ctx>(
     let queue = cp
         .queue
         .as_ref()
-        .map(|q| build_queue_init(module, builder, st, sr, q, print_ctx));
+        .map(|q| {
+            // Cycle 104 (B105 step 1): the increment cells of the pd-mode queue-driven phasor~s.
+            let pd_cells: Vec<u32> = q
+                .osc_cells
+                .iter()
+                .filter(|(node, _)| q.phasor_nodes.contains(node))
+                .filter(|(node, _)| slot_of(*node).map(|s| oscs[s].pd).unwrap_or(false))
+                .map(|(_, c)| *c)
+                .collect();
+            build_queue_init(module, builder, st, sr, q, print_ctx, &pd_cells)
+        });
     // Cycle 59 (B67): the queue-driven osc~ increment cells start at the creation arg's increment
     // (sPhasor_k_init, quotes paramsig-cycle59 [S4]: the constant osc~'s own `inc`).
     let queue = queue.map(|mut qr| {

@@ -239,6 +239,7 @@ pub(super) fn build_queue_init<'ctx>(
     sr: FloatValue<'ctx>,
     q: &crate::control::QueuePlan,
     print_ctx: PointerValue<'ctx>,
+    pd_cells: &[u32],
 ) -> QueueRt<'ctx> {
     let llctx = sr.get_type().get_context();
     let i32t = llctx.i32_type();
@@ -319,7 +320,7 @@ pub(super) fn build_queue_init<'ctx>(
     }
     // The functions (built with the builder moved, then put back).
     let saved = builder.get_insert_block().expect("init block");
-    let run = build_queue_fns(module, builder, q, &lay, &msk);
+    let run = build_queue_fns(module, builder, q, &lay, &msk, pd_cells);
     let send = if q.host_nodes > 0 {
         Some(build_queue_send(module, builder, q, &lay))
     } else {

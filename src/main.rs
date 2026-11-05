@@ -55,7 +55,7 @@ fn main() -> ExitCode {
 /// `render-emit-*` command; the public `--help` is `driver::opts::HELP`).
 fn usage() -> String {
     "usage: pdlang <command> <file.pd> <out.o> [out.ll] [--noise-seed s1[,s2..]] \
-     [--max-sample-rate <hz>]\n\
+     [--max-sample-rate <hz>] [-fcompat=hvcc|pd]\n\
      \x20      pdlang --version\n\
      commands:\n\
      \x20 render-emit-mul        pdlang_render module, native object\n\
@@ -230,6 +230,14 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
             return EXIT_USAGE;
         }
     };
+    // Cycle 104 (B105 step 1): `-fcompat=pd|hvcc`, anywhere in the argv, as the public driver.
+    let (args, compat) = match split_compat(&args) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("{}", e);
+            return EXIT_USAGE;
+        }
+    };
     let default_sr = match target {
         Target::Arm => DEFAULT_MAX_SR_ARM,
         _ => DEFAULT_MAX_SR,
@@ -280,6 +288,7 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
         }
     };
     patch.random_seeds = random_seeds;
+    patch.compat = compat;
     println!("== parsed {} ==", pd);
     print!("{}", pdparse::dump(&patch));
 
@@ -383,6 +392,29 @@ fn split_max_sample_rate(args: &[String], default: u32) -> Result<(Vec<String>, 
         i += 1;
     }
     Ok((out, sr.unwrap_or(default)))
+}
+
+/// Cycle 104 (B105 step 1): strip `-fcompat=<pd|hvcc>` from the argv (the public driver's spelling;
+/// given at most once). Absent: `hvcc`. A bad value or a repeat is a usage error naming it.
+fn split_compat(args: &[String]) -> Result<(Vec<String>, pdparse::CompatMode), String> {
+    let mut rest = Vec::with_capacity(args.len());
+    let mut compat: Option<pdparse::CompatMode> = None;
+    for a in args {
+        if let Some(v) = a.strip_prefix("-fcompat=") {
+            if compat.is_some() {
+                return Err("pdlang: error: '-fcompat=' given more than once".to_string());
+            }
+            compat = Some(pdparse::CompatMode::parse(v).map_err(|()| {
+                format!(
+                    "pdlang: error: invalid value '{}' in '-fcompat={}'\npdlang: note: the values are: hvcc (the default) and pd",
+                    v, v
+                )
+            })?);
+        } else {
+            rest.push(a.clone());
+        }
+    }
+    Ok((rest, compat.unwrap_or_default()))
 }
 
 /// Strip `--noise-seed <s1[,s2..]>` (or `--noise-seed=<..>`) from the argv.

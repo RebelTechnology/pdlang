@@ -51,6 +51,8 @@ pub struct Options {
     /// `--noise-seed` / `--random-seed`: the seeds hvcc's generated C passes to `cRandom_init`.
     pub noise_seeds: Option<Vec<i64>>,
     pub random_seeds: Option<Vec<i64>>,
+    /// `-fcompat=pd|hvcc` (B105, docs/DESIGN-compat.md); default `hvcc`.
+    pub compat: pdlang::pdparse::CompatMode,
 }
 
 /// What the command line asks for.
@@ -111,6 +113,8 @@ OPTIONS:
   -fdiagnostics-format=<clang|json>
                           Diagnostics as 'file:line:col: error: message' (the default) or
                           as one line of JSON on standard error.
+  -fcompat=<hvcc|pd>      Which reference to follow where vanilla Pd and hvcc differ: hvcc
+                          (the default) or pd (Pd 0.56's kernels; so far phasor~).
   --max-sample-rate=<hz>  Compile-time capacity of every delwrite~ table (default 96000;
                           48000 for thumbv7em).
   --noise-seed=<s1,s2,..> The seeds hvcc passed to cRandom_init for each noise~, in file
@@ -162,6 +166,7 @@ const KNOWN: &[&str] = &[
     "-MF",
     "-emit-header",
     "-fdiagnostics-format=",
+    "-fcompat=",
     "--max-sample-rate",
     "--noise-seed",
     "--random-seed",
@@ -208,6 +213,14 @@ fn parse_seeds(flag: &str, value: &str) -> Result<Vec<i64>, UsageError> {
         .map_err(|e| err(format!("invalid value '{}' in '{}': {}", value, flag, e)))
 }
 
+/// The value of `-fcompat=<v>` (B105): `pd` or `hvcc`. The internal render commands share it.
+pub fn parse_compat(value: &str) -> Result<pdlang::pdparse::CompatMode, UsageError> {
+    pdlang::pdparse::CompatMode::parse(value).map_err(|()| UsageError {
+        message: format!("invalid value '{}' in '-fcompat={}'", value, value),
+        notes: vec!["the values are: hvcc (the default) and pd".to_string()],
+    })
+}
+
 fn parse_hz(value: &str) -> Result<u32, UsageError> {
     let hz: u32 = value.trim().parse().map_err(|e| {
         err(format!(
@@ -242,6 +255,7 @@ pub fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageError> {
         max_sample_rate: None,
         noise_seeds: None,
         random_seeds: None,
+        compat: pdlang::pdparse::CompatMode::Hvcc,
     };
     let mut inputs: Vec<String> = Vec::new();
     let mut i = 0;
@@ -304,6 +318,9 @@ pub fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageError> {
                         )))
                     }
                 }
+            }
+            _ if a.starts_with("-fcompat=") => {
+                o.compat = parse_compat(&a["-fcompat=".len()..])?;
             }
             _ if a.starts_with("-o") && a.len() > 2 => {
                 // clang's joined form: `-ofile.o`.

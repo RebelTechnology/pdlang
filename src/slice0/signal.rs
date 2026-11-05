@@ -31,6 +31,10 @@ pub(super) struct OscInstance<'ctx> {
     /// Cycle 35: a signal-rate `phasor~` (`__phasor~f`) slot's
     /// `f2sc = (float)(2^32 / sr)` (`sPhasor_init`); `None` for every other slot.
     pub(super) f2sc: Option<FloatValue<'ctx>>,
+    /// Cycle 104 (B105 step 1): a `phasor~` slot under `-fcompat=pd`: Pd's step and output
+    /// rounding (docs/DESIGN-compat.md); its `inc` is Pd's and its `f2sc` is `pd_conv32`.
+    /// `false` for every osc~ slot and in hvcc mode.
+    pub(super) pd: bool,
 }
 
 /// Which hardcoded filter composite a state slot belongs to (cycle 20, D44).
