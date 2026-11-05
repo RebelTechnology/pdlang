@@ -22,6 +22,17 @@ pub const SYMBOLATOM_REFUSAL: &str = "a `symbolatom` is libs/pd/symbolatom.pd = 
      class name (hvcc wires no send / receive for it): a symbol-valued `__var` (it starts as hash(symbolatom)), \
      which pdlang does not lower";
 
+/// Cycle 101 (w2-tabw, B-OP7, quotes `harness/evidence/tabw-cycle101/hvcc_quotes101b.txt`): why a signal-rate table object
+/// (`tabwrite~` `tabread~` `tabread4~` `tabosc4~`) is refused. In hvcc they are libs/pd abstractions around heavy objects that
+/// write (`__tabwrite_stoppable~f`, TW01-TW05) or read (`__tabread~if`, TW12 TW13) a table from the signal loop at run time;
+/// pdlang keeps tables as init-time contents read by the control layer only (docs/STATE-ABI.md 4s), so none is lowered.
+/// The shared "tables are outside the static loadbang schedule" text was misleading for them (BACKLOG B88 (d)): a `bang`
+/// from a `loadbang` into a `tabwrite~` IS on that schedule.
+pub(super) const SIGNAL_TABLE_REFUSAL: &str = "signal-rate table objects are not lowered by pdlang: hvcc's `tabwrite~` \
+     writes its table from the signal loop at run time (a `bang` or `start` sets the write head, `stop` or a `__delay` of the \
+     table's remaining length stops it) and `tabread~` / `tabread4~` / `tabosc4~` read it there, while pdlang's tables are \
+     init-time contents that only the control layer reads";
+
 /// A short reason for a control class outside the static schedule (section 5).
 pub(super) fn refused_reason(n: &Node) -> Option<&'static str> {
     let nm = n.name.as_str();
@@ -48,8 +59,12 @@ pub(super) fn refused_reason(n: &Node) -> Option<&'static str> {
             "control that reads a signal is outside the static loadbang schedule"
         }
         "outlet" | "noteout" | "ctlout" => "control output is outside the static loadbang schedule",
-        "table" | "tabwrite~" | "tabread" | "tabwrite" | "tabread~" | "tabread4~" | "tabosc4~"
-        | "array" => "tables are outside the static loadbang schedule",
+        // Cycle 101 (w2-tabw, B-OP7, quotes `harness/evidence/tabw-cycle101/hvcc_quotes101b.txt` TW01-TW14): the
+        // signal-rate table objects get a true text (the shared one was misleading for them, B88 (d)).
+        "tabwrite~" | "tabread~" | "tabread4~" | "tabosc4~" => SIGNAL_TABLE_REFUSAL,
+        "table" | "tabread" | "tabwrite" | "array" => {
+            "tables are outside the static loadbang schedule"
+        }
         "metro" | "pipe" | "timer" | "realtime" | "cputime" => {
             "a periodic / runtime-timed control object is outside the static loadbang schedule"
         }
