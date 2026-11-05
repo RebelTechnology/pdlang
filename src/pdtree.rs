@@ -4593,13 +4593,6 @@ mod fm9_tests {
         load_patch_file(p.to_str().unwrap(), &text)
     }
 
-    fn refused(r: Result<Patch, LoadError>) -> String {
-        match r {
-            Err(LoadError::Refused(v)) => v.join("\n"),
-            other => panic!("expected a refusal, got {:?}", other.map(|p| p.nodes.len())),
-        }
-    }
-
     /// A root array graph next to a user abstraction is accepted: the abstraction is inlined, the
     /// graph keeps its one ordinal (its restore placeholder), and its table is the flat parse's.
     #[test]
