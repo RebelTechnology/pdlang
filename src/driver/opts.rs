@@ -413,6 +413,19 @@ mod tests {
         assert_eq!(o.output, None);
     }
 
+    /// Cycle 104 (B105 step 1): `-fcompat=pd|hvcc`, default hvcc, a bad value named.
+    #[test]
+    fn fcompat_is_parsed() {
+        use pdlang::pdparse::CompatMode;
+        assert_eq!(opts(&["x.pd"]).compat, CompatMode::Hvcc);
+        assert_eq!(opts(&["-fcompat=pd", "x.pd"]).compat, CompatMode::Pd);
+        assert_eq!(opts(&["x.pd", "-fcompat=hvcc"]).compat, CompatMode::Hvcc);
+        let e = p(&["-fcompat=vanilla", "x.pd"]).expect_err("bad value");
+        assert_eq!(e.message, "invalid value 'vanilla' in '-fcompat=vanilla'");
+        assert!(e.notes.iter().any(|n| n.contains("hvcc") && n.contains("pd")), "{:?}", e.notes);
+        assert!(HELP.contains("-fcompat=<hvcc|pd>"));
+    }
+
     #[test]
     fn help_and_version_win() {
         assert_eq!(p(&["--help"]), Ok(Parsed::Help));

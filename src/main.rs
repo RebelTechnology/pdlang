@@ -520,6 +520,25 @@ mod tests {
         assert!(left.is_empty(), "usage paths wrote files: {:?}", left);
     }
 
+    /// Cycle 104 (B105 step 1): the render commands take `-fcompat=` anywhere, default hvcc,
+    /// a bad value or a repeat is a usage error (exit 2).
+    #[test]
+    fn fcompat_is_stripped_from_render_argv() {
+        let a = argv(&["render-emit-mul", "x.pd", "-fcompat=pd", "y.o"]);
+        let (rest, c) = split_compat(&a).unwrap();
+        assert_eq!(rest, argv(&["render-emit-mul", "x.pd", "y.o"]));
+        assert_eq!(c, pdparse::CompatMode::Pd);
+        let (_, c) = split_compat(&argv(&["render-emit-mul", "x.pd", "y.o"])).unwrap();
+        assert_eq!(c, pdparse::CompatMode::Hvcc);
+        let e = split_compat(&argv(&["render-emit-mul", "-fcompat=pdx"])).unwrap_err();
+        assert!(e.contains("invalid value 'pdx' in '-fcompat=pdx'"), "{}", e);
+        assert!(split_compat(&argv(&["-fcompat=pd", "-fcompat=hvcc"])).is_err());
+        assert_eq!(
+            run(&argv(&["render-emit-mul", "x.pd", "y.o", "-fcompat=bad"])),
+            EXIT_USAGE
+        );
+    }
+
     /// `--version` exits 0.
     #[test]
     fn version_exits_0() {

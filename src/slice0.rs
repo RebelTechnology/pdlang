@@ -712,3 +712,8 @@ mod qin_cycle100_tests;
 /// inlet~ drops messages and an env~ with no input reads zeros (quotes dac-cycle84 M18-M32).
 #[cfg(test)]
 mod threshold_env_cycle84_tests;
+
+/// Cycle 104 (w1-compat, B105 step 1): `-fcompat=pd|hvcc` and `phasor~`'s Pd step and output rounding
+/// (docs/DESIGN-compat.md).
+#[cfg(test)]
+mod pdphasor_cycle104_tests;
