@@ -223,9 +223,10 @@ node rule; its 6 flattened parses have identical node multisets. Every differenc
   `pdparse.rs`; measured here so the switch knows its size; no gated row reaches it.
   **Narrowed under `Compat::Hvcc` since** cycle 62 (S5: a `~` box in a sub-canvas, §2.14) **and cycle 100 (a control-only
   sub-patch in a file whose `~` boxes are all in the ROOT canvas, §2.18)**; `Compat::Pdparse` keeps D3 whole (the S2 proof).
-  What stays flat under `Compat::Hvcc`: a sub-canvas the flatten rule cannot take (`#X array` / `#X coords` / `#A` below the
-  root, a `graph` restore, a `pd @hv_obj <type>` other than `log2` / `log10`, an unclosed canvas). The counts of this
-  paragraph are the cycle-45 `Compat::Pdparse` view; the cycle-100 counts under `Compat::Hvcc` are in §2.18.
+  What stays flat under `Compat::Hvcc`: a sub-canvas the flatten rule cannot take (a `pd @hv_obj <type>` other than `log2` /
+  `log10`, a restore other than `pd` / `graph`, an unclosed canvas); since cycle 101 (§2.19) `#X array` / `#X coords` / `#A`
+  below the root and a `graph` restore no longer stop it. The counts of this paragraph are the cycle-45 `Compat::Pdparse`
+  view; the cycle-100 counts under `Compat::Hvcc` are in §2.18, the cycle-101 ones in §2.19.
 * Classification (not a defect): 7 `inf` / `nan` / `Infinity` / `NaN` args are `Arg::Num` in pdparse (Rust's `f64` parse)
   and symbols in Pd; `check_nonfinite_args` refuses them where hvcc does (B34), so the end result agrees. Every other
   obj-arg atom classifies identically under both rules (Pd's float set is a subset of Rust's).
@@ -602,6 +603,45 @@ at the base revision) and cycle 99's BC06, BC07, BC10, BC11, BC13 (`harness/evid
   `Quad_LFO`, `Desktop_Sampler`, `complexoscV2`, `_Lich_TanhOD_Hyperbolic_Tangent_Overdive` and the OWL Heavy-export family whose
   `pd @hv_obj <type>` boxes are hvcc IR objects: 1927, Holdstill, Dustbowl, Grost, SlowCollapse).
 
+### 2.19 D3 narrowed again: `#X coords`, arrays and `graph` canvases at any depth (cycle 101, B-OP7 (d), as built and measured)
+
+Quotes: `harness/evidence/sublets-cycle101/hvcc_quotes101.txt` (`quotes101.py --check`, 15 blocks, stale 0: BE01-BE09 hvcc, PF01-PF06
+pdlang at the base revision 858ea566) and cycle 100's BD01 / BD07. Shapes: `shapes101.py` (`logs/shapes101.txt`).
+
+* **What hvcc does.** A `#N canvas` at any depth is ONE object of its parent with one pd ordinal [BE01]; `#X restore` pops the
+  sub-graph without reading whether it says `pd` or `graph` [BE02]; an `#X array` in any canvas is a public `table` with no ordinal
+  [BE03] [BE06]; `#X coords` (graph on parent) and `#X f` are `pass` [BE04]; `#A` only fills the open table [BE05]; a user abstraction
+  is a non-root graph [BE07]; the top-level signal-let error is raised only by the ROOT graph for its own objects [BE08] [BE09].
+* **What pdlang did.** `legacy::nested` gave up when a depth > 1 canvas held `#X coords` / `#X array` / `#A`, or a canvas was closed by
+  `graph` (bar cycle 73's root array graph on the abstraction path) [PF01]-[PF04]. Abstraction-free files were then read FLAT: every
+  sub-canvas `inlet~` / `outlet~` became a root object and the control layer refused the first one with hvcc's top-level text and
+  "hvcc rejects it too" [PF06], which is false for them. With a user abstraction the S6 path refused instead [PF05]. _Lich_Polysequencer
+  (three root array graphs), _Lich_Randelope (an array graph at depth 3 inside a signal sub-patch), Karl_bird_generator (a GOP signal
+  sub-patch), complexoscV2 (an array graph inside the `volup` abstraction) and Quad_LFO (three GOP `mult_div` sub-patches beside
+  `multi-osc`, whose own GOP record the Expander already drops, cycle 65) are these shapes.
+* **The change** (`pdtree.rs`, `legacy::nested`): under `Compat::Hvcc` a `graph` restore is a child like a `pd` one at any depth, and
+  `#X coords` / `#X array` / `#A` never mark a canvas unflattenable; the tables still come from `array_decls`, file-wide.
+  `Compat::Pdparse` keeps pdparse's rule (`to_patch(Compat::Pdparse) == pdparse::parse_patch`, the S2 proof). Cycle 73's array-cause
+  text (`array_unflattenable`) is removed (its cause no longer exists), and the S6 refusal names only what still stops the flattening.
+* **Scan for silent changes** (`logs/driver_report_{master_r1,tip_r2}.txt`, `logs/g101scan_r1.txt`). The `pdtree_corpus` driver names
+  the files the rule changes (a new class G101, kept apart from S5 / D3N so their pinned sets stay as they were): 12 files, 9 hvcc
+  tests and 3 corpus files. The 9 hvcc tests: 6 compile on master and the tip to byte-identical IR (`test-array`, `test-array_long`,
+  `test-extern_table`, `test-tabread`, `test-tabwrite`, `test-tabwrite_hv_table`: root array graphs that flatten to nothing), 3 are
+  refused by both with the same text. The corpus files: `e73a` (corpus-errors) was refused by master and now lowers and MATCHes hvcc
+  (control vectors, native + wasm, ARM): its row is retired; `e73b` and `r50_03` keep their refusal text; `s101_c2` is this cycle's new
+  refusal row. The driver pins the corpus G101 set (`G101_CORPUS_CARRIERS`) and fails when it changes.
+* **Measured.** 6 sweep rows (`harness/forms/sweep-rows-sublets101.txt`; hvcc native N=4 + emcc N=2): **6 / 6 `inf` native and wasm, ARM
+  links; master 0 / 6**. `plib`: MATCH 37, MATCH-SILENT 8, REFUSED 24, MISMATCH 0, HVCC-FAIL 1 (as master); the 45 gated patches keep
+  their verdicts; the five patches above pass the flattening and stop at their NEXT blocker, each a pdlang limitation with a true text
+  (none says hvcc rejects it). compare-bin vs master: corpus 206 / 2472 files and corpus-negative 28 / 336, 0 differing; corpus-errors
+  228 / 1368, only the new row `s101_c2` differs (master's false top-level text vs the tip's next blocker); rc scan of hvcc `tests/pd`
+  293 files, 0 changes. Unit tests `pdtree::sublets101_tests`; cycle 73's and cycle 100's tests that pinned the old exits are
+  rewritten to the new rule.
+* **Left.** The five patches' next blockers (B-OP7): `ctlin` on a coupling the run-time queue does not lower and a multi-argument
+  `s` (Polysequencer); `tabread~` inside a signal sub-patch (Randelope); value computation through `__switchcase` on the queue (Karl);
+  `metro` -> `tabwrite~` (complexoscV2); two queue `snapshot~`s in a nested patch (Quad_LFO). A queue value into `*~` right inside a signal
+  sub-patch of a file with `snapshot~` / `threshold~` is refused on master and the tip alike (row `s101_c2`).
+
 ## 3. The `expr` grammar
 
 ### 3.1 What the oracle actually accepts
@@ -718,7 +758,7 @@ then MATCHES is measured when that step runs, not claimed here.
   command line (hvcc joins a relative `-path` onto `search_paths[0]` a second time, so with a RELATIVE root path hvcc's own
   declare lookup goes wrong — pdlang uses the root's directory once); a `ParseError` from the inlined (virtual) text carries
   virtual record numbers (none seen); `HVCC_LIB_COST` is valid for the pinned hvcc only (regenerate with `gen_libcost.py`
-  on a new pin); `@hv_arg` and GOP (`#X coords`) abstractions are refused (a SIGNAL abstraction is inlined since cycle
-  62 where the S5 rule holds, §2.14). `Compat::Hvcc`'s escaped-space rule is applied to the trimmed record
+  on a new pin); `@hv_arg` abstractions are refused (a SIGNAL abstraction is inlined since cycle 62 where the S5 rule
+  holds, §2.14; a GOP one since cycle 65, an array one since cycle 101, §2.19). `Compat::Hvcc`'s escaped-space rule is applied to the trimmed record
   text, so a record ending in `\ ` (0 in the corpus) loses that space as before. The S2 proof covers the files the container mounts; the 3 OwlProgram files were
   not run in cycle 46 (cycle 45 tokenized a scratch snapshot of them).

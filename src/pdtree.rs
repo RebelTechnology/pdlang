@@ -624,8 +624,9 @@ pub fn array_decls(f: &PdFile) -> Vec<pdparse::ArrayDecl> {
 /// registered in the ROOT graph whatever graph holds it, [A4] [A7] [B3]) and `#X coords` is `pass` [A5]: the
 /// sub-graph adds no object, no let and no connection, and its tables are the same tables the flat (D3) parse of
 /// an abstraction-free file already builds from [`array_decls`]. The control `pd` flattening of a file with a
-/// user abstraction accepts such a canvas (it flattens to nothing); every other canvas holding an array keeps the
-/// refusal ([`array_unflattenable`]).
+/// user abstraction accepts such a canvas (it flattens to nothing). Cycle 101: under Compat::Hvcc EVERY canvas
+/// holding an array, `#X coords` or closed by `graph` flattens (hvcc_quotes101.txt BE01-BE05); this predicate now
+/// matters only for Compat::Pdparse on the abstraction path.
 pub fn is_root_array_graph(f: &PdFile, c: &Canvas) -> bool {
     if c.kind != CanvasKind::Graph || c.depth != 2 || c.parent != Some(0) || c.arrays.is_empty() {
         return false;
@@ -644,43 +645,6 @@ pub fn is_root_array_graph(f: &PdFile, c: &Canvas) -> bool {
             || data.contains(&ri)
             || (r.text(0) == Some("#X") && r.text(1) == Some("coords"))
     })
-}
-
-/// Cycle 73 (w1-fm9): the TRUE cause when the control `pd` flattening of a file with a user abstraction refuses
-/// it because of an `#X array` of the ROOT file in a canvas that is not an [`is_root_array_graph`] (a `pd`
-/// sub-canvas, a nested graph, a graph holding other records): a positioned error at that `#X array` record.
-/// `None` when every root-file array is in an array graph (the cause is elsewhere: the generic text).
-fn array_unflattenable(root: &PdFile) -> Option<String> {
-    for c in root.canvases.iter().filter(|c| c.depth > 1) {
-        if c.arrays.is_empty() || is_root_array_graph(root, c) {
-            continue;
-        }
-        let a = &c.arrays[0];
-        let rec = &root.records[a.rec];
-        let name = a.name.as_ref().map(|t| t.text.clone()).unwrap_or_default();
-        let where_ = if c.kind != CanvasKind::Graph {
-            "a sub-canvas that is not a graph".to_string()
-        } else if c.depth != 2 {
-            format!("a graph nested at canvas depth {}", c.depth)
-        } else {
-            "a graph that also holds other records".to_string()
-        };
-        return Some(
-            diag(
-                Severity::Error,
-                rec.start,
-                "array-unflattenable",
-                format!(
-                    "`#X array {}`: in a patch with a user abstraction pdlang lowers an `#X array` only in a \
-                     graph sub-canvas of the root canvas that holds nothing but `#X array` / `#A` / `#X coords` \
-                     records (cycle 73, B-OP5 step 9); this one is in {}, so this patch is refused",
-                    name, where_
-                ),
-            )
-            .render(&root.path),
-        );
-    }
-    None
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -929,8 +893,8 @@ const DOLLAR_HELD: &[&str] = &["delwrite~", "delread~", "delread4~", "vd~"];
 ///
 /// A file with no user abstraction and no `$` to resolve takes EXACTLY the
 /// [`parse_patch_file`] path (byte-identical output). Anything not modelled is refused with a
-/// positioned error (never dropped): an abstraction pdlang cannot flatten (signal objects,
-/// arrays, `#X coords`, graphs: S5), recursion, a `@hv_arg` default, a `$` value that does not
+/// positioned error (never dropped): an abstraction pdlang cannot flatten (a sub-canvas not closed
+/// by `pd` / `graph`, an unknown `pd @hv_obj` box; cycle 101), recursion, a `@hv_arg` default, a `$` value that does not
 /// splice as one plain atom, an ambiguous `$1` / `$10` replacement, a user file shadowing a name
 /// an hvcc library abstraction looks up, a class whose `$0` cost depends on its args.
 pub fn load_patch_file(path: &str, text: &str) -> Result<Patch, LoadError> {
@@ -969,11 +933,9 @@ pub fn load_patch_file_info(path: &str, text: &str) -> Result<(Patch, LoadInfo),
             Ok(Some(p)) => p,
             Err(e) => return Err(LoadError::Parse(e)),
             Ok(None) => {
-                // Cycle 73 (w1-fm9): an `#X array` of the root file outside an array graph names itself
-                // (the cycle-72 text blamed the first abstraction instance, e.g. FascinationMachine IV's `tonic`).
-                if let Some(e) = array_unflattenable(&root) {
-                    return Err(LoadError::Refused(vec![e]));
-                }
+                // Cycle 101 (B-OP7 (d)): under Compat::Hvcc an `#X array`, `#A`, `#X coords` or a `graph` canvas no
+                // longer stops the flattening (hvcc_quotes101.txt BE01-BE05), so cycle 73's array-cause text is gone
+                // and this text names only what still does (pdtree.rs `legacy::nested`).
                 let (msg, at, file) = ex.first_abs.clone().expect("an instance");
                 return Err(LoadError::Refused(vec![diag(
                     Severity::Error,
@@ -981,8 +943,9 @@ pub fn load_patch_file_info(path: &str, text: &str) -> Result<(Patch, LoadInfo),
                     "abstraction-unflattenable",
                     format!(
                         "{}: pdlang inlines a user abstraction only where the `pd` flattening \
-                         applies (no array, `#X coords` or graph in a sub-canvas or abstraction; a \
-                         signal one under cycle 62's S5 rule; B-OP3 S5), so this patch is refused",
+                         applies (every sub-canvas closed by `#X restore x y pd ...` or `graph`, \
+                         and no `pd @hv_obj` box but a bare `log2` / `log10` one), so this patch \
+                         is refused",
                         msg
                     ),
                 )
@@ -1857,6 +1820,11 @@ mod legacy {
                 opaque: false,
             })
             .collect();
+        // Cycle 101 (B-OP7 (d), harness/evidence/sublets-cycle101/hvcc_quotes101.txt): hvcc reads `#X coords` as `pass`,
+        // an `#X array` as a public `table` with no ordinal and `#A` as its values, in ANY canvas, and a canvas closed by
+        // `#X restore x y graph` as a sub-graph like a `pd` one. Under Compat::Hvcc none of them stops the flattening
+        // (the tables come from [`array_decls`], file-wide). Compat::Pdparse keeps pdparse's rule (the S2 proof).
+        let hv_graphs = compat == Compat::Hvcc;
         let mut serial = 0usize;
         // Cycle 53: a file with a signal -> control class flattens signal sub-canvases too.
         let sigctl = pdparse::file_has_sigctl(raws.iter().map(|r| strip_width(r.trim())));
@@ -1891,8 +1859,9 @@ mod legacy {
                 Role::UnmatchedRestore => return Ok(None),
                 Role::Restore(child) => {
                     let parent = owner_rec;
-                    if agraph[child] && toks.get(4) == Some(&"graph") {
-                        // Cycle 73: a root array graph is a child like a `pd` one ([A2] [A3]).
+                    if (agraph[child] || hv_graphs) && toks.get(4) == Some(&"graph") {
+                        // Cycle 73: a root array graph is a child like a `pd` one ([A2] [A3]). Cycle 101 (B-OP7 (d)):
+                        // under Compat::Hvcc every `graph` canvas, at any depth (hvcc_quotes101.txt BE01 BE02).
                         frames[parent].kids.push(child);
                     } else if toks.get(4) != Some(&"pd") {
                         return Ok(None);
@@ -1918,8 +1887,9 @@ mod legacy {
                     Some("connect") => {}
                     Some(sel @ ("declare" | "f")) if is_non_node_x_record(sel, compat) => {}
                     Some("coords") | Some("array") => {
-                        // Cycle 73: not in a root array graph ([A4] [A5]: no ordinal, `pass`).
-                        if fr.depth > 1 && !agraph[cur] {
+                        // Cycle 73: not in a root array graph ([A4] [A5]: no ordinal, `pass`). Cycle 101: under
+                        // Compat::Hvcc in no canvas (BE03 BE04: a public `table` with no ordinal; `pass`).
+                        if fr.depth > 1 && !agraph[cur] && !hv_graphs {
                             fr.flattenable = false;
                         }
                     }
@@ -1937,7 +1907,8 @@ mod legacy {
                         serial += 1;
                     }
                 }
-            } else if toks.first() == Some(&"#A") && fr.depth > 1 && !agraph[cur] {
+            } else if toks.first() == Some(&"#A") && fr.depth > 1 && !agraph[cur] && !hv_graphs {
+                // Cycle 101: `#A` only extends the open table (BE05).
                 fr.flattenable = false;
             }
             if owner_rec != cur {
@@ -2927,8 +2898,8 @@ mod tests {
                     &format!("{}#X obj 0 0 loadbang;\n#X obj 7 9 sig;\n", C),
                 ),
                 // Cycle 62: S5 inlines a SIGNAL abstraction (root.pd above). Cycle 65: a GOP one
-                // (`#X coords`, display-only for hvcc, fm1-cycle65 [G1]) is inlined too; an ARRAY
-                // one stays refused.
+                // (`#X coords`, display-only for hvcc, fm1-cycle65 [G1]) is inlined too; cycle 101: an
+                // ARRAY one too.
                 (
                     "gop.pd",
                     &format!(
@@ -2975,13 +2946,11 @@ mod tests {
             "{:?}",
             names(&p)
         );
-        let e = refused(load(&d, "rootarr.pd"));
-        assert!(
-            e[0].contains("rootarr.pd:3:1: error: `arr` (user abstraction"),
-            "{}",
-            e[0]
-        );
-        assert!(e[0].contains("B-OP3 S5"), "{}", e[0]);
+        // Cycle 101 (B-OP7 (d)): an ARRAY abstraction is inlined too (hvcc_quotes101.txt BE03: a public
+        // `table` with no ordinal); its table is declared file-wide.
+        let (p, info) = load(&d, "rootarr.pd").expect("cycle 101 inlines an array abstraction");
+        assert_eq!(info.instances, 1);
+        assert!(p.arrays.iter().any(|a| a.name == "a"), "{:?}", p.arrays);
         let e = refused(load(&d, "lib/root.pd"));
         assert!(
             e[0].contains("hvcc's library abstraction `f` looks up `inlet`"),
@@ -3559,6 +3528,26 @@ mod tests {
         f.canvases.first().is_some_and(tilde) && f.canvases.iter().skip(1).all(|c| !tilde(c))
     }
 
+    /// Cycle 101 (B-OP7 (d)): does `f` hold a sub-canvas that stopped the flattening before cycle 101 and no longer does
+    /// under Compat::Hvcc -- `#X coords` or an `#X array` (with its `#A` rows) in a depth > 1 canvas, or a canvas closed
+    /// by `#X restore x y graph` (hvcc_quotes101.txt BE01-BE05)?
+    fn g101_carrier(f: &PdFile) -> bool {
+        f.canvases
+            .iter()
+            .skip(1)
+            .any(|c| c.coords.is_some() || !c.arrays.is_empty() || c.kind == CanvasKind::Graph)
+    }
+
+    /// Cycle 101: the corpus files (path suffixes) the cycle-101 rule changes (G101 carriers in `corpus.txt` /
+    /// `corpus-errors.txt` / `corpus-negative.txt`). Each was run through the sweep against hvcc (or explained) in
+    /// harness/evidence/sublets-cycle101/ before it was pinned here.
+    /// e73b and r50_03 keep their refusal text on master and the tip (logs/g101scan_r1.txt); s101_c2 is the cycle-101 row.
+    const G101_CORPUS_CARRIERS: &[&str] = &[
+        "harness/evidence/fm9-cycle73/herr/e73b_queue_set_other_table.pd",
+        "harness/evidence/sublets-cycle101/probes/s101_c2.pd",
+        "harness/evidence/tables-cycle50/herr/r50_03_array_value_inf.pd",
+    ];
+
     #[test]
     #[ignore]
     fn pdtree_corpus() {
@@ -3642,6 +3631,9 @@ mod tests {
         // Cycle 100 (D3N, D3 narrowed): the part of `s5_labels` whose `~` boxes are all in the ROOT canvas (a control-only
         // sub-patch, flattened by the historical rule since cycle 100).
         let mut d3n_labels: Vec<String> = Vec::new();
+        // Cycle 101 (B-OP7 (d)): files Compat::Pdparse parses flat (D3) that Compat::Hvcc flattens because `#X coords`, an
+        // array or a `graph` canvas no longer stops the flattening ([`g101_carrier`]).
+        let mut g101_labels: Vec<String> = Vec::new();
         // S6 part 1 (cycle 48): load_patch_file per file
         let mut s6_loaded: Vec<String> = Vec::new();
         let mut s6_resolved_only: Vec<String> = Vec::new();
@@ -3722,7 +3714,17 @@ mod tests {
                         hv_reject_change.push(format!("{} [{}]", label, set));
                     }
                     if let (Ok(pa), Ok(ph)) = (&a, &h) {
-                        if f.canvases.len() > 1 && pa.nesting.is_empty() && !ph.nesting.is_empty() {
+                        if f.canvases.len() > 1
+                            && pa.nesting.is_empty()
+                            && !ph.nesting.is_empty()
+                            && g101_carrier(&f)
+                        {
+                            // Cycle 101: kept apart from S5 / D3N (their pinned predictions stay as they were).
+                            g101_labels.push(label.clone());
+                        } else if f.canvases.len() > 1
+                            && pa.nesting.is_empty()
+                            && !ph.nesting.is_empty()
+                        {
                             s5_labels.push(label.clone());
                             if tilde_only_in_root(&f) {
                                 d3n_labels.push(label.clone());
@@ -3888,8 +3890,13 @@ mod tests {
         d12_labels.sort();
         d12_labels.dedup();
         // Cycle 62 (S5): Compat::Hvcc differs on the D1 + D2 carriers AND the S5 carriers.
-        let mut expect_hv: Vec<String> =
-            d12_labels.iter().chain(s5_labels.iter()).cloned().collect();
+        // Cycle 101: and the G101 carriers.
+        let mut expect_hv: Vec<String> = d12_labels
+            .iter()
+            .chain(s5_labels.iter())
+            .chain(g101_labels.iter())
+            .cloned()
+            .collect();
         expect_hv.sort();
         expect_hv.dedup();
         s.push(format!(
@@ -3903,6 +3910,16 @@ mod tests {
             in_corpora(&s5_labels),
             hv_labels == expect_hv,
             hv_reject_change.len()
+        ));
+        s.push(format!(
+            "G101 (cycle 101: `#X coords` / array / `graph` canvas no longer stop the Compat::Hvcc flattening) carriers={} \
+             (in corpora {}); S4 different = D1 + D2 + S5 + G101: {}",
+            g101_labels.len(),
+            g101_labels
+                .iter()
+                .filter(|l| sets[*l].iter().any(|s| s.starts_with("corpus")))
+                .count(),
+            hv_labels == expect_hv
         ));
         s.push(format!(
             "S6 load_patch_file: loads >= 1 user abstraction={} (in corpora {}); resolves `$` only={} \
@@ -3952,6 +3969,12 @@ mod tests {
                 .iter()
                 .map(|l| format!("{} [{}]", l, sets[l].join(","))),
         );
+        s.push("## G101: Compat::Pdparse flat (D3), Compat::Hvcc flattened, `#X coords` / array / `graph` canvas (cycle 101)".into());
+        s.extend(
+            g101_labels
+                .iter()
+                .map(|l| format!("{} [{}]", l, sets[l].join(","))),
+        );
         s.push("## S6: loads user abstractions".into());
         s.extend(s6_loaded.iter().cloned());
         s.push("## S6: resolves `$` only (no abstraction)".into());
@@ -3970,7 +3993,7 @@ mod tests {
         if let Ok(out) = std::env::var("PDTREE_CONNS") {
             std::fs::write(out, conns.join("\n") + "\n").expect("write conns");
         }
-        for l in s.iter().take(11) {
+        for l in s.iter().take(12) {
             println!("{}", l);
         }
         for l in &hv_differ {
@@ -3985,7 +4008,25 @@ mod tests {
         );
         assert_eq!(
             hv_labels, expect_hv,
-            "Compat::Hvcc must differ from Compat::Pdparse on exactly the D1 + D2 + S5 carriers"
+            "Compat::Hvcc must differ from Compat::Pdparse on exactly the D1 + D2 + S5 + G101 carriers"
+        );
+        // Cycle 101: the corpus files the G101 rule changes are exactly the pinned ones (each swept against hvcc).
+        let mut g101_got: Vec<&str> = g101_labels
+            .iter()
+            .filter(|l| sets[*l].iter().any(|s| s.starts_with("corpus")))
+            .map(|l| {
+                G101_CORPUS_CARRIERS
+                    .iter()
+                    .find(|c| l.ends_with(**c))
+                    .copied()
+                    .unwrap_or(l.as_str())
+            })
+            .collect();
+        g101_got.sort_unstable();
+        g101_got.dedup();
+        assert_eq!(
+            g101_got, G101_CORPUS_CARRIERS,
+            "the corpus files the cycle-101 rule changes moved; sweep the new file against hvcc, then pin it"
         );
         assert_eq!(
             in_corpora(&s5_labels),
@@ -4020,24 +4061,17 @@ mod tests {
             "load_patch_file != parse_patch_file on a file that loads nothing: {:?}",
             s6_mismatch
         );
-        // Cycle 73 (w1-fm9): ONE corpus row exists to be refused BY the loader: corpus-errors
-        // e73a_array_graph_in_pd_sub (an `#X array` graph nested in a root `pd` sub-canvas next to a user
-        // abstraction, whose refusal text names the array). It is counted apart, by exact path; every other
-        // corpus file must still be untouched by S6.
-        let s6_by_design = |v: &Vec<String>| {
-            v.iter()
-                .filter(|s| s.contains("fm9-cycle73/herr/e73a_array_graph_in_pd_sub.pd"))
-                .count()
-        };
+        // Cycle 73 (w1-fm9) kept ONE corpus row to be refused BY the loader (corpus-errors e73a_array_graph_in_pd_sub).
+        // Cycle 101 (B-OP7 (d)) retired it: that patch now loads, lowers and matches hvcc (its array graph nested in a
+        // `pd` sub-canvas no longer stops the flattening), so no corpus file is touched by S6 any more.
         assert_eq!(
             (
                 in_corpora(&s6_loaded),
                 in_corpora(&s6_resolved_only),
-                in_corpora(&s6_refused) - s6_by_design(&s6_refused),
-                s6_by_design(&s6_refused)
+                in_corpora(&s6_refused)
             ),
-            (0, 0, 0, 1),
-            "S6 must not change any corpus file (cycle 48 prediction) but the cycle-73 loader-refusal row"
+            (0, 0, 0),
+            "S6 must not change any corpus file (cycle 48 prediction)"
         );
     }
 }
@@ -4430,7 +4464,9 @@ mod d3_cycle100_tests {
     }
 
     /// The exits of the flatten rule that STAY: a sub-canvas the historical rule cannot take is still read flat, and
-    /// `Compat::Pdparse` reads every file here flat (it is `pdparse::parse_patch`, the S2 proof).
+    /// `Compat::Pdparse` reads every file here flat (it is `pdparse::parse_patch`, the S2 proof). Cycle 101 (B-OP7 (d)):
+    /// an array in the sub-canvas and a `graph` restore are no longer exits under Compat::Hvcc (hvcc_quotes101.txt
+    /// BE01-BE05); an unknown `pd @hv_obj` still is.
     #[test]
     fn the_other_flat_exits_stay_and_pdparse_is_unchanged() {
         let array = B05.replace(
@@ -4442,20 +4478,24 @@ mod d3_cycle100_tests {
             "#X restore 120 10 pd @hv_obj bogus;",
         );
         let graph = B05.replace("#X restore 120 10 pd ctl;", "#X restore 120 10 graph;");
+        let p = hv(&hv_obj);
+        assert!(p.nesting.is_empty(), "unknown @hv_obj: still the flat read");
+        let f = PdFile::parse("t.pd", &hv_obj);
+        assert_eq!(f.to_patch(Compat::Hvcc), f.to_patch(Compat::Pdparse));
         for (what, t) in [
             ("array in the sub-canvas", &array),
-            ("unknown @hv_obj", &hv_obj),
             ("graph restore", &graph),
         ] {
             let p = hv(t);
-            assert!(p.nesting.is_empty(), "{}: still the flat read", what);
+            assert!(!p.nesting.is_empty(), "{}: cycle 101 flattens it", what);
             let f = PdFile::parse("t.pd", t);
-            assert_eq!(
-                f.to_patch(Compat::Hvcc),
-                f.to_patch(Compat::Pdparse),
-                "{}",
+            let flat = f.to_patch(Compat::Pdparse).unwrap();
+            assert!(
+                flat.nesting.is_empty(),
+                "{}: Compat::Pdparse reads it flat",
                 what
             );
+            assert_eq!(flat, pdparse::parse_patch(t).unwrap(), "{}", what);
         }
         for t in [B05, GAIN, NESTED, SIBLINGS, LETS, THROUGH] {
             let f = PdFile::parse("t.pd", t);
@@ -4553,13 +4593,6 @@ mod fm9_tests {
         load_patch_file(p.to_str().unwrap(), &text)
     }
 
-    fn refused(r: Result<Patch, LoadError>) -> String {
-        match r {
-            Err(LoadError::Refused(v)) => v.join("\n"),
-            other => panic!("expected a refusal, got {:?}", other.map(|p| p.nodes.len())),
-        }
-    }
-
     /// A root array graph next to a user abstraction is accepted: the abstraction is inlined, the
     /// graph keeps its one ordinal (its restore placeholder), and its table is the flat parse's.
     #[test]
@@ -4614,9 +4647,11 @@ mod fm9_tests {
         assert_eq!(got, vec![false, true, false, false, false]);
     }
 
-    /// An array outside a root array graph names itself (not the abstraction instance).
+    /// Cycle 101 (B-OP7 (d), hvcc_quotes101.txt BE01-BE05): an array outside a root array graph -- a graph nested at
+    /// depth 3, an array in a `pd` sub-canvas, a graph that also holds an object -- no longer refuses the patch
+    /// (cycle 73 named it): hvcc reads each as a sub-graph with a public `table`, and so does pdlang now.
     #[test]
-    fn array_outside_root_graph_names_itself() {
+    fn array_outside_root_graph_is_flattened() {
         let nested = format!(
             "{}#X obj 10 10 rd tg;\n#N canvas 0 22 450 278 sub 0;\n{}#X restore 200 10 pd sub;\n",
             C,
@@ -4641,28 +4676,96 @@ mod fm9_tests {
                 ("o.pd", &other),
             ],
         );
-        let e = refused(load(&d, "n.pd"));
-        assert!(e.contains("n.pd:5:1: error: `#X array tg`"), "{}", e);
-        assert!(e.contains("a graph nested at canvas depth 3"), "{}", e);
-        let e = refused(load(&d, "p.pd"));
-        assert!(e.contains("`#X array tp`") && e.contains("a sub-canvas that is not a graph"));
-        let e = refused(load(&d, "o.pd"));
-        assert!(e.contains("`#X array tq`") && e.contains("a graph that also holds other records"));
+        for (file, table) in [("n.pd", "tg"), ("p.pd", "tp"), ("o.pd", "tq")] {
+            let p = load(&d, file).unwrap_or_else(|e| panic!("{}: {:?}", file, e));
+            assert!(p.arrays.iter().any(|a| a.name == table), "{}", file);
+            assert!(!p.nesting.is_empty(), "{}: flattened, not read flat", file);
+        }
+        // the graph holding `f` keeps that object (a sub-canvas object, flattened into the root)
+        let p = load(&d, "o.pd").unwrap();
+        assert!(p.nodes.iter().any(|n| n.name == "f"), "{:?}", p.nodes);
         let _ = std::fs::remove_dir_all(&d);
     }
 
-    /// The abstraction-free path is unchanged: a root array graph next to a `pd` sub-canvas still
-    /// takes the flat (D3) parse, so `nesting` stays empty (byte-identical to cycle 72).
+    /// Cycle 101 (B-OP7 (d)): on the abstraction-free path too a root array graph next to a `pd` sub-canvas no longer
+    /// sends the file to the flat (D3) parse under Compat::Hvcc (cycle 72 / 73 kept it flat): the sub-canvas is
+    /// flattened, so `nesting` is filled, and the one table is still declared. Compat::Pdparse stays pdparse's.
     #[test]
-    fn abstraction_free_file_unchanged() {
+    fn abstraction_free_file_flattens() {
         let t = format!(
             "{}#X obj 10 10 loadbang;\n#N canvas 0 0 1 1 s 0;\n#X obj 0 0 inlet;\n\
              #X restore 0 0 pd s;\n{}#X connect 0 0 1 0;\n",
             C, GRAPH
         );
         let p = parse_patch_file("t.pd", &t).expect("parses");
-        assert!(p.nesting.is_empty());
+        assert!(!p.nesting.is_empty());
         assert_eq!(p.arrays.len(), 1);
+        let f = PdFile::parse("t.pd", &t);
+        let flat = f.to_patch(Compat::Pdparse).unwrap();
+        assert!(flat.nesting.is_empty());
+        assert_eq!(flat, pdparse::parse_patch(&t).unwrap());
+    }
+}
+
+/// Cycle 101 (w1-sublets, B-OP7 (d), `harness/evidence/sublets-cycle101/hvcc_quotes101.txt` BE01-BE09): a sub-canvas holding
+/// `#X coords`, an `#X array` / `#A`, or closed by `#X restore x y graph`, at any depth, no longer sends the file to the flat
+/// (D3) parse under Compat::Hvcc, so its `inlet~` / `outlet~` stay sub-patch lets (never root objects); Compat::Pdparse is
+/// unchanged (the S2 proof). The probe files are the rows of `harness/forms/sweep-rows-sublets101.txt`.
+#[cfg(test)]
+mod sublets101_tests {
+    use super::*;
+
+    const A: &str = include_str!("../../harness/evidence/sublets-cycle101/probes/s101_a.pd");
+    const B: &str = include_str!("../../harness/evidence/sublets-cycle101/probes/s101_b.pd");
+    const C: &str = include_str!("../../harness/evidence/sublets-cycle101/probes/s101_c.pd");
+    const C2: &str = include_str!("../../harness/evidence/sublets-cycle101/probes/s101_c2.pd");
+    const D: &str = include_str!("../../harness/evidence/sublets-cycle101/probes/s101_d.pd");
+
+    /// No plain `inlet~` / `outlet~` survives at canvas depth 1 (or without a nesting record, the flat read).
+    fn no_root_signal_lets(p: &Patch) -> bool {
+        p.nodes
+            .iter()
+            .filter(|n| n.name == "inlet~" || n.name == "outlet~")
+            .all(|n| p.nesting.get(&n.index).is_some_and(|d| d.0 > 1))
+    }
+
+    #[test]
+    fn graph_on_parent_and_array_graph_sub_patches_are_flattened() {
+        for (what, t) in [("a", A), ("b", B), ("c", C), ("c2", C2), ("d", D)] {
+            let p = parse_patch_file("t.pd", t).unwrap_or_else(|e| panic!("{}: {:?}", what, e));
+            assert!(!p.nesting.is_empty(), "{}: flattened", what);
+            assert!(no_root_signal_lets(&p), "{}: {:?}", what, p.nodes);
+            assert!(
+                p.nodes.iter().any(|n| pdparse::is_sig_let(&n.name)),
+                "{}: the signal lets are kept as S5 identity nodes",
+                what
+            );
+            let f = PdFile::parse("t.pd", t);
+            let flat = f.to_patch(Compat::Pdparse).unwrap();
+            assert!(
+                flat.nesting.is_empty(),
+                "{}: Compat::Pdparse reads it flat",
+                what
+            );
+            assert_eq!(flat, pdparse::parse_patch(t).unwrap(), "{}", what);
+        }
+        // the tables are declared once each, wherever their graph sits (BE03 BE06)
+        assert_eq!(parse_patch_file("t.pd", C).unwrap().arrays.len(), 1);
+        assert_eq!(parse_patch_file("t.pd", D).unwrap().arrays[0].name, "t101d");
+    }
+
+    /// The graph-on-parent `#X coords` record takes no ordinal: s101_a reads the same with and without them.
+    #[test]
+    fn coords_take_no_ordinal() {
+        let bare: String = A
+            .lines()
+            .filter(|l| !l.starts_with("#X coords"))
+            .map(|l| format!("{}\n", l))
+            .collect();
+        let with = parse_patch_file("t.pd", A).unwrap();
+        let without = parse_patch_file("t.pd", &bare).unwrap();
+        assert_eq!(with.nodes, without.nodes);
+        assert_eq!(with.edges, without.edges);
     }
 }
 

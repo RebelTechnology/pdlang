@@ -49,10 +49,11 @@ const TRUE_MIX: &str = "#N canvas 0 0 600 400 10;\n#X obj 10 10 r gate @hv_param
 #X obj 10 130 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n";
 
 /// Cycle 100 (w1-d3): `FLAT_SUB` is no longer read flat (a control-only `pd` sub-patch in a file whose `~` objects are all in the root is
-/// flattened by the historical rule, docs/DESIGN-parser.md §2.18). The flat read stays for a sub-canvas the rule cannot take: the same file
-/// with the sub-canvas closed by `graph`.
+/// flattened by the historical rule, docs/DESIGN-parser.md §2.18). The flat read stays for a sub-canvas the rule cannot take. Cycle 101
+/// (w1-sublets): a `graph` restore is flattened too now (§2.19), so the stand-in is a sub-canvas closed by a restore word that is neither
+/// `pd` nor `graph`.
 fn flat_sub_graph() -> String {
-    FLAT_SUB.replace("#X restore 120 10 pd ctl;", "#X restore 120 10 graph;")
+    FLAT_SUB.replace("#X restore 120 10 pd ctl;", "#X restore 120 10 other;")
 }
 
 #[test]
@@ -145,8 +146,9 @@ fn a_flattened_sub_patch_leaves_no_let_behind() {
     );
     let q = parse_patch_file("t.pd", &s).expect("parses");
     assert!(flat_subpatch_let(&q).is_none());
-    // the flat read remains where the rule cannot take the sub-canvas (here: closed by `graph`)
-    let g = s.replace("#X restore 10 40 pd ctl;", "#X restore 10 40 graph;");
+    // the flat read remains where the rule cannot take the sub-canvas (here: closed by a restore word that is neither `pd` nor
+    // `graph`; cycle 101 flattens a `graph` restore)
+    let g = s.replace("#X restore 10 40 pd ctl;", "#X restore 10 40 other;");
     let r = parse_patch_file("t.pd", &g).expect("parses");
     assert!(flat_subpatch_let(&r).is_some());
 }
