@@ -1423,7 +1423,14 @@ pub(super) fn build_ctl_rt<'ctx>(
                     if let Some(i) = kph.iter().position(|x| x.0 == node) {
                         // Cycle 104 (B105 step 1): a pd-mode phasor~ takes Pd's step.
                         k.push(if oscs[kph[i].1].pd {
-                            freq_to_inc_pd(module, builder, f32t, i32t, sr, f32t.const_float(f as f64))
+                            freq_to_inc_pd(
+                                module,
+                                builder,
+                                f32t,
+                                i32t,
+                                sr,
+                                f32t.const_float(f as f64),
+                            )
                         } else {
                             freq_to_inc(builder, f64t, i32t, sr, two32, f as f64)
                         });
@@ -1549,20 +1556,17 @@ pub(super) fn build_ctl_rt<'ctx>(
         .as_ref()
         .map(|tp| build_timed_init(builder, st, sr, tp, print_ctx, cp.sigctl.as_ref(), &sigs));
     // Cycle 46: the run-time queue block (appended after every earlier cell).
-    let queue = cp
-        .queue
-        .as_ref()
-        .map(|q| {
-            // Cycle 104 (B105 step 1): the increment cells of the pd-mode queue-driven phasor~s.
-            let pd_cells: Vec<u32> = q
-                .osc_cells
-                .iter()
-                .filter(|(node, _)| q.phasor_nodes.contains(node))
-                .filter(|(node, _)| slot_of(*node).map(|s| oscs[s].pd).unwrap_or(false))
-                .map(|(_, c)| *c)
-                .collect();
-            build_queue_init(module, builder, st, sr, q, print_ctx, &pd_cells)
-        });
+    let queue = cp.queue.as_ref().map(|q| {
+        // Cycle 104 (B105 step 1): the increment cells of the pd-mode queue-driven phasor~s.
+        let pd_cells: Vec<u32> = q
+            .osc_cells
+            .iter()
+            .filter(|(node, _)| q.phasor_nodes.contains(node))
+            .filter(|(node, _)| slot_of(*node).map(|s| oscs[s].pd).unwrap_or(false))
+            .map(|(_, c)| *c)
+            .collect();
+        build_queue_init(module, builder, st, sr, q, print_ctx, &pd_cells)
+    });
     // Cycle 59 (B67): the queue-driven osc~ increment cells start at the creation arg's increment
     // (sPhasor_k_init, quotes paramsig-cycle59 [S4]: the constant osc~'s own `inc`).
     let queue = queue.map(|mut qr| {

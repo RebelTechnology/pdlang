@@ -909,7 +909,10 @@ fn build_graph_module_inner<'ctx>(
         .iter()
         .map(|(ni, _)| {
             patch.compat == pdparse::CompatMode::Pd
-                && patch.node(*ni).map(|n| n.name == "phasor~").unwrap_or(false)
+                && patch
+                    .node(*ni)
+                    .map(|n| n.name == "phasor~")
+                    .unwrap_or(false)
         })
         .collect();
     let incs: Vec<IntValue> = oscs_order

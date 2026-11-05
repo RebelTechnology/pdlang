@@ -253,7 +253,14 @@ pub(super) fn emit_block_loop<'ctx>(
                     .build_load(i32t, qwc(builder, q.base, *w, "qph.p"), "qph_inc.v")
                     .unwrap()
                     .into_int_value();
-                let y = phasor_sample_mode(builder, f32t, i32t, oscs[*slot].phase_ptr, inc, oscs[*slot].pd);
+                let y = phasor_sample_mode(
+                    builder,
+                    f32t,
+                    i32t,
+                    oscs[*slot].phase_ptr,
+                    inc,
+                    oscs[*slot].pd,
+                );
                 cache.insert(*node, y);
             }
             // Cycle 63 (B70): __hv_line_f HV_SIMD_NONE (quotes fire1-cycle63 [L5]) on a queue-driven
@@ -419,7 +426,14 @@ pub(super) fn emit_block_loop<'ctx>(
                 .build_load(i32t, *incp, "kph_inc.v")
                 .unwrap()
                 .into_int_value();
-            let y = phasor_sample_mode(builder, f32t, i32t, oscs[*slot].phase_ptr, inc, oscs[*slot].pd);
+            let y = phasor_sample_mode(
+                builder,
+                f32t,
+                i32t,
+                oscs[*slot].phase_ptr,
+                inc,
+                oscs[*slot].pd,
+            );
             cache.insert(*node, y);
         }
         for (node, slot, incp) in cl.kosc.iter() {

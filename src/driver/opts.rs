@@ -215,7 +215,7 @@ fn parse_seeds(flag: &str, value: &str) -> Result<Vec<i64>, UsageError> {
 
 /// The value of `-fcompat=<v>` (B105): `pd` or `hvcc`. The internal render commands share it.
 pub fn parse_compat(value: &str) -> Result<pdlang::pdparse::CompatMode, UsageError> {
-    pdlang::pdparse::CompatMode::parse(value).map_err(|()| UsageError {
+    pdlang::pdparse::CompatMode::parse(value).ok_or_else(|| UsageError {
         message: format!("invalid value '{}' in '-fcompat={}'", value, value),
         notes: vec!["the values are: hvcc (the default) and pd".to_string()],
     })
@@ -422,7 +422,13 @@ mod tests {
         assert_eq!(opts(&["x.pd", "-fcompat=hvcc"]).compat, CompatMode::Hvcc);
         let e = p(&["-fcompat=vanilla", "x.pd"]).expect_err("bad value");
         assert_eq!(e.message, "invalid value 'vanilla' in '-fcompat=vanilla'");
-        assert!(e.notes.iter().any(|n| n.contains("hvcc") && n.contains("pd")), "{:?}", e.notes);
+        assert!(
+            e.notes
+                .iter()
+                .any(|n| n.contains("hvcc") && n.contains("pd")),
+            "{:?}",
+            e.notes
+        );
         assert!(HELP.contains("-fcompat=<hvcc|pd>"));
     }
 

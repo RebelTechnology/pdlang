@@ -88,7 +88,9 @@ fn pd_phasor_ref(f: f32, sr: f64, n: usize) -> Vec<f32> {
     let mut dphase = UNITBIT32;
     (0..n)
         .map(|_| {
-            let frac = f64::from_bits((UNITBIT32.to_bits() & !0xFFFF_FFFF) | (dphase.to_bits() & 0xFFFF_FFFF));
+            let frac = f64::from_bits(
+                (UNITBIT32.to_bits() & !0xFFFF_FFFF) | (dphase.to_bits() & 0xFFFF_FFFF),
+            );
             let out = (frac - UNITBIT32) as f32;
             dphase = frac + s as f64;
             out
@@ -145,10 +147,10 @@ const CASES: &[(f32, f64)] = &[
 
 #[test]
 fn compat_value_parses() {
-    assert_eq!(CompatMode::parse("pd"), Ok(CompatMode::Pd));
-    assert_eq!(CompatMode::parse("hvcc"), Ok(CompatMode::Hvcc));
-    assert_eq!(CompatMode::parse("Pd"), Err(()));
-    assert_eq!(CompatMode::parse(""), Err(()));
+    assert_eq!(CompatMode::parse("pd"), Some(CompatMode::Pd));
+    assert_eq!(CompatMode::parse("hvcc"), Some(CompatMode::Hvcc));
+    assert_eq!(CompatMode::parse("Pd"), None);
+    assert_eq!(CompatMode::parse(""), None);
     assert_eq!(CompatMode::default(), CompatMode::Hvcc);
     assert_eq!(Patch::default().compat, CompatMode::Hvcc);
 }
@@ -159,7 +161,11 @@ fn pd_mode_constant_phasor_equals_pd() {
     for &(f, sr) in CASES {
         let args = format!(" {}", f);
         let got = left(&jit(&phasor_pd(&args), CompatMode::Pd, sr, 16));
-        assert_bits(&got, &pd_phasor_ref(f, sr, 64 * 16), &format!("phasor~ {} @{}", f, sr));
+        assert_bits(
+            &got,
+            &pd_phasor_ref(f, sr, 64 * 16),
+            &format!("phasor~ {} @{}", f, sr),
+        );
     }
 }
 
@@ -168,7 +174,11 @@ fn pd_mode_constant_phasor_equals_pd() {
 fn pd_mode_signal_phasor_equals_pd() {
     for &(f, sr) in CASES {
         let got = left(&jit(&sig_phasor_pd(&f.to_string()), CompatMode::Pd, sr, 16));
-        assert_bits(&got, &pd_phasor_ref(f, sr, 64 * 16), &format!("sig~ {} -> phasor~ @{}", f, sr));
+        assert_bits(
+            &got,
+            &pd_phasor_ref(f, sr, 64 * 16),
+            &format!("sig~ {} -> phasor~ @{}", f, sr),
+        );
     }
 }
 
@@ -177,7 +187,11 @@ fn pd_mode_signal_phasor_equals_pd() {
 fn pd_mode_message_phasor_equals_pd() {
     for &(f, sr) in CASES {
         let got = left(&jit(&msg_phasor_pd(&f.to_string()), CompatMode::Pd, sr, 16));
-        assert_bits(&got, &pd_phasor_ref(f, sr, 64 * 16), &format!("[{}( -> phasor~ @{}", f, sr));
+        assert_bits(
+            &got,
+            &pd_phasor_ref(f, sr, 64 * 16),
+            &format!("[{}( -> phasor~ @{}", f, sr),
+        );
     }
 }
 
@@ -199,7 +213,11 @@ fn hvcc_mode_is_unchanged() {
 /// hvcc mode emits byte-identical IR to a patch that never set the field; pd mode does not.
 #[test]
 fn hvcc_mode_ir_is_the_default_ir() {
-    for text in [phasor_pd(" 440"), sig_phasor_pd("440"), msg_phasor_pd("440")] {
+    for text in [
+        phasor_pd(" 440"),
+        sig_phasor_pd("440"),
+        msg_phasor_pd("440"),
+    ] {
         let ctx = Context::create();
         let p0 = pdparse::parse_patch(&text).unwrap();
         let mut p1 = p0.clone();
@@ -246,9 +264,17 @@ fn pd_mode_queue_phasor_equals_pd() {
             .unwrap()
             .print_to_string()
             .to_string();
-        assert!(ir.contains("pdlang_q_run") && ir.contains("pd_inc"), "not the queue path:\n{}", ir);
+        assert!(
+            ir.contains("pdlang_q_run") && ir.contains("pd_inc"),
+            "not the queue path:\n{}",
+            ir
+        );
         let got = left(&jit(&text, CompatMode::Pd, sr, 16));
-        assert_bits(&got, &pd_phasor_ref(f, sr, 64 * 16), &format!("metro [{}( -> phasor~ @{}", f, sr));
+        assert_bits(
+            &got,
+            &pd_phasor_ref(f, sr, 64 * 16),
+            &format!("metro [{}( -> phasor~ @{}", f, sr),
+        );
     }
 }
 

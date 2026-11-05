@@ -199,12 +199,12 @@ pub enum CompatMode {
 }
 
 impl CompatMode {
-    /// Parse the value of `-fcompat=<v>`: `pd` or `hvcc`; anything else is `Err(())`.
-    pub fn parse(v: &str) -> Result<CompatMode, ()> {
+    /// Parse the value of `-fcompat=<v>`: `pd` or `hvcc`; anything else is `None`.
+    pub fn parse(v: &str) -> Option<CompatMode> {
         match v {
-            "pd" => Ok(CompatMode::Pd),
-            "hvcc" => Ok(CompatMode::Hvcc),
-            _ => Err(()),
+            "pd" => Some(CompatMode::Pd),
+            "hvcc" => Some(CompatMode::Hvcc),
+            _ => None,
         }
     }
 }

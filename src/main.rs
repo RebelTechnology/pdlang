@@ -404,7 +404,7 @@ fn split_compat(args: &[String]) -> Result<(Vec<String>, pdparse::CompatMode), S
             if compat.is_some() {
                 return Err("pdlang: error: '-fcompat=' given more than once".to_string());
             }
-            compat = Some(pdparse::CompatMode::parse(v).map_err(|()| {
+            compat = Some(pdparse::CompatMode::parse(v).ok_or_else(|| {
                 format!(
                     "pdlang: error: invalid value '{}' in '-fcompat={}'\npdlang: note: the values are: hvcc (the default) and pd",
                     v, v
