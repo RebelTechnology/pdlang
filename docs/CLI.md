@@ -48,6 +48,7 @@ No flag selects another ABI. The older render ABI exists only behind the interna
 | `-MF <file>` | With `-MD`, write the dependency file to `<file>`. |
 | `-emit-header[=<file>]` | Also write a C header for the object (default: the output's name with `.h`). |
 | `-fdiagnostics-format=clang\|json` | Diagnostics as text (the default) or as one line of JSON on standard error. |
+| `-fcompat=hvcc\|pd` | Which reference pdlang follows where vanilla Pd and hvcc behave differently: `hvcc` (the default; the output of every earlier release) or `pd` (Pd 0.56's kernels and rules). So far `pd` changes only `phasor~` (Pd's phase step and output rounding); [DESIGN-compat.md](DESIGN-compat.md) lists what it covers. Any other value is an error naming it. |
 | `--max-sample-rate=<hz>` | Compile-time capacity of every `delwrite~` table (default 96000; 48000 for `thumbv7em-none-eabihf`). |
 | `--noise-seed=<s1,s2,..>` | The seeds hvcc passed to `cRandom_init` for each `noise~`, in file order, to reproduce an hvcc build. |
 | `--random-seed=<s1,..>` | The same for each `random` object. |
@@ -130,3 +131,6 @@ The test harness drives these and depends on their output, exit code 13 / 14 / 1
 listed by `--help`, and keep their output unchanged (a compare against the previous binary on `harness/corpus*.txt` finds 0 differing
 files). They are chosen by the first argument: `pdlang render-emit-ctx a.pd out.o` runs the internal command, not the driver. An input
 file cannot be named like one of these commands unless it is written `./render-emit-ctx`.
+
+The internal commands accept `-fcompat=hvcc|pd` anywhere in their argv, with the same meaning and default as the driver's (given
+at most once; a bad value is a usage error, exit 2).
