@@ -25,6 +25,9 @@
 #                     # cycle 92 (B-OP7 step 1), REPORT-ONLY, NOT in `full`: harness/plib/plib_report.py, one line per
 #                     # patch of the OWL patch library (70 with a source file; mounted read-only, PDLANG_PLIB_SRC):
 #                     # hvcc's verdict, pdlang's (MATCH / refused + first diagnostic / MISMATCH / harness limit), silent?
+#   ci/run.sh pdref [pdref.py args]
+#                     # cycle 103 (Phase 4b step 2), REPORT-ONLY, NOT in `full`: harness/pdref.py, vanilla Pd (libpd) vs
+#                     # hvcc vs pdlang SNR per row of harness/corpus.txt (default), pd rendered --n-pd times, band summary
 #   ci/run.sh plib-gate [plib_report.py args]
 #                     # cycle 93 (B-OP7 (b)): cargo build + the `full` leg (after fm-gate) that FAILS unless every patch of
 #                     # harness/plib/gate-patches.txt (the 11 OWL library patches that match hvcc) keeps its pinned MATCH /
@@ -164,6 +167,8 @@ quick () {
   python3 "$HARNESS/test_refcache.py" || fail "harness/test_refcache.py failed"
   say "harness self-test (harness/test_sweep_fma.py: sweep.py's ARM vfma count against the fmas that survive opt, cycle 91 B89)"
   python3 "$HARNESS/test_sweep_fma.py" || fail "harness/test_sweep_fma.py failed"
+  say "harness self-test (harness/test_pdref.py: pdref.py's band / summary / closer-to-pd functions, cycle 103)"
+  python3 "$HARNESS/test_pdref.py" || fail "harness/test_pdref.py failed"
   echo "quick tier: PASS"
 }
 
@@ -1008,6 +1013,31 @@ fm_gate_run () {
   echo "fm gate: PASS (${FM_GATE_PATCHES[*]}: PARITY MATCH native + wasm vs hvcc native + emcc)"
 }
 
+# pdref tier (cycle 103, w1-pdref, Phase 4b step 2): REPORT-ONLY, NOT in `full`. harness/pdref.py: vanilla Pd
+# (libpd, the c31 image's /opt/libpd) vs hvcc vs pdlang, native, per row of harness/corpus.txt (default; pass
+# `--rows FILE` to replace it, e.g. harness/pdref-rows.txt). pd is rendered --n-pd times (default 2, separate
+# processes) for its intra-pd SNR; hvcc is one build. Prints per-row SNRs, then the band summary.
+# Exits 0 whatever the per-row result; non-zero only on a runner error (crash, missing libpd).
+pdref () {
+  local t0 rc
+  t0=$(date +%s)
+  versions
+  cd "$SRC" || fail "no Project dir"
+  say "cargo build"
+  cargo build || fail "cargo build failed"
+  BIN="$CARGO_TARGET_DIR/debug/pdlang"
+  [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
+  cd "$ROOT" || fail "no repo root"
+  say "pdref self-test (harness/test_pdref.py)"
+  python3 "$HARNESS/test_pdref.py" || fail "harness/test_pdref.py failed"
+  say "pdref: harness/pdref.py (vanilla Pd vs hvcc vs pdlang, report-only)"
+  python3 "$HARNESS/pdref.py" --bin "$BIN" --out "$KIROCREW_SCRATCH/pdlang_pdref" "$@"
+  rc=$?
+  echo "pdref tier wall time: $(( $(date +%s) - t0 )) s"
+  [ $rc -eq 0 ] || fail "pdref: runner error (rc=$rc)"
+  say "pdref tier: done (report-only)"
+}
+
 # plib tier (cycle 92, w2-plib, BACKLOG B-OP7 step 1): REPORT-ONLY, NOT in `full`. harness/plib/plib_report.py on the
 # OWL patch library (mounted read-only by ci/container.sh, PDLANG_PLIB_SRC): one line per patch with a source file --
 # hvcc's verdict, pdlang's (MATCH / MATCH-SILENT / REFUSED + first diagnostic / MISMATCH / LIMIT) and whether hvcc's
@@ -1141,6 +1171,7 @@ case "${1:-}" in
   bench) bench ;;
   fm) shift; fm "$@" ;;
   plib) shift; plib "$@" ;;
+  pdref) shift; pdref "$@" ;;
   plib-gate) shift; plib_gate "$@" ;;
   sweep) shift; sweep "$@" ;;
   sweep-neg) shift; sweep_neg "$@" ;;
@@ -1151,5 +1182,5 @@ case "${1:-}" in
   midivec) shift; midivec "$@" ;;
   cyclone) shift; cyclone "$@" ;;
   paramvec) shift; paramvec "$@" ;;
-  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|plib-gate [plib_report.py args]|fm-gate|forms-gate|example|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|cyclone [control_vectors.py args]|midivec [midi_vectors.py args]|paramvec [param_vectors.py args]}" >&2; exit 2 ;;
+  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|plib-gate [plib_report.py args]|fm-gate|forms-gate|example|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|cyclone [control_vectors.py args]|midivec [midi_vectors.py args]|paramvec [param_vectors.py args]}" >&2; exit 2 ;;
 esac
