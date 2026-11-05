@@ -903,9 +903,28 @@ fn build_graph_module_inner<'ctx>(
     // (Computed up front, exactly as the hand-built osc~/dac~ builder does, so
     // the SSA naming sequence is identical for test-osc.pd → byte-identical IR.)
     let two32 = f64t.const_float(4294967296.0);
+    // Cycle 104 (B105 step 1): under `-fcompat=pd` a phasor~ slot takes Pd's step
+    // (docs/DESIGN-compat.md); osc~ slots, and every slot in hvcc mode, are unchanged.
+    let pd_slot: Vec<bool> = oscs_order
+        .iter()
+        .map(|(ni, _)| {
+            patch.compat == pdparse::CompatMode::Pd
+                && patch
+                    .node(*ni)
+                    .map(|n| n.name == "phasor~")
+                    .unwrap_or(false)
+        })
+        .collect();
     let incs: Vec<IntValue> = oscs_order
         .iter()
-        .map(|(_, freq)| freq_to_inc(&builder, f64t, i32t, sr, two32, *freq))
+        .enumerate()
+        .map(|(i, (_, freq))| {
+            if pd_slot[i] {
+                freq_to_inc_pd(&module, &builder, f32t, i32t, sr, f32t.const_float(*freq))
+            } else {
+                freq_to_inc(&builder, f64t, i32t, sr, two32, *freq)
+            }
+        })
         .collect();
 
     // --- one phase accumulator (uint32) per oscillator -----------------------
@@ -946,11 +965,17 @@ fn build_graph_module_inner<'ctx>(
             sig_slots.push(i);
         }
     }
-    let f2sc = if sig_slots.is_empty() {
+    let f2sc = if sig_slots.iter().all(|i| pd_slot[*i]) {
         None
     } else {
         let q = builder.build_float_div(two32, sr, "phs_2_32_sr").unwrap();
         Some(builder.build_float_trunc(q, f32t, "phs_f2sc").unwrap())
+    };
+    // Cycle 104: a pd-mode signal-rate phasor~'s scale, `(float)(1/sr) * 2^32` (Pd's conv).
+    let f2sc_pd = if sig_slots.iter().any(|i| pd_slot[*i]) {
+        Some(pd_conv32(&builder, f32t, sr))
+    } else {
+        None
     };
     let oscs: Vec<OscInstance> = oscs_order
         .iter()
@@ -959,7 +984,14 @@ fn build_graph_module_inner<'ctx>(
             node_index: *node_index,
             phase_ptr: phase_ptrs[i],
             inc: incs[i],
-            f2sc: if sig_slots.contains(&i) { f2sc } else { None },
+            f2sc: if !sig_slots.contains(&i) {
+                None
+            } else if pd_slot[i] {
+                f2sc_pd
+            } else {
+                f2sc
+            },
+            pd: pd_slot[i],
         })
         .collect();
     // node_index is retained for provenance/debuggability of the instance table.

@@ -259,6 +259,131 @@ pub(super) fn phasor_sample<'ctx>(
     out
 }
 
+/// Cycle 104 (B105 step 1, docs/DESIGN-compat.md): one sample of a `phasor~` with Pd 0.56's
+/// output rounding (`d_osc.c:106`, `tf.tf_d - UNITBIT32` stored to a float): the uint32 phase
+/// is a fraction on the 2^-32 grid, and `out = (float)phase * 2^-32` is that fraction rounded to
+/// the NEAREST float (uitofp, ties to even; the scale is exact), which can be 1.0f. Output
+/// before the advance, `phase += inc` wrapping mod 2^32, as hvcc's form. `pd == false` is
+/// exactly [`phasor_sample`] (hvcc's truncated top 23 bits).
+pub(super) fn phasor_sample_mode<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    phase_ptr: PointerValue<'ctx>,
+    inc: IntValue<'ctx>,
+    pd: bool,
+) -> FloatValue<'ctx> {
+    if !pd {
+        return phasor_sample(builder, f32t, i32t, phase_ptr, inc);
+    }
+    let phase = builder
+        .build_load(i32t, phase_ptr, "pdph_phase")
+        .unwrap()
+        .into_int_value();
+    let out = pd_phase_out(builder, f32t, phase);
+    let next = builder.build_int_add(phase, inc, "pdph_next").unwrap();
+    builder.build_store(phase_ptr, next).unwrap();
+    out
+}
+
+/// Cycle 104: Pd's phasor~ output from a uint32 phase: `(float)phase * 2^-32` (round to nearest).
+pub(super) fn pd_phase_out<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    phase: IntValue<'ctx>,
+) -> FloatValue<'ctx> {
+    let pf = builder
+        .build_unsigned_int_to_float(phase, f32t, "pdph_uf")
+        .unwrap();
+    builder
+        .build_float_mul(pf, f32t.const_float(2.0f64.powi(-32)), "pdph_out")
+        .unwrap()
+}
+
+/// Cycle 104: `llvm.rint.f32` (round to nearest, ties to even, in the default rounding mode),
+/// declared lazily so a module without a pd-mode phasor~ declares nothing new.
+pub(super) fn rint_f32<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    v: FloatValue<'ctx>,
+    name: &str,
+) -> FloatValue<'ctx> {
+    let func = module.get_function("llvm.rint.f32").unwrap_or_else(|| {
+        let ty = f32t.fn_type(&[f32t.into()], false);
+        module.add_function("llvm.rint.f32", ty, None)
+    });
+    builder
+        .build_call(func, &[v.into()], name)
+        .unwrap()
+        .try_as_basic_value()
+        .basic()
+        .unwrap()
+        .into_float_value()
+}
+
+/// Cycle 104: Pd's per-sample phase step `conv = (float)(1./sr)` scaled to the 2^-32 grid:
+/// `(float)(1/sr) * 2^32` as an f32 (exact: a power-of-two scale), so `in * c` is exactly Pd's
+/// float32 product `in * conv` times 2^32 (`d_osc.c:105,116`).
+pub(super) fn pd_conv32<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    sr: FloatValue<'ctx>,
+) -> FloatValue<'ctx> {
+    let one_over = builder
+        .build_float_div(sr.get_type().const_float(1.0), sr, "pd_inv_sr")
+        .unwrap();
+    let conv = builder
+        .build_float_trunc(one_over, f32t, "pd_conv")
+        .unwrap();
+    builder
+        .build_float_mul(conv, f32t.const_float(4294967296.0), "pd_conv32")
+        .unwrap()
+}
+
+/// Cycle 104: a step on the 2^-32 grid from `x = in * conv * 2^32` (f32), as Pd's double add
+/// `dphase += in * conv` rounds it: to the NEAREST unit, ties to even (`llvm.rint.f32`). A tie
+/// (only when |in * conv| < 2^-9) rounds the SUM to even in Pd; with the phase even (it starts at
+/// 0 and an even phase plus an even step stays even) that is the same; docs/DESIGN-compat.md.
+/// `wide`: convert through i64 and wrap mod 2^32 (any frequency; init / message time), else a
+/// direct i32 conversion (the per-sample signal-rate form, defined for |f| < sr/2 as hvcc's).
+pub(super) fn pd_step<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    x: FloatValue<'ctx>,
+    wide: bool,
+) -> IntValue<'ctx> {
+    let r = rint_f32(module, builder, f32t, x, "pd_step_r");
+    if wide {
+        let i64t = i32t.get_context().i64_type();
+        let w = builder
+            .build_float_to_signed_int(r, i64t, "pd_step_w")
+            .unwrap();
+        builder.build_int_truncate(w, i32t, "pd_inc").unwrap()
+    } else {
+        builder
+            .build_float_to_signed_int(r, i32t, "pd_step")
+            .unwrap()
+    }
+}
+
+/// Cycle 104: the pd-mode increment of a constant or message-driven `phasor~` at frequency `f`
+/// (f32, as Pd stores it): `rint((float)(f * (float)(1/sr)) * 2^32)` mod 2^32.
+pub(super) fn freq_to_inc_pd<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    sr: FloatValue<'ctx>,
+    f: FloatValue<'ctx>,
+) -> IntValue<'ctx> {
+    let c = pd_conv32(builder, f32t, sr);
+    let x = builder.build_float_mul(f, c, "pd_fx").unwrap();
+    pd_step(module, builder, f32t, i32t, x, true)
+}
+
 /// Emit a call to a two-operand f32 LLVM intrinsic (`llvm.maxnum.f32` /
 /// `llvm.minnum.f32`), declaring it lazily the same way `llvm.fma.f32` /
 /// `llvm.fabs.f32` are declared. Used to lower `max~`/`min~` to the exact LLVM

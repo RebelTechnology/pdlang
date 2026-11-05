@@ -28,6 +28,7 @@
 #   ci/run.sh pdref [pdref.py args]
 #                     # cycle 103 (Phase 4b step 2), REPORT-ONLY, NOT in `full`: harness/pdref.py, vanilla Pd (libpd) vs
 #                     # hvcc vs pdlang SNR per row of harness/corpus.txt (default), pd rendered --n-pd times, band summary
+#                     # cycle 104: the sweep's geometry set (250 renders), --pdlang-arg ARG, kept renders, lag report
 #   ci/run.sh plib-gate [plib_report.py args]
 #                     # cycle 93 (B-OP7 (b)): cargo build + the `full` leg (after fm-gate) that FAILS unless every patch of
 #                     # harness/plib/gate-patches.txt (the 11 OWL library patches that match hvcc) keeps its pinned MATCH /
@@ -1031,7 +1032,8 @@ pdref () {
   say "pdref self-test (harness/test_pdref.py)"
   python3 "$HARNESS/test_pdref.py" || fail "harness/test_pdref.py failed"
   say "pdref: harness/pdref.py (vanilla Pd vs hvcc vs pdlang, report-only)"
-  python3 "$HARNESS/pdref.py" --bin "$BIN" --out "$KIROCREW_SCRATCH/pdlang_pdref" "$@"
+  # no --bin (cycle 104): pdref.py defaults to $CARGO_TARGET_DIR/debug/pdlang, the binary built above
+  python3 "$HARNESS/pdref.py" --out "$KIROCREW_SCRATCH/pdlang_pdref" "$@"
   rc=$?
   echo "pdref tier wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "pdref: runner error (rc=$rc)"
