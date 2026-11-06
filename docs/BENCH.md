@@ -265,7 +265,7 @@ One command from a fresh shell, at the repo root. It re-execs itself in the pinn
 python3 harness/bench_pd.py            # options: --rounds 11 --inner 5 --warmup 2 --nblk 750 --only <row>
 ```
 
-It writes `harness/evidence/pdbench-cycle107/bench_pd.log` (the table below, the failures and the `rintf` lines) and `bench_pd.json` (every round). Run time: 80 s for 18 rows.
+It wrote `harness/evidence/pdbench-cycle107/bench_pd.log` (the table below, the failures and the `rintf` lines) and `bench_pd.json` (every round). Run time: 80 s for 18 rows. Since cycle 112 the default `--log` / `--json` are under `harness/evidence/pdlangbench-cycle112/`, and every pdlang column passes its `-fcompat=` mode explicitly (see the cycle-112 section below).
 
 ### Rows
 
@@ -372,3 +372,92 @@ with `harness/bench_pd.py` on 4 rows. Details, patches, commands and logs: `harn
   exactly on d1_dac2 and test-osc); test-14's chained oscillators run at |f| <= 1 Hz, where it is not (v5: 98.15 dB).
 - Native x86-64 only for ns; Cortex-M cycles are not measured (no hardware). Every pdlib-mode object also carries the
   8196-byte cosine table in `.rodata`.
+
+## pdlang-mode columns (cycle 112)
+
+Deliverable D1 (the default becomes `-fcompat=pdlang`): what pdlang mode costs, next to hvcc and pdlib mode. This is a
+measurement only (D19, K3: pdlib / pdlang speed is tracked, never a bar; G4 applies to hvcc mode only). It makes no claim
+beyond the numbers below (C6). Evidence: `harness/evidence/pdlangbench-cycle112/`.
+
+### Method
+
+As in the cycle-107 section, with two changes to `harness/bench_pd.py`:
+
+- **Every pdlang column names its mode (D112).** The columns are `pdlang -c -fcompat=hvcc` (pdlang-hvcc, with hvcc's
+  pinned noise seeds), `-fcompat=pdlib` (pdlang-pd) and `-fcompat=pdlang` (pdlang-pdlang, new), native and
+  `--target=thumbv7em-none-eabihf`. `harness/bench.sh` (`bash ci/gate.sh bench`) passes `-fcompat=hvcc` to
+  `render-emit-mul`. So both benches measure the same thing before and after the default flips. Check: on master
+  80c56c5a (default still hvcc), every hvcc-mode object both benches build is byte-identical with and without the pin:
+  36 bench_pd.py objects (18 rows x native / thumbv7em; the 3 refused rows refuse with the same error) and bench.sh's
+  `.o` and `.ll` (`pin_check.py`, `pin_check.log`).
+- **The pdlang-pdlang column** gets the same timing, `.text` and oracle check (snr(libpd, pdlang-pdlang)), plus the
+  ratio pdlang/pdlib = pdlang-pdlang / pdlang-pd and a "beyond spread" test in both directions.
+
+pdlang mode is today identical to pdlib mode (its deviation table is empty while escalation E1 on `osc~` is open). On
+the bench's rows the two modes emit **byte-identical objects**: 30 of 30 native and thumbv7em objects that build
+(`mode_check.py`, `mode_check.log`). So any difference between the two columns below is run-to-run noise.
+
+### Command
+
+```
+python3 harness/bench_pd.py --log harness/evidence/pdlangbench-cycle112/bench_pd.run<i>.log \
+    --json harness/evidence/pdlangbench-cycle112/bench_pd.run<i>.json        # i = 1, 2, 3, one after the other
+python3 harness/evidence/pdlangbench-cycle112/spread.py                    # run-to-run spread -> spread.md
+```
+
+Defaults: 11 rounds, 5 timed renders, 2 warmup, 750 blocks. Each run took 84 s for 18 rows.
+
+### Rows
+
+The same 18 rows as the cycle-107 section.
+
+### Results (cycle 112, `cycle112/w2-benchpin` at c7bc243b, master 80c56c5a's compiler)
+
+Host: the shared 16-core x86-64 dev box (build-host), in the pinned image `pdlang-ci:c31`, while
+other loop workers were running. ns/sample is each column's minimum over the 3 runs (each run's number is its minimum
+over 11 rounds); the percentage is the run-to-run spread (max - min) / min of the 3 run numbers. ARM `.text` bytes
+were the same in all 3 runs. snr is the oracle check of run 1 (the same in every run).
+
+| row | kernel | pdlang-hvcc | pdlang-pd (pdlib) | pdlang-pdlang | hvcc-O2 | libpd | pdlang/pdlib (runs 1/2/3) | .text hvcc / pdlib / pdlang | .text hvcc (patch) | snr hvcc / pd / pdlang |
+|---|---|---|---|---|---|---|---|---|---|---|
+| test-osc | hvcc signal test | 2.26 (0.2%) | 4.08 (0.0%) | 4.08 (0.0%) | 10.38 (0.1%) | 6.16 (0.2%) | 1.000 / 1.000 / 1.000 | 328 / 600 / 600 | 11016 (1056) | inf / inf / inf |
+| speed/test-00-fire | hvcc speed test | FAIL | FAIL | FAIL | 65.58 (0.0%) | 69.32 (0.1%) | - | FAIL | 46200 (33196) | - |
+| speed/test-01-fire | hvcc speed test | FAIL | FAIL | FAIL | 50.17 (0.1%) | 61.88 (0.1%) | - | FAIL | 45712 (32920) | - |
+| speed/test-02-fire | hvcc speed test | FAIL | FAIL | FAIL | 20.69 (0.0%) | 21.20 (0.0%) | - | FAIL | 23652 (10796) | - |
+| speed/test-03-fire | hvcc speed test | 5.48 (0.0%) | 5.53 (0.0%) | 5.53 (0.0%) | 9.55 (0.0%) | 11.56 (0.1%) | 1.000 / 1.000 / 1.000 | 776 / 792 / 792 | 16700 (4532) | inf / 65.35 / 65.35 |
+| speed/test-10-obj-add | hvcc speed test | 0.81 (0.2%) | 0.82 (0.0%) | 0.81 (0.1%) | 0.88 (0.3%) | 7.49 (0.2%) | 1.000 / 1.000 / 1.000 | 64 / 64 / 64 | 10372 (812) | inf / inf / inf |
+| speed/test-11-obj-bp | hvcc speed test | 174.15 (0.0%) | 174.22 (0.0%) | 174.22 (0.1%) | 182.94 (0.1%) | 111.18 (0.2%) | 1.000 / 1.001 / 1.000 | 6250 / 6250 / 6250 | 73804 (62044) | inf / 70.34 / 70.34 |
+| speed/test-12-obj-mul | hvcc speed test | 0.81 (0.1%) | 0.81 (0.0%) | 0.82 (0.1%) | 0.87 (0.9%) | 7.49 (0.1%) | 1.000 / 1.001 / 1.001 | 60 / 60 / 60 | 10376 (816) | inf / inf / inf |
+| speed/test-13-obj-noise | hvcc speed test | 2.48 (0.5%) | 1.08 (0.3%) | 1.08 (0.2%) | 14.35 (0.0%) | 50.51 (0.1%) | 0.997 / 1.002 / 1.000 | 116 / 132 / 132 | 29156 (17992) | inf / inf / inf |
+| speed/test-14-obj-osc | hvcc speed test | 64.43 (0.0%) | 273.10 (0.0%) | 273.06 (0.0%) | 249.44 (0.0%) | 68.98 (0.0%) | 1.000 / 1.000 / 1.000 | 4118 / 12770 / 12770 | 15848 (5888) | inf / 206.01 / 206.01 |
+| speed/test-15-obj-lop | hvcc speed test | 53.09 (1.0%) | 53.24 (0.9%) | 53.40 (0.3%) | 53.48 (0.1%) | 63.80 (0.1%) | 1.006 / 0.997 / 0.997 | 2658 / 2658 / 2658 | 39768 (28760) | inf / 89.70 / 89.70 |
+| verbatim_test-wrap | phasor~ | 1.08 (0.1%) | 1.08 (0.2%) | 1.09 (0.2%) | 2.37 (0.2%) | 4.88 (0.0%) | 1.001 / 1.001 / 1.000 | 180 / 308 / 308 | 10948 (988) | inf / inf / inf |
+| d1_dac2 | osc~ | 1.24 (0.2%) | 2.24 (0.1%) | 2.24 (0.1%) | 5.50 (0.1%) | 4.70 (0.1%) | 0.999 / 1.000 / 1.000 | 228 / 384 / 384 | 11004 (1044) | inf / inf / inf |
+| j2_cos_hip | cos~ | 4.79 (0.1%) | 4.28 (0.2%) | 4.29 (0.1%) | 11.46 (0.0%) | 8.61 (0.1%) | 1.000 / 1.001 / 1.002 | 580 / 744 / 744 | 13356 (1948) | inf / inf / inf |
+| verbatim_test-noise | noise~ | 2.48 (0.3%) | 1.08 (0.3%) | 1.08 (0.2%) | 2.67 (0.7%) | 4.39 (0.2%) | 0.999 / 0.999 / 1.000 | 116 / 132 / 132 | 12452 (1288) | inf / inf / inf |
+| p2_tiny | delread~ | 2.84 (0.0%) | 2.99 (0.1%) | 2.99 (0.0%) | 83.01 (1.0%) | 6.58 (0.3%) | 1.000 / 1.000 / 0.999 | 442 / 662 / 662 | 16040 (3468) | inf / inf / inf |
+| r4_sig_bp_step | static del -> sig~ | 5.01 (0.0%) | 4.91 (0.1%) | 4.91 (0.1%) | 5.57 (29.1%) | 7.20 (0.1%) | 1.000 / 1.000 / 0.999 | 576 / 684 / 684 | 15672 (3472) | inf / 102.46 / 102.46 |
+| r50_07_tabread_in_queue | queue metro | 1.59 (0.1%) | 2.66 (0.0%) | 2.66 (0.2%) | 6.66 (0.2%) | 15.41 (0.8%) | 1.000 / 1.001 / 1.002 | 1616 / 2274 / 2274 | 14696 (2372) | inf / inf / inf |
+
+The 3 FAIL rows are the refusals listed in the cycle-107 section, in all three pdlang modes (native and ARM).
+
+### Readings (measurements only)
+
+- **pdlang mode = pdlib mode, within the run-to-run spread.** pdlang/pdlib is 0.997-1.006 on every row in every run.
+  `bench_pd.py`'s own test (pdlang-pdlang vs pdlang-pd, beyond both round spreads, either direction) finds 0 rows in
+  each of the 3 runs. The largest run-to-run spreads of the pdlang columns are 1.0% (hvcc), 0.9% (pdlib) and 0.3%
+  (pdlang), all on `speed/test-15-obj-lop`, and that row's ratio moves both ways (1.006, 0.997, 0.997). The thumbv7em
+  `.text` of the two modes is equal on all 15 rows that build, and their objects are byte-identical (above), so the
+  `.text` columns could not differ.
+- **pdlang mode vs hvcc mode** is therefore pdlib mode's cost, as measured in cycles 107-109: slower beyond the spread on
+  every `osc~` row in all 3 runs (`test-osc`, `speed/test-14-obj-osc`, `d1_dac2`, `p2_tiny`, `r50_07`), and on
+  `speed/test-03-fire` (1.01x) in run 1 only; this test compares pdlang-pd with pdlang-hvcc. Worst is `speed/test-14-obj-osc` at 4.24x (273.06 vs 64.43
+  ns/sample) with 12770 vs 4118 `.text` bytes.
+- **hvcc mode (G4) is unchanged by the pin**: the objects are byte-identical, and pdlang-hvcc's numbers are within the
+  spreads of the cycle-107 table (e.g. 2.26 vs 2.26 on `test-osc`, 64.43 vs 64.43 on `speed/test-14-obj-osc`).
+- pdlib-mode `.text` grew since the cycle-107 table on the `osc~` / `phasor~` / `cos~` rows (e.g. `test-osc` 516 -> 600):
+  that is cycle 108's call-free rounding (section above), not this cycle.
+- `hvcc-O2` on `r4_sig_bp_step` has a 29.1% run-to-run spread and on `p2_tiny` a large in-run spread, as in cycle 107: those
+  hvcc numbers are noisy on this host.
+- Not measured: Cortex-M cycles (no hardware), and the numbers after w1-defaultflip merges (this branch is based on master;
+  with the pin, the bench's commands do not depend on the default, which is what `pin_check.py` shows).
