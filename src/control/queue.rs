@@ -295,6 +295,12 @@ pub struct QueuePlan {
     /// other plan. Not read by the IR (no layout or code change). Cycle 78 (w1-fm14): also set when T4 proved a bound
     /// whose resets a metro spaces (design.txt T4.4).
     pub sr_floor: Option<f64>,
+    /// Cycle 106 (B105 step 3 part 2, docs/DESIGN-pd-ticks.md section 3 item 2): `-fcompat=pd`. A node's time is Pd's
+    /// time `s` (f64, [`crate::control::PD_UNITS_PER_MS`] per ms; a delay's child is `s + 14112 * (f64) ms`, never
+    /// truncated), nodes run in `(s, insertion)` order, and delivery happens only at 64-sample tick starts (`now & 63
+    /// == 0`: `A += TPT`, then every node with `s < A`). A delay holds its ms (f32), not samples. `false` in hvcc mode
+    /// (unchanged layout and IR).
+    pub pd: bool,
 }
 
 /// hvcc's `cBinop_perform_op` for every op the run-time dispatch evaluates (quotes queueops-cycle60 [B1],
@@ -538,6 +544,23 @@ impl QueuePlan {
 
     /// The largest number of queue nodes in use at any time during `samples`
     /// samples (a unit-test probe of the capacity bound).
+    /// Cycle 106: the value of state cell `cell` after each of the first `samples` samples' deliveries (the value the
+    /// signal loop reads at that sample), and the prints. Both modes ([`QueuePlan::pd`] picks the machine).
+    #[allow(clippy::type_complexity)]
+    pub fn run_cell(
+        &self,
+        sr: f64,
+        samples: u64,
+        cell: u32,
+    ) -> (Vec<f32>, Vec<(u32, String, Vec<TVal>)>) {
+        let mut m = QMachine::new(self, sr);
+        m.trace = Some((cell as usize, Vec::new()));
+        for n in 0..samples {
+            m.before_sample(n as u32);
+        }
+        (m.trace.take().map(|t| t.1).unwrap_or_default(), m.prints)
+    }
+
     pub fn max_in_use(&self, sr: f64, samples: u64) -> u32 {
         let mut m = QMachine::new(self, sr);
         for n in 0..samples {
@@ -566,6 +589,28 @@ pub(super) struct QMachine<'a> {
     hcnt: u32,
     /// Cycle 74 (w1-fm10): run the FLAT bodies even where a shared one exists (a unit-test cross-check only).
     flat: bool,
+    /// Cycle 106 (pd mode, [`QueuePlan::pd`]): per node its Pd time `s`.
+    ps: Vec<f64>,
+    /// Cycle 106: per delay its ms (f32, clamped at 0 when set), as the IR's delay word holds it in pd mode.
+    pms: Vec<f32>,
+    /// Cycle 106: the least pending `s` (+inf = none), Pd's tick end `A` and `TPT` ([`super::pd_tpt`]).
+    pmin: f64,
+    pa: f64,
+    ptpt: f64,
+    /// Cycle 106: the Pd time of the node being dispatched (a `Sched`'s parent time; a flush keeps it).
+    pcur: f64,
+    /// Cycle 106: an optional per-sample trace of one cell (after the sample's deliveries), for the unit tests.
+    trace: Option<(usize, Vec<f32>)>,
+}
+
+/// Cycle 106 (pd mode): a delay's ms as the IR holds it: `max(ms, 0)` (`llvm.maxnum`: NaN -> 0), as Pd's
+/// `delay_ft` / `clock_delay` (`x_time.c`, `m_sched.c:113-119`) never schedule into the past.
+pub fn pd_ms(ms: f32) -> f32 {
+    if ms > 0.0 {
+        ms
+    } else {
+        0.0
+    }
 }
 
 impl<'a> QMachine<'a> {
@@ -587,12 +632,85 @@ impl<'a> QMachine<'a> {
             max_used: 1,
             hcnt: 0,
             flat: false,
+            ps: vec![0.0; n],
+            pms: p.delays.iter().map(|d| pd_ms(d.init_ms)).collect(),
+            pmin: 0.0,
+            pa: 0.0,
+            ptpt: super::pd_tpt(sr),
+            pcur: 0.0,
+            trace: None,
         };
         m.tgt[0] = 0; // the ctor's bang @ ts 0 to __hv_init (Heavy_NAME.cpp:66-68)
         m
     }
 
     fn before_sample(&mut self, now: u32) {
+        if self.p.pd {
+            self.before_sample_pd(now);
+        } else {
+            self.before_sample_hvcc(now);
+        }
+        if let Some((c, v)) = &mut self.trace {
+            v.push(self.cells[*c]);
+        }
+    }
+
+    /// Cycle 106 (pd mode, docs/DESIGN-pd-ticks.md rules T + X + O): Pd's `sched_tick` (`m_sched.c:365-390`). Only at a
+    /// tick start (`now & 63 == 0`): `A += TPT`, then pop the least `(s, insertion)` node while `s < A`, re-reading the
+    /// minimum after each body (a node set inside the tick also runs). A dispatch's ts is the delivery sample `now`.
+    fn before_sample_pd(&mut self, now: u32) {
+        if now & 63 != 0 {
+            return;
+        }
+        self.pa += self.ptpt;
+        if self.pmin >= self.pa {
+            return;
+        }
+        loop {
+            let mut best: Option<usize> = None;
+            for k in 0..self.tgt.len() {
+                if self.tgt[k] < 0 {
+                    continue;
+                }
+                best = match best {
+                    None => Some(k),
+                    Some(b)
+                        if self.ps[k] < self.ps[b]
+                            || (self.ps[k] == self.ps[b] && self.sq[k] < self.sq[b]) =>
+                    {
+                        Some(k)
+                    }
+                    x => x,
+                };
+            }
+            let b = match best {
+                None => {
+                    self.pmin = f64::INFINITY;
+                    return;
+                }
+                Some(b) => b,
+            };
+            if self.ps[b] >= self.pa {
+                self.pmin = self.ps[b];
+                return;
+            }
+            let t = self.tgt[b] as usize;
+            if let Some(d) = self.p.targets[t].delay {
+                if let Some(s) = self.slots[d as usize].iter_mut().find(|s| **s == b as i32) {
+                    *s = -1;
+                }
+            }
+            self.pcur = self.ps[b];
+            let pay = self.pay[b].clone();
+            self.exec(t, now, &pay);
+            self.tgt[b] = -1;
+            if self.p.targets[t].host.is_some() {
+                self.hcnt -= 1;
+            }
+        }
+    }
+
+    fn before_sample_hvcc(&mut self, now: u32) {
         if self.qmin > now {
             return;
         }
@@ -661,6 +779,15 @@ impl<'a> QMachine<'a> {
             .position(|x| *x < 0)
             .expect("a free node (host_nodes reserved)");
         let ts = now.wrapping_add((delay_ms.max(0.0) * (self.sr / 1000.0)) as u32);
+        if self.p.pd {
+            // Cycle 106: Pd's time between ticks is the last tick end `A` (`m_sched.c:389`); the delay as Pd's
+            // `clock_delay` (f64, not truncated). Where Pd applies a host message is not measured (DESIGN-pd-ticks 5).
+            let s = self.pa + super::PD_UNITS_PER_MS * delay_ms.max(0.0);
+            self.ps[k] = s;
+            if s < self.pmin {
+                self.pmin = s;
+            }
+        }
         self.ts[k] = ts;
         self.sq[k] = self.seq;
         self.seq = self.seq.wrapping_add(1);
@@ -802,6 +929,14 @@ impl<'a> QMachine<'a> {
                         ),
                     };
                     let nts = ts.wrapping_add(self.dsamp[d]);
+                    if self.p.pd {
+                        // Cycle 106 (rule X): the child's Pd time from the dispatching node's own `s`.
+                        let s = super::pd_time(self.pcur, self.pms[d]);
+                        self.ps[k] = s;
+                        if s < self.pmin {
+                            self.pmin = s;
+                        }
+                    }
                     self.ts[k] = nts;
                     self.sq[k] = self.seq;
                     self.seq = self.seq.wrapping_add(1);
@@ -842,10 +977,14 @@ impl<'a> QMachine<'a> {
                     }
                 }
                 QStmt::SetMs { delay, ms } => {
+                    self.pms[*delay as usize] = pd_ms(Self::val(loc, ms));
                     self.dsamp[*delay as usize] = ms2samples(Self::val(loc, ms), self.sr)
                 }
                 QStmt::SetSamples { delay, v } => {
-                    self.dsamp[*delay as usize] = samples_of(Self::val(loc, v))
+                    // Cycle 106 (pd mode): samples as ms, `(float)(max(0, v) * 1000 / sr)` (f64 product).
+                    let x = Self::val(loc, v);
+                    self.pms[*delay as usize] = pd_ms((x.max(0.0) as f64 * 1000.0 / self.sr) as f32);
+                    self.dsamp[*delay as usize] = samples_of(x)
                 }
                 // Cycle 74 (w1-fm10): a shared body, run to completion here with the dispatch's ts.
                 QStmt::Call { proc, args } => {

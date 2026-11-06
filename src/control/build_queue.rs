@@ -1232,6 +1232,8 @@ fn build_queue_with(
         tables: sim.tables,
         procs: shared.procs,
         sr_floor,
+        // Cycle 106 (B105 step 3 part 2): pd mode's tick delivery on the run-time queue.
+        pd: patch.compat == crate::pdparse::CompatMode::Pd,
     })
 }
 
