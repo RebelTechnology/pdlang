@@ -722,7 +722,9 @@ fn build_queue_with(
             if q_line_target(&p, n) {
                 // Cycle 63 (B70): sLine_init: n = 0, x = m = t = 0 ([L3]).
                 let c = sim.cells.len() as u32;
-                sim.cells.extend([0.0f32; 4]);
+                // Cycle 107 (rule L): a pd-mode line~ has seven cells (crate::control::PdLine), all zero.
+                let w = line_words(patch.compat == crate::pdparse::CompatMode::Pd);
+                sim.cells.extend(std::iter::repeat_n(0.0f32, w as usize));
                 sim.line_cell.insert(n.index, c);
                 continue;
             }
@@ -1041,7 +1043,7 @@ fn build_queue_with(
         span(&mut ext, *c, 1);
     }
     for c in sim.line_cell.values() {
-        span(&mut ext, *c, 4);
+        span(&mut ext, *c, line_words(patch.compat == crate::pdparse::CompatMode::Pd));
     }
     for c in sim.bp_cell.values() {
         span(&mut ext, c.0, 3);

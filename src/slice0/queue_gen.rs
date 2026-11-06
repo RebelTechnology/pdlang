@@ -1306,6 +1306,69 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                 }
                 // Cycle 63 (B70): sLine_onMessage HV_SIMD_NONE (quotes fire1-cycle63 [L4]) on the four
                 // cells n (i32) x m t of a queue-driven line~.
+                // Cycle 107 (B105 step 3 part 3, rule L): line_tilde_float / line_tilde_stop (d_ctl.c:164-184)
+                // on a pd-mode line~'s seven cells (control::PdLine): ticksleft value inc target biginc f
+                // retarget. A ramp (ms > 0) sets target and retarget = nticks; a jump (no ms, ms <= 0, NaN)
+                // sets value = target = v, ticksleft = retarget = 0; the kernel's tick start does the rest.
+                QStmt::LineSet { cell, v, ms } if self.q.pd => {
+                    let w = self.lay.cells + *cell as usize;
+                    let v = self.v(v, loc);
+                    let tlp = qwc(b, self.base, w, "pdln.tlp");
+                    let vp = qwc(b, self.base, w + 1, "pdln.vp");
+                    let tp = qwc(b, self.base, w + 3, "pdln.tp");
+                    let rtp = qwc(b, self.base, w + 6, "pdln.rtp");
+                    match ms {
+                        Some(ms) => {
+                            let msv = self.v(ms, loc);
+                            let sr = self.ld_sr("pdln");
+                            let nt = pd_nticks_val_ir(self.module, b, sr, msv, "pdln");
+                            let ramp = b
+                                .build_float_compare(
+                                    inkwell::FloatPredicate::OGT,
+                                    msv,
+                                    f32t.const_float(0.0),
+                                    "pdln.ramp",
+                                )
+                                .unwrap();
+                            // ramp: target = v, retarget = nticks; jump: value = target = v, both counts 0.
+                            let x = b.build_load(f32t, vp, "pdln.v").unwrap().into_float_value();
+                            let tl = b.build_load(i32t, tlp, "pdln.tl").unwrap().into_int_value();
+                            let x1 = b
+                                .build_select(ramp, x, v, "pdln.v1")
+                                .unwrap()
+                                .into_float_value();
+                            let tl1 = b
+                                .build_select(ramp, tl, i32t.const_zero(), "pdln.tl1")
+                                .unwrap()
+                                .into_int_value();
+                            let rt1 = b
+                                .build_select(ramp, nt, i32t.const_zero(), "pdln.rt1")
+                                .unwrap()
+                                .into_int_value();
+                            b.build_store(tp, v).unwrap();
+                            b.build_store(vp, x1).unwrap();
+                            b.build_store(tlp, tl1).unwrap();
+                            b.build_store(rtp, rt1).unwrap();
+                        }
+                        None => {
+                            b.build_store(tp, v).unwrap();
+                            b.build_store(vp, v).unwrap();
+                            b.build_store(tlp, i32t.const_zero()).unwrap();
+                            b.build_store(rtp, i32t.const_zero()).unwrap();
+                        }
+                    }
+                }
+                QStmt::LineStop(cell) if self.q.pd => {
+                    let w = self.lay.cells + *cell as usize;
+                    let x = b
+                        .build_load(f32t, qwc(b, self.base, w + 1, "pdls.vp"), "pdls.v")
+                        .unwrap();
+                    b.build_store(qwc(b, self.base, w + 3, "pdls.tp"), x).unwrap();
+                    b.build_store(qwc(b, self.base, w, "pdls.tlp"), i32t.const_zero())
+                        .unwrap();
+                    b.build_store(qwc(b, self.base, w + 6, "pdls.rtp"), i32t.const_zero())
+                        .unwrap();
+                }
                 QStmt::LineSet { cell, v, ms } => {
                     let w = self.lay.cells + *cell as usize;
                     let v = self.v(v, loc);
@@ -1391,6 +1454,26 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
 
     /// Cycle 63: `(int) hv_millisecondsToSamples(ms)` = `(hv_uint32_t)(hv_max_f(0.0f, ms) * sampleRate /
     /// 1000.0)` with the run-time double sr (quotes fire1-cycle63 [D3]), the QStmt::SetMs run-time arm.
+    /// Cycle 107: the sample rate (f64) from the layout's two `sr64` words.
+    fn ld_sr(&self, nm: &str) -> FloatValue<'ctx> {
+        let b = self.builder;
+        let llctx = self.module.get_context();
+        let (i64t, f64t) = (llctx.i64_type(), llctx.f64_type());
+        let lo = b
+            .build_int_z_extend(self.ldi(self.lay.sr64, &format!("{}srlo", nm)), i64t, "srlo64")
+            .unwrap();
+        let hi = b
+            .build_int_z_extend(self.ldi(self.lay.sr64 + 1, &format!("{}srhi", nm)), i64t, "srhi64")
+            .unwrap();
+        let hs = b
+            .build_left_shift(hi, i64t.const_int(32, false), &format!("{}srhs", nm))
+            .unwrap();
+        let bits = b.build_or(hs, lo, &format!("{}srbits", nm)).unwrap();
+        b.build_bit_cast(bits, f64t, &format!("{}sr", nm))
+            .unwrap()
+            .into_float_value()
+    }
+
     fn ms_samples(&self, x: FloatValue<'ctx>) -> IntValue<'ctx> {
         let b = self.builder;
         let llctx = self.module.get_context();

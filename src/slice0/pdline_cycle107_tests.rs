@@ -158,3 +158,259 @@ fn model_matches_pd_copy() {
         assert_bits(&model(sr, n, init, &evs), &want, name);
     }
 }
+
+/// JIT `pdlang_render` in `compat` mode at `sr`: `nblk` host blocks of `bs` frames (block-major L, R),
+/// returned as the left channel.
+fn jit_left(text: &str, compat: CompatMode, sr: f64, bs: usize, n: usize) -> Vec<f32> {
+    use inkwell::targets::{InitializationConfig, Target};
+    use inkwell::OptimizationLevel;
+    Target::initialize_native(&InitializationConfig::default()).expect("native target");
+    let ctx = Context::create();
+    let mut patch = pdparse::parse_patch(text).expect("parses");
+    patch.compat = compat;
+    let m = build_module_from_graph_opts(&ctx, "pdlang_graph", &patch, None, DEFAULT_MAX_SR)
+        .expect("builds");
+    m.verify().expect("verifies");
+    let ee = m
+        .create_jit_execution_engine(OptimizationLevel::None)
+        .expect("jit engine");
+    type RenderFn = unsafe extern "C" fn(*mut f32, f64, i32, i32);
+    let f = unsafe { ee.get_function::<RenderFn>("pdlang_render") }.expect("pdlang_render");
+    let nblk = n.div_ceil(bs);
+    let mut out = vec![f32::NAN; 2 * bs * nblk];
+    unsafe { f.call(out.as_mut_ptr(), sr, bs as i32, nblk as i32) };
+    let mut l: Vec<f32> = out.chunks(2 * bs).flat_map(|b| b[..bs].to_vec()).collect();
+    l.truncate(n);
+    l
+}
+
+#[allow(clippy::let_and_return)]
+fn ir(text: &str, compat: CompatMode) -> String {
+    let ctx = Context::create();
+    let mut patch = pdparse::parse_patch(text).expect("parses");
+    patch.compat = compat;
+    let m = build_module_from_graph_opts(&ctx, "pdlang_graph", &patch, None, DEFAULT_MAX_SR)
+        .expect("builds");
+    let s = m.print_to_string().to_string();
+    s
+}
+
+/// `loadbang [-> del D] -> [msg( -> line~ -> dac~` (t07 / t08 / t09 / t16 / t18's shape).
+fn static_line(del: Option<f32>, msg: &str) -> String {
+    let mut s = String::from("#N canvas 0 0 600 400 12;\n#X obj 30 30 loadbang;\n");
+    let mut i = 1;
+    if let Some(d) = del {
+        s.push_str(&format!("#X obj 30 60 del {};\n", d));
+        s.push_str("#X connect 0 0 1 0;\n");
+        i = 2;
+    }
+    s.push_str(&format!("#X msg 30 90 {};\n#X obj 30 120 line~;\n#X obj 30 150 dac~;\n", msg));
+    s.push_str(&format!("#X connect {} 0 {} 0;\n", i - 1, i));
+    s.push_str(&format!("#X connect {} 0 {} 0;\n", i, i + 1));
+    s.push_str(&format!("#X connect {} 0 {} 0;\n#X connect {} 0 {} 1;\n", i + 1, i + 2, i + 1, i + 2));
+    s
+}
+
+/// The model's output for one message at Pd time `s` (rule T: its tick).
+fn model_at(sr: f64, n: usize, s: f64, v: f32, ms: Option<f32>) -> Vec<f32> {
+    let k = crate::control::pd_effect(s, sr) / 64;
+    model(sr, n, 0.0, &[match ms {
+        Some(ms) => Ev::Ramp(k, v, ms),
+        None => Ev::Jump(k, v),
+    }])
+}
+
+#[test]
+fn pd_mode_static_line_matches_model() {
+    let cases: &[(Option<f32>, f32, Option<f32>, f64, usize)] = &[
+        (Some(10.0), 1.0, Some(100.0), 48000.0, 480),   // t07
+        (Some(10.0), 1.0, Some(100.0), 48000.0, 37),    // t07 @37
+        (Some(10.0), 1.0, Some(100.0), 44100.0, 480),   // t08
+        (None, 1.0, Some(10.0), 48000.0, 480),          // t09
+        (Some(10.0), 1.0, Some(10.5), 48000.0, 480),    // t16
+        (Some(10.0), 1.0, None, 48000.0, 480),          // t18
+        (Some(0.3), -2.5, Some(1.0), 32000.0, 64),      // 1 ms @32k
+    ];
+    for &(del, v, ms, sr, bs) in cases {
+        let msg = match ms {
+            Some(ms) => format!("{} {}", v, ms),
+            None => format!("{}", v),
+        };
+        let text = static_line(del, &msg);
+        let n = 64 * 120;
+        let got = jit_left(&text, CompatMode::Pd, sr, bs, n);
+        let s = del.map_or(0.0, |d| crate::control::pd_time(0.0, d));
+        let want = model_at(sr, n, s, v, ms);
+        assert_bits(&got, &want, &format!("{:?} [{}( @{} bs {}", del, msg, sr, bs));
+    }
+}
+
+/// Several messages in one tick: the last ramp wins from the same block-border value; a stop mid-ramp
+/// holds the block-border value; a jump; all on the static schedule.
+#[test]
+fn pd_mode_static_line_sequences_match_model() {
+    // loadbang -> [1 100( ; del 5 -> [0.5 20( and [0.25 3( (same tick at 48k: 240 and 240 -> tick 3);
+    // del 30 -> stop; del 40 -> [-1( jump.
+    let text = "#N canvas 0 0 600 400 12;\n\
+        #X obj 30 30 loadbang;\n\
+        #X msg 30 60 1 100;\n\
+        #X obj 30 90 del 5;\n\
+        #X msg 30 120 0.5 20;\n\
+        #X msg 130 120 0.25 3;\n\
+        #X obj 30 150 del 30;\n\
+        #X msg 30 180 stop;\n\
+        #X obj 230 150 del 40;\n\
+        #X msg 230 180 -1;\n\
+        #X obj 30 210 line~;\n\
+        #X obj 30 240 dac~;\n\
+        #X obj 330 60 t b b b b;\n\
+        #X connect 0 0 11 0;\n\
+        #X connect 11 3 1 0;\n\
+        #X connect 11 2 2 0;\n\
+        #X connect 11 1 5 0;\n\
+        #X connect 11 0 7 0;\n\
+        #X connect 1 0 9 0;\n\
+        #X connect 2 0 3 0;\n\
+        #X connect 2 0 4 0;\n\
+        #X connect 3 0 9 0;\n\
+        #X connect 4 0 9 0;\n\
+        #X connect 5 0 6 0;\n\
+        #X connect 6 0 9 0;\n\
+        #X connect 7 0 8 0;\n\
+        #X connect 8 0 9 0;\n\
+        #X connect 9 0 10 0;\n\
+        #X connect 9 0 10 1;\n";
+    for &sr in &[48000.0, 44100.0] {
+        let n = 64 * 60;
+        let got = jit_left(text, CompatMode::Pd, sr, 64, n);
+        let tk = |ms: f32| crate::control::pd_effect(crate::control::pd_time(0.0, ms), sr) / 64;
+        // del 5's two messages: fan-out order of [del 5]'s outlet is the connect order reversed in
+        // Pd? Both orders end at the LAST message sent; read which one from hvcc's own plan is not
+        // needed: check both orders and require one of them to match.
+        let a = model(
+            sr,
+            n,
+            0.0,
+            &[
+                Ev::Ramp(0, 1.0, 100.0),
+                Ev::Ramp(tk(5.0), 0.5, 20.0),
+                Ev::Ramp(tk(5.0), 0.25, 3.0),
+                Ev::Stop(tk(30.0)),
+                Ev::Jump(tk(40.0), -1.0),
+            ],
+        );
+        let b = model(
+            sr,
+            n,
+            0.0,
+            &[
+                Ev::Ramp(0, 1.0, 100.0),
+                Ev::Ramp(tk(5.0), 0.25, 3.0),
+                Ev::Ramp(tk(5.0), 0.5, 20.0),
+                Ev::Stop(tk(30.0)),
+                Ev::Jump(tk(40.0), -1.0),
+            ],
+        );
+        let ok = |w: &[f32]| (0..n).all(|i| got[i].to_bits() == w[i].to_bits());
+        assert!(ok(&a) || ok(&b), "sequence @{}: matches neither fan-out order", sr);
+        assert!(a != b, "the two orders must differ for the test to mean anything");
+    }
+}
+
+#[test]
+fn hvcc_mode_line_ir_has_no_pd_cells() {
+    let text = static_line(Some(10.0), "1 100");
+    let h = ir(&text, CompatMode::Hvcc);
+    assert!(!h.contains("pdline") && !h.contains("_pdrt") && !h.contains("pddtm"));
+    let p = ir(&text, CompatMode::Pd);
+    assert!(p.contains("pdline0_") && p.contains("line0_pdrt") && p.contains("pddtm"));
+}
+
+/// The run-time queue: `metro 7 -> [f]x[+ 1] -> [mod 2] -> [$1 5( -> line~` retargets the ramp every
+/// 7 ms (rule X: metro re-arms from its exact Pd time), plus a `stop` and a jump through `[sel]`.
+#[test]
+fn pd_mode_queue_line_matches_model() {
+    let text = "#N canvas 0 0 600 400 12;\n\
+        #X obj 30 30 loadbang;\n\
+        #X obj 30 60 metro 7;\n\
+        #X obj 30 90 f;\n\
+        #X obj 80 90 + 1;\n\
+        #X obj 30 120 mod 2;\n\
+        #X msg 30 150 \\$1 5;\n\
+        #X obj 30 180 line~;\n\
+        #X obj 30 210 dac~;\n\
+        #X connect 0 0 1 0;\n\
+        #X connect 1 0 2 0;\n\
+        #X connect 2 0 3 0;\n\
+        #X connect 3 0 2 1;\n\
+        #X connect 2 0 4 0;\n\
+        #X connect 4 0 5 0;\n\
+        #X connect 5 0 6 0;\n\
+        #X connect 6 0 7 0;\n\
+        #X connect 6 0 7 1;\n";
+    let i = ir(text, CompatMode::Pd);
+    assert!(i.contains("pdlang_q_run") && i.contains("qpdln"), "not the pd queue path");
+    for &(sr, bs) in &[(48000.0, 64usize), (44100.0, 37), (32000.0, 480)] {
+        let n = 64 * 200;
+        let got = jit_left(text, CompatMode::Pd, sr, bs, n);
+        let mut evs = Vec::new();
+        let mut s = 0.0f64;
+        for j in 0.. {
+            let k = crate::control::pd_effect(s, sr) / 64;
+            if k as usize * 64 >= n {
+                break;
+            }
+            evs.push(Ev::Ramp(k, (j % 2) as f32, 5.0));
+            s = crate::control::pd_time(s, 7.0);
+        }
+        let want = model(sr, n, 0.0, &evs);
+        assert_bits(&got, &want, &format!("queue metro 7 @{} bs {}", sr, bs));
+    }
+}
+
+/// The queue's jump and stop: `metro 11 -> [f]x[+ 1] -> [sel 1 2] ->` `[1 30(`, `[stop(`, others
+/// `[-0.5(` (a jump).
+#[test]
+fn pd_mode_queue_line_stop_and_jump_match_model() {
+    let text = "#N canvas 0 0 600 400 12;\n\
+        #X obj 30 30 loadbang;\n\
+        #X obj 30 60 metro 11;\n\
+        #X obj 30 90 f;\n\
+        #X obj 80 90 + 1;\n\
+        #X obj 30 120 sel 1 2;\n\
+        #X msg 30 150 1 30;\n\
+        #X msg 90 150 stop;\n\
+        #X msg 150 150 -0.5;\n\
+        #X obj 30 180 line~;\n\
+        #X obj 30 210 dac~;\n\
+        #X connect 0 0 1 0;\n\
+        #X connect 1 0 2 0;\n\
+        #X connect 2 0 3 0;\n\
+        #X connect 3 0 2 1;\n\
+        #X connect 2 0 4 0;\n\
+        #X connect 4 0 5 0;\n\
+        #X connect 4 1 6 0;\n\
+        #X connect 4 2 7 0;\n\
+        #X connect 5 0 8 0;\n\
+        #X connect 6 0 8 0;\n\
+        #X connect 7 0 8 0;\n\
+        #X connect 8 0 9 0;\n\
+        #X connect 8 0 9 1;\n";
+    for &sr in &[48000.0, 44100.0] {
+        let n = 64 * 120;
+        let got = jit_left(text, CompatMode::Pd, sr, 64, n);
+        let mut evs = Vec::new();
+        let mut s = 0.0f64;
+        for j in 0..6 {
+            let k = crate::control::pd_effect(s, sr) / 64;
+            evs.push(match j {
+                1 => Ev::Ramp(k, 1.0, 30.0),
+                2 => Ev::Stop(k),
+                _ => Ev::Jump(k, -0.5),
+            });
+            s = crate::control::pd_time(s, 11.0);
+        }
+        let want = model(sr, n, 0.0, &evs);
+        assert_bits(&got, &want, &format!("queue stop/jump @{}", sr));
+    }
+}

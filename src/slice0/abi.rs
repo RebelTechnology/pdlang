@@ -266,6 +266,15 @@ pub(super) fn emit_block_loop<'ctx>(
             // Cycle 63 (B70): __hv_line_f HV_SIMD_NONE (quotes fire1-cycle63 [L5]) on a queue-driven
             // line~'s cells: out = (n < 0) ? t : x; n -= 1; x += m.
             for (node, w) in q.line_words.iter() {
+                // Cycle 107 (B105 step 3 part 3, rule L): a pd-mode queue line~ is Pd's block ramp on
+                // its seven cells (control::line_words).
+                if q.pd.is_some() {
+                    let c: [PointerValue; 7] =
+                        std::array::from_fn(|i| qwc(builder, q.base, *w + i, "qpdln.p"));
+                    let y = emit_pd_line_sample(builder, f32t, i32t, now_v, c, "qpdln");
+                    cache.insert(*node, y);
+                    continue;
+                }
                 let np = qwc(builder, q.base, *w, "qln.np");
                 let xp = qwc(builder, q.base, *w + 1, "qln.xp");
                 let n = builder
@@ -421,6 +430,19 @@ pub(super) fn emit_block_loop<'ctx>(
             builder.position_at_end(bdone);
         }
         for (li, (node, [np, xp, mp, tp])) in cl.lines.iter().enumerate() {
+            // Cycle 107 (B105 step 3 part 3, rule L): a pd-mode line~ is Pd's block ramp.
+            if let Some([bi, f, rt]) = cl.line_pd.get(li) {
+                let y = emit_pd_line_sample(
+                    builder,
+                    f32t,
+                    i32t,
+                    now_v,
+                    [*np, *xp, *mp, *tp, *bi, *f, *rt],
+                    &format!("pdline{}", li),
+                );
+                cache.insert(*node, y);
+                continue;
+            }
             // __hv_line_f HV_SIMD_NONE (HvSignalLine.h:74-78):
             //   out = (n < 0) ? t : x; n -= 1; x += m;
             let nm = |s: &str| format!("line{}_{}", li, s);
@@ -1246,6 +1268,11 @@ pub(super) fn emit_ctx_process<'ctx>(
             .lines
             .iter()
             .map(|(n, c)| (*n, [remap(c[0]), remap(c[1]), remap(c[2]), remap(c[3])]))
+            .collect(),
+        line_pd: cl
+            .line_pd
+            .iter()
+            .map(|c| [remap(c[0]), remap(c[1]), remap(c[2])])
             .collect(),
         kph: cl.kph.iter().map(|(n, s, p)| (*n, *s, remap(*p))).collect(),
         kosc: cl
