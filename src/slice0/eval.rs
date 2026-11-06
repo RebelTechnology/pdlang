@@ -457,6 +457,22 @@ pub(super) fn eval_node<'ctx>(
             );
             let o = &oscs[*i];
             let f2sc = o.f2sc.expect("signal-frequency osc~ slot has f2sc");
+            if o.pd {
+                // Cycle 105 (B105 step 2, -fcompat=pd): Pd's osc~ (d_osc.h OSCPERF): out = the
+                // table lerp at the phase; phase += in * conv on the 2^-32 grid (step 1's rule;
+                // f2sc is pd_conv32 on a pd slot).
+                let phase = builder
+                    .build_load(i32t, o.phase_ptr, "pdoss_phase")
+                    .unwrap()
+                    .into_int_value();
+                let out = pd_osc_out(module, builder, f32t, i32t, phase);
+                let xs = builder.build_float_mul(fin, f2sc, "pdoss_x").unwrap();
+                let step = pd_step(module, builder, f32t, i32t, xs, false);
+                let next = builder.build_int_add(phase, step, "pdoss_next").unwrap();
+                builder.build_store(o.phase_ptr, next).unwrap();
+                cache.insert(sig.node_index(), out);
+                return out;
+            }
             let phase = builder
                 .build_load(i32t, o.phase_ptr, "oss_phase")
                 .unwrap()
@@ -691,6 +707,17 @@ pub(super) fn eval_node<'ctx>(
                 "delayed r~ (node {}, var slot {}) must be pre-seeded at sample start",
                 ni, slot
             )
+        }
+        Signal::Fma(..)
+            if module.get_global(PD_COSTAB).is_some() && cos_expansion_input(sig).is_some() =>
+        {
+            // Cycle 105 (B105 step 2, -fcompat=pd): a vanilla cos~ (the root of
+            // `cos_expansion`) is Pd's table lookup of its input, not hvcc's series.
+            let input = cos_expansion_input(sig).expect("checked by the guard");
+            let x = eval_node(
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+            );
+            pd_cos_out(module, builder, f32t, i32t, x)
         }
         Signal::Fma(_, a, b, c) => {
             // hvcc `__hv_fma_f` HV_SIMD_NONE = `fmaf(a, b, c)` (one rounding):

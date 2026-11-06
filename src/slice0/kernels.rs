@@ -164,6 +164,18 @@ pub(super) fn osc_sample<'ctx>(
     phase_ptr: PointerValue<'ctx>,
     inc: IntValue<'ctx>,
 ) -> FloatValue<'ctx> {
+    // Cycle 105 (B105 step 2): under -fcompat=pd the module carries Pd's table (`PD_COSTAB`) and
+    // every osc~ reads it: out = Pd's lerp at the phase, then phase += inc (Pd's d_osc.h order).
+    if module.get_global(PD_COSTAB).is_some() {
+        let phase = builder
+            .build_load(i32t, phase_ptr, "pdosc_phase")
+            .unwrap()
+            .into_int_value();
+        let out = pd_osc_out(module, builder, f32t, i32t, phase);
+        let next = builder.build_int_add(phase, inc, "pdosc_next").unwrap();
+        builder.build_store(phase_ptr, next).unwrap();
+        return out;
+    }
     // phasor: p = bitcast<f32>((phase>>9)|0x3F800000) - 1.0
     let phase = builder
         .build_load(i32t, phase_ptr, "phase")
@@ -298,6 +310,159 @@ pub(super) fn pd_phase_out<'ctx>(
     builder
         .build_float_mul(pf, f32t.const_float(2.0f64.powi(-32)), "pdph_out")
         .unwrap()
+}
+
+/// Cycle 105 (B105 step 2, docs/DESIGN-compat.md "Step 2"): the name of Pd's cosine table
+/// global. It is emitted only under `-fcompat=pd` in a module whose patch has an `osc~` or a
+/// `cos~` (`build.rs`), so its presence in the module is what selects Pd's table kernels in
+/// [`osc_sample`] and the `cos~` lowering; an hvcc-mode module never declares it.
+pub(super) const PD_COSTAB: &str = "pdlang.pd_costab";
+
+/// Pd 0.56's `COSTABLESIZE` (`d_osc.c:51`).
+pub(super) const PD_COSTABSIZE: usize = 2048;
+
+/// Pd 0.56's cosine table (`d_osc.c:182-193`): `COSTABLESIZE + 1` floats
+/// `cos(2*M_PI*i / (double)COSTABLESIZE)` computed in double and stored to float, then exact
+/// 1 / 0 / -1 at the quarter points (indices 0, 512, 1024, 1536, 2048).
+pub(super) fn pd_cos_table_values() -> Vec<f32> {
+    let n = PD_COSTABSIZE;
+    let mut t: Vec<f32> = (0..=n)
+        .map(|i| (2.0 * std::f64::consts::PI * i as f64 / n as f64).cos() as f32)
+        .collect();
+    t[0] = 1.0;
+    t[n] = 1.0;
+    t[n / 4] = 0.0;
+    t[3 * n / 4] = 0.0;
+    t[n / 2] = -1.0;
+    t
+}
+
+/// Cycle 105: add Pd's table to `module` once (a private constant `[2049 x float]`, rodata).
+pub(super) fn emit_pd_cos_table(module: &Module<'_>) {
+    if module.get_global(PD_COSTAB).is_some() {
+        return;
+    }
+    let f32t = module.get_context().f32_type();
+    let vals: Vec<FloatValue> = pd_cos_table_values()
+        .iter()
+        .map(|v| f32t.const_float(*v as f64))
+        .collect();
+    let arr = f32t.array_type(vals.len() as u32);
+    let g = module.add_global(arr, Some(AddressSpace::default()), PD_COSTAB);
+    g.set_initializer(&f32t.const_array(&vals));
+    g.set_constant(true);
+    g.set_linkage(Linkage::Private);
+    g.set_unnamed_addr(true);
+    g.set_alignment(4);
+}
+
+/// Cycle 105: Pd's linear interpolation in its cosine table at integer index `idx` (0..2047)
+/// and fraction `frac` in [0, 1): `f1 + frac * (f2 - f1)` in float, unfused, as `d_osc.h`
+/// (`*out++ = f1 + frac * (f2 - f1)`). No fast-math (C2).
+fn pd_tab_lerp<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    idx: IntValue<'ctx>,
+    frac: FloatValue<'ctx>,
+) -> FloatValue<'ctx> {
+    let g = module
+        .get_global(PD_COSTAB)
+        .expect("pd cos table is emitted before its readers");
+    let arr = f32t.array_type((PD_COSTABSIZE + 1) as u32);
+    let base = g.as_pointer_value();
+    let load = |ix: IntValue<'ctx>, nm: &str| -> FloatValue<'ctx> {
+        let p = unsafe {
+            builder
+                .build_in_bounds_gep(arr, base, &[i32t.const_zero(), ix], &format!("{}p", nm))
+                .unwrap()
+        };
+        builder.build_load(f32t, p, nm).unwrap().into_float_value()
+    };
+    let f1 = load(idx, "pdtab_f1");
+    let idx1 = builder
+        .build_int_add(idx, i32t.const_int(1, false), "pdtab_i1")
+        .unwrap();
+    let f2 = load(idx1, "pdtab_f2");
+    let d = builder.build_float_sub(f2, f1, "pdtab_d").unwrap();
+    let m = builder.build_float_mul(frac, d, "pdtab_m").unwrap();
+    builder.build_float_add(f1, m, "pdtab_out").unwrap()
+}
+
+/// Cycle 105: Pd's `osc~` output for pdlang's uint32 phase (a fraction of a cycle on the 2^-32
+/// grid): table index = the top 11 bits, fraction = the low 21 bits * 2^-21 (exact in float).
+/// Pd keeps a finer phase (2^-32 table units); the difference is below 2^-21 table units.
+pub(super) fn pd_osc_out<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    phase: IntValue<'ctx>,
+) -> FloatValue<'ctx> {
+    let idx = builder
+        .build_right_shift(phase, i32t.const_int(21, false), false, "pdosc_idx")
+        .unwrap();
+    let lo = builder
+        .build_and(phase, i32t.const_int(0x1F_FFFF, false), "pdosc_lo")
+        .unwrap();
+    let lof = builder
+        .build_unsigned_int_to_float(lo, f32t, "pdosc_lof")
+        .unwrap();
+    let frac = builder
+        .build_float_mul(lof, f32t.const_float(2.0f64.powi(-21)), "pdosc_frac")
+        .unwrap();
+    pd_tab_lerp(module, builder, f32t, i32t, idx, frac)
+}
+
+/// Cycle 105: Pd's `cos~` of one input sample (`d_osc.h` COSPERF): `t = in * 2048.f`, index =
+/// floor(t) mod 2048, fraction = t - floor(t), then the table lerp. floor without a libm call:
+/// `i = fptosi.sat(t)`, minus one when `(float)i > t`. Pd's own index is only defined while
+/// |t| < 2^19 (its 3*2^19 offset); pdlang's while |t| < 2^24.
+pub(super) fn pd_cos_out<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    x: FloatValue<'ctx>,
+) -> FloatValue<'ctx> {
+    let t = builder
+        .build_float_mul(x, f32t.const_float(PD_COSTABSIZE as f64), "pdcos_t")
+        .unwrap();
+    let sat = module
+        .get_function("llvm.fptosi.sat.i32.f32")
+        .unwrap_or_else(|| {
+            let ty = i32t.fn_type(&[f32t.into()], false);
+            module.add_function("llvm.fptosi.sat.i32.f32", ty, None)
+        });
+    let i0 = builder
+        .build_call(sat, &[t.into()], "pdcos_i0")
+        .unwrap()
+        .try_as_basic_value()
+        .basic()
+        .unwrap()
+        .into_int_value();
+    let f0 = builder
+        .build_signed_int_to_float(i0, f32t, "pdcos_f0")
+        .unwrap();
+    let above = builder
+        .build_float_compare(inkwell::FloatPredicate::OGT, f0, t, "pdcos_above")
+        .unwrap();
+    let im1 = builder
+        .build_int_sub(i0, i32t.const_int(1, false), "pdcos_im1")
+        .unwrap();
+    let i = builder
+        .build_select(above, im1, i0, "pdcos_i")
+        .unwrap()
+        .into_int_value();
+    let fi = builder
+        .build_signed_int_to_float(i, f32t, "pdcos_fi")
+        .unwrap();
+    let frac = builder.build_float_sub(t, fi, "pdcos_frac").unwrap();
+    let idx = builder
+        .build_and(i, i32t.const_int((PD_COSTABSIZE - 1) as u64, false), "pdcos_idx")
+        .unwrap();
+    pd_tab_lerp(module, builder, f32t, i32t, idx, frac)
 }
 
 /// Cycle 104: `llvm.rint.f32` (round to nearest, ties to even, in the default rounding mode),

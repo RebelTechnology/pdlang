@@ -980,7 +980,15 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     let scale = b
                         .build_float_div(f64t.const_float(4294967296.0), sr, "two32_over_sr")
                         .unwrap();
-                    let inc = if self.pd_cells.contains(cell) {
+                    // Cycle 105 (B105 step 2): in a pd-mode module (Pd's cosine table present) an
+                    // osc~'s cell takes the same pd step (`rt.rs` lists only phasor~ cells).
+                    let pd_osc_cell = self.module.get_global(PD_COSTAB).is_some()
+                        && self
+                            .q
+                            .osc_cells
+                            .iter()
+                            .any(|(n, c)| c == cell && !self.q.phasor_nodes.contains(n));
+                    let inc = if self.pd_cells.contains(cell) || pd_osc_cell {
                         // Cycle 104: Pd's step, rint((float)(f * (float)(1/sr)) * 2^32) mod 2^32.
                         freq_to_inc_pd(self.module, b, f32t, i32t, sr, x)
                     } else {

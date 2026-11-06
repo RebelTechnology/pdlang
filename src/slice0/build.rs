@@ -905,16 +905,27 @@ fn build_graph_module_inner<'ctx>(
     let two32 = f64t.const_float(4294967296.0);
     // Cycle 104 (B105 step 1): under `-fcompat=pd` a phasor~ slot takes Pd's step
     // (docs/DESIGN-compat.md); osc~ slots, and every slot in hvcc mode, are unchanged.
+    // Cycle 105 (B105 step 2): an osc~ slot takes the same pd step (Pd's osc~ step in table
+    // units is 2048 times phasor~'s, d_osc.c:254), and the module gets Pd's cosine table, whose
+    // presence makes every osc~ / cos~ lowering read it (kernels.rs `PD_COSTAB`).
     let pd_slot: Vec<bool> = oscs_order
         .iter()
         .map(|(ni, _)| {
             patch.compat == pdparse::CompatMode::Pd
                 && patch
                     .node(*ni)
-                    .map(|n| n.name == "phasor~")
+                    .map(|n| n.name == "phasor~" || n.name == "osc~")
                     .unwrap_or(false)
         })
         .collect();
+    if patch.compat == pdparse::CompatMode::Pd
+        && patch
+            .nodes
+            .iter()
+            .any(|n| n.name == "osc~" || n.name == "cos~")
+    {
+        emit_pd_cos_table(&module);
+    }
     let incs: Vec<IntValue> = oscs_order
         .iter()
         .enumerate()
