@@ -612,6 +612,24 @@ fn build_queue_with(
             });
         }
     }
+    // Cycle 108 (w2-pipebang, B105 (n)): under -fcompat=pd, the delays of a user `pipe` take Pd's `pipe_list`
+    // (a bang sends the stored float; qsim.rs `pd_pipe_msg`). A `pipe` inside an expanded abstraction (makenote's)
+    // has another origin and keeps hvcc's `__delay`.
+    let pd_pipe: HashSet<u32> = if patch.compat == crate::pdparse::CompatMode::Pd {
+        delays
+            .iter()
+            .enumerate()
+            .filter(|(_, dl)| {
+                patch
+                    .node(dl.origin)
+                    .map(|o| o.kind == NodeKind::Object && o.name == "pipe")
+                    .unwrap_or(false)
+            })
+            .map(|(i, _)| i as u32)
+            .collect()
+    } else {
+        HashSet::new()
+    };
     let mut inits: Vec<usize> = p
         .nodes
         .iter()
@@ -709,6 +727,7 @@ fn build_queue_with(
             } else {
                 None
             },
+            pd_pipe: pd_pipe.clone(),
         };
         // Cycle 59 (B67): every message-driven `sig~` / frequency-driven `osc~` (a control edge into it) gets
         // its state cell FIRST, in node order, so it exists even if no dispatch reaches it. Its init value:
@@ -1183,6 +1202,12 @@ fn build_queue_with(
     }
     for (d, b) in bound.iter().enumerate() {
         delays[d].bound = *b;
+        // Cycle 108 (w2-pipebang): Pd flushes a pipe newest first (`x_time.c:618-621`, a LIFO hang list); the
+        // queue's Flush walks the slots, which is the same order only while at most one message is pending.
+        if pd_pipe.contains(&(d as u32)) && delays[d].flushed && *b > 1 {
+            let n = patch.node(delays[d].origin).expect("delay origin");
+            return Err(cerr(n, PD_PIPE_FLUSH_REFUSAL));
+        }
     }
     let nflush = delays.iter().filter(|d| d.flushed).count();
     let host_nodes = if targets.iter().any(|t| t.host.is_some()) {

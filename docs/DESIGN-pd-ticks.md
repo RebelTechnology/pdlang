@@ -274,3 +274,46 @@ acts at once on the cells: a jump or stop shows from the next sample, a ramp wai
 (the message object) is unchanged. A float into `line~`'s right inlet alone is handled as hvcc's queue handles it
 (`qsim.rs`: `sLine_onMessage` ignores the inlet), not as Pd's `x_inletvalue`; whether a corpus row sends one was not
 checked.
+
+## `pipe` bang as built (cycle 108, w2-pipebang, B105 (n))
+
+Evidence: `harness/evidence/pdpipe-cycle108/RESULTS.md`. Pd 0.56-5 (pure-data `f009fd8d`), `src/x_time.c`:
+
+- **Slots.** `pipe_new` (`:437-515`): the last creation arg is the delay (`:446-458`, a non-float is an error and 0);
+  every arg before it is one typed slot with its own outlet (a float, or `s` / `p` / `f` for symbol / pointer / float
+  slots initialised to `symbol` / an empty pointer / 0, `:476-509`), slot i > 0 with its own inlet. No slot args:
+  one float slot holding 0 (`:459-464`). The rightmost inlet is a float inlet for the delay (`:511`).
+- **Bang.** `pipe` has only a list method (`pipe_setup`, `:646`), so a bang is `pipe_list` with no atoms
+  (`pd_defaultbang`, `m_class.c:303-308`): nothing is stored and a copy of EVERY slot's stored value is scheduled at
+  the current delay (`:597-615`). `pipe 1 2 5` answers a bang with the stored 1 and 2 (or whatever later lists or
+  the slot inlets stored), sent right to left (`hang_tick`, `:529-559`). A symbol slot sends its stored symbol.
+- **Float / list / symbol.** A float or a symbol arrives as a one-atom list (`pd_defaultfloat` / `pd_defaultsymbol`,
+  `m_class.c:338-366`). `pipe_list` (`:563-616`): an atom past the slots sets the delay first (`:573-578`), then
+  atom i is stored in slot i converted to the slot's type (`:580-598`, `atom_getfloat`: a symbol into a float slot stores 0,
+  `m_atom.c:13-17`), then the whole slot vector is scheduled. Any other selector has no method (an error, nothing
+  scheduled, `m_class.c:298-301`).
+- **flush / clear.** `pipe_flush` (`:618-621`) ticks the head of the hang list until it is empty; `pipe_list` pushes
+  at the head (`:611-612`), so the NEWEST message goes first (hvcc's `__delay` walks its slots). `clear` (`:623-631`)
+  frees every pending message.
+- **Delay inlet.** A float sets `x_deltime`; a bang, a symbol or a list of two or more atoms is `inlet_wrong`
+  (`m_obj.c:84-88`, `:1006-1009`): an error and no change (hvcc takes a list's element 0). A negative or NaN delay
+  is 0 (`x_deltime >= 0 ? x_deltime : 0`, `:615`).
+
+What changed (pd mode only; hvcc mode is the same IR as master):
+
+- **Run-time queue** (`control/qsim.rs` `pd_pipe_msg`, `control/build_queue.rs`): a user `pipe`'s `__delay`
+  (`QSim::pd_pipe`) keeps its one float slot in a state cell of the `__delay` node (init 0). Inlet 0: a bang loads
+  the cell and schedules it as a float; a float or an all-float list stores atom 0 (atom 1 first is a `SetMs`) and
+  schedules it; `flush` / `clear` as before. Inlet 1: a lone float is a `SetMs`, anything else nothing. No new IR:
+  `Let` / `Load` / `Store` / `Sched` are the existing statements. makenote.pd's inner `pipe` (another origin) keeps
+  hvcc's `__delay`.
+- **Timed path** (`control/timed.rs` `pd_pipe_send`): the same rule on the compile-time queue (the stored float is a
+  compile-time value), and `flush` sends the newest first. The timed path keeps hvcc's timing in pd mode (PLAN D110).
+- **The static schedule** never lowers `pipe` (section "Step 1 as built", corrections), so nothing changes there.
+- **Refused in pd mode**, with a clang-style error naming the `pipe`: any other message into the left inlet (a symbol,
+  `list ...` with a symbol, `stop`, ...; `PD_PIPE_MSG_REFUSAL`) and, on the queue, a `flush` of a pipe that may hold
+  more than one message (`PD_PIPE_FLUSH_REFUSAL`; slot order and Pd's newest-first order agree only for one).
+  A pipe with more than one creation arg (several slots) stays refused in both modes, as before.
+
+Measured: j106h, j106b and the fresh probes p2-p4 are inf vs libpd at 48 and 44.1 kHz, block 64; p1 (a 2-slot
+pipe) is refused (`RESULTS.md`).

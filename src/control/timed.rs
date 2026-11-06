@@ -59,7 +59,9 @@ pub const TIMED_BOUND_REFUSAL: &str = "the timed schedule is too large to tabula
      holds) and needs the run-time queue";
 pub const TIMED_INLET_REFUSAL: &str = "has no such inlet on the timed path";
 
-const TIMED_NEW: [&str; 13] = [
+const TIMED_NEW: [&str; 14] = [
+    // Cycle 108 (w2-pipebang): pd mode's `pipe` (never produced in hvcc mode).
+    PD_PIPE_MSG_REFUSAL,
     TIMED_QUEUE_REFUSAL,
     TIMED_SLOTS_REFUSAL,
     TIMED_FLUSH_REFUSAL,
@@ -669,6 +671,8 @@ struct TDelay {
     /// The delay in ms; hvcc stores `ms2samples(ms)` at set time, the same value.
     ms: f32,
     slots: [Option<usize>; HV_DELAY_SLOTS],
+    /// Cycle 108 (w2-pipebang): a pd-mode `pipe`'s stored float (`pipe_new`: 0, `x_time.c:458-463`).
+    stored: f32,
 }
 
 /// hvcc's queue + every `__delay` / `timer` state, with symbolic timestamps.
@@ -705,7 +709,53 @@ impl<'a> Sim<'a> {
         Ok(self.tq().delays.entry(n.index).or_insert(TDelay {
             ms,
             slots: [None; HV_DELAY_SLOTS],
+            stored: 0.0,
         }))
+    }
+
+    /// Cycle 108 (w2-pipebang, B105 (n)): a user `pipe` under `-fcompat=pd` takes Pd's `pipe_list` (`x_time.c`);
+    /// a `pipe` of an expanded abstraction (makenote.pd's) keeps hvcc's `__delay`.
+    fn pd_pipe(&self, n: &Node) -> bool {
+        self.patch.compat == crate::pdparse::CompatMode::Pd
+            && n.kind == NodeKind::Object
+            && n.name == "pipe"
+            && !self.syn_origin.contains_key(&n.index)
+    }
+
+    /// Cycle 108 (w2-pipebang): a message into a pd-mode `pipe` (see qsim.rs `pd_pipe_msg` for the rule and its
+    /// Pd source lines): a bang schedules the stored float; a float or an all-float list stores atom 0 (atom 1
+    /// first sets the delay) and schedules it; `flush` sends the newest first; inlet 1 takes a float only.
+    fn pd_pipe_send(
+        &mut self,
+        n: &Node,
+        inlet: usize,
+        msg: &[MAtom],
+        depth: usize,
+    ) -> Result<(), String> {
+        match (inlet, msg) {
+            (0, [MAtom::Sym(s)]) if s == "flush" => self.tflush(n, depth),
+            (0, [MAtom::Sym(s)]) if s == "clear" => self.tclear(n),
+            (0, [MAtom::Bang]) => {
+                let v = self.tdelay(n)?.stored;
+                self.tschedule(n, &[MAtom::F(v)])
+            }
+            (0, [MAtom::F(a), rest @ ..]) if rest.iter().all(|x| matches!(x, MAtom::F(_))) => {
+                if let Some(MAtom::F(ms)) = rest.first() {
+                    timed_ms_ok(n, *ms)?;
+                    self.tdelay(n)?.ms = *ms;
+                }
+                self.tdelay(n)?.stored = *a;
+                self.tschedule(n, &[MAtom::F(*a)])
+            }
+            (0, _) => Err(cerr(n, PD_PIPE_MSG_REFUSAL)),
+            (1, [MAtom::F(v)]) => {
+                timed_ms_ok(n, *v)?;
+                self.tdelay(n)?.ms = *v;
+                Ok(())
+            }
+            (1, _) => Ok(()),
+            _ => Err(cerr(n, TIMED_INLET_REFUSAL)),
+        }
     }
 
     /// `cDelay_onMessage` inlet 0 `clear` (HvControlDelay.c:42-50).
@@ -759,7 +809,19 @@ impl<'a> Sim<'a> {
             return Err(cerr(n, TIMED_FLUSH_REFUSAL));
         }
         self.tq().flushing.insert(n.index);
-        for i in 0..HV_DELAY_SLOTS {
+        let mut order: Vec<usize> = (0..HV_DELAY_SLOTS).collect();
+        if self.pd_pipe(n) {
+            // Cycle 108 (w2-pipebang): Pd's `pipe_flush` (`x_time.c:618-621`) ticks the head of its hang list, the
+            // NEWEST pending message first (`pipe_list` pushes at the head, `:610-611`).
+            let slots = self.tdelay(n)?.slots;
+            let st = self.tq.as_ref().expect("timed state");
+            let seqs: Vec<u64> = slots
+                .iter()
+                .map(|s| s.map(|q| st.q[q].seq).unwrap_or(0))
+                .collect();
+            order.sort_by_key(|i| std::cmp::Reverse(seqs[*i]));
+        }
+        for i in order {
             let q = match self.tdelay(n)?.slots[i] {
                 Some(q) => q,
                 None => continue,
@@ -820,6 +882,10 @@ impl<'a> Sim<'a> {
                     }
                     _ => return Err(cerr(n, TIMED_INLET_REFUSAL)),
                 }
+                Ok(true)
+            }
+            "pipe" if self.pd_pipe(n) => {
+                self.pd_pipe_send(n, inlet, msg, depth)?;
                 Ok(true)
             }
             "pipe" => {
