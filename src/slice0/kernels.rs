@@ -428,7 +428,7 @@ pub(super) fn pd_conv43<'ctx>(
 }
 
 /// Cycle 105: split a step `x43 = in * conv` in 2^-43-cycle units (f32) as Pd's double add rounds
-/// it (to the nearest unit, ties to even, `llvm.rint.f32`) into (`inc` = the bits above the low
+/// it (to the nearest unit, ties to even; call-free since cycle 108, [`rint_f32`]) into (`inc` = the bits above the low
 /// 11, mod 2^32; `steplo` = the low 11 bits). `wide` (init / message time, any frequency) goes
 /// through i64; the per-sample form splits in float (exact: whole cycles removed, x43 / 2048 and
 /// its floor), with no 64-bit conversion, for any finite frequency below
@@ -516,7 +516,10 @@ pub(super) fn pd_osc_split<'ctx>(
         .build_float_mul(q, f32t.const_float(2048.0), "pdoss_x43r")
         .unwrap();
     let xl = builder.build_float_sub(x43r, base, "pdoss_xl").unwrap();
-    let rl = rint_f32(module, builder, f32t, xl, "pdoss_rl");
+    // Cycle 108: xl is in [0, 2048] (q >= floor(q), and rounding is monotone, so the f32
+    // difference is >= +0 and at most 2048), or NaN for a non-finite step: the two-instruction
+    // non-negative rint applies (rint_f32_small_nonneg).
+    let rl = rint_f32_small_nonneg(builder, f32t, xl, "pdoss_rl");
     let l = builder
         .build_float_to_signed_int(rl, i32t, "pdoss_l")
         .unwrap();
@@ -708,18 +711,21 @@ pub(super) fn pd_cos_out<'ctx>(
     pd_tab_lerp(module, builder, f32t, i32t, idx, frac)
 }
 
-/// Cycle 104: `llvm.rint.f32` (round to nearest, ties to even, in the default rounding mode),
-/// declared lazily so a module without a pd-mode phasor~ declares nothing new.
-pub(super) fn rint_f32<'ctx>(
+/// 2^23: the smallest f32 magnitude at which every f32 is an integer (the unit is the ulp).
+const RINT_MAGIC: f64 = 8388608.0;
+
+/// A one-argument f32 intrinsic (`llvm.fabs.f32`), declared lazily.
+fn intr1_f32<'ctx>(
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
     f32t: inkwell::types::FloatType<'ctx>,
+    iname: &str,
     v: FloatValue<'ctx>,
     name: &str,
 ) -> FloatValue<'ctx> {
-    let func = module.get_function("llvm.rint.f32").unwrap_or_else(|| {
+    let func = module.get_function(iname).unwrap_or_else(|| {
         let ty = f32t.fn_type(&[f32t.into()], false);
-        module.add_function("llvm.rint.f32", ty, None)
+        module.add_function(iname, ty, None)
     });
     builder
         .build_call(func, &[v.into()], name)
@@ -728,6 +734,87 @@ pub(super) fn rint_f32<'ctx>(
         .basic()
         .unwrap()
         .into_float_value()
+}
+
+/// `llvm.copysign.f32(mag, sgn)`, declared lazily.
+fn copysign_f32<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    mag: FloatValue<'ctx>,
+    sgn: FloatValue<'ctx>,
+    name: &str,
+) -> FloatValue<'ctx> {
+    let func = module.get_function("llvm.copysign.f32").unwrap_or_else(|| {
+        let ty = f32t.fn_type(&[f32t.into(), f32t.into()], false);
+        module.add_function("llvm.copysign.f32", ty, None)
+    });
+    builder
+        .build_call(func, &[mag.into(), sgn.into()], name)
+        .unwrap()
+        .try_as_basic_value()
+        .basic()
+        .unwrap()
+        .into_float_value()
+}
+
+/// Cycle 108 (w3-osccost): round to nearest, ties to even, with no libm call: the same value as
+/// `llvm.rint.f32` in the default rounding mode for EVERY f32, +-0, +-inf and NaN included (cycle
+/// 104 called `llvm.rint.f32`, a newlib `rintf` call per sample on thumbv7em and an x86-64 libm
+/// call without SSE4.1). For `|v| < 2^23`, `c = copysign(2^23, v)`: `v + c` has magnitude in
+/// [2^23, 2^24], where the f32 unit is 1, so the add rounds `v` to an integer, nearest, ties to
+/// even (2^23 is even, so the parity of `v + c` is that of the result); `(v + c) - c` is then
+/// exact (two integers below 2^25 that differ by at most 2^23). The final copysign gives `rint`'s
+/// sign of a zero result (`rint(-0.3) = -0`). `|v| >= 2^23` (already an integer), +-inf and NaN
+/// (the compare is false) return `v` unchanged. No fast-math flags (C2): LLVM must not reassociate
+/// the add and subtract. Proven against `f32::round_ties_even` in pdosc_cycle105_tests.rs.
+pub(super) fn rint_f32<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    v: FloatValue<'ctx>,
+    name: &str,
+) -> FloatValue<'ctx> {
+    let a = intr1_f32(module, builder, f32t, "llvm.fabs.f32", v, "rint_abs");
+    let small = builder
+        .build_float_compare(
+            inkwell::FloatPredicate::OLT,
+            a,
+            f32t.const_float(RINT_MAGIC),
+            "rint_small",
+        )
+        .unwrap();
+    let c = copysign_f32(
+        module,
+        builder,
+        f32t,
+        f32t.const_float(RINT_MAGIC),
+        v,
+        "rint_c",
+    );
+    let s = builder.build_float_add(v, c, "rint_s").unwrap();
+    let d = builder.build_float_sub(s, c, "rint_d").unwrap();
+    let r = copysign_f32(module, builder, f32t, d, v, "rint_r");
+    builder
+        .build_select(small, r, v, name)
+        .unwrap()
+        .into_float_value()
+}
+
+/// Cycle 108 (w3-osccost): [`rint_f32`] for a `v` known to be in [0, 2^23] or NaN (with +0 for a
+/// zero): `(v + 2^23) - 2^23`, two instructions. In [0, 2^23] the sum is in [2^23, 2^24] (unit 1),
+/// so it is `rint(v) + 2^23` exactly and the subtract is exact; NaN stays NaN. The only caller is
+/// the per-sample osc~ split ([`pd_osc_split`]), whose `xl` is in [0, 2048] (see there). Outside
+/// that range it is NOT rint (a negative `v` above -2^23 is not rounded).
+pub(super) fn rint_f32_small_nonneg<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    v: FloatValue<'ctx>,
+    name: &str,
+) -> FloatValue<'ctx> {
+    let c = f32t.const_float(RINT_MAGIC);
+    let s = builder.build_float_add(v, c, "rintp_s").unwrap();
+    builder.build_float_sub(s, c, name).unwrap()
 }
 
 /// Cycle 104: Pd's per-sample phase step `conv = (float)(1./sr)` scaled to the 2^-32 grid:
@@ -750,7 +837,7 @@ pub(super) fn pd_conv32<'ctx>(
 }
 
 /// Cycle 104: a step on the 2^-32 grid from `x = in * conv * 2^32` (f32), as Pd's double add
-/// `dphase += in * conv` rounds it: to the NEAREST unit, ties to even (`llvm.rint.f32`). A tie
+/// `dphase += in * conv` rounds it: to the NEAREST unit, ties to even ([`rint_f32`]). A tie
 /// (only when |in * conv| < 2^-9) rounds the SUM to even in Pd; with the phase even (it starts at
 /// 0 and an even phase plus an even step stays even) that is the same; docs/DESIGN-compat.md.
 /// `wide`: convert through i64 and wrap mod 2^32 (any frequency; init / message time), else a

@@ -405,3 +405,219 @@ fn pd_mode_synthetic_fma_key_is_not_a_cos_root() {
     let pd = ir(text, CompatMode::Pd);
     assert!(pd.contains(kernels::PD_COSTAB));
 }
+
+// ---- Cycle 108 (w3-osccost): the call-free rint of pd mode's phase grids ----
+
+/// Which emitted rounding a [`RintJit`] runs.
+#[derive(Clone, Copy)]
+enum RintKind {
+    /// `kernels::rint_f32`, the general form (pd_step, the wide osc~ split).
+    General,
+    /// `kernels::rint_f32_small_nonneg` (the per-sample osc~ split, v in [0, 2048]).
+    Nonneg,
+}
+
+/// JIT `void map(const float *in, float *out, i64 n)` applying the emitted rounding to each
+/// element, at codegen level `opt`; returns `f(in) -> out`.
+fn rint_jit(kind: RintKind, opt: inkwell::OptimizationLevel) -> impl Fn(&[f32]) -> Vec<f32> {
+    use inkwell::targets::{InitializationConfig, Target};
+    Target::initialize_native(&InitializationConfig::default()).expect("native target");
+    let ctx: &'static Context = Box::leak(Box::new(Context::create()));
+    let m = ctx.create_module("rint108");
+    let b = ctx.create_builder();
+    let f32t = ctx.f32_type();
+    let i64t = ctx.i64_type();
+    let ptrt = ctx.ptr_type(inkwell::AddressSpace::default());
+    let fty = ctx
+        .void_type()
+        .fn_type(&[ptrt.into(), ptrt.into(), i64t.into()], false);
+    let f = m.add_function("map", fty, None);
+    let entry = ctx.append_basic_block(f, "entry");
+    let body = ctx.append_basic_block(f, "body");
+    let done = ctx.append_basic_block(f, "done");
+    b.position_at_end(entry);
+    let n = f.get_nth_param(2).unwrap().into_int_value();
+    let z = b
+        .build_int_compare(IntPredicate::EQ, n, i64t.const_zero(), "z")
+        .unwrap();
+    b.build_conditional_branch(z, done, body).unwrap();
+    b.position_at_end(body);
+    let i = b.build_phi(i64t, "i").unwrap();
+    i.add_incoming(&[(&i64t.const_zero(), entry)]);
+    let iv = i.as_basic_value().into_int_value();
+    let pin = f.get_nth_param(0).unwrap().into_pointer_value();
+    let pout = f.get_nth_param(1).unwrap().into_pointer_value();
+    let src = unsafe { b.build_in_bounds_gep(f32t, pin, &[iv], "src").unwrap() };
+    let dst = unsafe { b.build_in_bounds_gep(f32t, pout, &[iv], "dst").unwrap() };
+    let v = b.build_load(f32t, src, "v").unwrap().into_float_value();
+    let r = match kind {
+        RintKind::General => kernels::rint_f32(&m, &b, f32t, v, "r"),
+        RintKind::Nonneg => kernels::rint_f32_small_nonneg(&b, f32t, v, "r"),
+    };
+    b.build_store(dst, r).unwrap();
+    let i1 = b.build_int_add(iv, i64t.const_int(1, false), "i1").unwrap();
+    i.add_incoming(&[(&i1, body)]);
+    let more = b
+        .build_int_compare(IntPredicate::ULT, i1, n, "more")
+        .unwrap();
+    b.build_conditional_branch(more, body, done).unwrap();
+    b.position_at_end(done);
+    b.build_return(None).unwrap();
+    m.verify().expect("verifies");
+    let ir = m.print_to_string().to_string();
+    assert!(!ir.contains("llvm.rint"), "call-free rint must not use llvm.rint:\n{}", ir);
+    let ee = m.create_jit_execution_engine(opt).expect("jit engine");
+    type MapFn = unsafe extern "C" fn(*const f32, *mut f32, i64);
+    let mf = unsafe { ee.get_function::<MapFn>("map") }.expect("map");
+    let raw = unsafe { mf.into_raw() };
+    std::mem::forget(ee);
+    move |xs: &[f32]| {
+        let mut out = vec![0.0f32; xs.len()];
+        unsafe { raw(xs.as_ptr(), out.as_mut_ptr(), xs.len() as i64) };
+        out
+    }
+}
+
+/// Bit-exact against `f32::round_ties_even` (Rust's rint; NaN compared as NaN).
+fn check_rint(f: &dyn Fn(&[f32]) -> Vec<f32>, xs: &[f32], what: &str) -> usize {
+    let got = f(xs);
+    for (x, g) in xs.iter().zip(&got) {
+        let w = x.round_ties_even();
+        let ok = if w.is_nan() {
+            g.is_nan()
+        } else {
+            g.to_bits() == w.to_bits()
+        };
+        assert!(ok, "{}: rint({:e} = {:#010x}) got {:e} ({:#010x}) want {:e}", what, x, x.to_bits(), g, g.to_bits(), w);
+    }
+    xs.len()
+}
+
+/// The edge values: +-0, ties at every scale, the 2^23 / 2^24 edges, subnormals, inf, NaN.
+fn rint_edges() -> Vec<f32> {
+    let mut v = vec![
+        0.0f32,
+        -0.0,
+        0.5,
+        -0.5,
+        1.5,
+        -1.5,
+        2.5,
+        -2.5,
+        0.49999997,
+        -0.49999997,
+        0.50000006,
+        1.0,
+        2047.5,
+        2048.0,
+        2046.5,
+        8388607.5,
+        -8388607.5,
+        8388607.0,
+        8388608.0,
+        -8388608.0,
+        8388609.0,
+        16777215.0,
+        16777216.0,
+        4294967296.0,
+        -2147483648.0,
+        f32::MIN_POSITIVE,
+        -f32::MIN_POSITIVE,
+        f32::from_bits(1),
+        f32::from_bits(0x8000_0001),
+        f32::MAX,
+        f32::MIN,
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+        f32::NAN,
+        -f32::NAN,
+    ];
+    // Every k + 0.5 tie and its neighbours for k in [-4096, 4096].
+    for k in -4096i32..=4096 {
+        let t = k as f32 + 0.5;
+        v.extend([t, f32::from_bits(t.to_bits() + 1), f32::from_bits(t.to_bits() - 1)]);
+    }
+    v
+}
+
+#[test]
+fn rint_callfree_matches_rint_on_edges_and_a_sample() {
+    use inkwell::OptimizationLevel as O;
+    for opt in [O::None, O::Aggressive] {
+        let f = rint_jit(RintKind::General, opt);
+        check_rint(&f, &rint_edges(), "edges");
+        // Every bit pattern with stride 65521 (a prime) from 0..2^32, plus each one's 3 upper neighbours.
+        let mut xs = Vec::new();
+        let mut b: u64 = 0;
+        while b < (1u64 << 32) {
+            for d in 0..4u64 {
+                xs.push(f32::from_bits(((b + d) & 0xFFFF_FFFF) as u32));
+            }
+            b += 65521;
+        }
+        check_rint(&f, &xs, "stride sample");
+        // Exhaustive on the binades where f32 has fraction bits down to 1/2 or 1/4 and 2^23 itself:
+        // |x| in [2^21, 2^24) (ties at every other value), both signs.
+        let lo = 2097152.0f32.to_bits();
+        let hi = 16777216.0f32.to_bits();
+        for sign in [0u32, 0x8000_0000] {
+            let xs: Vec<f32> = (lo..hi).map(|b| f32::from_bits(b | sign)).collect();
+            check_rint(&f, &xs, "exhaustive [2^21, 2^24)");
+        }
+    }
+}
+
+#[test]
+fn rint_small_nonneg_matches_rint_on_the_osc_split_range() {
+    use inkwell::OptimizationLevel as O;
+    for opt in [O::None, O::Aggressive] {
+        let f = rint_jit(RintKind::Nonneg, opt);
+        let mut e: Vec<f32> = rint_edges()
+            .into_iter()
+            .filter(|x| x.is_nan() || (*x >= 0.0 && x.is_sign_positive() && *x <= 8388608.0))
+            .collect();
+        e.push(f32::NAN);
+        check_rint(&f, &e, "nonneg edges");
+        // Exhaustive on [256, 2048] (the per-sample split's top binades, all its ties) and
+        // strided over [0, 256).
+        let xs: Vec<f32> = (256.0f32.to_bits()..=2048.0f32.to_bits())
+            .map(f32::from_bits)
+            .collect();
+        check_rint(&f, &xs, "exhaustive [256, 2048]");
+        let xs: Vec<f32> = (0..256.0f32.to_bits())
+            .step_by(97)
+            .map(f32::from_bits)
+            .collect();
+        check_rint(&f, &xs, "stride [0, 256)");
+    }
+}
+
+/// The full proof (every f32 for the general form, every f32 in [0, 2^23] for the non-negative
+/// one); minutes in a debug build. Run with
+/// `ci/container.sh run bash -c 'cd Project && cargo test --release rint_exhaustive -- --ignored'`.
+#[test]
+#[ignore]
+fn rint_exhaustive_all_f32() {
+    use inkwell::OptimizationLevel as O;
+    let g = rint_jit(RintKind::General, O::Aggressive);
+    let p = rint_jit(RintKind::Nonneg, O::Aggressive);
+    let chunk = 1u64 << 24;
+    let mut n = 0usize;
+    let mut s = 0u64;
+    while s < (1u64 << 32) {
+        let xs: Vec<f32> = (s..s + chunk).map(|b| f32::from_bits(b as u32)).collect();
+        n += check_rint(&g, &xs, "all f32");
+        s += chunk;
+    }
+    assert_eq!(n, 1usize << 32);
+    let top = 8388608.0f32.to_bits() as u64;
+    let mut m = 0usize;
+    let mut s = 0u64;
+    while s <= top {
+        let e = (s + chunk).min(top + 1);
+        let xs: Vec<f32> = (s..e).map(|b| f32::from_bits(b as u32)).collect();
+        m += check_rint(&p, &xs, "all f32 in [0, 2^23]");
+        s = e;
+    }
+    eprintln!("rint_exhaustive_all_f32: general {} values, nonneg {} values, all equal to rint", n, m);
+}
