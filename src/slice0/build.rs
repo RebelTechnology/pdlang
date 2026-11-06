@@ -794,6 +794,8 @@ fn build_graph_module_inner<'ctx>(
             let tb = &dp.tables[*t];
             let cap = match tb.bare {
                 Some(n) => n as u64,
+                // Cycle 105 (B105 step 4): a pd-mode table holds Pd's c_n + 1 samples (delay.rs `pd_cap_at`).
+                None if tb.pd => pd_cap_at(max_sr, tb.wms),
                 None => delay_size_at(max_sr, tb.wms),
             };
             if cap > DELAY_MAX_CAP as u64 {
@@ -1473,6 +1475,19 @@ fn build_graph_module_inner<'ctx>(
                 sizes.push((i32t.const_int(n as u64, false), f32t.const_float(n as f64)));
                 continue;
             }
+            if tb.pd {
+                // Cycle 105 (B105 step 4): Pd's delwrite~ length (delay.rs `pd_size_ir`).
+                sizes.push(pd_size_ir(
+                    &builder,
+                    f32t,
+                    i32t,
+                    srf,
+                    tb.wms,
+                    del_caps[ti],
+                    ti,
+                ));
+                continue;
+            }
             let n = builder
                 .build_float_mul(
                     sr1k,
@@ -1519,6 +1534,11 @@ fn build_graph_module_inner<'ctx>(
                 .position(|t| *t == rd.table)
                 .expect("table used");
             let (size, sizef) = sizes[ti];
+            if let Some(p) = rd.pd {
+                // Cycle 105 (B105 step 4): Pd's delay rule (delay.rs `pd_head_ir`).
+                r0s.push(pd_head_ir(&module, &builder, f32t, i32t, srf, p, size, k));
+                continue;
+            }
             let d0 = builder
                 .build_float_mul(
                     sr1k,

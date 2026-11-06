@@ -16,7 +16,7 @@ pub(super) const DELAY_MAX_CAP: u32 = 1 << 24;
 /// Cycle 105 (B105 step 4): true once `build.rs` lowers a pd-mode table with `pd_cap_at` / `pd_size_ir` /
 /// `pd_head_ir` (`harness/evidence/pddelay-cycle105/build-rs-hook.patch`, which also sets this; `build.rs` was
 /// another worker's file in cycle 105). While false, `-fcompat=pd` keeps hvcc's delay rules (no half-on mode).
-pub(super) const PD_DELAY_LOWERED: bool = false;
+pub(super) const PD_DELAY_LOWERED: bool = true;
 
 /// One `delwrite~ <name> <ms>` table (cycle 32, R25 / Plan D62).
 #[derive(Debug, Clone)]
