@@ -159,8 +159,19 @@ fn dev(args: &[String]) -> u8 {
                     return EXIT_USAGE;
                 }
             };
+            // Cycle 112 (D1): `-fcompat=` as the render commands (default pdlang), so a caller that explains an
+            // hvcc-mode emit (harness/plib/plib_report.py) asks in hvcc mode.
+            let (rest, compat) = match split_compat(&rest) {
+                Ok(x) => x,
+                Err(e) => {
+                    eprintln!("{}", e);
+                    return EXIT_USAGE;
+                }
+            };
             let Some(pd) = rest.get(3) else {
-                eprintln!("usage: pdlang dev queue-diag <file.pd> [--random-seed s1,..] [--all]");
+                eprintln!(
+                    "usage: pdlang dev queue-diag <file.pd> [--random-seed s1,..] [-fcompat=<mode>] [--all]"
+                );
                 return EXIT_USAGE;
             };
             let text = match std::fs::read_to_string(pd) {
@@ -184,6 +195,7 @@ fn dev(args: &[String]) -> u8 {
                 }
             };
             patch.random_seeds = seeds;
+            patch.compat = compat;
             // Cycle 67 (measurement only): `--all` lists EVERY refusal of the queue path (census).
             if rest.iter().skip(4).any(|a| a == "--all") {
                 for l in pdlang::slice0::queue_census(&patch) {
