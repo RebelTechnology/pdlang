@@ -897,6 +897,7 @@ pub(super) fn print_call_args<'ctx>(
 /// stores the chosen leaf's events: timestamp, template, and each `timer` value
 /// (`((float) now - (float) start) / ((float) sr / 1000)`, f32, control::timer_value).
 /// Leaves the builder in the join block.
+#[allow(clippy::too_many_arguments)]
 fn build_timed_init<'ctx>(
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,

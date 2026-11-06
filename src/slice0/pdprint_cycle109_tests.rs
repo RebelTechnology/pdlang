@@ -5,7 +5,7 @@
 //! out from Pd's own arithmetic (`pd_time`: `parent + 14112 * (double) ms`); hvcc mode keeps hvcc's stamps.
 
 use super::*;
-use crate::control::{pd_print_ts, pd_time, ControlPlan, TVal, PD_UNITS_PER_MS};
+use crate::control::{pd_print_ts, pd_time, ControlPlan, TVal};
 use crate::pdparse::CompatMode;
 use std::cell::RefCell;
 
@@ -155,7 +155,6 @@ fn pdprint_cycle109_reference_rule() {
     // `metro 7.7`: Pd's exact sum (369.6 per tick at 48 kHz), not hvcc's sum of truncated 369s.
     assert_eq!(chain(7.7, 5, 48000.0), 1848);
     assert_eq!(chain(7.7, 1, 48000.0), 369);
-    assert!(PD_UNITS_PER_MS == 14112.0);
 }
 
 #[test]
