@@ -1,6 +1,7 @@
 # DESIGN — Pd's 64-sample message tick and `line~`'s block ramp in pd mode (cycle 104, w3-ticks, B105 step 3; G6)
 
-Design only; nothing here is implemented. pd mode is `-fcompat=pd` (PLAN D110; the default `-fcompat=hvcc` keeps today's
+Status: section 6 step 1 (the static schedule) is implemented (cycle 105, w2-ticks1; "Step 1 as built" at the end);
+steps 2-5 are design only. pd mode is `-fcompat=pd` (PLAN D110; the default `-fcompat=hvcc` keeps today's
 output byte for byte). Evidence: `harness/evidence/pdticks-cycle104/` (`RESULTS.md` has the commands, the full table and the
 unknowns). Pd source: Pd 0.56-5, pure-data `f009fd8d` (the pin in `docs/TOOLCHAIN.md`); `file:line` below is in its `src/`.
 Background: `docs/RESEARCH-pd-vs-hvcc-kernels.md`, section "line~ (A) and message timing (A)".
@@ -167,7 +168,7 @@ paths whose Pd timing is unknown (host parameters) or keep hvcc's timing there w
 
 ## 6. Steps (one engineer session each)
 
-1. **Static schedule, rules T + X + O** (path 1): `A` / `TPT` in the ctx and the tick-start delivery under `-fcompat=pd`;
+1. **DONE (cycle 105).** **Static schedule, rules T + X + O** (path 1): `A` / `TPT` in the ctx and the tick-start delivery under `-fcompat=pd`;
    compile-time `s` per event, the table sorted by `(s, set order)`; the unit tests above; renders t01-t03, t05, t12, t14,
    t17, t21, t22 at their geometries, inf vs pd. `--compare-bin` hvcc mode 0 differing.
 2. **Run-time queue, rules T + X + O** (path 3): the f64 node time, `(s, insertion)` order, `s` from `QStmt::Sched` without
@@ -178,3 +179,25 @@ paths whose Pd timing is unknown (host parameters) or keep hvcc's timing there w
 4. **Research**: extend the pd driver to send host messages at chosen samples (an `harness/` change), measure host
    parameters and signal -> control timing in Pd, then decide paths 2 and 4.
 5. **Report**: the pdref corpus sweep with `--pdlang-arg -fcompat=pd`, before / after steps 1-3.
+
+## Step 1 as built (cycle 105, w2-ticks1)
+
+Evidence: `harness/evidence/pdticks-cycle105/RESULTS.md`. What changed:
+
+- `control/plan.rs`: the reference functions `pd_tpt(sr)`, `pd_time(parent, ms)`, `pd_effect(s, sr)` (section 4's
+  unit model; `pd_tpt` equals Pd's own value bit for bit at the twelve rates of `tpt.c`) and `pd_order`, the
+  `(s, set order)` selection (the same as `order_at` with hvcc's truncated sample replaced by `s`). Under
+  `-fcompat=pd`, a static-schedule plan with at least one dispatch and no timed part carries
+  `ControlPlan::pd_ticks` (per rank: `s` and the dispatch index); every other plan, and hvcc mode, has `None`.
+- `slice0/rt.rs` `build_ctl_rt`: with `pd_ticks`, the table is two private constants (`ctl_pd_sts` f64,
+  `ctl_pd_ord` i32) instead of the `ctl_sts` / `ctl_ord` state and the init-time `ms2samples` + O(D^2) selection;
+  the state holds `A` (0) and `TPT` (f64, `align 4`). The ramp lengths and phasor increments of the ops keep their
+  hvcc init arithmetic (rule L is step 3).
+- `slice0/abi.rs` `emit_block_loop`: with `pd_ticks`, a tick-start block (`now & 63 == 0`: `A += TPT`) precedes the
+  dispatch loop, whose test is `s < A`; at other samples the loop is skipped. The loop re-tests after each body, so a
+  dispatch whose `s` falls in the same tick (a `del 0` set by an earlier one) runs in that tick.
+- `docs/STATE-ABI.md` section "pd mode".
+
+Corrections to sections 2 and 6: `pipe` is not on the static schedule. A `pipe` -> `sig~` patch (t05) lowers on the
+run-time queue (path 3; `pipe` is a static-schedule relay only on the timed path), so t05 keeps hvcc's timing until
+step 2. Of the step-1 render list, t05 is the one row this step does not move (31.72 dB vs Pd, as hvcc).

@@ -291,10 +291,17 @@ pub(super) struct PdTickRt<'ctx> {
 }
 
 /// Cycle 105: an `align 4` f64 load (a pd-mode ctx f64 cell sits on a 4-byte slot boundary).
-pub(super) fn load_f64<'ctx>(builder: &Builder<'ctx>, p: PointerValue<'ctx>, nm: &str) -> FloatValue<'ctx> {
+pub(super) fn load_f64<'ctx>(
+    builder: &Builder<'ctx>,
+    p: PointerValue<'ctx>,
+    nm: &str,
+) -> FloatValue<'ctx> {
     let f64t = p.get_type().get_context().f64_type();
     let v = builder.build_load(f64t, p, nm).unwrap().into_float_value();
-    v.as_instruction().expect("a load").set_alignment(4).unwrap();
+    v.as_instruction()
+        .expect("a load")
+        .set_alignment(4)
+        .unwrap();
     v
 }
 

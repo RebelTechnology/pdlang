@@ -374,7 +374,8 @@ pub(super) fn emit_block_loop<'ctx>(
             let due = if let Some(a1) = pd_a {
                 let f64t = ctx.f64_type();
                 // SAFETY: 0 <= e < ndisp (checked in ev.check), inside the constant table.
-                let sp = unsafe { builder.build_in_bounds_gep(f64t, cl.sts, &[e], "pd.sp") }.unwrap();
+                let sp =
+                    unsafe { builder.build_in_bounds_gep(f64t, cl.sts, &[e], "pd.sp") }.unwrap();
                 let sv = builder
                     .build_load(f64t, sp, "pd.s")
                     .unwrap()

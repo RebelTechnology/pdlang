@@ -32,7 +32,10 @@ fn pdticks_cycle105_section1_table() {
     assert_eq!(one(16.0, 32000.0), 448);
     assert_eq!(one(16.0, 16000.0), 192);
     assert_eq!(one(16.0, 8000.0), 64);
-    // t05 (pipe 10) is t01's time; t12 / t14 too (one del 10 each).
+    // f03 (cycle 105 probe): del 640 @44.1k is exactly tick 441 (28224 samples); the f32 tick is short, so it stays.
+    assert_eq!(one(640.0, 44100.0), 28224);
+    // t12 / t14 are t01's time (one del 10 each). t05 (pipe 10) is too, but pipe is on the run-time queue
+    // (path 3), which keeps hvcc's rule this cycle.
     // The root (loadbang, s = 0) is in tick 0.
     assert_eq!(pd_effect(0.0, 48000.0), 0);
 }
