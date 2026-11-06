@@ -162,13 +162,21 @@ fn pdprint_cycle109_reference_rule() {
 fn pdprint_cycle109_queue_metro() {
     // `metro 7.7` (a loadbang metro is a queue plan): JIT == reference, ts = Pd's accumulated time; delivery is
     // unchanged (the k-th print still runs at the tick start of its time: the horizon cuts the same prints).
-    let cp = ControlPlan::build(&patch(METRO, CompatMode::Pd)).unwrap().unwrap();
+    let cp = ControlPlan::build(&patch(METRO, CompatMode::Pd))
+        .unwrap()
+        .unwrap();
     assert!(cp.queue.is_some(), "metro takes the run-time queue");
     for sr in [48000.0, 44100.0] {
         for parts in [&[64usize][..], &[1024][..], &[7, 480, 13][..]] {
             let (got, ir) = run(METRO, CompatMode::Pd, sr, 4800, parts);
             assert!(ir.contains("llvm.fptoui.sat.i32.f64"));
-            assert_eq!(got, reference(METRO, CompatMode::Pd, sr, 4800), "sr {} parts {:?}", sr, parts);
+            assert_eq!(
+                got,
+                reference(METRO, CompatMode::Pd, sr, 4800),
+                "sr {} parts {:?}",
+                sr,
+                parts
+            );
             let want: Vec<u32> = (0..got.len()).map(|k| chain(7.7, k, sr)).collect();
             let ts: Vec<u32> = got.iter().map(|g| g.0).collect();
             assert_eq!(ts, want);
@@ -195,7 +203,9 @@ fn pdprint_cycle109_queue_metro() {
 #[test]
 fn pdprint_cycle109_timed_fractional_delays() {
     // A loadbang -> del chain (the timed path): Pd's exact times 10.3 ms and 10.3 + 7.45 ms.
-    let cp = ControlPlan::build(&patch(DELFRAC, CompatMode::Pd)).unwrap().unwrap();
+    let cp = ControlPlan::build(&patch(DELFRAC, CompatMode::Pd))
+        .unwrap()
+        .unwrap();
     assert!(cp.timed.is_some() && cp.queue.is_none(), "a timed plan");
     for sr in [48000.0, 44100.0] {
         let t1 = pd_print_ts(pd_time(0.0, 10.3), sr);
@@ -221,7 +231,10 @@ fn pdprint_cycle109_timed_fractional_delays() {
     }
     // 48 kHz: Pd 494.4 + 357.6 = 852.0 -> 852; hvcc 494 + 357 = 851.
     assert_eq!(pd_print_ts(pd_time(pd_time(0.0, 10.3), 7.45), 48000.0), 852);
-    assert_eq!((10.3f32 as f64 * 48.0) as u32 + (7.45f32 as f64 * 48.0) as u32, 851);
+    assert_eq!(
+        (10.3f32 as f64 * 48.0) as u32 + (7.45f32 as f64 * 48.0) as u32,
+        851
+    );
 }
 
 #[test]
@@ -292,7 +305,9 @@ fn pdprint_cycle109_static_schedule_loadbang() {
     let pd = "#N canvas 0 0 600 400 12;\n#X obj 30 30 loadbang;\n#X obj 30 60 t b b;\n#X obj 30 90 print l;\n\
 #X obj 150 90 del 10.3;\n#X msg 150 120 0.5;\n#X obj 150 150 sig~;\n#X obj 150 180 dac~;\n#X connect 0 0 1 0;\n\
 #X connect 1 0 3 0;\n#X connect 1 1 2 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n";
-    let cp = ControlPlan::build(&patch(pd, CompatMode::Pd)).unwrap().unwrap();
+    let cp = ControlPlan::build(&patch(pd, CompatMode::Pd))
+        .unwrap()
+        .unwrap();
     assert!(cp.pd_ticks.is_some() && cp.timed.is_none() && cp.queue.is_none());
     for mode in [CompatMode::Pd, CompatMode::Hvcc] {
         let (got, _) = run(pd, mode, 48000.0, 1024, &[64]);

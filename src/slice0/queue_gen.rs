@@ -596,8 +596,16 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             return self.ts;
         }
         let b = self.builder;
-        let cur = load_f64(b, qwc(b, self.base, self.lay.pd + QP_CUR, "prcurp"), "prcur");
-        let tpt = load_f64(b, qwc(b, self.base, self.lay.pd + QP_TPT, "prtptp"), "prtpt");
+        let cur = load_f64(
+            b,
+            qwc(b, self.base, self.lay.pd + QP_CUR, "prcurp"),
+            "prcur",
+        );
+        let tpt = load_f64(
+            b,
+            qwc(b, self.base, self.lay.pd + QP_TPT, "prtptp"),
+            "prtpt",
+        );
         pd_print_ts_ir(self.module, b, cur, tpt, "prts")
     }
 

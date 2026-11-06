@@ -1106,9 +1106,13 @@ fn build_timed_init<'ctx>(
                 let bn = llctx.append_basic_block(func, "tev.gt");
                 builder.build_conditional_branch(c, by, bn).unwrap();
                 builder.position_at_end(by);
-                emit(yes, tp, builder, func, join, sum, cells, f, nf, srk, dcells, pdst);
+                emit(
+                    yes, tp, builder, func, join, sum, cells, f, nf, srk, dcells, pdst,
+                );
                 builder.position_at_end(bn);
-                emit(no, tp, builder, func, join, sum, cells, f, nf, srk, dcells, pdst);
+                emit(
+                    no, tp, builder, func, join, sum, cells, f, nf, srk, dcells, pdst,
+                );
             }
         }
     }
@@ -1153,7 +1157,13 @@ fn build_timed_init<'ctx>(
         .any(|e| e.pd.is_some());
     let pts = pdm.then(|| st.alloc_array(builder, i32t, "tev_pts", cap));
     let dpts = def.as_ref().filter(|_| pdm).map(|_| {
-        let dcap = tp.deferred.iter().map(|l| l.len()).max().unwrap_or(0).max(1);
+        let dcap = tp
+            .deferred
+            .iter()
+            .map(|l| l.len())
+            .max()
+            .unwrap_or(0)
+            .max(1);
         st.alloc_array(builder, i32t, "tdv_pts", dcap)
     });
     let tpt = pdm.then(|| {
@@ -1183,13 +1193,7 @@ fn build_timed_init<'ctx>(
         };
         let s = ev.pd.expect("a pd-mode plan has every event's Pd time");
         let nm = format!("{}_l{}_e{}_p", if deferred { "tdv" } else { "tev" }, li, e);
-        let v = pd_print_ts_ir(
-            module,
-            builder,
-            llctx.f64_type().const_float(s),
-            tpt,
-            &nm,
-        );
+        let v = pd_print_ts_ir(module, builder, llctx.f64_type().const_float(s), tpt, &nm);
         let ei = i32t.const_int(e as u64, false);
         builder
             .build_store(ctl_elem(builder, arr, ei, &format!("{}p", nm)), v)
@@ -2047,10 +2051,18 @@ pub(super) fn build_ctl_rt<'ctx>(
         }
     }
     // Cycle 45: the timed event table (appended after every earlier cell).
-    let timed = cp
-        .timed
-        .as_ref()
-        .map(|tp| build_timed_init(module, builder, st, sr, tp, print_ctx, cp.sigctl.as_ref(), &sigs));
+    let timed = cp.timed.as_ref().map(|tp| {
+        build_timed_init(
+            module,
+            builder,
+            st,
+            sr,
+            tp,
+            print_ctx,
+            cp.sigctl.as_ref(),
+            &sigs,
+        )
+    });
     // Cycle 46: the run-time queue block (appended after every earlier cell).
     let queue = cp.queue.as_ref().map(|q| {
         // Cycle 104 (B105 step 1): the increment cells of the pd-mode queue-driven phasor~s.
