@@ -1365,11 +1365,11 @@ impl<'a> QSim<'a> {
     }
 
     /// Cycle 108 (w2-pipebang, B105 (n)): a message into a pd-mode `pipe` (one float slot; Pd 0.56-5 `x_time.c`).
-    /// The slot's stored float is the state cell of the `__delay` node (init 0, `pipe_new` `:458-463`).
+    /// The slot's stored float is the state cell of the `__delay` node (init 0, `pipe_new` `:459-464`).
     /// Inlet 0: a bang is `pipe_list` with no atoms (`pd_defaultbang`, `m_class.c:303-308`): the stored float is
-    /// scheduled. A float, or a list whose atoms are all floats, stores atom 0 (`:579-582`); a second atom sets the
-    /// delay first (`:571-578`); the stored float is scheduled. `flush` / `clear` as hvcc's (`:618-631`; a flush
-    /// with more than one pending message is refused by `build_queue`). Inlet 1 is a float inlet (`:513`,
+    /// scheduled. A float, or a list whose atoms are all floats, stores atom 0 (`:580-598`); a second atom sets the
+    /// delay first (`:573-578`); the stored float is scheduled. `flush` / `clear` as hvcc's (`:618-631`; a flush
+    /// with more than one pending message is refused by `build_queue`). Inlet 1 is a float inlet (`:511`,
     /// `m_obj.c:247`): a float sets the ms; anything else is an error in Pd and changes nothing.
     fn pd_pipe_msg(
         &mut self,
