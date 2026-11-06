@@ -822,7 +822,7 @@ fn build_graph_module_inner<'ctx>(
     // CREATION order (d_osc.c:379-380 seeds from one counter per `noise_new`): the `#X obj` order
     // of the whole file, sub-patch contents where they appear. A flattened sub-patch puts its nodes
     // after its parent's, so the file position (`patch.nesting`) orders them when it is filled.
-    let pd_noise = patch.compat == pdparse::CompatMode::Pdlib;
+    let pd_noise = patch.compat.follows_pd();
     if pd_noise
         && !patch.nesting.is_empty()
         && all_noise.iter().all(|i| patch.nesting.contains_key(i))
@@ -941,14 +941,14 @@ fn build_graph_module_inner<'ctx>(
     let pd_slot: Vec<bool> = oscs_order
         .iter()
         .map(|(ni, _)| {
-            patch.compat == pdparse::CompatMode::Pdlib
+            patch.compat.follows_pd()
                 && patch
                     .node(*ni)
                     .map(|n| n.name == "phasor~" || n.name == "osc~")
                     .unwrap_or(false)
         })
         .collect();
-    if patch.compat == pdparse::CompatMode::Pdlib
+    if patch.compat.follows_pd()
         && patch
             .nodes
             .iter()

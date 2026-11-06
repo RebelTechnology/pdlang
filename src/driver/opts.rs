@@ -51,7 +51,7 @@ pub struct Options {
     /// `--noise-seed` / `--random-seed`: the seeds hvcc's generated C passes to `cRandom_init`.
     pub noise_seeds: Option<Vec<i64>>,
     pub random_seeds: Option<Vec<i64>>,
-    /// `-fcompat=pdlib|hvcc` (B105, docs/DESIGN-compat.md); default `hvcc`.
+    /// `-fcompat=hvcc|pdlib|pdlang` (B105, docs/DESIGN-compat.md); default `hvcc`.
     pub compat: pdlang::pdparse::CompatMode,
 }
 
@@ -113,8 +113,11 @@ OPTIONS:
   -fdiagnostics-format=<clang|json>
                           Diagnostics as 'file:line:col: error: message' (the default) or
                           as one line of JSON on standard error.
-  -fcompat=<hvcc|pdlib>   Which reference to follow where vanilla Pd and hvcc differ: hvcc
-                          (the default) or pdlib (vanilla Pd 0.56-5's kernels and rules).
+  -fcompat=<hvcc|pdlib|pdlang>
+                          Which reference to follow where vanilla Pd and hvcc differ: hvcc
+                          (the default; pdlang becomes the default with D1), pdlib (vanilla
+                          Pd 0.56-5's kernels and rules) or pdlang (pdlib with faster kernels
+                          that stay virtually indistinguishable from libpd; none yet).
   --max-sample-rate=<hz>  Compile-time capacity of every delwrite~ table (default 96000;
                           48000 for thumbv7em).
   --noise-seed=<s1,s2,..> The seeds hvcc passed to cRandom_init for each noise~, in file
@@ -213,7 +216,7 @@ fn parse_seeds(flag: &str, value: &str) -> Result<Vec<i64>, UsageError> {
         .map_err(|e| err(format!("invalid value '{}' in '{}': {}", value, flag, e)))
 }
 
-/// The value of `-fcompat=<v>` (B105): `pdlib` or `hvcc`. The internal render commands share it.
+/// The value of `-fcompat=<v>` (B105): `hvcc`, `pdlib` or `pdlang` (cycle 111). The internal render commands share it.
 /// Cycle 110 (D1 step 1): the old `pd` was renamed `pdlib`; it is refused with a message that says so.
 pub fn parse_compat(value: &str) -> Result<pdlang::pdparse::CompatMode, UsageError> {
     pdlang::pdparse::CompatMode::parse(value).ok_or_else(|| UsageError {
@@ -223,7 +226,7 @@ pub fn parse_compat(value: &str) -> Result<pdlang::pdparse::CompatMode, UsageErr
 }
 
 /// The note under a bad `-fcompat=` value.
-pub const COMPAT_VALUES_NOTE: &str = "the values are: hvcc (the default) and pdlib";
+pub const COMPAT_VALUES_NOTE: &str = "the values are: hvcc (the default), pdlib and pdlang";
 
 /// The message for a bad `-fcompat=<value>`: the old `pd` names its new spelling.
 pub fn compat_error(value: &str) -> String {
@@ -433,15 +436,22 @@ mod tests {
         use pdlang::pdparse::CompatMode;
         assert_eq!(opts(&["x.pd"]).compat, CompatMode::Hvcc);
         assert_eq!(opts(&["-fcompat=pdlib", "x.pd"]).compat, CompatMode::Pdlib);
+        // Cycle 111 (D1 step 2): pdlang, a third mode; the default stays hvcc.
+        assert_eq!(
+            opts(&["-fcompat=pdlang", "x.pd"]).compat,
+            CompatMode::Pdlang
+        );
         assert_eq!(opts(&["x.pd", "-fcompat=hvcc"]).compat, CompatMode::Hvcc);
         let e = p(&["-fcompat=vanilla", "x.pd"]).expect_err("bad value");
         assert_eq!(e.message, "invalid value 'vanilla' in '-fcompat=vanilla'");
         assert_eq!(
             e.notes,
-            vec!["the values are: hvcc (the default) and pdlib"]
+            vec!["the values are: hvcc (the default), pdlib and pdlang"]
         );
-        assert!(HELP.contains("-fcompat=<hvcc|pdlib>"));
-        assert!(HELP.contains("hvcc\n                          (the default)"));
+        assert!(HELP.contains("-fcompat=<hvcc|pdlib|pdlang>"));
+        assert!(HELP.contains(
+            "hvcc\n                          (the default; pdlang becomes the default with D1)"
+        ));
     }
 
     /// Cycle 110 (D1 step 1): the old `-fcompat=pd` is a usage error that names `pdlib`.
@@ -454,7 +464,7 @@ mod tests {
         );
         assert_eq!(
             e.notes,
-            vec!["the values are: hvcc (the default) and pdlib"]
+            vec!["the values are: hvcc (the default), pdlib and pdlang"]
         );
     }
 
