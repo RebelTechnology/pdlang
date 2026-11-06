@@ -1,0 +1,74 @@
+# pdlang — AGENTS.md
+
+The project's standing context for anyone working in this repository. Every
+engineer reads all of it. How to build, test and get a change accepted in more
+detail: `CONTRIBUTING.md`; how a change is verified: `docs/JUDGING.md`.
+
+## 1. What this project is
+
+pdlang is a native, LLVM-backed compiler for Pure Data (`.pd`) patches, written in
+Rust (inkwell), emitting native, wasm32 and Cortex-M (OWL) code from one IR in
+place of hvcc's Python-to-C pipeline. "Correct" depends on the compatibility mode
+(`-fcompat=`): `hvcc` matches hvcc's output, `pdlib` matches vanilla Pd 0.56-5
+(libpd) exactly, `pdlang` (the default from D1) is pdlib with faster kernels that
+are virtually indistinguishable from libpd, each listed in `docs/DESIGN-compat.md`.
+Everything is measured by the SNR-cluster oracle, never assumed.
+
+## 2. Goals and constraints (a summary; the loop repo's `GOALS.md` is authoritative)
+
+- G1 parity: hvcc mode matches hvcc (>= 90 dB SNR cluster; libm bar for libm maths).
+- G2 three targets from one IR: native, wasm32, Cortex-M (ARM emit + link only for now).
+- G3 a real compiler: LLVM IR hot path, Rust parser; no Python or generated C in the shipping path.
+- G4 hvcc mode no slower and no larger (`.text`) than hvcc; pdlib / pdlang speed is tracked, not a bar.
+- G5 maintainable and verifiable: gated, reproducible (pinned container), documented.
+- G6 vanilla Pd compliance: every patch vanilla accepts, matching libpd in pdlib / pdlang mode.
+- C1 oracle per target and per mode, never bitwise (hvcc mode vs hvcc; pdlib / pdlang vs libpd).
+- C2 every change passes the gates. C3 hvcc-mode output moves only for a measured hvcc-parity fix.
+- C4 fast-math opt-in per kernel. C5 never refuse a form forever because hvcc lacks it.
+- C6 honesty: only measured results count; unknowns are reported as unknown.
+
+## 3. Project rules
+
+- The gates are the bar: a build or test you did not run is not done.
+- Parity is measured per target as an SNR cluster (>= 90 dB, seeds pinned). In pdlang mode a deviation from libpd
+  also needs spectrum and phase very close (`harness/pdref.py --spectrum`) and its row in `docs/DESIGN-compat.md`.
+- Evidence a change relies on goes under `harness/evidence/<topic>/` and is cited by path.
+- A change that moves an object's status edits its row in `docs/STATUS.md` (protocol at its end) and regenerates
+  `docs/OBJECTS.md` (`python3 harness/gen_objects.py > docs/OBJECTS.md`) in the same commit; `full` fails if they disagree.
+- Diagnostics are an interface: do not change an existing error text unless the task says so. The driver follows clang conventions.
+- Maths uses libm / LLVM intrinsics; never copy hvcc's approximations into a new kernel. No global fast-math.
+- Every target is emitted through pdlang's own inkwell `TargetMachine`; clang only for non-DSP shims.
+- Use your own `KIROCREW_SCRATCH` (parallel runs in one scratch collide). Builds and logs go there, never in the tree.
+- `cargo fmt`, clippy with no warnings. Read logs through the gate summaries and `grep`, never `cat` a whole log.
+- `docs/BACKLOG.md` here is the inherited backlog (items B8-B105); new items live in the loop repo's `docs/BACKLOG.md`.
+
+## 4. Layout
+
+- `ci/` — the gates and tools, all run in the pinned container (`ci/Dockerfile`, `ci/container.sh`): `gate.sh` (summary
+  wrapper), `run.sh` (every tier), `test.sh`, `probe.sh`, `where.sh`. Tiers: `ci/README.md`.
+- `src/` — the compiler (one crate; `Cargo.toml`, `rust-toolchain.toml` at the root). Start with `docs/DESIGN-modules.md`:
+  `pdlex` / `pdtree` / `pdparse` (front end), `slice0/` (IR lowering, kernels), `control/` (control schedule and run-time queue),
+  `driver/` (the CLI).
+- `harness/` — parity harness against hvcc and libpd (`harness.py`, `sweep.py`, `pdref.py`, `pdcheck.py`, `bench_pd.py`), corpora
+  (`corpus*.txt`), models, C shims; `harness/evidence/` holds committed proof.
+- `docs/` — `STATUS.md` (scoreboard), `CLI.md`, `USER-GUIDE.md`, `STATE-ABI.md`, `DESIGN-*.md`, `RESEARCH-*.md`, `BENCH.md`,
+  `TOOLCHAIN.md`, the inherited backlog.
+- `examples/` — a C host for a compiled patch; the user guide's commands are checked against it.
+- `devx/` — the developer-experience suite (report-only).
+
+## 5. Build and test
+
+Run every command from the root of your worktree, with `KIROCREW_SCRATCH` set to your own scratch directory. Needs docker and
+bash; the hvcc, FascinationMachine and library checkouts default to the maintainer's paths (`ci/container.sh` top).
+
+| Need | Command | Cost |
+|---|---|---|
+| The quick gate (run before you report done) | `bash ci/gate.sh quick` | ~1 min (48 s measured, cold scratch) |
+| The full gate (the judge runs it; you only if your DoD asks) | `bash ci/gate.sh full` | ~11 min warm, more cold |
+| Unit tests, failures only | `bash ci/test.sh [filter]` | under a minute warm |
+| pdlang vs hvcc on a few patches, native + wasm | `bash ci/probe.sh <rows-file \| patch.pd>...` | seconds to minutes |
+| pdlang vs vanilla Pd (libpd), report-only until D1 gates it | `bash ci/gate.sh pdref [--pdlang-arg=-fcompat=<mode>] [--rows FILE]` | long on the whole corpus (not timed here); `--rows` for a subset |
+| pd-mode crash check | `bash ci/gate.sh pdcheck` | minutes (not timed here) |
+| Benchmark (a number, not a gate) | `bash ci/gate.sh bench` | minutes (not timed here) |
+| Where an object is handled | `bash ci/where.sh <object>` | seconds |
+| A shell in the build container | `ci/container.sh shell` | — |
