@@ -327,3 +327,30 @@ These are refusals that already exist (control that the static schedule does not
   - **`speed/test-14-obj-osc` has 50 call sites in `pdlang_process`.** That patch chains `osc~` into `osc~`, so the frequencies are signals.
   - The per-sample cost of those calls on a Cortex-M4 is **not measured**: there is no target hardware or cycle-accurate simulator here.
   - Other helper calls in pd-mode `pdlang_process`: `fminf` / `fmaxf` (`clip~`, test-03-fire), `floorf` (`wrap~`), and the soft-double `__aeabi_dadd` / `__aeabi_dcmplt` on `r4_sig_bp_step` and `r50_07`. Pd-mode message timing keeps Pd's time in f64 (`docs/DESIGN-pd-ticks.md`, rule X). The hvcc-mode objects of those two rows have no call in `pdlang_process`. (For `r50_07`, the queue's `pdlang_q_t0` calls `fmaxf`.)
+
+### Cycle 108: call-free rounding of pd mode's phase grids (task 108.3, B105 (d) follow-up)
+
+`llvm.rint.f32` + `fptosi` in pd mode's `osc~` / `phasor~` steps is replaced by an exact, call-free form (`lrint_f32` and,
+for the per-sample `osc~` split, `lrint_small_nonneg_i32` in `Project/src/slice0/kernels.rs`), proven equal on every f32
+and byte-identical on 180 pd-mode renders (141 rows). Details, commands and the per-row table: `harness/evidence/pdcost-cycle108/RESULTS.md`.
+
+```
+python3 harness/bench_pd.py --bin <master pdlang> --log harness/evidence/pdcost-cycle108/bench_master.log --json <json>
+python3 harness/bench_pd.py --bin <branch pdlang> --log harness/evidence/pdcost-cycle108/bench_branch.log --json <json>
+```
+
+| row | pd-mode ns/s master / branch | pd/hvcc-mode | ARM .text pd (object) | `rintf` calls |
+|---|---|---|---|---|
+| speed/test-14-obj-osc | 268.43 / 273.11 | 4.166 / 4.238 | 12454 / 12770 | 51 / 0 |
+| test-osc | 4.08 / 4.08 | 1.802 / 1.801 | 516 / 600 | 2 / 0 |
+| d1_dac2 (`osc~`) | 2.24 / 2.24 | 1.812 / 1.812 | 332 / 384 | 1 / 0 |
+| verbatim_test-wrap (`phasor~`) | 1.09 / 1.08 | 1.000 / 0.999 | 212 / 264 | 1 / 0 |
+| j2_cos_hip (`cos~`) | 4.29 / 4.28 | 0.894 / 0.893 | 624 / 700 | 2 / 0 |
+
+- **thumbv7em:** no pd-mode object references `rintf` any more, so newlib's 180-byte `rintf` is not linked. Counting it,
+  linked pd-mode size goes down on every row except test-14 (+136 B, +1.1%). The object grows because the init / message-time
+  (wide) sites inline the rounding (about 50-80 B each). Cortex-M4 cycles are **not measured** (no hardware).
+- **x86-64 native: no gain.** LLVM already folds `fptosi(rint)` into one `vcvtss2si` for the host CPU, so master paid no call.
+  The branch's 3-instruction split makes test-14 1.7% slower. hvcc mode is unchanged (IR identical on 2025/2025 emits).
+- What is left of pd mode's `osc~` cost on x86-64 (test-14: 273 vs 64 ns/sample) is not the rounding: it is the 4-word phase
+  slot with its block-end rounding, the float split of the step and the 2048-point table read and lerp.

@@ -428,7 +428,7 @@ pub(super) fn pd_conv43<'ctx>(
 }
 
 /// Cycle 105: split a step `x43 = in * conv` in 2^-43-cycle units (f32) as Pd's double add rounds
-/// it (to the nearest unit, ties to even, `llvm.rint.f32`) into (`inc` = the bits above the low
+/// it (to the nearest unit, ties to even; call-free since cycle 108, [`lrint_f32`]) into (`inc` = the bits above the low
 /// 11, mod 2^32; `steplo` = the low 11 bits). `wide` (init / message time, any frequency) goes
 /// through i64; the per-sample form splits in float (exact: whole cycles removed, x43 / 2048 and
 /// its floor), with no 64-bit conversion, for any finite frequency below
@@ -444,10 +444,7 @@ pub(super) fn pd_osc_split<'ctx>(
     let m11 = i32t.const_int(2047, false);
     if wide {
         let i64t = i32t.get_context().i64_type();
-        let r = rint_f32(module, builder, f32t, x43, "pdosc_r");
-        let w = builder
-            .build_float_to_signed_int(r, i64t, "pdosc_w")
-            .unwrap();
+        let w = lrint_f32(module, builder, f32t, i64t, x43, "pdosc_w");
         let hi = builder
             .build_right_shift(w, i64t.const_int(11, false), true, "pdosc_wh")
             .unwrap();
@@ -516,10 +513,11 @@ pub(super) fn pd_osc_split<'ctx>(
         .build_float_mul(q, f32t.const_float(2048.0), "pdoss_x43r")
         .unwrap();
     let xl = builder.build_float_sub(x43r, base, "pdoss_xl").unwrap();
-    let rl = rint_f32(module, builder, f32t, xl, "pdoss_rl");
-    let l = builder
-        .build_float_to_signed_int(rl, i32t, "pdoss_l")
-        .unwrap();
+    // Cycle 108: xl is in [0, 2048] (q >= floor(q), and rounding is monotone, so the f32
+    // difference is >= +0 and at most 2048; NaN only for a non-finite step, where the old
+    // fptosi was poison too): the three-instruction
+    // integer-domain non-negative rint applies (lrint_small_nonneg_i32).
+    let l = lrint_small_nonneg_i32(builder, f32t, i32t, xl, "pdoss_l");
     // rint(xl) can be 2048: carry it into the increment.
     let c = builder
         .build_right_shift(l, i32t.const_int(11, false), false, "pdoss_lc")
@@ -708,18 +706,21 @@ pub(super) fn pd_cos_out<'ctx>(
     pd_tab_lerp(module, builder, f32t, i32t, idx, frac)
 }
 
-/// Cycle 104: `llvm.rint.f32` (round to nearest, ties to even, in the default rounding mode),
-/// declared lazily so a module without a pd-mode phasor~ declares nothing new.
-pub(super) fn rint_f32<'ctx>(
+/// 2^23: the smallest f32 magnitude at which every f32 is an integer (the unit is the ulp).
+const RINT_MAGIC: f64 = 8388608.0;
+
+/// A one-argument f32 intrinsic (`llvm.fabs.f32`), declared lazily.
+fn intr1_f32<'ctx>(
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
     f32t: inkwell::types::FloatType<'ctx>,
+    iname: &str,
     v: FloatValue<'ctx>,
     name: &str,
 ) -> FloatValue<'ctx> {
-    let func = module.get_function("llvm.rint.f32").unwrap_or_else(|| {
+    let func = module.get_function(iname).unwrap_or_else(|| {
         let ty = f32t.fn_type(&[f32t.into()], false);
-        module.add_function("llvm.rint.f32", ty, None)
+        module.add_function(iname, ty, None)
     });
     builder
         .build_call(func, &[v.into()], name)
@@ -728,6 +729,99 @@ pub(super) fn rint_f32<'ctx>(
         .basic()
         .unwrap()
         .into_float_value()
+}
+
+/// `llvm.copysign.f32(mag, sgn)`, declared lazily.
+fn copysign_f32<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    mag: FloatValue<'ctx>,
+    sgn: FloatValue<'ctx>,
+    name: &str,
+) -> FloatValue<'ctx> {
+    let func = module.get_function("llvm.copysign.f32").unwrap_or_else(|| {
+        let ty = f32t.fn_type(&[f32t.into(), f32t.into()], false);
+        module.add_function("llvm.copysign.f32", ty, None)
+    });
+    builder
+        .build_call(func, &[mag.into(), sgn.into()], name)
+        .unwrap()
+        .try_as_basic_value()
+        .basic()
+        .unwrap()
+        .into_float_value()
+}
+
+/// Cycle 108 (w3-osccost): `fptosi(rint(v))` to `ity` (i32 or i64) with no libm call; cycle 104
+/// called `llvm.rint.f32`, which is a newlib `rintf` call on thumbv7em (Cortex-M4F has no
+/// `vrint`; x86-64 already folds `fptosi(rint)` into one `cvtss2si`, wasm32 has `f32.nearest`).
+/// The float part equals `rint(v)` (round to nearest, ties to even, the default mode) for every
+/// f32 with a nonzero result: for `|v| < 2^23`, with `c = copysign(2^23, v)`, `v + c` has
+/// magnitude in [2^23, 2^24], where the f32 unit is 1, so the add rounds `v` to an integer,
+/// nearest, ties to even (2^23 is even, so the parity of `v + c` is that of the result), and
+/// `(v + c) - c` is exact (two integers below 2^25 that differ by at most 2^23); `|v| >= 2^23`
+/// (already an integer) passes through. A zero result may be +0 where `rint` gives -0
+/// (`rint(-0.3)`); the conversion maps both to 0, so the integer equals `fptosi(rint(v))` wherever
+/// that is defined (|rint(v)| below 2^31 resp. 2^63). No fast-math flags (C2): LLVM must not
+/// reassociate the add and subtract. Proven on every f32 in pdosc_cycle105_tests.rs.
+pub(super) fn lrint_f32<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    ity: inkwell::types::IntType<'ctx>,
+    v: FloatValue<'ctx>,
+    name: &str,
+) -> IntValue<'ctx> {
+    let a = intr1_f32(module, builder, f32t, "llvm.fabs.f32", v, "rint_abs");
+    let small = builder
+        .build_float_compare(
+            inkwell::FloatPredicate::OLT,
+            a,
+            f32t.const_float(RINT_MAGIC),
+            "rint_small",
+        )
+        .unwrap();
+    let c = copysign_f32(
+        module,
+        builder,
+        f32t,
+        f32t.const_float(RINT_MAGIC),
+        v,
+        "rint_c",
+    );
+    let s = builder.build_float_add(v, c, "rint_s").unwrap();
+    let d = builder.build_float_sub(s, c, "rint_d").unwrap();
+    let r = builder
+        .build_select(small, d, v, "rint_r")
+        .unwrap()
+        .into_float_value();
+    builder.build_float_to_signed_int(r, ity, name).unwrap()
+}
+
+/// Cycle 108 (w3-osccost): `fptosi(rint(v))` as i32 for a `v` in [0, 2^23], in the integer domain:
+/// `bits(v + 2^23) - bits(2^23)`, one add, a move and an integer subtract. In [0, 2^23] the sum is
+/// in [2^23, 2^24] (unit 1), so it is `rint(v) + 2^23` exactly, and in that binade (and at 2^24,
+/// the next pattern) an f32's bit pattern is `bits(2^23) + (value - 2^23)`. Outside [0, 2^23] it
+/// is NOT rint (NaN gives garbage, as fptosi gives poison). The only caller is the per-sample
+/// osc~ split ([`pd_osc_split`]), whose `xl` is in [0, 2048] (see there).
+pub(super) fn lrint_small_nonneg_i32<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    v: FloatValue<'ctx>,
+    name: &str,
+) -> IntValue<'ctx> {
+    let s = builder
+        .build_float_add(v, f32t.const_float(RINT_MAGIC), "rintp_s")
+        .unwrap();
+    let b = builder
+        .build_bit_cast(s, i32t, "rintp_b")
+        .unwrap()
+        .into_int_value();
+    builder
+        .build_int_sub(b, i32t.const_int(0x4B00_0000, false), name)
+        .unwrap()
 }
 
 /// Cycle 104: Pd's per-sample phase step `conv = (float)(1./sr)` scaled to the 2^-32 grid:
@@ -750,7 +844,7 @@ pub(super) fn pd_conv32<'ctx>(
 }
 
 /// Cycle 104: a step on the 2^-32 grid from `x = in * conv * 2^32` (f32), as Pd's double add
-/// `dphase += in * conv` rounds it: to the NEAREST unit, ties to even (`llvm.rint.f32`). A tie
+/// `dphase += in * conv` rounds it: to the NEAREST unit, ties to even ([`lrint_f32`]). A tie
 /// (only when |in * conv| < 2^-9) rounds the SUM to even in Pd; with the phase even (it starts at
 /// 0 and an even phase plus an even step stays even) that is the same; docs/DESIGN-compat.md.
 /// `wide`: convert through i64 and wrap mod 2^32 (any frequency; init / message time), else a
@@ -763,17 +857,12 @@ pub(super) fn pd_step<'ctx>(
     x: FloatValue<'ctx>,
     wide: bool,
 ) -> IntValue<'ctx> {
-    let r = rint_f32(module, builder, f32t, x, "pd_step_r");
     if wide {
         let i64t = i32t.get_context().i64_type();
-        let w = builder
-            .build_float_to_signed_int(r, i64t, "pd_step_w")
-            .unwrap();
+        let w = lrint_f32(module, builder, f32t, i64t, x, "pd_step_w");
         builder.build_int_truncate(w, i32t, "pd_inc").unwrap()
     } else {
-        builder
-            .build_float_to_signed_int(r, i32t, "pd_step")
-            .unwrap()
+        lrint_f32(module, builder, f32t, i32t, x, "pd_step")
     }
 }
 
