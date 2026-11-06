@@ -1,20 +1,20 @@
-# pdlang design: the compatibility switch `-fcompat=hvcc|pdlib` (B105, D1)
+# pdlang design: the compatibility switch `-fcompat=hvcc|pdlib|pdlang` (B105, D1)
 
-Status: cycle 104 (B105 step 1), cycle 105 (step 2), cycle 110 (D1 step 1: `pd` renamed `pdlib`). Operator item B105
+Status: cycle 104 (B105 step 1), cycle 105 (step 2), cycle 110 (D1 step 1: `pd` renamed `pdlib`), cycle 111 (D1 step 2: `pdlang` added). Operator item B105
 (2026-11-05) asks for ONE compiler switch for every place where vanilla Pd and hvcc behave differently. Planner decision D110
 fixed its shape; operator decision K2 (2026-11-06) sets three modes, `hvcc|pdlib|pdlang`:
 
-* The switch is `-fcompat=hvcc|pdlib`, on the public driver (`docs/CLI.md`) and on the internal `render-emit-*` commands.
+* The switch is `-fcompat=hvcc|pdlib|pdlang`, on the public driver (`docs/CLI.md`) and on the internal `render-emit-*` commands.
   Until cycle 110 the second value was spelled `pd`; `-fcompat=pd` is now a usage error that names `pdlib`.
 * `hvcc` reproduces hvcc: the output of every release before B105, byte for byte. It is the reference of the hvcc parity gate
   (G1), so every gate row keeps its inf.
 * `pdlib` follows vanilla Pd 0.56-5's own kernels and rules exactly, at any cost (G6). The "pd mode" of earlier notes is this
   mode.
-* `pdlang` (not yet accepted; D1 step 2) will be `pdlib` with faster kernels that are virtually indistinguishable from libpd,
-  each deviation listed in this document. It becomes the default in a later D1 step; until then the default stays `hvcc`.
-* Known leftover of the rename: a few existing refusal texts (the `pipe` refusals in `control/qsim.rs`, the `delread~`
-  refusals in `slice0/delay.rs`) still say `under -fcompat=pd`; diagnostics are an interface, so they change only in a task
-  that says so.
+* `pdlang` (cycle 111, D1 step 2) is `pdlib` with faster kernels that are virtually indistinguishable from libpd, each
+  deviation listed in "pdlang-mode deviations" below. The list is empty, so today `pdlang` output is identical to `pdlib`. It
+  becomes the default in a later D1 step; until then the default stays `hvcc`.
+* The `pipe` refusals in `control/qsim.rs` and the `delread~` refusals in `slice0/delay.rs` say `under -fcompat=pdlib or
+  pdlang` (cycle 111; until then `under -fcompat=pd`).
 
 The measured differences are in `docs/RESEARCH-pd-vs-hvcc-kernels.md`. The parser's `pdtree::Compat` is a separate, internal
 axis (how a `.pd` file is read) and is not part of this switch.
@@ -25,11 +25,11 @@ One value, never per-object flags:
 
 1. The driver (`src/driver/opts.rs`, `parse_compat`) and the render commands (`src/main.rs`, `split_compat`,
    stripped from anywhere in the argv like `--noise-seed=`) parse `-fcompat=<v>` into `pdparse::CompatMode`
-   (`Hvcc` default, `Pdlib`). A bad value is a usage error naming it, as `-fdiagnostics-format=`.
+   (`Hvcc` default, `Pdlib`, `Pdlang`). A bad value is a usage error naming it, as `-fdiagnostics-format=`.
 2. It is stored on the patch, `Patch::compat` (like `Patch::random_seeds`), so every lowering entry point sees it without a new
    parameter.
 3. The lowering asks it where a rule differs, in `slice0/build.rs`: each `phasor~` and (cycle 105) `osc~` slot gets
-   `OscInstance::pd = (compat == Pd)`, and a module with an `osc~` or `cos~` gets Pd's cosine table (step 2). The per-form
+   `OscInstance::pd = compat.follows_pd()`, and a module with an `osc~` or `cos~` gets Pd's cosine table (step 2). The per-form
    code (`eval.rs`, `abi.rs`, `rt.rs`, `queue_gen.rs`, `kernels.rs`) reads that slot flag or the table's presence.
 
 In `hvcc` mode no new IR is emitted anywhere: `harness/evidence/pdcompat-cycle104/irdiff-summary.txt` compares master's and the
@@ -154,7 +154,7 @@ controls are also below 60 dB). hvcc mode: 2025 of 2025 IR comparisons identical
 
 ## Where the later B105 steps plug in
 
-Each later step adds a `CompatMode::Pdlib` branch at the one place its rule is lowered, reading `Patch::compat` (or a slot flag set
+Each later step adds a `CompatMode::follows_pd()` branch (true in `pdlib` and `pdlang`) at the one place its rule is lowered, reading `Patch::compat` (or a slot flag set
 from it in `build.rs`), and leaves `hvcc` mode's IR unchanged (the same irdiff check):
 
 | Step | Behaviour (RESEARCH section) | Where |
@@ -163,3 +163,33 @@ from it in `build.rs`), and leaves `hvcc` mode's IR unchanged (the same irdiff c
 | 3 | the 64-sample message tick and `line~`'s block ramp ("line~ and message timing"; design `docs/DESIGN-pd-ticks.md`, cycle 104 w3-ticks) | the control plan and the run-time queue (`control/`, `slice0/abi.rs` message delivery) |
 | 4 | `delread~` / `delwrite~` delay rounding ("delread~ / delwrite~") | `slice0/` delay lines |
 | 5 | `noise~`: Pd's own generator and seeding (done, cycle 106, "Step 5" above) | the `noise~` kernel (`eval.rs`) and its seeds (`build.rs`) |
+
+## pdlang-mode deviations
+
+`-fcompat=pdlang` (cycle 111, D1 step 2; operator decision K2) is `pdlib` except at the deviations listed here. Each is a
+faster kernel that stays virtually indistinguishable from libpd: >= 90 dB SNR against libpd on every row it touches, with
+spectrum and phase very close (`harness/pdref.py --spectrum`). Nothing else may differ between `pdlang` and `pdlib`.
+
+In source the modes are one value, `pdparse::CompatMode`. Every Pd rule asks `CompatMode::follows_pd()` (true in `pdlib` and
+`pdlang`). The deviations are ONE table, `pdparse::PDLANG_DEVIATIONS` (a `const` slice of `Deviation { name, kernel }`), and the
+lowering of a deviating kernel asks `compat.deviates("<name>")`, which is true only in `pdlang` mode and only for a listed
+name. Adding a deviation is one table entry, the `deviates` branch at its kernel, and one row below, in the same change.
+
+Each row gives:
+
+| Column | Meaning |
+|---|---|
+| Deviation | the `Deviation::name`, also the deviation name in the pdref gate's deviations file (`<row> <deviation-name> <reason>`, read by `harness/pdref_baseline.py --deviations`) |
+| Kernel | the object or kernel it changes, and how (e.g. `osc~`: 1-word phase) |
+| SNR vs libpd | the worst per-row SNR of `pdlang` mode against libpd over the rows it touches, and over which sample rates / block sizes |
+| Spectrum | the worst third-octave band difference and spur level (`pdref.py --spectrum`) |
+| Phase | the worst phase or lag difference against libpd |
+| Evidence | `harness/evidence/<topic>/` holding the runs behind the numbers |
+| Gate rows | the rows listed under this name in the gate's deviations file (rows that fall below pdlib's result by design) |
+
+| Deviation | Kernel | SNR vs libpd | Spectrum | Phase | Evidence | Gate rows |
+|---|---|---|---|---|---|---|
+
+The table has no rows: `pdlang` output is identical to `pdlib` (cycle 111, `harness/evidence/pdlangmode-cycle111/`). The first
+planned entry, the 1-word `osc~` (operator item K1), waits for the operator's decision on escalation E1: it drifts below 90 dB
+under sr/512.

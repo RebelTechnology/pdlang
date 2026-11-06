@@ -731,7 +731,7 @@ impl<'a> Sim<'a> {
     /// Cycle 108 (w2-pipebang, B105 (n)): a user `pipe` under `-fcompat=pdlib` takes Pd's `pipe_list` (`x_time.c`);
     /// a `pipe` of an expanded abstraction (makenote.pd's) keeps hvcc's `__delay`.
     fn pd_pipe(&self, n: &Node) -> bool {
-        self.patch.compat == crate::pdparse::CompatMode::Pdlib
+        self.patch.compat.follows_pd()
             && n.kind == NodeKind::Object
             && n.name == "pipe"
             && !self.syn_origin.contains_key(&n.index)
@@ -1384,7 +1384,7 @@ pub(super) fn explore_timed(
 
 fn explore_timed_at(sim: Sim) -> Result<(TimedPlan, std::collections::BTreeSet<String>), String> {
     // Cycle 109 (rule P): the Pd times are kept only under -fcompat=pdlib (hvcc mode: the same plan as before).
-    let pdm = sim.patch.compat == crate::pdparse::CompatMode::Pdlib;
+    let pdm = sim.patch.compat.follows_pd();
     let mut acc = TAcc {
         leaves: Vec::new(),
         forks: 0,
