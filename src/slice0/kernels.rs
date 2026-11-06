@@ -430,8 +430,9 @@ pub(super) fn pd_conv43<'ctx>(
 /// Cycle 105: split a step `x43 = in * conv` in 2^-43-cycle units (f32) as Pd's double add rounds
 /// it (to the nearest unit, ties to even, `llvm.rint.f32`) into (`inc` = the bits above the low
 /// 11, mod 2^32; `steplo` = the low 11 bits). `wide` (init / message time, any frequency) goes
-/// through i64; the per-sample form splits in float (exact: x43 / 2048 and its floor) and is
-/// defined while |x43| < 2^42 (|f| < sr/2, as hvcc's signal-rate form).
+/// through i64; the per-sample form splits in float (exact: whole cycles removed, x43 / 2048 and
+/// its floor), with no 64-bit conversion, for any finite frequency below
+/// 2^31 * sr.
 pub(super) fn pd_osc_split<'ctx>(
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
@@ -457,9 +458,38 @@ pub(super) fn pd_osc_split<'ctx>(
     }
     // xh = floor(x43 / 2048) (exact division; floor = fptosi minus one when above),
     // xl = x43 - xh * 2048 in [0, 2048), exact; rint(x43) = xh * 2048 + rint(xl).
-    let q = builder
-        .build_float_mul(x43, f32t.const_float(1.0 / 2048.0), "pdoss_q")
+    // First reduce q = x43 / 2048 (2^-32 cycles) by whole cycles, q -= 2^32 * floor(q / 2^32 + 1/2),
+    // exact, so |q| < 2^31 for any frequency (Pd's double phase takes any step; a
+    // frequency at or above sr/2 would otherwise overflow the i32 conversion).
+    let q_in = builder
+        .build_float_mul(x43, f32t.const_float(1.0 / 2048.0), "pdoss_qin")
         .unwrap();
+    let cyc = builder
+        .build_float_mul(q_in, f32t.const_float(2.0f64.powi(-32)), "pdoss_cyc")
+        .unwrap();
+    let cyc_h = builder
+        .build_float_add(cyc, f32t.const_float(0.5), "pdoss_cych")
+        .unwrap();
+    let k0 = builder
+        .build_float_to_signed_int(cyc_h, i32t, "pdoss_k0")
+        .unwrap();
+    let k0f = builder
+        .build_signed_int_to_float(k0, f32t, "pdoss_k0f")
+        .unwrap();
+    let k_above = builder
+        .build_float_compare(inkwell::FloatPredicate::OGT, k0f, cyc_h, "pdoss_kabove")
+        .unwrap();
+    let k0m1f = builder
+        .build_float_sub(k0f, f32t.const_float(1.0), "pdoss_k0m1f")
+        .unwrap();
+    let kf = builder
+        .build_select(k_above, k0m1f, k0f, "pdoss_kf")
+        .unwrap()
+        .into_float_value();
+    let kq = builder
+        .build_float_mul(kf, f32t.const_float(2.0f64.powi(32)), "pdoss_kq")
+        .unwrap();
+    let q = builder.build_float_sub(q_in, kq, "pdoss_q").unwrap();
     let q0 = builder
         .build_float_to_signed_int(q, i32t, "pdoss_q0")
         .unwrap();
@@ -482,7 +512,10 @@ pub(super) fn pd_osc_split<'ctx>(
     let base = builder
         .build_float_mul(xhf, f32t.const_float(2048.0), "pdoss_base")
         .unwrap();
-    let xl = builder.build_float_sub(x43, base, "pdoss_xl").unwrap();
+    let x43r = builder
+        .build_float_mul(q, f32t.const_float(2048.0), "pdoss_x43r")
+        .unwrap();
+    let xl = builder.build_float_sub(x43r, base, "pdoss_xl").unwrap();
     let rl = rint_f32(module, builder, f32t, xl, "pdoss_rl");
     let l = builder
         .build_float_to_signed_int(rl, i32t, "pdoss_l")

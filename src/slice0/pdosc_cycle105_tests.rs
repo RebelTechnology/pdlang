@@ -145,6 +145,9 @@ const CASES: &[(f32, f64)] = &[
 /// Low frequencies, whose step has bits below 2^-32 cycles (Pd's grid is 2^-43).
 const LOW: &[(f32, f64)] = &[(3.0, 48000.0), (0.5, 44100.0), (20.0, 48000.0), (-7.25, 44100.0)];
 
+/// At or above sr/2 (signal-rate only: Pd takes any step, corpus row o3_neg_hi).
+const HIGH: &[(f32, f64)] = &[(30000.0, 48000.0), (-50000.0, 44100.0), (24000.0, 48000.0)];
+
 fn assert_bits(got: &[f32], want: &[f32], what: &str) {
     assert_eq!(got.len(), want.len());
     for (i, (g, w)) in got.iter().zip(want).enumerate() {
@@ -215,7 +218,7 @@ fn pd_mode_constant_osc_matches_pd() {
 /// Signal-rate frequency (`sig~ f -> osc~`).
 #[test]
 fn pd_mode_signal_osc_matches_pd() {
-    for &(f, sr) in CASES.iter().chain(LOW) {
+    for &(f, sr) in CASES.iter().chain(LOW).chain(HIGH) {
         let text = to_dac(&[&format!("sig~ {}", f), "osc~", "dac~"], &[(0, 1), (1, 2)]);
         let n = 64 * 750;
         let got = left(&jit(&text, CompatMode::Pd, sr, n / 64));
