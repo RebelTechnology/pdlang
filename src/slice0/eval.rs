@@ -569,7 +569,11 @@ pub(super) fn eval_node<'ctx>(
                     .into_int_value();
                 let out = pd_phase_out(builder, f32t, phase);
                 let xs = builder.build_float_mul(x, f2sc, "pdphs_x").unwrap();
-                let step = pd_step(module, builder, f32t, i32t, xs, false);
+                // Cycle 109: any finite frequency, at or above sr/2 too (kernels.rs `pd_step`).
+                let odd = builder
+                    .build_int_truncate(phase, i32t.get_context().bool_type(), "pdphs_odd")
+                    .unwrap();
+                let step = pd_step(module, builder, f32t, i32t, xs, Some(odd));
                 let next = builder.build_int_add(phase, step, "pdphs_next").unwrap();
                 builder.build_store(o.phase_ptr, next).unwrap();
                 cache.insert(sig.node_index(), out);
