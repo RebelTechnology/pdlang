@@ -312,6 +312,59 @@ pub(super) fn load_f64<'ctx>(
     v
 }
 
+/// Cycle 109 (rule P, `control::pd_print_ts`): the sample a pd-mode `print` reports for Pd time `s` (f64) with
+/// tick length `tpt` (f64): `fptoui.sat(floor(s * 64 / tpt + PD_PRINT_EPS))`, the reference's expression.
+pub(super) fn pd_print_ts_ir<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    s: FloatValue<'ctx>,
+    tpt: FloatValue<'ctx>,
+    nm: &str,
+) -> IntValue<'ctx> {
+    let llctx = module.get_context();
+    let f64t = llctx.f64_type();
+    let i32t = llctx.i32_type();
+    let m = builder
+        .build_float_mul(s, f64t.const_float(64.0), &format!("{}_m", nm))
+        .unwrap();
+    let q = builder
+        .build_float_div(m, tpt, &format!("{}_q", nm))
+        .unwrap();
+    let x = builder
+        .build_float_add(
+            q,
+            f64t.const_float(crate::control::PD_PRINT_EPS),
+            &format!("{}_x", nm),
+        )
+        .unwrap();
+    let fl = module.get_function("llvm.floor.f64").unwrap_or_else(|| {
+        module.add_function("llvm.floor.f64", f64t.fn_type(&[f64t.into()], false), None)
+    });
+    let x = builder
+        .build_call(fl, &[x.into()], &format!("{}_f", nm))
+        .unwrap()
+        .try_as_basic_value()
+        .basic()
+        .expect("f64")
+        .into_float_value();
+    let cv = module
+        .get_function("llvm.fptoui.sat.i32.f64")
+        .unwrap_or_else(|| {
+            module.add_function(
+                "llvm.fptoui.sat.i32.f64",
+                i32t.fn_type(&[f64t.into()], false),
+                None,
+            )
+        });
+    builder
+        .build_call(cv, &[x.into()], nm)
+        .unwrap()
+        .try_as_basic_value()
+        .basic()
+        .expect("i32")
+        .into_int_value()
+}
+
 /// Cycle 105: an `align 4` f64 store (see [`load_f64`]).
 pub(super) fn store_f64<'ctx>(builder: &Builder<'ctx>, p: PointerValue<'ctx>, v: FloatValue<'ctx>) {
     builder.build_store(p, v).unwrap().set_alignment(4).unwrap();
@@ -329,6 +382,9 @@ pub(super) struct TimedRt<'ctx> {
     pub(super) ts: PointerValue<'ctx>,
     /// `[cap x i32]` template indices.
     pub(super) tpl: PointerValue<'ctx>,
+    /// Cycle 109 (rule P): `[cap x i32]` the sample each event's print reports (Pd's logical time); `Some` only
+    /// under -fcompat=pd, where `ts` stays hvcc's delivery sample.
+    pub(super) pts: Option<PointerValue<'ctx>>,
     /// `[cap * nf x f32]` timer values (only if some template has one).
     pub(super) f: Option<PointerValue<'ctx>>,
     pub(super) nf: usize,
@@ -371,6 +427,8 @@ pub(super) struct ThrRt<'ctx> {
     pub(super) t_val: f32,
     pub(super) r_val: f32,
     pub(super) outs: [Vec<String>; 2],
+    /// Cycle 109 (rule P): [`crate::control::ThrPlan::pd`].
+    pub(super) pd: bool,
 }
 
 /// Cycle 52: the chosen leaf's DEFERRED print events (control::TimedPlan::deferred) and the
@@ -385,6 +443,8 @@ pub(super) struct DeferredRt<'ctx> {
     pub(super) ts: PointerValue<'ctx>,
     /// `[dcap x i32]` template indices.
     pub(super) tpl: PointerValue<'ctx>,
+    /// Cycle 109 (rule P): `[dcap x i32]` the sample each deferred print reports in pd mode (the send's Pd time).
+    pub(super) pts: Option<PointerValue<'ctx>>,
     /// The sample index of the current block's first sample, from the previous block (i32).
     pub(super) prev: PointerValue<'ctx>,
 }
@@ -838,6 +898,7 @@ pub(super) fn print_call_args<'ctx>(
 /// (`((float) now - (float) start) / ((float) sr / 1000)`, f32, control::timer_value).
 /// Leaves the builder in the join block.
 fn build_timed_init<'ctx>(
+    module: &Module<'ctx>,
     builder: &Builder<'ctx>,
     st: &StateAlloc<'ctx>,
     sr: FloatValue<'ctx>,
@@ -950,6 +1011,7 @@ fn build_timed_init<'ctx>(
         nf: usize,
         srk: Option<FloatValue<'ctx>>,
         dcells: Option<(PointerValue<'ctx>, PointerValue<'ctx>, PointerValue<'ctx>)>,
+        pdst: &dyn Fn(bool, usize, usize),
     ) {
         let llctx = cells.0.get_type().get_context();
         let i32t = llctx.i32_type();
@@ -967,6 +1029,7 @@ fn build_timed_init<'ctx>(
                     builder
                         .build_store(ctl_elem(builder, ts, ei, "tev_tsp"), tv)
                         .unwrap();
+                    pdst(false, *li, e);
                     builder
                         .build_store(
                             ctl_elem(builder, tpl, ei, "tev_tplp"),
@@ -1022,6 +1085,7 @@ fn build_timed_init<'ctx>(
                         builder
                             .build_store(ctl_elem(builder, dts, ei, "tdv_tsp"), tv)
                             .unwrap();
+                        pdst(true, *li, e);
                         builder
                             .build_store(
                                 ctl_elem(builder, dtpl, ei, "tdv_tplp"),
@@ -1042,9 +1106,9 @@ fn build_timed_init<'ctx>(
                 let bn = llctx.append_basic_block(func, "tev.gt");
                 builder.build_conditional_branch(c, by, bn).unwrap();
                 builder.position_at_end(by);
-                emit(yes, tp, builder, func, join, sum, cells, f, nf, srk, dcells);
+                emit(yes, tp, builder, func, join, sum, cells, f, nf, srk, dcells, pdst);
                 builder.position_at_end(bn);
-                emit(no, tp, builder, func, join, sum, cells, f, nf, srk, dcells);
+                emit(no, tp, builder, func, join, sum, cells, f, nf, srk, dcells, pdst);
             }
         }
     }
@@ -1073,10 +1137,64 @@ fn build_timed_init<'ctx>(
             n: dn,
             ts: dts,
             tpl: dtpl,
+            pts: None,
             prev,
         })
     };
     let dcells = def.as_ref().map(|d| (d.n, d.ts, d.tpl));
+    // Cycle 109 (rule P): under -fcompat=pd (the plan carries Pd times), a print reports Pd's logical time. The
+    // events keep hvcc's delivery `ts`; the reported sample of each goes into `tev_pts` / `tdv_pts` (after every
+    // earlier timed cell; hvcc mode allocates neither, same layout and IR), computed here from the run-time sr.
+    let pdm = tp
+        .leaves
+        .iter()
+        .chain(tp.deferred.iter())
+        .flatten()
+        .any(|e| e.pd.is_some());
+    let pts = pdm.then(|| st.alloc_array(builder, i32t, "tev_pts", cap));
+    let dpts = def.as_ref().filter(|_| pdm).map(|_| {
+        let dcap = tp.deferred.iter().map(|l| l.len()).max().unwrap_or(0).max(1);
+        st.alloc_array(builder, i32t, "tdv_pts", dcap)
+    });
+    let tpt = pdm.then(|| {
+        // pd_tpt: (double)((float)64 / (float)sr) * 14112000 (m_sched.c:21-24), as the queue's 4r TPT.
+        let f64t = llctx.f64_type();
+        let srf = builder.build_float_trunc(sr, f32t, "tev_psr").unwrap();
+        let q = builder
+            .build_float_div(f32t.const_float(64.0), srf, "tev_ptick")
+            .unwrap();
+        let qd = builder.build_float_ext(q, f64t, "tev_ptickd").unwrap();
+        builder
+            .build_float_mul(
+                qd,
+                f64t.const_float(crate::control::PD_UNITS_PER_MS * 1000.0),
+                "tev_ptpt",
+            )
+            .unwrap()
+    });
+    let pdst = |deferred: bool, li: usize, e: usize| {
+        let (Some(tpt), Some(arr)) = (tpt, if deferred { dpts } else { pts }) else {
+            return;
+        };
+        let ev = if deferred {
+            &tp.deferred[li][e]
+        } else {
+            &tp.leaves[li][e]
+        };
+        let s = ev.pd.expect("a pd-mode plan has every event's Pd time");
+        let nm = format!("{}_l{}_e{}_p", if deferred { "tdv" } else { "tev" }, li, e);
+        let v = pd_print_ts_ir(
+            module,
+            builder,
+            llctx.f64_type().const_float(s),
+            tpt,
+            &nm,
+        );
+        let ei = i32t.const_int(e as u64, false);
+        builder
+            .build_store(ctl_elem(builder, arr, ei, &format!("{}p", nm)), v)
+            .unwrap();
+    };
     emit(
         &tp.tree,
         tp,
@@ -1089,6 +1207,7 @@ fn build_timed_init<'ctx>(
         nf,
         srk,
         dcells,
+        &pdst,
     );
     builder.position_at_end(join);
     // Cycle 53: the signal -> control cells, after every earlier timed cell, only when the plan has
@@ -1145,6 +1264,7 @@ fn build_timed_init<'ctx>(
                 t_val: t.t_val,
                 r_val: t.r_val,
                 outs: t.outs.clone(),
+                pd: t.pd,
             }
         });
         SigCtlRt {
@@ -1154,11 +1274,13 @@ fn build_timed_init<'ctx>(
             thr,
         }
     });
+    let def = def.map(|d| DeferredRt { pts: dpts, ..d });
     TimedRt {
         next,
         n,
         ts,
         tpl,
+        pts,
         f,
         nf,
         templates: tp.templates.clone(),
@@ -1233,6 +1355,14 @@ pub(super) fn emit_timed_delivery<'ctx>(
         .build_int_add(e, i32t.const_int(1, false), "tev.e1")
         .unwrap();
     builder.build_store(t.next, e1).unwrap();
+    // Cycle 109 (rule P): pd mode reports Pd's logical time (`tev_pts`); hvcc mode the delivery ts.
+    let rts = match t.pts {
+        Some(p) => builder
+            .build_load(i32t, ctl_elem(builder, p, e, "tev.ptsp"), "tev.pts")
+            .unwrap()
+            .into_int_value(),
+        None => tsv,
+    };
     let tp = builder
         .build_load(i32t, ctl_elem(builder, t.tpl, e, "tev.tplp"), "tev.tpl")
         .unwrap()
@@ -1299,7 +1429,7 @@ pub(super) fn emit_timed_delivery<'ctx>(
                     &[
                         t.print_ctx.into(),
                         lab.into(),
-                        tsv.into(),
+                        rts.into(),
                         arr.into(),
                         i32t.const_int(n as u64, false).into(),
                     ],
@@ -1370,7 +1500,7 @@ pub(super) fn emit_timed_delivery<'ctx>(
                     &[
                         t.print_ctx.into(),
                         lab.into(),
-                        tsv.into(),
+                        rts.into(),
                         arr.into(),
                         i32t.const_int(atoms.len() as u64, false).into(),
                     ],
@@ -1488,13 +1618,22 @@ pub(super) fn emit_deferred_delivery<'ctx>(
             })
             .collect();
         let (f, lab, arr, n) = print_call_args(module, label, &consts);
+        // Cycle 109 (rule P): pd mode reports the send's Pd time (`tdv_pts`; Pd's `list store` send is synchronous,
+        // `x_list.c:373-397`); hvcc mode the previous block's start.
+        let rts = match d.pts {
+            Some(p) => builder
+                .build_load(i32t, ctl_elem(builder, p, e, "tdv.ptsp"), "tdv.pts")
+                .unwrap()
+                .into_int_value(),
+            None => prev,
+        };
         builder
             .build_call(
                 f,
                 &[
                     t.print_ctx.into(),
                     lab.into(),
-                    prev.into(),
+                    rts.into(),
                     arr.into(),
                     i32t.const_int(n as u64, false).into(),
                 ],
@@ -1911,7 +2050,7 @@ pub(super) fn build_ctl_rt<'ctx>(
     let timed = cp
         .timed
         .as_ref()
-        .map(|tp| build_timed_init(builder, st, sr, tp, print_ctx, cp.sigctl.as_ref(), &sigs));
+        .map(|tp| build_timed_init(module, builder, st, sr, tp, print_ctx, cp.sigctl.as_ref(), &sigs));
     // Cycle 46: the run-time queue block (appended after every earlier cell).
     let queue = cp.queue.as_ref().map(|q| {
         // Cycle 104 (B105 step 1): the increment cells of the pd-mode queue-driven phasor~s.

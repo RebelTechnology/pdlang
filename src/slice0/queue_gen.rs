@@ -589,6 +589,18 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         }
     }
 
+    /// Cycle 109 (rule P): the ts a `print` reports. hvcc mode: the delivery sample. pd mode: Pd's logical time,
+    /// the dispatched node's `s` (the 4r word `cur`) as a sample ([`pd_print_ts_ir`] with the 4r word `TPT`).
+    fn print_ts(&self) -> IntValue<'ctx> {
+        if !self.q.pd {
+            return self.ts;
+        }
+        let b = self.builder;
+        let cur = load_f64(b, qwc(b, self.base, self.lay.pd + QP_CUR, "prcurp"), "prcur");
+        let tpt = load_f64(b, qwc(b, self.base, self.lay.pd + QP_TPT, "prtptp"), "prtpt");
+        pd_print_ts_ir(self.module, b, cur, tpt, "prts")
+    }
+
     fn ldi(&self, w: usize, nm: &str) -> IntValue<'ctx> {
         let i32t = self.module.get_context().i32_type();
         self.builder
@@ -787,6 +799,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                             QAtom::F(_) => None,
                         })
                         .collect();
+                    let pts = self.print_ts();
                     if let Some(c) = consts {
                         let (f, lab, arr, n) = print_call_args(self.module, label, &c);
                         b.build_call(
@@ -794,7 +807,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                             &[
                                 self.pctx.into(),
                                 lab.into(),
-                                self.ts.into(),
+                                pts.into(),
                                 arr.into(),
                                 i32t.const_int(n as u64, false).into(),
                             ],
@@ -831,7 +844,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                             &[
                                 self.pctx.into(),
                                 lab.into(),
-                                self.ts.into(),
+                                pts.into(),
                                 arr.into(),
                                 i32t.const_int(atoms.len() as u64, false).into(),
                             ],

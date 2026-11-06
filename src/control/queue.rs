@@ -964,7 +964,13 @@ impl<'a> QMachine<'a> {
                             QAtom::F(x) => TVal::F(Self::val(loc, x)),
                         })
                         .collect();
-                    self.prints.push((ts, label.clone(), v));
+                    // Cycle 109 (rule P): pd mode reports Pd's logical time, the dispatched node's `s`.
+                    let pts = if self.p.pd {
+                        super::pd_print_ts(self.pcur, self.sr)
+                    } else {
+                        ts
+                    };
+                    self.prints.push((pts, label.clone(), v));
                 }
                 // Cycle 55: the host output call, in the same trace (its order vs print matters).
                 QStmt::HostSend { hash, atoms } => {

@@ -451,6 +451,10 @@ pub struct ThrPlan {
     pub r_val: f32,
     pub r_deb: f32,
     pub outs: [Vec<String>; 2],
+    /// Cycle 109 (rule P, `patch.compat`): under -fcompat=pd a bang's print reports Pd's logical time, the end of
+    /// the tick that computed the crossing (`threshold_tilde_tick` runs from a 0-delay clock set during
+    /// `dsp_tick`, `d_ctl.c:797-840`, `m_sched.c:386-389`).
+    pub pd: bool,
 }
 
 /// Cycle 53: the signal -> control objects of a timed plan (at most one of each).
@@ -468,6 +472,9 @@ pub struct SigCtl {
 #[derive(Clone, Debug, PartialEq)]
 pub struct TEvent {
     pub ts: TsExpr,
+    /// Cycle 109 (rule P): under `-fcompat=pd`, the event's Pd time `s` (Pd time units, [`super::pd_time`] summed
+    /// in delivery order from 0), whose sample [`super::pd_print_ts`] a print reports. `None` in hvcc mode.
+    pub pd: Option<f64>,
     pub tpl: usize,
     pub timers: Vec<(TsExpr, Option<TsExpr>)>,
 }
@@ -594,7 +601,9 @@ impl TimedPlan {
                     TAtom::Snap(_) => TVal::S("<snapshot~>".into()),
                 })
                 .collect();
-            out.push((ts, label.clone(), vals));
+            // Cycle 109 (rule P): delivered at hvcc's `ts`, reported at Pd's logical time in pd mode.
+            let rts = ev.pd.map(|s| super::pd_print_ts(s, sr)).unwrap_or(ts);
+            out.push((rts, label.clone(), vals));
         }
         out
     }
@@ -628,6 +637,8 @@ pub(super) enum RawAtom {
 #[derive(Clone, Debug)]
 pub(super) struct RawEv {
     pub(super) ts: TsExpr,
+    /// Cycle 109 (rule P): the Pd time of the message that produced it (Pd time units).
+    pub(super) pd: f64,
     pub(super) label: String,
     pub(super) atoms: Vec<RawAtom>,
     /// Cycle 52: a print reached through `list store` `send` (delivered at the start of the
@@ -640,6 +651,8 @@ pub(super) struct RawEv {
 #[derive(Clone, Debug)]
 struct TNode {
     ts: TsExpr,
+    /// Cycle 109 (rule P): its Pd time `s` (`pd_time(parent, ms)`, `m_sched.c:113-119`).
+    pd: f64,
     /// Insertion order (FIFO on equal timestamps).
     seq: u64,
     /// The `del` / `pipe` node that owns it.
@@ -679,6 +692,8 @@ struct TDelay {
 #[derive(Clone, Debug, Default)]
 pub(super) struct TState {
     pub(super) now: TsExpr,
+    /// Cycle 109 (rule P): the Pd time of the node being dispatched (0 at the loadbang instant).
+    pub(super) now_pd: f64,
     q: Vec<TNode>,
     seq: u64,
     delays: HashMap<usize, TDelay>,
@@ -785,10 +800,12 @@ impl<'a> Sim<'a> {
         if ts_total_ms(&ts) >= TIMED_MAX_TOTAL_MS {
             return Err(cerr(n, TIMED_TS_REFUSAL));
         }
+        let pd = super::pd_time(self.tq().now_pd, ms);
         let st = self.tq();
         st.seq += 1;
         let node = TNode {
             ts,
+            pd,
             seq: st.seq,
             delay: n.index,
             msg: msg.to_vec(),
@@ -924,8 +941,10 @@ impl<'a> Sim<'a> {
                                 return Err(cerr(n, TIMED_TIMER_OUT));
                             }
                             let label = print_label(dn)?;
+                            let npd = self.tq().now_pd;
                             self.tq().events.push(RawEv {
                                 ts: now.clone(),
+                                pd: npd,
                                 label,
                                 atoms: vec![RawAtom::Timer {
                                     now: now.clone(),
@@ -960,8 +979,10 @@ impl<'a> Sim<'a> {
                     let st = self.tq();
                     st.seq += 1; // unchanged numbering of every later message (cycle 53)
                     let seq = SNAP_SEQ + k;
+                    let pd = st.now_pd;
                     st.q.push(TNode {
                         ts: now,
+                        pd,
                         seq,
                         delay: n.index,
                         msg: Vec::new(),
@@ -981,8 +1002,10 @@ impl<'a> Sim<'a> {
                     1 => {
                         if let Some(MAtom::F(v)) = msg.first() {
                             let now = self.tq().now.clone();
+                            let npd = self.tq().now_pd;
                             self.tq().events.push(RawEv {
                                 ts: now,
+                                pd: npd,
                                 label: String::new(),
                                 atoms: Vec::new(),
                                 deferred: false,
@@ -1001,8 +1024,10 @@ impl<'a> Sim<'a> {
                 }
                 if let Some(MAtom::F(v)) = msg.first() {
                     let now = self.tq().now.clone();
+                    let npd = self.tq().now_pd;
                     self.tq().events.push(RawEv {
                         ts: now,
+                        pd: npd,
                         label: String::new(),
                         atoms: Vec::new(),
                         deferred: false,
@@ -1020,8 +1045,10 @@ impl<'a> Sim<'a> {
                 }
                 let label = print_label(n)?;
                 let now = self.tq().now.clone();
+                let npd = self.tq().now_pd;
                 self.tq().events.push(RawEv {
                     ts: now,
+                    pd: npd,
                     label,
                     atoms: msg.iter().cloned().map(RawAtom::C).collect(),
                     deferred: false,
@@ -1041,6 +1068,7 @@ impl<'a> Sim<'a> {
         let st = self.tq();
         st.q[qi].live = false;
         st.now = node.ts.clone();
+        st.now_pd = node.pd;
         st.dispatches += 1;
         if st.dispatches > MAX_TIMED_DISPATCHES {
             return Err(cerr(dn, TIMED_BOUND_REFUSAL));
@@ -1062,6 +1090,7 @@ impl<'a> Sim<'a> {
                 st.snap_pending.remove(&node.delay);
                 st.events.push(RawEv {
                     ts: node.ts.clone(),
+                    pd: node.pd,
                     label: String::new(),
                     atoms: Vec::new(),
                     deferred: false,
@@ -1075,6 +1104,8 @@ impl<'a> Sim<'a> {
                 let seq = st.seq;
                 st.q.push(TNode {
                     ts,
+                    // Pd's snapshot~ answers its bang at once (`d_ctl.c:480-483`): the bang's own Pd time.
+                    pd: node.pd,
                     seq,
                     delay: node.delay,
                     msg: Vec::new(),
@@ -1096,6 +1127,7 @@ impl<'a> Sim<'a> {
                     let label = print_label(dn2)?;
                     self.tq().events.push(RawEv {
                         ts: node.ts.clone(),
+                        pd: node.pd,
                         label,
                         atoms: vec![RawAtom::Snap(k)],
                         deferred: false,
@@ -1351,6 +1383,8 @@ pub(super) fn explore_timed(
 }
 
 fn explore_timed_at(sim: Sim) -> Result<(TimedPlan, std::collections::BTreeSet<String>), String> {
+    // Cycle 109 (rule P): the Pd times are kept only under -fcompat=pd (hvcc mode: the same plan as before).
+    let pdm = sim.patch.compat == crate::pdparse::CompatMode::Pd;
     let mut acc = TAcc {
         leaves: Vec::new(),
         forks: 0,
@@ -1391,6 +1425,7 @@ fn explore_timed_at(sim: Sim) -> Result<(TimedPlan, std::collections::BTreeSet<S
                 };
             let ev = TEvent {
                 ts: r.ts,
+                pd: pdm.then_some(r.pd),
                 tpl,
                 timers,
             };
