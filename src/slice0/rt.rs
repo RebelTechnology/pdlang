@@ -263,8 +263,12 @@ pub(super) struct CtlRt<'ctx> {
     pub(super) ndisp: usize,
     /// Per dispatch index: its updates in order.
     pub(super) disp_ops: Vec<Vec<RtOp<'ctx>>>,
-    /// Per `line~` (file order): (node, [n, x, m, t] cells).
+    /// Per `line~` (file order): (node, [n, x, m, t] cells). In pd mode (`pd` is `Some`) the four
+    /// cells are Pd's ticksleft, value, inc, target (`crate::control::PdLine`).
     pub(super) lines: Vec<(usize, [PointerValue<'ctx>; 4])>,
+    /// Cycle 107 (B105 step 3 part 3, rule L): per `line~`, pd mode only, the three more cells
+    /// [biginc, f, retarget (i32 nticks, 0 = none)]; empty in hvcc mode (unchanged IR).
+    pub(super) line_pd: Vec<[PointerValue<'ctx>; 3]>,
     /// Per message-driven `phasor~`: (node, phase slot, increment cell).
     pub(super) kph: Vec<(usize, usize, PointerValue<'ctx>)>,
     /// Cycle 36: per message-driven `osc~`: (node, phase slot, increment cell).
@@ -415,6 +419,178 @@ pub(super) fn ms2samples_ir<'ctx>(
         .unwrap()
 }
 
+/// Cycle 107 (B105 step 3 part 3, rule L): Pd's `line~` tick count for a run-time f32 `ms` (> 0):
+/// `nticks = x_inletwas * x_dspticktomsec; if (!nticks) nticks = 1` (d_ctl.c:101-102) with
+/// `x_dspticktomsec = (float) sr / 64000` (d_ctl.c:193), f32 arithmetic (`control::pd_line_nticks`).
+/// The conversion is LLVM's defined `fptosi.sat` (C's `(int)` is undefined out of range).
+pub(super) fn pd_nticks_val_ir<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    sr: FloatValue<'ctx>,
+    ms: FloatValue<'ctx>,
+    nm: &str,
+) -> IntValue<'ctx> {
+    let llctx = sr.get_type().get_context();
+    let (i32t, f32t) = (llctx.i32_type(), llctx.f32_type());
+    let srf = builder
+        .build_float_trunc(sr, f32t, &format!("{}_pdsr", nm))
+        .unwrap();
+    let dtm = builder
+        .build_float_div(srf, f32t.const_float(64000.0), &format!("{}_pddtm", nm))
+        .unwrap();
+    let p = builder
+        .build_float_mul(ms, dtm, &format!("{}_pdp", nm))
+        .unwrap();
+    let sat = module
+        .get_function("llvm.fptosi.sat.i32.f32")
+        .unwrap_or_else(|| {
+            let ty = i32t.fn_type(&[f32t.into()], false);
+            module.add_function("llvm.fptosi.sat.i32.f32", ty, None)
+        });
+    let n = builder
+        .build_call(sat, &[p.into()], &format!("{}_pdn0", nm))
+        .unwrap()
+        .try_as_basic_value()
+        .basic()
+        .unwrap()
+        .into_int_value();
+    let z = builder
+        .build_int_compare(
+            IntPredicate::EQ,
+            n,
+            i32t.const_zero(),
+            &format!("{}_pdz", nm),
+        )
+        .unwrap();
+    builder
+        .build_select(z, i32t.const_int(1, false), n, &format!("{}_pdn", nm))
+        .unwrap()
+        .into_int_value()
+}
+
+/// [`pd_nticks_val_ir`] for a compile-time ms (a static-schedule ramp; computed once by init).
+pub(super) fn pd_nticks_ir<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    sr: FloatValue<'ctx>,
+    ms: f32,
+    nm: &str,
+) -> IntValue<'ctx> {
+    let f32t = sr.get_type().get_context().f32_type();
+    pd_nticks_val_ir(module, builder, sr, f32t.const_float(ms as f64), nm)
+}
+
+/// Cycle 107 (B105 step 3 part 3, rule L): one sample of a pd-mode `line~` at absolute sample `now`,
+/// the seven cells `c` = [ticksleft (i32), value, inc, target, biginc, f, retarget (i32)]
+/// (`control::PdLine::sample`, d_ctl.c:92-124 one sample at a time). At a tick start (`now & 63 == 0`):
+/// flush a big-or-small value, consume a pending retarget, then `f = value` while ticks are left, else
+/// `value = target`. Output `f` (`f += inc`) while ticks are left, else `target`; at the tick's last
+/// sample `value += biginc; ticksleft -= 1`. Straight-line selects (no branch).
+pub(super) fn emit_pd_line_sample<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    now: IntValue<'ctx>,
+    c: [PointerValue<'ctx>; 7],
+    nm: &str,
+) -> FloatValue<'ctx> {
+    let n = |s: &str| format!("{}_{}", nm, s);
+    let ldf = |p: PointerValue<'ctx>, s: &str| {
+        builder
+            .build_load(f32t, p, &n(s))
+            .unwrap()
+            .into_float_value()
+    };
+    let ldi = |p: PointerValue<'ctx>, s: &str| {
+        builder.build_load(i32t, p, &n(s)).unwrap().into_int_value()
+    };
+    let sel_f = |c: IntValue<'ctx>, a: FloatValue<'ctx>, b: FloatValue<'ctx>, s: &str| {
+        builder
+            .build_select(c, a, b, &n(s))
+            .unwrap()
+            .into_float_value()
+    };
+    let sel_i = |c: IntValue<'ctx>, a: IntValue<'ctx>, b: IntValue<'ctx>, s: &str| {
+        builder
+            .build_select(c, a, b, &n(s))
+            .unwrap()
+            .into_int_value()
+    };
+    let [tlp, vp, incp, tp, bip, fp, rtp] = c;
+    let zi = i32t.const_zero();
+    let lo = builder
+        .build_and(now, i32t.const_int(63, false), &n("lo"))
+        .unwrap();
+    let at0 = builder
+        .build_int_compare(IntPredicate::EQ, lo, zi, &n("at0"))
+        .unwrap();
+    let at63 = builder
+        .build_int_compare(IntPredicate::EQ, lo, i32t.const_int(63, false), &n("at63"))
+        .unwrap();
+    // PD_BIGORSMALL (m_pd.h:940-945): bit 29 == bit 30 of the f32 bits.
+    let v0 = ldf(vp, "v0");
+    let bits = builder
+        .build_bit_cast(v0, i32t, &n("vbits"))
+        .unwrap()
+        .into_int_value();
+    let m29 = i32t.const_int(0x2000_0000, false);
+    let b29 = builder.build_and(bits, m29, &n("b29")).unwrap();
+    let sh = builder
+        .build_right_shift(bits, i32t.const_int(1, false), false, &n("vsh"))
+        .unwrap();
+    let b30 = builder.build_and(sh, m29, &n("b30")).unwrap();
+    let bos = builder
+        .build_int_compare(IntPredicate::EQ, b29, b30, &n("bos"))
+        .unwrap();
+    let flush = builder.build_and(at0, bos, &n("flush")).unwrap();
+    let v1 = sel_f(flush, f32t.const_float(0.0), v0, "v1");
+    // The retarget (d_ctl.c:99-107).
+    let r = ldi(rtp, "rt");
+    let rnz = builder
+        .build_int_compare(IntPredicate::NE, r, zi, &n("rnz"))
+        .unwrap();
+    let ret = builder.build_and(at0, rnz, &n("ret")).unwrap();
+    let tl0 = ldi(tlp, "tl0");
+    let tl1 = sel_i(ret, r, tl0, "tl1");
+    let tg = ldf(tp, "tg");
+    let d = builder.build_float_sub(tg, v1, &n("d")).unwrap();
+    let rf = builder
+        .build_signed_int_to_float(r, f32t, &n("rf"))
+        .unwrap();
+    let bin = builder.build_float_div(d, rf, &n("bin")).unwrap();
+    let iin = builder
+        .build_float_mul(f32t.const_float(1.0 / 64.0), bin, &n("iin"))
+        .unwrap();
+    let bi = sel_f(ret, bin, ldf(bip, "bi0"), "bi");
+    let inc = sel_f(ret, iin, ldf(incp, "inc0"), "inc");
+    let r1 = sel_i(ret, zi, r, "rt1");
+    // ticksleft ? f = value : value = target (d_ctl.c:108-123).
+    let has = builder
+        .build_int_compare(IntPredicate::NE, tl1, zi, &n("has"))
+        .unwrap();
+    let nhas = builder.build_not(has, &n("nhas")).unwrap();
+    let snap = builder.build_and(at0, nhas, &n("snap")).unwrap();
+    let v2 = sel_f(snap, tg, v1, "v2");
+    let f0 = sel_f(at0, v2, ldf(fp, "f0"), "f");
+    let y = sel_f(has, f0, tg, "y");
+    let f1 = builder.build_float_add(f0, inc, &n("f1")).unwrap();
+    // The tick's last sample: value += biginc; ticksleft--.
+    let upd = builder.build_and(at63, has, &n("upd")).unwrap();
+    let vb = builder.build_float_add(v2, bi, &n("vb")).unwrap();
+    let v3 = sel_f(upd, vb, v2, "v3");
+    let tlm = builder
+        .build_int_sub(tl1, i32t.const_int(1, false), &n("tlm"))
+        .unwrap();
+    let tl2 = sel_i(upd, tlm, tl1, "tl2");
+    builder.build_store(vp, v3).unwrap();
+    builder.build_store(tlp, tl2).unwrap();
+    builder.build_store(bip, bi).unwrap();
+    builder.build_store(incp, inc).unwrap();
+    builder.build_store(rtp, r1).unwrap();
+    builder.build_store(fp, f1).unwrap();
+    y
+}
+
 /// Apply control updates (cycle 35), every op in hvcc's type and order
 /// (HvSignalLine.c:76-81 / 99-104 / 132-137, HvSignalPhasor.c:74-77 / 102-115).
 pub(super) fn emit_rt_ops<'ctx>(
@@ -463,6 +639,34 @@ pub(super) fn emit_rt_ops<'ctx>(
     };
     for op in ops {
         match *op {
+            // Cycle 107 (rule L): a pd-mode line~ (line_tilde_float / line_tilde_stop, d_ctl.c:164-184;
+            // `k` is the ramp's nticks, consumed by the kernel's retarget).
+            RtOp::Ramp { line, v, k } if !cl.line_pd.is_empty() => {
+                let [_, _, _, tp] = cl.lines[line].1;
+                builder.build_store(tp, f32t.const_float(v as f64)).unwrap();
+                builder.build_store(cl.line_pd[line][2], cl.k[k]).unwrap();
+            }
+            RtOp::Jump { line, v } if !cl.line_pd.is_empty() => {
+                let [np, xp, _, tp] = cl.lines[line].1;
+                let vv = f32t.const_float(v as f64);
+                builder.build_store(tp, vv).unwrap();
+                builder.build_store(xp, vv).unwrap();
+                builder.build_store(np, i32t.const_zero()).unwrap();
+                builder
+                    .build_store(cl.line_pd[line][2], i32t.const_zero())
+                    .unwrap();
+            }
+            RtOp::Stop { line } if !cl.line_pd.is_empty() => {
+                let [np, xp, _, tp] = cl.lines[line].1;
+                let x = builder
+                    .build_load(f32t, xp, &format!("pdls{}_v", line))
+                    .unwrap();
+                builder.build_store(tp, x).unwrap();
+                builder.build_store(np, i32t.const_zero()).unwrap();
+                builder
+                    .build_store(cl.line_pd[line][2], i32t.const_zero())
+                    .unwrap();
+            }
             RtOp::Ramp { line, v, k } => {
                 let [np, xp, mp, tp] = cl.lines[line].1;
                 let xn = current(line, &format!("lr{}", line));
@@ -1415,6 +1619,23 @@ pub(super) fn build_ctl_rt<'ctx>(
             (*node, [n, x, m, t])
         })
         .collect();
+    // Cycle 107 (B105 step 3 part 3, rule L): a pd-mode line~'s three more cells, all zero (Pd's
+    // line_tilde_new: pd_new zeroes the object).
+    let line_pd: Vec<[PointerValue; 3]> = if cp.pd_ticks.is_some() {
+        (0..lines.len())
+            .map(|li| {
+                let bi = st.alloc(builder, f32t.into(), &format!("line{}_pdbi", li));
+                builder.build_store(bi, zf).unwrap();
+                let f = st.alloc(builder, f32t.into(), &format!("line{}_pdf", li));
+                builder.build_store(f, zf).unwrap();
+                let r = st.alloc(builder, i32t.into(), &format!("line{}_pdrt", li));
+                builder.build_store(r, zi).unwrap();
+                [bi, f, r]
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
     let slot_of = |node: usize| oscs_order.iter().position(|(ni, _)| *ni == node);
     let kph: Vec<(usize, usize, PointerValue)> = cp
         .phasors
@@ -1467,6 +1688,7 @@ pub(super) fn build_ctl_rt<'ctx>(
     let print_ctx = st
         .ctxp
         .unwrap_or_else(|| llctx.ptr_type(AddressSpace::default()).const_null());
+    let pd_line = !line_pd.is_empty();
     let conv = |ops: &[CtlOp], k: &mut Vec<IntValue<'ctx>>| -> Vec<RtOp<'ctx>> {
         let mut out = Vec::new();
         for op in ops {
@@ -1490,6 +1712,27 @@ pub(super) fn build_ctl_rt<'ctx>(
                         .iter()
                         .position(|n| *n == node)
                         .expect("line~ cell");
+                    if pd_line {
+                        // Cycle 107 (rule L): line_tilde_float (d_ctl.c:164-178): ms <= 0 is a jump; a
+                        // ramp's k is Pd's nticks (the kernel's retarget consumes it).
+                        if crate::control::pd_line_is_ramp(ms) {
+                            k.push(pd_nticks_ir(
+                                module,
+                                builder,
+                                sr,
+                                ms,
+                                &format!("ctlk{}", k.len()),
+                            ));
+                            out.push(RtOp::Ramp {
+                                line,
+                                v,
+                                k: k.len() - 1,
+                            });
+                        } else {
+                            out.push(RtOp::Jump { line, v });
+                        }
+                        continue;
+                    }
                     k.push(ms2samples_ir(builder, sr, ms, &format!("ctlk{}", k.len())));
                     out.push(RtOp::Ramp {
                         line,
@@ -1722,6 +1965,7 @@ pub(super) fn build_ctl_rt<'ctx>(
         ndisp: nd,
         disp_ops,
         lines,
+        line_pd,
         kph,
         kosc,
         sigs,

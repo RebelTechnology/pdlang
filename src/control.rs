@@ -90,6 +90,9 @@ mod build_queue;
 pub use build_queue::*;
 mod hvinit;
 pub use hvinit::*;
+/// Cycle 107 (w1-linel): Pd's `line~` (rule L) for `-fcompat=pd`.
+mod pdline;
+pub use pdline::*;
 /// Cycle 85 (w1-init): B95 / B58, the symbolatom text, `until <arg>`.
 #[cfg(test)]
 mod hvinit_cycle85_tests;
@@ -213,7 +216,8 @@ pub struct ControlPlan {
     /// Cycle 105 (B105 step 3 part 1, docs/DESIGN-pd-ticks.md section 3 item 1): under `-fcompat=pd`, the
     /// static schedule's dispatches in Pd's delivery order with their Pd times (rules X + O), delivered at
     /// 64-sample tick starts (rule T). `None` in hvcc mode and on every plan with a timed or queue part
-    /// (unchanged IR).
+    /// (unchanged IR). Cycle 107: `Some` (empty) on a pd-mode plan with no dispatch too; its `line~`s
+    /// take rule L (Pd's block ramp) whenever this is `Some`.
     pub pd_ticks: Option<PdTicks>,
 }
 
