@@ -210,6 +210,21 @@ pub struct ControlPlan {
     /// Cycle 53 (w1-sigctl): the signal -> control objects of a timed plan (`snapshot~`,
     /// `threshold~`); `None` on every other plan (unchanged IR).
     pub sigctl: Option<SigCtl>,
+    /// Cycle 105 (B105 step 3 part 1, docs/DESIGN-pd-ticks.md section 3 item 1): under `-fcompat=pd`, the
+    /// static schedule's dispatches in Pd's delivery order with their Pd times (rules X + O), delivered at
+    /// 64-sample tick starts (rule T). `None` in hvcc mode and on every plan with a timed or queue part
+    /// (unchanged IR).
+    pub pd_ticks: Option<PdTicks>,
+}
+
+/// Cycle 105: the pd-mode static schedule (docs/DESIGN-pd-ticks.md section 3 item 1). Per delivery rank:
+/// the dispatch's Pd time `s` (Pd units, 14112 per ms; sample-rate independent) and the dispatch index.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct PdTicks {
+    /// Per rank: Pd time `s` (ascending; ties in set order).
+    pub s: Vec<f64>,
+    /// Per rank: the dispatch index into [`ControlPlan::dispatches`].
+    pub ord: Vec<usize>,
 }
 
 /// Classes that make a patch "have control" (engage this module).
@@ -446,3 +461,6 @@ mod binsc_cycle99_tests;
 /// (quotes `harness/evidence/qin-cycle100/hvcc_quotes100b.txt` QI01-QI13; rows `harness/forms/paramvec-rows-qin100.txt`).
 #[cfg(test)]
 mod qin_cycle100_tests;
+// Cycle 105 (w2-ticks1, B105 step 3 part 1): Pd's message tick on the static schedule in pd mode.
+#[cfg(test)]
+mod pdticks_cycle105_tests;

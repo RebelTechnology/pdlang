@@ -97,6 +97,17 @@ impl<'ctx> StateAlloc<'ctx> {
         }
     }
 
+    /// Cycle 105 (pd mode, docs/STATE-ABI.md "pd mode"): one f64 cell: an entry-block `alloca double` in the
+    /// render ABI, one slot of two 4-byte words in the ctx ABI (4-byte aligned: every access to it is
+    /// emitted with `align 4`, see [`load_f64`] / [`store_f64`]).
+    pub(super) fn alloc_f64(&self, builder: &Builder<'ctx>, name: &str) -> PointerValue<'ctx> {
+        let f64t = builder.get_insert_block().unwrap().get_context().f64_type();
+        match self.ctxp {
+            None => entry_alloca(builder, f64t, name),
+            Some(c) => self.alloc_words(builder, c, f64t.into(), name, 2),
+        }
+    }
+
     /// Ctx ABI: 4-byte words allocated so far.
     fn words(&self) -> usize {
         self.slots.borrow().iter().map(|s| s.4).sum()
@@ -265,6 +276,31 @@ pub(super) struct CtlRt<'ctx> {
     /// Cycle 46: the run-time control queue (docs/STATE-ABI.md 4r); `None` on every
     /// patch without a queue plan (unchanged IR).
     pub(super) queue: Option<QueueRt<'ctx>>,
+    /// Cycle 105 (B105 step 3 part 1): `-fcompat=pd`'s tick delivery of the static schedule
+    /// (`ControlPlan::pd_ticks`). Then `sts` is a private constant `[ndisp x double]` of Pd times and
+    /// `ord` a private constant `[ndisp x i32]` (globals, not state). `None`: hvcc mode (unchanged IR).
+    pub(super) pd: Option<PdTickRt<'ctx>>,
+}
+
+/// Cycle 105: Pd's scheduler state in pd mode (docs/DESIGN-pd-ticks.md section 3): the end of the
+/// current tick `A` and the tick length `TPT`, both f64 in Pd time units.
+#[derive(Clone, Copy)]
+pub(super) struct PdTickRt<'ctx> {
+    pub(super) a: PointerValue<'ctx>,
+    pub(super) tpt: PointerValue<'ctx>,
+}
+
+/// Cycle 105: an `align 4` f64 load (a pd-mode ctx f64 cell sits on a 4-byte slot boundary).
+pub(super) fn load_f64<'ctx>(builder: &Builder<'ctx>, p: PointerValue<'ctx>, nm: &str) -> FloatValue<'ctx> {
+    let f64t = p.get_type().get_context().f64_type();
+    let v = builder.build_load(f64t, p, nm).unwrap().into_float_value();
+    v.as_instruction().expect("a load").set_alignment(4).unwrap();
+    v
+}
+
+/// Cycle 105: an `align 4` f64 store (see [`load_f64`]).
+pub(super) fn store_f64<'ctx>(builder: &Builder<'ctx>, p: PointerValue<'ctx>, v: FloatValue<'ctx>) {
+    builder.build_store(p, v).unwrap().set_alignment(4).unwrap();
 }
 
 /// Cycle 45: the init-computed print-event table of a timed plan
@@ -1293,7 +1329,45 @@ pub(super) fn build_ctl_rt<'ctx>(
     let ev = st.alloc(builder, i32t.into(), "ctl_ev");
     builder.build_store(ev, zi).unwrap();
     let nd = cp.dispatches.len();
-    let (sts, ord) = if nd == 0 {
+    // Cycle 105 (B105 step 3 part 1, -fcompat=pd): the table is Pd's (s, set order), known at compile
+    // time, so it is two private constants; the state holds Pd's tick end A (0 at init) and TPT
+    // (`(double)((float)64 / (float)sr) * 14112000`, m_sched.c:21-24) in their place.
+    let pd_tbl = cp.pd_ticks.as_ref().filter(|_| nd > 0);
+    let mut pd_rt: Option<PdTickRt> = None;
+    let (sts, ord) = if let Some(t) = pd_tbl {
+        let a = st.alloc_f64(builder, "ctl_pd_a");
+        store_f64(builder, a, f64t.const_float(0.0));
+        let tpt = st.alloc_f64(builder, "ctl_pd_tpt");
+        let srf = builder.build_float_trunc(sr, f32t, "ctl_pd_srf").unwrap();
+        let q = builder
+            .build_float_div(f32t.const_float(64.0), srf, "ctl_pd_tick")
+            .unwrap();
+        let qd = builder.build_float_ext(q, f64t, "ctl_pd_tickd").unwrap();
+        let tv = builder
+            .build_float_mul(
+                qd,
+                f64t.const_float(crate::control::PD_UNITS_PER_MS * 1000.0),
+                "ctl_pd_tpt.v",
+            )
+            .unwrap();
+        store_f64(builder, tpt, tv);
+        pd_rt = Some(PdTickRt { a, tpt });
+        let svals: Vec<FloatValue> = t.s.iter().map(|s| f64t.const_float(*s)).collect();
+        let gs = module.add_global(f64t.array_type(nd as u32), None, "ctl_pd_sts");
+        gs.set_linkage(Linkage::Private);
+        gs.set_constant(true);
+        gs.set_initializer(&f64t.const_array(&svals));
+        let ovals: Vec<IntValue> = t
+            .ord
+            .iter()
+            .map(|d| i32t.const_int(*d as u64, false))
+            .collect();
+        let go = module.add_global(i32t.array_type(nd as u32), None, "ctl_pd_ord");
+        go.set_linkage(Linkage::Private);
+        go.set_constant(true);
+        go.set_initializer(&i32t.const_array(&ovals));
+        (gs.as_pointer_value(), go.as_pointer_value())
+    } else if nd == 0 {
         (now, now)
     } else {
         (
@@ -1465,8 +1539,10 @@ pub(super) fn build_ctl_rt<'ctx>(
     let disp_ops: Vec<Vec<RtOp>> = cp.dispatches.iter().map(|d| conv(&d.ops, &mut k)).collect();
     // Dispatch timestamps: ts(parent) + ms2samples(ms), u32 wrapping (hvcc's
     // `msg_setTimestamp(m, ts + o->delay)`).
+    // Cycle 105: in pd mode the order and the times are the compile-time table above (none of this).
+    let nsort = if pd_rt.is_some() { 0 } else { nd };
     let mut ts: Vec<IntValue> = Vec::new();
-    for (i, d) in cp.dispatches.iter().enumerate() {
+    for (i, d) in cp.dispatches.iter().enumerate().take(nsort) {
         let p = d.parent.map(|p| ts[p]).unwrap_or(zi);
         let o = ms2samples_ir(builder, sr, d.ms, &format!("ctld{}", i));
         ts.push(
@@ -1478,9 +1554,9 @@ pub(super) fn build_ctl_rt<'ctx>(
     // The queue order (see the doc comment), unrolled.
     let fls = i1t.const_zero();
     let tru = i1t.const_all_ones();
-    let mut ranked: Vec<IntValue> = vec![fls; nd];
-    let mut rank: Vec<IntValue> = vec![zi; nd];
-    for r in 0..nd {
+    let mut ranked: Vec<IntValue> = vec![fls; nsort];
+    let mut rank: Vec<IntValue> = vec![zi; nsort];
+    for r in 0..nsort {
         let nm = |s: &str| format!("ctlsel{}_{}", r, s);
         let mut have = fls;
         let mut b_i = zi;
@@ -1614,6 +1690,7 @@ pub(super) fn build_ctl_rt<'ctx>(
         k,
         timed,
         queue,
+        pd: pd_rt,
     };
     // The loadbang instant (ts 0): delivered before sample 0.
     emit_rt_ops(builder, f32t, i32t, &root_ops, &rt, oscs);

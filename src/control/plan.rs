@@ -1115,7 +1115,14 @@ impl ControlPlan {
                 _ => {}
             }
         }
+        // Cycle 105 (B105 step 3 part 1): pd mode delivers the static schedule on Pd's tick (only a plan
+        // with no timed part: its prints and timers keep hvcc's timing, PLAN D110).
+        let pd_ticks = (patch.compat == crate::pdparse::CompatMode::Pd
+            && timed_plan.is_none()
+            && !dispatches.is_empty())
+        .then(|| pd_order(&dispatches));
         Ok(Some(ControlPlan {
+            pd_ticks,
             root_ops,
             dispatches,
             lines,
@@ -1227,6 +1234,85 @@ pub fn random_seed_of(f: f32) -> Option<u32> {
 pub fn ms2samples(ms: f32, sr: f64) -> u32 {
     let m = if ms > 0.0 { ms } else { 0.0 }; // fmaxf(0, ms): NaN -> 0
     (m as f64 * sr / 1000.0) as u32
+}
+
+/// Cycle 105 (B105 step 3 part 1, docs/DESIGN-pd-ticks.md rule X): Pd's `TIMEUNITPERMSEC`
+/// (`m_sched.c:21`: 32 * 441 Pd time units per ms).
+pub const PD_UNITS_PER_MS: f64 = 32.0 * 441.0;
+
+/// Cycle 105 (rule T): Pd's `SYSTIMEPERTICK` at sample rate `sr`, as `m_sched.c:21-24` computes it:
+/// `(double)((float)64 / (float)sr) * 14112000` (the tick length is rounded to binary32 first).
+pub fn pd_tpt(sr: f64) -> f64 {
+    (64.0f32 / sr as f32) as f64 * (PD_UNITS_PER_MS * 1000.0)
+}
+
+/// Cycle 105 (rule X): the Pd time of a `clock_delay(ms)` set at Pd time `parent`:
+/// `parent + 14112 * (double) ms` (`m_sched.c:113-119`), with a negative / NaN delay as 0 (`x_time.c`
+/// `delay_ft` clamps at 0; pdlang's `ms2samples` maps NaN to 0 alike).
+pub fn pd_time(parent: f64, ms: f32) -> f64 {
+    let m = if ms > 0.0 { ms } else { 0.0 };
+    parent + PD_UNITS_PER_MS * m as f64
+}
+
+/// Cycle 105 (rule T): the sample at which a message of Pd time `s` takes effect at sample rate `sr`:
+/// `64 * k` for the tick k with `A_k <= s < A_(k+1)`, `A_0 = 0`, `A_(k+1) = A_k + TPT` accumulated in
+/// f64 exactly as `sched_tick` does (`m_sched.c:365-390`). A reference model (unit tests); the IR does
+/// the same accumulation at run time. Panics past 2^26 ticks (a test bound, never reached by a case).
+pub fn pd_effect(s: f64, sr: f64) -> u32 {
+    let p = pd_tpt(sr);
+    let mut a = 0.0f64;
+    for k in 0..(1u32 << 26) {
+        let next = a + p;
+        if s < next {
+            return 64 * k;
+        }
+        a = next;
+    }
+    panic!("pd_effect: Pd time {} beyond the model's bound", s)
+}
+
+/// Cycle 105 (rules X + O): the pd-mode delivery order of a static schedule. Every dispatch's Pd time is
+/// `pd_time(parent's, ms)` (the root at 0); dispatches run in `(s, set order)`, set order being the
+/// parent's own rank (the root first) and then the insertion rank `dfs` within the parent's propagation
+/// (`clock_set` inserts after every clock with the same or an earlier time, `m_sched.c:88-111`). The same
+/// selection as [`ControlPlan::order_at`] with hvcc's truncated sample replaced by `s`, so it does not
+/// depend on the sample rate and is done here, at compile time.
+pub(super) fn pd_order(dispatches: &[Dispatch]) -> PdTicks {
+    let mut s = vec![0.0f64; dispatches.len()];
+    for (i, d) in dispatches.iter().enumerate() {
+        let p = d.parent.map(|p| s[p]).unwrap_or(0.0);
+        s[i] = pd_time(p, d.ms);
+    }
+    let mut rank: Vec<Option<u32>> = vec![None; dispatches.len()];
+    let mut out = PdTicks::default();
+    for r in 0..dispatches.len() {
+        let mut best: Option<(f64, u32, u32, usize)> = None;
+        for (i, d) in dispatches.iter().enumerate() {
+            if rank[i].is_some() {
+                continue;
+            }
+            let pr = match d.parent {
+                None => 0,
+                Some(p) => match rank[p] {
+                    Some(x) => x,
+                    None => continue,
+                },
+            };
+            let key = (s[i], pr, d.dfs, i);
+            let less = match best {
+                None => true,
+                Some(b) => key.0 < b.0 || (key.0 == b.0 && (key.1, key.2) < (b.1, b.2)),
+            };
+            if less {
+                best = Some(key);
+            }
+        }
+        let b = best.expect("a dispatch is always eligible");
+        rank[b.3] = Some(r as u32 + 1);
+        out.s.push(b.0);
+        out.ord.push(b.3);
+    }
+    out
 }
 
 /// Cycle 88 (B99 (b)): the plan of a MIDI patch (a MIDI input object, a user `[r __hv_<x>in]` or a MIDI output
