@@ -983,7 +983,8 @@ impl<'a> QMachine<'a> {
                 QStmt::SetSamples { delay, v } => {
                     // Cycle 106 (pd mode): samples as ms, `(float)(max(0, v) * 1000 / sr)` (f64 product).
                     let x = Self::val(loc, v);
-                    self.pms[*delay as usize] = pd_ms((x.max(0.0) as f64 * 1000.0 / self.sr) as f32);
+                    self.pms[*delay as usize] =
+                        pd_ms((x.max(0.0) as f64 * 1000.0 / self.sr) as f32);
                     self.dsamp[*delay as usize] = samples_of(x)
                 }
                 // Cycle 74 (w1-fm10): a shared body, run to completion here with the dispatch's ts.

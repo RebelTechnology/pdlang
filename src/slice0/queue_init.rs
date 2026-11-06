@@ -413,7 +413,11 @@ pub(super) fn build_queue_init<'ctx>(
         // (float)sr) * 14112000 (m_sched.c:21-24), the same arithmetic as the static schedule's (rt.rs).
         let f64t = llctx.f64_type();
         for (w, nm) in [(QP_MIN, "q.pmin"), (QP_CUR, "q.pcur"), (QP_A, "q.pa")] {
-            store_f64(builder, qwc(builder, base, lay.pd + w, nm), f64t.const_float(0.0));
+            store_f64(
+                builder,
+                qwc(builder, base, lay.pd + w, nm),
+                f64t.const_float(0.0),
+            );
         }
         let q64 = builder
             .build_float_div(f32t.const_float(64.0), srf, "q.ptick")
@@ -1339,14 +1343,24 @@ fn emit_queue_delivery_pd<'ctx>(
     let btick = ctx.append_basic_block(func, "q.ptick");
     let bgo = ctx.append_basic_block(func, "q.go");
     let bdone = ctx.append_basic_block(func, "q.done");
-    builder.build_conditional_branch(tick, btick, bdone).unwrap();
+    builder
+        .build_conditional_branch(tick, btick, bdone)
+        .unwrap();
     builder.position_at_end(btick);
     let ap = qwc(builder, q.base, pdw + QP_A, "q.pap");
     let a = load_f64(builder, ap, "q.pa");
-    let tpt = load_f64(builder, qwc(builder, q.base, pdw + QP_TPT, "q.ptptp"), "q.ptpt");
+    let tpt = load_f64(
+        builder,
+        qwc(builder, q.base, pdw + QP_TPT, "q.ptptp"),
+        "q.ptpt",
+    );
     let a1 = builder.build_float_add(a, tpt, "q.pa1").unwrap();
     store_f64(builder, ap, a1);
-    let m = load_f64(builder, qwc(builder, q.base, pdw + QP_MIN, "q.pminp"), "q.pmin");
+    let m = load_f64(
+        builder,
+        qwc(builder, q.base, pdw + QP_MIN, "q.pminp"),
+        "q.pmin",
+    );
     let due = builder
         .build_float_compare(inkwell::FloatPredicate::OLT, m, a1, "q.pdue")
         .unwrap();

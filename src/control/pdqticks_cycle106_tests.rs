@@ -32,12 +32,15 @@ fn sig_cell(q: &QueuePlan, node: usize) -> u32 {
 /// from `init`: at each sample the value of the LAST event whose effect sample (`pd_effect`) is at or before it
 /// (rule O: every message of a tick runs before its first sample, so the cell shows the last one).
 fn expect(events: &[(f64, f32)], sr: f64, n: usize, init: f32) -> Vec<f32> {
-    let eff: Vec<(u32, f32)> = events.iter().map(|(s, v)| (pd_effect(*s, sr), *v)).collect();
+    let eff: Vec<(u32, f32)> = events
+        .iter()
+        .map(|(s, v)| (pd_effect(*s, sr), *v))
+        .collect();
     (0..n as u32)
         .map(|i| {
             eff.iter()
-                .filter(|(e, _)| *e <= i)
-                .last()
+                .rev()
+                .find(|(e, _)| *e <= i)
                 .map(|(_, v)| *v)
                 .unwrap_or(init)
         })
