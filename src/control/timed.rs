@@ -59,7 +59,9 @@ pub const TIMED_BOUND_REFUSAL: &str = "the timed schedule is too large to tabula
      holds) and needs the run-time queue";
 pub const TIMED_INLET_REFUSAL: &str = "has no such inlet on the timed path";
 
-const TIMED_NEW: [&str; 13] = [
+const TIMED_NEW: [&str; 14] = [
+    // Cycle 108 (w2-pipebang): pd mode's `pipe` (never produced in hvcc mode).
+    PD_PIPE_MSG_REFUSAL,
     TIMED_QUEUE_REFUSAL,
     TIMED_SLOTS_REFUSAL,
     TIMED_FLUSH_REFUSAL,
