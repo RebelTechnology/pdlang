@@ -765,3 +765,7 @@ mod pdnoise_cycle106_tests;
 /// (docs/DESIGN-pd-ticks.md "Step 3 as built").
 #[cfg(test)]
 mod pdline_cycle107_tests;
+/// Cycle 109 (w1-pdprint, B105 (x)): rule P, a pd-mode `print` reports Pd's logical time
+/// (docs/DESIGN-pd-ticks.md "`print` time as built").
+#[cfg(test)]
+mod pdprint_cycle109_tests;
