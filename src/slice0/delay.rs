@@ -15,7 +15,7 @@ pub(super) const DELAY_MAX_CAP: u32 = 1 << 24;
 
 /// Cycle 105 (B105 step 4): true once `build.rs` lowers a pd-mode table with `pd_cap_at` / `pd_size_ir` /
 /// `pd_head_ir` (`harness/evidence/pddelay-cycle105/build-rs-hook.patch`, which also sets this; `build.rs` was
-/// another worker's file in cycle 105). While false, `-fcompat=pd` keeps hvcc's delay rules (no half-on mode).
+/// another worker's file in cycle 105). While false, `-fcompat=pdlib` keeps hvcc's delay rules (no half-on mode).
 pub(super) const PD_DELAY_LOWERED: bool = true;
 
 /// One `delwrite~ <name> <ms>` table (cycle 32, R25 / Plan D62).
@@ -30,7 +30,7 @@ pub(super) struct DelayTable {
     /// vd~ (no delwrite~; `writer` is then the `table` node): hvcc's
     /// `hTable_init(size)` zero buffer, never written, head 0.
     pub(super) bare: Option<u32>,
-    /// Cycle 105 (B105 step 4): `-fcompat=pd` and no `vd~` / `delread4~` reads this table: Pd's buffer
+    /// Cycle 105 (B105 step 4): `-fcompat=pdlib` and no `vd~` / `delread4~` reads this table: Pd's buffer
     /// (`pd_cn_at` + 1 samples, `pd_size_ir`) instead of hvcc's. Always false in hvcc mode.
     pub(super) pd: bool,
 }
@@ -748,10 +748,10 @@ impl DelayPlan {
                 _ => {}
             }
         }
-        // Cycle 105 (B105 step 4): under `-fcompat=pd` a table no vd~ / delread4~ reads takes Pd's buffer and its
+        // Cycle 105 (B105 step 4): under `-fcompat=pdlib` a table no vd~ / delread4~ reads takes Pd's buffer and its
         // delread~ Pd's delay rule (`pd_delay_samples`). A table a vd~ also reads keeps hvcc's layout (vd~ in pd mode
         // is a later step). Pd's DSP sort is modelled for a flat patch only (`pd_writer_first`).
-        let pd_mode = PD_DELAY_LOWERED && patch.compat == pdparse::CompatMode::Pd;
+        let pd_mode = PD_DELAY_LOWERED && patch.compat == pdparse::CompatMode::Pdlib;
         if pd_mode {
             let vd_names: HashSet<String> = nodes
                 .iter()

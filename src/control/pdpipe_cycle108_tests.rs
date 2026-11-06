@@ -1,4 +1,4 @@
-//! Cycle 108 (w2-pipebang, B105 (n); G6): `pipe` under `-fcompat=pd` follows Pd 0.56-5's `pipe_list`
+//! Cycle 108 (w2-pipebang, B105 (n); G6): `pipe` under `-fcompat=pdlib` follows Pd 0.56-5's `pipe_list`
 //! (`x_time.c:563-616`): a bang sends the stored float (`pd_defaultbang` calls the list method with no atoms,
 //! `m_class.c:303-308`), a float or an all-float list stores atom 0 (atom 1 sets the delay first), `flush` sends
 //! the newest pending message first (`:618-621`), and the delay inlet takes a float only (`m_obj.c:247`, any other
@@ -20,7 +20,7 @@ fn queue(pd: &str, compat: CompatMode) -> QueuePlan {
         .expect("engaged")
         .queue
         .expect("a run-time queue plan");
-    assert_eq!(q.pd, compat == CompatMode::Pd);
+    assert_eq!(q.pd, compat == CompatMode::Pdlib);
     q
 }
 
@@ -93,7 +93,7 @@ const J106H: &str = "judge-probes-cycle106/probes/j106h_bang_pipe_float.pd";
 #[test]
 fn pdpipe_j106h_bang_sends_stored_zero() {
     for sr in [48000.0, 44100.0] {
-        let q = queue(&ev(J106H), CompatMode::Pd);
+        let q = queue(&ev(J106H), CompatMode::Pdlib);
         let (got, _) = q.run_cell(sr, 4800, sig_cell(&q, 3));
         assert!(
             got.iter().all(|v| v.to_bits() == 0),
@@ -121,7 +121,7 @@ fn pdpipe_bang_after_float() {
             n,
             0.0,
         );
-        assert_cell(&queue(&pd, CompatMode::Pd), 8, sr, n, &want);
+        assert_cell(&queue(&pd, CompatMode::Pdlib), 8, sr, n, &want);
         let (got, _) = queue(&pd, CompatMode::Hvcc).run_cell(
             sr,
             n as u64,
@@ -147,7 +147,7 @@ fn pdpipe_right_inlet_float_only() {
             n,
             0.0,
         );
-        assert_cell(&queue(&pd, CompatMode::Pd), 5, sr, n, &want);
+        assert_cell(&queue(&pd, CompatMode::Pdlib), 5, sr, n, &want);
         let h = queue(&pd, CompatMode::Hvcc);
         let (got, _) = h.run_cell(sr, n as u64, sig_cell(&h, 5));
         let first = changes(&got)[0].0 as f64;
@@ -179,7 +179,7 @@ fn pdpipe_list_sets_delay_and_store() {
             n,
             0.0,
         );
-        assert_cell(&queue(LIST_LEFT, CompatMode::Pd), 3, sr, n, &want);
+        assert_cell(&queue(LIST_LEFT, CompatMode::Pdlib), 3, sr, n, &want);
     }
 }
 
@@ -190,7 +190,7 @@ const SYM_LEFT: &str = "#N canvas 0 0 450 300 12;\n#X obj 30 20 loadbang;\n#X ms
 /// A selector Pd's pipe has no method for is refused in pd mode with the clang-style text, never lowered as hvcc's.
 #[test]
 fn pdpipe_other_message_refused() {
-    let e = refusal(SYM_LEFT, CompatMode::Pd);
+    let e = refusal(SYM_LEFT, CompatMode::Pdlib);
     assert!(e.contains(PD_PIPE_MSG_REFUSAL), "{}", e);
     assert!(e.contains("`pipe`"), "names the user's pipe: {}", e);
 }
@@ -205,14 +205,14 @@ const FLUSH2: &str = "#N canvas 0 0 450 300 12;\n#X obj 30 20 loadbang;\n#X obj 
 /// refused, one with at most one pending lowers (and sends it at the flush).
 #[test]
 fn pdpipe_flush_order() {
-    let e = refusal(FLUSH2, CompatMode::Pd);
+    let e = refusal(FLUSH2, CompatMode::Pdlib);
     assert!(e.contains(PD_PIPE_FLUSH_REFUSAL), "{}", e);
     queue(FLUSH2, CompatMode::Hvcc);
     let one = FLUSH2.replace("#X connect 3 0 6 0;\n", "");
     for sr in [48000.0, 44100.0] {
         let n = (sr * 0.08) as usize;
         let want = expect_pd(&[(pd_time(0.0, 10.0), 1.0)], sr, n, 0.0);
-        assert_cell(&queue(&one, CompatMode::Pd), 7, sr, n, &want);
+        assert_cell(&queue(&one, CompatMode::Pdlib), 7, sr, n, &want);
     }
 }
 
@@ -246,7 +246,7 @@ fn trace(p: &TimedPlan, sr: f64, horizon: u64) -> Vec<(u32, String)> {
 #[test]
 fn pdpipe_timed_path() {
     let pd = ev("pdpipe-cycle108/probes/p4_timed_print.pd");
-    let t = trace(&tplan(&pd, CompatMode::Pd), 48000.0, 4800);
+    let t = trace(&tplan(&pd, CompatMode::Pdlib), 48000.0, 4800);
     let s = |ts: u32, v: &str| (ts, v.to_string());
     assert_eq!(t, vec![s(240, "3"), s(720, "3"), s(1056, "6")]);
     let h = trace(&tplan(&pd, CompatMode::Hvcc), 48000.0, 4800);
@@ -262,7 +262,7 @@ const TFLUSH: &str = "#N canvas 0 0 450 300 12;\n#X obj 30 20 loadbang;\n#X obj 
 #[test]
 fn pdpipe_timed_flush_newest_first() {
     let s = |ts: u32, v: &str| (ts, v.to_string());
-    let t = trace(&tplan(TFLUSH, CompatMode::Pd), 48000.0, 4800);
+    let t = trace(&tplan(TFLUSH, CompatMode::Pdlib), 48000.0, 4800);
     assert_eq!(t, vec![s(480, "2"), s(480, "1")]);
     let h = trace(&tplan(TFLUSH, CompatMode::Hvcc), 48000.0, 4800);
     assert_eq!(h, vec![s(480, "1"), s(480, "2")]);
@@ -273,7 +273,7 @@ fn pdpipe_timed_flush_newest_first() {
 fn pdpipe_timed_other_message_refused() {
     let pd = "#N canvas 0 0 450 300 12;\n#X obj 30 20 loadbang;\n#X msg 30 50 stop;\n#X obj 30 80 pipe 5;\n\
 #X obj 30 110 print o0;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
-    let e = match ControlPlan::build_mode(&patch(pd, CompatMode::Pd), true) {
+    let e = match ControlPlan::build_mode(&patch(pd, CompatMode::Pdlib), true) {
         Err(e) => e,
         Ok(_) => panic!("expected a refusal"),
     };

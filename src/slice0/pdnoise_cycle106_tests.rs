@@ -1,5 +1,5 @@
 //! Cycle 106 (w3-noise, B105 step 5, docs/DESIGN-compat.md "Step 5"): `noise~` on Pd 0.56-5's
-//! generator and seeding under `-fcompat=pd`, against the first samples of the C model compiled
+//! generator and seeding under `-fcompat=pdlib`, against the first samples of the C model compiled
 //! from Pd's `d_osc.c` (harness/evidence/pdnoise-cycle106/pd_noise_model.c, its outputs
 //! model_3x6.txt and model_seed12345.txt), and hvcc mode unchanged.
 
@@ -96,7 +96,7 @@ fn rust_model_matches_c_model() {
 
 #[test]
 fn one_noise_first_samples_match_pd() {
-    let out = jit(ONE, CompatMode::Pd, None, 3);
+    let out = jit(ONE, CompatMode::Pdlib, None, 3);
     let l = chan(&out, 0);
     assert_eq!(bits(&l[..6]), MODEL[0].1.to_vec());
     assert_eq!(
@@ -115,15 +115,15 @@ fn one_noise_first_samples_match_pd() {
 
 #[test]
 fn two_noises_seed_in_creation_order() {
-    let out = jit(TWO, CompatMode::Pd, None, 2);
+    let out = jit(TWO, CompatMode::Pdlib, None, 2);
     assert_eq!(bits(&chan(&out, 0)[..6]), MODEL[0].1.to_vec());
     assert_eq!(bits(&chan(&out, 1)[..6]), MODEL[1].1.to_vec());
 }
 
-/// Under -fcompat=pd a supplied seed is the raw state, as Pd's `seed <n>` message sets it.
+/// Under -fcompat=pdlib a supplied seed is the raw state, as Pd's `seed <n>` message sets it.
 #[test]
 fn pd_mode_seed_is_raw_state() {
-    let out = jit(ONE, CompatMode::Pd, Some(&[12345]), 1);
+    let out = jit(ONE, CompatMode::Pdlib, Some(&[12345]), 1);
     assert_eq!(bits(&chan(&out, 0)[..6]), MODEL_SEED12345.to_vec());
 }
 
@@ -138,7 +138,7 @@ fn hvcc_mode_unchanged() {
         "hvcc IR has no pd noise~"
     );
     assert!(h.contains("mul i32 %noise_s, 16807"), "hvcc's LCG");
-    let p = ir(ONE, CompatMode::Pd, None).expect("pd mode builds without a seed");
+    let p = ir(ONE, CompatMode::Pdlib, None).expect("pd mode builds without a seed");
     assert!(p.contains("pdnoise_next") && p.contains(PD_NOISE_MD));
     // The hvcc-mode render with a seed is the old hvcc stream: first sample from hv_noise_init_state.
     let out = jit(ONE, CompatMode::Hvcc, Some(&[7]), 1);
@@ -154,7 +154,7 @@ fn hvcc_mode_unchanged() {
 fn pd_mode_without_noise_has_no_marker() {
     let osc = "#N canvas 0 0 300 200 10;\n#X obj 23 10 osc~ 440;\n#X obj 23 40 dac~;\n\
                #X connect 0 0 1 0;\n";
-    assert!(!ir(osc, CompatMode::Pd, None)
+    assert!(!ir(osc, CompatMode::Pdlib, None)
         .expect("builds")
         .contains(PD_NOISE_MD));
 }

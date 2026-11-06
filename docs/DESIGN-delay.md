@@ -158,13 +158,13 @@ patch with cascaded lines (not proven: in the per-graph emission each read is ev
 orders it against the `s~`'s input; no hvcc row was run for the lowered shape; corpus-errors `herr96_ds14_*`); a delay line inside a sub-patch with an `s~` / `r~` at the root (`herr96_ds24_*`, cycle 66);
 the cycle-71 sub-patch rules are unchanged (rows ds12 ds23 already lowered on master).
 
-## 9. Cycle 105 (w3-delread, B105 step 4): `delread~` under `-fcompat=pd`
+## 9. Cycle 105 (w3-delread, B105 step 4): `delread~` under `-fcompat=pdlib`
 
-Under `-fcompat=pd` (`patch.compat`, `docs/DESIGN-compat.md`) `delread~` follows Pd 0.56-5 (pure-data `f009fd8d`,
+Under `-fcompat=pdlib` (`patch.compat`, `docs/DESIGN-compat.md`) `delread~` follows Pd 0.56-5 (pure-data `f009fd8d`,
 `src/d_delay.c`, `src/d_ugen.c`). hvcc mode (the default) is unchanged: its IR equals master's on 71 rows
 (`harness/evidence/pddelay-cycle105/irdiff-summary.hook.txt`). Code: `src/slice0/delay.rs` (`pd_*`,
 `PdRead`, `DelayTable::pd`); the init IR is called from `build.rs` by `harness/evidence/pddelay-cycle105/build-rs-hook.patch`,
-which also sets `PD_DELAY_LOWERED = true`. Until that patch is applied, pd mode keeps hvcc's delay rules.
+which also sets `PD_DELAY_LOWERED = true`. Until that patch is applied, pdlib mode keeps hvcc's delay rules.
 
 **The rule.** With `n` = 64 (the root block):
 - Line length `c_n = round_up4(max(1, (int)(ms * sr * 0.001f))) + n` (`sigdelwrite_update`, `d_delay.c:41-44`, float32).
@@ -193,14 +193,14 @@ orders, two or more readers, feedback, cascaded lines at the root.
 **Cost.** 64 to 68 more floats per line (`pd_mode_extra_state_per_line`). The init computes `sr * 0.001` in double as Pd
 does. On thumbv7em that is `__aeabi_f2d` / `__aeabi_dmul` / `__aeabi_d2f` at init only. Nothing changes per sample.
 
-**Refused under `-fcompat=pd`, with clang-style messages naming the shape:**
+**Refused under `-fcompat=pdlib`, with clang-style messages naming the shape:**
 - any `delread~` in a patch with sub-patches or abstractions ("its minimum delay follows Pd's DSP sort order, which is
   modelled for a patch without sub-patches or abstractions only"). A sub-canvas sorts its own list when its `dsp` runs.
   That is not modelled.
 - a signal connection from a `~` class pdlang does not know as signal-only, in the writer's input chain.
 - a writer Pd runs first whose reader pdlang reads before the write (a guard: no known patch).
 
-**Not covered (hvcc rules kept in pd mode):** a line also read by `vd~` / `delread4~` (it keeps hvcc's buffer, so its
+**Not covered (hvcc rules kept in pdlib mode):** a line also read by `vd~` / `delread4~` (it keeps hvcc's buffer, so its
 `delread~` keeps hvcc's rules, including the 0 ms refusal); delay-time messages into `delread~` (still refused in both
 modes); `delwrite~` with 0 or no length (still refused).
 

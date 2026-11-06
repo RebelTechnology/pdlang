@@ -67,7 +67,7 @@ pub(super) struct QSim<'a> {
     pub(super) stmt_max: usize,
     /// Cycle 74 (w1-fm10): pass 2 (MEMO mode): each (node, inlet, message) send is generated once, as a proc.
     pub(super) memo: Option<QMemo>,
-    /// Cycle 108 (w2-pipebang, B105 (n)): under `-fcompat=pd`, the delays that are a user `pipe` (Pd's `pipe_list`,
+    /// Cycle 108 (w2-pipebang, B105 (n)): under `-fcompat=pdlib`, the delays that are a user `pipe` (Pd's `pipe_list`,
     /// `x_time.c:563-616`: a bang sends the stored float, a float or list stores before it is scheduled). Empty in
     /// hvcc mode.
     pub(super) pd_pipe: HashSet<u32>,
