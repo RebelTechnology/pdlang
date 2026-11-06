@@ -357,3 +357,15 @@ fn pd_mode_fm_osc_matches_pd() {
     let want = pd_osc_ref(&|i| m[i].mul_add(200.0, 440.0), sr, n);
     assert_bits(&got, &want, "osc~ 3 FM");
 }
+
+/// Judge 105: pd mode must not panic on an `Fma` keyed by a synthetic key (here the `ftom~` /
+/// `powtodb~` expansions of corpus row l3_nonpos_osc); `cos_expansion_input` overflowed on it.
+#[test]
+fn pd_mode_synthetic_fma_key_is_not_a_cos_root() {
+    let text = "#N canvas 0 0 400 300 10;\n#X obj 10 10 osc~ 2.5;\n#X obj 10 40 *~ 3000;\n\
+                #X obj 10 100 ftom~;\n#X obj 120 100 powtodb~;\n#X obj 10 140 dac~;\n\
+                #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 3 0;\n\
+                #X connect 2 0 4 0;\n#X connect 3 0 4 1;\n";
+    let pd = ir(text, CompatMode::Pd);
+    assert!(pd.contains(kernels::PD_COSTAB));
+}

@@ -321,6 +321,12 @@ pub(super) fn cos_expansion_input<'a>(sig: &'a Signal) -> Option<&'a Signal> {
         return None;
     };
     let ci = *ci;
+    // Judge 105: an Fma keyed by a synthetic key (fan-in adds, unop expansions, near usize::MAX) is
+    // never a cos~ root, and `cos_inner_key` of such a key overflows (pd-mode panic on 10 corpus
+    // patches). A cos~ root keeps the cos~ node's own (small) parse index.
+    if ci >= usize::MAX / 256 {
+        return None;
+    }
     if x9.node_index() != cos_inner_key(ci, 10) {
         return None;
     }
