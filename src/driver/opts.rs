@@ -51,7 +51,7 @@ pub struct Options {
     /// `--noise-seed` / `--random-seed`: the seeds hvcc's generated C passes to `cRandom_init`.
     pub noise_seeds: Option<Vec<i64>>,
     pub random_seeds: Option<Vec<i64>>,
-    /// `-fcompat=hvcc|pdlib|pdlang` (B105, docs/DESIGN-compat.md); default `hvcc`.
+    /// `-fcompat=hvcc|pdlib|pdlang` (B105, docs/DESIGN-compat.md); default `pdlang` (cycle 112, D1).
     pub compat: pdlang::pdparse::CompatMode,
 }
 
@@ -114,10 +114,10 @@ OPTIONS:
                           Diagnostics as 'file:line:col: error: message' (the default) or
                           as one line of JSON on standard error.
   -fcompat=<hvcc|pdlib|pdlang>
-                          Which reference to follow where vanilla Pd and hvcc differ: hvcc
-                          (the default; pdlang becomes the default with D1), pdlib (vanilla
-                          Pd 0.56-5's kernels and rules) or pdlang (pdlib with faster kernels
-                          that stay virtually indistinguishable from libpd; none yet).
+                          Which reference to follow where vanilla Pd and hvcc differ: pdlang
+                          (the default: pdlib with faster kernels that stay virtually
+                          indistinguishable from libpd; none yet), pdlib (vanilla Pd
+                          0.56-5's kernels and rules) or hvcc (hvcc's output).
   --max-sample-rate=<hz>  Compile-time capacity of every delwrite~ table (default 96000;
                           48000 for thumbv7em).
   --noise-seed=<s1,s2,..> The seeds hvcc passed to cRandom_init for each noise~, in file
@@ -226,7 +226,7 @@ pub fn parse_compat(value: &str) -> Result<pdlang::pdparse::CompatMode, UsageErr
 }
 
 /// The note under a bad `-fcompat=` value.
-pub const COMPAT_VALUES_NOTE: &str = "the values are: hvcc (the default), pdlib and pdlang";
+pub const COMPAT_VALUES_NOTE: &str = "the values are: hvcc, pdlib and pdlang (the default)";
 
 /// The message for a bad `-fcompat=<value>`: the old `pd` names its new spelling.
 pub fn compat_error(value: &str) -> String {
@@ -271,7 +271,7 @@ pub fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageError> {
         max_sample_rate: None,
         noise_seeds: None,
         random_seeds: None,
-        compat: pdlang::pdparse::CompatMode::Hvcc,
+        compat: pdlang::pdparse::CompatMode::Pdlang, // cycle 112 (D1): the default
     };
     let mut inputs: Vec<String> = Vec::new();
     let mut i = 0;
@@ -429,14 +429,14 @@ mod tests {
         assert_eq!(o.output, None);
     }
 
-    /// Cycle 104 (B105 step 1): `-fcompat=pdlib|hvcc` (cycle 110: renamed from `pd`), default hvcc,
+    /// Cycle 104 (B105 step 1): `-fcompat=pdlib|hvcc` (cycle 110: renamed from `pd`), default pdlang (cycle 112),
     /// a bad value named.
     #[test]
     fn fcompat_is_parsed() {
         use pdlang::pdparse::CompatMode;
-        assert_eq!(opts(&["x.pd"]).compat, CompatMode::Hvcc);
+        assert_eq!(opts(&["x.pd"]).compat, CompatMode::Pdlang); // cycle 112 (D1)
         assert_eq!(opts(&["-fcompat=pdlib", "x.pd"]).compat, CompatMode::Pdlib);
-        // Cycle 111 (D1 step 2): pdlang, a third mode; the default stays hvcc.
+        // Cycle 111 (D1 step 2): pdlang, a third mode; the default since cycle 112.
         assert_eq!(
             opts(&["-fcompat=pdlang", "x.pd"]).compat,
             CompatMode::Pdlang
@@ -446,12 +446,11 @@ mod tests {
         assert_eq!(e.message, "invalid value 'vanilla' in '-fcompat=vanilla'");
         assert_eq!(
             e.notes,
-            vec!["the values are: hvcc (the default), pdlib and pdlang"]
+            vec!["the values are: hvcc, pdlib and pdlang (the default)"]
         );
         assert!(HELP.contains("-fcompat=<hvcc|pdlib|pdlang>"));
-        assert!(HELP.contains(
-            "hvcc\n                          (the default; pdlang becomes the default with D1)"
-        ));
+        assert!(HELP
+            .contains("pdlang\n                          (the default: pdlib with faster kernels"));
     }
 
     /// Cycle 110 (D1 step 1): the old `-fcompat=pd` is a usage error that names `pdlib`.
@@ -464,7 +463,7 @@ mod tests {
         );
         assert_eq!(
             e.notes,
-            vec!["the values are: hvcc (the default), pdlib and pdlang"]
+            vec!["the values are: hvcc, pdlib and pdlang (the default)"]
         );
     }
 

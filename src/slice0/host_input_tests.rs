@@ -64,7 +64,7 @@ fn jit(pd: &str, ev: &[Ev], parts: &[u32]) -> (Vec<(u32, String, String)>, Vec<i
     use inkwell::OptimizationLevel;
     Target::initialize_native(&InitializationConfig::default()).expect("native target");
     let ctx = Context::create();
-    let patch = pdparse::parse_patch(pd).unwrap();
+    let patch = pdparse::parse_patch_hvcc(pd).unwrap();
     let m = build_ctx_module_from_graph_seeded(&ctx, "t", &patch, None).expect("lowers");
     m.verify().expect("verifies");
     let ee = m
@@ -108,7 +108,7 @@ fn jit(pd: &str, ev: &[Ev], parts: &[u32]) -> (Vec<(u32, String, String)>, Vec<i
 }
 
 fn reference(pd: &str, ev: &[Ev]) -> (Vec<(u32, String, String)>, Vec<i32>) {
-    let q = crate::control::ControlPlan::build(&pdparse::parse_patch(pd).unwrap())
+    let q = crate::control::ControlPlan::build(&pdparse::parse_patch_hvcc(pd).unwrap())
         .unwrap()
         .unwrap()
         .queue
@@ -186,8 +186,13 @@ fn jit_equals_reference_host_input() {
 fn send_entry_only_with_host_receivers() {
     let ctx = Context::create();
     let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 metro 10;\n#X obj 0 30 print m;\n#X obj 0 60 loadbang;\n#X connect 0 0 1 0;\n#X connect 2 0 0 0;\n";
-    let m = build_ctx_module_from_graph_seeded(&ctx, "t", &pdparse::parse_patch(pd).unwrap(), None)
-        .unwrap();
+    let m = build_ctx_module_from_graph_seeded(
+        &ctx,
+        "t",
+        &pdparse::parse_patch_hvcc(pd).unwrap(),
+        None,
+    )
+    .unwrap();
     assert!(m.get_function("pdlang_send_message").is_none());
     assert!(m.get_function("pdlang_q_send").is_none());
 }
@@ -303,11 +308,11 @@ fn plain_host_receiver_entry_point_only_when_connected() {
             conn
         )
     };
-    let with = pdparse::parse_patch(&pd("#X connect 2 0 3 0;\n")).unwrap();
+    let with = pdparse::parse_patch_hvcc(&pd("#X connect 2 0 3 0;\n")).unwrap();
     let m = build_ctx_module_from_graph_seeded(&ctx, "t", &with, None).unwrap();
     assert!(m.get_function("pdlang_send_message").is_some());
     assert!(m.get_function("pdlang_param_info").is_none());
-    let without = pdparse::parse_patch(&pd("")).unwrap();
+    let without = pdparse::parse_patch_hvcc(&pd("")).unwrap();
     let m = build_ctx_module_from_graph_seeded(&ctx, "t", &without, None).unwrap();
     assert!(m.get_function("pdlang_send_message").is_none());
     let m = build_module_from_graph_seeded(&ctx, "t", &with, None).unwrap();

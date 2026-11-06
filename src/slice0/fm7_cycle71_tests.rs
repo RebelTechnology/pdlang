@@ -9,7 +9,7 @@ fn load(rel: &str) -> Patch {
         rel
     );
     let text = std::fs::read_to_string(&path).expect("probe");
-    crate::pdtree::load_patch_file(&path, &text).expect("loads")
+    crate::pdparse::hvcc_mode(crate::pdtree::load_patch_file(&path, &text).expect("loads"))
 }
 
 fn reads(p: &Patch) -> Vec<(usize, ReadKind)> {
@@ -47,7 +47,9 @@ fn sub_graph_refusals() {
             #X obj 10 10 inlet~;\n#X obj 10 60 s~ q;\n#X obj 100 10 r~ q;\n#X obj 100 60 outlet~;\n\
             #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X restore 10 50 pd sr;\n#X obj 10 90 dac~;\n\
             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
-    let parse = |t: &str| crate::pdtree::parse_patch_file("t.pd", t).expect("parses");
+    let parse = |t: &str| {
+        crate::pdparse::hvcc_mode(crate::pdtree::parse_patch_file("t.pd", t).expect("parses"))
+    };
     let root = base.replace(
         "#X obj 10 90 dac~;\n",
         "#X obj 10 90 dac~;\n#X obj 200 10 r~ z;\n",
@@ -97,7 +99,7 @@ fn fm_v_birds_read_first() {
         Ok(t) => t,
         Err(_) => return,
     };
-    let p = crate::pdtree::load_patch_file(&path, &text).expect("loads");
+    let p = crate::pdparse::hvcc_mode(crate::pdtree::load_patch_file(&path, &text).expect("loads"));
     assert_eq!(p.node(B + 48).map(|n| n.name.as_str()), Some("s~"));
     assert_eq!(p.node(B + 49).map(|n| n.name.as_str()), Some("r~"));
     assert_eq!(HvGraphs::delay(&p).var_read_first(B + 48, B + 49), Ok(true));

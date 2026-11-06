@@ -182,7 +182,8 @@ pub struct Patch {
     /// and an unseeded `random` output keeps its cycle-47 refusal.
     pub random_seeds: Option<Vec<i64>>,
     /// Cycle 104 (B105 step 1, docs/DESIGN-compat.md): the `-fcompat=pdlib|hvcc` switch, carried to
-    /// the lowering as one value. `Hvcc` (the default) is the output every earlier cycle produced.
+    /// the lowering as one value. `Pdlang` is the default since cycle 112 (D1); `Hvcc` is the output
+    /// every cycle before 104 produced.
     pub compat: CompatMode,
 }
 
@@ -191,8 +192,8 @@ pub struct Patch {
 /// `pdtree::Compat` (a separate, internal axis).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum CompatMode {
-    /// hvcc's kernels and rules: today's output, the hvcc parity gate's reference.
-    #[default]
+    /// hvcc's kernels and rules: the hvcc parity gate's reference (every hvcc gate passes
+    /// `-fcompat=hvcc` explicitly, rule D112).
     Hvcc,
     /// Vanilla Pd 0.56-5's kernels and rules, exactly (operator decision K2; cycle 110 renamed it
     /// from `Pd`, `-fcompat=pd`).
@@ -200,6 +201,8 @@ pub enum CompatMode {
     /// Cycle 111 (D1 step 2, operator decision K2): pdlib's kernels and rules, except the faster kernels
     /// listed in [`PDLANG_DEVIATIONS`] (each virtually indistinguishable from libpd, measured in
     /// docs/DESIGN-compat.md "pdlang-mode deviations"). The table is empty, so today it is pdlib exactly.
+    /// Cycle 112 (D1): the default (no `-fcompat=`).
+    #[default]
     Pdlang,
 }
 
@@ -400,6 +403,20 @@ fn split_records(text: &str) -> Vec<&str> {
     }
     out.push(&text[start..]);
     out
+}
+
+/// Cycle 112 (D1, rule D112): [`parse_patch`] pinned to hvcc mode, for the unit tests that check hvcc's
+/// output (the default is pdlang since D1, so an hvcc-parity test names hvcc explicitly).
+#[cfg(test)]
+pub(crate) fn parse_patch_hvcc(text: &str) -> Result<Patch, ParseError> {
+    parse_patch(text).map(hvcc_mode)
+}
+
+/// Cycle 112 (D1, rule D112): `p` in hvcc mode, for the unit tests that load a patch file and check hvcc's output.
+#[cfg(test)]
+pub(crate) fn hvcc_mode(mut p: Patch) -> Patch {
+    p.compat = CompatMode::Hvcc;
+    p
 }
 
 pub fn parse_patch(text: &str) -> Result<Patch, ParseError> {
@@ -1257,7 +1274,7 @@ mod tests {
         assert_eq!(CompatMode::parse("pdlib"), Some(CompatMode::Pdlib));
         assert_eq!(CompatMode::parse("pdlang"), Some(CompatMode::Pdlang));
         assert_eq!(CompatMode::parse("pd"), None);
-        assert_eq!(CompatMode::default(), CompatMode::Hvcc);
+        assert_eq!(CompatMode::default(), CompatMode::Pdlang); // cycle 112 (D1)
         assert!(!CompatMode::Hvcc.follows_pd());
         assert!(CompatMode::Pdlib.follows_pd());
         assert!(CompatMode::Pdlang.follows_pd());

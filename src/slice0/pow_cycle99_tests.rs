@@ -16,11 +16,11 @@ fn load(rel: &str) -> Patch {
         rel
     );
     let text = std::fs::read_to_string(&path).expect("probe");
-    crate::pdtree::load_patch_file(&path, &text).expect("loads")
+    crate::pdparse::hvcc_mode(crate::pdtree::load_patch_file(&path, &text).expect("loads"))
 }
 
 fn from_text(text: &str) -> Patch {
-    crate::pdtree::load_patch_file("reference.pd", text).expect("loads")
+    crate::pdparse::hvcc_mode(crate::pdtree::load_patch_file("reference.pd", text).expect("loads"))
 }
 
 /// `pdlang_render` of `blocks` blocks of `bs` samples (block-major `[bs L][bs R]`), JIT-executed, split to (L, R).
