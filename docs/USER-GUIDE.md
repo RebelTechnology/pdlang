@@ -33,6 +33,13 @@ listed in [OBJECTS.md](OBJECTS.md), the audio that pdlang compiles is compared w
 `identical` means sample for sample, otherwise the match is 90 dB or better signal to noise. The control output (`print` text,
 messages sent to the host) is compared line for line. [STATUS.md](STATUS.md) has the counts for hvcc's own test patches.
 
+**Which output you get.** Where vanilla Pd and hvcc behave differently (an `osc~` table, a `phasor~` step, when a message
+is delivered), pdlang follows the reference that `-fcompat=` names ([CLI.md](CLI.md)). The default is `-fcompat=pdlang`:
+vanilla Pd 0.56-5's kernels and rules, measured against libpd, with room for faster kernels that stay virtually
+indistinguishable from it (none yet, so today it is `-fcompat=pdlib` exactly; [DESIGN-compat.md](DESIGN-compat.md)).
+**To get hvcc's output** (for example to match an existing OWL or Daisy build), add `-fcompat=hvcc` to the command line;
+the hvcc comparisons above are made in that mode. The commands in this guide use the default.
+
 **pdlang is not**
 * a Pure Data runtime or editor: it does not open a patch at run time and it has no GUI;
 * a replacement for vanilla Pure Data yet: the reference is hvcc, so an object or a form that hvcc does not have is not

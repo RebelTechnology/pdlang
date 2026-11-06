@@ -32,7 +32,7 @@ fn jit(pd: &str, total: u32, parts: &[u32]) -> (Vec<(u32, String, f32)>, Vec<f32
     use inkwell::OptimizationLevel;
     Target::initialize_native(&InitializationConfig::default()).expect("native target");
     let ctx = Context::create();
-    let patch = pdparse::parse_patch(pd).unwrap();
+    let patch = pdparse::parse_patch_hvcc(pd).unwrap();
     let m = build_ctx_module_from_graph_seeded(&ctx, "t", &patch, None).expect("lowers");
     m.verify().expect("verifies");
     assert!(

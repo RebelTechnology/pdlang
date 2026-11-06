@@ -194,12 +194,15 @@ fn table_matches_pd_formula() {
 }
 
 #[test]
-fn hvcc_mode_ir_has_no_table_and_is_the_default() {
+fn hvcc_mode_ir_has_no_table_and_the_default_has_it() {
     let osc = to_dac(&["osc~ 440", "dac~"], &[(0, 1)]);
     let cos = to_dac(&["phasor~ 110", "cos~", "dac~"], &[(0, 1), (1, 2)]);
     for text in [&osc, &cos] {
+        // Cycle 112 (D1): the default is pdlang now, a vanilla-Pd mode (pdlib exactly while the deviation
+        // table is empty), so the default carries Pd's table and hvcc mode does not.
         let p = pdparse::parse_patch(text).unwrap();
-        assert_eq!(p.compat, CompatMode::Hvcc);
+        assert_eq!(p.compat, CompatMode::Pdlang);
+        assert_eq!(ir(text, CompatMode::Pdlang), ir(text, CompatMode::Pdlib));
         let h = ir(text, CompatMode::Hvcc);
         assert!(!h.contains(kernels::PD_COSTAB), "{}", h);
         let pd = ir(text, CompatMode::Pdlib);

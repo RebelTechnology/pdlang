@@ -500,8 +500,8 @@ pdcheck_run () {  # $1 = pdlang binary, rest = extra pdcheck.py args
 
 # D1's vanilla-Pd regression legs (cycle 111, w2-pdrefgate): the compat modes `full` checks against libpd, ONE
 # list. For each mode, `full` runs pdcheck (pdcheck_run --compat <mode>) and the gated pdref leg (pdref_gate_run).
-# Adding a mode is one word here (cycle 112 appends pdlang when it becomes the default).
-PDREF_GATE_MODES="pdlib"
+# Adding a mode is one word here. Cycle 112 (D1) appended pdlang, the default since then.
+PDREF_GATE_MODES="pdlib pdlang"
 PDREF_BASELINE="$HARNESS/baselines/pdref-pd.json"  # master's pre-D1 pd mode (= today's pdlib); harness/baselines/README.md
 
 # Gated pdref leg (cycle 111): harness/pdref.py (vanilla Pd via libpd vs pdlang, the corpus's 250 renders) in

@@ -3,7 +3,7 @@ use super::*;
 // ===================== CYCLE 15: max~ and min~ =========================
 
 fn build_from_text<'c>(ctx: &'c Context, name: &str, text: &str) -> Module<'c> {
-    let patch = pdparse::parse_patch(text).expect("patch must parse");
+    let patch = pdparse::parse_patch_hvcc(text).expect("patch must parse");
     build_module_from_graph(ctx, name, &patch).expect("graph must lower")
 }
 
@@ -36,7 +36,7 @@ fn graph_walk_test_osc_matches_committed_wasm_ref() {
 #[test]
 fn scalar_mul_lowers_from_parse() {
     let ctx = Context::create();
-    let patch = pdparse::parse_patch(TEST_MUL_PD).expect("mul patch must parse");
+    let patch = pdparse::parse_patch_hvcc(TEST_MUL_PD).expect("mul patch must parse");
     // the `*~` node is a lowerable Object carrying its scalar arg.
     let mul = patch
         .nodes
@@ -73,7 +73,7 @@ fn scalar_mul_lowers_from_parse() {
 #[test]
 fn two_signal_mul_lowers_through_graph_walk() {
     let ctx = Context::create();
-    let patch = pdparse::parse_patch(TEST_MUL2_PD).expect("two-signal mul must parse");
+    let patch = pdparse::parse_patch_hvcc(TEST_MUL2_PD).expect("two-signal mul must parse");
     let module = build_module_from_graph(&ctx, "test_mul2", &patch)
         .expect("two-signal *~ must lower through the graph walk");
     assert!(
@@ -528,7 +528,7 @@ fn sub_div_with_no_second_operand_is_error() {
         )
     };
     let ir = |c: &str| {
-        let p = pdparse::parse_patch(&pd(c)).expect("parses");
+        let p = pdparse::parse_patch_hvcc(&pd(c)).expect("parses");
         let m = build_module_from_graph(&ctx, "m", &p).expect("lowers");
         m.print_to_string().to_string()
     };
@@ -558,7 +558,7 @@ fn add_with_no_second_operand_is_error() {
     };
     let ctx = Context::create();
     let ir = |c: &str| {
-        let p = pdparse::parse_patch(&pd(c)).expect("parses");
+        let p = pdparse::parse_patch_hvcc(&pd(c)).expect("parses");
         let m = build_module_from_graph(&ctx, "m", &p).expect("lowers");
         m.print_to_string().to_string()
     };
@@ -580,7 +580,7 @@ fn mul_with_no_second_operand_is_k_zero() {
             #X connect 1 0 2 1;\n";
     let ctx = Context::create();
     let ir = |text: &str| {
-        let patch = pdparse::parse_patch(text).expect("parses");
+        let patch = pdparse::parse_patch_hvcc(text).expect("parses");
         let m = build_module_from_graph(&ctx, "m", &patch).expect("lowers");
         m.print_to_string().to_string()
     };
@@ -681,7 +681,7 @@ fn sig_no_arg_defaults_to_zero() {
 #[test]
 fn sig_feeds_binop_as_second_signal() {
     let ctx = Context::create();
-    let patch = pdparse::parse_patch(TEST_SIG_MUL_PD).expect("sig*osc patch must parse");
+    let patch = pdparse::parse_patch_hvcc(TEST_SIG_MUL_PD).expect("sig*osc patch must parse");
     // The `*~` has NO creation arg — its right operand is the sig~ SIGNAL.
     let mul = patch
         .nodes
@@ -949,7 +949,7 @@ fn minmax_with_no_second_operand_is_error() {
         )
     };
     let ir = |c: &str| {
-        let p = pdparse::parse_patch(&pd(c)).expect("parses");
+        let p = pdparse::parse_patch_hvcc(&pd(c)).expect("parses");
         let m = build_module_from_graph(&ctx, "m", &p).expect("lowers");
         m.print_to_string().to_string()
     };
@@ -1153,10 +1153,10 @@ fn clip_out_of_scope_is_error() {
                    #X connect 3 0 1 1;\n\
                    #X connect 1 0 2 0;\n\
                    #X connect 1 0 2 1;\n";
-    let patch = pdparse::parse_patch(ctl).expect("parses");
+    let patch = pdparse::parse_patch_hvcc(ctl).expect("parses");
     let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
     assert!(err.contains("control inlet 1"), "{}", err);
-    let patch = pdparse::parse_patch(&sig_clip_pd("1", " lo 1")).expect("parses");
+    let patch = pdparse::parse_patch_hvcc(&sig_clip_pd("1", " lo 1")).expect("parses");
     let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
     assert!(err.contains("not a number"), "{}", err);
 }
@@ -1315,7 +1315,7 @@ fn phasor_out_of_scope_is_error() {
                        #X connect 0 0 1 0;\n\
                        #X connect 1 0 2 0;\n\
                        #X connect 1 0 2 1;\n";
-    let patch = pdparse::parse_patch(sig_in0).expect("parses");
+    let patch = pdparse::parse_patch_hvcc(sig_in0).expect("parses");
     let m = build_module_from_graph(&ctx, "m", &patch).expect("__phasor~f lowers (cycle 35)");
     let ll = m.print_to_string().to_string();
     assert!(ll.contains("phs_f2sc") && ll.contains("phs_step"), "{}", ll);
@@ -1326,10 +1326,10 @@ fn phasor_out_of_scope_is_error() {
                          #X connect 0 0 1 1;\n\
                          #X connect 1 0 2 0;\n\
                          #X connect 1 0 2 1;\n";
-    let patch = pdparse::parse_patch(reset_in1).expect("parses");
+    let patch = pdparse::parse_patch_hvcc(reset_in1).expect("parses");
     let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
     assert!(err.contains("inlet 1 (phase reset)"), "{}", err);
-    let patch = pdparse::parse_patch(&phasor_pd(" fast")).expect("parses");
+    let patch = pdparse::parse_patch_hvcc(&phasor_pd(" fast")).expect("parses");
     let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
     assert!(err.contains("not a number"), "{}", err);
 }
@@ -1542,7 +1542,7 @@ fn wrap_out_of_scope_is_error_and_args_ignored() {
                    #X connect 3 0 1 1;\n\
                    #X connect 1 0 2 0;\n\
                    #X connect 1 0 2 1;\n";
-    let patch = pdparse::parse_patch(in1).expect("parses");
+    let patch = pdparse::parse_patch_hvcc(in1).expect("parses");
     let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
     assert!(err.contains("wrap~") && err.contains("inlet 1"), "{}", err);
     // No input at all is an error too (no silent zero).
@@ -1551,7 +1551,7 @@ fn wrap_out_of_scope_is_error_and_args_ignored() {
                     #X obj 23 81 dac~;\n\
                     #X connect 0 0 1 0;\n\
                     #X connect 0 0 1 1;\n";
-    let patch = pdparse::parse_patch(none).expect("parses");
+    let patch = pdparse::parse_patch_hvcc(none).expect("parses");
     assert!(build_module_from_graph(&ctx, "m", &patch).is_err());
     // Args ignored (hvcc parity): identical IR.
     let plain = build_from_text(&ctx, "a", &sig_wrap_pd("-1.25", ""))
@@ -1886,10 +1886,10 @@ fn lop_out_of_scope_is_error() {
                    #X connect 3 0 1 1;\n\
                    #X connect 1 0 2 0;\n\
                    #X connect 1 0 2 1;\n";
-    let patch = pdparse::parse_patch(in1).expect("parses");
+    let patch = pdparse::parse_patch_hvcc(in1).expect("parses");
     let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
     assert!(err.contains("lop~") && err.contains("inlet 1"), "{}", err);
-    let patch = pdparse::parse_patch(&osc_lop_pd(" foo")).expect("parses");
+    let patch = pdparse::parse_patch_hvcc(&osc_lop_pd(" foo")).expect("parses");
     let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
     assert!(
         err.contains("lop~") && err.contains("not a number"),
@@ -1901,16 +1901,16 @@ fn lop_out_of_scope_is_error() {
                     #X obj 23 81 dac~;\n\
                     #X connect 0 0 1 0;\n\
                     #X connect 0 0 1 1;\n";
-    let patch = pdparse::parse_patch(none).expect("parses");
+    let patch = pdparse::parse_patch_hvcc(none).expect("parses");
     assert!(build_module_from_graph(&ctx, "m", &patch).is_err());
     // rpole~ is a user object since cycle 28 and cpole~ since cycle 31 (its
     // creation args ignored); vcf~ since cycle 69, but not with its centre-frequency
     // inlet 1 unconnected (an unverified hvcc reduction, refused by name).
     let rp = osc_lop_pd(" 440").replace("lop~ 440", "cpole~ 0.5");
-    let patch = pdparse::parse_patch(&rp).expect("parses");
+    let patch = pdparse::parse_patch_hvcc(&rp).expect("parses");
     assert!(build_module_from_graph(&ctx, "m", &patch).is_ok());
     let vcf = osc_lop_pd(" 440").replace("lop~ 440", "vcf~ 0.5");
-    let patch = pdparse::parse_patch(&vcf).expect("parses");
+    let patch = pdparse::parse_patch_hvcc(&vcf).expect("parses");
     let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
     assert!(
         err.contains("vcf~") && err.contains("inlet 1 is unconnected"),
@@ -1934,7 +1934,7 @@ fn vcf_lowers_both_outlets_and_refuses_unverified_shapes() {
             )
     };
     for v in ["vcf~", "vcf~ 3", "vcf~ 0.00001", "vcf~ 600 23"] {
-        let patch = pdparse::parse_patch(&pd(v, "")).expect("parses");
+        let patch = pdparse::parse_patch_hvcc(&pd(v, "")).expect("parses");
         let m =
             build_module_from_graph(&ctx, "m", &patch).unwrap_or_else(|e| panic!("{}: {}", v, e));
         let ir = m.print_to_string().to_string();
@@ -1950,7 +1950,7 @@ fn vcf_lowers_both_outlets_and_refuses_unverified_shapes() {
             v
         );
     }
-    let patch = pdparse::parse_patch(&pd("vcf~ foo", "")).expect("parses");
+    let patch = pdparse::parse_patch_hvcc(&pd("vcf~ foo", "")).expect("parses");
     let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
     assert!(
         err.contains("vcf~") && err.contains("not a number"),
@@ -1959,10 +1959,10 @@ fn vcf_lowers_both_outlets_and_refuses_unverified_shapes() {
     );
     // Cycle 86 (B78 BF-25, quotes86 DL27 DL28): an unconnected input inlet 0 lowers (the cpole~ input is ZERO).
     let unf = pd("vcf~ 2", "").replace("#X connect 0 0 2 0;\n", "");
-    let patch = pdparse::parse_patch(&unf).expect("parses");
+    let patch = pdparse::parse_patch_hvcc(&unf).expect("parses");
     assert!(build_module_from_graph(&ctx, "m", &patch).is_ok());
     let in3 = pd("vcf~ 2", "#X connect 1 0 2 3;\n");
-    let patch = pdparse::parse_patch(&in3).expect("parses");
+    let patch = pdparse::parse_patch_hvcc(&in3).expect("parses");
     let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
     assert!(err.contains("vcf~") && err.contains("inlet 3"), "{}", err);
 }
@@ -1972,7 +1972,7 @@ fn vcf_lowers_both_outlets_and_refuses_unverified_shapes() {
 #[test]
 fn vd_name_ignores_args_after_the_name() {
     let one = |body: &str| {
-        let p = pdparse::parse_patch(&format!(
+        let p = pdparse::parse_patch_hvcc(&format!(
             "#N canvas 0 0 300 200 10;\n#X obj 0 0 {};\n",
             body
         ))
@@ -2319,10 +2319,10 @@ fn hip_out_of_scope_is_error() {
                    #X connect 3 0 1 1;\n\
                    #X connect 1 0 2 0;\n\
                    #X connect 1 0 2 1;\n";
-    let patch = pdparse::parse_patch(in1).expect("parses");
+    let patch = pdparse::parse_patch_hvcc(in1).expect("parses");
     let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
     assert!(err.contains("hip~") && err.contains("inlet 1"), "{}", err);
-    let patch = pdparse::parse_patch(&osc_hip_pd(" foo")).expect("parses");
+    let patch = pdparse::parse_patch_hvcc(&osc_hip_pd(" foo")).expect("parses");
     let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
     assert!(
         err.contains("hip~") && err.contains("not a number"),
@@ -2334,12 +2334,12 @@ fn hip_out_of_scope_is_error() {
                     #X obj 23 81 dac~;\n\
                     #X connect 0 0 1 0;\n\
                     #X connect 0 0 1 1;\n";
-    let patch = pdparse::parse_patch(none).expect("parses");
+    let patch = pdparse::parse_patch_hvcc(none).expect("parses");
     assert!(build_module_from_graph(&ctx, "m", &patch).is_err());
     // rzero~ is a user object since cycle 28; czero~ since cycle 31, but only
     // with all four signal inlets connected (this shape is a hard error).
     let rz = osc_hip_pd(" 440").replace("hip~ 440", "czero~ 1");
-    let patch = pdparse::parse_patch(&rz).expect("parses");
+    let patch = pdparse::parse_patch_hvcc(&rz).expect("parses");
     let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
     assert!(
         err.contains("czero~") && err.contains("unconnected"),
@@ -2470,7 +2470,7 @@ fn hvcc_noise_ref(seed: i64, n: usize) -> Vec<f32> {
 }
 
 fn noise_module<'c>(ctx: &'c Context, pd: &str, seeds: &[i64]) -> Module<'c> {
-    let patch = pdparse::parse_patch(pd).expect("parses");
+    let patch = pdparse::parse_patch_hvcc(pd).expect("parses");
     build_module_from_graph_seeded(ctx, "noise", &patch, Some(seeds)).expect("lowers")
 }
 
@@ -2575,7 +2575,7 @@ fn two_noises_get_two_slots_seeded_in_file_order() {
 #[test]
 fn noise_missing_or_mismatched_seed_is_error() {
     let ctx = Context::create();
-    let patch = pdparse::parse_patch(TEST_NOISE_PD).unwrap();
+    let patch = pdparse::parse_patch_hvcc(TEST_NOISE_PD).unwrap();
     let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
     assert!(err.contains("noise~") && err.contains("no seed"), "{}", err);
     let err = build_module_from_graph_seeded(&ctx, "m", &patch, Some(&[1, 2])).unwrap_err();
@@ -2584,9 +2584,9 @@ fn noise_missing_or_mismatched_seed_is_error() {
         "{}",
         err
     );
-    let p2 = pdparse::parse_patch(TEST_NOISE2_ASYM_PD).unwrap();
+    let p2 = pdparse::parse_patch_hvcc(TEST_NOISE2_ASYM_PD).unwrap();
     assert!(build_module_from_graph_seeded(&ctx, "m", &p2, Some(&[1])).is_err());
-    let osc = pdparse::parse_patch(TEST_OSC_PD).unwrap();
+    let osc = pdparse::parse_patch_hvcc(TEST_OSC_PD).unwrap();
     assert!(build_module_from_graph(&ctx, "m", &osc).is_ok());
     assert!(build_module_from_graph_seeded(&ctx, "m", &osc, Some(&[1])).is_err());
 }
@@ -2603,7 +2603,7 @@ fn noise_inlet_edge_is_error_and_args_ignored() {
             #X connect 2 0 0 0;\n\
             #X connect 0 0 1 0;\n\
             #X connect 0 0 1 1;\n";
-    let p = pdparse::parse_patch(edge).unwrap();
+    let p = pdparse::parse_patch_hvcc(edge).unwrap();
     let err = build_module_from_graph_seeded(&ctx, "m", &p, Some(&[5])).unwrap_err();
     assert!(err.contains("noise~") && err.contains("inlet 0"), "{}", err);
     let bare = noise_module(&ctx, TEST_NOISE_PD, &[9])
@@ -2957,7 +2957,7 @@ fn bp_out_of_scope_is_error() {
                  #X connect 1 0 2 1;\n",
             inlet
         );
-        let patch = pdparse::parse_patch(&pd).expect("parses");
+        let patch = pdparse::parse_patch_hvcc(&pd).expect("parses");
         let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
         assert!(
             err.contains("bp~") && err.contains(&format!("inlet {}", inlet)),
@@ -2966,7 +2966,7 @@ fn bp_out_of_scope_is_error() {
         );
     }
     for (args, which) in [(" foo 10", "fc"), (" 440 bar", "q")] {
-        let patch = pdparse::parse_patch(&src_bp_pd("osc~ 440", args)).expect("parses");
+        let patch = pdparse::parse_patch_hvcc(&src_bp_pd("osc~ 440", args)).expect("parses");
         let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
         assert!(
             err.contains("bp~") && err.contains(which) && err.contains("not a number"),
@@ -2975,7 +2975,7 @@ fn bp_out_of_scope_is_error() {
         );
     }
     // biquad~ is a user object since cycle 31 (creation-arg coefficients).
-    let patch = pdparse::parse_patch(&src_bp_pd("osc~ 440", " 1 2").replace("bp~", "biquad~"))
+    let patch = pdparse::parse_patch_hvcc(&src_bp_pd("osc~ 440", " 1 2").replace("bp~", "biquad~"))
         .expect("parses");
     assert!(build_module_from_graph(&ctx, "m", &patch).is_ok());
 }
@@ -3035,7 +3035,7 @@ fn ir_body(m: &Module) -> String {
 
 fn lower_err(pd: &str) -> String {
     let ctx = Context::create();
-    let patch = pdparse::parse_patch(pd).expect("patch must parse");
+    let patch = pdparse::parse_patch_hvcc(pd).expect("patch must parse");
     let r = build_module_from_graph(&ctx, "e", &patch).map(|_| ());
     match r {
         Ok(()) => panic!("expected a hard error for:\n{}", pd),
@@ -3046,7 +3046,7 @@ fn lower_err(pd: &str) -> String {
 /// Parse: s~/r~ and send~/receive~ are Object nodes with one Sym name arg.
 #[test]
 fn sendrecv_parse_names() {
-    let p = pdparse::parse_patch(TEST_SEND_RECEIVE_PD).unwrap();
+    let p = pdparse::parse_patch_hvcc(TEST_SEND_RECEIVE_PD).unwrap();
     assert_eq!(p.nodes[0].name, "s~");
     assert_eq!(p.nodes[0].args, vec![pdparse::Arg::Sym("dog".into())]);
     assert_eq!(p.nodes[1].name, "r~");
@@ -3054,7 +3054,7 @@ fn sendrecv_parse_names() {
     let t = TEST_SEND_RECEIVE_PD
         .replace(" s~ dog", " send~ dog")
         .replace(" r~ dog", " receive~ dog");
-    let p = pdparse::parse_patch(&t).unwrap();
+    let p = pdparse::parse_patch_hvcc(&t).unwrap();
     assert_eq!(p.nodes[0].name, "send~");
     assert_eq!(p.nodes[1].name, "receive~");
 }
@@ -3256,7 +3256,7 @@ fn sendrecv_anchors_untouched() {
 // ---- cycle 24 (D48, R13): persistent-state ABI ---------------------------
 
 fn build_ctx_from_text<'c>(ctx: &'c Context, text: &str, seeds: &[i64]) -> Module<'c> {
-    let patch = pdparse::parse_patch(text).expect("patch must parse");
+    let patch = pdparse::parse_patch_hvcc(text).expect("patch must parse");
     let s = if seeds.is_empty() { None } else { Some(seeds) };
     build_ctx_module_from_graph_seeded(ctx, "pdlang_graph", &patch, s)
         .expect("ctx module must lower")
@@ -3355,7 +3355,7 @@ fn ctx_init_process_bit_exact_vs_render() {
     ];
     for (name, pd, seeds) in anchors {
         let ctx = Context::create();
-        let patch = pdparse::parse_patch(pd).expect("parse");
+        let patch = pdparse::parse_patch_hvcc(pd).expect("parse");
         let s = if seeds.is_empty() { None } else { Some(seeds) };
         let rm = build_module_from_graph_seeded(&ctx, "r", &patch, s).expect("render");
         let want = jit_render_blocks(&rm, bs, nblk);
@@ -3391,7 +3391,8 @@ fn ctx_control_table_storage_init() {
             #N canvas 0 22 450 278 (subpatch) 0;\n#X array a 4 float 3;\n#A 0 1 0 -1;\n\
             #X restore 10 10 graph;\n#X obj 10 10 table z 2;\n#X obj 10 10 table e;\n\
             #X connect 0 0 1 0;\n";
-    let patch = crate::pdtree::parse_patch_file("t.pd", text).expect("parses");
+    let patch =
+        crate::pdparse::hvcc_mode(crate::pdtree::parse_patch_file("t.pd", text).expect("parses"));
     let ctx = Context::create();
     let m = build_ctx_module_from_graph_seeded(&ctx, "pdlang_graph", &patch, None).expect("lowers");
     let ir = m.print_to_string().to_string();
@@ -3631,7 +3632,7 @@ fn render_path_ir_unchanged_by_ctx_refactor() {
     ];
     for (i, (pd, seeds, want)) in anchors.iter().enumerate() {
         let ctx = Context::create();
-        let patch = pdparse::parse_patch(pd).expect("parse");
+        let patch = pdparse::parse_patch_hvcc(pd).expect("parse");
         let s = if seeds.is_empty() { None } else { Some(*seeds) };
         let m = build_module_from_graph_seeded(&ctx, "pdlang_graph", &patch, s).expect("lower");
         let obj =
@@ -3783,7 +3784,7 @@ fn fanin_order_replays_hvcc_rewrites() {
             (1, 0, 0),
         ],
     );
-    let p = pdparse::parse_patch(&pd).unwrap();
+    let p = pdparse::parse_patch_hvcc(&pd).unwrap();
     let io = InletOrder::build(&p);
     let srcs: Vec<usize> = io
         .edges(0, 0)
@@ -3810,7 +3811,7 @@ fn fanin_order_replays_hvcc_rewrites() {
         ],
         &[(5, 4, 0), (1, 0, 0), (2, 0, 0), (3, 0, 0)],
     );
-    let p = pdparse::parse_patch(&pd).unwrap();
+    let p = pdparse::parse_patch_hvcc(&pd).unwrap();
     let io = InletOrder::build(&p);
     let srcs: Vec<usize> = io
         .edges(0, 0)
@@ -3842,7 +3843,7 @@ fn fanin_order_replays_hvcc_rewrites() {
             (1, 0, 0),
         ],
     );
-    let p = pdparse::parse_patch(&early).unwrap();
+    let p = pdparse::parse_patch_hvcc(&early).unwrap();
     let io = InletOrder::build(&p);
     assert!(io.ident_split.contains(&1));
     let c0: Vec<usize> = io
@@ -3876,7 +3877,7 @@ fn fanin_order_replays_hvcc_rewrites() {
             (6, 0, 0),
         ],
     );
-    let p = pdparse::parse_patch(&late).unwrap();
+    let p = pdparse::parse_patch_hvcc(&late).unwrap();
     let io = InletOrder::build(&p);
     let c0: Vec<usize> = io
         .edges(6, 0)
@@ -3962,7 +3963,7 @@ fn fanin_ctx_matches_render_all_inlet_kinds() {
         ),
     ];
     for pd in &pds {
-        let p = pdparse::parse_patch(pd).unwrap();
+        let p = pdparse::parse_patch_hvcc(pd).unwrap();
         let r = build_module_from_graph(&ctx, "r", &p).expect("render lowers");
         let c = build_ctx_module_from_graph_seeded(&ctx, "c", &p, None).expect("ctx lowers");
         let a = jit_render_blocks(&r, 64, 3);
@@ -4311,7 +4312,7 @@ fn fma_fused_shape_is_bit_exact_mul_add() {
             discriminating += 1;
         }
         for (what, pd) in [("two-signal", &two_sig), ("scalar", &scalar)] {
-            let patch = pdparse::parse_patch(pd).unwrap();
+            let patch = pdparse::parse_patch_hvcc(pd).unwrap();
             let m = build_module_from_graph(&ctx, "fma", &patch).unwrap();
             let ir = m.print_to_string().to_string();
             assert_eq!(fma_calls(&ir), 1, "{} #{}: one fused op\n{}", what, i, ir);
@@ -4441,7 +4442,7 @@ fn fma_non_fusing_shapes_keep_fmul() {
         ),
     ];
     for (what, pd, op) in &cases {
-        let patch = pdparse::parse_patch(pd).unwrap();
+        let patch = pdparse::parse_patch_hvcc(pd).unwrap();
         let ir = build_module_from_graph(&ctx, "nf", &patch)
             .unwrap()
             .print_to_string()
@@ -4462,7 +4463,7 @@ fn fma_non_fusing_shapes_keep_fmul() {
         ],
         &[(0, 0, 1, 0), (1, 0, 2, 0), (2, 0, 3, 0)],
     );
-    let m = build_module_from_graph(&ctx, "fms", &pdparse::parse_patch(&pd).unwrap()).unwrap();
+    let m = build_module_from_graph(&ctx, "fms", &pdparse::parse_patch_hvcc(&pd).unwrap()).unwrap();
     let out = jit_render(&m, 2);
     assert_eq!(out[0].to_bits(), (a * b - (-c)).to_bits());
     assert_ne!(
@@ -4505,7 +4506,8 @@ fn fma_two_candidates_lower_index_wins() {
                 (4, 0, 5, 0),
             ],
         );
-        let m = build_module_from_graph(&ctx, "two", &pdparse::parse_patch(&pd).unwrap()).unwrap();
+        let m =
+            build_module_from_graph(&ctx, "two", &pdparse::parse_patch_hvcc(&pd).unwrap()).unwrap();
         let ir = m.print_to_string().to_string();
         assert_eq!(fma_calls(&ir), 1, "{}", ir);
         assert_eq!(
@@ -4597,7 +4599,7 @@ fn fma_identity_passthrough_is_lowered_and_fuses() {
             (4, 0, 5, 0),
         ],
     );
-    let m = build_module_from_graph(&ctx, "e", &pdparse::parse_patch(&pd).unwrap())
+    let m = build_module_from_graph(&ctx, "e", &pdparse::parse_patch_hvcc(&pd).unwrap())
         .expect("lowers since cycle 98");
     let ir = m.print_to_string().to_string();
     assert_eq!(fma_calls(&ir), 1, "{}", ir);
@@ -4619,7 +4621,7 @@ fn fma_identity_passthrough_is_lowered_and_fuses() {
 /// from the PARSE, since the dac~ accumulation (R27) stores `-0.0` as
 /// `+0.0`), and the `sig~ k -> *~ 1 -> dac~` render `id` is hvcc's `k + 0.0f`.
 fn assert_sig_round_trip(id: &[f32], k: f32) {
-    let p = pdparse::parse_patch(&unop_pd(&format!("sig~ {:e}", k), "*~ 1")).unwrap();
+    let p = pdparse::parse_patch_hvcc(&unop_pd(&format!("sig~ {:e}", k), "*~ 1")).unwrap();
     let a = p
         .nodes
         .iter()
@@ -4735,7 +4737,7 @@ fn cyclone_atan2_cartopol_poltocar_ir_shape() {
 fn cyclone_trig_refusals() {
     let err = |pd: &str| {
         let ctx = Context::create();
-        let patch = pdparse::parse_patch(pd).unwrap();
+        let patch = pdparse::parse_patch_hvcc(pd).unwrap();
         let r = build_module_from_graph(&ctx, "e", &patch).map(|_| ());
         match r {
             Ok(()) => panic!("must be refused"),
@@ -5021,7 +5023,7 @@ fn unops_hard_errors_and_args_ignored() {
             obj
         );
         let ctx = Context::create();
-        let err = build_module_from_graph(&ctx, "m", &pdparse::parse_patch(&pd).unwrap())
+        let err = build_module_from_graph(&ctx, "m", &pdparse::parse_patch_hvcc(&pd).unwrap())
             .expect_err("edge into inlet 1 must be a hard error");
         assert!(err.contains(obj) && err.contains("inlet 1"), "{}", err);
         let none = format!(
@@ -5032,7 +5034,9 @@ fn unops_hard_errors_and_args_ignored() {
                  #X connect 0 0 1 1;\n",
             obj
         );
-        assert!(build_module_from_graph(&ctx, "m", &pdparse::parse_patch(&none).unwrap()).is_err());
+        assert!(
+            build_module_from_graph(&ctx, "m", &pdparse::parse_patch_hvcc(&none).unwrap()).is_err()
+        );
         let plain = build_from_text(&ctx, "a", &unop_pd("sig~ 0.3", obj))
             .print_to_string()
             .to_string();
@@ -5306,7 +5310,7 @@ fn sqrt_rfilt_hard_errors_and_args_ignored() {
             obj, bad_inlet
         );
         let ctx = Context::create();
-        let err = build_module_from_graph(&ctx, "m", &pdparse::parse_patch(&pd).unwrap())
+        let err = build_module_from_graph(&ctx, "m", &pdparse::parse_patch_hvcc(&pd).unwrap())
             .expect_err("edge into an out-of-range inlet must be a hard error");
         assert!(
             err.contains(obj) && err.contains(&format!("inlet {}", bad_inlet)),
@@ -5323,7 +5327,8 @@ fn sqrt_rfilt_hard_errors_and_args_ignored() {
         // Cycle 82 (B78 BF-24): an unconnected inlet 0 of rpole~ / rzero~ / rzero_rev~ now lowers as hvcc's ZERO
         // buffer (quotes12 F19 F21 F22, Q23; forms rp11 rz09 rr09 MATCH hvcc, harness/evidence/bp-cycle82/bf24/);
         // sqrt~ with no input stays a hard error.
-        let none_res = build_module_from_graph(&ctx, "m", &pdparse::parse_patch(&none).unwrap());
+        let none_res =
+            build_module_from_graph(&ctx, "m", &pdparse::parse_patch_hvcc(&none).unwrap());
         assert_eq!(none_res.is_err(), obj == "sqrt~", "{} with no input", obj);
         let plain = build_from_text(&ctx, "a", &rfilt_pd(obj, false))
             .print_to_string()
@@ -5377,19 +5382,19 @@ fn biquad_pd(args: &str) -> String {
 /// args + the loadbang `* -1`): defaults b0 = 1, a1 = 0 * -1 = -0.0.
 #[test]
 fn biquad_args_map_like_hvcc() {
-    let p = pdparse::parse_patch(&biquad_pd(" 1.2 -0.5 0.3 0.2 0.1")).unwrap();
+    let p = pdparse::parse_patch_hvcc(&biquad_pd(" 1.2 -0.5 0.3 0.2 0.1")).unwrap();
     let n = p.nodes.iter().find(|n| n.name == "biquad~").unwrap();
     assert_eq!(
         biquad_args(n).unwrap(),
         (0.3f32, 0.2f32, 0.1f32, -1.2f32, 0.5f32)
     );
-    let p = pdparse::parse_patch(&biquad_pd("")).unwrap();
+    let p = pdparse::parse_patch_hvcc(&biquad_pd("")).unwrap();
     let n = p.nodes.iter().find(|n| n.name == "biquad~").unwrap();
     let (b0, b1, b2, a1, a2) = biquad_args(n).unwrap();
     assert_eq!((b0, b1, b2), (1.0, 0.0, 0.0));
     assert_eq!(a1.to_bits(), (-0.0f32).to_bits(), "0 * -1 = -0.0");
     assert_eq!(a2.to_bits(), (-0.0f32).to_bits());
-    let p = pdparse::parse_patch(&biquad_pd(" 1.2 -0.5")).unwrap();
+    let p = pdparse::parse_patch_hvcc(&biquad_pd(" 1.2 -0.5")).unwrap();
     let n = p.nodes.iter().find(|n| n.name == "biquad~").unwrap();
     assert_eq!(
         biquad_args(n).unwrap().0,
@@ -5408,7 +5413,7 @@ fn biquad_jit_match_hvcc_across_blocks() {
     let x = stream("osc~ 440", bs, nblk);
     for args in [" 1.8 -0.9 0.05 0 -0.05", "", " 1.2 -0.5 0.3"] {
         let pd = biquad_pd(args);
-        let p = pdparse::parse_patch(&pd).unwrap();
+        let p = pdparse::parse_patch_hvcc(&pd).unwrap();
         let n = p.nodes.iter().find(|n| n.name == "biquad~").unwrap();
         let (b0, b1, b2, a1, a2) = biquad_args(n).unwrap();
         let refs = |reset: bool| -> Vec<f32> {
@@ -5694,7 +5699,8 @@ fn cfilt_outlets_share_one_state_update() {
 #[test]
 fn cfilt_biquad_hard_errors_and_args_ignored() {
     let ctx = Context::create();
-    let lower = |pd: &str| build_module_from_graph(&ctx, "m", &pdparse::parse_patch(pd).unwrap());
+    let lower =
+        |pd: &str| build_module_from_graph(&ctx, "m", &pdparse::parse_patch_hvcc(pd).unwrap());
     // biquad~: edge into inlet 1, outlet 1, non-numeric / too many args, a
     // message box (control list) into inlet 0, no input.
     let in1 = biquad_pd(" 1 0 1").replace(
@@ -5817,7 +5823,7 @@ const DELAY_FEEDBACK_PD: &str = "#N canvas 0 0 300 200 10;\n\
 
 fn delay_build(text: &str, seeds: &[i64], ctx_abi: bool, max_sr: u32) -> Result<String, String> {
     let ctx = Context::create();
-    let patch = pdparse::parse_patch(text).map_err(|e| e.to_string())?;
+    let patch = pdparse::parse_patch_hvcc(text).map_err(|e| e.to_string())?;
     let s = if seeds.is_empty() { None } else { Some(seeds) };
     let m = if ctx_abi {
         build_ctx_module_from_graph_opts(&ctx, "pdlang_graph", &patch, s, max_sr)?
@@ -5899,7 +5905,7 @@ fn delay_module<'c>(
     ctx_abi: bool,
     max_sr: u32,
 ) -> Module<'c> {
-    let patch = pdparse::parse_patch(text).expect("parse");
+    let patch = pdparse::parse_patch_hvcc(text).expect("parse");
     let s = if seeds.is_empty() { None } else { Some(seeds) };
     let m = if ctx_abi {
         build_ctx_module_from_graph_opts(ctx, "d", &patch, s, max_sr)
@@ -5923,14 +5929,14 @@ fn delay_ref_k(sr: f32, wms: f32, rms: f32) -> (usize, usize) {
 
 #[test]
 fn delay_parse_args_and_plan() {
-    let p = pdparse::parse_patch(DELAY_VERBATIM_PD).unwrap();
+    let p = pdparse::parse_patch_hvcc(DELAY_VERBATIM_PD).unwrap();
     let plan = DelayPlan::build(&p).unwrap();
     assert_eq!(plan.tables.len(), 1);
     assert_eq!(plan.tables[0].name, "table");
     assert_eq!(plan.tables[0].wms.to_bits(), 58.6435f32.to_bits());
     assert_eq!(plan.readers.len(), 1);
     assert!(!plan.readers[0].read_first);
-    let p = pdparse::parse_patch(DELAY_FEEDBACK_PD).unwrap();
+    let p = pdparse::parse_patch_hvcc(DELAY_FEEDBACK_PD).unwrap();
     let plan = DelayPlan::build(&p).unwrap();
     assert!(
         plan.readers[0].read_first,
@@ -6196,7 +6202,7 @@ fn vd_sig_pd(obj: &str, wms: &str, ms: &str) -> String {
 
 #[test]
 fn vd_plan_and_constant_delays() {
-    let p = pdparse::parse_patch(&vd_sig_pd("vd~", "10", "2")).unwrap();
+    let p = pdparse::parse_patch_hvcc(&vd_sig_pd("vd~", "10", "2")).unwrap();
     let plan = DelayPlan::build(&p).unwrap();
     assert_eq!(plan.tables.len(), 1);
     assert_eq!(plan.vds.len(), 1);
@@ -6275,7 +6281,7 @@ fn vd_bare_table_verbatim_is_silent() {
     let pd = "#N canvas 212 173 255 123 10;\n#X obj 13 11 sig~ 1;\n#X obj 13 34 vd~ name;\n\
                   #X obj 13 58 dac~;\n#X obj 71 34 table del-name 1024;\n#X connect 0 0 1 0;\n\
                   #X connect 1 0 2 0;\n#X connect 1 0 2 1;\n";
-    let p = pdparse::parse_patch(pd).unwrap();
+    let p = pdparse::parse_patch_hvcc(pd).unwrap();
     let plan = DelayPlan::build(&p).unwrap();
     assert_eq!(plan.tables[0].bare, Some(1024));
     let ctx = Context::create();
@@ -6448,7 +6454,7 @@ fn ref_test_line(total: usize) -> Vec<f32> {
 #[test]
 fn ctl_test_line_render_and_ctx_exact() {
     let ctx = Context::create();
-    let patch = pdparse::parse_patch(CTL_TEST_LINE).unwrap();
+    let patch = pdparse::parse_patch_hvcc(CTL_TEST_LINE).unwrap();
     let m = build_module_from_graph(&ctx, "m", &patch).expect("test-line lowers");
     m.verify().expect("verifies");
     let (bs, nblk) = (480usize, 100usize);
@@ -6483,7 +6489,7 @@ fn ctl_test_line_render_and_ctx_exact() {
 #[test]
 fn ctl_allocas_in_entry_and_no_f64_in_loop() {
     let ctx = Context::create();
-    let patch = pdparse::parse_patch(CTL_TEST_LINE).unwrap();
+    let patch = pdparse::parse_patch_hvcc(CTL_TEST_LINE).unwrap();
     let ir = build_module_from_graph(&ctx, "m", &patch)
         .unwrap()
         .print_to_string()
@@ -6540,7 +6546,8 @@ fn ctl_allocas_in_entry_and_no_f64_in_loop() {
 #[test]
 fn ctl_hard_errors_through_lowering() {
     let ctx = Context::create();
-    let lower = |pd: &str| build_module_from_graph(&ctx, "m", &pdparse::parse_patch(pd).unwrap());
+    let lower =
+        |pd: &str| build_module_from_graph(&ctx, "m", &pdparse::parse_patch_hvcc(pd).unwrap());
     let metro = CTL_TEST_LINE.replace("del 500", "metro 500");
     // Cycle 63 (B70): line~ is a run-time queue target, so a metro into it lowers (= retired row
     // herr35_h01_metro, this very shape, MATCH hvcc native + emcc).
@@ -6580,7 +6587,7 @@ fn ctl_phasor_shapes_ctx_equals_render() {
             #X connect 9 0 10 0;\n#X connect 10 0 6 0;\n";
     for pd in [pc, p6] {
         let ctx = Context::create();
-        let patch = pdparse::parse_patch(pd).unwrap();
+        let patch = pdparse::parse_patch_hvcc(pd).unwrap();
         let m = build_module_from_graph(&ctx, "m", &patch).expect("lowers");
         m.verify().expect("verifies");
         let c = build_ctx_module_from_graph_seeded(&ctx, "c", &patch, None).expect("ctx");
@@ -6615,7 +6622,7 @@ fn pd36(objs: &[&str], conns: &[(usize, usize, usize, usize)]) -> String {
 /// Render + partitioned ctx of `pd`; asserts they are bit-identical.
 fn render36(pd: &str, bs: usize, nblk: usize) -> Vec<u32> {
     let ctx = Context::create();
-    let patch = pdparse::parse_patch(pd).unwrap();
+    let patch = pdparse::parse_patch_hvcc(pd).unwrap();
     let m = build_module_from_graph(&ctx, "m", &patch).expect("lowers");
     m.verify().expect("verifies");
     let c = build_ctx_module_from_graph_seeded(&ctx, "c", &patch, None).expect("ctx");
@@ -6666,7 +6673,8 @@ fn dac_args_route_channels() {
     assert_eq!(sw, crossed, "dac~ 2 1 == crossed edges into dac~");
     let ir = |pd: &str| {
         let ctx = Context::create();
-        let m = build_module_from_graph(&ctx, "m", &pdparse::parse_patch(pd).unwrap()).unwrap();
+        let m =
+            build_module_from_graph(&ctx, "m", &pdparse::parse_patch_hvcc(pd).unwrap()).unwrap();
         m.print_to_string().to_string()
     };
     assert_eq!(ir(&two("dac~ 1 2", 0, 1)), ir(&two("dac~", 0, 1)));
@@ -6816,7 +6824,8 @@ fn osc_signal_freq_ir_shape() {
         &["sig~ 1000", "osc~", "dac~"],
         &[(0, 0, 1, 0), (1, 0, 2, 0)],
     );
-    let m = build_module_from_text(&ctx, "m", &pd);
+    // Cycle 112 (D1, rule D112): hvcc's IR shape, so hvcc mode explicitly (build_module_from_text uses the default).
+    let m = build_module_from_graph(&ctx, "m", &pdparse::parse_patch_hvcc(&pd).unwrap()).unwrap();
     let ll = m.print_to_string().to_string();
     assert!(
         ll.contains("%oss_stepf") && ll.contains("%oss_s2") && ll.contains("phs_f2sc"),
@@ -6997,7 +7006,7 @@ fn delay_ms_args_lower_as_c_float_literals() {
         args_ir(t, "1.00000011920928955078125")
     );
     let (_, ms) = delay_args(
-        &pdparse::parse_patch(&t.replace("{}", "1.0000000596046448"))
+        &pdparse::parse_patch_hvcc(&t.replace("{}", "1.0000000596046448"))
             .unwrap()
             .nodes[2],
     )
@@ -7408,7 +7417,7 @@ fn print_host_import_only_with_print() {
             #X connect 5 0 4 0;\n#X connect 5 1 3 0;\n#X connect 6 0 7 0;\n#X connect 7 0 4 0;\n\
             #X connect 7 1 3 0;\n#X connect 8 0 5 0;\n#X connect 9 0 0 0;\n#X connect 9 1 1 0;\n\
             #X connect 9 2 8 0;\n#X connect 9 3 6 0;\n";
-    let patch = pdparse::parse_patch(pd).unwrap();
+    let patch = pdparse::parse_patch_hvcc(pd).unwrap();
     let ctx = Context::create();
     let c = build_ctx_module_from_graph_seeded(&ctx, "c", &patch, None).expect("ctx lowers");
     assert!(c.verify().is_ok());
@@ -7438,7 +7447,7 @@ fn print_host_import_only_with_print() {
     let line = "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X msg 0 0 1 20;\n\
             #X obj 0 0 line~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
             #X connect 2 0 3 0;\n";
-    let lp = pdparse::parse_patch(line).unwrap();
+    let lp = pdparse::parse_patch_hvcc(line).unwrap();
     let li = build_ctx_module_from_graph_seeded(&ctx, "l", &lp, None)
         .unwrap()
         .print_to_string()
@@ -7446,7 +7455,7 @@ fn print_host_import_only_with_print() {
     assert!(!li.contains("pdlang_host_print") && !li.contains("pdlang_print_"));
     // dac~-less, print-less: the historical error, not a control error
     let nodac =
-        pdparse::parse_patch(&line.replace("#X obj 0 0 dac~;\n", "#X obj 0 0 f;\n")).unwrap();
+        pdparse::parse_patch_hvcc(&line.replace("#X obj 0 0 dac~;\n", "#X obj 0 0 f;\n")).unwrap();
     let e = build_module_from_graph(&ctx, "n", &nodac).unwrap_err();
     assert_eq!(e, "patch has no dac~ node");
 }

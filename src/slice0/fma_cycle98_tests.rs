@@ -16,7 +16,7 @@ use super::*;
 fn load(rel: &str) -> Patch {
     let path = format!("{}/{}", env!("CARGO_MANIFEST_DIR"), rel);
     let text = std::fs::read_to_string(&path).expect("probe");
-    crate::pdtree::load_patch_file(&path, &text).expect("loads")
+    crate::pdparse::hvcc_mode(crate::pdtree::load_patch_file(&path, &text).expect("loads"))
 }
 
 fn probe(name: &str) -> Patch {
@@ -46,7 +46,7 @@ fn refusal(p: &Patch) -> String {
 }
 
 fn from_text(text: &str) -> Patch {
-    crate::pdtree::load_patch_file("reference.pd", text).expect("loads")
+    crate::pdparse::hvcc_mode(crate::pdtree::load_patch_file("reference.pd", text).expect("loads"))
 }
 
 fn pd(objs: &[&str], conns: &[(usize, usize, usize, usize)]) -> Patch {

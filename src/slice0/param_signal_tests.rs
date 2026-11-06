@@ -4,7 +4,7 @@ use super::*;
 
 fn ir(pd: &str) -> String {
     let ctx = Context::create();
-    let p = crate::pdparse::parse_patch(pd).expect("parses");
+    let p = crate::pdparse::parse_patch_hvcc(pd).expect("parses");
     let m = build_ctx_module_from_graph_opts(&ctx, "t", &p, None, 192_000).expect("lowers");
     let s = m.print_to_string().to_string();
     // The module borrows `ctx`: drop it before `ctx` goes (a tail expression would outlive it).

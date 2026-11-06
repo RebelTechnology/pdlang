@@ -7,7 +7,7 @@ fn load(rel: &str) -> Patch {
         rel
     );
     let text = std::fs::read_to_string(&path).expect("probe");
-    crate::pdtree::load_patch_file(&path, &text).expect("loads")
+    crate::pdparse::hvcc_mode(crate::pdtree::load_patch_file(&path, &text).expect("loads"))
 }
 
 #[test]
@@ -56,7 +56,7 @@ fn delread_other_edges_keep_refusal() {
     let pd = "#N canvas 0 0 400 300 10;\n#X obj 10 10 sig~ 1;\n#X obj 10 40 delwrite~ q 100;\n\
                   #X obj 100 10 snapshot~;\n#X obj 100 70 delread~ q 10;\n#X obj 100 100 dac~;\n\
                   #X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n";
-    let p = pdparse::parse_patch(pd).expect("parses");
+    let p = pdparse::parse_patch_hvcc(pd).expect("parses");
     let e = p
         .edges
         .iter()

@@ -1,5 +1,6 @@
 use super::*;
-use crate::pdparse::parse_patch;
+// Cycle 112 (D1, rule D112): these tests check hvcc's output, so they parse in hvcc mode explicitly.
+use crate::pdparse::parse_patch_hvcc as parse_patch;
 
 fn tplan(pd: &str) -> TimedPlan {
     // The TIMED path alone (cycle 94, B102: a patch whose receives have in-patch senders is taken by the run-time queue first

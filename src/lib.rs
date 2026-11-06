@@ -135,7 +135,7 @@ mod tests {
     /// walk -- the module `render-emit-mul{,-wasm,-arm} test-osc.pd` emits (the
     /// committed `harness/evidence/pdlang_render*` refs).
     fn test_osc_module<'c>(ctx: &'c Context, name: &str) -> Module<'c> {
-        let patch = pdparse::parse_patch(slice0::TEST_OSC_PD).expect("test-osc.pd parses");
+        let patch = pdparse::parse_patch_hvcc(slice0::TEST_OSC_PD).expect("test-osc.pd parses");
         build_module_from_graph(ctx, name, &patch).expect("test-osc.pd lowers")
     }
 
@@ -344,7 +344,7 @@ mod tests {
             .replace("osc~ 880", "osc~ 440")
             .replace("osc~ @", "osc~ 880");
         assert_ne!(text, slice0::TEST_OSC_PD);
-        let patch = pdparse::parse_patch(&text).unwrap();
+        let patch = pdparse::parse_patch_hvcc(&text).unwrap();
         let swapped = build_module_from_graph(&ctx, "m", &patch)
             .unwrap()
             .print_to_string()

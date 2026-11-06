@@ -11,8 +11,9 @@ fixed its shape; operator decision K2 (2026-11-06) sets three modes, `hvcc|pdlib
 * `pdlib` follows vanilla Pd 0.56-5's own kernels and rules exactly, at any cost (G6). The "pd mode" of earlier notes is this
   mode.
 * `pdlang` (cycle 111, D1 step 2) is `pdlib` with faster kernels that are virtually indistinguishable from libpd, each
-  deviation listed in "pdlang-mode deviations" below. The list is empty, so today `pdlang` output is identical to `pdlib`. It
-  becomes the default in a later D1 step; until then the default stays `hvcc`.
+  deviation listed in "pdlang-mode deviations" below. The list is empty, so today `pdlang` output is identical to `pdlib`.
+  Since cycle 112 (D1) it is the default: no `-fcompat=` means `pdlang`, and every hvcc gate passes `-fcompat=hvcc`
+  explicitly (rule D112; the call sites are listed in harness/evidence/defaultflip-cycle112/).
 * The `pipe` refusals in `control/qsim.rs` and the `delread~` refusals in `slice0/delay.rs` say `under -fcompat=pdlib or
   pdlang` (cycle 111; until then `under -fcompat=pd`).
 
@@ -25,7 +26,8 @@ One value, never per-object flags:
 
 1. The driver (`src/driver/opts.rs`, `parse_compat`) and the render commands (`src/main.rs`, `split_compat`,
    stripped from anywhere in the argv like `--noise-seed=`) parse `-fcompat=<v>` into `pdparse::CompatMode`
-   (`Hvcc` default, `Pdlib`, `Pdlang`). A bad value is a usage error naming it, as `-fdiagnostics-format=`.
+   (`Hvcc`, `Pdlib`, `Pdlang`; `Pdlang` is the `#[default]` since cycle 112, D1, also for a `Patch` built without the
+   driver, so a unit test that checks hvcc's output parses with `pdparse::parse_patch_hvcc` or sets `Hvcc`). A bad value is a usage error naming it, as `-fdiagnostics-format=`.
 2. It is stored on the patch, `Patch::compat` (like `Patch::random_seeds`), so every lowering entry point sees it without a new
    parameter.
 3. The lowering asks it where a rule differs, in `slice0/build.rs`: each `phasor~` and (cycle 105) `osc~` slot gets
