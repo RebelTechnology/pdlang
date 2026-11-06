@@ -25,6 +25,19 @@ pub(super) struct DelayTable {
     /// vd~ (no delwrite~; `writer` is then the `table` node): hvcc's
     /// `hTable_init(size)` zero buffer, never written, head 0.
     pub(super) bare: Option<u32>,
+    /// Cycle 105 (B105 step 4): `-fcompat=pd` and no `vd~` / `delread4~` reads this table: Pd's buffer
+    /// (`pd_cn_at` + 1 samples, `pd_size_ir`) instead of hvcc's. Always false in hvcc mode.
+    pub(super) pd: bool,
+}
+
+/// Cycle 105 (B105 step 4): what a `delread~` on a pd-mode table (`DelayTable::pd`) needs at init.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct PdRead {
+    /// The creation-argument delay in ms (f32, as Pd's `t_float`); 0 when the argument is missing.
+    pub(super) ms: f32,
+    /// Pd's DSP chain runs the table's `delwrite~` before this reader (`zerodel` 0, minimum delay 0);
+    /// false: after it (`zerodel` 64, minimum delay 64). `pd_writer_first`.
+    pub(super) writer_first: bool,
 }
 
 /// One `delread~ <name> <ms>` (cycle 32).
@@ -38,6 +51,8 @@ pub(super) struct DelayReader {
     /// hvcc schedules this `__tabread~f` BEFORE its table's `__tabwrite~f` in
     /// the sample (the reader lies in the writer's input chain: feedback).
     pub(super) read_first: bool,
+    /// Cycle 105: `Some` iff the table is a pd-mode table (`DelayTable::pd`); then `rms` is unused.
+    pub(super) pd: Option<PdRead>,
 }
 
 /// Fixed-delay `delwrite~` / `delread~` plan (cycle 32, R25, `docs/DESIGN-delay.md`),
@@ -183,6 +198,299 @@ pub(super) fn delay_args(n: &pdparse::Node) -> Result<(String, f32), String> {
         ));
     }
     Ok((name, ms32))
+}
+
+/// Cycle 105 (B105 step 4): the `(name, ms)` of a `delread~` on a pd-mode table. Pd's `delread~ <sym> <float>`
+/// (`A_DEFSYM, A_DEFFLOAT`, d_delay.c): a missing delay is 0, and every finite delay is accepted (0, negative and
+/// longer than the line clamp, `pd_delay_samples`). The name checks are `delay_args`'s.
+pub(super) fn delread_args_pd(n: &pdparse::Node) -> Result<(String, f32), String> {
+    let ms = match n.args.get(1) {
+        None => 0.0f32,
+        Some(pdparse::Arg::Num(x)) => arg_f32(*x),
+        Some(pdparse::Arg::Sym(s)) => {
+            return Err(format!(
+                "{} (node {}) delay time `{}` is not a number",
+                n.name, n.index, s
+            ))
+        }
+    };
+    if n.args.len() > 2 {
+        return Err(format!(
+            "{} (node {}) takes at most two args (<name> <ms>), got {}",
+            n.name,
+            n.index,
+            n.args.len()
+        ));
+    }
+    if !ms.is_finite() {
+        return Err(format!(
+            "{} (node {}) delay time {} ms is not finite",
+            n.name, n.index, ms
+        ));
+    }
+    // the name: `delay_args` on the name alone (its own error texts), with a stand-in delay.
+    let mut probe = n.clone();
+    probe.args.truncate(1);
+    probe.args.push(pdparse::Arg::Num(1.0));
+    let (name, _) = delay_args(&probe)?;
+    Ok((name, ms))
+}
+
+/// Cycle 105 (B105 step 4): does Pd's DSP chain run `delwrite~` node `writer` before `delread~` node `reader`?
+/// That decides `zerodel` (d_delay.c:284-285: 0 when the writer's `dsp` method already ran in this sort, else the
+/// block size). Pd's sort (d_ugen.c `ugen_done_graph`, `canvas_dodsp` g_canvas.c:1443-1455): every object with a
+/// `dsp` method is prepended to a list in creation order, so the list runs from the LAST created; each object with
+/// no connected signal inlet (a source) is visited in list order and a depth-first walk schedules every object whose
+/// signal inlets are all filled. So an object runs during the walk from the last-visited source among its signal
+/// ancestors, the one created FIRST; `delread~` (no signal inlet) is a source. Hence: the writer runs first iff the
+/// lowest-index source among its signal ancestors has a higher index than the reader. Modelled for a flat patch
+/// (no sub-patch or abstraction: a sub-canvas sorts its own list when its `dsp` runs) whose signal edges pdlang
+/// knows; every other shape is refused with its cause.
+pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Result<bool, String> {
+    use std::collections::HashSet;
+    let flat = patch.nesting.is_empty()
+        && patch.canvases.is_empty()
+        && patch.nodes.iter().all(|n| n.index < pdparse::SUB_BASE);
+    if !flat {
+        return Err(format!(
+            "delread~ (node {}): under -fcompat=pd its minimum delay follows Pd's DSP sort order, which is \
+             modelled for a patch without sub-patches or abstractions only (B105 step 4, cycle 105)",
+            reader
+        ));
+    }
+    let name_of = |i: usize| patch.node(i).map(|n| n.name.as_str()).unwrap_or("");
+    // The signal edges into `x` (an edge into delread~ is dropped by Pd at load, `delread_dropped_signal_edge`).
+    let sig_in = |x: usize| -> Result<Vec<usize>, String> {
+        let mut v = Vec::new();
+        if name_of(x) == "delread~" {
+            return Ok(v);
+        }
+        for e in patch.edges.iter().filter(|e| e.dst_node == x) {
+            let s = name_of(e.src_node);
+            if !s.ends_with('~') || matches!(s, "snapshot~" | "threshold~" | "env~") {
+                continue; // a control outlet: not a DSP connection
+            }
+            if !crate::control::is_signal_only_outlet_class(s) {
+                return Err(format!(
+                    "delread~ (node {}): under -fcompat=pd its minimum delay follows Pd's DSP sort order; the \
+                     connection from {} (node {}) into node {} is not modelled (B105 step 4, cycle 105)",
+                    reader, s, e.src_node, x
+                ));
+            }
+            v.push(e.src_node);
+        }
+        Ok(v)
+    };
+    let mut seen: HashSet<usize> = HashSet::new();
+    let mut stack = vec![writer];
+    let mut first_src: Option<usize> = None;
+    while let Some(x) = stack.pop() {
+        let ins = sig_in(x)?;
+        if ins.is_empty() && x != writer {
+            first_src = Some(first_src.map_or(x, |m| m.min(x)));
+        }
+        for s in ins {
+            if s == writer {
+                return Err(format!(
+                    "delwrite~ (node {}) is in a signal loop: Pd does not schedule it (DSP loop)",
+                    writer
+                ));
+            }
+            if seen.insert(s) {
+                stack.push(s);
+            }
+        }
+    }
+    match first_src {
+        Some(m) => Ok(m > reader),
+        None => Err(format!(
+            "delread~ (node {}): under -fcompat=pd, delwrite~ (node {}) has no signal source (internal error)",
+            reader, writer
+        )),
+    }
+}
+
+/// Cycle 105 (B105 step 4): Pd's `delwrite~` length `c_n` at sample rate `sr` (d_delay.c:41-44,
+/// `sigdelwrite_update`): `(int)(ms * sr * 0.001f)` in float32, at least 1, rounded up to a multiple of 4
+/// (`SAMPBLK`), plus the block size 64.
+pub(super) fn pd_cn_at(sr: f32, wms: f32) -> u64 {
+    let n = ((wms * sr * 0.001f32) as i64).max(1);
+    let n = n + ((-n) & 3);
+    (n + 64) as u64
+}
+
+/// pd mode's table capacity at the compile-time max sample rate: `c_n + 1` samples, so a delay of the full
+/// `c_n` (a reader Pd runs before its writer) fits the per-sample ring.
+pub(super) fn pd_cap_at(sr: u32, wms: f32) -> u64 {
+    pd_cn_at(sr as f32, wms) + 1
+}
+
+/// Pd's rounded delay `(int)(0.5 + sr_ms * ms)` (d_delay.c:243-244): `sr_ms` is `(t_float)(sr * 0.001)` (double
+/// product, d_delay.c:276), the product with `ms` is float32, the add of 0.5 double, then C truncation.
+pub(super) fn pd_round_ms(sr: f32, ms: f32) -> i64 {
+    let srms = (sr as f64 * 0.001) as f32;
+    (0.5f64 + (srms * ms) as f64) as i64
+}
+
+/// Pd's effective `delread~` delay in samples (the lag of its output behind the `delwrite~` input): `delsamps =
+/// clamp(R + n - zerodel, n, c_n)` (d_delay.c:243-247) read `delsamps` behind the write phase, which already holds
+/// this block (`zerodel` 0, writer first) or not yet (`zerodel` n). So `clamp(R, 0, c_n - 64)` when the writer runs
+/// first and `clamp(R, 64, c_n)` when it runs after (n = 64, the root block).
+pub(super) fn pd_delay_samples(sr: f32, ms: f32, wms: f32, writer_first: bool) -> u64 {
+    let cn = pd_cn_at(sr, wms) as i64;
+    let zerodel = if writer_first { 0 } else { 64 };
+    let del = (pd_round_ms(sr, ms) + 64 - zerodel).clamp(64, cn);
+    (del - (64 - zerodel)) as u64
+}
+
+/// Cycle 105 (B105 step 4): the init IR of a pd-mode table's ring size `S = min(c_n + 1, cap)` (`pd_cn_at`), as
+/// `(S, (float) S)`. `srf` is `(float) sr`.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn pd_size_ir<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    srf: FloatValue<'ctx>,
+    wms: f32,
+    cap: u32,
+    ti: usize,
+) -> (IntValue<'ctx>, FloatValue<'ctx>) {
+    let b = builder;
+    let m = b
+        .build_float_mul(f32t.const_float(wms as f64), srf, &format!("pdel{}_msr", ti))
+        .unwrap();
+    let n = b
+        .build_float_mul(m, f32t.const_float(0.001f32 as f64), &format!("pdel{}_n", ti))
+        .unwrap();
+    let ni = b
+        .build_float_to_signed_int(n, i32t, &format!("pdel{}_ni", ti))
+        .unwrap();
+    let one = i32t.const_int(1, false);
+    let gt = b
+        .build_int_compare(IntPredicate::SGT, ni, one, &format!("pdel{}_gt1", ti))
+        .unwrap();
+    let n1 = b
+        .build_select(gt, ni, one, &format!("pdel{}_n1", ti))
+        .unwrap()
+        .into_int_value();
+    let n3 = b
+        .build_int_add(n1, i32t.const_int(3, false), &format!("pdel{}_n3", ti))
+        .unwrap();
+    let n4 = b
+        .build_and(n3, i32t.const_int((-4i32) as u32 as u64, false), &format!("pdel{}_n4", ti))
+        .unwrap();
+    let s = b
+        .build_int_add(n4, i32t.const_int(65, false), &format!("pdel{}_s", ti))
+        .unwrap();
+    let capv = i32t.const_int(cap as u64, false);
+    let le = b
+        .build_int_compare(IntPredicate::ULE, s, capv, &format!("pdel{}_lecap", ti))
+        .unwrap();
+    let size = b
+        .build_select(le, s, capv, &format!("pdel{}_size", ti))
+        .unwrap()
+        .into_int_value();
+    let sizef = b
+        .build_unsigned_int_to_float(size, f32t, &format!("pdel{}_sizef", ti))
+        .unwrap();
+    (size, sizef)
+}
+
+/// Cycle 105 (B105 step 4): the init IR of a pd-mode reader's start head `r0` on a ring of `size` samples: `D =
+/// pd_delay_samples` (bounded by `size - 1`, which is `c_n` unless the ring was capped by a sample rate above the
+/// compile-time maximum), `r0 = D == 0 ? 0 : size - D`. Pd's round half up is computed exactly in float32:
+/// `trunc(y) + (y - trunc(y) >= 0.5)` for `y = max(sr_ms * ms, 0)` (a negative `y` clamps to the minimum either way).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn pd_head_ir<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    srf: FloatValue<'ctx>,
+    rd: PdRead,
+    size: IntValue<'ctx>,
+    k: usize,
+) -> IntValue<'ctx> {
+    let b = builder;
+    let f64t = f32t.get_context().f64_type();
+    let sr64 = b.build_float_ext(srf, f64t, &format!("pdelr{}_sr64", k)).unwrap();
+    let srms64 = b
+        .build_float_mul(sr64, f64t.const_float(0.001), &format!("pdelr{}_srms64", k))
+        .unwrap();
+    let srms = b
+        .build_float_trunc(srms64, f32t, &format!("pdelr{}_srms", k))
+        .unwrap();
+    let y = b
+        .build_float_mul(srms, f32t.const_float(rd.ms as f64), &format!("pdelr{}_y", k))
+        .unwrap();
+    let y0 = build_fp_binop_intrinsic(
+        module,
+        b,
+        f32t,
+        "llvm.maxnum.f32",
+        y,
+        f32t.const_float(0.0),
+        &format!("pdelr{}_y0", k),
+    );
+    let yc = build_fp_binop_intrinsic(
+        module,
+        b,
+        f32t,
+        "llvm.minnum.f32",
+        y0,
+        f32t.const_float(DELAY_MAX_CAP as f64),
+        &format!("pdelr{}_yc", k),
+    );
+    let t = unary_f32(module, b, f32t, "llvm.trunc.f32", yc);
+    let fr = b.build_float_sub(yc, t, &format!("pdelr{}_fr", k)).unwrap();
+    let up = b
+        .build_float_compare(
+            inkwell::FloatPredicate::OGE,
+            fr,
+            f32t.const_float(0.5),
+            &format!("pdelr{}_up", k),
+        )
+        .unwrap();
+    let ti = b
+        .build_float_to_unsigned_int(t, i32t, &format!("pdelr{}_ti", k))
+        .unwrap();
+    let upi = b
+        .build_int_z_extend(up, i32t, &format!("pdelr{}_upi", k))
+        .unwrap();
+    let r = b.build_int_add(ti, upi, &format!("pdelr{}_r", k)).unwrap();
+    let cn = b
+        .build_int_sub(size, i32t.const_int(1, false), &format!("pdelr{}_cn", k))
+        .unwrap();
+    let (lo, hi) = if rd.writer_first {
+        (
+            i32t.const_zero(),
+            b.build_int_sub(cn, i32t.const_int(64, false), &format!("pdelr{}_hi", k))
+                .unwrap(),
+        )
+    } else {
+        (i32t.const_int(64, false), cn)
+    };
+    let ge = b
+        .build_int_compare(IntPredicate::UGE, r, lo, &format!("pdelr{}_ge", k))
+        .unwrap();
+    let d1 = b
+        .build_select(ge, r, lo, &format!("pdelr{}_d1", k))
+        .unwrap()
+        .into_int_value();
+    let le = b
+        .build_int_compare(IntPredicate::ULE, d1, hi, &format!("pdelr{}_le", k))
+        .unwrap();
+    let d = b
+        .build_select(le, d1, hi, &format!("pdelr{}_d", k))
+        .unwrap()
+        .into_int_value();
+    let z = b
+        .build_int_compare(IntPredicate::EQ, d, i32t.const_zero(), &format!("pdelr{}_z", k))
+        .unwrap();
+    let sd = b.build_int_sub(size, d, &format!("pdelr{}_sd", k)).unwrap();
+    b.build_select(z, i32t.const_zero(), sd, &format!("pdelr{}_r0", k))
+        .unwrap()
+        .into_int_value()
 }
 
 /// Cycle 72 (w1-fm8, B-OP5 step 8): an edge from a SIGNAL outlet into `delread~`'s inlet 0 (its
@@ -399,16 +707,44 @@ impl DelayPlan {
                         name,
                         wms,
                         bare: None,
+                        pd: false,
                     });
                 }
                 _ => {}
+            }
+        }
+        // Cycle 105 (B105 step 4): under `-fcompat=pd` a table no vd~ / delread4~ reads takes Pd's buffer and its
+        // delread~ Pd's delay rule (`pd_delay_samples`). A table a vd~ also reads keeps hvcc's layout (vd~ in pd mode
+        // is a later step). Pd's DSP sort is modelled for a flat patch only (`pd_writer_first`).
+        let pd_mode = patch.compat == pdparse::CompatMode::Pd;
+        if pd_mode {
+            let vd_names: HashSet<String> = nodes
+                .iter()
+                .filter(|n| n.name == "vd~" || n.name == "delread4~")
+                .filter_map(|n| vd_name(n).ok())
+                .collect();
+            for t in plan.tables.iter_mut() {
+                t.pd = !vd_names.contains(&t.name);
             }
         }
         for n in &nodes {
             if n.name != "delread~" {
                 continue;
             }
-            let (name, rms) = delay_args(n)?;
+            let pd_table = pd_mode
+                && n.args
+                    .first()
+                    .and_then(|a| match a {
+                        pdparse::Arg::Sym(s) => plan.tables.iter().find(|t| t.name == *s),
+                        _ => None,
+                    })
+                    .map(|t| t.pd)
+                    .unwrap_or(false);
+            let (name, rms) = if pd_table {
+                delread_args_pd(n)?
+            } else {
+                delay_args(n)?
+            };
             for e in patch.edges.iter() {
                 if e.dst_node == n.index && delread_dropped_signal_edge(patch, e) {
                     continue;
@@ -438,18 +774,28 @@ impl DelayPlan {
                     )
                 })?;
             let wms = plan.tables[table].wms;
-            if rms > wms {
+            // Cycle 105: pd mode clamps a delay longer than the line to the line (d_delay.c:246-247).
+            if rms > wms && !pd_table {
                 return Err(format!(
                     "delread~ (node {}) delay {} ms is longer than its delwrite~ `{}` ({} ms): \
                      not supported (hvcc's head wraps the u32 and asserts)",
                     n.index, rms, name, wms
                 ));
             }
+            let pd = if pd_table {
+                Some(PdRead {
+                    ms: rms,
+                    writer_first: pd_writer_first(patch, plan.tables[table].writer, n.index)?,
+                })
+            } else {
+                None
+            };
             plan.readers.push(DelayReader {
                 node: n.index,
                 table,
                 rms,
                 read_first: false,
+                pd,
             });
         }
         // Bare `table <name> <n>` objects (cycle 33): only as the zero table of a
@@ -546,6 +892,7 @@ impl DelayPlan {
                                         name: name.clone(),
                                         wms: 0.0,
                                         bare: Some(size),
+                                        pd: false,
                                     });
                                     plan.tables.len() - 1
                                 }
@@ -619,6 +966,7 @@ impl DelayPlan {
                 r.read_first = matches!((ri, wi), (Some(a), Some(b)) if a < b);
             }
             plan.hv_seq = Some(seq);
+            plan.check_pd_order()?;
             return Ok(plan);
         }
         for r in plan.readers.iter_mut() {
@@ -671,7 +1019,26 @@ impl DelayPlan {
                 ));
             }
         }
+        plan.check_pd_order()?;
         Ok(plan)
+    }
+
+    /// Cycle 105: a pd-mode reader whose writer Pd runs first may have a zero delay, which the per-sample body
+    /// produces only when it reads after the write. pdlang's order puts a reader first only when it feeds its own
+    /// writer, which Pd also sorts first, so this refusal guards the model rather than a known patch.
+    fn check_pd_order(&self) -> Result<(), String> {
+        for r in self.readers.iter() {
+            if let Some(p) = r.pd {
+                if p.writer_first && r.read_first {
+                    return Err(format!(
+                        "delread~ (node {}): under -fcompat=pd Pd runs its delwrite~ `{}` first but pdlang reads \
+                         the line before the write: that order is not modelled (B105 step 4, cycle 105)",
+                        r.node, self.tables[r.table].name
+                    ));
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Intern vd~ node `node` (first encounter); index into `used_vd`.
@@ -708,3 +1075,5 @@ impl DelayPlan {
 // Cycle 95 (w2-delfan, B-OP7 (i)): signal fan-in into `delwrite~`.
 #[cfg(test)]
 mod fanin_cycle95_tests;
+#[cfg(test)]
+mod pddelay_cycle105_tests;
