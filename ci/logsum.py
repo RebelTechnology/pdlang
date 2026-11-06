@@ -2,9 +2,11 @@
 """Summarise a ci/run.sh (or probe) log in a few dozen lines.
 
     python3 ci/logsum.py <log or log.gz> [--max N]
+    python3 ci/logsum.py --self-test        (ci/run.sh quick runs it)
 
 Prints, in order: each tier / leg verdict line (`...: PASS`, `... tier: PASS`,
-`SWEEP PASS`, `test result:`), every failing cargo test name, the `failures:`
+`SWEEP PASS`, `test result:`), a report-only pdref run's band counts, the gated
+pdref leg's per-mode counts and FELL / MISSING rows, every failing cargo test name, the `failures:`
 details (panic location and message), compiler / clippy `error` blocks (first
 lines), sweep rows whose verdict is not ok/pass, and the `CI FAIL:` line. The raw
 log is never echoed, so a gate run costs a screen of context, not thousands of
@@ -16,9 +18,16 @@ import sys
 
 VERDICT = re.compile(r"(: (PASS|FAIL)\b|tier: (PASS|FAIL)|SWEEP (PASS|FAIL)|^test result: |"
                      r"RESULT\s*: (PASS|FAIL)|^EXIT=|"
-                     r"^pdcheck compat=|^refused only in |^pdcheck (leg )?wall time: )")  # pdcheck's tallies (cycle 106)
+                     r"^pdcheck compat=|^refused only in |^pdcheck (leg )?wall time: |"  # pdcheck's tallies (cycle 106)
+                     # a finished report-only pdref run (cycle 111): its band counts, wall time and end line
+                     r"^pdref summary: |^  banded by worst-channel |^  not banded: |^pdref tier wall time: |"
+                     r"pdref tier: done|"
+                     # the gated pdref leg of `full` (cycle 111): per mode held / fell / still-low, its rows, time
+                     r"^pdref-baseline mode=|^pdref gate wall time )")
 # a pdcheck crash line (cycle 106): `<patch> crash <compat> <emit>: <first panic line>`, or a missing patch
-PDCHECK = re.compile(r"^\S+ (crash (pdlib|hvcc) (drv|mul|ctx): |MISSING \()")
+PDCHECK = re.compile(r"^\S+ (crash (pdlib|pdlang|hvcc) (drv|mul|ctx): |MISSING \()")
+# a row the gated pdref leg failed on (harness/pdref_baseline.py, cycle 111)
+PDREF_ROW = re.compile(r"^(FELL|MISSING) +\S+: ")
 TEST_FAIL = re.compile(r"^test \S+ \.\.\. FAILED")
 # a sweep / vector row that failed; negative-control rows ("EXPECTED-FAIL ok") passed
 ROW = re.compile(r"^([A-Za-z0-9_@./-]+)\s+(fail|FAIL|ERR|error|mismatch|MISMATCH|crash)\b(?!.*EXPECTED-FAIL ok)")
@@ -34,7 +43,7 @@ def summarise(lines, cap=60):
     out, i = [], 0
     while i < len(lines):
         ln = lines[i]
-        if PDCHECK.match(ln):
+        if PDCHECK.match(ln) or PDREF_ROW.match(ln):
             out.append(ln[:400])  # the patch path is long; keep the panic message after it
         elif VERDICT.search(ln) or TEST_FAIL.match(ln) or ROW.match(ln):
             out.append(ln[:200])
@@ -57,9 +66,52 @@ def summarise(lines, cap=60):
     return uniq or ["(no verdict lines found: the run probably stopped early; tail the log)"]
 
 
+def self_test():
+    """`python3 ci/logsum.py --self-test` (run by ci/run.sh quick; cycle 111). Exit 1 on a failed check."""
+    report_only = ["=== pdref: harness/pdref.py (vanilla Pd vs hvcc vs pdlang, report-only) ===",
+                   "verbatim_test-osc                             2              inf  ...",
+                   "pdref summary: 250 renders (row x geometry, the sweep's set; report-only, no verdict)",
+                   "  banded by worst-channel snr(pd,pdlang): inf: 127  >=90: 67  60-90: 2  <60: 54",
+                   "  not banded: error: 0  pd-create-err: 0  noise~: 0  pd-unstable: 0",
+                   "  intra-pd: 250 rows rendered N>=2 times", "pdref wall time: 15.6 s",
+                   "pdref: 250 renders (report-only, no verdict)", "pdref tier wall time: 40 s",
+                   "", "=== pdref tier: done (report-only) ==="]
+    gated = ["=== pdref gate (pdlib): harness/pdref.py --pdlang-arg=-fcompat=pdlib vs pdref-pd.json ===",
+             "FELL   m1_osc@48000: >=90 (inf dB) -> 60-90 (70.00 dB)",
+             "MISSING m2_gone: <60 (10.00 dB) in the baseline, no row in the current report",
+             "IMPROVED m3: <60 (1.00 dB) -> inf (inf dB)",
+             "pdref-baseline mode=pdlib: held=193 improved=1 fell=1 listed=0 still-low=54 new=0 missing=1",
+             "RESULT: FAIL (1 row(s) ...)", "pdref gate wall time (pdlib): 41 s",
+             "x.pd crash pdlang mul: exit 101: boom"]
+    checks = [
+        ("a finished report-only pdref run is summarised, not a false alarm",
+         summarise(report_only),
+         ["pdref summary: 250 renders", "  banded by worst-channel snr(pd,pdlang): inf: 127",
+          "  not banded: error: 0", "pdref tier wall time: 40 s", "=== pdref tier: done (report-only) ==="],
+         ["no verdict lines found", "verbatim_test-osc"]),
+        ("the gated pdref leg: its counts, failing rows and time, per mode",
+         summarise(gated),
+         ["FELL   m1_osc@48000:", "MISSING m2_gone:", "pdref-baseline mode=pdlib: held=193",
+          "RESULT: FAIL", "pdref gate wall time (pdlib): 41 s", "x.pd crash pdlang mul: exit 101: boom"],
+         ["IMPROVED m3"]),
+        ("an empty or cut-off log still says so", summarise(["=== cargo build ===", "Compiling x"]),
+         ["(no verdict lines found"], []),
+    ]
+    bad = 0
+    for name, out, want, unwanted in checks:
+        text = "\n".join(out)
+        miss = [w for w in want if w not in text] + [u for u in unwanted if u in text]
+        print(("ok   " if not miss else "FAIL ") + name + (f": {miss}" if miss else ""))
+        bad += bool(miss)
+    print(f"logsum self-test: {len(checks) - bad}/{len(checks)} passed")
+    return 1 if bad else 0
+
+
 def main(argv):
     if not argv:
         sys.exit(__doc__)
+    if argv[0] == "--self-test":
+        sys.exit(self_test())
     cap = int(argv[argv.index("--max") + 1]) if "--max" in argv else 60
     lines = lines_of(argv[0])
     print("\n".join(summarise(lines, cap)))
