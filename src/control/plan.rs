@@ -975,6 +975,7 @@ impl ControlPlan {
                         r_val,
                         r_deb,
                         outs,
+                        pd: patch.compat == crate::pdparse::CompatMode::Pd,
                     })
                 }
             };
@@ -1252,6 +1253,22 @@ pub fn pd_tpt(sr: f64) -> f64 {
 pub fn pd_time(parent: f64, ms: f32) -> f64 {
     let m = if ms > 0.0 { ms } else { 0.0 };
     parent + PD_UNITS_PER_MS * m as f64
+}
+
+/// Cycle 109 (rule P, docs/DESIGN-pd-ticks.md "`print` time as built"): the slack added before the floor of
+/// [`pd_print_ts`], in samples (2^-7, below the `%.3f` ms rounding of the print shims, 0.024 samples at 48 kHz).
+pub const PD_PRINT_EPS: f64 = 1.0 / 128.0;
+
+/// Cycle 109 (rule P): the sample a pd-mode `print` reports for a message of Pd time `s` at sample rate `sr`:
+/// `floor(s * 64 / TPT + PD_PRINT_EPS)`, saturated to u32. Pd's logical time while the print runs
+/// (`clock_getlogicaltime`, `m_sched.c:147-150`) is `s` (the clock's own `c_settime`, `m_sched.c:365-390`, or `A`
+/// for a host message); Pd computes 64 samples per `TPT` ([`pd_tpt`]), so `s * 64 / TPT` is the sample index that
+/// time falls on in Pd's own audio stream. The slack absorbs the f64 rounding of `A`'s accumulation and of the
+/// binary32 tick: a tick start reports `64 k`, not `64 k - 1`. The IR computes the same expression.
+pub fn pd_print_ts(s: f64, sr: f64) -> u32 {
+    let x = s * 64.0 / pd_tpt(sr) + PD_PRINT_EPS;
+    // `as` saturates (NaN -> 0), as the IR's `fptoui.sat`.
+    x.floor() as u32
 }
 
 /// Cycle 105 (rule T): the sample at which a message of Pd time `s` takes effect at sample rate `sr`:

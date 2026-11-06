@@ -54,6 +54,21 @@ the step to even. Both agree while the phase is even, which holds from phase 0 u
 keeps it even); unit tests cover four tie frequencies. After a frequency change on an odd phase, pdlang can sit one 2^-32 unit
 from Pd (a constant offset, about -190 dB); this is not measured on a patch.
 
+**Above sr/2 (cycle 109, B105 (y)).** Pd 0.56-5 `d_osc.c`: `dphase = x_phase + UNITBIT32` per block (:93,
+`UNITBIT32` = 3*2^19 :16), and per sample the high word of the copy `tf` is reset to UNITBIT32's (:104), `dphase += *in *
+conv` (:105), `out = tf.tf_d - UNITBIT32` (:106); only the copy is wrapped, `dphase` itself runs on to the block end, where
+`x_phase` takes the wrapped fraction (:109-110). While `dphase` stays in UNITBIT32's binade [2^20, 2^21) (unit 2^-32), that is
+exactly a uint32 phase plus `RNE(phase + x)` with `x = (float)(in * conv) * 2^32`, mod 2^32, for ANY step: the binade holds
+while a block's steps sum to less than 2^19 cycles, i.e. |f| < 8192 * sr at block 64. pdlang's `pd_step` (`kernels.rs`) now
+reduces `x` mod 2^32 in float (`x - ((x + 1.5*2^55) - 1.5*2^55)`, exact for |x| <= 2^54), rounds the remainder and maps the
+2^31 tie to 0x80000000, with no 64-bit conversion; the cycle-104 per-sample form converted to i32 directly, which overflows
+from |f| = sr/2 (C UB in hvcc's `(int)(in * f2sc)`; judge 108's j108k at 2.87 dB). One form serves the per-sample step and the
+init / message increment (whose i64 path was an `__aeabi_f2lz` call on thumbv7em). Steps at or above 2^23 units (|f| >=
+sr/512) are integers and can be odd, so a signal-rate phasor~ reaches odd phases; the per-sample form therefore passes the
+phase's low bit and takes a tie (`x` = k + 1/2) to the neighbour that makes the SUM even, as Pd does (probe q4 at 160 dB
+without it, inf with it). Beyond 8192 * sr, non-finite input, and a constant or message frequency with a tie step reached on an
+odd phase are not matched (the last as in the Ties paragraph); evidence `harness/evidence/pdphasor-cycle109/RESULTS.md`.
+
 Measured (`harness/evidence/pdcompat-cycle104/RESULTS.md`): pd mode is bit-identical to libpd on all 52 rows of the cycle-103
 phasor~ sweep (hvcc mode: 25 rows below 90 dB, down to 8.76 dB); emits and links for thumbv7em-none-eabihf (no `.f64`
 instruction) and wasm32.

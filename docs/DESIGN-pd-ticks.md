@@ -317,3 +317,43 @@ What changed (pd mode only; hvcc mode is the same IR as master):
 
 Measured: j106h, j106b and the fresh probes p2-p4 are inf vs libpd at 48 and 44.1 kHz, block 64; p1 (a 2-slot
 pipe) is refused (`RESULTS.md`).
+
+## `print` time as built (cycle 109, w1-pdprint, B105 (x), rule P)
+
+Evidence: `harness/evidence/pdprint-cycle109/RESULTS.md`. Pd 0.56-5 (pure-data `f009fd8d`), `src/m_sched.c`:
+
+- **Pd's time while a print runs.** A print has no time stamp; Pd's logical time then (`clock_getlogicaltime`,
+  `:147-150`) is `pd_systime`, which `sched_tick` sets to each clock's own `c_settime` before calling it (`:365-390`;
+  between ticks and during `dsp_tick` it is the tick end `A`, `:386-389`). So it is the message's exact time `s`:
+  `parent + 14112 * (double) ms` for a delay (`clock_delay`, `:113-119`), `A` for a host message (research rule H),
+  and the tick end after the crossing for `threshold~` (its 0-delay clock is set during `dsp_tick`, `d_ctl.c:797-840`).
+- **The reported sample** (`control::pd_print_ts`): `floor(s * 64 / TPT + 2^-7)`, saturated to u32. Pd computes 64
+  samples per `TPT` (`pd_tpt`, the binary32 tick), so `s * 64 / TPT` is the sample index `s` falls on in Pd's audio
+  stream. The `2^-7` slack (below the shims' `%.3f` ms rounding, 0.024 samples at 48 kHz) absorbs the f64
+  accumulation of `A` and the binary32 tick, so a tick start reports `64 k` and `del 10` 480 at every rate of
+  `tpt.c` (unit test). For a delay of a whole number of samples this is hvcc's value; for fractional or accumulating
+  delays it is Pd's exact time (`metro 7.7` at 48 kHz: 369, 739, 1108, 1478, 1848, where hvcc sums 369 per tick).
+
+What changed (pd mode only; hvcc mode emits master's IR):
+
+- **Run-time queue** (`slice0/queue_gen.rs` `QGen::print_ts`, `control/queue.rs` `QMachine`): a print's ts is
+  `pd_print_ts(cur, TPT)` from the 4r words `cur` (the dispatched node's `s`) and `TPT`. The delivery sample (the tick
+  start), `system currentTime` and `pdlang_host_send`'s ts are unchanged.
+- **Timed path** (`control/timed.rs`, `slice0/rt.rs` `build_timed_init`): every queue node carries its Pd time
+  (`pd_time` from its parent's, in delivery order), and `TEvent::pd` keeps it under `-fcompat=pd` (`None` in hvcc
+  mode). Init stores each event's reported sample in the pd-mode table `tev_pts` (`tdv_pts` for the deferred `list
+  store` sends, stamped with the send's own time, since Pd's send is synchronous, `x_list.c:373-397`); the delivery
+  test keeps hvcc's `ts` (the timed path keeps hvcc timing, PLAN D110). A `snapshot~` output's print takes the bang's
+  time (Pd answers the bang at once, `d_ctl.c:480-483`). `TimedPlan::trace_at` reports the same.
+- **`threshold~`** (`slice0/abi.rs`, `ThrPlan::pd` from `patch.compat`): a bang's print reports `(n & ~63) + 64`, the
+  end of the crossing's tick, also when held for the next host call.
+- **Static schedule**: prints only at the loadbang instant (`sim.rs` refuses a print after a `del`), Pd time 0, ts 0:
+  unchanged.
+
+Limits (C6): Pd's printed time is ms-based (`s / 14112`) while the reported sample is tick-based; the two differ by
+the binary32 tick's relative error (at most 4.8e-8, `tpt.c` rates), so for a delay of an exact sample count at 32,
+16 or 8 kHz (tick longer than nominal) the reported sample is one less once that error exceeds the slack (a delay
+of more than about 1.6e5 samples, ~5 s). Nothing measured reaches it. A `timer`'s printed VALUE keeps hvcc's
+arithmetic (only the stamp is Pd's). On the timed path the print ORDER is hvcc's delivery order; where hvcc's
+truncated sums order two events differently from Pd's exact times, the stamps are Pd's but the order is not
+(no corpus row or probe shows it).

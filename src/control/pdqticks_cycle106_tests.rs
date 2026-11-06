@@ -200,7 +200,8 @@ fn pdqticks_cycle106_del_set_in_delivery() {
 
 #[test]
 fn pdqticks_cycle106_prints_at_tick_start() {
-    // A print's ts in pd mode is the delivery sample (Pd prints carry no sample time; DESIGN-pd-ticks open question 1).
+    // Cycle 109 (rule P): a print is still DELIVERED at its tick start (only those with effect < 4800 run), but its
+    // ts is Pd's logical time `s` (pd_print_ts): 336 k for `metro 7` at 48 kHz, not the tick start.
     let pd = "#N canvas 0 0 600 400 12;\n#X obj 30 30 loadbang;\n#X obj 30 60 metro 7;\n#X obj 30 90 print tick;\n\
 #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
     let mut p = parse_patch(pd).expect("parses");
@@ -210,10 +211,11 @@ fn pdqticks_cycle106_prints_at_tick_start() {
         assert!(!pr.is_empty());
         let want: Vec<u32> = clock_events(7.0, 4800.0 / 48.0 * PD_UNITS_PER_MS)
             .iter()
-            .map(|(s, _)| pd_effect(*s, 48000.0))
-            .filter(|e| *e < 4800)
+            .filter(|(s, _)| pd_effect(*s, 48000.0) < 4800)
+            .map(|(s, _)| pd_print_ts(*s, 48000.0))
             .collect();
         let got: Vec<u32> = pr.iter().map(|(t, _, _)| *t).collect();
         assert_eq!(got, want);
+        assert_eq!(&got[..3], &[0, 336, 672]);
     }
 }

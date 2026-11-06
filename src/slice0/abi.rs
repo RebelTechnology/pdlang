@@ -868,6 +868,18 @@ pub(super) fn emit_block_loop<'ctx>(
                 let is_last = builder
                     .build_int_compare(IntPredicate::EQ, i_cur, last_i, "thr.last")
                     .unwrap();
+                // Cycle 109 (rule P): pd mode reports Pd's logical time, the end of this sample's tick
+                // `(now & ~63) + 64` (ThrPlan::pd); hvcc mode this sample.
+                let rts = if th.pd {
+                    let lo = builder
+                        .build_and(now_v, i32t.const_int(!63u32 as u64, false), "thr.tick")
+                        .unwrap();
+                    builder
+                        .build_int_add(lo, i32t.const_int(64, false), "thr.pts")
+                        .unwrap()
+                } else {
+                    now_v
+                };
                 // The bang reaches each print of the outlet (`__cast_b` passes a bang), in order.
                 for (fire, labels, nm, k) in [
                     (rest, &th.outs[1], "thr.r", 1u64),
@@ -889,7 +901,7 @@ pub(super) fn emit_block_loop<'ctx>(
                     builder
                         .build_store(th.pend, i32t.const_int(k + 1, false))
                         .unwrap();
-                    builder.build_store(th.pts, now_v).unwrap();
+                    builder.build_store(th.pts, rts).unwrap();
                     builder.build_unconditional_branch(bnext).unwrap();
                     builder.position_at_end(bnow);
                     for lab in labels {
@@ -901,7 +913,7 @@ pub(super) fn emit_block_loop<'ctx>(
                                 &[
                                     t.print_ctx.into(),
                                     lp.into(),
-                                    now_v.into(),
+                                    rts.into(),
                                     arr.into(),
                                     i32t.const_int(n as u64, false).into(),
                                 ],
@@ -1286,6 +1298,7 @@ pub(super) fn emit_ctx_process<'ctx>(
             n: remap(t.n),
             ts: remap(t.ts),
             tpl: remap(t.tpl),
+            pts: t.pts.map(remap),
             f: t.f.map(remap),
             nf: t.nf,
             templates: t.templates.clone(),
@@ -1295,6 +1308,7 @@ pub(super) fn emit_ctx_process<'ctx>(
                 n: remap(d.n),
                 ts: remap(d.ts),
                 tpl: remap(d.tpl),
+                pts: d.pts.map(remap),
                 prev: remap(d.prev),
             }),
             // Cycle 53: the signal -> control cells.
@@ -1316,6 +1330,7 @@ pub(super) fn emit_ctx_process<'ctx>(
                     t_val: th.t_val,
                     r_val: th.r_val,
                     outs: th.outs.clone(),
+                    pd: th.pd,
                 }),
             }),
         }),

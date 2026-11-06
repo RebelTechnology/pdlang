@@ -847,23 +847,105 @@ pub(super) fn pd_conv32<'ctx>(
 /// `dphase += in * conv` rounds it: to the NEAREST unit, ties to even ([`lrint_f32`]). A tie
 /// (only when |in * conv| < 2^-9) rounds the SUM to even in Pd; with the phase even (it starts at
 /// 0 and an even phase plus an even step stays even) that is the same; docs/DESIGN-compat.md.
-/// `wide`: convert through i64 and wrap mod 2^32 (any frequency; init / message time), else a
-/// direct i32 conversion (the per-sample signal-rate form, defined for |f| < sr/2 as hvcc's).
+///
+/// Cycle 109 (w2-phasorwide): the step is `rint(x)` mod 2^32 for ANY finite f32 `x` (any
+/// frequency; Pd's double phase takes any step, and its low 32 mantissa bits are the step mod
+/// 2^32 while the phase stays in UNITBIT32's binade, docs/DESIGN-compat.md "above sr/2"), one form
+/// for the per-sample signal-rate step and the init / message-time increment, call-free and with
+/// no 64-bit conversion (the cycle-104 per-sample form converted straight to i32, which overflows
+/// at |f| >= sr/2; the message form went through i64, a libcall on thumbv7em):
+///   m = (x + C) - C, C = 1.5 * 2^55: x rounded to a multiple of 2^32 (nearest, ties to even), exact
+///     for |x| <= 2^54 (x + C then lies in [2^55, 2^56], where the f32 unit is 2^32);
+///   r = x - m in [-2^31, 2^31], exact (|x| < 2^31 gives m = 0 and r = x; otherwise both are
+///     multiples of x's unit, at least 2^8, and r needs at most 24 bits);
+///   rint(r) as in [`lrint_f32`] (r is non-integral only when |x| < 2^23);
+///   r = +-2^31 (a tie, e.g. exactly sr/2) and any non-finite or |x| > 2^54 input give -2^31
+///     (0x80000000, = 2^31 mod 2^32), so the conversion is always in range.
+///
+/// `odd` (the per-sample form passes the phase's low bit): Pd rounds the SUM `phase + x` to even,
+/// which is `phase + rint(x)` only for an even phase. A step at or above 2^23 units (|f| >= sr/512)
+/// is an integer and can be odd, so a signal-rate phasor~ reaches odd phases, and a later tie
+/// (`x` = k + 1/2, only below 2^23) from an odd phase takes the other neighbour, `rint(x) + 2 * (x -
+/// rint(x))` (measured: harness/evidence/pdphasor-cycle109/RESULTS.md, probe q4). `None` (init /
+/// message time) keeps cycle 104's `rint(x)`: those increments are added to a phase taken as even.
 pub(super) fn pd_step<'ctx>(
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
     f32t: inkwell::types::FloatType<'ctx>,
     i32t: inkwell::types::IntType<'ctx>,
     x: FloatValue<'ctx>,
-    wide: bool,
+    odd: Option<IntValue<'ctx>>,
 ) -> IntValue<'ctx> {
-    if wide {
-        let i64t = i32t.get_context().i64_type();
-        let w = lrint_f32(module, builder, f32t, i64t, x, "pd_step_w");
-        builder.build_int_truncate(w, i32t, "pd_inc").unwrap()
-    } else {
-        lrint_f32(module, builder, f32t, i32t, x, "pd_step")
-    }
+    let cbig = f32t.const_float(1.5 * 2.0f64.powi(55));
+    let s = builder.build_float_add(x, cbig, "pd_step_s").unwrap();
+    let m = builder.build_float_sub(s, cbig, "pd_step_m").unwrap();
+    let r = builder.build_float_sub(x, m, "pd_step_r").unwrap();
+    let a = intr1_f32(module, builder, f32t, "llvm.fabs.f32", r, "pd_step_a");
+    let small = builder
+        .build_float_compare(
+            inkwell::FloatPredicate::OLT,
+            a,
+            f32t.const_float(RINT_MAGIC),
+            "pd_step_small",
+        )
+        .unwrap();
+    let c = copysign_f32(
+        module,
+        builder,
+        f32t,
+        f32t.const_float(RINT_MAGIC),
+        r,
+        "pd_step_c",
+    );
+    let rs = builder.build_float_add(r, c, "pd_step_rs").unwrap();
+    let rd = builder.build_float_sub(rs, c, "pd_step_rd").unwrap();
+    let rr = builder
+        .build_select(small, rd, r, "pd_step_rr")
+        .unwrap()
+        .into_float_value();
+    let rr = match odd {
+        None => rr,
+        Some(odd) => {
+            // d = r - rint(r) is exact (|d| <= 1/2; 0 at and above 2^23); a tie is |d| = 1/2.
+            let d = builder.build_float_sub(r, rr, "pd_step_d").unwrap();
+            let ad = intr1_f32(module, builder, f32t, "llvm.fabs.f32", d, "pd_step_ad");
+            let tie = builder
+                .build_float_compare(
+                    inkwell::FloatPredicate::OEQ,
+                    ad,
+                    f32t.const_float(0.5),
+                    "pd_step_tie",
+                )
+                .unwrap();
+            let fix = builder.build_and(tie, odd, "pd_step_fix").unwrap();
+            let d2 = builder.build_float_add(d, d, "pd_step_d2").unwrap();
+            let alt = builder.build_float_add(rr, d2, "pd_step_alt").unwrap();
+            builder
+                .build_select(fix, alt, rr, "pd_step_ro")
+                .unwrap()
+                .into_float_value()
+        }
+    };
+    let in_range = builder
+        .build_float_compare(
+            inkwell::FloatPredicate::OLT,
+            a,
+            f32t.const_float(2.0f64.powi(31)),
+            "pd_step_ok",
+        )
+        .unwrap();
+    let rf = builder
+        .build_select(
+            in_range,
+            rr,
+            f32t.const_float(-(2.0f64.powi(31))),
+            "pd_step_rf",
+        )
+        .unwrap()
+        .into_float_value();
+    builder
+        .build_float_to_signed_int(rf, i32t, "pd_step")
+        .unwrap()
 }
 
 /// Cycle 104: the pd-mode increment of a constant or message-driven `phasor~` at frequency `f`
@@ -878,7 +960,7 @@ pub(super) fn freq_to_inc_pd<'ctx>(
 ) -> IntValue<'ctx> {
     let c = pd_conv32(builder, f32t, sr);
     let x = builder.build_float_mul(f, c, "pd_fx").unwrap();
-    pd_step(module, builder, f32t, i32t, x, true)
+    pd_step(module, builder, f32t, i32t, x, None)
 }
 
 /// Emit a call to a two-operand f32 LLVM intrinsic (`llvm.maxnum.f32` /

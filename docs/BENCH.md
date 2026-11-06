@@ -354,3 +354,21 @@ python3 harness/bench_pd.py --bin <branch pdlang> --log harness/evidence/pdcost-
   The branch's 3-instruction split makes test-14 1.7% slower. hvcc mode is unchanged (IR identical on 2025/2025 emits).
 - What is left of pd mode's `osc~` cost on x86-64 (test-14: 273 vs 64 ns/sample) is not the rounding: it is the 4-word phase
   slot with its block-end rounding, the float split of the step and the 2048-point table read and lerp.
+
+## What pd mode's `osc~` cost is made of (cycle 109)
+
+Measurement only (no compiler change): five variants of master's pd-mode `osc~`, each removing or replacing one part, benched
+with `harness/bench_pd.py` on 4 rows. Details, patches, commands and logs: `harness/evidence/pdcost-cycle109/RESULTS.md`.
+
+| row | pd mode (master) | no block-end rounding (v1) | exact i64 split (v3) | 1-word phase + Pd table (v5) | hvcc mode |
+|---|---|---|---|---|---|
+| speed/test-14-obj-osc ns/sample | 273.16 | 207.60 | 159.21 | 48.44 | 64.43 |
+| d1_dac2 ns/sample | 2.24 | 1.50 | 2.24 | 1.10 | 1.24 |
+| test-14 thumbv7em `pdlang_process` bytes | 12106 | 9352 | 9130 (50 `__aeabi_f2lz` calls) | 3794 | 3832 |
+
+- The cost is Pd's 43-bit phase (2^-43 cycles): the per-sample float split of the step, the second state word and the
+  block-end rounding. Pd's table read and lerp is cheaper than hvcc's polynomial (hvcc's polynomial on pd's phase: 313.52).
+- For |f| >= sr/512 Pd's f32 step has no bits below 2^-32 cycles, so a 1-word phase is exact there (v1 and v5 match libpd
+  exactly on d1_dac2 and test-osc); test-14's chained oscillators run at |f| <= 1 Hz, where it is not (v5: 98.15 dB).
+- Native x86-64 only for ns; Cortex-M cycles are not measured (no hardware). Every pd-mode object also carries the
+  8196-byte cosine table in `.rodata`.
