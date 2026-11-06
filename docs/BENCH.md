@@ -130,6 +130,7 @@ that moves the osc~ output out of hvcc's SNR cluster is rejected.
 > is a no-op through llvm-sys-110; `LLVMSetFastMathFlags` landed in LLVM 15). That
 > IR-mid-end / fast-math fork is **escalated to the operator as APPROVALS A4** and
 > was NOT touched this cycle — no `opt` shell-out, no LLVM bump, no fast-math.
+> *(2026-11-06: A4 is no longer blocked: LLVM 23.1.4 / inkwell 0.11 run the mid-end in-process. See B114.)*
 >
 > **The IR mid-end is STILL absent.** This cycle changed only the **backend**
 > `OptimizationLevel` on the native emit path (`emit_native_object` in
@@ -215,7 +216,8 @@ was needed (none proposed). The deliverable is the diagnosis above.
 **Residual asymmetry (the one named knob):** hvcc's `-O2` runs a full LLVM IR
 mid-end pipeline; pdlang's emit path runs **no IR mid-end** (F1/R12). Closing that
 is exactly **APPROVALS A4** (`opt -O2` shell-out vs LLVM ≥15 bump), an operator
-decision. **So the bench is now like-for-like EXCEPT for that single A4-blocked
+decision. *(Operator, 2026-11-06: no longer blocked. The toolchain is now LLVM 23.1.4 with inkwell 0.11, whose
+`Module::run_passes` runs the IR mid-end in-process; the work is backlog item B114 in the loop repo.)* **So the bench is now like-for-like EXCEPT for that single A4-blocked
 knob — and it remains NOT a G4 verdict.**
 
 **Re-measured under the clarified posture** (`ci/run.sh bench`, N=200, warmup=50,
