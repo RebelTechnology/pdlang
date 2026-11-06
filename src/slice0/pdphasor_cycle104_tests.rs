@@ -265,7 +265,7 @@ fn pd_mode_queue_phasor_equals_pd() {
             .print_to_string()
             .to_string();
         assert!(
-            ir.contains("pdlang_q_run") && ir.contains("pd_inc"),
+            ir.contains("pdlang_q_run") && ir.contains("pd_step"),
             "not the queue path:\n{}",
             ir
         );
@@ -280,3 +280,302 @@ fn pd_mode_queue_phasor_equals_pd() {
 
 // Cycle 105: B105 step 2 moved osc~ to Pd's table in pd mode; its tests are in
 // pdosc_cycle105_tests.rs (the cycle-104 `pd_mode_leaves_osc_alone` asserted the old rule).
+
+// ---- Cycle 109 (w2-phasorwide, B105 (y)): pd-mode phasor~ at any finite frequency ----
+
+/// Pd 0.56's `phasor_perform` (`d_osc.c:87-112`) for a per-sample input, block by block (host block
+/// `blk`), in Pd's own double arithmetic and with NO per-sample wrap of `dphase`: per block `dphase
+/// = x_phase + UNITBIT32`; per sample the high word of the copy `tf` is reset to UNITBIT32's (line
+/// 104), `dphase += in * conv` (line 105, a float product added in double), `out = tf - UNITBIT32`
+/// (line 106) and `tf = dphase` (107); at block end `x_phase = tf (high word reset) - UNITBIT32`.
+fn pd_phasor_blocks_ref(input: &[f32], sr: f64, blk: usize) -> Vec<f32> {
+    const UNITBIT32: f64 = 1572864.0;
+    let hi = UNITBIT32.to_bits() & !0xFFFF_FFFF;
+    let norm = |d: f64| f64::from_bits(hi | (d.to_bits() & 0xFFFF_FFFF));
+    let conv = (1.0 / sr) as f32;
+    let mut x_phase = 0.0f64;
+    let mut out = Vec::with_capacity(input.len());
+    for b in input.chunks(blk) {
+        let mut dphase = x_phase + UNITBIT32;
+        let mut tf = dphase;
+        for &v in b {
+            tf = norm(tf);
+            dphase += (v * conv) as f64;
+            out.push((tf - UNITBIT32) as f32);
+            tf = dphase;
+        }
+        x_phase = norm(tf) - UNITBIT32;
+    }
+    out
+}
+
+/// One Pd step from the phase `p` (2^-32 units, even) by the f32 `x = in * conv * 2^32`, in Pd's
+/// double arithmetic (`d_osc.c:104-105`): the new phase's low 32 mantissa bits.
+fn pd_double_step(p: u32, x: f32) -> u32 {
+    const UNITBIT32: f64 = 1572864.0;
+    let d = UNITBIT32 + p as f64 * 2.0f64.powi(-32);
+    let s = (x as f64) * 2.0f64.powi(-32);
+    ((d + s).to_bits() & 0xFFFF_FFFF) as u32
+}
+
+/// JIT `void map(const float *in, i32 *out, i64 n)` storing `kernels::pd_step` of each element.
+fn step_jit(opt: inkwell::OptimizationLevel) -> impl Fn(&[f32]) -> Vec<i32> {
+    use inkwell::targets::{InitializationConfig, Target};
+    Target::initialize_native(&InitializationConfig::default()).expect("native target");
+    let ctx: &'static Context = Box::leak(Box::new(Context::create()));
+    let m = ctx.create_module("pdstep109");
+    let b = ctx.create_builder();
+    let f32t = ctx.f32_type();
+    let i32t = ctx.i32_type();
+    let i64t = ctx.i64_type();
+    let ptrt = ctx.ptr_type(inkwell::AddressSpace::default());
+    let fty = ctx
+        .void_type()
+        .fn_type(&[ptrt.into(), ptrt.into(), i64t.into()], false);
+    let f = m.add_function("map", fty, None);
+    let entry = ctx.append_basic_block(f, "entry");
+    let body = ctx.append_basic_block(f, "body");
+    let done = ctx.append_basic_block(f, "done");
+    b.position_at_end(entry);
+    let n = f.get_nth_param(2).unwrap().into_int_value();
+    let z = b
+        .build_int_compare(IntPredicate::EQ, n, i64t.const_zero(), "z")
+        .unwrap();
+    b.build_conditional_branch(z, done, body).unwrap();
+    b.position_at_end(body);
+    let i = b.build_phi(i64t, "i").unwrap();
+    i.add_incoming(&[(&i64t.const_zero(), entry)]);
+    let iv = i.as_basic_value().into_int_value();
+    let pin = f.get_nth_param(0).unwrap().into_pointer_value();
+    let pout = f.get_nth_param(1).unwrap().into_pointer_value();
+    let src = unsafe { b.build_in_bounds_gep(f32t, pin, &[iv], "src").unwrap() };
+    let dst = unsafe { b.build_in_bounds_gep(i32t, pout, &[iv], "dst").unwrap() };
+    let v = b.build_load(f32t, src, "v").unwrap().into_float_value();
+    let r = kernels::pd_step(&m, &b, f32t, i32t, v);
+    b.build_store(dst, r).unwrap();
+    let i1 = b.build_int_add(iv, i64t.const_int(1, false), "i1").unwrap();
+    i.add_incoming(&[(&i1, body)]);
+    let more = b
+        .build_int_compare(IntPredicate::ULT, i1, n, "more")
+        .unwrap();
+    b.build_conditional_branch(more, body, done).unwrap();
+    b.position_at_end(done);
+    b.build_return(None).unwrap();
+    m.verify().expect("verifies");
+    let ir = m.print_to_string().to_string();
+    assert!(
+        !ir.contains("@llvm.rint") && !ir.contains("@llvm.lrint"),
+        "the step must be call-free:\n{}",
+        ir
+    );
+    assert!(
+        !ir.lines()
+            .any(|l| l.contains("fptosi") && l.contains("i64")),
+        "the step must not convert to 64 bits:\n{}",
+        ir
+    );
+    let ee = m.create_jit_execution_engine(opt).expect("jit engine");
+    type MapFn = unsafe extern "C" fn(*const f32, *mut i32, i64);
+    let mf = unsafe { ee.get_function::<MapFn>("map") }.expect("map");
+    let raw = unsafe { mf.into_raw() };
+    std::mem::forget(ee);
+    move |xs: &[f32]| {
+        let mut out = vec![0i32; xs.len()];
+        unsafe { raw(xs.as_ptr(), out.as_mut_ptr(), xs.len() as i64) };
+        out
+    }
+}
+
+/// Where Pd's single-step arithmetic is the mod-2^32 rule: a finite step below 2^50 units (2^18
+/// cycles: the sum stays in UNITBIT32's binade [2^20, 2^21), unit 2^-32).
+fn in_pd_modular_range(x: f32) -> bool {
+    x.is_finite() && (x.abs() as f64) < 2.0f64.powi(50)
+}
+
+/// The step against Pd's double arithmetic from several even phases (0, 2, 2^31, 2^32 - 2: the
+/// sum's tie rounds to even, as `pd_step`'s rint of the step does from an even phase).
+fn check_steps(f: &dyn Fn(&[f32]) -> Vec<i32>, xs: &[f32], what: &str) -> usize {
+    let got = f(xs);
+    let mut n = 0;
+    for (x, g) in xs.iter().zip(&got) {
+        if !in_pd_modular_range(*x) {
+            continue;
+        }
+        for p in [0u32, 2, 0x8000_0000, 0xFFFF_FFFE] {
+            let want = pd_double_step(p, *x);
+            assert_eq!(
+                p.wrapping_add(*g as u32),
+                want,
+                "{}: phase {:#x} + step({:e} = {:#010x})",
+                what,
+                p,
+                x,
+                x.to_bits()
+            );
+        }
+        n += 1;
+    }
+    n
+}
+
+/// Edge steps (2^-32 units): sr/2 (2^31) and its neighbours, multiples of 2^31 and 2^32, near 2^31
+/// below and above, ties below 2^23, 10 * sr, both signs, up to 2^51.
+fn step_edges() -> Vec<f32> {
+    let mut v: Vec<f32> = vec![
+        0.0,
+        -0.0,
+        0.5,
+        -0.5,
+        1.5,
+        2.5,
+        8388607.5,
+        -8388607.5,
+        8388608.0,
+        2147483520.0,
+        2147483648.0,
+        2147483904.0,
+        -2147483648.0,
+        -2147483520.0,
+        -2147483904.0,
+        4294967296.0,
+        -4294967296.0,
+        6442450944.0,
+        -6442450944.0,
+        8589934592.0,
+        -8589934592.0,
+        4294967040.0,
+        4294967552.0,
+        1.5 * 4294967296.0,
+        10.0 * 4294967296.0,
+        -20.0 * 4294967296.0,
+    ];
+    for k in 0..=50 {
+        let t = 2.0f32.powi(k);
+        for s in [1.0f32, -1.0] {
+            v.push(s * t);
+            v.push(s * f32::from_bits(t.to_bits() + 1));
+            v.push(s * f32::from_bits(t.to_bits() - 1));
+            v.push(s * t * 1.5);
+        }
+    }
+    v
+}
+
+/// The step equals Pd's double add on the edges and on every 997th f32 bit pattern (both signs)
+/// in Pd's modular range, unoptimised and at -O3 (the codegen must not fold the 1.5 * 2^55 add).
+#[test]
+fn pd_step_is_pd_double_add_mod_2_32() {
+    for opt in [
+        inkwell::OptimizationLevel::None,
+        inkwell::OptimizationLevel::Aggressive,
+    ] {
+        let f = step_jit(opt);
+        let n = check_steps(&f, &step_edges(), "edges");
+        assert!(n > 300, "{}", n);
+        let xs: Vec<f32> = (0u32..=0xFFFF_FFFF)
+            .step_by(997)
+            .map(f32::from_bits)
+            .collect();
+        let n = check_steps(&f, &xs, "stride 997");
+        assert!(n > 2_000_000, "{}", n);
+    }
+}
+
+/// Every input (NaN, infinities, beyond 2^54) gives a step without UB: the kernel's own range
+/// guard maps it to 2^31 mod 2^32 (= i32::MIN) rather than an out-of-range fptosi.
+#[test]
+fn pd_step_non_finite_and_huge_are_defined() {
+    let f = step_jit(inkwell::OptimizationLevel::Aggressive);
+    let xs = [
+        f32::NAN,
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+        f32::MAX,
+        f32::MIN,
+        3.0e30,
+        -3.0e30,
+    ];
+    for (x, g) in xs.iter().zip(f(&xs)) {
+        if x.is_nan() || x.is_infinite() {
+            assert_eq!(g, i32::MIN, "{}", x);
+        }
+    }
+    // 2^55 and beyond are multiples of 2^32: step 0 (Pd: a phase that no longer changes on the
+    // 2^-32 grid, the block-end reset keeps the old fraction).
+    let big = [2.0f32.powi(56), -(2.0f32.powi(60)), 2.0f32.powi(100)];
+    for (x, g) in big.iter().zip(f(&big)) {
+        assert!(g == 0 || g == i32::MIN, "{}: {}", x, g);
+    }
+}
+
+/// `sig~ f -> phasor~` (signal rate), `phasor~ f` (constant) and `[f( -> phasor~` (message) at and
+/// above sr/2, negative and near the i32 edge, against Pd's block-by-block double arithmetic.
+#[test]
+fn pd_mode_phasor_wide_equals_pd() {
+    for sr in [48000.0f64, 44100.0] {
+        let below = ((2147483520.0f64 / 4294967296.0) * sr) as f32; // just under sr/2
+        let fs = [
+            (sr / 2.0) as f32,
+            (-sr / 2.0) as f32,
+            (1.5 * sr) as f32,
+            (-2.0 * sr) as f32,
+            (10.0 * sr) as f32,
+            (-10.0 * sr) as f32,
+            30000.0,
+            -30000.0,
+            below,
+            -below,
+            (0.75 * sr) as f32,
+            1.0e6,
+            -1234567.0,
+        ];
+        for f in fs {
+            let n = 64 * 16;
+            let want = pd_phasor_blocks_ref(&vec![f; n], sr, 64);
+            let fs_ = format!("{}", f);
+            let sig = left(&jit(&sig_phasor_pd(&fs_), CompatMode::Pd, sr, 16));
+            assert_bits(&sig, &want, &format!("sig~ {} -> phasor~ @{}", f, sr));
+            let k = left(&jit(&phasor_pd(&format!(" {}", f)), CompatMode::Pd, sr, 16));
+            assert_bits(&k, &want, &format!("phasor~ {} @{}", f, sr));
+            let msg = left(&jit(&msg_phasor_pd(&fs_), CompatMode::Pd, sr, 16));
+            assert_bits(&msg, &want, &format!("[{}( -> phasor~ @{}", f, sr));
+        }
+    }
+}
+
+/// The block-level reference agrees with the cycle-104 per-sample-wrap reference below sr/2 (so
+/// both describe the same Pd code where the old one applies).
+#[test]
+fn pd_block_ref_matches_wrap_ref_below_nyquist() {
+    for &(f, sr) in CASES {
+        let n = 64 * 8;
+        assert_bits(
+            &pd_phasor_blocks_ref(&vec![f; n], sr, 64),
+            &pd_phasor_ref(f, sr, n),
+            &format!("refs {} @{}", f, sr),
+        );
+    }
+}
+
+/// hvcc mode never emits the cycle-109 pd step (its IR is master's: checked by the irdiff in
+/// harness/evidence/pdphasor-cycle109/RESULTS.md); pd mode does, on every phasor~ path.
+#[test]
+fn pd_step_is_pd_mode_only() {
+    for text in [
+        phasor_pd(" 30000"),
+        sig_phasor_pd("30000"),
+        msg_phasor_pd("30000"),
+    ] {
+        let ctx = Context::create();
+        let mut p = pdparse::parse_patch(&text).unwrap();
+        let ir = |p: &Patch| {
+            build_ctx_module_from_graph_opts(&ctx, "pdlang_graph", p, None, DEFAULT_MAX_SR)
+                .unwrap()
+                .print_to_string()
+                .to_string()
+        };
+        assert!(!ir(&p).contains("pd_step"));
+        p.compat = CompatMode::Pd;
+        assert!(ir(&p).contains("pd_step_m"));
+    }
+}
