@@ -109,7 +109,9 @@ fn model_matches_cycle103_line_model() {
 #[test]
 fn model_matches_pd_copy() {
     use Ev::*;
-    let cases: Vec<(&str, f64, usize, f32, Vec<Ev>, Vec<f32>)> = vec![
+    // (name, sr, samples, initial value, script, the C model's dump)
+    type Case = (&'static str, f64, usize, f32, Vec<Ev>, Vec<f32>);
+    let cases: Vec<Case> = vec![
         (
             "r100_48",
             48000.0,
@@ -284,7 +286,9 @@ fn model_at(sr: f64, n: usize, s: f64, v: f32, ms: Option<f32>) -> Vec<f32> {
 
 #[test]
 fn pd_mode_static_line_matches_model() {
-    let cases: &[(Option<f32>, f32, Option<f32>, f64, usize)] = &[
+    // (del ms, value, ramp ms, sr, host block)
+    type Case = (Option<f32>, f32, Option<f32>, f64, usize);
+    let cases: &[Case] = &[
         (Some(10.0), 1.0, Some(100.0), 48000.0, 480), // t07
         (Some(10.0), 1.0, Some(100.0), 48000.0, 37),  // t07 @37
         (Some(10.0), 1.0, Some(100.0), 44100.0, 480), // t08
