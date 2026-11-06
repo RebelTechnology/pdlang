@@ -116,6 +116,39 @@ pub fn hv_noise_init_state(seed: i64) -> i32 {
     scaled as i32
 }
 
+/// Cycle 106 (B105 step 5, `-fcompat=pd`; docs/DESIGN-compat.md "Step 5"): Pd 0.56-5's `noise~`
+/// (src/d_osc.c:365-420). Per sample `out = (float)((val & 0x7fffffff) - 0x40000000) * 2^-30`,
+/// then `val = val * 435898247 + 382842987` (int, wrapping). Each `noise_new` seeds
+/// `x_val = (init *= 1319)` from one process-wide `static int init = 307`.
+const PD_NOISE_MUL: u64 = 435_898_247;
+const PD_NOISE_ADD: u64 = 382_842_987;
+const PD_NOISE_SEED0: i32 = 307;
+const PD_NOISE_SEED_MUL: i32 = 1319;
+/// `(t_sample)(1.0 / 0x40000000)`: 2^-30, exact in f32.
+const PD_NOISE_OUT_SCALE: f32 = 1.0 / 1_073_741_824.0;
+/// Name of the named metadata `build.rs` adds to a pd-mode module with a `noise~`; `eval.rs`
+/// lowers `noise~` on Pd's generator when it is present.
+pub(crate) const PD_NOISE_MD: &str = "pdlang.pd_noise";
+
+/// Pd's initial `x_val` for the `k`-th `noise~` (0-based) a fresh Pd process creates:
+/// `307 * 1319^(k+1)` in wrapping 32-bit `int` arithmetic (d_osc.c:379-380).
+pub fn pd_noise_init_state(k: usize) -> i32 {
+    let mut init = PD_NOISE_SEED0;
+    for _ in 0..=k {
+        init = init.wrapping_mul(PD_NOISE_SEED_MUL);
+    }
+    init
+}
+
+/// One step of Pd's `noise_perform` (d_osc.c:392-396): the sample for state `val`, and the next state.
+pub fn pd_noise_step(val: i32) -> (f32, i32) {
+    let out = (((val & 0x7fff_ffff) - 0x4000_0000) as f32) * PD_NOISE_OUT_SCALE;
+    let next = val
+        .wrapping_mul(PD_NOISE_MUL as i32)
+        .wrapping_add(PD_NOISE_ADD as i32);
+    (out, next)
+}
+
 /// The canonical `test-osc.pd` patch (the authoritative copy lives at
 /// `../owl-hvcc-migration/upstream/hvcc/tests/pd/signal/test-osc.pd`, which is
 /// what `ci/run.sh` and `harness/bench.sh` compile). Unit-test fixture, kept
@@ -722,3 +755,8 @@ mod pdphasor_cycle104_tests;
 /// `-fcompat=pd` (docs/DESIGN-compat.md "Step 2").
 #[cfg(test)]
 mod pdosc_cycle105_tests;
+
+/// Cycle 106 (w3-noise, B105 step 5): `noise~` on Pd 0.56-5's generator and seeding under
+/// `-fcompat=pd` (docs/DESIGN-compat.md "Step 5").
+#[cfg(test)]
+mod pdnoise_cycle106_tests;

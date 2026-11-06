@@ -15,7 +15,10 @@ import re
 import sys
 
 VERDICT = re.compile(r"(: (PASS|FAIL)\b|tier: (PASS|FAIL)|SWEEP (PASS|FAIL)|^test result: |"
-                     r"RESULT\s*: (PASS|FAIL)|^EXIT=)")
+                     r"RESULT\s*: (PASS|FAIL)|^EXIT=|"
+                     r"^pdcheck compat=|^refused only in |^pdcheck (leg )?wall time: )")  # pdcheck's tallies (cycle 106)
+# a pdcheck crash line (cycle 106): `<patch> crash <compat> <emit>: <first panic line>`, or a missing patch
+PDCHECK = re.compile(r"^\S+ (crash (pd|hvcc) (drv|mul|ctx): |MISSING \()")
 TEST_FAIL = re.compile(r"^test \S+ \.\.\. FAILED")
 # a sweep / vector row that failed; negative-control rows ("EXPECTED-FAIL ok") passed
 ROW = re.compile(r"^([A-Za-z0-9_@./-]+)\s+(fail|FAIL|ERR|error|mismatch|MISMATCH|crash)\b(?!.*EXPECTED-FAIL ok)")
@@ -31,7 +34,9 @@ def summarise(lines, cap=60):
     out, i = [], 0
     while i < len(lines):
         ln = lines[i]
-        if VERDICT.search(ln) or TEST_FAIL.match(ln) or ROW.match(ln):
+        if PDCHECK.match(ln):
+            out.append(ln[:400])  # the patch path is long; keep the panic message after it
+        elif VERDICT.search(ln) or TEST_FAIL.match(ln) or ROW.match(ln):
             out.append(ln[:200])
         elif ln.startswith("CI FAIL:"):
             out.append(ln[:300])

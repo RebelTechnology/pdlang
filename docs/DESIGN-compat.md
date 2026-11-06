@@ -103,6 +103,33 @@ on thumbv7em: `.text` 232 -> 324 B, plus the 8196 B table in `.rodata`.
 Found on the way, not changed: pd mode still fuses `*~` -> `+~` into one `fma` (hvcc's `fma_replacement`, `plans.rs`), where
 Pd rounds twice; the FM unit test shows pdlang's osc~ is Pd's given that fused input.
 
+## Step 5 (cycle 106): `noise~` on Pd's generator and seeding
+
+Pd 0.56-5 (`src/d_osc.c:365-420`; rule with citations in `harness/evidence/pdnoise-cycle106/RESULTS.md`): one `int` state
+per `noise~`; per sample the output is taken from the state, `(float)((val & 0x7fffffff) - 0x40000000) * 2^-30`, then
+`val = val * 435898247 + 382842987` (wrapping). Each `noise_new` seeds `x_val = (init *= 1319)` from one process-wide
+`static int init = 307`, so the k-th noise~ a fresh Pd creates starts at `307 * 1319^(k+1)`. Its only message is
+`seed <n>` (`x_val = (int)n`). hvcc multiplies by 16807 first and outputs `(float)x * 4.65661e-10f`, seeded from its
+per-build `random`.
+
+Under `-fcompat=pd`:
+- `eval.rs` (`Signal::Noise`) lowers Pd's recurrence and scaling. It is selected by named metadata `pdlang.pd_noise`
+  (`PD_NOISE_MD`) that `build.rs` adds to a pd-mode module with a noise~ slot, so the slot list passed through
+  `abi.rs` keeps its type. The metadata emits no code.
+- `build.rs` ranks noise~s in Pd's creation order (the file's `#X obj` order: node index for a flat patch, the file
+  position in `Patch::nesting` when sub-patches are flattened, since flattening numbers a sub-patch's nodes after its
+  parent's) and starts rank k at `pd_noise_init_state(k)`. No `--noise-seed` is needed; when one is given (same count
+  rule) seed k is noise~ k's raw state, as Pd's `seed` message sets it, without Pd's float rounding of the message.
+- pdlang still accepts no message into noise~ (an edge into it is a hard error, both modes); Pd accepts `seed`.
+- Limit: pdlang models a fresh Pd process creating this patch's noise~s first; a Pd process that created noise~s
+  before (another patch) continues the counter.
+
+`harness/pdref.py` in pd mode gives a noise~ row's pdlang render no `--noise-seed=` and bands the row by sample-wise SNR
+(its Pd renders are reproducible: one patch per driver process). Measured: the fresh probes are bit-identical to libpd
+(one and two noise~s, a sub-patch between two, noise~ unfiltered); of the 31 corpus noise~ renders 14 are inf, 13 are
+>= 90 dB (filters that keep hvcc's arithmetic) and 4 are below 60 dB for causes outside noise~ (their noise-free
+controls are also below 60 dB). hvcc mode: 2025 of 2025 IR comparisons identical on all 400 corpus rows.
+
 ## Where the later B105 steps plug in
 
 Each later step adds a `CompatMode::Pd` branch at the one place its rule is lowered, reading `Patch::compat` (or a slot flag set
@@ -113,4 +140,4 @@ from it in `build.rs`), and leaves `hvcc` mode's IR unchanged (the same irdiff c
 | 2 | `osc~` / `cos~`: Pd's 2048-point cosine table instead of hvcc's polynomial ("osc~ and cos~") | `kernels.rs` `osc_sample` and the `cos~` lowering in `eval.rs`; `osc~`'s phase also takes Pd's step from step 1 |
 | 3 | the 64-sample message tick and `line~`'s block ramp ("line~ and message timing"; design `docs/DESIGN-pd-ticks.md`, cycle 104 w3-ticks) | the control plan and the run-time queue (`control/`, `slice0/abi.rs` message delivery) |
 | 4 | `delread~` / `delwrite~` delay rounding ("delread~ / delwrite~") | `slice0/` delay lines |
-| - | `noise~`: Pd's own generator and seeding | the `noise~` kernel (`eval.rs`); out of the parity bar, B105 lists it last |
+| 5 | `noise~`: Pd's own generator and seeding (done, cycle 106, "Step 5" above) | the `noise~` kernel (`eval.rs`) and its seeds (`build.rs`) |
