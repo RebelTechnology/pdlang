@@ -107,34 +107,73 @@ fn pd_model_at_44k1() {
     assert_eq!(pd_delay_samples(44100.0, 0.0, 20.0, false), 64);
 }
 
+/// `pd_writer_first(writer, reader)` on `text`.
+fn wf(text: &str, writer: usize, reader: usize) -> Result<bool, String> {
+    pd_writer_first(&parse_in(text, CompatMode::Pd), writer, reader)
+}
+
+/// Extra state per pd-mode line: Pd's `c_n + 1` against hvcc's `ceil(sr / 1000 * ms)` at the compile-time max sr,
+/// 64..=68 more floats (the block, the round-up to 4, the one slot for a delay of the full `c_n`).
+#[test]
+fn pd_mode_extra_state_per_line() {
+    for sr in [DEFAULT_MAX_SR, DEFAULT_MAX_SR_ARM] {
+        for wms in [0.01f32, 1.0, 2.5, 7.31, 10.0, 19.99, 20.0, 33.3, 58.6435, 100.0, 1000.0] {
+            let extra = pd_cap_at(sr, wms) as i64 - delay_size_at(sr, wms) as i64;
+            assert!((64..=68).contains(&extra), "sr {} ms {}: {}", sr, wms, extra);
+        }
+    }
+}
+
 #[test]
 fn pd_sort_order_rule() {
     // writer's source created first, reader after it: Pd runs the reader first (k_del_osc3_0: 64)
-    let p = plan_in(&step("20", "0", false), CompatMode::Pd).expect("plans");
-    assert_eq!(p.readers[0].pd.map(|r| r.writer_first), Some(false));
+    assert_eq!(wf(&step("20", "0", false), 1, 2), Ok(false));
     // reader created first: the writer runs first (k_del_osc3_0_rf: 0)
-    let p = plan_in(&step("20", "0", true), CompatMode::Pd).expect("plans");
-    assert_eq!(p.readers[0].pd.map(|r| r.writer_first), Some(true));
+    assert_eq!(wf(&step("20", "0", true), 3, 0), Ok(true));
     // the writer created BEFORE the reader but its source AFTER it: the writer still runs first (its walk
     // starts from the source, which Pd visits before the reader)
     let t = pd(
         &["delwrite~ a 20", "delread~ a 0", "dac~", "sig~ 1"],
         &[(1, 0, 2, 0), (3, 0, 0, 0)],
     );
-    let p = plan_in(&t, CompatMode::Pd).expect("plans");
-    assert_eq!(p.readers[0].pd.map(|r| r.writer_first), Some(true));
+    assert_eq!(wf(&t, 0, 1), Ok(true));
     // feedback: the reader feeds its own writer, so Pd runs the reader first
     let t = pd(
         &["sig~ 1", "delwrite~ a 20", "delread~ a 5", "*~ 0.5", "dac~"],
         &[(0, 0, 1, 0), (2, 0, 3, 0), (3, 0, 1, 0), (2, 0, 4, 0)],
     );
-    let p = plan_in(&t, CompatMode::Pd).expect("plans");
-    assert_eq!(p.readers[0].pd.map(|r| r.writer_first), Some(false));
-    assert!(p.readers[0].read_first);
+    assert_eq!(wf(&t, 1, 2), Ok(false));
+    // a control outlet into the chain is not a DSP connection: `env~` feeds `osc~`'s frequency, and the
+    // writer's only signal source is `osc~` (created after the reader)
+    let t = pd(
+        &["delread~ a 0", "dac~", "sig~ 1", "env~", "osc~", "delwrite~ a 20"],
+        &[(0, 0, 1, 0), (2, 0, 3, 0), (3, 0, 4, 0), (4, 0, 5, 0)],
+    );
+    assert_eq!(wf(&t, 5, 0), Ok(true));
+    if PD_DELAY_LOWERED {
+        let p = plan_in(&step("20", "0", true), CompatMode::Pd).expect("plans");
+        assert_eq!(p.readers[0].pd.map(|r| r.writer_first), Some(true));
+        let p = plan_in(&t, CompatMode::Pd).expect("plans");
+        assert!(!p.readers[0].read_first);
+    }
+}
+
+/// While `PD_DELAY_LOWERED` is false (the build.rs hook not applied), pd mode plans hvcc's rules.
+#[test]
+fn pd_mode_is_off_until_lowered() {
+    if PD_DELAY_LOWERED {
+        return;
+    }
+    assert!(plan_in(&step("20", "0", false), CompatMode::Pd).is_err());
+    let p = plan_in(&step("20", "19.99", false), CompatMode::Pd).expect("plans");
+    assert!(!p.tables[0].pd && p.readers[0].pd.is_none());
 }
 
 #[test]
 fn pd_mode_lags_jit_48k_and_44k1() {
+    if !PD_DELAY_LOWERED {
+        return; // pd_mode_is_off_until_lowered
+    }
     for sr in [48000.0f64, 44100.0] {
         for (w, r, rf) in [
             ("20", "19", false),
@@ -170,6 +209,9 @@ fn pd_mode_lags_jit_48k_and_44k1() {
 
 #[test]
 fn pd_mode_two_readers_and_feedback_jit() {
+    if !PD_DELAY_LOWERED {
+        return; // pd_mode_is_off_until_lowered
+    }
     // two readers of one line, created after the writer's source: both run before the writer
     let t = pd(
         &["sig~ 1", "delwrite~ a 20", "delread~ a 0", "delread~ a 3", "-~", "dac~"],
@@ -209,6 +251,9 @@ fn hvcc_mode_keeps_its_rules() {
 
 #[test]
 fn pd_mode_refusals_name_their_shape() {
+    if !PD_DELAY_LOWERED {
+        return; // pd_mode_is_off_until_lowered
+    }
     // a sub-patch: Pd's sort of a sub-canvas is not modelled
     let t = "#N canvas 0 0 900 700 10;\n#X obj 20 20 sig~ 1;\n#X obj 20 60 delwrite~ a 20;\n\
              #X obj 200 20 delread~ a 0;\n#X obj 200 60 dac~;\n#N canvas 0 0 300 200 sub 0;\n\
@@ -231,6 +276,9 @@ fn pd_mode_refusals_name_their_shape() {
 
 #[test]
 fn pd_mode_builds_both_abis() {
+    if !PD_DELAY_LOWERED {
+        return; // pd_mode_is_off_until_lowered
+    }
     let ctx = Context::create();
     let p = parse_in(&step("20", "0", false), CompatMode::Pd);
     let m = build_module_from_graph_opts(&ctx, "pdlang_graph", &p, None, DEFAULT_MAX_SR).expect("mul");

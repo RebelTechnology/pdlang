@@ -13,6 +13,11 @@ pub const DEFAULT_MAX_SR_ARM: u32 = 48000;
 /// Larger tables are a hard error (and would overflow `pdlang_ctx_size`'s i32).
 pub(super) const DELAY_MAX_CAP: u32 = 1 << 24;
 
+/// Cycle 105 (B105 step 4): true once `build.rs` lowers a pd-mode table with `pd_cap_at` / `pd_size_ir` /
+/// `pd_head_ir` (`harness/evidence/pddelay-cycle105/build-rs-hook.patch`, which also sets this; `build.rs` was
+/// another worker's file in cycle 105). While false, `-fcompat=pd` keeps hvcc's delay rules (no half-on mode).
+pub(super) const PD_DELAY_LOWERED: bool = false;
+
 /// One `delwrite~ <name> <ms>` table (cycle 32, R25 / Plan D62).
 #[derive(Debug, Clone)]
 pub(super) struct DelayTable {
@@ -34,6 +39,7 @@ pub(super) struct DelayTable {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct PdRead {
     /// The creation-argument delay in ms (f32, as Pd's `t_float`); 0 when the argument is missing.
+    #[allow(dead_code)] // read by `pd_head_ir`
     pub(super) ms: f32,
     /// Pd's DSP chain runs the table's `delwrite~` before this reader (`zerodel` 0, minimum delay 0);
     /// false: after it (`zerodel` 64, minimum delay 64). `pd_writer_first`.
@@ -313,6 +319,7 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Re
 /// Cycle 105 (B105 step 4): Pd's `delwrite~` length `c_n` at sample rate `sr` (d_delay.c:41-44,
 /// `sigdelwrite_update`): `(int)(ms * sr * 0.001f)` in float32, at least 1, rounded up to a multiple of 4
 /// (`SAMPBLK`), plus the block size 64.
+#[allow(dead_code)] // read by build.rs once build-rs-hook.patch is applied (and by the tests)
 pub(super) fn pd_cn_at(sr: f32, wms: f32) -> u64 {
     let n = ((wms * sr * 0.001f32) as i64).max(1);
     let n = n + ((-n) & 3);
@@ -321,12 +328,14 @@ pub(super) fn pd_cn_at(sr: f32, wms: f32) -> u64 {
 
 /// pd mode's table capacity at the compile-time max sample rate: `c_n + 1` samples, so a delay of the full
 /// `c_n` (a reader Pd runs before its writer) fits the per-sample ring.
+#[allow(dead_code)] // read by build.rs once build-rs-hook.patch is applied (and by the tests)
 pub(super) fn pd_cap_at(sr: u32, wms: f32) -> u64 {
     pd_cn_at(sr as f32, wms) + 1
 }
 
 /// Pd's rounded delay `(int)(0.5 + sr_ms * ms)` (d_delay.c:243-244): `sr_ms` is `(t_float)(sr * 0.001)` (double
 /// product, d_delay.c:276), the product with `ms` is float32, the add of 0.5 double, then C truncation.
+#[allow(dead_code)] // read by build.rs once build-rs-hook.patch is applied (and by the tests)
 pub(super) fn pd_round_ms(sr: f32, ms: f32) -> i64 {
     let srms = (sr as f64 * 0.001) as f32;
     (0.5f64 + (srms * ms) as f64) as i64
@@ -336,6 +345,7 @@ pub(super) fn pd_round_ms(sr: f32, ms: f32) -> i64 {
 /// clamp(R + n - zerodel, n, c_n)` (d_delay.c:243-247) read `delsamps` behind the write phase, which already holds
 /// this block (`zerodel` 0, writer first) or not yet (`zerodel` n). So `clamp(R, 0, c_n - 64)` when the writer runs
 /// first and `clamp(R, 64, c_n)` when it runs after (n = 64, the root block).
+#[allow(dead_code)] // read by build.rs once build-rs-hook.patch is applied (and by the tests)
 pub(super) fn pd_delay_samples(sr: f32, ms: f32, wms: f32, writer_first: bool) -> u64 {
     let cn = pd_cn_at(sr, wms) as i64;
     let zerodel = if writer_first { 0 } else { 64 };
@@ -346,6 +356,7 @@ pub(super) fn pd_delay_samples(sr: f32, ms: f32, wms: f32, writer_first: bool) -
 /// Cycle 105 (B105 step 4): the init IR of a pd-mode table's ring size `S = min(c_n + 1, cap)` (`pd_cn_at`), as
 /// `(S, (float) S)`. `srf` is `(float) sr`.
 #[allow(clippy::too_many_arguments)]
+#[allow(dead_code)] // read by build.rs once build-rs-hook.patch is applied (and by the tests)
 pub(super) fn pd_size_ir<'ctx>(
     builder: &Builder<'ctx>,
     f32t: inkwell::types::FloatType<'ctx>,
@@ -401,6 +412,7 @@ pub(super) fn pd_size_ir<'ctx>(
 /// compile-time maximum), `r0 = D == 0 ? 0 : size - D`. Pd's round half up is computed exactly in float32:
 /// `trunc(y) + (y - trunc(y) >= 0.5)` for `y = max(sr_ms * ms, 0)` (a negative `y` clamps to the minimum either way).
 #[allow(clippy::too_many_arguments)]
+#[allow(dead_code)] // read by build.rs once build-rs-hook.patch is applied (and by the tests)
 pub(super) fn pd_head_ir<'ctx>(
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
@@ -716,7 +728,7 @@ impl DelayPlan {
         // Cycle 105 (B105 step 4): under `-fcompat=pd` a table no vd~ / delread4~ reads takes Pd's buffer and its
         // delread~ Pd's delay rule (`pd_delay_samples`). A table a vd~ also reads keeps hvcc's layout (vd~ in pd mode
         // is a later step). Pd's DSP sort is modelled for a flat patch only (`pd_writer_first`).
-        let pd_mode = patch.compat == pdparse::CompatMode::Pd;
+        let pd_mode = PD_DELAY_LOWERED && patch.compat == pdparse::CompatMode::Pd;
         if pd_mode {
             let vd_names: HashSet<String> = nodes
                 .iter()
