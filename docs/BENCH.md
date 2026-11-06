@@ -234,7 +234,7 @@ methodology effect.** Carried as-is, no "faster/slower" wording (C6).
 
 ## pd-mode columns (cycle 107)
 
-Task 107.3 (B105 (d) and (m), G4): what pd mode (`-fcompat=pd`, decision D110) costs before D110 makes it the
+Task 107.3 (B105 (d) and (m), G4): what pd mode (`-fcompat=pdlib`, decision D110) costs before D110 makes it the
 default. This is a measurement only (D19: tracked, not blocked). It makes no claim beyond the numbers below (C6).
 
 ### Method
@@ -244,7 +244,7 @@ default. This is a measurement only (D19: tracked, not blocked). It makes no cla
 | column | what is timed |
 |---|---|
 | pdlang-hvcc | `pdlang -c x.pd` (hvcc mode, the default) through the persistent-state ABI (`pdlang_init`, then `pdlang_process`). Noise rows get hvcc's pinned seeds (`--noise-seed=`, hvcc seed 1, as `sweep.py` does). |
-| pdlang-pd | `pdlang -c -fcompat=pd x.pd`, same ABI |
+| pdlang-pd | `pdlang -c -fcompat=pdlib x.pd`, same ABI |
 | hvcc-O2 | hvcc's generated C, gcc/g++ `-O2 -DHV_SIMD_NONE` (the parity oracle's flags), `hv_processInline` |
 | libpd | vanilla Pd 0.56-5: the static `/opt/libpd/lib/libpd.a`, `libpd_process_float` |
 
@@ -253,7 +253,7 @@ default. This is a measurement only (D19: tracked, not blocked). It makes no cla
 - **Interleaving.** For each row, 11 rounds each run every column once. A column's number is the minimum over the rounds. Its spread is (max - min) / min of the round minima.
 - **ns/sample** means wall ns per output frame (one 48 kHz sample period), for all channels together. The libpd column also de-interleaves libpd's output inside the timed loop: about 128 copies per block, which is small next to these numbers.
 - **Oracle check.** Run once per row on the first render: snr(hvcc-O2, pdlang-hvcc) and snr(libpd, pdlang-pd), in dB, worst channel. It is reported, never gated.
-- **ARM `.text`.** Bytes from `arm-none-eabi-size -A`, summing every `.text*` section. pdlang uses `pdlang -c --target=thumbv7em-none-eabihf [-fcompat=pd]` (the patch and pdlang's runtime). hvcc compiles every generated `.c` / `.cpp` with `arm-none-eabi-gcc/g++ -O2 -DHV_SIMD_NONE` and `control_vectors.ARM_FLAGS` (Cortex-M4F, hard float). The table shows hvcc's total, with the patch part (`Heavy_heavy*`) in parentheses. Neither side includes a host main.
+- **ARM `.text`.** Bytes from `arm-none-eabi-size -A`, summing every `.text*` section. pdlang uses `pdlang -c --target=thumbv7em-none-eabihf [-fcompat=pdlib]` (the patch and pdlang's runtime). hvcc compiles every generated `.c` / `.cpp` with `arm-none-eabi-gcc/g++ -O2 -DHV_SIMD_NONE` and `control_vectors.ARM_FLAGS` (Cortex-M4F, hard float). The table shows hvcc's total, with the patch part (`Heavy_heavy*`) in parentheses. Neither side includes a host main.
 - **`rintf` on thumbv7em.** The runner lists the `R_ARM_THM_CALL` relocations per function (`objdump -dr`) of the pd-mode ARM object and checks for `vrint*` instructions. It also counts newlib's `rintf` in the libm.a the link would use.
 - **Host.** A shared 16-core x86-64 dev box, while other loop workers were running. Treat these as informative numbers with that noise included.
 

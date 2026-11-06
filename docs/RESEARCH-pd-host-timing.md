@@ -65,7 +65,7 @@ at tick start `64k` (rule T) returns the sample at `64k - 1`. Measured: `metro 1
 (`g_text.c:407-409`). Effect in the same tick as the trigger, depth-first: h09 (host bang at 1061, bs 64 / 512) 1024 / 1024,
 h10 (`del 10`) 448 / 448. Pd defers nothing here.
 
-## 2. Recommendation per path for pdlang's pd mode (`-fcompat=pd`)
+## 2. Recommendation per path for pdlang's pd mode (`-fcompat=pdlib`)
 
 | Path | hvcc / pdlang hvcc mode today | Pd (measured) | Recommendation for pd mode |
 |---|---|---|---|
@@ -106,7 +106,7 @@ rendered through the ctx ABI (`render-emit-ctx` + `harness/pdlang_param_shim.c`)
 to hvcc's receivers (`note` -> `__hv_notein` [pitch, vel, ch], `ctl` -> `__hv_ctlin` [val, cc, ch]). Without
 `--pd-events` the output is byte-identical to before. Evidence: `harness/evidence/pdlhost-cycle108/` (`RESULTS.md`:
 the commands and the baseline table, the 13 probes of section 1 plus h06b at host blocks 64, 512, 32 and 37, pdlang
-in both modes; 48 kHz, 4096 frames). "hvcc mode" = `-fcompat=hvcc` (the default), "pd mode" = `-fcompat=pd`.
+in both modes; 48 kHz, 4096 frames). "hvcc mode" = `-fcompat=hvcc` (the default), "pd mode" = `-fcompat=pdlib`.
 
 | Path (probe) | Pd (section 1) | pdlang hvcc mode | pdlang pd mode |
 |---|---|---|---|

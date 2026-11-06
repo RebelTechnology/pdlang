@@ -1,13 +1,17 @@
-# pdlang design: the compatibility switch `-fcompat=pd|hvcc` (B105)
+# pdlang design: the compatibility switch `-fcompat=hvcc|pdlib` (B105, D1)
 
-Status: cycle 104 (B105 step 1), cycle 105 (step 2). Operator item B105 (2026-11-05) asks for ONE compiler switch for every place where vanilla Pd
-and hvcc behave differently. Planner decision D110 fixed its shape:
+Status: cycle 104 (B105 step 1), cycle 105 (step 2), cycle 110 (D1 step 1: `pd` renamed `pdlib`). Operator item B105
+(2026-11-05) asks for ONE compiler switch for every place where vanilla Pd and hvcc behave differently. Planner decision D110
+fixed its shape; operator decision K2 (2026-11-06) sets three modes, `hvcc|pdlib|pdlang`:
 
-* The switch is `-fcompat=pd|hvcc`, on the public driver (`docs/CLI.md`) and on the internal `render-emit-*` commands.
+* The switch is `-fcompat=hvcc|pdlib`, on the public driver (`docs/CLI.md`) and on the internal `render-emit-*` commands.
+  Until cycle 110 the second value was spelled `pd`; `-fcompat=pd` is now a usage error that names `pdlib`.
 * `hvcc` reproduces hvcc: the output of every release before B105, byte for byte. It is the reference of the hvcc parity gate
   (G1), so every gate row keeps its inf.
-* `pd` follows vanilla Pd 0.56-5's own kernels and rules (G6).
-* The default stays `hvcc` until B105 steps 1-4 have landed; then the default moves to `pd` (a later operator decision).
+* `pdlib` follows vanilla Pd 0.56-5's own kernels and rules exactly, at any cost (G6). The "pd mode" of earlier notes is this
+  mode.
+* `pdlang` (not yet accepted; D1 step 2) will be `pdlib` with faster kernels that are virtually indistinguishable from libpd,
+  each deviation listed in this document. It becomes the default in a later D1 step; until then the default stays `hvcc`.
 
 The measured differences are in `docs/RESEARCH-pd-vs-hvcc-kernels.md`. The parser's `pdtree::Compat` is a separate, internal
 axis (how a `.pd` file is read) and is not part of this switch.
@@ -18,7 +22,7 @@ One value, never per-object flags:
 
 1. The driver (`src/driver/opts.rs`, `parse_compat`) and the render commands (`src/main.rs`, `split_compat`,
    stripped from anywhere in the argv like `--noise-seed=`) parse `-fcompat=<v>` into `pdparse::CompatMode`
-   (`Hvcc` default, `Pd`). A bad value is a usage error naming it, as `-fdiagnostics-format=`.
+   (`Hvcc` default, `Pdlib`). A bad value is a usage error naming it, as `-fdiagnostics-format=`.
 2. It is stored on the patch, `Patch::compat` (like `Patch::random_seeds`), so every lowering entry point sees it without a new
    parameter.
 3. The lowering asks it where a rule differs, in `slice0/build.rs`: each `phasor~` and (cycle 105) `osc~` slot gets
@@ -127,7 +131,7 @@ per `noise~`; per sample the output is taken from the state, `(float)((val & 0x7
 `seed <n>` (`x_val = (int)n`). hvcc multiplies by 16807 first and outputs `(float)x * 4.65661e-10f`, seeded from its
 per-build `random`.
 
-Under `-fcompat=pd`:
+Under `-fcompat=pdlib`:
 - `eval.rs` (`Signal::Noise`) lowers Pd's recurrence and scaling. It is selected by named metadata `pdlang.pd_noise`
   (`PD_NOISE_MD`) that `build.rs` adds to a pd-mode module with a noise~ slot, so the slot list passed through
   `abi.rs` keeps its type. The metadata emits no code.
@@ -147,7 +151,7 @@ controls are also below 60 dB). hvcc mode: 2025 of 2025 IR comparisons identical
 
 ## Where the later B105 steps plug in
 
-Each later step adds a `CompatMode::Pd` branch at the one place its rule is lowered, reading `Patch::compat` (or a slot flag set
+Each later step adds a `CompatMode::Pdlib` branch at the one place its rule is lowered, reading `Patch::compat` (or a slot flag set
 from it in `build.rs`), and leaves `hvcc` mode's IR unchanged (the same irdiff check):
 
 | Step | Behaviour (RESEARCH section) | Where |

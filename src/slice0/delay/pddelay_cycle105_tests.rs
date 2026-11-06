@@ -1,4 +1,4 @@
-//! Cycle 105 (w3-delread, B105 step 4, docs/DESIGN-delay.md "pd mode"): `delread~` under `-fcompat=pd` follows
+//! Cycle 105 (w3-delread, B105 step 4, docs/DESIGN-delay.md "pd mode"): `delread~` under `-fcompat=pdlib` follows
 //! Pd 0.56-5's delay rule (d_delay.c:41-44, 243-247, 284-285). Measured lags vs libpd:
 //! `harness/evidence/pdkernels-cycle103/models.txt` and `harness/evidence/pddelay-cycle105/RESULTS.md`.
 
@@ -109,7 +109,7 @@ fn pd_model_at_44k1() {
 
 /// `pd_writer_first(writer, reader)` on `text`.
 fn wf(text: &str, writer: usize, reader: usize) -> Result<bool, String> {
-    pd_writer_first(&parse_in(text, CompatMode::Pd), writer, reader)
+    pd_writer_first(&parse_in(text, CompatMode::Pdlib), writer, reader)
 }
 
 /// Extra state per pd-mode line: Pd's `c_n + 1` against hvcc's `ceil(sr / 1000 * ms)` at the compile-time max sr,
@@ -166,9 +166,9 @@ fn pd_sort_order_rule() {
     );
     assert_eq!(wf(&t, 5, 0), Ok(true));
     if PD_DELAY_LOWERED {
-        let p = plan_in(&step("20", "0", true), CompatMode::Pd).expect("plans");
+        let p = plan_in(&step("20", "0", true), CompatMode::Pdlib).expect("plans");
         assert_eq!(p.readers[0].pd.map(|r| r.writer_first), Some(true));
-        let p = plan_in(&t, CompatMode::Pd).expect("plans");
+        let p = plan_in(&t, CompatMode::Pdlib).expect("plans");
         assert!(!p.readers[0].read_first);
     }
 }
@@ -179,8 +179,8 @@ fn pd_mode_is_off_until_lowered() {
     if PD_DELAY_LOWERED {
         return;
     }
-    assert!(plan_in(&step("20", "0", false), CompatMode::Pd).is_err());
-    let p = plan_in(&step("20", "19.99", false), CompatMode::Pd).expect("plans");
+    assert!(plan_in(&step("20", "0", false), CompatMode::Pdlib).is_err());
+    let p = plan_in(&step("20", "19.99", false), CompatMode::Pdlib).expect("plans");
     assert!(!p.tables[0].pd && p.readers[0].pd.is_none());
 }
 
@@ -212,7 +212,7 @@ fn pd_mode_lags_jit_48k_and_44k1() {
                 r.parse().unwrap()
             };
             let want = pd_delay_samples(sr as f32, rms, wms, rf) as usize;
-            let y = jit_left(&t, CompatMode::Pd, sr, 24);
+            let y = jit_left(&t, CompatMode::Pdlib, sr, 24);
             assert_eq!(
                 step_lag(&y),
                 want,
@@ -243,7 +243,7 @@ fn pd_mode_two_readers_and_feedback_jit() {
         ],
         &[(0, 0, 1, 0), (2, 0, 4, 0), (3, 0, 4, 1), (4, 0, 5, 0)],
     );
-    let y = jit_left(&t, CompatMode::Pd, 48000.0, 8);
+    let y = jit_left(&t, CompatMode::Pdlib, 48000.0, 8);
     // r1 = 64 samples, r2 = 144: the difference is 1 on [64, 144) and 0 elsewhere
     for (i, v) in y.iter().enumerate() {
         let want = if (64..144).contains(&i) { 1.0 } else { 0.0 };
@@ -254,7 +254,7 @@ fn pd_mode_two_readers_and_feedback_jit() {
         &["sig~ 1", "delwrite~ a 20", "delread~ a 5", "*~ 0.5", "dac~"],
         &[(0, 0, 1, 0), (2, 0, 3, 0), (3, 0, 1, 0), (2, 0, 4, 0)],
     );
-    let y = jit_left(&t, CompatMode::Pd, 48000.0, 12);
+    let y = jit_left(&t, CompatMode::Pdlib, 48000.0, 12);
     assert_eq!(y[239], 0.0);
     assert_eq!(y[240], 1.0);
     assert_eq!(y[480], 1.5);
@@ -290,7 +290,7 @@ fn pd_mode_refusals_name_their_shape() {
              #X obj 200 20 delread~ a 0;\n#X obj 200 60 dac~;\n#N canvas 0 0 300 200 sub 0;\n\
              #X obj 20 20 sig~ 2;\n#X restore 300 20 pd sub;\n\
              #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n";
-    match plan_in(t, CompatMode::Pd) {
+    match plan_in(t, CompatMode::Pdlib) {
         Err(e) => assert!(e.contains("without sub-patches"), "{}", e),
         Ok(_) => {
             // a sub-patch with no signal outlet may be dropped by the parser; then the patch is flat
@@ -309,7 +309,7 @@ fn pd_mode_refusals_name_their_shape() {
         ],
         &[(0, 0, 1, 0), (2, 0, 3, 0), (4, 0, 5, 0), (5, 0, 3, 1)],
     );
-    assert!(plan_in(&t, CompatMode::Pd).is_err());
+    assert!(plan_in(&t, CompatMode::Pdlib).is_err());
 }
 
 #[test]
@@ -318,7 +318,7 @@ fn pd_mode_builds_both_abis() {
         return; // pd_mode_is_off_until_lowered
     }
     let ctx = Context::create();
-    let p = parse_in(&step("20", "0", false), CompatMode::Pd);
+    let p = parse_in(&step("20", "0", false), CompatMode::Pdlib);
     let m =
         build_module_from_graph_opts(&ctx, "pdlang_graph", &p, None, DEFAULT_MAX_SR).expect("mul");
     m.verify().expect("verifies");

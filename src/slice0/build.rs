@@ -818,11 +818,11 @@ fn build_graph_module_inner<'ctx>(
         .map(|n| n.index)
         .collect();
     all_noise.sort_unstable();
-    // Cycle 106 (B105 step 5, docs/DESIGN-compat.md "Step 5"): under -fcompat=pd the rank is Pd's
+    // Cycle 106 (B105 step 5, docs/DESIGN-compat.md "Step 5"): under -fcompat=pdlib the rank is Pd's
     // CREATION order (d_osc.c:379-380 seeds from one counter per `noise_new`): the `#X obj` order
     // of the whole file, sub-patch contents where they appear. A flattened sub-patch puts its nodes
     // after its parent's, so the file position (`patch.nesting`) orders them when it is filled.
-    let pd_noise = patch.compat == pdparse::CompatMode::Pd;
+    let pd_noise = patch.compat == pdparse::CompatMode::Pdlib;
     if pd_noise
         && !patch.nesting.is_empty()
         && all_noise.iter().all(|i| patch.nesting.contains_key(i))
@@ -933,7 +933,7 @@ fn build_graph_module_inner<'ctx>(
     // (Computed up front, exactly as the hand-built osc~/dac~ builder does, so
     // the SSA naming sequence is identical for test-osc.pd → byte-identical IR.)
     let two32 = f64t.const_float(4294967296.0);
-    // Cycle 104 (B105 step 1): under `-fcompat=pd` a phasor~ slot takes Pd's step
+    // Cycle 104 (B105 step 1): under `-fcompat=pdlib` a phasor~ slot takes Pd's step
     // (docs/DESIGN-compat.md); osc~ slots, and every slot in hvcc mode, are unchanged.
     // Cycle 105 (B105 step 2): an osc~ slot takes the same pd step (Pd's osc~ step in table
     // units is 2048 times phasor~'s, d_osc.c:254), and the module gets Pd's cosine table, whose
@@ -941,14 +941,14 @@ fn build_graph_module_inner<'ctx>(
     let pd_slot: Vec<bool> = oscs_order
         .iter()
         .map(|(ni, _)| {
-            patch.compat == pdparse::CompatMode::Pd
+            patch.compat == pdparse::CompatMode::Pdlib
                 && patch
                     .node(*ni)
                     .map(|n| n.name == "phasor~" || n.name == "osc~")
                     .unwrap_or(false)
         })
         .collect();
-    if patch.compat == pdparse::CompatMode::Pd
+    if patch.compat == pdparse::CompatMode::Pdlib
         && patch
             .nodes
             .iter()
