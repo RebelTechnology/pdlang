@@ -65,7 +65,7 @@ Inside that shell, build the compiler (the first build downloads the Rust crates
 minutes) and put it on the `PATH`:
 
 ```sh
-cargo build --release && cd ..
+cargo build --release
 export PATH="$PWD/target/release:$PATH"
 pdlang --version
 ```

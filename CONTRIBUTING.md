@@ -1,0 +1,83 @@
+# Contributing to pdlang
+
+pdlang is a native, LLVM-backed compiler for Pure Data patches. This page is how
+to build it, test it and get a change accepted. The user's view is in
+[docs/USER-GUIDE.md](docs/USER-GUIDE.md); how a change is verified before it is
+accepted is in [docs/JUDGING.md](docs/JUDGING.md).
+
+## Layout
+
+| Path | What it holds |
+|---|---|
+| `src/`, `Cargo.toml`, `rust-toolchain.toml` | The compiler (one Rust crate). Module map: [docs/DESIGN-modules.md](docs/DESIGN-modules.md). |
+| `ci/` | The gates and tools, all run in the pinned build container. Details: [ci/README.md](ci/README.md). |
+| `harness/` | The parity harness (pdlang against hvcc), corpora, models and shims. `harness/evidence/` holds committed proof artifacts. |
+| `examples/` | A C host program for a compiled patch; the user guide's commands are checked against it. |
+| `devx/` | The developer-experience suite. |
+| `docs/` | Design notes, the user guide, the object scoreboard (`STATUS.md`), the user's object list (`OBJECTS.md`) and the backlog. |
+
+## What you need
+
+- **docker and bash.** Every build and test runs inside the image defined in
+  `ci/Dockerfile` (LLVM, Rust, wasi-sdk, wasmtime, the ARM toolchain and emcc, at
+  the versions in [docs/TOOLCHAIN.md](docs/TOOLCHAIN.md)). `ci/container.sh`
+  builds it the first time it is needed.
+- **A scratch directory**, named by `KIROCREW_SCRATCH`. The scripts keep logs,
+  the cargo target directory and build output there, never in the tree:
+
+      export KIROCREW_SCRATCH="$HOME/scratch/pdlang"
+
+- **An hvcc checkout**, the reference compiler, named by `PDLANG_HVCC_SRC`. The
+  parity gates need it.
+- **Optional corpora**, used by some tiers and skipped with a note when absent:
+  the OWL patch library (`PDLANG_PLIB_SRC`) and FascinationMachine (`PDLANG_FM_SRC`).
+
+The defaults of these variables are paths on the maintainer's machine; set them
+to your own copies. `ci/container.sh` lists every setting at its top.
+
+## Build
+
+    ci/container.sh shell
+    cargo build --release
+    ./target/release/pdlang --version
+
+The binary is built for the image: use it inside the container. A build outside
+the container is possible but untested; the user guide lists what it needs.
+
+## Test
+
+Run these from the root of the checkout. Each prints a short summary and the path
+of its full log under the scratch directory: read the log only where the summary
+points.
+
+| Command | What it runs | When |
+|---|---|---|
+| `ci/test.sh [filter]` | `cargo test`, only failures and the result lines shown | while you work |
+| `ci/gate.sh quick` | fmt, clippy (`-D warnings`), the unit tests and the harness self-tests | before you hand a change in |
+| `ci/gate.sh full` | quick, then builds for every target, the corpus sweep against hvcc, the control, MIDI and parameter vectors, the library gate and the user guide | the gate a change must pass |
+| `ci/probe.sh <rows-file \| patch.pd>...` | pdlang against hvcc on just these patches, native and wasm | to check one case |
+| `ci/gate.sh <tier>` | any other tier (`sweep`, `sweep-err`, `plib`, `bench`, ...) | see [ci/README.md](ci/README.md) |
+
+`ci/where.sh <object>` shows where a Pd object is handled: its scoreboard row,
+source files, tests, corpus rows and docs.
+
+## Rules for a change
+
+- **The gates are the bar.** A change is done when `ci/gate.sh full` passes on it;
+  a build you did not run or a test you did not execute is not done.
+- **Parity is measured, never assumed.** pdlang's output is compared with hvcc's
+  as an SNR cluster per target (at least 90 dB, seeds pinned), never bit for bit.
+- **Evidence is committed.** Probes and results a change relies on go under
+  `harness/evidence/<topic>/` and are cited by path.
+- **Keep the scoreboard true.** A change that moves an object's status edits its
+  row in `docs/STATUS.md` (its maintenance protocol is at the end of the file), then
+  regenerates the user's page:
+
+      python3 harness/gen_objects.py > docs/OBJECTS.md
+
+  `ci/gate.sh full` fails when the two disagree.
+- **Diagnostics are an interface.** Do not change the text of an existing error
+  message unless the change says so; tests and users match on it.
+- **No fast-math globally.** Fast-math is opt-in per kernel.
+- **Formatting and lints:** `cargo fmt` and clippy with no warnings, both checked
+  by the quick gate.
