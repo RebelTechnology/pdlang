@@ -426,7 +426,7 @@ impl RintKind {
         match self {
             RintKind::Wide => r.is_finite() && r.abs() < 9.223372e18,
             RintKind::Narrow => r.is_finite() && r.abs() < 2147483648.0,
-            RintKind::Nonneg => x >= 0.0 && x <= 8388608.0,
+            RintKind::Nonneg => (0.0..=8388608.0).contains(&x),
         }
     }
 }
@@ -487,7 +487,11 @@ fn rint_jit(kind: RintKind, opt: inkwell::OptimizationLevel) -> impl Fn(&[f32]) 
     b.build_return(None).unwrap();
     m.verify().expect("verifies");
     let ir = m.print_to_string().to_string();
-    assert!(!ir.contains("@llvm.rint") && !ir.contains("@llvm.lrint"), "call-free rounding must not use llvm.(l)rint:\n{}", ir);
+    assert!(
+        !ir.contains("@llvm.rint") && !ir.contains("@llvm.lrint"),
+        "call-free rounding must not use llvm.(l)rint:\n{}",
+        ir
+    );
     let ee = m.create_jit_execution_engine(opt).expect("jit engine");
     type MapFn = unsafe extern "C" fn(*const f32, *mut i64, i64);
     let mf = unsafe { ee.get_function::<MapFn>("map") }.expect("map");
@@ -510,7 +514,15 @@ fn check_rint(kind: RintKind, f: &dyn Fn(&[f32]) -> Vec<i64>, xs: &[f32], what: 
             continue;
         }
         let w = x.round_ties_even() as i64;
-        assert_eq!(*g, w, "{:?} {}: rint({:e} = {:#010x})", kind, what, x, x.to_bits());
+        assert_eq!(
+            *g,
+            w,
+            "{:?} {}: rint({:e} = {:#010x})",
+            kind,
+            what,
+            x,
+            x.to_bits()
+        );
         n += 1;
     }
     n
@@ -555,7 +567,11 @@ fn rint_edges() -> Vec<f32> {
     // Every k + 0.5 tie and its neighbours for k in [-4096, 4096].
     for k in -4096i32..=4096 {
         let t = k as f32 + 0.5;
-        v.extend([t, f32::from_bits(t.to_bits() + 1), f32::from_bits(t.to_bits() - 1)]);
+        v.extend([
+            t,
+            f32::from_bits(t.to_bits() + 1),
+            f32::from_bits(t.to_bits() - 1),
+        ]);
     }
     v
 }
@@ -583,7 +599,10 @@ fn lrint_callfree_matches_rint_on_edges_and_a_sample() {
             let hi = 16777216.0f32.to_bits();
             for sign in [0u32, 0x8000_0000] {
                 let xs: Vec<f32> = (lo..hi).map(|b| f32::from_bits(b | sign)).collect();
-                assert_eq!(check_rint(kind, &f, &xs, "exhaustive [2^21, 2^24)"), xs.len());
+                assert_eq!(
+                    check_rint(kind, &f, &xs, "exhaustive [2^21, 2^24)"),
+                    xs.len()
+                );
             }
         }
     }
@@ -600,7 +619,10 @@ fn lrint_small_nonneg_matches_rint_on_the_osc_split_range() {
         let xs: Vec<f32> = (256.0f32.to_bits()..=2048.0f32.to_bits())
             .map(f32::from_bits)
             .collect();
-        assert_eq!(check_rint(kind, &f, &xs, "exhaustive [256, 2048]"), xs.len());
+        assert_eq!(
+            check_rint(kind, &f, &xs, "exhaustive [256, 2048]"),
+            xs.len()
+        );
         let xs: Vec<f32> = (0..256.0f32.to_bits())
             .step_by(97)
             .map(f32::from_bits)
@@ -626,7 +648,10 @@ fn rint_exhaustive_all_f32() {
             n += check_rint(kind, &f, &xs, "all f32");
             s += chunk;
         }
-        eprintln!("rint_exhaustive_all_f32: {:?}: {} defined f32 of 2^32, all equal to fptosi(rint)", kind, n);
+        eprintln!(
+            "rint_exhaustive_all_f32: {:?}: {} defined f32 of 2^32, all equal to fptosi(rint)",
+            kind, n
+        );
     }
     let f = rint_jit(RintKind::Nonneg, O::Aggressive);
     let top = 8388608.0f32.to_bits() as u64;
@@ -639,5 +664,8 @@ fn rint_exhaustive_all_f32() {
         s = e;
     }
     assert_eq!(m as u64, top + 1);
-    eprintln!("rint_exhaustive_all_f32: Nonneg: all {} f32 in [0, 2^23] equal to fptosi(rint)", m);
+    eprintln!(
+        "rint_exhaustive_all_f32: Nonneg: all {} f32 in [0, 2^23] equal to fptosi(rint)",
+        m
+    );
 }
