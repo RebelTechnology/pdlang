@@ -117,9 +117,17 @@ fn wf(text: &str, writer: usize, reader: usize) -> Result<bool, String> {
 #[test]
 fn pd_mode_extra_state_per_line() {
     for sr in [DEFAULT_MAX_SR, DEFAULT_MAX_SR_ARM] {
-        for wms in [0.01f32, 1.0, 2.5, 7.31, 10.0, 19.99, 20.0, 33.3, 58.6435, 100.0, 1000.0] {
+        for wms in [
+            0.01f32, 1.0, 2.5, 7.31, 10.0, 19.99, 20.0, 33.3, 58.6435, 100.0, 1000.0,
+        ] {
             let extra = pd_cap_at(sr, wms) as i64 - delay_size_at(sr, wms) as i64;
-            assert!((64..=68).contains(&extra), "sr {} ms {}: {}", sr, wms, extra);
+            assert!(
+                (64..=68).contains(&extra),
+                "sr {} ms {}: {}",
+                sr,
+                wms,
+                extra
+            );
         }
     }
 }
@@ -146,7 +154,14 @@ fn pd_sort_order_rule() {
     // a control outlet into the chain is not a DSP connection: `env~` feeds `osc~`'s frequency, and the
     // writer's only signal source is `osc~` (created after the reader)
     let t = pd(
-        &["delread~ a 0", "dac~", "sig~ 1", "env~", "osc~", "delwrite~ a 20"],
+        &[
+            "delread~ a 0",
+            "dac~",
+            "sig~ 1",
+            "env~",
+            "osc~",
+            "delwrite~ a 20",
+        ],
         &[(0, 0, 1, 0), (2, 0, 3, 0), (3, 0, 4, 0), (4, 0, 5, 0)],
     );
     assert_eq!(wf(&t, 5, 0), Ok(true));
@@ -191,7 +206,11 @@ fn pd_mode_lags_jit_48k_and_44k1() {
         ] {
             let t = step(w, r, rf);
             let wms: f32 = w.parse().unwrap();
-            let rms: f32 = if r.is_empty() { 0.0 } else { r.parse().unwrap() };
+            let rms: f32 = if r.is_empty() {
+                0.0
+            } else {
+                r.parse().unwrap()
+            };
             let want = pd_delay_samples(sr as f32, rms, wms, rf) as usize;
             let y = jit_left(&t, CompatMode::Pd, sr, 24);
             assert_eq!(
@@ -214,7 +233,14 @@ fn pd_mode_two_readers_and_feedback_jit() {
     }
     // two readers of one line, created after the writer's source: both run before the writer
     let t = pd(
-        &["sig~ 1", "delwrite~ a 20", "delread~ a 0", "delread~ a 3", "-~", "dac~"],
+        &[
+            "sig~ 1",
+            "delwrite~ a 20",
+            "delread~ a 0",
+            "delread~ a 3",
+            "-~",
+            "dac~",
+        ],
         &[(0, 0, 1, 0), (2, 0, 4, 0), (3, 0, 4, 1), (4, 0, 5, 0)],
     );
     let y = jit_left(&t, CompatMode::Pd, 48000.0, 8);
@@ -239,7 +265,12 @@ fn pd_mode_two_readers_and_feedback_jit() {
 fn hvcc_mode_keeps_its_rules() {
     // hvcc mode refuses 0 ms and a delay longer than its line, and plans no pd data
     for (w, r) in [("20", "0"), ("20", "50")] {
-        assert!(plan_in(&step(w, r, false), CompatMode::Hvcc).is_err(), "{} {}", w, r);
+        assert!(
+            plan_in(&step(w, r, false), CompatMode::Hvcc).is_err(),
+            "{} {}",
+            w,
+            r
+        );
     }
     let p = plan_in(&step("20", "19.99", false), CompatMode::Hvcc).expect("plans");
     assert!(!p.tables[0].pd);
@@ -268,7 +299,14 @@ fn pd_mode_refusals_name_their_shape() {
     }
     // a vd~ on the same line keeps hvcc's layout, so 0 ms stays refused
     let t = pd(
-        &["sig~ 1", "delwrite~ a 20", "delread~ a 0", "dac~", "sig~ 2", "vd~ a"],
+        &[
+            "sig~ 1",
+            "delwrite~ a 20",
+            "delread~ a 0",
+            "dac~",
+            "sig~ 2",
+            "vd~ a",
+        ],
         &[(0, 0, 1, 0), (2, 0, 3, 0), (4, 0, 5, 0), (5, 0, 3, 1)],
     );
     assert!(plan_in(&t, CompatMode::Pd).is_err());
@@ -281,8 +319,10 @@ fn pd_mode_builds_both_abis() {
     }
     let ctx = Context::create();
     let p = parse_in(&step("20", "0", false), CompatMode::Pd);
-    let m = build_module_from_graph_opts(&ctx, "pdlang_graph", &p, None, DEFAULT_MAX_SR).expect("mul");
+    let m =
+        build_module_from_graph_opts(&ctx, "pdlang_graph", &p, None, DEFAULT_MAX_SR).expect("mul");
     m.verify().expect("verifies");
-    let m = build_ctx_module_from_graph_opts(&ctx, "pdlang_graph", &p, None, DEFAULT_MAX_SR).expect("ctx");
+    let m = build_ctx_module_from_graph_opts(&ctx, "pdlang_graph", &p, None, DEFAULT_MAX_SR)
+        .expect("ctx");
     m.verify().expect("verifies");
 }

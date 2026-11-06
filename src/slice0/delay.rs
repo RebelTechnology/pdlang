@@ -368,10 +368,18 @@ pub(super) fn pd_size_ir<'ctx>(
 ) -> (IntValue<'ctx>, FloatValue<'ctx>) {
     let b = builder;
     let m = b
-        .build_float_mul(f32t.const_float(wms as f64), srf, &format!("pdel{}_msr", ti))
+        .build_float_mul(
+            f32t.const_float(wms as f64),
+            srf,
+            &format!("pdel{}_msr", ti),
+        )
         .unwrap();
     let n = b
-        .build_float_mul(m, f32t.const_float(0.001f32 as f64), &format!("pdel{}_n", ti))
+        .build_float_mul(
+            m,
+            f32t.const_float(0.001f32 as f64),
+            &format!("pdel{}_n", ti),
+        )
         .unwrap();
     let ni = b
         .build_float_to_signed_int(n, i32t, &format!("pdel{}_ni", ti))
@@ -388,7 +396,11 @@ pub(super) fn pd_size_ir<'ctx>(
         .build_int_add(n1, i32t.const_int(3, false), &format!("pdel{}_n3", ti))
         .unwrap();
     let n4 = b
-        .build_and(n3, i32t.const_int((-4i32) as u32 as u64, false), &format!("pdel{}_n4", ti))
+        .build_and(
+            n3,
+            i32t.const_int((-4i32) as u32 as u64, false),
+            &format!("pdel{}_n4", ti),
+        )
         .unwrap();
     let s = b
         .build_int_add(n4, i32t.const_int(65, false), &format!("pdel{}_s", ti))
@@ -425,7 +437,9 @@ pub(super) fn pd_head_ir<'ctx>(
 ) -> IntValue<'ctx> {
     let b = builder;
     let f64t = f32t.get_context().f64_type();
-    let sr64 = b.build_float_ext(srf, f64t, &format!("pdelr{}_sr64", k)).unwrap();
+    let sr64 = b
+        .build_float_ext(srf, f64t, &format!("pdelr{}_sr64", k))
+        .unwrap();
     let srms64 = b
         .build_float_mul(sr64, f64t.const_float(0.001), &format!("pdelr{}_srms64", k))
         .unwrap();
@@ -433,7 +447,11 @@ pub(super) fn pd_head_ir<'ctx>(
         .build_float_trunc(srms64, f32t, &format!("pdelr{}_srms", k))
         .unwrap();
     let y = b
-        .build_float_mul(srms, f32t.const_float(rd.ms as f64), &format!("pdelr{}_y", k))
+        .build_float_mul(
+            srms,
+            f32t.const_float(rd.ms as f64),
+            &format!("pdelr{}_y", k),
+        )
         .unwrap();
     let y0 = build_fp_binop_intrinsic(
         module,
@@ -497,7 +515,12 @@ pub(super) fn pd_head_ir<'ctx>(
         .unwrap()
         .into_int_value();
     let z = b
-        .build_int_compare(IntPredicate::EQ, d, i32t.const_zero(), &format!("pdelr{}_z", k))
+        .build_int_compare(
+            IntPredicate::EQ,
+            d,
+            i32t.const_zero(),
+            &format!("pdelr{}_z", k),
+        )
         .unwrap();
     let sd = b.build_int_sub(size, d, &format!("pdelr{}_sd", k)).unwrap();
     b.build_select(z, i32t.const_zero(), sd, &format!("pdelr{}_r0", k))
