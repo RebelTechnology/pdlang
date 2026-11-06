@@ -1,7 +1,7 @@
 # DESIGN — Pd's 64-sample message tick and `line~`'s block ramp in pd mode (cycle 104, w3-ticks, B105 step 3; G6)
 
-Status: section 6 step 1 (the static schedule) is implemented (cycle 105, w2-ticks1; "Step 1 as built" at the end);
-steps 2-5 are design only. pd mode is `-fcompat=pd` (PLAN D110; the default `-fcompat=hvcc` keeps today's
+Status: section 6 step 1 (the static schedule) is implemented (cycle 105, w2-ticks1; "Step 1 as built" at the end),
+step 2 (the run-time queue) too (cycle 106, w1-qticks; "Step 2 as built"); steps 3-5 are design only. pd mode is `-fcompat=pd` (PLAN D110; the default `-fcompat=hvcc` keeps today's
 output byte for byte). Evidence: `harness/evidence/pdticks-cycle104/` (`RESULTS.md` has the commands, the full table and the
 unknowns). Pd source: Pd 0.56-5, pure-data `f009fd8d` (the pin in `docs/TOOLCHAIN.md`); `file:line` below is in its `src/`.
 Background: `docs/RESEARCH-pd-vs-hvcc-kernels.md`, section "line~ (A) and message timing (A)".
@@ -171,7 +171,7 @@ paths whose Pd timing is unknown (host parameters) or keep hvcc's timing there w
 1. **DONE (cycle 105).** **Static schedule, rules T + X + O** (path 1): `A` / `TPT` in the ctx and the tick-start delivery under `-fcompat=pd`;
    compile-time `s` per event, the table sorted by `(s, set order)`; the unit tests above; renders t01-t03, t05, t12, t14,
    t17, t21, t22 at their geometries, inf vs pd. `--compare-bin` hvcc mode 0 differing.
-2. **Run-time queue, rules T + X + O** (path 3): the f64 node time, `(s, insertion)` order, `s` from `QStmt::Sched` without
+2. **DONE (cycle 106).** **Run-time queue, rules T + X + O** (path 3): the f64 node time, `(s, insertion)` order, `s` from `QStmt::Sched` without
    truncation, the tick-start `emit_queue_delivery`; the pd variant of `QSim` / `QMachine` for the existing queue tests;
    renders t04, t06, t20 (and a `metro` at bs 37), inf vs pd.
 3. **`line~` rule L** on both paths: the pd ramp ops, the three cells, the kernel; renders t07-t09, t16, t18, `k_line48` and
@@ -201,3 +201,35 @@ Evidence: `harness/evidence/pdticks-cycle105/RESULTS.md`. What changed:
 Corrections to sections 2 and 6: `pipe` is not on the static schedule. A `pipe` -> `sig~` patch (t05) lowers on the
 run-time queue (path 3; `pipe` is a static-schedule relay only on the timed path), so t05 keeps hvcc's timing until
 step 2. Of the step-1 render list, t05 is the one row this step does not move (31.72 dB vs Pd, as hvcc).
+
+## Step 2 as built (cycle 106, w1-qticks)
+
+Evidence: `harness/evidence/pdqticks-cycle106/RESULTS.md`. Section 6 step 2 is DONE. What changed:
+
+- `control/queue.rs`: `QueuePlan::pd` (set by `build_queue` from `patch.compat`). The reference machine `QMachine` has a
+  pd variant: per node its Pd time `s`, per delay its ms (`pd_ms`: `max(ms, 0)`, NaN -> 0), `pmin`, Pd's `A` and `TPT`
+  (`pd_tpt`) and `cur`, the Pd time of the node being dispatched. `before_sample` does nothing unless `now & 63 == 0`;
+  then `A += TPT` and it pops the least `(s, insertion)` node while `s < A`, re-scanning after each body. A `Sched`
+  sets its child at `pd_time(cur, ms)` (rule X: `metro` and every re-arm count from the node's own exact time; a flush
+  keeps the flusher's `cur`). A body's ts is the delivery sample `now`, so a print's ts and `system currentTime` are the
+  sample the message runs at. `run_cell` traces one cell per sample for the tests (`control/pdqticks_cycle106_tests.rs`).
+- `slice0/queue_init.rs`, `queue_gen.rs`: the 4r block in pd mode (`docs/STATE-ABI.md`, "the run-time queue on Pd's
+  64-sample tick"): an f64 `s` per node in place of the u32 ts, f32 ms in the delay and constant-ms words, and eight
+  words at the end (`pmin`, `cur`, `A`, `TPT`). `pdlang_q_run` has a pd form (`build_queue_run_pd`); `QStmt::Sched`
+  computes `cur + 14112 * (double) ms` from the delay's f32 ms; `SetMs` stores the clamped f32 ms; `SetSamples` (hvcc's
+  `__delay` inlet 2, no vanilla object reaches it) stores `(float)(max(0, v) * 1000 / sr)`.
+- **A / TPT are the queue's own pair**, computed with the static schedule's arithmetic (`rt.rs` `build_ctl_rt`; same
+  f32 tick, same f64 product). A plan is either a static schedule or a queue (`ControlPlan::build` returns the queue
+  plan with `..ControlPlan::default()`, so `pd_ticks` and `queue` never coexist), so the two pairs never run in one
+  module. Unifying them into one ctx pair is a follow-up only if a plan ever holds both.
+- `slice0/abi.rs`: `QueueRt::pd`; `emit_queue_delivery` in pd mode is the tick block (`q.ptick`: `A += TPT`, call
+  `pdlang_q_run` when `pmin < A`) instead of the per-sample `q_min <= now`.
+- **Messages not set by a delay** take Pd's current time `A` (the last tick end): a host message from
+  `pdlang_send_message` (`A + 14112 * ms` with a delay; where Pd applies host messages is still not measured, section 5)
+  and an `env~` / `snapshot~` message, which Pd sets with a 0-delay clock during `dsp_tick`, when `pd_systime` is already
+  the tick end (`m_sched.c:389`). Neither is rendered against Pd this cycle (C6).
+
+Limits (C6): the compile-time pending bounds (`QDelay::bound`, the 8 slots, the node capacity) are hvcc's, proven on
+hvcc's timing; pd mode delivers at most 63 samples later, and no proof covers its pending counts (the IR skips a
+`Sched` that finds no free slot; the reference machine panics). Control `line` and the queue's `line~` keep hvcc's ramp
+arithmetic (rule L, step 3). A plan with a timed part still keeps hvcc timing (parked).
