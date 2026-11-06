@@ -861,12 +861,20 @@ pub(super) fn pd_conv32<'ctx>(
 ///   rint(r) as in [`lrint_f32`] (r is non-integral only when |x| < 2^23);
 ///   r = +-2^31 (a tie, e.g. exactly sr/2) and any non-finite or |x| > 2^54 input give -2^31
 ///     (0x80000000, = 2^31 mod 2^32), so the conversion is always in range.
+///
+/// `odd` (the per-sample form passes the phase's low bit): Pd rounds the SUM `phase + x` to even,
+/// which is `phase + rint(x)` only for an even phase. A step at or above 2^23 units (|f| >= sr/512)
+/// is an integer and can be odd, so a signal-rate phasor~ reaches odd phases, and a later tie
+/// (`x` = k + 1/2, only below 2^23) from an odd phase takes the other neighbour, `rint(x) + 2 * (x -
+/// rint(x))` (measured: harness/evidence/pdphasor-cycle109/RESULTS.md, probe q4). `None` (init /
+/// message time) keeps cycle 104's `rint(x)`: those increments are added to a phase taken as even.
 pub(super) fn pd_step<'ctx>(
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
     f32t: inkwell::types::FloatType<'ctx>,
     i32t: inkwell::types::IntType<'ctx>,
     x: FloatValue<'ctx>,
+    odd: Option<IntValue<'ctx>>,
 ) -> IntValue<'ctx> {
     let cbig = f32t.const_float(1.5 * 2.0f64.powi(55));
     let s = builder.build_float_add(x, cbig, "pd_step_s").unwrap();
@@ -895,6 +903,29 @@ pub(super) fn pd_step<'ctx>(
         .build_select(small, rd, r, "pd_step_rr")
         .unwrap()
         .into_float_value();
+    let rr = match odd {
+        None => rr,
+        Some(odd) => {
+            // d = r - rint(r) is exact (|d| <= 1/2; 0 at and above 2^23); a tie is |d| = 1/2.
+            let d = builder.build_float_sub(r, rr, "pd_step_d").unwrap();
+            let ad = intr1_f32(module, builder, f32t, "llvm.fabs.f32", d, "pd_step_ad");
+            let tie = builder
+                .build_float_compare(
+                    inkwell::FloatPredicate::OEQ,
+                    ad,
+                    f32t.const_float(0.5),
+                    "pd_step_tie",
+                )
+                .unwrap();
+            let fix = builder.build_and(tie, odd, "pd_step_fix").unwrap();
+            let d2 = builder.build_float_add(d, d, "pd_step_d2").unwrap();
+            let alt = builder.build_float_add(rr, d2, "pd_step_alt").unwrap();
+            builder
+                .build_select(fix, alt, rr, "pd_step_ro")
+                .unwrap()
+                .into_float_value()
+        }
+    };
     let in_range = builder
         .build_float_compare(
             inkwell::FloatPredicate::OLT,
@@ -929,7 +960,7 @@ pub(super) fn freq_to_inc_pd<'ctx>(
 ) -> IntValue<'ctx> {
     let c = pd_conv32(builder, f32t, sr);
     let x = builder.build_float_mul(f, c, "pd_fx").unwrap();
-    pd_step(module, builder, f32t, i32t, x)
+    pd_step(module, builder, f32t, i32t, x, None)
 }
 
 /// Emit a call to a two-operand f32 LLVM intrinsic (`llvm.maxnum.f32` /
