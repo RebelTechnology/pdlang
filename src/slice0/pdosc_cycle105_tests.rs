@@ -48,6 +48,8 @@ fn jit(text: &str, compat: CompatMode, sr: f64, nblk: usize) -> Vec<f32> {
     out
 }
 
+// The binding drops the module's temporaries before `ctx` (a tail expression would outlive it).
+#[allow(clippy::let_and_return)]
 fn ir(text: &str, compat: CompatMode) -> String {
     let ctx = Context::create();
     let mut patch = pdparse::parse_patch(text).expect("parses");
@@ -143,7 +145,12 @@ const CASES: &[(f32, f64)] = &[
 ];
 
 /// Low frequencies, whose step has bits below 2^-32 cycles (Pd's grid is 2^-43).
-const LOW: &[(f32, f64)] = &[(3.0, 48000.0), (0.5, 44100.0), (20.0, 48000.0), (-7.25, 44100.0)];
+const LOW: &[(f32, f64)] = &[
+    (3.0, 48000.0),
+    (0.5, 44100.0),
+    (20.0, 48000.0),
+    (-7.25, 44100.0),
+];
 
 /// At or above sr/2 (signal-rate only: Pd takes any step, corpus row o3_neg_hi).
 const HIGH: &[(f32, f64)] = &[(30000.0, 48000.0), (-50000.0, 44100.0), (24000.0, 48000.0)];
@@ -151,7 +158,15 @@ const HIGH: &[(f32, f64)] = &[(30000.0, 48000.0), (-50000.0, 44100.0), (24000.0,
 fn assert_bits(got: &[f32], want: &[f32], what: &str) {
     assert_eq!(got.len(), want.len());
     for (i, (g, w)) in got.iter().zip(want).enumerate() {
-        assert_eq!(g.to_bits(), w.to_bits(), "{} sample {}: got {} want {}", what, i, g, w);
+        assert_eq!(
+            g.to_bits(),
+            w.to_bits(),
+            "{} sample {}: got {} want {}",
+            what,
+            i,
+            g,
+            w
+        );
     }
 }
 
@@ -159,11 +174,19 @@ fn assert_bits(got: &[f32], want: &[f32], what: &str) {
 fn table_matches_pd_formula() {
     let t = kernels::pd_cos_table_values();
     assert_eq!(t.len(), 2049);
-    for (i, want) in [(0, 1.0f32), (512, 0.0), (1024, -1.0), (1536, 0.0), (2048, 1.0)] {
+    for (i, want) in [
+        (0, 1.0f32),
+        (512, 0.0),
+        (1024, -1.0),
+        (1536, 0.0),
+        (2048, 1.0),
+    ] {
         assert_eq!(t[i].to_bits(), want.to_bits(), "quarter point {}", i);
     }
     let r = pd_table();
-    for i in [1usize, 2, 3, 100, 255, 256, 511, 513, 700, 1023, 1025, 1500, 2000, 2047] {
+    for i in [
+        1usize, 2, 3, 100, 255, 256, 511, 513, 700, 1023, 1025, 1500, 2000, 2047,
+    ] {
         assert_eq!(t[i].to_bits(), r[i].to_bits(), "index {}", i);
     }
     // cos(2*pi*256/2048) = sqrt(1/2), rounded to float.
@@ -232,11 +255,20 @@ fn pd_mode_signal_osc_matches_pd() {
 fn pd_mode_cos_matches_pd_per_sample() {
     for &(f, sr) in CASES {
         let ph = to_dac(&[&format!("phasor~ {}", f), "dac~"], &[(0, 1)]);
-        let cs = to_dac(&[&format!("phasor~ {}", f), "cos~", "dac~"], &[(0, 1), (1, 2)]);
+        let cs = to_dac(
+            &[&format!("phasor~ {}", f), "cos~", "dac~"],
+            &[(0, 1), (1, 2)],
+        );
         let x = left(&jit(&ph, CompatMode::Pd, sr, 16));
         let y = left(&jit(&cs, CompatMode::Pd, sr, 16));
         for (i, (xi, yi)) in x.iter().zip(&y).enumerate() {
-            assert_eq!(yi.to_bits(), pd_cos_ref(*xi).to_bits(), "sample {} cos~({})", i, xi);
+            assert_eq!(
+                yi.to_bits(),
+                pd_cos_ref(*xi).to_bits(),
+                "sample {} cos~({})",
+                i,
+                xi
+            );
         }
     }
 }
@@ -244,10 +276,21 @@ fn pd_mode_cos_matches_pd_per_sample() {
 /// `cos~` of constants, negative and beyond one cycle (floor, not truncation).
 #[test]
 fn pd_mode_cos_constants() {
-    for k in [0.0f32, 0.25, 0.5, -0.25, -0.3, 1.75, -2.1, 0.123456, 3.999, 1e-6, -1e-6] {
-        let text = to_dac(&[&format!("sig~ {:e}", k), "cos~", "dac~"], &[(0, 1), (1, 2)]);
+    for k in [
+        0.0f32, 0.25, 0.5, -0.25, -0.3, 1.75, -2.1, 0.123456, 3.999, 1e-6, -1e-6,
+    ] {
+        let text = to_dac(
+            &[&format!("sig~ {:e}", k), "cos~", "dac~"],
+            &[(0, 1), (1, 2)],
+        );
         let y = left(&jit(&text, CompatMode::Pd, 48000.0, 1));
-        assert_eq!(y[0].to_bits(), pd_cos_ref(k).to_bits(), "cos~ {} got {}", k, y[0]);
+        assert_eq!(
+            y[0].to_bits(),
+            pd_cos_ref(k).to_bits(),
+            "cos~ {} got {}",
+            k,
+            y[0]
+        );
     }
 }
 
@@ -277,11 +320,20 @@ fn pd_mode_message_osc_reads_the_table() {
 fn pd_mode_queue_osc_matches_pd() {
     for &(f, sr) in CASES {
         let text = to_dac(
-            &["loadbang", "metro 10", &format!("msg {}", f), "osc~ 0", "dac~"],
+            &[
+                "loadbang",
+                "metro 10",
+                &format!("msg {}", f),
+                "osc~ 0",
+                "dac~",
+            ],
             &[(0, 1), (1, 2), (2, 3), (3, 4)],
         );
         let i = ir(&text, CompatMode::Pd);
-        assert!(i.contains("pdlang_q_run") && i.contains("pdosc_inc"), "not the queue path");
+        assert!(
+            i.contains("pdlang_q_run") && i.contains("pdosc_inc"),
+            "not the queue path"
+        );
         let n = 64 * 750;
         let got = left(&jit(&text, CompatMode::Pd, sr, n / 64));
         let want = pd_osc_ref(&|_| f, sr, n);

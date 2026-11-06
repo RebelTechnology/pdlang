@@ -941,14 +941,8 @@ fn build_graph_module_inner<'ctx>(
         .enumerate()
         .map(|(i, (_, freq))| {
             if pd_osc[i] {
-                let (inc, lo) = freq_to_inc_pd_osc(
-                    &module,
-                    &builder,
-                    f32t,
-                    i32t,
-                    sr,
-                    f32t.const_float(*freq),
-                );
+                let (inc, lo) =
+                    freq_to_inc_pd_osc(&module, &builder, f32t, i32t, sr, f32t.const_float(*freq));
                 steplos[i] = Some(lo);
                 inc
             } else if pd_slot[i] {

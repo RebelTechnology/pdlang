@@ -585,7 +585,12 @@ pub(super) fn pd_osc_step<'ctx>(
         .build_int_add(cnt, i32t.const_int(1, false), "pdosc_cnt1")
         .unwrap();
     let wrap = builder
-        .build_int_compare(IntPredicate::EQ, cnt1, i32t.const_int(64, false), "pdosc_wrap")
+        .build_int_compare(
+            IntPredicate::EQ,
+            cnt1,
+            i32t.const_int(64, false),
+            "pdosc_wrap",
+        )
         .unwrap();
     let half = i32t.const_int(1024, false);
     let gt = builder
@@ -694,7 +699,11 @@ pub(super) fn pd_cos_out<'ctx>(
         .unwrap();
     let frac = builder.build_float_sub(t, fi, "pdcos_frac").unwrap();
     let idx = builder
-        .build_and(i, i32t.const_int((PD_COSTABSIZE - 1) as u64, false), "pdcos_idx")
+        .build_and(
+            i,
+            i32t.const_int((PD_COSTABSIZE - 1) as u64, false),
+            "pdcos_idx",
+        )
         .unwrap();
     pd_tab_lerp(module, builder, f32t, i32t, idx, frac)
 }

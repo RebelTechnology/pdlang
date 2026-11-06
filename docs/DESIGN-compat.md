@@ -1,6 +1,6 @@
 # pdlang design: the compatibility switch `-fcompat=pd|hvcc` (B105)
 
-Status: cycle 104 (B105 step 1). Operator item B105 (2026-11-05) asks for ONE compiler switch for every place where vanilla Pd
+Status: cycle 104 (B105 step 1), cycle 105 (step 2). Operator item B105 (2026-11-05) asks for ONE compiler switch for every place where vanilla Pd
 and hvcc behave differently. Planner decision D110 fixed its shape:
 
 * The switch is `-fcompat=pd|hvcc`, on the public driver (`docs/CLI.md`) and on the internal `render-emit-*` commands.
@@ -21,8 +21,9 @@ One value, never per-object flags:
    (`Hvcc` default, `Pd`). A bad value is a usage error naming it, as `-fdiagnostics-format=`.
 2. It is stored on the patch, `Patch::compat` (like `Patch::random_seeds`), so every lowering entry point sees it without a new
    parameter.
-3. The lowering asks it where a rule differs. Today that is one place, `slice0/build.rs`: each `phasor~` slot gets
-   `OscInstance::pd = (compat == Pd)`. The per-form code (`eval.rs`, `abi.rs`, `rt.rs`, `queue_gen.rs`) reads that slot flag.
+3. The lowering asks it where a rule differs, in `slice0/build.rs`: each `phasor~` and (cycle 105) `osc~` slot gets
+   `OscInstance::pd = (compat == Pd)`, and a module with an `osc~` or `cos~` gets Pd's cosine table (step 2). The per-form
+   code (`eval.rs`, `abi.rs`, `rt.rs`, `queue_gen.rs`, `kernels.rs`) reads that slot flag or the table's presence.
 
 In `hvcc` mode no new IR is emitted anywhere: `harness/evidence/pdcompat-cycle104/irdiff-summary.txt` compares master's and the
 branch's IR on all 131 corpus rows with `phasor~` or `osc~` (driver `-S -emit-llvm`, `render-emit-mul`, `render-emit-ctx`):
@@ -59,6 +60,48 @@ instruction) and wasm32.
 
 Not covered by step 1: the phase inlet (inlet 1) keeps hvcc's rule in both modes; on thumbv7em the signal-rate pd form calls
 `rintf` per sample (FPv4-SP has no VRINT; not benchmarked).
+
+## Step 2 (cycle 105): `osc~` and `cos~` on Pd's cosine table
+
+Pd (`d_osc.c:182-193`, `d_osc.h` COSPERF / OSCPERF) reads a table of 2048+1 floats `cos(2*pi*i/2048)` (computed in double,
+stored to float, exact 1 / 0 / -1 at the quarter points) with linear interpolation, `f1 + frac * (f2 - f1)` in float. hvcc
+mode keeps hvcc's polynomial (`osc~`) and series (`cos~`), as D110 settles; pd mode uses Pd's table and rules.
+
+* **The table** is one private constant `[2049 x float]` global per module, `pdlang.pd_costab` (`kernels.rs`
+  `emit_pd_cos_table`, rodata: 8196 B). `build.rs` emits it when the patch is in pd mode and has an `osc~` or a `cos~`. Its
+  presence in the module is what selects Pd's kernels in every lowering that reads an osc~ or a cos~, including those in
+  `abi.rs` that call `osc_sample` directly, so no signature changes.
+* **`cos~`:** `t = in * 2048.f`, index = floor(t) mod 2048, fraction = t - floor(t), the lerp (`pd_cos_out`; floor by
+  `fptosi.sat` and a compare, no libm call). The lowering still builds hvcc's series tree (`resolve.rs`, `cos_expansion`);
+  `eval.rs` recognises its root by the series' own memo keys (`filters.rs` `cos_expansion_input`) and emits the table read of
+  the cos~'s input instead. pdlang's index is defined while |t| < 2^24, Pd's while |t| < 2^19.
+* **`osc~` phase.** Pd keeps the phase in table units as a double offset by 3*2^19, a 2^-32 grid = 2^-43 cycles, adds the float
+  product `in * conv` (`conv = 2048.f / sr`, which is 2^11 times step 1's `(float)(1./sr)`), and at the end of each 64-sample block
+  wraps it with `dphase + (UNITBIT32 * 2048 - UNITBIT32)`, a double near 3*2^30 whose ULP is 2^-21 table units: the phase is
+  rounded to 2^-32 cycles once per block. A pd-mode osc~ slot has 4 state words (`kernels.rs` `PD_OSC_WORDS`): the usual uint32
+  phase (2^-32 cycles; every other reader and writer, e.g. a phase message, sees only it), the 11 bits below it, the low 11 bits
+  of the constant increment (`inc` holds the bits above), and the sample count in the 64-sample block. Per sample: output from
+  the 43-bit phase (index = top 11 bits; fraction = the next 32 bits, rounded to float by `uitofp` like Pd's double), add the
+  step with carry, and after the 64th sample round to 2^-32 cycles (nearest, ties to even). All i32 arithmetic.
+* **Steps:** a constant frequency (`build.rs`) and a frequency on the run-time queue (`queue_gen.rs` `QStmt::SetInc`, a new
+  osc~ cell rule; `rt.rs` lists only phasor~ cells in `pd_cells`) take `freq_to_inc_pd_osc`: `rint((float)(f * conv) * 2^32)`
+  in table units, split into (inc, low 11 bits). A queue message updates `inc` only; the low 11 bits stay the creation
+  argument's (the queue cannot reach the osc~'s state), an error below 2^-32 cycles per sample after a frequency change.
+  A signal-rate frequency (`eval.rs` `Signal::OscSig`) splits `in * conv` per sample in float, exact, after removing whole
+  cycles, so any frequency works, including |f| >= sr/2 (Pd's double takes any step; hvcc's int conversion overflows).
+* **Left on hvcc's phase step:** a message-driven frequency on the **static schedule** (`loadbang -> [f( -> osc~`,
+  `rt.rs` `CtlOp::OscFreq`, not in this step's files): its increment is hvcc's truncated step, so its phase drifts from Pd's
+  (measured 81.82 dB at 1234.567 Hz / 48 kHz over 1 s); its output is Pd's table. The phase inlet (inlet 1) keeps hvcc's rule
+  in both modes, as in step 1.
+
+Measured (`harness/evidence/pdosc-cycle105/RESULTS.md`): pd mode is bit-identical to libpd on 25 of 43 renders (constant,
+signal-rate, queue-driven and phasor-driven osc~, cos~, the test-osc vector) and >= 90 dB on 10 more, where other objects
+differ slightly; the 8 below 90 dB are the static-schedule frequency above, Pd's 64-sample message tick (step 3) and two
+non-osc~ behaviours. hvcc mode: 448 of 448 IR comparisons identical on the 112 corpus rows with `osc~` / `cos~`. One `osc~`
+on thumbv7em: `.text` 232 -> 324 B, plus the 8196 B table in `.rodata`.
+
+Found on the way, not changed: pd mode still fuses `*~` -> `+~` into one `fma` (hvcc's `fma_replacement`, `plans.rs`), where
+Pd rounds twice; the FM unit test shows pdlang's osc~ is Pd's given that fused input.
 
 ## Where the later B105 steps plug in
 
