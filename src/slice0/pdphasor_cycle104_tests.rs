@@ -391,6 +391,9 @@ fn step_jit(opt: inkwell::OptimizationLevel) -> impl Fn(&[f32], &[u32]) -> Vec<u
     }
 }
 
+/// A [`step_jit`] map: (steps, phases) -> new phases.
+type StepFn = dyn Fn(&[f32], &[u32]) -> Vec<u32>;
+
 /// Where Pd's single-step arithmetic is the mod-2^32 rule: a finite step below 2^50 units (2^18
 /// cycles: the sum stays in UNITBIT32's binade [2^20, 2^21), unit 2^-32).
 fn in_pd_modular_range(x: f32) -> bool {
@@ -399,7 +402,7 @@ fn in_pd_modular_range(x: f32) -> bool {
 
 /// The step against Pd's double arithmetic from even and odd phases (0, 1, 2, 3, 2^31 +- 1,
 /// 2^32 - 1, 2^32 - 2): Pd rounds the sum's tie to even, so the parity matters.
-fn check_steps(f: &dyn Fn(&[f32], &[u32]) -> Vec<u32>, xs: &[f32], what: &str) -> usize {
+fn check_steps(f: &StepFn, xs: &[f32], what: &str) -> usize {
     let xs: Vec<f32> = xs
         .iter()
         .copied()
