@@ -11,7 +11,7 @@
 # something: `grep -n <pattern> <log> | head` or `sed -n A,Bp <log>`, never `cat`.
 set -u
 : "${KIROCREW_SCRATCH:?set KIROCREW_SCRATCH (this session scratch dir)}"
-[ $# -ge 1 ] || { sed -n 2,10p "$0"; exit 2; }
+[ $# -ge 1 ] || { sed -n 2,11p "$0"; exit 2; }
 here="$(cd "$(dirname "$0")" && pwd)"
 tier="$1"
 mkdir -p "$KIROCREW_SCRATCH/logs"
