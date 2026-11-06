@@ -332,7 +332,7 @@ These are refusals that already exist (control that the static schedule does not
 
 `llvm.rint.f32` + `fptosi` in pd mode's `osc~` / `phasor~` steps is replaced by an exact, call-free form (`lrint_f32` and,
 for the per-sample `osc~` split, `lrint_small_nonneg_i32` in `Project/src/slice0/kernels.rs`), proven equal on every f32
-and byte-identical on 180 pd-mode renders. Details, commands and the per-row table: `harness/evidence/pdcost-cycle108/RESULTS.md`.
+and byte-identical on 180 pd-mode renders (141 rows). Details, commands and the per-row table: `harness/evidence/pdcost-cycle108/RESULTS.md`.
 
 ```
 python3 harness/bench_pd.py --bin <master pdlang> --log harness/evidence/pdcost-cycle108/bench_master.log --json <json>
