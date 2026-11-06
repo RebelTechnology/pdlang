@@ -68,7 +68,7 @@ bash; the hvcc, FascinationMachine and library checkouts default to the maintain
 | Unit tests, failures only | `bash ci/test.sh [filter]` | under a minute warm |
 | pdlang vs hvcc on a few patches, native + wasm | `bash ci/probe.sh <rows-file \| patch.pd>...` | seconds to minutes |
 | pdlang vs vanilla Pd (libpd), report-only until D1 gates it | `bash ci/gate.sh pdref [--pdlang-arg=-fcompat=<mode>] [--rows FILE]` | long on the whole corpus (not timed here); `--rows` for a subset |
-| pd-mode crash check | `bash ci/gate.sh pdcheck` | minutes (not timed here) |
+| pdlib-mode crash check | `bash ci/gate.sh pdcheck` | minutes (not timed here) |
 | Benchmark (a number, not a gate) | `bash ci/gate.sh bench` | minutes (not timed here) |
 | Where an object is handled | `bash ci/where.sh <object>` | seconds |
 | A shell in the build container | `ci/container.sh shell` | — |

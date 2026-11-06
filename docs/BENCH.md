@@ -232,9 +232,9 @@ No runnable change → "before" == "after"; vs the cycle-6b accepted baseline
 the 0.11 intra-run spread and hvcc's own 0.77 drift — **run-to-run jitter, not a
 methodology effect.** Carried as-is, no "faster/slower" wording (C6).
 
-## pd-mode columns (cycle 107)
+## pdlib-mode columns (cycle 107)
 
-Task 107.3 (B105 (d) and (m), G4): what pd mode (`-fcompat=pdlib`, decision D110) costs before D110 makes it the
+Task 107.3 (B105 (d) and (m), G4): what pdlib mode (`-fcompat=pdlib`, decision D110) costs before D110 makes it the
 default. This is a measurement only (D19: tracked, not blocked). It makes no claim beyond the numbers below (C6).
 
 ### Method
@@ -254,7 +254,7 @@ default. This is a measurement only (D19: tracked, not blocked). It makes no cla
 - **ns/sample** means wall ns per output frame (one 48 kHz sample period), for all channels together. The libpd column also de-interleaves libpd's output inside the timed loop: about 128 copies per block, which is small next to these numbers.
 - **Oracle check.** Run once per row on the first render: snr(hvcc-O2, pdlang-hvcc) and snr(libpd, pdlang-pd), in dB, worst channel. It is reported, never gated.
 - **ARM `.text`.** Bytes from `arm-none-eabi-size -A`, summing every `.text*` section. pdlang uses `pdlang -c --target=thumbv7em-none-eabihf [-fcompat=pdlib]` (the patch and pdlang's runtime). hvcc compiles every generated `.c` / `.cpp` with `arm-none-eabi-gcc/g++ -O2 -DHV_SIMD_NONE` and `control_vectors.ARM_FLAGS` (Cortex-M4F, hard float). The table shows hvcc's total, with the patch part (`Heavy_heavy*`) in parentheses. Neither side includes a host main.
-- **`rintf` on thumbv7em.** The runner lists the `R_ARM_THM_CALL` relocations per function (`objdump -dr`) of the pd-mode ARM object and checks for `vrint*` instructions. It also counts newlib's `rintf` in the libm.a the link would use.
+- **`rintf` on thumbv7em.** The runner lists the `R_ARM_THM_CALL` relocations per function (`objdump -dr`) of the pdlib-mode ARM object and checks for `vrint*` instructions. It also counts newlib's `rintf` in the libm.a the link would use.
 - **Host.** A shared 16-core x86-64 dev box, while other loop workers were running. Treat these as informative numbers with that noise included.
 
 ### Command
@@ -273,7 +273,7 @@ The patch set has 18 rows:
 
 - hvcc's `tests/pd/signal/test-osc.pd`.
 - All 10 of hvcc's `tests/pd/speed/*.pd`. None of them takes host input.
-- One `harness/corpus.txt` row per pd-mode kernel: `phasor~` (`verbatim_test-wrap`), `osc~` (`d1_dac2`), `cos~` (`j2_cos_hip`), `noise~` (`verbatim_test-noise`), `delread~` (`p2_tiny`), a static-schedule `del` -> `sig~` (`r4_sig_bp_step`) and a run-time queue `metro` (`r50_07_tabread_in_queue`). The `metro` row is the only `metro` row in `corpus.txt`. Its metro drives a `tabread` -> `print`, not the audio.
+- One `harness/corpus.txt` row per pdlib-mode kernel: `phasor~` (`verbatim_test-wrap`), `osc~` (`d1_dac2`), `cos~` (`j2_cos_hip`), `noise~` (`verbatim_test-noise`), `delread~` (`p2_tiny`), a static-schedule `del` -> `sig~` (`r4_sig_bp_step`) and a run-time queue `metro` (`r50_07_tabread_in_queue`). The `metro` row is the only `metro` row in `corpus.txt`. Its metro drives a `tabread` -> `print`, not the audio.
 
 `line~` is not in the set as its own row. Rule L lands with w1-linel this cycle, so `line~` rows should be re-run after that merge.
 
@@ -310,36 +310,36 @@ There was an earlier run at 047a0932, before the `rintf` call-site and `.text`-s
 - `test-01-fire`: `` `random` (node 2097153): value computation is not modelled by the static loadbang ``
 - `test-02-fire`: `` `moses` (node 24): value computation is not modelled by the static loadbang schedule ``
 
-These are refusals that already exist (control that the static schedule does not model). They are not a pd-mode issue.
+These are refusals that already exist (control that the static schedule does not model). They are not a pdlib-mode issue.
 
 ### Readings (measurements only)
 
-- **pd mode slower than hvcc mode by more than the spread** (pdlang-pd > pdlang-hvcc x (1 + both spreads)), 6 rows:
-  - Every row with `osc~`: `test-osc` 1.80x, `speed/test-14-obj-osc` 4.17x, `d1_dac2` 1.81x, `p2_tiny` (`osc~` -> `delread~`) 1.05x, and `r50_07_tabread_in_queue` (`osc~ 440`) 1.67x. The kernel is pd-mode `osc~`: Pd's 2048-point cosine table and its phase handling, with 4 state words per `osc~` slot (`docs/DESIGN-compat.md`, step 2). This bench does not split the cost between the two.
+- **pdlib mode slower than hvcc mode by more than the spread** (pdlang-pd > pdlang-hvcc x (1 + both spreads)), 6 rows:
+  - Every row with `osc~`: `test-osc` 1.80x, `speed/test-14-obj-osc` 4.17x, `d1_dac2` 1.81x, `p2_tiny` (`osc~` -> `delread~`) 1.05x, and `r50_07_tabread_in_queue` (`osc~ 440`) 1.67x. The kernel is pdlib-mode `osc~`: Pd's 2048-point cosine table and its phase handling, with 4 state words per `osc~` slot (`docs/DESIGN-compat.md`, step 2). This bench does not split the cost between the two.
   - `speed/test-03-fire` (no `osc~`; `noise~`, filters, `clip~`) is 1.010x, just above its 0.3% + 0.2% spread.
-  - `cos~` alone (`j2_cos_hip`, `phasor~` -> `cos~`) is 0.89x, so faster in pd mode. `phasor~`, `delread~` without `osc~`, `del` -> `sig~`, `+~`, `*~`, `lop~` and `bp~` are within the spread. `noise~` is 0.43x (pd mode faster).
-  - On `speed/test-14-obj-osc`, pd mode is also slower than hvcc -O2 (268 vs 249 ns) and than libpd (3.89x). hvcc mode is the fastest column there (64 ns).
+  - `cos~` alone (`j2_cos_hip`, `phasor~` -> `cos~`) is 0.89x, so faster in pdlib mode. `phasor~`, `delread~` without `osc~`, `del` -> `sig~`, `+~`, `*~`, `lop~` and `bp~` are within the spread. `noise~` is 0.43x (pdlib mode faster).
+  - On `speed/test-14-obj-osc`, pdlib mode is also slower than hvcc -O2 (268 vs 249 ns) and than libpd (3.89x). hvcc mode is the fastest column there (64 ns).
 - **pdlang hvcc mode vs hvcc -O2**: pdlang is at or below hvcc on every row it builds. `speed/test-15-obj-lop` is equal within the spread. `p2_tiny`'s hvcc number has a 79.7% spread and is noisy.
-- **pdlang pd mode vs libpd**: pdlang-pd is below libpd on 13 of the 15 rows it builds. It is above libpd on `speed/test-11-obj-bp` (1.57x) and `speed/test-14-obj-osc` (3.89x). On `bp~`, hvcc mode costs the same (174 ns), and `docs/DESIGN-compat.md` gives pd mode no `bp~` rule (snr pd 70 dB), so that gap is pdlang's `bp~` against Pd's, not a pd-mode cost.
-- **ARM `.text`**: pd mode is larger than hvcc mode on 11 of the 15 rows that build, and equal on 4 (`+~`, `*~`, `bp~`, `lop~`). The largest difference is `speed/test-14-obj-osc`: 12454 vs 4118 bytes. pdlang's object is smaller than hvcc's total on all 15 rows in both modes. Against hvcc's patch part alone (`Heavy_heavy*`, without hvcc's runtime), it is smaller on 15 of 15 rows in hvcc mode and 14 of 15 in pd mode. The exception is `speed/test-14-obj-osc` in pd mode: 12454 B against a 5888 B patch part (15848 B total).
-- **`rintf` on thumbv7em (B105 (d))**: it is a **library call**, not an instruction. The pd-mode objects have no `vrint*` instruction (Cortex-M4's FPv4-SP has none). They call newlib's `rintf`, which is 56 instructions in `thumb/v7e-m+fp/hard/libm.a` (a static count, not cycles). Where the calls are:
+- **pdlang pdlib mode vs libpd**: pdlang-pd is below libpd on 13 of the 15 rows it builds. It is above libpd on `speed/test-11-obj-bp` (1.57x) and `speed/test-14-obj-osc` (3.89x). On `bp~`, hvcc mode costs the same (174 ns), and `docs/DESIGN-compat.md` gives pdlib mode no `bp~` rule (snr pd 70 dB), so that gap is pdlang's `bp~` against Pd's, not a pdlib-mode cost.
+- **ARM `.text`**: pdlib mode is larger than hvcc mode on 11 of the 15 rows that build, and equal on 4 (`+~`, `*~`, `bp~`, `lop~`). The largest difference is `speed/test-14-obj-osc`: 12454 vs 4118 bytes. pdlang's object is smaller than hvcc's total on all 15 rows in both modes. Against hvcc's patch part alone (`Heavy_heavy*`, without hvcc's runtime), it is smaller on 15 of 15 rows in hvcc mode and 14 of 15 in pdlib mode. The exception is `speed/test-14-obj-osc` in pdlib mode: 12454 B against a 5888 B patch part (15848 B total).
+- **`rintf` on thumbv7em (B105 (d))**: it is a **library call**, not an instruction. The pdlib-mode objects have no `vrint*` instruction (Cortex-M4's FPv4-SP has none). They call newlib's `rintf`, which is 56 instructions in `thumb/v7e-m+fp/hard/libm.a` (a static count, not cycles). Where the calls are:
   - **With a constant frequency, `rintf` is only in `pdlang_init`:** 1 or 2 call sites on `test-osc`, `d1_dac2`, `j2_cos_hip`, `verbatim_test-wrap` (`phasor~`), `p2_tiny` and `r50_07`.
   - **`speed/test-14-obj-osc` has 50 call sites in `pdlang_process`.** That patch chains `osc~` into `osc~`, so the frequencies are signals.
   - The per-sample cost of those calls on a Cortex-M4 is **not measured**: there is no target hardware or cycle-accurate simulator here.
-  - Other helper calls in pd-mode `pdlang_process`: `fminf` / `fmaxf` (`clip~`, test-03-fire), `floorf` (`wrap~`), and the soft-double `__aeabi_dadd` / `__aeabi_dcmplt` on `r4_sig_bp_step` and `r50_07`. Pd-mode message timing keeps Pd's time in f64 (`docs/DESIGN-pd-ticks.md`, rule X). The hvcc-mode objects of those two rows have no call in `pdlang_process`. (For `r50_07`, the queue's `pdlang_q_t0` calls `fmaxf`.)
+  - Other helper calls in pdlib-mode `pdlang_process`: `fminf` / `fmaxf` (`clip~`, test-03-fire), `floorf` (`wrap~`), and the soft-double `__aeabi_dadd` / `__aeabi_dcmplt` on `r4_sig_bp_step` and `r50_07`. Pd-mode message timing keeps Pd's time in f64 (`docs/DESIGN-pd-ticks.md`, rule X). The hvcc-mode objects of those two rows have no call in `pdlang_process`. (For `r50_07`, the queue's `pdlang_q_t0` calls `fmaxf`.)
 
-### Cycle 108: call-free rounding of pd mode's phase grids (task 108.3, B105 (d) follow-up)
+### Cycle 108: call-free rounding of pdlib mode's phase grids (task 108.3, B105 (d) follow-up)
 
-`llvm.rint.f32` + `fptosi` in pd mode's `osc~` / `phasor~` steps is replaced by an exact, call-free form (`lrint_f32` and,
+`llvm.rint.f32` + `fptosi` in pdlib mode's `osc~` / `phasor~` steps is replaced by an exact, call-free form (`lrint_f32` and,
 for the per-sample `osc~` split, `lrint_small_nonneg_i32` in `src/slice0/kernels.rs`), proven equal on every f32
-and byte-identical on 180 pd-mode renders (141 rows). Details, commands and the per-row table: `harness/evidence/pdcost-cycle108/RESULTS.md`.
+and byte-identical on 180 pdlib-mode renders (141 rows). Details, commands and the per-row table: `harness/evidence/pdcost-cycle108/RESULTS.md`.
 
 ```
 python3 harness/bench_pd.py --bin <master pdlang> --log harness/evidence/pdcost-cycle108/bench_master.log --json <json>
 python3 harness/bench_pd.py --bin <branch pdlang> --log harness/evidence/pdcost-cycle108/bench_branch.log --json <json>
 ```
 
-| row | pd-mode ns/s master / branch | pd/hvcc-mode | ARM .text pd (object) | `rintf` calls |
+| row | pdlib-mode ns/s master / branch | pd/hvcc-mode | ARM .text pd (object) | `rintf` calls |
 |---|---|---|---|---|
 | speed/test-14-obj-osc | 268.43 / 273.11 | 4.166 / 4.238 | 12454 / 12770 | 51 / 0 |
 | test-osc | 4.08 / 4.08 | 1.802 / 1.801 | 516 / 600 | 2 / 0 |
@@ -347,20 +347,20 @@ python3 harness/bench_pd.py --bin <branch pdlang> --log harness/evidence/pdcost-
 | verbatim_test-wrap (`phasor~`) | 1.09 / 1.08 | 1.000 / 0.999 | 212 / 264 | 1 / 0 |
 | j2_cos_hip (`cos~`) | 4.29 / 4.28 | 0.894 / 0.893 | 624 / 700 | 2 / 0 |
 
-- **thumbv7em:** no pd-mode object references `rintf` any more, so newlib's 180-byte `rintf` is not linked. Counting it,
-  linked pd-mode size goes down on every row except test-14 (+136 B, +1.1%). The object grows because the init / message-time
+- **thumbv7em:** no pdlib-mode object references `rintf` any more, so newlib's 180-byte `rintf` is not linked. Counting it,
+  linked pdlib-mode size goes down on every row except test-14 (+136 B, +1.1%). The object grows because the init / message-time
   (wide) sites inline the rounding (about 50-80 B each). Cortex-M4 cycles are **not measured** (no hardware).
 - **x86-64 native: no gain.** LLVM already folds `fptosi(rint)` into one `vcvtss2si` for the host CPU, so master paid no call.
   The branch's 3-instruction split makes test-14 1.7% slower. hvcc mode is unchanged (IR identical on 2025/2025 emits).
-- What is left of pd mode's `osc~` cost on x86-64 (test-14: 273 vs 64 ns/sample) is not the rounding: it is the 4-word phase
+- What is left of pdlib mode's `osc~` cost on x86-64 (test-14: 273 vs 64 ns/sample) is not the rounding: it is the 4-word phase
   slot with its block-end rounding, the float split of the step and the 2048-point table read and lerp.
 
-## What pd mode's `osc~` cost is made of (cycle 109)
+## What pdlib mode's `osc~` cost is made of (cycle 109)
 
-Measurement only (no compiler change): five variants of master's pd-mode `osc~`, each removing or replacing one part, benched
+Measurement only (no compiler change): five variants of master's pdlib-mode `osc~`, each removing or replacing one part, benched
 with `harness/bench_pd.py` on 4 rows. Details, patches, commands and logs: `harness/evidence/pdcost-cycle109/RESULTS.md`.
 
-| row | pd mode (master) | no block-end rounding (v1) | exact i64 split (v3) | 1-word phase + Pd table (v5) | hvcc mode |
+| row | pdlib mode (master) | no block-end rounding (v1) | exact i64 split (v3) | 1-word phase + Pd table (v5) | hvcc mode |
 |---|---|---|---|---|---|
 | speed/test-14-obj-osc ns/sample | 273.16 | 207.60 | 159.21 | 48.44 | 64.43 |
 | d1_dac2 ns/sample | 2.24 | 1.50 | 2.24 | 1.10 | 1.24 |
@@ -370,5 +370,5 @@ with `harness/bench_pd.py` on 4 rows. Details, patches, commands and logs: `harn
   block-end rounding. Pd's table read and lerp is cheaper than hvcc's polynomial (hvcc's polynomial on pd's phase: 313.52).
 - For |f| >= sr/512 Pd's f32 step has no bits below 2^-32 cycles, so a 1-word phase is exact there (v1 and v5 match libpd
   exactly on d1_dac2 and test-osc); test-14's chained oscillators run at |f| <= 1 Hz, where it is not (v5: 98.15 dB).
-- Native x86-64 only for ns; Cortex-M cycles are not measured (no hardware). Every pd-mode object also carries the
+- Native x86-64 only for ns; Cortex-M cycles are not measured (no hardware). Every pdlib-mode object also carries the
   8196-byte cosine table in `.rodata`.

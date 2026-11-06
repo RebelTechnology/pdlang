@@ -164,7 +164,7 @@ Under `-fcompat=pdlib` (`patch.compat`, `docs/DESIGN-compat.md`) `delread~` foll
 `src/d_delay.c`, `src/d_ugen.c`). hvcc mode (the default) is unchanged: its IR equals master's on 71 rows
 (`harness/evidence/pddelay-cycle105/irdiff-summary.hook.txt`). Code: `src/slice0/delay.rs` (`pd_*`,
 `PdRead`, `DelayTable::pd`); the init IR is called from `build.rs` by `harness/evidence/pddelay-cycle105/build-rs-hook.patch`,
-which also sets `PD_DELAY_LOWERED = true`. Until that patch is applied, pd mode keeps hvcc's delay rules.
+which also sets `PD_DELAY_LOWERED = true`. Until that patch is applied, pdlib mode keeps hvcc's delay rules.
 
 **The rule.** With `n` = 64 (the root block):
 - Line length `c_n = round_up4(max(1, (int)(ms * sr * 0.001f))) + n` (`sigdelwrite_update`, `d_delay.c:41-44`, float32).
@@ -200,7 +200,7 @@ does. On thumbv7em that is `__aeabi_f2d` / `__aeabi_dmul` / `__aeabi_d2f` at ini
 - a signal connection from a `~` class pdlang does not know as signal-only, in the writer's input chain.
 - a writer Pd runs first whose reader pdlang reads before the write (a guard: no known patch).
 
-**Not covered (hvcc rules kept in pd mode):** a line also read by `vd~` / `delread4~` (it keeps hvcc's buffer, so its
+**Not covered (hvcc rules kept in pdlib mode):** a line also read by `vd~` / `delread4~` (it keeps hvcc's buffer, so its
 `delread~` keeps hvcc's rules, including the 0 ms refusal); delay-time messages into `delread~` (still refused in both
 modes); `delwrite~` with 0 or no length (still refused).
 

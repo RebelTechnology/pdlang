@@ -12,6 +12,9 @@ fixed its shape; operator decision K2 (2026-11-06) sets three modes, `hvcc|pdlib
   mode.
 * `pdlang` (not yet accepted; D1 step 2) will be `pdlib` with faster kernels that are virtually indistinguishable from libpd,
   each deviation listed in this document. It becomes the default in a later D1 step; until then the default stays `hvcc`.
+* Known leftover of the rename: a few existing refusal texts (the `pipe` refusals in `control/qsim.rs`, the `delread~`
+  refusals in `slice0/delay.rs`) still say `under -fcompat=pd`; diagnostics are an interface, so they change only in a task
+  that says so.
 
 The measured differences are in `docs/RESEARCH-pd-vs-hvcc-kernels.md`. The parser's `pdtree::Compat` is a separate, internal
 axis (how a `.pd` file is read) and is not part of this switch.
@@ -40,7 +43,7 @@ outputs the fraction rounded to the nearest float (which can be exactly 1.0f), t
 `conv = (float)(1./sr)`; the double add rounds that step to the nearest 2^-32 unit. hvcc truncates the step toward zero and
 outputs the top 23 bits, truncated.
 
-pd mode keeps hvcc's 4-byte uint32 phase (one IR for every target, no double arithmetic per sample, G2) and changes the two
+pdlib mode keeps hvcc's 4-byte uint32 phase (one IR for every target, no double arithmetic per sample, G2) and changes the two
 roundings:
 
 * **Step:** `inc = rint((float)(f * (float)(1/sr)) * 2^32)` mod 2^32 (`kernels.rs` `freq_to_inc_pd`, `pd_conv32`, `pd_step`).
@@ -73,7 +76,7 @@ phase's low bit and takes a tie (`x` = k + 1/2) to the neighbour that makes the 
 without it, inf with it). Beyond 8192 * sr, non-finite input, and a constant or message frequency with a tie step reached on an
 odd phase are not matched (the last as in the Ties paragraph); evidence `harness/evidence/pdphasor-cycle109/RESULTS.md`.
 
-Measured (`harness/evidence/pdcompat-cycle104/RESULTS.md`): pd mode is bit-identical to libpd on all 52 rows of the cycle-103
+Measured (`harness/evidence/pdcompat-cycle104/RESULTS.md`): pdlib mode is bit-identical to libpd on all 52 rows of the cycle-103
 phasor~ sweep (hvcc mode: 25 rows below 90 dB, down to 8.76 dB); emits and links for thumbv7em-none-eabihf (no `.f64`
 instruction) and wasm32.
 
@@ -84,10 +87,10 @@ Not covered by step 1: the phase inlet (inlet 1) keeps hvcc's rule in both modes
 
 Pd (`d_osc.c:182-193`, `d_osc.h` COSPERF / OSCPERF) reads a table of 2048+1 floats `cos(2*pi*i/2048)` (computed in double,
 stored to float, exact 1 / 0 / -1 at the quarter points) with linear interpolation, `f1 + frac * (f2 - f1)` in float. hvcc
-mode keeps hvcc's polynomial (`osc~`) and series (`cos~`), as D110 settles; pd mode uses Pd's table and rules.
+mode keeps hvcc's polynomial (`osc~`) and series (`cos~`), as D110 settles; pdlib mode uses Pd's table and rules.
 
 * **The table** is one private constant `[2049 x float]` global per module, `pdlang.pd_costab` (`kernels.rs`
-  `emit_pd_cos_table`, rodata: 8196 B). `build.rs` emits it when the patch is in pd mode and has an `osc~` or a `cos~`. Its
+  `emit_pd_cos_table`, rodata: 8196 B). `build.rs` emits it when the patch is in pdlib mode and has an `osc~` or a `cos~`. Its
   presence in the module is what selects Pd's kernels in every lowering that reads an osc~ or a cos~, including those in
   `abi.rs` that call `osc_sample` directly, so no signature changes.
 * **`cos~`:** `t = in * 2048.f`, index = floor(t) mod 2048, fraction = t - floor(t), the lerp (`pd_cos_out`; floor by
@@ -97,7 +100,7 @@ mode keeps hvcc's polynomial (`osc~`) and series (`cos~`), as D110 settles; pd m
 * **`osc~` phase.** Pd keeps the phase in table units as a double offset by 3*2^19, a 2^-32 grid = 2^-43 cycles, adds the float
   product `in * conv` (`conv = 2048.f / sr`, which is 2^11 times step 1's `(float)(1./sr)`), and at the end of each 64-sample block
   wraps it with `dphase + (UNITBIT32 * 2048 - UNITBIT32)`, a double near 3*2^30 whose ULP is 2^-21 table units: the phase is
-  rounded to 2^-32 cycles once per block. A pd-mode osc~ slot has 4 state words (`kernels.rs` `PD_OSC_WORDS`): the usual uint32
+  rounded to 2^-32 cycles once per block. A pdlib-mode osc~ slot has 4 state words (`kernels.rs` `PD_OSC_WORDS`): the usual uint32
   phase (2^-32 cycles; every other reader and writer, e.g. a phase message, sees only it), the 11 bits below it, the low 11 bits
   of the constant increment (`inc` holds the bits above), and the sample count in the 64-sample block. Per sample: output from
   the 43-bit phase (index = top 11 bits; fraction = the next 32 bits, rounded to float by `uitofp` like Pd's double), add the
@@ -113,13 +116,13 @@ mode keeps hvcc's polynomial (`osc~`) and series (`cos~`), as D110 settles; pd m
   (measured 81.82 dB at 1234.567 Hz / 48 kHz over 1 s); its output is Pd's table. The phase inlet (inlet 1) keeps hvcc's rule
   in both modes, as in step 1.
 
-Measured (`harness/evidence/pdosc-cycle105/RESULTS.md`): pd mode is bit-identical to libpd on 25 of 43 renders (constant,
+Measured (`harness/evidence/pdosc-cycle105/RESULTS.md`): pdlib mode is bit-identical to libpd on 25 of 43 renders (constant,
 signal-rate, queue-driven and phasor-driven osc~, cos~, the test-osc vector) and >= 90 dB on 10 more, where other objects
 differ slightly; the 8 below 90 dB are the static-schedule frequency above, Pd's 64-sample message tick (step 3) and two
 non-osc~ behaviours. hvcc mode: 448 of 448 IR comparisons identical on the 112 corpus rows with `osc~` / `cos~`. One `osc~`
 on thumbv7em: `.text` 232 -> 324 B, plus the 8196 B table in `.rodata`.
 
-Found on the way, not changed: pd mode still fuses `*~` -> `+~` into one `fma` (hvcc's `fma_replacement`, `plans.rs`), where
+Found on the way, not changed: pdlib mode still fuses `*~` -> `+~` into one `fma` (hvcc's `fma_replacement`, `plans.rs`), where
 Pd rounds twice; the FM unit test shows pdlang's osc~ is Pd's given that fused input.
 
 ## Step 5 (cycle 106): `noise~` on Pd's generator and seeding
@@ -133,7 +136,7 @@ per-build `random`.
 
 Under `-fcompat=pdlib`:
 - `eval.rs` (`Signal::Noise`) lowers Pd's recurrence and scaling. It is selected by named metadata `pdlang.pd_noise`
-  (`PD_NOISE_MD`) that `build.rs` adds to a pd-mode module with a noise~ slot, so the slot list passed through
+  (`PD_NOISE_MD`) that `build.rs` adds to a pdlib-mode module with a noise~ slot, so the slot list passed through
   `abi.rs` keeps its type. The metadata emits no code.
 - `build.rs` ranks noise~s in Pd's creation order (the file's `#X obj` order: node index for a flat patch, the file
   position in `Patch::nesting` when sub-patches are flattened, since flattening numbers a sub-patch's nodes after its
@@ -143,7 +146,7 @@ Under `-fcompat=pdlib`:
 - Limit: pdlang models a fresh Pd process creating this patch's noise~s first; a Pd process that created noise~s
   before (another patch) continues the counter.
 
-`harness/pdref.py` in pd mode gives a noise~ row's pdlang render no `--noise-seed=` and bands the row by sample-wise SNR
+`harness/pdref.py` in pdlib mode gives a noise~ row's pdlang render no `--noise-seed=` and bands the row by sample-wise SNR
 (its Pd renders are reproducible: one patch per driver process). Measured: the fresh probes are bit-identical to libpd
 (one and two noise~s, a sub-patch between two, noise~ unfiltered); of the 31 corpus noise~ renders 14 are inf, 13 are
 >= 90 dB (filters that keep hvcc's arithmetic) and 4 are below 60 dB for causes outside noise~ (their noise-free
