@@ -342,7 +342,11 @@ fn pd_mode_message_osc_after_del_keeps_phase() {
         let t = 13.3 * sr / 1000.0;
         let sw = (t / 64.0).floor() as usize * 64;
         let want = pd_osc_ref(&|i| if i < sw { f0 } else { f1 }, sr, n);
-        assert_bits(&got, &want, &format!("[{}( del [{}( -> osc~ @{}", f0, f1, sr));
+        assert_bits(
+            &got,
+            &want,
+            &format!("[{}( del [{}( -> osc~ @{}", f0, f1, sr),
+        );
     }
 }
 

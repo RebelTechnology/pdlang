@@ -510,7 +510,13 @@ pub(super) fn emit_rt_ops<'ctx>(
                 builder.build_store(cl.kosc[kosc].2, cl.k[k]).unwrap();
                 if let Some(lo) = lo {
                     // The phase (words 0, 1) is kept: Pd's osc~ does not reset it.
-                    let slp = pd_osc_word(builder, i32t, oscs[cl.kosc[kosc].1].phase_ptr, 2, "pdosc_slp");
+                    let slp = pd_osc_word(
+                        builder,
+                        i32t,
+                        oscs[cl.kosc[kosc].1].phase_ptr,
+                        2,
+                        "pdosc_slp",
+                    );
                     builder.build_store(slp, cl.k[lo]).unwrap();
                 }
             }
