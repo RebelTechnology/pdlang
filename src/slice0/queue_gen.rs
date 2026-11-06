@@ -1363,7 +1363,8 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     let x = b
                         .build_load(f32t, qwc(b, self.base, w + 1, "pdls.vp"), "pdls.v")
                         .unwrap();
-                    b.build_store(qwc(b, self.base, w + 3, "pdls.tp"), x).unwrap();
+                    b.build_store(qwc(b, self.base, w + 3, "pdls.tp"), x)
+                        .unwrap();
                     b.build_store(qwc(b, self.base, w, "pdls.tlp"), i32t.const_zero())
                         .unwrap();
                     b.build_store(qwc(b, self.base, w + 6, "pdls.rtp"), i32t.const_zero())
@@ -1460,10 +1461,18 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         let llctx = self.module.get_context();
         let (i64t, f64t) = (llctx.i64_type(), llctx.f64_type());
         let lo = b
-            .build_int_z_extend(self.ldi(self.lay.sr64, &format!("{}srlo", nm)), i64t, "srlo64")
+            .build_int_z_extend(
+                self.ldi(self.lay.sr64, &format!("{}srlo", nm)),
+                i64t,
+                "srlo64",
+            )
             .unwrap();
         let hi = b
-            .build_int_z_extend(self.ldi(self.lay.sr64 + 1, &format!("{}srhi", nm)), i64t, "srhi64")
+            .build_int_z_extend(
+                self.ldi(self.lay.sr64 + 1, &format!("{}srhi", nm)),
+                i64t,
+                "srhi64",
+            )
             .unwrap();
         let hs = b
             .build_left_shift(hi, i64t.const_int(32, false), &format!("{}srhs", nm))

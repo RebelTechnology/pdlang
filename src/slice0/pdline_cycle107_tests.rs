@@ -94,17 +94,46 @@ fn bigorsmall_matches_m_pd_h() {
 fn model_matches_cycle103_line_model() {
     let r = |ms: f32, sr: f64, n: usize| model(sr, n, 0.0, &[Ev::Ramp(0, 1.0, ms)]);
     assert_bits(&r(100.0, 48000.0, 6400), &d!("c103_r100_48"), "100 ms @48k");
-    assert_bits(&r(100.0, 44100.0, 6400), &d!("c103_r100_44"), "100 ms @44.1k");
-    assert_bits(&r(10.5, 48000.0, 1024), &d!("c103_r10_5_48"), "10.5 ms @48k");
+    assert_bits(
+        &r(100.0, 44100.0, 6400),
+        &d!("c103_r100_44"),
+        "100 ms @44.1k",
+    );
+    assert_bits(
+        &r(10.5, 48000.0, 1024),
+        &d!("c103_r10_5_48"),
+        "10.5 ms @48k",
+    );
 }
 
 #[test]
 fn model_matches_pd_copy() {
     use Ev::*;
     let cases: Vec<(&str, f64, usize, f32, Vec<Ev>, Vec<f32>)> = vec![
-        ("r100_48", 48000.0, 6400, 0.0, vec![Ramp(0, 1.0, 100.0)], d!("r100_48")),
-        ("r100_44", 44100.0, 6400, 0.0, vec![Ramp(0, 1.0, 100.0)], d!("r100_44")),
-        ("r10_5_48", 48000.0, 1024, 0.0, vec![Ramp(0, 1.0, 10.5)], d!("r10_5_48")),
+        (
+            "r100_48",
+            48000.0,
+            6400,
+            0.0,
+            vec![Ramp(0, 1.0, 100.0)],
+            d!("r100_48"),
+        ),
+        (
+            "r100_44",
+            44100.0,
+            6400,
+            0.0,
+            vec![Ramp(0, 1.0, 100.0)],
+            d!("r100_44"),
+        ),
+        (
+            "r10_5_48",
+            48000.0,
+            1024,
+            0.0,
+            vec![Ramp(0, 1.0, 10.5)],
+            d!("r10_5_48"),
+        ),
         (
             "two_ramps",
             48000.0,
@@ -126,10 +155,22 @@ fn model_matches_pd_copy() {
             48000.0,
             4096,
             0.0,
-            vec![Ramp(0, 1.0, 50.0), Stop(20), Ramp(30, -1.0, 5.0), Ramp(40, 2.0, 0.0)],
+            vec![
+                Ramp(0, 1.0, 50.0),
+                Stop(20),
+                Ramp(30, -1.0, 5.0),
+                Ramp(40, 2.0, 0.0),
+            ],
             d!("stop"),
         ),
-        ("denormal", 48000.0, 1024, 1e-30, vec![Ramp(3, 1.0, 10.0)], d!("denormal")),
+        (
+            "denormal",
+            48000.0,
+            1024,
+            1e-30,
+            vec![Ramp(3, 1.0, 10.0)],
+            d!("denormal"),
+        ),
         (
             "to_tiny",
             48000.0,
@@ -138,7 +179,14 @@ fn model_matches_pd_copy() {
             vec![Ramp(0, 1.0, 1.0), Ramp(4, 1e-25, 2.0)],
             d!("to_tiny"),
         ),
-        ("r1_32", 32000.0, 512, 0.0, vec![Ramp(1, 1.0, 1.0)], d!("r1_32")),
+        (
+            "r1_32",
+            32000.0,
+            512,
+            0.0,
+            vec![Ramp(1, 1.0, 1.0)],
+            d!("r1_32"),
+        ),
         (
             "retarget7",
             44100.0,
@@ -204,32 +252,46 @@ fn static_line(del: Option<f32>, msg: &str) -> String {
         s.push_str("#X connect 0 0 1 0;\n");
         i = 2;
     }
-    s.push_str(&format!("#X msg 30 90 {};\n#X obj 30 120 line~;\n#X obj 30 150 dac~;\n", msg));
+    s.push_str(&format!(
+        "#X msg 30 90 {};\n#X obj 30 120 line~;\n#X obj 30 150 dac~;\n",
+        msg
+    ));
     s.push_str(&format!("#X connect {} 0 {} 0;\n", i - 1, i));
     s.push_str(&format!("#X connect {} 0 {} 0;\n", i, i + 1));
-    s.push_str(&format!("#X connect {} 0 {} 0;\n#X connect {} 0 {} 1;\n", i + 1, i + 2, i + 1, i + 2));
+    s.push_str(&format!(
+        "#X connect {} 0 {} 0;\n#X connect {} 0 {} 1;\n",
+        i + 1,
+        i + 2,
+        i + 1,
+        i + 2
+    ));
     s
 }
 
 /// The model's output for one message at Pd time `s` (rule T: its tick).
 fn model_at(sr: f64, n: usize, s: f64, v: f32, ms: Option<f32>) -> Vec<f32> {
     let k = crate::control::pd_effect(s, sr) / 64;
-    model(sr, n, 0.0, &[match ms {
-        Some(ms) => Ev::Ramp(k, v, ms),
-        None => Ev::Jump(k, v),
-    }])
+    model(
+        sr,
+        n,
+        0.0,
+        &[match ms {
+            Some(ms) => Ev::Ramp(k, v, ms),
+            None => Ev::Jump(k, v),
+        }],
+    )
 }
 
 #[test]
 fn pd_mode_static_line_matches_model() {
     let cases: &[(Option<f32>, f32, Option<f32>, f64, usize)] = &[
-        (Some(10.0), 1.0, Some(100.0), 48000.0, 480),   // t07
-        (Some(10.0), 1.0, Some(100.0), 48000.0, 37),    // t07 @37
-        (Some(10.0), 1.0, Some(100.0), 44100.0, 480),   // t08
-        (None, 1.0, Some(10.0), 48000.0, 480),          // t09
-        (Some(10.0), 1.0, Some(10.5), 48000.0, 480),    // t16
-        (Some(10.0), 1.0, None, 48000.0, 480),          // t18
-        (Some(0.3), -2.5, Some(1.0), 32000.0, 64),      // 1 ms @32k
+        (Some(10.0), 1.0, Some(100.0), 48000.0, 480), // t07
+        (Some(10.0), 1.0, Some(100.0), 48000.0, 37),  // t07 @37
+        (Some(10.0), 1.0, Some(100.0), 44100.0, 480), // t08
+        (None, 1.0, Some(10.0), 48000.0, 480),        // t09
+        (Some(10.0), 1.0, Some(10.5), 48000.0, 480),  // t16
+        (Some(10.0), 1.0, None, 48000.0, 480),        // t18
+        (Some(0.3), -2.5, Some(1.0), 32000.0, 64),    // 1 ms @32k
     ];
     for &(del, v, ms, sr, bs) in cases {
         let msg = match ms {
@@ -241,7 +303,11 @@ fn pd_mode_static_line_matches_model() {
         let got = jit_left(&text, CompatMode::Pd, sr, bs, n);
         let s = del.map_or(0.0, |d| crate::control::pd_time(0.0, d));
         let want = model_at(sr, n, s, v, ms);
-        assert_bits(&got, &want, &format!("{:?} [{}( @{} bs {}", del, msg, sr, bs));
+        assert_bits(
+            &got,
+            &want,
+            &format!("{:?} [{}( @{} bs {}", del, msg, sr, bs),
+        );
     }
 }
 
@@ -312,8 +378,15 @@ fn pd_mode_static_line_sequences_match_model() {
             ],
         );
         let ok = |w: &[f32]| (0..n).all(|i| got[i].to_bits() == w[i].to_bits());
-        assert!(ok(&a) || ok(&b), "sequence @{}: matches neither fan-out order", sr);
-        assert!(a != b, "the two orders must differ for the test to mean anything");
+        assert!(
+            ok(&a) || ok(&b),
+            "sequence @{}: matches neither fan-out order",
+            sr
+        );
+        assert!(
+            a != b,
+            "the two orders must differ for the test to mean anything"
+        );
     }
 }
 
@@ -349,7 +422,10 @@ fn pd_mode_queue_line_matches_model() {
         #X connect 6 0 7 0;\n\
         #X connect 6 0 7 1;\n";
     let i = ir(text, CompatMode::Pd);
-    assert!(i.contains("pdlang_q_run") && i.contains("qpdln"), "not the pd queue path");
+    assert!(
+        i.contains("pdlang_q_run") && i.contains("qpdln"),
+        "not the pd queue path"
+    );
     for &(sr, bs) in &[(48000.0, 64usize), (44100.0, 37), (32000.0, 480)] {
         let n = 64 * 200;
         let got = jit_left(text, CompatMode::Pd, sr, bs, n);

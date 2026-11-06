@@ -1043,7 +1043,11 @@ fn build_queue_with(
         span(&mut ext, *c, 1);
     }
     for c in sim.line_cell.values() {
-        span(&mut ext, *c, line_words(patch.compat == crate::pdparse::CompatMode::Pd));
+        span(
+            &mut ext,
+            *c,
+            line_words(patch.compat == crate::pdparse::CompatMode::Pd),
+        );
     }
     for c in sim.bp_cell.values() {
         span(&mut ext, c.0, 3);

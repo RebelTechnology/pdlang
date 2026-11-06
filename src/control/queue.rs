@@ -893,7 +893,11 @@ impl<'a> QMachine<'a> {
                 QStmt::LineSet { cell, v, ms } if self.p.pd => {
                     let c = *cell as usize;
                     let mut l = self.pd_line(c);
-                    l.msg(Self::val(loc, v), ms.as_ref().map(|m| Self::val(loc, m)), self.sr);
+                    l.msg(
+                        Self::val(loc, v),
+                        ms.as_ref().map(|m| Self::val(loc, m)),
+                        self.sr,
+                    );
                     self.set_pd_line(c, l);
                 }
                 QStmt::LineStop(cell) if self.p.pd => {

@@ -455,7 +455,12 @@ pub(super) fn pd_nticks_val_ir<'ctx>(
         .unwrap()
         .into_int_value();
     let z = builder
-        .build_int_compare(IntPredicate::EQ, n, i32t.const_zero(), &format!("{}_pdz", nm))
+        .build_int_compare(
+            IntPredicate::EQ,
+            n,
+            i32t.const_zero(),
+            &format!("{}_pdz", nm),
+        )
         .unwrap();
     builder
         .build_select(z, i32t.const_int(1, false), n, &format!("{}_pdn", nm))
@@ -497,10 +502,7 @@ pub(super) fn emit_pd_line_sample<'ctx>(
             .into_float_value()
     };
     let ldi = |p: PointerValue<'ctx>, s: &str| {
-        builder
-            .build_load(i32t, p, &n(s))
-            .unwrap()
-            .into_int_value()
+        builder.build_load(i32t, p, &n(s)).unwrap().into_int_value()
     };
     let sel_f = |c: IntValue<'ctx>, a: FloatValue<'ctx>, b: FloatValue<'ctx>, s: &str| {
         builder
@@ -650,7 +652,9 @@ pub(super) fn emit_rt_ops<'ctx>(
                 builder.build_store(tp, vv).unwrap();
                 builder.build_store(xp, vv).unwrap();
                 builder.build_store(np, i32t.const_zero()).unwrap();
-                builder.build_store(cl.line_pd[line][2], i32t.const_zero()).unwrap();
+                builder
+                    .build_store(cl.line_pd[line][2], i32t.const_zero())
+                    .unwrap();
             }
             RtOp::Stop { line } if !cl.line_pd.is_empty() => {
                 let [np, xp, _, tp] = cl.lines[line].1;
@@ -659,7 +663,9 @@ pub(super) fn emit_rt_ops<'ctx>(
                     .unwrap();
                 builder.build_store(tp, x).unwrap();
                 builder.build_store(np, i32t.const_zero()).unwrap();
-                builder.build_store(cl.line_pd[line][2], i32t.const_zero()).unwrap();
+                builder
+                    .build_store(cl.line_pd[line][2], i32t.const_zero())
+                    .unwrap();
             }
             RtOp::Ramp { line, v, k } => {
                 let [np, xp, mp, tp] = cl.lines[line].1;
@@ -1710,7 +1716,13 @@ pub(super) fn build_ctl_rt<'ctx>(
                         // Cycle 107 (rule L): line_tilde_float (d_ctl.c:164-178): ms <= 0 is a jump; a
                         // ramp's k is Pd's nticks (the kernel's retarget consumes it).
                         if crate::control::pd_line_is_ramp(ms) {
-                            k.push(pd_nticks_ir(module, builder, sr, ms, &format!("ctlk{}", k.len())));
+                            k.push(pd_nticks_ir(
+                                module,
+                                builder,
+                                sr,
+                                ms,
+                                &format!("ctlk{}", k.len()),
+                            ));
                             out.push(RtOp::Ramp {
                                 line,
                                 v,
