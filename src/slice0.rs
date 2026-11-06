@@ -760,3 +760,8 @@ mod pdosc_cycle105_tests;
 /// `-fcompat=pd` (docs/DESIGN-compat.md "Step 5").
 #[cfg(test)]
 mod pdnoise_cycle106_tests;
+
+/// Cycle 107 (w1-linel, B105 step 3 part 3): `line~` rule L (Pd's block ramp) under `-fcompat=pd`
+/// (docs/DESIGN-pd-ticks.md "Step 3 as built").
+#[cfg(test)]
+mod pdline_cycle107_tests;

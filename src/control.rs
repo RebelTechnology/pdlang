@@ -90,6 +90,9 @@ mod build_queue;
 pub use build_queue::*;
 mod hvinit;
 pub use hvinit::*;
+/// Cycle 107 (w1-linel): Pd's `line~` (rule L) for `-fcompat=pd`.
+mod pdline;
+pub use pdline::*;
 /// Cycle 85 (w1-init): B95 / B58, the symbolatom text, `until <arg>`.
 #[cfg(test)]
 mod hvinit_cycle85_tests;
