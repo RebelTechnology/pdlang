@@ -312,6 +312,52 @@ pub(super) fn cos_expansion(cos_index: usize, input: Signal) -> Signal {
     Signal::Fma(cos_index, b(x9), sc(2.75573e-06_f32), sig(&s3))
 }
 
+/// Cycle 105 (B105 step 2): if `sig` is the root of a [`cos_expansion`] (its last `Fma`, keyed by
+/// the cos~ node, whose `x9` operand carries that cos~'s inner key), the cos~'s own input: the
+/// left operand of the `wrap~` subtraction. `None` for every other node. `-fcompat=pd` lowers
+/// such a root as Pd's table lookup of that input (`eval.rs`); the series nodes are not emitted.
+pub(super) fn cos_expansion_input<'a>(sig: &'a Signal) -> Option<&'a Signal> {
+    let Signal::Fma(ci, x9, _, _) = sig else {
+        return None;
+    };
+    let ci = *ci;
+    // Judge 105: an Fma keyed by a synthetic key (fan-in adds, unop expansions, near usize::MAX) is
+    // never a cos~ root, and `cos_inner_key` of such a key overflows (pd-mode panic on 10 corpus
+    // patches). A cos~ root keeps the cos~ node's own (small) parse index.
+    if ci >= usize::MAX / 256 {
+        return None;
+    }
+    if x9.node_index() != cos_inner_key(ci, 10) {
+        return None;
+    }
+    // x9 = x7 * x2, x7 = x5 * x2, x5 = x3 * x2, x3 = x * x2, x = c * 6.28319,
+    // c = |a| - 0.25, |a| = abs(a), a = w - 0.5, w = input - floor(input).
+    fn left(s: &Signal, key: usize) -> Option<&Signal> {
+        if s.node_index() != key {
+            return None;
+        }
+        match s {
+            Signal::Mul(_, l, _) | Signal::Sub(_, l, _) | Signal::Unary(_, _, l) => Some(&**l),
+            _ => None,
+        }
+    }
+    let left = |s: &'a Signal, j: usize| left(s, cos_inner_key(ci, j));
+    let walk = || -> Option<&Signal> {
+        let x7 = left(x9, 10)?;
+        let x5 = left(x7, 9)?;
+        let x3 = left(x5, 8)?;
+        let x = left(x3, 7)?;
+        let c = left(x, 5)?;
+        let ab = left(c, 4)?;
+        let a = left(ab, 3)?;
+        let w = left(a, 2)?;
+        left(w, 1)
+    };
+    // The keys are cos_expansion's own: a root whose body no longer has this shape is a
+    // lowering bug, never a silent fall-back to the series (C6).
+    Some(walk().unwrap_or_else(|| panic!("cos~ node {}: cos_expansion shape changed", ci)))
+}
+
 /// Resolve the right operand of a signal binop (`*~` / `+~` / `-~` / `/~` /
 /// `max~` / `min~`) from the parse: a scalar creation-arg if the node carries
 /// one (`*~ 0.5`, `-~ 0.5`, `/~ 2.0`, `max~ 0`), else a second signal on inlet 1

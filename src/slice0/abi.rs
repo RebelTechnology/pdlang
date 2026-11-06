@@ -339,6 +339,27 @@ pub(super) fn emit_block_loop<'ctx>(
             let bgo = ctx.append_basic_block(func, "ev.go");
             let bdone = ctx.append_basic_block(func, "ev.done");
             let nd = i32t.const_int(cl.ndisp as u64, false);
+            // Cycle 105 (B105 step 3 part 1, -fcompat=pd; docs/DESIGN-pd-ticks.md section 3 item 1): Pd's
+            // sched_tick (m_sched.c:365-390). At a tick start (`now & 63 == 0`) A += TPT, then every pending
+            // dispatch with Pd time s < A runs, in table order; at every other sample nothing is delivered.
+            let pd_a = if let Some(pdr) = cl.pd {
+                let btick = ctx.append_basic_block(func, "pd.tick");
+                let lo = builder
+                    .build_and(now_v, i32t.const_int(63, false), "pd.lo")
+                    .unwrap();
+                let at = builder
+                    .build_int_compare(IntPredicate::EQ, lo, i32t.const_zero(), "pd.at")
+                    .unwrap();
+                builder.build_conditional_branch(at, btick, bdone).unwrap();
+                builder.position_at_end(btick);
+                let a = load_f64(builder, pdr.a, "pd.a");
+                let tpt = load_f64(builder, pdr.tpt, "pd.tpt");
+                let a1 = builder.build_float_add(a, tpt, "pd.a1").unwrap();
+                store_f64(builder, pdr.a, a1);
+                Some(a1)
+            } else {
+                None
+            };
             builder.build_unconditional_branch(bcheck).unwrap();
             builder.position_at_end(bcheck);
             let e = builder
@@ -350,14 +371,28 @@ pub(super) fn emit_block_loop<'ctx>(
                 .unwrap();
             builder.build_conditional_branch(lt, bts, bdone).unwrap();
             builder.position_at_end(bts);
-            let tsp = ctl_elem(builder, cl.sts, e, "ev.tsp");
-            let tsv = builder
-                .build_load(i32t, tsp, "ev.tsv")
-                .unwrap()
-                .into_int_value();
-            let due = builder
-                .build_int_compare(IntPredicate::ULE, tsv, now_v, "ev.due")
-                .unwrap();
+            let due = if let Some(a1) = pd_a {
+                let f64t = ctx.f64_type();
+                // SAFETY: 0 <= e < ndisp (checked in ev.check), inside the constant table.
+                let sp =
+                    unsafe { builder.build_in_bounds_gep(f64t, cl.sts, &[e], "pd.sp") }.unwrap();
+                let sv = builder
+                    .build_load(f64t, sp, "pd.s")
+                    .unwrap()
+                    .into_float_value();
+                builder
+                    .build_float_compare(inkwell::FloatPredicate::OLT, sv, a1, "pd.due")
+                    .unwrap()
+            } else {
+                let tsp = ctl_elem(builder, cl.sts, e, "ev.tsp");
+                let tsv = builder
+                    .build_load(i32t, tsp, "ev.tsv")
+                    .unwrap()
+                    .into_int_value();
+                builder
+                    .build_int_compare(IntPredicate::ULE, tsv, now_v, "ev.due")
+                    .unwrap()
+            };
             builder.build_conditional_branch(due, bgo, bdone).unwrap();
             builder.position_at_end(bgo);
             let op = ctl_elem(builder, cl.ord, e, "ev.op");
@@ -1186,16 +1221,25 @@ pub(super) fn emit_ctx_process<'ctx>(
     let p_ctl: Option<CtlRt> = ctl.map(|cl| CtlRt {
         now: remap(cl.now),
         ev: remap(cl.ev),
-        sts: if cl.ndisp > 0 {
+        // Cycle 105: a pd-mode table is two constant globals (valid in every function), not state.
+        sts: if cl.pd.is_some() {
+            cl.sts
+        } else if cl.ndisp > 0 {
             remap(cl.sts)
         } else {
             remap(cl.now)
         },
-        ord: if cl.ndisp > 0 {
+        ord: if cl.pd.is_some() {
+            cl.ord
+        } else if cl.ndisp > 0 {
             remap(cl.ord)
         } else {
             remap(cl.now)
         },
+        pd: cl.pd.map(|p| PdTickRt {
+            a: remap(p.a),
+            tpt: remap(p.tpt),
+        }),
         ndisp: cl.ndisp,
         disp_ops: cl.disp_ops.clone(),
         lines: cl

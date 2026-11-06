@@ -278,11 +278,5 @@ fn pd_mode_queue_phasor_equals_pd() {
     }
 }
 
-/// osc~ stays hvcc's kernel in pd mode this cycle (B105 step 2 changes it).
-#[test]
-fn pd_mode_leaves_osc_alone() {
-    let text = phasor_pd(" 440").replace("phasor~", "osc~");
-    let a = jit(&text, CompatMode::Pd, 48000.0, 2);
-    let b = jit(&text, CompatMode::Hvcc, 48000.0, 2);
-    assert_bits(&a, &b, "osc~ pd vs hvcc mode");
-}
+// Cycle 105: B105 step 2 moved osc~ to Pd's table in pd mode; its tests are in
+// pdosc_cycle105_tests.rs (the cycle-104 `pd_mode_leaves_osc_alone` asserted the old rule).

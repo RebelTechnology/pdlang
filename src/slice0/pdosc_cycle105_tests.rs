@@ -1,0 +1,371 @@
+//! Cycle 105 (w1-osctab, B105 step 2, docs/DESIGN-compat.md "Step 2"): `osc~` and `cos~` on Pd
+//! 0.56's 2048-point cosine table under `-fcompat=pd`, against references that follow Pd's
+//! `d_osc.c` / `d_osc.h` (`cos_maketable`, OSCPERF with its double phase in table units offset by
+//! 3*2^19, COSPERF with `(double)(in * 2048.f)`), and hvcc mode unchanged.
+
+use super::*;
+use crate::pdparse::CompatMode;
+use inkwell::context::Context;
+
+const UNITBIT32: f64 = 1572864.0;
+
+/// `<src> -> dac~` (both inlets) with optional extra lines before it.
+fn to_dac(objs: &[&str], chain: &[(usize, usize)]) -> String {
+    let mut s = String::from("#N canvas 0 0 300 200 10;\n");
+    for (i, o) in objs.iter().enumerate() {
+        let y = 10 + 20 * i;
+        match o.strip_prefix("msg ") {
+            Some(m) => s.push_str(&format!("#X msg 23 {} {};\n", y, m)),
+            None => s.push_str(&format!("#X obj 23 {} {};\n", y, o)),
+        }
+    }
+    for (a, b) in chain {
+        s.push_str(&format!("#X connect {} 0 {} 0;\n", a, b));
+    }
+    let last = objs.len() - 1;
+    s.push_str(&format!("#X connect {} 0 {} 1;\n", last - 1, last));
+    s
+}
+
+/// JIT `pdlang_render` in `compat` mode at `sr`: `nblk` blocks of 64 frames (block-major L, R).
+fn jit(text: &str, compat: CompatMode, sr: f64, nblk: usize) -> Vec<f32> {
+    use inkwell::targets::{InitializationConfig, Target};
+    use inkwell::OptimizationLevel;
+    Target::initialize_native(&InitializationConfig::default()).expect("native target");
+    let ctx = Context::create();
+    let mut patch = pdparse::parse_patch(text).expect("parses");
+    patch.compat = compat;
+    let m = build_module_from_graph_opts(&ctx, "pdlang_graph", &patch, None, DEFAULT_MAX_SR)
+        .expect("builds");
+    m.verify().expect("verifies");
+    let ee = m
+        .create_jit_execution_engine(OptimizationLevel::None)
+        .expect("jit engine");
+    type RenderFn = unsafe extern "C" fn(*mut f32, f64, i32, i32);
+    let f = unsafe { ee.get_function::<RenderFn>("pdlang_render") }.expect("pdlang_render");
+    let mut out = vec![f32::NAN; 2 * 64 * nblk];
+    unsafe { f.call(out.as_mut_ptr(), sr, 64, nblk as i32) };
+    out
+}
+
+// The binding drops the module's temporaries before `ctx` (a tail expression would outlive it).
+#[allow(clippy::let_and_return)]
+fn ir(text: &str, compat: CompatMode) -> String {
+    let ctx = Context::create();
+    let mut patch = pdparse::parse_patch(text).expect("parses");
+    patch.compat = compat;
+    let m = build_module_from_graph_opts(&ctx, "pdlang_graph", &patch, None, DEFAULT_MAX_SR)
+        .expect("builds");
+    let s = m.print_to_string().to_string();
+    s
+}
+
+/// The left channel of a [`jit`] result.
+fn left(out: &[f32]) -> Vec<f32> {
+    out.chunks(128).flat_map(|b| b[..64].to_vec()).collect()
+}
+
+/// Pd's table, written out from `d_osc.c:182-193` independently of the code under test.
+fn pd_table() -> Vec<f32> {
+    let mut t = vec![0f32; 2049];
+    for (i, v) in t.iter_mut().enumerate() {
+        *v = (2.0 * std::f64::consts::PI * i as f64 / 2048.0).cos() as f32;
+    }
+    t[0] = 1.0;
+    t[2048] = 1.0;
+    t[512] = 0.0;
+    t[1536] = 0.0;
+    t[1024] = -1.0;
+    t
+}
+
+fn hi(d: f64) -> i32 {
+    (d.to_bits() >> 32) as u32 as i32
+}
+
+fn with_hi(d: f64, h: i32) -> f64 {
+    f64::from_bits(((h as u32 as u64) << 32) | (d.to_bits() & 0xffff_ffff))
+}
+
+/// Pd's OSCPERF: `inp(n)` the input sample n, blocks of 64, phase wrapped per block.
+fn pd_osc_ref(inp: &dyn Fn(usize) -> f32, sr: f64, n: usize) -> Vec<f32> {
+    let tab = pd_table();
+    let conv: f32 = 2048.0f32 / sr as f32;
+    let normhi = hi(UNITBIT32);
+    let normhi2 = hi(UNITBIT32 * 2048.0);
+    let mut phase = 0f64;
+    let mut out = Vec::with_capacity(n);
+    for b in 0..n / 64 {
+        let mut dphase = phase + UNITBIT32;
+        for j in 0..64 {
+            let tf = dphase;
+            dphase += (inp(b * 64 + j) * conv) as f64;
+            let idx = (hi(tf) & 2047) as usize;
+            let frac = (with_hi(tf, normhi) - UNITBIT32) as f32;
+            let (f1, f2) = (tab[idx], tab[idx + 1]);
+            out.push(f1 + frac * (f2 - f1));
+        }
+        let tf = with_hi(dphase + (UNITBIT32 * 2048.0 - UNITBIT32), normhi2);
+        phase = tf - UNITBIT32 * 2048.0;
+    }
+    out
+}
+
+/// Pd's COSPERF of one sample.
+fn pd_cos_ref(x: f32) -> f32 {
+    let tab = pd_table();
+    let tf = (x * 2048.0f32) as f64 + UNITBIT32;
+    let idx = (hi(tf) & 2047) as usize;
+    let frac = (with_hi(tf, hi(UNITBIT32)) - UNITBIT32) as f32;
+    tab[idx] + frac * (tab[idx + 1] - tab[idx])
+}
+
+fn snr(r: &[f32], c: &[f32]) -> f64 {
+    assert_eq!(r.len(), c.len());
+    let (mut s, mut e) = (0f64, 0f64);
+    for (a, b) in r.iter().zip(c) {
+        let d = *a as f64 - *b as f64;
+        s += (*a as f64) * (*a as f64);
+        e += d * d;
+    }
+    if e == 0.0 {
+        f64::INFINITY
+    } else {
+        10.0 * (s / e).log10()
+    }
+}
+
+const CASES: &[(f32, f64)] = &[
+    (440.0, 48000.0),
+    (1234.567, 44100.0),
+    (731.0, 48000.0),
+    (110.0, 44100.0),
+    (5000.0, 48000.0),
+    (-300.0, 48000.0),
+];
+
+/// Low frequencies, whose step has bits below 2^-32 cycles (Pd's grid is 2^-43).
+const LOW: &[(f32, f64)] = &[
+    (3.0, 48000.0),
+    (0.5, 44100.0),
+    (20.0, 48000.0),
+    (-7.25, 44100.0),
+];
+
+/// At or above sr/2 (signal-rate only: Pd takes any step, corpus row o3_neg_hi).
+const HIGH: &[(f32, f64)] = &[(30000.0, 48000.0), (-50000.0, 44100.0), (24000.0, 48000.0)];
+
+fn assert_bits(got: &[f32], want: &[f32], what: &str) {
+    assert_eq!(got.len(), want.len());
+    for (i, (g, w)) in got.iter().zip(want).enumerate() {
+        assert_eq!(
+            g.to_bits(),
+            w.to_bits(),
+            "{} sample {}: got {} want {}",
+            what,
+            i,
+            g,
+            w
+        );
+    }
+}
+
+#[test]
+fn table_matches_pd_formula() {
+    let t = kernels::pd_cos_table_values();
+    assert_eq!(t.len(), 2049);
+    for (i, want) in [
+        (0, 1.0f32),
+        (512, 0.0),
+        (1024, -1.0),
+        (1536, 0.0),
+        (2048, 1.0),
+    ] {
+        assert_eq!(t[i].to_bits(), want.to_bits(), "quarter point {}", i);
+    }
+    let r = pd_table();
+    for i in [
+        1usize, 2, 3, 100, 255, 256, 511, 513, 700, 1023, 1025, 1500, 2000, 2047,
+    ] {
+        assert_eq!(t[i].to_bits(), r[i].to_bits(), "index {}", i);
+    }
+    // cos(2*pi*256/2048) = sqrt(1/2), rounded to float.
+    assert_eq!(t[256], std::f32::consts::FRAC_1_SQRT_2);
+}
+
+#[test]
+fn hvcc_mode_ir_has_no_table_and_is_the_default() {
+    let osc = to_dac(&["osc~ 440", "dac~"], &[(0, 1)]);
+    let cos = to_dac(&["phasor~ 110", "cos~", "dac~"], &[(0, 1), (1, 2)]);
+    for text in [&osc, &cos] {
+        let p = pdparse::parse_patch(text).unwrap();
+        assert_eq!(p.compat, CompatMode::Hvcc);
+        let h = ir(text, CompatMode::Hvcc);
+        assert!(!h.contains(kernels::PD_COSTAB), "{}", h);
+        let pd = ir(text, CompatMode::Pd);
+        assert!(pd.contains(kernels::PD_COSTAB), "{}", pd);
+        assert!(pd.contains("pdtab_out"), "{}", pd);
+    }
+    // pd mode drops hvcc's osc~ polynomial (no fma) and cos~ series.
+    assert!(!ir(&osc, CompatMode::Pd).contains("call float @llvm.fma.f32"));
+    assert!(ir(&osc, CompatMode::Hvcc).contains("call float @llvm.fma.f32"));
+    // A pd-mode module without osc~ / cos~ gets no table (phasor~ alone).
+    let ph = to_dac(&["phasor~ 440", "dac~"], &[(0, 1)]);
+    assert!(!ir(&ph, CompatMode::Pd).contains(kernels::PD_COSTAB));
+}
+
+#[test]
+fn pd_mode_osc_differs_from_hvcc_mode() {
+    let text = to_dac(&["osc~ 440", "dac~"], &[(0, 1)]);
+    let a = left(&jit(&text, CompatMode::Pd, 48000.0, 4));
+    let b = left(&jit(&text, CompatMode::Hvcc, 48000.0, 4));
+    assert_ne!(a, b);
+    // both are a 440 Hz cosine; hvcc's polynomial is ~66 dB from Pd's table
+    let s = snr(&a, &b);
+    assert!(s > 60.0 && s < 75.0, "pd vs hvcc {} dB", s);
+}
+
+/// Constant frequency: bit-identical to Pd over 1 s (Pd's 2^-43-cycle phase grid).
+#[test]
+fn pd_mode_constant_osc_matches_pd() {
+    for &(f, sr) in CASES.iter().chain(LOW) {
+        let text = to_dac(&[&format!("osc~ {}", f), "dac~"], &[(0, 1)]);
+        let n = 64 * 750;
+        let got = left(&jit(&text, CompatMode::Pd, sr, n / 64));
+        let want = pd_osc_ref(&|_| f, sr, n);
+        assert_eq!(got[0], 1.0, "osc~ starts at cos(0)");
+        assert_bits(&got, &want, &format!("osc~ {} @{}", f, sr));
+    }
+}
+
+/// Signal-rate frequency (`sig~ f -> osc~`).
+#[test]
+fn pd_mode_signal_osc_matches_pd() {
+    for &(f, sr) in CASES.iter().chain(LOW).chain(HIGH) {
+        let text = to_dac(&[&format!("sig~ {}", f), "osc~", "dac~"], &[(0, 1), (1, 2)]);
+        let n = 64 * 750;
+        let got = left(&jit(&text, CompatMode::Pd, sr, n / 64));
+        let want = pd_osc_ref(&|_| f, sr, n);
+        assert_bits(&got, &want, &format!("sig~ {} -> osc~ @{}", f, sr));
+    }
+}
+
+/// `cos~` of a ramp: exactly Pd's COSPERF of the same input (pd-mode phasor~ is Pd's).
+#[test]
+fn pd_mode_cos_matches_pd_per_sample() {
+    for &(f, sr) in CASES {
+        let ph = to_dac(&[&format!("phasor~ {}", f), "dac~"], &[(0, 1)]);
+        let cs = to_dac(
+            &[&format!("phasor~ {}", f), "cos~", "dac~"],
+            &[(0, 1), (1, 2)],
+        );
+        let x = left(&jit(&ph, CompatMode::Pd, sr, 16));
+        let y = left(&jit(&cs, CompatMode::Pd, sr, 16));
+        for (i, (xi, yi)) in x.iter().zip(&y).enumerate() {
+            assert_eq!(
+                yi.to_bits(),
+                pd_cos_ref(*xi).to_bits(),
+                "sample {} cos~({})",
+                i,
+                xi
+            );
+        }
+    }
+}
+
+/// `cos~` of constants, negative and beyond one cycle (floor, not truncation).
+#[test]
+fn pd_mode_cos_constants() {
+    for k in [
+        0.0f32, 0.25, 0.5, -0.25, -0.3, 1.75, -2.1, 0.123456, 3.999, 1e-6, -1e-6,
+    ] {
+        let text = to_dac(
+            &[&format!("sig~ {:e}", k), "cos~", "dac~"],
+            &[(0, 1), (1, 2)],
+        );
+        let y = left(&jit(&text, CompatMode::Pd, 48000.0, 1));
+        assert_eq!(
+            y[0].to_bits(),
+            pd_cos_ref(k).to_bits(),
+            "cos~ {} got {}",
+            k,
+            y[0]
+        );
+    }
+}
+
+/// Message-driven frequency on the static schedule (`loadbang -> [f( -> osc~`): Pd's table; its
+/// phase step is still hvcc's truncated one (`rt.rs` `CtlOp::OscFreq`, not this worker's file),
+/// so over 1 s the phase drifts (440 Hz @48k 87.8 dB, 5000 Hz @48k 67.8 dB); the bound only
+/// checks the table path. Fix: `rt.rs` OscFreq takes `freq_to_inc_pd` on a pd slot (reported).
+#[test]
+fn pd_mode_message_osc_reads_the_table() {
+    for &(f, sr) in CASES {
+        let text = to_dac(
+            &["loadbang", &format!("msg {}", f), "osc~ 0", "dac~"],
+            &[(0, 1), (1, 2), (2, 3)],
+        );
+        assert!(ir(&text, CompatMode::Pd).contains("pdosc_idx"));
+        let n = 64 * 750;
+        let got = left(&jit(&text, CompatMode::Pd, sr, n / 64));
+        let want = pd_osc_ref(&|_| f, sr, n);
+        let s = snr(&want, &got);
+        assert!(s >= 60.0, "[{}( -> osc~ @{}: {} dB", f, sr, s);
+    }
+}
+
+/// Message-driven frequency on the run-time queue (`metro -> [f( -> osc~`, `QStmt::SetInc` with
+/// the pd step on the osc~'s cell).
+#[test]
+fn pd_mode_queue_osc_matches_pd() {
+    for &(f, sr) in CASES {
+        let text = to_dac(
+            &[
+                "loadbang",
+                "metro 10",
+                &format!("msg {}", f),
+                "osc~ 0",
+                "dac~",
+            ],
+            &[(0, 1), (1, 2), (2, 3), (3, 4)],
+        );
+        let i = ir(&text, CompatMode::Pd);
+        assert!(
+            i.contains("pdlang_q_run") && i.contains("pdosc_inc"),
+            "not the queue path"
+        );
+        let n = 64 * 750;
+        let got = left(&jit(&text, CompatMode::Pd, sr, n / 64));
+        let want = pd_osc_ref(&|_| f, sr, n);
+        let s = snr(&want, &got);
+        assert!(s >= 100.0, "metro [{}( -> osc~ @{}: {} dB", f, sr, s);
+    }
+}
+
+/// FM (`osc~ 3 -> *~ 200 -> +~ 440 -> osc~`, the shape of corpus row o2_fm): bit-identical to Pd's
+/// osc~ kernels given the carrier input pdlang computes, which is ONE rounding (`fma`): pd mode
+/// still applies hvcc's `*~` -> `+~` fusion (plans.rs FmaPlan, not this step), where Pd rounds twice.
+#[test]
+fn pd_mode_fm_osc_matches_pd() {
+    let text = to_dac(
+        &["osc~ 3", "*~ 200", "+~ 440", "osc~", "dac~"],
+        &[(0, 1), (1, 2), (2, 3), (3, 4)],
+    );
+    let (sr, n) = (48000.0, 64 * 750);
+    let got = left(&jit(&text, CompatMode::Pd, sr, n / 64));
+    let m = pd_osc_ref(&|_| 3.0, sr, n);
+    let want = pd_osc_ref(&|i| m[i].mul_add(200.0, 440.0), sr, n);
+    assert_bits(&got, &want, "osc~ 3 FM");
+}
+
+/// Judge 105: pd mode must not panic on an `Fma` keyed by a synthetic key (here the `ftom~` /
+/// `powtodb~` expansions of corpus row l3_nonpos_osc); `cos_expansion_input` overflowed on it.
+#[test]
+fn pd_mode_synthetic_fma_key_is_not_a_cos_root() {
+    let text = "#N canvas 0 0 400 300 10;\n#X obj 10 10 osc~ 2.5;\n#X obj 10 40 *~ 3000;\n\
+                #X obj 10 100 ftom~;\n#X obj 120 100 powtodb~;\n#X obj 10 140 dac~;\n\
+                #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 3 0;\n\
+                #X connect 2 0 4 0;\n#X connect 3 0 4 1;\n";
+    let pd = ir(text, CompatMode::Pd);
+    assert!(pd.contains(kernels::PD_COSTAB));
+}

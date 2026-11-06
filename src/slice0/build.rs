@@ -794,6 +794,8 @@ fn build_graph_module_inner<'ctx>(
             let tb = &dp.tables[*t];
             let cap = match tb.bare {
                 Some(n) => n as u64,
+                // Cycle 105 (B105 step 4): a pd-mode table holds Pd's c_n + 1 samples (delay.rs `pd_cap_at`).
+                None if tb.pd => pd_cap_at(max_sr, tb.wms),
                 None => delay_size_at(max_sr, tb.wms),
             };
             if cap > DELAY_MAX_CAP as u64 {
@@ -905,21 +907,47 @@ fn build_graph_module_inner<'ctx>(
     let two32 = f64t.const_float(4294967296.0);
     // Cycle 104 (B105 step 1): under `-fcompat=pd` a phasor~ slot takes Pd's step
     // (docs/DESIGN-compat.md); osc~ slots, and every slot in hvcc mode, are unchanged.
+    // Cycle 105 (B105 step 2): an osc~ slot takes the same pd step (Pd's osc~ step in table
+    // units is 2048 times phasor~'s, d_osc.c:254), and the module gets Pd's cosine table, whose
+    // presence makes every osc~ / cos~ lowering read it (kernels.rs `PD_COSTAB`).
     let pd_slot: Vec<bool> = oscs_order
         .iter()
         .map(|(ni, _)| {
             patch.compat == pdparse::CompatMode::Pd
                 && patch
                     .node(*ni)
-                    .map(|n| n.name == "phasor~")
+                    .map(|n| n.name == "phasor~" || n.name == "osc~")
                     .unwrap_or(false)
         })
         .collect();
+    if patch.compat == pdparse::CompatMode::Pd
+        && patch
+            .nodes
+            .iter()
+            .any(|n| n.name == "osc~" || n.name == "cos~")
+    {
+        emit_pd_cos_table(&module);
+    }
+    // Cycle 105: a pd-mode osc~ slot's step is on Pd's 2^-43-cycle grid: `inc` (the bits above
+    // the low 11) plus `steplo` (the low 11, kept in the slot's third state word).
+    let pd_osc: Vec<bool> = oscs_order
+        .iter()
+        .enumerate()
+        .map(|(i, (ni, _))| {
+            pd_slot[i] && patch.node(*ni).map(|n| n.name == "osc~").unwrap_or(false)
+        })
+        .collect();
+    let mut steplos: Vec<Option<IntValue>> = vec![None; oscs_order.len()];
     let incs: Vec<IntValue> = oscs_order
         .iter()
         .enumerate()
         .map(|(i, (_, freq))| {
-            if pd_slot[i] {
+            if pd_osc[i] {
+                let (inc, lo) =
+                    freq_to_inc_pd_osc(&module, &builder, f32t, i32t, sr, f32t.const_float(*freq));
+                steplos[i] = Some(lo);
+                inc
+            } else if pd_slot[i] {
                 freq_to_inc_pd(&module, &builder, f32t, i32t, sr, f32t.const_float(*freq))
             } else {
                 freq_to_inc(&builder, f64t, i32t, sr, two32, *freq)
@@ -939,10 +967,27 @@ fn build_graph_module_inner<'ctx>(
         }
     };
     let phase_ptrs: Vec<PointerValue> = (0..oscs_order.len())
-        .map(|i| st.alloc(&builder, i32t.into(), &phase_name(i)))
+        .map(|i| {
+            if pd_osc[i] {
+                st.alloc_array(&builder, i32t, &phase_name(i), PD_OSC_WORDS)
+            } else {
+                st.alloc(&builder, i32t.into(), &phase_name(i))
+            }
+        })
         .collect();
     for p in &phase_ptrs {
         builder.build_store(*p, i32t.const_zero()).unwrap();
+    }
+    for (i, p) in phase_ptrs.iter().enumerate() {
+        if pd_osc[i] {
+            let lop = pd_osc_word(&builder, i32t, *p, 1, "pdosc_lo0");
+            builder.build_store(lop, i32t.const_zero()).unwrap();
+            let slp = pd_osc_word(&builder, i32t, *p, 2, "pdosc_steplo0");
+            let lo = steplos[i].unwrap_or_else(|| i32t.const_zero());
+            builder.build_store(slp, lo).unwrap();
+            let cp = pd_osc_word(&builder, i32t, *p, 3, "pdosc_cnt0");
+            builder.build_store(cp, i32t.const_zero()).unwrap();
+        }
     }
 
     // Signal-rate phasor~ slots (cycle 35): one `f2sc = (float)(2^32 / sr)`
@@ -1430,6 +1475,19 @@ fn build_graph_module_inner<'ctx>(
                 sizes.push((i32t.const_int(n as u64, false), f32t.const_float(n as f64)));
                 continue;
             }
+            if tb.pd {
+                // Cycle 105 (B105 step 4): Pd's delwrite~ length (delay.rs `pd_size_ir`).
+                sizes.push(pd_size_ir(
+                    &builder,
+                    f32t,
+                    i32t,
+                    srf,
+                    tb.wms,
+                    del_caps[ti],
+                    ti,
+                ));
+                continue;
+            }
             let n = builder
                 .build_float_mul(
                     sr1k,
@@ -1476,6 +1534,11 @@ fn build_graph_module_inner<'ctx>(
                 .position(|t| *t == rd.table)
                 .expect("table used");
             let (size, sizef) = sizes[ti];
+            if let Some(p) = rd.pd {
+                // Cycle 105 (B105 step 4): Pd's delay rule (delay.rs `pd_head_ir`).
+                r0s.push(pd_head_ir(&module, &builder, f32t, i32t, srf, p, size, k));
+                continue;
+            }
             let d0 = builder
                 .build_float_mul(
                     sr1k,

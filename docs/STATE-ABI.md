@@ -812,3 +812,36 @@ Quotes: `harness/evidence/fire2-cycle64/hvcc_quotes.txt` ([E1]-[E10], [Q1]-[Q5],
   `env_stamp_is_block_start_plus_one`: blocks of 1 -> the completing frame + 1).
 - **Ctx state.** `pdlang_ctx_size()` grows by `(1 + 3 x window) x 4` bytes per env~ (test-00-fire: 4 x 12292 bytes); no
   new import or export.
+
+## pd mode (`-fcompat=pd`): the static schedule on Pd's 64-sample tick (cycle 105, B105 step 3 part 1)
+
+Design: `docs/DESIGN-pd-ticks.md` (rules T, X, O; section 3 item 1). Only a patch compiled with `-fcompat=pd` whose
+control plan is the cycle-35 static schedule with at least one `del` dispatch (D > 0) and no timed or queue part
+(`ControlPlan::pd_ticks`) changes; hvcc mode (the default) and every other plan keep the layout above, byte for byte
+(`harness/evidence/pdticks-cycle105/irdiff-summary.txt`).
+
+- **Cells 4g / 4h become:**
+
+  | order | slots | type | per |
+  |---|---|---|---|
+  | 4g' | `ctl_pd_a` | f64 (2 words) | Pd's end of the current tick `A`, in Pd time units (14112 per ms); 0 at init |
+  | 4h' | `ctl_pd_tpt` | f64 (2 words) | Pd's tick length `TPT = (double)((float)64 / (float)sr) * 14112000` (`m_sched.c:21-24`), set by `pdlang_init` |
+
+  Both sit on a 4-byte slot boundary (the ctx is a flat array of 4-byte slots), so every load / store of them is
+  emitted `align 4`. Every later cell keeps its order; the ctx is the same size as hvcc mode's (4 words replace
+  `2 x D` words: equal at D = 2, smaller for D > 2, larger by 2 words at D = 1).
+- **The dispatch table is not state.** Pd times do not depend on the sample rate, so the plan orders the dispatches by
+  `(s, set order)` at compile time and the module holds two private constants: `ctl_pd_sts` (`[D x double]`, each
+  dispatch's Pd time `s = s(parent) + 14112 * (double) ms`) and `ctl_pd_ord` (`[D x i32]`, the dispatch index per
+  rank). `pdlang_init` computes no timestamps and runs no ordering selection.
+- **Delivery in `pdlang_process`.** At a sample with `ctl_now & 63 == 0`: `A += TPT`, then every rank with
+  `ctl_pd_sts[ev] < A` is delivered (the same `switch` on the dispatch index). At every other sample nothing is
+  delivered. `ctl_now` counts samples from 0 across calls, so any host block partition renders the same samples
+  (`harness/evidence/pdticks-cycle105/ctxpart.txt`: render ABI = ctx ABI = ctx with partition 1,7,64,480,13).
+- **f64 in `pdlang_process`.** This is the one pd-mode exception to "no f64 in `pdlang_process`": on thumbv7em
+  (single-precision FPU) the tick costs one `__aeabi_dadd` per 64 samples and one `__aeabi_dcmplt` per pending
+  dispatch checked at a tick start; `pdlang_init` calls `__aeabi_d2f`, `__aeabi_f2d`, `__aeabi_dmul` once
+  (`harness/evidence/pdticks-cycle105/targets.txt`).
+- **Unchanged in pd mode this cycle (PLAN D110):** the timed path (prints, `timer`, `snapshot~`), the run-time queue
+  (`metro`, `pipe`, control `line`, host parameters, MIDI input) and `line~`'s ramp kernel keep hvcc's timing and
+  their hvcc-mode cells.
