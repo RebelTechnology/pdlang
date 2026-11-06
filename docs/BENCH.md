@@ -231,3 +231,99 @@ No runnable change → "before" == "after"; vs the cycle-6b accepted baseline
 (0.9916 ns, ratio 0.1605) the ~0.003 ns / 0.004-ratio difference is well inside
 the 0.11 intra-run spread and hvcc's own 0.77 drift — **run-to-run jitter, not a
 methodology effect.** Carried as-is, no "faster/slower" wording (C6).
+
+## pd-mode columns (cycle 107)
+
+Task 107.3 (B105 (d) and (m), G4): what pd mode (`-fcompat=pd`, decision D110) costs before D110 makes it the
+default. This is a measurement only (D19: tracked, not blocked). It makes no claim beyond the numbers below (C6).
+
+### Method
+
+`harness/bench_pd.py` with one driver, `harness/bench_pd_driver.c`, compiled once per engine (`-DBENCH_ENGINE=1|2|3`):
+
+| column | what is timed |
+|---|---|
+| pdlang-hvcc | `pdlang -c x.pd` (hvcc mode, the default) through the persistent-state ABI (`pdlang_init`, then `pdlang_process`). Noise rows get hvcc's pinned seeds (`--noise-seed=`, hvcc seed 1, as `sweep.py` does). |
+| pdlang-pd | `pdlang -c -fcompat=pd x.pd`, same ABI |
+| hvcc-O2 | hvcc's generated C, gcc/g++ `-O2 -DHV_SIMD_NONE` (the parity oracle's flags), `hv_processInline` |
+| libpd | vanilla Pd 0.56-5: the static `/opt/libpd/lib/libpd.a`, `libpd_process_float` |
+
+- **Equal geometry.** Every engine renders 64-frame blocks (Pd's tick) at 48 kHz, 750 blocks (48 000 frames) per render, with no input. The driver checks the frame count.
+- **Timing.** Setup (context, patch open, buffers) is outside the clock. The first render from a fresh state is written out for the oracle check. Then 2 renders are discarded and 5 are timed one by one with `CLOCK_MONOTONIC`, and the state carries on between renders. The driver reports the minimum.
+- **Interleaving.** For each row, 11 rounds each run every column once. A column's number is the minimum over the rounds. Its spread is (max - min) / min of the round minima.
+- **ns/sample** means wall ns per output frame (one 48 kHz sample period), for all channels together. The libpd column also de-interleaves libpd's output inside the timed loop: about 128 copies per block, which is small next to these numbers.
+- **Oracle check.** Run once per row on the first render: snr(hvcc-O2, pdlang-hvcc) and snr(libpd, pdlang-pd), in dB, worst channel. It is reported, never gated.
+- **ARM `.text`.** Bytes from `arm-none-eabi-size -A`, summing every `.text*` section. pdlang uses `pdlang -c --target=thumbv7em-none-eabihf [-fcompat=pd]` (the patch and pdlang's runtime). hvcc compiles every generated `.c` / `.cpp` with `arm-none-eabi-gcc/g++ -O2 -DHV_SIMD_NONE` and `control_vectors.ARM_FLAGS` (Cortex-M4F, hard float). The table shows hvcc's total, with the patch part (`Heavy_heavy*`) in parentheses. Neither side includes a host main.
+- **`rintf` on thumbv7em.** The runner lists the `R_ARM_THM_CALL` relocations per function (`objdump -dr`) of the pd-mode ARM object and checks for `vrint*` instructions. It also counts newlib's `rintf` in the libm.a the link would use.
+- **Host.** A shared 16-core x86-64 dev box, while other loop workers were running. Treat these as informative numbers with that noise included.
+
+### Command
+
+One command from a fresh shell, at the repo root. It re-execs itself in the pinned image through `ci/container.sh` and runs `cargo build`:
+
+```
+python3 harness/bench_pd.py            # options: --rounds 11 --inner 5 --warmup 2 --nblk 750 --only <row>
+```
+
+It writes `harness/evidence/pdbench-cycle107/bench_pd.log` (the table below, the failures and the `rintf` lines) and `bench_pd.json` (every round). Run time: 80 s for 18 rows.
+
+### Rows
+
+The patch set has 18 rows:
+
+- hvcc's `tests/pd/signal/test-osc.pd`.
+- All 10 of hvcc's `tests/pd/speed/*.pd`. None of them takes host input.
+- One `harness/corpus.txt` row per pd-mode kernel: `phasor~` (`verbatim_test-wrap`), `osc~` (`d1_dac2`), `cos~` (`j2_cos_hip`), `noise~` (`verbatim_test-noise`), `delread~` (`p2_tiny`), a static-schedule `del` -> `sig~` (`r4_sig_bp_step`) and a run-time queue `metro` (`r50_07_tabread_in_queue`). The `metro` row is the only `metro` row in `corpus.txt`. Its metro drives a `tabread` -> `print`, not the audio.
+
+`line~` is not in the set as its own row. Rule L lands with w1-linel this cycle, so `line~` rows should be re-run after that merge.
+
+### Results (cycle 107, `cycle107/w3-pdbench` at 451015dc, master's compiler)
+
+| row | kernel | pdlang-hvcc ns/s | pdlang-pd ns/s | hvcc-O2 ns/s | libpd ns/s | pd/hvcc-mode | pdlang-pd/libpd | .text pdlang-hvcc | .text pdlang-pd | .text hvcc (patch) | snr hvcc | snr pd |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| test-osc | hvcc signal test | 2.26 ±0.4% | 4.08 ±0.3% | 10.38 ±0.2% | 6.17 ±3.6% | 1.802 | 0.661 | 328 | 516 | 11016 (1056) | inf | inf |
+| speed/test-00-fire | hvcc speed test | FAIL | FAIL | 65.50 ±0.4% | 69.30 ±0.5% | - | - | FAIL | FAIL | 46200 (33196) | - | - |
+| speed/test-01-fire | hvcc speed test | FAIL | FAIL | 50.19 ±0.3% | 61.93 ±0.2% | - | - | FAIL | FAIL | 45712 (32920) | - | - |
+| speed/test-02-fire | hvcc speed test | FAIL | FAIL | 20.69 ±0.1% | 21.22 ±0.5% | - | - | FAIL | FAIL | 23652 (10796) | - | - |
+| speed/test-03-fire | hvcc speed test | 5.48 ±0.3% | 5.53 ±0.2% | 9.56 ±0.1% | 11.56 ±0.7% | 1.010 | 0.478 | 776 | 792 | 16700 (4532) | inf | 65.35 |
+| speed/test-10-obj-add | hvcc speed test | 0.81 ±1.2% | 0.81 ±1.2% | 0.87 ±4.2% | 7.50 ±2.8% | 0.999 | 0.109 | 64 | 64 | 10372 (812) | inf | inf |
+| speed/test-11-obj-bp | hvcc speed test | 174.21 ±0.7% | 174.28 ±0.2% | 183.11 ±0.3% | 111.35 ±0.7% | 1.000 | 1.565 | 6250 | 6250 | 73804 (62044) | inf | 70.34 |
+| speed/test-12-obj-mul | hvcc speed test | 0.81 ±1.0% | 0.82 ±1.0% | 0.88 ±9.0% | 7.50 ±2.9% | 1.001 | 0.109 | 60 | 60 | 10376 (816) | inf | inf |
+| speed/test-13-obj-noise | hvcc speed test | 2.50 ±0.5% | 1.08 ±1.0% | 14.35 ±0.3% | 50.52 ±0.4% | 0.434 | 0.021 | 116 | 132 | 29156 (17992) | inf | inf |
+| speed/test-14-obj-osc | hvcc speed test | 64.43 ±0.2% | 268.42 ±0.1% | 249.49 ±0.1% | 69.02 ±0.3% | 4.166 | 3.889 | 4118 | 12454 | 15848 (5888) | inf | 206.01 |
+| speed/test-15-obj-lop | hvcc speed test | 53.68 ±0.4% | 53.13 ±1.5% | 53.59 ±0.5% | 63.90 ±0.2% | 0.990 | 0.831 | 2658 | 2658 | 39768 (28760) | inf | 89.70 |
+| verbatim_test-wrap | phasor~ | 1.08 ±1.3% | 1.09 ±0.6% | 2.37 ±0.9% | 4.88 ±1.0% | 1.001 | 0.223 | 180 | 212 | 10948 (988) | inf | inf |
+| d1_dac2 | osc~ | 1.24 ±0.9% | 2.24 ±0.4% | 5.51 ±0.3% | 4.70 ±0.3% | 1.812 | 0.477 | 228 | 332 | 11004 (1044) | inf | inf |
+| j2_cos_hip | cos~ | 4.79 ±0.2% | 4.29 ±0.5% | 11.46 ±0.1% | 8.62 ±0.4% | 0.894 | 0.497 | 580 | 624 | 13356 (1948) | inf | inf |
+| verbatim_test-noise | noise~ | 2.50 ±0.5% | 1.08 ±1.9% | 2.67 ±3.0% | 4.39 ±1.1% | 0.434 | 0.247 | 116 | 132 | 12452 (1288) | inf | inf |
+| p2_tiny | delread~ | 2.84 ±1.2% | 2.99 ±1.1% | 82.59 ±79.7% | 6.59 ±1.0% | 1.050 | 0.453 | 442 | 610 | 16040 (3468) | inf | inf |
+| r4_sig_bp_step | static del -> sig~ | 5.01 ±0.2% | 4.91 ±0.4% | 5.58 ±0.6% | 7.18 ±0.8% | 0.980 | 0.684 | 576 | 684 | 15672 (3472) | inf | 102.46 |
+| r50_07_tabread_in_queue | queue metro | 1.59 ±0.5% | 2.65 ±0.3% | 6.67 ±0.2% | 15.39 ±2.1% | 1.665 | 0.172 | 1616 | 2226 | 14696 (2372) | inf | inf |
+
+In the ratio columns, pd/hvcc-mode is pdlang-pd / pdlang-hvcc, and pdlang-pd/libpd is pdlang-pd / libpd. A value below 1 means the first is faster.
+
+There was an earlier run at 047a0932, before the `rintf` call-site and `.text`-split reporting was added (`harness/evidence/pdbench-cycle107/bench_pd.run1.log`). It gave the same ns/sample to within the spreads, with the same 6 pd-slower rows.
+
+**Rows that fail to build.** pdlang refuses `speed/test-00-fire`, `-01-fire` and `-02-fire` in both modes, for native and ARM. hvcc and libpd still run them, and their columns are tabled:
+
+- `test-00-fire`: `` `env~` (node 2097153): control that reads a signal is outside the static loadbang ``
+- `test-01-fire`: `` `random` (node 2097153): value computation is not modelled by the static loadbang ``
+- `test-02-fire`: `` `moses` (node 24): value computation is not modelled by the static loadbang schedule ``
+
+These are refusals that already exist (control that the static schedule does not model). They are not a pd-mode issue.
+
+### Readings (measurements only)
+
+- **pd mode slower than hvcc mode by more than the spread** (pdlang-pd > pdlang-hvcc x (1 + both spreads)), 6 rows:
+  - Every row with `osc~`: `test-osc` 1.80x, `speed/test-14-obj-osc` 4.17x, `d1_dac2` 1.81x, `p2_tiny` (`osc~` -> `delread~`) 1.05x, and `r50_07_tabread_in_queue` (`osc~ 440`) 1.67x. The kernel is pd-mode `osc~`: Pd's 2048-point cosine table and its phase handling, with 4 state words per `osc~` slot (`docs/DESIGN-compat.md`, step 2). This bench does not split the cost between the two.
+  - `speed/test-03-fire` (no `osc~`; `noise~`, filters, `clip~`) is 1.010x, just above its 0.3% + 0.2% spread.
+  - `cos~` alone (`j2_cos_hip`, `phasor~` -> `cos~`) is 0.89x, so faster in pd mode. `phasor~`, `delread~` without `osc~`, `del` -> `sig~`, `+~`, `*~`, `lop~` and `bp~` are within the spread. `noise~` is 0.43x (pd mode faster).
+  - On `speed/test-14-obj-osc`, pd mode is also slower than hvcc -O2 (268 vs 249 ns) and than libpd (3.89x). hvcc mode is the fastest column there (64 ns).
+- **pdlang hvcc mode vs hvcc -O2**: pdlang is at or below hvcc on every row it builds. `speed/test-15-obj-lop` is equal within the spread. `p2_tiny`'s hvcc number has a 79.7% spread and is noisy.
+- **pdlang pd mode vs libpd**: pdlang-pd is below libpd on 13 of the 15 rows it builds. It is above libpd on `speed/test-11-obj-bp` (1.57x) and `speed/test-14-obj-osc` (3.89x). On `bp~`, hvcc mode costs the same (174 ns), and `docs/DESIGN-compat.md` gives pd mode no `bp~` rule (snr pd 70 dB), so that gap is pdlang's `bp~` against Pd's, not a pd-mode cost.
+- **ARM `.text`**: pd mode is larger than hvcc mode on 11 of the 15 rows that build, and equal on 4 (`+~`, `*~`, `bp~`, `lop~`). The largest difference is `speed/test-14-obj-osc`: 12454 vs 4118 bytes. pdlang's object is smaller than hvcc's total on all 15 rows in both modes. Against hvcc's patch part alone (`Heavy_heavy*`, without hvcc's runtime), it is smaller on 15 of 15 rows in hvcc mode and 14 of 15 in pd mode. The exception is `speed/test-14-obj-osc` in pd mode: 12454 B against a 5888 B patch part (15848 B total).
+- **`rintf` on thumbv7em (B105 (d))**: it is a **library call**, not an instruction. The pd-mode objects have no `vrint*` instruction (Cortex-M4's FPv4-SP has none). They call newlib's `rintf`, which is 56 instructions in `thumb/v7e-m+fp/hard/libm.a` (a static count, not cycles). Where the calls are:
+  - **With a constant frequency, `rintf` is only in `pdlang_init`:** 1 or 2 call sites on `test-osc`, `d1_dac2`, `j2_cos_hip`, `verbatim_test-wrap` (`phasor~`), `p2_tiny` and `r50_07`.
+  - **`speed/test-14-obj-osc` has 50 call sites in `pdlang_process`.** That patch chains `osc~` into `osc~`, so the frequencies are signals.
+  - The per-sample cost of those calls on a Cortex-M4 is **not measured**: there is no target hardware or cycle-accurate simulator here.
+  - Other helper calls in pd-mode `pdlang_process`: `fminf` / `fmaxf` (`clip~`, test-03-fire), `floorf` (`wrap~`), and the soft-double `__aeabi_dadd` / `__aeabi_dcmplt` on `r4_sig_bp_step` and `r50_07`. Pd-mode message timing keeps Pd's time in f64 (`docs/DESIGN-pd-ticks.md`, rule X). The hvcc-mode objects of those two rows have no call in `pdlang_process`. (For `r50_07`, the queue's `pdlang_q_t0` calls `fmaxf`.)
