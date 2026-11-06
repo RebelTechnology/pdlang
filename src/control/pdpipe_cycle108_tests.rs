@@ -70,7 +70,10 @@ fn changes(v: &[f32]) -> Vec<(usize, f32)> {
 fn assert_cell(q: &QueuePlan, node: usize, sr: f64, n: usize, want: &[f32]) {
     let (got, _) = q.run_cell(sr, n as u64, sig_cell(q, node));
     if let Some(i) = (0..n).find(|i| got[*i].to_bits() != want[*i].to_bits()) {
-        panic!("first difference at sample {}: got {}, want {}", i, got[i], want[i]);
+        panic!(
+            "first difference at sample {}: got {}, want {}",
+            i, got[i], want[i]
+        );
     }
 }
 
@@ -92,7 +95,10 @@ fn pdpipe_j106h_bang_sends_stored_zero() {
     for sr in [48000.0, 44100.0] {
         let q = queue(&ev(J106H), CompatMode::Pd);
         let (got, _) = q.run_cell(sr, 4800, sig_cell(&q, 3));
-        assert!(got.iter().all(|v| v.to_bits() == 0), "pd mode: never leaves 0");
+        assert!(
+            got.iter().all(|v| v.to_bits() == 0),
+            "pd mode: never leaves 0"
+        );
         let h = queue(&ev(J106H), CompatMode::Hvcc);
         let (got, _) = h.run_cell(sr, 4800, sig_cell(&h, 3));
         let ch = changes(&got);
@@ -109,9 +115,18 @@ fn pdpipe_bang_after_float() {
     for sr in [48000.0, 44100.0] {
         let n = (sr * 0.03) as usize;
         let s_bang = pd_time(0.0, 10.0);
-        let want = expect_pd(&[(pd_time(0.0, 5.0), 7.0), (pd_time(s_bang, 5.0), 7.0)], sr, n, 0.0);
+        let want = expect_pd(
+            &[(pd_time(0.0, 5.0), 7.0), (pd_time(s_bang, 5.0), 7.0)],
+            sr,
+            n,
+            0.0,
+        );
         assert_cell(&queue(&pd, CompatMode::Pd), 8, sr, n, &want);
-        let (got, _) = queue(&pd, CompatMode::Hvcc).run_cell(sr, n as u64, sig_cell(&queue(&pd, CompatMode::Hvcc), 8));
+        let (got, _) = queue(&pd, CompatMode::Hvcc).run_cell(
+            sr,
+            n as u64,
+            sig_cell(&queue(&pd, CompatMode::Hvcc), 8),
+        );
         assert_eq!(*got.last().unwrap(), 50.0, "hvcc mode: the bang reaches f");
     }
 }
@@ -124,7 +139,10 @@ fn pdpipe_right_inlet_float_only() {
     for sr in [48000.0, 44100.0] {
         let n = (sr * 0.08) as usize;
         let want = expect_pd(
-            &[(pd_time(0.0, 5.0), 8.0), (pd_time(pd_time(0.0, 60.0), 5.0), 8.0)],
+            &[
+                (pd_time(0.0, 5.0), 8.0),
+                (pd_time(pd_time(0.0, 60.0), 5.0), 8.0),
+            ],
             sr,
             n,
             0.0,
@@ -133,7 +151,11 @@ fn pdpipe_right_inlet_float_only() {
         let h = queue(&pd, CompatMode::Hvcc);
         let (got, _) = h.run_cell(sr, n as u64, sig_cell(&h, 5));
         let first = changes(&got)[0].0 as f64;
-        assert!(first >= sr * 0.04 - 1.0, "hvcc mode: 40 ms from the list, got sample {}", first);
+        assert!(
+            first >= sr * 0.04 - 1.0,
+            "hvcc mode: 40 ms from the list, got sample {}",
+            first
+        );
     }
 }
 
@@ -149,7 +171,10 @@ fn pdpipe_list_sets_delay_and_store() {
     for sr in [48000.0, 44100.0] {
         let n = (sr * 0.08) as usize;
         let want = expect_pd(
-            &[(pd_time(0.0, 20.0), 4.0), (pd_time(pd_time(0.0, 40.0), 20.0), 4.0)],
+            &[
+                (pd_time(0.0, 20.0), 4.0),
+                (pd_time(pd_time(0.0, 40.0), 20.0), 4.0),
+            ],
             sr,
             n,
             0.0,

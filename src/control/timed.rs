@@ -725,7 +725,13 @@ impl<'a> Sim<'a> {
     /// Cycle 108 (w2-pipebang): a message into a pd-mode `pipe` (see qsim.rs `pd_pipe_msg` for the rule and its
     /// Pd source lines): a bang schedules the stored float; a float or an all-float list stores atom 0 (atom 1
     /// first sets the delay) and schedules it; `flush` sends the newest first; inlet 1 takes a float only.
-    fn pd_pipe_send(&mut self, n: &Node, inlet: usize, msg: &[MAtom], depth: usize) -> Result<(), String> {
+    fn pd_pipe_send(
+        &mut self,
+        n: &Node,
+        inlet: usize,
+        msg: &[MAtom],
+        depth: usize,
+    ) -> Result<(), String> {
         match (inlet, msg) {
             (0, [MAtom::Sym(s)]) if s == "flush" => self.tflush(n, depth),
             (0, [MAtom::Sym(s)]) if s == "clear" => self.tclear(n),

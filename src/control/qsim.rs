@@ -81,7 +81,8 @@ pub const PD_PIPE_MSG_REFUSAL: &str = "under -fcompat=pd, a message into `pipe`'
 
 /// Cycle 108 (w2-pipebang): a pd-mode `pipe` that is flushed while more than one message may be pending (Pd's
 /// `pipe_flush` sends the newest first, `x_time.c:618-621`; the queue flushes in hvcc's slot order).
-pub const PD_PIPE_FLUSH_REFUSAL: &str = "under -fcompat=pd, a `flush` into a `pipe` that may hold more than one \
+pub const PD_PIPE_FLUSH_REFUSAL: &str =
+    "under -fcompat=pd, a `flush` into a `pipe` that may hold more than one \
      pending message (Pd sends the newest first, hvcc's queue in slot order) is not lowered";
 
 /// Cycle 74 (w1-fm10, B77 (b)): one atom of a send's EXACT key: a bang, a symbol, a constant float's bits, or a run-time
