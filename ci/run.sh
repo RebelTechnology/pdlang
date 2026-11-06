@@ -202,23 +202,25 @@ build_candidates () {
   BIN="$CARGO_TARGET_DIR/debug/pdlang"
   [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
 
-  say "emit + link NATIVE candidate (render-emit-mul test-osc.pd)"
-  "$BIN" render-emit-mul "$PATCH" "$BUILD/pdlang_render.o" "$BUILD/pdlang_render.ll" >/dev/null \
+  # Cycle 112 (D1, rule D112): these candidates are compared with hvcc (parity, parity_wasm), so each emit
+  # names hvcc mode explicitly; the driver default is pdlang since D1.
+  say "emit + link NATIVE candidate (render-emit-mul test-osc.pd -fcompat=hvcc)"
+  "$BIN" render-emit-mul "$PATCH" "$BUILD/pdlang_render.o" "$BUILD/pdlang_render.ll" -fcompat=hvcc >/dev/null \
     || fail "native emit failed"
   gcc -O2 -o "$BUILD/pdlang_native" "$HARNESS/pdlang_render_shim.c" "$BUILD/pdlang_render.o" -lm \
     || fail "native link failed"
   NATIVE_CAND="$BUILD/pdlang_native"
 
-  say "emit + link WASM candidate (render-emit-mul-wasm test-osc.pd)"
-  "$BIN" render-emit-mul-wasm "$PATCH" "$BUILD/pdlang_render_wasm.o" "$BUILD/pdlang_render_wasm.ll" >/dev/null \
+  say "emit + link WASM candidate (render-emit-mul-wasm test-osc.pd -fcompat=hvcc)"
+  "$BIN" render-emit-mul-wasm "$PATCH" "$BUILD/pdlang_render_wasm.o" "$BUILD/pdlang_render_wasm.ll" -fcompat=hvcc >/dev/null \
     || fail "wasm emit failed"
   "$WASI_CLANG" --target="$WASI_TARGET" --sysroot="$WASI_SYSROOT" -O2 \
     -o "$BUILD/pdlang_render.wasm" "$HARNESS/pdlang_render_shim_wasm.c" "$BUILD/pdlang_render_wasm.o" \
     || fail "wasm link failed"
   export PDLANG_WASM="$BUILD/pdlang_render.wasm"   # R8: CI sets it, not the caller
 
-  say "emit + hard-float link ARM (render-emit-mul-arm test-osc.pd; thumbv7em, no run: D16)"
-  "$BIN" render-emit-mul-arm "$PATCH" "$BUILD/pdlang_render_arm.o" "$BUILD/pdlang_render_arm.ll" >/dev/null \
+  say "emit + hard-float link ARM (render-emit-mul-arm test-osc.pd -fcompat=hvcc; thumbv7em, no run: D16)"
+  "$BIN" render-emit-mul-arm "$PATCH" "$BUILD/pdlang_render_arm.o" "$BUILD/pdlang_render_arm.ll" -fcompat=hvcc >/dev/null \
     || fail "arm emit failed"
   "$ARM_GCC" "${ARM_FLAGS[@]}" -o "$BUILD/pdlang_render_arm.elf" \
     "$HARNESS/pdlang_render_shim.c" "$BUILD/pdlang_render_arm.o" -lm \
