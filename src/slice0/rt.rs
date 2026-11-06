@@ -229,6 +229,9 @@ pub(super) enum RtOp<'ctx> {
     OscFreq {
         kosc: usize,
         k: usize,
+        /// Cycle 106 (B105): on a pd-mode slot, the `k` index of the step's low 11 bits
+        /// (Pd's 2^-43-cycle grid, kernels.rs `PD_OSC_WORDS` word 2); `None` in hvcc mode.
+        lo: Option<usize>,
     },
     /// Cycle 36: a message-driven sig~'s value (`sigs` index).
     Sig {
@@ -503,8 +506,19 @@ pub(super) fn emit_rt_ops<'ctx>(
                     .build_store(oscs[slot].phase_ptr, i32t.const_int(u as u64, false))
                     .unwrap();
             }
-            RtOp::OscFreq { kosc, k } => {
+            RtOp::OscFreq { kosc, k, lo } => {
                 builder.build_store(cl.kosc[kosc].2, cl.k[k]).unwrap();
+                if let Some(lo) = lo {
+                    // The phase (words 0, 1) is kept: Pd's osc~ does not reset it.
+                    let slp = pd_osc_word(
+                        builder,
+                        i32t,
+                        oscs[cl.kosc[kosc].1].phase_ptr,
+                        2,
+                        "pdosc_slp",
+                    );
+                    builder.build_store(slp, cl.k[lo]).unwrap();
+                }
             }
             RtOp::Sig { sig, v } => {
                 builder
@@ -1521,10 +1535,27 @@ pub(super) fn build_ctl_rt<'ctx>(
                         });
                     } else if let Some(i) = kosc.iter().position(|x| x.0 == node) {
                         // Cycle 36: osc~'s inner `__phasor_k~f`, the same increment.
-                        k.push(freq_to_inc(builder, f64t, i32t, sr, two32, f as f64));
+                        // Cycle 106 (B105): a pd-mode osc~ takes Pd's (inc, steplo).
+                        let lo = if oscs[kosc[i].1].pd {
+                            let (inc, lo) = freq_to_inc_pd_osc(
+                                module,
+                                builder,
+                                f32t,
+                                i32t,
+                                sr,
+                                f32t.const_float(f as f64),
+                            );
+                            k.push(inc);
+                            k.push(lo);
+                            Some(k.len() - 1)
+                        } else {
+                            k.push(freq_to_inc(builder, f64t, i32t, sr, two32, f as f64));
+                            None
+                        };
                         out.push(RtOp::OscFreq {
                             kosc: i,
-                            k: k.len() - 1,
+                            k: lo.map_or(k.len() - 1, |l| l - 1),
+                            lo,
                         });
                     }
                 }

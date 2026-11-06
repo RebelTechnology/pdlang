@@ -294,13 +294,12 @@ fn pd_mode_cos_constants() {
     }
 }
 
-/// Message-driven frequency on the static schedule (`loadbang -> [f( -> osc~`): Pd's table; its
-/// phase step is still hvcc's truncated one (`rt.rs` `CtlOp::OscFreq`, not this worker's file),
-/// so over 1 s the phase drifts (440 Hz @48k 87.8 dB, 5000 Hz @48k 67.8 dB); the bound only
-/// checks the table path. Fix: `rt.rs` OscFreq takes `freq_to_inc_pd` on a pd slot (reported).
+/// Message-driven frequency on the static schedule (`loadbang -> [f( -> osc~`): Pd's table and,
+/// cycle 106, Pd's step (`rt.rs` `RtOp::OscFreq` stores the pd (inc, steplo)): bit-identical
+/// to Pd over 1 s.
 #[test]
 fn pd_mode_message_osc_reads_the_table() {
-    for &(f, sr) in CASES {
+    for &(f, sr) in CASES.iter().chain(LOW) {
         let text = to_dac(
             &["loadbang", &format!("msg {}", f), "osc~ 0", "dac~"],
             &[(0, 1), (1, 2), (2, 3)],
@@ -309,8 +308,45 @@ fn pd_mode_message_osc_reads_the_table() {
         let n = 64 * 750;
         let got = left(&jit(&text, CompatMode::Pd, sr, n / 64));
         let want = pd_osc_ref(&|_| f, sr, n);
-        let s = snr(&want, &got);
-        assert!(s >= 60.0, "[{}( -> osc~ @{}: {} dB", f, sr, s);
+        assert_bits(&got, &want, &format!("[{}( -> osc~ @{}", f, sr));
+    }
+}
+
+/// Cycle 106: a frequency set after a `del` on the static schedule (`loadbang -> [f0( -> osc~`,
+/// `loadbang -> del 13.3 -> [f1( -> osc~`, judge probe j105c's shape): Pd delivers the clock
+/// before the DSP block it falls in (block `floor(t / 64)`), and the phase carries on (no reset).
+/// Bit-identical to Pd over 1 s.
+#[test]
+fn pd_mode_message_osc_after_del_keeps_phase() {
+    let pairs: &[(f32, f32, f64)] = &[
+        (220.0, 440.0, 48000.0),
+        (0.0, 440.0, 48000.0),
+        (1234.567, 3.0, 44100.0),
+        (731.0, -300.0, 48000.0),
+        (5000.0, 0.5, 44100.0),
+    ];
+    for &(f0, f1, sr) in pairs {
+        let text = to_dac(
+            &[
+                "loadbang",
+                &format!("msg {}", f0),
+                "del 13.3",
+                &format!("msg {}", f1),
+                "osc~ 0",
+                "dac~",
+            ],
+            &[(0, 1), (1, 4), (0, 2), (2, 3), (3, 4), (4, 5)],
+        );
+        let n = 64 * 750;
+        let got = left(&jit(&text, CompatMode::Pd, sr, n / 64));
+        let t = 13.3 * sr / 1000.0;
+        let sw = (t / 64.0).floor() as usize * 64;
+        let want = pd_osc_ref(&|i| if i < sw { f0 } else { f1 }, sr, n);
+        assert_bits(
+            &got,
+            &want,
+            &format!("[{}( del [{}( -> osc~ @{}", f0, f1, sr),
+        );
     }
 }
 
