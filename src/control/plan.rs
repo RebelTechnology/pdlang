@@ -1117,10 +1117,10 @@ impl ControlPlan {
         }
         // Cycle 105 (B105 step 3 part 1): pd mode delivers the static schedule on Pd's tick (only a plan
         // with no timed part: its prints and timers keep hvcc's timing, PLAN D110).
-        let pd_ticks = (patch.compat == crate::pdparse::CompatMode::Pd
-            && timed_plan.is_none()
-            && !dispatches.is_empty())
-        .then(|| pd_order(&dispatches));
+        // Cycle 107 (step 3 part 3): also a plan with no dispatch (loadbang only), whose line~ takes rule L;
+        // with no dispatch there is no table and no A / TPT (slice0/rt.rs `pd_tbl`).
+        let pd_ticks = (patch.compat == crate::pdparse::CompatMode::Pd && timed_plan.is_none())
+            .then(|| pd_order(&dispatches));
         Ok(Some(ControlPlan {
             pd_ticks,
             root_ops,

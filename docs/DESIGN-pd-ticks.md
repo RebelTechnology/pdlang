@@ -1,7 +1,8 @@
 # DESIGN — Pd's 64-sample message tick and `line~`'s block ramp in pd mode (cycle 104, w3-ticks, B105 step 3; G6)
 
 Status: section 6 step 1 (the static schedule) is implemented (cycle 105, w2-ticks1; "Step 1 as built" at the end),
-step 2 (the run-time queue) too (cycle 106, w1-qticks; "Step 2 as built"); steps 3-5 are design only. pd mode is `-fcompat=pd` (PLAN D110; the default `-fcompat=hvcc` keeps today's
+step 2 (the run-time queue) too (cycle 106, w1-qticks; "Step 2 as built"), and step 3 (`line~` rule L, cycle 107,
+w1-linel; "Step 3 as built"); steps 4-5 are design only. pd mode is `-fcompat=pd` (PLAN D110; the default `-fcompat=hvcc` keeps today's
 output byte for byte). Evidence: `harness/evidence/pdticks-cycle104/` (`RESULTS.md` has the commands, the full table and the
 unknowns). Pd source: Pd 0.56-5, pure-data `f009fd8d` (the pin in `docs/TOOLCHAIN.md`); `file:line` below is in its `src/`.
 Background: `docs/RESEARCH-pd-vs-hvcc-kernels.md`, section "line~ (A) and message timing (A)".
@@ -174,7 +175,7 @@ paths whose Pd timing is unknown (host parameters) or keep hvcc's timing there w
 2. **DONE (cycle 106).** **Run-time queue, rules T + X + O** (path 3): the f64 node time, `(s, insertion)` order, `s` from `QStmt::Sched` without
    truncation, the tick-start `emit_queue_delivery`; the pd variant of `QSim` / `QMachine` for the existing queue tests;
    renders t04, t06, t20 (and a `metro` at bs 37), inf vs pd.
-3. **`line~` rule L** on both paths: the pd ramp ops, the three cells, the kernel; renders t07-t09, t16, t18, `k_line48` and
+3. **DONE (cycle 107).** **`line~` rule L** on both paths: the pd ramp ops, the three cells, the kernel; renders t07-t09, t16, t18, `k_line48` and
    hvcc's `test-line.pd` at 44.1 kHz.
 4. **Research**: extend the pd driver to send host messages at chosen samples (an `harness/` change), measure host
    parameters and signal -> control timing in Pd, then decide paths 2 and 4.
@@ -233,3 +234,43 @@ Limits (C6): the compile-time pending bounds (`QDelay::bound`, the 8 slots, the 
 hvcc's timing; pd mode delivers at most 63 samples later, and no proof covers its pending counts (the IR skips a
 `Sched` that finds no free slot; the reference machine panics). Control `line` and the queue's `line~` keep hvcc's ramp
 arithmetic (rule L, step 3). A plan with a timed part still keeps hvcc timing (parked).
+
+## Step 3 as built (cycle 107, w1-linel)
+
+Evidence: `harness/evidence/pdline-cycle107/RESULTS.md`. Section 6 step 3 is DONE. What changed:
+
+- `control/pdline.rs`: the reference model `PdLine` (seven cells: ticksleft, value, inc, target, biginc, f, retarget),
+  `pd_line_nticks(ms, sr)` (`(int)((float) ms * ((float) sr / 64000))`, at least 1), `pd_line_is_ramp` (`ms > 0`) and
+  `pd_bigorsmall` (`m_pd.h:940-945`). `PdLine::sample(now)` is the kernel one sample at a time. Unit tests
+  (`slice0/pdline_cycle107_tests.rs`) check it bit for bit against a C copy of `d_ctl.c`
+  (`harness/evidence/pdline-cycle107/pdline_model.c`, ten scripted cases: 100 ms at 48 / 44.1 kHz, 10.5 ms, two ramps
+  in one tick, a jump, a stop mid-ramp, a denormal start value, a ramp to a tiny target, 1 ms at 32 kHz, retargets
+  every 7 ms) and against cycle 103's `line_model.c`.
+- **`retarget` carries nticks.** Pd sets `x_retarget = 1` and `x_inletwas = ms` in the message and computes nticks in the
+  perform routine from `x_inletwas * x_dspticktomsec`. Only the message writes `x_inletwas` and `x_dspticktomsec` is
+  fixed for a run, so the message computes nticks and stores it in `retarget` (0 = no ramp pending); the kernel's
+  tick start does the rest (denormal flush, `biginc`, `inc`) in Pd's order. One i32 cell replaces Pd's flag plus float.
+- **Static schedule** (`slice0/rt.rs`): with `ControlPlan::pd_ticks`, every `line~` gets the three more cells
+  (`line_pd`); `CtlOp::LineRamp` with `ms > 0` becomes `RtOp::Ramp` whose `ctl_k` constant is nticks
+  (`pd_nticks_ir`, computed by init), with `ms <= 0` a jump; `Jump` / `Stop` follow `line_tilde_float` /
+  `line_tilde_stop`. `pd_ticks` is now `Some` on a pd-mode plan with no dispatch too (a loadbang-only `line~`, t09); with no
+  dispatch there is still no table and no A / TPT.
+- **Run-time queue** (`slice0/queue_gen.rs`, `control/build_queue.rs`, `control/queue.rs`): a pd-mode queue `line~`
+  has seven cell words (`line_words(true)`); `QStmt::LineSet` / `LineStop` have pd forms (nticks from the run-time ms
+  and 4r's `sr64`); `QMachine` runs `PdLine::msg` / `stop` on the same words.
+- **Kernel** (`rt.rs` `emit_pd_line_sample`, called from `slice0/abi.rs` for both paths): straight-line selects keyed on
+  `now & 63` (0: the perform prologue; 63: `value += biginc`, `ticksleft -= 1`). It needs only `now`, so a host block
+  that is not a multiple of 64 renders the same samples (t07 at block 37, p1 at 37).
+
+Measured (pd mode vs libpd, `rows.after.txt`): t07-t09, t16, t18, `k_line48`, `test-line.pd` at 44.1 and 48 kHz,
+`q2_env_osc_stop` (queue path, was 38.19 dB) and both fresh probes (a queue `metro 7` retargeting `line~`, a 1 ms ramp
+at 32 kHz) are inf at every geometry. Whole corpus in pd mode: 0 errors, 17 renders closer to Pd, none further
+(`cmp_corpus.txt`). hvcc mode: `irdiff.txt`.
+
+Limits (C6): a NaN ms is a jump here (Pd ramps with `(int) NaN` ticks, undefined in C); an ms whose nticks exceeds
+2^31 saturates (`fptosi.sat`) where x86 Pd gets INT_MIN. A `line~` in a pd-mode plan with a timed part keeps hvcc's
+ramp, like the rest of that plan. A message delivered between tick starts (host messages, path 4; not measured in Pd)
+acts at once on the cells: a jump or stop shows from the next sample, a ramp waits for the next tick start. Control `line`
+(the message object) is unchanged. A float into `line~`'s right inlet alone is handled as hvcc's queue handles it
+(`qsim.rs`: `sLine_onMessage` ignores the inlet), not as Pd's `x_inletvalue`; whether a corpus row sends one was not
+checked.

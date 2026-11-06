@@ -120,6 +120,9 @@ pub enum QStmt {
         ms: Option<QV>,
     },
     /// Cycle 63 (B70): `stop`: `x = (n > 0) ? x + m : t; n = 0; m = 0; t = x` ([L4]).
+    /// Cycle 107 (rule L): in a pd-mode plan (`QueuePlan::pd`) both act on the seven cells of
+    /// [`crate::control::PdLine`] instead (`line_words`): `LineSet` with `ms > 0` sets target and
+    /// retarget = nticks, otherwise (and with no ms) the jump; `LineStop` is `line_tilde_stop`.
     LineStop(u32),
     /// Cycle 63 (B54): a compile-time u32 written into a cell as BITS (a `seed` into `__random`).
     SetBits {
@@ -310,6 +313,18 @@ pub struct QueuePlan {
 /// `fptosi.sat` there (= Rust's saturating `as i32`: NaN -> 0), the emcc oracle's non-trapping wasm conversion; a
 /// `% 0`-shaped C division by zero (`mod k` with 0 < |k| < 1, or `INT_MIN / -1`) is a C trap in hvcc and is
 /// given a defined value here (0, or the wrapping result) -- never reached by a row with a valid oracle.
+/// Cycle 107 (B105 step 3 part 3): the cells of one queue-driven `line~`: hvcc's four (n x m t), or in
+/// pd mode Pd's seven (ticksleft, value, inc, target, biginc, f, retarget; [`crate::control::PdLine`]).
+/// Queue statements read only the first four (`LineStop` reads value); the last three are written only by
+/// `LineSet` / `LineStop` and the signal kernel.
+pub const fn line_words(pd: bool) -> u32 {
+    if pd {
+        7
+    } else {
+        4
+    }
+}
+
 pub fn rt_binop(op: BinOp, f: f32, k: f32) -> f32 {
     let b = |c: bool| if c { 1.0 } else { 0.0 };
     let i = |x: f32| x as i32;
@@ -644,6 +659,33 @@ impl<'a> QMachine<'a> {
         m
     }
 
+    /// Cycle 107 (rule L): the pd-mode line~ whose seven cells start at `c`.
+    fn pd_line(&self, c: usize) -> super::PdLine {
+        let w = &self.cells[c..c + line_words(true) as usize];
+        super::PdLine {
+            ticksleft: w[0].to_bits() as i32,
+            value: w[1],
+            inc: w[2],
+            target: w[3],
+            biginc: w[4],
+            f: w[5],
+            retarget: w[6].to_bits() as i32,
+        }
+    }
+
+    fn set_pd_line(&mut self, c: usize, l: super::PdLine) {
+        let w = [
+            f32::from_bits(l.ticksleft as u32),
+            l.value,
+            l.inc,
+            l.target,
+            l.biginc,
+            l.f,
+            f32::from_bits(l.retarget as u32),
+        ];
+        self.cells[c..c + w.len()].copy_from_slice(&w);
+    }
+
     fn before_sample(&mut self, now: u32) {
         if self.p.pd {
             self.before_sample_pd(now);
@@ -847,6 +889,23 @@ impl<'a> QMachine<'a> {
                 QStmt::Store(c, v) => self.cells[*c as usize] = Self::val(loc, v),
                 QStmt::SetBits { cell, bits } => self.cells[*cell as usize] = f32::from_bits(*bits),
                 // Cycle 63 (B70): sLine_onMessage HV_SIMD_NONE ([L4]); n is kept as the cell's i32 bits.
+                // Cycle 107 (rule L): the pd-mode line~'s seven cells (ticksleft and retarget as i32 bits).
+                QStmt::LineSet { cell, v, ms } if self.p.pd => {
+                    let c = *cell as usize;
+                    let mut l = self.pd_line(c);
+                    l.msg(
+                        Self::val(loc, v),
+                        ms.as_ref().map(|m| Self::val(loc, m)),
+                        self.sr,
+                    );
+                    self.set_pd_line(c, l);
+                }
+                QStmt::LineStop(cell) if self.p.pd => {
+                    let c = *cell as usize;
+                    let mut l = self.pd_line(c);
+                    l.stop();
+                    self.set_pd_line(c, l);
+                }
                 QStmt::LineSet { cell, v, ms } => {
                     let c = *cell as usize;
                     let v = Self::val(loc, v);

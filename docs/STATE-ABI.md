@@ -842,8 +842,9 @@ control plan is the cycle-35 static schedule with at least one `del` dispatch (D
   (single-precision FPU) the tick costs one `__aeabi_dadd` per 64 samples and one `__aeabi_dcmplt` per pending
   dispatch checked at a tick start; `pdlang_init` calls `__aeabi_d2f`, `__aeabi_f2d`, `__aeabi_dmul` once
   (`harness/evidence/pdticks-cycle105/targets.txt`).
-- **Unchanged in pd mode (PLAN D110):** the timed path (prints, `timer`, `snapshot~`) and `line~`'s ramp kernel keep
-  hvcc's timing and their hvcc-mode cells. The run-time queue moved to Pd's tick in cycle 106 (next section).
+- **Unchanged in pd mode (PLAN D110):** the timed path (prints, `timer`, `snapshot~`) keeps hvcc's timing and its
+  hvcc-mode cells. The run-time queue moved to Pd's tick in cycle 106 (next section); `line~` takes Pd's block ramp
+  since cycle 107 (section "pd mode: `line~`'s block ramp" below).
 - **A pd-mode `osc~` phase slot is 4 words** (cell group 1; cycle 105, `kernels.rs` `PD_OSC_WORDS`): word 0 the usual
   u32 phase (2^-32 cycles; every other reader and writer of an osc~ phase sees only it), word 1 the 11 bits below it,
   word 2 the low 11 bits of the constant increment, word 3 the sample count in Pd's 64-sample block. hvcc mode: 1 word.
@@ -877,3 +878,35 @@ with `-fcompat=pd` (`QueuePlan::pd`) changes; hvcc mode keeps the 4r layout abov
 - **f64 in `pdlang_process`** (thumbv7em, single-precision FPU): one `__aeabi_dadd` per tick, `__aeabi_dcmplt` /
   `__aeabi_dcmpeq` per pending node scanned at a delivering tick, and `__aeabi_f2d` / `__aeabi_dmul` / `__aeabi_dadd` per
   scheduled message (`targets.txt` lists the helpers per patch).
+
+## pd mode (`-fcompat=pd`): `line~`'s block ramp (cycle 107, B105 step 3 part 3)
+
+Design: `docs/DESIGN-pd-ticks.md` rule L and "Step 3 as built"; Pd 0.56-5 `d_ctl.c:92-124, 164-193`. A `line~` on the
+static schedule of a pd-mode plan with no timed part (`ControlPlan::pd_ticks` is `Some`; since cycle 107 also with no
+`del` dispatch) or on a pd-mode queue (`QueuePlan::pd`) has seven cells instead of hvcc's four. hvcc mode, and a
+pd-mode plan with a timed part, keep the four cells and hvcc's kernel byte for byte
+(`harness/evidence/pdline-cycle107/irdiff.txt`).
+
+| cell | type | content (`crate::control::PdLine`) |
+|---|---|---|
+| `lineI_n` / 4r word +0 | i32 | `ticksleft`: whole 64-sample ticks left in the ramp |
+| `lineI_x` / +1 | f32 | `value`: the ramp's value at the last tick border |
+| `lineI_m` / +2 | f32 | `inc = (1/64) * biginc`, the per-sample step |
+| `lineI_t` / +3 | f32 | `target` |
+| `lineI_pdbi` / +4 | f32 | `biginc = (target - value) / nticks`, the per-tick step |
+| `lineI_pdf` / +5 | f32 | `f`, the running output inside the current tick |
+| `lineI_pdrt` / +6 | i32 | `retarget`: a pending ramp's `nticks` (0 = none), Pd's `x_retarget` with `x_inletwas` folded in |
+
+All seven are 0 at init. Static cells 4i keep their order; the `3 x L` `pd*` cells come right after the last
+`lineI_t` (line 0's three, then line 1's, ...). On the queue the seven words are consecutive in the 4r cell words.
+
+- **Messages** (`line_tilde_float` / `line_tilde_stop`): a ramp `<v> <ms>` with `ms > 0` stores `target = v`,
+  `retarget = nticks`, `nticks = max(1, fptosi.sat((float) ms * ((float) sr / 64000)))`; on the static schedule
+  `nticks` is a `ctl_kK` constant computed by `pdlang_init` (cell 9 then holds nticks, not samples), on the queue it
+  is computed in the body from 4r's `sr64` words. A jump (`<v>`, `ms <= 0` or NaN) stores `value = target = v`,
+  `ticksleft = retarget = 0`. `stop` stores `target = value`, `ticksleft = retarget = 0`.
+- **Kernel, per sample, with `lo = now & 63`.** At `lo == 0`: `value = 0` if `PD_BIGORSMALL(value)` (bits 29 and 30
+  equal); if `retarget != 0`: `ticksleft = retarget`, `biginc = (target - value) / (float) retarget`,
+  `inc = (1/64) * biginc`, `retarget = 0`; then `f = value` if `ticksleft != 0`, else `value = target`. Output `f`
+  (then `f += inc`) while `ticksleft != 0`, else `target`. At `lo == 63` with `ticksleft != 0`: `value += biginc`,
+  `ticksleft -= 1`. Straight-line selects, f32 only (no f64 in the kernel).
