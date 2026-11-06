@@ -84,10 +84,10 @@ Pd's logical time (above); (2) no path needs refusing in pd mode: every host pat
 
 ## 3. Unknowns left (C6)
 
-- No pdlang render: whether pdlang's pd mode already delivers a host message with a delay at Pd's sample for a
-  mid-tick call is derived (section 1, H), not rendered. A pdlang render needs the same events on the pdlang side
-  (the pdlang render shim has no events file); pdref's `--pd-events` feeds only the pd render, so its pd,* SNRs on such
-  rows are informational.
+- ~~No pdlang render~~ (corrected cycle 108): pdlang is now rendered with the same events (`pdref.py --pd-events`
+  drives it through the ctx ABI, section 4). pd mode already delivers a host message, with or without a delay, at
+  Pd's sample, also for a mid-tick call (h01 / h11 at host blocks 32 and 37: inf dB against libpd); the derivation of
+  section 1 H holds.
 - The buffering-host emulation is one way a libpd host can handle 32 / 37-frame callbacks (compute ticks on demand,
   latency 0-63); a host that pre-computes one tick ahead would see one tick more. libpd itself only takes whole ticks.
 - Only 48 kHz; rule H has no sr term except through `A` (rule T), but no other rate was rendered.
@@ -97,3 +97,33 @@ Pd's logical time (above); (2) no path needs refusing in pd mode: every host pat
   wall-clock GUI / MIDI polling.
 - hvcc's own timing for `env~` / `threshold~` / `snapshot~` and pdlang's current `snapshot~` cell update were not
   re-measured this task.
+
+## 4. pdlang today (cycle 108, w1-pdlink; measured)
+
+Tooling: `harness/pdref.py --pd-events FILE [--pd-host-block N]` now gives pdlang the same events. pdlang is then
+rendered through the ctx ABI (`render-emit-ctx` + `harness/pdlang_param_shim.c`): per host block of N frames (default
+64) one `pdlang_send_message(ctx, hash, 0, ...)` per event in the block, then `pdlang_process(ctx, out, n)`. MIDI goes
+to hvcc's receivers (`note` -> `__hv_notein` [pitch, vel, ch], `ctl` -> `__hv_ctlin` [val, cc, ch]). Without
+`--pd-events` the output is byte-identical to before. Evidence: `harness/evidence/pdlhost-cycle108/` (`RESULTS.md`:
+the commands and the baseline table, the 13 probes of section 1 plus h06b at host blocks 64, 512, 32 and 37, pdlang
+in both modes; 48 kHz, 4096 frames). "hvcc mode" = `-fcompat=hvcc` (the default), "pd mode" = `-fcompat=pd`.
+
+| Path (probe) | Pd (section 1) | pdlang hvcc mode | pdlang pd mode |
+|---|---|---|---|
+| Host message, no delay: `sig~` (h01), `line~` start (h02), `phasor~` frequency (h03), `notein` (h04), `ctlin` (h05), `r p @hv_param` (h13) | `64 · ceil(n0 / 64)` | at `n0`, the host call's first frame: Pd's sample at host blocks 64 / 512, up to 63 samples earlier at 32 / 37 (h01 hb 37: 1036 / 2109 / 3145 vs 1088 / 2112 / 3200) | **= Pd** at all four host blocks (inf dB on every channel; h04's `osc~` channel too) |
+| Host message with a delay (h11, `del 5`) | `s = A + 240`, rule T | `n0 + 240`, no tick rounding (240, 1264, ... vs 192, 1216, ...) | **= Pd** at all four host blocks (inf), mid-tick calls included |
+| `print` time (h12) | logical time `s`: 480 for `del 10`, `A + 240` for host + `del 5` | hvcc's sample: = Pd at host blocks 64 / 512, `n0`-based at 32 / 37 | the delivery sample (tick start): 448 for `del 10`, 1216 / 1280 for host + `del 5`; host messages = Pd (`A`). The audio is = Pd (inf) |
+| `snapshot~` (h06b) | a bang at tick `64k` returns the sample at `64k - 1`, at once | returns the sample at the bang's exact time (bang at 480 -> 481, from 481) | returns the sample at `64k` (449 for the bang at 448) and outputs it one tick late (from 512) |
+| `env~` -> control (h07) | next tick start | refused ("control that reads a signal is outside the static loadbang schedule") | refused (same) |
+| `threshold~` -> `del 0` (h08) | next tick start | refused (a `threshold~` output that reaches anything but `print`) | refused (same) |
+| `list store` send, `; ry` (h09, h10) | same tick, synchronous | refused (`list` value computation not modelled by the static loadbang schedule) | refused (same) |
+
+So of the section 2 recommendations, "host message: follow Pd" and "host message with a delay: keep the queue" are
+already met in pd mode, at every host block measured. Open in pd mode: `print` reports the delivery sample, not
+Pd's logical time; `snapshot~` reads the wrong sample and outputs a tick late; `env~`, `threshold~` (beyond `print`)
+and `list store` are refused in both modes, so their Pd timing cannot be checked yet.
+
+Limits (C6): native renders only, 48 kHz only, the shim's `send` carries floats only (no symbol host messages), no
+MIDI kind but note / ctl. h06 itself cannot judge `snapshot~`: `rpole~ 1` (coefficient as a creation argument)
+renders a constant 1 in pdlang (both modes) and in hvcc, where Pd's output is an accumulator (n + 1); h06b feeds the
+coefficient as a signal instead. That `rpole~` difference was not investigated further.

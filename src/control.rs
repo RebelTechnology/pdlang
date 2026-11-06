@@ -471,3 +471,6 @@ mod pdticks_cycle105_tests;
 // Cycle 106 (w1-qticks, B105 step 3 part 2): Pd's message tick on the run-time queue in pd mode.
 #[cfg(test)]
 mod pdqticks_cycle106_tests;
+// Cycle 108 (w2-pipebang, B105 (n)): `pipe` answers a bang with its stored float in pd mode.
+#[cfg(test)]
+mod pdpipe_cycle108_tests;

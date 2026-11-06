@@ -67,7 +67,23 @@ pub(super) struct QSim<'a> {
     pub(super) stmt_max: usize,
     /// Cycle 74 (w1-fm10): pass 2 (MEMO mode): each (node, inlet, message) send is generated once, as a proc.
     pub(super) memo: Option<QMemo>,
+    /// Cycle 108 (w2-pipebang, B105 (n)): under `-fcompat=pd`, the delays that are a user `pipe` (Pd's `pipe_list`,
+    /// `x_time.c:563-616`: a bang sends the stored float, a float or list stores before it is scheduled). Empty in
+    /// hvcc mode.
+    pub(super) pd_pipe: HashSet<u32>,
 }
+
+/// Cycle 108 (w2-pipebang): a message into a pd-mode `pipe`'s left inlet that is not a bang, a float, a list of
+/// floats, `flush` or `clear`.
+pub const PD_PIPE_MSG_REFUSAL: &str = "under -fcompat=pd, a message into `pipe`'s left inlet other than a bang, a \
+     float, a list of floats, `flush` or `clear` (Pd stores a symbol as 0 and refuses any other selector) is not \
+     lowered";
+
+/// Cycle 108 (w2-pipebang): a pd-mode `pipe` that is flushed while more than one message may be pending (Pd's
+/// `pipe_flush` sends the newest first, `x_time.c:618-621`; the queue flushes in hvcc's slot order).
+pub const PD_PIPE_FLUSH_REFUSAL: &str =
+    "under -fcompat=pd, a `flush` into a `pipe` that may hold more than one \
+     pending message (Pd sends the newest first, hvcc's queue in slot order) is not lowered";
 
 /// Cycle 74 (w1-fm10, B77 (b)): one atom of a send's EXACT key: a bang, a symbol, a constant float's bits, or a run-time
 /// float as the index of its first occurrence among the message's run-time floats (a proc parameter).
@@ -1289,6 +1305,9 @@ impl<'a> QSim<'a> {
             Some(d) => *d,
             None => return Err(cerr(n, "unknown __delay (internal)")),
         };
+        if self.pd_pipe.contains(&d) {
+            return self.pd_pipe_msg(n, d, inlet, msg, out);
+        }
         match inlet {
             0 => match &msg[0] {
                 QAtom::Sym(s) if s == "flush" => {
@@ -1343,6 +1362,73 @@ impl<'a> QSim<'a> {
                 _ => Ok(()),
             },
             _ => Err(cerr(n, &format!("`__delay` has no inlet {}", inlet))),
+        }
+    }
+
+    /// Cycle 108 (w2-pipebang, B105 (n)): a message into a pd-mode `pipe` (one float slot; Pd 0.56-5 `x_time.c`).
+    /// The slot's stored float is the state cell of the `__delay` node (init 0, `pipe_new` `:459-464`).
+    /// Inlet 0: a bang is `pipe_list` with no atoms (`pd_defaultbang`, `m_class.c:303-308`): the stored float is
+    /// scheduled. A float, or a list whose atoms are all floats, stores atom 0 (`:580-598`); a second atom sets the
+    /// delay first (`:573-578`); the stored float is scheduled. `flush` / `clear` as hvcc's (`:618-631`; a flush
+    /// with more than one pending message is refused by `build_queue`). Inlet 1 is a float inlet (`:511`,
+    /// `m_obj.c:247`): a float sets the ms; anything else is an error in Pd and changes nothing.
+    fn pd_pipe_msg(
+        &mut self,
+        n: &Node,
+        d: u32,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
+        let set_ms = |s: &mut Self, out: &mut Vec<QStmt>, v: &QV| -> Result<(), String> {
+            if let QV::K(ms) = v {
+                if !ms.is_finite() || (ms.max(0.0) as f64) * 192.0 >= 4294967296.0 {
+                    return Err(cerr(n, QUEUE_PERIOD_REFUSAL));
+                }
+            }
+            s.push(
+                out,
+                QStmt::SetMs {
+                    delay: d,
+                    ms: v.clone(),
+                },
+            )
+        };
+        match inlet {
+            0 => {
+                let c = self.cell(n.index, 0.0);
+                let v = match msg {
+                    [QAtom::Sym(s)] if s == "flush" => {
+                        self.delays[d as usize].flushed = true;
+                        return self.push(out, QStmt::Flush(d));
+                    }
+                    [QAtom::Sym(s)] if s == "clear" => return self.push(out, QStmt::Clear(d)),
+                    [QAtom::Bang] => self.let_(out, QE::Load(c))?,
+                    [QAtom::F(a), rest @ ..] if rest.iter().all(|x| matches!(x, QAtom::F(_))) => {
+                        if let Some(QAtom::F(ms)) = rest.first() {
+                            set_ms(self, out, ms)?;
+                        }
+                        self.push(out, QStmt::Store(c, a.clone()))?;
+                        a.clone()
+                    }
+                    _ => return Err(cerr(n, PD_PIPE_MSG_REFUSAL)),
+                };
+                let one = [QAtom::F(v)];
+                let (t, pay) = self.target(d, &one)?;
+                self.push(
+                    out,
+                    QStmt::Sched {
+                        delay: d,
+                        target: t,
+                        pay,
+                    },
+                )
+            }
+            1 => match msg {
+                [QAtom::F(v)] => set_ms(self, out, v),
+                _ => Ok(()),
+            },
+            _ => Err(cerr(n, &format!("`pipe` has no inlet {}", inlet))),
         }
     }
 }

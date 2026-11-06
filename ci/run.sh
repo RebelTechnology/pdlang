@@ -174,6 +174,7 @@ quick () {
   python3 "$HARNESS/test_sweep_fma.py" || fail "harness/test_sweep_fma.py failed"
   say "harness self-test (harness/test_pdref.py: pdref.py's band / summary / closer-to-pd functions, cycle 103)"
   python3 "$HARNESS/test_pdref.py" || fail "harness/test_pdref.py failed"
+  python3 "$HARNESS/test_bench_pd.py" || fail "harness/test_bench_pd.py failed"  # cycle 108 (B8 (r)): bench_pd.py's pure helpers
   say "harness self-test (harness/test_pdcheck.py: pdcheck.py's verdicts on a fake pdlang that panics / refuses / hangs, cycle 106)"
   python3 "$HARNESS/test_pdcheck.py" || fail "harness/test_pdcheck.py failed"
   echo "quick tier: PASS"

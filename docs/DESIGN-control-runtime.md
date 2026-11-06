@@ -577,6 +577,12 @@ set`, `unpack`, `sel`, stateful binops) through the cycle-43/44 value-object exp
 Receivers of `__hv_init` (every `loadbang`, the libraries' own included) fire deeper canvas first, then in parse order
 (`PdReceiveObject` priority `depth*1000 - instance`), so `metro`'s own loadbang sets its period before the user's bang.
 
+**`pipe` under `-fcompat=pd` (cycle 108).** A user `pipe`'s `__delay` takes Pd's `pipe_list` instead of hvcc's copy of
+the whole message (`qsim.rs` `pd_pipe_msg`; the rule and its Pd source lines are in `docs/DESIGN-pd-ticks.md`, "`pipe`
+bang as built"): the slot's stored float is a state cell of the `__delay` node; a bang schedules it, a float or an
+all-float list stores atom 0 (atom 1 first sets the ms), the delay inlet takes a float only. Any other selector, and a
+`flush` while more than one message may be pending, is refused. makenote.pd's inner `pipe` keeps hvcc's `__delay`.
+
 At compile time each dispatch TARGET — the loadbang, and each `__delay`'s output for each message shape — becomes a
 body: the depth-first propagation from that outlet, hvcc's call order, with message TYPES known and float VALUES
 run-time f32. Primitives: `__delay` (inlet 0: `flush` / `clear` / schedule a copy into the first free of 8 slots; inlet
