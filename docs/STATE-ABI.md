@@ -842,6 +842,38 @@ control plan is the cycle-35 static schedule with at least one `del` dispatch (D
   (single-precision FPU) the tick costs one `__aeabi_dadd` per 64 samples and one `__aeabi_dcmplt` per pending
   dispatch checked at a tick start; `pdlang_init` calls `__aeabi_d2f`, `__aeabi_f2d`, `__aeabi_dmul` once
   (`harness/evidence/pdticks-cycle105/targets.txt`).
-- **Unchanged in pd mode this cycle (PLAN D110):** the timed path (prints, `timer`, `snapshot~`), the run-time queue
-  (`metro`, `pipe`, control `line`, host parameters, MIDI input) and `line~`'s ramp kernel keep hvcc's timing and
-  their hvcc-mode cells.
+- **Unchanged in pd mode (PLAN D110):** the timed path (prints, `timer`, `snapshot~`) and `line~`'s ramp kernel keep
+  hvcc's timing and their hvcc-mode cells. The run-time queue moved to Pd's tick in cycle 106 (next section).
+- **A pd-mode `osc~` phase slot is 4 words** (cell group 1; cycle 105, `kernels.rs` `PD_OSC_WORDS`): word 0 the usual
+  u32 phase (2^-32 cycles; every other reader and writer of an osc~ phase sees only it), word 1 the 11 bits below it,
+  word 2 the low 11 bits of the constant increment, word 3 the sample count in Pd's 64-sample block. hvcc mode: 1 word.
+
+## pd mode (`-fcompat=pd`): the run-time queue on Pd's 64-sample tick (cycle 106, B105 step 3 part 2)
+
+Design: `docs/DESIGN-pd-ticks.md` section 3 item 2 and "Step 2 as built". Only a queue plan (cell group 4r) compiled
+with `-fcompat=pd` (`QueuePlan::pd`) changes; hvcc mode keeps the 4r layout above byte for byte
+(`harness/evidence/pdqticks-cycle106/irdiff-summary.txt`: 400 rows x 5 emits, 0 differing).
+
+- **4r changes in pd mode:**
+
+  | words | type | content |
+  |---|---|---|
+  | 0 | u32 | `q_min`: written 0 at init, otherwise unused (the pd word `pmin` replaces it) |
+  | 2 N | f64 | `s` per node, `align 4`: the message's Pd time (14112 units per ms), replacing the u32 `ts` (N words) |
+  | D | f32 | per `__delay`: its delay in ms, `max(ms, 0)` (NaN -> 0), replacing the samples |
+  | K | f32 | each distinct constant ms a dispatch sets as a delay, as `max(ms, 0)`, replacing its samples |
+  | 8 (at the end of the block) | f64 x 4 | `pmin` (the least pending `s`, +inf = none), `cur` (the Pd time of the node being dispatched), Pd's tick end `A` (0 at init) and `TPT = (double)((float)64 / (float)sr) * 14112000` (set by `pdlang_init`, the static schedule's arithmetic) |
+
+  Every other word keeps its meaning and order. The block grows by `N + 8` words (`4 N + 32` bytes; measured
+  `pdlang_ctx_size`: t04 `metro 7` 192 -> 272, q02 `metro` -> `del` -> `del 0` 464 -> 592,
+  `harness/evidence/pdqticks-cycle106/targets.txt`).
+- **Scheduling.** A delay's message is set at `s = cur + 14112 * (double) ms` (Pd's `clock_delay`, never truncated);
+  a host message (`pdlang_send_message`) and an `env~` / `snapshot~` message at `s = A` (+ `14112 * ms` for a host
+  delay): Pd's time between ticks and during a tick's signal computation is the last tick end.
+- **Delivery in `pdlang_process`.** At a sample with `now & 63 == 0`: `A += TPT`; when `pmin < A`, `pdlang_q_run` pops
+  the least `(s, seq)` node while `s < A`, re-scanning after each body, and leaves `pmin` = the least pending `s`. A
+  body runs with ts = `now` (prints and `system currentTime` see the delivery sample). At every other sample nothing
+  is delivered.
+- **f64 in `pdlang_process`** (thumbv7em, single-precision FPU): one `__aeabi_dadd` per tick, `__aeabi_dcmplt` /
+  `__aeabi_dcmpeq` per pending node scanned at a delivering tick, and `__aeabi_f2d` / `__aeabi_dmul` / `__aeabi_dadd` per
+  scheduled message (`targets.txt` lists the helpers per patch).
