@@ -368,7 +368,11 @@ pub(super) fn eval_node<'ctx>(
                     .build_signed_int_to_float(d, f32t, "pdnoise_f")
                     .unwrap();
                 let out = builder
-                    .build_float_mul(f, f32t.const_float(PD_NOISE_OUT_SCALE as f64), "pdnoise_out")
+                    .build_float_mul(
+                        f,
+                        f32t.const_float(PD_NOISE_OUT_SCALE as f64),
+                        "pdnoise_out",
+                    )
                     .unwrap();
                 let mul = builder
                     .build_int_mul(s, i32t.const_int(PD_NOISE_MUL, false), "pdnoise_mul")
