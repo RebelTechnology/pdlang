@@ -717,3 +717,8 @@ mod threshold_env_cycle84_tests;
 /// (docs/DESIGN-compat.md).
 #[cfg(test)]
 mod pdphasor_cycle104_tests;
+
+/// Cycle 105 (w1-osctab, B105 step 2): `osc~` / `cos~` on Pd's 2048-point cosine table under
+/// `-fcompat=pd` (docs/DESIGN-compat.md "Step 2").
+#[cfg(test)]
+mod pdosc_cycle105_tests;
