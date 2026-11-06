@@ -615,7 +615,7 @@ fn build_queue_with(
     // Cycle 108 (w2-pipebang, B105 (n)): under -fcompat=pdlib, the delays of a user `pipe` take Pd's `pipe_list`
     // (a bang sends the stored float; qsim.rs `pd_pipe_msg`). A `pipe` inside an expanded abstraction (makenote's)
     // has another origin and keeps hvcc's `__delay`.
-    let pd_pipe: HashSet<u32> = if patch.compat == crate::pdparse::CompatMode::Pdlib {
+    let pd_pipe: HashSet<u32> = if patch.compat.follows_pd() {
         delays
             .iter()
             .enumerate()
@@ -742,7 +742,7 @@ fn build_queue_with(
                 // Cycle 63 (B70): sLine_init: n = 0, x = m = t = 0 ([L3]).
                 let c = sim.cells.len() as u32;
                 // Cycle 107 (rule L): a pd-mode line~ has seven cells (crate::control::PdLine), all zero.
-                let w = line_words(patch.compat == crate::pdparse::CompatMode::Pdlib);
+                let w = line_words(patch.compat.follows_pd());
                 sim.cells.extend(std::iter::repeat_n(0.0f32, w as usize));
                 sim.line_cell.insert(n.index, c);
                 continue;
@@ -1062,11 +1062,7 @@ fn build_queue_with(
         span(&mut ext, *c, 1);
     }
     for c in sim.line_cell.values() {
-        span(
-            &mut ext,
-            *c,
-            line_words(patch.compat == crate::pdparse::CompatMode::Pdlib),
-        );
+        span(&mut ext, *c, line_words(patch.compat.follows_pd()));
     }
     for c in sim.bp_cell.values() {
         span(&mut ext, c.0, 3);
@@ -1264,7 +1260,7 @@ fn build_queue_with(
         procs: shared.procs,
         sr_floor,
         // Cycle 106 (B105 step 3 part 2): pd mode's tick delivery on the run-time queue.
-        pd: patch.compat == crate::pdparse::CompatMode::Pdlib,
+        pd: patch.compat.follows_pd(),
     })
 }
 
