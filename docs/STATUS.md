@@ -1,0 +1,266 @@
+# pdlang — Project Status
+
+An at-a-glance map of how much of hvcc's Pd object surface (`core/hv2ir/HLang*.py`) pdlang
+covers, per object. The change that moves an object's status updates its row; the judge
+reproduces every status before accepting the cycle (C6). Evidence and commentary live in the
+judge's rulings and `harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
+"the compliance matrix".)
+
+Last updated: cycle 109
+
+## Legend
+
+Parser (G3):
+- `none` — not lowered; a patch using it is refused.
+- `static` — handled only through the compile-time loadbang schedule (no runtime messages).
+- `subset` — the forms in tested patches are lowered; every other form is refused with a hard error.
+- `full` — every form hvcc accepts.
+
+Native / Wasm (G1), against hvcc built natively (gcc) and with emcc (D54):
+- `inf` — bit-identical. `<N> dB` — passes at ≥ 90 dB. `FAIL <N> dB` — below the bar.
+- `libm <N> dB` — passes the C1 libm bar (libm maths instead of hvcc's approximation).
+- `trace` — control output (print trace) line-exact against hvcc's golden.
+- `FAIL trace` — a lowered form compiles but its control output differs from hvcc's golden.
+- `via audio` — checked only through the signal output it drives.
+- `—` — not lowered.
+
+ARM (thumbv7em) is emitted and linked only (D16); every gated sweep row checks the link.
+
+An object is compliant when Parser is `full` and both Native and Wasm pass.
+
+## Signal objects
+
+| Pd object | Role | Parser | Native | Wasm |
+|---|---|---|---|---|
+| `osc~` | cosine oscillator | subset | inf | inf |
+| `phasor~` | sawtooth ramp | subset | inf | inf |
+| `*~` `+~` | arithmetic | full | inf | inf |
+| `-~` `/~` | arithmetic | full | inf | inf |
+| `max~` `min~` | maximum / minimum | full | inf | inf |
+| `pow~` | power | subset | 171 dB | 171 dB |
+| `clip~` | clamp | subset | inf | inf |
+| `wrap~` | fractional part | subset | inf | inf |
+| `abs~` `exp~` `sqrt~` `q8_sqrt~` `cos~` | unary math | subset | inf | inf |
+| `sig~` | constant to signal | subset | inf | inf |
+| `noise~` | white noise | subset | inf | inf |
+| `line~` | ramp generator | subset | inf | inf |
+| `lop~` `hip~` | low-pass / high-pass | subset | inf | inf |
+| `bp~` | band-pass | subset | inf | inf |
+| `rpole~` `rzero~` `rzero_rev~` | raw real filters | full | inf | inf |
+| `cpole~` `czero~` `czero_rev~` | raw complex filters | subset | inf | inf |
+| `vcf~` | voltage-controlled band-pass filter | subset | inf | inf |
+| `biquad~` | 2-pole 2-zero filter | subset | inf | inf |
+| `samphold~` | sample and hold | full | inf | inf |
+| `delwrite~` `delread~` | fixed delay | subset | inf | inf |
+| `vd~` `delread4~` | variable delay | full | inf | inf |
+| `s~` `r~` | signal bus | subset | inf | inf |
+| `throw~` `catch~` | summing bus | subset | inf | inf |
+| `mtof~` `dbtopow~` `dbtorms~` | unit conversion | subset | inf | inf |
+| `ftom~` `powtodb~` `rmstodb~` | unit conversion (log2) | subset | inf | inf |
+| `dac~` | audio output | subset | inf | inf |
+| `adc~` | audio input | full | inf | inf |
+| `inlet~` `outlet~` | sub-patch signal let | subset | inf | inf |
+| `snapshot~` | signal to control | subset | trace | trace |
+| `threshold~` | signal to control (Schmitt trigger) | subset | trace | trace |
+| `lessthan~` `greaterthan~` `lessthaneq~` `greaterthaneq~` `equals~` `notequals~` | cyclone comparison | full | inf | inf |
+| `bitand~` `bitor~` `bitxor~` `bitnot~` | cyclone bitwise | full | inf | inf |
+| `sinx~` `cosx~` `tanx~` `asin~` `acos~` `atan~` `atan2~` `sinh~` `cosh~` `tanh~` | cyclone trigonometric | subset | trace | trace |
+| `asinh~` `acosh~` `atanh~` `poltocar~` `cartopol~` | cyclone math (other) | subset | trace | trace |
+| `bitsafe~` | cyclone NaN / inf guard | none | — | — |
+| `env~` | envelope follower | full | trace | trace |
+| `tabread~` `tabread4~` `tabwrite~` `tabplay~` `tabosc4~` | table I/O | none | — | — |
+| `expr~` `fexpr~` | signal expression (Phase 5) | none | — | — |
+| `lorenz~` | Lorenz attractor (OWL fork) | none | — | — |
+
+## Control objects
+
+| Pd object | Role | Parser | Native | Wasm |
+|---|---|---|---|---|
+| `loadbang` | init bang | full | trace | trace |
+| `msg` (message box) | message | subset | via audio | via audio |
+| `trigger`/`t` | ordered fan-out | static | trace | trace |
+| `delay`/`del` | delay | subset | trace | trace |
+| `pipe` | delayed message | subset | trace | trace |
+| `print` | debug print | full | trace | trace |
+| `+` `*` `/` | arithmetic | full | trace | trace |
+| `-` `div` | arithmetic | subset | trace | trace |
+| `send`/`s` `receive`/`r` | control bus | subset | trace | trace |
+| `pow` `mod` `%` | binary math | full | trace | trace |
+| `min` `max` `atan2` | binary math | subset | trace | trace |
+| `&&` `\|\|` | logical | full | trace | trace |
+| `&` `\|` `<<` `>>` | bitwise | subset | trace | trace |
+| `>` `<` `==` `!=` `>=` `<=` | comparison | full | trace | trace |
+| `sqrt` `abs` `exp` `log` `sin` `cos` `tan` `atan` `wrap` | unary math | subset | trace | trace |
+| `float`/`f` `int`/`i` | storage | static | trace | trace |
+| `symbol` | symbol storage | subset | trace | trace |
+| `bang`/`b` | bang | full | trace | trace |
+| `timer` | elapsed time | subset | trace | trace |
+| `metro` | periodic bang | subset | trace | trace |
+| `line` | control ramp | full | trace | trace |
+| `pack` | list pack | static | trace | trace |
+| `unpack` | list unpack | full | trace | trace |
+| `list` | list ops | subset | trace | trace |
+| `until` | loop | static | trace | trace |
+| `route` `select`/`sel` | routing | full | trace | trace |
+| `moses` | routing | static | trace | trace |
+| `spigot` | gating | full | trace | trace |
+| `change` `swap` | gating | static | trace | trace |
+| `clip` `mtof` `ftom` `dbtopow` `dbtorms` `powtodb` `rmstodb` | unit conversion | static | trace | trace |
+| `random` | random | subset | trace | trace |
+| `table` | control table | subset | trace | trace |
+| `tabread` `tabwrite` | table I/O | subset | trace | trace |
+| `tabhead` | table I/O | none | — | — |
+| `makenote` `stripnote` | MIDI note helpers | subset | trace | trace |
+| `tgl` | toggle | subset | trace | trace |
+| `bng` | bang GUI | subset | trace | trace |
+| `floatatom` | number box | subset | trace | trace |
+| `symbolatom` | symbol box | subset | trace | trace |
+| `nbx` `hsl` `vsl` `hradio` `vradio` `knob` | GUI value | subset | trace | trace |
+| `cnv` | canvas (no lets) | full | trace | trace |
+| `bang~` | bang per process() call | none | — | — |
+| `notein` `ctlin` `bendin` `pgmin` `touchin` `polytouchin` | MIDI input | subset | trace | trace |
+| `midiin` `midirealtimein` | raw MIDI input | subset | trace | trace |
+| `noteout` `ctlout` `bendout` `pgmout` `touchout` `polytouchout` | MIDI output | subset | trace | trace |
+| `midiout` | raw MIDI output | subset | trace | trace |
+| `expr` `if` | expression (Phase 5) | none | — | — |
+
+## hvcc behaviours
+
+| Behaviour | Status |
+|---|---|
+| Signal fan-in summed in hvcc's order | PASS |
+| Fused multiply-add where hvcc fuses (`fma_replacement`) | PASS |
+| hvcc's reduce before `fma_replacement`: dead binops removed, an identity binop's connection re-routed, `snapshot~` kept | PASS |
+| Signed zero at `dac~` (`y + 0.0f`) | PASS |
+| Control fan-out in `#X connect` file order | PASS |
+| `#X declare` / `#X f` records take no object ordinal | PASS |
+| Escaped space kept in one atom | PASS |
+| Empty object box ignored | PASS |
+| Unknown object class refused, connected or not | PASS |
+| User abstractions found in hvcc's search order (patch dir, `declare -path`) | PASS |
+| `$0` / `$N` creation arguments substituted per instance | PASS |
+| `#X coords` (graph-on-parent) in an abstraction or its sub-canvases ignored | PASS |
+| A number object class (`$N` resolving to a float) is a float box, extra args dropped | PASS |
+| Several loadbangs fire deeper first, then in instantiation order | PASS |
+| `$0` / `$N` in `print` labels resolved | PASS |
+| `#A` contents and table length as hvcc finalizes them | PASS |
+| Table names public: one namespace across abstractions | PASS |
+| GUI send / receive wired after every `#X connect` | PASS |
+| GUI send / receive per sub-canvas and per abstraction instance | PASS |
+| `tabread` clamps by its creation-argument table, also after `set` | PASS |
+| `#X array` tables in root `graph` sub-canvases of a patch with a user abstraction | PASS |
+| A canvas holding `#X array`, `#X coords` or closed by `graph` is a sub-graph at any depth | PASS |
+| A read-only `tabread` on the run-time queue clamps and truncates the index as cTabread | PASS |
+| Receive with no in-patch sender never fires on `pdlang_render`, with a warning | PASS |
+| Receive with no in-patch sender is a host receiver on the ctx ABI (a bang, 1-4 floats) | PASS |
+| Host message to a receive that also has an in-patch sender is delivered | PASS |
+| A receive the plan cannot make a host receiver: `pdlang_send_message` returns 0, with a compile-time warning | PASS |
+| `list store` `send` delivered at the next block, stamped with the sending block | PASS |
+| Sub-patch `inlet~` carries a signal and messages (control half on outlet 1) | PASS |
+| Signal lets ranked by x per canvas and flattened as pass-throughs (nested, fan-in, fan-out) | PASS |
+| Delay lines inside a signal sub-patch run in hvcc's per-graph signal order (leaves in dict order, nested graphs) | PASS |
+| `$0` delay-line names inside an abstraction: one line per instance | PASS |
+| `snapshot~` reads the sample of its last message, output stamped one sample later | PASS |
+| Several `snapshot~`s in one instant print in hvcc's signal (leaf post-order) order | PASS |
+| `snapshot~` armed on the run-time queue by a host parameter: samples at the message, sends at ts + 1 | PASS |
+| A fed `tgl` on the run-time queue as libs/pd tgl.pd (`f 1` → `== 0` store) | PASS |
+| A queued value into `phasor~`'s frequency updates the increment and keeps the phase | PASS |
+| A run-time `lop~` / `hip~` cutoff recomputes the coefficients through lop~.pd / hip~.pd's f32 chain | PASS |
+| A constant phase message into `osc~` (signal-rate or k-rate) on the run-time queue, wrapped as HvSignalPhasor | PASS |
+| An unfed unnamed `tgl` on the run-time queue is inert (tgl.pd has no loadbang) | PASS |
+| `vcf~` as libs/pd vcf~.pd: a `q` below 1e-05 passes the input through (L = x, R = 0) | PASS |
+| A host-parameter `q` into `vcf~` on the run-time queue runs vcf~.pd's moses chain at its sample | PASS |
+| `vd~` / `delread4~` ignore creation arguments after the delay-line name | PASS |
+| A message into a plain `[inlet~]` of `samphold~` `vd~` `delread4~` `vcf~` is dropped; an unconnected one reads 0 | PASS |
+| A user `[r __hv_<midi>]` with no MIDI input object receives the host's MIDI input | PASS |
+| A `bang \; __hv_<midi> ...` remote send reaches the MIDI receivers on the run-time queue | PASS |
+| MIDI input objects ignore creation arguments past the highest `$k` their abstraction reads | PASS |
+| Host MIDI input drives `osc~` / `line~` / `lop~` / `phasor~` / `sig~` / a binop var through the host-parameter coupling | PASS |
+| A MIDI output object beside a signal path sends to the host hook while the patch renders audio | PASS |
+| `midiout` passes any float list or bang to the host hook unconverted; its port goes to `__hv_midioutport` at init | PASS |
+| A user `[s __hv_<x>out @hv_param]` of a float list reaches the host hook whole (the hook reads its first floats) | PASS |
+| Queue `snapshot~`s in nested sub-patches deliver in hvcc's per-graph order (control outlets are leaves) | PASS |
+| A signal-fed `phasor~` frequency on the run-time queue | PASS |
+| A `vcf~` `q` from any control route (loadbang, `delay`, `trigger`) on the run-time queue | PASS |
+| A list into `lop~`'s cutoff stores element 1 as hz2rad's k; into `vcf~`'s q it is that message's threshold | PASS |
+| An unconnected left inlet of `+~` `-~` `*~` `/~` `max~` `min~` reads a `var 0`; a symbol-led message into the var is ignored | PASS |
+| A `*~` with k 0 and an unconnected right inlet is deleted (a `+0` into a `dac~` or a binop right inlet) | PASS |
+| A connection into an inlet a cyclone bitwise abstraction lacks is rejected | PASS |
+| Several `dac~` objects add into the shared output buffers in hvcc's signal order | PASS |
+| A `threshold~` bang made at a process() call's last sample is sent at the start of the next call | PASS |
+| A message into `env~`'s plain `inlet~` is dropped; an `env~` with no input prints 0 every period | PASS |
+| A user `[r __hv_init]` receives the loadbang bang | PASS |
+| Init receivers ordered by an explicit int() priority argument, else `depth * 1000 - instance` | PASS |
+| `symbol stop` into `delay` takes the `stop` case (hvcc's switchcase skips a leading `symbol`) | PASS |
+| `s~` / `r~` inside a signal sub-patch run in hvcc's per-graph order (remapped vars at the end of the sub's dict) | PASS |
+| A signal edge into `delread~`'s control inlet 0 is dropped (the creation-argument delay stays) | PASS |
+| `t s` into `print` as `__cast_s` (bang → `bang`, float → `float`, a symbol message as is) | PASS |
+| A symbol into `pack`'s left inlet stored as its hash (printed `0x%X`) | PASS |
+| Cyclone bitwise ops truncate each operand to int; a message into their `inlet~` is dropped | PASS |
+| Cyclone bitwise ops ignore creation arguments; an unconnected `inlet~` reads hvcc's zero buffer | PASS |
+| Cyclone `asin~` `acos~` `acosh~` `atanh~` map NaN / ±inf to 0; the other trig ops pass ±inf through | PASS |
+| A control-only inlet of a cyclone comparison becomes a `var` (pd2hv) | PASS |
+| A comparison or `-~` `/~` `max~` `min~` with an argument and messages into its right inlet: an `fc` var initialised to the argument | PASS |
+| Host message input queued at hvcc's timestamp, after the loadbang, in send order | PASS |
+| MIDI input libs/pd quirks: channel filter, `pgmin` + 1, channel outlet `max 1` | PASS |
+| Host output: an extern `@hv_param` send reaches the host hook, then in-patch receivers | PASS |
+| Host parameters (`@hv_param` `@hv_event` `@raw` `@owl`): host-driven, no default sent at init, no clamping | PASS |
+| A `pipe` whose delay follows a `metro` period from one run-time value, or fed through an exclusive spigot pair | PASS |
+| A control-only vanilla signal binop inlet becomes a `var` (pd2hv; `fc` var = the arg), queued value applied before its sample | PASS |
+| A queued value into `osc~`'s frequency updates the increment and keeps the phase | PASS |
+| A constant phase into `phasor~`'s inlet 1 and its frequency from any queue route (`t`, `metro`, `del`, a receive) | PASS |
+| `clip~` thresholds from control messages, lowered as hvcc's `min~` / `max~` pair | PASS |
+| Signal fan-in into `delwrite~` summed in hvcc's cascade order (also with a `delread~` feedback source) | PASS |
+| Cascaded delay lines (a delay output into another line's writer) in hvcc's per-graph order | PASS |
+| Root `s~` / `r~` / `throw~` / `catch~` beside delay lines: delay-line writes run before every `__varwrite~f` | PASS |
+| In-patch run-time control (`metro`, `del`) drives a signal binop var / `osc~` frequency without a host parameter | PASS |
+| A queue-lowered `snapshot~` sets a message-driven `sig~` var (pd2hv); its signal inputs summed as fan-in | PASS |
+| A control message into `lop~`'s signal inlet 0 through PdLibSignalGraph's `var 0` | PASS |
+| libs/pd `line` with more creation arguments than it reads, on the run-time queue | PASS |
+| Run-time control binops / unops as hvcc's C: integer `mod` `%` `div` on truncated operands, libm transcendentals | PASS |
+| Audio input read per sample before the signal functions; input count = the highest `adc~` channel, a missing channel reads 0 | PASS |
+| `random` on the run-time queue seeded with the `cRandom_init` seed hvcc baked into its build | PASS |
+| `env~` as HvSignalEnvelope (HV_SIMD_NONE): hvcc's period default 512 clamped to the window, overlapping shift | PASS |
+| `env~` output stamped at the process() start + 1, sent before the sample after its window ends | PASS |
+| Run-time `line~` messages as HvSignalLine (a new ramp starts from x + m; a 0 ms ramp holds one sample) | PASS |
+| A run-time `bp~` centre frequency recomputes the biquad coefficients through bp~.pd's f32 chain | PASS |
+| Parameter descriptor = hvcc's metadata (attributes, `@owl` defaults, unconnected externs dropped) | PASS |
+| MIDI output libs/pd quirks: channel − 1 clamped at 0, `bendout` + 8192, `pgmout` − 1 | PASS |
+| Persistent-state ABI (`render-emit-ctx`) identical to `pdlang_render` | PASS |
+| ARM hard-float ABI (AAPCS-VFP, FPv4-SP-D16) | links |
+| `pow~` is an unguarded `powf`: NaN for a negative base to a fraction, inf for 0 to a negative power | PASS |
+
+## Rollup
+
+| Metric | Count |
+|---|---|
+| Signal objects lowered (`subset` or `static`) | 77 of 86 listed |
+| Signal objects `inf` on native and wasm | 58 |
+| Signal objects with a `FAIL` cell | 0 |
+| Control objects lowered (`static` or `subset`) | 91 |
+| hvcc verbatim `tests/test_control.py` vectors passing native + wasm (trace) | 99 of 108 |
+| hvcc verbatim `tests/test_midi.py` vectors passing native + wasm (trace) | 13 of 14 |
+| hvcc verbatim `tests/test_midi_out.py` non-skipped vectors passing native + wasm (trace) | 13 of 13 |
+| hvcc verbatim `tests/test_signal_cyclone.py` non-skipped vectors passing native + wasm (trace) | 12 of 13 |
+| hvcc verbatim `tests/pd/signal/*.pd` passing native + wasm | 12 |
+| hvcc verbatim `tests/pd/speed/*.pd` passing native + wasm (audio) | 9 of 10 |
+| OwlProgram patches passing native + wasm (audio + trace) | 3 |
+| FascinationMachine patches passing native + wasm | 5 of 5 |
+| OWL patch library patches matching hvcc native + wasm (`ci/run.sh plib`, silent ones included) | 45 of 69 |
+| Objects with Parser `full` | 47 |
+| Objects fully compliant | 47 |
+
+## Maintenance protocol
+
+1. A change edits the rows whose status its evidence moved, and adds a row when an object is
+   first touched. The judge reproduces each changed row before accepting the cycle (C6).
+2. Set "Last updated" to the current cycle. That one line is the only history in this file.
+3. Cells hold legend values or a short role, nothing else: no notes, numbers of patches,
+   cycle references, explanations or retained old text. Keep every table row under
+   160 characters.
+4. Narrative, evidence and per-cycle detail go in your PROGRESS ruling and
+   `harness/evidence/`; known limitations go in BACKLOG.md; risks in PLAN.md.
+5. A regression is `FAIL <N> dB` in the cell (never a silent downgrade to `none`); its
+   hypothesis goes in the ruling and a PLAN risk.
+6. Derive the Rollup counts from the tables every time you edit them.
+7. The row set follows hvcc `core/hv2ir/HLang*.py`; reconcile it when hvcc moves.

@@ -63,7 +63,7 @@ Open parts added by judge 93:
 - (g) extended: `param_hv_main.c` never writes the second output of a one-channel `dac~ 1` and reuses the buffer across blocks of
   different sizes, so hvcc's right channel holds the previous block's left samples (w1-hostr `logs/param_p93k0_audiodiff.log`: left
   bit-identical, right 9.9 dB). Scheduled cycle 94 with the no-`dac~` case.
-- (h) the host-parameter flow checks `adc~` with `adc_ok = false` (`Project/src/control/plan.rs`, `check_lowered_classes_opts`); w1-hostr
+- (h) the host-parameter flow checks `adc~` with `adc_ok = false` (`src/control/plan.rs`, `check_lowered_classes_opts`); w1-hostr
   measured `true` there: MATCH 20 + MATCH-SILENT 8 (+6: 5_oscillator, Lich_DMTF, Liches_Brew_v1, _LICH_ADSR_envelope, addi_seq,
   _Lich_Dual_sample_and_hold), 0 MISMATCH, plib only (`harness/evidence/hostr-cycle93/logs/adc_ok_experiment.txt`). Scheduled cycle 94.
 - (i) the 5 of (c)'s 16 still refused: Granular_Delay, Cloud_Delay, messydelay (`delwrite~` with 3 / 6 / 2 connections into its inlet),

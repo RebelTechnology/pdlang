@@ -25,7 +25,7 @@ fn graph_walk_test_osc_matches_committed_wasm_ref() {
     let _ = std::fs::remove_file(&out);
     assert_eq!(
         m.print_to_string().to_string(),
-        include_str!("../../../harness/evidence/pdlang_render_wasm.ll"),
+        include_str!("../../harness/evidence/pdlang_render_wasm.ll"),
         "graph-walk IR for test-osc.pd must equal the committed wasm ref"
     );
 }

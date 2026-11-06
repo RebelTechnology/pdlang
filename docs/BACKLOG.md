@@ -107,7 +107,7 @@ Rules:
   `pack` and `full`. Detail, probe ids, links: `docs/backlog/B86.md`.
 
 - **B83 — a silent dac~-less control patch is refused with `patch has no dac~ node` (cycle 72, `w2-forms3` pi20).** `pipe 100` given only
-  `flush` prints nothing in hvcc; pdlang's fallback text (`Project/src/slice0.rs` ~6012) blames a missing `dac~`. A misleading refusal, not a
+  `flush` prints nothing in hvcc; pdlang's fallback text (`src/slice0.rs` ~6012) blames a missing `dac~`. A misleading refusal, not a
   wrong output. *Urgent if:* the clang-style diagnostics work (D57) starts. *Links:* `harness/forms/pipe.md`.
   *(cycle 84 batch 15: tg11 (an unfed tgl alone) and tg19 (hvcc's run dies) get the same text.)* *(cycle 87 batch 18: 22 more
   dac~-less control patches hvcc compiles, 10 with an EMPTY hvcc trace; `harness/forms/refused18.txt`.)*
@@ -204,7 +204,7 @@ Rules:
 
 - **B28 — `dac~` channels above 2 are REFUSED (cycle 36 w1).** hvcc renders `max(channels)` output buffers; pdlang's shims are fixed
   stereo, so `dac~ 3` / `dac~ 1 2 3 4` hard-error (never a wrong render). *Deferred:* every hvcc signal test and the OWL target are stereo.
-  *Urgent if:* a target patch (OwlProgram set, a multichannel OWL device) needs > 2 outputs. *Links:* `progress/fragments/w1-dacargs.md`, `Project/src/slice0.rs` `dac_channel_map`.
+  *Urgent if:* a target patch (OwlProgram set, a multichannel OWL device) needs > 2 outputs. *Links:* `progress/fragments/w1-dacargs.md`, `src/slice0.rs` `dac_channel_map`.
 
 - **B32 — defects in hvcc itself or its test oracle (B53, B43, B64 merged in, judge 94; INVESTIGATION, operator's call to report
   upstream; no pdlang result depends on them).** (a) hvcc's control tests crash in SIMD builds (`test_array_long` alignment,
@@ -350,7 +350,7 @@ Rules:
   call); (d) `pdlang_param_info` returns in + out entries, hvcc's `getParameterInfo` counts receivers only (documented in STATE-ABI).
   *Deferred:* no OWL patch or hvcc vector uses (a)-(d). *Urgent if:* an OwlProgram patch does, or a host needs hvcc's exact count.
   *Links:* `progress/fragments/w1-hvparam.md`, `harness/evidence/hvparam-cycle58/logs/refusals_hvcc.log`.
-- **B-AUD2 — split `Project/src/pdtree.rs` into modules (auditor, 2026-11-05; G5).** One file of 217 KB, +38 KB over cycles 95-100
+- **B-AUD2 — split `src/pdtree.rs` into modules (auditor, 2026-11-05; G5).** One file of 217 KB, +38 KB over cycles 95-100
   (179 KB on 11-03); most library work (B-OP7) lands in it, so every front-end task reads and edits it. Same recipe as B-AUD1 (slice0 /
   control): a module root plus files, behaviour unchanged, `docs/DESIGN-modules.md` updated. *Deferred:* no task is blocked. *Urgent if:*
   it passes ~250 KB, or two workers in one cycle both need it.

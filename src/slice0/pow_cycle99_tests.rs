@@ -11,7 +11,7 @@ use super::*;
 
 fn load(rel: &str) -> Patch {
     let path = format!(
-        "{}/../harness/evidence/pow-cycle99/probes/{}",
+        "{}/harness/evidence/pow-cycle99/probes/{}",
         env!("CARGO_MANIFEST_DIR"),
         rel
     );

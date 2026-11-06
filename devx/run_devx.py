@@ -570,7 +570,7 @@ def run_tool(scn: dict, tool: str, out_dir: Path, bin_dir: Path) -> dict:
 def build_pdlang(scratch: Path) -> Path:
     target = Path(os.environ.get("CARGO_TARGET_DIR") or scratch / "target")
     env = dict(os.environ, CARGO_TARGET_DIR=str(target))
-    r = subprocess.run(["cargo", "build", "--manifest-path", str(REPO_ROOT / "Project" / "Cargo.toml")],
+    r = subprocess.run(["cargo", "build", "--manifest-path", str(REPO_ROOT / "Cargo.toml")],
                        env=env, capture_output=True, text=True)
     if r.returncode != 0:
         raise SystemExit("cargo build failed:\n" + r.stdout[-2000:] + r.stderr[-4000:])
@@ -599,7 +599,7 @@ def cmd_run(args) -> int:
         if "--git-head" not in argv:
             head = subprocess.run(["git", "-C", str(REPO_ROOT), "rev-parse", "HEAD"], stdout=subprocess.PIPE,
                                   universal_newlines=True).stdout.strip() or "unknown"
-            dirty = subprocess.run(["git", "-C", str(REPO_ROOT), "status", "--porcelain", "--", "devx", "Project"],
+            dirty = subprocess.run(["git", "-C", str(REPO_ROOT), "status", "--porcelain", "--", "devx", "src", "Cargo.toml", "Cargo.lock"],
                                    stdout=subprocess.PIPE, universal_newlines=True).stdout.strip()
             argv += ["--git-head", head, "--git-dirty", "1" if dirty else "0"]
         script = REPO_ROOT / "ci" / "container.sh"

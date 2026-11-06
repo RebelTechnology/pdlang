@@ -633,7 +633,7 @@ fn lrint_small_nonneg_matches_rint_on_the_osc_split_range() {
 
 /// The full proof: every f32 for both widths of `lrint_f32` (the defined ones), every f32 in
 /// [0, 2^23] for `lrint_small_nonneg_i32`. About a minute in a release build:
-/// `ci/container.sh run bash -c 'cd Project && cargo test --release --lib rint_exhaustive -- --ignored --nocapture'`.
+/// `ci/container.sh run bash -c 'cargo test --release --lib rint_exhaustive -- --ignored --nocapture'`.
 #[test]
 #[ignore]
 fn rint_exhaustive_all_f32() {

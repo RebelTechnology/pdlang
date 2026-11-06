@@ -10,7 +10,7 @@
 use super::*;
 
 fn load(rel: &str) -> Patch {
-    let path = format!("{}/../{}", env!("CARGO_MANIFEST_DIR"), rel);
+    let path = format!("{}/{}", env!("CARGO_MANIFEST_DIR"), rel);
     let text = std::fs::read_to_string(&path).expect("probe");
     crate::pdtree::load_patch_file(&path, &text).expect("loads")
 }

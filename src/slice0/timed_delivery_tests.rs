@@ -98,7 +98,7 @@ fn r(ts: u32, l: &str, a: &str) -> (u32, String, String) {
 fn deferred_list_store_send_delivery() {
     let pd = std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../harness/evidence/hostrecv-cycle52/probes/p52c_list_store_send_next_block.pd"
+        "/harness/evidence/hostrecv-cycle52/probes/p52c_list_store_send_next_block.pd"
     ))
     .unwrap();
     // 1024-sample blocks (hvcc's test main): the p52c golden.
@@ -233,7 +233,7 @@ fn cyclone_trig_six_snapshots_one_instant() {
 fn snapshot_values_and_order() {
     let pd = std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../harness/evidence/sigctl-cycle53/probes/p53a_snapshot_phasor_times.pd"
+        "/harness/evidence/sigctl-cycle53/probes/p53a_snapshot_phasor_times.pd"
     ))
     .unwrap();
     let want = vec![

@@ -117,7 +117,7 @@ const MIDI_OUT: &str =
 #[test]
 fn jit_equals_reference_host_output() {
     let root = env!("CARGO_MANIFEST_DIR");
-    let tm = std::fs::read_to_string(format!("{}/../harness/midi_test_events.txt", root)).unwrap();
+    let tm = std::fs::read_to_string(format!("{}/harness/midi_test_events.txt", root)).unwrap();
     let mut cases: Vec<(String, String)> = std::fs::read_dir(MIDI_OUT)
         .unwrap()
         .filter_map(|e| e.ok().map(|e| e.path()))
@@ -127,7 +127,7 @@ fn jit_equals_reference_host_output() {
         .collect();
     assert_eq!(cases.len(), 13);
     for p in ["p55a_two_outs_one_instant", "p55b_noteout_from_del"] {
-        let b = format!("{}/../harness/evidence/midiout-cycle55/probes/{}", root, p);
+        let b = format!("{}/harness/evidence/midiout-cycle55/probes/{}", root, p);
         cases.push((
             std::fs::read_to_string(format!("{}.pd", b)).unwrap(),
             std::fs::read_to_string(format!("{}.events.txt", b)).unwrap(),

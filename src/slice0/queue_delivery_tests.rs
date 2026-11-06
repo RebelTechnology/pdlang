@@ -113,7 +113,7 @@ const HV: &str =
 #[test]
 fn jit_equals_reference_across_partitions_and_rates() {
     let q5 = format!(
-        "{}/../harness/evidence/ctlqueue-cycle46/probes/q5_free_metros_counter_line.pd",
+        "{}/harness/evidence/ctlqueue-cycle46/probes/q5_free_metros_counter_line.pd",
         env!("CARGO_MANIFEST_DIR")
     );
     for (pd, total) in [
@@ -149,7 +149,7 @@ fn jit_equals_reference_runtime_binops_unops() {
         "q46_r05_runtime_unop",
     ] {
         let pd = read(&format!(
-            "{}/../harness/evidence/queueops-cycle60/probes/{}.pd",
+            "{}/harness/evidence/queueops-cycle60/probes/{}.pd",
             env!("CARGO_MANIFEST_DIR"),
             stem
         ));

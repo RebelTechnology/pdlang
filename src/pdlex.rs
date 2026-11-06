@@ -977,7 +977,7 @@ mod tests {
     #[test]
     #[ignore]
     fn corpus_driver() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let ev = root.join("harness/evidence/parser-cycle45");
         let manifest = std::env::var("PDLEX_MANIFEST")
             .map(std::path::PathBuf::from)

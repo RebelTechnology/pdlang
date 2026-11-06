@@ -67,7 +67,7 @@ fn a_patch_without_the_coupling_has_no_queue_signal_reads() {
 #[test]
 fn runtime_unops_call_libm_and_int_ops_use_fptosi_sat() {
     let dir = format!(
-        "{}/../harness/evidence/queueops-cycle60/probes",
+        "{}/harness/evidence/queueops-cycle60/probes",
         env!("CARGO_MANIFEST_DIR")
     );
     let rd = |s: &str| std::fs::read_to_string(format!("{}/{}.pd", dir, s)).unwrap();

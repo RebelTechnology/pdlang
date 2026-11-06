@@ -27,4 +27,4 @@
   batch 11 (signal unary / conversion) DONE cycle 80, 166 forms, 2 MISMATCH (ARM check only, B89), 0 `full`; batch 12
   (signal filters) DONE cycle 81, 156 forms, 1 wrong output (B90) + 13 ARM-check-only (B89 (b)), 0 `full`. Batch 13 (delay lines,
   buses, `vcf~`, `samphold~`) SCHEDULED cycle 82.)*
-  *Links:* STATUS.md legend + Rollup; GOALS G1; R26; B-OP3.
+  *Links:* docs/STATUS.md legend + Rollup; GOALS G1; R26; B-OP3.

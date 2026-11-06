@@ -1,11 +1,11 @@
 use super::*;
 
 const P70A: &str =
-    include_str!("../../../harness/evidence/fm6-cycle70/probes/p70a_two_snaps_sub_outlet_order.pd");
+    include_str!("../../harness/evidence/fm6-cycle70/probes/p70a_two_snaps_sub_outlet_order.pd");
 const P70B: &str =
-    include_str!("../../../harness/evidence/fm6-cycle70/probes/p70b_nested_subs_outlet_order.pd");
+    include_str!("../../harness/evidence/fm6-cycle70/probes/p70b_nested_subs_outlet_order.pd");
 const P70C: &str =
-    include_str!("../../../harness/evidence/fm6-cycle70/probes/p70c_unconnected_outlet_leaf.pd");
+    include_str!("../../harness/evidence/fm6-cycle70/probes/p70c_unconnected_outlet_leaf.pd");
 
 fn parse(pd: &str) -> Patch {
     crate::pdtree::parse_patch_file("t.pd", pd).expect("parses")

@@ -974,7 +974,7 @@ pub fn hvcc_lib_cost(class: &str) -> Option<(u32, bool, &'static [&'static str])
 }
 
 // ---------------------------------------------------------------------------------------------
-// Cycle 97 (w1-cli0, PLAN D108 / D57): what the public driver (`Project/src/driver/`) asks the
+// Cycle 97 (w1-cli0, PLAN D108 / D57): what the public driver (`src/driver/`) asks the
 // front end BEFORE it lowers: which object classes does the file use that pdlang has never heard
 // of, and where is the object / connection a lowering message talks about. Nothing here is called
 // by `load_patch_file` or by the `render-emit-*` commands, so their output is unchanged.
@@ -3552,7 +3552,6 @@ mod tests {
     #[ignore]
     fn pdtree_corpus() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("..")
             .canonicalize()
             .expect("worktree root");
         let hvcc = std::path::PathBuf::from(
@@ -3580,7 +3579,7 @@ mod tests {
         }
         let mut anchors: Vec<(String, String)> = Vec::new();
         for stem in ["slice0", "pdparse"] {
-            let s = std::fs::read_to_string(root.join("Project/src").join(format!("{}.rs", stem)))
+            let s = std::fs::read_to_string(root.join("src").join(format!("{}.rs", stem)))
                 .expect("anchor source");
             extract_anchors(&s, stem, &mut anchors);
         }
@@ -4715,11 +4714,11 @@ mod fm9_tests {
 mod sublets101_tests {
     use super::*;
 
-    const A: &str = include_str!("../../harness/evidence/sublets-cycle101/probes/s101_a.pd");
-    const B: &str = include_str!("../../harness/evidence/sublets-cycle101/probes/s101_b.pd");
-    const C: &str = include_str!("../../harness/evidence/sublets-cycle101/probes/s101_c.pd");
-    const C2: &str = include_str!("../../harness/evidence/sublets-cycle101/probes/s101_c2.pd");
-    const D: &str = include_str!("../../harness/evidence/sublets-cycle101/probes/s101_d.pd");
+    const A: &str = include_str!("../harness/evidence/sublets-cycle101/probes/s101_a.pd");
+    const B: &str = include_str!("../harness/evidence/sublets-cycle101/probes/s101_b.pd");
+    const C: &str = include_str!("../harness/evidence/sublets-cycle101/probes/s101_c.pd");
+    const C2: &str = include_str!("../harness/evidence/sublets-cycle101/probes/s101_c2.pd");
+    const D: &str = include_str!("../harness/evidence/sublets-cycle101/probes/s101_d.pd");
 
     /// No plain `inlet~` / `outlet~` survives at canvas depth 1 (or without a nesting record, the flat read).
     fn no_root_signal_lets(p: &Patch) -> bool {

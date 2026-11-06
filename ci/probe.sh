@@ -28,7 +28,7 @@ done
 log="$out/probe.log"
 bash ci/container.sh run bash -c '
   ulimit -c 0
-  (cd Project && cargo build -q) || exit 3
+  cargo build -q || exit 3
   python3 harness/sweep.py --bin "$CARGO_TARGET_DIR/debug/pdlang" --corpus "$0" \
     --n 1 --emcc-n 1 --jobs 4 --out "$1/sweep" "${@:2}"
 ' "$rows" "$out" ${extra[@]+"${extra[@]}"} > "$log" 2>&1

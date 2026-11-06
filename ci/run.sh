@@ -116,7 +116,7 @@ WASI_TARGET=wasm32-wasip1
 ARM_GCC="$ARM_GNU_BIN/arm-none-eabi-gcc"
 ARM_FLAGS=(-mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 --specs=nosys.specs)
 
-SRC="$ROOT/Project"
+SRC="$ROOT"
 HARNESS="$ROOT/harness"
 REFS="$HARNESS/evidence"
 PATCH="/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal/test-osc.pd"
@@ -153,7 +153,7 @@ versions () {
 quick () {
   versions
   say "quick tier: fmt / clippy / cargo test"
-  cd "$SRC" || fail "no Project dir"
+  cd "$SRC" || fail "cannot cd to $SRC"
   say "cargo fmt --check"
   cargo fmt --check || fail "rustfmt found formatting problems"
   say "cargo clippy -D warnings"
@@ -187,7 +187,7 @@ quick () {
 # patch-less render-emit commands: module name only, see
 # harness/evidence/mainclean-cycle43/).
 build_candidates () {
-  cd "$SRC" || fail "no Project dir"
+  cd "$SRC" || fail "cannot cd to $SRC"
   say "cargo build"
   cargo build || fail "cargo build failed"
   BIN="$CARGO_TARGET_DIR/debug/pdlang"
@@ -394,7 +394,7 @@ sweep () {
   local t0 rc
   t0=$(date +%s)
   versions
-  cd "$SRC" || fail "no Project dir"
+  cd "$SRC" || fail "cannot cd to $SRC"
   say "cargo build"
   cargo build || fail "cargo build failed"
   BIN="$CARGO_TARGET_DIR/debug/pdlang"
@@ -423,7 +423,7 @@ sweep_neg () {
   local t0 rc
   t0=$(date +%s)
   versions
-  cd "$SRC" || fail "no Project dir"
+  cd "$SRC" || fail "cannot cd to $SRC"
   say "cargo build"
   cargo build || fail "cargo build failed"
   BIN="$CARGO_TARGET_DIR/debug/pdlang"
@@ -485,7 +485,7 @@ pdcheck_run () {  # $1 = pdlang binary, rest = extra pdcheck.py args
 
 pdcheck () {
   versions
-  cd "$SRC" || fail "no Project dir"
+  cd "$SRC" || fail "cannot cd to $SRC"
   say "cargo build"
   cargo build || fail "cargo build failed"
   BIN="$CARGO_TARGET_DIR/debug/pdlang"  # a later `--bin X` in the args checks X instead (argparse: last wins)
@@ -499,7 +499,7 @@ pdcheck () {
 
 sweep_err () {
   versions
-  cd "$SRC" || fail "no Project dir"
+  cd "$SRC" || fail "cannot cd to $SRC"
   say "cargo build"
   cargo build || fail "cargo build failed"
   BIN="$CARGO_TARGET_DIR/debug/pdlang"
@@ -803,7 +803,7 @@ ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py ar
 
 ctlvec_pdlang () {
   versions
-  cd "$SRC" || fail "no Project dir"
+  cd "$SRC" || fail "cannot cd to $SRC"
   say "cargo build"
   cargo build || fail "cargo build failed"
   BIN="$CARGO_TARGET_DIR/debug/pdlang"
@@ -845,7 +845,7 @@ midivec_run () {
 
 midivec () {
   versions
-  cd "$SRC" || fail "no Project dir"
+  cd "$SRC" || fail "cannot cd to $SRC"
   say "cargo build"
   cargo build || fail "cargo build failed"
   BIN="$CARGO_TARGET_DIR/debug/pdlang"
@@ -883,7 +883,7 @@ cyclone_run () {
 
 cyclone () {
   versions
-  cd "$SRC" || fail "no Project dir"
+  cd "$SRC" || fail "cannot cd to $SRC"
   say "cargo build"
   cargo build || fail "cargo build failed"
   BIN="$CARGO_TARGET_DIR/debug/pdlang"
@@ -962,7 +962,7 @@ paramvec_run () {
 
 paramvec () {
   versions
-  cd "$SRC" || fail "no Project dir"
+  cd "$SRC" || fail "cannot cd to $SRC"
   say "cargo build"
   cargo build || fail "cargo build failed"
   BIN="$CARGO_TARGET_DIR/debug/pdlang"
@@ -1002,7 +1002,7 @@ fm () {
   local t0 rc
   t0=$(date +%s)
   versions
-  cd "$SRC" || fail "no Project dir"
+  cd "$SRC" || fail "cannot cd to $SRC"
   say "cargo build"
   cargo build || fail "cargo build failed"
   BIN="$CARGO_TARGET_DIR/debug/pdlang"
@@ -1062,7 +1062,7 @@ pdref () {
   local t0 rc
   t0=$(date +%s)
   versions
-  cd "$SRC" || fail "no Project dir"
+  cd "$SRC" || fail "cannot cd to $SRC"
   say "cargo build"
   cargo build || fail "cargo build failed"
   BIN="$CARGO_TARGET_DIR/debug/pdlang"
@@ -1088,7 +1088,7 @@ plib () {
   local t0 rc
   t0=$(date +%s)
   versions
-  cd "$SRC" || fail "no Project dir"
+  cd "$SRC" || fail "cannot cd to $SRC"
   say "cargo build"
   cargo build || fail "cargo build failed"
   BIN="$CARGO_TARGET_DIR/debug/pdlang"
@@ -1124,7 +1124,7 @@ plib_gate_run () {
 
 plib_gate () {
   versions
-  cd "$SRC" || fail "no Project dir"
+  cd "$SRC" || fail "cannot cd to $SRC"
   say "cargo build"
   cargo build || fail "cargo build failed"
   BIN="$CARGO_TARGET_DIR/debug/pdlang"
@@ -1150,7 +1150,7 @@ forms_gate_run () {
 
 forms_gate () {
   versions
-  cd "$SRC" || fail "no Project dir"
+  cd "$SRC" || fail "cannot cd to $SRC"
   say "cargo build"
   cargo build || fail "cargo build failed"
   BIN="$CARGO_TARGET_DIR/debug/pdlang"
@@ -1161,7 +1161,7 @@ forms_gate () {
 
 fm_gate () {
   versions
-  cd "$SRC" || fail "no Project dir"
+  cd "$SRC" || fail "cannot cd to $SRC"
   say "cargo build"
   cargo build || fail "cargo build failed"
   BIN="$CARGO_TARGET_DIR/debug/pdlang"
@@ -1177,8 +1177,8 @@ fm_gate () {
 #  * compares the audio the native and the wasm32 host programs wrote, byte for byte, with the harness path on the same patch,
 #    parameter events and block count (pdlang render-emit-ctx[-wasm] + harness/pdlang_param_shim.c), plus the print trace, and
 #    requires a render with other parameter values to differ (so the comparison cannot pass vacuously);
-#  * runs `harness/gen_objects.py --check` (docs/OBJECTS.md equals the page generated from STATUS.md) and checks that a stale copy fails.
-# Regenerate the page after editing STATUS.md: python3 harness/gen_objects.py > docs/OBJECTS.md
+#  * runs `harness/gen_objects.py --check` (docs/OBJECTS.md equals the page generated from docs/STATUS.md) and checks that a stale copy fails.
+# Regenerate the page after editing docs/STATUS.md: python3 harness/gen_objects.py > docs/OBJECTS.md
 example_run () {
   local bin="$1" t0 rc
   t0=$(date +%s)
@@ -1194,7 +1194,7 @@ example_run () {
 
 example () {
   versions
-  cd "$SRC" || fail "no Project dir"
+  cd "$SRC" || fail "cannot cd to $SRC"
   say "cargo build"
   cargo build || fail "cargo build failed"
   BIN="$CARGO_TARGET_DIR/debug/pdlang"

@@ -31,7 +31,7 @@ calls and receive its `print` text and sends through functions that your program
 **pdlang is measured against hvcc**, the Heavy compiler (Pure Data to C, used for OWL and Daisy patches). For the objects
 listed in [OBJECTS.md](OBJECTS.md), the audio that pdlang compiles is compared with the audio of hvcc's build of the same patch:
 `identical` means sample for sample, otherwise the match is 90 dB or better signal to noise. The control output (`print` text,
-messages sent to the host) is compared line for line. [STATUS.md](../STATUS.md) has the counts for hvcc's own test patches.
+messages sent to the host) is compared line for line. [STATUS.md](STATUS.md) has the counts for hvcc's own test patches.
 
 **pdlang is not**
 * a Pure Data runtime or editor: it does not open a patch at run time and it has no GUI;
@@ -65,8 +65,8 @@ Inside that shell, build the compiler (the first build downloads the Rust crates
 minutes) and put it on the `PATH`:
 
 ```sh
-cd Project && cargo build --release && cd ..
-export PATH="$PWD/Project/target/release:$PATH"
+cargo build --release && cd ..
+export PATH="$PWD/target/release:$PATH"
 pdlang --version
 ```
 
@@ -80,18 +80,18 @@ mkdir -p "$OUT"
 
 ### Without the container (a plain `cargo build`)
 
-`pdlang` is a Rust program (`Project/`) that links LLVM through the `inkwell` crate. A plain build needs exactly what the image
+`pdlang` is a Rust program (the crate at the repository root) that links LLVM through the `inkwell` crate. A plain build needs exactly what the image
 contains for that job ([TOOLCHAIN.md](TOOLCHAIN.md) has the versions and the checksums of the downloads):
 
 | What | Version | Notes |
 |---|---|---|
-| Rust (`rustc`, `cargo`) | 1.99.1 | `Project/rust-toolchain.toml` selects it for `rustup` users |
+| Rust (`rustc`, `cargo`) | 1.99.1 | `rust-toolchain.toml` selects it for `rustup` users |
 | LLVM, with `llvm-config` and the static libraries | 23.1.4 | the `LLVM-23.1.4-Linux-X64` release archive of the LLVM project; set `LLVM_SYS_231_PREFIX` to its directory |
 | the system libraries of a static LLVM link | | `llvm-config --system-libs --link-static` prints `-lrt -ldl -lm -lz libzstd.a -lxml2`: the zlib, zstd (the static `libzstd.a`) and libxml2 development packages. The image also installs the libffi and ncurses ones |
 | a C toolchain | gcc 13 | `cc` links the compiler, and your host program |
 | network access | | crates.io, once, for `inkwell =0.11.0` with the `llvm23-1` feature (pinned in `Cargo.lock`) |
 
-Then `cd Project && cargo build --release` gives `Project/target/release/pdlang`. The build is **only tested inside the image**
+Then `cargo build --release` gives `target/release/pdlang`. The build is **only tested inside the image**
 above; the project has not built pdlang on any other system, so a different LLVM major version (`inkwell` ties its feature to
 one) or an LLVM without static libraries will fail to build.
 
@@ -390,7 +390,7 @@ What you cannot do yet, or that differs from what you may expect:
   `tabread4~`, `tabwrite~`, `tabplay~`, `tabosc4~`, `tabhead`, `bang~`, `bitsafe~`, `lorenz~`. For many other objects only the
   tested forms compile ([OBJECTS.md](OBJECTS.md)). Patches built on features outside what hvcc supports are out of scope.
 * **Libraries.** Of the 69 patches of the OWL patch library that hvcc compiles, 45 match hvcc's output under pdlang's tests
-  today ([STATUS.md](../STATUS.md)); the others stop at an error that names the cause.
+  today ([STATUS.md](STATUS.md)); the others stop at an error that names the cause.
 * **Channels.** Output is stereo: `dac~` channels 1 and 2. More outputs are not supported.
 * **Host messages** carry 1 to 4 floats or a bang. hvcc's symbols and longer lists have no entry point. `pdlang_send_message`
   returns 0 for a message the patch cannot take, and a host must look at it.
@@ -422,7 +422,7 @@ The commands marked `gate` and `gate-fail` in this file are the ones `ci/run.sh 
 from the repository root, with `pdlang` the driver of the commit under test. A `gate-fail` block must exit with status 1 and write
 no output file, and a `text gate-expect` block must equal the output of the command above it. The `c from=` snippets must be lines
 of `examples/host-c/main.c`. The page [OBJECTS.md](OBJECTS.md) must equal what `python3 harness/gen_objects.py` makes from
-`STATUS.md`.
+`docs/STATUS.md`.
 
 Not run by the gate, and run once by hand when this guide was written: `ci/container.sh shell`, the `cargo build --release` and
 `pdlang --version` lines of [Install](#install) (the gate builds with `cargo build`, the debug profile), and the `export` and

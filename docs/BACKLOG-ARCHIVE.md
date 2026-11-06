@@ -8,7 +8,7 @@ Grep this file for a specific item ID; never read it whole. Nothing here is open
 - **B4 — stale `harness/evidence/pdlang_render.o`.** *(RESOLVED cycle 29 — see Done.)* *Deferred:* tooling polish — the committed native `.o` ref is layout-stale since before
   `b94e7ad` (IR == ref; CI does not cmp the `.o`). Re-baseline together with B3 (both touch the patch-less render refs). *Urgent if:* CI starts
   comparing `.o` refs. *Links:* `progress/fragments/w1-unops.md`.
-- **B-OP2 — remove the fixed-output commands and the redundant comments in `Project/src/main.rs` (operator, 2026-10-29).** *(DONE cycle 43 (D87) — see Done.)* *(cycle 43: SCHEDULED (`w1-mainclean`, D86) — urgent since cycle 42, when a worker tripped over the dead paths: a pdlang run took `--help` / `-o` as output paths and two ELF files were committed at the repo root (removed by the collector, `211d40e`). See Done / scheduled.)* `main.rs`
+- **B-OP2 — remove the fixed-output commands and the redundant comments in `src/main.rs` (operator, 2026-10-29).** *(DONE cycle 43 (D87) — see Done.)* *(cycle 43: SCHEDULED (`w1-mainclean`, D86) — urgent since cycle 42, when a worker tripped over the dead paths: a pdlang run took `--help` / `-o` as output paths and two ELF files were committed at the repo root (removed by the collector, `211d40e`). See Done / scheduled.)* `main.rs`
   (615 lines, ~91 comment lines) still carries cycle-1..11 entry points that do not take a patch from the command line: the no-subcommand
   default (emits the hard-coded `build_scale_module` smoke IR to `argv[1]`, which is why `--help` became an output file, B35), `render-emit`,
   `render-emit-wasm` and `render-emit-arm` (compile the `test-osc.pd` text embedded in the binary), and `render-emit-patch` (the osc~-only
@@ -19,7 +19,7 @@ Grep this file for a specific item ID; never read it whole. Nothing here is open
   per-cycle history comments in `main.rs` down to what a reader needs about the current code (history lives in git, PLAN and PROGRESS).
   This is NOT the clang-style CLI (D57: after the Phase-4 DevX baseline); keep the internal command names until then, but a rename of the
   misleading `render-emit-mul` (it handles every graph) may go here if the gates are updated with it. *Urgent if:* anyone outside the loop
-  runs the binary, or a worker trips over the dead paths. *Links:* B35, `Project/src/main.rs`, `ci/run.sh`.
+  runs the binary, or a worker trips over the dead paths. *Links:* B35, `src/main.rs`, `ci/run.sh`.
 - **B35 — `pdlang --help` is taken as an OUTPUT PATH (cycle 39 judge).** *(DONE cycle 43 (D87) — see Done.)* *(cycle 43: SCHEDULED with B-OP2 (`w1-mainclean`, D86): `--help`/`-h`/no args/unknown command → usage + exit 2, no file written; `--version`. Reproduced by accident in cycle 42 (stray `--help` / `-o` ELF commits).)* Running the binary with `--help` printed the smoke/probe output and wrote a
   native `.o` named `--help` into the cwd. The public CLI is dev-shaped by design until the operator's clang-style CLI work (D57, Phase 4).
   *Deferred:* Phase 4. *Urgent if:* anyone outside the loop runs the binary, or the CLI work starts (then `--help`/`--version` first).
@@ -59,7 +59,7 @@ Grep this file for a specific item ID; never read it whole. Nothing here is open
 - **B38 — DONE cycle 42** (D85): `Signal::OscSig` = `__phasor~f` + the osc~.pd cosine stage (2 fma, 0 fast-math); o1–o7 gated, `herr36_e07/e08` replaced by `herr42_e01/e02`; judge j42s (3 cascaded signal-rate `osc~`, fan-in freq, `mtof~`→`clip~`→`osc~`) × 4 geometries 4/4 inf. Original: - **B38 — a signal-rate `osc~` frequency inlet is REFUSED (cycle 41 judge).** `mtof~` → `osc~` (and any signal into `osc~` inlet 0) hard-errors (`only a constant osc~ <f> or loadbang-schedule messages into its frequency / phase inlets are supported`, row `herr36_e07_osc_signal_in`); FM / signal-driven oscillators are common in the OwlProgram target set (G1/G2). Found by the judge's j41s probe (worked around with `phasor~`). *Scheduled cycle 42 (`w2-oscsig`, D84): lower hvcc's signal-input `__osc~f` op for op.* *Links:* `harness/evidence/judge-probes-cycle41/RESULTS.md` §3.
 - **B37 — DONE cycle 41** (D83): a control self-connection is refused under a NEW diagnostic (`del` exempt, keeps `herr35_h10`); row `ctl41_e01_b37_self_connect` gated in `sweep-err`. Original: **B37 — a control object connected to its OWN inlet: hvcc CRASHES, pdlang accepts (cycle 40 judge).** `+ 1` outlet → its own cold inlet: hvcc fails at generation (`hv2ir/HeavyLangObject.py:262 replace_connection: ValueError ... is not in list`), pdlang compiles it (rc 0) — an accepted-language divergence with no oracle (same class as B34). Through a `t f` hvcc compiles and pdlang matches (judge j5). *Scheduled cycle 41 (`w2-ctlmsg`, D81): refuse a control self-connection with a NEW diagnostic.* *Links:* `harness/evidence/judge-probes-cycle40/RESULTS.md` §2, `probes/j5x_selfcold_hvcc_crash.pd`.
 
-- **B33 — DONE cycle 41** (D83): `__log2~f` = external `logf` (`nobuiltin`) + `fmul 0x3FB8AA3B`; `ftom~` / `powtodb~` / `rmstodb~` lowered, probes l1–l8 gated, judge j41s 4/4 inf. ARM newlib `logf` agreement still UNKNOWN (R15). Original: **B33 — `ftom~` / `powtodb~` / `rmstodb~` refused: they need hvcc's `__log2~f` (cycle 38 w1).** *(cycle 41: LOWERING scheduled — `w1-log2` implements `docs/DESIGN-log2.md` §3 (`logf` call + `fmul`, no fast-math) and the 3 abstraction bodies, D81.)* *(cycle 40 DONE (D80): characterised — scalar `HV_SIMD_NONE` = `1.442695040888963f * logf(x)`, SSE/NEON bit-trick approximations, AVX `hv_assert(0)`; `logf` 0 differing glibc / emcc / wasi-libc on 35 067 142 inputs; ARM newlib agreement UNKNOWN (R15).)* *(cycle 40: CHARACTERISATION scheduled — `w2-shimlog2` reads + quotes hvcc's `__log2~f` and writes the lowering recipe; no `Project/` change, D79.)* *Deferred:* `__log2~f`'s body (an
+- **B33 — DONE cycle 41** (D83): `__log2~f` = external `logf` (`nobuiltin`) + `fmul 0x3FB8AA3B`; `ftom~` / `powtodb~` / `rmstodb~` lowered, probes l1–l8 gated, judge j41s 4/4 inf. ARM newlib `logf` agreement still UNKNOWN (R15). Original: **B33 — `ftom~` / `powtodb~` / `rmstodb~` refused: they need hvcc's `__log2~f` (cycle 38 w1).** *(cycle 41: LOWERING scheduled — `w1-log2` implements `docs/DESIGN-log2.md` §3 (`logf` call + `fmul`, no fast-math) and the 3 abstraction bodies, D81.)* *(cycle 40 DONE (D80): characterised — scalar `HV_SIMD_NONE` = `1.442695040888963f * logf(x)`, SSE/NEON bit-trick approximations, AVX `hv_assert(0)`; `logf` 0 differing glibc / emcc / wasi-libc on 35 067 142 inputs; ARM newlib agreement UNKNOWN (R15).)* *(cycle 40: CHARACTERISATION scheduled — `w2-shimlog2` reads + quotes hvcc's `__log2~f` and writes the lowering recipe; no `src/` change, D79.)* *Deferred:* `__log2~f`'s body (an
   approximation or `log2f`?) was not read; its libm risk is R15's. *Urgent if:* a target patch uses one, or the next signal-breadth cycle.
   *Links:* `harness/evidence/sigbr-cycle38/herr/e03_ftom.pd`.
 - **B34 — DONE cycle 40** (D80): `pdparse::check_nonfinite_args` refuses `inf`/`infinity`/`nan` creation-arg text (string-arg classes exempt) under a NEW diagnostic, 6 `expect=error` rows; `sig~ 1e39` accepted + swept (s3). Original: **`inf` / `nan` creation-arg TEXT is accepted by pdlang but refused by hvcc (cycle 39 w2 B29 finding).** hvcc fails at generation on
@@ -76,7 +76,7 @@ Grep this file for a specific item ID; never read it whole. Nothing here is open
   becomes `inf` like a C `1e+39f` literal — but no patch with such an arg was rendered against hvcc, and `inf`/`nan` text args (Python prints
   `inff`, invalid C) were not checked. *Deferred:* no real patch carries one. *Urgent if:* a target patch or hvcc test uses a huge arg.
   *Links:* `docs/DESIGN-args.md`, `progress/fragments/w1-argexact.md`. *Cycle 39: characterisation scheduled with B30 (`w2-sweepfix`,
-  D77) — inf outputs need B30's scoring first; findings only, no `Project/` change.*
+  D77) — inf outputs need B30's scoring first; findings only, no `src/` change.*
 - **B30 — DONE cycle 39** (ACCEPTED, D78): `sweep.py` `snr_x` — identical → inf; every ±inf/NaN position must match (NaN payload counted, not
   gated); SNR over the finite rest; same rule for intra-hvcc columns. Judge: k4 × 4 geometries ok (was −inf), NEW NaN probe m1 × 4 ok, unit check of
   the mismatch cases. Original:
@@ -120,7 +120,7 @@ Grep this file for a specific item ID; never read it whole. Nothing here is open
   >   render geometry grows past ~2000 blocks, or `pdlang_render` becomes a product surface. *Links:* PLAN R23; judge IR scan in PROGRESS cycle 27.
   >   *Cycle-32 update:* the urgency condition is now MET in practice — w1-delay hit a wasm stack overflow (rc 134) at 48000/1/9000 blocks while
   >   testing delays at bs 1, reproduced on base `19ab6bf` (worker; the judge's 48000/1/3000 wasm rows ran fine). Not scheduled in cycle 33 only
-  >   because `w1-vd` owns `Project/src/slice0.rs` this cycle; **planned for cycle 34** (hoist to `entry`, re-baseline the render refs once, classify the IR diff).
+  >   because `w1-vd` owns `src/slice0.rs` this cycle; **planned for cycle 34** (hoist to `entry`, re-baseline the render refs once, classify the IR diff).
 - **B14 — DONE cycle 33** (ACCEPTED, D66): `vd~`/`delread4~` lowered; judge 5 fresh probes × 4 geometries + w1's 10 at 96000/64 → 40/40
   inf (wasm vs emcc), 5 hard errors, `--compare-bin` 1032/1032; verbatim `test-vd.pd` (silence) passes.
 
@@ -152,7 +152,7 @@ Grep this file for a specific item ID; never read it whole. Nothing here is open
   >     The full gate passes under the new toolchain. Every existing parity row (native, wasm, ARM) is **re-proven**, not carried
   >     over (C6). Any emitted-IR or object differences caused purely by the new LLVM are re-baselined deliberately, with the
   >     reason recorded. LLVM-API breakage in pdlang is fixed directly, with no compatibility shims kept for LLVM 11.
-  >   - *Folds in:* B5 (a fixed wasi-libc `fmaf` lets `Project/src/wasmfma.rs` be deleted), B2 (the helper's call cost goes with it),
+  >   - *Folds in:* B5 (a fixed wasi-libc `fmaf` lets `src/wasmfma.rs` be deleted), B2 (the helper's call cost goes with it),
   >     and the in-process IR passes / fast-math lever D28 was waiting for. Per the operator's core-library rule, minor output
   >     differences caused by the new toolchain are noted and backlogged, not worked around.
   >   - *Suggested split (judge decides):* (1) build container + LLVM/inkwell + Rust deps, with native parity re-proven;
@@ -165,10 +165,10 @@ Grep this file for a specific item ID; never read it whole. Nothing here is open
   >     native-hvcc (judge's own sweep). Part 2 scheduled cycle 30 (`w1-wasm-reproof`, D58): emcc pinned into the container, CI wasm leg on the emcc
   >     oracle, B5, every wasm row re-proven.
 - **B5 — DONE cycle 30.** wasi-sdk 34 `fmaf` is correctly rounded (worker 0/6,500,002; judge own 0/4,000,000, naive-double control 374,401);
-  `Project/src/wasmfma.rs` deleted, wasm fma = `llvm.fma.f32` → libc `fmaf`. Original: **B5 — upgrade wasi-sdk and drop the `@pdlang.fmaf.cr` helper (R20/R22). (Folded into B6.)** *Added by the operator, 2026-10-28.* wasi-sdk-12's
+  `src/wasmfma.rs` deleted, wasm fma = `llvm.fma.f32` → libc `fmaf`. Original: **B5 — upgrade wasi-sdk and drop the `@pdlang.fmaf.cr` helper (R20/R22). (Folded into B6.)** *Added by the operator, 2026-10-28.* wasi-sdk-12's
   `fmaf` is musl's pre-1.2.3 version (7,705 wrong of 2,000,002 near-halfway triples); wasi-libc took musl 1.2.3 in May 2022
   (commit `5d8a140`), and emcc 6.0.13's `fmaf` measured 0 mismatches (`harness/evidence/operator-emcc-fmaf/`, PLAN D54). Upgrade to a
-  wasi-sdk with fixed `fmaf`, re-measure it, then delete `Project/src/wasmfma.rs` so wasm fma goes back to a plain libc call. That also
+  wasi-sdk with fixed `fmaf`, re-measure it, then delete `src/wasmfma.rs` so wasm fma goes back to a plain libc call. That also
   removes B2's call overhead. The helper is the kind of elaborate core-library workaround the operator rule now forbids, so remove it,
   don't extend it. *Check first:* that the newer wasi-sdk still links against pdlang's LLVM-11 objects; if not, pair this with the
   Phase-4 LLVM bump (D28). *Urgent if:* Phase 4 opens, wasm becomes a benchmarked category, or the helper needs any further change.

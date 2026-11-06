@@ -8,7 +8,7 @@ fn read(p: &str) -> String {
     std::fs::read_to_string(p).unwrap_or_else(|e| panic!("{}: {}", p, e))
 }
 fn ev(p: &str) -> String {
-    format!("{}/../harness/evidence/{}", env!("CARGO_MANIFEST_DIR"), p)
+    format!("{}/harness/evidence/{}", env!("CARGO_MANIFEST_DIR"), p)
 }
 fn qplan(pd: &str) -> QueuePlan {
     let p = ControlPlan::build(&parse_patch(pd).expect("parses"))

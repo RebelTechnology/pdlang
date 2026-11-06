@@ -59,7 +59,7 @@ fn assert_bits(got: &[f32], want: &[f32], what: &str) {
 macro_rules! d {
     ($f:literal) => {
         dump(include_bytes!(concat!(
-            "../../../harness/evidence/pdline-cycle107/dumps/",
+            "../../harness/evidence/pdline-cycle107/dumps/",
             $f,
             ".f32"
         )))

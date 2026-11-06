@@ -4,7 +4,7 @@ const B: usize = pdparse::SUB_BASE;
 
 fn load(rel: &str) -> Patch {
     let path = format!(
-        "{}/../harness/evidence/fm7-cycle71/probes/{}",
+        "{}/harness/evidence/fm7-cycle71/probes/{}",
         env!("CARGO_MANIFEST_DIR"),
         rel
     );

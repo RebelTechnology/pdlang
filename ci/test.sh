@@ -15,7 +15,7 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$KIROCREW_SCRATCH/pdlang_cargo_targ
 here="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$KIROCREW_SCRATCH/logs"
 log="$KIROCREW_SCRATCH/logs/test-$(date -u +%Y%m%dT%H%M%S).log"
-bash "$here/container.sh" run bash -c 'cd Project && cargo test "$@"' cargo-test "$@" > "$log" 2>&1
+bash "$here/container.sh" run bash -c 'cargo test "$@"' cargo-test "$@" > "$log" 2>&1
 rc=$?
 python3 "$here/logsum.py" "$log" --max 40
 if [ $rc -eq 0 ] && [ $# -gt 0 ] && ! grep -qE "test result: .* [1-9][0-9]* passed" "$log"; then

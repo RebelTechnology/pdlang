@@ -1,7 +1,7 @@
 # pdlang — DESIGN: the Pd front end (tokenizer, canvas-tree parser, `expr` grammar, migration)
 
 > **Status:** design, cycle 45 (`w2-parser`, BACKLOG B-OP3 first half, Plan D90); cycle 46 (`w2-parsetree`, S2, D92): Part 2's
-> tree parser and its `Compat::Pdparse` adapter IMPLEMENTED and proven (`Project/src/pdtree.rs`, §2.7). **Cycle 47
+> tree parser and its `Compat::Pdparse` adapter IMPLEMENTED and proven (`src/pdtree.rs`, §2.7). **Cycle 47
 > (`w1-parsefront`, S3 + S4, D94): the tree IS the shipping front end** — `main.rs` reads every `.pd` through
 > `pdtree::parse_patch_file` (S3, `Compat::Pdparse`, compare-bin 0), then `Compat::Hvcc` (D1 + D2 fixed) became the
 > production profile (S4); a user-abstraction guard keeps patches hvcc would resolve to a `CLASS.pd` refused (§2.8).
@@ -44,7 +44,7 @@ reads these too) and the OwlProgram / owl-patches `.pd` files (3, from a scratch
 | CRLF files / tabs / non-ASCII / 2 records on one line / double spaces | 2 / 0 / 0 / 0 / 0 | | CRLF: `guerilla/016-osc.pd`, `guerilla/016_delay.pd` |
 | `expr` / `expr~` / `fexpr~` boxes | 76 / 79 / 0 | | `expr_inventory.txt`; no `$s`, tables, `$x`/`$y`, `?:`, exponent or hex literals |
 
-## 1. The tokenizer (PROTOTYPED: `Project/src/pdlex.rs`)
+## 1. The tokenizer (PROTOTYPED: `src/pdlex.rs`)
 
 ### 1.1 Rules — Pd's, not hvcc's
 
@@ -711,7 +711,7 @@ table.
   both hvcc's and Pd's ladder is a data change, not a second grammar. A generator adds a build-time code-generation step and
   a new crate dependency (`Cargo.toml` is pinned and not this worker's; adding one is a judge decision). The RESEARCH note
   (Part C.2/C.4) names hand-written Pratt as the always-viable fallback; it also says `pest` is "already a pdlang
-  dependency" — **measured false**: `Project/Cargo.toml` depends on `inkwell` only. That removes the note's main reason to
+  dependency" — **measured false**: `Cargo.toml` depends on `inkwell` only. That removes the note's main reason to
   prefer `pest` (no new dependency), so the fallback becomes the choice; C.5 Q1 (does `pest`'s PrattParser reproduce hvcc's
   associativity?) is moot because the hand-written table encodes it directly.
 * **Fidelity.** Pd's own `x_vexp` IS an operator-precedence parser [P4] [P5] (it picks the last lowest-precedence operator

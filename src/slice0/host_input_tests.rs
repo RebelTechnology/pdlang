@@ -139,7 +139,7 @@ const MIDI: &str =
 #[test]
 fn jit_equals_reference_host_input() {
     let root = env!("CARGO_MANIFEST_DIR");
-    let tm = std::fs::read_to_string(format!("{}/../harness/midi_test_events.txt", root)).unwrap();
+    let tm = std::fs::read_to_string(format!("{}/harness/midi_test_events.txt", root)).unwrap();
     let mut cases: Vec<(String, String)> = std::fs::read_dir(MIDI)
         .unwrap()
         .filter_map(|e| e.ok().map(|e| e.path()))
@@ -153,7 +153,7 @@ fn jit_equals_reference_host_input() {
         "p54c_host_vs_del",
         "p54d_touch_int",
     ] {
-        let b = format!("{}/../harness/evidence/midiin-cycle54/probes/{}", root, p);
+        let b = format!("{}/harness/evidence/midiin-cycle54/probes/{}", root, p);
         cases.push((
             std::fs::read_to_string(format!("{}.pd", b)).unwrap(),
             std::fs::read_to_string(format!("{}.events.txt", b)).unwrap(),
@@ -202,7 +202,7 @@ fn jit_equals_reference_plain_host_receivers() {
     let h = |n: &str| crate::control::hv_hash_str(n);
     let probe = |n: &str| {
         std::fs::read_to_string(format!(
-            "{}/../harness/evidence/hostr-cycle93/probes/{}.pd",
+            "{}/harness/evidence/hostr-cycle93/probes/{}.pd",
             root, n
         ))
         .unwrap()
@@ -370,7 +370,7 @@ fn golden_lines(text: &str) -> Vec<(u32, String, String)> {
 #[test]
 fn jit_equals_reference_and_hvcc_for_sent_host_receivers() {
     let root = env!("CARGO_MANIFEST_DIR");
-    let dir = format!("{}/../harness/evidence/hostall-cycle94/probes", root);
+    let dir = format!("{}/harness/evidence/hostall-cycle94/probes", root);
     for (stem, name) in [
         ("h94a_sent_name", "hostM"),
         ("h94b_two_senders", "q"),

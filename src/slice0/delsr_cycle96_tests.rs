@@ -19,7 +19,7 @@ fn pd(objs: &[&str], conns: &[(usize, usize, usize, usize)]) -> String {
 
 fn load(rel: &str) -> Patch {
     let path = format!(
-        "{}/../harness/evidence/delsr-cycle96/probes/{}",
+        "{}/harness/evidence/delsr-cycle96/probes/{}",
         env!("CARGO_MANIFEST_DIR"),
         rel
     );

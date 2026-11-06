@@ -14,7 +14,7 @@
 use super::*;
 
 fn load(rel: &str) -> Patch {
-    let path = format!("{}/../{}", env!("CARGO_MANIFEST_DIR"), rel);
+    let path = format!("{}/{}", env!("CARGO_MANIFEST_DIR"), rel);
     let text = std::fs::read_to_string(&path).expect("probe");
     crate::pdtree::load_patch_file(&path, &text).expect("loads")
 }
@@ -119,7 +119,7 @@ fn probe_fma_counts_equal_hvccs() {
 #[test]
 fn every_probe_has_a_count() {
     let dir = format!(
-        "{}/../harness/evidence/fma-cycle98/probes",
+        "{}/harness/evidence/fma-cycle98/probes",
         env!("CARGO_MANIFEST_DIR")
     );
     let mut files: Vec<String> = std::fs::read_dir(dir)

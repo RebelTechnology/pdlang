@@ -253,7 +253,7 @@ fn repeated_connection_inside_a_sub_patch_still_lowers() {
                 #X obj 280 20 delread~ b 5;\n#X obj 410 20 outlet~;\n#X connect 0 0 1 0;\n#X connect 0 0 1 0;\n\
                 #X connect 2 0 3 0;\n#X restore 20 20 pd dl;\n#X obj 20 100 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 1 1;\n";
     let path = format!(
-        "{}/../harness/evidence/delfan-cycle95/probes/inline.pd",
+        "{}/harness/evidence/delfan-cycle95/probes/inline.pd",
         env!("CARGO_MANIFEST_DIR")
     );
     let p = crate::pdtree::load_patch_file(&path, text).expect("loads");
@@ -266,7 +266,7 @@ fn fanin_inside_a_sub_patch_is_unchanged() {
     // the hv-mode path (a delay line inside a signal sub-patch) took fan-in before cycle 95: it still does, with an hv_seq
     for rel in ["df12_sub_writer.pd", "df15_sub_feedback.pd"] {
         let path = format!(
-            "{}/../harness/evidence/delfan-cycle95/probes/{}",
+            "{}/harness/evidence/delfan-cycle95/probes/{}",
             env!("CARGO_MANIFEST_DIR"),
             rel
         );

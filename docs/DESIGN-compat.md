@@ -16,7 +16,7 @@ axis (how a `.pd` file is read) and is not part of this switch.
 
 One value, never per-object flags:
 
-1. The driver (`Project/src/driver/opts.rs`, `parse_compat`) and the render commands (`Project/src/main.rs`, `split_compat`,
+1. The driver (`src/driver/opts.rs`, `parse_compat`) and the render commands (`src/main.rs`, `split_compat`,
    stripped from anywhere in the argv like `--noise-seed=`) parse `-fcompat=<v>` into `pdparse::CompatMode`
    (`Hvcc` default, `Pd`). A bad value is a usage error naming it, as `-fdiagnostics-format=`.
 2. It is stored on the patch, `Patch::compat` (like `Patch::random_seeds`), so every lowering entry point sees it without a new

@@ -162,7 +162,7 @@ the cycle-71 sub-patch rules are unchanged (rows ds12 ds23 already lowered on ma
 
 Under `-fcompat=pd` (`patch.compat`, `docs/DESIGN-compat.md`) `delread~` follows Pd 0.56-5 (pure-data `f009fd8d`,
 `src/d_delay.c`, `src/d_ugen.c`). hvcc mode (the default) is unchanged: its IR equals master's on 71 rows
-(`harness/evidence/pddelay-cycle105/irdiff-summary.hook.txt`). Code: `Project/src/slice0/delay.rs` (`pd_*`,
+(`harness/evidence/pddelay-cycle105/irdiff-summary.hook.txt`). Code: `src/slice0/delay.rs` (`pd_*`,
 `PdRead`, `DelayTable::pd`); the init IR is called from `build.rs` by `harness/evidence/pddelay-cycle105/build-rs-hook.patch`,
 which also sets `PD_DELAY_LOWERED = true`. Until that patch is applied, pd mode keeps hvcc's delay rules.
 

@@ -256,7 +256,7 @@ fn pdprint_cycle109_deferred_list_store_send() {
     // with the send's own Pd time in pd mode (Pd's send is synchronous), not the start of the block they were sent in.
     let pd = std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../harness/evidence/hostrecv-cycle52/probes/p52c_list_store_send_next_block.pd"
+        "/harness/evidence/hostrecv-cycle52/probes/p52c_list_store_send_next_block.pd"
     ))
     .unwrap();
     let r = |t: u32, l: &str, a: &str| (t, l.to_string(), a.to_string());

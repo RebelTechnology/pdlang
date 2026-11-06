@@ -137,7 +137,7 @@ first-encounter order, exactly like a delayed s~/r~; a current-sample catch~ (al
 or sum) has no state. `mtof~` / `dbtopow~` / `dbtorms~` are stateless. Every patch
 without these objects keeps its layout and bytes.
 
-**Cycle 35 (additive): the static loadbang event schedule** (`Project/src/control.rs`,
+**Cycle 35 (additive): the static loadbang event schedule** (`src/control.rs`,
 `docs/DESIGN-control.md` §8). Only in a patch with control (a `msg` / `loadbang` / `t` /
 `del` / `bng` / `line~`, or an edge into a `phasor~`), the state cells (4e-4j) follow
 the delay-line cells (4d) and precede group 5, and the k-rate slots (8, 9) follow group 7

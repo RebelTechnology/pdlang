@@ -5,7 +5,7 @@ use super::*;
 
 fn load(rel: &str) -> Patch {
     let path = format!(
-        "{}/../harness/evidence/dac-cycle84/{}",
+        "{}/harness/evidence/dac-cycle84/{}",
         env!("CARGO_MANIFEST_DIR"),
         rel
     );

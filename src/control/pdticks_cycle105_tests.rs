@@ -43,7 +43,7 @@ fn pdticks_cycle105_section1_table() {
 #[test]
 fn pdticks_cycle105_tpt_matches_pd() {
     // Pd's own values, printed with %.17g (round-trips binary64): exact equality.
-    let txt = include_str!("../../../harness/evidence/pdticks-cycle105/tpt.txt");
+    let txt = include_str!("../../harness/evidence/pdticks-cycle105/tpt.txt");
     let mut n = 0;
     for line in txt.lines() {
         let sr: f64 = line
@@ -84,7 +84,7 @@ fn pdticks_cycle105_metro_chain_accumulates_exactly() {
 #[test]
 fn pdticks_cycle105_plan_orders_by_pd_time() {
     // t21: del 10.31 -> 1, del 10.30 -> 2 (hvcc: both at sample 494, FIFO, final 2; Pd: 10.30 first, final 1).
-    let pd = include_str!("../../../harness/evidence/pdticks-cycle104/probes/t21_sig_sametrunc.pd");
+    let pd = include_str!("../../harness/evidence/pdticks-cycle104/probes/t21_sig_sametrunc.pd");
     let h = plan(pd, CompatMode::Hvcc);
     assert!(h.pd_ticks.is_none(), "hvcc mode keeps the cycle-35 table");
     let (ts, ord) = h.order_at(48000.0);

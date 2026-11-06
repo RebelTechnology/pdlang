@@ -4,7 +4,7 @@
     python3 ci/where.py <object> [<object> ...]     e.g.  lop~   tabwrite~   pipe   +~
 
 For each object it prints:
-  * status     its row in STATUS.md and docs/OBJECTS.md (support level, parity);
+  * status     its row in docs/STATUS.md and docs/OBJECTS.md (support level, parity);
   * source     the non-test Rust files that name it as a string ("lop~"), with the
                line numbers of the first matches (a `"lop~" =>` match arm first);
   * tests      the unit-test modules that mention it, with counts;
@@ -20,7 +20,7 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-SRC = ROOT / "Project" / "src"
+SRC = ROOT / "src"
 
 
 def rel(p):
@@ -120,8 +120,8 @@ def forms_files(obj):
 
 def report(obj):
     print(f"== {obj}")
-    rows = table_rows(ROOT / "STATUS.md", obj) + table_rows(ROOT / "docs" / "OBJECTS.md", obj)
-    for r in rows[:3] or ["(no STATUS.md / OBJECTS.md row: not lowered, or listed under another name)"]:
+    rows = table_rows(ROOT / "docs" / "STATUS.md", obj) + table_rows(ROOT / "docs" / "OBJECTS.md", obj)
+    for r in rows[:3] or ["(no docs/STATUS.md / OBJECTS.md row: not lowered, or listed under another name)"]:
         print(f"status   {r}")
     src, tests = source_hits(obj)
     for n, path, first, has_arm in src[:8]:
@@ -129,7 +129,7 @@ def report(obj):
     if len(src) > 8:
         print(f"source   ... {len(src) - 8} more files")
     if not src:
-        print(f'source   (no "{obj}" string in Project/src)')
+        print(f'source   (no "{obj}" string in src)')
     if tests:
         shown = ", ".join(f"{p.rsplit('/', 1)[-1]} {n}" for n, p in tests[:6])
         print(f"tests    {shown}{f', +{len(tests) - 6} more' if len(tests) > 6 else ''}")

@@ -133,7 +133,7 @@ that moves the osc~ output out of hvcc's SNR cluster is rejected.
 >
 > **The IR mid-end is STILL absent.** This cycle changed only the **backend**
 > `OptimizationLevel` on the native emit path (`emit_native_object` in
-> `Project/src/lib.rs`), which governs SelectionDAG / instruction selection — **not**
+> `src/lib.rs`), which governs SelectionDAG / instruction selection — **not**
 > the IR mid-end. So the number below is a **backend-codegen-only observation on
 > this one patch and host. It is NOT a G4 verdict** and does not close the
 > R9(d)/R12 baseline asymmetry.
@@ -187,7 +187,7 @@ G4 verdict** (C6). No `opt` shell-out, no LLVM bump, no fast-math (A4-gated).
 
 | piece | built by | opt level |
 |---|---|---|
-| pdlang DSP object `pdlang_render.o` | pdlang's OWN inkwell `TargetMachine.write_to_file`; **no IR mid-end** (`emit_native_object`, `Project/src/lib.rs`) | backend `Aggressive` (native, cycle 6b) |
+| pdlang DSP object `pdlang_render.o` | pdlang's OWN inkwell `TargetMachine.write_to_file`; **no IR mid-end** (`emit_native_object`, `src/lib.rs`) | backend `Aggressive` (native, cycle 6b) |
 | hvcc DSP objects (C/C++) | `gcc -c -O2` / `g++ -c -O2` | `-O2` (incl. IR mid-end) |
 | bench timing driver `bench_driver.o` → `bench` | `gcc -c -O2 bench_driver.c`, linked `g++ -O2` | `-O2` |
 | geometry self-check `bench_shim` | `gcc -O2 bench_shim.c` | `-O2` |
@@ -209,7 +209,7 @@ wrapper*, which does not affect the measured object. (Evidence commands:
 `harness/evidence/method-cycle7-native.txt`.)
 
 **What was aligned:** nothing runnable — everything a worker controls is already
-like-for-like. `Project/src/lib.rs` is unchanged; no `ci/run.sh`/`harness/*.sh` edit
+like-for-like. `src/lib.rs` is unchanged; no `ci/run.sh`/`harness/*.sh` edit
 was needed (none proposed). The deliverable is the diagnosis above.
 
 **Residual asymmetry (the one named knob):** hvcc's `-O2` runs a full LLVM IR
@@ -331,7 +331,7 @@ These are refusals that already exist (control that the static schedule does not
 ### Cycle 108: call-free rounding of pd mode's phase grids (task 108.3, B105 (d) follow-up)
 
 `llvm.rint.f32` + `fptosi` in pd mode's `osc~` / `phasor~` steps is replaced by an exact, call-free form (`lrint_f32` and,
-for the per-sample `osc~` split, `lrint_small_nonneg_i32` in `Project/src/slice0/kernels.rs`), proven equal on every f32
+for the per-sample `osc~` split, `lrint_small_nonneg_i32` in `src/slice0/kernels.rs`), proven equal on every f32
 and byte-identical on 180 pd-mode renders (141 rows). Details, commands and the per-row table: `harness/evidence/pdcost-cycle108/RESULTS.md`.
 
 ```

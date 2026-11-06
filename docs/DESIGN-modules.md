@@ -1,4 +1,4 @@
-# pdlang — source module map (`Project/src/`)
+# pdlang — source module map (`src/`)
 
 Cycle 80 (BACKLOG B-AUD1) split the two largest files, `control.rs` (990 KB) and `slice0.rs` (1016 KB), into
 modules. It was a pure move: same items, same names, same paths, same output (compare-bin 0 against master on the
@@ -20,7 +20,7 @@ that module, not the whole tree. The map and the move's proofs are in `harness/e
   (`control::queue_tests::...`). Add a test to the test module of its topic. Add a new test module in the root, in
   the same way.
 - **Sweep anchors stay in `slice0.rs`.** `harness/sweep.py` reads every `const TEST_*_PD: &str = "...";` from
-  `Project/src/slice0.rs` (and `pdparse.rs`) BY FILE NAME. Each anchor is a `#[cfg(test)] const` in the slice0
+  `src/slice0.rs` (and `pdparse.rs`) BY FILE NAME. Each anchor is a `#[cfg(test)] const` in the slice0
   root, and `slice0::tests` reaches it through `use super::*;`. A new anchor goes there, never in `slice0/tests.rs`.
   An anchor in `slice0/tests.rs` would silently drop its sweep row.
 

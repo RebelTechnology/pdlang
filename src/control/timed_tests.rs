@@ -20,7 +20,7 @@ fn up(name: &str) -> String {
 
 fn ev(name: &str) -> String {
     std::fs::read_to_string(format!(
-        "{}/../harness/evidence/{}",
+        "{}/harness/evidence/{}",
         env!("CARGO_MANIFEST_DIR"),
         name
     ))
