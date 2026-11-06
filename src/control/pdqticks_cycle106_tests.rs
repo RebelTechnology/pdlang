@@ -1,5 +1,5 @@
 //! Cycle 106 (w1-qticks, B105 step 3 part 2; docs/DESIGN-pd-ticks.md section 3 item 2, "Step 2 as built"): Pd's
-//! 64-sample message tick on the RUN-TIME QUEUE under `-fcompat=pd`. The queue's reference machine (`QMachine`, pd
+//! 64-sample message tick on the RUN-TIME QUEUE under `-fcompat=pdlib`. The queue's reference machine (`QMachine`, pd
 //! variant: Pd time `s` per node, `(s, insertion)` order, delivery only at tick starts) against the effect samples
 //! that cycle 105's reference functions predict (`pd_time` chains for rule X, `pd_effect` for rule T). The renders
 //! are in `harness/evidence/pdqticks-cycle106/RESULTS.md`.
@@ -15,7 +15,7 @@ fn queue(pd: &str, compat: CompatMode) -> QueuePlan {
         .expect("engaged")
         .queue
         .expect("a run-time queue plan");
-    assert_eq!(q.pd, compat == CompatMode::Pd);
+    assert_eq!(q.pd, compat == CompatMode::Pdlib);
     q
 }
 
@@ -74,7 +74,7 @@ const METRO: &str = "#N canvas 0 0 600 400 12;\n#X obj 30 30 loadbang;\n#X obj 3
 #X connect 2 0 3 0;\n#X connect 3 0 2 1;\n#X connect 2 0 4 0;\n#X connect 4 0 5 0;\n#X connect 4 0 5 1;\n";
 
 fn metro_case(ms: &str, msf: f32, sr: f64, n: usize) {
-    let q = queue(&METRO.replace("MS", ms), CompatMode::Pd);
+    let q = queue(&METRO.replace("MS", ms), CompatMode::Pdlib);
     let c = sig_cell(&q, 4);
     let (got, _) = q.run_cell(sr, n as u64, c);
     let units = n as f64 / sr * 1000.0 * PD_UNITS_PER_MS + 2.0 * pd_tpt(sr);
@@ -127,7 +127,7 @@ fn pdqticks_cycle106_pipe() {
     ] {
         let q = queue(
             &PIPE.replace("MS", ms).replace(" V;", &format!(" {};", v)),
-            CompatMode::Pd,
+            CompatMode::Pdlib,
         );
         let c = sig_cell(&q, 3);
         let ev = [(pd_time(0.0, msf), v)];
@@ -152,7 +152,7 @@ fn pdqticks_cycle106_t06_two_in_one_tick() {
 #X msg 130 60 2;\n#X obj 130 90 pipe 10.4;\n#X obj 30 150 sig~;\n#X obj 30 180 dac~;\n#X connect 0 0 1 0;\n\
 #X connect 1 0 2 0;\n#X connect 2 0 5 0;\n#X connect 0 0 3 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n\
 #X connect 5 0 6 0;\n#X connect 5 0 6 1;\n";
-    let q = queue(pd, CompatMode::Pd);
+    let q = queue(pd, CompatMode::Pdlib);
     let c = sig_cell(&q, 5);
     let (got, _) = q.run_cell(48000.0, 1920, c);
     let ev = [(pd_time(0.0, 10.0), 1.0), (pd_time(0.0, 10.4), 2.0)];
@@ -173,7 +173,7 @@ fn pdqticks_cycle106_del_set_in_delivery() {
 #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n\
 #X connect 5 0 4 1;\n#X connect 4 0 6 0;\n#X connect 6 0 7 0;\n#X connect 6 0 7 1;\n";
     for sr in [48000.0, 44100.0, 32000.0] {
-        let q = queue(pd, CompatMode::Pd);
+        let q = queue(pd, CompatMode::Pdlib);
         let c = sig_cell(&q, 6);
         let n = 20000usize;
         let (got, _) = q.run_cell(sr, n as u64, c);
@@ -205,7 +205,7 @@ fn pdqticks_cycle106_prints_at_tick_start() {
     let pd = "#N canvas 0 0 600 400 12;\n#X obj 30 30 loadbang;\n#X obj 30 60 metro 7;\n#X obj 30 90 print tick;\n\
 #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
     let mut p = parse_patch(pd).expect("parses");
-    p.compat = CompatMode::Pd;
+    p.compat = CompatMode::Pdlib;
     if let Some(q) = ControlPlan::build(&p).ok().flatten().and_then(|c| c.queue) {
         let (_, pr) = q.run_cell(48000.0, 4800, 0);
         assert!(!pr.is_empty());

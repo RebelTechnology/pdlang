@@ -27,7 +27,7 @@
 #                     # hvcc's verdict, pdlang's (MATCH / refused + first diagnostic / MISMATCH / harness limit), silent?
 #   ci/run.sh pdcheck [pdcheck.py args]
 #                     # cycle 106 (w4-pdcheck, G5), GATED, also a leg of `full` (after sweep-err): harness/pdcheck.py
-#                     # compiles every corpus patch with -fcompat=pd (-c, render-emit-mul, render-emit-ctx) and FAILS
+#                     # compiles every corpus patch with -fcompat=pdlib (-c, render-emit-mul, render-emit-ctx) and FAILS
 #                     # on a crash (panic, signal, timeout); a clean refusal passes. `--bin X` checks another binary.
 #   ci/run.sh pdref [pdref.py args]
 #                     # cycle 103 (Phase 4b step 2), REPORT-ONLY, NOT in `full`: harness/pdref.py, vanilla Pd (libpd) vs
@@ -373,7 +373,7 @@ full () {
   fm_gate_run "$BIN"
   plib_gate_run "$BIN"
   forms_gate_run "$BIN"
-  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; no corpus patch crashes pdlang -fcompat=pd; pdlang print traces line-exact; cyclone signal traces line-exact; MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc; FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc; passing form rows match)"
+  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; no corpus patch crashes pdlang -fcompat=pdlib; pdlang print traces line-exact; cyclone signal traces line-exact; MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc; FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc; passing form rows match)"
 }
 
 # bench tier: MEASUREMENT (cycle 5). Not a pass/fail gate.
@@ -467,7 +467,7 @@ sweep_err_run () {  # $1 = pdlang binary, rest = extra sweep.py args
 }
 
 # pdcheck tier (cycle 106, w4-pdcheck, G5): harness/pdcheck.py compiles every patch of corpus.txt, corpus-errors.txt and
-# corpus-negative.txt with -fcompat=pd through the driver (-c), render-emit-mul and render-emit-ctx, and FAILS on a crash
+# corpus-negative.txt with -fcompat=pdlib through the driver (-c), render-emit-mul and render-emit-ctx, and FAILS on a crash
 # (exit 101 panic, a signal, a timeout, a non-zero exit with no diagnostic) or a missing patch; a clean refusal passes.
 # Every other `full` leg runs hvcc mode (the default, D110), so this is the gate's only pd-mode check (judge 105 found a
 # pd-mode panic the gates missed). `full` runs it as a leg (pdcheck_run) on the binary build_candidates built (~5 s).
@@ -476,11 +476,11 @@ pdcheck_run () {  # $1 = pdlang binary, rest = extra pdcheck.py args
   local bin="$1" t0 rc; shift
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
-  say "pdcheck: harness/pdcheck.py (every corpus patch, -fcompat=pd, -c / render-emit-mul / render-emit-ctx) $*"
+  say "pdcheck: harness/pdcheck.py (every corpus patch, -fcompat=pdlib, -c / render-emit-mul / render-emit-ctx) $*"
   python3 "$HARNESS/pdcheck.py" --bin "$bin" --out "$KIROCREW_SCRATCH/pdlang_pdcheck" "$@"
   rc=$?
   echo "pdcheck leg wall time: $(( $(date +%s) - t0 )) s"
-  [ $rc -eq 0 ] || fail "pdcheck: a corpus patch crashed pdlang in pd mode, or a patch is missing (pdcheck.py rc=$rc; listed above)"
+  [ $rc -eq 0 ] || fail "pdcheck: a corpus patch crashed pdlang in pdlib mode, or a patch is missing (pdcheck.py rc=$rc; listed above)"
 }
 
 pdcheck () {

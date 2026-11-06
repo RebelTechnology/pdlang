@@ -1,5 +1,5 @@
 //! Cycle 105 (w2-ticks1, B105 step 3 part 1; docs/DESIGN-pd-ticks.md sections 1, 3 item 1 and 4): Pd's
-//! 64-sample message tick on the static schedule under `-fcompat=pd`. The reference functions `pd_tpt`,
+//! 64-sample message tick on the static schedule under `-fcompat=pdlib`. The reference functions `pd_tpt`,
 //! `pd_time`, `pd_effect` against the measured table of section 1 and Pd's own `SYSTIMEPERTICK`
 //! (`harness/evidence/pdticks-cycle105/tpt.txt`, the output of cycle 104's `tpt.c`), and the plan's pd
 //! order. The renders are in `harness/evidence/pdticks-cycle105/RESULTS.md`.
@@ -89,7 +89,7 @@ fn pdticks_cycle105_plan_orders_by_pd_time() {
     assert!(h.pd_ticks.is_none(), "hvcc mode keeps the cycle-35 table");
     let (ts, ord) = h.order_at(48000.0);
     assert_eq!(ts, vec![494, 494]);
-    let p = plan(pd, CompatMode::Pd);
+    let p = plan(pd, CompatMode::Pdlib);
     let t = p.pd_ticks.as_ref().expect("pd mode table");
     assert_eq!(t.ord.len(), 2);
     assert!(t.s[0] < t.s[1]);
@@ -132,7 +132,7 @@ fn pdticks_cycle105_chain_and_ties_follow_set_order() {
               #X connect 4 0 7 0;\n\
               #X connect 6 0 7 0;\n\
               #X connect 7 0 8 0;\n";
-    let p = plan(pd, CompatMode::Pd);
+    let p = plan(pd, CompatMode::Pdlib);
     let t = p.pd_ticks.as_ref().expect("pd table");
     assert_eq!(t.s.len(), 3);
     // del 10 (set first: t b b fires right to left) and the chain's second del 5 have the same s.

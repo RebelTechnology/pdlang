@@ -314,7 +314,7 @@ pub(super) fn cos_expansion(cos_index: usize, input: Signal) -> Signal {
 
 /// Cycle 105 (B105 step 2): if `sig` is the root of a [`cos_expansion`] (its last `Fma`, keyed by
 /// the cos~ node, whose `x9` operand carries that cos~'s inner key), the cos~'s own input: the
-/// left operand of the `wrap~` subtraction. `None` for every other node. `-fcompat=pd` lowers
+/// left operand of the `wrap~` subtraction. `None` for every other node. `-fcompat=pdlib` lowers
 /// such a root as Pd's table lookup of that input (`eval.rs`); the series nodes are not emitted.
 pub(super) fn cos_expansion_input<'a>(sig: &'a Signal) -> Option<&'a Signal> {
     let Signal::Fma(ci, x9, _, _) = sig else {

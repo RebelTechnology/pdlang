@@ -181,28 +181,29 @@ pub struct Patch {
     /// the harness from hvcc's own C, as `--noise-seed`). `None` (every earlier path): no seed is known
     /// and an unseeded `random` output keeps its cycle-47 refusal.
     pub random_seeds: Option<Vec<i64>>,
-    /// Cycle 104 (B105 step 1, docs/DESIGN-compat.md): the `-fcompat=pd|hvcc` switch, carried to
+    /// Cycle 104 (B105 step 1, docs/DESIGN-compat.md): the `-fcompat=pdlib|hvcc` switch, carried to
     /// the lowering as one value. `Hvcc` (the default) is the output every earlier cycle produced.
     pub compat: CompatMode,
 }
 
 /// Cycle 104 (B105, PLAN D110): which reference a pd-vs-hvcc behaviour difference follows.
-/// The public driver's and the internal render commands' `-fcompat=pd|hvcc`. Not the parser's
+/// The public driver's and the internal render commands' `-fcompat=pdlib|hvcc`. Not the parser's
 /// `pdtree::Compat` (a separate, internal axis).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum CompatMode {
     /// hvcc's kernels and rules: today's output, the hvcc parity gate's reference.
     #[default]
     Hvcc,
-    /// Vanilla Pd 0.56-5's kernels and rules (so far: `phasor~`'s step and output rounding).
-    Pd,
+    /// Vanilla Pd 0.56-5's kernels and rules, exactly (operator decision K2; cycle 110 renamed it
+    /// from `Pd`, `-fcompat=pd`).
+    Pdlib,
 }
 
 impl CompatMode {
-    /// Parse the value of `-fcompat=<v>`: `pd` or `hvcc`; anything else is `None`.
+    /// Parse the value of `-fcompat=<v>`: `pdlib` or `hvcc`; anything else (the old `pd` too) is `None`.
     pub fn parse(v: &str) -> Option<CompatMode> {
         match v {
-            "pd" => Some(CompatMode::Pd),
+            "pdlib" => Some(CompatMode::Pdlib),
             "hvcc" => Some(CompatMode::Hvcc),
             _ => None,
         }

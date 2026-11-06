@@ -18,7 +18,7 @@ VERDICT = re.compile(r"(: (PASS|FAIL)\b|tier: (PASS|FAIL)|SWEEP (PASS|FAIL)|^tes
                      r"RESULT\s*: (PASS|FAIL)|^EXIT=|"
                      r"^pdcheck compat=|^refused only in |^pdcheck (leg )?wall time: )")  # pdcheck's tallies (cycle 106)
 # a pdcheck crash line (cycle 106): `<patch> crash <compat> <emit>: <first panic line>`, or a missing patch
-PDCHECK = re.compile(r"^\S+ (crash (pd|hvcc) (drv|mul|ctx): |MISSING \()")
+PDCHECK = re.compile(r"^\S+ (crash (pdlib|hvcc) (drv|mul|ctx): |MISSING \()")
 TEST_FAIL = re.compile(r"^test \S+ \.\.\. FAILED")
 # a sweep / vector row that failed; negative-control rows ("EXPECTED-FAIL ok") passed
 ROW = re.compile(r"^([A-Za-z0-9_@./-]+)\s+(fail|FAIL|ERR|error|mismatch|MISMATCH|crash)\b(?!.*EXPECTED-FAIL ok)")

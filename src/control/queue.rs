@@ -298,7 +298,7 @@ pub struct QueuePlan {
     /// other plan. Not read by the IR (no layout or code change). Cycle 78 (w1-fm14): also set when T4 proved a bound
     /// whose resets a metro spaces (design.txt T4.4).
     pub sr_floor: Option<f64>,
-    /// Cycle 106 (B105 step 3 part 2, docs/DESIGN-pd-ticks.md section 3 item 2): `-fcompat=pd`. A node's time is Pd's
+    /// Cycle 106 (B105 step 3 part 2, docs/DESIGN-pd-ticks.md section 3 item 2): `-fcompat=pdlib`. A node's time is Pd's
     /// time `s` (f64, [`crate::control::PD_UNITS_PER_MS`] per ms; a delay's child is `s + 14112 * (f64) ms`, never
     /// truncated), nodes run in `(s, insertion)` order, and delivery happens only at 64-sample tick starts (`now & 63
     /// == 0`: `A += TPT`, then every node with `s < A`). A delay holds its ms (f32), not samples. `false` in hvcc mode
