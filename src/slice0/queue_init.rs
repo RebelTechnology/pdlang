@@ -329,11 +329,14 @@ pub(super) fn build_queue_init<'ctx>(
     st_i(QW_MIN, i32t.const_zero(), "q.min");
     st_i(QW_SEQ, i32t.const_int(1, false), "q.seq");
     let m1 = i32t.const_int(u32::MAX as u64, false);
-    // Cycle 106: pd mode's f64 times are two words each (0.0 = all bits zero).
-    for w in 0..(lay.sq - lay.ts) {
-        st_i(lay.ts + w, i32t.const_zero(), "q.ts");
-    }
     for k in 0..lay.n {
+        // Cycle 106: pd mode's f64 Pd time is two words (0.0 = all bits zero).
+        if q.pd {
+            st_i(lay.ts + 2 * k, i32t.const_zero(), "q.ts");
+            st_i(lay.ts + 2 * k + 1, i32t.const_zero(), "q.ts");
+        } else {
+            st_i(lay.ts + k, i32t.const_zero(), "q.ts");
+        }
         st_i(lay.sq + k, i32t.const_zero(), "q.sq");
         st_i(
             lay.tg + k,
