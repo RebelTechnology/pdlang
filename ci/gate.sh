@@ -6,6 +6,7 @@
 #   ci/gate.sh full
 #   ci/gate.sh plib --only <patch-name>
 #   ci/gate.sh sweep-err
+#   ci/gate.sh pdcheck            (pd-mode crash check; its crashes are listed in the summary)
 # Exit code = ci/run.sh's. Read more of the log only when the summary points at
 # something: `grep -n <pattern> <log> | head` or `sed -n A,Bp <log>`, never `cat`.
 set -u

@@ -25,6 +25,10 @@
 #                     # cycle 92 (B-OP7 step 1), REPORT-ONLY, NOT in `full`: harness/plib/plib_report.py, one line per
 #                     # patch of the OWL patch library (70 with a source file; mounted read-only, PDLANG_PLIB_SRC):
 #                     # hvcc's verdict, pdlang's (MATCH / refused + first diagnostic / MISMATCH / harness limit), silent?
+#   ci/run.sh pdcheck [pdcheck.py args]
+#                     # cycle 106 (w4-pdcheck, G5), GATED, also a leg of `full` (after sweep-err): harness/pdcheck.py
+#                     # compiles every corpus patch with -fcompat=pd (-c, render-emit-mul, render-emit-ctx) and FAILS
+#                     # on a crash (panic, signal, timeout); a clean refusal passes. `--bin X` checks another binary.
 #   ci/run.sh pdref [pdref.py args]
 #                     # cycle 103 (Phase 4b step 2), REPORT-ONLY, NOT in `full`: harness/pdref.py, vanilla Pd (libpd) vs
 #                     # hvcc vs pdlang SNR per row of harness/corpus.txt (default), pd rendered --n-pd times, band summary
@@ -170,6 +174,8 @@ quick () {
   python3 "$HARNESS/test_sweep_fma.py" || fail "harness/test_sweep_fma.py failed"
   say "harness self-test (harness/test_pdref.py: pdref.py's band / summary / closer-to-pd functions, cycle 103)"
   python3 "$HARNESS/test_pdref.py" || fail "harness/test_pdref.py failed"
+  say "harness self-test (harness/test_pdcheck.py: pdcheck.py's verdicts on a fake pdlang that panics / refuses / hangs, cycle 106)"
+  python3 "$HARNESS/test_pdcheck.py" || fail "harness/test_pdcheck.py failed"
   echo "quick tier: PASS"
 }
 
@@ -358,6 +364,7 @@ full () {
   parity_wasm
   sweep_quick
   sweep_err_run "$BIN"
+  pdcheck_run "$BIN"
   ctlvec_pdlang_run "$BIN"
   cyclone_run "$BIN"
   midivec_run "$BIN"
@@ -365,7 +372,7 @@ full () {
   fm_gate_run "$BIN"
   plib_gate_run "$BIN"
   forms_gate_run "$BIN"
-  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; pdlang print traces line-exact; cyclone signal traces line-exact; MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc; FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc; passing form rows match)"
+  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; no corpus patch crashes pdlang -fcompat=pd; pdlang print traces line-exact; cyclone signal traces line-exact; MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc; FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc; passing form rows match)"
 }
 
 # bench tier: MEASUREMENT (cycle 5). Not a pass/fail gate.
@@ -456,6 +463,37 @@ sweep_err_run () {  # $1 = pdlang binary, rest = extra sweep.py args
   echo "sweep-err wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "sweep-err: at least one expected hard error was not refused as expected (sweep.py rc=$rc; failing rows listed above)"
   echo "sweep-err: PASS (every row refused: rc 15 + matching diagnostic on all 6 emits)"
+}
+
+# pdcheck tier (cycle 106, w4-pdcheck, G5): harness/pdcheck.py compiles every patch of corpus.txt, corpus-errors.txt and
+# corpus-negative.txt with -fcompat=pd through the driver (-c), render-emit-mul and render-emit-ctx, and FAILS on a crash
+# (exit 101 panic, a signal, a timeout, a non-zero exit with no diagnostic) or a missing patch; a clean refusal passes.
+# Every other `full` leg runs hvcc mode (the default, D110), so this is the gate's only pd-mode check (judge 105 found a
+# pd-mode panic the gates missed). `full` runs it as a leg (pdcheck_run) on the binary build_candidates built (~5 s).
+# Extra args are ADDED (e.g. --compat both: also hvcc mode, and the patches refused in one mode only).
+pdcheck_run () {  # $1 = pdlang binary, rest = extra pdcheck.py args
+  local bin="$1" t0 rc; shift
+  t0=$(date +%s)
+  cd "$ROOT" || fail "no repo root"
+  say "pdcheck: harness/pdcheck.py (every corpus patch, -fcompat=pd, -c / render-emit-mul / render-emit-ctx) $*"
+  python3 "$HARNESS/pdcheck.py" --bin "$bin" --out "$KIROCREW_SCRATCH/pdlang_pdcheck" "$@"
+  rc=$?
+  echo "pdcheck leg wall time: $(( $(date +%s) - t0 )) s"
+  [ $rc -eq 0 ] || fail "pdcheck: a corpus patch crashed pdlang in pd mode, or a patch is missing (pdcheck.py rc=$rc; listed above)"
+}
+
+pdcheck () {
+  versions
+  cd "$SRC" || fail "no Project dir"
+  say "cargo build"
+  cargo build || fail "cargo build failed"
+  BIN="$CARGO_TARGET_DIR/debug/pdlang"  # a later `--bin X` in the args checks X instead (argparse: last wins)
+  [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
+  cd "$ROOT" || fail "no repo root"
+  say "pdcheck self-test (harness/test_pdcheck.py)"
+  python3 "$HARNESS/test_pdcheck.py" || fail "harness/test_pdcheck.py failed"
+  pdcheck_run "$BIN" "$@"
+  say "pdcheck tier: PASS"
 }
 
 sweep_err () {
@@ -1174,6 +1212,7 @@ case "${1:-}" in
   fm) shift; fm "$@" ;;
   plib) shift; plib "$@" ;;
   pdref) shift; pdref "$@" ;;
+  pdcheck) shift; pdcheck "$@" ;;
   plib-gate) shift; plib_gate "$@" ;;
   sweep) shift; sweep "$@" ;;
   sweep-neg) shift; sweep_neg "$@" ;;
@@ -1184,5 +1223,5 @@ case "${1:-}" in
   midivec) shift; midivec "$@" ;;
   cyclone) shift; cyclone "$@" ;;
   paramvec) shift; paramvec "$@" ;;
-  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|plib-gate [plib_report.py args]|fm-gate|forms-gate|example|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|cyclone [control_vectors.py args]|midivec [midi_vectors.py args]|paramvec [param_vectors.py args]}" >&2; exit 2 ;;
+  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|forms-gate|example|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|cyclone [control_vectors.py args]|midivec [midi_vectors.py args]|paramvec [param_vectors.py args]}" >&2; exit 2 ;;
 esac
