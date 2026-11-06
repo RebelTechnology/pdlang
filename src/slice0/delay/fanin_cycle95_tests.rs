@@ -17,14 +17,14 @@ fn pd(objs: &[&str], conns: &[(usize, usize, usize, usize)]) -> String {
 }
 
 fn plan_of(text: &str) -> Result<DelayPlan, String> {
-    let p = pdparse::parse_patch(text).map_err(|e| e.to_string())?;
+    let p = pdparse::parse_patch_hvcc(text).map_err(|e| e.to_string())?;
     DelayPlan::build(&p)
 }
 
 /// Both ABIs build and verify.
 fn build_both(text: &str) -> Result<(), String> {
     let ctx = Context::create();
-    let patch = pdparse::parse_patch(text).map_err(|e| e.to_string())?;
+    let patch = pdparse::parse_patch_hvcc(text).map_err(|e| e.to_string())?;
     let m = build_module_from_graph_opts(&ctx, "pdlang_graph", &patch, None, DEFAULT_MAX_SR)?;
     m.verify().map_err(|e| e.to_string())?;
     let m = build_ctx_module_from_graph_opts(&ctx, "pdlang_graph", &patch, None, DEFAULT_MAX_SR)?;
@@ -38,7 +38,7 @@ fn jit_render(text: &str) -> Vec<f32> {
     use inkwell::OptimizationLevel;
     Target::initialize_native(&InitializationConfig::default()).expect("native target");
     let ctx = Context::create();
-    let patch = pdparse::parse_patch(text).expect("parses");
+    let patch = pdparse::parse_patch_hvcc(text).expect("parses");
     let m = build_module_from_graph_opts(&ctx, "pdlang_graph", &patch, None, DEFAULT_MAX_SR)
         .expect("builds");
     m.verify().expect("verifies");
@@ -256,7 +256,7 @@ fn repeated_connection_inside_a_sub_patch_still_lowers() {
         "{}/harness/evidence/delfan-cycle95/probes/inline.pd",
         env!("CARGO_MANIFEST_DIR")
     );
-    let p = crate::pdtree::load_patch_file(&path, text).expect("loads");
+    let p = crate::pdparse::hvcc_mode(crate::pdtree::load_patch_file(&path, text).expect("loads"));
     let plan = DelayPlan::build(&p).expect("plans");
     assert!(plan.hv_seq.is_some());
 }
@@ -271,7 +271,8 @@ fn fanin_inside_a_sub_patch_is_unchanged() {
             rel
         );
         let text = std::fs::read_to_string(&path).expect("probe");
-        let p = crate::pdtree::load_patch_file(&path, &text).expect("loads");
+        let p =
+            crate::pdparse::hvcc_mode(crate::pdtree::load_patch_file(&path, &text).expect("loads"));
         let plan = DelayPlan::build(&p).unwrap_or_else(|e| panic!("{}: {}", rel, e));
         assert!(plan.hv_seq.is_some(), "{}", rel);
     }

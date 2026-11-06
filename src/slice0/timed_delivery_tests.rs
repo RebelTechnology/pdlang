@@ -43,7 +43,7 @@ fn run(pd: &str, sr: f64, total: usize, parts: &[usize]) -> Vec<(u32, String, St
     use inkwell::OptimizationLevel;
     Target::initialize_native(&InitializationConfig::default()).expect("native target");
     let ctx = Context::create();
-    let patch = pdparse::parse_patch(pd).unwrap();
+    let patch = pdparse::parse_patch_hvcc(pd).unwrap();
     let m = build_ctx_module_from_graph_seeded(&ctx, "t", &patch, None).expect("lowers");
     m.verify().expect("verifies");
     let ee = m
@@ -284,7 +284,7 @@ fn process_time_delivery_and_horizon() {
     ];
     assert_eq!(run(&timer, 48000.0, 20 * 1024, &[1024]), want);
     // 44.1 kHz: every timestamp and timer value from the run-time sr.
-    let plan = crate::control::ControlPlan::build(&pdparse::parse_patch(&timer).unwrap())
+    let plan = crate::control::ControlPlan::build(&pdparse::parse_patch_hvcc(&timer).unwrap())
         .unwrap()
         .unwrap()
         .timed
@@ -309,7 +309,7 @@ fn process_time_delivery_and_horizon() {
 #[test]
 fn timed_ir_shape() {
     let ctx = Context::create();
-    let patch = pdparse::parse_patch(&up("test-delay.pd")).unwrap();
+    let patch = pdparse::parse_patch_hvcc(&up("test-delay.pd")).unwrap();
     let m = build_ctx_module_from_graph_seeded(&ctx, "t", &patch, None).unwrap();
     let ir = m.print_to_string().to_string();
     let init = ir.split("define void @pdlang_process").next().unwrap();
@@ -317,7 +317,7 @@ fn timed_ir_shape() {
     assert!(ir.contains("tev.check"));
     assert!(!ir.contains("fast"), "no fast-math flags");
     // docs/STATE-ABI.md: test-pipe.pd = now, ev + tev_next, tev_n + 3 + 3 = 10 slots -> 48 bytes.
-    let pipe = pdparse::parse_patch(&up("test-pipe.pd")).unwrap();
+    let pipe = pdparse::parse_patch_hvcc(&up("test-pipe.pd")).unwrap();
     let mp = build_ctx_module_from_graph_seeded(&ctx, "p", &pipe, None).unwrap();
     let irp = mp.print_to_string().to_string();
     let sz = irp.split("define i32 @pdlang_ctx_size").nth(1).unwrap();

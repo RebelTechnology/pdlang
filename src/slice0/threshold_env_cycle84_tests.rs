@@ -36,7 +36,7 @@ fn prints(pd: &str, total: u32, parts: &[u32]) -> Vec<(u32, String, u32, f32)> {
     use inkwell::OptimizationLevel;
     Target::initialize_native(&InitializationConfig::default()).expect("native target");
     let ctx = Context::create();
-    let patch = pdparse::parse_patch(pd).unwrap();
+    let patch = pdparse::parse_patch_hvcc(pd).unwrap();
     let m = build_ctx_module_from_graph_seeded(&ctx, "t", &patch, None).expect("lowers");
     m.verify().expect("verifies");
     let ee = m
@@ -112,7 +112,7 @@ fn env_plain_inlet_and_no_input() {
     let without = "#N canvas 0 0 900 700 10;\n#X obj 20 20 sig~ 0.5;\n#X obj 150 20 env~ 256;\n\
                    #X obj 280 20 print o0;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
     let (dropped, warns) =
-        crate::control::drop_plain_inlet_messages(&pdparse::parse_patch(with_float).unwrap());
+        crate::control::drop_plain_inlet_messages(&pdparse::parse_patch_hvcc(with_float).unwrap());
     assert_eq!(warns.len(), 1, "{:?}", warns);
     assert!(warns[0].contains("signal inlet 0 of `env~`"), "{:?}", warns);
     assert!(!dropped

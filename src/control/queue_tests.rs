@@ -1,5 +1,6 @@
 use super::*;
-use crate::pdparse::parse_patch;
+// Cycle 112 (D1, rule D112): these tests check hvcc's output, so they parse in hvcc mode explicitly.
+use crate::pdparse::parse_patch_hvcc as parse_patch;
 
 const HV: &str =
     "/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control";

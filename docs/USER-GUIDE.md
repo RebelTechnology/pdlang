@@ -33,6 +33,13 @@ listed in [OBJECTS.md](OBJECTS.md), the audio that pdlang compiles is compared w
 `identical` means sample for sample, otherwise the match is 90 dB or better signal to noise. The control output (`print` text,
 messages sent to the host) is compared line for line. [STATUS.md](STATUS.md) has the counts for hvcc's own test patches.
 
+**Which output you get.** Where vanilla Pd and hvcc behave differently (an `osc~` table, a `phasor~` step, when a message
+is delivered), pdlang follows the reference that `-fcompat=` names ([CLI.md](CLI.md)). The default is `-fcompat=pdlang`:
+vanilla Pd 0.56-5's kernels and rules, measured against libpd, with room for faster kernels that stay virtually
+indistinguishable from it (none yet, so today it is `-fcompat=pdlib` exactly; [DESIGN-compat.md](DESIGN-compat.md)).
+**To get hvcc's output** (for example to match an existing OWL or Daisy build), add `-fcompat=hvcc` to the command line;
+the hvcc comparisons above are made in that mode. The commands in this guide use the default.
+
 **pdlang is not**
 * a Pure Data runtime or editor: it does not open a patch at run time and it has no GUI;
 * a replacement for vanilla Pure Data yet: the reference is hvcc, so an object or a form that hvcc does not have is not
@@ -197,11 +204,13 @@ block.
 parameter 0: Freq hash=0xE16C0078 type=0 min=100 max=2000 default=440
 [@ 0.000] Freq: 440
 [@ 66.667] Freq: 880
-rendered 100 blocks of 64 frames at 48000 Hz: ctx 7248 bytes, peak L 0.249936 R 0.249936
+rendered 100 blocks of 64 frames at 48000 Hz: ctx 8320 bytes, peak L 0.250000 R 0.250000
 ```
 
 The first line is the patch's own description of its host parameter, read through the ABI. The `[@ ms] Freq: value` lines are the
-`[print Freq]` of the patch, delivered to the host. The last line is the host's.
+`[print Freq]` of the patch, delivered to the host. The last line is the host's. These numbers are the default mode's,
+`-fcompat=pdlang`: its `osc~` is vanilla Pd's table, whose peak is exactly 0.25 and whose state makes the ctx larger. Built
+with `-fcompat=hvcc`, the same host prints `ctx 7248 bytes, peak L 0.249936 R 0.249936` (hvcc's `osc~`).
 
 The same program on WebAssembly, under wasmtime (the output directory is given to the program as `/out`), and for the Cortex-M4F
 (linked, not run):
@@ -216,7 +225,7 @@ built $OUT/wasm32
 parameter 0: Freq hash=0xE16C0078 type=0 min=100 max=2000 default=440
 [@ 0.000] Freq: 440
 [@ 66.667] Freq: 880
-rendered 100 blocks of 64 frames at 48000 Hz: ctx 7248 bytes, peak L 0.249936 R 0.249936
+rendered 100 blocks of 64 frames at 48000 Hz: ctx 8320 bytes, peak L 0.250000 R 0.250000
 ```
 
 ```sh gate
