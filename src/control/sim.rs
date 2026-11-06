@@ -709,8 +709,10 @@ impl<'a> Sim<'a> {
                             return Err(cerr(rn, LS_SEND_RECV_REFUSAL));
                         }
                         let label = print_label(dn)?;
+                        let npd = self.tq().now_pd;
                         self.tq().events.push(RawEv {
                             ts: now.clone(),
+                            pd: npd,
                             label,
                             atoms: out.iter().cloned().map(RawAtom::C).collect(),
                             deferred: true,
