@@ -1,7 +1,8 @@
 # DESIGN — Pd's 64-sample message tick and `line~`'s block ramp in pd mode (cycle 104, w3-ticks, B105 step 3; G6)
 
 Status: section 6 step 1 (the static schedule) is implemented (cycle 105, w2-ticks1; "Step 1 as built" at the end),
-step 2 (the run-time queue) too (cycle 106, w1-qticks; "Step 2 as built"); steps 3-5 are design only. pd mode is `-fcompat=pd` (PLAN D110; the default `-fcompat=hvcc` keeps today's
+step 2 (the run-time queue) too (cycle 106, w1-qticks; "Step 2 as built"), and step 3 (`line~` rule L, cycle 107,
+w1-linel; "Step 3 as built"); steps 4-5 are design only. pd mode is `-fcompat=pd` (PLAN D110; the default `-fcompat=hvcc` keeps today's
 output byte for byte). Evidence: `harness/evidence/pdticks-cycle104/` (`RESULTS.md` has the commands, the full table and the
 unknowns). Pd source: Pd 0.56-5, pure-data `f009fd8d` (the pin in `docs/TOOLCHAIN.md`); `file:line` below is in its `src/`.
 Background: `docs/RESEARCH-pd-vs-hvcc-kernels.md`, section "line~ (A) and message timing (A)".
@@ -174,7 +175,7 @@ paths whose Pd timing is unknown (host parameters) or keep hvcc's timing there w
 2. **DONE (cycle 106).** **Run-time queue, rules T + X + O** (path 3): the f64 node time, `(s, insertion)` order, `s` from `QStmt::Sched` without
    truncation, the tick-start `emit_queue_delivery`; the pd variant of `QSim` / `QMachine` for the existing queue tests;
    renders t04, t06, t20 (and a `metro` at bs 37), inf vs pd.
-3. **`line~` rule L** on both paths: the pd ramp ops, the three cells, the kernel; renders t07-t09, t16, t18, `k_line48` and
+3. **DONE (cycle 107).** **`line~` rule L** on both paths: the pd ramp ops, the three cells, the kernel; renders t07-t09, t16, t18, `k_line48` and
    hvcc's `test-line.pd` at 44.1 kHz.
 4. **Research**: extend the pd driver to send host messages at chosen samples (an `harness/` change), measure host
    parameters and signal -> control timing in Pd, then decide paths 2 and 4.
