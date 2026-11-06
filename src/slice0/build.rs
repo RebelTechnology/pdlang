@@ -818,6 +818,17 @@ fn build_graph_module_inner<'ctx>(
         .map(|n| n.index)
         .collect();
     all_noise.sort_unstable();
+    // Cycle 106 (B105 step 5, docs/DESIGN-compat.md "Step 5"): under -fcompat=pd the rank is Pd's
+    // CREATION order (d_osc.c:379-380 seeds from one counter per `noise_new`): the `#X obj` order
+    // of the whole file, sub-patch contents where they appear. A flattened sub-patch puts its nodes
+    // after its parent's, so the file position (`patch.nesting`) orders them when it is filled.
+    let pd_noise = patch.compat == pdparse::CompatMode::Pd;
+    if pd_noise
+        && !patch.nesting.is_empty()
+        && all_noise.iter().all(|i| patch.nesting.contains_key(i))
+    {
+        all_noise.sort_by_key(|i| patch.nesting[i].1);
+    }
     // Supplied seeds must match the patch's noise~ count even when no noise~
     // is reachable (a stray seed list is a caller mistake, not silently dropped).
     if let Some(seeds) = noise_seeds {
@@ -831,6 +842,23 @@ fn build_graph_module_inner<'ctx>(
     }
     let noise_inits: Vec<i32> = if noises_order.is_empty() {
         Vec::new()
+    } else if pd_noise {
+        // Pd mode: no seed is needed. Without --noise-seed, the k-th noise~ Pd creates in a fresh
+        // process starts at 307 * 1319^(k+1); a supplied seed is that noise~'s raw state, as Pd's
+        // `seed <n>` message sets it (`x_val = (int)f`, d_osc.c:406-410).
+        noises_order
+            .iter()
+            .map(|ni| {
+                let rank = all_noise
+                    .iter()
+                    .position(|a| a == ni)
+                    .expect("noise~ node listed");
+                match noise_seeds {
+                    Some(s) => s[rank] as i32,
+                    None => pd_noise_init_state(rank),
+                }
+            })
+            .collect()
     } else {
         let seeds = noise_seeds.ok_or_else(|| {
             format!(
@@ -1431,6 +1459,14 @@ fn build_graph_module_inner<'ctx>(
             p
         })
         .collect();
+    // Cycle 106 (B105 step 5): tell eval.rs's `noise~` arm to lower Pd's generator. Named metadata
+    // carries no code; it is added only in a pd-mode module with a noise~ slot.
+    if pd_noise && !noises.is_empty() {
+        let md = ctx.metadata_node(&[ctx.metadata_string("pd").into()]);
+        module
+            .add_global_metadata(PD_NOISE_MD, &md)
+            .map_err(|e| format!("pd noise~ metadata: {e}"))?;
+    }
 
     // One f32 slot per delayed s~/r~ var (cycle 23, D47), zero-initialised like
     // hvcc's `sVarf_init(.., 0.0f, 0.0f, false)`; allocated here with the other
