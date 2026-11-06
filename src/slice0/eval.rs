@@ -353,6 +353,37 @@ pub(super) fn eval_node<'ctx>(
                 .build_load(i32t, x, "noise_s")
                 .unwrap()
                 .into_int_value();
+            if module.get_global_metadata_size(PD_NOISE_MD) > 0 {
+                // Cycle 106 (B105 step 5, -fcompat=pd): Pd's d_osc.c noise_perform (lines 392-396):
+                //   out = (float)((val & 0x7fffffff) - 0x40000000) * 2^-30   (sitofp rounds to nearest)
+                //   val = val * 435898247 + 382842987                        (int, wrapping)
+                // The sample is taken from the state BEFORE the update (hvcc's after it).
+                let m = builder
+                    .build_and(s, i32t.const_int(0x7fff_ffff, false), "pdnoise_m")
+                    .unwrap();
+                let d = builder
+                    .build_int_sub(m, i32t.const_int(0x4000_0000, false), "pdnoise_d")
+                    .unwrap();
+                let f = builder
+                    .build_signed_int_to_float(d, f32t, "pdnoise_f")
+                    .unwrap();
+                let out = builder
+                    .build_float_mul(
+                        f,
+                        f32t.const_float(PD_NOISE_OUT_SCALE as f64),
+                        "pdnoise_out",
+                    )
+                    .unwrap();
+                let mul = builder
+                    .build_int_mul(s, i32t.const_int(PD_NOISE_MUL, false), "pdnoise_mul")
+                    .unwrap();
+                let next = builder
+                    .build_int_add(mul, i32t.const_int(PD_NOISE_ADD, false), "pdnoise_next")
+                    .unwrap();
+                builder.build_store(x, next).unwrap();
+                cache.insert(sig.node_index(), out);
+                return out;
+            }
             let s2 = builder
                 .build_int_mul(s, i32t.const_int(HV_NOISE_LCG_MUL, false), "noise_s2")
                 .unwrap();
