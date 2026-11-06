@@ -142,6 +142,16 @@ const CASES: &[(f32, f64)] = &[
     (-300.0, 48000.0),
 ];
 
+/// Low frequencies, whose step has bits below 2^-32 cycles (Pd's grid is 2^-43).
+const LOW: &[(f32, f64)] = &[(3.0, 48000.0), (0.5, 44100.0), (20.0, 48000.0), (-7.25, 44100.0)];
+
+fn assert_bits(got: &[f32], want: &[f32], what: &str) {
+    assert_eq!(got.len(), want.len());
+    for (i, (g, w)) in got.iter().zip(want).enumerate() {
+        assert_eq!(g.to_bits(), w.to_bits(), "{} sample {}: got {} want {}", what, i, g, w);
+    }
+}
+
 #[test]
 fn table_matches_pd_formula() {
     let t = kernels::pd_cos_table_values();
@@ -189,30 +199,28 @@ fn pd_mode_osc_differs_from_hvcc_mode() {
     assert!(s > 60.0 && s < 75.0, "pd vs hvcc {} dB", s);
 }
 
-/// Constant frequency: within 1 bit-ish of Pd over 1 s (pdlang keeps a 2^-32-cycle phase).
+/// Constant frequency: bit-identical to Pd over 1 s (Pd's 2^-43-cycle phase grid).
 #[test]
 fn pd_mode_constant_osc_matches_pd() {
-    for &(f, sr) in CASES {
+    for &(f, sr) in CASES.iter().chain(LOW) {
         let text = to_dac(&[&format!("osc~ {}", f), "dac~"], &[(0, 1)]);
         let n = 64 * 750;
         let got = left(&jit(&text, CompatMode::Pd, sr, n / 64));
         let want = pd_osc_ref(&|_| f, sr, n);
         assert_eq!(got[0], 1.0, "osc~ starts at cos(0)");
-        let s = snr(&want, &got);
-        assert!(s >= 100.0, "osc~ {} @{}: {} dB", f, sr, s);
+        assert_bits(&got, &want, &format!("osc~ {} @{}", f, sr));
     }
 }
 
 /// Signal-rate frequency (`sig~ f -> osc~`).
 #[test]
 fn pd_mode_signal_osc_matches_pd() {
-    for &(f, sr) in CASES {
+    for &(f, sr) in CASES.iter().chain(LOW) {
         let text = to_dac(&[&format!("sig~ {}", f), "osc~", "dac~"], &[(0, 1), (1, 2)]);
         let n = 64 * 750;
         let got = left(&jit(&text, CompatMode::Pd, sr, n / 64));
         let want = pd_osc_ref(&|_| f, sr, n);
-        let s = snr(&want, &got);
-        assert!(s >= 100.0, "sig~ {} -> osc~ @{}: {} dB", f, sr, s);
+        assert_bits(&got, &want, &format!("sig~ {} -> osc~ @{}", f, sr));
     }
 }
 
@@ -270,11 +278,27 @@ fn pd_mode_queue_osc_matches_pd() {
             &[(0, 1), (1, 2), (2, 3), (3, 4)],
         );
         let i = ir(&text, CompatMode::Pd);
-        assert!(i.contains("pdlang_q_run") && i.contains("pd_inc"), "not the queue path");
+        assert!(i.contains("pdlang_q_run") && i.contains("pdosc_inc"), "not the queue path");
         let n = 64 * 750;
         let got = left(&jit(&text, CompatMode::Pd, sr, n / 64));
         let want = pd_osc_ref(&|_| f, sr, n);
         let s = snr(&want, &got);
         assert!(s >= 100.0, "metro [{}( -> osc~ @{}: {} dB", f, sr, s);
     }
+}
+
+/// FM (`osc~ 3 -> *~ 200 -> +~ 440 -> osc~`, the shape of corpus row o2_fm): bit-identical to Pd's
+/// osc~ kernels given the carrier input pdlang computes, which is ONE rounding (`fma`): pd mode
+/// still applies hvcc's `*~` -> `+~` fusion (plans.rs FmaPlan, not this step), where Pd rounds twice.
+#[test]
+fn pd_mode_fm_osc_matches_pd() {
+    let text = to_dac(
+        &["osc~ 3", "*~ 200", "+~ 440", "osc~", "dac~"],
+        &[(0, 1), (1, 2), (2, 3), (3, 4)],
+    );
+    let (sr, n) = (48000.0, 64 * 750);
+    let got = left(&jit(&text, CompatMode::Pd, sr, n / 64));
+    let m = pd_osc_ref(&|_| 3.0, sr, n);
+    let want = pd_osc_ref(&|i| m[i].mul_add(200.0, 440.0), sr, n);
+    assert_bits(&got, &want, "osc~ 3 FM");
 }

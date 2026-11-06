@@ -166,15 +166,14 @@ pub(super) fn osc_sample<'ctx>(
 ) -> FloatValue<'ctx> {
     // Cycle 105 (B105 step 2): under -fcompat=pd the module carries Pd's table (`PD_COSTAB`) and
     // every osc~ reads it: out = Pd's lerp at the phase, then phase += inc (Pd's d_osc.h order).
+    // The slot has PD_OSC_WORDS words (build.rs); `inc` is the step above its low 11 bits.
     if module.get_global(PD_COSTAB).is_some() {
-        let phase = builder
-            .build_load(i32t, phase_ptr, "pdosc_phase")
+        let slp = pd_osc_word(builder, i32t, phase_ptr, 2, "pdosc_slp");
+        let steplo = builder
+            .build_load(i32t, slp, "pdosc_steplo.v")
             .unwrap()
             .into_int_value();
-        let out = pd_osc_out(module, builder, f32t, i32t, phase);
-        let next = builder.build_int_add(phase, inc, "pdosc_next").unwrap();
-        builder.build_store(phase_ptr, next).unwrap();
-        return out;
+        return pd_osc_step(module, builder, f32t, i32t, phase_ptr, inc, steplo);
     }
     // phasor: p = bitcast<f32>((phase>>9)|0x3F800000) - 1.0
     let phase = builder
@@ -390,27 +389,229 @@ fn pd_tab_lerp<'ctx>(
     builder.build_float_add(f1, m, "pdtab_out").unwrap()
 }
 
-/// Cycle 105: Pd's `osc~` output for pdlang's uint32 phase (a fraction of a cycle on the 2^-32
-/// grid): table index = the top 11 bits, fraction = the low 21 bits * 2^-21 (exact in float).
-/// Pd keeps a finer phase (2^-32 table units); the difference is below 2^-21 table units.
+/// Cycle 105: the state words of a pd-mode `osc~` slot. Pd's phase (`d_osc.h` OSCPERF) is a
+/// double in table units on a 2^-32 grid, i.e. 2^-43 cycles: word 0 is pdlang's usual uint32
+/// phase (2^-32 cycles; every other reader and writer of an osc~ phase sees only it), word 1 the
+/// 11 bits below it (0..2047), word 2 the low 11 bits of the constant increment (`inc` holds the
+/// bits above them), word 3 the sample count in Pd's 64-sample block: at each block end Pd wraps
+/// the phase with `dphase + (UNITBIT32 * COSTABLESIZE - UNITBIT32)` (d_osc.h:121-125), a double
+/// near 3*2^30 whose ULP is 2^-21 table units, so the phase is rounded (nearest, ties to even) to
+/// 2^-32 cycles there. A phase message that writes only word 0 leaves word 1 (< 2^-32 cycles).
+pub(super) const PD_OSC_WORDS: usize = 4;
+
+/// Cycle 105: word `k` of a pd-mode osc~ slot (see [`PD_OSC_WORDS`]).
+pub(super) fn pd_osc_word<'ctx>(
+    builder: &Builder<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    phase_ptr: PointerValue<'ctx>,
+    k: u64,
+    name: &str,
+) -> PointerValue<'ctx> {
+    unsafe {
+        builder
+            .build_in_bounds_gep(i32t, phase_ptr, &[i32t.const_int(k, false)], name)
+            .unwrap()
+    }
+}
+
+/// Cycle 105: Pd's osc~ conv on the 2^-43-cycle grid, `(float)(1/sr) * 2^43` (exact scale;
+/// Pd's `x_conv = 2048.f/sr` is 2^11 times `(float)(1/sr)`, d_osc.c:254).
+pub(super) fn pd_conv43<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    sr: FloatValue<'ctx>,
+) -> FloatValue<'ctx> {
+    let c32 = pd_conv32(builder, f32t, sr);
+    builder
+        .build_float_mul(c32, f32t.const_float(2048.0), "pd_conv43")
+        .unwrap()
+}
+
+/// Cycle 105: split a step `x43 = in * conv` in 2^-43-cycle units (f32) as Pd's double add rounds
+/// it (to the nearest unit, ties to even, `llvm.rint.f32`) into (`inc` = the bits above the low
+/// 11, mod 2^32; `steplo` = the low 11 bits). `wide` (init / message time, any frequency) goes
+/// through i64; the per-sample form splits in float (exact: x43 / 2048 and its floor) and is
+/// defined while |x43| < 2^42 (|f| < sr/2, as hvcc's signal-rate form).
+pub(super) fn pd_osc_split<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    x43: FloatValue<'ctx>,
+    wide: bool,
+) -> (IntValue<'ctx>, IntValue<'ctx>) {
+    let m11 = i32t.const_int(2047, false);
+    if wide {
+        let i64t = i32t.get_context().i64_type();
+        let r = rint_f32(module, builder, f32t, x43, "pdosc_r");
+        let w = builder
+            .build_float_to_signed_int(r, i64t, "pdosc_w")
+            .unwrap();
+        let hi = builder
+            .build_right_shift(w, i64t.const_int(11, false), true, "pdosc_wh")
+            .unwrap();
+        let inc = builder.build_int_truncate(hi, i32t, "pdosc_inc").unwrap();
+        let lo = builder.build_int_truncate(w, i32t, "pdosc_wl").unwrap();
+        let steplo = builder.build_and(lo, m11, "pdosc_steplo").unwrap();
+        return (inc, steplo);
+    }
+    // xh = floor(x43 / 2048) (exact division; floor = fptosi minus one when above),
+    // xl = x43 - xh * 2048 in [0, 2048), exact; rint(x43) = xh * 2048 + rint(xl).
+    let q = builder
+        .build_float_mul(x43, f32t.const_float(1.0 / 2048.0), "pdoss_q")
+        .unwrap();
+    let q0 = builder
+        .build_float_to_signed_int(q, i32t, "pdoss_q0")
+        .unwrap();
+    let q0f = builder
+        .build_signed_int_to_float(q0, f32t, "pdoss_q0f")
+        .unwrap();
+    let above = builder
+        .build_float_compare(inkwell::FloatPredicate::OGT, q0f, q, "pdoss_above")
+        .unwrap();
+    let qm1 = builder
+        .build_int_sub(q0, i32t.const_int(1, false), "pdoss_qm1")
+        .unwrap();
+    let xh = builder
+        .build_select(above, qm1, q0, "pdoss_xh")
+        .unwrap()
+        .into_int_value();
+    let xhf = builder
+        .build_signed_int_to_float(xh, f32t, "pdoss_xhf")
+        .unwrap();
+    let base = builder
+        .build_float_mul(xhf, f32t.const_float(2048.0), "pdoss_base")
+        .unwrap();
+    let xl = builder.build_float_sub(x43, base, "pdoss_xl").unwrap();
+    let rl = rint_f32(module, builder, f32t, xl, "pdoss_rl");
+    let l = builder
+        .build_float_to_signed_int(rl, i32t, "pdoss_l")
+        .unwrap();
+    // rint(xl) can be 2048: carry it into the increment.
+    let c = builder
+        .build_right_shift(l, i32t.const_int(11, false), false, "pdoss_lc")
+        .unwrap();
+    let inc = builder.build_int_add(xh, c, "pdoss_inc").unwrap();
+    let steplo = builder.build_and(l, m11, "pdoss_steplo").unwrap();
+    (inc, steplo)
+}
+
+/// Cycle 105: the pd-mode (inc, steplo) of a constant or message-driven osc~ at frequency `f`.
+pub(super) fn freq_to_inc_pd_osc<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    sr: FloatValue<'ctx>,
+    f: FloatValue<'ctx>,
+) -> (IntValue<'ctx>, IntValue<'ctx>) {
+    let c = pd_conv43(builder, f32t, sr);
+    let x = builder.build_float_mul(f, c, "pdosc_fx").unwrap();
+    pd_osc_split(module, builder, f32t, i32t, x, true)
+}
+
+/// Cycle 105: one sample of a pd-mode osc~ from its state at `phase_ptr` ([`PD_OSC_WORDS`]):
+/// out = Pd's lerp at the current 43-bit phase, then phase += (inc, steplo) (output before the
+/// advance, d_osc.h OSCPERF), the low 11 bits carrying into the uint32.
+pub(super) fn pd_osc_step<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    phase_ptr: PointerValue<'ctx>,
+    inc: IntValue<'ctx>,
+    steplo: IntValue<'ctx>,
+) -> FloatValue<'ctx> {
+    let lop = pd_osc_word(builder, i32t, phase_ptr, 1, "pdosc_lop");
+    let hi = builder
+        .build_load(i32t, phase_ptr, "pdosc_phase")
+        .unwrap()
+        .into_int_value();
+    let lo = builder
+        .build_load(i32t, lop, "pdosc_plo")
+        .unwrap()
+        .into_int_value();
+    let out = pd_osc_out(module, builder, f32t, i32t, hi, lo);
+    let s = builder.build_int_add(lo, steplo, "pdosc_ls").unwrap();
+    let carry = builder
+        .build_right_shift(s, i32t.const_int(11, false), false, "pdosc_carry")
+        .unwrap();
+    let lo2 = builder
+        .build_and(s, i32t.const_int(2047, false), "pdosc_lo2")
+        .unwrap();
+    let h1 = builder.build_int_add(hi, inc, "pdosc_h1").unwrap();
+    let next = builder.build_int_add(h1, carry, "pdosc_next").unwrap();
+    // Pd's block-end wrap (PD_OSC_WORDS): after the 64th sample of a block, round the 43-bit
+    // phase to 2^-32 cycles, nearest, ties to even (the parity is word 0's low bit).
+    let cp = pd_osc_word(builder, i32t, phase_ptr, 3, "pdosc_cntp");
+    let cnt = builder
+        .build_load(i32t, cp, "pdosc_cnt")
+        .unwrap()
+        .into_int_value();
+    let cnt1 = builder
+        .build_int_add(cnt, i32t.const_int(1, false), "pdosc_cnt1")
+        .unwrap();
+    let wrap = builder
+        .build_int_compare(IntPredicate::EQ, cnt1, i32t.const_int(64, false), "pdosc_wrap")
+        .unwrap();
+    let half = i32t.const_int(1024, false);
+    let gt = builder
+        .build_int_compare(IntPredicate::UGT, lo2, half, "pdosc_gt")
+        .unwrap();
+    let eq = builder
+        .build_int_compare(IntPredicate::EQ, lo2, half, "pdosc_eq")
+        .unwrap();
+    let odd = builder
+        .build_int_truncate(next, i32t.get_context().bool_type(), "pdosc_odd")
+        .unwrap();
+    let tie_up = builder.build_and(eq, odd, "pdosc_tieup").unwrap();
+    let up = builder.build_or(gt, tie_up, "pdosc_up").unwrap();
+    let upi = builder.build_int_z_extend(up, i32t, "pdosc_upi").unwrap();
+    let rounded = builder.build_int_add(next, upi, "pdosc_rnd").unwrap();
+    let hi_out = builder
+        .build_select(wrap, rounded, next, "pdosc_hi_out")
+        .unwrap()
+        .into_int_value();
+    let lo_out = builder
+        .build_select(wrap, i32t.const_zero(), lo2, "pdosc_lo_out")
+        .unwrap()
+        .into_int_value();
+    let cnt_out = builder
+        .build_select(wrap, i32t.const_zero(), cnt1, "pdosc_cnt_out")
+        .unwrap()
+        .into_int_value();
+    builder.build_store(phase_ptr, hi_out).unwrap();
+    builder.build_store(lop, lo_out).unwrap();
+    builder.build_store(cp, cnt_out).unwrap();
+    out
+}
+
+/// Cycle 105: Pd's `osc~` output at the phase (`hi` uint32 cycles on 2^-32, `lo` the 11 bits
+/// below): table index = the top 11 bits of `hi`; fraction = the 32 bits below the index (2^-32
+/// table units, as Pd's double) rounded to float (uitofp, nearest; the scale is exact).
 pub(super) fn pd_osc_out<'ctx>(
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
     f32t: inkwell::types::FloatType<'ctx>,
     i32t: inkwell::types::IntType<'ctx>,
-    phase: IntValue<'ctx>,
+    hi: IntValue<'ctx>,
+    lo: IntValue<'ctx>,
 ) -> FloatValue<'ctx> {
     let idx = builder
-        .build_right_shift(phase, i32t.const_int(21, false), false, "pdosc_idx")
+        .build_right_shift(hi, i32t.const_int(21, false), false, "pdosc_idx")
         .unwrap();
-    let lo = builder
-        .build_and(phase, i32t.const_int(0x1F_FFFF, false), "pdosc_lo")
+    let m = builder
+        .build_and(hi, i32t.const_int(0x1F_FFFF, false), "pdosc_m")
         .unwrap();
-    let lof = builder
-        .build_unsigned_int_to_float(lo, f32t, "pdosc_lof")
+    let ms = builder
+        .build_left_shift(m, i32t.const_int(11, false), "pdosc_ms")
+        .unwrap();
+    let fr = builder.build_or(ms, lo, "pdosc_fr").unwrap();
+    let frf = builder
+        .build_unsigned_int_to_float(fr, f32t, "pdosc_frf")
         .unwrap();
     let frac = builder
-        .build_float_mul(lof, f32t.const_float(2.0f64.powi(-21)), "pdosc_frac")
+        .build_float_mul(frf, f32t.const_float(2.0f64.powi(-32)), "pdosc_frac")
         .unwrap();
     pd_tab_lerp(module, builder, f32t, i32t, idx, frac)
 }

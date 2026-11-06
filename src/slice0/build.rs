@@ -926,11 +926,32 @@ fn build_graph_module_inner<'ctx>(
     {
         emit_pd_cos_table(&module);
     }
+    // Cycle 105: a pd-mode osc~ slot's step is on Pd's 2^-43-cycle grid: `inc` (the bits above
+    // the low 11) plus `steplo` (the low 11, kept in the slot's third state word).
+    let pd_osc: Vec<bool> = oscs_order
+        .iter()
+        .enumerate()
+        .map(|(i, (ni, _))| {
+            pd_slot[i] && patch.node(*ni).map(|n| n.name == "osc~").unwrap_or(false)
+        })
+        .collect();
+    let mut steplos: Vec<Option<IntValue>> = vec![None; oscs_order.len()];
     let incs: Vec<IntValue> = oscs_order
         .iter()
         .enumerate()
         .map(|(i, (_, freq))| {
-            if pd_slot[i] {
+            if pd_osc[i] {
+                let (inc, lo) = freq_to_inc_pd_osc(
+                    &module,
+                    &builder,
+                    f32t,
+                    i32t,
+                    sr,
+                    f32t.const_float(*freq),
+                );
+                steplos[i] = Some(lo);
+                inc
+            } else if pd_slot[i] {
                 freq_to_inc_pd(&module, &builder, f32t, i32t, sr, f32t.const_float(*freq))
             } else {
                 freq_to_inc(&builder, f64t, i32t, sr, two32, *freq)
@@ -950,10 +971,27 @@ fn build_graph_module_inner<'ctx>(
         }
     };
     let phase_ptrs: Vec<PointerValue> = (0..oscs_order.len())
-        .map(|i| st.alloc(&builder, i32t.into(), &phase_name(i)))
+        .map(|i| {
+            if pd_osc[i] {
+                st.alloc_array(&builder, i32t, &phase_name(i), PD_OSC_WORDS)
+            } else {
+                st.alloc(&builder, i32t.into(), &phase_name(i))
+            }
+        })
         .collect();
     for p in &phase_ptrs {
         builder.build_store(*p, i32t.const_zero()).unwrap();
+    }
+    for (i, p) in phase_ptrs.iter().enumerate() {
+        if pd_osc[i] {
+            let lop = pd_osc_word(&builder, i32t, *p, 1, "pdosc_lo0");
+            builder.build_store(lop, i32t.const_zero()).unwrap();
+            let slp = pd_osc_word(&builder, i32t, *p, 2, "pdosc_steplo0");
+            let lo = steplos[i].unwrap_or_else(|| i32t.const_zero());
+            builder.build_store(slp, lo).unwrap();
+            let cp = pd_osc_word(&builder, i32t, *p, 3, "pdosc_cnt0");
+            builder.build_store(cp, i32t.const_zero()).unwrap();
+        }
     }
 
     // Signal-rate phasor~ slots (cycle 35): one `f2sc = (float)(2^32 / sr)`

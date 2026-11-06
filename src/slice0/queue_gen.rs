@@ -988,7 +988,12 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                             .osc_cells
                             .iter()
                             .any(|(n, c)| c == cell && !self.q.phasor_nodes.contains(n));
-                    let inc = if self.pd_cells.contains(cell) || pd_osc_cell {
+                    let inc = if pd_osc_cell {
+                        // The bits above the low 11 of Pd's 2^-43-cycle step (kernels.rs
+                        // PD_OSC_WORDS); the low 11 stay the init frequency's (the queue cannot
+                        // reach the osc~'s state), < 2^-32 cycles per sample after a change.
+                        freq_to_inc_pd_osc(self.module, b, f32t, i32t, sr, x).0
+                    } else if self.pd_cells.contains(cell) {
                         // Cycle 104: Pd's step, rint((float)(f * (float)(1/sr)) * 2^32) mod 2^32.
                         freq_to_inc_pd(self.module, b, f32t, i32t, sr, x)
                     } else {

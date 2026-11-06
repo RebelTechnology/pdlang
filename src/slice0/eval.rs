@@ -461,15 +461,14 @@ pub(super) fn eval_node<'ctx>(
                 // Cycle 105 (B105 step 2, -fcompat=pd): Pd's osc~ (d_osc.h OSCPERF): out = the
                 // table lerp at the phase; phase += in * conv on the 2^-32 grid (step 1's rule;
                 // f2sc is pd_conv32 on a pd slot).
-                let phase = builder
-                    .build_load(i32t, o.phase_ptr, "pdoss_phase")
-                    .unwrap()
-                    .into_int_value();
-                let out = pd_osc_out(module, builder, f32t, i32t, phase);
+                // The step is on Pd's 2^-43-cycle grid (kernels.rs PD_OSC_WORDS): x43 = (in * f2sc)
+                // * 2^11, both scales exact.
                 let xs = builder.build_float_mul(fin, f2sc, "pdoss_x").unwrap();
-                let step = pd_step(module, builder, f32t, i32t, xs, false);
-                let next = builder.build_int_add(phase, step, "pdoss_next").unwrap();
-                builder.build_store(o.phase_ptr, next).unwrap();
+                let x43 = builder
+                    .build_float_mul(xs, f32t.const_float(2048.0), "pdoss_x43")
+                    .unwrap();
+                let (inc, steplo) = pd_osc_split(module, builder, f32t, i32t, x43, false);
+                let out = pd_osc_step(module, builder, f32t, i32t, o.phase_ptr, inc, steplo);
                 cache.insert(sig.node_index(), out);
                 return out;
             }
