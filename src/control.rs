@@ -464,3 +464,6 @@ mod qin_cycle100_tests;
 // Cycle 105 (w2-ticks1, B105 step 3 part 1): Pd's message tick on the static schedule in pd mode.
 #[cfg(test)]
 mod pdticks_cycle105_tests;
+// Cycle 106 (w1-qticks, B105 step 3 part 2): Pd's message tick on the run-time queue in pd mode.
+#[cfg(test)]
+mod pdqticks_cycle106_tests;
