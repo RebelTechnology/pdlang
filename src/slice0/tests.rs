@@ -7459,3 +7459,36 @@ fn print_host_import_only_with_print() {
     let e = build_module_from_graph(&ctx, "n", &nodac).unwrap_err();
     assert_eq!(e, "patch has no dac~ node");
 }
+
+/// Cycle 116 (w1-pdrandom, D2): a metro-driven `random` on the run-time queue lowers to Pd's random_bang
+/// (x_misc.c:67-77) in pdlib / pdlang mode: the LCG constants, the double product, no fast-math, no seed needed;
+/// hvcc mode (with the build's seed) keeps hvcc's `% 4294967291` step and has none of Pd's constants.
+#[test]
+fn pd_random_queue_ir() {
+    let ctx = Context::create();
+    let pd = "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 metro 10;\n#X obj 0 0 random 100;\n\
+              #X obj 0 0 sig~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+              #X connect 2 0 3 0;\n#X connect 3 0 4 0;\n";
+    for m in [
+        crate::pdparse::CompatMode::Pdlib,
+        crate::pdparse::CompatMode::Pdlang,
+    ] {
+        let mut p = pdparse::parse_patch(pd).unwrap();
+        p.compat = m;
+        let module = build_ctx_module_from_graph_seeded(&ctx, "r", &p, None).expect("lowers");
+        assert!(module.verify().is_ok());
+        let ir = module.print_to_string().to_string();
+        assert!(ir.contains("mul i32 %prnd.s, 472940017"), "{}", ir);
+        assert!(ir.contains("add i32 %prnd.m, 832416023"));
+        assert!(ir.contains("fmul double %prnd.rd, %prnd.sd"));
+        assert!(!ir.contains("4294967291"));
+        assert!(!ir.contains(" fast ") && !ir.contains("reassoc"));
+    }
+    let mut h = pdparse::parse_patch_hvcc(pd).unwrap();
+    h.random_seeds = Some(vec![5]);
+    let ir = build_ctx_module_from_graph_seeded(&ctx, "h", &h, None)
+        .expect("hvcc lowers with the seed")
+        .print_to_string()
+        .to_string();
+    assert!(ir.contains("4294967291") && !ir.contains("prnd"));
+}

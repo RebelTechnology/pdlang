@@ -1001,6 +1001,7 @@ impl ControlPlan {
             lists: HashMap::new(),
             rand_state: HashMap::new(),
             rand_init,
+            pd_rand_f: HashMap::new(),
             list_deep: HashMap::new(),
             list_active: HashSet::new(),
             list_fed,

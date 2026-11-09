@@ -44,6 +44,10 @@ pub enum QE {
     /// back; the value is `(float)(state >> 9) * 0.00000011920929f`. Side-effecting: evaluated exactly
     /// once, where the dispatch reaches it (as every `Let`).
     Rand(u32),
+    /// Cycle 116 (w1-pdrandom, D2): Pd's `random_bang` (x_misc.c:67-77, [`pd_random_step`]) on cell `c` (`x_state`, u32 bits)
+    /// and `c + 1` (`x_f`, f32): the state advances and is stored back; the value is the drawn integer as f32.
+    /// Side-effecting, as [`QE::Rand`].
+    PdRand(u32),
     /// Cycle 73 (w1-fm9, B-OP5 step 9): `hTable_getBuffer(table)[(hv_uint32_t) f]` of READ-ONLY table `t`
     /// ([`QueuePlan::tables`]; quotes fm9-cycle73 [C2] [C4]). Only reached under a [`QCond::TabIn`] of the same
     /// value and table length, so the index is in range.
@@ -905,6 +909,14 @@ impl<'a> QMachine<'a> {
                         QE::Un(op, a) => rt_unop(*op, Self::val(loc, a)),
                         QE::Rand(c) => {
                             let (s, f) = random_step(self.cells[*c as usize].to_bits());
+                            self.cells[*c as usize] = f32::from_bits(s);
+                            f
+                        }
+                        QE::PdRand(c) => {
+                            let (s, f) = pd_random_step(
+                                self.cells[*c as usize].to_bits(),
+                                self.cells[*c as usize + 1],
+                            );
                             self.cells[*c as usize] = f32::from_bits(s);
                             f
                         }

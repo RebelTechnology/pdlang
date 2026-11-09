@@ -438,7 +438,7 @@ impl T4Walk<'_> {
                 _ => {}
             }
         }
-        if let QStmt::Let(_, QE::Rand(c)) = s {
+        if let QStmt::Let(_, QE::Rand(c) | QE::PdRand(c)) = s {
             if self.tracked.contains(c) {
                 self.err = Some(format!("T4: counter c{} written by a non-Store", c));
                 return None;
