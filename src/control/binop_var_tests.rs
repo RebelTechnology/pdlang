@@ -2,7 +2,7 @@
 //! control, hv2ir's `fc` var, the arg-less `+~` / `-~` k = 0, and the run-time queue's sig~ / osc~ cells
 //! (`harness/evidence/paramsig-cycle59/hvcc_quotes.txt` [P1] [P2] [V2] [S1] [S3] [S4]).
 use super::*;
-use crate::pdparse::parse_patch;
+use crate::pdparse::{parse_patch, CompatMode};
 
 fn e(s: usize, so: usize, d: usize, di: usize) -> Edge {
     Edge {
@@ -402,7 +402,14 @@ fn a_parameter_armed_snapshot_runs_on_the_queue() {
     let p = parse_patch(&pd).unwrap();
     assert!(q_snap_node(&p, p.node(2).unwrap()));
     assert!(param_coupling_ok_c67(&p) && !param_coupling_ok(&p));
-    let q = qp(&pd);
+    // hvcc mode (rule D112): the armed cell; cycle 113's pdlib / pdlang snapshot~ outputs at once (below).
+    let q = ControlPlan::build(&insert_binop_vars(&crate::pdparse::hvcc_mode(
+        parse_patch(&pd).unwrap(),
+    )))
+    .expect("lowers")
+    .expect("engaged")
+    .queue
+    .expect("queue");
     assert_eq!(q.snaps.len(), 1);
     let s = &q.snaps[0];
     assert_eq!((s.node, q.cells[s.cell as usize]), (2, 0.0));
@@ -422,6 +429,49 @@ fn a_parameter_armed_snapshot_runs_on_the_queue() {
     );
     let e = build_queue(&insert_binop_vars(&parse_patch(&env).unwrap())).unwrap_err();
     assert!(e.contains(QUEUE_SNAP_ENV_REFUSAL), "{}", e);
+    // Cycle 113 (w2-snapshot, D2): pdlang (the default) and pdlib: no armed store; the message loads the value cell and
+    // prints it in the same body (Pd's bang outputs at once, `d_ctl.c:480-483`). The parameter's float is the main
+    // signal inlet's scalar in Pd: no output and no store; a bang (a `b` in front) loads the cell.
+    for mode in [CompatMode::Pdlang, CompatMode::Pdlib] {
+        let mut pp = parse_patch(&pd).unwrap();
+        pp.compat = mode;
+        let q = ControlPlan::build(&insert_binop_vars(&pp))
+            .expect("lowers")
+            .expect("engaged")
+            .queue
+            .expect("queue");
+        let c = q.snaps[0].cell;
+        let refs = q
+            .targets
+            .iter()
+            .flat_map(|t| t.body.iter())
+            .filter(|x| matches!(x, QStmt::Store(cc, _) | QStmt::Let(_, QE::Load(cc)) if *cc == c))
+            .count();
+        assert_eq!(refs, 0, "{:?}", mode);
+    }
+    let bpd = pd
+        .replace("#X obj 0 0 dac~;\n", "#X obj 0 0 dac~;\n#X msg 0 0 bang;\n")
+        .replace(
+            "#X connect 0 0 2 0;\n",
+            "#X connect 0 0 5 0;\n#X connect 5 0 2 0;\n",
+        );
+    for mode in [CompatMode::Pdlang, CompatMode::Pdlib] {
+        let mut pp = parse_patch(&bpd).unwrap();
+        pp.compat = mode;
+        let q = ControlPlan::build(&insert_binop_vars(&pp))
+            .expect("lowers")
+            .expect("engaged")
+            .queue
+            .expect("queue");
+        let c = q.snaps[0].cell;
+        let all: Vec<&QStmt> = q.targets.iter().flat_map(|t| t.body.iter()).collect();
+        assert!(!all
+            .iter()
+            .any(|x| matches!(x, QStmt::Store(cc, _) if *cc == c)));
+        assert!(all
+            .iter()
+            .any(|x| matches!(x, QStmt::Let(_, QE::Load(cc)) if *cc == c)));
+    }
 }
 
 /// Cycle 67 (w1-fm3, Rule A): a fed unnamed tgl is its libs/pd body on the queue; an unfed one keeps

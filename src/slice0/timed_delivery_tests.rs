@@ -39,11 +39,23 @@ extern "C" fn hook(
 /// Run the ctx module: init at `sr`, process `total` samples in `parts` chunks;
 /// return every print the module called.
 fn run(pd: &str, sr: f64, total: usize, parts: &[usize]) -> Vec<(u32, String, String)> {
+    run_mode(pd, pdparse::CompatMode::Hvcc, sr, total, parts)
+}
+
+/// Cycle 113 (w2-snapshot): [`run`] in compatibility mode `mode`.
+fn run_mode(
+    pd: &str,
+    mode: pdparse::CompatMode,
+    sr: f64,
+    total: usize,
+    parts: &[usize],
+) -> Vec<(u32, String, String)> {
     use inkwell::targets::{InitializationConfig, Target};
     use inkwell::OptimizationLevel;
     Target::initialize_native(&InitializationConfig::default()).expect("native target");
     let ctx = Context::create();
-    let patch = pdparse::parse_patch_hvcc(pd).unwrap();
+    let mut patch = pdparse::parse_patch(pd).unwrap();
+    patch.compat = mode;
     let m = build_ctx_module_from_graph_seeded(&ctx, "t", &patch, None).expect("lowers");
     m.verify().expect("verifies");
     let ee = m
@@ -322,4 +334,76 @@ fn timed_ir_shape() {
     let irp = mp.print_to_string().to_string();
     let sz = irp.split("define i32 @pdlang_ctx_size").nth(1).unwrap();
     assert!(sz.contains("ret i32 48"), "{}", &sz[..sz.len().min(200)]);
+}
+
+/// Cycle 113 (w2-snapshot, D2): a counter (`sig~ 1` into `rpole~`, its coefficient `sig~ 1` as a signal): sample n is
+/// n + 1, so a `snapshot~` value v is the sample at index v - 1.
+const SNAP_COUNTER: &str = "#N canvas 0 0 100 100 10;\n#X obj 0 0 sig~ 1;\n#X obj 0 0 rpole~;\n\
+     #X obj 0 0 sig~ 1;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 2 0 1 1;\n#X connect 1 0 3 0;\n";
+
+fn timed_plan(pd: &str, mode: pdparse::CompatMode) -> bool {
+    let mut p = pdparse::parse_patch(pd).unwrap();
+    p.compat = mode;
+    crate::control::ControlPlan::build(&p)
+        .unwrap()
+        .unwrap()
+        .timed
+        .is_some()
+}
+
+/// Cycle 113 (w2-snapshot, D2): the timed static path's `snapshot~` under pdlib / pdlang returns the LAST sample of the
+/// tick before the bang (Pd 0.56-5 `d_ctl.c:454-483`) and prints it at once, stamped with Pd's logical time (rule P):
+/// a bang at 0 returns the initial 0; `del 10` (Pd time 480, tick 448) the counter at 447; `del 30` (1440, tick
+/// 1408) the counter at 1407. The timed path delivers at hvcc's sample (480, mid-tick), where the cell still holds the
+/// previous tick's last sample. Every host partition gives the same prints; hvcc mode is unchanged (C3).
+#[test]
+fn pd_snapshot_timed_bang_values() {
+    let pd = format!(
+        "{}#X obj 0 0 loadbang;\n#X obj 0 0 t b b b;\n#X obj 0 0 del 10;\n#X obj 0 0 del 30;\n\
+         #X obj 0 0 snapshot~;\n#X obj 0 0 print S;\n#X connect 4 0 5 0;\n#X connect 5 2 8 0;\n\
+         #X connect 5 1 6 0;\n#X connect 5 0 7 0;\n#X connect 6 0 8 0;\n#X connect 7 0 8 0;\n\
+         #X connect 1 0 8 0;\n#X connect 8 0 9 0;\n",
+        SNAP_COUNTER
+    );
+    for mode in [pdparse::CompatMode::Pdlib, pdparse::CompatMode::Pdlang] {
+        assert!(timed_plan(&pd, mode), "the timed path");
+        for parts in [&[64usize][..], &[512], &[32], &[37], &[1, 7, 64, 480, 13]] {
+            assert_eq!(
+                run_mode(&pd, mode, 48000.0, 2048, parts),
+                vec![r(0, "S", "0"), r(480, "S", "448"), r(1440, "S", "1408")],
+                "{:?} {:?}",
+                mode,
+                parts
+            );
+        }
+    }
+    assert_eq!(
+        run(&pd, 48000.0, 2048, &[64]),
+        vec![r(1, "S", "1"), r(481, "S", "481"), r(1441, "S", "1441")]
+    );
+}
+
+/// Cycle 113: two timed `snapshot~`s banged in one tick (`t b b`, right outlet first) both return the tick's last
+/// sample, printed at once in Pd's depth-first order (B before A).
+#[test]
+fn pd_snapshot_timed_two_in_one_tick() {
+    let pd = format!(
+        "{}#X obj 0 0 loadbang;\n#X obj 0 0 del 10;\n#X obj 0 0 t b b;\n#X obj 0 0 snapshot~;\n\
+         #X obj 0 0 print A;\n#X obj 0 0 snapshot~;\n#X obj 0 0 print B;\n#X connect 4 0 5 0;\n\
+         #X connect 5 0 6 0;\n#X connect 6 0 7 0;\n#X connect 6 1 9 0;\n#X connect 1 0 7 0;\n\
+         #X connect 1 0 9 0;\n#X connect 7 0 8 0;\n#X connect 9 0 10 0;\n",
+        SNAP_COUNTER
+    );
+    for mode in [pdparse::CompatMode::Pdlib, pdparse::CompatMode::Pdlang] {
+        assert!(timed_plan(&pd, mode), "the timed path");
+        for parts in [&[64usize][..], &[37]] {
+            assert_eq!(
+                run_mode(&pd, mode, 48000.0, 1024, parts),
+                vec![r(480, "B", "448"), r(480, "A", "448")],
+                "{:?} {:?}",
+                mode,
+                parts
+            );
+        }
+    }
 }
