@@ -7,6 +7,7 @@
 //! * [`slice0`]: the graph walk that lowers a parsed patch to LLVM IR
 //!   (`pdlang_render`, or the persistent-state ABI of docs/STATE-ABI.md);
 //! * [`control`]: the static control (message) schedule;
+//! * [`midend`]: the LLVM IR mid-end pipeline run before every emit (cycle 113, B114);
 //! * this module: target setup and object emission for native, wasm32 and
 //!   thumbv7em (Cortex-M4F) through pdlang's own inkwell `TargetMachine`s.
 
@@ -18,6 +19,7 @@ use inkwell::OptimizationLevel;
 use std::path::Path;
 
 pub mod control;
+pub mod midend;
 pub mod pdlex;
 pub mod pdparse;
 pub mod pdtree;
@@ -49,9 +51,15 @@ pub const ARM_CPU: &str = "cortex-m4";
 pub const ARM_FEATURES: &str = "+vfp4d16sp";
 
 /// Emit `module` to a Cortex-M4F (OWL) object: AAPCS-VFP hard-float calling
-/// convention + FPv4-SP-D16 instructions only. Same plumbing as wasm.
+/// convention + FPv4-SP-D16 instructions only. Same plumbing as wasm. Runs
+/// no mid-end (-O0, see [`emit_native_object`]).
 pub fn emit_arm_object(module: &Module, out: &Path) -> Result<String, String> {
-    emit_object_for_triple(module, out, ARM_TRIPLE, ARM_CPU, ARM_FEATURES)
+    emit_arm_object_opt(module, out, 0)
+}
+
+/// [`emit_arm_object`] at mid-end level `opt` (0..3, see [`midend::run`]).
+pub fn emit_arm_object_opt(module: &Module, out: &Path, opt: u8) -> Result<String, String> {
+    emit_object_for_triple_opt(module, out, ARM_TRIPLE, ARM_CPU, ARM_FEATURES, opt)
 }
 
 /// Emit `module` to an object file at `out` for an ARBITRARY triple, via
@@ -64,13 +72,25 @@ pub fn emit_arm_object(module: &Module, out: &Path) -> Result<String, String> {
 /// the TargetMachine derives float ABI etc. from the parsed environment, which
 /// a non-normalized `arch-vendor-env` string loses (R17). Already-normalized
 /// triples (e.g. `wasm32-unknown-unknown`) are unchanged by this. Returns the
-/// normalized triple string used.
+/// normalized triple string used. Runs no mid-end (-O0, see [`emit_native_object`]).
 pub fn emit_object_for_triple(
     module: &Module,
     out: &Path,
     triple_str: &str,
     cpu: &str,
     features: &str,
+) -> Result<String, String> {
+    emit_object_for_triple_opt(module, out, triple_str, cpu, features, 0)
+}
+
+/// [`emit_object_for_triple`] at mid-end level `opt` (0..3, see [`midend::run`]).
+pub fn emit_object_for_triple_opt(
+    module: &Module,
+    out: &Path,
+    triple_str: &str,
+    cpu: &str,
+    features: &str,
+    opt: u8,
 ) -> Result<String, String> {
     let triple = TargetMachine::normalize_triple(&TargetTriple::create(triple_str));
     let target = Target::from_triple(&triple).map_err(|e| e.to_string())?;
@@ -96,14 +116,22 @@ pub fn emit_object_for_triple(
     // correctly rounded (cycle 30, B5: 0 mismatches vs glibc on 6,500,002
     // triples, harness/evidence/fmaf-wasi34-cycle30/), so the intrinsic is
     // emitted as-is on every target.
+    midend::run(module, &tm, opt)?;
     tm.write_to_file(module, FileType::Object, out)
         .map_err(|e| e.to_string())?;
     Ok(triple.as_str().to_string_lossy().to_string())
 }
 
 /// Emit `module` to a native object file at `out` via the host TargetMachine.
-/// Returns the host triple used.
+/// Returns the host triple used. Runs no mid-end (-O0): the plain `emit_*` functions emit the
+/// lowering's IR as-is, which the IR locks (unit tests, committed `harness/evidence/pdlang_render*`
+/// refs) pin. The product paths (driver, `render-emit-*`) call the `_opt` variants.
 pub fn emit_native_object(module: &Module, out: &Path) -> Result<String, String> {
+    emit_native_object_opt(module, out, 0)
+}
+
+/// [`emit_native_object`] at mid-end level `opt` (0..3, see [`midend::run`]).
+pub fn emit_native_object_opt(module: &Module, out: &Path, opt: u8) -> Result<String, String> {
     let triple = TargetMachine::get_default_triple();
     let target = Target::from_triple(&triple).map_err(|e| e.to_string())?;
     let tm = target
@@ -111,16 +139,23 @@ pub fn emit_native_object(module: &Module, out: &Path) -> Result<String, String>
             &triple,
             &TargetMachine::get_host_cpu_name().to_string(),
             &TargetMachine::get_host_cpu_features().to_string(),
-            // cycle 6b (D24 option c): the ONE optimizer knob reachable in-process
-            // on pinned LLVM 11. Backend OptimizationLevel::Aggressive governs
-            // SelectionDAG / instruction selection only — it does NOT run the IR
-            // mid-end (there is still no PassManager here; R12). Native emit path
-            // only; the wasm/ARM path (emit_object_for_triple) stays at Default.
+            // cycle 6b (D24 option c): backend OptimizationLevel::Aggressive governs
+            // SelectionDAG / instruction selection only. The IR mid-end is
+            // `midend::run` below (cycle 113, B114). Native emit path only; the
+            // wasm/ARM path (emit_object_for_triple) stays at Default.
             OptimizationLevel::Aggressive,
             RelocMode::PIC,
             CodeModel::Default,
         )
         .ok_or_else(|| "could not create host TargetMachine".to_string())?;
+    // The native path never stamped the module (its `.ll` has no triple / data
+    // layout, the committed ref); stamp it only when a pipeline runs, so the
+    // passes see the host's data layout and -O0 output is unchanged.
+    if opt > 0 {
+        module.set_triple(&triple);
+        module.set_data_layout(&tm.get_target_data().get_data_layout());
+    }
+    midend::run(module, &tm, opt)?;
     tm.write_to_file(module, FileType::Object, out)
         .map_err(|e| e.to_string())?;
     Ok(triple.as_str().to_string_lossy().to_string())
