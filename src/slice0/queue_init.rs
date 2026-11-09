@@ -37,31 +37,14 @@ pub(super) struct QLayout {
     /// In pd mode the `ts` region holds one f64 per node (two words), the `ds` words a delay's f32 ms and the `msk`
     /// words each constant's f32 ms. Equal to `words` in hvcc mode (no pd words).
     pub(super) pd: usize,
-    /// Cycle 121 (B115 part 1, hvcc mode): the head of the free list (hvcc's `HvMessageQueue` pool), the last word;
-    /// equal to `words` in pd mode. In hvcc mode word [`QW_HEAD`] is the head of the time-sorted pending list and the
-    /// `sq` region holds each node's next index (-1 = none) in whichever list holds it.
+    /// Cycle 121 (B115 part 1, hvcc mode; cycle 122 every mode): the head of the free list (hvcc's
+    /// `HvMessageQueue` pool), after the pd words. Word [`QW_HEAD`] is the head of the time-sorted pending list and
+    /// the `sq` region holds each node's next index (-1 = none) in whichever list holds it.
     pub(super) fr: usize,
     /// Cycle 122 (B115 part 2a, pd mode): the last node `pdlang_q_ins` linked in while it is still pending (-1 =
-    /// none), the word after `fr`; equal to `words` in hvcc mode.
+    /// none), the word after `fr` (the last word); equal to `words` in hvcc mode.
     pub(super) hint: usize,
     words: usize,
-}
-
-/// Cycle 122 (B115 part 2a, prototype): the pd-mode queue variant measured (`PDLANG_PDQ`): `scan` (master's),
-/// `scanb` (the scan with the in-use test first, bounded by a high-water mark), `list` (a sorted list, hvcc's
-/// structure), `hint` (the list with a last-inserted hint; the default).
-pub(super) fn pdq_variant() -> &'static str {
-    match std::env::var("PDLANG_PDQ").as_deref() {
-        Ok("scan") => "scan",
-        Ok("scanb") => "scanb",
-        Ok("list") => "list",
-        _ => "hint",
-    }
-}
-
-/// Cycle 122: does pd mode use the sorted pending list (variants `list` / `hint`)?
-pub(super) fn pdq_list(q: &crate::control::QueuePlan) -> bool {
-    q.pd && matches!(pdq_variant(), "list" | "hint")
 }
 
 /// Cycle 106: the pd words (see [`QLayout::pd`]).
@@ -96,8 +79,8 @@ fn env_size(q: &crate::control::QueuePlan, e: &crate::control::QEnv) -> usize {
 }
 
 pub(super) const QW_MIN: usize = 0;
-pub(super) const QW_SEQ: usize = 1;
-/// Cycle 121 (hvcc mode): the same word as [`QW_SEQ`] holds the head of the sorted pending list (-1 = empty).
+/// Cycle 121 (hvcc mode; cycle 122 also libpd / pdlang mode, where it replaced the insertion counter `seq`): the
+/// head of the sorted pending list (-1 = empty).
 pub(super) const QW_HEAD: usize = 1;
 
 impl QLayout {
@@ -128,18 +111,9 @@ impl QLayout {
         let pd = words;
         let words = if q.pd { pd + 8 } else { words };
         let fr = words;
-        // Cycle 122: pd mode's list (free head, hint) or the bounded scan (high-water mark in `fr`).
-        let words = match (q.pd, pdq_variant()) {
-            (false, _) => fr + 1,
-            (true, "list" | "hint") => fr + 2,
-            (true, "scanb") => fr + 1,
-            (true, _) => words,
-        };
-        let hint = if q.pd && words == fr + 2 {
-            fr + 1
-        } else {
-            words
-        };
+        // Cycle 122: pd mode's list has the free head and the hint.
+        let words = if q.pd { fr + 2 } else { fr + 1 };
+        let hint = if q.pd { fr + 1 } else { words };
         QLayout {
             n,
             p,
@@ -329,28 +303,6 @@ pub(super) fn qnode_s<'ctx>(
     qf64(b, base, w, nm)
 }
 
-/// Cycle 106 (pd mode): store node `k`'s Pd time `s` and lower `pmin` to it when smaller (`clock_set`'s insertion
-/// keeps `(s, insertion)` order through the seq word; the scan picks the least pair).
-pub(super) fn q_pd_set_time<'ctx>(
-    b: &Builder<'ctx>,
-    base: PointerValue<'ctx>,
-    lay: &QLayout,
-    k: IntValue<'ctx>,
-    s: FloatValue<'ctx>,
-) {
-    store_f64(b, qnode_s(b, base, lay, k, "qps.p"), s);
-    let minp = qwc(b, base, lay.pd + QP_MIN, "qpmin.p");
-    let m = load_f64(b, minp, "qpmin");
-    let lt = b
-        .build_float_compare(inkwell::FloatPredicate::OLT, s, m, "qpmin.lt")
-        .unwrap();
-    let nm = b
-        .build_select(lt, s, m, "qpmin.n")
-        .unwrap()
-        .into_float_value();
-    store_f64(b, minp, nm);
-}
-
 /// Cycle 106 (pd mode): Pd's time between ticks and during the signal computation of a tick, the last tick end `A`
 /// (`sched_tick` sets `pd_systime = next_sys_time` before `dsp_tick`, `m_sched.c:389`).
 pub(super) fn q_pd_now<'ctx>(
@@ -383,14 +335,8 @@ pub(super) fn build_queue_init<'ctx>(
     };
     st_i(QW_MIN, i32t.const_zero(), "q.min");
     let m1 = i32t.const_int(u32::MAX as u64, false);
-    let plist = pdq_list(q);
-    if q.pd && !plist {
-        st_i(QW_SEQ, i32t.const_int(1, false), "q.seq");
-        if lay.fr < lay.words {
-            // Cycle 122 (variant scanb): the high-water mark: node 0 (the loadbang) is in use.
-            st_i(lay.fr, i32t.const_int(1, false), "q.hwm");
-        }
-    } else {
+    let plist = q.pd;
+    {
         // Cycle 121 (hvcc mode, HvMessageQueue): the pending list holds the loadbang node 0; nodes 1 .. n are the
         // free list in index order.
         st_i(QW_HEAD, i32t.const_zero(), "q.head");
@@ -415,9 +361,7 @@ pub(super) fn build_queue_init<'ctx>(
         } else {
             st_i(lay.ts + k, i32t.const_zero(), "q.ts");
         }
-        if q.pd && !plist {
-            st_i(lay.sq + k, i32t.const_zero(), "q.sq");
-        } else if plist {
+        if plist {
             // Cycle 122: the free list's links 1 .. n - 2 are set by a loop below (straight-line, they cost
             // ACID_Groovebox 576 B of thumbv7em `.text` in pdlang_init).
             if k == 0 || k + 1 == lay.n {
@@ -561,8 +505,8 @@ pub(super) fn build_queue_init<'ctx>(
     let saved = builder.get_insert_block().expect("init block");
     if !q.pd {
         build_hv_list_fns(module, builder, &lay);
-    } else if plist {
-        build_pd_list_fns(module, builder, &lay, pdq_variant() == "hint");
+    } else {
+        build_pd_list_fns(module, builder, &lay, true);
     }
     let run = build_queue_fns(module, builder, q, &lay, &msk, pd_cells);
     let send = if q.host_nodes > 0 {
@@ -1407,65 +1351,11 @@ pub(super) fn pd_queue_now<'ctx>(
 ) {
     let llctx = f.get_type().get_context();
     let i32t = llctx.i32_type();
-    let zero = i32t.const_zero();
-    let one = i32t.const_int(1, false);
-    if matches!(pdq_variant(), "list" | "hint") {
-        // Cycle 122: a sorted insert at `A` (after every pending node at or before it).
-        let s = q_pd_now(builder, base, lay);
-        let kv = pd_q_ins(module, builder, base, s);
-        let tgi = builder
-            .build_int_add(i32t.const_int(lay.tg as u64, false), kv, "tgi")
-            .unwrap();
-        builder
-            .build_store(
-                qw(builder, base, tgi, "tgp2"),
-                i32t.const_int(target as u64, false),
-            )
-            .unwrap();
-        pd_store_pay(builder, base, lay, kv, pay);
-        return;
-    }
-    let kp = builder.build_alloca(i32t, "k").unwrap();
-    builder.build_store(kp, zero).unwrap();
-    let floop = llctx.append_basic_block(f, "free.loop");
-    let fnext = llctx.append_basic_block(f, "free.next");
-    let fgot = llctx.append_basic_block(f, "free.got");
-    builder.build_unconditional_branch(floop).unwrap();
-    builder.position_at_end(floop);
-    let kv = builder
-        .build_load(i32t, kp, "k.v")
-        .unwrap()
-        .into_int_value();
+    // Cycle 122: a sorted insert at `A` (after every pending node at or before it).
+    let s = q_pd_now(builder, base, lay);
+    let kv = pd_q_ins(module, builder, base, s);
     let tgi = builder
         .build_int_add(i32t.const_int(lay.tg as u64, false), kv, "tgi")
-        .unwrap();
-    let tgv = builder
-        .build_load(i32t, qw(builder, base, tgi, "tgp"), "tg")
-        .unwrap()
-        .into_int_value();
-    let free = builder
-        .build_int_compare(IntPredicate::SLT, tgv, zero, "free")
-        .unwrap();
-    builder.build_conditional_branch(free, fgot, fnext).unwrap();
-    builder.position_at_end(fnext);
-    let k1 = builder.build_int_add(kv, one, "k1").unwrap();
-    builder.build_store(kp, k1).unwrap();
-    builder.build_unconditional_branch(floop).unwrap();
-    builder.position_at_end(fgot);
-    let s = q_pd_now(builder, base, lay);
-    let seqp = qwc(builder, base, QW_SEQ, "seqp");
-    let seq = builder
-        .build_load(i32t, seqp, "seq")
-        .unwrap()
-        .into_int_value();
-    let sqi = builder
-        .build_int_add(i32t.const_int(lay.sq as u64, false), kv, "sqi")
-        .unwrap();
-    builder
-        .build_store(qw(builder, base, sqi, "sqp"), seq)
-        .unwrap();
-    builder
-        .build_store(seqp, builder.build_int_add(seq, one, "seq1").unwrap())
         .unwrap();
     builder
         .build_store(
@@ -1487,59 +1377,6 @@ pub(super) fn pd_queue_now<'ctx>(
             .build_store(qw(builder, base, pidx, "pp"), *v)
             .unwrap();
     }
-    q_pd_set_time(builder, base, lay, kv, s);
-    pd_hwm_bump(builder, base, lay, kv);
-}
-
-/// Cycle 122: node `k`'s payload words `pay`.
-fn pd_store_pay<'ctx>(
-    builder: &Builder<'ctx>,
-    base: PointerValue<'ctx>,
-    lay: &QLayout,
-    kv: IntValue<'ctx>,
-    pay: &[FloatValue<'ctx>],
-) {
-    let i32t = kv.get_type();
-    for (j, v) in pay.iter().enumerate() {
-        let pidx = builder
-            .build_int_add(
-                i32t.const_int((lay.pay + j) as u64, false),
-                builder
-                    .build_int_mul(kv, i32t.const_int(lay.p as u64, false), "pm")
-                    .unwrap(),
-                "pi",
-            )
-            .unwrap();
-        builder
-            .build_store(qw(builder, base, pidx, "pp"), *v)
-            .unwrap();
-    }
-}
-
-/// Cycle 122 (variant scanb): raise the high-water mark (word `fr`) to `k + 1`; nothing in other variants.
-pub(super) fn pd_hwm_bump<'ctx>(
-    builder: &Builder<'ctx>,
-    base: PointerValue<'ctx>,
-    lay: &QLayout,
-    k: IntValue<'ctx>,
-) {
-    if pdq_variant() != "scanb" {
-        return;
-    }
-    let i32t = k.get_type();
-    let hp = qwc(builder, base, lay.fr, "hwmp");
-    let hv = builder
-        .build_load(i32t, hp, "hwm")
-        .unwrap()
-        .into_int_value();
-    let k1 = builder
-        .build_int_add(k, i32t.const_int(1, false), "hwmk")
-        .unwrap();
-    let gt = builder
-        .build_int_compare(IntPredicate::UGT, k1, hv, "hwmgt")
-        .unwrap();
-    let nv = builder.build_select(gt, k1, hv, "hwmn").unwrap();
-    builder.build_store(hp, nv).unwrap();
 }
 
 /// Cycle 115 (w1-envthr, D2): `pdlang_env<k>(base, x, ts)` in libpd / pdlang mode, called once per sample after its
@@ -2413,42 +2250,9 @@ fn build_queue_send<'ctx>(
         .unwrap();
     builder.position_at_end(bfull);
     builder.build_return(Some(&zero)).unwrap();
-    // The first free node (one exists: host_nodes are reserved in the capacity). Cycle 121: pd mode only; hvcc
-    // mode takes the free list's head in `pdlang_q_ins` once `ts` is known (below).
+    // A free node exists (host_nodes are reserved in the capacity): `pdlang_q_ins` takes the free list's head once
+    // the time is known (below).
     builder.position_at_end(bfind);
-    let plist = pdq_list(q);
-    let pdk = if q.pd && !plist {
-        let kp = builder.build_alloca(i32t, "k").unwrap();
-        builder.build_store(kp, zero).unwrap();
-        let bloop = llctx.append_basic_block(f, "loop");
-        let bnext = llctx.append_basic_block(f, "next");
-        let bgot = llctx.append_basic_block(f, "got");
-        builder.build_unconditional_branch(bloop).unwrap();
-        builder.position_at_end(bloop);
-        let k = builder
-            .build_load(i32t, kp, "k.v")
-            .unwrap()
-            .into_int_value();
-        let tgi = builder
-            .build_int_add(i32t.const_int(lay.tg as u64, false), k, "tgi")
-            .unwrap();
-        let tgv = builder
-            .build_load(i32t, qw(builder, base, tgi, "tgp"), "tg")
-            .unwrap()
-            .into_int_value();
-        let free = builder
-            .build_int_compare(IntPredicate::SLT, tgv, zero, "free")
-            .unwrap();
-        builder.build_conditional_branch(free, bgot, bnext).unwrap();
-        builder.position_at_end(bnext);
-        let k1 = builder.build_int_add(k, one, "k1").unwrap();
-        builder.build_store(kp, k1).unwrap();
-        builder.build_unconditional_branch(bloop).unwrap();
-        builder.position_at_end(bgot);
-        Some((k, tgi))
-    } else {
-        None
-    };
     // ts = now + (hv_uint32_t)(hv_max_d(0.0, ms) * (sr / 1000.0))
     let lo = builder
         .build_load(i32t, qwc(builder, base, lay.sr64, "srlop"), "srlo")
@@ -2491,47 +2295,26 @@ fn build_queue_send<'ctx>(
     let st = |w: IntValue<'ctx>, v: IntValue<'ctx>, nm: &str| {
         builder.build_store(qw(builder, base, w, nm), v).unwrap();
     };
-    let (k, tgi) = match pdk {
-        Some(kt) => kt,
-        None => {
-            // Cycle 121 (hvcc mode): a direct sorted insert (docs/STATE-ABI.md 'Host message input'). Cycle 122:
-            // pd mode's list the same, at Pd's time `A + 14112 * ms`.
-            let k = if plist {
-                let a = q_pd_now(builder, base, lay);
-                let d = builder
-                    .build_float_mul(
-                        msc,
-                        f64t.const_float(crate::control::PD_UNITS_PER_MS),
-                        "hpd",
-                    )
-                    .unwrap();
-                let s = builder.build_float_add(a, d, "hps").unwrap();
-                pd_q_ins(module, builder, base, s)
-            } else {
-                hv_q_ins(module, builder, base, ts)
-            };
-            let tgi = builder
-                .build_int_add(i32t.const_int(lay.tg as u64, false), k, "tgi")
-                .unwrap();
-            (k, tgi)
-        }
-    };
-    let off = |w: usize, nm: &str| {
-        builder
-            .build_int_add(i32t.const_int(w as u64, false), k, nm)
-            .unwrap()
-    };
-    if q.pd && !plist {
-        let seqp = qwc(builder, base, QW_SEQ, "seqp");
-        let seq = builder
-            .build_load(i32t, seqp, "seq")
-            .unwrap()
-            .into_int_value();
-        st(off(lay.sq, "sqi"), seq, "sqp");
-        builder
-            .build_store(seqp, builder.build_int_add(seq, one, "seq1").unwrap())
+    // Cycle 121 (hvcc mode): a direct sorted insert (docs/STATE-ABI.md 'Host message input'). Cycle 122: pd mode's
+    // list the same, at Pd's time between ticks, the last tick end `A`, plus `clock_delay`'s `14112 * ms` in f64 (no
+    // truncation). Where Pd applies a host message is not measured (DESIGN-pd-ticks 5).
+    let k = if q.pd {
+        let a = q_pd_now(builder, base, lay);
+        let d = builder
+            .build_float_mul(
+                msc,
+                f64t.const_float(crate::control::PD_UNITS_PER_MS),
+                "hpd",
+            )
             .unwrap();
-    }
+        let s = builder.build_float_add(a, d, "hps").unwrap();
+        pd_q_ins(module, builder, base, s)
+    } else {
+        hv_q_ins(module, builder, base, ts)
+    };
+    let tgi = builder
+        .build_int_add(i32t.const_int(lay.tg as u64, false), k, "tgi")
+        .unwrap();
     st(tgi, t, "tgp2");
     // the payload: n (<= HOST_MAX_FLOATS, matched above) floats
     let pbase = builder
@@ -2566,22 +2349,7 @@ fn build_queue_send<'ctx>(
         builder.build_unconditional_branch(bsk).unwrap();
         builder.position_at_end(bsk);
     }
-    if q.pd && !plist {
-        // Cycle 106 (pd mode): Pd's time between ticks is the last tick end `A`; the delay as `clock_delay`'s
-        // `14112 * ms` in f64 (no truncation). Where Pd applies a host message is not measured (DESIGN-pd-ticks 5).
-        let a = q_pd_now(builder, base, lay);
-        let d = builder
-            .build_float_mul(
-                msc,
-                f64t.const_float(crate::control::PD_UNITS_PER_MS),
-                "hpd",
-            )
-            .unwrap();
-        let s = builder.build_float_add(a, d, "hps").unwrap();
-        q_pd_set_time(builder, base, lay, k, s);
-        pd_hwm_bump(builder, base, lay, k);
-    }
-    // (hvcc mode: `pdlang_q_ins` lowered q_min)
+    // (`pdlang_q_ins` lowered q_min / pmin)
     builder
         .build_store(hcp, builder.build_int_add(hc, one, "hc1").unwrap())
         .unwrap();
