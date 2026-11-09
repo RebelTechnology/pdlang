@@ -705,6 +705,8 @@ pub(super) struct TState {
     delays: HashMap<usize, TDelay>,
     /// Per `timer`: the start timestamp (`[-]`'s stored k; absent = 0).
     timers: HashMap<usize, TsExpr>,
+    /// Cycle 117 (w2-pdmetro): per `timer`, the Pd time of its last left-inlet message (absent = 0, `timer_new`).
+    timers_pd: HashMap<usize, f64>,
     pub(super) events: Vec<RawEv>,
     /// Delays whose flush is running (a re-entry is refused).
     flushing: HashSet<usize>,
@@ -980,14 +982,30 @@ impl<'a> Sim<'a> {
                 // `[-]`'s cold inlet: start = (float) ts. Inlet 1 (any) -> [t a a]:
                 // `samplerate` -> `[/ 1000]` -> `[/]` k, then `currentTime` -> `[-]`
                 // hot -> `[/]` hot -> outlet: ((float) now - start) / (sr / 1000).
+                // Cycle 117 (w2-pdmetro, D2): under -fcompat=pdlib / pdlang, Pd's `timer` (`x_time.c:362-372`):
+                // the start is the logical time of the message (`now_pd`, 0 at creation) and the value is
+                // `pd_timer_value`, known at compile time (Pd times do not depend on sr).
+                let pdm = self.patch.compat.follows_pd();
                 match inlet {
                     0 => {
                         let now = self.tq().now.clone();
+                        let npd = self.tq().now_pd;
                         self.tq().timers.insert(n.index, now);
+                        self.tq().timers_pd.insert(n.index, npd);
                     }
                     1 => {
                         let now = self.tq().now.clone();
                         let start = self.tq().timers.get(&n.index).cloned();
+                        let npd0 = self.tq().now_pd;
+                        let spd = self.tq().timers_pd.get(&n.index).copied().unwrap_or(0.0);
+                        let atom = if pdm {
+                            RawAtom::C(MAtom::F(super::pd_timer_value(npd0, spd)))
+                        } else {
+                            RawAtom::Timer {
+                                now: now.clone(),
+                                start: start.clone(),
+                            }
+                        };
                         let dsts = self.out.get(&(n.index, 0)).cloned().unwrap_or_default();
                         for (d, di) in dsts {
                             let dn = self.node(d)?;
@@ -1000,10 +1018,7 @@ impl<'a> Sim<'a> {
                                 ts: now.clone(),
                                 pd: npd,
                                 label,
-                                atoms: vec![RawAtom::Timer {
-                                    now: now.clone(),
-                                    start: start.clone(),
-                                }],
+                                atoms: vec![atom.clone()],
                                 deferred: false,
                                 act: TAct::Print,
                             });
