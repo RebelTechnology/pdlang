@@ -1,4 +1,4 @@
-# FascinationMachine I-IV in libpd mode vs libpd: causes and fix order
+# FascinationMachine I-IV in `libpd` mode vs the libpd library: causes and fix order
 
 Cycle 116 diagnosis (w2-fmpd) at master 656fd7de; evidence, commands and Pd 0.56-5 source lines:
 `harness/evidence/fmpd-cycle116/RESULTS.md`. Bench (1 s): I / II / III / IV = 6.0 / 0.0 / 22.0 / 15.0 dB. The four

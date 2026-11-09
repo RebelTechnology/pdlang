@@ -10,8 +10,8 @@ pdlang is a native, LLVM-backed compiler for Pure Data (`.pd`) patches, written 
 Rust (inkwell), emitting native, wasm32 and Cortex-M (OWL) code from one IR in
 place of hvcc's Python-to-C pipeline. "Correct" depends on the compatibility mode
 (`-fcompat=`): `hvcc` matches hvcc's output, `libpd` matches vanilla Pd 0.56-5
-(libpd) exactly, `pdlang` (the default from D1) is libpd with faster kernels that
-are virtually indistinguishable from libpd, each listed in `docs/DESIGN-compat.md`.
+(the libpd library) exactly, `pdlang` (the default from D1) is `libpd` mode with faster
+kernels that are virtually indistinguishable from vanilla Pd, each listed in `docs/DESIGN-compat.md`.
 Everything is measured by the SNR-cluster oracle, never assumed.
 
 ## 2. Goals and constraints (a summary; the loop repo's `GOALS.md` is authoritative)
@@ -21,8 +21,8 @@ Everything is measured by the SNR-cluster oracle, never assumed.
 - G3 a real compiler: LLVM IR hot path, Rust parser; no Python or generated C in the shipping path.
 - G4 hvcc mode no slower and no larger (`.text`) than hvcc; libpd / pdlang speed is tracked, not a bar.
 - G5 maintainable and verifiable: gated, reproducible (pinned container), documented.
-- G6 vanilla Pd compliance: every patch vanilla accepts, matching libpd in libpd / pdlang mode.
-- C1 oracle per target and per mode, never bitwise (hvcc mode vs hvcc; libpd / pdlang vs libpd).
+- G6 vanilla Pd compliance: every patch vanilla accepts, matching the libpd library in `libpd` / `pdlang` mode.
+- C1 oracle per target and per mode, never bitwise (hvcc mode vs hvcc; `libpd` / `pdlang` mode vs the libpd library).
 - C2 every change passes the gates. C3 hvcc-mode output moves only for a measured hvcc-parity fix.
 - C4 no fast-math unless a kernel or the user's `-ffast-math` opts in. C5 never refuse a form forever because hvcc lacks it.
 - C6 honesty: only measured results count; unknowns are reported as unknown.

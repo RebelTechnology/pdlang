@@ -322,9 +322,9 @@ These are refusals that already exist (control that the static schedule does not
   - Every row with `osc~`: `test-osc` 1.80x, `speed/test-14-obj-osc` 4.17x, `d1_dac2` 1.81x, `p2_tiny` (`osc~` -> `delread~`) 1.05x, and `r50_07_tabread_in_queue` (`osc~ 440`) 1.67x. The kernel is libpd-mode `osc~`: Pd's 2048-point cosine table and its phase handling, with 4 state words per `osc~` slot (`docs/DESIGN-compat.md`, step 2). This bench does not split the cost between the two.
   - `speed/test-03-fire` (no `osc~`; `noise~`, filters, `clip~`) is 1.010x, just above its 0.3% + 0.2% spread.
   - `cos~` alone (`j2_cos_hip`, `phasor~` -> `cos~`) is 0.89x, so faster in libpd mode. `phasor~`, `delread~` without `osc~`, `del` -> `sig~`, `+~`, `*~`, `lop~` and `bp~` are within the spread. `noise~` is 0.43x (libpd mode faster).
-  - On `speed/test-14-obj-osc`, libpd mode is also slower than hvcc -O2 (268 vs 249 ns) and than libpd (3.89x). hvcc mode is the fastest column there (64 ns).
+  - On `speed/test-14-obj-osc`, `libpd` mode is also slower than hvcc -O2 (268 vs 249 ns) and than the libpd library (3.89x). hvcc mode is the fastest column there (64 ns).
 - **pdlang hvcc mode vs hvcc -O2**: pdlang is at or below hvcc on every row it builds. `speed/test-15-obj-lop` is equal within the spread. `p2_tiny`'s hvcc number has a 79.7% spread and is noisy.
-- **pdlang libpd mode vs libpd**: pdlang-pd is below libpd on 13 of the 15 rows it builds. It is above libpd on `speed/test-11-obj-bp` (1.57x) and `speed/test-14-obj-osc` (3.89x). On `bp~`, hvcc mode costs the same (174 ns), and `docs/DESIGN-compat.md` gives libpd mode no `bp~` rule (snr pd 70 dB), so that gap is pdlang's `bp~` against Pd's, not a libpd-mode cost.
+- **pdlang `libpd` mode vs the libpd library**: pdlang-pd is below libpd on 13 of the 15 rows it builds. It is above libpd on `speed/test-11-obj-bp` (1.57x) and `speed/test-14-obj-osc` (3.89x). On `bp~`, hvcc mode costs the same (174 ns), and `docs/DESIGN-compat.md` gives `libpd` mode no `bp~` rule (snr pd 70 dB), so that gap is pdlang's `bp~` against Pd's, not a `libpd`-mode cost.
 - **ARM `.text`**: libpd mode is larger than hvcc mode on 11 of the 15 rows that build, and equal on 4 (`+~`, `*~`, `bp~`, `lop~`). The largest difference is `speed/test-14-obj-osc`: 12454 vs 4118 bytes. pdlang's object is smaller than hvcc's total on all 15 rows in both modes. Against hvcc's patch part alone (`Heavy_heavy*`, without hvcc's runtime), it is smaller on 15 of 15 rows in hvcc mode and 14 of 15 in libpd mode. The exception is `speed/test-14-obj-osc` in libpd mode: 12454 B against a 5888 B patch part (15848 B total).
 - **`rintf` on thumbv7em (B105 (d))**: it is a **library call**, not an instruction. The libpd-mode objects have no `vrint*` instruction (Cortex-M4's FPv4-SP has none). They call newlib's `rintf`, which is 56 instructions in `thumb/v7e-m+fp/hard/libm.a` (a static count, not cycles). Where the calls are:
   - **With a constant frequency, `rintf` is only in `pdlang_init`:** 1 or 2 call sites on `test-osc`, `d1_dac2`, `j2_cos_hip`, `verbatim_test-wrap` (`phasor~`), `p2_tiny` and `r50_07`.
@@ -395,7 +395,7 @@ As in the cycle-107 section, with two changes to `harness/bench_pd.py`:
   36 bench_pd.py objects (18 rows x native / thumbv7em; the 3 refused rows refuse with the same error) and bench.sh's
   `.o` and `.ll` (`pin_check.py`, `pin_check.log`).
 - **The pdlang-pdlang column** gets the same timing, `.text` and oracle check (snr(libpd, pdlang-pdlang)), plus the
-  ratio pdlang/libpd = pdlang-pdlang / pdlang-pd and a "beyond spread" test in both directions.
+  ratio pdlang/libpd-mode = pdlang-pdlang / pdlang-pd and a "beyond spread" test in both directions.
 
 pdlang mode is today identical to libpd mode (its deviation table is empty while escalation E1 on `osc~` is open). On
 the bench's rows the two modes emit **byte-identical objects**: 30 of 30 native and thumbv7em objects that build
@@ -422,7 +422,7 @@ other loop workers were running. ns/sample is each column's minimum over the 3 r
 over 11 rounds); the percentage is the run-to-run spread (max - min) / min of the 3 run numbers. ARM `.text` bytes
 were the same in all 3 runs. snr is the oracle check of run 1 (the same in every run).
 
-| row | kernel | pdlang-hvcc | pdlang-pd (libpd) | pdlang-pdlang | hvcc-O2 | libpd | pdlang/libpd (runs 1/2/3) | .text hvcc / libpd / pdlang | .text hvcc (patch) | snr hvcc / pd / pdlang |
+| row | kernel | pdlang-hvcc | pdlang-pd (libpd mode) | pdlang-pdlang | hvcc-O2 | libpd | pdlang/libpd-mode (runs 1/2/3) | .text hvcc / libpd / pdlang | .text hvcc (patch) | snr hvcc / pd / pdlang |
 |---|---|---|---|---|---|---|---|---|---|---|
 | test-osc | hvcc signal test | 2.26 (0.2%) | 4.08 (0.0%) | 4.08 (0.0%) | 10.38 (0.1%) | 6.16 (0.2%) | 1.000 / 1.000 / 1.000 | 328 / 600 / 600 | 11016 (1056) | inf / inf / inf |
 | speed/test-00-fire | hvcc speed test | FAIL | FAIL | FAIL | 65.58 (0.0%) | 69.32 (0.1%) | - | FAIL | 46200 (33196) | - |
@@ -447,7 +447,7 @@ The 3 FAIL rows are the refusals listed in the cycle-107 section, in all three p
 
 ### Readings (measurements only)
 
-- **pdlang mode = libpd mode, within the run-to-run spread.** pdlang/libpd is 0.997-1.006 on every row in every run.
+- **`pdlang` mode = `libpd` mode, within the run-to-run spread.** pdlang/libpd-mode is 0.997-1.006 on every row in every run.
   `bench_pd.py`'s own test (pdlang-pdlang vs pdlang-pd, beyond both round spreads, either direction) finds 0 rows in
   each of the 3 runs. The largest run-to-run spreads of the pdlang columns are 1.0% (hvcc), 0.9% (libpd) and 0.3%
   (pdlang), all on `speed/test-15-obj-lop`, and that row's ratio moves both ways (1.006, 0.997, 0.997). The thumbv7em
@@ -664,7 +664,7 @@ Setup: image `pdlang-ci:c31`, the shared 16-core x86-64 dev box with other loop 
 bench, alternating (bench_pd, bench_fm, bench_pd, ...), each with 11 interleaved rounds of 5 timed renders after 2
 warm-up renders. Each cell is the minimum over the 3 runs of each run's number (its minimum over the rounds), and the
 percentage is the run-to-run spread (max - min) / min. snr is run 1's first render (dB, worst channel): hvcc mode vs
-hvcc -O2, libpd and pdlang mode vs libpd. This is a measurement (C6). perf is not installed, so there is no perf
+hvcc -O2, `libpd` and `pdlang` mode vs the libpd library. This is a measurement (C6). perf is not installed, so there is no perf
 profile and no Cortex-M cycle count (no hardware); `.text` is a static size. Evidence:
 `harness/evidence/bench-cycle115/` (`bench_{pd,fm}.run{1,2,3}.{log,json}`, `summary.md`, `fmv-pdmode-probe.txt`).
 

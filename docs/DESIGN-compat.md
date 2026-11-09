@@ -1,16 +1,17 @@
 # pdlang design: the compatibility switch `-fcompat=hvcc|libpd|pdlang` (B105, D1)
 
-Status: cycle 104 (B105 step 1), cycle 105 (step 2), cycle 110 (D1 step 1: `pd` renamed `libpd`), cycle 111 (D1 step 2: `pdlang` added). Operator item B105
+Status: cycle 104 (B105 step 1), cycle 105 (step 2), cycle 110 (D1 step 1: `pd` renamed `libpd`), cycle 111 (D1 step 2: `pdlang` added), cycle 119 (B121: the second mode gets its present name `libpd`). Operator item B105
 (2026-11-05) asks for ONE compiler switch for every place where vanilla Pd and hvcc behave differently. Planner decision D110
 fixed its shape; operator decision K2 (2026-11-06) sets three modes, `hvcc|libpd|pdlang`:
 
 * The switch is `-fcompat=hvcc|libpd|pdlang`, on the public driver (`docs/CLI.md`) and on the internal `render-emit-*` commands.
-  Until cycle 110 the second value was spelled `pd`; `-fcompat=pd` is now a usage error that names `libpd`.
+  Until cycle 110 the second value was spelled `pd`; `-fcompat=pd` is now a usage error that names `libpd`. The spelling of
+  cycles 110-118 was renamed `libpd` in cycle 119 (B121) with no alias: it is an unknown value like any other.
 * `hvcc` reproduces hvcc: the output of every release before B105, byte for byte. It is the reference of the hvcc parity gate
   (G1), so every gate row keeps its inf.
 * `libpd` follows vanilla Pd 0.56-5's own kernels and rules exactly, at any cost (G6). The "pd mode" of earlier notes is this
   mode.
-* `pdlang` (cycle 111, D1 step 2) is `libpd` with faster kernels that are virtually indistinguishable from libpd, each
+* `pdlang` (cycle 111, D1 step 2) is `libpd` mode with faster kernels that are virtually indistinguishable from vanilla Pd, each
   deviation listed in "pdlang-mode deviations" below. Since cycle 113 the list has one entry, `osc-1word` (the 1-word
   `osc~`), so `pdlang` output differs from `libpd` only in `osc~`.
   Since cycle 112 (D1) it is the default: no `-fcompat=` means `pdlang`, and every hvcc gate passes `-fcompat=hvcc`
@@ -82,7 +83,7 @@ phase's low bit and takes a tie (`x` = k + 1/2) to the neighbour that makes the 
 without it, inf with it). Beyond 8192 * sr, non-finite input, and a constant or message frequency with a tie step reached on an
 odd phase are not matched (the last as in the Ties paragraph); evidence `harness/evidence/pdphasor-cycle109/RESULTS.md`.
 
-Measured (`harness/evidence/pdcompat-cycle104/RESULTS.md`): libpd mode is bit-identical to libpd on all 52 rows of the cycle-103
+Measured (`harness/evidence/pdcompat-cycle104/RESULTS.md`): `libpd` mode is bit-identical to the libpd library on all 52 rows of the cycle-103
 phasor~ sweep (hvcc mode: 25 rows below 90 dB, down to 8.76 dB); emits and links for thumbv7em-none-eabihf (no `.f64`
 instruction) and wasm32.
 
@@ -122,7 +123,7 @@ mode keeps hvcc's polynomial (`osc~`) and series (`cos~`), as D110 settles; libp
   (measured 81.82 dB at 1234.567 Hz / 48 kHz over 1 s); its output is Pd's table. The phase inlet (inlet 1) keeps hvcc's rule
   in both modes, as in step 1.
 
-Measured (`harness/evidence/pdosc-cycle105/RESULTS.md`): libpd mode is bit-identical to libpd on 25 of 43 renders (constant,
+Measured (`harness/evidence/pdosc-cycle105/RESULTS.md`): `libpd` mode is bit-identical to the libpd library on 25 of 43 renders (constant,
 signal-rate, queue-driven and phasor-driven osc~, cos~, the test-osc vector) and >= 90 dB on 10 more, where other objects
 differ slightly; the 8 below 90 dB are the static-schedule frequency above, Pd's 64-sample message tick (step 3) and two
 non-osc~ behaviours. hvcc mode: 448 of 448 IR comparisons identical on the 112 corpus rows with `osc~` / `cos~`. One `osc~`
@@ -199,7 +200,7 @@ Each row gives:
 
 | Deviation | Kernel | SNR vs libpd | Spectrum | Phase | Evidence | Gate rows |
 |---|---|---|---|---|---|---|
-| `osc-1word` (cycle 113; K1, E1 option B) | `osc~`: hvcc's 1-word (32-bit) phase and step `(int)(in * f2sc)` (truncated toward zero, mod 2^32) instead of Pd's 43-bit phase, still on Pd's 2048-point table with Pd's lerp; no block-end rounding. Constant, signal-rate, static-schedule and run-time-queue frequency. `cos~` and `phasor~` are unchanged | at \|f\| >= sr/512: identical to `libpd` (bit for bit). Below: 89.00-94.60 dB over 1 s (5 probes at 1, 10 and 90 Hz, 48 and 44.1 kHz), 33.44-39.04 dB over 600 s (28.68 dB in the last second). Corpus (1 s): worst row 60.02 dB (`o2_fm@96000/64/500`, an FM pair whose 3 Hz modulator drifts). Listed patch (cycle 118): FascinationMachineIII 89.10 / 89.10 dB (1 s; `libpd` 112.03 / 112.04 dB), its fm~ carrier `osc~` at 7.717 Hz | worst third-octave band difference 0.0020 dB (600 s, last 10 s), 0.00 dB at 1 s; harmonics 2-10 at most -108.8 dBc (libpd: -162.9 dBc); amplitude within 2.4e-5 dB. The 7 gate rows: worst band difference below 0.005 dB (printed 0.00). FascinationMachineIII: 0.00 dB | a constant frequency error, so the phase slides linearly: at most 0.00352 degrees per second measured (10 Hz, 48 kHz), 1.1-2.1 degrees after 600 s (1.8-155.8 samples late) | `harness/evidence/pdosc1word-cycle113/` (RESULTS.md); cycle 110's `harness/evidence/pdoscdrift-cycle110/`; FascinationMachineIII: `harness/evidence/fm3dev-cycle118/` (RESULTS.md) | 7 rows: `j11_cpole_sigcoef`, `o2_fm` (3 geometries), `j42s_osc_cascade_fanin` (3 geometries) |
+| `osc-1word` (cycle 113; K1, E1 option B) | `osc~`: hvcc's 1-word (32-bit) phase and step `(int)(in * f2sc)` (truncated toward zero, mod 2^32) instead of Pd's 43-bit phase, still on Pd's 2048-point table with Pd's lerp; no block-end rounding. Constant, signal-rate, static-schedule and run-time-queue frequency. `cos~` and `phasor~` are unchanged | at \|f\| >= sr/512: identical to `libpd` mode (bit for bit). Below: 89.00-94.60 dB over 1 s (5 probes at 1, 10 and 90 Hz, 48 and 44.1 kHz), 33.44-39.04 dB over 600 s (28.68 dB in the last second). Corpus (1 s): worst row 60.02 dB (`o2_fm@96000/64/500`, an FM pair whose 3 Hz modulator drifts). Listed patch (cycle 118): FascinationMachineIII 89.10 / 89.10 dB (1 s; `libpd` mode 112.03 / 112.04 dB), its fm~ carrier `osc~` at 7.717 Hz | worst third-octave band difference 0.0020 dB (600 s, last 10 s), 0.00 dB at 1 s; harmonics 2-10 at most -108.8 dBc (the libpd library: -162.9 dBc); amplitude within 2.4e-5 dB. The 7 gate rows: worst band difference below 0.005 dB (printed 0.00). FascinationMachineIII: 0.00 dB | a constant frequency error, so the phase slides linearly: at most 0.00352 degrees per second measured (10 Hz, 48 kHz), 1.1-2.1 degrees after 600 s (1.8-155.8 samples late) | `harness/evidence/pdosc1word-cycle113/` (RESULTS.md); cycle 110's `harness/evidence/pdoscdrift-cycle110/`; FascinationMachineIII: `harness/evidence/fm3dev-cycle118/` (RESULTS.md) | 7 rows: `j11_cpole_sigcoef`, `o2_fm` (3 geometries), `j42s_osc_cascade_fanin` (3 geometries) |
 
 What `osc-1word` does below sr/512 (93.75 Hz at 48 kHz, 86.13 Hz at 44.1 kHz), plainly: the oscillator runs at a slightly
 wrong frequency, forever. Pd's step has 11 bits below 2^-32 cycles there (`steplo`, 0-2047); the 1-word step drops them, so

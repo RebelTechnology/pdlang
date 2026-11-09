@@ -407,7 +407,7 @@ full () {
 # $KIROCREW_SCRATCH/bench/. Fails only on a harness error, never on a number. BENCH_ARGS: extra options for both.
 bench () {
   versions
-  say "bench tier: bench_pd.py + bench_fm.py (pdlang hvcc/libpd/pdlang mode vs hvcc -O2 and libpd) — MEASUREMENT, not a claim"
+  say "bench tier: bench_pd.py + bench_fm.py (pdlang hvcc/libpd/pdlang mode vs hvcc -O2 and the libpd library) — MEASUREMENT, not a claim"
   cargo build --release -q || fail "cargo build --release failed"
   local rbin="$CARGO_TARGET_DIR/release/pdlang"
   # shellcheck disable=SC2086

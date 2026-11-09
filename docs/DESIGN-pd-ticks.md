@@ -262,7 +262,7 @@ Evidence: `harness/evidence/pdline-cycle107/RESULTS.md`. Section 6 step 3 is DON
   `now & 63` (0: the perform prologue; 63: `value += biginc`, `ticksleft -= 1`). It needs only `now`, so a host block
   that is not a multiple of 64 renders the same samples (t07 at block 37, p1 at 37).
 
-Measured (libpd mode vs libpd, `rows.after.txt`): t07-t09, t16, t18, `k_line48`, `test-line.pd` at 44.1 and 48 kHz,
+Measured (`libpd` mode vs the libpd library, `rows.after.txt`): t07-t09, t16, t18, `k_line48`, `test-line.pd` at 44.1 and 48 kHz,
 `q2_env_osc_stop` (queue path, was 38.19 dB) and both fresh probes (a queue `metro 7` retargeting `line~`, a 1 ms ramp
 at 32 kHz) are inf at every geometry. Whole corpus in libpd mode: 0 errors, 17 renders closer to Pd, none further
 (`cmp_corpus.txt`). hvcc mode: `irdiff.txt`.
@@ -384,7 +384,7 @@ What changed (libpd and pdlang mode, `CompatMode::follows_pd()`; hvcc mode emits
   path still delivers at hvcc's sample (PLAN D110), which lies in the bang's Pd tick, so the cell holds the previous
   tick's last sample there too.
 
-Measured (libpd and pdlang vs libpd, 48 kHz, host blocks 64 / 512 / 32 / 37): h06b, `metro 7`, two snapshot~s in one
+Measured (`libpd` and `pdlang` mode vs the libpd library, 48 kHz, host blocks 64 / 512 / 32 / 37): h06b, `metro 7`, two snapshot~s in one
 tick, host bangs at 1061 / 2112 / 3172, `set 7` before the first bang: inf on every channel; the timed-path print probe
 prints Pd's values at Pd's times. hvcc-mode IR = master on 459 rows / 1861 comparisons. pdref (libpd) over the 60
 committed probes with a snapshot~: 10 closer to Pd, none further.
@@ -458,7 +458,7 @@ B116):
   source walked depth-first, an outlet's connections newest first, `d_ugen.c` `ugen_doit` / `ugen_connect`), so the
   queue's insertion order is Pd's `clock_set` order for clocks at the same time (probe e5: U, E, T).
 
-Measured (libpd and pdlang vs libpd, 48 kHz, 4096 frames, host blocks 64 / 512 / 32 / 37): h07, h08, f83_ev07,
+Measured (`libpd` and `pdlang` mode vs the libpd library, 48 kHz, 4096 frames, host blocks 64 / 512 / 32 / 37): h07, h08, f83_ev07,
 f83_ev08, e1 (`sig~ 0.5 -> env~ 1024 -> print`), e2 (`env~ 1024 512` and `env~ 256 100` into `sig~`), e3
 (`threshold~` with 5 / 3 ms dead times re-arming on `osc~ 300`), e4 / e5 (env~ and threshold~ firing in one tick):
 inf on every channel and every print line equal. hvcc-mode IR = master 9fe0eb4e on 243 rows / 997 comparisons.

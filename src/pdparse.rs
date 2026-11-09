@@ -1279,6 +1279,7 @@ mod tests {
         assert_eq!(CompatMode::parse("libpd"), Some(CompatMode::Libpd));
         assert_eq!(CompatMode::parse("pdlang"), Some(CompatMode::Pdlang));
         assert_eq!(CompatMode::parse("pd"), None);
+        assert_eq!(CompatMode::parse("pdlib"), None); // rename: keep (B121: the old name, no alias)
         assert_eq!(CompatMode::default(), CompatMode::Pdlang); // cycle 112 (D1)
         assert!(!CompatMode::Hvcc.follows_pd());
         assert!(CompatMode::Libpd.follows_pd());

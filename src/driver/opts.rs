@@ -115,8 +115,8 @@ OPTIONS:
                           as one line of JSON on standard error.
   -fcompat=<hvcc|libpd|pdlang>
                           Which reference to follow where vanilla Pd and hvcc differ: pdlang
-                          (the default: libpd with faster kernels that stay virtually
-                          indistinguishable from libpd; none yet), libpd (vanilla Pd
+                          (the default: libpd mode with faster kernels that stay virtually
+                          indistinguishable from vanilla Pd; none yet), libpd (vanilla Pd
                           0.56-5's kernels and rules) or hvcc (hvcc's output).
   --max-sample-rate=<hz>  Compile-time capacity of every delwrite~ table (default 96000;
                           48000 for thumbv7em).
@@ -450,7 +450,19 @@ mod tests {
         );
         assert!(HELP.contains("-fcompat=<hvcc|libpd|pdlang>"));
         assert!(HELP
-            .contains("pdlang\n                          (the default: libpd with faster kernels"));
+            .contains("pdlang\n                          (the default: libpd mode with faster kernels"));
+    }
+
+    /// Cycle 119 (B121): the old name of the libpd mode has no alias, so it is an unknown value like any other.
+    #[test]
+    fn fcompat_old_name_is_unknown() {
+        let e = p(&["-fcompat=pdlib", "x.pd"]).expect_err("refused"); // rename: keep (B121)
+        let want = "invalid value 'pdlib' in '-fcompat=pdlib'"; // rename: keep (B121)
+        assert_eq!(e.message, want);
+        assert_eq!(
+            e.notes,
+            vec!["the values are: hvcc, libpd and pdlang (the default)"]
+        );
     }
 
     /// Cycle 110 (D1 step 1): the old `-fcompat=pd` is a usage error that names `libpd`.
