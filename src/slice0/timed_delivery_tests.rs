@@ -141,6 +141,42 @@ fn deferred_list_store_send_delivery() {
     assert_eq!(v[3], r(7, "F", "5 8"), "1440 falls in the block [7, 1507)");
 }
 
+/// Cycle 114 (w2-sends, D2): the same p52c probe under pdlib / pdlang. Pd's `list store` `send` calls `pd_list` on the
+/// receiver at once (`x_list.c:373-397`), so F prints in its trigger's instant and depth-first order, before P (the
+/// `t b b b b` outlet after it), and at the `del 30` (1440) the stored list is already `5 8`. Nothing waits for a
+/// block start, so every host partition gives the same prints (libpd agrees:
+/// harness/evidence/pdsends-cycle114/results.txt, p52c rows). Checked only once `control::PD_LS_SEND_SYNC` is on
+/// (harness/evidence/pdsends-cycle114/pdprint109-sync.patch); before that the cycle-109 deferral holds.
+#[test]
+fn pd_list_store_send_synchronous_timed() {
+    if !crate::control::PD_LS_SEND_SYNC {
+        eprintln!("PD_LS_SEND_SYNC is off: apply harness/evidence/pdsends-cycle114/pdprint109-sync.patch");
+        return;
+    }
+    let pd = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/harness/evidence/hostrecv-cycle52/probes/p52c_list_store_send_next_block.pd"
+    ))
+    .unwrap();
+    let want = vec![
+        r(0, "F", "7 8"),
+        r(0, "P", "9"),
+        r(1440, "F", "5 8"),
+        r(1440, "P", "after"),
+    ];
+    for mode in [pdparse::CompatMode::Pdlib, pdparse::CompatMode::Pdlang] {
+        for parts in [&[1024usize][..], &[64], &[32], &[37], &[7, 1500]] {
+            assert_eq!(
+                run_mode(&pd, mode, 48000.0, 3000, parts),
+                want,
+                "{:?} {:?}",
+                mode,
+                parts
+            );
+        }
+    }
+}
+
 /// Cycle 53: test-inlet and test-threshold through the ctx ABI, at 48 kHz in 1024-sample
 /// blocks AND in irregular blocks (the signal -> control path is block-partition independent:
 /// every event is per sample under HV_SIMD_NONE), and test-threshold at 44.1 kHz (the dead

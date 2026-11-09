@@ -341,6 +341,10 @@ mod hvcc_test {
 #[cfg(test)]
 mod tests;
 
+/// Cycle 114 (w2-sends, D2): `lower_pd_sends` (Pd's synchronous `;` / `list store` sends in pdlib / pdlang mode).
+#[cfg(test)]
+mod pdsends_cycle114_tests;
+
 /// Cycle 45: the timed static class (DESIGN-control-timed section 6 step 1).
 #[cfg(test)]
 mod timed_tests;

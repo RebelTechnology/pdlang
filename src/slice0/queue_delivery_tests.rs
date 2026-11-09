@@ -339,3 +339,92 @@ fn pd_snapshot_queue_host_bang_mid_tick() {
         }
     }
 }
+
+/// Cycle 114 (w2-sends, D2): the host-bang runs of the `;` / `list store` send tests: a bang to `go` after `n0` samples
+/// in host blocks of `hb`, then 300 more samples; every print.
+fn run_sends(pd: &str, mode: pdparse::CompatMode, hb: usize, n0: usize) -> Vec<(u32, String, String)> {
+    run_snap(
+        pd,
+        mode,
+        &[Step::Process(n0), Step::Bang("go"), Step::Process(300)],
+        &[hb],
+    )
+}
+
+/// Cycle 114: (host block, frames before the bang, the tick start the bang takes effect at: rule H, `64 * ceil(n0 / 64)`).
+/// 32 and 37 send in the middle of a tick.
+const SENDS_HB: [(usize, usize, u32); 4] = [(64, 1024, 1024), (512, 1024, 1024), (32, 1056, 1088), (37, 1036, 1088)];
+
+fn pr(ts: u32, l: &str, v: &str) -> (u32, String, String) {
+    (ts, l.to_string(), v.to_string())
+}
+
+/// Cycle 114 (w2-sends, D2): under pdlib / pdlang a message box's `;` parts are sent when the box is triggered
+/// (`g_text.c:407-409`, `binbuf_eval`), in order, all in the trigger's tick: `t b b` fires its right outlet first, so
+/// `[; ra 1; rb 2(` sends ra then rb, and only then does the left outlet's `[; ra 3(` run. A host bang sent mid-tick
+/// (host blocks 32, 37) takes effect at the next tick start, with every send in that same tick.
+#[test]
+fn pd_semi_sends_same_tick_in_order() {
+    let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 r go @hv_event;\n#X obj 0 0 t b b;\n\
+              #X msg 0 0 \\; ra 1 \\; rb 2;\n#X msg 0 0 \\; ra 3;\n#X obj 0 0 r ra;\n#X obj 0 0 print A;\n\
+              #X obj 0 0 r rb;\n#X obj 0 0 print B;\n#X connect 0 0 1 0;\n#X connect 1 1 2 0;\n\
+              #X connect 1 0 3 0;\n#X connect 4 0 5 0;\n#X connect 6 0 7 0;\n";
+    for mode in [pdparse::CompatMode::Pdlib, pdparse::CompatMode::Pdlang] {
+        for (hb, n0, t) in SENDS_HB {
+            assert_eq!(
+                run_sends(pd, mode, hb, n0),
+                vec![pr(t, "A", "1.0"), pr(t, "B", "2.0"), pr(t, "A", "3.0")],
+                "{:?} hb {}",
+                mode,
+                hb
+            );
+        }
+    }
+}
+
+/// Cycle 114: a `;` send that triggers another `;` send runs it to the end first (depth-first): `[; ra 1; rb 2(` sends
+/// `ra`, whose receiver's `[; rb 5(` prints B 5 before the box goes on to `rb 2`. A deferred (queued) send would print
+/// B 2 first.
+#[test]
+fn pd_semi_send_depth_first() {
+    let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 r go @hv_event;\n#X msg 0 0 \\; ra 1 \\; rb 2;\n\
+              #X obj 0 0 r ra;\n#X msg 0 0 \\; rb 5;\n#X obj 0 0 r rb;\n#X obj 0 0 print B;\n\
+              #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 4 0 5 0;\n";
+    for mode in [pdparse::CompatMode::Pdlib, pdparse::CompatMode::Pdlang] {
+        for (hb, n0, t) in SENDS_HB {
+            assert_eq!(
+                run_sends(pd, mode, hb, n0),
+                vec![pr(t, "B", "5.0"), pr(t, "B", "2.0")],
+                "{:?} hb {}",
+                mode,
+                hb
+            );
+        }
+    }
+}
+
+/// Cycle 114: `list store`'s `send` delivers the stored list to the receiver at once (`x_list.c:373-397`), in the
+/// trigger's tick and in depth-first order with the `;` send beside it (`t b b`: right outlet, the `send`, first).
+/// hvcc mode does not lower a `list store` on the run-time queue at all (unchanged, C3).
+#[test]
+fn pd_list_store_send_same_tick() {
+    let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 r go @hv_event;\n#X obj 0 0 t b b;\n\
+              #X msg 0 0 send rx;\n#X obj 0 0 list store 5 7;\n#X msg 0 0 \\; ry 9;\n#X obj 0 0 r rx;\n\
+              #X obj 0 0 print X;\n#X obj 0 0 r ry;\n#X obj 0 0 print Y;\n#X connect 0 0 1 0;\n\
+              #X connect 1 1 2 0;\n#X connect 2 0 3 0;\n#X connect 1 0 4 0;\n#X connect 5 0 6 0;\n\
+              #X connect 7 0 8 0;\n";
+    for mode in [pdparse::CompatMode::Pdlib, pdparse::CompatMode::Pdlang] {
+        for (hb, n0, t) in SENDS_HB {
+            assert_eq!(
+                run_sends(pd, mode, hb, n0),
+                vec![pr(t, "X", "5.0 7.0"), pr(t, "Y", "9.0")],
+                "{:?} hb {}",
+                mode,
+                hb
+            );
+        }
+    }
+    let ctx = Context::create();
+    let p = pdparse::parse_patch_hvcc(pd).unwrap();
+    assert!(build_ctx_module_from_graph_seeded(&ctx, "t", &p, None).is_err());
+}
