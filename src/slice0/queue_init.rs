@@ -1153,9 +1153,10 @@ fn build_pd_env_kernel<'ctx>(
 /// one sample at a time (`ts` = the sample + 1). At a tick's first sample: if `x_deadwait > 0` it loses
 /// `x_msecpertick` (`(float)(64 * 1000.0 / sr)`, `threshold_tilde_dsp`) and the tick looks for no crossing; else it
 /// does. While it looks: high state and `x < lo`, or low state and `x >= hi`, flips the state, sets the dead time
-/// (`lodeadtime` / `hideadtime`), stops looking for the rest of the tick and queues the clock at Pd's time `A` (it
-/// runs at the next tick start). Every message reaching it in a tick runs at the tick start, before this tick's
-/// first sample, so the per-sample walk sees what Pd's block routine sees.
+/// (`lodeadtime` / `hideadtime`), stops looking for the rest of the tick and marks the clock, which is queued at Pd's
+/// time `A` at the tick's last sample (it runs at the next tick start; queued then, the tick's env~ / threshold~
+/// clocks keep the per-sample call order, Pd's DSP order). Every message reaching it in a tick runs at the tick
+/// start, before this tick's first sample, so the per-sample walk sees what Pd's block routine sees.
 fn build_pd_thr_kernel<'ctx>(
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
@@ -1163,7 +1164,9 @@ fn build_pd_thr_kernel<'ctx>(
     lay: &QLayout,
     k: usize,
 ) -> FunctionValue<'ctx> {
-    use crate::control::{THR_ACTIVE, THR_HI, THR_HIDEAD, THR_LO, THR_LODEAD, THR_STATE, THR_WAIT};
+    use crate::control::{
+        THR_ACTIVE, THR_FIRED, THR_HI, THR_HIDEAD, THR_LO, THR_LODEAD, THR_STATE, THR_WAIT,
+    };
     let llctx = module.get_context();
     let i32t = llctx.i32_type();
     let f32t = llctx.f32_type();
@@ -1300,14 +1303,46 @@ fn build_pd_thr_kernel<'ctx>(
     let hd = ld(THR_HIDEAD, "hidead");
     builder.build_store(cell(THR_WAIT, "dwp1"), hd).unwrap();
     builder.build_unconditional_branch(fire).unwrap();
-    // the clock: stop looking this tick; one pending clock at most (clock_delay re-sets it)
+    // the crossing: stop looking this tick and mark the clock (one per tick at most, `goto done`)
     builder.position_at_end(fire);
     builder
         .build_store(cell(THR_ACTIVE, "actp2"), f32t.const_float(0.0))
         .unwrap();
-    pd_queue_now(builder, f, base, lay, t.target, &[]);
+    builder
+        .build_store(cell(THR_FIRED, "firedp"), f32t.const_float(1.0))
+        .unwrap();
     builder.build_unconditional_branch(ret).unwrap();
+    // the tick's last sample: queue a marked clock now, in the per-sample call order (Pd's DSP order)
     builder.position_at_end(ret);
+    let tail_q = llctx.append_basic_block(f, "tail.q");
+    let tail_go = llctx.append_basic_block(f, "tail.go");
+    let done = llctx.append_basic_block(f, "done");
+    let is_last = builder
+        .build_int_compare(IntPredicate::EQ, lo6, i32t.const_int(63, false), "islast")
+        .unwrap();
+    builder
+        .build_conditional_branch(is_last, tail_q, done)
+        .unwrap();
+    builder.position_at_end(tail_q);
+    let fired = ld(THR_FIRED, "fired");
+    let isf = builder
+        .build_float_compare(
+            inkwell::FloatPredicate::ONE,
+            fired,
+            f32t.const_float(0.0),
+            "isf",
+        )
+        .unwrap();
+    builder
+        .build_conditional_branch(isf, tail_go, done)
+        .unwrap();
+    builder.position_at_end(tail_go);
+    builder
+        .build_store(cell(THR_FIRED, "firedp0"), f32t.const_float(0.0))
+        .unwrap();
+    pd_queue_now(builder, f, base, lay, t.target, &[]);
+    builder.build_unconditional_branch(done).unwrap();
+    builder.position_at_end(done);
     builder.build_return(None).unwrap();
     f
 }

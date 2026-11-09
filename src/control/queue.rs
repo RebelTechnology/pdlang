@@ -200,8 +200,8 @@ pub struct QSnap {
 }
 
 /// Cycle 115 (w1-envthr, D2): one queue-lowered `threshold~` (pdlib / pdlang mode only), Pd 0.56-5's
-/// `threshold_tilde_perform` (`d_ctl.c:736-860`): its seven f32 state cells from `cell` ([`THR_STATE`] ..
-/// [`THR_ACTIVE`]) and the target its clock runs (`threshold_tilde_tick`: a bang out of outlet 0 if the state is
+/// `threshold_tilde_perform` (`d_ctl.c:736-860`): its [`THR_CELLS`] f32 state cells from `cell` ([`THR_STATE`] ..
+/// [`THR_FIRED`]) and the target its clock runs (`threshold_tilde_tick`: a bang out of outlet 0 if the state is
 /// high, else out of outlet 1, read when the clock runs).
 #[derive(Clone, Debug, PartialEq)]
 pub struct QThr {
@@ -219,7 +219,10 @@ pub const THR_HIDEAD: u32 = 3;
 pub const THR_LODEAD: u32 = 4;
 pub const THR_WAIT: u32 = 5;
 pub const THR_ACTIVE: u32 = 6;
-pub const THR_CELLS: u32 = 7;
+/// Cycle 115: a crossing in this tick sets it; the clock is queued at the tick's last sample, in Pd's DSP order
+/// among the tick's `env~` / `threshold~` clocks (all set during `dsp_tick`).
+pub const THR_FIRED: u32 = 7;
+pub const THR_CELLS: u32 = 8;
 
 /// One `__delay` (libs/pd/delay.pd, pipe.pd, metro.pd), in creation order.
 #[derive(Clone, Debug, PartialEq)]

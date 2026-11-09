@@ -862,13 +862,14 @@ fn build_queue_with(
             sim.cells.push(0.0);
             sim.snap_cell.insert(n.index, c);
         }
-        // Cycle 115 (w1-envthr, D2): each pd-mode threshold~'s seven cells (threshold_tilde_new, d_ctl.c:759-775:
+        // Cycle 115 (w1-envthr, D2): each pd-mode threshold~'s eight cells (threshold_tilde_new, d_ctl.c:759-775:
         // state low, no dead time, `set` of the creation args with lo clamped to hi), appended after every earlier cell.
         let thr_nodes: Vec<&Node> = p.nodes.iter().filter(|n| q_thr_source(&p, n)).collect();
         for n in &thr_nodes {
             let a = crate::control::params::pd_thr_args(n)?;
             let c = sim.cells.len() as u32;
-            sim.cells.extend([0.0, a[0], a[2], a[1], a[3], 0.0, 0.0]);
+            sim.cells
+                .extend([0.0, a[0], a[2], a[1], a[3], 0.0, 0.0, 0.0]);
             debug_assert_eq!(sim.cells.len() as u32 - c, crate::control::THR_CELLS);
             sim.thr_cell.insert(n.index, c);
         }

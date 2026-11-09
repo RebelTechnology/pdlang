@@ -767,6 +767,29 @@ fn build_graph_module_inner<'ctx>(
         .and_then(|c| c.queue.as_ref())
         .map(|q| q.thrs.iter().map(|t| t.node).collect())
         .unwrap_or_default();
+    // Cycle 115: the pd-mode per-sample order of the env~ / threshold~ kernels (Pd's DSP order where modelled).
+    let pd_sigctl_order: Vec<(bool, usize)> = {
+        let envn: Vec<usize> = srp
+            .ctl
+            .as_ref()
+            .and_then(|c| c.queue.as_ref())
+            .filter(|q| q.pd)
+            .map(|q| q.envs.iter().map(|e| e.node).collect())
+            .unwrap_or_default();
+        let mut v: Vec<(bool, usize, usize)> = envn
+            .iter()
+            .enumerate()
+            .map(|(k, n)| (false, k, *n))
+            .chain(qthr_nodes.iter().enumerate().map(|(k, n)| (true, k, *n)))
+            .collect();
+        if !v.is_empty() {
+            if let Some(ord) = super::delay::pd_dsp_order(patch) {
+                let pos = |n: usize| ord.iter().position(|x| *x == n).unwrap_or(usize::MAX);
+                v.sort_by_key(|x| pos(x.2));
+            }
+        }
+        v.into_iter().map(|(t, k, _)| (t, k)).collect()
+    };
     let mut sig_qthr: Vec<Option<Signal>> = Vec::new();
     for tn in qthr_nodes {
         sig_qthr.push(sc_input(
@@ -1881,6 +1904,7 @@ fn build_graph_module_inner<'ctx>(
                     sig_qsnap: &sig_qsnap,
                     qsnap_order: &qsnap_order,
                     sig_qthr: &sig_qthr,
+                    pd_sigctl_order: &pd_sigctl_order,
                 },
             );
             return Ok(module);
@@ -1941,6 +1965,7 @@ fn build_graph_module_inner<'ctx>(
             sig_qsnap: &sig_qsnap,
             qsnap_order: &qsnap_order,
             sig_qthr: &sig_qthr,
+            pd_sigctl_order: &pd_sigctl_order,
         },
         out,
         block_base,
