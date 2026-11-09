@@ -168,6 +168,11 @@ pub(super) fn osc_sample<'ctx>(
     // every osc~ reads it: out = Pd's lerp at the phase, then phase += inc (Pd's d_osc.h order).
     // The slot has PD_OSC_WORDS words (build.rs); `inc` is the step above its low 11 bits.
     if module.get_global(PD_COSTAB).is_some() {
+        // Cycle 113 (osc-1word): the 1-word step has no low bits.
+        if pd_osc_1word(module) {
+            let z = i32t.const_zero();
+            return pd_osc_step(module, builder, f32t, i32t, phase_ptr, inc, z);
+        }
         let slp = pd_osc_word(builder, i32t, phase_ptr, 2, "pdosc_slp");
         let steplo = builder
             .build_load(i32t, slp, "pdosc_steplo.v")
@@ -399,6 +404,20 @@ fn pd_tab_lerp<'ctx>(
 /// 2^-32 cycles there. A phase message that writes only word 0 leaves word 1 (< 2^-32 cycles).
 pub(super) const PD_OSC_WORDS: usize = 4;
 
+/// Cycle 113 (pdlang-mode deviation `osc-1word`, operator decision K1, E1 option B): module named
+/// metadata that build.rs adds only to a pdlang-mode module with a pd osc~ slot. Its presence
+/// switches every pd osc~ lowering here to a 1-word (32-bit) phase and hvcc's step
+/// `(int)(in * f2sc)`, still reading Pd's table with Pd's lerp. The slot keeps its
+/// [`PD_OSC_WORDS`] layout; words 1-3 are left as initialised and never read. Below sr/512 the
+/// step loses Pd's low 11 bits, a constant frequency error of at most sr * 2047 / 2^43 Hz
+/// (docs/DESIGN-compat.md "pdlang-mode deviations").
+pub(crate) const PD_OSC1_MD: &str = "pdlang.pd_osc_1word";
+
+/// Cycle 113: whether `module` carries [`PD_OSC1_MD`] (pdlang mode's `osc-1word`).
+pub(super) fn pd_osc_1word(module: &Module<'_>) -> bool {
+    module.get_global_metadata_size(PD_OSC1_MD) > 0
+}
+
 /// Cycle 105: word `k` of a pd-mode osc~ slot (see [`PD_OSC_WORDS`]).
 pub(super) fn pd_osc_word<'ctx>(
     builder: &Builder<'ctx>,
@@ -442,6 +461,12 @@ pub(super) fn pd_osc_split<'ctx>(
     wide: bool,
 ) -> (IntValue<'ctx>, IntValue<'ctx>) {
     let m11 = i32t.const_int(2047, false);
+    if pd_osc_1word(module) {
+        return (
+            pd_osc1_inc(builder, f32t, i32t, x43, wide),
+            i32t.const_zero(),
+        );
+    }
     if wide {
         let i64t = i32t.get_context().i64_type();
         let w = lrint_f32(module, builder, f32t, i64t, x43, "pdosc_w");
@@ -527,6 +552,60 @@ pub(super) fn pd_osc_split<'ctx>(
     (inc, steplo)
 }
 
+/// Cycle 113 (osc-1word, [`PD_OSC1_MD`]): hvcc's osc~ step `(int)(in * f2sc)` in 2^-32 cycles,
+/// from `x43 = in * f2sc * 2^11` (exact scales): truncation toward zero of `q = x43 / 2^11`, mod
+/// 2^32. `wide` (init / message time) truncates through i64. The per-sample form first removes whole
+/// cycles, `q -= 2^32 * floor(q / 2^32 + 1/2)` (exact; zero for |f| < sr/2, where it is hvcc's
+/// `fptosi` alone), so any finite frequency gives Pd's aliased step instead of an out-of-range
+/// conversion.
+fn pd_osc1_inc<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    x43: FloatValue<'ctx>,
+    wide: bool,
+) -> IntValue<'ctx> {
+    let q_in = builder
+        .build_float_mul(x43, f32t.const_float(1.0 / 2048.0), "pdosc1_q")
+        .unwrap();
+    if wide {
+        let i64t = i32t.get_context().i64_type();
+        let w = builder
+            .build_float_to_signed_int(q_in, i64t, "pdosc1_w")
+            .unwrap();
+        return builder.build_int_truncate(w, i32t, "pdosc1_inc").unwrap();
+    }
+    let cyc = builder
+        .build_float_mul(q_in, f32t.const_float(2.0f64.powi(-32)), "pdosc1_cyc")
+        .unwrap();
+    let cyc_h = builder
+        .build_float_add(cyc, f32t.const_float(0.5), "pdosc1_cych")
+        .unwrap();
+    let k0 = builder
+        .build_float_to_signed_int(cyc_h, i32t, "pdosc1_k0")
+        .unwrap();
+    let k0f = builder
+        .build_signed_int_to_float(k0, f32t, "pdosc1_k0f")
+        .unwrap();
+    let k_above = builder
+        .build_float_compare(inkwell::FloatPredicate::OGT, k0f, cyc_h, "pdosc1_kabove")
+        .unwrap();
+    let k0m1f = builder
+        .build_float_sub(k0f, f32t.const_float(1.0), "pdosc1_k0m1f")
+        .unwrap();
+    let kf = builder
+        .build_select(k_above, k0m1f, k0f, "pdosc1_kf")
+        .unwrap()
+        .into_float_value();
+    let kq = builder
+        .build_float_mul(kf, f32t.const_float(2.0f64.powi(32)), "pdosc1_kq")
+        .unwrap();
+    let q = builder.build_float_sub(q_in, kq, "pdosc1_qr").unwrap();
+    builder
+        .build_float_to_signed_int(q, i32t, "pdosc1_inc")
+        .unwrap()
+}
+
 /// Cycle 105: the pd-mode (inc, steplo) of a constant or message-driven osc~ at frequency `f`.
 pub(super) fn freq_to_inc_pd_osc<'ctx>(
     module: &Module<'ctx>,
@@ -553,6 +632,19 @@ pub(super) fn pd_osc_step<'ctx>(
     inc: IntValue<'ctx>,
     steplo: IntValue<'ctx>,
 ) -> FloatValue<'ctx> {
+    // Cycle 113 (osc-1word, [`PD_OSC1_MD`]): hvcc's 1-word phase (word 0 only, no block-end
+    // rounding): out = Pd's lerp at it, then phase += inc mod 2^32.
+    if pd_osc_1word(module) {
+        let _ = steplo;
+        let hi = builder
+            .build_load(i32t, phase_ptr, "pdosc_phase")
+            .unwrap()
+            .into_int_value();
+        let out = pd_osc_out(module, builder, f32t, i32t, hi, i32t.const_zero());
+        let next = builder.build_int_add(hi, inc, "pdosc1_next").unwrap();
+        builder.build_store(phase_ptr, next).unwrap();
+        return out;
+    }
     let lop = pd_osc_word(builder, i32t, phase_ptr, 1, "pdosc_lop");
     let hi = builder
         .build_load(i32t, phase_ptr, "pdosc_phase")
@@ -642,7 +734,13 @@ pub(super) fn pd_osc_out<'ctx>(
     let ms = builder
         .build_left_shift(m, i32t.const_int(11, false), "pdosc_ms")
         .unwrap();
-    let fr = builder.build_or(ms, lo, "pdosc_fr").unwrap();
+    // Cycle 113 (osc-1word): a constant-zero `lo` (the 1-word phase) needs no `or` (no mid-end
+    // pass folds it); pdlib's `lo` is a load, so its IR is unchanged.
+    let fr = if lo.is_const() && lo.get_zero_extended_constant() == Some(0) {
+        ms
+    } else {
+        builder.build_or(ms, lo, "pdosc_fr").unwrap()
+    };
     let frf = builder
         .build_unsigned_int_to_float(fr, f32t, "pdosc_frf")
         .unwrap();
