@@ -67,7 +67,7 @@ pub fn run(module: &Module, tm: &TargetMachine, level: u8) -> Result<(), String>
     let triple = tm.get_triple();
     let p = plan(&triple.as_str().to_string_lossy(), level);
     if p.reroll {
-        reroll_searches(module);
+        reroll_searches(module, REROLL_MIN);
     }
     let Some(passes) = p.passes else {
         return Ok(());
@@ -80,6 +80,15 @@ pub fn run(module: &Module, tm: &TargetMachine, level: u8) -> Result<(), String>
 /// The loop that replaces a re-rolled search: `(ptr b, i32 off, i32 n) -> i32`, the lowest `k < n`
 /// whose word `b[off + k]` is negative, else `n`.
 const FIRST_FREE: &str = "pdlang_first_free";
+
+/// The shortest chain [`run`] re-rolls. The 8-slot searches stay straight-line: re-rolling them
+/// made `.text` larger (`r50_07_tabread_in_queue`, chains of 8-9: 2064 -> 2080 bytes in hvcc mode;
+/// `speed/test-01-fire` 10734 -> 11446), while every node search of a FascinationMachine patch is
+/// 250 or longer (harness/evidence/fmtext-cycle116/RESULTS.md).
+pub const REROLL_MIN: u64 = 16;
+
+/// The run-time control queue's render function (src/slice0/queue_gen.rs).
+const QUEUE_RUN: &str = "pdlang_q_run";
 
 /// One element of a search chain: `g = gep inbounds i32, ptr B, i32 OFF`, `v = load i32 g`,
 /// `c = icmp slt v, 0`, `s = select c, i32 K, PREV`; the four instructions in a row, each of the
@@ -157,9 +166,9 @@ fn elem<'ctx>(insts: &[InstructionValue<'ctx>], i: usize) -> Option<Elem<'ctx>> 
 /// 250-324 nodes (harness/evidence/fmtext-cycle116/). Each whole chain becomes one call of a
 /// small loop ([`FIRST_FREE`]) with the same result: the lowest `K` whose word is negative, else
 /// `N`. The words are plain, non-volatile loads from the context, so reading only up to the first
-/// free one changes nothing. Anything that does not match exactly is left as it is. Returns the
-/// number of chains re-rolled.
-pub fn reroll_searches(module: &Module) -> usize {
+/// free one changes nothing. Anything that does not match exactly, or is shorter than `min_len`
+/// elements, is left as it is. Returns the number of chains re-rolled.
+pub fn reroll_searches(module: &Module, min_len: u64) -> usize {
     let mut chains = Vec::new();
     for f in module.get_functions() {
         for bb in f.get_basic_blocks() {
@@ -186,7 +195,7 @@ pub fn reroll_searches(module: &Module) -> usize {
                     (off, k, last, j) = (x.off, x.k, x.insts[3], j + 4);
                     members.push(x.insts);
                 }
-                if k > 0 || n < 2 {
+                if k > 0 || n < min_len.max(2) {
                     i += 1;
                     continue;
                 }
@@ -199,6 +208,16 @@ pub fn reroll_searches(module: &Module) -> usize {
         return 0;
     }
     let ctx = module.get_context();
+    // The chains kept the queue's render function too big to inline; once they are gone the
+    // inliner folds it into `pdlang_process` and the render loop's register allocation gets worse
+    // (FascinationMachineIII hvcc mode: llvm-mca +3.6% per iteration). Keep it out of line.
+    if let Some(f) = module.get_function(QUEUE_RUN) {
+        let kind = inkwell::attributes::Attribute::get_named_enum_kind_id("noinline");
+        f.add_attribute(
+            inkwell::attributes::AttributeLoc::Function,
+            ctx.create_enum_attribute(kind, 0),
+        );
+    }
     let i32t = ctx.i32_type();
     let helper = module
         .get_function(FIRST_FREE)
@@ -428,6 +447,23 @@ mod tests {
         m
     }
 
+    /// Busy schedules: a 2 ms metro feeding two `pipe`s and a `delay`, so several events wait at
+    /// once; four delays, so the node search is 8 * 4 + 1 = 33 long (above [`REROLL_MIN`]).
+    const BUSY_PD: &str = "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 metro 2;\n\
+                  #X obj 0 0 f;\n#X obj 0 0 + 1;\n#X obj 0 0 pipe 5;\n#X obj 0 0 pipe 3.5;\n\
+                  #X obj 0 0 delay 2;\n#X msg 0 0 -1;\n#X obj 0 0 sig~;\n#X obj 0 0 sig~;\n\
+                  #X obj 0 0 dac~;\n\
+                  #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+                  #X connect 3 0 2 1;\n#X connect 2 0 4 0;\n#X connect 2 0 5 0;\n\
+                  #X connect 2 0 6 0;\n#X connect 6 0 7 0;\n#X connect 4 0 8 0;\n\
+                  #X connect 5 0 9 0;\n#X connect 7 0 9 0;\n#X connect 8 0 10 0;\n\
+                  #X connect 9 0 10 1;\n";
+
+    fn busy_module<'c>(ctx: &'c Context) -> Module<'c> {
+        let patch = pdparse::parse_patch(BUSY_PD).unwrap();
+        crate::build_ctx_module_from_graph_seeded(ctx, "m", &patch, None).unwrap()
+    }
+
     fn selects(m: &Module) -> usize {
         m.get_functions()
             .flat_map(|f| f.get_basic_blocks())
@@ -443,12 +479,12 @@ mod tests {
         let ctx = Context::create();
         let m = delay_module(&ctx);
         let before = selects(&m);
-        let n = reroll_searches(&m);
+        let n = reroll_searches(&m, 2);
         assert!(n >= 2, "a delay's slot and node searches ({} chains)", n);
         assert!(m.verify().is_ok(), "{}", m.verify().unwrap_err());
         assert!(m.get_function(FIRST_FREE).is_some());
         assert!(selects(&m) < before);
-        assert_eq!(reroll_searches(&m), 0);
+        assert_eq!(reroll_searches(&m, 2), 0);
     }
 
     /// The re-rolled loop returns what the chain did: the lowest index with a negative word, else
@@ -485,29 +521,19 @@ mod tests {
         }
     }
 
-    /// Busy schedules (a 2 ms metro feeding `pipe`s and `delay`s, so several events wait at once):
-    /// render the patch on the host JIT at -O2 with and without the re-roll and compare every
-    /// output sample and the whole context after every block.
+    /// [`BUSY_PD`]: render the patch on the host JIT at -O2 with and without the re-roll (every
+    /// chain, the 8-slot ones too) and compare every output sample and the whole context after
+    /// every block.
     #[test]
     fn reroll_keeps_output_and_state() {
-        let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 metro 2;\n\
-                  #X obj 0 0 f;\n#X obj 0 0 + 1;\n#X obj 0 0 pipe 5;\n#X obj 0 0 pipe 3.5;\n\
-                  #X obj 0 0 delay 2;\n#X msg 0 0 -1;\n#X obj 0 0 sig~;\n#X obj 0 0 sig~;\n\
-                  #X obj 0 0 dac~;\n\
-                  #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
-                  #X connect 3 0 2 1;\n#X connect 2 0 4 0;\n#X connect 2 0 5 0;\n\
-                  #X connect 2 0 6 0;\n#X connect 6 0 7 0;\n#X connect 4 0 8 0;\n\
-                  #X connect 5 0 9 0;\n#X connect 7 0 9 0;\n#X connect 8 0 10 0;\n\
-                  #X connect 9 0 10 1;\n";
         let render = |reroll: bool| -> (Vec<u8>, Vec<f32>) {
             let ctx = Context::create();
-            let patch = pdparse::parse_patch(pd).unwrap();
-            let m = crate::build_ctx_module_from_graph_seeded(&ctx, "m", &patch, None).unwrap();
+            let m = busy_module(&ctx);
             let tm = host_tm();
             m.set_triple(&tm.get_triple());
             m.set_data_layout(&tm.get_target_data().get_data_layout());
             if reroll {
-                assert!(reroll_searches(&m) >= 2);
+                assert!(reroll_searches(&m, 2) >= 2);
             }
             m.run_passes(pipeline(2).unwrap(), &tm, PassBuilderOptions::create())
                 .unwrap();
@@ -543,8 +569,22 @@ mod tests {
         assert!(seen.len() > 20, "{} distinct samples", seen.len());
     }
 
-    /// On thumbv7em the -O2 object of a delay patch is smaller with the re-roll; on the host and
-    /// wasm32 `run` leaves the search chains alone (the IR is master's).
+    /// `run` re-rolls only chains of [`REROLL_MIN`] or more: [`BUSY_PD`]'s node searches (33), not
+    /// its 8-slot searches.
+    #[test]
+    fn reroll_skips_short_chains() {
+        let ctx = Context::create();
+        let (all, long) = (
+            reroll_searches(&busy_module(&ctx), 2),
+            reroll_searches(&busy_module(&ctx), REROLL_MIN),
+        );
+        assert!(long > 0 && long < all, "{} of {}", long, all);
+        assert_eq!(all, 2 * long, "one slot and one node search per schedule");
+    }
+
+    /// On thumbv7em `run` re-rolls the searches (fewer selects after -O2) and keeps the queue's
+    /// render function out of line; on the host and wasm32 it leaves the module as the pipeline
+    /// alone does (the IR is master's).
     #[test]
     fn reroll_runs_on_arm_only() {
         let ctx = Context::create();
@@ -556,7 +596,7 @@ mod tests {
                 true,
             ),
         ] {
-            let [m, plain] = [delay_module(&ctx), delay_module(&ctx)];
+            let [m, plain] = [busy_module(&ctx), busy_module(&ctx)];
             for x in [&m, &plain] {
                 x.set_triple(&tm.get_triple());
                 x.set_data_layout(&tm.get_target_data().get_data_layout());
@@ -572,6 +612,13 @@ mod tests {
             );
             if want {
                 assert!(selects(&m) < selects(&plain), "{:?}", tm.get_triple());
+                let kind = inkwell::attributes::Attribute::get_named_enum_kind_id("noinline");
+                let q = m
+                    .get_function(QUEUE_RUN)
+                    .expect("the queue's render stays a function");
+                assert!(q
+                    .get_enum_attribute(inkwell::attributes::AttributeLoc::Function, kind)
+                    .is_some());
             } else {
                 assert_eq!(ir, ir_plain, "{:?}", tm.get_triple());
             }
