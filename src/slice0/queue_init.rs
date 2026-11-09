@@ -733,6 +733,8 @@ fn build_pd_env_init<'ctx>(
             .unwrap();
     }
     let r = 1.0f64 / npts as f64;
+    // Pd's `2 * 3.14159` folded in double, not TAU.
+    #[allow(clippy::approx_constant)]
     let c = 6.28318f64 * r;
     let ip = builder.build_alloca(i32t, "i").unwrap();
     builder.build_store(ip, i32t.const_zero()).unwrap();
@@ -883,7 +885,7 @@ fn build_pd_env_kernel<'ctx>(
     let e = &q.envs[k];
     let w0 = pd_env_base(q, lay, k);
     let npts = i32t.const_int(e.window as u64, false);
-    let rp = if e.period % 64 != 0 {
+    let rp = if !e.period.is_multiple_of(64) {
         e.period + 64 - e.period % 64
     } else {
         e.period
@@ -1118,7 +1120,8 @@ fn build_pd_env_kernel<'ctx>(
         .unwrap();
     let rd = builder.build_float_ext(res, f64t, "rd").unwrap();
     let lg = libm_call_f64(module, builder, "log", rd);
-    let kk = 10.0f64 / 2.302585092994046f64;
+    // `10. / LOGTEN` (x_acoustics.c:10, LOGTEN 2.302585092994046 = the f64 LN_10).
+    let kk = 10.0f64 / std::f64::consts::LN_10;
     let m = builder
         .build_float_mul(lg, f64t.const_float(kk), "m")
         .unwrap();

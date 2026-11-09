@@ -311,9 +311,9 @@ fn hvcc_mode_keeps_refusals() {
     let ctx = Context::create();
     let mut p = pdparse::parse_patch(&h07).unwrap();
     p.compat = pdparse::CompatMode::Hvcc;
-    let e = build_ctx_module_from_graph_seeded(&ctx, "t", &p, None)
-        .err()
-        .expect("refused");
+    let Err(e) = build_ctx_module_from_graph_seeded(&ctx, "t", &p, None) else {
+        panic!("h07 lowers in hvcc mode")
+    };
     assert!(
         e.contains("control that reads a signal is outside the static loadbang schedule"),
         "{}",
@@ -327,8 +327,8 @@ fn hvcc_mode_keeps_refusals() {
     );
     let mut p = pdparse::parse_patch(&h08).unwrap();
     p.compat = pdparse::CompatMode::Hvcc;
-    let e = build_ctx_module_from_graph_seeded(&ctx, "t", &p, None)
-        .err()
-        .expect("refused");
+    let Err(e) = build_ctx_module_from_graph_seeded(&ctx, "t", &p, None) else {
+        panic!("h08 lowers in hvcc mode")
+    };
     assert!(e.contains(crate::control::SIGCTL_THR_OUT_REFUSAL), "{}", e);
 }
