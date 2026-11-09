@@ -38,7 +38,10 @@ use pdlang::slice0::{
     build_ctx_module_from_graph_opts, build_module_from_graph_opts, DEFAULT_MAX_SR,
     DEFAULT_MAX_SR_ARM,
 };
-use pdlang::{emit_arm_object, emit_native_object, emit_object_for_triple, init_all_targets};
+use pdlang::{
+    emit_arm_object_opt, emit_native_object_opt, emit_object_for_triple_opt, init_all_targets,
+    midend,
+};
 use pdlang::{pdparse, pdtree};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -222,6 +225,20 @@ fn dev(args: &[String]) -> u8 {
     }
 }
 
+/// Remove every `-O0..-O3` from `args`; the last one is the mid-end level, else
+/// [`midend::DEFAULT_LEVEL`] (cycle 113, B114).
+fn split_opt_level(args: &[String]) -> (Vec<String>, u8) {
+    let mut level = midend::DEFAULT_LEVEL;
+    let mut rest = Vec::with_capacity(args.len());
+    for a in args {
+        match a.as_str() {
+            "-O0" | "-O1" | "-O2" | "-O3" => level = a.as_bytes()[2] - b'0',
+            _ => rest.push(a.clone()),
+        }
+    }
+    (rest, level)
+}
+
 /// Parse the patch, print the parse dump, lower it through the graph walk
 /// (`ctx_abi`: the persistent-state ABI module instead of `pdlang_render`),
 /// verify, emit the object for `target`, then print the `.ll` (after emission, so
@@ -250,6 +267,8 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
             return EXIT_USAGE;
         }
     };
+    // Cycle 113 (B114): `-O0..-O3`, anywhere in the argv, as the public driver; default -O2.
+    let (args, opt) = split_opt_level(&args);
     let default_sr = match target {
         Target::Arm => DEFAULT_MAX_SR_ARM,
         _ => DEFAULT_MAX_SR,
@@ -326,11 +345,16 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
     println!("== graph-walk module verified OK ==");
 
     let emit = match target {
-        Target::Native => emit_native_object(&module, &obj),
-        Target::Wasm => {
-            emit_object_for_triple(&module, &obj, "wasm32-unknown-unknown", "generic", "")
-        }
-        Target::Arm => emit_arm_object(&module, &obj),
+        Target::Native => emit_native_object_opt(&module, &obj, opt),
+        Target::Wasm => emit_object_for_triple_opt(
+            &module,
+            &obj,
+            "wasm32-unknown-unknown",
+            "generic",
+            "",
+            opt,
+        ),
+        Target::Arm => emit_arm_object_opt(&module, &obj, opt),
     };
     match emit {
         Ok(triple) => println!(
