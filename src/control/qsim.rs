@@ -814,6 +814,53 @@ impl<'a> QSim<'a> {
                 _ => Err(cerr(n, &format!("`__random` has no inlet {}", inlet))),
             };
         }
+        // Cycle 116 (w1-pdrandom, D2): Pd's `random` (`pdrandom.rs`) on the queue: two cells, `x_state` (u32 bits,
+        // one of `rand_cells`) and `x_f` (f32) right after it; its state starts at the box's `random_seed_map` entry.
+        // A run-time `seed` value is refused (QUEUE_VALUE_REFUSAL); a run-time range is stored.
+        if nm == PD_RANDOM {
+            let org = self.origin.get(&node).map(|o| o.0).unwrap_or(node);
+            let init = match self.rand_init.get(&org) {
+                Some(s) => *s,
+                None => return Err(cerr(n, QUEUE_OBJ_REFUSAL)),
+            };
+            let c = match self.cell_of.get(&node) {
+                Some(c) => *c,
+                None => {
+                    let f0 = n.args.first().and_then(|a| a.as_num()).unwrap_or(0.0) as f32;
+                    let c = self.cell(node, f32::from_bits(init));
+                    self.rand_cells.push(c);
+                    self.cells.push(f0);
+                    c
+                }
+            };
+            let pm: Vec<PdAtom<QV>> = msg
+                .iter()
+                .map(|a| match a {
+                    QAtom::F(v) => PdAtom::F(v.clone()),
+                    QAtom::Bang => PdAtom::Bang,
+                    QAtom::Sym(s) => PdAtom::Sym(s.clone()),
+                })
+                .collect();
+            return match pd_random_msg(inlet, &pm, QV::K(0.0)) {
+                PdRandomMsg::Draw(f) => {
+                    if let Some(f) = f {
+                        self.push(out, QStmt::Store(c + 1, f))?;
+                    }
+                    let v = self.let_(out, QE::PdRand(c))?;
+                    self.emit(node, 0, &[QAtom::F(v)], out, depth)
+                }
+                PdRandomMsg::Seed(QV::K(f)) => self.push(
+                    out,
+                    QStmt::SetBits {
+                        cell: c,
+                        bits: pd_random_seed_of(f),
+                    },
+                ),
+                PdRandomMsg::Seed(QV::L(_)) => Err(cerr(n, QUEUE_VALUE_REFUSAL)),
+                PdRandomMsg::SetRange(f) => self.push(out, QStmt::Store(c + 1, f)),
+                PdRandomMsg::Ignore => Ok(()),
+            };
+        }
         // Cycle 73 (w1-fm9, B-OP5 step 9, quotes fm9-cycle73 [C3] [C4]): libs/pd/tabread.pd on the run-time queue,
         // for a READ-ONLY table (no `tabwrite` in the patch, [`queue_tabread`]). `__tablen` (tabread.pd's `symbol $1`
         // -> `table $1 length` -> system) outputs `(float) hTable_getLength` of the creation-arg table; `__tabread`

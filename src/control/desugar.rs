@@ -1511,7 +1511,7 @@ pub(super) fn expand_values(
         if rounds > 10_000 {
             return Err(cerr(&x, "value-object expansion does not terminate"));
         }
-        let t = expansion(&x, has_input)?.expect("value objects expand");
+        let t = expansion_mode(&x, has_input, p.compat.follows_pd())?.expect("value objects expand");
         let org = origin
             .get(&x.index)
             .cloned()

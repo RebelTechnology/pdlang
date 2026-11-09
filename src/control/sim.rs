@@ -43,6 +43,8 @@ pub(super) struct Sim<'a> {
     /// Cycle 63 (B54): each user `random` box's build-seeded initial state ([`random_seed_map`] of the
     /// patch as given; empty without `--random-seed`): an output before any `seed` starts from it.
     pub(super) rand_init: HashMap<usize, u32>,
+    /// Cycle 116 (w1-pdrandom): each pd-mode `random`'s `x_f` once a message set it (absent: the creation arg).
+    pub(super) pd_rand_f: HashMap<usize, f32>,
     /// Cycle 44: per `list store`, which elements of `o->list` are symbols whose
     /// STRINGS live in `o->list`'s own buffer (the cold inlet's `msg_copy`); a
     /// rebuild that keeps one of them reads freed memory in hvcc.
@@ -1147,6 +1149,39 @@ impl<'a> Sim<'a> {
                 }
                 _ => Err(cerr(n, &format!("`__random` has no inlet {}", inlet))),
             }
+        } else if nm == PD_RANDOM {
+            // Cycle 116 (w1-pdrandom, D2): Pd's `random` (x_misc.c:57-89, `pdrandom.rs`). Its state starts at the
+            // box's `random_seed_map` entry (every box has one in the pd modes), its range at the creation arg.
+            let pm: Vec<PdAtom<f32>> = msg.iter().map(pd_atom_of).collect();
+            let st0 = match self.rand_state.get(&node) {
+                Some(s) => *s,
+                None => match self
+                    .syn_origin
+                    .get(&node)
+                    .and_then(|o| self.rand_init.get(&o.0))
+                {
+                    Some(s) => *s,
+                    None => return Err(cerr(n, "internal: a pd-mode `random` without its state")),
+                },
+            };
+            let f0 = *self.pd_rand_f.get(&node).unwrap_or(&(num(0) as f32));
+            match pd_random_msg(inlet, &pm, 0.0f32) {
+                PdRandomMsg::Draw(f) => {
+                    let f = f.unwrap_or(f0);
+                    let (st, v) = pd_random_step(st0, f);
+                    self.rand_state.insert(node, st);
+                    self.pd_rand_f.insert(node, f);
+                    self.emit(node, 0, &[MAtom::F(v)], cur, ops, depth)?;
+                }
+                PdRandomMsg::Seed(f) => {
+                    self.rand_state.insert(node, pd_random_seed_of(f));
+                }
+                PdRandomMsg::SetRange(f) => {
+                    self.pd_rand_f.insert(node, f);
+                }
+                PdRandomMsg::Ignore => {}
+            }
+            Ok(true)
         } else {
             Err(cerr(n, "unknown heavy primitive"))
         }
@@ -1528,6 +1563,9 @@ pub(super) fn print_only_nodes(
                     // Cycle 47: `__random` outputs a fresh float on inlet 0 (any
                     // message) and ignores a non-float on inlet 1 (`msg_isFloat`).
                     || n.name == HV_RANDOM
+                    // Cycle 116 (w1-pdrandom): Pd's `random` takes `seed` and ignores other symbols; it
+                    // outputs only floats.
+                    || n.name == PD_RANDOM
                     // Cycle 50: `__tabread` drops a non-float on inlet 0 and takes a symbol on
                     // inlet 1 (`set`), outputting only floats; `__tabwrite` takes a symbol on
                     // inlet 2 and never sends; the length source outputs one float.

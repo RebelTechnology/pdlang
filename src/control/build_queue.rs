@@ -46,6 +46,7 @@ fn map_qe(e: &QE, f: &dyn Fn(u32) -> QV) -> QE {
         QE::Ceil(a) => QE::Ceil(map_qv(a, f)),
         QE::Un(op, a) => QE::Un(*op, map_qv(a, f)),
         QE::Rand(c) => QE::Rand(*c),
+        QE::PdRand(c) => QE::PdRand(*c),
         QE::TabRead(t, a) => QE::TabRead(*t, map_qv(a, f)),
     }
 }
@@ -1129,7 +1130,8 @@ fn build_queue_with(
         span(&mut ext, *c, 4);
     }
     for c in &sim.rand_cells {
-        span(&mut ext, *c, 1);
+        // Cycle 116 (w1-pdrandom): a pd-mode `random` has its `x_f` cell after the state.
+        span(&mut ext, *c, if patch.compat.follows_pd() { 2 } else { 1 });
     }
     for s in &snaps {
         span(&mut ext, s.cell, 1);

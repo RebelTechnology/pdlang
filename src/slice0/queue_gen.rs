@@ -718,6 +718,70 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                             b.build_float_mul(fl, f32t.const_float(k as f64), "rnd.v")
                                 .unwrap()
                         }
+                        // Cycle 116 (w1-pdrandom, D2): Pd's random_bang (x_misc.c:67-77) on x_state (cell c, u32)
+                        // and x_f (cell c + 1, f32), `crate::control::pd_random_step` in IR. The range is
+                        // trunc(x_f) for 1 <= x_f < 2^31, else 1 (gcc x86-64's cvttss2si gives INT_MIN out of
+                        // range, which `n < 1` maps to 1); the product is in double, as Pd's.
+                        QE::PdRand(c) => {
+                            let p = qwc(b, self.base, self.lay.cells + *c as usize, "prnd.p");
+                            let pf = qwc(b, self.base, self.lay.cells + *c as usize + 1, "prnd.pf");
+                            let st = b.build_load(i32t, p, "prnd.s").unwrap().into_int_value();
+                            let xf = b.build_load(f32t, pf, "prnd.f").unwrap().into_float_value();
+                            let ge1 = b
+                                .build_float_compare(
+                                    inkwell::FloatPredicate::OGE,
+                                    xf,
+                                    f32t.const_float(1.0),
+                                    "prnd.ge1",
+                                )
+                                .unwrap();
+                            let lt = b
+                                .build_float_compare(
+                                    inkwell::FloatPredicate::OLT,
+                                    xf,
+                                    f32t.const_float(2_147_483_648.0),
+                                    "prnd.lt",
+                                )
+                                .unwrap();
+                            let ok = b.build_and(ge1, lt, "prnd.ok").unwrap();
+                            // Clamp first so fptosi never sees an out-of-range value (poison).
+                            let xs = b
+                                .build_select(ok, xf, f32t.const_float(1.0), "prnd.xs")
+                                .unwrap()
+                                .into_float_value();
+                            let range = b
+                                .build_float_to_signed_int(xs, i32t, "prnd.range")
+                                .unwrap();
+                            let s = b
+                                .build_int_add(
+                                    b.build_int_mul(st, i32t.const_int(472_940_017, false), "prnd.m")
+                                        .unwrap(),
+                                    i32t.const_int(832_416_023, false),
+                                    "prnd.new",
+                                )
+                                .unwrap();
+                            b.build_store(p, s).unwrap();
+                            let rd = b
+                                .build_signed_int_to_float(range, f64t, "prnd.rd")
+                                .unwrap();
+                            let sd = b.build_unsigned_int_to_float(s, f64t, "prnd.sd").unwrap();
+                            let pr = b.build_float_mul(rd, sd, "prnd.pr").unwrap();
+                            let sc = b
+                                .build_float_mul(pr, f64t.const_float(1.0 / 4_294_967_296.0), "prnd.sc")
+                                .unwrap();
+                            let nv = b.build_float_to_signed_int(sc, i32t, "prnd.nv").unwrap();
+                            let over = b
+                                .build_int_compare(inkwell::IntPredicate::SGE, nv, range, "prnd.over")
+                                .unwrap();
+                            let rm1 = b
+                                .build_int_sub(range, i32t.const_int(1, false), "prnd.rm1")
+                                .unwrap();
+                            let nv = b
+                                .build_select(over, rm1, nv, "prnd.cl")
+                                .unwrap()
+                                .into_int_value();
+                            b.build_signed_int_to_float(nv, f32t, "prnd.v").unwrap()
+                        }
                         // Cycle 73 (w1-fm9): hTable_getBuffer(t)[(hv_uint32_t) f] of a read-only table: a
                         // private constant global (not state); reached only under QCond::TabIn (in range).
                         QE::TabRead(t, x) => {
