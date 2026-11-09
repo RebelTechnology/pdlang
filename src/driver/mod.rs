@@ -24,7 +24,10 @@ use inkwell::OptimizationLevel;
 use opts::{Action, Options, Parsed, Target};
 use pdlang::pdtree::{self, LoadError, LoadInfo, PdFile};
 use pdlang::slice0::{build_ctx_module_from_graph_opts, DEFAULT_MAX_SR, DEFAULT_MAX_SR_ARM};
-use pdlang::{emit_arm_object, emit_native_object, emit_object_for_triple, init_all_targets};
+use pdlang::{
+    emit_arm_object_opt, emit_native_object_opt, emit_object_for_triple_opt, init_all_targets,
+    midend,
+};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -181,9 +184,10 @@ fn report(ds: &[Diagnostic], json: bool, err: &mut dyn Write) {
     }
 }
 
-/// The TargetMachine `emit_*_object` use for `target`, with the module stamped for it (for the
-/// outputs `lib.rs` has no function for: assembly, bitcode, textual IR).
-fn stamp(module: &Module, target: Target) -> Result<TargetMachine, String> {
+/// The TargetMachine `emit_*_object` use for `target`, with the module stamped for it and the
+/// mid-end run at `opt` (for the outputs `lib.rs` has no function for: assembly, bitcode, textual
+/// IR). Call it once per module: the pipeline changes the module.
+fn stamp(module: &Module, target: Target, opt: u8) -> Result<TargetMachine, String> {
     let (triple, cpu, features, level, reloc) = match target {
         Target::Native => (
             TargetMachine::get_default_triple(),
@@ -213,14 +217,20 @@ fn stamp(module: &Module, target: Target) -> Result<TargetMachine, String> {
         .ok_or_else(|| "could not create the target machine".to_string())?;
     module.set_triple(&triple);
     module.set_data_layout(&tm.get_target_data().get_data_layout());
+    midend::run(module, &tm, opt)?;
     Ok(tm)
 }
 
-/// Stamp the module for `target` and run the target's code generator once, so the IR printed
-/// afterwards carries what code generation adds (the `target-features` attributes): the same text
-/// `render-emit-ctx*` writes to its `.ll`.
-fn prepare_ir(module: &Module, target: Target) -> Result<(), String> {
-    let tm = stamp(module, target)?;
+/// The mid-end level of a compile: `-O<n>`, or [`midend::DEFAULT_LEVEL`] without one.
+fn opt_level(o: &Options) -> u8 {
+    o.opt_level.unwrap_or(midend::DEFAULT_LEVEL)
+}
+
+/// Stamp the module for `target`, run the mid-end at `opt`, then the target's code generator
+/// once, so the IR printed afterwards is the optimised IR and carries what code generation adds
+/// (the `target-features` attributes): the same text `render-emit-ctx*` writes to its `.ll`.
+fn prepare_ir(module: &Module, target: Target, opt: u8) -> Result<(), String> {
+    let tm = stamp(module, target, opt)?;
     tm.write_to_memory_buffer(module, FileType::Object)
         .map(|_| ())
         .map_err(|e| format!("could not generate code: {}", e))
@@ -541,14 +551,15 @@ fn emit_all(
         None => None,
     };
 
+    let opt = opt_level(o);
     match &dest.main {
         None => {
             // Standard output: `-S` only (the option parser checked it).
             let text = if o.emit_llvm {
-                prepare_ir(module, o.target)?;
+                prepare_ir(module, o.target, opt)?;
                 module.print_to_string().to_string()
             } else {
-                let tm = stamp(module, o.target)?;
+                let tm = stamp(module, o.target, opt)?;
                 let buf = tm
                     .write_to_memory_buffer(module, FileType::Assembly)
                     .map_err(|e| format!("could not generate assembly: {}", e))?;
@@ -564,31 +575,32 @@ fn emit_all(
             staged.push(s);
             match (o.action, o.emit_llvm) {
                 (Action::Object, false) => match o.target {
-                    Target::Native => emit_native_object(module, &tmp),
-                    Target::Wasm => emit_object_for_triple(
+                    Target::Native => emit_native_object_opt(module, &tmp, opt),
+                    Target::Wasm => emit_object_for_triple_opt(
                         module,
                         &tmp,
                         "wasm32-unknown-unknown",
                         "generic",
                         "",
+                        opt,
                     ),
-                    Target::Arm => emit_arm_object(module, &tmp),
+                    Target::Arm => emit_arm_object_opt(module, &tmp, opt),
                 }
                 .map(|_| ())
                 .map_err(|e| format!("could not generate code: {}", e))?,
                 (Action::Object, true) => {
-                    prepare_ir(module, o.target)?;
+                    prepare_ir(module, o.target, opt)?;
                     if !module.write_bitcode_to_path(&tmp) {
                         return Err(format!("cannot write bitcode to '{}'", path));
                     }
                 }
                 (Action::Assembly, false) => {
-                    let tm = stamp(module, o.target)?;
+                    let tm = stamp(module, o.target, opt)?;
                     tm.write_to_file(module, FileType::Assembly, &tmp)
                         .map_err(|e| format!("could not generate assembly: {}", e))?;
                 }
                 (Action::Assembly, true) => {
-                    prepare_ir(module, o.target)?;
+                    prepare_ir(module, o.target, opt)?;
                     std::fs::write(&tmp, module.print_to_string().to_string().as_bytes())
                         .map_err(|e| format!("cannot write '{}': {}", path, e))?;
                 }

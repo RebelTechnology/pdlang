@@ -523,6 +523,12 @@ fn build_env_init<'ctx>(
     builder.build_store(ip, i32t.const_zero()).unwrap();
     builder.build_store(sp, f32t.const_float(0.0)).unwrap();
     let wn = i32t.const_int(e.window as u64, false);
+    // Window 1: the Hann divisor (0) lives in a slot read by a volatile load (see `arg` below).
+    let den_slot = (e.window <= 1).then(|| {
+        let dp = builder.build_alloca(f32t, "env.den").unwrap();
+        builder.build_store(dp, f32t.const_float(0.0)).unwrap();
+        dp
+    });
     builder.build_unconditional_branch(l1).unwrap();
     builder.position_at_end(l1);
     let i = builder
@@ -541,6 +547,23 @@ fn build_env_init<'ctx>(
         .unwrap();
     let a32 = builder.build_float_trunc(a64, f32t, "a32").unwrap();
     let den = f32t.const_float(((e.window as i64 - 1) as f32) as f64);
+    // Cycle 114 (w1-midend, B114): window 1 (env~ 0 / env~ -5 after the clamp) divides 0 by 0. hvcc does that 0/0 at
+    // run time, so the weight is the target's default NaN (x86-64 and wasm32 under wasmtime: sign set, `-nan`).
+    // LLVM may fold a constant 0/0 to a NaN of either sign, and the mid-end does (`+nan`); a volatile load of the
+    // divisor keeps the division at run time on every target and at every level.
+    let den = if let Some(dp) = den_slot {
+        let dv = builder
+            .build_load(f32t, dp, "env.den.v")
+            .unwrap()
+            .into_float_value();
+        dv.as_instruction()
+            .expect("load")
+            .set_volatile(true)
+            .unwrap();
+        dv
+    } else {
+        den
+    };
     let arg = builder.build_float_div(a32, den, "arg").unwrap();
     let c = libm_call_f32(module, builder, f32t, "cosf", &[arg]);
     let omc = builder

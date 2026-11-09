@@ -239,34 +239,50 @@ fn default_output_is_named_after_the_input_in_the_current_directory() {
     );
 }
 
+/// Every -O level and -g is accepted silently. Without -O the driver optimises at -O2 (cycle 113,
+/// docs/CLI.md); -g changes nothing.
 #[test]
-fn flags_are_accepted_silently_and_change_nothing() {
+fn flags_are_accepted_silently() {
     let d = Dir::new("flags");
     let pd = d.write("hello.pd", HELLO);
     let base = d.p("base.o");
     assert_eq!(drive(&[&pd, "-o", &base]).0, 0);
     let want = std::fs::read(&base).unwrap();
-    let sets: [&[&str]; 6] = [
-        &["-O0"],
-        &["-O1"],
-        &["-O2"],
-        &["-O3"],
-        &["-g"],
-        &["-O2", "-g"],
+    let sets: [(&[&str], bool); 6] = [
+        (&["-O0"], false),
+        (&["-O1"], false),
+        (&["-O2"], true),
+        (&["-O3"], false),
+        (&["-g"], true),
+        (&["-O2", "-g"], true),
     ];
-    for (i, extra) in sets.iter().enumerate() {
+    for (i, (extra, same)) in sets.iter().enumerate() {
         let o = d.p(&format!("f{}.o", i));
         let mut a = vec![pd.as_str(), "-o", o.as_str()];
         a.extend(extra.iter().copied());
         let (rc, out, err) = drive(&a);
         assert_eq!((rc, out.as_str(), err.as_str()), (0, "", ""), "{:?}", extra);
-        assert_eq!(
-            std::fs::read(&o).unwrap(),
-            want,
-            "{:?} changed the object",
-            extra
-        );
+        if *same {
+            assert_eq!(
+                std::fs::read(&o).unwrap(),
+                want,
+                "{:?} changed the object",
+                extra
+            );
+        }
     }
+}
+
+/// -O0 runs no mid-end: the printed IR still has the lowering's allocas; -O2's has none.
+#[test]
+fn o0_ir_keeps_allocas_and_o2_ir_has_none() {
+    let d = Dir::new("olevels");
+    let pd = d.write("hello.pd", HELLO);
+    let (rc0, ir0, _) = drive(&["-S", "-emit-llvm", "-O0", "-o", "-", &pd]);
+    let (rc2, ir2, _) = drive(&["-S", "-emit-llvm", "-O2", "-o", "-", &pd]);
+    assert_eq!((rc0, rc2), (0, 0));
+    assert!(ir0.contains(" = alloca "), "-O0 IR has allocas");
+    assert!(!ir2.contains(" = alloca "), "-O2 IR has no allocas");
 }
 
 #[test]
