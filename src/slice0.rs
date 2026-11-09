@@ -781,3 +781,7 @@ mod pdline_cycle107_tests;
 /// (docs/DESIGN-pd-ticks.md "`print` time as built").
 #[cfg(test)]
 mod pdprint_cycle109_tests;
+
+// Cycle 122 (w2-pdlop, D2): lop~ / hip~ under -fcompat=libpd / pdlang are Pd's siglop / sighip, bit for bit.
+#[cfg(test)]
+mod pdlop_cycle122_tests;
