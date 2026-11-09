@@ -24,7 +24,7 @@ Everything is measured by the SNR-cluster oracle, never assumed.
 - G6 vanilla Pd compliance: every patch vanilla accepts, matching libpd in pdlib / pdlang mode.
 - C1 oracle per target and per mode, never bitwise (hvcc mode vs hvcc; pdlib / pdlang vs libpd).
 - C2 every change passes the gates. C3 hvcc-mode output moves only for a measured hvcc-parity fix.
-- C4 fast-math opt-in per kernel. C5 never refuse a form forever because hvcc lacks it.
+- C4 no fast-math unless a kernel or the user's `-ffast-math` opts in. C5 never refuse a form forever because hvcc lacks it.
 - C6 honesty: only measured results count; unknowns are reported as unknown.
 
 ## 3. Project rules
