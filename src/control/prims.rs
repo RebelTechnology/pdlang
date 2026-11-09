@@ -378,6 +378,78 @@ pub(super) fn table_resolves(n: &Node, defs: &[TableDef]) -> bool {
         None => false,
     }
 }
+
+// ---- cycle 122 (w3-tablelist, D2 library cause 4): a list sent to a table's name ----
+//
+// Pd binds every `table` / `#X array` to its name; `garray_list` (g_array.c, `class_addlist`) writes a list sent
+// there: the first atom is the start index (`int firstindex = atom_getfloat(argv)`), the rest go in from it, a
+// negative start drops that many values, the end of the array clips. hvcc's `table` has no receiver (pd2hv
+// PdTableObject: a `table` IR object with no name binding), so in hvcc mode such a send reaches nothing (unchanged).
+
+/// Cycle 122: a list sent at run time to a table's name, refused in libpd / pdlang mode.
+pub const PD_TABLIST_RUNTIME_REFUSAL: &str = "a list sent to a table's name at run time or with a run-time value \
+     (Pd's garray_list) is not supported in libpd / pdlang mode (only a list of constants at load)";
+/// Cycle 122: a table name that also has an in-patch receive (Pd's bind order decides who goes first).
+pub const PD_TABLIST_ORDER_REFUSAL: &str = "a list sent to a name that is both a table and a `receive` \
+     (Pd's bind order) is not supported in libpd / pdlang mode";
+/// Cycle 122: a start index C's `(int)` conversion leaves undefined.
+pub const PD_TABLIST_INDEX_REFUSAL: &str = "a list sent to a table's name with a non-finite or out-of-range \
+     start index (undefined in Pd's garray_list) is not supported";
+/// Cycle 122 (queue path): a load-time write after a run-time read of the same table at load.
+pub const PD_TABLIST_READ_REFUSAL: &str = "a list written to a table at load after a run-time read of that \
+     table at load is not supported in libpd / pdlang mode";
+
+/// Cycle 122: Pd's `garray_list` on `tab`: `first` is the start index atom, `vals` the values after it. Writes
+/// nothing for a start past the end or a negative start that drops every value.
+pub(super) fn pd_garray_list(tab: &mut [f32], first: f32, vals: &[f32]) -> Result<(), &'static str> {
+    if !first.is_finite() || (first as f64) <= -2147483649.0 || (first as f64) >= 2147483648.0 {
+        return Err(PD_TABLIST_INDEX_REFUSAL);
+    }
+    // C's `(int)` truncates toward zero, as Rust's `as`.
+    let mut fi = first as i64;
+    let mut v = vals;
+    if fi < 0 {
+        let skip = (-fi) as usize;
+        if skip >= v.len() {
+            return Ok(());
+        }
+        v = &v[skip..];
+        fi = 0;
+    }
+    let fi = fi as usize;
+    if fi >= tab.len() {
+        return Ok(());
+    }
+    let k = v.len().min(tab.len() - fi);
+    tab[fi..fi + k].copy_from_slice(&v[..k]);
+    Ok(())
+}
+
+/// Cycle 122: the static / timed simulation's view of a message sent to a table's name: `Some((first, vals))`
+/// when Pd's `garray_list` writes it (a list of at least two atoms, an explicit `list` selector dropped; a
+/// symbol element reads as 0, `atom_getfloat`). A bang, a single float or a message with another selector
+/// writes nothing (a selector is a `garray` method, not modelled here).
+pub(super) fn pd_table_list_atoms(msg: &[MAtom]) -> Option<(f32, Vec<f32>)> {
+    let atoms = match msg {
+        [MAtom::Sym(s), rest @ ..] if s == "list" => rest,
+        _ => msg,
+    };
+    let first = match atoms.first() {
+        Some(MAtom::F(v)) => *v,
+        _ => return None,
+    };
+    if atoms.len() < 2 {
+        return None;
+    }
+    let vals = atoms[1..]
+        .iter()
+        .map(|a| match a {
+            MAtom::F(v) => *v,
+            _ => 0.0,
+        })
+        .collect();
+    Some((first, vals))
+}
 /// Cycle 44: the `hvListType` names (`HvControlList.h:26-33`) a `list` sub-selector
 /// may spell (`ControlList.get_C_init`: `HV_LIST_<type.upper()>`).
 pub(super) const LIST_TYPES: [&str; 6] = ["append", "prepend", "split", "store", "trim", "length"];
