@@ -449,8 +449,9 @@ mod tests {
             vec!["the values are: hvcc, libpd and pdlang (the default)"]
         );
         assert!(HELP.contains("-fcompat=<hvcc|libpd|pdlang>"));
-        assert!(HELP
-            .contains("pdlang\n                          (the default: libpd mode with faster kernels"));
+        assert!(HELP.contains(
+            "pdlang\n                          (the default: libpd mode with faster kernels"
+        ));
     }
 
     /// Cycle 119 (B121): the old name of the libpd mode has no alias, so it is an unknown value like any other.
