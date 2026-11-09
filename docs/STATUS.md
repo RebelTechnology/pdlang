@@ -238,6 +238,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `vd~` / `delread4~` as Pd's `sigvd_perform`; a delay reader's DSP order against its `delwrite~` in sub-patches and abstractions | PASS |
 | `metro` as Pd's: a missing or <= 0 period is 1 ms, exact ms, output before the re-arm (a period or `stop` from its own output applies at once) | PASS |
 | `timer` as Pd's: the logical time of the triggering clock | PASS |
+| `vcf~` as Pd's `sigvcf_perform`: no centre clamp, Pd's cosine table, q clamped to [0, 1e19] by a message, the block-end state flush | PASS |
 
 ## Rollup
 
