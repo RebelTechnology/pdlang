@@ -6,7 +6,8 @@
 
 Prints, in order: each tier / leg verdict line (`...: PASS`, `... tier: PASS`,
 `SWEEP PASS`, `test result:`), a report-only pdref run's band counts, the gated
-pdref leg's per-mode counts and FELL / MISSING rows, every failing cargo test name, the `failures:`
+pdref leg's per-mode counts and FELL / MISSING rows, the driven OWL library leg's (plibpd, cycle 122) tallies
+and FELL / TRACE / NEWERR / MISSING rows, every failing cargo test name, the `failures:`
 details (panic location and message), compiler / clippy `error` blocks (first
 lines), sweep rows whose verdict is not ok/pass, and the `CI FAIL:` line. The raw
 log is never echoed, so a gate run costs a screen of context, not thousands of
