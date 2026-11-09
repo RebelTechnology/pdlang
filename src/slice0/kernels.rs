@@ -462,7 +462,10 @@ pub(super) fn pd_osc_split<'ctx>(
 ) -> (IntValue<'ctx>, IntValue<'ctx>) {
     let m11 = i32t.const_int(2047, false);
     if pd_osc_1word(module) {
-        return (pd_osc1_inc(builder, f32t, i32t, x43, wide), i32t.const_zero());
+        return (
+            pd_osc1_inc(builder, f32t, i32t, x43, wide),
+            i32t.const_zero(),
+        );
     }
     if wide {
         let i64t = i32t.get_context().i64_type();
@@ -629,20 +632,24 @@ pub(super) fn pd_osc_step<'ctx>(
     inc: IntValue<'ctx>,
     steplo: IntValue<'ctx>,
 ) -> FloatValue<'ctx> {
-    let hi = builder
-        .build_load(i32t, phase_ptr, "pdosc_phase")
-        .unwrap()
-        .into_int_value();
     // Cycle 113 (osc-1word, [`PD_OSC1_MD`]): hvcc's 1-word phase (word 0 only, no block-end
     // rounding): out = Pd's lerp at it, then phase += inc mod 2^32.
     if pd_osc_1word(module) {
         let _ = steplo;
+        let hi = builder
+            .build_load(i32t, phase_ptr, "pdosc_phase")
+            .unwrap()
+            .into_int_value();
         let out = pd_osc_out(module, builder, f32t, i32t, hi, i32t.const_zero());
         let next = builder.build_int_add(hi, inc, "pdosc1_next").unwrap();
         builder.build_store(phase_ptr, next).unwrap();
         return out;
     }
     let lop = pd_osc_word(builder, i32t, phase_ptr, 1, "pdosc_lop");
+    let hi = builder
+        .build_load(i32t, phase_ptr, "pdosc_phase")
+        .unwrap()
+        .into_int_value();
     let lo = builder
         .build_load(i32t, lop, "pdosc_plo")
         .unwrap()
@@ -727,7 +734,13 @@ pub(super) fn pd_osc_out<'ctx>(
     let ms = builder
         .build_left_shift(m, i32t.const_int(11, false), "pdosc_ms")
         .unwrap();
-    let fr = builder.build_or(ms, lo, "pdosc_fr").unwrap();
+    // Cycle 113 (osc-1word): a constant-zero `lo` (the 1-word phase) needs no `or` (no mid-end
+    // pass folds it); pdlib's `lo` is a load, so its IR is unchanged.
+    let fr = if lo.is_const() && lo.get_zero_extended_constant() == Some(0) {
+        ms
+    } else {
+        builder.build_or(ms, lo, "pdosc_fr").unwrap()
+    };
     let frf = builder
         .build_unsigned_int_to_float(fr, f32t, "pdosc_frf")
         .unwrap();

@@ -711,7 +711,11 @@ fn osc1word_ir_is_pdlang_only() {
     for text in [&osc, &sig] {
         let pl = ir(text, CompatMode::Pdlang);
         assert!(pl.contains(kernels::PD_OSC1_MD), "{}", pl);
-        assert!(pl.contains("pdosc1_next") && !pl.contains("pdosc_cnt1"), "{}", pl);
+        assert!(
+            pl.contains("pdosc1_next") && !pl.contains("pdosc_cnt1"),
+            "{}",
+            pl
+        );
         let pd = ir(text, CompatMode::Pdlib);
         assert!(!pd.contains(kernels::PD_OSC1_MD) && pd.contains("pdosc_cnt1"));
         let h = ir(text, CompatMode::Hvcc);
@@ -737,7 +741,13 @@ fn osc1word_matches_the_1word_reference() {
                 &[(0, 1), (1, 2), (2, 3)],
             ),
             to_dac(
-                &["loadbang", "metro 10", &format!("msg {}", f), "osc~ 0", "dac~"],
+                &[
+                    "loadbang",
+                    "metro 10",
+                    &format!("msg {}", f),
+                    "osc~ 0",
+                    "dac~",
+                ],
                 &[(0, 1), (1, 2), (2, 3), (3, 4)],
             ),
         ];
@@ -749,7 +759,11 @@ fn osc1word_matches_the_1word_reference() {
     for &(f, sr) in HIGH {
         let text = to_dac(&[&format!("sig~ {}", f), "osc~", "dac~"], &[(0, 1), (1, 2)]);
         let got = left(&jit(&text, CompatMode::Pdlang, sr, n / 64));
-        assert_bits(&got, &osc1_ref(&|_| f, sr, n), &format!("sig~ {} @{}", f, sr));
+        assert_bits(
+            &got,
+            &osc1_ref(&|_| f, sr, n),
+            &format!("sig~ {} @{}", f, sr),
+        );
     }
 }
 
@@ -768,7 +782,11 @@ fn osc1word_is_pdlib_above_sr_over_512_and_drifts_below() {
     for &(f, sr) in CASES {
         let text = to_dac(&[&format!("osc~ {}", f), "dac~"], &[(0, 1)]);
         let a = left(&jit(&text, CompatMode::Pdlang, sr, n / 64));
-        assert_bits(&a, &pd_osc_ref(&|_| f, sr, n), &format!("osc~ {} @{}", f, sr));
+        assert_bits(
+            &a,
+            &pd_osc_ref(&|_| f, sr, n),
+            &format!("osc~ {} @{}", f, sr),
+        );
     }
     for &(f, sr) in LOW {
         assert!((f.abs() as f64) < sr / 512.0);
