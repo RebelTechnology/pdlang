@@ -99,11 +99,11 @@ pub use pdrandom::*;
 /// Cycle 117 (w2-pdmetro, D2): Pd's `metro` and `timer` for `-fcompat=pdlib` / `pdlang`.
 mod pdmetro;
 pub use pdmetro::*;
-#[cfg(test)]
-mod pdmetro_cycle117_tests;
 /// Cycle 85 (w1-init): B95 / B58, the symbolatom text, `until <arg>`.
 #[cfg(test)]
 mod hvinit_cycle85_tests;
+#[cfg(test)]
+mod pdmetro_cycle117_tests;
 #[cfg(test)]
 mod pdrandom_cycle116_tests;
 

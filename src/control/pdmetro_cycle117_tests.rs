@@ -64,7 +64,13 @@ fn timer_value_is_ms_of_logical_time() {
 /// No argument and a period <= 0 run every 1 ms in Pd (hvcc: 1000 ms, one sample), at 48 and 44.1 kHz.
 #[test]
 fn pd_metro_period_rule_on_the_queue() {
-    for (arg, ms) in [("", 0.0f32), (" 0", 0.0), (" -5", -5.0), (" 0.37", 0.37), (" 7.01", 7.01)] {
+    for (arg, ms) in [
+        ("", 0.0f32),
+        (" 0", 0.0),
+        (" -5", -5.0),
+        (" 0.37", 0.37),
+        (" 7.01", 7.01),
+    ] {
         for sr in [48000.0, 44100.0] {
             for mode in [CompatMode::Pdlib, CompatMode::Pdlang] {
                 let q = queue(&one_metro(arg), mode);
@@ -73,7 +79,11 @@ fn pd_metro_period_rule_on_the_queue() {
                 let want = metro_stamps(ms, 60.0, sr);
                 // The run delivers the bangs of every tick it starts: at least those before its last tick.
                 let full = want.iter().filter(|t| u64::from(**t) + 64 < n).count();
-                assert!(got.len() >= full && full > 2, "metro{arg} at {sr}: {} < {full}", got.len());
+                assert!(
+                    got.len() >= full && full > 2,
+                    "metro{arg} at {sr}: {} < {full}",
+                    got.len()
+                );
                 assert_eq!(got[..], want[..got.len()], "metro{arg} at {sr} in {mode:?}");
             }
         }
