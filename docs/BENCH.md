@@ -636,3 +636,162 @@ the same before and after (`bench_fm.before.run1.json`).
   cost), `d1_dac2` 2.24 -> 1.10 (384 -> 244), `j2_cos_hip` 4.29 -> 4.15 (744 -> 628), `p2_tiny` 2.99 -> 2.87
   (662 -> 530), `r50_07_tabread_in_queue` 2.66 -> 1.56 (2274 -> 2162). Every other row's pdlang column is within the
   spreads of cycle 112's, with equal `.text`.
+
+## Every row that compiles, FascinationMachine I-V included (cycle 115)
+
+Deliverable D3 (G4: hvcc mode no slower and no larger than hvcc). This section only measures; nothing was
+optimised and the compiler is unchanged (C3): the pdlang binary is a release build of master 9fe0eb4e's code. What
+changed is the bench (`harness/bench_pd.py`, `harness/bench_pd_driver.c`, the new `harness/bench_fm.py`):
+
+- It builds pdlang with `cargo build --release` unless `--debug` or `--bin` says otherwise, and writes its log and
+  json to `$KIROCREW_SCRATCH/bench/` unless `--log` / `--json` name a file.
+- hvcc is built with Python's `random` pinned (seed 1) when the patch **or one of its abstractions** has a `noise~`
+  or `random`, and the hvcc-mode pdlang column gets the seeds hvcc baked into that same build
+  (`param_vectors.hvcc_seeds`: `--noise-seed=` and `--random-seed=`, each position checked against hvcc's C). Until
+  cycle 114 only a top-level `noise~` got a seed, so FascinationMachineII-V (whose `noise~` / `random` are in
+  abstractions) and `speed/test-00/01/02-fire` (`random`) were refused in hvcc mode for want of a seed, not by the
+  compiler. All of them now build in hvcc mode.
+- `harness/bench_fm.py` runs the same row code on FascinationMachineI..V.pd (`$PDLANG_FM_SRC`). FascinationMachineV's
+  host parameters (Birds, Tweetiness, Intensity) are driven by the full gate's event list
+  (`harness/evidence/fm8-cycle72/FascinationMachineV.events.txt`, 8 sends over 400 x 512 samples), replayed in every
+  render: pdlang through `pdlang_send_message` and hvcc through `hv_sendMessageToReceiverV`, both with the event's
+  delay, and libpd through `libpd_float` at the block its delay falls in (libpd has no sub-block delay). The V
+  render is 3200 blocks long (the event list), the others 750 (1 s).
+- `bash ci/gate.sh bench` runs `bench_pd.py` and then `bench_fm.py` on a release build. It is report-only and fails
+  only on a harness error. It no longer runs the cycle-5 `harness/bench.sh`, which can still be run by hand.
+
+Setup: image `pdlang-ci:c31`, the shared 16-core x86-64 dev box with other loop workers running. Three runs per
+bench, alternating (bench_pd, bench_fm, bench_pd, ...), each with 11 interleaved rounds of 5 timed renders after 2
+warm-up renders. Each cell is the minimum over the 3 runs of each run's number (its minimum over the rounds), and the
+percentage is the run-to-run spread (max - min) / min. snr is run 1's first render (dB, worst channel): hvcc mode vs
+hvcc -O2, pdlib and pdlang mode vs libpd. This is a measurement (C6). perf is not installed, so there is no perf
+profile and no Cortex-M cycle count (no hardware); `.text` is a static size. Evidence:
+`harness/evidence/bench-cycle115/` (`bench_{pd,fm}.run{1,2,3}.{log,json}`, `summary.md`, `fmv-pdmode-probe.txt`).
+
+### Commands
+
+```
+bash ci/container.sh run cargo build --release          # $KIROCREW_SCRATCH/pdlang_cargo_target/release/pdlang
+sh harness/evidence/bench-cycle115/bench.sh              # bench_pd.py + bench_fm.py, 3 runs each, logs / json there
+python3 harness/evidence/bench-cycle115/summarize.py 3 > harness/evidence/bench-cycle115/summary.md
+bash ci/gate.sh bench                                     # the same two benches, one run, log / json in scratch
+```
+
+### ns/sample, all three modes
+
+| row | pdlang-hvcc | pdlang-pdlib | pdlang-pdlang | hvcc -O2 | libpd | snr hvcc / pdlib / pdlang |
+|---|---|---|---|---|---|---|
+| test-osc | 2.26 (0.0%) | 3.95 (0.0%) | 1.65 (0.0%) | 10.39 (0.1%) | 5.62 (0.1%) | inf / inf / inf |
+| speed/test-00-fire | 57.66 (0.2%) | refused | refused | 65.27 (0.1%) | 68.91 (0.1%) | inf / - / - |
+| speed/test-01-fire | 47.45 (0.3%) | refused | refused | 50.18 (0.1%) | 61.36 (0.1%) | inf / - / - |
+| speed/test-02-fire | 9.72 (0.0%) | refused | refused | 20.69 (0.0%) | 20.70 (0.0%) | inf / - / - |
+| speed/test-03-fire | 5.65 (0.0%) | 5.64 (0.0%) | 5.63 (0.0%) | 9.56 (0.0%) | 11.04 (0.1%) | inf / 65.35 / 65.35 |
+| speed/test-10-obj-add | 0.12 (0.5%) | 0.12 (0.2%) | 0.12 (0.2%) | 0.93 (0.5%) | 6.96 (0.1%) | inf / inf / inf |
+| speed/test-11-obj-bp | 174.34 (0.0%) | 174.33 (0.1%) | 174.37 (0.0%) | 183.32 (0.1%) | 110.71 (0.2%) | inf / 70.34 / 70.34 |
+| speed/test-12-obj-mul | 0.12 (0.3%) | 0.12 (0.5%) | 0.12 (0.2%) | 0.93 (0.4%) | 6.95 (0.1%) | inf / inf / inf |
+| speed/test-13-obj-noise | 2.53 (0.4%) | 1.08 (0.0%) | 1.08 (0.0%) | 14.35 (0.0%) | 49.97 (0.0%) | inf / inf / inf |
+| speed/test-14-obj-osc | 22.87 (0.0%) | 279.71 (0.1%) | 112.40 (0.1%) | 249.47 (0.0%) | 68.28 (0.1%) | inf / 206.01 / 98.15 |
+| speed/test-15-obj-lop | 53.51 (0.1%) | 53.56 (0.0%) | 53.58 (0.0%) | 53.59 (0.2%) | 63.34 (0.1%) | inf / 89.70 / 89.70 |
+| verbatim_test-wrap | 0.84 (0.1%) | 0.82 (0.1%) | 0.82 (0.2%) | 2.37 (0.3%) | 4.33 (0.1%) | inf / inf / inf |
+| d1_dac2 | 1.14 (0.0%) | 2.28 (0.1%) | 0.93 (0.0%) | 5.51 (0.1%) | 4.16 (0.1%) | inf / inf / inf |
+| j2_cos_hip | 4.78 (0.3%) | 4.75 (0.0%) | 4.30 (0.4%) | 11.46 (2.3%) | 8.10 (0.0%) | inf / inf / inf |
+| verbatim_test-noise | 2.52 (0.8%) | 1.08 (0.0%) | 1.08 (0.0%) | 2.69 (0.3%) | 3.85 (0.2%) | inf / inf / inf |
+| p2_tiny | 2.81 (0.0%) | 3.02 (0.1%) | 2.88 (0.1%) | 82.61 (0.6%) | 6.04 (0.1%) | inf / inf / inf |
+| r4_sig_bp_step | 4.91 (0.0%) | 4.91 (0.0%) | 4.91 (0.0%) | 5.58 (28.7%) | 6.67 (0.2%) | inf / 102.46 / 102.46 |
+| r50_07_tabread_in_queue | 1.55 (0.1%) | 2.64 (0.2%) | 1.40 (0.2%) | 6.40 (0.1%) | 15.46 (0.7%) | inf / inf / inf |
+| FascinationMachineI | 42.57 (0.1%) | 66.57 (0.1%) | 53.78 (0.2%) | 69.41 (0.1%) | 37.27 (0.5%) | inf / 6.01 / 6.01 |
+| FascinationMachineII | 65.00 (2.6%) | 107.08 (1.8%) | 85.40 (0.5%) | 97.78 (2.1%) | 102.03 (0.5%) | inf / 0.00 / 0.00 |
+| FascinationMachineIII | 63.14 (0.2%) | 72.10 (0.3%) | 66.82 (0.2%) | 80.77 (0.1%) | 44.39 (0.1%) | inf / 21.95 / 21.96 |
+| FascinationMachineIV | 51.48 (0.1%) | 69.00 (0.0%) | 62.87 (0.2%) | 66.51 (0.5%) | 37.46 (0.4%) | inf / 15.03 / 15.03 |
+| FascinationMachineV | 57.63 (0.1%) | refused | refused | 87.35 (0.1%) | 40.88 (0.2%) | inf / - / - |
+
+### thumbv7em `.text` bytes
+
+pdlang's columns: the `pdlang -c --target=thumbv7em-none-eabihf` object (patch and pdlang's runtime). hvcc: every
+generated file at -O2 (total) and the patch part alone (`Heavy_heavy*`). The pdlang columns were equal in all three
+runs; hvcc's `j2_cos_hip` build varied by 4 bytes (13352 / 1944 in run 1, 13356 / 1948 in runs 2 and 3; run 1 shown).
+
+| row | pdlang-hvcc | pdlang-pdlib | pdlang-pdlang | hvcc total | hvcc patch |
+|---|---|---|---|---|---|
+| test-osc | 664 | 608 | 1128 | 11016 | 1056 |
+| speed/test-00-fire | 10866 | refused | refused | 46200 | 33196 |
+| speed/test-01-fire | 10734 | refused | refused | 45712 | 32920 |
+| speed/test-02-fire | 3838 | refused | refused | 23652 | 10796 |
+| speed/test-03-fire | 1476 | 1516 | 1516 | 16700 | 4532 |
+| speed/test-10-obj-add | 160 | 160 | 160 | 10372 | 812 |
+| speed/test-11-obj-bp | 5850 | 5850 | 5850 | 73804 | 62044 |
+| speed/test-12-obj-mul | 160 | 160 | 160 | 10376 | 816 |
+| speed/test-13-obj-noise | 408 | 484 | 484 | 29156 | 17992 |
+| speed/test-14-obj-osc | 3882 | 13182 | 5790 | 15848 | 5888 |
+| speed/test-15-obj-lop | 2550 | 2550 | 2550 | 39768 | 28760 |
+| verbatim_test-wrap | 572 | 660 | 660 | 10948 | 988 |
+| d1_dac2 | 748 | 700 | 688 | 11004 | 1044 |
+| j2_cos_hip | 1088 | 1320 | 1052 | 13352 | 1944 |
+| verbatim_test-noise | 408 | 484 | 484 | 12452 | 1288 |
+| p2_tiny | 734 | 1082 | 1198 | 16040 | 3468 |
+| r4_sig_bp_step | 912 | 1112 | 1112 | 15672 | 3472 |
+| r50_07_tabread_in_queue | 2064 | 2950 | 2818 | 14696 | 2372 |
+| FascinationMachineI | 52418 | 51090 | 50306 | 55844 | 42304 |
+| FascinationMachineII | 60306 | 57658 | 56722 | 60468 | 46804 |
+| FascinationMachineIII | 60402 | 52978 | 52410 | 52512 | 38800 |
+| FascinationMachineIV | 51034 | 48178 | 47842 | 56952 | 42528 |
+| FascinationMachineV | 22898 | refused | refused | 44860 | 31124 |
+
+### G4 per row (hvcc mode)
+
+"ns" = pdlang-hvcc ns/sample <= hvcc -O2's; ".text" = pdlang-hvcc `.text` <= hvcc's patch part.
+
+| row | pdlang-hvcc / hvcc -O2 | ns | .text |
+|---|---|---|---|
+| test-osc | 0.218 | yes | yes |
+| speed/test-00-fire | 0.883 | yes | yes |
+| speed/test-01-fire | 0.946 | yes | yes |
+| speed/test-02-fire | 0.470 | yes | yes |
+| speed/test-03-fire | 0.591 | yes | yes |
+| speed/test-10-obj-add | 0.134 | yes | yes |
+| speed/test-11-obj-bp | 0.951 | yes | yes |
+| speed/test-12-obj-mul | 0.134 | yes | yes |
+| speed/test-13-obj-noise | 0.176 | yes | yes |
+| speed/test-14-obj-osc | 0.092 | yes | yes |
+| speed/test-15-obj-lop | 0.998 | yes | yes |
+| verbatim_test-wrap | 0.355 | yes | yes |
+| d1_dac2 | 0.206 | yes | yes |
+| j2_cos_hip | 0.417 | yes | yes |
+| verbatim_test-noise | 0.938 | yes | yes |
+| p2_tiny | 0.034 | yes | yes |
+| r4_sig_bp_step | 0.880 | yes | yes |
+| r50_07_tabread_in_queue | 0.243 | yes | yes |
+| FascinationMachineI | 0.613 | yes | no (52418 vs 42304, +23.9%) |
+| FascinationMachineII | 0.665 | yes | no (60306 vs 46804, +28.8%) |
+| FascinationMachineIII | 0.782 | yes | no (60402 vs 38800, +55.7%) |
+| FascinationMachineIV | 0.774 | yes | no (51034 vs 42528, +20.0%) |
+| FascinationMachineV | 0.660 | yes | yes (22898 vs 31124) |
+
+### Refused rows and their causes
+
+- `speed/test-00-fire`, `-01-fire`, `-02-fire` in pdlib and pdlang mode (native and ARM), backlog B116: `env~` (node
+  2097153) "control that reads a signal is outside the static loadbang"; `random` (node 2097153) and `moses` (node 24)
+  "value computation is not modelled by the static loadbang". hvcc mode builds them (above).
+- FascinationMachineV in pdlib and pdlang mode (native and ARM): without a seed, the run-time control queue refuses
+  its `random` (`@hv __random`, node 5242994, inside `random` node 1048702), reported under the host-parameter refusal
+  of `r` node 2. Pd seeds `random` itself, so the bench gives pdlib / pdlang mode no seed. Given hvcc's seeds anyway
+  (a probe, not a bench column), the next refusal is `delread~` (node 5242914): in pdlib / pdlang mode its minimum
+  delay follows Pd's DSP sort order, which is modelled only for a patch without sub-patches or abstractions (backlog
+  B105 step 4). Both causes are in the compiler's control and lowering code (`src/control/`, `src/slice0/`), not the
+  driver, so this cycle does not change them. Probe output: `harness/evidence/bench-cycle115/fmv-pdmode-probe.txt`.
+
+### Readings (measurements only)
+
+- **hvcc mode (G4):** pdlang-hvcc ns/sample is at most hvcc -O2's on every row, all 18 bench_pd rows and
+  FascinationMachine I-V. The closest are `speed/test-15-obj-lop` (0.998, inside both spreads), `speed/test-11-obj-bp`
+  (0.951) and `speed/test-01-fire` (0.946). `.text` is at most hvcc's patch part on every row except FascinationMachine
+  I-IV, which are 20-56% larger than hvcc's patch part. Against hvcc's total (patch and runtime), FascinationMachine I,
+  II and IV are smaller and III is larger (60402 vs 52512). FascinationMachineIII's hvcc-mode object is also larger
+  than its pdlib-mode one (60402 vs 52978). Not analysed here.
+- **New rows since cycle 114:** hvcc mode of `speed/test-00/01/02-fire` and FascinationMachine II-V. These had been
+  refused for want of a seed (see above). FascinationMachineV is new in every column that builds.
+- **The rest** are within 2.3% of cycle 114's "after" columns, with equal `.text` (the same compiler code). The largest
+  moves are FascinationMachineII pdlib mode 109.56 -> 107.08 (-2.3%, spreads 1.7% / 1.8%) and FascinationMachineI hvcc
+  mode 42.13 -> 42.57 (+1.0%, beyond its 0.1% spread). The hvcc -O2 and libpd
+  columns were not in cycle 114's table.
+- `r4_sig_bp_step`'s hvcc -O2 column has a 28.7% run-to-run spread (one run was slow on the shared box).

@@ -414,7 +414,8 @@ bench () {
   python3 "$HARNESS/bench_pd.py" --bin "$rbin" ${BENCH_ARGS:-} || fail "bench_pd.py harness error"
   # shellcheck disable=SC2086
   python3 "$HARNESS/bench_fm.py" --bin "$rbin" ${BENCH_ARGS:-} || fail "bench_fm.py harness error"
-  say "bench tier: done (raw numbers above and in $KIROCREW_SCRATCH/bench/ — no perf claim, C6)"
+  # "tier: PASS" = both harnesses ran (ci/logsum.py shows it); the numbers are never a verdict
+  say "bench tier: PASS (both benches ran; numbers above and in $KIROCREW_SCRATCH/bench/ are report-only — no perf claim, C6)"
 }
 
 # sweep tier (cycle 32, BACKLOG B12 / Plan R14): the committed re-proof sweep.
