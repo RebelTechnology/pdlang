@@ -60,8 +60,8 @@ fn model(
     const U: f64 = 1572864.0;
     let tab = pd_cos_table_values();
     let normhi = U.to_bits() & 0xffff_ffff_0000_0000;
-    let isr = 6.28318f32 / sr;
-    let kidx = 2048f32 / 6.28318f32;
+    let isr = PD_VCF_TWOPI / sr;
+    let kidx = 2048f32 / PD_VCF_TWOPI;
     let (mut re, mut im) = (0f32, 0f32);
     let (mut o1, mut o2) = (Vec::new(), Vec::new());
     for (b, (x, c)) in in1.chunks(64).zip(in2.chunks(64)).enumerate() {
@@ -222,6 +222,7 @@ fn pd_vcf_flushes_state_once_per_block() {
 
 /// hvcc mode keeps hvcc's vcf~.pd graph (C3): its IR has no Pd vcf~ kernel and no Pd cosine table; libpd's has both.
 #[test]
+#[allow(clippy::let_and_return)]
 fn pd_vcf_only_in_pd_modes() {
     let ir = |mode: pdparse::CompatMode| {
         let ctx = Context::create();
@@ -232,9 +233,16 @@ fn pd_vcf_only_in_pd_modes() {
         s
     };
     let h = ir(pdparse::CompatMode::Hvcc);
-    assert!(!h.contains("pdvcf_") && !h.contains(PD_COSTAB), "hvcc mode is unchanged");
+    assert!(
+        !h.contains("pdvcf_") && !h.contains(PD_COSTAB),
+        "hvcc mode is unchanged"
+    );
     for mode in MODES {
         let p = ir(mode);
-        assert!(p.contains("pdvcf_coefr") && p.contains(PD_COSTAB), "{:?}", mode);
+        assert!(
+            p.contains("pdvcf_coefr") && p.contains(PD_COSTAB),
+            "{:?}",
+            mode
+        );
     }
 }

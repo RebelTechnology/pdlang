@@ -1060,14 +1060,8 @@ impl<'a> QSim<'a> {
                 // nothing changes); a symbol is refused as before. Only cell 0 (`c_q`) is written.
                 return match &msg[0] {
                     QAtom::F(QV::K(v)) => {
-                        let s = if *v < 0.0 {
-                            0.0
-                        } else if *v > 1.0e19f32 {
-                            1.0e19f32
-                        } else {
-                            *v
-                        };
-                        self.push(out, QStmt::Store(c, QV::K(s)))
+                        // f32::clamp keeps a NaN and -0, as sigvcf_ft1's two compares do
+                        self.push(out, QStmt::Store(c, QV::K(v.clamp(0.0, 1.0e19f32))))
                     }
                     QAtom::F(v) => {
                         let lt = self.bin(n, out, BinOp::Lt, v.clone(), QV::K(0.0))?;

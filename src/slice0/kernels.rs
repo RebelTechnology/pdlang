@@ -401,6 +401,10 @@ pub(super) const PD_VCF_WORDS: usize = 3;
 /// Cycle 120: Pd's DSP block (libpd's tick) in samples; the vcf~ state flush runs after its last sample.
 const PD_VCF_BLOCK: u64 = 64;
 
+/// Cycle 120: the `6.28318f` Pd's vcf~ uses for 2 pi (d_osc.c:332, d_osc.h:160), not `TAU`.
+#[allow(clippy::approx_constant)]
+pub(super) const PD_VCF_TWOPI: f32 = 6.28318;
+
 /// Cycle 120: Pd's `UNITBIT32` (d_osc.c:24), 3 * 2^19.
 const PD_UNITBIT32: f64 = 1572864.0;
 
@@ -482,15 +486,13 @@ pub(super) fn pd_vcf_step<'ctx>(
     let ampd = builder
         .build_float_sub(f64t.const_float(2.0), dv, "pdvcf_ampd")
         .unwrap();
-    let amp = builder
-        .build_float_trunc(ampd, f32t, "pdvcf_amp")
-        .unwrap();
+    let amp = builder.build_float_trunc(ampd, f32t, "pdvcf_amp").unwrap();
     // centre and pole radius
     let cf0 = mul(in2, isr, "pdvcf_cf0");
     // the reference's `maxss`: cf0 > 0 ? cf0 : 0 (a NaN or -0 centre gives +0)
     let cpos = fcmp(OGT, cf0, zero, "pdvcf_cpos");
     let cf = sel(cpos, cf0, zero, "pdvcf_cf");
-    let kidx = (PD_COSTABSIZE as f32) / 6.28318f32;
+    let kidx = (PD_COSTABSIZE as f32) / PD_VCF_TWOPI;
     let cfindx = mul(cf, f32t.const_float(kidx as f64), "pdvcf_cfindx");
     let cq = mul(cf, qinv, "pdvcf_cq");
     let r1 = builder.build_float_sub(one, cq, "pdvcf_r1").unwrap();
@@ -498,9 +500,7 @@ pub(super) fn pd_vcf_step<'ctx>(
     let r = sel(rpos, r1, zero, "pdvcf_r");
     let omr = builder.build_float_sub(one, r, "pdvcf_omr").unwrap();
     // the tabfudge index and fraction (bit for bit, d_osc.h:164-169)
-    let dph = builder
-        .build_float_ext(cfindx, f64t, "pdvcf_dph0")
-        .unwrap();
+    let dph = builder.build_float_ext(cfindx, f64t, "pdvcf_dph0").unwrap();
     let dph = builder
         .build_float_add(dph, f64t.const_float(PD_UNITBIT32), "pdvcf_dph")
         .unwrap();
@@ -511,9 +511,7 @@ pub(super) fn pd_vcf_step<'ctx>(
     let hi = builder
         .build_right_shift(bits, i64t.const_int(32, false), false, "pdvcf_hi64")
         .unwrap();
-    let hi = builder
-        .build_int_truncate(hi, i32t, "pdvcf_hi")
-        .unwrap();
+    let hi = builder.build_int_truncate(hi, i32t, "pdvcf_hi").unwrap();
     let mask = i32t.const_int((PD_COSTABSIZE - 1) as u64, false);
     let idx = builder.build_and(hi, mask, "pdvcf_idx").unwrap();
     let normhi = PD_UNITBIT32.to_bits() & 0xffff_ffff_0000_0000;
@@ -536,7 +534,11 @@ pub(super) fn pd_vcf_step<'ctx>(
     let lc = pd_tab_lerp(module, builder, f32t, i32t, idx, frac);
     let coefr = mul(r, lc, "pdvcf_coefr");
     let idx2 = builder
-        .build_int_sub(idx, i32t.const_int((PD_COSTABSIZE / 4) as u64, false), "pdvcf_i2m")
+        .build_int_sub(
+            idx,
+            i32t.const_int((PD_COSTABSIZE / 4) as u64, false),
+            "pdvcf_i2m",
+        )
         .unwrap();
     let idx2 = builder.build_and(idx2, mask, "pdvcf_idx2").unwrap();
     let ls = pd_tab_lerp(module, builder, f32t, i32t, idx2, frac);

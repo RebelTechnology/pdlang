@@ -1485,12 +1485,20 @@ fn build_graph_module_inner<'ctx>(
                         .build_float_trunc(sr, f32t, &format!("pdvcf{}_srf", i))
                         .unwrap();
                     let isr = builder
-                        .build_float_div(f32t.const_float(6.28318f32 as f64), sr_f, &format!("pdvcf{}_isr", i))
+                        .build_float_div(
+                            f32t.const_float(PD_VCF_TWOPI as f64),
+                            sr_f,
+                            &format!("pdvcf{}_isr", i),
+                        )
                         .unwrap();
-                    let base = st.alloc_array(&builder, i32t, &format!("pdvcf{}_st", i), PD_VCF_WORDS);
+                    let base =
+                        st.alloc_array(&builder, i32t, &format!("pdvcf{}_st", i), PD_VCF_WORDS);
                     builder.build_store(base, zero).unwrap();
                     builder
-                        .build_store(pd_osc_word(&builder, i32t, base, 1, &format!("pdvcf{}_imp", i)), zero)
+                        .build_store(
+                            pd_osc_word(&builder, i32t, base, 1, &format!("pdvcf{}_imp", i)),
+                            zero,
+                        )
                         .unwrap();
                     builder
                         .build_store(
