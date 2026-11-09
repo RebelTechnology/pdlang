@@ -130,7 +130,8 @@ that moves the osc~ output out of hvcc's SNR cluster is rejected.
 > is a no-op through llvm-sys-110; `LLVMSetFastMathFlags` landed in LLVM 15). That
 > IR-mid-end / fast-math fork is **escalated to the operator as APPROVALS A4** and
 > was NOT touched this cycle — no `opt` shell-out, no LLVM bump, no fast-math.
-> *(2026-11-06: A4 is no longer blocked: LLVM 23.1.4 / inkwell 0.11 run the mid-end in-process. See B114.)*
+> *(2026-11-06: A4 is no longer blocked: LLVM 23.1.4 / inkwell 0.11 run the mid-end in-process. Cycle 113 (B114)
+> added it: every emit now runs `default<O2>` first. See "IR mid-end (cycle 113)" below.)*
 >
 > **The IR mid-end is STILL absent.** This cycle changed only the **backend**
 > `OptimizationLevel` on the native emit path (`emit_native_object` in
@@ -168,9 +169,9 @@ as **noise, not a speedup**. Full evidence:
 
 > **Not a "faster" claim.** Backend `Aggressive` changed the emitted code and held
 > parity, but produced **no measurable ns/sample movement** on the osc~ slice at
-> this resolution. The real G4 lever — the IR mid-end `-O2` pipeline — remains
-> **A4-blocked**; this cycle only confirms the one in-process knob is exhausted
-> without it.
+> this resolution. The real G4 lever — the IR mid-end `-O2` pipeline — remained
+> **A4-blocked** at the time; this cycle only confirms the one in-process knob is exhausted
+> without it. *(Since cycle 113 the mid-end runs: "IR mid-end (cycle 113)" below.)*
 
 ---
 
@@ -217,8 +218,9 @@ was needed (none proposed). The deliverable is the diagnosis above.
 mid-end pipeline; pdlang's emit path runs **no IR mid-end** (F1/R12). Closing that
 is exactly **APPROVALS A4** (`opt -O2` shell-out vs LLVM ≥15 bump), an operator
 decision. *(Operator, 2026-11-06: no longer blocked. The toolchain is now LLVM 23.1.4 with inkwell 0.11, whose
-`Module::run_passes` runs the IR mid-end in-process; the work is backlog item B114 in the loop repo.)* **So the bench is now like-for-like EXCEPT for that single A4-blocked
-knob — and it remains NOT a G4 verdict.**
+`Module::run_passes` runs the IR mid-end in-process; cycle 113 (B114) added it, see "IR mid-end (cycle 113)"
+below.)* **So, until cycle 113, the bench was like-for-like EXCEPT for that single A4-blocked
+knob — and it was NOT a G4 verdict.**
 
 **Re-measured under the clarified posture** (`ci/run.sh bench`, N=200, warmup=50,
 both clocks; `ci/run.sh full` = exit 0, native + wasm `inf dB`, C2 guard 4/4):
