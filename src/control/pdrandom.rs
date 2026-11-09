@@ -25,7 +25,7 @@ pub fn pd_random_init_state(rank: usize) -> u32 {
 /// x86-64 `cvttss2si` (the libpd reference): truncation, and `INT_MIN` for NaN or a value outside int's range, which
 /// the `n < 1` test turns into 1. So the range is `trunc(x_f)` for `1 <= x_f < 2^31`, else 1.
 pub fn pd_random_range(f: f32) -> i32 {
-    if f >= 1.0 && f < 2_147_483_648.0 {
+    if (1.0..2_147_483_648.0).contains(&f) {
         f as i32
     } else {
         1
@@ -175,7 +175,10 @@ mod tests {
         assert_eq!(pd_random_seed_of(f32::NAN), 0);
         assert_eq!(pd_random_seed_of(4_294_967_296.0), 0);
         assert_eq!(pd_random_seed_of(4_294_967_297.0), 0);
-        assert_eq!(pd_random_seed_of(5_000_000_000.0), (5_000_000_000i64) as u32);
+        assert_eq!(
+            pd_random_seed_of(5_000_000_000.0),
+            (5_000_000_000i64) as u32
+        );
     }
 
     #[test]

@@ -749,29 +749,39 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                                 .build_select(ok, xf, f32t.const_float(1.0), "prnd.xs")
                                 .unwrap()
                                 .into_float_value();
-                            let range = b
-                                .build_float_to_signed_int(xs, i32t, "prnd.range")
-                                .unwrap();
+                            let range =
+                                b.build_float_to_signed_int(xs, i32t, "prnd.range").unwrap();
                             let s = b
                                 .build_int_add(
-                                    b.build_int_mul(st, i32t.const_int(472_940_017, false), "prnd.m")
-                                        .unwrap(),
+                                    b.build_int_mul(
+                                        st,
+                                        i32t.const_int(472_940_017, false),
+                                        "prnd.m",
+                                    )
+                                    .unwrap(),
                                     i32t.const_int(832_416_023, false),
                                     "prnd.new",
                                 )
                                 .unwrap();
                             b.build_store(p, s).unwrap();
-                            let rd = b
-                                .build_signed_int_to_float(range, f64t, "prnd.rd")
-                                .unwrap();
+                            let rd = b.build_signed_int_to_float(range, f64t, "prnd.rd").unwrap();
                             let sd = b.build_unsigned_int_to_float(s, f64t, "prnd.sd").unwrap();
                             let pr = b.build_float_mul(rd, sd, "prnd.pr").unwrap();
                             let sc = b
-                                .build_float_mul(pr, f64t.const_float(1.0 / 4_294_967_296.0), "prnd.sc")
+                                .build_float_mul(
+                                    pr,
+                                    f64t.const_float(1.0 / 4_294_967_296.0),
+                                    "prnd.sc",
+                                )
                                 .unwrap();
                             let nv = b.build_float_to_signed_int(sc, i32t, "prnd.nv").unwrap();
                             let over = b
-                                .build_int_compare(inkwell::IntPredicate::SGE, nv, range, "prnd.over")
+                                .build_int_compare(
+                                    inkwell::IntPredicate::SGE,
+                                    nv,
+                                    range,
+                                    "prnd.over",
+                                )
                                 .unwrap();
                             let rm1 = b
                                 .build_int_sub(range, i32t.const_int(1, false), "prnd.rm1")

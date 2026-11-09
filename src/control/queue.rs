@@ -913,8 +913,10 @@ impl<'a> QMachine<'a> {
                             f
                         }
                         QE::PdRand(c) => {
-                            let (s, f) =
-                                pd_random_step(self.cells[*c as usize].to_bits(), self.cells[*c as usize + 1]);
+                            let (s, f) = pd_random_step(
+                                self.cells[*c as usize].to_bits(),
+                                self.cells[*c as usize + 1],
+                            );
                             self.cells[*c as usize] = f32::from_bits(s);
                             f
                         }

@@ -530,7 +530,9 @@ pub(super) fn sched_count_ps(body: &[QStmt], x: u32, pairs: &HashMap<u32, Vec<u3
                         }
                     }
                 }
-                QStmt::Let(_, QE::Rand(c) | QE::PdRand(c)) => sts.iter_mut().for_each(|(f, _)| f.forget(*c)),
+                QStmt::Let(_, QE::Rand(c) | QE::PdRand(c)) => {
+                    sts.iter_mut().for_each(|(f, _)| f.forget(*c))
+                }
                 QStmt::Store(c, v) if pairs.contains_key(c) => {
                     for (f, _) in sts.iter_mut() {
                         f.forget(*c);

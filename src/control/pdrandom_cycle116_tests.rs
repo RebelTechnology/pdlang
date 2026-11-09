@@ -107,7 +107,10 @@ fn supplied_seed_is_the_raw_state() {
     let m = random_seed_map(&pp(body, CompatMode::Pdlib, Some(vec![0, -1]))).unwrap();
     assert_eq!((m[&0], m[&1]), (0, u32::MAX));
     let m = random_seed_map(&pp(body, CompatMode::Pdlang, None)).unwrap();
-    assert_eq!((m[&0], m[&1]), (pd_random_init_state(0), pd_random_init_state(1)));
+    assert_eq!(
+        (m[&0], m[&1]),
+        (pd_random_init_state(0), pd_random_init_state(1))
+    );
     assert!(random_seed_map(&pp(body, CompatMode::Pdlib, Some(vec![3])))
         .unwrap_err()
         .contains("2 random object(s) but 1"));
@@ -184,7 +187,8 @@ fn queue_draws_follow_pd() {
 /// unsigned conversion.
 #[test]
 fn queue_seed_values() {
-    let k = "#X obj 0 0 loadbang;\n#X obj 0 0 metro 1;\n#X msg 0 0 seed -1;\n#X obj 0 0 random 9;\n\
+    let k =
+        "#X obj 0 0 loadbang;\n#X obj 0 0 metro 1;\n#X msg 0 0 seed -1;\n#X obj 0 0 random 9;\n\
              #X obj 0 0 print R;\n#X obj 0 0 t b b;\n#X connect 0 0 1 0;\n#X connect 1 0 5 0;\n\
              #X connect 5 1 2 0;\n#X connect 2 0 3 0;\n#X connect 5 0 3 0;\n#X connect 3 0 4 0;\n";
     let q = build_queue(&pp(k, CompatMode::Pdlib, None)).unwrap();
@@ -209,7 +213,8 @@ fn hvcc_mode_unchanged() {
               #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
     let e = ControlPlan::build(&pp(st, CompatMode::Hvcc, None)).unwrap_err();
     assert!(e.contains(RANDOM_SEED_REFUSAL), "{}", e);
-    let q = "#X obj 0 0 loadbang;\n#X obj 0 0 metro 1;\n#X obj 0 0 random 1000;\n#X obj 0 0 print R;\n\
+    let q =
+        "#X obj 0 0 loadbang;\n#X obj 0 0 metro 1;\n#X obj 0 0 random 1000;\n#X obj 0 0 print R;\n\
              #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
     let e = build_queue(&pp(q, CompatMode::Hvcc, None)).unwrap_err();
     assert!(e.contains(QUEUE_OBJ_REFUSAL), "{}", e);
