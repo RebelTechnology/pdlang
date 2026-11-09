@@ -20,6 +20,8 @@ pub(super) struct SampleGraph<'a> {
     /// Cycle 70 (w1-fm6, Rule G): the order of the per-sample `pdlang_qsnap<k>` calls (indices into `sig_qsnap`):
     /// hvcc's per-graph signal order in a nested patch, else the identity.
     pub(super) qsnap_order: &'a [usize],
+    /// Cycle 115 (w1-envthr, D2): the signal into each pd-mode queue-lowered `threshold~` (QueuePlan::thrs order).
+    pub(super) sig_qthr: &'a [Option<Signal>],
 }
 
 /// Emit `for (i = 0; i < bs; ++i) { L, R, s~ var writes }` into `func`, writing
@@ -681,6 +683,7 @@ pub(super) fn emit_block_loop<'ctx>(
                     .chain(g.sig_snap.iter().flatten())
                     .chain(g.sig_thr.iter())
                     .chain(g.sig_env.iter().flatten())
+                    .chain(g.sig_qthr.iter().flatten())
                     .chain(g.var_inputs.iter())
                     .collect();
                 for op in seq {
@@ -957,6 +960,14 @@ pub(super) fn emit_block_loop<'ctx>(
     // the NEXT sample, [Q2]).
     if let (Some(cl), Some(ts)) = (ctl, env_ts) {
         if let Some(q) = &cl.queue {
+            // Cycle 115 (w1-envthr, D2): the pd-mode kernel takes this sample + 1 (it runs Pd's block at the tick's
+            // last sample); hvcc mode keeps the block start + 1.
+            let ts = match (q.pd, now_cur) {
+                (Some(_), Some(now)) => builder
+                    .build_int_add(now, i32t.const_int(1, false), "penv.ts")
+                    .unwrap(),
+                _ => ts,
+            };
             for (k, (_, f)) in q.env_fns.iter().enumerate() {
                 let x = match &g.sig_env[k] {
                     Some(sg) => eval_node(
@@ -983,6 +994,29 @@ pub(super) fn emit_block_loop<'ctx>(
                 for &k in g.qsnap_order {
                     let f = &q.snap_fns[k].1;
                     let x = match &g.sig_qsnap[k] {
+                        Some(sg) => eval_node(
+                            sg, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds,
+                            &mut cache,
+                        ),
+                        None => f32t.const_float(0.0),
+                    };
+                    builder
+                        .build_call(*f, &[q.base.into(), x.into(), ts.into()], "")
+                        .unwrap();
+                }
+            }
+        }
+    }
+    // Cycle 115 (w1-envthr, D2): each pd-mode queue-lowered threshold~ after this sample's signal, after the env~s
+    // (plan order); a crossing queues its clock at Pd's time A (the next tick start).
+    if let (Some(cl), Some(now)) = (ctl, now_cur) {
+        if let Some(q) = &cl.queue {
+            if !q.thr_fns.is_empty() {
+                let ts = builder
+                    .build_int_add(now, i32t.const_int(1, false), "qthr.ts")
+                    .unwrap();
+                for (k, f) in q.thr_fns.iter().enumerate() {
+                    let x = match &g.sig_qthr[k] {
                         Some(sg) => eval_node(
                             sg, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds,
                             &mut cache,
@@ -1377,6 +1411,7 @@ pub(super) fn emit_ctx_process<'ctx>(
             phase_words: q.phase_words.clone(),
             env_fns: q.env_fns.clone(),
             snap_fns: q.snap_fns.clone(),
+            thr_fns: q.thr_fns.clone(),
             pd: q.pd,
         }),
         k: ctl_k_slots

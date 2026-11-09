@@ -497,7 +497,14 @@ pub(super) fn resolve_edge(
                 srp.ctl
                     .as_ref()
                     .and_then(|c| c.queue.as_ref())
-                    .map(|q| q.snaps.iter().any(|s| s.node == i))
+                    .map(|q| {
+                        q.snaps.iter().any(|s| s.node == i)
+                            // Cycle 115 (w1-envthr, D2): in pdlib / pdlang mode a queue-lowered `env~` / `threshold~`
+                            // outlet is a message too (Pd's clock, run at the next tick start).
+                            || (q.pd
+                                && (q.envs.iter().any(|e| e.node == i)
+                                    || q.thrs.iter().any(|t| t.node == i)))
+                    })
                     .unwrap_or(false)
             };
             if let Some(e) = patch.edges.iter().find(|e| {

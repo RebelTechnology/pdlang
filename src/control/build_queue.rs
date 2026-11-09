@@ -715,6 +715,8 @@ fn build_queue_with(
             line_cell: HashMap::new(),
             bp_cell: HashMap::new(),
             snap_cell: HashMap::new(),
+            thr_cell: HashMap::new(),
+            thr_plan: Vec::new(),
             lop_cell: HashMap::new(),
             phase_cell: HashMap::new(),
             vcf_cell: HashMap::new(),
@@ -860,6 +862,16 @@ fn build_queue_with(
             sim.cells.push(0.0);
             sim.snap_cell.insert(n.index, c);
         }
+        // Cycle 115 (w1-envthr, D2): each pd-mode threshold~'s seven cells (threshold_tilde_new, d_ctl.c:759-775:
+        // state low, no dead time, `set` of the creation args with lo clamped to hi), appended after every earlier cell.
+        let thr_nodes: Vec<&Node> = p.nodes.iter().filter(|n| q_thr_source(&p, n)).collect();
+        for n in &thr_nodes {
+            let a = crate::control::params::pd_thr_args(n)?;
+            let c = sim.cells.len() as u32;
+            sim.cells.extend([0.0, a[0], a[2], a[1], a[3], 0.0, 0.0]);
+            debug_assert_eq!(sim.cells.len() as u32 - c, crate::control::THR_CELLS);
+            sim.thr_cell.insert(n.index, c);
+        }
         let mut body = Vec::new();
         for i in &inits {
             sim.emit(*i, 0, &[QAtom::Bang], &mut body, 0)?;
@@ -924,7 +936,12 @@ fn build_queue_with(
         if !env_nodes.is_empty() {
             for node in snapshot_signal_order(&p, &env_nodes) {
                 let n = p.node(node).expect("env~ node");
-                let (window, period) = env_args(n)?;
+                // Cycle 115 (w1-envthr, D2): pdlib / pdlang mode take Pd's window / period (env_tilde_new).
+                let (window, period) = if p.compat.follows_pd() {
+                    crate::control::params::pd_env_args(n)?
+                } else {
+                    env_args(n)?
+                };
                 if sim.targets.len() >= MAX_QUEUE_TARGETS {
                     return Err(format!("control: {}", QUEUE_SIZE_REFUSAL));
                 }
@@ -980,6 +997,38 @@ fn build_queue_with(
                 target: t,
             });
         }
+        // Cycle 115 (w1-envthr, D2): one target per pd-mode threshold~, its clock's `threshold_tilde_tick`
+        // (d_ctl.c:797-802): the state read when it runs, a bang out of outlet 0 (high) or outlet 1 (low).
+        let mut thrs: Vec<crate::control::QThr> = Vec::new();
+        for node in snapshot_signal_order(&p, &thr_nodes) {
+            if sim.targets.len() >= MAX_QUEUE_TARGETS {
+                return Err(format!("control: {}", QUEUE_SIZE_REFUSAL));
+            }
+            let cell = *sim.thr_cell.get(&node).expect("threshold~ cell");
+            sim.nloc = 0;
+            let mut body = Vec::new();
+            let l = sim.nloc;
+            sim.nloc += 1;
+            body.push(QStmt::Let(l, QE::Load(cell + crate::control::THR_STATE)));
+            let (mut hi, mut lo) = (Vec::new(), Vec::new());
+            sim.emit(node, 0, &[QAtom::Bang], &mut hi, 0)?;
+            sim.emit(node, 1, &[QAtom::Bang], &mut lo, 0)?;
+            body.push(QStmt::If(QCond::NonZero(QV::L(l)), hi, lo));
+            let t = sim.targets.len() as u32;
+            sim.targets.push(QTarget {
+                shape: vec![QShape::B],
+                npay: 0,
+                nlocals: sim.nloc,
+                body,
+                ..QTarget::default()
+            });
+            thrs.push(crate::control::QThr {
+                node,
+                cell,
+                target: t,
+            });
+        }
+        sim.thr_plan = thrs;
         while let Some(t) = sim.todo.pop() {
             sim.nloc = 0;
             let tg = sim.targets[t as usize].clone();
@@ -1216,7 +1265,8 @@ fn build_queue_with(
     let capacity = (HV_DELAY_SLOTS * nd + 1 + nflush) as u32
         + host_nodes
         + envs.len() as u32
-        + snaps.len() as u32;
+        + snaps.len() as u32
+        + sim.thr_plan.len() as u32;
     let max_pay = targets.iter().map(|t| t.npay).max().unwrap_or(0);
     let mut line_cells: Vec<(usize, u32)> = sim.line_cell.iter().map(|(n, c)| (*n, *c)).collect();
     line_cells.sort_unstable();
@@ -1253,6 +1303,7 @@ fn build_queue_with(
         bp_cells,
         envs,
         snaps,
+        thrs: sim.thr_plan,
         lop_cells,
         phase_cells,
         vcf_cells,
