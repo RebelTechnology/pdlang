@@ -13,6 +13,8 @@
 #                     # THEN the sweep-err leg (cycle 35; harness/corpus-errors.txt, ~0.1 s),
 #                     # THEN per mode of PDREF_GATE_MODES (cycle 111, D1; libpd): pdcheck + the GATED pdref leg
 #                     # (harness/pdref.py vs harness/baselines/pdref-pd.json through harness/pdref_baseline.py)
+                     # + the GATED driven OWL library leg (cycle 122, D2: harness/plibpd.py vs
+                     # harness/baselines/plibpd-<mode>.json)
 #   ci/run.sh sweep-err [sweep.py args]
 #                     # cycle 35: cargo build, then sweep.py on harness/corpus-errors.txt: every
 #                     # row is `expect=error:/RX/` -- all 6 emits must exit rc 15 with a diagnostic
@@ -39,6 +41,12 @@
 #   ci/run.sh pdref-gate [--baseline FILE]
 #                     # cycle 111 (D1): cargo build + `full`'s gated pdref leg per mode of PDREF_GATE_MODES; FAILS on a
 #                     # baseline row >= 90 dB vs libpd now below it (unlisted) or missing. --baseline: testing the gate only
+#   ci/run.sh plibpd [plibpd.py args]
+#                     # cycle 122 (D2), REPORT-ONLY: harness/plibpd.py, the 45 gated OWL library patches in vanilla Pd vs
+#                     # pdlang, both driven with plib's events + audio input (default --mode libpd)
+#   ci/run.sh plibpd-gate [--baseline FILE]
+#                     # cycle 122 (D2): cargo build + `full`'s driven OWL library leg per mode of PDREF_GATE_MODES; FAILS on
+#                     # a fallen row, a broken trace, a new error or a missing row vs harness/baselines/plibpd-<mode>.json
 #   ci/run.sh plib-gate [plib_report.py args]
 #                     # cycle 93 (B-OP7 (b)): cargo build + the `full` leg (after fm-gate) that FAILS unless every patch of
 #                     # harness/plib/gate-patches.txt (the 11 OWL library patches that match hvcc) keeps its pinned MATCH /
@@ -185,6 +193,8 @@ quick () {
   python3 "$HARNESS/test_pdcheck.py" || fail "harness/test_pdcheck.py failed"
   say "harness self-test (harness/test_pdref_baseline.py: the D1 regression comparator; ci/logsum.py --self-test, cycle 111)"
   python3 "$HARNESS/test_pdref_baseline.py" || fail "harness/test_pdref_baseline.py failed"
+  say "harness self-test (harness/test_plibpd.py: the driven OWL library leg's row verdicts + comparator, cycle 122)"
+  python3 "$HARNESS/test_plibpd.py" || fail "harness/test_plibpd.py failed"
   python3 "$HERE/logsum.py" --self-test || fail "ci/logsum.py --self-test failed"
   echo "quick tier: PASS"
 }
@@ -390,6 +400,7 @@ full () {
   for mode in $PDREF_GATE_MODES; do  # D1 (cycle 111): pdcheck + the gated pdref leg, per mode
     pdcheck_run "$BIN" --compat "$mode"
     pdref_gate_run "$BIN" "$mode"
+    plibpd_gate_run "$BIN" "$mode"  # cycle 122 (D2): the driven OWL library patches vs libpd
   done
   ctlvec_pdlang_run "$BIN"
   cyclone_run "$BIN"
@@ -398,7 +409,7 @@ full () {
   fm_gate_run "$BIN"
   plib_gate_run "$BIN"
   forms_gate_run "$BIN"
-  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB; pdlang print traces line-exact; cyclone signal traces line-exact; MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc; FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc; passing form rows match)"
+  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB, and the driven OWL library patches (plibpd) keep every passing row, line-exact trace and compiling row of harness/baselines/plibpd-<mode>.json; pdlang print traces line-exact; cyclone signal traces line-exact; MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc; FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc; passing form rows match)"
 }
 
 # bench tier: MEASUREMENT (cycle 5). Not a pass/fail gate.
@@ -573,6 +584,72 @@ pdref_gate () {
     pdref_gate_run "$BIN" "$mode" ${base:+"$base"}
   done
   say "pdref-gate tier: PASS"
+}
+
+# Driven OWL library leg (cycle 122, w4-pdrefplib, D2): harness/plibpd.py renders the 45 patches of
+# harness/plib/gate-patches.txt in vanilla Pd (libpd, harness/pd_io_driver.c) and pdlang (-fcompat=<mode>), both with
+# plib's events and audio input, and compares against harness/baselines/plibpd-<mode>.json (taken on master 808122a6).
+# FAILS when a row that passed there (silent on both sides, or >= 90 dB) no longer does, a line-exact print / host-send
+# trace stops being line-exact, a row that compiled becomes an error, a row is missing, or the runner errors (rc 2,
+# e.g. no OWL library: PDLANG_PLIB_SRC). Improved rows are reported (`IMPROVED`), never failures. $3 replaces the
+# baseline: TESTING ONLY (`ci/run.sh plibpd-gate --baseline FILE`).
+plibpd_gate_run () {  # $1 = pdlang binary, $2 = compat mode, [$3 = baseline, testing only]
+  local bin="$1" mode="$2" base="${3:-$HARNESS/baselines/plibpd-$2.json}" t0 rc
+  t0=$(date +%s)
+  cd "$ROOT" || fail "no repo root"
+  [ -f "$base" ] || fail "plibpd gate ($mode): no baseline at $base"
+  say "plibpd gate ($mode): harness/plibpd.py --mode $mode vs $base (driven OWL library patches vs libpd)"
+  python3 "$HARNESS/plibpd.py" --bin "$bin" --mode "$mode" --work "$KIROCREW_SCRATCH/pdlang_plibpd_gate" \
+    --json "$KIROCREW_SCRATCH/pdlang_plibpd_gate/plibpd-$mode.full.json" --baseline "$base"
+  rc=$?
+  echo "plibpd gate wall time ($mode): $(( $(date +%s) - t0 )) s"
+  [ $rc -eq 2 ] && fail "plibpd gate ($mode): runner error (plibpd.py rc=2)"
+  [ $rc -eq 0 ] || fail "plibpd gate ($mode): a row fell below 90 dB / lost its silence, a trace stopped being line-exact, a row became an error or is missing (plibpd.py rc=$rc; FELL / TRACE / NEWERR / MISSING rows above)"
+  echo "plibpd gate ($mode): PASS"
+}
+
+# plibpd-gate tier (cycle 122): cargo build + `full`'s driven OWL library leg, per mode of PDREF_GATE_MODES.
+plibpd_gate () {
+  local base="" mode
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --baseline) [ $# -ge 2 ] || fail "plibpd-gate: --baseline needs a FILE"; base="$2"; shift 2 ;;
+      *) fail "plibpd-gate: unknown argument '$1' (only --baseline FILE)" ;;
+    esac
+  done
+  versions
+  cd "$SRC" || fail "cannot cd to $SRC"
+  say "cargo build"
+  cargo build || fail "cargo build failed"
+  BIN="$CARGO_TARGET_DIR/debug/pdlang"
+  [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
+  for mode in $PDREF_GATE_MODES; do
+    plibpd_gate_run "$BIN" "$mode" ${base:+"$base"}
+  done
+  say "plibpd-gate tier: PASS"
+}
+
+# plibpd tier (cycle 122): REPORT-ONLY, cargo build + harness/plibpd.py [args] (default --mode libpd, the 45 gated
+# library patches; `--rows FILE`, `--json FILE`, `--baseline FILE` as in its docstring). Exits non-zero only on a runner
+# error, or with --baseline on a gate failure.
+plibpd () {
+  local t0 rc
+  t0=$(date +%s)
+  versions
+  cd "$SRC" || fail "cannot cd to $SRC"
+  say "cargo build"
+  cargo build || fail "cargo build failed"
+  BIN="$CARGO_TARGET_DIR/debug/pdlang"
+  [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
+  cd "$ROOT" || fail "no repo root"
+  say "plibpd self-test (harness/test_plibpd.py)"
+  python3 "$HARNESS/test_plibpd.py" || fail "harness/test_plibpd.py failed"
+  say "plibpd: harness/plibpd.py (driven OWL library patches, vanilla Pd vs pdlang)"
+  python3 "$HARNESS/plibpd.py" --bin "$BIN" --work "$KIROCREW_SCRATCH/pdlang_plibpd" "$@"
+  rc=$?
+  echo "plibpd tier wall time: $(( $(date +%s) - t0 )) s"
+  [ $rc -eq 0 ] || fail "plibpd: rc=$rc (2 = runner error, 1 = a --baseline gate failure)"
+  say "plibpd tier: done"
 }
 
 pdcheck () {
@@ -1307,6 +1384,8 @@ case "${1:-}" in
   plib) shift; plib "$@" ;;
   pdref) shift; pdref "$@" ;;
   pdref-gate) shift; pdref_gate "$@" ;;
+  plibpd) shift; plibpd "$@" ;;
+  plibpd-gate) shift; plibpd_gate "$@" ;;
   pdcheck) shift; pdcheck "$@" ;;
   plib-gate) shift; plib_gate "$@" ;;
   sweep) shift; sweep "$@" ;;
@@ -1318,5 +1397,5 @@ case "${1:-}" in
   midivec) shift; midivec "$@" ;;
   cyclone) shift; cyclone "$@" ;;
   paramvec) shift; paramvec "$@" ;;
-  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|forms-gate|example|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|cyclone [control_vectors.py args]|midivec [midi_vectors.py args]|paramvec [param_vectors.py args]}" >&2; exit 2 ;;
+  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|plibpd-gate [--baseline FILE]|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|forms-gate|example|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|cyclone [control_vectors.py args]|midivec [midi_vectors.py args]|paramvec [param_vectors.py args]}" >&2; exit 2 ;;
 esac

@@ -23,11 +23,13 @@ VERDICT = re.compile(r"(: (PASS|FAIL)\b|tier: (PASS|FAIL)|SWEEP (PASS|FAIL)|^tes
                      r"^pdref summary: |^  banded by worst-channel |^  not banded: |^pdref tier wall time: |"
                      r"pdref tier: done|"
                      # the gated pdref leg of `full` (cycle 111): per mode held / fell / still-low, its rows, time
-                     r"^pdref-baseline mode=|^pdref gate wall time )")
+                     r"^pdref-baseline mode=|^pdref gate wall time |"
+                     # the driven OWL library leg (cycle 122, harness/plibpd.py): tallies, failure count, time
+                     r"^plibpd \(\S+\): \d+ rows|^plibpd gate \(\S+\): \d+ failure|^plibpd gate wall time )")
 # a pdcheck crash line (cycle 106): `<patch> crash <compat> <emit>: <first panic line>`, or a missing patch
 PDCHECK = re.compile(r"^\S+ (crash (libpd|pdlang|hvcc) (drv|mul|ctx): |MISSING \()")
 # a row the gated pdref leg failed on (harness/pdref_baseline.py, cycle 111)
-PDREF_ROW = re.compile(r"^(FELL|MISSING) +\S+: ")
+PDREF_ROW = re.compile(r"^(FELL|MISSING) +\S+: |^plibpd gate \(\S+\): (FELL|MISSING|TRACE|NEWERR) ")
 TEST_FAIL = re.compile(r"^test \S+ \.\.\. FAILED")
 # a sweep / vector row that failed; negative-control rows ("EXPECTED-FAIL ok") passed
 ROW = re.compile(r"^([A-Za-z0-9_@./-]+)\s+(fail|FAIL|ERR|error|mismatch|MISMATCH|crash)\b(?!.*EXPECTED-FAIL ok)")
@@ -83,6 +85,15 @@ def self_test():
              "pdref-baseline mode=libpd: held=193 improved=1 fell=1 listed=0 still-low=54 new=0 missing=1",
              "RESULT: FAIL (1 row(s) ...)", "pdref gate wall time (libpd): 41 s",
              "x.pd crash pdlang mul: exit 101: boom"]
+    plibpd = ["Jet_Engine                            67.08 audible  0/0 same           ch=67.08/70.00",
+              "plibpd (pdlang): 45 rows: 32 audible (21 >= 90 dB), 8 silent on both sides, 5 refused, 0 error; ...",
+              "plibpd gate (pdlang): MOVED Kick: 97.20 -> 96.00 dB",
+              "plibpd gate (pdlang): IMPROVED Flanjoe: was 51.55 dB, now 142.48 dB",
+              "plibpd gate (pdlang): FELL Jet_Engine: was 95.00 dB, now 67.08 dB (bar 90 dB)",
+              "plibpd gate (pdlang): TRACE addi: the print / host-send trace was line-exact, now differs",
+              "plibpd gate (pdlang): NEWERR Roto: was audible, now error: PDLANG: boom",
+              "plibpd gate (pdlang): 3 failure(s), 1 improvement(s) vs harness/baselines/plibpd-pdlang.json",
+              "plibpd gate wall time (pdlang): 90 s"]
     checks = [
         ("a finished report-only pdref run is summarised, not a false alarm",
          summarise(report_only),
@@ -94,6 +105,11 @@ def self_test():
          ["FELL   m1_osc@48000:", "MISSING m2_gone:", "pdref-baseline mode=libpd: held=193",
           "RESULT: FAIL", "pdref gate wall time (libpd): 41 s", "x.pd crash pdlang mul: exit 101: boom"],
          ["IMPROVED m3"]),
+        ("the driven OWL library leg (plibpd, cycle 122): tallies, failing rows, count and time; improvements not",
+         summarise(plibpd),
+         ["plibpd (pdlang): 45 rows:", "plibpd gate (pdlang): FELL Jet_Engine:", "plibpd gate (pdlang): TRACE addi:",
+          "plibpd gate (pdlang): NEWERR Roto:", "plibpd gate (pdlang): 3 failure(s)", "plibpd gate wall time (pdlang): 90 s"],
+         ["IMPROVED Flanjoe", "MOVED Kick"]),
         ("an empty or cut-off log still says so", summarise(["=== cargo build ===", "Compiling x"]),
          ["(no verdict lines found"], []),
     ]
