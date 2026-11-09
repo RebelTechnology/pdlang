@@ -997,8 +997,9 @@ fn build_graph_module_inner<'ctx>(
         && patch
             .nodes
             .iter()
-            .any(|n| n.name == "osc~" || n.name == "cos~")
+            .any(|n| n.name == "osc~" || n.name == "cos~" || n.name == "vcf~")
     {
+        // Cycle 120 (w1-pdvcf): Pd's vcf~ reads the same table (d_osc.h:147).
         emit_pd_cos_table(&module);
     }
     // Cycle 105: a pd-mode osc~ slot's step is on Pd's 2^-43-cycle grid: `inc` (the bits above
@@ -1475,6 +1476,37 @@ fn build_graph_module_inner<'ctx>(
                             f32t.const_float(qv[1] as f64),
                             f32t.const_float(qv[2] as f64),
                         ]),
+                    }
+                }
+                FilterKind::PdVcf => {
+                    // Cycle 120 (w1-pdvcf, D2): Pd's vcf~ (d_osc.c:308-343): `c_isr = 6.28318f / s_sr` at dsp time,
+                    // `c_re = c_im = 0` at creation, `c_q` = the creation q unclamped; the block count starts at 0.
+                    let sr_f = builder
+                        .build_float_trunc(sr, f32t, &format!("pdvcf{}_srf", i))
+                        .unwrap();
+                    let isr = builder
+                        .build_float_div(f32t.const_float(6.28318f32 as f64), sr_f, &format!("pdvcf{}_isr", i))
+                        .unwrap();
+                    let base = st.alloc_array(&builder, i32t, &format!("pdvcf{}_st", i), PD_VCF_WORDS);
+                    builder.build_store(base, zero).unwrap();
+                    builder
+                        .build_store(pd_osc_word(&builder, i32t, base, 1, &format!("pdvcf{}_imp", i)), zero)
+                        .unwrap();
+                    builder
+                        .build_store(
+                            pd_osc_word(&builder, i32t, base, 2, &format!("pdvcf{}_np", i)),
+                            i32t.const_zero(),
+                        )
+                        .unwrap();
+                    FilterInstance {
+                        kind: FilterKind::PdVcf,
+                        ym_ptr: base,
+                        k: Some(isr),
+                        b: zero,
+                        x1_ptr: Some(base),
+                        g: None,
+                        bq: None,
+                        vc: Some([f32t.const_float(*fc as f64), zero, zero]),
                     }
                 }
                 FilterKind::Samphold => {

@@ -394,6 +394,203 @@ fn pd_tab_lerp<'ctx>(
     builder.build_float_add(f1, m, "pdtab_out").unwrap()
 }
 
+/// Cycle 120 (w1-pdvcf): the words of a pd-mode `vcf~` slot (`FilterKind::PdVcf`): 0 = re, 1 = im (f32,
+/// Pd's `c_re` / `c_im`), 2 = the sample count in Pd's 64-sample block (i32, 0..63).
+pub(super) const PD_VCF_WORDS: usize = 3;
+
+/// Cycle 120: Pd's DSP block (libpd's tick) in samples; the vcf~ state flush runs after its last sample.
+const PD_VCF_BLOCK: u64 = 64;
+
+/// Cycle 120: Pd's `UNITBIT32` (d_osc.c:24), 3 * 2^19.
+const PD_UNITBIT32: f64 = 1572864.0;
+
+/// Cycle 120: `PD_BIGORSMALL(f)` (m_pd.h:940-945) for an f32: bit 29 of its bits equals bit 30 (the exponent is
+/// outside (-64, 64)).
+fn pd_bigorsmall_ir<'ctx>(
+    builder: &Builder<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    v: FloatValue<'ctx>,
+    name: &str,
+) -> IntValue<'ctx> {
+    let b = builder
+        .build_bit_cast(v, i32t, &format!("{}_bits", name))
+        .unwrap()
+        .into_int_value();
+    let m = i32t.const_int(0x2000_0000, false);
+    let a = builder.build_and(b, m, &format!("{}_a", name)).unwrap();
+    let s = builder
+        .build_right_shift(b, i32t.const_int(1, false), false, &format!("{}_s", name))
+        .unwrap();
+    let c = builder.build_and(s, m, &format!("{}_c", name)).unwrap();
+    builder
+        .build_int_compare(inkwell::IntPredicate::EQ, a, c, name)
+        .unwrap()
+}
+
+/// Cycle 120 (w1-pdvcf, D2): one sample of Pd 0.56-5's `vcf~` (`sigvcf_perform`, d_osc.h:131-192, with
+/// COSTABLESIZE 2048 and `cos_newtable`), op for op in f32 (no fma, no fast-math):
+///   qinv = q > 0 ? 1.0f / q : 0;   ampcorrect = (float)(2. - 2. / ((double)q + 2.))     (d_osc.h:144-145)
+///   cf = in2 * isr; if (cf < 0) cf = 0;   cfindx = cf * (float)(2048 / 6.28318f)          (158-160)
+///   r = qinv > 0 ? 1 - cf * qinv : 0; if (r < 0) r = 0;   oneminusr = 1.0f - r            (161-163)
+///   the tabfudge: dphase = (double)cfindx + UNITBIT32; tabindex = hi word & 2047; frac = the low word on the
+///   2^-32 grid (rounded to float); coefr = r * lerp(tab, tabindex, frac); coefi = r * lerp at
+///   (tabindex - 512) & 2047 (a quarter turn back: the sine)                                    (164-177)
+///   re = ampcorrect * oneminusr * in1 + coefr * re2 - coefi * im;  im = coefi * re2 + coefr * im  (179-183)
+/// `q` is Pd's `c_q` (read each sample: it changes only between blocks), `isr` its `c_isr`. `base` is the slot
+/// ([`PD_VCF_WORDS`]); after the 64th sample of each block the stored re / im are flushed to 0 when
+/// PD_BIGORSMALL (d_osc.h:185-188); the outputs are the unflushed values. Returns (out1, out2).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn pd_vcf_step<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    in1: FloatValue<'ctx>,
+    in2: FloatValue<'ctx>,
+    q: FloatValue<'ctx>,
+    isr: FloatValue<'ctx>,
+    base: PointerValue<'ctx>,
+) -> (FloatValue<'ctx>, FloatValue<'ctx>) {
+    let c = module.get_context();
+    let f64t = c.f64_type();
+    let i64t = c.i64_type();
+    let zero = f32t.const_float(0.0);
+    let one = f32t.const_float(1.0);
+    let fcmp = |p, a, b, n: &str| builder.build_float_compare(p, a, b, n).unwrap();
+    let sel = |cnd, a: FloatValue<'ctx>, b: FloatValue<'ctx>, n: &str| {
+        builder
+            .build_select(cnd, a, b, n)
+            .unwrap()
+            .into_float_value()
+    };
+    let mul = |a, b, n: &str| builder.build_float_mul(a, b, n).unwrap();
+    use inkwell::FloatPredicate::{OGT, OLT};
+    // k-rate (per block in Pd; constant-folded for a creation q)
+    let qpos = fcmp(OGT, q, zero, "pdvcf_qpos");
+    let qdiv = builder.build_float_div(one, q, "pdvcf_qdiv").unwrap();
+    let qinv = sel(qpos, qdiv, zero, "pdvcf_qinv");
+    let qd = builder.build_float_ext(q, f64t, "pdvcf_qd").unwrap();
+    let q2 = builder
+        .build_float_add(qd, f64t.const_float(2.0), "pdvcf_q2")
+        .unwrap();
+    let dv = builder
+        .build_float_div(f64t.const_float(2.0), q2, "pdvcf_dv")
+        .unwrap();
+    let ampd = builder
+        .build_float_sub(f64t.const_float(2.0), dv, "pdvcf_ampd")
+        .unwrap();
+    let amp = builder
+        .build_float_trunc(ampd, f32t, "pdvcf_amp")
+        .unwrap();
+    // centre and pole radius
+    let cf0 = mul(in2, isr, "pdvcf_cf0");
+    let cneg = fcmp(OLT, cf0, zero, "pdvcf_cneg");
+    let cf = sel(cneg, zero, cf0, "pdvcf_cf");
+    let kidx = (PD_COSTABSIZE as f32) / 6.28318f32;
+    let cfindx = mul(cf, f32t.const_float(kidx as f64), "pdvcf_cfindx");
+    let qip = fcmp(OGT, qinv, zero, "pdvcf_qip");
+    let cq = mul(cf, qinv, "pdvcf_cq");
+    let r1 = builder.build_float_sub(one, cq, "pdvcf_r1").unwrap();
+    let r0 = sel(qip, r1, zero, "pdvcf_r0");
+    let rneg = fcmp(OLT, r0, zero, "pdvcf_rneg");
+    let r = sel(rneg, zero, r0, "pdvcf_r");
+    let omr = builder.build_float_sub(one, r, "pdvcf_omr").unwrap();
+    // the tabfudge index and fraction (bit for bit, d_osc.h:164-169)
+    let dph = builder
+        .build_float_ext(cfindx, f64t, "pdvcf_dph0")
+        .unwrap();
+    let dph = builder
+        .build_float_add(dph, f64t.const_float(PD_UNITBIT32), "pdvcf_dph")
+        .unwrap();
+    let bits = builder
+        .build_bit_cast(dph, i64t, "pdvcf_bits")
+        .unwrap()
+        .into_int_value();
+    let hi = builder
+        .build_right_shift(bits, i64t.const_int(32, false), false, "pdvcf_hi64")
+        .unwrap();
+    let hi = builder
+        .build_int_truncate(hi, i32t, "pdvcf_hi")
+        .unwrap();
+    let mask = i32t.const_int((PD_COSTABSIZE - 1) as u64, false);
+    let idx = builder.build_and(hi, mask, "pdvcf_idx").unwrap();
+    let normhi = PD_UNITBIT32.to_bits() & 0xffff_ffff_0000_0000;
+    let lo = builder
+        .build_and(bits, i64t.const_int(0xffff_ffff, false), "pdvcf_lo")
+        .unwrap();
+    let nb = builder
+        .build_or(lo, i64t.const_int(normhi, false), "pdvcf_nb")
+        .unwrap();
+    let nd = builder
+        .build_bit_cast(nb, f64t, "pdvcf_nd")
+        .unwrap()
+        .into_float_value();
+    let fracd = builder
+        .build_float_sub(nd, f64t.const_float(PD_UNITBIT32), "pdvcf_fracd")
+        .unwrap();
+    let frac = builder
+        .build_float_trunc(fracd, f32t, "pdvcf_frac")
+        .unwrap();
+    let lc = pd_tab_lerp(module, builder, f32t, i32t, idx, frac);
+    let coefr = mul(r, lc, "pdvcf_coefr");
+    let idx2 = builder
+        .build_int_sub(idx, i32t.const_int((PD_COSTABSIZE / 4) as u64, false), "pdvcf_i2m")
+        .unwrap();
+    let idx2 = builder.build_and(idx2, mask, "pdvcf_idx2").unwrap();
+    let ls = pd_tab_lerp(module, builder, f32t, i32t, idx2, frac);
+    let coefi = mul(r, ls, "pdvcf_coefi");
+    // the recurrence
+    let pim = pd_osc_word(builder, i32t, base, 1, "pdvcf_imp");
+    let pn = pd_osc_word(builder, i32t, base, 2, "pdvcf_np");
+    let re2 = builder
+        .build_load(f32t, base, "pdvcf_re2")
+        .unwrap()
+        .into_float_value();
+    let im = builder
+        .build_load(f32t, pim, "pdvcf_im0")
+        .unwrap()
+        .into_float_value();
+    let a0 = mul(amp, omr, "pdvcf_a0");
+    let a1 = mul(a0, in1, "pdvcf_a1");
+    let a2 = mul(coefr, re2, "pdvcf_a2");
+    let a3 = builder.build_float_add(a1, a2, "pdvcf_a3").unwrap();
+    let a4 = mul(coefi, im, "pdvcf_a4");
+    let ore = builder.build_float_sub(a3, a4, "pdvcf_re").unwrap();
+    let b0 = mul(coefi, re2, "pdvcf_b0");
+    let b1 = mul(coefr, im, "pdvcf_b1");
+    let oim = builder.build_float_add(b0, b1, "pdvcf_imo").unwrap();
+    // the block count and the once-per-block flush of the stored state
+    let n = builder
+        .build_load(i32t, pn, "pdvcf_n")
+        .unwrap()
+        .into_int_value();
+    let n1 = builder
+        .build_int_add(n, i32t.const_int(1, false), "pdvcf_n1")
+        .unwrap();
+    let end = builder
+        .build_int_compare(
+            inkwell::IntPredicate::EQ,
+            n1,
+            i32t.const_int(PD_VCF_BLOCK, false),
+            "pdvcf_end",
+        )
+        .unwrap();
+    let n2 = builder
+        .build_select(end, i32t.const_zero(), n1, "pdvcf_n2")
+        .unwrap()
+        .into_int_value();
+    builder.build_store(pn, n2).unwrap();
+    let bre = pd_bigorsmall_ir(builder, i32t, ore, "pdvcf_bre");
+    let bim = pd_bigorsmall_ir(builder, i32t, oim, "pdvcf_bim");
+    let fre = builder.build_and(end, bre, "pdvcf_fre").unwrap();
+    let fim = builder.build_and(end, bim, "pdvcf_fim").unwrap();
+    let sre = sel(fre, zero, ore, "pdvcf_sre");
+    let sim = sel(fim, zero, oim, "pdvcf_sim");
+    builder.build_store(base, sre).unwrap();
+    builder.build_store(pim, sim).unwrap();
+    (ore, oim)
+}
+
 /// Cycle 105: the state words of a pd-mode `osc~` slot. Pd's phase (`d_osc.h` OSCPERF) is a
 /// double in table units on a 2^-32 grid, i.e. 2^-43 cycles: word 0 is pdlang's usual uint32
 /// phase (2^-32 cycles; every other reader and writer of an osc~ phase sees only it), word 1 the
