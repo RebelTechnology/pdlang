@@ -44,3 +44,42 @@ patches have no `random` object (only `noise~`, already Pd's), so Pd's `random` 
 
 Order: 1 first (largest, unblocks three patches); 2-5 together unblock FM II (2 and 3 are small, 4 and 5 medium);
 6 only matters for renders past 1 s.
+
+## FascinationMachine V
+
+Cycle 118 diagnosis (w3-fmv) at master f61fa87e, and at master + Pd's `metro` / `timer` (cycle117/w2-pdmetro with
+its queue-timer patch); evidence and commands: `harness/evidence/fmv-cycle118/RESULTS.md`. Bench (1 s):
+11.44 / 11.19 dB in pdlib and pdlang mode, 4.94 / 4.76 dB at 4 s, the same on both builds. The whole gap is in
+birds.pd's outer `vcf~ 1 1` (q 0.1 by loadbang, centre `sqrt~` * 1000), whose inputs are bit-exact or ~87 dB.
+
+### Causes, by cost
+
+1. **`vcf~` keeps hvcc's centre clamp (new).** hvcc's vcf~.pd clamps the normalised centre to >= 1e-05; Pd's
+   `sigvcf_perform` clamps only below 0, so at 0 Hz `r = 1`, `1 - r = 0`: the input stops entering and the
+   state is held. pdlang leaks the input in (`1 - r = 1e-04` at q 0.1) and decays the state. FM V's outer vcf~
+   is at 0 Hz for 89% of the bench second. Evidence: variant `vclamp` (the clamp given to both renders):
+   11.2 -> 68.5 dB; probes `c2_vcf_zero` (Pd 0, pdlang not), `c3_vcf_ramp0` (25.0 dB).
+2. **`vcf~` kernel arithmetic (new).** Pd takes the pole's cos / sin from its 2048-point cosine table (linear
+   interpolation; sin a quarter turn back), `isr = 6.28318f / sr`; pdlang (hvcc) uses libm `cosf`,
+   `sqrt(1 - c*c)` and 6.28319. Near 0 Hz with a low q this is the 66-68 dB residue (`vclamp+tw_noq` 66.3 dB:
+   the outer vcf~ alone with exact inputs; probe `c6_vcf_ramp_lo` 77.4 / 29.7 dB); in tweetypie's two vcf~s
+   (q 2..22) it gives the ~85 dB error of the outer vcf~'s input (`tw_vcfa`).
+3. **Unknown:** what is left once Pd's vcf~ is used exactly (needs the fix to measure). Not causes (measured): the
+   ignored `line~ -> delread~` edge Pd reports in pingpong5~ (pdlang drops it too; pingpong5~ adds no gap),
+   `metro` / `timer`, `random`, `hsl` init.
+
+### Proposed fixes (one engineer task each)
+
+1. Pd's `vcf~` in pdlib / pdlang mode: `sigvcf_perform` exactly (`cf < 0 -> 0`, no 1e-05 clamp,
+   `r = qinv > 0 ? max(0, 1 - cf * qinv) : 0`, coefr / coefi from Pd's cosine table `PD_COSTAB` with its
+   interpolation, `isr = 6.28318f / sr`, `ampcorrect = 2 - 2 / (q + 2)`, `sigvcf_ft1`'s q clamp to [0, 1e19],
+   PD_BIGORSMALL flush of the state per block), hvcc mode unchanged (C3). Files likely touched:
+   `src/slice0/resolve.rs` (`"vcf~"` arm), `src/slice0/build.rs` (`FilterKind::Vcf`), `src/slice0/eval.rs`,
+   `src/slice0/kernels.rs`, `src/control/params.rs` (`vcf_q_values`), `docs/STATUS.md`. Gate: probes
+   `c1`-`c4`, `c6` >= 120 dB or inf; FM V >= 90 dB at 1 s is the expected result (causes 1 and 2 are both in
+   this one kernel). If `pdlang` mode later wants hvcc's libm kernel as a faster deviation, it needs its own
+   `docs/DESIGN-compat.md` row; cause 1 alone already costs 57 dB, so it cannot be a deviation.
+2. Re-measure FM V at 1 s and 4 s after fix 1 and pin any residue (cause 3).
+
+Order: 1, then 2. FM V needs nothing from the FM I-IV fixes above (its `metro` has an argument and it has no
+`vd~`, `timer` or `pipe`).
