@@ -316,6 +316,92 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Re
     }
 }
 
+/// Cycle 115 (w1-envthr, D2): Pd 0.56-5's DSP chain order of a flat patch's `~` objects (d_ugen.c `ugen_done_graph` /
+/// `ugen_doit`, `canvas_dodsp`): the sort list runs from the LAST created object; each one with no signal connection
+/// in (a source) starts a depth-first walk; an object is scheduled when its last signal connection in is walked, and
+/// an outlet's connections are walked newest first (`ugen_connect` prepends each to `o_connections`, and
+/// `canvas_dodsp` adds them in file order). Control outlets (`env~`, `threshold~`, `snapshot~`) are no DSP
+/// connections. `None` for a patch with sub-patches or abstractions, or a signal edge from a class whose outlets
+/// pdlang does not know as signal-only (the caller keeps its own order then).
+pub(super) fn pd_dsp_order(patch: &Patch) -> Option<Vec<usize>> {
+    use std::collections::HashMap;
+    let flat = patch.nesting.is_empty()
+        && patch.canvases.is_empty()
+        && patch.nodes.iter().all(|n| n.index < pdparse::SUB_BASE);
+    if !flat {
+        return None;
+    }
+    let name_of = |i: usize| patch.node(i).map(|n| n.name.as_str()).unwrap_or("");
+    let is_dsp = |i: usize| name_of(i).ends_with('~');
+    // signal edges, in file order
+    let mut sig_edges = Vec::new();
+    for e in &patch.edges {
+        let s = name_of(e.src_node);
+        if !s.ends_with('~') || matches!(s, "snapshot~" | "threshold~" | "env~") {
+            continue;
+        }
+        if !crate::control::is_signal_only_outlet_class(s) || !is_dsp(e.dst_node) {
+            return None;
+        }
+        if name_of(e.dst_node) == "delread~" {
+            continue; // Pd drops it at load (delread~ has no signal inlet)
+        }
+        sig_edges.push(e);
+    }
+    let mut nin: HashMap<usize, usize> = HashMap::new();
+    for e in &sig_edges {
+        *nin.entry(e.dst_node).or_insert(0) += 1;
+    }
+    let mut order = Vec::new();
+    let mut done: std::collections::HashSet<usize> = std::collections::HashSet::new();
+    let mut objs: Vec<usize> = patch
+        .nodes
+        .iter()
+        .filter(|n| n.kind == pdparse::NodeKind::Object && n.name.ends_with('~'))
+        .map(|n| n.index)
+        .collect();
+    objs.sort_unstable();
+    for &u in objs.iter().rev() {
+        if done.contains(&u) || nin.get(&u).copied().unwrap_or(0) != 0 {
+            continue;
+        }
+        doit(u, &sig_edges, &mut nin, &mut done, &mut order);
+    }
+    Some(order)
+}
+
+/// `ugen_doit`: schedule `x`, then walk its outlets in order, each outlet's connections newest first, recursing into
+/// a child as soon as its last signal connection in is walked.
+fn doit(
+    x: usize,
+    sig_edges: &[&pdparse::Edge],
+    nin: &mut std::collections::HashMap<usize, usize>,
+    done: &mut std::collections::HashSet<usize>,
+    order: &mut Vec<usize>,
+) {
+    if !done.insert(x) {
+        return;
+    }
+    order.push(x);
+    let kids: Vec<(usize, usize)> = sig_edges
+        .iter()
+        .filter(|e| e.src_node == x)
+        .map(|e| (e.src_outlet, e.dst_node))
+        .collect();
+    let mut outs: Vec<usize> = kids.iter().map(|k| k.0).collect();
+    outs.sort_unstable();
+    outs.dedup();
+    for o in outs {
+        for &(_, d) in kids.iter().filter(|k| k.0 == o).rev() {
+            let c = nin.get_mut(&d).expect("counted");
+            *c -= 1;
+            if *c == 0 {
+                doit(d, sig_edges, nin, done, order);
+            }
+        }
+    }
+}
+
 /// Cycle 105 (B105 step 4): Pd's `delwrite~` length `c_n` at sample rate `sr` (d_delay.c:41-44,
 /// `sigdelwrite_update`): `(int)(ms * sr * 0.001f)` in float32, at least 1, rounded up to a multiple of 4
 /// (`SAMPBLK`), plus the block size 64.

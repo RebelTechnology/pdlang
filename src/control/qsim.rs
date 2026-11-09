@@ -51,6 +51,10 @@ pub(super) struct QSim<'a> {
     pub(super) bp_cell: HashMap<usize, (u32, f32)>,
     /// Cycle 67 (w1-fm3, Rule C): queue-lowered `snapshot~` -> its armed cell.
     pub(super) snap_cell: HashMap<usize, u32>,
+    /// Cycle 115 (w1-envthr, D2): queue-lowered `threshold~` (pd mode) -> its first cell ([`super::queue::QThr`]).
+    pub(super) thr_cell: HashMap<usize, u32>,
+    /// Cycle 115: the pd-mode threshold~ plan entries built with this sim (pass 0's are the plan's).
+    pub(super) thr_plan: Vec<super::queue::QThr>,
     /// Cycle 68 (w1-fm4, Rule D): queue-driven `lop~` / `hip~` -> its first cell (gain, b, fc).
     pub(super) lop_cell: HashMap<usize, u32>,
     /// Cycle 68 (w1-fm4, Rule E): an `osc~` whose phase the queue sets -> its first cell (bits, flag).
@@ -313,6 +317,75 @@ impl<'a> QSim<'a> {
                 };
                 self.push(out, QStmt::Store(c, v))
             }
+            _ => Ok(()),
+        }
+    }
+
+    /// Cycle 115 (w1-envthr, D2): a message into a queue-lowered `threshold~` (cells from `c`, [`super::queue::QThr`]),
+    /// Pd 0.56-5 `d_ctl.c:777-795`. Inlet 1 (`ft1`): a float sets `x_state = (f != 0)` and `x_deadwait = 0`. Inlet 0:
+    /// `set hi hideadtime lo lodeadtime` (missing atoms 0; `lo > hi` -> `lo = hi`), constants only; a float is the
+    /// main signal inlet's scalar, unused beside the signal the queue requires (no effect). Any other message has no
+    /// method in Pd (an error, no output): nothing happens.
+    fn pd_thr_msg(
+        &mut self,
+        node: usize,
+        c: u32,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
+        use super::queue::{THR_HI, THR_HIDEAD, THR_LO, THR_LODEAD, THR_STATE, THR_WAIT};
+        let first_f = match msg.first() {
+            Some(QAtom::F(v)) => Some(v.clone()),
+            _ => None,
+        };
+        match inlet {
+            1 => {
+                if let Some(v) = first_f {
+                    let st = match v {
+                        QV::K(k) => {
+                            vec![QStmt::Store(c + THR_STATE, QV::K((k != 0.0) as u32 as f32))]
+                        }
+                        l => vec![QStmt::If(
+                            QCond::NonZero(l),
+                            vec![QStmt::Store(c + THR_STATE, QV::K(1.0))],
+                            vec![QStmt::Store(c + THR_STATE, QV::K(0.0))],
+                        )],
+                    };
+                    for s in st {
+                        self.push(out, s)?;
+                    }
+                    self.push(out, QStmt::Store(c + THR_WAIT, QV::K(0.0)))?;
+                }
+                Ok(())
+            }
+            0 => match msg {
+                [QAtom::Sym(s), rest @ ..] if s == "set" => {
+                    let mut v = [0.0f32; 4];
+                    for (k, a) in rest.iter().take(4).enumerate() {
+                        match a {
+                            QAtom::F(QV::K(x)) => v[k] = *x,
+                            _ => {
+                                return Err(cerr(
+                                    self.node(node)?,
+                                    "a `threshold~` `set` whose arguments are not constants is not lowered (cycle 115)",
+                                ))
+                            }
+                        }
+                    }
+                    let lo = if v[2] > v[0] { v[0] } else { v[2] };
+                    for (o, x) in [
+                        (THR_HI, v[0]),
+                        (THR_HIDEAD, v[1]),
+                        (THR_LO, lo),
+                        (THR_LODEAD, v[3]),
+                    ] {
+                        self.push(out, QStmt::Store(c + o, QV::K(x)))?;
+                    }
+                    Ok(())
+                }
+                _ => Ok(()),
+            },
             _ => Ok(()),
         }
     }
@@ -996,6 +1069,10 @@ impl<'a> QSim<'a> {
                 Some(v) => self.push(out, QStmt::Store(c, v)),
                 None => Ok(()),
             };
+        }
+        // Cycle 115 (w1-envthr, D2): a message into a queue-lowered threshold~ (pdlib / pdlang mode).
+        if let Some(c) = self.thr_cell.get(&node).cloned() {
+            return self.pd_thr_msg(n.index, c, inlet, msg, out);
         }
         // Cycle 67 (w1-fm3, Rule C): sSample_onMessage [S2]: ANY message arms a queue-lowered snapshot~.
         if let Some(c) = self.snap_cell.get(&node).cloned() {

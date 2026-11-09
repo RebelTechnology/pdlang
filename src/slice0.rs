@@ -656,6 +656,10 @@ mod timed_delivery_tests;
 #[cfg(test)]
 mod queue_delivery_tests;
 
+// Cycle 115 (w1-envthr, D2): env~ / threshold~ -> control under -fcompat=pdlib / pdlang (Pd's rule S), JIT.
+#[cfg(test)]
+mod envthr_cycle115_tests;
+
 // Cycle 54 (B60 step 1): the host message-input entry point, JIT vs the reference machine.
 #[cfg(test)]
 mod host_input_tests;
