@@ -200,7 +200,7 @@ pub enum CompatMode {
     Pdlib,
     /// Cycle 111 (D1 step 2, operator decision K2): pdlib's kernels and rules, except the faster kernels
     /// listed in [`PDLANG_DEVIATIONS`] (each virtually indistinguishable from libpd, measured in
-    /// docs/DESIGN-compat.md "pdlang-mode deviations"). The table is empty, so today it is pdlib exactly.
+    /// docs/DESIGN-compat.md "pdlang-mode deviations"). Cycle 113: one deviation, `osc-1word`.
     /// Cycle 112 (D1): the default (no `-fcompat=`).
     #[default]
     Pdlang,
@@ -211,16 +211,21 @@ pub enum CompatMode {
 /// pdref gate's deviations file (`<row> <deviation-name> <reason>`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Deviation {
-    /// The deviation name (e.g. a future `osc1word`).
+    /// The deviation name (e.g. `osc-1word`).
     pub name: &'static str,
     /// The kernel it changes (e.g. `osc~`).
     pub kernel: &'static str,
 }
 
-/// Cycle 111 (D1 step 2): the one table of pdlang-mode deviations from pdlib. Empty: the first planned
-/// entry, the 1-word osc~ (K1), waits for the operator's decision on escalation E1. A deviation is
-/// added here as one entry and queried with [`CompatMode::deviates`].
-pub const PDLANG_DEVIATIONS: &[Deviation] = &[];
+/// Cycle 111 (D1 step 2): the one table of pdlang-mode deviations from pdlib. A deviation is added
+/// here as one entry and queried with [`CompatMode::deviates`].
+/// Cycle 113: `osc-1word` (operator decision K1, escalation E1 answered option B): osc~ keeps a
+/// 1-word (32-bit) phase and hvcc's step `(int)(in * f2sc)` with Pd's table and lerp; it drifts
+/// below sr/512 (docs/DESIGN-compat.md "pdlang-mode deviations").
+pub const PDLANG_DEVIATIONS: &[Deviation] = &[Deviation {
+    name: "osc-1word",
+    kernel: "osc~",
+}];
 
 impl CompatMode {
     /// Parse the value of `-fcompat=<v>`: `hvcc`, `pdlib` or `pdlang`; anything else (the old `pd` too) is `None`.
@@ -240,7 +245,7 @@ impl CompatMode {
     }
 
     /// Cycle 111 (D1 step 2): whether the pdlang-mode deviation `name` is on in this mode: only in
-    /// pdlang mode and only if [`PDLANG_DEVIATIONS`] lists it (never, today).
+    /// pdlang mode and only if [`PDLANG_DEVIATIONS`] lists it (cycle 113: `osc-1word`).
     pub fn deviates(self, name: &str) -> bool {
         self == CompatMode::Pdlang && PDLANG_DEVIATIONS.iter().any(|d| d.name == name)
     }
@@ -1278,7 +1283,17 @@ mod tests {
         assert!(!CompatMode::Hvcc.follows_pd());
         assert!(CompatMode::Pdlib.follows_pd());
         assert!(CompatMode::Pdlang.follows_pd());
-        assert!(PDLANG_DEVIATIONS.is_empty(), "osc~ waits for escalation E1");
+        // Cycle 113: one deviation, osc-1word (E1 option B), on only in pdlang mode.
+        assert_eq!(
+            PDLANG_DEVIATIONS,
+            &[Deviation {
+                name: "osc-1word",
+                kernel: "osc~"
+            }]
+        );
+        assert!(CompatMode::Pdlang.deviates("osc-1word"));
+        assert!(!CompatMode::Pdlib.deviates("osc-1word"));
+        assert!(!CompatMode::Hvcc.deviates("osc-1word"));
         for m in [CompatMode::Hvcc, CompatMode::Pdlib, CompatMode::Pdlang] {
             assert!(!m.deviates("osc1word"));
         }

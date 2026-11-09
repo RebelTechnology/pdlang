@@ -438,6 +438,9 @@ pub enum TAct {
     /// arm it; the per-sample code stores the input sample into the snap cell and disarms.
     /// Cycle 56: of the k-th `snapshot~` of `SigCtl::snaps`.
     SnapArm(usize),
+    /// Cycle 113 (w2-snapshot, D2): under -fcompat=pdlib / pdlang, `set v` into the k-th `snapshot~`
+    /// (`snapshot_tilde_set`, `d_ctl.c:485-494`): its value cell := v.
+    SnapSet { k: usize, v: f32 },
 }
 
 /// Cycle 53: `threshold~` = libs/pd/threshold~.pd = `__schmitt~f $1 $2 $3 $4` [T1]: the creation
@@ -465,6 +468,9 @@ pub struct SigCtl {
     /// root canvas.
     pub snaps: Vec<usize>,
     pub thr: Option<ThrPlan>,
+    /// Cycle 113 (w2-snapshot, D2): under -fcompat=pdlib / pdlang (`patch.compat`), each snapshot~'s value cell
+    /// holds the last sample of the last computed tick (Pd's `snapshot_tilde_perform`) and a bang reads it at once.
+    pub pd: bool,
 }
 
 /// One print event of a trace: its timestamp, its (label, atoms) template, and per
@@ -728,6 +734,54 @@ impl<'a> Sim<'a> {
         }))
     }
 
+    /// Cycle 113 (w2-snapshot, D2): a message into `snapshot~` under -fcompat=pdlib / pdlang. Pd 0.56-5
+    /// (`d_ctl.c:454-500`): the perform routine stores the LAST sample of every tick into the value (the snap value
+    /// cell, written by the per-sample code at `now & 63 == 63`); a bang outputs it at once, so each receiver's print
+    /// is an event at the bang's own time, in outlet order (no read node, no one-sample term). `set` stores its first
+    /// atom as a float (none: 0; `TAct::SnapSet`); a float or a list is the main signal inlet's scalar and any other
+    /// selector has no method: nothing happens.
+    fn pd_snap_msg(&mut self, n: &Node, msg: &[MAtom]) -> Result<bool, String> {
+        let k = self.snap_k.get(&n.index).copied().unwrap_or(0);
+        let now = self.tq().now.clone();
+        let npd = self.tq().now_pd;
+        match msg {
+            [] | [MAtom::Bang] => {
+                let dsts = self.out.get(&(n.index, 0)).cloned().unwrap_or_default();
+                for (d, di) in dsts {
+                    let dn = self.node(d)?;
+                    if !(dn.kind == NodeKind::Object && dn.name == "print" && di == 0) {
+                        return Err(cerr(n, SIGCTL_SNAP_OUT_REFUSAL));
+                    }
+                    let label = print_label(dn)?;
+                    self.tq().events.push(RawEv {
+                        ts: now.clone(),
+                        pd: npd,
+                        label,
+                        atoms: vec![RawAtom::Snap(k)],
+                        deferred: false,
+                        act: TAct::Print,
+                    });
+                }
+            }
+            [MAtom::Sym(s), rest @ ..] if s == "set" => {
+                let v = match rest.first() {
+                    Some(MAtom::F(v)) => *v,
+                    _ => 0.0,
+                };
+                self.tq().events.push(RawEv {
+                    ts: now,
+                    pd: npd,
+                    label: String::new(),
+                    atoms: Vec::new(),
+                    deferred: false,
+                    act: TAct::SnapSet { k, v },
+                });
+            }
+            _ => {}
+        }
+        Ok(true)
+    }
+
     /// Cycle 108 (w2-pipebang, B105 (n)): a user `pipe` under `-fcompat=pdlib` takes Pd's `pipe_list` (`x_time.c`);
     /// a `pipe` of an expanded abstraction (makenote.pd's) keeps hvcc's `__delay`.
     fn pd_pipe(&self, n: &Node) -> bool {
@@ -968,6 +1022,9 @@ impl<'a> Sim<'a> {
                 // stores the same timestamp again: one read.
                 if inlet != 0 {
                     return Err(cerr(n, TIMED_INLET_REFUSAL));
+                }
+                if self.patch.compat.follows_pd() {
+                    return self.pd_snap_msg(n, msg);
                 }
                 if !self.tq().snap_pending.contains_key(&n.index) {
                     // Cycle 56: several `snapshot~`s read at the end of the SAME chunk run in

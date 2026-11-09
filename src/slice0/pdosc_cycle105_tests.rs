@@ -198,11 +198,18 @@ fn hvcc_mode_ir_has_no_table_and_the_default_has_it() {
     let osc = to_dac(&["osc~ 440", "dac~"], &[(0, 1)]);
     let cos = to_dac(&["phasor~ 110", "cos~", "dac~"], &[(0, 1), (1, 2)]);
     for text in [&osc, &cos] {
-        // Cycle 112 (D1): the default is pdlang now, a vanilla-Pd mode (pdlib exactly while the deviation
-        // table is empty), so the default carries Pd's table and hvcc mode does not.
+        // Cycle 112 (D1): the default is pdlang now, a vanilla-Pd mode, so the default carries Pd's
+        // table and hvcc mode does not. Cycle 113: pdlang's osc~ is the 1-word deviation
+        // (osc-1word), so only the cos~ patch's pdlang IR is pdlib's.
         let p = pdparse::parse_patch(text).unwrap();
         assert_eq!(p.compat, CompatMode::Pdlang);
-        assert_eq!(ir(text, CompatMode::Pdlang), ir(text, CompatMode::Pdlib));
+        let pl = ir(text, CompatMode::Pdlang);
+        assert!(pl.contains(kernels::PD_COSTAB), "{}", pl);
+        if text == &cos {
+            assert_eq!(pl, ir(text, CompatMode::Pdlib));
+        } else {
+            assert_ne!(pl, ir(text, CompatMode::Pdlib));
+        }
         let h = ir(text, CompatMode::Hvcc);
         assert!(!h.contains(kernels::PD_COSTAB), "{}", h);
         let pd = ir(text, CompatMode::Pdlib);
@@ -671,4 +678,123 @@ fn rint_exhaustive_all_f32() {
         "rint_exhaustive_all_f32: Nonneg: all {} f32 in [0, 2^23] equal to fptosi(rint)",
         m
     );
+}
+
+// ---- Cycle 113 (w1-osc1word): pdlang mode's first deviation, osc-1word (K1, E1 option B) ----
+
+/// The 1-word osc~ written out independently of the code under test: hvcc's uint32 phase and
+/// step `(int)(in * f2sc)` (f2sc = Pd's `(float)(1/sr) * 2^32`, truncation toward zero, mod 2^32),
+/// Pd's table and lerp at the phase (index = the top 11 bits, fraction = the 21 below), output
+/// before the advance. No block-end rounding.
+fn osc1_ref(inp: &dyn Fn(usize) -> f32, sr: f64, n: usize) -> Vec<f32> {
+    let tab = pd_table();
+    let c32: f32 = (1.0 / sr) as f32 * 4294967296.0f32;
+    let mut phase = 0u32;
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        let idx = (phase >> 21) as usize;
+        let fr = (((phase & 0x1F_FFFF) << 11) as f32) * 2.0f32.powi(-32);
+        let (f1, f2) = (tab[idx], tab[idx + 1]);
+        out.push(f1 + fr * (f2 - f1));
+        let q = inp(i) * c32;
+        phase = phase.wrapping_add((q as f64).trunc() as i64 as u32);
+    }
+    out
+}
+
+/// The IR: osc-1word is pdlang-only, carried as module metadata, and its step has no block-end
+/// rounding; pdlib keeps Pd's 4-word step; hvcc mode has neither.
+#[test]
+fn osc1word_ir_is_pdlang_only() {
+    let osc = to_dac(&["osc~ 440", "dac~"], &[(0, 1)]);
+    let sig = to_dac(&["sig~ 3", "osc~", "dac~"], &[(0, 1), (1, 2)]);
+    for text in [&osc, &sig] {
+        let pl = ir(text, CompatMode::Pdlang);
+        assert!(pl.contains(kernels::PD_OSC1_MD), "{}", pl);
+        assert!(
+            pl.contains("pdosc1_next") && !pl.contains("pdosc_cnt1"),
+            "{}",
+            pl
+        );
+        let pd = ir(text, CompatMode::Pdlib);
+        assert!(!pd.contains(kernels::PD_OSC1_MD) && pd.contains("pdosc_cnt1"));
+        let h = ir(text, CompatMode::Hvcc);
+        assert!(!h.contains(kernels::PD_OSC1_MD) && !h.contains("pdosc1_"));
+    }
+    // A pdlang module without osc~ gets no flag (cos~ and phasor~ stay pdlib's).
+    let ph = to_dac(&["phasor~ 110", "cos~", "dac~"], &[(0, 1), (1, 2)]);
+    assert!(!ir(&ph, CompatMode::Pdlang).contains(kernels::PD_OSC1_MD));
+}
+
+/// Constant, signal-rate, static-schedule message and run-time-queue frequency: pdlang's osc~ is
+/// the 1-word reference bit for bit over 1 s (HIGH: any step, aliased as Pd's).
+#[test]
+fn osc1word_matches_the_1word_reference() {
+    let n = 64 * 750;
+    for &(f, sr) in CASES.iter().chain(LOW) {
+        let want = osc1_ref(&|_| f, sr, n);
+        let shapes = [
+            to_dac(&[&format!("osc~ {}", f), "dac~"], &[(0, 1)]),
+            to_dac(&[&format!("sig~ {}", f), "osc~", "dac~"], &[(0, 1), (1, 2)]),
+            to_dac(
+                &["loadbang", &format!("msg {}", f), "osc~ 0", "dac~"],
+                &[(0, 1), (1, 2), (2, 3)],
+            ),
+            to_dac(
+                &[
+                    "loadbang",
+                    "metro 10",
+                    &format!("msg {}", f),
+                    "osc~ 0",
+                    "dac~",
+                ],
+                &[(0, 1), (1, 2), (2, 3), (3, 4)],
+            ),
+        ];
+        for (k, text) in shapes.iter().enumerate() {
+            let got = left(&jit(text, CompatMode::Pdlang, sr, n / 64));
+            assert_bits(&got, &want, &format!("shape {} osc~ {} @{}", k, f, sr));
+        }
+    }
+    for &(f, sr) in HIGH {
+        let text = to_dac(&[&format!("sig~ {}", f), "osc~", "dac~"], &[(0, 1), (1, 2)]);
+        let got = left(&jit(&text, CompatMode::Pdlang, sr, n / 64));
+        assert_bits(
+            &got,
+            &osc1_ref(&|_| f, sr, n),
+            &format!("sig~ {} @{}", f, sr),
+        );
+    }
+}
+
+/// At or above sr/512 the step has no bits below 2^-32 cycles, so pdlang's 1-word osc~ is pdlib's
+/// (Pd's) bit for bit; below it, it drifts (the accepted deviation) and stays close over 1 s.
+#[test]
+fn osc1word_is_pdlib_above_sr_over_512_and_drifts_below() {
+    let n = 64 * 750;
+    for &(f, sr) in CASES.iter().chain(HIGH) {
+        assert!(f.abs() as f64 >= sr / 512.0);
+        let text = to_dac(&[&format!("sig~ {}", f), "osc~", "dac~"], &[(0, 1), (1, 2)]);
+        let a = left(&jit(&text, CompatMode::Pdlang, sr, n / 64));
+        let b = left(&jit(&text, CompatMode::Pdlib, sr, n / 64));
+        assert_bits(&a, &b, &format!("sig~ {} @{}", f, sr));
+    }
+    for &(f, sr) in CASES {
+        let text = to_dac(&[&format!("osc~ {}", f), "dac~"], &[(0, 1)]);
+        let a = left(&jit(&text, CompatMode::Pdlang, sr, n / 64));
+        assert_bits(
+            &a,
+            &pd_osc_ref(&|_| f, sr, n),
+            &format!("osc~ {} @{}", f, sr),
+        );
+    }
+    for &(f, sr) in LOW {
+        assert!((f.abs() as f64) < sr / 512.0);
+        let text = to_dac(&[&format!("osc~ {}", f), "dac~"], &[(0, 1)]);
+        let a = left(&jit(&text, CompatMode::Pdlang, sr, n / 64));
+        let want = pd_osc_ref(&|_| f, sr, n);
+        assert_ne!(a, want, "osc~ {} @{} should drift", f, sr);
+        let s = snr(&want, &a);
+        assert!(s > 60.0, "osc~ {} @{}: {} dB at 1 s", f, sr, s);
+    }
 }

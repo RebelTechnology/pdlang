@@ -632,9 +632,33 @@ fn build_snap_kernel<'ctx>(
     let x = f.get_nth_param(1).unwrap().into_float_value();
     let ts = f.get_nth_param(2).unwrap().into_int_value();
     let entry = llctx.append_basic_block(f, "entry");
+    builder.position_at_end(entry);
+    if q.pd {
+        // Cycle 113 (w2-snapshot, D2): Pd's `snapshot_tilde_perform` (`d_ctl.c:454-463`, `:476` `s_vec + n - 1`)
+        // stores the LAST sample of every 64-sample tick into the value cell; a bang outputs the cell at once
+        // (qsim.rs `pd_snap_msg`), so this kernel never queues. `ts` is this sample + 1: the last sample of a tick
+        // is the one with `ts & 63 == 0`.
+        let vp = qwc(builder, base, lay.cells + s.cell as usize, "snap.vp");
+        let low = builder
+            .build_and(ts, i32t.const_int(63, false), "snap.low")
+            .unwrap();
+        let last = builder
+            .build_int_compare(IntPredicate::EQ, low, i32t.const_zero(), "snap.last")
+            .unwrap();
+        let old = builder
+            .build_load(f32t, vp, "snap.old")
+            .unwrap()
+            .into_float_value();
+        let nv = builder
+            .build_select(last, x, old, "snap.nv")
+            .unwrap()
+            .into_float_value();
+        builder.build_store(vp, nv).unwrap();
+        builder.build_return(None).unwrap();
+        return f;
+    }
     let bsend = llctx.append_basic_block(f, "send");
     let bret = llctx.append_basic_block(f, "ret");
-    builder.position_at_end(entry);
     let ap = qwc(builder, base, lay.cells + s.cell as usize, "snap.ap");
     let armed = builder
         .build_load(f32t, ap, "snap.armed")

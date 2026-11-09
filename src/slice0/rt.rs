@@ -409,6 +409,9 @@ pub(super) struct SigCtlRt<'ctx> {
     /// `snapshot~`: (armed i32, value f32). Cycle 56: one pair per `snapshot~` (SigCtl::snaps).
     pub(super) snap: Vec<(PointerValue<'ctx>, PointerValue<'ctx>)>,
     pub(super) thr: Option<ThrRt<'ctx>>,
+    /// Cycle 113 (w2-snapshot, D2): [`crate::control::SigCtl::pd`]: the per-sample code writes each snap value cell
+    /// at the tick's last sample (`now & 63 == 63`) instead of at an armed read.
+    pub(super) pd_snap: bool,
 }
 
 /// Cycle 53: `threshold~`'s `SignalSchmitt` [T3/T4]: state (f32), debounceCounter (i32), the two
@@ -1277,6 +1280,7 @@ fn build_timed_init<'ctx>(
             sig_cells: sig_cells.to_vec(),
             snap,
             thr,
+            pd_snap: scp.pd,
         }
     });
     let def = def.map(|d| DeferredRt { pts: dpts, ..d });
@@ -1408,6 +1412,11 @@ pub(super) fn emit_timed_delivery<'ctx>(
                     TAct::SnapArm(k) => {
                         let (arm, _) = *sc.snap.get(k).expect("snapshot~ cells");
                         builder.build_store(arm, i32t.const_int(1, false)).unwrap();
+                    }
+                    // Cycle 113 (w2-snapshot, D2): pdlib / pdlang `set v` (`snapshot_tilde_set`).
+                    TAct::SnapSet { k, v } => {
+                        let (_, vp) = *sc.snap.get(k).expect("snapshot~ cells");
+                        builder.build_store(vp, f32t.const_float(v as f64)).unwrap();
                     }
                     TAct::Print => unreachable!(),
                 }
