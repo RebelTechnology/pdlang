@@ -760,6 +760,31 @@ pub(super) fn emit_block_loop<'ctx>(
             for (k, (arm, vp)) in sc.snap.iter().copied().enumerate() {
                 // __hv_sample_f [N2]: an armed read stores this sample and resets the slot.
                 let v = input(&g.sig_snap[k], &mut cache);
+                if sc.pd_snap {
+                    // Cycle 113 (w2-snapshot, D2): Pd's `snapshot_tilde_perform` (`d_ctl.c:454-463`, `:476`) stores
+                    // the tick's LAST sample; a bang reads the cell at once (timed.rs `pd_snap_msg`).
+                    let low = builder
+                        .build_and(now_v, i32t.const_int(63, false), "snap.low")
+                        .unwrap();
+                    let last = builder
+                        .build_int_compare(
+                            IntPredicate::EQ,
+                            low,
+                            i32t.const_int(63, false),
+                            "snap.last",
+                        )
+                        .unwrap();
+                    let old = builder
+                        .build_load(f32t, vp, "snap.old")
+                        .unwrap()
+                        .into_float_value();
+                    let nv = builder
+                        .build_select(last, v, old, "snap.nv")
+                        .unwrap()
+                        .into_float_value();
+                    builder.build_store(vp, nv).unwrap();
+                    continue;
+                }
                 let a = builder
                     .build_load(i32t, arm, "snap.arm.v")
                     .unwrap()
@@ -1332,6 +1357,7 @@ pub(super) fn emit_ctx_process<'ctx>(
                     outs: th.outs.clone(),
                     pd: th.pd,
                 }),
+                pd_snap: sc.pd_snap,
             }),
         }),
         queue: cl.queue.as_ref().map(|q| QueueRt {

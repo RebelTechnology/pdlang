@@ -979,7 +979,11 @@ impl ControlPlan {
                     })
                 }
             };
-            Some(SigCtl { snaps, thr })
+            Some(SigCtl {
+                snaps,
+                thr,
+                pd: patch.compat.follows_pd(),
+            })
         } else {
             None
         };

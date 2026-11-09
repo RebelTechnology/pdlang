@@ -1,10 +1,12 @@
 use super::*;
 use crate::pdtree::parse_patch_file;
 
+/// hvcc mode (rule D112): these tests check hvcc's signal -> control rules; cycle 113's pdlib / pdlang `snapshot~`
+/// is tested in slice0/timed_delivery_tests.rs.
 fn build(text: &str) -> Result<Option<ControlPlan>, String> {
     let p =
         parse_patch_file("t.pd", &format!("#N canvas 0 0 100 100 10;\n{}", text)).expect("parses");
-    ControlPlan::build(&desugar_gui(&p))
+    ControlPlan::build(&desugar_gui(&crate::pdparse::hvcc_mode(p)))
 }
 const S: f32 = TS_ONE_SAMPLE;
 

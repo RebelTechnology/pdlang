@@ -288,6 +288,35 @@ impl<'a> QSim<'a> {
         }
     }
 
+    /// Cycle 113 (w2-snapshot, D2): a message into a queue-lowered `snapshot~` under -fcompat=pdlib / pdlang. Pd 0.56-5
+    /// (`d_ctl.c:454-500`): the perform routine stores the LAST sample of every tick into the value (here cell `c`,
+    /// written by `pdlang_qsnap<k>` at the tick's last sample); a bang outputs the value at once (`outlet_list`, one
+    /// float), `set` stores its first atom as a float (none: 0); a float or a list is the main signal inlet's scalar
+    /// (no output) and any other selector has no method: nothing happens.
+    fn pd_snap_msg(
+        &mut self,
+        node: usize,
+        c: u32,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        match msg {
+            [] | [QAtom::Bang] => {
+                let v = self.let_(out, QE::Load(c))?;
+                self.emit(node, 0, &[QAtom::F(v)], out, depth)
+            }
+            [QAtom::Sym(s), rest @ ..] if s == "set" => {
+                let v = match rest.first() {
+                    Some(QAtom::F(v)) => v.clone(),
+                    _ => QV::K(0.0), // no atom (`SETFLOAT(x_vec, 0)`) or a symbol (`atom_getfloat`: 0)
+                };
+                self.push(out, QStmt::Store(c, v))
+            }
+            _ => Ok(()),
+        }
+    }
+
     fn target(&mut self, delay: u32, msg: &[QAtom]) -> Result<(u32, Vec<QV>), String> {
         let shape: Vec<QShape> = msg
             .iter()
@@ -970,6 +999,9 @@ impl<'a> QSim<'a> {
         }
         // Cycle 67 (w1-fm3, Rule C): sSample_onMessage [S2]: ANY message arms a queue-lowered snapshot~.
         if let Some(c) = self.snap_cell.get(&node).cloned() {
+            if self.p.compat.follows_pd() {
+                return self.pd_snap_msg(node, c, msg, out, depth);
+            }
             return self.push(out, QStmt::Store(c, QV::K(1.0)));
         }
         if let Some(c) = self.osc_cell.get(&node).cloned() {

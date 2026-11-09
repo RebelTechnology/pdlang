@@ -161,3 +161,181 @@ fn jit_equals_reference_runtime_binops_unops() {
         }
     }
 }
+
+/// Cycle 113 (w2-snapshot, D2): one host step of [`run_snap`]: process `n` samples (in the run's partition), or send
+/// a bang to the host receiver `name` (`pdlang_send_message`, no floats, no delay).
+enum Step {
+    Process(usize),
+    Bang(&'static str),
+}
+
+/// Cycle 113: the ctx module of `pd` in `mode` at 48 kHz, driven by `steps` with every `Process` split into
+/// `parts` host blocks; returns every print.
+fn run_snap(
+    pd: &str,
+    mode: pdparse::CompatMode,
+    steps: &[Step],
+    parts: &[usize],
+) -> Vec<(u32, String, String)> {
+    use inkwell::targets::{InitializationConfig, Target};
+    use inkwell::OptimizationLevel;
+    Target::initialize_native(&InitializationConfig::default()).expect("native target");
+    let ctx = Context::create();
+    let mut patch = pdparse::parse_patch(pd).unwrap();
+    patch.compat = mode;
+    let m = build_ctx_module_from_graph_seeded(&ctx, "t", &patch, None).expect("lowers");
+    m.verify().expect("verifies");
+    assert!(m.get_function("pdlang_q_run").is_some(), "a queue plan");
+    let ee = m
+        .create_jit_execution_engine(OptimizationLevel::None)
+        .expect("jit");
+    let f = m.get_function("pdlang_host_print").expect("print hook");
+    ee.add_global_mapping(&f, hook as *const () as usize);
+    type SizeFn = unsafe extern "C" fn() -> i32;
+    type InitFn = unsafe extern "C" fn(*mut u8, f64);
+    type ProcFn = unsafe extern "C" fn(*mut u8, *mut f32, i32);
+    type SendFn = unsafe extern "C" fn(*mut u8, u32, f64, *const f32, i32) -> i32;
+    let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
+    let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
+    let proc_ = unsafe { ee.get_function::<ProcFn>("pdlang_process") }.unwrap();
+    let sz = unsafe { size.call() } as usize;
+    let mut ctxbuf = vec![0xA5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5u128; sz / 16];
+    let cp = ctxbuf.as_mut_ptr() as *mut u8;
+    let mut out = vec![0f32; 2 * parts.iter().max().unwrap()];
+    SEEN.with(|s| s.borrow_mut().clear());
+    unsafe { init.call(cp, 48000.0) };
+    let mut k = 0usize;
+    for st in steps {
+        match st {
+            Step::Process(n) => {
+                let mut left = *n;
+                while left > 0 {
+                    let c = parts[k % parts.len()].min(left);
+                    k += 1;
+                    unsafe { proc_.call(cp, out.as_mut_ptr(), c as i32) };
+                    left -= c;
+                }
+            }
+            Step::Bang(name) => {
+                let send =
+                    unsafe { ee.get_function::<SendFn>("pdlang_send_message") }.expect("exported");
+                let h = crate::control::hv_hash_str(name);
+                let rc = unsafe { send.call(cp, h, 0.0, std::ptr::null(), 0) };
+                assert_eq!(rc, 1, "queued");
+            }
+        }
+    }
+    SEEN.with(|s| s.borrow().clone())
+}
+
+/// Cycle 113: a counter (`sig~ 1` into `rpole~`, its coefficient `sig~ 1` as a signal): sample n is n + 1, so a
+/// `snapshot~` value v is the sample at index v - 1.
+const SNAP_COUNTER: &str = "#N canvas 0 0 100 100 10;\n#X obj 0 0 sig~ 1;\n#X obj 0 0 rpole~;\n\
+     #X obj 0 0 sig~ 1;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 2 0 1 1;\n#X connect 1 0 3 0;\n";
+
+/// Cycle 113 (w2-snapshot, D2): a queue-lowered `snapshot~` under pdlib / pdlang returns the LAST sample of the tick
+/// before the bang's tick start and prints it at once (Pd 0.56-5, `d_ctl.c:454-483`): `metro 10` at 48 kHz bangs at Pd
+/// time 0 / 480 / 960 / 1440 / 1920, delivered at ticks 0 / 448 / 960 / 1408 / 1920 (rule T), so the values are the
+/// initial 0, then the counter at 447 / 959 / 1407 / 1919. The print reports Pd's logical time (rule P). Every host
+/// partition gives the same prints; hvcc mode keeps hvcc's read-at-the-bang, output one sample later.
+#[test]
+fn pd_snapshot_queue_bang_at_tick_start() {
+    let pd = format!(
+        "{}#X obj 0 0 loadbang;\n#X obj 0 0 metro 10;\n#X obj 0 0 snapshot~;\n#X obj 0 0 print S;\n\
+         #X connect 4 0 5 0;\n#X connect 5 0 6 0;\n#X connect 1 0 6 0;\n#X connect 6 0 7 0;\n",
+        SNAP_COUNTER
+    );
+    let want = vec![
+        (0, "S".to_string(), "0.0".to_string()),
+        (480, "S".to_string(), "448.0".to_string()),
+        (960, "S".to_string(), "960.0".to_string()),
+        (1440, "S".to_string(), "1408.0".to_string()),
+        (1920, "S".to_string(), "1920.0".to_string()),
+    ];
+    for mode in [pdparse::CompatMode::Pdlib, pdparse::CompatMode::Pdlang] {
+        for parts in [&[64usize][..], &[512], &[32], &[37], &[1, 7, 64, 480, 13]] {
+            assert_eq!(
+                run_snap(&pd, mode, &[Step::Process(2048)], parts),
+                want,
+                "{:?} {:?}",
+                mode,
+                parts
+            );
+        }
+    }
+    // hvcc mode (C3): the read at the bang's own sample, the float one sample later (counter at 480 = 481).
+    let h = run_snap(
+        &pd,
+        pdparse::CompatMode::Hvcc,
+        &[Step::Process(2048)],
+        &[64],
+    );
+    assert_eq!(h[1], (481, "S".to_string(), "481.0".to_string()));
+}
+
+/// Cycle 113: two `snapshot~`s banged in one tick (`t b b`, right outlet first) both return the same tick's last
+/// sample, each printed at once in Pd's depth-first order (B before A).
+#[test]
+fn pd_snapshot_queue_two_in_one_tick() {
+    let pd = format!(
+        "{}#X obj 0 0 loadbang;\n#X obj 0 0 metro 10;\n#X obj 0 0 t b b;\n#X obj 0 0 snapshot~;\n\
+         #X obj 0 0 print A;\n#X obj 0 0 snapshot~;\n#X obj 0 0 print B;\n\
+         #X connect 4 0 5 0;\n#X connect 5 0 6 0;\n#X connect 6 0 7 0;\n#X connect 6 1 9 0;\n\
+         #X connect 1 0 7 0;\n#X connect 1 0 9 0;\n#X connect 7 0 8 0;\n#X connect 9 0 10 0;\n",
+        SNAP_COUNTER
+    );
+    for mode in [pdparse::CompatMode::Pdlib, pdparse::CompatMode::Pdlang] {
+        for parts in [&[64usize][..], &[37]] {
+            let got = run_snap(&pd, mode, &[Step::Process(1000)], parts);
+            let s = |ts: u32, l: &str, v: &str| (ts, l.to_string(), v.to_string());
+            assert_eq!(
+                got,
+                vec![
+                    s(0, "B", "0.0"),
+                    s(0, "A", "0.0"),
+                    s(480, "B", "448.0"),
+                    s(480, "A", "448.0"),
+                    s(960, "B", "960.0"),
+                    s(960, "A", "960.0"),
+                ],
+                "{:?} {:?}",
+                mode,
+                parts
+            );
+        }
+    }
+}
+
+/// Cycle 113: a host bang (`r B @hv_event`) sent between host blocks takes effect at the next tick start
+/// (research rule H: `64 * ceil(n0 / 64)`), where the `snapshot~` returns the sample before it: sent after 1024
+/// samples (host block 64) -> the counter at 1023; after 1056 (block 32) or 1036 (block 37), mid-tick -> at 1087.
+/// Pd's logical time then is the tick start (rule P), which the print reports.
+#[test]
+fn pd_snapshot_queue_host_bang_mid_tick() {
+    let pd = format!(
+        "{}#X obj 0 0 r B @hv_event;\n#X obj 0 0 snapshot~;\n#X obj 0 0 print S;\n\
+         #X connect 4 0 5 0;\n#X connect 1 0 5 0;\n#X connect 5 0 6 0;\n",
+        SNAP_COUNTER
+    );
+    for mode in [pdparse::CompatMode::Pdlib, pdparse::CompatMode::Pdlang] {
+        for (hb, n0, ts, v) in [
+            (64usize, 1024usize, 1024u32, "1024.0"),
+            (32, 1056, 1088, "1088.0"),
+            (37, 1036, 1088, "1088.0"),
+        ] {
+            let got = run_snap(
+                &pd,
+                mode,
+                &[Step::Process(n0), Step::Bang("B"), Step::Process(300)],
+                &[hb],
+            );
+            assert_eq!(
+                got,
+                vec![(ts, "S".to_string(), v.to_string())],
+                "{:?} hb {}",
+                mode,
+                hb
+            );
+        }
+    }
+}
