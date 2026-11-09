@@ -358,6 +358,10 @@ mod tests;
 #[cfg(test)]
 mod pdsends_cycle114_tests;
 
+/// Cycle 120 (w2-iemguiinit, D2): an iemgui's init output at load in libpd / pdlang mode (`lower_iemgui_init`).
+#[cfg(test)]
+mod iemguiinit_cycle120_tests;
+
 /// Cycle 45: the timed static class (DESIGN-control-timed section 6 step 1).
 #[cfg(test)]
 mod timed_tests;
