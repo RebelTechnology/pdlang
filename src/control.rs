@@ -333,7 +333,10 @@ mod hvcc_test {
         crate::pdtree::parse_patch_file(path, text).map(hvcc_mode)
     }
 
-    pub(super) fn load_patch_file(path: &str, text: &str) -> Result<Patch, crate::pdtree::LoadError> {
+    pub(super) fn load_patch_file(
+        path: &str,
+        text: &str,
+    ) -> Result<Patch, crate::pdtree::LoadError> {
         crate::pdtree::load_patch_file(path, text).map(hvcc_mode)
     }
 }

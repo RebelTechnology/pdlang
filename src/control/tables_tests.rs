@@ -1,5 +1,5 @@
-use super::*;
 use super::hvcc_test::parse_patch_file;
+use super::*;
 
 fn pp(text: &str) -> Patch {
     parse_patch_file("t.pd", text).expect("parses")

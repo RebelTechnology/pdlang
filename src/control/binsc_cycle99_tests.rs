@@ -9,8 +9,8 @@
 //! refuses them is unchanged (lowering needs the front end, `pdtree.rs`, or hvcc IR objects, `slice0/**`: not this task's files); the
 //! TEXT is narrowed to what is true.
 
-use super::*;
 use super::hvcc_test::parse_patch_file;
+use super::*;
 
 /// slice0::build_graph_module's rewrite order (build.rs), up to the control plan.
 fn lowered(text: &str) -> Patch {

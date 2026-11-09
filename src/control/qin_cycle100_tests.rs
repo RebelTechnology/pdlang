@@ -4,8 +4,8 @@
 //! hvcc_quotes100b.txt` (QI01-QI13); the shapes `harness/evidence/qin-cycle100/logs/shapes100_*.txt`; the probes
 //! `harness/evidence/qin-cycle100/probes/q100*.pd` (rows `harness/forms/paramvec-rows-qin100.txt` and `sweep-rows-qin100.txt`).
 
-use super::*;
 use super::hvcc_test::parse_patch_file;
+use super::*;
 
 /// slice0::build_graph_module's rewrite order (build.rs), up to the control plan.
 fn lowered(text: &str) -> Patch {

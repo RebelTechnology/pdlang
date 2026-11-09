@@ -342,7 +342,12 @@ fn pd_snapshot_queue_host_bang_mid_tick() {
 
 /// Cycle 114 (w2-sends, D2): the host-bang runs of the `;` / `list store` send tests: a bang to `go` after `n0` samples
 /// in host blocks of `hb`, then 300 more samples; every print.
-fn run_sends(pd: &str, mode: pdparse::CompatMode, hb: usize, n0: usize) -> Vec<(u32, String, String)> {
+fn run_sends(
+    pd: &str,
+    mode: pdparse::CompatMode,
+    hb: usize,
+    n0: usize,
+) -> Vec<(u32, String, String)> {
     run_snap(
         pd,
         mode,
@@ -353,7 +358,12 @@ fn run_sends(pd: &str, mode: pdparse::CompatMode, hb: usize, n0: usize) -> Vec<(
 
 /// Cycle 114: (host block, frames before the bang, the tick start the bang takes effect at: rule H, `64 * ceil(n0 / 64)`).
 /// 32 and 37 send in the middle of a tick.
-const SENDS_HB: [(usize, usize, u32); 4] = [(64, 1024, 1024), (512, 1024, 1024), (32, 1056, 1088), (37, 1036, 1088)];
+const SENDS_HB: [(usize, usize, u32); 4] = [
+    (64, 1024, 1024),
+    (512, 1024, 1024),
+    (32, 1056, 1088),
+    (37, 1036, 1088),
+];
 
 fn pr(ts: u32, l: &str, v: &str) -> (u32, String, String) {
     (ts, l.to_string(), v.to_string())
@@ -387,7 +397,8 @@ fn pd_semi_sends_same_tick_in_order() {
 /// B 2 first.
 #[test]
 fn pd_semi_send_depth_first() {
-    let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 r go @hv_event;\n#X msg 0 0 \\; ra 1 \\; rb 2;\n\
+    let pd =
+        "#N canvas 0 0 100 100 10;\n#X obj 0 0 r go @hv_event;\n#X msg 0 0 \\; ra 1 \\; rb 2;\n\
               #X obj 0 0 r ra;\n#X msg 0 0 \\; rb 5;\n#X obj 0 0 r rb;\n#X obj 0 0 print B;\n\
               #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 4 0 5 0;\n";
     for mode in [pdparse::CompatMode::Pdlib, pdparse::CompatMode::Pdlang] {

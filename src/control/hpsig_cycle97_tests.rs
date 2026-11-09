@@ -4,8 +4,8 @@
 //! HP20-HP23 lop~, HP40 signal fan-in). Probes (hvcc native + emcc checked first, then pdlang): `harness/evidence/hpsig-cycle97/probes/`,
 //! rows in `harness/forms/paramvec-rows-hpsig.txt` and `harness/forms/sweep-rows-hpsig.txt`.
 
-use super::*;
 use super::hvcc_test::parse_patch_file;
+use super::*;
 
 fn pp(text: &str) -> Patch {
     parse_patch_file("t.pd", &format!("#N canvas 0 0 100 100 10;\n{}", text)).expect("parses")

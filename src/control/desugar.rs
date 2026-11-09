@@ -1025,12 +1025,17 @@ pub fn desugar_gui(patch: &Patch) -> Patch {
     lower_pd_sends(&p)
 }
 
+/// Cycle 114 (w2-sends): a box's (local tokens, [(receiver, message tokens)]).
+type PdRemoteParts = (Vec<String>, Vec<(String, Vec<String>)>);
+/// Cycle 114 (w2-sends): a constant `list store`'s (stored list, [(feeding box, receiver name)]).
+type PdListSends = (Vec<f64>, Vec<(usize, String)>);
+
 /// Cycle 114 (w2-sends, D2): the raw parts of a message box with `;` remote parts that [`lower_pd_sends`] rewrites:
 /// (local tokens, [(receiver, message tokens)]), split as Pd's `binbuf_eval` reads the box: the tokens before the first
 /// `\;` are the local part (possibly empty: hvcc's [`split_msg`] then reads the first remote part as the local one, Pd
 /// does not). `None` for every box it leaves as it is: no remote part, a `;` glued to another token, a receiver name
 /// that is a number or holds `$` / `\` / `"`, or an empty remote message.
-fn pd_remote_parts(n: &Node) -> Option<(Vec<String>, Vec<(String, Vec<String>)>)> {
+fn pd_remote_parts(n: &Node) -> Option<PdRemoteParts> {
     if !is_seq_msg(n)
         || !n.body.iter().any(|t| t == "\\;")
         || n.body.iter().any(|t| t.contains(';') && t != "\\;")
@@ -1061,7 +1066,7 @@ fn pd_remote_parts(n: &Node) -> Option<(Vec<String>, Vec<(String, Vec<String>)>)
 /// unless: every edge into it reaches inlet 0 from a message box whose body is exactly `send <name>` (a plain symbol,
 /// not a number) and whose ONLY outgoing edge is this one, and nothing leaves its outlets (only `send` ever reaches
 /// it, so they never fire). Every other `list store` keeps its hvcc-mode lowering (or refusal).
-fn pd_list_store_sends(patch: &Patch, n: &Node) -> Option<(Vec<f64>, Vec<(usize, String)>)> {
+fn pd_list_store_sends(patch: &Patch, n: &Node) -> Option<PdListSends> {
     if !is_list_store(n) {
         return None;
     }
@@ -1126,10 +1131,10 @@ fn num_token(v: f64) -> String {
 /// A new node takes its original's sub-patch depth (`nesting`, after every file object, as lower_midi_remote_sends
 /// does). A patch with neither shape is returned unchanged.
 pub fn lower_pd_sends(patch: &Patch) -> Patch {
-    let lists: Vec<(usize, Vec<f64>, Vec<(usize, String)>)> = patch
+    let lists: Vec<(usize, PdListSends)> = patch
         .nodes
         .iter()
-        .filter_map(|n| pd_list_store_sends(patch, n).map(|(l, b)| (n.index, l, b)))
+        .filter_map(|n| pd_list_store_sends(patch, n).map(|s| (n.index, s)))
         .collect();
     let has_remote = patch.nodes.iter().any(|n| pd_remote_parts(n).is_some());
     if lists.is_empty() && !has_remote {
@@ -1156,7 +1161,7 @@ pub fn lower_pd_sends(patch: &Patch) -> Patch {
         s
     };
     // `list store` sends first: a `[send <name>(` box is never a `;` box, so the two rewrites touch different boxes.
-    for (li, list, boxes) in &lists {
+    for (li, (list, boxes)) in &lists {
         let toks: Vec<String> = list.iter().map(|v| num_token(*v)).collect();
         for (bi, name) in boxes {
             let s = push_send(&mut p, &mut next, *bi, name);

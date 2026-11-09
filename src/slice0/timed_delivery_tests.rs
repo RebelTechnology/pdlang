@@ -150,7 +150,9 @@ fn deferred_list_store_send_delivery() {
 #[test]
 fn pd_list_store_send_synchronous_timed() {
     if !crate::control::PD_LS_SEND_SYNC {
-        eprintln!("PD_LS_SEND_SYNC is off: apply harness/evidence/pdsends-cycle114/pdprint109-sync.patch");
+        eprintln!(
+            "PD_LS_SEND_SYNC is off: apply harness/evidence/pdsends-cycle114/pdprint109-sync.patch"
+        );
         return;
     }
     let pd = std::fs::read_to_string(concat!(

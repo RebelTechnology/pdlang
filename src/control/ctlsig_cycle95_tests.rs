@@ -3,8 +3,8 @@
 //! chosen from inlet 0 alone; CS05: `sPhasor_k_onMessage` inlet 1 sets the phase after hvcc's wrap loops). Probes (hvcc native +
 //! emcc checked first, then pdlang): `harness/evidence/ctlsig-cycle95/probes/`, rows in `harness/forms/paramvec-rows-ctlsig.txt`.
 
-use super::*;
 use super::hvcc_test::parse_patch_file;
+use super::*;
 
 fn pp(text: &str) -> Patch {
     parse_patch_file("t.pd", &format!("#N canvas 0 0 100 100 10;\n{}", text)).expect("parses")
