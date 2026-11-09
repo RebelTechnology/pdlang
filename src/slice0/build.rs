@@ -965,6 +965,16 @@ fn build_graph_module_inner<'ctx>(
             pd_slot[i] && patch.node(*ni).map(|n| n.name == "osc~").unwrap_or(false)
         })
         .collect();
+    // Cycle 113 (pdlang-mode deviation `osc-1word`, E1 option B): in pdlang mode a pd osc~ slot
+    // runs the 1-word kernel. The kernels have no Patch access, so the flag travels as module named
+    // metadata (kernels.rs `PD_OSC1_MD`), added before any osc~ step is lowered and only when a pd
+    // osc~ slot exists: a pdlang module without osc~ stays byte-identical to pdlib's.
+    if patch.compat.deviates("osc-1word") && pd_osc.iter().any(|b| *b) {
+        let md = ctx.metadata_node(&[ctx.metadata_string("1word").into()]);
+        module
+            .add_global_metadata(PD_OSC1_MD, &md)
+            .map_err(|e| format!("pd osc~ metadata: {e}"))?;
+    }
     let mut steplos: Vec<Option<IntValue>> = vec![None; oscs_order.len()];
     let incs: Vec<IntValue> = oscs_order
         .iter()
