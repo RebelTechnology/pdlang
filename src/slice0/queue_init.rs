@@ -550,6 +550,14 @@ pub(super) fn build_queue_init<'ctx>(
 ///   head; nothing when absent) and push it on the free list.
 fn build_hv_list_fns<'ctx>(module: &Module<'ctx>, builder: &Builder<'ctx>, lay: &QLayout) {
     let llctx = module.get_context();
+    // Both stay out of line: inlined at every delay slot of every `Clear` / `Sched` they cost FascinationMachineIII
+    // 9.4 KB of thumbv7em `.text` (29914 -> 39322; harness/evidence/hvqueue-cycle121/RESULTS.md).
+    let noinline = || {
+        llctx.create_enum_attribute(
+            inkwell::attributes::Attribute::get_named_enum_kind_id("noinline"),
+            0,
+        )
+    };
     let i32t = llctx.i32_type();
     let ptrt = llctx.ptr_type(AddressSpace::default());
     let m1 = i32t.const_int(u32::MAX as u64, false);
@@ -584,6 +592,7 @@ fn build_hv_list_fns<'ctx>(module: &Module<'ctx>, builder: &Builder<'ctx>, lay: 
         i32t.fn_type(&[ptrt.into(), i32t.into()], false),
         Some(Linkage::Internal),
     );
+    f.add_attribute(inkwell::attributes::AttributeLoc::Function, noinline());
     let base = f.get_nth_param(0).unwrap().into_pointer_value();
     let ts = f.get_nth_param(1).unwrap().into_int_value();
     let entry = llctx.append_basic_block(f, "entry");
@@ -657,6 +666,7 @@ fn build_hv_list_fns<'ctx>(module: &Module<'ctx>, builder: &Builder<'ctx>, lay: 
             .fn_type(&[ptrt.into(), i32t.into()], false),
         Some(Linkage::Internal),
     );
+    f.add_attribute(inkwell::attributes::AttributeLoc::Function, noinline());
     let base = f.get_nth_param(0).unwrap().into_pointer_value();
     let k = f.get_nth_param(1).unwrap().into_int_value();
     let entry = llctx.append_basic_block(f, "entry");
