@@ -438,7 +438,7 @@ pub enum TAct {
     /// arm it; the per-sample code stores the input sample into the snap cell and disarms.
     /// Cycle 56: of the k-th `snapshot~` of `SigCtl::snaps`.
     SnapArm(usize),
-    /// Cycle 113 (w2-snapshot, D2): under -fcompat=pdlib / pdlang, `set v` into the k-th `snapshot~`
+    /// Cycle 113 (w2-snapshot, D2): under -fcompat=libpd / pdlang, `set v` into the k-th `snapshot~`
     /// (`snapshot_tilde_set`, `d_ctl.c:485-494`): its value cell := v.
     SnapSet { k: usize, v: f32 },
 }
@@ -454,7 +454,7 @@ pub struct ThrPlan {
     pub r_val: f32,
     pub r_deb: f32,
     pub outs: [Vec<String>; 2],
-    /// Cycle 109 (rule P, `patch.compat`): under -fcompat=pdlib a bang's print reports Pd's logical time, the end of
+    /// Cycle 109 (rule P, `patch.compat`): under -fcompat=libpd a bang's print reports Pd's logical time, the end of
     /// the tick that computed the crossing (`threshold_tilde_tick` runs from a 0-delay clock set during
     /// `dsp_tick`, `d_ctl.c:797-840`, `m_sched.c:386-389`).
     pub pd: bool,
@@ -468,7 +468,7 @@ pub struct SigCtl {
     /// root canvas.
     pub snaps: Vec<usize>,
     pub thr: Option<ThrPlan>,
-    /// Cycle 113 (w2-snapshot, D2): under -fcompat=pdlib / pdlang (`patch.compat`), each snapshot~'s value cell
+    /// Cycle 113 (w2-snapshot, D2): under -fcompat=libpd / pdlang (`patch.compat`), each snapshot~'s value cell
     /// holds the last sample of the last computed tick (Pd's `snapshot_tilde_perform`) and a bang reads it at once.
     pub pd: bool,
 }
@@ -478,7 +478,7 @@ pub struct SigCtl {
 #[derive(Clone, Debug, PartialEq)]
 pub struct TEvent {
     pub ts: TsExpr,
-    /// Cycle 109 (rule P): under `-fcompat=pdlib`, the event's Pd time `s` (Pd time units, [`super::pd_time`] summed
+    /// Cycle 109 (rule P): under `-fcompat=libpd`, the event's Pd time `s` (Pd time units, [`super::pd_time`] summed
     /// in delivery order from 0), whose sample [`super::pd_print_ts`] a print reports. `None` in hvcc mode.
     pub pd: Option<f64>,
     pub tpl: usize,
@@ -736,7 +736,7 @@ impl<'a> Sim<'a> {
         }))
     }
 
-    /// Cycle 113 (w2-snapshot, D2): a message into `snapshot~` under -fcompat=pdlib / pdlang. Pd 0.56-5
+    /// Cycle 113 (w2-snapshot, D2): a message into `snapshot~` under -fcompat=libpd / pdlang. Pd 0.56-5
     /// (`d_ctl.c:454-500`): the perform routine stores the LAST sample of every tick into the value (the snap value
     /// cell, written by the per-sample code at `now & 63 == 63`); a bang outputs it at once, so each receiver's print
     /// is an event at the bang's own time, in outlet order (no read node, no one-sample term). `set` stores its first
@@ -784,7 +784,7 @@ impl<'a> Sim<'a> {
         Ok(true)
     }
 
-    /// Cycle 108 (w2-pipebang, B105 (n)): a user `pipe` under `-fcompat=pdlib` takes Pd's `pipe_list` (`x_time.c`);
+    /// Cycle 108 (w2-pipebang, B105 (n)): a user `pipe` under `-fcompat=libpd` takes Pd's `pipe_list` (`x_time.c`);
     /// a `pipe` of an expanded abstraction (makenote.pd's) keeps hvcc's `__delay`.
     fn pd_pipe(&self, n: &Node) -> bool {
         self.patch.compat.follows_pd()
@@ -982,7 +982,7 @@ impl<'a> Sim<'a> {
                 // `[-]`'s cold inlet: start = (float) ts. Inlet 1 (any) -> [t a a]:
                 // `samplerate` -> `[/ 1000]` -> `[/]` k, then `currentTime` -> `[-]`
                 // hot -> `[/]` hot -> outlet: ((float) now - start) / (sr / 1000).
-                // Cycle 117 (w2-pdmetro, D2): under -fcompat=pdlib / pdlang, Pd's `timer` (`x_time.c:362-372`):
+                // Cycle 117 (w2-pdmetro, D2): under -fcompat=libpd / pdlang, Pd's `timer` (`x_time.c:362-372`):
                 // the start is the logical time of the message (`now_pd`, 0 at creation) and the value is
                 // `pd_timer_value`, known at compile time (Pd times do not depend on sr).
                 let pdm = self.patch.compat.follows_pd();
@@ -1455,7 +1455,7 @@ pub(super) fn explore_timed(
 }
 
 fn explore_timed_at(sim: Sim) -> Result<(TimedPlan, std::collections::BTreeSet<String>), String> {
-    // Cycle 109 (rule P): the Pd times are kept only under -fcompat=pdlib (hvcc mode: the same plan as before).
+    // Cycle 109 (rule P): the Pd times are kept only under -fcompat=libpd (hvcc mode: the same plan as before).
     let pdm = sim.patch.compat.follows_pd();
     let mut acc = TAcc {
         leaves: Vec::new(),

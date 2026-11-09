@@ -233,7 +233,7 @@ fn run_snap(
 const SNAP_COUNTER: &str = "#N canvas 0 0 100 100 10;\n#X obj 0 0 sig~ 1;\n#X obj 0 0 rpole~;\n\
      #X obj 0 0 sig~ 1;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 2 0 1 1;\n#X connect 1 0 3 0;\n";
 
-/// Cycle 113 (w2-snapshot, D2): a queue-lowered `snapshot~` under pdlib / pdlang returns the LAST sample of the tick
+/// Cycle 113 (w2-snapshot, D2): a queue-lowered `snapshot~` under libpd / pdlang returns the LAST sample of the tick
 /// before the bang's tick start and prints it at once (Pd 0.56-5, `d_ctl.c:454-483`): `metro 10` at 48 kHz bangs at Pd
 /// time 0 / 480 / 960 / 1440 / 1920, delivered at ticks 0 / 448 / 960 / 1408 / 1920 (rule T), so the values are the
 /// initial 0, then the counter at 447 / 959 / 1407 / 1919. The print reports Pd's logical time (rule P). Every host
@@ -252,7 +252,7 @@ fn pd_snapshot_queue_bang_at_tick_start() {
         (1440, "S".to_string(), "1408.0".to_string()),
         (1920, "S".to_string(), "1920.0".to_string()),
     ];
-    for mode in [pdparse::CompatMode::Pdlib, pdparse::CompatMode::Pdlang] {
+    for mode in [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang] {
         for parts in [&[64usize][..], &[512], &[32], &[37], &[1, 7, 64, 480, 13]] {
             assert_eq!(
                 run_snap(&pd, mode, &[Step::Process(2048)], parts),
@@ -284,7 +284,7 @@ fn pd_snapshot_queue_two_in_one_tick() {
          #X connect 1 0 7 0;\n#X connect 1 0 9 0;\n#X connect 7 0 8 0;\n#X connect 9 0 10 0;\n",
         SNAP_COUNTER
     );
-    for mode in [pdparse::CompatMode::Pdlib, pdparse::CompatMode::Pdlang] {
+    for mode in [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang] {
         for parts in [&[64usize][..], &[37]] {
             let got = run_snap(&pd, mode, &[Step::Process(1000)], parts);
             let s = |ts: u32, l: &str, v: &str| (ts, l.to_string(), v.to_string());
@@ -317,7 +317,7 @@ fn pd_snapshot_queue_host_bang_mid_tick() {
          #X connect 4 0 5 0;\n#X connect 1 0 5 0;\n#X connect 5 0 6 0;\n",
         SNAP_COUNTER
     );
-    for mode in [pdparse::CompatMode::Pdlib, pdparse::CompatMode::Pdlang] {
+    for mode in [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang] {
         for (hb, n0, ts, v) in [
             (64usize, 1024usize, 1024u32, "1024.0"),
             (32, 1056, 1088, "1088.0"),
@@ -369,7 +369,7 @@ fn pr(ts: u32, l: &str, v: &str) -> (u32, String, String) {
     (ts, l.to_string(), v.to_string())
 }
 
-/// Cycle 114 (w2-sends, D2): under pdlib / pdlang a message box's `;` parts are sent when the box is triggered
+/// Cycle 114 (w2-sends, D2): under libpd / pdlang a message box's `;` parts are sent when the box is triggered
 /// (`g_text.c:407-409`, `binbuf_eval`), in order, all in the trigger's tick: `t b b` fires its right outlet first, so
 /// `[; ra 1; rb 2(` sends ra then rb, and only then does the left outlet's `[; ra 3(` run. A host bang sent mid-tick
 /// (host blocks 32, 37) takes effect at the next tick start, with every send in that same tick.
@@ -379,7 +379,7 @@ fn pd_semi_sends_same_tick_in_order() {
               #X msg 0 0 \\; ra 1 \\; rb 2;\n#X msg 0 0 \\; ra 3;\n#X obj 0 0 r ra;\n#X obj 0 0 print A;\n\
               #X obj 0 0 r rb;\n#X obj 0 0 print B;\n#X connect 0 0 1 0;\n#X connect 1 1 2 0;\n\
               #X connect 1 0 3 0;\n#X connect 4 0 5 0;\n#X connect 6 0 7 0;\n";
-    for mode in [pdparse::CompatMode::Pdlib, pdparse::CompatMode::Pdlang] {
+    for mode in [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang] {
         for (hb, n0, t) in SENDS_HB {
             assert_eq!(
                 run_sends(pd, mode, hb, n0),
@@ -401,7 +401,7 @@ fn pd_semi_send_depth_first() {
         "#N canvas 0 0 100 100 10;\n#X obj 0 0 r go @hv_event;\n#X msg 0 0 \\; ra 1 \\; rb 2;\n\
               #X obj 0 0 r ra;\n#X msg 0 0 \\; rb 5;\n#X obj 0 0 r rb;\n#X obj 0 0 print B;\n\
               #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 4 0 5 0;\n";
-    for mode in [pdparse::CompatMode::Pdlib, pdparse::CompatMode::Pdlang] {
+    for mode in [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang] {
         for (hb, n0, t) in SENDS_HB {
             assert_eq!(
                 run_sends(pd, mode, hb, n0),
@@ -424,7 +424,7 @@ fn pd_list_store_send_same_tick() {
               #X obj 0 0 print X;\n#X obj 0 0 r ry;\n#X obj 0 0 print Y;\n#X connect 0 0 1 0;\n\
               #X connect 1 1 2 0;\n#X connect 2 0 3 0;\n#X connect 1 0 4 0;\n#X connect 5 0 6 0;\n\
               #X connect 7 0 8 0;\n";
-    for mode in [pdparse::CompatMode::Pdlib, pdparse::CompatMode::Pdlang] {
+    for mode in [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang] {
         for (hb, n0, t) in SENDS_HB {
             assert_eq!(
                 run_sends(pd, mode, hb, n0),

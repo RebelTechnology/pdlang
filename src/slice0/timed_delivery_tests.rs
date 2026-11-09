@@ -141,7 +141,7 @@ fn deferred_list_store_send_delivery() {
     assert_eq!(v[3], r(7, "F", "5 8"), "1440 falls in the block [7, 1507)");
 }
 
-/// Cycle 114 (w2-sends, D2): the same p52c probe under pdlib / pdlang. Pd's `list store` `send` calls `pd_list` on the
+/// Cycle 114 (w2-sends, D2): the same p52c probe under libpd / pdlang. Pd's `list store` `send` calls `pd_list` on the
 /// receiver at once (`x_list.c:373-397`), so F prints in its trigger's instant and depth-first order, before P (the
 /// `t b b b b` outlet after it), and at the `del 30` (1440) the stored list is already `5 8`. Nothing waits for a
 /// block start, so every host partition gives the same prints (libpd agrees:
@@ -166,7 +166,7 @@ fn pd_list_store_send_synchronous_timed() {
         r(1440, "F", "5 8"),
         r(1440, "P", "after"),
     ];
-    for mode in [pdparse::CompatMode::Pdlib, pdparse::CompatMode::Pdlang] {
+    for mode in [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang] {
         for parts in [&[1024usize][..], &[64], &[32], &[37], &[7, 1500]] {
             assert_eq!(
                 run_mode(&pd, mode, 48000.0, 3000, parts),
@@ -389,7 +389,7 @@ fn timed_plan(pd: &str, mode: pdparse::CompatMode) -> bool {
         .is_some()
 }
 
-/// Cycle 113 (w2-snapshot, D2): the timed static path's `snapshot~` under pdlib / pdlang returns the LAST sample of the
+/// Cycle 113 (w2-snapshot, D2): the timed static path's `snapshot~` under libpd / pdlang returns the LAST sample of the
 /// tick before the bang (Pd 0.56-5 `d_ctl.c:454-483`) and prints it at once, stamped with Pd's logical time (rule P):
 /// a bang at 0 returns the initial 0; `del 10` (Pd time 480, tick 448) the counter at 447; `del 30` (1440, tick
 /// 1408) the counter at 1407. The timed path delivers at hvcc's sample (480, mid-tick), where the cell still holds the
@@ -403,7 +403,7 @@ fn pd_snapshot_timed_bang_values() {
          #X connect 1 0 8 0;\n#X connect 8 0 9 0;\n",
         SNAP_COUNTER
     );
-    for mode in [pdparse::CompatMode::Pdlib, pdparse::CompatMode::Pdlang] {
+    for mode in [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang] {
         assert!(timed_plan(&pd, mode), "the timed path");
         for parts in [&[64usize][..], &[512], &[32], &[37], &[1, 7, 64, 480, 13]] {
             assert_eq!(
@@ -432,7 +432,7 @@ fn pd_snapshot_timed_two_in_one_tick() {
          #X connect 1 0 9 0;\n#X connect 7 0 8 0;\n#X connect 9 0 10 0;\n",
         SNAP_COUNTER
     );
-    for mode in [pdparse::CompatMode::Pdlib, pdparse::CompatMode::Pdlang] {
+    for mode in [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang] {
         assert!(timed_plan(&pd, mode), "the timed path");
         for parts in [&[64usize][..], &[37]] {
             assert_eq!(

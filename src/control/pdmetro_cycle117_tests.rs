@@ -1,4 +1,4 @@
-//! Cycle 117 (w2-pdmetro, D2): Pd's `metro` (`x_time.c:141-215`) and `timer` (`:350-405`) under `-fcompat=pdlib` /
+//! Cycle 117 (w2-pdmetro, D2): Pd's `metro` (`x_time.c:141-215`) and `timer` (`:350-405`) under `-fcompat=libpd` /
 //! `pdlang`, against the reference machine (`QMachine`, pd variant) and the timed plan. hvcc mode is pinned to hvcc's
 //! `libs/pd/metro.pd` rule. The renders against libpd are in `harness/evidence/pdmetro-cycle117/RESULTS.md`.
 
@@ -72,7 +72,7 @@ fn pd_metro_period_rule_on_the_queue() {
         (" 7.01", 7.01),
     ] {
         for sr in [48000.0, 44100.0] {
-            for mode in [CompatMode::Pdlib, CompatMode::Pdlang] {
+            for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
                 let q = queue(&one_metro(arg), mode);
                 let n = (0.05 * sr) as u64; // 50 ms
                 let got = stamps(&q.run(sr, n), "m");
@@ -113,7 +113,7 @@ const RETIME: &str = "#N canvas 0 0 450 300 10;\n#X obj 30 30 loadbang;\n#X obj 
 #[test]
 fn pd_metro_own_output_retimes_and_stops() {
     let sr = 48000.0;
-    let tr = queue(RETIME, CompatMode::Pdlib).run(sr, 4800);
+    let tr = queue(RETIME, CompatMode::Libpd).run(sr, 4800);
     // a: bang k sets the period to k * 3.7 (0 -> 1 ms) before the re-arm.
     let mut want = Vec::new();
     let mut s = 0.0f64;
@@ -147,7 +147,7 @@ fn pd_timer_on_the_timed_path() {
 #X obj 30 170 timer;\n#X obj 30 200 print t;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 1 3 0;\n\
 #X connect 2 0 3 1;\n#X connect 3 0 4 0;\n";
     for (mode, want) in [
-        (CompatMode::Pdlib, 10.3f32),
+        (CompatMode::Libpd, 10.3f32),
         (CompatMode::Pdlang, 10.3),
         // hvcc: (float) 494 truncated samples / (sr / 1000).
         (CompatMode::Hvcc, 494.0f32 / 48.0f32),
@@ -178,7 +178,7 @@ fn pd_timer_on_the_queue() {
 #X obj 250 130 timer;\n#X obj 250 160 print q;\n#X obj 400 60 del 1.3;\n\
 #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 1 3 1;\n#X connect 3 0 4 0;\n\
 #X connect 5 0 6 0;\n#X connect 6 0 7 1;\n#X connect 7 0 8 0;\n#X connect 5 0 9 0;\n#X connect 9 0 7 0;\n";
-    for mode in [CompatMode::Pdlib, CompatMode::Pdlang] {
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
         let tr = queue(pd, mode).run(48000.0, 4800);
         let vals = |label: &str| -> Vec<f32> {
             tr.iter()

@@ -7461,7 +7461,7 @@ fn print_host_import_only_with_print() {
 }
 
 /// Cycle 116 (w1-pdrandom, D2): a metro-driven `random` on the run-time queue lowers to Pd's random_bang
-/// (x_misc.c:67-77) in pdlib / pdlang mode: the LCG constants, the double product, no fast-math, no seed needed;
+/// (x_misc.c:67-77) in libpd / pdlang mode: the LCG constants, the double product, no fast-math, no seed needed;
 /// hvcc mode (with the build's seed) keeps hvcc's `% 4294967291` step and has none of Pd's constants.
 #[test]
 fn pd_random_queue_ir() {
@@ -7470,7 +7470,7 @@ fn pd_random_queue_ir() {
               #X obj 0 0 sig~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
               #X connect 2 0 3 0;\n#X connect 3 0 4 0;\n";
     for m in [
-        crate::pdparse::CompatMode::Pdlib,
+        crate::pdparse::CompatMode::Libpd,
         crate::pdparse::CompatMode::Pdlang,
     ] {
         let mut p = pdparse::parse_patch(pd).unwrap();

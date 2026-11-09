@@ -1,5 +1,5 @@
 //! Cycle 107 (w1-linel, B105 step 3 part 3; docs/DESIGN-pd-ticks.md section 1 rule L, section 3 item 5):
-//! the reference model of Pd 0.56-5's `line~` under `-fcompat=pdlib`, a copy of `d_ctl.c:92-124` (perform),
+//! the reference model of Pd 0.56-5's `line~` under `-fcompat=libpd`, a copy of `d_ctl.c:92-124` (perform),
 //! `:164-184` (float / stop) and `:193` (`x_dspticktomsec`), in Pd's f32 arithmetic.
 //!
 //! pdlang keeps seven cells per pd-mode `line~` (docs/STATE-ABI.md, "pd mode"): ticksleft (i32), value,

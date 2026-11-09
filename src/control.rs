@@ -90,13 +90,13 @@ mod build_queue;
 pub use build_queue::*;
 mod hvinit;
 pub use hvinit::*;
-/// Cycle 107 (w1-linel): Pd's `line~` (rule L) for `-fcompat=pdlib`.
+/// Cycle 107 (w1-linel): Pd's `line~` (rule L) for `-fcompat=libpd`.
 mod pdline;
 pub use pdline::*;
-/// Cycle 116 (w1-pdrandom, D2): Pd's `random` for `-fcompat=pdlib` / `pdlang`.
+/// Cycle 116 (w1-pdrandom, D2): Pd's `random` for `-fcompat=libpd` / `pdlang`.
 mod pdrandom;
 pub use pdrandom::*;
-/// Cycle 117 (w2-pdmetro, D2): Pd's `metro` and `timer` for `-fcompat=pdlib` / `pdlang`.
+/// Cycle 117 (w2-pdmetro, D2): Pd's `metro` and `timer` for `-fcompat=libpd` / `pdlang`.
 mod pdmetro;
 pub use pdmetro::*;
 /// Cycle 85 (w1-init): B95 / B58, the symbolatom text, `until <arg>`.
@@ -223,7 +223,7 @@ pub struct ControlPlan {
     /// Cycle 53 (w1-sigctl): the signal -> control objects of a timed plan (`snapshot~`,
     /// `threshold~`); `None` on every other plan (unchanged IR).
     pub sigctl: Option<SigCtl>,
-    /// Cycle 105 (B105 step 3 part 1, docs/DESIGN-pd-ticks.md section 3 item 1): under `-fcompat=pdlib`, the
+    /// Cycle 105 (B105 step 3 part 1, docs/DESIGN-pd-ticks.md section 3 item 1): under `-fcompat=libpd`, the
     /// static schedule's dispatches in Pd's delivery order with their Pd times (rules X + O), delivered at
     /// 64-sample tick starts (rule T). `None` in hvcc mode and on every plan with a timed or queue part
     /// (unchanged IR). Cycle 107: `Some` (empty) on a pd-mode plan with no dispatch too; its `line~`s
@@ -354,7 +354,7 @@ mod hvcc_test {
 #[cfg(test)]
 mod tests;
 
-/// Cycle 114 (w2-sends, D2): `lower_pd_sends` (Pd's synchronous `;` / `list store` sends in pdlib / pdlang mode).
+/// Cycle 114 (w2-sends, D2): `lower_pd_sends` (Pd's synchronous `;` / `list store` sends in libpd / pdlang mode).
 #[cfg(test)]
 mod pdsends_cycle114_tests;
 

@@ -1,4 +1,4 @@
-//! Cycle 116 (w1-pdrandom, D2): the reference model of Pd 0.56-5's `random` under `-fcompat=pdlib` / `pdlang`, a
+//! Cycle 116 (w1-pdrandom, D2): the reference model of Pd 0.56-5's `random` under `-fcompat=libpd` / `pdlang`, a
 //! copy of pure-data commit f009fd8d `src/x_misc.c:42-99` (cited per function; evidence
 //! `harness/evidence/pdrandom-cycle116/RESULTS.md` section 1). hvcc mode keeps hvcc's `__random` (`plan.rs`
 //! `random_step`) unchanged.

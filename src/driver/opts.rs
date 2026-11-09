@@ -51,7 +51,7 @@ pub struct Options {
     /// `--noise-seed` / `--random-seed`: the seeds hvcc's generated C passes to `cRandom_init`.
     pub noise_seeds: Option<Vec<i64>>,
     pub random_seeds: Option<Vec<i64>>,
-    /// `-fcompat=hvcc|pdlib|pdlang` (B105, docs/DESIGN-compat.md); default `pdlang` (cycle 112, D1).
+    /// `-fcompat=hvcc|libpd|pdlang` (B105, docs/DESIGN-compat.md); default `pdlang` (cycle 112, D1).
     pub compat: pdlang::pdparse::CompatMode,
 }
 
@@ -113,10 +113,10 @@ OPTIONS:
   -fdiagnostics-format=<clang|json>
                           Diagnostics as 'file:line:col: error: message' (the default) or
                           as one line of JSON on standard error.
-  -fcompat=<hvcc|pdlib|pdlang>
+  -fcompat=<hvcc|libpd|pdlang>
                           Which reference to follow where vanilla Pd and hvcc differ: pdlang
-                          (the default: pdlib with faster kernels that stay virtually
-                          indistinguishable from libpd; none yet), pdlib (vanilla Pd
+                          (the default: libpd mode with faster kernels that stay virtually
+                          indistinguishable from vanilla Pd; none yet), libpd (vanilla Pd
                           0.56-5's kernels and rules) or hvcc (hvcc's output).
   --max-sample-rate=<hz>  Compile-time capacity of every delwrite~ table (default 96000;
                           48000 for thumbv7em).
@@ -216,8 +216,8 @@ fn parse_seeds(flag: &str, value: &str) -> Result<Vec<i64>, UsageError> {
         .map_err(|e| err(format!("invalid value '{}' in '{}': {}", value, flag, e)))
 }
 
-/// The value of `-fcompat=<v>` (B105): `hvcc`, `pdlib` or `pdlang` (cycle 111). The internal render commands share it.
-/// Cycle 110 (D1 step 1): the old `pd` was renamed `pdlib`; it is refused with a message that says so.
+/// The value of `-fcompat=<v>` (B105): `hvcc`, `libpd` or `pdlang` (cycle 111). The internal render commands share it.
+/// Cycle 110 (D1 step 1): the old `pd` was renamed `libpd`; it is refused with a message that says so.
 pub fn parse_compat(value: &str) -> Result<pdlang::pdparse::CompatMode, UsageError> {
     pdlang::pdparse::CompatMode::parse(value).ok_or_else(|| UsageError {
         message: compat_error(value),
@@ -226,12 +226,12 @@ pub fn parse_compat(value: &str) -> Result<pdlang::pdparse::CompatMode, UsageErr
 }
 
 /// The note under a bad `-fcompat=` value.
-pub const COMPAT_VALUES_NOTE: &str = "the values are: hvcc, pdlib and pdlang (the default)";
+pub const COMPAT_VALUES_NOTE: &str = "the values are: hvcc, libpd and pdlang (the default)";
 
 /// The message for a bad `-fcompat=<value>`: the old `pd` names its new spelling.
 pub fn compat_error(value: &str) -> String {
     if value == "pd" {
-        "invalid value 'pd' in '-fcompat=pd'; it was renamed 'pdlib'".to_string()
+        "invalid value 'pd' in '-fcompat=pd'; it was renamed 'libpd'".to_string()
     } else {
         format!("invalid value '{}' in '-fcompat={}'", value, value)
     }
@@ -429,13 +429,13 @@ mod tests {
         assert_eq!(o.output, None);
     }
 
-    /// Cycle 104 (B105 step 1): `-fcompat=pdlib|hvcc` (cycle 110: renamed from `pd`), default pdlang (cycle 112),
+    /// Cycle 104 (B105 step 1): `-fcompat=libpd|hvcc` (cycle 110: renamed from `pd`), default pdlang (cycle 112),
     /// a bad value named.
     #[test]
     fn fcompat_is_parsed() {
         use pdlang::pdparse::CompatMode;
         assert_eq!(opts(&["x.pd"]).compat, CompatMode::Pdlang); // cycle 112 (D1)
-        assert_eq!(opts(&["-fcompat=pdlib", "x.pd"]).compat, CompatMode::Pdlib);
+        assert_eq!(opts(&["-fcompat=libpd", "x.pd"]).compat, CompatMode::Libpd);
         // Cycle 111 (D1 step 2): pdlang, a third mode; the default since cycle 112.
         assert_eq!(
             opts(&["-fcompat=pdlang", "x.pd"]).compat,
@@ -446,24 +446,37 @@ mod tests {
         assert_eq!(e.message, "invalid value 'vanilla' in '-fcompat=vanilla'");
         assert_eq!(
             e.notes,
-            vec!["the values are: hvcc, pdlib and pdlang (the default)"]
+            vec!["the values are: hvcc, libpd and pdlang (the default)"]
         );
-        assert!(HELP.contains("-fcompat=<hvcc|pdlib|pdlang>"));
-        assert!(HELP
-            .contains("pdlang\n                          (the default: pdlib with faster kernels"));
+        assert!(HELP.contains("-fcompat=<hvcc|libpd|pdlang>"));
+        assert!(HELP.contains(
+            "pdlang\n                          (the default: libpd mode with faster kernels"
+        ));
     }
 
-    /// Cycle 110 (D1 step 1): the old `-fcompat=pd` is a usage error that names `pdlib`.
+    /// Cycle 119 (B121): the old name of the libpd mode has no alias, so it is an unknown value like any other.
     #[test]
-    fn fcompat_pd_was_renamed_pdlib() {
+    fn fcompat_old_name_is_unknown() {
+        let e = p(&["-fcompat=pdlib", "x.pd"]).expect_err("refused"); // rename: keep (B121)
+        let want = "invalid value 'pdlib' in '-fcompat=pdlib'"; // rename: keep (B121)
+        assert_eq!(e.message, want);
+        assert_eq!(
+            e.notes,
+            vec!["the values are: hvcc, libpd and pdlang (the default)"]
+        );
+    }
+
+    /// Cycle 110 (D1 step 1): the old `-fcompat=pd` is a usage error that names `libpd`.
+    #[test]
+    fn fcompat_pd_was_renamed_libpd() {
         let e = p(&["-fcompat=pd", "x.pd"]).expect_err("pd is refused");
         assert_eq!(
             e.message,
-            "invalid value 'pd' in '-fcompat=pd'; it was renamed 'pdlib'"
+            "invalid value 'pd' in '-fcompat=pd'; it was renamed 'libpd'"
         );
         assert_eq!(
             e.notes,
-            vec!["the values are: hvcc, pdlib and pdlang (the default)"]
+            vec!["the values are: hvcc, libpd and pdlang (the default)"]
         );
     }
 

@@ -1,4 +1,4 @@
-//! Cycle 117 (w1-pdvd, D2): under `-fcompat=pdlib` / `pdlang` (1) Pd's DSP sort order of a delay reader against its
+//! Cycle 117 (w1-pdvd, D2): under `-fcompat=libpd` / `pdlang` (1) Pd's DSP sort order of a delay reader against its
 //! `delwrite~` in ONE canvas at any depth (`pd_writer_first`, d_ugen.c `ugen_done_graph`, g_canvas.c
 //! `canvas_dodsp`), and (2) Pd 0.56-5's `vd~` / `delread4~` (`sigvd_perform`, d_delay.c:342-391, `pd_vd_ir`),
 //! checked bit for bit against a port of Pd's own block code (`pd_ref`). Measured vs libpd:
@@ -178,7 +178,7 @@ fn bits(v: &[f32]) -> Vec<u32> {
 fn order_model_root_and_box() {
     // the vd~ patches: writer first iff the delay chain and vd~ are created first
     for wf in [false, true] {
-        let p = tree(&vd_patch(20.0, &["sig~ 3"], wf, false), CompatMode::Pdlib);
+        let p = tree(&vd_patch(20.0, &["sig~ 3"], wf, false), CompatMode::Libpd);
         let w = node_named(&p, "delwrite~", 0);
         let r = node_named(&p, "vd~", 0);
         assert_eq!(pd_writer_first(&p, w, r), Ok(wf));
@@ -216,13 +216,13 @@ fn sub_patch(inner: [usize; 5]) -> String {
 fn order_model_in_a_sub_patch() {
     // created inlet~, delwrite~, sig~, vd~, outlet~: the list runs from outlet~; sig~ is visited before inlet~,
     // so the vd~ runs first
-    let p = tree(&sub_patch([0, 1, 2, 3, 4]), CompatMode::Pdlib);
+    let p = tree(&sub_patch([0, 1, 2, 3, 4]), CompatMode::Libpd);
     assert!(!p.canvases.is_empty(), "S5 flattening");
     let (w, r) = (node_named(&p, "delwrite~", 0), node_named(&p, "vd~", 0));
     assert!(w >= pdparse::SUB_BASE && r >= pdparse::SUB_BASE);
     assert_eq!(pd_writer_first(&p, w, r), Ok(false));
     // created sig~, vd~, outlet~, inlet~, delwrite~: inlet~ is visited first, so the writer runs first
-    let p = tree(&sub_patch([2, 3, 4, 0, 1]), CompatMode::Pdlib);
+    let p = tree(&sub_patch([2, 3, 4, 0, 1]), CompatMode::Libpd);
     let (w, r) = (node_named(&p, "delwrite~", 0), node_named(&p, "vd~", 0));
     assert_eq!(pd_writer_first(&p, w, r), Ok(true));
     let plan = DelayPlan::build(&p).expect("plans");
@@ -239,7 +239,7 @@ fn order_model_in_a_sub_patch() {
     let (x, _) = jit(
         &tree(
             &pd(&["osc~ 220", "dac~"], &[(0, 0, 1, 0)]),
-            CompatMode::Pdlib,
+            CompatMode::Libpd,
         ),
         48000.0,
         20,
@@ -247,7 +247,7 @@ fn order_model_in_a_sub_patch() {
     let want = pd_ref(&x, &vec![0.0; x.len()], 48000.0, 20.0, true);
     assert_eq!(bits(&y), bits(&want));
     // the reader-first order in the same sub-patch: Pd's 65.00001 samples
-    let q = tree(&sub_patch([0, 1, 2, 3, 4]), CompatMode::Pdlib);
+    let q = tree(&sub_patch([0, 1, 2, 3, 4]), CompatMode::Libpd);
     let (y, _) = jit(&q, 48000.0, 20);
     let want = pd_ref(&x, &vec![0.0; x.len()], 48000.0, 20.0, false);
     assert_eq!(bits(&y), bits(&want));
@@ -278,7 +278,7 @@ fn order_model_two_levels_deep() {
     s.push_str("#X restore 20 60 pd sub;\n#X obj 20 100 outlet~;\n");
     s.push_str("#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X restore 20 60 pd outer;\n");
     s.push_str("#X obj 20 100 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n");
-    let p = tree(&s, CompatMode::Pdlib);
+    let p = tree(&s, CompatMode::Libpd);
     let (w, r) = (node_named(&p, "delwrite~", 0), node_named(&p, "vd~", 0));
     assert_eq!(w / pdparse::SUB_BASE, r / pdparse::SUB_BASE);
     assert_eq!(p.canvases.len(), 2, "two sub-canvases: {:?}", p.canvases);
@@ -293,7 +293,7 @@ fn order_model_across_canvases_and_refusals() {
              #X obj 200 20 sig~ 1;\n#X obj 200 60 vd~ a;\n#X obj 200 100 dac~;\n\
              #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n";
     // is ordered by the root's sort: the box (fed by osc~, created first) after the sig~ -> vd~ walk
-    let p = tree(s, CompatMode::Pdlib);
+    let p = tree(s, CompatMode::Libpd);
     let (w, r) = (node_named(&p, "delwrite~", 0), node_named(&p, "vd~", 0));
     assert!(w >= pdparse::SUB_BASE && r < pdparse::SUB_BASE);
     assert_eq!(pd_writer_first(&p, w, r), Ok(false));
@@ -304,7 +304,7 @@ fn order_model_across_canvases_and_refusals() {
     let (x, _) = jit(
         &tree(
             &pd(&["osc~ 220", "dac~"], &[(0, 0, 1, 0)]),
-            CompatMode::Pdlib,
+            CompatMode::Libpd,
         ),
         48000.0,
         20,
@@ -320,7 +320,7 @@ fn order_model_across_canvases_and_refusals() {
              #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X restore 20 20 pd two;\n\
              #X obj 20 60 delwrite~ a 20;\n#X obj 120 60 vd~ a;\n#X obj 120 100 dac~;\n\
              #X connect 0 0 1 0;\n#X connect 0 1 2 0;\n#X connect 2 0 3 0;\n";
-    let p = tree(s, CompatMode::Pdlib);
+    let p = tree(s, CompatMode::Libpd);
     let (w, r) = (node_named(&p, "delwrite~", 0), node_named(&p, "vd~", 0));
     let e = pd_writer_first(&p, w, r).expect_err("ambiguous");
     assert!(e.contains("outlets") && e.contains("B105"), "{}", e);
@@ -337,9 +337,9 @@ fn pd_vd_matches_pd_block_code_fixed_delays() {
         ] {
             let delay = [format!("sig~ {}", d)];
             let dref: Vec<&str> = delay.iter().map(String::as_str).collect();
-            let p = tree(&vd_patch(50.0, &dref, wf, false), CompatMode::Pdlib);
+            let p = tree(&vd_patch(50.0, &dref, wf, false), CompatMode::Libpd);
             let (x, y) = jit(&p, sr as f64, nblk);
-            let q = tree(&vd_patch(50.0, &dref, wf, true), CompatMode::Pdlib);
+            let q = tree(&vd_patch(50.0, &dref, wf, true), CompatMode::Libpd);
             let (x2, dms) = jit(&q, sr as f64, nblk);
             assert_eq!(bits(&x), bits(&x2), "the same input");
             let want = pd_ref(&x, &dms, sr, 50.0, wf);
@@ -352,8 +352,8 @@ fn pd_vd_matches_pd_block_code_fixed_delays() {
 fn pd_vd_matches_pd_block_code_moving_delay() {
     // a moving delay (2..12 ms at 3 Hz) at 48 k and 44.1 k, and the pdlang mode
     for (sr, compat) in [
-        (48000.0f32, CompatMode::Pdlib),
-        (44100.0, CompatMode::Pdlib),
+        (48000.0f32, CompatMode::Libpd),
+        (44100.0, CompatMode::Libpd),
         (48000.0, CompatMode::Pdlang),
     ] {
         for wf in [false, true] {
@@ -392,7 +392,7 @@ fn pd_vd_in_its_own_feedback_loop() {
             (4, 0, 6, 1),
         ],
     );
-    let p = tree(&t, CompatMode::Pdlib);
+    let p = tree(&t, CompatMode::Libpd);
     let plan = DelayPlan::build(&p).expect("plans");
     assert_eq!(
         plan.vds[0].pd,

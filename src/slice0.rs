@@ -116,7 +116,7 @@ pub fn hv_noise_init_state(seed: i64) -> i32 {
     scaled as i32
 }
 
-/// Cycle 106 (B105 step 5, `-fcompat=pdlib`; docs/DESIGN-compat.md "Step 5"): Pd 0.56-5's `noise~`
+/// Cycle 106 (B105 step 5, `-fcompat=libpd`; docs/DESIGN-compat.md "Step 5"): Pd 0.56-5's `noise~`
 /// (src/d_osc.c:365-420). Per sample `out = (float)((val & 0x7fffffff) - 0x40000000) * 2^-30`,
 /// then `val = val * 435898247 + 382842987` (int, wrapping). Each `noise_new` seeds
 /// `x_val = (init *= 1319)` from one process-wide `static int init = 307`.
@@ -656,7 +656,7 @@ mod timed_delivery_tests;
 #[cfg(test)]
 mod queue_delivery_tests;
 
-// Cycle 115 (w1-envthr, D2): env~ / threshold~ -> control under -fcompat=pdlib / pdlang (Pd's rule S), JIT.
+// Cycle 115 (w1-envthr, D2): env~ / threshold~ -> control under -fcompat=libpd / pdlang (Pd's rule S), JIT.
 #[cfg(test)]
 mod envthr_cycle115_tests;
 
@@ -750,22 +750,22 @@ mod qin_cycle100_tests;
 #[cfg(test)]
 mod threshold_env_cycle84_tests;
 
-/// Cycle 104 (w1-compat, B105 step 1): `-fcompat=pdlib|hvcc` and `phasor~`'s Pd step and output rounding
+/// Cycle 104 (w1-compat, B105 step 1): `-fcompat=libpd|hvcc` and `phasor~`'s Pd step and output rounding
 /// (docs/DESIGN-compat.md).
 #[cfg(test)]
 mod pdphasor_cycle104_tests;
 
 /// Cycle 105 (w1-osctab, B105 step 2): `osc~` / `cos~` on Pd's 2048-point cosine table under
-/// `-fcompat=pdlib` (docs/DESIGN-compat.md "Step 2").
+/// `-fcompat=libpd` (docs/DESIGN-compat.md "Step 2").
 #[cfg(test)]
 mod pdosc_cycle105_tests;
 
 /// Cycle 106 (w3-noise, B105 step 5): `noise~` on Pd 0.56-5's generator and seeding under
-/// `-fcompat=pdlib` (docs/DESIGN-compat.md "Step 5").
+/// `-fcompat=libpd` (docs/DESIGN-compat.md "Step 5").
 #[cfg(test)]
 mod pdnoise_cycle106_tests;
 
-/// Cycle 107 (w1-linel, B105 step 3 part 3): `line~` rule L (Pd's block ramp) under `-fcompat=pdlib`
+/// Cycle 107 (w1-linel, B105 step 3 part 3): `line~` rule L (Pd's block ramp) under `-fcompat=libpd`
 /// (docs/DESIGN-pd-ticks.md "Step 3 as built").
 #[cfg(test)]
 mod pdline_cycle107_tests;

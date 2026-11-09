@@ -329,7 +329,7 @@ pub(super) struct CtlRt<'ctx> {
     /// Cycle 46: the run-time control queue (docs/STATE-ABI.md 4r); `None` on every
     /// patch without a queue plan (unchanged IR).
     pub(super) queue: Option<QueueRt<'ctx>>,
-    /// Cycle 105 (B105 step 3 part 1): `-fcompat=pdlib`'s tick delivery of the static schedule
+    /// Cycle 105 (B105 step 3 part 1): `-fcompat=libpd`'s tick delivery of the static schedule
     /// (`ControlPlan::pd_ticks`). Then `sts` is a private constant `[ndisp x double]` of Pd times and
     /// `ord` a private constant `[ndisp x i32]` (globals, not state). `None`: hvcc mode (unchanged IR).
     pub(super) pd: Option<PdTickRt<'ctx>>,
@@ -429,7 +429,7 @@ pub(super) struct TimedRt<'ctx> {
     /// `[cap x i32]` template indices.
     pub(super) tpl: PointerValue<'ctx>,
     /// Cycle 109 (rule P): `[cap x i32]` the sample each event's print reports (Pd's logical time); `Some` only
-    /// under -fcompat=pdlib, where `ts` stays hvcc's delivery sample.
+    /// under -fcompat=libpd, where `ts` stays hvcc's delivery sample.
     pub(super) pts: Option<PointerValue<'ctx>>,
     /// `[cap * nf x f32]` timer values (only if some template has one).
     pub(super) f: Option<PointerValue<'ctx>>,
@@ -1196,7 +1196,7 @@ fn build_timed_init<'ctx>(
         })
     };
     let dcells = def.as_ref().map(|d| (d.n, d.ts, d.tpl));
-    // Cycle 109 (rule P): under -fcompat=pdlib (the plan carries Pd times), a print reports Pd's logical time. The
+    // Cycle 109 (rule P): under -fcompat=libpd (the plan carries Pd times), a print reports Pd's logical time. The
     // events keep hvcc's delivery `ts`; the reported sample of each goes into `tev_pts` / `tdv_pts` (after every
     // earlier timed cell; hvcc mode allocates neither, same layout and IR), computed here from the run-time sr.
     let pdm = tp
@@ -1459,7 +1459,7 @@ pub(super) fn emit_timed_delivery<'ctx>(
                         let (arm, _) = *sc.snap.get(k).expect("snapshot~ cells");
                         builder.build_store(arm, i32t.const_int(1, false)).unwrap();
                     }
-                    // Cycle 113 (w2-snapshot, D2): pdlib / pdlang `set v` (`snapshot_tilde_set`).
+                    // Cycle 113 (w2-snapshot, D2): libpd / pdlang `set v` (`snapshot_tilde_set`).
                     TAct::SnapSet { k, v } => {
                         let (_, vp) = *sc.snap.get(k).expect("snapshot~ cells");
                         builder.build_store(vp, f32t.const_float(v as f64)).unwrap();
@@ -1753,7 +1753,7 @@ pub(super) fn build_ctl_rt<'ctx>(
     let ev = st.alloc(builder, i32t.into(), "ctl_ev");
     builder.build_store(ev, zi).unwrap();
     let nd = cp.dispatches.len();
-    // Cycle 105 (B105 step 3 part 1, -fcompat=pdlib): the table is Pd's (s, set order), known at compile
+    // Cycle 105 (B105 step 3 part 1, -fcompat=libpd): the table is Pd's (s, set order), known at compile
     // time, so it is two private constants; the state holds Pd's tick end A (0 at init) and TPT
     // (`(double)((float)64 / (float)sr) * 14112000`, m_sched.c:21-24) in their place.
     let pd_tbl = cp.pd_ticks.as_ref().filter(|_| nd > 0);

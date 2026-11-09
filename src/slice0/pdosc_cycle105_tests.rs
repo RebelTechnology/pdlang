@@ -1,5 +1,5 @@
 //! Cycle 105 (w1-osctab, B105 step 2, docs/DESIGN-compat.md "Step 2"): `osc~` and `cos~` on Pd
-//! 0.56's 2048-point cosine table under `-fcompat=pdlib`, against references that follow Pd's
+//! 0.56's 2048-point cosine table under `-fcompat=libpd`, against references that follow Pd's
 //! `d_osc.c` / `d_osc.h` (`cos_maketable`, OSCPERF with its double phase in table units offset by
 //! 3*2^19, COSPERF with `(double)(in * 2048.f)`), and hvcc mode unchanged.
 
@@ -200,34 +200,34 @@ fn hvcc_mode_ir_has_no_table_and_the_default_has_it() {
     for text in [&osc, &cos] {
         // Cycle 112 (D1): the default is pdlang now, a vanilla-Pd mode, so the default carries Pd's
         // table and hvcc mode does not. Cycle 113: pdlang's osc~ is the 1-word deviation
-        // (osc-1word), so only the cos~ patch's pdlang IR is pdlib's.
+        // (osc-1word), so only the cos~ patch's pdlang IR is libpd's.
         let p = pdparse::parse_patch(text).unwrap();
         assert_eq!(p.compat, CompatMode::Pdlang);
         let pl = ir(text, CompatMode::Pdlang);
         assert!(pl.contains(kernels::PD_COSTAB), "{}", pl);
         if text == &cos {
-            assert_eq!(pl, ir(text, CompatMode::Pdlib));
+            assert_eq!(pl, ir(text, CompatMode::Libpd));
         } else {
-            assert_ne!(pl, ir(text, CompatMode::Pdlib));
+            assert_ne!(pl, ir(text, CompatMode::Libpd));
         }
         let h = ir(text, CompatMode::Hvcc);
         assert!(!h.contains(kernels::PD_COSTAB), "{}", h);
-        let pd = ir(text, CompatMode::Pdlib);
+        let pd = ir(text, CompatMode::Libpd);
         assert!(pd.contains(kernels::PD_COSTAB), "{}", pd);
         assert!(pd.contains("pdtab_out"), "{}", pd);
     }
     // pd mode drops hvcc's osc~ polynomial (no fma) and cos~ series.
-    assert!(!ir(&osc, CompatMode::Pdlib).contains("call float @llvm.fma.f32"));
+    assert!(!ir(&osc, CompatMode::Libpd).contains("call float @llvm.fma.f32"));
     assert!(ir(&osc, CompatMode::Hvcc).contains("call float @llvm.fma.f32"));
     // A pd-mode module without osc~ / cos~ gets no table (phasor~ alone).
     let ph = to_dac(&["phasor~ 440", "dac~"], &[(0, 1)]);
-    assert!(!ir(&ph, CompatMode::Pdlib).contains(kernels::PD_COSTAB));
+    assert!(!ir(&ph, CompatMode::Libpd).contains(kernels::PD_COSTAB));
 }
 
 #[test]
 fn pd_mode_osc_differs_from_hvcc_mode() {
     let text = to_dac(&["osc~ 440", "dac~"], &[(0, 1)]);
-    let a = left(&jit(&text, CompatMode::Pdlib, 48000.0, 4));
+    let a = left(&jit(&text, CompatMode::Libpd, 48000.0, 4));
     let b = left(&jit(&text, CompatMode::Hvcc, 48000.0, 4));
     assert_ne!(a, b);
     // both are a 440 Hz cosine; hvcc's polynomial is ~66 dB from Pd's table
@@ -241,7 +241,7 @@ fn pd_mode_constant_osc_matches_pd() {
     for &(f, sr) in CASES.iter().chain(LOW) {
         let text = to_dac(&[&format!("osc~ {}", f), "dac~"], &[(0, 1)]);
         let n = 64 * 750;
-        let got = left(&jit(&text, CompatMode::Pdlib, sr, n / 64));
+        let got = left(&jit(&text, CompatMode::Libpd, sr, n / 64));
         let want = pd_osc_ref(&|_| f, sr, n);
         assert_eq!(got[0], 1.0, "osc~ starts at cos(0)");
         assert_bits(&got, &want, &format!("osc~ {} @{}", f, sr));
@@ -254,7 +254,7 @@ fn pd_mode_signal_osc_matches_pd() {
     for &(f, sr) in CASES.iter().chain(LOW).chain(HIGH) {
         let text = to_dac(&[&format!("sig~ {}", f), "osc~", "dac~"], &[(0, 1), (1, 2)]);
         let n = 64 * 750;
-        let got = left(&jit(&text, CompatMode::Pdlib, sr, n / 64));
+        let got = left(&jit(&text, CompatMode::Libpd, sr, n / 64));
         let want = pd_osc_ref(&|_| f, sr, n);
         assert_bits(&got, &want, &format!("sig~ {} -> osc~ @{}", f, sr));
     }
@@ -269,8 +269,8 @@ fn pd_mode_cos_matches_pd_per_sample() {
             &[&format!("phasor~ {}", f), "cos~", "dac~"],
             &[(0, 1), (1, 2)],
         );
-        let x = left(&jit(&ph, CompatMode::Pdlib, sr, 16));
-        let y = left(&jit(&cs, CompatMode::Pdlib, sr, 16));
+        let x = left(&jit(&ph, CompatMode::Libpd, sr, 16));
+        let y = left(&jit(&cs, CompatMode::Libpd, sr, 16));
         for (i, (xi, yi)) in x.iter().zip(&y).enumerate() {
             assert_eq!(
                 yi.to_bits(),
@@ -293,7 +293,7 @@ fn pd_mode_cos_constants() {
             &[&format!("sig~ {:e}", k), "cos~", "dac~"],
             &[(0, 1), (1, 2)],
         );
-        let y = left(&jit(&text, CompatMode::Pdlib, 48000.0, 1));
+        let y = left(&jit(&text, CompatMode::Libpd, 48000.0, 1));
         assert_eq!(
             y[0].to_bits(),
             pd_cos_ref(k).to_bits(),
@@ -314,9 +314,9 @@ fn pd_mode_message_osc_reads_the_table() {
             &["loadbang", &format!("msg {}", f), "osc~ 0", "dac~"],
             &[(0, 1), (1, 2), (2, 3)],
         );
-        assert!(ir(&text, CompatMode::Pdlib).contains("pdosc_idx"));
+        assert!(ir(&text, CompatMode::Libpd).contains("pdosc_idx"));
         let n = 64 * 750;
-        let got = left(&jit(&text, CompatMode::Pdlib, sr, n / 64));
+        let got = left(&jit(&text, CompatMode::Libpd, sr, n / 64));
         let want = pd_osc_ref(&|_| f, sr, n);
         assert_bits(&got, &want, &format!("[{}( -> osc~ @{}", f, sr));
     }
@@ -348,7 +348,7 @@ fn pd_mode_message_osc_after_del_keeps_phase() {
             &[(0, 1), (1, 4), (0, 2), (2, 3), (3, 4), (4, 5)],
         );
         let n = 64 * 750;
-        let got = left(&jit(&text, CompatMode::Pdlib, sr, n / 64));
+        let got = left(&jit(&text, CompatMode::Libpd, sr, n / 64));
         let t = 13.3 * sr / 1000.0;
         let sw = (t / 64.0).floor() as usize * 64;
         let want = pd_osc_ref(&|i| if i < sw { f0 } else { f1 }, sr, n);
@@ -375,13 +375,13 @@ fn pd_mode_queue_osc_matches_pd() {
             ],
             &[(0, 1), (1, 2), (2, 3), (3, 4)],
         );
-        let i = ir(&text, CompatMode::Pdlib);
+        let i = ir(&text, CompatMode::Libpd);
         assert!(
             i.contains("pdlang_q_run") && i.contains("pdosc_inc"),
             "not the queue path"
         );
         let n = 64 * 750;
-        let got = left(&jit(&text, CompatMode::Pdlib, sr, n / 64));
+        let got = left(&jit(&text, CompatMode::Libpd, sr, n / 64));
         let want = pd_osc_ref(&|_| f, sr, n);
         let s = snr(&want, &got);
         assert!(s >= 100.0, "metro [{}( -> osc~ @{}: {} dB", f, sr, s);
@@ -398,7 +398,7 @@ fn pd_mode_fm_osc_matches_pd() {
         &[(0, 1), (1, 2), (2, 3), (3, 4)],
     );
     let (sr, n) = (48000.0, 64 * 750);
-    let got = left(&jit(&text, CompatMode::Pdlib, sr, n / 64));
+    let got = left(&jit(&text, CompatMode::Libpd, sr, n / 64));
     let m = pd_osc_ref(&|_| 3.0, sr, n);
     let want = pd_osc_ref(&|i| m[i].mul_add(200.0, 440.0), sr, n);
     assert_bits(&got, &want, "osc~ 3 FM");
@@ -412,7 +412,7 @@ fn pd_mode_synthetic_fma_key_is_not_a_cos_root() {
                 #X obj 10 100 ftom~;\n#X obj 120 100 powtodb~;\n#X obj 10 140 dac~;\n\
                 #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 3 0;\n\
                 #X connect 2 0 4 0;\n#X connect 3 0 4 1;\n";
-    let pd = ir(text, CompatMode::Pdlib);
+    let pd = ir(text, CompatMode::Libpd);
     assert!(pd.contains(kernels::PD_COSTAB));
 }
 
@@ -703,7 +703,7 @@ fn osc1_ref(inp: &dyn Fn(usize) -> f32, sr: f64, n: usize) -> Vec<f32> {
 }
 
 /// The IR: osc-1word is pdlang-only, carried as module metadata, and its step has no block-end
-/// rounding; pdlib keeps Pd's 4-word step; hvcc mode has neither.
+/// rounding; libpd keeps Pd's 4-word step; hvcc mode has neither.
 #[test]
 fn osc1word_ir_is_pdlang_only() {
     let osc = to_dac(&["osc~ 440", "dac~"], &[(0, 1)]);
@@ -716,12 +716,12 @@ fn osc1word_ir_is_pdlang_only() {
             "{}",
             pl
         );
-        let pd = ir(text, CompatMode::Pdlib);
+        let pd = ir(text, CompatMode::Libpd);
         assert!(!pd.contains(kernels::PD_OSC1_MD) && pd.contains("pdosc_cnt1"));
         let h = ir(text, CompatMode::Hvcc);
         assert!(!h.contains(kernels::PD_OSC1_MD) && !h.contains("pdosc1_"));
     }
-    // A pdlang module without osc~ gets no flag (cos~ and phasor~ stay pdlib's).
+    // A pdlang module without osc~ gets no flag (cos~ and phasor~ stay libpd's).
     let ph = to_dac(&["phasor~ 110", "cos~", "dac~"], &[(0, 1), (1, 2)]);
     assert!(!ir(&ph, CompatMode::Pdlang).contains(kernels::PD_OSC1_MD));
 }
@@ -767,16 +767,16 @@ fn osc1word_matches_the_1word_reference() {
     }
 }
 
-/// At or above sr/512 the step has no bits below 2^-32 cycles, so pdlang's 1-word osc~ is pdlib's
+/// At or above sr/512 the step has no bits below 2^-32 cycles, so pdlang's 1-word osc~ is libpd's
 /// (Pd's) bit for bit; below it, it drifts (the accepted deviation) and stays close over 1 s.
 #[test]
-fn osc1word_is_pdlib_above_sr_over_512_and_drifts_below() {
+fn osc1word_is_libpd_above_sr_over_512_and_drifts_below() {
     let n = 64 * 750;
     for &(f, sr) in CASES.iter().chain(HIGH) {
         assert!(f.abs() as f64 >= sr / 512.0);
         let text = to_dac(&[&format!("sig~ {}", f), "osc~", "dac~"], &[(0, 1), (1, 2)]);
         let a = left(&jit(&text, CompatMode::Pdlang, sr, n / 64));
-        let b = left(&jit(&text, CompatMode::Pdlib, sr, n / 64));
+        let b = left(&jit(&text, CompatMode::Libpd, sr, n / 64));
         assert_bits(&a, &b, &format!("sig~ {} @{}", f, sr));
     }
     for &(f, sr) in CASES {
