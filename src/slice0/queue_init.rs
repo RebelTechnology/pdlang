@@ -417,6 +417,12 @@ pub(super) fn build_queue_init<'ctx>(
         }
         if q.pd && !plist {
             st_i(lay.sq + k, i32t.const_zero(), "q.sq");
+        } else if plist {
+            // Cycle 122: the free list's links 1 .. n - 2 are set by a loop below (straight-line, they cost
+            // ACID_Groovebox 576 B of thumbv7em `.text` in pdlang_init).
+            if k == 0 || k + 1 == lay.n {
+                st_i(lay.sq + k, m1, "q.nx");
+            }
         } else {
             // next: none for the loadbang node and the last node, else k + 1 (the free list)
             let nx = if k == 0 || k + 1 == lay.n {
@@ -431,6 +437,37 @@ pub(super) fn build_queue_init<'ctx>(
             if k == 0 { i32t.const_zero() } else { m1 },
             "q.tg",
         );
+    }
+    if plist && lay.n > 2 {
+        // nx[k] = k + 1 for k in 1 .. n - 1 (exclusive)
+        let f = builder.get_insert_block().unwrap().get_parent().unwrap();
+        let pre = builder.get_insert_block().unwrap();
+        let bl = llctx.append_basic_block(f, "q.frl");
+        let bd = llctx.append_basic_block(f, "q.frd");
+        builder.build_unconditional_branch(bl).unwrap();
+        builder.position_at_end(bl);
+        let kph = builder.build_phi(i32t, "q.frk").unwrap();
+        let kv = kph.as_basic_value().into_int_value();
+        let k1 = builder
+            .build_int_add(kv, i32t.const_int(1, false), "q.frk1")
+            .unwrap();
+        let wi = builder
+            .build_int_add(i32t.const_int(lay.sq as u64, false), kv, "q.frw")
+            .unwrap();
+        builder
+            .build_store(qw(builder, base, wi, "q.frp"), k1)
+            .unwrap();
+        let more = builder
+            .build_int_compare(
+                IntPredicate::ULT,
+                k1,
+                i32t.const_int(lay.n as u64 - 1, false),
+                "q.frm",
+            )
+            .unwrap();
+        builder.build_conditional_branch(more, bl, bd).unwrap();
+        kph.add_incoming(&[(&i32t.const_int(1, false), pre), (&k1, bl)]);
+        builder.position_at_end(bd);
     }
     for w in 0..lay.n * lay.p {
         st_i(lay.pay + w, i32t.const_zero(), "q.pay");
