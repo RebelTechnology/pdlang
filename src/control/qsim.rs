@@ -1053,6 +1053,33 @@ impl<'a> QSim<'a> {
                     &format!("vcf~ inlet {} is not driven by the queue", inlet),
                 ));
             }
+            if self.p.compat.follows_pd() {
+                // Cycle 120 (w1-pdvcf, D2): Pd's vcf~ q inlet is `inlet_new(.., gensym("float"), gensym("ft1"))`
+                // (d_osc.c:312): a float or a list's float element 0 calls sigvcf_ft1 (d_osc.c:323-328: `f < 0 ->
+                // 0`, `f > BIGFLOAT (1e19) -> BIGFLOAT`, then `c_q = f`); a bang is inlet_wrong (m_obj.c:100-110,
+                // nothing changes); a symbol is refused as before. Only cell 0 (`c_q`) is written.
+                return match &msg[0] {
+                    QAtom::F(QV::K(v)) => {
+                        // f32::clamp keeps a NaN and -0, as sigvcf_ft1's two compares do
+                        self.push(out, QStmt::Store(c, QV::K(v.clamp(0.0, 1.0e19f32))))
+                    }
+                    QAtom::F(v) => {
+                        let lt = self.bin(n, out, BinOp::Lt, v.clone(), QV::K(0.0))?;
+                        let gt = self.bin(n, out, BinOp::Gt, v.clone(), QV::K(1.0e19f32))?;
+                        let mut neg = Vec::new();
+                        self.push(&mut neg, QStmt::Store(c, QV::K(0.0)))?;
+                        let mut big = Vec::new();
+                        self.push(&mut big, QStmt::Store(c, QV::K(1.0e19f32)))?;
+                        let mut keep = Vec::new();
+                        self.push(&mut keep, QStmt::Store(c, v.clone()))?;
+                        let mut rest = Vec::new();
+                        self.push(&mut rest, QStmt::If(QCond::NonZero(gt), big, keep))?;
+                        self.push(out, QStmt::If(QCond::NonZero(lt), neg, rest))
+                    }
+                    QAtom::Bang => Ok(()),
+                    QAtom::Sym(_) => Err(cerr(n, QUEUE_VALUE_REFUSAL)),
+                };
+            }
             let q = match &msg[0] {
                 QAtom::F(v) => {
                     self.push(out, QStmt::Store(c + 3, v.clone()))?;

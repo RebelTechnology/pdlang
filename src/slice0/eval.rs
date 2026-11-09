@@ -284,7 +284,8 @@ pub(super) fn eval_node<'ctx>(
                 | FilterKind::CPole
                 | FilterKind::CZero
                 | FilterKind::CZeroRev
-                | FilterKind::Vcf => {
+                | FilterKind::Vcf
+                | FilterKind::PdVcf => {
                     unreachable!("biquad~/cpole~/czero~/vcf~ slots are lowered by Biquad/CFilt")
                 }
                 FilterKind::Samphold => {
@@ -467,6 +468,7 @@ pub(super) fn eval_node<'ctx>(
         Signal::VcfCoef(slot, j) => {
             // Cycle 69: a queue-driven vcf~'s cells were pre-seeded under this key (memo hit above); otherwise
             // the creation q's folded constant, or the init-time 6.28319 / sr.
+            // Cycle 120: a pd vcf~ slot's j = 0 is its creation q and j = 3 Pd's 6.28318f / sr.
             let f = &lops[*slot];
             if *j == 3 {
                 f.k.expect("vcf~ slot has 6.28319 / sr")
@@ -934,6 +936,11 @@ pub(super) fn eval_node<'ctx>(
                     .into_float_value()
             };
             let (re, im) = match kind {
+                FilterKind::PdVcf => {
+                    // Cycle 120 (w1-pdvcf, D2): Pd's sigvcf_perform; ins = [in1, in2 (centre), q, isr].
+                    let g = |j: usize| v[j].expect("pd vcf~ inputs are set (resolve)");
+                    pd_vcf_step(module, builder, f32t, i32t, g(0), g(1), g(2), g(3), c0)
+                }
                 FilterKind::CPole | FilterKind::Vcf => {
                     // __hv_neg_f (`* -1.0f`) on each CONNECTED coefficient inlet,
                     // hvcc's ZERO buffer (+0.0, no neg) on an unconnected one, then

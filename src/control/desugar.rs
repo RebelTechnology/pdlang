@@ -1022,7 +1022,244 @@ pub fn desugar_gui(patch: &Patch) -> Patch {
     if p.compat == crate::pdparse::CompatMode::Hvcc {
         return p;
     }
-    lower_pd_sends(&p)
+    lower_iemgui_init(patch, &lower_pd_sends(&p))
+}
+
+/// Cycle 120 (w2-iemguiinit, D2): the classes whose init flag [`lower_iemgui_init`] models.
+const IEMGUI_INIT_CLASSES: &[&str] = &["hsl", "vsl", "tgl", "nbx", "hradio", "vradio"];
+
+/// Cycle 120 (w2-iemguiinit, D2): the value an iemgui record with the init flag sends from its outlet at load in Pd
+/// 0.56-5 (pure-data f009fd8d), or `None` when it sends nothing (init flag clear, or a record the class's `_new` does
+/// not read, so every field keeps its default and the flag is clear). `atom_getfloatarg` = the arg as `t_float`.
+/// * `hsl` / `vsl` (`g_slider.c` `slider_new` :672-760, `slider_check_range` :276-290, `slider_check_minmax` :292-315,
+///   `slider_getfval` :345-359, `slider_bang` :362-370 sends `x_fval`): 17 or 18 args; `x_val = (int)v` (arg 16) is
+///   clipped to `100 * size - 100` (size = width for `hsl`, height for `vsl`, at least 2), rounded down to whole
+///   pixels (`x_finemoved` is 0 at creation, `iem_inttofstyle` `g_all_guis.c:922`; not when send == receive name),
+///   and mapped onto min..max (lin or log; log fixes a range that holds 0 or crosses it).
+/// * `tgl` (`g_toggle.c` `toggle_new` :326-366, `toggle_loadbang` :272-276 -> `toggle_fout`): 13 or 14 args; sends
+///   `on != 0 ? nonzero : 0` (on = arg 12, nonzero = arg 13 when there are 14 args, else 1).
+/// * `nbx` (`g_numbox.c` `my_numbox_new` :675-750, `my_numbox_check_minmax` :329-365, `my_numbox_bang` :385-390): at
+///   least 17 args; sends arg 16 clipped to min..max (after the same log fix).
+/// * `hradio` / `vradio` (`g_radio.c` `radio_donew` :606-670, `radio_loadbang` :524-528, `radio_bang` :371-399 sends
+///   `x_fval` at compatibility level >= 46): exactly 15 args; sends arg 14 as it is (not clipped to the cells).
+///
+/// The init flag is bit 0 of the integer part of arg 5 (sliders, `nbx`), 1 (`tgl`) or 2 (radios)
+/// (`iem_inttosymargs`, `g_all_guis.c:901-905`).
+pub fn iemgui_init_value(n: &Node) -> Option<f32> {
+    if n.kind != NodeKind::Object {
+        return None;
+    }
+    let a = &n.args;
+    let num = |i: usize| match a.get(i) {
+        Some(Arg::Num(v)) => Some(*v as f32),
+        _ => None,
+    };
+    let f = |i: usize| num(i).unwrap_or(0.0);
+    let floats = |ix: &[usize]| ix.iter().all(|i| num(*i).is_some());
+    let named = |ix: &[usize]| ix.iter().all(|i| a.get(*i).is_some());
+    let init = |i: usize| (f(i) as i32) & 1 == 1;
+    // `iemgui_new_dogetname` (`g_all_guis.c:211-226`): `empty` = no name, a float = its `%d` text.
+    let name = |i: usize| match a.get(i) {
+        Some(Arg::Sym(s)) if s == "empty" => None,
+        Some(Arg::Sym(s)) => Some(s.clone()),
+        Some(Arg::Num(v)) => Some(format!("{}", *v as f32 as i32)),
+        None => None,
+    };
+    // The log-range fix of `slider_check_minmax` / `my_numbox_check_minmax`.
+    let log_fix = |mut min: f64, mut max: f64| {
+        if min == 0.0 && max == 0.0 {
+            max = 1.0;
+        }
+        if max > 0.0 {
+            if min <= 0.0 {
+                min = 0.01 * max;
+            }
+        } else if min > 0.0 {
+            max = 0.01 * min;
+        }
+        (min, max)
+    };
+    match n.name.as_str() {
+        "hsl" | "vsl" => {
+            if !((a.len() == 17 || a.len() == 18)
+                && floats(&[0, 1, 2, 3, 4, 5, 9, 10, 11, 12, 16])
+                && named(&[6, 7, 8])
+                && init(5))
+            {
+                return None;
+            }
+            let size = if n.name == "hsl" { f(0) } else { f(1) } as i32;
+            let size = size.max(2);
+            let lin = f(4) as i32 == 0;
+            let mut val = f(16) as i32;
+            if val > size * 100 - 100 {
+                val = size * 100 - 100;
+            }
+            let (mut min, mut max) = (f(2) as f64, f(3) as f64);
+            if !lin {
+                (min, max) = log_fix(min, max);
+            }
+            let k = if lin {
+                (max - min) / ((size - 1) as f64)
+            } else {
+                (max / min).ln() / ((size - 1) as f64)
+            };
+            let (snd, rcv) = (name(6), name(7));
+            let rounded = if snd.is_some() && snd == rcv {
+                val
+            } else {
+                (val / 100) * 100
+            };
+            let mut fval = if lin {
+                (rounded as f64 * 0.01 * k + min) as f32
+            } else {
+                (min * (k * rounded as f64 * 0.01).exp()) as f32
+            };
+            if fval < 1.0e-10 && fval > -1.0e-10 {
+                fval = 0.0;
+            }
+            Some(fval)
+        }
+        "tgl" => {
+            if !((a.len() == 13 || a.len() == 14)
+                && floats(&[0, 1, 5, 6, 7, 8, 12])
+                && named(&[2, 3, 4])
+                && init(1))
+            {
+                return None;
+            }
+            let nonzero = if a.len() == 14 { num(13) } else { None }.unwrap_or(1.0);
+            Some(if f(12) != 0.0 { nonzero } else { 0.0 })
+        }
+        "nbx" => {
+            if !(a.len() >= 17
+                && floats(&[0, 1, 2, 3, 4, 5, 9, 10, 11, 12, 16])
+                && named(&[6, 7, 8])
+                && init(5))
+            {
+                return None;
+            }
+            let (mut min, mut max) = (f(2) as f64, f(3) as f64);
+            if f(4) as i32 != 0 {
+                (min, max) = log_fix(min, max);
+            }
+            let mut v = f(16);
+            if (v as f64) < min {
+                v = min as f32;
+            }
+            if (v as f64) > max {
+                v = max as f32;
+            }
+            Some(v)
+        }
+        "hradio" | "vradio" => {
+            if !(a.len() == 15
+                && floats(&[0, 1, 2, 3, 7, 8, 9, 10, 14])
+                && named(&[4, 5, 6])
+                && init(2))
+            {
+                return None;
+            }
+            Some(f(14))
+        }
+        _ => None,
+    }
+}
+
+/// Cycle 120 (w2-iemguiinit, D2): libpd / pdlang mode only (hvcc's GUI libraries have no loadbang, so hvcc mode keeps
+/// dropping it, C3). An `hsl` `vsl` `tgl` `nbx` `hradio` `vradio` with the init flag sends its saved value
+/// ([`iemgui_init_value`]) from its outlet when the patch loads, in Pd's `canvas_loadbang` order (`g_canvas.c:1138-1180`:
+/// the object is sent `loadbang` in its canvas's object loop, interleaved with that canvas's `[loadbang]`s in creation
+/// order). Desugared as an init source feeding the value into the GUI's body: the GUI's node index becomes a NEW
+/// `loadbang` -> a NEW `[<value>(` -> the GUI body, which moves to a new index with every edge and its `nesting`. The
+/// `loadbang` keeps the GUI's index and nesting, so the init receivers' order (`hvinit::order_init`: deeper canvases
+/// first, then file position) places it exactly where the GUI is. `patch` is the parsed patch (the GUI records),
+/// `p` the desugared one. Only a GUI whose body is lowered (a `float 0` body, or a `tgl` with no send / receive name
+/// left) and that has an outgoing connection there (a send name is one) is rewritten: any other is inert or keeps its
+/// refusal, with its diagnostics unchanged.
+pub fn lower_iemgui_init(patch: &Patch, p: &Patch) -> Patch {
+    let mut todo: Vec<(usize, f32)> = Vec::new();
+    for n in &patch.nodes {
+        if !IEMGUI_INIT_CLASSES.contains(&n.name.as_str()) {
+            continue;
+        }
+        let v = match iemgui_init_value(n) {
+            Some(v) => v,
+            None => continue,
+        };
+        let body_ok = match p.node(n.index) {
+            Some(b) if b.kind == NodeKind::Object => match b.name.as_str() {
+                "float" => n.name != "tgl" && b.args == vec![Arg::Num(0.0)],
+                "tgl" => n.name == "tgl" && tgl_names_empty(b),
+                _ => false,
+            },
+            _ => false,
+        };
+        if body_ok && p.edges.iter().any(|e| e.src_node == n.index) {
+            todo.push((n.index, v));
+        }
+    }
+    if todo.is_empty() {
+        return p.clone();
+    }
+    let mut out = p.clone();
+    let mut next = out.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    for (g, v) in todo {
+        let (body, msg) = (next, next + 1);
+        next += 2;
+        let at = out
+            .nodes
+            .iter()
+            .position(|n| n.index == g)
+            .expect("gui node");
+        let mut gui = out.nodes[at].clone();
+        gui.index = body;
+        out.nodes[at] = Node {
+            index: g,
+            kind: NodeKind::Object,
+            name: "loadbang".to_string(),
+            args: Vec::new(),
+            body: Vec::new(),
+        };
+        out.nodes.push(Node {
+            index: msg,
+            kind: NodeKind::Placeholder,
+            name: "msg".to_string(),
+            args: Vec::new(),
+            body: vec![format!("{}", v)],
+        });
+        out.nodes.push(gui);
+        for e in out.edges.iter_mut() {
+            if e.src_node == g {
+                e.src_node = body;
+            }
+            if e.dst_node == g {
+                e.dst_node = body;
+            }
+        }
+        for t in out.nonfinite_args.iter_mut() {
+            if t.0 == g {
+                t.0 = body;
+            }
+        }
+        out.edges.push(Edge {
+            src_node: g,
+            src_outlet: 0,
+            dst_node: msg,
+            dst_inlet: 0,
+        });
+        out.edges.push(Edge {
+            src_node: msg,
+            src_outlet: 0,
+            dst_node: body,
+            dst_inlet: 0,
+        });
+        if let Some(m) = out.nesting.get(&g).cloned() {
+            out.nesting.insert(msg, m);
+            out.nesting.insert(body, m);
+        }
+    }
+    out
 }
 
 /// Cycle 114 (w2-sends): a box's (local tokens, [(receiver, message tokens)]).
