@@ -281,10 +281,10 @@ table; every earlier patch keeps its layout and bytes, `--compare-bin` 0 differi
 | words | type | content |
 |---|---|---|
 | 0 | u32 | `q_min`: a lower bound of the earliest queued ts (`0xFFFFFFFF` = empty); `pdlang_process` calls the dispatcher only when `q_min <= now` |
-| 1 | u32 | `q_seq`: the next insertion number (FIFO on equal ts) |
+| 1 | i32 | hvcc mode (cycle 121): `q_head`, the first node of the pending list (`-1` = empty); libpd / pdlang mode: `q_seq`, the next insertion number (FIFO on equal ts) |
 | N | u32 | `ts` per queue node (the message's timestamp, samples) |
-| N | u32 | `seq` per node |
-| N | i32 | `tgt` per node: the dispatch target (0 = the loadbang; `-1` = free) |
+| N | i32 / u32 | hvcc mode: `next` per node, the next node in its list (pending or free; `-1` = none); libpd / pdlang mode: `seq` per node |
+| N | i32 | `tgt` per node: the dispatch target (0 = the loadbang); libpd / pdlang mode: `-1` = free |
 | N x P | f32 | the payload floats per node (P = the most floats of any scheduled message) |
 | D | u32 | per `__delay`: its delay in samples (`cDelay_init`'s `hv_millisecondsToSamples` at the run-time sr) |
 | 8 x D | i32 | per `__delay`: its 8 slots (`HvControlDelay.h:20`), the node index or `-1` |
@@ -293,6 +293,20 @@ table; every earlier patch keeps its layout and bytes, `--compare-bin` 0 differi
 | 1 | f32 | `(float) sr` (`system samplerate`) |
 | 2 | u32 | the bits of the f64 `sr` (lo, hi): a run-time ms -> samples conversion in f64 |
 | 1 | i32 | scratch (a branchless cancel's sink) |
+| 1 | i32 | hvcc mode only (cycle 121), the LAST word of the block (after `q_hcnt` and the env~ words): `q_free`, the first node of the free list (`-1` = none) |
+
+**hvcc mode's queue is hvcc's `HvMessageQueue` (cycle 121, B115 part 1).** A pool of the N nodes, a free list and a
+pending list sorted by `ts`, linked through `next`: `pdlang_init` puts node 0 (the loadbang) alone on the pending list
+and nodes 1 .. N-1 on the free list in index order. `pdlang_q_ins(block, ts)` takes the free list's head, sets its
+`ts` and links it after every pending node with `ts <=` its own (`mq_addMessageByTimestamp`: FIFO on equal times,
+so no insertion number is kept) and lowers `q_min`; the caller sets `tgt` and the payload. `pdlang_q_unlink(block, k)`
+walks the pending list from the head to `k`, unlinks it and pushes it on the free list (`mq_removeMessage`): a
+delay's `stop` / retrigger (`cDelay_clearAll`), a flushed node after its body, and the dispatched node after its body
+(`mq_pop`, found at the head). `pdlang_q_run` then pops from the head instead of scanning: while the head is due it
+clears the head's delay slot, calls its body with its own `ts` and unlinks it; else it stores the head's `ts` (or
+`-1`) as `q_min`. A new message costs O(1) for the node plus a walk over the pending nodes due no later than it, a
+pop O(1), a delay's clear a walk to the node; every master operation was O(N) (a first-free scan, a smallest-`(ts,
+seq)` scan per pop). libpd / pdlang mode keep the scans (a later B115 part builds pdlang mode's queue).
 
 `N = 8 x D + 1 + F` (D = `__delay` objects, F = delays some dispatch flushes): every queued message sits in one of
 its delay's 8 slots, plus the one node being dispatched (the loadbang node, or a delay's message whose slot it
@@ -301,7 +315,7 @@ messages per delay (a sound bound over every dispatch body, `QDelay::bound`) or 
 never overflow at run time. `pdlang_init` stores every word (node 0 = hvcc's ctor bang @ ts 0 to `__hv_init`; the
 rest free; slots `-1`; delays and constant-ms samples from the run-time sr, f64 math in init) and prints NOTHING.
 `pdlang_process`, per sample before the sample, runs `pdlang_q_run(block, ctx, now)` when `q_min <= now`: it
-repeatedly takes the smallest `(ts, seq)` node; if its ts is later than `now` it stores it as `q_min` and returns;
+repeatedly takes the smallest `(ts, seq)` node (hvcc mode since cycle 121: the pending list's head, above); if its ts is later than `now` it stores it as `q_min` and returns;
 else it clears that node's delay slot, calls the target's body (`pdlang_q_t<k>(block, ctx, ts, payload)`, the
 message's OWN ts) and frees the node (`mq_pop` after `sendMessage`). A body evaluates hvcc's graph from the
 delay's outlet in f32 (state cells read and written in place), calls `pdlang_host_print(ctx, label, ts, atoms, n)`,
@@ -310,7 +324,8 @@ partition gives the same calls (unit test `queue_delivery_tests`). The render AB
 `[W x i32]` alloca and passes a NULL ctx. A run-time ms (a computed float into a `del` / `pipe` right inlet) is
 converted in f64 inside the dispatch (ARM: soft-double calls there). Examples (measured from the emitted IR):
 test-metro.pd: D = 2, N = 17, W = **81** words, `pdlang_ctx_size()` = **336**; test-line.pd: W = **157**,
-**640** bytes.
+**640** bytes. (Cycle 121, hvcc mode: W is one more, `q_free`; the ctx sizes 336 / 640 / 7280 of test-metro, test-line
+and test-notein are unchanged, measured by `harness/evidence/hvqueue-cycle121/ctx_sizes.sh`.)
 
 **Cycle 50 (additive): control tables** (`control::table_defs`, docs/DESIGN-control-runtime.md section 18). Only in
 a patch that USES control tables (`control::uses_control_tables`: a `tabread` / `tabwrite` box or an `#X array`
@@ -492,8 +507,10 @@ the corpus, see the cycle-93 fragment). `pdlang_render` has no host input: there
 - **Timestamp:** `ts = now + (uint32_t)(max(0, delay_ms) * (sr / 1000.0))`, f64, with `now` = the samples processed
   so far = hvcc's `blockStartTimestamp` between `process` calls [Q1] (a NaN / huge delay is C UB in hvcc; pdlang's
   `fptoui` is not characterised).
-- **Queue order:** the message becomes a node of the run-time control queue (4r) with the next insertion number, so
-  it runs at its `ts`, FIFO behind every message already queued for that ts — hvcc drains its input queue into `mq`
+- **Queue order:** the message becomes a node of the run-time control queue (4r) with the next insertion number (hvcc
+  mode since cycle 121: inserted directly into the sorted pending list after every node due no later, `pdlang_q_ins`;
+  hvcc's `HvLightPipe` buffer is not built: draining it at the next `process` would insert the same nodes in the same
+  order, after a copy, so the direct insert is the same order with less work), so it runs at its `ts`, FIFO behind every message already queued for that ts — hvcc drains its input queue into `mq`
   at the start of the next `process()` and `mq_addMessageByTimestamp` is FIFO on ties [Q4] [Q6]; nothing runs between a
   host's call and that next `process`, so the order is the same. The constructor's loadbang (node 0, ts 0) precedes
   every host message at ts 0 [Q2]; probe p54c (a `del 10` queued at ts 0 vs host messages sent at 10 ms with delay 0
@@ -514,7 +531,9 @@ the corpus, see the cycle-93 fragment). `pdlang_render` has no host input: there
 256`, the payload width `P >= 4`, and ONE word follows the scratch word: `q_hcnt` (u32, pending host messages,
 init 0; incremented by a send, decremented when such a node is dispatched). Example (measured from the emitted IR):
 verbatim `test-notein.pd` (D = 0): N = 257, P = 4, 5 dispatch targets (the loadbang + `__hv_notein` x 1..4 floats),
-`pdlang_ctx_size()` = **7280**.
+`pdlang_ctx_size()` = **7280**. hvcc mode (cycle 121) adds `q_free` as the block's last word; the 256 host nodes are
+still reserved in N and `q_hcnt` still bounds them (the 257th pending send returns 0; unit test
+`hvqueue_cycle121_tests::host_limit_and_pool_reuse`).
 
 **Plain host receivers: a `r NAME` that nothing in the patch sends to (cycle 93, B-OP7 (c)).** hvcc keeps EVERY receive that has
 an outgoing connection as a receiver the host addresses by the hash of its name, `@hv_param` / `@hv_event` or not (quotes

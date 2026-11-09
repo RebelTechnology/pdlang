@@ -901,3 +901,59 @@ hvcc's columns are this run's (`bench.gate.log`), equal on every row to cycle 11
   mode was +3.6% (168 -> 174), so the change does that.
 - **Native ns/sample**: the native code is master's (identical IR); every hvcc-mode cell is within 1.5% of cycle
   115's run 1 (`harness/evidence/bench-cycle115/bench_{pd,fm}.run1.json`), run-to-run moves of the same code.
+
+## hvcc mode's queue as hvcc's HvMessageQueue, and ACID_Groovebox (cycle 121, B115 part 1)
+
+hvcc mode's run-time queue is now a node pool, a free list and a time-sorted pending list (`pdlang_q_ins`,
+`pdlang_q_unlink`, a head-pop `pdlang_q_run`; docs/STATE-ABI.md 4r). Host messages are inserted directly. libpd and
+pdlang mode are unchanged (IR identical to master e2b68b81 on 5927 comparisons each). Full evidence, commands and
+readings: `harness/evidence/hvqueue-cycle121/RESULTS.md`.
+
+### Commands
+
+    ci/container.sh run python3 harness/evidence/hvqueue-cycle121/bench_acid.py --base $M --new $B --out DIR --rounds 11
+    ci/container.sh run sh harness/evidence/hvqueue-cycle121/mca.sh $M $B DIR
+    bash ci/gate.sh bench
+
+`$M` is master e2b68b81's release pdlang and `$B` the branch's. bench_acid.py links each `pdlang -c` object into
+harness/bench_pd_driver.c (gcc -O2) and replays K `Channel-A 0.5` host messages before each 64-frame block.
+
+### ACID_Groovebox, native x86-64 ns/sample and the cost of a host message
+
+| column | K=0 | K=1 | K=8 | K=64 | ns per message K=1 / 8 / 64 | thumbv7em .text | ctx bytes |
+|---|---|---|---|---|---|---|---|
+| master hvcc mode | 27.53 | 32.40 | 49.97 | 206.33 | 311.7 / 179.5 / 178.8 | 10776 | 7584 |
+| branch hvcc mode | 27.53 | 27.88 | 30.40 | 107.96 | 22.9 / 23.0 / 80.4 | 11064 | 7584 |
+| master pdlang mode (the next part's baseline) | 39.34 | 46.01 | 70.15 | 287.84 | 426.6 / 246.4 / 248.5 | 12368 | 8752 |
+
+The output is byte-identical master vs branch for every K, in both modes. K = 64 at one timestamp keeps hvcc's
+O(K^2) equal-time walk.
+
+### G4 / D3 per row (hvcc mode, after)
+
+All 23 rows (18 bench_pd + FM I-V) have ns/sample <= hvcc -O2 and thumbv7em `.text` <= hvcc's patch part; the
+table is in RESULTS.md. `speed/test-15-obj-lop` (IR identical to master) read 1.001 in the gate run and 0.999 on a
+21-round re-run, a tie inside the spread as in cycles 115 and 116. thumbv7em `.text` against cycle 116's "after"
+column:
+
+| row | cycle 116 | cycle 121 |
+|---|---|---|
+| speed/test-00-fire | 10866 | 10682 |
+| speed/test-01-fire | 10838 | 9694 |
+| speed/test-02-fire | 3838 | 3458 |
+| r50_07_tabread_in_queue | 2064 | 1632 |
+| FMI | 27458 | 24410 |
+| FMII | 28970 | 25026 |
+| FMIII | 29914 | 23234 |
+| FMIV | 28162 | 23602 |
+| FMV | 20362 | 20170 |
+
+### Readings (measurements only)
+
+- Without host input ACID costs the same (27.53 ns/sample). A host message costs 13.6x less at K = 1.
+- `pdlang_q_ins` / `pdlang_q_unlink` are `noinline`. Inlined into every delay slot of every clear, they made FMIII
+  39322 B (> hvcc's 38800). Out of line, ACID pays +288 B of `.text`.
+- FascinationMachine hvcc mode, native ns/sample, master (`python3 harness/bench_fm.py --bin $M --rounds 5`) ->
+  branch (the gate run): FMI 42.56 -> 22.04, FMII 68.16 -> 46.23, FMIII 63.11 -> 31.61, FMIV 51.55 -> 21.29, FMV
+  57.60 -> 57.58. The O(N) pop scan and first-free searches were up to half of FM's time. FMV has the fewest queue
+  nodes and does not move.
