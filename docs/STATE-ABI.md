@@ -281,10 +281,10 @@ table; every earlier patch keeps its layout and bytes, `--compare-bin` 0 differi
 | words | type | content |
 |---|---|---|
 | 0 | u32 | `q_min`: a lower bound of the earliest queued ts (`0xFFFFFFFF` = empty); `pdlang_process` calls the dispatcher only when `q_min <= now` |
-| 1 | i32 | hvcc mode (cycle 121): `q_head`, the first node of the pending list (`-1` = empty); libpd / pdlang mode: `q_seq`, the next insertion number (FIFO on equal ts) |
+| 1 | i32 | `q_head`, the first node of the pending list (`-1` = empty; hvcc mode since cycle 121, libpd / pdlang mode since cycle 122, where it replaced `q_seq`, the next insertion number) |
 | N | u32 | `ts` per queue node (the message's timestamp, samples) |
-| N | i32 / u32 | hvcc mode: `next` per node, the next node in its list (pending or free; `-1` = none); libpd / pdlang mode: `seq` per node |
-| N | i32 | `tgt` per node: the dispatch target (0 = the loadbang); libpd / pdlang mode: `-1` = free |
+| N | i32 | `next` per node, the next node in its list (pending or free; `-1` = none; libpd / pdlang mode before cycle 122: `seq` per node) |
+| N | i32 | `tgt` per node: the dispatch target (0 = the loadbang); meaningful only while the node is pending |
 | N x P | f32 | the payload floats per node (P = the most floats of any scheduled message) |
 | D | u32 | per `__delay`: its delay in samples (`cDelay_init`'s `hv_millisecondsToSamples` at the run-time sr) |
 | 8 x D | i32 | per `__delay`: its 8 slots (`HvControlDelay.h:20`), the node index or `-1` |
@@ -293,7 +293,8 @@ table; every earlier patch keeps its layout and bytes, `--compare-bin` 0 differi
 | 1 | f32 | `(float) sr` (`system samplerate`) |
 | 2 | u32 | the bits of the f64 `sr` (lo, hi): a run-time ms -> samples conversion in f64 |
 | 1 | i32 | scratch (a branchless cancel's sink) |
-| 1 | i32 | hvcc mode only (cycle 121), the LAST word of the block (after `q_hcnt` and the env~ words): `q_free`, the first node of the free list (`-1` = none) |
+| 1 | i32 | after `q_hcnt`, the env~ words and (libpd / pdlang mode) the 8 pd words: `q_free`, the first node of the free list (`-1` = none); the last word in hvcc mode (cycle 121; libpd / pdlang mode since cycle 122) |
+| 1 | i32 | libpd / pdlang mode only (cycle 122), the LAST word: `q_hint`, the node `pdlang_q_ins` linked in last while it is still pending (`-1` = none) |
 
 **hvcc mode's queue is hvcc's `HvMessageQueue` (cycle 121, B115 part 1).** A pool of the N nodes, a free list and a
 pending list sorted by `ts`, linked through `next`: `pdlang_init` puts node 0 (the loadbang) alone on the pending list
@@ -306,7 +307,8 @@ delay's `stop` / retrigger (`cDelay_clearAll`), a flushed node after its body, a
 clears the head's delay slot, calls its body with its own `ts` and unlinks it; else it stores the head's `ts` (or
 `-1`) as `q_min`. A new message costs O(1) for the node plus a walk over the pending nodes due no later than it, a
 pop O(1), a delay's clear a walk to the node; every master operation was O(N) (a first-free scan, a smallest-`(ts,
-seq)` scan per pop). libpd / pdlang mode keep the scans (a later B115 part builds pdlang mode's queue).
+seq)` scan per pop). libpd / pdlang mode use the same pool and list since cycle 122 (section "libpd mode: the run-time
+queue on Pd's 64-sample tick" below).
 
 `N = 8 x D + 1 + F` (D = `__delay` objects, F = delays some dispatch flushes): every queued message sits in one of
 its delay's 8 slots, plus the one node being dispatched (the loadbang node, or a delay's message whose slot it
@@ -531,9 +533,11 @@ the corpus, see the cycle-93 fragment). `pdlang_render` has no host input: there
 256`, the payload width `P >= 4`, and ONE word follows the scratch word: `q_hcnt` (u32, pending host messages,
 init 0; incremented by a send, decremented when such a node is dispatched). Example (measured from the emitted IR):
 verbatim `test-notein.pd` (D = 0): N = 257, P = 4, 5 dispatch targets (the loadbang + `__hv_notein` x 1..4 floats),
-`pdlang_ctx_size()` = **7280**. hvcc mode (cycle 121) adds `q_free` as the block's last word; the 256 host nodes are
-still reserved in N and `q_hcnt` still bounds them (the 257th pending send returns 0; unit test
-`hvqueue_cycle121_tests::host_limit_and_pool_reuse`).
+`pdlang_ctx_size()` = **7280**. hvcc mode (cycle 121) adds `q_free` as the block's last word, libpd / pdlang mode
+(cycle 122) `q_free` and `q_hint`; the 256 host nodes are still reserved in N and `q_hcnt` still bounds them (the
+257th pending send returns 0; unit tests `hvqueue_cycle121_tests::host_limit_and_pool_reuse` and
+`pdqueue_cycle122_tests::host_limit_and_pool_reuse`). libpd / pdlang mode's direct insert is `pdlang_q_ins` at Pd's
+time `A + 14112 * max(0, delay_ms)`; the limits (1-4 floats or a bang, 256 pending, the host receivers) are unchanged.
 
 **Plain host receivers: a `r NAME` that nothing in the patch sends to (cycle 93, B-OP7 (c)).** hvcc keeps EVERY receive that has
 an outgoing connection as a receiver the host addresses by the hash of its name, `@hv_param` / `@hv_event` or not (quotes
@@ -888,17 +892,31 @@ with `-fcompat=libpd` (`QueuePlan::pd`) changes; hvcc mode keeps the 4r layout a
 
   Every other word keeps its meaning and order. The block grows by `N + 8` words (`4 N + 32` bytes; measured
   `pdlang_ctx_size`: t04 `metro 7` 192 -> 272, q02 `metro` -> `del` -> `del 0` 464 -> 592,
-  `harness/evidence/pdqticks-cycle106/targets.txt`).
+  `harness/evidence/pdqticks-cycle106/targets.txt`). Since cycle 122 two words follow the pd words: `q_free` and
+  `q_hint` (the 4r table above; word 1 is `q_head` and the `seq` region holds `next`).
+- **The queue (cycle 122, B115 part 2a): Pd's `clock_set` list on hvcc mode's pool.** The pending nodes form one list
+  sorted by `s`, linked through `next`; the free nodes a second list. `pdlang_init` puts node 0 (the loadbang, `s = 0`)
+  alone on the pending list and nodes 1 .. N-1 on the free list (a loop, not N stores). `pdlang_q_ins(block, s)` (f64
+  `s`) takes the free list's head, links it in after every pending node with `s' <= s` (`clock_set`'s walk: FIFO on
+  equal times, so the list order is master's least `(s, insertion)` order with no insertion number) and lowers
+  `pmin`; the caller sets `tgt` and the payload. The walk starts at `q_hint` (the node linked in last) when that node
+  is still pending and its `s' <= s` (every node before it is then `<= s` too), else at the head: K messages at one
+  time cost O(K), not O(K^2). `pdlang_q_unlink(block, k)` walks from the head to `k`, unlinks it, pushes it on the
+  free list and drops `q_hint` when it is `k`; it serves a delay's `stop` / retrigger, a flushed node after its body
+  and the dispatched node. Both are `noinline` (as in hvcc mode). Unit tests `pdqueue_cycle122_tests` (JIT against
+  `QueuePlan::run_host` in both pd modes). Measured: `harness/evidence/pdqueue-cycle122/RESULTS.md`.
 - **Scheduling.** A delay's message is set at `s = cur + 14112 * (double) ms` (Pd's `clock_delay`, never truncated);
   a host message (`pdlang_send_message`) and an `env~` / `snapshot~` message at `s = A` (+ `14112 * ms` for a host
   delay): Pd's time between ticks and during a tick's signal computation is the last tick end.
 - **Delivery in `pdlang_process`.** At a sample with `now & 63 == 0`: `A += TPT`; when `pmin < A`, `pdlang_q_run` pops
-  the least `(s, seq)` node while `s < A`, re-scanning after each body, and leaves `pmin` = the least pending `s`. A
-  body runs with ts = `now` (prints and `system currentTime` see the delivery sample). At every other sample nothing
-  is delivered.
-- **f64 in `pdlang_process`** (thumbv7em, single-precision FPU): one `__aeabi_dadd` per tick, `__aeabi_dcmplt` /
-  `__aeabi_dcmpeq` per pending node scanned at a delivering tick, and `__aeabi_f2d` / `__aeabi_dmul` / `__aeabi_dadd` per
-  scheduled message (`targets.txt` lists the helpers per patch).
+  the list's head (the least `(s, insertion)` node) while `s < A` (Pd's `sched_tick` loop), so a node set inside the
+  tick with `s < A` also runs, and leaves `pmin` = the head's `s` (+inf when empty). A body runs with ts = `now`
+  (prints and `system currentTime` see the delivery sample). At every other sample nothing is delivered.
+- **f64 in `pdlang_process`** (thumbv7em, single-precision FPU): one `__aeabi_dadd` per tick, one `__aeabi_dcmplt` per
+  pop and at the end of a delivering tick, `__aeabi_dcmple` per pending node walked past in `pdlang_q_ins`, and
+  `__aeabi_f2d` / `__aeabi_dmul` / `__aeabi_dadd` per scheduled message (before cycle 122: `__aeabi_dcmplt` /
+  `__aeabi_dcmpeq` per node of the whole pool scanned per pop; `harness/evidence/pdqticks-cycle106/targets.txt` lists
+  the helpers per patch as of cycle 106).
 
 ## libpd mode (`-fcompat=libpd`): `line~`'s block ramp (cycle 107, B105 step 3 part 3)
 
