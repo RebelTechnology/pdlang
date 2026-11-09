@@ -331,7 +331,7 @@ fn gate_exclusive(a: GTruth, b: GTruth) -> bool {
 pub(super) fn non_store_cells(body: &[QStmt], out: &mut HashSet<u32>) {
     for s in body {
         match s {
-            QStmt::Let(_, QE::Rand(c)) => {
+            QStmt::Let(_, QE::Rand(c) | QE::PdRand(c)) => {
                 out.insert(*c);
             }
             QStmt::SetBits { cell, .. } | QStmt::SetInc { cell, .. } => {
@@ -530,7 +530,9 @@ pub(super) fn sched_count_ps(body: &[QStmt], x: u32, pairs: &HashMap<u32, Vec<u3
                         }
                     }
                 }
-                QStmt::Let(_, QE::Rand(c)) => sts.iter_mut().for_each(|(f, _)| f.forget(*c)),
+                QStmt::Let(_, QE::Rand(c) | QE::PdRand(c)) => {
+                    sts.iter_mut().for_each(|(f, _)| f.forget(*c))
+                }
                 QStmt::Store(c, v) if pairs.contains_key(c) => {
                     for (f, _) in sts.iter_mut() {
                         f.forget(*c);
@@ -999,7 +1001,7 @@ impl RelCtx<'_> {
                         self.sr_ready.insert(*c);
                     }
                 }
-                QStmt::Let(_, QE::Rand(c)) => {
+                QStmt::Let(_, QE::Rand(c) | QE::PdRand(c)) => {
                     self.stored.insert(*c);
                 }
                 QStmt::SetBits { cell, .. } | QStmt::SetInc { cell, .. } => {

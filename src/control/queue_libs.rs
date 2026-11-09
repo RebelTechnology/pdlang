@@ -308,7 +308,8 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
             // Cycle 68 (w1-fm4, Rule F): an unfed unnamed tgl gets the same tgl.pd template (the template does not
             // depend on the input; the gate in `expansion` is the static path's).
             (None, None) => {
-                expansion(&x, has_input || x.name == "tgl")?.expect("value objects expand")
+                expansion_mode(&x, has_input || x.name == "tgl", p.compat.follows_pd())?
+                    .expect("value objects expand")
             }
         };
         let org = origin

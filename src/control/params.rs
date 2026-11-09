@@ -1187,7 +1187,7 @@ pub(super) fn c63_queue_entry(patch: &Patch) -> bool {
             .nodes
             .iter()
             .any(|n| q_line_target(patch, n) || q_bp_target(patch, n))
-            || (patch.random_seeds.is_some()
+            || ((patch.random_seeds.is_some() || patch.compat.follows_pd())
                 && patch
                     .nodes
                     .iter()
@@ -1261,7 +1261,7 @@ pub(super) fn c63_vcf_only_entry(patch: &Patch) -> bool {
             .nodes
             .iter()
             .any(|n| q_line_target(patch, n) || q_bp_target(patch, n) || q_phasor_target(patch, n))
-        && !(patch.random_seeds.is_some()
+        && !((patch.random_seeds.is_some() || patch.compat.follows_pd())
             && patch
                 .nodes
                 .iter()
@@ -1491,7 +1491,40 @@ pub fn random_boxes(patch: &Patch) -> Vec<usize> {
 /// Cycle 63 (B54): each user `random` box's initial `__random` state from the build's seeds
 /// (`cRandom_init`: `state = seed != 0 ? seed : 1`, an int into a hv_uint32_t, quotes [R4]); empty
 /// without seeds. A seed count other than the box count, or a seed outside C's int, is an error.
+///
+/// Cycle 116 (w1-pdrandom, D2): under `-fcompat=pdlib` / `pdlang` every box gets its state, Pd's `x_state`:
+/// without seeds, the rank-k box (file order = Pd's creation order, as noise~'s cycle-106 rule) starts at
+/// [`pd_random_init_state`]`(k)` (a fresh Pd process); with `--random-seed` (the same count rule) seed k is box k's
+/// raw state, as Pd's `seed` sets it (an int or unsigned int, kept modulo 2^32).
 pub fn random_seed_map(patch: &Patch) -> Result<HashMap<usize, u32>, String> {
+    if patch.compat.follows_pd() {
+        let boxes = random_boxes(patch);
+        if let Some(seeds) = &patch.random_seeds {
+            if seeds.len() != boxes.len() {
+                return Err(format!(
+                    "patch has {} random object(s) but {} random seed(s) were supplied",
+                    boxes.len(),
+                    seeds.len()
+                ));
+            }
+            let mut m = HashMap::new();
+            for (b, s) in boxes.iter().zip(seeds) {
+                if *s < i32::MIN as i64 || *s > u32::MAX as i64 {
+                    return Err(format!(
+                        "random seed {} is not a C int or unsigned int (Pd's `random` state is an unsigned int)",
+                        s
+                    ));
+                }
+                m.insert(*b, *s as u32);
+            }
+            return Ok(m);
+        }
+        return Ok(boxes
+            .iter()
+            .enumerate()
+            .map(|(k, b)| (*b, pd_random_init_state(k)))
+            .collect());
+    }
     let seeds = match &patch.random_seeds {
         None => return Ok(HashMap::new()),
         Some(s) => s,

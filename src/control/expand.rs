@@ -846,6 +846,41 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Strin
     Ok(Some(t))
 }
 
+/// Cycle 116 (w1-pdrandom, D2): a user `random` under `-fcompat=pdlib` / `pdlang` is Pd's object, one
+/// [`PD_RANDOM`] primitive between its two inlets and its outlet (every path: the static and timed expansion and
+/// the run-time queue's). Pd's creation arg is `A_DEFFLOAT` (`x_misc.c:93-94`): none is 0, extra args are ignored
+/// (`pd_typedmess`, `m_class.c:1094-1124`), a symbol is "bad arguments" (the object is not created: refused).
+pub(super) fn pd_random_tmpl(n: &Node) -> Result<Tmpl, String> {
+    let f = match n.args.first() {
+        None => 0.0,
+        Some(Arg::Num(x)) if x.is_finite() => *x,
+        Some(_) => {
+            return Err(cerr(
+                n,
+                "`random` creation arg 1 is not a number: vanilla Pd does not create the object (bad arguments)",
+            ))
+        }
+    };
+    Ok(tmpl(
+        vec![
+            TObj::Inlet(0),
+            TObj::Inlet(1),
+            TObj::Outlet(0),
+            TObj::Obj(PD_RANDOM.to_string(), vec![Arg::Num(f)]),
+        ],
+        &[(0, 0, 3, 0), (1, 0, 3, 1), (3, 0, 2, 0)],
+    ))
+}
+
+/// Cycle 116 (w1-pdrandom): the expansion of a value object on a patch of mode `pd` (`Patch::compat.follows_pd()`):
+/// Pd's `random` there, [`expansion`] otherwise.
+pub(super) fn expansion_mode(n: &Node, has_input: bool, pd: bool) -> Result<Option<Tmpl>, String> {
+    if pd && n.kind == NodeKind::Object && n.name == "random" {
+        return pd_random_tmpl(n).map(Some);
+    }
+    expansion(n, has_input)
+}
+
 /// Cycle 47: the libs/pd abstractions the static / timed paths expand from their
 /// verbatim text, with their `@hv_arg` defaults (the creation-arg check).
 fn static_lib(name: &str) -> Option<(&'static str, &'static [f64])> {
