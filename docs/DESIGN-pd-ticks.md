@@ -424,3 +424,50 @@ unchanged).
 Limits (C6): a `list store` whose list changes is still refused on the run-time queue, and one whose receiver feeds
 anything but `print` on the timed path; a `;` part with a `$` / numeric receiver name, a glued `;` or an empty message
 keeps hvcc mode's handling. Sub-patch `;` boxes are rewritten at the box's own depth, but no probe renders one.
+
+## `env~` / `threshold~` -> control as built (cycle 115, w1-envthr, D2, rule S)
+
+Evidence: `harness/evidence/pdenvthr-cycle115/RESULTS.md`; research rule S (`docs/RESEARCH-pd-host-timing.md` section 1).
+Pd 0.56-5 (`src/d_ctl.c:596-860`, `x_acoustics.c:24-32`): both objects compute in their DSP perform routine and send
+through a clock set with delay 0 during `dsp_tick`, when Pd's time is the tick end, so the message runs at the next
+tick start; where in its tick a crossing fell is lost.
+
+What changed (pdlib and pdlang mode, `CompatMode::follows_pd()`; hvcc mode emits master's IR and keeps its refusals,
+B116):
+
+- **Both on the run-time queue, into any control object.** `control::c64_queue_entry` also takes a patch whose
+  connected `threshold~`s are all `q_thr_source`s (a signal into inlet 0 only, messages into inlet 1); an `env~` /
+  `threshold~` outlet counts as a CONTROL source for a queue-driven `sig~` / `osc~` (`q_sig_target_c62`,
+  `slice0/resolve.rs`). The threshold~'s state is eight queue cells (`control::QThr`: state, hi, lo, the two dead
+  times, `x_deadwait`, "looking this tick", "fired this tick"); `ft1` (right inlet) stores the state and clears the
+  dead time, `set` with constant atoms stores the thresholds (`lo > hi` -> `lo = hi`), anything else is a no-op as in
+  Pd. Its clock's target reads the state when it runs (`threshold_tilde_tick`) and bangs outlet 0 or 1.
+- **`env~` is Pd's algorithm** (`slice0/queue_init.rs` `build_pd_env_init` / `build_pd_env_kernel`): window / period
+  from `control::pd_env_args` (`env_tilde_new`: window below 1 -> 1024, period below 1 -> window / 2, at least
+  window / 32 + 1, a period above the window kept), period rounded up to a multiple of 64. The kernel stores each
+  sample and at the tick's last sample runs `env_tilde_perform` on the 64-sample block: per window slot, four lane
+  sums in libpd's SSE order (`-ffast-math -O3`, disassembled), the slot shift, `x_phase`, and `powtodb` in double.
+  The Hann window is computed at init as libpd computes it (`(1 - cos(i * (6.28318 / n))) / n` with gcc's
+  reciprocal, in double, target libm `cos`). So the first output is the first tick's window at 64 (Pd's warm-up:
+  65.9025, 91.9206, then 93.9794 for `sig~ 0.5 -> env~ 0`).
+- **`threshold~` is Pd's perform, one sample at a time** (`build_pd_thr_kernel`): at a tick's first sample a positive
+  `x_deadwait` loses `x_msecpertick` (`(float)(64000.0 / sr)`) and the tick is skipped, so the dead time counts whole
+  ticks; otherwise the first crossing of the tick flips the state, sets the dead time and marks the clock.
+- **The clocks' order.** Each kernel queues its clock at Pd's time `A` at the tick's last sample, and the per-sample
+  calls run in Pd's DSP order (`slice0::delay::pd_dsp_order`: the sort list from the last created object, each
+  source walked depth-first, an outlet's connections newest first, `d_ugen.c` `ugen_doit` / `ugen_connect`), so the
+  queue's insertion order is Pd's `clock_set` order for clocks at the same time (probe e5: U, E, T).
+
+Measured (pdlib and pdlang vs libpd, 48 kHz, 4096 frames, host blocks 64 / 512 / 32 / 37): h07, h08, f83_ev07,
+f83_ev08, e1 (`sig~ 0.5 -> env~ 1024 -> print`), e2 (`env~ 1024 512` and `env~ 256 100` into `sig~`), e3
+(`threshold~` with 5 / 3 ms dead times re-arming on `osc~ 300`), e4 / e5 (env~ and threshold~ firing in one tick):
+inf on every channel and every print line equal. hvcc-mode IR = master 9fe0eb4e on 243 rows / 997 comparisons.
+`bash ci/gate.sh pdref-gate`: 0 fell in pdlib and pdlang.
+
+Limits (C6): `pd_dsp_order` covers flat patches; with sub-patches or abstractions the env~s run before the
+threshold~s, each in signal order, which may order two clocks of one tick differently from Pd (not measured). The
+Hann window uses the target's scalar `cos` where libpd on x86-64 calls glibc's vector `_ZGVbN2v_cos`; a weight
+differs only if the two round to different binary32 values (none seen). A `threshold~` with no signal into inlet 0
+(Pd's scalar `x_f`), a `set` with run-time atoms, a message into `env~`, and an `env~` / `threshold~` outlet into a
+signal object other than `sig~` / `osc~` keep their refusals. A `del` landing exactly at a tick start that changes a
+threshold~'s state runs before that tick's threshold~ clock, as in Pd (FIFO by set time), but no probe renders it.

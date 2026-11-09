@@ -20,6 +20,11 @@ pub(super) struct SampleGraph<'a> {
     /// Cycle 70 (w1-fm6, Rule G): the order of the per-sample `pdlang_qsnap<k>` calls (indices into `sig_qsnap`):
     /// hvcc's per-graph signal order in a nested patch, else the identity.
     pub(super) qsnap_order: &'a [usize],
+    /// Cycle 115 (w1-envthr, D2): the signal into each pd-mode queue-lowered `threshold~` (QueuePlan::thrs order).
+    pub(super) sig_qthr: &'a [Option<Signal>],
+    /// Cycle 115: in pd mode, the per-sample order of the `env~` (false, index into envs) and `threshold~` (true,
+    /// index into thrs) kernels: Pd's DSP order where modelled, else the env~s then the threshold~s.
+    pub(super) pd_sigctl_order: &'a [(bool, usize)],
 }
 
 /// Emit `for (i = 0; i < bs; ++i) { L, R, s~ var writes }` into `func`, writing
@@ -681,6 +686,7 @@ pub(super) fn emit_block_loop<'ctx>(
                     .chain(g.sig_snap.iter().flatten())
                     .chain(g.sig_thr.iter())
                     .chain(g.sig_env.iter().flatten())
+                    .chain(g.sig_qthr.iter().flatten())
                     .chain(g.var_inputs.iter())
                     .collect();
                 for op in seq {
@@ -956,7 +962,8 @@ pub(super) fn emit_block_loop<'ctx>(
     // functions, [E7]), in hvcc's signal order; a completed window queues its message (dispatched before
     // the NEXT sample, [Q2]).
     if let (Some(cl), Some(ts)) = (ctl, env_ts) {
-        if let Some(q) = &cl.queue {
+        // Cycle 115 (w1-envthr, D2): pd mode calls its env~ kernels below, with the threshold~ ones.
+        if let Some(q) = cl.queue.as_ref().filter(|q| q.pd.is_none()) {
             for (k, (_, f)) in q.env_fns.iter().enumerate() {
                 let x = match &g.sig_env[k] {
                     Some(sg) => eval_node(
@@ -991,6 +998,35 @@ pub(super) fn emit_block_loop<'ctx>(
                     };
                     builder
                         .build_call(*f, &[q.base.into(), x.into(), ts.into()], "")
+                        .unwrap();
+                }
+            }
+        }
+    }
+    // Cycle 115 (w1-envthr, D2): in pd mode each queue-lowered env~ and threshold~ after this sample's signal, in
+    // `pd_sigctl_order` (Pd's DSP order), with ts = this sample + 1. Each queues its clock at the tick's last sample
+    // at Pd's time A (it runs at the next tick start), so the calls' order is the clocks' order, as in Pd.
+    if let (Some(cl), Some(now)) = (ctl, now_cur) {
+        if let Some(q) = cl.queue.as_ref().filter(|q| q.pd.is_some()) {
+            if !q.thr_fns.is_empty() || !q.env_fns.is_empty() {
+                let ts = builder
+                    .build_int_add(now, i32t.const_int(1, false), "qsc.ts")
+                    .unwrap();
+                for &(thr, k) in g.pd_sigctl_order {
+                    let (f, sig) = if thr {
+                        (q.thr_fns[k], &g.sig_qthr[k])
+                    } else {
+                        (q.env_fns[k].1, &g.sig_env[k])
+                    };
+                    let x = match sig {
+                        Some(sg) => eval_node(
+                            sg, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds,
+                            &mut cache,
+                        ),
+                        None => f32t.const_float(0.0),
+                    };
+                    builder
+                        .build_call(f, &[q.base.into(), x.into(), ts.into()], "")
                         .unwrap();
                 }
             }
@@ -1377,6 +1413,7 @@ pub(super) fn emit_ctx_process<'ctx>(
             phase_words: q.phase_words.clone(),
             env_fns: q.env_fns.clone(),
             snap_fns: q.snap_fns.clone(),
+            thr_fns: q.thr_fns.clone(),
             pd: q.pd,
         }),
         k: ctl_k_slots

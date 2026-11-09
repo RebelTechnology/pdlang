@@ -92,9 +92,10 @@ Pd's logical time (above); (2) no path needs refusing in pdlib mode: every host 
   latency 0-63); a host that pre-computes one tick ahead would see one tick more. libpd itself only takes whole ticks.
 - Only 48 kHz; rule H has no sr term except through `A` (rule T), but no other rate was rendered.
 - Not measured: `pgmin`, `bendin`, `touchin`, `polytouchin`, `sysexin`, `midiin`; `vsnapshot~` (sub-tick, `d_ctl.c:535-593`);
-  `bonk~` / `sigmund~` / `fiddle~` outputs (externals in `extra/`); `env~` with a period longer than one tick (its
-  output runs at the next tick after the period's last block, by the same clock; only period 64 rendered); real Pd's
-  wall-clock GUI / MIDI polling.
+  `bonk~` / `sigmund~` / `fiddle~` outputs (externals in `extra/`); real Pd's wall-clock GUI / MIDI polling.
+  (`env~` with a period longer than one tick: measured in cycle 115, probe e2: `env~ 1024 512` outputs at 64, 576,
+  1088, ... and `env~ 256 100` every 128 samples from 64 -- each at the tick start after the block that completes a
+  period, the period rounded up to a multiple of 64; `harness/evidence/pdenvthr-cycle115/`.)
 - hvcc's own timing for `env~` / `threshold~` / `snapshot~` and pdlang's current `snapshot~` cell update were not
   re-measured this task.
 
@@ -114,15 +115,17 @@ in both modes; 48 kHz, 4096 frames). "hvcc mode" = `-fcompat=hvcc` (the default)
 | Host message with a delay (h11, `del 5`) | `s = A + 240`, rule T | `n0 + 240`, no tick rounding (240, 1264, ... vs 192, 1216, ...) | **= Pd** at all four host blocks (inf), mid-tick calls included |
 | `print` time (h12) | logical time `s`: 480 for `del 10`, `A + 240` for host + `del 5` | hvcc's sample: = Pd at host blocks 64 / 512, `n0`-based at 32 / 37 | the delivery sample (tick start): 448 for `del 10`, 1216 / 1280 for host + `del 5`; host messages = Pd (`A`). The audio is = Pd (inf) |
 | `snapshot~` (h06b) | a bang at tick `64k` returns the sample at `64k - 1`, at once | returns the sample at the bang's exact time (bang at 480 -> 481, from 481) | cycle 108: returns the sample at `64k` (449 for the bang at 448) and outputs it one tick late (from 512). **Cycle 113 (D2): = Pd** in pdlib and pdlang mode (inf at all four host blocks; queue and timed paths, host bangs, two snapshot~s in one tick, `set`: `harness/evidence/pdsnapshot-cycle113/`) |
-| `env~` -> control (h07) | next tick start | refused ("control that reads a signal is outside the static loadbang schedule") | refused (same) |
-| `threshold~` -> `del 0` (h08) | next tick start | refused (a `threshold~` output that reaches anything but `print`) | refused (same) |
+| `env~` -> control (h07) | next tick start | refused ("control that reads a signal is outside the static loadbang schedule") | refused (same). **Cycle 115 (D2): = Pd** in pdlib and pdlang mode (inf at all four host blocks; Pd's `env_tilde_perform`, window < 1 -> 1024 / 512, warm-up outputs from the first tick; probes f83_ev07 / f83_ev08, e1-e5: `harness/evidence/pdenvthr-cycle115/`) |
+| `threshold~` -> `del 0` (h08) | next tick start | refused (a `threshold~` output that reaches anything but `print`) | refused (same). **Cycle 115 (D2): = Pd** in pdlib and pdlang mode (inf at all four host blocks; dead time in whole ticks, e3; the tick's env~ / threshold~ clocks in Pd's DSP order, e4 / e5: `harness/evidence/pdenvthr-cycle115/`) |
 | `list store` send, `; ry` (h09, h10) | same tick, synchronous | refused (`list` value computation not modelled by the static loadbang schedule) | refused (same). **Cycle 114 (D2): = Pd** in pdlib and pdlang mode (inf at all four host blocks; h09, h10 and probes d1-d4: `harness/evidence/pdsends-cycle114/`) |
 
 So of the section 2 recommendations, "host message: follow Pd" and "host message with a delay: keep the queue" are
 already met in pdlib mode, at every host block measured. Open in pdlib mode: `print` reports the delivery sample, not
 Pd's logical time (cycle 109 fixed it, rule P); `snapshot~` reads the wrong sample and outputs a tick late (cycle 113
 fixed it: the value cell is written at each tick's last sample and a bang outputs it at once); `env~`, `threshold~` (beyond `print`)
-and `list store` are refused in both modes, so their Pd timing cannot be checked yet.
+and `list store` are refused in both modes, so their Pd timing cannot be checked yet (cycle 114 fixed `list store`;
+cycle 115 fixed `env~` / `threshold~` in pdlib and pdlang mode, `docs/DESIGN-pd-ticks.md`; hvcc mode keeps its
+refusals, B116).
 
 **Cycle 114 (w2-sends, D2): rule D in pdlib and pdlang mode.** `control::lower_pd_sends` (run by `desugar_gui`, so on
 every path) rewrites, in the Pd modes only, (a) every message box's `; recv msg` parts into `[msg] -> [s recv]` chains

@@ -979,6 +979,11 @@ pub(super) fn q_bp_target(p: &Patch, n: &Node) -> bool {
         })
 }
 
+/// Cycle 115 (w1-envthr, D2): an `env~` / `threshold~` box, whose outlets carry messages (pdlib / pdlang mode queue).
+pub(super) fn pd_sigctl_src(s: &Node) -> bool {
+    s.kind == NodeKind::Object && matches!(s.name.as_str(), "env~" | "threshold~")
+}
+
 /// Cycle 59 (B67): the cycle-59..62 queue signal targets (`sig~`, `osc~`), kept so that a patch only the
 /// cycle-63 targets make eligible keeps its earlier refusal text when the queue refuses it (B26).
 pub(super) fn q_sig_target_c62(p: &Patch, n: &Node) -> bool {
@@ -990,9 +995,14 @@ pub(super) fn q_sig_target_c62(p: &Patch, n: &Node) -> bool {
     // signal binop's control inlet, or a user's `sig~`) a queue-lowered `snapshot~` is a CONTROL source: its float is a message
     // scheduled for the next sample (`__hv_sample_f`), which the queue delivers to the var's cell like any other message.
     let snap_ctl = n.name == "sig~";
+    // Cycle 115 (w1-envthr, D2): in pdlib / pdlang mode an `env~` / `threshold~` outlet is a CONTROL source too (Pd's
+    // message, delivered at the next tick start by the queue).
+    let pd = p.compat.follows_pd();
     let is_sig = |e: &Edge| {
         p.node(e.src_node)
-            .map(|s| is_signal_obj(s) && !(snap_ctl && q_snap_node(p, s)))
+            .map(|s| {
+                is_signal_obj(s) && !(snap_ctl && q_snap_node(p, s)) && !(pd && pd_sigctl_src(s))
+            })
             .unwrap_or(false)
     };
     let ctl = ins.iter().any(|e| !is_sig(e));
@@ -1315,9 +1325,59 @@ pub fn env_args(n: &Node) -> Result<(u32, u32), String> {
     Ok((w, p))
 }
 
+/// Cycle 115 (w1-envthr, D2): C's `(int)` of a `t_floatarg` as x86-64 `cvttss2si` gives it: the arg rounded to
+/// binary32, truncated; NaN or out of the int range gives `INT_MIN`.
+pub(crate) fn pd_float_to_int(v: f64) -> i32 {
+    let f = v as f32;
+    if f.is_nan() || f >= 2147483648.0 || f < -2147483648.0 {
+        i32::MIN
+    } else {
+        f as i32
+    }
+}
+
+/// Cycle 115 (w1-envthr, D2): `env~`'s window / period as vanilla Pd 0.56-5 builds them (`env_tilde_new`,
+/// `d_ctl.c:621-632`): `npoints = (int) arg 1`, below 1 -> 1024; `period = (int) arg 2`, below 1 -> `npoints / 2`,
+/// then at least `npoints / MAXOVERLAP + 1` (MAXOVERLAP 32). A period above the window is kept (Pd allows it).
+/// Used in pdlib and pdlang mode; hvcc mode keeps [`env_args`].
+pub fn pd_env_args(n: &Node) -> Result<(u32, u32), String> {
+    let arg = |k: usize| -> Result<i32, String> {
+        match n.args.get(k) {
+            None => Ok(0),
+            Some(a) => match a.as_num() {
+                Some(v) if v.is_finite() => Ok(pd_float_to_int(v)),
+                _ => Err(cerr(
+                    n,
+                    "an `env~` window / period that is not a finite number is not supported",
+                )),
+            },
+        }
+    };
+    let mut w = arg(0)?;
+    if w < 1 {
+        w = 1024;
+    }
+    if w as u32 > ENV_MAX_WINDOW {
+        return Err(cerr(
+            n,
+            "an `env~` window above 16384 samples is not supported (cycle 64)",
+        ));
+    }
+    let mut p = arg(1)?;
+    if p < 1 {
+        p = w / 2;
+    }
+    if p < w / 32 + 1 {
+        p = w / 32 + 1;
+    }
+    Ok((w as u32, p as u32))
+}
+
 /// Cycle 64 (B70): [`param_coupling_ok`] that also admits an edge out of a [`q_env_source`] `env~` into a control
-/// object (its message enters the run-time queue).
+/// object (its message enters the run-time queue). Cycle 115 (w1-envthr, D2): in pdlib / pdlang mode also into a
+/// queue-driven signal object's control inlet (a [`q_sig_target`], e.g. `env~ -> sig~`), as Pd sends it.
 fn param_coupling_c64(patch: &Patch) -> bool {
+    let pd = patch.compat.follows_pd();
     patch
         .edges
         .iter()
@@ -1325,7 +1385,13 @@ fn param_coupling_c64(patch: &Patch) -> bool {
             (Some(s), Some(d)) => {
                 if s.kind == NodeKind::Object && s.name == "env~" {
                     // env~ -> control: the queue; env~ -> a signal object: refused (it has no signal outlet).
-                    !is_signal_obj(d) && q_env_source(patch, s)
+                    (!is_signal_obj(d) || (pd && q_sig_target(patch, d))) && q_env_source(patch, s)
+                } else if pd && q_thr_source(patch, s) {
+                    // Cycle 115: a pd-mode threshold~'s bangs, as env~'s float.
+                    !is_signal_obj(d) || q_sig_target(patch, d)
+                } else if pd && q_thr_source(patch, d) && !is_signal_obj(s) {
+                    // Cycle 115: a message into a pd-mode threshold~ (`set`, or a float into its right inlet).
+                    true
                 } else {
                     is_signal_obj(s) == is_signal_obj(d)
                         || (!is_signal_obj(s) && q_sig_target(patch, d))
@@ -1333,6 +1399,49 @@ fn param_coupling_c64(patch: &Patch) -> bool {
             }
             _ => false,
         })
+}
+
+/// Cycle 115 (w1-envthr, D2): a `threshold~` the pdlib / pdlang-mode run-time queue lowers: at least one SIGNAL edge
+/// into inlet 0 and only signals there (Pd's scalar `x_f` beside no signal is not modelled); messages only into
+/// inlet 1 from control objects; at least one edge out. Never in hvcc mode (its threshold~ keeps the timed path).
+pub(super) fn q_thr_source(p: &Patch, n: &Node) -> bool {
+    if !p.compat.follows_pd() || n.kind != NodeKind::Object || n.name != "threshold~" {
+        return false;
+    }
+    let ins: Vec<&Edge> = p.edges.iter().filter(|e| e.dst_node == n.index).collect();
+    let is_sig = |e: &Edge| {
+        p.node(e.src_node)
+            .map(|s| crate::pdparse::sig_src_node(s) && !pd_sigctl_src(s))
+            .unwrap_or(false)
+    };
+    ins.iter().any(|e| e.dst_inlet == 0 && is_sig(e))
+        && ins.iter().all(|e| match e.dst_inlet {
+            0 => is_sig(e),
+            1 => !is_sig(e),
+            _ => false,
+        })
+        && pd_thr_args(n).is_ok()
+        && p.edges.iter().any(|e| e.src_node == n.index)
+}
+
+/// Cycle 115 (w1-envthr, D2): `threshold~`'s creation args (hi, hideadtime, lo, lodeadtime; missing 0) as binary32,
+/// Pd's `threshold_tilde_new` -> `threshold_tilde_set` (`d_ctl.c:759-789`, `lo > hi` -> `lo = hi`). More than four,
+/// or a non-number, is refused with the existing signal -> control args text.
+pub fn pd_thr_args(n: &Node) -> Result<[f32; 4], String> {
+    if n.args.len() > 4 {
+        return Err(cerr(n, crate::control::timed::SIGCTL_ARGS_REFUSAL));
+    }
+    let mut v = [0.0f32; 4];
+    for (k, a) in n.args.iter().enumerate() {
+        match a.as_num() {
+            Some(x) => v[k] = c_float_literal(x),
+            None => return Err(cerr(n, crate::control::timed::SIGCTL_ARGS_REFUSAL)),
+        }
+    }
+    if v[2] > v[0] {
+        v[2] = v[0];
+    }
+    Ok(v)
 }
 
 /// Cycle 64 (B70): a coupled patch the static path refused, with at least one `env~` and every `env~` a
@@ -1344,8 +1453,18 @@ pub(super) fn c64_queue_entry(patch: &Patch) -> bool {
         .iter()
         .filter(|n| n.kind == NodeKind::Object && n.name == "env~")
         .collect();
-    !envs.is_empty()
+    // Cycle 115 (w1-envthr, D2): in pdlib / pdlang mode a patch whose every connected `threshold~` is a
+    // [`q_thr_source`] enters too (with or without an env~); hvcc mode: no threshold~ takes this entry.
+    let thrs: Vec<&Node> = patch
+        .nodes
+        .iter()
+        .filter(|n| n.kind == NodeKind::Object && n.name == "threshold~")
+        .collect();
+    let pd = patch.compat.follows_pd();
+    let thr_ok = thrs.iter().all(|n| q_thr_source(patch, n));
+    (!envs.is_empty() || (pd && !thrs.is_empty()))
         && envs.iter().all(|n| q_env_source(patch, n))
+        && (!pd || thr_ok)
         && !midi_decoupled(patch)
         && param_coupling_c64(patch)
         && mixed_binop_inlet(patch).is_none()

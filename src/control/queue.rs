@@ -199,6 +199,31 @@ pub struct QSnap {
     pub target: u32,
 }
 
+/// Cycle 115 (w1-envthr, D2): one queue-lowered `threshold~` (pdlib / pdlang mode only), Pd 0.56-5's
+/// `threshold_tilde_perform` (`d_ctl.c:736-860`): its [`THR_CELLS`] f32 state cells from `cell` ([`THR_STATE`] ..
+/// [`THR_FIRED`]) and the target its clock runs (`threshold_tilde_tick`: a bang out of outlet 0 if the state is
+/// high, else out of outlet 1, read when the clock runs).
+#[derive(Clone, Debug, PartialEq)]
+pub struct QThr {
+    pub node: usize,
+    pub cell: u32,
+    pub target: u32,
+}
+
+/// Cycle 115: the `threshold~` cells, offsets from [`QThr::cell`]: `x_state` (0 / 1), `x_hithresh`, `x_lothresh`,
+/// `x_hideadtime`, `x_lodeadtime`, `x_deadwait` (ms), and whether this tick still looks for a crossing.
+pub const THR_STATE: u32 = 0;
+pub const THR_HI: u32 = 1;
+pub const THR_LO: u32 = 2;
+pub const THR_HIDEAD: u32 = 3;
+pub const THR_LODEAD: u32 = 4;
+pub const THR_WAIT: u32 = 5;
+pub const THR_ACTIVE: u32 = 6;
+/// Cycle 115: a crossing in this tick sets it; the clock is queued at the tick's last sample, in Pd's DSP order
+/// among the tick's `env~` / `threshold~` clocks (all set during `dsp_tick`).
+pub const THR_FIRED: u32 = 7;
+pub const THR_CELLS: u32 = 8;
+
 /// One `__delay` (libs/pd/delay.pd, pipe.pd, metro.pd), in creation order.
 #[derive(Clone, Debug, PartialEq)]
 pub struct QDelay {
@@ -272,6 +297,9 @@ pub struct QueuePlan {
     /// Cycle 67 (w1-fm3, Rule C): the queue-lowered `snapshot~`s, in hvcc's signal-function order. Empty on every
     /// earlier queue plan.
     pub snaps: Vec<QSnap>,
+    /// Cycle 115 (w1-envthr, D2): the queue-lowered `threshold~`s (pdlib / pdlang mode), in signal order. Empty on
+    /// every earlier plan and in hvcc mode.
+    pub thrs: Vec<QThr>,
     /// Cycle 68 (w1-fm4, Rule D): the queue-driven `lop~` / `hip~` cutoff, as (node, first of its three cells gain b
     /// fc: lop~'s k / hip~'s g, the rpole coefficient, the stored cutoff). gain and b start at the loadbang chain's
     /// values (written by the signal lowering's init); the filter reads them each sample. Empty on every earlier plan.
