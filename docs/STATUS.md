@@ -239,6 +239,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `metro` as Pd's: a missing or <= 0 period is 1 ms, exact ms, output before the re-arm (a period or `stop` from its own output applies at once) | PASS |
 | `timer` as Pd's: the logical time of the triggering clock | PASS |
 | `vcf~` as Pd's `sigvcf_perform`: no centre clamp, Pd's cosine table, q clamped to [0, 1e19] by a message, the block-end state flush | PASS |
+| `lop~` / `hip~` as Pd's `siglop_perf_scalar` / `sighip_perform`: Pd's coefficients, a cutoff from its block on, `hip~ 0` passes, the block-end flush | PASS |
 | An init `hsl` `vsl` `tgl` `nbx` `hradio` `vradio` sends its saved value at load (not yet Pd's order against a `[loadbang]` in another sub-patch) | PASS |
 
 ## Rollup
