@@ -25,7 +25,7 @@ pub fn pd_metro_period(g: f32) -> f32 {
 /// `start` are Pd logical times (Pd time units, [`super::pd_time`]); `timer_new` / `timer_bang` set `start` from the
 /// logical time (0 at creation).
 pub fn pd_timer_value(now: f64, start: f64) -> f32 {
-    ((now - start) / 14112.0) as f32
+    ((now - start) / PD_UNITS_PER_MS) as f32
 }
 
 /// The pd-mode `metro` abstraction text for the queue path ([`super::queue_libs`]): Pd's `metro_float` / `metro_tick` /
