@@ -9,8 +9,8 @@ detail: `CONTRIBUTING.md`; how a change is verified: `docs/JUDGING.md`.
 pdlang is a native, LLVM-backed compiler for Pure Data (`.pd`) patches, written in
 Rust (inkwell), emitting native, wasm32 and Cortex-M (OWL) code from one IR in
 place of hvcc's Python-to-C pipeline. "Correct" depends on the compatibility mode
-(`-fcompat=`): `hvcc` matches hvcc's output, `pdlib` matches vanilla Pd 0.56-5
-(libpd) exactly, `pdlang` (the default from D1) is pdlib with faster kernels that
+(`-fcompat=`): `hvcc` matches hvcc's output, `libpd` matches vanilla Pd 0.56-5
+(libpd) exactly, `pdlang` (the default from D1) is libpd with faster kernels that
 are virtually indistinguishable from libpd, each listed in `docs/DESIGN-compat.md`.
 Everything is measured by the SNR-cluster oracle, never assumed.
 
@@ -19,10 +19,10 @@ Everything is measured by the SNR-cluster oracle, never assumed.
 - G1 parity: hvcc mode matches hvcc (>= 90 dB SNR cluster; libm bar for libm maths).
 - G2 three targets from one IR: native, wasm32, Cortex-M (ARM emit + link only for now).
 - G3 a real compiler: LLVM IR hot path, Rust parser; no Python or generated C in the shipping path.
-- G4 hvcc mode no slower and no larger (`.text`) than hvcc; pdlib / pdlang speed is tracked, not a bar.
+- G4 hvcc mode no slower and no larger (`.text`) than hvcc; libpd / pdlang speed is tracked, not a bar.
 - G5 maintainable and verifiable: gated, reproducible (pinned container), documented.
-- G6 vanilla Pd compliance: every patch vanilla accepts, matching libpd in pdlib / pdlang mode.
-- C1 oracle per target and per mode, never bitwise (hvcc mode vs hvcc; pdlib / pdlang vs libpd).
+- G6 vanilla Pd compliance: every patch vanilla accepts, matching libpd in libpd / pdlang mode.
+- C1 oracle per target and per mode, never bitwise (hvcc mode vs hvcc; libpd / pdlang vs libpd).
 - C2 every change passes the gates. C3 hvcc-mode output moves only for a measured hvcc-parity fix.
 - C4 no fast-math unless a kernel or the user's `-ffast-math` opts in. C5 never refuse a form forever because hvcc lacks it.
 - C6 honesty: only measured results count; unknowns are reported as unknown.
@@ -68,7 +68,7 @@ bash; the hvcc, FascinationMachine and library checkouts default to the maintain
 | Unit tests, failures only | `bash ci/test.sh [filter]` | under a minute warm |
 | pdlang vs hvcc on a few patches, native + wasm | `bash ci/probe.sh <rows-file \| patch.pd>...` | seconds to minutes |
 | pdlang vs vanilla Pd (libpd), report-only until D1 gates it | `bash ci/gate.sh pdref [--pdlang-arg=-fcompat=<mode>] [--rows FILE]` | long on the whole corpus (not timed here); `--rows` for a subset |
-| pdlib-mode crash check | `bash ci/gate.sh pdcheck` | minutes (not timed here) |
+| libpd-mode crash check | `bash ci/gate.sh pdcheck` | minutes (not timed here) |
 | Benchmark (a number, not a gate) | `bash ci/gate.sh bench` | minutes (not timed here) |
 | Where an object is handled | `bash ci/where.sh <object>` | seconds |
 | A shell in the build container | `ci/container.sh shell` | — |

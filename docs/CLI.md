@@ -48,7 +48,7 @@ No flag selects another ABI. The older render ABI exists only behind the interna
 | `-MF <file>` | With `-MD`, write the dependency file to `<file>`. |
 | `-emit-header[=<file>]` | Also write a C header for the object (default: the output's name with `.h`). |
 | `-fdiagnostics-format=clang\|json` | Diagnostics as text (the default) or as one line of JSON on standard error. |
-| `-fcompat=hvcc\|pdlib\|pdlang` | Which reference pdlang follows where vanilla Pd and hvcc behave differently: `pdlang` (the default since cycle 112, D1: `pdlib` with faster kernels that stay virtually indistinguishable from libpd, each listed in DESIGN-compat.md "pdlang-mode deviations"; none yet, so its output is `pdlib`'s), `pdlib` (vanilla Pd 0.56-5's kernels and rules, matching libpd) or `hvcc` (hvcc's output, the default of every release before D1; pass it to match an hvcc build); [DESIGN-compat.md](DESIGN-compat.md) lists what it covers. Any other value is an error naming it; the old spelling `-fcompat=pd` is refused with `invalid value 'pd' in '-fcompat=pd'; it was renamed 'pdlib'`. |
+| `-fcompat=hvcc\|libpd\|pdlang` | Which reference pdlang follows where vanilla Pd and hvcc behave differently: `pdlang` (the default since cycle 112, D1: `libpd` with faster kernels that stay virtually indistinguishable from libpd, each listed in DESIGN-compat.md "pdlang-mode deviations"; none yet, so its output is `libpd`'s), `libpd` (vanilla Pd 0.56-5's kernels and rules, matching libpd) or `hvcc` (hvcc's output, the default of every release before D1; pass it to match an hvcc build); [DESIGN-compat.md](DESIGN-compat.md) lists what it covers. Any other value is an error naming it; the old spelling `-fcompat=pd` is refused with `invalid value 'pd' in '-fcompat=pd'; it was renamed 'libpd'`. |
 | `--max-sample-rate=<hz>` | Compile-time capacity of every `delwrite~` table (default 96000; 48000 for `thumbv7em-none-eabihf`). |
 | `--noise-seed=<s1,s2,..>` | The seeds hvcc passed to `cRandom_init` for each `noise~`, in file order, to reproduce an hvcc build. |
 | `--random-seed=<s1,..>` | The same for each `random` object. |
@@ -132,7 +132,7 @@ listed by `--help`, and keep their output unchanged (a compare against the previ
 files). They are chosen by the first argument: `pdlang render-emit-ctx a.pd out.o` runs the internal command, not the driver. An input
 file cannot be named like one of these commands unless it is written `./render-emit-ctx`.
 
-The internal commands accept `-fcompat=hvcc|pdlib|pdlang` anywhere in their argv, with the same meaning and default as the driver's (given
+The internal commands accept `-fcompat=hvcc|libpd|pdlang` anywhere in their argv, with the same meaning and default as the driver's (given
 at most once; a bad value is a usage error, exit 2).
 
 They also accept `-O0` .. `-O3` anywhere in their argv (the last one wins), with the driver's meaning and default (`-O2`, cycle 113).

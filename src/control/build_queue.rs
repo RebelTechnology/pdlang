@@ -615,7 +615,7 @@ fn build_queue_with(
             });
         }
     }
-    // Cycle 108 (w2-pipebang, B105 (n)): under -fcompat=pdlib, the delays of a user `pipe` take Pd's `pipe_list`
+    // Cycle 108 (w2-pipebang, B105 (n)): under -fcompat=libpd, the delays of a user `pipe` take Pd's `pipe_list`
     // (a bang sends the stored float; qsim.rs `pd_pipe_msg`). A `pipe` inside an expanded abstraction (makenote's)
     // has another origin and keeps hvcc's `__delay`.
     let pd_pipe: HashSet<u32> = if patch.compat.follows_pd() {
@@ -941,7 +941,7 @@ fn build_queue_with(
         if !env_nodes.is_empty() {
             for node in snapshot_signal_order(&p, &env_nodes) {
                 let n = p.node(node).expect("env~ node");
-                // Cycle 115 (w1-envthr, D2): pdlib / pdlang mode take Pd's window / period (env_tilde_new).
+                // Cycle 115 (w1-envthr, D2): libpd / pdlang mode take Pd's window / period (env_tilde_new).
                 let (window, period) = if p.compat.follows_pd() {
                     crate::control::params::pd_env_args(n)?
                 } else {

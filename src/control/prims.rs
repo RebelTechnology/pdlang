@@ -124,11 +124,11 @@ pub(super) fn symhash_rewrite(mut p: Patch) -> Patch {
 /// Cycle 47: hvcc's `__random` (HvControlRandom.c), from libs/pd/random.pd's
 /// `pd @hv_obj random`.
 pub(super) const HV_RANDOM: &str = "@hv __random";
-/// Cycle 116 (w1-pdrandom, D2): a user `random` under `-fcompat=pdlib` / `pdlang`, Pd's object as one primitive
+/// Cycle 116 (w1-pdrandom, D2): a user `random` under `-fcompat=libpd` / `pdlang`, Pd's object as one primitive
 /// (x_misc.c:42-99, [`pd_random_step`]): inlet 0 bang / float / `seed f`, inlet 1 the range; arg 0 = the creation
 /// arg (`x_f`). Never built in hvcc mode.
 pub(super) const PD_RANDOM: &str = "@hv __pd_random";
-/// Cycle 117 (w2-pdmetro, D2): a `timer` under `-fcompat=pdlib` / `pdlang` on the run-time queue, Pd's object as one
+/// Cycle 117 (w2-pdmetro, D2): a `timer` under `-fcompat=libpd` / `pdlang` on the run-time queue, Pd's object as one
 /// primitive (`x_time.c:350-405`, [`super::pd_timer_value`]): inlet 0 `timer_bang`, inlet 1 `timer_bang2`.
 pub(super) const PD_TIMER: &str = "@hv __pd_timer";
 /// Cycle 50 (B19 step 13): hvcc's `__tabread` / `__tabwrite` (HvControlTabread.c /

@@ -552,7 +552,7 @@ struct QGen<'a, 'ctx> {
     tfns: &'a [FunctionValue<'ctx>],
     /// Cycle 74 (w1-fm10): the shared dispatch bodies' functions (`QueuePlan::procs`).
     pfns: &'a [FunctionValue<'ctx>],
-    /// Cycle 104 (B105 step 1): the increment cells of pd-mode (`-fcompat=pdlib`) phasor~s; empty in hvcc mode.
+    /// Cycle 104 (B105 step 1): the increment cells of pd-mode (`-fcompat=libpd`) phasor~s; empty in hvcc mode.
     pd_cells: &'a [u32],
 }
 

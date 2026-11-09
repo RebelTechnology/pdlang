@@ -1015,7 +1015,7 @@ pub fn binop_arg_warnings(patch: &Patch) -> Vec<String> {
 /// generated receives is not modelled); a GUI with a send name whose outlet also feeds a message box with `;` / `,` parts
 /// (pd2hv adds remote sends before the GUI sends, augment_remote after).
 ///
-/// Cycle 114 (w2-sends, D2): in pdlib / pdlang mode the result then goes through [`lower_pd_sends`] (Pd's synchronous
+/// Cycle 114 (w2-sends, D2): in libpd / pdlang mode the result then goes through [`lower_pd_sends`] (Pd's synchronous
 /// `;` and `list store` sends); hvcc mode is unchanged.
 pub fn desugar_gui(patch: &Patch) -> Patch {
     let p = desugar_gui_hvcc(patch);
@@ -1113,7 +1113,7 @@ fn num_token(v: f64) -> String {
 }
 
 /// Cycle 114 (w2-sends, D2; docs/RESEARCH-pd-host-timing.md section 1 'D'): Pd's sends that hvcc mode defers or
-/// re-orders, as plain synchronous `[msg] -> [s <name>]` chains, for pdlib / pdlang mode only.
+/// re-orders, as plain synchronous `[msg] -> [s <name>]` chains, for libpd / pdlang mode only.
 ///
 /// * A message box's `; recv msg` parts are `binbuf_eval`ed when the box is triggered (`g_text.c:407-409`): its local
 ///   part goes to its outlet first (depth-first), then each remote part, in order, to its receiver; all before the

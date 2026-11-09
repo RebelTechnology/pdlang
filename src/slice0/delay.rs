@@ -15,7 +15,7 @@ pub(super) const DELAY_MAX_CAP: u32 = 1 << 24;
 
 /// Cycle 105 (B105 step 4): true once `build.rs` lowers a pd-mode table with `pd_cap_at` / `pd_size_ir` /
 /// `pd_head_ir` (`harness/evidence/pddelay-cycle105/build-rs-hook.patch`, which also sets this; `build.rs` was
-/// another worker's file in cycle 105). While false, `-fcompat=pdlib` keeps hvcc's delay rules (no half-on mode).
+/// another worker's file in cycle 105). While false, `-fcompat=libpd` keeps hvcc's delay rules (no half-on mode).
 pub(super) const PD_DELAY_LOWERED: bool = true;
 
 /// One `delwrite~ <name> <ms>` table (cycle 32, R25 / Plan D62).
@@ -30,7 +30,7 @@ pub(super) struct DelayTable {
     /// vd~ (no delwrite~; `writer` is then the `table` node): hvcc's
     /// `hTable_init(size)` zero buffer, never written, head 0.
     pub(super) bare: Option<u32>,
-    /// Cycle 105 (B105 step 4): `-fcompat=pdlib` and no `vd~` / `delread4~` reads this table: Pd's buffer
+    /// Cycle 105 (B105 step 4): `-fcompat=libpd` and no `vd~` / `delread4~` reads this table: Pd's buffer
     /// (`pd_cn_at` + 1 samples, `pd_size_ir`) instead of hvcc's. Always false in hvcc mode.
     pub(super) pd: bool,
 }
@@ -298,7 +298,7 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Re
         (Some(pw), Some(pr)) => *pw.iter().find(|k| pr.contains(k)).expect("the root"),
         _ => {
             return Err(format!(
-                "{} (node {}): under -fcompat=pdlib or pdlang its delay follows Pd's DSP sort order; the canvas tree of \
+                "{} (node {}): under -fcompat=libpd or pdlang its delay follows Pd's DSP sort order; the canvas tree of \
                  delwrite~ (node {}) and this reader is not known (B105, cycle 117)",
                 rname, reader, writer
             ))
@@ -337,7 +337,7 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Re
         };
         if !let_src && !crate::control::is_signal_only_outlet_class(s) {
             return Err(format!(
-                "{} (node {}): under -fcompat=pdlib or pdlang its minimum delay follows Pd's DSP sort order; the \
+                "{} (node {}): under -fcompat=libpd or pdlang its minimum delay follows Pd's DSP sort order; the \
                  connection from {} (node {}) into node {} is not modelled (B105 step 4, cycle 105)",
                 rname, reader, s, e.src_node, e.dst_node
             ));
@@ -412,7 +412,7 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Re
     }
     if total > 720 {
         return Err(format!(
-            "{} (node {}): under -fcompat=pdlib or pdlang its delay follows Pd's DSP sort order, which depends here on the \
+            "{} (node {}): under -fcompat=libpd or pdlang its delay follows Pd's DSP sort order, which depends here on the \
              order of the signal outlets of {} sub-patch boxes; too many orders to check (B105, cycle 117)",
             rname,
             reader,
@@ -452,7 +452,7 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Re
             None => answer = Some(wf),
             Some(a) if a != wf => {
                 return Err(format!(
-                    "{} (node {}): under -fcompat=pdlib or pdlang its delay follows Pd's DSP sort order, which depends here on \
+                    "{} (node {}): under -fcompat=libpd or pdlang its delay follows Pd's DSP sort order, which depends here on \
                      the order of a sub-patch box's signal outlets; pdlang does not know their order (B105, cycle 117)",
                     rname, reader
                 ))
@@ -1188,7 +1188,7 @@ impl DelayPlan {
                 _ => {}
             }
         }
-        // Cycle 105 (B105 step 4): under `-fcompat=pdlib` / `pdlang` a table takes Pd's buffer and its delread~ Pd's
+        // Cycle 105 (B105 step 4): under `-fcompat=libpd` / `pdlang` a table takes Pd's buffer and its delread~ Pd's
         // delay rule (`pd_delay_samples`). Cycle 117 (w1-pdvd): a table a vd~ / delread4~ reads too (its vd~ is Pd's
         // `sigvd_perform`, `PdVd`). Pd's DSP sort: `pd_writer_first`.
         let pd_mode = PD_DELAY_LOWERED && patch.compat.follows_pd();
@@ -1537,7 +1537,7 @@ impl DelayPlan {
             if let Some(p) = r.pd {
                 if p.writer_first && r.read_first {
                     return Err(format!(
-                        "delread~ (node {}): under -fcompat=pdlib or pdlang Pd runs its delwrite~ `{}` first but pdlang reads \
+                        "delread~ (node {}): under -fcompat=libpd or pdlang Pd runs its delwrite~ `{}` first but pdlang reads \
                          the line before the write: that order is not modelled (B105 step 4, cycle 105)",
                         r.node, self.tables[r.table].name
                     ));
@@ -1550,7 +1550,7 @@ impl DelayPlan {
             if let Some(p) = v.pd {
                 if p.writer_first && !p.written {
                     return Err(format!(
-                        "vd~ (node {}): under -fcompat=pdlib or pdlang Pd runs its delwrite~ `{}` first but pdlang reads \
+                        "vd~ (node {}): under -fcompat=libpd or pdlang Pd runs its delwrite~ `{}` first but pdlang reads \
                          the line before the write: that order is not modelled (B105, cycle 117)",
                         v.node, self.tables[v.table].name
                     ));

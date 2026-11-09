@@ -1,4 +1,4 @@
-//! Cycle 104 (w1-compat, B105 step 1, docs/DESIGN-compat.md): the `-fcompat=pdlib|hvcc` value and
+//! Cycle 104 (w1-compat, B105 step 1, docs/DESIGN-compat.md): the `-fcompat=libpd|hvcc` value and
 //! `phasor~`'s Pd 0.56 step and output rounding in pd mode, against a reference that follows
 //! Pd's `d_osc.c` `phasor_perform` (a double phase offset by 3*2^19, `dphase += in * conv` with a
 //! float32 product, `out = tf.tf_d - UNITBIT32` stored to a float).
@@ -147,9 +147,9 @@ const CASES: &[(f32, f64)] = &[
 
 #[test]
 fn compat_value_parses() {
-    assert_eq!(CompatMode::parse("pdlib"), Some(CompatMode::Pdlib));
+    assert_eq!(CompatMode::parse("libpd"), Some(CompatMode::Libpd));
     assert_eq!(CompatMode::parse("hvcc"), Some(CompatMode::Hvcc));
-    // Cycle 110 (D1 step 1): `pd` was renamed `pdlib`.
+    // Cycle 110 (D1 step 1): `pd` was renamed `libpd`.
     assert_eq!(CompatMode::parse("pd"), None);
     assert_eq!(CompatMode::parse("Pd"), None);
     assert_eq!(CompatMode::parse(""), None);
@@ -163,7 +163,7 @@ fn compat_value_parses() {
 fn pd_mode_constant_phasor_equals_pd() {
     for &(f, sr) in CASES {
         let args = format!(" {}", f);
-        let got = left(&jit(&phasor_pd(&args), CompatMode::Pdlib, sr, 16));
+        let got = left(&jit(&phasor_pd(&args), CompatMode::Libpd, sr, 16));
         assert_bits(
             &got,
             &pd_phasor_ref(f, sr, 64 * 16),
@@ -178,7 +178,7 @@ fn pd_mode_signal_phasor_equals_pd() {
     for &(f, sr) in CASES {
         let got = left(&jit(
             &sig_phasor_pd(&f.to_string()),
-            CompatMode::Pdlib,
+            CompatMode::Libpd,
             sr,
             16,
         ));
@@ -196,7 +196,7 @@ fn pd_mode_message_phasor_equals_pd() {
     for &(f, sr) in CASES {
         let got = left(&jit(
             &msg_phasor_pd(&f.to_string()),
-            CompatMode::Pdlib,
+            CompatMode::Libpd,
             sr,
             16,
         ));
@@ -218,12 +218,12 @@ fn hvcc_mode_is_unchanged() {
         let got = left(&jit(&phasor_pd(&args), CompatMode::Hvcc, sr, 4));
         assert_bits(&got, &want, &format!("hvcc phasor~ {} @{}", f, sr));
     }
-    let pd = left(&jit(&phasor_pd(" 300"), CompatMode::Pdlib, 48000.0, 4));
+    let pd = left(&jit(&phasor_pd(" 300"), CompatMode::Libpd, 48000.0, 4));
     let hv = left(&jit(&phasor_pd(" 300"), CompatMode::Hvcc, 48000.0, 4));
     assert_ne!(pd, hv);
 }
 
-/// Cycle 112 (D1): a patch that never set the field is in pdlang mode, whose IR is pdlib's (the deviation
+/// Cycle 112 (D1): a patch that never set the field is in pdlang mode, whose IR is libpd's (the deviation
 /// table is empty); hvcc mode differs from it.
 #[test]
 fn default_ir_is_pdlang_ir() {
@@ -237,7 +237,7 @@ fn default_ir_is_pdlang_ir() {
         let mut p1 = p0.clone();
         p1.compat = CompatMode::Hvcc;
         let mut p2 = p0.clone();
-        p2.compat = CompatMode::Pdlib;
+        p2.compat = CompatMode::Libpd;
         let ir = |p: &Patch| {
             build_ctx_module_from_graph_opts(&ctx, "pdlang_graph", p, None, DEFAULT_MAX_SR)
                 .unwrap()
@@ -276,7 +276,7 @@ fn pd_mode_queue_phasor_equals_pd() {
         );
         let ctx = Context::create();
         let mut p = pdparse::parse_patch(&text).unwrap();
-        p.compat = CompatMode::Pdlib;
+        p.compat = CompatMode::Libpd;
         let ir = build_module_from_graph_opts(&ctx, "pdlang_graph", &p, None, DEFAULT_MAX_SR)
             .unwrap()
             .print_to_string()
@@ -286,7 +286,7 @@ fn pd_mode_queue_phasor_equals_pd() {
             "not the queue path:\n{}",
             ir
         );
-        let got = left(&jit(&text, CompatMode::Pdlib, sr, 16));
+        let got = left(&jit(&text, CompatMode::Libpd, sr, 16));
         assert_bits(
             &got,
             &pd_phasor_ref(f, sr, 64 * 16),
@@ -574,16 +574,16 @@ fn pd_mode_phasor_wide_equals_pd() {
             let n = 64 * 16;
             let want = pd_phasor_blocks_ref(&vec![f; n], sr, 64);
             let fs_ = format!("{}", f);
-            let sig = left(&jit(&sig_phasor_pd(&fs_), CompatMode::Pdlib, sr, 16));
+            let sig = left(&jit(&sig_phasor_pd(&fs_), CompatMode::Libpd, sr, 16));
             assert_bits(&sig, &want, &format!("sig~ {} -> phasor~ @{}", f, sr));
             let k = left(&jit(
                 &phasor_pd(&format!(" {}", f)),
-                CompatMode::Pdlib,
+                CompatMode::Libpd,
                 sr,
                 16,
             ));
             assert_bits(&k, &want, &format!("phasor~ {} @{}", f, sr));
-            let msg = left(&jit(&msg_phasor_pd(&fs_), CompatMode::Pdlib, sr, 16));
+            let msg = left(&jit(&msg_phasor_pd(&fs_), CompatMode::Libpd, sr, 16));
             assert_bits(&msg, &want, &format!("[{}( -> phasor~ @{}", f, sr));
         }
     }
@@ -608,7 +608,7 @@ fn pd_mode_phasor_fm_by_phasor_equals_pd() {
         let ramp = pd_phasor_blocks_ref(&vec![37.0f32; n], sr, 64);
         let inp: Vec<f32> = ramp.iter().map(|v| v * 61000.0f32).collect();
         let want = pd_phasor_blocks_ref(&inp, sr, 64);
-        let got = left(&jit(text, CompatMode::Pdlib, sr, 64));
+        let got = left(&jit(text, CompatMode::Libpd, sr, 64));
         assert_bits(&got, &want, &format!("phasor~ fm @{}", sr));
     }
 }
@@ -646,7 +646,7 @@ fn pd_step_is_pd_mode_only() {
                 .to_string()
         };
         assert!(!ir(&p).contains("pd_step"));
-        p.compat = CompatMode::Pdlib;
+        p.compat = CompatMode::Libpd;
         assert!(ir(&p).contains("pd_step_m"));
     }
 }

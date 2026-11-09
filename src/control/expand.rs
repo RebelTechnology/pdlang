@@ -846,7 +846,7 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Strin
     Ok(Some(t))
 }
 
-/// Cycle 116 (w1-pdrandom, D2): a user `random` under `-fcompat=pdlib` / `pdlang` is Pd's object, one
+/// Cycle 116 (w1-pdrandom, D2): a user `random` under `-fcompat=libpd` / `pdlang` is Pd's object, one
 /// [`PD_RANDOM`] primitive between its two inlets and its outlet (every path: the static and timed expansion and
 /// the run-time queue's). Pd's creation arg is `A_DEFFLOAT` (`x_misc.c:93-94`): none is 0, extra args are ignored
 /// (`pd_typedmess`, `m_class.c:1094-1124`), a symbol is "bad arguments" (the object is not created: refused).

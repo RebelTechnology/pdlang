@@ -863,7 +863,7 @@ fn build_graph_module_inner<'ctx>(
         .map(|n| n.index)
         .collect();
     all_noise.sort_unstable();
-    // Cycle 106 (B105 step 5, docs/DESIGN-compat.md "Step 5"): under -fcompat=pdlib the rank is Pd's
+    // Cycle 106 (B105 step 5, docs/DESIGN-compat.md "Step 5"): under -fcompat=libpd the rank is Pd's
     // CREATION order (d_osc.c:379-380 seeds from one counter per `noise_new`): the `#X obj` order
     // of the whole file, sub-patch contents where they appear. A flattened sub-patch puts its nodes
     // after its parent's, so the file position (`patch.nesting`) orders them when it is filled.
@@ -978,7 +978,7 @@ fn build_graph_module_inner<'ctx>(
     // (Computed up front, exactly as the hand-built osc~/dac~ builder does, so
     // the SSA naming sequence is identical for test-osc.pd → byte-identical IR.)
     let two32 = f64t.const_float(4294967296.0);
-    // Cycle 104 (B105 step 1): under `-fcompat=pdlib` a phasor~ slot takes Pd's step
+    // Cycle 104 (B105 step 1): under `-fcompat=libpd` a phasor~ slot takes Pd's step
     // (docs/DESIGN-compat.md); osc~ slots, and every slot in hvcc mode, are unchanged.
     // Cycle 105 (B105 step 2): an osc~ slot takes the same pd step (Pd's osc~ step in table
     // units is 2048 times phasor~'s, d_osc.c:254), and the module gets Pd's cosine table, whose
@@ -1013,7 +1013,7 @@ fn build_graph_module_inner<'ctx>(
     // Cycle 113 (pdlang-mode deviation `osc-1word`, E1 option B): in pdlang mode a pd osc~ slot
     // runs the 1-word kernel. The kernels have no Patch access, so the flag travels as module named
     // metadata (kernels.rs `PD_OSC1_MD`), added before any osc~ step is lowered and only when a pd
-    // osc~ slot exists: a pdlang module without osc~ stays byte-identical to pdlib's.
+    // osc~ slot exists: a pdlang module without osc~ stays byte-identical to libpd's.
     if patch.compat.deviates("osc-1word") && pd_osc.iter().any(|b| *b) {
         let md = ctx.metadata_node(&[ctx.metadata_string("1word").into()]);
         module

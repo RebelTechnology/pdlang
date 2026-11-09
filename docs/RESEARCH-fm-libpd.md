@@ -1,4 +1,4 @@
-# FascinationMachine I-IV in pdlib mode vs libpd: causes and fix order
+# FascinationMachine I-IV in libpd mode vs libpd: causes and fix order
 
 Cycle 116 diagnosis (w2-fmpd) at master 656fd7de; evidence, commands and Pd 0.56-5 source lines:
 `harness/evidence/fmpd-cycle116/RESULTS.md`. Bench (1 s): I / II / III / IV = 6.0 / 0.0 / 22.0 / 15.0 dB. The four
@@ -29,7 +29,7 @@ patches have no `random` object (only `noise~`, already Pd's), so Pd's `random` 
 
 ## Proposed fixes (one engineer task each)
 
-1. Pd's `vd~` in pdlib / pdlang mode: `sigvd_perform` exactly (1.00001 clamp, `x_zerodel` from Pd's DSP sort order of
+1. Pd's `vd~` in libpd / pdlang mode: `sigvd_perform` exactly (1.00001 clamp, `x_zerodel` from Pd's DSP sort order of
    the `vd~` against its `delwrite~`, the `fn` offset, 4-point interpolation), on every path including abstractions
    and feedback. Gate: probes `v1`-`v4`, `p1`, `p2`; FM I / III / IV then >= 90 dB at 1 s is the expected result.
 2. Pd's `metro` period rule (missing or <= 0 -> 1 ms; `tempo` units if used) in pd modes, hvcc mode unchanged.
@@ -49,7 +49,7 @@ Order: 1 first (largest, unblocks three patches); 2-5 together unblock FM II (2 
 
 Cycle 118 diagnosis (w3-fmv) at master f61fa87e, and at master + Pd's `metro` / `timer` (cycle117/w2-pdmetro with
 its queue-timer patch); evidence and commands: `harness/evidence/fmv-cycle118/RESULTS.md`. Bench (1 s):
-11.44 / 11.19 dB in pdlib and pdlang mode, 4.94 / 4.76 dB at 4 s, the same on both builds. The whole gap is in
+11.44 / 11.19 dB in libpd and pdlang mode, 4.94 / 4.76 dB at 4 s, the same on both builds. The whole gap is in
 birds.pd's outer `vcf~ 1 1` (q 0.1 by loadbang, centre `sqrt~` * 1000), whose inputs are bit-exact or ~87 dB.
 
 ### Causes, by cost
@@ -70,7 +70,7 @@ birds.pd's outer `vcf~ 1 1` (q 0.1 by loadbang, centre `sqrt~` * 1000), whose in
 
 ### Proposed fixes (one engineer task each)
 
-1. Pd's `vcf~` in pdlib / pdlang mode: `sigvcf_perform` exactly (`cf < 0 -> 0`, no 1e-05 clamp,
+1. Pd's `vcf~` in libpd / pdlang mode: `sigvcf_perform` exactly (`cf < 0 -> 0`, no 1e-05 clamp,
    `r = qinv > 0 ? max(0, 1 - cf * qinv) : 0`, coefr / coefi from Pd's cosine table `PD_COSTAB` with its
    interpolation, `isr = 6.28318f / sr`, `ampcorrect = 2 - 2 / (q + 2)`, `sigvcf_ft1`'s q clamp to [0, 1e19],
    PD_BIGORSMALL flush of the state per block), hvcc mode unchanged (C3). Files likely touched:

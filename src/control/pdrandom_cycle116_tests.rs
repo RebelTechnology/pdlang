@@ -1,4 +1,4 @@
-//! Cycle 116 (w1-pdrandom, D2): Pd's `random` under pdlib / pdlang on the static, timed and run-time-queue paths
+//! Cycle 116 (w1-pdrandom, D2): Pd's `random` under libpd / pdlang on the static, timed and run-time-queue paths
 //! (`pdrandom.rs`, x_misc.c:42-99); hvcc mode keeps hvcc's `__random` and its seed requirement (C3). The renders vs
 //! libpd are `harness/evidence/pdrandom-cycle116/`.
 use super::*;
@@ -52,7 +52,7 @@ fn static_draws_follow_creation_order() {
                 #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 1 3 0;\n#X connect 1 2 4 0;\n\
                 #X connect 1 3 2 0;\n#X connect 1 4 3 0;\n#X connect 1 5 4 0;\n\
                 #X connect 2 0 5 0;\n#X connect 3 0 6 0;\n#X connect 4 0 7 0;\n";
-    for m in [CompatMode::Pdlib, CompatMode::Pdlang] {
+    for m in [CompatMode::Libpd, CompatMode::Pdlang] {
         let got = static_prints(&pp(body, m, None));
         let a = model(pd_random_init_state(0), &[1000.0, 1000.0]);
         let b = model(pd_random_init_state(1), &[50.0, 50.0]);
@@ -82,7 +82,7 @@ fn static_messages_follow_pd() {
                 #X connect 1 2 2 0;\n#X connect 1 1 8 0;\n#X connect 1 0 10 0;\n#X connect 2 0 3 0;\n\
                 #X connect 4 0 2 0;\n#X connect 5 0 2 1;\n#X connect 6 0 2 0;\n#X connect 7 0 2 0;\n\
                 #X connect 8 0 2 1;\n#X connect 9 0 2 0;\n#X connect 10 0 2 0;\n";
-    let got: Vec<f32> = static_prints(&pp(body, CompatMode::Pdlib, None))
+    let got: Vec<f32> = static_prints(&pp(body, CompatMode::Libpd, None))
         .into_iter()
         .map(|x| x.1)
         .collect();
@@ -104,14 +104,14 @@ fn static_messages_follow_pd() {
 #[test]
 fn supplied_seed_is_the_raw_state() {
     let body = "#X obj 0 0 random 5;\n#X obj 0 0 random 7;\n#X obj 0 0 print;\n";
-    let m = random_seed_map(&pp(body, CompatMode::Pdlib, Some(vec![0, -1]))).unwrap();
+    let m = random_seed_map(&pp(body, CompatMode::Libpd, Some(vec![0, -1]))).unwrap();
     assert_eq!((m[&0], m[&1]), (0, u32::MAX));
     let m = random_seed_map(&pp(body, CompatMode::Pdlang, None)).unwrap();
     assert_eq!(
         (m[&0], m[&1]),
         (pd_random_init_state(0), pd_random_init_state(1))
     );
-    assert!(random_seed_map(&pp(body, CompatMode::Pdlib, Some(vec![3])))
+    assert!(random_seed_map(&pp(body, CompatMode::Libpd, Some(vec![3])))
         .unwrap_err()
         .contains("2 random object(s) but 1"));
 }
@@ -122,7 +122,7 @@ fn timed_draws_follow_pd() {
     let body = "#X obj 0 0 loadbang;\n#X obj 0 0 delay 10;\n#X obj 0 0 random 1000;\n#X obj 0 0 print o;\n\
                 #X obj 0 0 delay 20;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
                 #X connect 0 0 4 0;\n#X connect 4 0 2 0;\n";
-    let p = ControlPlan::build(&pp(body, CompatMode::Pdlib, None))
+    let p = ControlPlan::build(&pp(body, CompatMode::Libpd, None))
         .unwrap()
         .expect("a control plan");
     let t = p.timed.as_ref().expect("a timed plan");
@@ -145,7 +145,7 @@ fn queue_draws_follow_pd() {
                 #X obj 0 0 random 10;\n#X obj 0 0 print R;\n\
                 #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 1 3 0;\n#X connect 3 0 4 0;\n\
                 #X connect 4 0 3 1;\n#X connect 3 0 5 1;\n#X connect 2 0 5 0;\n#X connect 5 0 6 0;\n";
-    let q = build_queue(&pp(body, CompatMode::Pdlib, None)).unwrap();
+    let q = build_queue(&pp(body, CompatMode::Libpd, None)).unwrap();
     assert!(q.pd);
     assert_eq!(q.rand_cells.len(), 1);
     let c = q.rand_cells[0] as usize;
@@ -191,7 +191,7 @@ fn queue_seed_values() {
         "#X obj 0 0 loadbang;\n#X obj 0 0 metro 1;\n#X msg 0 0 seed -1;\n#X obj 0 0 random 9;\n\
              #X obj 0 0 print R;\n#X obj 0 0 t b b;\n#X connect 0 0 1 0;\n#X connect 1 0 5 0;\n\
              #X connect 5 1 2 0;\n#X connect 2 0 3 0;\n#X connect 5 0 3 0;\n#X connect 3 0 4 0;\n";
-    let q = build_queue(&pp(k, CompatMode::Pdlib, None)).unwrap();
+    let q = build_queue(&pp(k, CompatMode::Libpd, None)).unwrap();
     let any = q.targets.iter().any(|t| {
         t.body
             .iter()
@@ -202,7 +202,7 @@ fn queue_seed_values() {
              #X obj 0 0 random 9;\n#X obj 0 0 print R;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
              #X connect 2 0 3 0;\n#X connect 3 0 2 1;\n#X connect 2 0 4 0;\n#X connect 4 0 5 0;\n\
              #X connect 5 0 6 0;\n";
-    let e = build_queue(&pp(l, CompatMode::Pdlib, None)).unwrap_err();
+    let e = build_queue(&pp(l, CompatMode::Libpd, None)).unwrap_err();
     assert!(e.contains(QUEUE_VALUE_REFUSAL), "{}", e);
 }
 
@@ -230,6 +230,6 @@ fn hvcc_mode_unchanged() {
 fn symbol_creation_arg_is_refused() {
     let st = "#X obj 0 0 loadbang;\n#X obj 0 0 random foo;\n#X obj 0 0 print R;\n\
               #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
-    let e = ControlPlan::build(&pp(st, CompatMode::Pdlib, None)).unwrap_err();
+    let e = ControlPlan::build(&pp(st, CompatMode::Libpd, None)).unwrap_err();
     assert!(e.contains("vanilla Pd does not create the object"), "{}", e);
 }

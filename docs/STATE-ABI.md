@@ -427,9 +427,9 @@ void pdlang_host_print(void *ctx, const char *label, uint32_t ts_samples,
   binary32 exactly as hvcc's `{float}f` literal; symbols (`symbol`, `dog`, `$`, `stop`) as
   NUL-terminated strings. The struct is laid out by LLVM's data layout = the target's C ABI
   (16 bytes on x86-64, 12 on wasm32 / thumbv7em). `ts_samples` = hvcc's message timestamp; today
-  always 0 (see scope). Under `-fcompat=pdlib` (cycle 109) every path's `ts_samples` is instead Pd's logical time while
+  always 0 (see scope). Under `-fcompat=libpd` (cycle 109) every path's `ts_samples` is instead Pd's logical time while
   the print runs, `floor(s * 64 / TPT + 2^-7)` (docs/DESIGN-pd-ticks.md "`print` time as built"; the timed path
-  keeps it in the pdlib-mode-only per-event tables `tev_pts` / `tdv_pts`), not the delivery sample.
+  keeps it in the libpd-mode-only per-event tables `tev_pts` / `tdv_pts`), not the delivery sample.
 - **When.** From `pdlang_init`, for the loadbang instant, in hvcc's synchronous depth-first dispatch
   order (trigger outlets right to left), interleaved with the schedule's other ts-0 state updates.
   hvcc delivers the same messages in its FIRST `process()` call, before sample 0; the trace is
@@ -815,9 +815,9 @@ Quotes: `harness/evidence/fire2-cycle64/hvcc_quotes.txt` ([E1]-[E10], [Q1]-[Q5],
 - **Ctx state.** `pdlang_ctx_size()` grows by `(1 + 3 x window) x 4` bytes per env~ (test-00-fire: 4 x 12292 bytes); no
   new import or export.
 
-## pdlib mode (`-fcompat=pdlib`): the static schedule on Pd's 64-sample tick (cycle 105, B105 step 3 part 1)
+## libpd mode (`-fcompat=libpd`): the static schedule on Pd's 64-sample tick (cycle 105, B105 step 3 part 1)
 
-Design: `docs/DESIGN-pd-ticks.md` (rules T, X, O; section 3 item 1). Only a patch compiled with `-fcompat=pdlib` whose
+Design: `docs/DESIGN-pd-ticks.md` (rules T, X, O; section 3 item 1). Only a patch compiled with `-fcompat=libpd` whose
 control plan is the cycle-35 static schedule with at least one `del` dispatch (D > 0) and no timed or queue part
 (`ControlPlan::pd_ticks`) changes; hvcc mode (the default) and every other plan keep the layout above, byte for byte
 (`harness/evidence/pdticks-cycle105/irdiff-summary.txt`).
@@ -840,24 +840,24 @@ control plan is the cycle-35 static schedule with at least one `del` dispatch (D
   `ctl_pd_sts[ev] < A` is delivered (the same `switch` on the dispatch index). At every other sample nothing is
   delivered. `ctl_now` counts samples from 0 across calls, so any host block partition renders the same samples
   (`harness/evidence/pdticks-cycle105/ctxpart.txt`: render ABI = ctx ABI = ctx with partition 1,7,64,480,13).
-- **f64 in `pdlang_process`.** This is the one pdlib-mode exception to "no f64 in `pdlang_process`": on thumbv7em
+- **f64 in `pdlang_process`.** This is the one libpd-mode exception to "no f64 in `pdlang_process`": on thumbv7em
   (single-precision FPU) the tick costs one `__aeabi_dadd` per 64 samples and one `__aeabi_dcmplt` per pending
   dispatch checked at a tick start; `pdlang_init` calls `__aeabi_d2f`, `__aeabi_f2d`, `__aeabi_dmul` once
   (`harness/evidence/pdticks-cycle105/targets.txt`).
-- **Unchanged in pdlib mode (PLAN D110):** the timed path (prints, `timer`, `snapshot~`) keeps hvcc's timing and its
+- **Unchanged in libpd mode (PLAN D110):** the timed path (prints, `timer`, `snapshot~`) keeps hvcc's timing and its
   hvcc-mode cells. The run-time queue moved to Pd's tick in cycle 106 (next section); `line~` takes Pd's block ramp
-  since cycle 107 (section "pdlib mode: `line~`'s block ramp" below).
-- **A pdlib-mode `osc~` phase slot is 4 words** (cell group 1; cycle 105, `kernels.rs` `PD_OSC_WORDS`): word 0 the usual
+  since cycle 107 (section "libpd mode: `line~`'s block ramp" below).
+- **A libpd-mode `osc~` phase slot is 4 words** (cell group 1; cycle 105, `kernels.rs` `PD_OSC_WORDS`): word 0 the usual
   u32 phase (2^-32 cycles; every other reader and writer of an osc~ phase sees only it), word 1 the 11 bits below it,
   word 2 the low 11 bits of the constant increment, word 3 the sample count in Pd's 64-sample block. hvcc mode: 1 word.
 
-## pdlib mode (`-fcompat=pdlib`): the run-time queue on Pd's 64-sample tick (cycle 106, B105 step 3 part 2)
+## libpd mode (`-fcompat=libpd`): the run-time queue on Pd's 64-sample tick (cycle 106, B105 step 3 part 2)
 
 Design: `docs/DESIGN-pd-ticks.md` section 3 item 2 and "Step 2 as built". Only a queue plan (cell group 4r) compiled
-with `-fcompat=pdlib` (`QueuePlan::pd`) changes; hvcc mode keeps the 4r layout above byte for byte
+with `-fcompat=libpd` (`QueuePlan::pd`) changes; hvcc mode keeps the 4r layout above byte for byte
 (`harness/evidence/pdqticks-cycle106/irdiff-summary.txt`: 400 rows x 5 emits, 0 differing).
 
-- **4r changes in pdlib mode:**
+- **4r changes in libpd mode:**
 
   | words | type | content |
   |---|---|---|
@@ -881,12 +881,12 @@ with `-fcompat=pdlib` (`QueuePlan::pd`) changes; hvcc mode keeps the 4r layout a
   `__aeabi_dcmpeq` per pending node scanned at a delivering tick, and `__aeabi_f2d` / `__aeabi_dmul` / `__aeabi_dadd` per
   scheduled message (`targets.txt` lists the helpers per patch).
 
-## pdlib mode (`-fcompat=pdlib`): `line~`'s block ramp (cycle 107, B105 step 3 part 3)
+## libpd mode (`-fcompat=libpd`): `line~`'s block ramp (cycle 107, B105 step 3 part 3)
 
 Design: `docs/DESIGN-pd-ticks.md` rule L and "Step 3 as built"; Pd 0.56-5 `d_ctl.c:92-124, 164-193`. A `line~` on the
-static schedule of a pdlib-mode plan with no timed part (`ControlPlan::pd_ticks` is `Some`; since cycle 107 also with no
-`del` dispatch) or on a pdlib-mode queue (`QueuePlan::pd`) has seven cells instead of hvcc's four. hvcc mode, and a
-pdlib-mode plan with a timed part, keep the four cells and hvcc's kernel byte for byte
+static schedule of a libpd-mode plan with no timed part (`ControlPlan::pd_ticks` is `Some`; since cycle 107 also with no
+`del` dispatch) or on a libpd-mode queue (`QueuePlan::pd`) has seven cells instead of hvcc's four. hvcc mode, and a
+libpd-mode plan with a timed part, keep the four cells and hvcc's kernel byte for byte
 (`harness/evidence/pdline-cycle107/irdiff.txt`).
 
 | cell | type | content (`crate::control::PdLine`) |

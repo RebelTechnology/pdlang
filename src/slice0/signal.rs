@@ -31,7 +31,7 @@ pub(super) struct OscInstance<'ctx> {
     /// Cycle 35: a signal-rate `phasor~` (`__phasor~f`) slot's
     /// `f2sc = (float)(2^32 / sr)` (`sPhasor_init`); `None` for every other slot.
     pub(super) f2sc: Option<FloatValue<'ctx>>,
-    /// Cycle 104 (B105 step 1): a `phasor~` or (cycle 105) `osc~` slot under `-fcompat=pdlib`
+    /// Cycle 104 (B105 step 1): a `phasor~` or (cycle 105) `osc~` slot under `-fcompat=libpd`
     /// (docs/DESIGN-compat.md). A `phasor~` slot takes Pd's step and output rounding: its `inc`
     /// is Pd's and its `f2sc` is `pd_conv32`. An `osc~` slot holds `PD_OSC_WORDS` (kernels.rs) words on
     /// Pd's 2^-43-cycle grid: its `inc` is the step above the low 11 bits, which live in word 2

@@ -1,4 +1,4 @@
-//! Cycle 109 (w1-pdprint, B105 (x), rule P; docs/DESIGN-pd-ticks.md "`print` time as built"): under `-fcompat=pdlib`
+//! Cycle 109 (w1-pdprint, B105 (x), rule P; docs/DESIGN-pd-ticks.md "`print` time as built"): under `-fcompat=libpd`
 //! a `print` reports Pd's logical time `s` (`control::pd_print_ts`), on the run-time queue, the timed path (its
 //! deferred `list store` sends included) and `threshold~`'s bangs, while the delivery sample stays as before. Each
 //! test runs the lowered module (JIT, ctx ABI) and checks it against the reference model and against values worked
@@ -161,17 +161,17 @@ fn pdprint_cycle109_reference_rule() {
 fn pdprint_cycle109_queue_metro() {
     // `metro 7.7` (a loadbang metro is a queue plan): JIT == reference, ts = Pd's accumulated time; delivery is
     // unchanged (the k-th print still runs at the tick start of its time: the horizon cuts the same prints).
-    let cp = ControlPlan::build(&patch(METRO, CompatMode::Pdlib))
+    let cp = ControlPlan::build(&patch(METRO, CompatMode::Libpd))
         .unwrap()
         .unwrap();
     assert!(cp.queue.is_some(), "metro takes the run-time queue");
     for sr in [48000.0, 44100.0] {
         for parts in [&[64usize][..], &[1024][..], &[7, 480, 13][..]] {
-            let (got, ir) = run(METRO, CompatMode::Pdlib, sr, 4800, parts);
+            let (got, ir) = run(METRO, CompatMode::Libpd, sr, 4800, parts);
             assert!(ir.contains("llvm.fptoui.sat.i32.f64"));
             assert_eq!(
                 got,
-                reference(METRO, CompatMode::Pdlib, sr, 4800),
+                reference(METRO, CompatMode::Libpd, sr, 4800),
                 "sr {} parts {:?}",
                 sr,
                 parts
@@ -202,7 +202,7 @@ fn pdprint_cycle109_queue_metro() {
 #[test]
 fn pdprint_cycle109_timed_fractional_delays() {
     // A loadbang -> del chain (the timed path): Pd's exact times 10.3 ms and 10.3 + 7.45 ms.
-    let cp = ControlPlan::build(&patch(DELFRAC, CompatMode::Pdlib))
+    let cp = ControlPlan::build(&patch(DELFRAC, CompatMode::Libpd))
         .unwrap()
         .unwrap();
     assert!(cp.timed.is_some() && cp.queue.is_none(), "a timed plan");
@@ -210,9 +210,9 @@ fn pdprint_cycle109_timed_fractional_delays() {
         let t1 = pd_print_ts(pd_time(0.0, 10.3), sr);
         let t2 = pd_print_ts(pd_time(pd_time(0.0, 10.3), 7.45), sr);
         for parts in [&[64usize][..], &[7, 1500][..]] {
-            let (got, ir) = run(DELFRAC, CompatMode::Pdlib, sr, 2048, parts);
+            let (got, ir) = run(DELFRAC, CompatMode::Libpd, sr, 2048, parts);
             assert!(ir.contains("tev_pts"));
-            assert_eq!(got, reference(DELFRAC, CompatMode::Pdlib, sr, 2048));
+            assert_eq!(got, reference(DELFRAC, CompatMode::Libpd, sr, 2048));
             assert_eq!(
                 got,
                 vec![
@@ -244,7 +244,7 @@ fn pdprint_cycle109_timed_metro_delivery_kept() {
     let pd = "#N canvas 0 0 600 400 12;\n#X obj 30 30 loadbang;\n#X obj 30 60 del 4;\n#X obj 30 90 del 4;\n\
 #X obj 30 120 del 4;\n#X obj 30 150 print c;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
 #X connect 3 0 4 0;\n";
-    let (got, _) = run(pd, CompatMode::Pdlib, 44100.0, 529, &[1]);
+    let (got, _) = run(pd, CompatMode::Libpd, 44100.0, 529, &[1]);
     assert_eq!(got, vec![(529, "c".into(), "bang".into())]);
     let (h, _) = run(pd, CompatMode::Hvcc, 44100.0, 529, &[1]);
     assert_eq!(h, vec![(528, "c".into(), "bang".into())]);
@@ -260,7 +260,7 @@ fn pdprint_cycle109_deferred_list_store_send() {
     ))
     .unwrap();
     let r = |t: u32, l: &str, a: &str| (t, l.to_string(), a.to_string());
-    let (got, ir) = run(&pd, CompatMode::Pdlib, 48000.0, 3000, &[1000]);
+    let (got, ir) = run(&pd, CompatMode::Libpd, 48000.0, 3000, &[1000]);
     assert!(!ir.contains("tdv_pts"));
     assert_eq!(
         got,
@@ -272,7 +272,7 @@ fn pdprint_cycle109_deferred_list_store_send() {
         ]
     );
     // Two 1000-sample blocks already print all four (nothing waits for a third block).
-    let (two, _) = run(&pd, CompatMode::Pdlib, 48000.0, 2000, &[1000]);
+    let (two, _) = run(&pd, CompatMode::Libpd, 48000.0, 2000, &[1000]);
     assert_eq!(two.len(), 4);
     let (h, _) = run(&pd, CompatMode::Hvcc, 48000.0, 3000, &[1000]);
     assert_eq!(h[3], r(1000, "F", "5.0 8.0"));
@@ -288,7 +288,7 @@ fn pdprint_cycle109_threshold_tick_end() {
     ))
     .unwrap();
     let (h, _) = run(&pd, CompatMode::Hvcc, 48000.0, 30 * 1024, &[1024]);
-    let (p, _) = run(&pd, CompatMode::Pdlib, 48000.0, 30 * 1024, &[1024]);
+    let (p, _) = run(&pd, CompatMode::Libpd, 48000.0, 30 * 1024, &[1024]);
     assert_eq!(h.len(), p.len());
     assert!(!h.is_empty());
     for (a, b) in h.iter().zip(&p) {
@@ -304,11 +304,11 @@ fn pdprint_cycle109_static_schedule_loadbang() {
     let pd = "#N canvas 0 0 600 400 12;\n#X obj 30 30 loadbang;\n#X obj 30 60 t b b;\n#X obj 30 90 print l;\n\
 #X obj 150 90 del 10.3;\n#X msg 150 120 0.5;\n#X obj 150 150 sig~;\n#X obj 150 180 dac~;\n#X connect 0 0 1 0;\n\
 #X connect 1 0 3 0;\n#X connect 1 1 2 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n";
-    let cp = ControlPlan::build(&patch(pd, CompatMode::Pdlib))
+    let cp = ControlPlan::build(&patch(pd, CompatMode::Libpd))
         .unwrap()
         .unwrap();
     assert!(cp.pd_ticks.is_some() && cp.timed.is_none() && cp.queue.is_none());
-    for mode in [CompatMode::Pdlib, CompatMode::Hvcc] {
+    for mode in [CompatMode::Libpd, CompatMode::Hvcc] {
         let (got, _) = run(pd, mode, 48000.0, 1024, &[64]);
         assert_eq!(got, vec![(0, "l".to_string(), "bang".to_string())]);
     }

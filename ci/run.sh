@@ -11,7 +11,7 @@
 #                     # THEN the quick corpus sweep (harness/sweep.py --corpus
 #                     # --quick --jobs 8 on >= 16 cores else 4 (B20, cycle 36); cycle 33, R14) -- fails on any failing row,
 #                     # THEN the sweep-err leg (cycle 35; harness/corpus-errors.txt, ~0.1 s),
-#                     # THEN per mode of PDREF_GATE_MODES (cycle 111, D1; pdlib): pdcheck + the GATED pdref leg
+#                     # THEN per mode of PDREF_GATE_MODES (cycle 111, D1; libpd): pdcheck + the GATED pdref leg
 #                     # (harness/pdref.py vs harness/baselines/pdref-pd.json through harness/pdref_baseline.py)
 #   ci/run.sh sweep-err [sweep.py args]
 #                     # cycle 35: cargo build, then sweep.py on harness/corpus-errors.txt: every
@@ -29,7 +29,7 @@
 #                     # hvcc's verdict, pdlang's (MATCH / refused + first diagnostic / MISMATCH / harness limit), silent?
 #   ci/run.sh pdcheck [pdcheck.py args]
 #                     # cycle 106 (w4-pdcheck, G5), GATED, also a leg of `full` (after sweep-err): harness/pdcheck.py
-#                     # compiles every corpus patch with -fcompat=pdlib (-c, render-emit-mul, render-emit-ctx) and FAILS
+#                     # compiles every corpus patch with -fcompat=libpd (-c, render-emit-mul, render-emit-ctx) and FAILS
 #                     # on a crash (panic, signal, timeout); a clean refusal passes. `--bin X` checks another binary.
 #   ci/run.sh pdref [pdref.py args]
 #                     # cycle 103 (Phase 4b step 2), REPORT-ONLY, NOT in `full`: harness/pdref.py, vanilla Pd (libpd) vs
@@ -407,7 +407,7 @@ full () {
 # $KIROCREW_SCRATCH/bench/. Fails only on a harness error, never on a number. BENCH_ARGS: extra options for both.
 bench () {
   versions
-  say "bench tier: bench_pd.py + bench_fm.py (pdlang hvcc/pdlib/pdlang mode vs hvcc -O2 and libpd) — MEASUREMENT, not a claim"
+  say "bench tier: bench_pd.py + bench_fm.py (pdlang hvcc/libpd/pdlang mode vs hvcc -O2 and libpd) — MEASUREMENT, not a claim"
   cargo build --release -q || fail "cargo build --release failed"
   local rbin="$CARGO_TARGET_DIR/release/pdlang"
   # shellcheck disable=SC2086
@@ -500,7 +500,7 @@ sweep_err_run () {  # $1 = pdlang binary, rest = extra sweep.py args
 }
 
 # pdcheck tier (cycle 106, w4-pdcheck, G5): harness/pdcheck.py compiles every patch of corpus.txt, corpus-errors.txt and
-# corpus-negative.txt with -fcompat=pdlib through the driver (-c), render-emit-mul and render-emit-ctx, and FAILS on a crash
+# corpus-negative.txt with -fcompat=libpd through the driver (-c), render-emit-mul and render-emit-ctx, and FAILS on a crash
 # (exit 101 panic, a signal, a timeout, a non-zero exit with no diagnostic) or a missing patch; a clean refusal passes.
 # Every other `full` leg runs hvcc mode (the default, D110), so this is the gate's only pd-mode check (judge 105 found a
 # pd-mode panic the gates missed). `full` runs it as a leg (pdcheck_run) on the binary build_candidates built (~5 s).
@@ -509,7 +509,7 @@ pdcheck_run () {  # $1 = pdlang binary, rest = extra pdcheck.py args
   local bin="$1" t0 rc; shift
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
-  say "pdcheck: harness/pdcheck.py (every corpus patch, -fcompat=pdlib unless --compat is given, -c / render-emit-mul / render-emit-ctx) $*"
+  say "pdcheck: harness/pdcheck.py (every corpus patch, -fcompat=libpd unless --compat is given, -c / render-emit-mul / render-emit-ctx) $*"
   python3 "$HARNESS/pdcheck.py" --bin "$bin" --out "$KIROCREW_SCRATCH/pdlang_pdcheck" "$@"
   rc=$?
   echo "pdcheck leg wall time: $(( $(date +%s) - t0 )) s"
@@ -519,8 +519,8 @@ pdcheck_run () {  # $1 = pdlang binary, rest = extra pdcheck.py args
 # D1's vanilla-Pd regression legs (cycle 111, w2-pdrefgate): the compat modes `full` checks against libpd, ONE
 # list. For each mode, `full` runs pdcheck (pdcheck_run --compat <mode>) and the gated pdref leg (pdref_gate_run).
 # Adding a mode is one word here. Cycle 112 (D1) appended pdlang, the default since then.
-PDREF_GATE_MODES="pdlib pdlang"
-PDREF_BASELINE="$HARNESS/baselines/pdref-pd.json"  # master's pre-D1 pd mode (= today's pdlib); harness/baselines/README.md
+PDREF_GATE_MODES="libpd pdlang"
+PDREF_BASELINE="$HARNESS/baselines/pdref-pd.json"  # master's pre-D1 pd mode (= today's libpd); harness/baselines/README.md
 
 # Gated pdref leg (cycle 111): harness/pdref.py (vanilla Pd via libpd vs pdlang, the corpus's 250 renders) in
 # <mode>, then harness/pdref_baseline.py against $PDREF_BASELINE, with harness/baselines/deviations-<mode>.txt when

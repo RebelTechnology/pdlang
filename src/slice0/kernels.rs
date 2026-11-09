@@ -164,7 +164,7 @@ pub(super) fn osc_sample<'ctx>(
     phase_ptr: PointerValue<'ctx>,
     inc: IntValue<'ctx>,
 ) -> FloatValue<'ctx> {
-    // Cycle 105 (B105 step 2): under -fcompat=pdlib the module carries Pd's table (`PD_COSTAB`) and
+    // Cycle 105 (B105 step 2): under -fcompat=libpd the module carries Pd's table (`PD_COSTAB`) and
     // every osc~ reads it: out = Pd's lerp at the phase, then phase += inc (Pd's d_osc.h order).
     // The slot has PD_OSC_WORDS words (build.rs); `inc` is the step above its low 11 bits.
     if module.get_global(PD_COSTAB).is_some() {
@@ -317,7 +317,7 @@ pub(super) fn pd_phase_out<'ctx>(
 }
 
 /// Cycle 105 (B105 step 2, docs/DESIGN-compat.md "Step 2"): the name of Pd's cosine table
-/// global. It is emitted only under `-fcompat=pdlib` in a module whose patch has an `osc~` or a
+/// global. It is emitted only under `-fcompat=libpd` in a module whose patch has an `osc~` or a
 /// `cos~` (`build.rs`), so its presence in the module is what selects Pd's table kernels in
 /// [`osc_sample`] and the `cos~` lowering; an hvcc-mode module never declares it.
 pub(super) const PD_COSTAB: &str = "pdlang.pd_costab";
@@ -735,7 +735,7 @@ pub(super) fn pd_osc_out<'ctx>(
         .build_left_shift(m, i32t.const_int(11, false), "pdosc_ms")
         .unwrap();
     // Cycle 113 (osc-1word): a constant-zero `lo` (the 1-word phase) needs no `or` (no mid-end
-    // pass folds it); pdlib's `lo` is a load, so its IR is unchanged.
+    // pass folds it); libpd's `lo` is a load, so its IR is unchanged.
     let fr = if lo.is_const() && lo.get_zero_extended_constant() == Some(0) {
         ms
     } else {

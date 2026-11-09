@@ -73,7 +73,7 @@ pub(super) struct QSim<'a> {
     pub(super) stmt_max: usize,
     /// Cycle 74 (w1-fm10): pass 2 (MEMO mode): each (node, inlet, message) send is generated once, as a proc.
     pub(super) memo: Option<QMemo>,
-    /// Cycle 108 (w2-pipebang, B105 (n)): under `-fcompat=pdlib`, the delays that are a user `pipe` (Pd's `pipe_list`,
+    /// Cycle 108 (w2-pipebang, B105 (n)): under `-fcompat=libpd`, the delays that are a user `pipe` (Pd's `pipe_list`,
     /// `x_time.c:563-616`: a bang sends the stored float, a float or list stores before it is scheduled). Empty in
     /// hvcc mode.
     pub(super) pd_pipe: HashSet<u32>,
@@ -81,14 +81,14 @@ pub(super) struct QSim<'a> {
 
 /// Cycle 108 (w2-pipebang): a message into a pd-mode `pipe`'s left inlet that is not a bang, a float, a list of
 /// floats, `flush` or `clear`.
-pub const PD_PIPE_MSG_REFUSAL: &str = "under -fcompat=pdlib or pdlang, a message into `pipe`'s left inlet other than a bang, a \
+pub const PD_PIPE_MSG_REFUSAL: &str = "under -fcompat=libpd or pdlang, a message into `pipe`'s left inlet other than a bang, a \
      float, a list of floats, `flush` or `clear` (Pd stores a symbol as 0 and refuses any other selector) is not \
      lowered";
 
 /// Cycle 108 (w2-pipebang): a pd-mode `pipe` that is flushed while more than one message may be pending (Pd's
 /// `pipe_flush` sends the newest first, `x_time.c:618-621`; the queue flushes in hvcc's slot order).
 pub const PD_PIPE_FLUSH_REFUSAL: &str =
-    "under -fcompat=pdlib or pdlang, a `flush` into a `pipe` that may hold more than one \
+    "under -fcompat=libpd or pdlang, a `flush` into a `pipe` that may hold more than one \
      pending message (Pd sends the newest first, hvcc's queue in slot order) is not lowered";
 
 /// Cycle 74 (w1-fm10, B77 (b)): one atom of a send's EXACT key: a bang, a symbol, a constant float's bits, or a run-time
@@ -294,7 +294,7 @@ impl<'a> QSim<'a> {
         }
     }
 
-    /// Cycle 113 (w2-snapshot, D2): a message into a queue-lowered `snapshot~` under -fcompat=pdlib / pdlang. Pd 0.56-5
+    /// Cycle 113 (w2-snapshot, D2): a message into a queue-lowered `snapshot~` under -fcompat=libpd / pdlang. Pd 0.56-5
     /// (`d_ctl.c:454-500`): the perform routine stores the LAST sample of every tick into the value (here cell `c`,
     /// written by `pdlang_qsnap<k>` at the tick's last sample); a bang outputs the value at once (`outlet_list`, one
     /// float), `set` stores its first atom as a float (none: 0); a float or a list is the main signal inlet's scalar
@@ -1141,7 +1141,7 @@ impl<'a> QSim<'a> {
                 None => Ok(()),
             };
         }
-        // Cycle 115 (w1-envthr, D2): a message into a queue-lowered threshold~ (pdlib / pdlang mode).
+        // Cycle 115 (w1-envthr, D2): a message into a queue-lowered threshold~ (libpd / pdlang mode).
         if let Some(c) = self.thr_cell.get(&node).cloned() {
             return self.pd_thr_msg(n.index, c, inlet, msg, out);
         }

@@ -1,5 +1,5 @@
 //! Cycle 107 (w1-linel, B105 step 3 part 3; docs/DESIGN-pd-ticks.md "Step 3 as built"): `line~` rule L
-//! under `-fcompat=pdlib`. The Rust model `control::PdLine` against the C copies of Pd's `d_ctl.c`
+//! under `-fcompat=libpd`. The Rust model `control::PdLine` against the C copies of Pd's `d_ctl.c`
 //! (`harness/evidence/pdline-cycle107/pdline_model.c`, and cycle 103's `line_model.c` for one ramp from 0),
 //! bit for bit; then the emitted kernel against the model on the static schedule and the run-time queue.
 
@@ -304,7 +304,7 @@ fn pd_mode_static_line_matches_model() {
         };
         let text = static_line(del, &msg);
         let n = 64 * 120;
-        let got = jit_left(&text, CompatMode::Pdlib, sr, bs, n);
+        let got = jit_left(&text, CompatMode::Libpd, sr, bs, n);
         let s = del.map_or(0.0, |d| crate::control::pd_time(0.0, d));
         let want = model_at(sr, n, s, v, ms);
         assert_bits(
@@ -352,7 +352,7 @@ fn pd_mode_static_line_sequences_match_model() {
         #X connect 9 0 10 1;\n";
     for &sr in &[48000.0, 44100.0] {
         let n = 64 * 60;
-        let got = jit_left(text, CompatMode::Pdlib, sr, 64, n);
+        let got = jit_left(text, CompatMode::Libpd, sr, 64, n);
         let tk = |ms: f32| crate::control::pd_effect(crate::control::pd_time(0.0, ms), sr) / 64;
         // del 5's two messages: fan-out order of [del 5]'s outlet is the connect order reversed in
         // Pd? Both orders end at the LAST message sent; read which one from hvcc's own plan is not
@@ -399,7 +399,7 @@ fn hvcc_mode_line_ir_has_no_pd_cells() {
     let text = static_line(Some(10.0), "1 100");
     let h = ir(&text, CompatMode::Hvcc);
     assert!(!h.contains("pdline") && !h.contains("_pdrt") && !h.contains("pddtm"));
-    let p = ir(&text, CompatMode::Pdlib);
+    let p = ir(&text, CompatMode::Libpd);
     assert!(p.contains("pdline0_") && p.contains("line0_pdrt") && p.contains("pddtm"));
 }
 
@@ -425,14 +425,14 @@ fn pd_mode_queue_line_matches_model() {
         #X connect 5 0 6 0;\n\
         #X connect 6 0 7 0;\n\
         #X connect 6 0 7 1;\n";
-    let i = ir(text, CompatMode::Pdlib);
+    let i = ir(text, CompatMode::Libpd);
     assert!(
         i.contains("pdlang_q_run") && i.contains("qpdln"),
         "not the pd queue path"
     );
     for &(sr, bs) in &[(48000.0, 64usize), (44100.0, 37), (32000.0, 480)] {
         let n = 64 * 200;
-        let got = jit_left(text, CompatMode::Pdlib, sr, bs, n);
+        let got = jit_left(text, CompatMode::Libpd, sr, bs, n);
         let mut evs = Vec::new();
         let mut s = 0.0f64;
         for j in 0.. {
@@ -478,7 +478,7 @@ fn pd_mode_queue_line_stop_and_jump_match_model() {
         #X connect 8 0 9 1;\n";
     for &sr in &[48000.0, 44100.0] {
         let n = 64 * 120;
-        let got = jit_left(text, CompatMode::Pdlib, sr, 64, n);
+        let got = jit_left(text, CompatMode::Libpd, sr, 64, n);
         let mut evs = Vec::new();
         let mut s = 0.0f64;
         for j in 0..6 {

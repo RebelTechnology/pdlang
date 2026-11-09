@@ -1,4 +1,4 @@
-//! Cycle 114 (w2-sends, D2): `lower_pd_sends`, Pd's synchronous `;` and `list store` sends under pdlib / pdlang
+//! Cycle 114 (w2-sends, D2): `lower_pd_sends`, Pd's synchronous `;` and `list store` sends under libpd / pdlang
 //! (docs/RESEARCH-pd-host-timing.md section 1 'D'). The delivery itself is tested on the JIT
 //! (slice0 queue_delivery_tests / timed_delivery_tests); these check the rewrite and that hvcc mode is untouched.
 use super::*;
@@ -29,7 +29,7 @@ fn hvcc_mode_unchanged() {
     let p = patch(body, CompatMode::Hvcc);
     assert_eq!(desugar_gui(&p), p);
     // The same patch is rewritten in both Pd modes.
-    for m in [CompatMode::Pdlib, CompatMode::Pdlang] {
+    for m in [CompatMode::Libpd, CompatMode::Pdlang] {
         assert_ne!(desugar_gui(&patch(body, m)), patch(body, m));
     }
 }
@@ -41,7 +41,7 @@ fn hvcc_mode_unchanged() {
 fn remote_parts_follow_their_box() {
     let body = "#X obj 0 0 loadbang;\n#X obj 0 0 t b b;\n#X msg 0 0 1 \\; ra 2 \\; rb 3;\n#X obj 0 0 print L;\n\
                 #X msg 0 0 4;\n#X connect 0 0 1 0;\n#X connect 1 1 2 0;\n#X connect 1 0 4 0;\n#X connect 2 0 3 0;\n";
-    let d = lower_pd_sends(&patch(body, CompatMode::Pdlib));
+    let d = lower_pd_sends(&patch(body, CompatMode::Libpd));
     let n = |i: usize| d.node(i).expect("node");
     assert_eq!(n(2).body, vec!["1".to_string()]);
     // New nodes: 5 [2( 6 [s ra] 7 [3( 8 [s rb].
@@ -89,7 +89,7 @@ fn empty_local_part_and_dollar() {
 fn constant_list_store_send() {
     let body = "#X obj 0 0 loadbang;\n#X msg 0 0 send rx;\n#X obj 0 0 list store 5 0.25;\n\
                 #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
-    let d = lower_pd_sends(&patch(body, CompatMode::Pdlib));
+    let d = lower_pd_sends(&patch(body, CompatMode::Libpd));
     assert_eq!(
         d.node(1).unwrap().body,
         vec!["5".to_string(), "0.25".to_string()]
@@ -98,7 +98,7 @@ fn constant_list_store_send() {
     assert_eq!(d.node(3).unwrap().args, vec![Arg::Sym("rx".into())]);
     assert_eq!(edges(&d), vec![(0, 0, 1, 0), (1, 0, 3, 0)]);
     let dynamic = format!("{}#X msg 0 0 1 2;\n#X connect 3 0 2 1;\n", body);
-    let p = patch(&dynamic, CompatMode::Pdlib);
+    let p = patch(&dynamic, CompatMode::Libpd);
     assert_eq!(lower_pd_sends(&p), p);
     // An empty stored list, or a box that is not exactly `send <symbol>`, is left as well.
     for b in [
@@ -106,7 +106,7 @@ fn constant_list_store_send() {
         "#X obj 0 0 loadbang;\n#X msg 0 0 send 3;\n#X obj 0 0 list store 1;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
         "#X obj 0 0 loadbang;\n#X msg 0 0 get 0;\n#X obj 0 0 list store 1;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
     ] {
-        let p = patch(b, CompatMode::Pdlib);
+        let p = patch(b, CompatMode::Libpd);
         assert_eq!(lower_pd_sends(&p), p, "{}", b);
     }
 }

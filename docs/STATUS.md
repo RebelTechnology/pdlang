@@ -230,7 +230,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | ARM hard-float ABI (AAPCS-VFP, FPv4-SP-D16) | links |
 | `pow~` is an unguarded `powf`: NaN for a negative base to a fraction, inf for 0 to a negative power | PASS |
 
-## Vanilla Pd behaviours (`-fcompat=pdlib` / `pdlang`)
+## Vanilla Pd behaviours (`-fcompat=libpd` / `pdlang`)
 
 | Behaviour | Status |
 |---|---|
