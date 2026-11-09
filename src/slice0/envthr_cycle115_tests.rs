@@ -1,4 +1,4 @@
-//! Cycle 115 (w1-envthr, D2): `env~` / `threshold~` -> control under -fcompat=pdlib / pdlang, Pd 0.56-5's rule S
+//! Cycle 115 (w1-envthr, D2): `env~` / `threshold~` -> control under -fcompat=libpd / pdlang, Pd 0.56-5's rule S
 //! (`docs/RESEARCH-pd-host-timing.md` section 1 'S'): the message leaves at the next tick start (a 0-delay clock set
 //! during `dsp_tick`), `env~` runs Pd's `env_tilde_perform` (window < 1 -> 1024 / 512, the warm-up outputs from the
 //! first tick), `threshold~`'s dead time counts whole ticks, and the tick's clocks run in Pd's DSP order. Expected
@@ -41,7 +41,7 @@ extern "C" fn hook(
     SEEN.with(|s| s.borrow_mut().push((ts, l, t.join(" "))));
 }
 
-const MODES: [pdparse::CompatMode; 2] = [pdparse::CompatMode::Pdlib, pdparse::CompatMode::Pdlang];
+const MODES: [pdparse::CompatMode; 2] = [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang];
 const PARTS: [&[usize]; 4] = [&[64], &[512], &[32], &[37]];
 
 /// The prints of `pd` in `mode` at 48 kHz over `total` samples, `pdlang_process` called with `parts` (cycled).

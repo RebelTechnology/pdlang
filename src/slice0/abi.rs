@@ -359,7 +359,7 @@ pub(super) fn emit_block_loop<'ctx>(
             let bgo = ctx.append_basic_block(func, "ev.go");
             let bdone = ctx.append_basic_block(func, "ev.done");
             let nd = i32t.const_int(cl.ndisp as u64, false);
-            // Cycle 105 (B105 step 3 part 1, -fcompat=pdlib; docs/DESIGN-pd-ticks.md section 3 item 1): Pd's
+            // Cycle 105 (B105 step 3 part 1, -fcompat=libpd; docs/DESIGN-pd-ticks.md section 3 item 1): Pd's
             // sched_tick (m_sched.c:365-390). At a tick start (`now & 63 == 0`) A += TPT, then every pending
             // dispatch with Pd time s < A runs, in table order; at every other sample nothing is delivered.
             let pd_a = if let Some(pdr) = cl.pd {
@@ -1263,7 +1263,7 @@ pub(super) fn emit_ctx_process<'ctx>(
         .filter(|o| !o.pd)
         .find_map(|o| o.f2sc)
         .map(|v| store_const(v.into(), "phs_f2sc"));
-    // Cycle 104 (B105 step 1): a pd-mode signal-rate phasor~'s scale (only under -fcompat=pdlib).
+    // Cycle 104 (B105 step 1): a pd-mode signal-rate phasor~'s scale (only under -fcompat=libpd).
     let f2sc_pd_slot: Option<usize> = oscs
         .iter()
         .filter(|o| o.pd)

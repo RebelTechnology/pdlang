@@ -11,7 +11,7 @@
 //! `keep-loops` (LLVM's late `no-keep-loops` merged the scan's outer loop header into its inner one:
 //! FascinationMachineI 64 -> 95 ns/sample) and `no-speculate-blocks` (it turned the scan's rarely
 //! taken "earliest event so far" branch into selects, a loop-carried compare + cmov chain:
-//! FascinationMachineIII in pdlib mode 106 -> 212 ns/sample). Regenerate them with
+//! FascinationMachineIII in libpd mode 106 -> 212 ns/sample). Regenerate them with
 //! `gen_pipelines.sh` + `splice_pipelines.py` there when LLVM changes.
 //!
 //! The `TargetMachine` passed in must be the one the module is then emitted with, so the pipeline

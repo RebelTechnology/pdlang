@@ -682,7 +682,7 @@ fn pd_env_base(q: &crate::control::QueuePlan, lay: &QLayout, k: usize) -> usize 
     env_words(q, lay, k).0
 }
 
-/// Cycle 115 (w1-envthr, D2): `pdlang_env_init<k>(base)` in pdlib / pdlang mode, Pd 0.56-5's `env_tilde_new`
+/// Cycle 115 (w1-envthr, D2): `pdlang_env_init<k>(base)` in libpd / pdlang mode, Pd 0.56-5's `env_tilde_new`
 /// (`d_ctl.c:621-650`) as libpd builds it (`-ffast-math -O3`, disassembled, RESULTS.md): `x_phase = 0`, `x_sumbuf` 0,
 /// `r = 1.0 / npoints`, `x_buf[i] = (float)((1.0 - cos((double) i * (6.28318 * r))) * r)` for i < npoints (the
 /// constant `2 * 3.14159` folded in double; gcc's reciprocal for `/ npoints`), then 64 zeros (INITVSTAKEN).
@@ -862,7 +862,7 @@ pub(super) fn pd_queue_now<'ctx>(
     q_pd_set_time(builder, base, lay, kv, s);
 }
 
-/// Cycle 115 (w1-envthr, D2): `pdlang_env<k>(base, x, ts)` in pdlib / pdlang mode, called once per sample after its
+/// Cycle 115 (w1-envthr, D2): `pdlang_env<k>(base, x, ts)` in libpd / pdlang mode, called once per sample after its
 /// signal with `ts` = the sample + 1. It stores `x` into the tick's input; at the tick's last sample it runs Pd
 /// 0.56-5's `env_tilde_perform` for the 64-sample block (`d_ctl.c:654-690`) in the order libpd's build computes it
 /// (`-ffast-math -O3`, SSE: per window slot four lane sums `a_l += (in[63 - i] * in[63 - i]) * buf[count + i]` over

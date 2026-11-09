@@ -354,7 +354,7 @@ pub(super) fn eval_node<'ctx>(
                 .unwrap()
                 .into_int_value();
             if module.get_global_metadata_size(PD_NOISE_MD) > 0 {
-                // Cycle 106 (B105 step 5, -fcompat=pdlib): Pd's d_osc.c noise_perform (lines 392-396):
+                // Cycle 106 (B105 step 5, -fcompat=libpd): Pd's d_osc.c noise_perform (lines 392-396):
                 //   out = (float)((val & 0x7fffffff) - 0x40000000) * 2^-30   (sitofp rounds to nearest)
                 //   val = val * 435898247 + 382842987                        (int, wrapping)
                 // The sample is taken from the state BEFORE the update (hvcc's after it).
@@ -489,7 +489,7 @@ pub(super) fn eval_node<'ctx>(
             let o = &oscs[*i];
             let f2sc = o.f2sc.expect("signal-frequency osc~ slot has f2sc");
             if o.pd {
-                // Cycle 105 (B105 step 2, -fcompat=pdlib): Pd's osc~ (d_osc.h OSCPERF): out = the
+                // Cycle 105 (B105 step 2, -fcompat=libpd): Pd's osc~ (d_osc.h OSCPERF): out = the
                 // table lerp at the phase; phase += in * conv on the 2^-32 grid (step 1's rule;
                 // f2sc is pd_conv32 on a pd slot).
                 // The step is on Pd's 2^-43-cycle grid (kernels.rs PD_OSC_WORDS): x43 = (in * f2sc)
@@ -561,7 +561,7 @@ pub(super) fn eval_node<'ctx>(
             let o = &oscs[*i];
             let f2sc = o.f2sc.expect("signal-rate phasor~ slot has f2sc");
             if o.pd {
-                // Cycle 104 (B105 step 1, -fcompat=pdlib): Pd's d_osc.c phasor_perform: out = the
+                // Cycle 104 (B105 step 1, -fcompat=libpd): Pd's d_osc.c phasor_perform: out = the
                 // phase rounded to the nearest float; dphase += in * conv, rounded to the 2^-32 grid.
                 let phase = builder
                     .build_load(i32t, o.phase_ptr, "pdphs_phase")
@@ -752,7 +752,7 @@ pub(super) fn eval_node<'ctx>(
         Signal::Fma(..)
             if module.get_global(PD_COSTAB).is_some() && cos_expansion_input(sig).is_some() =>
         {
-            // Cycle 105 (B105 step 2, -fcompat=pdlib): a vanilla cos~ (the root of
+            // Cycle 105 (B105 step 2, -fcompat=libpd): a vanilla cos~ (the root of
             // `cos_expansion`) is Pd's table lookup of its input, not hvcc's series.
             let input = cos_expansion_input(sig).expect("checked by the guard");
             let x = eval_node(

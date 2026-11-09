@@ -1,7 +1,7 @@
 use super::hvcc_test::parse_patch_file;
 use super::*;
 
-/// hvcc mode (rule D112): these tests check hvcc's signal -> control rules; cycle 113's pdlib / pdlang `snapshot~`
+/// hvcc mode (rule D112): these tests check hvcc's signal -> control rules; cycle 113's libpd / pdlang `snapshot~`
 /// is tested in slice0/timed_delivery_tests.rs.
 fn build(text: &str) -> Result<Option<ControlPlan>, String> {
     let p =

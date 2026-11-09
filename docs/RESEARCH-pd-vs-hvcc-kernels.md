@@ -50,7 +50,7 @@ sample for sample.
     (160 Hz @44.1k) → 28.66, all as measured.
   - When both steps truncate the same way (300 Hz @44.1k, 100 Hz @48k), only the output rounding remains (~138 dB).
   - Otherwise the step difference is a slow phase drift: 81-112 dB over 1 s, growing with frequency.
-- **pdlib mode sketch:** keep a double phase (or a uint32 phase with Pd's step: `nearbyint((float)(f*(float)(1/sr))
+- **libpd mode sketch:** keep a double phase (or a uint32 phase with Pd's step: `nearbyint((float)(f*(float)(1/sr))
   * 2^32)` per sample). Output the phase rounded to nearest float, which can be 1.0f exactly, as Pd does. State:
   8 B instead of 4. Cost: one float multiply and one double add per sample. On Cortex-M4 (no double FPU) use the
   uint32 form. That form is exact when f/sr >= 2^-9; below that, ties may round differently (C, unmeasured).
@@ -69,7 +69,7 @@ sample for sample.
   66.55 dB, hvcc's `cos~` series 122.6 dB. The model gives `osc~` 440 / 880 / 731 = 66.53 / 66.28 / 66.56 dB vs
   Pd, which are the libpd numbers, and `cos~` 117.42 dB (= k_cos110). With Pd's own phase driving hvcc's polynomial
   the result is still 66.56 dB, so the `osc~` gap is the polynomial alone; the phase is negligible next to it.
-- **pdlib mode sketch:** Pd's table plus linear interpolation for both objects: 8.2 KB of floats (built at init into
+- **libpd mode sketch:** Pd's table plus linear interpolation for both objects: 8.2 KB of floats (built at init into
   RAM, or as rodata; on OWL flash it counts against G4's `.text`). Per sample: an index, two loads and one
   multiply-add, about what the polynomial costs. This replaces the polynomial that D-OP1 says to keep. B105 asks for
   exactly that under the pd switch, but the operator should confirm that the hvcc mode keeps the polynomial.
@@ -89,7 +89,7 @@ sample for sample.
   applies it at 36000. All 32 samples with error > 1e-3 are in 35968..35999. This is Pd's scheduler (messages run
   between DSP ticks), not `line~`. Every control-to-signal path (`sig~`, `line~`, frequency and phase inlets) sees
   messages at 64-sample granularity in Pd.
-- **pdlib mode sketch:** round a message's effect time down to a multiple of 64 samples from time 0 (independent of
+- **libpd mode sketch:** round a message's effect time down to a multiple of 64 samples from time 0 (independent of
   the host block size), and give `line~` Pd's whole-block ramp. No run-time state; a plan-time rule.
 
 ## delread~ / delwrite~ (A)
@@ -114,7 +114,7 @@ sample for sample.
   `osc~` level (`k_j17_1998`). So the 49.32 dB = the one-sample offset (mostly at the onset) plus the polynomial.
 - The full-length row (7.32 dB) is an hvcc defect, which pdlang inherits. Its mechanism (`head - size` wraps to
   `head`) is a hypothesis; the zero delay itself is measured.
-- **pdlib mode sketch:** round half up; a buffer of round4(len) + 64 so the full length is reachable; a minimum delay
+- **libpd mode sketch:** round half up; a buffer of round4(len) + 64 so the full length is reachable; a minimum delay
   of 0 or 64 by Pd's DSP order. Which order gives which minimum is measured on two probes only, and the rule is not
   derived (C). No run-time cost beyond up to 68 more floats per line.
 
@@ -131,7 +131,7 @@ sample for sample.
    about D-OP1 for the hvcc mode.
 3. Message timing: control messages take effect at 64-sample tick starts. `line~` ramps over whole 64-sample blocks
    from the next tick.
-4. `delread~`: round-half-up delays, a full-length delay reachable, Pd's minimum delay (0 / 64). pdlib mode should
+4. `delread~`: round-half-up delays, a full-length delay reachable, Pd's minimum delay (0 / 64). libpd mode should
    also accept 0 ms, which pdlang refuses today.
 5. `noise~`: Pd's generator (from cycle 102).
 

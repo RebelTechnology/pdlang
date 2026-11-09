@@ -25,7 +25,7 @@ VERDICT = re.compile(r"(: (PASS|FAIL)\b|tier: (PASS|FAIL)|SWEEP (PASS|FAIL)|^tes
                      # the gated pdref leg of `full` (cycle 111): per mode held / fell / still-low, its rows, time
                      r"^pdref-baseline mode=|^pdref gate wall time )")
 # a pdcheck crash line (cycle 106): `<patch> crash <compat> <emit>: <first panic line>`, or a missing patch
-PDCHECK = re.compile(r"^\S+ (crash (pdlib|pdlang|hvcc) (drv|mul|ctx): |MISSING \()")
+PDCHECK = re.compile(r"^\S+ (crash (libpd|pdlang|hvcc) (drv|mul|ctx): |MISSING \()")
 # a row the gated pdref leg failed on (harness/pdref_baseline.py, cycle 111)
 PDREF_ROW = re.compile(r"^(FELL|MISSING) +\S+: ")
 TEST_FAIL = re.compile(r"^test \S+ \.\.\. FAILED")
@@ -76,12 +76,12 @@ def self_test():
                    "  intra-pd: 250 rows rendered N>=2 times", "pdref wall time: 15.6 s",
                    "pdref: 250 renders (report-only, no verdict)", "pdref tier wall time: 40 s",
                    "", "=== pdref tier: done (report-only) ==="]
-    gated = ["=== pdref gate (pdlib): harness/pdref.py --pdlang-arg=-fcompat=pdlib vs pdref-pd.json ===",
+    gated = ["=== pdref gate (libpd): harness/pdref.py --pdlang-arg=-fcompat=libpd vs pdref-pd.json ===",
              "FELL   m1_osc@48000: >=90 (inf dB) -> 60-90 (70.00 dB)",
              "MISSING m2_gone: <60 (10.00 dB) in the baseline, no row in the current report",
              "IMPROVED m3: <60 (1.00 dB) -> inf (inf dB)",
-             "pdref-baseline mode=pdlib: held=193 improved=1 fell=1 listed=0 still-low=54 new=0 missing=1",
-             "RESULT: FAIL (1 row(s) ...)", "pdref gate wall time (pdlib): 41 s",
+             "pdref-baseline mode=libpd: held=193 improved=1 fell=1 listed=0 still-low=54 new=0 missing=1",
+             "RESULT: FAIL (1 row(s) ...)", "pdref gate wall time (libpd): 41 s",
              "x.pd crash pdlang mul: exit 101: boom"]
     checks = [
         ("a finished report-only pdref run is summarised, not a false alarm",
@@ -91,8 +91,8 @@ def self_test():
          ["no verdict lines found", "verbatim_test-osc"]),
         ("the gated pdref leg: its counts, failing rows and time, per mode",
          summarise(gated),
-         ["FELL   m1_osc@48000:", "MISSING m2_gone:", "pdref-baseline mode=pdlib: held=193",
-          "RESULT: FAIL", "pdref gate wall time (pdlib): 41 s", "x.pd crash pdlang mul: exit 101: boom"],
+         ["FELL   m1_osc@48000:", "MISSING m2_gone:", "pdref-baseline mode=libpd: held=193",
+          "RESULT: FAIL", "pdref gate wall time (libpd): 41 s", "x.pd crash pdlang mul: exit 101: boom"],
          ["IMPROVED m3"]),
         ("an empty or cut-off log still says so", summarise(["=== cargo build ===", "Compiling x"]),
          ["(no verdict lines found"], []),

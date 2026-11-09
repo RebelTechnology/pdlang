@@ -58,7 +58,7 @@ fn main() -> ExitCode {
 /// `render-emit-*` command; the public `--help` is `driver::opts::HELP`).
 fn usage() -> String {
     "usage: pdlang <command> <file.pd> <out.o> [out.ll] [--noise-seed s1[,s2..]] \
-     [--max-sample-rate <hz>] [-fcompat=hvcc|pdlib]\n\
+     [--max-sample-rate <hz>] [-fcompat=hvcc|libpd]\n\
      \x20      pdlang --version\n\
      commands:\n\
      \x20 render-emit-mul        pdlang_render module, native object\n\
@@ -259,7 +259,7 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
             return EXIT_USAGE;
         }
     };
-    // Cycle 104 (B105 step 1): `-fcompat=pdlib|hvcc`, anywhere in the argv, as the public driver.
+    // Cycle 104 (B105 step 1): `-fcompat=libpd|hvcc`, anywhere in the argv, as the public driver.
     let (args, compat) = match split_compat(&args) {
         Ok(v) => v,
         Err(e) => {
@@ -425,7 +425,7 @@ fn split_max_sample_rate(args: &[String], default: u32) -> Result<(Vec<String>, 
     Ok((out, sr.unwrap_or(default)))
 }
 
-/// Cycle 104 (B105 step 1): strip `-fcompat=<hvcc|pdlib|pdlang>` (cycle 110: renamed from `pd`) from the argv (the public driver's spelling;
+/// Cycle 104 (B105 step 1): strip `-fcompat=<hvcc|libpd|pdlang>` (cycle 110: renamed from `pd`) from the argv (the public driver's spelling;
 /// given at most once). Absent: `pdlang` (cycle 112, D1). A bad value or a repeat is a usage error naming it.
 fn split_compat(args: &[String]) -> Result<(Vec<String>, pdparse::CompatMode), String> {
     let mut rest = Vec::with_capacity(args.len());
@@ -556,10 +556,10 @@ mod tests {
     /// a bad value or a repeat is a usage error (exit 2).
     #[test]
     fn fcompat_is_stripped_from_render_argv() {
-        let a = argv(&["render-emit-mul", "x.pd", "-fcompat=pdlib", "y.o"]);
+        let a = argv(&["render-emit-mul", "x.pd", "-fcompat=libpd", "y.o"]);
         let (rest, c) = split_compat(&a).unwrap();
         assert_eq!(rest, argv(&["render-emit-mul", "x.pd", "y.o"]));
-        assert_eq!(c, pdparse::CompatMode::Pdlib);
+        assert_eq!(c, pdparse::CompatMode::Libpd);
         // Cycle 111 (D1 step 2): pdlang, on both render commands.
         for cmd in ["render-emit-mul", "render-emit-ctx"] {
             let (rest, c) = split_compat(&argv(&[cmd, "-fcompat=pdlang", "x.pd", "y.o"])).unwrap();
@@ -570,12 +570,12 @@ mod tests {
         assert_eq!(c, pdparse::CompatMode::Pdlang); // cycle 112 (D1)
         let e = split_compat(&argv(&["render-emit-mul", "-fcompat=pdx"])).unwrap_err();
         assert!(e.contains("invalid value 'pdx' in '-fcompat=pdx'"), "{}", e);
-        let e = split_compat(&argv(&["-fcompat=pdlib", "-fcompat=hvcc"])).unwrap_err();
+        let e = split_compat(&argv(&["-fcompat=libpd", "-fcompat=hvcc"])).unwrap_err();
         assert!(e.contains("given more than once"), "{}", e);
-        // Cycle 110 (D1 step 1): the old spelling `pd` is refused and names `pdlib`.
+        // Cycle 110 (D1 step 1): the old spelling `pd` is refused and names `libpd`.
         let e = split_compat(&argv(&["render-emit-mul", "x.pd", "-fcompat=pd"])).unwrap_err();
-        assert!(e.contains("it was renamed 'pdlib'"), "{}", e);
-        assert!(e.contains("hvcc, pdlib and pdlang (the default)"), "{}", e);
+        assert!(e.contains("it was renamed 'libpd'"), "{}", e);
+        assert!(e.contains("hvcc, libpd and pdlang (the default)"), "{}", e);
         assert_eq!(
             run(&argv(&["render-emit-mul", "x.pd", "y.o", "-fcompat=bad"])),
             EXIT_USAGE

@@ -979,7 +979,7 @@ pub(super) fn q_bp_target(p: &Patch, n: &Node) -> bool {
         })
 }
 
-/// Cycle 115 (w1-envthr, D2): an `env~` / `threshold~` box, whose outlets carry messages (pdlib / pdlang mode queue).
+/// Cycle 115 (w1-envthr, D2): an `env~` / `threshold~` box, whose outlets carry messages (libpd / pdlang mode queue).
 pub(super) fn pd_sigctl_src(s: &Node) -> bool {
     s.kind == NodeKind::Object && matches!(s.name.as_str(), "env~" | "threshold~")
 }
@@ -995,7 +995,7 @@ pub(super) fn q_sig_target_c62(p: &Patch, n: &Node) -> bool {
     // signal binop's control inlet, or a user's `sig~`) a queue-lowered `snapshot~` is a CONTROL source: its float is a message
     // scheduled for the next sample (`__hv_sample_f`), which the queue delivers to the var's cell like any other message.
     let snap_ctl = n.name == "sig~";
-    // Cycle 115 (w1-envthr, D2): in pdlib / pdlang mode an `env~` / `threshold~` outlet is a CONTROL source too (Pd's
+    // Cycle 115 (w1-envthr, D2): in libpd / pdlang mode an `env~` / `threshold~` outlet is a CONTROL source too (Pd's
     // message, delivered at the next tick start by the queue).
     let pd = p.compat.follows_pd();
     let is_sig = |e: &Edge| {
@@ -1339,7 +1339,7 @@ pub(crate) fn pd_float_to_int(v: f64) -> i32 {
 /// Cycle 115 (w1-envthr, D2): `env~`'s window / period as vanilla Pd 0.56-5 builds them (`env_tilde_new`,
 /// `d_ctl.c:621-632`): `npoints = (int) arg 1`, below 1 -> 1024; `period = (int) arg 2`, below 1 -> `npoints / 2`,
 /// then at least `npoints / MAXOVERLAP + 1` (MAXOVERLAP 32). A period above the window is kept (Pd allows it).
-/// Used in pdlib and pdlang mode; hvcc mode keeps [`env_args`].
+/// Used in libpd and pdlang mode; hvcc mode keeps [`env_args`].
 pub fn pd_env_args(n: &Node) -> Result<(u32, u32), String> {
     let arg = |k: usize| -> Result<i32, String> {
         match n.args.get(k) {
@@ -1374,7 +1374,7 @@ pub fn pd_env_args(n: &Node) -> Result<(u32, u32), String> {
 }
 
 /// Cycle 64 (B70): [`param_coupling_ok`] that also admits an edge out of a [`q_env_source`] `env~` into a control
-/// object (its message enters the run-time queue). Cycle 115 (w1-envthr, D2): in pdlib / pdlang mode also into a
+/// object (its message enters the run-time queue). Cycle 115 (w1-envthr, D2): in libpd / pdlang mode also into a
 /// queue-driven signal object's control inlet (a [`q_sig_target`], e.g. `env~ -> sig~`), as Pd sends it.
 fn param_coupling_c64(patch: &Patch) -> bool {
     let pd = patch.compat.follows_pd();
@@ -1401,7 +1401,7 @@ fn param_coupling_c64(patch: &Patch) -> bool {
         })
 }
 
-/// Cycle 115 (w1-envthr, D2): a `threshold~` the pdlib / pdlang-mode run-time queue lowers: at least one SIGNAL edge
+/// Cycle 115 (w1-envthr, D2): a `threshold~` the libpd / pdlang-mode run-time queue lowers: at least one SIGNAL edge
 /// into inlet 0 and only signals there (Pd's scalar `x_f` beside no signal is not modelled); messages only into
 /// inlet 1 from control objects; at least one edge out. Never in hvcc mode (its threshold~ keeps the timed path).
 pub(super) fn q_thr_source(p: &Patch, n: &Node) -> bool {
@@ -1453,7 +1453,7 @@ pub(super) fn c64_queue_entry(patch: &Patch) -> bool {
         .iter()
         .filter(|n| n.kind == NodeKind::Object && n.name == "env~")
         .collect();
-    // Cycle 115 (w1-envthr, D2): in pdlib / pdlang mode a patch whose every connected `threshold~` is a
+    // Cycle 115 (w1-envthr, D2): in libpd / pdlang mode a patch whose every connected `threshold~` is a
     // [`q_thr_source`] enters too (with or without an env~); hvcc mode: no threshold~ takes this entry.
     let thrs: Vec<&Node> = patch
         .nodes
@@ -1492,7 +1492,7 @@ pub fn random_boxes(patch: &Patch) -> Vec<usize> {
 /// (`cRandom_init`: `state = seed != 0 ? seed : 1`, an int into a hv_uint32_t, quotes [R4]); empty
 /// without seeds. A seed count other than the box count, or a seed outside C's int, is an error.
 ///
-/// Cycle 116 (w1-pdrandom, D2): under `-fcompat=pdlib` / `pdlang` every box gets its state, Pd's `x_state`:
+/// Cycle 116 (w1-pdrandom, D2): under `-fcompat=libpd` / `pdlang` every box gets its state, Pd's `x_state`:
 /// without seeds, the rank-k box (file order = Pd's creation order, as noise~'s cycle-106 rule) starts at
 /// [`pd_random_init_state`]`(k)` (a fresh Pd process); with `--random-seed` (the same count rule) seed k is box k's
 /// raw state, as Pd's `seed` sets it (an int or unsigned int, kept modulo 2^32).

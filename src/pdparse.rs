@@ -181,14 +181,14 @@ pub struct Patch {
     /// the harness from hvcc's own C, as `--noise-seed`). `None` (every earlier path): no seed is known
     /// and an unseeded `random` output keeps its cycle-47 refusal.
     pub random_seeds: Option<Vec<i64>>,
-    /// Cycle 104 (B105 step 1, docs/DESIGN-compat.md): the `-fcompat=pdlib|hvcc` switch, carried to
+    /// Cycle 104 (B105 step 1, docs/DESIGN-compat.md): the `-fcompat=libpd|hvcc` switch, carried to
     /// the lowering as one value. `Pdlang` is the default since cycle 112 (D1); `Hvcc` is the output
     /// every cycle before 104 produced.
     pub compat: CompatMode,
 }
 
 /// Cycle 104 (B105, PLAN D110): which reference a pd-vs-hvcc behaviour difference follows.
-/// The public driver's and the internal render commands' `-fcompat=pdlib|hvcc`. Not the parser's
+/// The public driver's and the internal render commands' `-fcompat=libpd|hvcc`. Not the parser's
 /// `pdtree::Compat` (a separate, internal axis).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum CompatMode {
@@ -197,8 +197,8 @@ pub enum CompatMode {
     Hvcc,
     /// Vanilla Pd 0.56-5's kernels and rules, exactly (operator decision K2; cycle 110 renamed it
     /// from `Pd`, `-fcompat=pd`).
-    Pdlib,
-    /// Cycle 111 (D1 step 2, operator decision K2): pdlib's kernels and rules, except the faster kernels
+    Libpd,
+    /// Cycle 111 (D1 step 2, operator decision K2): libpd's kernels and rules, except the faster kernels
     /// listed in [`PDLANG_DEVIATIONS`] (each virtually indistinguishable from libpd, measured in
     /// docs/DESIGN-compat.md "pdlang-mode deviations"). Cycle 113: one deviation, `osc-1word`.
     /// Cycle 112 (D1): the default (no `-fcompat=`).
@@ -206,7 +206,7 @@ pub enum CompatMode {
     Pdlang,
 }
 
-/// Cycle 111 (D1 step 2): one pdlang-mode deviation from pdlib, a faster kernel that stays virtually
+/// Cycle 111 (D1 step 2): one pdlang-mode deviation from libpd, a faster kernel that stays virtually
 /// indistinguishable from libpd. `name` is the deviation name used in docs/DESIGN-compat.md and in the
 /// pdref gate's deviations file (`<row> <deviation-name> <reason>`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -217,7 +217,7 @@ pub struct Deviation {
     pub kernel: &'static str,
 }
 
-/// Cycle 111 (D1 step 2): the one table of pdlang-mode deviations from pdlib. A deviation is added
+/// Cycle 111 (D1 step 2): the one table of pdlang-mode deviations from libpd. A deviation is added
 /// here as one entry and queried with [`CompatMode::deviates`].
 /// Cycle 113: `osc-1word` (operator decision K1, escalation E1 answered option B): osc~ keeps a
 /// 1-word (32-bit) phase and hvcc's step `(int)(in * f2sc)` with Pd's table and lerp; it drifts
@@ -228,20 +228,20 @@ pub const PDLANG_DEVIATIONS: &[Deviation] = &[Deviation {
 }];
 
 impl CompatMode {
-    /// Parse the value of `-fcompat=<v>`: `hvcc`, `pdlib` or `pdlang`; anything else (the old `pd` too) is `None`.
+    /// Parse the value of `-fcompat=<v>`: `hvcc`, `libpd` or `pdlang`; anything else (the old `pd` too) is `None`.
     pub fn parse(v: &str) -> Option<CompatMode> {
         match v {
-            "pdlib" => Some(CompatMode::Pdlib),
+            "libpd" => Some(CompatMode::Libpd),
             "pdlang" => Some(CompatMode::Pdlang),
             "hvcc" => Some(CompatMode::Hvcc),
             _ => None,
         }
     }
 
-    /// Cycle 111 (D1 step 2): whether this mode follows vanilla Pd's kernels and rules (pdlib and
-    /// pdlang). Where pdlang departs from pdlib, the site asks [`CompatMode::deviates`] as well.
+    /// Cycle 111 (D1 step 2): whether this mode follows vanilla Pd's kernels and rules (libpd and
+    /// pdlang). Where pdlang departs from libpd, the site asks [`CompatMode::deviates`] as well.
     pub fn follows_pd(self) -> bool {
-        matches!(self, CompatMode::Pdlib | CompatMode::Pdlang)
+        matches!(self, CompatMode::Libpd | CompatMode::Pdlang)
     }
 
     /// Cycle 111 (D1 step 2): whether the pdlang-mode deviation `name` is on in this mode: only in
@@ -1272,16 +1272,17 @@ pub fn dump(patch: &Patch) -> String {
 mod tests {
     use super::*;
 
-    /// Cycle 111 (D1 step 2): three modes; pdlang follows Pd like pdlib, with an empty deviation table.
+    /// Cycle 111 (D1 step 2): three modes; pdlang follows Pd like libpd, with an empty deviation table.
     #[test]
     fn compat_modes_and_deviation_table() {
         assert_eq!(CompatMode::parse("hvcc"), Some(CompatMode::Hvcc));
-        assert_eq!(CompatMode::parse("pdlib"), Some(CompatMode::Pdlib));
+        assert_eq!(CompatMode::parse("libpd"), Some(CompatMode::Libpd));
         assert_eq!(CompatMode::parse("pdlang"), Some(CompatMode::Pdlang));
         assert_eq!(CompatMode::parse("pd"), None);
+        assert_eq!(CompatMode::parse("pdlib"), None); // rename: keep (B121: the old name, no alias)
         assert_eq!(CompatMode::default(), CompatMode::Pdlang); // cycle 112 (D1)
         assert!(!CompatMode::Hvcc.follows_pd());
-        assert!(CompatMode::Pdlib.follows_pd());
+        assert!(CompatMode::Libpd.follows_pd());
         assert!(CompatMode::Pdlang.follows_pd());
         // Cycle 113: one deviation, osc-1word (E1 option B), on only in pdlang mode.
         assert_eq!(
@@ -1292,9 +1293,9 @@ mod tests {
             }]
         );
         assert!(CompatMode::Pdlang.deviates("osc-1word"));
-        assert!(!CompatMode::Pdlib.deviates("osc-1word"));
+        assert!(!CompatMode::Libpd.deviates("osc-1word"));
         assert!(!CompatMode::Hvcc.deviates("osc-1word"));
-        for m in [CompatMode::Hvcc, CompatMode::Pdlib, CompatMode::Pdlang] {
+        for m in [CompatMode::Hvcc, CompatMode::Libpd, CompatMode::Pdlang] {
             assert!(!m.deviates("osc1word"));
         }
     }

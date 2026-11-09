@@ -402,7 +402,7 @@ fn a_parameter_armed_snapshot_runs_on_the_queue() {
     let p = parse_patch(&pd).unwrap();
     assert!(q_snap_node(&p, p.node(2).unwrap()));
     assert!(param_coupling_ok_c67(&p) && !param_coupling_ok(&p));
-    // hvcc mode (rule D112): the armed cell; cycle 113's pdlib / pdlang snapshot~ outputs at once (below).
+    // hvcc mode (rule D112): the armed cell; cycle 113's libpd / pdlang snapshot~ outputs at once (below).
     let q = ControlPlan::build(&insert_binop_vars(&crate::pdparse::hvcc_mode(
         parse_patch(&pd).unwrap(),
     )))
@@ -429,10 +429,10 @@ fn a_parameter_armed_snapshot_runs_on_the_queue() {
     );
     let e = build_queue(&insert_binop_vars(&parse_patch(&env).unwrap())).unwrap_err();
     assert!(e.contains(QUEUE_SNAP_ENV_REFUSAL), "{}", e);
-    // Cycle 113 (w2-snapshot, D2): pdlang (the default) and pdlib: no armed store; the message loads the value cell and
+    // Cycle 113 (w2-snapshot, D2): pdlang (the default) and libpd: no armed store; the message loads the value cell and
     // prints it in the same body (Pd's bang outputs at once, `d_ctl.c:480-483`). The parameter's float is the main
     // signal inlet's scalar in Pd: no output and no store; a bang (a `b` in front) loads the cell.
-    for mode in [CompatMode::Pdlang, CompatMode::Pdlib] {
+    for mode in [CompatMode::Pdlang, CompatMode::Libpd] {
         let mut pp = parse_patch(&pd).unwrap();
         pp.compat = mode;
         let q = ControlPlan::build(&insert_binop_vars(&pp))
@@ -455,7 +455,7 @@ fn a_parameter_armed_snapshot_runs_on_the_queue() {
             "#X connect 0 0 2 0;\n",
             "#X connect 0 0 5 0;\n#X connect 5 0 2 0;\n",
         );
-    for mode in [CompatMode::Pdlang, CompatMode::Pdlib] {
+    for mode in [CompatMode::Pdlang, CompatMode::Libpd] {
         let mut pp = parse_patch(&bpd).unwrap();
         pp.compat = mode;
         let q = ControlPlan::build(&insert_binop_vars(&pp))

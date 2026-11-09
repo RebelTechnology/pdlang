@@ -1,4 +1,4 @@
-//! Cycle 117 (w2-pdmetro, D2): Pd 0.56-5's `metro` and `timer` under `-fcompat=pdlib` / `pdlang`, from pure-data
+//! Cycle 117 (w2-pdmetro, D2): Pd 0.56-5's `metro` and `timer` under `-fcompat=libpd` / `pdlang`, from pure-data
 //! commit f009fd8d `src/x_time.c` (cited per item; evidence `harness/evidence/pdmetro-cycle117/RESULTS.md`). hvcc mode
 //! keeps hvcc's `libs/pd/metro.pd` / `timer.pd` ([`super::libs`]) unchanged.
 //!
