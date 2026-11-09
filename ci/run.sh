@@ -402,12 +402,19 @@ full () {
 }
 
 # bench tier: MEASUREMENT (cycle 5). Not a pass/fail gate.
+# Cycle 115 (D3): harness/bench_pd.py (hvcc speed patches + kernel rows) and harness/bench_fm.py (FascinationMachine
+# I-V), each pdlang mode vs hvcc -O2 and libpd, thumbv7em .text, on a release pdlang; logs / json in
+# $KIROCREW_SCRATCH/bench/. Fails only on a harness error, never on a number. BENCH_ARGS: extra options for both.
 bench () {
   versions
-  say "bench tier: native cycles/sample (pdlang vs hvcc) — MEASUREMENT, not a claim"
-  bash "$HARNESS/bench.sh" "${BENCH_WARMUP:-50}" "${BENCH_REPS:-200}" \
-    || fail "benchmark harness error"
-  say "bench tier: done (raw numbers above — no perf claim, C6)"
+  say "bench tier: bench_pd.py + bench_fm.py (pdlang hvcc/pdlib/pdlang mode vs hvcc -O2 and libpd) — MEASUREMENT, not a claim"
+  cargo build --release -q || fail "cargo build --release failed"
+  local rbin="$CARGO_TARGET_DIR/release/pdlang"
+  # shellcheck disable=SC2086
+  python3 "$HARNESS/bench_pd.py" --bin "$rbin" ${BENCH_ARGS:-} || fail "bench_pd.py harness error"
+  # shellcheck disable=SC2086
+  python3 "$HARNESS/bench_fm.py" --bin "$rbin" ${BENCH_ARGS:-} || fail "bench_fm.py harness error"
+  say "bench tier: done (raw numbers above and in $KIROCREW_SCRATCH/bench/ — no perf claim, C6)"
 }
 
 # sweep tier (cycle 32, BACKLOG B12 / Plan R14): the committed re-proof sweep.
