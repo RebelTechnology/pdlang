@@ -111,11 +111,11 @@ fn pd_ref(x: &[f32], dms: &[f32], sr: f32, wms: f32, writer_first: bool) -> Vec<
             }
             let bp = bp as usize;
             let (d, c, b, a) = (buf[bp - 3], buf[bp - 2], buf[bp - 1], buf[bp]);
+            // the interpolation as libpd's GCC -O3 -ffast-math build computes it (libpd-sigvd_perform.objdump.txt)
             let cminusb = c - b;
-            let h = (d - a - 3.0f32 * cminusb) * frac + (d + 2.0f32 * a - 3.0f32 * b);
-            let y = b as f64
-                + frac as f64
-                    * (cminusb as f64 - 0.1666667f32 as f64 * (1.0 - frac as f64) * h as f64);
+            let nh = ((cminusb * 3.0f32 + (a - d)) * frac - (a + a)) + (b * 3.0f32 - d);
+            let k = (1.0 - frac as f64) * 0.1666667f32 as f64;
+            let y = b as f64 + frac as f64 * (nh as f64 * k + cminusb as f64);
             out[t0 + i] = y as f32;
         }
         if !writer_first {

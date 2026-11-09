@@ -823,7 +823,8 @@ pub(super) fn pd_head_ir<'ctx>(
 }
 
 /// Cycle 117 (w1-pdvd, D2): one output sample of a pd-mode `vd~` / `delread4~`, Pd 0.56-5's `sigvd_perform`
-/// (d_delay.c:342-391) with `n` = 64, op for op in float32 except where the C promotes to double (`1.-frac`):
+/// (d_delay.c:342-391) with `n` = 64, in float32 except where the C promotes to double (`1.-frac`), and with the
+/// interpolation's float part in the order libpd's GCC `-ffast-math` build evaluates it (see the body):
 ///
 ///   delsamps = sr * in - zerodel;  !(delsamps >= 1.00001f) -> 1.00001f;  > limit -> limit
 ///   delsamps += fn  (fn = n - 1 - i, i = the sample's index in the block);  idelsamps = (int) delsamps
@@ -933,34 +934,34 @@ pub(super) fn pd_vd_ir<'ctx>(
         b.build_load(f32t, ptr, &nm(t)).unwrap().into_float_value()
     };
     let (va, vb, vc, vd) = (ld(ai, "a"), ld(bi, "b"), ld(ci, "c"), ld(di, "d"));
+    // The float part as libpd's GCC 13.3 `-O3 -ffast-math` build evaluates it (the reassociated `nh` = -h; evidence
+    // harness/evidence/pdvd-cycle117/libpd-sigvd_perform.objdump.txt): nh = ((3 * cminusb + (a - d)) * frac - (a +
+    // a)) + (3 * b - d), then y = b + frac * (cminusb + k * nh), k = (1 - frac) * 0.1666667f, in double.
     let cmb = b.build_float_sub(vc, vb, &nm("cmb")).unwrap();
-    let e1 = b.build_float_sub(vd, va, &nm("e1")).unwrap();
-    let e2 = b
-        .build_float_mul(f32t.const_float(3.0), cmb, &nm("e2"))
+    let ad = b.build_float_sub(va, vd, &nm("ad")).unwrap();
+    let c3 = b
+        .build_float_mul(cmb, f32t.const_float(3.0), &nm("c3"))
         .unwrap();
-    let e3 = b.build_float_sub(e1, e2, &nm("e3")).unwrap();
-    let e4 = b.build_float_mul(e3, frac, &nm("e4")).unwrap();
-    let g1 = b
-        .build_float_mul(f32t.const_float(2.0), va, &nm("g1"))
+    let t2 = b.build_float_add(c3, ad, &nm("t2")).unwrap();
+    let t3 = b.build_float_mul(t2, frac, &nm("t3")).unwrap();
+    let a2 = b.build_float_add(va, va, &nm("a2")).unwrap();
+    let t4 = b.build_float_sub(t3, a2, &nm("t4")).unwrap();
+    let b3 = b
+        .build_float_mul(vb, f32t.const_float(3.0), &nm("b3"))
         .unwrap();
-    let g2 = b.build_float_add(vd, g1, &nm("g2")).unwrap();
-    let g3 = b
-        .build_float_mul(f32t.const_float(3.0), vb, &nm("g3"))
-        .unwrap();
-    let g4 = b.build_float_sub(g2, g3, &nm("g4")).unwrap();
-    let h = b.build_float_add(e4, g4, &nm("h")).unwrap();
-    // the double part: b + frac * (cminusb - 0.1666667f * (1.-frac) * h)
+    let t5 = b.build_float_sub(b3, vd, &nm("t5")).unwrap();
+    let nh = b.build_float_add(t4, t5, &nm("nh")).unwrap();
     let fr64 = b.build_float_ext(frac, f64t, &nm("fr64")).unwrap();
     let om = b
         .build_float_sub(f64t.const_float(1.0), fr64, &nm("om"))
         .unwrap();
     let kk = b
-        .build_float_mul(f64t.const_float(0.1666667f32 as f64), om, &nm("k"))
+        .build_float_mul(om, f64t.const_float(0.1666667f32 as f64), &nm("k"))
         .unwrap();
-    let h64 = b.build_float_ext(h, f64t, &nm("h64")).unwrap();
-    let kh = b.build_float_mul(kk, h64, &nm("kh")).unwrap();
+    let h64 = b.build_float_ext(nh, f64t, &nm("nh64")).unwrap();
+    let kh = b.build_float_mul(h64, kk, &nm("kh")).unwrap();
     let c64 = b.build_float_ext(cmb, f64t, &nm("cmb64")).unwrap();
-    let q = b.build_float_sub(c64, kh, &nm("q")).unwrap();
+    let q = b.build_float_add(kh, c64, &nm("q")).unwrap();
     let r = b.build_float_mul(fr64, q, &nm("r")).unwrap();
     let b64 = b.build_float_ext(vb, f64t, &nm("b64")).unwrap();
     let y = b.build_float_add(b64, r, &nm("y64")).unwrap();
