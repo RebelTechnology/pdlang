@@ -122,7 +122,10 @@ fn vd_zero_delay_inlet_passes_the_input() {
         "harness/forms/probes/f82_d408.pd",
         "harness/forms/probes/f82_d409.pd",
     ] {
-        let (l, r) = render(&load(rel), BS, BLOCKS);
+        // hvcc's rule (D112: pinned to -fcompat=hvcc; Pd's vd~ clamps the delay, pdvd_cycle117_tests)
+        let mut p = load(rel);
+        p.compat = crate::pdparse::CompatMode::Hvcc;
+        let (l, r) = render(&p, BS, BLOCKS);
         assert_eq!(bits(&l), bits(&r), "{}", rel);
         assert!(l.iter().any(|v| *v != 0.0), "{}", rel);
     }

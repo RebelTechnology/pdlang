@@ -168,6 +168,15 @@ pub(super) struct DelayRt<'ctx> {
     /// Cycle 66: per used table (the index `tables` uses), its index in `DelayPlan::tables`
     /// (read only by the hvcc-order emission, `DelayPlan::hv_seq`).
     pub(super) plan_tables: Vec<usize>,
+    /// Cycle 117 (w1-pdvd, D2): per used vd~ (`vds` order), `Some` for Pd's `sigvd_perform` (a pd-mode table).
+    pub(super) pd_vd: Vec<Option<PdVd>>,
+    /// Cycle 117: per used table (empty without a pd-mode vd~), `Some(limit)` = `(float) (c_n - 64)` when a pd-mode
+    /// vd~ reads it (`c_n` = the ring size - 1, `pd_size_ir`).
+    pub(super) pd_lim: Vec<Option<FloatValue<'ctx>>>,
+    /// Cycle 117: Pd's `x_sr` = `(t_float) (sr * 0.001)` (double product), with a pd-mode vd~.
+    pub(super) pd_srv: Option<FloatValue<'ctx>>,
+    /// Cycle 117: the sample's index in Pd's 64-sample tick (0 at the first sample), with a pd-mode vd~.
+    pub(super) pd_tick: Option<PointerValue<'ctx>>,
 }
 
 /// What one `vd~` needs in the per-sample body (cycle 33): its table's buffer,
@@ -179,14 +188,50 @@ pub(super) struct VdInst<'ctx> {
     pub(super) sz: FloatValue<'ctx>,
     pub(super) szm1: FloatValue<'ctx>,
     pub(super) s1k: FloatValue<'ctx>,
+    /// Cycle 117: Pd's `sigvd_perform` (then `th` / `sz` / `szm1` / `s1k` are unused placeholders).
+    pub(super) pd: Option<PdVdInst<'ctx>>,
+}
+
+/// Cycle 117 (w1-pdvd, D2): a pd-mode vd~'s handles in the per-sample body.
+#[derive(Clone, Copy)]
+pub(super) struct PdVdInst<'ctx> {
+    /// The table's write head cell (the ring index of the next write).
+    pub(super) w: PointerValue<'ctx>,
+    /// The ring size `S` (`c_n + 1`).
+    pub(super) size: IntValue<'ctx>,
+    pub(super) srv: FloatValue<'ctx>,
+    pub(super) limit: FloatValue<'ctx>,
+    /// This sample's index in the tick (0..=63).
+    pub(super) tick: IntValue<'ctx>,
+    pub(super) mode: PdVd,
 }
 
 impl<'ctx> DelayRt<'ctx> {
-    /// The per-vd~ handles, in `Signal::VdRead` index order.
-    pub(super) fn vd_insts(&self) -> Vec<VdInst<'ctx>> {
+    /// The per-vd~ handles, in `Signal::VdRead` index order. `tick`: this sample's tick index (with a pd-mode vd~).
+    pub(super) fn vd_insts(&self, tick: Option<IntValue<'ctx>>) -> Vec<VdInst<'ctx>> {
         self.vds
             .iter()
-            .map(|ti| {
+            .enumerate()
+            .map(|(k, ti)| {
+                if let Some(Some(mode)) = self.pd_vd.get(k) {
+                    let srv = self.pd_srv.expect("pd vd~ srv");
+                    let limit = self.pd_lim[*ti].expect("pd vd~ limit");
+                    return VdInst {
+                        buf: self.tables[*ti].1,
+                        th: self.tables[*ti].0,
+                        sz: limit,
+                        szm1: limit,
+                        s1k: srv,
+                        pd: Some(PdVdInst {
+                            w: self.tables[*ti].0,
+                            size: self.tables[*ti].2,
+                            srv,
+                            limit,
+                            tick: tick.expect("pd vd~ tick"),
+                            mode: *mode,
+                        }),
+                    };
+                }
                 let (th, sz, szm1) = self.vt[*ti].expect("vd~ table has vd state");
                 VdInst {
                     buf: self.tables[*ti].1,
@@ -194,6 +239,7 @@ impl<'ctx> DelayRt<'ctx> {
                     sz,
                     szm1,
                     s1k: self.s1k.expect("vd~ s1k"),
+                    pd: None,
                 }
             })
             .collect()

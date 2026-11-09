@@ -133,8 +133,14 @@ pub(super) fn emit_block_loop<'ctx>(
             cache.insert(*key, v);
         }
     }
-    // vd~ handles (cycle 33; empty without vd~).
-    let vd_insts = dl.vd_insts();
+    // vd~ handles (cycle 33; empty without vd~). Cycle 117 (w1-pdvd): a pd-mode vd~ reads the tick index.
+    let pd_tick_v: Option<IntValue<'ctx>> = dl.pd_tick.map(|p| {
+        builder
+            .build_load(i32t, p, "pdvd_tick.v")
+            .unwrap()
+            .into_int_value()
+    });
+    let vd_insts = dl.vd_insts(pd_tick_v);
     let vds = &vd_insts[..];
     // Per used table read by a vd~: the "mirror due" flag of this sample's write
     // (see the table write below), applied at the END of the sample.
@@ -1064,6 +1070,16 @@ pub(super) fn emit_block_loop<'ctx>(
             .into_float_value();
         builder.build_store(pm, nv).unwrap();
     }
+    // Cycle 117 (w1-pdvd): the next sample's tick index.
+    if let (Some(p), Some(t)) = (dl.pd_tick, pd_tick_v) {
+        let t1 = builder
+            .build_int_add(t, i32t.const_int(1, false), "pdvd_tick.n")
+            .unwrap();
+        let t2 = builder
+            .build_and(t1, i32t.const_int(63, false), "pdvd_tick.w")
+            .unwrap();
+        builder.build_store(p, t2).unwrap();
+    }
     builder.build_unconditional_branch(iinc).unwrap();
 
     builder.position_at_end(iinc);
@@ -1219,6 +1235,14 @@ pub(super) fn emit_ctx_process<'ctx>(
         .collect();
     // vd~ (cycle 33): s1k once, then (SZ, SZ - 1) per table a vd~ reads.
     let s1k_slot: Option<usize> = dl.s1k.map(|v| store_const(v.into(), "vd_s1k"));
+    // Cycle 117 (w1-pdvd): a pd-mode vd~'s `x_sr` and per-table limit.
+    let pd_srv_slot: Option<usize> = dl.pd_srv.map(|v| store_const(v.into(), "pdvd_srv"));
+    let pd_lim_slots: Vec<Option<usize>> = dl
+        .pd_lim
+        .iter()
+        .enumerate()
+        .map(|(i, v)| v.map(|v| store_const(v.into(), &format!("del{}_pdlim", i))))
+        .collect();
     let vt_slots: Vec<Option<(usize, usize)>> = dl
         .vt
         .iter()
@@ -1510,6 +1534,14 @@ pub(super) fn emit_ctx_process<'ctx>(
         s1k: s1k_slot.map(|sl| load_f(sl, "vd_s1k.v")),
         vds: dl.vds.clone(),
         plan_tables: dl.plan_tables.clone(),
+        pd_vd: dl.pd_vd.clone(),
+        pd_lim: pd_lim_slots
+            .iter()
+            .enumerate()
+            .map(|(i, sl)| sl.map(|s| load_f(s, &format!("del{}_pdlim.v", i))))
+            .collect(),
+        pd_srv: pd_srv_slot.map(|sl| load_f(sl, "pdvd_srv.v")),
+        pd_tick: dl.pd_tick.map(remap),
     };
     let bs64 = builder.build_int_z_extend(n, i64t, "bs64").unwrap();
     emit_block_loop(
