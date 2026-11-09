@@ -536,3 +536,103 @@ and after).
   and still is (52418).
 - Stock `default<O2>` (before the two simplifycfg changes) gave the same speed-row numbers but FascinationMachineI 94.83
   (hvcc mode) and 159-217 ns/sample (pdlib mode on I-IV): `bench_*.stock*` in the evidence directory.
+
+## IR mid-end merged (cycle 114)
+
+Backlog B114, merged on `cycle114/w1-midend`: cycle 113's mid-end on master 94cb5acd, which has cycle 113's
+`osc~` 1-word deviation in pdlang mode (backlog B117) and its `snapshot~` rule. Before = master 94cb5acd's compiler
+(no mid-end), after = `cycle114/w1-midend` at 9d9a5a4d's code (the mid-end at `-O2`, plus the `env~` window-1 fix,
+which no bench row uses). Both are release builds, run in image `pdlang-ci:c31` on the shared 16-core x86-64 dev box
+while other loop workers were running. Before and after runs alternate. Each cell is the minimum over the runs of each
+run's number (its minimum over 11 rounds); the percentage is the run-to-run spread (max - min) / min. thumbv7em `.text`
+bytes were equal in every run. This is a measurement (C6). Evidence: `harness/evidence/midend-cycle114/`
+(`bench_{pd,fm}.{before,after}.run<i>.{log,json}`, `bench_pd.summary.md`, `bench_fm.summary.md`).
+
+### Command
+
+```
+cargo build --release                                              # in the image, once per tree (master 94cb5acd, this branch)
+sh harness/evidence/midend-cycle114/bench.sh <before pdlang> <after pdlang>
+    # bench_pd.py 3 runs per binary, then harness/evidence/midend-cycle113/bench_fm.py 2 runs per binary
+python3 harness/evidence/midend-cycle114/summarize.py bench_pd 3   # -> bench_pd.summary.md
+python3 harness/evidence/midend-cycle114/summarize.py bench_fm 2   # -> bench_fm.summary.md
+```
+
+perf is not installed on the host or in the image, so nothing here is a perf profile; cycle 113's llvm-mca and
+optimisation-remark analysis of `speed/test-11-obj-bp` (`harness/evidence/midend-cycle113/RESULTS.md` section 3) still
+applies, because that row's numbers do not move.
+
+### Results: ns/sample, all three modes
+
+| row | hvcc before | after | after / before | pdlib before | after | after / before | pdlang before | after | after / before | snr after (hvcc / pdlib / pdlang) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| test-osc | 2.26 (0.0%) | 2.26 (0.0%) | 1.000 | 4.08 (0.0%) | 3.95 (0.0%) | 0.968 | 1.77 (0.0%) | 1.64 (0.0%) | 0.926 | inf / inf / inf |
+| speed/test-03-fire | 5.48 (0.0%) | 5.65 (0.2%) | 1.031 | 5.53 (0.0%) | 5.64 (0.0%) | 1.019 | 5.53 (0.0%) | 5.64 (0.0%) | 1.019 | inf / 65.35 / 65.35 |
+| speed/test-10-obj-add | 0.81 (0.1%) | 0.12 (0.3%) | 0.151 | 0.82 (0.0%) | 0.12 (0.0%) | 0.152 | 0.81 (0.2%) | 0.12 (0.3%) | 0.152 | inf / inf / inf |
+| speed/test-11-obj-bp | 174.06 (0.1%) | 174.27 (0.0%) | 1.001 | 174.19 (0.1%) | 174.14 (0.1%) | 1.000 | 174.06 (0.1%) | 174.31 (0.0%) | 1.001 | inf / 70.34 / 70.34 |
+| speed/test-12-obj-mul | 0.82 (0.1%) | 0.12 (0.3%) | 0.152 | 0.81 (0.1%) | 0.12 (0.3%) | 0.152 | 0.82 (0.1%) | 0.12 (0.2%) | 0.152 | inf / inf / inf |
+| speed/test-13-obj-noise | 2.49 (0.2%) | 2.53 (0.7%) | 1.014 | 1.08 (0.3%) | 1.08 (0.0%) | 0.998 | 1.08 (0.1%) | 1.08 (0.0%) | 0.998 | inf / inf / inf |
+| speed/test-14-obj-osc | 64.43 (0.0%) | 22.87 (0.0%) | 0.355 | 273.23 (0.0%) | 279.76 (0.0%) | 1.024 | 113.38 (0.0%) | 112.33 (0.0%) | 0.991 | inf / 206.01 / 98.15 |
+| speed/test-15-obj-lop | 53.07 (1.0%) | 53.46 (0.2%) | 1.007 | 53.10 (0.9%) | 53.57 (0.1%) | 1.009 | 53.10 (0.7%) | 53.52 (0.2%) | 1.008 | inf / 89.70 / 89.70 |
+| verbatim_test-wrap | 1.08 (0.1%) | 0.84 (0.0%) | 0.779 | 1.09 (0.1%) | 0.82 (0.2%) | 0.753 | 1.09 (0.1%) | 0.82 (0.0%) | 0.755 | inf / inf / inf |
+| d1_dac2 | 1.24 (0.0%) | 1.13 (0.1%) | 0.917 | 2.24 (0.1%) | 2.28 (0.1%) | 1.016 | 1.10 (0.0%) | 0.93 (0.0%) | 0.844 | inf / inf / inf |
+| j2_cos_hip | 4.79 (0.1%) | 4.79 (0.1%) | 1.000 | 4.28 (0.2%) | 4.75 (0.0%) | 1.110 | 4.15 (0.1%) | 4.32 (0.0%) | 1.040 | inf / inf / inf |
+| verbatim_test-noise | 2.47 (0.8%) | 2.50 (1.7%) | 1.011 | 1.08 (0.0%) | 1.08 (0.0%) | 0.997 | 1.08 (0.1%) | 1.08 (0.0%) | 0.997 | inf / inf / inf |
+| p2_tiny | 2.84 (0.1%) | 2.81 (0.1%) | 0.989 | 2.99 (0.1%) | 3.02 (0.1%) | 1.008 | 2.87 (0.0%) | 2.88 (0.1%) | 1.002 | inf / inf / inf |
+| r4_sig_bp_step | 5.01 (0.1%) | 4.91 (0.0%) | 0.980 | 4.91 (0.0%) | 4.91 (0.0%) | 0.999 | 4.91 (0.1%) | 4.91 (0.0%) | 1.000 | inf / 102.46 / 102.46 |
+| r50_07_tabread_in_queue | 1.59 (0.1%) | 1.56 (0.2%) | 0.978 | 2.66 (0.1%) | 2.63 (0.1%) | 0.990 | 1.56 (0.1%) | 1.38 (0.3%) | 0.885 | inf / inf / inf |
+| FascinationMachineI | 64.28 (0.4%) | 42.13 (0.1%) | 0.655 | 76.10 (0.1%) | 66.67 (0.0%) | 0.876 | 62.92 (0.1%) | 53.58 (0.4%) | 0.852 | inf / 6.01 / 6.01 |
+| FascinationMachineII | not built | | | 102.12 (0.3%) | 109.56 (1.7%) | 1.073 | 89.95 (0.0%) | 85.07 (0.6%) | 0.946 | - / 0.00 / 0.00 |
+| FascinationMachineIII | not built | | | 84.17 (0.2%) | 72.38 (0.1%) | 0.860 | 79.48 (0.0%) | 66.99 (0.1%) | 0.843 | - / 21.95 / 21.96 |
+| FascinationMachineIV | not built | | | 80.40 (0.5%) | 68.83 (0.1%) | 0.856 | 74.59 (0.0%) | 63.13 (0.2%) | 0.846 | - / 15.03 / 15.03 |
+
+Not measured: `speed/test-00/01/02-fire` (bench_pd.py refuses them, backlog B116); FascinationMachineII-IV in hvcc
+mode (the bench's row code passes no `--noise-seed` for their `noise~`, so pdlang refuses the build); FascinationMachineV
+in every mode (a host-parameter receive that the bench's `pdlang -c` refuses); Cortex-M cycles (no hardware). The low
+FascinationMachine pd-mode snr values against libpd are the patches' known pd-mode gaps, not the mid-end's: they are
+the same before and after (`bench_fm.before.run1.json`).
+
+### Results: thumbv7em `.text` bytes, before / after
+
+| row | hvcc | pdlib | pdlang |
+|---|---|---|---|
+| test-osc | 328 / 664 | 600 / 608 | 364 / 1128 |
+| speed/test-03-fire | 776 / 1476 | 792 / 1516 | 792 / 1516 |
+| speed/test-10-obj-add | 64 / 160 | 64 / 160 | 64 / 160 |
+| speed/test-11-obj-bp | 6250 / 5850 | 6250 / 5850 | 6250 / 5850 |
+| speed/test-12-obj-mul | 60 / 160 | 60 / 160 | 60 / 160 |
+| speed/test-13-obj-noise | 116 / 408 | 132 / 484 | 132 / 484 |
+| speed/test-14-obj-osc | 4118 / 3882 | 12770 / 13182 | 6526 / 5790 |
+| speed/test-15-obj-lop | 2658 / 2550 | 2658 / 2550 | 2658 / 2550 |
+| verbatim_test-wrap | 180 / 572 | 308 / 660 | 308 / 660 |
+| d1_dac2 | 228 / 748 | 384 / 700 | 244 / 688 |
+| j2_cos_hip | 580 / 1088 | 744 / 1320 | 628 / 1052 |
+| verbatim_test-noise | 116 / 408 | 132 / 484 | 132 / 484 |
+| p2_tiny | 442 / 734 | 662 / 1082 | 530 / 1198 |
+| r4_sig_bp_step | 576 / 912 | 684 / 1112 | 684 / 1112 |
+| r50_07_tabread_in_queue | 1616 / 2064 | 2274 / 2950 | 2162 / 2818 |
+| FascinationMachineI | 71744 / 52418 | 73628 / 51090 | 72976 / 50306 |
+| FascinationMachineII | - | 79956 / 57658 | 79244 / 56722 |
+| FascinationMachineIII | - | 72676 / 52978 | 72292 / 52410 |
+| FascinationMachineIV | - | 66968 / 48178 | 66520 / 47842 |
+
+### Readings (measurements only)
+
+- **hvcc mode (G4)** matches cycle 113's numbers within the spreads: `+~` / `*~` 6.8x faster, `speed/test-14-obj-osc`
+  2.8x, FascinationMachineI 1.53x (64.28 -> 42.13), `verbatim_test-wrap` 1.29x, `d1_dac2` 1.09x. Slower beyond the
+  spread: `speed/test-03-fire` 3.1% (5.48 -> 5.65); `speed/test-13-obj-noise` +1.4% and `verbatim_test-noise` +1.1% are
+  inside their after-spreads (0.7%, 1.7%) or close to them.
+- **pdlib mode:** faster on FascinationMachine I, III, IV (0.86-0.88x) and `phasor~` (0.75x). Slower beyond the spread
+  on `j2_cos_hip` (+11.0%), FascinationMachineII (+7.3%, after-spread 1.7%), `speed/test-14-obj-osc` (+2.4%),
+  `speed/test-03-fire` (+1.9%), `d1_dac2` (+1.6%). Not analysed (backlog B118).
+- **pdlang mode** is no longer equal to pdlib mode on the `osc~` rows (B117, below). With the mid-end it is faster on
+  FascinationMachine I-IV (0.84-0.95x), `d1_dac2` (0.84x), `r50_07` (0.89x), `test-osc` (0.93x) and `phasor~` (0.76x),
+  and slower on `j2_cos_hip` (+4.0%) and `speed/test-03-fire` (+1.9%).
+- **thumbv7em `.text`** grows on the small rows in every mode (LLVM unrolls the render loop on Cortex-M at -O2) and shrinks
+  on the large ones (`speed/test-11`, FascinationMachine I-IV by 27-31%).
+- **B117, pdlang-mode `osc~` rows since the cycle-112 table** (both master's compiler, no mid-end; cycle 112's pdlang
+  column vs this table's "pdlang before"): `test-osc` 4.08 -> 1.77 ns/sample (`.text` 600 -> 364),
+  `speed/test-14-obj-osc` 273.06 -> 113.38 (12770 -> 6526; snr vs libpd 206.01 -> 98.15, the deviation's documented
+  cost), `d1_dac2` 2.24 -> 1.10 (384 -> 244), `j2_cos_hip` 4.29 -> 4.15 (744 -> 628), `p2_tiny` 2.99 -> 2.87
+  (662 -> 530), `r50_07_tabread_in_queue` 2.66 -> 1.56 (2274 -> 2162). Every other row's pdlang column is within the
+  spreads of cycle 112's, with equal `.text`.
