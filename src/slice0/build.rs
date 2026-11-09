@@ -1720,10 +1720,52 @@ fn build_graph_module_inner<'ctx>(
         //   s1k  = (float) sr / 1000.0f `samplerate~` -> `/ 1000` (== del_sr1k)
         // Emitted ONLY when a vd~ is reached: every other module is unchanged.
         if !vd_used.is_empty() {
-            del_rt.s1k = Some(sr1k);
+            // Cycle 117 (w1-pdvd, D2): a pd-mode vd~ (Pd's `sigvd_perform`, eval.rs) needs `x_sr`, its table's
+            // `limit` and the tick index instead of hvcc's head / SZ / s1k; emitted only when one is reached.
+            let any_pd = vd_used.iter().any(|vi| dp.vds[*vi].pd.is_some());
+            let any_hv = vd_used.iter().any(|vi| dp.vds[*vi].pd.is_none());
+            if any_hv {
+                del_rt.s1k = Some(sr1k);
+            }
+            if any_pd {
+                let f64t = ctx.f64_type();
+                let sr64 = builder.build_float_ext(srf, f64t, "pdvd_sr64").unwrap();
+                let srms = builder
+                    .build_float_mul(sr64, f64t.const_float(0.001), "pdvd_srms64")
+                    .unwrap();
+                del_rt.pd_srv = Some(builder.build_float_trunc(srms, f32t, "pdvd_srv").unwrap());
+                let tick = st.alloc(&builder, i32t.into(), "pdvd_tick");
+                builder.build_store(tick, i32t.const_zero()).unwrap();
+                del_rt.pd_tick = Some(tick);
+            }
+            for vi in vd_used.iter() {
+                del_rt.pd_vd.push(dp.vds[*vi].pd);
+            }
             for (ti, t) in del_tables.iter().enumerate() {
                 let has_vd = vd_used.iter().any(|vi| dp.vds[*vi].table == *t);
-                if !has_vd {
+                let has_pd_vd = vd_used
+                    .iter()
+                    .any(|vi| dp.vds[*vi].table == *t && dp.vds[*vi].pd.is_some());
+                if any_pd {
+                    del_rt.pd_lim.push(if has_pd_vd {
+                        // limit = c_n - n = (S - 1) - 64 (sigvd_perform's `nsamps - n`, n = 64)
+                        let l = builder
+                            .build_int_sub(
+                                sizes[ti].0,
+                                i32t.const_int(65, false),
+                                &format!("del{}_pdlim", ti),
+                            )
+                            .unwrap();
+                        Some(
+                            builder
+                                .build_signed_int_to_float(l, f32t, &format!("del{}_pdlimf", ti))
+                                .unwrap(),
+                        )
+                    } else {
+                        None
+                    });
+                }
+                if !has_vd || has_pd_vd {
                     del_rt.vt.push(None);
                     continue;
                 }

@@ -17,8 +17,11 @@ const PINGPONG_SUB: &str = "#N canvas 0 0 400 300 10;\n#X obj 10 10 sig~ 1;\n\
         #X connect 6 0 4 0;\n#X connect 6 0 5 0;\n#X restore 10 50 pd pp;\n#X obj 10 90 dac~;\n\
         #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n";
 
+/// hvcc's per-graph order and hvcc goldens: pinned to -fcompat=hvcc (D112; cycle 117 gave pd modes Pd's vd~).
 fn parse(pd: &str) -> Patch {
-    crate::pdtree::parse_patch_file("t.pd", pd).expect("parses")
+    let mut p = crate::pdtree::parse_patch_file("t.pd", pd).expect("parses");
+    p.compat = crate::pdparse::CompatMode::Hvcc;
+    p
 }
 
 /// The S5 flattening records the canvas tree: `pd dly` is canvas 1, ordinal 1 of the root.
