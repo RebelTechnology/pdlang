@@ -1,8 +1,8 @@
 //! Cycle 101 (w2-tabw, B-OP7): the signal-rate table objects keep their refusal, with a true text
 //! (`SIGNAL_TABLE_REFUSAL`, quotes `harness/evidence/tabw-cycle101/hvcc_quotes101b.txt`), and the control
 //! table objects keep theirs unchanged (B26).
+use super::hvcc_test::parse_patch_file;
 use super::*;
-use crate::pdtree::parse_patch_file;
 
 fn pp(text: &str) -> Patch {
     parse_patch_file("t.pd", text).expect("parses")

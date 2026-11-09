@@ -392,3 +392,35 @@ committed probes with a snapshot~: 10 closer to Pd, none further.
 Limits (C6): on the timed path, where hvcc's truncated sample and Pd's exact time fall in different ticks the read
 would be one tick off (nothing measured shows it). The timed path's `set` was not rendered or unit-tested. `vsnapshot~`
 is unchanged.
+
+## `;` and `list store` sends as built (cycle 114, w2-sends, D2)
+
+Evidence: `harness/evidence/pdsends-cycle114/RESULTS.md`; research rule D (`docs/RESEARCH-pd-host-timing.md` section 1).
+Pd 0.56-5: a message box's `; recv msg` parts are `binbuf_eval`ed when the box is triggered (`g_text.c:407-409`), the
+local part to the outlet first; `list store`'s `send` calls `pd_list` on the receiver at once (`x_list.c:373-397`).
+Nothing is deferred, so section 2's path 2 deferral (`emit_deferred_delivery`) and hvcc's `;` wiring (every part from
+outlet 0, after every connection of the file; refused on the run-time queue, B39) are hvcc artefacts.
+
+What changed (pdlib and pdlang mode only; hvcc mode emits master's IR):
+
+- **A patch rewrite, not a new delivery path.** `control::lower_pd_sends` runs at the end of `desugar_gui`, the last
+  front-end rewrite before every path (static schedule, timed, run-time queue). Each `;` part becomes `[msg] -> [s
+  recv]`, its edge from the box's own source outlet inserted right after the box's edge (an outlet fires its edges in
+  order, as Pd's `obj_connect` appends them), so the local part's chain, then each part's, runs before the next
+  connection: depth-first, in the trigger's tick. A constant `list store` fed only by `[send <name>(` boxes becomes
+  those boxes holding the list -> `[s name]` (the `list store` a comment). The sends are then ordinary synchronous
+  sends on whatever path the patch takes, with that path's tick rule (static, queue: tick start; a mid-tick host call
+  at the next tick start, rule H).
+- **Timed path, a changing stored list** (`control/sim.rs`, `Some("send")`): the print events are ordinary events of
+  the send's instant instead of `deferred` ones, so no `tdv_*` table is emitted. Gated by `PD_LS_SEND_SYNC` (false on
+  the branch; `harness/evidence/pdsends-cycle114/pdprint109-sync.patch` sets it and updates
+  `slice0/pdprint_cycle109_tests.rs`, which pinned the deferral).
+
+Tests: `slice0/queue_delivery_tests.rs` `pd_semi_sends_same_tick_in_order`, `pd_semi_send_depth_first`,
+`pd_list_store_send_same_tick` (host blocks 64 / 512 / 32 / 37); `slice0/timed_delivery_tests.rs`
+`pd_list_store_send_synchronous_timed` (with the patch); `control/pdsends_cycle114_tests.rs` (the rewrite; hvcc mode
+unchanged).
+
+Limits (C6): a `list store` whose list changes is still refused on the run-time queue, and one whose receiver feeds
+anything but `print` on the timed path; a `;` part with a `$` / numeric receiver name, a glued `;` or an empty message
+keeps hvcc mode's handling. Sub-patch `;` boxes are rewritten at the box's own depth, but no probe renders one.

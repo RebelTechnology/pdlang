@@ -1,5 +1,5 @@
 use super::*;
-use crate::pdparse::parse_patch;
+use crate::pdparse::parse_patch_hvcc as parse_patch;
 
 fn node(obj: &str) -> Node {
     parse_patch(&format!("#N canvas 0 0 100 100 10;\n#X obj 0 0 {};\n", obj))

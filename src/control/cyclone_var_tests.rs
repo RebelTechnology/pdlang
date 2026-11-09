@@ -1,7 +1,7 @@
 //! Cycle 57 (w1-cyclone2, B65 a): pd2hv's `var` insertion for a cyclone comparison inlet
 //! fed only by control ([P2], `harness/evidence/cyclone2-cycle57/hvcc_quotes.txt`).
 use super::*;
-use crate::pdparse::parse_patch;
+use crate::pdparse::parse_patch_hvcc as parse_patch;
 
 const PD: &str = "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X msg 0 0 2;\n\
                       #X obj 0 0 >~;\n#X obj 0 0 <=~ 1;\n#X obj 0 0 *~ 2;\n#X obj 0 0 sig~ 3;\n\

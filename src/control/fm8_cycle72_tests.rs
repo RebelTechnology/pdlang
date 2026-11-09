@@ -1,5 +1,5 @@
 use super::*;
-use crate::pdparse::parse_patch;
+use crate::pdparse::parse_patch_hvcc as parse_patch;
 
 fn load(rel: &str) -> Patch {
     let path = format!(
@@ -8,7 +8,7 @@ fn load(rel: &str) -> Patch {
         rel
     );
     let text = std::fs::read_to_string(&path).expect("probe");
-    crate::pdtree::load_patch_file(&path, &text).expect("loads")
+    super::hvcc_test::load_patch_file(&path, &text).expect("loads")
 }
 
 /// The root print calls of a static plan, as `<label>: <atoms>` (symbols as text, floats `%g`-like).
@@ -70,7 +70,7 @@ fn bf10_trigger_s_elsewhere_keeps_refusal() {
     let pd = "#N canvas 0 0 400 300 10;\n#X obj 10 10 loadbang;\n#X msg 10 40 3;\n#X obj 10 70 t s s;\n\
                   #X obj 10 100 print P;\n#X obj 100 100 f;\n#X obj 100 130 print F;\n#X connect 0 0 1 0;\n\
                   #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 1 4 0;\n#X connect 4 0 5 0;\n";
-    let e = ControlPlan::build(&crate::pdtree::load_patch_file("t_s_s.pd", pd).expect("loads"))
+    let e = ControlPlan::build(&super::hvcc_test::load_patch_file("t_s_s.pd", pd).expect("loads"))
         .expect_err("refused");
     assert!(e.ends_with(TRIGGER_S_REFUSAL), "{}", e);
     let _ = parse_patch;

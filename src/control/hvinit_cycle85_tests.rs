@@ -3,7 +3,7 @@
 //! hvcc-measured probes: harness/evidence/init-cycle85/logs/ctl85_new.log.
 
 use super::*;
-use crate::pdparse::parse_patch;
+use crate::pdparse::parse_patch_hvcc as parse_patch;
 
 fn build(pd: &str) -> Result<Option<ControlPlan>, String> {
     ControlPlan::build(&parse_patch(pd).expect("parses"))
