@@ -357,3 +357,38 @@ of more than about 1.6e5 samples, ~5 s). Nothing measured reaches it. A `timer`'
 arithmetic (only the stamp is Pd's). On the timed path the print ORDER is hvcc's delivery order; where hvcc's
 truncated sums order two events differently from Pd's exact times, the stamps are Pd's but the order is not
 (no corpus row or probe shows it).
+
+## `snapshot~` as built (cycle 113, w2-snapshot, D2)
+
+Evidence: `harness/evidence/pdsnapshot-cycle113/RESULTS.md`. Pd 0.56-5 (`src/d_ctl.c:430-500`): the perform routine
+stores the LAST sample of every tick (`s_vec + n - 1`, `:476`), a bang outputs the stored value at once
+(`:480-483`), `set` stores its first atom as a float (none: 0), a float is the main signal inlet's scalar (no output),
+any other selector has no method. With rule T, a bang at tick start `64k` returns the sample at `64k - 1` (research
+rule S, `docs/RESEARCH-pd-host-timing.md`).
+
+What changed (pdlib and pdlang mode, `CompatMode::follows_pd()`; hvcc mode emits master's IR):
+
+- **One value cell per `snapshot~`, written at the tick's last sample.** hvcc's armed read (`__hv_sample_f`: store the
+  sample at the message, send it one sample later) is not used. The per-sample code stores the input when `now & 63
+  == 63` (queue kernel `pdlang_qsnap<k>`: `ts & 63 == 0`, `ts` = sample + 1) and otherwise keeps the cell. The cell
+  starts at 0 (`SETFLOAT(x_vec, 0)`).
+- **Run-time queue** (`control/qsim.rs` `pd_snap_msg`, `slice0/queue_init.rs` `build_snap_kernel`): a bang is `Let l =
+  Load(cell)` and the float leaves the outlet in the same body, depth-first like Pd's synchronous outlet; `set` is a
+  `Store`; a float, a list or another selector is no statement. The kernel never queues (the reserved node and the
+  snapshot~'s target stay, unused). Delivery is the tick start (step 2), before that sample's signal, so the cell holds
+  the previous tick's last sample; a host bang sent mid-tick runs at the next tick start (rule H) and reads the tick
+  that just ended.
+- **Timed static path** (`control/timed.rs` `pd_snap_msg`, `SigCtl::pd`; `slice0/rt.rs` `TAct::SnapSet`,
+  `SigCtlRt::pd_snap`; `slice0/abi.rs`): no `SnapRead` node and no one-sample term; a bang is one print event per
+  receiver at the bang's own time (its print reports Pd's logical time, rule P), `set` is `TAct::SnapSet`. The timed
+  path still delivers at hvcc's sample (PLAN D110), which lies in the bang's Pd tick, so the cell holds the previous
+  tick's last sample there too.
+
+Measured (pdlib and pdlang vs libpd, 48 kHz, host blocks 64 / 512 / 32 / 37): h06b, `metro 7`, two snapshot~s in one
+tick, host bangs at 1061 / 2112 / 3172, `set 7` before the first bang: inf on every channel; the timed-path print probe
+prints Pd's values at Pd's times. hvcc-mode IR = master on 459 rows / 1861 comparisons. pdref (pdlib) over the 60
+committed probes with a snapshot~: 10 closer to Pd, none further.
+
+Limits (C6): on the timed path, where hvcc's truncated sample and Pd's exact time fall in different ticks the read
+would be one tick off (nothing measured shows it). The timed path's `set` was not rendered or unit-tested. `vsnapshot~`
+is unchanged.
