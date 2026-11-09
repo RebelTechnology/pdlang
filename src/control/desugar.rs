@@ -1014,7 +1014,243 @@ pub fn binop_arg_warnings(patch: &Patch) -> Vec<String> {
 /// reach a signal object (cycle 52, D102: otherwise it is kept, and its generated `receive` never fires) or with a second receiver (the receiver order of the
 /// generated receives is not modelled); a GUI with a send name whose outlet also feeds a message box with `;` / `,` parts
 /// (pd2hv adds remote sends before the GUI sends, augment_remote after).
+///
+/// Cycle 114 (w2-sends, D2): in pdlib / pdlang mode the result then goes through [`lower_pd_sends`] (Pd's synchronous
+/// `;` and `list store` sends); hvcc mode is unchanged.
 pub fn desugar_gui(patch: &Patch) -> Patch {
+    let p = desugar_gui_hvcc(patch);
+    if p.compat == crate::pdparse::CompatMode::Hvcc {
+        return p;
+    }
+    lower_pd_sends(&p)
+}
+
+/// Cycle 114 (w2-sends, D2): the raw parts of a message box with `;` remote parts that [`lower_pd_sends`] rewrites:
+/// (local tokens, [(receiver, message tokens)]), split as Pd's `binbuf_eval` reads the box: the tokens before the first
+/// `\;` are the local part (possibly empty: hvcc's [`split_msg`] then reads the first remote part as the local one, Pd
+/// does not). `None` for every box it leaves as it is: no remote part, a `;` glued to another token, a receiver name
+/// that is a number or holds `$` / `\` / `"`, or an empty remote message.
+fn pd_remote_parts(n: &Node) -> Option<(Vec<String>, Vec<(String, Vec<String>)>)> {
+    if !is_seq_msg(n)
+        || !n.body.iter().any(|t| t == "\\;")
+        || n.body.iter().any(|t| t.contains(';') && t != "\\;")
+    {
+        return None;
+    }
+    let mut groups = n.body.split(|t| t == "\\;");
+    let local: Vec<String> = groups.next()?.to_vec();
+    let mut rem = Vec::new();
+    for g in groups {
+        // An empty group (`\; \;`) is dropped, as split_msg drops it.
+        let Some((r, m)) = g.split_first() else {
+            continue;
+        };
+        if !plain_symbol(r) || r.parse::<f64>().is_ok() || m.is_empty() {
+            return None;
+        }
+        rem.push((r.clone(), m.to_vec()));
+    }
+    if rem.is_empty() {
+        return None;
+    }
+    Some((local, rem))
+}
+
+/// Cycle 114 (w2-sends, D2): a `list store` whose `send` [`lower_pd_sends`] rewrites: its stored list (the creation
+/// args after `store`, all numbers, at least one) and, per message box feeding it, (box index, receiver name). `None`
+/// unless: every edge into it reaches inlet 0 from a message box whose body is exactly `send <name>` (a plain symbol,
+/// not a number) and whose ONLY outgoing edge is this one, and nothing leaves its outlets (only `send` ever reaches
+/// it, so they never fire). Every other `list store` keeps its hvcc-mode lowering (or refusal).
+fn pd_list_store_sends(patch: &Patch, n: &Node) -> Option<(Vec<f64>, Vec<(usize, String)>)> {
+    if !is_list_store(n) {
+        return None;
+    }
+    let mut list = Vec::new();
+    for a in &n.args[1..] {
+        match a {
+            Arg::Num(v) => list.push(*v),
+            _ => return None,
+        }
+    }
+    if list.is_empty() || patch.edges.iter().any(|e| e.src_node == n.index) {
+        return None;
+    }
+    let mut boxes = Vec::new();
+    for e in patch.edges.iter().filter(|e| e.dst_node == n.index) {
+        let b = patch.node(e.src_node)?;
+        let name = match (e.dst_inlet, b.kind, b.name.as_str(), b.body.as_slice()) {
+            (0, NodeKind::Placeholder, "msg", [s, name]) if s == "send" => name,
+            _ => return None,
+        };
+        if !plain_symbol(name)
+            || name.parse::<f64>().is_ok()
+            || patch.edges.iter().filter(|x| x.src_node == b.index).count() != 1
+        {
+            return None;
+        }
+        if !boxes.iter().any(|(i, _)| *i == b.index) {
+            boxes.push((b.index, name.clone()));
+        }
+    }
+    if boxes.is_empty() {
+        return None;
+    }
+    Some((list, boxes))
+}
+
+/// A number as a message-box token that parses back to the same f64.
+fn num_token(v: f64) -> String {
+    if v.fract() == 0.0 && v.abs() < 1e15 {
+        format!("{}", v as i64)
+    } else {
+        format!("{}", v)
+    }
+}
+
+/// Cycle 114 (w2-sends, D2; docs/RESEARCH-pd-host-timing.md section 1 'D'): Pd's sends that hvcc mode defers or
+/// re-orders, as plain synchronous `[msg] -> [s <name>]` chains, for pdlib / pdlang mode only.
+///
+/// * A message box's `; recv msg` parts are `binbuf_eval`ed when the box is triggered (`g_text.c:407-409`): its local
+///   part goes to its outlet first (depth-first), then each remote part, in order, to its receiver; all before the
+///   next connection of the upstream outlet fires. So each remote part becomes a NEW box (its atoms, `$N` read from
+///   the same incoming message) -> a NEW `[s <recv>]`, and every connection into the original box is copied, from the
+///   SAME outlet, into the new boxes, placed right after that connection in the edge list (an outlet fires its
+///   connections in edge order, as Pd's `obj_connect` appends them). hvcc mode instead wires the parts from outlet 0
+///   after every connection of the file (augment_remote), and the run-time queue refuses them (B39). A box whose local
+///   part is empty becomes its first remote part's box.
+/// * `list store`'s `send <name>` calls `pd_list` on the receiver at once (`x_list.c:373-397`); for the shape
+///   [`pd_list_store_sends`] accepts (a constant stored list) each `[send <name>(` box becomes a box holding the stored
+///   list -> a NEW `[s <name>]`, and the `list store` becomes a comment. hvcc mode delivers that send at the next
+///   block start (timed path, `emit_deferred_delivery`).
+///
+/// A new node takes its original's sub-patch depth (`nesting`, after every file object, as lower_midi_remote_sends
+/// does). A patch with neither shape is returned unchanged.
+pub fn lower_pd_sends(patch: &Patch) -> Patch {
+    let lists: Vec<(usize, Vec<f64>, Vec<(usize, String)>)> = patch
+        .nodes
+        .iter()
+        .filter_map(|n| pd_list_store_sends(patch, n).map(|(l, b)| (n.index, l, b)))
+        .collect();
+    let has_remote = patch.nodes.iter().any(|n| pd_remote_parts(n).is_some());
+    if lists.is_empty() && !has_remote {
+        return patch.clone();
+    }
+    let mut p = patch.clone();
+    let mut next = patch.nodes.iter().map(|n| n.index).max().unwrap_or(0) + 1;
+    let nest_new = |p: &mut Patch, orig: usize, i: usize| {
+        if let Some((d, _)) = patch.nesting.get(&orig).cloned() {
+            p.nesting.insert(i, (d, (1usize << 40) + i));
+        }
+    };
+    let push_send = |p: &mut Patch, next: &mut usize, orig: usize, name: &str| -> usize {
+        let s = *next;
+        *next += 1;
+        p.nodes.push(Node {
+            index: s,
+            kind: NodeKind::Object,
+            name: "s".to_string(),
+            args: vec![Arg::Sym(name.to_string())],
+            body: Vec::new(),
+        });
+        nest_new(p, orig, s);
+        s
+    };
+    // `list store` sends first: a `[send <name>(` box is never a `;` box, so the two rewrites touch different boxes.
+    for (li, list, boxes) in &lists {
+        let toks: Vec<String> = list.iter().map(|v| num_token(*v)).collect();
+        for (bi, name) in boxes {
+            let s = push_send(&mut p, &mut next, *bi, name);
+            if let Some(b) = p.nodes.iter_mut().find(|n| n.index == *bi) {
+                b.body = toks.clone();
+            }
+            for e in p.edges.iter_mut() {
+                if e.src_node == *bi && e.dst_node == *li {
+                    e.dst_node = s;
+                    e.dst_inlet = 0;
+                }
+            }
+        }
+        if let Some(l) = p.nodes.iter_mut().find(|n| n.index == *li) {
+            l.kind = NodeKind::Placeholder;
+            l.name = "text".to_string();
+            l.args.clear();
+            l.body.clear();
+        }
+    }
+    // `;` remote parts. Per box: (the box, the new [(box, send)] chain heads in order).
+    let mut heads: HashMap<usize, Vec<usize>> = HashMap::new();
+    for k in 0..patch.nodes.len() {
+        let n = &patch.nodes[k];
+        let Some((local, rem)) = pd_remote_parts(n) else {
+            continue;
+        };
+        let mut new_boxes = Vec::new();
+        let mut rest = rem.as_slice();
+        if local.is_empty() {
+            // The box itself becomes the first remote part's box.
+            let (r, m) = &rem[0];
+            p.nodes[k].body = m.clone();
+            // Pd sends nothing to the outlet of a box with no local part.
+            p.edges.retain(|e| e.src_node != n.index);
+            let s = push_send(&mut p, &mut next, n.index, r);
+            p.edges.push(Edge {
+                src_node: n.index,
+                src_outlet: 0,
+                dst_node: s,
+                dst_inlet: 0,
+            });
+            rest = &rem[1..];
+        } else {
+            p.nodes[k].body = local;
+        }
+        for (r, m) in rest {
+            let mi = next;
+            next += 1;
+            p.nodes.push(Node {
+                index: mi,
+                kind: NodeKind::Placeholder,
+                name: "msg".to_string(),
+                args: Vec::new(),
+                body: m.clone(),
+            });
+            nest_new(&mut p, n.index, mi);
+            let s = push_send(&mut p, &mut next, n.index, r);
+            p.edges.push(Edge {
+                src_node: mi,
+                src_outlet: 0,
+                dst_node: s,
+                dst_inlet: 0,
+            });
+            new_boxes.push(mi);
+        }
+        if !new_boxes.is_empty() {
+            heads.insert(n.index, new_boxes);
+        }
+    }
+    if !heads.is_empty() {
+        let mut edges = Vec::with_capacity(p.edges.len());
+        for e in &p.edges {
+            edges.push(e.clone());
+            if e.dst_inlet != 0 {
+                continue;
+            }
+            if let Some(hs) = heads.get(&e.dst_node) {
+                for &h in hs {
+                    edges.push(Edge {
+                        src_node: e.src_node,
+                        src_outlet: e.src_outlet,
+                        dst_node: h,
+                        dst_inlet: 0,
+                    });
+                }
+            }
+        }
+        p.edges = edges;
+    }
+    p
+}
+
+fn desugar_gui_hvcc(patch: &Patch) -> Patch {
     struct Cand {
         idx: usize,
         send: Option<String>,
