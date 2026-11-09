@@ -387,21 +387,29 @@ pub(super) fn table_resolves(n: &Node, defs: &[TableDef]) -> bool {
 // PdTableObject: a `table` IR object with no name binding), so in hvcc mode such a send reaches nothing (unchanged).
 
 /// Cycle 122: a list sent at run time to a table's name, refused in libpd / pdlang mode.
-pub const PD_TABLIST_RUNTIME_REFUSAL: &str = "a list sent to a table's name at run time or with a run-time value \
+pub const PD_TABLIST_RUNTIME_REFUSAL: &str =
+    "a list sent to a table's name at run time or with a run-time value \
      (Pd's garray_list) is not supported in libpd / pdlang mode (only a list of constants at load)";
 /// Cycle 122: a table name that also has an in-patch receive (Pd's bind order decides who goes first).
-pub const PD_TABLIST_ORDER_REFUSAL: &str = "a list sent to a name that is both a table and a `receive` \
+pub const PD_TABLIST_ORDER_REFUSAL: &str =
+    "a list sent to a name that is both a table and a `receive` \
      (Pd's bind order) is not supported in libpd / pdlang mode";
 /// Cycle 122: a start index C's `(int)` conversion leaves undefined.
-pub const PD_TABLIST_INDEX_REFUSAL: &str = "a list sent to a table's name with a non-finite or out-of-range \
+pub const PD_TABLIST_INDEX_REFUSAL: &str =
+    "a list sent to a table's name with a non-finite or out-of-range \
      start index (undefined in Pd's garray_list) is not supported";
 /// Cycle 122 (queue path): a load-time write after a run-time read of the same table at load.
-pub const PD_TABLIST_READ_REFUSAL: &str = "a list written to a table at load after a run-time read of that \
+pub const PD_TABLIST_READ_REFUSAL: &str =
+    "a list written to a table at load after a run-time read of that \
      table at load is not supported in libpd / pdlang mode";
 
 /// Cycle 122: Pd's `garray_list` on `tab`: `first` is the start index atom, `vals` the values after it. Writes
 /// nothing for a start past the end or a negative start that drops every value.
-pub(super) fn pd_garray_list(tab: &mut [f32], first: f32, vals: &[f32]) -> Result<(), &'static str> {
+pub(super) fn pd_garray_list(
+    tab: &mut [f32],
+    first: f32,
+    vals: &[f32],
+) -> Result<(), &'static str> {
     if !first.is_finite() || (first as f64) <= -2147483649.0 || (first as f64) >= 2147483648.0 {
         return Err(PD_TABLIST_INDEX_REFUSAL);
     }
