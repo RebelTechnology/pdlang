@@ -512,3 +512,41 @@ one ring lap old when it runs after) and pdlang reads its ring (not measured). P
 input (`PD_BIGORSMALL`); pdlang's pd-mode write does not (not on any probe's path). An `inlet~` the parent does not
 feed is dropped by the S5 flattening with its connections, where Pd keeps it as a source: the order inside such a
 sub-patch can differ (not measured). A multichannel `delwrite~` / `vd~` is not lowered.
+
+## iemgui init output at load as built (cycle 120, w2-iemguiinit, D2)
+
+Pd 0.56-5 (`g_canvas.c`, `g_slider.c`, `g_toggle.c`, `g_numbox.c`, `g_radio.c` at pure-data `f009fd8d`). Evidence,
+probes and commands: `harness/evidence/iemguiinit-cycle120/RESULTS.md`; code: `src/control/desugar.rs`
+(`iemgui_init_value`, `lower_iemgui_init`), tests `src/control/iemguiinit_cycle120_tests.rs`.
+
+**What Pd does.** When a patch loads, Pd sends `loadbang` to every object that has the method (`canvas_loadbang`,
+g_canvas.c:1138-1180). An `hsl` / `vsl` / `tgl` / `nbx` / `hradio` / `vradio` whose init flag is set (bit 0 of its
+init argument, `iem_inttosymargs`) answers by sending its saved value from its outlet and to its send name (outlet
+first): `slider_loadbang` g_slider.c:662-669, `toggle_loadbang` g_toggle.c:272-276, `my_numbox_loadbang`
+g_numbox.c:608-615, `radio_loadbang` g_radio.c:524-528. The value is what the class's `_new` stored: the slider's
+pixel position clipped to its size and rounded down to whole pixels, then mapped onto min..max (lin or log); the
+toggle's `on != 0 ? nonzero : 0`; the number box's value clipped to min..max; the radio's saved value as it is. A
+clear flag sends nothing. hvcc's GUI libraries have no loadbang, so hvcc (and hvcc mode) drop it.
+
+**The order rule (rule G).** `canvas_loadbang(c)` first runs `canvas_loadbang` on every abstraction in `c`'s
+sub-patch tree (pre-order, in creation order), then `canvas_loadbangsubpatches(c)`: each sub-patch's own
+`canvas_loadbangsubpatches` (in creation order, so the innermost canvases first), then `c`'s own objects in creation
+order (sub-patch boxes skipped). An init iemgui is one of its canvas's objects, so it fires interleaved with that
+canvas's `[loadbang]`s in creation order.
+
+**pdlang (libpd / pdlang mode).** `desugar_gui` ends with `lower_iemgui_init`: each init iemgui whose body is lowered
+(a `float 0` body, or a `tgl` with no send / receive name left) and that has an outgoing connection becomes an init
+source: its node index is taken by a NEW `loadbang` -> a NEW `[<value>(` -> the GUI body, which moves to a new index
+with all its edges and its `nesting` entry. The loadbang sits at the GUI's place (index and nesting), so the init
+receivers' order (`hvinit::order_init`: deeper canvases first, then file position) puts it where the GUI is. No
+slice0 or queue file changed; hvcc mode is unchanged (IR equal to master on 1261 comparisons).
+
+Limits (C6): pdlang orders every init receiver (iemgui or `[loadbang]`) by hvcc's rule, deeper canvases first. That
+equals rule G in one canvas, in nested sub-patches and in an abstraction beside the objects of its parent, but not
+when a shallower canvas comes earlier in the file than a deeper one in another branch (probe `g6_order_gap.pd`: Pd
+fires `pd A`'s loadbang before `pd C`/`pd D`'s iemgui, pdlang the reverse; a pure-`[loadbang]` version shows the same),
+nor for Pd's abstractions-first pass. Fixing it needs the canvas tree (and which canvases are abstractions) at the
+two `order_init` callers (`control/plan.rs`, `control/build_queue.rs`). Not modelled: an init iemgui with no
+outgoing connection (its value is unobserved), one whose body is not lowered (it keeps its refusal), the long class
+names (`hslider`, `vslider`, `toggle`: pdlang does not lower them), and the saved state of a GUI without the init
+flag (Pd keeps e.g. a slider's `x_fval` = min; pdlang's body starts at 0).
