@@ -270,6 +270,26 @@ pub(super) fn eval_node<'ctx>(
                 input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
             );
             let l = &lops[*slot];
+            if l.kind == FilterKind::PdLop {
+                // Cycle 122 (w2-pdlop, D2): Pd's lop~. A queue-driven cutoff (the scalar inlet's value, which the
+                // pd-mode queue changes only at tick starts) gives this block's coef; else the init-time constants.
+                let k = l.k.expect("pd lop~ slot has k");
+                let (coef, fb) = match cache.get(&lop_coef_key(*slot, 1)).copied() {
+                    Some(hz) => {
+                        let c = pd_lop_coef(builder, f32t, hz, k, "pdlop_coef");
+                        let fb = builder
+                            .build_float_sub(f32t.const_float(1.0), c, "pdlop_fb")
+                            .unwrap();
+                        (c, fb)
+                    }
+                    None => (k, l.g.expect("constant pd lop~ slot has 1 - coef")),
+                };
+                return {
+                    let y = pd_lop_step(builder, f32t, i32t, l.ym_ptr, x, coef, fb);
+                    cache.insert(sig.node_index(), y);
+                    y
+                };
+            }
             // lop~ folds its `*~ k` here (`k = Some`); hip~'s RPole input is the
             // raw x (`k = None`, hvcc wires inlet~ straight into __rpole~f). SSA
             // names keep lop~'s `lop_*` so its emitted IR is byte-identical.
@@ -290,6 +310,9 @@ pub(super) fn eval_node<'ctx>(
                 }
                 FilterKind::Samphold => {
                     unreachable!("samphold~ slots are lowered by Signal::Samphold")
+                }
+                FilterKind::PdLop | FilterKind::PdHip => {
+                    unreachable!("pd lop~ is lowered above; pd hip~ by Signal::HipGain")
                 }
             };
             let g = match l.k {
@@ -335,6 +358,23 @@ pub(super) fn eval_node<'ctx>(
             let z = eval_node(
                 input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
             );
+            let l = &lops[*slot];
+            if l.kind == FilterKind::PdHip {
+                // Cycle 122 (w2-pdlop): Pd's hip~ on the raw input `z`. A queue-driven cutoff's coef is sighip_ft1's
+                // from the cell (changed only at tick starts, so equal to the coef the block start read); else the
+                // init-time constants.
+                let k = l.k.expect("pd hip~ slot has k");
+                let (coef, normal) = match cache.get(&lop_coef_key(*slot, 1)).copied() {
+                    Some(hz) => {
+                        let c = pd_hip_coef(builder, f32t, hz, k, "pdhip_coef");
+                        (c, pd_hip_normal(builder, f32t, c, "pdhip_normal"))
+                    }
+                    None => (k, l.g.expect("constant pd hip~ slot has normal")),
+                };
+                let y = pd_hip_step(builder, f32t, i32t, l.ym_ptr, z, coef, normal);
+                cache.insert(sig.node_index(), y);
+                return y;
+            }
             let g = lops[*slot]
                 .g
                 .expect("HipGain slot must be a hip~ slot with a gain");
@@ -1027,4 +1067,244 @@ pub(super) fn eval_node<'ctx>(
     };
     cache.insert(sig.node_index(), val);
     val
+}
+
+/// Cycle 122 (w2-pdlop): Pd's `2 * 3.14159` (d_filter.c:43, 226), a C double.
+pub(super) const PD_FILT_TWOPI: f64 = 2.0 * 3.14159;
+
+/// Cycle 122: Pd's DSP block (libpd's tick) in samples; the lop~ / hip~ state flush runs after its last sample.
+const PD_FILT_BLOCK: u64 = 64;
+
+/// Cycle 122 (w2-pdlop): `a > b ? a : b` (the reference's `maxss`: NaN or a tie gives `b`).
+fn pd_maxss<'ctx>(
+    builder: &Builder<'ctx>,
+    a: FloatValue<'ctx>,
+    b: FloatValue<'ctx>,
+    name: &str,
+) -> FloatValue<'ctx> {
+    let c = builder
+        .build_float_compare(inkwell::FloatPredicate::OGT, a, b, &format!("{}_c", name))
+        .unwrap();
+    builder
+        .build_select(c, a, b, name)
+        .unwrap()
+        .into_float_value()
+}
+
+/// Cycle 122 (w2-pdlop): `a < b ? a : b` (the reference's `minss`).
+fn pd_minss<'ctx>(
+    builder: &Builder<'ctx>,
+    a: FloatValue<'ctx>,
+    b: FloatValue<'ctx>,
+    name: &str,
+) -> FloatValue<'ctx> {
+    let c = builder
+        .build_float_compare(inkwell::FloatPredicate::OLT, a, b, &format!("{}_c", name))
+        .unwrap();
+    builder
+        .build_select(c, a, b, name)
+        .unwrap()
+        .into_float_value()
+}
+
+/// Cycle 122 (w2-pdlop): Pd's lop~ `x_conversion = (2*3.14159)/s_sr` (d_filter.c:226): a double divide by the
+/// f32 sample rate, rounded to f32. `sr` is the runtime rate (f64).
+pub(super) fn pd_lop_conv<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    sr: FloatValue<'ctx>,
+    name: &str,
+) -> FloatValue<'ctx> {
+    let f64t = sr.get_type();
+    let srf = builder
+        .build_float_trunc(sr, f32t, &format!("{}_srf", name))
+        .unwrap();
+    let srd = builder
+        .build_float_ext(srf, f64t, &format!("{}_srd", name))
+        .unwrap();
+    let q = builder
+        .build_float_div(f64t.const_float(PD_FILT_TWOPI), srd, &format!("{}_q", name))
+        .unwrap();
+    builder.build_float_trunc(q, f32t, name).unwrap()
+}
+
+/// Cycle 122 (w2-pdlop): siglop_perf_scalar's `coef = newhz * x_conversion` clamped to [0, 1] (d_filter.c:181-185)
+/// as the reference computes it: `mulss`, `maxss 0`, `minss 1`.
+pub(super) fn pd_lop_coef<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    hz: FloatValue<'ctx>,
+    conv: FloatValue<'ctx>,
+    name: &str,
+) -> FloatValue<'ctx> {
+    let c = builder
+        .build_float_mul(hz, conv, &format!("{}_x", name))
+        .unwrap();
+    let c = pd_maxss(builder, c, f32t.const_float(0.0), &format!("{}_mx", name));
+    pd_minss(builder, c, f32t.const_float(1.0), name)
+}
+
+/// Cycle 122 (w2-pdlop): sighip_ft1's coefficient (d_filter.c:38-46) as the reference computes it: `f = maxss(f, 0)`,
+/// `c = (float)(1 - ((double)f * (2*3.14159)) / (double)x_sr)`, then `minss 1`, `maxss 0`. `srf` is Pd's `x_sr` (f32).
+pub(super) fn pd_hip_coef<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    hz: FloatValue<'ctx>,
+    srf: FloatValue<'ctx>,
+    name: &str,
+) -> FloatValue<'ctx> {
+    let f64t = f32t.get_context().f64_type();
+    let f = pd_maxss(builder, hz, f32t.const_float(0.0), &format!("{}_f", name));
+    let fd = builder
+        .build_float_ext(f, f64t, &format!("{}_fd", name))
+        .unwrap();
+    let srd = builder
+        .build_float_ext(srf, f64t, &format!("{}_srd", name))
+        .unwrap();
+    let m = builder
+        .build_float_mul(fd, f64t.const_float(PD_FILT_TWOPI), &format!("{}_m", name))
+        .unwrap();
+    let w = builder
+        .build_float_div(m, srd, &format!("{}_w", name))
+        .unwrap();
+    let c = builder
+        .build_float_sub(f64t.const_float(1.0), w, &format!("{}_cd", name))
+        .unwrap();
+    let c = builder
+        .build_float_trunc(c, f32t, &format!("{}_c0", name))
+        .unwrap();
+    let c = pd_minss(builder, c, f32t.const_float(1.0), &format!("{}_mn", name));
+    pd_maxss(builder, c, f32t.const_float(0.0), name)
+}
+
+/// Cycle 122 (w2-pdlop): sighip_perform's `normal = 0.5*(1+coef)` (d_filter.c:61), which the reference computes in
+/// f32 as `(1 + coef) * 0.5f`.
+pub(super) fn pd_hip_normal<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    coef: FloatValue<'ctx>,
+    name: &str,
+) -> FloatValue<'ctx> {
+    let s = builder
+        .build_float_add(f32t.const_float(1.0), coef, &format!("{}_s", name))
+        .unwrap();
+    builder
+        .build_float_mul(s, f32t.const_float(0.5), name)
+        .unwrap()
+}
+
+/// Cycle 122 (w2-pdlop): the end of one sample of a pd-mode lop~ / hip~ slot ([`PD_FILT_WORDS`]): store `last`,
+/// flushed to 0 when this sample ends Pd's 64-sample block and `PD_BIGORSMALL(last)` (m_pd.h:940-945: bit 29 of the
+/// f32 bits equals bit 30), and advance the block count.
+fn pd_filt_store<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    base: PointerValue<'ctx>,
+    last: FloatValue<'ctx>,
+    p: &str,
+) {
+    let pn = pd_osc_word(builder, i32t, base, 1, &format!("{}_np", p));
+    let n = builder
+        .build_load(i32t, pn, &format!("{}_n", p))
+        .unwrap()
+        .into_int_value();
+    let n1 = builder
+        .build_int_add(n, i32t.const_int(1, false), &format!("{}_n1", p))
+        .unwrap();
+    let end = builder
+        .build_int_compare(
+            IntPredicate::EQ,
+            n1,
+            i32t.const_int(PD_FILT_BLOCK, false),
+            &format!("{}_end", p),
+        )
+        .unwrap();
+    let n2 = builder
+        .build_select(end, i32t.const_zero(), n1, &format!("{}_n2", p))
+        .unwrap()
+        .into_int_value();
+    builder.build_store(pn, n2).unwrap();
+    let bits = builder
+        .build_bit_cast(last, i32t, &format!("{}_bits", p))
+        .unwrap()
+        .into_int_value();
+    let m = i32t.const_int(0x2000_0000, false);
+    let a = builder.build_and(bits, m, &format!("{}_ba", p)).unwrap();
+    let s = builder
+        .build_right_shift(bits, i32t.const_int(1, false), false, &format!("{}_bs", p))
+        .unwrap();
+    let c = builder.build_and(s, m, &format!("{}_bc", p)).unwrap();
+    let big = builder
+        .build_int_compare(IntPredicate::EQ, a, c, &format!("{}_big", p))
+        .unwrap();
+    let fl = builder.build_and(end, big, &format!("{}_fl", p)).unwrap();
+    let v = builder
+        .build_select(fl, f32t.const_float(0.0), last, &format!("{}_st", p))
+        .unwrap();
+    builder.build_store(base, v).unwrap();
+}
+
+/// Cycle 122 (w2-pdlop, D2): one sample of Pd 0.56-5's lop~ (`siglop_perf_scalar`, d_filter.c:170-196) as the
+/// reference libpd.a computes it: `last = last * (1 - coef) + in * coef` (two `mulss`, one `addss`, no fma), then
+/// the block-end flush. `coef` / `fb` are the block's coefficient and `1 - coef`.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn pd_lop_step<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    base: PointerValue<'ctx>,
+    x: FloatValue<'ctx>,
+    coef: FloatValue<'ctx>,
+    fb: FloatValue<'ctx>,
+) -> FloatValue<'ctx> {
+    let last = builder
+        .build_load(f32t, base, "pdlop_last")
+        .unwrap()
+        .into_float_value();
+    let a = builder.build_float_mul(last, fb, "pdlop_fl").unwrap();
+    let b = builder.build_float_mul(x, coef, "pdlop_xc").unwrap();
+    let y = builder.build_float_add(a, b, "pdlop_y").unwrap();
+    pd_filt_store(builder, f32t, i32t, base, y, "pdlop");
+    y
+}
+
+/// Cycle 122 (w2-pdlop): one sample of Pd 0.56-5's hip~ (`sighip_perform`, d_filter.c:49-111) as the reference
+/// computes it: for `coef < 1`, `new = coef * last + in`, `out = (new - last) * normal`, `last = new`; otherwise
+/// `out = in` and `last = 0` (the block's `c_x = 0`). Then the block-end flush.
+pub(super) fn pd_hip_step<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    base: PointerValue<'ctx>,
+    x: FloatValue<'ctx>,
+    coef: FloatValue<'ctx>,
+    normal: FloatValue<'ctx>,
+) -> FloatValue<'ctx> {
+    let last = builder
+        .build_load(f32t, base, "pdhip_last")
+        .unwrap()
+        .into_float_value();
+    let lt1 = builder
+        .build_float_compare(
+            inkwell::FloatPredicate::OLT,
+            coef,
+            f32t.const_float(1.0),
+            "pdhip_lt1",
+        )
+        .unwrap();
+    let p = builder.build_float_mul(coef, last, "pdhip_p").unwrap();
+    let new = builder.build_float_add(p, x, "pdhip_new").unwrap();
+    let d = builder.build_float_sub(new, last, "pdhip_d").unwrap();
+    let o = builder.build_float_mul(d, normal, "pdhip_o").unwrap();
+    let out = builder
+        .build_select(lt1, o, x, "pdhip_out")
+        .unwrap()
+        .into_float_value();
+    let next = builder
+        .build_select(lt1, new, f32t.const_float(0.0), "pdhip_next")
+        .unwrap()
+        .into_float_value();
+    pd_filt_store(builder, f32t, i32t, base, next, "pdhip");
+    out
 }
