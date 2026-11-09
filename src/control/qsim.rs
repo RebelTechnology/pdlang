@@ -45,6 +45,8 @@ pub(super) struct QSim<'a> {
     pub(super) rand_init: HashMap<usize, u32>,
     /// Cycle 63: the cells holding a `__random` state as bits.
     pub(super) rand_cells: Vec<u32>,
+    /// Cycle 117 (w2-pdmetro): each pd-mode `timer`'s first cell (its f64 start in two cells).
+    pub(super) pdtimer_cells: Vec<u32>,
     /// Cycle 63 (B70): queue-driven `line~` -> its first state cell; `bp~` -> (first coefficient cell, its
     /// q clamped as the loadbang chain's `[max 0.001]`, quotes [B1]).
     pub(super) line_cell: HashMap<usize, u32>,
@@ -817,6 +819,28 @@ impl<'a> QSim<'a> {
         // Cycle 116 (w1-pdrandom, D2): Pd's `random` (`pdrandom.rs`) on the queue: two cells, `x_state` (u32 bits,
         // one of `rand_cells`) and `x_f` (f32) right after it; its state starts at the box's `random_seed_map` entry.
         // A run-time `seed` value is refused (QUEUE_VALUE_REFUSAL); a run-time range is stored.
+        // Cycle 117 (w2-pdmetro, D2): Pd's `timer` (`pdmetro.rs`) on the queue: inlet 0 (any message; Pd's only
+        // method there is bang) is `timer_bang`, inlet 1 `timer_bang2`; the start is an f64 in two cells (0 =
+        // `timer_new`'s logical time 0).
+        if nm == PD_TIMER {
+            let c = match self.cell_of.get(&node) {
+                Some(c) => *c,
+                None => {
+                    let c = self.cell(node, 0.0);
+                    self.cells.push(0.0);
+                    self.pdtimer_cells.push(c);
+                    c
+                }
+            };
+            return match inlet {
+                0 => self.push(out, QStmt::PdTimerSet(c)),
+                1 => {
+                    let v = self.let_(out, QE::PdTimer(c))?;
+                    self.emit(node, 0, &[QAtom::F(v)], out, depth)
+                }
+                _ => Err(cerr(n, &format!("`timer` has no inlet {}", inlet))),
+            };
+        }
         if nm == PD_RANDOM {
             let org = self.origin.get(&node).map(|o| o.0).unwrap_or(node);
             let init = match self.rand_init.get(&org) {

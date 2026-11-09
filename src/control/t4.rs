@@ -425,6 +425,16 @@ impl T4Walk<'_> {
                     }
                     st.env.insert(*cell, T4Cell::Stored(T4V::Top));
                 }
+                QStmt::PdTimerSet(c) => {
+                    for cell in [*c, c + 1] {
+                        if self.tracked.contains(&cell) {
+                            self.err =
+                                Some(format!("T4: counter c{} written by a non-Store", cell));
+                            return None;
+                        }
+                        st.env.insert(cell, T4Cell::Stored(T4V::Top));
+                    }
+                }
                 QStmt::LineSet { cell, .. } | QStmt::LineStop(cell) => {
                     for i in 0..4 {
                         if self.tracked.contains(&(cell + i)) {

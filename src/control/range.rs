@@ -270,7 +270,7 @@ pub(super) fn range_walk(
                     QE::Rand(_) => Iv::range(0.0, 1.0),
                     // Cycle 116 (w1-pdrandom): Pd's draw is an integer in [0, range - 1], range < 2^31.
                     QE::PdRand(_) => Iv::range(0.0, 2_147_483_647.0),
-                    QE::Un(..) | QE::TabRead(..) => Iv::TOP,
+                    QE::Un(..) | QE::TabRead(..) | QE::PdTimer(_) => Iv::TOP,
                 };
                 loc.insert(*l, v);
             }

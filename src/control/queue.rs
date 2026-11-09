@@ -52,6 +52,10 @@ pub enum QE {
     /// ([`QueuePlan::tables`]; quotes fm9-cycle73 [C2] [C4]). Only reached under a [`QCond::TabIn`] of the same
     /// value and table length, so the index is in range.
     TabRead(u32, QV),
+    /// Cycle 117 (w2-pdmetro, D2): Pd's `timer_bang2` (`x_time.c:368-372`, [`super::pd_timer_value`]) in a pd-mode plan:
+    /// `(float)((cur - start) / 14112)`, `cur` the dispatched node's Pd time and `start` the f64 held in cells `c`,
+    /// `c + 1` (low, high word of its bits; [`QStmt::PdTimerSet`]).
+    PdTimer(u32),
 }
 
 /// A run-time branch condition.
@@ -133,6 +137,9 @@ pub enum QStmt {
         cell: u32,
         bits: u32,
     },
+    /// Cycle 117 (w2-pdmetro, D2): Pd's `timer_bang` (`x_time.c:362-366`) in a pd-mode plan: the dispatched node's Pd
+    /// time `cur` (f64) into cells `c` (low word of its bits) and `c + 1` (high word).
+    PdTimerSet(u32),
     /// Cycle 74 (w1-fm10, B77 (b)): run shared dispatch body [`QueuePlan::procs`]`[proc]` to completion here, its
     /// parameter `i` = `args[i]` (docs/DESIGN-control-runtime.md section 39). Only in [`QTarget::sbody`] and in
     /// the procs; never in a flat [`QTarget::body`].
@@ -923,11 +930,21 @@ impl<'a> QMachine<'a> {
                         QE::TabRead(t, a) => {
                             self.p.tables[*t as usize][Self::val(loc, a) as u32 as usize]
                         }
+                        QE::PdTimer(c) => {
+                            let lo = self.cells[*c as usize].to_bits() as u64;
+                            let hi = self.cells[*c as usize + 1].to_bits() as u64;
+                            super::pd_timer_value(self.pcur, f64::from_bits(lo | (hi << 32)))
+                        }
                     };
                     loc[*i as usize] = v;
                 }
                 QStmt::Store(c, v) => self.cells[*c as usize] = Self::val(loc, v),
                 QStmt::SetBits { cell, bits } => self.cells[*cell as usize] = f32::from_bits(*bits),
+                QStmt::PdTimerSet(c) => {
+                    let b = self.pcur.to_bits();
+                    self.cells[*c as usize] = f32::from_bits(b as u32);
+                    self.cells[*c as usize + 1] = f32::from_bits((b >> 32) as u32);
+                }
                 // Cycle 63 (B70): sLine_onMessage HV_SIMD_NONE ([L4]); n is kept as the cell's i32 bits.
                 // Cycle 107 (rule L): the pd-mode line~'s seven cells (ticksleft and retarget as i32 bits).
                 QStmt::LineSet { cell, v, ms } if self.p.pd => {

@@ -337,6 +337,10 @@ pub(super) fn non_store_cells(body: &[QStmt], out: &mut HashSet<u32>) {
             QStmt::SetBits { cell, .. } | QStmt::SetInc { cell, .. } => {
                 out.insert(*cell);
             }
+            QStmt::PdTimerSet(c) => {
+                out.insert(*c);
+                out.insert(c + 1);
+            }
             QStmt::LineSet { cell, .. } | QStmt::LineStop(cell) => {
                 for i in 0..4 {
                     out.insert(cell + i);
@@ -545,6 +549,10 @@ pub(super) fn sched_count_ps(body: &[QStmt], x: u32, pairs: &HashMap<u32, Vec<u3
                 QStmt::SetBits { cell, .. } | QStmt::SetInc { cell, .. } => {
                     sts.iter_mut().for_each(|(f, _)| f.forget(*cell))
                 }
+                QStmt::PdTimerSet(c) => sts.iter_mut().for_each(|(f, _)| {
+                    f.forget(*c);
+                    f.forget(c + 1)
+                }),
                 QStmt::LineSet { cell, .. } | QStmt::LineStop(cell) => {
                     for (f, _) in sts.iter_mut() {
                         for i in 0..4 {
@@ -1006,6 +1014,10 @@ impl RelCtx<'_> {
                 }
                 QStmt::SetBits { cell, .. } | QStmt::SetInc { cell, .. } => {
                     self.stored.insert(*cell);
+                }
+                QStmt::PdTimerSet(c) => {
+                    self.stored.insert(*c);
+                    self.stored.insert(c + 1);
                 }
                 QStmt::LineSet { cell, .. } | QStmt::LineStop(cell) => {
                     for i in 0..4 {

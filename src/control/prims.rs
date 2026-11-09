@@ -128,6 +128,9 @@ pub(super) const HV_RANDOM: &str = "@hv __random";
 /// (x_misc.c:42-99, [`pd_random_step`]): inlet 0 bang / float / `seed f`, inlet 1 the range; arg 0 = the creation
 /// arg (`x_f`). Never built in hvcc mode.
 pub(super) const PD_RANDOM: &str = "@hv __pd_random";
+/// Cycle 117 (w2-pdmetro, D2): a `timer` under `-fcompat=pdlib` / `pdlang` on the run-time queue, Pd's object as one
+/// primitive (`x_time.c:350-405`, [`super::pd_timer_value`]): inlet 0 `timer_bang`, inlet 1 `timer_bang2`.
+pub(super) const PD_TIMER: &str = "@hv __pd_timer";
 /// Cycle 50 (B19 step 13): hvcc's `__tabread` / `__tabwrite` (HvControlTabread.c /
 /// HvControlTabwrite.c) from libs/pd/tabread.pd / tabwrite.pd, and the length source
 /// standing for tabread.pd's `symbol $1` -> `table $1 length` -> `system` chain (it always

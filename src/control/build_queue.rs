@@ -48,6 +48,7 @@ fn map_qe(e: &QE, f: &dyn Fn(u32) -> QV) -> QE {
         QE::Rand(c) => QE::Rand(*c),
         QE::PdRand(c) => QE::PdRand(*c),
         QE::TabRead(t, a) => QE::TabRead(*t, map_qv(a, f)),
+        QE::PdTimer(c) => QE::PdTimer(*c),
     }
 }
 
@@ -113,6 +114,7 @@ fn map_stmt(s: &QStmt, f: &dyn Fn(u32) -> QV, def: &dyn Fn(u32) -> u32) -> QStmt
             cell: *cell,
             bits: *bits,
         },
+        QStmt::PdTimerSet(c) => QStmt::PdTimerSet(*c),
         QStmt::Call { proc, args } => QStmt::Call {
             proc: *proc,
             args: vs(args),
@@ -713,6 +715,7 @@ fn build_queue_with(
             osc_cell: HashMap::new(),
             rand_init: rand_init.clone(),
             rand_cells: Vec::new(),
+            pdtimer_cells: Vec::new(),
             line_cell: HashMap::new(),
             bp_cell: HashMap::new(),
             snap_cell: HashMap::new(),
@@ -1132,6 +1135,10 @@ fn build_queue_with(
     for c in &sim.rand_cells {
         // Cycle 116 (w1-pdrandom): a pd-mode `random` has its `x_f` cell after the state.
         span(&mut ext, *c, if patch.compat.follows_pd() { 2 } else { 1 });
+    }
+    for c in &sim.pdtimer_cells {
+        // Cycle 117 (w2-pdmetro): a pd-mode `timer`'s start, an f64 in two cells.
+        span(&mut ext, *c, 2);
     }
     for s in &snaps {
         span(&mut ext, s.cell, 1);
