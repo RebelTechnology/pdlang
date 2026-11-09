@@ -110,6 +110,18 @@ pub(super) struct VdReader {
     /// `table del-<name> <size>` — hvcc's verbatim `test-vd.pd` — which is
     /// never written, so every read is 0 and hvcc's output is +0.0).
     pub(super) table: usize,
+    /// Cycle 117 (w1-pdvd, D2): `Some` iff the table is a pd-mode table (`DelayTable::pd`): Pd's `sigvd_perform`.
+    pub(super) pd: Option<PdVd>,
+}
+
+/// Cycle 117 (w1-pdvd, D2): what a pd-mode `vd~` / `delread4~` needs (`sigvd_perform`, d_delay.c:342-391).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct PdVd {
+    /// Pd's DSP chain runs the table's `delwrite~` before this reader (`x_zerodel` 0); false: after it
+    /// (`x_zerodel` = the block size, 64). `pd_writer_first`.
+    pub(super) writer_first: bool,
+    /// pdlang's per-sample body has already stored this sample's `delwrite~` input when it evaluates this reader.
+    pub(super) written: bool,
 }
 
 /// The single `<name>` arg of a `vd~` / `delread4~` (hard errors for every
@@ -242,78 +254,274 @@ pub(super) fn delread_args_pd(n: &pdparse::Node) -> Result<(String, f32), String
     Ok((name, ms))
 }
 
-/// Cycle 105 (B105 step 4): does Pd's DSP chain run `delwrite~` node `writer` before `delread~` node `reader`?
-/// That decides `zerodel` (d_delay.c:284-285: 0 when the writer's `dsp` method already ran in this sort, else the
-/// block size). Pd's sort (d_ugen.c `ugen_done_graph`, `canvas_dodsp` g_canvas.c:1443-1455): every object with a
-/// `dsp` method is prepended to a list in creation order, so the list runs from the LAST created; each object with
-/// no connected signal inlet (a source) is visited in list order and a depth-first walk schedules every object whose
-/// signal inlets are all filled. So an object runs during the walk from the last-visited source among its signal
-/// ancestors, the one created FIRST; `delread~` (no signal inlet) is a source. Hence: the writer runs first iff the
-/// lowest-index source among its signal ancestors has a higher index than the reader. Modelled for a flat patch
-/// (no sub-patch or abstraction: a sub-canvas sorts its own list when its `dsp` runs) whose signal edges pdlang
-/// knows; every other shape is refused with its cause.
+/// Does Pd's DSP chain run `delwrite~` node `writer` before the delay reader (`delread~` / `vd~` / `delread4~`) node
+/// `reader`? That decides `x_zerodel` (d_delay.c:284-285, 407-408: 0 when the writer's `dsp` method already ran in
+/// this DSP sort -- `ugen_getsortno()` is ONE counter per DSP rebuild, d_ugen.c:704 -- else the block size).
+///
+/// Pd's sort (d_ugen.c `ugen_done_graph` / `ugen_doit`, `canvas_dodsp` g_canvas.c:1416-1456): per canvas, every
+/// object with a `dsp` method -- `~` objects, `inlet~` / `outlet~` and every sub-canvas or abstraction box -- is
+/// prepended to the canvas's list in creation order, so the list runs from the LAST created; each one with no
+/// connected signal inlet (a source; inside a sub-canvas an `inlet~` is one) starts a depth-first walk that
+/// schedules an object when its last signal connection in is walked; an outlet's connections are walked newest
+/// first (`ugen_connect` prepends). A box's `dsp` (`canvas_dsp`) sorts and runs its canvas's own list at the
+/// point the box is scheduled, so a canvas's chain is contiguous and the relative order of two objects in ONE
+/// canvas is decided by that canvas's own sort alone, with each child box as one object whose signal inlets /
+/// outlets are its `inlet~` / `outlet~`.
+///
+/// Cycle 105 (B105 step 4) modelled the root of a flat patch; cycle 117 (w1-pdvd, D2) any canvas tree (the S5
+/// flattening's `Patch::canvases`): reader and writer in one canvas at any depth, and in different canvases through
+/// the sort of their lowest common canvas (the objects of it that hold them). Refused with their cause: an unknown
+/// canvas tree, a signal edge from a class pdlang does not know as signal-only, a DSP loop, and an order that depends
+/// on the walk order of a child box's outlets (pdlang's flattened patch has no outlet ranks of a box: every order of
+/// them is tried, and the answer must be the same). An `inlet~` the parent does not feed is dropped by the S5
+/// flattening with its inner connections, while Pd keeps it as a source: inside such a sub-canvas the model can
+/// differ from Pd (not measured).
 pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Result<bool, String> {
-    use std::collections::HashSet;
-    let flat = patch.nesting.is_empty()
-        && patch.canvases.is_empty()
-        && patch.nodes.iter().all(|n| n.index < pdparse::SUB_BASE);
-    if !flat {
+    use std::collections::HashMap;
+    let name_of = |i: usize| patch.node(i).map(|n| n.name.as_str()).unwrap_or("");
+    let rname = match name_of(reader) {
+        "" => "delread~",
+        s => s,
+    };
+    let canvas = |i: usize| i / pdparse::SUB_BASE;
+    // The canvas path of a node up to the root; reader and writer are ordered by the sort of their lowest common
+    // canvas `c` (each canvas's chain is contiguous in its parent's), comparing the objects of `c` that hold them.
+    let path = |i: usize| -> Option<Vec<usize>> {
+        let mut v = vec![canvas(i)];
+        while *v.last().expect("non-empty") != 0 {
+            let k = *v.last().expect("non-empty");
+            v.push(patch.canvases.get(&k)?.0);
+        }
+        Some(v)
+    };
+    let c = match (path(writer), path(reader)) {
+        (Some(pw), Some(pr)) => *pw.iter().find(|k| pr.contains(k)).expect("the root"),
+        _ => {
+            return Err(format!(
+                "{} (node {}): under -fcompat=pdlib or pdlang its delay follows Pd's DSP sort order; the canvas tree of \
+                 delwrite~ (node {}) and this reader is not known (B105, cycle 117)",
+                rname, reader, writer
+            ))
+        }
+    };
+    // The object of canvas `c` that node `i` is, or whose sub-canvas (at any depth) holds it.
+    let rep = |i: usize| -> Option<usize> {
+        let (mut k, mut node) = (canvas(i), i);
+        loop {
+            if k == c {
+                return Some(node);
+            }
+            if k == 0 {
+                return None;
+            }
+            let (p, ord) = *patch.canvases.get(&k)?;
+            node = p * pdparse::SUB_BASE + ord;
+            k = p;
+        }
+    };
+    // The canvas's DSP connections: (from, outlet group, to). A group is an outlet of a plain object (its number)
+    // or of a child box (the box's `outlet~` node, whose rank pdlang does not know).
+    let mut edges: Vec<(usize, (usize, usize), usize)> = Vec::new();
+    for e in &patch.edges {
+        let s = name_of(e.src_node);
+        let let_src = pdparse::is_sig_let(s);
+        if !let_src && (!s.ends_with('~') || matches!(s, "snapshot~" | "threshold~" | "env~")) {
+            continue; // a control outlet: not a DSP connection
+        }
+        if name_of(e.dst_node) == "delread~" {
+            continue; // Pd drops it at load (delread~ has no signal inlet)
+        }
+        let (a, b) = match (rep(e.src_node), rep(e.dst_node)) {
+            (Some(a), Some(b)) if a != b => (a, b),
+            _ => continue,
+        };
+        if !let_src && !crate::control::is_signal_only_outlet_class(s) {
+            return Err(format!(
+                "{} (node {}): under -fcompat=pdlib or pdlang its minimum delay follows Pd's DSP sort order; the \
+                 connection from {} (node {}) into node {} is not modelled (B105 step 4, cycle 105)",
+                rname, reader, s, e.src_node, e.dst_node
+            ));
+        }
+        let grp = if a == e.src_node {
+            (e.src_outlet, usize::MAX)
+        } else {
+            (usize::MAX, e.src_node)
+        };
+        edges.push((a, grp, b));
+    }
+    // The canvas's `dsp` objects, newest first (Pd's list order).
+    let mut objs: Vec<usize> = patch
+        .nodes
+        .iter()
+        .filter(|n| {
+            canvas(n.index) == c
+                && n.kind == pdparse::NodeKind::Object
+                && (n.name.ends_with('~') || pdparse::is_sig_let(&n.name))
+        })
+        .map(|n| n.index)
+        .chain(
+            patch
+                .canvases
+                .values()
+                .filter(|(p, _)| *p == c)
+                .map(|(p, o)| p * pdparse::SUB_BASE + o),
+        )
+        .chain(edges.iter().flat_map(|(a, _, b)| [*a, *b]))
+        .collect();
+    objs.sort_unstable();
+    objs.dedup();
+    objs.reverse();
+    // Per object, its outlet groups in walk order; a box's groups take every order in turn.
+    let mut groups: HashMap<usize, Vec<(usize, usize)>> = HashMap::new();
+    for (a, g, _) in &edges {
+        let v = groups.entry(*a).or_default();
+        if !v.contains(g) {
+            v.push(*g);
+        }
+    }
+    for v in groups.values_mut() {
+        v.sort_unstable();
+    }
+    let boxes: Vec<usize> = {
+        let mut b: Vec<usize> = groups
+            .iter()
+            .filter(|(_, g)| g.len() > 1 && g.iter().any(|x| x.0 == usize::MAX))
+            .map(|(a, _)| *a)
+            .collect();
+        b.sort_unstable();
+        b
+    };
+    let perms = |n: usize| -> Vec<Vec<usize>> {
+        let mut out: Vec<Vec<usize>> = vec![Vec::new()];
+        for k in 0..n {
+            let mut next = Vec::new();
+            for p in &out {
+                for pos in 0..=k {
+                    let mut q = p.clone();
+                    q.insert(pos, k);
+                    next.push(q);
+                }
+            }
+            out = next;
+        }
+        out
+    };
+    let mut total: usize = 1;
+    for b in &boxes {
+        total = total.saturating_mul((1..=groups[b].len()).product());
+    }
+    if total > 720 {
         return Err(format!(
-            "delread~ (node {}): under -fcompat=pdlib or pdlang its minimum delay follows Pd's DSP sort order, which is \
-             modelled for a patch without sub-patches or abstractions only (B105 step 4, cycle 105)",
-            reader
+            "{} (node {}): under -fcompat=pdlib or pdlang its delay follows Pd's DSP sort order, which depends here on the \
+             order of the signal outlets of {} sub-patch boxes; too many orders to check (B105, cycle 117)",
+            rname,
+            reader,
+            boxes.len()
         ));
     }
-    let name_of = |i: usize| patch.node(i).map(|n| n.name.as_str()).unwrap_or("");
-    // The signal edges into `x` (an edge into delread~ is dropped by Pd at load, `delread_dropped_signal_edge`).
-    let sig_in = |x: usize| -> Result<Vec<usize>, String> {
-        let mut v = Vec::new();
-        if name_of(x) == "delread~" {
-            return Ok(v);
+    let box_perms: Vec<Vec<Vec<usize>>> = boxes.iter().map(|b| perms(groups[b].len())).collect();
+    let mut answer: Option<bool> = None;
+    let mut choice: Vec<usize> = vec![0; boxes.len()];
+    loop {
+        let mut g2 = groups.clone();
+        for (bi, b) in boxes.iter().enumerate() {
+            let orig = &groups[b];
+            g2.insert(
+                *b,
+                box_perms[bi][choice[bi]].iter().map(|&k| orig[k]).collect(),
+            );
         }
-        for e in patch.edges.iter().filter(|e| e.dst_node == x) {
-            let s = name_of(e.src_node);
-            if !s.ends_with('~') || matches!(s, "snapshot~" | "threshold~" | "env~") {
-                continue; // a control outlet: not a DSP connection
-            }
-            if !crate::control::is_signal_only_outlet_class(s) {
-                return Err(format!(
-                    "delread~ (node {}): under -fcompat=pdlib or pdlang its minimum delay follows Pd's DSP sort order; the \
-                     connection from {} (node {}) into node {} is not modelled (B105 step 4, cycle 105)",
-                    reader, s, e.src_node, x
-                ));
-            }
-            v.push(e.src_node);
-        }
-        Ok(v)
-    };
-    let mut seen: HashSet<usize> = HashSet::new();
-    let mut stack = vec![writer];
-    let mut first_src: Option<usize> = None;
-    while let Some(x) = stack.pop() {
-        let ins = sig_in(x)?;
-        if ins.is_empty() && x != writer {
-            first_src = Some(first_src.map_or(x, |m| m.min(x)));
-        }
-        for s in ins {
-            if s == writer {
+        let order = pd_canvas_sort(&objs, &edges, &g2);
+        let pos = |x: Option<usize>| x.and_then(|x| order.iter().position(|o| *o == x));
+        let wf = match (pos(rep(writer)), pos(rep(reader))) {
+            (Some(w), Some(r)) => w < r,
+            (None, _) => {
                 return Err(format!(
                     "delwrite~ (node {}) is in a signal loop: Pd does not schedule it (DSP loop)",
                     writer
-                ));
+                ))
             }
-            if seen.insert(s) {
-                stack.push(s);
+            (_, None) => {
+                return Err(format!(
+                    "{} (node {}) is in a signal loop: Pd does not schedule it (DSP loop)",
+                    rname, reader
+                ))
+            }
+        };
+        match answer {
+            None => answer = Some(wf),
+            Some(a) if a != wf => {
+                return Err(format!(
+                    "{} (node {}): under -fcompat=pdlib or pdlang its delay follows Pd's DSP sort order, which depends here on \
+                     the order of a sub-patch box's signal outlets; pdlang does not know their order (B105, cycle 117)",
+                    rname, reader
+                ))
+            }
+            _ => {}
+        }
+        // the next combination of box outlet orders
+        let mut i = 0;
+        loop {
+            if i == boxes.len() {
+                return Ok(answer.expect("one order at least"));
+            }
+            choice[i] += 1;
+            if choice[i] < box_perms[i].len() {
+                break;
+            }
+            choice[i] = 0;
+            i += 1;
+        }
+    }
+}
+
+/// One canvas's DSP sort (`ugen_done_graph`): `objs` newest first, `edges` (from, outlet group, to) in connection
+/// order, `groups` each object's outlet groups in walk order. Returns the scheduled objects in chain order (an object
+/// in a DSP loop is left out).
+fn pd_canvas_sort(
+    objs: &[usize],
+    edges: &[(usize, (usize, usize), usize)],
+    groups: &std::collections::HashMap<usize, Vec<(usize, usize)>>,
+) -> Vec<usize> {
+    use std::collections::{HashMap, HashSet};
+    let mut nin: HashMap<usize, usize> = HashMap::new();
+    for (_, _, b) in edges {
+        *nin.entry(*b).or_insert(0) += 1;
+    }
+    fn go(
+        x: usize,
+        edges: &[(usize, (usize, usize), usize)],
+        groups: &HashMap<usize, Vec<(usize, usize)>>,
+        nin: &mut HashMap<usize, usize>,
+        done: &mut HashSet<usize>,
+        order: &mut Vec<usize>,
+    ) {
+        if !done.insert(x) {
+            return;
+        }
+        order.push(x);
+        if let Some(gs) = groups.get(&x) {
+            for g in gs {
+                // newest connection first
+                for (_, _, d) in edges.iter().filter(|e| e.0 == x && e.1 == *g).rev() {
+                    let c = nin.get_mut(d).expect("counted");
+                    *c -= 1;
+                    if *c == 0 {
+                        go(*d, edges, groups, nin, done, order);
+                    }
+                }
             }
         }
     }
-    match first_src {
-        Some(m) => Ok(m > reader),
-        None => Err(format!(
-            "delread~ (node {}): under -fcompat=pdlib or pdlang, delwrite~ (node {}) has no signal source (internal error)",
-            reader, writer
-        )),
+    let mut done: HashSet<usize> = HashSet::new();
+    let mut order = Vec::new();
+    for &u in objs {
+        if done.contains(&u) || nin.get(&u).copied().unwrap_or(0) != 0 {
+            continue;
+        }
+        go(u, edges, groups, &mut nin, &mut done, &mut order);
     }
+    order
 }
 
 /// Cycle 115 (w1-envthr, D2): Pd 0.56-5's DSP chain order of a flat patch's `~` objects (d_ugen.c `ugen_done_graph` /
@@ -614,6 +822,152 @@ pub(super) fn pd_head_ir<'ctx>(
         .into_int_value()
 }
 
+/// Cycle 117 (w1-pdvd, D2): one output sample of a pd-mode `vd~` / `delread4~`, Pd 0.56-5's `sigvd_perform`
+/// (d_delay.c:342-391) with `n` = 64, in float32 except where the C promotes to double (`1.-frac`), and with the
+/// interpolation's float part in the order libpd's GCC `-ffast-math` build evaluates it (see the body):
+///
+///   delsamps = sr * in - zerodel;  !(delsamps >= 1.00001f) -> 1.00001f;  > limit -> limit
+///   delsamps += fn  (fn = n - 1 - i, i = the sample's index in the block);  idelsamps = (int) delsamps
+///   frac = delsamps - (float) idelsamps;  bp = wp - idelsamps;  d, c, b, a = bp[-3], bp[-2], bp[-1], bp[0]
+///   out = b + frac * (cminusb - 0.1666667f * (1.-frac) * ((d - a - 3.0f*cminusb) * frac + (d + 2.0f*a - 3.0f*b)))
+///
+/// `wp` is the write pointer at the vd~'s turn in the block: after the block's write when the writer runs first
+/// (`zerodel` 0), else before it (`zerodel` 64). In time, `bp[0]` is then `x[t + 1 - m]` with `m = idelsamps - fn +
+/// zerodel` (`x[t]` the delwrite~ input at this sample), so pdlang's per-sample ring (size `S = c_n + 1`, write head
+/// `w`) reads `b = x[t - m]` at `w - m - written` (mod S) and a / c / d next to it. Exact while the four samples are
+/// the ones Pd reads: up to 3 samples short of the clamp (`limit`), Pd's 4-point window reaches samples of the current
+/// block that Pd has (writer first) or has not (writer after) written out of time order, and pdlang reads its ring.
+pub(super) fn pd_vd_ir<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    v: VdInst<'ctx>,
+    din: FloatValue<'ctx>,
+    k: usize,
+) -> FloatValue<'ctx> {
+    let p = v.pd.expect("a pd-mode vd~");
+    let b = builder;
+    let nm = |s: &str| format!("pdvd{}_{}", k, s);
+    let zerodel: u64 = if p.mode.writer_first { 0 } else { 64 };
+    let f64t = f32t.get_context().f64_type();
+    let x = b.build_float_mul(p.srv, din, &nm("x")).unwrap();
+    let d0 = b
+        .build_float_sub(x, f32t.const_float(zerodel as f64), &nm("d0"))
+        .unwrap();
+    let lo = f32t.const_float(1.00001f32 as f64);
+    let ok = b
+        .build_float_compare(inkwell::FloatPredicate::OGE, d0, lo, &nm("ok"))
+        .unwrap();
+    let d1 = b
+        .build_select(ok, d0, lo, &nm("d1"))
+        .unwrap()
+        .into_float_value();
+    let big = b
+        .build_float_compare(inkwell::FloatPredicate::OGT, d1, p.limit, &nm("big"))
+        .unwrap();
+    let d2 = b
+        .build_select(big, p.limit, d1, &nm("d2"))
+        .unwrap()
+        .into_float_value();
+    let fni = b
+        .build_int_sub(i32t.const_int(63, false), p.tick, &nm("fni"))
+        .unwrap();
+    let fnf = b.build_signed_int_to_float(fni, f32t, &nm("fnf")).unwrap();
+    let d3 = b.build_float_add(d2, fnf, &nm("d3")).unwrap();
+    let idel = b.build_float_to_signed_int(d3, i32t, &nm("idel")).unwrap();
+    let idelf = b
+        .build_signed_int_to_float(idel, f32t, &nm("idelf"))
+        .unwrap();
+    let frac = b.build_float_sub(d3, idelf, &nm("frac")).unwrap();
+    // m = idel - fn + zerodel in [1, S - 1]; b's ring index w - m - written + S in [0, 2S - 2]
+    let m0 = b.build_int_sub(idel, fni, &nm("m0")).unwrap();
+    let m = b
+        .build_int_add(m0, i32t.const_int(zerodel, false), &nm("m"))
+        .unwrap();
+    let w = b.build_load(i32t, p.w, &nm("w")).unwrap().into_int_value();
+    let s = p.size;
+    let wm = b.build_int_sub(w, m, &nm("wm")).unwrap();
+    let wm1 = b
+        .build_int_sub(
+            wm,
+            i32t.const_int(u64::from(p.mode.written), false),
+            &nm("wm1"),
+        )
+        .unwrap();
+    let bi0 = b.build_int_add(wm1, s, &nm("bi0")).unwrap();
+    let ge = b
+        .build_int_compare(IntPredicate::SGE, bi0, s, &nm("bge"))
+        .unwrap();
+    let bis = b.build_int_sub(bi0, s, &nm("bis")).unwrap();
+    let bi = b
+        .build_select(ge, bis, bi0, &nm("bi"))
+        .unwrap()
+        .into_int_value();
+    let one = i32t.const_int(1, false);
+    let a1 = b.build_int_add(bi, one, &nm("a1")).unwrap();
+    let aw = b
+        .build_int_compare(IntPredicate::EQ, a1, s, &nm("aw"))
+        .unwrap();
+    let ai = b
+        .build_select(aw, i32t.const_zero(), a1, &nm("ai"))
+        .unwrap()
+        .into_int_value();
+    let sm1 = b.build_int_sub(s, one, &nm("sm1")).unwrap();
+    let back = |i: IntValue<'ctx>, t: &str| -> IntValue<'ctx> {
+        let z = b
+            .build_int_compare(
+                IntPredicate::EQ,
+                i,
+                i32t.const_zero(),
+                &nm(&format!("{}z", t)),
+            )
+            .unwrap();
+        let i1 = b.build_int_sub(i, one, &nm(&format!("{}1", t))).unwrap();
+        b.build_select(z, sm1, i1, &nm(t)).unwrap().into_int_value()
+    };
+    let ci = back(bi, "ci");
+    let di = back(ci, "di");
+    let ld = |i: IntValue<'ctx>, t: &str| -> FloatValue<'ctx> {
+        // SAFETY: 0 <= i < S <= cap (pd_size_ir clamps), inside the cap + 1 words.
+        let ptr =
+            unsafe { b.build_in_bounds_gep(f32t, v.buf, &[i], &nm(&format!("{}p", t))) }.unwrap();
+        b.build_load(f32t, ptr, &nm(t)).unwrap().into_float_value()
+    };
+    let (va, vb, vc, vd) = (ld(ai, "a"), ld(bi, "b"), ld(ci, "c"), ld(di, "d"));
+    // The float part as libpd's GCC 13.3 `-O3 -ffast-math` build evaluates it (the reassociated `nh` = -h; evidence
+    // harness/evidence/pdvd-cycle117/libpd-sigvd_perform.objdump.txt): nh = ((3 * cminusb + (a - d)) * frac - (a +
+    // a)) + (3 * b - d), then y = b + frac * (cminusb + k * nh), k = (1 - frac) * 0.1666667f, in double.
+    let cmb = b.build_float_sub(vc, vb, &nm("cmb")).unwrap();
+    let ad = b.build_float_sub(va, vd, &nm("ad")).unwrap();
+    let c3 = b
+        .build_float_mul(cmb, f32t.const_float(3.0), &nm("c3"))
+        .unwrap();
+    let t2 = b.build_float_add(c3, ad, &nm("t2")).unwrap();
+    let t3 = b.build_float_mul(t2, frac, &nm("t3")).unwrap();
+    let a2 = b.build_float_add(va, va, &nm("a2")).unwrap();
+    let t4 = b.build_float_sub(t3, a2, &nm("t4")).unwrap();
+    let b3 = b
+        .build_float_mul(vb, f32t.const_float(3.0), &nm("b3"))
+        .unwrap();
+    let t5 = b.build_float_sub(b3, vd, &nm("t5")).unwrap();
+    let nh = b.build_float_add(t4, t5, &nm("nh")).unwrap();
+    let fr64 = b.build_float_ext(frac, f64t, &nm("fr64")).unwrap();
+    let om = b
+        .build_float_sub(f64t.const_float(1.0), fr64, &nm("om"))
+        .unwrap();
+    let kk = b
+        .build_float_mul(om, f64t.const_float(0.1666667f32 as f64), &nm("k"))
+        .unwrap();
+    let h64 = b.build_float_ext(nh, f64t, &nm("nh64")).unwrap();
+    let kh = b.build_float_mul(h64, kk, &nm("kh")).unwrap();
+    let c64 = b.build_float_ext(cmb, f64t, &nm("cmb64")).unwrap();
+    let q = b.build_float_add(kh, c64, &nm("q")).unwrap();
+    let r = b.build_float_mul(fr64, q, &nm("r")).unwrap();
+    let b64 = b.build_float_ext(vb, f64t, &nm("b64")).unwrap();
+    let y = b.build_float_add(b64, r, &nm("y64")).unwrap();
+    b.build_float_trunc(y, f32t, &nm("y")).unwrap()
+}
+
 /// Cycle 72 (w1-fm8, B-OP5 step 8): an edge from a SIGNAL outlet into `delread~`'s inlet 0 (its
 /// `inlet delay-ms`, a control inlet in hvcc's libs/pd/delread~.pd) carries nothing in hvcc: the
 /// `__inlet` forwards control connections only (HIrInlet.get_ir_on_message, quotes fm8-cycle72 [D3]) and
@@ -834,18 +1188,13 @@ impl DelayPlan {
                 _ => {}
             }
         }
-        // Cycle 105 (B105 step 4): under `-fcompat=pdlib` a table no vd~ / delread4~ reads takes Pd's buffer and its
-        // delread~ Pd's delay rule (`pd_delay_samples`). A table a vd~ also reads keeps hvcc's layout (vd~ in pd mode
-        // is a later step). Pd's DSP sort is modelled for a flat patch only (`pd_writer_first`).
+        // Cycle 105 (B105 step 4): under `-fcompat=pdlib` / `pdlang` a table takes Pd's buffer and its delread~ Pd's
+        // delay rule (`pd_delay_samples`). Cycle 117 (w1-pdvd): a table a vd~ / delread4~ reads too (its vd~ is Pd's
+        // `sigvd_perform`, `PdVd`). Pd's DSP sort: `pd_writer_first`.
         let pd_mode = PD_DELAY_LOWERED && patch.compat.follows_pd();
         if pd_mode {
-            let vd_names: HashSet<String> = nodes
-                .iter()
-                .filter(|n| n.name == "vd~" || n.name == "delread4~")
-                .filter_map(|n| vd_name(n).ok())
-                .collect();
             for t in plan.tables.iter_mut() {
-                t.pd = !vd_names.contains(&t.name);
+                t.pd = true;
             }
         }
         for n in &nodes {
@@ -1029,9 +1378,20 @@ impl DelayPlan {
                     }
                 }
             };
+            // Cycle 117: on a pd-mode table, Pd's order of this reader against the delwrite~ (`written` is set
+            // below, once pdlang's per-sample order is known).
+            let pd = if plan.tables[table].pd {
+                Some(PdVd {
+                    writer_first: pd_writer_first(patch, plan.tables[table].writer, n.index)?,
+                    written: false,
+                })
+            } else {
+                None
+            };
             plan.vds.push(VdReader {
                 node: n.index,
                 table,
+                pd,
             });
         }
         if plan.tables.is_empty() {
@@ -1080,11 +1440,29 @@ impl DelayPlan {
                     ));
                 }
             }
-            let seq = hv_delay_seq(patch, &plan, &anc)?;
+            // Cycle 117 (w1-pdvd): pd-mode readers are sequenced in Pd's order against their writers.
+            let pd_wf: std::collections::HashMap<usize, bool> = plan
+                .readers
+                .iter()
+                .filter_map(|r| r.pd.map(|p| (r.node, p.writer_first)))
+                .chain(
+                    plan.vds
+                        .iter()
+                        .filter_map(|v| v.pd.map(|p| (v.node, p.writer_first))),
+                )
+                .collect();
+            let seq = hv_delay_seq(patch, &plan, &anc, &pd_wf)?;
             for r in plan.readers.iter_mut() {
                 let wi = seq.iter().position(|o| *o == DelOp::Write(r.table));
                 let ri = seq.iter().position(|o| *o == DelOp::Read(r.node));
                 r.read_first = matches!((ri, wi), (Some(a), Some(b)) if a < b);
+            }
+            for v in plan.vds.iter_mut() {
+                let wi = seq.iter().position(|o| *o == DelOp::Write(v.table));
+                let ri = seq.iter().position(|o| *o == DelOp::Read(v.node));
+                if let Some(p) = v.pd.as_mut() {
+                    p.written = matches!((ri, wi), (Some(a), Some(b)) if b < a);
+                }
             }
             plan.hv_seq = Some(seq);
             plan.check_pd_order()?;
@@ -1140,6 +1518,13 @@ impl DelayPlan {
                 ));
             }
         }
+        // Cycle 117: a vd~ in its own writer's input chain is evaluated before the write (the hvcc order above).
+        for v in plan.vds.iter_mut() {
+            let first = anc[v.table].contains(&v.node);
+            if let Some(p) = v.pd.as_mut() {
+                p.written = !first;
+            }
+        }
         plan.check_pd_order()?;
         Ok(plan)
     }
@@ -1155,6 +1540,19 @@ impl DelayPlan {
                         "delread~ (node {}): under -fcompat=pdlib or pdlang Pd runs its delwrite~ `{}` first but pdlang reads \
                          the line before the write: that order is not modelled (B105 step 4, cycle 105)",
                         r.node, self.tables[r.table].name
+                    ));
+                }
+            }
+        }
+        // Cycle 117 (w1-pdvd): a pd-mode vd~ whose writer Pd runs first can read this sample's input (a delay
+        // under 2 samples), which pdlang has only when it evaluates the vd~ after the write.
+        for v in self.vds.iter() {
+            if let Some(p) = v.pd {
+                if p.writer_first && !p.written {
+                    return Err(format!(
+                        "vd~ (node {}): under -fcompat=pdlib or pdlang Pd runs its delwrite~ `{}` first but pdlang reads \
+                         the line before the write: that order is not modelled (B105, cycle 117)",
+                        v.node, self.tables[v.table].name
                     ));
                 }
             }
@@ -1198,3 +1596,6 @@ impl DelayPlan {
 mod fanin_cycle95_tests;
 #[cfg(test)]
 mod pddelay_cycle105_tests;
+// Cycle 117 (w1-pdvd, D2): Pd's delay-read order in sub-canvases and Pd's vd~ / delread4~.
+#[cfg(test)]
+mod pdvd_cycle117_tests;

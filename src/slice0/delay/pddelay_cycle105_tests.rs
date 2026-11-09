@@ -285,19 +285,15 @@ fn pd_mode_refusals_name_their_shape() {
     if !PD_DELAY_LOWERED {
         return; // pd_mode_is_off_until_lowered
     }
-    // a sub-patch: Pd's sort of a sub-canvas is not modelled
+    // Cycle 117 (w1-pdvd): a sub-patch next to a root reader and writer is planned (the root's own sort decides,
+    // pdvd_cycle117_tests has the sub-canvas cases)
     let t = "#N canvas 0 0 900 700 10;\n#X obj 20 20 sig~ 1;\n#X obj 20 60 delwrite~ a 20;\n\
              #X obj 200 20 delread~ a 0;\n#X obj 200 60 dac~;\n#N canvas 0 0 300 200 sub 0;\n\
              #X obj 20 20 sig~ 2;\n#X restore 300 20 pd sub;\n\
              #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n";
-    match plan_in(t, CompatMode::Pdlib) {
-        Err(e) => assert!(e.contains("without sub-patches"), "{}", e),
-        Ok(_) => {
-            // a sub-patch with no signal outlet may be dropped by the parser; then the patch is flat
-            assert!(pdparse::parse_patch(t).unwrap().nesting.is_empty());
-        }
-    }
-    // a vd~ on the same line keeps hvcc's layout, so 0 ms stays refused
+    let p = plan_in(t, CompatMode::Pdlib).expect("plans");
+    assert_eq!(p.readers[0].pd.map(|r| r.writer_first), Some(false));
+    // Cycle 117: a vd~ on the same line takes Pd's buffer too, and the delread~ Pd's rule (0 ms planned)
     let t = pd(
         &[
             "sig~ 1",
@@ -309,7 +305,10 @@ fn pd_mode_refusals_name_their_shape() {
         ],
         &[(0, 0, 1, 0), (2, 0, 3, 0), (4, 0, 5, 0), (5, 0, 3, 1)],
     );
-    assert!(plan_in(&t, CompatMode::Pdlib).is_err());
+    let p = plan_in(&t, CompatMode::Pdlib).expect("plans");
+    assert!(p.tables[0].pd && p.readers[0].pd.is_some() && p.vds[0].pd.is_some());
+    // hvcc mode still refuses it (0 ms)
+    assert!(plan_in(&t, CompatMode::Hvcc).is_err());
 }
 
 #[test]

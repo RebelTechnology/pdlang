@@ -746,6 +746,7 @@ pub(super) fn hv_delay_seq(
     patch: &Patch,
     plan: &DelayPlan,
     anc: &[std::collections::HashSet<usize>],
+    pd_wf: &std::collections::HashMap<usize, bool>,
 ) -> Result<Vec<DelOp>, String> {
     use std::collections::BTreeSet;
     let hg = HvGraphs::delay(patch);
@@ -778,6 +779,15 @@ pub(super) fn hv_delay_seq(
         }
         let w = plan.tables[*t].writer;
         let (ri, wi) = (idx(DelOp::Read(*n)), idx(DelOp::Write(*t)));
+        // Cycle 117 (w1-pdvd, D2): a pd-mode reader takes Pd's DSP order against its writer (`pd_writer_first`).
+        if let Some(wf) = pd_wf.get(n) {
+            if *wf {
+                edges.insert((wi, ri));
+            } else {
+                edges.insert((ri, wi));
+            }
+            continue;
+        }
         if hg.before(*n, w)? {
             edges.insert((ri, wi));
         } else {

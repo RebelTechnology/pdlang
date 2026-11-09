@@ -471,3 +471,44 @@ differs only if the two round to different binary32 values (none seen). A `thres
 (Pd's scalar `x_f`), a `set` with run-time atoms, a message into `env~`, and an `env~` / `threshold~` outlet into a
 signal object other than `sig~` / `osc~` keep their refusals. A `del` landing exactly at a tick start that changes a
 threshold~'s state runs before that tick's threshold~ clock, as in Pd (FIFO by set time), but no probe renders it.
+
+## Delay-read order in any canvas and `vd~` / `delread4~` as built (cycle 117, w1-pdvd, D2)
+
+Pd 0.56-5 (`d_delay.c`, `d_ugen.c`, `g_canvas.c` at pure-data `f009fd8d`). Evidence, probes and commands:
+`harness/evidence/pdvd-cycle117/RESULTS.md`; code: `src/slice0/delay.rs` (`pd_writer_first`, `pd_canvas_sort`,
+`pd_vd_ir`), tests `src/slice0/delay/pdvd_cycle117_tests.rs`.
+
+**The order model.** A delay reader (`delread~`, `vd~`, `delread4~`) gets `x_zerodel` = 0 when its `delwrite~`'s
+`dsp` already ran in this DSP sort, else the block size (d_delay.c:284-285, 407-408). The sort number is one counter
+per DSP rebuild (`ugen_start`, d_ugen.c:704), so this is the writer's position in the WHOLE chain. Each canvas sorts
+its own `dsp` objects (`canvas_dodsp`): newest first, every object with no connected signal inlet starts a
+depth-first walk, an object is scheduled when its last signal connection in is walked, an outlet's connections
+newest first. A sub-patch or abstraction box is one object of its parent (its `inlet~` / `outlet~` are its signal
+inlets / outlets) whose own chain runs where the box is scheduled; inside it an `inlet~` is a source. So two objects
+are ordered by the sort of their lowest common canvas, comparing the objects of that canvas that hold them.
+`pd_writer_first` builds that canvas's graph from the S5 flattening's canvas tree (`Patch::canvases`); the
+flattened patch has no outlet ranks for a box, so every order of a box's signal outlets is tried and the answer must
+not depend on it (else refused, B105). Refused too: a DSP loop, a signal edge from a class not known as
+signal-only, an unknown canvas tree. Shared by `delread~` (cycle 105's flat rule is the root case) and `vd~`.
+
+**Emission order.** pdlang's per-sample body keeps hvcc's delay emission (reads that feed their own writer first,
+or hvcc's per-graph sequence when a delay object is in a sub-patch), except that in pd modes the per-graph
+sequence orders each reader against its writer as Pd does. A `vd~` whose writer Pd runs first needs this sample's
+input (delay under 2 samples), so pdlang must have written it: refused otherwise (B105).
+
+**`vd~` / `delread4~` (rule V).** Every pd-mode `delwrite~` table takes Pd's buffer (`c_n + 1` ring, cycle 105),
+also when a `vd~` reads it. Per sample, `sigvd_perform` with `n` = 64: `delsamps = x_sr * in - zerodel` (`x_sr` =
+`(t_float)(sr * 0.001)`), `!(delsamps >= 1.00001f)` -> 1.00001f, `> c_n - 64` -> `c_n - 64`, `+= fn` (`fn` = 63 - the
+sample's index in the tick, a state cell), `idelsamps = (int)`, `frac`. In time, `bp[0]` is `x[t + 1 - m]` with `m =
+idelsamps - fn + zerodel`, so `b = x[t - m]` is read at `w - m - written` on the ring and a / c / d next to it. A 0 ms
+`vd~` is 1.00001 samples behind its writer when Pd runs the writer first and 65.00001 when it runs it after (FM's
+`pingpong2vd~`). The interpolation's float part is evaluated in the order libpd's GCC 13.3 `-O3 -ffast-math` build
+does (reassociated; `libpd-sigvd_perform.objdump.txt`), the double part as the C writes it. hvcc mode is unchanged
+(IR equal to master on 386 rows / 1575 comparisons).
+
+Limits (C6): exact while Pd's 4-point window reads samples in time order; within 3 samples of the clamp
+(`c_n - 64`) Pd reads samples of the current block out of time order (written ahead when the writer runs first,
+one ring lap old when it runs after) and pdlang reads its ring (not measured). Pd's `delwrite~` zeroes a big-or-small
+input (`PD_BIGORSMALL`); pdlang's pd-mode write does not (not on any probe's path). An `inlet~` the parent does not
+feed is dropped by the S5 flattening with its connections, where Pd keeps it as a source: the order inside such a
+sub-patch can differ (not measured). A multichannel `delwrite~` / `vd~` is not lowered.

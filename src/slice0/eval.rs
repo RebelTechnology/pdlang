@@ -637,6 +637,13 @@ pub(super) fn eval_node<'ctx>(
             builder.build_store(s_ptr, s).unwrap();
             s
         }
+        Signal::VdRead(_, k, input) if vds[*k].pd.is_some() => {
+            // Cycle 117 (w1-pdvd, D2): a pd-mode vd~ is Pd's `sigvd_perform` (delay.rs `pd_vd_ir`).
+            let din = eval_node(
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+            );
+            pd_vd_ir(builder, f32t, i32t, vds[*k], din, *k)
+        }
         Signal::VdRead(_, k, input) => {
             // `vd~` / `delread4~` (cycle 33, B14) — hvcc's `libs/pd/vd~.pd` as
             // its GENERATED process() runs it on HV_SIMD_NONE (evidence
