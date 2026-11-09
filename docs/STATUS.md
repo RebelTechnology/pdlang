@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 judge's rulings and `harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 109
+Last updated: cycle 116
 
 ## Legend
 
@@ -229,6 +229,12 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Persistent-state ABI (`render-emit-ctx`) identical to `pdlang_render` | PASS |
 | ARM hard-float ABI (AAPCS-VFP, FPv4-SP-D16) | links |
 | `pow~` is an unguarded `powf`: NaN for a negative base to a fraction, inf for 0 to a negative power | PASS |
+
+## Vanilla Pd behaviours (`-fcompat=pdlib` / `pdlang`)
+
+| Behaviour | Status |
+|---|---|
+| `random` as Pd's: its generator, seeds in creation order without a seed flag, `seed`, the range inlet, a float sets the range | PASS |
 
 ## Rollup
 
