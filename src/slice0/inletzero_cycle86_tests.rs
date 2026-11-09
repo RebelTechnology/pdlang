@@ -149,7 +149,9 @@ fn vcf_zero_input_renders_silence() {
 /// (still refused, vc21): the drop inserts a `sig~ 0`, and the render equals the patch with a real `[sig~ 0]`.
 #[test]
 fn vcf_control_only_centre_is_the_zero_buffer() {
-    let p = load("harness/evidence/delay-cycle86/probes/p86_vc01.pd");
+    // hvcc's rule (D112: pinned to -fcompat=hvcc; cycle 120: Pd's vcf~ has no 1e-05 centre clamp, below)
+    let mut p = load("harness/evidence/delay-cycle86/probes/p86_vc01.pd");
+    p.compat = crate::pdparse::CompatMode::Hvcc;
     let (q, _) = crate::control::drop_plain_inlet_messages(&p);
     let ins: Vec<&pdparse::Node> = q
         .nodes
@@ -168,12 +170,24 @@ fn vcf_control_only_centre_is_the_zero_buffer() {
         "#N canvas 0 0 900 700 10;\n#X obj 20 20 vcf~ 1;\n#X obj 150 20 osc~ 300;\n#X obj 280 20 sig~ 0;\n\
          #X obj 670 20 dac~;\n#X connect 1 0 0 0;\n#X connect 2 0 0 1;\n#X connect 0 0 3 0;\n#X connect 1 0 3 1;\n",
     );
+    let mut explicit = explicit;
+    explicit.compat = crate::pdparse::CompatMode::Hvcc;
     let (b, _) = render(&explicit, BS, BLOCKS);
     assert_eq!(bits(&a), bits(&b));
     assert!(
         a.iter().any(|v| *v != 0.0),
         "cf = 1e-05 still passes the input"
     );
+    // Cycle 120 (w1-pdvcf): in libpd / pdlang mode a 0 Hz centre gives Pd's r = 1, 1 - r = 0: the input never
+    // enters and the zero state is held (d_osc.h:158-163), so the zero buffer renders silence.
+    for mode in [
+        crate::pdparse::CompatMode::Libpd,
+        crate::pdparse::CompatMode::Pdlang,
+    ] {
+        p.compat = mode;
+        let (z, _) = render(&p, BS, BLOCKS);
+        assert!(z.iter().all(|v| *v == 0.0), "{:?}", mode);
+    }
     let vc21 = load("harness/forms/probes/f82_vc21.pd");
     let ctx = Context::create();
     let e = build_module_from_graph(&ctx, "m", &vc21).unwrap_err();

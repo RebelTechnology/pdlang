@@ -821,7 +821,13 @@ fn build_queue_with(
                         }
                     },
                 };
-                let v = vcf_q_values(q);
+                // Cycle 120 (w1-pdvcf): under -fcompat=libpd / pdlang cell 0 is Pd's `c_q` (the creation q,
+                // unclamped, d_osc.c:308-321); slice0's PdVcf kernel derives qinv / ampcorrect from it.
+                let v = if p.compat.follows_pd() {
+                    [q, 0.0, 0.0]
+                } else {
+                    vcf_q_values(q)
+                };
                 let c = sim.cells.len() as u32;
                 sim.cells.extend([v[0], v[1], v[2], q]);
                 sim.vcf_cell.insert(n.index, c);

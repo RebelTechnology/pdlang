@@ -660,6 +660,10 @@ mod queue_delivery_tests;
 #[cfg(test)]
 mod envthr_cycle115_tests;
 
+// Cycle 120 (w1-pdvcf, D2): vcf~ under -fcompat=libpd / pdlang is Pd's sigvcf_perform, bit for bit.
+#[cfg(test)]
+mod pdvcf_cycle120_tests;
+
 // Cycle 54 (B60 step 1): the host message-input entry point, JIT vs the reference machine.
 #[cfg(test)]
 mod host_input_tests;

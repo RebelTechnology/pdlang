@@ -1314,6 +1314,32 @@ pub(super) fn resolve_edge(
                 Signal::Sig(zero_inlet_key(src.index), 0.0)
             };
             let f = resolve_signal(patch, src.index, 1, oscs_order, lops_order, noises_order, srp)?;
+            if patch.compat.follows_pd() {
+                // Cycle 120 (w1-pdvcf, D2): under -fcompat=libpd / pdlang, Pd 0.56-5's own vcf~ (d_osc.h:131-192,
+                // `FilterKind::PdVcf`): no centre clamp but `cf < 0 -> 0`, Pd's cosine table, Pd's q rule. Its q
+                // is the creation q (`VcfCoef(slot, 0)`, unclamped) or, queue-driven, the q sigvcf_ft1 stored.
+                let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
+                    Some(i) => i,
+                    None => {
+                        lops_order.push((src.index, q, FilterKind::PdVcf));
+                        lops_order.len() - 1
+                    }
+                };
+                let key = if edge.src_outlet == 0 {
+                    src.index
+                } else {
+                    cfilt_out1_key(src.index)
+                };
+                let coef = |j: usize| Some(Signal::VcfCoef(slot, j));
+                return Ok(Signal::CFilt(
+                    key,
+                    src.index,
+                    slot,
+                    FilterKind::PdVcf,
+                    edge.src_outlet,
+                    vec![Some(x), Some(f), coef(0), coef(3)],
+                ));
+            }
             let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
                 Some(i) => i,
                 None => {

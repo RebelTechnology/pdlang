@@ -83,3 +83,28 @@ birds.pd's outer `vcf~ 1 1` (q 0.1 by loadbang, centre `sqrt~` * 1000), whose in
 
 Order: 1, then 2. FM V needs nothing from the FM I-IV fixes above (its `metro` has an argument and it has no
 `vd~`, `timer` or `pipe`).
+
+### Cycle 120: fix 1 done, re-measured (w1-pdvcf)
+
+Fix 1 and 2 done in cycle 120 (evidence and commands: `harness/evidence/pdvcf-cycle120/RESULTS.md`). `vcf~` in
+libpd / pdlang mode is Pd's `sigvcf_perform` as the reference libpd.a computes it: libpd's Makefile builds Pd
+with gcc `-O3 -ffast-math`, which reorders `ampcorrect * oneminusr * f1` to `(f1 * ampcorrect) * oneminusr`,
+turns both clamps into `maxss` and splits a q <= 0 loop off (`out1 = in * ampcorrect`, `out2 = 0`); the
+source order alone left 125-146 dB. Probes `c1`-`c4`, `c6` and the four new ones: inf in both modes.
+
+FM V vs the libpd library (dB, ch0 / ch1; was 11.44 / 11.19 at 1 s):
+
+| mode | 1 s | 4 s |
+|---|---|---|
+| libpd | 124.77 / 130.63 | 126.09 / 131.94 |
+| pdlang | 122.41 / 124.56 | 123.64 / 125.79 |
+
+Residue (cause 3), located at 1 s in libpd mode (`harness/evidence/fmv-cycle118/run.sh` variants): it is NOT in
+any `vcf~`. Outer vcf~ input `t_vcfin` 118.51 dB, the same with tweetypie's two vcf~s bypassed (`t_vcfin+tw_noq`
+118.63) and with only the first (`t_vcfin+tw_vcfa` 118.64); its output `t_vcfout` 124.77 dB = the bench. It is
+in the `line~` ramps that drive tweetypie: tap `t_line1` (birds.pd's top-level `line~`, node 1, after
+`[$1 300(`) 143.74 / 149.91 dB, first |d| > 1e-3 at sample 10692; taps `t_in0`, `t_in1`, `t_in3`-`t_in5`,
+`t_line45` 136-144 dB; `t_in2` (no line~) inf. Master c961f6a3 gives the same numbers (`t_line1`,
+`t_vcfin+tw_ring`, `t_vcfin+tw_noq`), so it predates this fix; cycle 118 measured these taps inf at f61fa87e,
+before Pd's `metro` (cycle 118 w1-pdmetro) merged, so the messages into those `line~`s are the next place to
+look (not measured here). pdlang mode's extra 2-6 dB is osc-1word (tweetypie's osc~s; not measured here).

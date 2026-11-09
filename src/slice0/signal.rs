@@ -79,6 +79,12 @@ pub(super) enum FilterKind {
     /// (two zeroed cells `ymr` / `ymi`, NO `*~ -1` on its coefficient inlets, [V2] [V3]) plus the four k-rate
     /// values `FilterInstance::vc` = [min~ right (q or -1), *~ invq (1/q or -1), *~ ampcorrect, 6.28319 / sr].
     Vcf,
+    /// Cycle 120 (w1-pdvcf, D2): `vcf~ <q>` under `-fcompat=libpd` / `pdlang`: Pd 0.56-5's `sigvcf_perform`
+    /// (d_osc.h:131-192), one kernel (`kernels::pd_vcf_coefs` plus the recurrence in eval.rs). One slot of three
+    /// words: re (`ym_ptr`), im, and the sample count in Pd's 64-sample block (the `PD_BIGORSMALL` state flush runs
+    /// once per block, d_osc.h:185-188). `FilterInstance::vc[0]` is the creation q (no clamp, d_osc.c:308-321) and
+    /// `k` is Pd's `c_isr = 6.28318f / sr` (d_osc.c:332); a queue-driven q's cell 0 holds the q sigvcf_ft1 stored.
+    PdVcf,
 }
 
 impl FilterKind {
