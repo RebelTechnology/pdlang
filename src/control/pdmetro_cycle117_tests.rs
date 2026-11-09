@@ -167,3 +167,54 @@ fn pd_timer_on_the_timed_path() {
         }
     }
 }
+
+/// The queue's timer (`QE::PdTimer`, `QStmt::PdTimerSet`) reads Pd's logical time of the dispatched node, not the
+/// tick-start delivery sample: a 7.01 ms metro measures 7.01 every period; a timer reset at 1.3 ms and read by a
+/// 0.37 ms metro gives `k * 0.37 - 1.3` in Pd's double arithmetic.
+#[test]
+fn pd_timer_on_the_queue() {
+    let pd = "#N canvas 0 0 450 300 10;\n#X obj 30 30 loadbang;\n#X obj 30 60 metro 7.01;\n#X obj 30 90 t b b;\n\
+#X obj 30 130 timer;\n#X obj 30 160 print p;\n#X obj 250 30 loadbang;\n#X obj 250 60 metro 0.37;\n\
+#X obj 250 130 timer;\n#X obj 250 160 print q;\n#X obj 400 60 del 1.3;\n\
+#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 1 3 1;\n#X connect 3 0 4 0;\n\
+#X connect 5 0 6 0;\n#X connect 6 0 7 1;\n#X connect 7 0 8 0;\n#X connect 5 0 9 0;\n#X connect 9 0 7 0;\n";
+    for mode in [CompatMode::Pdlib, CompatMode::Pdlang] {
+        let tr = queue(pd, mode).run(48000.0, 4800);
+        let vals = |label: &str| -> Vec<f32> {
+            tr.iter()
+                .filter(|(_, l, _)| l == label)
+                .map(|(_, _, v)| match &v[..] {
+                    [TVal::F(x)] => *x,
+                    x => panic!("{x:?}"),
+                })
+                .collect()
+        };
+        let p = vals("p");
+        assert!(p.len() >= 10, "{mode:?}");
+        assert_eq!(p[0], 0.0);
+        let (mut s, mut prev) = (0.0f64, 0.0f64);
+        for (k, v) in p.iter().enumerate().skip(1) {
+            s = pd_time(s, 7.01);
+            assert_eq!(*v, pd_timer_value(s, prev), "p[{k}] {mode:?}");
+            prev = s;
+        }
+        let q = vals("q");
+        let start = pd_time(0.0, 1.3);
+        let mut s = 0.0f64;
+        let mut want = Vec::new();
+        for _ in 0..q.len() {
+            want.push(pd_timer_value(s, if s < start { 0.0 } else { start }));
+            s = pd_time(s, 0.37);
+        }
+        assert_eq!(q, want, "{mode:?}");
+        assert_eq!(q[1], 0.37);
+    }
+    // hvcc mode keeps timer.pd's block-time arithmetic: the 7.01 ms metro's second reading is 336 / 48 = 7.
+    let tr = queue(pd, CompatMode::Hvcc).run(48000.0, 4800);
+    let p: Vec<_> = tr
+        .iter()
+        .filter(|(_, l, _)| l == "p")
+        .map(|x| x.2.clone())
+        .collect();
+    assert_eq!(p[1], vec![TVal::F(7.0)]);
+}

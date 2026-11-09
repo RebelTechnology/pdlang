@@ -309,6 +309,10 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
             (Some(_), _) if pd_metro.is_some() => {
                 lib_template(&pd_metro_text(pd_metro.unwrap_or(1.0)), &x)?
             }
+            // Cycle 117 (w2-pdmetro, D2): a pd-mode `timer` is Pd's (`pdmetro.rs`, one primitive).
+            (Some(_), _) if x.name == "timer" && p.compat.follows_pd() => {
+                lib_template(PD_TIMER_TEXT, &x)?
+            }
             (Some(src), _) => lib_template(src, &x)?,
             // Cycle 54: a MIDI input object = its libs/pd text, `\$k` defaulting to 0.
             (None, Some(src)) => lib_template_opts(src, &x, true)?,

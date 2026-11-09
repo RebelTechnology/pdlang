@@ -95,6 +95,21 @@ pub(super) fn pd_metro_text(ms: f32) -> String {
     )
 }
 
+/// The pd-mode `timer` abstraction text for the queue path: Pd's object as one primitive ([`super::PD_TIMER`]).
+pub(super) const PD_TIMER_TEXT: &str = "#N canvas 0 0 300 200 10;
+#X obj 10 10 inlet;
+#X obj 100 10 inlet;
+#X obj 10 100 outlet;
+#N canvas 0 22 450 300 @hv_obj 0;
+#X obj 10 10 inlet;
+#X obj 100 10 inlet;
+#X obj 10 100 outlet;
+#X restore 10 50 pd @hv_obj __pd_timer;
+#X connect 0 0 3 0;
+#X connect 1 0 3 1;
+#X connect 3 0 2 0;
+";
+
 /// The creation period of a pd-mode `metro` (`metro_new` -> `metro_ft1`): `None` when the first argument is a symbol
 /// (Pd refuses the creation; the caller keeps hvcc's abstraction and its diagnostics).
 pub(super) fn pd_metro_creation_ms(n: &Node) -> Option<f32> {

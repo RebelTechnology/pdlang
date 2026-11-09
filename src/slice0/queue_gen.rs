@@ -722,6 +722,32 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                         // and x_f (cell c + 1, f32), `crate::control::pd_random_step` in IR. The range is
                         // trunc(x_f) for 1 <= x_f < 2^31, else 1 (gcc x86-64's cvttss2si gives INT_MIN out of
                         // range, which `n < 1` maps to 1); the product is in double, as Pd's.
+                        // Cycle 117 (w2-pdmetro, D2): Pd's timer_bang2 (x_time.c:368-372, control::pd_timer_value):
+                        // (float)((cur - start) / 14112), start the f64 in cells c, c + 1 (pd-mode plans only).
+                        QE::PdTimer(c) => {
+                            let cur = load_f64(
+                                b,
+                                qwc(b, self.base, self.lay.pd + QP_CUR, "ptm.curp"),
+                                "ptm.cur",
+                            );
+                            let st = load_f64(
+                                b,
+                                qwc(b, self.base, self.lay.cells + *c as usize, "ptm.sp"),
+                                "ptm.s",
+                            );
+                            let d = b.build_float_sub(cur, st, "ptm.d").unwrap();
+                            let q = b
+                                .build_float_div(
+                                    d,
+                                    self.module
+                                        .get_context()
+                                        .f64_type()
+                                        .const_float(crate::control::PD_UNITS_PER_MS),
+                                    "ptm.q",
+                                )
+                                .unwrap();
+                            b.build_float_trunc(q, f32t, "ptm.v").unwrap()
+                        }
                         QE::PdRand(c) => {
                             let p = qwc(b, self.base, self.lay.cells + *c as usize, "prnd.p");
                             let pf = qwc(b, self.base, self.lay.cells + *c as usize + 1, "prnd.pf");
@@ -1398,6 +1424,19 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                         i32t.const_int(*bits as u64, false),
                     )
                     .unwrap();
+                }
+                // Cycle 117 (w2-pdmetro, D2): Pd's timer_bang (x_time.c:362-366): cells c, c + 1 = cur (f64).
+                QStmt::PdTimerSet(c) => {
+                    let cur = load_f64(
+                        b,
+                        qwc(b, self.base, self.lay.pd + QP_CUR, "ptms.curp"),
+                        "ptms.cur",
+                    );
+                    store_f64(
+                        b,
+                        qwc(b, self.base, self.lay.cells + *c as usize, "ptms.sp"),
+                        cur,
+                    );
                 }
                 // Cycle 63 (B70): sLine_onMessage HV_SIMD_NONE (quotes fire1-cycle63 [L4]) on the four
                 // cells n (i32) x m t of a queue-driven line~.
