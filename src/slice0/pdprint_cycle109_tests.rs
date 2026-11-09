@@ -252,8 +252,8 @@ fn pdprint_cycle109_timed_metro_delivery_kept() {
 
 #[test]
 fn pdprint_cycle109_deferred_list_store_send() {
-    // cycle 52's p52c probe: the deferred `list store` sends print one block later (delivery as before), stamped
-    // with the send's own Pd time in pd mode (Pd's send is synchronous), not the start of the block they were sent in.
+    // cycle 52's p52c probe. Cycle 114 (w2-sends, D2): in pd mode the `list store` sends are no longer deferred (Pd's
+    // send is synchronous): each prints in its own instant, depth-first (F before P), with no deferred-event table.
     let pd = std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/harness/evidence/hostrecv-cycle52/probes/p52c_list_store_send_next_block.pd"
@@ -261,19 +261,19 @@ fn pdprint_cycle109_deferred_list_store_send() {
     .unwrap();
     let r = |t: u32, l: &str, a: &str| (t, l.to_string(), a.to_string());
     let (got, ir) = run(&pd, CompatMode::Pdlib, 48000.0, 3000, &[1000]);
-    assert!(ir.contains("tdv_pts"));
+    assert!(!ir.contains("tdv_pts"));
     assert_eq!(
         got,
         vec![
-            r(0, "P", "9.0"),
             r(0, "F", "7.0 8.0"),
-            r(1440, "P", "after"),
+            r(0, "P", "9.0"),
             r(1440, "F", "5.0 8.0"),
+            r(1440, "P", "after"),
         ]
     );
-    // Delivery unchanged: with 1000-sample blocks the send at 1440 is printed only once a third block runs.
+    // Two 1000-sample blocks already print all four (nothing waits for a third block).
     let (two, _) = run(&pd, CompatMode::Pdlib, 48000.0, 2000, &[1000]);
-    assert_eq!(two.len(), 3);
+    assert_eq!(two.len(), 4);
     let (h, _) = run(&pd, CompatMode::Hvcc, 48000.0, 3000, &[1000]);
     assert_eq!(h[3], r(1000, "F", "5.0 8.0"));
 }

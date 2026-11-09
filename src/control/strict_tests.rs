@@ -1,5 +1,5 @@
 use super::*;
-use crate::pdparse::parse_patch;
+use crate::pdparse::parse_patch_hvcc as parse_patch;
 
 const CHAIN: &str = "#N canvas 0 0 100 100 10;\n#X obj 10 10 loadbang;\n#X msg 10 30 5;\n\
                          #X obj 10 50 print out;\n";

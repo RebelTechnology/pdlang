@@ -229,6 +229,16 @@ build_candidates () {
   f64=$(llvm-objdump -d "$BUILD/pdlang_render_arm.o" | grep -c '\.f64' || true)
   [ "$f64" = "0" ] || fail "arm object has $f64 .f64 instructions (FPv4-SP-D16 has none)"
   echo "arm: link OK, .f64 count = $f64"
+
+  # Cycle 113 (B114): the candidates above run the IR mid-end (-O2, the default). The committed refs pin the
+  # lowering's IR, so ref_cmps compares -O0 emits of the same patch, written to $BUILD/O0/.
+  say "emit -O0 copies of the three candidates for the committed-ref cmps"
+  mkdir -p "$BUILD/O0"
+  local c
+  for c in "" -wasm -arm; do
+    "$BIN" "render-emit-mul$c" "$PATCH" "$BUILD/O0/pdlang_render${c/-/_}.o" "$BUILD/O0/pdlang_render${c/-/_}.ll" \
+      -fcompat=hvcc -O0 >/dev/null || fail "-O0 emit (render-emit-mul$c) failed"
+  done
 }
 
 # CLI hygiene (cycle 43, B35; rewritten cycle 97 for the clang-style driver, docs/CLI.md): run the real
@@ -303,10 +313,10 @@ ref_cmps () {
   local f
   for f in pdlang_render.ll pdlang_render_wasm.ll pdlang_render_wasm.o \
            pdlang_render_arm.ll pdlang_render_arm.o; do
-    cmp "$BUILD/$f" "$REFS/$f" || fail "emitted $f differs from committed ref $REFS/$f"
-    echo "cmp $f: IDENTICAL"
+    cmp "$BUILD/O0/$f" "$REFS/$f" || fail "emitted $f (-O0) differs from committed ref $REFS/$f"
+    echo "cmp $f (-O0): IDENTICAL"
   done
-  if cmp -s "$BUILD/pdlang_render.o" "$REFS/pdlang_render.o"; then
+  if cmp -s "$BUILD/O0/pdlang_render.o" "$REFS/pdlang_render.o"; then
     echo "cmp pdlang_render.o (native, host-cpu, not gated): IDENTICAL"
   else
     echo "cmp pdlang_render.o (native, host-cpu, not gated): DIFFERS (machine-specific; B4)"

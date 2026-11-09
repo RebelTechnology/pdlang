@@ -116,13 +116,32 @@ in both modes; 48 kHz, 4096 frames). "hvcc mode" = `-fcompat=hvcc` (the default)
 | `snapshot~` (h06b) | a bang at tick `64k` returns the sample at `64k - 1`, at once | returns the sample at the bang's exact time (bang at 480 -> 481, from 481) | cycle 108: returns the sample at `64k` (449 for the bang at 448) and outputs it one tick late (from 512). **Cycle 113 (D2): = Pd** in pdlib and pdlang mode (inf at all four host blocks; queue and timed paths, host bangs, two snapshot~s in one tick, `set`: `harness/evidence/pdsnapshot-cycle113/`) |
 | `env~` -> control (h07) | next tick start | refused ("control that reads a signal is outside the static loadbang schedule") | refused (same) |
 | `threshold~` -> `del 0` (h08) | next tick start | refused (a `threshold~` output that reaches anything but `print`) | refused (same) |
-| `list store` send, `; ry` (h09, h10) | same tick, synchronous | refused (`list` value computation not modelled by the static loadbang schedule) | refused (same) |
+| `list store` send, `; ry` (h09, h10) | same tick, synchronous | refused (`list` value computation not modelled by the static loadbang schedule) | refused (same). **Cycle 114 (D2): = Pd** in pdlib and pdlang mode (inf at all four host blocks; h09, h10 and probes d1-d4: `harness/evidence/pdsends-cycle114/`) |
 
 So of the section 2 recommendations, "host message: follow Pd" and "host message with a delay: keep the queue" are
 already met in pdlib mode, at every host block measured. Open in pdlib mode: `print` reports the delivery sample, not
 Pd's logical time (cycle 109 fixed it, rule P); `snapshot~` reads the wrong sample and outputs a tick late (cycle 113
 fixed it: the value cell is written at each tick's last sample and a bang outputs it at once); `env~`, `threshold~` (beyond `print`)
 and `list store` are refused in both modes, so their Pd timing cannot be checked yet.
+
+**Cycle 114 (w2-sends, D2): rule D in pdlib and pdlang mode.** `control::lower_pd_sends` (run by `desugar_gui`, so on
+every path) rewrites, in the Pd modes only, (a) every message box's `; recv msg` parts into `[msg] -> [s recv]` chains
+fed from the same outlet and placed right after the box's own connection, so they run when the box runs, in order and
+depth-first (Pd's `binbuf_eval`; a box with no local part sends nothing to its outlet: hvcc's split reads its first
+remote part as the local one); (b) a `list store` with a constant stored list fed only by `[send <name>(` boxes into
+those boxes holding the list -> `[s name]` (Pd's `list_store_send`). On the timed path, a `list store` whose list
+changes (`set`, right inlet; probe p52c) prints in its trigger's instant instead of at the next block start, behind
+`control::PD_LS_SEND_SYNC` (off on the w2-sends branch; `harness/evidence/pdsends-cycle114/pdprint109-sync.patch` turns
+it on and updates the cycle-109 test that pinned the deferral). Measured vs libpd (48 kHz, host blocks 64 / 512 / 32 /
+37): h09, h10, d1 (`metro` -> `[; ry $1(`), d2 (a 2-element stored list), d3 (two `;` sends, one triggering another),
+d4 (`t b b` into two `;` boxes, from outlet 1 too), and p52c with the patch: inf on every channel, prints in Pd's order
+at Pd's times. hvcc mode emits master's IR. Still refused (with the same texts as hvcc mode), causes:
+- a `list store` whose list changes, on the run-time queue (`metro`, host input; row r52_04): the queue does not model
+  `list store`'s state at all;
+- a `list store` `send` whose receiver feeds anything but `print` (row r52_02): the timed path's compile-time model of
+  the stored list reaches only prints;
+- a `;` part whose receiver name holds `$` or is a number, a `;` glued to another token, or an empty remote message:
+  left unrewritten, so hvcc mode's handling (or refusal) applies.
 
 Limits (C6): native renders only, 48 kHz only, the shim's `send` carries floats only (no symbol host messages), no
 MIDI kind but note / ctl. h06 itself cannot judge `snapshot~`: `rpole~ 1` (coefficient as a creation argument)

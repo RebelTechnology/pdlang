@@ -1,5 +1,5 @@
+use super::hvcc_test::parse_patch_file;
 use super::*;
-use crate::pdtree::parse_patch_file;
 
 const HEAD: &str = "#N canvas 0 0 600 400 10;\n#X obj 10 10 loadbang;\n#X obj 10 40 metro 10;\n\
                         #X obj 10 70 f;\n#X obj 50 70 + 1;\n#X obj 10 100 tabread tb;\n\

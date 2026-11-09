@@ -3,8 +3,8 @@
 //! `harness/evidence/hostr-cycle93/hvcc_quotes93.txt` (HR04 HR10 HR13). Probes with hvcc's own traces:
 //! `harness/evidence/hostall-cycle94/probes/` (their rows run in `harness/forms/paramvec-rows-hostall.txt`).
 
+use super::hvcc_test::parse_patch_file;
 use super::*;
-use crate::pdtree::parse_patch_file;
 
 fn pp(text: &str) -> Patch {
     parse_patch_file("t.pd", &format!("#N canvas 0 0 100 100 10;\n{}", text)).expect("parses")

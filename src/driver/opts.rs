@@ -33,7 +33,7 @@ pub struct Options {
     pub action: Action,
     pub emit_llvm: bool,
     pub target: Target,
-    /// `-O<n>`: accepted and recorded; it changes nothing yet (docs/CLI.md).
+    /// `-O<n>`: the mid-end level (`pdlang::midend`); `None` means -O2 (docs/CLI.md).
     pub opt_level: Option<u8>,
     /// `-g`: accepted and recorded; no debug information is emitted yet.
     pub debug: bool,
@@ -102,8 +102,8 @@ OPTIONS:
                           current directory.
   --target=<triple>       wasm32, thumbv7em-none-eabihf (Cortex-M4F, hard float), or the
                           host triple (the default).
-  -O0, -O1, -O2, -O3      Accepted. The level changes nothing yet: the same code is
-                          generated at every level.
+  -O0, -O1, -O2, -O3      The LLVM IR optimisation level. -O0 runs no optimisation
+                          pipeline; -O1..-O3 run LLVM's default<O1>..<O3>. The default is -O2.
   -g                      Accepted. No debug information is emitted yet.
   -MD                     Write a make dependency file next to the output (<output>.d):
                           the patch and every abstraction it loads.

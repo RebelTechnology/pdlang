@@ -42,7 +42,7 @@ No flag selects another ABI. The older render ABI exists only behind the interna
 | `-emit-llvm` | Emit LLVM IR: bitcode with `-c`, text with `-S`. |
 | `-o <file>` | Write the output to `<file>`; may appear anywhere on the line. With `-S`, `-o -` writes to standard output. An output (also the header and the dependency file) in a directory that does not exist, or two outputs given the same name, is an error and nothing is written. |
 | `--target=<triple>` | `wasm32` (`wasm32-unknown-unknown`), `thumbv7em-none-eabihf` (Cortex-M4F, hard-float calling convention), or the host triple (the default). Any other triple is an error. `-target <triple>` and `--target <triple>` also work. |
-| `-O0` `-O1` `-O2` `-O3` | Accepted. **The level changes nothing yet**: the same code is generated at every level. |
+| `-O0` `-O1` `-O2` `-O3` | The LLVM IR optimisation level, run in-process before every output (object, assembly, bitcode, textual IR) on every target. `-O0` runs no pipeline; `-O1`, `-O2`, `-O3` run LLVM's `default<O1>`, `default<O2>`, `default<O3>`, with loop and SLP vectorisation at `-O2` and `-O3` only, as clang does, except that every `simplifycfg` keeps loops and does not speculate blocks (`src/midend.rs`). pdlang adds no fast-math flag at any level; at `-O1` .. `-O3` LLVM may mark an operation `nnan` / `ninf` / `nsz` where it has proved the fact (e.g. a product of an integer converted to float), which never changes a result, so the audio output does not depend on the level (checked by `harness/sweep.py`, cycle 114). **Unlike clang, the default (no `-O`) is `-O2`**: a patch compiler is used for its output, and the internal `render-emit-*` commands use `-O2` too. `-S -emit-llvm` prints the optimised IR, as clang does. The code generator's own level is the same at every `-O` (native: aggressive; wasm32, thumbv7em: default). |
 | `-g` | Accepted. No debug information is emitted yet. |
 | `-MD` | Write a make dependency file `<output>.d` listing the patch and every abstraction it loads. |
 | `-MF <file>` | With `-MD`, write the dependency file to `<file>`. |
@@ -119,7 +119,7 @@ lowering error are BACKLOG B57.
 * Reading the patch from standard input (`pdlang -`).
 * More than one input file.
 * Linking, executables, and running a patch.
-* `-O` levels and `-g` have no effect.
+* `-g` has no effect.
 * Warnings: there is no `-W` / `-Werror` and no warning diagnostics.
 * A target other than the host, `wasm32` and `thumbv7em-none-eabihf`.
 
@@ -134,3 +134,8 @@ file cannot be named like one of these commands unless it is written `./render-e
 
 The internal commands accept `-fcompat=hvcc|pdlib|pdlang` anywhere in their argv, with the same meaning and default as the driver's (given
 at most once; a bad value is a usage error, exit 2).
+
+They also accept `-O0` .. `-O3` anywhere in their argv (the last one wins), with the driver's meaning and default (`-O2`, cycle 113).
+The `.ll` they write is printed after emission, so at `-O1` .. `-O3` it is the optimised IR. The library's plain `emit_native_object`,
+`emit_object_for_triple` and `emit_arm_object` run no pipeline (`-O0`): the unit tests' IR locks use them; the `_opt` variants take a
+level.

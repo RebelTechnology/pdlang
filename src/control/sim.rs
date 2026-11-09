@@ -84,6 +84,11 @@ pub(super) struct Sim<'a> {
 }
 
 pub(super) const MAX_DEPTH: usize = 256;
+/// Cycle 114 (w2-sends, D2): on the timed path, a `list store` `send` under pdlib / pdlang prints in its trigger's
+/// instant (Pd's synchronous `pd_list`) instead of hvcc's next-block deferral. `false` on the w2-sends branch only
+/// because src/slice0/pdprint_cycle109_tests.rs (not w2's file) pins the old deferral;
+/// harness/evidence/pdsends-cycle114/pdprint109-sync.patch flips this to `true` and updates that test.
+pub(crate) const PD_LS_SEND_SYNC: bool = true;
 /// Cycle 50: the synchronous message depth the STATIC / TIMED compile-time simulation follows
 /// (hvcc's own recursion runs on the C stack; test-array's 100-step `f` / `+ 1` / `sel 100` loop
 /// through `tabread` is deeper than [`MAX_DEPTH`]). The run-time queue path keeps [`MAX_DEPTH`].
@@ -699,6 +704,10 @@ impl<'a> Sim<'a> {
                 };
                 let out = list_untrim(&st);
                 let now = self.tq().now.clone();
+                // Cycle 114 (w2-sends, D2): Pd's `list_store_send` calls `pd_list` on the receiver at once
+                // (`x_list.c:373-397`), so under pdlib / pdlang each print is an ordinary event of this instant, in
+                // depth-first order; hvcc mode keeps the deferral above.
+                let deferred = !(PD_LS_SEND_SYNC && self.patch.compat.follows_pd());
                 self.tq().ls_sent.insert(name.clone());
                 let rs = self.bus.get(&name).cloned().unwrap_or_default();
                 for r in rs {
@@ -715,7 +724,7 @@ impl<'a> Sim<'a> {
                             pd: npd,
                             label,
                             atoms: out.iter().cloned().map(RawAtom::C).collect(),
-                            deferred: true,
+                            deferred,
                             act: TAct::Print,
                         });
                     }

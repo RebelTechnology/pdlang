@@ -1,5 +1,5 @@
 use super::*;
-use crate::pdparse::parse_patch;
+use crate::pdparse::parse_patch_hvcc as parse_patch;
 
 fn plan(pd: &str) -> Result<Option<ControlPlan>, String> {
     ControlPlan::build(&parse_patch(pd).expect("parses"))
@@ -358,7 +358,7 @@ fn print_labels_dollars_and_casts() {
 /// Cycle 39: a bare `t` is `t b b` (PdTriggerObject.py:40-42).
 #[test]
 fn bare_trigger_is_t_b_b() {
-    let n = crate::pdparse::parse_patch("#N canvas 0 0 1 1 10;\n#X obj 0 0 t;\n")
+    let n = crate::pdparse::parse_patch_hvcc("#N canvas 0 0 1 1 10;\n#X obj 0 0 t;\n")
         .unwrap()
         .nodes[0]
         .clone();
