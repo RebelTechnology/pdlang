@@ -795,3 +795,109 @@ runs; hvcc's `j2_cos_hip` build varied by 4 bytes (13352 / 1944 in run 1, 13356 
   mode 42.13 -> 42.57 (+1.0%, beyond its 0.1% spread). The hvcc -O2 and libpd
   columns were not in cycle 114's table.
 - `r4_sig_bp_step`'s hvcc -O2 column has a 28.7% run-to-run spread (one run was slow on the shared box).
+
+## FascinationMachine `.text`: the queue's searches re-rolled on Cortex-M (cycle 116)
+
+Deliverable D3 (G4). FascinationMachine I-IV were the only rows whose hvcc-mode thumbv7em `.text` was above hvcc's
+patch part (cycle 115, above). About half of each object was the run-time control queue's "first free node"
+search: `QStmt::Sched` (src/slice0/queue_gen.rs) writes it as a straight-line chain of load / compare / select, one
+per queue node, and these patches have 8-10 such chains of 323-324 nodes (about 10 Thumb-2 bytes each). Pipeline
+settings do not reach the bar: no late unrolling, no vectoriser, lower inline thresholds, `optsize` / `minsize` on
+every function, `mergefunc`, LLVM's IR outliner and the machine outliner move FM `.text` by at most 9%. The change:
+on 32-bit Arm only, at -O1 and above, the mid-end (src/midend.rs, `midend::plan` / `reroll_searches`) replaces every
+such chain of 16 or more elements with a call of a small loop with the same result, and keeps `pdlang_q_run` out of
+line, before the unchanged -O2 pipeline. Native and wasm32 run exactly master's mid-end: their `-S -emit-llvm` output
+is byte-identical to master's on all 23 rows in all three modes. Analysis, every option tried and the commands:
+`harness/evidence/fmtext-cycle116/RESULTS.md`.
+
+Setup: release builds of master 656fd7de ("before") and of `cycle116/w3-fmtext` ("after"), image `pdlang-ci:c31`,
+the shared 16-core x86-64 dev box with other loop workers running. `.text` as in cycle 115 (`arm-none-eabi-size -A`,
+every `.text*` section; hvcc's patch part `Heavy_heavy*`). Cortex-M speed is a static estimate: llvm-mca
+-mcpu=cortex-m4 on the largest self-looping block of `pdlang_process` / `pdlang_q_run` (no hardware, no perf).
+ns/sample is one `bash ci/gate.sh bench` run on the branch (each cell its minimum over 11 rounds; native code is
+master's, so it measures the same code as cycle 115).
+
+### Commands
+
+```
+bash ci/container.sh run cargo build --release
+bash ci/container.sh run python3 harness/evidence/fmtext-cycle116/ir_same.py $S/pdlang.master $S/pdlang.branch3 $S/irs3
+bash ci/container.sh run python3 harness/evidence/fmtext-cycle116/mca_thumb.py $S/pdlang.master $S/pdlang.branch3 $S/mca3
+bash ci/gate.sh bench                      # harness/evidence/fmtext-cycle116/bench.gate.log, bench_{pd,fm}.{log,json}
+```
+
+### thumbv7em `.text` bytes, before / after
+
+| row | pdlang-hvcc | pdlang-pdlib | pdlang-pdlang | hvcc total | hvcc patch |
+|---|---|---|---|---|---|
+| test-osc | 664 / 664 | 608 / 608 | 1128 / 1128 | 11016 | 1056 |
+| speed/test-00-fire | 10866 / 10866 | refused | refused | 46200 | 33196 |
+| speed/test-01-fire | 10734 / 10838 | refused | refused | 45712 | 32920 |
+| speed/test-02-fire | 3838 / 3838 | refused | refused | 23652 | 10796 |
+| speed/test-03-fire | 1476 / 1476 | 1516 / 1516 | 1516 / 1516 | 16700 | 4532 |
+| speed/test-10-obj-add | 160 / 160 | 160 / 160 | 160 / 160 | 10372 | 812 |
+| speed/test-11-obj-bp | 5850 / 5850 | 5850 / 5850 | 5850 / 5850 | 73804 | 62044 |
+| speed/test-12-obj-mul | 160 / 160 | 160 / 160 | 160 / 160 | 10376 | 816 |
+| speed/test-13-obj-noise | 408 / 408 | 484 / 484 | 484 / 484 | 29156 | 17992 |
+| speed/test-14-obj-osc | 3882 / 3882 | 13182 / 13182 | 5790 / 5790 | 15848 | 5888 |
+| speed/test-15-obj-lop | 2550 / 2550 | 2550 / 2550 | 2550 / 2550 | 39768 | 28760 |
+| verbatim_test-wrap | 572 / 572 | 660 / 660 | 660 / 660 | 10948 | 988 |
+| d1_dac2 | 748 / 748 | 700 / 700 | 688 / 688 | 11004 | 1044 |
+| j2_cos_hip | 1088 / 1088 | 1320 / 1320 | 1052 / 1052 | 13352 | 1944 |
+| verbatim_test-noise | 408 / 408 | 484 / 484 | 484 / 484 | 12452 | 1288 |
+| p2_tiny | 734 / 734 | 1082 / 1082 | 1198 / 1198 | 16040 | 3468 |
+| r4_sig_bp_step | 912 / 912 | 1112 / 1112 | 1112 / 1112 | 15672 | 3472 |
+| r50_07_tabread_in_queue | 2064 / 2064 | 2950 / 2950 | 2818 / 2818 | 14696 | 2372 |
+| FascinationMachineI | 52418 / 27458 | 51090 / 30658 | 50306 / 29826 | 55844 | 42304 |
+| FascinationMachineII | 60306 / 28970 | 57658 / 32666 | 56722 / 31762 | 60468 | 46804 |
+| FascinationMachineIII | 60402 / 29914 | 52978 / 31994 | 52410 / 31514 | 52512 | 38800 |
+| FascinationMachineIV | 51034 / 28162 | 48178 / 33122 | 47842 / 32602 | 56952 | 42528 |
+| FascinationMachineV | 22898 / 20362 | refused | refused | 44860 | 31124 |
+
+hvcc's columns are this run's (`bench.gate.log`), equal on every row to cycle 115's run 1.
+
+### G4 per row (hvcc mode, after)
+
+"ns" = pdlang-hvcc ns/sample <= hvcc -O2's; ".text" = pdlang-hvcc `.text` <= hvcc's patch part.
+
+| row | pdlang-hvcc ns | hvcc -O2 ns | ratio | ns | .text (after / hvcc patch) |
+|---|---|---|---|---|---|
+| test-osc | 2.26 | 10.39 | 0.218 | yes | yes (664 / 1056) |
+| speed/test-00-fire | 57.72 | 65.34 | 0.883 | yes | yes (10866 / 33196) |
+| speed/test-01-fire | 47.27 | 50.19 | 0.942 | yes | yes (10838 / 32920) |
+| speed/test-02-fire | 9.72 | 20.70 | 0.470 | yes | yes (3838 / 10796) |
+| speed/test-03-fire | 5.65 | 9.56 | 0.591 | yes | yes (1476 / 4532) |
+| speed/test-10-obj-add | 0.12 | 0.93 | 0.134 | yes | yes (160 / 812) |
+| speed/test-11-obj-bp | 174.38 | 183.24 | 0.952 | yes | yes (5850 / 62044) |
+| speed/test-12-obj-mul | 0.12 | 0.92 | 0.134 | yes | yes (160 / 816) |
+| speed/test-13-obj-noise | 2.54 | 14.35 | 0.177 | yes | yes (408 / 17992) |
+| speed/test-14-obj-osc | 22.88 | 249.52 | 0.092 | yes | yes (3882 / 5888) |
+| speed/test-15-obj-lop | 53.59 | 53.62 | 0.9994 | yes | yes (2550 / 28760) |
+| verbatim_test-wrap | 0.84 | 2.38 | 0.355 | yes | yes (572 / 988) |
+| d1_dac2 | 1.14 | 5.52 | 0.206 | yes | yes (748 / 1044) |
+| j2_cos_hip | 4.80 | 11.73 | 0.409 | yes | yes (1088 / 1944) |
+| verbatim_test-noise | 2.53 | 2.68 | 0.943 | yes | yes (408 / 1288) |
+| p2_tiny | 2.81 | 82.25 | 0.034 | yes | yes (734 / 3468) |
+| r4_sig_bp_step | 4.91 | 5.58 | 0.880 | yes | yes (912 / 3472) |
+| r50_07_tabread_in_queue | 1.55 | 6.40 | 0.243 | yes | yes (2064 / 2372) |
+| FascinationMachineI | 42.61 | 69.51 | 0.613 | yes | yes (27458 / 42304, -35.1%) |
+| FascinationMachineII | 66.51 | 96.53 | 0.689 | yes | yes (28970 / 46804, -38.1%) |
+| FascinationMachineIII | 63.17 | 80.57 | 0.784 | yes | yes (29914 / 38800, -22.9%) |
+| FascinationMachineIV | 51.51 | 66.59 | 0.773 | yes | yes (28162 / 42528, -33.8%) |
+| FascinationMachineV | 57.64 | 87.32 | 0.660 | yes | yes (20362 / 31124) |
+
+### Readings (measurements only)
+
+- **G4 holds on every row in hvcc mode**: ns/sample and `.text` are both at most hvcc's on all 23 rows. The
+  closest ns row is `speed/test-15-obj-lop` (53.59 vs 53.62, inside both 0.5% spreads, as in cycle 115's 0.998).
+- **`.text`** moves on 6 rows: FascinationMachine I-V shrink by 11-52% in every mode that builds (FMIII hvcc mode is
+  now below its pdlib mode, 29914 vs 31994), and `speed/test-01-fire` grows by 104 bytes (10734 -> 10838; its node
+  searches are 33 long, and `pdlang_q_run` stays out of line). Every other row is the same size. Re-rolling the
+  8-slot searches as well made `speed/test-01-fire` 11446 and `r50_07_tabread_in_queue` 2080 (hvcc mode), hence the
+  16-element threshold (RESULTS.md section 3).
+- **Cortex-M speed (llvm-mca)**: the render loop's text is identical on every row the change does not touch; on the
+  14 row / mode pairs it touches, cycles per iteration after / before are 0.993-1.012 (worst `speed/test-01-fire`
+  hvcc mode 84 -> 85; FMI pdlib / pdlang mode 1006 -> 1016). Without keeping `pdlang_q_run` out of line, FMIII hvcc
+  mode was +3.6% (168 -> 174), so the change does that.
+- **Native ns/sample**: the native code is master's (identical IR); every hvcc-mode cell is within 1.5% of cycle
+  115's run 1 (`harness/evidence/bench-cycle115/bench_{pd,fm}.run1.json`), run-to-run moves of the same code.
