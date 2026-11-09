@@ -28,7 +28,12 @@ extern "C" fn hook(
 
 /// JIT run of `total` samples in blocks `parts` (cycled); returns (prints, L channel).
 fn jit(pd: &str, total: u32, parts: &[u32]) -> (Vec<(u32, String, f32)>, Vec<f32>) {
-    use inkwell::targets::{InitializationConfig, Target};
+    jit_o(pd, total, parts, 0)
+}
+
+/// [`jit`] after the IR mid-end at `level` (cycle 114, B114), run for the host target as the native emit does.
+fn jit_o(pd: &str, total: u32, parts: &[u32], level: u8) -> (Vec<(u32, String, f32)>, Vec<f32>) {
+    use inkwell::targets::{CodeModel, InitializationConfig, RelocMode, Target, TargetMachine};
     use inkwell::OptimizationLevel;
     Target::initialize_native(&InitializationConfig::default()).expect("native target");
     let ctx = Context::create();
@@ -39,6 +44,24 @@ fn jit(pd: &str, total: u32, parts: &[u32]) -> (Vec<(u32, String, f32)>, Vec<f32
         m.get_function("pdlang_env_init0").is_some(),
         "the env~ kernels exist"
     );
+    if level > 0 {
+        let triple = TargetMachine::get_default_triple();
+        let tm = Target::from_triple(&triple)
+            .unwrap()
+            .create_target_machine(
+                &triple,
+                &TargetMachine::get_host_cpu_name().to_string(),
+                &TargetMachine::get_host_cpu_features().to_string(),
+                OptimizationLevel::Aggressive,
+                RelocMode::PIC,
+                CodeModel::Default,
+            )
+            .unwrap();
+        m.set_triple(&triple);
+        m.set_data_layout(&tm.get_target_data().get_data_layout());
+        crate::midend::run(&m, &tm, level).expect("mid-end");
+        m.verify().expect("verifies after the mid-end");
+    }
     let ee = m
         .create_jit_execution_engine(OptimizationLevel::None)
         .expect("jit");
@@ -160,4 +183,30 @@ fn env_args_ramp_and_sig_target() {
     assert_eq!(l[1023].to_bits(), 0f32.to_bits());
     assert_eq!(l[1024].to_bits(), v.to_bits());
     assert_eq!(l[1099].to_bits(), v.to_bits());
+}
+
+/// Cycle 114 (w1-midend, B114): `env~ 0` (window clamped to 1, harness/forms/probes/f83_ev07.pd) makes the Hann
+/// weight 0.5 * (1 - cosf(0 / 0)): hvcc divides at run time and prints the target's default NaN (x86-64: sign set,
+/// `-nan`). The printed value is the same NaN at every mid-end level (LLVM folds a constant 0/0 to `+nan`).
+#[test]
+fn env_window_one_nan_does_not_depend_on_folding() {
+    let pd = "#N canvas 0 0 400 300 10;\n#X obj 10 10 sig~ 0.5;\n#X obj 10 50 env~ 0;\n\
+              #X obj 10 90 print o0;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+    let (p0, _) = jit_o(pd, 256, &[64], 0);
+    assert!(!p0.is_empty(), "env~ 0 prints");
+    assert!(p0.iter().all(|x| x.2.is_nan()), "every print is a NaN");
+    #[cfg(target_arch = "x86_64")]
+    assert!(
+        p0.iter().all(|x| x.2.is_sign_negative()),
+        "x86-64's default NaN (hvcc's -nan)"
+    );
+    for level in 1..=3u8 {
+        let (p, _) = jit_o(pd, 256, &[64], level);
+        assert_eq!(
+            p.iter().map(|x| (x.0, x.2.to_bits())).collect::<Vec<_>>(),
+            p0.iter().map(|x| (x.0, x.2.to_bits())).collect::<Vec<_>>(),
+            "-O{} prints the -O0 NaN",
+            level
+        );
+    }
 }
