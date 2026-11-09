@@ -37,6 +37,10 @@ pub(super) struct QLayout {
     /// In pd mode the `ts` region holds one f64 per node (two words), the `ds` words a delay's f32 ms and the `msk`
     /// words each constant's f32 ms. Equal to `words` in hvcc mode (no pd words).
     pub(super) pd: usize,
+    /// Cycle 121 (B115 part 1, hvcc mode): the head of the free list (hvcc's `HvMessageQueue` pool), the last word;
+    /// equal to `words` in pd mode. In hvcc mode word [`QW_HEAD`] is the head of the time-sorted pending list and the
+    /// `sq` region holds each node's next index (-1 = none) in whichever list holds it.
+    pub(super) fr: usize,
     words: usize,
 }
 
@@ -73,6 +77,8 @@ fn env_size(q: &crate::control::QueuePlan, e: &crate::control::QEnv) -> usize {
 
 pub(super) const QW_MIN: usize = 0;
 pub(super) const QW_SEQ: usize = 1;
+/// Cycle 121 (hvcc mode): the same word as [`QW_SEQ`] holds the head of the sorted pending list (-1 = empty).
+pub(super) const QW_HEAD: usize = 1;
 
 impl QLayout {
     fn of(q: &crate::control::QueuePlan, nmsk: usize) -> QLayout {
@@ -101,6 +107,8 @@ impl QLayout {
         let words = env + q.envs.iter().map(|e| env_size(q, e)).sum::<usize>();
         let pd = words;
         let words = if q.pd { pd + 8 } else { words };
+        let fr = words;
+        let words = if q.pd { words } else { fr + 1 };
         QLayout {
             n,
             p,
@@ -118,6 +126,7 @@ impl QLayout {
             hcnt,
             env,
             pd,
+            fr,
             words,
         }
     }
@@ -341,8 +350,23 @@ pub(super) fn build_queue_init<'ctx>(
         builder.build_store(qwc(builder, base, w, nm), v).unwrap();
     };
     st_i(QW_MIN, i32t.const_zero(), "q.min");
-    st_i(QW_SEQ, i32t.const_int(1, false), "q.seq");
     let m1 = i32t.const_int(u32::MAX as u64, false);
+    if q.pd {
+        st_i(QW_SEQ, i32t.const_int(1, false), "q.seq");
+    } else {
+        // Cycle 121 (hvcc mode, HvMessageQueue): the pending list holds the loadbang node 0; nodes 1 .. n are the
+        // free list in index order.
+        st_i(QW_HEAD, i32t.const_zero(), "q.head");
+        st_i(
+            lay.fr,
+            if lay.n > 1 {
+                i32t.const_int(1, false)
+            } else {
+                m1
+            },
+            "q.free",
+        );
+    }
     for k in 0..lay.n {
         // Cycle 106: pd mode's f64 Pd time is two words (0.0 = all bits zero).
         if q.pd {
@@ -351,7 +375,17 @@ pub(super) fn build_queue_init<'ctx>(
         } else {
             st_i(lay.ts + k, i32t.const_zero(), "q.ts");
         }
-        st_i(lay.sq + k, i32t.const_zero(), "q.sq");
+        if q.pd {
+            st_i(lay.sq + k, i32t.const_zero(), "q.sq");
+        } else {
+            // next: none for the loadbang node and the last node, else k + 1 (the free list)
+            let nx = if k == 0 || k + 1 == lay.n {
+                m1
+            } else {
+                i32t.const_int(k as u64 + 1, false)
+            };
+            st_i(lay.sq + k, nx, "q.nx");
+        }
         st_i(
             lay.tg + k,
             if k == 0 { i32t.const_zero() } else { m1 },
@@ -448,6 +482,9 @@ pub(super) fn build_queue_init<'ctx>(
     }
     // The functions (built with the builder moved, then put back).
     let saved = builder.get_insert_block().expect("init block");
+    if !q.pd {
+        build_hv_list_fns(module, builder, &lay);
+    }
     let run = build_queue_fns(module, builder, q, &lay, &msk, pd_cells);
     let send = if q.host_nodes > 0 {
         Some(build_queue_send(module, builder, q, &lay))
@@ -501,6 +538,245 @@ pub(super) fn build_queue_init<'ctx>(
         thr_fns,
         pd: q.pd.then_some(lay.pd),
     }
+}
+
+/// Cycle 121 (B115 part 1, hvcc mode): hvcc's `HvMessageQueue` list operations on the queue block, as two internal
+/// functions (the builder is left wherever it was; the caller restores it):
+/// - `i32 pdlang_q_ins(ptr base, i32 ts)`: take the free list's head `k` (one exists: the capacity bounds every
+///   caller), set `ts[k]`, link it into the pending list after every node with `ts <= ts`
+///   (`mq_addMessageByTimestamp`: FIFO on equal times), lower `q_min` to `ts`, return `k`. The caller sets the
+///   target and the payload.
+/// - `void pdlang_q_unlink(ptr base, i32 k)`: unlink `k` from the pending list (`mq_removeMessage`, a walk from the
+///   head; nothing when absent) and push it on the free list.
+fn build_hv_list_fns<'ctx>(module: &Module<'ctx>, builder: &Builder<'ctx>, lay: &QLayout) {
+    let llctx = module.get_context();
+    let i32t = llctx.i32_type();
+    let ptrt = llctx.ptr_type(AddressSpace::default());
+    let m1 = i32t.const_int(u32::MAX as u64, false);
+    let zero = i32t.const_zero();
+    let word =
+        |b: &Builder<'ctx>, base: PointerValue<'ctx>, w: usize, k: IntValue<'ctx>, nm: &str| {
+            qw(
+                b,
+                base,
+                b.build_int_add(i32t.const_int(w as u64, false), k, nm)
+                    .unwrap(),
+                nm,
+            )
+        };
+    // the pointer to `prev`'s next word, or to the head word when prev < 0
+    let link_ptr = |b: &Builder<'ctx>, base: PointerValue<'ctx>, prev: IntValue<'ctx>| {
+        let first = b
+            .build_int_compare(IntPredicate::SLT, prev, zero, "first")
+            .unwrap();
+        let pi = b
+            .build_int_add(i32t.const_int(lay.sq as u64, false), prev, "nxpi")
+            .unwrap();
+        let idx = b
+            .build_select(first, i32t.const_int(QW_HEAD as u64, false), pi, "lnki")
+            .unwrap()
+            .into_int_value();
+        qw(b, base, idx, "lnkp")
+    };
+    // --- pdlang_q_ins
+    let f = module.add_function(
+        "pdlang_q_ins",
+        i32t.fn_type(&[ptrt.into(), i32t.into()], false),
+        Some(Linkage::Internal),
+    );
+    let base = f.get_nth_param(0).unwrap().into_pointer_value();
+    let ts = f.get_nth_param(1).unwrap().into_int_value();
+    let entry = llctx.append_basic_block(f, "entry");
+    let bwalk = llctx.append_basic_block(f, "walk");
+    let bcheck = llctx.append_basic_block(f, "check");
+    let bstep = llctx.append_basic_block(f, "step");
+    let blink = llctx.append_basic_block(f, "link");
+    builder.position_at_end(entry);
+    let frp = qwc(builder, base, lay.fr, "frp");
+    let k = builder.build_load(i32t, frp, "k").unwrap().into_int_value();
+    let nxk = word(builder, base, lay.sq, k, "nxk");
+    let fnext = builder.build_load(i32t, nxk, "fnext").unwrap();
+    builder.build_store(frp, fnext).unwrap();
+    builder
+        .build_store(word(builder, base, lay.ts, k, "tsk"), ts)
+        .unwrap();
+    let head = builder
+        .build_load(i32t, qwc(builder, base, QW_HEAD, "headp"), "head")
+        .unwrap()
+        .into_int_value();
+    builder.build_unconditional_branch(bwalk).unwrap();
+    builder.position_at_end(bwalk);
+    let prev = builder.build_phi(i32t, "prev").unwrap();
+    let cur = builder.build_phi(i32t, "cur").unwrap();
+    let prevv = prev.as_basic_value().into_int_value();
+    let curv = cur.as_basic_value().into_int_value();
+    let end = builder
+        .build_int_compare(IntPredicate::SLT, curv, zero, "end")
+        .unwrap();
+    builder
+        .build_conditional_branch(end, blink, bcheck)
+        .unwrap();
+    builder.position_at_end(bcheck);
+    let tc = builder
+        .build_load(i32t, word(builder, base, lay.ts, curv, "tsc"), "tc")
+        .unwrap()
+        .into_int_value();
+    let le = builder
+        .build_int_compare(IntPredicate::ULE, tc, ts, "le")
+        .unwrap();
+    builder.build_conditional_branch(le, bstep, blink).unwrap();
+    builder.position_at_end(bstep);
+    let nc = builder
+        .build_load(i32t, word(builder, base, lay.sq, curv, "nxc"), "nc")
+        .unwrap()
+        .into_int_value();
+    builder.build_unconditional_branch(bwalk).unwrap();
+    prev.add_incoming(&[(&m1, entry), (&curv, bstep)]);
+    cur.add_incoming(&[(&head, entry), (&nc, bstep)]);
+    builder.position_at_end(blink);
+    builder.build_store(nxk, curv).unwrap();
+    builder
+        .build_store(link_ptr(builder, base, prevv), k)
+        .unwrap();
+    let minp = qwc(builder, base, QW_MIN, "minp");
+    let qmin = builder
+        .build_load(i32t, minp, "qmin")
+        .unwrap()
+        .into_int_value();
+    let lt = builder
+        .build_int_compare(IntPredicate::ULT, ts, qmin, "lt.min")
+        .unwrap();
+    let nmin = builder.build_select(lt, ts, qmin, "nmin").unwrap();
+    builder.build_store(minp, nmin).unwrap();
+    builder.build_return(Some(&k)).unwrap();
+    // --- pdlang_q_unlink
+    let f = module.add_function(
+        "pdlang_q_unlink",
+        llctx
+            .void_type()
+            .fn_type(&[ptrt.into(), i32t.into()], false),
+        Some(Linkage::Internal),
+    );
+    let base = f.get_nth_param(0).unwrap().into_pointer_value();
+    let k = f.get_nth_param(1).unwrap().into_int_value();
+    let entry = llctx.append_basic_block(f, "entry");
+    let bwalk = llctx.append_basic_block(f, "walk");
+    let bcheck = llctx.append_basic_block(f, "check");
+    let bstep = llctx.append_basic_block(f, "step");
+    let bfound = llctx.append_basic_block(f, "found");
+    let babsent = llctx.append_basic_block(f, "absent");
+    builder.position_at_end(entry);
+    let head = builder
+        .build_load(i32t, qwc(builder, base, QW_HEAD, "headp"), "head")
+        .unwrap()
+        .into_int_value();
+    builder.build_unconditional_branch(bwalk).unwrap();
+    builder.position_at_end(bwalk);
+    let prev = builder.build_phi(i32t, "prev").unwrap();
+    let cur = builder.build_phi(i32t, "cur").unwrap();
+    let prevv = prev.as_basic_value().into_int_value();
+    let curv = cur.as_basic_value().into_int_value();
+    let end = builder
+        .build_int_compare(IntPredicate::SLT, curv, zero, "end")
+        .unwrap();
+    builder
+        .build_conditional_branch(end, babsent, bcheck)
+        .unwrap();
+    builder.position_at_end(bcheck);
+    let hit = builder
+        .build_int_compare(IntPredicate::EQ, curv, k, "hit")
+        .unwrap();
+    builder
+        .build_conditional_branch(hit, bfound, bstep)
+        .unwrap();
+    builder.position_at_end(bstep);
+    let nc = builder
+        .build_load(i32t, word(builder, base, lay.sq, curv, "nxc"), "nc")
+        .unwrap()
+        .into_int_value();
+    builder.build_unconditional_branch(bwalk).unwrap();
+    prev.add_incoming(&[(&m1, entry), (&curv, bstep)]);
+    cur.add_incoming(&[(&head, entry), (&nc, bstep)]);
+    builder.position_at_end(babsent);
+    builder.build_return(None).unwrap();
+    builder.position_at_end(bfound);
+    let nxk = word(builder, base, lay.sq, k, "nxk");
+    let nk = builder.build_load(i32t, nxk, "nk").unwrap();
+    builder
+        .build_store(link_ptr(builder, base, prevv), nk)
+        .unwrap();
+    let frp = qwc(builder, base, lay.fr, "frp");
+    let fr = builder.build_load(i32t, frp, "fr").unwrap();
+    builder.build_store(nxk, fr).unwrap();
+    builder.build_store(frp, k).unwrap();
+    builder.build_return(None).unwrap();
+}
+
+/// Cycle 121 (hvcc mode): `pdlang_q_ins(base, ts)` (see [`build_hv_list_fns`]): the new pending node's index.
+pub(super) fn hv_q_ins<'ctx>(
+    module: &Module<'ctx>,
+    b: &Builder<'ctx>,
+    base: PointerValue<'ctx>,
+    ts: IntValue<'ctx>,
+) -> IntValue<'ctx> {
+    let f = module.get_function("pdlang_q_ins").expect("pdlang_q_ins");
+    b.build_call(f, &[base.into(), ts.into()], "qk")
+        .unwrap()
+        .try_as_basic_value()
+        .basic()
+        .unwrap()
+        .into_int_value()
+}
+
+/// Cycle 121 (hvcc mode): queue a message for `target` at `ts` with the payload words `pay` (`pdlang_q_ins`, then
+/// the node's target and payload); returns the node.
+pub(super) fn hv_q_push<'ctx>(
+    module: &Module<'ctx>,
+    b: &Builder<'ctx>,
+    base: PointerValue<'ctx>,
+    lay: &QLayout,
+    ts: IntValue<'ctx>,
+    target: u32,
+    pay: &[inkwell::values::BasicValueEnum<'ctx>],
+) -> IntValue<'ctx> {
+    let i32t = ts.get_type();
+    let k = hv_q_ins(module, b, base, ts);
+    let tgi = b
+        .build_int_add(i32t.const_int(lay.tg as u64, false), k, "tgi")
+        .unwrap();
+    b.build_store(
+        qw(b, base, tgi, "tgp"),
+        i32t.const_int(target as u64, false),
+    )
+    .unwrap();
+    let pbase = b
+        .build_int_add(
+            i32t.const_int(lay.pay as u64, false),
+            b.build_int_mul(k, i32t.const_int(lay.p as u64, false), "pm")
+                .unwrap(),
+            "pb",
+        )
+        .unwrap();
+    for (j, v) in pay.iter().enumerate() {
+        let pi = b
+            .build_int_add(pbase, i32t.const_int(j as u64, false), "pj")
+            .unwrap();
+        b.build_store(qw(b, base, pi, "payk"), *v).unwrap();
+    }
+    k
+}
+
+/// Cycle 121 (hvcc mode): `pdlang_q_unlink(base, k)` (see [`build_hv_list_fns`]).
+pub(super) fn hv_q_unlink<'ctx>(
+    module: &Module<'ctx>,
+    b: &Builder<'ctx>,
+    base: PointerValue<'ctx>,
+    k: IntValue<'ctx>,
+) {
+    let f = module
+        .get_function("pdlang_q_unlink")
+        .expect("pdlang_q_unlink");
+    b.build_call(f, &[base.into(), k.into()], "").unwrap();
 }
 
 /// Cycle 64 (B70): `pdlang_env_init<k>(base)`: sEnv_init HV_SIMD_NONE (quotes fire2-cycle64 [E5]): n = 0;
@@ -1422,95 +1698,8 @@ fn build_snap_kernel<'ctx>(
     builder.build_return(None).unwrap();
     builder.position_at_end(bsend);
     builder.build_store(ap, f32t.const_float(0.0)).unwrap();
-    // queue it: the first free node (one node per snapshot~ is reserved in the capacity)
-    let zero = i32t.const_zero();
-    let one = i32t.const_int(1, false);
-    let kp = builder.build_alloca(i32t, "k").unwrap();
-    builder.build_store(kp, zero).unwrap();
-    let floop = llctx.append_basic_block(f, "free.loop");
-    let fnext = llctx.append_basic_block(f, "free.next");
-    let fgot = llctx.append_basic_block(f, "free.got");
-    builder.build_unconditional_branch(floop).unwrap();
-    builder.position_at_end(floop);
-    let kv = builder
-        .build_load(i32t, kp, "k.v")
-        .unwrap()
-        .into_int_value();
-    let tgi = builder
-        .build_int_add(i32t.const_int(lay.tg as u64, false), kv, "tgi")
-        .unwrap();
-    let tgv = builder
-        .build_load(i32t, qw(builder, base, tgi, "tgp"), "tg")
-        .unwrap()
-        .into_int_value();
-    let free = builder
-        .build_int_compare(IntPredicate::SLT, tgv, zero, "free")
-        .unwrap();
-    builder.build_conditional_branch(free, fgot, fnext).unwrap();
-    builder.position_at_end(fnext);
-    let k1 = builder.build_int_add(kv, one, "k1").unwrap();
-    builder.build_store(kp, k1).unwrap();
-    builder.build_unconditional_branch(floop).unwrap();
-    builder.position_at_end(fgot);
-    let at = |w: usize, nm: &str| {
-        builder
-            .build_int_add(i32t.const_int(w as u64, false), kv, nm)
-            .unwrap()
-    };
-    if q.pd {
-        // Cycle 106 (pd mode): a signal -> control message is set during the tick's signal computation, at Pd time
-        // `A` (clock_delay 0 from `dsp_tick`), so it runs at the next tick start.
-        let s = q_pd_now(builder, base, lay);
-        store_f64(builder, qnode_s(builder, base, lay, kv, "qks"), s);
-    } else {
-        builder
-            .build_store(qw(builder, base, at(lay.ts, "tsi"), "tsp"), ts)
-            .unwrap();
-    }
-    let seqp = qwc(builder, base, QW_SEQ, "seqp");
-    let seq = builder
-        .build_load(i32t, seqp, "seq")
-        .unwrap()
-        .into_int_value();
-    builder
-        .build_store(qw(builder, base, at(lay.sq, "sqi"), "sqp"), seq)
-        .unwrap();
-    builder
-        .build_store(seqp, builder.build_int_add(seq, one, "seq1").unwrap())
-        .unwrap();
-    builder
-        .build_store(
-            qw(builder, base, tgi, "tgp2"),
-            i32t.const_int(s.target as u64, false),
-        )
-        .unwrap();
-    let pidx = builder
-        .build_int_add(
-            i32t.const_int(lay.pay as u64, false),
-            builder
-                .build_int_mul(kv, i32t.const_int(lay.p as u64, false), "pm")
-                .unwrap(),
-            "pi",
-        )
-        .unwrap();
-    builder
-        .build_store(qw(builder, base, pidx, "pp"), x)
-        .unwrap();
-    if q.pd {
-        let s = q_pd_now(builder, base, lay);
-        q_pd_set_time(builder, base, lay, kv, s);
-    } else {
-        let minp = qwc(builder, base, QW_MIN, "minp");
-        let qmin = builder
-            .build_load(i32t, minp, "qmin")
-            .unwrap()
-            .into_int_value();
-        let lt = builder
-            .build_int_compare(IntPredicate::ULT, ts, qmin, "lt.min")
-            .unwrap();
-        let nmin = builder.build_select(lt, ts, qmin, "nmin").unwrap();
-        builder.build_store(minp, nmin).unwrap();
-    }
+    // queue it (cycle 121: hvcc's sorted list; one node per snapshot~ is reserved in the capacity)
+    hv_q_push(module, builder, base, lay, ts, s.target, &[x.into()]);
     builder.build_return(None).unwrap();
     f
 }
@@ -1657,95 +1846,10 @@ fn build_env_kernel<'ctx>(
         .build_select(neg, f32t.const_float(0.0), db1, "db")
         .unwrap()
         .into_float_value();
-    // queue it: the first free node (env nodes are reserved in the capacity, one per env~)
+    // queue it (cycle 121: hvcc's sorted list; env nodes are reserved in the capacity, one per env~)
+    hv_q_push(module, builder, base, lay, ts, e.target, &[db.into()]);
     let zero = i32t.const_zero();
     let one = i32t.const_int(1, false);
-    let kp = builder.build_alloca(i32t, "k").unwrap();
-    builder.build_store(kp, zero).unwrap();
-    let floop = llctx.append_basic_block(f, "free.loop");
-    let fnext = llctx.append_basic_block(f, "free.next");
-    let fgot = llctx.append_basic_block(f, "free.got");
-    builder.build_unconditional_branch(floop).unwrap();
-    builder.position_at_end(floop);
-    let kv = builder
-        .build_load(i32t, kp, "k.v")
-        .unwrap()
-        .into_int_value();
-    let tgi = builder
-        .build_int_add(i32t.const_int(lay.tg as u64, false), kv, "tgi")
-        .unwrap();
-    let tgv = builder
-        .build_load(i32t, qw(builder, base, tgi, "tgp"), "tg")
-        .unwrap()
-        .into_int_value();
-    let free = builder
-        .build_int_compare(IntPredicate::SLT, tgv, zero, "free")
-        .unwrap();
-    builder.build_conditional_branch(free, fgot, fnext).unwrap();
-    builder.position_at_end(fnext);
-    let k1 = builder.build_int_add(kv, one, "k1").unwrap();
-    builder.build_store(kp, k1).unwrap();
-    builder.build_unconditional_branch(floop).unwrap();
-    builder.position_at_end(fgot);
-    let at = |w: usize, nm: &str| {
-        builder
-            .build_int_add(i32t.const_int(w as u64, false), kv, nm)
-            .unwrap()
-    };
-    if q.pd {
-        // Cycle 106 (pd mode): a signal -> control message is set during the tick's signal computation, at Pd time
-        // `A` (clock_delay 0 from `dsp_tick`), so it runs at the next tick start.
-        let s = q_pd_now(builder, base, lay);
-        store_f64(builder, qnode_s(builder, base, lay, kv, "qks"), s);
-    } else {
-        builder
-            .build_store(qw(builder, base, at(lay.ts, "tsi"), "tsp"), ts)
-            .unwrap();
-    }
-    let seqp = qwc(builder, base, QW_SEQ, "seqp");
-    let seq = builder
-        .build_load(i32t, seqp, "seq")
-        .unwrap()
-        .into_int_value();
-    builder
-        .build_store(qw(builder, base, at(lay.sq, "sqi"), "sqp"), seq)
-        .unwrap();
-    builder
-        .build_store(seqp, builder.build_int_add(seq, one, "seq1").unwrap())
-        .unwrap();
-    builder
-        .build_store(
-            qw(builder, base, tgi, "tgp2"),
-            i32t.const_int(e.target as u64, false),
-        )
-        .unwrap();
-    let pidx = builder
-        .build_int_add(
-            i32t.const_int(lay.pay as u64, false),
-            builder
-                .build_int_mul(kv, i32t.const_int(lay.p as u64, false), "pm")
-                .unwrap(),
-            "pi",
-        )
-        .unwrap();
-    builder
-        .build_store(qw(builder, base, pidx, "pp"), db)
-        .unwrap();
-    if q.pd {
-        let s = q_pd_now(builder, base, lay);
-        q_pd_set_time(builder, base, lay, kv, s);
-    } else {
-        let minp = qwc(builder, base, QW_MIN, "minp");
-        let qmin = builder
-            .build_load(i32t, minp, "qmin")
-            .unwrap()
-            .into_int_value();
-        let lt = builder
-            .build_int_compare(IntPredicate::ULT, ts, qmin, "lt.min")
-            .unwrap();
-        let nmin = builder.build_select(lt, ts, qmin, "nmin").unwrap();
-        builder.build_store(minp, nmin).unwrap();
-    }
     // shift: buffer[i] = buffer[i + period] for i < n - period; n -= period
     let per = i32t.const_int(e.period as u64, false);
     let rem = builder.build_int_sub(n1, per, "rem").unwrap();
@@ -1905,35 +2009,41 @@ fn build_queue_send<'ctx>(
         .unwrap();
     builder.position_at_end(bfull);
     builder.build_return(Some(&zero)).unwrap();
-    // The first free node (one exists: host_nodes are reserved in the capacity).
+    // The first free node (one exists: host_nodes are reserved in the capacity). Cycle 121: pd mode only; hvcc
+    // mode takes the free list's head in `pdlang_q_ins` once `ts` is known (below).
     builder.position_at_end(bfind);
-    let kp = builder.build_alloca(i32t, "k").unwrap();
-    builder.build_store(kp, zero).unwrap();
-    let bloop = llctx.append_basic_block(f, "loop");
-    let bnext = llctx.append_basic_block(f, "next");
-    let bgot = llctx.append_basic_block(f, "got");
-    builder.build_unconditional_branch(bloop).unwrap();
-    builder.position_at_end(bloop);
-    let k = builder
-        .build_load(i32t, kp, "k.v")
-        .unwrap()
-        .into_int_value();
-    let tgi = builder
-        .build_int_add(i32t.const_int(lay.tg as u64, false), k, "tgi")
-        .unwrap();
-    let tgv = builder
-        .build_load(i32t, qw(builder, base, tgi, "tgp"), "tg")
-        .unwrap()
-        .into_int_value();
-    let free = builder
-        .build_int_compare(IntPredicate::SLT, tgv, zero, "free")
-        .unwrap();
-    builder.build_conditional_branch(free, bgot, bnext).unwrap();
-    builder.position_at_end(bnext);
-    let k1 = builder.build_int_add(k, one, "k1").unwrap();
-    builder.build_store(kp, k1).unwrap();
-    builder.build_unconditional_branch(bloop).unwrap();
-    builder.position_at_end(bgot);
+    let pdk = if q.pd {
+        let kp = builder.build_alloca(i32t, "k").unwrap();
+        builder.build_store(kp, zero).unwrap();
+        let bloop = llctx.append_basic_block(f, "loop");
+        let bnext = llctx.append_basic_block(f, "next");
+        let bgot = llctx.append_basic_block(f, "got");
+        builder.build_unconditional_branch(bloop).unwrap();
+        builder.position_at_end(bloop);
+        let k = builder
+            .build_load(i32t, kp, "k.v")
+            .unwrap()
+            .into_int_value();
+        let tgi = builder
+            .build_int_add(i32t.const_int(lay.tg as u64, false), k, "tgi")
+            .unwrap();
+        let tgv = builder
+            .build_load(i32t, qw(builder, base, tgi, "tgp"), "tg")
+            .unwrap()
+            .into_int_value();
+        let free = builder
+            .build_int_compare(IntPredicate::SLT, tgv, zero, "free")
+            .unwrap();
+        builder.build_conditional_branch(free, bgot, bnext).unwrap();
+        builder.position_at_end(bnext);
+        let k1 = builder.build_int_add(k, one, "k1").unwrap();
+        builder.build_store(kp, k1).unwrap();
+        builder.build_unconditional_branch(bloop).unwrap();
+        builder.position_at_end(bgot);
+        Some((k, tgi))
+    } else {
+        None
+    };
     // ts = now + (hv_uint32_t)(hv_max_d(0.0, ms) * (sr / 1000.0))
     let lo = builder
         .build_load(i32t, qwc(builder, base, lay.sr64, "srlop"), "srlo")
@@ -1976,23 +2086,33 @@ fn build_queue_send<'ctx>(
     let st = |w: IntValue<'ctx>, v: IntValue<'ctx>, nm: &str| {
         builder.build_store(qw(builder, base, w, nm), v).unwrap();
     };
+    let (k, tgi) = match pdk {
+        Some(kt) => kt,
+        None => {
+            // Cycle 121 (hvcc mode): a direct sorted insert (docs/STATE-ABI.md 'Host message input').
+            let k = hv_q_ins(module, builder, base, ts);
+            let tgi = builder
+                .build_int_add(i32t.const_int(lay.tg as u64, false), k, "tgi")
+                .unwrap();
+            (k, tgi)
+        }
+    };
     let off = |w: usize, nm: &str| {
         builder
             .build_int_add(i32t.const_int(w as u64, false), k, nm)
             .unwrap()
     };
-    if !q.pd {
-        st(off(lay.ts, "tsi"), ts, "tsp");
+    if q.pd {
+        let seqp = qwc(builder, base, QW_SEQ, "seqp");
+        let seq = builder
+            .build_load(i32t, seqp, "seq")
+            .unwrap()
+            .into_int_value();
+        st(off(lay.sq, "sqi"), seq, "sqp");
+        builder
+            .build_store(seqp, builder.build_int_add(seq, one, "seq1").unwrap())
+            .unwrap();
     }
-    let seqp = qwc(builder, base, QW_SEQ, "seqp");
-    let seq = builder
-        .build_load(i32t, seqp, "seq")
-        .unwrap()
-        .into_int_value();
-    st(off(lay.sq, "sqi"), seq, "sqp");
-    builder
-        .build_store(seqp, builder.build_int_add(seq, one, "seq1").unwrap())
-        .unwrap();
     st(tgi, t, "tgp2");
     // the payload: n (<= HOST_MAX_FLOATS, matched above) floats
     let pbase = builder
@@ -2040,18 +2160,8 @@ fn build_queue_send<'ctx>(
             .unwrap();
         let s = builder.build_float_add(a, d, "hps").unwrap();
         q_pd_set_time(builder, base, lay, k, s);
-    } else {
-        let minp = qwc(builder, base, QW_MIN, "minp");
-        let qmin = builder
-            .build_load(i32t, minp, "qmin")
-            .unwrap()
-            .into_int_value();
-        let lt = builder
-            .build_int_compare(IntPredicate::ULT, ts, qmin, "lt")
-            .unwrap();
-        let nmin = builder.build_select(lt, ts, qmin, "nmin").unwrap();
-        builder.build_store(minp, nmin).unwrap();
     }
+    // (hvcc mode: `pdlang_q_ins` lowered q_min)
     builder
         .build_store(hcp, builder.build_int_add(hc, one, "hc1").unwrap())
         .unwrap();

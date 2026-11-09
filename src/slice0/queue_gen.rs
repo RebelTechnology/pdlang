@@ -93,7 +93,24 @@ pub(super) fn build_queue_fns<'ctx>(
     if q.pd {
         return build_queue_run_pd(module, builder, q, lay, &tfns);
     }
-    // pdlang_q_run(base, ctx, now)
+    build_queue_run_hv(module, builder, q, lay, &tfns)
+}
+
+/// Cycle 121 (B115 part 1, hvcc mode): `pdlang_q_run(base, ctx, now)`, hvcc's `hv_processInline` message loop
+/// (`while (mq_hasMessageBefore(&mq, nextBlock)) { node = mq_peek(&mq); node->sendMessage(...); mq_pop(&mq); }`):
+/// while the pending list's head is due (`ts <= now`), dispatch it with its `ts`, then unlink it and free it
+/// (`pdlang_q_unlink`, which finds the head at once); then `q_min` = the head's ts (-1 = none).
+fn build_queue_run_hv<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    q: &crate::control::QueuePlan,
+    lay: &QLayout,
+    tfns: &[FunctionValue<'ctx>],
+) -> FunctionValue<'ctx> {
+    let llctx = module.get_context();
+    let i32t = llctx.i32_type();
+    let ptrt = llctx.ptr_type(AddressSpace::default());
+    let voidt = llctx.void_type();
     let rty = voidt.fn_type(&[ptrt.into(), ptrt.into(), i32t.into()], false);
     let rf = module.add_function("pdlang_q_run", rty, Some(Linkage::Internal));
     let base = rf.get_nth_param(0).unwrap().into_pointer_value();
@@ -101,114 +118,27 @@ pub(super) fn build_queue_fns<'ctx>(
     let now = rf.get_nth_param(2).unwrap().into_int_value();
     let entry = llctx.append_basic_block(rf, "entry");
     let bloop = llctx.append_basic_block(rf, "loop");
+    let bhave = llctx.append_basic_block(rf, "have");
+    let bempty = llctx.append_basic_block(rf, "empty");
+    let blater = llctx.append_basic_block(rf, "later");
+    let bdue = llctx.append_basic_block(rf, "due");
+    let bafter = llctx.append_basic_block(rf, "dispatched");
+    let m1 = i32t.const_int(u32::MAX as u64, false);
     builder.position_at_end(entry);
-    let bestp = builder.build_alloca(i32t, "best").unwrap();
-    let btsp = builder.build_alloca(i32t, "bts").unwrap();
-    let bsqp = builder.build_alloca(i32t, "bsq").unwrap();
-    let kp = builder.build_alloca(i32t, "k").unwrap();
     builder.build_unconditional_branch(bloop).unwrap();
     builder.position_at_end(bloop);
-    let m1 = i32t.const_int(u32::MAX as u64, false);
-    builder.build_store(bestp, m1).unwrap();
-    builder.build_store(kp, i32t.const_zero()).unwrap();
-    let bscan = llctx.append_basic_block(rf, "scan");
-    let bnode = llctx.append_basic_block(rf, "node");
-    let btake = llctx.append_basic_block(rf, "take");
-    let bnext = llctx.append_basic_block(rf, "next");
-    let bend = llctx.append_basic_block(rf, "scanned");
-    builder.build_unconditional_branch(bscan).unwrap();
-    builder.position_at_end(bscan);
-    let k = builder
-        .build_load(i32t, kp, "k.v")
-        .unwrap()
-        .into_int_value();
-    let more = builder
-        .build_int_compare(
-            IntPredicate::ULT,
-            k,
-            i32t.const_int(lay.n as u64, false),
-            "more",
-        )
-        .unwrap();
-    builder.build_conditional_branch(more, bnode, bend).unwrap();
-    builder.position_at_end(bnode);
     let off = |w: usize, k: IntValue<'ctx>, nm: &str| {
         builder
             .build_int_add(i32t.const_int(w as u64, false), k, nm)
             .unwrap()
     };
-    let tgv = builder
-        .build_load(i32t, qw(builder, base, off(lay.tg, k, "tgi"), "tgp"), "tg")
-        .unwrap()
-        .into_int_value();
-    let used = builder
-        .build_int_compare(IntPredicate::SGE, tgv, i32t.const_zero(), "used")
-        .unwrap();
-    let tsv = builder
-        .build_load(i32t, qw(builder, base, off(lay.ts, k, "tsi"), "tsp"), "ts")
-        .unwrap()
-        .into_int_value();
-    let sqv = builder
-        .build_load(i32t, qw(builder, base, off(lay.sq, k, "sqi"), "sqp"), "sq")
-        .unwrap()
-        .into_int_value();
-    let best = builder
-        .build_load(i32t, bestp, "best.v")
-        .unwrap()
-        .into_int_value();
-    let bts = builder
-        .build_load(i32t, btsp, "bts.v")
-        .unwrap()
-        .into_int_value();
-    let bsq = builder
-        .build_load(i32t, bsqp, "bsq.v")
+    let h = builder
+        .build_load(i32t, qwc(builder, base, QW_HEAD, "headp"), "head")
         .unwrap()
         .into_int_value();
     let none = builder
-        .build_int_compare(IntPredicate::EQ, best, m1, "none")
+        .build_int_compare(IntPredicate::SLT, h, i32t.const_zero(), "none")
         .unwrap();
-    let lt = builder
-        .build_int_compare(IntPredicate::ULT, tsv, bts, "lt")
-        .unwrap();
-    let eq = builder
-        .build_int_compare(IntPredicate::EQ, tsv, bts, "eq")
-        .unwrap();
-    let slt = builder
-        .build_int_compare(IntPredicate::ULT, sqv, bsq, "slt")
-        .unwrap();
-    let tie = builder.build_and(eq, slt, "tie").unwrap();
-    let better = builder
-        .build_or(none, builder.build_or(lt, tie, "b1").unwrap(), "b2")
-        .unwrap();
-    let take = builder.build_and(used, better, "takeit").unwrap();
-    builder
-        .build_conditional_branch(take, btake, bnext)
-        .unwrap();
-    builder.position_at_end(btake);
-    builder.build_store(bestp, k).unwrap();
-    builder.build_store(btsp, tsv).unwrap();
-    builder.build_store(bsqp, sqv).unwrap();
-    builder.build_unconditional_branch(bnext).unwrap();
-    builder.position_at_end(bnext);
-    let k1 = builder
-        .build_int_add(k, i32t.const_int(1, false), "k1")
-        .unwrap();
-    builder.build_store(kp, k1).unwrap();
-    builder.build_unconditional_branch(bscan).unwrap();
-    builder.position_at_end(bend);
-    let best = builder
-        .build_load(i32t, bestp, "best.f")
-        .unwrap()
-        .into_int_value();
-    let bts = builder
-        .build_load(i32t, btsp, "bts.f")
-        .unwrap()
-        .into_int_value();
-    let none = builder
-        .build_int_compare(IntPredicate::EQ, best, m1, "none.f")
-        .unwrap();
-    let bempty = llctx.append_basic_block(rf, "empty");
-    let bhave = llctx.append_basic_block(rf, "have");
     builder
         .build_conditional_branch(none, bempty, bhave)
         .unwrap();
@@ -218,26 +148,24 @@ pub(super) fn build_queue_fns<'ctx>(
         .unwrap();
     builder.build_return(None).unwrap();
     builder.position_at_end(bhave);
+    let hts = builder
+        .build_load(i32t, qw(builder, base, off(lay.ts, h, "tsi"), "tsp"), "hts")
+        .unwrap()
+        .into_int_value();
     let later = builder
-        .build_int_compare(IntPredicate::UGT, bts, now, "later")
+        .build_int_compare(IntPredicate::UGT, hts, now, "later")
         .unwrap();
-    let blater = llctx.append_basic_block(rf, "later");
-    let bdue = llctx.append_basic_block(rf, "due");
     builder
         .build_conditional_branch(later, blater, bdue)
         .unwrap();
     builder.position_at_end(blater);
     builder
-        .build_store(qwc(builder, base, QW_MIN, "minp"), bts)
+        .build_store(qwc(builder, base, QW_MIN, "minp"), hts)
         .unwrap();
     builder.build_return(None).unwrap();
     builder.position_at_end(bdue);
     let t = builder
-        .build_load(
-            i32t,
-            qw(builder, base, off(lay.tg, best, "tgb"), "tgbp"),
-            "t",
-        )
+        .build_load(i32t, qw(builder, base, off(lay.tg, h, "tgh"), "tghp"), "t")
         .unwrap()
         .into_int_value();
     let payp = qw(
@@ -247,14 +175,13 @@ pub(super) fn build_queue_fns<'ctx>(
             .build_int_add(
                 i32t.const_int(lay.pay as u64, false),
                 builder
-                    .build_int_mul(best, i32t.const_int(lay.p as u64, false), "pm")
+                    .build_int_mul(h, i32t.const_int(lay.p as u64, false), "pm")
                     .unwrap(),
                 "pi",
             )
             .unwrap(),
         "payp",
     );
-    let bafter = llctx.append_basic_block(rf, "dispatched");
     let cases: Vec<_> = (0..q.targets.len())
         .map(|k| {
             (
@@ -268,12 +195,12 @@ pub(super) fn build_queue_fns<'ctx>(
         builder.position_at_end(*bb);
         if let Some(d) = q.targets[k].delay {
             // cDelay_clearExecutingMessage: the first slot holding this node.
-            clear_first_slot(builder, base, lay, d as usize, best);
+            clear_first_slot(builder, base, lay, d as usize, h);
         }
         builder
             .build_call(
                 tfns[k],
-                &[base.into(), pctx.into(), bts.into(), payp.into()],
+                &[base.into(), pctx.into(), hts.into(), payp.into()],
                 "",
             )
             .unwrap();
@@ -289,10 +216,8 @@ pub(super) fn build_queue_fns<'ctx>(
         builder.build_unconditional_branch(bafter).unwrap();
     }
     builder.position_at_end(bafter);
-    // mq_pop after sendMessage
-    builder
-        .build_store(qw(builder, base, off(lay.tg, best, "tgf"), "tgfp"), m1)
-        .unwrap();
+    // mq_pop after sendMessage (the node is still the head unless a body queued an earlier one)
+    hv_q_unlink(module, builder, base, h);
     builder.build_unconditional_branch(bloop).unwrap();
     rf
 }
@@ -1022,6 +947,45 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                             .unwrap()
                             .into_int_value();
                     }
+                    let ok1f = || {
+                        b.build_int_compare(
+                            IntPredicate::ULT,
+                            si,
+                            i32t.const_int(nslot as u64, false),
+                            "ok1",
+                        )
+                        .unwrap()
+                    };
+                    if !self.q.pd {
+                        let ok1 = ok1f();
+                        // Cycle 121 (B115 part 1, hvcc mode): hvcc's pool: a free node is the free list's head.
+                        let fr = self.ldi(self.lay.fr, "fr");
+                        let ok2 = b
+                            .build_int_compare(IntPredicate::SGE, fr, i32t.const_zero(), "ok2")
+                            .unwrap();
+                        let ok = b.build_and(ok1, ok2, "ok").unwrap();
+                        let bgo = llctx.append_basic_block(self.f, "sched");
+                        let bm = llctx.append_basic_block(self.f, "sched.end");
+                        // A full queue / delay is excluded at compile time (QDelay::bound).
+                        b.build_conditional_branch(ok, bgo, bm).unwrap();
+                        b.position_at_end(bgo);
+                        let ds = self.ldi(self.lay.ds + d, "ds");
+                        let nts = b.build_int_add(self.ts, ds, "nts").unwrap();
+                        let pv: Vec<inkwell::values::BasicValueEnum> =
+                            pay.iter().map(|v| self.v(v, loc).into()).collect();
+                        let kk = hv_q_push(self.module, b, self.base, &self.lay, nts, *target, &pv);
+                        let slidx = b
+                            .build_int_add(
+                                i32t.const_int((self.lay.sl + nslot * d) as u64, false),
+                                si,
+                                "sli",
+                            )
+                            .unwrap();
+                        b.build_store(qw(b, self.base, slidx, "slk"), kk).unwrap();
+                        b.build_unconditional_branch(bm).unwrap();
+                        b.position_at_end(bm);
+                        continue;
+                    }
                     // the first free node (n = none)
                     let mut kk = i32t.const_int(self.lay.n as u64, false);
                     for k in (0..self.lay.n).rev() {
@@ -1034,14 +998,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                             .unwrap()
                             .into_int_value();
                     }
-                    let ok1 = b
-                        .build_int_compare(
-                            IntPredicate::ULT,
-                            si,
-                            i32t.const_int(nslot as u64, false),
-                            "ok1",
-                        )
-                        .unwrap();
+                    let ok1 = ok1f();
                     let ok2 = b
                         .build_int_compare(
                             IntPredicate::ULT,
@@ -1142,6 +1099,25 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     b.build_unconditional_branch(bm).unwrap();
                     b.position_at_end(bm);
                 }
+                QStmt::Clear(d) if !self.q.pd => {
+                    // Cycle 121 (hvcc mode): cDelay_clearAll: mq_removeMessage of every used slot's node.
+                    let d = *d as usize;
+                    for s in 0..nslot {
+                        let w = self.lay.sl + nslot * d + s;
+                        let v = self.ldi(w, "sl");
+                        let used = b
+                            .build_int_compare(IntPredicate::SGE, v, i32t.const_zero(), "used")
+                            .unwrap();
+                        let bgo = llctx.append_basic_block(self.f, "clr");
+                        let bm = llctx.append_basic_block(self.f, "clr.end");
+                        b.build_conditional_branch(used, bgo, bm).unwrap();
+                        b.position_at_end(bgo);
+                        hv_q_unlink(self.module, b, self.base, v);
+                        b.build_store(qwc(b, self.base, w, "slp"), m1).unwrap();
+                        b.build_unconditional_branch(bm).unwrap();
+                        b.position_at_end(bm);
+                    }
+                }
                 QStmt::Clear(d) => {
                     let d = *d as usize;
                     for s in 0..nslot {
@@ -1234,7 +1210,12 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                             b.build_unconditional_branch(bc).unwrap();
                         }
                         b.position_at_end(bc);
-                        b.build_store(tgp, m1).unwrap(); // hv_cancelMessage
+                        if self.q.pd {
+                            b.build_store(tgp, m1).unwrap(); // hv_cancelMessage
+                        } else {
+                            // Cycle 121 (hvcc mode): hv_cancelMessage = mq_removeMessage.
+                            hv_q_unlink(self.module, b, self.base, v);
+                        }
                         b.build_unconditional_branch(bm).unwrap();
                         b.position_at_end(bm);
                     }
