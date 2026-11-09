@@ -5,7 +5,7 @@
 //! `harness/evidence/qin-cycle100/probes/q100*.pd` (rows `harness/forms/paramvec-rows-qin100.txt` and `sweep-rows-qin100.txt`).
 
 use super::*;
-use crate::pdtree::parse_patch_file;
+use super::hvcc_test::parse_patch_file;
 
 /// slice0::build_graph_module's rewrite order (build.rs), up to the control plan.
 fn lowered(text: &str) -> Patch {

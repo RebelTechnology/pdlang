@@ -1,5 +1,5 @@
 use super::*;
-use crate::pdtree::parse_patch_file;
+use super::hvcc_test::parse_patch_file;
 
 /// hvcc mode (rule D112): these tests check hvcc's signal -> control rules; cycle 113's pdlib / pdlang `snapshot~`
 /// is tested in slice0/timed_delivery_tests.rs.
@@ -256,7 +256,7 @@ fn b62_floor_only_when_unrestricted_tree_is_too_large() {
 /// with the message box / unnamed radio chain that only fed it; any other patch is unchanged.
 #[test]
 fn cyclone_bitwise_messages_dropped() {
-    let p = crate::pdparse::parse_patch(
+    let p = crate::pdparse::parse_patch_hvcc(
         "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X msg 0 0 1;\n\
              #X obj 0 0 vradio 15 1 0 4 empty empty empty 0 -8 0 10 #dcdcdc #000000 #000000 0;\n\
              #X msg 0 0 mode \\$1;\n#X obj 0 0 sig~ 3;\n#X obj 0 0 cyclone/bitand~;\n\
@@ -268,7 +268,7 @@ fn cyclone_bitwise_messages_dropped() {
     let idx: Vec<usize> = q.nodes.iter().map(|n| n.index).collect();
     assert_eq!(idx, vec![0, 4, 5, 6]);
     assert_eq!(q.edges.len(), 2); // sig~ -> bitand~, loadbang -> print
-    let plain = crate::pdparse::parse_patch(
+    let plain = crate::pdparse::parse_patch_hvcc(
         "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X msg 0 0 1;\n#X connect 0 0 1 0;\n",
     )
     .unwrap();

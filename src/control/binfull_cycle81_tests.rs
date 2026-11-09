@@ -3,7 +3,7 @@
 //! comparison as C does (K09-K12). `min` / `max` keep their refusals (B41).
 
 use super::*;
-use crate::pdparse::parse_patch;
+use crate::pdparse::parse_patch_hvcc as parse_patch;
 
 fn plan(pd: &str) -> Result<Option<ControlPlan>, String> {
     ControlPlan::build(&parse_patch(pd).expect("parses"))

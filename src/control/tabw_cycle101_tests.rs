@@ -2,7 +2,7 @@
 //! (`SIGNAL_TABLE_REFUSAL`, quotes `harness/evidence/tabw-cycle101/hvcc_quotes101b.txt`), and the control
 //! table objects keep theirs unchanged (B26).
 use super::*;
-use crate::pdtree::parse_patch_file;
+use super::hvcc_test::parse_patch_file;
 
 fn pp(text: &str) -> Patch {
     parse_patch_file("t.pd", text).expect("parses")

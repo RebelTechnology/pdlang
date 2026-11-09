@@ -2,7 +2,7 @@
 //! for an unconnected left inlet, a missing / non-number argument, and a symbol-led message into the var.
 
 use super::*;
-use crate::pdparse::parse_patch;
+use crate::pdparse::parse_patch_hvcc as parse_patch;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 

@@ -1,5 +1,5 @@
 use super::*;
-use crate::pdparse::parse_patch;
+use crate::pdparse::parse_patch_hvcc as parse_patch;
 
 const LIBS: &str =
         "/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd";

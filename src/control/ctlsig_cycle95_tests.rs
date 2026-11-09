@@ -4,7 +4,7 @@
 //! emcc checked first, then pdlang): `harness/evidence/ctlsig-cycle95/probes/`, rows in `harness/forms/paramvec-rows-ctlsig.txt`.
 
 use super::*;
-use crate::pdtree::parse_patch_file;
+use super::hvcc_test::parse_patch_file;
 
 fn pp(text: &str) -> Patch {
     parse_patch_file("t.pd", &format!("#N canvas 0 0 100 100 10;\n{}", text)).expect("parses")

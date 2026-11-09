@@ -2,7 +2,7 @@
 //! control, hv2ir's `fc` var, the arg-less `+~` / `-~` k = 0, and the run-time queue's sig~ / osc~ cells
 //! (`harness/evidence/paramsig-cycle59/hvcc_quotes.txt` [P1] [P2] [V2] [S1] [S3] [S4]).
 use super::*;
-use crate::pdparse::{parse_patch, CompatMode};
+use crate::pdparse::{parse_patch_hvcc as parse_patch, CompatMode};
 
 fn e(s: usize, so: usize, d: usize, di: usize) -> Edge {
     Edge {

@@ -3,7 +3,7 @@
 //! `harness/evidence/hostr-cycle93/probes/` (their rows run in `harness/forms/paramvec-rows-hostr.txt`).
 
 use super::*;
-use crate::pdtree::parse_patch_file;
+use super::hvcc_test::parse_patch_file;
 
 fn pp(text: &str) -> Patch {
     parse_patch_file("t.pd", &format!("#N canvas 0 0 100 100 10;\n{}", text)).expect("parses")

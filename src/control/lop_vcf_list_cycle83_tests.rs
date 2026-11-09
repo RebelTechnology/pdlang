@@ -4,7 +4,7 @@
 //! for that message only.
 
 use super::*;
-use crate::pdparse::parse_patch;
+use crate::pdparse::parse_patch_hvcc as parse_patch;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 

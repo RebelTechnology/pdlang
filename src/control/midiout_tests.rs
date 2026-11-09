@@ -1,5 +1,5 @@
 use super::*;
-use crate::pdparse::parse_patch;
+use crate::pdparse::parse_patch_hvcc as parse_patch;
 
 const MIDI_OUT: &str =
     "/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/midi_out";

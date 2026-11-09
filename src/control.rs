@@ -322,6 +322,22 @@ pub fn is_null_object(patch: &Patch, n: &Node) -> bool {
             .any(|e| e.src_node == n.index || e.dst_node == n.index)
 }
 
+/// Cycle 114 (w2-sends, rule D112): the front ends the control unit tests use, pinned to `-fcompat=hvcc`. Every
+/// test here that checks an hvcc golden loads its patch through these (or `pdparse::parse_patch_hvcc`), never
+/// through the driver default (pdlang since D1).
+#[cfg(test)]
+mod hvcc_test {
+    use crate::pdparse::{hvcc_mode, ParseError, Patch};
+
+    pub(super) fn parse_patch_file(path: &str, text: &str) -> Result<Patch, ParseError> {
+        crate::pdtree::parse_patch_file(path, text).map(hvcc_mode)
+    }
+
+    pub(super) fn load_patch_file(path: &str, text: &str) -> Result<Patch, crate::pdtree::LoadError> {
+        crate::pdtree::load_patch_file(path, text).map(hvcc_mode)
+    }
+}
+
 #[cfg(test)]
 mod tests;
 
