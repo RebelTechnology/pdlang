@@ -134,7 +134,14 @@ mod tests {
             assert!(m.verify().is_ok());
             assert_eq!(allocas_in(&m, "pdlang_render"), 0, "{:?}", tm.get_triple());
             let ir = m.print_to_string().to_string();
-            for flag in [" fast ", " reassoc ", " contract ", " afn ", " nnan ", " ninf "] {
+            for flag in [
+                " fast ",
+                " reassoc ",
+                " contract ",
+                " afn ",
+                " nnan ",
+                " ninf ",
+            ] {
                 assert!(!ir.contains(flag), "C4: `{}` after -O2", flag);
             }
         }

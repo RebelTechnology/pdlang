@@ -346,14 +346,9 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
 
     let emit = match target {
         Target::Native => emit_native_object_opt(&module, &obj, opt),
-        Target::Wasm => emit_object_for_triple_opt(
-            &module,
-            &obj,
-            "wasm32-unknown-unknown",
-            "generic",
-            "",
-            opt,
-        ),
+        Target::Wasm => {
+            emit_object_for_triple_opt(&module, &obj, "wasm32-unknown-unknown", "generic", "", opt)
+        }
         Target::Arm => emit_arm_object_opt(&module, &obj, opt),
     };
     match emit {
