@@ -40,7 +40,7 @@ Everything is measured by the SNR-cluster oracle, never assumed.
 - Every target is emitted through pdlang's own inkwell `TargetMachine`; clang only for non-DSP shims.
 - Use your own `KIROCREW_SCRATCH` (parallel runs in one scratch collide). Builds and logs go there, never in the tree.
 - `cargo fmt`, clippy with no warnings. Read logs through the gate summaries and `grep`, never `cat` a whole log.
-- `docs/BACKLOG.md` here is the inherited backlog (items B8-B105); new items live in the loop repo's `docs/BACKLOG.md`.
+- The backlog is the loop repo's `docs/BACKLOG.md`; this repo has none.
 
 ## 4. Layout
 
@@ -52,7 +52,7 @@ Everything is measured by the SNR-cluster oracle, never assumed.
 - `harness/` — parity harness against hvcc and libpd (`harness.py`, `sweep.py`, `pdref.py`, `pdcheck.py`, `bench_pd.py`), corpora
   (`corpus*.txt`), models, C shims; `harness/evidence/` holds committed proof.
 - `docs/` — `STATUS.md` (scoreboard), `CLI.md`, `USER-GUIDE.md`, `STATE-ABI.md`, `DESIGN-*.md`, `RESEARCH-*.md`, `BENCH.md`,
-  `TOOLCHAIN.md`, the inherited backlog.
+  `TOOLCHAIN.md`.
 - `examples/` — a C host for a compiled patch; the user guide's commands are checked against it.
 - `devx/` — the developer-experience suite (report-only).
 
