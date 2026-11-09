@@ -1,0 +1,230 @@
+//! Cycle 116 (w1-pdrandom, D2): Pd's `random` under pdlib / pdlang on the static, timed and run-time-queue paths
+//! (`pdrandom.rs`, x_misc.c:42-99); hvcc mode keeps hvcc's `__random` and its seed requirement (C3). The renders vs
+//! libpd are `harness/evidence/pdrandom-cycle116/`.
+use super::*;
+use crate::pdparse::{parse_patch, CompatMode};
+
+const H: &str = "#N canvas 0 0 400 300 10;\n";
+
+fn pp(body: &str, mode: CompatMode, seeds: Option<Vec<i64>>) -> Patch {
+    let mut p = parse_patch(&format!("{}{}", H, body)).unwrap();
+    p.compat = mode;
+    p.random_seeds = seeds;
+    p
+}
+
+/// The static plan's print values, in order.
+fn static_prints(p: &Patch) -> Vec<(String, f32)> {
+    ControlPlan::build(p)
+        .unwrap()
+        .expect("a control plan")
+        .all_ops()
+        .filter_map(|o| match o {
+            CtlOp::Print { label, atoms } => match atoms.first() {
+                Some(MAtom::F(v)) => Some((label.clone(), *v)),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect()
+}
+
+/// The model: draws of one `random` from state `s` with ranges `fs` (one per draw).
+fn model(mut s: u32, fs: &[f32]) -> Vec<f32> {
+    fs.iter()
+        .map(|f| {
+            let (n, v) = pd_random_step(s, *f);
+            s = n;
+            v
+        })
+        .collect()
+}
+
+/// makeseed order: two root `random`s with a sub-patch `random` between them in the file. Pd creates the sub-patch's
+/// contents where its `#N canvas` block appears, so the sub-patch box is rank 1 although pdlang numbers its node
+/// after every root node; each draws twice from its own makeseed state.
+#[test]
+fn static_draws_follow_creation_order() {
+    let body = "#X obj 0 0 loadbang;\n#X obj 0 0 t b b b b b b;\n#X obj 0 0 random 1000;\n\
+                #N canvas 0 0 100 100 sub 0;\n#X obj 0 0 inlet;\n#X obj 0 0 random 50;\n#X obj 0 0 outlet;\n\
+                #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X restore 0 0 pd sub;\n#X obj 0 0 random 7;\n\
+                #X obj 0 0 print a;\n#X obj 0 0 print b;\n#X obj 0 0 print c;\n\
+                #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 1 3 0;\n#X connect 1 2 4 0;\n\
+                #X connect 1 3 2 0;\n#X connect 1 4 3 0;\n#X connect 1 5 4 0;\n\
+                #X connect 2 0 5 0;\n#X connect 3 0 6 0;\n#X connect 4 0 7 0;\n";
+    for m in [CompatMode::Pdlib, CompatMode::Pdlang] {
+        let got = static_prints(&pp(body, m, None));
+        let a = model(pd_random_init_state(0), &[1000.0, 1000.0]);
+        let b = model(pd_random_init_state(1), &[50.0, 50.0]);
+        let c = model(pd_random_init_state(2), &[7.0, 7.0]);
+        // `t` fires right to left: c, b, a, then c, b, a.
+        let want = vec![
+            ("c".to_string(), c[0]),
+            ("b".to_string(), b[0]),
+            ("a".to_string(), a[0]),
+            ("c".to_string(), c[1]),
+            ("b".to_string(), b[1]),
+            ("a".to_string(), a[1]),
+        ];
+        assert_eq!(got, want, "{:?}", m);
+    }
+}
+
+/// `seed`, the right inlet, a float into the left inlet (range + draw), a list, ignored messages (`seed` with no
+/// float, a symbol), a negative seed (the unsigned wrap) and no creation arg (range 1: always 0).
+#[test]
+fn static_messages_follow_pd() {
+    let body = "#X obj 0 0 loadbang;\n#X obj 0 0 t b b b b b b b b b b;\n#X obj 0 0 random 10;\n\
+                #X obj 0 0 print o;\n#X msg 0 0 seed 5;\n#X msg 0 0 100;\n#X msg 0 0 3;\n#X msg 0 0 seed -1;\n\
+                #X msg 0 0 2.5;\n#X msg 0 0 seed;\n#X msg 0 0 6 2;\n\
+                #X connect 0 0 1 0;\n#X connect 1 9 4 0;\n#X connect 1 8 2 0;\n#X connect 1 7 5 0;\n\
+                #X connect 1 6 6 0;\n#X connect 1 5 2 0;\n#X connect 1 4 7 0;\n#X connect 1 3 9 0;\n\
+                #X connect 1 2 2 0;\n#X connect 1 1 8 0;\n#X connect 1 0 10 0;\n#X connect 2 0 3 0;\n\
+                #X connect 4 0 2 0;\n#X connect 5 0 2 1;\n#X connect 6 0 2 0;\n#X connect 7 0 2 0;\n\
+                #X connect 8 0 2 1;\n#X connect 9 0 2 0;\n#X connect 10 0 2 0;\n";
+    let got: Vec<f32> = static_prints(&pp(body, CompatMode::Pdlib, None))
+        .into_iter()
+        .map(|x| x.1)
+        .collect();
+    // seed 5; bang (10); 100 -> right; `3` (range 3, draw); bang (3); seed -1; `seed` (ignored); bang (3);
+    // 2.5 -> right; `6 2` (list: range 6, draw).
+    let mut want = model(5, &[10.0, 3.0, 3.0]);
+    want.extend(model(u32::MAX, &[3.0, 6.0]));
+    assert_eq!(got, want);
+    let none = "#X obj 0 0 loadbang;\n#X obj 0 0 random;\n#X obj 0 0 print o;\n\
+                #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+    assert_eq!(
+        static_prints(&pp(none, CompatMode::Pdlang, None)),
+        vec![("o".to_string(), 0.0)]
+    );
+}
+
+/// With `--random-seed`, seed k is box k's raw state in the pd modes (no 0 -> 1 mapping); the count rule is hvcc
+/// mode's.
+#[test]
+fn supplied_seed_is_the_raw_state() {
+    let body = "#X obj 0 0 random 5;\n#X obj 0 0 random 7;\n#X obj 0 0 print;\n";
+    let m = random_seed_map(&pp(body, CompatMode::Pdlib, Some(vec![0, -1]))).unwrap();
+    assert_eq!((m[&0], m[&1]), (0, u32::MAX));
+    let m = random_seed_map(&pp(body, CompatMode::Pdlang, None)).unwrap();
+    assert_eq!((m[&0], m[&1]), (pd_random_init_state(0), pd_random_init_state(1)));
+    assert!(random_seed_map(&pp(body, CompatMode::Pdlib, Some(vec![3])))
+        .unwrap_err()
+        .contains("2 random object(s) but 1"));
+}
+
+/// The timed path (a `delay` before the draw): the draws keep Pd's state.
+#[test]
+fn timed_draws_follow_pd() {
+    let body = "#X obj 0 0 loadbang;\n#X obj 0 0 delay 10;\n#X obj 0 0 random 1000;\n#X obj 0 0 print o;\n\
+                #X obj 0 0 delay 20;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+                #X connect 0 0 4 0;\n#X connect 4 0 2 0;\n";
+    let p = ControlPlan::build(&pp(body, CompatMode::Pdlib, None))
+        .unwrap()
+        .expect("a control plan");
+    let t = p.timed.as_ref().expect("a timed plan");
+    let got: Vec<f32> = t
+        .trace_at(48000.0, 4800)
+        .into_iter()
+        .map(|(_, _, v)| match v[0] {
+            TVal::F(x) => x,
+            _ => f32::NAN,
+        })
+        .collect();
+    assert_eq!(got, model(pd_random_init_state(0), &[1000.0, 1000.0]));
+}
+
+/// The run-time queue: a metro-driven `random` (no seed needed) draws on `QE::PdRand` from its makeseed state; a
+/// run-time value into the right inlet is stored into its `x_f` cell; the reference machine matches the model.
+#[test]
+fn queue_draws_follow_pd() {
+    let body = "#X obj 0 0 loadbang;\n#X obj 0 0 metro 1;\n#X obj 0 0 t b b;\n#X obj 0 0 f;\n#X obj 0 0 + 1;\n\
+                #X obj 0 0 random 10;\n#X obj 0 0 print R;\n\
+                #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 1 3 0;\n#X connect 3 0 4 0;\n\
+                #X connect 4 0 3 1;\n#X connect 3 0 5 1;\n#X connect 2 0 5 0;\n#X connect 5 0 6 0;\n";
+    let q = build_queue(&pp(body, CompatMode::Pdlib, None)).unwrap();
+    assert!(q.pd);
+    assert_eq!(q.rand_cells.len(), 1);
+    let c = q.rand_cells[0] as usize;
+    assert_eq!(q.cells[c].to_bits(), pd_random_init_state(0));
+    assert_eq!(q.cells[c + 1], 10.0);
+    let mut kinds = (false, false);
+    for t in &q.targets {
+        fn walk(b: &[QStmt], k: &mut (bool, bool)) {
+            for s in b {
+                match s {
+                    QStmt::Let(_, QE::PdRand(_)) => k.0 = true,
+                    QStmt::Let(_, QE::Rand(_)) => k.1 = true,
+                    QStmt::If(_, a, c) => {
+                        walk(a, k);
+                        walk(c, k);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        walk(&t.body, &mut kinds);
+    }
+    assert!(kinds.0 && !kinds.1, "{:?}", kinds);
+    let pr = q.run(48000.0, 48 * 5);
+    let got: Vec<f32> = pr
+        .iter()
+        .map(|(_, _, v)| match v[0] {
+            TVal::F(x) => x,
+            _ => f32::NAN,
+        })
+        .collect();
+    // The counter outputs 0, 1, 2, ... into the right inlet before each bang.
+    let fs: Vec<f32> = (0..got.len()).map(|k| k as f32).collect();
+    assert!(got.len() >= 3);
+    assert_eq!(got, model(pd_random_init_state(0), &fs));
+}
+
+/// A run-time `seed` value is refused on the queue (QUEUE_VALUE_REFUSAL); a constant one is a SetBits of Pd's
+/// unsigned conversion.
+#[test]
+fn queue_seed_values() {
+    let k = "#X obj 0 0 loadbang;\n#X obj 0 0 metro 1;\n#X msg 0 0 seed -1;\n#X obj 0 0 random 9;\n\
+             #X obj 0 0 print R;\n#X obj 0 0 t b b;\n#X connect 0 0 1 0;\n#X connect 1 0 5 0;\n\
+             #X connect 5 1 2 0;\n#X connect 2 0 3 0;\n#X connect 5 0 3 0;\n#X connect 3 0 4 0;\n";
+    let q = build_queue(&pp(k, CompatMode::Pdlib, None)).unwrap();
+    let any = q.targets.iter().any(|t| {
+        t.body
+            .iter()
+            .any(|s| matches!(s, QStmt::SetBits { bits, .. } if *bits == u32::MAX))
+    });
+    assert!(any);
+    let l = "#X obj 0 0 loadbang;\n#X obj 0 0 metro 1;\n#X obj 0 0 f;\n#X obj 0 0 + 1;\n#X msg 0 0 seed \\$1;\n\
+             #X obj 0 0 random 9;\n#X obj 0 0 print R;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+             #X connect 2 0 3 0;\n#X connect 3 0 2 1;\n#X connect 2 0 4 0;\n#X connect 4 0 5 0;\n\
+             #X connect 5 0 6 0;\n";
+    let e = build_queue(&pp(l, CompatMode::Pdlib, None)).unwrap_err();
+    assert!(e.contains(QUEUE_VALUE_REFUSAL), "{}", e);
+}
+
+/// hvcc mode (C3): an unseeded `random` keeps its refusals on both paths and never builds `__pd_random`.
+#[test]
+fn hvcc_mode_unchanged() {
+    let st = "#X obj 0 0 loadbang;\n#X obj 0 0 random 100;\n#X obj 0 0 print R;\n\
+              #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+    let e = ControlPlan::build(&pp(st, CompatMode::Hvcc, None)).unwrap_err();
+    assert!(e.contains(RANDOM_SEED_REFUSAL), "{}", e);
+    let q = "#X obj 0 0 loadbang;\n#X obj 0 0 metro 1;\n#X obj 0 0 random 1000;\n#X obj 0 0 print R;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
+    let e = build_queue(&pp(q, CompatMode::Hvcc, None)).unwrap_err();
+    assert!(e.contains(QUEUE_OBJ_REFUSAL), "{}", e);
+    let q = build_queue(&pp(q, CompatMode::Hvcc, Some(vec![12345]))).unwrap();
+    assert!(!q.targets.iter().any(|t| t
+        .body
+        .iter()
+        .any(|s| matches!(s, QStmt::Let(_, QE::PdRand(_))))));
+}
+
+/// A symbol creation arg: Pd does not create the object (bad arguments); refused in the pd modes.
+#[test]
+fn symbol_creation_arg_is_refused() {
+    let st = "#X obj 0 0 loadbang;\n#X obj 0 0 random foo;\n#X obj 0 0 print R;\n\
+              #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+    let e = ControlPlan::build(&pp(st, CompatMode::Pdlib, None)).unwrap_err();
+    assert!(e.contains("vanilla Pd does not create the object"), "{}", e);
+}
