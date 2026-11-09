@@ -95,7 +95,8 @@ fn pd_ref(x: &[f32], dms: &[f32], sr: f32, wms: f32, writer_first: bool) -> Vec<
         let mut fnv = (n - 1) as f32;
         for i in 0..n {
             let mut del = srv * dms[t0 + i] - zerodel;
-            if !(del >= 1.00001f32) {
+            // `if (!(delsamps >= 1.00001f))`: too small or NaN
+            if del.is_nan() || del < 1.00001f32 {
                 del = 1.00001f32;
             }
             if del > limit {

@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 judge's rulings and `harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 116
+Last updated: cycle 117
 
 ## Legend
 
@@ -235,6 +235,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Behaviour | Status |
 |---|---|
 | `random` as Pd's: its generator, seeds in creation order without a seed flag, `seed`, the range inlet, a float sets the range | PASS |
+| `vd~` / `delread4~` as Pd's `sigvd_perform`; a delay reader's DSP order against its `delwrite~` in sub-patches and abstractions | PASS |
 
 ## Rollup
 
