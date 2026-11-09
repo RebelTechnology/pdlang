@@ -96,6 +96,9 @@ pub use pdline::*;
 /// Cycle 116 (w1-pdrandom, D2): Pd's `random` for `-fcompat=pdlib` / `pdlang`.
 mod pdrandom;
 pub use pdrandom::*;
+/// Cycle 117 (w2-pdmetro, D2): Pd's `metro` and `timer` for `-fcompat=pdlib` / `pdlang`.
+mod pdmetro;
+pub use pdmetro::*;
 /// Cycle 85 (w1-init): B95 / B58, the symbolatom text, `until <arg>`.
 #[cfg(test)]
 mod hvinit_cycle85_tests;
