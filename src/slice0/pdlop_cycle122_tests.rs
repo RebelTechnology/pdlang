@@ -160,7 +160,11 @@ fn pd_lop_hip_constant_cutoff_match_reference() {
                     } else {
                         hip_model(&x, |_| hz, sr as f32, true)
                     };
-                    same(&y, &m, &format!("{:?} sr {} {} part {}", mode, sr, filt, part));
+                    same(
+                        &y,
+                        &m,
+                        &format!("{:?} sr {} {} part {}", mode, sr, filt, part),
+                    );
                 }
             }
         }
@@ -195,7 +199,11 @@ fn pd_lop_hip_queue_cutoff_from_its_block() {
                     } else {
                         hip_model(&x, hz, sr as f32, true)
                     };
-                    same(&y, &m, &format!("{:?} sr {} {} {} -> {} part {}", mode, sr, obj, a, b, part));
+                    same(
+                        &y,
+                        &m,
+                        &format!("{:?} sr {} {} {} -> {} part {}", mode, sr, obj, a, b, part),
+                    );
                 }
             }
         }
@@ -251,7 +259,10 @@ fn pd_lop_hip_only_in_pd_modes() {
             let s = m.print_to_string().to_string();
             s
         };
-        assert!(!ir(pdparse::CompatMode::Hvcc).contains(tag), "hvcc mode is unchanged");
+        assert!(
+            !ir(pdparse::CompatMode::Hvcc).contains(tag),
+            "hvcc mode is unchanged"
+        );
         for mode in MODES {
             assert!(ir(mode).contains(tag), "{:?} {}", mode, filt);
         }
