@@ -1404,9 +1404,62 @@ fn build_graph_module_inner<'ctx>(
                         vc: None,
                     }
                 }
-                FilterKind::CPole | FilterKind::CZero | FilterKind::CZeroRev => {
+                FilterKind::PdRPole => {
+                    // Cycle 124 (w3-pdcpole, D2): Pd's rpole~ (sigrpole_new): `x_last = 0` and the block count 0.
+                    let base =
+                        st.alloc_array(&builder, i32t, &format!("pdrpole{}_st", i), PD_FILT_WORDS);
+                    builder.build_store(base, zero).unwrap();
+                    builder
+                        .build_store(
+                            pd_osc_word(&builder, i32t, base, 1, &format!("pdrpole{}_np", i)),
+                            i32t.const_zero(),
+                        )
+                        .unwrap();
+                    FilterInstance {
+                        kind: FilterKind::PdRPole,
+                        ym_ptr: base,
+                        k: None,
+                        b: zero,
+                        x1_ptr: None,
+                        g: None,
+                        bq: None,
+                        vc: None,
+                    }
+                }
+                FilterKind::PdCPole => {
+                    // Cycle 124 (w3-pdcpole, D2): Pd's cpole~ (sigcpole_new): `x_lastre = x_lastim = 0` and the
+                    // block count 0, one [`PD_CFILT_WORDS`] slot.
+                    let base =
+                        st.alloc_array(&builder, i32t, &format!("pdcpole{}_st", i), PD_CFILT_WORDS);
+                    builder.build_store(base, zero).unwrap();
+                    // `x1_ptr` is the slot itself (the ctx ABI remaps only allocated slots); eval.rs takes word 1.
+                    let im = pd_osc_word(&builder, i32t, base, 1, &format!("pdcpole{}_imp", i));
+                    builder.build_store(im, zero).unwrap();
+                    builder
+                        .build_store(
+                            pd_osc_word(&builder, i32t, base, 2, &format!("pdcpole{}_np", i)),
+                            i32t.const_zero(),
+                        )
+                        .unwrap();
+                    FilterInstance {
+                        kind: FilterKind::PdCPole,
+                        ym_ptr: base,
+                        k: None,
+                        b: zero,
+                        x1_ptr: Some(base),
+                        g: None,
+                        bq: None,
+                        vc: None,
+                    }
+                }
+                FilterKind::CPole
+                | FilterKind::CZero
+                | FilterKind::CZeroRev
+                | FilterKind::PdCZero
+                | FilterKind::PdCZeroRev => {
                     // cpole~: `sCPole_init` ymr = ymi = 0.0f; czero~ / czero_rev~:
                     // two `sDel1_init` x = 0.0f (of a, then of b). No constants.
+                    // Cycle 124: Pd's czero~ / czero_rev~ (`x_lastre = x_lastim = 0`) use the same two cells.
                     let (n0, n1) = match kind {
                         FilterKind::CPole => ("ymr", "ymi"),
                         _ => ("xa", "xb"),
@@ -1414,6 +1467,8 @@ fn build_graph_module_inner<'ctx>(
                     let p = match kind {
                         FilterKind::CPole => "cpole",
                         FilterKind::CZero => "czero",
+                        FilterKind::PdCZero => "pdczero",
+                        FilterKind::PdCZeroRev => "pdczrev",
                         _ => "czrev",
                     };
                     let c0 = st.alloc(&builder, f32t.into(), &format!("{}{}_{}", p, i, n0));

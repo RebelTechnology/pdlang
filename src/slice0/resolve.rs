@@ -1121,19 +1121,22 @@ pub(super) fn resolve_edge(
                 // sigrzero_rev_new (d_filter.c) `pd_float` the A_DEFFLOAT creation arg (default 0) into the
                 // coefficient signal inlet's scalar, used while inlet 1 has no signal connection (a connected
                 // signal replaces it). The scalar is a t_float from Pd's `atof`: the f64 rounded once to f32.
-                match src.args.first() {
-                    None => None,
-                    Some(a) => {
-                        let v = a.as_num().ok_or_else(|| {
-                            format!("{} (node {}) coefficient arg is not a number", src.name, src.index)
-                        })?;
-                        Some(Box::new(Signal::Sig(pd_coef_key(src.index, 1), v as f32)))
-                    }
-                }
+                // Cycle 124 (w3-pdcpole): with no arg the scalar is Pd's default 0, which the kernel still
+                // multiplies (`last * 0` is -0 / NaN for a negative / non-finite `last`, as in Pd).
+                let v = match src.args.first() {
+                    None => 0.0,
+                    Some(a) => a.as_num().ok_or_else(|| {
+                        format!("{} (node {}) coefficient arg is not a number", src.name, src.index)
+                    })?,
+                };
+                Some(Box::new(Signal::Sig(pd_coef_key(src.index, 1), v as f32)))
             } else {
                 None
             };
             let kind = match src.name.as_str() {
+                // Cycle 124 (w3-pdcpole, D2): Pd's sigrpole_perform (its block-end flush) in libpd / pdlang mode;
+                // Pd's rzero~ / rzero_rev~ compute as hvcc's (no flush), so they keep their kinds.
+                "rpole~" if patch.compat.follows_pd() => FilterKind::PdRPole,
                 "rpole~" => FilterKind::RPoleSig,
                 "rzero~" => FilterKind::RZeroSig,
                 _ => FilterKind::RZeroRevSig,
@@ -1148,7 +1151,9 @@ pub(super) fn resolve_edge(
                 }
             };
             Ok(match kind {
-                FilterKind::RPoleSig => Signal::RPoleSig(src.index, slot, Box::new(x), coef),
+                FilterKind::RPoleSig | FilterKind::PdRPole => {
+                    Signal::RPoleSig(src.index, slot, Box::new(x), coef)
+                }
                 _ => Signal::RZeroSig(
                     src.index,
                     slot,
@@ -1233,10 +1238,16 @@ pub(super) fn resolve_edge(
                     src.name, src.index, edge.src_outlet, src.name
                 ));
             }
-            let kind = match src.name.as_str() {
-                "cpole~" => FilterKind::CPole,
-                "czero~" => FilterKind::CZero,
-                _ => FilterKind::CZeroRev,
+            let pd = patch.compat.follows_pd();
+            // Cycle 124 (w3-pdcpole, D2): Pd's own kernels in libpd / pdlang mode (sigcpole_perform with its
+            // block-end flush, sigczero_perform, sigczero_rev_perform).
+            let kind = match (src.name.as_str(), pd) {
+                ("cpole~", false) => FilterKind::CPole,
+                ("czero~", false) => FilterKind::CZero,
+                (_, false) => FilterKind::CZeroRev,
+                ("cpole~", true) => FilterKind::PdCPole,
+                ("czero~", true) => FilterKind::PdCZero,
+                (_, true) => FilterKind::PdCZeroRev,
             };
             // Cycle 123 (w2-pdrpole, D2): under -fcompat=libpd / pdlang, Pd's sigcpole_new / sigczero_new /
             // sigczero_rev_new (d_filter.c): every inlet is a signal inlet with a scalar, used while it has no signal
