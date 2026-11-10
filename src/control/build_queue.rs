@@ -491,7 +491,16 @@ fn build_queue_with(
         }
     }
     for v in bus.values_mut() {
-        v.sort_by_key(|i| rank(*i));
+        if p.compat.follows_pd() {
+            // Cycle 132 (w3-pdrecvorder): Pd's bus order, newest-created receiver first (plan.rs `pd_bind_serial`); a
+            // receive inside an expansion binds at its user object's place, and keeps `rank` within it.
+            v.sort_by_key(|i| {
+                let u = origin.get(i).map(|o| o.0).unwrap_or(*i);
+                (std::cmp::Reverse(pd_bind_serial(&p, u)), rank(*i))
+            });
+        } else {
+            v.sort_by_key(|i| rank(*i));
+        }
     }
     let mut senders: HashSet<String> = send_name.values().cloned().collect();
     // `;` remote parts are senders too (their refusal is the dispatch's, B39).

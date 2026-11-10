@@ -891,7 +891,12 @@ impl ControlPlan {
             None => (std::cmp::Reverse(1), i),
         };
         for v in bus.values_mut() {
-            v.sort_by_key(|i| rank(*i));
+            if patch.compat.follows_pd() {
+                // Cycle 132 (w3-pdrecvorder): Pd's bus order, newest-created receiver first.
+                v.sort_by_key(|i| std::cmp::Reverse(pd_bind_serial(patch, *i)));
+            } else {
+                v.sort_by_key(|i| rank(*i));
+            }
         }
         // Cycle 45: an unbounded (self-rearming) timed stream is refused first.
         if timed {
@@ -1429,4 +1434,19 @@ pub(super) fn midi_signal_plan(
         };
     }
     build_queue(patch).map(|q| Some(queue_plan_with_signal_cells(patch, q)))
+}
+
+/// Cycle 132 (w3-pdrecvorder): a receive's place in Pd's creation order, for the libpd / pdlang bus order. Pd's
+/// `pd_bind` puts a new binding at the HEAD of the name's bind list, so a send, a `;` message or a host message calls
+/// the receivers newest-created first: the REVERSE of creation order, whatever the canvas depth (probes r1-r4,
+/// `harness/evidence/pdrecvorder-cycle132/`). Pd creates the objects in the file's text order, a sub-patch's and an
+/// inlined abstraction instance's contents at their place in it, which is `Patch::nesting`'s serial (a flat patch has
+/// none and its node index is the file order). A GUI's generated receive (desugar_gui's body tag) binds where its GUI
+/// is created.
+pub(super) fn pd_bind_serial(patch: &Patch, i: usize) -> usize {
+    let i = match patch.node(i) {
+        Some(n) if n.body.len() == 3 && n.body[0] == GUI_GEN_TAG => n.body[2].parse().unwrap_or(i),
+        _ => i,
+    };
+    patch.nesting.get(&i).map(|(_, s)| *s).unwrap_or(i)
 }
