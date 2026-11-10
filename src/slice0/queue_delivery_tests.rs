@@ -318,10 +318,24 @@ fn pd_snapshot_queue_host_bang_mid_tick() {
         SNAP_COUNTER
     );
     for mode in [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang] {
+        // Cycle 124 (B115 part 2b-ii, `sample-clock`, a listed move): pdlang mode delivers the bang at its own sample
+        // `n0` (the time between process calls is the samples processed), where the `snapshot~` (a DSP-tick source)
+        // still returns the last sample of the last whole tick (the counter at 1023).
+        let pdl = mode == pdparse::CompatMode::Pdlang;
         for (hb, n0, ts, v) in [
             (64usize, 1024usize, 1024u32, "1024.0"),
-            (32, 1056, 1088, "1088.0"),
-            (37, 1036, 1088, "1088.0"),
+            (
+                32,
+                1056,
+                if pdl { 1056 } else { 1088 },
+                if pdl { "1024.0" } else { "1088.0" },
+            ),
+            (
+                37,
+                1036,
+                if pdl { 1036 } else { 1088 },
+                if pdl { "1024.0" } else { "1088.0" },
+            ),
         ] {
             let got = run_snap(
                 &pd,
@@ -365,6 +379,16 @@ const SENDS_HB: [(usize, usize, u32); 4] = [
     (37, 1036, 1088),
 ];
 
+/// Cycle 124 (B115 part 2b-ii, `sample-clock`, a listed move): the sample a host bang sent after `n0` samples takes
+/// effect at: libpd mode's tick start `t` (rule H), pdlang mode's `n0` itself (the bang at its own sample).
+fn sends_at(mode: pdparse::CompatMode, n0: usize, t: u32) -> u32 {
+    if mode == pdparse::CompatMode::Pdlang {
+        n0 as u32
+    } else {
+        t
+    }
+}
+
 fn pr(ts: u32, l: &str, v: &str) -> (u32, String, String) {
     (ts, l.to_string(), v.to_string())
 }
@@ -381,6 +405,7 @@ fn pd_semi_sends_same_tick_in_order() {
               #X connect 1 0 3 0;\n#X connect 4 0 5 0;\n#X connect 6 0 7 0;\n";
     for mode in [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang] {
         for (hb, n0, t) in SENDS_HB {
+            let t = sends_at(mode, n0, t);
             assert_eq!(
                 run_sends(pd, mode, hb, n0),
                 vec![pr(t, "A", "1.0"), pr(t, "B", "2.0"), pr(t, "A", "3.0")],
@@ -403,6 +428,7 @@ fn pd_semi_send_depth_first() {
               #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 4 0 5 0;\n";
     for mode in [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang] {
         for (hb, n0, t) in SENDS_HB {
+            let t = sends_at(mode, n0, t);
             assert_eq!(
                 run_sends(pd, mode, hb, n0),
                 vec![pr(t, "B", "5.0"), pr(t, "B", "2.0")],
@@ -426,6 +452,7 @@ fn pd_list_store_send_same_tick() {
               #X connect 7 0 8 0;\n";
     for mode in [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang] {
         for (hb, n0, t) in SENDS_HB {
+            let t = sends_at(mode, n0, t);
             assert_eq!(
                 run_sends(pd, mode, hb, n0),
                 vec![pr(t, "X", "5.0 7.0"), pr(t, "Y", "9.0")],

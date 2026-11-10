@@ -671,6 +671,8 @@ mod hvqueue_cycle121_tests;
 mod pdclock_cycle123_tests;
 #[cfg(test)]
 mod pdqueue_cycle122_tests;
+#[cfg(test)]
+mod pdsample_cycle124_tests;
 
 // Cycle 54 (B60 step 1): the host message-input entry point, JIT vs the reference machine.
 #[cfg(test)]

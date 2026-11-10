@@ -239,6 +239,11 @@ pub struct PdTicks {
     pub s: Vec<f64>,
     /// Per rank: the dispatch index into [`ControlPlan::dispatches`].
     pub ord: Vec<usize>,
+    /// Cycle 124 (B115 part 2b-ii, the `sample-clock` deviation, `-fcompat=pdlang`): the times are the sample clock's
+    /// ([`SClock`]: each child `s(parent) + units(max((float)ms, 0) * per)`, computed at init from the run-time sr),
+    /// sorted at init by `(s, parent rank, dfs)` as `s` / `ord` above sort Pd's times, and each dispatch is delivered at
+    /// its own sample `(s + eps) >> k` (no tick gate). `s` / `ord` then only fix the plan's Pd order for the tests.
+    pub sclock: bool,
 }
 
 /// Classes that make a patch "have control" (engage this module).

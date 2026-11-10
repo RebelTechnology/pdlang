@@ -1171,8 +1171,11 @@ impl ControlPlan {
         // with no timed part: its prints and timers keep hvcc's timing, PLAN D110).
         // Cycle 107 (step 3 part 3): also a plan with no dispatch (loadbang only), whose line~ takes rule L;
         // with no dispatch there is no table and no A / TPT (slice0/rt.rs `pd_tbl`).
-        let pd_ticks =
-            (patch.compat.follows_pd() && timed_plan.is_none()).then(|| pd_order(&dispatches));
+        // Cycle 124 (B115 part 2b-ii): in pdlang mode (`sample-clock`) on the sample clock, at each dispatch's sample.
+        let pd_ticks = (patch.compat.follows_pd() && timed_plan.is_none()).then(|| PdTicks {
+            sclock: patch.compat.deviates("sample-clock"),
+            ..pd_order(&dispatches)
+        });
         Ok(Some(ControlPlan {
             pd_ticks,
             root_ops,

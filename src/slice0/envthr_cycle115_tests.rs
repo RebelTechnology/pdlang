@@ -126,13 +126,28 @@ fn pd_env_into_control_next_tick() {
         for (k, (ts, v)) in es.iter().enumerate() {
             assert_eq!(*ts, 64 * (k as u32 + 1), "{}", ctx);
             // libpd prints 100 (`%g`); the binary32 sum of the 64 Hann weights is 100.00001 dB here
-            let want = if *ts < 512 { 0.0 } else { 100.0 };
+            // Cycle 124 (B115 part 2b-ii, `sample-clock`, a listed move): in pdlang mode the step is at its own sample
+            // 480, so tick 448's window holds 32 ones (the half with the window's peak): 96.8518 dB at 512
+            // (10 log10(15.5 / 32) + 100 = 96.851 for the continuous half-sum), 100 from 576.
+            let pdl = ctx.starts_with("Pdlang");
+            let want = if *ts < 512 {
+                0.0
+            } else if *ts == 512 && pdl {
+                96.851814
+            } else {
+                100.0
+            };
             assert!((*v - want).abs() < 1e-4, "{} at {}: {}", ctx, ts, v);
         }
         let at512: Vec<&(u32, String, String)> = got.iter().filter(|p| p.0 == 512).collect();
         assert_eq!(at512[0].1, "P", "{}", ctx);
+        let p512 = if ctx.starts_with("Pdlang") {
+            97.851814
+        } else {
+            101.0
+        };
         assert!(
-            (val(&at512[0].2) - 101.0).abs() < 1e-4,
+            (val(&at512[0].2) - p512).abs() < 1e-4,
             "{}: {:?}",
             ctx,
             at512[0]
@@ -173,6 +188,11 @@ fn pd_env_window_below_one() {
     }
 }
 
+/// Cycle 124: pdlang mode's values for [`pd_env_period_longer_than_a_tick`] (the step at sample 480).
+/// The windows before 448 are libpd's; 576's ([320, 576)) holds 96 samples of 0.5 instead of 128 (91.9178 -> 90.4566);
+/// 704's ([448, 704)) starts with 32 samples of 0.25 at the window's low edge (93.9794 -> 93.9367).
+const PDLANG_ENV_256: [f32; 6] = [77.4478, 87.5358, 87.9588, 87.9588, 90.4566, 93.9367];
+
 /// A period longer than one tick: `env~ 256 100` runs every 128 samples (the period rounded up to a multiple of the
 /// 64-sample block, `env_tilde_dsp`), from the first tick: 64, 192, 320, ... (libpd: 77.4478, 87.5358, 87.9588,
 /// 87.9588, 91.9178, 93.9794 for a step from 0.25 to 0.5 at tick 448).
@@ -184,11 +204,21 @@ fn pd_env_period_longer_than_a_tick() {
     each(pd, 768, |got, ctx| {
         let ts: Vec<u32> = got.iter().map(|p| p.0).collect();
         assert_eq!(ts, vec![64, 192, 320, 448, 576, 704], "{}", ctx);
-        for (p, want) in got
-            .iter()
-            .zip([77.4478f32, 87.5358, 87.9588, 87.9588, 91.9178, 93.9794])
-        {
-            assert!((val(&p.2) - want).abs() < 5e-4, "{}: {:?}", ctx, p);
+        // Cycle 124 (B115 part 2b-ii, `sample-clock`, a listed move): in pdlang mode the step is at its own sample 480
+        // (10 ms), not at the tick start 448, so the windows that hold it see 32 fewer samples of 0.5.
+        let want = if ctx.starts_with("Pdlang") {
+            PDLANG_ENV_256
+        } else {
+            [77.4478f32, 87.5358, 87.9588, 87.9588, 91.9178, 93.9794]
+        };
+        for (p, want) in got.iter().zip(want) {
+            assert!(
+                (val(&p.2) - want).abs() < 5e-4,
+                "{}: {:?} all {:?}",
+                ctx,
+                p,
+                got
+            );
         }
     });
 }

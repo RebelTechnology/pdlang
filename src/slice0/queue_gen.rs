@@ -276,6 +276,21 @@ fn build_queue_run_pd<'ctx>(
     builder.position_at_end(bhave);
     let hs = qt_load(builder, qnode_s(builder, base, lay, h, "hsp"), lay, "hs");
     let a = qt_load(builder, qwc(builder, base, lay.pd + QP_A, "pap"), lay, "pa");
+    // Cycle 124 (B115 part 2b-ii, the sample clock): due while `s < A - eps` (the delivery's rule, queue_init.rs
+    // `emit_queue_delivery_pd`).
+    let a = match lay.sc {
+        Some(c) => builder
+            .build_int_sub(
+                a.into_int_value(),
+                llctx
+                    .i64_type()
+                    .const_int(crate::control::sclock_print_eps(c) as u64, false),
+                "pae",
+            )
+            .unwrap()
+            .into(),
+        None => a,
+    };
     let due = qt_cmp(builder, true, hs, a, "due");
     builder.build_conditional_branch(due, bdue, blater).unwrap();
     builder.position_at_end(blater);
