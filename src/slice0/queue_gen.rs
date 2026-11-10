@@ -609,11 +609,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                             let df = b.build_signed_int_to_float(d, f32t, "ptm.df").unwrap();
                             let per = qt_per(b, self.base, &self.lay);
                             let u = b
-                                .build_float_mul(
-                                    per,
-                                    f32t.const_float((1u64 << k) as f64),
-                                    "ptm.u",
-                                )
+                                .build_float_mul(per, f32t.const_float((1u64 << k) as f64), "ptm.u")
                                 .unwrap();
                             b.build_float_div(df, u, "ptm.v").unwrap()
                         }
@@ -1202,11 +1198,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                         m
                     } else {
                         let lo = b
-                            .build_int_z_extend(
-                                self.ldi(self.lay.sr64, "pdsrlo"),
-                                i64t,
-                                "pdsrlo64",
-                            )
+                            .build_int_z_extend(self.ldi(self.lay.sr64, "pdsrlo"), i64t, "pdsrlo64")
                             .unwrap();
                         let hi = b
                             .build_int_z_extend(

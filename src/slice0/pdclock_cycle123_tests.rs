@@ -274,7 +274,9 @@ fn host_delay_crosses_a_tick() {
 #[test]
 fn host_send_257_refused() {
     let pd = "#N canvas 0 0 450 300 10;\n#X obj 10 10 r host;\n#X obj 10 40 print h;\n#X connect 0 0 1 0;\n";
-    let mut ev: Vec<Ev> = (0..257).map(|i| send_ms("host", 2.0, &[i as f32])).collect();
+    let mut ev: Vec<Ev> = (0..257)
+        .map(|i| send_ms("host", 2.0, &[i as f32]))
+        .collect();
     ev.push(Err(256));
     ev.extend((0..256).map(|i| send_ms("host", 0.0, &[1000.0 + i as f32])));
     ev.push(Err(128));
@@ -285,6 +287,9 @@ fn host_send_257_refused() {
     assert!(rc[257..].iter().all(|r| *r == 1));
     assert_eq!(p.len(), 512);
     // the first 256 at 2 ms (96 samples), in send order, then the next 256 at the tick end 256 after them
-    assert!(p[..256].iter().enumerate().all(|(i, x)| x.0 == 96 && x.2 == format!("{:?}", i as f32)));
+    assert!(p[..256]
+        .iter()
+        .enumerate()
+        .all(|(i, x)| x.0 == 96 && x.2 == format!("{:?}", i as f32)));
     assert!(p[256..].iter().all(|x| x.0 == 256));
 }

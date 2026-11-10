@@ -149,7 +149,10 @@ impl QLayout {
 /// pd times (`pmin`, `cur`, `A`; each node's `s`) are i64 counts of clock units in the same two words (`align 4`), and
 /// the `TPT` slot's first word holds `per = (float)sr / 1000` (f32) instead of Pd's tick length. Without it they are
 /// Pd's f64 times, as before. `qt_*` build either form.
-pub(super) fn qt_ty<'ctx>(llctx: inkwell::context::ContextRef<'ctx>, lay: &QLayout) -> BasicTypeEnum<'ctx> {
+pub(super) fn qt_ty<'ctx>(
+    llctx: inkwell::context::ContextRef<'ctx>,
+    lay: &QLayout,
+) -> BasicTypeEnum<'ctx> {
     if lay.sc.is_some() {
         llctx.i64_type().into()
     } else {
@@ -192,7 +195,16 @@ pub(super) fn qt_cmp<'ctx>(
     use inkwell::FloatPredicate as FP;
     match (x, y) {
         (BasicValueEnum::IntValue(x), BasicValueEnum::IntValue(y)) => b
-            .build_int_compare(if lt { IntPredicate::SLT } else { IntPredicate::SLE }, x, y, nm)
+            .build_int_compare(
+                if lt {
+                    IntPredicate::SLT
+                } else {
+                    IntPredicate::SLE
+                },
+                x,
+                y,
+                nm,
+            )
             .unwrap(),
         (x, y) => b
             .build_float_compare(
@@ -224,7 +236,10 @@ pub(super) fn qt_add<'ctx>(
 }
 
 /// Cycle 123: no pending time (`pmin` of an empty queue): +inf, or `i64::MAX` with the sample clock.
-pub(super) fn qt_none<'ctx>(llctx: inkwell::context::ContextRef<'ctx>, lay: &QLayout) -> BasicValueEnum<'ctx> {
+pub(super) fn qt_none<'ctx>(
+    llctx: inkwell::context::ContextRef<'ctx>,
+    lay: &QLayout,
+) -> BasicValueEnum<'ctx> {
     if lay.sc.is_some() {
         llctx.i64_type().const_int(i64::MAX as u64, false).into()
     } else {
@@ -233,7 +248,10 @@ pub(super) fn qt_none<'ctx>(llctx: inkwell::context::ContextRef<'ctx>, lay: &QLa
 }
 
 /// Cycle 123: time 0.
-pub(super) fn qt_zero<'ctx>(llctx: inkwell::context::ContextRef<'ctx>, lay: &QLayout) -> BasicValueEnum<'ctx> {
+pub(super) fn qt_zero<'ctx>(
+    llctx: inkwell::context::ContextRef<'ctx>,
+    lay: &QLayout,
+) -> BasicValueEnum<'ctx> {
     if lay.sc.is_some() {
         llctx.i64_type().const_zero().into()
     } else {
@@ -242,7 +260,11 @@ pub(super) fn qt_zero<'ctx>(llctx: inkwell::context::ContextRef<'ctx>, lay: &QLa
 }
 
 /// Cycle 123 (sample clock): `per` (f32 samples per ms) from the `TPT` slot.
-pub(super) fn qt_per<'ctx>(b: &Builder<'ctx>, base: PointerValue<'ctx>, lay: &QLayout) -> FloatValue<'ctx> {
+pub(super) fn qt_per<'ctx>(
+    b: &Builder<'ctx>,
+    base: PointerValue<'ctx>,
+    lay: &QLayout,
+) -> FloatValue<'ctx> {
     let f32t = base.get_type().get_context().f32_type();
     b.build_load(f32t, qwc(b, base, lay.pd + QP_TPT, "qper.p"), "qper")
         .unwrap()
@@ -279,9 +301,15 @@ pub(super) fn qt_units<'ctx>(
             .into_int_value()
     };
     let w = cvt(x, &format!("{}.w", nm));
-    let w64 = b.build_int_z_extend(w, i64t, &format!("{}.w64", nm)).unwrap();
+    let w64 = b
+        .build_int_z_extend(w, i64t, &format!("{}.w64", nm))
+        .unwrap();
     let ws = b
-        .build_left_shift(w64, i64t.const_int(c.frac_bits as u64, false), &format!("{}.ws", nm))
+        .build_left_shift(
+            w64,
+            i64t.const_int(c.frac_bits as u64, false),
+            &format!("{}.ws", nm),
+        )
         .unwrap();
     if c.frac_bits == 0 && !c.round {
         return ws;
@@ -304,7 +332,9 @@ pub(super) fn qt_units<'ctx>(
         sc
     };
     let f = cvt(r, &format!("{}.f", nm));
-    let f64v = b.build_int_z_extend(f, i64t, &format!("{}.f64", nm)).unwrap();
+    let f64v = b
+        .build_int_z_extend(f, i64t, &format!("{}.f64", nm))
+        .unwrap();
     b.build_int_add(ws, f64v, nm).unwrap()
 }
 
