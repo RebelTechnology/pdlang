@@ -227,7 +227,7 @@ fn sub_sample_metro_period() {
     let mut want = Vec::new();
     let mut s = 0i64;
     // every bang whose tick started inside the run
-    while (((s >> rule().frac_bits) as u32) & !63) < n as u32 {
+    while (((s >> rule().frac_bits) as u32) & !63) < n {
         want.push((ts_of(s), "m".to_string(), "bang".to_string()));
         s += u;
     }
