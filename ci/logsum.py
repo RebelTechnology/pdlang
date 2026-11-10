@@ -26,11 +26,14 @@ VERDICT = re.compile(r"(: (PASS|FAIL)\b|tier: (PASS|FAIL)|SWEEP (PASS|FAIL)|^tes
                      # the gated pdref leg of `full` (cycle 111): per mode held / fell / still-low, its rows, time
                      r"^pdref-baseline mode=|^pdref gate wall time |"
                      # the driven OWL library leg (cycle 122, harness/plibpd.py): tallies, failure count, time
-                     r"^plibpd \(\S+\): \d+ rows|^plibpd gate \(\S+\): \d+ failure|^plibpd gate wall time )")
+                     r"^plibpd \(\S+\): \d+ rows|^plibpd gate \(\S+\): \d+ failure|^plibpd gate wall time |"
+                     # the FascinationMachine vs libpd leg (cycle 130, harness/fmpd.py): failure count, time
+                     r"^fmpd gate \(\S+\): \d+ failure|^fmpd gate wall time )")
 # a pdcheck crash line (cycle 106): `<patch> crash <compat> <emit>: <first panic line>`, or a missing patch
 PDCHECK = re.compile(r"^\S+ (crash (libpd|pdlang|hvcc) (drv|mul|ctx): |MISSING \()")
 # a row the gated pdref leg failed on (harness/pdref_baseline.py, cycle 111)
-PDREF_ROW = re.compile(r"^(FELL|MISSING) +\S+: |^plibpd gate \(\S+\): (FELL|MISSING|TRACE|NEWERR) ")
+PDREF_ROW = re.compile(r"^(FELL|MISSING) +\S+: |^plibpd gate \(\S+\): (FELL|MISSING|TRACE|NEWERR) |"
+                       r"^fmpd gate \(\S+\): (FELL|BELOW90|BELOW80|ERROR|MISSING|NEW) ")
 TEST_FAIL = re.compile(r"^test \S+ \.\.\. FAILED")
 # a sweep / vector row that failed; negative-control rows ("EXPECTED-FAIL ok") passed
 ROW = re.compile(r"^([A-Za-z0-9_@./-]+)\s+(fail|FAIL|ERR|error|mismatch|MISMATCH|crash)\b(?!.*EXPECTED-FAIL ok)")

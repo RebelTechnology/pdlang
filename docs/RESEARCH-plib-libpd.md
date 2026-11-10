@@ -73,12 +73,13 @@ Cycle 123 (w3-adcorder), the baselines retaken at 9c5e2200 + R1 (`harness/baseli
 5. **`rpole~` ignores its creation argument (found here, no gated patch shown to need it).** Pd's `sigrpole_new`
    (d_filter.c:588-597) sets the coefficient inlet from the argument; pdlang follows hvcc (no `@hv_arg`) and uses 0:
    `rpole~ 0.999973834` is 0.00 dB (p8), the same coefficient by `[sig~]` is inf (p9).
-6. **Unknown (not pinned):** 5_oscillator (first difference at sample 12339, phase 2), Fascination_I (31744),
-   Fascination_III, Fascination_V (83.6 dB; FascinationMachine V is >= 122 dB since cycle 120, so the library copy differs),
-   _LICH_ADSR_envelope (sample 1024, the first button press; `line~` from `pack 0 $2` / `del $2` with `$N` = 0 in a
-   root patch), Liches_Brew_v1, and ACID_Groovebox once cause 4 is fixed. The trace differences: host sends 0.667-6 ms
+6. **Unknown (not pinned):** Fascination_III, Fascination_V (83.6 dB; FascinationMachine V is >= 122 dB since cycle 120,
+   so the library copy differs), and ACID_Groovebox once cause 4 is fixed. The trace differences: host sends 0.667-6 ms
    apart (Dual S&H line 39, MagusCVTrigger, Liches_Brew_v1, 2LFO_GATER) and different order or values at the same time
-   (tuplet, FlynnsFrontier, addi_seq).
+   (tuplet, FlynnsFrontier, addi_seq; cause 11 may explain some, not measured). **Pinned in cycle 130:**
+   _LICH_ADSR_envelope (cause 9), 5_oscillator (10), Filtremolo (10), Fascination_I (11), Liches_Brew_v1 (12).
+   Liches_Brew_v1's libpd-mode trace difference is a no-argument `[metro]`'s `CV_OUT_2` sends at 1, 21, 41 ms in Pd
+   and 0, 20, 40 ms in pdlang (pdlang mode line-exact; not pinned).
 7. **pdref runner limits (34 rows, harness only).** No audio input, no `dac~`-less render, no host-send hook in the
    render shim, no events on the pdlang side. `plibpd.py` + `pd_io_driver.c` in the evidence dir do all four.
 8. **`r~` walked before its `s~` reads the previous block (2 patches, found in cycle 123).** In Pd an `r~` is a DSP
@@ -91,6 +92,33 @@ Cycle 123 (w3-adcorder), the baselines retaken at 9c5e2200 + R1 (`harness/baseli
    `catch~` the same way): probes s1-s4 and the throw~ / catch~ probes t1-t4 inf in libpd and pdlang mode; driven,
    both modes: Cloud_Delay 0.01 -> 128.51 dB, PD_Phaser 0.69 -> 93.04 dB (and Fascination_V 83.33 -> 129.13 dB in
    libpd mode, 83.31 -> 125.76 dB in pdlang mode). Evidence: `harness/evidence/pdsendrecv-cycle125/RESULTS.md`.
+
+Causes 9-12 come from cycle 130 (w3-plibpin) and are all new, none in BACKLOG. Cause 12 is next to B105's cycle-120
+iemgui gaps and its load-order note, but it is a different rule. They cover the five rows below 90 dB in both pd
+modes (judge 129). Each is shown by a probe and by a variant that keeps Pd's render and trace byte-identical; the
+variant brings the row to libpd mode 113.83 dB to inf. In pdlang mode only `osc-1word` is left (the same variants
+without it give the libpd-mode values). Evidence, per-row table and commands: `harness/evidence/plibpin-cycle130/RESULTS.md`.
+
+9. **A bang into `[trigger]`'s `f` outlet sends nothing (1 patch).** Pd's `trigger_list` with no atoms sends 0 from a
+   float outlet; pdlang's `Cast::F` emits only on a float. _LICH_ADSR_envelope's `Button_1` bangs `[t f 0] -> [sel 0]`
+   (Pd: `line~` to 0 at sample 1024): -7.32 dB; variant `[f]` in its place: inf in both modes. Probe a1.
+10. **A bang into a control binop's left inlet is dropped (2 patches).** Pd's `binop1_bang` sends `f1 op f2` (f1 the
+    last float of the left inlet); pdlang ignores a non-float there, as hvcc does, and keeps no f1. Filtremolo's
+    `[t b f] -> [+]` (speed: Pd 10.01 Hz, pdlang 5.01 Hz; this is the "two `osc~`s -3.00 dB" of cause 3) and
+    5_oscillator's six `bng`-driven `[+ 1]` / `[- 1]` / `[* 1]` in `pd saws`. Variant (`binbang.py`, a `[f]` holding f1):
+    Filtremolo 5.35 -> 147.62 / 118.32 dB (libpd / pdlang mode), 5_oscillator 19.24 -> 147.03 / 102.12 dB. Probe f1.
+11. **Receivers are called oldest first; Pd calls them newest first (1 patch).** `pd_bind` puts a new binding at the
+    head of the name's bind list; pdlang keeps hvcc's creation order (probe r1: Pd R3 R2 R1, pdlang R1 R2 R3).
+    Fascination_I's six `[r $0-intensity]`, one opening `$0-chaos` for another's `spigot`, set a different `scaling`
+    range from 256 ms, and from 31744 Pd plays a note pdlang does not: 4.70 dB. Variant (`rorder.py`, one `[r]` ->
+    `[t a ...]` in Pd's order): inf / 109.74 dB. Measured within one canvas only; across canvases and abstraction
+    instances Pd's order is the reverse of the bind (instantiation) order, which is not hvcc's "deeper first".
+12. **An init `tgl` is set again at load (1 patch).** Pd sets an init GUI's value when it is created and at load sends
+    its CURRENT value (`canvas_loadbang`, object order). `lower_iemgui_init` (cycle 120) feeds the saved value at the
+    GUI's place, so a `[loadbang]` that toggled the GUI earlier is undone (probe t1: Pd `A: 1, A: 1`, pdlang `A: 1,
+    A: 0`). Liches_Brew_v1's two init `tgl`s gate both outputs: -3.40 dB. Variant (init off + a `[loadbang] -> [f]`
+    mirror at the GUI's place): 113.83 / 87.32 dB. The 87.32 is `osc-1word` alone (113.83 without it), above K5's
+    80 dB floor. A float-body init GUI (`hsl` ...) takes the same desugaring; only `tgl` is measured.
 
 Ruled out by probes (inf, or line-exact): `hsl` / `vsl` passing floats (p1), `noise~` -> `bp~` / `hip~` (p3), `phasor~`
 frequency and phase reset by host message or by an in-patch `metro` (p11, p12).
@@ -116,3 +144,28 @@ frequency and phase reset by host message or by an in-patch `metro` (p11, p12).
 
 Order: 1, 2, 3, 4 are small and independent (different kernels; 1 moves the most patches), 6 can run beside them
 (harness only); 5 is medium; 7 last.
+
+### Cycle 130: the five rows below 90 dB in both pd modes (causes 9-12)
+
+Each fix is for libpd / pdlang mode only; hvcc mode stays the same (C3). Each gate is the cause's probe line-exact in
+both modes plus its rows driven (`ci/run.sh plibpd --rows`), then `ci/gate.sh plibpd-gate`. The rows' variant values
+are the targets.
+
+9. (cause 10, 2 rows) A control binop keeps f1 and a bang into its left inlet sends `f1 op f2` (`binop1_bang`):
+   `src/control/sim.rs` `binop` (line 145) and `src/control/qsim.rs` `binop` (line 1405), the left cell in the
+   stateful sets (`src/control/plan.rs:943`, `src/control/build_queue.rs:583`). Gate: probe f1; Filtremolo >= 147 /
+   118 dB, 5_oscillator >= 147 / 102 dB.
+10. (cause 9, 1 row) A non-float message into `[trigger]` sends 0 from an `f` outlet: `src/control/sim.rs` and
+    `src/control/qsim.rs` (`Cast::F`, lines ~1281 / ~1279). Gate: probe a1; _LICH_ADSR_envelope inf.
+11. (cause 12, 1 row) An init GUI starts at its saved value and sends its current value at load:
+    `src/control/desugar.rs` `lower_iemgui_init` (line 1180) and `src/control/iemguiinit_cycle120_tests.rs`. Gate:
+    probe t1; Liches_Brew_v1 >= 113 dB libpd, >= 87 dB pdlang (`osc-1word`, K5); the cycle-120 iemgui probes unchanged.
+12. (cause 11, 1 row, the widest) A bus calls its receivers newest first: `src/control/plan.rs` (bus receivers, `rank`,
+    lines ~871-900) and `src/control/build_queue.rs` (~lines 485-500). First probe cross-canvas and abstraction
+    orders against Pd (only one canvas is measured). Every multi-receiver bus in a pd-mode patch is affected, so
+    `full` (all pdref / plibpd / FM legs) must show no row falling. Gate: probe r1; Fascination_I inf / >= 109 dB; the
+    7 trace-differing library rows re-checked (cause 6).
+
+Order: 9 and 10 touch the same functions in `sim.rs` / `qsim.rs`: one task. 11 is independent (`desugar.rs`) and can
+run beside it. 12 shares `plan.rs` / `build_queue.rs` with 9's stateful sets, so it goes after 9. It also moves the
+most behaviour, so it comes last.
