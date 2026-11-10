@@ -1,15 +1,15 @@
 //! Cycle 127 (w2-pdfma, D2): vanilla Pd computes `*~` then `+~` with two float roundings. libpd mode no longer
 //! replays hvcc's `fma_replacement` (plans.rs `FmaPlan`), nor its identity-binop reduce or its unverified-shape
-//! errors; hvcc mode still fuses (C3). Cycle 128 (D2, D-OP5): pdlang mode keeps the fusion as the interim
-//! deviation `fma-fuse` (pending E3), so it fuses exactly as hvcc mode. Evidence:
-//! `harness/evidence/pdfma-cycle127/RESULTS.md`, `harness/evidence/pdfmaosc-cycle128/RESULTS.md`.
+//! errors; hvcc mode still fuses (C3). Cycle 128 kept the fusion in pdlang mode as the interim deviation
+//! `fma-fuse`; cycle 129 (E3 answered, K5 / D-OP5) removed it, so pdlang mode splits as libpd mode does. Evidence:
+//! `harness/evidence/pdfma-cycle127/RESULTS.md`, `harness/evidence/pdfmasplit-cycle129/RESULTS.md`.
 
 use super::*;
 use crate::pdparse::CompatMode;
 use inkwell::context::Context;
 
-/// The modes that fuse `*~` -> `+~` (hvcc's `fma_replacement`): hvcc, and pdlang through `fma-fuse`.
-const FUSING: [CompatMode; 2] = [CompatMode::Hvcc, CompatMode::Pdlang];
+/// The modes that follow Pd's two roundings: libpd and pdlang.
+const SPLITTING: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 
 /// The IR of `text` in `compat` mode.
 fn ir(text: &str, compat: CompatMode) -> String {
@@ -82,26 +82,15 @@ fn discriminating() -> Vec<(f32, f32, f32)> {
     t
 }
 
-/// libpd mode: `sig~ a -> *~ b -> +~ c` is `a * b` then `+ c` (two roundings, Pd's `*~` and `+~` perform
-/// routines), bit for bit; hvcc and pdlang mode (`fma-fuse`) stay `fmaf(a, b, c)`.
+/// libpd and pdlang mode: `sig~ a -> *~ b -> +~ c` is `a * b` then `+ c` (two roundings, Pd's `*~` and `+~`
+/// perform routines), bit for bit; hvcc mode stays `fmaf(a, b, c)`.
 #[test]
-fn libpd_mode_rounds_mul_then_add_twice() {
+fn pd_modes_round_mul_then_add_twice() {
     for (a, b, c) in discriminating() {
         let text = chain(a, &[format!("*~ {}", b), format!("+~ {}", c)]);
-        let got = jit_left(&text, CompatMode::Libpd, 2);
-        let want = a * b + c;
-        assert!(
-            got.iter().all(|g| g.to_bits() == want.to_bits()),
-            "libpd {} * {} + {}: got {} want {}",
-            a,
-            b,
-            c,
-            got[0],
-            want
-        );
-        for mode in FUSING {
+        for mode in SPLITTING {
             let got = jit_left(&text, mode, 2);
-            let want = a.mul_add(b, c);
+            let want = a * b + c;
             assert!(
                 got.iter().all(|g| g.to_bits() == want.to_bits()),
                 "{:?} {} * {} + {}: got {} want {}",
@@ -113,57 +102,66 @@ fn libpd_mode_rounds_mul_then_add_twice() {
                 want
             );
         }
+        let got = jit_left(&text, CompatMode::Hvcc, 2);
+        let want = a.mul_add(b, c);
+        assert!(
+            got.iter().all(|g| g.to_bits() == want.to_bits()),
+            "hvcc {} * {} + {}: got {} want {}",
+            a,
+            b,
+            c,
+            got[0],
+            want
+        );
     }
 }
 
-/// The IR: no `llvm.fma` call for the pair in libpd mode, exactly one in hvcc and pdlang mode; the same with a
+/// The IR: no `llvm.fma` call for the pair in libpd and pdlang mode, exactly one in hvcc mode; the same with a
 /// two-signal `*~` (no creation argument) and a bare `+~`.
 #[test]
-fn libpd_mode_emits_no_fused_binop() {
+fn pd_modes_emit_no_fused_binop() {
     let scalar = chain(0.1, &["*~ 0.3".into(), "+~ 0.7".into()]);
     let two_sig = "#N canvas 0 0 300 200 10;\n#X obj 10 10 sig~ 0.1;\n#X obj 80 10 sig~ 0.3;\n\
                    #X obj 150 10 sig~ 0.7;\n#X obj 10 40 *~;\n#X obj 10 70 +~;\n#X obj 10 100 dac~;\n\
                    #X connect 0 0 3 0;\n#X connect 1 0 3 1;\n#X connect 3 0 4 0;\n#X connect 2 0 4 1;\n\
                    #X connect 4 0 5 0;\n#X connect 4 0 5 1;\n";
     for text in [scalar.as_str(), two_sig] {
-        let s = ir(text, CompatMode::Libpd);
-        assert!(!s.contains("call float @llvm.fma.f32"), "libpd\n{}", s);
-        for mode in FUSING {
+        for mode in SPLITTING {
             let s = ir(text, mode);
-            assert_eq!(
-                s.matches("call float @llvm.fma.f32").count(),
-                1,
-                "{:?}\n{}",
-                mode,
-                s
-            );
+            assert!(!s.contains("call float @llvm.fma.f32"), "{:?}\n{}", mode, s);
         }
+        let s = ir(text, CompatMode::Hvcc);
+        assert_eq!(
+            s.matches("call float @llvm.fma.f32").count(),
+            1,
+            "hvcc\n{}",
+            s
+        );
     }
 }
 
 /// hvcc reduces an identity `+~ 0` fed by a `*~` and fuses the `*~` into the add after it (cycle 98, HP52); Pd keeps
-/// every object. `+~ 0` is exact, so libpd mode gives `a * b` then `+ c`, and hvcc / pdlang mode `fmaf(a, b, c)`.
+/// every object. `+~ 0` is exact, so libpd and pdlang mode give `a * b` then `+ c`, and hvcc mode `fmaf(a, b, c)`.
 #[test]
-fn libpd_mode_keeps_identity_binop_and_rounds_twice() {
+fn pd_modes_keep_identity_binop_and_round_twice() {
     for (a, b, c) in discriminating() {
         let text = chain(
             a,
             &[format!("*~ {}", b), "+~ 0".into(), format!("+~ {}", c)],
         );
-        let got = jit_left(&text, CompatMode::Libpd, 1);
-        assert_eq!(got[0].to_bits(), (a * b + c).to_bits(), "libpd");
-        for mode in FUSING {
+        for mode in SPLITTING {
             let got = jit_left(&text, mode, 1);
-            assert_eq!(got[0].to_bits(), a.mul_add(b, c).to_bits(), "{:?}", mode);
+            assert_eq!(got[0].to_bits(), (a * b + c).to_bits(), "{:?}", mode);
         }
+        let got = jit_left(&text, CompatMode::Hvcc, 1);
+        assert_eq!(got[0].to_bits(), a.mul_add(b, c).to_bits(), "hvcc");
     }
 }
 
-/// Cycle 128 (D-OP5): `fma-fuse` is a pdlang-mode deviation only (interim, pending E3); libpd and hvcc mode do
-/// not list it.
+/// Cycle 129 (E3 answered): `fma-fuse` is no longer a deviation in any mode.
 #[test]
-fn fma_fuse_is_a_pdlang_mode_deviation_only() {
-    assert!(CompatMode::Pdlang.deviates("fma-fuse"));
-    assert!(!CompatMode::Libpd.deviates("fma-fuse"));
-    assert!(!CompatMode::Hvcc.deviates("fma-fuse"));
+fn fma_fuse_is_not_a_deviation() {
+    for m in [CompatMode::Hvcc, CompatMode::Libpd, CompatMode::Pdlang] {
+        assert!(!m.deviates("fma-fuse"), "{:?}", m);
+    }
 }

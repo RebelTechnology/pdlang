@@ -252,7 +252,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `rmstodb` as Pd's: 0 at <= 0, `log` in double, a negative result is 0, static and run-time | PASS |
 | `pipe` / `delay` pending messages: libpd / pdlang size the pool to a proven bound (<= 64) with Pd's ms periods | PASS |
 | A float into `osc~`'s frequency on the run-time queue sets Pd's whole step, its low 11 bits too (libpd mode) | PASS |
-| `*~` -> `+~` as Pd's in libpd mode: two float roundings (pdlang keeps fma, interim `fma-fuse`; hvcc fuses) | PASS |
+| `*~` -> `+~` as Pd's in libpd and pdlang mode: two float roundings (cycle 129: `fma-fuse` removed; hvcc fuses) | PASS |
 
 ## Rollup
 
