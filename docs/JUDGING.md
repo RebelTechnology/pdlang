@@ -21,18 +21,23 @@ that `docs/OBJECTS.md` matches `docs/STATUS.md`.
 
 ## 2. The hvcc reference store, checked cold (D105)
 
-Run the full gate with every hvcc reference rebuilt and compared byte for byte
-with the store:
-
-    PDLANG_REFCACHE=verify bash ci/gate.sh full
-
-Do this instead of the plain full gate when the change touched any of:
+Decide this BEFORE the first gate run of the review. The check is due when the
+change touched any of:
 
 - the hvcc pin;
 - the build container or the toolchain (`ci/Dockerfile`, `docs/TOOLCHAIN.md`);
 - harness or shim code that generates, builds or runs hvcc;
 
-and at least every 5 cycles otherwise. A mismatch fails the gate.
+or when it last ran 5 or more cycles ago (your rulings record when it ran).
+
+When it is due, the one full gate run of the review is the verify run, with every
+hvcc reference rebuilt and compared byte for byte with the store:
+
+    PDLANG_REFCACHE=verify bash ci/gate.sh full
+
+The variable carries through any wrapper that runs the full gate. Do not run a
+plain full gate before or after it: the verify run checks everything the plain
+one does. A mismatch fails the gate.
 
 ## 3. The hvcc stability sweep
 
