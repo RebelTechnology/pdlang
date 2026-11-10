@@ -204,13 +204,14 @@ fn equal_time_fifo_loadbang_first() {
     ];
     let (p, _) = check(ORDER, &ev);
     let hs: Vec<_> = p.iter().filter(|x| x.1 == "h").cloned().collect();
-    // the time between ticks is the last tick end: 128 after the tick that started at 64
+    // Cycle 124 (B115 part 2b-ii, a listed move): the time between process calls is the samples processed (100),
+    // not the last tick end (128), and each is delivered at that sample.
     assert_eq!(
         hs,
         vec![
-            (128, "h".to_string(), "1.0".to_string()),
-            (128, "h".to_string(), "2.0".to_string()),
-            (128, "h".to_string(), "3.0".to_string()),
+            (100, "h".to_string(), "1.0".to_string()),
+            (100, "h".to_string(), "2.0".to_string()),
+            (100, "h".to_string(), "3.0".to_string()),
         ]
     );
 }
@@ -241,9 +242,9 @@ fn sub_sample_metro_period() {
     assert_eq!(want[500].0, 8880); // 500 * 17.76
 }
 
-/// A host message with a delay is at `A + delay`: sent at sample 100 (A = 128), 0.5 ms (24 samples) is due at the tick
-/// that starts at 128 (152 < 192), 1.5 ms (72 samples, time 200) crosses into the tick at 192, and 1.3333 ms (a
-/// fraction of a sample, 64.0 samples to f32 rounding) lands on the boundary 192 itself or just below it.
+/// A host message with a delay is at `A + delay`. Cycle 124 (B115 part 2b-ii): sent after 100 samples, `A` is 100 (the
+/// samples processed, no longer the tick end 128) and each message is delivered at its own sample: 0.5 ms (24 samples)
+/// at 124, 1.5 ms (72) at 172, 1.3333 ms (64.0 samples to f32 rounding, a hair off the boundary) at 164.
 #[test]
 fn host_delay_crosses_a_tick() {
     let pd = "#N canvas 0 0 450 300 10;\n#X obj 10 10 r host;\n#X obj 10 40 print h;\n#X connect 0 0 1 0;\n";
@@ -256,18 +257,21 @@ fn host_delay_crosses_a_tick() {
     ];
     let (p, rc) = check(pd, &ev);
     assert_eq!(rc, vec![1, 1, 1]);
-    let a = 128i64 << rule().frac_bits;
+    // Cycle 124 (B115 part 2b-ii, a listed move): `A` between process calls is the samples processed (100), and
+    // each message is delivered at its own sample: 124, 100 + 64.0 = 164, 172.
+    let a = 100i64 << rule().frac_bits;
     let s2 = a + units((4.0f64 / 3.0) as f32);
+    assert_eq!(ts_of(s2), 164);
     assert_eq!(
         p,
         vec![
-            (152, "h".to_string(), "1.0".to_string()),
+            (124, "h".to_string(), "1.0".to_string()),
             (ts_of(s2), "h".to_string(), "2.0".to_string()),
-            (200, "h".to_string(), "3.0".to_string()),
+            (172, "h".to_string(), "3.0".to_string()),
         ]
     );
-    assert_eq!(ts_of(a + units(0.5)), 152);
-    assert_eq!(ts_of(a + units(1.5)), 200);
+    assert_eq!(ts_of(a + units(0.5)), 124);
+    assert_eq!(ts_of(a + units(1.5)), 172);
 }
 
 /// 256 pending host messages are accepted, the 257th is refused (0); after they run, the pool takes 256 more.
