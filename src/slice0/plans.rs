@@ -497,6 +497,12 @@ impl HvReduce {
 impl FmaPlan {
     pub(super) fn build(patch: &Patch, srp: &SendRecvPlan) -> FmaPlan {
         let mut plan = FmaPlan::default();
+        // Cycle 127 (D2, w2-pdfma): vanilla Pd has no fma_replacement, no reduce of identity binops and none of the
+        // unverified-hvcc-shape errors: `*~` then `+~` round twice. Only hvcc mode (and pdlang mode while the
+        // `fma-fuse` deviation is listed) replays hvcc here. `+~ 0` / `*~ 1` are exact, so leaving them is output-safe.
+        if patch.compat.follows_pd() && !patch.compat.deviates("fma-fuse") {
+            return plan;
+        }
         let io = &srp.inlet_order;
         let sim = HvReduce::build(patch, io);
         let mut nodes: Vec<&pdparse::Node> = patch.nodes.iter().collect();
