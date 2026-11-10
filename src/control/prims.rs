@@ -128,6 +128,16 @@ pub(super) const HV_RANDOM: &str = "@hv __random";
 /// (x_misc.c:42-99, [`pd_random_step`]): inlet 0 bang / float / `seed f`, inlet 1 the range; arg 0 = the creation
 /// arg (`x_f`). Never built in hvcc mode.
 pub(super) const PD_RANDOM: &str = "@hv __pd_random";
+/// Cycle 127 (w1-pdmtof, D2): a user `mtof` / `ftom` / `dbtopow` / `dbtorms` / `powtodb` / `rmstodb` under
+/// `-fcompat=libpd` / `pdlang`, Pd 0.56-5's x_acoustics function as one control unop primitive
+/// ([`super::UnOp::PdMtof`] ..., [`super::pd_acoustic`]). Never built in hvcc mode. Named like the `@hv_obj log2`
+/// unop (a name no `.pd` box can spell: it holds a space), not `@hv ...`: every path lowers it as a control unop.
+pub(super) const PD_MTOF: &str = "@pd mtof";
+pub(super) const PD_FTOM: &str = "@pd ftom";
+pub(super) const PD_DBTOPOW: &str = "@pd dbtopow";
+pub(super) const PD_DBTORMS: &str = "@pd dbtorms";
+pub(super) const PD_POWTODB: &str = "@pd powtodb";
+pub(super) const PD_RMSTODB: &str = "@pd rmstodb";
 /// Cycle 117 (w2-pdmetro, D2): a `timer` under `-fcompat=libpd` / `pdlang` on the run-time queue, Pd's object as one
 /// primitive (`x_time.c:350-405`, [`super::pd_timer_value`]): inlet 0 `timer_bang`, inlet 1 `timer_bang2`.
 pub(super) const PD_TIMER: &str = "@hv __pd_timer";

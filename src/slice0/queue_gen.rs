@@ -1800,6 +1800,82 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             }
             U::Floor => self.intr1("llvm.floor.f32", f),
             U::Ceil => self.intr1("llvm.ceil.f32", f),
+            U::PdMtof | U::PdFtom | U::PdDbtopow | U::PdDbtorms | U::PdPowtodb | U::PdRmstodb => {
+                self.pd_acoustic(op, f)
+            }
+        }
+    }
+
+    /// Cycle 127 (w1-pdmtof, D2): `control::pd_acoustic` on a run-time f32, Pd 0.56-5's x_acoustics as libpd.a
+    /// computes it: the float compare / clamp, the arithmetic in double with the target libm's `exp` / `log`
+    /// (`nobuiltin`), `fptrunc` to float. Separate `fmul` / `fadd` (no contraction, C4).
+    fn pd_acoustic(&self, op: crate::control::UnOp, f: FloatValue<'ctx>) -> FloatValue<'ctx> {
+        use crate::control::pd_acoustic_k as K;
+        use crate::control::UnOp as U;
+        use inkwell::FloatPredicate as FP;
+        let b = self.builder;
+        let ctx = self.module.get_context();
+        let f32t = ctx.f32_type();
+        let f64t = ctx.f64_type();
+        let kd = |bits: u64| f64t.const_float(f64::from_bits(bits));
+        let kf = |v: f32| f32t.const_float(v.into());
+        let sel = |c, x: FloatValue<'ctx>, y: FloatValue<'ctx>| {
+            b.build_select(c, x, y, "pdacs").unwrap().into_float_value()
+        };
+        // `x < m ? x : m` (`minss x, m`: a NaN gives m).
+        let clamp = |m: f32| {
+            let c = b.build_float_compare(FP::OLT, f, kf(m), "pdaclt").unwrap();
+            sel(c, f, kf(m))
+        };
+        let ext = |x: FloatValue<'ctx>| b.build_float_ext(x, f64t, "pdacd").unwrap();
+        let mul = |x, y| b.build_float_mul(x, y, "pdacm").unwrap();
+        let call = |nm: &str, x: FloatValue<'ctx>| libm_call_f32(self.module, b, f64t, nm, &[x]);
+        let trunc = |x: FloatValue<'ctx>| b.build_float_trunc(x, f32t, "pdacf").unwrap();
+        match op {
+            U::PdMtof => {
+                let lo = b
+                    .build_float_compare(FP::OLE, f, kf(-1500.0), "pdacle")
+                    .unwrap();
+                let e = call("exp", mul(ext(clamp(1499.0)), kd(K::MTOF_A)));
+                sel(lo, kf(0.0), trunc(mul(e, kd(K::MTOF_B))))
+            }
+            U::PdFtom => {
+                let pos = b
+                    .build_float_compare(FP::OGT, f, kf(0.0), "pdacgt")
+                    .unwrap();
+                let l = call("log", mul(ext(f), kd(K::FTOM_A)));
+                sel(pos, trunc(mul(l, kd(K::FTOM_B))), kf(-1500.0))
+            }
+            U::PdPowtodb | U::PdRmstodb => {
+                let kk = if op == U::PdPowtodb {
+                    K::POWTODB_K
+                } else {
+                    K::RMSTODB_K
+                };
+                let le = b
+                    .build_float_compare(FP::OLE, f, kf(0.0), "pdacle")
+                    .unwrap();
+                let l = mul(call("log", ext(f)), kd(kk));
+                let r = trunc(b.build_float_add(l, kd(K::HUNDRED), "pdaca").unwrap());
+                let rp = b
+                    .build_float_compare(FP::OGT, r, kf(0.0), "pdacgt")
+                    .unwrap();
+                sel(le, kf(0.0), sel(rp, r, kf(0.0)))
+            }
+            _ => {
+                let (m, kk) = if op == U::PdDbtopow {
+                    (870.0, K::DBTOPOW_K)
+                } else {
+                    (485.0, K::DBTORMS_K)
+                };
+                let le = b
+                    .build_float_compare(FP::OLE, f, kf(0.0), "pdacle")
+                    .unwrap();
+                let d = b
+                    .build_float_sub(ext(clamp(m)), kd(K::HUNDRED), "pdacs")
+                    .unwrap();
+                sel(le, kf(0.0), trunc(call("exp", mul(d, kd(kk)))))
+            }
         }
     }
 }
