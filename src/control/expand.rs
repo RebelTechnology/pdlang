@@ -878,7 +878,40 @@ pub(super) fn expansion_mode(n: &Node, has_input: bool, pd: bool) -> Result<Opti
     if pd && n.kind == NodeKind::Object && n.name == "random" {
         return pd_random_tmpl(n).map(Some);
     }
+    if pd && n.kind == NodeKind::Object {
+        if let Some(prim) = pd_acoustic_prim(&n.name) {
+            return Ok(Some(pd_acoustic_tmpl(prim)));
+        }
+    }
     expansion(n, has_input)
+}
+
+/// Cycle 127 (w1-pdmtof, D2): the primitive of a Pd x_acoustics class (`mtof` ...) in libpd / pdlang mode.
+pub(super) fn pd_acoustic_prim(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "mtof" => PD_MTOF,
+        "ftom" => PD_FTOM,
+        "dbtopow" => PD_DBTOPOW,
+        "dbtorms" => PD_DBTORMS,
+        "powtodb" => PD_POWTODB,
+        "rmstodb" => PD_RMSTODB,
+        _ => return None,
+    })
+}
+
+/// Cycle 127 (w1-pdmtof, D2): a user `mtof` / `ftom` / `dbtopow` / `dbtorms` / `powtodb` / `rmstodb` under
+/// `-fcompat=libpd` / `pdlang` is Pd's object (x_acoustics.c): one inlet, a float method only
+/// (`class_addfloat`), one outlet; the one unop primitive between them (every path: static, timed and the
+/// run-time queue's). Pd's `class_new` declares no creation args, so extra args are ignored (`pd_typedmess`).
+fn pd_acoustic_tmpl(prim: &str) -> Tmpl {
+    tmpl(
+        vec![
+            TObj::Inlet(0),
+            TObj::Outlet(0),
+            TObj::Obj(prim.to_string(), vec![]),
+        ],
+        &[(0, 0, 2, 0), (2, 0, 1, 0)],
+    )
 }
 
 /// Cycle 47: the libs/pd abstractions the static / timed paths expand from their
