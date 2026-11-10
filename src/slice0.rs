@@ -776,6 +776,10 @@ mod pdphasor_cycle104_tests;
 #[cfg(test)]
 mod pdosc_cycle105_tests;
 
+/// Cycle 127 (w2-pdfma, D2): no hvcc `*~` -> `+~` fma fusion in libpd / pdlang mode (Pd's two roundings).
+#[cfg(test)]
+mod pdfma_cycle127_tests;
+
 /// Cycle 106 (w3-noise, B105 step 5): `noise~` on Pd 0.56-5's generator and seeding under
 /// `-fcompat=libpd` (docs/DESIGN-compat.md "Step 5").
 #[cfg(test)]
