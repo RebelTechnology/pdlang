@@ -1070,6 +1070,7 @@ pub(super) fn eval_node<'ctx>(
 }
 
 /// Cycle 122 (w2-pdlop): Pd's `2 * 3.14159` (d_filter.c:43, 226), a C double.
+#[allow(clippy::approx_constant)]
 pub(super) const PD_FILT_TWOPI: f64 = 2.0 * 3.14159;
 
 /// Cycle 122: Pd's DSP block (libpd's tick) in samples; the lop~ / hip~ state flush runs after its last sample.
