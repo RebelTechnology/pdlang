@@ -742,6 +742,7 @@ fn build_queue_with(
         // the sig~'s arg ([P3] [S1]); an osc~'s cell is a placeholder (its i32 increment is written by init).
         let mut sig_cells = Vec::new();
         let mut osc_cells = Vec::new();
+        let pd_osc_lo = pd_osc_lo_mode(patch);
         for n in &p.nodes {
             if !q_sig_target(&p, n) {
                 continue;
@@ -851,6 +852,11 @@ fn build_queue_with(
                 let c = sim.cell(n.index, 0.0);
                 sim.osc_cell.insert(n.index, c);
                 osc_cells.push((n.index, c));
+                if pd_osc_lo && n.name == "osc~" {
+                    // Cycle 126 (w1-pdoscmsg): libpd mode's osc~ step has 11 bits below the i32
+                    // increment (Pd's 2^-43-cycle grid): their cell follows (init writes it).
+                    sim.cells.push(0.0);
+                }
                 if q_has_phase_edge(&p, n) {
                     // Cycle 68 (w1-fm4, Rule E (b)): a k-rate osc~'s phase cells (bits, pending flag), both 0.
                     let pc = sim.cells.len() as u32;
@@ -1123,8 +1129,17 @@ fn build_queue_with(
             out.insert(c + i);
         }
     };
-    for (_, c) in sig_cells.iter().chain(osc_cells.iter()) {
+    for (_, c) in sig_cells.iter() {
         span(&mut ext, *c, 1);
+    }
+    for (n, c) in osc_cells.iter() {
+        // Cycle 126 (w1-pdoscmsg): a libpd-mode osc~'s step has a second cell (its low 11 bits).
+        let osc = p.node(*n).map(|x| x.name == "osc~").unwrap_or(false);
+        span(
+            &mut ext,
+            *c,
+            if osc && pd_osc_lo_mode(patch) { 2 } else { 1 },
+        );
     }
     for c in sim.line_cell.values() {
         span(&mut ext, *c, line_words(patch.compat.follows_pd()));
@@ -1383,7 +1398,14 @@ fn build_queue_with(
         // Cycle 123 (B115 part 2b-i): pdlang mode's integer sample clock. Cycle 124 (2b-ii): the listed deviation
         // `sample-clock`, which also delivers each node at its own sample.
         sclock: patch.compat.deviates("sample-clock"),
+        pd_osc_lo: pd_osc_lo_mode(patch),
     })
+}
+
+/// Cycle 126 (w1-pdoscmsg): whether a queue-driven `osc~` carries Pd's whole 2^-43-cycle step, i.e.
+/// libpd mode (pdlang mode's `osc-1word` has no low bits; hvcc mode has none either).
+fn pd_osc_lo_mode(patch: &Patch) -> bool {
+    patch.compat.follows_pd() && !patch.compat.deviates("osc-1word")
 }
 
 /// Cycle 73 (w1-fm9): the control tables of a queue patch by name ([`table_defs`]; only when the patch uses

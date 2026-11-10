@@ -12,8 +12,8 @@ fixed its shape; operator decision K2 (2026-11-06) sets three modes, `hvcc|libpd
 * `libpd` follows vanilla Pd 0.56-5's own kernels and rules exactly, at any cost (G6). The "pd mode" of earlier notes is this
   mode.
 * `pdlang` (cycle 111, D1 step 2) is `libpd` mode with faster kernels that are virtually indistinguishable from vanilla Pd, each
-  deviation listed in "pdlang-mode deviations" below. Since cycle 113 the list has one entry, `osc-1word` (the 1-word
-  `osc~`), so `pdlang` output differs from `libpd` only in `osc~`.
+  deviation listed in "pdlang-mode deviations" below: `osc-1word` (cycle 113, the 1-word `osc~`), `sample-clock`
+  (cycle 124) and `fma-fuse` (cycle 128, interim: `*~` -> `+~` fused as hvcc does).
   Since cycle 112 (D1) it is the default: no `-fcompat=` means `pdlang`, and every hvcc gate passes `-fcompat=hvcc`
   explicitly (rule D112; the call sites are listed in harness/evidence/defaultflip-cycle112/).
 * The `pipe` refusals in `control/qsim.rs` and the `delread~` refusals in `slice0/delay.rs` say `under -fcompat=libpd or
@@ -114,8 +114,10 @@ mode keeps hvcc's polynomial (`osc~`) and series (`cos~`), as D110 settles; libp
   step with carry, and after the 64th sample round to 2^-32 cycles (nearest, ties to even). All i32 arithmetic.
 * **Steps:** a constant frequency (`build.rs`) and a frequency on the run-time queue (`queue_gen.rs` `QStmt::SetInc`, a new
   osc~ cell rule; `rt.rs` lists only phasor~ cells in `pd_cells`) take `freq_to_inc_pd_osc`: `rint((float)(f * conv) * 2^32)`
-  in table units, split into (inc, low 11 bits). A queue message updates `inc` only; the low 11 bits stay the creation
-  argument's (the queue cannot reach the osc~'s state), an error below 2^-32 cycles per sample after a frequency change.
+  in table units, split into (inc, low 11 bits). Cycle 126: a queue message sets both, the low 11 bits in a second queue
+  cell after the osc~'s increment cell (`QueuePlan::pd_osc_lo`, read per sample by `abi.rs`; libpd mode only), so a
+  message-driven frequency is Pd's whole step (until cycle 125 the low 11 stayed the creation argument's, 90.94 dB on
+  probe p10; `harness/evidence/pdoscmsg-cycle126/`).
   A signal-rate frequency (`eval.rs` `Signal::OscSig`) splits `in * conv` per sample in float, exact, after removing whole
   cycles, so any frequency works, including |f| >= sr/2 (Pd's double takes any step; hvcc's int conversion overflows).
 * **Left on hvcc's phase step:** a message-driven frequency on the **static schedule** (`loadbang -> [f( -> osc~`,
@@ -129,8 +131,12 @@ differ slightly; the 8 below 90 dB are the static-schedule frequency above, Pd's
 non-osc~ behaviours. hvcc mode: 448 of 448 IR comparisons identical on the 112 corpus rows with `osc~` / `cos~`. One `osc~`
 on thumbv7em: `.text` 232 -> 324 B, plus the 8196 B table in `.rodata`.
 
-Found on the way, not changed: libpd mode still fuses `*~` -> `+~` into one `fma` (hvcc's `fma_replacement`, `plans.rs`), where
-Pd rounds twice; the FM unit test shows pdlang's osc~ is Pd's given that fused input.
+Found on the way, not changed then: libpd mode still fused `*~` -> `+~` into one `fma` (hvcc's `fma_replacement`, `plans.rs`),
+where Pd rounds twice. Cycle 127 (w2-pdfma) removed the fusion in libpd mode: there `FmaPlan` (with hvcc's identity-binop
+reduce and its unverified-shape errors) returns an empty plan, and the FM unit test checks Pd's two roundings. Cycle 128
+(D2, operator rule D-OP5): pdlang mode keeps the fusion as the interim deviation `fma-fuse` (row in "pdlang-mode
+deviations"), pending escalation E3, so its output stays master's; hvcc mode fuses as before (C3). Evidence:
+`harness/evidence/pdfma-cycle127/RESULTS.md`, `harness/evidence/pdfmaosc-cycle128/RESULTS.md`.
 
 ## Step 5 (cycle 106): `noise~` on Pd's generator and seeding
 
@@ -185,6 +191,10 @@ Of the faster kernels there is one exception to the 90 dB bar, and only one: `os
 (escalation E1, answered with option B; operator item K1), including its drift below sr/512. Every other deviation must meet
 the bar. The hybrid that would keep Pd's phase below sr/512 (option A) is backlog item B108 and is not built.
 
+`fma-fuse` (cycle 128) is interim: it keeps pdlang mode's output exactly as it was before cycle 127 split the fusion, while
+the operator decides escalation E3 (cycle 127's options: accept FmPerc's `osc-1word` fall, keep the fusion, or revisit
+`osc-1word`). It is not a faster kernel on OWL: cycle 127 measured the fused pair slower on Cortex-M4.
+
 In source the modes are one value, `pdparse::CompatMode`. Every Pd rule asks `CompatMode::follows_pd()` (true in `libpd` and
 `pdlang`). The deviations are ONE table, `pdparse::PDLANG_DEVIATIONS` (a `const` slice of `Deviation { name, kernel }`), and the
 lowering of a deviating kernel asks `compat.deviates("<name>")`, which is true only in `pdlang` mode and only for a listed
@@ -206,6 +216,7 @@ Each row gives:
 |---|---|---|---|---|---|---|
 | `osc-1word` (cycle 113; K1, E1 option B) | `osc~`: hvcc's 1-word (32-bit) phase and step `(int)(in * f2sc)` (truncated toward zero, mod 2^32) instead of Pd's 43-bit phase, still on Pd's 2048-point table with Pd's lerp; no block-end rounding. Constant, signal-rate, static-schedule and run-time-queue frequency. `cos~` and `phasor~` are unchanged | at \|f\| >= sr/512: identical to `libpd` mode (bit for bit). Below: 89.00-94.60 dB over 1 s (5 probes at 1, 10 and 90 Hz, 48 and 44.1 kHz), 33.44-39.04 dB over 600 s (28.68 dB in the last second). Corpus (1 s): worst row 60.02 dB (`o2_fm@96000/64/500`, an FM pair whose 3 Hz modulator drifts). Listed patch (cycle 118): FascinationMachineIII 89.10 / 89.10 dB (1 s; `libpd` mode 112.03 / 112.04 dB), its fm~ carrier `osc~` at 7.717 Hz | worst third-octave band difference 0.0020 dB (600 s, last 10 s), 0.00 dB at 1 s; harmonics 2-10 at most -108.8 dBc (the libpd library: -162.9 dBc); amplitude within 2.4e-5 dB. The 7 gate rows: worst band difference below 0.005 dB (printed 0.00). FascinationMachineIII: 0.00 dB | a constant frequency error, so the phase slides linearly: at most 0.00352 degrees per second measured (10 Hz, 48 kHz), 1.1-2.1 degrees after 600 s (1.8-155.8 samples late) | `harness/evidence/pdosc1word-cycle113/` (RESULTS.md); cycle 110's `harness/evidence/pdoscdrift-cycle110/`; FascinationMachineIII: `harness/evidence/fm3dev-cycle118/` (RESULTS.md) | 7 rows: `j11_cpole_sigcoef`, `o2_fm` (3 geometries), `j42s_osc_cascade_fanin` (3 geometries) |
 | `sample-clock` (cycle 123, B115 part 2b-i, operator 2026-11-09: "pdlang mode's clock counts samples"; cycle 124, B115 part 2b-ii, folded into this one deviation: sample-accurate delivery, GOALS.md pdlang mode 2026-11-09) | the run-time queue's and (cycle 124) the static schedule's times: an i64 count of 2^-24 samples (`control::SClock`), the last unit rounded, instead of Pd's f64 logical time (14112 units per ms). Cycle 124: each message is delivered at its own sample `(s + 2^17) >> 24` (rule P's 1/128-sample slack, the sample its `print` reports), FIFO on equal times, loadbang first, with no 64-sample tick gate; between process calls the time is the samples processed, so a host message with `delay_ms` = k samples lands at offset k of the next buffer (a fixed one-buffer latency). `env~` / `threshold~` outputs and `snapshot~`'s value keep their tick timing; `line~` keeps rule L (Pd's block ramp). `timer` reads `(float)(cur - start) / (per * 2^24)` in f32. Gated by `deviates("sample-clock")` in `build_queue` and the plan's `PdTicks::sclock` | below the bar by design where a message moves audio: 29 pdref gate rows fall (from >= 90 dB, most from inf), to between 73.07 dB (`q2_env_osc_stop`) and -5.61 dB (`r3_osc_phase_wrap`; an osc~ phase or frequency set up to 63 samples later is a phase offset for the rest of the render). On 16 of these rows pdlang mode is now at 55 dB or more against hvcc mode (which also delivers at the sample; 55.89 to inf). Driven OWL library (`plibpd`): 7 rows move, 4 fall below 90 dB (`addi_seq` inf -> 21.79, `_Lich_tuplet_trigger_sequencer` inf -> 13.61, `_LICH_2LFO_GATER` 115.47 -> 20.64, `_LICH_Margot_Chorus` 154.93 -> 9.86); 2 traces become line-exact (`Liches_Brew_v1`, `MagusCVTrigger`). Rows without a message that moves audio: identical to master (1299 of 1496 rendered rows byte-identical) | per fallen row the worst third-octave band difference ranges 0.00 dB (a pure time shift of a held value: `r1_dac2_sigdel`, `s7_osc_freq_dac21`) to 75.8 dB (`p5-dollar-del-float`: a line~ envelope edge moved, in near-silent bands); the loud-band difference is at most 6.22 dB (`verbatim_test-phasor-control`), 0-2.7 dB on the rest (RESULTS.md table) | each message up to 63 samples later than libpd's tick start (never earlier); the best-lag SNR of the fallen rows reaches 52-60 dB on the line~ rows (`q1_two_lines` lag 71, `verbatim_test-line` lag 32). Metro bang times within 1 sample of Pd's logical time (unit test, as cycle 123) | `harness/evidence/pdclock-cycle123/`, `harness/evidence/pdsample-cycle124/` (RESULTS.md) | 29 rows `sample-clock` in `harness/baselines/deviations-pdlang.txt` |
+| `fma-fuse` (cycle 128, D2; operator rule D-OP5; interim pending E3) | `*~` -> `+~`: hvcc's `fma_replacement` (`plans.rs` `FmaPlan`), one `llvm.fma` with one rounding instead of Pd's `*~` then `+~` (two float roundings), and with it hvcc's identity-binop reduce and its unverified-shape errors; gated by `deviates("fma-fuse")` in `FmaPlan::build`. Cost (cycle 127, `llvm-mca` cycles per iteration, fused / split): Cortex-M4 5.0 / 3.0, Cortex-M7 8.0 / 9.0, x86-64 znver4 7.0 / 9.0; `bench`: all 18 rows within ±4%, no consistent gain | libpd mode fused vs split, i.e. this deviation alone (cycle 127): probe `s2_fm_fma` 128.37 / 150.01 dB, `q2_vd_fb_nolop` 142.76, `q4_pp_nolop` 147.50 / 145.39; library FmPerc 82.01 dB with the other two Pd fixes in (`all-f`), inf split. pdlang mode FmPerc (with `osc-1word`): 90.82 fused, 84.58 split | not measured (`pdref.py --spectrum` not run for this deviation) | not measured; a last-bit rounding difference per pair, no delay | `harness/evidence/pdfma-cycle127/RESULTS.md` (probes, codegen, `llvm-mca`, bench, FmPerc table); `harness/evidence/pdfmaosc-cycle128/RESULTS.md` | none: pdlang mode's IR is master's, so no pdref row moves |
 
 What `osc-1word` does below sr/512 (93.75 Hz at 48 kHz, 86.13 Hz at 44.1 kHz), plainly: the oscillator runs at a slightly
 wrong frequency, forever. Pd's step has 11 bits below 2^-32 cycles there (`steplo`, 0-2047); the 1-word step drops them, so

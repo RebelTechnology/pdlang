@@ -28,7 +28,7 @@ fn to_dac(objs: &[&str], chain: &[(usize, usize)]) -> String {
 }
 
 /// JIT `pdlang_render` in `compat` mode at `sr`: `nblk` blocks of 64 frames (block-major L, R).
-fn jit(text: &str, compat: CompatMode, sr: f64, nblk: usize) -> Vec<f32> {
+pub(super) fn jit(text: &str, compat: CompatMode, sr: f64, nblk: usize) -> Vec<f32> {
     use inkwell::targets::{InitializationConfig, Target};
     use inkwell::OptimizationLevel;
     Target::initialize_native(&InitializationConfig::default()).expect("native target");
@@ -50,7 +50,7 @@ fn jit(text: &str, compat: CompatMode, sr: f64, nblk: usize) -> Vec<f32> {
 
 // The binding drops the module's temporaries before `ctx` (a tail expression would outlive it).
 #[allow(clippy::let_and_return)]
-fn ir(text: &str, compat: CompatMode) -> String {
+pub(super) fn ir(text: &str, compat: CompatMode) -> String {
     let ctx = Context::create();
     let mut patch = pdparse::parse_patch(text).expect("parses");
     patch.compat = compat;
@@ -61,7 +61,7 @@ fn ir(text: &str, compat: CompatMode) -> String {
 }
 
 /// The left channel of a [`jit`] result.
-fn left(out: &[f32]) -> Vec<f32> {
+pub(super) fn left(out: &[f32]) -> Vec<f32> {
     out.chunks(128).flat_map(|b| b[..64].to_vec()).collect()
 }
 
@@ -88,7 +88,7 @@ fn with_hi(d: f64, h: i32) -> f64 {
 }
 
 /// Pd's OSCPERF: `inp(n)` the input sample n, blocks of 64, phase wrapped per block.
-fn pd_osc_ref(inp: &dyn Fn(usize) -> f32, sr: f64, n: usize) -> Vec<f32> {
+pub(super) fn pd_osc_ref(inp: &dyn Fn(usize) -> f32, sr: f64, n: usize) -> Vec<f32> {
     let tab = pd_table();
     let conv: f32 = 2048.0f32 / sr as f32;
     let normhi = hi(UNITBIT32);
@@ -155,7 +155,7 @@ const LOW: &[(f32, f64)] = &[
 /// At or above sr/2 (signal-rate only: Pd takes any step, corpus row o3_neg_hi).
 const HIGH: &[(f32, f64)] = &[(30000.0, 48000.0), (-50000.0, 44100.0), (24000.0, 48000.0)];
 
-fn assert_bits(got: &[f32], want: &[f32], what: &str) {
+pub(super) fn assert_bits(got: &[f32], want: &[f32], what: &str) {
     assert_eq!(got.len(), want.len());
     for (i, (g, w)) in got.iter().zip(want).enumerate() {
         assert_eq!(
@@ -383,14 +383,14 @@ fn pd_mode_queue_osc_matches_pd() {
         let n = 64 * 750;
         let got = left(&jit(&text, CompatMode::Libpd, sr, n / 64));
         let want = pd_osc_ref(&|_| f, sr, n);
-        let s = snr(&want, &got);
-        assert!(s >= 100.0, "metro [{}( -> osc~ @{}: {} dB", f, sr, s);
+        // Cycle 126 (w1-pdoscmsg): the queue sets Pd's whole step (its low 11 bits too): Pd's bits.
+        assert_bits(&got, &want, &format!("metro [{}( -> osc~ @{}", f, sr));
     }
 }
 
 /// FM (`osc~ 3 -> *~ 200 -> +~ 440 -> osc~`, the shape of corpus row o2_fm): bit-identical to Pd's
-/// osc~ kernels given the carrier input pdlang computes, which is ONE rounding (`fma`): pd mode
-/// still applies hvcc's `*~` -> `+~` fusion (plans.rs FmaPlan, not this step), where Pd rounds twice.
+/// osc~ kernels and Pd's carrier input: cycle 127 (w2-pdfma) dropped hvcc's `*~` -> `+~` fusion
+/// (plans.rs FmaPlan) in libpd mode, so the carrier is `m * 200` then `+ 440`, two roundings, as Pd.
 #[test]
 fn pd_mode_fm_osc_matches_pd() {
     let text = to_dac(
@@ -400,7 +400,8 @@ fn pd_mode_fm_osc_matches_pd() {
     let (sr, n) = (48000.0, 64 * 750);
     let got = left(&jit(&text, CompatMode::Libpd, sr, n / 64));
     let m = pd_osc_ref(&|_| 3.0, sr, n);
-    let want = pd_osc_ref(&|i| m[i].mul_add(200.0, 440.0), sr, n);
+    // Cycle 127 (w2-pdfma): Pd's `*~` then `+~`, two roundings (no hvcc fma_replacement in libpd mode).
+    let want = pd_osc_ref(&|i| m[i] * 200.0 + 440.0, sr, n);
     assert_bits(&got, &want, "osc~ 3 FM");
 }
 

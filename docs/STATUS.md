@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 judge's rulings and `harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 127
+Last updated: cycle 128
 
 ## Legend
 
@@ -250,6 +250,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `dbtorms` as Pd's: 0 at <= 0, clamped to 485, `exp` in double, static and run-time | PASS |
 | `powtodb` as Pd's: 0 at <= 0, `log` in double, a negative result is 0, static and run-time | PASS |
 | `rmstodb` as Pd's: 0 at <= 0, `log` in double, a negative result is 0, static and run-time | PASS |
+| `pipe` / `delay` pending messages: libpd / pdlang size the pool to a proven bound (<= 64) with Pd's ms periods | PASS |
+| A float into `osc~`'s frequency on the run-time queue sets Pd's whole step, its low 11 bits too (libpd mode) | PASS |
+| `*~` -> `+~` as Pd's in libpd mode: two float roundings (pdlang keeps fma, interim `fma-fuse`; hvcc fuses) | PASS |
 
 ## Rollup
 

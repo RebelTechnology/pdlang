@@ -2208,8 +2208,25 @@ pub(super) fn build_ctl_rt<'ctx>(
                     if q.phasor_nodes.contains(node) {
                         // Cycle 67: a queue-driven phasor~ (sPhasor_k_init: the creation arg's increment).
                         qr.phasor_words.push((*node, slot, w));
+                    } else if q.pd_osc_lo {
+                        // Cycle 126 (w1-pdoscmsg): libpd mode's low-11-bit step cell starts at the
+                        // slot's init steplo (word 2, stored by build.rs before this init).
+                        let lo = if oscs[slot].pd {
+                            let slp =
+                                pd_osc_word(builder, i32t, oscs[slot].phase_ptr, 2, "q.osclo0");
+                            builder
+                                .build_load(i32t, slp, "q.osclo0.v")
+                                .unwrap()
+                                .into_int_value()
+                        } else {
+                            i32t.const_zero()
+                        };
+                        builder
+                            .build_store(qwc(builder, qr.base, w + 1, "q.osclo"), lo)
+                            .unwrap();
+                        qr.inc_words.push((*node, slot, w, Some(w + 1)));
                     } else {
-                        qr.inc_words.push((*node, slot, w));
+                        qr.inc_words.push((*node, slot, w, None));
                     }
                 }
             }
