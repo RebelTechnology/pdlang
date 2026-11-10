@@ -141,7 +141,7 @@ fn cmodel(name: &str, x: &[f32], ins: Ins, pd: bool) -> (Vec<f32>, Vec<f32>) {
             }
             ("cpole~", false) => {
                 // __hv_cpole_f with `*~ -1` (__hv_neg_f) on the coefficient inlets.
-                let (b2, b3) = (cr * -1.0, ci * -1.0);
+                let (b2, b3) = (-cr, -ci);
                 let yr = nr - (b2 * lr - b3 * li);
                 let yi = ni - (b2 * li + b3 * lr);
                 (lr, li) = (yr, yi);
@@ -179,7 +179,10 @@ fn check_cfilt(name: &str, ins: Ins, modes: &[CompatMode], pd: bool) {
                 same(
                     &y,
                     &m,
-                    &format!("{:?} {} {:?} {:?} outlet {} part {}", mode, name, ins.s, ins.args, out, part),
+                    &format!(
+                        "{:?} {} {:?} {:?} outlet {} part {}",
+                        mode, name, ins.s, ins.args, out, part
+                    ),
                 );
             }
         }
@@ -324,7 +327,7 @@ fn hvcc_mode_keeps_hvccs_rpole_kernel() {
         let m: Vec<f32> = x
             .iter()
             .map(|v| {
-                let b = v * 0.9 * -1.0;
+                let b = -(v * 0.9);
                 ym = v * 1e-30 - b * ym;
                 ym
             })

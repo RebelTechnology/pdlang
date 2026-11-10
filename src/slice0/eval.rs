@@ -906,7 +906,9 @@ pub(super) fn eval_node<'ctx>(
             if lops[*slot].kind == FilterKind::PdRPole {
                 // Cycle 124 (w3-pdcpole, D2): Pd 0.56-5's sigrpole_perform as the -ffast-math libpd.a computes it
                 // (`mulss` coef into last, `addss` in): `last = last * coef + in`, then the block-end flush.
-                let c = coef.as_ref().expect("pd rpole~ coefficient is set (resolve)");
+                let c = coef
+                    .as_ref()
+                    .expect("pd rpole~ coefficient is set (resolve)");
                 let a = eval_node(
                     c, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
                 );
@@ -1370,7 +1372,12 @@ fn pd_cfilt_bigorsmall<'ctx>(
         .build_and(x, i32t.const_int(0x2000_0000, false), &format!("{}_bm", p))
         .unwrap();
     builder
-        .build_int_compare(IntPredicate::EQ, m, i32t.const_zero(), &format!("{}_big", p))
+        .build_int_compare(
+            IntPredicate::EQ,
+            m,
+            i32t.const_zero(),
+            &format!("{}_big", p),
+        )
         .unwrap()
 }
 
@@ -1460,11 +1467,19 @@ pub(super) fn pd_cfilt_step<'ctx>(
         FilterKind::PdCZeroRev => {
             let re = sub(
                 lr,
-                add(mul(nr, cr, "pdczr_nrcr"), mul(ni, ci, "pdczr_nici"), "pdczr_t"),
+                add(
+                    mul(nr, cr, "pdczr_nrcr"),
+                    mul(ni, ci, "pdczr_nici"),
+                    "pdczr_t",
+                ),
                 "pdczr_re",
             );
             let im = add(
-                sub(mul(ni, cr, "pdczr_nicr"), mul(nr, ci, "pdczr_nrci"), "pdczr_u"),
+                sub(
+                    mul(ni, cr, "pdczr_nicr"),
+                    mul(nr, ci, "pdczr_nrci"),
+                    "pdczr_u",
+                ),
                 li,
                 "pdczr_im",
             );
