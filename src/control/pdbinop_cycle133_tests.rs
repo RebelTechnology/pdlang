@@ -347,28 +347,43 @@ fn queue_runtime_values() {
     }
 }
 
-/// FascinationMachineII's `swinger4` counter (`[f] x [+ 1] -> [% 4] -> [sel 3]` gating a `[pipe]`): a binop fed by
-/// `[f]` (`__var`, one float in Pd) keeps its constant k, so the queue still proves the pipe's pending bound in pd
-/// mode (an f2 cell there would hide the `+ 1` counter from Rule T4: the row errored, fmpd-gate).
+/// FascinationMachineII's `swinger4` (a `[f] x [+ 1] -> [% 4] -> [sel 3]` counter opening a spigot into `[pipe 100]`
+/// one float in four), fed 1 float / ms: a binop fed by `[f]` (`__var`, one float in Pd) keeps its constant k in pd
+/// mode, so Rule T4 still sees the `+ 1` counter and proves 26 pending (naively 101 > 64). An f2 cell on `[+ 1]`
+/// hid the counter and the pipe was refused (FascinationMachineII errored, fmpd-gate).
+///
+/// Checked on the queue's cells: `[f] x [+ 7]` has no f2 cell (none holds 7); with a `[t a]` (which passes a list)
+/// between `[f]` and `[+ 7]` it has one.
 #[test]
-fn counter_binop_keeps_constant_k() {
-    let body = "#X obj 0 0 metro 1;\n#X obj 0 0 loadbang;\n#X obj 0 0 t f f b;\n#X obj 0 0 f;\n#X obj 0 0 + 1;\n\
-                #X obj 0 0 % 4;\n#X obj 0 0 sel 3;\n#X msg 0 0 0;\n#X msg 0 0 1;\n#X obj 0 0 spigot 1;\n\
-                #X obj 0 0 spigot 0;\n#X obj 0 0 == 0;\n#X obj 0 0 pipe 100;\n#X obj 0 0 print OUT;\n\
-                #X obj 0 0 osc~ 100;\n#X obj 0 0 dac~;\n\
-                #X connect 0 0 2 0;\n#X connect 2 0 9 0;\n#X connect 2 1 10 0;\n#X connect 2 2 3 0;\n\
-                #X connect 3 0 4 0;\n#X connect 4 0 3 1;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n\
-                #X connect 6 0 7 0;\n#X connect 6 1 8 0;\n#X connect 7 0 9 1;\n#X connect 7 0 11 0;\n\
-                #X connect 8 0 9 1;\n#X connect 8 0 11 0;\n#X connect 11 0 10 1;\n#X connect 1 0 0 0;\n\
-                #X connect 10 0 12 0;\n#X connect 9 0 13 0;\n#X connect 12 0 13 0;\n#X connect 14 0 15 0;\n";
-    for m in [CompatMode::Hvcc, CompatMode::Libpd, CompatMode::Pdlang] {
-        let p = pp(body, m);
-        assert!(
-            build_queue(&p).is_ok(),
-            "{:?}: {:?}",
-            m,
-            build_queue(&p).err()
-        );
+fn var_fed_binop_keeps_constant_k() {
+    let body = |mid: &str| {
+        format!(
+            "#X obj 0 0 loadbang;\n#X obj 0 0 metro 3;\n#X obj 0 0 f;\n#X obj 0 0 {};\n#X obj 0 0 + 7;\n\
+             #X obj 0 0 print OUT;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n\
+             #X connect 4 0 2 1;\n#X connect 4 0 5 0;\n",
+            mid
+        )
+    };
+    let sevens = |mid: &str, m| {
+        build_queue(&pp(&body(mid), m))
+            .unwrap()
+            .cells
+            .iter()
+            .filter(|c| **c == 7.0)
+            .count()
+    };
+    for m in PD_MODES {
+        assert_eq!(sevens("t f", m), 0, "{:?}", m);
+        assert_eq!(sevens("t a", m), 1, "{:?}", m);
+    }
+    // Directly fed by `[f]` (`__var`): no cell either.
+    let direct = "#X obj 0 0 loadbang;\n#X obj 0 0 metro 3;\n#X obj 0 0 f;\n#X obj 0 0 + 7;\n#X obj 0 0 print OUT;\n\
+                  #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 2 1;\n\
+                  #X connect 3 0 4 0;\n";
+    for m in PD_MODES {
+        let q = build_queue(&pp(direct, m)).unwrap();
+        assert_eq!(q.cells.iter().filter(|c| **c == 7.0).count(), 0, "{:?}", m);
     }
 }
 
