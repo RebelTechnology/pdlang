@@ -72,5 +72,6 @@ bash; the hvcc, FascinationMachine and library checkouts default to the maintain
 | Benchmark (a number, not a gate) | `bash ci/gate.sh bench` | minutes (not timed here) |
 | A mode's IR unchanged vs master (master and branch pdlang built first) | `ci/container.sh run bash harness/irdiff_mode.sh <mode> <master> <branch> [out] [--sel 'cpole~\|rpole~' \| --all]` | release builds, hvcc mode (cycle 124, 4 runs at once): ~12 min default rows, ~27 min `--all`; debug builds ~8x slower |
 | Which differing rows hold a selected object: every DIFF line's `tag=own\|abs\|none`, grouped after the summary; the tags alone | `bash harness/irdiff_mode.sh --tag [--sel REGEX \| --all] PATCH...` | seconds, any host |
+| Pin a pd-mode cause with a Pd-equivalent variant: base vs edited copy (spec format: `python3 harness/variants.py --help`), SNR only when Pd's render + trace are unchanged | `bash ci/gate.sh variants harness/variant-specs/<spec>.py...` (`sh harness/variant-specs/run.sh TAG [SPEC...]` keeps the result lines in `harness/variant-specs/logs/`) | seconds warm (cycle 131: 2 library specs x 2 modes 8 s, cargo warm; 20 s with a first cargo build in a fresh target) |
 | Where an object is handled | `bash ci/where.sh <object>` | seconds |
 | A shell in the build container | `ci/container.sh shell` | — |
