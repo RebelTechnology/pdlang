@@ -70,6 +70,6 @@ bash; the hvcc, FascinationMachine and library checkouts default to the maintain
 | pdlang vs vanilla Pd (libpd), report-only until D1 gates it | `bash ci/gate.sh pdref [--pdlang-arg=-fcompat=<mode>] [--rows FILE]` | long on the whole corpus (not timed here); `--rows` for a subset |
 | libpd-mode crash check | `bash ci/gate.sh pdcheck` | minutes (not timed here) |
 | Benchmark (a number, not a gate) | `bash ci/gate.sh bench` | minutes (not timed here) |
-| A mode's IR unchanged vs master (master and branch pdlang built first) | `ci/container.sh run bash harness/irdiff_mode.sh <mode> <master> <branch> [out] [--sel 'cpole~\|rpole~' \| --all]` | ~1 s per comparison with debug builds (default rows, measured cycle 124); see the script's header |
+| A mode's IR unchanged vs master (master and branch pdlang built first) | `ci/container.sh run bash harness/irdiff_mode.sh <mode> <master> <branch> [out] [--sel 'cpole~\|rpole~' \| --all]` | release builds, hvcc mode (cycle 124, 4 runs at once): ~12 min default rows, ~27 min `--all`; debug builds ~8x slower |
 | Where an object is handled | `bash ci/where.sh <object>` | seconds |
 | A shell in the build container | `ci/container.sh shell` | — |
