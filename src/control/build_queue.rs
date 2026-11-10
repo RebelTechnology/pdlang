@@ -734,6 +734,7 @@ fn build_queue_with(
                 None
             },
             pd_pipe: pd_pipe.clone(),
+            init_gen: false,
         };
         // Cycle 59 (B67): every message-driven `sig~` / frequency-driven `osc~` (a control edge into it) gets
         // its state cell FIRST, in node order, so it exists even if no dispatch reaches it. Its init value:
@@ -884,9 +885,12 @@ fn build_queue_with(
             sim.thr_cell.insert(n.index, c);
         }
         let mut body = Vec::new();
+        // Cycle 122 (w3-tablelist): a list of constants sent to a table's name here is folded into the table.
+        sim.init_gen = true;
         for i in &inits {
             sim.emit(*i, 0, &[QAtom::Bang], &mut body, 0)?;
         }
+        sim.init_gen = false;
         sim.targets[0].body = body;
         sim.targets[0].nlocals = sim.nloc;
         // Cycle 54: one HOST target per (host receiver, float count 1..=HOST_MAX_FLOATS): the message's

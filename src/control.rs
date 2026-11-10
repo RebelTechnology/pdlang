@@ -511,3 +511,6 @@ mod pdqticks_cycle106_tests;
 // Cycle 108 (w2-pipebang, B105 (n)): `pipe` answers a bang with its stored float in pd mode.
 #[cfg(test)]
 mod pdpipe_cycle108_tests;
+// Cycle 122 (w3-tablelist, D2 library cause 4): a list sent to a table's name writes it in libpd / pdlang mode.
+#[cfg(test)]
+mod pdtablelist_cycle122_tests;

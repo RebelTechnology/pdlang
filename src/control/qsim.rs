@@ -77,6 +77,32 @@ pub(super) struct QSim<'a> {
     /// `x_time.c:563-616`: a bang sends the stored float, a float or list stores before it is scheduled). Empty in
     /// hvcc mode.
     pub(super) pd_pipe: HashSet<u32>,
+    /// Cycle 122 (w3-tablelist): `true` while the init target (the loadbang chain) is generated: only there is a
+    /// list sent to a table's name (libpd / pdlang, Pd's `garray_list`) folded into the table's contents.
+    pub(super) init_gen: bool,
+}
+
+/// Cycle 122 (w3-tablelist): a queue message sent to a table's name as Pd's `garray_list` sees it: `None` when it
+/// writes nothing (a bang, one atom, another selector); otherwise its atoms, the start index first, `None` for a
+/// run-time value (a symbol element reads as 0, `atom_getfloat`).
+fn q_table_list_atoms(msg: &[QAtom]) -> Option<Vec<Option<f32>>> {
+    let atoms = match msg {
+        [QAtom::Sym(s), rest @ ..] if s == "list" => rest,
+        _ => msg,
+    };
+    if !matches!(atoms.first(), Some(QAtom::F(_))) || atoms.len() < 2 {
+        return None;
+    }
+    Some(
+        atoms
+            .iter()
+            .map(|a| match a {
+                QAtom::F(QV::K(v)) => Some(*v),
+                QAtom::F(_) => None,
+                _ => Some(0.0),
+            })
+            .collect(),
+    )
 }
 
 /// Cycle 108 (w2-pipebang): a message into a pd-mode `pipe`'s left inlet that is not a bang, a float, a list of
@@ -1342,6 +1368,29 @@ impl<'a> QSim<'a> {
                     .and_then(|nm| self.bus.get(nm))
                     .cloned()
                     .unwrap_or_default();
+                // Cycle 122 (w3-tablelist): under libpd / pdlang a list sent to a table's name is Pd's
+                // `garray_list`. A list of constants in the loadbang chain is folded into the table's contents
+                // (the run-time copy is taken at its first run-time read, after init); any other form is refused.
+                if self.p.compat.follows_pd() {
+                    let nm = self.send_name.get(&node).cloned().unwrap_or_default();
+                    if self.tab_defs.contains_key(&nm) {
+                        if let Some(atoms) = q_table_list_atoms(msg) {
+                            if !rs.is_empty() {
+                                return Err(cerr(n, PD_TABLIST_ORDER_REFUSAL));
+                            }
+                            let ks: Option<Vec<f32>> = atoms.into_iter().collect();
+                            let ks = match ks {
+                                Some(k) if self.init_gen => k,
+                                _ => return Err(cerr(n, PD_TABLIST_RUNTIME_REFUSAL)),
+                            };
+                            if self.tab_idx.contains_key(&nm) {
+                                return Err(cerr(n, PD_TABLIST_READ_REFUSAL));
+                            }
+                            let t = self.tab_defs.get_mut(&nm).expect("table");
+                            pd_garray_list(t, ks[0], &ks[1..]).map_err(|w| cerr(n, w))?;
+                        }
+                    }
+                }
                 for r in rs {
                     self.emit(r, 0, msg, out, depth)?;
                 }

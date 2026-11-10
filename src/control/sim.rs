@@ -1308,6 +1308,20 @@ impl<'a> Sim<'a> {
                     .and_then(|nm| self.bus.get(nm))
                     .cloned()
                     .unwrap_or_default();
+                // Cycle 122 (w3-tablelist): under libpd / pdlang a list sent to a table's name is Pd's
+                // `garray_list`, folded into the simulation's copy of the table.
+                if self.patch.compat.follows_pd() {
+                    let nm = self.send_name.get(&node).cloned().unwrap_or_default();
+                    if self.tables.contains_key(&nm) {
+                        if let Some((first, vals)) = pd_table_list_atoms(msg) {
+                            if !rs.is_empty() {
+                                return Err(cerr(n, PD_TABLIST_ORDER_REFUSAL));
+                            }
+                            let t = self.tables.get_mut(&nm).expect("table");
+                            pd_garray_list(t, first, &vals).map_err(|w| cerr(n, w))?;
+                        }
+                    }
+                }
                 for r in rs {
                     self.emit(r, 0, msg, cur, ops, depth)?;
                 }
