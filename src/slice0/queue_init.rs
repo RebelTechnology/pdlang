@@ -83,6 +83,14 @@ fn env_size(q: &crate::control::QueuePlan, e: &crate::control::QEnv) -> usize {
     }
 }
 
+/// Cycle 125 (w2-pipebound): the word of slot `s` of delay `d`'s pool (pools in delay order, [`QDelay::slots`] each).
+///
+/// [`QDelay::slots`]: crate::control::QDelay::slots
+pub(super) fn sl_word(lay: &QLayout, q: &crate::control::QueuePlan, d: usize, s: usize) -> usize {
+    debug_assert!(s < q.delays[d].slots as usize);
+    lay.sl + crate::control::delay_slot_base(&q.delays, d) + s
+}
+
 pub(super) const QW_MIN: usize = 0;
 /// Cycle 121 (hvcc mode; cycle 122 also libpd / pdlang mode, where it replaced the insertion counter `seq`): the
 /// head of the sorted pending list (-1 = empty).
@@ -100,7 +108,8 @@ impl QLayout {
         let pay = tg + n;
         let ds = pay + n * p;
         let sl = ds + d;
-        let msk = sl + crate::control::HV_DELAY_SLOTS * d;
+        // Cycle 125 (w2-pipebound): every delay's pool, in delay order (8 slots each in hvcc mode).
+        let msk = sl + crate::control::delay_slot_base(&q.delays, d);
         let cells = msk + nmsk;
         let sr = cells + q.cells.len();
         let sr64 = sr + 1;
@@ -648,8 +657,8 @@ pub(super) fn build_queue_init<'ctx>(
             ms2samples_ir(builder, sr, dl.init_ms, &format!("q_d{}", d))
         };
         st_i(lay.ds + d, v, "q.ds");
-        for s in 0..crate::control::HV_DELAY_SLOTS {
-            st_i(lay.sl + crate::control::HV_DELAY_SLOTS * d + s, m1, "q.sl");
+        for s in 0..dl.slots as usize {
+            st_i(sl_word(&lay, q, d, s), m1, "q.sl");
         }
     }
     for (i, ms) in msk.iter().enumerate() {

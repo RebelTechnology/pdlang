@@ -1691,12 +1691,15 @@ impl<'a> QSim<'a> {
 
 /// Upper bound of pending messages per delay through `body` (sound: a Clear /
 /// Flush empties, a Sched adds one, an If takes the larger arm).
-pub(super) fn pend_walk(
+/// It gives up past `cap` pending on one delay (64 in hvcc mode; cycle 125: [`PEND_WALK_CAP_PD`] in pd modes, where
+/// a timed bound up to PD_DELAY_SLOTS_MAX plus one body's schedules must not trip it).
+pub(super) fn pend_walk_cap(
     p: &[QTarget],
     body: &[QStmt],
     st: &mut Vec<u32>,
     hi: &mut Vec<u32>,
     depth: usize,
+    cap: u32,
 ) -> Result<(), ()> {
     if depth > 32 {
         return Err(());
@@ -1707,7 +1710,7 @@ pub(super) fn pend_walk(
                 let d = *delay as usize;
                 st[d] += 1;
                 hi[d] = hi[d].max(st[d]);
-                if st[d] > 64 {
+                if st[d] > cap {
                     return Err(());
                 }
             }
@@ -1715,7 +1718,7 @@ pub(super) fn pend_walk(
             QStmt::Flush(d) => {
                 for _ in 0..HV_DELAY_SLOTS {
                     for t in p.iter().filter(|t| t.delay == Some(*d)) {
-                        pend_walk(p, &t.body, st, hi, depth + 1)?;
+                        pend_walk_cap(p, &t.body, st, hi, depth + 1, cap)?;
                     }
                 }
                 st[*d as usize] = 0;
@@ -1723,8 +1726,8 @@ pub(super) fn pend_walk(
             QStmt::If(_, a, b) => {
                 let mut sa = st.clone();
                 let mut sb = st.clone();
-                pend_walk(p, a, &mut sa, hi, depth)?;
-                pend_walk(p, b, &mut sb, hi, depth)?;
+                pend_walk_cap(p, a, &mut sa, hi, depth, cap)?;
+                pend_walk_cap(p, b, &mut sb, hi, depth, cap)?;
                 for i in 0..st.len() {
                     st[i] = sa[i].max(sb[i]);
                 }

@@ -611,6 +611,7 @@ fn build_queue_with(
                 origin: org,
                 init_ms: ms,
                 bound: 0,
+                slots: HV_DELAY_SLOTS as u32,
                 flushed: false,
             });
         }
@@ -1182,20 +1183,41 @@ fn build_queue_with(
     let mut converged;
     // Cycle 77 (w1-fm13): Some(TIMED_SR_FLOOR_HZ) iff Rule T admitted a delay (its bound holds for sr >= the floor).
     let mut sr_floor: Option<f64> = None;
+    // Cycle 125 (w2-pipebound, B77): in libpd / pdlang mode a delay's pool is sized to its proven bound, up to
+    // PD_DELAY_SLOTS_MAX (pipebound.rs): Rule I and T4 read Pd's ms periods; a delay no timing rule bounds keeps its
+    // counting bound if that is at most the cap (`wide`). hvcc mode keeps the 8-slot rule exactly.
+    let pd_mode = patch.compat.follows_pd();
+    let pdc: Option<bool> = if pd_mode {
+        Some(patch.compat.deviates("sample-clock"))
+    } else {
+        None
+    };
+    let mut wide: HashSet<usize> = HashSet::new();
+    let slots_refusal = if pd_mode {
+        QUEUE_PD_SLOTS_REFUSAL
+    } else {
+        QUEUE_SLOTS_REFUSAL
+    };
+    let iters = if pd_mode {
+        (PD_DELAY_SLOTS_MAX as usize + 1) * nd + 2
+    } else {
+        9 * nd + 2
+    };
     'proof: loop {
         bound = vec![0u32; nd];
         converged = false;
         for (d, b) in &timed {
             bound[*d] = *b;
         }
-        for _ in 0..(9 * nd + 2) {
+        for _ in 0..iters {
             let mut hi = bound.clone();
             for (ti, t) in targets.iter().enumerate() {
                 let mut st = if ti == 0 { vec![0; nd] } else { bound.clone() };
                 if let Some(d) = t.delay {
                     st[d as usize] = st[d as usize].saturating_sub(1);
                 }
-                if pend_walk(&targets, &t.body, &mut st, &mut hi, 0).is_err() {
+                let cap = if pd_mode { PEND_WALK_CAP_PD } else { 64 };
+                if pend_walk_cap(&targets, &t.body, &mut st, &mut hi, 0, cap).is_err() {
                     hi = vec![u32::MAX; nd];
                     break;
                 }
@@ -1205,17 +1227,30 @@ fn build_queue_with(
                     hi[*d] = *b;
                 }
             }
-            if let Some(d) = (0..nd).find(|d| hi[*d] > HV_DELAY_SLOTS as u32) {
-                if hi[d] != u32::MAX && !timed.contains_key(&d) {
+            let lim = |d: usize| -> u32 {
+                if pd_mode && (timed.contains_key(&d) || wide.contains(&d)) {
+                    PD_DELAY_SLOTS_MAX
+                } else {
+                    HV_DELAY_SLOTS as u32
+                }
+            };
+            if let Some(d) = (0..nd).find(|d| hi[*d] > lim(*d)) {
+                if hi[d] != u32::MAX && !timed.contains_key(&d) && !wide.contains(&d) {
                     if let Some(b) = timing_bound(&targets, &sim.cells, &delays, d, &pairs)
                         .or_else(|| {
                             timing_bound_rel(&targets, &sim.cells, &delays, d, &pairs, &ext)
                         })
                         .or_else(|| match &ranges {
                             // Cycle 76 (w1-fm12): Rule I, only with the internal switch ON.
-                            Some(r) => timing_bound_range(
-                                &targets, &sim.cells, &delays, d, &pairs, &ext, r,
-                            ),
+                            Some(r) => {
+                                let b = timing_bound_range(
+                                    &targets, &sim.cells, &delays, d, &pairs, &ext, r, pdc,
+                                );
+                                if b.is_some() && pdc == Some(true) {
+                                    sr_floor = Some(TIMED_SR_FLOOR_HZ);
+                                }
+                                b
+                            }
                             None => None,
                         })
                         .or_else(|| match &ranges {
@@ -1237,7 +1272,7 @@ fn build_queue_with(
                             // sr >= TIMED_SR_FLOOR_HZ when a metro spaces the resets (recorded in QueuePlan::sr_floor).
                             Some(r) => {
                                 let b = timing_bound_count(
-                                    &targets, &sim.cells, &delays, d, &pairs, &ext, r,
+                                    &targets, &sim.cells, &delays, d, &pairs, &ext, r, pdc,
                                 );
                                 if let Some((_, true)) = b {
                                     sr_floor = Some(TIMED_SR_FLOOR_HZ);
@@ -1250,9 +1285,14 @@ fn build_queue_with(
                         timed.insert(d, b);
                         continue 'proof;
                     }
+                    // Cycle 125: pd mode keeps a counting bound up to the cap (a larger pool, as Pd has no limit).
+                    if pd_mode && hi[d] <= PD_DELAY_SLOTS_MAX {
+                        wide.insert(d);
+                        continue;
+                    }
                 }
                 let n = patch.node(delays[d].origin).expect("delay origin");
-                return Err(cerr(n, QUEUE_SLOTS_REFUSAL));
+                return Err(cerr(n, slots_refusal));
             }
             if hi == bound {
                 converged = true;
@@ -1263,15 +1303,21 @@ fn build_queue_with(
         break;
     }
     if !converged {
-        return Err(format!("control: {}", QUEUE_SLOTS_REFUSAL));
+        return Err(format!("control: {}", slots_refusal));
     }
     for (d, b) in bound.iter().enumerate() {
         delays[d].bound = *b;
+        delays[d].slots = delay_slot_count(*b, pd_mode) as u32;
         // Cycle 108 (w2-pipebang): Pd flushes a pipe newest first (`x_time.c:618-621`, a LIFO hang list); the
         // queue's Flush walks the slots, which is the same order only while at most one message is pending.
         if pd_pipe.contains(&(d as u32)) && delays[d].flushed && *b > 1 {
             let n = patch.node(delays[d].origin).expect("delay origin");
             return Err(cerr(n, PD_PIPE_FLUSH_REFUSAL));
+        }
+        // Cycle 125: the counting walk dispatches a flush 8 times (pend_walk), so a flushed delay keeps 8 slots.
+        if delays[d].flushed && *b > HV_DELAY_SLOTS as u32 {
+            let n = patch.node(delays[d].origin).expect("delay origin");
+            return Err(cerr(n, slots_refusal));
         }
     }
     let nflush = delays.iter().filter(|d| d.flushed).count();
@@ -1282,7 +1328,9 @@ fn build_queue_with(
     };
     // Cycle 64: one node per env~ (at most one of its messages is pending: it is stamped at or before the next
     // frame and dispatched before that frame's signal, [Q2], so the next window cannot complete first).
-    let capacity = (HV_DELAY_SLOTS * nd + 1 + nflush) as u32
+    // Cycle 125: one node per slot (8 per delay in hvcc mode; a pd-mode pool sized to its bound).
+    let nslots: usize = delays.iter().map(|d| d.slots as usize).sum();
+    let capacity = (nslots + 1 + nflush) as u32
         + host_nodes
         + envs.len() as u32
         + snaps.len() as u32
