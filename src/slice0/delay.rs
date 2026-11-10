@@ -1601,3 +1601,6 @@ mod pddelay_cycle105_tests;
 // Cycle 117 (w1-pdvd, D2): Pd's delay-read order in sub-canvases and Pd's vd~ / delread4~.
 #[cfg(test)]
 mod pdvd_cycle117_tests;
+// Cycle 123 (w3-adcorder, R1): an adc~ in Pd's delay-read order.
+#[cfg(test)]
+mod pdadc_cycle123_tests;
