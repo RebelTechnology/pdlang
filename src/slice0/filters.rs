@@ -30,6 +30,19 @@ pub(super) fn bp_args(node: &pdparse::Node) -> Result<(f32, f32), String> {
 // `fb * -1.0` deliberately mirrors hvcc's control `* -1` (f32 multiply).
 #[allow(clippy::neg_multiply)]
 pub(super) fn biquad_args(node: &pdparse::Node) -> Result<(f32, f32, f32, f32, f32), String> {
+    biquad_args_mode(node, false)
+}
+
+/// [`biquad_args`] for a compatibility mode (cycle 132, pdref cause D). In hvcc
+/// mode (`follows_pd == false`) a missing ff1 (`$3`) is hvcc's `@hv_arg`
+/// default 1. In libpd / pdlang mode it is 0: Pd's `sigbiquad_list` reads every
+/// coefficient with `atom_getfloatarg`, which gives 0 for a missing atom. The
+/// other defaults are 0 in every mode, and validation is the same.
+#[allow(clippy::neg_multiply)]
+pub(super) fn biquad_args_mode(
+    node: &pdparse::Node,
+    follows_pd: bool,
+) -> Result<(f32, f32, f32, f32, f32), String> {
     if node.args.len() > 5 {
         return Err(format!(
             "biquad~ (node {}) has {} creation args; hvcc's biquad~ takes five (fb1 fb2 ff1 ff2 \
@@ -52,7 +65,8 @@ pub(super) fn biquad_args(node: &pdparse::Node) -> Result<(f32, f32, f32, f32, f
         }
     };
     let (fb1, fb2) = (arg(0, 0.0)?, arg(1, 0.0)?);
-    let (ff1, ff2, ff3) = (arg(2, 1.0)?, arg(3, 0.0)?, arg(4, 0.0)?);
+    let ff1_default = if follows_pd { 0.0 } else { 1.0 };
+    let (ff1, ff2, ff3) = (arg(2, ff1_default)?, arg(3, 0.0)?, arg(4, 0.0)?);
     Ok((ff1, ff2, ff3, fb1 * -1.0, fb2 * -1.0))
 }
 

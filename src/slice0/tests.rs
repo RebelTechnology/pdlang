@@ -5403,6 +5403,44 @@ fn biquad_args_map_like_hvcc() {
     );
 }
 
+/// Cycle 132 (pdref cause D): in pd modes a missing biquad~ coefficient is 0
+/// (Pd's `sigbiquad_list` uses `atom_getfloatarg`), so a missing ff1 gives
+/// b0 = 0; hvcc mode keeps the `@hv_arg` default 1, and `biquad_args` (the
+/// validation entry point) is the hvcc mapping unchanged.
+#[test]
+fn biquad_args_mode_pd_default_zero_hvcc_unchanged() {
+    for (args, hv_b0, pd_b0) in [
+        ("", 1.0f32, 0.0f32),
+        (" 1.2 -0.5", 1.0, 0.0),
+        (" 1.2 -0.5 0.3", 0.3, 0.3),
+        (" 1.2 -0.5 0.3 0.2 0.1", 0.3, 0.3),
+    ] {
+        let p = pdparse::parse_patch_hvcc(&biquad_pd(args)).unwrap();
+        let n = p.nodes.iter().find(|n| n.name == "biquad~").unwrap();
+        let hv = biquad_args_mode(n, false).unwrap();
+        let pd = biquad_args_mode(n, true).unwrap();
+        assert_eq!(
+            biquad_args(n).unwrap(),
+            hv,
+            "args {:?}: biquad_args = hvcc mapping",
+            args
+        );
+        assert_eq!(hv.0, hv_b0, "args {:?}: hvcc b0", args);
+        assert_eq!(pd.0.to_bits(), pd_b0.to_bits(), "args {:?}: pd b0", args);
+        // b1, b2, a1, a2 are the same in both modes (bit for bit, -0.0 kept).
+        let bits = |t: (f32, f32, f32, f32, f32)| {
+            [t.1.to_bits(), t.2.to_bits(), t.3.to_bits(), t.4.to_bits()]
+        };
+        assert_eq!(bits(hv), bits(pd), "args {:?}: b1 b2 a1 a2", args);
+    }
+    let p = pdparse::parse_patch_hvcc(&biquad_pd(" 1 2 3 4 5 6")).unwrap();
+    let n = p.nodes.iter().find(|n| n.name == "biquad~").unwrap();
+    assert!(
+        biquad_args_mode(n, true).is_err(),
+        "six args stay an error in pd modes"
+    );
+}
+
 /// biquad~ JIT (render AND ctx, irregular partition) is bit-exact vs a Rust
 /// op-for-op mirror of `__hv_biquad_k_f` with the folded coefficients, over
 /// 4 blocks; a per-block state reset is detected. The IR has the bp~
