@@ -239,7 +239,9 @@ impl<'a> QSim<'a> {
                     m.name == "floatatom" || (m.name == "msg" && m.body.len() <= 1)
                 }
                 NodeKind::Object => {
-                    binop_of(&m.name).is_some()
+                    // `f` / `float` / a number box expand to `__var`, which Pd's class sends as one float.
+                    [HV_VAR, HV_CAST_B, HV_FLOOR, HV_CEIL].contains(&m.name.as_str())
+                        || binop_of(&m.name).is_some()
                         || unop_of(&m.name).is_some()
                         || float_obj_value(m).is_some()
                         || FLOAT_ONLY.contains(&m.name.as_str())
