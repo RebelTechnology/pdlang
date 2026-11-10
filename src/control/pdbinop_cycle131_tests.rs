@@ -69,6 +69,12 @@ fn k0(op: BinOp) -> f32 {
     }
 }
 
+/// Cycle 133 (w1-pdbinop): the pd-mode op and creation k (`pd_binop`; Pd's `atan2_new` starts with f2 = 0).
+fn pd_op_k0(op: BinOp) -> (BinOp, f32) {
+    let k = if op == BinOp::Atan2 { 0.0 } else { k0(op) };
+    (pd_binop(op, true), k)
+}
+
 fn same(a: f32, b: f32) -> bool {
     a.to_bits() == b.to_bits()
 }
@@ -88,9 +94,10 @@ fn static_binop_body(obj: &str) -> String {
 #[test]
 fn static_bang_sends_f1_op_f2() {
     for (obj, op) in KINDS {
+        let (op, k) = pd_op_k0(op);
         let want = [
-            binop_eval_raw(op, 0.0, k0(op)).unwrap(),
-            binop_eval_raw(op, 7.0, k0(op)).unwrap(),
+            binop_eval_raw(op, 0.0, k).unwrap(),
+            binop_eval_raw(op, 7.0, k).unwrap(),
             binop_eval_raw(op, 7.0, 3.0).unwrap(),
         ];
         for m in PD_MODES {
@@ -127,10 +134,11 @@ fn queue_binop_body(obj: &str) -> String {
 #[test]
 fn queue_bang_sends_f1_op_f2() {
     for (obj, op) in KINDS {
+        let (op, k_0) = pd_op_k0(op);
         for m in PD_MODES {
             let got = queue_prints(&pp(&queue_binop_body(obj), m), 20);
             assert!(got.len() >= 30, "{} {:?}: {}", obj, m, got.len());
-            let mut k = k0(op);
+            let mut k = k_0;
             for (i, pair) in got.chunks(2).enumerate() {
                 if pair.len() < 2 {
                     break;
