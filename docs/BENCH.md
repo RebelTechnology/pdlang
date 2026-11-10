@@ -1020,3 +1020,43 @@ FMII is refused in libpd / pdlang mode on master and the branch alike (a host-pa
   O(N) pop scan and unrolled first-free chains are gone. FMV, with the fewest queue nodes, moves inside its spread.
 - D3: 22 of 23 rows read yes in the gate run; `speed/test-15-obj-lop` (hvcc IR identical to master) read 1.001, and
   on a 21-round re-run 0.999 on the branch and 1.000 on master: the same tie as in cycles 115, 116 and 121.
+
+## pdlang mode's queue on an integer sample clock (cycle 123, B115 part 2b-i)
+
+pdlang mode's run-time queue keeps its times as i64 counts of 2^-24 samples instead of Pd's f64 time (deviation
+`sample-clock`, docs/DESIGN-compat.md). libpd and hvcc mode are unchanged (IR identical). Full method, the rules
+compared and the logs: `harness/evidence/pdclock-cycle123/RESULTS.md`.
+
+### Commands
+
+    ci/container.sh run python3 harness/evidence/pdqueue-cycle122/bench_acid.py --base $M --new $B --out DIR --rounds 11
+    ci/container.sh run sh harness/evidence/pdclock-cycle123/mca.sh pdlang $M $B DIR
+    ci/container.sh run python3 harness/bench_fm.py --bin <pdlang> --rounds 5
+
+### ACID_Groovebox, pdlang mode, master -> branch
+
+| | ns/sample K=0 | K=64 | ns per host message K=8 / 64 | thumbv7em .text | ctx bytes |
+|---|---|---|---|---|---|
+| native x86-64 | 41.45 -> 41.42 | 63.43 -> 68.21 | 22.5 / 22.0 -> 27.3 / 26.8 | 11560 -> 11700 | 8752 -> 8752 |
+
+thumbv7em static counts (`llc -O2 -mcpu=cortex-m4`): `pdlang_q_ins` 124 -> 96 instructions and 7 -> 0 soft-double
+calls (6 `__aeabi_dcmple`, 1 `__aeabi_dcmplt` gone: one per pending node walked); `pdlang_send_message` 316 -> 313,
+`dadd` / `dcmplt` / `dmul` -> one `__aeabi_d2f` (the API's double delay); `pdlang_process` loses its `dcmplt` (the pop
+test) and one `dadd` (the tick end) and grows 1117 -> 1197 instructions (each delay site's inlined conversion).
+
+### FascinationMachine, pdlang mode, master -> branch
+
+| row | ns/sample | thumbv7em .text |
+|---|---|---|
+| FMI | 49.12 -> 49.23 | 24986 -> 25046 |
+| FMIII | 62.47 -> 62.49 | 24698 -> 24746 |
+| FMIV | 53.40 -> 53.20 | 27434 -> 26826 |
+| FMV | 110.34 -> 110.63 | 15946 -> 15798 |
+
+### Readings (measurements only)
+
+- Native x86-64 has a double FPU: K = 0 and FascinationMachine are unchanged within spread, and a host message costs
+  about 5 ns more (f32 conversion and `d2f` in place of one double multiply and add).
+- On thumbv7em the queue path calls no soft-double helper any more (static counts above); on-device cycles are not
+  measured here.
+- `.text`: ACID +140 B, FMI +60 B, FMIII +48 B, FMIV -608 B, FMV -148 B; ctx sizes unchanged.
