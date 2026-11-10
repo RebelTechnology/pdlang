@@ -85,7 +85,23 @@ pub(super) enum FilterKind {
     /// once per block, d_osc.h:185-188). `FilterInstance::vc[0]` is the creation q (no clamp, d_osc.c:308-321) and
     /// `k` is Pd's `c_isr = 6.28318f / sr` (d_osc.c:332); a queue-driven q's cell 0 holds the q sigvcf_ft1 stored.
     PdVcf,
+    /// Cycle 122 (w2-pdlop, D2): `lop~ <f>` under `-fcompat=libpd` / `pdlang`: Pd 0.56-5's `siglop_perf_scalar`
+    /// (d_filter.c:170-196, `Signal::RPole`): `last = coef * in + (1 - coef) * last`, the `PD_BIGORSMALL` flush of
+    /// `last` after each 64-sample block. One slot of [`PD_FILT_WORDS`] words: `last` (`ym_ptr`) and the sample
+    /// count in Pd's block. A constant cutoff's `k` is `coef` and `g` is `1 - coef`; a queue-driven one's `k` is
+    /// `x_conversion` and its cutoff (the scalar inlet's value) is read from the queue's cell every sample.
+    PdLop,
+    /// Cycle 122 (w2-pdlop): `hip~ <f>` under `-fcompat=libpd` / `pdlang`: Pd 0.56-5's `sighip_ft1` /
+    /// `sighip_perform` (d_filter.c:38-111, `Signal::HipGain` straight on the input): `new = in + coef * last`,
+    /// `out = normal * (new - last)`, the block-end flush, and `out = in` with `last = 0` when `coef >= 1`.
+    /// The [`PD_FILT_WORDS`] slot of `PdLop`. A constant cutoff's `k` is `coef` and `g` is `normal`; a queue-driven
+    /// one's `k` is Pd's `x_sr` (f32).
+    PdHip,
 }
+
+/// Cycle 122 (w2-pdlop): the words of a pd-mode `lop~` / `hip~` slot: 0 = `last` (f32), 1 = the sample count in
+/// Pd's 64-sample block (i32, 0..63).
+pub(super) const PD_FILT_WORDS: usize = 2;
 
 impl FilterKind {
     /// The lop~ / hip~ / bp~ composites with init-time coefficients (cycles

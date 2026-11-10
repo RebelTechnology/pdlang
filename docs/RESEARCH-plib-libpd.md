@@ -34,6 +34,10 @@ the shared audio input) and compares audio and the print / host-send trace. Resu
    `lopx` (Pd's lop~ written as `[*~ C] -> [rpole~]`, Pd's render byte-identical): Jet_Engine 67.08 -> 152.55 dB,
    Flanjoe 51.55 -> 142.48 dB. Liches_Brew_v1 (3 lop~s; the variant is then refused for an unrelated `snapshot~` order
    proof), Fascination_I and Fascination_III (`lop~ 3000` with a cutoff into inlet 1, and `lop~ 3`) are not measured.
+   **Fixed in cycle 122 (w2-pdlop):** libpd / pdlang mode use Pd's lop~ and hip~ (`FilterKind::PdLop` / `PdHip`):
+   p2, p3, p5, p6, p8 ch0 inf in both modes; driven, libpd mode: Jet_Engine 152.55, Flanjoe 142.48, Fascination_III
+   79.34, Fascination_I 4.70 and Liches_Brew_v1 -3.40 dB (other causes); pdlang mode Jet_Engine 125.24 (`osc-1word`).
+   Evidence: `harness/evidence/pdlop-cycle122/RESULTS.md`.
 3. **`osc~` with a message-driven frequency is not Pd's (1 pinned).** A float into `osc~`'s left inlet (a scalar signal
    in Pd, `CLASS_MAINSIGNALIN`, d_osc.c:282) gives 90.94 dB at unit amplitude in both modes (p10: from sample 38, before
    any change of frequency, growing to 4.6e-05); `osc~ 440` is inf. grstlzr scales such an LFO by 10000 into a `vcf~`
@@ -61,7 +65,7 @@ frequency and phase reset by host message or by an in-patch `metro` (p11, p12).
 
 ## Proposed fixes (one engineer task each)
 
-1. Pd's `lop~` in libpd / pdlang mode: `siglop_perf_scalar` and `siglop_perf_vector` exactly (the float conversion
+1. (Done in cycle 122, with `hip~`; the signal-cutoff form stays refused, see cause 2.) Pd's `lop~` in libpd / pdlang mode: `siglop_perf_scalar` and `siglop_perf_vector` exactly (the float conversion
    factor, clamp, `coef * in + (1 - coef) * last`, the block-end flush), as the `-ffast-math` libpd.a computes it; hvcc
    mode unchanged (C3). Gate: p5, p6, p8 inf; Jet_Engine and Flanjoe >= 140 dB driven; then re-measure Liches_Brew_v1 and
    Fascination_I / III. Probably also `hip~` (check against `sighip_perform` while there).

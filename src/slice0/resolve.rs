@@ -727,18 +727,23 @@ pub(super) fn resolve_edge(
             // $1 = cutoff fc, default 22050 (hvcc `@hv_arg $1 fc float 22050`); a
             // non-numeric arg is a hard error (C6). hvcc's fc is a C `float`
             // (`cVar_init_f(.., <fc>f)`), so round through f32.
+            // Cycle 122 (w2-pdlop, D2): under -fcompat=libpd / pdlang, Pd's own lop~ (`FilterKind::PdLop`): its
+            // cutoff is the A_DEFFLOAT creation arg, default 0 (d_filter.c:155-163, 237-238).
+            let pd = patch.compat.follows_pd();
             let fc = match src.args.first() {
+                None if pd => 0.0f32,
                 None => 22050.0f32,
                 Some(a) => arg_f32(a.as_num().ok_or_else(|| {
                     format!("lop~ (node {}) cutoff arg is not a number", src.index)
                 })?),
             };
+            let kind = if pd { FilterKind::PdLop } else { FilterKind::Lop };
             let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
             // One f32 state slot per lop~ node, interned in first-encounter order.
             let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
                 Some(i) => i,
                 None => {
-                    lops_order.push((src.index, fc, FilterKind::Lop));
+                    lops_order.push((src.index, fc, kind));
                     lops_order.len() - 1
                 }
             };
@@ -785,6 +790,18 @@ pub(super) fn resolve_edge(
                 })?),
             };
             let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
+            if patch.compat.follows_pd() {
+                // Cycle 122 (w2-pdlop): under -fcompat=libpd / pdlang, Pd's own hip~ (`FilterKind::PdHip`), one
+                // kernel on the input (eval.rs `Signal::HipGain`); the cutoff default is 0 as in hvcc.
+                let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
+                    Some(i) => i,
+                    None => {
+                        lops_order.push((src.index, fc, FilterKind::PdHip));
+                        lops_order.len() - 1
+                    }
+                };
+                return Ok(Signal::HipGain(src.index, slot, Box::new(input)));
+            }
             // One filter slot (RPole ym + Del1 x1) per hip~, first-encounter order,
             // shared with lop~'s slot table (centralised state allocation, R13).
             let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
