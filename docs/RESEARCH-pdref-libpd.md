@@ -20,9 +20,9 @@ with a Pd-equivalent variant (a byte-identical Pd render) that pdlang matches at
 
 | Cause | Rows (libpd mode) | What Pd does | Where pdlang differs |
 |---|---|---|---|
-| A. `vd~` / `delread4~` last-sample band | j20_clampboth, j20_clampboth@44100/37/300, v3_mod, v3_mod@96000/64/500, v9_mulin | for `delsamps` in `[limit - 1, limit)` (`limit = c_n - 64`) its 4-point window reads its block-written `c_n`-sample ring | per-sample ring of `c_n + 1`: `src/slice0/delay.rs:628-629` (`pd_cap_at`), read in `pd_vd_ir` `src/slice0/delay.rs:842`, ring index `:891`; known limit in the doc comment `:839` |
-| B. Duplicate `s~` / `catch~` name | tc8, slice0_TEST_SR_MULTISEND_PD | "multiply defined": `throw~` feeds only the first-created `catch~`, `r~` reads only the first-created `s~` | hvcc's rule kept: every `catch~` sums every `throw~` (`pd_reads`, `src/slice0/sendrecv.rs:291`, `ReadKind::Mix` `:225`); an `r~` with 2 `s~` sums both (`ReadKind::Sum2`, `:250-251`, skipped by `pd_reads` at `:306`) |
-| C. Fan-in sum order | k1_cancel_order_a | adds each source into the inlet when the DSP sort schedules it (newest-created source first) | hvcc's connection-order left fold in every mode: `src/slice0/resolve.rs:58` (`InletOrder`, `src/slice0/plans.rs:155`) |
+| A. `vd~` / `delread4~` last-sample band (**done, cycle 132**) | j20_clampboth, j20_clampboth@44100/37/300, v3_mod, v3_mod@96000/64/500, v9_mulin | for `delsamps` in `[limit - 1, limit)` (`limit = c_n - 64`) its 4-point window reads its block-written `c_n`-sample ring | per-sample ring of `c_n + 1`: `src/slice0/delay.rs:628-629` (`pd_cap_at`), read in `pd_vd_ir` `src/slice0/delay.rs:842`, ring index `:891`; known limit in the doc comment `:839` |
+| B. Duplicate `s~` / `catch~` name (**done, cycle 132**) | tc8, slice0_TEST_SR_MULTISEND_PD | "multiply defined": `throw~` feeds only the first-created `catch~`, `r~` reads only the first-created `s~` | hvcc's rule kept: every `catch~` sums every `throw~` (`pd_reads`, `src/slice0/sendrecv.rs:291`, `ReadKind::Mix` `:225`); an `r~` with 2 `s~` sums both (`ReadKind::Sum2`, `:250-251`, skipped by `pd_reads` at `:306`) |
+| C. Fan-in sum order (**done, cycles 132-133**) | k1_cancel_order_a | adds each source into the inlet when the DSP sort schedules it (newest-created source first) | hvcc's connection-order left fold in every mode: `src/slice0/resolve.rs:58` (`InletOrder`, `src/slice0/plans.rs:155`) |
 | D. `biquad~` default ff1 (**done, cycle 132**) | q_bq3_cascade_partial | a missing coefficient is 0 (`atom_getfloatarg`) | was: ff1 defaulted to hvcc's 1 in every mode. Now `biquad_args_mode` (`src/slice0/filters.rs`) gives 0 in pd modes, called from `src/slice0/build.rs`; hvcc mode keeps 1 |
 
 Notes:
@@ -36,6 +36,20 @@ Notes:
   B105 does not name them).
 - C: `pd_dsp_order` (`src/slice0/delay.rs:536`) already gives Pd's sort for a flat patch. A patch it refuses (sub-patches,
   unknown classes) keeps today's order.
+- A (done, cycle 132, w4-pdvdband, `harness/evidence/pdvdband-cycle132/RESULTS.md`): the pd-mode ring holds `c_n + 2`
+  samples, and with the reader first a window sample `c_n` or more behind Pd's write pointer reads the newer sample, as
+  Pd's `c_n`-sample ring does. All 5 rows are inf in libpd mode. In pdlang mode v9_mulin is inf and v3_mod /
+  v3_mod@96000 are inf on the left; what remains on j20 x2 and the v3_mod right channels is `osc-1word` (inf without
+  it), below K5's 80 dB. Not fixed: the writer-first band at tick 0 (probe a10), where Pd reads a sample 63 ahead.
+- B (done, cycle 132, w2-pdsigdup, `harness/evidence/pdsigdup-cycle132/RESULTS.md`): a duplicate `s~` / `catch~` name
+  binds the first-created object in libpd and pdlang mode (`SendRecvPlan::pd_reads`, `ReadKind::Zero`). tc8 and
+  slice0_TEST_SR_MULTISEND_PD are inf in both modes; probes b1-b6 inf.
+- C (done, cycle 132 w2-pdsigdup and cycle 133 w2-pdsnapfanin, `harness/evidence/pdsigdup-cycle132/RESULTS.md`,
+  `harness/evidence/pdsnapfanin-cycle133/RESULTS.md`): a signal fan-in is the left fold in `pd_dsp_order` in libpd and
+  pdlang mode (`resolve_fanin` / `pd_fanin_order`, identity binops included). k1_cancel_order_a is inf in both modes
+  (o2_fanin3 and d4_dac21_fanin moved 148 dB -> inf); probes c1-c3 inf. Cycle 133 added the fan-in into a queue-lowered
+  `snapshot~` / `threshold~` / `env~` (probe l1 -inf -> inf) and `pd_dsp_order` for sub-patches and abstractions (each
+  canvas sorted on its own, a sub-canvas's chain added where its box is scheduled; probes n1-n8 inf).
 - D (done, cycle 132, `harness/evidence/pdbiquad-cycle132/RESULTS.md`): q_bq3_cascade_partial -inf -> 136.28 dB in both
   pd modes (left channel -inf -> inf, right 136.28 unchanged); probes d0-d2's left channel -inf -> inf, d3 and d0's right
   unchanged. No other pdref row moved in either mode, and hvcc mode's IR is identical on the 31 `biquad~` rows.
@@ -51,9 +65,9 @@ its probes in `harness/evidence/pdreflow-cycle131/probes/` (a9/a10, b1-b6, c1-c3
 | Fix | Files | Clears (libpd mode; pdlang mode the same up to `osc-1word`) | Size |
 |---|---|---|---|
 | D (done, cycle 132) | `src/slice0/filters.rs` (mode-dependent ff1 default), `src/slice0/build.rs` (its one call site, :1396) | 1 row | smallest |
-| B | `src/slice0/sendrecv.rs` (`pd_reads`: first-created `s~` / `catch~` per name; the rest read silence) | 2 rows | small |
-| C | `src/slice0/resolve.rs` (`resolve_fanin`: in pd modes, order the fan-in by `pd_dsp_order`, which it only calls) | 1 row | small |
-| A | `src/slice0/delay.rs` (`pd_vd_ir`: Pd's ring read for `delsamps` in `[limit - 1, limit)`) | 5 rows (pdlang: v3_mod@96000 and v9 to inf, j20 x2 and v3_mod to their `osc-1word` level) | largest |
+| B (done, cycle 132) | `src/slice0/sendrecv.rs` (`pd_reads`: first-created `s~` / `catch~` per name; the rest read silence) | 2 rows | small |
+| C (done, cycles 132-133) | `src/slice0/resolve.rs` (`resolve_fanin`: in pd modes, order the fan-in by `pd_dsp_order`, which it only calls) | 1 row | small |
+| A (done, cycle 132) | `src/slice0/delay.rs` (`pd_vd_ir`: Pd's ring read for `delsamps` in `[limit - 1, limit)`) | 5 rows (pdlang: v3_mod@96000 and v9 to inf, j20 x2 and v3_mod to their `osc-1word` level) | largest |
 
 **All four can run in parallel** when A stays inside `delay.rs`, because their files are then disjoint. If A has to change
 the ring's capacity, which `build.rs` allocates, it shares `build.rs` with D: then run D first (a one-line change) and A
