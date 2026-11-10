@@ -383,6 +383,7 @@ fn pd_filter_scalar(n: &Node, k: usize) -> Option<f64> {
 ///   `sig~` as any other;
 /// * an inlet that also has a signal connection ignores the float in Pd (probes s2 / s3, no console line):
 ///   its control edges are dropped (with the message chain that only fed them), with one warning per object.
+///
 /// Every other object, and hvcc mode, is unchanged.
 fn pd_filter_scalar_inlets(patch: &Patch) -> (Patch, Vec<String>) {
     let ctl_src = |i: usize| {

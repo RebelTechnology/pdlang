@@ -890,8 +890,7 @@ pub fn vcf_q_values(q: f32) -> [f32; 3] {
 
 /// Cycle 134 (w1-pdfiltcoef): Pd 0.56-5's `sigbiquad_list` (libpd.a d_filter.o, harness/evidence/pdfiltcoef-cycle134
 /// RESULTS.md section 1) on `[fb1 fb2 ff1 ff2 ff3]` (each `atom_getfloatarg`: a missing or symbol atom is 0), in f32:
-/// `d = fb1 * fb1 + 4 * fb2`; stable when `d < 0` and `fb2 >= -1`, or (`d` not below 0) `fb1 <= 2` (NaN passes this
-/// one), `fb1 >= -2`, `fb1 + fb2 <= 1` and `fb1 - fb2 >= -1`; an unstable list sets ALL FIVE coefficients to 0.
+/// `d = fb1 * fb1 + 4 * fb2`; stable when `d < 0` and `fb2 >= -1`, or (`d` not below 0) `fb1 <= 2`, `fb1 >= -2`, `fb1 + fb2 <= 1` and `fb1 - fb2 >= -1`; an unstable list sets ALL FIVE coefficients to 0.
 /// Returns the stored `[fb1 fb2 ff1 ff2 ff3]`.
 pub fn pd_biquad_list(v: [f32; 5]) -> [f32; 5] {
     if pd_biquad_stable(v[0], v[1]) {
@@ -913,7 +912,8 @@ pub fn pd_biquad_stable(fb1: f32, fb2: f32) -> bool {
     if d < 0.0 {
         fb2 >= -1.0
     } else {
-        !(fb1 > 2.0) && fb1 >= -2.0 && fb1 + fb2 <= 1.0 && fb1 - fb2 >= -1.0
+        // libpd.a tests `!(fb1 > 2)`, true for a NaN fb1; `fb1 >= -2` is false for it, so `<=` is the same test.
+        (-2.0..=2.0).contains(&fb1) && fb1 + fb2 <= 1.0 && fb1 - fb2 >= -1.0
     }
 }
 
