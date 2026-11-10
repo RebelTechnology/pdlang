@@ -35,6 +35,14 @@ pub(super) enum ReadKind {
     /// `(throw~ node, delayed)`: `delayed` iff the read of that throw's var is
     /// scheduled before its write (same rule as `Delayed`, per var).
     Mix(Vec<(usize, bool)>),
+    /// Cycle 125 (libpd / pdlang mode only, `SendRecvPlan::pd_reads`): Pd's DSP sort reaches the `r~` / `catch~`
+    /// before its writer, so it reads the writer's input of 64 samples earlier (the previous block; zero in the
+    /// first block). Payload: the `s~` / `throw~` node. Lowered as a 64-sample ring per writer (`blocks`).
+    Block(usize),
+    /// Cycle 125 (libpd / pdlang mode only): a `catch~` with >= 2 connected `throw~`: Pd's catch~ buffer, the left
+    /// fold `(t0 + t1) + ..` of the throws in the order they add into it (those Pd sorts after the catch~, from
+    /// the previous block, then those sorted before it). Each element is `(throw~ node, previous block)`.
+    PdSum(Vec<(usize, bool)>),
     /// Not lowerable (honest hard error when the `r~` is reached, C6).
     Error(String),
 }
@@ -74,6 +82,10 @@ pub(super) struct SendRecvPlan {
     /// whose input is stored into the slot at the end of every sample. Interned
     /// lazily during resolution so an unreachable delayed `r~` costs nothing.
     pub(super) vars: std::cell::RefCell<Vec<usize>>,
+    /// Cycle 125 (libpd / pdlang mode): interned 64-sample block rings, first-encounter order: the `s~` / `throw~`
+    /// node whose input is stored into the ring at the end of every sample (read 64 samples later). Empty in hvcc
+    /// mode and for every patch without a previous-block read, so no other IR changes.
+    pub(super) blocks: std::cell::RefCell<Vec<usize>>,
     /// hvcc's effective per-inlet signal-connection order (cycle 25, R18): the
     /// order `cascade_expansion` folds a fan-in in. Built with the plan because
     /// hvcc's `remap_send_receive` is one of the steps that permutes it.

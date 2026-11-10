@@ -1481,6 +1481,31 @@ pub(super) fn resolve_edge(
                     Ok(Signal::Add(src.index, Box::new(a), BinRight::Signal(Box::new(b))))
                 }
                 Some(ReadKind::Delayed(s)) => Ok(Signal::VarRead(src.index, srp.var_slot(*s))),
+                // Cycle 125 (pd modes): the writer's previous block, pre-seeded at the sample start like `Delayed`.
+                Some(ReadKind::Block(s)) => Ok(Signal::VarRead(src.index, srp.block_slot(*s))),
+                Some(ReadKind::PdSum(elems)) => {
+                    // Pd's catch~ buffer: the left fold of the throws in the order they add into it.
+                    let mut vals: Vec<Signal> = Vec::new();
+                    for (i, (s, prev)) in elems.iter().enumerate() {
+                        vals.push(if *prev {
+                            Signal::VarRead(catch_elem_key(src.index, 2 * i), srp.block_slot(*s))
+                        } else {
+                            resolve_signal(patch, *s, 0, oscs_order, lops_order, noises_order, srp)?
+                        });
+                    }
+                    let n = vals.len();
+                    let mut it = vals.into_iter();
+                    let mut acc = it.next().expect("PdSum has >= 2 elements");
+                    for (j, v) in it.enumerate() {
+                        let key = if j + 2 == n {
+                            src.index
+                        } else {
+                            catch_elem_key(src.index, 2 * (j + 1) + 1)
+                        };
+                        acc = Signal::Add(key, Box::new(acc), BinRight::Signal(Box::new(v)));
+                    }
+                    Ok(acc)
+                }
                 Some(ReadKind::Error(msg)) => Err(msg.clone()),
                 None => Err(format!(
                     "{} (node {}) was not planned (internal error)",
