@@ -155,8 +155,12 @@ are the targets.
    `src/control/sim.rs` `binop` (line 145) and `src/control/qsim.rs` `binop` (line 1405), the left cell in the
    stateful sets (`src/control/plan.rs:943`, `src/control/build_queue.rs:583`). Gate: probe f1; Filtremolo >= 147 /
    118 dB, 5_oscillator >= 147 / 102 dB.
+   **Done (cycle 131, w1-pdbinoptrig):** probe f1 line-exact in both modes; Filtremolo 5.35 -> 147.62 libpd / 118.32
+   pdlang, 5_oscillator 19.24 -> 147.03 / 102.12 dB (`harness/evidence/pdbinop-cycle131/RESULTS.md`).
 10. (cause 9, 1 row) A non-float message into `[trigger]` sends 0 from an `f` outlet: `src/control/sim.rs` and
     `src/control/qsim.rs` (`Cast::F`, lines ~1281 / ~1279). Gate: probe a1; _LICH_ADSR_envelope inf.
+    **Done (cycle 131, w1-pdbinoptrig):** probes a1 and a2 line-exact in both modes; _LICH_ADSR_envelope -7.32 -> inf
+    in both modes (`harness/evidence/pdbinop-cycle131/RESULTS.md`).
 11. (cause 12, 1 row) An init GUI starts at its saved value and sends its current value at load:
     `src/control/desugar.rs` `lower_iemgui_init` (line 1180) and `src/control/iemguiinit_cycle120_tests.rs`. Gate:
     probe t1; Liches_Brew_v1 >= 113 dB libpd, >= 87 dB pdlang (`osc-1word`, K5); the cycle-120 iemgui probes unchanged.

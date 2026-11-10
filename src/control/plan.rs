@@ -1041,6 +1041,7 @@ impl ControlPlan {
             seq_origin,
             binop_k: HashMap::new(),
             binop_stateful,
+            pd_binop_f1: HashMap::new(),
             var_val: HashMap::new(),
             if_k: HashMap::new(),
             pack_vals: HashMap::new(),

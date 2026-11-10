@@ -593,6 +593,31 @@ fn build_queue_with(
         })
         .map(|(n, _)| n.index)
         .collect();
+    // Cycle 131 (w1-pdbinoptrig): libpd / pdlang mode, the binops whose left inlet may get a bang (Pd's
+    // `binop1_bang` sends `f1 op f2`): a control edge into inlet 0 from anything but a binop or unop outlet (which
+    // only send floats). Only these keep an `x_f1` cell; hvcc mode has none (a bang is ignored, C3).
+    let pd_f1: HashSet<usize> = if p.compat.follows_pd() {
+        out.iter()
+            .filter(|((src, _), _)| {
+                p.node(*src)
+                    .map(|s| {
+                        s.kind != NodeKind::Object
+                            || (binop_of(&s.name).is_none() && unop_of(&s.name).is_none())
+                    })
+                    .unwrap_or(true)
+            })
+            .flat_map(|(_, d)| d.iter())
+            .filter(|(d, di)| {
+                *di == 0
+                    && p.node(*d)
+                        .map(|x| x.kind == NodeKind::Object && binop_of(&x.name).is_some())
+                        .unwrap_or(false)
+            })
+            .map(|(d, _)| *d)
+            .collect()
+    } else {
+        HashSet::new()
+    };
     let mut delays = Vec::new();
     let mut delay_of = HashMap::new();
     for n in &p.nodes {
@@ -701,6 +726,8 @@ fn build_queue_with(
             param_send: param_send.clone(),
             bus: bus.clone(),
             stateful: stateful.clone(),
+            pd_f1: pd_f1.clone(),
+            pd_f1_cell: HashMap::new(),
             origin: origin.clone(),
             cells: Vec::new(),
             cell_of: HashMap::new(),

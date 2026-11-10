@@ -25,6 +25,10 @@ pub(super) struct QSim<'a> {
     pub(super) param_send: HashMap<usize, u32>,
     pub(super) bus: HashMap<String, Vec<usize>>,
     pub(super) stateful: HashSet<usize>,
+    /// Cycle 131 (w1-pdbinoptrig): libpd / pdlang mode, the binops whose left inlet may get a bang (they keep
+    /// Pd's `x_f1`), and each one's `x_f1` cell once allocated (0 at creation).
+    pub(super) pd_f1: HashSet<usize>,
+    pub(super) pd_f1_cell: HashMap<usize, u32>,
     pub(super) origin: SynOrigin,
     pub(super) cells: Vec<f32>,
     pub(super) cell_of: HashMap<usize, u32>,
@@ -174,6 +178,17 @@ impl<'a> QSim<'a> {
         let c = self.cells.len() as u32;
         self.cells.push(init);
         self.cell_of.insert(node, c);
+        c
+    }
+
+    /// Cycle 131 (w1-pdbinoptrig): a pd-mode binop's `x_f1` cell (0 at creation, Pd's `binop_new`).
+    fn pd_f1_cell(&mut self, node: usize) -> u32 {
+        if let Some(c) = self.pd_f1_cell.get(&node) {
+            return *c;
+        }
+        let c = self.cells.len() as u32;
+        self.cells.push(0.0);
+        self.pd_f1_cell.insert(node, c);
         c
     }
 
@@ -1277,8 +1292,15 @@ impl<'a> QSim<'a> {
                         // Cycle 72: trigger_casts never yields `s` (the queue keeps its refusal).
                         Cast::S => return Err(cerr(n, TRIGGER_S_REFUSAL)),
                         Cast::F => {
-                            if let Some(v) = &first_f {
-                                self.emit(node, k, &[QAtom::F(v.clone())], out, depth)?;
+                            // Cycle 131 (w1-pdbinoptrig): libpd / pdlang mode, Pd's `trigger_list` float outlet
+                            // (`pd_trigger_qf`); hvcc mode sends only a float (C3).
+                            let f = if self.p.compat.follows_pd() {
+                                pd_trigger_qf(msg)
+                            } else {
+                                first_f.clone()
+                            };
+                            if let Some(v) = f {
+                                self.emit(node, k, &[QAtom::F(v)], out, depth)?;
                             }
                         }
                     }
@@ -1413,6 +1435,28 @@ impl<'a> QSim<'a> {
     ) -> Result<(), String> {
         let node = n.index;
         let k0 = binop_arg(n, op)?;
+        // Cycle 131 (w1-pdbinoptrig): libpd / pdlang mode, Pd's `binop1_bang` (x_arithmetic.c): a bang into the
+        // left inlet sends `f1 op f2`; `binop1_float` stores f1 first. Only `pd_f1` binops (a bang can reach
+        // them) keep the f1 cell; hvcc mode ignores the bang (C3).
+        let pdf1 = self.pd_f1.contains(&node);
+        if inlet == 0 && matches!(msg[0], QAtom::Bang) && self.p.compat.follows_pd() {
+            if !pdf1 {
+                return Err(cerr(
+                    n,
+                    "internal: a bang reached a binop's left inlet outside the pd-mode f1 set",
+                ));
+            }
+            let c1 = self.pd_f1_cell(node);
+            let f1 = self.let_(out, QE::Load(c1))?;
+            let k = if self.stateful.contains(&node) {
+                let c = self.cell(node, k0);
+                self.let_(out, QE::Load(c))?
+            } else {
+                QV::K(k0)
+            };
+            let r = self.bin(n, out, op, f1, k)?;
+            return self.emit(node, 0, &[QAtom::F(r)], out, depth);
+        }
         let f0 = match &msg[0] {
             QAtom::F(v) => v.clone(),
             _ => return Ok(()),
@@ -1421,6 +1465,10 @@ impl<'a> QSim<'a> {
             Some(QAtom::F(v)) => Some(v.clone()),
             _ => None,
         };
+        if pdf1 && inlet == 0 {
+            let c1 = self.pd_f1_cell(node);
+            self.push(out, QStmt::Store(c1, f0.clone()))?;
+        }
         if self.stateful.contains(&node) {
             let c = self.cell(node, k0);
             match inlet {
@@ -1736,4 +1784,22 @@ pub(super) fn pend_walk_cap(
         }
     }
     Ok(())
+}
+
+/// Cycle 131 (w1-pdbinoptrig): the run-time form of [`super::sim::pd_trigger_f`]: what a libpd / pdlang-mode
+/// `[trigger]`'s `f` outlet sends for `msg` (`None`: nothing, Pd's `trigger_anything`).
+pub(super) fn pd_trigger_qf(msg: &[QAtom]) -> Option<QV> {
+    let first_f = |rest: &[QAtom]| match rest.first() {
+        Some(QAtom::F(v)) => v.clone(),
+        _ => QV::K(0.0),
+    };
+    match msg.first() {
+        None | Some(QAtom::Bang) => Some(QV::K(0.0)),
+        Some(QAtom::F(v)) => Some(v.clone()),
+        Some(QAtom::Sym(s)) => match s.as_str() {
+            "bang" | "symbol" => Some(QV::K(0.0)),
+            "list" | "float" => Some(first_f(&msg[1..])),
+            _ => None,
+        },
+    }
 }
