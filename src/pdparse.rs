@@ -225,10 +225,9 @@ pub struct Deviation {
 /// Cycle 124 (B115 part 2b-ii): `sample-clock` (cycle 123's clock, now listed): the run-time queue's and the
 /// static schedule's times are i64 counts of 2^-24 samples, and each message is delivered at its own sample
 /// (no 64-sample tick gate; env~ / threshold~ / snapshot~ outputs keep their tick timing).
-/// Cycle 128 (D2, operator rule D-OP5): `fma-fuse`: a `*~` feeding a `+~` is fused into one `llvm.fma`
-/// (one rounding) where hvcc fuses, instead of Pd's two float roundings (libpd mode always splits).
-/// Interim, pending the operator's answer to escalation E3; cycle 127 measured the fused form slower on
-/// Cortex-M4 (llvm-mca 5.0 vs 3.0 cycles), harness/evidence/pdfma-cycle127/RESULTS.md.
+/// Cycle 128 had an interim `fma-fuse` (`*~` -> `+~` fused as hvcc does); cycle 129 removed it (E3
+/// answered, K5 / D-OP5: Pd's split is faster on Cortex-M4, llvm-mca 3.0 vs 5.0 cycles,
+/// harness/evidence/pdfma-cycle127/RESULTS.md), so pdlang mode rounds `*~` then `+~` as Pd does.
 pub const PDLANG_DEVIATIONS: &[Deviation] = &[
     Deviation {
         name: "osc-1word",
@@ -237,10 +236,6 @@ pub const PDLANG_DEVIATIONS: &[Deviation] = &[
     Deviation {
         name: "sample-clock",
         kernel: "control queue / static schedule",
-    },
-    Deviation {
-        name: "fma-fuse",
-        kernel: "*~ -> +~",
     },
 ];
 
@@ -1313,17 +1308,13 @@ mod tests {
                 Deviation {
                     name: "sample-clock",
                     kernel: "control queue / static schedule"
-                },
-                // Cycle 128 (D2): fma-fuse, interim pending E3.
-                Deviation {
-                    name: "fma-fuse",
-                    kernel: "*~ -> +~"
                 }
             ]
         );
-        assert!(CompatMode::Pdlang.deviates("fma-fuse"));
-        assert!(!CompatMode::Libpd.deviates("fma-fuse"));
-        assert!(!CompatMode::Hvcc.deviates("fma-fuse"));
+        // Cycle 129 (E3 answered): fma-fuse removed; no mode deviates by it.
+        for m in [CompatMode::Hvcc, CompatMode::Libpd, CompatMode::Pdlang] {
+            assert!(!m.deviates("fma-fuse"));
+        }
         assert!(CompatMode::Pdlang.deviates("sample-clock"));
         assert!(!CompatMode::Libpd.deviates("sample-clock"));
         assert!(!CompatMode::Hvcc.deviates("sample-clock"));

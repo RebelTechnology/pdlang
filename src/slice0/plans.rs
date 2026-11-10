@@ -498,10 +498,11 @@ impl FmaPlan {
     pub(super) fn build(patch: &Patch, srp: &SendRecvPlan) -> FmaPlan {
         let mut plan = FmaPlan::default();
         // Cycle 127 (D2, w2-pdfma): vanilla Pd has no fma_replacement, no reduce of identity binops and none of the
-        // unverified-hvcc-shape errors: `*~` then `+~` round twice. Only hvcc mode (and pdlang mode while the
-        // `fma-fuse` deviation is listed) replays hvcc here. `+~ 0` / `*~ 1` are exact, so leaving them is output-safe.
-        // Cycle 128 (D-OP5): pdlang mode lists `fma-fuse` (interim, pending E3), so only libpd mode splits.
-        if patch.compat.follows_pd() && !patch.compat.deviates("fma-fuse") {
+        // unverified-hvcc-shape errors: `*~` then `+~` round twice. Only hvcc mode replays hvcc here.
+        // `+~ 0` / `*~ 1` are exact, so leaving them is output-safe.
+        // Cycle 129 (E3 answered, K5 / D-OP5): the split is faster on Cortex-M4 (llvm-mca 3.0 vs 5.0 cycles per
+        // pair), so pdlang mode splits too and the interim `fma-fuse` deviation is gone.
+        if patch.compat.follows_pd() {
             return plan;
         }
         let io = &srp.inlet_order;
