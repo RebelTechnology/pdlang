@@ -1209,8 +1209,13 @@ impl<'a> QMachine<'a> {
                 // Cycle 55: the host output call, in the same trace (its order vs print matters).
                 QStmt::HostSend { hash, atoms } => {
                     let v = atoms.iter().map(|x| TVal::F(Self::val(loc, x))).collect();
+                    // Cycle 129 (B122, K4): pdlang mode reports the node's own sample, as a print does.
+                    let hts = match self.sc {
+                        Some(c) => ((self.pcur as i64 + sclock_print_eps(c)) >> c.frac_bits) as u32,
+                        None => ts,
+                    };
                     self.prints
-                        .push((ts, format!("{}{:08x}", HOST_SEND_LABEL, hash), v));
+                        .push((hts, format!("{}{:08x}", HOST_SEND_LABEL, hash), v));
                 }
                 QStmt::Sched {
                     delay,

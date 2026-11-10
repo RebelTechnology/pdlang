@@ -487,6 +487,91 @@ fn host_line_ramp_starts_at_its_offset() {
     assert!(a.iter().zip(&b).all(|(x, y)| x.to_bits() == y.to_bits()));
 }
 
+thread_local! {
+    static SENT: std::cell::RefCell<Vec<(u32, u32)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+extern "C" fn send_hook(_c: *mut u8, hash: u32, ts: u32, _f: *const f32, _n: i32) {
+    SENT.with(|s| s.borrow_mut().push((ts, hash)));
+}
+
+/// The JIT's `pdlang_host_send` calls `(ts, hash)` over `n` samples in host blocks of `part`.
+fn jit_sends(pd: &str, mode: CompatMode, sr: f64, n: usize, part: usize) -> Vec<(u32, u32)> {
+    use inkwell::targets::{InitializationConfig, Target};
+    use inkwell::OptimizationLevel;
+    Target::initialize_native(&InitializationConfig::default()).expect("native target");
+    let ctx = Context::create();
+    let m = build_ctx_module_from_graph_seeded(&ctx, "t", &patch(pd, mode), None).expect("lowers");
+    m.verify().expect("verifies");
+    let ee = m
+        .create_jit_execution_engine(OptimizationLevel::None)
+        .expect("jit");
+    let f = m
+        .get_function("pdlang_host_send")
+        .expect("send hook import");
+    ee.add_global_mapping(&f, send_hook as *const () as usize);
+    type SizeFn = unsafe extern "C" fn() -> i32;
+    type InitFn = unsafe extern "C" fn(*mut u8, f64);
+    type ProcFn = unsafe extern "C" fn(*mut u8, *mut f32, i32);
+    let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
+    let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
+    let proc_ = unsafe { ee.get_function::<ProcFn>("pdlang_process") }.unwrap();
+    let sz = unsafe { size.call() } as usize;
+    let mut ctxbuf = vec![0xA5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5u128; sz / 16 + 1];
+    let cp = ctxbuf.as_mut_ptr() as *mut u8;
+    let mut out = vec![0f32; 2 * part];
+    SENT.with(|s| s.borrow_mut().clear());
+    unsafe { init.call(cp, sr) };
+    let mut left = n;
+    while left > 0 {
+        let c = left.min(part);
+        unsafe { proc_.call(cp, out.as_mut_ptr(), c as i32) };
+        left -= c;
+    }
+    SENT.with(|s| s.borrow().clone())
+}
+
+const HOSTOUT: &str = "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 del 0.5;\n#X msg 0 0 1;\n\
+#X obj 0 0 s out @hv_param;\n#X obj 0 0 r host;\n#X obj 0 0 sig~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n\
+#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n";
+
+/// A host output's time (`pdlang_host_send`'s ts) is the node's own sample in pdlang mode, as a `print` reports it
+/// (rule P): `del 0.5` -> 24 at 48 kHz, 22 at 44.1 kHz, though it is delivered at tick start 0. libpd mode keeps the
+/// delivery sample, 0. JIT == reference machine.
+#[test]
+fn host_output_reports_its_own_time() {
+    let h = crate::control::hv_hash_str("out");
+    for (sr, want) in [(48000.0, 24u32), (44100.0, 22)] {
+        for (mode, ts) in [(CompatMode::Pdlang, want), (CompatMode::Libpd, 0)] {
+            let q = crate::control::ControlPlan::build(&patch(HOSTOUT, mode))
+                .unwrap()
+                .unwrap()
+                .queue
+                .expect("a queue plan");
+            let r: Vec<(u32, u32)> = q
+                .run_host(sr, &[Err(256)])
+                .0
+                .into_iter()
+                .filter_map(|(t, l, _)| {
+                    l.strip_prefix(crate::control::HOST_SEND_LABEL)
+                        .map(|x| (t, u32::from_str_radix(x, 16).unwrap()))
+                })
+                .collect();
+            assert_eq!(r, vec![(ts, h)], "{:?} sr {}", mode, sr);
+            for part in PARTS {
+                assert_eq!(
+                    jit_sends(HOSTOUT, mode, sr, 256, part),
+                    r,
+                    "{:?} sr {} part {}",
+                    mode,
+                    sr,
+                    part
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn print_eps_is_rule_p() {
     // the slack a host message's due test uses (1/128 sample)
