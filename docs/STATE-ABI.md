@@ -984,6 +984,23 @@ with `-fcompat=libpd` (`QueuePlan::pd`) changes; hvcc mode keeps the 4r layout a
   of 2^32 samples or more (24.9 h at 48 kHz) saturates. The deviation `sample-clock` (docs/DESIGN-compat.md); measured:
   `harness/evidence/pdclock-cycle123/RESULTS.md`. `libpd` mode keeps Pd's f64 time exactly (IR identical).
 
+## libpd / pdlang mode: raw filter scalars and queue-driven `biquad~` coefficients (cycle 134)
+
+Evidence: `harness/evidence/pdfiltcoef-cycle134/RESULTS.md`. hvcc mode is unchanged (no new cell, IR identical).
+
+- **Raw filter scalars: no new cell kind.** A control edge into an inlet of `rpole~` `rzero~` `rzero_rev~` `cpole~`
+  `czero~` `czero_rev~` that has no signal connection is lowered through an inserted message-driven `sig~` (init: Pd's
+  scalar, the creation arg or 0), so it is a 4r `sig_cells` word on the queue path ("queue-driven `sig~` / `osc~`
+  cells" above) and a folded constant on the static path. One word per such inlet.
+- **`biquad~`: five words per queue-driven biquad~** (`QueuePlan::biquad_cells`) in the 4r state-cell area: `fb1 fb2 ff1
+  ff2 ff3` (f32, Pd's `x_fb1` .. `x_ff3`), initialised to `sigbiquad_list` of the creation args (an unstable pole pair:
+  all five 0). A list into the left inlet writes all five (Pd's stability test at dispatch time); a float there is the
+  input scalar, unused while a signal is connected, and writes nothing. Each sample, after its due messages, the five
+  words are loaded as the sig~ words are and the filter (`sigbiquad_perform`) reads them. A queue plan with no such
+  biquad~ has an empty list: its layout is unchanged.
+- **The filter state is unchanged:** a pd-mode biquad~ keeps the four f32 slots of cell group 2 (`biquadI_xm1` = Pd's
+  `x_last`, `_xm2` = `x_prev`; `_ym1` / `_ym2` are unused), so `pdlang_ctx_size` changes only by the queue words above.
+
 ## libpd mode (`-fcompat=libpd`): `line~`'s block ramp (cycle 107, B105 step 3 part 3)
 
 Design: `docs/DESIGN-pd-ticks.md` rule L and "Step 3 as built"; Pd 0.56-5 `d_ctl.c:92-124, 164-193`. A `line~` on the
