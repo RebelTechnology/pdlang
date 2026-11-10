@@ -180,3 +180,65 @@ fn pd_modes_refuse_a_symbol_argument() {
         }
     }
 }
+
+/// `noise~`-free complex probe: `sig~ 1` into `<filt>` inlet 0, outlet `out` to dac~ left; with `sigs`, `sig~ <v>`
+/// into inlets 1..=3.
+fn cfilt_patch(filt: &str, out: usize, sigs: Option<[&str; 3]>) -> String {
+    let mut objs = vec!["sig~ 1".to_string(), filt.to_string(), "dac~".to_string()];
+    let mut conns = vec![(0, 0, 1, 0), (1, out, 2, 0)];
+    if let Some(s) = sigs {
+        for (j, v) in s.iter().enumerate() {
+            objs.push(format!("sig~ {}", v));
+            conns.push((3 + j, 0, 1, 1 + j));
+        }
+    }
+    let refs: Vec<&str> = objs.iter().map(|s| s.as_str()).collect();
+    pd(&refs, &conns)
+}
+
+#[test]
+fn pd_modes_take_the_complex_filter_arguments_as_inlet_2_3_scalars() {
+    // Pd: inlets 0 / 1 scalar 0, inlets 2 / 3 the re / im args; so `<name> 0.5 0.3` on inlet 0 alone renders
+    // exactly like `<name>` with `sig~ 0`, `sig~ 0.5`, `sig~ 0.3` on inlets 1..3.
+    for name in ["cpole~", "czero~", "czero_rev~"] {
+        for out in 0..2 {
+            let args = cfilt_patch(&format!("{} 0.5 0.3", name), out, None);
+            let sigs = cfilt_patch(name, out, Some(["0", "0.5", "0.3"]));
+            for mode in PD_MODES {
+                let y = jit_left(&args, mode);
+                assert_eq!(
+                    y,
+                    jit_left(&sigs, mode),
+                    "{} outlet {} in {:?}",
+                    name,
+                    out,
+                    mode
+                );
+                assert!(
+                    y.iter().any(|v| *v != 0.0 && *v != 1.0),
+                    "{} outlet {} is filtered",
+                    name,
+                    out
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn hvcc_mode_keeps_its_complex_filter_rules() {
+    // cpole~: args ignored (= `cpole~`); czero~ / czero_rev~ with an unconnected inlet: still refused.
+    let a = jit_left(&cfilt_patch("cpole~ 0.5 0.3", 0, None), CompatMode::Hvcc);
+    assert_eq!(
+        a,
+        jit_left(&cfilt_patch("cpole~", 0, None), CompatMode::Hvcc)
+    );
+    for name in ["czero~ 0.5 0.3", "czero_rev~ 0.5 0.3"] {
+        let ctx = Context::create();
+        let patch = parse_in(&cfilt_patch(name, 0, None), CompatMode::Hvcc);
+        let err = build_module_from_graph_opts(&ctx, "pdlang_graph", &patch, None, DEFAULT_MAX_SR)
+            .err()
+            .expect("refused");
+        assert!(err.contains("is unconnected"), "{}: {}", name, err);
+    }
+}
