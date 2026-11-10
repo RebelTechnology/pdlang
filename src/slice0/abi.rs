@@ -1439,6 +1439,7 @@ pub(super) fn emit_ctx_process<'ctx>(
             snap_fns: q.snap_fns.clone(),
             thr_fns: q.thr_fns.clone(),
             pd: q.pd,
+            sc: q.sc,
         }),
         k: ctl_k_slots
             .iter()
