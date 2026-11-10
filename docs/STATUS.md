@@ -244,7 +244,6 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `cpole~` `czero~` `czero_rev~` as Pd's kernels: their operation order, the creation args, `cpole~`'s block-end flush | PASS |
 | An `r~` / `catch~` that Pd's DSP order runs before its `s~` / `throw~` reads the previous block | PASS |
 | An init `hsl` `vsl` `tgl` `nbx` `hradio` `vradio` sends its saved value at load (not yet Pd's order against a `[loadbang]` in another sub-patch) | PASS |
-<<<<<<< HEAD
 | `mtof` as Pd's: 0 at <= -1500, clamped to 1499, `exp` in double, static and run-time | PASS |
 | `ftom` as Pd's: -1500 at <= 0, `log` in double, static and run-time | PASS |
 | `dbtopow` as Pd's: 0 at <= 0, clamped to 870, `exp` in double, static and run-time | PASS |
