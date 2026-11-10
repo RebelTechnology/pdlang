@@ -2028,8 +2028,9 @@ pub(super) fn build_ctl_rt<'ctx>(
     // Cycle 105: in pd mode the order and the times are the compile-time table above (none of this).
     // Cycle 124 (B115 part 2b-ii, `sample-clock`, [`crate::control::PdTicks::sclock`]): pdlang mode takes this path
     // with the sample clock's i64 times (`s(parent) + units(max(ms, 0) * per)`, `per = (float)sr / 1000`, the queue's
-    // arithmetic), the same `(s, parent rank, dfs)` sort, and stores each rank's sample `(s + eps) >> k` in `sts`
-    // (delivered by the hvcc-mode compare `sts <= now`: at its own sample, no tick gate).
+    // arithmetic), the same `(s, parent rank, dfs)` sort, and stores in `sts` the start of the tick that holds each
+    // rank's time (cycle 129, B122, K4: Pd's tick rule; cycle 124 stored its own sample), delivered by the hvcc-mode
+    // compare `sts <= now`.
     let nsort = if pd_rt.is_some() { 0 } else { nd };
     let sc = cp
         .pd_ticks
@@ -2118,23 +2119,20 @@ pub(super) fn build_ctl_rt<'ctx>(
         }
         let ri = i32t.const_int(r as u64, false);
         let b_smp = match sc {
-            // Cycle 124: the rank's sample `(s + eps) >> k` (rule P's slack, as the queue delivers).
+            // Cycle 124: the rank's sample `(s + eps) >> k`. Cycle 129 (B122, K4): the start of the tick that holds
+            // its time, `(s >> (k + 6)) << 6` (Pd's tick rule on the sample clock: due when `s < A`, A the tick end).
             Some(c) => {
                 let i64t = llctx.i64_type();
-                let e = builder
-                    .build_int_add(
+                let sh = builder
+                    .build_right_shift(
                         b_ts,
-                        i64t.const_int(crate::control::sclock_print_eps(c) as u64, false),
-                        &nm("eps"),
+                        i64t.const_int(c.frac_bits as u64 + 6, false),
+                        false,
+                        &nm("tick"),
                     )
                     .unwrap();
                 let sh = builder
-                    .build_right_shift(
-                        e,
-                        i64t.const_int(c.frac_bits as u64, false),
-                        false,
-                        &nm("smp"),
-                    )
+                    .build_left_shift(sh, i64t.const_int(6, false), &nm("smp"))
                     .unwrap();
                 builder.build_int_truncate(sh, i32t, &nm("smp32")).unwrap()
             }

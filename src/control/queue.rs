@@ -349,6 +349,7 @@ pub struct QueuePlan {
     pub pd: bool,
     /// Cycle 123 (B115 part 2b-i, `-fcompat=pdlang` only; implies [`QueuePlan::pd`]): the queue's times are integer
     /// sample counts ([`SClock`]) instead of Pd's f64 time: the same 64-sample tick delivery, no f64 queue time.
+    /// Cycle 129 (B122, K4): plus a host message at its own sample (`QMachine::before_sample_pd`).
     pub sclock: bool,
     /// Cycle 126 (w1-pdoscmsg, `-fcompat=libpd` only): every `osc~` of [`QueuePlan::osc_cells`] (not a
     /// `phasor~`) has a second cell after its increment cell, the low 11 bits of Pd's 2^-43-cycle step
@@ -401,6 +402,19 @@ pub fn sclock_units(x: f32, c: SClock) -> i64 {
 /// sample (the f32 rounding of `ms * per`) reports that sample, as Pd's own print time does.
 pub fn sclock_print_eps(c: SClock) -> i64 {
     (1i64 << c.frac_bits) >> 7
+}
+
+/// Cycle 129 (B122, K4): the clock time of the start of sample `now` (the samples processed so far, between process
+/// calls) from the tick end `a`: `a - ((-now & 63) << k)`. At a tick start not yet opened `a` is `now`'s own time;
+/// inside a tick `a` is that tick's end. (`now` wraps at 2^32, a multiple of 64, so `now & 63` stays right.)
+pub fn sclock_now(a: i64, now: u32, c: SClock) -> i64 {
+    a - ((now.wrapping_neg() & 63) as i64) * (1i64 << c.frac_bits)
+}
+
+/// Cycle 129 (B122, K4): the clock time of the end of sample `now` during the tick whose end is `a` (the tick has
+/// been opened): `a - ((63 - (now & 63)) << k)`. A host message is due at `now` when `s + eps` is below it.
+pub fn sclock_sample_end(a: i64, now: u32, c: SClock) -> i64 {
+    a - ((63 - (now & 63)) as i64) * (1i64 << c.frac_bits)
 }
 
 /// Cycle 123: `per`, the f32 samples per ms of [`SClock`] (`(float)sr / 1000`).
@@ -798,8 +812,8 @@ impl<'a> QMachine<'a> {
             per: sclock_per(sr),
         };
         if let Some(c) = m.sc {
-            // Cycle 124 (B115 part 2b-ii): one sample per step, no tick gate (`before_sample_pd`).
-            m.ptpt = (1i64 << c.frac_bits) as f64;
+            // Cycle 129 (B122, K4): Pd's 64-sample tick again (cycle 124 stepped one sample).
+            m.ptpt = (64i64 << c.frac_bits) as f64;
             let per = m.per;
             for x in m.pms.iter_mut() {
                 *x *= per;
@@ -851,18 +865,26 @@ impl<'a> QMachine<'a> {
     /// tick start (`now & 63 == 0`): `A += TPT`, then pop the least `(s, insertion)` node while `s < A`, re-reading the
     /// minimum after each body (a node set inside the tick also runs). A dispatch's ts is the delivery sample `now`.
     ///
-    /// Cycle 124 (B115 part 2b-ii, the sample clock): at every sample `A += 1 << k` (`A` is the end of the sample),
-    /// then pop the least node while `s + eps < A` ([`sclock_print_eps`], rule P's slack, so a node is delivered at
-    /// the sample its `print` reports).
+    /// Cycle 129 (B122, operator decision K4, the sample clock): `A += 64 << k` only at a tick start, as above, but the
+    /// pop runs at every sample: a node of a host target (a host message) is due only once its own sample is reached,
+    /// `s + eps < E` with `E` the end of the current sample ([`sclock_sample_end`], rule P's slack); every other node
+    /// is due when `s < A` (Pd's tick rule). So a host message lands at its offset, a node the patch scheduled runs at
+    /// the start of the tick that holds its time, and a node a host message's body schedules into the current tick
+    /// runs at once (its tick start has passed). Order is always `(s, insertion)`: a patch node behind a host message
+    /// still waiting in the same tick waits for it.
     fn before_sample_pd(&mut self, now: u32) {
         if self.sc.is_none() && now & 63 != 0 {
             return;
         }
-        self.pa += self.ptpt;
-        let eps = self.sc.map_or(0.0, |c| sclock_print_eps(c) as f64);
-        if self.pmin + eps >= self.pa {
+        if now & 63 == 0 {
+            self.pa += self.ptpt;
+        }
+        if self.pmin >= self.pa {
             return;
         }
+        let send = self
+            .sc
+            .map(|c| sclock_sample_end(self.pa as i64, now, c) as f64);
         loop {
             let mut best: Option<usize> = None;
             for k in 0..self.tgt.len() {
@@ -887,11 +909,18 @@ impl<'a> QMachine<'a> {
                 }
                 Some(b) => b,
             };
-            if self.ps[b] + eps >= self.pa {
+            if self.ps[b] >= self.pa {
                 self.pmin = self.ps[b];
                 return;
             }
             let t = self.tgt[b] as usize;
+            if let (Some(c), Some(e)) = (self.sc, send) {
+                if self.p.targets[t].host.is_some() && self.ps[b] + sclock_print_eps(c) as f64 >= e
+                {
+                    self.pmin = self.ps[b];
+                    return;
+                }
+            }
             if let Some(d) = self.p.targets[t].delay {
                 if let Some(s) = self.slots[d as usize].iter_mut().find(|s| **s == b as i32) {
                     *s = -1;
@@ -980,8 +1009,13 @@ impl<'a> QMachine<'a> {
             // Cycle 106: Pd's time between ticks is the last tick end `A` (`m_sched.c:389`); the delay as Pd's
             // `clock_delay` (f64, not truncated). Where Pd applies a host message is not measured (DESIGN-pd-ticks 5).
             let s = match self.sc {
-                // Cycle 123: `A + units(max((float)delay_ms, 0) * per)`.
-                Some(c) => self.pa + sclock_units(pd_ms(delay_ms as f32) * self.per, c) as f64,
+                // Cycle 123: `A + units(max((float)delay_ms, 0) * per)`. Cycle 129 (B122, K4): from the next
+                // sample's start ([`sclock_now`]) instead of the tick end `A`, so the message lands at its offset.
+                Some(c) => {
+                    (sclock_now(self.pa as i64, now, c)
+                        + sclock_units(pd_ms(delay_ms as f32) * self.per, c))
+                        as f64
+                }
                 None => self.pa + super::PD_UNITS_PER_MS * delay_ms.max(0.0),
             };
             self.ps[k] = s;
@@ -1084,17 +1118,23 @@ impl<'a> QMachine<'a> {
                 QStmt::LineSet { cell, v, ms } if self.p.pd => {
                     let c = *cell as usize;
                     let mut l = self.pd_line(c);
-                    l.msg(
-                        Self::val(loc, v),
-                        ms.as_ref().map(|m| Self::val(loc, m)),
-                        self.sr,
-                    );
+                    let (v, ms) = (Self::val(loc, v), ms.as_ref().map(|m| Self::val(loc, m)));
+                    // Cycle 129 (B122, K4): pdlang mode, delivered mid-tick: the ramp starts here.
+                    if self.sc.is_some() && ts & 63 != 0 {
+                        l.msg_mid(v, ms, self.sr, ts & 63);
+                    } else {
+                        l.msg(v, ms, self.sr);
+                    }
                     self.set_pd_line(c, l);
                 }
                 QStmt::LineStop(cell) if self.p.pd => {
                     let c = *cell as usize;
                     let mut l = self.pd_line(c);
-                    l.stop();
+                    if self.sc.is_some() && ts & 63 != 0 {
+                        l.stop_mid();
+                    } else {
+                        l.stop();
+                    }
                     self.set_pd_line(c, l);
                 }
                 QStmt::LineSet { cell, v, ms } => {

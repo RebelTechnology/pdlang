@@ -276,21 +276,33 @@ fn build_queue_run_pd<'ctx>(
     builder.position_at_end(bhave);
     let hs = qt_load(builder, qnode_s(builder, base, lay, h, "hsp"), lay, "hs");
     let a = qt_load(builder, qwc(builder, base, lay.pd + QP_A, "pap"), lay, "pa");
-    // Cycle 124 (B115 part 2b-ii, the sample clock): due while `s < A - eps` (the delivery's rule, queue_init.rs
-    // `emit_queue_delivery_pd`).
-    let a = match lay.sc {
-        Some(c) => builder
+    // Cycle 129 (B122, K4, the sample clock): a host target's node is due only once `s + eps < E`, the end of sample
+    // `now` (`control::sclock_sample_end`: `A - ((63 - (now & 63)) << k)`), checked in its case below; every node
+    // needs `s < A` first (Pd's tick rule).
+    let send = lay.sc.map(|c| {
+        let i64t = llctx.i64_type();
+        let lo = builder
+            .build_and(now, i32t.const_int(63, false), "nlo")
+            .unwrap();
+        let back = builder
+            .build_int_sub(i32t.const_int(63, false), lo, "nback")
+            .unwrap();
+        let back = builder.build_int_z_extend(back, i64t, "nback64").unwrap();
+        let back = builder
+            .build_left_shift(back, i64t.const_int(c.frac_bits as u64, false), "nbacks")
+            .unwrap();
+        let e = builder
+            .build_int_sub(a.into_int_value(), back, "send")
+            .unwrap();
+        // `s + eps < E` as `s < E - eps` (`s` may be the empty queue's i64::MAX elsewhere; here it is a node's time)
+        builder
             .build_int_sub(
-                a.into_int_value(),
-                llctx
-                    .i64_type()
-                    .const_int(crate::control::sclock_print_eps(c) as u64, false),
-                "pae",
+                e,
+                i64t.const_int(crate::control::sclock_print_eps(c) as u64, false),
+                "sende",
             )
             .unwrap()
-            .into(),
-        None => a,
-    };
+    });
     let due = qt_cmp(builder, true, hs, a, "due");
     builder.build_conditional_branch(due, bdue, blater).unwrap();
     builder.position_at_end(blater);
@@ -327,6 +339,19 @@ fn build_queue_run_pd<'ctx>(
     builder.build_switch(t, bafter, &cases).unwrap();
     for (k, (_, bb)) in cases.iter().enumerate() {
         builder.position_at_end(*bb);
+        if let (Some(e), true) = (send, q.targets[k].host.is_some()) {
+            // Cycle 129 (B122, K4): a host message waits for its own sample (and holds back what follows it).
+            let ok = builder
+                .build_int_compare(IntPredicate::SLT, hs.into_int_value(), e, "hdue")
+                .unwrap();
+            let bok = llctx.append_basic_block(rf, &format!("t{}_ok", k));
+            let bwait = llctx.append_basic_block(rf, &format!("t{}_wait", k));
+            builder.build_conditional_branch(ok, bok, bwait).unwrap();
+            builder.position_at_end(bwait);
+            qt_store(builder, minp, hs);
+            builder.build_return(None).unwrap();
+            builder.position_at_end(bok);
+        }
         if let Some(d) = q.targets[k].delay {
             clear_first_slot(builder, base, lay, q, d as usize, h);
         }
@@ -1387,6 +1412,85 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                                 .build_select(ramp, nt, i32t.const_zero(), "pdln.rt1")
                                 .unwrap()
                                 .into_int_value();
+                            let (x1, tl1, rt1) = if self.lay.sc.is_some() {
+                                // Cycle 129 (B122, K4, pdlang mode): delivered mid-tick (`ts & 63 != 0`), a ramp
+                                // starts at once (control::PdLine::msg_mid): from the current output `c`, `L = 64 n
+                                // - o` samples, `inc = (v - c) / L`, `biginc = 64 inc`, `f = c`, `value = c - o inc`.
+                                let incp = qwc(b, self.base, w + 2, "pdln.incp");
+                                let bip = qwc(b, self.base, w + 4, "pdln.bip");
+                                let fp = qwc(b, self.base, w + 5, "pdln.fp");
+                                let o = b
+                                    .build_and(self.ts, i32t.const_int(63, false), "pdln.o")
+                                    .unwrap();
+                                let mid = b
+                                    .build_int_compare(
+                                        IntPredicate::NE,
+                                        o,
+                                        i32t.const_zero(),
+                                        "pdln.mid",
+                                    )
+                                    .unwrap();
+                                let mr = b.build_and(mid, ramp, "pdln.mr").unwrap();
+                                let t0 = b
+                                    .build_load(f32t, tp, "pdln.t0")
+                                    .unwrap()
+                                    .into_float_value();
+                                let f0 = b
+                                    .build_load(f32t, fp, "pdln.f0")
+                                    .unwrap()
+                                    .into_float_value();
+                                let inc0 = b
+                                    .build_load(f32t, incp, "pdln.inc0")
+                                    .unwrap()
+                                    .into_float_value();
+                                let bi0 = b
+                                    .build_load(f32t, bip, "pdln.bi0")
+                                    .unwrap()
+                                    .into_float_value();
+                                let run = b
+                                    .build_int_compare(
+                                        IntPredicate::NE,
+                                        tl,
+                                        i32t.const_zero(),
+                                        "pdln.run",
+                                    )
+                                    .unwrap();
+                                let c = b
+                                    .build_select(run, f0, t0, "pdln.c")
+                                    .unwrap()
+                                    .into_float_value();
+                                let of = b.build_unsigned_int_to_float(o, f32t, "pdln.of").unwrap();
+                                let nf = b.build_signed_int_to_float(nt, f32t, "pdln.nf").unwrap();
+                                let n64 = b
+                                    .build_float_mul(nf, f32t.const_float(64.0), "pdln.n64")
+                                    .unwrap();
+                                let l = b.build_float_sub(n64, of, "pdln.l").unwrap();
+                                let d = b.build_float_sub(v, c, "pdln.d").unwrap();
+                                let inc = b.build_float_div(d, l, "pdln.inc").unwrap();
+                                let bi = b
+                                    .build_float_mul(f32t.const_float(64.0), inc, "pdln.bi")
+                                    .unwrap();
+                                let oi = b.build_float_mul(of, inc, "pdln.oi").unwrap();
+                                let val = b.build_float_sub(c, oi, "pdln.val").unwrap();
+                                let sel = |n: FloatValue<'ctx>, old: FloatValue<'ctx>, nm: &str| {
+                                    b.build_select(mr, n, old, nm).unwrap().into_float_value()
+                                };
+                                b.build_store(incp, sel(inc, inc0, "pdln.inc1")).unwrap();
+                                b.build_store(bip, sel(bi, bi0, "pdln.bi1")).unwrap();
+                                b.build_store(fp, sel(c, f0, "pdln.f1")).unwrap();
+                                let x2 = sel(val, x1, "pdln.v2");
+                                let tl2 = b
+                                    .build_select(mr, nt, tl1, "pdln.tl2")
+                                    .unwrap()
+                                    .into_int_value();
+                                let rt2 = b
+                                    .build_select(mr, i32t.const_zero(), rt1, "pdln.rt2")
+                                    .unwrap()
+                                    .into_int_value();
+                                (x2, tl2, rt2)
+                            } else {
+                                (x1, tl1, rt1)
+                            };
                             b.build_store(tp, v).unwrap();
                             b.build_store(vp, x1).unwrap();
                             b.build_store(tlp, tl1).unwrap();
@@ -1405,6 +1509,38 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     let x = b
                         .build_load(f32t, qwc(b, self.base, w + 1, "pdls.vp"), "pdls.v")
                         .unwrap();
+                    let x = if self.lay.sc.is_some() {
+                        // Cycle 129 (B122, K4, pdlang mode): mid-tick, hold the current output
+                        // (control::PdLine::stop_mid): `value = target = ticksleft ? f : target`.
+                        let tl = b
+                            .build_load(i32t, qwc(b, self.base, w, "pdls.tlp0"), "pdls.tl")
+                            .unwrap()
+                            .into_int_value();
+                        let f0 = b
+                            .build_load(f32t, qwc(b, self.base, w + 5, "pdls.fp"), "pdls.f")
+                            .unwrap()
+                            .into_float_value();
+                        let t0 = b
+                            .build_load(f32t, qwc(b, self.base, w + 3, "pdls.tp0"), "pdls.t")
+                            .unwrap()
+                            .into_float_value();
+                        let run = b
+                            .build_int_compare(IntPredicate::NE, tl, i32t.const_zero(), "pdls.run")
+                            .unwrap();
+                        let c = b.build_select(run, f0, t0, "pdls.c").unwrap();
+                        let o = b
+                            .build_and(self.ts, i32t.const_int(63, false), "pdls.o")
+                            .unwrap();
+                        let mid = b
+                            .build_int_compare(IntPredicate::NE, o, i32t.const_zero(), "pdls.mid")
+                            .unwrap();
+                        let x = b.build_select(mid, c, x, "pdls.x").unwrap();
+                        b.build_store(qwc(b, self.base, w + 1, "pdls.vp1"), x)
+                            .unwrap();
+                        x
+                    } else {
+                        x
+                    };
                     b.build_store(qwc(b, self.base, w + 3, "pdls.tp"), x)
                         .unwrap();
                     b.build_store(qwc(b, self.base, w, "pdls.tlp"), i32t.const_zero())

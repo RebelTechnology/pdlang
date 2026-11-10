@@ -195,17 +195,9 @@ fn pd_lop_hip_queue_cutoff_from_its_block() {
                      #X connect 5 0 6 0;\n#X connect 6 0 1 1;\n",
                     a, b
                 );
-                // Cycle 124 (B115 part 2b-ii, `sample-clock`, a listed move): pdlang mode delivers the del at its own
-                // sample (4848; 4454.1 -> 4454), libpd mode at the start of the tick holding it.
-                let at = if mode == pdparse::CompatMode::Pdlang {
-                    if sr == 48000.0 {
-                        4848
-                    } else {
-                        4454
-                    }
-                } else {
-                    64 * blk
-                };
+                // Cycle 129 (B122, K4): both pd modes deliver the del at the start of the tick holding it (cycle 124's
+                // pdlang mode took its own sample, 4848 / 4454).
+                let at = 64 * blk;
                 let hz = |i: usize| if i >= at { b } else { a };
                 for part in PARTS {
                     let (x, y) = run(&patch(obj, &extra), mode, sr, part);
