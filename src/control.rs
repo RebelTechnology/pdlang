@@ -90,6 +90,8 @@ use t4::*;
 mod pipebound;
 pub use pipebound::*;
 mod build_queue;
+#[cfg(test)]
+mod pipebound_cycle125_tests;
 pub use build_queue::*;
 mod hvinit;
 pub use hvinit::*;
