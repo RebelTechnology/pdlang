@@ -335,7 +335,9 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Re
             (Some(a), Some(b)) if a != b => (a, b),
             _ => continue,
         };
-        if !let_src && !crate::control::is_signal_only_outlet_class(s) {
+        // Cycle 123 (w3-adcorder, R1): `adc~` is a DSP object with no signal inlet (d_dac.c `adc_new`), so it
+        // is a source of its canvas's sort in creation order like any `~` object; every outlet is a signal.
+        if !let_src && s != "adc~" && !crate::control::is_signal_only_outlet_class(s) {
             return Err(format!(
                 "{} (node {}): under -fcompat=libpd or pdlang its minimum delay follows Pd's DSP sort order; the \
                  connection from {} (node {}) into node {} is not modelled (B105 step 4, cycle 105)",
@@ -1599,3 +1601,6 @@ mod pddelay_cycle105_tests;
 // Cycle 117 (w1-pdvd, D2): Pd's delay-read order in sub-canvases and Pd's vd~ / delread4~.
 #[cfg(test)]
 mod pdvd_cycle117_tests;
+// Cycle 123 (w3-adcorder, R1): an adc~ in Pd's delay-read order.
+#[cfg(test)]
+mod pdadc_cycle123_tests;
