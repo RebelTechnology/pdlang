@@ -53,7 +53,7 @@ def summarise(lines, cap=60):
             out.append(ln[:400])  # the patch path is long; keep the panic message after it
         elif VERDICT.search(ln) or TEST_FAIL.match(ln) or ROW.match(ln):
             out.append(ln[:200])
-        elif ln.startswith("CI FAIL:"):
+        elif ln.startswith("CI FAIL:") or ln.startswith("RESULT "):  # cycle 133: any tier's `RESULT ...` line
             out.append(ln[:300])
         elif ln.startswith("---- ") and ln.endswith(" ----"):  # a failed test's captured output
             block = [ln[:200]] + [x[:200] for x in lines[i + 1:i + 8] if x.strip()][:5]
@@ -114,6 +114,12 @@ def self_test():
          ["plibpd (pdlang): 45 rows:", "plibpd gate (pdlang): FELL Jet_Engine:", "plibpd gate (pdlang): TRACE addi:",
           "plibpd gate (pdlang): NEWERR Roto:", "plibpd gate (pdlang): 3 failure(s)", "plibpd gate wall time (pdlang): 90 s"],
          ["IMPROVED Flanjoe", "MOVED Kick"]),
+        ("every `RESULT ` line passes through (cycle 133), whatever follows; `RESULTS` and indented ones do not",
+         summarise(["=== a new tier ===", "RESULT variants: 2 specs, 0 changed", "RESULT      : SKIP (no hvcc)",
+                    "RESULT newtier (pdlang): 3 rows held", "RESULTS.md written", "  RESULT inner: x", "noise"]),
+         ["RESULT variants: 2 specs, 0 changed", "RESULT      : SKIP (no hvcc)",
+          "RESULT newtier (pdlang): 3 rows held"],
+         ["RESULTS.md written", "RESULT inner", "noise", "no verdict lines found"]),
         ("an empty or cut-off log still says so", summarise(["=== cargo build ===", "Compiling x"]),
          ["(no verdict lines found"], []),
     ]

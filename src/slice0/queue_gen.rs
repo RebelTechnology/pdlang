@@ -1860,7 +1860,142 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     .unwrap()
                     .into_float_value()
             }
+            B::PdIntDiv
+            | B::PdModUni
+            | B::PdPow
+            | B::PdAtan2
+            | B::PdMax
+            | B::PdMin
+            | B::PdLogAnd
+            | B::PdLogOr => self.pd_bin(op, f, k),
         }
+    }
+
+    /// Cycle 133 (w1-pdbinop): Pd 0.56-5's x_arithmetic.c binops (`control::pd_binop`, libpd / pdlang mode) as
+    /// libpd.a's x_arithmetic.o computes them, `control::rt_binop` op for op. `(int) x` is x86's `cvttss2si`
+    /// ([`Self::x86_cvtt`]). No `sdiv` / `srem` by 0 or -1 is emitted (the divisor is `|n2|` with 0 -> 1).
+    fn pd_bin(
+        &self,
+        op: crate::control::BinOp,
+        f: FloatValue<'ctx>,
+        k: FloatValue<'ctx>,
+    ) -> FloatValue<'ctx> {
+        use crate::control::BinOp as B;
+        use inkwell::FloatPredicate as FP;
+        use inkwell::IntPredicate as IP;
+        let b = self.builder;
+        let ctx = self.module.get_context();
+        let f32t = ctx.f32_type();
+        let i32t = ctx.i32_type();
+        let one = f32t.const_float(1.0);
+        let zero = f32t.const_float(0.0);
+        let fcmp = |p: FP, x: FloatValue<'ctx>, y: FloatValue<'ctx>| {
+            b.build_float_compare(p, x, y, "pdc").unwrap()
+        };
+        let fsel = |c, x: FloatValue<'ctx>, y: FloatValue<'ctx>| {
+            b.build_select(c, x, y, "pds").unwrap().into_float_value()
+        };
+        let isel = |c, x: inkwell::values::IntValue<'ctx>, y: inkwell::values::IntValue<'ctx>| {
+            b.build_select(c, x, y, "pdis").unwrap().into_int_value()
+        };
+        let i0 = i32t.const_int(0, false);
+        let i1 = i32t.const_int(1, false);
+        let itof = |i| b.build_signed_int_to_float(i, f32t, "pditof").unwrap();
+        // `n2 < 0 ? -n2 : (n2 == 0 ? 1 : n2)` (the negation wraps, as x86's `neg`).
+        let absdiv = |n2| {
+            let neg = b.build_int_compare(IP::SLT, n2, i0, "pdn2neg").unwrap();
+            let z = b.build_int_compare(IP::EQ, n2, i0, "pdn2z").unwrap();
+            let m = b.build_int_sub(i0, n2, "pdn2m").unwrap();
+            let nz = isel(z, i1, n2);
+            isel(neg, m, nz)
+        };
+        match op {
+            B::PdIntDiv => {
+                let n2 = absdiv(self.x86_cvtt(k));
+                let n1 = self.x86_cvtt(f);
+                let n2m1 = b.build_int_sub(n2, i1, "pdn2m1").unwrap();
+                let adj = b.build_int_sub(n1, n2m1, "pdn1adj").unwrap();
+                let n1neg = b.build_int_compare(IP::SLT, n1, i0, "pdn1neg").unwrap();
+                let n1 = isel(n1neg, adj, n1);
+                itof(b.build_int_signed_div(n1, n2, "pdidiv").unwrap())
+            }
+            B::PdModUni => {
+                let n2 = absdiv(self.x86_cvtt(k));
+                let r = b
+                    .build_int_signed_rem(self.x86_cvtt(f), n2, "pdmod")
+                    .unwrap();
+                let rn = b.build_int_add(r, n2, "pdmodp").unwrap();
+                let neg = b.build_int_compare(IP::SLT, r, i0, "pdmodneg").unwrap();
+                itof(isel(neg, rn, r))
+            }
+            B::PdPow => {
+                // f1 == 0 or NaN: f2 >= 0; f1 > 0: always; f1 < 0: `f2 - (float)(int) f2` equal or unordered to 0.
+                // powf is evaluated unconditionally and selected away (no observable side effect).
+                let p = libm_call_f32(self.module, b, f32t, "powf", &[f, k]);
+                let fz = fcmp(FP::UEQ, f, zero);
+                let kge = fcmp(FP::OGE, k, zero);
+                let fpos = fcmp(FP::OGT, f, zero);
+                let d = b
+                    .build_float_sub(k, itof(self.x86_cvtt(k)), "pdpowd")
+                    .unwrap();
+                let dint = fcmp(FP::UEQ, d, zero);
+                let t = ctx.bool_type().const_int(1, false);
+                let rest = b
+                    .build_select(fpos, t, dint, "pdpowr")
+                    .unwrap()
+                    .into_int_value();
+                let take = b
+                    .build_select(fz, kge, rest, "pdpowt")
+                    .unwrap()
+                    .into_int_value();
+                fsel(take, p, zero)
+            }
+            B::PdAtan2 => {
+                let fz = fcmp(FP::UEQ, f, zero);
+                let kz = fcmp(FP::UEQ, k, zero);
+                let both = b.build_and(fz, kz, "pdbothz").unwrap();
+                let a = libm_call_f32(self.module, b, f32t, "atan2f", &[f, k]);
+                fsel(both, k, a)
+            }
+            B::PdMax => fsel(fcmp(FP::OGT, k, f), k, f),
+            B::PdMin => fsel(fcmp(FP::OLT, k, f), k, f),
+            B::PdLogAnd | B::PdLogOr => {
+                let fnz = b
+                    .build_int_compare(IP::NE, self.x86_cvtt(f), i0, "pdfnz")
+                    .unwrap();
+                let knz = b
+                    .build_int_compare(IP::NE, self.x86_cvtt(k), i0, "pdknz")
+                    .unwrap();
+                let c = if op == B::PdLogAnd {
+                    b.build_and(fnz, knz, "pdland").unwrap()
+                } else {
+                    b.build_or(fnz, knz, "pdlor").unwrap()
+                };
+                fsel(c, one, zero)
+            }
+            _ => unreachable!("pd_bin: not a Pd binop"),
+        }
+    }
+
+    /// Cycle 133 (w1-pdbinop): x86's `cvttss2si` (`control::x86_cvtt`): `fptosi.sat` inside the int range, INT_MIN
+    /// for NaN or outside it.
+    fn x86_cvtt(&self, x: FloatValue<'ctx>) -> inkwell::values::IntValue<'ctx> {
+        use inkwell::FloatPredicate as FP;
+        let b = self.builder;
+        let ctx = self.module.get_context();
+        let f32t = ctx.f32_type();
+        let i32t = ctx.i32_type();
+        let lo = b
+            .build_float_compare(FP::OGE, x, f32t.const_float(-2147483648.0), "cvtlo")
+            .unwrap();
+        let hi = b
+            .build_float_compare(FP::OLT, x, f32t.const_float(2147483648.0), "cvthi")
+            .unwrap();
+        let inr = b.build_and(lo, hi, "cvtin").unwrap();
+        let v = self.fptosi_sat(x);
+        b.build_select(inr, v, i32t.const_int(0x8000_0000, false), "cvtv")
+            .unwrap()
+            .into_int_value()
     }
 
     /// Cycle 60 (B69): `llvm.fptosi.sat.i32.f32` (defined for every f32: NaN -> 0, out of range saturates).
@@ -1954,6 +2089,26 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             U::Ceil => self.intr1("llvm.ceil.f32", f),
             U::PdMtof | U::PdFtom | U::PdDbtopow | U::PdDbtorms | U::PdPowtodb | U::PdRmstodb => {
                 self.pd_acoustic(op, f)
+            }
+            // Cycle 133 (w1-pdbinop): Pd's `[log]` (`0 >= f ? -1000 : logf(f)`, a NaN takes logf) and `[exp]`
+            // (`(double) f > 87.3365 ? 8.49975e37f : expf(f)`), `control::pd_logexp`.
+            U::PdLog => {
+                let le = b.build_float_compare(FP::OGE, zero, f, "pdlogle").unwrap();
+                b.build_select(le, f32t.const_float(-1000.0), lib("logf"), "pdlogv")
+                    .unwrap()
+                    .into_float_value()
+            }
+            U::PdExp => {
+                let f64t = self.module.get_context().f64_type();
+                let fd = b.build_float_ext(f, f64t, "pdexpd").unwrap();
+                let maxlog = f64t.const_float(f64::from_bits(crate::control::PD_MAXLOG_BITS));
+                let gt = b
+                    .build_float_compare(FP::OGT, fd, maxlog, "pdexpgt")
+                    .unwrap();
+                let big = f32t.const_float(f32::from_bits(crate::control::PD_EXP_MAX_BITS).into());
+                b.build_select(gt, big, lib("expf"), "pdexpv")
+                    .unwrap()
+                    .into_float_value()
             }
         }
     }

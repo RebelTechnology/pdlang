@@ -110,6 +110,8 @@ mod hvinit_cycle85_tests;
 #[cfg(test)]
 mod pdbinop_cycle131_tests;
 #[cfg(test)]
+mod pdbinop_cycle133_tests;
+#[cfg(test)]
 mod pdmetro_cycle117_tests;
 #[cfg(test)]
 mod pdrandom_cycle116_tests;

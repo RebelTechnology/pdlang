@@ -163,9 +163,24 @@ impl<'a> Sim<'a> {
             ));
         }
         let node = n.index;
-        let k0 = binop_arg(n, op)?;
-        let k = *self.binop_k.entry(node).or_insert(k0);
         let pd = self.patch.compat.follows_pd();
+        let k0 = binop_arg_mode(n, op, pd)?;
+        let k = *self.binop_k.entry(node).or_insert(k0);
+        // Cycle 133 (w1-pdbinop): libpd / pdlang mode evaluates with Pd's x_arithmetic.c rule (`pd_binop`), on the
+        // message as Pd's binop methods see it (`pd_binop_msg`).
+        let op = pd_binop(op, pd);
+        let norm;
+        let msg: &[MAtom] = if pd {
+            match pd_binop_msg(msg) {
+                Some(m) => {
+                    norm = m;
+                    &norm
+                }
+                None => return Ok(()),
+            }
+        } else {
+            msg
+        };
         // Cycle 131 (w1-pdbinoptrig): Pd's `binop1_bang` (x_arithmetic.c) sends `f1 op f2`, f1 the last float
         // the left inlet got (0 at creation). hvcc ignores the bang (C3: hvcc mode unchanged).
         if pd && inlet == 0 && matches!(msg.first(), Some(MAtom::Bang)) {
@@ -189,7 +204,9 @@ impl<'a> Sim<'a> {
                     Some(MAtom::F(v)) => Some(*v),
                     _ => None,
                 };
-                let kk = if self.binop_stateful.contains(&node) {
+                // Cycle 133 (w1-pdbinop): in Pd every binop has its right inlet (`floatinlet_new(&x_f2)`), so a list's
+                // element 1 is stored in f2 (`obj_list`) even with no connection; hvcc's constant-k form only uses it.
+                let kk = if self.binop_stateful.contains(&node) || pd {
                     if let Some(v) = second {
                         self.binop_k.insert(node, v);
                     }
@@ -264,6 +281,8 @@ impl<'a> Sim<'a> {
             Some(MAtom::F(v)) => *v,
             _ => return Ok(()), // msg_isFloat(m, 0) false: ignored
         };
+        // Cycle 133 (w1-pdbinop): libpd / pdlang mode, Pd's `log` / `exp` (`pd_unop`; no clamp operand).
+        let op = pd_unop(op, self.patch.compat.follows_pd());
         let x = if op == UnOp::Exp {
             let kk = match msg.get(1) {
                 Some(MAtom::F(v)) => *v,
@@ -1662,6 +1681,26 @@ pub(super) fn print_only_nodes(
 /// sends `argc ? atom_getfloat(argv) : 0` (a symbol atom gives 0); any other selector goes to
 /// `trigger_anything`, which sends nothing from a float outlet (`None`). Checked by probe
 /// (harness/evidence/pdbinop-cycle131/probes/).
+/// Cycle 133 (w1-pdbinop): the static-path twin of `qsim::pd_binop_qmsg`: a message into a pd-mode binop as Pd's
+/// binop methods see it (`list a b ..` -> `a b ..`, an empty list a bang, `float a ..` -> `a`, `bang` a bang).
+pub(super) fn pd_binop_msg(msg: &[MAtom]) -> Option<Vec<MAtom>> {
+    match msg.first().and_then(sym_of) {
+        Some("list") => match msg.get(1) {
+            None => Some(vec![MAtom::Bang]),
+            Some(MAtom::F(_)) => Some(msg[1..].to_vec()),
+            _ => None,
+        },
+        Some("float") => match msg.get(1) {
+            Some(MAtom::F(v)) => Some(vec![MAtom::F(*v)]),
+            None => Some(vec![MAtom::F(0.0)]),
+            _ => None,
+        },
+        Some("bang") => Some(vec![MAtom::Bang]),
+        _ if msg.is_empty() => None,
+        _ => Some(msg.to_vec()),
+    }
+}
+
 pub(super) fn pd_trigger_f(msg: &[MAtom]) -> Option<f32> {
     let first_f = |rest: &[MAtom]| match rest.first() {
         Some(MAtom::F(v)) => *v,

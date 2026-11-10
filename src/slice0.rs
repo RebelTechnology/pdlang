@@ -666,6 +666,9 @@ mod pdsendrecv_cycle125_tests;
 // Cycle 132 (w2-pdsigdup, D2): duplicate s~ / catch~ names and signal fan-in order under -fcompat=libpd / pdlang.
 #[cfg(test)]
 mod pdsigdup_cycle132_tests;
+// Cycle 133 (w2-pdsnapfanin, D2): snapshot~ / threshold~ / env~ fan-in and nested fan-in in Pd's DSP chain order.
+#[cfg(test)]
+mod pdsnapfanin_cycle133_tests;
 #[cfg(test)]
 mod pdvcf_cycle120_tests;
 

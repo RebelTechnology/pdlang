@@ -139,7 +139,7 @@ fn fold_fanin(
 /// is `dsp_add_plus`ed onto it), so the sum is the left fold in the sources' chain order (`SendRecvPlan::pd_pos`,
 /// from `delay::pd_dsp_order`); one source's outlets are walked in outlet order. `order` is returned unchanged in
 /// hvcc mode, for one edge, and when a source has no chain position (the model gives no order).
-fn pd_fanin_order(patch: &Patch, srp: &SendRecvPlan, order: Vec<usize>) -> Vec<usize> {
+pub(super) fn pd_fanin_order(patch: &Patch, srp: &SendRecvPlan, order: Vec<usize>) -> Vec<usize> {
     if order.len() < 2 {
         return order;
     }
