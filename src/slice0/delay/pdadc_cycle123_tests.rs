@@ -53,10 +53,7 @@ fn builds(p: &Patch) {
 /// `adc~ -> delwrite~ a 20` and `sig~ 1 -> vd~ a -> dac~`, the adc~ pair created before (`adc_first`) or after the
 /// vd~ chain.
 fn adc_vd(adc_first: bool) -> String {
-    let (w, r) = (
-        ["adc~", "delwrite~ a 20"],
-        ["sig~ 1", "vd~ a", "dac~"],
-    );
+    let (w, r) = (["adc~", "delwrite~ a 20"], ["sig~ 1", "vd~ a", "dac~"]);
     if adc_first {
         pd(
             &[w[0], w[1], r[0], r[1], r[2]],
