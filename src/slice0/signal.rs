@@ -598,6 +598,17 @@ pub(super) enum UnOp {
     /// isinf(x) ? 0.0f : x` — lowered as `fabs(x) < +inf ? x : +0.0` (ordered `olt`: false
     /// exactly for NaN and +-inf), no libm call.
     Bitsafe,
+    /// Cycle 129 (w3-pdsigmtof, D2): vanilla Pd 0.56-5's signal `mtof~` .. `rmstodb~` (d_math.c), the
+    /// libpd and pdlang mode form of each, as libpd.a's `d_math.o` computes it
+    /// (`harness/evidence/pdsigmtof-cycle129/RESULTS.md`): a float compare / clamp, the arithmetic in
+    /// double with the target libm's `exp` / `log`, rounded once to float. Lowered by
+    /// `kernels::pd_acoustic_f32`; hvcc mode keeps hvcc's `libs/pd` bodies (the ops above).
+    PdMtof,
+    PdFtom,
+    PdDbtopow,
+    PdDbtorms,
+    PdPowtodb,
+    PdRmstodb,
 }
 
 impl UnOp {
@@ -625,6 +636,9 @@ impl UnOp {
             UnOp::Acosh => "acoshf",
             UnOp::Atanh => "atanhf",
             UnOp::Bitsafe => "llvm.fabs.f32",
+            // Cycle 129: the double libm function each Pd form calls (`pd_acoustic_f32`).
+            UnOp::PdMtof | UnOp::PdDbtopow | UnOp::PdDbtorms => "exp",
+            UnOp::PdFtom | UnOp::PdPowtodb | UnOp::PdRmstodb => "log",
         }
     }
 
@@ -633,6 +647,19 @@ impl UnOp {
         !matches!(
             self,
             UnOp::Abs | UnOp::Exp | UnOp::Sqrt | UnOp::Log2 | UnOp::Bitsafe
+        ) && !self.is_pd_acoustic()
+    }
+
+    /// Cycle 129: one of vanilla Pd's signal `mtof~` family (`pd_acoustic_f32`).
+    pub(super) fn is_pd_acoustic(self) -> bool {
+        matches!(
+            self,
+            UnOp::PdMtof
+                | UnOp::PdFtom
+                | UnOp::PdDbtopow
+                | UnOp::PdDbtorms
+                | UnOp::PdPowtodb
+                | UnOp::PdRmstodb
         )
     }
 }

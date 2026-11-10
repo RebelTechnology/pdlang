@@ -1428,6 +1428,84 @@ pub(super) fn libm_call_f32<'ctx>(
         .into_float_value()
 }
 
+/// Cycle 129 (w3-pdsigmtof, D2): vanilla Pd 0.56-5's signal `mtof~` .. `rmstodb~` (d_math.c) on one sample,
+/// the libpd / pdlang mode kernel, as libpd.a's `d_math.o` computes it
+/// (`harness/evidence/pdsigmtof-cycle129/logs/d_math.dis.txt`): float compares and clamps (`comiss`, `minss`,
+/// `maxss`), the arithmetic in double with the target libm's `exp` / `log` (`nobuiltin`, D-OP1), one `fptrunc`.
+/// Separate `fmul` / `fadd` / `fsub`, no flags (C4). The double constants are d_math.o's, the same bit patterns
+/// as x_acoustics.o's (`control::pd_acoustic_k`, checked by `consts.py`).
+/// - mtof~: `x <= -1500` -> 0; else `exp((double)(x < 1499 ? x : 1499) * A) * B`.
+/// - ftom~: `x > 0` ? `log((double)x * A) * B` : -1500.
+/// - powtodb~ / rmstodb~: `x <= 0` -> 0; else `r = (float)(log((double)x) * K + 100)`, `r > 0 ? r : 0`.
+/// - dbtopow~ / dbtorms~: `x <= 0` -> 0; else `exp(((double)(x < M ? x : M) - 100) * K)` (M = 870 / 485).
+///
+/// A NaN input takes the `comiss` branches (mtof~ / dbtopow~ / dbtorms~ clamp it to M, ftom~ -1500,
+/// powtodb~ / rmstodb~ 0). libpd.a's 4-wide main loop calls glibc's libmvec `_ZGVbN2v_exp` / `_ZGVbN2v_log`
+/// rather than `exp` / `log`; after the rounding to float the two agree on every probe measured (RESULTS.md).
+pub(super) fn pd_acoustic_f32<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    op: UnOp,
+    x: FloatValue<'ctx>,
+) -> FloatValue<'ctx> {
+    use crate::control::pd_acoustic_k as K;
+    use inkwell::FloatPredicate as FP;
+    let b = builder;
+    let f64t = module.get_context().f64_type();
+    let kd = |bits: u64| f64t.const_float(f64::from_bits(bits));
+    let kf = |v: f32| f32t.const_float(v.into());
+    let sel = |c, p: FloatValue<'ctx>, q: FloatValue<'ctx>| {
+        b.build_select(c, p, q, "pdsa_s")
+            .unwrap()
+            .into_float_value()
+    };
+    let cmp =
+        |p: FP, v: FloatValue<'ctx>, k: f32| b.build_float_compare(p, v, kf(k), "pdsa_c").unwrap();
+    // `x < m ? x : m` (`minss x, m`: a NaN gives m).
+    let clamp = |m: f32| sel(cmp(FP::OLT, x, m), x, kf(m));
+    let ext = |v: FloatValue<'ctx>| b.build_float_ext(v, f64t, "pdsa_d").unwrap();
+    let mul = |p, q| b.build_float_mul(p, q, "pdsa_m").unwrap();
+    let call = |v: FloatValue<'ctx>| libm_call_f32(module, b, f64t, op.intrinsic(), &[v]);
+    let trunc = |v: FloatValue<'ctx>| b.build_float_trunc(v, f32t, "pdsa_f").unwrap();
+    match op {
+        UnOp::PdMtof => {
+            let lo = cmp(FP::OLE, x, -1500.0);
+            let e = call(mul(ext(clamp(1499.0)), kd(K::MTOF_A)));
+            sel(lo, kf(0.0), trunc(mul(e, kd(K::MTOF_B))))
+        }
+        UnOp::PdFtom => {
+            let pos = cmp(FP::OGT, x, 0.0);
+            let l = call(mul(ext(x), kd(K::FTOM_A)));
+            sel(pos, trunc(mul(l, kd(K::FTOM_B))), kf(-1500.0))
+        }
+        UnOp::PdPowtodb | UnOp::PdRmstodb => {
+            let kk = if op == UnOp::PdPowtodb {
+                K::POWTODB_K
+            } else {
+                K::RMSTODB_K
+            };
+            let le = cmp(FP::OLE, x, 0.0);
+            let l = mul(call(ext(x)), kd(kk));
+            let r = trunc(b.build_float_add(l, kd(K::HUNDRED), "pdsa_a").unwrap());
+            sel(le, kf(0.0), sel(cmp(FP::OGT, r, 0.0), r, kf(0.0)))
+        }
+        UnOp::PdDbtopow | UnOp::PdDbtorms => {
+            let (m, kk) = if op == UnOp::PdDbtopow {
+                (870.0, K::DBTOPOW_K)
+            } else {
+                (485.0, K::DBTORMS_K)
+            };
+            let le = cmp(FP::OLE, x, 0.0);
+            let d = b
+                .build_float_sub(ext(clamp(m)), kd(K::HUNDRED), "pdsa_b")
+                .unwrap();
+            sel(le, kf(0.0), trunc(call(mul(d, kd(kk)))))
+        }
+        _ => unreachable!("pd_acoustic_f32 called with {:?}", op),
+    }
+}
+
 /// store `val` to `base[idx]` (f32).
 pub(super) fn store_at<'ctx>(
     builder: &Builder<'ctx>,

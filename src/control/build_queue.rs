@@ -1396,7 +1396,7 @@ fn build_queue_with(
         // Cycle 106 (B105 step 3 part 2): pd mode's tick delivery on the run-time queue.
         pd: patch.compat.follows_pd(),
         // Cycle 123 (B115 part 2b-i): pdlang mode's integer sample clock. Cycle 124 (2b-ii): the listed deviation
-        // `sample-clock`, which also delivers each node at its own sample.
+        // `sample-clock`. Cycle 129 (B122, K4): Pd's tick delivery on that clock, a host message at its own sample.
         sclock: patch.compat.deviates("sample-clock"),
         pd_osc_lo: pd_osc_lo_mode(patch),
     })

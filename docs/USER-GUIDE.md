@@ -286,7 +286,10 @@ for (int32_t i = 0; i < nparams; ++i) {
 **Messages and parameters in.** `pdlang_send_message(ctx, hash, delay_ms, floats, n)` queues a message of `n` floats (1 to 4; 0
 for a bang to an `@hv_event`) for the receive with that hash. It returns 1 when the message is queued and 0 when the patch
 cannot take it. `delay_ms` delays it from the current position: `0` means the first sample of the next block. Call it between
-`pdlang_process` calls. Any plain `[r name]` of the patch that is connected is addressable the same way, and so are the
+`pdlang_process` calls. In the default pdlang mode a host message is sample-accurate (it lands exactly `delay_ms` into
+the next block, so `k * 1000 / sr` puts it at sample k), while the messages the patch schedules itself (`del`, `metro`,
+`pipe`, ...) run at the start of Pd's 64-sample tick, as in vanilla Pd; `-fcompat=libpd` applies host messages at tick
+starts too (docs/STATE-ABI.md, "Host message input"). Any plain `[r name]` of the patch that is connected is addressable the same way, and so are the
 MIDI input objects (`notein`, `ctlin`, ...).
 
 ```c from=examples/host-c/main.c

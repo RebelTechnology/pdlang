@@ -403,6 +403,12 @@ fn pd_mode_fm_osc_matches_pd() {
     // Cycle 127 (w2-pdfma): Pd's `*~` then `+~`, two roundings (no hvcc fma_replacement in libpd mode).
     let want = pd_osc_ref(&|i| m[i] * 200.0 + 440.0, sr, n);
     assert_bits(&got, &want, "osc~ 3 FM");
+    // Cycle 129 (E3 answered, `fma-fuse` removed): pdlang mode splits too, so its carrier is the same two
+    // roundings, fed to both 1-word oscillators (`osc-1word`), bit for bit.
+    let got = left(&jit(&text, CompatMode::Pdlang, sr, n / 64));
+    let m1 = osc1_ref(&|_| 3.0, sr, n);
+    let want = osc1_ref(&|i| m1[i] * 200.0 + 440.0, sr, n);
+    assert_bits(&got, &want, "pdlang osc~ 3 FM");
 }
 
 /// Judge 105: pd mode must not panic on an `Fma` keyed by a synthetic key (here the `ftom~` /

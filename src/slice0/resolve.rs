@@ -952,6 +952,16 @@ pub(super) fn resolve_edge(
                 ));
             }
             let x = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
+            if patch.compat.follows_pd() {
+                // Cycle 129 (w3-pdsigmtof, D2): libpd / pdlang mode is vanilla Pd's d_math.c perform
+                // routine, one `UnOp` (`kernels::pd_acoustic_f32`).
+                let op = match src.name.as_str() {
+                    "mtof~" => UnOp::PdMtof,
+                    "dbtopow~" => UnOp::PdDbtopow,
+                    _ => UnOp::PdDbtorms,
+                };
+                return Ok(Signal::Unary(src.index, op, Box::new(x)));
+            }
             let k = |j: usize| unop_abs_key(src.index, j);
             let sc = |v: f64| BinRight::Scalar(arg_f32(v) as f64);
             Ok(match src.name.as_str() {
@@ -986,6 +996,16 @@ pub(super) fn resolve_edge(
             // `max~ 0` = `__hv_max_f(x, zero)` = fmaxf(x, 0.0f) (llvm.maxnum.f32).
             log2_family_checks(patch, src)?;
             let x = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
+            if patch.compat.follows_pd() {
+                // Cycle 129 (w3-pdsigmtof, D2): libpd / pdlang mode is vanilla Pd's d_math.c perform
+                // routine, one `UnOp` (`kernels::pd_acoustic_f32`).
+                let op = match src.name.as_str() {
+                    "ftom~" => UnOp::PdFtom,
+                    "powtodb~" => UnOp::PdPowtodb,
+                    _ => UnOp::PdRmstodb,
+                };
+                return Ok(Signal::Unary(src.index, op, Box::new(x)));
+            }
             let k = |j: usize| unop_abs_key(src.index, j);
             let sc = |v: f64| BinRight::Scalar(arg_f32(v) as f64);
             let m0 = Signal::Max(k(0), Box::new(x), sc(0.0));
