@@ -34,6 +34,21 @@ fn metro_stamps(ms: f32, upto_ms: f64, sr: f64) -> Vec<u32> {
     out
 }
 
+/// Cycle 123: pdlang mode's bang times of the same metro on the sample clock (`SClock`): sums of the period's clock
+/// units, each reported as its sample with rule P's slack.
+fn sclock_stamps(ms: f32, upto_ms: f64, sr: f64) -> Vec<u32> {
+    let c = sclock_rule();
+    let u = sclock_units(pd_ms(pd_metro_period(ms)) * sclock_per(sr), c);
+    let end = ((upto_ms * sr / 1000.0) as i64) << c.frac_bits;
+    let mut out = Vec::new();
+    let mut s = 0i64;
+    while s < end {
+        out.push(((s + sclock_print_eps(c)) >> c.frac_bits) as u32);
+        s += u;
+    }
+    out
+}
+
 fn one_metro(arg: &str) -> String {
     format!(
         "#N canvas 0 0 450 300 10;\n#X obj 30 30 loadbang;\n#X obj 30 60 metro{arg};\n#X obj 30 90 print m;\n\
@@ -76,7 +91,17 @@ fn pd_metro_period_rule_on_the_queue() {
                 let q = queue(&one_metro(arg), mode);
                 let n = (0.05 * sr) as u64; // 50 ms
                 let got = stamps(&q.run(sr, n), "m");
-                let want = metro_stamps(ms, 60.0, sr);
+                let pd_want = metro_stamps(ms, 60.0, sr);
+                // Cycle 123 (sample clock, a listed move): pdlang mode's bang times, each within a sample of Pd's.
+                let want = if mode == CompatMode::Pdlang {
+                    let w = sclock_stamps(ms, 60.0, sr);
+                    for (a, b) in w.iter().zip(&pd_want) {
+                        assert!(a.abs_diff(*b) <= 1, "metro{arg} at {sr}: {a} vs Pd {b}");
+                    }
+                    w
+                } else {
+                    pd_want
+                };
                 // The run delivers the bangs of every tick it starts: at least those before its last tick.
                 let full = want.iter().filter(|t| u64::from(**t) + 64 < n).count();
                 assert!(
@@ -192,13 +217,41 @@ fn pd_timer_on_the_queue() {
         let p = vals("p");
         assert!(p.len() >= 10, "{mode:?}");
         assert_eq!(p[0], 0.0);
+        let q = vals("q");
+        if mode == CompatMode::Pdlang {
+            // Cycle 123 (sample clock, a listed move): `(float)(cur - start) / (per * 2^k)` on the clock units, within
+            // 1 ulp of f32 of Pd's double readings.
+            let ulp1 = |a: f32, b: f32| (a - b).abs() <= b.abs().max(1.0) * f32::EPSILON;
+            let c = sclock_rule();
+            let unit = sclock_per(48000.0) * (1u64 << c.frac_bits) as f32;
+            let u = |ms: f32| sclock_units(ms * sclock_per(48000.0), c);
+            let (mut s, mut prev, mut spd, mut ppd) = (0i64, 0i64, 0.0f64, 0.0f64);
+            for (k, v) in p.iter().enumerate().skip(1) {
+                s += u(7.01);
+                spd = pd_time(spd, 7.01);
+                assert_eq!(*v, (s - prev) as f32 / unit, "p[{k}]");
+                assert!(ulp1(*v, pd_timer_value(spd, ppd)), "p[{k}] {v}");
+                prev = s;
+                ppd = spd;
+            }
+            let (start, spd0) = (u(1.3), pd_time(0.0, 1.3));
+            let (mut s, mut spd) = (0i64, 0.0f64);
+            for (k, v) in q.iter().enumerate() {
+                let w = (s - if s < start { 0 } else { start }) as f32 / unit;
+                assert_eq!(*v, w, "q[{k}]");
+                let wpd = pd_timer_value(spd, if spd < spd0 { 0.0 } else { spd0 });
+                assert!(ulp1(*v, wpd), "q[{k}] {v} vs {wpd}");
+                s += u(0.37);
+                spd = pd_time(spd, 0.37);
+            }
+            continue;
+        }
         let (mut s, mut prev) = (0.0f64, 0.0f64);
         for (k, v) in p.iter().enumerate().skip(1) {
             s = pd_time(s, 7.01);
             assert_eq!(*v, pd_timer_value(s, prev), "p[{k}] {mode:?}");
             prev = s;
         }
-        let q = vals("q");
         let start = pd_time(0.0, 1.3);
         let mut s = 0.0f64;
         let mut want = Vec::new();

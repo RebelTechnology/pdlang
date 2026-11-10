@@ -1332,6 +1332,8 @@ fn build_queue_with(
         sr_floor,
         // Cycle 106 (B105 step 3 part 2): pd mode's tick delivery on the run-time queue.
         pd: patch.compat.follows_pd(),
+        // Cycle 123 (B115 part 2b-i): pdlang mode's integer sample clock.
+        sclock: patch.compat == crate::pdparse::CompatMode::Pdlang,
     })
 }
 

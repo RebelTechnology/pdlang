@@ -19,12 +19,27 @@ the shared audio input) and compares audio and the print / host-send trace. Resu
 | silent on both sides | 8, the `MATCH-SILENT` ones; traces: 6 line-exact, 2 differ |
 | trace differs (audio >= 90 or silent) | 7: _Lich_Dual_sample_and_hold, MagusCVTrigger, addi_seq, _Lich_tuplet_trigger_sequencer, _LICH_2LFO_GATER, FlynnsFrontier, Liches_Brew_v1 |
 
+Cycle 123 (w3-adcorder), the baselines retaken at 9c5e2200 + R1 (`harness/baselines/plibpd-<mode>.json`,
+`harness/evidence/adcorder-cycle123/baseline_<mode>.txt`); the same rows in both modes:
+
+| | patches |
+|---|---|
+| audible, >= 90 dB | 27 (Jet_Engine 152.55 libpd / 125.24 pdlang, Flanjoe 142.48, ACID_Groovebox 150.47, messydelay 145.40, _LICH_Margot_Chorus 154.93, Granular_Delay 150.26) |
+| audible, < 90 dB | 10: 5_oscillator 19.2, Fascination_I 4.7, Fascination_III 79.3, Fascination_V 83.3, Liches_Brew_v1 -3.4, grstlzr 75.5, _LICH_ADSR_envelope -7.3, Filtremolo 5.4, Cloud_Delay 0.0, PD_Phaser 0.7 (the last two: cause 8) |
+| refused by pdlang | 0 |
+| silent on both sides | 8 |
+| trace differs | 9 |
+
 ## Causes, by number of patches
 
 1. **R1: the B105 step 4 refusal (5 patches).** messydelay, Cloud_Delay, PD_Phaser, _LICH_Margot_Chorus,
    Granular_Delay: `GRAPH LOWERING FAILED: vd~ (node N): under -fcompat=libpd or pdlang its minimum delay follows Pd's
    DSP sort order; the connection from adc~ (node M) into node K is not modelled` (`delread~` for messydelay). An `adc~`
    feeding the delay's path is not in the DSP-order model that decides Pd's `x_zerodel` / one-block delay.
+   **Fixed in cycle 123 (w3-adcorder):** `adc~` is a source of its canvas's sort (`pd_writer_first`); no other lowered
+   signal source was missing. All five compile in both modes; driven, the same in both: messydelay 145.40,
+   _LICH_Margot_Chorus 154.93 (trace: host-send times, cause 6), Granular_Delay 150.26, Cloud_Delay 0.01 and
+   PD_Phaser 0.69 dB. The last two are a new cause, 8. Evidence: `harness/evidence/adcorder-cycle123/RESULTS.md`.
 2. **`lop~` keeps hvcc's arithmetic (2 pinned, 3 more use it).** pdlang computes `y = x*k - (k-1)*y1` with
    `k = fc * 6.28319 / sr` (hvcc's lop~.pd, `src/slice0/build.rs` `FilterKind::Lop`) in every mode. Pd's
    `siglop_perf_scalar` (d_filter.c:170-196) computes `coef * in + (1 - coef) * last`, `coef = hz * (float)(2 * 3.14159 / sr)`
@@ -59,6 +74,12 @@ the shared audio input) and compares audio and the print / host-send trace. Resu
    (tuplet, FlynnsFrontier, addi_seq).
 7. **pdref runner limits (34 rows, harness only).** No audio input, no `dac~`-less render, no host-send hook in the
    render shim, no events on the pdlang side. `plibpd.py` + `pd_io_driver.c` in the evidence dir do all four.
+8. **`r~` walked before its `s~` reads the previous block (2 patches, found in cycle 123).** In Pd an `r~` is a DSP
+   source; when its canvas's list (newest created first) reaches it before the `s~` chain, it copies the `s~` buffer
+   before this block's `s~` wrote it: a one-block delay (d_global.c `sigreceive_perform`). pdlang reads the current
+   block in every pd mode. Cloud_Delay's `r~ dry` and PD_Phaser's `r~ output1` / `r~ output2` are created after
+   their `adc~`: 0.01 / 0.69 dB; with every `r~` created first (Pd then reads the current block) 126.98 / 92.14 dB.
+   Probe s1 -2.89 dB, s2 inf (`harness/evidence/adcorder-cycle123/`).
 
 Ruled out by probes (inf, or line-exact): `hsl` / `vsl` passing floats (p1), `noise~` -> `bp~` / `hip~` (p3), `phasor~`
 frequency and phase reset by host message or by an in-patch `metro` (p11, p12).
@@ -74,10 +95,13 @@ frequency and phase reset by host message or by an in-patch `metro` (p11, p12).
 3. Pd's `osc~` with a message-driven (scalar) frequency: the same phase increment as the constant-argument path. Gate: p10
    inf in libpd mode (pdlang mode within osc-1word's bar); grstlzr `tap8` inf; re-measure grstlzr and Filtremolo.
 4. `rpole~` (and check `rzero~`, `rzero_rev~`) creation argument as the coefficient in libpd / pdlang mode. Gate: p8 inf.
-5. R1: model an `adc~` in the delay DSP-order rule (B105 step 4) so the 5 refused patches compile; gate them driven.
+5. (Done in cycle 123.) R1: model an `adc~` in the delay DSP-order rule (B105 step 4) so the 5 refused patches compile; gate them driven.
 6. pdref (harness owner): adopt `plibpd.py` / `pd_io_driver.c` (audio input, host sends, plib events on both sides) so
    pdref covers the library patches, and give the render shim the host-send hook (the 2 link failures).
 7. Re-measure all 45 driven after 1-4 and pin what is left (cause 6), including the trace timing differences.
+8. Pd's `s~` / `r~` order in libpd / pdlang mode (cause 8): an `r~` that Pd's sort walks before its `s~` reads the
+   previous block (src/slice0/sendrecv.rs, the same sort as `pd_writer_first`). Gate: probe s1 inf; Cloud_Delay and
+   PD_Phaser driven >= 90 dB (their r~-first variants are 126.98 / 92.14 dB).
 
 Order: 1, 2, 3, 4 are small and independent (different kernels; 1 moves the most patches), 6 can run beside them
 (harness only); 5 is medium; 7 last.
