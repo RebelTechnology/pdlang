@@ -178,6 +178,92 @@ fn h1_order() {
     );
 }
 
+/// Cycle 131 (w2-pdtglinit): Pd sets an init GUI's value at creation and at load sends its CURRENT value, so a
+/// `[loadbang]` created before it acts first and the init then repeats what the GUI holds (Pd printed these for
+/// harness/evidence/pdtglinit-cycle131/probes/h2_float_init.pd: `H: 0.2`, `N: 7`, `H: 0.2`, `N: 7`, `I: 0.575758`).
+#[test]
+fn float_gui_sends_current_value() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/harness/evidence/pdtglinit-cycle131/probes/h2_float_init.pd"
+    );
+    let body = format!(
+        "#X obj 0 0 loadbang;\n#X msg 0 0 0.2;\n#X obj 0 0 hsl 100 15 0 1 0 1 {} 5730 1;\n#X obj 0 0 print H;\n\
+         #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+        T
+    );
+    for m in [CompatMode::Libpd, CompatMode::Pdlang] {
+        assert_eq!(prints(&patch(&body, m)), vec!["H: 0.2", "H: 0.2"]);
+        // the probe itself (its `[r pin]` puts it on the run-time queue): the hsl body is `float <saved>`, banged by
+        // the load source at the GUI's index
+        let d = desugar_gui(&file(path, m));
+        assert_eq!(d.node(2).map(|n| n.name.as_str()), Some("loadbang"));
+        let body = d
+            .edges
+            .iter()
+            .find(|e| e.src_node == 2)
+            .and_then(|e| d.node(e.dst_node))
+            .expect("body");
+        assert_eq!(body.name, "float");
+        assert_eq!(body.args, vec![Arg::Num((57.0f64 / 99.0) as f32 as f64)]);
+    }
+}
+
+fn file(path: &str, mode: CompatMode) -> Patch {
+    let text = std::fs::read_to_string(path).expect("probe file");
+    let mut p = crate::pdtree::load_patch_file(path, &text).expect("loads");
+    p.compat = mode;
+    p
+}
+
+const T1: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/harness/evidence/plibpin-cycle130/probes/t1_tgl_init.pd"
+);
+const T2: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/harness/evidence/pdtglinit-cycle131/probes/t2_tgl_on.pd"
+);
+
+/// Cycle 131: plibpin-cycle130's t1 (a `[loadbang]` toggles an init tgl saved off, then the init sends the current 1,
+/// not the saved 0) and t2 (saved on: toggled to 0, then 0 again), the load-time lines vanilla Pd printed.
+#[test]
+fn tgl_sends_current_value() {
+    // The probes' load-time graphs (their `[r pin]` takes them to the run-time queue, which the probes measure).
+    let tg = "empty empty empty 17 7 0 10 -262144 -1 -1";
+    let t1 = format!(
+        "#X obj 0 0 loadbang;\n#X obj 0 0 tgl 15 1 {tg} 0 1;\n#X obj 0 0 print A;\n#X obj 0 0 tgl 15 0 {tg} 0 1;\n\
+         #X obj 0 0 print B;\n#X obj 0 0 tgl 15 1 {tg} 0 1;\n#X obj 0 0 print C;\n\
+         #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 0 0 3 0;\n#X connect 3 0 4 0;\n#X connect 5 0 6 0;\n"
+    );
+    let t2 = format!(
+        "#X obj 0 0 loadbang;\n#X obj 0 0 tgl 15 1 {tg} 1 1;\n#X obj 0 0 print D;\n#X obj 0 0 tgl 15 1 {tg} 1 1;\n\
+         #X obj 0 0 print E;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n"
+    );
+    for m in [CompatMode::Libpd, CompatMode::Pdlang] {
+        assert_eq!(prints(&patch(&t1, m)), vec!["A: 1", "B: 1", "A: 1", "C: 0"]);
+        assert_eq!(prints(&patch(&t2, m)), vec!["D: 0", "D: 0", "E: 1"]);
+    }
+}
+
+/// Cycle 131 (C3): hvcc mode adds no load source, mirror or inlined tgl for t1 / t2 (hvcc's tgl.pd has no loadbang).
+#[test]
+fn tgl_hvcc_mode_unchanged() {
+    for path in [T1, T2] {
+        let p = file(path, CompatMode::Hvcc);
+        let d = desugar_gui(&p);
+        assert_eq!(d.nodes.len(), p.nodes.len(), "{}", path);
+        assert_eq!(d.edges.len(), p.edges.len(), "{}", path);
+        assert_eq!(
+            d.nodes.iter().filter(|n| n.name == "loadbang").count(),
+            1,
+            "{}",
+            path
+        );
+        assert!(!d.nodes.iter().any(|n| n.name == "f" || n.name == "=="));
+    }
+}
+
 /// The committed probes, in the order vanilla Pd printed them (RESULTS.md).
 #[test]
 fn probe_orders() {
