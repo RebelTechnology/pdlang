@@ -29,6 +29,9 @@ pub(super) struct Sim<'a> {
     /// form, `cBinop_onMessage`); the rest are the `__add_k` constant form
     /// (`cBinop_k_onMessage`: a list's 2nd element is used, NOT stored).
     pub(super) binop_stateful: HashSet<usize>,
+    /// Cycle 131 (w1-pdbinoptrig): libpd / pdlang mode, each control binop's left operand `x_f1` (Pd's
+    /// `binop1_float` stores it; a bang reuses it). Empty in hvcc mode.
+    pub(super) pd_binop_f1: HashMap<usize, f32>,
     /// Cycle 42: each bare-number object's stored value (`__var`, `cVar_init_f`).
     pub(super) var_val: HashMap<usize, f32>,
     /// Cycle 43: each `__if`'s `k` (`cIf_init(&o, k != 0)`).
@@ -162,12 +165,26 @@ impl<'a> Sim<'a> {
         let node = n.index;
         let k0 = binop_arg(n, op)?;
         let k = *self.binop_k.entry(node).or_insert(k0);
+        let pd = self.patch.compat.follows_pd();
+        // Cycle 131 (w1-pdbinoptrig): Pd's `binop1_bang` (x_arithmetic.c) sends `f1 op f2`, f1 the last float
+        // the left inlet got (0 at creation). hvcc ignores the bang (C3: hvcc mode unchanged).
+        if pd && inlet == 0 && matches!(msg.first(), Some(MAtom::Bang)) {
+            let f1 = self.pd_binop_f1.get(&node).copied().unwrap_or(0.0);
+            let r = binop_eval_raw(op, f1, k).map_err(|e| cerr(n, &e))?;
+            if r.is_nan() && !self.nan_only_compared(node) {
+                return Err(cerr(n, &binop_nan_text(op, f1, k)));
+            }
+            return self.emit(node, 0, &[MAtom::F(r)], cur, ops, depth);
+        }
         let f0 = match msg.first() {
             Some(MAtom::F(v)) => *v,
             _ => return Ok(()), // msg_isFloat(m, 0) false: ignored
         };
         match inlet {
             0 => {
+                if pd {
+                    self.pd_binop_f1.insert(node, f0);
+                }
                 let second = match msg.get(1) {
                     Some(MAtom::F(v)) => Some(*v),
                     _ => None,
@@ -1279,8 +1296,16 @@ impl<'a> Sim<'a> {
                         Cast::A => self.emit(node, k, msg, cur, ops, depth)?,
                         Cast::B => self.emit(node, k, &[MAtom::Bang], cur, ops, depth)?,
                         Cast::F => {
-                            if let Some(MAtom::F(v)) = msg.first() {
-                                self.emit(node, k, &[MAtom::F(*v)], cur, ops, depth)?;
+                            let f = if self.patch.compat.follows_pd() {
+                                pd_trigger_f(msg)
+                            } else {
+                                match msg.first() {
+                                    Some(MAtom::F(v)) => Some(*v),
+                                    _ => None,
+                                }
+                            };
+                            if let Some(v) = f {
+                                self.emit(node, k, &[MAtom::F(v)], cur, ops, depth)?;
                             }
                         }
                         Cast::S => {
@@ -1629,5 +1654,27 @@ pub(super) fn print_only_nodes(
         if !grew {
             return good;
         }
+    }
+}
+
+/// Cycle 131 (w1-pdbinoptrig): what a libpd / pdlang-mode `[trigger]`'s `f` outlet sends for `msg` (Pd 0.56-5
+/// x_connective.c). A bang, a float, a `symbol` or a `list` message goes to `trigger_list`, whose float outlet
+/// sends `argc ? atom_getfloat(argv) : 0` (a symbol atom gives 0); any other selector goes to
+/// `trigger_anything`, which sends nothing from a float outlet (`None`). Checked by probe
+/// (harness/evidence/pdbinop-cycle131/probes/).
+pub(super) fn pd_trigger_f(msg: &[MAtom]) -> Option<f32> {
+    let first_f = |rest: &[MAtom]| match rest.first() {
+        Some(MAtom::F(v)) => *v,
+        _ => 0.0,
+    };
+    match msg.first() {
+        None | Some(MAtom::Bang) => Some(0.0),
+        Some(MAtom::F(v)) => Some(*v),
+        Some(a) => match sym_of(a) {
+            Some("bang") => Some(0.0),
+            Some("symbol") => Some(0.0),
+            Some("list") | Some("float") => Some(first_f(&msg[1..])),
+            _ => None,
+        },
     }
 }
