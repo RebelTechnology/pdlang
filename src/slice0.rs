@@ -662,6 +662,8 @@ mod envthr_cycle115_tests;
 
 // Cycle 120 (w1-pdvcf, D2): vcf~ under -fcompat=libpd / pdlang is Pd's sigvcf_perform, bit for bit.
 #[cfg(test)]
+mod pdsendrecv_cycle125_tests;
+#[cfg(test)]
 mod pdvcf_cycle120_tests;
 
 // Cycle 121 (w1-hvqueue, B115 part 1): hvcc mode's HvMessageQueue (pool, free list, sorted list), JIT vs reference.

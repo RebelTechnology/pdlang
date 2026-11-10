@@ -177,6 +177,11 @@ pub(super) struct DelayRt<'ctx> {
     pub(super) pd_srv: Option<FloatValue<'ctx>>,
     /// Cycle 117: the sample's index in Pd's 64-sample tick (0 at the first sample), with a pd-mode vd~.
     pub(super) pd_tick: Option<PointerValue<'ctx>>,
+    /// Cycle 125 (w1-pdsendrecv, pd modes): per interned block ring (`SendRecvPlan::blocks` order) its 64-word
+    /// buffer; empty without a previous-block `r~` / `catch~` read.
+    pub(super) blk_bufs: Vec<PointerValue<'ctx>>,
+    /// Cycle 125: the rings' shared index (0..63, the sample's place in Pd's 64-sample tick); `None` without rings.
+    pub(super) blk_tick: Option<PointerValue<'ctx>>,
 }
 
 /// What one `vd~` needs in the per-sample body (cycle 33): its table's buffer,
