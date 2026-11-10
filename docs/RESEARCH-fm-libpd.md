@@ -66,6 +66,34 @@ Measured at cycle125/w2-pipebound (master 83be8a6a + the pipe bound); evidence a
   (no `pipe`), so it is not this change; the probable cause is the `sample-clock` deviation (open with the operator,
   E2), which delivers FM II's 1 ms clock at its own sample. Not pinned.
 
+### Cycle 126: both gaps pinned (w2-fm2diag)
+
+Measured at master 86bfa228; evidence and commands: `harness/evidence/fm2diag-cycle126/RESULTS.md`.
+
+- **libpd mode: fmperc~'s modulator `osc~`.** One fmperc~ per channel under FM II's own triggers is the same gap
+  (92.88 / 93.94 dB at 1 s, 81.13 / 82.06 at 4 s); a stand-alone fmperc~ with notes >= 48 is not (113 dB, no
+  drift). Inside fmperc~ the note, both `line~` envelopes and the noise click are inf; the first differing object
+  is the modulator `osc~` (about 16 Hz: FM II's notes are near MIDI 0), 92.87 / 93.76 dB. Two causes:
+  (A) `mtof` is hvcc's `440 * pow(2, (m - 69) / 12)` in float (`src/control/expand.rs`), 1 ulp from Pd's
+  `8.17579891564 * exp(0.0577622650 * m)` in double (the reference libpd.a's `mtof`); (B) the run-time queue's
+  `osc~` step keeps the init frequency's low 11 bits (`src/slice0/queue_gen.rs`, `freq_to_inc_pd_osc`), cycle 126
+  w1-pdoscmsg's task. A `sig~` before the `osc~` (Pd's output unchanged, byte-identical) gives B's fix: FM II
+  109.09 / 109.00 dB at 1 s, 96.62 / 96.51 at 4 s; with `mtof` equalised as well, 136.84 / 142.82 dB at 4 s, flat,
+  the modulator inf. The flat rest (137-147 dB) is in the carrier path and not pinned.
+- **pdlang mode: `sample-clock`, and `line~` rule L under it.** The first fmperc~ note is an in-patch clock message
+  at sample 48 (logical 1 ms). Pd lets it move audio from sample 0 (tick-start delivery); pdlang mode delivers it at
+  48 (`emit_queue_delivery_pd`, `src/slice0/queue_init.rs`: the carrier's Hz and phase change at 48), but the
+  envelope `line~` starts at the next tick start, 64 (rule L, `emit_pd_line_sample`, `src/slice0/rt.rs`), so the
+  first block is silent. Not a host message and not a one-block delivery delay. Master with `sample-clock` removed
+  is libpd mode to the printed digit (94.26 / 94.20 dB at 1 s); with `osc-1word` removed it is unchanged (1.13 /
+  1.37). `osc-1word` costs nothing today (the queue-driven `osc~` already drops the same bits) but will once B is
+  fixed: with `mtof` equalised, the 1-word step gives 92.07 / 91.99 dB at 1 s and 79.32 / 79.26 at 4 s.
+
+Proposed fixes (one engineer task each; files in RESULTS.md section 3): A, Pd's `mtof` (and a check of `ftom`,
+`dbtopow`, `dbtorms`, `powtodb`, `rmstodb`) in libpd / pdlang mode; B, w1-pdoscmsg (this cycle); C, only on the
+operator's answer to E2, a pdlang-mode `line~` that starts at its message's own sample; D, after B, list FM II under
+`osc-1word` in `docs/DESIGN-compat.md` with its measured numbers. Order: B, A, then D; C if asked.
+
 ## FascinationMachine V
 
 Cycle 118 diagnosis (w3-fmv) at master f61fa87e, and at master + Pd's `metro` / `timer` (cycle117/w2-pdmetro with
