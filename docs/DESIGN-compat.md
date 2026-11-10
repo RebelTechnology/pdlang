@@ -185,9 +185,6 @@ In source the modes are one value, `pdparse::CompatMode`. Every Pd rule asks `Co
 `pdlang`). The deviations are ONE table, `pdparse::PDLANG_DEVIATIONS` (a `const` slice of `Deviation { name, kernel }`), and the
 lowering of a deviating kernel asks `compat.deviates("<name>")`, which is true only in `pdlang` mode and only for a listed
 name. Adding a deviation is one table entry, the `deviates` branch at its kernel, and one row below, in the same change.
-One exception for now: `sample-clock` (cycle 123) is set in `build_queue` from `compat == CompatMode::Pdlang` (as
-`QueuePlan::sclock`) and has no `PDLANG_DEVIATIONS` entry yet; adding the entry and asking `deviates("sample-clock")`
-there is the follow-up (pdparse.rs was outside cycle 123's file set).
 
 Each row gives:
 

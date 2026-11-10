@@ -541,6 +541,19 @@ time `A + 14112 * max(0, delay_ms)`; the limits (1-4 floats or a bang, 256 pendi
 pdlang mode (cycle 123) inserts at the sample-clock time `A + units(max((float)delay_ms, 0) * per)` ("libpd mode: the
 run-time queue" below, its pdlang-mode item); the API and its limits are the same.
 
+**pdlang mode: a host message at its offset, one buffer late (cycle 124, B115 part 2b-ii, the `sample-clock`
+deviation).** Between process calls pdlang mode's `A` is the number of samples processed so far, and each message is
+delivered at its own sample, so a host message takes effect `delay_ms` after the end of the buffer just processed. A host
+stamps a message with its position k in the buffer being processed (the sample a control event belongs to) by sending it
+after that `pdlang_process` returns with `delay_ms = k * 1000 / sr` (k samples in ms, as a double): it takes effect at
+offset k of the next buffer, exactly (the 1/128-sample slack absorbs the f32 rounding of `delay_ms * per`). The latency
+is fixed, one buffer: samples are computed up to offset k without the message, the message is delivered, processing goes
+on to the next message's offset or the buffer's end. Messages at one offset keep their send order. `delay_ms = 0` is
+offset 0 (the next buffer's first sample). Unit test `pdsample_cycle124_tests::host_message_at_its_offset_in_the_next_buffer`
+(k = 0, 1, 63, 64, 100 of a 256-sample buffer at 48 and 44.1 kHz; every host block size gives the same output). libpd
+mode keeps Pd's rule: `A` is the last tick end and delivery is at tick starts (a message at k lands at the start of
+the tick holding `A + k`). hvcc mode: hvcc's own sample delivery (`blockStartTimestamp + samples(delay_ms)`).
+
 **Plain host receivers: a `r NAME` that nothing in the patch sends to (cycle 93, B-OP7 (c)).** hvcc keeps EVERY receive that has
 an outgoing connection as a receiver the host addresses by the hash of its name, `@hv_param` / `@hv_event` or not (quotes
 `harness/evidence/hostr-cycle93/hvcc_quotes93.txt` HR01-HR05, HR09, HR10); `getParameterInfo` lists only the externed ones (HR11).
@@ -876,6 +889,15 @@ control plan is the cycle-35 static schedule with at least one `del` dispatch (D
   u32 phase (2^-32 cycles; every other reader and writer of an osc~ phase sees only it), word 1 the 11 bits below it,
   word 2 the low 11 bits of the constant increment, word 3 the sample count in Pd's 64-sample block. hvcc mode: 1 word.
 
+- **pdlang mode (`-fcompat=pdlang`, cycle 124, B115 part 2b-ii, the `sample-clock` deviation): each dispatch at its own
+  sample.** pdlang mode keeps hvcc mode's cells 4g / 4h (`ctl_sts`, `ctl_ord`: `[D x i32]` each, state) and none of the
+  above (no `ctl_pd_a` / `ctl_pd_tpt`, no constant tables, no f64). `pdlang_init` computes each dispatch's sample-clock
+  time `s = s(parent) + units(max(ms, 0) * per)` (i64, `per = (float)sr / 1000`, the queue's `units`), orders the ranks
+  by `(s, parent rank, dfs)` with the unrolled selection hvcc mode uses on its sample stamps (Pd's order), and stores
+  each rank's sample `(s + 2^17) >> 24` in `ctl_sts`; `pdlang_process` delivers with hvcc mode's compare
+  `ctl_sts[ev] <= now`, at every sample. The ctx is hvcc mode's size (2 x D words for 4g / 4h). `line~` keeps rule L
+  (Pd's block ramp). Unit test `pdsample_cycle124_tests::static_schedule_at_its_own_sample`.
+
 ## libpd mode (`-fcompat=libpd`): the run-time queue on Pd's 64-sample tick (cycle 106, B105 step 3 part 2)
 
 Design: `docs/DESIGN-pd-ticks.md` section 3 item 2 and "Step 2 as built". Only a queue plan (cell group 4r) compiled
@@ -928,8 +950,13 @@ with `-fcompat=libpd` (`QueuePlan::pd`) changes; hvcc mode keeps the 4r layout a
   samples, `max(0, v)`), not its ms. A time is converted once per scheduled message, f32 and integer only: `w =
   fptoui.sat.i32(x)`, `f = fptoui.sat.i32((x - (float)w) * 2^24 + 0.5)`, `units = (w << 24) + f`. A delay's message is
   at `cur + units(x)`, a host message at `A + units(max((float)delay_ms, 0) * per)` (one `__aeabi_d2f` for the API's
-  double `delay_ms`; a NaN delay is 0), an `env~` / `snapshot~` message at `A`. At a tick start `A += 64 << 24`, then
-  every node with `s < A` runs (signed i64 compares), as above. A `print` reports `(cur + 2^17) >> 24` (rule P's 1/128
+  double `delay_ms`; a NaN delay is 0), an `env~` / `snapshot~` message at `A`. Cycle 123 delivered at tick starts;
+  since cycle 124 (B115 part 2b-ii) **every sample is a step**: before each sample `A += 1 << 24` (`A` is then the end
+  of that sample, so between process calls it is the samples processed, `<< 24`), and while `pmin < A - 2^17` (rule
+  P's slack: `s + 2^17 < A`) `pdlang_q_run` pops the head (signed i64 compares). A node is delivered at its own sample
+  `(s + 2^17) >> 24`, the sample its `print` reports; FIFO on equal times, the loadbang first. An `env~` /
+  `threshold~` output keeps its tick timing (queued at `A` during a tick's last sample, delivered at the next tick
+  start) and a `snapshot~` still returns the last sample of the last whole tick. A `print` reports `(cur + 2^17) >> 24` (rule P's 1/128
   sample slack); `timer` reads `(float)(cur - start) / (per * 2^24)`, the start an i64 in its two cells. No f64 is left
   in `pdlang_q_ins`, the queue part of `pdlang_process` or `pdlang_send_message` (thumbv7em: no soft-double call in
   `pdlang_q_ins`, one `__aeabi_d2f` in `pdlang_send_message`). Range: 2^39 samples (132 days at 48 kHz); a single delay
