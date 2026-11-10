@@ -91,8 +91,8 @@ fn r3_abstractions() {
 /// `;` message, `s`, a receiver that sends on, and host messages straight to a bus: all newest first.
 #[test]
 fn r4_delivery() {
-    // The `; x $1` part (pin 3) prints nothing on the queue's reference machine (`run_host`) in any mode, so it is
-    // left to the compiled probe (r4 in the evidence logs: Pd R3 R2 R1 line-exact).
+    // The `; x $1` part (pin 3) printed nothing on the queue's reference machine (`run_host`, libpd mode; cause not
+    // pinned), so it is left to the compiled probe (r4 in the evidence logs: Pd's R3 R2 R1, line-exact).
     let sends = [("pin", 20.0), ("x", 5.0), ("y", 1.0)];
     let pd = [
         "Y2: 20", "R3: 120", "R2: 120", "R1: 120", "Y1: 20", "R3: 5", "R2: 5", "R1: 5", "Y2: 1",
