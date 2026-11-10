@@ -430,6 +430,8 @@ mod host_param_decl_tests;
 
 #[cfg(test)]
 mod binop_var_tests;
+#[cfg(test)]
+mod pdmtof_cycle127_tests;
 
 /// Cycle 63 (w1-fire1, B54 / B70): `random` seeded from the build, queue -> `line~`, queue -> `bp~` centre frequency, the
 /// new queue entry's guards (quotes harness/evidence/fire1-cycle63/hvcc_quotes.txt).

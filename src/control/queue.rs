@@ -535,6 +535,13 @@ pub fn rt_unop(op: UnOp, f: f32) -> f32 {
         UnOp::Wrap => f - f.floor(),
         UnOp::Floor => f.floor(),
         UnOp::Ceil => f.ceil(),
+        // Cycle 127 (w1-pdmtof): Pd's x_acoustics (libm `exp` / `log` in double).
+        UnOp::PdMtof
+        | UnOp::PdFtom
+        | UnOp::PdDbtopow
+        | UnOp::PdDbtorms
+        | UnOp::PdPowtodb
+        | UnOp::PdRmstodb => pd_acoustic(op, f),
     }
 }
 

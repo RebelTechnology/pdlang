@@ -427,6 +427,105 @@ pub enum UnOp {
     /// `libs/pd/int.pd`.
     Floor,
     Ceil,
+    /// Cycle 127 (w1-pdmtof, D2): Pd 0.56-5's x_acoustics functions (libpd mode / pdlang mode only, the
+    /// `PD_MTOF` ... primitives), [`pd_acoustic`].
+    PdMtof,
+    PdFtom,
+    PdDbtopow,
+    PdDbtorms,
+    PdPowtodb,
+    PdRmstodb,
+}
+
+/// Cycle 127 (w1-pdmtof): is `op` one of Pd's x_acoustics unops ([`pd_acoustic`])?
+pub fn is_pd_acoustic(op: UnOp) -> bool {
+    matches!(
+        op,
+        UnOp::PdMtof
+            | UnOp::PdFtom
+            | UnOp::PdDbtopow
+            | UnOp::PdDbtorms
+            | UnOp::PdPowtodb
+            | UnOp::PdRmstodb
+    )
+}
+
+/// Cycle 127 (w1-pdmtof): the double constants of libpd.a's `x_acoustics.o` (Pd 0.56-5, the `-ffast-math`
+/// build; `harness/evidence/pdmtof-cycle127/RESULTS.md` section 1), as their bit patterns: mtof `0.0577622650`,
+/// `8.17579891564`; ftom `0.12231220585`, `17.3123405046`; powtodb / rmstodb `10/LOGTEN`, `20/LOGTEN`, the
+/// shared `100.0`; dbtopow / dbtorms `LOGTEN*0.1`, `LOGTEN*0.05`.
+pub mod pd_acoustic_k {
+    pub const MTOF_A: u64 = 0x3fad_9303_fe3c_5b7b;
+    pub const MTOF_B: u64 = 0x4020_5a02_50c2_b12f;
+    pub const FTOM_A: u64 = 0x3fbf_4fda_4c07_01b6;
+    pub const FTOM_B: u64 = 0x4031_4ff5_8c1c_7920;
+    pub const POWTODB_K: u64 = 0x4011_5f2c_ed38_4f28;
+    pub const RMSTODB_K: u64 = 0x4021_5f2c_ed38_4f28;
+    pub const HUNDRED: u64 = 0x4059_0000_0000_0000;
+    pub const DBTOPOW_K: u64 = 0x3fcd_791c_5f88_8824;
+    pub const DBTORMS_K: u64 = 0x3fbd_791c_5f88_8824;
+}
+
+/// Cycle 127 (w1-pdmtof, D2): Pd 0.56-5's x_acoustics on a float, as libpd.a's `x_acoustics.o` computes it
+/// (disassembly in `harness/evidence/pdmtof-cycle127/RESULTS.md`): float compares and clamps, the arithmetic in
+/// double with libm `exp` / `log`, rounded once to float.
+/// - mtof: `f <= -1500` -> 0; else `x = f < 1499 ? f : 1499` (`minss`), `exp(A * (double)x) * B`.
+/// - ftom: `f > 0` ? `log(A * (double)f) * B` : -1500.
+/// - powtodb / rmstodb: `f <= 0` -> 0; else `r = (float)(log((double)f) * K + 100)`, `r > 0 ? r : 0` (`maxss`).
+/// - dbtopow / dbtorms: `f <= 0` -> 0; else `x = f < M ? f : M` (M = 870 / 485), `exp(((double)x - 100) * K)`.
+///
+/// A NaN input takes the branches `comiss` gives it (mtof / dbtopow / dbtorms clamp it to M, ftom gives -1500,
+/// powtodb / rmstodb give 0). Any other op is returned unchanged (never called with one).
+pub fn pd_acoustic(op: UnOp, f: f32) -> f32 {
+    use pd_acoustic_k as K;
+    let k = f64::from_bits;
+    let clamp = |m: f32| if f < m { f } else { m };
+    match op {
+        UnOp::PdMtof => {
+            if f <= -1500.0 {
+                0.0
+            } else {
+                ((clamp(1499.0) as f64 * k(K::MTOF_A)).exp() * k(K::MTOF_B)) as f32
+            }
+        }
+        UnOp::PdFtom => {
+            if f > 0.0 {
+                ((f as f64 * k(K::FTOM_A)).ln() * k(K::FTOM_B)) as f32
+            } else {
+                -1500.0
+            }
+        }
+        UnOp::PdPowtodb | UnOp::PdRmstodb => {
+            if f <= 0.0 {
+                0.0
+            } else {
+                let kk = if op == UnOp::PdPowtodb {
+                    K::POWTODB_K
+                } else {
+                    K::RMSTODB_K
+                };
+                let r = ((f as f64).ln() * k(kk) + k(K::HUNDRED)) as f32;
+                if r > 0.0 {
+                    r
+                } else {
+                    0.0
+                }
+            }
+        }
+        UnOp::PdDbtopow | UnOp::PdDbtorms => {
+            if f <= 0.0 {
+                0.0
+            } else {
+                let (m, kk) = if op == UnOp::PdDbtopow {
+                    (870.0, K::DBTOPOW_K)
+                } else {
+                    (485.0, K::DBTORMS_K)
+                };
+                ((clamp(m) as f64 - k(K::HUNDRED)) * k(kk)).exp() as f32
+            }
+        }
+        _ => f,
+    }
 }
 
 /// The unop of a class name, if lowered.
@@ -445,6 +544,12 @@ pub fn unop_of(name: &str) -> Option<UnOp> {
         "@hv_obj log10" => UnOp::Log10,
         "@hv __floor" => UnOp::Floor,
         "@hv __ceil" => UnOp::Ceil,
+        PD_MTOF => UnOp::PdMtof,
+        PD_FTOM => UnOp::PdFtom,
+        PD_DBTOPOW => UnOp::PdDbtopow,
+        PD_DBTORMS => UnOp::PdDbtorms,
+        PD_POWTODB => UnOp::PdPowtodb,
+        PD_RMSTODB => UnOp::PdRmstodb,
         _ => return None,
     })
 }
@@ -510,6 +615,12 @@ pub fn unop_eval(op: UnOp, f: f32) -> Result<f32, String> {
         UnOp::Wrap => binop_eval(BinOp::Sub, f, f.floor())?,
         UnOp::Floor => f.floor(),
         UnOp::Ceil => f.ceil(),
+        UnOp::PdMtof
+        | UnOp::PdFtom
+        | UnOp::PdDbtopow
+        | UnOp::PdDbtorms
+        | UnOp::PdPowtodb
+        | UnOp::PdRmstodb => pd_acoustic(op, f),
     };
     if r.is_nan() {
         return Err(format!(

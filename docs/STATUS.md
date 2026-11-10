@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 judge's rulings and `harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 125
+Last updated: cycle 127
 
 ## Legend
 
@@ -244,6 +244,12 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `cpole~` `czero~` `czero_rev~` as Pd's kernels: their operation order, the creation args, `cpole~`'s block-end flush | PASS |
 | An `r~` / `catch~` that Pd's DSP order runs before its `s~` / `throw~` reads the previous block | PASS |
 | An init `hsl` `vsl` `tgl` `nbx` `hradio` `vradio` sends its saved value at load (not yet Pd's order against a `[loadbang]` in another sub-patch) | PASS |
+| `mtof` as Pd's: 0 at <= -1500, clamped to 1499, `exp` in double, static and run-time | PASS |
+| `ftom` as Pd's: -1500 at <= 0, `log` in double, static and run-time | PASS |
+| `dbtopow` as Pd's: 0 at <= 0, clamped to 870, `exp` in double, static and run-time | PASS |
+| `dbtorms` as Pd's: 0 at <= 0, clamped to 485, `exp` in double, static and run-time | PASS |
+| `powtodb` as Pd's: 0 at <= 0, `log` in double, a negative result is 0, static and run-time | PASS |
+| `rmstodb` as Pd's: 0 at <= 0, `log` in double, a negative result is 0, static and run-time | PASS |
 
 ## Rollup
 
