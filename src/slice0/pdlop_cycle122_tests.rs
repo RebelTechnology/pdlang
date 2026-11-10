@@ -85,14 +85,16 @@ fn hip_coef(hz: f32, sr: f32) -> f32 {
     maxss(minss(c, 1.0), 0.0)
 }
 
-/// siglop_perf_scalar per 64-sample block with the block's cutoff `hz(block)`; `flush` = the block-end flush.
+/// siglop_perf_scalar per 64-sample block with the cutoff `hz(sample)` (cycle 124: asked per sample, see `hip_model`);
+/// `flush` = the block-end flush.
 fn lop_model(x: &[f32], hz: impl Fn(usize) -> f32, sr: f32, flush: bool) -> Vec<f32> {
     let mut last = 0f32;
     let mut o = Vec::new();
     for (b, blk) in x.chunks(64).enumerate() {
-        let coef = lop_coef(hz(b), sr);
-        let fb = 1.0f32 - coef;
-        for v in blk {
+        for (j, v) in blk.iter().enumerate() {
+            // Cycle 124: per sample (see `hip_model`).
+            let coef = lop_coef(hz(64 * b + j), sr);
+            let fb = 1.0f32 - coef;
             last = last * fb + v * coef;
             o.push(last);
         }
@@ -103,24 +105,26 @@ fn lop_model(x: &[f32], hz: impl Fn(usize) -> f32, sr: f32, flush: bool) -> Vec<
     o
 }
 
-/// sighip_perform per 64-sample block with the block's cutoff `hz(block)`.
+/// sighip_perform per 64-sample block with the cutoff `hz(sample)`.
+/// Cycle 124 (B115 part 2b-ii): `hz` is asked per sample (`hz(sample)`), so a cutoff can change inside a block (pdlang
+/// mode's `sample-clock` delivers at the sample); a per-block cutoff is `|i| f(i / 64)`.
 fn hip_model(x: &[f32], hz: impl Fn(usize) -> f32, sr: f32, flush: bool) -> Vec<f32> {
     let mut last = 0f32;
     let mut o = Vec::new();
     for (b, blk) in x.chunks(64).enumerate() {
-        let coef = hip_coef(hz(b), sr);
-        if coef < 1.0 {
-            let normal = (1.0f32 + coef) * 0.5f32;
-            for v in blk {
+        for (j, v) in blk.iter().enumerate() {
+            let coef = hip_coef(hz(64 * b + j), sr);
+            if coef < 1.0 {
+                let normal = (1.0f32 + coef) * 0.5f32;
                 let new = coef * last + v;
                 o.push((new - last) * normal);
                 last = new;
-            }
-            if flush && blk.len() == 64 && bigorsmall(last) {
+            } else {
+                o.push(*v);
                 last = 0.0;
             }
-        } else {
-            o.extend_from_slice(blk);
+        }
+        if flush && blk.len() == 64 && bigorsmall(last) {
             last = 0.0;
         }
     }
@@ -191,7 +195,18 @@ fn pd_lop_hip_queue_cutoff_from_its_block() {
                      #X connect 5 0 6 0;\n#X connect 6 0 1 1;\n",
                     a, b
                 );
-                let hz = |k: usize| if k >= blk { b } else { a };
+                // Cycle 124 (B115 part 2b-ii, `sample-clock`, a listed move): pdlang mode delivers the del at its own
+                // sample (4848; 4454.1 -> 4454), libpd mode at the start of the tick holding it.
+                let at = if mode == pdparse::CompatMode::Pdlang {
+                    if sr == 48000.0 {
+                        4848
+                    } else {
+                        4454
+                    }
+                } else {
+                    64 * blk
+                };
+                let hz = |i: usize| if i >= at { b } else { a };
                 for part in PARTS {
                     let (x, y) = run(&patch(obj, &extra), mode, sr, part);
                     let m = if obj.starts_with("lop~") {

@@ -669,6 +669,27 @@ impl QueuePlan {
         (m.trace.take().map(|t| t.1).unwrap_or_default(), m.prints)
     }
 
+    /// Cycle 124 (B115 part 2b-ii): [`QueuePlan::run_cell`] driven by a host event list ([`QueuePlan::run_host`]): the
+    /// value of `cell` after each sample's deliveries, and the send results.
+    pub fn run_host_cell(&self, sr: f64, events: &[HostEvent], cell: u32) -> (Vec<f32>, Vec<i32>) {
+        let mut m = QMachine::new(self, sr);
+        m.trace = Some((cell as usize, Vec::new()));
+        let mut now: u32 = 0;
+        let mut rcs = Vec::new();
+        for e in events {
+            match e {
+                Ok((h, ms, f)) => rcs.push(m.host_send(now, *h, *ms, f)),
+                Err(n) => {
+                    for _ in 0..*n {
+                        m.before_sample(now);
+                        now += 1;
+                    }
+                }
+            }
+        }
+        (m.trace.take().map(|t| t.1).unwrap_or_default(), rcs)
+    }
+
     pub fn max_in_use(&self, sr: f64, samples: u64) -> u32 {
         let mut m = QMachine::new(self, sr);
         for n in 0..samples {
@@ -756,7 +777,8 @@ impl<'a> QMachine<'a> {
             per: sclock_per(sr),
         };
         if let Some(c) = m.sc {
-            m.ptpt = (64i64 << c.frac_bits) as f64;
+            // Cycle 124 (B115 part 2b-ii): one sample per step, no tick gate (`before_sample_pd`).
+            m.ptpt = (1i64 << c.frac_bits) as f64;
             let per = m.per;
             for x in m.pms.iter_mut() {
                 *x *= per;
@@ -807,12 +829,17 @@ impl<'a> QMachine<'a> {
     /// Cycle 106 (pd mode, docs/DESIGN-pd-ticks.md rules T + X + O): Pd's `sched_tick` (`m_sched.c:365-390`). Only at a
     /// tick start (`now & 63 == 0`): `A += TPT`, then pop the least `(s, insertion)` node while `s < A`, re-reading the
     /// minimum after each body (a node set inside the tick also runs). A dispatch's ts is the delivery sample `now`.
+    ///
+    /// Cycle 124 (B115 part 2b-ii, the sample clock): at every sample `A += 1 << k` (`A` is the end of the sample),
+    /// then pop the least node while `s + eps < A` ([`sclock_print_eps`], rule P's slack, so a node is delivered at
+    /// the sample its `print` reports).
     fn before_sample_pd(&mut self, now: u32) {
-        if now & 63 != 0 {
+        if self.sc.is_none() && now & 63 != 0 {
             return;
         }
         self.pa += self.ptpt;
-        if self.pmin >= self.pa {
+        let eps = self.sc.map_or(0.0, |c| sclock_print_eps(c) as f64);
+        if self.pmin + eps >= self.pa {
             return;
         }
         loop {
@@ -839,7 +866,7 @@ impl<'a> QMachine<'a> {
                 }
                 Some(b) => b,
             };
-            if self.ps[b] >= self.pa {
+            if self.ps[b] + eps >= self.pa {
                 self.pmin = self.ps[b];
                 return;
             }

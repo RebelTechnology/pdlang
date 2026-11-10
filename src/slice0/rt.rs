@@ -1756,7 +1756,8 @@ pub(super) fn build_ctl_rt<'ctx>(
     // Cycle 105 (B105 step 3 part 1, -fcompat=libpd): the table is Pd's (s, set order), known at compile
     // time, so it is two private constants; the state holds Pd's tick end A (0 at init) and TPT
     // (`(double)((float)64 / (float)sr) * 14112000`, m_sched.c:21-24) in their place.
-    let pd_tbl = cp.pd_ticks.as_ref().filter(|_| nd > 0);
+    // Cycle 124: not in pdlang mode (`sample-clock`), which sorts the sample clock's times at init (below).
+    let pd_tbl = cp.pd_ticks.as_ref().filter(|t| nd > 0 && !t.sclock);
     let mut pd_rt: Option<PdTickRt> = None;
     let (sts, ord) = if let Some(t) = pd_tbl {
         let a = st.alloc_f64(builder, "ctl_pd_a");
@@ -2020,11 +2021,43 @@ pub(super) fn build_ctl_rt<'ctx>(
     // Dispatch timestamps: ts(parent) + ms2samples(ms), u32 wrapping (hvcc's
     // `msg_setTimestamp(m, ts + o->delay)`).
     // Cycle 105: in pd mode the order and the times are the compile-time table above (none of this).
+    // Cycle 124 (B115 part 2b-ii, `sample-clock`, [`crate::control::PdTicks::sclock`]): pdlang mode takes this path
+    // with the sample clock's i64 times (`s(parent) + units(max(ms, 0) * per)`, `per = (float)sr / 1000`, the queue's
+    // arithmetic), the same `(s, parent rank, dfs)` sort, and stores each rank's sample `(s + eps) >> k` in `sts`
+    // (delivered by the hvcc-mode compare `sts <= now`: at its own sample, no tick gate).
     let nsort = if pd_rt.is_some() { 0 } else { nd };
+    let sc = cp
+        .pd_ticks
+        .as_ref()
+        .filter(|t| t.sclock)
+        .map(|_| crate::control::sclock_rule());
+    let zt = if sc.is_some() {
+        llctx.i64_type().const_zero()
+    } else {
+        zi
+    };
+    let per = sc.filter(|_| nsort > 0).map(|_| {
+        let srf = builder.build_float_trunc(sr, f32t, "ctl_sc_srf").unwrap();
+        builder
+            .build_float_div(srf, f32t.const_float(1000.0), "ctl_sc_per")
+            .unwrap()
+    });
     let mut ts: Vec<IntValue> = Vec::new();
     for (i, d) in cp.dispatches.iter().enumerate().take(nsort) {
-        let p = d.parent.map(|p| ts[p]).unwrap_or(zi);
-        let o = ms2samples_ir(builder, sr, d.ms, &format!("ctld{}", i));
+        let p = d.parent.map(|p| ts[p]).unwrap_or(zt);
+        let o = match (sc, per) {
+            (Some(c), Some(per)) => {
+                let x = builder
+                    .build_float_mul(
+                        f32t.const_float(crate::control::pd_ms(d.ms) as f64),
+                        per,
+                        &format!("ctld{}_x", i),
+                    )
+                    .unwrap();
+                qt_units(module, builder, x, c, &format!("ctld{}_u", i))
+            }
+            _ => ms2samples_ir(builder, sr, d.ms, &format!("ctld{}", i)),
+        };
         ts.push(
             builder
                 .build_int_add(p, o, &format!("ctld{}_ts", i))
@@ -2040,7 +2073,7 @@ pub(super) fn build_ctl_rt<'ctx>(
         let nm = |s: &str| format!("ctlsel{}_{}", r, s);
         let mut have = fls;
         let mut b_i = zi;
-        let mut b_ts = zi;
+        let mut b_ts = zt;
         let mut b_pr = zi;
         let mut b_dfs = zi;
         for (di, d) in cp.dispatches.iter().enumerate() {
@@ -2079,8 +2112,31 @@ pub(super) fn build_ctl_rt<'ctx>(
             have = builder.build_or(have, take, &nm("have")).unwrap();
         }
         let ri = i32t.const_int(r as u64, false);
+        let b_smp = match sc {
+            // Cycle 124: the rank's sample `(s + eps) >> k` (rule P's slack, as the queue delivers).
+            Some(c) => {
+                let i64t = llctx.i64_type();
+                let e = builder
+                    .build_int_add(
+                        b_ts,
+                        i64t.const_int(crate::control::sclock_print_eps(c) as u64, false),
+                        &nm("eps"),
+                    )
+                    .unwrap();
+                let sh = builder
+                    .build_right_shift(
+                        e,
+                        i64t.const_int(c.frac_bits as u64, false),
+                        false,
+                        &nm("smp"),
+                    )
+                    .unwrap();
+                builder.build_int_truncate(sh, i32t, &nm("smp32")).unwrap()
+            }
+            None => b_ts,
+        };
         builder
-            .build_store(ctl_elem(builder, sts, ri, &nm("sts")), b_ts)
+            .build_store(ctl_elem(builder, sts, ri, &nm("sts")), b_smp)
             .unwrap();
         builder
             .build_store(ctl_elem(builder, ord, ri, &nm("ord")), b_i)

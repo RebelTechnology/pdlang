@@ -222,10 +222,19 @@ pub struct Deviation {
 /// Cycle 113: `osc-1word` (operator decision K1, escalation E1 answered option B): osc~ keeps a
 /// 1-word (32-bit) phase and hvcc's step `(int)(in * f2sc)` with Pd's table and lerp; it drifts
 /// below sr/512 (docs/DESIGN-compat.md "pdlang-mode deviations").
-pub const PDLANG_DEVIATIONS: &[Deviation] = &[Deviation {
-    name: "osc-1word",
-    kernel: "osc~",
-}];
+/// Cycle 124 (B115 part 2b-ii): `sample-clock` (cycle 123's clock, now listed): the run-time queue's and the
+/// static schedule's times are i64 counts of 2^-24 samples, and each message is delivered at its own sample
+/// (no 64-sample tick gate; env~ / threshold~ / snapshot~ outputs keep their tick timing).
+pub const PDLANG_DEVIATIONS: &[Deviation] = &[
+    Deviation {
+        name: "osc-1word",
+        kernel: "osc~",
+    },
+    Deviation {
+        name: "sample-clock",
+        kernel: "control queue / static schedule",
+    },
+];
 
 impl CompatMode {
     /// Parse the value of `-fcompat=<v>`: `hvcc`, `libpd` or `pdlang`; anything else (the old `pd` too) is `None`.
@@ -1285,13 +1294,23 @@ mod tests {
         assert!(CompatMode::Libpd.follows_pd());
         assert!(CompatMode::Pdlang.follows_pd());
         // Cycle 113: one deviation, osc-1word (E1 option B), on only in pdlang mode.
+        // Cycle 124: and sample-clock (B115 part 2b-ii).
         assert_eq!(
             PDLANG_DEVIATIONS,
-            &[Deviation {
-                name: "osc-1word",
-                kernel: "osc~"
-            }]
+            &[
+                Deviation {
+                    name: "osc-1word",
+                    kernel: "osc~"
+                },
+                Deviation {
+                    name: "sample-clock",
+                    kernel: "control queue / static schedule"
+                }
+            ]
         );
+        assert!(CompatMode::Pdlang.deviates("sample-clock"));
+        assert!(!CompatMode::Libpd.deviates("sample-clock"));
+        assert!(!CompatMode::Hvcc.deviates("sample-clock"));
         assert!(CompatMode::Pdlang.deviates("osc-1word"));
         assert!(!CompatMode::Libpd.deviates("osc-1word"));
         assert!(!CompatMode::Hvcc.deviates("osc-1word"));

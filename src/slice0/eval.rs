@@ -297,13 +297,19 @@ pub(super) fn eval_node<'ctx>(
                 FilterKind::Lop => "lop",
                 FilterKind::Hip => "hip",
                 FilterKind::Bp => unreachable!("bp~ slots are lowered by Signal::Biquad"),
-                FilterKind::RPoleSig | FilterKind::RZeroSig | FilterKind::RZeroRevSig => {
+                FilterKind::RPoleSig
+                | FilterKind::RZeroSig
+                | FilterKind::RZeroRevSig
+                | FilterKind::PdRPole => {
                     unreachable!("user rpole~/rzero~ slots are lowered by RPoleSig/RZeroSig")
                 }
                 FilterKind::BiquadArgs
                 | FilterKind::CPole
                 | FilterKind::CZero
                 | FilterKind::CZeroRev
+                | FilterKind::PdCPole
+                | FilterKind::PdCZero
+                | FilterKind::PdCZeroRev
                 | FilterKind::Vcf
                 | FilterKind::PdVcf => {
                     unreachable!("biquad~/cpole~/czero~/vcf~ slots are lowered by Biquad/CFilt")
@@ -897,6 +903,26 @@ pub(super) fn eval_node<'ctx>(
             let x = eval_node(
                 input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
             );
+            if lops[*slot].kind == FilterKind::PdRPole {
+                // Cycle 124 (w3-pdcpole, D2): Pd 0.56-5's sigrpole_perform as the -ffast-math libpd.a computes it
+                // (`mulss` coef into last, `addss` in): `last = last * coef + in`, then the block-end flush.
+                let c = coef
+                    .as_ref()
+                    .expect("pd rpole~ coefficient is set (resolve)");
+                let a = eval_node(
+                    c, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                );
+                let base = lops[*slot].ym_ptr;
+                let last = builder
+                    .build_load(f32t, base, "pdrpole_last")
+                    .unwrap()
+                    .into_float_value();
+                let p = builder.build_float_mul(last, a, "pdrpole_p").unwrap();
+                let y = builder.build_float_add(p, x, "pdrpole_y").unwrap();
+                pd_filt_store(builder, f32t, i32t, base, y, "pdrpole");
+                cache.insert(sig.node_index(), y);
+                return y;
+            }
             let b = match coef {
                 Some(c) => {
                     let a = eval_node(
@@ -980,6 +1006,22 @@ pub(super) fn eval_node<'ctx>(
                     // Cycle 120 (w1-pdvcf, D2): Pd's sigvcf_perform; ins = [in1, in2 (centre), q, isr].
                     let g = |j: usize| v[j].expect("pd vcf~ inputs are set (resolve)");
                     pd_vcf_step(module, builder, f32t, i32t, g(0), g(1), g(2), g(3), c0)
+                }
+                FilterKind::PdCPole | FilterKind::PdCZero | FilterKind::PdCZeroRev => {
+                    // Cycle 124 (w3-pdcpole, D2): Pd 0.56-5's kernels (d_filter.c) as the -ffast-math libpd.a
+                    // computes them (`objdump -d d_filter.o`; harness/evidence/pdcpole-cycle124/RESULTS.md):
+                    // ins = [nextre, nextim, coefre, coefim], all set in pd modes (resolve).
+                    let g = |j: usize| v[j].expect("pd cpole~ / czero~ inputs are set (resolve)");
+                    let (nr, ni, cr, ci) = (g(0), g(1), g(2), g(3));
+                    // cpole~'s one [`PD_CFILT_WORDS`] slot: lastim is word 1 (czero~'s are two cells).
+                    let c1 = if *kind == FilterKind::PdCPole {
+                        pd_osc_word(builder, i32t, c0, 1, "pdcp_imp")
+                    } else {
+                        c1
+                    };
+                    let lr = ld(c0, "pdcf_lr");
+                    let li = ld(c1, "pdcf_li");
+                    pd_cfilt_step(builder, f32t, i32t, *kind, c0, c1, [nr, ni, cr, ci], lr, li)
                 }
                 FilterKind::CPole | FilterKind::Vcf => {
                     // __hv_neg_f (`* -1.0f`) on each CONNECTED coefficient inlet,
@@ -1309,3 +1351,145 @@ pub(super) fn pd_hip_step<'ctx>(
     pd_filt_store(builder, f32t, i32t, base, next, "pdhip");
     out
 }
+
+/// Cycle 124 (w3-pdcpole): `PD_BIGORSMALL(f)` (m_pd.h:940-945) as an i1: bit 29 of the f32 bits equals bit 30, which
+/// the reference tests as `((bits >> 1) ^ bits) & 0x20000000 == 0`.
+fn pd_cfilt_bigorsmall<'ctx>(
+    builder: &Builder<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    f: FloatValue<'ctx>,
+    p: &str,
+) -> inkwell::values::IntValue<'ctx> {
+    let bits = builder
+        .build_bit_cast(f, i32t, &format!("{}_bits", p))
+        .unwrap()
+        .into_int_value();
+    let s = builder
+        .build_right_shift(bits, i32t.const_int(1, false), false, &format!("{}_bs", p))
+        .unwrap();
+    let x = builder.build_xor(bits, s, &format!("{}_bx", p)).unwrap();
+    let m = builder
+        .build_and(x, i32t.const_int(0x2000_0000, false), &format!("{}_bm", p))
+        .unwrap();
+    builder
+        .build_int_compare(
+            IntPredicate::EQ,
+            m,
+            i32t.const_zero(),
+            &format!("{}_big", p),
+        )
+        .unwrap()
+}
+
+/// Cycle 124 (w3-pdcpole, D2): one sample of Pd 0.56-5's `sigcpole_perform` / `sigczero_perform` /
+/// `sigczero_rev_perform` (d_filter.c) as the `-ffast-math` libpd.a computes it (its `mulss` / `addss` / `subss`
+/// order, f32, no fma; harness/evidence/pdcpole-cycle124/RESULTS.md). `x = [nextre, nextim, coefre, coefim]`,
+/// `lr` / `li` the state loaded from `c0` / `c1`. Returns (outre, outim):
+///   cpole~:     re = (nextre + lr*cr) - li*ci;   im = (lr*ci + li*cr) + nextim;   last = out, and after the
+///               64th sample of each block a `PD_BIGORSMALL` last is stored as 0 (count in word 2 of `c0`);
+///   czero~:     re = (nextre + li*ci) - lr*cr;   im = nextim - (lr*ci + li*cr);   last = next (no flush);
+///   czero_rev~: re = lr - (nextre*cr + nextim*ci);  im = (nextim*cr - nextre*ci) + li;  last = next (no flush).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn pd_cfilt_step<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    kind: FilterKind,
+    c0: PointerValue<'ctx>,
+    c1: PointerValue<'ctx>,
+    x: [FloatValue<'ctx>; 4],
+    lr: FloatValue<'ctx>,
+    li: FloatValue<'ctx>,
+) -> (FloatValue<'ctx>, FloatValue<'ctx>) {
+    let [nr, ni, cr, ci] = x;
+    let mul = |a, b, n: &str| builder.build_float_mul(a, b, n).unwrap();
+    let add = |a, b, n: &str| builder.build_float_add(a, b, n).unwrap();
+    let sub = |a, b, n: &str| builder.build_float_sub(a, b, n).unwrap();
+    match kind {
+        FilterKind::PdCPole => {
+            let re = sub(
+                add(mul(lr, cr, "pdcp_lrcr"), nr, "pdcp_s"),
+                mul(li, ci, "pdcp_lici"),
+                "pdcp_re",
+            );
+            let im = add(
+                add(mul(lr, ci, "pdcp_lrci"), mul(li, cr, "pdcp_licr"), "pdcp_t"),
+                ni,
+                "pdcp_im",
+            );
+            // Block-end flush of the stored state only (the outputs are the unflushed values).
+            let pn = pd_osc_word(builder, i32t, c0, 2, "pdcp_np");
+            let n = builder
+                .build_load(i32t, pn, "pdcp_n")
+                .unwrap()
+                .into_int_value();
+            let n1 = builder
+                .build_int_add(n, i32t.const_int(1, false), "pdcp_n1")
+                .unwrap();
+            let end = builder
+                .build_int_compare(
+                    IntPredicate::EQ,
+                    n1,
+                    i32t.const_int(PD_FILT_BLOCK, false),
+                    "pdcp_end",
+                )
+                .unwrap();
+            let n2 = builder
+                .build_select(end, i32t.const_zero(), n1, "pdcp_n2")
+                .unwrap()
+                .into_int_value();
+            builder.build_store(pn, n2).unwrap();
+            for (ptr, v, p) in [(c0, re, "pdcp_fre"), (c1, im, "pdcp_fim")] {
+                let big = pd_cfilt_bigorsmall(builder, i32t, v, p);
+                let fl = builder.build_and(end, big, &format!("{}_fl", p)).unwrap();
+                let st = builder
+                    .build_select(fl, f32t.const_float(0.0), v, &format!("{}_st", p))
+                    .unwrap();
+                builder.build_store(ptr, st).unwrap();
+            }
+            (re, im)
+        }
+        FilterKind::PdCZero => {
+            let re = sub(
+                add(mul(li, ci, "pdcz_lici"), nr, "pdcz_s"),
+                mul(lr, cr, "pdcz_lrcr"),
+                "pdcz_re",
+            );
+            let im = sub(
+                ni,
+                add(mul(lr, ci, "pdcz_lrci"), mul(li, cr, "pdcz_licr"), "pdcz_t"),
+                "pdcz_im",
+            );
+            builder.build_store(c0, nr).unwrap();
+            builder.build_store(c1, ni).unwrap();
+            (re, im)
+        }
+        FilterKind::PdCZeroRev => {
+            let re = sub(
+                lr,
+                add(
+                    mul(nr, cr, "pdczr_nrcr"),
+                    mul(ni, ci, "pdczr_nici"),
+                    "pdczr_t",
+                ),
+                "pdczr_re",
+            );
+            let im = add(
+                sub(
+                    mul(ni, cr, "pdczr_nicr"),
+                    mul(nr, ci, "pdczr_nrci"),
+                    "pdczr_u",
+                ),
+                li,
+                "pdczr_im",
+            );
+            builder.build_store(c0, nr).unwrap();
+            builder.build_store(c1, ni).unwrap();
+            (re, im)
+        }
+        _ => unreachable!("pd_cfilt_step is for PdCPole / PdCZero / PdCZeroRev"),
+    }
+}
+
+#[cfg(test)]
+mod pdcpole_cycle124_tests;

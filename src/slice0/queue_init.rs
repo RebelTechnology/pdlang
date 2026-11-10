@@ -2654,22 +2654,29 @@ fn emit_queue_delivery_pd<'ctx>(
     now_v: IntValue<'ctx>,
 ) {
     let i32t = ctx.i32_type();
-    let low = builder
-        .build_and(now_v, i32t.const_int(63, false), "q.tk")
-        .unwrap();
-    let tick = builder
-        .build_int_compare(IntPredicate::EQ, low, i32t.const_zero(), "q.tick")
-        .unwrap();
     let btick = ctx.append_basic_block(func, "q.ptick");
     let bgo = ctx.append_basic_block(func, "q.go");
     let bdone = ctx.append_basic_block(func, "q.done");
-    builder
-        .build_conditional_branch(tick, btick, bdone)
-        .unwrap();
+    if q.sc.is_some() {
+        // Cycle 124 (B115 part 2b-ii, the sample clock): no tick gate, every sample is a step.
+        builder.build_unconditional_branch(btick).unwrap();
+    } else {
+        let low = builder
+            .build_and(now_v, i32t.const_int(63, false), "q.tk")
+            .unwrap();
+        let tick = builder
+            .build_int_compare(IntPredicate::EQ, low, i32t.const_zero(), "q.tick")
+            .unwrap();
+        builder
+            .build_conditional_branch(tick, btick, bdone)
+            .unwrap();
+    }
     builder.position_at_end(btick);
     let ap = qwc(builder, q.base, pdw + QP_A, "q.pap");
     let due = if let Some(c) = q.sc {
-        // Cycle 123 (sample clock): `A += 64 << k` (i64), then `pmin < A` (signed).
+        // Cycle 123 (sample clock): `A += 64 << k` (i64), then `pmin < A` (signed). Cycle 124 (B115 part 2b-ii):
+        // `A += 1 << k` at every sample (`A` is the end of the sample), then `pmin + eps < A` (rule P's slack,
+        // [`crate::control::sclock_print_eps`]: a node is delivered at the sample its `print` reports).
         let i64t = ctx.i64_type();
         let ld = |p: PointerValue<'ctx>, nm: &str| {
             let v = builder.build_load(i64t, p, nm).unwrap();
@@ -2681,7 +2688,7 @@ fn emit_queue_delivery_pd<'ctx>(
         };
         let a = ld(ap, "q.pa");
         let a1 = builder
-            .build_int_add(a, i64t.const_int(64u64 << c.frac_bits, false), "q.pa1")
+            .build_int_add(a, i64t.const_int(1u64 << c.frac_bits, false), "q.pa1")
             .unwrap();
         builder
             .build_store(ap, a1)
@@ -2689,6 +2696,15 @@ fn emit_queue_delivery_pd<'ctx>(
             .set_alignment(4)
             .unwrap();
         let m = ld(qwc(builder, q.base, pdw + QP_MIN, "q.pminp"), "q.pmin");
+        // pmin is i64::MAX on an empty queue: the add must not wrap, so compare `pmin < A - eps` instead (A >= 1 << k
+        // > eps here, never negative).
+        let a1 = builder
+            .build_int_sub(
+                a1,
+                i64t.const_int(crate::control::sclock_print_eps(c) as u64, false),
+                "q.pae",
+            )
+            .unwrap();
         builder
             .build_int_compare(IntPredicate::SLT, m, a1, "q.pdue")
             .unwrap()

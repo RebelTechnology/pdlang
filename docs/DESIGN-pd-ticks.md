@@ -552,3 +552,20 @@ two `order_init` callers (`control/plan.rs`, `control/build_queue.rs`). Not mode
 outgoing connection (its value is unobserved), one whose body is not lowered (it keeps its refusal), the long class
 names (`hslider`, `vslider`, `toggle`: pdlang does not lower them), and the saved state of a GUI without the init
 flag (Pd keeps e.g. a slider's `x_fval` = min; pdlang's body starts at 0).
+
+## pdlang mode leaves the tick: every message at its own sample (cycle 124, w1-pdsample, B115 part 2b-ii)
+
+Everything above is libpd mode's rule and stays so (IR identical to before). pdlang mode (the `sample-clock`
+deviation, docs/DESIGN-compat.md) keeps Pd's order (rules X and O: a node's time is its parent's time plus the delay,
+never truncated; FIFO on equal times, the loadbang first) but drops rule T and rule H for delivery:
+
+- Run-time queue: before every sample `A += 1 << 24` and every node with `s + 2^17 < A` runs (rule P's slack, so a node
+  runs at the sample its `print` reports). Between process calls `A` is the samples processed: a host message with
+  `delay_ms` = k samples lands at offset k of the next buffer (docs/STATE-ABI.md "Host message input").
+- Static schedule: the dispatch times are sample-clock times computed at init from the run-time sr, sorted at init by
+  `(s, parent rank, dfs)` (Pd's order), each delivered at its sample (hvcc mode's `sts <= now` compare).
+- Unchanged in pdlang mode: `env~` / `threshold~` outputs are queued at the tick's end and leave at the next tick
+  start (rule S), `snapshot~` returns the last sample of the last whole tick, and `line~` keeps rule L's kernel (how
+  it takes up a target set inside a block was not measured separately in cycle 124). A queue-driven `lop~` / `hip~` cutoff
+  takes effect at the sample its message is delivered (the kernel reads the cutoff cell per sample).
+- Measured: `harness/evidence/pdsample-cycle124/RESULTS.md`; unit tests `src/slice0/pdsample_cycle124_tests.rs`.

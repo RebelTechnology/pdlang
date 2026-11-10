@@ -14,6 +14,11 @@ ci/run.sh full      # quick + emit/link (native, wasm, ARM) + committed-ref cmps
 ci/run.sh pdref-gate [--baseline FILE] # cycle 111: cargo build + full's gated pdref leg alone (--baseline: testing only)
 ci/run.sh plibpd [plibpd.py args]      # cycle 122: REPORT-ONLY, the 45 gated OWL library patches, Pd vs pdlang, driven
 ci/run.sh plibpd-gate [--baseline FILE] # cycle 122: cargo build + full's driven OWL library leg alone, per mode
+                    #   (with --baseline, plibpd.py lists each row whose state / dB / trace moved, cycle 124)
+ci/container.sh run bash harness/irdiff_mode.sh <mode> <master pdlang> <branch pdlang> [out] [--sel REGEX | --all]
+                    # cycle 124: a branch's IR in one -fcompat mode vs master's, on the rows holding a selected object
+                    #   (default the queue objects; --sel an object-name regex, e.g. 'cpole~|rpole~'; --all every row).
+                    #   Not a tier. Exit 0 identical, 1 some row differs, 2 outside the image / a binary that does not run
 ci/run.sh bench     # native cycles/sample measurement (a NUMBER, not a gate)
 ci/run.sh sweep     # cargo build + harness/sweep.py --corpus (every corpus patch, all targets, both oracles)
 ci/run.sh sweep-neg # cargo build + sweep.py --quick on the NEGATIVE corpus (exactly the expect=fail rows must fail)

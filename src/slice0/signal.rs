@@ -97,11 +97,29 @@ pub(super) enum FilterKind {
     /// The [`PD_FILT_WORDS`] slot of `PdLop`. A constant cutoff's `k` is `coef` and `g` is `normal`; a queue-driven
     /// one's `k` is Pd's `x_sr` (f32).
     PdHip,
+    /// Cycle 124 (w3-pdcpole, D2): `rpole~` under `-fcompat=libpd` / `pdlang`: Pd 0.56-5's `sigrpole_perform`
+    /// (`Signal::RPoleSig`): `last = last * coef + in`, the `PD_BIGORSMALL` flush of `last` after each 64-sample
+    /// block. The [`PD_FILT_WORDS`] slot of `PdLop` (`ym_ptr`), no init constants.
+    PdRPole,
+    /// Cycle 124 (w3-pdcpole, D2): `cpole~` under `-fcompat=libpd` / `pdlang`: Pd 0.56-5's `sigcpole_perform`
+    /// (`Signal::CFilt`), the `PD_BIGORSMALL` flush of both state words after each 64-sample block. One slot of
+    /// [`PD_CFILT_WORDS`] words: `lastre` (`ym_ptr`), `lastim` (`x1_ptr`) and the sample count in Pd's block.
+    PdCPole,
+    /// Cycle 124 (w3-pdcpole, D2): `czero~` under `-fcompat=libpd` / `pdlang`: Pd 0.56-5's `sigczero_perform`
+    /// (no flush): the two zeroed cells of `CZero` (`lastre` = the previous re input, `lastim` the previous im).
+    PdCZero,
+    /// Cycle 124 (w3-pdcpole, D2): `czero_rev~` under `-fcompat=libpd` / `pdlang`: Pd 0.56-5's
+    /// `sigczero_rev_perform` (no flush), the two cells of `CZero`.
+    PdCZeroRev,
 }
 
 /// Cycle 122 (w2-pdlop): the words of a pd-mode `lop~` / `hip~` slot: 0 = `last` (f32), 1 = the sample count in
 /// Pd's 64-sample block (i32, 0..63).
 pub(super) const PD_FILT_WORDS: usize = 2;
+
+/// Cycle 124 (w3-pdcpole): the words of a pd-mode `cpole~` slot (`FilterKind::PdCPole`): 0 = `lastre`, 1 = `lastim`
+/// (f32), 2 = the sample count in Pd's 64-sample block (i32, 0..63).
+pub(super) const PD_CFILT_WORDS: usize = 3;
 
 impl FilterKind {
     /// The lop~ / hip~ / bp~ composites with init-time coefficients (cycles
