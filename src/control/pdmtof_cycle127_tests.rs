@@ -70,7 +70,8 @@ fn same(a: f32, b: f32) -> bool {
 #[test]
 fn constants_are_x_acoustics_literals() {
     use pd_acoustic_k as K;
-    // m_pd.h's LOGTEN.
+    // m_pd.h's LOGTEN literal (Pd's text, not f64::consts::LN_10).
+    #[allow(clippy::approx_constant)]
     let logten = 2.302585092994046_f64;
     assert_eq!(f64::from_bits(K::MTOF_A), 0.0577622650);
     assert_eq!(f64::from_bits(K::MTOF_B), 8.17579891564);
