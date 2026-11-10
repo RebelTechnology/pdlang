@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 judge's rulings and `harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 125
+Last updated: cycle 126
 
 ## Legend
 
@@ -244,6 +244,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `cpole~` `czero~` `czero_rev~` as Pd's kernels: their operation order, the creation args, `cpole~`'s block-end flush | PASS |
 | An `r~` / `catch~` that Pd's DSP order runs before its `s~` / `throw~` reads the previous block | PASS |
 | An init `hsl` `vsl` `tgl` `nbx` `hradio` `vradio` sends its saved value at load (not yet Pd's order against a `[loadbang]` in another sub-patch) | PASS |
+| `pipe` / `delay` pending messages: libpd / pdlang size the pool to a proven bound (<= 64) with Pd's ms periods | PASS |
+| A float into `osc~`'s frequency on the run-time queue sets Pd's whole step, its low 11 bits too (libpd mode) | PASS |
 
 ## Rollup
 

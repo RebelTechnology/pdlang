@@ -114,8 +114,10 @@ mode keeps hvcc's polynomial (`osc~`) and series (`cos~`), as D110 settles; libp
   step with carry, and after the 64th sample round to 2^-32 cycles (nearest, ties to even). All i32 arithmetic.
 * **Steps:** a constant frequency (`build.rs`) and a frequency on the run-time queue (`queue_gen.rs` `QStmt::SetInc`, a new
   osc~ cell rule; `rt.rs` lists only phasor~ cells in `pd_cells`) take `freq_to_inc_pd_osc`: `rint((float)(f * conv) * 2^32)`
-  in table units, split into (inc, low 11 bits). A queue message updates `inc` only; the low 11 bits stay the creation
-  argument's (the queue cannot reach the osc~'s state), an error below 2^-32 cycles per sample after a frequency change.
+  in table units, split into (inc, low 11 bits). Cycle 126: a queue message sets both, the low 11 bits in a second queue
+  cell after the osc~'s increment cell (`QueuePlan::pd_osc_lo`, read per sample by `abi.rs`; libpd mode only), so a
+  message-driven frequency is Pd's whole step (until cycle 125 the low 11 stayed the creation argument's, 90.94 dB on
+  probe p10; `harness/evidence/pdoscmsg-cycle126/`).
   A signal-rate frequency (`eval.rs` `Signal::OscSig`) splits `in * conv` per sample in float, exact, after removing whole
   cycles, so any frequency works, including |f| >= sr/2 (Pd's double takes any step; hvcc's int conversion overflows).
 * **Left on hvcc's phase step:** a message-driven frequency on the **static schedule** (`loadbang -> [f( -> osc~`,

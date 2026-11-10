@@ -58,6 +58,13 @@ Cycle 123 (w3-adcorder), the baselines retaken at 9c5e2200 + R1 (`harness/baseli
    any change of frequency, growing to 4.6e-05); `osc~ 440` is inf. grstlzr scales such an LFO by 10000 into a `vcf~`
    centre: the centre signal is 93.69 dB (`tap8`), the vcf~ output 102.21 (`tap6`), the patch 75.49. Filtremolo's first
    difference at sample 36 looks the same (two message-driven `osc~`s; not pinned).
+   **Fixed in cycle 126 (w1-pdoscmsg), libpd mode:** the queue wrote only the step bits above the low 11 (they stayed
+   the creation argument's); a second queue cell now holds them (`QueuePlan::pd_osc_lo`). p10 inf; driven, grstlzr
+   75.49 -> 132.70 dB. pdlang mode keeps `osc-1word` (p10 90.94 dB, its listed drift below sr/512). Filtremolo stays
+   5.35 dB: its two `osc~`s are -3.00 dB alone on master and branch (another cause, not pinned). FmPerc falls 91.40 ->
+   85.38 dB: its modulator is now exact behind a Pd-identical note (`mtofx` variant: 122.65 -> inf), which shows the
+   carrier `osc~`'s own drift behind pdlang's fused `*~` -> `+~` (85.65 dB; two more causes: control `mtof` is
+   hvcc's `440 * 2^((x - 69) / 12)`, not Pd's, and the fusion). Evidence: `harness/evidence/pdoscmsg-cycle126/RESULTS.md`.
 4. **A list sent to a `table`'s name is dropped (1 pinned).** Pd's `garray_list` (g_array.c:1072, `class_addlist`
    g_array.c:1384) writes the values from the index the list starts with; pdlang leaves the table at 0 (p13: Pd reads
    0 2 5 11, pdlang 0 0 0 0, both modes). ACID_Groovebox's `pd major` fills its scale table this way
@@ -96,7 +103,7 @@ frequency and phase reset by host message or by an in-patch `metro` (p11, p12).
    Fascination_I / III. Probably also `hip~` (check against `sighip_perform` while there).
 2. A list into a `table` / array name writes it (`garray_list`) in libpd / pdlang mode. Gate: p13 line-exact;
    ACID_Groovebox's `tap27` inf, then the whole patch driven.
-3. Pd's `osc~` with a message-driven (scalar) frequency: the same phase increment as the constant-argument path. Gate: p10
+3. (Done in cycle 126; FmPerc then shows two other causes, see cause 3.) Pd's `osc~` with a message-driven (scalar) frequency: the same phase increment as the constant-argument path. Gate: p10
    inf in libpd mode (pdlang mode within osc-1word's bar); grstlzr `tap8` inf; re-measure grstlzr and Filtremolo.
 4. `rpole~` (and check `rzero~`, `rzero_rev~`) creation argument as the coefficient in libpd / pdlang mode. Gate: p8 inf.
 5. (Done in cycle 123.) R1: model an `adc~` in the delay DSP-order rule (B105 step 4) so the 5 refused patches compile; gate them driven.
