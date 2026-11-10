@@ -71,6 +71,48 @@ impl PdLine {
         self.retarget = 0;
     }
 
+    /// Cycle 129 (B122, K4, `-fcompat=pdlang`): the value the kernel outputs next, mid-tick: `f` during a ramp, else
+    /// `target`.
+    pub fn current(&self) -> f32 {
+        if self.ticksleft != 0 {
+            self.f
+        } else {
+            self.target
+        }
+    }
+
+    /// Cycle 129 (B122, K4, `-fcompat=pdlang`): a message delivered at offset `o` (1..=63) of a tick, before that
+    /// sample (only a host message, or what its body schedules, is delivered mid-tick). A ramp starts at once from
+    /// the current output `c` and reaches `v` at the end of its `n`-th tick (Pd's `nticks`), `L = 64 n - o` samples:
+    /// `inc = (v - c) / L`, `biginc = 64 inc`, `f = c`, and `value = c - o inc`, so the kernel's tick-end
+    /// `value += biginc` meets the running `f` at every later tick start. A jump is Pd's (it shows at once).
+    pub fn msg_mid(&mut self, v: f32, ms: Option<f32>, sr: f64, o: u32) {
+        match ms {
+            Some(ms) if pd_line_is_ramp(ms) => {
+                let n = pd_line_nticks(ms, sr);
+                let c = self.current();
+                // `L` in f32: `(float) n * 64 - (float) o`
+                let l = (n as f32) * 64.0 - (o as f32);
+                let inc = (v - c) / l;
+                self.target = v;
+                self.ticksleft = n;
+                self.retarget = 0;
+                self.inc = inc;
+                self.biginc = 64.0 * inc;
+                self.f = c;
+                self.value = c - (o as f32) * inc;
+            }
+            _ => self.jump(v),
+        }
+    }
+
+    /// Cycle 129 (B122, K4): `line_tilde_stop` mid-tick holds the current output, not the last tick end's value.
+    pub fn stop_mid(&mut self) {
+        let c = self.current();
+        self.value = c;
+        self.stop();
+    }
+
     /// `line_tilde_stop`: `x_target = x_value; x_ticksleft = x_retarget = 0`.
     pub fn stop(&mut self) {
         self.target = self.value;

@@ -247,7 +247,8 @@ pub struct PdTicks {
     /// Cycle 124 (B115 part 2b-ii, the `sample-clock` deviation, `-fcompat=pdlang`): the times are the sample clock's
     /// ([`SClock`]: each child `s(parent) + units(max((float)ms, 0) * per)`, computed at init from the run-time sr),
     /// sorted at init by `(s, parent rank, dfs)` as `s` / `ord` above sort Pd's times, and each dispatch is delivered at
-    /// its own sample `(s + eps) >> k` (no tick gate). `s` / `ord` then only fix the plan's Pd order for the tests.
+    /// the start of the tick that holds its time (cycle 129, B122, operator decision K4: Pd's tick rule; cycle 124
+    /// delivered it at its own sample). `s` / `ord` then only fix the plan's Pd order for the tests.
     pub sclock: bool,
 }
 
