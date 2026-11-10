@@ -1478,6 +1478,62 @@ fn build_graph_module_inner<'ctx>(
                         ]),
                     }
                 }
+                FilterKind::PdLop | FilterKind::PdHip => {
+                    // Cycle 122 (w2-pdlop, D2): Pd's lop~ / hip~ (d_filter.c): `last = 0` and the block count 0. A
+                    // constant cutoff's coefficients are computed here once from the runtime sr (lop~: siglop_dsp's
+                    // x_conversion, then siglop_perf_scalar's coef; hip~: sighip_ft1 and sighip_perform's normal);
+                    // a queue-driven cutoff keeps only what the per-sample kernel needs (lop~: x_conversion;
+                    // hip~: x_sr).
+                    let lop = *kind == FilterKind::PdLop;
+                    let p = if lop { "pdlop" } else { "pdhip" };
+                    let base =
+                        st.alloc_array(&builder, i32t, &format!("{}{}_st", p, i), PD_FILT_WORDS);
+                    builder.build_store(base, zero).unwrap();
+                    builder
+                        .build_store(
+                            pd_osc_word(&builder, i32t, base, 1, &format!("{}{}_np", p, i)),
+                            i32t.const_zero(),
+                        )
+                        .unwrap();
+                    let queued = q_lop_driven(&srp, lops_order[i].0);
+                    let hz = f32t.const_float(*fc as f64);
+                    let (k, g) = if lop {
+                        let conv = pd_lop_conv(&builder, f32t, sr, &format!("pdlop{}_conv", i));
+                        if queued {
+                            (conv, None)
+                        } else {
+                            let c =
+                                pd_lop_coef(&builder, f32t, hz, conv, &format!("pdlop{}_coef", i));
+                            let fb = builder
+                                .build_float_sub(one, c, &format!("pdlop{}_fb", i))
+                                .unwrap();
+                            (c, Some(fb))
+                        }
+                    } else {
+                        let srf = builder
+                            .build_float_trunc(sr, f32t, &format!("pdhip{}_srf", i))
+                            .unwrap();
+                        if queued {
+                            (srf, None)
+                        } else {
+                            let c =
+                                pd_hip_coef(&builder, f32t, hz, srf, &format!("pdhip{}_coef", i));
+                            let nm =
+                                pd_hip_normal(&builder, f32t, c, &format!("pdhip{}_normal", i));
+                            (c, Some(nm))
+                        }
+                    };
+                    FilterInstance {
+                        kind: *kind,
+                        ym_ptr: base,
+                        k: Some(k),
+                        b: zero,
+                        x1_ptr: None,
+                        g,
+                        bq: None,
+                        vc: None,
+                    }
+                }
                 FilterKind::PdVcf => {
                     // Cycle 120 (w1-pdvcf, D2): Pd's vcf~ (d_osc.c:308-343): `c_isr = 6.28318f / s_sr` at dsp time,
                     // `c_re = c_im = 0` at creation, `c_q` = the creation q unclamped; the block count starts at 0.
@@ -1864,6 +1920,19 @@ fn build_graph_module_inner<'ctx>(
             for (node, c) in &q.lop_cells {
                 let w = qr.cells_off + *c as usize;
                 if let Some(s) = lops_order.iter().position(|(ni, _, _)| ni == node) {
+                    if matches!(lops[s].kind, FilterKind::PdLop | FilterKind::PdHip) {
+                        // Cycle 122 (w2-pdlop): a pd-mode lop~ / hip~ reads only the queue's stored cutoff (cell 2,
+                        // the scalar inlet's / x_hz value), registered from cell 1 so it is `lop_coef_key(s, 1)`;
+                        // it starts at Pd's creation cutoff (lop~'s default 0).
+                        builder
+                            .build_store(
+                                qwc(&builder, qr.base, w + 2, "q.pdfilt_hz"),
+                                f32t.const_float(lops_order[s].1 as f64),
+                            )
+                            .unwrap();
+                        qr.lop_words.push((s, w + 1));
+                        continue;
+                    }
                     let gain = match lops[s].kind {
                         FilterKind::Lop => lops[s].k,
                         FilterKind::Hip => lops[s].g,

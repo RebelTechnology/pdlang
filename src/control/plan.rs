@@ -18,7 +18,7 @@ impl ControlPlan {
                 .spawn_scoped(s, move || {
                     #[cfg(test)]
                     RANGE_SWITCH_TEST.with(|c| c.set(sw));
-                    Self::build_on_stack(patch)
+                    Self::build_on_stack(patch).and_then(|p| Self::check_pd_table_lists(patch, p))
                 }) {
                 Ok(h) => h
                     .join()
@@ -40,6 +40,52 @@ impl ControlPlan {
                 )),
             }
         })
+    }
+
+    /// Cycle 122 (w3-tablelist, D2 library cause 4): under libpd / pdlang a list sent to a table's name is Pd's
+    /// `garray_list`. The run-time queue folds a list of constants at load and refuses every other form
+    /// (PD_TABLIST_*), but several entries fall back to another path when the queue refuses (a host receiver
+    /// then never fires, with a warning that does not name the cause). So a patch that sends to a table's name
+    /// gets the queue's table-list refusal as ITS diagnostic, whatever path built it. Every other patch, and hvcc
+    /// mode, is unchanged.
+    fn check_pd_table_lists(
+        patch: &Patch,
+        plan: Option<ControlPlan>,
+    ) -> Result<Option<ControlPlan>, String> {
+        if !patch.compat.follows_pd() || !uses_control_tables(patch) {
+            return Ok(plan);
+        }
+        let names: HashSet<String> = match table_defs(patch) {
+            Ok(d) => d.into_iter().map(|d| d.name).collect(),
+            Err(_) => return Ok(plan),
+        };
+        let sends_to_table = patch.nodes.iter().any(|n| match n.kind {
+            NodeKind::Object if matches!(n.name.as_str(), "s" | "send") => {
+                matches!(n.args.first(), Some(Arg::Sym(s)) if names.contains(s))
+            }
+            NodeKind::Placeholder if n.name == "msg" => split_msg(n)
+                .map(|sp| sp.remote.iter().any(|(r, _)| names.contains(r)))
+                .unwrap_or(false),
+            _ => false,
+        });
+        if !sends_to_table {
+            return Ok(plan);
+        }
+        match build_queue(patch) {
+            Err(e)
+                if [
+                    PD_TABLIST_RUNTIME_REFUSAL,
+                    PD_TABLIST_ORDER_REFUSAL,
+                    PD_TABLIST_INDEX_REFUSAL,
+                    PD_TABLIST_READ_REFUSAL,
+                ]
+                .iter()
+                .any(|w| e.contains(w)) =>
+            {
+                Err(e)
+            }
+            _ => Ok(plan),
+        }
     }
 
     fn build_on_stack(patch: &Patch) -> Result<Option<ControlPlan>, String> {
