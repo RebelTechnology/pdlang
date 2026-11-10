@@ -2,6 +2,14 @@
 
 use super::*;
 
+/// Cycle 123 (w2-pdrpole): the memo key of the `Signal::Sig` that carries a libpd / pdlang-mode `rpole~` /
+/// `rzero~` / `rzero_rev~` creation arg into its unconnected coefficient inlet. `usize::MAX / 4096` downward,
+/// below `zero_inlet_key`'s region (`usize::MAX / 2048`), the lowest other synthetic key range. Also the scalars of
+/// a libpd / pdlang-mode `cpole~` / `czero~` / `czero_rev~`'s unconnected inlets (`inlet` < 4).
+fn pd_coef_key(node: usize, inlet: usize) -> usize {
+    usize::MAX / 4096 - 4 * node - inlet
+}
+
 /// Resolve the `Signal` feeding `(dst_node, dst_inlet)` by walking the parsed
 /// edges back to the driving node. Each `osc~` encountered is interned into
 /// `oscs_order` (node index, freq) in first-encounter order so the entry-block
@@ -1061,8 +1069,8 @@ pub(super) fn resolve_edge(
         "rpole~" | "rzero~" | "rzero_rev~" => {
             // hvcc's raw real filters as USER objects (cycle 28, see
             // `Signal::RPoleSig` / `RZeroSig`): two signal inlets (0 = x, 1 = the
-            // per-sample coefficient). No `@hv_arg` / `$N`, so a creation arg is
-            // IGNORED (measured: `rpole~ 0.9` with nothing on inlet 1 renders
+            // per-sample coefficient). No `@hv_arg` / `$N`, so in hvcc mode a creation arg is
+            // IGNORED (libpd / pdlang mode: see `pd_coef_key` below) (measured: `rpole~ 0.9` with nothing on inlet 1 renders
             // exactly like `rpole~`, = coefficient 0). An edge into inlet >= 2 is
             // a hard error (C6). Fan-in into either inlet is the generic cascade.
             if let Some(e) = patch
@@ -1108,6 +1116,20 @@ pub(super) fn resolve_edge(
                     noises_order,
                     srp,
                 )?))
+            } else if patch.compat.follows_pd() {
+                // Cycle 123 (w2-pdrpole, D2): under -fcompat=libpd / pdlang, Pd's sigrpole_new / sigrzero_new /
+                // sigrzero_rev_new (d_filter.c) `pd_float` the A_DEFFLOAT creation arg (default 0) into the
+                // coefficient signal inlet's scalar, used while inlet 1 has no signal connection (a connected
+                // signal replaces it). The scalar is a t_float from Pd's `atof`: the f64 rounded once to f32.
+                match src.args.first() {
+                    None => None,
+                    Some(a) => {
+                        let v = a.as_num().ok_or_else(|| {
+                            format!("{} (node {}) coefficient arg is not a number", src.name, src.index)
+                        })?;
+                        Some(Box::new(Signal::Sig(pd_coef_key(src.index, 1), v as f32)))
+                    }
+                }
             } else {
                 None
             };
@@ -1187,7 +1209,7 @@ pub(super) fn resolve_edge(
             //   czero~ / czero_rev~: 0 = a (re x), 1 = b (im x), 2 = c (re coef),
             //               3 = d (im coef)
             // Two outlets: 0 = real, 1 = imaginary. No @hv_arg / `$N` in any of
-            // the three: creation args are IGNORED (cpole~ 0.5 0.3 generates the
+            // the three: in hvcc mode creation args are IGNORED (libpd / pdlang mode: below) (cpole~ 0.5 0.3 generates the
             // same C as cpole~). Unconnected inlets: cpole~ inlets 1..3 take
             // hvcc's ZERO buffer (and the neg is dropped, generated C); a
             // czero~ / czero_rev~ with an unconnected inlet, or a cpole~ without
@@ -1216,12 +1238,28 @@ pub(super) fn resolve_edge(
                 "czero~" => FilterKind::CZero,
                 _ => FilterKind::CZeroRev,
             };
+            // Cycle 123 (w2-pdrpole, D2): under -fcompat=libpd / pdlang, Pd's sigcpole_new / sigczero_new /
+            // sigczero_rev_new (d_filter.c): every inlet is a signal inlet with a scalar, used while it has no signal
+            // connection: inlet 0 x_f (0), inlet 1 0, inlets 2 / 3 the A_DEFFLOAT args re / im (default 0, a t_float
+            // from Pd's `atof`). Each unconnected inlet is that scalar as a `Signal::Sig`.
+            let mut pd_scalars = [0.0f32; 4];
+            if patch.compat.follows_pd() {
+                for (j, a) in src.args.iter().take(2).enumerate() {
+                    pd_scalars[2 + j] = a.as_num().ok_or_else(|| {
+                        format!("{} (node {}) coefficient arg is not a number", src.name, src.index)
+                    })? as f32;
+                }
+            }
             let mut ins: Vec<Option<Signal>> = Vec::with_capacity(4);
-            for k in 0..4 {
+            for (k, scalar) in pd_scalars.iter().enumerate() {
                 let connected = patch
                     .edges
                     .iter()
                     .any(|e| e.dst_node == src.index && e.dst_inlet == k);
+                if !connected && patch.compat.follows_pd() {
+                    ins.push(Some(Signal::Sig(pd_coef_key(src.index, k), *scalar)));
+                    continue;
+                }
                 if !connected && (k == 0 || kind != FilterKind::CPole) {
                     return Err(format!(
                         "{} (node {}) inlet {} is unconnected: hvcc rewrites the abstraction's \
@@ -1620,3 +1658,6 @@ pub(super) fn resolve_edge(
         )),
     }
 }
+
+#[cfg(test)]
+mod pdrpole_cycle123_tests;
