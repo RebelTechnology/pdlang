@@ -9,7 +9,7 @@ use crate::pdparse::CompatMode;
 use inkwell::context::Context;
 
 /// A flat patch of `objs` (index = position) and `conns` `(src, outlet, dst, inlet)`.
-fn pd(objs: &[&str], conns: &[(usize, usize, usize, usize)]) -> String {
+pub(super) fn pd(objs: &[&str], conns: &[(usize, usize, usize, usize)]) -> String {
     let mut s = String::from("#N canvas 0 0 900 700 10;\n");
     for (i, o) in objs.iter().enumerate() {
         s.push_str(&format!("#X obj {} 20 {};\n", 20 + 130 * i, o));
@@ -21,7 +21,7 @@ fn pd(objs: &[&str], conns: &[(usize, usize, usize, usize)]) -> String {
 }
 
 /// The binary's front end (the S5 sub-canvas flattening fills `Patch::canvases`).
-fn tree(text: &str, compat: CompatMode) -> Patch {
+pub(super) fn tree(text: &str, compat: CompatMode) -> Patch {
     let mut p = crate::pdtree::parse_patch_file("t.pd", text).expect("parses");
     p.compat = compat;
     p
@@ -39,7 +39,7 @@ fn node_named(p: &Patch, name: &str, nth: usize) -> usize {
 }
 
 /// `pdlang_render` JIT at `sr`, `nblk` blocks of 64: (left, right).
-fn jit(p: &Patch, sr: f64, nblk: usize) -> (Vec<f32>, Vec<f32>) {
+pub(super) fn jit(p: &Patch, sr: f64, nblk: usize) -> (Vec<f32>, Vec<f32>) {
     use inkwell::targets::{InitializationConfig, Target};
     use inkwell::OptimizationLevel;
     Target::initialize_native(&InitializationConfig::default()).expect("native target");
@@ -62,7 +62,7 @@ fn jit(p: &Patch, sr: f64, nblk: usize) -> (Vec<f32>, Vec<f32>) {
 /// A port of Pd 0.56-5's `sigdelwrite_perform` + `sigvd_perform` (one channel, block 64): the line `x` written by a
 /// `delwrite~ <wms>`, read by a vd~ with delay `dms` (ms per sample) that Pd runs after (`writer_first`) or before
 /// the writer in each block.
-fn pd_ref(x: &[f32], dms: &[f32], sr: f32, wms: f32, writer_first: bool) -> Vec<f32> {
+pub(super) fn pd_ref(x: &[f32], dms: &[f32], sr: f32, wms: f32, writer_first: bool) -> Vec<f32> {
     let n = 64usize;
     let nsamps = pd_cn_at(sr, wms) as usize;
     let mut buf = vec![0f32; nsamps + 4];
@@ -129,7 +129,7 @@ fn pd_ref(x: &[f32], dms: &[f32], sr: f32, wms: f32, writer_first: bool) -> Vec<
 /// `osc~ 220` into `delwrite~ a <wms>` and `<delay source>` into `vd~ a`; dac~ left = the osc~, right = the vd~ (or,
 /// with `tap_delay`, the delay signal itself). `writer_first`: the delay source and vd~ are created before the osc~
 /// and writer (Pd then runs the writer first), else after them.
-fn vd_patch(wms: f32, delay: &[&str], writer_first: bool, tap_delay: bool) -> String {
+pub(super) fn vd_patch(wms: f32, delay: &[&str], writer_first: bool, tap_delay: bool) -> String {
     let wr = format!("delwrite~ a {}", wms);
     let mut objs: Vec<String> = Vec::new();
     let mut conns: Vec<(usize, usize, usize, usize)> = Vec::new();
@@ -170,7 +170,7 @@ fn vd_patch(wms: f32, delay: &[&str], writer_first: bool, tap_delay: bool) -> St
     pd(&refs, &conns)
 }
 
-fn bits(v: &[f32]) -> Vec<u32> {
+pub(super) fn bits(v: &[f32]) -> Vec<u32> {
     v.iter().map(|f| f.to_bits()).collect()
 }
 

@@ -31,7 +31,7 @@ pub(super) struct DelayTable {
     /// `hTable_init(size)` zero buffer, never written, head 0.
     pub(super) bare: Option<u32>,
     /// Cycle 105 (B105 step 4): `-fcompat=libpd` and no `vd~` / `delread4~` reads this table: Pd's buffer
-    /// (`pd_cn_at` + 1 samples, `pd_size_ir`) instead of hvcc's. Always false in hvcc mode.
+    /// (`pd_cn_at` + `PD_RING_EXTRA` samples, `pd_size_ir`) instead of hvcc's. Always false in hvcc mode.
     pub(super) pd: bool,
 }
 
@@ -622,12 +622,16 @@ pub(super) fn pd_cn_at(sr: f32, wms: f32) -> u64 {
     (n + 64) as u64
 }
 
-/// pd mode's table capacity at the compile-time max sample rate: `c_n + 1` samples, so a delay of the full
-/// `c_n` (a reader Pd runs before its writer) fits the per-sample ring.
+/// pd mode's table capacity at the compile-time max sample rate: `c_n + 2` samples (`PD_RING_EXTRA`), so a delay of
+/// the full `c_n` (a reader Pd runs before its writer) fits the per-sample ring, and so does a vd~'s 4-point window
+/// one sample short of it after this sample's write (cycle 132, cause A: `x[t - c_n - 1]`).
 #[allow(dead_code)] // read by build.rs once build-rs-hook.patch is applied (and by the tests)
 pub(super) fn pd_cap_at(sr: u32, wms: f32) -> u64 {
-    pd_cn_at(sr as f32, wms) + 1
+    pd_cn_at(sr as f32, wms) + PD_RING_EXTRA as u64
 }
+
+/// Cycle 132 (w4-pdvdband): a pd-mode ring holds `S = c_n + PD_RING_EXTRA` samples (`pd_cap_at`, `pd_size_ir`).
+pub(super) const PD_RING_EXTRA: u32 = 2;
 
 /// Pd's rounded delay `(int)(0.5 + sr_ms * ms)` (d_delay.c:243-244): `sr_ms` is `(t_float)(sr * 0.001)` (double
 /// product, d_delay.c:276), the product with `ms` is float32, the add of 0.5 double, then C truncation.
@@ -649,7 +653,7 @@ pub(super) fn pd_delay_samples(sr: f32, ms: f32, wms: f32, writer_first: bool) -
     (del - (64 - zerodel)) as u64
 }
 
-/// Cycle 105 (B105 step 4): the init IR of a pd-mode table's ring size `S = min(c_n + 1, cap)` (`pd_cn_at`), as
+/// Cycle 105 (B105 step 4): the init IR of a pd-mode table's ring size `S = min(c_n + 2, cap)` (`pd_cn_at`, `PD_RING_EXTRA`), as
 /// `(S, (float) S)`. `srf` is `(float) sr`.
 #[allow(clippy::too_many_arguments)]
 #[allow(dead_code)] // read by build.rs once build-rs-hook.patch is applied (and by the tests)
@@ -699,7 +703,11 @@ pub(super) fn pd_size_ir<'ctx>(
         )
         .unwrap();
     let s = b
-        .build_int_add(n4, i32t.const_int(65, false), &format!("pdel{}_s", ti))
+        .build_int_add(
+            n4,
+            i32t.const_int(64 + PD_RING_EXTRA as u64, false),
+            &format!("pdel{}_s", ti),
+        )
         .unwrap();
     let capv = i32t.const_int(cap as u64, false);
     let le = b
@@ -716,7 +724,7 @@ pub(super) fn pd_size_ir<'ctx>(
 }
 
 /// Cycle 105 (B105 step 4): the init IR of a pd-mode reader's start head `r0` on a ring of `size` samples: `D =
-/// pd_delay_samples` (bounded by `size - 1`, which is `c_n` unless the ring was capped by a sample rate above the
+/// pd_delay_samples` (bounded by `size - 2`, which is `c_n` unless the ring was capped by a sample rate above the
 /// compile-time maximum), `r0 = D == 0 ? 0 : size - D`. Pd's round half up is computed exactly in float32:
 /// `trunc(y) + (y - trunc(y) >= 0.5)` for `y = max(sr_ms * ms, 0)` (a negative `y` clamps to the minimum either way).
 #[allow(clippy::too_many_arguments)]
@@ -785,7 +793,11 @@ pub(super) fn pd_head_ir<'ctx>(
         .unwrap();
     let r = b.build_int_add(ti, upi, &format!("pdelr{}_r", k)).unwrap();
     let cn = b
-        .build_int_sub(size, i32t.const_int(1, false), &format!("pdelr{}_cn", k))
+        .build_int_sub(
+            size,
+            i32t.const_int(PD_RING_EXTRA as u64, false),
+            &format!("pdelr{}_cn", k),
+        )
         .unwrap();
     let (lo, hi) = if rd.writer_first {
         (
@@ -835,10 +847,11 @@ pub(super) fn pd_head_ir<'ctx>(
 ///
 /// `wp` is the write pointer at the vd~'s turn in the block: after the block's write when the writer runs first
 /// (`zerodel` 0), else before it (`zerodel` 64). In time, `bp[0]` is then `x[t + 1 - m]` with `m = idelsamps - fn +
-/// zerodel` (`x[t]` the delwrite~ input at this sample), so pdlang's per-sample ring (size `S = c_n + 1`, write head
-/// `w`) reads `b = x[t - m]` at `w - m - written` (mod S) and a / c / d next to it. Exact while the four samples are
-/// the ones Pd reads: up to 3 samples short of the clamp (`limit`), Pd's 4-point window reaches samples of the current
-/// block that Pd has (writer first) or has not (writer after) written out of time order, and pdlang reads its ring.
+/// zerodel` (`x[t]` the delwrite~ input at this sample), so pdlang's per-sample ring (size `S = c_n + 2`, write head
+/// `w`) reads `b = x[t - m]` at `w - m - written` (mod S) and a / c / d next to it. At tick 0 with `delsamps` in
+/// `[limit - 1, limit]` Pd's window reaches past its `c_n`-sample ring and reads the slot's newer sample (cycle 132,
+/// cause A, below): exact with the reader first; with the writer first that sample lies 63 samples in the future of a
+/// per-sample body, which keeps the in-time sample there (`harness/evidence/pdvdband-cycle132/RESULTS.md`).
 pub(super) fn pd_vd_ir<'ctx>(
     builder: &Builder<'ctx>,
     f32t: inkwell::types::FloatType<'ctx>,
@@ -864,11 +877,20 @@ pub(super) fn pd_vd_ir<'ctx>(
         .build_select(ok, d0, lo, &nm("d1"))
         .unwrap()
         .into_float_value();
+    // build.rs passes `(S - 1) - 64`; with `S = c_n + PD_RING_EXTRA`, Pd's `limit = c_n - 64` is that minus
+    // `PD_RING_EXTRA - 1` (integers, exact in f32)
+    let limit = b
+        .build_float_sub(
+            p.limit,
+            f32t.const_float((PD_RING_EXTRA - 1) as f64),
+            &nm("limit"),
+        )
+        .unwrap();
     let big = b
-        .build_float_compare(inkwell::FloatPredicate::OGT, d1, p.limit, &nm("big"))
+        .build_float_compare(inkwell::FloatPredicate::OGT, d1, limit, &nm("big"))
         .unwrap();
     let d2 = b
-        .build_select(big, p.limit, d1, &nm("d2"))
+        .build_select(big, limit, d1, &nm("d2"))
         .unwrap()
         .into_float_value();
     let fni = b
@@ -881,7 +903,7 @@ pub(super) fn pd_vd_ir<'ctx>(
         .build_signed_int_to_float(idel, f32t, &nm("idelf"))
         .unwrap();
     let frac = b.build_float_sub(d3, idelf, &nm("frac")).unwrap();
-    // m = idel - fn + zerodel in [1, S - 1]; b's ring index w - m - written + S in [0, 2S - 2]
+    // m = idel - fn + zerodel in [1, c_n]; b's ring index w - m - written + S in [0, 2S - 2]
     let m0 = b.build_int_sub(idel, fni, &nm("m0")).unwrap();
     let m = b
         .build_int_add(m0, i32t.const_int(zerodel, false), &nm("m"))
@@ -929,6 +951,37 @@ pub(super) fn pd_vd_ir<'ctx>(
     };
     let ci = back(bi, "ci");
     let di = back(ci, "di");
+    // Cycle 132 (w4-pdvdband, cause A): Pd's ring holds `c_n = S - PD_RING_EXTRA` samples, so a window sample
+    // `idel + 1` (c) or `idel + 2` (d) behind Pd's write pointer, which is `c_n` or more, reads the slot's sample
+    // `c_n` later in time: pdlang's ring slot `PD_RING_EXTRA` before it. Reached only at tick 0 with `delsamps` in
+    // `[limit - 1, limit]`. With the reader first that sample is `x[t - 1]` or `x[t - 2]`, in pdlang's ring. With the
+    // writer first it is `x[t + 63]`, which a per-sample body has not computed yet, so that order keeps the in-time
+    // sample.
+    let (ci, di) = if p.mode.writer_first {
+        (ci, di)
+    } else {
+        let wrap = |i: IntValue<'ctx>, ahead: u64, t: &str| -> IntValue<'ctx> {
+            // stale iff idel + ahead >= c_n, i.e. idel >= S - PD_RING_EXTRA - ahead
+            let lim = b
+                .build_int_sub(
+                    s,
+                    i32t.const_int(PD_RING_EXTRA as u64 + ahead, false),
+                    &nm(&format!("{}lim", t)),
+                )
+                .unwrap();
+            let st = b
+                .build_int_compare(IntPredicate::SGE, idel, lim, &nm(&format!("{}st", t)))
+                .unwrap();
+            let mut bk = i;
+            for j in 0..PD_RING_EXTRA {
+                bk = back(bk, &format!("{}w{}", t, j));
+            }
+            b.build_select(st, bk, i, &nm(&format!("{}x", t)))
+                .unwrap()
+                .into_int_value()
+        };
+        (wrap(ci, 1, "ci"), wrap(di, 2, "di"))
+    };
     let ld = |i: IntValue<'ctx>, t: &str| -> FloatValue<'ctx> {
         // SAFETY: 0 <= i < S <= cap (pd_size_ir clamps), inside the cap + 1 words.
         let ptr =
@@ -1601,6 +1654,9 @@ mod pddelay_cycle105_tests;
 // Cycle 117 (w1-pdvd, D2): Pd's delay-read order in sub-canvases and Pd's vd~ / delread4~.
 #[cfg(test)]
 mod pdvd_cycle117_tests;
+// Cycle 132 (w4-pdvdband, cause A): Pd's vd~ at the last sample below its clamp.
+#[cfg(test)]
+mod pdvdband_cycle132_tests;
 // Cycle 123 (w3-adcorder, R1): an adc~ in Pd's delay-read order.
 #[cfg(test)]
 mod pdadc_cycle123_tests;
