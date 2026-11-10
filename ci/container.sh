@@ -23,7 +23,8 @@
 #
 # Env knobs: PDLANG_IMAGE (tag, default pdlang-ci:c31), PDLANG_HVCC_SRC,
 # PDLANG_PLIB_SRC (cycle 92, the OWL patch library), KIROCREW_SCRATCH (default /tmp/pdlang_ci_scratch, like ci/run.sh),
-# PDLANG_REFCACHE (on|off|verify, default on) and PDLANG_REFCACHE_DIR (cycle 89, see above).
+# PDLANG_REFCACHE (on|off|verify, default on) and PDLANG_REFCACHE_DIR (cycle 89, see above),
+# CARGO_TARGET_DIR (passed in when set; `run` defaults it to $KIROCREW_SCRATCH/pdlang_cargo_target, cycle 133).
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -112,7 +113,11 @@ run () {
 case "${1:-}" in
   build)    build ;;
   image-id) "$DOCKER" image inspect --format '{{.Id}}' "$IMAGE" ;;
-  run)      shift; [ $# -gt 0 ] || { echo "usage: ci/container.sh run <cmd> [...]" >&2; exit 2; }; run "$@" ;;
+  # Cycle 133: `run` defaults CARGO_TARGET_DIR to the gates' target dir (ci/run.sh, ci/test.sh, ci/probe.sh), so
+  # `ci/container.sh run cargo build --release` builds the binary the gates and docs name; a caller's own value
+  # wins. `shell` keeps cargo's default ./target (the CONTRIBUTING.md / USER-GUIDE.md build steps).
+  run)      shift; [ $# -gt 0 ] || { echo "usage: ci/container.sh run <cmd> [...]" >&2; exit 2; }
+            : "${CARGO_TARGET_DIR:=$KIROCREW_SCRATCH/pdlang_cargo_target}"; run "$@" ;;
   shell)    run bash ;;
   *) echo "usage: ci/container.sh {build|run <cmd>...|shell|image-id}" >&2; exit 2 ;;
 esac

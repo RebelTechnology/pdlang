@@ -63,11 +63,14 @@ bash; the hvcc, FascinationMachine and library checkouts default to the maintain
 
 | Need | Command | Cost |
 |---|---|---|
-| The quick gate (run before you report done) | `bash ci/gate.sh quick` | ~1 min (48 s measured, cold scratch) |
+| The quick gate (run before you report done); it does NOT build the debug `pdlang` a probe or pdref run needs | `bash ci/gate.sh quick` | ~1 min (48 s measured, cold scratch) |
+| The debug / release `pdlang` (into `$KIROCREW_SCRATCH/pdlang_cargo_target/{debug,release}/pdlang`, the gates' target dir, unless you set `CARGO_TARGET_DIR`; cycle 133) | `ci/container.sh run cargo build [--release]` | seconds warm; ~15 s for a release build into an empty target dir (cycle 133) |
 | The full gate (the judge runs it; you only if your DoD asks) | `bash ci/gate.sh full` | ~11 min warm, more cold |
 | Unit tests, failures only | `bash ci/test.sh [filter]` | under a minute warm |
 | pdlang vs hvcc on a few patches, native + wasm | `bash ci/probe.sh <rows-file \| patch.pd>...` | seconds to minutes |
-| pdlang vs vanilla Pd (libpd), report-only until D1 gates it | `bash ci/gate.sh pdref [--pdlang-arg=-fcompat=<mode>] [--rows FILE]` | long on the whole corpus (not timed here); `--rows` for a subset |
+| pdlang vs vanilla Pd (libpd), gated per mode since D1 (`full`'s pdref leg vs `harness/baselines/pdref-pd.json`); alone, with per-mode JSON under `$KIROCREW_SCRATCH/pdlang_pdref_gate/` | `bash ci/gate.sh pdref-gate` | ~3 min with a cargo build, 10-12 s per mode warm (cycle 132 w2) |
+| One row's every channel, for still-low and listed rows (the summary bands by the worst channel) | `python3 harness/pdref_baseline.py --baseline <B.json> --current <C.json> --mode <mode> --list-still-low` | seconds |
+| pdlang vs vanilla Pd, a report (no verdict) on any rows or mode | `bash ci/gate.sh pdref [--pdlang-arg=-fcompat=<mode>] [--rows FILE]` | long on the whole corpus (not timed here); `--rows` for a subset |
 | libpd-mode crash check | `bash ci/gate.sh pdcheck` | minutes (not timed here) |
 | Benchmark (a number, not a gate) | `bash ci/gate.sh bench` | minutes (not timed here) |
 | A mode's IR unchanged vs master (master and branch pdlang built first) | `ci/container.sh run bash harness/irdiff_mode.sh <mode> <master> <branch> [out] [--sel 'cpole~\|rpole~' \| --all]` | release builds, hvcc mode (cycle 124, 4 runs at once): ~12 min default rows, ~27 min `--all`; debug builds ~8x slower |
