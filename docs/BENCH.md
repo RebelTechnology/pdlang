@@ -993,20 +993,20 @@ without the hint; `hint` is built. The K = 1 per-message column is noisy (a 0.5 
 | scanb pdlang mode | 39.00 | 39.03 | 42.25 | 125.89 | 2.0 / 26.0 / 86.9 | 12960 | 8752 |
 | list pdlang mode | 38.49 | 38.89 | 41.30 | 122.16 | 25.8 / 22.5 / 83.7 | 11272 | 8752 |
 | hint pdlang mode | 38.43 | 39.01 | 41.23 | 60.60 | 37.1 / 22.4 / 22.2 | 11280 | 8752 |
-| **branch libpd mode** (final) | 42.72 | 42.73 | 45.23 | 65.50 | 0.6 / 20.0 / 22.8 | 11648 | 8752 |
-| **branch pdlang mode** (final) | 38.50 | 38.94 | 41.28 | 60.94 | 27.9 / 22.2 / 22.4 | 11280 | 8752 |
+| **branch libpd mode** (final) | 42.59 | 42.78 | 45.36 | 65.12 | 12.1 / 22.1 / 22.5 | 11640 | 8752 |
+| **branch pdlang mode** (final) | 38.44 | 38.98 | 41.31 | 60.49 | 34.4 / 22.9 / 22.0 | 11280 | 8752 |
 
-(The final rows come from a second run against master: master libpd 43.21 / 312.3 / 248.8 / 249.6, master pdlang
-39.38 / 421.9 / 247.5 / 249.0.)
+(The final rows come from a second run against master, branch at 035fabf3: master libpd 43.40 ns/sample at K = 0,
+298.6 / 247.4 / 248.3 ns per message; master pdlang 39.29, 429.7 / 246.8 / 248.6.)
 
 ### FascinationMachine, libpd / pdlang mode, master -> branch
 
 | row | libpd mode ns/s | pdlang mode ns/s | .text libpd mode | .text pdlang mode |
 |---|---|---|---|---|
-| FMI | 65.32 -> 53.08 | 56.83 -> 45.90 | 30890 -> 25826 | 30034 -> 24962 |
-| FMIII | 78.57 -> 58.44 | 74.93 -> 55.27 | 31682 -> 25122 | 31250 -> 24362 |
-| FMIV | 74.92 -> 55.76 | 68.64 -> 50.19 | 32786 -> 27802 | 32194 -> 27242 |
-| FMV | 115.71 -> 114.52 | 108.87 -> 110.35 | 17722 -> 16026 | 17050 -> 15418 |
+| FMI | 65.32 -> 53.10 | 56.83 -> 45.84 | 30890 -> 25802 | 30034 -> 24946 |
+| FMIII | 78.57 -> 58.57 | 74.93 -> 55.28 | 31682 -> 25258 | 31250 -> 24498 |
+| FMIV | 74.92 -> 55.73 | 68.64 -> 50.00 | 32786 -> 27794 | 32194 -> 27226 |
+| FMV | 115.71 -> 114.81 | 108.87 -> 110.25 | 17722 -> 16026 | 17050 -> 15426 |
 
 FMII is refused in libpd / pdlang mode on master and the branch alike (a host-parameter refusal).
 
@@ -1014,7 +1014,7 @@ FMII is refused in libpd / pdlang mode on master and the branch alike (a host-pa
 
 - A host message costs 11x less at K = 64 (249 -> 22-23 ns) and 11-12x less at K = 8. Without the hint the list
   pays O(K^2) at one time (83 ns at K = 64, like hvcc mode in cycle 121).
-- K = 0 is 1.1% (libpd) and 2.2% (pdlang) faster. ACID's thumbv7em `.text` is 1176 B / 1088 B smaller; the ctx size
+- K = 0 is 1.9% (libpd) and 2.2% (pdlang) faster. ACID's thumbv7em `.text` is 1184 B / 1088 B smaller; the ctx size
   is unchanged (the free head and the hint reuse two words).
 - FascinationMachine I, III, IV run 19-27% faster in libpd / pdlang mode and their `.text` is 15-22% smaller: master's
   O(N) pop scan and unrolled first-free chains are gone. FMV, with the fewest queue nodes, moves inside its spread.
