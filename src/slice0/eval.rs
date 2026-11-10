@@ -842,6 +842,9 @@ pub(super) fn eval_node<'ctx>(
             );
             if *op == UnOp::Log2 {
                 log2_f32(module, builder, f32t, x)
+            } else if op.is_pd_acoustic() {
+                // Cycle 129: vanilla Pd's signal mtof~ family (libpd / pdlang mode).
+                pd_acoustic_f32(module, builder, f32t, *op, x)
             } else if op.is_libm() {
                 libm_call_f32(module, builder, f32t, op.intrinsic(), &[x])
             } else if *op == UnOp::Bitsafe {
