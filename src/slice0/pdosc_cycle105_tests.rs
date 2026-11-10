@@ -389,8 +389,8 @@ fn pd_mode_queue_osc_matches_pd() {
 }
 
 /// FM (`osc~ 3 -> *~ 200 -> +~ 440 -> osc~`, the shape of corpus row o2_fm): bit-identical to Pd's
-/// osc~ kernels given the carrier input pdlang computes, which is ONE rounding (`fma`): pd mode
-/// still applies hvcc's `*~` -> `+~` fusion (plans.rs FmaPlan, not this step), where Pd rounds twice.
+/// osc~ kernels and Pd's carrier input: cycle 127 (w2-pdfma) dropped hvcc's `*~` -> `+~` fusion
+/// (plans.rs FmaPlan) in libpd mode, so the carrier is `m * 200` then `+ 440`, two roundings, as Pd.
 #[test]
 fn pd_mode_fm_osc_matches_pd() {
     let text = to_dac(
@@ -400,7 +400,8 @@ fn pd_mode_fm_osc_matches_pd() {
     let (sr, n) = (48000.0, 64 * 750);
     let got = left(&jit(&text, CompatMode::Libpd, sr, n / 64));
     let m = pd_osc_ref(&|_| 3.0, sr, n);
-    let want = pd_osc_ref(&|i| m[i].mul_add(200.0, 440.0), sr, n);
+    // Cycle 127 (w2-pdfma): Pd's `*~` then `+~`, two roundings (no hvcc fma_replacement in libpd mode).
+    let want = pd_osc_ref(&|i| m[i] * 200.0 + 440.0, sr, n);
     assert_bits(&got, &want, "osc~ 3 FM");
 }
 
