@@ -244,11 +244,22 @@ pub(super) fn emit_block_loop<'ctx>(
                     .into_float_value();
                 cache.insert(*node, y);
             }
-            for (node, slot, w) in q.inc_words.iter() {
+            for (node, slot, w, lw) in q.inc_words.iter() {
                 let inc = builder
                     .build_load(i32t, qwc(builder, q.base, *w, "qosc.p"), "qosc_inc.v")
                     .unwrap()
                     .into_int_value();
+                // Cycle 126 (w1-pdoscmsg): libpd mode's queue cell pair is Pd's whole step.
+                if let (Some(lw), true) = (lw, oscs[*slot].pd) {
+                    let lo = builder
+                        .build_load(i32t, qwc(builder, q.base, *lw, "qosclo.p"), "qosc_lo.v")
+                        .unwrap()
+                        .into_int_value();
+                    let y =
+                        pd_osc_step(module, builder, f32t, i32t, oscs[*slot].phase_ptr, inc, lo);
+                    cache.insert(*node, y);
+                    continue;
+                }
                 let y = osc_sample(
                     module,
                     builder,

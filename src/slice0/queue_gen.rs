@@ -1298,9 +1298,18 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                             .any(|(n, c)| c == cell && !self.q.phasor_nodes.contains(n));
                     let inc = if pd_osc_cell {
                         // The bits above the low 11 of Pd's 2^-43-cycle step (kernels.rs
-                        // PD_OSC_WORDS); the low 11 stay the init frequency's (the queue cannot
-                        // reach the osc~'s state), < 2^-32 cycles per sample after a change.
-                        freq_to_inc_pd_osc(self.module, b, f32t, i32t, sr, x).0
+                        // PD_OSC_WORDS). Cycle 126 (w1-pdoscmsg): in libpd mode the low 11 go to
+                        // the next cell (QueuePlan::pd_osc_lo), so the step is Pd's whole step;
+                        // pdlang mode's osc-1word step has none.
+                        let (inc, lo) = freq_to_inc_pd_osc(self.module, b, f32t, i32t, sr, x);
+                        if self.q.pd_osc_lo {
+                            b.build_store(
+                                qwc(b, self.base, self.lay.cells + *cell as usize + 1, "inclop"),
+                                lo,
+                            )
+                            .unwrap();
+                        }
+                        inc
                     } else if self.pd_cells.contains(cell) {
                         // Cycle 104: Pd's step, rint((float)(f * (float)(1/sr)) * 2^32) mod 2^32.
                         freq_to_inc_pd(self.module, b, f32t, i32t, sr, x)

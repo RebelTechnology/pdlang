@@ -244,12 +244,15 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `cpole~` `czero~` `czero_rev~` as Pd's kernels: their operation order, the creation args, `cpole~`'s block-end flush | PASS |
 | An `r~` / `catch~` that Pd's DSP order runs before its `s~` / `throw~` reads the previous block | PASS |
 | An init `hsl` `vsl` `tgl` `nbx` `hradio` `vradio` sends its saved value at load (not yet Pd's order against a `[loadbang]` in another sub-patch) | PASS |
+<<<<<<< HEAD
 | `mtof` as Pd's: 0 at <= -1500, clamped to 1499, `exp` in double, static and run-time | PASS |
 | `ftom` as Pd's: -1500 at <= 0, `log` in double, static and run-time | PASS |
 | `dbtopow` as Pd's: 0 at <= 0, clamped to 870, `exp` in double, static and run-time | PASS |
 | `dbtorms` as Pd's: 0 at <= 0, clamped to 485, `exp` in double, static and run-time | PASS |
 | `powtodb` as Pd's: 0 at <= 0, `log` in double, a negative result is 0, static and run-time | PASS |
 | `rmstodb` as Pd's: 0 at <= 0, `log` in double, a negative result is 0, static and run-time | PASS |
+| `pipe` / `delay` pending messages: libpd / pdlang size the pool to a proven bound (<= 64) with Pd's ms periods | PASS |
+| A float into `osc~`'s frequency on the run-time queue sets Pd's whole step, its low 11 bits too (libpd mode) | PASS |
 
 ## Rollup
 

@@ -773,6 +773,10 @@ of HeavyTest.pd and two probes: `hvcc_gen_C.txt`.
   **i32 phase increment** (written by `pdlang_init` after the queue block: the creation arg's increment, 0 for a bare
   `osc~` — `sPhasor_k_init(.., 0.0f, ..)` in hvcc's C). Its phase stays in the osc~'s own phase slot. A queue plan with
   neither has empty lists: the layout and the IR of every earlier queue patch are unchanged.
+  **Cycle 126 (`-fcompat=libpd` only, `QueuePlan::pd_osc_lo`):** an `osc~` cell (not a `phasor~`'s) is followed by a
+  second word, the low 11 bits of Pd's 2^-43-cycle step (`pdlang_init` copies the creation arg's; a frequency message
+  writes both words), so a libpd-mode ctx with a queue-driven `osc~` is one word per such `osc~` larger (the ctx size
+  stays a multiple of 16). hvcc and pdlang mode (`osc-1word`) keep one word: their layout is unchanged.
 - **Writes (dispatch time).** A float into a sig~ cell = `v = f` (`sVarf_onMessage` HV_SIMD_NONE, [S1]: floats only, a bang
   / symbol is ignored). A float into an osc~ cell = `inc = (int32)(f * (2^32 / sr))` with the product in DOUBLE and the
   run-time sample rate (the queue's f64 sr words, `sPhasor_k_updateFrequency` [S3]); the phase is kept.

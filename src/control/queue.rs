@@ -350,6 +350,11 @@ pub struct QueuePlan {
     /// Cycle 123 (B115 part 2b-i, `-fcompat=pdlang` only; implies [`QueuePlan::pd`]): the queue's times are integer
     /// sample counts ([`SClock`]) instead of Pd's f64 time: the same 64-sample tick delivery, no f64 queue time.
     pub sclock: bool,
+    /// Cycle 126 (w1-pdoscmsg, `-fcompat=libpd` only): every `osc~` of [`QueuePlan::osc_cells`] (not a
+    /// `phasor~`) has a second cell after its increment cell, the low 11 bits of Pd's 2^-43-cycle step
+    /// (slice0 kernels.rs `PD_OSC_WORDS` word 2), so a run-time frequency message sets Pd's whole step.
+    /// `false` in hvcc and pdlang mode (unchanged layout and IR).
+    pub pd_osc_lo: bool,
 }
 
 /// Cycle 123 (B115 part 2b-i): pdlang mode's queue clock. A time is an i64 count of `2^-frac_bits` samples. A delay

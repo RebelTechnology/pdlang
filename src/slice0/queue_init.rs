@@ -361,8 +361,10 @@ pub(super) struct QueueRt<'ctx> {
     pub(super) cells_off: usize,
     /// Cycle 59: per queue-driven sig~: (node, word of its f32 value cell).
     pub(super) sig_words: Vec<(usize, usize)>,
-    /// Cycle 59: per queue-driven osc~: (node, phase slot, word of its i32 increment cell).
-    pub(super) inc_words: Vec<(usize, usize, usize)>,
+    /// Cycle 59: per queue-driven osc~: (node, phase slot, word of its i32 increment cell). Cycle 126
+    /// (w1-pdoscmsg): then the word of the cell with the low 11 bits of Pd's step (libpd mode,
+    /// `QueuePlan::pd_osc_lo`), `None` otherwise.
+    pub(super) inc_words: Vec<(usize, usize, usize, Option<usize>)>,
     /// Cycle 67 (w1-fm3): per queue-driven phasor~: (node, phase slot, word of its i32 increment cell).
     pub(super) phasor_words: Vec<(usize, usize, usize)>,
     /// Cycle 63 (B70): per queue-driven line~: (node, word of its first cell n; then x m t).
