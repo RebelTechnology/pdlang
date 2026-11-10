@@ -192,6 +192,73 @@ impl<'a> QSim<'a> {
         c
     }
 
+    /// Cycle 133 (w1-pdbinop): may a message with a float element 1 (a list) reach binop `node`'s left inlet? A
+    /// static over-approximation from the patch alone (so asking it in any order gives the same answer): true unless
+    /// every source of inlet 0 sends only floats or bangs (a binop / unop / number object, a one-atom message box, a
+    /// `trigger` outlet cast `f` or `b`, a float-only class).
+    pub(super) fn pd_list_in(&self, node: usize) -> bool {
+        const FLOAT_ONLY: &[&str] = &[
+            "f",
+            "float",
+            "i",
+            "int",
+            "floatatom",
+            "nbx",
+            "hsl",
+            "vsl",
+            "hslider",
+            "vslider",
+            "tgl",
+            "toggle",
+            "bng",
+            "metro",
+            "random",
+            "line",
+            "loadbang",
+            "del",
+            "delay",
+            "timer",
+            "moses",
+            "change",
+            "clip",
+            "mtof",
+            "ftom",
+            "dbtopow",
+            "dbtorms",
+            "powtodb",
+            "rmstodb",
+            "bang",
+            "b",
+        ];
+        let float_only = |s: usize, so: usize| -> bool {
+            let Some(m) = self.p.node(s) else {
+                return false;
+            };
+            match m.kind {
+                NodeKind::Placeholder => {
+                    m.name == "floatatom" || (m.name == "msg" && m.body.len() <= 1)
+                }
+                NodeKind::Object => {
+                    // `f` / `float` / a number box expand to `__var`, which Pd's class sends as one float.
+                    [HV_VAR, HV_CAST_B, HV_FLOOR, HV_CEIL].contains(&m.name.as_str())
+                        || binop_of(&m.name).is_some()
+                        || unop_of(&m.name).is_some()
+                        || float_obj_value(m).is_some()
+                        || FLOAT_ONLY.contains(&m.name.as_str())
+                        || ((m.name == "t" || m.name == "trigger")
+                            && trigger_casts(m)
+                                .ok()
+                                .and_then(|c| c.get(so).copied())
+                                .map(|c| matches!(c, Cast::F | Cast::B))
+                                .unwrap_or(false))
+                }
+            }
+        };
+        self.out.iter().any(|((s, so), d)| {
+            d.iter().any(|(dn, di)| *dn == node && *di == 0) && !float_only(*s, *so)
+        })
+    }
+
     fn bin(
         &mut self,
         n: &Node,
@@ -1246,6 +1313,8 @@ impl<'a> QSim<'a> {
                         &format!("a control unop has one inlet in hvcc (no inlet {})", inlet),
                     ));
                 }
+                // Cycle 133 (w1-pdbinop): libpd / pdlang mode, Pd's `log` / `exp` (`pd_unop`; no clamp operand).
+                let op = pd_unop(op, self.p.compat.follows_pd());
                 let f0 = match &first_f {
                     Some(v) => v.clone(),
                     None => return Ok(()),
@@ -1434,7 +1503,25 @@ impl<'a> QSim<'a> {
         depth: usize,
     ) -> Result<(), String> {
         let node = n.index;
-        let k0 = binop_arg(n, op)?;
+        let pd = self.p.compat.follows_pd();
+        let k0 = binop_arg_mode(n, op, pd)?;
+        // Cycle 133 (w1-pdbinop): libpd / pdlang mode evaluates with Pd's x_arithmetic.c rule (`pd_binop`).
+        let op = pd_binop(op, pd);
+        // Cycle 133 (w1-pdbinop): in Pd every binop has its right inlet, so a list's element 1 sets f2 (`obj_list`)
+        // even with nothing connected there: a pd-mode binop a list can reach keeps an f2 cell ([`Self::pd_list_in`]).
+        let stateful = self.stateful.contains(&node) || (pd && self.pd_list_in(node));
+        let norm;
+        let msg: &[QAtom] = if pd {
+            match pd_binop_qmsg(msg) {
+                Some(m) => {
+                    norm = m;
+                    &norm
+                }
+                None => return Ok(()),
+            }
+        } else {
+            msg
+        };
         // Cycle 131 (w1-pdbinoptrig): libpd / pdlang mode, Pd's `binop1_bang` (x_arithmetic.c): a bang into the
         // left inlet sends `f1 op f2`; `binop1_float` stores f1 first. Only `pd_f1` binops (a bang can reach
         // them) keep the f1 cell; hvcc mode ignores the bang (C3).
@@ -1448,7 +1535,7 @@ impl<'a> QSim<'a> {
             }
             let c1 = self.pd_f1_cell(node);
             let f1 = self.let_(out, QE::Load(c1))?;
-            let k = if self.stateful.contains(&node) {
+            let k = if stateful {
                 let c = self.cell(node, k0);
                 self.let_(out, QE::Load(c))?
             } else {
@@ -1469,7 +1556,7 @@ impl<'a> QSim<'a> {
             let c1 = self.pd_f1_cell(node);
             self.push(out, QStmt::Store(c1, f0.clone()))?;
         }
-        if self.stateful.contains(&node) {
+        if stateful {
             let c = self.cell(node, k0);
             match inlet {
                 0 => {
@@ -1788,6 +1875,28 @@ pub(super) fn pend_walk_cap(
 
 /// Cycle 131 (w1-pdbinoptrig): the run-time form of [`super::sim::pd_trigger_f`]: what a libpd / pdlang-mode
 /// `[trigger]`'s `f` outlet sends for `msg` (`None`: nothing, Pd's `trigger_anything`).
+/// Cycle 133 (w1-pdbinop): a message into a pd-mode binop as Pd's binop methods see it (`binop1_bang` /
+/// `binop1_float`, `pd_defaultlist` -> `obj_list`): `list a b ..` is the list `a b ..` (an empty one a bang), `float
+/// a ..` the float `a` (no f2), `bang ..` a bang. None = Pd sends nothing (a list or float whose first atom is a
+/// symbol: "no method for symbol" / a bad float arg).
+pub(super) fn pd_binop_qmsg(msg: &[QAtom]) -> Option<Vec<QAtom>> {
+    match msg.first() {
+        Some(QAtom::Sym(s)) if s == "list" => match msg.get(1) {
+            None => Some(vec![QAtom::Bang]),
+            Some(QAtom::F(_)) => Some(msg[1..].to_vec()),
+            _ => None,
+        },
+        Some(QAtom::Sym(s)) if s == "float" => match msg.get(1) {
+            Some(QAtom::F(v)) => Some(vec![QAtom::F(v.clone())]),
+            None => Some(vec![QAtom::F(QV::K(0.0))]),
+            _ => None,
+        },
+        Some(QAtom::Sym(s)) if s == "bang" => Some(vec![QAtom::Bang]),
+        None => None,
+        _ => Some(msg.to_vec()),
+    }
+}
+
 pub(super) fn pd_trigger_qf(msg: &[QAtom]) -> Option<QV> {
     let first_f = |rest: &[QAtom]| match rest.first() {
         Some(QAtom::F(v)) => v.clone(),

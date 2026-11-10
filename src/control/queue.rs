@@ -508,6 +508,40 @@ pub fn rt_binop(op: BinOp, f: f32, k: f32) -> f32 {
                 f.atan2(k)
             }
         }
+        // Cycle 133 (w1-pdbinop): Pd's x_arithmetic.c (libpd / pdlang mode, `pd_binop`), as the run-time IR computes
+        // it; `(int) x` is x86's `cvttss2si` (`x86_cvtt`: INT_MIN for NaN / out of range), as libpd.a's.
+        BinOp::PdIntDiv => pd_intdiv_i(x86_cvtt(f), x86_cvtt(k)) as f32,
+        BinOp::PdModUni => pd_mod_i(x86_cvtt(f), x86_cvtt(k)) as f32,
+        BinOp::PdPow => {
+            if pd_pow_takes(f, k, x86_cvtt(k)) {
+                f.powf(k)
+            } else {
+                0.0
+            }
+        }
+        BinOp::PdAtan2 => {
+            if (f == 0.0 || f.is_nan()) && (k == 0.0 || k.is_nan()) {
+                k
+            } else {
+                f.atan2(k)
+            }
+        }
+        BinOp::PdMax => {
+            if k > f {
+                k
+            } else {
+                f
+            }
+        }
+        BinOp::PdMin => {
+            if k < f {
+                k
+            } else {
+                f
+            }
+        }
+        BinOp::PdLogAnd => b(x86_cvtt(f) != 0 && x86_cvtt(k) != 0),
+        BinOp::PdLogOr => b(x86_cvtt(f) != 0 || x86_cvtt(k) != 0),
     }
 }
 
@@ -561,6 +595,8 @@ pub fn rt_unop(op: UnOp, f: f32) -> f32 {
         | UnOp::PdDbtorms
         | UnOp::PdPowtodb
         | UnOp::PdRmstodb => pd_acoustic(op, f),
+        // Cycle 133 (w1-pdbinop): Pd's `[log]` / `[exp]` (libpd / pdlang mode).
+        UnOp::PdLog | UnOp::PdExp => pd_logexp(op, f),
     }
 }
 

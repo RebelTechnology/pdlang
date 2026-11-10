@@ -179,7 +179,13 @@ impl T4Walk<'_> {
                     {
                         T4V::Bool(*l, !*p)
                     }
-                    (op, T4V::K(x), T4V::K(y)) if !matches!(op, BinOp::Pow | BinOp::Atan2) => {
+                    // Cycle 133 (w1-pdbinop): Pd's pow / atan2 call libm too (target libm, not folded).
+                    (op, T4V::K(x), T4V::K(y))
+                        if !matches!(
+                            op,
+                            BinOp::Pow | BinOp::Atan2 | BinOp::PdPow | BinOp::PdAtan2
+                        ) =>
+                    {
                         T4V::K(rt_binop(*op, *x, *y))
                     }
                     (
