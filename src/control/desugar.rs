@@ -1170,8 +1170,11 @@ pub fn iemgui_init_value(n: &Node) -> Option<f32> {
 /// dropping it, C3). An `hsl` `vsl` `tgl` `nbx` `hradio` `vradio` with the init flag sends its saved value
 /// ([`iemgui_init_value`]) from its outlet when the patch loads, in Pd's `canvas_loadbang` order (`g_canvas.c:1138-1180`:
 /// the object is sent `loadbang` in its canvas's object loop, interleaved with that canvas's `[loadbang]`s in creation
-/// order). Desugared as an init source feeding the value into the GUI's body: the GUI's node index becomes a NEW
-/// `loadbang` -> a NEW `[<value>(` -> the GUI body, which moves to a new index with every edge and its `nesting`. The
+/// order). Cycle 131 (w2-pdtglinit): Pd sets the value when the GUI is created and at load sends its CURRENT value
+/// (an earlier `[loadbang]` may have changed it), so the body starts at the saved value and the init source sends
+/// what it holds: the GUI's node index becomes a NEW `loadbang` that bangs a `float <value>` body, or, for a `tgl`,
+/// sends a NEW mirror `[f <value>]` (set by the body's outlet) into the body (an `on` tgl body is tgl.pd inlined with
+/// `[f 0]`). The body moves to a new index with every edge and its `nesting`. The
 /// `loadbang` keeps the GUI's index and nesting, so the init receivers' order (`hvinit::order_init`: deeper canvases
 /// first, then file position) places it exactly where the GUI is. `patch` is the parsed patch (the GUI records),
 /// `p` the desugared one. Only a GUI whose body is lowered (a `float 0` body, or a `tgl` with no send / receive name
@@ -1204,9 +1207,16 @@ pub fn lower_iemgui_init(patch: &Patch, p: &Patch) -> Patch {
     }
     let mut out = p.clone();
     let mut next = out.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    let obj = |index: usize, name: &str, args: Vec<Arg>| Node {
+        index,
+        kind: NodeKind::Object,
+        name: name.to_string(),
+        args,
+        body: Vec::new(),
+    };
     for (g, v) in todo {
-        let (body, msg) = (next, next + 1);
-        next += 2;
+        let body = next;
+        next += 1;
         let at = out
             .nodes
             .iter()
@@ -1214,21 +1224,7 @@ pub fn lower_iemgui_init(patch: &Patch, p: &Patch) -> Patch {
             .expect("gui node");
         let mut gui = out.nodes[at].clone();
         gui.index = body;
-        out.nodes[at] = Node {
-            index: g,
-            kind: NodeKind::Object,
-            name: "loadbang".to_string(),
-            args: Vec::new(),
-            body: Vec::new(),
-        };
-        out.nodes.push(Node {
-            index: msg,
-            kind: NodeKind::Placeholder,
-            name: "msg".to_string(),
-            args: Vec::new(),
-            body: vec![format!("{}", v)],
-        });
-        out.nodes.push(gui);
+        out.nodes[at] = obj(g, "loadbang", Vec::new());
         for e in out.edges.iter_mut() {
             if e.src_node == g {
                 e.src_node = body;
@@ -1242,21 +1238,80 @@ pub fn lower_iemgui_init(patch: &Patch, p: &Patch) -> Patch {
                 t.0 = body;
             }
         }
-        out.edges.push(Edge {
-            src_node: g,
-            src_outlet: 0,
-            dst_node: msg,
-            dst_inlet: 0,
-        });
-        out.edges.push(Edge {
-            src_node: msg,
-            src_outlet: 0,
-            dst_node: body,
-            dst_inlet: 0,
-        });
+        // Cycle 131: the new nodes (and the body) share the GUI's nesting.
+        let mut added = vec![body];
+        if gui.name == "tgl" {
+            // The body starts at the saved value: tgl.pd's `[f 1]` holds the value a bang sends next (`== 0` of the
+            // current one), so an `on` tgl becomes tgl.pd with `[f 0]`, inlined (its `[f]` at the body's index).
+            if v != 0.0 {
+                let eq = next;
+                next += 1;
+                out.nodes.push(obj(body, "f", vec![Arg::Num(0.0)]));
+                out.nodes.push(obj(eq, "==", vec![Arg::Num(0.0)]));
+                out.edges.push(Edge {
+                    src_node: body,
+                    src_outlet: 0,
+                    dst_node: eq,
+                    dst_inlet: 0,
+                });
+                out.edges.push(Edge {
+                    src_node: eq,
+                    src_outlet: 0,
+                    dst_node: body,
+                    dst_inlet: 1,
+                });
+                added.push(eq);
+            } else {
+                out.nodes.push(gui);
+            }
+            // At load the tgl sends its CURRENT value without toggling (`toggle_loadbang` -> `toggle_fout`): a mirror
+            // `[f <saved>]` holds what the body last sent (its edge goes first, so it is set before anything the
+            // output reaches), and the load source sends it into the body (a float: sent on, the state unchanged).
+            let mirror = next;
+            next += 1;
+            out.nodes.push(obj(mirror, "f", vec![Arg::Num(v as f64)]));
+            let first = out
+                .edges
+                .iter()
+                .position(|e| e.src_node == body)
+                .unwrap_or(out.edges.len());
+            out.edges.insert(
+                first,
+                Edge {
+                    src_node: body,
+                    src_outlet: 0,
+                    dst_node: mirror,
+                    dst_inlet: 1,
+                },
+            );
+            out.edges.push(Edge {
+                src_node: g,
+                src_outlet: 0,
+                dst_node: mirror,
+                dst_inlet: 0,
+            });
+            out.edges.push(Edge {
+                src_node: mirror,
+                src_outlet: 0,
+                dst_node: body,
+                dst_inlet: 0,
+            });
+            added.push(mirror);
+        } else {
+            // A `float` body starts at the saved value, and the load source bangs it (it sends its current value).
+            gui.args = vec![Arg::Num(v as f64)];
+            out.nodes.push(gui);
+            out.edges.push(Edge {
+                src_node: g,
+                src_outlet: 0,
+                dst_node: body,
+                dst_inlet: 0,
+            });
+        }
         if let Some(m) = out.nesting.get(&g).cloned() {
-            out.nesting.insert(msg, m);
-            out.nesting.insert(body, m);
+            for a in added {
+                out.nesting.insert(a, m);
+            }
         }
     }
     out

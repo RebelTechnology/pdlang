@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 judge's rulings and `harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 130
+Last updated: cycle 131
 
 ## Legend
 
@@ -255,6 +255,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A float into `osc~`'s frequency on the run-time queue sets Pd's whole step, its low 11 bits too (libpd mode) | PASS |
 | `*~` -> `+~` as Pd's in libpd and pdlang mode: two float roundings (cycle 129: `fma-fuse` removed; hvcc fuses) | PASS |
 | `sample-clock` (pdlang mode): a host message at its own sample; `del` `metro` `pipe` `line` on Pd's tick rule, integer sample clock | PASS |
+| A control binop keeps its left operand; a bang into its left inlet sends `f1 op f2`, static and run-time | PASS |
+| `trigger`'s `f` outlet on a non-float as Pd's: 0 for a bang or symbol, a list's first atom (a symbol is 0), nothing for another selector | PASS |
 
 ## Rollup
 
