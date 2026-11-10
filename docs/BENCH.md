@@ -1060,3 +1060,34 @@ test) and one `dadd` (the tick end) and grows 1117 -> 1197 instructions (each de
 - On thumbv7em the queue path calls no soft-double helper any more (static counts above); on-device cycles are not
   measured here.
 - `.text`: ACID +140 B, FMI +60 B, FMIII +48 B, FMIV -608 B, FMV -148 B; ctx sizes unchanged.
+
+## pdlang mode delivers every message at its own sample (cycle 124, B115 part 2b-ii)
+
+pdlang mode's queue and static schedule deliver each message at its own sample (deviation `sample-clock`,
+docs/DESIGN-compat.md); libpd and hvcc mode are unchanged (IR identical). Method and logs:
+`harness/evidence/pdsample-cycle124/RESULTS.md`.
+
+### Commands
+
+    ci/container.sh run python3 harness/evidence/pdqueue-cycle122/bench_acid.py --base $M --new $B --out DIR --rounds 11
+    ci/container.sh run sh harness/evidence/pdclock-cycle123/mca.sh pdlang $M $B DIR
+    ci/container.sh run python3 harness/bench_fm.py --bin <pdlang> --rounds 5
+
+### ACID_Groovebox, pdlang mode, master -> branch
+
+| | ns/sample K=0 | K=8 | K=64 | ns per host message K=8 / 64 | thumbv7em .text | ctx bytes |
+|---|---|---|---|---|---|---|
+| native x86-64 | 41.47 -> 42.62 | 44.77 -> 46.12 | 68.09 -> 69.17 | 26.5 / 26.6 -> 28.0 / 26.5 | 11700 -> 11708 | 8752 -> 8752 |
+
+thumbv7em static counts: `pdlang_q_ins` 96, `pdlang_send_message` 313, `pdlang_process` 1197 instructions on both, no
+soft-double helper added.
+
+### FascinationMachine, pdlang mode, master -> branch (ns/sample)
+
+FMI 48.93 -> 48.25, FMIII 62.51 -> 61.96, FMIV 53.34 -> 53.22, FMV 110.33 -> 110.13.
+
+### Readings (measurements only)
+
+- ACID's output is byte-identical to master's at every K; K = 0 costs about 1.2 ns/sample more (2.8 %): the queue's step
+  now runs at every sample instead of every 64th.
+- FascinationMachine is unchanged within spread; ctx sizes of the STATE-ABI examples are unchanged.
