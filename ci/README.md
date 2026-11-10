@@ -19,6 +19,11 @@ ci/container.sh run bash harness/irdiff_mode.sh <mode> <master pdlang> <branch p
                     # cycle 124: a branch's IR in one -fcompat mode vs master's, on the rows holding a selected object
                     #   (default the queue objects; --sel an object-name regex, e.g. 'cpole~|rpole~'; --all every row).
                     #   Not a tier. Exit 0 identical, 1 some row differs, 2 outside the image / a binary that does not run
+                    #   cycle 126: each DIFF line ends `tag=own|abs|none` (the row's file holds a selected object /
+                    #   only an abstraction it uses, found as Pd finds it / neither); after the per-kind lines, the
+                    #   differing rows grouped by tag (`<tag> <row> <kinds>`) and a count per tag
+bash harness/irdiff_mode.sh --tag [--sel REGEX | --all] PATCH...
+                    # cycle 126: only the tags, `<tag> <patch>` per PATCH (runs anywhere, no pdlang)
 ci/run.sh bench     # native cycles/sample measurement (a NUMBER, not a gate)
 ci/run.sh sweep     # cargo build + harness/sweep.py --corpus (every corpus patch, all targets, both oracles)
 ci/run.sh sweep-neg # cargo build + sweep.py --quick on the NEGATIVE corpus (exactly the expect=fail rows must fail)
