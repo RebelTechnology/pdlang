@@ -801,3 +801,8 @@ mod pdprint_cycle109_tests;
 // Cycle 122 (w2-pdlop, D2): lop~ / hip~ under -fcompat=libpd / pdlang are Pd's siglop / sighip, bit for bit.
 #[cfg(test)]
 mod pdlop_cycle122_tests;
+
+// Cycle 129 (w3-pdsigmtof, D2): signal mtof~ / ftom~ / dbtopow~ / dbtorms~ / powtodb~ / rmstodb~ under
+// -fcompat=libpd / pdlang are Pd's d_math.c perform routines, bit for bit.
+#[cfg(test)]
+mod pdsigmtof_cycle129_tests;
