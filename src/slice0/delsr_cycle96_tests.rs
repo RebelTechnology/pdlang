@@ -24,11 +24,12 @@ fn load(rel: &str) -> Patch {
         rel
     );
     let text = std::fs::read_to_string(&path).expect("probe");
-    crate::pdtree::load_patch_file(&path, &text).expect("loads")
+    // hvcc mode: these tests pin hvcc's rules (cycle 125 gave libpd / pdlang mode Pd's block order, pdsendrecv tests).
+    pdparse::hvcc_mode(crate::pdtree::load_patch_file(&path, &text).expect("loads"))
 }
 
 fn srp_of(text: &str) -> Result<SendRecvPlan, String> {
-    let p = pdparse::parse_patch(text).map_err(|e| e.to_string())?;
+    let p = pdparse::hvcc_mode(pdparse::parse_patch(text).map_err(|e| e.to_string())?);
     SendRecvPlan::build(&p)
 }
 
@@ -42,7 +43,7 @@ fn reads(text: &str) -> Vec<(usize, ReadKind)> {
 /// Both ABIs build and verify.
 fn build_both(text: &str) -> Result<(), String> {
     let ctx = Context::create();
-    let patch = pdparse::parse_patch(text).map_err(|e| e.to_string())?;
+    let patch = pdparse::hvcc_mode(pdparse::parse_patch(text).map_err(|e| e.to_string())?);
     let m = build_module_from_graph_opts(&ctx, "pdlang_graph", &patch, None, DEFAULT_MAX_SR)?;
     m.verify().map_err(|e| e.to_string())?;
     let m = build_ctx_module_from_graph_opts(&ctx, "pdlang_graph", &patch, None, DEFAULT_MAX_SR)?;
@@ -56,7 +57,7 @@ fn jit_render(text: &str) -> Vec<f32> {
     use inkwell::OptimizationLevel;
     Target::initialize_native(&InitializationConfig::default()).expect("native target");
     let ctx = Context::create();
-    let patch = pdparse::parse_patch(text).expect("parses");
+    let patch = pdparse::hvcc_mode(pdparse::parse_patch(text).expect("parses"));
     let m = build_module_from_graph_opts(&ctx, "pdlang_graph", &patch, None, DEFAULT_MAX_SR)
         .expect("builds");
     m.verify().expect("verifies");

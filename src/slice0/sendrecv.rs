@@ -98,6 +98,7 @@ impl SendRecvPlan {
         // (`sub_graph_reads`); every other patch keeps the historical rules below unchanged.
         if objs.iter().any(|(ni, _, _)| ni / pdparse::SUB_BASE != 0) {
             Self::sub_graph_reads(patch, &mut plan, &objs)?;
+            Self::pd_reads(patch, &mut plan, &objs);
             return Ok(plan);
         }
         // Cycle 96 (w2-delsr, B15, quotes96 VS05-VS15): a patch with delay lines AND signal sends / receives at its root is
@@ -262,7 +263,113 @@ impl SendRecvPlan {
             };
             plan.reads.insert(*ri, kind);
         }
+        Self::pd_reads(patch, &mut plan, &objs);
         Ok(plan)
+    }
+
+    /// Cycle 125 (w1-pdsendrecv, D2, library cause 8): under `-fcompat=libpd` / `pdlang`, an `r~` / `receive~` with ONE
+    /// connected `s~` and every `catch~` with a connected `throw~` follow Pd 0.56-5 instead of hvcc. Pd's `s~` copies
+    /// its input into a per-name block buffer (`sigsend_perform`, d_global.c) and `r~` copies that buffer out
+    /// (`sigreceive_perform`); `throw~` adds its input into the `catch~` buffer (`sigthrow_perform`) and `catch~` outputs
+    /// and clears it (`sigcatch_perform`). The `r~` / `catch~` has no signal inlet, so it is a source of Pd's DSP sort
+    /// (`pd_writer_first`, delay.rs): when the sort reaches it before the writer, it reads the writer's PREVIOUS
+    /// 64-sample block (zero in the first one, `ReadKind::Block`), otherwise the current block. A shape the sort model
+    /// cannot decide becomes that read's own error, never a guessed order. Every other read (no send, 2+ `s~` of one
+    /// name) keeps the plan built above, and hvcc mode is untouched.
+    fn pd_reads(patch: &Patch, plan: &mut SendRecvPlan, objs: &[(usize, bool, String)]) {
+        if !patch.compat.follows_pd() {
+            return;
+        }
+        let connected = |ni: usize| patch.edges.iter().any(|e| e.dst_node == ni);
+        let undecided = |cls: &str, ri: usize, nm: &str, cause: String| {
+            ReadKind::Error(format!(
+                "{} (node {}) `{}`: under -fcompat=libpd or pdlang it reads its writer's current or previous block by \
+                 Pd's DSP sort order, which pdlang cannot decide here: {} (cycle 125)",
+                cls, ri, nm, cause
+            ))
+        };
+        for (ri, is_send, nm) in objs {
+            if *is_send {
+                continue;
+            }
+            let cls = patch.node(*ri).map(|n| n.name.clone()).unwrap_or_default();
+            let disp = nm
+                .strip_prefix("sndrcv_sig_")
+                .or_else(|| nm.strip_prefix("thrwctch_sig_"))
+                .unwrap_or(nm);
+            let sends: Vec<usize> = objs
+                .iter()
+                .filter(|(ni, s, n)| *s && n == nm && connected(*ni))
+                .map(|(ni, _, _)| *ni)
+                .collect();
+            let is_catch = cls == "catch~";
+            if sends.is_empty() || (!is_catch && sends.len() != 1) {
+                continue;
+            }
+            // Per writer: does Pd's sort run it before this read?
+            let mut first: Vec<(usize, bool)> = Vec::new();
+            let mut err: Option<String> = None;
+            for s in &sends {
+                match pd_writer_first(patch, *s, *ri) {
+                    Ok(wf) => first.push((*s, wf)),
+                    Err(cause) => {
+                        err = Some(cause);
+                        break;
+                    }
+                }
+            }
+            if let Some(cause) = err {
+                plan.reads.insert(*ri, undecided(&cls, *ri, disp, cause));
+                continue;
+            }
+            let kind = if let [(s, wf)] = first.as_slice() {
+                if *wf {
+                    ReadKind::Alias(*s)
+                } else {
+                    ReadKind::Block(*s)
+                }
+            } else {
+                // 2+ throw~: the catch~ buffer is the sum, in Pd's DSP order, of the throws sorted after the catch~
+                // (added the block before) and then of those sorted before it (added this block).
+                let mut order: Vec<usize> = sends.clone();
+                let mut bad: Option<String> = None;
+                // Insertion sort by Pd's chain order (a pair the model cannot order is the read's error).
+                let mut sorted: Vec<usize> = Vec::new();
+                for s in order.drain(..) {
+                    let mut at = sorted.len();
+                    for (k, t) in sorted.iter().enumerate() {
+                        match pd_writer_first(patch, s, *t) {
+                            Ok(true) => {
+                                at = k;
+                                break;
+                            }
+                            Ok(false) => {}
+                            Err(cause) => {
+                                bad = Some(cause);
+                                break;
+                            }
+                        }
+                    }
+                    if bad.is_some() {
+                        break;
+                    }
+                    sorted.insert(at, s);
+                }
+                if let Some(cause) = bad {
+                    plan.reads.insert(*ri, undecided(&cls, *ri, disp, cause));
+                    continue;
+                }
+                let wf = |s: usize| first.iter().any(|(t, w)| *t == s && *w);
+                let mut elems: Vec<(usize, bool)> = sorted
+                    .iter()
+                    .filter(|s| !wf(**s))
+                    .map(|s| (*s, true))
+                    .collect();
+                elems.extend(sorted.iter().filter(|s| wf(**s)).map(|s| (*s, false)));
+                ReadKind::PdSum(elems)
+            };
+            plan.reads.insert(*ri, kind);
+        }
     }
 
     /// Cycle 71 (w1-fm7, B-OP5 step 7, B74 (b)): resolve every `r~` of a patch with an `s~` / `r~` inside a signal
@@ -398,6 +505,18 @@ impl SendRecvPlan {
             plan.reads.insert(*ri, kind);
         }
         Ok(())
+    }
+
+    /// Cycle 125: intern the 64-sample block ring written by `s~` / `throw~` node `s`.
+    pub(super) fn block_slot(&self, s: usize) -> usize {
+        let mut v = self.blocks.borrow_mut();
+        match v.iter().position(|x| *x == s) {
+            Some(i) => i,
+            None => {
+                v.push(s);
+                v.len() - 1
+            }
+        }
     }
 
     /// Intern the one-sample var slot written by `s~` node `s`.

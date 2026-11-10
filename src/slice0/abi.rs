@@ -7,6 +7,9 @@ pub(super) struct SampleGraph<'a> {
     pub(super) srp: &'a SendRecvPlan,
     pub(super) var_sends: &'a [usize],
     pub(super) var_inputs: &'a [Signal],
+    /// Cycle 125 (pd modes): the writer of each block ring (`SendRecvPlan::blocks`) and its resolved input.
+    pub(super) blk_sends: &'a [usize],
+    pub(super) blk_inputs: &'a [Signal],
     pub(super) sig_l: &'a Option<Signal>,
     pub(super) sig_r: &'a Option<Signal>,
     /// Cycle 53: the signal into `snapshot~` / `threshold~` inlet 0 (`None` without one: hvcc's
@@ -567,6 +570,50 @@ pub(super) fn emit_block_loop<'ctx>(
             }
         }
     }
+    // Cycle 125 (pd modes): previous-block r~ / catch~ reads load ring[tick] (written 64 samples ago) at the sample
+    // start and seed the memo, like the one-sample vars above.
+    let blk_t: Option<IntValue<'ctx>> = dl.blk_tick.map(|p| {
+        builder
+            .build_load(i32t, p, "srblk_tick.v")
+            .unwrap()
+            .into_int_value()
+    });
+    if let Some(t) = blk_t {
+        let load = |slot: usize| -> FloatValue<'ctx> {
+            // SAFETY: tick is in 0..64 and every ring holds 64 words.
+            let p = unsafe {
+                builder
+                    .build_in_bounds_gep(f32t, dl.blk_bufs[slot], &[t], &format!("srblk{}_p", slot))
+                    .unwrap()
+            };
+            builder
+                .build_load(f32t, p, &format!("srblk{}_rd", slot))
+                .unwrap()
+                .into_float_value()
+        };
+        let mut rd: Vec<Option<FloatValue<'ctx>>> = vec![None; dl.blk_bufs.len()];
+        let mut get =
+            |slot: usize| -> FloatValue<'ctx> { *rd[slot].get_or_insert_with(|| load(slot)) };
+        let mut reads: Vec<(&usize, &ReadKind)> = g.srp.reads.iter().collect();
+        reads.sort_by_key(|x| *x.0);
+        for (r, kind) in reads {
+            if let ReadKind::Block(s) = kind {
+                if let Some(slot) = g.blk_sends.iter().position(|x| x == s) {
+                    cache.insert(*r, get(slot));
+                }
+            }
+            if let ReadKind::PdSum(elems) = kind {
+                for (i, (s, prev)) in elems.iter().enumerate() {
+                    if !*prev {
+                        continue;
+                    }
+                    if let Some(slot) = g.blk_sends.iter().position(|x| x == s) {
+                        cache.insert(catch_elem_key(*r, 2 * i), get(slot));
+                    }
+                }
+            }
+        }
+    }
     // Delay lines (cycle 32): hvcc's per-sample order (DelayPlan): readers that
     // feed their own writer first, then every table write, then the other
     // readers; each read is pre-seeded into the memo. Ring heads wrap at `size`
@@ -694,6 +741,7 @@ pub(super) fn emit_block_loop<'ctx>(
                     .chain(g.sig_env.iter().flatten())
                     .chain(g.sig_qthr.iter().flatten())
                     .chain(g.var_inputs.iter())
+                    .chain(g.blk_inputs.iter())
                     .collect();
                 for op in seq {
                     match op {
@@ -1045,6 +1093,35 @@ pub(super) fn emit_block_loop<'ctx>(
             input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, &mut cache,
         );
         builder.build_store(var_ptrs[i], v).unwrap();
+    }
+    // Cycle 125 (pd modes): store each block ring's writer input at ring[tick] (read 64 samples later), then advance
+    // the tick.
+    if let (Some(p), Some(t)) = (dl.blk_tick, blk_t) {
+        for (i, input) in g.blk_inputs.iter().enumerate() {
+            let v = eval_node(
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, &mut cache,
+            );
+            // Pd's `sigsend_perform` (and `sigcatch_perform` on the one-throw buffer) store `PD_BIGORSMALL(f) ? 0 : f`.
+            let big = pd_cfilt_bigorsmall(builder, i32t, v, &format!("srblk{}", i));
+            let v = builder
+                .build_select(big, f32t.const_zero(), v, &format!("srblk{}_fl", i))
+                .unwrap()
+                .into_float_value();
+            // SAFETY: tick is in 0..64 and every ring holds 64 words.
+            let q = unsafe {
+                builder
+                    .build_in_bounds_gep(f32t, dl.blk_bufs[i], &[t], &format!("srblk{}_wp", i))
+                    .unwrap()
+            };
+            builder.build_store(q, v).unwrap();
+        }
+        let t1 = builder
+            .build_int_add(t, i32t.const_int(1, false), "srblk_tick.n")
+            .unwrap();
+        let t2 = builder
+            .build_and(t1, i32t.const_int(63, false), "srblk_tick.w")
+            .unwrap();
+        builder.build_store(p, t2).unwrap();
     }
     // vd~ mirror slot (cycle 33): buf[size] = due ? buf[0] : buf[size].
     for (k, (buf, size, due)) in mirror_due.iter().enumerate() {
@@ -1543,6 +1620,8 @@ pub(super) fn emit_ctx_process<'ctx>(
             .collect(),
         pd_srv: pd_srv_slot.map(|sl| load_f(sl, "pdvd_srv.v")),
         pd_tick: dl.pd_tick.map(remap),
+        blk_bufs: dl.blk_bufs.iter().map(|p| remap(*p)).collect(),
+        blk_tick: dl.blk_tick.map(remap),
     };
     let bs64 = builder.build_int_z_extend(n, i64t, "bs64").unwrap();
     emit_block_loop(

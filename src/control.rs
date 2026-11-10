@@ -86,7 +86,12 @@ mod rule_t;
 pub use rule_t::*;
 mod t4;
 use t4::*;
+// Cycle 125 (w2-pipebound, B77): the pd-mode pending bound and pool size.
+mod pipebound;
+pub use pipebound::*;
 mod build_queue;
+#[cfg(test)]
+mod pipebound_cycle125_tests;
 pub use build_queue::*;
 mod hvinit;
 pub use hvinit::*;

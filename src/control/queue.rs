@@ -242,8 +242,12 @@ pub struct QDelay {
     pub origin: usize,
     /// `cDelay_init(.., {float(delay)}f)`: the creation ms (f32).
     pub init_ms: f32,
-    /// Proven upper bound on its pending messages (<= 8).
+    /// Proven upper bound on its pending messages (<= 8 in hvcc mode; cycle 125: <= PD_DELAY_SLOTS_MAX in libpd /
+    /// pdlang mode).
     pub bound: u32,
+    /// Cycle 125 (w2-pipebound): the slots of its pool ([`delay_slot_count`]: 8 in hvcc mode, `max(8, bound)` in pd
+    /// modes). The queue block holds them in delay order (docs/STATE-ABI.md 4r).
+    pub slots: u32,
     /// Some dispatch flushes it.
     pub flushed: bool,
 }
@@ -710,7 +714,8 @@ pub(super) struct QMachine<'a> {
     tgt: Vec<i32>,
     pay: Vec<Vec<f32>>,
     dsamp: Vec<u32>,
-    slots: Vec<[i32; HV_DELAY_SLOTS]>,
+    /// Cycle 125: each delay's pool ([`QDelay::slots`]).
+    slots: Vec<Vec<i32>>,
     pub(super) cells: Vec<f32>,
     prints: Vec<(u32, String, Vec<TVal>)>,
     max_used: u32,
@@ -760,7 +765,11 @@ impl<'a> QMachine<'a> {
             tgt: vec![-1; n],
             pay: vec![vec![0.0; p.max_pay as usize]; n],
             dsamp: p.delays.iter().map(|d| ms2samples(d.init_ms, sr)).collect(),
-            slots: vec![[-1; HV_DELAY_SLOTS]; p.delays.len()],
+            slots: p
+                .delays
+                .iter()
+                .map(|d| vec![-1; d.slots as usize])
+                .collect(),
             cells: p.cells.clone(),
             prints: Vec::new(),
             max_used: 1,
@@ -1202,7 +1211,7 @@ impl<'a> QMachine<'a> {
                 }
                 QStmt::Flush(d) => {
                     let d = *d as usize;
-                    for i in 0..HV_DELAY_SLOTS {
+                    for i in 0..self.slots[d].len() {
                         let k = self.slots[d][i];
                         if k >= 0 {
                             let k = k as usize;

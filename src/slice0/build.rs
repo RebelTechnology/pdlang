@@ -522,6 +522,7 @@ fn build_graph_module_inner<'ctx>(
     // trees, so prior patches' slot order is unchanged; resolving a var input
     // may intern further vars, hence the index loop).
     let mut var_inputs: Vec<Signal> = Vec::new();
+    let mut blk_inputs: Vec<Signal> = Vec::new();
     // Delay lines (cycle 32): the tables of every reached delread~, in
     // first-use order, and each table's writer input (resolved AFTER the dac~
     // trees and s~ vars, so no prior patch's slot order changes; a writer's
@@ -536,6 +537,19 @@ fn build_graph_module_inner<'ctx>(
         while var_inputs.len() < srp.vars.borrow().len() {
             let s = srp.vars.borrow()[var_inputs.len()];
             var_inputs.push(resolve_signal(
+                patch,
+                s,
+                0,
+                &mut oscs_order,
+                &mut lops_order,
+                &mut noises_order,
+                &srp,
+            )?);
+        }
+        // Cycle 125 (pd modes): each block ring's writer input (resolving one may intern more rings or vars).
+        while blk_inputs.len() < srp.blocks.borrow().len() {
+            let s = srp.blocks.borrow()[blk_inputs.len()];
+            blk_inputs.push(resolve_signal(
                 patch,
                 s,
                 0,
@@ -580,11 +594,14 @@ fn build_graph_module_inner<'ctx>(
                 &srp,
             )?));
         }
-        if var_inputs.len() == srp.vars.borrow().len() {
+        if var_inputs.len() == srp.vars.borrow().len()
+            && blk_inputs.len() == srp.blocks.borrow().len()
+        {
             break;
         }
     }
     let var_sends: Vec<usize> = srp.vars.borrow().clone();
+    let blk_sends: Vec<usize> = srp.blocks.borrow().clone();
     let del_used: Vec<usize> = dp.used.borrow().clone();
     let vd_used: Vec<usize> = dp.used_vd.borrow().clone();
     // Cycle 53: the signal into each signal -> control object's inlet 0 (resolved after every
@@ -825,6 +842,10 @@ fn build_graph_module_inner<'ctx>(
         .map(|s| s.map(|s| fma_plan.apply(s)).transpose())
         .collect::<Result<Vec<Option<Signal>>, String>>()?;
     let var_inputs = var_inputs
+        .into_iter()
+        .map(|s| fma_plan.apply(s))
+        .collect::<Result<Vec<Signal>, String>>()?;
+    let blk_inputs = blk_inputs
         .into_iter()
         .map(|s| fma_plan.apply(s))
         .collect::<Result<Vec<Signal>, String>>()?;
@@ -1703,6 +1724,35 @@ fn build_graph_module_inner<'ctx>(
     // internal zero-initialised global (NOT a stack array: up to cap*4 bytes,
     // R23), re-zeroed at every call; ctx ABI: a ctx slot of cap + 1 words.
     let mut del_rt = DelayRt::default();
+    // Cycle 125 (w1-pdsendrecv, pd modes): one zeroed 64-word ring per previous-block writer (as a delay buffer: an
+    // internal global in the render ABI, a ctx slot in the ctx ABI) and their shared tick. None without one.
+    if !blk_sends.is_empty() {
+        for i in 0..blk_sends.len() {
+            let buf = match st.ctxp {
+                None => {
+                    let aty = f32t.array_type(64);
+                    let g = module.add_global(aty, None, &format!("pdlang_srblk{}_buf", i));
+                    g.set_linkage(Linkage::Internal);
+                    g.set_initializer(&aty.const_zero());
+                    g.set_alignment(16);
+                    g.as_pointer_value()
+                }
+                Some(c) => st.alloc_words(&builder, c, f32t.into(), &format!("srblk{}_buf", i), 64),
+            };
+            builder
+                .build_memset(
+                    buf,
+                    4,
+                    ctx.i8_type().const_zero(),
+                    i32t.const_int(64 * CTX_SLOT_BYTES, false),
+                )
+                .unwrap();
+            del_rt.blk_bufs.push(buf);
+        }
+        let tick = st.alloc(&builder, i32t.into(), "srblk_tick");
+        builder.build_store(tick, i32t.const_zero()).unwrap();
+        del_rt.blk_tick = Some(tick);
+    }
     if !del_tables.is_empty() {
         let srf = builder.build_float_trunc(sr, f32t, "del_srf").unwrap();
         let sr1k = builder
@@ -2102,6 +2152,8 @@ fn build_graph_module_inner<'ctx>(
                     srp: &srp,
                     var_sends: &var_sends,
                     var_inputs: &var_inputs,
+                    blk_sends: &blk_sends,
+                    blk_inputs: &blk_inputs,
                     sig_l: &sig_l,
                     sig_r: &sig_r,
                     sig_snap: &sig_snap,
@@ -2163,6 +2215,8 @@ fn build_graph_module_inner<'ctx>(
             srp: &srp,
             var_sends: &var_sends,
             var_inputs: &var_inputs,
+            blk_sends: &blk_sends,
+            blk_inputs: &blk_inputs,
             sig_l: &sig_l,
             sig_r: &sig_r,
             sig_snap: &sig_snap,

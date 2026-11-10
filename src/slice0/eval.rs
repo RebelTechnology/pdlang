@@ -1354,7 +1354,7 @@ pub(super) fn pd_hip_step<'ctx>(
 
 /// Cycle 124 (w3-pdcpole): `PD_BIGORSMALL(f)` (m_pd.h:940-945) as an i1: bit 29 of the f32 bits equals bit 30, which
 /// the reference tests as `((bits >> 1) ^ bits) & 0x20000000 == 0`.
-fn pd_cfilt_bigorsmall<'ctx>(
+pub(super) fn pd_cfilt_bigorsmall<'ctx>(
     builder: &Builder<'ctx>,
     i32t: inkwell::types::IntType<'ctx>,
     f: FloatValue<'ctx>,
