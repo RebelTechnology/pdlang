@@ -539,7 +539,7 @@ pub(super) fn pd_dsp_order(patch: &Patch) -> Option<Vec<usize>> {
         && patch.canvases.is_empty()
         && patch.nodes.iter().all(|n| n.index < pdparse::SUB_BASE);
     if !flat {
-        return None;
+        return pd_dsp_order_nested(patch);
     }
     let name_of = |i: usize| patch.node(i).map(|n| n.name.as_str()).unwrap_or("");
     let is_dsp = |i: usize| name_of(i).ends_with('~');
@@ -577,6 +577,127 @@ pub(super) fn pd_dsp_order(patch: &Patch) -> Option<Vec<usize>> {
         }
         doit(u, &sig_edges, &mut nin, &mut done, &mut order);
     }
+    Some(order)
+}
+
+/// Cycle 133 (w2-pdsnapfanin): `pd_dsp_order` of a patch with sub-patches or abstractions (the S5 flattening's canvas
+/// tree, `Patch::canvases`). Each canvas is sorted on its own (`pd_canvas_sort`, d_ugen.c `ugen_done_graph`): its `~`
+/// objects, kept signal lets and child boxes, newest first, a child box being ONE object whose signal connections are
+/// those into its `inlet~` lets and out of its `outlet~` lets. When the sort schedules a box, the child canvas's own
+/// chain is added there (`canvas_dsp` -> `canvas_dodsp` from the box's `dsp` method); inside it an `inlet~` is a
+/// source. Measured: probes `harness/evidence/pdsnapfanin-cycle133/probes/n*.pd`. `None` when a `~` object or let
+/// lies in a canvas outside the tree, a signal edge comes from a class pdlang does not know as signal-only, or a box
+/// has 2+ signal outlets with connections (pdlang's flattened patch has no outlet ranks of a box). An `inlet~` the
+/// parent does not feed is dropped by the S5 flattening (Pd keeps it as a source): not modelled.
+fn pd_dsp_order_nested(patch: &Patch) -> Option<Vec<usize>> {
+    use std::collections::HashMap;
+    let name_of = |i: usize| patch.node(i).map(|n| n.name.as_str()).unwrap_or("");
+    let is_let = |i: usize| pdparse::is_sig_let(name_of(i));
+    let is_dsp = |i: usize| name_of(i).ends_with('~') || is_let(i);
+    let canvas = |i: usize| i / pdparse::SUB_BASE;
+    let known = |k: usize| k == 0 || patch.canvases.contains_key(&k);
+    // child canvas id per box node, and the boxes of each canvas
+    let mut box_of: HashMap<usize, usize> = HashMap::new();
+    for (&k, &(p, ord)) in &patch.canvases {
+        box_of.insert(p * pdparse::SUB_BASE + ord, k);
+    }
+    // The object of canvas `c` that node `i` is, or whose sub-canvas (at any depth) holds it.
+    let rep = |c: usize, i: usize| -> Option<usize> {
+        let (mut k, mut node) = (canvas(i), i);
+        loop {
+            if k == c {
+                return Some(node);
+            }
+            if k == 0 {
+                return None;
+            }
+            let (p, ord) = *patch.canvases.get(&k)?;
+            node = p * pdparse::SUB_BASE + ord;
+            k = p;
+        }
+    };
+    let dsp_objs: Vec<usize> = patch
+        .nodes
+        .iter()
+        .filter(|n| n.kind == pdparse::NodeKind::Object && is_dsp(n.index))
+        .map(|n| n.index)
+        .collect();
+    if dsp_objs.iter().any(|&i| !known(canvas(i))) {
+        return None;
+    }
+    // signal edges, in file order
+    let mut sig_edges: Vec<&pdparse::Edge> = Vec::new();
+    for e in &patch.edges {
+        let s = name_of(e.src_node);
+        let let_src = is_let(e.src_node);
+        if !let_src && (!s.ends_with('~') || matches!(s, "snapshot~" | "threshold~" | "env~")) {
+            continue;
+        }
+        if (!let_src && !crate::control::is_signal_only_outlet_class(s)) || !is_dsp(e.dst_node) {
+            return None;
+        }
+        if name_of(e.dst_node) == "delread~" {
+            continue; // Pd drops it at load (delread~ has no signal inlet)
+        }
+        if !known(canvas(e.src_node)) || !known(canvas(e.dst_node)) {
+            return None;
+        }
+        sig_edges.push(e);
+    }
+    fn chain(
+        c: usize,
+        dsp_objs: &[usize],
+        sig_edges: &[&pdparse::Edge],
+        box_of: &HashMap<usize, usize>,
+        rep: &dyn Fn(usize, usize) -> Option<usize>,
+        out: &mut Vec<usize>,
+    ) -> Option<()> {
+        let canvas = |i: usize| i / pdparse::SUB_BASE;
+        let mut edges: Vec<(usize, (usize, usize), usize)> = Vec::new();
+        for e in sig_edges {
+            let (a, b) = match (rep(c, e.src_node), rep(c, e.dst_node)) {
+                (Some(a), Some(b)) if a != b => (a, b),
+                _ => continue,
+            };
+            let grp = if a == e.src_node {
+                (e.src_outlet, usize::MAX)
+            } else {
+                (usize::MAX, e.src_node)
+            };
+            edges.push((a, grp, b));
+        }
+        let mut groups: HashMap<usize, Vec<(usize, usize)>> = HashMap::new();
+        for (a, g, _) in &edges {
+            let v = groups.entry(*a).or_default();
+            if !v.contains(g) {
+                v.push(*g);
+            }
+        }
+        for (a, v) in groups.iter_mut() {
+            if box_of.contains_key(a) && v.len() > 1 {
+                return None; // the walk order of a box's signal outlets is not known
+            }
+            v.sort_unstable();
+        }
+        let mut objs: Vec<usize> = dsp_objs
+            .iter()
+            .copied()
+            .filter(|&i| canvas(i) == c)
+            .chain(box_of.keys().copied().filter(|&b| canvas(b) == c))
+            .collect();
+        objs.sort_unstable();
+        objs.dedup();
+        objs.reverse();
+        for x in pd_canvas_sort(&objs, &edges, &groups) {
+            match box_of.get(&x) {
+                Some(&k) => chain(k, dsp_objs, sig_edges, box_of, rep, out)?,
+                None => out.push(x),
+            }
+        }
+        Some(())
+    }
+    let mut order = Vec::new();
+    chain(0, &dsp_objs, &sig_edges, &box_of, &rep, &mut order)?;
     Some(order)
 }
 
