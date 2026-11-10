@@ -71,5 +71,6 @@ bash; the hvcc, FascinationMachine and library checkouts default to the maintain
 | libpd-mode crash check | `bash ci/gate.sh pdcheck` | minutes (not timed here) |
 | Benchmark (a number, not a gate) | `bash ci/gate.sh bench` | minutes (not timed here) |
 | A mode's IR unchanged vs master (master and branch pdlang built first) | `ci/container.sh run bash harness/irdiff_mode.sh <mode> <master> <branch> [out] [--sel 'cpole~\|rpole~' \| --all]` | release builds, hvcc mode (cycle 124, 4 runs at once): ~12 min default rows, ~27 min `--all`; debug builds ~8x slower |
+| Which differing rows hold a selected object: every DIFF line's `tag=own\|abs\|none`, grouped after the summary; the tags alone | `bash harness/irdiff_mode.sh --tag [--sel REGEX \| --all] PATCH...` | seconds, any host |
 | Where an object is handled | `bash ci/where.sh <object>` | seconds |
 | A shell in the build container | `ci/container.sh shell` | — |
