@@ -957,3 +957,66 @@ column:
   branch (the gate run): FMI 42.56 -> 22.04, FMII 68.16 -> 46.23, FMIII 63.11 -> 31.61, FMIV 51.55 -> 21.29, FMV
   57.60 -> 57.58. The O(N) pop scan and first-free searches were up to half of FM's time. FMV has the fewest queue
   nodes and does not move.
+
+## libpd / pdlang mode's queue as a sorted list with a last-inserted hint (cycle 122, B115 part 2a)
+
+The pd path's run-time queue is now Pd's `clock_set` list on hvcc mode's node pool: a free list, a list sorted by
+`(s, insertion)`, a head pop and `q_hint`, the last node linked in, where an equal-or-later insert starts its walk
+(docs/STATE-ABI.md "libpd mode: the run-time queue"). Output is unchanged in every mode: hvcc IR identical on 5972
+comparisons, libpd and pdlang renders and prints byte-identical on 1484 rows each, ACID identical at every K. The
+cycle-116 Arm search re-roll is removed (no search left to re-roll). Full evidence, every option and the commands:
+`harness/evidence/pdqueue-cycle122/RESULTS.md`.
+
+### Commands
+
+    ci/container.sh run python3 harness/evidence/pdqueue-cycle122/bench_acid.py --base $M --new $P --variants scan,scanb,list,hint --out DIR --rounds 11
+    ci/container.sh run python3 harness/evidence/pdqueue-cycle122/bench_acid.py --base $M --new $B --out DIR --rounds 11
+    python3 harness/bench_fm.py --bin $M --rounds 5; python3 harness/bench_fm.py --bin $B --rounds 5
+    bash ci/gate.sh bench
+
+`$M` is master 808122a6's release pdlang. `$P` is the prototype (commit 9aef97a9, variants behind `PDLANG_PDQ`) and
+`$B` the branch. The host program is harness/bench_pd_driver.c (gcc -O2) with K `Channel-A 0.5` host messages
+before each 64-frame block.
+
+### ACID_Groovebox, native x86-64 ns/sample and the cost of a host message
+
+Options: `scanb` is master's scan with the in-use test first and a high-water bound; `list` is the sorted list
+without the hint; `hint` is built. The K = 1 per-message column is noisy (a 0.5 ns/sample difference).
+
+| column | K=0 | K=1 | K=8 | K=64 | ns per message K=1 / 8 / 64 | thumbv7em .text | ctx bytes |
+|---|---|---|---|---|---|---|---|
+| master libpd mode | 43.28 | 48.07 | 74.06 | 292.11 | 306.6 / 246.2 / 248.8 | 12824 | 8752 |
+| scanb libpd mode | 42.74 | 43.32 | 46.21 | 127.94 | 37.4 / 27.8 / 85.2 | 13304 | 8752 |
+| list libpd mode | 42.57 | 42.72 | 45.22 | 125.90 | 9.2 / 21.1 / 83.3 | 11640 | 8752 |
+| hint libpd mode | 42.40 | 42.72 | 45.33 | 65.17 | 20.3 / 23.5 / 22.8 | 11648 | 8752 |
+| master pdlang mode | 39.38 | 45.98 | 70.05 | 288.02 | 422.7 / 245.4 / 248.6 | 12368 | 8752 |
+| scanb pdlang mode | 39.00 | 39.03 | 42.25 | 125.89 | 2.0 / 26.0 / 86.9 | 12960 | 8752 |
+| list pdlang mode | 38.49 | 38.89 | 41.30 | 122.16 | 25.8 / 22.5 / 83.7 | 11272 | 8752 |
+| hint pdlang mode | 38.43 | 39.01 | 41.23 | 60.60 | 37.1 / 22.4 / 22.2 | 11280 | 8752 |
+| **branch libpd mode** (final) | 42.72 | 42.73 | 45.23 | 65.50 | 0.6 / 20.0 / 22.8 | 11648 | 8752 |
+| **branch pdlang mode** (final) | 38.50 | 38.94 | 41.28 | 60.94 | 27.9 / 22.2 / 22.4 | 11280 | 8752 |
+
+(The final rows come from a second run against master: master libpd 43.21 / 312.3 / 248.8 / 249.6, master pdlang
+39.38 / 421.9 / 247.5 / 249.0.)
+
+### FascinationMachine, libpd / pdlang mode, master -> branch
+
+| row | libpd mode ns/s | pdlang mode ns/s | .text libpd mode | .text pdlang mode |
+|---|---|---|---|---|
+| FMI | 65.32 -> 53.08 | 56.83 -> 45.90 | 30890 -> 25826 | 30034 -> 24962 |
+| FMIII | 78.57 -> 58.44 | 74.93 -> 55.27 | 31682 -> 25122 | 31250 -> 24362 |
+| FMIV | 74.92 -> 55.76 | 68.64 -> 50.19 | 32786 -> 27802 | 32194 -> 27242 |
+| FMV | 115.71 -> 114.52 | 108.87 -> 110.35 | 17722 -> 16026 | 17050 -> 15418 |
+
+FMII is refused in libpd / pdlang mode on master and the branch alike (a host-parameter refusal).
+
+### Readings (measurements only)
+
+- A host message costs 11x less at K = 64 (249 -> 22-23 ns) and 11-12x less at K = 8. Without the hint the list
+  pays O(K^2) at one time (83 ns at K = 64, like hvcc mode in cycle 121).
+- K = 0 is 1.1% (libpd) and 2.2% (pdlang) faster. ACID's thumbv7em `.text` is 1176 B / 1088 B smaller; the ctx size
+  is unchanged (the free head and the hint reuse two words).
+- FascinationMachine I, III, IV run 19-27% faster in libpd / pdlang mode and their `.text` is 15-22% smaller: master's
+  O(N) pop scan and unrolled first-free chains are gone. FMV, with the fewest queue nodes, moves inside its spread.
+- D3: 22 of 23 rows read yes in the gate run; `speed/test-15-obj-lop` (hvcc IR identical to master) read 1.001, and
+  on a 21-round re-run 0.999 on the branch and 1.000 on master: the same tie as in cycles 115, 116 and 121.

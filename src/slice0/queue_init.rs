@@ -38,11 +38,12 @@ pub(super) struct QLayout {
     /// words each constant's f32 ms. Equal to `words` in hvcc mode (no pd words).
     pub(super) pd: usize,
     /// Cycle 121 (B115 part 1, hvcc mode; cycle 122 every mode): the head of the free list (hvcc's
-    /// `HvMessageQueue` pool), after the pd words. Word [`QW_HEAD`] is the head of the time-sorted pending list and
-    /// the `sq` region holds each node's next index (-1 = none) in whichever list holds it.
+    /// `HvMessageQueue` pool): the last word in hvcc mode, word 0 ([`QW_MIN`], which `pmin` replaces) in pd mode.
+    /// Word [`QW_HEAD`] is the head of the time-sorted pending list and the `sq` region holds each node's next
+    /// index (-1 = none) in whichever list holds it.
     pub(super) fr: usize,
     /// Cycle 122 (B115 part 2a, pd mode): the last node `pdlang_q_ins` linked in while it is still pending (-1 =
-    /// none), the word after `fr` (the last word); equal to `words` in hvcc mode.
+    /// none), the scratch word `dummy`; equal to `words` in hvcc mode.
     pub(super) hint: usize,
     words: usize,
 }

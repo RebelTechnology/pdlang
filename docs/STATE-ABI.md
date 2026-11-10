@@ -292,9 +292,8 @@ table; every earlier patch keeps its layout and bytes, `--compare-bin` 0 differi
 | C | f32 | the state cells: `__var` values, stateful binop `k`s, `__if` `k`s (init = their creation values) |
 | 1 | f32 | `(float) sr` (`system samplerate`) |
 | 2 | u32 | the bits of the f64 `sr` (lo, hi): a run-time ms -> samples conversion in f64 |
-| 1 | i32 | scratch (a branchless cancel's sink) |
-| 1 | i32 | after `q_hcnt`, the env~ words and (libpd / pdlang mode) the 8 pd words: `q_free`, the first node of the free list (`-1` = none); the last word in hvcc mode (cycle 121; libpd / pdlang mode since cycle 122) |
-| 1 | i32 | libpd / pdlang mode only (cycle 122), the LAST word: `q_hint`, the node `pdlang_q_ins` linked in last while it is still pending (`-1` = none) |
+| 1 | i32 | scratch (a branchless cancel's sink); libpd / pdlang mode since cycle 122: `q_hint`, the node `pdlang_q_ins` linked in last while it is still pending (`-1` = none) |
+| 1 | i32 | hvcc mode only (cycle 121), the LAST word of the block (after `q_hcnt` and the env~ words): `q_free`, the first node of the free list (`-1` = none). libpd / pdlang mode (cycle 122) keep `q_free` in word 0 instead (below) |
 
 **hvcc mode's queue is hvcc's `HvMessageQueue` (cycle 121, B115 part 1).** A pool of the N nodes, a free list and a
 pending list sorted by `ts`, linked through `next`: `pdlang_init` puts node 0 (the loadbang) alone on the pending list
@@ -533,8 +532,9 @@ the corpus, see the cycle-93 fragment). `pdlang_render` has no host input: there
 256`, the payload width `P >= 4`, and ONE word follows the scratch word: `q_hcnt` (u32, pending host messages,
 init 0; incremented by a send, decremented when such a node is dispatched). Example (measured from the emitted IR):
 verbatim `test-notein.pd` (D = 0): N = 257, P = 4, 5 dispatch targets (the loadbang + `__hv_notein` x 1..4 floats),
-`pdlang_ctx_size()` = **7280**. hvcc mode (cycle 121) adds `q_free` as the block's last word, libpd / pdlang mode
-(cycle 122) `q_free` and `q_hint`; the 256 host nodes are still reserved in N and `q_hcnt` still bounds them (the
+`pdlang_ctx_size()` = **7280**. hvcc mode (cycle 121) adds `q_free` as the block's last word; libpd / pdlang mode
+(cycle 122) keep their block size (`q_free` and `q_hint` reuse two words); the 256 host nodes are still reserved in N
+and `q_hcnt` still bounds them (the
 257th pending send returns 0; unit tests `hvqueue_cycle121_tests::host_limit_and_pool_reuse` and
 `pdqueue_cycle122_tests::host_limit_and_pool_reuse`). libpd / pdlang mode's direct insert is `pdlang_q_ins` at Pd's
 time `A + 14112 * max(0, delay_ms)`; the limits (1-4 floats or a bang, 256 pending, the host receivers) are unchanged.
@@ -884,7 +884,7 @@ with `-fcompat=libpd` (`QueuePlan::pd`) changes; hvcc mode keeps the 4r layout a
 
   | words | type | content |
   |---|---|---|
-  | 0 | u32 | `q_min`: written 0 at init, otherwise unused (the pd word `pmin` replaces it) |
+  | 0 | i32 | `q_min` is not used (the pd word `pmin` replaces it); since cycle 122 the word holds `q_free`, the first node of the free list (`-1` = none) |
   | 2 N | f64 | `s` per node, `align 4`: the message's Pd time (14112 units per ms), replacing the u32 `ts` (N words) |
   | D | f32 | per `__delay`: its delay in ms, `max(ms, 0)` (NaN -> 0), replacing the samples |
   | K | f32 | each distinct constant ms a dispatch sets as a delay, as `max(ms, 0)`, replacing its samples |
@@ -892,8 +892,9 @@ with `-fcompat=libpd` (`QueuePlan::pd`) changes; hvcc mode keeps the 4r layout a
 
   Every other word keeps its meaning and order. The block grows by `N + 8` words (`4 N + 32` bytes; measured
   `pdlang_ctx_size`: t04 `metro 7` 192 -> 272, q02 `metro` -> `del` -> `del 0` 464 -> 592,
-  `harness/evidence/pdqticks-cycle106/targets.txt`). Since cycle 122 two words follow the pd words: `q_free` and
-  `q_hint` (the 4r table above; word 1 is `q_head` and the `seq` region holds `next`).
+  `harness/evidence/pdqticks-cycle106/targets.txt`). Cycle 122 keeps that size: word 0 holds `q_free`, word 1
+  `q_head`, the `seq` region `next` and the scratch word `q_hint` (the 4r table above; measured `pdlang_ctx_size`
+  unchanged on test-metro / test-line / test-notein and ACID_Groovebox).
 - **The queue (cycle 122, B115 part 2a): Pd's `clock_set` list on hvcc mode's pool.** The pending nodes form one list
   sorted by `s`, linked through `next`; the free nodes a second list. `pdlang_init` puts node 0 (the loadbang, `s = 0`)
   alone on the pending list and nodes 1 .. N-1 on the free list (a loop, not N stores). `pdlang_q_ins(block, s)` (f64
