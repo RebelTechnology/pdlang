@@ -23,7 +23,7 @@ with a Pd-equivalent variant (a byte-identical Pd render) that pdlang matches at
 | A. `vd~` / `delread4~` last-sample band | j20_clampboth, j20_clampboth@44100/37/300, v3_mod, v3_mod@96000/64/500, v9_mulin | for `delsamps` in `[limit - 1, limit)` (`limit = c_n - 64`) its 4-point window reads its block-written `c_n`-sample ring | per-sample ring of `c_n + 1`: `src/slice0/delay.rs:628-629` (`pd_cap_at`), read in `pd_vd_ir` `src/slice0/delay.rs:842`, ring index `:891`; known limit in the doc comment `:839` |
 | B. Duplicate `s~` / `catch~` name | tc8, slice0_TEST_SR_MULTISEND_PD | "multiply defined": `throw~` feeds only the first-created `catch~`, `r~` reads only the first-created `s~` | hvcc's rule kept: every `catch~` sums every `throw~` (`pd_reads`, `src/slice0/sendrecv.rs:291`, `ReadKind::Mix` `:225`); an `r~` with 2 `s~` sums both (`ReadKind::Sum2`, `:250-251`, skipped by `pd_reads` at `:306`) |
 | C. Fan-in sum order | k1_cancel_order_a | adds each source into the inlet when the DSP sort schedules it (newest-created source first) | hvcc's connection-order left fold in every mode: `src/slice0/resolve.rs:58` (`InletOrder`, `src/slice0/plans.rs:155`) |
-| D. `biquad~` default ff1 | q_bq3_cascade_partial | a missing coefficient is 0 (`atom_getfloatarg`) | ff1 defaults to hvcc's 1: `src/slice0/filters.rs:55` (`arg(2, 1.0)`), used at `src/slice0/build.rs:1396` |
+| D. `biquad~` default ff1 (**done, cycle 132**) | q_bq3_cascade_partial | a missing coefficient is 0 (`atom_getfloatarg`) | was: ff1 defaulted to hvcc's 1 in every mode. Now `biquad_args_mode` (`src/slice0/filters.rs`) gives 0 in pd modes, called from `src/slice0/build.rs`; hvcc mode keeps 1 |
 
 Notes:
 
@@ -36,6 +36,9 @@ Notes:
   B105 does not name them).
 - C: `pd_dsp_order` (`src/slice0/delay.rs:536`) already gives Pd's sort for a flat patch. A patch it refuses (sub-patches,
   unknown classes) keeps today's order.
+- D (done, cycle 132, `harness/evidence/pdbiquad-cycle132/RESULTS.md`): q_bq3_cascade_partial -inf -> 136.28 dB in both
+  pd modes (left channel -inf -> inf, right 136.28 unchanged); probes d0-d2's left channel -inf -> inf, d3 and d0's right
+  unchanged. No other pdref row moved in either mode, and hvcc mode's IR is identical on the 31 `biquad~` rows.
 - None of the four is one of B105's named leftovers (j107e, r2_dac21_freq0, the `noise~` spectral rows). Cycle 130's
   `osc-1word` rows are the other 10 (`harness/evidence/oschybrid-cycle130/RESULTS.md` section 2).
 
@@ -47,7 +50,7 @@ its probes in `harness/evidence/pdreflow-cycle131/probes/` (a9/a10, b1-b6, c1-c3
 
 | Fix | Files | Clears (libpd mode; pdlang mode the same up to `osc-1word`) | Size |
 |---|---|---|---|
-| D | `src/slice0/filters.rs` (mode-dependent ff1 default), `src/slice0/build.rs` (its one call site, :1396) | 1 row | smallest |
+| D (done, cycle 132) | `src/slice0/filters.rs` (mode-dependent ff1 default), `src/slice0/build.rs` (its one call site, :1396) | 1 row | smallest |
 | B | `src/slice0/sendrecv.rs` (`pd_reads`: first-created `s~` / `catch~` per name; the rest read silence) | 2 rows | small |
 | C | `src/slice0/resolve.rs` (`resolve_fanin`: in pd modes, order the fan-in by `pd_dsp_order`, which it only calls) | 1 row | small |
 | A | `src/slice0/delay.rs` (`pd_vd_ir`: Pd's ring read for `delsamps` in `[limit - 1, limit)`) | 5 rows (pdlang: v3_mod@96000 and v9 to inf, j20 x2 and v3_mod to their `osc-1word` level) | largest |
