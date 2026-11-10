@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 judge's rulings and `harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 131
+Last updated: cycle 133
 
 ## Legend
 
@@ -84,7 +84,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `print` | debug print | full | trace | trace |
 | `+` `*` `/` | arithmetic | full | trace | trace |
 | `-` `div` | arithmetic | subset | trace | trace |
-| `send`/`s` `receive`/`r` | control bus | subset | trace | trace |
+| `send`/`s` `receive`/`r` | control bus (libpd / pdlang: receivers called newest-created first, Pd's `pd_bind`) | subset | trace | trace |
 | `pow` `mod` `%` | binary math | full | trace | trace |
 | `min` `max` `atan2` | binary math | subset | trace | trace |
 | `&&` `\|\|` | logical | full | trace | trace |
@@ -235,7 +235,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Behaviour | Status |
 |---|---|
 | `random` as Pd's: its generator, seeds in creation order without a seed flag, `seed`, the range inlet, a float sets the range | PASS |
-| `vd~` / `delread4~` as Pd's `sigvd_perform`; a delay reader's DSP order against its `delwrite~` in sub-patches and abstractions | PASS |
+| `vd~` / `delread4~` as Pd's `sigvd_perform` on Pd's `c_n`-sample ring; a delay reader's DSP order vs its `delwrite~`, sub-patches too | PASS |
 | `metro` as Pd's: a missing or <= 0 period is 1 ms, exact ms, output before the re-arm (a period or `stop` from its own output applies at once) | PASS |
 | `timer` as Pd's: the logical time of the triggering clock | PASS |
 | `vcf~` as Pd's `sigvcf_perform`: no centre clamp, Pd's cosine table, q clamped to [0, 1e19] by a message, the block-end state flush | PASS |
@@ -258,6 +258,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `sample-clock` (pdlang mode): a host message at its own sample; `del` `metro` `pipe` `line` on Pd's tick rule, integer sample clock | PASS |
 | A control binop keeps its left operand; a bang into its left inlet sends `f1 op f2`, static and run-time | PASS |
 | `trigger`'s `f` outlet on a non-float as Pd's: 0 for a bang or symbol, a list's first atom (a symbol is 0), nothing for another selector | PASS |
+| A duplicate `s~` / `catch~` name binds Pd's first-created object (a later `catch~` outputs zero); no `multiply defined` warning | PASS |
+| A signal fan-in sums in Pd's DSP order (newest source first): sub-patches, abstractions, into `snapshot~` `threshold~` `env~` | PASS |
 
 ## Rollup
 
