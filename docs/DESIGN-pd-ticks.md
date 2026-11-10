@@ -553,19 +553,32 @@ outgoing connection (its value is unobserved), one whose body is not lowered (it
 names (`hslider`, `vslider`, `toggle`: pdlang does not lower them), and the saved state of a GUI without the init
 flag (Pd keeps e.g. a slider's `x_fval` = min; pdlang's body starts at 0).
 
-## pdlang mode leaves the tick: every message at its own sample (cycle 124, w1-pdsample, B115 part 2b-ii)
+## pdlang mode: host messages at their own sample, the patch on the tick (cycle 129, w1-hostclock, B122, K4)
 
 Everything above is libpd mode's rule and stays so (IR identical to before). pdlang mode (the `sample-clock`
 deviation, docs/DESIGN-compat.md) keeps Pd's order (rules X and O: a node's time is its parent's time plus the delay,
-never truncated; FIFO on equal times, the loadbang first) but drops rule T and rule H for delivery:
+never truncated; FIFO on equal times, the loadbang first) on an integer sample clock (2^-24-sample units, cycle 123),
+and makes only host messages sample-accurate (operator decision K4).
+History: cycle 124 delivered every message at its own sample; cycle 129 replaced that with this rule.
 
-- Run-time queue: before every sample `A += 1 << 24` and every node with `s + 2^17 < A` runs (rule P's slack, so a node
-  runs at the sample its `print` reports). Between process calls `A` is the samples processed: a host message with
-  `delay_ms` = k samples lands at offset k of the next buffer (docs/STATE-ABI.md "Host message input").
-- Static schedule: the dispatch times are sample-clock times computed at init from the run-time sr, sorted at init by
-  `(s, parent rank, dfs)` (Pd's order), each delivered at its sample (hvcc mode's `sts <= now` compare).
+- Host messages: `pdlang_send_message` sets a message at the next sample's clock time plus its delay,
+  `now + units(max((float)delay_ms, 0) * per)` (`control::sclock_now`), delivered at its own sample `(s + 2^17) >> 24`:
+  a host `delay_ms` of k samples lands at offset k of the next buffer (docs/STATE-ABI.md "Host message input").
+- Everything the patch schedules (`del`, `metro`, `pipe`, `line`, feedback through them) is on Pd's tick rule: `A +=
+  64 << 24` at tick starts only, the queue is checked at every sample, and `pdlang_q_run` pops the head while `s < A`,
+  except that a node of a host target waits until `s + 2^17 < E` (`E` the end of the current sample,
+  `control::sclock_sample_end`). So a `del` / `metro` / `pipe` / `line` node runs at the start of the tick holding its
+  time; a node a host message's body schedules into a tick already begun runs at once; a patch node whose time is
+  after a host message still waiting in the same tick waits for it (time order is never broken).
+- Each scheduling object keeps its own 2^-24-sample time (`cur`), so periods do not drift and `timer` reads
+  `(cur - start)`.
+- Static schedule (`rt.rs`): each rank's dispatch time is the tick start `(s >> 30) << 6` of its sample-clock time.
+- `line~`: a message delivered mid-tick (only a host message or its body's) starts its ramp there
+  (`control::PdLine::msg_mid`), so rule L's unchanged kernel meets the running value at each tick start and reaches
+  the target at the end of its last tick; a mid-tick `stop` holds the current output (`stop_mid`).
+- Host output (`pdlang_host_send`'s ts) reports the node's own sample, as a `print` does (rule P).
 - Unchanged in pdlang mode: `env~` / `threshold~` outputs are queued at the tick's end and leave at the next tick
-  start (rule S), `snapshot~` returns the last sample of the last whole tick, and `line~` keeps rule L's kernel (how
-  it takes up a target set inside a block was not measured separately in cycle 124). A queue-driven `lop~` / `hip~` cutoff
-  takes effect at the sample its message is delivered (the kernel reads the cutoff cell per sample).
-- Measured: `harness/evidence/pdsample-cycle124/RESULTS.md`; unit tests `src/slice0/pdsample_cycle124_tests.rs`.
+  start (rule S), and `snapshot~` returns the last sample of the last whole tick. A patch-scheduled `lop~` / `hip~`
+  cutoff takes effect from its tick, as in libpd mode.
+- Measured: `harness/evidence/pdhost-cycle129/RESULTS.md` ("The rule as built"); unit tests
+  `src/slice0/pdsample_cycle124_tests.rs` (rewritten in cycle 129).
