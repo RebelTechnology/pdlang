@@ -56,6 +56,33 @@ fn resolve_fanin(
     srp: &SendRecvPlan,
 ) -> Result<Signal, String> {
     let order = srp.inlet_order.edges(dst_node, list_inlet).to_vec();
+    let order = pd_fanin_order(patch, srp, order);
+    fold_fanin(
+        patch,
+        &order,
+        dst_node,
+        list_inlet,
+        dst_inlet,
+        oscs_order,
+        lops_order,
+        noises_order,
+        srp,
+    )
+}
+
+/// The left fold `((c0 + c1) + c2) + ..` of the edges `order` into `(dst_node, list_inlet)` (`resolve_fanin`'s body).
+#[allow(clippy::too_many_arguments)]
+fn fold_fanin(
+    patch: &Patch,
+    order: &[usize],
+    dst_node: usize,
+    list_inlet: usize,
+    dst_inlet: usize,
+    oscs_order: &mut Vec<(usize, f64)>,
+    lops_order: &mut Vec<(usize, f32, FilterKind)>,
+    noises_order: &mut Vec<usize>,
+    srp: &SendRecvPlan,
+) -> Result<Signal, String> {
     if order.is_empty() {
         return Err(format!(
             "no connection into node {} inlet {}",
@@ -63,7 +90,7 @@ fn resolve_fanin(
         ));
     }
     if order.len() > 1 {
-        for &i in &order {
+        for &i in order {
             let s = patch.edges[i].src_node;
             if srp.inlet_order.dropped.contains(&s) {
                 return Err(format!(
@@ -107,6 +134,30 @@ fn resolve_fanin(
     Ok(acc)
 }
 
+/// Cycle 132 (w2-pdsigdup, cause C): under `-fcompat=libpd` / `pdlang`, Pd adds each source into a fanned-in inlet
+/// when its DSP sort schedules that source (d_ugen.c `ugen_doit`: the first sets the inlet's signal, each later one
+/// is `dsp_add_plus`ed onto it), so the sum is the left fold in the sources' chain order (`SendRecvPlan::pd_pos`,
+/// from `delay::pd_dsp_order`); one source's outlets are walked in outlet order. `order` is returned unchanged in
+/// hvcc mode, for one edge, and when a source has no chain position (the model gives no order).
+fn pd_fanin_order(patch: &Patch, srp: &SendRecvPlan, order: Vec<usize>) -> Vec<usize> {
+    if order.len() < 2 {
+        return order;
+    }
+    pd_fanin_sorted(patch, srp, &order).unwrap_or(order)
+}
+
+/// `edges` sorted by Pd's chain order, or `None` (hvcc mode, or a source with no chain position).
+fn pd_fanin_sorted(patch: &Patch, srp: &SendRecvPlan, edges: &[usize]) -> Option<Vec<usize>> {
+    let pos = srp.pd_pos.as_ref()?;
+    let mut keyed: Vec<((usize, usize), usize)> = Vec::with_capacity(edges.len());
+    for &i in edges {
+        let e = &patch.edges[i];
+        keyed.push(((*pos.get(&e.src_node)?, e.src_outlet), i));
+    }
+    keyed.sort_by_key(|k| k.0);
+    Some(keyed.into_iter().map(|k| k.1).collect())
+}
+
 /// hvcc's identity-binop fan-in (cycle 25, R18; HLangBinop.py:100-125): `+~ 0`,
 /// `-~ 0`, `*~ 1` or `/~ 1` with >1 left connections is ONE `__add~f` with the
 /// first connection on inlet 0 and the rest (cascade-summed) on inlet 1: the
@@ -120,6 +171,23 @@ fn resolve_ident_split(
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, String> {
+    // Cycle 132 (pd modes, cause C): vanilla Pd has no identity-binop split; the left inlet is one fan-in summed in
+    // chain order, and `+ 0` / `- 0` / `* 1` / `/ 1` leave it unchanged.
+    let mut all = srp.inlet_order.edges(src.index, 0).to_vec();
+    all.extend_from_slice(srp.inlet_order.edges(src.index, IDENT_REST_INLET));
+    if let Some(sorted) = pd_fanin_sorted(patch, srp, &all) {
+        return fold_fanin(
+            patch,
+            &sorted,
+            src.index,
+            0,
+            0,
+            oscs_order,
+            lops_order,
+            noises_order,
+            srp,
+        );
+    }
     let c0 = resolve_fanin(
         patch,
         src.index,
@@ -1526,6 +1594,8 @@ pub(super) fn resolve_edge(
                     }
                     Ok(acc)
                 }
+                // Cycle 132 (pd modes): a duplicate name's unbound catch~, or an r~ bound to an s~ with no input.
+                Some(ReadKind::Zero) => Ok(Signal::Sig(src.index, 0.0)),
                 Some(ReadKind::Error(msg)) => Err(msg.clone()),
                 None => Err(format!(
                     "{} (node {}) was not planned (internal error)",

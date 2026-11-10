@@ -43,6 +43,10 @@ pub(super) enum ReadKind {
     /// fold `(t0 + t1) + ..` of the throws in the order they add into it (those Pd sorts after the catch~, from
     /// the previous block, then those sorted before it). Each element is `(throw~ node, previous block)`.
     PdSum(Vec<(usize, bool)>),
+    /// Cycle 132 (libpd / pdlang mode only, `SendRecvPlan::pd_reads`): Pd binds a duplicate `s~` / `catch~` name to
+    /// the first-created object (`pd_findbyclass`, m_pd.c, "multiply defined"). A `catch~` that is not the first
+    /// of its name gets no `throw~` and outputs zero; an `r~` whose first-created `s~` has no input reads zero.
+    Zero,
     /// Not lowerable (honest hard error when the `r~` is reached, C6).
     Error(String),
 }
@@ -103,6 +107,9 @@ pub(super) struct SendRecvPlan {
     pub(super) adc_used: std::cell::RefCell<Vec<(usize, usize)>>,
     /// Cycle 61: hvcc's numInputBuffers (`adc_num_inputs`); 0 = no `adc~` (or the render ABI).
     pub(super) num_inputs: usize,
+    /// Cycle 132 (libpd / pdlang mode only): each `~` object's position in Pd's DSP chain (`delay::pd_dsp_order`), the
+    /// order Pd adds the sources of a signal fan-in in. `None` in hvcc mode and where the sort model gives none.
+    pub(super) pd_pos: Option<std::collections::HashMap<usize, usize>>,
 }
 
 /// Pseudo-inlet holding the REST of an identity binop's split left-inlet list
