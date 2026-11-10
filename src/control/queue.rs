@@ -360,30 +360,14 @@ pub struct SClock {
     pub round: bool,
 }
 
-/// Cycle 123: the clock rule pdlang mode builds. PROTOTYPE: `PDLANG_PDQ=trunc|round|fix<K>` picks one at compile time.
-pub fn sclock_rule() -> SClock {
-    let v = std::env::var("PDLANG_PDQ").unwrap_or_default();
-    match v.as_str() {
-        "trunc" => SClock {
-            frac_bits: 0,
-            round: false,
-        },
-        "round" => SClock {
-            frac_bits: 0,
-            round: true,
-        },
-        _ if v.starts_with("fixr") => SClock {
-            frac_bits: v[4..].parse().expect("fixr<K>"),
-            round: true,
-        },
-        _ if v.starts_with("fix") => SClock {
-            frac_bits: v[3..].parse().expect("fix<K>"),
-            round: false,
-        },
-        _ => SClock {
-            frac_bits: 16,
-            round: true,
-        },
+/// Cycle 123: the clock rule pdlang mode builds, chosen by measurement (harness/evidence/pdclock-cycle123/RESULTS.md):
+/// 24 fraction bits, the last unit rounded to nearest. Of the rules measured it moves the fewest pdlang-mode rows
+/// against master (1 of 1495: `timer` readings 1 ulp off; whole samples, truncated or rounded, move 10). An i64 of
+/// 2^-24 samples spans 2^39 samples (132 days at 48 kHz) and keeps each time's two words.
+pub const fn sclock_rule() -> SClock {
+    SClock {
+        frac_bits: 24,
+        round: true,
     }
 }
 
