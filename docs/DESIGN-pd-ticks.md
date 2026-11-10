@@ -490,6 +490,8 @@ are ordered by the sort of their lowest common canvas, comparing the objects of 
 flattened patch has no outlet ranks for a box, so every order of a box's signal outlets is tried and the answer must
 not depend on it (else refused, B105). Refused too: a DSP loop, a signal edge from a class not known as
 signal-only, an unknown canvas tree. Shared by `delread~` (cycle 105's flat rule is the root case) and `vd~`.
+An `adc~` (cycle 123, R1) is a `dsp` object with no signal inlet: a source walked at its place in its canvas's list
+like any other; its outlets are all signals (`harness/evidence/adcorder-cycle123/RESULTS.md`).
 
 **Emission order.** pdlang's per-sample body keeps hvcc's delay emission (reads that feed their own writer first,
 or hvcc's per-graph sequence when a delay object is in a sub-patch), except that in pd modes the per-graph
