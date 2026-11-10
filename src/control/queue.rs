@@ -403,6 +403,13 @@ pub fn sclock_units(x: f32, c: SClock) -> i64 {
     ((w as i64) << c.frac_bits) + f as i64
 }
 
+/// Cycle 123: the slack a pdlang-mode `print` adds before taking the sample of a clock time, rule P's
+/// [`super::PD_PRINT_EPS`] (1/128 sample) in clock units (0 below 7 fraction bits), so that a time a hair below a whole
+/// sample (the f32 rounding of `ms * per`) reports that sample, as Pd's own print time does.
+pub fn sclock_print_eps(c: SClock) -> i64 {
+    (1i64 << c.frac_bits) >> 7
+}
+
 /// Cycle 123: `per`, the f32 samples per ms of [`SClock`] (`(float)sr / 1000`).
 pub fn sclock_per(sr: f64) -> f32 {
     sr as f32 / 1000.0
@@ -1118,8 +1125,8 @@ impl<'a> QMachine<'a> {
                         .collect();
                     // Cycle 109 (rule P): pd mode reports Pd's logical time, the dispatched node's `s`.
                     let pts = if let Some(c) = self.sc {
-                        // Cycle 123: the sample of `cur`, `(u32)(cur >> k)`.
-                        ((self.pcur as i64) >> c.frac_bits) as u32
+                        // Cycle 123: the sample of `cur` with rule P's slack, `(u32)((cur + eps) >> k)`.
+                        ((self.pcur as i64 + sclock_print_eps(c)) >> c.frac_bits) as u32
                     } else if self.p.pd {
                         super::pd_print_ts(self.pcur, self.sr)
                     } else {

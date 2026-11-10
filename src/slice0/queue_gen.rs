@@ -440,6 +440,15 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                 "prcur",
             )
             .into_int_value();
+            let cur = b
+                .build_int_add(
+                    cur,
+                    llctx
+                        .i64_type()
+                        .const_int(crate::control::sclock_print_eps(c) as u64, false),
+                    "preps",
+                )
+                .unwrap();
             let sh = b
                 .build_right_shift(
                     cur,
