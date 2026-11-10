@@ -113,6 +113,8 @@ mod pdbinop_cycle131_tests;
 mod pdmetro_cycle117_tests;
 #[cfg(test)]
 mod pdrandom_cycle116_tests;
+#[cfg(test)]
+mod pdrecvorder_cycle132_tests;
 
 /// One compile-time message atom.
 #[derive(Clone, Debug, PartialEq)]
