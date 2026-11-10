@@ -663,6 +663,9 @@ mod envthr_cycle115_tests;
 // Cycle 120 (w1-pdvcf, D2): vcf~ under -fcompat=libpd / pdlang is Pd's sigvcf_perform, bit for bit.
 #[cfg(test)]
 mod pdsendrecv_cycle125_tests;
+// Cycle 132 (w2-pdsigdup, D2): duplicate s~ / catch~ names and signal fan-in order under -fcompat=libpd / pdlang.
+#[cfg(test)]
+mod pdsigdup_cycle132_tests;
 #[cfg(test)]
 mod pdvcf_cycle120_tests;
 
