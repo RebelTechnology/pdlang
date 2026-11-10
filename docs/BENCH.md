@@ -1061,11 +1061,13 @@ test) and one `dadd` (the tick end) and grows 1117 -> 1197 instructions (each de
   measured here.
 - `.text`: ACID +140 B, FMI +60 B, FMIII +48 B, FMIV -608 B, FMV -148 B; ctx sizes unchanged.
 
-## pdlang mode delivers every message at its own sample (cycle 124, B115 part 2b-ii)
+## pdlang mode delivered every message at its own sample (cycle 124, B115 part 2b-ii; superseded by K4)
 
-pdlang mode's queue and static schedule deliver each message at its own sample (deviation `sample-clock`,
-docs/DESIGN-compat.md); libpd and hvcc mode are unchanged (IR identical). Method and logs:
-`harness/evidence/pdsample-cycle124/RESULTS.md`.
+In cycle 124 pdlang mode's queue and static schedule delivered each message at its own sample (deviation
+`sample-clock`, docs/DESIGN-compat.md); libpd and hvcc mode were unchanged (IR identical). Method and logs:
+`harness/evidence/pdsample-cycle124/RESULTS.md`. Superseded in cycle 129 (K4): only host messages are delivered at
+their own sample, and everything the patch schedules runs on Pd's tick rule on the integer sample clock
+(docs/DESIGN-pd-ticks.md, last section). The numbers below are cycle 124's; the bench after K4 is the next section.
 
 ### Commands
 
