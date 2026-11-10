@@ -287,7 +287,7 @@ table; every earlier patch keeps its layout and bytes, `--compare-bin` 0 differi
 | N | i32 | `tgt` per node: the dispatch target (0 = the loadbang); meaningful only while the node is pending |
 | N x P | f32 | the payload floats per node (P = the most floats of any scheduled message) |
 | D | u32 | per `__delay`: its delay in samples (`cDelay_init`'s `hv_millisecondsToSamples` at the run-time sr) |
-| 8 x D | i32 | per `__delay`: its 8 slots (`HvControlDelay.h:20`), the node index or `-1` |
+| S | i32 | per `__delay`, in delay order: its slots, the node index or `-1`. hvcc mode: 8 each (`HvControlDelay.h:20`), S = 8 x D. libpd / pdlang mode (cycle 125): `max(8, bound)` each, the proven pending bound (at most 64), so S = 8 x D unless a delay's bound is above 8 |
 | K | u32 | the samples of each distinct CONSTANT ms a dispatch sets as a delay (computed once by init) |
 | C | f32 | the state cells: `__var` values, stateful binop `k`s, `__if` `k`s (init = their creation values) |
 | 1 | f32 | `(float) sr` (`system samplerate`) |
@@ -309,11 +309,12 @@ pop O(1), a delay's clear a walk to the node; every master operation was O(N) (a
 seq)` scan per pop). libpd / pdlang mode use the same pool and list since cycle 122 (section "libpd mode: the run-time
 queue on Pd's 64-sample tick" below).
 
-`N = 8 x D + 1 + F` (D = `__delay` objects, F = delays some dispatch flushes): every queued message sits in one of
-its delay's 8 slots, plus the one node being dispatched (the loadbang node, or a delay's message whose slot it
-clears first, `cDelay_clearExecutingMessage`) and one per flush in progress. The compiler PROVES at most 8 pending
-messages per delay (a sound bound over every dispatch body, `QDelay::bound`) or refuses the patch, so the queue can
-never overflow at run time. `pdlang_init` stores every word (node 0 = hvcc's ctor bang @ ts 0 to `__hv_init`; the
+`N = S + 1 + F` (S = the slots above, D = `__delay` objects, F = delays some dispatch flushes): every queued message
+sits in one of its delay's slots, plus the one node being dispatched (the loadbang node, or a delay's message whose slot
+it clears first, `cDelay_clearExecutingMessage`) and one per flush in progress. The compiler PROVES at most 8 pending
+messages per delay in hvcc mode, at most its pool's size in libpd / pdlang mode (a sound bound over every dispatch
+body, `QDelay::bound`; DESIGN-control-runtime.md section 46) or refuses the patch, so the queue can never overflow at
+run time. `pdlang_init` stores every word (node 0 = hvcc's ctor bang @ ts 0 to `__hv_init`; the
 rest free; slots `-1`; delays and constant-ms samples from the run-time sr, f64 math in init) and prints NOTHING.
 `pdlang_process`, per sample before the sample, runs `pdlang_q_run(block, ctx, now)` when `q_min <= now`: it
 repeatedly takes the smallest `(ts, seq)` node (hvcc mode since cycle 121: the pending list's head, above); if its ts is later than `now` it stores it as `q_min` and returns;
@@ -528,8 +529,8 @@ the corpus, see the cycle-93 fragment). `pdlang_render` has no host input: there
   a message with the block start and run it next block, pdlang with the current sample — not modelled); not
   thread-safe per ctx (rule 5).
 
-**Layout (cell group 4r, additive).** In a queue patch with host targets the node count is `N = 8 x D + 1 + F +
-256`, the payload width `P >= 4`, and ONE word follows the scratch word: `q_hcnt` (u32, pending host messages,
+**Layout (cell group 4r, additive).** In a queue patch with host targets the node count is `N = S + 1 + F +
+256` (S = the delay slots, 8 x D in hvcc mode), the payload width `P >= 4`, and ONE word follows the scratch word: `q_hcnt` (u32, pending host messages,
 init 0; incremented by a send, decremented when such a node is dispatched). Example (measured from the emitted IR):
 verbatim `test-notein.pd` (D = 0): N = 257, P = 4, 5 dispatch targets (the loadbang + `__hv_notein` x 1..4 floats),
 `pdlang_ctx_size()` = **7280**. hvcc mode (cycle 121) adds `q_free` as the block's last word; libpd / pdlang mode
@@ -838,8 +839,8 @@ Quotes: `harness/evidence/fire2-cycle64/hvcc_quotes.txt` ([E1]-[E10], [Q1]-[Q5],
   negative 336 files identical).
 - **Layout (additive).** After the LAST pre-cycle-64 word of 4r (the scratch word, or `q_hcnt`), per env~ in plan order
   (hvcc's signal-function order): 1 word `n` (i32, `numSamplesInBuffer`), `window` f32 hanning weights, `2 x window`
-  f32 buffer (hvcc's `bufferLength = 2 * windowSize`, [E5]). The node count gains one node per env~: `N = 8 x D + 1 + F
-  (+ 256 host) + E`; at most one env~ message is pending per env~ (stamped at or before the next frame, dispatched
+  f32 buffer (hvcc's `bufferLength = 2 * windowSize`, [E5]). The node count gains one node per env~: `N = S + 1 + F
+  (+ 256 host) + E` (S = the delay slots); at most one env~ message is pending per env~ (stamped at or before the next frame, dispatched
   before it, [Q2]). The payload width P is at least 1 (the dB float).
 - **Init.** `pdlang_init` calls `pdlang_env_init<k>(block)`: `n = 0`; the hanning weights computed AT RUN TIME with the
   target libm's `cosf` (nobuiltin) in hvcc's f32 order ([E5]), so native and wasm each match their own oracle. The

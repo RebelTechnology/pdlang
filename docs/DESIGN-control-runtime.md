@@ -2300,3 +2300,45 @@ ChiptuneGroovebox).
    host receive WITH an in-patch sender into inlet 1 compiles only when the sender's value is a folded constant (c95i), otherwise
    the receive loses its host input with the B102 warning. `lop~` / `hip~` inlet 0, `osc~` inlet 0 fed by `r` / `random`, `adc~`,
    `delread~` / `delwrite~` and `tabwrite~` inlets keep their refusals.
+
+## 46. The pd-mode pending bound: a pool sized to the proof, Pd's ms periods, the phase split (cycle 125, B77)
+
+Evidence: `harness/evidence/pipebound-cycle125/RESULTS.md`. Code: `src/control/pipebound.rs` (`delay_slot_count`,
+`pd_writes`, `pd_windows`, `pd_dispatches`), `build_queue`'s pending fixed point, Rule I (`timing_bound_range`) and T4
+(`timing_bound_count_why`) with `pd = Some(sample clock)`, `queue_gen.rs` / `queue_init.rs` (`sl_word`). hvcc mode is
+unchanged (C3): `pd = None` takes every hvcc path as before, and every hvcc pool stays 8 slots.
+
+1. **Why.** Pd's `pipe` and `delay` keep any number of pending messages (`x_time.c`: `pipe` holds a list of `hang`s);
+   hvcc's `__delay` has 8 slots (`HvControlDelay.c:61`). In libpd / pdlang mode the 8-slot limit is not Pd's, so a
+   delay's pool is `max(8, bound)` slots (`QDelay::slots`), its bound proven by the same rules, accepted up to
+   `PD_DELAY_SLOTS_MAX` = 64. A delay that no timing rule bounds keeps its counting bound if that is at most 64. A
+   flushed delay keeps 8 (the counting walk dispatches a flush 8 times). Above the cap, or with no bound, the patch is
+   refused with `QUEUE_PD_SLOTS_REFUSAL` (its own text; hvcc mode keeps `QUEUE_SLOTS_REFUSAL`). Every pool that fitted
+   in 8 keeps its layout: libpd mode's IR is byte-identical on every row master compiled.
+2. **Pd's periods.** A pd-mode `metro` (cycle 117's `pd_metro_text`) and `delay` set their period in ms (`SetMs`),
+   not in metro.pd's `max(1, B * sr / 1000)` samples, and start at their creation ms `p0` (a bare `metro` is 1 ms,
+   `metro_ft1`) with no target-0 write. Rule I and T4 read those writes in pd mode, and only writes on a FEASIBLE path
+   count: `pd_writes` walks each body with the interval facts (pass 1), decides an `If` when its operand's interval
+   does, and refines a local that loads a cell the same body stored earlier on the path, plus comparisons the
+   intervals decide (`cmp_iv`). FascinationMachine II's metro clamp (`moses 0` / `sel 0` -> `1`) is then dead under
+   the declared Tempo range, and its period is >= 250 ms.
+3. **The phase split.** `p0` = 1 ms alone gives a window of hundreds of dispatches. When every feasible path that
+   writes X's delay also writes the feeder's period (`coupled`, a 2-bit path state per body), X's pending messages
+   split: those sent while X still has its creation delay `x0` are pending only within `x0` of their send, and the
+   feeder's dispatches there are at least `min(p0, lo_w)` apart; those sent later are pending within `hi_x` of their
+   send, and every dispatch after the feeder's first period write is at least `lo_w` after the previous one (a
+   dispatch re-arms with the period in force then; Pd's period inlets never reschedule). The bound adds the two
+   windows' bounds (Rule I: `c0 + c (n_A + n_B)`; T4: one `ceil((n_e + 1) J / m)` per window). Uncoupled, one window
+   uses `min(p0, lo_w)`.
+4. **The window count** (`pd_dispatches`): libpd mode's times are exact Pd logical times, so at most
+   `floor(W / L) + 1` dispatches L apart lie in a closed window of W ms (a 1e-6 relative margin for f32 ms in f64).
+   pdlang mode's `sample-clock` rounds each time by at most one sample: `floor((W r + 2) / (L r - 1)) + 1` at r = 8
+   samples / ms, decreasing in r, so it holds for every sr >= 8 kHz (`QueuePlan::sr_floor`).
+5. **FascinationMachine II.** swinger4 #1's `pipe 0` (fed by the bare metro through tonic): Rule I, x0 = 0, lo_w = 250
+   ms, hi_x = 68.75 ms, windows 1 + 1, bound 1 + 1 x 2 = 3 (8 slots). swinger4 #2's `pipe 0` (fed by phoreo's `del`
+   bursts): T4, J = 14, gate m = 4, windows 1 + 1 (hi_x = 137.5 ms), bound 7 + 7 = 14 (a 14-slot pool). Vanilla Pd
+   holds at most 1 / 2 / 4 there (bench / Tempo 0 / cycle 78's adversarial events), and pdlang's pipe in / out print
+   trace equals Pd's in every case.
+6. **Limits.** The rules that prove <= 8 only (Rule R, the cycle-48 timing bound, Rule T) are unchanged and give at
+   most 8 in pd mode too. The pipe's pool is unrolled in every `Clear` / `Sched` / `Flush` site, so code grows with the
+   pool (64 at most). The bound needs the declared host ranges (Rule I's host contract, section 44).
