@@ -1093,3 +1093,55 @@ FMI 48.93 -> 48.25, FMIII 62.51 -> 61.96, FMIV 53.34 -> 53.22, FMV 110.33 -> 110
 - ACID's output is byte-identical to master's at every K; K = 0 costs about 1.2 ns/sample more (2.8 %): the queue's step
   now runs at every sample instead of every 64th.
 - FascinationMachine is unchanged within spread; ctx sizes of the STATE-ABI examples are unchanged.
+
+## The pd-mode bench after K4 (cycle 130)
+
+`bash ci/gate.sh bench` (bench_pd.py + bench_fm.py, one run, 11 rounds) re-run on a release build of master
+3ca24bf2's compiler (cycle 129: host messages only sample-accurate, the `mtof~` family, `fma-fuse` removed). Tracked
+numbers (D19), no bar. Image `pdlang-ci:c31`, the shared 16-core x86-64 dev box with other loop workers running. Logs
+and json: `harness/evidence/docs-cycle130/` (`gate-bench.log`, `bench_{pd,fm}.{log,json}`, `RESULTS.md`).
+
+### Commands
+
+    bash ci/gate.sh bench
+    python3 harness/evidence/docs-cycle130/fmv_zero_delay.py --bin <release pdlang> --rounds 3 --log F --json F
+
+### ns/sample, libpd and pdlang mode (± the run's spread), snr vs the libpd library (dB, worst channel)
+
+| row | pdlang-libpd | pdlang-pdlang | libpd | snr libpd / pdlang |
+|---|---|---|---|---|
+| test-osc | 3.95 ±0.3% | 1.69 ±2.6% | 5.62 ±0.8% | inf / inf |
+| speed/test-00-fire | 80.43 ±1.3% | 81.55 ±70.0% | 68.89 ±0.3% | 42.74 / 42.74 |
+| speed/test-01-fire | 71.26 ±5.8% | 70.76 ±1.8% | 61.40 ±0.4% | 43.58 / 43.58 |
+| speed/test-02-fire | 17.33 ±1.6% | 17.16 ±3.2% | 20.70 ±0.7% | 39.41 / 39.41 |
+| speed/test-03-fire | 10.00 ±1.3% | 9.99 ±0.7% | 11.04 ±2.9% | 65.35 / 65.35 |
+| speed/test-10-obj-add | 0.12 ±1.2% | 0.12 ±1.0% | 6.96 ±3.1% | inf / inf |
+| speed/test-11-obj-bp | 174.30 ±0.2% | 174.32 ±0.1% | 110.72 ±0.5% | 70.34 / 70.34 |
+| speed/test-12-obj-mul | 0.12 ±1.2% | 0.12 ±2.4% | 6.97 ±2.7% | inf / inf |
+| speed/test-13-obj-noise | 1.08 ±0.5% | 1.08 ±1.1% | 50.00 ±0.2% | inf / inf |
+| speed/test-14-obj-osc | 279.66 ±0.1% | 112.33 ±0.7% | 68.29 ±1.1% | 206.01 / 98.15 |
+| speed/test-15-obj-lop | 77.10 ±0.6% | 77.17 ±0.2% | 63.29 ±0.4% | inf / inf |
+| verbatim_test-wrap | 0.82 ±0.7% | 0.82 ±0.8% | 4.34 ±0.7% | inf / inf |
+| d1_dac2 | 2.28 ±0.3% | 0.93 ±1.0% | 4.17 ±8.8% | inf / inf |
+| j2_cos_hip | 8.94 ±2.4% | 8.94 ±2.7% | 8.10 ±1.0% | inf / inf |
+| verbatim_test-noise | 1.08 ±0.4% | 1.08 ±0.4% | 3.85 ±1.9% | inf / inf |
+| p2_tiny | 3.02 ±1.5% | 2.88 ±3.3% | 6.06 ±1.7% | inf / inf |
+| r4_sig_bp_step | 8.98 ±1.3% | 8.98 ±2.1% | 6.69 ±0.9% | 102.46 / 102.46 |
+| r50_07_tabread_in_queue | 2.54 ±0.4% | 1.60 ±0.5% | 15.35 ±1.8% | inf / inf |
+| FMI | 55.90 ±2.4% | 48.44 ±1.7% | 37.50 ±1.6% | inf / 98.22 |
+| FMII | 72.26 ±1.0% | 63.78 ±0.9% | 102.07 ±2.4% | inf / 95.12 |
+| FMIII | 64.02 ±0.3% | 58.23 ±0.5% | 44.44 ±0.8% | inf / 89.10 |
+| FMIV | 57.25 ±0.9% | 51.26 ±0.7% | 37.33 ±1.7% | 146.53 / 92.78 |
+| FMV | 116.10 ±1.2% | 109.66 ±1.1% | 40.91 ±1.2% | inf / 2.77 |
+
+### Readings (measurements only)
+
+- `speed/test-00/01/02-fire` now build in libpd and pdlang mode (refused in cycle 115, B116); their snr against libpd
+  (39-44 dB, equal in both modes) is a first reading of these rows, not a fall: no gate holds them.
+- FMI-FMIV's pdlang snr equals the cycle-129 judge's FascinationMachine probe (98.22 / 95.12 / 89.10 / 92.78 dB);
+  FMIII's 89.10 dB is `osc-1word` (inf without it in that probe).
+- FMV, driven by the host-event list: pdlang mode 2.77 dB (cycle 123's bench read 0.71 dB), libpd mode inf. With every
+  event delay set to 0 (`fmv_zero_delay.py`, both modes then deliver at the block start) pdlang reads 7.96 dB, so the
+  gap is not only K4's sample-accurate host offsets against libpd's block-quantised sends. Not diagnosed here.
+- ns/sample: pdlang mode is faster than libpd mode beyond spread on test-osc, test-14-obj-osc, d1_dac2,
+  r50_07_tabread_in_queue and FMI-FMV (the bench's own comparison lines).
