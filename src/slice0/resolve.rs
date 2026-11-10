@@ -2,6 +2,13 @@
 
 use super::*;
 
+/// Cycle 123 (w2-pdrpole): the memo key of the `Signal::Sig` that carries a libpd / pdlang-mode `rpole~` /
+/// `rzero~` / `rzero_rev~` creation arg into its unconnected coefficient inlet. `usize::MAX / 4096` downward,
+/// below `zero_inlet_key`'s region (`usize::MAX / 2048`), the lowest other synthetic key range.
+fn pd_coef_key(node: usize) -> usize {
+    usize::MAX / 4096 - node
+}
+
 /// Resolve the `Signal` feeding `(dst_node, dst_inlet)` by walking the parsed
 /// edges back to the driving node. Each `osc~` encountered is interned into
 /// `oscs_order` (node index, freq) in first-encounter order so the entry-block
@@ -1061,8 +1068,8 @@ pub(super) fn resolve_edge(
         "rpole~" | "rzero~" | "rzero_rev~" => {
             // hvcc's raw real filters as USER objects (cycle 28, see
             // `Signal::RPoleSig` / `RZeroSig`): two signal inlets (0 = x, 1 = the
-            // per-sample coefficient). No `@hv_arg` / `$N`, so a creation arg is
-            // IGNORED (measured: `rpole~ 0.9` with nothing on inlet 1 renders
+            // per-sample coefficient). No `@hv_arg` / `$N`, so in hvcc mode a creation arg is
+            // IGNORED (libpd / pdlang mode: see `pd_coef_key` below) (measured: `rpole~ 0.9` with nothing on inlet 1 renders
             // exactly like `rpole~`, = coefficient 0). An edge into inlet >= 2 is
             // a hard error (C6). Fan-in into either inlet is the generic cascade.
             if let Some(e) = patch
@@ -1108,6 +1115,20 @@ pub(super) fn resolve_edge(
                     noises_order,
                     srp,
                 )?))
+            } else if patch.compat.follows_pd() {
+                // Cycle 123 (w2-pdrpole, D2): under -fcompat=libpd / pdlang, Pd's sigrpole_new / sigrzero_new /
+                // sigrzero_rev_new (d_filter.c) `pd_float` the A_DEFFLOAT creation arg (default 0) into the
+                // coefficient signal inlet's scalar, used while inlet 1 has no signal connection (a connected
+                // signal replaces it). The scalar is a t_float from Pd's `atof`: the f64 rounded once to f32.
+                match src.args.first() {
+                    None => None,
+                    Some(a) => {
+                        let v = a.as_num().ok_or_else(|| {
+                            format!("{} (node {}) coefficient arg is not a number", src.name, src.index)
+                        })?;
+                        Some(Box::new(Signal::Sig(pd_coef_key(src.index), v as f32)))
+                    }
+                }
             } else {
                 None
             };
@@ -1620,3 +1641,6 @@ pub(super) fn resolve_edge(
         )),
     }
 }
+
+#[cfg(test)]
+mod pdrpole_cycle123_tests;
