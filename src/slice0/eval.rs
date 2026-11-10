@@ -304,6 +304,7 @@ pub(super) fn eval_node<'ctx>(
                     unreachable!("user rpole~/rzero~ slots are lowered by RPoleSig/RZeroSig")
                 }
                 FilterKind::BiquadArgs
+                | FilterKind::PdBiquad
                 | FilterKind::CPole
                 | FilterKind::CZero
                 | FilterKind::CZeroRev
@@ -457,36 +458,40 @@ pub(super) fn eval_node<'ctx>(
                 .bq
                 .as_ref()
                 .expect("Biquad slot must be a bp~ slot with biquad state");
-            // Cycle 63 (B70): a queue-driven bp~ reads b0 a1 a2 loaded this sample (emit_block_loop).
-            let (qb0, qa1, qa2) = match (
-                cache.get(&bp_coef_key(*ni, 0)),
-                cache.get(&bp_coef_key(*ni, 1)),
-                cache.get(&bp_coef_key(*ni, 2)),
-            ) {
-                (Some(b0), Some(a1), Some(a2)) => (*b0, *a1, *a2),
-                _ => (q.b0, q.a1, q.a2),
-            };
-            let ld = |p: PointerValue<'ctx>, n: &str| {
-                builder.build_load(f32t, p, n).unwrap().into_float_value()
-            };
-            let xm1 = ld(q.xm1, "bq_xm1");
-            let xm2 = ld(q.xm2, "bq_xm2");
-            let ym1 = ld(q.ym1, "bq_ym1");
-            let ym2 = ld(q.ym2, "bq_ym2");
-            let p0 = builder.build_float_mul(qb0, x, "bq_p0").unwrap();
-            let p1 = builder.build_float_mul(q.b1, xm1, "bq_p1").unwrap();
-            let s1 = builder.build_float_add(p0, p1, "bq_s1").unwrap();
-            let p2 = builder.build_float_mul(q.b2, xm2, "bq_p2").unwrap();
-            let s2 = builder.build_float_add(s1, p2, "bq_s2").unwrap();
-            let p3 = builder.build_float_mul(qa1, ym1, "bq_p3").unwrap();
-            let s3 = builder.build_float_sub(s2, p3, "bq_s3").unwrap();
-            let p4 = builder.build_float_mul(qa2, ym2, "bq_p4").unwrap();
-            let y = builder.build_float_sub(s3, p4, "bq_y").unwrap();
-            builder.build_store(q.xm2, xm1).unwrap();
-            builder.build_store(q.xm1, x).unwrap();
-            builder.build_store(q.ym2, ym1).unwrap();
-            builder.build_store(q.ym1, y).unwrap();
-            y
+            if lops[*slot].kind == FilterKind::PdBiquad {
+                pd_biquad_sample(builder, f32t, i32t, q, *ni, x, cache)
+            } else {
+                // Cycle 63 (B70): a queue-driven bp~ reads b0 a1 a2 loaded this sample (emit_block_loop).
+                let (qb0, qa1, qa2) = match (
+                    cache.get(&bp_coef_key(*ni, 0)),
+                    cache.get(&bp_coef_key(*ni, 1)),
+                    cache.get(&bp_coef_key(*ni, 2)),
+                ) {
+                    (Some(b0), Some(a1), Some(a2)) => (*b0, *a1, *a2),
+                    _ => (q.b0, q.a1, q.a2),
+                };
+                let ld = |p: PointerValue<'ctx>, n: &str| {
+                    builder.build_load(f32t, p, n).unwrap().into_float_value()
+                };
+                let xm1 = ld(q.xm1, "bq_xm1");
+                let xm2 = ld(q.xm2, "bq_xm2");
+                let ym1 = ld(q.ym1, "bq_ym1");
+                let ym2 = ld(q.ym2, "bq_ym2");
+                let p0 = builder.build_float_mul(qb0, x, "bq_p0").unwrap();
+                let p1 = builder.build_float_mul(q.b1, xm1, "bq_p1").unwrap();
+                let s1 = builder.build_float_add(p0, p1, "bq_s1").unwrap();
+                let p2 = builder.build_float_mul(q.b2, xm2, "bq_p2").unwrap();
+                let s2 = builder.build_float_add(s1, p2, "bq_s2").unwrap();
+                let p3 = builder.build_float_mul(qa1, ym1, "bq_p3").unwrap();
+                let s3 = builder.build_float_sub(s2, p3, "bq_s3").unwrap();
+                let p4 = builder.build_float_mul(qa2, ym2, "bq_p4").unwrap();
+                let y = builder.build_float_sub(s3, p4, "bq_y").unwrap();
+                builder.build_store(q.xm2, xm1).unwrap();
+                builder.build_store(q.xm1, x).unwrap();
+                builder.build_store(q.ym2, ym1).unwrap();
+                builder.build_store(q.ym1, y).unwrap();
+                y
+            }
         }
         Signal::DelRead(ni, k) => {
             // Loaded at its fixed point of the sample and pre-seeded into
@@ -1352,6 +1357,57 @@ pub(super) fn pd_hip_step<'ctx>(
         .unwrap()
         .into_float_value();
     pd_filt_store(builder, f32t, i32t, base, next, "pdhip");
+    out
+}
+
+/// Cycle 134 (w1-pdfiltcoef): one sample of Pd 0.56-5's `sigbiquad_perform` (d_filter.c) as the `-ffast-math` libpd.a
+/// computes it (harness/evidence/pdfiltcoef-cycle134/RESULTS.md section 1; f32, no fma):
+///   w = (in + fb1 * last) + fb2 * prev
+///   PD_BIGORSMALL(w): out = ff2 * last + ff3 * prev, w = 0;  else: out = (ff3 * prev + ff2 * last) + ff1 * w
+///   prev = last; last = w
+/// `last` / `prev` are the slot's `xm1` / `xm2`. The coefficients are the slot's constants (Pd's fb1 fb2 ff1 ff2 ff3, see
+/// `FilterKind::PdBiquad`), or a queue-driven biquad~'s cells loaded this sample (`pd_bq_coef_key`).
+#[allow(clippy::too_many_arguments)]
+fn pd_biquad_sample<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    q: &BiquadState<'ctx>,
+    ni: usize,
+    x: FloatValue<'ctx>,
+    cache: &std::collections::HashMap<usize, FloatValue<'ctx>>,
+) -> FloatValue<'ctx> {
+    let c = |j: usize, k: FloatValue<'ctx>| cache.get(&pd_bq_coef_key(ni, j)).copied().unwrap_or(k);
+    let (fb1, fb2, ff1, ff2, ff3) = (c(0, q.a1), c(1, q.a2), c(2, q.b0), c(3, q.b1), c(4, q.b2));
+    let ld =
+        |p: PointerValue<'ctx>, n: &str| builder.build_load(f32t, p, n).unwrap().into_float_value();
+    let last = ld(q.xm1, "pdbq_last");
+    let prev = ld(q.xm2, "pdbq_prev");
+    let m = |a: FloatValue<'ctx>, b: FloatValue<'ctx>, n: &str| {
+        builder.build_float_mul(a, b, n).unwrap()
+    };
+    let a = |a: FloatValue<'ctx>, b: FloatValue<'ctx>, n: &str| {
+        builder.build_float_add(a, b, n).unwrap()
+    };
+    let w0 = a(x, m(fb1, last, "pdbq_fl"), "pdbq_w0");
+    let w = a(w0, m(fb2, prev, "pdbq_fp"), "pdbq_w");
+    let big = pd_cfilt_bigorsmall(builder, i32t, w, "pdbq");
+    let base = a(
+        m(ff2, last, "pdbq_gl"),
+        m(ff3, prev, "pdbq_gp"),
+        "pdbq_base",
+    );
+    let full = a(base, m(ff1, w, "pdbq_gw"), "pdbq_full");
+    let out = builder
+        .build_select(big, base, full, "pdbq_out")
+        .unwrap()
+        .into_float_value();
+    let wn = builder
+        .build_select(big, f32t.const_zero(), w, "pdbq_wn")
+        .unwrap()
+        .into_float_value();
+    builder.build_store(q.xm2, last).unwrap();
+    builder.build_store(q.xm1, wn).unwrap();
     out
 }
 

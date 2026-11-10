@@ -849,6 +849,7 @@ pub(super) fn q_sig_target(p: &Patch, n: &Node) -> bool {
         || q_lop_target(p, n)
         || q_osc_phase_target(p, n)
         || q_vcf_target(p, n)
+        || q_biquad_target(p, n)
 }
 
 /// Cycle 69 (w1-fm5, quotes fm5-cycle69 [V1]): a `vcf~` whose q inlet 2 has at least one edge, every one from a
@@ -885,6 +886,50 @@ pub fn vcf_q_values(q: f32) -> [f32; 3] {
         let d = rt_binop(BinOp::Div, 2.0, s);
         [-1.0, -1.0, rt_binop(BinOp::Sub, 2.0, d)]
     }
+}
+
+/// Cycle 134 (w1-pdfiltcoef): Pd 0.56-5's `sigbiquad_list` (libpd.a d_filter.o, harness/evidence/pdfiltcoef-cycle134
+/// RESULTS.md section 1) on `[fb1 fb2 ff1 ff2 ff3]` (each `atom_getfloatarg`: a missing or symbol atom is 0), in f32:
+/// `d = fb1 * fb1 + 4 * fb2`; stable when `d < 0` and `fb2 >= -1`, or (`d` not below 0) `fb1 <= 2` (NaN passes this
+/// one), `fb1 >= -2`, `fb1 + fb2 <= 1` and `fb1 - fb2 >= -1`; an unstable list sets ALL FIVE coefficients to 0.
+/// Returns the stored `[fb1 fb2 ff1 ff2 ff3]`.
+pub fn pd_biquad_list(v: [f32; 5]) -> [f32; 5] {
+    if pd_biquad_stable(v[0], v[1]) {
+        v
+    } else {
+        [0.0; 5]
+    }
+}
+
+/// Cycle 134 (w1-pdfiltcoef): a `set` / `clear` message into a pd-mode `biquad~` (Pd's sigbiquad_set, which writes the
+/// filter's two state words) is not built.
+pub const PD_BIQUAD_SET_REFUSAL: &str =
+    "a `set` / `clear` message into `biquad~` (Pd's sigbiquad_set, the \
+     filter's state) is not supported in libpd / pdlang mode";
+
+/// Cycle 134 (w1-pdfiltcoef): [`pd_biquad_list`]'s stability test, as libpd.a's `comiss` branches.
+pub fn pd_biquad_stable(fb1: f32, fb2: f32) -> bool {
+    let d = fb1 * fb1 + 4.0 * fb2;
+    if d < 0.0 {
+        fb2 >= -1.0
+    } else {
+        !(fb1 > 2.0) && fb1 >= -2.0 && fb1 + fb2 <= 1.0 && fb1 - fb2 >= -1.0
+    }
+}
+
+/// Cycle 134 (w1-pdfiltcoef, libpd / pdlang mode): a `biquad~` whose left inlet takes at least one CONTROL edge and at
+/// least one SIGNAL edge, with nothing into another inlet: the queue runs Pd's `sigbiquad_list` on each list
+/// ([`pd_biquad_list`]) into five coefficient cells the signal reads each sample. (A float there is Pd's input
+/// scalar, unused while a signal is connected, so the queue ignores it.) hvcc mode: never.
+pub(super) fn q_biquad_target(p: &Patch, n: &Node) -> bool {
+    if !p.compat.follows_pd() || n.kind != NodeKind::Object || n.name != "biquad~" {
+        return false;
+    }
+    let ins: Vec<&Edge> = p.edges.iter().filter(|e| e.dst_node == n.index).collect();
+    let is_sig = |e: &Edge| p.node(e.src_node).map(is_signal_obj).unwrap_or(false);
+    ins.iter().all(|e| e.dst_inlet == 0)
+        && ins.iter().any(|e| is_sig(e))
+        && ins.iter().any(|e| !is_sig(e))
 }
 
 /// Cycle 68 (w1-fm4, Rule D, quotes fm4-cycle68 [L1] [L2]): a `lop~` / `hip~` whose cutoff inlet 1 has at least one
@@ -1199,6 +1244,9 @@ pub(super) fn c63_queue_entry(patch: &Patch) -> bool {
             // Cycle 83 (B91): a `lop~` / `hip~` cutoff driven on ANY control route (a delay's output, a `[metro]`,
             // ...), as vcf~ above: hvcc runs the same libs/pd chain whatever sends the message (quotes83 L12-L14).
             || patch.nodes.iter().any(|n| q_lop_target(patch, n))
+            // Cycle 134 (w1-pdfiltcoef): a pd-mode `biquad~` coefficient list on ANY control route (a loadbang msg,
+            // a receive, ...): the static schedule has no biquad~ target, the queue runs Pd's sigbiquad_list.
+            || patch.nodes.iter().any(|n| q_biquad_target(patch, n))
             // Cycle 95 (w1-ctlsig, B70): a `phasor~` driven on ANY control route (a `metro`, a `del`, a host-less
             // receive chain, ...) and/or with a constant phase message into its inlet 1: hvcc runs the same
             // `sPhasor_k_onMessage` whatever sends the message (quotes ctlsig-cycle95 CS02 CS05). A queue error keeps

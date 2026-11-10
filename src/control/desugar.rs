@@ -334,6 +334,166 @@ fn zero_buffer_inlet(n: &Node) -> bool {
 /// sends messages too. An edge into an inlet the object does not have is kept (its refusal is unchanged). A patch
 /// without such an edge is returned unchanged, with no warning.
 pub fn drop_plain_inlet_messages(patch: &Patch) -> (Patch, Vec<String>) {
+    // Cycle 134 (w1-pdfiltcoef): in libpd / pdlang mode the six raw filters' control edges are Pd's scalar
+    // inlets ([`pd_filter_scalar_inlets`]), so none of them reaches the hvcc drop below.
+    if patch.compat.follows_pd() && patch.nodes.iter().any(|n| pd_scalar_filter(n).is_some()) {
+        let (p, mut warns) = pd_filter_scalar_inlets(patch);
+        let (q, mut w2) = drop_plain_inlet_messages_hvcc(&p);
+        warns.append(&mut w2);
+        return (q, warns);
+    }
+    drop_plain_inlet_messages_hvcc(patch)
+}
+
+/// Cycle 134 (w1-pdfiltcoef): the number of inlets of a Pd raw filter (`rpole~` `rzero~` `rzero_rev~`: 2;
+/// `cpole~` `czero~` `czero_rev~`: 4), each a signal inlet with a scalar in Pd 0.56-5 (d_filter.c: inlet 0
+/// `CLASS_MAINSIGNALIN`, the others `inlet_new(.., &s_signal, &s_signal)`).
+fn pd_scalar_filter(n: &Node) -> Option<usize> {
+    if n.kind != NodeKind::Object {
+        return None;
+    }
+    match n.name.as_str() {
+        "rpole~" | "rzero~" | "rzero_rev~" => Some(2),
+        "cpole~" | "czero~" | "czero_rev~" => Some(4),
+        _ => None,
+    }
+}
+
+/// Cycle 134 (w1-pdfiltcoef): Pd's initial scalar of inlet `k` of a raw filter: the A_DEFFLOAT creation args
+/// (`rpole~ a`: inlet 1; `cpole~ re im`: inlets 2 / 3; default 0) rounded once to a t_float, 0 for every other
+/// inlet (`x_f`). `None` for a non-number arg (its resolve error stands).
+fn pd_filter_scalar(n: &Node, k: usize) -> Option<f64> {
+    let j = match (pd_scalar_filter(n), k) {
+        (Some(2), 1) => 0,
+        (Some(4), 2) | (Some(4), 3) => k - 2,
+        _ => return Some(0.0),
+    };
+    match n.args.get(j) {
+        None => Some(0.0),
+        Some(a) => a.as_num().map(|v| v as f32 as f64),
+    }
+}
+
+/// Cycle 134 (w1-pdfiltcoef, libpd / pdlang mode only): a control message into an inlet of `rpole~` `rzero~`
+/// `rzero_rev~` `cpole~` `czero~` `czero_rev~` sets that inlet's Pd scalar, which the filter reads while the
+/// inlet has no signal connection (probes harness/evidence/pdfiltcoef-cycle134). So:
+/// * an inlet fed ONLY by control edges gets a message-driven `sig~ <scalar>` (the scalar's initial value,
+///   [`pd_filter_scalar`]) whose signal outlet feeds it, and its control edges are re-pointed into the `sig~`
+///   (appended in edge order, as [`insert_binop_vars`]); the static plan and the run-time queue drive that
+///   `sig~` as any other;
+/// * an inlet that also has a signal connection ignores the float in Pd (probes s2 / s3, no console line):
+///   its control edges are dropped (with the message chain that only fed them), with one warning per object.
+/// Every other object, and hvcc mode, is unchanged.
+fn pd_filter_scalar_inlets(patch: &Patch) -> (Patch, Vec<String>) {
+    let ctl_src = |i: usize| {
+        patch
+            .node(i)
+            .map(|n| {
+                !is_signal_obj(n) || matches!(n.name.as_str(), "snapshot~" | "threshold~" | "env~")
+            })
+            .unwrap_or(false)
+    };
+    // (filter node, inlet, the sig~'s initial value) and the dropped control edges' filter nodes.
+    let mut todo: Vec<(usize, usize, f64)> = Vec::new();
+    let mut dropped: Vec<(usize, usize)> = Vec::new();
+    for n in &patch.nodes {
+        let Some(nin) = pd_scalar_filter(n) else {
+            continue;
+        };
+        for k in 0..nin {
+            let ins: Vec<&Edge> = patch
+                .edges
+                .iter()
+                .filter(|e| e.dst_node == n.index && e.dst_inlet == k)
+                .collect();
+            if !ins.iter().any(|e| ctl_src(e.src_node)) {
+                continue;
+            }
+            if ins.iter().any(|e| !ctl_src(e.src_node)) {
+                dropped.push((n.index, k));
+                continue;
+            }
+            match pd_filter_scalar(n, k) {
+                Some(v) => todo.push((n.index, k, v)),
+                None => continue,
+            }
+        }
+    }
+    if todo.is_empty() && dropped.is_empty() {
+        return (patch.clone(), Vec::new());
+    }
+    let mut warns = Vec::new();
+    let mut seen = HashSet::new();
+    for (d, k) in &dropped {
+        if !seen.insert(*d) {
+            continue;
+        }
+        let n = patch.node(*d).expect("filter node exists");
+        warns.push(format!(
+            "pdlang: warning: {}",
+            cerr(
+                n,
+                &format!(
+                    "a control message into signal inlet {} of `{}` is ignored (as in Pd: the inlet has a signal \
+                     connection, which replaces its scalar)",
+                    k, n.name
+                )
+            )
+        ));
+    }
+    let mut p = patch.clone();
+    let is_dropped = |e: &Edge| dropped.contains(&(e.dst_node, e.dst_inlet)) && ctl_src(e.src_node);
+    let mut dead: Vec<usize> = patch
+        .edges
+        .iter()
+        .filter(|e| is_dropped(e))
+        .map(|e| e.src_node)
+        .collect();
+    p.edges.retain(|e| !is_dropped(e));
+    dead.sort_unstable();
+    dead.dedup();
+    let first = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    for (next, (filt, inlet, v)) in (first..).zip(todo) {
+        p.nodes.push(Node {
+            index: next,
+            kind: NodeKind::Object,
+            name: "sig~".to_string(),
+            args: vec![Arg::Num(v)],
+            body: Vec::new(),
+        });
+        let moved: Vec<Edge> = p
+            .edges
+            .iter()
+            .filter(|e| e.dst_node == filt && e.dst_inlet == inlet)
+            .cloned()
+            .collect();
+        p.edges
+            .retain(|e| !(e.dst_node == filt && e.dst_inlet == inlet));
+        p.edges.push(Edge {
+            src_node: next,
+            src_outlet: 0,
+            dst_node: filt,
+            dst_inlet: inlet,
+        });
+        for e in moved {
+            p.edges.push(Edge {
+                src_node: e.src_node,
+                src_outlet: e.src_outlet,
+                dst_node: next,
+                dst_inlet: 0,
+            });
+        }
+        if let Some(m) = patch.nesting.get(&filt).cloned() {
+            p.nesting.insert(next, m);
+        }
+    }
+    remove_dead_msgs(&mut p, dead);
+    (p, warns)
+}
+
+/// hvcc's drop (every mode for bp~ / env~ / samphold~ / vcf~ / vd~ / delread4~; hvcc mode for the six raw
+/// filters): see [`drop_plain_inlet_messages`].
+fn drop_plain_inlet_messages_hvcc(patch: &Patch) -> (Patch, Vec<String>) {
     let ctl_src = |i: usize| {
         patch
             .node(i)

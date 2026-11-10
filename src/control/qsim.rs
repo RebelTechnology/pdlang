@@ -67,6 +67,8 @@ pub(super) struct QSim<'a> {
     pub(super) phase_cell: HashMap<usize, u32>,
     /// Cycle 69 (w1-fm5): a queue-driven `vcf~` q -> its first cell (qv, invq, amp, the stored q).
     pub(super) vcf_cell: HashMap<usize, u32>,
+    /// Cycle 134 (w1-pdfiltcoef): a queue-driven pd-mode `biquad~` -> its first cell (fb1 fb2 ff1 ff2 ff3).
+    pub(super) biquad_cell: HashMap<usize, u32>,
     /// Cycle 73 (w1-fm9): every control table of the patch ([`table_defs`]) by name, and the ones a run-time
     /// `__tabread` reads (name -> index into `tables`, the plan's read-only [`QueuePlan::tables`]).
     pub(super) tab_defs: HashMap<String, Vec<f32>>,
@@ -1149,6 +1151,76 @@ impl<'a> QSim<'a> {
             }
             self.push(out, QStmt::Store(c + 1, b))?;
             return self.push(out, QStmt::Store(c, gain));
+        }
+        // Cycle 134 (w1-pdfiltcoef, libpd / pdlang mode): a message into a queue-driven `biquad~`'s left inlet. A float
+        // is Pd's input scalar (CLASS_MAINSIGNALIN), unused while a signal is connected (q_biquad_target): nothing. A
+        // list of two or more atoms (or a bang: an empty list, pd_defaultbang) is `sigbiquad_list`: element k (a
+        // missing or symbol atom: 0) is coefficient k, then Pd's stability test; five stores. `set` / `clear`
+        // (sigbiquad_set, the filter's state) are refused; any other selector is refused as before.
+        if let Some(c) = self.biquad_cell.get(&node).cloned() {
+            if inlet != 0 {
+                return Err(cerr(
+                    n,
+                    &format!("biquad~ inlet {} is not driven by the queue", inlet),
+                ));
+            }
+            let atoms: &[QAtom] = match &msg[0] {
+                QAtom::F(_) if msg.len() == 1 => return Ok(()),
+                QAtom::Bang => &[],
+                QAtom::Sym(s) if s == "list" => &msg[1..],
+                QAtom::Sym(s) if s == "set" || s == "clear" => {
+                    return Err(cerr(n, PD_BIQUAD_SET_REFUSAL))
+                }
+                QAtom::Sym(_) => return Err(cerr(n, QUEUE_VALUE_REFUSAL)),
+                QAtom::F(_) => msg,
+            };
+            let v: Vec<QV> = (0..5)
+                .map(|k| match atoms.get(k) {
+                    Some(QAtom::F(x)) => x.clone(),
+                    _ => QV::K(0.0),
+                })
+                .collect();
+            if let [QV::K(a), QV::K(b), QV::K(f1), QV::K(f2), QV::K(f3)] = v.as_slice() {
+                let w = pd_biquad_list([*a, *b, *f1, *f2, *f3]);
+                for (k, x) in w.iter().enumerate() {
+                    self.push(out, QStmt::Store(c + k as u32, QV::K(*x)))?;
+                }
+                return Ok(());
+            }
+            let (fb1, fb2) = (v[0].clone(), v[1].clone());
+            let sq = self.bin(n, out, BinOp::Mul, fb1.clone(), fb1.clone())?;
+            let f4 = self.bin(n, out, BinOp::Mul, QV::K(4.0), fb2.clone())?;
+            let d = self.bin(n, out, BinOp::Add, sq, f4)?;
+            let neg = self.bin(n, out, BinOp::Lt, d, QV::K(0.0))?;
+            let a = self.bin(n, out, BinOp::Gte, fb2.clone(), QV::K(-1.0))?;
+            let b1 = self.bin(n, out, BinOp::Lte, fb1.clone(), QV::K(2.0))?;
+            let b2 = self.bin(n, out, BinOp::Gte, fb1.clone(), QV::K(-2.0))?;
+            let s = self.bin(n, out, BinOp::Add, fb1.clone(), fb2.clone())?;
+            let b3 = self.bin(n, out, BinOp::Lte, s, QV::K(1.0))?;
+            let df = self.bin(n, out, BinOp::Sub, fb1, fb2)?;
+            let b4 = self.bin(n, out, BinOp::Gte, df, QV::K(-1.0))?;
+            let b12 = self.bin(n, out, BinOp::LogAnd, b1, b2)?;
+            let b34 = self.bin(n, out, BinOp::LogAnd, b3, b4)?;
+            let e = self.bin(n, out, BinOp::LogAnd, b12, b34)?;
+            let stores = |vals: &[QV], this: &mut Self| -> Result<Vec<QStmt>, String> {
+                let mut b = Vec::new();
+                for (k, x) in vals.iter().enumerate() {
+                    this.push(&mut b, QStmt::Store(c + k as u32, x.clone()))?;
+                }
+                Ok(b)
+            };
+            let zeros = vec![QV::K(0.0); 5];
+            let (s1, z1, s2, z2) = (
+                stores(&v, self)?,
+                stores(&zeros, self)?,
+                stores(&v, self)?,
+                stores(&zeros, self)?,
+            );
+            let mut lo = Vec::new();
+            self.push(&mut lo, QStmt::If(QCond::NonZero(a), s1, z1))?;
+            let mut hi = Vec::new();
+            self.push(&mut hi, QStmt::If(QCond::NonZero(e), s2, z2))?;
+            return self.push(out, QStmt::If(QCond::NonZero(neg), lo, hi));
         }
         // Cycle 69 (w1-fm5): a message into a queue-driven `vcf~`'s q inlet 2 (quotes fm5-cycle69 [V1]): its `[f $1]`
         // (a float stores and continues, a bang continues with the stored q, a symbol is refused), then `[moses

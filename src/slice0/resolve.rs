@@ -56,7 +56,22 @@ fn resolve_fanin(
     srp: &SendRecvPlan,
 ) -> Result<Signal, String> {
     let order = srp.inlet_order.edges(dst_node, list_inlet).to_vec();
-    let order = pd_fanin_order(patch, srp, order);
+    let mut order = pd_fanin_order(patch, srp, order);
+    // Cycle 134 (w1-pdfiltcoef): a pd-mode biquad~'s left inlet also takes its coefficient lists (the run-time queue's
+    // cells); only its signal connections are the input.
+    if patch.compat.follows_pd()
+        && patch
+            .node(dst_node)
+            .map(|n| n.kind == pdparse::NodeKind::Object && n.name == "biquad~")
+            .unwrap_or(false)
+    {
+        order.retain(|&i| {
+            patch
+                .node(patch.edges[i].src_node)
+                .map(|s| s.kind == pdparse::NodeKind::Object && s.name.ends_with('~'))
+                .unwrap_or(true)
+        });
+    }
     fold_fanin(
         patch,
         &order,
@@ -1288,7 +1303,13 @@ pub(super) fn resolve_edge(
             let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
                 Some(i) => i,
                 None => {
-                    lops_order.push((src.index, 0.0, FilterKind::BiquadArgs));
+                    // Cycle 134 (w1-pdfiltcoef): Pd's own kernel in libpd / pdlang mode.
+                    let kind = if patch.compat.follows_pd() {
+                        FilterKind::PdBiquad
+                    } else {
+                        FilterKind::BiquadArgs
+                    };
+                    lops_order.push((src.index, 0.0, kind));
                     lops_order.len() - 1
                 }
             };
