@@ -1251,13 +1251,13 @@ pub(super) fn resolve_edge(
                 }
             }
             let mut ins: Vec<Option<Signal>> = Vec::with_capacity(4);
-            for k in 0..4 {
+            for (k, scalar) in pd_scalars.iter().enumerate() {
                 let connected = patch
                     .edges
                     .iter()
                     .any(|e| e.dst_node == src.index && e.dst_inlet == k);
                 if !connected && patch.compat.follows_pd() {
-                    ins.push(Some(Signal::Sig(pd_coef_key(src.index, k), pd_scalars[k])));
+                    ins.push(Some(Signal::Sig(pd_coef_key(src.index, k), *scalar)));
                     continue;
                 }
                 if !connected && (k == 0 || kind != FilterKind::CPole) {

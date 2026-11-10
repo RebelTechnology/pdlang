@@ -45,6 +45,14 @@ fn jit_left(text: &str, compat: CompatMode) -> Vec<f32> {
     out[..64].to_vec()
 }
 
+/// The lowering error of a patch that must be refused.
+fn refusal(ctx: &Context, patch: &Patch) -> String {
+    match build_module_from_graph_opts(ctx, "pdlang_graph", patch, None, DEFAULT_MAX_SR) {
+        Ok(_) => panic!("expected a refusal"),
+        Err(e) => e,
+    }
+}
+
 /// `sig~ 1` -> `<filt>` -> dac~ left; with `coef_sig`, a `sig~ <coef_sig>` into the filter's inlet 1.
 fn filt_patch(filt: &str, coef_sig: Option<&str>) -> String {
     match coef_sig {
@@ -167,10 +175,7 @@ fn pd_modes_refuse_a_symbol_argument() {
         for mode in PD_MODES {
             let ctx = Context::create();
             let patch = parse_in(&text, mode);
-            let err =
-                build_module_from_graph_opts(&ctx, "pdlang_graph", &patch, None, DEFAULT_MAX_SR)
-                    .err()
-                    .expect("refused");
+            let err = refusal(&ctx, &patch);
             assert!(
                 err.contains("coefficient arg is not a number"),
                 "{}: {}",
@@ -236,9 +241,7 @@ fn hvcc_mode_keeps_its_complex_filter_rules() {
     for name in ["czero~ 0.5 0.3", "czero_rev~ 0.5 0.3"] {
         let ctx = Context::create();
         let patch = parse_in(&cfilt_patch(name, 0, None), CompatMode::Hvcc);
-        let err = build_module_from_graph_opts(&ctx, "pdlang_graph", &patch, None, DEFAULT_MAX_SR)
-            .err()
-            .expect("refused");
+        let err = refusal(&ctx, &patch);
         assert!(err.contains("is unconnected"), "{}: {}", name, err);
     }
 }
