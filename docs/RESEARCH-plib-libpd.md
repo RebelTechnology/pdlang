@@ -80,6 +80,10 @@ Cycle 123 (w3-adcorder), the baselines retaken at 9c5e2200 + R1 (`harness/baseli
    block in every pd mode. Cloud_Delay's `r~ dry` and PD_Phaser's `r~ output1` / `r~ output2` are created after
    their `adc~`: 0.01 / 0.69 dB; with every `r~` created first (Pd then reads the current block) 126.98 / 92.14 dB.
    Probe s1 -2.89 dB, s2 inf (`harness/evidence/adcorder-cycle123/`).
+   **Fixed in cycle 125** (`ReadKind::Block`, src/slice0/sendrecv.rs `pd_reads`, Pd's order by `pd_writer_first`; a
+   `catch~` the same way): probes s1-s4 and the throw~ / catch~ probes t1-t4 inf in libpd and pdlang mode; driven,
+   both modes: Cloud_Delay 0.01 -> 128.51 dB, PD_Phaser 0.69 -> 93.04 dB (and Fascination_V 83.33 -> 129.13 dB in
+   libpd mode, 83.31 -> 125.76 dB in pdlang mode). Evidence: `harness/evidence/pdsendrecv-cycle125/RESULTS.md`.
 
 Ruled out by probes (inf, or line-exact): `hsl` / `vsl` passing floats (p1), `noise~` -> `bp~` / `hip~` (p3), `phasor~`
 frequency and phase reset by host message or by an in-patch `metro` (p11, p12).
@@ -101,7 +105,7 @@ frequency and phase reset by host message or by an in-patch `metro` (p11, p12).
 7. Re-measure all 45 driven after 1-4 and pin what is left (cause 6), including the trace timing differences.
 8. Pd's `s~` / `r~` order in libpd / pdlang mode (cause 8): an `r~` that Pd's sort walks before its `s~` reads the
    previous block (src/slice0/sendrecv.rs, the same sort as `pd_writer_first`). Gate: probe s1 inf; Cloud_Delay and
-   PD_Phaser driven >= 90 dB (their r~-first variants are 126.98 / 92.14 dB).
+   PD_Phaser driven >= 90 dB (their r~-first variants are 126.98 / 92.14 dB). Done in cycle 125: 128.51 / 93.04 dB.
 
 Order: 1, 2, 3, 4 are small and independent (different kernels; 1 moves the most patches), 6 can run beside them
 (harness only); 5 is medium; 7 last.
