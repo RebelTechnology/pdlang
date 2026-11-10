@@ -776,6 +776,11 @@ mod pdphasor_cycle104_tests;
 #[cfg(test)]
 mod pdosc_cycle105_tests;
 
+/// Cycle 126 (w1-pdoscmsg, D2): a message-driven `osc~` frequency on the run-time queue is Pd's whole
+/// step in libpd mode.
+#[cfg(test)]
+mod pdoscmsg_cycle126_tests;
+
 /// Cycle 106 (w3-noise, B105 step 5): `noise~` on Pd 0.56-5's generator and seeding under
 /// `-fcompat=libpd` (docs/DESIGN-compat.md "Step 5").
 #[cfg(test)]
