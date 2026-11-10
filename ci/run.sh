@@ -46,6 +46,10 @@
 #   ci/run.sh plibpd [plibpd.py args]
 #                     # cycle 122 (D2), REPORT-ONLY: harness/plibpd.py, the 45 gated OWL library patches in vanilla Pd vs
 #                     # pdlang, both driven with plib's events + audio input (default --mode libpd)
+#   ci/run.sh variants [variants.py args] SPEC.py...
+#                     # cycle 131 (G5), REPORT-ONLY: cargo build + harness/variants.py, Pd-equivalent edited copies of a
+#                     # row (spec files: harness/variant-specs/) vs the row, per pd mode; FAILS when a variant changed
+#                     # Pd's render or trace (or a spec's replacement count is wrong). Results: <work>/results.txt
 #   ci/run.sh plibpd-gate [--baseline FILE]
 #                     # cycle 122 (D2): cargo build + `full`'s driven OWL library leg per mode of PDREF_GATE_MODES; FAILS on
 #                     # a fallen row, a broken trace, a new error or a missing row vs harness/baselines/plibpd-<mode>.json
@@ -203,6 +207,8 @@ quick () {
   python3 "$HARNESS/test_plibpd.py" || fail "harness/test_plibpd.py failed"
   say "harness self-test (harness/test_fmpd.py: the FascinationMachine vs libpd leg's row verdicts + comparator, cycle 130)"
   python3 "$HARNESS/test_fmpd.py" || fail "harness/test_fmpd.py failed"
+  say "harness self-test (harness/test_variants.py: variants.py's replacement count + Pd-identical checks, library never written, cycle 131)"
+  python3 "$HARNESS/test_variants.py" || fail "harness/test_variants.py failed"
   python3 "$HERE/logsum.py" --self-test || fail "ci/logsum.py --self-test failed"
   echo "quick tier: PASS"
 }
@@ -705,6 +711,28 @@ plibpd () {
   echo "plibpd tier wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "plibpd: rc=$rc (2 = runner error, 1 = a --baseline gate failure)"
   say "plibpd tier: done"
+}
+
+# Pd-equivalent variants (cycle 131, w4-varianttool, G5): harness/variants.py renders a row and each spec's edited copy
+# (harness/variant-specs/*.py) in Pd and pdlang per pd mode; a variant's SNR counts only when Pd is unchanged.
+variants () {
+  local t0 rc
+  t0=$(date +%s)
+  versions
+  cd "$SRC" || fail "cannot cd to $SRC"
+  say "cargo build"
+  cargo build || fail "cargo build failed"
+  BIN="$CARGO_TARGET_DIR/debug/pdlang"
+  [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
+  cd "$ROOT" || fail "no repo root"
+  say "variants self-test (harness/test_variants.py)"
+  python3 "$HARNESS/test_variants.py" || fail "harness/test_variants.py failed"
+  say "variants: harness/variants.py (Pd-equivalent edited copies vs the row, vanilla Pd vs pdlang)"
+  python3 "$HARNESS/variants.py" --bin "$BIN" --work "$KIROCREW_SCRATCH/pdlang_variants" "$@"
+  rc=$?
+  echo "variants tier wall time: $(( $(date +%s) - t0 )) s"
+  [ $rc -eq 0 ] || fail "variants: rc=$rc (1 = a variant changed Pd or has no SNR, 2 = a spec or runner error)"
+  say "variants tier: PASS (results: $KIROCREW_SCRATCH/pdlang_variants/results.txt unless --work)"
 }
 
 pdcheck () {
@@ -1440,6 +1468,7 @@ case "${1:-}" in
   pdref) shift; pdref "$@" ;;
   pdref-gate) shift; pdref_gate "$@" ;;
   plibpd) shift; plibpd "$@" ;;
+  variants) shift; variants "$@" ;;
   plibpd-gate) shift; plibpd_gate "$@" ;;
   fmpd-gate) shift; fmpd_gate "$@" ;;
   pdcheck) shift; pdcheck "$@" ;;
@@ -1453,5 +1482,5 @@ case "${1:-}" in
   midivec) shift; midivec "$@" ;;
   cyclone) shift; cyclone "$@" ;;
   paramvec) shift; paramvec "$@" ;;
-  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|forms-gate|example|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|cyclone [control_vectors.py args]|midivec [midi_vectors.py args]|paramvec [param_vectors.py args]}" >&2; exit 2 ;;
+  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|variants [variants.py args] SPEC.py...|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|forms-gate|example|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|cyclone [control_vectors.py args]|midivec [midi_vectors.py args]|paramvec [param_vectors.py args]}" >&2; exit 2 ;;
 esac
