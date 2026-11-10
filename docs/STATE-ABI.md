@@ -538,6 +538,8 @@ and `q_hcnt` still bounds them (the
 257th pending send returns 0; unit tests `hvqueue_cycle121_tests::host_limit_and_pool_reuse` and
 `pdqueue_cycle122_tests::host_limit_and_pool_reuse`). libpd / pdlang mode's direct insert is `pdlang_q_ins` at Pd's
 time `A + 14112 * max(0, delay_ms)`; the limits (1-4 floats or a bang, 256 pending, the host receivers) are unchanged.
+pdlang mode (cycle 123) inserts at the sample-clock time `A + units(max((float)delay_ms, 0) * per)` ("libpd mode: the
+run-time queue" below, its pdlang-mode item); the API and its limits are the same.
 
 **Plain host receivers: a `r NAME` that nothing in the patch sends to (cycle 93, B-OP7 (c)).** hvcc keeps EVERY receive that has
 an outgoing connection as a receiver the host addresses by the hash of its name, `@hv_param` / `@hv_event` or not (quotes
@@ -918,6 +920,21 @@ with `-fcompat=libpd` (`QueuePlan::pd`) changes; hvcc mode keeps the 4r layout a
   `__aeabi_f2d` / `__aeabi_dmul` / `__aeabi_dadd` per scheduled message (before cycle 122: `__aeabi_dcmplt` /
   `__aeabi_dcmpeq` per node of the whole pool scanned per pop; `harness/evidence/pdqticks-cycle106/targets.txt` lists
   the helpers per patch as of cycle 106).
+- **pdlang mode (`-fcompat=pdlang`, cycle 123, B115 part 2b-i): the sample clock.** The same list, words and delivery,
+  but every time is an integer: an i64 count of 2^-24 samples (`control::SClock`, `QueuePlan::sclock`) in the same two
+  words (`align 4`), so the ctx size is unchanged. `pmin`, `cur`, `A` and each node's `s` are i64 (`pmin` = `i64::MAX`
+  when empty); the `TPT` slot's first word holds `per = (float)sr / 1000` (f32, set by `pdlang_init`) and its second
+  word 0. A delay word (`D`, `K` regions) holds the delay as f32 samples `x = max(ms, 0) * per` (a `SetSamples` its
+  samples, `max(0, v)`), not its ms. A time is converted once per scheduled message, f32 and integer only: `w =
+  fptoui.sat.i32(x)`, `f = fptoui.sat.i32((x - (float)w) * 2^24 + 0.5)`, `units = (w << 24) + f`. A delay's message is
+  at `cur + units(x)`, a host message at `A + units(max((float)delay_ms, 0) * per)` (one `__aeabi_d2f` for the API's
+  double `delay_ms`; a NaN delay is 0), an `env~` / `snapshot~` message at `A`. At a tick start `A += 64 << 24`, then
+  every node with `s < A` runs (signed i64 compares), as above. A `print` reports `(cur + 2^17) >> 24` (rule P's 1/128
+  sample slack); `timer` reads `(float)(cur - start) / (per * 2^24)`, the start an i64 in its two cells. No f64 is left
+  in `pdlang_q_ins`, the queue part of `pdlang_process` or `pdlang_send_message` (thumbv7em: no soft-double call in
+  `pdlang_q_ins`, one `__aeabi_d2f` in `pdlang_send_message`). Range: 2^39 samples (132 days at 48 kHz); a single delay
+  of 2^32 samples or more (24.9 h at 48 kHz) saturates. The deviation `sample-clock` (docs/DESIGN-compat.md); measured:
+  `harness/evidence/pdclock-cycle123/RESULTS.md`. `libpd` mode keeps Pd's f64 time exactly (IR identical).
 
 ## libpd mode (`-fcompat=libpd`): `line~`'s block ramp (cycle 107, B105 step 3 part 3)
 

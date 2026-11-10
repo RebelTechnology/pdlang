@@ -234,10 +234,8 @@ fn build_queue_run_pd<'ctx>(
     lay: &QLayout,
     tfns: &[FunctionValue<'ctx>],
 ) -> FunctionValue<'ctx> {
-    use inkwell::FloatPredicate as FP;
     let llctx = module.get_context();
     let i32t = llctx.i32_type();
-    let f64t = llctx.f64_type();
     let ptrt = llctx.ptr_type(AddressSpace::default());
     let voidt = llctx.void_type();
     let rty = voidt.fn_type(&[ptrt.into(), ptrt.into(), i32t.into()], false);
@@ -272,18 +270,19 @@ fn build_queue_run_pd<'ctx>(
         .build_conditional_branch(none, bempty, bhave)
         .unwrap();
     builder.position_at_end(bempty);
-    store_f64(builder, minp, f64t.const_float(f64::INFINITY));
+    // Cycle 123: the pd times are f64 Pd times, or i64 sample-clock units (queue_init.rs `qt_ty`).
+    qt_store(builder, minp, qt_none(llctx, lay));
     builder.build_return(None).unwrap();
     builder.position_at_end(bhave);
-    let hs = load_f64(builder, qnode_s(builder, base, lay, h, "hsp"), "hs");
-    let a = load_f64(builder, qwc(builder, base, lay.pd + QP_A, "pap"), "pa");
-    let due = builder.build_float_compare(FP::OLT, hs, a, "due").unwrap();
+    let hs = qt_load(builder, qnode_s(builder, base, lay, h, "hsp"), lay, "hs");
+    let a = qt_load(builder, qwc(builder, base, lay.pd + QP_A, "pap"), lay, "pa");
+    let due = qt_cmp(builder, true, hs, a, "due");
     builder.build_conditional_branch(due, bdue, blater).unwrap();
     builder.position_at_end(blater);
-    store_f64(builder, minp, hs);
+    qt_store(builder, minp, hs);
     builder.build_return(None).unwrap();
     builder.position_at_end(bdue);
-    store_f64(builder, qwc(builder, base, lay.pd + QP_CUR, "pcurp"), hs);
+    qt_store(builder, qwc(builder, base, lay.pd + QP_CUR, "pcurp"), hs);
     let t = builder
         .build_load(i32t, qw(builder, base, off(lay.tg, h, "tgh"), "tghp"), "t")
         .unwrap()
@@ -431,6 +430,35 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             return self.ts;
         }
         let b = self.builder;
+        if let Some(c) = self.lay.sc {
+            // Cycle 123 (sample clock): the sample of `cur`, `(u32)(cur >> k)`.
+            let llctx = self.module.get_context();
+            let cur = qt_load(
+                b,
+                qwc(b, self.base, self.lay.pd + QP_CUR, "prcurp"),
+                &self.lay,
+                "prcur",
+            )
+            .into_int_value();
+            let cur = b
+                .build_int_add(
+                    cur,
+                    llctx
+                        .i64_type()
+                        .const_int(crate::control::sclock_print_eps(c) as u64, false),
+                    "preps",
+                )
+                .unwrap();
+            let sh = b
+                .build_right_shift(
+                    cur,
+                    llctx.i64_type().const_int(c.frac_bits as u64, false),
+                    true,
+                    "prsh",
+                )
+                .unwrap();
+            return b.build_int_truncate(sh, llctx.i32_type(), "prts").unwrap();
+        }
         let cur = load_f64(
             b,
             qwc(b, self.base, self.lay.pd + QP_CUR, "prcurp"),
@@ -559,6 +587,32 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                         // range, which `n < 1` maps to 1); the product is in double, as Pd's.
                         // Cycle 117 (w2-pdmetro, D2): Pd's timer_bang2 (x_time.c:368-372, control::pd_timer_value):
                         // (float)((cur - start) / 14112), start the f64 in cells c, c + 1 (pd-mode plans only).
+                        QE::PdTimer(c) if self.lay.sc.is_some() => {
+                            // Cycle 123 (sample clock): `(float)(cur - start) / (per * 2^k)`, start the i64 in
+                            // cells c, c + 1.
+                            let k = self.lay.sc.expect("sclock").frac_bits;
+                            let cur = qt_load(
+                                b,
+                                qwc(b, self.base, self.lay.pd + QP_CUR, "ptm.curp"),
+                                &self.lay,
+                                "ptm.cur",
+                            )
+                            .into_int_value();
+                            let st = qt_load(
+                                b,
+                                qwc(b, self.base, self.lay.cells + *c as usize, "ptm.sp"),
+                                &self.lay,
+                                "ptm.s",
+                            )
+                            .into_int_value();
+                            let d = b.build_int_sub(cur, st, "ptm.d").unwrap();
+                            let df = b.build_signed_int_to_float(d, f32t, "ptm.df").unwrap();
+                            let per = qt_per(b, self.base, &self.lay);
+                            let u = b
+                                .build_float_mul(per, f32t.const_float((1u64 << k) as f64), "ptm.u")
+                                .unwrap();
+                            b.build_float_div(df, u, "ptm.v").unwrap()
+                        }
                         QE::PdTimer(c) => {
                             let cur = load_f64(
                                 b,
@@ -891,20 +945,27 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                                 )
                                 .unwrap()
                                 .into_float_value();
-                            let me = b.build_float_ext(msf, f64t, "pdmse").unwrap();
-                            let dl = b
-                                .build_float_mul(
-                                    me,
-                                    f64t.const_float(crate::control::PD_UNITS_PER_MS),
-                                    "pdd",
-                                )
-                                .unwrap();
-                            let cur = load_f64(
+                            let dl = match self.lay.sc {
+                                // Cycle 123 (sample clock): `cur + units(x)`, x the delay word's f32 samples.
+                                Some(c) => qt_units(self.module, b, msf, c, "pdu").into(),
+                                None => {
+                                    let me = b.build_float_ext(msf, f64t, "pdmse").unwrap();
+                                    b.build_float_mul(
+                                        me,
+                                        f64t.const_float(crate::control::PD_UNITS_PER_MS),
+                                        "pdd",
+                                    )
+                                    .unwrap()
+                                    .into()
+                                }
+                            };
+                            let cur = qt_load(
                                 b,
                                 qwc(b, self.base, self.lay.pd + QP_CUR, "pdcurp"),
+                                &self.lay,
                                 "pdcur",
                             );
-                            let ns = b.build_float_add(cur, dl, "pds").unwrap();
+                            let ns = qt_add(b, cur, dl, "pds");
                             let pv: Vec<FloatValue> = pay.iter().map(|v| self.v(v, loc)).collect();
                             let kk = pd_q_ins(self.module, b, self.base, ns);
                             let tgi = b
@@ -1069,6 +1130,13 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                                 f32t.const_float(0.0),
                                 "pdmsm",
                             );
+                            // Cycle 123 (sample clock): the f32 samples `max(ms, 0) * per` instead.
+                            let m = if self.lay.sc.is_some() {
+                                b.build_float_mul(m, qt_per(b, self.base, &self.lay), "pdmsx")
+                                    .unwrap()
+                            } else {
+                                m
+                            };
                             b.build_bit_cast(m, i32t, "pdmsb").unwrap().into_int_value()
                         }
                         crate::control::QV::L(_) => {
@@ -1125,26 +1193,35 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                         x,
                         "pdsmm",
                     );
-                    let lo = b
-                        .build_int_z_extend(self.ldi(self.lay.sr64, "pdsrlo"), i64t, "pdsrlo64")
-                        .unwrap();
-                    let hi = b
-                        .build_int_z_extend(self.ldi(self.lay.sr64 + 1, "pdsrhi"), i64t, "pdsrhi64")
-                        .unwrap();
-                    let hs = b
-                        .build_left_shift(hi, i64t.const_int(32, false), "pdsrhs")
-                        .unwrap();
-                    let bits = b.build_or(hs, lo, "pdsrbits").unwrap();
-                    let sr = b
-                        .build_bit_cast(bits, f64t, "pdsr64")
-                        .unwrap()
-                        .into_float_value();
-                    let me = b.build_float_ext(m, f64t, "pdsme").unwrap();
-                    let a = b
-                        .build_float_mul(me, f64t.const_float(1000.0), "pdsk")
-                        .unwrap();
-                    let c = b.build_float_div(a, sr, "pdsms").unwrap();
-                    let cf = b.build_float_trunc(c, f32t, "pdsmf").unwrap();
+                    let cf = if self.lay.sc.is_some() {
+                        // Cycle 123 (sample clock): the delay word holds the samples themselves.
+                        m
+                    } else {
+                        let lo = b
+                            .build_int_z_extend(self.ldi(self.lay.sr64, "pdsrlo"), i64t, "pdsrlo64")
+                            .unwrap();
+                        let hi = b
+                            .build_int_z_extend(
+                                self.ldi(self.lay.sr64 + 1, "pdsrhi"),
+                                i64t,
+                                "pdsrhi64",
+                            )
+                            .unwrap();
+                        let hs = b
+                            .build_left_shift(hi, i64t.const_int(32, false), "pdsrhs")
+                            .unwrap();
+                        let bits = b.build_or(hs, lo, "pdsrbits").unwrap();
+                        let sr = b
+                            .build_bit_cast(bits, f64t, "pdsr64")
+                            .unwrap()
+                            .into_float_value();
+                        let me = b.build_float_ext(m, f64t, "pdsme").unwrap();
+                        let a = b
+                            .build_float_mul(me, f64t.const_float(1000.0), "pdsk")
+                            .unwrap();
+                        let c = b.build_float_div(a, sr, "pdsms").unwrap();
+                        b.build_float_trunc(c, f32t, "pdsmf").unwrap()
+                    };
                     b.build_store(qwc(b, self.base, self.lay.ds + d, "dsp"), cf)
                         .unwrap();
                 }
@@ -1229,13 +1306,15 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     .unwrap();
                 }
                 // Cycle 117 (w2-pdmetro, D2): Pd's timer_bang (x_time.c:362-366): cells c, c + 1 = cur (f64).
+                // Cycle 123 (sample clock): the i64 `cur` in the same two cells.
                 QStmt::PdTimerSet(c) => {
-                    let cur = load_f64(
+                    let cur = qt_load(
                         b,
                         qwc(b, self.base, self.lay.pd + QP_CUR, "ptms.curp"),
+                        &self.lay,
                         "ptms.cur",
                     );
-                    store_f64(
+                    qt_store(
                         b,
                         qwc(b, self.base, self.lay.cells + *c as usize, "ptms.sp"),
                         cur,
