@@ -44,7 +44,124 @@ pub enum BinOp {
     /// `atan2` (`libs/pd/atan2.pd`: both abstraction inlets wired, so always the
     /// stateful `__atan2`, `cBinop_init(.., 1.0f)` from heavy.ir.json `y` = 1).
     Atan2,
+    /// Cycle 133 (w1-pdbinop): Pd 0.56-5's x_arithmetic.c binops (libpd / pdlang mode only, [`pd_binop`]), as
+    /// libpd.a's `-ffast-math` x_arithmetic.o computes them (`harness/evidence/pdbinop-cycle133/RESULTS.md`).
+    /// `binop3_div_bang`: `n2 = |(int) f2|` (0 -> 1), `n1 = (int) f1`, `n1 < 0 ? n1 - (n2 - 1) : n1`, then `n1 / n2`
+    /// (the floor of the quotient).
+    PdIntDiv,
+    /// `binop3_mod_bang`: `n2 = |(int) f2|` (0 -> 1), `r = (int) f1 % n2`, `r < 0 ? r + n2 : r`.
+    PdModUni,
+    /// `binop1_pow_bang`: `powf(f1, f2)`, except 0 when `f1 == 0` (or NaN) and `!(f2 >= 0)`, or `f1 < 0` and
+    /// `f2 - (float)(int) f2 != 0` (a non-integer exponent).
+    PdPow,
+    /// `atan2_bang`: `(f1 == 0 || NaN) && (f2 == 0 || NaN) ? f2 : atan2f(f1, f2)`; a bare `[atan2]`'s f2 is 0.
+    PdAtan2,
+    /// `binop1_max_bang` (`maxss f1`): `f2 > f1 ? f2 : f1`.
+    PdMax,
+    /// `binop1_min_bang` (`minss f1`): `f2 < f1 ? f2 : f1`.
+    PdMin,
+    /// `binop2_la_bang`: `(int) f1 && (int) f2`.
+    PdLogAnd,
+    /// `binop2_lo_bang`: `(int) f1 || (int) f2`.
+    PdLogOr,
 }
+
+/// Cycle 133 (w1-pdbinop): the op a binop evaluates with in libpd / pdlang mode (`pd` = `compat.follows_pd()`):
+/// Pd's rule where x_arithmetic.c differs from hvcc's `cBinop_perform_op`, else `op` itself (`+ - * < <= > >= ==
+/// != % & | << >>` agree: `%` guards `n2 == 0` and `n2 == -1` with 0, which hvcc's `ik == 0 ? 0 : f % ik` gives
+/// too). `/` is kept as hvcc's: Pd's `binop1_div_bang` (`f2 == 0 or NaN ? f2 : f1 / f2`) differs only in giving
+/// -0 for a -0 divisor (hvcc +0), left as is so the range / bounds rules on `/` still apply. hvcc mode is
+/// unchanged (C3).
+pub fn pd_binop(op: BinOp, pd: bool) -> BinOp {
+    if !pd {
+        return op;
+    }
+    match op {
+        BinOp::IntDiv => BinOp::PdIntDiv,
+        BinOp::ModUni => BinOp::PdModUni,
+        BinOp::Pow => BinOp::PdPow,
+        BinOp::Atan2 => BinOp::PdAtan2,
+        BinOp::Max => BinOp::PdMax,
+        BinOp::Min => BinOp::PdMin,
+        BinOp::LogAnd => BinOp::PdLogAnd,
+        BinOp::LogOr => BinOp::PdLogOr,
+        o => o,
+    }
+}
+
+/// Cycle 133 (w1-pdbinop): the unop a unop evaluates with in libpd / pdlang mode: Pd's `log` (-1000 for f <= 0)
+/// and `exp` (a constant above 87.3365, no clamp operand); the others agree with hvcc's (`sqrt abs wrap sin cos
+/// atan` are the same expression in x_arithmetic.o; `tan`'s `cosf(f) == 0` guard is never true for a float).
+pub fn pd_unop(op: UnOp, pd: bool) -> UnOp {
+    match op {
+        UnOp::Log if pd => UnOp::PdLog,
+        UnOp::Exp if pd => UnOp::PdExp,
+        o => o,
+    }
+}
+
+/// Cycle 133 (w1-pdbinop): x86's `cvttss2si` (libpd.a's `(int) f`): truncation, `INT_MIN` for NaN or outside the
+/// int range. The pd-mode run-time ops use it so they match the x86 libpd reference everywhere (C leaves it
+/// undefined; the compile-time path refuses those operands instead, [`c_int`]).
+pub fn x86_cvtt(x: f32) -> i32 {
+    if (-2147483648.0..2147483648.0).contains(&x) {
+        x as i32
+    } else {
+        i32::MIN
+    }
+}
+
+/// Cycle 133 (w1-pdbinop): `binop3_div_bang` on two ints (wrapping where x86 wraps; `n2` is never 0 or -1).
+pub fn pd_intdiv_i(n1: i32, n2: i32) -> i32 {
+    let n2 = if n2 < 0 {
+        n2.wrapping_neg()
+    } else if n2 == 0 {
+        1
+    } else {
+        n2
+    };
+    let n1 = if n1 < 0 {
+        n1.wrapping_sub(n2.wrapping_sub(1))
+    } else {
+        n1
+    };
+    n1.wrapping_div(n2)
+}
+
+/// Cycle 133 (w1-pdbinop): `binop3_mod_bang` on two ints.
+pub fn pd_mod_i(n1: i32, n2: i32) -> i32 {
+    let n2 = if n2 < 0 {
+        n2.wrapping_neg()
+    } else if n2 == 0 {
+        1
+    } else {
+        n2
+    };
+    let r = n1.wrapping_rem(n2);
+    if r < 0 {
+        r.wrapping_add(n2)
+    } else {
+        r
+    }
+}
+
+/// Cycle 133 (w1-pdbinop): `binop1_pow_bang`'s test (with `fi` = `(int) f2`): is `powf(f1, f2)` taken? The
+/// comparisons are `comiss` (`je` is true for equal or unordered).
+pub fn pd_pow_takes(f1: f32, f2: f32, fi: i32) -> bool {
+    if f1 == 0.0 || f1.is_nan() {
+        f2 >= 0.0
+    } else if f1 > 0.0 {
+        true
+    } else {
+        let d = f2 - fi as f32;
+        d == 0.0 || d.is_nan()
+    }
+}
+
+/// Cycle 133 (w1-pdbinop): `exp_float`'s constant above `MAXLOG` (`.LC3` of x_arithmetic.o, `expf(87.3365)` as
+/// Pd's float literal) and the `MAXLOG` it compares against in double (`.LC4`).
+pub const PD_EXP_MAX_BITS: u32 = 0x7e7f_fd34;
+pub const PD_MAXLOG_BITS: u64 = 0x4055_d589_374b_c6a8;
 
 /// The binop of a class name, if lowered.
 pub fn binop_of(name: &str) -> Option<BinOp> {
@@ -209,6 +326,16 @@ pub fn binop_arg(n: &Node, op: BinOp) -> Result<f32, String> {
             "a control binop needs no creation arg or one number (other args are not verified)",
         )),
     }
+}
+
+/// Cycle 133 (w1-pdbinop): [`binop_arg`] in the mode `pd` (`compat.follows_pd()`): Pd's `atan2_new` takes no
+/// creation arg and starts with f2 = 0 (`movq $0, 0x30(%rbx)` zeroes f1 and f2), not hvcc's 1. Every other binop's
+/// creation arg is the same (`div` / `mod`'s 0 means 1 in both).
+pub fn binop_arg_mode(n: &Node, op: BinOp, pd: bool) -> Result<f32, String> {
+    if pd && op == BinOp::Atan2 {
+        return Ok(0.0);
+    }
+    binop_arg(n, op)
 }
 
 /// C's `(int) f` where it is defined (|f| < 2^31, not NaN); `None` = UB.
@@ -394,6 +521,67 @@ pub(super) fn binop_eval_raw(op: BinOp, f: f32, k: f32) -> Result<f32, String> {
                 f.atan2(k)
             }
         }
+        // Cycle 133 (w1-pdbinop): Pd's x_arithmetic.c ([`pd_binop`]); an `(int)` conversion C leaves undefined is
+        // refused as for hvcc's ops, and only the operands Pd's code converts are checked.
+        BinOp::PdIntDiv => {
+            let n2 = int_of(k, "div right operand")?;
+            let n1 = int_of(f, "div left operand")?;
+            let a2 = (n2 as i64).abs().max(1);
+            if a2 > i32::MAX as i64 || (n1 as i64) - (a2 - 1) < i32::MIN as i64 {
+                return Err(format!("`{} div {}` overflows int in C", n1, n2));
+            }
+            pd_intdiv_i(n1, n2) as f32
+        }
+        BinOp::PdModUni => {
+            let n2 = int_of(k, "mod right operand")?;
+            if n2 == i32::MIN {
+                return Err(format!("`-({})` (the mod divisor) overflows int in C", n2));
+            }
+            if n2 == 0 {
+                0.0
+            } else {
+                pd_mod_i(int_of(f, "mod left operand")?, n2) as f32
+            }
+        }
+        BinOp::PdPow => {
+            let fi = if f < 0.0 {
+                int_of(k, "pow exponent")?
+            } else {
+                0
+            };
+            if pd_pow_takes(f, k, fi) {
+                f.powf(k)
+            } else {
+                0.0
+            }
+        }
+        BinOp::PdAtan2 => {
+            if (f == 0.0 || f.is_nan()) && (k == 0.0 || k.is_nan()) {
+                k
+            } else {
+                f.atan2(k)
+            }
+        }
+        BinOp::PdMax => {
+            if k > f {
+                k
+            } else {
+                f
+            }
+        }
+        BinOp::PdMin => {
+            if k < f {
+                k
+            } else {
+                f
+            }
+        }
+        BinOp::PdLogAnd => {
+            b(int_of(f, "&& left operand")? != 0 && int_of(k, "&& right operand")? != 0)
+        }
+        BinOp::PdLogOr => {
+            b(int_of(f, "|| left operand")? != 0 || int_of(k, "|| right operand")? != 0)
+        }
     };
     Ok(r)
 }
@@ -435,6 +623,34 @@ pub enum UnOp {
     PdDbtorms,
     PdPowtodb,
     PdRmstodb,
+    /// Cycle 133 (w1-pdbinop): Pd's `[log]` with no base (`binop1_log_bang`, f2 <= 0): `f > 0 ? logf(f) : -1000`
+    /// (libpd / pdlang mode only, [`pd_unop`]).
+    PdLog,
+    /// Cycle 133 (w1-pdbinop): Pd's `exp_float`: `(double) f > 87.3365 ? 8.49975e37f : expf(f)` ([`PD_EXP_MAX_BITS`]).
+    PdExp,
+}
+
+/// Cycle 133 (w1-pdbinop): Pd's `[log]` / `[exp]` on a float (x_arithmetic.o's `binop1_log_bang` with no base,
+/// `exp_float`).
+pub fn pd_logexp(op: UnOp, f: f32) -> f32 {
+    match op {
+        UnOp::PdLog => {
+            // `comiss f, 0; jae`: 0 >= f gives -1000 (`.LC5`); a NaN takes logf.
+            if 0.0 >= f {
+                -1000.0
+            } else {
+                f.ln()
+            }
+        }
+        UnOp::PdExp => {
+            if f as f64 > f64::from_bits(PD_MAXLOG_BITS) {
+                f32::from_bits(PD_EXP_MAX_BITS)
+            } else {
+                f.exp()
+            }
+        }
+        _ => f,
+    }
 }
 
 /// Cycle 127 (w1-pdmtof): is `op` one of Pd's x_acoustics unops ([`pd_acoustic`])?
@@ -621,6 +837,7 @@ pub fn unop_eval(op: UnOp, f: f32) -> Result<f32, String> {
         | UnOp::PdDbtorms
         | UnOp::PdPowtodb
         | UnOp::PdRmstodb => pd_acoustic(op, f),
+        UnOp::PdLog | UnOp::PdExp => pd_logexp(op, f),
     };
     if r.is_nan() {
         return Err(format!(
