@@ -111,9 +111,10 @@ impl QLayout {
         let pd = words;
         let words = if q.pd { pd + 8 } else { words };
         let fr = words;
-        // Cycle 122: pd mode's list has the free head and the hint.
-        let words = if q.pd { fr + 2 } else { fr + 1 };
-        let hint = if q.pd { fr + 1 } else { words };
+        // Cycle 122: pd mode keeps the block's size: the free head takes word 0 (`q_min`, unused there: `pmin`
+        // replaces it) and the hint the scratch word (no branchless cancel left to sink).
+        let (fr, words) = if q.pd { (QW_MIN, words) } else { (fr, fr + 1) };
+        let hint = if q.pd { dummy } else { words };
         QLayout {
             n,
             p,
@@ -473,7 +474,9 @@ pub(super) fn build_queue_init<'ctx>(
         .unwrap();
     st_i(lay.sr64, lo, "q.srlo");
     st_i(lay.sr64 + 1, hi, "q.srhi");
-    st_i(lay.dummy, i32t.const_zero(), "q.dummy");
+    if !q.pd {
+        st_i(lay.dummy, i32t.const_zero(), "q.dummy");
+    }
     if q.host_nodes > 0 {
         st_i(lay.hcnt, i32t.const_zero(), "q.hcnt");
     }
