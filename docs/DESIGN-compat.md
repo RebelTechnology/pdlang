@@ -129,8 +129,11 @@ differ slightly; the 8 below 90 dB are the static-schedule frequency above, Pd's
 non-osc~ behaviours. hvcc mode: 448 of 448 IR comparisons identical on the 112 corpus rows with `osc~` / `cos~`. One `osc~`
 on thumbv7em: `.text` 232 -> 324 B, plus the 8196 B table in `.rodata`.
 
-Found on the way, not changed: libpd mode still fuses `*~` -> `+~` into one `fma` (hvcc's `fma_replacement`, `plans.rs`), where
-Pd rounds twice; the FM unit test shows pdlang's osc~ is Pd's given that fused input.
+Found on the way, not changed then: libpd mode still fused `*~` -> `+~` into one `fma` (hvcc's `fma_replacement`, `plans.rs`),
+where Pd rounds twice. Cycle 127 (w2-pdfma) removed the fusion in libpd and pdlang mode: `FmaPlan` (with hvcc's identity-binop
+reduce and its unverified-shape errors) now runs in hvcc mode only, and the FM unit test checks Pd's two roundings. pdlang mode
+splits too: on Cortex-M4 the fused pair (`vmov` + `vfma.f32`) costs 5 cycles against 3 for `vmul.f32` + `vadd.f32`
+(`llvm-mca`), so no `fma-fuse` deviation is listed (`harness/evidence/pdfma-cycle127/RESULTS.md`).
 
 ## Step 5 (cycle 106): `noise~` on Pd's generator and seeding
 
