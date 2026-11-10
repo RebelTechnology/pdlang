@@ -169,6 +169,14 @@ are the targets.
     orders against Pd (only one canvas is measured). Every multi-receiver bus in a pd-mode patch is affected, so
     `full` (all pdref / plibpd / FM legs) must show no row falling. Gate: probe r1; Fascination_I inf / >= 109 dB; the
     7 trace-differing library rows re-checked (cause 6).
+    **Done (cycle 132, w3-pdrecvorder):** probes against Pd showed the rule holds across sub-patches and abstraction
+    instances: a bus calls its receivers in the reverse of creation (text) order, a sub-patch's or an instance's
+    contents at their place in the text (r2, r3), for a send, a `;` message, a receiver that sends on and a host
+    message (r4). Init / loadbang order is not a bind list, so it is unchanged and already matches (r6: Pd and pdlang
+    B1 A1 A2 L1 L2). `plan.rs` / `build_queue.rs` sort a bus by `pd_bind_serial` in libpd / pdlang mode; hvcc mode
+    keeps its order. r1-r4 and r6 line-exact in both modes; Fascination_I 4.70 -> inf libpd / 109.74 pdlang; no
+    library row fell, and two trace-differing rows now first differ later (addi_seq line 2 -> 7 in both modes,
+    Befaco tuplet line 0 -> 2 libpd and line-exact pdlang) (`harness/evidence/pdrecvorder-cycle132/RESULTS.md`).
 
 Order: 9 and 10 touch the same functions in `sim.rs` / `qsim.rs`: one task. 11 is independent (`desugar.rs`) and can
 run beside it. 12 shares `plan.rs` / `build_queue.rs` with 9's stateful sets, so it goes after 9. It also moves the

@@ -1392,8 +1392,10 @@ fn build_graph_module_inner<'ctx>(
                     let node = patch
                         .node(lops_order[i].0)
                         .expect("biquad~ slot node exists (interned by resolve_signal)");
-                    let (b0, b1, b2, a1, a2) =
-                        biquad_args(node).expect("biquad~ args validated by resolve_signal");
+                    // Cycle 132 (cause D): in pd modes a missing ff1 is 0, as Pd's
+                    // sigbiquad_list reads it with atom_getfloatarg; hvcc mode keeps 1.
+                    let (b0, b1, b2, a1, a2) = biquad_args_mode(node, patch.compat.follows_pd())
+                        .expect("biquad~ args validated by resolve_signal");
                     let k = |v: f32| f32t.const_float(v as f64);
                     let cell = |s: &str| {
                         let p = st.alloc(&builder, f32t.into(), &format!("biquad{}_{}", i, s));

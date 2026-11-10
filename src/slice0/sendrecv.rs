@@ -10,6 +10,11 @@ impl SendRecvPlan {
             delay: DelayPlan::build(patch)?,
             ..SendRecvPlan::default()
         };
+        // Cycle 132 (w2-pdsigdup, cause C): Pd's DSP chain positions, the order a fan-in's sources add in.
+        if patch.compat.follows_pd() {
+            plan.pd_pos = super::delay::pd_dsp_order(patch)
+                .map(|o| o.into_iter().enumerate().map(|(i, n)| (n, i)).collect());
+        }
         // (node index, is_send, name), file order.
         let mut objs: Vec<(usize, bool, String)> = Vec::new();
         let mut nodes: Vec<&pdparse::Node> = patch.nodes.iter().collect();
@@ -274,8 +279,9 @@ impl SendRecvPlan {
     /// and clears it (`sigcatch_perform`). The `r~` / `catch~` has no signal inlet, so it is a source of Pd's DSP sort
     /// (`pd_writer_first`, delay.rs): when the sort reaches it before the writer, it reads the writer's PREVIOUS
     /// 64-sample block (zero in the first one, `ReadKind::Block`), otherwise the current block. A shape the sort model
-    /// cannot decide becomes that read's own error, never a guessed order. Every other read (no send, 2+ `s~` of one
-    /// name) keeps the plan built above, and hvcc mode is untouched.
+    /// cannot decide becomes that read's own error, never a guessed order. Cycle 132: a name with 2+ `s~` or 2+
+    /// `catch~` binds the first-created one, as Pd does (`ReadKind::Zero` for the reads that get nothing). Every other
+    /// read (no connected send) keeps the plan built above, and hvcc mode is untouched.
     fn pd_reads(patch: &Patch, plan: &mut SendRecvPlan, objs: &[(usize, bool, String)]) {
         if !patch.compat.follows_pd() {
             return;
@@ -297,12 +303,63 @@ impl SendRecvPlan {
                 .strip_prefix("sndrcv_sig_")
                 .or_else(|| nm.strip_prefix("thrwctch_sig_"))
                 .unwrap_or(nm);
-            let sends: Vec<usize> = objs
+            let is_catch = cls == "catch~";
+            // Cycle 132 (w2-pdsigdup, cause B): a name with 2+ `s~` (for an `r~`) or 2+ `catch~` is "multiply
+            // defined" in Pd, and `pd_findbyclass` (m_pd.c) binds the first-created object: the bind list runs newest
+            // first and the last match wins. Creation order is node order inside one canvas.
+            let dups: Vec<usize> = objs
                 .iter()
-                .filter(|(ni, s, n)| *s && n == nm && connected(*ni))
+                .filter(|(ni, s, n)| {
+                    n == nm
+                        && if is_catch {
+                            !*s && patch.node(*ni).map(|x| x.name == "catch~").unwrap_or(false)
+                        } else {
+                            *s
+                        }
+                })
                 .map(|(ni, _, _)| *ni)
                 .collect();
-            let is_catch = cls == "catch~";
+            let bound: Option<usize> = if dups.len() >= 2 {
+                let cv = |ni: usize| ni / pdparse::SUB_BASE;
+                if dups.iter().any(|d| cv(*d) != cv(dups[0])) {
+                    plan.reads.insert(
+                        *ri,
+                        undecided(
+                            &cls,
+                            *ri,
+                            disp,
+                            format!(
+                                "its name has {} {} in different canvases, and which one Pd creates first is not \
+                                 modelled (cycle 132)",
+                                dups.len(),
+                                if is_catch { "catch~" } else { "s~" }
+                            ),
+                        ),
+                    );
+                    continue;
+                }
+                dups.iter().min().copied()
+            } else {
+                None
+            };
+            if is_catch && matches!(bound, Some(b) if b != *ri) {
+                plan.reads.insert(*ri, ReadKind::Zero);
+                continue;
+            }
+            let sends: Vec<usize> = match bound {
+                Some(b) if !is_catch => {
+                    if !connected(b) {
+                        plan.reads.insert(*ri, ReadKind::Zero);
+                        continue;
+                    }
+                    vec![b]
+                }
+                _ => objs
+                    .iter()
+                    .filter(|(ni, s, n)| *s && n == nm && connected(*ni))
+                    .map(|(ni, _, _)| *ni)
+                    .collect(),
+            };
             if sends.is_empty() || (!is_catch && sends.len() != 1) {
                 continue;
             }
