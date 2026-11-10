@@ -514,6 +514,9 @@ pub(super) fn range_writes(
 }
 
 /// Rule I (see above, design.txt I1-I5): the pending bound of delay `x` from the declared-range intervals, if it holds.
+/// Cycle 125: `pd` = Some(sample clock) in libpd / pdlang mode: M's period in ms, the phase split and the pd-mode cap
+/// ([`super::pipebound`]); None = hvcc mode, unchanged.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn timing_bound_range(
     targets: &[QTarget],
     cells: &[f32],
@@ -522,6 +525,7 @@ pub(super) fn timing_bound_range(
     pairs: &HashMap<u32, Vec<u32>>,
     ext: &HashSet<u32>,
     ranges: &HashMap<u32, (f32, f32)>,
+    pd: Option<bool>,
 ) -> Option<u32> {
     let xd = x as u32;
     if targets.is_empty() {
@@ -577,6 +581,24 @@ pub(super) fn timing_bound_range(
         return None;
     }
     let facts = range_facts(targets, cells, ext, ranges)?;
+    if let Some(sclock) = pd {
+        // Cycle 125 (w2-pipebound): pd mode's period in ms, feasible writes only, the phase split (pipebound.rs).
+        let wild = range_wild_cells(targets, ext);
+        let w = pd_windows(targets, delays, &facts.loc, &wild, xd, m, sclock).ok()?;
+        let c0 = sched_count_ps(&targets[0].body, xd, pairs) as f64;
+        let c = targets
+            .iter()
+            .filter(|t| t.delay == Some(m))
+            .map(|t| sched_count_ps(&t.body, xd, pairs))
+            .max()
+            .unwrap_or(0) as f64;
+        let b = c0 + c * w.counts.iter().sum::<f64>();
+        return if b <= PD_DELAY_SLOTS_MAX as f64 {
+            Some(b as u32)
+        } else {
+            None
+        };
+    }
     let mut lets_of: Vec<HashMap<u32, QE>> = Vec::new();
     for t in targets {
         let mut mm = HashMap::new();

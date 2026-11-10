@@ -505,7 +505,10 @@ pub(super) fn t4_reset_walk(
 }
 
 /// T4 for delay `x` (design.txt T4.0-T4.5): Ok((bound, needs the sr floor)) or Err(the first condition that fails).
-fn timing_bound_count_why(
+/// Cycle 125: `pd` = Some(sample clock) in libpd / pdlang mode (the reset metro's period in ms, the phase split and
+/// the pd-mode cap, [`super::pipebound`]); None = hvcc mode, unchanged.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn timing_bound_count_why(
     targets: &[QTarget],
     cells: &[f32],
     delays: &[QDelay],
@@ -513,6 +516,7 @@ fn timing_bound_count_why(
     pairs: &HashMap<u32, Vec<u32>>,
     ext: &HashSet<u32>,
     ranges: &HashMap<u32, (f32, f32)>,
+    pd: Option<bool>,
 ) -> Result<(u32, bool), String> {
     let xd = x as u32;
     if targets.is_empty() {
@@ -717,6 +721,38 @@ fn timing_bound_count_why(
             QV::L(l) => facts1.loc[ti].get(l).cloned(),
         }
     };
+    if let Some(sclock) = pd {
+        // Cycle 125 (w2-pipebound): pd mode. P's period in ms from its creation value and its feasible writes, the
+        // phase split (pipebound.rs); one window per phase, each counted as T4.5 counts its one window.
+        let n_es: Vec<f64> = match p {
+            None => vec![1.0],
+            Some(p) => {
+                if !restartable(targets, p) {
+                    return Err(format!("T4: the reset metro d{} is not restartable", p));
+                }
+                let wild = range_wild_cells(targets, ext);
+                pd_windows(targets, delays, &facts1.loc, &wild, xd, p, sclock)
+                    .map_err(|e| format!("T4 (pd): {}", e))?
+                    .counts
+            }
+        };
+        let mut b = 0.0;
+        for n_e in &n_es {
+            let n = (n_e + 1.0) * j;
+            b += match gate {
+                Some((_, gm, _)) => sx as f64 * (n / (gm.unsigned_abs() as f64)).ceil(),
+                None => sx as f64 * n,
+            };
+        }
+        return if b <= PD_DELAY_SLOTS_MAX as f64 {
+            Ok((b as u32, p.is_some() && sclock))
+        } else {
+            Err(format!(
+                "T4 (pd): bound {} > {} (windows {:?}, dispatches per reset {}, gate {:?}, sends per dispatch {})",
+                b, PD_DELAY_SLOTS_MAX, n_es, j, gate, sx
+            ))
+        };
+    }
     let xms = delays.get(x).ok_or("no such delay")?.init_ms;
     if !xms.is_finite() {
         return Err("non-finite init delay".into());
@@ -810,6 +846,7 @@ fn timing_bound_count_why(
 }
 
 /// T4 (design.txt): the pending bound of delay `x` (and whether it needs sr >= TIMED_SR_FLOOR_HZ), if it holds.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn timing_bound_count(
     targets: &[QTarget],
     cells: &[f32],
@@ -818,6 +855,7 @@ pub(super) fn timing_bound_count(
     pairs: &HashMap<u32, Vec<u32>>,
     ext: &HashSet<u32>,
     ranges: &HashMap<u32, (f32, f32)>,
+    pd: Option<bool>,
 ) -> Option<(u32, bool)> {
-    timing_bound_count_why(targets, cells, delays, x, pairs, ext, ranges).ok()
+    timing_bound_count_why(targets, cells, delays, x, pairs, ext, ranges, pd).ok()
 }

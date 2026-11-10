@@ -195,7 +195,7 @@ fn build_queue_run_hv<'ctx>(
         builder.position_at_end(*bb);
         if let Some(d) = q.targets[k].delay {
             // cDelay_clearExecutingMessage: the first slot holding this node.
-            clear_first_slot(builder, base, lay, d as usize, h);
+            clear_first_slot(builder, base, lay, q, d as usize, h);
         }
         builder
             .build_call(
@@ -328,7 +328,7 @@ fn build_queue_run_pd<'ctx>(
     for (k, (_, bb)) in cases.iter().enumerate() {
         builder.position_at_end(*bb);
         if let Some(d) = q.targets[k].delay {
-            clear_first_slot(builder, base, lay, d as usize, h);
+            clear_first_slot(builder, base, lay, q, d as usize, h);
         }
         builder
             .build_call(
@@ -354,11 +354,13 @@ fn build_queue_run_pd<'ctx>(
     rf
 }
 
-/// Clear the first of delay `d`'s 8 slots that holds node `k` (unrolled, branchless).
+/// Clear the first of delay `d`'s slots (8 in hvcc mode; cycle 125: the pool's size in pd modes) that holds node `k`
+/// (unrolled, branchless).
 fn clear_first_slot<'ctx>(
     builder: &Builder<'ctx>,
     base: PointerValue<'ctx>,
     lay: &QLayout,
+    q: &crate::control::QueuePlan,
     d: usize,
     k: IntValue<'ctx>,
 ) {
@@ -367,13 +369,8 @@ fn clear_first_slot<'ctx>(
     let i1t = llctx.bool_type();
     let m1 = i32t.const_int(u32::MAX as u64, false);
     let mut done = i1t.const_zero();
-    for s in 0..crate::control::HV_DELAY_SLOTS {
-        let p = qwc(
-            builder,
-            base,
-            lay.sl + crate::control::HV_DELAY_SLOTS * d + s,
-            "slp",
-        );
+    for s in 0..q.delays[d].slots as usize {
+        let p = qwc(builder, base, sl_word(lay, q, d, s), "slp");
         let v = builder.build_load(i32t, p, "sl").unwrap().into_int_value();
         let hit = builder
             .build_int_compare(IntPredicate::EQ, v, k, "hit")
@@ -510,7 +507,6 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         let f64t = llctx.f64_type();
         let ptrt = llctx.ptr_type(AddressSpace::default());
         let m1 = i32t.const_int(u32::MAX as u64, false);
-        let nslot = crate::control::HV_DELAY_SLOTS;
         for s in body {
             match s {
                 QStmt::Let(i, e) => {
@@ -914,10 +910,12 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                 }
                 QStmt::Sched { delay, target, pay } => {
                     let d = *delay as usize;
-                    // the first free slot (8 = none)
+                    // Cycle 125: the delay's pool (8 in hvcc mode).
+                    let nslot = self.q.delays[d].slots as usize;
+                    // the first free slot (nslot = none)
                     let mut si = i32t.const_int(nslot as u64, false);
                     for s in (0..nslot).rev() {
-                        let v = self.ldi(self.lay.sl + nslot * d + s, "sl");
+                        let v = self.ldi(sl_word(&self.lay, self.q, d, s), "sl");
                         let free = b
                             .build_int_compare(IntPredicate::SLT, v, i32t.const_zero(), "free")
                             .unwrap();
@@ -1019,7 +1017,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                         };
                         let slidx = b
                             .build_int_add(
-                                i32t.const_int((self.lay.sl + nslot * d) as u64, false),
+                                i32t.const_int(sl_word(&self.lay, self.q, d, 0) as u64, false),
                                 si,
                                 "sli",
                             )
@@ -1033,8 +1031,8 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     // Cycle 121 (hvcc mode): cDelay_clearAll: mq_removeMessage of every used slot's node.
                     // Cycle 122: the same on pd mode's list.
                     let d = *d as usize;
-                    for s in 0..nslot {
-                        let w = self.lay.sl + nslot * d + s;
+                    for s in 0..self.q.delays[d].slots as usize {
+                        let w = sl_word(&self.lay, self.q, d, s);
                         let v = self.ldi(w, "sl");
                         let used = b
                             .build_int_compare(IntPredicate::SGE, v, i32t.const_zero(), "used")
@@ -1054,8 +1052,9 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     let tks: Vec<usize> = (0..self.q.targets.len())
                         .filter(|k| self.q.targets[*k].delay == Some(d as u32))
                         .collect();
+                    let nslot = self.q.delays[d].slots as usize;
                     for s in 0..nslot {
-                        let w = self.lay.sl + nslot * d + s;
+                        let w = sl_word(&self.lay, self.q, d, s);
                         let v = self.ldi(w, "fsl");
                         let used = b
                             .build_int_compare(IntPredicate::SGE, v, i32t.const_zero(), "fused")
@@ -1118,8 +1117,11 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                         b.position_at_end(bm);
                     }
                     for s in 0..nslot {
-                        b.build_store(qwc(b, self.base, self.lay.sl + nslot * d + s, "fclr"), m1)
-                            .unwrap();
+                        b.build_store(
+                            qwc(b, self.base, sl_word(&self.lay, self.q, d, s), "fclr"),
+                            m1,
+                        )
+                        .unwrap();
                     }
                 }
                 QStmt::SetMs { delay, ms } => {

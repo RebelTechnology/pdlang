@@ -1596,7 +1596,7 @@ pub(super) fn queue_signal_phasors(patch: &Patch) -> Vec<(usize, PhasorMode)> {
         .collect()
 }
 
-const QUEUE_NEW: [&str; 25] = [
+const QUEUE_NEW: [&str; 26] = [
     // Cycle 73 (w1-fm9): a `set` of another table into a queue-driven `tabread`.
     QUEUE_TABSET_REFUSAL,
     // Cycle 87 (B98).
@@ -1626,6 +1626,8 @@ const QUEUE_NEW: [&str; 25] = [
     // Cycle 108 (w2-pipebang): pd mode's `pipe` (never produced in hvcc mode).
     PD_PIPE_MSG_REFUSAL,
     PD_PIPE_FLUSH_REFUSAL,
+    // Cycle 125 (w2-pipebound): pd mode's pending-bound refusal (never produced in hvcc mode).
+    QUEUE_PD_SLOTS_REFUSAL,
 ];
 
 pub(super) fn is_new_queue_refusal(e: &str) -> bool {

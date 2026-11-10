@@ -15,7 +15,9 @@ patches have no `random` object (only `noise~`, already Pd's), so Pd's `random` 
 2. **`metro` keeps hvcc's metro.pd (new).** No argument means 1000 ms in pdlang and 1 ms in Pd; a period <= 0 is one
    sample in pdlang and 1 ms in Pd (`metro_ft1`). FM II's sequencer runs on a bare `metro`, so pdlang plays nothing.
 3. **`pipe` pending bound (B77 / B105).** Once FM II's clock is 1 ms, the run-time queue cannot prove <= 8 pending
-   messages on swinger4's `pipe 0` and refuses the patch.
+   messages on swinger4's `pipe 0` and refuses the patch. **Fixed in cycle 125** (w2-pipebound,
+   DESIGN-control-runtime section 46): pd modes size each pool to its proven bound (3 and 14 here); Pd holds at
+   most 4 (measured).
 4. **`timer` has block resolution (new).** hvcc's timer.pd reads the block time; Pd's reads the logical time of the
    clock. FM II's phoreo divides a measured interval into repeats, so its notes drift (32 vs 36 samples).
 5. **iemgui init (new).** A slider (likely any iemgui) with the init flag outputs its saved value at load in Pd;
@@ -38,12 +40,31 @@ patches have no `random` object (only `noise~`, already Pd's), so Pd's `random` 
 4. iemgui init: emit the saved value of `hsl` / `vsl` (and check `tgl`, `nbx`, `hradio`, `vradio`) at load, in Pd's
    load order (before `[loadbang]`s of the same canvas). Probe `h1`.
 5. The `pipe` bound for FM II's swinger4 (a `pipe 0` behind a 1 ms metro): prove it or lift the 8-slot limit in pd
-   modes (B77). Then re-measure FM II end to end.
+   modes (B77). Then re-measure FM II end to end. Done in cycle 125 (below).
 6. Pd's control `line` arithmetic (double, from the segment start) in pd modes, then re-measure FM I / III over
    4 s and pin what is left (I after 2.0 s, the one-pole kernel rounding).
 
 Order: 1 first (largest, unblocks three patches); 2-5 together unblock FM II (2 and 3 are small, 4 and 5 medium);
 6 only matters for renders past 1 s.
+
+## FascinationMachine II end to end (cycle 125)
+
+Measured at cycle125/w2-pipebound (master 83be8a6a + the pipe bound); evidence and commands:
+`harness/evidence/pipebound-cycle125/RESULTS.md`. FM II now compiles in libpd and pdlang mode.
+
+- **libpd mode:** 94.26 / 94.20 dB at 1 s, 81.58 / 81.53 dB at 4 s (bench, no host events). With host Tempo
+  events that make the pipes hold messages (4 s): 65.0 dB (Tempo 0) and 64.0 dB (cycle 78's adversarial
+  schedule). The pipe is not the gap: the swinger4 pipes' in / out print trace equals Pd's line for line in all
+  cases. The first difference is at sample 111 (2.3 ms, |d| > 1e-7; > 1e-5 at 362 ms; never > 1e-3), and the
+  SNR falls smoothly (105 dB in the first 0.25 s, 77 dB at 4 s): the shape of a precision drift, not of an event.
+- **Next cause (not pinned):** a drift that grows with time, most likely in fmperc~'s FM pair (an `osc~` into
+  `*~` x 5000 into the carrier `osc~`, with `line~` envelopes), where a small phase error grows with the modulation
+  index; FM I and IV show a similar ~100 dB at 1 s. Candidates from the causes above: the one-pole kernel rounding
+  and the control `line` arithmetic (cause 6) feed it. Pin it with a probe of fmperc~ alone.
+- **pdlang mode:** 1.13 / 1.37 dB at 1 and 4 s: pdlang mode renders silence for the first 64 samples where Pd
+  starts at sample 0, and stays apart. The same numbers come from master with both swinger4s replaced by `spigot 1`
+  (no `pipe`), so it is not this change; the probable cause is the `sample-clock` deviation (open with the operator,
+  E2), which delivers FM II's 1 ms clock at its own sample. Not pinned.
 
 ## FascinationMachine V
 
