@@ -634,6 +634,9 @@ fn build_graph_module_inner<'ctx>(
                         .unwrap_or(false)
                 })
                 .collect();
+            // Cycle 133 (w2-pdsnapfanin): in pd modes the sum is Pd's DSP chain order, as every other fan-in
+            // (`resolve_fanin`); hvcc mode keeps `InletOrder`.
+            let order = super::resolve::pd_fanin_order(patch, &srp, order);
             if order.len() > 1 {
                 if let Some(&i) = order
                     .iter()
@@ -737,11 +740,19 @@ fn build_graph_module_inner<'ctx>(
         .and_then(|c| c.queue.as_ref())
         .map(|q| q.envs.iter().map(|e| e.node).collect())
         .unwrap_or_default();
+    // Cycle 133 (w2-pdsnapfanin): in pd modes an env~ fan-in is summed in Pd's DSP chain order, as threshold~'s; hvcc
+    // mode keeps the cycle-53 refusal.
+    let env_fanin = srp
+        .ctl
+        .as_ref()
+        .and_then(|c| c.queue.as_ref())
+        .map(|q| q.pd)
+        .unwrap_or(false);
     let mut sig_env: Vec<Option<Signal>> = Vec::new();
     for en in env_nodes {
         sig_env.push(sc_input(
             Some(en),
-            false,
+            env_fanin,
             &mut oscs_order,
             &mut lops_order,
             &mut noises_order,
