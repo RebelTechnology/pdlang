@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 judge's rulings and `harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 138
+Last updated: cycle 139
 
 ## Legend
 
@@ -240,6 +240,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `metro` as Pd's: a missing or <= 0 period is 1 ms, exact ms, output before the re-arm (a period or `stop` from its own output applies at once) | PASS |
 | `timer` as Pd's: the logical time of the triggering clock | PASS |
 | `vcf~` as Pd's `sigvcf_perform`: no centre clamp, Pd's cosine table, q clamped to [0, 1e19] by a message, the block-end state flush | PASS |
+| `vcf~`'s qinv / ampcorrect (libpd and pdlang mode): computed only when q's bits change (a NaN q too), bit for bit with Pd's per-block values | PASS |
 | `lop~` / `hip~` as Pd's `siglop_perf_scalar` / `sighip_perform`: Pd's coefficients, a cutoff from its block on, `hip~ 0` passes, the block-end flush | PASS |
 | `rpole~` `rzero~` `rzero_rev~` as Pd's: a creation arg is the coefficient while inlet 1 has no signal, `rpole~`'s block-end flush | PASS |
 | `cpole~` `czero~` `czero_rev~` as Pd's kernels: their operation order, the creation args, `cpole~`'s block-end flush | PASS |
@@ -265,6 +266,15 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Control binops / unops as Pd's x_arithmetic.c: `pow` `atan2` `div` `mod` `max` `min` `&&` `\|\|` `log` `exp`; a list sets f2 | PASS |
 | A float into an `rpole~` `rzero~` `cpole~` `czero~` (`_rev`) inlet sets its scalar; a `biquad~` list as `sigbiquad_list`, Pd's kernel | PASS |
 | Control `line` as Pd's: each value once in double from the segment start, re-armed at `min(grain, ms left)`, grain <= 0 is 20; `stop`, `set`, lists | PASS |
+| A fed `tgl` as Pd's: a bang sends the record's nonzero (arg 14 of 14; a 0 is 1) when off or NaN, else +0; a float is stored and sent | PASS |
+| A fed init-on `tgl` with a nonzero other than 1 | refused |
+| `stripnote` stores a list's velocity, 0 too (atoms past the second ignored) | PASS |
+| `clip` as Pd's: args 0 0, `lo > f ? lo : (hi < f ? hi : f)` (lo > hi, NaN, zero's sign), a bang re-sends f, a list sets lo / hi | PASS |
+| `delay` / `metro` / `timer` creation units: 1 ms only (no tempo, tempo 0, `1 msec` / `1 millisecond`, tempo <= 0, `ms`); any other tempo or unit | refused |
+| A `tempo` message (to a delay / metro / timer / pipe, or anywhere in a patch that holds one) | refused |
+| Control `expr` as Pd's x_vexp: long ints, `%g` atoms, int-converting `%` `<<` `&` `&&`, double functions, fast-math NaN rules; static and run-time | PASS |
+| Control `expr`'s `expr_bang`: the last expression evaluated and output first, the one before it next (it sees what that output fed back) | PASS |
+| `expr` in libpd / pdlang mode: `$s`, tables, strings, `=` stores, `drem`, Pd's functions hvcc's grammar lacks (`random`, `hypot`, ...) | refused |
 
 ## Rollup
 
@@ -280,6 +290,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | hvcc verbatim `tests/test_signal_cyclone.py` non-skipped vectors passing native + wasm (trace) | 12 of 13 |
 | hvcc verbatim `tests/test_control_expr.py` vectors passing native + wasm (trace) | 40 of 47 |
 | hvcc verbatim `tests/test_signal_expr.py` vectors passing native + wasm (trace) | 44 of 50 (48 run) |
+| hvcc `tests/pd/control_expr` vectors line-exact vs libpd in libpd and pdlang mode (trace) | 47 of 48 (47 run) |
 | hvcc verbatim `tests/pd/signal/*.pd` passing native + wasm | 12 |
 | hvcc verbatim `tests/pd/speed/*.pd` passing native + wasm (audio) | 9 of 10 |
 | OwlProgram patches passing native + wasm (audio + trace) | 3 |
