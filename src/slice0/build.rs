@@ -1684,6 +1684,27 @@ fn build_graph_module_inner<'ctx>(
                             i32t.const_zero(),
                         )
                         .unwrap();
+                    // Cycle 138 (w3-vcfamp, B123): the q cache (kernels::pd_vcf_qcoefs) starts as q = +0's
+                    // (bits 0, qinv 0, ampcorrect (float)(2. - 2. / 2.) = 1): consistent, so any other q
+                    // recomputes on its first sample.
+                    builder
+                        .build_store(
+                            pd_osc_word(&builder, i32t, base, 3, &format!("pdvcf{}_qbp", i)),
+                            i32t.const_zero(),
+                        )
+                        .unwrap();
+                    builder
+                        .build_store(
+                            pd_osc_word(&builder, i32t, base, 4, &format!("pdvcf{}_qip", i)),
+                            zero,
+                        )
+                        .unwrap();
+                    builder
+                        .build_store(
+                            pd_osc_word(&builder, i32t, base, 5, &format!("pdvcf{}_amp_p", i)),
+                            f32t.const_float(1.0),
+                        )
+                        .unwrap();
                     FilterInstance {
                         kind: FilterKind::PdVcf,
                         ym_ptr: base,
