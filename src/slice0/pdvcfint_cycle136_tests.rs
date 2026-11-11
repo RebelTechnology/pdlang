@@ -218,8 +218,8 @@ fn pd_vcf_fraction_conversion_exhaustive() {
 }
 
 /// Whole `vcf~` patches, both pd modes: in1 = phasor~ 300 * 0.2, in2 = sig~ A *~ B (a constant centre, B carrying
-/// it to +inf), q = 1e30 so the pole radius stays near 1 and the table values reach the output even for huge
-/// centres; the JIT equals cycle 120's reference model (Pd's double tabfudge) bit for bit.
+/// it to +inf), q = 4 * the centre in radians per sample (r = 0.75); the JIT equals cycle 120's reference model
+/// (Pd's double tabfudge) bit for bit.
 #[test]
 fn pd_vcf_centre_sweep_matches_reference() {
     let sr = 48000.0f64;
@@ -245,24 +245,42 @@ fn pd_vcf_centre_sweep_matches_reference() {
         centres.push((f32::from_bits(c.to_bits() + 1), 1.0));
     }
     for mode in c120::MODES {
-        let (x, _) = c120::run(
-            &format!("{}#X obj 0 0 dac~;\n#X connect 1 0 5 0;\n", c120::HEAD),
-            mode,
-            sr,
-            64,
-        );
         for &(a, b) in &centres {
-            let pd = format!(
+            // q = 4 * the centre in radians per sample: the pole radius r = 0.75, so the table values reach the
+            // output at every finite centre (a q far above it gives r = 1 and a silent state; +inf gives r = 0)
+            let cfr = a * b * (PD_VCF_TWOPI / sr as f32);
+            let q = if cfr > 0.0 && cfr.is_finite() && (4.0 * cfr).is_finite() {
+                4.0 * cfr
+            } else {
+                1.0
+            };
+            let head = format!(
                 "#N canvas 0 0 100 100 10;\n#X obj 0 0 phasor~ 300;\n#X obj 0 0 *~ 0.2;\n#X obj 0 0 sig~ {:e};\n\
-                 #X obj 0 0 *~ {:e};\n#X obj 0 0 vcf~ 1e+30;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n\
-                 #X connect 2 0 3 0;\n#X connect 1 0 4 0;\n#X connect 3 0 4 1;\n#X connect 4 0 5 0;\n\
-                 #X connect 4 1 5 1;\n",
+                 #X obj 0 0 *~ {:e};\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n",
                 a, b
             );
-            let c = vec![a * b; x.len()];
-            let (ml, mr) = c120::model(&x, &c, |_| 1e30, sr as f32, true);
+            // the inputs vcf~ sees, as dac~ renders them (node 4 = dac~)
+            let (x, c) = c120::run(
+                &format!(
+                    "{}#X obj 0 0 dac~;\n#X connect 1 0 4 0;\n#X connect 3 0 4 1;\n",
+                    head
+                ),
+                mode,
+                sr,
+                64,
+            );
+            let pd = format!(
+                "{}#X obj 0 0 vcf~ {:e};\n#X obj 0 0 dac~;\n#X connect 1 0 4 0;\n#X connect 3 0 4 1;\n\
+                 #X connect 4 0 5 0;\n#X connect 4 1 5 1;\n",
+                head, q
+            );
+            assert!(
+                c.iter().any(|v| v.to_bits() == (a * b).to_bits()),
+                "the centre reaches vcf~"
+            );
+            let (ml, mr) = c120::model(&x, &c, |_| q, sr as f32, true);
             let (l, r) = c120::run(&pd, mode, sr, 64);
-            let w = format!("{:?} centre {:e} * {:e}", mode, a, b);
+            let w = format!("{:?} centre {:e} * {:e} q {:e}", mode, a, b, q);
             c120::same(&l, &ml, &format!("{} out1", w));
             c120::same(&r, &mr, &format!("{} out2", w));
         }
