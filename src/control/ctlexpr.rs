@@ -37,6 +37,10 @@ mod ctlexpr_cycle136_tests;
 #[path = "ctlexpr_q_cycle138_tests.rs"]
 mod ctlexpr_q_cycle138_tests;
 
+#[cfg(test)]
+#[path = "ctlexpr_pd_cycle139_tests.rs"]
+mod ctlexpr_pd_cycle139_tests;
+
 /// The refusal of an `expr` the static loadbang fold does not reach. Cycle 138 (w1-qexpr, D4 step 3): it is raised
 /// with [`TIMED_QUEUE_REFUSAL`]'s text after it, so the timed path's caller takes the patch to the run-time control
 /// queue, which lowers `expr`.
@@ -114,7 +118,8 @@ pub(super) fn expr_atoms_pd(n: &Node) -> Vec<String> {
 /// modes (`pd`), vanilla Pd's ([`pdfold::check`]: the constructs it builds, one type per inlet).
 pub fn expr_box_in(n: &Node, pd: bool) -> Result<ExprBox, String> {
     if pd {
-        let b = expr::parse_box(&expr_atoms_pd(n), Profile::Control).map_err(|e| xerr(n, &e))?;
+        let b = expr::parse_box(&expr_atoms_pd(n), Profile::Control)
+            .map_err(|e| xerr(n, &pdfold::pd_parse_err(e)))?;
         pdfold::check(&b.exprs).map_err(|e| xerr(n, &e))?;
         return Ok(b);
     }

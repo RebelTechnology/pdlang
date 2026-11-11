@@ -139,7 +139,8 @@ fn pd_outlet_order_evaluates_every_expression_then_outputs_last_to_first() {
             "{:?}",
             mode
         );
-        // Every expression is evaluated before any output: the feedback into $f2 does not reach this message.
+        // Outlet 0 is output last (cycle 139: Pd evaluates expression k and outputs it before evaluating k-1), so
+        // the feedback into $f2 reaches no expression of this message.
         assert_eq!(
             qprints(&multi_patch(true), mode),
             ["o2: 6", "o1: 20", "o0: 2"],

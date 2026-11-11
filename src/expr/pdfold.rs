@@ -31,6 +31,10 @@
 
 use super::{BinOp, Ex, ExprError, Lit, UnOp, VarKind};
 
+#[cfg(test)]
+#[path = "pdfold_tests.rs"]
+mod pdfold_tests;
+
 /// A Pd expr value: `ET_INT` (a `long`) or `ET_FLT` (a `t_float`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PVal {
@@ -61,8 +65,41 @@ impl PVal {
     }
 }
 
-/// The prefix of every pd-mode refusal of a construct this fold does not build.
-pub const PD_EXPR_NOT_BUILT: &str = "is not built for vanilla Pd's expr in this mode";
+/// The text of every pd-mode refusal of a construct this fold does not build.
+pub const PD_EXPR_NOT_BUILT: &str = "not built for vanilla Pd's control expr in this mode";
+
+/// Cycle 139: a parser diagnostic as the pd modes give it. The parser's refusals of what hvcc lacks (`$s`, tables,
+/// strings, stores, fexpr~'s variables, a bare symbol) name hvcc as their cause; in the pd modes they are constructs
+/// this fold does not build. Pd's own limits are its own (`EX_MAX_INLETS` is 100, as hvcc's; Pd: "Empty expression"
+/// is refused too).
+pub fn pd_parse_err(e: ExprError) -> ExprError {
+    if !e.msg.contains("hvcc") {
+        return e;
+    }
+    let m = e.msg.as_str();
+    let msg = if let Some(i) = m.find(" more than hvcc's") {
+        format!(
+            "{} more than vanilla Pd's 100 expr inlets (EX_MAX_INLETS)",
+            &m[..i]
+        )
+    } else if m.starts_with("an empty expression") {
+        "an empty expression".to_string()
+    } else {
+        let core = [
+            " is not supported",
+            " are not supported",
+            " (hvcc",
+            " (a bare symbol",
+        ]
+        .iter()
+        .filter_map(|p| m.find(p))
+        .min()
+        .map(|i| &m[..i])
+        .unwrap_or(m);
+        format!("{}: {}", core.trim_end(), PD_EXPR_NOT_BUILT)
+    };
+    ExprError { loc: e.loc, msg }
+}
 
 /// `$sN` / a table / a string / a store: Pd's symbol side of expr.
 pub const PD_EXPR_SYMBOL_REFUSAL: &str =
@@ -605,7 +642,7 @@ fn call(e: &Ex, f: &str, xs: &[Ex], args: &[f32], cx: &mut PdCtx) -> Result<PVal
             other => {
                 return Err(err(
                     e,
-                    format!("the function `{}` {}", other, PD_EXPR_NOT_BUILT),
+                    format!("the function `{}`: {}", other, PD_EXPR_NOT_BUILT),
                 ))
             }
         }
