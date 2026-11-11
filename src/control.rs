@@ -95,6 +95,9 @@ mod pipebound_cycle125_tests;
 pub use build_queue::*;
 mod hvinit;
 pub use hvinit::*;
+/// Cycle 136 (w1-ctlexpr, D4 step 1): control `expr` on the static schedule.
+mod ctlexpr;
+pub use ctlexpr::*;
 /// Cycle 107 (w1-linel): Pd's `line~` (rule L) for `-fcompat=libpd`.
 mod pdline;
 pub use pdline::*;
@@ -297,6 +300,7 @@ fn is_ctl_supported(n: &Node) -> bool {
                     | "r"
                     | "receive"
             ) || binop_of(&n.name).is_some()
+                || n.name == "expr"
                 || is_hv_prim(n)
                 || unop_of(&n.name).is_some()
                 || is_bang_obj(n)

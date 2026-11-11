@@ -86,6 +86,8 @@ pub(super) struct Sim<'a> {
     /// Cycle 56: per `snapshot~` node, its position in hvcc's signal-function order (the index
     /// of its `TAtom::Snap` / `TAct::SnapArm` cell); empty everywhere else.
     pub(super) snap_k: HashMap<usize, usize>,
+    /// Cycle 136 (w1-ctlexpr): each control `expr`'s `args` (`ControlExpr::args`, 0.0f at init).
+    pub(super) expr_args: HashMap<usize, Vec<f32>>,
 }
 
 pub(super) const MAX_DEPTH: usize = 256;
@@ -1254,6 +1256,9 @@ impl<'a> Sim<'a> {
             return Ok(());
         }
         if n.kind == NodeKind::Object {
+            if is_expr_obj(n) {
+                return self.expr_obj(n, inlet, msg, cur, ops, depth);
+            }
             if let Some(op) = binop_of(&n.name) {
                 return self.binop(n, op, inlet, msg, cur, ops, depth);
             }
@@ -1602,6 +1607,8 @@ pub(super) fn print_only_nodes(
             n.kind == NodeKind::Object
                 && (n.name == "print"
                     || binop_of(&n.name).is_some()
+                    // Cycle 136: `expr` stores only floats (cExpr_onMessage) and outputs floats.
+                    || n.name == "expr"
                     // Cycle 42: unops drop a symbol (`msg_isFloat(m, 0)` false; exp's
                     // `[min]` and wrap's `__cast_f` too) and `bang` turns it into a bang.
                     || unop_of(&n.name).is_some()

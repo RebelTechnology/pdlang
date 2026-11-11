@@ -339,6 +339,8 @@ pub(super) const LOWERED_CONTROL: &[&str] = &[
     "min",
     "pow",
     "atan2",
+    // Cycle 136 (w1-ctlexpr, D4 step 1): control `expr` (ctlexpr.rs).
+    "expr",
     "abs",
     "sin",
     "cos",

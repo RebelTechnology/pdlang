@@ -2243,9 +2243,12 @@ mod legacy {
                             };
                             // Cycle 61: `adc~` keeps its raw channel tokens too (pdparse.rs).
                             // Cycle 85 (B95 / B58): `loadbang` / `r __hv_init` too (pdparse).
+                            // Cycle 136 (w1-ctlexpr): `expr` keeps its raw atoms (hvcc's C text: `2` is an
+                            // int literal, `2.0` a double; `\,` / `\;` / `$f1` as the file holds them).
                             let body = if (name == "dac~"
                                 || name == "adc~"
                                 || name == "print"
+                                || name == "expr"
                                 || pdparse::keeps_hv_init_raw(&name, toks.get(5).copied()))
                                 && toks.len() > 5
                             {
