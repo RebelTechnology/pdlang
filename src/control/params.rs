@@ -1683,7 +1683,8 @@ const QUEUE_NEW: [&str; 27] = [
     PD_PIPE_FLUSH_REFUSAL,
     // Cycle 125 (w2-pipebound): pd mode's pending-bound refusal (never produced in hvcc mode).
     QUEUE_PD_SLOTS_REFUSAL,
-    // Cycle 136 (w1-ctlexpr): an `expr` in a patch only the queue lowers (D4 step 3 lowers it there).
+    // Cycle 136 (w1-ctlexpr): an `expr` in a patch only the queue lowers. Cycle 138 (w1-qexpr): the queue lowers it;
+    // this is the queue's refusal of one with a constant undefined operand.
     EXPR_QUEUE_REFUSAL,
 ];
 

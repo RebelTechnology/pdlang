@@ -17,9 +17,14 @@
 //! (`expr_bang`: every expression evaluated first, then `outlet_float` from the last outlet to the
 //! first, outlet k = expression k). Pd's own expression semantics are D4 step 4.
 //!
-//! Not lowered yet (each refused with its cause): an `expr` reached from a `del` dispatch, on the
-//! timed schedule or on the run-time control queue (D4 step 3), and a NaN result whose sign could
-//! be observed (as the control binops, BF-19).
+//! Refused on the static schedule (with its cause): a NaN result whose sign could be observed (as
+//! the control binops, BF-19).
+//!
+//! Cycle 138 (w1-qexpr, D4 step 3): an `expr` reached from a `del` dispatch, on the timed schedule
+//! or in a patch the run-time control queue lowers is lowered THERE ([`QSim::expr_q`], `QE::Expr`,
+//! the IR in `src/slice0/sigexpr.rs` `emit_ctl_expr`), with the same inlet rules and outlet orders;
+//! what C leaves undefined at run time gets the defined results of [`cfold::eval_rt`]
+//! (docs/DESIGN-parser.md section 3.6), and a NaN computed at run time is the target's.
 
 use super::*;
 use crate::expr::{self, cfold, ExprBox, Profile};
