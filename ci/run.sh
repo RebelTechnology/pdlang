@@ -421,12 +421,13 @@ full () {
   cyclone_run "$BIN"
   ctlexpr_run "$BIN"
   sigexpr_run "$BIN"
+  ctlexpr_pd_run "$BIN"
   midivec_run "$BIN"
   paramvec_run "$BIN"
   fm_gate_run "$BIN"
   plib_gate_run "$BIN"
   forms_gate_run "$BIN"
-  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB, and the driven OWL library patches (plibpd) keep every passing row, line-exact trace and compiling row of harness/baselines/plibpd-<mode>.json, and FascinationMachine I-V vs libpd (fmpd) keep harness/baselines/fmpd-<mode>.json (listed rows >= 80 dB); pdlang print traces line-exact; cyclone signal traces line-exact; control expr traces line-exact; MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc; FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc; passing form rows match)"
+  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB, and the driven OWL library patches (plibpd) keep every passing row, line-exact trace and compiling row of harness/baselines/plibpd-<mode>.json, and FascinationMachine I-V vs libpd (fmpd) keep harness/baselines/fmpd-<mode>.json (rows >= 90 dB stay >= 90 dB, listed rows >= 80 dB); pdlang print traces line-exact; cyclone signal traces line-exact; control expr traces line-exact; MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc; FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc; passing form rows match)"
 }
 
 # bench tier: MEASUREMENT (cycle 5). Not a pass/fail gate.
@@ -660,7 +661,8 @@ plibpd_gate () {
 # and FascinationMachineII for 4 s in vanilla Pd (libpd, harness/pd_render_driver.c) and pdlang (-fcompat=<mode>), and
 # compares against harness/baselines/fmpd-<mode>.json (taken on master 3ca24bf2), with
 # harness/baselines/fmpd-deviations-<mode>.txt when it exists. FAILS when an unlisted row is below its baseline (by more
-# than 0.1 dB) or below 90 dB, a listed row is below 80 dB (K5), a row is an error, a baseline row is missing or a row is
+# than 0.1 dB; cycle 140: a row >= 90 dB in its baseline that stays >= 90 dB is held, reported MOVED) or below 90 dB,
+# a listed row is below 80 dB (K5), a row is an error, a baseline row is missing or a row is
 # not in the baseline, or the runner errors (rc 2, e.g. no FascinationMachine corpus: PDLANG_FM_SRC). $3 replaces the
 # baseline and $4 the deviations file: TESTING ONLY (`ci/run.sh fmpd-gate --baseline FILE --deviations FILE`).
 fmpd_gate_run () {  # $1 = pdlang binary, $2 = compat mode, [$3 = baseline, $4 = deviations file; testing only]
@@ -674,7 +676,7 @@ fmpd_gate_run () {  # $1 = pdlang binary, $2 = compat mode, [$3 = baseline, $4 =
   rc=$?
   echo "fmpd gate wall time ($mode): $(( $(date +%s) - t0 )) s"
   [ $rc -eq 2 ] && fail "fmpd gate ($mode): runner error (fmpd.py rc=2)"
-  [ $rc -eq 0 ] || fail "fmpd gate ($mode): a row fell below its baseline or 90 dB unlisted, a listed row is below 80 dB, a row is an error, missing or not in the baseline (fmpd.py rc=$rc; FELL / BELOW90 / BELOW80 / ERROR / MISSING / NEW rows above)"
+  [ $rc -eq 0 ] || fail "fmpd gate ($mode): a row fell below its baseline (both >= 90 dB is held) or 90 dB unlisted, a listed row is below 80 dB, a row is an error, missing or not in the baseline (fmpd.py rc=$rc; FELL / BELOW90 / BELOW80 / ERROR / MISSING / NEW rows above)"
   echo "fmpd gate ($mode): PASS"
 }
 
@@ -1234,6 +1236,58 @@ sigexpr () {
   say "sigexpr tier: PASS"
 }
 
+# ctlexpr-pd (cycle 139, w1-pdctlexpr, D4 step 4a): control `expr` in libpd / pdlang mode vs vanilla Pd, GATED, a leg
+# of `full` (after sigexpr). hvcc's 47 tests/pd/control_expr patches (48 test methods, 47 run) and the p139 probes
+# (harness/evidence/pdctlexpr-cycle139/probes) through harness/plibpd.py's print-trace compare (libpd 0.56-5 vs
+# render-emit-ctx -fcompat=<mode>), each patch in a folder of its own; FAILS when a row listed line-exact in
+# harness/baselines/ctlexpr-pd-<mode>.txt differs, a row errors, or a row is unlisted / missing (plibpd --trace-list).
+CTLEXPR_PD_PROBES="$HARNESS/evidence/pdctlexpr-cycle139/probes"
+ctlexpr_pd_run () {  # $1 = pdlang binary
+  local bin="$1" t0 rc mode w rows f s n nx
+  t0=$(date +%s)
+  cd "$ROOT" || fail "no repo root"
+  local src="${HVCC_CONTROL%/control}/control_expr"
+  for mode in libpd pdlang; do
+    w="$KIROCREW_SCRATCH/pdlang_ctlexpr_pd/$mode"
+    mkdir -p "$w/rows"
+    rows="$w/rows.txt"
+    : > "$rows"
+    n=0
+    for f in "$src"/*.pd; do
+      s=$(basename "$f" .pd)
+      mkdir -p "$w/rows/$s"
+      cp "$f" "$w/rows/$s/$s.pd"
+      echo "$w/rows/$s/$s.pd" >> "$rows"
+      n=$((n + 1))
+    done
+    [ "$n" -eq 47 ] || fail "ctlexpr-pd: $n patches in $src, want hvcc's 47"
+    for f in "$CTLEXPR_PD_PROBES"/*/*.pd; do echo "$f" >> "$rows"; done
+    say "ctlexpr-pd ($mode): harness/plibpd.py --trace-list harness/baselines/ctlexpr-pd-$mode.txt (47 hvcc control_expr patches + p139 probes)"
+    python3 "$HARNESS/plibpd.py" --mode "$mode" --bin "$bin" --rows "$rows" --work "$w/work" --jobs 8 \
+      --trace-list "$HARNESS/baselines/ctlexpr-pd-$mode.txt" > "$w/plibpd.log" 2>&1
+    rc=$?
+    grep -E "^plibpd (\(|trace list)" "$w/plibpd.log"
+    nx=$(grep -cE "^test-[^ ]+ +.* same " "$w/plibpd.log")
+    echo "ctlexpr-pd ($mode): hvcc control_expr vectors line-exact vs libpd: $nx of 48 (47 run)"
+    [ $rc -eq 0 ] || { grep -E "^plibpd trace list .*(UNLISTED|ERROR|REFUSED|TRACE|MISSING)" "$w/plibpd.log"; \
+      fail "ctlexpr-pd ($mode): a listed line-exact trace differs, a row errors or is unlisted (rc=$rc, $w/plibpd.log)"; }
+  done
+  echo "ctlexpr-pd wall time: $(( $(date +%s) - t0 )) s"
+  echo "ctlexpr-pd: PASS (every listed line-exact row line-exact vs libpd in libpd and pdlang mode, no row in error)"
+}
+
+ctlexpr_pd () {
+  versions
+  cd "$SRC" || fail "cannot cd to $SRC"
+  say "cargo build"
+  cargo build || fail "cargo build failed"
+  BIN="$CARGO_TARGET_DIR/debug/pdlang"
+  [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
+  cd "$ROOT" || fail "no repo root"
+  ctlexpr_pd_run "$BIN"
+  say "ctlexpr-pd tier: PASS"
+}
+
 # paramvec (cycle 58 judge, B60 step 3): host parameters, GATED, the LAST leg of `full` (after midivec).
 # harness/param_vectors.py: `@hv_param` / `@hv_event` / `@raw` / `@owl` receives driven through
 # pdlang_send_message and sends through pdlang_host_send, vs mainline hvcc (native gcc + emcc) driven by the same
@@ -1572,6 +1626,7 @@ case "${1:-}" in
   cyclone) shift; cyclone "$@" ;;
   ctlexpr) shift; ctlexpr "$@" ;;
   sigexpr) shift; sigexpr "$@" ;;
+  ctlexpr-pd) shift; ctlexpr_pd "$@" ;;
   paramvec) shift; paramvec "$@" ;;
   *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|variants [variants.py args] SPEC.py...|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|forms-gate|example|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|cyclone [control_vectors.py args]|ctlexpr [control_vectors.py args]|sigexpr [control_vectors.py args]|midivec [midi_vectors.py args]|paramvec [param_vectors.py args]}" >&2; exit 2 ;;
 esac

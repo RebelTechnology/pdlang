@@ -714,6 +714,12 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                                 xs.iter().map(|x| self.v(x, loc)).collect();
                             super::sigexpr::emit_ctl_expr(e, &a, self.module, b)
                         }
+                        // Cycle 139 (w1-pdctlexpr, D4 step 4a): a pd-mode control `expr` with Pd's x_vexp semantics.
+                        QE::PdExpr(e, xs) => {
+                            let a: Vec<FloatValue<'ctx>> =
+                                xs.iter().map(|x| self.v(x, loc)).collect();
+                            super::sigexpr::emit_pd_ctl_expr(e, &a, self.module, b)
+                        }
                         QE::PdLineDone(c) => {
                             let since = self.pl_since(*c as usize);
                             let done = b

@@ -546,7 +546,9 @@ mod tests {
             tree: &t2,
             flat: true,
         };
-        let p2 = pdlang::pdtree::parse_patch_file("p.pd", &src2).unwrap();
+        let mut p2 = pdlang::pdtree::parse_patch_file("p.pd", &src2).unwrap();
+        // hvcc mode: its C typing refuses `%` on a float; vanilla Pd's expr accepts it (cycle 140).
+        p2.compat = pdlang::pdparse::CompatMode::Hvcc;
         let x2 = from_lowering(&pdlang::control::ControlPlan::build(&p2).unwrap_err(), &w2);
         assert_eq!(x2.pos, Some((3, 27)));
         assert!(

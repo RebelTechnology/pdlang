@@ -1417,3 +1417,44 @@ branch: 459 instructions, 464 cycles per sample, no calls.
   with x86 FTZ + DAZ set); its assembly is the same size with fewer conversions. The cause is not pinned (no `perf`
   here). FMI-III are slightly faster.
 - Not measured: cycles on the pedal (the steps above).
+
+## libpd mode's block loop with block-rate control (cycle 140, B111 step 1, operator decision K7)
+
+libpd mode only: a patch with a libpd run-time queue or static tick schedule (no timed plan) runs an outer loop over
+Pd's 64-sample ticks, delivers control at the tick start only and loads the message-written values once per tick
+(`src/slice0/abi.rs` `emit_block_loop`, `libpd_block_loop`). hvcc and pdlang mode are unchanged (IR identical on the
+default irdiff rows, 6840/6840 each). Master 665a85fb vs branch cycle140/w2-libpdblock, shared 16-core x86-64 dev box,
+image `pdlang-ci`. No Cortex-M hardware: the Cortex-M4 numbers are static (llvm-mca, `.text`).
+
+### Commands
+
+    sh harness/evidence/libpdblock-cycle140/bench.sh <master worktree> <branch worktree> <scratch> harness/evidence/libpdblock-cycle140
+    python3 harness/evidence/libpdblock-cycle140/compare.py > harness/evidence/libpdblock-cycle140/compare.md
+    ci/container.sh run sh harness/evidence/libpdblock-cycle140/mca.sh <master release pdlang> <branch release pdlang> <out>
+
+### x86-64 native, `bash ci/gate.sh bench`, libpd mode (ns/sample, min of 11 rounds; thumbv7em `.text` bytes)
+
+| row | master | branch | change (spread) | .text master -> branch |
+|---|---|---|---|---|
+| FMI | 57.02 | 53.74 | -5.7% (in spread 11.5%) | 31394 -> 31770 |
+| FMII | 73.01 | 67.65 | -7.3% (1.4%) | 32650 -> 33050 |
+| FMIII | 64.50 | 58.95 | -8.6% (0.8%) | 35890 -> 36130 |
+| FMIV | 57.67 | 57.26 | -0.7% (in spread 2.9%) | 33322 -> 33586 |
+| FMV | 116.99 | 109.15 | -6.7% (2.8%) | 23530 -> 23826 |
+| speed/test-00-fire | 82.03 | 80.81 | -1.5% (1.1%) | 13414 -> 13550 |
+| r50_07_tabread_in_queue | 2.55 | 2.32 | -9.3% (0.8%) | 2270 -> 2350 |
+| the other 16 rows | | | in spread | unchanged, except speed/test-01-fire 12622 -> 13042, test-02-fire 4562 -> 4698, r4_sig_bp_step 1344 -> 792 |
+
+Summed over the 23 rows: libpd mode 1113.67 -> 1089.41 ns (-2.2%); hvcc mode -0.1% and pdlang mode +0.0% (every row
+in spread, `.text` identical). The bench's libpd snr is unchanged on every row. All rows: `compare.md`.
+
+### Cortex-M4 / x86-64, `llvm-mca -iterations=100` on `pdlang_process`'s per-sample loop, libpd mode (Total Cycles / 100)
+
+| row | x86-64 master -> branch | Cortex-M4 master -> branch | instructions per iteration x86 / M4 |
+|---|---|---|---|
+| ACID_Groovebox | 398.3 -> 273.2 | 1361.0 -> 774.0 | 948 -> 687 / 1090 -> 707 |
+| FascinationMachine II | 489.3 -> 434.4 | 5372.0 -> 4009.0 | 1219 -> 1099 / 1519 -> 1337 |
+| r50_07_tabread_in_queue | 20.2 -> 14.3 | 293.0 -> 57.0 | 69 -> 47 / 92 -> 54 |
+
+An upper estimate (every block of the loop counted once, rare branches included); the cycle numbers need the OWL
+cycle counter before anyone relies on them. Full output: `harness/evidence/libpdblock-cycle140/mca.log`.

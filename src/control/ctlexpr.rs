@@ -12,10 +12,9 @@
 //!   `args[i]` (a bang stores nothing), then outputs `evaluate(args)`; inlets 1.. store a float in
 //!   `args[inlet]` and output nothing; `args` start at 0.0f (`cExpr_init`).
 //!
-//! libpd / pdlang mode (operator decision K2: where Pd's rule is not built yet, the pd modes keep
-//! hvcc's): the same fold, inlets and C typing; only the multi-expression OUTLET order is Pd's
-//! (`expr_bang`: every expression evaluated first, then `outlet_float` from the last outlet to the
-//! first, outlet k = expression k). Pd's own expression semantics are D4 step 4.
+//! libpd / pdlang mode (cycle 139, w1-pdctlexpr, D4 step 4a): vanilla Pd's x_vexp semantics
+//! ([`crate::expr::pdfold`], docs/DESIGN-parser.md section 3.7) and Pd's `expr_bang` (expression n-1 evaluated and
+//! output first, outlet k = expression k); the same inlet rules. Cycle 136-138 kept hvcc's C typing there (K2).
 //!
 //! Refused on the static schedule (with its cause): a NaN result whose sign could be observed (as
 //! the control binops, BF-19).
@@ -27,7 +26,7 @@
 //! (docs/DESIGN-parser.md section 3.6), and a NaN computed at run time is the target's.
 
 use super::*;
-use crate::expr::{self, cfold, ExprBox, Profile};
+use crate::expr::{self, cfold, pdfold, ExprBox, Profile};
 
 #[cfg(test)]
 #[path = "ctlexpr_cycle136_tests.rs"]
@@ -36,6 +35,10 @@ mod ctlexpr_cycle136_tests;
 #[cfg(test)]
 #[path = "ctlexpr_q_cycle138_tests.rs"]
 mod ctlexpr_q_cycle138_tests;
+
+#[cfg(test)]
+#[path = "ctlexpr_pd_cycle139_tests.rs"]
+mod ctlexpr_pd_cycle139_tests;
 
 /// The refusal of an `expr` the static loadbang fold does not reach. Cycle 138 (w1-qexpr, D4 step 3): it is raised
 /// with [`TIMED_QUEUE_REFUSAL`]'s text after it, so the timed path's caller takes the patch to the run-time control
@@ -76,8 +79,38 @@ fn xerr(n: &Node, e: &expr::ExprError) -> String {
     cerr(n, &format!("expr: {}", e.render()))
 }
 
-/// Parse and type-check a control `expr` box (control / C profile). `Err` = the diagnostic.
-pub fn expr_box(n: &Node) -> Result<ExprBox, String> {
+/// Cycle 139 (w1-pdctlexpr, D4 step 4a): the box's atoms as vanilla Pd's expr reads them: `binbuf_gettext`, a
+/// number atom written by `atom_string` (`%g` of the t_float: `16777217` is `1.67772e+07`, `2.0` is `2`).
+pub(super) fn expr_atoms_pd(n: &Node) -> Vec<String> {
+    if !n.body.is_empty() {
+        return n
+            .body
+            .iter()
+            .map(|t| match pdfold::pd_float_atom(t) {
+                Some(x) => pdfold::fmt_g(x as f32),
+                None => t.clone(),
+            })
+            .collect();
+    }
+    n.args
+        .iter()
+        .map(|a| match a {
+            Arg::Num(x) => pdfold::fmt_g(*x as f32),
+            Arg::Sym(s) => s.clone(),
+        })
+        .collect()
+}
+
+/// Cycle 139: parse and check a control `expr` box in its mode: hvcc's C typing ([`cfold::ty`]), or, in the pd
+/// modes (`pd`), vanilla Pd's ([`pdfold::check`]: the constructs it builds, one type per inlet). `Err` = the
+/// diagnostic. Cycle 140: the class check (`classes.rs`) and [`check_expr_boxes`] both call it in the patch's mode.
+pub fn expr_box_in(n: &Node, pd: bool) -> Result<ExprBox, String> {
+    if pd {
+        let b = expr::parse_box(&expr_atoms_pd(n), Profile::Control)
+            .map_err(|e| xerr(n, &pdfold::pd_parse_err(e)))?;
+        pdfold::check(&b.exprs).map_err(|e| xerr(n, &e))?;
+        return Ok(b);
+    }
     let b = expr::parse_box(&expr_atoms(n), Profile::Control).map_err(|e| xerr(n, &e))?;
     for e in &b.exprs {
         cfold::ty(e).map_err(|e| xerr(n, &e))?;
@@ -89,7 +122,7 @@ pub fn expr_box(n: &Node) -> Result<ExprBox, String> {
 /// inlets (`ExprBox::inlets`) and outlets (one per expression).
 pub(super) fn check_expr_boxes(patch: &Patch) -> Result<(), String> {
     for n in patch.nodes.iter().filter(|n| is_expr_obj(n)) {
-        let b = expr_box(n)?;
+        let b = expr_box_in(n, patch.compat.follows_pd())?;
         for e in &patch.edges {
             if e.dst_node == n.index && e.dst_inlet >= b.inlets {
                 return Err(cerr(
@@ -129,10 +162,15 @@ impl<'a> QSim<'a> {
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), String> {
-        let b = expr_box(n)?;
+        let pd = self.p.compat.follows_pd();
+        let b = expr_box_in(n, pd)?;
         for e in &b.exprs {
-            cfold::check_rt(e)
-                .map_err(|e| cerr(n, &format!("{}: {}", EXPR_QUEUE_REFUSAL, e.render())))?;
+            if pd {
+                pdfold::check_rt(e)
+            } else {
+                cfold::check_rt(e)
+            }
+            .map_err(|e| cerr(n, &format!("{}: {}", EXPR_QUEUE_REFUSAL, e.render())))?;
         }
         if inlet >= b.inlets {
             return Err(cerr(n, &format!("expr: this box has no inlet {}", inlet)));
@@ -167,15 +205,13 @@ impl<'a> QSim<'a> {
                 .map(|i| s.let_(out, QE::Load(c0 + i)))
                 .collect()
         };
-        if self.p.compat.follows_pd() {
-            // Pd's `expr_bang`: every expression evaluated first, then outlets last to first.
-            let xs = load(self, out)?;
-            let mut vals = Vec::with_capacity(k);
-            for e in &b.exprs {
-                vals.push(self.let_(out, QE::Expr(Box::new(e.clone()), xs.clone()))?);
-            }
+        if pd {
+            // Cycle 139 (w1-pdctlexpr): Pd's `expr_bang`: expression k-1 evaluated (Pd's semantics, QE::PdExpr) and
+            // output, then k-2 (its loads see what that output fed back), ...
             for o in (0..k).rev() {
-                self.emit(node, o, &[QAtom::F(vals[o].clone())], out, depth)?;
+                let xs = load(self, out)?;
+                let v = self.let_(out, QE::PdExpr(Box::new(b.exprs[o].clone()), xs))?;
+                self.emit(node, o, &[QAtom::F(v)], out, depth)?;
             }
         } else {
             // hvcc: split object j (expression k-1-j) is outlet j, each evaluated when the message reaches it.
@@ -209,7 +245,7 @@ impl<'a> Sim<'a> {
                 &format!("{}; {}", EXPR_STATIC_ONLY, TIMED_QUEUE_REFUSAL),
             ));
         }
-        let b = expr_box(n)?;
+        let b = expr_box_in(n, self.patch.compat.follows_pd())?;
         if inlet >= b.inlets {
             return Err(cerr(n, &format!("expr: this box has no inlet {}", inlet)));
         }
@@ -233,14 +269,16 @@ impl<'a> Sim<'a> {
         }
         let k = b.exprs.len();
         if self.patch.compat.follows_pd() {
-            // Pd's `expr_bang`: evaluate every expression, then output from the last outlet.
-            let snap = args.clone();
-            let mut vals = Vec::with_capacity(k);
-            for e in &b.exprs {
-                vals.push(cfold::eval_f32(e, &snap).map_err(|e| xerr(n, &e))?);
-            }
+            // Cycle 139 (w1-pdctlexpr): Pd's `expr_bang` (x_vexp_if.c): expression k-1 is evaluated with Pd's
+            // semantics (pdfold) and output on outlet k-1, then expression k-2 (which sees what that output fed
+            // back into a cold inlet), ... A NaN is the value libpd computes (x86, the container's glibc).
             for o in (0..k).rev() {
-                self.expr_emit(n, o, vals[o], ops, depth)?;
+                let snap = self.expr_args[&node].clone();
+                let mut cx = pdfold::PdCtx::default();
+                let v = pdfold::eval(&b.exprs[o], &snap, &mut cx)
+                    .map_err(|e| xerr(n, &e))?
+                    .to_f32();
+                self.emit(n.index, o, &[MAtom::F(v)], None, ops, depth)?;
             }
         } else {
             // hvcc: split object j (expression k-1-j) is outlet j, each evaluated when the message
