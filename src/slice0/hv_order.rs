@@ -26,8 +26,6 @@ pub(super) enum DelOp {
 pub(super) const HV_SEQ_OTHER_ORDER: &[&str] = &[
     // Cycle 137 (w2-sigexpr): pd2hv's `__expr~` IR objects (one per expression, in place).
     "expr~",
-    // Cycle 142 (w1-pdfexpr): pd-mode `fexpr~` (one per-sample object, as `expr~`).
-    "fexpr~",
     "s~",
     "send~",
     "r~",

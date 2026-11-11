@@ -914,7 +914,7 @@ over Pd's `%g` atoms; `sigexpr::pd_fexpr_box` checks it and lowers every history
   (`FEXPR_PD_CONTROL_INLET`), `$v` (`expr::FEXPR_NO_V`), any message connection, so `set` / `clear` / `start` / `stop`
   and a float into an inlet (`FEXPR_PD_MESSAGE_REFUSAL`), and §3.7's `$s` / tables / strings / `drem` / unary `+`.
 * **Measured** (`ci/run.sh fexpr-pd`, a gated leg of `full` after `sigexpr-pd`; `harness/baselines/fexpr-pd-<mode>.txt`):
-  the 7 p142 probes inf dB vs libpd in both pd modes, 6 line-exact; `p142c_x64` differs only by the console posts Pd's
+  the 8 p142 probes inf dB vs libpd in both pd modes, 7 line-exact; `p142c_x64` differs only by the console posts Pd's
   `cal_sigidx` makes for index -64 (its value is right).
 
 ## 4. Migration plan (each step separately proven; B-OP3's gate everywhere)
