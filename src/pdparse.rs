@@ -222,6 +222,10 @@ pub struct Deviation {
 /// Cycle 113: `osc-1word` (operator decision K1, escalation E1 answered option B): osc~ keeps a
 /// 1-word (32-bit) phase and hvcc's step `(int)(in * f2sc)` with Pd's table and lerp; it drifts
 /// below sr/512 (docs/DESIGN-compat.md "pdlang-mode deviations").
+/// Cycle 135 (operator decision K6, E5 answer (a)): `osc-1word` is chosen per `osc~` at compile time:
+/// the 1-word kernel only for a constant |f| >= max_sr/512 `osc~` with nothing in its left inlet (its
+/// step has no bits below 2^-32 cycles there, so it is Pd's exactly at every sr up to
+/// `--max-sample-rate`); every other `osc~` runs libpd mode's exact kernel. It no longer drifts.
 /// Cycle 124 (B115 part 2b-ii): `sample-clock` (cycle 123's clock, now listed): the run-time queue's and the
 /// static schedule's times are i64 counts of 2^-24 samples, and each message is delivered at its own sample
 /// (no 64-sample tick gate; env~ / threshold~ / snapshot~ outputs keep their tick timing).

@@ -37,7 +37,9 @@ One value, never per-object flags:
    code (`eval.rs`, `abi.rs`, `rt.rs`, `queue_gen.rs`, `kernels.rs`) reads that slot flag or the table's presence.
    Cycle 113: where `compat.deviates("osc-1word")` and the module has a pd `osc~` slot, `build.rs` also adds the module
    named metadata `pdlang.pd_osc_1word` (`kernels::PD_OSC1_MD`, as `noise~`'s `PD_NOISE_MD`) before any `osc~` step is
-   lowered; the `osc~` kernels in `kernels.rs` read its presence, so no other file asks.
+   lowered; the `osc~` kernels in `kernels.rs` read its presence, so no other file asks. Cycle 135 (K6): the metadata
+   lists the 1-word `osc~` nodes only (`kernels::pd_osc_1word_node`), and each call site passes the slot's choice to the
+   kernel (`osc_sample` / `pd_osc_step`); every other `osc~` gets `libpd` mode's step.
 
 In `hvcc` mode no new IR is emitted anywhere: `harness/evidence/pdcompat-cycle104/irdiff-summary.txt` compares master's and the
 branch's IR on all 131 corpus rows with `phasor~` or `osc~` (driver `-S -emit-llvm`, `render-emit-mul`, `render-emit-ctx`):
@@ -194,10 +196,14 @@ Of the faster kernels there is one exception to the 90 dB bar, and only one: `os
 the bar. The hybrid that would keep Pd's phase below sr/512 (option A) is backlog item B108 and is not built.
 Since cycle 129 (E3 answered 2026-11-10) `osc-1word` may go down to 80 dB vs libpd: a row whose fall a build without
 `osc-1word` shows is caused by it is listed under it at >= 80 dB; below 80 dB it is a finding.
+Since cycle 135 (operator decision K6, E5 answered 2026-11-11 with option (a)) `osc-1word` is chosen per `osc~` at compile
+time and only where it is Pd's step exactly, so it no longer drifts and meets the bar like every other deviation: every pdref,
+driven-library and FascinationMachine row is libpd mode's number in pdlang mode (its row below). The exception and the 80 dB
+floor no longer have a row to apply to; the deviation lists hold no `osc-1word` line.
 
 `fma-fuse` (cycle 128) was interim and is gone since cycle 129: the operator's answer to E3 was to split if the split is
 faster on Cortex-M4 (it is), and accept FmPerc's `osc-1word` fall (driven library leg, pdlang mode: 90.82 dB fused, 84.58
-dB split, inf split without `osc-1word`; listed in `harness/baselines/plibpd-deviations-pdlang.txt`).
+dB split, inf split without `osc-1word`; listed in `harness/baselines/plibpd-deviations-pdlang.txt` until cycle 135, inf since K6).
 
 In source the modes are one value, `pdparse::CompatMode`. Every Pd rule asks `CompatMode::follows_pd()` (true in `libpd` and
 `pdlang`). The deviations are ONE table, `pdparse::PDLANG_DEVIATIONS` (a `const` slice of `Deviation { name, kernel }`), and the
@@ -218,26 +224,32 @@ Each row gives:
 
 | Deviation | Kernel | SNR vs libpd | Spectrum | Phase | Evidence | Gate rows |
 |---|---|---|---|---|---|---|
-| `osc-1word` (cycle 113; K1, E1 option B) | `osc~`: hvcc's 1-word (32-bit) phase and step `(int)(in * f2sc)` (truncated toward zero, mod 2^32) instead of Pd's 43-bit phase, still on Pd's 2048-point table with Pd's lerp; no block-end rounding. Constant, signal-rate, static-schedule and run-time-queue frequency. `cos~` and `phasor~` are unchanged | at \|f\| >= sr/512: identical to `libpd` mode (bit for bit). Below: 89.00-94.60 dB over 1 s (5 probes at 1, 10 and 90 Hz, 48 and 44.1 kHz), 33.44-39.04 dB over 600 s (28.68 dB in the last second). Corpus (1 s): worst row 60.02 dB (`o2_fm@96000/64/500`, an FM pair whose 3 Hz modulator drifts). Listed patch (cycle 118): FascinationMachineIII 89.10 / 89.10 dB (1 s; `libpd` mode 112.03 / 112.04 dB), its fm~ carrier `osc~` at 7.717 Hz | worst third-octave band difference 0.0020 dB (600 s, last 10 s), 0.00 dB at 1 s; harmonics 2-10 at most -108.8 dBc (the libpd library: -162.9 dBc); amplitude within 2.4e-5 dB. The 7 gate rows: worst band difference below 0.005 dB (printed 0.00). FascinationMachineIII: 0.00 dB | a constant frequency error, so the phase slides linearly: at most 0.00352 degrees per second measured (10 Hz, 48 kHz), 1.1-2.1 degrees after 600 s (1.8-155.8 samples late) | `harness/evidence/pdosc1word-cycle113/` (RESULTS.md); cycle 110's `harness/evidence/pdoscdrift-cycle110/`; FascinationMachineIII: `harness/evidence/fm3dev-cycle118/` (RESULTS.md) | 7 rows: `j11_cpole_sigcoef`, `o2_fm` (3 geometries), `j42s_osc_cascade_fanin` (3 geometries). Driven library leg (cycle 129, `harness/baselines/plibpd-deviations-pdlang.txt`): `FmPerc` 84.58 dB (>= 80 dB, the cycle-129 floor for this deviation; inf without `osc-1word`; `harness/evidence/pdfmasplit-cycle129/`); `Liches_Brew_v1` 87.32 dB (cycle 131, >= 80 dB; 113.83 dB without `osc-1word`, as in `libpd` mode; not in the deviations file, as it rose from -3.40 dB and did not fall; `harness/evidence/pdtglinit-cycle131/`). FascinationMachine vs libpd leg (cycle 130, `harness/baselines/fmpd-deviations-pdlang.txt`): `FascinationMachineIII@1s` 89.10 dB and `FascinationMachineII@4s` 82.58 dB (both inf without `osc-1word`; FM I, II at 1 s, IV and V are >= 90 dB and not listed; `harness/evidence/fmpdgate-cycle130/`) |
+| `osc-1word` (cycle 113; K1, E1 option B; per object since cycle 135, K6, E5 option (a)) | `osc~`, chosen per object at compile time: an `osc~` with nothing connected to its left inlet whose constant step has no bits below 2^-32 cycles at every sample rate up to `--max-sample-rate` (\|f32(f) * conv43(max_sr)\| >= 2^34, i.e. \|f\| >= max_sr/512: 187.5 Hz at the native default 96 kHz, 93.75 Hz at ARM's 48 kHz; negative frequencies by \|f\|; `kernels::pd_osc_1word_exact`) runs hvcc's 1-word (32-bit) phase and step `(int)(in * f2sc)`, on Pd's 2048-point table with Pd's lerp, no block-end rounding. Phase messages into its right inlet keep it 1-word (they write the phase word only, as in `libpd` mode). Every other `osc~` (signal-driven, static-schedule or run-time-queue frequency, or a constant below the bound) runs `libpd` mode's exact 43-bit kernel, the queue's low-11-bit step cell included. `cos~` and `phasor~` are unchanged | identical to `libpd` mode (bit for bit) on every `osc~`, by construction: the 1-word step equals Pd's exactly where it is chosen. Cycle 135: probes vs libpd inf / inf (constant 440, 10, -440 Hz, 440 Hz with phase messages, a signal-driven sweep through sr/512, a message-driven `osc~` at 10 / 150 / 30 / 400 Hz, one module with a 1-word and two exact `osc~`); all 250 pdref rows, 37 audible driven-library rows and 6 FascinationMachine rows equal `libpd` mode's number (cycles 113-134, module-wide: worst corpus row 28.43 dB `mt2`, 21 rows below 90 dB, 15 below 80). A host running above `--max-sample-rate` can get the cycle-113 drift (at most sr * 2047 / 2^43 Hz) on a 1-word `osc~` between max_sr/512 and sr/512 | `libpd` mode's (bit-identical output) | `libpd` mode's | `harness/evidence/oscchoice-cycle135/` (RESULTS.md); before K6: `harness/evidence/pdosc1word-cycle113/`, `harness/evidence/oschybrid-cycle130/` | none (cycle 135: the 7 pdref rows, `FmPerc`, `FascinationMachineIII@1s` and `FascinationMachineII@4s` removed; all inf in pdlang mode). Cost: the 1-word kernel where it applies (x86 `test-osc` 1.68, `d1_dac2` 0.93 ns/sample, as before; Cortex-M4 llvm-mca 20.75 cycles/sample for `osc~ 440`), `libpd` mode's elsewhere (47.51 cycles/sample for `osc~ 10`; `speed/test-14-obj-osc`, a chain of signal-driven `osc~`, 112.35 -> 279.69 ns/sample, FM I-V 1.08-1.18x master's pdlang mode, about `libpd` mode's; `docs/BENCH.md` "cycle 135") |
 | `sample-clock` (cycle 123, B115 part 2b-i, operator 2026-11-09: "pdlang mode's clock counts samples"; cycle 124, B115 part 2b-ii, folded into this one deviation; cycle 129, B122, operator decision K4: sample accuracy for host messages only) | the run-time queue's and (cycle 124) the static schedule's times: an i64 count of 2^-24 samples (`control::SClock`), the last unit rounded, instead of Pd's f64 logical time (14112 units per ms). Cycle 129 (K4): a host message (`pdlang_send_message`) is set at the next sample's start plus its delay and delivered at its own sample `(s + 2^17) >> 24` (rule P's 1/128-sample slack), so `delay_ms` = k samples lands at offset k of the next buffer (a fixed one-buffer latency); what the patch schedules itself (`del`, `metro`, `pipe`, `line`, feedback loops, the static schedule) follows Pd's tick rule on the sample clock: it runs at the start of the 64-sample tick that holds its time (cycle 124 delivered every message at its own sample). A node a host message's body schedules into the current tick runs at once; a patch node after a host message still waiting in its tick waits for it (time order). A host `line~` ramp starts at its offset (`PdLine::msg_mid`), a host `stop` holds the current output; at a tick start `line~` keeps rule L. A host output (`pdlang_host_send`) and a `print` report the node's own sample. `env~` / `threshold~` outputs and `snapshot~`'s value keep their tick timing. `timer` reads `(float)(cur - start) / (per * 2^24)` in f32. Gated by `deviates("sample-clock")` in `build_queue` and the plan's `PdTicks::sclock` | at or above the bar: no message from the patch moves against libpd, and pdref sends no host messages. The 29 pdref gate rows cycle 124 listed are back above 90 dB (26 inf; `r1_dac2_sigdel` 150.49, `r4_sig_bp_step` 102.46, `s5_filter` 93.70 dB), 0 rows fall; the other 221 rows are unchanged against master. Driven OWL library (`plibpd`, host messages at offset 0 of 512-sample buffers): the 7 rows cycle 124 moved move back (`addi_seq` 21.79 -> inf, `_Lich_tuplet_trigger_sequencer` 13.61 -> inf, `_LICH_2LFO_GATER` 20.64 -> 115.47, `_LICH_Margot_Chorus` 9.86 -> 154.93, `Fascination_III` 16.02 -> 100.61, `5_oscillator` 11.92 -> 19.24, `Liches_Brew_v1` -2.91 -> -3.40, the last two low before cycle 124 too); the `Liches_Brew_v1` and `MagusCVTrigger` traces stay line-exact. A host message at a non-zero offset moves audio by design (up to 63 samples before libpd's next tick start, never later) | where a row moves it is libpd's again (byte-identical on the 26 inf rows) | a host message at offset k lands k samples into the buffer, libpd at the tick start holding it; with offsets of zero on tick-aligned buffers pdlang and libpd timing agree (unit tests). Metro times within 0.01 sample of Pd's logical time over 1100 periods (unit test) | `harness/evidence/pdclock-cycle123/`, `harness/evidence/pdsample-cycle124/`, `harness/evidence/pdhost-cycle129/` (RESULTS.md) | none (cycle 124's 29 rows removed) |
 
-What `osc-1word` does below sr/512 (93.75 Hz at 48 kHz, 86.13 Hz at 44.1 kHz), plainly: the oscillator runs at a slightly
-wrong frequency, forever. Pd's step has 11 bits below 2^-32 cycles there (`steplo`, 0-2047); the 1-word step drops them, so
-the tone is slow by `sr * steplo / 2^43` Hz (at most 11 µHz at 48 kHz; 5-10 µHz on the probes) and its phase falls behind
-libpd's without bound: about 2 degrees in 10 minutes, about 7 degrees in an hour at 1 Hz (extrapolated). Waveform, amplitude
-and spectrum stay libpd's. It shows where an `osc~` is compared or mixed with Pd's own output or with an oscillator that keeps
-Pd's phase, and in FM, where a slow modulator's phase error moves the carrier (the 7 gate rows). At and above sr/512 the step
-has no bits below 2^-32 cycles and the 1-word `osc~` is `libpd`'s exactly. `-fcompat=libpd` keeps Pd's 43-bit phase.
+What `osc-1word` did below sr/512 in cycles 113-134 (93.75 Hz at 48 kHz, 86.13 Hz at 44.1 kHz), when it was module-wide:
+the oscillator ran at a slightly wrong frequency, forever. Pd's step has 11 bits below 2^-32 cycles there (`steplo`, 0-2047);
+the 1-word step drops them, so the tone is slow by `sr * steplo / 2^43` Hz (at most 11 µHz at 48 kHz) and its phase falls
+behind libpd's without bound (about 2 degrees in 10 minutes). It showed in FM, where a slow modulator's phase error moves the
+carrier, and in filters whose centre a slow `osc~` sweeps (grstlzr 75.36 dB, `mt2` 28.43 dB). Since cycle 135 (K6) such an
+`osc~` runs `libpd` mode's exact kernel, so none of this happens in a build whose host keeps sr <= `--max-sample-rate`: the
+1-word kernel runs only where its step has no low bits at every such rate, and there it is `libpd`'s exactly.
+`-fcompat=libpd` keeps Pd's 43-bit phase on every `osc~`.
 
-Patches listed under `osc-1word` below 90 dB (outside the gate rows):
+How the choice is made (cycle 135; `src/slice0/build.rs`, `src/slice0/kernels.rs`): the sample rate is a run-time value
+(`pdlang_init`), so the compile-time test uses the largest rate the build is for, `--max-sample-rate` (96 kHz native, 48 kHz
+ARM). Pd's step in 2^-43-cycle units is the f32 `x43 = f * conv43`, `conv43 = (float)(1/sr) * 2^43`; it only grows as sr
+falls, and an f32 of magnitude >= 2^34 is a multiple of 2^11, so `|x43(max_sr)| >= 2^34` means no low bits at any sr up to
+max_sr, and hvcc's truncation `(int)(in * f2sc)` equals Pd's rounding there. Checked with both the f64 and the f32
+reciprocal of max_sr, and below 2^62 (the init-time i64 conversion). A slot that passes, with nothing in its left inlet, is
+listed in the module's named metadata `pdlang.pd_osc_1word` (one node per `osc~`, its node index), which the kernels read;
+it is narrower than K6 below max_sr (at 48 kHz on a native build, a constant `osc~` between 93.75 and 187.5 Hz runs the
+exact kernel, with the same output). The slot layout (`PD_OSC_WORDS`) is unchanged. A queue-driven `osc~` now has the
+low-11-bit step cell in pdlang mode too (`pd_osc_lo_mode`), so such a patch's ctx is `libpd` mode's size.
+
+Patches listed under `osc-1word` below 90 dB until cycle 134 (outside the gate rows), both inf in pdlang mode since cycle 135:
 
 - FascinationMachineIII (cycle 118): 89.10 / 89.10 dB against libpd in `pdlang` mode over the pdref gate's 1 s, against
-  112.03 / 112.04 dB in `libpd` mode. The reason is `osc-1word`, and only it. fm~'s carrier `osc~` runs at a constant 7.717 Hz
-  (MIDI note −1), below sr/512 for the whole second, and its modulator is below sr/512 for 2 % of it. The `libpd` / `pdlang` IR
-  differs only in `osc~` lowering. With fm~'s two `osc~` replaced by `phasor~ -> cos~`, both modes render the same sample for
-  sample. The `pdlang` − `libpd` error grows linearly with time, about 2.8e-5 peak per second. Third-octave spectrum
-  difference against libpd: 0.00 dB. Evidence: `harness/evidence/fm3dev-cycle118/` (RESULTS.md). Gated since cycle 130 as
-  `FascinationMachineIII@1s` in `full`'s FascinationMachine vs libpd leg (`harness/fmpd.py`).
-- FascinationMachineII over 4 s (cycles 129, 130): 82.58 dB against libpd in `pdlang` mode (95.12 dB over 1 s; inf in
-  `libpd` mode), inf without `osc-1word` at both lengths, so the reason is `osc-1word`; the error grows with time. Listed as
-  `FascinationMachineII@4s` (>= 80 dB, K5). Its spectrum against libpd is not measured. Evidence: `harness/evidence/fmpdgate-cycle130/` (RESULTS.md).
+  112.03 / 112.04 dB in `libpd` mode, fm~'s carrier `osc~` at a constant 7.717 Hz. Evidence: `harness/evidence/fm3dev-cycle118/`.
+- FascinationMachineII over 4 s (cycles 129, 130): 82.58 dB against libpd in `pdlang` mode (95.12 dB over 1 s). Evidence:
+  `harness/evidence/fmpdgate-cycle130/`.

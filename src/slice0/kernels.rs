@@ -155,6 +155,8 @@ pub(super) fn freq_to_inc<'ctx>(
 
 /// Emit one sample of a phasor+polynomial oscillator, advancing `phase_ptr`.
 /// Returns the f32 sample value. Reproduces hvcc exactly (SLICE0-OSC-NOTES §1-2).
+/// Cycle 135 (K6): `one_word` selects a pd slot's 1-word kernel ([`pd_osc_1word_node`]).
+#[allow(clippy::too_many_arguments)]
 pub(super) fn osc_sample<'ctx>(
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
@@ -163,22 +165,23 @@ pub(super) fn osc_sample<'ctx>(
     i32t: inkwell::types::IntType<'ctx>,
     phase_ptr: PointerValue<'ctx>,
     inc: IntValue<'ctx>,
+    one_word: bool,
 ) -> FloatValue<'ctx> {
     // Cycle 105 (B105 step 2): under -fcompat=libpd the module carries Pd's table (`PD_COSTAB`) and
     // every osc~ reads it: out = Pd's lerp at the phase, then phase += inc (Pd's d_osc.h order).
     // The slot has PD_OSC_WORDS words (build.rs); `inc` is the step above its low 11 bits.
     if module.get_global(PD_COSTAB).is_some() {
-        // Cycle 113 (osc-1word): the 1-word step has no low bits.
-        if pd_osc_1word(module) {
+        // Cycle 113 (osc-1word); cycle 135 (K6): a 1-word slot ([`pd_osc_1word_node`]) has no low bits.
+        if one_word {
             let z = i32t.const_zero();
-            return pd_osc_step(module, builder, f32t, i32t, phase_ptr, inc, z);
+            return pd_osc_step(module, builder, f32t, i32t, phase_ptr, inc, z, true);
         }
         let slp = pd_osc_word(builder, i32t, phase_ptr, 2, "pdosc_slp");
         let steplo = builder
             .build_load(i32t, slp, "pdosc_steplo.v")
             .unwrap()
             .into_int_value();
-        return pd_osc_step(module, builder, f32t, i32t, phase_ptr, inc, steplo);
+        return pd_osc_step(module, builder, f32t, i32t, phase_ptr, inc, steplo, false);
     }
     // phasor: p = bitcast<f32>((phase>>9)|0x3F800000) - 1.0
     let phase = builder
@@ -609,18 +612,53 @@ pub(super) fn pd_vcf_step<'ctx>(
 /// 2^-32 cycles there. A phase message that writes only word 0 leaves word 1 (< 2^-32 cycles).
 pub(super) const PD_OSC_WORDS: usize = 4;
 
-/// Cycle 113 (pdlang-mode deviation `osc-1word`, operator decision K1, E1 option B): module named
-/// metadata that build.rs adds only to a pdlang-mode module with a pd osc~ slot. Its presence
-/// switches every pd osc~ lowering here to a 1-word (32-bit) phase and hvcc's step
-/// `(int)(in * f2sc)`, still reading Pd's table with Pd's lerp. The slot keeps its
-/// [`PD_OSC_WORDS`] layout; words 1-3 are left as initialised and never read. Below sr/512 the
-/// step loses Pd's low 11 bits, a constant frequency error of at most sr * 2047 / 2^43 Hz
-/// (docs/DESIGN-compat.md "pdlang-mode deviations").
+/// Cycle 113 (pdlang-mode deviation `osc-1word`, operator decision K1, E1 option B); cycle 135
+/// (operator decision K6, E5 answer (a)): module named metadata that build.rs adds only to a
+/// pdlang-mode module with at least one 1-word `osc~` slot. It holds one node per such slot, the
+/// slot's `osc~` node index as a string; [`pd_osc_1word_node`] reads it. A 1-word slot runs a
+/// 1-word (32-bit) phase and hvcc's step `(int)(in * f2sc)`, still reading Pd's table with Pd's
+/// lerp, and keeps its [`PD_OSC_WORDS`] layout (words 1-3 are left as initialised and never read).
+/// build.rs makes a slot 1-word only where that is Pd's step exactly ([`pd_osc_1word_exact`]):
+/// every other pd `osc~` runs libpd mode's exact kernel (docs/DESIGN-compat.md "pdlang-mode
+/// deviations").
 pub(crate) const PD_OSC1_MD: &str = "pdlang.pd_osc_1word";
 
-/// Cycle 113: whether `module` carries [`PD_OSC1_MD`] (pdlang mode's `osc-1word`).
-pub(super) fn pd_osc_1word(module: &Module<'_>) -> bool {
-    module.get_global_metadata_size(PD_OSC1_MD) > 0
+/// Cycle 135 (K6): whether `osc~` node `node` is a 1-word slot ([`PD_OSC1_MD`]).
+pub(super) fn pd_osc_1word_node(module: &Module<'_>, node: usize) -> bool {
+    if module.get_global_metadata_size(PD_OSC1_MD) == 0 {
+        return false;
+    }
+    let key = node.to_string();
+    module.get_global_metadata(PD_OSC1_MD).iter().any(|md| {
+        md.get_node_values().unwrap_or_default().iter().any(|v| {
+            v.is_metadata_value()
+                && v.into_metadata_value().get_string_value() == Some(key.as_bytes())
+        })
+    })
+}
+
+/// Cycle 135 (K6): whether a constant `osc~` at `freq` Hz takes Pd's step with no bits below
+/// 2^-32 cycles at every sample rate up to `max_sr`, so the 1-word kernel is Pd's exactly there.
+/// Pd's step in 2^-43-cycle units is the f32 `x43 = f * conv43`, `conv43 = (float)(1/sr) * 2^43`
+/// ([`pd_conv43`]); it decreases with sr, so its smallest magnitude for sr <= max_sr is at max_sr.
+/// An f32 of magnitude >= 2^34 (|f| >= sr/512) is a multiple of 2^11: no low 11 bits, and hvcc's
+/// truncation equals Pd's rounding. Checked with both the f64 and the f32 reciprocal of max_sr
+/// (an f32-sr entry point rounds it in f32), and below 2^62 so the init-time i64 conversion is
+/// exact. A host running above max_sr may see the cycle-113 drift on such a slot.
+pub(crate) fn pd_osc_1word_exact(freq: f64, max_sr: u32) -> bool {
+    let f = freq as f32;
+    let two43 = 2.0f32.powi(43);
+    let convs = [
+        (1.0f64 / max_sr as f64) as f32 * two43,
+        (1.0f32 / max_sr as f32) * two43,
+    ];
+    convs.iter().all(|c| {
+        let x = (f * c).abs();
+        x.is_finite()
+            && x >= 2.0f32.powi(34)
+            && x < 2.0f32.powi(62)
+            && (x as f64).rem_euclid(2048.0) == 0.0
+    })
 }
 
 /// Cycle 105: word `k` of a pd-mode osc~ slot (see [`PD_OSC_WORDS`]).
@@ -666,12 +704,6 @@ pub(super) fn pd_osc_split<'ctx>(
     wide: bool,
 ) -> (IntValue<'ctx>, IntValue<'ctx>) {
     let m11 = i32t.const_int(2047, false);
-    if pd_osc_1word(module) {
-        return (
-            pd_osc1_inc(builder, f32t, i32t, x43, wide),
-            i32t.const_zero(),
-        );
-    }
     if wide {
         let i64t = i32t.get_context().i64_type();
         let w = lrint_f32(module, builder, f32t, i64t, x43, "pdosc_w");
@@ -758,57 +790,37 @@ pub(super) fn pd_osc_split<'ctx>(
 }
 
 /// Cycle 113 (osc-1word, [`PD_OSC1_MD`]): hvcc's osc~ step `(int)(in * f2sc)` in 2^-32 cycles,
-/// from `x43 = in * f2sc * 2^11` (exact scales): truncation toward zero of `q = x43 / 2^11`, mod
-/// 2^32. `wide` (init / message time) truncates through i64. The per-sample form first removes whole
-/// cycles, `q -= 2^32 * floor(q / 2^32 + 1/2)` (exact; zero for |f| < sr/2, where it is hvcc's
-/// `fptosi` alone), so any finite frequency gives Pd's aliased step instead of an out-of-range
-/// conversion.
+/// from `x43 = in * f2sc * 2^11` (exact scales): truncation toward zero of `q = x43 / 2^11`
+/// through i64, mod 2^32. Cycle 135 (K6): only a constant slot's init calls it
+/// ([`freq_to_inc_pd_osc1`]); the cycle-113 per-sample form went with the signal-driven 1-word path.
 fn pd_osc1_inc<'ctx>(
     builder: &Builder<'ctx>,
     f32t: inkwell::types::FloatType<'ctx>,
     i32t: inkwell::types::IntType<'ctx>,
     x43: FloatValue<'ctx>,
-    wide: bool,
 ) -> IntValue<'ctx> {
     let q_in = builder
         .build_float_mul(x43, f32t.const_float(1.0 / 2048.0), "pdosc1_q")
         .unwrap();
-    if wide {
-        let i64t = i32t.get_context().i64_type();
-        let w = builder
-            .build_float_to_signed_int(q_in, i64t, "pdosc1_w")
-            .unwrap();
-        return builder.build_int_truncate(w, i32t, "pdosc1_inc").unwrap();
-    }
-    let cyc = builder
-        .build_float_mul(q_in, f32t.const_float(2.0f64.powi(-32)), "pdosc1_cyc")
+    let i64t = i32t.get_context().i64_type();
+    let w = builder
+        .build_float_to_signed_int(q_in, i64t, "pdosc1_w")
         .unwrap();
-    let cyc_h = builder
-        .build_float_add(cyc, f32t.const_float(0.5), "pdosc1_cych")
-        .unwrap();
-    let k0 = builder
-        .build_float_to_signed_int(cyc_h, i32t, "pdosc1_k0")
-        .unwrap();
-    let k0f = builder
-        .build_signed_int_to_float(k0, f32t, "pdosc1_k0f")
-        .unwrap();
-    let k_above = builder
-        .build_float_compare(inkwell::FloatPredicate::OGT, k0f, cyc_h, "pdosc1_kabove")
-        .unwrap();
-    let k0m1f = builder
-        .build_float_sub(k0f, f32t.const_float(1.0), "pdosc1_k0m1f")
-        .unwrap();
-    let kf = builder
-        .build_select(k_above, k0m1f, k0f, "pdosc1_kf")
-        .unwrap()
-        .into_float_value();
-    let kq = builder
-        .build_float_mul(kf, f32t.const_float(2.0f64.powi(32)), "pdosc1_kq")
-        .unwrap();
-    let q = builder.build_float_sub(q_in, kq, "pdosc1_qr").unwrap();
-    builder
-        .build_float_to_signed_int(q, i32t, "pdosc1_inc")
-        .unwrap()
+    builder.build_int_truncate(w, i32t, "pdosc1_inc").unwrap()
+}
+
+/// Cycle 135 (K6): the init-time `inc` of a 1-word constant `osc~` slot ([`pd_osc_1word_exact`]),
+/// the cycle-113 1-word step at frequency `f` (its `steplo` is 0).
+pub(super) fn freq_to_inc_pd_osc1<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    sr: FloatValue<'ctx>,
+    f: FloatValue<'ctx>,
+) -> IntValue<'ctx> {
+    let c = pd_conv43(builder, f32t, sr);
+    let x = builder.build_float_mul(f, c, "pdosc_fx").unwrap();
+    pd_osc1_inc(builder, f32t, i32t, x)
 }
 
 /// Cycle 105: the pd-mode (inc, steplo) of a constant or message-driven osc~ at frequency `f`.
@@ -828,6 +840,7 @@ pub(super) fn freq_to_inc_pd_osc<'ctx>(
 /// Cycle 105: one sample of a pd-mode osc~ from its state at `phase_ptr` ([`PD_OSC_WORDS`]):
 /// out = Pd's lerp at the current 43-bit phase, then phase += (inc, steplo) (output before the
 /// advance, d_osc.h OSCPERF), the low 11 bits carrying into the uint32.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn pd_osc_step<'ctx>(
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
@@ -836,10 +849,11 @@ pub(super) fn pd_osc_step<'ctx>(
     phase_ptr: PointerValue<'ctx>,
     inc: IntValue<'ctx>,
     steplo: IntValue<'ctx>,
+    one_word: bool,
 ) -> FloatValue<'ctx> {
-    // Cycle 113 (osc-1word, [`PD_OSC1_MD`]): hvcc's 1-word phase (word 0 only, no block-end
-    // rounding): out = Pd's lerp at it, then phase += inc mod 2^32.
-    if pd_osc_1word(module) {
+    // Cycle 113 (osc-1word, [`PD_OSC1_MD`]); cycle 135 (K6): a 1-word slot runs hvcc's 1-word
+    // phase (word 0 only, no block-end rounding): out = Pd's lerp at it, then phase += inc mod 2^32.
+    if one_word {
         let _ = steplo;
         let hi = builder
             .build_load(i32t, phase_ptr, "pdosc_phase")

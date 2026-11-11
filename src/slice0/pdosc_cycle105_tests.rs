@@ -403,11 +403,10 @@ fn pd_mode_fm_osc_matches_pd() {
     // Cycle 127 (w2-pdfma): Pd's `*~` then `+~`, two roundings (no hvcc fma_replacement in libpd mode).
     let want = pd_osc_ref(&|i| m[i] * 200.0 + 440.0, sr, n);
     assert_bits(&got, &want, "osc~ 3 FM");
-    // Cycle 129 (E3 answered, `fma-fuse` removed): pdlang mode splits too, so its carrier is the same two
-    // roundings, fed to both 1-word oscillators (`osc-1word`), bit for bit.
+    // Cycle 129 (E3 answered, `fma-fuse` removed): pdlang mode splits too. Cycle 135 (K6): both
+    // oscillators are exact there (osc~ 3 is below sr/512, the carrier signal-driven), so pdlang mode
+    // is Pd's bit for bit as well.
     let got = left(&jit(&text, CompatMode::Pdlang, sr, n / 64));
-    let m1 = osc1_ref(&|_| 3.0, sr, n);
-    let want = osc1_ref(&|i| m1[i] * 200.0 + 440.0, sr, n);
     assert_bits(&got, &want, "pdlang osc~ 3 FM");
 }
 
@@ -709,37 +708,129 @@ fn osc1_ref(inp: &dyn Fn(usize) -> f32, sr: f64, n: usize) -> Vec<f32> {
     out
 }
 
-/// The IR: osc-1word is pdlang-only, carried as module metadata, and its step has no block-end
-/// rounding; libpd keeps Pd's 4-word step; hvcc mode has neither.
+/// Cycle 135 (K6): the IR. pdlang mode makes an `osc~` 1-word (module metadata naming the node, the
+/// 1-word step with no block-end rounding) only for a constant |f| >= max_sr/512 with an empty left
+/// inlet; every other `osc~` gets libpd mode's 4-word step. libpd and hvcc mode have no flag.
 #[test]
-fn osc1word_ir_is_pdlang_only() {
-    let osc = to_dac(&["osc~ 440", "dac~"], &[(0, 1)]);
-    let sig = to_dac(&["sig~ 3", "osc~", "dac~"], &[(0, 1), (1, 2)]);
-    for text in [&osc, &sig] {
-        let pl = ir(text, CompatMode::Pdlang);
+fn osc1word_ir_is_per_slot() {
+    // 1-word: a constant 440 Hz and -440 Hz osc~ with nothing in its left inlet.
+    for f in ["440", "-440"] {
+        let osc = to_dac(&[&format!("osc~ {}", f), "dac~"], &[(0, 1)]);
+        let pl = ir(&osc, CompatMode::Pdlang);
         assert!(pl.contains(kernels::PD_OSC1_MD), "{}", pl);
         assert!(
             pl.contains("pdosc1_next") && !pl.contains("pdosc_cnt1"),
             "{}",
             pl
         );
-        let pd = ir(text, CompatMode::Libpd);
+        let pd = ir(&osc, CompatMode::Libpd);
         assert!(!pd.contains(kernels::PD_OSC1_MD) && pd.contains("pdosc_cnt1"));
-        let h = ir(text, CompatMode::Hvcc);
+        let h = ir(&osc, CompatMode::Hvcc);
         assert!(!h.contains(kernels::PD_OSC1_MD) && !h.contains("pdosc1_"));
     }
+    // Exact: a constant 10 Hz, a signal-driven and a message-driven osc~ (libpd mode's IR).
+    let exact = [
+        to_dac(&["osc~ 10", "dac~"], &[(0, 1)]),
+        to_dac(&["sig~ 440", "osc~", "dac~"], &[(0, 1), (1, 2)]),
+        to_dac(
+            &["loadbang", "msg 440", "osc~ 440", "dac~"],
+            &[(0, 1), (1, 2), (2, 3)],
+        ),
+    ];
+    for text in &exact {
+        let pl = ir(text, CompatMode::Pdlang);
+        assert!(!pl.contains(kernels::PD_OSC1_MD), "{}", pl);
+        assert!(
+            !pl.contains("pdosc1_") && pl.contains("pdosc_cnt1"),
+            "{}",
+            pl
+        );
+    }
+    // With no control (no `sample-clock`), an exact-only pdlang module is libpd mode's IR.
+    for text in &exact[..2] {
+        assert_eq!(ir(text, CompatMode::Pdlang), ir(text, CompatMode::Libpd));
+    }
+    // One module with both kinds: osc~ 440 (node 0) is 1-word, osc~ 10 (node 1) exact.
+    let both = "#N canvas 0 0 400 300 10;\n#X obj 10 10 osc~ 440;\n#X obj 100 10 osc~ 10;\n\
+                #X obj 10 100 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n";
+    let pl = ir(both, CompatMode::Pdlang);
+    assert!(pl.contains(kernels::PD_OSC1_MD), "{}", pl);
+    assert!(
+        pl.contains("!{!\"0\"}") && !pl.contains("!{!\"1\"}"),
+        "{}",
+        pl
+    );
+    assert!(
+        pl.contains("pdosc1_next") && pl.contains("pdosc_cnt1"),
+        "{}",
+        pl
+    );
     // A pdlang module without osc~ gets no flag (cos~ and phasor~ stay libpd's).
     let ph = to_dac(&["phasor~ 110", "cos~", "dac~"], &[(0, 1), (1, 2)]);
     assert!(!ir(&ph, CompatMode::Pdlang).contains(kernels::PD_OSC1_MD));
 }
 
-/// Constant, signal-rate, static-schedule message and run-time-queue frequency: pdlang's osc~ is
-/// the 1-word reference bit for bit over 1 s (HIGH: any step, aliased as Pd's).
+/// Cycle 135 (K6 (ii)): phase messages into a 1-word osc~'s right inlet (static schedule: loadbang and a
+/// `delay`) keep it libpd mode's bit for bit; the slot stays 1-word.
 #[test]
-fn osc1word_matches_the_1word_reference() {
+fn osc1word_phase_message_is_libpd() {
+    let text = "#N canvas 0 0 400 300 10;\n#X obj 100 10 loadbang;\n#X msg 100 30 0.25;\n\
+                #X obj 200 30 delay 100;\n#X msg 200 50 0.6;\n#X obj 10 100 osc~ 440;\n\
+                #X obj 10 250 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n\
+                #X connect 1 0 4 1;\n#X connect 2 0 3 0;\n#X connect 3 0 4 1;\n\
+                #X connect 4 0 5 0;\n";
+    let pl = ir(text, CompatMode::Pdlang);
+    assert!(
+        pl.contains(kernels::PD_OSC1_MD) && pl.contains("pdosc1_next"),
+        "{}",
+        pl
+    );
+    let n = 64 * 750;
+    let a = left(&jit(text, CompatMode::Pdlang, 48000.0, n / 64));
+    let b = left(&jit(text, CompatMode::Libpd, 48000.0, n / 64));
+    assert_bits(&a, &b, "osc~ 440 with phase messages");
+}
+
+/// Cycle 135 (K6): the compile-time condition. Pd's step at max_sr has no bits below 2^-32 cycles
+/// exactly when |f32 step| >= 2^34 (|f| >= max_sr/512).
+#[test]
+fn osc1word_condition_is_sr_over_512_at_max_sr() {
+    for (f, sr, want) in [
+        (440.0, 96000, true),
+        (-440.0, 96000, true),
+        (200.0, 96000, true),
+        (187.0, 96000, false),
+        (150.0, 96000, false),
+        (100.0, 48000, true),
+        (93.0, 48000, false),
+        (10.0, 96000, false),
+        (0.0, 96000, false),
+        (f64::NAN, 96000, false),
+        (f64::INFINITY, 96000, false),
+        (5000.0, 48000, true),
+    ] {
+        assert_eq!(kernels::pd_osc_1word_exact(f, sr), want, "{} @{}", f, sr);
+    }
+    // Wherever it holds, Pd's (f32) step in 2^-43-cycle units is a multiple of 2^11 at every sr up
+    // to max_sr (a sample of rates; the step grows as sr falls).
+    for f in [188.0f64, 440.0, 1234.567, 5000.0, -300.0, 23999.0] {
+        assert!(kernels::pd_osc_1word_exact(f, 96000));
+        for sr in [8000.0f64, 22050.0, 44100.0, 48000.0, 88200.0, 96000.0] {
+            let c = (1.0 / sr) as f32 * 2.0f32.powi(43);
+            let x = (f as f32 * c) as f64;
+            assert_eq!(x.rem_euclid(2048.0), 0.0, "{} @{}", f, sr);
+        }
+    }
+}
+
+/// Cycle 135 (K6): constant, signal-rate, static-schedule message and run-time-queue frequency, above
+/// and below sr/512: pdlang's osc~ is Pd's (the independent reference) bit for bit over 1 s, and a
+/// 1-word constant slot is also the 1-word reference (the two agree there).
+#[test]
+fn osc_matches_pd_in_every_shape() {
     let n = 64 * 750;
     for &(f, sr) in CASES.iter().chain(LOW) {
-        let want = osc1_ref(&|_| f, sr, n);
+        let want = pd_osc_ref(&|_| f, sr, n);
         let shapes = [
             to_dac(&[&format!("osc~ {}", f), "dac~"], &[(0, 1)]),
             to_dac(&[&format!("sig~ {}", f), "osc~", "dac~"], &[(0, 1), (1, 2)]),
@@ -762,46 +853,46 @@ fn osc1word_matches_the_1word_reference() {
             let got = left(&jit(text, CompatMode::Pdlang, sr, n / 64));
             assert_bits(&got, &want, &format!("shape {} osc~ {} @{}", k, f, sr));
         }
+        if kernels::pd_osc_1word_exact(f as f64, DEFAULT_MAX_SR) {
+            assert_bits(
+                &osc1_ref(&|_| f, sr, n),
+                &want,
+                &format!("1-word ref osc~ {} @{}", f, sr),
+            );
+        }
     }
     for &(f, sr) in HIGH {
         let text = to_dac(&[&format!("sig~ {}", f), "osc~", "dac~"], &[(0, 1), (1, 2)]);
         let got = left(&jit(&text, CompatMode::Pdlang, sr, n / 64));
-        assert_bits(
-            &got,
-            &osc1_ref(&|_| f, sr, n),
-            &format!("sig~ {} @{}", f, sr),
-        );
+        let want = left(&jit(&text, CompatMode::Libpd, sr, n / 64));
+        assert_bits(&got, &want, &format!("sig~ {} @{}", f, sr));
     }
 }
 
-/// At or above sr/512 the step has no bits below 2^-32 cycles, so pdlang's 1-word osc~ is libpd's
-/// (Pd's) bit for bit; below it, it drifts (the accepted deviation) and stays close over 1 s.
+/// Cycle 135 (K6): pdlang mode's osc~ is libpd mode's bit for bit at every frequency and in every
+/// shape, the low ones included (cycles 113-134 drifted there: `osc-1word` was module-wide).
 #[test]
-fn osc1word_is_libpd_above_sr_over_512_and_drifts_below() {
+fn pdlang_osc_is_libpd_at_every_frequency() {
     let n = 64 * 750;
-    for &(f, sr) in CASES.iter().chain(HIGH) {
-        assert!(f.abs() as f64 >= sr / 512.0);
-        let text = to_dac(&[&format!("sig~ {}", f), "osc~", "dac~"], &[(0, 1), (1, 2)]);
-        let a = left(&jit(&text, CompatMode::Pdlang, sr, n / 64));
-        let b = left(&jit(&text, CompatMode::Libpd, sr, n / 64));
-        assert_bits(&a, &b, &format!("sig~ {} @{}", f, sr));
+    for &(f, sr) in CASES.iter().chain(LOW) {
+        for text in [
+            to_dac(&[&format!("osc~ {}", f), "dac~"], &[(0, 1)]),
+            to_dac(&[&format!("sig~ {}", f), "osc~", "dac~"], &[(0, 1), (1, 2)]),
+        ] {
+            let a = left(&jit(&text, CompatMode::Pdlang, sr, n / 64));
+            let b = left(&jit(&text, CompatMode::Libpd, sr, n / 64));
+            assert_bits(&a, &b, &format!("{} @{}", text, sr));
+        }
     }
-    for &(f, sr) in CASES {
-        let text = to_dac(&[&format!("osc~ {}", f), "dac~"], &[(0, 1)]);
-        let a = left(&jit(&text, CompatMode::Pdlang, sr, n / 64));
-        assert_bits(
-            &a,
-            &pd_osc_ref(&|_| f, sr, n),
-            &format!("osc~ {} @{}", f, sr),
-        );
-    }
-    for &(f, sr) in LOW {
-        assert!((f.abs() as f64) < sr / 512.0);
-        let text = to_dac(&[&format!("osc~ {}", f), "dac~"], &[(0, 1)]);
-        let a = left(&jit(&text, CompatMode::Pdlang, sr, n / 64));
-        let want = pd_osc_ref(&|_| f, sr, n);
-        assert_ne!(a, want, "osc~ {} @{} should drift", f, sr);
-        let s = snr(&want, &a);
-        assert!(s > 60.0, "osc~ {} @{}: {} dB at 1 s", f, sr, s);
-    }
+    // One module with a 1-word osc~ 440 and an exact osc~ 3 (left / right): both are Pd's.
+    let both = "#N canvas 0 0 400 300 10;\n#X obj 10 10 osc~ 440;\n#X obj 100 10 osc~ 3;\n\
+                #X obj 10 100 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n";
+    let out = jit(both, CompatMode::Pdlang, 48000.0, n / 64);
+    let right: Vec<f32> = out.chunks(128).flat_map(|b| b[64..].to_vec()).collect();
+    assert_bits(
+        &left(&out),
+        &pd_osc_ref(&|_| 440.0, 48000.0, n),
+        "both: osc~ 440",
+    );
+    assert_bits(&right, &pd_osc_ref(&|_| 3.0, 48000.0, n), "both: osc~ 3");
 }

@@ -1188,3 +1188,49 @@ Pd's tick and the libpd corpora are unchanged. Build it if the operator wants th
 and the queue capacity per block (an `env~ 0` unit test hangs) are fixed. Before relying on the Cortex-M4 gain,
 confirm it with the OWL cycle counter. The host contract: blocks start at absolute multiples of B, and a host whose
 calls are a multiple of B never makes a partial block.
+
+## pdlang mode's per-object `osc~` choice (cycle 135, K6)
+
+Operator decision K6 (E5 answered with option (a)): pdlang mode keeps the 1-word `osc~` kernel only for a constant
+`osc~` whose step is Pd's exactly (\|f\| >= max_sr/512, nothing in its left inlet); every other `osc~` runs libpd mode's
+exact kernel (docs/DESIGN-compat.md "pdlang-mode deviations"). Report only, no perf claim (C6). Master c88be38a vs branch
+`cycle135/w1-oscchoice`, one `bash ci/gate.sh bench` run each, one after the other on the shared dev host (other loop
+workers running). Evidence: `harness/evidence/oscchoice-cycle135/` (`bench-rows.md`, `bench/`, `mca.txt`, RESULTS.md).
+
+### Command
+
+    bash ci/gate.sh bench          # in each worktree; then copy $KIROCREW_SCRATCH/bench/*.json
+    python3 harness/evidence/oscchoice-cycle135/bench_rows.py <master bench dir> <branch bench dir>
+    ci/container.sh run sh harness/evidence/oscchoice-cycle135/codegen.sh <release pdlang> mca
+
+### x86-64 native, ns/sample (min of 11 rounds)
+
+| row | pdlang mode, master | pdlang mode, branch | libpd mode | branch / master | branch / libpd mode | .text pdlang master / branch / libpd | snr pdlang master / branch |
+|---|---|---|---|---|---|---|---|
+| test-osc | 1.66 | 1.68 | 3.95 | 1.01 | 0.43 | 1128 / 1128 / 608 | inf / inf |
+| speed/test-14-obj-osc | 112.35 | 279.69 | 279.64 | 2.49 | 1.00 | 5790 / 13182 / 13182 | 98.15 / 206.01 |
+| d1_dac2 | 0.93 | 0.93 | 2.28 | 1.00 | 0.41 | 688 / 688 / 700 | inf / inf |
+| FMI | 48.19 | 56.88 | 57.05 | 1.18 | 1.00 | 31394 / 32858 / 29818 | 98.22 / inf |
+| FMII | 64.25 | 75.47 | 72.43 | 1.17 | 1.04 | 32290 / 33542 / 31314 | 95.12 / inf |
+| FMIII | 58.57 | 63.66 | 63.54 | 1.09 | 1.00 | 28778 / 29410 / 27962 | 89.10 / inf |
+| FMIV | 51.74 | 57.77 | 58.30 | 1.12 | 0.99 | 29802 / 30354 / 28698 | 92.78 / 146.53 |
+| FMV | 109.75 | 118.38 | 115.58 | 1.08 | 1.02 | 36070 / 36686 / 21946 | 2.77 / inf |
+
+### Cortex-M4, `llvm-mca -mcpu=cortex-m4` on the per-sample loop (thumbv7em `-S`, LLVM 23.1.4, 100 iterations)
+
+| `osc~` | pdlang mode (branch) | libpd mode | cycles/sample pdlang / libpd |
+|---|---|---|---|
+| constant 440 Hz (1-word; loop unrolled by 4) | 8301 cycles / 4 samples | 9501 / 2 | 20.75 / 47.51 |
+| constant 10 Hz (exact; unrolled by 2) | 9501 / 2 | 9501 / 2 | 47.51 / 47.51 |
+
+One taken branch per iteration is not in the numbers (mca.py drops branches). ARM's default `--max-sample-rate` is 48 kHz,
+so the 1-word bound in these objects is 93.75 Hz.
+
+### Readings (measurements only)
+
+- A constant audio-rate `osc~` keeps the 1-word kernel's cost (test-osc, d1_dac2: the same ns and `.text` as master).
+- `speed/test-14-obj-osc` is a chain of 50 `osc~ 440`, each fed by the one before: all but the first are signal-driven, so
+  they run libpd mode's kernel (K6: a signal-driven `osc~` is always exact) and the row costs libpd mode's 279.69 ns.
+- FascinationMachine I-V cost 1.08-1.18x master's pdlang mode, within 0.99-1.04x of libpd mode (II and V slower than libpd
+  mode beyond spread); their `osc~` are message- or signal-driven, or below the bound. Their bench oracle is inf in pdlang
+  mode (IV 146.53, libpd mode's number); FM V's 2.77 dB (bench_fm's own render) is gone.
