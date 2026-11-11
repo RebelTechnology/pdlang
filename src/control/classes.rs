@@ -652,9 +652,9 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
             continue;
         }
         // Cycle 136 (w1-ctlexpr): a control `expr` is lowered when its box parses and type-checks (hvcc's C build
-        // fails otherwise), connected or not.
+        // fails otherwise), connected or not. Cycle 140: checked in the patch's mode (hvcc's or Pd's rules).
         if is_expr_obj(n) {
-            expr_box(n)?;
+            expr_box_in(n, patch.compat.follows_pd())?;
             continue;
         }
         // Cycle 137 (w2-sigexpr, D4 step 2): an `expr~` is lowered in hvcc mode when its box parses and hvcc's

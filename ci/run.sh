@@ -421,6 +421,7 @@ full () {
   cyclone_run "$BIN"
   ctlexpr_run "$BIN"
   sigexpr_run "$BIN"
+  ctlexpr_pd_run "$BIN"
   midivec_run "$BIN"
   paramvec_run "$BIN"
   fm_gate_run "$BIN"
@@ -1234,6 +1235,58 @@ sigexpr () {
   say "sigexpr tier: PASS"
 }
 
+# ctlexpr-pd (cycle 139, w1-pdctlexpr, D4 step 4a): control `expr` in libpd / pdlang mode vs vanilla Pd, GATED, a leg
+# of `full` (after sigexpr). hvcc's 47 tests/pd/control_expr patches (48 test methods, 47 run) and the p139 probes
+# (harness/evidence/pdctlexpr-cycle139/probes) through harness/plibpd.py's print-trace compare (libpd 0.56-5 vs
+# render-emit-ctx -fcompat=<mode>), each patch in a folder of its own; FAILS when a row listed line-exact in
+# harness/baselines/ctlexpr-pd-<mode>.txt differs, a row errors, or a row is unlisted / missing (plibpd --trace-list).
+CTLEXPR_PD_PROBES="$HARNESS/evidence/pdctlexpr-cycle139/probes"
+ctlexpr_pd_run () {  # $1 = pdlang binary
+  local bin="$1" t0 rc mode w rows f s n nx
+  t0=$(date +%s)
+  cd "$ROOT" || fail "no repo root"
+  local src="${HVCC_CONTROL%/control}/control_expr"
+  for mode in libpd pdlang; do
+    w="$KIROCREW_SCRATCH/pdlang_ctlexpr_pd/$mode"
+    mkdir -p "$w/rows"
+    rows="$w/rows.txt"
+    : > "$rows"
+    n=0
+    for f in "$src"/*.pd; do
+      s=$(basename "$f" .pd)
+      mkdir -p "$w/rows/$s"
+      cp "$f" "$w/rows/$s/$s.pd"
+      echo "$w/rows/$s/$s.pd" >> "$rows"
+      n=$((n + 1))
+    done
+    [ "$n" -eq 47 ] || fail "ctlexpr-pd: $n patches in $src, want hvcc's 47"
+    for f in "$CTLEXPR_PD_PROBES"/*/*.pd; do echo "$f" >> "$rows"; done
+    say "ctlexpr-pd ($mode): harness/plibpd.py --trace-list harness/baselines/ctlexpr-pd-$mode.txt (47 hvcc control_expr patches + p139 probes)"
+    python3 "$HARNESS/plibpd.py" --mode "$mode" --bin "$bin" --rows "$rows" --work "$w/work" --jobs 8 \
+      --trace-list "$HARNESS/baselines/ctlexpr-pd-$mode.txt" > "$w/plibpd.log" 2>&1
+    rc=$?
+    grep -E "^plibpd (\(|trace list)" "$w/plibpd.log"
+    nx=$(grep -cE "^test-[^ ]+ +.* same " "$w/plibpd.log")
+    echo "ctlexpr-pd ($mode): hvcc control_expr vectors line-exact vs libpd: $nx of 48 (47 run)"
+    [ $rc -eq 0 ] || { grep -E "^plibpd trace list .*(UNLISTED|ERROR|REFUSED|TRACE|MISSING)" "$w/plibpd.log"; \
+      fail "ctlexpr-pd ($mode): a listed line-exact trace differs, a row errors or is unlisted (rc=$rc, $w/plibpd.log)"; }
+  done
+  echo "ctlexpr-pd wall time: $(( $(date +%s) - t0 )) s"
+  echo "ctlexpr-pd: PASS (every listed line-exact row line-exact vs libpd in libpd and pdlang mode, no row in error)"
+}
+
+ctlexpr_pd () {
+  versions
+  cd "$SRC" || fail "cannot cd to $SRC"
+  say "cargo build"
+  cargo build || fail "cargo build failed"
+  BIN="$CARGO_TARGET_DIR/debug/pdlang"
+  [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
+  cd "$ROOT" || fail "no repo root"
+  ctlexpr_pd_run "$BIN"
+  say "ctlexpr-pd tier: PASS"
+}
+
 # paramvec (cycle 58 judge, B60 step 3): host parameters, GATED, the LAST leg of `full` (after midivec).
 # harness/param_vectors.py: `@hv_param` / `@hv_event` / `@raw` / `@owl` receives driven through
 # pdlang_send_message and sends through pdlang_host_send, vs mainline hvcc (native gcc + emcc) driven by the same
@@ -1572,6 +1625,7 @@ case "${1:-}" in
   cyclone) shift; cyclone "$@" ;;
   ctlexpr) shift; ctlexpr "$@" ;;
   sigexpr) shift; sigexpr "$@" ;;
+  ctlexpr-pd) shift; ctlexpr_pd "$@" ;;
   paramvec) shift; paramvec "$@" ;;
   *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|variants [variants.py args] SPEC.py...|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|forms-gate|example|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|cyclone [control_vectors.py args]|ctlexpr [control_vectors.py args]|sigexpr [control_vectors.py args]|midivec [midi_vectors.py args]|paramvec [param_vectors.py args]}" >&2; exit 2 ;;
 esac

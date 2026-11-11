@@ -70,6 +70,9 @@ pub enum QE {
     /// ([`crate::expr::cfold`]); the values are `args[0..]` (`$f1` / `$i1` = value 0, ...), each a [`QE::Load`] of the
     /// box's args cell. The undefined C cases get the defined results of [`crate::expr::cfold::eval_rt`].
     Expr(Box<crate::expr::Ex>, Vec<QV>),
+    /// Cycle 139 (w1-pdctlexpr, D4 step 4a): one control `expr` expression in the pd modes, with vanilla Pd's
+    /// x_vexp semantics ([`crate::expr::pdfold`]); the values as [`QE::Expr`]'s.
+    PdExpr(Box<crate::expr::Ex>, Vec<QV>),
 }
 
 /// A run-time branch condition.
@@ -1271,6 +1274,10 @@ impl<'a> QMachine<'a> {
                         QE::Expr(e, xs) => {
                             let a: Vec<f32> = xs.iter().map(|x| Self::val(loc, x)).collect();
                             crate::expr::cfold::eval_rt(e, &a)
+                        }
+                        QE::PdExpr(e, xs) => {
+                            let a: Vec<f32> = xs.iter().map(|x| Self::val(loc, x)).collect();
+                            crate::expr::pdfold::eval_rt(e, &a)
                         }
                         QE::PdTimer(c) => {
                             let lo = self.cells[*c as usize].to_bits() as u64;

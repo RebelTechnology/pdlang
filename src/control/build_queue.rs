@@ -53,6 +53,7 @@ fn map_qe(e: &QE, f: &dyn Fn(u32) -> QV) -> QE {
         QE::PdLineDone(c) => QE::PdLineDone(*c),
         QE::PdLineGo(c) => QE::PdLineGo(*c),
         QE::Expr(e, xs) => QE::Expr(e.clone(), xs.iter().map(|x| map_qv(x, f)).collect()),
+        QE::PdExpr(e, xs) => QE::PdExpr(e.clone(), xs.iter().map(|x| map_qv(x, f)).collect()),
     }
 }
 

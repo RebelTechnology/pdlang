@@ -789,7 +789,8 @@ table.
   emitted where the message reaches it (`QSim::expr_q`, `src/control/ctlexpr.rs`): in hvcc mode split object j
   (expression n-1-j) is evaluated and output before split object j+1 is reached (an outlet fed back into a cold inlet
   reaches the later split objects: `harness/evidence/qexpr-cycle138/probes/p138h_feedback.pd`); in libpd / pdlang mode
-  every expression is evaluated first, then output from the last outlet (K2: hvcc's values, Pd's outlet order). The IR
+  every expression is evaluated first, then output from the last outlet (K2: hvcc's values, Pd's outlet order; cycle
+  139 replaces both in the pd modes with Pd's semantics, §3.7). The IR
   (`emit_ctl_expr`, `src/slice0/sigexpr.rs`) computes hvcc's C typing exactly as the fold (§3.4): ints, floats and
   doubles with the usual arithmetic conversions, comparisons / `!` / `&&` / `||` as ints, `if` in the common type, the
   libm float functions as `nobuiltin` calls to the target libm (the exact ones as LLVM intrinsics), `drem` as
@@ -811,6 +812,49 @@ table.
 * **Measured**: `ci/run.sh ctlexpr` 53 rows (40 hvcc vectors, the cycle-136 probes and negative, 8 `p138` probes) and
   `ci/run.sh sigexpr` 49 rows, every row line-exact native + wasm, ARM links; no OWL library patch and no
   `harness/corpus.txt` row holds an `expr`. Commands and rows: `harness/evidence/qexpr-cycle138/RESULTS.md`.
+
+### 3.7 Built (cycle 139, D4 step 4a): control `expr` with vanilla Pd's x_vexp semantics in libpd / pdlang mode
+
+The oracle is vanilla Pd 0.56-5 (pure-data f009fd8d: `x_vexp.c`, `x_vexp.h`, `x_vexp_fun.c`, `x_vexp_if.c`) as the
+image's `-ffast-math` x86-64 `/opt/libpd/lib/libpd.a` computes it; every rule is checked against that object code and a
+probe (`harness/evidence/pdctlexpr-cycle139/RESULTS.md`: excerpts, disassembly, probes). The parser (§3.2, `Profile::Control`)
+is unchanged; `src/expr/pdfold.rs` evaluates its tree as Pd does, on the static fold (`Sim::expr_obj`) and, as
+`QE::PdExpr`, on the run-time queue (`emit_pd_ctl_expr` in `src/slice0/sigexpr.rs`; `pdfold::eval_rt` on the
+reference machine). hvcc mode is unchanged (§3.4, §3.6).
+
+* **Values and literals**: an `ET_INT` is a C `long` (64 bits on x86-64), an `ET_FLT` a `t_float`. A box's number atom
+  reaches expr as `atom_string`'s `%g` (`2.0` is the int 2, `16777217` the float 1.67772e+07); inside a symbol atom an
+  integer literal is an int unless `(int) strtof(s) != strtod(s)` (`atoif`). `$iN` is the inlet's float as a `long`
+  (x86's `cvttss2si`: LONG_MIN for a NaN or out of range); an inlet has one type (`$f1` with `$i1`: Pd's syntax error).
+* **Operators** (`EVAL`): `+ - * /` and the comparisons of two ints are `long` (wrapping), else float (the int converted);
+  `/` by a zero divisor gives 0 (Pd posts "divide by zero detected" once per box: a console post, not a print).
+  `% << >> & ^ | && ||` convert both operands to C `int` (a long's low 32 bits; a float truncated, INT_MIN out of range;
+  EVAL's int-with-float case converts the int to float first), giving an int for two int operands, else its float; `%`
+  by 0 gives 0, the shift count is masked to 5 bits, `&&` / `||` evaluate both sides. Unary `-` keeps the type, `!`
+  gives 0 / 1 in the operand's type, `~` of a float is `~(long) f`. Pd has no unary `+`.
+* **Floats compare as the fast-math build** (no parity test after `ucomiss`): a NaN is equal to anything (`==` 1, `!=`
+  0, false as a condition: `!`, `if`, a divisor), and `< > <= >=` with a NaN are 0.
+* **Functions** (`ex_funcs`): computed in double (`func((double) x)`) and returned as a float, except `int` / `abs` /
+  `min` / `max` (an int for int arguments; `min` / `max` are `x > y ? y : x` / `x > y ? x : y` on doubles) and
+  `isinf` / `isnan` / `finite`, which the fast-math build folds to the constants 0 / 0 / 1. `fact` is libpd's
+  vectorised float product (four lanes `{n, n-1, n-2, n-3}`, reduced as `(l0 * l2) * (l1 * l3)`, then the n % 4 left),
+  which differs from the sequential product for n = 15, 16, 18, 20, 21, 24, 26-30, 34. `if` evaluates one branch and
+  keeps its type. On the queue both branches are computed and one selected; an `if` whose branches have different types
+  is lowered only at the top of an expression (`PD_EXPR_IF_MIXED` elsewhere).
+* **Output** (`expr_bang`): expression n-1 is evaluated and output (outlet k = expression k), then expression n-2, which
+  sees what that output fed back into a cold inlet; an int is output as its `t_float`.
+* **Refused in the pd modes, each named, none naming hvcc**: `$s`, tables, strings, `=` stores, fexpr~'s variables
+  (`PD_EXPR_NOT_BUILT`, the parser's hvcc texts rewritten by `pdfold::pd_parse_err`), `drem` (`PD_EXPR_NO_DREM`: not in
+  Pd 0.56's table), unary `+` (`PD_EXPR_NO_UNARY_PLUS`), one inlet as `$f` and `$i` (`PD_EXPR_ONE_TYPE`), Pd's functions
+  the grammar does not parse (`random`, `hypot`, `mtof` and the acoustic functions, the string and table functions:
+  "unknown expr function"), and on the static fold an x86 `idiv` trap (`LONG_MIN / -1`, `INT_MIN % -1`; the queue
+  gives LONG_MIN and 0). The class check (`expr_box`, mode-free) passes a box that hvcc's typing or Pd's accepts;
+  `check_expr_boxes` checks it again in its patch's mode.
+* **Measured** (`ci/run.sh ctlexpr-pd`, a gated leg of `full`; `harness/plibpd.py --trace-list` against
+  `harness/baselines/ctlexpr-pd-<mode>.txt`): hvcc's 47 `tests/pd/control_expr` patches line-exact vs libpd in both
+  pd modes, 47 of 48 (47 run), from 37 at the parent (3 differed: test-finite, test-isinf, test-isnan, all three from
+  the fast-math isinf / isnan / finite; 7 were refused for an observable NaN); 24 of the 26 p139 probes (static and
+  queue) line-exact; the two `p139k_dz` rows differ only by Pd's divide-by-zero console post.
 
 ## 4. Migration plan (each step separately proven; B-OP3's gate everywhere)
 
