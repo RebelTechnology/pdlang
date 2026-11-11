@@ -42,7 +42,7 @@ patches have no `random` object (only `noise~`, already Pd's), so Pd's `random` 
 5. The `pipe` bound for FM II's swinger4 (a `pipe 0` behind a 1 ms metro): prove it or lift the 8-slot limit in pd
    modes (B77). Then re-measure FM II end to end. Done in cycle 125 (below).
 6. Pd's control `line` arithmetic (double, from the segment start) in pd modes, then re-measure FM I / III over
-   4 s and pin what is left (I after 2.0 s, the one-pole kernel rounding).
+   4 s and pin what is left (I after 2.0 s, the one-pole kernel rounding). Done in cycle 137 (below).
 
 Order: 1 first (largest, unblocks three patches); 2-5 together unblock FM II (2 and 3 are small, 4 and 5 medium);
 6 only matters for renders past 1 s.
@@ -157,3 +157,18 @@ in the `line~` ramps that drive tweetypie: tap `t_line1` (birds.pd's top-level `
 `t_vcfin+tw_ring`, `t_vcfin+tw_noq`), so it predates this fix; cycle 118 measured these taps inf at f61fa87e,
 before Pd's `metro` (cycle 118 w1-pdmetro) merged, so the messages into those `line~`s are the next place to
 look (not measured here). pdlang mode's extra 2-6 dB is osc-1word (tweetypie's osc~s; not measured here).
+
+## Cycle 137: cause 6 fixed (w1-pdline)
+
+Proposed fix 6 is built: in libpd and pdlang mode a control `line` is Pd's object (`src/control/pdctlline.rs`, the
+`__pd_line` queue primitive and a `__delay` clock); hvcc mode keeps hvcc's line.pd. Evidence and commands:
+`harness/evidence/pdline-cycle137/RESULTS.md`.
+
+- FascinationMachine III over 2.2 s, both pd modes: **inf at 22.05, 44.1, 48 and 96 kHz** (master: 14.67, 15.66,
+  25.23, 18.84 dB). The gate now has a 3 s FM III row (`FascinationMachineIII@3s`, inf in both baselines).
+- FascinationMachine I over 3 s (cause 7): inf at 48 and 44.1 kHz in both pd modes, on master and on the branch, so
+  the divergence after 2.0 s that cause 7 reports is not seen in today's fmpd.py renders (bench, no host events).
+  Not pinned further.
+- The driven OWL library rows move up: `Fascination_III` 114.45 dB -> inf and `messydelay` 145.40 -> 195.64 dB in
+  both pd modes; in pdlang mode the traces of `_Lich_Dual_sample_and_hold`, `addi_seq` and `FlynnsFrontier` become
+  line-exact.
