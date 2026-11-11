@@ -12,10 +12,9 @@
 //!   `args[i]` (a bang stores nothing), then outputs `evaluate(args)`; inlets 1.. store a float in
 //!   `args[inlet]` and output nothing; `args` start at 0.0f (`cExpr_init`).
 //!
-//! libpd / pdlang mode (operator decision K2: where Pd's rule is not built yet, the pd modes keep
-//! hvcc's): the same fold, inlets and C typing; only the multi-expression OUTLET order is Pd's
-//! (`expr_bang`: every expression evaluated first, then `outlet_float` from the last outlet to the
-//! first, outlet k = expression k). Pd's own expression semantics are D4 step 4.
+//! libpd / pdlang mode (cycle 139, w1-pdctlexpr, D4 step 4a): vanilla Pd's x_vexp semantics
+//! ([`crate::expr::pdfold`], docs/DESIGN-parser.md section 3.7) and Pd's `expr_bang` (expression n-1 evaluated and
+//! output first, outlet k = expression k); the same inlet rules. Cycle 136-138 kept hvcc's C typing there (K2).
 //!
 //! Refused on the static schedule (with its cause): a NaN result whose sign could be observed (as
 //! the control binops, BF-19).
