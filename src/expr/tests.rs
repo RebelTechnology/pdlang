@@ -438,3 +438,37 @@ fn the_pd_fexpr_profile_reads_history_variables_and_their_index() {
         .contains("`$x` / `$y`"));
     assert!(perr("$x", C).msg.contains("needs an inlet number"));
 }
+
+#[test]
+fn the_pd_fexpr_profile_refuses_x1_after_a_bare_y() {
+    // Cycle 143 (w3-fexprtype): Pd's lexer gives inlet 1 the type of a bare `$x` / `$y` unchecked and refuses a
+    // later `$x1` when it holds `$y`'s ("inlets can only have one type", x_vexp.c:1981-2007, 2074-2084), in text
+    // order across the box's expressions. harness/evidence/fexprtype-cycle143/RESULTS.md.
+    let f = Profile::PdFexpr;
+    for s in [
+        "$y[-3] * 0.2 + pow($x1 \\, 2)",
+        "$y[-1] + $x1",
+        "$y \\; $x1",
+        "$x1 + $y[-1] + $x1",
+        "$y[-1] + $x[-1] + $y[-2] * 0.5 + $x1",
+    ] {
+        let e = perr(s, f);
+        assert_eq!(e.msg, FEXPR_ONE_TYPE, "{:?}", s);
+        // The position is the refused `$x1`.
+        let at = e.render();
+        assert!(at.contains(EXPR_AT), "{:?}: {}", s, at);
+    }
+    // Pd accepts these: `$x1` before a bare `$y`, a bare `$x` (it resets inlet 1's type) or `$y1` / `$x2`.
+    for s in [
+        "$x1 * 0.5 + $y[-3] * 0.2",
+        "$x[-1] + $y1[-1]",
+        "$y[-1]",
+        "$y[-1] + $x[-1] + $x1",
+        "$y1[-1] + $x1",
+        "$y[-1] + $x2",
+        "$x1 + $y[-1] \\; $y2 + $x2",
+        "$x[-2] - $x1[0]",
+    ] {
+        assert!(p(s, f).is_ok(), "{:?}: {:?}", s, p(s, f).err());
+    }
+}

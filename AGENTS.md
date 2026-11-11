@@ -118,3 +118,6 @@ Tests, probes and evidence:
 - A static-path probe needs an idle `[r pin]` and a `[*~ 0]` carrier (template: `harness/evidence/pdmtof-cycle127/gen_probes.py`).
   A loadbang-only `line -> sig~` probe is refused by the static route although the queue builds it: an idle `[r pin]` sends it to the queue.
 - A `docs/STATUS.md` row fits 160 characters.
+- A unit test's expected value for a libm call the JIT makes is the image's glibc value, pinned as bits: Rust's own
+  `f32` / `f64` maths (e.g. `cbrt`) is not glibc's and can differ by an ulp (`src/slice0/fexpr_pd_cycle142_tests.rs`,
+  `each_sample_is_typed_as_pds_control_expr`).
