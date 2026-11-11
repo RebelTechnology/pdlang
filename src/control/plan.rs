@@ -99,6 +99,9 @@ impl ControlPlan {
         // Cycle 136 (w1-ctlexpr): every control `expr` box parses, type-checks and is connected
         // within its inlets / outlets (its diagnostics come first, whatever path takes the patch).
         check_expr_boxes(patch)?;
+        // Cycle 138 (w2-pdctlfix, B105): libpd / pdlang mode refuses the Pd clock units it does not model (a
+        // creation tempo / unit other than 1 ms, a `tempo` message) on every path, before any path drops them.
+        check_pd_clock_units(patch)?;
         // Cycle 62 (B72 = B-OP3 S5): the signal sub-patch shapes S5 does not lower, each with its cause.
         check_sig_subpatch(patch)?;
         // Cycle 53: a sub-patch `inlet~` the front end kept (pdparse::splice_child): a message into
@@ -1456,4 +1459,183 @@ pub(super) fn pd_bind_serial(patch: &Patch, i: usize) -> usize {
         _ => i,
     };
     patch.nesting.get(&i).map(|(_, s)| *s).unwrap_or(i)
+}
+
+/// Cycle 138 (w2-pdctlfix, B105 A): a libpd / pdlang-mode `delay` / `metro` / `timer` whose creation tempo and unit
+/// give a clock unit other than 1 ms. Pd's `delay_new` / `metro_new` / `timer_new` call `parsetimeunits` and
+/// `clock_setunit` when the tempo arg is not 0 (libpd.a x_time.o, `harness/evidence/pdctlfix-cycle138/dis/`); pdlang's
+/// clocks count milliseconds only, so a unit of seconds, minutes, samples, `per...` or a tempo other than 1 would be
+/// dropped silently.
+pub const PD_CLOCK_UNIT_REFUSAL: &str =
+    "a creation tempo / time unit other than 1 millisecond (Pd's time units, \
+     `parsetimeunits` / `clock_setunit`) is not supported in libpd / pdlang mode";
+
+/// Cycle 138 (w2-pdctlfix, B105 B): a libpd / pdlang-mode `tempo` message (Pd's `delay_tempo` / `metro_tempo` /
+/// `timer_tempo`: a run-time clock unit, `clock_setunit`, which rescales a pending timeout). pdlang's clocks have no
+/// unit, so the message would act as a bang (delay.pd's / the pd metro's default arm).
+pub const PD_TEMPO_METHOD_REFUSAL: &str =
+    "a `tempo` message (Pd's run-time time units, `clock_setunit`) is not \
+     supported in libpd / pdlang mode";
+
+/// Cycle 138 (w2-pdctlfix, B105 C): a fed libpd / pdlang-mode `tgl` with the init flag, saved on, and a nonzero value
+/// other than 1. `lower_iemgui_init` (desugar.rs) inlines such a tgl as tgl.pd's `[f 0]` -> `[== 0]`, which toggles
+/// between 0 and 1, not Pd's nonzero.
+pub const PD_TGL_INIT_NONZERO_REFUSAL: &str =
+    "a fed `tgl` with the init flag, saved on, and a nonzero value other \
+     than 1 is not supported in libpd / pdlang mode (the init lowering toggles 0 / 1)";
+
+/// The Pd classes with a clock unit (`tempo` method or creation units) or, for `pipe`, a clock fed by messages:
+/// a `tempo` message into any of them is refused in the pd modes (Pd's `pipe` has no `tempo` method: an error,
+/// the message is dropped; pdlang's pipe_list would read it as a list).
+const PD_CLOCK_CLASSES: [&str; 5] = ["delay", "del", "metro", "timer", "pipe"];
+
+/// Cycle 138 (w2-pdctlfix, B105 A/B/C): the libpd / pdlang-mode plan-time checks of Pd's clock units and tgl's init
+/// nonzero (every control path passes `build_on_stack`). hvcc mode: no check (C3).
+pub(super) fn check_pd_clock_units(patch: &Patch) -> Result<(), String> {
+    if !patch.compat.follows_pd() {
+        return Ok(());
+    }
+    // (A) creation units: `delay T tempo unit`, `metro T tempo unit`, `timer tempo unit`.
+    for n in patch.nodes.iter().filter(|n| n.kind == NodeKind::Object) {
+        let at = match n.name.as_str() {
+            "delay" | "del" | "metro" => 1,
+            "timer" => 0,
+            _ => continue,
+        };
+        pd_creation_unit_ok(n, at)?;
+    }
+    // (B) a `tempo` message box.
+    let clocks: Vec<&Node> = patch
+        .nodes
+        .iter()
+        .filter(|n| n.kind == NodeKind::Object && PD_CLOCK_CLASSES.contains(&n.name.as_str()))
+        .collect();
+    if let Some(first) = clocks.first() {
+        for n in patch
+            .nodes
+            .iter()
+            .filter(|n| n.kind == NodeKind::Placeholder && n.name == "msg")
+        {
+            if !msg_sends_tempo(n) {
+                continue;
+            }
+            let direct = patch.edges.iter().find_map(|e| {
+                (e.src_node == n.index)
+                    .then(|| clocks.iter().find(|c| c.index == e.dst_node))
+                    .flatten()
+            });
+            let why = match direct {
+                Some(c) => format!("{}: this message box sends it to `{}`", PD_TEMPO_METHOD_REFUSAL, c.name),
+                None => format!(
+                    "{}: this message box sends it and the patch holds a `{}` (where the message goes is not \
+                     traced: every `tempo` message box is refused in a patch with a delay / metro / timer / pipe)",
+                    PD_TEMPO_METHOD_REFUSAL, first.name
+                ),
+            };
+            return Err(cerr(n, &why));
+        }
+    }
+    // (C) a fed init-on tgl with a nonzero other than 1.
+    for n in patch
+        .nodes
+        .iter()
+        .filter(|n| n.kind == NodeKind::Object && n.name == "tgl")
+    {
+        let on = matches!(iemgui_init_value(n), Some(v) if v != 0.0);
+        if on && pd_tgl_nonzero(n) != 1.0 && patch.edges.iter().any(|e| e.dst_node == n.index) {
+            return Err(cerr(n, PD_TGL_INIT_NONZERO_REFUSAL));
+        }
+    }
+    Ok(())
+}
+
+/// `delay_new` / `metro_new` / `timer_new` + `parsetimeunits` (x_time.o): the clock unit is 1 ms when the tempo arg
+/// (index `at`) is missing or 0, or when the unit is `msec` / `millisecond` (Pd's names; `ms` too, which Pd reports
+/// as an unknown unit and then uses 1 ms) and the tempo is 1 or <= 0 (`parsetimeunits` makes an amount <= 0 into 1).
+/// A symbol tempo or a float unit is Pd's "bad arguments" (the object is not created).
+fn pd_creation_unit_ok(n: &Node, at: usize) -> Result<(), String> {
+    let tempo = match n.args.get(at) {
+        None => return Ok(()),
+        Some(Arg::Num(t)) => *t as f32,
+        Some(Arg::Sym(_)) => {
+            return Err(cerr(
+                n,
+                &format!(
+                    "`{}` creation arg {} (the tempo) is not a number: vanilla Pd does not create the object \
+                     (bad arguments)",
+                    n.name,
+                    at + 1
+                ),
+            ))
+        }
+    };
+    if tempo == 0.0 {
+        return Ok(());
+    }
+    let unit = match n.args.get(at + 1) {
+        Some(Arg::Sym(s)) => s.as_str(),
+        Some(Arg::Num(_)) => {
+            return Err(cerr(
+                n,
+                &format!(
+                    "`{}` creation arg {} (the time unit) is not a symbol: vanilla Pd does not create the object \
+                     (bad arguments)",
+                    n.name,
+                    at + 2
+                ),
+            ))
+        }
+        None => "",
+    };
+    let amount = if tempo > 0.0 { tempo } else { 1.0 };
+    let ok = unit == "ms" || (matches!(unit, "msec" | "millisecond") && amount == 1.0);
+    if ok {
+        return Ok(());
+    }
+    Err(cerr(
+        n,
+        &format!(
+            "{}: `{} {}{}{}`",
+            PD_CLOCK_UNIT_REFUSAL,
+            n.name,
+            n.args
+                .iter()
+                .take(at)
+                .map(|a| format!("{} ", arg_text(a)))
+                .collect::<String>(),
+            arg_text(&Arg::Num(tempo as f64)),
+            if unit.is_empty() {
+                " (no unit)".to_string()
+            } else {
+                format!(" {}", unit)
+            }
+        ),
+    ))
+}
+
+fn arg_text(a: &Arg) -> String {
+    match a {
+        Arg::Num(v) => format!("{}", *v as f32),
+        Arg::Sym(s) => s.clone(),
+    }
+}
+
+/// A message box one of whose messages (at the start of the box, after a `\,`, or after a `\;` and its receiver
+/// name) starts with `tempo`. The box's raw tokens are read (split_msg reads a leading `\;` part as local).
+fn msg_sends_tempo(n: &Node) -> bool {
+    let mut start = true;
+    let mut recv = false;
+    for t in &n.body {
+        match t.as_str() {
+            "\\," => start = true,
+            "\\;" => recv = true,
+            _ if recv => {
+                recv = false;
+                start = true;
+            }
+            "tempo" if start => return true,
+            _ => start = false,
+        }
+    }
+    false
 }
