@@ -154,7 +154,11 @@ fn a_metro_or_del_patch_takes_the_queue() {
     let metro = "#X obj 30 20 loadbang;\n#X obj 30 50 metro 10;\n#X obj 30 90 expr $f1 + 1;\n\
                  #X obj 30 130 print;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
     let del = metro.replace("metro 10", "del 10");
-    for t in [metro.to_string(), del] {
+    // probes/p138c_bus.pd: a loadbang message through a bus (`s` / `r`) into the expr.
+    let bus = "#X obj 30 20 loadbang;\n#X msg 30 50 3;\n#X obj 30 80 s qx138;\n#X obj 200 20 r qx138;\n\
+               #X obj 200 60 expr $f1 * $f1 - 1;\n#X obj 200 100 print bus;\n#X connect 0 0 1 0;\n\
+               #X connect 1 0 2 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n";
+    for t in [metro.to_string(), del, bus.to_string()] {
         let plan = ControlPlan::build(&pt(&t, CompatMode::Hvcc))
             .unwrap()
             .unwrap();
@@ -223,8 +227,9 @@ fn a_constant_undefined_operand_is_refused_on_the_queue() {
     assert!(check_rt(&ex("$f1 + (2147483647 + 1)")).is_err());
     assert!(check_rt(&ex("$f1 + int(3e9)")).is_err());
     assert!(check_rt(&ex("$i1 / $i2 + log(-1)")).is_ok());
-    assert!(check_rt(&ex("$f1 / 0")).is_ok()); // a float division by zero is defined (IEEE)
-                                               // On the queue: the refusal names the queue and the construct.
+    // A float division by zero is defined (IEEE).
+    assert!(check_rt(&ex("$f1 / 0")).is_ok());
+    // On the queue: the refusal names the queue and the construct.
     let metro = "#X obj 30 20 loadbang;\n#X obj 30 50 metro 10;\n#X obj 30 90 expr $i1 / 0;\n\
                  #X obj 30 130 print;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
     let e = build_queue(&pt(metro, CompatMode::Hvcc)).unwrap_err();
