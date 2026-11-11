@@ -1168,7 +1168,8 @@ cyclone () {
 # p136a-d probes and the negative n136 (Pd's outlet order, which hvcc mode must not give). 45 rows.
 # Cycle 138 (w1-qexpr, D4 step 3): + the 8 p138 probes of an `expr` on the run-time control queue (driven by `metro`,
 # `del`, a bus; every inlet kind, a multi-expression box, `if` / `&&` / `||`, C typing, an outlet fed back into a cold
-# inlet between the split objects). 53 rows.
+# inlet between the split objects). 53 rows. Cycle 143 (w1-exprnan, C1's NaN rule): the 7 NaN vectors join the supported
+# vectors (47 supported, 1 left out): 60 rows.
 CTLEXPR_LISTS=("$HARNESS/evidence/ctlexpr-cycle136/ctlvec-probes.txt" "$HARNESS/evidence/qexpr-cycle138/ctlvec-probes.txt")
 ctlexpr_run () {
   local bin="$1" t0 rc f probes=()
@@ -1180,7 +1181,7 @@ ctlexpr_run () {
     # shellcheck disable=SC2207
     probes+=($(cat "$f"))
   done
-  say "ctlexpr: harness/control_vectors.py --suite control_expr --pdlang (40 hvcc test_control_expr vectors + 12 probes + 1 negative)"
+  say "ctlexpr: harness/control_vectors.py --suite control_expr --pdlang (47 hvcc test_control_expr vectors + 12 probes + 1 negative)"
   python3 "$HARNESS/control_vectors.py" --pdlang "$bin" --jobs 4 --scratch "$KIROCREW_SCRATCH/pdlang_ctlvec_ctlexpr" "${probes[@]}" "$@"
   rc=$?
   echo "ctlexpr wall time: $(( $(date +%s) - t0 )) s"
@@ -1207,6 +1208,7 @@ ctlexpr () {
 # ctlexpr, plus w2-sigexpr's p137 probes and the negative p137_neg_reversed (control expr's reversed outlet order,
 # which expr~ must not give). 48 rows. Cycle 138 (w1-qexpr, D4 step 3): test_isnan joins the supported vectors (its
 # `expr log(-1)` fired from a `del` is lowered on the run-time control queue): 44 supported, 6 left out, 49 rows.
+# Cycle 143 (w1-exprnan, C1's NaN rule): the 4 oracle-blocked NaN vectors join them: 48 supported, 2 left out, 53 rows.
 SIGEXPR_LISTS=("$HARNESS/evidence/sigexpr-cycle137/sigvec-probes.txt")
 sigexpr_run () {
   local bin="$1" t0 rc f probes=()
@@ -1218,7 +1220,7 @@ sigexpr_run () {
     # shellcheck disable=SC2207
     probes+=($(cat "$f"))
   done
-  say "sigexpr: harness/control_vectors.py --suite signal_expr --pdlang (44 hvcc test_signal_expr vectors + 4 probes + 1 negative)"
+  say "sigexpr: harness/control_vectors.py --suite signal_expr --pdlang (48 hvcc test_signal_expr vectors + 4 probes + 1 negative)"
   python3 "$HARNESS/control_vectors.py" --pdlang "$bin" --jobs 4 --scratch "$KIROCREW_SCRATCH/pdlang_ctlvec_sigexpr" "${probes[@]}" "$@"
   rc=$?
   echo "sigexpr wall time: $(( $(date +%s) - t0 )) s"

@@ -281,6 +281,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `expr~` in libpd / pdlang mode: `$f` / `$i` inlets, a message into an inlet, `$s`, tables, `drem`, Pd's functions hvcc lacks | refused |
 | `fexpr~` as Pd's x_vexp: per sample in box order, control `expr` typing, `$x` / `$y` history across blocks, float libm | PASS |
 | `fexpr~` in libpd / pdlang mode: a non-constant, fractional or out-of-range index, `$y` past the last expression, `$f` / `$i`, messages | refused |
+| `fexpr~` in libpd / pdlang mode: `$x1` after a bare `$y`, refused as vanilla Pd refuses it ("inlets can only have one type") | PASS |
 
 ## Rollup
 
@@ -298,6 +299,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | hvcc verbatim `tests/test_signal_expr.py` vectors passing native + wasm (trace) | 48 of 50 (48 run) |
 | hvcc `tests/pd/control_expr` vectors line-exact vs libpd in libpd and pdlang mode (trace) | 47 of 48 (47 run) |
 | hvcc `tests/pd/signal_expr` vectors line-exact vs libpd in libpd and pdlang mode (trace) | 45 of 50 (48 run) |
+| hvcc `tests/pd/control_expr` vectors >= 90 dB by value vs libpd in libpd and pdlang mode (trace, D116) | 47 of 48 (47 run) |
+| hvcc `tests/pd/signal_expr` vectors >= 90 dB by value vs libpd in libpd and pdlang mode (trace, D116) | 48 of 50 (48 run) |
 | hvcc verbatim `tests/pd/signal/*.pd` passing native + wasm | 12 |
 | hvcc verbatim `tests/pd/speed/*.pd` passing native + wasm (audio) | 9 of 10 |
 | OwlProgram patches passing native + wasm (audio + trace) | 3 |
