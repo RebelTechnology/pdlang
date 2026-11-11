@@ -1464,10 +1464,10 @@ fn build_queue_with(
     })
 }
 
-/// Cycle 126 (w1-pdoscmsg): whether a queue-driven `osc~` carries Pd's whole 2^-43-cycle step, i.e.
-/// libpd mode (pdlang mode's `osc-1word` has no low bits; hvcc mode has none either).
+/// Cycle 126 (w1-pdoscmsg): whether a queue-driven `osc~` carries Pd's whole 2^-43-cycle step: libpd
+/// mode and (cycle 135, K6: a message-driven `osc~` is exact) pdlang mode; hvcc mode has no low bits.
 fn pd_osc_lo_mode(patch: &Patch) -> bool {
-    patch.compat.follows_pd() && !patch.compat.deviates("osc-1word")
+    patch.compat.follows_pd()
 }
 
 /// Cycle 73 (w1-fm9): the control tables of a queue patch by name ([`table_defs`]; only when the patch uses

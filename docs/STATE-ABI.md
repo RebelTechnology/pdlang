@@ -540,7 +540,8 @@ and `q_hcnt` still bounds them (the
 `pdqueue_cycle122_tests::host_limit_and_pool_reuse`). libpd / pdlang mode's direct insert is `pdlang_q_ins` at Pd's
 time `A + 14112 * max(0, delay_ms)`; the limits (1-4 floats or a bang, 256 pending, the host receivers) are unchanged.
 pdlang mode (cycle 123) inserts at the sample-clock time `A + units(max((float)delay_ms, 0) * per)` ("libpd mode: the
-run-time queue" below, its pdlang-mode item); the API and its limits are the same.
+run-time queue" below, its pdlang-mode item; cycle 135: `units(max((float)delay_ms, 0))`, the exact ms); the API and its
+limits are the same.
 
 **pdlang mode: sample accuracy for host messages only (operator decision K4; cycle 124, B115 part 2b-ii, and cycle
 129, B122; the `sample-clock` deviation).** A host message is sample-accurate: it is set at the sample-clock time of
@@ -548,7 +549,7 @@ the next sample to be processed plus its delay, `now + units(max((float)delay_ms
 processed so far), and is delivered at its own sample. A host stamps a message with its position k in the buffer being
 processed (the sample a control event belongs to) by sending it after that `pdlang_process` returns with `delay_ms = k *
 1000 / sr` (k samples in ms, as a double): it takes effect at offset k of the next buffer, exactly (the 1/128-sample
-slack absorbs the f32 rounding of `delay_ms * per`). The latency is fixed, one buffer: samples are computed up to
+slack absorbs the f32 rounding of `delay_ms * per`; cycle 135: of the f32 `delay_ms`). The latency is fixed, one buffer: samples are computed up to
 offset k without the message, the message is delivered, processing goes on to the next message's offset or the
 buffer's end. Messages at one offset keep their send order. `delay_ms = 0` is offset 0 (the next buffer's first
 sample). Everything the patch schedules itself (`del`, `metro`, `pipe`, `line`, feedback loops, the static schedule)
@@ -911,7 +912,9 @@ control plan is the cycle-35 static schedule with at least one `del` dispatch (D
   (i64, `per = (float)sr / 1000`, the queue's `units`), orders the ranks by `(s, parent rank, dfs)` with the unrolled
   selection hvcc mode uses on its sample stamps (Pd's order), and stores each rank's tick start `(s >> 30) << 6` in
   `ctl_sts` (cycle 124 stored its own sample `(s + 2^17) >> 24`); `pdlang_process` delivers with hvcc mode's compare
-  `ctl_sts[ev] <= now`. The ctx is hvcc mode's size (2 x D words for 4g / 4h). `line~` keeps rule L (Pd's block
+  `ctl_sts[ev] <= now`. Cycle 135: `s = s(parent) + units(max(ms, 0))` (the exact ms, compile-time constants) and the
+  tick start `64 * n`, `n` the tick holding `s` on Pd's binary32 tick (`control::SClockTick::holding`: two i64
+  divisions per rank in `pdlang_init`). The ctx is hvcc mode's size (2 x D words for 4g / 4h). `line~` keeps rule L (Pd's block
   ramp). Unit test `pdsample_cycle124_tests::static_schedule_at_its_tick_start`.
 
 ## libpd mode (`-fcompat=libpd`): the run-time queue on Pd's 64-sample tick (cycle 106, B105 step 3 part 2)
@@ -983,6 +986,19 @@ with `-fcompat=libpd` (`QueuePlan::pd`) changes; hvcc mode keeps the 4r layout a
   `pdlang_q_ins`, one `__aeabi_d2f` in `pdlang_send_message`). Range: 2^39 samples (132 days at 48 kHz); a single delay
   of 2^32 samples or more (24.9 h at 48 kHz) saturates. The deviation `sample-clock` (docs/DESIGN-compat.md); measured:
   `harness/evidence/pdclock-cycle123/RESULTS.md`. `libpd` mode keeps Pd's f64 time exactly (IR identical).
+- **pdlang mode since cycle 135 (w2-sclk441, K4): the clock counts Pd's own time.** A time is an i64 count of 2^-16
+  Pd time units (`control::SClock`, 14112 << 16 per ms), so a delay is exact; the pd words grow from 8 to 12 (16 more
+  ctx bytes for a pdlang-mode queue plan; libpd mode unchanged): the `TPT` slot holds Pd's tick (libpd mode's
+  binary32 `TPT` times 2^16) as an i64, then word 8 `us = (14112000 << 16) / sr` (u32, the units per sample), word 9
+  the tick's 32 fraction bits below the unit, word 10 `A`'s own 32 fraction bits, word 11 a pad (all set by
+  `pdlang_init`; `TPT` in f64 there). A delay word holds its f32 ms again, as in libpd mode (a `SetSamples` converts
+  as libpd mode does). Per scheduled message, f32 and integer only: `w = fptoui.sat.i32(ms)`, `y = (ms - (float)w) *
+  2^21`, `w2 = fptoui.sat.i32(y)`, `f = fptoui.sat.i32((y - (float)w2) * 441 + 0.5)`, `units = w * (14112 << 16) + w2 *
+  441 + f` (exact for any ms with at most 21 fraction bits). A host message is at `A - (-now & 63) * us + units(...)`;
+  at a tick start `A += TPT` with the carry of word 10; a host message is due when `s + (us >> 7) < A - (63 - (now &
+  63)) * us`; a `print` / host output reports `(cur + (us >> 7)) / us` (an i64 division); `timer` reads `(float)(cur -
+  start) / (float)(14112 << 16)`. Range: 2^63 units = 115 days; a delay of 2^32 ms or more saturates. Measured:
+  `harness/evidence/sclk441-cycle135/RESULTS.md`.
 
 ## libpd / pdlang mode: raw filter scalars and queue-driven `biquad~` coefficients (cycle 134)
 

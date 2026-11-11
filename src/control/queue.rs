@@ -363,68 +363,129 @@ pub struct QueuePlan {
     pub pd_osc_lo: bool,
 }
 
-/// Cycle 123 (B115 part 2b-i): pdlang mode's queue clock. A time is an i64 count of `2^-frac_bits` samples. A delay
-/// of `ms` is the f32 sample count `x = max(ms, 0) * per` (`per = (float)sr / 1000`, set at init) converted by
-/// [`sclock_units`]; the tick end `A` grows by `64 << frac_bits` per tick, so the tick delivery is Pd's (every node
-/// with `s < A` at the tick start, FIFO on equal times).
+/// Cycle 123 (B115 part 2b-i): pdlang mode's queue clock, an i64 time with no f64 arithmetic. Cycle 135 (w2-sclk441,
+/// K4): the unit is `2^-frac_bits` of Pd's own time unit (`m_sched.c`: [`super::PD_UNITS_PER_MS`] = 14112 per ms), so
+/// a delay of `ms` is exact ([`sclock_units`]: `ms * (14112 << frac_bits)` from the f32's integer and fraction parts),
+/// and so is a sample at every rate that divides `14112000 << frac_bits` (22.05, 44.1, 48, 88.2, 96 kHz and more):
+/// `us` units ([`sclock_us`], set at init from the run-time sr). The tick end `A` grows by `64 * us` per tick, so the
+/// tick delivery is Pd's (every node with `s < A` at the tick start, FIFO on equal times) and two Pd times that are
+/// equal stay equal. (Cycles 123-134 counted `2^-24` samples from the f32 `ms * ((float)sr / 1000)`, inexact at
+/// 44.1 kHz: harness/evidence/sclk441-cycle135/RESULTS.md.)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SClock {
-    /// Fraction bits kept below the sample (0 = whole samples).
+    /// Fraction bits kept below Pd's time unit.
     pub frac_bits: u32,
-    /// Round the last unit to nearest (half up) instead of truncating.
-    pub round: bool,
 }
 
-/// Cycle 123: the clock rule pdlang mode builds, chosen by measurement (harness/evidence/pdclock-cycle123/RESULTS.md):
-/// 24 fraction bits, the last unit rounded to nearest. Of the rules measured it moves the fewest pdlang-mode rows
-/// against master (1 of 1495: `timer` readings 1 ulp off; whole samples, truncated or rounded, move 10). An i64 of
-/// 2^-24 samples spans 2^39 samples (132 days at 48 kHz) and keeps each time's two words.
+/// Cycle 123: the clock rule pdlang mode builds. Cycle 135: 16 fraction bits below Pd's unit (a ms is `441 << 21`
+/// units, exact in f32), so an f32 ms with at most 21 fraction bits converts exactly; an i64 spans 2^63 / (14112 <<
+/// 16) ms = 115 days.
 pub const fn sclock_rule() -> SClock {
-    SClock {
-        frac_bits: 24,
-        round: true,
+    SClock { frac_bits: 16 }
+}
+
+/// Cycle 135: Pd's time units per second (`TIMEUNITPERSECOND`, `32 * 441000`).
+pub const PD_UNITS_PER_SEC: u64 = 14_112_000;
+
+/// Cycle 135: the clock units of one ms, `14112 << k` (= `441 << (k + 5)`).
+pub const fn sclock_ms_unit(c: SClock) -> i64 {
+    14112i64 << c.frac_bits
+}
+
+/// Cycle 135: the clock units of one sample at `sr`, `(14112000 << k) / (u32) sr` (integer division, at init; exact at
+/// every rate dividing `14112000 << k`), clamped to `1..=u32::MAX` (it is stored in a 32-bit word): a host message's
+/// offset and a print's sample. (Pd's tick is not `64 * us`: [`sclock_tick`].)
+pub fn sclock_us(sr: f64, c: SClock) -> i64 {
+    let s = (sr as u32).max(1) as u64;
+    ((PD_UNITS_PER_SEC << c.frac_bits) / s).clamp(1, u32::MAX as u64) as i64
+}
+
+/// Cycle 135: Pd's tick length in clock units, libpd mode's [`super::pd_tpt`] (`m_sched.c`: `(double)((float)64 /
+/// (float)sr) * 14112000`, a binary32 quotient, so a hair off `64 * 14112000 / sr`: 20479.9996 units at 44.1 kHz)
+/// times `2^k`, as an integer part and 32 more fraction bits. The tick end grows by it per tick with a carry
+/// ([`SClockTick::advance`]), so after `n` ticks it is `n * T` to 2^-32 units (Pd adds `TPT` in f64), with no f64 per
+/// tick. Computed once at init (f64 there, as libpd mode's `TPT`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SClockTick {
+    /// `floor(T)`, clock units.
+    pub int: i64,
+    /// `floor((T - floor(T)) * 2^32)`.
+    pub frac: u32,
+}
+
+pub fn sclock_tick(sr: f64, c: SClock) -> SClockTick {
+    let t = super::pd_tpt(sr) * (1u64 << c.frac_bits) as f64;
+    let int = t as i64;
+    let frac = ((t - int as f64) * 4294967296.0) as u32;
+    SClockTick { int, frac }
+}
+
+impl SClockTick {
+    /// One tick: `(a, f) += (int, frac)` with the carry of the 32-bit fraction `f`.
+    pub fn advance(self, a: i64, f: u32) -> (i64, u32) {
+        let (f2, carry) = f.overflowing_add(self.frac);
+        (a + self.int + carry as i64, f2)
+    }
+
+    /// The end of tick `n - 1` (the start of tick `n`): `n * int + floor(n * frac / 2^32)`, what `n` advances from 0
+    /// give (n < 2^32).
+    pub fn end(self, n: u64) -> i64 {
+        n as i64 * self.int + ((n * self.frac as u64) >> 32) as i64
+    }
+
+    /// The tick that holds time `s >= 0`: the largest `n` with `end(n) <= s` (n < `int`, about 2^30 ticks at 44.1
+    /// kHz, 7.5 days).
+    pub fn holding(self, s: i64) -> u64 {
+        let n = (s / (self.int + 1)) as u64;
+        if self.end(n + 1) <= s {
+            n + 1
+        } else {
+            n
+        }
     }
 }
 
-/// Cycle 123: [`SClock`]'s conversion of a non-negative f32 sample count `x` (NaN -> 0) to clock units, as the IR
-/// computes it: `w = fptoui.sat.i32(x)`, `f = fptoui.sat.i32((x - (float)w) * 2^k + r)` (`r` 0.5 when rounding, else
-/// 0; skipped for whole samples without rounding), `(w << k) + f`. Delays of 2^32 samples or more (24.9 h at 48 kHz)
-/// saturate.
+/// Cycle 123: [`SClock`]'s conversion of a delay. Cycle 135: the clock units of a non-negative f32 ms `x` (NaN -> 0),
+/// `x * (14112 << k)` rounded to the unit, as the IR computes it with f32 and integer instructions only: `w =
+/// fptoui.sat.i32(x)`, `y = (x - (float)w) * 2^(k + 5)` (both exact), `w2 = fptoui.sat.i32(y)`, `f =
+/// fptoui.sat.i32((y - (float)w2) * 441 + 0.5)`, `w * (14112 << k) + w2 * 441 + f`. Exact unless `x` has more than
+/// `k + 5` fraction bits (then within half a unit). Delays of 2^32 ms or more (49.7 days) saturate.
 pub fn sclock_units(x: f32, c: SClock) -> i64 {
     let w = x as u32;
-    let f = if c.frac_bits == 0 && !c.round {
-        0
-    } else {
-        let rem = x - w as f32;
-        let r = if c.round { 0.5f32 } else { 0.0 };
-        (rem * (1u64 << c.frac_bits) as f32 + r) as u32
-    };
-    ((w as i64) << c.frac_bits) + f as i64
+    let y = (x - w as f32) * (1u64 << (c.frac_bits + 5)) as f32;
+    let w2 = y as u32;
+    let f = ((y - w2 as f32) * 441.0 + 0.5) as u32;
+    (w as i64) * sclock_ms_unit(c) + (w2 as i64) * 441 + f as i64
 }
 
 /// Cycle 123: the slack a pdlang-mode `print` adds before taking the sample of a clock time, rule P's
-/// [`super::PD_PRINT_EPS`] (1/128 sample) in clock units (0 below 7 fraction bits), so that a time a hair below a whole
-/// sample (the f32 rounding of `ms * per`) reports that sample, as Pd's own print time does.
-pub fn sclock_print_eps(c: SClock) -> i64 {
-    (1i64 << c.frac_bits) >> 7
+/// [`super::PD_PRINT_EPS`] (1/128 sample): cycle 135, `us >> 7` clock units.
+pub fn sclock_print_eps(us: i64) -> i64 {
+    us >> 7
+}
+
+/// Cycle 135: the sample a `print` / host output reports for clock time `s`, `(u32)((s + eps) / us)` (rule P).
+pub fn sclock_sample(s: i64, us: i64) -> u32 {
+    ((s + sclock_print_eps(us)) / us) as u32
+}
+
+/// Cycle 135: `timer`'s reading of a clock difference `d`, `(float)d / (float)(14112 << k)` in f32 (Pd: `(float)(d /
+/// 14112)` in double; equal when `d` holds at most 24 significant bits, e.g. any whole or dyadic ms).
+pub fn sclock_timer_ms(d: i64, c: SClock) -> f32 {
+    d as f32 / sclock_ms_unit(c) as f32
 }
 
 /// Cycle 129 (B122, K4): the clock time of the start of sample `now` (the samples processed so far, between process
-/// calls) from the tick end `a`: `a - ((-now & 63) << k)`. At a tick start not yet opened `a` is `now`'s own time;
+/// calls) from the tick end `a`: `a - (-now & 63) * us`. At a tick start not yet opened `a` is `now`'s own time;
 /// inside a tick `a` is that tick's end. (`now` wraps at 2^32, a multiple of 64, so `now & 63` stays right.)
-pub fn sclock_now(a: i64, now: u32, c: SClock) -> i64 {
-    a - ((now.wrapping_neg() & 63) as i64) * (1i64 << c.frac_bits)
+pub fn sclock_now(a: i64, now: u32, us: i64) -> i64 {
+    a - ((now.wrapping_neg() & 63) as i64) * us
 }
 
 /// Cycle 129 (B122, K4): the clock time of the end of sample `now` during the tick whose end is `a` (the tick has
-/// been opened): `a - ((63 - (now & 63)) << k)`. A host message is due at `now` when `s + eps` is below it.
-pub fn sclock_sample_end(a: i64, now: u32, c: SClock) -> i64 {
-    a - ((63 - (now & 63)) as i64) * (1i64 << c.frac_bits)
-}
-
-/// Cycle 123: `per`, the f32 samples per ms of [`SClock`] (`(float)sr / 1000`).
-pub fn sclock_per(sr: f64) -> f32 {
-    sr as f32 / 1000.0
+/// been opened): `a - (63 - (now & 63)) * us`. A host message is due at `now` when `s + eps` is below it.
+pub fn sclock_sample_end(a: i64, now: u32, us: i64) -> i64 {
+    a - ((63 - (now & 63)) as i64) * us
 }
 
 /// hvcc's `cBinop_perform_op` for every op the run-time dispatch evaluates (quotes queueops-cycle60 [B1],
@@ -802,11 +863,15 @@ pub(super) struct QMachine<'a> {
     pcur: f64,
     /// Cycle 106: an optional per-sample trace of one cell (after the sample's deliveries), for the unit tests.
     trace: Option<(usize, Vec<f32>)>,
-    /// Cycle 123 ([`QueuePlan::sclock`]): the sample clock's rule and `per` ([`sclock_per`]). With it every pd time
-    /// above (`ps`, `pmin`, `pa`, `ptpt`, `pcur`) is an integer count of clock units held exactly in the f64 (tests stay
-    /// far below 2^53), and `pms` holds each delay's f32 samples `max(ms, 0) * per` instead of its ms.
+    /// Cycle 123 ([`QueuePlan::sclock`]): the sample clock's rule. With it every pd time above (`ps`, `pmin`, `pa`,
+    /// `ptpt`, `pcur`) is an integer count of clock units held exactly in the f64 (exact below 2^53 units, 2.7 hours;
+    /// tests stay below). Cycle 135: `pms` holds each delay's ms as in libpd mode (cycles 123-134: its f32 samples).
     sc: Option<SClock>,
-    per: f32,
+    /// Cycle 135: the clock units per sample ([`sclock_us`]), Pd's tick ([`sclock_tick`]) and the tick end's 32 fraction
+    /// bits below the unit (`pa` holds the units).
+    us: i64,
+    ptk: SClockTick,
+    pfrac: u32,
 }
 
 /// Cycle 106 (pd mode): a delay's ms as the IR holds it: `max(ms, 0)` (`llvm.maxnum`: NaN -> 0), as Pd's
@@ -850,15 +915,14 @@ impl<'a> QMachine<'a> {
             pcur: 0.0,
             trace: None,
             sc: (p.pd && p.sclock).then(sclock_rule),
-            per: sclock_per(sr),
+            us: sclock_us(sr, sclock_rule()),
+            ptk: sclock_tick(sr, sclock_rule()),
+            pfrac: 0,
         };
-        if let Some(c) = m.sc {
-            // Cycle 129 (B122, K4): Pd's 64-sample tick again (cycle 124 stepped one sample).
-            m.ptpt = (64i64 << c.frac_bits) as f64;
-            let per = m.per;
-            for x in m.pms.iter_mut() {
-                *x *= per;
-            }
+        if m.sc.is_some() {
+            // Cycle 129 (B122, K4): Pd's 64-sample tick again (cycle 124 stepped one sample). Cycle 135: Pd's own
+            // binary32 tick ([`sclock_tick`], advanced in `before_sample_pd`; `ptpt` unused).
+            m.ptpt = m.ptk.int as f64;
         }
         m.tgt[0] = 0; // the ctor's bang @ ts 0 to __hv_init (Heavy_NAME.cpp:66-68)
         m
@@ -918,14 +982,22 @@ impl<'a> QMachine<'a> {
             return;
         }
         if now & 63 == 0 {
-            self.pa += self.ptpt;
+            if self.sc.is_some() {
+                // Cycle 135: `A += T` with the fraction's carry ([`SClockTick::advance`]).
+                let (a, f) = self.ptk.advance(self.pa as i64, self.pfrac);
+                self.pa = a as f64;
+                self.pfrac = f;
+            } else {
+                self.pa += self.ptpt;
+            }
         }
         if self.pmin >= self.pa {
             return;
         }
+        let us = self.us;
         let send = self
             .sc
-            .map(|c| sclock_sample_end(self.pa as i64, now, c) as f64);
+            .map(|_| sclock_sample_end(self.pa as i64, now, us) as f64);
         loop {
             let mut best: Option<usize> = None;
             for k in 0..self.tgt.len() {
@@ -955,8 +1027,8 @@ impl<'a> QMachine<'a> {
                 return;
             }
             let t = self.tgt[b] as usize;
-            if let (Some(c), Some(e)) = (self.sc, send) {
-                if self.p.targets[t].host.is_some() && self.ps[b] + sclock_print_eps(c) as f64 >= e
+            if let (Some(_), Some(e)) = (self.sc, send) {
+                if self.p.targets[t].host.is_some() && self.ps[b] + sclock_print_eps(us) as f64 >= e
                 {
                     self.pmin = self.ps[b];
                     return;
@@ -1052,10 +1124,10 @@ impl<'a> QMachine<'a> {
             let s = match self.sc {
                 // Cycle 123: `A + units(max((float)delay_ms, 0) * per)`. Cycle 129 (B122, K4): from the next
                 // sample's start ([`sclock_now`]) instead of the tick end `A`, so the message lands at its offset.
+                // Cycle 135: `units(max((float)delay_ms, 0))`, the exact ms.
                 Some(c) => {
-                    (sclock_now(self.pa as i64, now, c)
-                        + sclock_units(pd_ms(delay_ms as f32) * self.per, c))
-                        as f64
+                    (sclock_now(self.pa as i64, now, self.us)
+                        + sclock_units(pd_ms(delay_ms as f32), c)) as f64
                 }
                 None => self.pa + super::PD_UNITS_PER_MS * delay_ms.max(0.0),
             };
@@ -1130,9 +1202,10 @@ impl<'a> QMachine<'a> {
                             let hi = self.cells[*c as usize + 1].to_bits() as u64;
                             match self.sc {
                                 // Cycle 123: `(float)(cur - start) / (per * 2^k)`, start the i64 in the cells.
+                                // Cycle 135: `(float)(cur - start) / (float)(14112 << k)` ([`sclock_timer_ms`]).
                                 Some(c) => {
                                     let d = self.pcur as i64 - (lo | (hi << 32)) as i64;
-                                    d as f32 / (self.per * (1u64 << c.frac_bits) as f32)
+                                    sclock_timer_ms(d, c)
                                 }
                                 None => super::pd_timer_value(
                                     self.pcur,
@@ -1237,9 +1310,9 @@ impl<'a> QMachine<'a> {
                         })
                         .collect();
                     // Cycle 109 (rule P): pd mode reports Pd's logical time, the dispatched node's `s`.
-                    let pts = if let Some(c) = self.sc {
-                        // Cycle 123: the sample of `cur` with rule P's slack, `(u32)((cur + eps) >> k)`.
-                        ((self.pcur as i64 + sclock_print_eps(c)) >> c.frac_bits) as u32
+                    let pts = if self.sc.is_some() {
+                        // Cycle 123: the sample of `cur` with rule P's slack. Cycle 135: `(cur + eps) / us`.
+                        sclock_sample(self.pcur as i64, self.us)
                     } else if self.p.pd {
                         super::pd_print_ts(self.pcur, self.sr)
                     } else {
@@ -1252,7 +1325,7 @@ impl<'a> QMachine<'a> {
                     let v = atoms.iter().map(|x| TVal::F(Self::val(loc, x))).collect();
                     // Cycle 129 (B122, K4): pdlang mode reports the node's own sample, as a print does.
                     let hts = match self.sc {
-                        Some(c) => ((self.pcur as i64 + sclock_print_eps(c)) >> c.frac_bits) as u32,
+                        Some(_) => sclock_sample(self.pcur as i64, self.us),
                         None => ts,
                     };
                     self.prints
@@ -1325,20 +1398,16 @@ impl<'a> QMachine<'a> {
                     }
                 }
                 QStmt::SetMs { delay, ms } => {
-                    self.pms[*delay as usize] = match self.sc {
-                        Some(_) => pd_ms(Self::val(loc, ms)) * self.per,
-                        None => pd_ms(Self::val(loc, ms)),
-                    };
+                    // Cycle 135: the ms in every pd mode (cycles 123-134: its f32 samples with the sample clock).
+                    self.pms[*delay as usize] = pd_ms(Self::val(loc, ms));
                     self.dsamp[*delay as usize] = ms2samples(Self::val(loc, ms), self.sr)
                 }
                 QStmt::SetSamples { delay, v } => {
-                    // Cycle 106 (pd mode): samples as ms, `(float)(max(0, v) * 1000 / sr)` (f64 product).
+                    // Cycle 106 (pd mode): samples as ms, `(float)(max(0, v) * 1000 / sr)` (f64 product). Cycle 135:
+                    // the sample clock alike (the delay word holds ms again).
                     let x = Self::val(loc, v);
-                    // Cycle 123 (sample clock): the samples themselves, `max(0, v)`.
-                    self.pms[*delay as usize] = match self.sc {
-                        Some(_) => pd_ms(x),
-                        None => pd_ms((x.max(0.0) as f64 * 1000.0 / self.sr) as f32),
-                    };
+                    self.pms[*delay as usize] =
+                        pd_ms((x.max(0.0) as f64 * 1000.0 / self.sr) as f32);
                     self.dsamp[*delay as usize] = samples_of(x)
                 }
                 // Cycle 74 (w1-fm10): a shared body, run to completion here with the dispatch's ts.
@@ -1354,3 +1423,8 @@ impl<'a> QMachine<'a> {
         }
     }
 }
+
+// Cycle 135 (w2-sclk441, K4): the sample clock against Pd's double clock at every rate (reference machine and IR).
+#[cfg(test)]
+#[path = "sclk441_cycle135_tests.rs"]
+mod sclk441_cycle135_tests;

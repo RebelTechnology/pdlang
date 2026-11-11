@@ -32,7 +32,9 @@ pub(super) fn eval_node<'ctx>(
     let val = match sig {
         Signal::Osc(_, i) => {
             let o = &oscs[*i];
-            osc_sample(module, builder, fma_fn, f32t, i32t, o.phase_ptr, o.inc)
+            // Cycle 135 (K6): a constant pdlang-mode slot may be 1-word (kernels.rs PD_OSC1_MD).
+            let ow = pd_osc_1word_node(module, o.node_index);
+            osc_sample(module, builder, fma_fn, f32t, i32t, o.phase_ptr, o.inc, ow)
         }
         Signal::Phasor(_, i) => {
             // `phasor~`: hvcc's `__hv_phasor_k_f` ramp — NO polynomial, NO fma.
@@ -551,8 +553,9 @@ pub(super) fn eval_node<'ctx>(
                 let x43 = builder
                     .build_float_mul(xs, f32t.const_float(2048.0), "pdoss_x43")
                     .unwrap();
+                // Cycle 135 (K6): a signal-driven osc~ is always exact.
                 let (inc, steplo) = pd_osc_split(module, builder, f32t, i32t, x43, false);
-                let out = pd_osc_step(module, builder, f32t, i32t, o.phase_ptr, inc, steplo);
+                let out = pd_osc_step(module, builder, f32t, i32t, o.phase_ptr, inc, steplo, false);
                 cache.insert(sig.node_index(), out);
                 return out;
             }
