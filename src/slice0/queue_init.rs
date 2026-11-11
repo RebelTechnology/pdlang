@@ -441,6 +441,13 @@ pub(super) fn vcf_coef_key(slot: usize, j: usize) -> usize {
     usize::MAX / 1024 - (slot * 4 + j)
 }
 
+/// Cycle 134 (w1-pdfiltcoef): the per-sample cache key of a queue-driven pd-mode biquad~'s coefficient `j` (0 fb1, 1 fb2,
+/// 2 ff1, 3 ff2, 4 ff3), by its node. `usize::MAX / 8192` downward: below `pd_coef_key`'s MAX/4096 and every other
+/// synthetic key region.
+pub(super) fn pd_bq_coef_key(node: usize, j: usize) -> usize {
+    usize::MAX / 8192 - (node * 8 + j)
+}
+
 /// Cycle 69 (w1-fm5): does the run-time queue drive this vcf~'s q (inlet 2)?
 pub(super) fn q_vcf_driven(srp: &SendRecvPlan, node: usize) -> bool {
     srp.ctl

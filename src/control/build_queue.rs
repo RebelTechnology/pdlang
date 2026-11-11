@@ -761,6 +761,7 @@ fn build_queue_with(
             lop_cell: HashMap::new(),
             phase_cell: HashMap::new(),
             vcf_cell: HashMap::new(),
+            biquad_cell: HashMap::new(),
             tab_defs: tab_defs.clone(),
             tab_idx: HashMap::new(),
             tables: Vec::new(),
@@ -870,6 +871,24 @@ fn build_queue_with(
                 let c = sim.cells.len() as u32;
                 sim.cells.extend([v[0], v[1], v[2], q]);
                 sim.vcf_cell.insert(n.index, c);
+                continue;
+            }
+            if q_biquad_target(&p, n) {
+                // Cycle 134 (w1-pdfiltcoef): Pd's sigbiquad_new calls sigbiquad_list on its creation args (missing: 0).
+                let mut v = [0.0f32; 5];
+                for (j, a) in n.args.iter().take(5).enumerate() {
+                    v[j] =
+                        match a.as_num() {
+                            Some(x) => c_float_literal(x),
+                            None => return Err(cerr(
+                                n,
+                                "a `biquad~` coefficient arg that is not a number is not supported",
+                            )),
+                        };
+                }
+                let c = sim.cells.len() as u32;
+                sim.cells.extend(pd_biquad_list(v));
+                sim.biquad_cell.insert(n.index, c);
                 continue;
             }
             if q_osc_phase_target(&p, n) {
@@ -1194,6 +1213,9 @@ fn build_queue_with(
     for c in sim.vcf_cell.values() {
         span(&mut ext, *c, 4);
     }
+    for c in sim.biquad_cell.values() {
+        span(&mut ext, *c, 5);
+    }
     for c in &sim.rand_cells {
         // Cycle 116 (w1-pdrandom): a pd-mode `random` has its `x_f` cell after the state.
         span(&mut ext, *c, if patch.compat.follows_pd() { 2 } else { 1 });
@@ -1399,6 +1421,9 @@ fn build_queue_with(
     phase_cells.sort_unstable();
     let mut vcf_cells: Vec<(usize, u32)> = sim.vcf_cell.iter().map(|(n, c)| (*n, *c)).collect();
     vcf_cells.sort_unstable();
+    let mut biquad_cells: Vec<(usize, u32)> =
+        sim.biquad_cell.iter().map(|(n, c)| (*n, *c)).collect();
+    biquad_cells.sort_unstable();
     let phasor_nodes: Vec<usize> = osc_cells
         .iter()
         .map(|(n, _)| *n)
@@ -1426,6 +1451,7 @@ fn build_queue_with(
         lop_cells,
         phase_cells,
         vcf_cells,
+        biquad_cells,
         tables: sim.tables,
         procs: shared.procs,
         sr_floor,
