@@ -160,26 +160,20 @@ fn a_nan_result_is_refused_unless_no_receiver_can_observe_its_sign() {
 
 #[test]
 fn what_the_static_fold_does_not_lower_is_refused_with_its_cause() {
-    // A del dispatch reaching the expr.
+    // Cycle 138 (w1-qexpr, D4 step 3): an `expr` reached from a del dispatch or a metro is lowered on the run-time
+    // control queue now (src/control/ctlexpr_q_cycle138_tests.rs).
     let del = "#X obj 30 20 loadbang;\n#X obj 30 50 del 10;\n#X obj 30 90 expr $f1 + 1;\n\
                #X obj 30 130 print;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
-    let e = refusal(&pt(del, CompatMode::Hvcc));
-    assert!(
-        e.contains("`expr`") && e.contains("does not lower `expr` yet"),
-        "{}",
-        e
-    );
-    // The run-time queue (a metro patch) refuses it by name.
-    let metro = "#X obj 30 20 loadbang;\n#X obj 30 50 metro 10;\n#X obj 30 90 expr $f1 + 1;\n\
-                 #X obj 30 130 print;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
-    let e = refusal(&pt(metro, CompatMode::Hvcc));
-    assert!(
-        e.contains("`expr`") && e.contains("does not lower `expr` yet"),
-        "{}",
-        e
-    );
-    let q = build_queue(&pt(metro, CompatMode::Hvcc)).unwrap_err();
-    assert!(q.contains(EXPR_QUEUE_REFUSAL), "{}", q);
+    let metro = del.replace("del 10", "metro 10");
+    for t in [del.to_string(), metro] {
+        let p = pt(&t, CompatMode::Hvcc);
+        assert!(
+            ControlPlan::build(&p).unwrap().unwrap().queue.is_some(),
+            "{}",
+            t
+        );
+        assert!(build_queue(&p).is_ok(), "{}", t);
+    }
     // Connections outside the box's inlets / outlets.
     let bad_in = "#X obj 30 20 loadbang;\n#X obj 30 90 expr $f1 + 1;\n#X obj 30 130 print;\n\
                   #X connect 0 0 1 1;\n#X connect 1 0 2 0;\n";

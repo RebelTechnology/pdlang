@@ -20,6 +20,7 @@
 //! libpd / pdlang mode: refused with [`EXPR_SIG_PD_REFUSAL`] (Pd's `x_vexp` semantics are D4 step 4).
 
 use super::*;
+use crate::expr::cfold::{self, CTy};
 use crate::expr::{self, BinOp, Ex, ExprBox, Lit, Profile, UnOp as XUn, VarKind};
 use inkwell::FloatPredicate as P;
 
@@ -585,4 +586,420 @@ pub(super) fn eval_sig_expr<'ctx>(
             }
         }
     }
+}
+
+// ---- cycle 138 (w1-qexpr, D4 step 3): a control `expr` on the run-time control queue -------------------------------
+//
+// hvcc's control `expr` is ONE C++ expression with C's typing (`crate::expr::cfold`, its module doc): ints, floats and
+// doubles, the usual arithmetic conversions, `if` / `&&` / `||` on truth values, libm float functions. This emitter
+// computes exactly what `cfold::eval_rt` computes (the queue's reference machine): every case C leaves undefined gets
+// the defined result named there (an int `/` or `%` by zero gives 0, `INT_MIN / -1` INT_MIN, a float -> int conversion
+// out of range or of a NaN INT_MIN, a shift count mod 32, int `+ - *` wrap), never LLVM poison or a trap. Both arms of
+// an `if` / `&&` / `||` are computed and one is selected: no arm has a side effect or an undefined value.
+
+/// One C value of a control expression.
+#[derive(Clone, Copy)]
+enum CV<'ctx> {
+    I(IntValue<'ctx>),
+    F(FloatValue<'ctx>),
+    D(FloatValue<'ctx>),
+}
+
+struct CEm<'a, 'ctx> {
+    m: &'a Module<'ctx>,
+    b: &'a Builder<'ctx>,
+    args: &'a [FloatValue<'ctx>],
+}
+
+impl<'a, 'ctx> CEm<'a, 'ctx> {
+    fn i32t(&self) -> inkwell::types::IntType<'ctx> {
+        self.m.get_context().i32_type()
+    }
+    fn f32t(&self) -> inkwell::types::FloatType<'ctx> {
+        self.m.get_context().f32_type()
+    }
+    fn f64t(&self) -> inkwell::types::FloatType<'ctx> {
+        self.m.get_context().f64_type()
+    }
+
+    fn to_f32(&self, v: CV<'ctx>) -> FloatValue<'ctx> {
+        match v {
+            CV::I(i) => self
+                .b
+                .build_signed_int_to_float(i, self.f32t(), "ce_if")
+                .unwrap(),
+            CV::F(f) => f,
+            CV::D(d) => self.b.build_float_trunc(d, self.f32t(), "ce_df").unwrap(),
+        }
+    }
+
+    fn to_f64(&self, v: CV<'ctx>) -> FloatValue<'ctx> {
+        match v {
+            CV::I(i) => self
+                .b
+                .build_signed_int_to_float(i, self.f64t(), "ce_id")
+                .unwrap(),
+            CV::F(f) => self.b.build_float_ext(f, self.f64t(), "ce_fd").unwrap(),
+            CV::D(d) => d,
+        }
+    }
+
+    /// Converted to `t` (a usual arithmetic conversion: never to a narrower type).
+    fn to(&self, v: CV<'ctx>, t: CTy) -> CV<'ctx> {
+        match t {
+            CTy::I => v,
+            CTy::F => CV::F(self.to_f32(v)),
+            CTy::D => CV::D(self.to_f64(v)),
+        }
+    }
+
+    /// `x != 0` (a NaN is true), as an i1.
+    fn truth(&self, v: CV<'ctx>) -> IntValue<'ctx> {
+        match v {
+            CV::I(i) => self
+                .b
+                .build_int_compare(IntPredicate::NE, i, self.i32t().const_zero(), "ce_t")
+                .unwrap(),
+            CV::F(f) => cmp(self.b, P::UNE, f, self.f32t().const_float(0.0)),
+            CV::D(d) => cmp(self.b, P::UNE, d, self.f64t().const_float(0.0)),
+        }
+    }
+
+    fn bool_i(&self, c: IntValue<'ctx>) -> CV<'ctx> {
+        CV::I(self.b.build_int_z_extend(c, self.i32t(), "ce_b").unwrap())
+    }
+
+    /// `(int) x`: truncation, INT_MIN outside the int range and for a NaN (x86's `cvtts?2si`; `cfold::eval_rt`).
+    fn c_int(&self, v: CV<'ctx>) -> IntValue<'ctx> {
+        match v {
+            CV::I(i) => i,
+            CV::F(f) => c_int(self.b, self.f32t(), self.i32t(), f),
+            CV::D(d) => {
+                let t = self.f64t();
+                let lo = cmp(self.b, P::OGT, d, t.const_float(-2147483649.0));
+                let hi = cmp(self.b, P::OLT, d, t.const_float(2147483648.0));
+                let ok = self.b.build_and(lo, hi, "ce_ok").unwrap();
+                let safe = self
+                    .b
+                    .build_select(ok, d, t.const_float(0.0), "ce_safe")
+                    .unwrap()
+                    .into_float_value();
+                let i = self
+                    .b
+                    .build_float_to_signed_int(safe, self.i32t(), "ce_di")
+                    .unwrap();
+                self.b
+                    .build_select(ok, i, self.i32t().const_int(0x8000_0000, false), "ce_dic")
+                    .unwrap()
+                    .into_int_value()
+            }
+        }
+    }
+
+    fn intr(
+        &self,
+        name: &str,
+        t: inkwell::types::FloatType<'ctx>,
+        a: &[FloatValue<'ctx>],
+    ) -> FloatValue<'ctx> {
+        let params: Vec<inkwell::types::BasicMetadataTypeEnum> =
+            a.iter().map(|_| t.into()).collect();
+        let f = self
+            .m
+            .get_function(name)
+            .unwrap_or_else(|| self.m.add_function(name, t.fn_type(&params, false), None));
+        let argv: Vec<inkwell::values::BasicMetadataValueEnum> =
+            a.iter().map(|x| (*x).into()).collect();
+        self.b
+            .build_call(f, &argv, "ce_intr")
+            .unwrap()
+            .try_as_basic_value()
+            .basic()
+            .unwrap()
+            .into_float_value()
+    }
+
+    /// A `nobuiltin` call to the target libm's double function `name`.
+    fn libm_f64(&self, name: &str, a: &[FloatValue<'ctx>]) -> FloatValue<'ctx> {
+        let t = self.f64t();
+        let params: Vec<inkwell::types::BasicMetadataTypeEnum> =
+            a.iter().map(|_| t.into()).collect();
+        let f = self.m.get_function(name).unwrap_or_else(|| {
+            self.m
+                .add_function(name, t.fn_type(&params, false), Some(Linkage::External))
+        });
+        let argv: Vec<inkwell::values::BasicMetadataValueEnum> =
+            a.iter().map(|x| (*x).into()).collect();
+        let call = self.b.build_call(f, &argv, name).unwrap();
+        let nb = self.m.get_context().create_enum_attribute(
+            inkwell::attributes::Attribute::get_named_enum_kind_id("nobuiltin"),
+            0,
+        );
+        call.add_attribute(inkwell::attributes::AttributeLoc::Function, nb);
+        call.try_as_basic_value()
+            .basic()
+            .unwrap()
+            .into_float_value()
+    }
+
+    fn ev(&self, e: &Ex) -> CV<'ctx> {
+        let ty = |x: &Ex| cfold::ty(x).expect("type-checked at plan time (cfold::check_rt)");
+        let (b, i32t, f32t, f64t) = (self.b, self.i32t(), self.f32t(), self.f64t());
+        match e {
+            Ex::Num {
+                lit: Lit::Int(i), ..
+            } => CV::I(i32t.const_int(*i as i64 as u64, true)),
+            Ex::Num {
+                lit: Lit::Dbl(d), ..
+            } => CV::D(f64t.const_float(*d)),
+            Ex::Var { kind, n, .. } => {
+                let x = CV::F(self.args[*n as usize - 1]);
+                match kind {
+                    VarKind::I => CV::I(self.c_int(x)),
+                    _ => x,
+                }
+            }
+            Ex::Un { op, e: x, .. } => {
+                let v = self.ev(x);
+                match (op, v) {
+                    (XUn::Plus, v) => v,
+                    (XUn::Neg, CV::I(i)) => {
+                        CV::I(b.build_int_sub(i32t.const_zero(), i, "ce_neg").unwrap())
+                    }
+                    (XUn::Neg, CV::F(f)) => CV::F(b.build_float_neg(f, "ce_neg").unwrap()),
+                    (XUn::Neg, CV::D(d)) => CV::D(b.build_float_neg(d, "ce_neg").unwrap()),
+                    (XUn::LNot, v) => {
+                        let t = self.truth(v);
+                        let nt = b.build_not(t, "ce_lnot").unwrap();
+                        self.bool_i(nt)
+                    }
+                    (XUn::BNot, v) => {
+                        let i = self.c_int(v);
+                        CV::I(b.build_not(i, "ce_bnot").unwrap())
+                    }
+                }
+            }
+            Ex::Bin { op, l, r, .. } => {
+                use BinOp::*;
+                let (a, c) = (self.ev(l), self.ev(r));
+                if matches!(op, LAnd | LOr) {
+                    let (ta, tc) = (self.truth(a), self.truth(c));
+                    let v = if *op == LAnd {
+                        b.build_and(ta, tc, "ce_land").unwrap()
+                    } else {
+                        b.build_or(ta, tc, "ce_lor").unwrap()
+                    };
+                    return self.bool_i(v);
+                }
+                if matches!(op, Eq | Ne | Lt | Gt | Le | Ge) {
+                    let ct = ty(l).max(ty(r));
+                    let v = match (self.to(a, ct), self.to(c, ct)) {
+                        (CV::I(x), CV::I(y)) => {
+                            let p = match op {
+                                Eq => IntPredicate::EQ,
+                                Ne => IntPredicate::NE,
+                                Lt => IntPredicate::SLT,
+                                Gt => IntPredicate::SGT,
+                                Le => IntPredicate::SLE,
+                                _ => IntPredicate::SGE,
+                            };
+                            b.build_int_compare(p, x, y, "ce_icmp").unwrap()
+                        }
+                        (CV::F(x), CV::F(y)) | (CV::D(x), CV::D(y)) => {
+                            let p = match op {
+                                Eq => P::OEQ,
+                                Ne => P::UNE,
+                                Lt => P::OLT,
+                                Gt => P::OGT,
+                                Le => P::OLE,
+                                _ => P::OGE,
+                            };
+                            cmp(b, p, x, y)
+                        }
+                        _ => unreachable!("converted to one type"),
+                    };
+                    return self.bool_i(v);
+                }
+                let t = ty(e);
+                match (self.to(a, t), self.to(c, t)) {
+                    (CV::I(x), CV::I(y)) => CV::I(match op {
+                        Add => b.build_int_add(x, y, "ce_add").unwrap(),
+                        Sub => b.build_int_sub(x, y, "ce_sub").unwrap(),
+                        Mul => b.build_int_mul(x, y, "ce_mul").unwrap(),
+                        Div | Mod => {
+                            let y0 = b
+                                .build_int_compare(IntPredicate::EQ, y, i32t.const_zero(), "ce_y0")
+                                .unwrap();
+                            let ym1 = b
+                                .build_int_compare(
+                                    IntPredicate::EQ,
+                                    y,
+                                    i32t.const_all_ones(),
+                                    "ce_ym1",
+                                )
+                                .unwrap();
+                            let odd = b.build_or(y0, ym1, "ce_odd").unwrap();
+                            let sy = b
+                                .build_select(odd, i32t.const_int(1, false), y, "ce_sy")
+                                .unwrap()
+                                .into_int_value();
+                            if *op == Div {
+                                let q = b.build_int_signed_div(x, sy, "ce_div").unwrap();
+                                let nx = b.build_int_sub(i32t.const_zero(), x, "ce_nx").unwrap();
+                                let q1 = b
+                                    .build_select(ym1, nx, q, "ce_q1")
+                                    .unwrap()
+                                    .into_int_value();
+                                b.build_select(y0, i32t.const_zero(), q1, "ce_q")
+                                    .unwrap()
+                                    .into_int_value()
+                            } else {
+                                let m = b.build_int_signed_rem(x, sy, "ce_rem").unwrap();
+                                b.build_select(odd, i32t.const_zero(), m, "ce_m")
+                                    .unwrap()
+                                    .into_int_value()
+                            }
+                        }
+                        Shl | Shr => {
+                            let s = b.build_and(y, i32t.const_int(31, false), "ce_sc").unwrap();
+                            if *op == Shl {
+                                b.build_left_shift(x, s, "ce_shl").unwrap()
+                            } else {
+                                b.build_right_shift(x, s, true, "ce_shr").unwrap()
+                            }
+                        }
+                        BAnd => b.build_and(x, y, "ce_band").unwrap(),
+                        BOr => b.build_or(x, y, "ce_bor").unwrap(),
+                        BXor => b.build_xor(x, y, "ce_bxor").unwrap(),
+                        _ => unreachable!("handled above"),
+                    }),
+                    (CV::F(x), CV::F(y)) => CV::F(self.farith(*op, x, y)),
+                    (CV::D(x), CV::D(y)) => CV::D(self.farith(*op, x, y)),
+                    _ => unreachable!("converted to one type"),
+                }
+            }
+            Ex::Call { f, args: xs, .. } => {
+                if *f == "if" {
+                    let t = ty(e);
+                    let c = self.truth(self.ev(&xs[0]));
+                    let (x, y) = (self.to(self.ev(&xs[1]), t), self.to(self.ev(&xs[2]), t));
+                    return match (x, y) {
+                        (CV::I(x), CV::I(y)) => {
+                            CV::I(b.build_select(c, x, y, "ce_if").unwrap().into_int_value())
+                        }
+                        (CV::F(x), CV::F(y)) => {
+                            CV::F(b.build_select(c, x, y, "ce_if").unwrap().into_float_value())
+                        }
+                        (CV::D(x), CV::D(y)) => {
+                            CV::D(b.build_select(c, x, y, "ce_if").unwrap().into_float_value())
+                        }
+                        _ => unreachable!("converted to one type"),
+                    };
+                }
+                let vs: Vec<CV<'ctx>> = xs.iter().map(|x| self.ev(x)).collect();
+                let a = vs[0];
+                let fa = || self.to_f32(a);
+                let fb = || self.to_f32(vs[1]);
+                let libm = |name: &str, args: &[FloatValue<'ctx>]| {
+                    libm_call_f32(self.m, b, f32t, name, args)
+                };
+                match *f {
+                    "isnan" | "isinf" | "finite" => {
+                        let d = self.to_f64(a);
+                        let c = if *f == "isnan" {
+                            cmp(b, P::UNO, d, d)
+                        } else {
+                            let ad = self.intr("llvm.fabs.f64", f64t, &[d]);
+                            let p = if *f == "isinf" { P::OEQ } else { P::OLT };
+                            cmp(b, p, ad, f64t.const_float(f64::INFINITY))
+                        };
+                        self.bool_i(c)
+                    }
+                    "int" => CV::I(self.c_int(a)),
+                    "float" => CV::F(fa()),
+                    "trunc" | "nearbyint" => {
+                        let (n32, n64) = if *f == "trunc" {
+                            ("llvm.trunc.f32", "llvm.trunc.f64")
+                        } else {
+                            ("llvm.nearbyint.f32", "llvm.nearbyint.f64")
+                        };
+                        match a {
+                            CV::F(x) => CV::F(self.intr(n32, f32t, &[x])),
+                            v => CV::D(self.intr(n64, f64t, &[self.to_f64(v)])),
+                        }
+                    }
+                    "drem" => {
+                        CV::D(self.libm_f64("remainder", &[self.to_f64(a), self.to_f64(vs[1])]))
+                    }
+                    "abs" => CV::F(self.intr("llvm.fabs.f32", f32t, &[fa()])),
+                    "sqrt" => CV::F(self.intr("llvm.sqrt.f32", f32t, &[fa()])),
+                    "floor" => CV::F(self.intr("llvm.floor.f32", f32t, &[fa()])),
+                    "ceil" => CV::F(self.intr("llvm.ceil.f32", f32t, &[fa()])),
+                    "rint" => CV::F(self.intr("llvm.rint.f32", f32t, &[fa()])),
+                    "round" => CV::F(self.intr("llvm.round.f32", f32t, &[fa()])),
+                    "imodf" => CV::F(self.intr("llvm.trunc.f32", f32t, &[fa()])),
+                    "copysign" => CV::F(self.intr("llvm.copysign.f32", f32t, &[fa(), fb()])),
+                    "max" => CV::F(self.intr("llvm.maxnum.f32", f32t, &[fa(), fb()])),
+                    "min" => CV::F(self.intr("llvm.minnum.f32", f32t, &[fa(), fb()])),
+                    "fact" => CV::F(fact(self.m, b, f32t, i32t, fa())),
+                    "ldexp" => {
+                        let func = self.m.get_function("ldexpf").unwrap_or_else(|| {
+                            let t = f32t.fn_type(&[f32t.into(), i32t.into()], false);
+                            self.m.add_function("ldexpf", t, Some(Linkage::External))
+                        });
+                        let ei = self.c_int(vs[1]);
+                        let call = b
+                            .build_call(func, &[fa().into(), ei.into()], "ldexpf")
+                            .unwrap();
+                        let nb = self.m.get_context().create_enum_attribute(
+                            inkwell::attributes::Attribute::get_named_enum_kind_id("nobuiltin"),
+                            0,
+                        );
+                        call.add_attribute(inkwell::attributes::AttributeLoc::Function, nb);
+                        CV::F(
+                            call.try_as_basic_value()
+                                .basic()
+                                .unwrap()
+                                .into_float_value(),
+                        )
+                    }
+                    "modf" => CV::F(libm("fmodf", &[fa(), f32t.const_float(1.0)])),
+                    "fmod" => CV::F(libm("fmodf", &[fa(), fb()])),
+                    "remainder" => CV::F(libm("remainderf", &[fa(), fb()])),
+                    "pow" => CV::F(libm("powf", &[fa(), fb()])),
+                    "atan2" => CV::F(libm("atan2f", &[fa(), fb()])),
+                    "ln" | "log" => CV::F(libm("logf", &[fa()])),
+                    other => CV::F(libm(&format!("{}f", other), &[fa()])),
+                }
+            }
+        }
+    }
+
+    fn farith(&self, op: BinOp, x: FloatValue<'ctx>, y: FloatValue<'ctx>) -> FloatValue<'ctx> {
+        let b = self.b;
+        match op {
+            BinOp::Add => b.build_float_add(x, y, "ce_fadd").unwrap(),
+            BinOp::Sub => b.build_float_sub(x, y, "ce_fsub").unwrap(),
+            BinOp::Mul => b.build_float_mul(x, y, "ce_fmul").unwrap(),
+            BinOp::Div => b.build_float_div(x, y, "ce_fdiv").unwrap(),
+            _ => unreachable!("an int-only operator on a float (cfold::ty refuses it)"),
+        }
+    }
+}
+
+/// Cycle 138 (w1-qexpr, D4 step 3): one hvcc control expression on the run-time control queue, `args[k]` the f32
+/// value of `args[k]` (`$f(k+1)` / `$i(k+1)`); the `float` hvcc's `evaluate` returns (`cfold::eval_rt` in IR).
+pub(super) fn emit_ctl_expr<'ctx>(
+    e: &Ex,
+    args: &[FloatValue<'ctx>],
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+) -> FloatValue<'ctx> {
+    let em = CEm {
+        m: module,
+        b: builder,
+        args,
+    };
+    let v = em.ev(e);
+    em.to_f32(v)
 }

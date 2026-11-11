@@ -274,6 +274,8 @@ pub(super) fn range_walk(
                     // Cycle 137 (w1-pdline): a pd-mode control `line`'s value and re-arm ms; its done flag.
                     QE::PdLineVal(_) | QE::PdLineGo(_) => Iv::TOP,
                     QE::PdLineDone(_) => Iv::range(0.0, 1.0),
+                    // Cycle 138 (w1-qexpr): a control `expr`'s value (any float, NaN included).
+                    QE::Expr(..) => Iv::TOP,
                 };
                 loc.insert(*l, v);
             }

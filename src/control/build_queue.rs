@@ -52,6 +52,7 @@ fn map_qe(e: &QE, f: &dyn Fn(u32) -> QV) -> QE {
         QE::PdLineVal(c) => QE::PdLineVal(*c),
         QE::PdLineDone(c) => QE::PdLineDone(*c),
         QE::PdLineGo(c) => QE::PdLineGo(*c),
+        QE::Expr(e, xs) => QE::Expr(e.clone(), xs.iter().map(|x| map_qv(x, f)).collect()),
     }
 }
 
@@ -405,11 +406,7 @@ fn share_plan(s0: &QSim, s1: &QSim, o0: PassSide, o1: PassSide) -> Result<Shared
 /// Cycle 46: build the run-time queue plan of a control-only timed patch that the
 /// cycle-45 static timed path refused with TIMED_QUEUE_REFUSAL.
 pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
-    // Cycle 136 (w1-ctlexpr, D4 step 1): `expr` is folded on the static schedule only (D4 step 3
-    // lowers it on the queue).
-    if let Some(n) = patch.nodes.iter().find(|n| is_expr_obj(n)) {
-        return Err(cerr(n, EXPR_QUEUE_REFUSAL));
-    }
+    // Cycle 138 (w1-qexpr, D4 step 3): a control `expr` is lowered on the queue (QE::Expr; cycle 136 refused it here).
     // Cycle 94 (B102): the receives that HAVE an in-patch sender are host receivers too. If that makes the build fail (more
     // dispatch targets or statements than the queue bounds allow, a refusal in the larger dispatch program), the plan is built
     // as it was before cycle 94 -- no patch that built then is refused now -- and the receives left out are recorded
@@ -755,6 +752,7 @@ fn build_queue_with(
             cells: Vec::new(),
             cell_of: HashMap::new(),
             pack_cells: HashMap::new(),
+            expr_cells: HashMap::new(),
             delays: delays.clone(),
             delay_of: delay_of.clone(),
             targets: vec![QTarget::default()],

@@ -34,6 +34,8 @@ pub(super) struct QSim<'a> {
     pub(super) cell_of: HashMap<usize, u32>,
     /// Cycle 54: `__pack`'s element cells, per (node, element).
     pub(super) pack_cells: HashMap<(usize, usize), u32>,
+    /// Cycle 138 (w1-qexpr): each control `expr`'s first `args` cell (one per inlet, 0.0f at init, `cExpr_init`).
+    pub(super) expr_cells: HashMap<usize, u32>,
     pub(super) delays: Vec<QDelay>,
     pub(super) delay_of: HashMap<usize, u32>,
     pub(super) targets: Vec<QTarget>,
@@ -159,7 +161,7 @@ impl<'a> QSim<'a> {
             .ok_or_else(|| format!("control: edge endpoint node {} not found", i))
     }
 
-    fn push(&mut self, out: &mut Vec<QStmt>, s: QStmt) -> Result<(), String> {
+    pub(super) fn push(&mut self, out: &mut Vec<QStmt>, s: QStmt) -> Result<(), String> {
         self.nstmt += 1;
         if self.nstmt > self.stmt_max {
             return Err(format!("control: {}", QUEUE_SIZE_REFUSAL));
@@ -168,7 +170,7 @@ impl<'a> QSim<'a> {
         Ok(())
     }
 
-    fn let_(&mut self, out: &mut Vec<QStmt>, e: QE) -> Result<QV, String> {
+    pub(super) fn let_(&mut self, out: &mut Vec<QStmt>, e: QE) -> Result<QV, String> {
         let l = self.nloc;
         self.nloc += 1;
         self.push(out, QStmt::Let(l, e))?;
@@ -726,6 +728,10 @@ impl<'a> QSim<'a> {
             return Ok(());
         }
         let nm = n.name.as_str();
+        // Cycle 138 (w1-qexpr, D4 step 3): a control `expr` (src/control/ctlexpr.rs `QSim::expr_q`).
+        if is_expr_obj(n) {
+            return self.expr_q(n, inlet, msg, out, depth);
+        }
         let first_f = match &msg[0] {
             QAtom::F(v) => Some(v.clone()),
             _ => None,
