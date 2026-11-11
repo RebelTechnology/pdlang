@@ -1775,8 +1775,8 @@ impl<'a> QSim<'a> {
     }
 
     /// Cycle 137 (w1-pdline, D2): a message into a pd-mode control `line` ([`PD_LINE`], cells from `c`;
-    /// `pdctlline.rs`). Inlet 0: a float is `line_float`; `stop` is `line_stop`; `set f` is `line_set` (no argument:
-    /// 0, `A_FLOAT`); a list (or `list` / `float` selector) of two or more atoms is `obj_list` (`m_obj.c`): atom 1
+    /// `pdctlline.rs`). Inlet 0: a float is `line_float`; `stop` is `line_stop`; `set f` is `line_set` (`A_FLOAT`:
+    /// without a float Pd reports "bad arguments", no call); a list (or `list` / `float` selector) of two or more atoms is `obj_list` (`m_obj.c`): atom 1
     /// into inlet 1, atom 2 into inlet 2, then atom 0 (a float) into `line_float`; a bang, an empty list, a symbol
     /// first atom or another selector has no method (Pd prints an error and nothing changes). Inlet 1: a float is
     /// `line_ft1`; inlet 2: a float stores the grain (a float inlet); anything else there is ignored (Pd's inlet
@@ -1807,10 +1807,10 @@ impl<'a> QSim<'a> {
                         return self.emit(node, 1, &[QAtom::Sym("clear".into())], out, depth);
                     }
                     [QAtom::Sym(s), rest @ ..] if s == "set" => {
+                        // `line_set` is `A_FLOAT`: no argument (or a symbol) is Pd's "bad arguments", no call.
                         let v = match rest.first() {
-                            None => QV::K(0.0),
                             Some(QAtom::F(v)) => v.clone(),
-                            Some(_) => return Ok(()),
+                            _ => return Ok(()),
                         };
                         self.emit(node, 1, &[QAtom::Sym("clear".into())], out, depth)?;
                         self.push(out, QStmt::Store(c + PL_TARGET, v.clone()))?;

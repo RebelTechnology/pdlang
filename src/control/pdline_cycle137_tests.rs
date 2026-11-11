@@ -142,10 +142,12 @@ impl PdLine {
         match w[0] {
             "stop" => self.stop(now),
             "set" => {
-                let f = w.get(1).map(|x| x.parse().unwrap()).unwrap_or(0.0);
-                self.clock = None;
-                self.t = f;
-                self.s = f;
+                // A_FLOAT: no argument is "bad arguments" (no call)
+                if let Some(f) = w.get(1).map(|x| x.parse::<f32>().unwrap()) {
+                    self.clock = None;
+                    self.t = f;
+                    self.s = f;
+                }
             }
             _ => {
                 let a: Vec<f32> = w.iter().map(|x| x.parse().unwrap()).collect();
