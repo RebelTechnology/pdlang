@@ -45,6 +45,14 @@ into `pdlang_init` at compile time.
    bit-identical to `pdlang_render` for every partition of the same sample stream
    (evidence (b)). `n` is zero-extended (as `pdlang_render`'s `bs`), so `n <= 0` is
    undefined. `out` must hold `2*n` floats.
+   Cycle 140 (B111 step 1, operator decision K7): in libpd mode (`-fcompat=libpd`) a patch whose control plan has a
+   libpd run-time queue or a libpd static tick schedule (and no timed plan) runs a block loop: control is delivered
+   only at the absolute tick starts 0, 64, 128, ... counted from `pdlang_init` (the ctx's sample clock, not the start
+   of a call), and the samples of a tick run with the message-written values loaded once. A call of any length
+   `n` still works and gives the same output for every partition: a call that starts or ends inside a tick runs
+   that tick's remaining or first samples and delivers nothing until the next absolute tick start. A host whose calls
+   are multiples of 64 (OWL) never splits a tick. hvcc and pdlang mode, and every other libpd-mode plan, keep the
+   per-sample loop and its contract unchanged (`harness/evidence/libpdblock-cycle140/RESULTS.md`).
 5. **Not thread-safe per ctx.** Distinct ctxs are fully independent (any number,
    any interleaving, any threads); one ctx must not be used by two calls at once.
 
