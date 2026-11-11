@@ -97,7 +97,10 @@ run () {
   else
     echo "ci/container.sh: note: OWL patch library $PLIB_SRC absent, not mounted" >&2
   fi
+  # Cycle 144: core dumps off in every container, so a driver that aborts leaves no core file in the worktree
+  # (harness/test_pdcheck.py in `quick` fails on one).
   exec "$DOCKER" run --rm ${tty[@]+"${tty[@]}"} \
+    --ulimit core=0 \
     --user "$(id -u):$(id -g)" \
     -v "$ROOT:$ROOT" \
     -v "$HVCC_SRC:$HVCC_SRC:ro" \
