@@ -878,7 +878,8 @@ const DOLLAR_HELD: &[&str] = &["delwrite~", "delread~", "delread4~", "vd~"];
 /// * every `#X obj` class is looked up as hvcc does ([A4] [A8]): `CLASS.pd` in the directory of
 ///   the file being parsed, then in every search path LAST ADDED FIRST (`search_paths[0]` = the
 ///   root file's dir; a ROOT-canvas `#X declare -path D` of the ROOT file appends `root/D` when
-///   it is a directory, in record order, [A3] [A15]). A user abstraction shadows every built-in.
+///   it is a directory, in record order, [A3] [A15]). A user abstraction shadows every built-in
+///   (hvcc's rule; `libpd` / `pdlang` mode: [`load_patch_file_mode`]).
 ///   A file already on the call stack is REFUSED: hvcc's guard ([A20]) never fires in the pinned
 ///   hvcc and it fails at Python's recursion limit (`recursion_check.py`).
 /// * `$0` = hvcc's counter: 1001 for the root, +1 per `graph_from_file` in parse order ([A2]
@@ -903,6 +904,25 @@ pub fn load_patch_file(path: &str, text: &str) -> Result<Patch, LoadError> {
 
 /// [`load_patch_file`] plus what it did.
 pub fn load_patch_file_info(path: &str, text: &str) -> Result<(Patch, LoadInfo), LoadError> {
+    load_with(path, text, false)
+}
+
+/// Cycle 145 (B105 'Load order', G6): [`load_patch_file_info`] with the class lookup of `compat`. In
+/// `libpd` / `pdlang` mode a box whose name vanilla Pd 0.56-5 creates ([`crate::vanilla_classes`]) is that
+/// built-in class and is never inlined from a `NAME.pd` (Pd's order, measured in libpd:
+/// `harness/evidence/abslookup-cycle145/RESULTS.md`), and an hvcc library abstraction's look-up of such a
+/// name in the user's search paths is not refused; every other name follows hvcc's lookup above. hvcc mode
+/// is exactly [`load_patch_file_info`] (hvcc's abstraction-first rule, C3). The driver and the render
+/// commands load through this; every other caller keeps hvcc's rule.
+pub fn load_patch_file_mode(
+    path: &str,
+    text: &str,
+    compat: crate::pdparse::CompatMode,
+) -> Result<(Patch, LoadInfo), LoadError> {
+    load_with(path, text, compat != crate::pdparse::CompatMode::Hvcc)
+}
+
+fn load_with(path: &str, text: &str, builtin_first: bool) -> Result<(Patch, LoadInfo), LoadError> {
     let root = PdFile::parse(path, text);
     let mut base = root.to_patch(PRODUCTION).map_err(LoadError::Parse)?;
     base.arrays = array_decls(&root);
@@ -918,6 +938,7 @@ pub fn load_patch_file_info(path: &str, text: &str) -> Result<(Patch, LoadInfo),
         info: LoadInfo::default(),
         argdep: None,
         first_abs: None,
+        builtin_first,
     };
     let virt = ex.expand(&root, &[], true);
     if !ex.errs.is_empty() {
@@ -1361,6 +1382,9 @@ struct Expander {
     argdep: Option<String>,
     /// The first inlined instance: (`CLASS` (user abstraction FILE), its box, the file holding it).
     first_abs: Option<(String, Pos, String)>,
+    /// Cycle 145: `libpd` / `pdlang` mode's lookup ([`load_patch_file_mode`]): a name vanilla Pd creates is
+    /// the built-in class, never a `NAME.pd`.
+    builtin_first: bool,
 }
 
 impl Expander {
@@ -1467,7 +1491,13 @@ impl Expander {
                 // overwrites `_PdGraph__pd_path` with `Path()`, so a recursive abstraction recurses
                 // until Python's limit and hvcc reports an error (recursion_check.py measures it,
                 // for a self-recursion AND for a `print.pd` wrapper of the built-in `print`).
-                let found = self.find(&local, &class);
+                let found =
+                    if self.builtin_first && crate::vanilla_classes::is_vanilla_class(&class) {
+                        // Cycle 145: Pd's built-in class wins over a same-named abstraction (pd modes)
+                        None
+                    } else {
+                        self.find(&local, &class)
+                    };
                 let on_stack = found
                     .as_ref()
                     .map(|p| self.stack.contains(&canon(p)))
@@ -1546,6 +1576,10 @@ impl Expander {
     /// user's search paths first ([A4]): a user file of that name would change it — refused.
     fn check_fallthrough(&mut self, f: &PdFile, pos: Pos, class: &str, fall: &[&str]) {
         for name in fall {
+            if self.builtin_first && crate::vanilla_classes::is_vanilla_class(name) {
+                // Cycle 145: in a pd mode such a name is Pd's built-in, never the user's file
+                continue;
+            }
             if let Some(d) = self
                 .search
                 .iter()
@@ -2348,6 +2382,10 @@ mod legacy {
         Ok(patch)
     }
 }
+
+/// Cycle 145 (B105 'Load order'): the class lookup per mode.
+#[cfg(test)]
+mod abslookup_tests;
 
 #[cfg(test)]
 mod tests {

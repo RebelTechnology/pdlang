@@ -184,7 +184,7 @@ fn dev(args: &[String]) -> u8 {
                     return 13;
                 }
             };
-            let mut patch = match pdtree::load_patch_file(pd, &text) {
+            let mut patch = match pdtree::load_patch_file_mode(pd, &text, compat).map(|(p, _)| p) {
                 Ok(p) => p,
                 Err(pdtree::LoadError::Parse(e)) => {
                     eprintln!("PARSE FAILED: {}", e);
@@ -304,8 +304,9 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
         }
     };
     // Cycle 48 (B-OP3 S6 part 1): user abstractions inlined, `$0` / `$N` resolved as hvcc does;
-    // a patch without either takes exactly `pdtree::parse_patch_file`'s path.
-    let mut patch = match pdtree::load_patch_file(&pd, &text) {
+    // a patch without either takes exactly `pdtree::parse_patch_file`'s path. Cycle 145 (B105 'Load order'):
+    // the class lookup of the mode (pd modes: Pd's built-in first; hvcc mode: hvcc's abstraction first).
+    let mut patch = match pdtree::load_patch_file_mode(&pd, &text, compat).map(|(p, _)| p) {
         Ok(p) => p,
         Err(pdtree::LoadError::Parse(e)) => {
             eprintln!("PARSE FAILED: {}", e);

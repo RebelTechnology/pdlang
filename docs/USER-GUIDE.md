@@ -151,7 +151,9 @@ pdlang -c --target=thumbv7em-none-eabihf examples/host-c/tone.pd -o "$OUT/tone-t
   there is no sample-rate or block-size option, because the host passes the sample rate to `pdlang_init` and a block size to each
   `pdlang_process` call.
 * There is no link step, no `-I` option and no way to read the patch from standard input. Abstractions are found next to the
-  patch and through `#X declare -path`.
+  patch and through `#X declare -path`. In `libpd` and `pdlang` mode a box whose name vanilla Pd creates (`mtof`, `osc~`,
+  `print`, ...) is always that built-in object, as in Pd, even with a `mtof.pd` beside the patch; only other names load a
+  file. In `hvcc` mode a file of that name replaces the built-in object, as in hvcc.
 
 `-emit-header` also writes a C header with exactly the functions the object defines and the ones your program must define:
 
