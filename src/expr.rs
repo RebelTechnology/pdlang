@@ -31,7 +31,7 @@ pub enum Profile {
     /// and literals, with `$v` signal variables.
     PdSignal,
     /// Cycle 142 (w1-pdfexpr, D4 step 5): vanilla Pd's `fexpr~` (libpd / pdlang mode): [`Profile::PdSignal`]'s
-    /// grammar with `$xN` / `$yN` (and `$x` / `$y` for `$x1` / `$y1`, x_vexp.c:1975-2005) and their index
+    /// grammar with `$xN` / `$yN` (and `$x` / `$y` for `$x1` / `$y1`, x_vexp.c:1981-2012) and their index
     /// `$xN[e]` / `$yN[e]` ([`Ex::Var`]'s `idx`) in place of `$v` (Pd: "$v? works only for expr~").
     PdFexpr,
 }
@@ -83,7 +83,7 @@ impl ExprError {
 /// The marker [`ExprError::render`] appends: `[expr-at <atom>:<offset>]`.
 pub const EXPR_AT: &str = "[expr-at ";
 
-/// Cycle 142: a `$v` in an `fexpr~` (Pd's syntax error, x_vexp.c:1970-1977).
+/// Cycle 142: a `$v` in an `fexpr~` (Pd's syntax error, x_vexp.c:1972-1980).
 pub const FEXPR_NO_V: &str =
     "`$v` (signal) variables work only in an `expr~` (vanilla Pd: \"$v? works only for \
      expr~\", a syntax error); an `fexpr~` reads its signal inlets as `$x`";
@@ -548,7 +548,7 @@ fn lex(atoms: &[String], profile: Profile) -> Result<Vec<(Tok, Loc)>, ExprError>
                 let digits: String = cs[j + 1..e].iter().map(|x| x.0).collect();
                 let n: u32 = match digits.parse() {
                     Ok(n) if n >= 1 => n,
-                    // Cycle 142: Pd's `$x` / `$y` with no number is `$x1` / `$y1` (x_vexp.c:1979-2003).
+                    // Cycle 142: Pd's `$x` / `$y` with no number is `$x1` / `$y1` (x_vexp.c:1981-2005).
                     _ if digits.is_empty()
                         && profile == Profile::PdFexpr
                         && matches!(k, VarKind::X | VarKind::Y) =>

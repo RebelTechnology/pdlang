@@ -1909,12 +1909,12 @@ pub(super) fn eval_pd_sig_expr<'ctx>(
 // ---- cycle 142 (w1-pdfexpr, D4 step 5): `fexpr~` in libpd / pdlang mode, vanilla Pd's x_vexp --------------------
 //
 // Pd 0.56-5's fexpr~ (pure-data f009fd8d; harness/evidence/pdfexpr-cycle142/RESULTS.md lists every rule with its source
-// line and probe). `expr_perform` (x_vexp_if.c:487-547) evaluates, per sample i and then per expression j in box order,
+// line and probe). `expr_perform` (x_vexp_if.c:496-548) evaluates, per sample i and then per expression j in box order,
 // ONE scalar `ex_eval` (`res.ex_type = 0`: control expr's typing, an ET_INT or ET_FLT result stored as `t_float`) into
 // `exp_tmpres[j][i]`; after the block it copies the inputs, then the results, into the previous-block buffers. `$xN`
 // alone is `$xN[0]`, the current input sample (ET_XI0, x_vexp.c:1230-1240); `$yN` alone is `$yN[-1]`, expression N's
 // previous output (ET_YOM1, x_vexp.c:1241-1265); `$xN[k]` / `$yN[k]` go through `eval_sigidx` / `cal_sigidx`
-// (x_vexp.c:1665-1820): with an integer k in -64..0 (`$x`) or -64..-1 (`$y`) and Pd's 64-sample vector the value is
+// (x_vexp.c:1668-1822): with an integer k in -64..0 (`$x`) or -64..-1 (`$y`) and Pd's 64-sample vector the value is
 // the input / output k samples back, the current block's or the previous one's (zero at start), so a continuous ring
 // of the last `depth` values is the same thing at every sample of every block. Here every history leaf `(kind, N, m)`
 // (m samples back) becomes a `$f` argument of control expr's emitter ([`PEm`]): the ring words are loaded at the
