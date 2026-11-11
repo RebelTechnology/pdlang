@@ -306,14 +306,31 @@ fn fact<'ctx>(
     i32t: inkwell::types::IntType<'ctx>,
     x: FloatValue<'ctx>,
 ) -> FloatValue<'ctx> {
-    let name = "pdlang_expr_fact_table";
+    fact_tab(
+        module,
+        builder,
+        f32t,
+        i32t,
+        x,
+        "pdlang_expr_fact_table",
+        fact_table(),
+    )
+}
+
+/// Cycle 139: the factorial `x` (`(int) x`; <= 1 -> 1, > 34 -> inf) read from the private table `name`.
+fn fact_tab<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    x: FloatValue<'ctx>,
+    name: &str,
+    table: [f32; 35],
+) -> FloatValue<'ctx> {
     let arr_t = f32t.array_type(35);
     let g = module.get_global(name).unwrap_or_else(|| {
         let g = module.add_global(arr_t, None, name);
-        let vals: Vec<FloatValue> = fact_table()
-            .iter()
-            .map(|v| f32t.const_float(*v as f64))
-            .collect();
+        let vals: Vec<FloatValue> = table.iter().map(|v| f32t.const_float(*v as f64)).collect();
         g.set_initializer(&f32t.const_array(&vals));
         g.set_constant(true);
         g.set_linkage(Linkage::Private);
@@ -999,6 +1016,445 @@ pub(super) fn emit_ctl_expr<'ctx>(
         m: module,
         b: builder,
         args,
+    };
+    let v = em.ev(e);
+    em.to_f32(v)
+}
+
+// ---- cycle 139 (w1-pdctlexpr, D4 step 4a): a pd-mode control `expr` on the run-time control queue -----------------
+//
+// Vanilla Pd's x_vexp semantics (`crate::expr::pdfold`, its module doc): a value is a `long` (i64) or a `t_float`
+// (f32); the int-converting operators work on C `int`; the functions compute in double; floats compare as the
+// fast-math libpd does (a NaN is equal to anything, unordered for `< > <= >=`). This emitter computes exactly what
+// `pdfold::eval_rt` computes (the queue's reference machine); a zero divisor gives 0, `LONG_MIN / -1` LONG_MIN and
+// `x % -1` 0, never LLVM poison or a trap. Both arms of an `if` are computed and one selected; an `if` whose arms have
+// different types is only lowered at the top of an expression (`pdfold::check_rt`), where its value is the output.
+
+#[derive(Clone, Copy)]
+enum PdV<'ctx> {
+    I(IntValue<'ctx>),
+    F(FloatValue<'ctx>),
+}
+
+struct PEm<'a, 'ctx> {
+    c: CEm<'a, 'ctx>,
+}
+
+impl<'a, 'ctx> PEm<'a, 'ctx> {
+    fn i64t(&self) -> inkwell::types::IntType<'ctx> {
+        self.c.m.get_context().i64_type()
+    }
+
+    fn to_f32(&self, v: PdV<'ctx>) -> FloatValue<'ctx> {
+        match v {
+            PdV::I(i) => self
+                .c
+                .b
+                .build_signed_int_to_float(i, self.c.f32t(), "pe_lf")
+                .unwrap(),
+            PdV::F(f) => f,
+        }
+    }
+
+    fn to_f64(&self, v: PdV<'ctx>) -> FloatValue<'ctx> {
+        match v {
+            PdV::I(i) => self
+                .c
+                .b
+                .build_signed_int_to_float(i, self.c.f64t(), "pe_ld")
+                .unwrap(),
+            PdV::F(f) => self.c.b.build_float_ext(f, self.c.f64t(), "pe_fd").unwrap(),
+        }
+    }
+
+    /// `x != 0` as the fast-math build tests it (a NaN is "zero": false), as an i1.
+    fn truth(&self, v: PdV<'ctx>) -> IntValue<'ctx> {
+        match v {
+            PdV::I(i) => self
+                .c
+                .b
+                .build_int_compare(IntPredicate::NE, i, self.i64t().const_zero(), "pe_t")
+                .unwrap(),
+            PdV::F(f) => cmp(self.c.b, P::ONE, f, self.c.f32t().const_float(0.0)),
+        }
+    }
+
+    /// `(long) f`: x86-64 `cvttss2si`, LONG_MIN for a NaN or out of range (`pdfold::f2l`).
+    fn f2l(&self, f: FloatValue<'ctx>) -> IntValue<'ctx> {
+        let (b, t, it) = (self.c.b, self.c.f32t(), self.i64t());
+        let lo = cmp(b, P::OGE, f, t.const_float(-9.223_372_036_854_775_808e18));
+        let hi = cmp(b, P::OLT, f, t.const_float(9.223_372_036_854_775_808e18));
+        let ok = b.build_and(lo, hi, "pe_lok").unwrap();
+        let safe = b
+            .build_select(ok, f, t.const_float(0.0), "pe_lsafe")
+            .unwrap()
+            .into_float_value();
+        let v = b.build_float_to_signed_int(safe, it, "pe_fl").unwrap();
+        b.build_select(ok, v, it.const_int(i64::MIN as u64, true), "pe_flc")
+            .unwrap()
+            .into_int_value()
+    }
+
+    /// C's `(int)` of an int-converting operator's operand: a long's low 32 bits, a float's `cvttss2si`.
+    fn ci(&self, v: PdV<'ctx>) -> IntValue<'ctx> {
+        match v {
+            PdV::I(i) => self
+                .c
+                .b
+                .build_int_truncate(i, self.c.i32t(), "pe_li")
+                .unwrap(),
+            PdV::F(f) => c_int(self.c.b, self.c.f32t(), self.c.i32t(), f),
+        }
+    }
+
+    fn sext(&self, i: IntValue<'ctx>) -> IntValue<'ctx> {
+        self.c
+            .b
+            .build_int_s_extend(i, self.i64t(), "pe_sx")
+            .unwrap()
+    }
+
+    fn b01_l(&self, c: IntValue<'ctx>) -> PdV<'ctx> {
+        PdV::I(self.c.b.build_int_z_extend(c, self.i64t(), "pe_b").unwrap())
+    }
+
+    fn b01_f(&self, c: IntValue<'ctx>) -> PdV<'ctx> {
+        PdV::F(sel01(self.c.b, self.c.f32t(), c))
+    }
+
+    fn fcmp_pd(&self, op: BinOp, x: FloatValue<'ctx>, y: FloatValue<'ctx>) -> IntValue<'ctx> {
+        use BinOp::*;
+        let p = match op {
+            Eq => P::UEQ,
+            Ne => P::ONE,
+            Lt => P::OLT,
+            Gt => P::OGT,
+            Le => P::OLE,
+            _ => P::OGE,
+        };
+        cmp(self.c.b, p, x, y)
+    }
+
+    fn ev(&self, e: &Ex) -> PdV<'ctx> {
+        let (b, i32t, f32t, i64t) = (self.c.b, self.c.i32t(), self.c.f32t(), self.i64t());
+        match e {
+            Ex::Num { lit, .. } => match expr::pdfold::lit(*lit) {
+                expr::pdfold::PVal::I(i) => PdV::I(i64t.const_int(i as u64, true)),
+                expr::pdfold::PVal::F(f) => PdV::F(f32t.const_float(f as f64)),
+            },
+            Ex::Var { kind, n, .. } => {
+                let x = self.c.args[*n as usize - 1];
+                match kind {
+                    VarKind::I => PdV::I(self.f2l(x)),
+                    _ => PdV::F(x),
+                }
+            }
+            Ex::Un { op, e: x, .. } => {
+                let v = self.ev(x);
+                match (op, v) {
+                    (XUn::Neg, PdV::I(i)) => {
+                        PdV::I(b.build_int_sub(i64t.const_zero(), i, "pe_neg").unwrap())
+                    }
+                    (XUn::Neg, PdV::F(f)) => PdV::F(b.build_float_neg(f, "pe_neg").unwrap()),
+                    (XUn::LNot, PdV::I(i)) => {
+                        let z = b
+                            .build_int_compare(IntPredicate::EQ, i, i64t.const_zero(), "pe_z")
+                            .unwrap();
+                        self.b01_l(z)
+                    }
+                    (XUn::LNot, v) => {
+                        let nt = b.build_not(self.truth(v), "pe_lnot").unwrap();
+                        self.b01_f(nt)
+                    }
+                    (XUn::BNot, PdV::I(i)) => PdV::I(b.build_not(i, "pe_bnot").unwrap()),
+                    (XUn::BNot, PdV::F(f)) => {
+                        let n = b.build_not(self.f2l(f), "pe_bnot").unwrap();
+                        PdV::F(b.build_signed_int_to_float(n, f32t, "pe_bnf").unwrap())
+                    }
+                    (XUn::Plus, v) => v, // refused at plan time (pdfold::check)
+                }
+            }
+            Ex::Bin { op, l, r, .. } => {
+                use BinOp::*;
+                let (a, c) = (self.ev(l), self.ev(r));
+                let both_int = matches!((a, c), (PdV::I(_), PdV::I(_)));
+                if matches!(op, Mod | Shl | Shr | BAnd | BOr | BXor | LAnd | LOr) {
+                    let x = match (a, c) {
+                        (PdV::I(_), PdV::F(_)) => c_int(b, f32t, i32t, self.to_f32(a)),
+                        _ => self.ci(a),
+                    };
+                    let y = self.ci(c);
+                    let r = match op {
+                        Mod => {
+                            let y0 = b
+                                .build_int_compare(IntPredicate::EQ, y, i32t.const_zero(), "pe_y0")
+                                .unwrap();
+                            let ym1 = b
+                                .build_int_compare(
+                                    IntPredicate::EQ,
+                                    y,
+                                    i32t.const_all_ones(),
+                                    "pe_ym1",
+                                )
+                                .unwrap();
+                            let odd = b.build_or(y0, ym1, "pe_odd").unwrap();
+                            let sy = b
+                                .build_select(odd, i32t.const_int(1, false), y, "pe_sy")
+                                .unwrap()
+                                .into_int_value();
+                            let m = b.build_int_signed_rem(x, sy, "pe_rem").unwrap();
+                            b.build_select(odd, i32t.const_zero(), m, "pe_m")
+                                .unwrap()
+                                .into_int_value()
+                        }
+                        Shl | Shr => {
+                            let s = b.build_and(y, i32t.const_int(31, false), "pe_sc").unwrap();
+                            if *op == Shl {
+                                b.build_left_shift(x, s, "pe_shl").unwrap()
+                            } else {
+                                b.build_right_shift(x, s, true, "pe_shr").unwrap()
+                            }
+                        }
+                        BAnd => b.build_and(x, y, "pe_band").unwrap(),
+                        BOr => b.build_or(x, y, "pe_bor").unwrap(),
+                        BXor => b.build_xor(x, y, "pe_bxor").unwrap(),
+                        _ => {
+                            let nz = |v: IntValue<'ctx>| {
+                                b.build_int_compare(IntPredicate::NE, v, i32t.const_zero(), "pe_nz")
+                                    .unwrap()
+                            };
+                            let (tx, ty) = (nz(x), nz(y));
+                            let t = if *op == LAnd {
+                                b.build_and(tx, ty, "pe_land").unwrap()
+                            } else {
+                                b.build_or(tx, ty, "pe_lor").unwrap()
+                            };
+                            b.build_int_z_extend(t, i32t, "pe_lz").unwrap()
+                        }
+                    };
+                    return if both_int {
+                        PdV::I(self.sext(r))
+                    } else {
+                        PdV::F(b.build_signed_int_to_float(r, f32t, "pe_if").unwrap())
+                    };
+                }
+                if let (PdV::I(x), PdV::I(y)) = (a, c) {
+                    return match op {
+                        Add => PdV::I(b.build_int_add(x, y, "pe_add").unwrap()),
+                        Sub => PdV::I(b.build_int_sub(x, y, "pe_sub").unwrap()),
+                        Mul => PdV::I(b.build_int_mul(x, y, "pe_mul").unwrap()),
+                        Div => {
+                            let y0 = b
+                                .build_int_compare(IntPredicate::EQ, y, i64t.const_zero(), "pe_y0")
+                                .unwrap();
+                            let ym1 = b
+                                .build_int_compare(
+                                    IntPredicate::EQ,
+                                    y,
+                                    i64t.const_all_ones(),
+                                    "pe_ym1",
+                                )
+                                .unwrap();
+                            let odd = b.build_or(y0, ym1, "pe_odd").unwrap();
+                            let sy = b
+                                .build_select(odd, i64t.const_int(1, false), y, "pe_sy")
+                                .unwrap()
+                                .into_int_value();
+                            let q = b.build_int_signed_div(x, sy, "pe_div").unwrap();
+                            let nx = b.build_int_sub(i64t.const_zero(), x, "pe_nx").unwrap();
+                            let q1 = b
+                                .build_select(ym1, nx, q, "pe_q1")
+                                .unwrap()
+                                .into_int_value();
+                            PdV::I(
+                                b.build_select(y0, i64t.const_zero(), q1, "pe_q")
+                                    .unwrap()
+                                    .into_int_value(),
+                            )
+                        }
+                        _ => {
+                            let p = match op {
+                                Eq => IntPredicate::EQ,
+                                Ne => IntPredicate::NE,
+                                Lt => IntPredicate::SLT,
+                                Gt => IntPredicate::SGT,
+                                Le => IntPredicate::SLE,
+                                _ => IntPredicate::SGE,
+                            };
+                            self.b01_l(b.build_int_compare(p, x, y, "pe_icmp").unwrap())
+                        }
+                    };
+                }
+                let (x, y) = (self.to_f32(a), self.to_f32(c));
+                match op {
+                    Add => PdV::F(b.build_float_add(x, y, "pe_fadd").unwrap()),
+                    Sub => PdV::F(b.build_float_sub(x, y, "pe_fsub").unwrap()),
+                    Mul => PdV::F(b.build_float_mul(x, y, "pe_fmul").unwrap()),
+                    Div => {
+                        let nz = self.truth(c);
+                        let q = b.build_float_div(x, y, "pe_fdiv").unwrap();
+                        PdV::F(
+                            b.build_select(nz, q, f32t.const_float(0.0), "pe_fq")
+                                .unwrap()
+                                .into_float_value(),
+                        )
+                    }
+                    _ => self.b01_f(self.fcmp_pd(*op, x, y)),
+                }
+            }
+            Ex::Call { f, args: xs, .. } => self.call(f, xs),
+        }
+    }
+
+    fn call(&self, f: &str, xs: &[Ex]) -> PdV<'ctx> {
+        let (b, i32t, f32t, f64t, i64t) = (
+            self.c.b,
+            self.c.i32t(),
+            self.c.f32t(),
+            self.c.f64t(),
+            self.i64t(),
+        );
+        if f == "if" {
+            let c = self.truth(self.ev(&xs[0]));
+            let (x, y) = (self.ev(&xs[1]), self.ev(&xs[2]));
+            return match (x, y) {
+                (PdV::I(x), PdV::I(y)) => {
+                    PdV::I(b.build_select(c, x, y, "pe_ifs").unwrap().into_int_value())
+                }
+                // One type (pdfold::check_rt) or the top of the expression, where only the float output counts.
+                (x, y) => PdV::F(
+                    b.build_select(c, self.to_f32(x), self.to_f32(y), "pe_ifs")
+                        .unwrap()
+                        .into_float_value(),
+                ),
+            };
+        }
+        let vs: Vec<PdV<'ctx>> = xs.iter().map(|x| self.ev(x)).collect();
+        let a = vs[0];
+        let is_int = matches!(a, PdV::I(_));
+        let d = || self.to_f64(a);
+        let db = || self.to_f64(vs[1]);
+        let fl = |x: FloatValue<'ctx>| PdV::F(b.build_float_trunc(x, f32t, "pe_df").unwrap());
+        match f {
+            "isinf" | "isnan" | "finite" => {
+                let k = (f == "finite") as u64;
+                if is_int {
+                    PdV::I(i64t.const_int(k, false))
+                } else {
+                    PdV::F(f32t.const_float(k as f64))
+                }
+            }
+            "int" => match a {
+                PdV::I(_) => PdV::I(self.sext(self.ci(a))),
+                PdV::F(x) => PdV::F(
+                    b.build_signed_int_to_float(c_int(b, f32t, i32t, x), f32t, "pe_int")
+                        .unwrap(),
+                ),
+            },
+            "abs" => match a {
+                PdV::I(_) => {
+                    let ad = self.c.intr("llvm.fabs.f64", f64t, &[d()]);
+                    PdV::I(self.sext(self.c.c_int(CV::D(ad))))
+                }
+                PdV::F(x) => PdV::F(self.c.intr("llvm.fabs.f32", f32t, &[x])),
+            },
+            "min" | "max" => {
+                let (x, y) = (d(), db());
+                let gt = cmp(b, P::OGT, x, y);
+                let (t, u) = if f == "min" { (y, x) } else { (x, y) };
+                let r = b
+                    .build_select(gt, t, u, "pe_mm")
+                    .unwrap()
+                    .into_float_value();
+                match (a, vs[1]) {
+                    (PdV::I(_), PdV::I(_)) => PdV::I(self.sext(self.c.c_int(CV::D(r)))),
+                    _ => fl(r),
+                }
+            }
+            "float" => PdV::F(self.to_f32(a)),
+            "fact" => {
+                // ex_dofact((int) x): the float product n * (n-1) * ... (hvcc's table holds the same products).
+                let n = self.ci(a);
+                // n > 34 overflows to inf; clamp so a large n does not round to INT_MIN in the table's (int).
+                let big = b
+                    .build_int_compare(IntPredicate::SGT, n, i32t.const_int(34, false), "pe_fbig")
+                    .unwrap();
+                let n = b
+                    .build_select(big, i32t.const_int(35, false), n, "pe_fcl")
+                    .unwrap()
+                    .into_int_value();
+                let nf = b.build_signed_int_to_float(n, f32t, "pe_fn").unwrap();
+                let mut tab = [1.0f32; 35];
+                for (k, t) in tab.iter_mut().enumerate() {
+                    *t = expr::pdfold::dofact(k as i32);
+                }
+                PdV::F(fact_tab(
+                    self.c.m,
+                    b,
+                    f32t,
+                    i32t,
+                    nf,
+                    "pdlang_pd_expr_fact_table",
+                    tab,
+                ))
+            }
+            "imodf" => fl(self.c.intr("llvm.trunc.f64", f64t, &[d()])),
+            "modf" => {
+                // modf's fractional part: x - trunc(x) with x's sign, 0 with x's sign for an infinity.
+                let x = d();
+                let t = self.c.intr("llvm.trunc.f64", f64t, &[x]);
+                let fr = b.build_float_sub(x, t, "pe_fr").unwrap();
+                let ax = self.c.intr("llvm.fabs.f64", f64t, &[x]);
+                let inf = cmp(b, P::OEQ, ax, f64t.const_float(f64::INFINITY));
+                let fr = b
+                    .build_select(inf, f64t.const_float(0.0), fr, "pe_fri")
+                    .unwrap()
+                    .into_float_value();
+                fl(self.c.intr("llvm.copysign.f64", f64t, &[fr, x]))
+            }
+            "ldexp" => {
+                let func = self.c.m.get_function("ldexp").unwrap_or_else(|| {
+                    let t = f64t.fn_type(&[f64t.into(), i32t.into()], false);
+                    self.c.m.add_function("ldexp", t, Some(Linkage::External))
+                });
+                let ei = self.ci(vs[1]);
+                let call = b
+                    .build_call(func, &[d().into(), ei.into()], "ldexp")
+                    .unwrap();
+                let nb = self.c.m.get_context().create_enum_attribute(
+                    inkwell::attributes::Attribute::get_named_enum_kind_id("nobuiltin"),
+                    0,
+                );
+                call.add_attribute(inkwell::attributes::AttributeLoc::Function, nb);
+                fl(call
+                    .try_as_basic_value()
+                    .basic()
+                    .unwrap()
+                    .into_float_value())
+            }
+            "atan2" | "copysign" | "fmod" | "pow" | "remainder" => {
+                fl(self.c.libm_f64(f, &[d(), db()]))
+            }
+            "ln" => fl(self.c.libm_f64("log", &[d()])),
+            other => fl(self.c.libm_f64(other, &[d()])),
+        }
+    }
+}
+
+/// Cycle 139 (w1-pdctlexpr, D4 step 4a): one pd-mode control expression on the run-time control queue, `args[k]` the
+/// f32 last stored into inlet k+1; the `t_float` Pd's `expr_bang` outputs (`pdfold::eval_rt` in IR).
+pub(super) fn emit_pd_ctl_expr<'ctx>(
+    e: &Ex,
+    args: &[FloatValue<'ctx>],
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+) -> FloatValue<'ctx> {
+    let em = PEm {
+        c: CEm {
+            m: module,
+            b: builder,
+            args,
+        },
     };
     let v = em.ev(e);
     em.to_f32(v)

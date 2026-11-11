@@ -134,7 +134,7 @@ impl T4Walk<'_> {
             QE::Load(c) => st.env.contains_key(c),
             QE::Bin(_, a, b) => dep(a) || dep(b),
             QE::Floor(a) | QE::Ceil(a) | QE::Un(_, a) | QE::TabRead(_, a) => dep(a),
-            QE::Expr(_, xs) => xs.iter().any(dep),
+            QE::Expr(_, xs) | QE::PdExpr(_, xs) => xs.iter().any(dep),
             _ => false,
         };
         (self.on_let_v(e, st), d)
