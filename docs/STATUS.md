@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 judge's rulings and `harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 140
+Last updated: cycle 141
 
 ## Legend
 
@@ -276,6 +276,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Control `expr` as Pd's x_vexp: long ints, `%g` atoms, int-converting `%` `<<` `&` `&&`, double functions, fast-math NaN rules; static and run-time | PASS |
 | Control `expr`'s `expr_bang`: the last expression evaluated and output first, the one before it next (it sees what that output fed back) | PASS |
 | `expr` in libpd / pdlang mode: `$s`, tables, strings, `=` stores, `drem`, Pd's functions hvcc's grammar lacks (`random`, `hypot`, ...) | refused |
+| `expr~` as Pd's x_vexp: scalar subtrees as control `expr`, float vector elements, `cmpps` NaN compares, float libm, one `if` branch | PASS |
+| `expr~` in libpd / pdlang mode: `$f` / `$i` inlets, a message into an inlet, `$s`, tables, `drem`, Pd's functions hvcc lacks | refused |
 
 ## Rollup
 
@@ -292,6 +294,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | hvcc verbatim `tests/test_control_expr.py` vectors passing native + wasm (trace) | 40 of 47 |
 | hvcc verbatim `tests/test_signal_expr.py` vectors passing native + wasm (trace) | 44 of 50 (48 run) |
 | hvcc `tests/pd/control_expr` vectors line-exact vs libpd in libpd and pdlang mode (trace) | 47 of 48 (47 run) |
+| hvcc `tests/pd/signal_expr` vectors line-exact vs libpd in libpd and pdlang mode (trace) | 45 of 50 (48 run) |
 | hvcc verbatim `tests/pd/signal/*.pd` passing native + wasm | 12 |
 | hvcc verbatim `tests/pd/speed/*.pd` passing native + wasm (audio) | 9 of 10 |
 | OwlProgram patches passing native + wasm (audio + trace) | 3 |

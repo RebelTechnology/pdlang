@@ -772,7 +772,7 @@ table.
   as `__hv_cast_fi_expr` (`rintf` below zero, `floorf` above), `modf` as `fmodf(x, 1)`, `imodf` as `truncf`, `fact` as
   its float loop (a constant table), `ldexp` with C's `(int)` exponent. Libm functions are `nobuiltin` calls to the
   target's libm (D-OP1), exact ones LLVM intrinsics; no fast-math flag (C4).
-* **Refused, each named**: `expr~` in libpd / pdlang mode (Pd's `x_vexp` semantics are D4 step 4), `$i` and `drem`
+* **Refused, each named**: `expr~` in libpd / pdlang mode until cycle 141 (§3.8), `$i` and `drem`
   (hvcc's expr~ build fails), a message connection into an inlet (hvcc's C generator fails: `SignalExpr` has no
   `get_C_onMessage`), a let the box does not have. `fexpr~` keeps its "unsupported object class" text in every mode.
 * **Measured**: `ci/run.sh sigexpr` (a `full` leg after `ctlexpr`): 43 of the 50 methods of hvcc's
@@ -855,6 +855,36 @@ reference machine). hvcc mode is unchanged (§3.4, §3.6).
   pd modes, 47 of 48 (47 run), from 37 at the parent (3 differed: test-finite, test-isinf, test-isnan, all three from
   the fast-math isinf / isnan / finite; 7 were refused for an observable NaN); 24 of the 26 p139 probes (static and
   queue) line-exact; the two `p139k_dz` rows differ only by Pd's divide-by-zero console post.
+
+### 3.8 Built (cycle 141, D4 step 4b): `expr~` with vanilla Pd's x_vexp semantics in libpd / pdlang mode
+
+The oracle and its source are §3.7's; the rules, each with its source line and object-code / probe check:
+`harness/evidence/pdsigexpr-cycle141/RESULTS.md`. The box parses with `Profile::PdSignal` (Pd's one x_vexp grammar:
+§3.2's control ladder and literals, with `$v`), over Pd's `%g` atoms; lowered per sample by
+`sigexpr::eval_pd_sig_expr` (`Signal::Expr`'s `ExprSem::Pd`).
+
+* **Scalar and vector.** `ex_eval`'s temporaries start untyped, so a subtree with no `$v` is a scalar computed exactly
+  as control `expr` (§3.7: longs, Pd's typing); with no control inlet built it is a constant, folded at plan time
+  (`pdfold::eval`). A subtree with a `$v` is a vector of `t_float`: each operator / function works element by element in
+  float, a scalar operand first converted to `t_float`, the int-converting operators `(int)` of each float, a
+  comparison / `!` 0 or 1 as a float. An `if` with a scalar condition takes one branch and keeps its type (folded before
+  lowering, `pd_simplify`); a vector condition computes both and selects per element. At the top a scalar is broadcast
+  as a `t_float`; `abs` / `min` / `max` of ints store `(t_float) func(double)` there, not the control `(int)`.
+* **The fast-math vector loops** (libpd.a `-ffast-math`, measured by probes): comparisons are `cmpps` (IEEE: ordered,
+  `!=` unordered; a NaN element is unequal to itself), `!x` is `x == 0` ordered, a vector `if` condition is `!= 0`
+  unordered (a NaN is true), `min` / `max` are `minps` / `maxps` (a NaN element gives the scalar operand; of two vectors
+  min gives y, max x). The divide keeps the scalar `ucomiss` test (a NaN divisor gives 0). The one-argument
+  transcendental functions are narrowed to the float function (`cbrtf`, `tanf`, ...); libpd's 4-wide loop body calls
+  glibc's libmvec `_ZGVbN4v_<f>f`, which differs by an ulp on some inputs (not modelled: the target's scalar `<f>f`).
+  `pow` / `atan2` stay double.
+* **Outputs**: several expressions are all computed before any output is written (expr_perform's temporary buffers).
+* **Refused in the pd modes, each named**: a `$f` / `$i` control inlet (`EXPR_SIG_PD_CONTROL_INLET`: a message-written
+  cell read per sample is not built), a message connection into an inlet (`EXPR_SIG_PD_MESSAGE_REFUSAL`), and §3.7's
+  `$s` / tables / strings / `drem` / unary `+` / Pd's functions the grammar lacks / a scalar `idiv` trap.
+* **Measured** (`ci/run.sh sigexpr-pd`, a gated leg of `full` after `ctlexpr-pd`; `harness/baselines/sigexpr-pd-<mode>.txt`):
+  45 of the 50 `tests/test_signal_expr.py` methods (48 run) line-exact vs libpd in both pd modes (test-cbrt and
+  test-tan-atan-tanh-atanh: libmvec; test-div: Pd's divide-by-zero console post); 7 of the 8 p141 probes (`p141f_dz`:
+  the post).
 
 ## 4. Migration plan (each step separately proven; B-OP3's gate everywhere)
 
