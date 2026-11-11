@@ -38,12 +38,14 @@ fn metro_stamps(ms: f32, upto_ms: f64, sr: f64) -> Vec<u32> {
 /// units, each reported as its sample with rule P's slack.
 fn sclock_stamps(ms: f32, upto_ms: f64, sr: f64) -> Vec<u32> {
     let c = sclock_rule();
-    let u = sclock_units(pd_ms(pd_metro_period(ms)) * sclock_per(sr), c);
-    let end = ((upto_ms * sr / 1000.0) as i64) << c.frac_bits;
+    // Cycle 135: the clock counts 2^-16 of Pd's unit; a sample is `us` units.
+    let u = sclock_units(pd_ms(pd_metro_period(ms)), c);
+    let us = sclock_us(sr, c);
+    let end = (upto_ms * sr / 1000.0) as i64 * us;
     let mut out = Vec::new();
     let mut s = 0i64;
     while s < end {
-        out.push(((s + sclock_print_eps(c)) >> c.frac_bits) as u32);
+        out.push(sclock_sample(s, us));
         s += u;
     }
     out
@@ -220,11 +222,11 @@ fn pd_timer_on_the_queue() {
         let q = vals("q");
         if mode == CompatMode::Pdlang {
             // Cycle 123 (sample clock, a listed move): `(float)(cur - start) / (per * 2^k)` on the clock units, within
-            // 1 ulp of f32 of Pd's double readings.
+            // 1 ulp of f32 of Pd's double readings. Cycle 135: `(float)(cur - start) / (float)(14112 << k)`.
             let ulp1 = |a: f32, b: f32| (a - b).abs() <= b.abs().max(1.0) * f32::EPSILON;
             let c = sclock_rule();
-            let unit = sclock_per(48000.0) * (1u64 << c.frac_bits) as f32;
-            let u = |ms: f32| sclock_units(ms * sclock_per(48000.0), c);
+            let unit = sclock_ms_unit(c) as f32;
+            let u = |ms: f32| sclock_units(ms, c);
             let (mut s, mut prev, mut spd, mut ppd) = (0i64, 0i64, 0.0f64, 0.0f64);
             for (k, v) in p.iter().enumerate().skip(1) {
                 s += u(7.01);

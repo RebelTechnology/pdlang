@@ -279,7 +279,7 @@ fn build_queue_run_pd<'ctx>(
     // Cycle 129 (B122, K4, the sample clock): a host target's node is due only once `s + eps < E`, the end of sample
     // `now` (`control::sclock_sample_end`: `A - ((63 - (now & 63)) << k)`), checked in its case below; every node
     // needs `s < A` first (Pd's tick rule).
-    let send = lay.sc.map(|c| {
+    let send = lay.sc.map(|_| {
         let i64t = llctx.i64_type();
         let lo = builder
             .build_and(now, i32t.const_int(63, false), "nlo")
@@ -288,20 +288,17 @@ fn build_queue_run_pd<'ctx>(
             .build_int_sub(i32t.const_int(63, false), lo, "nback")
             .unwrap();
         let back = builder.build_int_z_extend(back, i64t, "nback64").unwrap();
-        let back = builder
-            .build_left_shift(back, i64t.const_int(c.frac_bits as u64, false), "nbacks")
-            .unwrap();
+        // Cycle 135: `(63 - (now & 63)) * us`, and the slack `us >> 7`.
+        let us = qt_us(builder, base, lay);
+        let back = builder.build_int_mul(back, us, "nbacks").unwrap();
         let e = builder
             .build_int_sub(a.into_int_value(), back, "send")
             .unwrap();
         // `s + eps < E` as `s < E - eps` (`s` may be the empty queue's i64::MAX elsewhere; here it is a node's time)
-        builder
-            .build_int_sub(
-                e,
-                i64t.const_int(crate::control::sclock_print_eps(c) as u64, false),
-                "sende",
-            )
-            .unwrap()
+        let eps = builder
+            .build_right_shift(us, i64t.const_int(7, false), false, "seps")
+            .unwrap();
+        builder.build_int_sub(e, eps, "sende").unwrap()
     });
     let due = qt_cmp(builder, true, hs, a, "due");
     builder.build_conditional_branch(due, bdue, blater).unwrap();
@@ -467,9 +464,11 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             return self.ts;
         }
         let b = self.builder;
-        if let Some(c) = self.lay.sc {
-            // Cycle 123 (sample clock): the sample of `cur`, `(u32)(cur >> k)`.
+        if self.lay.sc.is_some() {
+            // Cycle 123 (sample clock): the sample of `cur`, `(u32)(cur >> k)`. Cycle 135: `(u32)((cur + eps) / us)`,
+            // `eps = us >> 7` (`control::sclock_sample`; an i64 division, prints and host outputs only).
             let llctx = self.module.get_context();
+            let i64t = llctx.i64_type();
             let cur = qt_load(
                 b,
                 qwc(b, self.base, self.lay.pd + QP_CUR, "prcurp"),
@@ -477,23 +476,12 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                 "prcur",
             )
             .into_int_value();
-            let cur = b
-                .build_int_add(
-                    cur,
-                    llctx
-                        .i64_type()
-                        .const_int(crate::control::sclock_print_eps(c) as u64, false),
-                    "preps",
-                )
+            let us = qt_us(b, self.base, &self.lay);
+            let eps = b
+                .build_right_shift(us, i64t.const_int(7, false), false, "preps0")
                 .unwrap();
-            let sh = b
-                .build_right_shift(
-                    cur,
-                    llctx.i64_type().const_int(c.frac_bits as u64, false),
-                    true,
-                    "prsh",
-                )
-                .unwrap();
+            let cur = b.build_int_add(cur, eps, "preps").unwrap();
+            let sh = b.build_int_unsigned_div(cur, us, "prsh").unwrap();
             return b.build_int_truncate(sh, llctx.i32_type(), "prts").unwrap();
         }
         let cur = load_f64(
@@ -625,8 +613,10 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                         // (float)((cur - start) / 14112), start the f64 in cells c, c + 1 (pd-mode plans only).
                         QE::PdTimer(c) if self.lay.sc.is_some() => {
                             // Cycle 123 (sample clock): `(float)(cur - start) / (per * 2^k)`, start the i64 in
-                            // cells c, c + 1.
-                            let k = self.lay.sc.expect("sclock").frac_bits;
+                            // cells c, c + 1. Cycle 135: `(float)(cur - start) / (float)(14112 << k)`
+                            // (`control::sclock_timer_ms`).
+                            let ms_unit =
+                                crate::control::sclock_ms_unit(self.lay.sc.expect("sclock"));
                             let cur = qt_load(
                                 b,
                                 qwc(b, self.base, self.lay.pd + QP_CUR, "ptm.curp"),
@@ -643,11 +633,8 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                             .into_int_value();
                             let d = b.build_int_sub(cur, st, "ptm.d").unwrap();
                             let df = b.build_signed_int_to_float(d, f32t, "ptm.df").unwrap();
-                            let per = qt_per(b, self.base, &self.lay);
-                            let u = b
-                                .build_float_mul(per, f32t.const_float((1u64 << k) as f64), "ptm.u")
-                                .unwrap();
-                            b.build_float_div(df, u, "ptm.v").unwrap()
+                            b.build_float_div(df, f32t.const_float(ms_unit as f64), "ptm.v")
+                                .unwrap()
                         }
                         QE::PdTimer(c) => {
                             let cur = load_f64(
@@ -992,6 +979,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                                 .into_float_value();
                             let dl = match self.lay.sc {
                                 // Cycle 123 (sample clock): `cur + units(x)`, x the delay word's f32 samples.
+                                // Cycle 135: its ms, exact (`control::sclock_units`).
                                 Some(c) => qt_units(self.module, b, msf, c, "pdu").into(),
                                 None => {
                                     let me = b.build_float_ext(msf, f64t, "pdmse").unwrap();
@@ -1179,13 +1167,8 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                                 f32t.const_float(0.0),
                                 "pdmsm",
                             );
-                            // Cycle 123 (sample clock): the f32 samples `max(ms, 0) * per` instead.
-                            let m = if self.lay.sc.is_some() {
-                                b.build_float_mul(m, qt_per(b, self.base, &self.lay), "pdmsx")
-                                    .unwrap()
-                            } else {
-                                m
-                            };
+                            // Cycle 123 (sample clock): the f32 samples `max(ms, 0) * per` instead. Cycle 135: the ms
+                            // in every pd mode.
                             b.build_bit_cast(m, i32t, "pdmsb").unwrap().into_int_value()
                         }
                         crate::control::QV::L(_) => {
@@ -1242,10 +1225,9 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                         x,
                         "pdsmm",
                     );
-                    let cf = if self.lay.sc.is_some() {
-                        // Cycle 123 (sample clock): the delay word holds the samples themselves.
-                        m
-                    } else {
+                    // Cycle 123 (sample clock): the delay word held the samples themselves. Cycle 135: the ms as in
+                    // libpd mode (soft-double on Cortex-M4; no lowering emits SetSamples in a pd mode today).
+                    let cf = {
                         let lo = b
                             .build_int_z_extend(self.ldi(self.lay.sr64, "pdsrlo"), i64t, "pdsrlo64")
                             .unwrap();

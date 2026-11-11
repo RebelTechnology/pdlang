@@ -4,7 +4,7 @@
 //! test pins by hand from the clock rule: equal-time FIFO with the loadbang first, a metro whose period is not a whole
 //! number of samples (no drift), a host delay that crosses a tick, and the 257th pending host send refused.
 use super::*;
-use crate::control::{sclock_per, sclock_print_eps, sclock_rule, sclock_units, SClock};
+use crate::control::{sclock_rule, sclock_sample, sclock_units, sclock_us, SClock};
 use crate::pdparse::CompatMode;
 use std::cell::RefCell;
 
@@ -148,14 +148,19 @@ fn rule() -> SClock {
     sclock_rule()
 }
 
+/// Cycle 135: the clock units of one sample at SR.
+fn us() -> i64 {
+    sclock_us(SR, rule())
+}
+
 /// The sample a print reports for clock time `s` (units).
 fn ts_of(s: i64) -> u32 {
-    ((s + sclock_print_eps(rule())) >> rule().frac_bits) as u32
+    sclock_sample(s, us())
 }
 
 /// The clock units of a delay of `ms`.
 fn units(ms: f32) -> i64 {
-    sclock_units(ms.max(0.0) * sclock_per(SR), rule())
+    sclock_units(ms.max(0.0), rule())
 }
 
 /// loadbang -> [t b b b b]: three `del 5` set right to left (c, b, a) for one time run in that order; a host message
@@ -228,7 +233,8 @@ fn sub_sample_metro_period() {
     let mut want = Vec::new();
     let mut s = 0i64;
     // every bang whose tick started inside the run
-    while (((s >> rule().frac_bits) as u32) & !63) < n {
+    let tk = crate::control::sclock_tick(SR, rule());
+    while ((tk.holding(s) * 64) as u32) < n {
         want.push((ts_of(s), "m".to_string(), "bang".to_string()));
         s += u;
     }
@@ -259,7 +265,7 @@ fn host_delay_crosses_a_tick() {
     assert_eq!(rc, vec![1, 1, 1]);
     // Cycle 124 (B115 part 2b-ii, a listed move): `A` between process calls is the samples processed (100), and
     // each message is delivered at its own sample: 124, 100 + 64.0 = 164, 172.
-    let a = 100i64 << rule().frac_bits;
+    let a = 100 * us();
     let s2 = a + units((4.0f64 / 3.0) as f32);
     assert_eq!(ts_of(s2), 164);
     assert_eq!(
