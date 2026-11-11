@@ -264,6 +264,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A signal fan-in sums in Pd's DSP order (newest source first): sub-patches, abstractions, into `snapshot~` `threshold~` `env~` | PASS |
 | Control binops / unops as Pd's x_arithmetic.c: `pow` `atan2` `div` `mod` `max` `min` `&&` `\|\|` `log` `exp`; a list sets f2 | PASS |
 | A float into an `rpole~` `rzero~` `cpole~` `czero~` (`_rev`) inlet sets its scalar; a `biquad~` list as `sigbiquad_list`, Pd's kernel | PASS |
+| Control `line` as Pd's: each value once in double from the segment start, re-armed at `min(grain, ms left)`, grain <= 0 is 20; `stop`, `set`, lists | PASS |
 
 ## Rollup
 
