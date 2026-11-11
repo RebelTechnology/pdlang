@@ -2248,7 +2248,7 @@ mod legacy {
                             let body = if (name == "dac~"
                                 || name == "adc~"
                                 || name == "print"
-                                || (name == "expr" && compat == Compat::Hvcc)
+                                || ((name == "expr" || name == "expr~") && compat == Compat::Hvcc)
                                 || pdparse::keeps_hv_init_raw(&name, toks.get(5).copied()))
                                 && toks.len() > 5
                             {
@@ -3736,7 +3736,11 @@ mod tests {
                     // Cycle 136 (w1-ctlexpr): Compat::Hvcc keeps an `expr` box's raw atoms in `body` (hvcc's C text);
                     // Compat::Pdparse, like pdparse, does not. That alone is not a carrier difference.
                     let h_cmp = h.clone().map(|mut p| {
-                        for n in p.nodes.iter_mut().filter(|n| n.name == "expr") {
+                        for n in p
+                            .nodes
+                            .iter_mut()
+                            .filter(|n| n.name == "expr" || n.name == "expr~")
+                        {
                             n.body.clear();
                         }
                         p

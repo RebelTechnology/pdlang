@@ -515,7 +515,7 @@ fn every_unknown_class_is_reported_and_known_ones_are_not() {
 #[test]
 fn a_known_class_that_is_not_lowered_says_unsupported() {
     let d = Dir::new("unsupported");
-    let src = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 expr~ \\$v1*2;\n#X obj 30 110 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n";
+    let src = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 fexpr~ \\$x1*2;\n#X obj 30 110 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n";
     d.write("c03_expr.pd", src);
     let pd = "c03_expr.pd";
     let (rc, out, err) = drive_in(&d, &[pd, "-o", "x.o"]);
@@ -525,7 +525,7 @@ fn a_known_class_that_is_not_lowered_says_unsupported() {
     assert_eq!(
         lines[0],
         format!(
-            "{}:3:14: error: unsupported object class 'expr~': pdlang does not lower it yet",
+            "{}:3:14: error: unsupported object class 'fexpr~': pdlang does not lower it yet",
             pd
         )
     );
@@ -540,6 +540,32 @@ fn a_known_class_that_is_not_lowered_says_unsupported() {
         assert!(!err.contains(bad), "{} in {}", bad, err);
     }
     assert_eq!(d.files(), vec!["c03_expr.pd"]);
+}
+
+/// Cycle 137 (w2-sigexpr): `expr~` is lowered in hvcc mode only; the default (pdlang) mode and libpd mode refuse it by
+/// name (Pd's x_vexp semantics are D4 step 4), and hvcc mode compiles the same patch.
+#[test]
+fn expr_tilde_is_refused_by_name_in_the_pd_modes() {
+    let d = Dir::new("sigexpr137");
+    let src = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 expr~ \\$v1*2;\n#X obj 30 110 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n";
+    d.write("e.pd", src);
+    for mode in [None, Some("-fcompat=libpd"), Some("-fcompat=pdlang")] {
+        let mut args = vec!["e.pd", "-o", "x.o"];
+        if let Some(m) = mode {
+            args.push(m);
+        }
+        let (rc, _, err) = drive_in(&d, &args);
+        assert_eq!(rc, 1, "{:?}", mode);
+        assert!(
+            err.contains("`expr~` is lowered only in hvcc mode (-fcompat=hvcc) so far"),
+            "{:?}: {}",
+            mode,
+            err
+        );
+        assert!(!err.contains("unsupported object class"), "{}", err);
+    }
+    let (rc, _, err) = drive_in(&d, &["e.pd", "-o", "x.o", "-fcompat=hvcc"]);
+    assert_eq!(rc, 0, "{}", err);
 }
 
 #[test]

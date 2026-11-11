@@ -252,6 +252,8 @@ pub(super) const LOWERED_SIGNAL: &[&str] = &[
     "min~",
     // Cycle 99 (w1-pow, B-OP7): the vanilla signal binop `pow~` (slice0's `Signal::Pow`, libm `powf`).
     "pow~",
+    // Cycle 137 (w2-sigexpr, D4 step 2): hvcc-mode `expr~` (slice0::sigexpr); refused in the pd modes.
+    "expr~",
     "clip~",
     "wrap~",
     "lop~",
@@ -653,6 +655,15 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
         // fails otherwise), connected or not.
         if is_expr_obj(n) {
             expr_box(n)?;
+            continue;
+        }
+        // Cycle 137 (w2-sigexpr, D4 step 2): an `expr~` is lowered in hvcc mode when its box parses and hvcc's
+        // expr~ build accepts it, connected or not; libpd / pdlang mode refuse it by name.
+        if n.kind == NodeKind::Object && n.name == "expr~" {
+            if patch.compat.follows_pd() {
+                return Err(cerr(n, crate::slice0::sigexpr::EXPR_SIG_PD_REFUSAL));
+            }
+            crate::slice0::sigexpr::sig_expr_box(n)?;
             continue;
         }
         let why: String = match n.kind {
