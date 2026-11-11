@@ -2872,3 +2872,100 @@ fn emit_queue_delivery_pd<'ctx>(
     builder.build_unconditional_branch(bdone).unwrap();
     builder.position_at_end(bdone);
 }
+
+/// Cycle 141 (B111 step 2, K4, pdlang mode's block loop): the length of the run that starts at tick offset `low`
+/// (i32, `now & 63`) after this sample's delivery, `rem` = `64 - low` at most. After `pdlang_q_run`, `pmin < A` holds
+/// only while the head is a host message waiting for its own sample (its `t<k>_wait`: `pmin` = its `s`); every other
+/// node with `s < A` was popped, and a node the run's samples queue (`env~`, `threshold~`: at `A`) is not due before
+/// the next tick. So the per-sample loop delivers nothing in the run's samples before the first sample `t` of this
+/// tick where that message is due, `s < E(t) - eps` (queue_gen.rs `build_queue_run_pd`: `E(t) = A - (63 - (t & 63)) *
+/// us`, `eps = us >> 7`). With `R = A - eps - s`: due iff `(63 - (t & 63)) * us < R`, i.e. (R > 0) `t & 63 >= 63 -
+/// min(63, (R - 1) / us)`. The run ends there (at least one sample); without a waiting message (or `R <= 0`: not this
+/// tick) it is `rem`. The division is behind a branch, taken only while a host message waits.
+pub(super) fn emit_pdlang_host_run<'ctx>(
+    ctx: &'ctx Context,
+    builder: &Builder<'ctx>,
+    func: FunctionValue<'ctx>,
+    q: &QueueRt<'ctx>,
+    low: IntValue<'ctx>,
+    rem: IntValue<'ctx>,
+) -> IntValue<'ctx> {
+    let i32t = ctx.i32_type();
+    let i64t = ctx.i64_type();
+    let pdw = q.pd.expect("a pdlang-mode queue is a pd queue");
+    let ld = |w: usize, nm: &str| {
+        let v = builder
+            .build_load(i64t, qwc(builder, q.base, pdw + w, nm), nm)
+            .unwrap();
+        v.as_instruction_value()
+            .expect("a load")
+            .set_alignment(4)
+            .unwrap();
+        v.into_int_value()
+    };
+    let a = ld(QP_A, "blk.ha");
+    let m = ld(QP_MIN, "blk.hm");
+    let pend = builder
+        .build_int_compare(IntPredicate::SLT, m, a, "blk.hpend")
+        .unwrap();
+    let from = builder.get_insert_block().expect("in a block");
+    let bw = ctx.append_basic_block(func, "blk.hwait");
+    let bj = ctx.append_basic_block(func, "blk.hjoin");
+    builder.build_conditional_branch(pend, bw, bj).unwrap();
+    builder.position_at_end(bw);
+    let us = builder
+        .build_load(
+            i32t,
+            qwc(builder, q.base, pdw + QP_US, "blk.husp"),
+            "blk.hus",
+        )
+        .unwrap()
+        .into_int_value();
+    let us = builder.build_int_z_extend(us, i64t, "blk.hus64").unwrap();
+    let eps = builder
+        .build_right_shift(us, i64t.const_int(7, false), false, "blk.heps")
+        .unwrap();
+    let r = builder.build_int_sub(a, eps, "blk.hr0").unwrap();
+    let r = builder.build_int_sub(r, m, "blk.hr").unwrap();
+    let rpos = builder
+        .build_int_compare(IntPredicate::SGT, r, i64t.const_zero(), "blk.hrpos")
+        .unwrap();
+    let r1 = builder
+        .build_int_sub(r, i64t.const_int(1, false), "blk.hr1")
+        .unwrap();
+    let r1 = builder
+        .build_select(rpos, r1, i64t.const_zero(), "blk.hr1s")
+        .unwrap()
+        .into_int_value();
+    let kq = builder.build_int_unsigned_div(r1, us, "blk.hk").unwrap();
+    let klt = builder
+        .build_int_compare(IntPredicate::ULT, kq, i64t.const_int(63, false), "blk.hklt")
+        .unwrap();
+    let k63 = builder
+        .build_select(klt, kq, i64t.const_int(63, false), "blk.hk63")
+        .unwrap()
+        .into_int_value();
+    let k32 = builder.build_int_truncate(k63, i32t, "blk.hk32").unwrap();
+    let due = builder
+        .build_int_sub(i32t.const_int(63, false), k32, "blk.hdue")
+        .unwrap();
+    let d = builder.build_int_sub(due, low, "blk.hd").unwrap();
+    let dpos = builder
+        .build_int_compare(IntPredicate::SGT, d, i32t.const_zero(), "blk.hdpos")
+        .unwrap();
+    let d1 = builder
+        .build_select(dpos, d, i32t.const_int(1, false), "blk.hd1")
+        .unwrap()
+        .into_int_value();
+    // `due <= 63`, so `d1 <= rem` whenever `d > 0`; the clamp to 1 only guards forward progress.
+    let run = builder
+        .build_select(rpos, d1, rem, "blk.hrun")
+        .unwrap()
+        .into_int_value();
+    let wend = builder.get_insert_block().expect("in a block");
+    builder.build_unconditional_branch(bj).unwrap();
+    builder.position_at_end(bj);
+    let phi = builder.build_phi(i32t, "blk.rem.h").unwrap();
+    phi.add_incoming(&[(&rem, from), (&run, wend)]);
+    phi.as_basic_value().into_int_value()
+}

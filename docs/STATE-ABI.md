@@ -51,8 +51,14 @@ into `pdlang_init` at compile time.
    of a call), and the samples of a tick run with the message-written values loaded once. A call of any length
    `n` still works and gives the same output for every partition: a call that starts or ends inside a tick runs
    that tick's remaining or first samples and delivers nothing until the next absolute tick start. A host whose calls
-   are multiples of 64 (OWL) never splits a tick. hvcc and pdlang mode, and every other libpd-mode plan, keep the
+   are multiples of 64 (OWL) never splits a tick. hvcc mode, and every other libpd-mode plan, keep the
    per-sample loop and its contract unchanged (`harness/evidence/libpdblock-cycle140/RESULTS.md`).
+   Cycle 141 (B111 step 2, K7, K4): pdlang mode (the default) runs per block too, for a plan with a sample-clock
+   run-time queue or a sample-clock static schedule (and no timed plan): the patch's own messages at the absolute
+   tick starts, a host message (`pdlang_send_message`) at its own sample, so a tick's samples run in at most a few
+   runs, split where a waiting host message is due. The output is the per-sample loop's, bit for bit, for every
+   partition: a call of any length works, and `delay_ms` keeps its meaning (offset k of the next buffer). A timed
+   plan keeps the per-sample loop (`harness/evidence/pdlangblock-cycle141/RESULTS.md`).
 5. **Not thread-safe per ctx.** Distinct ctxs are fully independent (any number,
    any interleaving, any threads); one ctx must not be used by two calls at once.
 

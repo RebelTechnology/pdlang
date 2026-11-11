@@ -467,11 +467,12 @@ fn pd_list_store_send_same_tick() {
     assert!(build_ctx_module_from_graph_seeded(&ctx, "t", &p, None).is_err());
 }
 
-/// Cycle 140 (B111 step 1, K7): the block loop (IR block `blk.hdr`, `abi::libpd_block_loop`) is built in libpd mode
-/// only, for both ABIs: on a run-time queue plan (`metro` -> `snapshot~`) and on a static tick schedule (`del` ->
-/// `osc~`). hvcc and pdlang mode keep the per-sample loop. Cycle 134's prototype (ported in a237ffc5) also took it
-/// in hvcc mode, where it delivered every message up to 63 samples early: the cause of the two snapshot~ test
-/// failures (their hvcc-mode assertions: the bang read the block start's sample, 449, not its own, 481).
+/// Cycle 140 (B111 step 1, K7): the block loop (IR block `blk.hdr`) was built in libpd mode only, for both ABIs: on a
+/// run-time queue plan (`metro` -> `snapshot~`) and on a static tick schedule (`del` -> `osc~`). Cycle 134's prototype
+/// (ported in a237ffc5) also took it in hvcc mode, where it delivered every message up to 63 samples early: the cause
+/// of the two snapshot~ test failures (their hvcc-mode assertions: the bang read the block start's sample, 449, not
+/// its own, 481). Cycle 141 (B111 step 2): gated on the mode passed in (`abi::block_loop_kind`, `CtlRt::mode`):
+/// libpd and pdlang mode take it, hvcc mode does not.
 #[test]
 fn block_loop_libpd_mode_only() {
     use super::pdosc_cycle105_tests::ir;
@@ -500,7 +501,7 @@ fn block_loop_libpd_mode_only() {
             pdparse::CompatMode::Libpd,
             pdparse::CompatMode::Pdlang,
         ] {
-            let want = mode == pdparse::CompatMode::Libpd;
+            let want = mode != pdparse::CompatMode::Hvcc;
             assert_eq!(
                 ctx_ir(pd, mode).contains("blk.hdr"),
                 want,

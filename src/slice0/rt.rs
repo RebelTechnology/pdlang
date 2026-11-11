@@ -338,6 +338,9 @@ pub(super) struct CtlRt<'ctx> {
     /// (`ControlPlan::pd_ticks`). Then `sts` is a private constant `[ndisp x double]` of Pd times and
     /// `ord` a private constant `[ndisp x i32]` (globals, not state). `None`: hvcc mode (unchanged IR).
     pub(super) pd: Option<PdTickRt<'ctx>>,
+    /// Cycle 141 (B111 step 2, K7): the patch's compatibility mode, which picks `emit_block_loop`'s loop (the block
+    /// loop in libpd and pdlang mode, the per-sample loop in hvcc mode). Not read by any other lowering.
+    pub(super) mode: crate::pdparse::CompatMode,
 }
 
 /// Cycle 105: Pd's scheduler state in pd mode (docs/DESIGN-pd-ticks.md section 3): the end of the
@@ -1745,6 +1748,7 @@ pub(super) fn build_ctl_rt<'ctx>(
     oscs_order: &[(usize, f64)],
     oscs: &[OscInstance<'ctx>],
     cp: &ControlPlan,
+    mode: crate::pdparse::CompatMode,
 ) -> CtlRt<'ctx> {
     let llctx = sr.get_type().get_context();
     let i32t = llctx.i32_type();
@@ -2314,6 +2318,7 @@ pub(super) fn build_ctl_rt<'ctx>(
         timed,
         queue,
         pd: pd_rt,
+        mode,
     };
     // The loadbang instant (ts 0): delivered before sample 0.
     emit_rt_ops(builder, f32t, i32t, &root_ops, &rt, oscs);
