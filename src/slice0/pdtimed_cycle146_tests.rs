@@ -117,7 +117,14 @@ fn pd_modes_deliver_timed_events_at_their_tick_start_hvcc_at_its_sample() {
         let want = vec![(at[0], 0.25f32), (at[1], 0.5), (at[2], 1.0)];
         for part in [64usize, 37, 1, 512] {
             let v = render(mode, sr, 1024, part);
-            assert_eq!(steps(&v), want, "{:?} at {} Hz, host buffers of {}", mode, sr, part);
+            assert_eq!(
+                steps(&v),
+                want,
+                "{:?} at {} Hz, host buffers of {}",
+                mode,
+                sr,
+                part
+            );
         }
     }
 }
