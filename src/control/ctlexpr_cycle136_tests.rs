@@ -231,15 +231,26 @@ fn the_class_check_takes_a_valid_unconnected_expr_and_refuses_a_bad_one() {
         check_lowered_classes(&pt(&format!("{}{}{}", sig, extra, conn), CompatMode::Hvcc))
     };
     assert!(chk("#X obj 100 100 expr $f1+1;\n").is_ok());
-    // Cycle 139 (w1-pdctlexpr): the mode-free class check takes a box vanilla Pd accepts (`~` of a float); hvcc
-    // mode refuses it at plan time (check_expr_boxes), with the same text.
-    assert!(chk("#X obj 100 100 expr ~$f1;\n").is_ok());
+    // Cycle 140 (w1-ctlexprmerge): the class check is mode-aware: hvcc mode refuses `~` of a float (vanilla Pd
+    // accepts it) with check_expr_boxes's text; the pd modes accept it and refuse hvcc's `drem`.
+    let e = chk("#X obj 100 100 expr ~$f1;\n").unwrap_err();
+    assert!(e.contains("`~` needs int operands in C"), "{}", e);
     let p = pt(
         &format!("{}#X obj 100 100 expr ~$f1;\n{}", sig, conn),
         CompatMode::Hvcc,
     );
-    let e = check_expr_boxes(&p).unwrap_err();
-    assert!(e.contains("`~` needs int operands in C"), "{}", e);
+    assert_eq!(check_expr_boxes(&p).unwrap_err(), e);
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let pd =
+            |extra: &str| check_lowered_classes(&pt(&format!("{}{}{}", sig, extra, conn), mode));
+        assert!(pd("#X obj 100 100 expr ~$f1;\n").is_ok());
+        let e = pd("#X obj 100 100 expr drem($f1 \\, 2);\n").unwrap_err();
+        let p = pt(
+            &format!("{}#X obj 100 100 expr drem($f1 \\, 2);\n{}", sig, conn),
+            mode,
+        );
+        assert_eq!(check_expr_boxes(&p).unwrap_err(), e);
+    }
     let e = chk("#X obj 100 100 expr sin($f1;\n").unwrap_err();
     assert!(e.contains("expected `)`"), "{}", e);
 }

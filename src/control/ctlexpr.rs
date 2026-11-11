@@ -79,18 +79,6 @@ fn xerr(n: &Node, e: &expr::ExprError) -> String {
     cerr(n, &format!("expr: {}", e.render()))
 }
 
-/// Parse and type-check a control `expr` box (control / C profile). `Err` = the diagnostic. Cycle 139: the
-/// mode-free entry (the class check, `classes.rs`): a box passes when hvcc's C typing or vanilla Pd's
-/// ([`pdfold::check`]) accepts it; [`check_expr_boxes`] checks every box again in its patch's mode ([`expr_box_in`]).
-pub fn expr_box(n: &Node) -> Result<ExprBox, String> {
-    match expr_box_in(n, false) {
-        Ok(b) => Ok(b),
-        // A box vanilla Pd accepts (pdfold::check) passes this mode-free check; check_expr_boxes refuses it in hvcc
-        // mode with the same text at plan time.
-        Err(e) => expr_box_in(n, true).map_err(|_| e),
-    }
-}
-
 /// Cycle 139 (w1-pdctlexpr, D4 step 4a): the box's atoms as vanilla Pd's expr reads them: `binbuf_gettext`, a
 /// number atom written by `atom_string` (`%g` of the t_float: `16777217` is `1.67772e+07`, `2.0` is `2`).
 pub(super) fn expr_atoms_pd(n: &Node) -> Vec<String> {
@@ -114,7 +102,8 @@ pub(super) fn expr_atoms_pd(n: &Node) -> Vec<String> {
 }
 
 /// Cycle 139: parse and check a control `expr` box in its mode: hvcc's C typing ([`cfold::ty`]), or, in the pd
-/// modes (`pd`), vanilla Pd's ([`pdfold::check`]: the constructs it builds, one type per inlet).
+/// modes (`pd`), vanilla Pd's ([`pdfold::check`]: the constructs it builds, one type per inlet). `Err` = the
+/// diagnostic. Cycle 140: the class check (`classes.rs`) and [`check_expr_boxes`] both call it in the patch's mode.
 pub fn expr_box_in(n: &Node, pd: bool) -> Result<ExprBox, String> {
     if pd {
         let b = expr::parse_box(&expr_atoms_pd(n), Profile::Control)
