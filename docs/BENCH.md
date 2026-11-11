@@ -1362,3 +1362,58 @@ Dropped (taken) branches are not counted: 4 -> 6 on the probe, 6 -> 10 on Jet_En
 - On x86-64 every row is unchanged within spread. `.text` grows by the recompute block in FMIII and FMV.
 - Not measured: cycles on the pedal (RESULTS.md section 7 gives the steps). The other workers' load on the shared
   host during the bench is unknown.
+
+## `vd~` / `delread4~` in binary32 in pdlang mode: the deviation `vd-float` (cycle 139, B125)
+
+Pd's `sigvd_perform` evaluates its interpolation tail in double (the C's `1.-frac`): 11 double operations per `vd~`
+per sample, all libgcc soft-float calls on Cortex-M4. pdlang mode now runs the same terms in binary32 (the deviation
+`vd-float`, `docs/DESIGN-compat.md`); libpd mode keeps Pd's double. Every `vd~` row is >= 148.91 dB against libpd.
+Evidence, commands and logs: `harness/evidence/vdfloat-cycle139/RESULTS.md`.
+
+### Commands
+
+    ci/container.sh run sh harness/evidence/vdfloat-cycle139/codegen.sh <master pdlang> <branch pdlang> \
+        > harness/evidence/vdfloat-cycle139/dcount.txt
+    ci/container.sh run sh harness/evidence/vdfloat-cycle139/mca.sh > harness/evidence/vdfloat-cycle139/mca.txt
+    sh harness/evidence/vdfloat-cycle139/bench.sh <master worktree> > harness/evidence/vdfloat-cycle139/bench_cmp.txt
+    ci/container.sh run sh harness/evidence/vdfloat-cycle139/bench_fm4.sh <master pdlang> <branch pdlang>
+
+On the pedal: build Granular_Delay, Cloud_Delay, PD_Phaser, Flanjoe and Fascination_III with `-fcompat=pdlang` from
+master a40ecbae and from this change (the OwlProgram flow), and read the CPU figure of each, as the operator's B125
+numbers were read (hvcc mode vs pdlang mode: Granular_Delay 82% vs 204%, Cloud_Delay 59% vs 160%, PD_Phaser 42% vs
+87%, Flanjoe 32% vs 90%, Fascination_III 116% vs 296%).
+
+### Soft-float calls in `pdlang_process_in`, shipped thumbv7em `-O2`, pdlang mode, master -> branch
+
+| patch (vd~) | IR double ops | `bl __aeabi_*` calls |
+|---|---|---|
+| Granular_Delay (5) | 121 -> 66 | 64 -> 13 |
+| Cloud_Delay (4) | 44 -> 0 | 44 -> 0 |
+| PD_Phaser (2) | 37 -> 15 | 24 -> 2 |
+| Flanjoe (2) | 61 -> 39 | 32 -> 8 |
+
+libpd mode is unchanged on all four. The calls left are other objects' double maths (`ddiv`, `d2f`).
+
+### Cortex-M4, `llvm-mca -mcpu=cortex-m4` on Cloud_Delay's per-sample path (LLVM 23.1.4, 100 iterations)
+
+master: 591 instructions plus 44 soft-float calls, 601 cycles per sample without the calls' bodies (a lower bound).
+branch: 459 instructions, 464 cycles per sample, no calls.
+
+### x86-64 native, `bash ci/gate.sh bench` rows with a `vd~` (ns/sample, min of 11 rounds, report only)
+
+| row | libpd mode master | libpd mode branch | pdlang mode master | pdlang mode branch |
+|---|---|---|---|---|
+| FMI | 57.01 | 56.99 | 57.00 | 56.18 |
+| FMII | 72.78 | 72.87 | 74.72 | 74.40 |
+| FMIII | 64.61 | 64.61 | 65.26 | 64.34 |
+| FMIV | 57.77 | 58.47 | 58.84 | 72.38 |
+| FMV | 116.90 | 116.92 | 118.75 | 118.88 |
+
+### Readings (measurements only)
+
+- On Cortex-M4 the four `vd~` of Cloud_Delay lose all 44 soft-float calls per sample and the loop's own cycles drop
+  from at least 601 to 464.
+- On x86-64 FMIV's pdlang mode is 23% slower (58.62-59.16 -> 72.19-72.38 ns/sample over six runs each, two of them
+  with x86 FTZ + DAZ set); its assembly is the same size with fewer conversions. The cause is not pinned (no `perf`
+  here). FMI-III are slightly faster.
+- Not measured: cycles on the pedal (the steps above).
