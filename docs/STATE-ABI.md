@@ -367,9 +367,12 @@ file order, then `table` objects in node order); every earlier patch keeps its l
   record order, as pd2hv does.
 * **Run time.** Nothing reads or writes these words after `pdlang_init` yet: every `tabread` / `tabwrite` reachable
   from the static or timed schedule is FOLDED at compile time on a copy of the same contents (its reads become
-  print atoms), and a table reached from the run-time queue (`metro`) or by a signal object (`tabread~`, `tabwrite~`,
-  `tabosc4~`, `tabplay~`) is refused. So the ctx copy is hvcc's state at `hv_<name>_new` (before the loadbang), not
-  after the compile-time writes. There is no host API (`hv_table_get` / `@hv_table` accessors) this cycle.
+  print atoms), and a table reached from the run-time queue (`metro`) or by a signal object (`tabwrite~`, `tabosc4~`,
+  `tabplay~`, and `tabread~` / `tabread4~` in hvcc mode) is refused. In libpd / pdlang mode a read-only table (nothing
+  in the patch writes, loads or sends to it) is read by `tabread~` / `tabread4~` from a private constant copy of the
+  table as vanilla Pd sizes it (`slice0/eval/tabsig.rs`), not from these words. So the ctx copy is hvcc's state at
+  `hv_<name>_new` (before the loadbang), not after the compile-time writes. There is no host API (`hv_table_get` /
+  `@hv_table` accessors) this cycle.
 * **Unused tables.** A patch whose `table` objects nothing reads or writes (hvcc's test-table: one `table hello
   256`) gets no slot: nothing could observe it, and every such earlier patch keeps its bytes.
 * **Delay tables.** A `table del-NAME` the delay-line plan owns (a bare vd~ table, cycle 33) keeps its delay-line
