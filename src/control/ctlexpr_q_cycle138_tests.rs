@@ -155,7 +155,8 @@ fn a_metro_or_del_patch_takes_the_queue() {
                  #X obj 30 130 print;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
     let del = metro.replace("metro 10", "del 10");
     // probes/p138c_bus.pd: a loadbang message through a bus (`s` / `r`) into the expr.
-    let bus = "#X obj 30 20 loadbang;\n#X msg 30 50 3;\n#X obj 30 80 s qx138;\n#X obj 200 20 r qx138;\n\
+    let bus =
+        "#X obj 30 20 loadbang;\n#X msg 30 50 3;\n#X obj 30 80 s qx138;\n#X obj 200 20 r qx138;\n\
                #X obj 200 60 expr $f1 * $f1 - 1;\n#X obj 200 100 print bus;\n#X connect 0 0 1 0;\n\
                #X connect 1 0 2 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n";
     for t in [metro.to_string(), del, bus.to_string()] {
