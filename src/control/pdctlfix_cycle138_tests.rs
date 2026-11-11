@@ -1,0 +1,416 @@
+//! Cycle 138 (w2-pdctlfix, B105): the libpd / pdlang-mode control fixes from cycle 137's audit
+//! (`harness/evidence/pdlibaudit-cycle137/RESULTS.md` section 3 A-E): a delay / metro / timer creation tempo and unit
+//! other than 1 ms and a `tempo` message are refused (plan.rs `check_pd_clock_units`), a fed tgl sends Pd's nonzero,
+//! stripnote stores a list's velocity 0, and clip is Pd's `clip_float` / `clip_bang` (lo > hi, NaN, -0, default
+//! args, bang, list). Each expected value is libpd 0.56-5's (the probes `harness/evidence/pdctlfix-cycle138/`).
+//! The tests use only the plan / queue entry points and literal texts, so they also build on the parent commit,
+//! where each one fails (`harness/evidence/pdctlfix-cycle138/RESULTS.md`, "Tests on the parent").
+use super::*;
+use crate::pdparse::CompatMode;
+
+const H: &str = "#N canvas 0 0 400 300 10;\n";
+const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
+const TGL: &str = "tgl 15 0 empty empty empty 17 7 0 10 -262144 -1 -1 0";
+
+fn pt(body: &str, mode: CompatMode) -> Patch {
+    let mut p = crate::pdtree::parse_patch_file("t.pd", &format!("{}{}", H, body)).unwrap();
+    p.compat = mode;
+    p
+}
+
+fn atoms_text(atoms: &[MAtom]) -> String {
+    atoms
+        .iter()
+        .map(|a| match a {
+            MAtom::F(v) => format!("{}", v),
+            a => format!("{:?}", a),
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The static plan's prints `label: value`, in order.
+fn static_prints(p: &Patch) -> Vec<String> {
+    ControlPlan::build(p)
+        .unwrap()
+        .expect("a control plan")
+        .all_ops()
+        .filter_map(|o| match o {
+            CtlOp::Print { label, atoms } => Some(format!("{}: {}", label, atoms_text(atoms))),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The run-time queue's reference-machine prints `label: value` over `ms` milliseconds at 48 kHz.
+fn queue_prints(p: &Patch, ms: u64) -> Vec<String> {
+    build_queue(p)
+        .unwrap()
+        .run(48000.0, 48 * ms)
+        .into_iter()
+        .map(|(_, l, v)| {
+            let t = v
+                .iter()
+                .map(|x| match x {
+                    TVal::F(f) => format!("{}", f),
+                    x => format!("{:?}", x),
+                })
+                .collect::<Vec<_>>()
+                .join(" ");
+            format!("{}: {}", l, t)
+        })
+        .collect()
+}
+
+/// `[loadbang] -> [t b ... b]` -> each message box in order -> X inlet k; X outlet j -> `[print Oj]`. A message
+/// `!nan` is `[1e+39( -> [t f f] -> [-]` (inf - inf). With `queue`, the messages are sent by `[delay 10k]`s instead
+/// (the run-time queue path).
+fn driver(x: &str, nout: usize, msgs: &[(usize, &str)], queue: bool) -> String {
+    let mut objs = vec![
+        "obj 10 10 loadbang".to_string(),
+        format!("obj 10 300 {}", x),
+    ];
+    let mut conns: Vec<(usize, usize, usize, usize)> = Vec::new();
+    for j in 0..nout {
+        objs.push(format!("obj {} 400 print O{}", 10 + 100 * j, j));
+        conns.push((1, j, objs.len() - 1, 0));
+    }
+    let t = if queue {
+        None
+    } else {
+        objs.push(format!("obj 10 40 t {}", vec!["b"; msgs.len()].join(" ")));
+        conns.push((0, 0, objs.len() - 1, 0));
+        Some(objs.len() - 1)
+    };
+    for (i, (inlet, m)) in msgs.iter().enumerate() {
+        let src = match t {
+            Some(t) => (t, msgs.len() - 1 - i),
+            None => {
+                objs.push(format!("obj {} 60 delay {}", 10 + 60 * i, 10 * (i + 1)));
+                conns.push((0, 0, objs.len() - 1, 0));
+                (objs.len() - 1, 0)
+            }
+        };
+        if *m == "!nan" {
+            objs.push(format!("msg {} 120 1e+39", 10 + 60 * i));
+            let mm = objs.len() - 1;
+            objs.push(format!("obj {} 150 t f f", 10 + 60 * i));
+            let tf = objs.len() - 1;
+            objs.push(format!("obj {} 180 -", 10 + 60 * i));
+            let d = objs.len() - 1;
+            conns.extend([
+                (src.0, src.1, mm, 0),
+                (mm, 0, tf, 0),
+                (tf, 1, d, 1),
+                (tf, 0, d, 0),
+                (d, 0, 1, *inlet),
+            ]);
+        } else {
+            objs.push(format!("msg {} 120 {}", 10 + 60 * i, m));
+            let mm = objs.len() - 1;
+            conns.extend([(src.0, src.1, mm, 0), (mm, 0, 1, *inlet)]);
+        }
+    }
+    let mut s: String = objs.iter().map(|o| format!("#X {};\n", o)).collect();
+    for (a, ao, b, bi) in conns {
+        s.push_str(&format!("#X connect {} {} {} {};\n", a, ao, b, bi));
+    }
+    s
+}
+
+/// Both paths' prints (static and run-time queue) in both pd modes, each equal to `want`. The static schedule
+/// refuses a NaN-valued constant binop (inf - inf), so a NaN driver is checked on the queue path only.
+fn check_both(x: &str, nout: usize, msgs: &[(usize, &str)], want: &[&str]) {
+    for mode in PD_MODES {
+        if !msgs.iter().any(|(_, m)| *m == "!nan") {
+            let st = static_prints(&pt(&driver(x, nout, msgs, false), mode));
+            assert_eq!(st, want, "static, {:?}, {}", mode, x);
+        }
+        let q = queue_prints(
+            &pt(&driver(x, nout, msgs, true), mode),
+            10 * msgs.len() as u64 + 20,
+        );
+        assert_eq!(q, want, "queue, {:?}, {}", mode, x);
+    }
+}
+
+fn refusal(body: &str, mode: CompatMode) -> String {
+    match ControlPlan::build(&pt(body, mode)) {
+        Err(e) => e,
+        Ok(_) => "accepted".to_string(),
+    }
+}
+
+// ---- (A) creation units --------------------------------------------------------------------------------------
+
+#[test]
+fn a_creation_tempo_other_than_1ms_is_refused_in_the_pd_modes() {
+    for x in [
+        "delay 1 1 sec",
+        "delay 250 2 msec",
+        "del 10 1 min",
+        "delay 10 1 samp",
+        "delay 10 2",
+        "delay 10 2 ms2",
+        "metro 100 2 msec",
+        "timer 1 sec",
+        "timer 0.5 permsec",
+    ] {
+        let body = driver(x, 1, &[(0, "bang")], true);
+        for mode in PD_MODES {
+            let e = refusal(&body, mode);
+            assert!(
+                e.contains("time unit other than 1 millisecond"),
+                "{} {:?}: {}",
+                x,
+                mode,
+                e
+            );
+        }
+    }
+    let e = refusal(
+        &driver("delay 10 x msec", 1, &[(0, "bang")], true),
+        CompatMode::Libpd,
+    );
+    assert!(e.contains("(the tempo) is not a number"), "{}", e);
+    let e = refusal(
+        &driver("delay 10 2 5", 1, &[(0, "bang")], true),
+        CompatMode::Libpd,
+    );
+    assert!(e.contains("(the time unit) is not a symbol"), "{}", e);
+}
+
+#[test]
+fn a_unit_1ms_creation_args_keep_their_timing() {
+    // Pd: unit 1 ms for tempo 0, `1 msec`, `1 millisecond`, an amount <= 0 and the unknown unit `ms`.
+    for x in [
+        "delay 100 1 msec",
+        "delay 100 0 sec",
+        "delay 100 1 millisecond",
+        "delay 100 -3 msec",
+        "delay 100 5 ms",
+    ] {
+        let body = format!(
+            "#X obj 10 10 loadbang;\n#X obj 10 40 {};\n#X obj 10 70 timer;\n#X obj 10 100 print O0;\n\
+             #X obj 200 10 r pin;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n\
+             #X connect 2 0 3 0;\n",
+            x
+        );
+        for mode in PD_MODES {
+            assert_eq!(
+                queue_prints(&pt(&body, mode), 300),
+                ["O0: 100"],
+                "{} {:?}",
+                x,
+                mode
+            );
+        }
+    }
+}
+
+#[test]
+fn a_hvcc_mode_keeps_its_creation_arg_handling() {
+    let body = driver("delay 1 1 sec", 1, &[(0, "bang")], true);
+    let e = refusal(&body, CompatMode::Hvcc);
+    assert!(!e.contains("other than 1 millisecond"), "{}", e);
+}
+
+// ---- (B) the tempo method -------------------------------------------------------------------------------------
+
+#[test]
+fn b_tempo_message_into_a_clock_is_refused_in_the_pd_modes() {
+    for x in ["delay 100", "del 100", "metro 100", "timer", "pipe 100"] {
+        let body = driver(x, 1, &[(0, "tempo 3 msec"), (0, "bang")], true);
+        for mode in PD_MODES {
+            let e = refusal(&body, mode);
+            assert!(e.contains("a `tempo` message"), "{} {:?}: {}", x, mode, e);
+            assert!(e.contains("sends it to"), "{} {:?}: {}", x, mode, e);
+        }
+        let e = refusal(&body, CompatMode::Hvcc);
+        assert!(!e.contains("a `tempo` message"), "{} hvcc: {}", x, e);
+    }
+    // Through a send, and as a `;` remote message: not traced, refused in a patch holding a clock.
+    for m in [
+        "msg 100 120 tempo 2 msec",
+        "msg 100 120 \\; dt tempo 2 msec",
+    ] {
+        let body = format!(
+            "#X obj 10 10 loadbang;\n#X obj 10 300 delay 100;\n#X obj 10 400 print O0;\n#X {};\n#X obj 100 150 s dt;\n\
+             #X obj 100 250 r dt;\n#X connect 1 0 2 0;\n#X connect 0 0 3 0;\n#X connect 3 0 4 0;\n#X connect 5 0 1 0;\n\
+             #X connect 0 0 1 0;\n",
+            m
+        );
+        for mode in PD_MODES {
+            let e = refusal(&body, mode);
+            assert!(
+                e.contains("a `tempo` message") && e.contains("not traced"),
+                "{} {:?}: {}",
+                m,
+                mode,
+                e
+            );
+        }
+    }
+    // No clock in the patch: a `tempo` message box is not refused.
+    let body = "#X obj 10 10 loadbang;\n#X msg 10 40 tempo 2 msec;\n#X obj 10 70 print O0;\n\
+                #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+    let e = refusal(body, CompatMode::Libpd);
+    assert!(!e.contains("a `tempo` message"), "{}", e);
+}
+
+// ---- (C) tgl nonzero ------------------------------------------------------------------------------------------
+
+#[test]
+fn c_fed_tgl_sends_pds_nonzero() {
+    let t5 = format!("{} 5", TGL);
+    check_both(
+        &t5,
+        1,
+        &[
+            (0, "bang"),
+            (0, "bang"),
+            (0, "0.5"),
+            (0, "bang"),
+            (0, "bang"),
+        ],
+        &["O0: 5", "O0: 0", "O0: 0.5", "O0: 0", "O0: 5"],
+    );
+    // toggle_new: a 0 nonzero is 1; 13 args: 1; a negative nonzero, and the +0 a bang sends after it.
+    check_both(
+        &format!("{} 0", TGL),
+        1,
+        &[(0, "bang"), (0, "bang"), (0, "bang")],
+        &["O0: 1", "O0: 0", "O0: 1"],
+    );
+    check_both(
+        TGL,
+        1,
+        &[(0, "bang"), (0, "2.5"), (0, "bang"), (0, "bang")],
+        &["O0: 1", "O0: 2.5", "O0: 0", "O0: 1"],
+    );
+    check_both(
+        &format!("{} -1", TGL),
+        1,
+        &[
+            (0, "bang"),
+            (0, "bang"),
+            (0, "-0"),
+            (0, "bang"),
+            (0, "bang"),
+        ],
+        &["O0: -1", "O0: 0", "O0: -0", "O0: -1", "O0: 0"],
+    );
+    // toggle_bang: a NaN x_on counts as off (comiss unordered).
+    check_both(
+        &format!("{} 7", TGL),
+        1,
+        &[(0, "!nan"), (0, "bang"), (0, "bang")],
+        &["O0: NaN", "O0: 7", "O0: 0"],
+    );
+}
+
+#[test]
+fn c_init_on_tgl_with_a_nonzero_is_refused_when_fed() {
+    let x = "tgl 15 1 empty empty empty 17 7 0 10 -262144 -1 -1 1 5";
+    for mode in PD_MODES {
+        let e = refusal(&driver(x, 1, &[(0, "bang")], false), mode);
+        assert!(
+            e.contains("init flag, saved on, and a nonzero"),
+            "{:?}: {}",
+            mode,
+            e
+        );
+    }
+}
+
+// ---- (D) stripnote --------------------------------------------------------------------------------------------
+
+#[test]
+fn d_stripnote_stores_a_list_velocity_0() {
+    // libpd probe p138_stripv0 / strip3: a list's velocity is stored (0 too), extra atoms are ignored.
+    check_both(
+        "stripnote",
+        2,
+        &[(0, "60 100"), (0, "62 0"), (0, "61"), (1, "50"), (0, "63")],
+        &["O1: 100", "O0: 60", "O1: 50", "O0: 63"],
+    );
+    check_both(
+        "stripnote",
+        2,
+        &[
+            (0, "60 100 7"),
+            (0, "62 0 9"),
+            (0, "61"),
+            (0, "64 -5 1"),
+            (0, "65"),
+        ],
+        &["O1: 100", "O0: 60", "O1: -5", "O0: 64", "O1: -5", "O0: 65"],
+    );
+}
+
+// ---- (E) clip -------------------------------------------------------------------------------------------------
+
+#[test]
+fn e_clip_is_pds_clip_float() {
+    check_both(
+        "clip 1 0",
+        1,
+        &[(0, "2"), (0, "0.5"), (0, "-1"), (0, "1")],
+        &["O0: 0", "O0: 1", "O0: 1", "O0: 0"],
+    );
+    // Default args 0 0; one arg: hi 0.
+    check_both(
+        "clip",
+        1,
+        &[(0, "0.5"), (0, "-0.5"), (2, "3"), (0, "2")],
+        &["O0: 0", "O0: 0", "O0: 2"],
+    );
+    check_both(
+        "clip -1",
+        1,
+        &[(0, "0.5"), (0, "-2"), (0, "-0.5")],
+        &["O0: 0", "O0: -1", "O0: -0.5"],
+    );
+    // A NaN input passes; a NaN lo / hi lets f through.
+    check_both(
+        "clip 0 1",
+        1,
+        &[
+            (0, "!nan"),
+            (0, "0.5"),
+            (1, "!nan"),
+            (0, "-3"),
+            (2, "!nan"),
+            (0, "5"),
+        ],
+        &["O0: NaN", "O0: 0.5", "O0: -3", "O0: 5"],
+    );
+    // The sign of zero: lo > f and hi < f are both false on equal zeros, so f itself is sent.
+    check_both(
+        "clip 0 1",
+        1,
+        &[
+            (0, "-0"),
+            (1, "-0"),
+            (0, "0"),
+            (2, "-0"),
+            (0, "0"),
+            (0, "-0"),
+        ],
+        &["O0: -0", "O0: 0", "O0: 0", "O0: -0"],
+    );
+    // bang: the stored f, clipped by the current lo / hi.
+    check_both(
+        "clip 0 1",
+        1,
+        &[(0, "5"), (2, "10"), (0, "bang"), (1, "7"), (0, "bang")],
+        &["O0: 1", "O0: 5", "O0: 7"],
+    );
+    // A list is distributed over the inlets, right to left.
+    check_both(
+        "clip 0 1",
+        1,
+        &[(0, "2 0 5"), (0, "7"), (0, "3 4"), (0, "1")],
+        &["O0: 2", "O0: 5", "O0: 4", "O0: 4"],
+    );
+}

@@ -882,8 +882,136 @@ pub(super) fn expansion_mode(n: &Node, has_input: bool, pd: bool) -> Result<Opti
         if let Some(prim) = pd_acoustic_prim(&n.name) {
             return Ok(Some(pd_acoustic_tmpl(prim)));
         }
+        // Cycle 138 (w2-pdctlfix, B105 C / D / E): Pd's tgl nonzero, stripnote's list velocity, clip_float.
+        match n.name.as_str() {
+            "tgl" if has_input => return Ok(Some(pd_tgl_tmpl(pd_tgl_nonzero(n)))),
+            "stripnote" => {
+                abs_args(n, &[])?;
+                return heavy_lang_names(lib_template(PD_STRIPNOTE, n)?).map(Some);
+            }
+            "clip" => return pd_clip_tmpl(n).map(Some),
+            _ => {}
+        }
     }
     expansion(n, has_input)
+}
+
+#[cfg(test)]
+#[path = "pdctlfix_cycle138_tests.rs"]
+mod pdctlfix_cycle138_tests;
+
+/// Cycle 138 (w2-pdctlfix, B105 C): Pd's `x_nonzero` of a tgl record (`toggle_new`, libpd.a g_toggle.o,
+/// `harness/evidence/pdctlfix-cycle138/dis/g_toggle.dis`): arg 14 when the record has exactly 14 args and it is a
+/// float, else 1; a 0 (or NaN) nonzero becomes 1.
+pub(super) fn pd_tgl_nonzero(n: &Node) -> f32 {
+    match (n.args.len(), n.args.get(13)) {
+        (14, Some(Arg::Num(v))) if (*v as f32) != 0.0 && !v.is_nan() => *v as f32,
+        _ => 1.0,
+    }
+}
+
+/// Cycle 138 (w2-pdctlfix, B105 C): a fed tgl under `-fcompat=libpd` / `pdlang` is Pd's `toggle_bang` /
+/// `toggle_float` (g_toggle.o): a float sets `x_on` and is sent; a bang sets `x_on` to `x_nonzero` when `x_on` is 0
+/// or NaN (`comiss` unordered falls through), else to +0, and sends it. Objects: 0 inlet, 1 outlet,
+/// 2 `__switchcase bang`, 3 `[f 0]` (x_on, 0 at creation: an init-on tgl is lowered by `lower_iemgui_init` before
+/// this), 4 `[abs]`, 5 `[> 0]` (1 = x_on is nonzero and not NaN), 6 `[sel 1 0]`, 7 `[f 0]`, 8 `[f nz]`,
+/// 9 `[t f f]` (x_on is set first, then sent, as toggle_float does).
+fn pd_tgl_tmpl(nz: f32) -> Tmpl {
+    tmpl(
+        vec![
+            TObj::Inlet(0),
+            TObj::Outlet(0),
+            os(HV_SWITCH, &["bang"]),
+            o("f", &[0.0]),
+            o("abs", &[]),
+            o(">", &[0.0]),
+            o("sel", &[1.0, 0.0]),
+            o("f", &[0.0]),
+            o("f", &[nz as f64]),
+            os("t", &["f", "f"]),
+        ],
+        &[
+            (0, 0, 2, 0),
+            (2, 0, 3, 0),
+            (2, 1, 9, 0),
+            (3, 0, 4, 0),
+            (4, 0, 5, 0),
+            (5, 0, 6, 0),
+            (6, 0, 7, 0),
+            (6, 1, 8, 0),
+            (7, 0, 9, 0),
+            (8, 0, 9, 0),
+            (9, 1, 3, 1),
+            (9, 0, 1, 0),
+        ],
+    )
+}
+
+/// Cycle 138 (w2-pdctlfix, B105 E): a user `clip` under `-fcompat=libpd` / `pdlang` is Pd's (x_arithmetic.o
+/// `clip_new` / `clip_float` / `clip_bang`, `harness/evidence/pdctlfix-cycle138/dis/x_arithmetic.dis`): two
+/// `A_DEFFLOAT` args (lo, hi; a missing one is 0, extra ones are ignored, a symbol is "bad arguments"), passive
+/// float inlets for lo / hi, a float is stored and sent as `lo > f ? lo : minss(hi, f)` (= `hi < f ? hi : f`, a NaN
+/// passes), a bang sends the stored float the same way, and a list is distributed over the three inlets
+/// (`obj_list`, right to left). Objects: 0-2 inlets, 3 outlet, 4 `__switchcase bang`, 5 `[f 0]` (the stored f),
+/// 6 `[unpack f f f]` (a list's lo / hi first; a float only leaves outlet 0), 7 `[t f f f]`, 8 `[min hi]` (pd-mode
+/// min = minss(f2, f1), cycle 133), 9 `[f 0]` (min's result), 10 `[< lo]` (`f < lo` = `lo > f`, both false on NaN),
+/// 11 `[sel 1 0]`, 12 `[f lo]`.
+fn pd_clip_tmpl(n: &Node) -> Result<Tmpl, String> {
+    let mut a = [0.0f64; 2];
+    for (i, x) in n.args.iter().take(2).enumerate() {
+        match x {
+            Arg::Num(v) => a[i] = *v,
+            Arg::Sym(_) => {
+                return Err(cerr(
+                    n,
+                    &format!(
+                        "`clip` creation arg {} is not a number: vanilla Pd does not create the object (bad \
+                         arguments)",
+                        i + 1
+                    ),
+                ))
+            }
+        }
+    }
+    Ok(tmpl(
+        vec![
+            TObj::Inlet(0),
+            TObj::Inlet(1),
+            TObj::Inlet(2),
+            TObj::Outlet(0),
+            os(HV_SWITCH, &["bang"]),
+            o("f", &[0.0]),
+            os("unpack", &["f", "f", "f"]),
+            os("t", &["f", "f", "f"]),
+            o("min", &[a[1]]),
+            o("f", &[0.0]),
+            o("<", &[a[0]]),
+            o("sel", &[1.0, 0.0]),
+            o("f", &[a[0]]),
+        ],
+        &[
+            (0, 0, 4, 0),
+            (4, 0, 5, 0),
+            (4, 1, 6, 0),
+            (6, 2, 8, 1),
+            (6, 1, 10, 1),
+            (6, 1, 12, 1),
+            (6, 0, 7, 0),
+            (5, 0, 7, 0),
+            (7, 2, 5, 1),
+            (7, 1, 8, 0),
+            (8, 0, 9, 1),
+            (7, 0, 10, 0),
+            (10, 0, 11, 0),
+            (11, 0, 12, 0),
+            (11, 1, 9, 0),
+            (12, 0, 3, 0),
+            (9, 0, 3, 0),
+            (1, 0, 10, 1),
+            (1, 0, 12, 1),
+            (2, 0, 8, 1),
+        ],
+    ))
 }
 
 /// Cycle 127 (w1-pdmtof, D2): the primitive of a Pd x_acoustics class (`mtof` ...) in libpd / pdlang mode.
