@@ -311,7 +311,10 @@ impl ControlPlan {
                         // Cycle 70 (w1-fm6): a patch that enters ONLY for a queue-driven `vcf~` q (j69b) has the
                         // cycle-70 static text (VCF_Q_STATIC_REFUSAL), which names no cause of its own: the
                         // class check's / queue's true cause is appended. Every other entry keeps B26.
-                        let vcf_only = c63_vcf_only_entry(patch);
+                        // Cycle 134 (w1-pdfiltcoef): a pd-mode queue-driven `biquad~` too (its static text names no
+                        // cause of its own either; e.g. a `set` message's refusal is the queue's).
+                        let vcf_only = c63_vcf_only_entry(patch)
+                            || patch.nodes.iter().any(|n| q_biquad_target(patch, n));
                         // A plan whose patch the class check (B50, run after the plan by slice0) would refuse is
                         // not taken either: the static text stays (B26; an unconnected `env~` / `tabread` / named
                         // `bng` beside a queue-driven line~). Cycle 100 (w2-qin): `adc~` counts as LOWERED here, as at the

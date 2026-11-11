@@ -1395,7 +1395,7 @@ fn build_graph_module_inner<'ctx>(
                         vc: None,
                     }
                 }
-                FilterKind::BiquadArgs => {
+                FilterKind::BiquadArgs | FilterKind::PdBiquad => {
                     // biquad~ (cycle 31): sBiquad_k_init with the creation-arg
                     // coefficients + the folded loadbang a1/a2 (`biquad_args`):
                     // compile-time f32 constants (no sr dependence, no init code),
@@ -1407,6 +1407,12 @@ fn build_graph_module_inner<'ctx>(
                     // sigbiquad_list reads it with atom_getfloatarg; hvcc mode keeps 1.
                     let (b0, b1, b2, a1, a2) = biquad_args_mode(node, patch.compat.follows_pd())
                         .expect("biquad~ args validated by resolve_signal");
+                    // Cycle 134 (w1-pdfiltcoef): a PdBiquad slot keeps Pd's own fb1 / fb2 (the negation is exact).
+                    let (a1, a2) = if *kind == FilterKind::PdBiquad {
+                        (-a1, -a2)
+                    } else {
+                        (a1, a2)
+                    };
                     let k = |v: f32| f32t.const_float(v as f64);
                     let cell = |s: &str| {
                         let p = st.alloc(&builder, f32t.into(), &format!("biquad{}_{}", i, s));
@@ -1418,7 +1424,7 @@ fn build_graph_module_inner<'ctx>(
                     let ym1 = cell("ym1");
                     let ym2 = cell("ym2");
                     FilterInstance {
-                        kind: FilterKind::BiquadArgs,
+                        kind: *kind,
                         ym_ptr: ym1,
                         k: None,
                         b: k(a1),
@@ -2032,6 +2038,15 @@ fn build_graph_module_inner<'ctx>(
             }
             for (node, c) in &q.line_cells {
                 qr.line_words.push((*node, qr.cells_off + *c as usize));
+            }
+            // Cycle 134 (w1-pdfiltcoef): a queue-driven pd-mode biquad~'s five coefficient cells (initialised by the
+            // plan to sigbiquad_list of its creation args) are read each sample after its due messages, as a
+            // message-driven sig~'s cell, under pd_bq_coef_key (Signal::Biquad's pd kernel looks them up).
+            for (node, c) in &q.biquad_cells {
+                for j in 0..5 {
+                    qr.sig_words
+                        .push((pd_bq_coef_key(*node, j), qr.cells_off + *c as usize + j));
+                }
             }
             // Cycle 68 (w1-fm4, Rule D): a queue-driven lop~ / hip~'s gain / b cells start at the loadbang
             // chain's values (the constant filter's own init IR above, so the arithmetic is identical).

@@ -67,6 +67,13 @@ pub(super) fn biquad_args_mode(
     let (fb1, fb2) = (arg(0, 0.0)?, arg(1, 0.0)?);
     let ff1_default = if follows_pd { 0.0 } else { 1.0 };
     let (ff1, ff2, ff3) = (arg(2, ff1_default)?, arg(3, 0.0)?, arg(4, 0.0)?);
+    // Cycle 134 (w1-pdfiltcoef): Pd's sigbiquad_new runs sigbiquad_list on the args, whose stability test zeroes all
+    // five coefficients of an unstable pole pair (libpd.a d_filter.o; harness/evidence/pdfiltcoef-cycle134).
+    let [fb1, fb2, ff1, ff2, ff3] = if follows_pd {
+        crate::control::pd_biquad_list([fb1, fb2, ff1, ff2, ff3])
+    } else {
+        [fb1, fb2, ff1, ff2, ff3]
+    };
     Ok((ff1, ff2, ff3, fb1 * -1.0, fb2 * -1.0))
 }
 

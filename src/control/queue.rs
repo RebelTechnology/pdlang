@@ -327,6 +327,11 @@ pub struct QueuePlan {
     /// the stored q), initialised to the creation q's folded chain; the signal reads the first three each sample
     /// after its due messages. Empty on every earlier plan.
     pub vcf_cells: Vec<(usize, u32)>,
+    /// Cycle 134 (w1-pdfiltcoef, libpd / pdlang mode): the queue-driven `biquad~` coefficients, as (node, first of its
+    /// five cells fb1 fb2 ff1 ff2 ff3, Pd's `x_fb1` .. `x_ff3`), initialised to `sigbiquad_list` of the creation args;
+    /// each list into the left inlet stores them ([`crate::control::pd_biquad_list`]); the signal reads all five each
+    /// sample after its due messages. Empty on every earlier plan and in hvcc mode.
+    pub biquad_cells: Vec<(usize, u32)>,
     /// Cycle 73 (w1-fm9, B-OP5 step 9): the control tables a run-time `__tabread` reads, as their exact binary32
     /// contents (hTable_initWithData / hTable_init, quotes fm9-cycle73 [C1] [C2]). READ-ONLY: a queue plan holds a
     /// table only when no dispatch writes or re-targets it (a `tabwrite`, a `set`, keep their refusals), so the

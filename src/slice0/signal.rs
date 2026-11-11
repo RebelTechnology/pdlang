@@ -64,6 +64,11 @@ pub(super) enum FilterKind {
     /// `__biquad_k~f` with CREATION-ARG coefficients (`biquad_args`), four zeroed
     /// cells in `FilterInstance::bq`, coefficients compile-time constants.
     BiquadArgs,
+    /// Cycle 134 (w1-pdfiltcoef): `biquad~` in libpd / pdlang mode: Pd 0.56-5's `sigbiquad_perform` (direct form II
+    /// with the `PD_BIGORSMALL` flush of `w`), the same four cells (`xm1` = Pd's `x_last`, `xm2` = `x_prev`; `ym1` /
+    /// `ym2` unused) and `bq` holding Pd's own coefficients (`a1` = fb1, `a2` = fb2, `b0..b2` = ff1..ff3), creation
+    /// args through `sigbiquad_list`; a queue-driven one reads its five cells instead (`pd_bq_coef_key`).
+    PdBiquad,
     /// User-facing `cpole~` (cycle 31): hvcc `SignalCPole` — two zeroed f32
     /// cells `ymr` (`ym_ptr`) and `ymi` (`x1_ptr`), no init constants.
     CPole,
