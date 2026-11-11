@@ -408,7 +408,8 @@ const PD_VCF_BLOCK: u64 = 64;
 #[allow(clippy::approx_constant)]
 pub(super) const PD_VCF_TWOPI: f32 = 6.28318;
 
-/// Cycle 120: Pd's `UNITBIT32` (d_osc.c:24), 3 * 2^19.
+/// Cycle 120: Pd's `UNITBIT32` (d_osc.c:24), 3 * 2^19 (cycle 136: only the double tabfudge the tests keep uses it).
+#[cfg(test)]
 const PD_UNITBIT32: f64 = 1572864.0;
 
 /// Cycle 120: `PD_BIGORSMALL(f)` (m_pd.h:940-945) for an f32: bit 29 of its bits equals bit 30 (the exponent is

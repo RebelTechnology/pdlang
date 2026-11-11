@@ -287,7 +287,7 @@ fn pd_vcf_centre_sweep_matches_reference() {
         (1e30, 1e30),
     ];
     for j in [-40i32, -9, -8, 0, 1, 10, 18, 19, 20, 21, 49, 51] {
-        let c = k * 2f32.powi(j) * PD_VCF_TWOPI / 6.28318;
+        let c = k * 2f32.powi(j);
         centres.push((c, 1.0));
         centres.push((f32::from_bits(c.to_bits() + 1), 1.0));
     }
