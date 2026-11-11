@@ -76,10 +76,10 @@ fn model(input: &[f32], onset: i64, idx: usize, stage: bool, shift: i64) -> Vec<
             }
             tabw_ref_tick(&mut t, &mut ph, &blk);
         } else {
-            for s in 0..64 {
+            for b in blk {
                 if let Some(p) = ph {
                     if p < N as i64 {
-                        t[p as usize] = blk[s];
+                        t[p as usize] = b;
                         ph = if p + 1 >= N as i64 { None } else { Some(p + 1) };
                     }
                 }
@@ -182,9 +182,10 @@ fn queue_commands_and_refusals() {
 fn hvcc_mode_keeps_its_refusal() {
     let ctx = Context::create();
     let p = pp(&patch("bang", 3), pdparse::CompatMode::Hvcc);
-    let e = build_ctx_module_from_graph_seeded(&ctx, "t", &p, None)
-        .err()
-        .expect("refused");
+    let e = match build_ctx_module_from_graph_seeded(&ctx, "t", &p, None) {
+        Ok(_) => panic!("hvcc mode lowered a tabwrite~"),
+        Err(e) => e,
+    };
     assert!(
         e.contains("signal-rate table objects are not lowered by pdlang"),
         "{e}"

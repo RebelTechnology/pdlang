@@ -290,7 +290,7 @@ fn tabw_writer(patch: &Patch, src: &pdparse::Node, name: &str) -> Result<Option<
         .map(|n| n.index)
         .collect();
     if !readers.is_empty() {
-        let Some(ord) = crate::slice0::delay::pd_dsp_order(patch) else {
+        let Some(ord) = crate::slice0::delay::pd_dsp_order_tab(patch) else {
             return Err(refuse_w(
                 w,
                 &format!(

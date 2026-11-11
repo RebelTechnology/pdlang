@@ -530,9 +530,17 @@ fn pd_canvas_sort(
 }
 
 /// Cycle 147 (w2-tabwrite): a class whose outlets [`pd_dsp_order`] knows as signal-only: pdlang's signal-only classes,
-/// `adc~` and the pd-mode table readers `tabread~` / `tabread4~` (one signal outlet each, d_array.c).
-fn pd_order_src(s: &str) -> bool {
-    crate::control::is_signal_only_outlet_class(s) || matches!(s, "adc~" | "tabread~" | "tabread4~")
+/// and with `tab` (the `tabwrite~` order check, [`pd_dsp_order_tab`]) also `adc~` and the pd-mode table readers
+/// `tabread~` / `tabread4~` (one signal outlet each). Every other caller keeps its order (no other row moves).
+fn pd_order_src(s: &str, tab: bool) -> bool {
+    crate::control::is_signal_only_outlet_class(s)
+        || (tab && matches!(s, "adc~" | "tabread~" | "tabread4~"))
+}
+
+/// Cycle 147 (w2-tabwrite): [`pd_dsp_order`] that also knows `adc~` / `tabread~` / `tabread4~` outlets (measured on the
+/// p147 probes and four OWL loopers vs libpd: harness/evidence/tabwrite-cycle147/RESULTS.md).
+pub(super) fn pd_dsp_order_tab(patch: &Patch) -> Option<Vec<usize>> {
+    pd_dsp_order_with(patch, true)
 }
 
 /// Cycle 115 (w1-envthr, D2): Pd 0.56-5's DSP chain order of a flat patch's `~` objects (d_ugen.c `ugen_done_graph` /
@@ -543,12 +551,16 @@ fn pd_order_src(s: &str) -> bool {
 /// connections. `None` for a patch with sub-patches or abstractions, or a signal edge from a class whose outlets
 /// pdlang does not know as signal-only (the caller keeps its own order then).
 pub(super) fn pd_dsp_order(patch: &Patch) -> Option<Vec<usize>> {
+    pd_dsp_order_with(patch, false)
+}
+
+fn pd_dsp_order_with(patch: &Patch, tab: bool) -> Option<Vec<usize>> {
     use std::collections::HashMap;
     let flat = patch.nesting.is_empty()
         && patch.canvases.is_empty()
         && patch.nodes.iter().all(|n| n.index < pdparse::SUB_BASE);
     if !flat {
-        return pd_dsp_order_nested(patch);
+        return pd_dsp_order_nested(patch, tab);
     }
     let name_of = |i: usize| patch.node(i).map(|n| n.name.as_str()).unwrap_or("");
     let is_dsp = |i: usize| name_of(i).ends_with('~');
@@ -559,7 +571,7 @@ pub(super) fn pd_dsp_order(patch: &Patch) -> Option<Vec<usize>> {
         if !s.ends_with('~') || matches!(s, "snapshot~" | "threshold~" | "env~") {
             continue;
         }
-        if !pd_order_src(s) || !is_dsp(e.dst_node) {
+        if !pd_order_src(s, tab) || !is_dsp(e.dst_node) {
             return None;
         }
         if name_of(e.dst_node) == "delread~" {
@@ -598,7 +610,7 @@ pub(super) fn pd_dsp_order(patch: &Patch) -> Option<Vec<usize>> {
 /// lies in a canvas outside the tree, a signal edge comes from a class pdlang does not know as signal-only, or a box
 /// has 2+ signal outlets with connections (pdlang's flattened patch has no outlet ranks of a box). An `inlet~` the
 /// parent does not feed is dropped by the S5 flattening (Pd keeps it as a source): not modelled.
-fn pd_dsp_order_nested(patch: &Patch) -> Option<Vec<usize>> {
+fn pd_dsp_order_nested(patch: &Patch, tab: bool) -> Option<Vec<usize>> {
     use std::collections::HashMap;
     let name_of = |i: usize| patch.node(i).map(|n| n.name.as_str()).unwrap_or("");
     let is_let = |i: usize| pdparse::is_sig_let(name_of(i));
@@ -642,7 +654,7 @@ fn pd_dsp_order_nested(patch: &Patch) -> Option<Vec<usize>> {
         if !let_src && (!s.ends_with('~') || matches!(s, "snapshot~" | "threshold~" | "env~")) {
             continue;
         }
-        if (!let_src && !pd_order_src(s)) || !is_dsp(e.dst_node) {
+        if (!let_src && !pd_order_src(s, tab)) || !is_dsp(e.dst_node) {
             return None;
         }
         if name_of(e.dst_node) == "delread~" {
