@@ -24,7 +24,10 @@
 # Env knobs: PDLANG_IMAGE (tag, default pdlang-ci:c31), PDLANG_HVCC_SRC,
 # PDLANG_PLIB_SRC (cycle 92, the OWL patch library), KIROCREW_SCRATCH (default /tmp/pdlang_ci_scratch, like ci/run.sh),
 # PDLANG_REFCACHE (on|off|verify, default on) and PDLANG_REFCACHE_DIR (cycle 89, see above),
-# CARGO_TARGET_DIR (passed in when set; `run` defaults it to $KIROCREW_SCRATCH/pdlang_cargo_target, cycle 133).
+# CARGO_TARGET_DIR (passed in when set; `run` defaults it to $KIROCREW_SCRATCH/pdlang_cargo_target, cycle 133),
+# SIGEXPR_PD_AUDIO and CTLEXPR_PD_AUDIO (cycle 146; passed in when set: the audio list `ci/run.sh sigexpr-pd` /
+# `ctlexpr-pd` reads in place of harness/baselines/<leg>-audio-<mode>.txt, for testing the check; the path must lie
+# in the worktree or $KIROCREW_SCRATCH, the container's read-write mounts).
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -60,7 +63,8 @@ run () {
               -e "CARGO_HOME=$KIROCREW_SCRATCH/cargo_home"
               -e "PDLANG_IMAGE=$IMAGE")
   local v
-  for v in CARGO_TARGET_DIR BENCH_WARMUP BENCH_REPS PDLANG_CTX_PARTITION PDLANG_REFCACHE_STATS; do
+  for v in CARGO_TARGET_DIR BENCH_WARMUP BENCH_REPS PDLANG_CTX_PARTITION PDLANG_REFCACHE_STATS \
+           SIGEXPR_PD_AUDIO CTLEXPR_PD_AUDIO; do
     [ -n "${!v:-}" ] && envs+=(-e "$v=${!v}")
   done
   # Cycle 89 (B-OP1 step 1): the hvcc reference store, READ-WRITE at the same absolute path, plus the
