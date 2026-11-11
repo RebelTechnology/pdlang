@@ -1082,8 +1082,9 @@ impl<'a, 'ctx> PEm<'a, 'ctx> {
     /// `(long) f`: x86-64 `cvttss2si`, LONG_MIN for a NaN or out of range (`pdfold::f2l`).
     fn f2l(&self, f: FloatValue<'ctx>) -> IntValue<'ctx> {
         let (b, t, it) = (self.c.b, self.c.f32t(), self.i64t());
-        let lo = cmp(b, P::OGE, f, t.const_float(-9.223_372_036_854_775_808e18));
-        let hi = cmp(b, P::OLT, f, t.const_float(9.223_372_036_854_775_808e18));
+        let two63 = 2f64.powi(63);
+        let lo = cmp(b, P::OGE, f, t.const_float(-two63));
+        let hi = cmp(b, P::OLT, f, t.const_float(two63));
         let ok = b.build_and(lo, hi, "pe_lok").unwrap();
         let safe = b
             .build_select(ok, f, t.const_float(0.0), "pe_lsafe")
