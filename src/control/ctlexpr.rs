@@ -16,8 +16,9 @@
 //! ([`crate::expr::pdfold`], docs/DESIGN-parser.md section 3.7) and Pd's `expr_bang` (expression n-1 evaluated and
 //! output first, outlet k = expression k); the same inlet rules. Cycle 136-138 kept hvcc's C typing there (K2).
 //!
-//! Refused on the static schedule (with its cause): a NaN result whose sign could be observed (as
-//! the control binops, BF-19).
+//! A NaN result is output like any other value (cycle 143, w1-exprnan, C1's NaN rule: a NaN equals
+//! any NaN); cycle 136-142 refused one whose sign a receiver could observe. `copysign` whose sign
+//! source is a NaN stays refused by the fold. The control binops' NaN refusal (BF-19) is unchanged.
 //!
 //! Cycle 138 (w1-qexpr, D4 step 3): an `expr` reached from a `del` dispatch, on the timed schedule
 //! or in a patch the run-time control queue lowers is lowered THERE ([`QSim::expr_q`], `QE::Expr`,
@@ -282,58 +283,15 @@ impl<'a> Sim<'a> {
             }
         } else {
             // hvcc: split object j (expression k-1-j) is outlet j, each evaluated when the message
-            // reaches it, in split order.
+            // reaches it, in split order. Cycle 143 (w1-exprnan, C1's NaN rule: a NaN equals any NaN, whatever its
+            // sign or payload): a NaN result is output like any other value; `copysign` whose sign source is a NaN
+            // stays refused by the fold (cfold), since its result is not a NaN.
             for j in 0..k {
                 let snap = self.expr_args[&node].clone();
                 let v = cfold::eval_f32(&b.exprs[k - 1 - j], &snap).map_err(|e| xerr(n, &e))?;
-                self.expr_emit(n, j, v, ops, depth)?;
+                self.emit(n.index, j, &[MAtom::F(v)], None, ops, depth)?;
             }
         }
         Ok(())
-    }
-
-    fn expr_emit(
-        &mut self,
-        n: &'a Node,
-        outlet: usize,
-        v: f32,
-        ops: &mut Vec<CtlOp>,
-        depth: usize,
-    ) -> Result<(), String> {
-        if v.is_nan() && !self.nan_unobserved(n.index, outlet, 0) {
-            return Err(cerr(
-                n,
-                &format!(
-                    "expr: the result on outlet {} is NaN: its sign / payload is target-defined \
-                     (x86 SSE makes a negative default NaN, ARM a positive one, and glibc's and musl's \
-                     libm differ), and a receiver could observe it",
-                    outlet
-                ),
-            ));
-        }
-        self.emit(n.index, outlet, &[MAtom::F(v)], None, ops, depth)
-    }
-
-    /// Can no receiver of (`node`, `outlet`) observe a NaN's sign / payload? Every receiver must be
-    /// another `expr` (whose fold refuses `copysign` from a NaN and whose own NaN output is checked
-    /// again), a NaN-insensitive control binop (BF-19: the comparisons, `&&`, `||`), or a `__var`
-    /// (`f` / a floatatom) whose own outlet passes this check.
-    fn nan_unobserved(&self, node: usize, outlet: usize, depth: usize) -> bool {
-        if depth > 16 {
-            return false;
-        }
-        match self.out.get(&(node, outlet)) {
-            Some(dsts) if !dsts.is_empty() => dsts.iter().all(|(d, _)| {
-                match self.patch.node(*d).filter(|m| m.kind == NodeKind::Object) {
-                    Some(m) if is_expr_obj(m) => true,
-                    Some(m) if m.name == HV_VAR => self.nan_unobserved(*d, 0, depth + 1),
-                    Some(m) => binop_of(&m.name)
-                        .map(binop_nan_insensitive)
-                        .unwrap_or(false),
-                    None => false,
-                }
-            }),
-            _ => false,
-        }
     }
 }
