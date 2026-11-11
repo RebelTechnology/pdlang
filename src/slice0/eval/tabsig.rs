@@ -191,26 +191,27 @@ pub(in crate::slice0) fn pd_table(
         if !matches!(t.args.first(), Some(Arg::Sym(s)) if *s == name) {
             continue;
         }
-        let size =
-            match t.args.get(1..) {
-                Some([]) | None => 0,
-                Some([Arg::Num(f)]) => pd_int(*f as f32).ok_or_else(|| {
-                    refuse(
-                        reader,
-                        &format!(
-                            "table `{}`: the `table` size {} is outside Pd's int range",
-                            name, f
-                        ),
-                    )
-                })?,
-                Some(_) => return Err(refuse(
+        let size = match t.args.get(1..) {
+            Some([]) | None => 0,
+            Some([Arg::Num(f)]) => pd_int(*f as f32).ok_or_else(|| {
+                refuse(
+                    reader,
+                    &format!(
+                        "table `{}`: the `table` size {} is outside Pd's int range",
+                        name, f
+                    ),
+                )
+            })?,
+            Some(_) => {
+                return Err(refuse(
                     reader,
                     &format!(
                         "table `{}`: `table` takes NAME [SIZE] (other arguments are not lowered)",
                         name
                     ),
-                )),
-            };
+                ))
+            }
+        };
         let n = if size < 1 { 100 } else { size } as u64;
         if n > crate::control::MAX_TABLE_LEN {
             return Err(refuse(
