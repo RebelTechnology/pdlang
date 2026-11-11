@@ -874,6 +874,19 @@ pub(super) fn eval_node<'ctx>(
                 unary_f32(module, builder, f32t, op.intrinsic(), x)
             }
         }
+        Signal::Expr(_, e, ins) => {
+            // Cycle 137 (w2-sigexpr): hvcc's expr~; every inlet evaluated first (hvcc fills each input buffer
+            // before the evaluator runs), then the expression (sigexpr.rs).
+            let vals: Vec<FloatValue<'ctx>> = ins
+                .iter()
+                .map(|s| {
+                    eval_node(
+                        s, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                    )
+                })
+                .collect();
+            sigexpr::eval_sig_expr(e, &vals, module, builder, f32t, i32t)
+        }
         Signal::Atan2(_, left, right) => {
             // Cycle 57: hvcc __hv_atan2_f NONE = atan2f(bIn0, bIn1), the target libm's.
             let l = eval_node(

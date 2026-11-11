@@ -24,6 +24,8 @@ pub(super) enum DelOp {
 /// Cycle 66: the order classes the delay order model does not cover (a patch with one AND a delay
 /// line inside a sub-patch is refused).
 pub(super) const HV_SEQ_OTHER_ORDER: &[&str] = &[
+    // Cycle 137 (w2-sigexpr): pd2hv's `__expr~` IR objects (one per expression, in place).
+    "expr~",
     "s~",
     "send~",
     "r~",

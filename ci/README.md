@@ -44,10 +44,15 @@ ci/run.sh ctlexpr [control_vectors.py args]
                     # cycle 136: GATED (a leg of full, after cyclone): cargo build + control_vectors.py --suite control_expr,
                     #   hvcc's tests/test_control_expr.py (40 of 47 run vectors; the left-out list with causes:
                     #   harness/evidence/ctlexpr-cycle136/RESULTS.md) + p136a-d + negative n136, line-exact native + wasm, ARM links
+ci/run.sh sigexpr [control_vectors.py args]
+                    # cycle 137: GATED (a leg of full, after ctlexpr): cargo build + control_vectors.py --suite signal_expr,
+                    #   hvcc's tests/test_signal_expr.py (43 of 50, 48 run; the left-out list with causes:
+                    #   harness/evidence/sigexpr-cycle137/RESULTS.md) + 4 p137 probes + negative p137_neg_reversed,
+                    #   line-exact native + wasm, ARM links
 ```
 
 Compat modes (cycle 112, D1; rule D112): pdlang's default is `-fcompat=pdlang`. Every leg that compares pdlang
-with hvcc (the emit/link candidates, parity, sweep, sweep-err, ctlvec-pdlang, cyclone, ctlexpr, midivec, paramvec, fm,
+with hvcc (the emit/link candidates, parity, sweep, sweep-err, ctlvec-pdlang, cyclone, ctlexpr, sigexpr, midivec, paramvec, fm,
 plib, forms) passes `-fcompat=hvcc` explicitly and never relies on the default; pdcheck, the pdref gate, the plibpd gate and the fmpd gate pass
 `-fcompat=<mode>` for each mode of `PDREF_GATE_MODES`. The `example` leg compiles with the default, as a user
 would, and compares pdlang with pdlang. The list of pinned call sites: harness/evidence/defaultflip-cycle112/.

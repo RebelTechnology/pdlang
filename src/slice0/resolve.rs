@@ -671,6 +671,16 @@ pub(super) fn resolve_edge(
             let right = resolve_binop_right(patch, src, "min~", oscs_order, lops_order, noises_order, srp)?;
             Ok(Signal::Min(src.index, Box::new(left), right))
         }
+        // Cycle 137 (w2-sigexpr, D4 step 2): hvcc's expr~ (sigexpr.rs); refused in the pd modes.
+        "expr~" => sigexpr::resolve_sig_expr(
+            patch,
+            src,
+            edge.src_outlet,
+            oscs_order,
+            lops_order,
+            noises_order,
+            srp,
+        ),
         "pow~" => {
             // Cycle 99 (w1-pow, quotes99 PW01-PW18): the same PdBinopObject as the other vanilla binops, so the same operand
             // shape (left inlet 0 the base, a signal; right a scalar `pow~ <k>` argument or a signal on inlet 1 -- the argument

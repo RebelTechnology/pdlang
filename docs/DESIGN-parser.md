@@ -753,11 +753,31 @@ table.
 * **libpd / pdlang mode** (operator decision K2: where Pd's rule is not built yet the pd modes keep hvcc's): the same
   fold, typing and refusals; only a multi-expression box's outlets follow Pd (`expr_bang`: every expression evaluated,
   then outlet k = expression k from the last outlet to the first). Pd's own `x_vexp` semantics (its number and integer
-  rules, `$s`, tables, strings, its function set) are **D4 step 4**; `expr~` (step 2) stays refused with its text, the
-  run-time queue (step 3) and `fexpr~` (step 5) are later steps.
+  rules, `$s`, tables, strings, its function set) are **D4 step 4**; `expr~` (step 2, hvcc mode since cycle 137: §3.5),
+  the run-time queue (step 3) and `fexpr~` (step 5) are later steps.
 * **Measured**: `ci/run.sh ctlexpr` (a `full` leg): 40 of hvcc's 47 run vectors (48 methods, `test_complex_expr2`
   commented out upstream) line-exact native + wasm vs the golden and hvcc, ARM links; the 7 left out print a NaN.
   `harness/evidence/ctlexpr-cycle136/RESULTS.md` holds every command and row.
+
+### 3.5 Built (cycle 137, D4 step 2): `expr~` in hvcc mode
+
+* **Lowering** (`src/slice0/sigexpr.rs`): `expr~` is a signal node of the per-sample walk, `Signal::Expr(key, the
+  outlet's expression, the box's inlet signals)`, evaluated by `eval_sig_expr` from the parsed tree (D26: pdlang's own
+  parser and IR emitter). hvcc's semantics: pd2hv splits a `\;` box into one `__expr~` per expression NOT reversed
+  (outlet j = expression j), each with the box's inlet count; every `$vN` / `$fN` is input buffer N-1, a SIGNAL (an
+  unconnected inlet is the zero buffer). Each operator / function is HvMath.h's `HV_SIMD_NONE` `__hv_<op>_f` in binary32:
+  a literal converted to float, `-x` as `0.0f - x`, `/` guarded to 0, `%` as `fmodf` then `rintf` below zero / `floorf`
+  above, comparisons `1.0f` / `0.0f` (ordered, `!=` unordered), `&&` `||` `!` `if` testing `!= 0`, the bit and shift
+  operators on C's `(int)` (x86's INT_MIN for a NaN or out-of-range operand, the shift count mod 32), `int` / `trunc`
+  as `__hv_cast_fi_expr` (`rintf` below zero, `floorf` above), `modf` as `fmodf(x, 1)`, `imodf` as `truncf`, `fact` as
+  its float loop (a constant table), `ldexp` with C's `(int)` exponent. Libm functions are `nobuiltin` calls to the
+  target's libm (D-OP1), exact ones LLVM intrinsics; no fast-math flag (C4).
+* **Refused, each named**: `expr~` in libpd / pdlang mode (Pd's `x_vexp` semantics are D4 step 4), `$i` and `drem`
+  (hvcc's expr~ build fails), a message connection into an inlet (hvcc's C generator fails: `SignalExpr` has no
+  `get_C_onMessage`), a let the box does not have. `fexpr~` keeps its "unsupported object class" text in every mode.
+* **Measured**: `ci/run.sh sigexpr` (a `full` leg after `ctlexpr`): 43 of the 50 methods of hvcc's
+  `tests/test_signal_expr.py` (48 run) line-exact native + wasm vs the golden and hvcc, ARM links, plus 4 probes and one
+  negative; the 7 left out and their causes, every command and row: `harness/evidence/sigexpr-cycle137/RESULTS.md`.
 
 ## 4. Migration plan (each step separately proven; B-OP3's gate everywhere)
 
