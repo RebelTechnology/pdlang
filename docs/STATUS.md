@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 judge's rulings and `harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 141
+Last updated: cycle 142
 
 ## Legend
 
@@ -22,6 +22,7 @@ Native / Wasm (G1), against hvcc built natively (gcc) and with emcc (D54):
 - `trace` — control output (print trace) line-exact against hvcc's golden.
 - `FAIL trace` — a lowered form compiles but its control output differs from hvcc's golden.
 - `via audio` — checked only through the signal output it drives.
+- `pd only` — hvcc has no such object: lowered in libpd / pdlang mode and checked against vanilla Pd there; refused in hvcc mode.
 - `—` — not lowered.
 
 ARM (thumbv7em) is emitted and linked only (D16); every gated sweep row checks the link.
@@ -70,7 +71,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `env~` | envelope follower | full | trace | trace |
 | `tabread~` `tabread4~` `tabwrite~` `tabplay~` `tabosc4~` | table I/O | none | — | — |
 | `expr~` | signal expression | subset | trace | trace |
-| `fexpr~` | signal expression with history | none | — | — |
+| `fexpr~` | signal expression with history | subset | pd only | pd only |
 | `lorenz~` | Lorenz attractor (OWL fork) | none | — | — |
 
 ## Control objects
@@ -278,12 +279,14 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `expr` in libpd / pdlang mode: `$s`, tables, strings, `=` stores, `drem`, Pd's functions hvcc's grammar lacks (`random`, `hypot`, ...) | refused |
 | `expr~` as Pd's x_vexp: scalar subtrees as control `expr`, float vector elements, `cmpps` NaN compares, float libm, one `if` branch | PASS |
 | `expr~` in libpd / pdlang mode: `$f` / `$i` inlets, a message into an inlet, `$s`, tables, `drem`, Pd's functions hvcc lacks | refused |
+| `fexpr~` as Pd's x_vexp: per sample in box order, control `expr` typing, `$x` / `$y` history across blocks, float libm | PASS |
+| `fexpr~` in libpd / pdlang mode: a non-constant, fractional or out-of-range index, `$y` past the last expression, `$f` / `$i`, messages | refused |
 
 ## Rollup
 
 | Metric | Count |
 |---|---|
-| Signal objects lowered (`subset` or `static`) | 78 of 86 listed |
+| Signal objects lowered (`subset` or `static`) | 79 of 86 listed |
 | Signal objects `inf` on native and wasm | 58 |
 | Signal objects with a `FAIL` cell | 0 |
 | Control objects lowered (`static` or `subset`) | 92 |

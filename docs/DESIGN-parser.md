@@ -774,7 +774,8 @@ table.
   target's libm (D-OP1), exact ones LLVM intrinsics; no fast-math flag (C4).
 * **Refused, each named**: `expr~` in libpd / pdlang mode until cycle 141 (§3.8), `$i` and `drem`
   (hvcc's expr~ build fails), a message connection into an inlet (hvcc's C generator fails: `SignalExpr` has no
-  `get_C_onMessage`), a let the box does not have. `fexpr~` keeps its "unsupported object class" text in every mode.
+  `get_C_onMessage`), a let the box does not have. `fexpr~` keeps its "unsupported object class" text in hvcc mode
+  (the pd modes lower it since cycle 142, §3.9).
 * **Measured**: `ci/run.sh sigexpr` (a `full` leg after `ctlexpr`): 43 of the 50 methods of hvcc's
   `tests/test_signal_expr.py` (48 run) line-exact native + wasm vs the golden and hvcc, ARM links, plus 4 probes and one
   negative; the 7 left out and their causes, every command and row: `harness/evidence/sigexpr-cycle137/RESULTS.md`.
@@ -886,6 +887,36 @@ The oracle and its source are §3.7's; the rules, each with its source line and 
   test-tan-atan-tanh-atanh: libmvec; test-div: Pd's divide-by-zero console post); 7 of the 8 p141 probes (`p141f_dz`:
   the post).
 
+### 3.9 Built (cycle 142, D4 step 5): `fexpr~` with vanilla Pd's x_vexp semantics in libpd / pdlang mode
+
+hvcc has no `fexpr~`: hvcc mode keeps the class refused (`unsupported object class 'fexpr~'`), and pdlang mode has no
+`fexpr~` deviation (libpd mode's behaviour exactly). The rules, each with its Pd source line and probe:
+`harness/evidence/pdfexpr-cycle142/RESULTS.md`. The box parses with `Profile::PdFexpr` (§3.8's grammar with `$xN` /
+`$yN`, `$x` / `$y` for `$x1` / `$y1`, and an index `$xN[e]` / `$yN[e]`: `Ex::Var`'s `idx`; a `$v` is Pd's syntax error),
+over Pd's `%g` atoms; `sigexpr::pd_fexpr_box` checks it and lowers every history leaf to a `$f` argument of control
+`expr`'s emitter; `Signal::Fexpr` (one per outlet, the whole box in each) is computed once per sample by
+`sigexpr::eval_pd_fexpr`.
+
+* **Per sample, per expression.** `expr_perform` evaluates sample by sample, and per sample every expression in box
+  order, each as ONE scalar `ex_eval`: control `expr`'s typing (§3.7: longs, Pd's int-converting operators, the fast-math
+  NaN rules), its int or float result stored as a `t_float`. A one-argument transcendental function of a FLOAT argument
+  is the float libm function (x_vexp_fun.o's `FUNC_EVAL_UNARY` ET_FLT path: `cbrtf`, `sinf`, ...; control `expr` keeps
+  its double path, B-OP3); an int argument keeps the double function.
+* **History.** `$xN` is the current input sample, `$yN` expression N's previous output; `$xN[k]` / `$yN[k]` read k
+  samples back, from the current block or Pd's saved previous one (zero at start; `cal_sigidx`). With Pd's 64-sample
+  vector and an integer -64 <= k <= 0 (`$x`) or -64 <= k <= -1 (`$y`) that is a continuous delay, so each box keeps a ring
+  of the depth it reads per `$x` inlet and `$y` expression read (`FilterKind::PdFexpr`: one slot, zeroed at init, in
+  both ABIs: docs/STATE-ABI.md), read at the sample's start and written after its expressions. The index is folded at
+  plan time with Pd's rules (`-(1+1)` is -2; an integral float index is its integer).
+* **Refused in the pd modes, each named**: a history index that is not a constant (`FEXPR_PD_INDEX_NOT_CONST`), a
+  fractional one (`FEXPR_PD_INDEX_FRACTION`: Pd interpolates), one outside the range above (`FEXPR_PD_INDEX_RANGE`: Pd
+  posts and substitutes), `$yN` above the expression count (`FEXPR_PD_Y_RANGE`: Pd reads 0), a `$f` / `$i` inlet
+  (`FEXPR_PD_CONTROL_INLET`), `$v` (`expr::FEXPR_NO_V`), any message connection, so `set` / `clear` / `start` / `stop`
+  and a float into an inlet (`FEXPR_PD_MESSAGE_REFUSAL`), and §3.7's `$s` / tables / strings / `drem` / unary `+`.
+* **Measured** (`ci/run.sh fexpr-pd`, a gated leg of `full` after `sigexpr-pd`; `harness/baselines/fexpr-pd-<mode>.txt`):
+  the 7 p142 probes inf dB vs libpd in both pd modes, 6 line-exact; `p142c_x64` differs only by the console posts Pd's
+  `cal_sigidx` makes for index -64 (its value is right).
+
 ## 4. Migration plan (each step separately proven; B-OP3's gate everywhere)
 
 Standing gate for every step: `ci/run.sh full` EXIT 0; no sweep row loses its parity result; `--compare-bin` vs the step's
@@ -903,7 +934,7 @@ bench).
 | S6 part 1 (cycle 48, done) | user abstractions (local dir, `declare -path`, hvcc order §2.3), `$0` counter and `$N` substitution (§2.4), inlined + flattened (control only) | predicted set first; compare-bin 0; vectors MATCH 7/7 + ARM; shadowing probe (local `mtof.pd`) as hvcc | MEASURED: test_declare, test_local_search, test_dollar_arg, test_route MATCH; test_loadbang / test_top_level_dollar_args / test_variable_args wait on `control.rs` |
 | S6 part 2 | signal abstractions (needs S5), `@hv_arg` defaults, `floatatom` via its abstraction, lifting the `DOLLAR_HELD` hold | as S6 part 1 | test_list_store2, signal_expr / signal_cyclone tests (`t_delays*`), guerilla |
 | S7 (Phase 4a, D57) | clang-style diagnostics from the tree's positions (`-fdiagnostics-format=json`) | DevX suite baseline first (D57) | DevX scenarios |
-| S8 (Phase 5, D26; step 1 done cycle 136, §3.4; step 2 cycle 137, §3.5; step 3 cycle 138, §3.6) | `expr` / `expr~` parser of §3 + lowering; `fexpr~` only beyond hvcc parity. Step 1: the parser (both profiles) and control `expr` on the static schedule in hvcc mode (the pd modes keep hvcc's rule, K2); step 2 `expr~`, step 3 the run-time queue, step 4 Pd's semantics in the pd modes, step 5 `fexpr~` | `test_control_expr.py` / `test_signal_expr.py` vectors under the SNR oracle; step 1: `ci/run.sh ctlexpr` 40 of 47 | 76 + 79 corpus boxes (all parse) |
+| S8 (Phase 5, D26; step 1 done cycle 136, §3.4; step 2 cycle 137, §3.5; step 3 cycle 138, §3.6; step 4 cycles 139 / 141, §3.7 / §3.8; step 5 cycle 142, §3.9) | `expr` / `expr~` parser of §3 + lowering; `fexpr~` only beyond hvcc parity. Step 1: the parser (both profiles) and control `expr` on the static schedule in hvcc mode (the pd modes keep hvcc's rule, K2); step 2 `expr~`, step 3 the run-time queue, step 4 Pd's semantics in the pd modes, step 5 `fexpr~` | `test_control_expr.py` / `test_signal_expr.py` vectors under the SNR oracle; step 1: `ci/run.sh ctlexpr` 40 of 47 | 76 + 79 corpus boxes (all parse) |
 
 The unlock column is the expected prerequisite set read from each vector's constructs (inventory carriers); whether a vector
 then MATCHES is measured when that step runs, not claimed here.
