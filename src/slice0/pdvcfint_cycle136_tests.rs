@@ -218,12 +218,13 @@ fn pd_vcf_fraction_conversion_exhaustive() {
 }
 
 /// Whole `vcf~` patches, both pd modes: in1 = phasor~ 300 * 0.2, in2 = sig~ A *~ B (a constant centre, B carrying
-/// it to +inf), q = 4 * the centre in radians per sample (r = 0.75); the JIT equals cycle 120's reference model
-/// (Pd's double tabfudge) bit for bit.
+/// it to +inf), q = 4 * the centre in radians per sample (r = 0.75). The JIT with the integer tabfudge equals the
+/// JIT with master's double one bit for bit, and cycle 120's reference model up to zero signs (see below).
 #[test]
 fn pd_vcf_centre_sweep_matches_reference() {
     let sr = 48000.0f64;
     let k = sr as f32 / 2048.0; // a centre of k * 2^j Hz puts cfindx near 2^j
+    let mut zeros = 0usize;
     let mut centres: Vec<(f32, f32)> = vec![
         (0.0, 1.0),
         (1e-30, 1.0),
@@ -281,8 +282,37 @@ fn pd_vcf_centre_sweep_matches_reference() {
             let (ml, mr) = c120::model(&x, &c, |_| q, sr as f32, true);
             let (l, r) = c120::run(&pd, mode, sr, 64);
             let w = format!("{:?} centre {:e} * {:e} q {:e}", mode, a, b, q);
+            // master's kernel (the double tabfudge): every output bit equal, zero signs included
+            super::PD_VCF_TABFUDGE_F64.with(|f| f.set(true));
+            let (ol, or) = c120::run(&pd, mode, sr, 64);
+            super::PD_VCF_TABFUDGE_F64.with(|f| f.set(false));
+            c120::same(&l, &ol, &format!("{} out1 vs master's kernel", w));
+            c120::same(&r, &or, &format!("{} out2 vs master's kernel", w));
             c120::same(&l, &ml, &format!("{} out1", w));
-            c120::same(&r, &mr, &format!("{} out2", w));
+            zeros += same_but_zero_sign(&r, &mr, &format!("{} out2", w));
         }
     }
+    eprintln!("pd_vcf_centre_sweep: {} out2 samples +0 vs -0", zeros);
+}
+
+/// Bitwise equality except +0 against -0, which is counted: at a centre of exactly sr / 4 or sr / 2 a table
+/// value is 0 and the JIT's out2 and cycle 120's model disagree on a zero's sign at some samples, with the
+/// double tabfudge too (cycle 136, checked in a detached worktree of e3cf53b7; RESULTS.md).
+fn same_but_zero_sign(a: &[f32], b: &[f32], what: &str) -> usize {
+    assert_eq!(a.len(), b.len(), "{}: length", what);
+    let mut z = 0;
+    for i in 0..a.len() {
+        if a[i].to_bits() != b[i].to_bits() {
+            assert!(
+                a[i] == 0.0 && b[i] == 0.0,
+                "{}: sample {} jit {:e} model {:e}",
+                what,
+                i,
+                a[i],
+                b[i]
+            );
+            z += 1;
+        }
+    }
+    z
 }

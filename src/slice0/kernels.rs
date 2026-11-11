@@ -621,6 +621,27 @@ pub(super) fn pd_vcf_tabfudge_f64<'ctx>(
     (idx, frac)
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Cycle 136 tests: emit `vcf~` with cycle 120's double tabfudge (master's kernel) instead of the integer one.
+    pub(super) static PD_VCF_TABFUDGE_F64: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The tabfudge `pd_vcf_step` emits: [`pd_vcf_tabfudge_int`] (a test can select the double form).
+fn pd_vcf_tabfudge<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    cfindx: FloatValue<'ctx>,
+) -> (IntValue<'ctx>, FloatValue<'ctx>) {
+    #[cfg(test)]
+    if PD_VCF_TABFUDGE_F64.with(|c| c.get()) {
+        return pd_vcf_tabfudge_f64(module, builder, f32t, i32t, cfindx);
+    }
+    pd_vcf_tabfudge_int(module, builder, f32t, i32t, cfindx)
+}
+
 /// Cycle 120 (w1-pdvcf, D2): one sample of Pd 0.56-5's `vcf~` (`sigvcf_perform`, d_osc.h:131-192, with
 /// COSTABLESIZE 2048 and `cos_newtable`), op for op in f32 (no fma, no fast-math in pdlang), in the order the
 /// reference libpd.a's code computes it (libpd's Makefile builds Pd with gcc -O3 -ffast-math; its
@@ -690,7 +711,7 @@ pub(super) fn pd_vcf_step<'ctx>(
     let r = sel(rpos, r1, zero, "pdvcf_r");
     let omr = builder.build_float_sub(one, r, "pdvcf_omr").unwrap();
     // the tabfudge index and fraction (bit for bit, d_osc.h:164-169), in integer maths (cycle 136)
-    let (idx, frac) = pd_vcf_tabfudge_int(module, builder, f32t, i32t, cfindx);
+    let (idx, frac) = pd_vcf_tabfudge(module, builder, f32t, i32t, cfindx);
     let mask = i32t.const_int((PD_COSTABSIZE - 1) as u64, false);
     let lc = pd_tab_lerp(module, builder, f32t, i32t, idx, frac);
     let coefr = mul(r, lc, "pdvcf_coefr");
