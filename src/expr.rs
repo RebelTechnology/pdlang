@@ -27,6 +27,16 @@ pub enum Profile {
     HvccSignal,
     /// Control `expr` (C's grammar over hvcc's names [H24]); also Pd's ladder [P3].
     Control,
+    /// Cycle 141: vanilla Pd's `expr~` (libpd / pdlang mode): x_vexp's one grammar, so [`Profile::Control`]'s ladder
+    /// and literals, with `$v` signal variables.
+    PdSignal,
+}
+
+impl Profile {
+    /// Whether the profile reads C's ladder and literals (control `expr`, Pd's `expr~`).
+    fn c_like(self) -> bool {
+        self != Profile::HvccSignal
+    }
 }
 
 /// Where a token starts: the box atom (0 = the first argument after the class) and the byte offset
@@ -204,10 +214,10 @@ pub fn level(profile: Profile, op: BinOp) -> u8 {
         (Profile::HvccSignal, Shl | Shr) => 9,
         (Profile::HvccSignal, Add | Sub) => 10,
         (Profile::HvccSignal, Mul | Div | Mod) => 11,
-        (Profile::Control, Lt | Gt | Le | Ge) => 7,
-        (Profile::Control, Shl | Shr) => 8,
-        (Profile::Control, Add | Sub) => 9,
-        (Profile::Control, Mul | Div | Mod) => 10,
+        (Profile::Control | Profile::PdSignal, Lt | Gt | Le | Ge) => 7,
+        (Profile::Control | Profile::PdSignal, Shl | Shr) => 8,
+        (Profile::Control | Profile::PdSignal, Add | Sub) => 9,
+        (Profile::Control | Profile::PdSignal, Mul | Div | Mod) => 10,
     }
 }
 
@@ -618,7 +628,7 @@ fn lex(atoms: &[String], profile: Profile) -> Result<Vec<(Tok, Loc)>, ExprError>
 fn literal(text: &str, loc: Loc, profile: Profile) -> Result<Lit, ExprError> {
     let bad = |why: &str| ExprError::at(loc, format!("the number `{}`: {}", text, why));
     let is_float = profile == Profile::HvccSignal && text.contains('.')
-        || profile == Profile::Control
+        || profile.c_like()
             && !text.starts_with("0x")
             && !text.starts_with("0X")
             && text.contains(['.', 'e', 'E']);
@@ -633,7 +643,7 @@ fn literal(text: &str, loc: Loc, profile: Profile) -> Result<Lit, ExprError> {
     }
     let (digits, radix) = if let Some(h) = text.strip_prefix("0x").or(text.strip_prefix("0X")) {
         (h, 16)
-    } else if profile == Profile::Control && text.len() > 1 && text.starts_with('0') {
+    } else if profile.c_like() && text.len() > 1 && text.starts_with('0') {
         (&text[1..], 8)
     } else {
         (text, 10)
@@ -713,7 +723,7 @@ impl<'t> P<'t> {
             Tok::Op("-") => Some(UnOp::Neg),
             Tok::Op("~") => Some(UnOp::BNot),
             Tok::Op("!") => Some(UnOp::LNot),
-            Tok::Op("+") if self.profile == Profile::Control => Some(UnOp::Plus),
+            Tok::Op("+") if self.profile.c_like() => Some(UnOp::Plus),
             _ => None,
         };
         if let Some(op) = op {

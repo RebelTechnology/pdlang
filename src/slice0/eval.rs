@@ -874,9 +874,10 @@ pub(super) fn eval_node<'ctx>(
                 unary_f32(module, builder, f32t, op.intrinsic(), x)
             }
         }
-        Signal::Expr(_, e, ins) => {
+        Signal::Expr(_, e, ins, sem) => {
             // Cycle 137 (w2-sigexpr): hvcc's expr~; every inlet evaluated first (hvcc fills each input buffer
-            // before the evaluator runs), then the expression (sigexpr.rs).
+            // before the evaluator runs), then the expression (sigexpr.rs). Cycle 141 (w1-pdsigexpr): Pd's expr~
+            // in the pd modes (its inlets are signal vectors, read the same way).
             let vals: Vec<FloatValue<'ctx>> = ins
                 .iter()
                 .map(|s| {
@@ -885,7 +886,10 @@ pub(super) fn eval_node<'ctx>(
                     )
                 })
                 .collect();
-            sigexpr::eval_sig_expr(e, &vals, module, builder, f32t, i32t)
+            match sem {
+                ExprSem::Hvcc => sigexpr::eval_sig_expr(e, &vals, module, builder, f32t, i32t),
+                ExprSem::Pd => sigexpr::eval_pd_sig_expr(e, &vals, module, builder),
+            }
         }
         Signal::Atan2(_, left, right) => {
             // Cycle 57: hvcc __hv_atan2_f NONE = atan2f(bIn0, bIn1), the target libm's.

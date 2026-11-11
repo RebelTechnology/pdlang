@@ -542,22 +542,27 @@ fn a_known_class_that_is_not_lowered_says_unsupported() {
     assert_eq!(d.files(), vec!["c03_expr.pd"]);
 }
 
-/// Cycle 137 (w2-sigexpr): `expr~` is lowered in hvcc mode only; the default (pdlang) mode and libpd mode refuse it by
-/// name (Pd's x_vexp semantics are D4 step 4), and hvcc mode compiles the same patch.
+/// Cycle 137 (w2-sigexpr): `expr~` in hvcc mode. Cycle 141 (w1-pdsigexpr, D4 step 4b): the default (pdlang) mode and
+/// libpd mode lower it too (vanilla Pd's x_vexp semantics), and refuse a `$f` control inlet of it by name.
 #[test]
-fn expr_tilde_is_refused_by_name_in_the_pd_modes() {
+fn expr_tilde_lowers_in_the_pd_modes_and_refuses_a_control_inlet_by_name() {
     let d = Dir::new("sigexpr137");
     let src = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 expr~ \\$v1*2;\n#X obj 30 110 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n";
     d.write("e.pd", src);
+    let ctl = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 expr~ \\$v1*\\$f2;\n#X obj 30 110 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n";
+    d.write("f.pd", ctl);
     for mode in [None, Some("-fcompat=libpd"), Some("-fcompat=pdlang")] {
         let mut args = vec!["e.pd", "-o", "x.o"];
         if let Some(m) = mode {
             args.push(m);
         }
         let (rc, _, err) = drive_in(&d, &args);
+        assert_eq!(rc, 0, "{:?}: {}", mode, err);
+        args[0] = "f.pd";
+        let (rc, _, err) = drive_in(&d, &args);
         assert_eq!(rc, 1, "{:?}", mode);
         assert!(
-            err.contains("`expr~` is lowered only in hvcc mode (-fcompat=hvcc) so far"),
+            err.contains("a `$f` / `$i` (control) inlet of an `expr~` is not built in libpd / pdlang mode yet"),
             "{:?}: {}",
             mode,
             err

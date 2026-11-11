@@ -17,7 +17,8 @@
 //! `fmaxf`); no fast-math flag (C4). C's float -> int conversion `(int) x` of an operand outside the int range (UB in
 //! C) is given the x86 `cvttss2si` value INT_MIN (what hvcc's native build computes), never LLVM poison.
 //!
-//! libpd / pdlang mode: refused with [`EXPR_SIG_PD_REFUSAL`] (Pd's `x_vexp` semantics are D4 step 4).
+//! libpd / pdlang mode (cycle 141, w1-pdsigexpr, D4 step 4b): vanilla Pd's x_vexp semantics ([`eval_pd_sig_expr`],
+//! the section at the end of this file); `$f` / `$i` control inlets and message connections are refused by name.
 
 use super::*;
 use crate::expr::cfold::{self, CTy};
@@ -28,11 +29,9 @@ use inkwell::FloatPredicate as P;
 #[path = "sigexpr_cycle137_tests.rs"]
 mod sigexpr_cycle137_tests;
 
-/// The refusal of an `expr~` in libpd / pdlang mode.
-pub const EXPR_SIG_PD_REFUSAL: &str =
-    "`expr~` is lowered only in hvcc mode (-fcompat=hvcc) so far: vanilla Pd's \
-     expr~ semantics (x_vexp) in libpd / pdlang mode are not built yet";
-
+#[cfg(test)]
+#[path = "sigexpr_pd_cycle141_tests.rs"]
+mod sigexpr_pd_cycle141_tests;
 /// The refusal of a message connection into an `expr~` inlet (hvcc mode).
 pub const EXPR_SIG_MESSAGE_REFUSAL: &str = "hvcc's expr~ has no message inlet (every `$v` / `$f` inlet is a signal \
      buffer; hvcc's C generator fails: SignalExpr has no get_C_onMessage); feed the value through `sig~`";
@@ -117,21 +116,20 @@ fn is_message_source(patch: &Patch, src: usize) -> bool {
 }
 
 /// The checks of every `expr~` box, before any lowering (so they name their cause whatever path takes the patch):
-/// refused in libpd / pdlang mode; in hvcc mode the box parses and hvcc's expr~ build accepts it, every connection
-/// uses one of its inlets / outlets, and no message reaches an inlet.
+/// the box parses and the mode's lowering accepts it (hvcc's expr~ build in hvcc mode, [`pd_sig_expr_box`] in the
+/// pd modes), every connection uses one of its inlets / outlets, and no message reaches an inlet.
 pub fn check_sig_expr_boxes(patch: &Patch) -> Result<(), String> {
     for n in patch
         .nodes
         .iter()
         .filter(|n| n.kind == pdparse::NodeKind::Object && n.name == "expr~")
     {
-        if patch.compat.follows_pd() {
-            return Err(format!(
-                "`expr~` (node {}): {}",
-                n.index, EXPR_SIG_PD_REFUSAL
-            ));
-        }
-        let b = sig_expr_box(n)?;
+        let pd = patch.compat.follows_pd();
+        let b = if pd {
+            pd_sig_expr_box(n)?
+        } else {
+            sig_expr_box(n)?
+        };
         for e in &patch.edges {
             if e.dst_node == n.index && e.dst_inlet >= b.inlets {
                 return Err(format!(
@@ -153,7 +151,14 @@ pub fn check_sig_expr_boxes(patch: &Patch) -> Result<(), String> {
             if e.dst_node == n.index && is_message_source(patch, e.src_node) {
                 return Err(format!(
                     "`expr~` (node {}): a message connection into inlet {} (from node {}): {}",
-                    n.index, e.dst_inlet, e.src_node, EXPR_SIG_MESSAGE_REFUSAL
+                    n.index,
+                    e.dst_inlet,
+                    e.src_node,
+                    if pd {
+                        EXPR_SIG_PD_MESSAGE_REFUSAL
+                    } else {
+                        EXPR_SIG_MESSAGE_REFUSAL
+                    }
                 ));
             }
         }
@@ -173,13 +178,12 @@ pub(super) fn resolve_sig_expr(
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, String> {
-    if patch.compat.follows_pd() {
-        return Err(format!(
-            "`expr~` (node {}): {}",
-            src.index, EXPR_SIG_PD_REFUSAL
-        ));
-    }
-    let b = sig_expr_box(src)?;
+    let pd = patch.compat.follows_pd();
+    let b = if pd {
+        pd_sig_expr_box(src)?
+    } else {
+        sig_expr_box(src)?
+    };
     if outlet >= b.exprs.len() {
         return Err(format!(
             "`expr~` (node {}) outlet {} is connected: the box has {} expression(s), one outlet each",
@@ -215,7 +219,8 @@ pub(super) fn resolve_sig_expr(
                 srp,
             )?
         } else {
-            // hvcc wires the zero buffer into an unconnected signal inlet.
+            // hvcc wires the zero buffer into an unconnected signal inlet (Pd: a zero vector, or the main inlet's
+            // scalar 0 when no float was sent).
             Signal::Sig(zero_inlet_key(src.index), 0.0)
         });
     }
@@ -224,7 +229,17 @@ pub(super) fn resolve_sig_expr(
     } else {
         sigexpr_out_key(src.index, outlet)
     };
-    Ok(Signal::Expr(key, Box::new(b.exprs[outlet].clone()), ins))
+    if pd {
+        let e = pd_simplify(&b.exprs[outlet])
+            .map_err(|e| format!("`expr~` (node {}): {}", src.index, e.render()))?;
+        return Ok(Signal::Expr(key, Box::new(e), ins, ExprSem::Pd));
+    }
+    Ok(Signal::Expr(
+        key,
+        Box::new(b.exprs[outlet].clone()),
+        ins,
+        ExprSem::Hvcc,
+    ))
 }
 
 /// C's `(int) x` as hvcc's native x86 build computes it: truncation toward zero, INT_MIN outside the int range and
@@ -1137,7 +1152,7 @@ impl<'a, 'ctx> PEm<'a, 'ctx> {
     }
 
     fn ev(&self, e: &Ex) -> PdV<'ctx> {
-        let (b, i32t, f32t, i64t) = (self.c.b, self.c.i32t(), self.c.f32t(), self.i64t());
+        let (f32t, i64t) = (self.c.f32t(), self.i64t());
         match e {
             Ex::Num { lit, .. } => match expr::pdfold::lit(*lit) {
                 expr::pdfold::PVal::I(i) => PdV::I(i64t.const_int(i as u64, true)),
@@ -1152,6 +1167,21 @@ impl<'a, 'ctx> PEm<'a, 'ctx> {
             }
             Ex::Un { op, e: x, .. } => {
                 let v = self.ev(x);
+                self.un(*op, v)
+            }
+            Ex::Bin { op, l, r, .. } => {
+                let (a, c) = (self.ev(l), self.ev(r));
+                self.bin(*op, a, c)
+            }
+            Ex::Call { f, args: xs, .. } => self.call(f, xs),
+        }
+    }
+
+    /// A unary operator on an evaluated operand (`EVAL_UNARY`).
+    fn un(&self, op: XUn, v: PdV<'ctx>) -> PdV<'ctx> {
+        let (b, f32t, i64t) = (self.c.b, self.c.f32t(), self.i64t());
+        {
+            {
                 match (op, v) {
                     (XUn::Neg, PdV::I(i)) => {
                         PdV::I(b.build_int_sub(i64t.const_zero(), i, "pe_neg").unwrap())
@@ -1175,9 +1205,16 @@ impl<'a, 'ctx> PEm<'a, 'ctx> {
                     (XUn::Plus, v) => v, // refused at plan time (pdfold::check)
                 }
             }
-            Ex::Bin { op, l, r, .. } => {
+        }
+    }
+
+    /// A binary operator on its evaluated operands (`EVAL`).
+    fn bin(&self, op: BinOp, a: PdV<'ctx>, c: PdV<'ctx>) -> PdV<'ctx> {
+        let (b, i32t, f32t, i64t) = (self.c.b, self.c.i32t(), self.c.f32t(), self.i64t());
+        {
+            {
                 use BinOp::*;
-                let (a, c) = (self.ev(l), self.ev(r));
+                let op = &op;
                 let both_int = matches!((a, c), (PdV::I(_), PdV::I(_)));
                 if matches!(op, Mod | Shl | Shr | BAnd | BOr | BXor | LAnd | LOr) {
                     let x = match (a, c) {
@@ -1303,18 +1340,11 @@ impl<'a, 'ctx> PEm<'a, 'ctx> {
                     _ => self.b01_f(self.fcmp_pd(*op, x, y)),
                 }
             }
-            Ex::Call { f, args: xs, .. } => self.call(f, xs),
         }
     }
 
     fn call(&self, f: &str, xs: &[Ex]) -> PdV<'ctx> {
-        let (b, i32t, f32t, f64t, i64t) = (
-            self.c.b,
-            self.c.i32t(),
-            self.c.f32t(),
-            self.c.f64t(),
-            self.i64t(),
-        );
+        let b = self.c.b;
         if f == "if" {
             let c = self.truth(self.ev(&xs[0]));
             let (x, y) = (self.ev(&xs[1]), self.ev(&xs[2]));
@@ -1331,6 +1361,18 @@ impl<'a, 'ctx> PEm<'a, 'ctx> {
             };
         }
         let vs: Vec<PdV<'ctx>> = xs.iter().map(|x| self.ev(x)).collect();
+        self.call_vals(f, &vs)
+    }
+
+    /// A function (not `if`) of its evaluated arguments (`FUNC_EVAL` / `FUNC_EVAL_UNARY`).
+    fn call_vals(&self, f: &str, vs: &[PdV<'ctx>]) -> PdV<'ctx> {
+        let (b, i32t, f32t, f64t, i64t) = (
+            self.c.b,
+            self.c.i32t(),
+            self.c.f32t(),
+            self.c.f64t(),
+            self.i64t(),
+        );
         let a = vs[0];
         let is_int = matches!(a, PdV::I(_));
         let d = || self.to_f64(a);
@@ -1459,4 +1501,390 @@ pub(super) fn emit_pd_ctl_expr<'ctx>(
     };
     let v = em.ev(e);
     em.to_f32(v)
+}
+
+// ---- cycle 141 (w1-pdsigexpr, D4 step 4b): `expr~` in libpd / pdlang mode, vanilla Pd's x_vexp ------------------
+//
+// Pd 0.56-5's expr~ (pure-data f009fd8d, x_vexp.c / x_vexp_fun.c / x_vexp_if.c; harness/evidence/
+// pdsigexpr-cycle141/RESULTS.md lists every rule with its source line and check). `ex_eval` evaluates the tree once
+// per block into temporaries whose type starts as 0 (x_vexp.c:1118), so a subtree with no `$v` is a SCALAR: it is
+// evaluated exactly as a control `expr` (`pdfold`: a `long` or a `t_float`), and, since a pd-mode expr~ here has no
+// control inlet, it is a constant this module folds at plan time. A subtree with a `$v` (ET_VI) is a VECTOR of
+// `t_float`: every operator / function with a vector operand works element by element in float, its scalar operand
+// first converted to `t_float` (`scalar = right.ex_int`, x_vexp.c:944; FUNC_EVAL's `scalar = right->ex_int`), an
+// int-converting operator `(int)` of each float (x_vexp.c:1360), a comparison / `!` 0 or 1 stored as a float. An
+// `if` with a scalar condition takes one branch, with its type (x_vexp_fun.c:1295-1310): folded here before lowering
+// ([`pd_simplify`]); a vector condition evaluates both branches and selects per element (x_vexp_fun.c:1113-1290).
+// At the top (optr = the output vector), a scalar value is broadcast as a `t_float`; a function that keeps an int
+// for int arguments (`abs`, `min`, `max`) stores `(t_float) func(...)` there, not `(int) func(...)` (FUNC_EVAL's
+// ET_VEC optr case). Outputs: each expression into its own buffer, copied out after all are computed when the box
+// has several (expr_perform, x_vexp_if.c:459-479): no input is overwritten before it is read.
+
+/// Cycle 141: the refusal of a `$f` / `$i` (control) inlet of an `expr~` in libpd / pdlang mode.
+pub const EXPR_SIG_PD_CONTROL_INLET: &str = "a `$f` / `$i` (control) inlet of an `expr~` is not built in libpd / \
+     pdlang mode yet (vanilla Pd reads the float last sent to it at each block); feed the value through `sig~` and \
+     read it as `$v`";
+
+/// Cycle 141: the refusal of a message connection into an `expr~` inlet in libpd / pdlang mode.
+pub const EXPR_SIG_PD_MESSAGE_REFUSAL: &str =
+    "a message into an `expr~` inlet is not built in libpd / pdlang mode \
+     (vanilla Pd turns a float into a `$v` inlet's scalar signal); feed the value through `sig~`";
+
+/// The box's atoms as vanilla Pd's expr~ reads them (`binbuf_gettext`: a number atom is `%g` of its t_float), as
+/// control `expr` does in the pd modes (cycle 139, `control::ctlexpr::expr_atoms_pd`).
+fn pd_atoms(n: &pdparse::Node) -> Vec<String> {
+    use crate::expr::pdfold::{fmt_g, pd_float_atom};
+    if !n.body.is_empty() {
+        return n
+            .body
+            .iter()
+            .map(|t| match pd_float_atom(t) {
+                Some(x) => fmt_g(x as f32),
+                None => t.clone(),
+            })
+            .collect();
+    }
+    n.args
+        .iter()
+        .map(|a| match a {
+            pdparse::Arg::Num(x) => fmt_g(*x as f32),
+            pdparse::Arg::Sym(s) => s.clone(),
+        })
+        .collect()
+}
+
+/// Whether `e` reads a `$v` inlet (a vector subtree).
+pub(super) fn has_vec(e: &Ex) -> bool {
+    match e {
+        Ex::Var { kind, .. } => *kind == VarKind::V,
+        Ex::Num { .. } => false,
+        Ex::Un { e, .. } => has_vec(e),
+        Ex::Bin { l, r, .. } => has_vec(l) || has_vec(r),
+        Ex::Call { args, .. } => args.iter().any(has_vec),
+    }
+}
+
+/// A scalar (no `$v`) subtree's value, as Pd's control evaluation computes it (`pdfold::eval`).
+fn pd_scalar(e: &Ex) -> Result<expr::pdfold::PVal, expr::ExprError> {
+    expr::pdfold::eval(e, &[], &mut expr::pdfold::PdCtx::default())
+}
+
+/// `e` with every `if` whose condition is a scalar replaced by the branch Pd evaluates (`ex_if`: one branch, its
+/// type kept); `Err` when a scalar subtree does not fold (an x86 `idiv` trap in Pd).
+pub(super) fn pd_simplify(e: &Ex) -> Result<Ex, expr::ExprError> {
+    Ok(match e {
+        Ex::Num { .. } | Ex::Var { .. } => e.clone(),
+        Ex::Un { op, e: x, loc } => Ex::Un {
+            op: *op,
+            e: Box::new(pd_simplify(x)?),
+            loc: *loc,
+        },
+        Ex::Bin { op, l, r, loc } => Ex::Bin {
+            op: *op,
+            l: Box::new(pd_simplify(l)?),
+            r: Box::new(pd_simplify(r)?),
+            loc: *loc,
+        },
+        Ex::Call { f, args, loc } => {
+            if *f == "if" && !has_vec(&args[0]) {
+                let c = pd_scalar(&pd_simplify(&args[0])?)?;
+                return pd_simplify(if c.truth() { &args[1] } else { &args[2] });
+            }
+            Ex::Call {
+                f,
+                args: args.iter().map(pd_simplify).collect::<Result<_, _>>()?,
+                loc: *loc,
+            }
+        }
+    })
+}
+
+/// Every scalar subtree of a simplified expression folds (a trap is refused).
+fn pd_check_folds(e: &Ex) -> Result<(), expr::ExprError> {
+    if !has_vec(e) {
+        return pd_scalar(e).map(|_| ());
+    }
+    match e {
+        Ex::Num { .. } | Ex::Var { .. } => Ok(()),
+        Ex::Un { e, .. } => pd_check_folds(e),
+        Ex::Bin { l, r, .. } => {
+            pd_check_folds(l)?;
+            pd_check_folds(r)
+        }
+        Ex::Call { args, .. } => args.iter().try_for_each(pd_check_folds),
+    }
+}
+
+/// The value of a scalar expression at the top of an `expr~` (broadcast to the output vector as a `t_float`).
+pub(super) fn pd_top_scalar(e: &Ex) -> f32 {
+    use expr::pdfold::PVal;
+    if let Ex::Call { f, args, .. } = e {
+        if matches!(*f, "abs" | "min" | "max") {
+            let vs: Vec<PVal> = args
+                .iter()
+                .map(|a| pd_scalar(a).unwrap_or(PVal::F(0.0)))
+                .collect();
+            if vs.iter().all(|v| matches!(v, PVal::I(_))) {
+                let d: Vec<f64> = vs
+                    .iter()
+                    .map(|v| match v {
+                        PVal::I(i) => *i as f64,
+                        PVal::F(x) => *x as f64,
+                    })
+                    .collect();
+                // FUNC_EVAL(_UNARY)'s ET_VEC optr case: `(t_float) func((double) a, (double) b)`; Pd's `min(x, y)` is
+                // `x > y ? y : x` (x_vexp_fun.c:556).
+                let r = match *f {
+                    "abs" => d[0].abs(),
+                    "min" => {
+                        if d[0] > d[1] {
+                            d[1]
+                        } else {
+                            d[0]
+                        }
+                    }
+                    _ => {
+                        if d[0] > d[1] {
+                            d[0]
+                        } else {
+                            d[1]
+                        }
+                    }
+                };
+                return r as f32;
+            }
+        }
+    }
+    pd_scalar(e).map(|v| v.to_f32()).unwrap_or(0.0)
+}
+
+/// Parse an `expr~` box with vanilla Pd's grammar and check what this lowering builds (`$v` inlets and constants).
+/// `Err` = the message (an `[expr-at A:O]` marker where the parser has a position).
+pub fn pd_sig_expr_box(n: &pdparse::Node) -> Result<ExprBox, String> {
+    use crate::expr::pdfold;
+    let at = |e: &expr::ExprError| {
+        format!(
+            "`expr~` (node {}): {}",
+            n.index,
+            e.render()
+                .replace("vanilla Pd's control expr", "vanilla Pd's expr~")
+        )
+    };
+    let b = expr::parse_box(&pd_atoms(n), Profile::PdSignal)
+        .map_err(|e| at(&pdfold::pd_parse_err(e)))?;
+    fn gate(e: &Ex) -> Result<(), expr::ExprError> {
+        match e {
+            Ex::Var { kind, loc, .. } => match kind {
+                VarKind::V => Ok(()),
+                VarKind::F | VarKind::I => {
+                    Err(expr::ExprError::at(*loc, EXPR_SIG_PD_CONTROL_INLET))
+                }
+                _ => Err(expr::ExprError::at(*loc, pdfold::PD_EXPR_SYMBOL_REFUSAL)),
+            },
+            Ex::Num { .. } => Ok(()),
+            Ex::Un { op, e: x, loc } => {
+                if *op == XUn::Plus {
+                    return Err(expr::ExprError::at(*loc, pdfold::PD_EXPR_NO_UNARY_PLUS));
+                }
+                gate(x)
+            }
+            Ex::Bin { l, r, .. } => {
+                gate(l)?;
+                gate(r)
+            }
+            Ex::Call { f, args, loc } => {
+                if *f == "drem" {
+                    return Err(expr::ExprError::at(*loc, pdfold::PD_EXPR_NO_DREM));
+                }
+                args.iter().try_for_each(gate)
+            }
+        }
+    }
+    for e in &b.exprs {
+        gate(e).map_err(|e| at(&e))?;
+        pd_check_folds(&pd_simplify(e).map_err(|e| at(&e))?).map_err(|e| at(&e))?;
+    }
+    if b.exprs.len() >= 128 {
+        return Err(format!(
+            "`expr~` (node {}) has {} expressions: pdlang lowers at most 127",
+            n.index,
+            b.exprs.len()
+        ));
+    }
+    Ok(b)
+}
+
+/// The float libm function libpd.a's `-ffast-math` build calls for Pd function `f` of a float element (the one-argument
+/// `FUNC_EVAL_UNARY(..., (double), optr, 1)` functions gcc narrows: x_vexp_fun.o calls `<f>f` and libmvec
+/// `_ZGVbN4v_<f>f`, never the double function, for a float operand; harness/evidence/pdsigexpr-cycle141/logs).
+fn pd_vec_float_fn(f: &str) -> Option<&'static str> {
+    Some(match f {
+        "exp" => "expf",
+        "log10" => "log10f",
+        "ln" | "log" => "logf",
+        "sin" => "sinf",
+        "cos" => "cosf",
+        "tan" => "tanf",
+        "asin" => "asinf",
+        "acos" => "acosf",
+        "atan" => "atanf",
+        "sinh" => "sinhf",
+        "cosh" => "coshf",
+        "tanh" => "tanhf",
+        "asinh" => "asinhf",
+        "acosh" => "acoshf",
+        "atanh" => "atanhf",
+        "cbrt" => "cbrtf",
+        "erf" => "erff",
+        "erfc" => "erfcf",
+        "expm1" => "expm1f",
+        "log1p" => "log1pf",
+        _ => return None,
+    })
+}
+
+/// The IEEE predicate of a comparison in libpd.a's expr~ vector loop (`cmpps`), `None` for another operator.
+fn vec_cmp(op: BinOp) -> Option<P> {
+    Some(match op {
+        BinOp::Eq => P::OEQ,
+        BinOp::Ne => P::UNE,
+        BinOp::Lt => P::OLT,
+        BinOp::Gt => P::OGT,
+        BinOp::Le => P::OLE,
+        BinOp::Ge => P::OGE,
+        _ => return None,
+    })
+}
+
+/// One value of a pd-mode expr~ subtree: a scalar (folded) or this sample's element of a vector.
+#[derive(Clone, Copy)]
+enum VV<'ctx> {
+    S(expr::pdfold::PVal),
+    V(FloatValue<'ctx>),
+}
+
+struct VEm<'a, 'ctx> {
+    p: PEm<'a, 'ctx>,
+    ins: &'a [FloatValue<'ctx>],
+}
+
+impl<'a, 'ctx> VEm<'a, 'ctx> {
+    /// An operand of a vector operation: a scalar converted to `t_float` (`scalar = left.ex_int`), or the element.
+    fn vf(&self, v: VV<'ctx>) -> PdV<'ctx> {
+        let f32t = self.p.c.f32t();
+        PdV::F(match v {
+            VV::S(s) => f32t.const_float(s.to_f32() as f64),
+            VV::V(x) => x,
+        })
+    }
+
+    fn ev(&self, e: &Ex) -> VV<'ctx> {
+        if !has_vec(e) {
+            return VV::S(pd_scalar(e).unwrap_or(expr::pdfold::PVal::F(0.0)));
+        }
+        let p = &self.p;
+        let out = |v: PdV<'ctx>| VV::V(p.to_f32(v));
+        match e {
+            Ex::Var { n, .. } => VV::V(self.ins[*n as usize - 1]),
+            Ex::Num { .. } => unreachable!("a number has no vector"),
+            Ex::Un { op, e: x, .. } => {
+                let v = self.vf(self.ev(x));
+                if *op == XUn::LNot {
+                    // The vector loop's `!x` is `cmpeqps x, 0` (ordered: a NaN element gives 0; p141a_nan).
+                    let PdV::F(x) = v else {
+                        unreachable!("vf gives a float")
+                    };
+                    let z = cmp(p.c.b, P::OEQ, x, p.c.f32t().const_float(0.0));
+                    return VV::V(sel01(p.c.b, p.c.f32t(), z));
+                }
+                out(p.un(*op, v))
+            }
+            Ex::Bin { op, l, r, .. } => {
+                let (a, c) = (self.vf(self.ev(l)), self.vf(self.ev(r)));
+                if let (Some(pr), PdV::F(x), PdV::F(y)) = (vec_cmp(*op), a, c) {
+                    // The vector loop compares with `cmpps` (IEEE: ordered, `!=` unordered), not the scalar path's
+                    // `ucomiss` without a parity check (p141a_nan).
+                    return VV::V(sel01(p.c.b, p.c.f32t(), cmp(p.c.b, pr, x, y)));
+                }
+                out(p.bin(*op, a, c))
+            }
+            Ex::Call { f, args, .. } if *f == "if" => {
+                // A vector condition (a scalar one was folded by pd_simplify): both branches, selected per element;
+                // `if (*cp)` in the vector loop is `cmpneqps` (a NaN element is true; p141a_nan).
+                let PdV::F(cv) = self.vf(self.ev(&args[0])) else {
+                    unreachable!("vf gives a float")
+                };
+                let c = cmp(p.c.b, P::UNE, cv, p.c.f32t().const_float(0.0));
+                let (x, y) = (self.vf(self.ev(&args[1])), self.vf(self.ev(&args[2])));
+                VV::V(
+                    p.c.b
+                        .build_select(c, p.to_f32(x), p.to_f32(y), "pv_if")
+                        .unwrap()
+                        .into_float_value(),
+                )
+            }
+            Ex::Call { f, args, .. } => {
+                let vv: Vec<VV<'ctx>> = args.iter().map(|a| self.ev(a)).collect();
+                let vs: Vec<PdV<'ctx>> = vv.iter().map(|v| self.vf(*v)).collect();
+                if let Some(ff) = pd_vec_float_fn(f) {
+                    // libpd.a's fast-math build narrows `(t_float) func((double) x)` to the float function for a
+                    // float operand (`cbrtf`, x_vexp_fun.o; the vector loop's libmvec `_ZGVbN4v_cbrtf` body is
+                    // not modelled: RESULTS.md).
+                    let x = p.to_f32(vs[0]);
+                    return VV::V(libm_call_f32(p.c.m, p.c.b, p.c.f32t(), ff, &[x]));
+                }
+                if let (true, PdV::F(x), Some(PdV::F(y))) =
+                    (matches!(*f, "min" | "max"), vs[0], vs.get(1).copied())
+                {
+                    // The vector loops' `x > y ? y : x` / `x > y ? x : y` (fast-math `minps` / `maxps`): Pd's value,
+                    // and for a NaN element: two vectors -> min y, max x; a vector and a scalar -> the scalar
+                    // (p141a_nan o8 o9 o15 o16 o25-o28).
+                    let left_s = matches!(vv[0], VV::S(_));
+                    let right_s = matches!(vv[1], VV::S(_));
+                    let (c, t, u) = match (*f, left_s, right_s) {
+                        ("min", true, _) => (cmp(p.c.b, P::OLT, y, x), y, x),
+                        ("min", _, _) => (cmp(p.c.b, P::OLT, x, y), x, y),
+                        (_, true, _) => (cmp(p.c.b, P::OGT, y, x), y, x),
+                        (_, _, true) => (cmp(p.c.b, P::OGT, x, y), x, y),
+                        _ => (cmp(p.c.b, P::OLT, x, y), y, x),
+                    };
+                    return VV::V(
+                        p.c.b
+                            .build_select(c, t, u, "pv_mm")
+                            .unwrap()
+                            .into_float_value(),
+                    );
+                }
+                out(p.call_vals(f, &vs))
+            }
+        }
+    }
+}
+
+/// Cycle 141 (w1-pdsigexpr, D4 step 4b): one pd-mode `expr~` expression (simplified by [`pd_simplify`]) for this
+/// sample, `ins[k]` the element of inlet k+1's vector (`$v(k+1)`); the `t_float` Pd's expr_perform stores.
+pub(super) fn eval_pd_sig_expr<'ctx>(
+    e: &Ex,
+    ins: &[FloatValue<'ctx>],
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+) -> FloatValue<'ctx> {
+    let f32t = module.get_context().f32_type();
+    if !has_vec(e) {
+        return f32t.const_float(pd_top_scalar(e) as f64);
+    }
+    let em = VEm {
+        p: PEm {
+            c: CEm {
+                m: module,
+                b: builder,
+                args: &[],
+            },
+        },
+        ins,
+    };
+    match em.ev(e) {
+        VV::V(x) => x,
+        VV::S(s) => f32t.const_float(s.to_f32() as f64),
+    }
 }
