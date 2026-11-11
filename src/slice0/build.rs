@@ -1043,22 +1043,47 @@ fn build_graph_module_inner<'ctx>(
             pd_slot[i] && patch.node(*ni).map(|n| n.name == "osc~").unwrap_or(false)
         })
         .collect();
-    // Cycle 113 (pdlang-mode deviation `osc-1word`, E1 option B): in pdlang mode a pd osc~ slot
-    // runs the 1-word kernel. The kernels have no Patch access, so the flag travels as module named
-    // metadata (kernels.rs `PD_OSC1_MD`), added before any osc~ step is lowered and only when a pd
-    // osc~ slot exists: a pdlang module without osc~ stays byte-identical to libpd's.
-    if patch.compat.deviates("osc-1word") && pd_osc.iter().any(|b| *b) {
-        let md = ctx.metadata_node(&[ctx.metadata_string("1word").into()]);
-        module
-            .add_global_metadata(PD_OSC1_MD, &md)
-            .map_err(|e| format!("pd osc~ metadata: {e}"))?;
+    // Cycle 113 (pdlang-mode deviation `osc-1word`, E1 option B); cycle 135 (operator decision K6,
+    // E5 answer (a)): in pdlang mode a pd osc~ slot runs the 1-word kernel only when nothing is
+    // connected to its frequency inlet and its constant step has no bits below 2^-32 cycles at any
+    // sample rate up to `max_sr` (kernels.rs `pd_osc_1word_exact`, |f| >= sr/512): there it is Pd's
+    // step exactly. Every other pd osc~ (signal- or message-driven, or a constant below the bound)
+    // runs libpd mode's exact kernel. The kernels have no Patch access, so the choice travels as
+    // module named metadata listing the 1-word nodes (kernels.rs `PD_OSC1_MD`), added before any
+    // osc~ step is lowered and only when one exists: a pdlang module without one is libpd's.
+    let pd_osc1: Vec<bool> = oscs_order
+        .iter()
+        .enumerate()
+        .map(|(i, (ni, freq))| {
+            pd_osc[i]
+                && patch.compat.deviates("osc-1word")
+                && !patch
+                    .edges
+                    .iter()
+                    .any(|e| e.dst_node == *ni && e.dst_inlet == 0)
+                && pd_osc_1word_exact(*freq, max_sr)
+        })
+        .collect();
+    if pd_osc1.iter().any(|b| *b) {
+        for (i, (ni, _)) in oscs_order.iter().enumerate() {
+            if pd_osc1[i] {
+                let md = ctx.metadata_node(&[ctx.metadata_string(&ni.to_string()).into()]);
+                module
+                    .add_global_metadata(PD_OSC1_MD, &md)
+                    .map_err(|e| format!("pd osc~ metadata: {e}"))?;
+            }
+        }
     }
     let mut steplos: Vec<Option<IntValue>> = vec![None; oscs_order.len()];
     let incs: Vec<IntValue> = oscs_order
         .iter()
         .enumerate()
         .map(|(i, (_, freq))| {
-            if pd_osc[i] {
+            if pd_osc1[i] {
+                // Cycle 135 (K6): the 1-word slot's step (no low bits).
+                steplos[i] = Some(i32t.const_zero());
+                freq_to_inc_pd_osc1(&builder, f32t, i32t, sr, f32t.const_float(*freq))
+            } else if pd_osc[i] {
                 let (inc, lo) =
                     freq_to_inc_pd_osc(&module, &builder, f32t, i32t, sr, f32t.const_float(*freq));
                 steplos[i] = Some(lo);

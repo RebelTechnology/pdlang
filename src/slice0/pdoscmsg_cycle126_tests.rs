@@ -76,17 +76,35 @@ fn libpd_queue_osc_change_is_pds_bits() {
     }
 }
 
-/// libpd mode has the second cell, pdlang mode (`osc-1word`) keeps one (hvcc mode: irdiff_mode.sh
-/// hvcc, harness/evidence/pdoscmsg-cycle126/RESULTS.md).
+/// Cycle 135 (K6): a queue-driven osc~ is exact in both pd modes, so libpd and pdlang mode both have
+/// the second cell (hvcc mode: irdiff_mode.sh hvcc, harness/evidence/pdoscmsg-cycle126/RESULTS.md).
 #[test]
-fn low_bit_cell_only_in_libpd_mode() {
+fn low_bit_cell_in_both_pd_modes() {
     let text = patch(10.0, None);
     let (l, p) = (
         queue(&text, CompatMode::Libpd),
         queue(&text, CompatMode::Pdlang),
     );
     // (No field read here, so the file also compiles on master, where this assertion fails.)
-    assert_eq!(l.cells.len(), p.cells.len() + 1);
+    assert_eq!(l.cells.len(), p.cells.len());
     let c = l.osc_cells[0].1 as usize;
     assert_eq!(p.osc_cells[0].1 as usize, c);
+}
+
+/// Cycle 135 (K6): a queue-driven osc~ in pdlang mode takes Pd's whole step, as in libpd mode
+/// (cycles 113-134: the 1-word step drifted below sr/512).
+#[test]
+fn pdlang_queue_osc_is_pds_bits() {
+    let sr = 48000.0;
+    let n = 64 * 300;
+    for &(f0, f1) in &[(10.0f32, 1234.5f32), (300.0, 30.0), (20.0, 0.37)] {
+        let text = patch(f0, Some((99.0, f1)));
+        let got = left(&jit(&text, CompatMode::Pdlang, sr, n / 64));
+        let want = pd_osc_ref(&|i| if i < 4736 { f0 } else { f1 }, sr, n);
+        assert_bits(
+            &got,
+            &want,
+            &format!("pdlang [{}( then [{}( -> osc~", f0, f1),
+        );
+    }
 }
