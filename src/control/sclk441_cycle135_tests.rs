@@ -111,7 +111,10 @@ fn sclk441_metro_follows_pd_tick_rule() {
                 let q = queue(&METRO.replace("MS", &ms.to_string()), mode);
                 let (got, _) = q.run_cell(sr, n as u64, sig_cell(&q, 4));
                 if let Some((i, a, b)) = first_diff(&got, &want) {
-                    panic!("{mode:?} metro {ms} @{sr}: sample {i} (tick {}) got {a} want {b}", i / 64);
+                    panic!(
+                        "{mode:?} metro {ms} @{sr}: sample {i} (tick {}) got {a} want {b}",
+                        i / 64
+                    );
                 }
             }
         }
@@ -138,6 +141,41 @@ fn tie_patch(metro: f32, del: f32) -> String {
 
 const TIES: [(f32, f32); 4] = [(3.0, 0.75), (1.0, 0.25), (5.0, 1.25), (8.0, 0.5)];
 
+/// Two metros from loadbang write 1 (`metro A`) and 2 (`metro B`) into one `sig~` (node 5). At a common time `T` Pd runs
+/// them FIFO: B (set at `T - B`, earlier) then A, so the tick shows A's 1 (no later message in that tick: both periods
+/// exceed the 2.9 ms tick of 22.05 kHz). The old clock put A a few units before B at 44.1 kHz for these pairs
+/// (`harness/evidence/sclk441-cycle135/tie_pairs.py`).
+fn two_metro_patch(a: f32, b: f32) -> String {
+    format!(
+        "#N canvas 0 0 600 400 12;\n#X obj 30 30 loadbang;\n#X obj 30 60 metro {a};\n#X obj 130 60 metro {b};\n\
+         #X msg 30 90 1;\n#X msg 130 90 2;\n#X obj 30 120 sig~;\n#X obj 30 150 dac~;\n#X connect 0 0 1 0;\n\
+         #X connect 0 0 2 0;\n#X connect 1 0 3 0;\n#X connect 2 0 4 0;\n#X connect 3 0 5 0;\n#X connect 4 0 5 0;\n\
+         #X connect 5 0 6 0;\n#X connect 5 0 6 1;\n"
+    )
+}
+
+const PAIRS: [(f32, f32); 5] = [(3.0, 4.0), (3.0, 7.5), (4.0, 10.0), (6.0, 8.0), (7.0, 10.0)];
+
+#[test]
+fn sclk441_two_metro_tie_as_libpd() {
+    for sr in RATES {
+        for (a, b) in PAIRS {
+            let pd = two_metro_patch(a, b);
+            let n = ((3000.0 * a as f64 * sr / 1000.0) as usize).min(CAP as usize);
+            let ql = queue(&pd, CompatMode::Libpd);
+            let (want, _) = ql.run_cell(sr, n as u64, sig_cell(&ql, 5));
+            let qp = queue(&pd, CompatMode::Pdlang);
+            let (got, _) = qp.run_cell(sr, n as u64, sig_cell(&qp, 5));
+            if let Some((i, x, y)) = first_diff(&got, &want) {
+                panic!(
+                    "metro {a} / metro {b} @{sr}: sample {i} (tick {}) pdlang {x} libpd {y}",
+                    i / 64
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn sclk441_del_metro_tie_as_libpd() {
     for sr in RATES {
@@ -149,11 +187,18 @@ fn sclk441_del_metro_tie_as_libpd() {
             // Pd's count: D-spaced fires between metro bangs, none at a tie (m / d - 1 per period).
             let per = (m / d) as f64 - 1.0;
             let periods = n as f64 / (m as f64 * sr / 1000.0);
-            assert!(want[n - 1] as f64 > 0.9 * per * (periods - 1.0), "libpd count {}", want[n - 1]);
+            assert!(
+                want[n - 1] as f64 > 0.9 * per * (periods - 1.0),
+                "libpd count {}",
+                want[n - 1]
+            );
             let qp = queue(&pd, CompatMode::Pdlang);
             let (got, _) = qp.run_cell(sr, n as u64, sig_cell(&qp, 6));
             if let Some((i, a, b)) = first_diff(&got, &want) {
-                panic!("metro {m} / del {d} @{sr}: sample {i} (tick {}) pdlang {a} libpd {b}", i / 64);
+                panic!(
+                    "metro {m} / del {d} @{sr}: sample {i} (tick {}) pdlang {a} libpd {b}",
+                    i / 64
+                );
             }
         }
     }
@@ -205,6 +250,11 @@ fn sclk441_ir_as_libpd() {
             TIES.iter()
                 .map(|(m, d)| (tie_patch(*m, *d), 6usize, *m * 700.0)),
         )
+        .chain(
+            PAIRS
+                .iter()
+                .map(|(a, b)| (two_metro_patch(*a, *b), 5usize, *a * 1000.0)),
+        )
         .collect();
     for sr in RATES {
         for (pd, node, len_ms) in &cases {
@@ -214,11 +264,17 @@ fn sclk441_ir_as_libpd() {
             for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
                 let qp = queue(pd, mode);
                 let (r, _) = qp.run_cell(sr, n as u64, sig_cell(&qp, *node));
-                assert_eq!(first_diff(&r, &want), None, "{mode:?} reference @{sr}: {pd}");
+                assert_eq!(
+                    first_diff(&r, &want),
+                    None,
+                    "{mode:?} reference @{sr}: {pd}"
+                );
                 for part in [256usize, 37] {
                     let got = jit(pd, mode, sr, n, part);
                     if let Some((i, a, b)) = first_diff(&got, &want) {
-                        panic!("{mode:?} JIT @{sr} part {part}: sample {i} got {a} libpd {b}: {pd}");
+                        panic!(
+                            "{mode:?} JIT @{sr} part {part}: sample {i} got {a} libpd {b}: {pd}"
+                        );
                     }
                 }
             }

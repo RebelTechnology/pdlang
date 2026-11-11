@@ -291,7 +291,11 @@ pub(super) fn qt_us<'ctx>(
 ) -> IntValue<'ctx> {
     let llctx = base.get_type().get_context();
     let u = b
-        .build_load(llctx.i32_type(), qwc(b, base, lay.pd + QP_US, "qus.p"), "qus")
+        .build_load(
+            llctx.i32_type(),
+            qwc(b, base, lay.pd + QP_US, "qus.p"),
+            "qus",
+        )
         .unwrap()
         .into_int_value();
     b.build_int_z_extend(u, llctx.i64_type(), "qus64").unwrap()
@@ -797,15 +801,9 @@ pub(super) fn build_queue_init<'ctx>(
             // `(i64) t`, QP_TFRAC `(u32)((t - (double)(i64) t) * 2^32)` (f64 at init only).
             let i64t = llctx.i64_type();
             let t = builder
-                .build_float_mul(
-                    tv,
-                    f64t.const_float((1u64 << c.frac_bits) as f64),
-                    "q.ptu",
-                )
+                .build_float_mul(tv, f64t.const_float((1u64 << c.frac_bits) as f64), "q.ptu")
                 .unwrap();
-            let ti = builder
-                .build_float_to_signed_int(t, i64t, "q.pti")
-                .unwrap();
+            let ti = builder.build_float_to_signed_int(t, i64t, "q.pti").unwrap();
             let tif = builder
                 .build_signed_int_to_float(ti, f64t, "q.ptif")
                 .unwrap();
