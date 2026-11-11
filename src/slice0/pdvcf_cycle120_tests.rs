@@ -4,12 +4,18 @@
 //! against the JIT of the ctx module, every mode that follows Pd, two sample rates and two host partitions.
 use super::*;
 
-pub(super) const MODES: [pdparse::CompatMode; 2] = [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang];
+pub(super) const MODES: [pdparse::CompatMode; 2] =
+    [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang];
 const PARTS: [usize; 2] = [64, 37];
 const N: usize = 64 * 40;
 
 /// Both dac~ channels of `pd` in `mode` at `sr` over `N` samples, `pdlang_process` called with `part` samples.
-pub(super) fn run(pd: &str, mode: pdparse::CompatMode, sr: f64, part: usize) -> (Vec<f32>, Vec<f32>) {
+pub(super) fn run(
+    pd: &str,
+    mode: pdparse::CompatMode,
+    sr: f64,
+    part: usize,
+) -> (Vec<f32>, Vec<f32>) {
     use inkwell::targets::{InitializationConfig, Target};
     use inkwell::OptimizationLevel;
     Target::initialize_native(&InitializationConfig::default()).expect("native target");
@@ -108,7 +114,8 @@ pub(super) fn same(a: &[f32], b: &[f32], what: &str) {
     }
 }
 
-pub(super) const HEAD: &str = "#N canvas 0 0 100 100 10;\n#X obj 0 0 phasor~ 300;\n#X obj 0 0 *~ 0.2;\n\
+pub(super) const HEAD: &str =
+    "#N canvas 0 0 100 100 10;\n#X obj 0 0 phasor~ 300;\n#X obj 0 0 *~ 0.2;\n\
                     #X obj 0 0 phasor~ 0.7;\n#X obj 0 0 -~ 0.5;\n#X obj 0 0 *~ 60000;\n\
                     #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n";
 

@@ -43,11 +43,26 @@ fn new_model(b: u32) -> (u32, u32, f32) {
     let sh = (11 - s.leading_zeros() as i32).max(0) as u32;
     let d = rhe(s, sh);
     let lo = d as u32;
-    (((d >> 32) as u32) & 2047, lo, lo as f32 * (1.0 / 4294967296.0))
+    (
+        ((d >> 32) as u32) & 2047,
+        lo,
+        lo as f32 * (1.0 / 4294967296.0),
+    )
 }
 
-/// Emits `i64 name(i32 bits)` = (index << 32) | the fraction's bits, through one of the two emitters.
-fn emit_tf<'ctx>(m: &Module<'ctx>, name: &str, int: bool) {
+/// Which tabfudge emitter a test function uses.
+#[derive(Clone, Copy)]
+enum Tf {
+    /// [`pd_vcf_tabfudge_int`]: the integer form alone (the split's slow arm).
+    Int,
+    /// [`pd_vcf_tabfudge_split`]: what the kernel emits (fast arm + the integer form).
+    Split,
+    /// [`pd_vcf_tabfudge_f64`]: master's double form.
+    F64,
+}
+
+/// Emits `i64 name(i32 bits)` = (index << 32) | the fraction's bits, through one emitter.
+fn emit_tf<'ctx>(m: &Module<'ctx>, name: &str, tf: Tf) {
     let c = m.get_context();
     let (i32t, i64t, f32t) = (c.i32_type(), c.i64_type(), c.f32_type());
     let f = m.add_function(name, i64t.fn_type(&[i32t.into()], false), None);
@@ -57,10 +72,10 @@ fn emit_tf<'ctx>(m: &Module<'ctx>, name: &str, int: bool) {
         .build_bit_cast(f.get_nth_param(0).unwrap(), f32t, "x")
         .unwrap()
         .into_float_value();
-    let (idx, frac) = if int {
-        pd_vcf_tabfudge_int(m, &b, f32t, i32t, x)
-    } else {
-        pd_vcf_tabfudge_f64(m, &b, f32t, i32t, x)
+    let (idx, frac) = match tf {
+        Tf::Int => pd_vcf_tabfudge_int(m, &b, f32t, i32t, x),
+        Tf::Split => pd_vcf_tabfudge_split(m, &b, f32t, i32t, x),
+        Tf::F64 => pd_vcf_tabfudge_f64(m, &b, f32t, i32t, x),
     };
     let fb = b.build_bit_cast(frac, i32t, "fb").unwrap().into_int_value();
     let fb = b.build_int_z_extend(fb, i64t, "fb64").unwrap();
@@ -74,24 +89,37 @@ fn emit_tf<'ctx>(m: &Module<'ctx>, name: &str, int: bool) {
 
 type TfFn = unsafe extern "C" fn(u32) -> u64;
 
-/// Runs `f(int_fn, f64_fn)` with both emitters JIT-compiled.
-fn with_jit(f: impl FnOnce(&dyn Fn(u32) -> u64, &dyn Fn(u32) -> u64)) {
+/// Runs `f(int, split, f64)` with the three emitters JIT-compiled.
+fn with_jit(f: impl FnOnce(&dyn Fn(u32) -> u64, &dyn Fn(u32) -> u64, &dyn Fn(u32) -> u64)) {
     use inkwell::targets::{InitializationConfig, Target};
     use inkwell::OptimizationLevel;
     Target::initialize_native(&InitializationConfig::default()).expect("native target");
     let ctx = Context::create();
     let m = ctx.create_module("tf");
-    emit_tf(&m, "tf_int", true);
-    emit_tf(&m, "tf_f64", false);
+    emit_tf(&m, "tf_int", Tf::Int);
+    emit_tf(&m, "tf_split", Tf::Split);
+    emit_tf(&m, "tf_f64", Tf::F64);
     m.verify().expect("verifies");
     let ee = m
         .create_jit_execution_engine(OptimizationLevel::Default)
         .expect("jit");
     let ti = unsafe { ee.get_function::<TfFn>("tf_int") }.unwrap();
+    let ts = unsafe { ee.get_function::<TfFn>("tf_split") }.unwrap();
     let tf = unsafe { ee.get_function::<TfFn>("tf_f64") }.unwrap();
     let ci = |b: u32| unsafe { ti.call(b) };
+    let cs = |b: u32| unsafe { ts.call(b) };
     let cf = |b: u32| unsafe { tf.call(b) };
-    f(&ci, &cf);
+    f(&ci, &cs, &cf);
+}
+
+/// The split's fast arm (cfindx = 0 or 2^-9 <= cfindx < 2^19), or None outside it: (index, fraction).
+fn fast_model(b: u32) -> Option<(u32, f32)> {
+    if b != 0 && b.wrapping_sub(0x3b00_0000) >= 0x0e00_0000 {
+        return None;
+    }
+    let x = f32::from_bits(b);
+    let i = x as u32;
+    Some((i & 2047, x - i as f32))
 }
 
 fn pack(m: (u32, u32, f32)) -> u64 {
@@ -137,7 +165,7 @@ fn sweep_bits() -> Vec<u32> {
 #[test]
 fn pd_vcf_tabfudge_int_matches_double_on_a_sweep() {
     let bits = sweep_bits();
-    with_jit(|ji, jf| {
+    with_jit(|ji, js, jf| {
         for &b in &bits {
             let (o, n) = (old_model(b), new_model(b));
             assert_eq!(
@@ -146,8 +174,17 @@ fn pd_vcf_tabfudge_int_matches_double_on_a_sweep() {
                 "models differ at {:#x}",
                 b
             );
+            if let Some((i, f)) = fast_model(b) {
+                assert_eq!(
+                    (i, f.to_bits()),
+                    (o.0, o.2.to_bits()),
+                    "fast arm at {:#x}",
+                    b
+                );
+            }
             assert_eq!(jf(b), pack(o), "f64 emitter vs its model at {:#x}", b);
             assert_eq!(ji(b), pack(n), "int emitter vs its model at {:#x}", b);
+            assert_eq!(js(b), pack(n), "split emitter vs the model at {:#x}", b);
         }
     });
 }
@@ -170,17 +207,26 @@ fn pd_vcf_tabfudge_sweep_catches_a_wrong_index_or_fraction() {
     assert!(frac_bad, "a mis-rounded fraction is not detected");
 }
 
-/// Exhaustive: every non-negative non-NaN f32 pattern through both models and both JIT'd emitters.
+/// Exhaustive: every non-negative non-NaN f32 pattern through the models (double, integer, the fast arm where it
+/// applies) and the three JIT'd emitters.
 #[test]
 #[ignore]
 fn pd_vcf_tabfudge_int_exhaustive() {
-    with_jit(|ji, jf| {
+    with_jit(|ji, js, jf| {
         let mut bad = 0u64;
         let mut n = 0u64;
+        let mut nfast = 0u64;
         for b in 0..=INF_BITS {
             let (o, w) = (old_model(b), new_model(b));
             let (po, pw) = (pack(o), pack(w));
-            if po != pw || o.1 != w.1 || ji(b) != pw || jf(b) != po {
+            let fa = match fast_model(b) {
+                Some((i, f)) => {
+                    nfast += 1;
+                    (i, f.to_bits()) == (o.0, o.2.to_bits())
+                }
+                None => true,
+            };
+            if !fa || po != pw || o.1 != w.1 || ji(b) != pw || js(b) != pw || jf(b) != po {
                 if bad < 10 {
                     eprintln!("mismatch at {:#x}: old {:?} new {:?}", b, o, w);
                 }
@@ -189,8 +235,8 @@ fn pd_vcf_tabfudge_int_exhaustive() {
             n += 1;
         }
         eprintln!(
-            "pd_vcf_tabfudge_int_exhaustive: {} patterns (0..=0x7f800000), {} mismatches",
-            n, bad
+            "pd_vcf_tabfudge_int_exhaustive: {} patterns (0..=0x7f800000), {} on the fast arm, {} mismatches",
+            n, nfast, bad
         );
         assert_eq!(bad, 0);
     });
