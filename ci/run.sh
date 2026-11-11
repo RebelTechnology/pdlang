@@ -427,7 +427,7 @@ full () {
   fm_gate_run "$BIN"
   plib_gate_run "$BIN"
   forms_gate_run "$BIN"
-  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB, and the driven OWL library patches (plibpd) keep every passing row, line-exact trace and compiling row of harness/baselines/plibpd-<mode>.json, and FascinationMachine I-V vs libpd (fmpd) keep harness/baselines/fmpd-<mode>.json (listed rows >= 80 dB); pdlang print traces line-exact; cyclone signal traces line-exact; control expr traces line-exact; MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc; FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc; passing form rows match)"
+  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB, and the driven OWL library patches (plibpd) keep every passing row, line-exact trace and compiling row of harness/baselines/plibpd-<mode>.json, and FascinationMachine I-V vs libpd (fmpd) keep harness/baselines/fmpd-<mode>.json (rows >= 90 dB stay >= 90 dB, listed rows >= 80 dB); pdlang print traces line-exact; cyclone signal traces line-exact; control expr traces line-exact; MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc; FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc; passing form rows match)"
 }
 
 # bench tier: MEASUREMENT (cycle 5). Not a pass/fail gate.
@@ -661,7 +661,8 @@ plibpd_gate () {
 # and FascinationMachineII for 4 s in vanilla Pd (libpd, harness/pd_render_driver.c) and pdlang (-fcompat=<mode>), and
 # compares against harness/baselines/fmpd-<mode>.json (taken on master 3ca24bf2), with
 # harness/baselines/fmpd-deviations-<mode>.txt when it exists. FAILS when an unlisted row is below its baseline (by more
-# than 0.1 dB) or below 90 dB, a listed row is below 80 dB (K5), a row is an error, a baseline row is missing or a row is
+# than 0.1 dB; cycle 140: a row >= 90 dB in its baseline that stays >= 90 dB is held, reported MOVED) or below 90 dB,
+# a listed row is below 80 dB (K5), a row is an error, a baseline row is missing or a row is
 # not in the baseline, or the runner errors (rc 2, e.g. no FascinationMachine corpus: PDLANG_FM_SRC). $3 replaces the
 # baseline and $4 the deviations file: TESTING ONLY (`ci/run.sh fmpd-gate --baseline FILE --deviations FILE`).
 fmpd_gate_run () {  # $1 = pdlang binary, $2 = compat mode, [$3 = baseline, $4 = deviations file; testing only]
@@ -675,7 +676,7 @@ fmpd_gate_run () {  # $1 = pdlang binary, $2 = compat mode, [$3 = baseline, $4 =
   rc=$?
   echo "fmpd gate wall time ($mode): $(( $(date +%s) - t0 )) s"
   [ $rc -eq 2 ] && fail "fmpd gate ($mode): runner error (fmpd.py rc=2)"
-  [ $rc -eq 0 ] || fail "fmpd gate ($mode): a row fell below its baseline or 90 dB unlisted, a listed row is below 80 dB, a row is an error, missing or not in the baseline (fmpd.py rc=$rc; FELL / BELOW90 / BELOW80 / ERROR / MISSING / NEW rows above)"
+  [ $rc -eq 0 ] || fail "fmpd gate ($mode): a row fell below its baseline (both >= 90 dB is held) or 90 dB unlisted, a listed row is below 80 dB, a row is an error, missing or not in the baseline (fmpd.py rc=$rc; FELL / BELOW90 / BELOW80 / ERROR / MISSING / NEW rows above)"
   echo "fmpd gate ($mode): PASS"
 }
 
