@@ -255,6 +255,8 @@ fn objects_for_nodes(msg: &str) -> String {
 
 /// A lowering failure (`slice0` / `control` message) as a diagnostic.
 pub fn from_lowering(msg: &str, w: &Where) -> Diagnostic {
+    // Cycle 136 (w1-ctlexpr): an `expr` diagnostic carries the box atom and offset it points at.
+    let (msg, expr_loc) = pdlang::expr::split_expr_at(msg);
     let msg = msg.trim();
     let msg = msg.strip_prefix("control: ").unwrap_or(msg);
     let first = msg.lines().next().unwrap_or(msg);
@@ -321,6 +323,9 @@ pub fn from_lowering(msg: &str, w: &Where) -> Diagnostic {
                     {
                         d.message = objects_for_nodes(first);
                         d = d.at(w.tree, t.start.line, t.start.col);
+                        if let Some(a) = expr_loc.and_then(|l| args.get(l.atom).map(|a| (a, l))) {
+                            d = d.at(w.tree, a.0.start.line, a.0.start.col + a.1.off as u32);
+                        }
                         if first.ends_with("arg is not a number") {
                             if let Some(a) = args
                                 .iter()
@@ -509,6 +514,42 @@ mod tests {
         let text = render_text(&x).join("\n");
         assert!(text.contains("p.pd:3:14: error: lop~ (object 1) cutoff arg is not a number"));
         assert!(text.contains("[lop~ abc] at canvas position (30, 70)"));
+    }
+
+    #[test]
+    fn an_expr_error_points_at_its_token() {
+        // Cycle 136 (w1-ctlexpr): the lowering's real text, its `[expr-at A:O]` marker mapped to the atom.
+        let src = "#N canvas 0 50 450 300 12;\n#X obj 30 30 loadbang;\n#X obj 30 70 expr atan2(\\$f1 \\, 2;\n#X obj 30 110 print;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+        let t = tree(src);
+        let w = Where {
+            file: "p.pd",
+            tree: &t,
+            flat: true,
+        };
+        let p = pdlang::pdtree::parse_patch_file("p.pd", src).unwrap();
+        let e = pdlang::control::ControlPlan::build(&p).unwrap_err();
+        assert!(e.contains("[expr-at 2:1]"), "{}", e);
+        let x = from_lowering(&e, &w);
+        assert_eq!(x.pos, Some((3, 34)));
+        let text = render_text(&x).join("\n");
+        assert!(
+            text.contains("p.pd:3:34: error: `expr` (object 1): expr: expected `)` to close the call to `atan2`"),
+            "{}",
+            text
+        );
+        assert!(!text.contains("expr-at"));
+        // A type error points at its operator: `$f1 % 2` (`%` on a float).
+        let src2 = src.replace("atan2(\\$f1 \\, 2", "1 + \\$f1%2");
+        let t2 = tree(&src2);
+        let w2 = Where {
+            file: "p.pd",
+            tree: &t2,
+            flat: true,
+        };
+        let p2 = pdlang::pdtree::parse_patch_file("p.pd", &src2).unwrap();
+        let x2 = from_lowering(&pdlang::control::ControlPlan::build(&p2).unwrap_err(), &w2);
+        assert_eq!(x2.pos, Some((3, 27)));
+        assert!(x2.message.contains("`%` needs int operands in C"), "{}", x2.message);
     }
 
     #[test]

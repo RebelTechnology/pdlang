@@ -24,6 +24,10 @@
 use super::*;
 use crate::expr::{self, cfold, ExprBox, Profile};
 
+#[cfg(test)]
+#[path = "ctlexpr_cycle136_tests.rs"]
+mod ctlexpr_cycle136_tests;
+
 /// The refusal of an `expr` the static loadbang fold does not reach.
 pub const EXPR_STATIC_ONLY: &str = "a control `expr` is folded only at the loadbang instant of the \
      static schedule (not from a del dispatch nor on the timed schedule); the run-time control \
