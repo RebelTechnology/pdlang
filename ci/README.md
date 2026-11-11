@@ -49,6 +49,18 @@ ci/run.sh sigexpr [control_vectors.py args]
                     #   hvcc's tests/test_signal_expr.py (43 of 50, 48 run; the left-out list with causes:
                     #   harness/evidence/sigexpr-cycle137/RESULTS.md) + 4 p137 probes + negative p137_neg_reversed,
                     #   line-exact native + wasm, ARM links
+ci/run.sh ctlexpr-pd
+                    # cycle 139: GATED (a leg of full, after sigexpr): control `expr` in libpd / pdlang mode vs vanilla
+                    #   Pd (libpd): hvcc's tests/pd/control_expr patches + p139 probes through harness/plibpd.py
+                    #   --trace-list harness/baselines/ctlexpr-pd-<mode>.txt (listed line-exact rows stay line-exact)
+ci/run.sh sigexpr-pd
+                    # cycle 141: GATED (a leg of full, after ctlexpr-pd): `expr~` in libpd / pdlang mode vs libpd: hvcc's
+                    #   tests/pd/signal_expr patches (test-var-types left out) + p141 probes, plibpd --trace-list
+                    #   harness/baselines/sigexpr-pd-<mode>.txt
+ci/run.sh fexpr-pd
+                    # cycle 142: GATED (a leg of full, after sigexpr-pd): `fexpr~` in libpd / pdlang mode vs libpd: the
+                    #   p142 probes (harness/evidence/pdfexpr-cycle142/probes; hvcc has no fexpr~), plibpd --trace-list
+                    #   harness/baselines/fexpr-pd-<mode>.txt (print trace and audio dB per row)
 ```
 
 Compat modes (cycle 112, D1; rule D112): pdlang's default is `-fcompat=pdlang`. Every leg that compares pdlang

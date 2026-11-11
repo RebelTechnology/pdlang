@@ -1508,3 +1508,66 @@ An upper estimate (every block of the loop counted once, rare branches included)
 cycle counter before anyone relies on them. The header (with the host split's division, behind a branch taken only
 while a host message waits) runs once per run, not counted here. Full output:
 `harness/evidence/pdlangblock-cycle141/mca.log`.
+
+## No SLP vectoriser at `-O2` / `-O3` (cycle 142, B126, operator decision K7)
+
+`src/midend.rs`'s `PIPELINE_O2` / `PIPELINE_O3` no longer run `slp-vectorizer`, in every mode; `loop-vectorize` and
+every other pass stay. In a per-sample body with feedback SLP packs unrelated scalars into vector lanes that wait on
+their slowest lane across samples (harness/evidence/fmivprof/); K7 plans the block loop for loop fission and pdlang's
+own vector IR, not SLP. Without fast-math every float result stays IEEE-exact, so output does not move: pdref 250/250,
+plibpd 45/45 and fmpd 7/7 rows the same as master in both libpd and pdlang mode, and all three gates PASS on both trees
+(`gates.txt`, `moved.*.txt`). Master f0b0b836 vs branch cycle142/w2-noslp, shared 16-core AMD EPYC 9R14 (x86-64 with
+AVX-512) dev box, image `pdlang-ci`. No Cortex-M hardware: the Cortex-M4 number is `.text` only.
+
+### Commands
+
+    sh harness/evidence/noslp-cycle142/bench.sh <master worktree> <branch worktree> <scratch> harness/evidence/noslp-cycle142
+    python3 harness/evidence/noslp-cycle142/compare.py > harness/evidence/noslp-cycle142/compare.md
+    sh harness/evidence/noslp-cycle142/rebench.sh <master worktree> <branch worktree> <scratch> harness/evidence/noslp-cycle142
+    python3 harness/evidence/noslp-cycle142/rebench.py > harness/evidence/noslp-cycle142/rebench.md
+    sh harness/evidence/noslp-cycle142/lop.sh <master worktree> <branch worktree> <scratch> harness/evidence/noslp-cycle142 > lop.txt
+    ci/container.sh run sh harness/evidence/noslp-cycle142/objdiff.sh <scratch> <out> <patch.pd>...
+    sh harness/evidence/noslp-cycle142/gates.sh <master worktree> <branch worktree> <scratch> harness/evidence/noslp-cycle142
+
+### Cortex-M4 (thumbv7em `.text`)
+
+Identical byte counts on every row in every mode (23 rows x 3 modes, `compare.md`): FPv4-SP has no float SIMD, so SLP
+found nothing to pack there. The OWL target is unaffected; the change is an x86-64 (and wasm32) one.
+
+### x86-64 native, `bash ci/gate.sh bench` (ns/sample, min of 11 rounds), rows that moved beyond their spread
+
+| row | mode | master | branch | change (spread) |
+|---|---|---|---|---|
+| FMIV (FascinationMachineIV) | pdlang | 70.16 | 53.84 | -23.3% (0.7%) |
+| FMIV | libpd | 57.29 | 55.47 | -3.2% (0.7%) |
+| FMII | pdlang | 68.32 | 66.86 | -2.1% (1.1%) |
+| speed/test-00-fire | hvcc / libpd / pdlang | 57.62 / 80.55 / 80.22 | 49.53 / 73.33 / 73.30 | -14.0% / -9.0% / -8.6% |
+| speed/test-01-fire | hvcc / libpd / pdlang | 47.41 / 70.19 / 69.92 | 39.24 / 66.66 / 66.69 | -17.2% / -5.0% / -4.6% |
+| speed/test-02-fire | libpd / pdlang | 17.96 / 17.87 | 16.97 / 16.92 | -5.5% / -5.3% |
+| speed/test-03-fire | hvcc | 5.66 | 5.46 | -3.4% (0.4%) |
+| speed/test-14-obj-osc | hvcc | 22.87 | 64.42 | **+181.7%** (0.2%) |
+| FMI | libpd | 53.77 | 55.35 | **+3.0%** (0.5%) |
+| FMV | libpd / pdlang | 109.17 / 109.02 | 116.37 / 116.29 | **+6.6% / +6.7%** (2.9% / 2.6%) |
+| the other rows | every mode | | | in spread |
+
+Summed over the 23 rows: hvcc mode 574.29 -> 598.20 ns (+4.2%, all of it test-14-obj-osc), libpd mode 1089.43 ->
+1084.86 (-0.4%), pdlang mode 1095.01 -> 1074.29 (-1.9%). The re-bench of test-00-fire, test-14-obj-osc, test-15-obj-lop, FMI,
+FMIV and FMV (`rebench.md`: 41 / 21 rounds, master and branch alternated twice) reproduces each change within 0.6
+points, including FMI pdlang +1.9-2.2% (in spread in the first run). All rows: `harness/evidence/noslp-cycle142/compare.md`.
+
+The slowdowns are the other side of B126: rows of many independent identical kernels with no feedback between them are
+what SLP is for. test-14-obj-osc is 50 parallel `osc~` (hvcc mode's table kernel): with SLP the x86-64 object packs
+them into AVX-512 lanes (202 disassembly lines, 63 zmm / `vmovdqu64` lines); without it, 50 scalar copies (951 lines,
+`vmulss` / `vaddss` / `vfmadd231ss`), `objdiff.txt`. In libpd / pdlang mode the same row is 279.7 ns on both trees.
+FMV and FMI in the pd modes lose 3-7%; FMIV gains 23% in pdlang mode (the case B126 measured: 60.55 -> 57.86 ns at the
+time, 70.16 -> 53.84 now, with `vd-float`).
+
+### G4 (hvcc mode <= 1.00x hvcc -O2 ns/sample and <= hvcc's thumbv7em `.text`)
+
+Every row passes in the first run (`compare.md`, G4 table); `.text` is unchanged and below hvcc's on every row.
+test-14-obj-osc goes 0.092x -> 0.258x hvcc, still far under. The one row at the edge is test-15-obj-lop, which sits at
+parity with hvcc on both trees, and its hvcc-mode code differs (463 -> 553 disassembly lines). 101 rounds, alternated
+three times (`lop.txt`): ratio master 1.0012 / 1.0000 / 0.9981, branch 1.0017 / 0.9997 / 0.9994, median-round ratio
+1.0011-1.0014 on both; branch / master ns 53.54 / 53.49, 53.51 / 53.53, 53.47 / 53.46, every pair inside the ~1%
+spread. The change does not move the row measurably. Neither tree shows <= 1.00x in every run, so it stays where it
+was before the change: at parity, as noisy as the measurement.
