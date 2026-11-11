@@ -484,6 +484,8 @@ fn block_loop_libpd_mode_only() {
                 #X obj 0 0 osc~ 220;\n#X obj 0 0 dac~;\n#X obj 0 0 r pin;\n\
                 #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 5 0 3 0;\n\
                 #X connect 3 0 4 0;\n";
+    // The binding drops the module's temporaries before `ctx` (a tail expression would outlive it).
+    #[allow(clippy::let_and_return)]
     let ctx_ir = |pd: &str, mode: pdparse::CompatMode| {
         let ctx = Context::create();
         let mut p = pdparse::parse_patch(pd).unwrap();

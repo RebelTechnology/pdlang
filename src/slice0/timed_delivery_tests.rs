@@ -447,6 +447,8 @@ fn pd_snapshot_timed_two_in_one_tick() {
 }
 
 /// Cycle 140 (B111 step 1, K7): the ctx module's IR for `pd` in `mode` (unoptimised, block names kept).
+// The binding drops the module's temporaries before `ctx` (a tail expression would outlive it).
+#[allow(clippy::let_and_return)]
 fn ctx_ir(pd: &str, mode: pdparse::CompatMode) -> String {
     let ctx = Context::create();
     let mut patch = pdparse::parse_patch(pd).unwrap();
