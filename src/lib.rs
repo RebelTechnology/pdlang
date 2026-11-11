@@ -26,6 +26,8 @@ pub mod pdlex;
 pub mod pdparse;
 pub mod pdtree;
 pub mod slice0;
+/// Cycle 145 (B105 'Load order'): the box names vanilla Pd 0.56-5 creates as built-in classes.
+pub mod vanilla_classes;
 pub use slice0::{
     build_ctx_module_from_graph_seeded, build_module_from_graph, build_module_from_graph_seeded,
     build_module_from_text, hv_noise_init_state,

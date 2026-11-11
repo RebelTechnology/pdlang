@@ -255,7 +255,8 @@ type Loaded = (PdFile, pdlang::pdparse::Patch, LoadInfo);
 /// Load the patch: the tree (for positions), the loader's patch and what it read.
 fn load(o: &Options, text: &str) -> Result<Loaded, Vec<Diagnostic>> {
     let tree = PdFile::parse(&o.input, text);
-    match pdtree::load_patch_file_info(&o.input, text) {
+    // Cycle 145 (B105 'Load order'): the class lookup of the mode (pd modes: Pd's built-in first).
+    match pdtree::load_patch_file_mode(&o.input, text, o.compat) {
         Ok((patch, info)) => Ok((tree, patch, info)),
         Err(LoadError::Parse(e)) => Err(vec![parse_failure(&o.input, &tree, e.record, &e.reason)]),
         Err(LoadError::Refused(ds)) => {
