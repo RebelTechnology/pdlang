@@ -36,6 +36,10 @@ mod sigexpr_pd_cycle141_tests;
 #[cfg(test)]
 #[path = "fexpr_pd_cycle142_tests.rs"]
 mod fexpr_pd_cycle142_tests;
+
+#[cfg(test)]
+#[path = "fexpr_pd_cycle144_tests.rs"]
+mod fexpr_pd_cycle144_tests;
 /// The refusal of a message connection into an `expr~` inlet (hvcc mode).
 pub const EXPR_SIG_MESSAGE_REFUSAL: &str = "hvcc's expr~ has no message inlet (every `$v` / `$f` inlet is a signal \
      buffer; hvcc's C generator fails: SignalExpr has no get_C_onMessage); feed the value through `sig~`";
@@ -1970,12 +1974,17 @@ pub struct FexprBox {
     pub(super) xr: Vec<u32>,
     /// The expressions (1-based) read as `$y`, in ring order after `xr`.
     pub(super) yr: Vec<u32>,
+    /// Cycle 144: inlet 1 ends typed by a bare `$y` (Pd's ET_YO, [`expr::ExprBox::inlet1_y`]) and the box reads
+    /// `$x1` back: Pd never saves inlet 1's block, so a `$x1[-m]` before the block start reads 0. The slot then
+    /// has one more word after the rings, the sample's position in Pd's 64-sample block (i32, 0..63).
+    pub(super) x1_zero: bool,
 }
 
 impl FexprBox {
-    /// The words of the box's state slot: 0 = the ring position (i32, 0..depth-1), then each ring's `depth` f32s.
+    /// The words of the box's state slot: 0 = the ring position (i32, 0..depth-1), then each ring's `depth` f32s,
+    /// then (cycle 144, [`FexprBox::x1_zero`]) the block position.
     pub(super) fn words(&self) -> usize {
-        1 + self.depth * (self.xr.len() + self.yr.len())
+        1 + self.depth * (self.xr.len() + self.yr.len()) + self.x1_zero as usize
     }
 
     fn ring(&self, kind: VarKind, n: u32) -> usize {
@@ -2122,6 +2131,7 @@ pub fn pd_fexpr_box(n: &pdparse::Node) -> Result<FexprBox, String> {
     }
     xr.sort_unstable();
     yr.sort_unstable();
+    let x1_zero = b.inlet1_y && xr.contains(&1);
     Ok(FexprBox {
         exprs,
         leaves,
@@ -2129,6 +2139,7 @@ pub fn pd_fexpr_box(n: &pdparse::Node) -> Result<FexprBox, String> {
         depth,
         xr,
         yr,
+        x1_zero,
     })
 }
 
@@ -2272,6 +2283,20 @@ pub(super) fn eval_pd_fexpr<'ctx>(
         }
     };
     let mut args = Vec::with_capacity(b.leaves.len());
+    // Cycle 144 ([`FexprBox::x1_zero`]): the sample's position in Pd's 64-sample block, after the rings.
+    let bw = b.x1_zero.then(|| {
+        let at = 1 + b.depth * (b.xr.len() + b.yr.len());
+        let p = unsafe {
+            builder
+                .build_in_bounds_gep(i32t, base, &[i32t.const_int(at as u64, false)], "fx_bw")
+                .unwrap()
+        };
+        let v = builder
+            .build_load(i32t, p, "fx_blk")
+            .unwrap()
+            .into_int_value();
+        (p, v)
+    });
     for &(k, n, m) in &b.leaves {
         if k == VarKind::X && m == 0 {
             args.push(ins[n as usize - 1]);
@@ -2292,12 +2317,29 @@ pub(super) fn eval_pd_fexpr<'ctx>(
             .build_select(neg, wr, raw, "fx_at")
             .unwrap()
             .into_int_value();
-        args.push(
-            builder
-                .build_load(f32t, word(b.ring(k, n), at), "fx_h")
-                .unwrap()
-                .into_float_value(),
-        );
+        let h = builder
+            .build_load(f32t, word(b.ring(k, n), at), "fx_h")
+            .unwrap()
+            .into_float_value();
+        args.push(match bw {
+            // Pd's inlet 1 typed ET_YO: m samples back before the block start reads the never-written,
+            // calloc'ed buffer (+0.0); inside the block the true input (cal_sigidx, x_vexp.c:1787-1819).
+            Some((_, blk)) if k == VarKind::X && n == 1 => {
+                let inb = builder
+                    .build_int_compare(
+                        IntPredicate::UGE,
+                        blk,
+                        i32t.const_int(m as u64, false),
+                        "fx_inb",
+                    )
+                    .unwrap();
+                builder
+                    .build_select(inb, h, f32t.const_zero(), "fx_h0")
+                    .unwrap()
+                    .into_float_value()
+            }
+            _ => h,
+        });
     }
     let em = PEm {
         c: CEm {
@@ -2337,6 +2379,23 @@ pub(super) fn eval_pd_fexpr<'ctx>(
             .build_select(wrap, i32t.const_zero(), nx, "fx_np")
             .unwrap();
         builder.build_store(base, np).unwrap();
+    }
+    if let Some((p, blk)) = bw {
+        let nx = builder
+            .build_int_add(blk, i32t.const_int(1, false), "fx_bnx")
+            .unwrap();
+        let wrap = builder
+            .build_int_compare(
+                IntPredicate::EQ,
+                nx,
+                i32t.const_int(FEXPR_VSIZE as u64, false),
+                "fx_bwrap",
+            )
+            .unwrap();
+        let np = builder
+            .build_select(wrap, i32t.const_zero(), nx, "fx_bnp")
+            .unwrap();
+        builder.build_store(p, np).unwrap();
     }
     outs
 }

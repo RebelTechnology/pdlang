@@ -1736,7 +1736,8 @@ fn build_graph_module_inner<'ctx>(
                 }
                 FilterKind::PdFexpr => {
                     // Cycle 142 (w1-pdfexpr): Pd's fexpr~ (`expr_dsp` callocs the previous-block buffers): the ring
-                    // position and the rings, zeroed.
+                    // position and the rings, zeroed; cycle 144: then the block position when the box has one
+                    // (`FexprBox::x1_zero`).
                     let node = patch
                         .node(lops_order[i].0)
                         .expect("fexpr~ slot node exists (interned by resolve_pd_fexpr)");
