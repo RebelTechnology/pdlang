@@ -33,20 +33,44 @@ pub(super) struct SampleGraph<'a> {
 /// B111 step 1 (K7): the block loop's length, Pd's tick (fixed; no build setting yet).
 const PD_BLOCK: u64 = 64;
 
-/// B111 step 1 (K7): whether `emit_block_loop` takes the block loop, i.e. the control plan is libpd mode's and
-/// every delivery it has is on Pd's tick. This file does not see the `CompatMode`, so it reads libpd mode off the
-/// plan's run-time shape: a pd-mode run-time queue (`q.pd`) without pdlang mode's sample clock (`q.sc`, the
-/// `sample-clock` deviation), or a pd-mode tick table for the static schedule (`cl.pd`, built only without
-/// `sample-clock`). hvcc mode has neither; pdlang mode always has `q.sc` on its queue and never `cl.pd`.
-/// Kept on the per-sample loop: a plan with a static dispatch but no `cl.pd`, a queue that is not libpd's, and a
-/// timed plan (`cl.timed`: the pd modes' timed path delivers at hvcc's own sample, mid-tick, so a tick-start
-/// delivery would move it; cycle 134's prototype delivered it early, by up to 63 samples).
-fn libpd_block_loop(cl: &CtlRt<'_>) -> bool {
-    let q_libpd = cl.queue.as_ref().map(|q| q.pd.is_some() && q.sc.is_none());
-    let q_ok = q_libpd.unwrap_or(true);
-    let s_ok = cl.ndisp == 0 || cl.pd.is_some();
-    let libpd_seen = cl.pd.is_some() || q_libpd == Some(true);
-    q_ok && s_ok && libpd_seen && cl.timed.is_none()
+/// B111 (K7): which block loop `emit_block_loop` builds, by the patch's mode ([`CtlRt::mode`], cycle 141).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum BlkKind {
+    /// Step 1 (cycle 140): every delivery at a tick start; the header delivers only there.
+    Libpd,
+    /// Step 2 (cycle 141, K4): patch messages at a tick start, a host message at its own sample; the header delivers
+    /// at every run start and a run also ends at the sample where the queue's waiting host message is due.
+    Pdlang,
+}
+
+/// B111 (K7): the block loop for this control plan, or `None` for the per-sample loop. Cycle 141: gated on the mode
+/// passed in ([`CtlRt::mode`]), no longer on libpd mode read off the plan's shape; the shape still decides which plans
+/// of a mode can take it.
+/// - hvcc mode: never (it waits for B113).
+/// - libpd mode (cycle 140, unchanged): a pd queue (`q.pd`) and / or a static dispatch with its tick table (`cl.pd`),
+///   and no timed plan (`cl.timed`: the pd modes' timed path delivers at hvcc's own sample, mid-tick, so a tick-start
+///   delivery would move it; cycle 134's prototype delivered it early, by up to 63 samples).
+/// - pdlang mode: a sample-clock queue (`q.pd` and `q.sc`) and / or a static dispatch on the sample clock (no `cl.pd`;
+///   each rank at the start of the tick that holds its time, `rt.rs` "Cycle 129"), and no timed plan, as libpd mode.
+fn block_loop_kind(cl: &CtlRt<'_>) -> Option<BlkKind> {
+    use crate::pdparse::CompatMode;
+    match cl.mode {
+        CompatMode::Hvcc => None,
+        CompatMode::Libpd => {
+            let q_libpd = cl.queue.as_ref().map(|q| q.pd.is_some() && q.sc.is_none());
+            let q_ok = q_libpd.unwrap_or(true);
+            let s_ok = cl.ndisp == 0 || cl.pd.is_some();
+            let libpd_seen = cl.pd.is_some() || q_libpd == Some(true);
+            (q_ok && s_ok && libpd_seen && cl.timed.is_none()).then_some(BlkKind::Libpd)
+        }
+        CompatMode::Pdlang => {
+            let q_sc = cl.queue.as_ref().map(|q| q.pd.is_some() && q.sc.is_some());
+            let q_ok = q_sc.unwrap_or(true);
+            let s_ok = cl.pd.is_none();
+            let seen = cl.ndisp > 0 || q_sc == Some(true);
+            (q_ok && s_ok && seen && cl.timed.is_none()).then_some(BlkKind::Pdlang)
+        }
+    }
 }
 
 /// Emit `for (i = 0; i < bs; ++i) { L, R, s~ var writes }` into `func`, writing
@@ -94,11 +118,14 @@ pub(super) fn emit_block_loop<'ctx>(
         entry_alloca(builder, i64t, "i")
     };
     builder.build_store(i_slot, i64t.const_zero()).unwrap();
-    // B111 step 1 (cycle 140, operator decision K7): block-rate control in libpd mode only. With a libpd-mode control
-    // plan, an outer loop over Pd's 64-sample ticks (absolute time 0, 64, 128, ...) delivers control only at a tick
-    // start, and an inner loop of up to 64 samples runs the per-sample body with no delivery branch and the
-    // message-written cells loaded once per tick. hvcc and pdlang mode keep the per-sample loop (unchanged IR).
-    let blk_b: Option<u64> = ctl.filter(|cl| libpd_block_loop(cl)).map(|_| PD_BLOCK);
+    // B111 step 1 (cycle 140, operator decision K7): block-rate control, then in libpd mode only. With a libpd-mode
+    // control plan, an outer loop over Pd's 64-sample ticks (absolute time 0, 64, 128, ...) delivers control only at a
+    // tick start, and an inner loop of up to 64 samples runs the per-sample body with no delivery branch and the
+    // message-written cells loaded once per run. hvcc mode keeps the per-sample loop (unchanged IR).
+    // Cycle 141 (B111 step 2): pdlang mode too; its runs also end at a waiting host message's sample (K4), and the
+    // header delivers at every run start (`BlkKind::Pdlang`).
+    let blk_k: Option<BlkKind> = ctl.and_then(block_loop_kind);
+    let blk_b: Option<u64> = blk_k.map(|_| PD_BLOCK);
     let jend_slot = blk_b.map(|_| {
         if in_entry {
             builder.build_alloca(i64t, "blk.jend").unwrap()
@@ -159,17 +186,26 @@ pub(super) fn emit_block_loop<'ctx>(
             .into_int_value();
         // At an absolute tick start only, every delivery, as the per-sample loop's gate does: the libpd-mode queue
         // and static schedule gate on `now & 63 == 0` and pop by Pd time (`s < A`), so they take `now_h` itself.
-        // (No timed plan reaches here: `libpd_block_loop`.)
+        // (No timed plan reaches here: `block_loop_kind`.) Cycle 141, pdlang mode: at every run start, ungated, what
+        // the per-sample loop does at that sample (the sample-clock queue steps `A` itself at a tick start only and
+        // runs when `pmin < A`; the static schedule's ranks are at tick starts): a run starts at a tick start, at a
+        // host message's sample (below) or at the host call's first sample.
         let low = builder
             .build_int_unsigned_rem(now_h, i32t.const_int(b, false), "blk.low")
             .unwrap();
-        let at = builder
-            .build_int_compare(IntPredicate::EQ, low, i32t.const_zero(), "blk.at")
-            .unwrap();
-        let bdlv = ctx.append_basic_block(func, "blk.dlv");
-        let bjoin = ctx.append_basic_block(func, "blk.join");
-        builder.build_conditional_branch(at, bdlv, bjoin).unwrap();
-        builder.position_at_end(bdlv);
+        let pdl = blk_k == Some(BlkKind::Pdlang);
+        let bjoin = if pdl {
+            ctx.append_basic_block(func, "blk.join")
+        } else {
+            let at = builder
+                .build_int_compare(IntPredicate::EQ, low, i32t.const_zero(), "blk.at")
+                .unwrap();
+            let bdlv = ctx.append_basic_block(func, "blk.dlv");
+            let bjoin = ctx.append_basic_block(func, "blk.join");
+            builder.build_conditional_branch(at, bdlv, bjoin).unwrap();
+            builder.position_at_end(bdlv);
+            bjoin
+        };
         let now_d = now_h;
         if let Some(q) = &cl.queue {
             emit_queue_delivery(ctx, builder, func, q, now_d);
@@ -261,6 +297,11 @@ pub(super) fn emit_block_loop<'ctx>(
         let rem = builder
             .build_int_sub(i32t.const_int(b, false), low, "blk.rem")
             .unwrap();
+        // Cycle 141 (pdlang mode, K4): the run also ends at the sample where the queue's waiting host message is due.
+        let rem = match (&cl.queue, pdl) {
+            (Some(q), true) => emit_pdlang_host_run(ctx, builder, func, q, low, rem),
+            _ => rem,
+        };
         let rem64 = builder.build_int_z_extend(rem, i64t, "blk.rem64").unwrap();
         let jb = builder.build_int_add(i_cur, rem64, "blk.jb").unwrap();
         let jlt = builder
@@ -1791,6 +1832,7 @@ pub(super) fn emit_ctx_process<'ctx>(
             pd: q.pd,
             sc: q.sc,
         }),
+        mode: cl.mode,
         k: ctl_k_slots
             .iter()
             .enumerate()
@@ -2006,3 +2048,7 @@ pub(super) fn emit_ctx_process<'ctx>(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "pdlangblock_cycle141_tests.rs"]
+mod pdlangblock_cycle141_tests;
