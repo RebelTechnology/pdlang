@@ -282,6 +282,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `fexpr~` as Pd's x_vexp: per sample in box order, control `expr` typing, `$x` / `$y` history across blocks, float libm | PASS |
 | `fexpr~` in libpd / pdlang mode: a non-constant, fractional or out-of-range index, `$y` past the last expression, `$f` / `$i`, messages | refused |
 | `fexpr~` in libpd / pdlang mode: `$x1` after a bare `$y`, refused as vanilla Pd refuses it ("inlets can only have one type") | PASS |
+| `fexpr~` in libpd / pdlang mode: inlet 1 typed by a bare `$y` last, a `$x1[-k]` before the block start reads 0, as Pd's | PASS |
 
 ## Rollup
 
