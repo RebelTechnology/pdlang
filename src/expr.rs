@@ -88,6 +88,12 @@ pub const FEXPR_NO_V: &str =
     "`$v` (signal) variables work only in an `expr~` (vanilla Pd: \"$v? works only for \
      expr~\", a syntax error); an `fexpr~` reads its signal inlets as `$x`";
 
+/// Cycle 143: `$x1` after a bare `$y` in an `fexpr~`. Vanilla Pd's lexer gives inlet 1 the type of a bare `$y`
+/// (ET_YO, x_vexp.c:1996-2007) and refuses a later `$x1` (ET_XI) for it (x_vexp.c:2074-2084).
+pub const FEXPR_ONE_TYPE: &str = "`$x1` after a bare `$y` (no number): vanilla Pd gives inlet 1 the type of the \
+     bare `$y` and refuses the box (\"expr: syntax error: inlets can only have one type\"); write `$y1` for the \
+     bare `$y`";
+
 /// Strip a trailing [`EXPR_AT`] marker: (message without it, the location).
 pub fn split_expr_at(msg: &str) -> (String, Option<Loc>) {
     if let Some(i) = msg.rfind(EXPR_AT) {
@@ -474,6 +480,10 @@ fn lex(atoms: &[String], profile: Profile) -> Result<Vec<(Tok, Loc)>, ExprError>
         .unwrap_or(Loc { atom: 0, off: 0 });
     let mut out = Vec::new();
     let mut i = 0;
+    // Cycle 143 ([`Profile::PdFexpr`]): the type Pd's lexer has recorded for inlet 1 so far, in text order
+    // across every expression of the box (`exp_var[0].ex_type`): a bare `$x` / `$y` sets it unchecked, `$x1`
+    // sets it when unset and is refused when it is `$y`'s (x_vexp.c:1981-2007, 2074-2084).
+    let mut inlet1: Option<VarKind> = None;
     let at = |i: usize| cs.get(i).map(|x| x.0);
     while i < cs.len() {
         let (c, loc) = cs[i];
@@ -565,6 +575,18 @@ fn lex(atoms: &[String], profile: Profile) -> Result<Vec<(Tok, Loc)>, ExprError>
                         ))
                     }
                 };
+                if profile == Profile::PdFexpr {
+                    match k {
+                        VarKind::X | VarKind::Y if digits.is_empty() => inlet1 = Some(k),
+                        VarKind::X if n == 1 => {
+                            if inlet1 == Some(VarKind::Y) {
+                                return Err(ExprError::at(loc, FEXPR_ONE_TYPE));
+                            }
+                            inlet1 = Some(VarKind::X);
+                        }
+                        _ => {}
+                    }
+                }
                 out.push((Tok::Var(k, n), loc));
                 i = e;
             }
