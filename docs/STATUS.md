@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 judge's rulings and `harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 145
+Last updated: cycle 146
 
 ## Legend
 
@@ -22,7 +22,8 @@ Native / Wasm (G1), against hvcc built natively (gcc) and with emcc (D54):
 - `trace` — control output (print trace) line-exact against hvcc's golden.
 - `FAIL trace` — a lowered form compiles but its control output differs from hvcc's golden.
 - `via audio` — checked only through the signal output it drives.
-- `pd only` — hvcc has no such object: lowered in libpd / pdlang mode and checked against vanilla Pd there; refused in hvcc mode.
+- `pd only` — lowered only in libpd / pdlang mode and checked against vanilla Pd there; refused in hvcc mode (hvcc has no
+  such object, or, for `tabread~` `tabread4~`, pdlang does not lower hvcc's form yet).
 - `—` — not lowered.
 
 ARM (thumbv7em) is emitted and linked only (D16); every gated sweep row checks the link.
@@ -69,7 +70,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `asinh~` `acosh~` `atanh~` `poltocar~` `cartopol~` | cyclone math (other) | subset | trace | trace |
 | `bitsafe~` | cyclone NaN / inf guard | none | — | — |
 | `env~` | envelope follower | full | trace | trace |
-| `tabread~` `tabread4~` `tabwrite~` `tabplay~` `tabosc4~` | table I/O | none | — | — |
+| `tabread~` `tabread4~` | table read | subset | pd only | pd only |
+| `tabwrite~` `tabplay~` `tabosc4~` | table I/O | none | — | — |
 | `expr~` | signal expression | subset | trace | trace |
 | `fexpr~` | signal expression with history | subset | pd only | pd only |
 | `lorenz~` | Lorenz attractor (OWL fork) | none | — | — |
@@ -284,12 +286,14 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `fexpr~` in libpd / pdlang mode: `$x1` after a bare `$y`, refused as vanilla Pd refuses it ("inlets can only have one type") | PASS |
 | `fexpr~` in libpd / pdlang mode: inlet 1 typed by a bare `$y` last, a `$x1[-k]` before the block start reads 0, as Pd's | PASS |
 | A box name vanilla Pd creates is its built-in class even beside a same-named `.pd` (libpd / pdlang; hvcc mode: the file) | PASS |
+| `tabread~` `tabread4~` as Pd's d_array.c over a read-only table: x86 truncation, both clamps, libpd.a's 4-point order, Pd's sizes | PASS |
+| `tabread~` `tabread4~` in libpd / pdlang mode: a written, loaded or sent-to table, `set`, a message into an inlet, many names | refused |
 
 ## Rollup
 
 | Metric | Count |
 |---|---|
-| Signal objects lowered (`subset` or `static`) | 79 of 86 listed |
+| Signal objects lowered (`subset` or `static`) | 81 of 86 listed |
 | Signal objects `inf` on native and wasm | 58 |
 | Signal objects with a `FAIL` cell | 0 |
 | Control objects lowered (`static` or `subset`) | 92 |
