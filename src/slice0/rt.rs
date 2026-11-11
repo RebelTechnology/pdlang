@@ -424,6 +424,187 @@ pub(super) fn store_f64<'ctx>(builder: &Builder<'ctx>, p: PointerValue<'ctx>, v:
     builder.build_store(p, v).unwrap().set_alignment(4).unwrap();
 }
 
+/// Cycle 135: Pd's tick in sample-clock units (`control::sclock_tick`: `t = (double)((float)64 / (float)sr) *
+/// 14112000 * 2^k`, its i64 part and 32 fraction bits, f64 at init only). Cycle 146: shared by the static schedule
+/// (`pfx` "ctl_sc") and the timed plan (`pfx` "tev_sc"); the value names are `<pfx>_srf` .. `<pfx>_tf`.
+pub(super) fn pd_sclock_tick_ir<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    sr: FloatValue<'ctx>,
+    c: crate::control::SClock,
+    pfx: &str,
+) -> (IntValue<'ctx>, IntValue<'ctx>) {
+    let llctx = sr.get_type().get_context();
+    let (i32t, i64t, f32t, f64t) = (
+        llctx.i32_type(),
+        llctx.i64_type(),
+        llctx.f32_type(),
+        llctx.f64_type(),
+    );
+    let nm = |s: &str| format!("{}_{}", pfx, s);
+    let srf = builder.build_float_trunc(sr, f32t, &nm("srf")).unwrap();
+    let q64 = builder
+        .build_float_div(f32t.const_float(64.0), srf, &nm("q"))
+        .unwrap();
+    let qd = builder.build_float_ext(q64, f64t, &nm("qd")).unwrap();
+    let tv = builder
+        .build_float_mul(
+            qd,
+            f64t.const_float(crate::control::PD_UNITS_PER_MS * 1000.0),
+            &nm("tpt"),
+        )
+        .unwrap();
+    let t = builder
+        .build_float_mul(
+            tv,
+            f64t.const_float((1u64 << c.frac_bits) as f64),
+            &nm("tu"),
+        )
+        .unwrap();
+    let ti = builder
+        .build_float_to_signed_int(t, i64t, &nm("ti"))
+        .unwrap();
+    let tif = builder
+        .build_signed_int_to_float(ti, f64t, &nm("tif"))
+        .unwrap();
+    let fr = builder.build_float_sub(t, tif, &nm("fr")).unwrap();
+    let fr = builder
+        .build_float_mul(fr, f64t.const_float(4294967296.0), &nm("fr32"))
+        .unwrap();
+    let sat = module
+        .get_function("llvm.fptoui.sat.i32.f64")
+        .unwrap_or_else(|| {
+            module.add_function(
+                "llvm.fptoui.sat.i32.f64",
+                i32t.fn_type(&[f64t.into()], false),
+                None,
+            )
+        });
+    let fu = builder
+        .build_call(sat, &[fr.into()], &nm("fu"))
+        .unwrap()
+        .try_as_basic_value()
+        .basic()
+        .expect("i32")
+        .into_int_value();
+    let tf = builder.build_int_z_extend(fu, i64t, &nm("tf")).unwrap();
+    (ti, tf)
+}
+
+/// Cycle 135 (static schedule), cycle 146 (timed plan): the first sample of the tick `n` that holds sample-clock time
+/// `s` (i64) on Pd's tick `(ti, tf)` ([`pd_sclock_tick_ir`]; `control::SClockTick::holding`): `n = s / (ti + 1)`,
+/// plus one when `end(n + 1) = (n + 1) * ti + (((n + 1) * tf) >> 32) <= s`; returns `n * 64` as i32.
+pub(super) fn pd_tick_start_ir<'ctx>(
+    builder: &Builder<'ctx>,
+    tick: (IntValue<'ctx>, IntValue<'ctx>),
+    s: IntValue<'ctx>,
+    nm: &dyn Fn(&str) -> String,
+) -> IntValue<'ctx> {
+    let (ti, tf) = tick;
+    let i64t = ti.get_type();
+    let i32t = i64t.get_context().i32_type();
+    let one = i64t.const_int(1, false);
+    let ti1 = builder.build_int_add(ti, one, &nm("ti1")).unwrap();
+    let n0 = builder.build_int_unsigned_div(s, ti1, &nm("n0")).unwrap();
+    let n1 = builder.build_int_add(n0, one, &nm("n1")).unwrap();
+    let e1 = builder.build_int_mul(n1, ti, &nm("e1")).unwrap();
+    let f1 = builder.build_int_mul(n1, tf, &nm("f1")).unwrap();
+    let f1 = builder
+        .build_right_shift(f1, i64t.const_int(32, false), false, &nm("f1s"))
+        .unwrap();
+    let e1 = builder.build_int_add(e1, f1, &nm("e1f")).unwrap();
+    let le = builder
+        .build_int_compare(IntPredicate::ULE, e1, s, &nm("le"))
+        .unwrap();
+    let sh = builder
+        .build_select(le, n1, n0, &nm("tick"))
+        .unwrap()
+        .into_int_value();
+    let sh = builder
+        .build_left_shift(sh, i64t.const_int(6, false), &nm("smp"))
+        .unwrap();
+    builder.build_int_truncate(sh, i32t, &nm("smp32")).unwrap()
+}
+
+/// Cycle 146 (w1-timedtick, K4): libpd mode's tick rule for a timed event of Pd time `s` (f64), as
+/// `control::pd_effect`: `64 * k` for the tick `k` with `A_k <= s < A_(k+1)`, `A_0 = 0`, `A_(k+1) = A_k + tpt`
+/// accumulated in f64 as `sched_tick` does (`m_sched.c:365-390`). An internal module function
+/// `pdlang_tev_pd_tick(s, tpt)` (created once; init only), bounded at 2^25 ticks (its result fits an i32) and
+/// returning 0 for a `tpt` that is not > 0 (no such sr reaches a render).
+pub(super) fn pd_tick_of_ir<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    s: FloatValue<'ctx>,
+    tpt: FloatValue<'ctx>,
+    nm: &str,
+) -> IntValue<'ctx> {
+    let llctx = module.get_context();
+    let (i32t, f64t) = (llctx.i32_type(), llctx.f64_type());
+    let name = "pdlang_tev_pd_tick";
+    let f = module.get_function(name).unwrap_or_else(|| {
+        let f = module.add_function(
+            name,
+            i32t.fn_type(&[f64t.into(), f64t.into()], false),
+            Some(Linkage::Internal),
+        );
+        let b = llctx.create_builder();
+        let entry = llctx.append_basic_block(f, "entry");
+        let lp = llctx.append_basic_block(f, "loop");
+        let step = llctx.append_basic_block(f, "step");
+        let done = llctx.append_basic_block(f, "done");
+        let sv = f.get_nth_param(0).unwrap().into_float_value();
+        let pv = f.get_nth_param(1).unwrap().into_float_value();
+        b.position_at_end(entry);
+        let ok = b
+            .build_float_compare(
+                inkwell::FloatPredicate::OGT,
+                pv,
+                f64t.const_float(0.0),
+                "ok",
+            )
+            .unwrap();
+        b.build_conditional_branch(ok, lp, done).unwrap();
+        b.position_at_end(lp);
+        let a = b.build_phi(f64t, "a").unwrap();
+        let k = b.build_phi(i32t, "k").unwrap();
+        let av = a.as_basic_value().into_float_value();
+        let kv = k.as_basic_value().into_int_value();
+        let next = b.build_float_add(av, pv, "next").unwrap();
+        let lt = b
+            .build_float_compare(inkwell::FloatPredicate::OLT, sv, next, "lt")
+            .unwrap();
+        let cap = b
+            .build_int_compare(IntPredicate::UGE, kv, i32t.const_int(1 << 25, false), "cap")
+            .unwrap();
+        let stop = b.build_or(lt, cap, "stop").unwrap();
+        b.build_conditional_branch(stop, done, step).unwrap();
+        b.position_at_end(step);
+        let k1 = b.build_int_add(kv, i32t.const_int(1, false), "k1").unwrap();
+        b.build_unconditional_branch(lp).unwrap();
+        a.add_incoming(&[(&f64t.const_float(0.0), entry), (&next, step)]);
+        k.add_incoming(&[(&i32t.const_zero(), entry), (&k1, step)]);
+        b.position_at_end(done);
+        let r = b.build_phi(i32t, "r").unwrap();
+        r.add_incoming(&[(&i32t.const_zero(), entry), (&kv, lp)]);
+        let smp = b
+            .build_left_shift(
+                r.as_basic_value().into_int_value(),
+                i32t.const_int(6, false),
+                "smp",
+            )
+            .unwrap();
+        b.build_return(Some(&smp)).unwrap();
+        f
+    });
+    builder
+        .build_call(f, &[s.into(), tpt.into()], nm)
+        .unwrap()
+        .try_as_basic_value()
+        .basic()
+        .expect("i32")
+        .into_int_value()
+}
+
 /// Cycle 45: the init-computed print-event table of a timed plan
 /// (control::TimedPlan), delivered by the per-sample loop when `now >= ts`.
 #[derive(Clone)]
@@ -964,6 +1145,7 @@ fn build_timed_init<'ctx>(
     print_ctx: PointerValue<'ctx>,
     sigctl: Option<&crate::control::SigCtl>,
     sig_cells: &[(usize, PointerValue<'ctx>)],
+    sclock: Option<crate::control::SClock>,
 ) -> TimedRt<'ctx> {
     use crate::control::TTree;
     use std::collections::HashMap;
@@ -1070,6 +1252,7 @@ fn build_timed_init<'ctx>(
         srk: Option<FloatValue<'ctx>>,
         dcells: Option<(PointerValue<'ctx>, PointerValue<'ctx>, PointerValue<'ctx>)>,
         pdst: &dyn Fn(bool, usize, usize),
+        pdd: &dyn Fn(usize, usize) -> Option<IntValue<'ctx>>,
     ) {
         let llctx = cells.0.get_type().get_context();
         let i32t = llctx.i32_type();
@@ -1083,7 +1266,12 @@ fn build_timed_init<'ctx>(
                     .unwrap();
                 for (e, ev) in leaf.iter().enumerate() {
                     let ei = i32t.const_int(e as u64, false);
-                    let tv = sum(&ev.ts, &format!("tev_l{}_e{}", li, e));
+                    // Cycle 146 (K4): in the pd modes the delivery sample is the start of the tick holding the
+                    // event's Pd time (`pdd`); hvcc mode keeps hvcc's sample.
+                    let tv = match pdd(*li, e) {
+                        Some(v) => v,
+                        None => sum(&ev.ts, &format!("tev_l{}_e{}", li, e)),
+                    };
                     builder
                         .build_store(ctl_elem(builder, ts, ei, "tev_tsp"), tv)
                         .unwrap();
@@ -1165,11 +1353,11 @@ fn build_timed_init<'ctx>(
                 builder.build_conditional_branch(c, by, bn).unwrap();
                 builder.position_at_end(by);
                 emit(
-                    yes, tp, builder, func, join, sum, cells, f, nf, srk, dcells, pdst,
+                    yes, tp, builder, func, join, sum, cells, f, nf, srk, dcells, pdst, pdd,
                 );
                 builder.position_at_end(bn);
                 emit(
-                    no, tp, builder, func, join, sum, cells, f, nf, srk, dcells, pdst,
+                    no, tp, builder, func, join, sum, cells, f, nf, srk, dcells, pdst, pdd,
                 );
             }
         }
@@ -1257,6 +1445,29 @@ fn build_timed_init<'ctx>(
             .build_store(ctl_elem(builder, arr, ei, &format!("{}p", nm)), v)
             .unwrap();
     };
+    // Cycle 146 (w1-timedtick, K4): in the pd modes each event takes effect at the start of the 64-sample tick that
+    // holds its Pd time `s` (everything a patch schedules runs at its tick's start, `m_sched.c` `sched_tick`), so
+    // `tev_ts` holds that sample instead of hvcc's. libpd mode: Pd's f64 tick ends (`pd_tick_of_ir`); pdlang mode
+    // (`sample-clock`): the tick holding `s` on the sample clock (`s * 2^k` units, Pd's binary32 tick,
+    // `pd_tick_start_ir`), as the static schedule. hvcc mode: `None` (hvcc's sample, unchanged IR).
+    let sctick = sclock
+        .filter(|_| pdm)
+        .map(|c| (c, pd_sclock_tick_ir(module, builder, sr, c, "tev_sc")));
+    let pdd = |li: usize, e: usize| -> Option<IntValue<'ctx>> {
+        let tpt = tpt?;
+        let s = tp.leaves[li][e]
+            .pd
+            .expect("a pd-mode plan has every event's Pd time");
+        let nm = format!("tev_l{}_e{}_d", li, e);
+        Some(match sctick {
+            Some((c, tick)) => {
+                let u = (s * (1u64 << c.frac_bits) as f64).round().max(0.0) as i64;
+                let sv = llctx.i64_type().const_int(u as u64, false);
+                pd_tick_start_ir(builder, tick, sv, &|x: &str| format!("{}_{}", nm, x))
+            }
+            None => pd_tick_of_ir(module, builder, llctx.f64_type().const_float(s), tpt, &nm),
+        })
+    };
     emit(
         &tp.tree,
         tp,
@@ -1270,6 +1481,7 @@ fn build_timed_init<'ctx>(
         srk,
         dcells,
         &pdst,
+        &pdd,
     );
     builder.position_at_end(join);
     // Cycle 53: the signal -> control cells, after every earlier timed cell, only when the plan has
@@ -2047,60 +2259,9 @@ pub(super) fn build_ctl_rt<'ctx>(
     } else {
         zi
     };
-    let per = sc.filter(|_| nsort > 0).map(|c| {
-        // Cycle 135: Pd's tick in clock units (`control::sclock_tick`: `t = (double)((float)64 / (float)sr) *
-        // 14112000 * 2^k`, its i64 part and 32 fraction bits, f64 at init only), for the tick below; the delays are
-        // exact compile-time constants (`control::sclock_units` of each ms).
-        let i64t = llctx.i64_type();
-        let f64t = llctx.f64_type();
-        let srf = builder.build_float_trunc(sr, f32t, "ctl_sc_srf").unwrap();
-        let q64 = builder
-            .build_float_div(f32t.const_float(64.0), srf, "ctl_sc_q")
-            .unwrap();
-        let qd = builder.build_float_ext(q64, f64t, "ctl_sc_qd").unwrap();
-        let tv = builder
-            .build_float_mul(
-                qd,
-                f64t.const_float(crate::control::PD_UNITS_PER_MS * 1000.0),
-                "ctl_sc_tpt",
-            )
-            .unwrap();
-        let t = builder
-            .build_float_mul(
-                tv,
-                f64t.const_float((1u64 << c.frac_bits) as f64),
-                "ctl_sc_tu",
-            )
-            .unwrap();
-        let ti = builder
-            .build_float_to_signed_int(t, i64t, "ctl_sc_ti")
-            .unwrap();
-        let tif = builder
-            .build_signed_int_to_float(ti, f64t, "ctl_sc_tif")
-            .unwrap();
-        let fr = builder.build_float_sub(t, tif, "ctl_sc_fr").unwrap();
-        let fr = builder
-            .build_float_mul(fr, f64t.const_float(4294967296.0), "ctl_sc_fr32")
-            .unwrap();
-        let sat = module
-            .get_function("llvm.fptoui.sat.i32.f64")
-            .unwrap_or_else(|| {
-                module.add_function(
-                    "llvm.fptoui.sat.i32.f64",
-                    i32t.fn_type(&[f64t.into()], false),
-                    None,
-                )
-            });
-        let fu = builder
-            .build_call(sat, &[fr.into()], "ctl_sc_fu")
-            .unwrap()
-            .try_as_basic_value()
-            .basic()
-            .expect("i32")
-            .into_int_value();
-        let tf = builder.build_int_z_extend(fu, i64t, "ctl_sc_tf").unwrap();
-        (ti, tf)
-    });
+    let per = sc
+        .filter(|_| nsort > 0)
+        .map(|c| pd_sclock_tick_ir(module, builder, sr, c, "ctl_sc"));
     let mut ts: Vec<IntValue> = Vec::new();
     for (i, d) in cp.dispatches.iter().enumerate().take(nsort) {
         let p = d.parent.map(|p| ts[p]).unwrap_or(zt);
@@ -2172,31 +2333,8 @@ pub(super) fn build_ctl_rt<'ctx>(
             // 1)`, plus one when `end(n + 1) = (n + 1) * ti + (((n + 1) * tf) >> 32) <= s`; the sample `n * 64` (i64
             // divisions per rank, at init).
             Some(_) => {
-                let i64t = llctx.i64_type();
-                let (ti, tf) = per.expect("Pd's tick with a sorted dispatch");
-                let one = i64t.const_int(1, false);
-                let ti1 = builder.build_int_add(ti, one, &nm("ti1")).unwrap();
-                let n0 = builder
-                    .build_int_unsigned_div(b_ts, ti1, &nm("n0"))
-                    .unwrap();
-                let n1 = builder.build_int_add(n0, one, &nm("n1")).unwrap();
-                let e1 = builder.build_int_mul(n1, ti, &nm("e1")).unwrap();
-                let f1 = builder.build_int_mul(n1, tf, &nm("f1")).unwrap();
-                let f1 = builder
-                    .build_right_shift(f1, i64t.const_int(32, false), false, &nm("f1s"))
-                    .unwrap();
-                let e1 = builder.build_int_add(e1, f1, &nm("e1f")).unwrap();
-                let le = builder
-                    .build_int_compare(IntPredicate::ULE, e1, b_ts, &nm("le"))
-                    .unwrap();
-                let sh = builder
-                    .build_select(le, n1, n0, &nm("tick"))
-                    .unwrap()
-                    .into_int_value();
-                let sh = builder
-                    .build_left_shift(sh, i64t.const_int(6, false), &nm("smp"))
-                    .unwrap();
-                builder.build_int_truncate(sh, i32t, &nm("smp32")).unwrap()
+                let tick = per.expect("Pd's tick with a sorted dispatch");
+                pd_tick_start_ir(builder, tick, b_ts, &nm)
             }
             None => b_ts,
         };
@@ -2238,6 +2376,8 @@ pub(super) fn build_ctl_rt<'ctx>(
             print_ctx,
             cp.sigctl.as_ref(),
             &sigs,
+            mode.deviates("sample-clock")
+                .then(crate::control::sclock_rule),
         )
     });
     // Cycle 46: the run-time queue block (appended after every earlier cell).
