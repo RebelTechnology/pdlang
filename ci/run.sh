@@ -548,35 +548,45 @@ pdcheck_run () {  # $1 = pdlang binary, rest = extra pdcheck.py args
 # Adding a mode is one word here. Cycle 112 (D1) appended pdlang, the default since then.
 PDREF_GATE_MODES="libpd pdlang"
 PDREF_BASELINE="$HARNESS/baselines/pdref-pd.json"  # master's pre-D1 pd mode (= today's libpd); harness/baselines/README.md
+# Cycle 136 (w3-held): the held baseline of each mode, master e3cf53b7 after D2 (harness/baselines/pdref-held-<mode>.json),
+# checked after $PDREF_BASELINE by the same rule; in the modes of PDREF_HOLD_INF_MODES an inf row there must stay inf.
+PDREF_HELD_BASELINE="$HARNESS/baselines/pdref-held"  # + -<mode>.json
+PDREF_HOLD_INF_MODES="libpd"
 
 # Gated pdref leg (cycle 111): harness/pdref.py (vanilla Pd via libpd vs pdlang, the corpus's 250 renders) in
 # <mode>, then harness/pdref_baseline.py against $PDREF_BASELINE, with harness/baselines/deviations-<mode>.txt when
 # that file exists. FAILS on a row >= 90 dB in the baseline that is below it now (and not listed), a baseline row
 # missing from the report, or a runner error. $3 replaces the baseline: TESTING ONLY (`ci/run.sh pdref-gate
 # --baseline FILE`, the negative check in harness/evidence/pdrefgate-cycle111/RESULTS.md); `full` never passes it.
+# Cycle 136: then the same check against $PDREF_HELD_BASELINE-<mode>.json (with --hold-inf in PDREF_HOLD_INF_MODES);
+# the deviations file applies to both. $3 replaces the pre-D1 baseline only.
 pdref_gate_run () {  # $1 = pdlang binary, $2 = compat mode, [$3 = baseline, testing only]
-  local bin="$1" mode="$2" t0 rc cur base dev
+  local bin="$1" mode="$2" t0 rc cur base dev held m inf
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
   base="${3:-$PDREF_BASELINE}"
+  held="$PDREF_HELD_BASELINE-$mode.json"
   [ -f "$base" ] || fail "pdref gate ($mode): no baseline at $base"
+  [ -f "$held" ] || fail "pdref gate ($mode): no held baseline at $held"
+  inf=""
+  for m in $PDREF_HOLD_INF_MODES; do [ "$m" = "$mode" ] && inf="--hold-inf"; done
   cur="$KIROCREW_SCRATCH/pdlang_pdref_gate/pdref-$mode.json"
   mkdir -p "$KIROCREW_SCRATCH/pdlang_pdref_gate"
   rm -f "$cur"
-  say "pdref gate ($mode): harness/pdref.py --pdlang-arg=-fcompat=$mode vs $base"
+  say "pdref gate ($mode): harness/pdref.py --pdlang-arg=-fcompat=$mode vs $base and $held${inf:+ ($inf)}"
   python3 "$HARNESS/pdref.py" --bin "$bin" --pdlang-arg="-fcompat=$mode" \
     --out "$KIROCREW_SCRATCH/pdlang_pdref_gate/$mode" --json "$cur"
   rc=$?
   [ $rc -eq 0 ] && [ -s "$cur" ] || fail "pdref gate ($mode): runner error (pdref.py rc=$rc, report $cur)"
   dev="$HARNESS/baselines/deviations-$mode.txt"
-  if [ -f "$dev" ]; then
-    python3 "$HARNESS/pdref_baseline.py" --baseline "$base" --current "$cur" --mode "$mode" --deviations "$dev"
-  else
-    python3 "$HARNESS/pdref_baseline.py" --baseline "$base" --current "$cur" --mode "$mode"
-  fi
+  [ -f "$dev" ] || dev=""
+  python3 "$HARNESS/pdref_baseline.py" --baseline "$base" --current "$cur" --mode "$mode" ${dev:+--deviations "$dev"}
+  rc=$?
+  [ $rc -eq 0 ] || fail "pdref gate ($mode): a row >= 90 dB vs libpd in the baseline fell below it or is missing, or the comparator failed (pdref_baseline.py rc=$rc; FELL / MISSING rows listed above)"
+  python3 "$HARNESS/pdref_baseline.py" --baseline "$held" --current "$cur" --mode "$mode" ${dev:+--deviations "$dev"} $inf
   rc=$?
   echo "pdref gate wall time ($mode): $(( $(date +%s) - t0 )) s"
-  [ $rc -eq 0 ] || fail "pdref gate ($mode): a row >= 90 dB vs libpd in the baseline fell below it or is missing, or the comparator failed (pdref_baseline.py rc=$rc; FELL / MISSING rows listed above)"
+  [ $rc -eq 0 ] || fail "pdref gate ($mode): a row of the held baseline $held fell (below 90 dB${inf:+, or off inf}) or is missing, or the comparator failed (pdref_baseline.py rc=$rc; FELL / MISSING rows listed above)"
   echo "pdref gate ($mode): PASS"
 }
 
