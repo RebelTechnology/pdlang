@@ -419,12 +419,13 @@ full () {
   done
   ctlvec_pdlang_run "$BIN"
   cyclone_run "$BIN"
+  ctlexpr_run "$BIN"
   midivec_run "$BIN"
   paramvec_run "$BIN"
   fm_gate_run "$BIN"
   plib_gate_run "$BIN"
   forms_gate_run "$BIN"
-  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB, and the driven OWL library patches (plibpd) keep every passing row, line-exact trace and compiling row of harness/baselines/plibpd-<mode>.json, and FascinationMachine I-V vs libpd (fmpd) keep harness/baselines/fmpd-<mode>.json (listed rows >= 80 dB); pdlang print traces line-exact; cyclone signal traces line-exact; MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc; FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc; passing form rows match)"
+  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB, and the driven OWL library patches (plibpd) keep every passing row, line-exact trace and compiling row of harness/baselines/plibpd-<mode>.json, and FascinationMachine I-V vs libpd (fmpd) keep harness/baselines/fmpd-<mode>.json (listed rows >= 80 dB); pdlang print traces line-exact; cyclone signal traces line-exact; control expr traces line-exact; MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc; FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc; passing form rows match)"
 }
 
 # bench tier: MEASUREMENT (cycle 5). Not a pass/fail gate.
@@ -1145,6 +1146,42 @@ cyclone () {
   say "cyclone tier: PASS"
 }
 
+# ctlexpr (cycle 136, w1-ctlexpr, D4 step 1): hvcc's tests/test_control_expr.py vectors, GATED, a leg of `full` (after
+# cyclone). harness/control_vectors.py --suite control_expr runs the 40 supported vectors (CONTROL_EXPR_SUPPORTED; the
+# 8 left out, CONTROL_EXPR_LEFT_OUT, are named in harness/evidence/ctlexpr-cycle136/RESULTS.md) through pdlang's own expr
+# parser and its fold of hvcc's C semantics, with the same 7-column + ARM contract as ctlvec-pdlang, plus w1-ctlexpr's
+# p136a-d probes and the negative n136 (Pd's outlet order, which hvcc mode must not give). 45 rows.
+CTLEXPR_LISTS=("$HARNESS/evidence/ctlexpr-cycle136/ctlvec-probes.txt")
+ctlexpr_run () {
+  local bin="$1" t0 rc f probes=()
+  shift
+  t0=$(date +%s)
+  cd "$ROOT" || fail "no repo root"   # the probe lists hold repo-relative paths
+  for f in "${CTLEXPR_LISTS[@]}"; do
+    [ -f "$f" ] || fail "ctlexpr: probe list $f missing"
+    # shellcheck disable=SC2207
+    probes+=($(cat "$f"))
+  done
+  say "ctlexpr: harness/control_vectors.py --suite control_expr --pdlang (40 hvcc test_control_expr vectors + 4 probes + 1 negative)"
+  python3 "$HARNESS/control_vectors.py" --pdlang "$bin" --jobs 4 --scratch "$KIROCREW_SCRATCH/pdlang_ctlvec_ctlexpr" "${probes[@]}" "$@"
+  rc=$?
+  echo "ctlexpr wall time: $(( $(date +%s) - t0 )) s"
+  [ $rc -eq 0 ] || fail "ctlexpr: a pdlang trace differs from the golden / hvcc NONE, or the negative row was not rejected (rc=$rc)"
+  echo "ctlexpr: PASS (every row line-exact native + wasm; ARM links; the negative row rejected)"
+}
+
+ctlexpr () {
+  versions
+  cd "$SRC" || fail "cannot cd to $SRC"
+  say "cargo build"
+  cargo build || fail "cargo build failed"
+  BIN="$CARGO_TARGET_DIR/debug/pdlang"
+  [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
+  cd "$ROOT" || fail "no repo root"
+  ctlexpr_run "$BIN" "$@"
+  say "ctlexpr tier: PASS"
+}
+
 # paramvec (cycle 58 judge, B60 step 3): host parameters, GATED, the LAST leg of `full` (after midivec).
 # harness/param_vectors.py: `@hv_param` / `@hv_event` / `@raw` / `@owl` receives driven through
 # pdlang_send_message and sends through pdlang_host_send, vs mainline hvcc (native gcc + emcc) driven by the same
@@ -1481,6 +1518,7 @@ case "${1:-}" in
   ctlvec-pdlang) shift; ctlvec_pdlang "$@" ;;
   midivec) shift; midivec "$@" ;;
   cyclone) shift; cyclone "$@" ;;
+  ctlexpr) shift; ctlexpr "$@" ;;
   paramvec) shift; paramvec "$@" ;;
-  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|variants [variants.py args] SPEC.py...|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|forms-gate|example|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|cyclone [control_vectors.py args]|midivec [midi_vectors.py args]|paramvec [param_vectors.py args]}" >&2; exit 2 ;;
+  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|variants [variants.py args] SPEC.py...|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|forms-gate|example|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|cyclone [control_vectors.py args]|ctlexpr [control_vectors.py args]|midivec [midi_vectors.py args]|paramvec [param_vectors.py args]}" >&2; exit 2 ;;
 esac

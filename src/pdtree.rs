@@ -2243,9 +2243,12 @@ mod legacy {
                             };
                             // Cycle 61: `adc~` keeps its raw channel tokens too (pdparse.rs).
                             // Cycle 85 (B95 / B58): `loadbang` / `r __hv_init` too (pdparse).
+                            // Cycle 136 (w1-ctlexpr): `expr` keeps its raw atoms (hvcc's C text: `2` is an
+                            // int literal, `2.0` a double; `\,` / `\;` / `$f1` as the file holds them).
                             let body = if (name == "dac~"
                                 || name == "adc~"
                                 || name == "print"
+                                || (name == "expr" && compat == Compat::Hvcc)
                                 || pdparse::keeps_hv_init_raw(&name, toks.get(5).copied()))
                                 && toks.len() > 5
                             {
@@ -3730,7 +3733,15 @@ mod tests {
                             }
                         }
                     }
-                    if !bits_eq(&h, &a) {
+                    // Cycle 136 (w1-ctlexpr): Compat::Hvcc keeps an `expr` box's raw atoms in `body` (hvcc's C text);
+                    // Compat::Pdparse, like pdparse, does not. That alone is not a carrier difference.
+                    let h_cmp = h.clone().map(|mut p| {
+                        for n in p.nodes.iter_mut().filter(|n| n.name == "expr") {
+                            n.body.clear();
+                        }
+                        p
+                    });
+                    if !bits_eq(&h_cmp, &a) {
                         hv_labels.push(label.clone());
                         let why = match (&a, &h) {
                             (Ok(a), Ok(h)) => explain(a, h),

@@ -722,6 +722,43 @@ table.
   (`#N canvas` push, `#X restore` pop) — a loop over `pdlex::Record`s (RESEARCH Part C.4: "a small hand-written record
   lexer fits better than a full PEG").
 
+### 3.4 Built (cycle 136, D4 step 1): the parser and control `expr` on the static schedule
+
+* **Parser** (`src/expr.rs`): §3.2's grammar by precedence climbing, the two profiles as the `level()` table
+  (`Profile::HvccSignal` for `expr~`, `Profile::Control` for control `expr` / Pd). The lexer runs over the box's raw atoms
+  (pdtree keeps an `expr` box's atoms in `Node::body`, escapes included) joined by single spaces; every token keeps its
+  (atom, byte offset), and a diagnostic carries it as an `[expr-at A:O]` marker that the driver turns into file:line:col
+  (`driver/diag.rs`). Numbers: the expr~ profile takes hvcc's `D+` / `D+.D+` only; the control profile takes C's decimal,
+  octal and hex ints (`int`, refused above `INT_MAX`: C widens them to a target-sized type) and C's floating literals
+  (`double`), no suffixes. Feature gates (parse-level diagnostics naming the construct): `$s`, `$x` / `$y`, tables
+  `name[...]` / `$x[...]`, `=`, strings, `$v` in a control `expr` (hvcc's `bind_expr` binds only `$f` / `$i`), C's `?:`
+  and comma operator. The 47 function names with their arity; more than 100 variables (hvcc's `MAX_EXPR_ARGS`) refused.
+  Unit tests (`expr::tests`): every adjacent level pair of both profiles, associativity, `a < b <= c` per profile, every
+  function and its arity error, every error class with its position, and all 155 corpus boxes
+  (`harness/evidence/ctlexpr-cycle136/expr_boxes.txt`: 76 `expr`, 79 `expr~`) parse.
+* **Control `expr`, hvcc mode** (`src/expr/cfold.rs`, `src/control/ctlexpr.rs`): hvcc compiles the box as ONE C++
+  expression returning `float` [H24], so the compile-time fold reproduces C's typing: `int` / `float` / `double` values,
+  the usual arithmetic conversions, integer `/` and `%`, `int`-valued comparisons and logic, short-circuit `&&` / `||`,
+  `if()` as `?:` (common type, one branch evaluated), `hv_*_f` as libm `float` calls on the host libm, `trunc` /
+  `nearbyint` as `<cmath>` overloads, `drem` in double, `fact` / `imodf` as HvControlExpr.h. Refused with the construct
+  named: C's undefined cases (int overflow, int `/` `%` by zero, float -> int out of range or NaN, a shift count outside
+  0..31), an int-only operator on a float (hvcc's C build fails), `fmaxf` / `fminf` of a +0 / -0 pair, `copysign` from a
+  NaN, and a NaN result a receiver could observe (only another `expr`, a comparison / `&&` / `||` binop or a `__var`
+  passing on to one may receive it; hvcc's own native and emcc builds print `-nan` / `nan` differently on 4 of hvcc's 7
+  NaN vectors: `harness/evidence/ctlexpr-cycle136/nan_signs.txt`). Inlets and outlets as pd2hv: the inlet count is the
+  largest variable (at least 1), a `\;` box is split into one object per expression in REVERSED order (outlet j carries
+  expression n-1-j; the split objects fire j = 0, 1, ...), `cExpr_onMessage`'s inlet rules. Only the static loadbang
+  instant folds an `expr`: one reached from a `del` dispatch, on the timed schedule or in a patch only the run-time
+  queue lowers is refused (the queue's text: "the run-time control queue does not lower `expr` yet").
+* **libpd / pdlang mode** (operator decision K2: where Pd's rule is not built yet the pd modes keep hvcc's): the same
+  fold, typing and refusals; only a multi-expression box's outlets follow Pd (`expr_bang`: every expression evaluated,
+  then outlet k = expression k from the last outlet to the first). Pd's own `x_vexp` semantics (its number and integer
+  rules, `$s`, tables, strings, its function set) are **D4 step 4**; `expr~` (step 2) stays refused with its text, the
+  run-time queue (step 3) and `fexpr~` (step 5) are later steps.
+* **Measured**: `ci/run.sh ctlexpr` (a `full` leg): 40 of hvcc's 47 run vectors (48 methods, `test_complex_expr2`
+  commented out upstream) line-exact native + wasm vs the golden and hvcc, ARM links; the 7 left out print a NaN.
+  `harness/evidence/ctlexpr-cycle136/RESULTS.md` holds every command and row.
+
 ## 4. Migration plan (each step separately proven; B-OP3's gate everywhere)
 
 Standing gate for every step: `ci/run.sh full` EXIT 0; no sweep row loses its parity result; `--compare-bin` vs the step's
@@ -739,7 +776,7 @@ bench).
 | S6 part 1 (cycle 48, done) | user abstractions (local dir, `declare -path`, hvcc order §2.3), `$0` counter and `$N` substitution (§2.4), inlined + flattened (control only) | predicted set first; compare-bin 0; vectors MATCH 7/7 + ARM; shadowing probe (local `mtof.pd`) as hvcc | MEASURED: test_declare, test_local_search, test_dollar_arg, test_route MATCH; test_loadbang / test_top_level_dollar_args / test_variable_args wait on `control.rs` |
 | S6 part 2 | signal abstractions (needs S5), `@hv_arg` defaults, `floatatom` via its abstraction, lifting the `DOLLAR_HELD` hold | as S6 part 1 | test_list_store2, signal_expr / signal_cyclone tests (`t_delays*`), guerilla |
 | S7 (Phase 4a, D57) | clang-style diagnostics from the tree's positions (`-fdiagnostics-format=json`) | DevX suite baseline first (D57) | DevX scenarios |
-| S8 (Phase 5, D26) | `expr` / `expr~` parser of §3 + lowering; `fexpr~` only beyond hvcc parity | `test_control_expr.py` / `test_signal_expr.py` vectors under the SNR oracle | 76 + 79 corpus boxes |
+| S8 (Phase 5, D26; step 1 done cycle 136, §3.4) | `expr` / `expr~` parser of §3 + lowering; `fexpr~` only beyond hvcc parity. Step 1: the parser (both profiles) and control `expr` on the static schedule in hvcc mode (the pd modes keep hvcc's rule, K2); step 2 `expr~`, step 3 the run-time queue, step 4 Pd's semantics in the pd modes, step 5 `fexpr~` | `test_control_expr.py` / `test_signal_expr.py` vectors under the SNR oracle; step 1: `ci/run.sh ctlexpr` 40 of 47 | 76 + 79 corpus boxes (all parse) |
 
 The unlock column is the expected prerequisite set read from each vector's constructs (inventory carriers); whether a vector
 then MATCHES is measured when that step runs, not claimed here.
