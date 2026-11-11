@@ -792,6 +792,7 @@ impl FmaPlan {
                     .map(|s| self.apply(s))
                     .collect::<Result<Vec<_>, String>>()?,
             ),
+            Signal::TabRead(ni, t, x, o) => Signal::TabRead(ni, t, bx(x)?, o.map(bx).transpose()?),
             leaf @ (Signal::Osc(..)
             | Signal::Sig(..)
             | Signal::Phasor(..)
