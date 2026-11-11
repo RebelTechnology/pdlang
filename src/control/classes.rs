@@ -658,12 +658,14 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
             continue;
         }
         // Cycle 137 (w2-sigexpr, D4 step 2): an `expr~` is lowered in hvcc mode when its box parses and hvcc's
-        // expr~ build accepts it, connected or not; libpd / pdlang mode refuse it by name.
+        // expr~ build accepts it, connected or not. Cycle 141 (w1-pdsigexpr, D4 step 4b): libpd / pdlang mode lower
+        // it with vanilla Pd's semantics when `sigexpr::pd_sig_expr_box` accepts it.
         if n.kind == NodeKind::Object && n.name == "expr~" {
             if patch.compat.follows_pd() {
-                return Err(cerr(n, crate::slice0::sigexpr::EXPR_SIG_PD_REFUSAL));
+                crate::slice0::sigexpr::pd_sig_expr_box(n)?;
+            } else {
+                crate::slice0::sigexpr::sig_expr_box(n)?;
             }
-            crate::slice0::sigexpr::sig_expr_box(n)?;
             continue;
         }
         let why: String = match n.kind {

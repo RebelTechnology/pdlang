@@ -2063,10 +2063,19 @@ fn build_graph_module_inner<'ctx>(
 
     // --- the static loadbang event schedule (cycle 35, R26) -------------------
     // Emitted ONLY for a patch with control, so every other module is unchanged.
-    let mut ctl_rt: Option<CtlRt> = srp
-        .ctl
-        .as_ref()
-        .map(|cp| build_ctl_rt(&module, &builder, &st, sr, two32, &oscs_order, &oscs, cp));
+    let mut ctl_rt: Option<CtlRt> = srp.ctl.as_ref().map(|cp| {
+        build_ctl_rt(
+            &module,
+            &builder,
+            &st,
+            sr,
+            two32,
+            &oscs_order,
+            &oscs,
+            cp,
+            patch.compat,
+        )
+    });
     // Cycle 63 (B70): a queue-driven bp~'s coefficient cells start at the loadbang chain's values (the
     // constant bp~'s own init, bp_coeffs_ir); a queue-driven line~'s four cells are zero (sLine_init).
     if let (Some(cl), Some(cp)) = (ctl_rt.as_mut(), srp.ctl.as_ref()) {

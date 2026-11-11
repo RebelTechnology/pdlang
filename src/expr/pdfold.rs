@@ -57,7 +57,7 @@ impl PVal {
         }
     }
     /// A condition (`if`, `!`): `x != 0`; a NaN compares equal to 0 in the fast-math build, so it is false.
-    fn truth(self) -> bool {
+    pub fn truth(self) -> bool {
         match self {
             PVal::I(i) => i != 0,
             PVal::F(f) => !(f == 0.0 || f.is_nan()),

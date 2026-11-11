@@ -1458,3 +1458,53 @@ in spread, `.text` identical). The bench's libpd snr is unchanged on every row. 
 
 An upper estimate (every block of the loop counted once, rare branches included); the cycle numbers need the OWL
 cycle counter before anyone relies on them. Full output: `harness/evidence/libpdblock-cycle140/mca.log`.
+
+## pdlang mode's block loop, split at host messages (cycle 141, B111 step 2, operator decisions K7 and K4)
+
+pdlang mode (the default) now takes the 64-sample block loop libpd mode got in cycle 140: a plan with a sample-clock
+run-time queue or static schedule (no timed plan) delivers at each run start what the per-sample loop delivers at that
+sample, loads the message-written values once per run, and ends a run at the tick end, the buffer end or the sample
+where a waiting host message is due (`src/slice0/abi.rs` `emit_block_loop`, `block_loop_kind`;
+`src/slice0/queue_init.rs` `emit_pdlang_host_run`). The loop is picked by the mode passed in (`CtlRt::mode`). hvcc and
+libpd mode are unchanged (IR identical on the default irdiff rows, 6844/6844 each); pdlang mode's output is unchanged
+(pdref 250/250, plibpd 45/45, fmpd 7/7 rows the same as master). Master 15f41a3b vs branch cycle141/w2-pdlangblock,
+shared 16-core x86-64 dev box, image `pdlang-ci`. No Cortex-M hardware: the Cortex-M4 numbers are static (llvm-mca,
+`.text`).
+
+### Commands
+
+    sh harness/evidence/pdlangblock-cycle141/bench.sh <master worktree> <branch worktree> <scratch> harness/evidence/pdlangblock-cycle141
+    python3 harness/evidence/pdlangblock-cycle141/compare.py > harness/evidence/pdlangblock-cycle141/compare.md
+    ci/container.sh run sh harness/evidence/pdlangblock-cycle141/mca.sh <master release pdlang> <branch release pdlang> <out>
+
+### x86-64 native, `bash ci/gate.sh bench`, pdlang mode (ns/sample, min of 11 rounds; thumbv7em `.text` bytes)
+
+| row | master | branch | change (spread) | .text master -> branch |
+|---|---|---|---|---|
+| FMI | 56.22 | 52.50 | -6.6% (0.5%) | 33962 -> 35430 |
+| FMII | 74.26 | 68.36 | -7.9% (2.8%) | 33938 -> 34786 |
+| FMIII | 64.40 | 57.99 | -10.0% (5.2%) | 37946 -> 38114 |
+| FMIV | 72.24 | 70.02 | -3.1% (1.0%) | 35282 -> 35682 |
+| FMV | 119.00 | 109.10 | -8.3% (0.6%) | 39002 -> 39486 |
+| speed/test-00-fire | 83.02 | 80.32 | -3.3% (1.4%) | 13990 -> 14238 |
+| r50_07_tabread_in_queue | 1.92 | 1.22 | -36.5% (1.5%) | 2186 -> 2394 |
+| the other 16 rows | | | in spread | unchanged, except test-01-fire 13362 -> 13646, test-02-fire 4914 -> 5142, r4_sig_bp_step 1356 -> 944 |
+
+Summed over the 23 rows: pdlang mode 1127.03 -> 1095.08 ns (-2.8%); hvcc mode +0.0% and libpd mode -0.0% (`.text`
+identical on every row; libpd's r50_07 -4.3% is outside its 0.7% spread with identical code: run-to-run noise). The
+bench's pdlang snr is unchanged on every row. `.text` grows by up to 4% (FMI +1468 bytes): the header and the per-run
+loads. All rows: `harness/evidence/pdlangblock-cycle141/compare.md`.
+
+### Cortex-M4 / x86-64, `llvm-mca -iterations=100` on `pdlang_process`'s per-sample loop, pdlang mode (Total Cycles / 100)
+
+| row | x86-64 master -> branch | Cortex-M4 master -> branch | instructions per iteration x86 / M4 |
+|---|---|---|---|
+| ACID_Groovebox | 404.3 -> 265.2 | 1140.0 -> 751.0 | 930 -> 662 / 1071 -> 685 |
+| FascinationMachine II | 490.2 -> 435.4 | 2753.0 -> 1773.0 | 1211 -> 1093 / 1290 -> 1267 |
+| r50_07_tabread_in_queue | 13.3 -> 7.3 | 64.0 -> 27.0 | 44 -> 22 / 60 -> 26 |
+| p141b_host_metro_print (host + metro) | 10.1 -> 3.1 | 54.0 -> 46.0 | 35 -> 6 / 52 -> 45 |
+
+An upper estimate (every block of the loop counted once, rare branches included); the cycle numbers need the OWL
+cycle counter before anyone relies on them. The header (with the host split's division, behind a branch taken only
+while a host message waits) runs once per run, not counted here. Full output:
+`harness/evidence/pdlangblock-cycle141/mca.log`.
