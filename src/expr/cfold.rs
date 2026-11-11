@@ -213,14 +213,18 @@ fn int_only(e: &Ex, op: &str, t: CTy) -> ExprError {
     )
 }
 
-/// C's `(int) x` where it is defined; `Err` (naming `what`) where it is not.
-fn c_int(e: &Ex, v: CVal, what: &str) -> Result<i32, ExprError> {
+/// C's `(int) x` where it is defined; `Err` (naming `what`) where it is not. At run time (`rt`, cycle 138) the
+/// undefined cases give INT_MIN (x86's `cvttss2si` / `cvttsd2si`, what hvcc's native build computes).
+fn c_int(e: &Ex, v: CVal, what: &str, rt: bool) -> Result<i32, ExprError> {
     let d = match v {
         CVal::I(i) => return Ok(i),
         CVal::F(f) => f as f64,
         CVal::D(d) => d,
     };
     if d.is_nan() || d <= -2147483649.0 || d >= 2147483648.0 {
+        if rt {
+            return Ok(i32::MIN);
+        }
         return Err(err(
             e,
             format!("`(int) {}` ({}) is undefined in C", d, what),
@@ -239,6 +243,24 @@ fn overflow(e: &Ex, op: &str, a: i32, b: i32) -> ExprError {
 /// Evaluate `e` with the inlet values `args` (`args[N-1]` is `$fN` / `$iN`, as hvcc's
 /// `ControlExpr::args`).
 pub fn eval(e: &Ex, args: &[f32]) -> Result<CVal, ExprError> {
+    ev(e, args, false)
+}
+
+/// Cycle 138 (w1-qexpr, D4 step 3): `e` evaluated at RUN TIME (the run-time control queue's reference machine), every
+/// case C leaves undefined given the defined result the queue's IR computes (docs/DESIGN-parser.md, "control expr at
+/// run time"): an int `+ - *` (and unary `-`) wraps (two's complement); an int `/` or `%` by zero gives 0; `INT_MIN /
+/// -1` gives INT_MIN and `INT_MIN % -1` gives 0; a float -> int conversion out of range or of a NaN gives INT_MIN; a
+/// shift count is taken mod 32. `fmaxf` / `fminf` and `copysignf` are computed as LLVM's `maxnum` / `minnum` /
+/// `copysign` (a +0 / -0 pair, a NaN sign source: the target's). The type errors stay errors (`ty` refuses them
+/// at plan time).
+pub fn eval_rt(e: &Ex, args: &[f32]) -> f32 {
+    match ev(e, args, true) {
+        Ok(v) => v.to_f32(),
+        Err(_) => f32::NAN,
+    }
+}
+
+fn ev(e: &Ex, args: &[f32], rt: bool) -> Result<CVal, ExprError> {
     Ok(match e {
         Ex::Num {
             lit: Lit::Int(i), ..
@@ -250,14 +272,15 @@ pub fn eval(e: &Ex, args: &[f32]) -> Result<CVal, ExprError> {
             let v = args.get(*n as usize - 1).copied().unwrap_or(0.0);
             match kind {
                 VarKind::F => CVal::F(v),
-                VarKind::I => CVal::I(c_int(e, CVal::F(v), &format!("`$i{}`", n))?),
+                VarKind::I => CVal::I(c_int(e, CVal::F(v), &format!("`$i{}`", n), rt)?),
                 _ => return Err(err(e, "an unbound variable")),
             }
         }
         Ex::Un { op, e: x, .. } => {
-            let v = eval(x, args)?;
+            let v = ev(x, args, rt)?;
             match (op, v) {
                 (UnOp::Plus, v) => v,
+                (UnOp::Neg, CVal::I(i)) if rt => CVal::I(i.wrapping_neg()),
                 (UnOp::Neg, CVal::I(i)) => CVal::I(i.checked_neg().ok_or_else(|| {
                     err(e, format!("the int `-({})` overflows: undefined in C", i))
                 })?),
@@ -268,22 +291,22 @@ pub fn eval(e: &Ex, args: &[f32]) -> Result<CVal, ExprError> {
                 (UnOp::BNot, v) => return Err(int_only(e, "~", v.ty())),
             }
         }
-        Ex::Bin { op, l, r, .. } => bin(e, *op, l, r, args)?,
-        Ex::Call { f, args: xs, .. } => call(e, f, xs, args)?,
+        Ex::Bin { op, l, r, .. } => bin(e, *op, l, r, args, rt)?,
+        Ex::Call { f, args: xs, .. } => call(e, f, xs, args, rt)?,
     })
 }
 
-fn bin(e: &Ex, op: BinOp, l: &Ex, r: &Ex, args: &[f32]) -> Result<CVal, ExprError> {
+fn bin(e: &Ex, op: BinOp, l: &Ex, r: &Ex, args: &[f32], rt: bool) -> Result<CVal, ExprError> {
     use BinOp::*;
     // Short-circuit: the right operand is not evaluated (so cannot be undefined) when C skips it.
     if op == LAnd || op == LOr {
-        let a = eval(l, args)?.truth();
+        let a = ev(l, args, rt)?.truth();
         if (op == LAnd && !a) || (op == LOr && a) {
             return Ok(CVal::I(a as i32));
         }
-        return Ok(CVal::I(eval(r, args)?.truth() as i32));
+        return Ok(CVal::I(ev(r, args, rt)?.truth() as i32));
     }
-    let (a, b) = (eval(l, args)?, eval(r, args)?);
+    let (a, b) = (ev(l, args, rt)?, ev(r, args, rt)?);
     let t = ty(e)?;
     let cmp = |c: bool| Ok(CVal::I(c as i32));
     if matches!(op, Eq | Ne | Lt | Gt | Le | Ge) {
@@ -309,6 +332,23 @@ fn bin(e: &Ex, op: BinOp, l: &Ex, r: &Ex, args: &[f32]) -> Result<CVal, ExprErro
     match (a.to(t), b.to(t)) {
         (CVal::I(x), CVal::I(y)) => {
             let ov = || overflow(e, op.text(), x, y);
+            if rt {
+                return Ok(CVal::I(match op {
+                    Add => x.wrapping_add(y),
+                    Sub => x.wrapping_sub(y),
+                    Mul => x.wrapping_mul(y),
+                    Div if y == 0 => 0,
+                    Mod if y == 0 => 0,
+                    Div => x.wrapping_div(y),
+                    Mod => x.wrapping_rem(y),
+                    Shl => x.wrapping_shl(y as u32 & 31),
+                    Shr => x >> (y as u32 & 31),
+                    BAnd => x & y,
+                    BOr => x | y,
+                    BXor => x ^ y,
+                    _ => unreachable!("handled above"),
+                }));
+            }
             Ok(CVal::I(match op {
                 Add => x.checked_add(y).ok_or_else(ov)?,
                 Sub => x.checked_sub(y).ok_or_else(ov)?,
@@ -371,9 +411,10 @@ fn bin(e: &Ex, op: BinOp, l: &Ex, r: &Ex, args: &[f32]) -> Result<CVal, ExprErro
     }
 }
 
-/// `fmaxf` / `fminf` (hv_max_f / hv_min_f); a +0 / -0 pair is libm-defined (glibc and musl differ).
-fn max_min(e: &Ex, x: f32, y: f32, max: bool) -> Result<f32, ExprError> {
-    if x == 0.0 && y == 0.0 && x.is_sign_negative() != y.is_sign_negative() {
+/// `fmaxf` / `fminf` (hv_max_f / hv_min_f); a +0 / -0 pair is libm-defined (glibc and musl differ). At run time
+/// (`rt`) Rust's `max` / `min` = LLVM's `maxnum` / `minnum`, what the queue IR emits.
+fn max_min(e: &Ex, x: f32, y: f32, max: bool, rt: bool) -> Result<f32, ExprError> {
+    if !rt && x == 0.0 && y == 0.0 && x.is_sign_negative() != y.is_sign_negative() {
         return Err(err(
             e,
             format!(
@@ -388,8 +429,8 @@ fn max_min(e: &Ex, x: f32, y: f32, max: bool) -> Result<f32, ExprError> {
 }
 
 /// `expr_fact` (HvControlExpr.h:47-60).
-fn fact(e: &Ex, x: f32) -> Result<f32, ExprError> {
-    let n = c_int(e, CVal::F(x), "the `fact` argument")?;
+fn fact(e: &Ex, x: f32, rt: bool) -> Result<f32, ExprError> {
+    let n = c_int(e, CVal::F(x), "the `fact` argument", rt)?;
     if n <= 1 {
         return Ok(1.0);
     }
@@ -405,14 +446,17 @@ fn fact(e: &Ex, x: f32) -> Result<f32, ExprError> {
     Ok(f)
 }
 
-fn call(e: &Ex, f: &str, xs: &[Ex], args: &[f32]) -> Result<CVal, ExprError> {
+fn call(e: &Ex, f: &str, xs: &[Ex], args: &[f32], rt: bool) -> Result<CVal, ExprError> {
     // `if` evaluates its condition, then ONE branch, converted to the common type.
     if f == "if" {
         let t = ty(e)?;
-        let c = eval(&xs[0], args)?.truth();
-        return Ok(eval(&xs[if c { 1 } else { 2 }], args)?.to(t));
+        let c = ev(&xs[0], args, rt)?.truth();
+        return Ok(ev(&xs[if c { 1 } else { 2 }], args, rt)?.to(t));
     }
-    let vs: Vec<CVal> = xs.iter().map(|x| eval(x, args)).collect::<Result<_, _>>()?;
+    let vs: Vec<CVal> = xs
+        .iter()
+        .map(|x| ev(x, args, rt))
+        .collect::<Result<_, _>>()?;
     let a = vs[0];
     let fa = a.to_f32();
     let fb = || vs[1].to_f32();
@@ -422,7 +466,7 @@ fn call(e: &Ex, f: &str, xs: &[Ex], args: &[f32]) -> Result<CVal, ExprError> {
             "isinf" => return Ok(CVal::I(a.to_f64().is_infinite() as i32)),
             "isnan" => return Ok(CVal::I(a.to_f64().is_nan() as i32)),
             "finite" => return Ok(CVal::I(a.to_f64().is_finite() as i32)),
-            "int" => return Ok(CVal::I(c_int(e, a, "`int(...)`")?)),
+            "int" => return Ok(CVal::I(c_int(e, a, "`int(...)`", rt)?)),
             "float" => fa,
             "trunc" | "nearbyint" => {
                 return Ok(match a {
@@ -450,7 +494,7 @@ fn call(e: &Ex, f: &str, xs: &[Ex], args: &[f32]) -> Result<CVal, ExprError> {
             "ceil" => ceilf(fa),
             "copysign" => {
                 let y = fb();
-                if y.is_nan() {
+                if y.is_nan() && !rt {
                     return Err(err(
                         e,
                         "`copysign` takes its sign from a NaN, whose sign is target-defined",
@@ -464,7 +508,7 @@ fn call(e: &Ex, f: &str, xs: &[Ex], args: &[f32]) -> Result<CVal, ExprError> {
             "erfc" => erfcf(fa),
             "exp" => expf(fa),
             "expm1" => expm1f(fa),
-            "fact" => fact(e, fa)?,
+            "fact" => fact(e, fa, rt)?,
             "floor" => floorf(fa),
             "fmod" => fmodf(fa, fb()),
             "imodf" => {
@@ -472,12 +516,12 @@ fn call(e: &Ex, f: &str, xs: &[Ex], args: &[f32]) -> Result<CVal, ExprError> {
                 modff(fa, &mut ip);
                 ip
             }
-            "ldexp" => ldexpf(fa, c_int(e, vs[1], "the `ldexp` exponent")?),
+            "ldexp" => ldexpf(fa, c_int(e, vs[1], "the `ldexp` exponent", rt)?),
             "ln" | "log" => logf(fa),
             "log10" => log10f(fa),
             "log1p" => log1pf(fa),
-            "max" => max_min(e, fa, fb(), true)?,
-            "min" => max_min(e, fa, fb(), false)?,
+            "max" => max_min(e, fa, fb(), true, rt)?,
+            "min" => max_min(e, fa, fb(), false, rt)?,
             "modf" => fmodf(fa, 1.0),
             "pow" => powf(fa, fb()),
             "remainder" => remainderf(fa, fb()),
@@ -498,4 +542,53 @@ fn call(e: &Ex, f: &str, xs: &[Ex], args: &[f32]) -> Result<CVal, ExprError> {
 pub fn eval_f32(e: &Ex, args: &[f32]) -> Result<f32, ExprError> {
     ty(e)?;
     Ok(eval(e, args)?.to_f32())
+}
+
+/// Cycle 138 (w1-qexpr): the plan-time check of an expression evaluated at run time. What C leaves undefined is
+/// refused where its operand is a CONSTANT: a variable-free subexpression must fold ([`eval`], strict), and an int
+/// `/` / `%` by a constant 0 or a shift by a constant count outside 0..31 is refused whatever the other operand.
+pub fn check_rt(e: &Ex) -> Result<(), ExprError> {
+    ty(e)?;
+    let free = |x: &Ex| {
+        let mut v = Vec::new();
+        x.vars(&mut v);
+        v.is_empty()
+    };
+    if free(e) {
+        return eval(e, &[]).map(|_| ());
+    }
+    match e {
+        Ex::Num { .. } | Ex::Var { .. } => Ok(()),
+        Ex::Un { e: x, .. } => check_rt(x),
+        Ex::Bin { op, l, r, .. } => {
+            check_rt(l)?;
+            check_rt(r)?;
+            use BinOp::*;
+            if ty(e)? == CTy::I && free(r) && matches!(op, Div | Mod | Shl | Shr) {
+                if let CVal::I(y) = eval(r, &[])? {
+                    if matches!(op, Div | Mod) && y == 0 {
+                        return Err(err(
+                            e,
+                            format!(
+                                "the int `{}` by a constant 0 divides by zero: undefined in C",
+                                op.text()
+                            ),
+                        ));
+                    }
+                    if matches!(op, Shl | Shr) && !(0..=31).contains(&y) {
+                        return Err(err(
+                            e,
+                            format!(
+                                "the shift count {} is outside 0..31: undefined in C (x86 / wasm \
+                                 mask it, ARM does not)",
+                                y
+                            ),
+                        ));
+                    }
+                }
+            }
+            Ok(())
+        }
+        Ex::Call { args, .. } => args.iter().try_for_each(check_rt),
+    }
 }

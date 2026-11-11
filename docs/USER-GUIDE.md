@@ -44,8 +44,8 @@ the hvcc comparisons above are made in that mode. The commands in this guide use
 * a Pure Data runtime or editor: it does not open a patch at run time and it has no GUI;
 * a replacement for vanilla Pure Data yet: the reference is hvcc, so an object or a form that hvcc does not have is not
   supported, even when vanilla Pd has it (the project's plan is to widen to vanilla Pd later);
-* a compiler for the `expr`, `expr~` and `fexpr~` objects: they are refused by design until pdlang has an expression
-  compiler of its own;
+* a compiler for every expression object yet: the control `expr` is compiled with hvcc's C semantics (in libpd /
+  pdlang mode too, with Pd's outlet order), `expr~` in hvcc mode only, and `fexpr~` is refused;
 * able to compile every patch: [OBJECTS.md](OBJECTS.md) lists what works. **A patch pdlang cannot compile is refused with an
   error that names the object and the line, and nothing is written. The project's rule is that it never produces a wrong
   output silently**: the places where pdlang's output differs from hvcc's are measured and listed under
@@ -398,7 +398,7 @@ hvcc's on native and on wasm32.
 
 What you cannot do yet, or that differs from what you may expect:
 
-* **Objects.** The `expr` family (`expr`, `expr~`, `fexpr~`) and `if` are not supported. Not supported either: `tabread~`,
+* **Objects.** `fexpr~` is not supported, and `expr~` only in hvcc mode. Not supported either: `tabread~`,
   `tabread4~`, `tabwrite~`, `tabplay~`, `tabosc4~`, `tabhead`, `bang~`, `bitsafe~`, `lorenz~`. For many other objects only the
   tested forms compile ([OBJECTS.md](OBJECTS.md)). Patches built on features outside what hvcc supports are out of scope.
 * **Libraries.** Of the 69 patches of the OWL patch library that hvcc compiles, 45 match hvcc's output under pdlang's tests

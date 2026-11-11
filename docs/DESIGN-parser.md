@@ -749,12 +749,12 @@ table.
   largest variable (at least 1), a `\;` box is split into one object per expression in REVERSED order (outlet j carries
   expression n-1-j; the split objects fire j = 0, 1, ...), `cExpr_onMessage`'s inlet rules. Only the static loadbang
   instant folds an `expr`: one reached from a `del` dispatch, on the timed schedule or in a patch only the run-time
-  queue lowers is refused (the queue's text: "the run-time control queue does not lower `expr` yet").
+  queue lowers is lowered on the run-time control queue since cycle 138 (§3.6).
 * **libpd / pdlang mode** (operator decision K2: where Pd's rule is not built yet the pd modes keep hvcc's): the same
   fold, typing and refusals; only a multi-expression box's outlets follow Pd (`expr_bang`: every expression evaluated,
   then outlet k = expression k from the last outlet to the first). Pd's own `x_vexp` semantics (its number and integer
   rules, `$s`, tables, strings, its function set) are **D4 step 4**; `expr~` (step 2, hvcc mode since cycle 137: §3.5),
-  the run-time queue (step 3) and `fexpr~` (step 5) are later steps.
+  the run-time queue (step 3, cycle 138: §3.6) and `fexpr~` (step 5) are later steps.
 * **Measured**: `ci/run.sh ctlexpr` (a `full` leg): 40 of hvcc's 47 run vectors (48 methods, `test_complex_expr2`
   commented out upstream) line-exact native + wasm vs the golden and hvcc, ARM links; the 7 left out print a NaN.
   `harness/evidence/ctlexpr-cycle136/RESULTS.md` holds every command and row.
@@ -778,6 +778,39 @@ table.
 * **Measured**: `ci/run.sh sigexpr` (a `full` leg after `ctlexpr`): 43 of the 50 methods of hvcc's
   `tests/test_signal_expr.py` (48 run) line-exact native + wasm vs the golden and hvcc, ARM links, plus 4 probes and one
   negative; the 7 left out and their causes, every command and row: `harness/evidence/sigexpr-cycle137/RESULTS.md`.
+  Cycle 138: `test_isnan` joins them (its `expr log(-1)` is fired from a `del`, §3.6): 44 of 50.
+
+### 3.6 Built (cycle 138, D4 step 3): control `expr` on the run-time control queue
+
+* **Lowering**: a control `expr` reached from a `del` / `metro` dispatch, or in a patch the run-time queue lowers, is a
+  queue expression `QE::Expr(expression, values)` (`src/control/queue.rs`): the box's `args` are f32 state cells, one
+  per inlet, 0.0f at init; inlet 0 stores each float element i of a message in cell i (a bang stores nothing), then
+  evaluates; a cold inlet stores a float and outputs nothing. Each evaluation is a `QE::Expr` of `Load`s of those cells,
+  emitted where the message reaches it (`QSim::expr_q`, `src/control/ctlexpr.rs`): in hvcc mode split object j
+  (expression n-1-j) is evaluated and output before split object j+1 is reached (an outlet fed back into a cold inlet
+  reaches the later split objects: `harness/evidence/qexpr-cycle138/probes/p138h_feedback.pd`); in libpd / pdlang mode
+  every expression is evaluated first, then output from the last outlet (K2: hvcc's values, Pd's outlet order). The IR
+  (`emit_ctl_expr`, `src/slice0/sigexpr.rs`) computes hvcc's C typing exactly as the fold (§3.4): ints, floats and
+  doubles with the usual arithmetic conversions, comparisons / `!` / `&&` / `||` as ints, `if` in the common type, the
+  libm float functions as `nobuiltin` calls to the target libm (the exact ones as LLVM intrinsics), `drem` as
+  `remainder(double, double)`. Both arms of an `if`, `&&` or `||` are computed and one is selected (no arm has a side
+  effect or an undefined value); the queue's reference machine computes the same with `cfold::eval_rt`.
+* **Routing**: the static / timed paths refuse an `expr` they reach from a dispatch with the timed path's queue text,
+  so the patch goes to the queue; a signal-coupled patch with a connected `expr` is not timed-eligible and takes the
+  coupled queue entry (`c63_queue_entry`), which keeps its message-driven `sig~` cells (hvcc's `test-isnan.pd`).
+* **Run-time undefined behaviour** (what C leaves undefined has no hvcc answer to match; each case gets one defined
+  result, the same in the IR and the reference machine, and no gated row uses one): an int `+`, `-`, `*` or unary `-`
+  wraps (two's complement); an int `/` or `%` by zero gives 0; `INT_MIN / -1` gives INT_MIN and `INT_MIN % -1` gives 0;
+  a float -> int conversion (`$i`, `int()`, `fact`'s and `ldexp`'s argument) of a
+  NaN or a value outside the int range gives INT_MIN (x86's `cvttss2si`); a shift count is taken mod 32. `fmaxf` /
+  `fminf` are LLVM's `maxnum` / `minnum` (a +0 / -0 pair: the target's) and `copysignf` with a NaN sign source takes
+  that NaN's sign bit (the target's). A NaN computed at run time is the target's, as in hvcc's C.
+* **Refused, each named** (`EXPR_QUEUE_REFUSAL`, "the run-time control queue refuses this `expr`", then the construct):
+  a variable-free subexpression the strict fold refuses (an int overflow, a conversion out of range, ...), an int `/` or
+  `%` by a constant 0 and a shift by a constant count outside 0..31, whatever the other operand.
+* **Measured**: `ci/run.sh ctlexpr` 53 rows (40 hvcc vectors, the cycle-136 probes and negative, 8 `p138` probes) and
+  `ci/run.sh sigexpr` 49 rows, every row line-exact native + wasm, ARM links; no OWL library patch and no
+  `harness/corpus.txt` row holds an `expr`. Commands and rows: `harness/evidence/qexpr-cycle138/RESULTS.md`.
 
 ## 4. Migration plan (each step separately proven; B-OP3's gate everywhere)
 
@@ -796,7 +829,7 @@ bench).
 | S6 part 1 (cycle 48, done) | user abstractions (local dir, `declare -path`, hvcc order §2.3), `$0` counter and `$N` substitution (§2.4), inlined + flattened (control only) | predicted set first; compare-bin 0; vectors MATCH 7/7 + ARM; shadowing probe (local `mtof.pd`) as hvcc | MEASURED: test_declare, test_local_search, test_dollar_arg, test_route MATCH; test_loadbang / test_top_level_dollar_args / test_variable_args wait on `control.rs` |
 | S6 part 2 | signal abstractions (needs S5), `@hv_arg` defaults, `floatatom` via its abstraction, lifting the `DOLLAR_HELD` hold | as S6 part 1 | test_list_store2, signal_expr / signal_cyclone tests (`t_delays*`), guerilla |
 | S7 (Phase 4a, D57) | clang-style diagnostics from the tree's positions (`-fdiagnostics-format=json`) | DevX suite baseline first (D57) | DevX scenarios |
-| S8 (Phase 5, D26; step 1 done cycle 136, §3.4) | `expr` / `expr~` parser of §3 + lowering; `fexpr~` only beyond hvcc parity. Step 1: the parser (both profiles) and control `expr` on the static schedule in hvcc mode (the pd modes keep hvcc's rule, K2); step 2 `expr~`, step 3 the run-time queue, step 4 Pd's semantics in the pd modes, step 5 `fexpr~` | `test_control_expr.py` / `test_signal_expr.py` vectors under the SNR oracle; step 1: `ci/run.sh ctlexpr` 40 of 47 | 76 + 79 corpus boxes (all parse) |
+| S8 (Phase 5, D26; step 1 done cycle 136, §3.4; step 2 cycle 137, §3.5; step 3 cycle 138, §3.6) | `expr` / `expr~` parser of §3 + lowering; `fexpr~` only beyond hvcc parity. Step 1: the parser (both profiles) and control `expr` on the static schedule in hvcc mode (the pd modes keep hvcc's rule, K2); step 2 `expr~`, step 3 the run-time queue, step 4 Pd's semantics in the pd modes, step 5 `fexpr~` | `test_control_expr.py` / `test_signal_expr.py` vectors under the SNR oracle; step 1: `ci/run.sh ctlexpr` 40 of 47 | 76 + 79 corpus boxes (all parse) |
 
 The unlock column is the expected prerequisite set read from each vector's constructs (inventory carriers); whether a vector
 then MATCHES is measured when that step runs, not claimed here.

@@ -66,6 +66,10 @@ pub enum QE {
     /// Cycle 137: `line_tick`'s `msectogo` (`(targettime - cur)` in ms) as the f32 at or above it
     /// ([`super::pd_line_go`]); read only when not done.
     PdLineGo(u32),
+    /// Cycle 138 (w1-qexpr, D4 step 3): one hvcc control `expr` expression evaluated at run time with hvcc's C typing
+    /// ([`crate::expr::cfold`]); the values are `args[0..]` (`$f1` / `$i1` = value 0, ...), each a [`QE::Load`] of the
+    /// box's args cell. The undefined C cases get the defined results of [`crate::expr::cfold::eval_rt`].
+    Expr(Box<crate::expr::Ex>, Vec<QV>),
 }
 
 /// A run-time branch condition.
@@ -1264,6 +1268,10 @@ impl<'a> QMachine<'a> {
                             }
                         }
                         QE::PdLineGo(c) => pd_line_go(self.pl_since(*c as usize)),
+                        QE::Expr(e, xs) => {
+                            let a: Vec<f32> = xs.iter().map(|x| Self::val(loc, x)).collect();
+                            crate::expr::cfold::eval_rt(e, &a)
+                        }
                         QE::PdTimer(c) => {
                             let lo = self.cells[*c as usize].to_bits() as u64;
                             let hi = self.cells[*c as usize + 1].to_bits() as u64;

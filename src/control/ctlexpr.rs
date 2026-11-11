@@ -17,9 +17,14 @@
 //! (`expr_bang`: every expression evaluated first, then `outlet_float` from the last outlet to the
 //! first, outlet k = expression k). Pd's own expression semantics are D4 step 4.
 //!
-//! Not lowered yet (each refused with its cause): an `expr` reached from a `del` dispatch, on the
-//! timed schedule or on the run-time control queue (D4 step 3), and a NaN result whose sign could
-//! be observed (as the control binops, BF-19).
+//! Refused on the static schedule (with its cause): a NaN result whose sign could be observed (as
+//! the control binops, BF-19).
+//!
+//! Cycle 138 (w1-qexpr, D4 step 3): an `expr` reached from a `del` dispatch, on the timed schedule
+//! or in a patch the run-time control queue lowers is lowered THERE ([`QSim::expr_q`], `QE::Expr`,
+//! the IR in `src/slice0/sigexpr.rs` `emit_ctl_expr`), with the same inlet rules and outlet orders;
+//! what C leaves undefined at run time gets the defined results of [`cfold::eval_rt`]
+//! (docs/DESIGN-parser.md section 3.6), and a NaN computed at run time is the target's.
 
 use super::*;
 use crate::expr::{self, cfold, ExprBox, Profile};
@@ -28,17 +33,28 @@ use crate::expr::{self, cfold, ExprBox, Profile};
 #[path = "ctlexpr_cycle136_tests.rs"]
 mod ctlexpr_cycle136_tests;
 
-/// The refusal of an `expr` the static loadbang fold does not reach.
-pub const EXPR_STATIC_ONLY: &str =
-    "a control `expr` is folded only at the loadbang instant of the \
-     static schedule (not from a del dispatch nor on the timed schedule); the run-time control \
-     queue does not lower `expr` yet";
+#[cfg(test)]
+#[path = "ctlexpr_q_cycle138_tests.rs"]
+mod ctlexpr_q_cycle138_tests;
 
-/// The refusal of the run-time control queue (`build_queue`) for a patch holding an `expr`.
-pub const EXPR_QUEUE_REFUSAL: &str = "the run-time control queue does not lower `expr` yet";
+/// The refusal of an `expr` the static loadbang fold does not reach. Cycle 138 (w1-qexpr, D4 step 3): it is raised
+/// with [`TIMED_QUEUE_REFUSAL`]'s text after it, so the timed path's caller takes the patch to the run-time control
+/// queue, which lowers `expr`.
+pub const EXPR_STATIC_ONLY: &str =
+    "a control `expr` is folded at compile time only at the loadbang instant of the static schedule; one reached from \
+     a del dispatch or on the timed schedule is lowered on the run-time control queue";
+
+/// Cycle 138 (w1-qexpr): the prefix of the run-time control queue's refusal of an `expr` it cannot lower (a C
+/// undefined case on a constant operand, [`cfold::check_rt`]).
+pub const EXPR_QUEUE_REFUSAL: &str = "the run-time control queue refuses this `expr`";
 
 pub(super) fn is_expr_obj(n: &Node) -> bool {
     n.kind == NodeKind::Object && n.name == "expr"
+}
+
+/// Cycle 138 (w1-qexpr): a control `expr` with an incoming connection (one a message can reach).
+pub(super) fn expr_connected_in(patch: &Patch) -> impl Fn(&Node) -> bool + '_ {
+    move |n: &Node| is_expr_obj(n) && patch.edges.iter().any(|e| e.dst_node == n.index)
 }
 
 /// The box's argument atoms as the file holds them: pdtree keeps them in `body`; a node built by
@@ -101,6 +117,78 @@ pub(super) fn check_expr_boxes(patch: &Patch) -> Result<(), String> {
     Ok(())
 }
 
+impl<'a> QSim<'a> {
+    /// Cycle 138 (w1-qexpr, D4 step 3): `cExpr_onMessage` on the run-time control queue (module doc): the box's args
+    /// are f32 state cells (one per inlet); each expression is a [`QE::Expr`] of [`QE::Load`]s of them, evaluated
+    /// where the message reaches it.
+    pub(super) fn expr_q(
+        &mut self,
+        n: &'a Node,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let b = expr_box(n)?;
+        for e in &b.exprs {
+            cfold::check_rt(e)
+                .map_err(|e| cerr(n, &format!("{}: {}", EXPR_QUEUE_REFUSAL, e.render())))?;
+        }
+        if inlet >= b.inlets {
+            return Err(cerr(n, &format!("expr: this box has no inlet {}", inlet)));
+        }
+        let node = n.index;
+        let c0 = match self.expr_cells.get(&node) {
+            Some(c) => *c,
+            None => {
+                let c = self.cells.len() as u32;
+                self.cells.extend(std::iter::repeat_n(0.0, b.inlets));
+                self.expr_cells.insert(node, c);
+                c
+            }
+        };
+        if inlet > 0 {
+            if let Some(QAtom::F(v)) = msg.first() {
+                self.push(out, QStmt::Store(c0 + inlet as u32, v.clone()))?;
+            }
+            return Ok(());
+        }
+        if !matches!(msg.first(), Some(QAtom::Bang)) {
+            // Only args[0..inlets] are read by an expression (`inlets` = its largest variable).
+            for (i, a) in msg.iter().enumerate().take(b.inlets) {
+                if let QAtom::F(v) = a {
+                    self.push(out, QStmt::Store(c0 + i as u32, v.clone()))?;
+                }
+            }
+        }
+        let k = b.exprs.len();
+        let load = |s: &mut Self, out: &mut Vec<QStmt>| -> Result<Vec<QV>, String> {
+            (0..b.inlets as u32)
+                .map(|i| s.let_(out, QE::Load(c0 + i)))
+                .collect()
+        };
+        if self.p.compat.follows_pd() {
+            // Pd's `expr_bang`: every expression evaluated first, then outlets last to first.
+            let xs = load(self, out)?;
+            let mut vals = Vec::with_capacity(k);
+            for e in &b.exprs {
+                vals.push(self.let_(out, QE::Expr(Box::new(e.clone()), xs.clone()))?);
+            }
+            for o in (0..k).rev() {
+                self.emit(node, o, &[QAtom::F(vals[o].clone())], out, depth)?;
+            }
+        } else {
+            // hvcc: split object j (expression k-1-j) is outlet j, each evaluated when the message reaches it.
+            for j in 0..k {
+                let xs = load(self, out)?;
+                let v = self.let_(out, QE::Expr(Box::new(b.exprs[k - 1 - j].clone()), xs))?;
+                self.emit(node, j, &[QAtom::F(v)], out, depth)?;
+            }
+        }
+        Ok(())
+    }
+}
+
 impl<'a> Sim<'a> {
     /// `cExpr_onMessage` on the static loadbang instant (module doc).
     #[allow(clippy::too_many_arguments)]
@@ -114,7 +202,12 @@ impl<'a> Sim<'a> {
         depth: usize,
     ) -> Result<(), String> {
         if cur.is_some() || self.tq.is_some() {
-            return Err(cerr(n, EXPR_STATIC_ONLY));
+            // Cycle 138 (w1-qexpr): the timed path's caller takes a patch refused with TIMED_QUEUE_REFUSAL to the
+            // run-time control queue, which lowers `expr` (QSim::expr_q).
+            return Err(cerr(
+                n,
+                &format!("{}; {}", EXPR_STATIC_ONLY, TIMED_QUEUE_REFUSAL),
+            ));
         }
         let b = expr_box(n)?;
         if inlet >= b.inlets {
