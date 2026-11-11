@@ -472,3 +472,28 @@ fn the_pd_fexpr_profile_refuses_x1_after_a_bare_y() {
         assert!(p(s, f).is_ok(), "{:?}: {:?}", s, p(s, f).err());
     }
 }
+
+#[test]
+fn the_pd_fexpr_profile_reports_inlet_1_typed_by_a_bare_y() {
+    // Cycle 144 (w2-fexprhist): the type Pd's lexer leaves on inlet 1 (`exp_var[0].ex_type`) is ET_YO exactly when
+    // the box's last bare `$x` / bare `$y` / `$x1` is a bare `$y`. harness/evidence/fexprhist-cycle144/RESULTS.md.
+    let f = Profile::PdFexpr;
+    for (s, y) in [
+        ("$x1[-1] * 0.5 + $y[-1] * 0.5", true),
+        ("$x1 * 0.5 + $y[-3] * 0.2", true),
+        ("$x[-1] + $y", true),
+        ("$x1 + $y[-1] \\; $y2 + $x2", true),
+        ("$x1 \\; $y[-1]", true),
+        ("$y[-1]", true),
+        ("$y[-1] + $x[-1] + $x1", false),
+        ("$x[-1] + $y1[-1]", false),
+        ("$y1[-1] + $x1", false),
+        ("$y[-1] + $x2", true),
+        ("$x1[-1]", false),
+    ] {
+        assert_eq!(p(s, f).unwrap().inlet1_y, y, "{:?}", s);
+    }
+    // Every other profile: false.
+    assert!(!p("$v1 + 1", Profile::PdSignal).unwrap().inlet1_y);
+    assert!(!p("$f1 + 1", Profile::Control).unwrap().inlet1_y);
+}
