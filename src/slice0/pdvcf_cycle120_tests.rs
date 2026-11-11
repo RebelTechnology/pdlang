@@ -4,12 +4,12 @@
 //! against the JIT of the ctx module, every mode that follows Pd, two sample rates and two host partitions.
 use super::*;
 
-const MODES: [pdparse::CompatMode; 2] = [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang];
+pub(super) const MODES: [pdparse::CompatMode; 2] = [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang];
 const PARTS: [usize; 2] = [64, 37];
 const N: usize = 64 * 40;
 
 /// Both dac~ channels of `pd` in `mode` at `sr` over `N` samples, `pdlang_process` called with `part` samples.
-fn run(pd: &str, mode: pdparse::CompatMode, sr: f64, part: usize) -> (Vec<f32>, Vec<f32>) {
+pub(super) fn run(pd: &str, mode: pdparse::CompatMode, sr: f64, part: usize) -> (Vec<f32>, Vec<f32>) {
     use inkwell::targets::{InitializationConfig, Target};
     use inkwell::OptimizationLevel;
     Target::initialize_native(&InitializationConfig::default()).expect("native target");
@@ -50,7 +50,7 @@ fn bigorsmall(f: f32) -> bool {
 
 /// The reference's sigvcf_perform, per 64-sample block with `q(block)` (Pd's `c_q`), `flush` = the block-end
 /// PD_BIGORSMALL state flush.
-fn model(
+pub(super) fn model(
     in1: &[f32],
     in2: &[f32],
     q: impl Fn(usize) -> f32,
@@ -101,14 +101,14 @@ fn model(
 }
 
 /// Bitwise equality (NaN-safe), with the first difference in the message.
-fn same(a: &[f32], b: &[f32], what: &str) {
+pub(super) fn same(a: &[f32], b: &[f32], what: &str) {
     assert_eq!(a.len(), b.len(), "{}: length", what);
     if let Some(i) = (0..a.len()).find(|i| a[*i].to_bits() != b[*i].to_bits()) {
         panic!("{}: sample {} jit {:e} model {:e}", what, i, a[i], b[i]);
     }
 }
 
-const HEAD: &str = "#N canvas 0 0 100 100 10;\n#X obj 0 0 phasor~ 300;\n#X obj 0 0 *~ 0.2;\n\
+pub(super) const HEAD: &str = "#N canvas 0 0 100 100 10;\n#X obj 0 0 phasor~ 300;\n#X obj 0 0 *~ 0.2;\n\
                     #X obj 0 0 phasor~ 0.7;\n#X obj 0 0 -~ 0.5;\n#X obj 0 0 *~ 60000;\n\
                     #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n";
 
