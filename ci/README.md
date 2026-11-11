@@ -53,10 +53,16 @@ ci/run.sh ctlexpr-pd
                     # cycle 139: GATED (a leg of full, after sigexpr): control `expr` in libpd / pdlang mode vs vanilla
                     #   Pd (libpd): hvcc's tests/pd/control_expr patches + p139 probes through harness/plibpd.py
                     #   --trace-list harness/baselines/ctlexpr-pd-<mode>.txt (listed line-exact rows stay line-exact)
+                    # cycle 145: and each row's audio vs libpd as harness/baselines/ctlexpr-pd-audio-<mode>.txt holds
+                    #   it (`<row> silent|inf|<dB> [cause]`; control expr makes no sound: every row held silent)
 ci/run.sh sigexpr-pd
                     # cycle 141: GATED (a leg of full, after ctlexpr-pd): `expr~` in libpd / pdlang mode vs libpd: hvcc's
                     #   tests/pd/signal_expr patches (test-var-types left out) + p141 probes, plibpd --trace-list
                     #   harness/baselines/sigexpr-pd-<mode>.txt
+                    # cycle 145: each row gets a dac~ tap on its top-level expr~ outlets (harness/evidence/
+                    #   exprleg-cycle145/tap.py) and its audio vs libpd must stay as harness/baselines/
+                    #   sigexpr-pd-audio-<mode>.txt holds it: silent / inf stay so, a <dB> row may not fall below
+                    #   90 dB if it was >= 90, else below <dB> - 0.1; 8 rows < 90 dB are listed `finding cycle145`
 ci/run.sh fexpr-pd
                     # cycle 142: GATED (a leg of full, after sigexpr-pd): `fexpr~` in libpd / pdlang mode vs libpd: the
                     #   p142 probes (harness/evidence/pdfexpr-cycle142/probes; hvcc has no fexpr~), plibpd --trace-list
