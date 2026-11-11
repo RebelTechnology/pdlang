@@ -482,6 +482,15 @@ pub(super) enum Signal {
         Box<super::sigexpr::FexprBox>,
         Vec<Signal>,
     ),
+    /// Cycle 146 (w2-tabsig, D5 step 2b): a libpd / pdlang-mode `tabread~` / `tabread4~` over a read-only table --
+    /// `(node index, the reader and its table, index signal, onset signal (`tabread4~` only))`. Lowered per sample by
+    /// `eval::tabsig::tabsig_sample` (vanilla Pd's d_array.c as libpd.a computes it).
+    TabRead(
+        usize,
+        Box<super::eval::TabSig>,
+        Box<Signal>,
+        Option<Box<Signal>>,
+    ),
 }
 
 /// Cycle 141 (w1-pdsigexpr): whose `expr~` semantics a [`Signal::Expr`] carries.
@@ -826,6 +835,7 @@ impl Signal {
                 std::iter::once(&**x).chain(a.as_deref()).collect()
             }
             Signal::CFilt(_, _, _, _, _, ins) => ins.iter().flatten().collect(),
+            Signal::TabRead(_, _, x, o) => std::iter::once(&**x).chain(o.as_deref()).collect(),
             Signal::Expr(_, _, ins, _) | Signal::Fexpr(_, _, _, _, _, ins) => ins.iter().collect(),
             Signal::Osc(..)
             | Signal::Sig(..)
@@ -886,6 +896,7 @@ impl Signal {
             Signal::VcfCoef(slot, j) => vcf_coef_key(*slot, *j),
             Signal::Expr(key, _, _, _) => *key,
             Signal::Fexpr(key, _, _, _, _, _) => *key,
+            Signal::TabRead(ni, _, _, _) => *ni,
         }
     }
 }

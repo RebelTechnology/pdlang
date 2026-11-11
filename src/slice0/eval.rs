@@ -910,6 +910,18 @@ pub(super) fn eval_node<'ctx>(
             cache.insert(*ni, outs[0]);
             outs[*outlet]
         }
+        Signal::TabRead(_, t, x, onset) => {
+            // Cycle 146 (w2-tabsig, D5 step 2b): Pd's tabread~ / tabread4~ over a read-only table (eval/tabsig.rs).
+            let xv = eval_node(
+                x, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+            );
+            let ov = onset.as_ref().map(|o| {
+                eval_node(
+                    o, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                )
+            });
+            tabsig::tabsig_sample(module, builder, f32t, i32t, t, xv, ov)
+        }
         Signal::Atan2(_, left, right) => {
             // Cycle 57: hvcc __hv_atan2_f NONE = atan2f(bIn0, bIn1), the target libm's.
             let l = eval_node(
@@ -1591,3 +1603,10 @@ pub(super) fn pd_cfilt_step<'ctx>(
 
 #[cfg(test)]
 mod pdcpole_cycle124_tests;
+
+/// Cycle 146 (w2-tabsig): the pd-mode `tabread~` / `tabread4~` (its resolve-time table and per-sample kernel).
+pub(super) mod tabsig;
+pub(super) use tabsig::TabSig;
+
+#[cfg(test)]
+mod tabsig_cycle146_tests;

@@ -402,8 +402,8 @@ hvcc's on native and on wasm32.
 What you cannot do yet, or that differs from what you may expect:
 
 * **Objects.** `fexpr~` is lowered in libpd / pdlang mode only (hvcc has none), with constant integer history indices.
-  Not supported: `tabread~`,
-  `tabread4~`, `tabwrite~`, `tabplay~`, `tabosc4~`, `tabhead`, `bang~`, `bitsafe~`, `lorenz~`. For many other objects only the
+  `tabread~` and `tabread4~` are lowered in libpd / pdlang mode only, over a table nothing in the patch writes or sends to.
+  Not supported: `tabwrite~`, `tabplay~`, `tabosc4~`, `tabhead`, `bang~`, `bitsafe~`, `lorenz~`. For many other objects only the
   tested forms compile ([OBJECTS.md](OBJECTS.md)). Patches built on features outside what hvcc supports are out of scope.
 * **Libraries.** Of the 69 patches of the OWL patch library that hvcc compiles, 45 match hvcc's output under pdlang's tests
   today ([STATUS.md](STATUS.md)); the others stop at an error that names the cause.

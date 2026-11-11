@@ -674,6 +674,15 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
             crate::slice0::sigexpr::pd_fexpr_box(n)?;
             continue;
         }
+        // Cycle 146 (w2-tabsig, D5 step 2b): libpd / pdlang mode lower `tabread~` / `tabread4~` over a read-only
+        // table; slice0 checks the table where the walk reaches the reader (eval/tabsig.rs `pd_table`). An unreached
+        // reader computes nothing Pd outputs. hvcc mode keeps the class refused.
+        if n.kind == NodeKind::Object
+            && matches!(n.name.as_str(), "tabread~" | "tabread4~")
+            && patch.compat.follows_pd()
+        {
+            continue;
+        }
         let why: String = match n.kind {
             // `text` = pd2hv's comment; `restore` = a sub-canvas box (`pd NAME` /
             // `graph`) whose contents are nodes of their own, checked one by one.

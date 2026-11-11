@@ -531,6 +531,14 @@ impl ControlPlan {
                     continue;
                 }
             }
+            // Cycle 146 (w2-tabsig, D5 step 2b): in libpd / pdlang mode a `tabread~` / `tabread4~` is a signal object
+            // slice0 lowers (or refuses with its cause, slice0/eval/tabsig.rs); hvcc mode keeps its text.
+            if patch.compat.follows_pd()
+                && n.kind == NodeKind::Object
+                && matches!(n.name.as_str(), "tabread~" | "tabread4~")
+            {
+                continue;
+            }
             if let Some(why) = refused_reason_m(n, timed) {
                 return Err(cerr(n, why));
             }

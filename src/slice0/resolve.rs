@@ -692,6 +692,42 @@ pub(super) fn resolve_edge(
             noises_order,
             srp,
         ),
+        // Cycle 146 (w2-tabsig, D5 step 2b): libpd / pdlang mode reads a read-only table as vanilla Pd does
+        // (eval/tabsig.rs); hvcc mode keeps the walk's unknown-class refusal below.
+        "tabread~" | "tabread4~" if patch.compat.follows_pd() => {
+            let data = tabsig::pd_table(patch, src)?;
+            let interp = src.name == "tabread4~";
+            let zero = || Signal::Sig(zero_inlet_key(src.index), 0.0);
+            let inlet = |k: usize,
+                         oscs_order: &mut Vec<(usize, f64)>,
+                         lops_order: &mut Vec<(usize, f32, FilterKind)>,
+                         noises_order: &mut Vec<usize>| {
+                if srp.inlet_order.edges(src.index, k).is_empty() {
+                    Ok(zero())
+                } else {
+                    resolve_signal(patch, src.index, k, oscs_order, lops_order, noises_order, srp)
+                }
+            };
+            let x = inlet(0, oscs_order, lops_order, noises_order)?;
+            let onset = if interp {
+                Some(Box::new(inlet(1, oscs_order, lops_order, noises_order)?))
+            } else {
+                None
+            };
+            Ok(Signal::TabRead(
+                src.index,
+                Box::new(tabsig::TabSig {
+                    interp,
+                    name: match src.args.first() {
+                        Some(pdparse::Arg::Sym(s)) => s.clone(),
+                        _ => String::new(),
+                    },
+                    data,
+                }),
+                Box::new(x),
+                onset,
+            ))
+        }
         "pow~" => {
             // Cycle 99 (w1-pow, quotes99 PW01-PW18): the same PdBinopObject as the other vanilla binops, so the same operand
             // shape (left inlet 0 the base, a signal; right a scalar `pow~ <k>` argument or a signal on inlet 1 -- the argument
