@@ -408,7 +408,8 @@ const PD_VCF_BLOCK: u64 = 64;
 #[allow(clippy::approx_constant)]
 pub(super) const PD_VCF_TWOPI: f32 = 6.28318;
 
-/// Cycle 120: Pd's `UNITBIT32` (d_osc.c:24), 3 * 2^19.
+/// Cycle 120: Pd's `UNITBIT32` (d_osc.c:24), 3 * 2^19 (cycle 136: only the double tabfudge the tests keep uses it).
+#[cfg(test)]
 const PD_UNITBIT32: f64 = 1572864.0;
 
 /// Cycle 120: `PD_BIGORSMALL(f)` (m_pd.h:940-945) for an f32: bit 29 of its bits equals bit 30 (the exponent is
@@ -434,6 +435,292 @@ fn pd_bigorsmall_ir<'ctx>(
         .unwrap()
 }
 
+/// Cycle 136 (w2-vcfint, B123): `v` (i64) shifted right by `s` (i64, 0..63), rounded half to even: the bias is
+/// `half - 1 + odd` masked to the `s` dropped bits, so `s` = 0 adds nothing.
+fn pd_rhe_shr_ir<'ctx>(
+    builder: &Builder<'ctx>,
+    i64t: inkwell::types::IntType<'ctx>,
+    v: IntValue<'ctx>,
+    s: IntValue<'ctx>,
+    name: &str,
+) -> IntValue<'ctx> {
+    let one = i64t.const_int(1, false);
+    let p = builder
+        .build_left_shift(one, s, &format!("{}_p", name))
+        .unwrap();
+    let half = builder
+        .build_right_shift(p, one, false, &format!("{}_h", name))
+        .unwrap();
+    let q = builder
+        .build_right_shift(v, s, false, &format!("{}_q", name))
+        .unwrap();
+    let odd = builder.build_and(q, one, &format!("{}_o", name)).unwrap();
+    let b0 = builder
+        .build_int_add(half, odd, &format!("{}_b0", name))
+        .unwrap();
+    let b1 = builder
+        .build_int_sub(b0, one, &format!("{}_b1", name))
+        .unwrap();
+    let m = builder
+        .build_int_sub(p, one, &format!("{}_m", name))
+        .unwrap();
+    let bias = builder.build_and(b1, m, &format!("{}_b", name)).unwrap();
+    let vb = builder
+        .build_int_add(v, bias, &format!("{}_vb", name))
+        .unwrap();
+    builder
+        .build_right_shift(vb, s, false, &format!("{}_r", name))
+        .unwrap()
+}
+
+/// Cycle 136 (w2-vcfint, B123): Pd's vcf~ tabfudge (d_osc.h:164-169) in integer maths, bit for bit for every
+/// non-negative non-NaN f32 `cfindx` (+inf included; cfindx is never NaN: `cf` is a maxss select):
+/// `dphase = (double)cfindx + UNITBIT32` is the exact sum rounded to 53 bits (half to even); `tabindex` is the
+/// low 11 bits of its high word = bits 32..42 of the 53-bit significand D, and the fraction is D's low 32 bits
+/// times 2^-32, rounded to float. With cfindx = M * 2^E (M the 24-bit significand), the exact sum is built in
+/// u64 units of 2^g, g = max(E - 39, -32): T = M << min(E + 32, 39) (shifted right with rounding when
+/// E + 32 < 0; then the sum is in UNITBIT32's binade and needs no further rounding), U = 3 * 2^(19 - g) =
+/// 3 << min(58 - E, 51), or 0 when E > 58 (it is then below the rounding bit and cannot change D); D = S
+/// rounded to 53 bits (a carry to 2^53 gives the same index 0 and fraction 0 as the renormalised double). The
+/// fraction is `uitofp(lo) * 2^-32` (round to nearest even = the double's trunc; the scale is exact).
+/// harness/evidence/pdvcfint-cycle136/ holds the exhaustive check. Returns (index 0..2047, fraction).
+pub(super) fn pd_vcf_tabfudge_int<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    cfindx: FloatValue<'ctx>,
+) -> (IntValue<'ctx>, FloatValue<'ctx>) {
+    use inkwell::IntPredicate::{SGT, SLT};
+    let c = module.get_context();
+    let i64t = c.i64_type();
+    let k32 = |v: i64| i32t.const_int(v as u64, true);
+    let k64 = |v: u64| i64t.const_int(v, false);
+    let sel = |cnd, a: IntValue<'ctx>, b: IntValue<'ctx>, n: &str| {
+        builder.build_select(cnd, a, b, n).unwrap().into_int_value()
+    };
+    let icmp = |p, a, b, n: &str| builder.build_int_compare(p, a, b, n).unwrap();
+    let b = builder
+        .build_bit_cast(cfindx, i32t, "pdvcf_xb")
+        .unwrap()
+        .into_int_value();
+    let ex = builder
+        .build_right_shift(b, k32(23), false, "pdvcf_xe")
+        .unwrap();
+    let mant = builder.build_and(b, k32(0x7f_ffff), "pdvcf_xm").unwrap();
+    let sub = icmp(inkwell::IntPredicate::EQ, ex, k32(0), "pdvcf_xsub");
+    let hid = sel(sub, k32(0), k32(0x80_0000), "pdvcf_xh");
+    let m32 = builder.build_or(mant, hid, "pdvcf_xM").unwrap();
+    let exn = sel(sub, k32(1), ex, "pdvcf_xen");
+    // E + 32 = exn - 118: the left shift min(max(.,0),39), the rounded right shift min(max(-.,0),63)
+    let l = builder.build_int_sub(exn, k32(118), "pdvcf_l").unwrap();
+    let lpos = icmp(SGT, l, k32(0), "pdvcf_lpos");
+    let l0 = sel(lpos, l, k32(0), "pdvcf_l0");
+    let lbig = icmp(SGT, l0, k32(39), "pdvcf_lbig");
+    let lsh = sel(lbig, k32(39), l0, "pdvcf_lsh");
+    let nl = builder.build_int_sub(k32(118), exn, "pdvcf_nl").unwrap();
+    let npos = icmp(SGT, nl, k32(0), "pdvcf_npos");
+    let r0 = sel(npos, nl, k32(0), "pdvcf_r0");
+    let rbig = icmp(SGT, r0, k32(63), "pdvcf_rbig");
+    let rsh = sel(rbig, k32(63), r0, "pdvcf_rsh");
+    let m64 = builder.build_int_z_extend(m32, i64t, "pdvcf_M64").unwrap();
+    let lsh64 = builder
+        .build_int_z_extend(lsh, i64t, "pdvcf_lsh64")
+        .unwrap();
+    let rsh64 = builder
+        .build_int_z_extend(rsh, i64t, "pdvcf_rsh64")
+        .unwrap();
+    let t0 = builder.build_left_shift(m64, lsh64, "pdvcf_t0").unwrap();
+    let t = pd_rhe_shr_ir(builder, i64t, t0, rsh64, "pdvcf_t");
+    // UNITBIT32 in units of 2^g: 3 << min(58 - E, 51) = 3 << min(208 - exn, 51), 0 when E > 58
+    let us = builder.build_int_sub(k32(208), exn, "pdvcf_us").unwrap();
+    let uneg = icmp(SLT, us, k32(0), "pdvcf_uneg");
+    let ubig = icmp(SGT, us, k32(51), "pdvcf_ubig");
+    let us1 = sel(ubig, k32(51), us, "pdvcf_us1");
+    let us2 = sel(uneg, k32(0), us1, "pdvcf_us2");
+    let us64 = builder.build_int_z_extend(us2, i64t, "pdvcf_us64").unwrap();
+    let u0 = builder.build_left_shift(k64(3), us64, "pdvcf_u0").unwrap();
+    let u = sel(uneg, k64(0), u0, "pdvcf_u");
+    let s = builder.build_int_add(t, u, "pdvcf_s").unwrap();
+    // round S to 53 significant bits: shift by max(64 - ctlz(S) - 53, 0) = max(11 - ctlz(S), 0)
+    let ctlz = module.get_function("llvm.ctlz.i64").unwrap_or_else(|| {
+        let ft = i64t.fn_type(&[i64t.into(), c.bool_type().into()], false);
+        module.add_function("llvm.ctlz.i64", ft, None)
+    });
+    let lz = builder
+        .build_call(
+            ctlz,
+            &[s.into(), c.bool_type().const_zero().into()],
+            "pdvcf_lz",
+        )
+        .unwrap()
+        .try_as_basic_value()
+        .basic()
+        .unwrap()
+        .into_int_value();
+    let sh0 = builder.build_int_sub(k64(11), lz, "pdvcf_sh0").unwrap();
+    let shpos = icmp(SGT, sh0, k64(0), "pdvcf_shpos");
+    let sh = sel(shpos, sh0, k64(0), "pdvcf_sh");
+    let d = pd_rhe_shr_ir(builder, i64t, s, sh, "pdvcf_d");
+    let hi = builder
+        .build_right_shift(d, k64(32), false, "pdvcf_hi64")
+        .unwrap();
+    let hi = builder.build_int_truncate(hi, i32t, "pdvcf_hi").unwrap();
+    let idx = builder
+        .build_and(hi, k32((PD_COSTABSIZE - 1) as i64), "pdvcf_idx")
+        .unwrap();
+    let lo = builder.build_int_truncate(d, i32t, "pdvcf_lo").unwrap();
+    let lof = builder
+        .build_unsigned_int_to_float(lo, f32t, "pdvcf_lof")
+        .unwrap();
+    let frac = builder
+        .build_float_mul(lof, f32t.const_float(1.0 / 4294967296.0), "pdvcf_frac")
+        .unwrap();
+    (idx, frac)
+}
+
+/// Cycle 120's double tabfudge (d_osc.h:164-169 as written: `(double)cfindx + UNITBIT32`, the high word & 2047, the
+/// low word re-based on UNITBIT32's high word minus UNITBIT32, truncated to float), kept for the cycle-136 tests
+/// that check [`pd_vcf_tabfudge_int`] against it.
+#[cfg(test)]
+pub(super) fn pd_vcf_tabfudge_f64<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    cfindx: FloatValue<'ctx>,
+) -> (IntValue<'ctx>, FloatValue<'ctx>) {
+    let c = module.get_context();
+    let f64t = c.f64_type();
+    let i64t = c.i64_type();
+    let dph = builder.build_float_ext(cfindx, f64t, "pdvcf_dph0").unwrap();
+    let dph = builder
+        .build_float_add(dph, f64t.const_float(PD_UNITBIT32), "pdvcf_dph")
+        .unwrap();
+    let bits = builder
+        .build_bit_cast(dph, i64t, "pdvcf_bits")
+        .unwrap()
+        .into_int_value();
+    let hi = builder
+        .build_right_shift(bits, i64t.const_int(32, false), false, "pdvcf_hi64")
+        .unwrap();
+    let hi = builder.build_int_truncate(hi, i32t, "pdvcf_hi").unwrap();
+    let mask = i32t.const_int((PD_COSTABSIZE - 1) as u64, false);
+    let idx = builder.build_and(hi, mask, "pdvcf_idx").unwrap();
+    let normhi = PD_UNITBIT32.to_bits() & 0xffff_ffff_0000_0000;
+    let lo = builder
+        .build_and(bits, i64t.const_int(0xffff_ffff, false), "pdvcf_lo")
+        .unwrap();
+    let nb = builder
+        .build_or(lo, i64t.const_int(normhi, false), "pdvcf_nb")
+        .unwrap();
+    let nd = builder
+        .build_bit_cast(nb, f64t, "pdvcf_nd")
+        .unwrap()
+        .into_float_value();
+    let fracd = builder
+        .build_float_sub(nd, f64t.const_float(PD_UNITBIT32), "pdvcf_fracd")
+        .unwrap();
+    let frac = builder
+        .build_float_trunc(fracd, f32t, "pdvcf_frac")
+        .unwrap();
+    (idx, frac)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Cycle 136 tests: emit `vcf~` with cycle 120's double tabfudge (master's kernel) instead of the integer one.
+    pub(super) static PD_VCF_TABFUDGE_F64: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The tabfudge `pd_vcf_step` emits: [`pd_vcf_tabfudge_split`] (a test can select the double form).
+fn pd_vcf_tabfudge<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    cfindx: FloatValue<'ctx>,
+) -> (IntValue<'ctx>, FloatValue<'ctx>) {
+    #[cfg(test)]
+    if PD_VCF_TABFUDGE_F64.with(|c| c.get()) {
+        return pd_vcf_tabfudge_f64(module, builder, f32t, i32t, cfindx);
+    }
+    pd_vcf_tabfudge_split(module, builder, f32t, i32t, cfindx)
+}
+
+/// Cycle 136 (w2-vcfint, B123): the tabfudge with a fast path. For cfindx = 0 or 2^-9 <= cfindx < 2^19 (every
+/// centre from about sr / 2^20 to 1600 sr) the double sum is exact (cfindx's ulp is >= 2^-32 and the sum stays in
+/// UNITBIT32's binade), so the index is `fptoui(cfindx) & 2047` and the fraction `cfindx - uitofp(fptoui(cfindx))`
+/// (exact in float: it has fewer significant bits than cfindx; equal to the low word times 2^-32). Every other
+/// cfindx branches to [`pd_vcf_tabfudge_int`]. Both arms are integer and float only, no double.
+pub(super) fn pd_vcf_tabfudge_split<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    cfindx: FloatValue<'ctx>,
+) -> (IntValue<'ctx>, FloatValue<'ctx>) {
+    let c = module.get_context();
+    let cur = builder
+        .get_insert_block()
+        .expect("vcf~ is emitted in a block");
+    let bfast = c.insert_basic_block_after(cur, "pdvcf.tf_fast");
+    let bslow = c.insert_basic_block_after(bfast, "pdvcf.tf_slow");
+    let bjoin = c.insert_basic_block_after(bslow, "pdvcf.tf_join");
+    let b = builder
+        .build_bit_cast(cfindx, i32t, "pdvcf_tb")
+        .unwrap()
+        .into_int_value();
+    // 2^-9 = 0x3b000000, 2^19 = 0x49000000: (b - 0x3b000000) <u 0x0e000000, or b == 0
+    let off = builder
+        .build_int_sub(b, i32t.const_int(0x3b00_0000, false), "pdvcf_toff")
+        .unwrap();
+    let inr = builder
+        .build_int_compare(
+            inkwell::IntPredicate::ULT,
+            off,
+            i32t.const_int(0x0e00_0000, false),
+            "pdvcf_tin",
+        )
+        .unwrap();
+    let isz = builder
+        .build_int_compare(inkwell::IntPredicate::EQ, b, i32t.const_zero(), "pdvcf_tz")
+        .unwrap();
+    let fast = builder.build_or(inr, isz, "pdvcf_tfast").unwrap();
+    builder
+        .build_conditional_branch(fast, bfast, bslow)
+        .unwrap();
+    builder.position_at_end(bfast);
+    let i = builder
+        .build_float_to_unsigned_int(cfindx, i32t, "pdvcf_ti")
+        .unwrap();
+    let fidx = builder
+        .build_and(
+            i,
+            i32t.const_int((PD_COSTABSIZE - 1) as u64, false),
+            "pdvcf_fidx",
+        )
+        .unwrap();
+    let fi = builder
+        .build_unsigned_int_to_float(i, f32t, "pdvcf_tif")
+        .unwrap();
+    let ffrac = builder.build_float_sub(cfindx, fi, "pdvcf_ffrac").unwrap();
+    builder.build_unconditional_branch(bjoin).unwrap();
+    builder.position_at_end(bslow);
+    let (sidx, sfrac) = pd_vcf_tabfudge_int(module, builder, f32t, i32t, cfindx);
+    let send = builder.get_insert_block().unwrap();
+    builder.build_unconditional_branch(bjoin).unwrap();
+    builder.position_at_end(bjoin);
+    let pidx = builder.build_phi(i32t, "pdvcf_idxp").unwrap();
+    pidx.add_incoming(&[(&fidx, bfast), (&sidx, send)]);
+    let pfrac = builder.build_phi(f32t, "pdvcf_fracp").unwrap();
+    pfrac.add_incoming(&[(&ffrac, bfast), (&sfrac, send)]);
+    (
+        pidx.as_basic_value().into_int_value(),
+        pfrac.as_basic_value().into_float_value(),
+    )
+}
+
 /// Cycle 120 (w1-pdvcf, D2): one sample of Pd 0.56-5's `vcf~` (`sigvcf_perform`, d_osc.h:131-192, with
 /// COSTABLESIZE 2048 and `cos_newtable`), op for op in f32 (no fma, no fast-math in pdlang), in the order the
 /// reference libpd.a's code computes it (libpd's Makefile builds Pd with gcc -O3 -ffast-math; its
@@ -442,7 +729,8 @@ fn pd_bigorsmall_ir<'ctx>(
 ///   cf = in2 * isr, then `cf < 0 -> 0` as maxss (cf > 0 ? cf : 0);   cfindx = cf * (float)(2048 / 6.28318f)
 ///   r = 1 - cf * qinv as maxss (r > 0 ? r : 0);   oneminusr = 1.0f - r                       (158-163)
 ///   the tabfudge: dphase = (double)cfindx + UNITBIT32; tabindex = hi word & 2047; frac = the low word on the
-///   2^-32 grid (rounded to float); coefr = r * lerp(tab, tabindex, frac); coefi = r * lerp at
+///   2^-32 grid (rounded to float), computed bit for bit in integer maths ([`pd_vcf_tabfudge_int`], cycle 136,
+///   B123: no per-sample double op); coefr = r * lerp(tab, tabindex, frac); coefi = r * lerp at
 ///   (tabindex - 512) & 2047 (a quarter turn back: the sine)                                    (164-177)
 ///   re = (in1 * ampcorrect) * oneminusr + coefr * re2 - coefi * im;  im = coefi * re2 + coefr * im (179-183)
 /// and for q <= 0 (or NaN; qinv = 0 so r = 0) the reference's separate loop: re = in1 * ampcorrect, im = +0.
@@ -463,7 +751,6 @@ pub(super) fn pd_vcf_step<'ctx>(
 ) -> (FloatValue<'ctx>, FloatValue<'ctx>) {
     let c = module.get_context();
     let f64t = c.f64_type();
-    let i64t = c.i64_type();
     let zero = f32t.const_float(0.0);
     let one = f32t.const_float(1.0);
     let fcmp = |p, a, b, n: &str| builder.build_float_compare(p, a, b, n).unwrap();
@@ -502,38 +789,9 @@ pub(super) fn pd_vcf_step<'ctx>(
     let rpos = fcmp(OGT, r1, zero, "pdvcf_rpos");
     let r = sel(rpos, r1, zero, "pdvcf_r");
     let omr = builder.build_float_sub(one, r, "pdvcf_omr").unwrap();
-    // the tabfudge index and fraction (bit for bit, d_osc.h:164-169)
-    let dph = builder.build_float_ext(cfindx, f64t, "pdvcf_dph0").unwrap();
-    let dph = builder
-        .build_float_add(dph, f64t.const_float(PD_UNITBIT32), "pdvcf_dph")
-        .unwrap();
-    let bits = builder
-        .build_bit_cast(dph, i64t, "pdvcf_bits")
-        .unwrap()
-        .into_int_value();
-    let hi = builder
-        .build_right_shift(bits, i64t.const_int(32, false), false, "pdvcf_hi64")
-        .unwrap();
-    let hi = builder.build_int_truncate(hi, i32t, "pdvcf_hi").unwrap();
+    // the tabfudge index and fraction (bit for bit, d_osc.h:164-169), in integer maths (cycle 136)
+    let (idx, frac) = pd_vcf_tabfudge(module, builder, f32t, i32t, cfindx);
     let mask = i32t.const_int((PD_COSTABSIZE - 1) as u64, false);
-    let idx = builder.build_and(hi, mask, "pdvcf_idx").unwrap();
-    let normhi = PD_UNITBIT32.to_bits() & 0xffff_ffff_0000_0000;
-    let lo = builder
-        .build_and(bits, i64t.const_int(0xffff_ffff, false), "pdvcf_lo")
-        .unwrap();
-    let nb = builder
-        .build_or(lo, i64t.const_int(normhi, false), "pdvcf_nb")
-        .unwrap();
-    let nd = builder
-        .build_bit_cast(nb, f64t, "pdvcf_nd")
-        .unwrap()
-        .into_float_value();
-    let fracd = builder
-        .build_float_sub(nd, f64t.const_float(PD_UNITBIT32), "pdvcf_fracd")
-        .unwrap();
-    let frac = builder
-        .build_float_trunc(fracd, f32t, "pdvcf_frac")
-        .unwrap();
     let lc = pd_tab_lerp(module, builder, f32t, i32t, idx, frac);
     let coefr = mul(r, lc, "pdvcf_coefr");
     let idx2 = builder
@@ -1586,3 +1844,7 @@ pub(super) fn entry_alloca<'ctx, T: inkwell::types::BasicType<'ctx>>(
     }
     eb.build_alloca(ty, name).unwrap()
 }
+
+#[cfg(test)]
+#[path = "pdvcfint_cycle136_tests.rs"]
+mod pdvcfint_cycle136_tests;
