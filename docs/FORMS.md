@@ -247,10 +247,10 @@ Objects Pd creates: 317 rows (32 aliases, 53 subcommand forms, 11 `extra/` objec
 | fed inlets | libpd | 136 | 153 | 28 | 0 |
 | fed inlets | pdlang | 136 | 153 | 28 | 0 |
 | args | hvcc | 160 | 129 | 28 | 0 |
-| args | libpd | 163 | 126 | 28 | 0 |
-| args | pdlang | 163 | 126 | 28 | 0 |
+| args | libpd | 165 | 124 | 28 | 0 |
+| args | pdlang | 165 | 124 | 28 | 0 |
 
-Class gaps (libpd mode lowers neither probe): 148 of 317 created rows.
+Class gaps (libpd mode lowers neither probe): 146 of 317 created rows.
 
 | object | alias of | kind | in | out | hvcc | FORMS batch | Parser `full`? | hvcc mode | libpd mode | pdlang mode | args box | args hvcc | args libpd | args pdlang | class gap |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -428,8 +428,8 @@ Class gaps (libpd mode lowers neither probe): 148 of 317 created rows.
 | `pow~` |  | signal | ss | s | yes |  |  | lowered | lowered | lowered | `pow~ 2` | lowered | lowered | lowered | no |
 | `tabwrite~` |  | signal | s | - | yes |  |  | refused | refused | refused | `tabwrite~ p145t` | refused | refused | refused | yes |
 | `tabplay~` |  | signal | c | sc | yes |  |  | refused | refused | refused | `tabplay~ p145t` | refused | refused | refused | yes |
-| `tabread~` |  | signal | s | s | yes |  |  | refused | refused | refused | `tabread~ p145t` | refused | refused | refused | yes |
-| `tabread4~` |  | signal | ss | s | yes |  |  | refused | refused | refused | `tabread4~ p145t` | refused | refused | refused | yes |
+| `tabread~` |  | signal | s | s | yes |  |  | refused | refused | refused | `tabread~ p145t` | refused | lowered | lowered | no |
+| `tabread4~` |  | signal | ss | s | yes |  |  | refused | refused | refused | `tabread4~ p145t` | refused | lowered | lowered | no |
 | `tabsend~` |  | signal | s | - | no |  |  | refused | refused | refused | `tabsend~ p145t` | refused | refused | refused | yes |
 | `tabreceive~` |  | signal | c | s | no |  |  | refused | refused | refused | `tabreceive~ p145t` | refused | refused | refused | yes |
 | `tabread` |  | control | c | c | yes | 14 | no | refused | refused | refused | `tabread p145t` | lowered | lowered | lowered | no |
@@ -590,7 +590,7 @@ Error in libpd mode (0): none.
 
 Error in pdlang mode (0): none.
 
-Class gaps (148): `page`, `savestate`, `my_canvas`, `my_numbox`, `rdb`, `radiobut`, `radiobutton`, `hdl`, `vdl`, `hslider`, `vslider`, `toggle`, `vu`, `struct`, `template`, `drawpolygon`, `drawcurve`, `filledpolygon`, `filledcurve`, `plot`, `drawtext`, `drawsymbol`, `drawnumber`, `pointer`, `vpointer`, `get`, `set`, `element`, `getsize`, `setsize`, `append`, `clone`, `trace`, `makefilename`, `fswap`, `value`, `v`, `array`, `sysexin`, `poly`, `bag`, `namecanvas`, `cputime`, `realtime`, `oscparse`, `oscformat`, `fudiparse`, `fudiformat`, `netsend`, `netreceive`, `file`, `text`, `qlist`, `textfile`, `openpanel`, `savepanel`, `key`, `keyup`, `keyname`, `pdcontrol`, `scalar`, `log~`, `tabwrite~`, `tabplay~`, `tabread~`, `tabread4~`, `tabsend~`, `tabreceive~`, `tabread4`, `vline~`, `vsnapshot~`, `fft~`, `ifft~`, `rfft~`, `rifft~`, `framp~`, `lop~`, `slop~`, `rsqrt~`, `q8_rsqrt~`, `print~`, `bang~`, `snake_in~`, `snake_out~`, `snake~`, `tabosc4~`, `soundfiler`, `readsf~`, `writesf~`, `switch~`, `samplerate~`, `libpd_receive`, `bob~`, `bonk~`, `choice`, `fiddle~`, `fiddle`, `loop~`, `lrshift~`, `pd~`, `pique`, `sigmund~`, `stdout`, `array define`, `array d`, `array size`, `array sum`, `array get`, `array set`, `array quantile`, `array random`, `array max`, `array min`, `file define`, `file handle`, `file which`, `file patchpath`, `file glob`, `file stat`, `file size`, `file isfile`, `file isdirectory`, `file mkdir`, `file delete`, `file copy`, `file move`, `file cwd`, `file split`, `file join`, `file splitext`, `file splitname`, `file isabsolute`, `file normalize`, `scalar define`, `scalar d`, `snake~ in`, `snake~ out`, `text define`, `text d`, `text get`, `text set`, `text insert`, `text delete`, `text size`, `text tolist`, `text fromlist`, `text search`, `text sequence`.
+Class gaps (146): `page`, `savestate`, `my_canvas`, `my_numbox`, `rdb`, `radiobut`, `radiobutton`, `hdl`, `vdl`, `hslider`, `vslider`, `toggle`, `vu`, `struct`, `template`, `drawpolygon`, `drawcurve`, `filledpolygon`, `filledcurve`, `plot`, `drawtext`, `drawsymbol`, `drawnumber`, `pointer`, `vpointer`, `get`, `set`, `element`, `getsize`, `setsize`, `append`, `clone`, `trace`, `makefilename`, `fswap`, `value`, `v`, `array`, `sysexin`, `poly`, `bag`, `namecanvas`, `cputime`, `realtime`, `oscparse`, `oscformat`, `fudiparse`, `fudiformat`, `netsend`, `netreceive`, `file`, `text`, `qlist`, `textfile`, `openpanel`, `savepanel`, `key`, `keyup`, `keyname`, `pdcontrol`, `scalar`, `log~`, `tabwrite~`, `tabplay~`, `tabsend~`, `tabreceive~`, `tabread4`, `vline~`, `vsnapshot~`, `fft~`, `ifft~`, `rfft~`, `rifft~`, `framp~`, `lop~`, `slop~`, `rsqrt~`, `q8_rsqrt~`, `print~`, `bang~`, `snake_in~`, `snake_out~`, `snake~`, `tabosc4~`, `soundfiler`, `readsf~`, `writesf~`, `switch~`, `samplerate~`, `libpd_receive`, `bob~`, `bonk~`, `choice`, `fiddle~`, `fiddle`, `loop~`, `lrshift~`, `pd~`, `pique`, `sigmund~`, `stdout`, `array define`, `array d`, `array size`, `array sum`, `array get`, `array set`, `array quantile`, `array random`, `array max`, `array min`, `file define`, `file handle`, `file which`, `file patchpath`, `file glob`, `file stat`, `file size`, `file isfile`, `file isdirectory`, `file mkdir`, `file delete`, `file copy`, `file move`, `file cwd`, `file split`, `file join`, `file splitext`, `file splitname`, `file isabsolute`, `file normalize`, `scalar define`, `scalar d`, `snake~ in`, `snake~ out`, `text define`, `text d`, `text get`, `text set`, `text insert`, `text delete`, `text size`, `text tolist`, `text fromlist`, `text search`, `text sequence`.
 
 First refusal per object, pdlang mode (the tsv has every mode):
 
@@ -654,8 +654,8 @@ First refusal per object, pdlang mode (the tsv has every mode):
 - `log~`: unsupported object class 'log~': pdlang does not lower it yet
 - `tabwrite~`: `tabwrite~` (object 4): class `tabwrite~` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc knows the class (libs/pd/tabwrite~.pd),
 - `tabplay~`: unsupported object class 'tabplay~': pdlang does not lower it yet
-- `tabread~`: unsupported object class 'tabread~': pdlang does not lower it yet
-- `tabread4~`: unsupported object class 'tabread4~': pdlang does not lower it yet
+- `tabread~`: `tabread~` (object 4): pdlang lowers `tabread~` / `tabread4~` in libpd and pdlang mode only over a read-only table: it names no table (Pd outputs zeros and reports no such
+- `tabread4~`: `tabread4~` (object 4): pdlang lowers `tabread~` / `tabread4~` in libpd and pdlang mode only over a read-only table: it names no table (Pd outputs zeros and reports no such
 - `tabsend~`: `tabsend~` (object 4): class `tabsend~` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't
 - `tabreceive~`: unsupported object class 'tabreceive~': pdlang does not lower it yet
 - `tabread`: `tabread` (object 4): class `tabread` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc knows the class (libs/pd/tabread.pd), pdlang
@@ -795,8 +795,6 @@ First args-probe refusal per object, libpd mode (the tsv has every mode):
 - `log~` (`log~ 2`): refused: unsupported object class 'log~': pdlang does not lower it yet
 - `tabwrite~` (`tabwrite~ p145t`): refused: `tabwrite~` (object 4): signal-rate table objects are not lowered by pdlang: hvcc's `tabwrite~` writes its table from the signal loop at run time (a `bang` or `start` sets
 - `tabplay~` (`tabplay~ p145t`): refused: signal edge from `tabplay~` (node 4) into the control object `print` (node 6) inlet 0: control that reads a signal is outside the static loadbang schedule
-- `tabread~` (`tabread~ p145t`): refused: `tabread~` (object 4): signal-rate table objects are not lowered by pdlang: hvcc's `tabwrite~` writes its table from the signal loop at run time (a `bang` or `start` sets the
-- `tabread4~` (`tabread4~ p145t`): refused: `tabread4~` (object 4): signal-rate table objects are not lowered by pdlang: hvcc's `tabwrite~` writes its table from the signal loop at run time (a `bang` or `start` sets
 - `tabsend~` (`tabsend~ p145t`): refused: `tabsend~` (object 4): class `tabsend~` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't
 - `tabreceive~` (`tabreceive~ p145t`): refused: unsupported object class 'tabreceive~': pdlang does not lower it yet
 - `tabread4` (`tabread4 p145t`): refused: `tabread4` (object 4): is not a supported control target
