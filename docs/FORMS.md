@@ -246,11 +246,11 @@ Objects Pd creates: 317 rows (32 aliases, 53 subcommand forms, 11 `extra/` objec
 | fed inlets | hvcc | 135 | 154 | 28 | 0 |
 | fed inlets | libpd | 136 | 153 | 28 | 0 |
 | fed inlets | pdlang | 136 | 153 | 28 | 0 |
-| args | hvcc | 154 | 135 | 28 | 0 |
-| args | libpd | 157 | 132 | 28 | 0 |
-| args | pdlang | 157 | 132 | 28 | 0 |
+| args | hvcc | 160 | 129 | 28 | 0 |
+| args | libpd | 163 | 126 | 28 | 0 |
+| args | pdlang | 163 | 126 | 28 | 0 |
 
-Class gaps (libpd mode lowers neither probe): 154 of 317 created rows.
+Class gaps (libpd mode lowers neither probe): 148 of 317 created rows.
 
 | object | alias of | kind | in | out | hvcc | FORMS batch | Parser `full`? | hvcc mode | libpd mode | pdlang mode | args box | args hvcc | args libpd | args pdlang | class gap |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -258,23 +258,23 @@ Class gaps (libpd mode lowers neither probe): 154 of 317 created rows.
 | `page` | pd | control | - | - | no |  |  | unknown | unknown | unknown | `page` | unknown | unknown | unknown | yes |
 | `declare` |  | control | - | - | yes |  |  | lowered | lowered | lowered | `declare` | lowered | lowered | lowered | no |
 | `savestate` |  | control | c | cc | no |  |  | unknown | unknown | unknown | `savestate` | unknown | unknown | unknown | yes |
-| `bng` |  | GUI | c | c | yes | 15 | no | lowered | lowered | lowered | `bng` | lowered | lowered | lowered | no |
+| `bng` |  | GUI | c | c | yes | 15 | no | lowered | lowered | lowered | `bng 19 250 50 0 empty empty empty 0 -10 0 12 #fcfcfc #000000 #000000` | lowered | lowered | lowered | no |
 | `cnv` |  | GUI | - | - | yes | 16 | yes | lowered | lowered | lowered | `cnv` | lowered | lowered | lowered | no |
 | `my_canvas` | cnv | GUI | - | - | no | 16 | yes | unknown | unknown | unknown | `my_canvas` | unknown | unknown | unknown | yes |
-| `nbx` |  | GUI | c | c | yes | 15 | no | refused | refused | refused | `nbx` | refused | refused | refused | yes |
+| `nbx` |  | GUI | c | c | yes | 15 | no | refused | refused | refused | `nbx 5 14 -1e+37 1e+37 0 0 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 0 256` | lowered | lowered | lowered | no |
 | `my_numbox` | nbx | GUI | c | c | no | 15 | no | unknown | unknown | unknown | `my_numbox` | unknown | unknown | unknown | yes |
-| `hradio` |  | GUI | c | c | yes | 16 | no | refused | refused | refused | `hradio` | refused | refused | refused | yes |
-| `vradio` |  | GUI | c | c | yes | 16 | no | refused | refused | refused | `vradio` | refused | refused | refused | yes |
+| `hradio` |  | GUI | c | c | yes | 16 | no | refused | refused | refused | `hradio 15 1 0 8 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 0` | lowered | lowered | lowered | no |
+| `vradio` |  | GUI | c | c | yes | 16 | no | refused | refused | refused | `vradio 15 1 0 8 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 0` | lowered | lowered | lowered | no |
 | `rdb` | hradio | GUI | c | c | no | 16 | no | unknown | unknown | unknown | `rdb` | unknown | unknown | unknown | yes |
 | `radiobut` | hradio | GUI | c | c | no | 16 | no | unknown | unknown | unknown | `radiobut` | unknown | unknown | unknown | yes |
 | `radiobutton` | hradio | GUI | c | c | no | 16 | no | unknown | unknown | unknown | `radiobutton` | unknown | unknown | unknown | yes |
 | `hdl` |  | GUI | c | c | no |  |  | unknown | unknown | unknown | `hdl` | unknown | unknown | unknown | yes |
 | `vdl` |  | GUI | c | c | no |  |  | unknown | unknown | unknown | `vdl` | unknown | unknown | unknown | yes |
-| `hsl` |  | GUI | c | c | yes | 15 | no | refused | refused | refused | `hsl` | refused | refused | refused | yes |
-| `vsl` |  | GUI | c | c | yes | 15 | no | refused | refused | refused | `vsl` | refused | refused | refused | yes |
+| `hsl` |  | GUI | c | c | yes | 15 | no | refused | refused | refused | `hsl 128 15 0 1 0 0 empty empty empty -2 -8 0 10 #c4c4fc #000000 #000000 0 1` | lowered | lowered | lowered | no |
+| `vsl` |  | GUI | c | c | yes | 15 | no | refused | refused | refused | `vsl 15 128 0 1 0 0 empty empty empty 0 -9 0 10 #fcfcfc #000000 #000000 0 1` | lowered | lowered | lowered | no |
 | `hslider` | hsl | GUI | c | c | no | 15 | no | unknown | unknown | unknown | `hslider` | unknown | unknown | unknown | yes |
 | `vslider` |  | GUI | c | c | no |  |  | unknown | unknown | unknown | `vslider` | unknown | unknown | unknown | yes |
-| `tgl` |  | GUI | c | c | yes | 15 | no | refused | refused | refused | `tgl` | refused | refused | refused | yes |
+| `tgl` |  | GUI | c | c | yes | 15 | no | refused | refused | refused | `tgl 19 0 empty empty empty 0 -10 0 12 #fcfcfc #000000 #000000 0 1` | lowered | lowered | lowered | no |
 | `toggle` | tgl | GUI | c | c | no | 15 | no | unknown | unknown | unknown | `toggle` | unknown | unknown | unknown | yes |
 | `vu` |  | GUI | cc | cc | no |  |  | refused | refused | refused | `vu` | refused | refused | refused | yes |
 | `inlet` |  | control | - | c | yes |  |  | refused | refused | refused | `pd p145w [inlet -> outlet]` | lowered | lowered | lowered | no |
@@ -590,7 +590,7 @@ Error in libpd mode (0): none.
 
 Error in pdlang mode (0): none.
 
-Class gaps (154): `page`, `savestate`, `my_canvas`, `nbx`, `my_numbox`, `hradio`, `vradio`, `rdb`, `radiobut`, `radiobutton`, `hdl`, `vdl`, `hsl`, `vsl`, `hslider`, `vslider`, `tgl`, `toggle`, `vu`, `struct`, `template`, `drawpolygon`, `drawcurve`, `filledpolygon`, `filledcurve`, `plot`, `drawtext`, `drawsymbol`, `drawnumber`, `pointer`, `vpointer`, `get`, `set`, `element`, `getsize`, `setsize`, `append`, `clone`, `trace`, `makefilename`, `fswap`, `value`, `v`, `array`, `sysexin`, `poly`, `bag`, `namecanvas`, `cputime`, `realtime`, `oscparse`, `oscformat`, `fudiparse`, `fudiformat`, `netsend`, `netreceive`, `file`, `text`, `qlist`, `textfile`, `openpanel`, `savepanel`, `key`, `keyup`, `keyname`, `pdcontrol`, `scalar`, `log~`, `tabwrite~`, `tabplay~`, `tabread~`, `tabread4~`, `tabsend~`, `tabreceive~`, `tabread4`, `vline~`, `vsnapshot~`, `fft~`, `ifft~`, `rfft~`, `rifft~`, `framp~`, `lop~`, `slop~`, `rsqrt~`, `q8_rsqrt~`, `print~`, `bang~`, `snake_in~`, `snake_out~`, `snake~`, `tabosc4~`, `soundfiler`, `readsf~`, `writesf~`, `switch~`, `samplerate~`, `libpd_receive`, `bob~`, `bonk~`, `choice`, `fiddle~`, `fiddle`, `loop~`, `lrshift~`, `pd~`, `pique`, `sigmund~`, `stdout`, `array define`, `array d`, `array size`, `array sum`, `array get`, `array set`, `array quantile`, `array random`, `array max`, `array min`, `file define`, `file handle`, `file which`, `file patchpath`, `file glob`, `file stat`, `file size`, `file isfile`, `file isdirectory`, `file mkdir`, `file delete`, `file copy`, `file move`, `file cwd`, `file split`, `file join`, `file splitext`, `file splitname`, `file isabsolute`, `file normalize`, `scalar define`, `scalar d`, `snake~ in`, `snake~ out`, `text define`, `text d`, `text get`, `text set`, `text insert`, `text delete`, `text size`, `text tolist`, `text fromlist`, `text search`, `text sequence`.
+Class gaps (148): `page`, `savestate`, `my_canvas`, `my_numbox`, `rdb`, `radiobut`, `radiobutton`, `hdl`, `vdl`, `hslider`, `vslider`, `toggle`, `vu`, `struct`, `template`, `drawpolygon`, `drawcurve`, `filledpolygon`, `filledcurve`, `plot`, `drawtext`, `drawsymbol`, `drawnumber`, `pointer`, `vpointer`, `get`, `set`, `element`, `getsize`, `setsize`, `append`, `clone`, `trace`, `makefilename`, `fswap`, `value`, `v`, `array`, `sysexin`, `poly`, `bag`, `namecanvas`, `cputime`, `realtime`, `oscparse`, `oscformat`, `fudiparse`, `fudiformat`, `netsend`, `netreceive`, `file`, `text`, `qlist`, `textfile`, `openpanel`, `savepanel`, `key`, `keyup`, `keyname`, `pdcontrol`, `scalar`, `log~`, `tabwrite~`, `tabplay~`, `tabread~`, `tabread4~`, `tabsend~`, `tabreceive~`, `tabread4`, `vline~`, `vsnapshot~`, `fft~`, `ifft~`, `rfft~`, `rifft~`, `framp~`, `lop~`, `slop~`, `rsqrt~`, `q8_rsqrt~`, `print~`, `bang~`, `snake_in~`, `snake_out~`, `snake~`, `tabosc4~`, `soundfiler`, `readsf~`, `writesf~`, `switch~`, `samplerate~`, `libpd_receive`, `bob~`, `bonk~`, `choice`, `fiddle~`, `fiddle`, `loop~`, `lrshift~`, `pd~`, `pique`, `sigmund~`, `stdout`, `array define`, `array d`, `array size`, `array sum`, `array get`, `array set`, `array quantile`, `array random`, `array max`, `array min`, `file define`, `file handle`, `file which`, `file patchpath`, `file glob`, `file stat`, `file size`, `file isfile`, `file isdirectory`, `file mkdir`, `file delete`, `file copy`, `file move`, `file cwd`, `file split`, `file join`, `file splitext`, `file splitname`, `file isabsolute`, `file normalize`, `scalar define`, `scalar d`, `snake~ in`, `snake~ out`, `text define`, `text d`, `text get`, `text set`, `text insert`, `text delete`, `text size`, `text tolist`, `text fromlist`, `text search`, `text sequence`.
 
 First refusal per object, pdlang mode (the tsv has every mode):
 
@@ -750,12 +750,6 @@ First refusal per object, pdlang mode (the tsv has every mode):
 
 First args-probe refusal per object, libpd mode (the tsv has every mode):
 
-- `nbx` (`nbx`): refused: `nbx` (object 4): runtime / host input is outside the static loadbang schedule
-- `hradio` (`hradio`): refused: `hradio` (object 4): runtime / host input is outside the static loadbang schedule
-- `vradio` (`vradio`): refused: `vradio` (object 4): runtime / host input is outside the static loadbang schedule
-- `hsl` (`hsl`): refused: `hsl` (object 4): runtime / host input is outside the static loadbang schedule
-- `vsl` (`vsl`): refused: `vsl` (object 4): runtime / host input is outside the static loadbang schedule
-- `tgl` (`tgl`): refused: `tgl` (object 4): runtime / host input is outside the static loadbang schedule
 - `vu` (`vu`): refused: `vu` (object 4): is not a supported control target
 - `struct` (`struct`): refused: `struct` (object 4): is not a supported control target
 - `drawpolygon` (`drawpolygon`): refused: `drawpolygon` (object 4): is not a supported control target
