@@ -1145,3 +1145,46 @@ and json: `harness/evidence/docs-cycle130/` (`gate-bench.log`, `bench_{pd,fm}.{l
   gap is not only K4's sample-accurate host offsets against libpd's block-quantised sends. Not diagnosed here.
 - ns/sample: pdlang mode is faster than libpd mode beyond spread on test-osc, test-14-obj-osc, d1_dac2,
   r50_07_tabread_in_queue and FMI-FMV (the bench's own comparison lines).
+
+## B111 evaluation: a block loop with block-rate control (cycle 134, a prototype, not merged)
+
+This section measures a prototype; the compiler on master is unchanged. The prototype is
+`harness/evidence/blockeval-cycle134/prototype.patch` (applies on 7dd2348b). Full evidence, every row and the
+readings are in `harness/evidence/blockeval-cycle134/RESULTS.md`.
+
+In `src/slice0/abi.rs` `emit_block_loop` (render and ctx ABI), the prototype adds an outer loop over absolute blocks
+of B = 64 samples. At a block start the outer loop delivers every due message (hvcc mode: `ts <= now + 63`; the pd
+modes: their tick rule, unchanged) and loads the message-written cells once. An inner loop runs the per-sample body
+without the delivery code, up to `min(block end, call end)`. hvcc and libpd mode are covered; pdlang mode (the K4
+sample clock) keeps master's loop.
+
+### Commands
+
+    sh harness/evidence/blockeval-cycle134/bench.sh <master worktree> <proto worktree> <scratch> <evidence dir>
+    python3 harness/evidence/blockeval-cycle134/compare.py
+    ci/container.sh run sh harness/evidence/blockeval-cycle134/mca.sh <master pdlang> <proto pdlang> <out>
+    sh harness/evidence/blockeval-cycle134/parity.sh <proto worktree> <scratch> <evidence dir>
+
+### Results (x86-64 ns/sample, min of 11 rounds; Cortex-M4 cycles: llvm-mca upper estimate of the per-sample loop)
+
+| measure | hvcc mode master -> proto | libpd mode master -> proto |
+|---|---|---|
+| sum of ns/sample, 23 rows | 573.20 -> 553.08 (-3.5%) | 1111.47 -> 1095.97 (-1.4%) |
+| FM I-V ns/sample | -5.1 / -10.7 / -8.1 / -6.4 / -12.6% | -4.2 / -7.9 / -13.2 / -1.8 / +3.8% (last two in spread) |
+| r50_07_tabread_in_queue ns/sample | 1.56 -> 2.90 (+86%) | 2.55 -> 2.32 (-9%) |
+| ACID_Groovebox, M4 cycles/sample | 928 -> 491 | 1877 -> 743 |
+| FascinationMachine II, M4 cycles/sample | 1714 -> 1638 | - |
+| thumbv7em .text, rows with control | +24..+552 B | +24..+420 B |
+| inner loop vectorises | no (calls, recurrences; M4 has no vector unit) | no |
+| output | moves: 29/250 quick-corpus rows, FM I-V, 7/45 library, 62 paramvec, 25 cyclone rows | pdref 250/250 held vs master, plibpd and fmpd as master; 2 snapshot~ unit tests fail |
+
+Rows without control are unchanged, with identical code. pdlang mode is unchanged on all 23 rows.
+
+### Recommendation
+
+Do not build B111 in every mode now. hvcc mode would list most of its control-parity rows until B113, for a
+-3.5% x86 gain, and the inner loop still does not vectorise. A libpd-mode-only block loop is the cheap part: B = 64 is
+Pd's tick and the libpd corpora are unchanged. Build it if the operator wants the speed, after the `snapshot~` timing
+and the queue capacity per block (an `env~ 0` unit test hangs) are fixed. Before relying on the Cortex-M4 gain,
+confirm it with the OWL cycle counter. The host contract: blocks start at absolute multiples of B, and a host whose
+calls are a multiple of B never makes a partial block.
