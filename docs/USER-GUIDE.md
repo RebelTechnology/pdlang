@@ -204,7 +204,7 @@ block.
 parameter 0: Freq hash=0xE16C0078 type=0 min=100 max=2000 default=440
 [@ 0.000] Freq: 440
 [@ 66.667] Freq: 880
-rendered 100 blocks of 64 frames at 48000 Hz: ctx 8320 bytes, peak L 0.250000 R 0.250000
+rendered 100 blocks of 64 frames at 48000 Hz: ctx 8336 bytes, peak L 0.250000 R 0.250000
 ```
 
 The first line is the patch's own description of its host parameter, read through the ABI. The `[@ ms] Freq: value` lines are the
@@ -225,7 +225,7 @@ built $OUT/wasm32
 parameter 0: Freq hash=0xE16C0078 type=0 min=100 max=2000 default=440
 [@ 0.000] Freq: 440
 [@ 66.667] Freq: 880
-rendered 100 blocks of 64 frames at 48000 Hz: ctx 8320 bytes, peak L 0.250000 R 0.250000
+rendered 100 blocks of 64 frames at 48000 Hz: ctx 8336 bytes, peak L 0.250000 R 0.250000
 ```
 
 ```sh gate
