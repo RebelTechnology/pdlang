@@ -27,6 +27,9 @@ and points there. Update it whenever a new pedal run or a new Cortex-M4 estimate
   `delwrite~ 5000` is about 960 KB, and pdlang reports 971,000 B. The library's 7,864 B leaves hvcc's delay buffers out.
 - Run-to-run spread: the same library build read 81/82%, 109/106%, 45/42% and 42/40% on two days. Treat differences
   of up to about 3 points as noise.
+- **CPU % is a cycle count.** OwlProgram defines `ARM_CYCLES_PER_SAMPLE = 168000000 / AUDIO_SAMPLINGRATE` (168 MHz /
+  48 kHz), so 100% is 3,500 Cortex-M4 cycles per sample and **1% is 35 cycles per sample** (operator, 2026-11-11). One
+  point of noise is about 35 cycles. Every "cycles" figure derived from a pedal % below is this conversion.
 
 **Native host (operator).** The same patch is built for native arm64 and timed in ns/frame (best of 5), with the
 parameters sent every block or only on change.
@@ -79,7 +82,8 @@ every block.
 - Every double operation in the shipped `-O2` IR was replaced by a counting call; the output was unchanged (RMS 0.1369).
 - The count was about 8 double operations per frame: per `vcf~`, 1 `f2d`, 2 `dadd`, 1 `d2f`, from Pd's tabfudge.
 - Each one is a software call on the M4. The operator estimated about 400+ cycles per frame out of a budget of about
-  3,500. This is an estimate, not a measurement.
+  3,500. This is an estimate, not a measurement. Section 4's derived 94-160 cycles per call would make it about
+  750-1,300 cycles per sample.
 - This led to B123: `vcf~`'s table index without double, built in cycles 136 and 138.
 
 **Fast-math simulation, 2026-11-10 at 7dd2348b (the LLVM path in section 1):**
@@ -157,15 +161,30 @@ from section 2.
 
 ## 4. What the pedal confirmed about the static estimates
 
-| Change (cycle) | Static estimate (section 5) | Pedal, pdlang mode, run 1 -> 2 |
-|---|---|---|
-| `vd~` in float (139) | Cloud_Delay 44 -> 0 soft-float calls per sample; loop >= 601 -> 464 cycles | Cloud_Delay 160 -> 38% |
-| `vcf~` without double (136, 138) | Jet_Engine 777 + 10 calls -> 718 cycles per sample | Jet_Engine 133 -> 47% |
-| pdlang block loop (141) | ACID_Groovebox 1140 -> 751 cycles per sample (upper estimate) | ACID_Groovebox 64 -> 41% (with 136 and 138) |
+Pedal cycles are the CPU % times 35 (section 1).
 
-The pedal drops are larger than the loop-cycle estimates alone suggest. The estimates leave out the bodies of the
-libgcc soft-double calls, which are 203 instructions for `__adddf3`. No individual change has been measured alone on
-the pedal: run 2 measured cycles 134-142 together.
+| Change (cycle) | Static estimate (section 5), cycles per sample | Pedal, pdlang mode, run 1 -> 2 | Pedal cycles per sample, run 1 -> 2 |
+|---|---|---|---|
+| `vd~` in float (139) | Cloud_Delay loop >= 601 + 44 soft-float calls -> 464, no calls | Cloud_Delay 160 -> 38% | 5,600 -> 1,330 |
+| `vcf~` without double (136, 138) | Jet_Engine 777 + 10 calls -> 718 (+ 2 `fminf`); 8 calls fewer in 136 | Jet_Engine 133 -> 47% | 4,655 -> 1,645 |
+| pdlang block loop (141) | ACID_Groovebox 1,140 -> 751 (upper estimate) | ACID_Groovebox 64 -> 41% (with 136 and 138) | 2,240 -> 1,435 |
+
+Derived from these (arithmetic on the rows above, not separate measurements):
+- **Cost of a soft-double call on the pedal.**
+  - Cloud_Delay lost 4,270 cycles per sample for 44 calls and 137 loop cycles, which is about **94 cycles per call**
+    (mostly `dadd` / `dmul` / conversions).
+  - Jet_Engine lost 3,010 cycles for 18 calls (`f2d`, `dadd`, `ddiv`, `dsub`, `d2f`) and about 67 loop cycles, which
+    is about **160 cycles per call**. Its calls include a `ddiv`.
+  - That is why soft double dominated: 44 calls at about 94 cycles is 4,100 of the 3,500-cycle budget.
+- **The static loop estimate is well below the pedal.** After run 2 the measured cycles are 2.9x the llvm-mca loop
+  figure on Cloud_Delay (1,330 vs 464), 2.3x on Jet_Engine (1,645 vs 718) and 1.9x on ACID_Groovebox (1,435 vs 751).
+  hvcc mode's ACID_Groovebox is 1.5x (39% = 1,365 vs cycle 134's 928).
+  - llvm-mca leaves out the calls it cannot see (`fminf`), memory wait states (flash, and SDRAM for large delay lines:
+    Cloud_Delay's are about 960 KB) and the wrapper's own per-sample work. Which of these makes up the gap is not
+    measured.
+  - So llvm-mca ranks changes well, but its absolute cycles undercount by about 2-3x on the pedal.
+
+No individual change has been measured alone on the pedal: run 2 measured cycles 134-142 together.
 
 ## 5. Static Cortex-M4 estimates (no hardware)
 
@@ -210,7 +229,9 @@ rows.
 3. **Fascination_III** is over 100% everywhere. pdlang mode is +13% over hvcc mode, and hvcc mode is +10 points over
    the library build. It needs a local hvcc 0.17.3 build and a soft-float count.
 4. **hvcc mode against hvcc on the device (G4)** needs local hvcc 0.17.3 builds of the run-2 patches.
-5. **Cycle counter.** No per-change pedal number exists. The `llvm-mca` estimates in section 5 should be checked
-   against the Cortex-M cycle counter before anyone relies on their size.
+5. **Per-change pedal numbers.** The pedal's CPU % is already a cycle count (1% = 35 cycles per sample, section 1),
+   but no change has been measured alone: run 2 covers cycles 134-142 together. To size the 2-3x gap between llvm-mca
+   and the pedal (section 4), measure one patch per change, or read the Cortex-M cycle counter around the patch's
+   process call.
 6. **Not yet built or measured on the pedal:** `-ffast-math` (B119, simulated only), and the `fma` split's real cost
    (D-OP5, estimated only).
