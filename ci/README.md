@@ -40,10 +40,14 @@ ci/run.sh model     # delay_model.py --emcc + control_model.py --emcc --schedule
                     # + control_timed_model.py --hvcc --emcc --mutants (cycle 44: timed control traces)
 ci/run.sh ctlvec    # NON-GATING: hvcc tests/pd/control vectors (hvcc side) + object inventory (cycle 38)
 ci/run.sh ctlvec-pdlang # GATED (also the last leg of full): pdlang print traces of 11 hvcc control tests + probes, line-exact (cycle 39; cycle 40 +7 tests, fan-out/binop probes, j1/j2, 2nd negative; cycle 41 +4 tests, c1-c4, j5/j6, 3rd negative; cycle 42 +27 tests (42), g1-g4, j7/j8, 4th negative)
+ci/run.sh ctlexpr [control_vectors.py args]
+                    # cycle 136: GATED (a leg of full, after cyclone): cargo build + control_vectors.py --suite control_expr,
+                    #   hvcc's tests/test_control_expr.py (40 of 47 run vectors; the left-out list with causes:
+                    #   harness/evidence/ctlexpr-cycle136/RESULTS.md) + p136a-d + negative n136, line-exact native + wasm, ARM links
 ```
 
 Compat modes (cycle 112, D1; rule D112): pdlang's default is `-fcompat=pdlang`. Every leg that compares pdlang
-with hvcc (the emit/link candidates, parity, sweep, sweep-err, ctlvec-pdlang, cyclone, midivec, paramvec, fm,
+with hvcc (the emit/link candidates, parity, sweep, sweep-err, ctlvec-pdlang, cyclone, ctlexpr, midivec, paramvec, fm,
 plib, forms) passes `-fcompat=hvcc` explicitly and never relies on the default; pdcheck, the pdref gate, the plibpd gate and the fmpd gate pass
 `-fcompat=<mode>` for each mode of `PDREF_GATE_MODES`. The `example` leg compiles with the default, as a user
 would, and compares pdlang with pdlang. The list of pinned call sites: harness/evidence/defaultflip-cycle112/.
