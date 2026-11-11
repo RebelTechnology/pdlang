@@ -107,7 +107,8 @@ References and parity:
 
 Tests, probes and evidence:
 - "A test fails on the old code" is checked in a detached worktree of the parent commit (`git worktree add --detach <dir> <parent>`,
-  `git worktree remove` afterwards), never by editing and reverting in place.
+  `git worktree remove` afterwards), never by editing and reverting in place. When the test touches a struct field the change
+  adds, apply only the test-side diff there, with the new field removed by hand (`harness/evidence/vdfloat-cycle139/parent-tests.diff`).
 - Unit-test modules are declared in `src/slice0.rs` / `src/control.rs` (shared files): a change that does not own them declares
   its test module from a file it owns (e.g. `src/slice0/delay.rs` declares the tests in `src/slice0/delay/`).
 - An evidence runner that writes into its own evidence dir is not re-run by a later change: call the underlying runner with
