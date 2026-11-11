@@ -434,7 +434,7 @@ full () {
   plib_gate_run "$BIN"
   forms_gate_run "$BIN"
   vanilla_inv_run "$BIN"
-  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB, and the driven OWL library patches (plibpd) keep every passing row, line-exact trace and compiling row of harness/baselines/plibpd-<mode>.json, and FascinationMachine I-V vs libpd (fmpd) keep harness/baselines/fmpd-<mode>.json (rows >= 90 dB stay >= 90 dB, listed rows >= 80 dB); pdlang print traces line-exact; cyclone signal traces line-exact; control expr traces line-exact; expr~ traces vs libpd keep harness/baselines/sigexpr-pd-<mode>.txt; fexpr~ traces vs libpd keep harness/baselines/fexpr-pd-<mode>.txt; MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc; FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc; passing form rows match; every box vanilla Pd 0.56-5 creates keeps its per-mode pdlang result in harness/forms/vanilla-0.56-5.tsv)"
+  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB, and the driven OWL library patches (plibpd) keep every passing row, line-exact trace and compiling row of harness/baselines/plibpd-<mode>.json, and FascinationMachine I-V vs libpd (fmpd) keep harness/baselines/fmpd-<mode>.json (rows >= 90 dB stay >= 90 dB, listed rows >= 80 dB); pdlang print traces line-exact; cyclone signal traces line-exact; control expr traces line-exact; expr~ traces vs libpd keep harness/baselines/sigexpr-pd-<mode>.txt; control expr (ctlexpr-pd) and tapped expr~ (sigexpr-pd) audio vs libpd keep harness/baselines/<leg>-audio-<mode>.txt; fexpr~ traces vs libpd keep harness/baselines/fexpr-pd-<mode>.txt and fexpr~ audio is inf dB vs libpd; MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc; FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc; passing form rows match; every box vanilla Pd 0.56-5 creates keeps its per-mode pdlang result in harness/forms/vanilla-0.56-5.tsv)"
 }
 
 # bench tier: MEASUREMENT (cycle 5). Not a pass/fail gate.
@@ -1245,6 +1245,47 @@ sigexpr () {
   say "sigexpr tier: PASS"
 }
 
+# expr_audio_check (cycle 145, w2-exprlegaudio, G5 judge 144): a row's audio vs libpd, as plibpd.py prints it (its dB
+# column: the worst channel's snr, `-` when silent on both sides), against the leg's audio list
+# harness/baselines/<leg>-audio-<mode>.txt, one `<row> silent|inf|<dB> [cause]` line per row (`#` comments). `silent`
+# and `inf` rows must stay so; a `<dB>` row fails below 90 dB if it was >= 90, else below <dB> - 0.1 (plibpd's TOL_DB).
+# A row plibpd ran without a trace (error / refused: its trace column `-`) keeps the trace list's handling and is
+# skipped here; an unlisted or missing row fails. Prints the counts, then exit 1 on a failure.
+# $1 = leg, $2 = mode, $3 = plibpd log, $4 = rows file (a row is named by its .pd's folder), $5 = audio list.
+expr_audio_check () {
+  local r
+  : > "$3.names"
+  while read -r r; do basename "$(dirname "$r")" >> "$3.names"; done < "$4"
+  awk -v leg="$1" -v mode="$2" -v list="$5" -v names="$3.names" '
+    BEGIN {
+      while ((getline l < list) > 0) { sub(/#.*/, "", l); if (split(l, f, " ") >= 2) held[f[1]] = f[2] }
+      while ((getline l < names) > 0) { order[++m] = l; want[l] = 1 }
+    }
+    ($1 in want) && NF >= 4 && !($1 in seen) { seen[$1] = 1; db[$1] = $2; st[$1] = $3; tr[$1] = $4 }
+    END {
+      bad = 0; ninf = 0; nsil = 0; nlow = 0; nerr = 0
+      for (i = 1; i <= m; i++) {
+        r = order[i]
+        if (!(r in seen)) { print leg " audio (" mode "): MISSING " r; bad++; continue }
+        if (!(r in held)) { print leg " audio (" mode "): UNLISTED " r " " db[r] " " st[r]; bad++; continue }
+        if (tr[r] == "-") { nerr++; continue }
+        h = held[r]; c = (db[r] == "-" && st[r] == "silent") ? "silent" : db[r]
+        if (c == "inf") ninf++; else if (c == "silent") nsil++; else nlow++
+        if (h == "silent" || h == "inf") { ok = (c == h) }
+        else if (c == "silent" || c !~ /^-?[0-9.]+$|^inf$/) { ok = 0 }
+        else if (c == "inf") { ok = 1 }
+        else { ok = (h + 0 >= 90) ? (c + 0 >= 90) : (c + 0 >= h - 0.1) }
+        if (!ok) { print leg " audio (" mode "): FELL " r ": held " h ", now " c; bad++ }
+        else if (h != "silent" && h != "inf" && (c == "inf" || c + 0 > h + 0.1)) print leg " audio (" mode "): improved " r ": held " h ", now " c
+      }
+      print leg " (" mode "): rows inf dB (audio) vs libpd: " ninf " of " m
+      print leg " (" mode "): rows silent on both sides (audio): " nsil " of " m
+      print leg " (" mode "): rows audible below inf dB (audio), each held at its listed dB: " nlow " of " m
+      print leg " (" mode "): rows in error / refused (the trace list handles them): " nerr " of " m
+      exit (bad > 0)
+    }' "$3"
+}
+
 # ctlexpr-pd (cycle 139, w1-pdctlexpr, D4 step 4a): control `expr` in libpd / pdlang mode vs vanilla Pd, GATED, a leg
 # of `full` (after sigexpr). hvcc's 47 tests/pd/control_expr patches (48 test methods, 47 run) and the p139 probes
 # (harness/evidence/pdctlexpr-cycle139/probes) through harness/plibpd.py's print-trace compare (libpd 0.56-5 vs
@@ -1252,6 +1293,8 @@ sigexpr () {
 # harness/baselines/ctlexpr-pd-<mode>.txt differs, a row errors, or a row is unlisted / missing (plibpd --trace-list).
 # Cycle 143 (w2-exprpddb, D116): a row listed `value` must be >= 90 dB by plibpd's by-value trace compare (Pd's console
 # posts reported, not compared); this leg, sigexpr-pd and fexpr-pd print a line-exact and a '>= 90 dB by value' count.
+# Cycle 145 (w2-exprlegaudio): FAILS when a row's audio vs libpd is not what harness/baselines/ctlexpr-pd-audio-<mode>.txt
+# holds (expr_audio_check); control expr has no signal output, so every row is held silent on both sides.
 CTLEXPR_PD_PROBES="$HARNESS/evidence/pdctlexpr-cycle139/probes"
 ctlexpr_pd_run () {  # $1 = pdlang binary
   local bin="$1" t0 rc mode w rows f s n nx nv
@@ -1284,9 +1327,12 @@ ctlexpr_pd_run () {  # $1 = pdlang binary
     echo "ctlexpr-pd ($mode): hvcc control_expr vectors >= 90 dB by value vs libpd: $nv of 48 (47 run)"
     [ $rc -eq 0 ] || { grep -E "^plibpd trace list .*(UNLISTED|ERROR|REFUSED|TRACE|VALUE|MISSING)" "$w/plibpd.log"; \
       fail "ctlexpr-pd ($mode): a listed line-exact trace differs, a listed value row is below 90 dB by value, a row errors or is unlisted (rc=$rc, $w/plibpd.log)"; }
+    # Cycle 145 (w2-exprlegaudio): each row's audio vs libpd as held in harness/baselines/ctlexpr-pd-audio-<mode>.txt.
+    expr_audio_check ctlexpr-pd "$mode" "$w/plibpd.log" "$rows" "${CTLEXPR_PD_AUDIO:-$HARNESS/baselines/ctlexpr-pd-audio-$mode.txt}" \
+      || fail "ctlexpr-pd ($mode): a row's audio vs libpd is not what harness/baselines/ctlexpr-pd-audio-$mode.txt holds, or a row is unlisted / missing there ($w/plibpd.log)"
   done
   echo "ctlexpr-pd wall time: $(( $(date +%s) - t0 )) s"
-  echo "ctlexpr-pd: PASS (every listed line-exact row line-exact and every listed value row >= 90 dB by value vs libpd in libpd and pdlang mode, no row in error)"
+  echo "ctlexpr-pd: PASS (every listed line-exact row line-exact and every listed value row >= 90 dB by value vs libpd in libpd and pdlang mode, no row in error, every row's audio vs libpd as harness/baselines/ctlexpr-pd-audio-<mode>.txt holds it)"
 }
 
 ctlexpr_pd () {
@@ -1309,7 +1355,12 @@ ctlexpr_pd () {
 # line-exact in harness/baselines/sigexpr-pd-<mode>.txt differs, a row errors, or a row is unlisted / missing.
 # test_signal_expr.py has 50 test methods (test_complex_expr2 commented out, test_var_types skipped: 48 run); the
 # count below is of those 48 patches (test-add.pd, which no method reads, is a row but not counted).
+# Cycle 145 (w2-exprlegaudio, G5 judge 144): no row has a dac~ (each prints snapshot~ samples), so every row was silent
+# on both sides and the audio compare proved nothing; each row's copy now gets an audio tap (harness/evidence/
+# exprleg-cycle145/tap.py: a dac~ on every top-level expr~ outlet, which changes no trace) and the leg FAILS when a
+# row's audio vs libpd is not what harness/baselines/sigexpr-pd-audio-<mode>.txt holds (expr_audio_check).
 SIGEXPR_PD_PROBES="$HARNESS/evidence/pdsigexpr-cycle141/probes"
+EXPRLEG_TAP="$HARNESS/evidence/exprleg-cycle145/tap.py"
 sigexpr_pd_run () {  # $1 = pdlang binary
   local bin="$1" t0 rc mode w rows f s n nx nv
   t0=$(date +%s)
@@ -1329,11 +1380,17 @@ sigexpr_pd_run () {  # $1 = pdlang binary
       mkdir -p "$w/rows/$s"
       cp "$f" "$w/rows/$s/$s.pd"
       cp "$src/t_delays.pd" "$src/t_delays_long.pd" "$w/rows/$s/"
+      python3 "$EXPRLEG_TAP" "$w/rows/$s/$s.pd" "$w/rows/$s/$s.pd" > /dev/null || fail "sigexpr-pd: no expr~ to tap in $s"
       echo "$w/rows/$s/$s.pd" >> "$rows"
       n=$((n + 1))
     done
     [ "$n" -eq 49 ] || fail "sigexpr-pd: $n test patches in $src (test-var-types left out), want 49"
-    for f in "$SIGEXPR_PD_PROBES"/*/*.pd; do echo "$f" >> "$rows"; done
+    for f in "$SIGEXPR_PD_PROBES"/*/*.pd; do
+      s=$(basename "$f" .pd)
+      mkdir -p "$w/rows/$s"
+      python3 "$EXPRLEG_TAP" "$f" "$w/rows/$s/$s.pd" > /dev/null || fail "sigexpr-pd: no expr~ to tap in $s"
+      echo "$w/rows/$s/$s.pd" >> "$rows"
+    done
     say "sigexpr-pd ($mode): harness/plibpd.py --trace-list harness/baselines/sigexpr-pd-$mode.txt (49 hvcc signal_expr patches + p141 probes)"
     python3 "$HARNESS/plibpd.py" --mode "$mode" --bin "$bin" --rows "$rows" --work "$w/work" --jobs 8 \
       --trace-list "$HARNESS/baselines/sigexpr-pd-$mode.txt" > "$w/plibpd.log" 2>&1
@@ -1345,9 +1402,12 @@ sigexpr_pd_run () {  # $1 = pdlang binary
     echo "sigexpr-pd ($mode): hvcc signal_expr vectors >= 90 dB by value vs libpd: $nv of 50 (48 run)"
     [ $rc -eq 0 ] || { grep -E "^plibpd trace list .*(UNLISTED|ERROR|REFUSED|TRACE|VALUE|MISSING)" "$w/plibpd.log"; \
       fail "sigexpr-pd ($mode): a listed line-exact trace differs, a listed value row is below 90 dB by value, a row errors or is unlisted (rc=$rc, $w/plibpd.log)"; }
+    # Cycle 145 (w2-exprlegaudio): each row's tapped audio vs libpd as held in harness/baselines/sigexpr-pd-audio-<mode>.txt.
+    expr_audio_check sigexpr-pd "$mode" "$w/plibpd.log" "$rows" "${SIGEXPR_PD_AUDIO:-$HARNESS/baselines/sigexpr-pd-audio-$mode.txt}" \
+      || fail "sigexpr-pd ($mode): a row's audio vs libpd is not what harness/baselines/sigexpr-pd-audio-$mode.txt holds, or a row is unlisted / missing there ($w/plibpd.log)"
   done
   echo "sigexpr-pd wall time: $(( $(date +%s) - t0 )) s"
-  echo "sigexpr-pd: PASS (every listed line-exact row line-exact and every listed value row >= 90 dB by value vs libpd in libpd and pdlang mode, no row in error)"
+  echo "sigexpr-pd: PASS (every listed line-exact row line-exact and every listed value row >= 90 dB by value vs libpd in libpd and pdlang mode, no row in error, every row's tapped audio vs libpd as harness/baselines/sigexpr-pd-audio-<mode>.txt holds it)"
 }
 
 sigexpr_pd () {
