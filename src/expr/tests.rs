@@ -16,16 +16,16 @@ fn p(s: &str, prof: Profile) -> Result<ExprBox, ExprError> {
 
 fn sx(s: &str, prof: Profile) -> String {
     let b = p(s, prof).unwrap_or_else(|e| panic!("{:?} on {:?}", e, s));
-    b.exprs
-        .iter()
-        .map(Ex::sexp)
-        .collect::<Vec<_>>()
-        .join(" ; ")
+    b.exprs.iter().map(Ex::sexp).collect::<Vec<_>>().join(" ; ")
 }
 
 fn perr(s: &str, prof: Profile) -> ExprError {
     match p(s, prof) {
-        Ok(b) => panic!("{:?} parsed: {:?}", s, b.exprs.iter().map(Ex::sexp).collect::<Vec<_>>()),
+        Ok(b) => panic!(
+            "{:?} parsed: {:?}",
+            s,
+            b.exprs.iter().map(Ex::sexp).collect::<Vec<_>>()
+        ),
         Err(e) => e,
     }
 }
@@ -123,7 +123,10 @@ fn a_lt_b_le_c_differs_between_the_profiles() {
 fn every_function_name_parses_with_its_arity_and_refuses_another() {
     assert_eq!(FUNCS.len(), 47);
     for (f, n) in FUNCS {
-        let args = (1..=*n).map(|k| format!("$f{}", k)).collect::<Vec<_>>().join(" \\, ");
+        let args = (1..=*n)
+            .map(|k| format!("$f{}", k))
+            .collect::<Vec<_>>()
+            .join(" \\, ");
         for prof in [C, H] {
             let b = p(&format!("{}({})", f, args), prof).unwrap();
             assert_eq!(b.inlets, *n);
@@ -181,13 +184,23 @@ fn variables_set_the_inlet_count_and_the_feature_gates_name_the_construct() {
         ("1 + $x1", H, "`$x` / `$y`", Loc { atom: 2, off: 0 }),
         ("$y1", H, "`$x` / `$y`", Loc { atom: 0, off: 0 }),
         ("$v1", C, "`$v` (signal) variables", Loc { atom: 0, off: 0 }),
-        ("1+tab[2]", C, "the table read `tab[...]`", Loc { atom: 0, off: 2 }),
+        (
+            "1+tab[2]",
+            C,
+            "the table read `tab[...]`",
+            Loc { atom: 0, off: 2 },
+        ),
         ("$f1[2]", C, "indexing a variable", Loc { atom: 0, off: 3 }),
         ("$f1 = 2", C, "the store `=`", Loc { atom: 1, off: 0 }),
         ("\"a\"", C, "strings", Loc { atom: 0, off: 0 }),
         ("$f101", C, "more than hvcc's 100", Loc { atom: 0, off: 0 }),
         ("$f0", C, "inlet number 1 or more", Loc { atom: 0, off: 0 }),
-        ("$q1", C, "`$` must start a variable", Loc { atom: 0, off: 0 }),
+        (
+            "$q1",
+            C,
+            "`$` must start a variable",
+            Loc { atom: 0, off: 0 },
+        ),
     ];
     for (s, prof, want, loc) in cases {
         let e = perr(s, *prof);
@@ -199,16 +212,44 @@ fn variables_set_the_inlet_count_and_the_feature_gates_name_the_construct() {
 #[test]
 fn every_syntax_error_class_has_its_position() {
     let cases: &[(&str, &str, Loc)] = &[
-        ("atan2($f1 \\, 2", "expected `)` to close the call to `atan2`", Loc { atom: 2, off: 1 }),
-        ("($f1 + 2", "expected `)` to close the group", Loc { atom: 2, off: 1 }),
-        ("$f1 +", "expected an operand, found the end", Loc { atom: 1, off: 1 }),
-        ("$f1 2", "expected an operator, found `2`", Loc { atom: 1, off: 0 }),
+        (
+            "atan2($f1 \\, 2",
+            "expected `)` to close the call to `atan2`",
+            Loc { atom: 2, off: 1 },
+        ),
+        (
+            "($f1 + 2",
+            "expected `)` to close the group",
+            Loc { atom: 2, off: 1 },
+        ),
+        (
+            "$f1 +",
+            "expected an operand, found the end",
+            Loc { atom: 1, off: 1 },
+        ),
+        (
+            "$f1 2",
+            "expected an operator, found `2`",
+            Loc { atom: 1, off: 0 },
+        ),
         ("$f1 )", "a `)` with no `(`", Loc { atom: 1, off: 0 }),
-        ("$f1 \\, 2", "outside a function call", Loc { atom: 1, off: 0 }),
-        ("$f1 ? 1 : 2", "`?:` is not supported", Loc { atom: 1, off: 0 }),
+        (
+            "$f1 \\, 2",
+            "outside a function call",
+            Loc { atom: 1, off: 0 },
+        ),
+        (
+            "$f1 ? 1 : 2",
+            "`?:` is not supported",
+            Loc { atom: 1, off: 0 },
+        ),
         ("$f1 @ 2", "the character `@`", Loc { atom: 1, off: 0 }),
         ("pi * 2", "a bare symbol", Loc { atom: 0, off: 0 }),
-        ("$f1 \\; \\; 2", "an empty expression between", Loc { atom: 2, off: 0 }),
+        (
+            "$f1 \\; \\; 2",
+            "an empty expression between",
+            Loc { atom: 2, off: 0 },
+        ),
         ("$f1 \\q", "the escape `\\q`", Loc { atom: 1, off: 0 }),
     ];
     for (s, want, loc) in cases {
@@ -283,14 +324,20 @@ fn ferr(s: &str, args: &[f32]) -> String {
 fn c_typing_int_float_and_double() {
     assert_eq!(ev("$i1 / 2", &[7.9]).unwrap(), CVal::I(3));
     assert_eq!(ev("$f1 / 2", &[7.0]).unwrap(), CVal::F(3.5));
-    assert_eq!(ev("$f1 * 2.3", &[1.0]).unwrap(), CVal::D(1.0f32 as f64 * 2.3));
+    assert_eq!(
+        ev("$f1 * 2.3", &[1.0]).unwrap(),
+        CVal::D(1.0f32 as f64 * 2.3)
+    );
     assert_eq!(ev("7 % 3", &[]).unwrap(), CVal::I(1));
     assert_eq!(ev("-7 / 2", &[]).unwrap(), CVal::I(-3));
     assert_eq!(ev("-7 % 2", &[]).unwrap(), CVal::I(-1));
     assert_eq!(ev("$f1 < 2", &[1.0]).unwrap(), CVal::I(1));
     assert_eq!(ev("!$f1", &[0.0]).unwrap(), CVal::I(1));
     assert_eq!(ev("if($f1 \\, 1 \\, 2.5)", &[1.0]).unwrap(), CVal::D(1.0));
-    assert_eq!(ev("if($f1 \\, 1 \\, $f2)", &[0.0, 4.0]).unwrap(), CVal::F(4.0));
+    assert_eq!(
+        ev("if($f1 \\, 1 \\, $f2)", &[0.0, 4.0]).unwrap(),
+        CVal::F(4.0)
+    );
     assert_eq!(ev("if($f1 \\, 1 \\, 2)", &[1.0]).unwrap(), CVal::I(1));
     assert_eq!(ev("trunc($i1)", &[2.5]).unwrap(), CVal::D(2.0));
     assert_eq!(ev("trunc($f1)", &[2.5]).unwrap(), CVal::F(2.0));
@@ -313,12 +360,19 @@ fn c_typing_int_float_and_double() {
 #[test]
 fn the_hvcc_vectors_values() {
     // tests/pd/control_expr goldens (a sample).
-    assert_eq!(f("$f1+$f2-$i3", &[2.3, 3.1, 5.5]), (2.3f32 + 3.1f32) - 5.0f32);
+    assert_eq!(
+        f("$f1+$f2-$i3", &[2.3, 3.1, 5.5]),
+        (2.3f32 + 3.1f32) - 5.0f32
+    );
     assert_eq!(f("~$i1", &[5.0]), -6.0);
     assert_eq!(f("2 << $i1", &[2.0]), 8.0);
     // The golden prints 2.95233e+38: the float loop `f *= i` of expr_fact.
     let f34 = f("fact($f1)", &[34.0]);
-    assert!(((f34 as f64 - 2.95233e38) / 2.95233e38).abs() < 1e-5, "{}", f34);
+    assert!(
+        ((f34 as f64 - 2.95233e38) / 2.95233e38).abs() < 1e-5,
+        "{}",
+        f34
+    );
     let mut g = 1.0f32;
     for i in (2..=34).rev() {
         g *= i as f32;

@@ -58,8 +58,16 @@ fn three_in(expr: &str, prints: &str, connects: &str) -> String {
 
 #[test]
 fn hvcc_add_sub_and_typing_on_the_static_schedule() {
-    let one = |e: &str| prints(&pt(&three_in(e, "", "#X connect 6 0 1 0;\n"), CompatMode::Hvcc));
-    assert_eq!(one("$f1+$f2-$i3"), vec![format!("print: {}", (2.3f32 + 3.1f32) - 5.0f32)]);
+    let one = |e: &str| {
+        prints(&pt(
+            &three_in(e, "", "#X connect 6 0 1 0;\n"),
+            CompatMode::Hvcc,
+        ))
+    };
+    assert_eq!(
+        one("$f1+$f2-$i3"),
+        vec![format!("print: {}", (2.3f32 + 3.1f32) - 5.0f32)]
+    );
     // $i3 = (int) 5.5 = 5; `$i3/2` int division; `$f1*2.3` in double then (float).
     assert_eq!(one("$i3/2 + 0*$f2"), vec!["print: 2"]);
     assert_eq!(one("$f3/2 + 0*$f2"), vec!["print: 2.75"]);
@@ -165,16 +173,22 @@ fn what_the_static_fold_does_not_lower_is_refused_with_its_cause() {
     let metro = "#X obj 30 20 loadbang;\n#X obj 30 50 metro 10;\n#X obj 30 90 expr $f1 + 1;\n\
                  #X obj 30 130 print;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
     let e = refusal(&pt(metro, CompatMode::Hvcc));
-    assert!(e.contains("`expr`") && e.contains("does not lower `expr` yet"), "{}", e);
+    assert!(
+        e.contains("`expr`") && e.contains("does not lower `expr` yet"),
+        "{}",
+        e
+    );
     let q = build_queue(&pt(metro, CompatMode::Hvcc)).unwrap_err();
     assert!(q.contains(EXPR_QUEUE_REFUSAL), "{}", q);
     // Connections outside the box's inlets / outlets.
     let bad_in = "#X obj 30 20 loadbang;\n#X obj 30 90 expr $f1 + 1;\n#X obj 30 130 print;\n\
                   #X connect 0 0 1 1;\n#X connect 1 0 2 0;\n";
-    assert!(refusal(&pt(bad_in, CompatMode::Hvcc)).contains("a connection into inlet 1, but this box has 1 inlet(s)"));
+    assert!(refusal(&pt(bad_in, CompatMode::Hvcc))
+        .contains("a connection into inlet 1, but this box has 1 inlet(s)"));
     let bad_out = "#X obj 30 20 loadbang;\n#X obj 30 90 expr $f1 + 1;\n#X obj 30 130 print;\n\
                    #X connect 0 0 1 0;\n#X connect 1 1 2 0;\n";
-    assert!(refusal(&pt(bad_out, CompatMode::Hvcc)).contains("from outlet 1, but this box has 1 outlet(s)"));
+    assert!(refusal(&pt(bad_out, CompatMode::Hvcc))
+        .contains("from outlet 1, but this box has 1 outlet(s)"));
     // A parse error and a C error name the construct (and carry the atom position).
     let text = |e: &str| {
         refusal(&pt(
@@ -187,9 +201,17 @@ fn what_the_static_fold_does_not_lower_is_refused_with_its_cause() {
         ))
     };
     let e = text("$s1 + 1");
-    assert!(e.contains("`$s` (symbol / table) variables are not supported by hvcc [expr-at 0:0]"), "{}", e);
+    assert!(
+        e.contains("`$s` (symbol / table) variables are not supported by hvcc [expr-at 0:0]"),
+        "{}",
+        e
+    );
     let e = text("$f1 % 2");
-    assert!(e.contains("`%` needs int operands in C") && e.contains("[expr-at 1:0]"), "{}", e);
+    assert!(
+        e.contains("`%` needs int operands in C") && e.contains("[expr-at 1:0]"),
+        "{}",
+        e
+    );
     let e = text("1 / $i1");
     assert!(e.contains("divides by zero"), "{}", e);
     // An empty box.
@@ -205,4 +227,18 @@ fn the_pdparse_front_end_rebuilds_the_atoms_from_the_args() {
     ))
     .unwrap();
     assert_eq!(prints(&p), vec!["print: 3"]);
+}
+
+#[test]
+fn the_class_check_takes_a_valid_unconnected_expr_and_refuses_a_bad_one() {
+    let sig = "#X obj 10 10 osc~ 440;\n#X obj 10 50 dac~;\n";
+    let conn = "#X connect 0 0 1 0;\n#X connect 0 0 1 1;\n";
+    let chk = |extra: &str| {
+        check_lowered_classes(&pt(&format!("{}{}{}", sig, extra, conn), CompatMode::Hvcc))
+    };
+    assert!(chk("#X obj 100 100 expr $f1+1;\n").is_ok());
+    let e = chk("#X obj 100 100 expr ~$f1;\n").unwrap_err();
+    assert!(e.contains("`~` needs int operands in C"), "{}", e);
+    let e = chk("#X obj 100 100 expr sin($f1;\n").unwrap_err();
+    assert!(e.contains("expected `)`"), "{}", e);
 }

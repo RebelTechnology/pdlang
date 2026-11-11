@@ -138,8 +138,12 @@ fn err(e: &Ex, msg: impl Into<String>) -> ExprError {
 /// (an int-only operator on a float operand).
 pub fn ty(e: &Ex) -> Result<CTy, ExprError> {
     Ok(match e {
-        Ex::Num { lit: Lit::Int(_), .. } => CTy::I,
-        Ex::Num { lit: Lit::Dbl(_), .. } => CTy::D,
+        Ex::Num {
+            lit: Lit::Int(_), ..
+        } => CTy::I,
+        Ex::Num {
+            lit: Lit::Dbl(_), ..
+        } => CTy::D,
         Ex::Var { kind, .. } => match kind {
             VarKind::F => CTy::F,
             VarKind::I => CTy::I,
@@ -228,10 +232,7 @@ fn c_int(e: &Ex, v: CVal, what: &str) -> Result<i32, ExprError> {
 fn overflow(e: &Ex, op: &str, a: i32, b: i32) -> ExprError {
     err(
         e,
-        format!(
-            "the int `{} {} {}` overflows: undefined in C",
-            a, op, b
-        ),
+        format!("the int `{} {} {}` overflows: undefined in C", a, op, b),
     )
 }
 
@@ -239,8 +240,12 @@ fn overflow(e: &Ex, op: &str, a: i32, b: i32) -> ExprError {
 /// `ControlExpr::args`).
 pub fn eval(e: &Ex, args: &[f32]) -> Result<CVal, ExprError> {
     Ok(match e {
-        Ex::Num { lit: Lit::Int(i), .. } => CVal::I(*i),
-        Ex::Num { lit: Lit::Dbl(d), .. } => CVal::D(*d),
+        Ex::Num {
+            lit: Lit::Int(i), ..
+        } => CVal::I(*i),
+        Ex::Num {
+            lit: Lit::Dbl(d), ..
+        } => CVal::D(*d),
         Ex::Var { kind, n, .. } => {
             let v = args.get(*n as usize - 1).copied().unwrap_or(0.0);
             match kind {
@@ -312,7 +317,11 @@ fn bin(e: &Ex, op: BinOp, l: &Ex, r: &Ex, args: &[f32]) -> Result<CVal, ExprErro
                     if y == 0 {
                         return Err(err(
                             e,
-                            format!("the int `{} {} 0` divides by zero: undefined in C", x, op.text()),
+                            format!(
+                                "the int `{} {} 0` divides by zero: undefined in C",
+                                x,
+                                op.text()
+                            ),
                         ));
                     }
                     if op == Div {
@@ -417,7 +426,11 @@ fn call(e: &Ex, f: &str, xs: &[Ex], args: &[f32]) -> Result<CVal, ExprError> {
             "float" => fa,
             "trunc" | "nearbyint" => {
                 return Ok(match a {
-                    CVal::F(x) => CVal::F(if f == "trunc" { truncf(x) } else { nearbyintf(x) }),
+                    CVal::F(x) => CVal::F(if f == "trunc" {
+                        truncf(x)
+                    } else {
+                        nearbyintf(x)
+                    }),
                     v => {
                         let d = v.to_f64();
                         CVal::D(if f == "trunc" { trunc(d) } else { nearbyint(d) })

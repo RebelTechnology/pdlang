@@ -271,8 +271,12 @@ impl Ex {
     /// Fully parenthesised text (the tests' associativity probe).
     pub fn sexp(&self) -> String {
         match self {
-            Ex::Num { lit: Lit::Int(i), .. } => i.to_string(),
-            Ex::Num { lit: Lit::Dbl(d), .. } => format!("{:?}", d),
+            Ex::Num {
+                lit: Lit::Int(i), ..
+            } => i.to_string(),
+            Ex::Num {
+                lit: Lit::Dbl(d), ..
+            } => format!("{:?}", d),
             Ex::Var { kind, n, .. } => format!("${}{}", kind.letter(), n),
             Ex::Un { op, e, .. } => {
                 let o = match op {
@@ -492,21 +496,20 @@ fn lex(atoms: &[String], profile: Profile) -> Result<Vec<(Tok, Loc)>, ExprError>
                 i = j;
             }
             '$' => {
-                let k = match at(j) {
-                    Some('f') => VarKind::F,
-                    Some('i') => VarKind::I,
-                    Some('s') => VarKind::S,
-                    Some('v') => VarKind::V,
-                    Some('x') => VarKind::X,
-                    Some('y') => VarKind::Y,
-                    _ => {
-                        return Err(ExprError::at(
+                let k =
+                    match at(j) {
+                        Some('f') => VarKind::F,
+                        Some('i') => VarKind::I,
+                        Some('s') => VarKind::S,
+                        Some('v') => VarKind::V,
+                        Some('x') => VarKind::X,
+                        Some('y') => VarKind::Y,
+                        _ => return Err(ExprError::at(
                             loc,
                             "`$` must start a variable `$f`, `$i`, `$s`, `$v`, `$x` or `$y` and \
                              its inlet number",
-                        ))
-                    }
-                };
+                        )),
+                    };
                 let mut e = j + 1;
                 while at(e).is_some_and(|d| d.is_ascii_digit()) {
                     e += 1;
@@ -532,12 +535,10 @@ fn lex(atoms: &[String], profile: Profile) -> Result<Vec<(Tok, Loc)>, ExprError>
                 let mut e = i;
                 while let Some(x) = at(e) {
                     let prev = if e > i { at(e - 1) } else { None };
-                    if x.is_ascii_alphanumeric() || x == '_' || x == '.' {
-                        e += 1;
-                    } else if (x == '+' || x == '-')
+                    let sign = (x == '+' || x == '-')
                         && matches!(prev, Some('e' | 'E'))
-                        && !cs[i..e].iter().any(|y| y.0 == 'x' || y.0 == 'X')
-                    {
+                        && !cs[i..e].iter().any(|y| y.0 == 'x' || y.0 == 'X');
+                    if x.is_ascii_alphanumeric() || x == '_' || x == '.' || sign {
                         e += 1;
                     } else {
                         break;
@@ -830,12 +831,7 @@ impl<'t> P<'t> {
                 }
                 Ex::Call { f, args, loc }
             }
-            Tok::Str => {
-                return Err(ExprError::at(
-                    loc,
-                    "strings are not supported by hvcc",
-                ))
-            }
+            Tok::Str => return Err(ExprError::at(loc, "strings are not supported by hvcc")),
             Tok::Assign => {
                 return Err(ExprError::at(
                     loc,
@@ -857,7 +853,9 @@ impl<'t> P<'t> {
 pub fn parse_box(atoms: &[String], profile: Profile) -> Result<ExprBox, ExprError> {
     let toks = lex(atoms, profile)?;
     if toks.len() == 1 {
-        return Err(ExprError::nowhere("an empty expression (hvcc: \"Empty expression\")"));
+        return Err(ExprError::nowhere(
+            "an empty expression (hvcc: \"Empty expression\")",
+        ));
     }
     let mut p = P {
         toks: &toks,

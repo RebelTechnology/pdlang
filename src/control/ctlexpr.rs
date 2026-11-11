@@ -29,7 +29,8 @@ use crate::expr::{self, cfold, ExprBox, Profile};
 mod ctlexpr_cycle136_tests;
 
 /// The refusal of an `expr` the static loadbang fold does not reach.
-pub const EXPR_STATIC_ONLY: &str = "a control `expr` is folded only at the loadbang instant of the \
+pub const EXPR_STATIC_ONLY: &str =
+    "a control `expr` is folded only at the loadbang instant of the \
      static schedule (not from a del dispatch nor on the timed schedule); the run-time control \
      queue does not lower `expr` yet";
 
@@ -117,10 +118,7 @@ impl<'a> Sim<'a> {
         }
         let b = expr_box(n)?;
         if inlet >= b.inlets {
-            return Err(cerr(
-                n,
-                &format!("expr: this box has no inlet {}", inlet),
-            ));
+            return Err(cerr(n, &format!("expr: this box has no inlet {}", inlet)));
         }
         let node = n.index;
         let args = self
@@ -176,8 +174,8 @@ impl<'a> Sim<'a> {
                 n,
                 &format!(
                     "expr: the result on outlet {} is NaN: its sign / payload is target-defined \
-                     (x86 SSE makes a negative default NaN, wasm and ARM a positive one), and a \
-                     receiver could observe it",
+                     (x86 SSE makes a negative default NaN, ARM a positive one, and glibc's and musl's \
+                     libm differ), and a receiver could observe it",
                     outlet
                 ),
             ));

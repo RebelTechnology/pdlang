@@ -549,7 +549,11 @@ mod tests {
         let p2 = pdlang::pdtree::parse_patch_file("p.pd", &src2).unwrap();
         let x2 = from_lowering(&pdlang::control::ControlPlan::build(&p2).unwrap_err(), &w2);
         assert_eq!(x2.pos, Some((3, 27)));
-        assert!(x2.message.contains("`%` needs int operands in C"), "{}", x2.message);
+        assert!(
+            x2.message.contains("`%` needs int operands in C"),
+            "{}",
+            x2.message
+        );
     }
 
     #[test]
