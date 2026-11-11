@@ -44,8 +44,9 @@ the hvcc comparisons above are made in that mode. The commands in this guide use
 * a Pure Data runtime or editor: it does not open a patch at run time and it has no GUI;
 * a replacement for vanilla Pure Data yet: the reference is hvcc, so an object or a form that hvcc does not have is not
   supported, even when vanilla Pd has it (the project's plan is to widen to vanilla Pd later);
-* a compiler for every expression object yet: the control `expr` is compiled with hvcc's C semantics (in libpd /
-  pdlang mode too, with Pd's outlet order), `expr~` in hvcc mode only, and `fexpr~` is refused;
+* a compiler for every form of the expression objects yet: in libpd / pdlang mode (the default) `expr`, `expr~` and
+  `fexpr~` follow vanilla Pd's semantics, in hvcc mode `expr` and `expr~` follow hvcc's and `fexpr~` is refused (hvcc has
+  none); symbols, tables, strings and an `fexpr~` history index that is not a constant integer are refused in every mode;
 * able to compile every patch: [OBJECTS.md](OBJECTS.md) lists what works. **A patch pdlang cannot compile is refused with an
   error that names the object and the line, and nothing is written. The project's rule is that it never produces a wrong
   output silently**: the places where pdlang's output differs from hvcc's are measured and listed under
@@ -335,15 +336,15 @@ examples/host-c/typo.pd:2:14: note: did you mean 'osc~'?
 examples/host-c/typo.pd:2:14: note: object 0 at canvas position (30, 30)
 ```
 
-An object that exists in Pure Data and that pdlang does not compile (here `fexpr~`):
+An object that exists in Pure Data and that pdlang does not compile (here `rfft~`):
 
 ```sh gate-fail
 pdlang -c examples/host-c/expr.pd -o "$OUT/expr.o"
 ```
 
 ```text gate-expect
-examples/host-c/expr.pd:3:14: error: unsupported object class 'fexpr~': pdlang does not lower it yet
-#X obj 30 70 fexpr~ $x1 * 0.5;
+examples/host-c/expr.pd:3:14: error: unsupported object class 'rfft~': pdlang does not lower it yet
+#X obj 30 70 rfft~;
              ^
 examples/host-c/expr.pd:3:14: note: object 1 at canvas position (30, 70)
 examples/host-c/expr.pd:3:14: note: see docs/OBJECTS.md for the objects pdlang compiles
@@ -398,7 +399,8 @@ hvcc's on native and on wasm32.
 
 What you cannot do yet, or that differs from what you may expect:
 
-* **Objects.** `fexpr~` is not supported, and `expr~` only in hvcc mode. Not supported either: `tabread~`,
+* **Objects.** `fexpr~` is lowered in libpd / pdlang mode only (hvcc has none), with constant integer history indices.
+  Not supported: `tabread~`,
   `tabread4~`, `tabwrite~`, `tabplay~`, `tabosc4~`, `tabhead`, `bang~`, `bitsafe~`, `lorenz~`. For many other objects only the
   tested forms compile ([OBJECTS.md](OBJECTS.md)). Patches built on features outside what hvcc supports are out of scope.
 * **Libraries.** Of the 69 patches of the OWL patch library that hvcc compiles, 45 match hvcc's output under pdlang's tests

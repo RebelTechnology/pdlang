@@ -419,3 +419,22 @@ fn undefined_c_and_build_failures_are_refused() {
     assert_eq!(f("$f1 / 0", &[1.0]), f32::INFINITY);
     assert_eq!(ty(&p("$f1 / 0", C).unwrap().exprs[0]).unwrap(), CTy::F);
 }
+
+#[test]
+fn the_pd_fexpr_profile_reads_history_variables_and_their_index() {
+    // Cycle 142 (w1-pdfexpr): `$xN[e]` / `$yN[e]` with any index expression; `$x` / `$y` alone are `$x1` / `$y1`;
+    // the control profile's ladder (`7 / 2` stays two ints for the fold).
+    let f = Profile::PdFexpr;
+    assert_eq!(sx("$x1[-1] + $y2", f), "($x1[(-1)] + $y2)");
+    assert_eq!(sx("$x[-64]*0.5 \\; $y", f), "($x1[(-64)] * 0.5) ; $y1");
+    assert_eq!(sx("$x1[-(1+1)] < 7 / 2", f), "($x1[(-(1 + 1))] < (7 / 2))");
+    assert_eq!(sx("$x2[$x1]", f).as_str(), "$x2[$x1]");
+    // `$v` is Pd's syntax error in an fexpr~; an unclosed index names its `[`.
+    assert!(perr("$v1", f).msg.contains("work only in an `expr~`"));
+    assert!(perr("$x1[-1", f).msg.contains("expected `]`"));
+    // The other profiles keep their refusals.
+    assert!(perr("$x1[-1]", Profile::PdSignal)
+        .msg
+        .contains("`$x` / `$y`"));
+    assert!(perr("$x", C).msg.contains("needs an inlet number"));
+}

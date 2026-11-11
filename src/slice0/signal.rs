@@ -116,6 +116,10 @@ pub(super) enum FilterKind {
     /// Cycle 124 (w3-pdcpole, D2): `czero_rev~` under `-fcompat=libpd` / `pdlang`: Pd 0.56-5's
     /// `sigczero_rev_perform` (no flush), the two cells of `CZero`.
     PdCZeroRev,
+    /// Cycle 142 (w1-pdfexpr, D4 step 5): a libpd / pdlang-mode `fexpr~` (`Signal::Fexpr`): one slot of
+    /// `sigexpr::FexprBox::words` words, zeroed at init: 0 = the ring position (i32), then one ring of the box's
+    /// history depth per `$x` inlet and `$y` expression it reads (f32). No constants, no flush.
+    PdFexpr,
 }
 
 /// Cycle 122 (w2-pdlop): the words of a pd-mode `lop~` / `hip~` slot: 0 = `last` (f32), 1 = the sample count in
@@ -466,6 +470,18 @@ pub(super) enum Signal {
     /// `sigexpr_out_key`. Lowered per sample by `sigexpr::eval_sig_expr` (hvcc's HV_SIMD_NONE `__hv_*_f`, hvcc mode)
     /// or, cycle 141 (w1-pdsigexpr, D4 step 4b), `sigexpr::eval_pd_sig_expr` (vanilla Pd's x_vexp, the pd modes).
     Expr(usize, Box<crate::expr::Ex>, Vec<Signal>, ExprSem),
+    /// Cycle 142 (w1-pdfexpr, D4 step 5): one outlet of a libpd / pdlang-mode `fexpr~` -- `(memo key, node index,
+    /// filter slot (`FilterKind::PdFexpr`, its rings), the outlet, the whole box, the box's inlet signals in inlet
+    /// order)`. Outlet 0 keeps the node index, outlet j >= 1 `sigexpr_out_key`; one evaluation per sample
+    /// (`sigexpr::eval_pd_fexpr`) computes every outlet and memoises the others under their keys.
+    Fexpr(
+        usize,
+        usize,
+        usize,
+        usize,
+        Box<super::sigexpr::FexprBox>,
+        Vec<Signal>,
+    ),
 }
 
 /// Cycle 141 (w1-pdsigexpr): whose `expr~` semantics a [`Signal::Expr`] carries.
@@ -810,7 +826,7 @@ impl Signal {
                 std::iter::once(&**x).chain(a.as_deref()).collect()
             }
             Signal::CFilt(_, _, _, _, _, ins) => ins.iter().flatten().collect(),
-            Signal::Expr(_, _, ins, _) => ins.iter().collect(),
+            Signal::Expr(_, _, ins, _) | Signal::Fexpr(_, _, _, _, _, ins) => ins.iter().collect(),
             Signal::Osc(..)
             | Signal::Sig(..)
             | Signal::Phasor(..)
@@ -869,6 +885,7 @@ impl Signal {
             Signal::Adc(key, _) => *key,
             Signal::VcfCoef(slot, j) => vcf_coef_key(*slot, *j),
             Signal::Expr(key, _, _, _) => *key,
+            Signal::Fexpr(key, _, _, _, _, _) => *key,
         }
     }
 }

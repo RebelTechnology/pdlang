@@ -782,6 +782,16 @@ impl FmaPlan {
                     .collect::<Result<Vec<_>, String>>()?,
                 sem,
             ),
+            Signal::Fexpr(key, ni, k, outlet, b, ins) => Signal::Fexpr(
+                key,
+                ni,
+                k,
+                outlet,
+                b,
+                ins.into_iter()
+                    .map(|s| self.apply(s))
+                    .collect::<Result<Vec<_>, String>>()?,
+            ),
             leaf @ (Signal::Osc(..)
             | Signal::Sig(..)
             | Signal::Phasor(..)

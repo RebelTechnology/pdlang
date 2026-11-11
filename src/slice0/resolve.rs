@@ -681,6 +681,17 @@ pub(super) fn resolve_edge(
             noises_order,
             srp,
         ),
+        // Cycle 142 (w1-pdfexpr, D4 step 5): vanilla Pd's fexpr~ in libpd / pdlang mode (sigexpr.rs); hvcc mode keeps
+        // the class refused (hvcc has no fexpr~).
+        "fexpr~" if patch.compat.follows_pd() => sigexpr::resolve_pd_fexpr(
+            patch,
+            src,
+            edge.src_outlet,
+            oscs_order,
+            lops_order,
+            noises_order,
+            srp,
+        ),
         "pow~" => {
             // Cycle 99 (w1-pow, quotes99 PW01-PW18): the same PdBinopObject as the other vanilla binops, so the same operand
             // shape (left inlet 0 the base, a signal; right a scalar `pow~ <k>` argument or a signal on inlet 1 -- the argument

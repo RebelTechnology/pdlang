@@ -668,6 +668,12 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
             }
             continue;
         }
+        // Cycle 142 (w1-pdfexpr, D4 step 5): libpd / pdlang mode lower `fexpr~` with vanilla Pd's semantics when
+        // `sigexpr::pd_fexpr_box` accepts it; hvcc mode keeps the class refused (hvcc has no fexpr~).
+        if n.kind == NodeKind::Object && n.name == "fexpr~" && patch.compat.follows_pd() {
+            crate::slice0::sigexpr::pd_fexpr_box(n)?;
+            continue;
+        }
         let why: String = match n.kind {
             // `text` = pd2hv's comment; `restore` = a sub-canvas box (`pd NAME` /
             // `graph`) whose contents are nodes of their own, checked one by one.

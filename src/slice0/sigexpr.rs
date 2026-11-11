@@ -32,6 +32,10 @@ mod sigexpr_cycle137_tests;
 #[cfg(test)]
 #[path = "sigexpr_pd_cycle141_tests.rs"]
 mod sigexpr_pd_cycle141_tests;
+
+#[cfg(test)]
+#[path = "fexpr_pd_cycle142_tests.rs"]
+mod fexpr_pd_cycle142_tests;
 /// The refusal of a message connection into an `expr~` inlet (hvcc mode).
 pub const EXPR_SIG_MESSAGE_REFUSAL: &str = "hvcc's expr~ has no message inlet (every `$v` / `$f` inlet is a signal \
      buffer; hvcc's C generator fails: SignalExpr has no get_C_onMessage); feed the value through `sig~`";
@@ -162,6 +166,10 @@ pub fn check_sig_expr_boxes(patch: &Patch) -> Result<(), String> {
                 ));
             }
         }
+    }
+    // Cycle 142 (w1-pdfexpr): the pd modes' fexpr~ boxes (hvcc mode keeps today's refusal of the class).
+    if patch.compat.follows_pd() {
+        check_pd_fexpr_boxes(patch)?;
     }
     Ok(())
 }
@@ -1053,6 +1061,10 @@ enum PdV<'ctx> {
 
 struct PEm<'a, 'ctx> {
     c: CEm<'a, 'ctx>,
+    /// Cycle 142 (fexpr~): a one-argument transcendental function of a FLOAT argument calls the float libm function
+    /// ([`pd_vec_float_fn`]), as x_vexp_fun.o's `FUNC_EVAL_UNARY` ET_FLT path does; `false` keeps control expr's
+    /// double path (B-OP3: control expr's and expr~'s paths do not change).
+    ff: bool,
 }
 
 impl<'a, 'ctx> PEm<'a, 'ctx> {
@@ -1374,6 +1386,9 @@ impl<'a, 'ctx> PEm<'a, 'ctx> {
             self.i64t(),
         );
         let a = vs[0];
+        if let (true, PdV::F(x), Some(fname)) = (self.ff, a, pd_vec_float_fn(f)) {
+            return PdV::F(libm_call_f32(self.c.m, b, f32t, fname, &[x]));
+        }
         let is_int = matches!(a, PdV::I(_));
         let d = || self.to_f64(a);
         let db = || self.to_f64(vs[1]);
@@ -1498,6 +1513,7 @@ pub(super) fn emit_pd_ctl_expr<'ctx>(
             b: builder,
             args,
         },
+        ff: false,
     };
     let v = em.ev(e);
     em.to_f32(v)
@@ -1880,6 +1896,7 @@ pub(super) fn eval_pd_sig_expr<'ctx>(
                 b: builder,
                 args: &[],
             },
+            ff: false,
         },
         ins,
     };
@@ -1887,4 +1904,439 @@ pub(super) fn eval_pd_sig_expr<'ctx>(
         VV::V(x) => x,
         VV::S(s) => f32t.const_float(s.to_f32() as f64),
     }
+}
+
+// ---- cycle 142 (w1-pdfexpr, D4 step 5): `fexpr~` in libpd / pdlang mode, vanilla Pd's x_vexp --------------------
+//
+// Pd 0.56-5's fexpr~ (pure-data f009fd8d; harness/evidence/pdfexpr-cycle142/RESULTS.md lists every rule with its source
+// line and probe). `expr_perform` (x_vexp_if.c:496-548) evaluates, per sample i and then per expression j in box order,
+// ONE scalar `ex_eval` (`res.ex_type = 0`: control expr's typing, an ET_INT or ET_FLT result stored as `t_float`) into
+// `exp_tmpres[j][i]`; after the block it copies the inputs, then the results, into the previous-block buffers. `$xN`
+// alone is `$xN[0]`, the current input sample (ET_XI0, x_vexp.c:1230-1240); `$yN` alone is `$yN[-1]`, expression N's
+// previous output (ET_YOM1, x_vexp.c:1241-1265); `$xN[k]` / `$yN[k]` go through `eval_sigidx` / `cal_sigidx`
+// (x_vexp.c:1668-1822): with an integer k in -64..0 (`$x`) or -64..-1 (`$y`) and Pd's 64-sample vector the value is
+// the input / output k samples back, the current block's or the previous one's (zero at start), so a continuous ring
+// of the last `depth` values is the same thing at every sample of every block. Here every history leaf `(kind, N, m)`
+// (m samples back) becomes a `$f` argument of control expr's emitter ([`PEm`]): the ring words are loaded at the
+// sample's start, the expressions computed, then the inputs and results pushed into the rings. A one-argument
+// transcendental function of a float argument calls the FLOAT libm function (x_vexp_fun.o's ET_FLT path, `cbrtf`;
+// harness/evidence/pdsigexpr-cycle141/logs/x_vexp_fun-calls.txt). Refused by name: control inlets, message
+// connections, a non-constant / fractional / out-of-range index, `$yN` above the expression count.
+
+/// Cycle 142: the refusal of a `$f` / `$i` (control) inlet of an `fexpr~` in libpd / pdlang mode.
+pub const FEXPR_PD_CONTROL_INLET: &str = "a `$f` / `$i` (control) inlet of an `fexpr~` is not built in libpd / \
+     pdlang mode yet (vanilla Pd reads the float last sent to it at each sample); feed the value through `sig~` and \
+     read it as `$x`";
+
+/// Cycle 142: the refusal of a message connection into an `fexpr~` inlet in libpd / pdlang mode.
+pub const FEXPR_PD_MESSAGE_REFUSAL: &str = "a message into an `fexpr~` inlet (its `set` / `clear` / `start` / \
+     `stop` methods, or a float into an inlet) is not built in libpd / pdlang mode; feed values through `sig~`";
+
+/// Cycle 142: the refusal of a history index that does not fold to a constant.
+pub const FEXPR_PD_INDEX_NOT_CONST: &str =
+    "an `fexpr~` history index that is not a constant (vanilla Pd evaluates \
+     it at every sample) is not built in libpd / pdlang mode; use a constant integer index";
+
+/// Cycle 142: the refusal of a fractional history index.
+pub const FEXPR_PD_INDEX_FRACTION: &str =
+    "a fractional `fexpr~` history index (vanilla Pd interpolates linearly \
+     between two samples) is not built in libpd / pdlang mode; use an integer index";
+
+/// Cycle 142: the refusal of a history index outside the range this lowering builds.
+pub const FEXPR_PD_INDEX_RANGE: &str = "an `fexpr~` history index outside -64..0 for `$x` or -64..-1 for `$y` \
+     (vanilla Pd posts to its console and reads index 0 for a later `$x`, -1 for a later `$y`, the oldest sample \
+     for an earlier one) is not built in libpd / pdlang mode";
+
+/// Cycle 142: the refusal of `$yN` with N above the box's expression count.
+pub const FEXPR_PD_Y_RANGE: &str =
+    "`$yN` above the `fexpr~`'s expression count (vanilla Pd reads 0 and posts \
+     \"not that many expr's\") is not built in libpd / pdlang mode";
+
+/// Cycle 142: the vector size whose history Pd's fexpr~ keeps (`exp_vsize`, Pd's 64-sample block).
+pub(super) const FEXPR_VSIZE: i64 = 64;
+
+/// Cycle 142: a pd-mode `fexpr~` box as this lowering builds it.
+#[derive(Clone, Debug)]
+pub struct FexprBox {
+    /// The expressions in box order, every history leaf replaced by `$f(L+1)`, `L` its index in `leaves`.
+    pub(super) exprs: Vec<Ex>,
+    /// The distinct history leaves: (`X` | `Y`, N >= 1, m = samples back: `$x` 0..=64, `$y` 1..=64).
+    pub(super) leaves: Vec<(VarKind, u32, u32)>,
+    /// The box's inlets: its largest `$xN`, at least one.
+    pub(super) inlets: usize,
+    /// Words per ring: the largest m the box reads (0: no ring).
+    pub(super) depth: usize,
+    /// The inlets (1-based) read with m >= 1, in ring order.
+    pub(super) xr: Vec<u32>,
+    /// The expressions (1-based) read as `$y`, in ring order after `xr`.
+    pub(super) yr: Vec<u32>,
+}
+
+impl FexprBox {
+    /// The words of the box's state slot: 0 = the ring position (i32, 0..depth-1), then each ring's `depth` f32s.
+    pub(super) fn words(&self) -> usize {
+        1 + self.depth * (self.xr.len() + self.yr.len())
+    }
+
+    fn ring(&self, kind: VarKind, n: u32) -> usize {
+        if kind == VarKind::X {
+            self.xr.iter().position(|&k| k == n).expect("x ring")
+        } else {
+            self.xr.len() + self.yr.iter().position(|&k| k == n).expect("y ring")
+        }
+    }
+}
+
+/// A history index's constant value (Pd's fold of the index expression), or the refusal.
+fn fexpr_index(i: &Ex) -> Result<i64, expr::ExprError> {
+    use expr::pdfold::PVal;
+    let mut vs = Vec::new();
+    i.vars(&mut vs);
+    let nc = || expr::ExprError::at(i.loc(), FEXPR_PD_INDEX_NOT_CONST);
+    if !vs.is_empty() {
+        return Err(nc());
+    }
+    match pd_scalar(i).map_err(|_| nc())? {
+        PVal::I(k) => Ok(k),
+        PVal::F(f) if !f.is_finite() => Err(expr::ExprError::at(i.loc(), FEXPR_PD_INDEX_RANGE)),
+        // eval_sigidx: `i = (int) f; rem_i = f - i`: an integral float is the integer index.
+        PVal::F(f) if f.fract() != 0.0 => {
+            Err(expr::ExprError::at(i.loc(), FEXPR_PD_INDEX_FRACTION))
+        }
+        PVal::F(f) => Ok(f as i64),
+    }
+}
+
+/// `e` with every history leaf replaced by its `$f` argument (pushed into `leaves`), and the pd-mode gate.
+fn fexpr_rewrite(
+    e: &Ex,
+    nexpr: usize,
+    leaves: &mut Vec<(VarKind, u32, u32)>,
+) -> Result<Ex, expr::ExprError> {
+    use expr::pdfold;
+    Ok(match e {
+        Ex::Var { kind, n, idx, loc } => match kind {
+            VarKind::X | VarKind::Y => {
+                let x = *kind == VarKind::X;
+                if !x && *n as usize > nexpr {
+                    return Err(expr::ExprError::at(*loc, FEXPR_PD_Y_RANGE));
+                }
+                let k = match idx {
+                    None => -(!x as i64),
+                    Some(i) => fexpr_index(i)?,
+                };
+                let hi = if x { 0 } else { -1 };
+                if k > hi || k < -FEXPR_VSIZE {
+                    let l = idx.as_ref().map(|i| i.loc()).unwrap_or(*loc);
+                    return Err(expr::ExprError::at(l, FEXPR_PD_INDEX_RANGE));
+                }
+                let leaf = (*kind, *n, (-k) as u32);
+                let li = match leaves.iter().position(|l| *l == leaf) {
+                    Some(i) => i,
+                    None => {
+                        leaves.push(leaf);
+                        leaves.len() - 1
+                    }
+                };
+                Ex::Var {
+                    kind: VarKind::F,
+                    n: li as u32 + 1,
+                    idx: None,
+                    loc: *loc,
+                }
+            }
+            VarKind::F | VarKind::I => {
+                return Err(expr::ExprError::at(*loc, FEXPR_PD_CONTROL_INLET))
+            }
+            VarKind::V => return Err(expr::ExprError::at(*loc, expr::FEXPR_NO_V)),
+            VarKind::S => return Err(expr::ExprError::at(*loc, pdfold::PD_EXPR_SYMBOL_REFUSAL)),
+        },
+        Ex::Num { .. } => e.clone(),
+        Ex::Un { op, e: x, loc } => Ex::Un {
+            op: *op,
+            e: Box::new(fexpr_rewrite(x, nexpr, leaves)?),
+            loc: *loc,
+        },
+        Ex::Bin { op, l, r, loc } => Ex::Bin {
+            op: *op,
+            l: Box::new(fexpr_rewrite(l, nexpr, leaves)?),
+            r: Box::new(fexpr_rewrite(r, nexpr, leaves)?),
+            loc: *loc,
+        },
+        Ex::Call { f, args, loc } => Ex::Call {
+            f,
+            args: args
+                .iter()
+                .map(|a| fexpr_rewrite(a, nexpr, leaves))
+                .collect::<Result<_, _>>()?,
+            loc: *loc,
+        },
+    })
+}
+
+/// Cycle 142: parse an `fexpr~` box with vanilla Pd's grammar and check what this lowering builds. `Err` = the
+/// message (an `[expr-at A:O]` marker where the parser has a position).
+pub fn pd_fexpr_box(n: &pdparse::Node) -> Result<FexprBox, String> {
+    use crate::expr::pdfold;
+    let at = |e: &expr::ExprError| {
+        format!(
+            "`fexpr~` (node {}): {}",
+            n.index,
+            e.render()
+                .replace(
+                    "on the run-time control queue for vanilla Pd's expr",
+                    "for vanilla Pd's fexpr~"
+                )
+                .replace("vanilla Pd's control expr", "vanilla Pd's fexpr~")
+        )
+    };
+    let b = expr::parse_box(&pd_atoms(n), Profile::PdFexpr)
+        .map_err(|e| at(&pdfold::pd_parse_err(e)))?;
+    let ne = b.exprs.len();
+    if ne >= 128 {
+        return Err(format!(
+            "`fexpr~` (node {}) has {} expressions: pdlang lowers at most 127",
+            n.index, ne
+        ));
+    }
+    let mut leaves = Vec::new();
+    let mut exprs = Vec::with_capacity(ne);
+    for e in &b.exprs {
+        let r = fexpr_rewrite(e, ne, &mut leaves).map_err(|e| at(&e))?;
+        pdfold::check(std::slice::from_ref(&r)).map_err(|e| at(&e))?;
+        pdfold::check_rt(&r).map_err(|e| at(&e))?;
+        exprs.push(r);
+    }
+    let mut xr: Vec<u32> = Vec::new();
+    let mut yr: Vec<u32> = Vec::new();
+    let (mut inlets, mut depth) = (1usize, 0usize);
+    for &(k, n, m) in &leaves {
+        if k == VarKind::X {
+            inlets = inlets.max(n as usize);
+        }
+        depth = depth.max(m as usize);
+        let r = if k == VarKind::X { &mut xr } else { &mut yr };
+        if m >= 1 && !r.contains(&n) {
+            r.push(n);
+        }
+    }
+    xr.sort_unstable();
+    yr.sort_unstable();
+    Ok(FexprBox {
+        exprs,
+        leaves,
+        inlets,
+        depth,
+        xr,
+        yr,
+    })
+}
+
+/// Cycle 142: the checks of every pd-mode `fexpr~` box before any lowering ([`check_sig_expr_boxes`]'s for `expr~`).
+fn check_pd_fexpr_boxes(patch: &Patch) -> Result<(), String> {
+    for n in patch
+        .nodes
+        .iter()
+        .filter(|n| n.kind == pdparse::NodeKind::Object && n.name == "fexpr~")
+    {
+        let b = pd_fexpr_box(n)?;
+        for e in &patch.edges {
+            if e.dst_node == n.index && e.dst_inlet >= b.inlets {
+                return Err(format!(
+                    "`fexpr~` (node {}) inlet {} is connected (from node {}): the box has {} inlet(s) (its largest \
+                     `$x` index)",
+                    n.index, e.dst_inlet, e.src_node, b.inlets
+                ));
+            }
+            if e.src_node == n.index && e.src_outlet >= b.exprs.len() {
+                return Err(format!(
+                    "`fexpr~` (node {}) outlet {} is connected (to node {}): the box has {} expression(s), one \
+                     outlet each",
+                    n.index,
+                    e.src_outlet,
+                    e.dst_node,
+                    b.exprs.len()
+                ));
+            }
+            if e.dst_node == n.index && is_message_source(patch, e.src_node) {
+                return Err(format!(
+                    "`fexpr~` (node {}): a message connection into inlet {} (from node {}): {}",
+                    n.index, e.dst_inlet, e.src_node, FEXPR_PD_MESSAGE_REFUSAL
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Cycle 142: resolve the value on pd-mode `fexpr~` node `src`'s outlet `outlet` (every outlet's [`Signal::Fexpr`]
+/// carries the whole box: one evaluation per sample computes all of them).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn resolve_pd_fexpr(
+    patch: &Patch,
+    src: &pdparse::Node,
+    outlet: usize,
+    oscs_order: &mut Vec<(usize, f64)>,
+    lops_order: &mut Vec<(usize, f32, FilterKind)>,
+    noises_order: &mut Vec<usize>,
+    srp: &SendRecvPlan,
+) -> Result<Signal, String> {
+    let b = pd_fexpr_box(src)?;
+    if outlet >= b.exprs.len() {
+        return Err(format!(
+            "`fexpr~` (node {}) outlet {} is connected: the box has {} expression(s), one outlet each",
+            src.index,
+            outlet,
+            b.exprs.len()
+        ));
+    }
+    if let Some(e) = patch
+        .edges
+        .iter()
+        .find(|e| e.dst_node == src.index && e.dst_inlet >= b.inlets)
+    {
+        return Err(format!(
+            "`fexpr~` (node {}) inlet {} is connected (from node {}): the box has {} inlet(s)",
+            src.index, e.dst_inlet, e.src_node, b.inlets
+        ));
+    }
+    let mut ins = Vec::with_capacity(b.inlets);
+    for i in 0..b.inlets {
+        let connected = patch
+            .edges
+            .iter()
+            .any(|e| e.dst_node == src.index && e.dst_inlet == i);
+        ins.push(if connected {
+            resolve_signal(
+                patch,
+                src.index,
+                i,
+                oscs_order,
+                lops_order,
+                noises_order,
+                srp,
+            )?
+        } else {
+            // An unconnected signal inlet reads Pd's zero vector.
+            Signal::Sig(zero_inlet_key(src.index), 0.0)
+        });
+    }
+    let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
+        Some(i) => i,
+        None => {
+            lops_order.push((src.index, 0.0, FilterKind::PdFexpr));
+            lops_order.len() - 1
+        }
+    };
+    let key = if outlet == 0 {
+        src.index
+    } else {
+        sigexpr_out_key(src.index, outlet)
+    };
+    Ok(Signal::Fexpr(
+        key,
+        src.index,
+        slot,
+        outlet,
+        Box::new(b),
+        ins,
+    ))
+}
+
+/// Cycle 142: one sample of a pd-mode `fexpr~` whose state slot is `base` ([`FexprBox::words`]), `ins[k]` inlet k+1's
+/// sample: every expression's `t_float` in box order; the rings take this sample's inputs and outputs.
+pub(super) fn eval_pd_fexpr<'ctx>(
+    b: &FexprBox,
+    base: PointerValue<'ctx>,
+    ins: &[FloatValue<'ctx>],
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+) -> Vec<FloatValue<'ctx>> {
+    let c = module.get_context();
+    let (f32t, i32t) = (c.f32_type(), c.i32_type());
+    let d = b.depth as u64;
+    let pos = (d > 0).then(|| {
+        builder
+            .build_load(i32t, base, "fx_pos")
+            .unwrap()
+            .into_int_value()
+    });
+    let word = |r: usize, at: IntValue<'ctx>| -> PointerValue<'ctx> {
+        let off = builder
+            .build_int_add(at, i32t.const_int(1 + r as u64 * d, false), "fx_off")
+            .unwrap();
+        unsafe {
+            builder
+                .build_in_bounds_gep(i32t, base, &[off], "fx_w")
+                .unwrap()
+        }
+    };
+    let mut args = Vec::with_capacity(b.leaves.len());
+    for &(k, n, m) in &b.leaves {
+        if k == VarKind::X && m == 0 {
+            args.push(ins[n as usize - 1]);
+            continue;
+        }
+        let p = pos.expect("a ring leaf has a ring");
+        // (pos - m) mod depth: the value m samples back (pos is where this sample's value goes).
+        let raw = builder
+            .build_int_sub(p, i32t.const_int(m as u64, false), "fx_raw")
+            .unwrap();
+        let neg = builder
+            .build_int_compare(IntPredicate::SLT, raw, i32t.const_zero(), "fx_neg")
+            .unwrap();
+        let wr = builder
+            .build_int_add(raw, i32t.const_int(d, false), "fx_wr")
+            .unwrap();
+        let at = builder
+            .build_select(neg, wr, raw, "fx_at")
+            .unwrap()
+            .into_int_value();
+        args.push(
+            builder
+                .build_load(f32t, word(b.ring(k, n), at), "fx_h")
+                .unwrap()
+                .into_float_value(),
+        );
+    }
+    let em = PEm {
+        c: CEm {
+            m: module,
+            b: builder,
+            args: &args,
+        },
+        ff: true,
+    };
+    let outs: Vec<FloatValue<'ctx>> = b
+        .exprs
+        .iter()
+        .map(|e| {
+            let v = em.ev(e);
+            em.to_f32(v)
+        })
+        .collect();
+    if let Some(p) = pos {
+        // expr_perform: the inputs, then the results, into the previous-block buffers.
+        for (r, &n) in b.xr.iter().enumerate() {
+            builder
+                .build_store(word(r, p), ins[n as usize - 1])
+                .unwrap();
+        }
+        for (r, &j) in b.yr.iter().enumerate() {
+            builder
+                .build_store(word(b.xr.len() + r, p), outs[j as usize - 1])
+                .unwrap();
+        }
+        let nx = builder
+            .build_int_add(p, i32t.const_int(1, false), "fx_nx")
+            .unwrap();
+        let wrap = builder
+            .build_int_compare(IntPredicate::EQ, nx, i32t.const_int(d, false), "fx_wrap")
+            .unwrap();
+        let np = builder
+            .build_select(wrap, i32t.const_zero(), nx, "fx_np")
+            .unwrap();
+        builder.build_store(base, np).unwrap();
+    }
+    outs
 }

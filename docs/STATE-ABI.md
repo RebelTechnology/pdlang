@@ -1055,6 +1055,23 @@ as written by a non-`Store`. The ctx size of a pd-mode patch with a control `lin
 cells and delays are gone); the `examples/host-c` patches have none (`docs/USER-GUIDE.md` sizes unchanged). The
 value and time arithmetic is f64 in both pd modes (thumbv7em: soft-double calls per `line` message and tick).
 
+## `fexpr~` in libpd / pdlang mode: the history rings (cycle 142, w1-pdfexpr, D4 step 5)
+
+Evidence: `harness/evidence/pdfexpr-cycle142/RESULTS.md`; design `docs/DESIGN-parser.md` §3.9. hvcc mode is unchanged
+(it refuses `fexpr~`). Each pd-mode `fexpr~` box is one filter slot (`FilterKind::PdFexpr`, cell group 2, in slot
+order with the other filters; `pdfexprI_st`) of `1 + depth * (X + Y)` words, all zeroed by `pdlang_init` (Pd's
+`expr_dsp` callocs its previous-block buffers):
+
+| word | type | content |
+|---|---|---|
+| 0 | i32 | the ring position, 0 .. depth-1: where this sample's values go |
+| 1 + r * depth + j | f32 | ring r's word j: the `$x` inlets read with an index below 0 first (inlet order), then the expressions read as `$y` (box order) |
+
+`depth` is the largest number of samples the box reads back (1 .. 64; a box that reads only `$xN` itself has depth 0
+and one word). Each sample loads the words it reads, computes every expression, stores this sample's inputs and
+results at the position and advances it (mod depth). The rings span process calls of any length: they hold samples,
+not Pd's blocks.
+
 ## libpd mode (`-fcompat=libpd`): `line~`'s block ramp (cycle 107, B105 step 3 part 3)
 
 Design: `docs/DESIGN-pd-ticks.md` rule L and "Step 3 as built"; Pd 0.56-5 `d_ctl.c:92-124, 164-193`. A `line~` on the

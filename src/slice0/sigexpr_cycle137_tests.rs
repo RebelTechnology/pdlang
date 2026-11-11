@@ -359,15 +359,21 @@ fn refusals_name_their_cause() {
     let e = refusal(&p);
     assert!(e.contains(sigexpr::EXPR_SIG_MESSAGE_REFUSAL), "{}", e);
     assert!(e.contains("inlet 1"), "{}", e);
-    // `fexpr~` stays refused in every mode with today's text.
+    // `fexpr~` stays refused in hvcc mode with today's text; cycle 142 (w1-pdfexpr) lowers it in the pd modes.
     for mode in [CompatMode::Hvcc, CompatMode::Libpd, CompatMode::Pdlang] {
         let mut p = from_text(
             "#N canvas 0 0 900 700 10;\n#X obj 20 20 sig~ 4;\n#X obj 20 100 fexpr~ $x1 * 2;\n#X obj 20 200 dac~;\n\
              #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
         );
         p.compat = mode;
-        let e = refusal(&p);
-        assert!(e.contains("is driven by `fexpr~`"), "{:?}: {}", mode, e);
+        if mode == CompatMode::Hvcc {
+            let e = refusal(&p);
+            assert!(e.contains("is driven by `fexpr~`"), "{:?}: {}", mode, e);
+        } else {
+            let ctx = Context::create();
+            build_module_from_graph(&ctx, "m", &p)
+                .unwrap_or_else(|e| panic!("{:?}: fexpr~ lowers: {}", mode, e));
+        }
     }
 }
 

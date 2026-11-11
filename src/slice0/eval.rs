@@ -320,6 +320,7 @@ pub(super) fn eval_node<'ctx>(
                 FilterKind::Samphold => {
                     unreachable!("samphold~ slots are lowered by Signal::Samphold")
                 }
+                FilterKind::PdFexpr => unreachable!("fexpr~ slots are lowered by Signal::Fexpr"),
                 FilterKind::PdLop | FilterKind::PdHip => {
                     unreachable!("pd lop~ is lowered above; pd hip~ by Signal::HipGain")
                 }
@@ -890,6 +891,24 @@ pub(super) fn eval_node<'ctx>(
                 ExprSem::Hvcc => sigexpr::eval_sig_expr(e, &vals, module, builder, f32t, i32t),
                 ExprSem::Pd => sigexpr::eval_pd_sig_expr(e, &vals, module, builder),
             }
+        }
+        Signal::Fexpr(_, ni, slot, outlet, b, ins) => {
+            // Cycle 142 (w1-pdfexpr): Pd's fexpr~ (sigexpr.rs): every inlet first, then every expression of the box
+            // for this sample; the other outlets are memoised under their own keys (as CFilt's).
+            let vals: Vec<FloatValue<'ctx>> = ins
+                .iter()
+                .map(|s| {
+                    eval_node(
+                        s, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                    )
+                })
+                .collect();
+            let outs = sigexpr::eval_pd_fexpr(b, lops[*slot].ym_ptr, &vals, module, builder);
+            for (j, v) in outs.iter().enumerate().skip(1) {
+                cache.insert(sigexpr::sigexpr_out_key(*ni, j), *v);
+            }
+            cache.insert(*ni, outs[0]);
+            outs[*outlet]
         }
         Signal::Atan2(_, left, right) => {
             // Cycle 57: hvcc __hv_atan2_f NONE = atan2f(bIn0, bIn1), the target libm's.
