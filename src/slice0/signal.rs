@@ -120,6 +120,11 @@ pub(super) enum FilterKind {
     /// `sigexpr::FexprBox::words` words, zeroed at init: 0 = the ring position (i32), then one ring of the box's
     /// history depth per `$x` inlet and `$y` expression it reads (f32). No constants, no flush.
     PdFexpr,
+    /// Cycle 147 (w2-tabwrite, D5 step 2b): the run-time copy of a libpd / pdlang-mode table a message-driven
+    /// `tabwrite~` writes (keyed by the writer's node): one slot of `eval::tabsig::TABW_BUF + n` words (the
+    /// writer's phase, its place in Pd's tick, the tick's staged writes, then the table's `n` points). Its readers
+    /// read it (`Signal::TabRead`), the writer records into it (`eval::tabsig::tabw_sample`).
+    PdTab,
 }
 
 /// Cycle 122 (w2-pdlop): the words of a pd-mode `lop~` / `hip~` slot: 0 = `last` (f32), 1 = the sample count in

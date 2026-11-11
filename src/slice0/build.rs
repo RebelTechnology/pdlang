@@ -830,6 +830,55 @@ fn build_graph_module_inner<'ctx>(
             &mut noises_order,
         )?);
     }
+    // Cycle 147 (w2-tabwrite, D5 step 2b): each libpd / pdlang-mode message-driven `tabwrite~` (a sink, resolved after
+    // every earlier tree, so no other patch's slot order changes): its table (checked: one writer, readers first in
+    // Pd's DSP order), its run-time table slot (shared with its readers) and the signal it records (none connected:
+    // Pd's scalar input, 0).
+    let mut tab_ws: Vec<TabW> = Vec::new();
+    if patch.compat.follows_pd() {
+        for n in &patch.nodes {
+            if !crate::control::q_tabw_target(patch, n) {
+                continue;
+            }
+            let data = tabsig::tabw_table(patch, n)?;
+            let slot = match lops_order
+                .iter()
+                .position(|(ni, _, k)| *ni == n.index && *k == FilterKind::PdTab)
+            {
+                Some(i) => i,
+                None => {
+                    lops_order.push((n.index, 0.0, FilterKind::PdTab));
+                    lops_order.len() - 1
+                }
+            };
+            let has_sig = patch.edges.iter().any(|e| {
+                e.dst_node == n.index
+                    && patch
+                        .node(e.src_node)
+                        .map(|s| !crate::control::tabw_ctl_src(s))
+                        .unwrap_or(false)
+            });
+            let input = if has_sig {
+                resolve_signal(
+                    patch,
+                    n.index,
+                    0,
+                    &mut oscs_order,
+                    &mut lops_order,
+                    &mut noises_order,
+                    &srp,
+                )?
+            } else {
+                Signal::Sig(zero_inlet_key(n.index), 0.0)
+            };
+            tab_ws.push(TabW {
+                node: n.index,
+                slot,
+                data,
+                input,
+            });
+        }
+    }
 
     // hvcc's fma_replacement (cycle 26, R16): rewrite the resolved trees AFTER
     // resolution, so slot interning order (and every non-fusing patch's IR) is
@@ -862,6 +911,13 @@ fn build_graph_module_inner<'ctx>(
         .into_iter()
         .map(|s| fma_plan.apply(s))
         .collect::<Result<Vec<Signal>, String>>()?;
+    let tab_ws = tab_ws
+        .into_iter()
+        .map(|mut t| {
+            t.input = fma_plan.apply(t.input)?;
+            Ok(t)
+        })
+        .collect::<Result<Vec<TabW>, String>>()?;
     let del_inputs = del_inputs
         .into_iter()
         .map(|s| s.map(|s| fma_plan.apply(s)).transpose())
@@ -1763,6 +1819,84 @@ fn build_graph_module_inner<'ctx>(
                         vc: None,
                     }
                 }
+                FilterKind::PdTab => {
+                    // Cycle 147 (w2-tabwrite): the written table's slot (eval/tabsig.rs TABW_*): zeroed (no staged
+                    // write is pending at tick 0, index 0), then the phase Pd's tabwrite~ starts with (MAX_PHASE:
+                    // not recording), the staged indices -1 and the table's points as Pd loads them. Render ABI: an
+                    // internal global (up to MAX_TABLE_LEN points), re-initialised at every call; ctx ABI: a slot.
+                    let tw = tab_ws
+                        .iter()
+                        .find(|t| t.node == lops_order[i].0)
+                        .expect("a PdTab slot has its tabwrite~ (resolved above)");
+                    let w = tabsig::TABW_BUF + tw.data.len();
+                    let base = match st.ctxp {
+                        None => {
+                            let aty = i32t.array_type(w as u32);
+                            let g = module.add_global(aty, None, &format!("pdlang_tabw{}_st", i));
+                            g.set_linkage(Linkage::Internal);
+                            g.set_initializer(&aty.const_zero());
+                            g.set_alignment(16);
+                            g.as_pointer_value()
+                        }
+                        Some(c) => st.alloc_words(&builder, c, i32t.into(), &format!("pdtabw{}_st", i), w),
+                    };
+                    builder
+                        .build_memset(
+                            base,
+                            4,
+                            module.get_context().i8_type().const_zero(),
+                            i32t.const_int(w as u64 * CTX_SLOT_BYTES, false),
+                        )
+                        .unwrap();
+                    let wp = |k: usize, nm: &str| {
+                        tabsig::tabw_word(&builder, i32t, base, i32t.const_int(k as u64, false), nm)
+                    };
+                    builder
+                        .build_store(
+                            wp(tabsig::TABW_PH, "pdtabw_ph0"),
+                            f32t.const_float(tabsig::TABW_STOPPED as f64),
+                        )
+                        .unwrap();
+                    builder
+                        .build_memset(
+                            wp(tabsig::TABW_IDX, "pdtabw_idx0"),
+                            4,
+                            module.get_context().i8_type().const_all_ones(),
+                            i32t.const_int(64 * CTX_SLOT_BYTES, false),
+                        )
+                        .unwrap();
+                    if tw.data.iter().any(|v| v.to_bits() != 0) {
+                        let ts = TabSig {
+                            interp: false,
+                            name: match patch.node(tw.node).and_then(|n| n.args.first()) {
+                                Some(pdparse::Arg::Sym(s)) => s.clone(),
+                                _ => String::new(),
+                            },
+                            data: tw.data.clone(),
+                            slot: None,
+                        };
+                        let g = tabsig::table_global(&module, f32t, &ts);
+                        builder
+                            .build_memcpy(
+                                wp(tabsig::TABW_BUF, "pdtabw_buf0"),
+                                4,
+                                g,
+                                4,
+                                i32t.const_int(tw.data.len() as u64 * CTX_SLOT_BYTES, false),
+                            )
+                            .unwrap();
+                    }
+                    FilterInstance {
+                        kind: FilterKind::PdTab,
+                        ym_ptr: base,
+                        k: None,
+                        b: zero,
+                        x1_ptr: None,
+                        g: None,
+                        bq: None,
+                        vc: None,
+                    }
+                }
             })
             .collect()
     };
@@ -2277,6 +2411,7 @@ fn build_graph_module_inner<'ctx>(
                     qsnap_order: &qsnap_order,
                     sig_qthr: &sig_qthr,
                     pd_sigctl_order: &pd_sigctl_order,
+                    tab_ws: &tab_ws,
                 },
             );
             return Ok(module);
@@ -2340,6 +2475,7 @@ fn build_graph_module_inner<'ctx>(
             qsnap_order: &qsnap_order,
             sig_qthr: &sig_qthr,
             pd_sigctl_order: &pd_sigctl_order,
+            tab_ws: &tab_ws,
         },
         out,
         block_base,

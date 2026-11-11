@@ -529,6 +529,12 @@ fn pd_canvas_sort(
     order
 }
 
+/// Cycle 147 (w2-tabwrite): a class whose outlets [`pd_dsp_order`] knows as signal-only: pdlang's signal-only classes
+/// and the pd-mode table readers `tabread~` / `tabread4~` (one signal outlet each, d_array.c).
+fn pd_order_src(s: &str) -> bool {
+    crate::control::is_signal_only_outlet_class(s) || matches!(s, "tabread~" | "tabread4~")
+}
+
 /// Cycle 115 (w1-envthr, D2): Pd 0.56-5's DSP chain order of a flat patch's `~` objects (d_ugen.c `ugen_done_graph` /
 /// `ugen_doit`, `canvas_dodsp`): the sort list runs from the LAST created object; each one with no signal connection
 /// in (a source) starts a depth-first walk; an object is scheduled when its last signal connection in is walked, and
@@ -553,7 +559,7 @@ pub(super) fn pd_dsp_order(patch: &Patch) -> Option<Vec<usize>> {
         if !s.ends_with('~') || matches!(s, "snapshot~" | "threshold~" | "env~") {
             continue;
         }
-        if !crate::control::is_signal_only_outlet_class(s) || !is_dsp(e.dst_node) {
+        if !pd_order_src(s) || !is_dsp(e.dst_node) {
             return None;
         }
         if name_of(e.dst_node) == "delread~" {
@@ -636,7 +642,7 @@ fn pd_dsp_order_nested(patch: &Patch) -> Option<Vec<usize>> {
         if !let_src && (!s.ends_with('~') || matches!(s, "snapshot~" | "threshold~" | "env~")) {
             continue;
         }
-        if (!let_src && !crate::control::is_signal_only_outlet_class(s)) || !is_dsp(e.dst_node) {
+        if (!let_src && !pd_order_src(s)) || !is_dsp(e.dst_node) {
             return None;
         }
         if name_of(e.dst_node) == "delread~" {

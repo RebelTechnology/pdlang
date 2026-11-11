@@ -73,6 +73,8 @@ pub(super) struct QSim<'a> {
     pub(super) vcf_cell: HashMap<usize, u32>,
     /// Cycle 134 (w1-pdfiltcoef): a queue-driven pd-mode `biquad~` -> its first cell (fb1 fb2 ff1 ff2 ff3).
     pub(super) biquad_cell: HashMap<usize, u32>,
+    /// Cycle 147 (w2-tabwrite): a queue-driven pd-mode `tabwrite~` -> its first cell (onset, pending command).
+    pub(super) tabw_cell: HashMap<usize, u32>,
     /// Cycle 73 (w1-fm9): every control table of the patch ([`table_defs`]) by name, and the ones a run-time
     /// `__tabread` reads (name -> index into `tables`, the plan's read-only [`QueuePlan::tables`]).
     pub(super) tab_defs: HashMap<String, Vec<f32>>,
@@ -1175,6 +1177,35 @@ impl<'a> QSim<'a> {
             }
             self.push(out, QStmt::Store(c + 1, b))?;
             return self.push(out, QStmt::Store(c, gain));
+        }
+        // Cycle 147 (w2-tabwrite, libpd / pdlang mode): a message into a queue-driven `tabwrite~` (d_array.c):
+        // `bang` is `tabwrite_tilde_start(x, 0)`, `start [f]` stores the onset (A_DEFFLOAT: none is 0), `stop` sets
+        // the phase to MAX_PHASE. Each stores the pending command in cell c + 1 (1 start, 2 stop; the last one of a
+        // tick wins, as each method overwrites `d_phase`); the signal side turns the onset into `f > 0 ? (int)f : 0`.
+        if let Some(c) = self.tabw_cell.get(&node).cloned() {
+            if inlet != 0 {
+                return Err(cerr(
+                    n,
+                    &format!("tabwrite~ inlet {} is not driven by the queue", inlet),
+                ));
+            }
+            let onset = match (&msg[0], msg.get(1)) {
+                (QAtom::Bang, _) => Some(QV::K(0.0)),
+                (QAtom::Sym(s), None) if s == "bang" => Some(QV::K(0.0)),
+                (QAtom::Sym(s), None) if s == "start" => Some(QV::K(0.0)),
+                (QAtom::Sym(s), Some(QAtom::F(v))) if s == "start" => Some(v.clone()),
+                (QAtom::Sym(s), _) if s == "stop" => None,
+                (QAtom::Sym(s), _) if s == "set" => return Err(cerr(n, PD_TABW_SET_REFUSAL)),
+                (QAtom::F(_), _) => return Err(cerr(n, PD_TABW_FLOAT_REFUSAL)),
+                _ => return Err(cerr(n, PD_TABW_MSG_REFUSAL)),
+            };
+            return match onset {
+                Some(v) => {
+                    self.push(out, QStmt::Store(c, v))?;
+                    self.push(out, QStmt::Store(c + 1, QV::K(1.0)))
+                }
+                None => self.push(out, QStmt::Store(c + 1, QV::K(2.0))),
+            };
         }
         // Cycle 134 (w1-pdfiltcoef, libpd / pdlang mode): a message into a queue-driven `biquad~`'s left inlet. A float
         // is Pd's input scalar (CLASS_MAINSIGNALIN), unused while a signal is connected (q_biquad_target): nothing. A
