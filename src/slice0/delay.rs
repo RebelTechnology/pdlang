@@ -529,10 +529,10 @@ fn pd_canvas_sort(
     order
 }
 
-/// Cycle 147 (w2-tabwrite): a class whose outlets [`pd_dsp_order`] knows as signal-only: pdlang's signal-only classes
-/// and the pd-mode table readers `tabread~` / `tabread4~` (one signal outlet each, d_array.c).
+/// Cycle 147 (w2-tabwrite): a class whose outlets [`pd_dsp_order`] knows as signal-only: pdlang's signal-only classes,
+/// `adc~` and the pd-mode table readers `tabread~` / `tabread4~` (one signal outlet each, d_array.c).
 fn pd_order_src(s: &str) -> bool {
-    crate::control::is_signal_only_outlet_class(s) || matches!(s, "tabread~" | "tabread4~")
+    crate::control::is_signal_only_outlet_class(s) || matches!(s, "adc~" | "tabread~" | "tabread4~")
 }
 
 /// Cycle 115 (w1-envthr, D2): Pd 0.56-5's DSP chain order of a flat patch's `~` objects (d_ugen.c `ugen_done_graph` /
