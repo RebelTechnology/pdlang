@@ -52,7 +52,7 @@ Everything is measured by the SNR-cluster oracle, never assumed.
 - `harness/` — parity harness against hvcc and libpd (`harness.py`, `sweep.py`, `pdref.py`, `pdcheck.py`, `bench_pd.py`), corpora
   (`corpus*.txt`), models, C shims; `harness/evidence/` holds committed proof.
 - `docs/` — `STATUS.md` (scoreboard), `CLI.md`, `USER-GUIDE.md`, `STATE-ABI.md`, `DESIGN-*.md`, `RESEARCH-*.md`, `BENCH.md`,
-  `TOOLCHAIN.md`.
+  `OWL-PROFILING.md` (every OWL pedal measurement and Cortex-M4 estimate), `TOOLCHAIN.md`.
 - `examples/` — a C host for a compiled patch; the user guide's commands are checked against it.
 - `devx/` — the developer-experience suite (report-only).
 
