@@ -182,7 +182,8 @@ fn pd_isnan_isinf_finite_are_the_fast_math_constants() {
 #[test]
 fn pd_functions_compute_in_double_and_keep_int_types() {
     // abs / max of ints stay ints (abs(-3) / 2 = 1), int() of a float is a float, fact's product is libpd's
-    // vectorised order (fact(15) - 1.307674368e+12 = 4456448, p139m_fact), ldexp's exponent is (int) 2.7 = 2.
+    // vectorised order (fact(15) - the atom 1.307674368e+12, which Pd reads as 1.30767e+12: 4456448, p139m_fact),
+    // ldexp's exponent is (int) 2.7 = 2.
     check(
         "15",
         &["abs(-3) / 2 \\; max(7 \\, 2) / 2 \\; int(7.9) / 2 \\; fact($f1) - 1.307674368e+12 \\; ldexp(0.3 \\, 2.7) \\; modf(-2.5)"],
@@ -213,11 +214,20 @@ fn pd_expr_bang_outputs_each_expression_before_evaluating_the_next() {
 #[test]
 fn pd_mode_refuses_what_vanilla_pd_does_not_build_without_naming_hvcc() {
     let cases: [(&str, &str); 5] = [
-        ("drem($f1 \\, 2)", expr::pdfold::PD_EXPR_NO_DREM),
-        ("+$f1", expr::pdfold::PD_EXPR_NO_UNARY_PLUS),
+        (
+            "drem($f1 \\, 2)",
+            "vanilla Pd 0.56's expr has no function `drem`",
+        ),
+        ("+$f1", "vanilla Pd's expr has no unary `+`"),
         ("$f1 + $i1", "inlets can only have one type"),
-        ("$s1", expr::pdfold::PD_EXPR_NOT_BUILT),
-        ("tab[$f1]", expr::pdfold::PD_EXPR_NOT_BUILT),
+        (
+            "$s1",
+            "not built for vanilla Pd's control expr in this mode",
+        ),
+        (
+            "tab[$f1]",
+            "not built for vanilla Pd's control expr in this mode",
+        ),
     ];
     for mode in PD {
         for (b, want) in cases {
