@@ -78,7 +78,8 @@ fn adc_is_a_source_at_the_root() {
             plan.vds[0].pd,
             Some(PdVd {
                 writer_first: true,
-                written: true
+                written: true,
+                float: mode.deviates("vd-float")
             })
         );
         builds(&p);

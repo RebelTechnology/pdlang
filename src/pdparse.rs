@@ -232,6 +232,8 @@ pub struct Deviation {
 /// Cycle 128 had an interim `fma-fuse` (`*~` -> `+~` fused as hvcc does); cycle 129 removed it (E3
 /// answered, K5 / D-OP5: Pd's split is faster on Cortex-M4, llvm-mca 3.0 vs 5.0 cycles,
 /// harness/evidence/pdfma-cycle127/RESULTS.md), so pdlang mode rounds `*~` then `+~` as Pd does.
+/// Cycle 139 (B125): `vd-float`: vd~ / delread4~'s interpolation in binary32 instead of Pd's double `1.-frac`
+/// term (docs/DESIGN-compat.md; harness/evidence/vdfloat-cycle139/RESULTS.md).
 pub const PDLANG_DEVIATIONS: &[Deviation] = &[
     Deviation {
         name: "osc-1word",
@@ -240,6 +242,10 @@ pub const PDLANG_DEVIATIONS: &[Deviation] = &[
     Deviation {
         name: "sample-clock",
         kernel: "control queue / static schedule",
+    },
+    Deviation {
+        name: "vd-float",
+        kernel: "vd~ / delread4~",
     },
 ];
 
@@ -1312,9 +1318,17 @@ mod tests {
                 Deviation {
                     name: "sample-clock",
                     kernel: "control queue / static schedule"
+                },
+                Deviation {
+                    name: "vd-float",
+                    kernel: "vd~ / delread4~"
                 }
             ]
         );
+        // Cycle 139 (B125): vd-float, on only in pdlang mode.
+        assert!(CompatMode::Pdlang.deviates("vd-float"));
+        assert!(!CompatMode::Libpd.deviates("vd-float"));
+        assert!(!CompatMode::Hvcc.deviates("vd-float"));
         // Cycle 129 (E3 answered): fma-fuse removed; no mode deviates by it.
         for m in [CompatMode::Hvcc, CompatMode::Libpd, CompatMode::Pdlang] {
             assert!(!m.deviates("fma-fuse"));

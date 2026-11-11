@@ -63,6 +63,32 @@ pub(super) fn jit(p: &Patch, sr: f64, nblk: usize) -> (Vec<f32>, Vec<f32>) {
 /// `delwrite~ <wms>`, read by a vd~ with delay `dms` (ms per sample) that Pd runs after (`writer_first`) or before
 /// the writer in each block.
 pub(super) fn pd_ref(x: &[f32], dms: &[f32], sr: f32, wms: f32, writer_first: bool) -> Vec<f32> {
+    pd_ref_in(x, dms, sr, wms, writer_first, CompatMode::Libpd)
+}
+
+/// Cycle 139 (w2-vdfloat): one sample of the interpolation, Pd's (double, libpd's GCC order), or in binary32 under
+/// the pdlang-mode deviation `vd-float` (the same terms in the same order).
+pub(super) fn pd_interp(a: f32, b: f32, c: f32, d: f32, frac: f32, float: bool) -> f32 {
+    let cminusb = c - b;
+    let nh = ((cminusb * 3.0f32 + (a - d)) * frac - (a + a)) + (b * 3.0f32 - d);
+    if float {
+        let k = (1.0f32 - frac) * 0.1666667f32;
+        return b + frac * (nh * k + cminusb);
+    }
+    let k = (1.0 - frac as f64) * 0.1666667f32 as f64;
+    (b as f64 + frac as f64 * (nh as f64 * k + cminusb as f64)) as f32
+}
+
+/// [`pd_ref`] with the interpolation `compat` uses (cycle 139: `vd-float` in pdlang mode).
+pub(super) fn pd_ref_in(
+    x: &[f32],
+    dms: &[f32],
+    sr: f32,
+    wms: f32,
+    writer_first: bool,
+    compat: CompatMode,
+) -> Vec<f32> {
+    let float = compat.deviates("vd-float");
     let n = 64usize;
     let nsamps = pd_cn_at(sr, wms) as usize;
     let mut buf = vec![0f32; nsamps + 4];
@@ -113,11 +139,7 @@ pub(super) fn pd_ref(x: &[f32], dms: &[f32], sr: f32, wms: f32, writer_first: bo
             let bp = bp as usize;
             let (d, c, b, a) = (buf[bp - 3], buf[bp - 2], buf[bp - 1], buf[bp]);
             // the interpolation as libpd's GCC -O3 -ffast-math build computes it (libpd-sigvd_perform.objdump.txt)
-            let cminusb = c - b;
-            let nh = ((cminusb * 3.0f32 + (a - d)) * frac - (a + a)) + (b * 3.0f32 - d);
-            let k = (1.0 - frac as f64) * 0.1666667f32 as f64;
-            let y = b as f64 + frac as f64 * (nh as f64 * k + cminusb as f64);
-            out[t0 + i] = y as f32;
+            out[t0 + i] = pd_interp(a, b, c, d, frac, float);
         }
         if !writer_first {
             write(&mut buf, &mut phase, &x[t0..t0 + n]);
@@ -187,7 +209,8 @@ fn order_model_root_and_box() {
             plan.vds[0].pd,
             Some(PdVd {
                 writer_first: wf,
-                written: true
+                written: true,
+                float: false
             })
         );
     }
@@ -230,7 +253,8 @@ fn order_model_in_a_sub_patch() {
         plan.vds[0].pd,
         Some(PdVd {
             writer_first: true,
-            written: true
+            written: true,
+            float: false
         }),
         "sequenced in Pd's order: the write before the read"
     );
@@ -362,7 +386,7 @@ fn pd_vd_matches_pd_block_code_moving_delay() {
             let (x, y) = jit(&p, sr as f64, 120);
             let q = tree(&vd_patch(30.0, &delay, wf, true), compat);
             let (_, dms) = jit(&q, sr as f64, 120);
-            let want = pd_ref(&x, &dms, sr, 30.0, wf);
+            let want = pd_ref_in(&x, &dms, sr, 30.0, wf, compat);
             assert_eq!(bits(&y), bits(&want), "sr {} writer first {}", sr, wf);
         }
     }
@@ -398,7 +422,8 @@ fn pd_vd_in_its_own_feedback_loop() {
         plan.vds[0].pd,
         Some(PdVd {
             writer_first: false,
-            written: false
+            written: false,
+            float: false
         })
     );
     let (sum, y) = jit(&p, 48000.0, 60);

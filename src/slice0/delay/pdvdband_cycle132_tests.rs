@@ -3,7 +3,7 @@
 //! slot's newer sample. Checked bit for bit against cycle 117's port of Pd's block code (`pd_ref`). Measured vs
 //! libpd: `harness/evidence/pdvdband-cycle132/RESULTS.md`.
 
-use super::pdvd_cycle117_tests::{bits, jit, pd, pd_ref, tree, vd_patch};
+use super::pdvd_cycle117_tests::{bits, jit, pd, pd_ref, pd_ref_in, tree, vd_patch};
 use super::*;
 use crate::pdparse::CompatMode;
 
@@ -21,7 +21,7 @@ fn run(
     let q = tree(&vd_patch(wms, delay, wf, true), compat);
     let (x2, dms) = jit(&q, sr as f64, nblk);
     assert_eq!(bits(&x), bits(&x2), "the same input");
-    (y, pd_ref(&x, &dms, sr, wms, wf))
+    (y, pd_ref_in(&x, &dms, sr, wms, wf, compat))
 }
 
 /// The first 8 sample indices where `y` and `want` differ in bits, with both values.
@@ -96,7 +96,8 @@ fn reader_first_band_in_its_own_feedback_loop_matches_pd() {
         plan.vds[0].pd,
         Some(PdVd {
             writer_first: false,
-            written: false
+            written: false,
+            float: false
         })
     );
     let (sum, y) = jit(&p, 48000.0, 60);

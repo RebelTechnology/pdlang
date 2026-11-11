@@ -122,6 +122,9 @@ pub(super) struct PdVd {
     pub(super) writer_first: bool,
     /// pdlang's per-sample body has already stored this sample's `delwrite~` input when it evaluates this reader.
     pub(super) written: bool,
+    /// Cycle 139 (w2-vdfloat, B125): the pdlang-mode deviation `vd-float`: the interpolation's `1.-frac` term and
+    /// everything after it in binary32 instead of Pd's double (`pd_vd_ir`). False in libpd mode.
+    pub(super) float: bool,
 }
 
 /// The single `<name>` arg of a `vd~` / `delread4~` (hard errors for every
@@ -1127,6 +1130,21 @@ pub(super) fn pd_vd_ir<'ctx>(
         .unwrap();
     let t5 = b.build_float_sub(b3, vd, &nm("t5")).unwrap();
     let nh = b.build_float_add(t4, t5, &nm("nh")).unwrap();
+    if p.mode.float {
+        // Cycle 139 (w2-vdfloat, B125): the pdlang-mode deviation `vd-float`: the same terms in the same order, in
+        // binary32 (`1 - frac` is exact in binary32, the rest rounds once per operation; no soft-float double calls
+        // on Cortex-M4). harness/evidence/vdfloat-cycle139/RESULTS.md.
+        let om = b
+            .build_float_sub(f32t.const_float(1.0), frac, &nm("om"))
+            .unwrap();
+        let kk = b
+            .build_float_mul(om, f32t.const_float(0.1666667f32 as f64), &nm("k"))
+            .unwrap();
+        let kh = b.build_float_mul(nh, kk, &nm("kh")).unwrap();
+        let q = b.build_float_add(kh, cmb, &nm("q")).unwrap();
+        let r = b.build_float_mul(frac, q, &nm("r")).unwrap();
+        return b.build_float_add(vb, r, &nm("y")).unwrap();
+    }
     let fr64 = b.build_float_ext(frac, f64t, &nm("fr64")).unwrap();
     let om = b
         .build_float_sub(f64t.const_float(1.0), fr64, &nm("om"))
@@ -1560,6 +1578,7 @@ impl DelayPlan {
                 Some(PdVd {
                     writer_first: pd_writer_first(patch, plan.tables[table].writer, n.index)?,
                     written: false,
+                    float: patch.compat.deviates("vd-float"),
                 })
             } else {
                 None
@@ -1778,6 +1797,9 @@ mod pdvd_cycle117_tests;
 // Cycle 132 (w4-pdvdband, cause A): Pd's vd~ at the last sample below its clamp.
 #[cfg(test)]
 mod pdvdband_cycle132_tests;
+
+#[cfg(test)]
+mod pdvdfloat_cycle139_tests;
 // Cycle 123 (w3-adcorder, R1): an adc~ in Pd's delay-read order.
 #[cfg(test)]
 mod pdadc_cycle123_tests;
