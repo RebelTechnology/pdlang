@@ -48,8 +48,9 @@ enum BlkKind {
 /// of a mode can take it.
 /// - hvcc mode: never (it waits for B113).
 /// - libpd mode (cycle 140, unchanged): a pd queue (`q.pd`) and / or a static dispatch with its tick table (`cl.pd`),
-///   and no timed plan (`cl.timed`: the pd modes' timed path delivers at hvcc's own sample, mid-tick, so a tick-start
-///   delivery would move it; cycle 134's prototype delivered it early, by up to 63 samples).
+///   and no timed plan (`cl.timed`; cycle 146: the pd modes' timed path delivers at the start of the tick holding each
+///   event's Pd time, but it is still excluded here: the block loop's header has no timed delivery (the per-sample one
+///   is skipped when `blk_on`), `harness/evidence/timedtick-cycle146/RESULTS.md`).
 /// - pdlang mode: a sample-clock queue (`q.pd` and `q.sc`) and / or a static dispatch on the sample clock (no `cl.pd`;
 ///   each rank at the start of the tick that holds its time, `rt.rs` "Cycle 129"), and no timed plan, as libpd mode.
 fn block_loop_kind(cl: &CtlRt<'_>) -> Option<BlkKind> {
