@@ -51,6 +51,8 @@ pub(super) struct QSim<'a> {
     pub(super) rand_cells: Vec<u32>,
     /// Cycle 117 (w2-pdmetro): each pd-mode `timer`'s first cell (its f64 start in two cells).
     pub(super) pdtimer_cells: Vec<u32>,
+    /// Cycle 137 (w1-pdline): each pd-mode control `line`'s first cell (its [`PD_LINE_CELLS`] cells).
+    pub(super) pdline_cells: Vec<u32>,
     /// Cycle 63 (B70): queue-driven `line~` -> its first state cell; `bp~` -> (first coefficient cell, its
     /// q clamped as the loadbang chain's `[max 0.001]`, quotes [B1]).
     pub(super) line_cell: HashMap<usize, u32>,
@@ -951,6 +953,22 @@ impl<'a> QSim<'a> {
                 _ => Err(cerr(n, &format!("`timer` has no inlet {}", inlet))),
             };
         }
+        // Cycle 137 (w1-pdline, D2): Pd's control `line` (`pdctlline.rs`) on the queue: [`PD_LINE_CELLS`] cells
+        // from `line_new`'s arguments (the primitive's own two), its clock the `__delay` its outlets 1 / 2 feed.
+        if nm == PD_LINE {
+            let c = match self.cell_of.get(&node) {
+                Some(c) => *c,
+                None => {
+                    let a = |i: usize| n.args.get(i).and_then(|a| a.as_num()).unwrap_or(0.0) as f32;
+                    let init = pd_line_init(a(0), a(1));
+                    let c = self.cell(node, init[0]);
+                    self.cells.extend_from_slice(&init[1..]);
+                    self.pdline_cells.push(c);
+                    c
+                }
+            };
+            return self.pd_line_msg(n, node, c, inlet, msg, out, depth);
+        }
         if nm == PD_RANDOM {
             let org = self.origin.get(&node).map(|o| o.0).unwrap_or(node);
             let init = match self.rand_init.get(&org) {
@@ -1754,6 +1772,160 @@ impl<'a> QSim<'a> {
                 self.emit(node, k, msg, out, depth)
             }
         }
+    }
+
+    /// Cycle 137 (w1-pdline, D2): a message into a pd-mode control `line` ([`PD_LINE`], cells from `c`;
+    /// `pdctlline.rs`). Inlet 0: a float is `line_float`; `stop` is `line_stop`; `set f` is `line_set` (`A_FLOAT`:
+    /// without a float Pd reports "bad arguments", no call); a list (or `list` / `float` selector) of two or more atoms is `obj_list` (`m_obj.c`): atom 1
+    /// into inlet 1, atom 2 into inlet 2, then atom 0 (a float) into `line_float`; a bang, an empty list, a symbol
+    /// first atom or another selector has no method (Pd prints an error and nothing changes). Inlet 1: a float is
+    /// `line_ft1`; inlet 2: a float stores the grain (a float inlet); anything else there is ignored (Pd's inlet
+    /// error). Inlet 3 is the clock: `line_tick`.
+    #[allow(clippy::too_many_arguments)]
+    fn pd_line_msg(
+        &mut self,
+        n: &Node,
+        node: usize,
+        c: u32,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let one_f = |m: &[QAtom]| -> Option<QV> {
+            match m {
+                [QAtom::F(v)] => Some(v.clone()),
+                [QAtom::Sym(s), QAtom::F(v)] if s == "list" || s == "float" => Some(v.clone()),
+                _ => None,
+            }
+        };
+        match inlet {
+            0 => {
+                let atoms: &[QAtom] = match msg {
+                    [QAtom::Sym(s), ..] if s == "stop" => {
+                        self.push(out, QStmt::PdLineStop(c))?;
+                        return self.emit(node, 1, &[QAtom::Sym("clear".into())], out, depth);
+                    }
+                    [QAtom::Sym(s), rest @ ..] if s == "set" => {
+                        // `line_set` is `A_FLOAT`: no argument (or a symbol) is Pd's "bad arguments", no call.
+                        let v = match rest.first() {
+                            Some(QAtom::F(v)) => v.clone(),
+                            _ => return Ok(()),
+                        };
+                        self.emit(node, 1, &[QAtom::Sym("clear".into())], out, depth)?;
+                        self.push(out, QStmt::Store(c + PL_TARGET, v.clone()))?;
+                        return self.push(out, QStmt::Store(c + PL_SET, v));
+                    }
+                    [QAtom::Sym(s), rest @ ..] if s == "list" || s == "float" => rest,
+                    [QAtom::F(_), ..] => msg,
+                    _ => return Ok(()),
+                };
+                if atoms.len() >= 2 {
+                    self.pd_line_msg(n, node, c, 1, &atoms[1..2], out, depth)?;
+                    if atoms.len() >= 3 {
+                        self.pd_line_msg(n, node, c, 2, &atoms[2..3], out, depth)?;
+                    }
+                }
+                match atoms.first() {
+                    Some(QAtom::F(f)) => self.pd_line_float(node, c, f.clone(), out, depth),
+                    _ => Ok(()),
+                }
+            }
+            1 => match one_f(msg) {
+                Some(v) => {
+                    self.push(out, QStmt::Store(c + PL_IN1, v))?;
+                    self.push(out, QStmt::Store(c + PL_GOT, QV::K(1.0)))
+                }
+                None => Ok(()),
+            },
+            2 => match one_f(msg) {
+                Some(v) => self.push(out, QStmt::Store(c + PL_GRAIN, v)),
+                None => Ok(()),
+            },
+            3 => {
+                // line_tick: done -> targetval; else the value at now, then clock_delay(min(grain, msectogo)) with
+                // msectogo taken before the output (`0x1ab6`) and the grain after it (`0x1af4`).
+                let done = self.let_(out, QE::PdLineDone(c))?;
+                let mut a = Vec::new();
+                let t = self.let_(&mut a, QE::Load(c + PL_TARGET))?;
+                self.emit(node, 0, &[QAtom::F(t)], &mut a, depth)?;
+                let mut b = Vec::new();
+                let go = self.let_(&mut b, QE::PdLineGo(c))?;
+                let v = self.let_(&mut b, QE::PdLineVal(c))?;
+                self.emit(node, 0, &[QAtom::F(v)], &mut b, depth)?;
+                self.pd_line_arm(node, c, go, &mut b, depth)?;
+                self.push(out, QStmt::If(QCond::NonZero(done), a, b))
+            }
+            _ => Err(cerr(n, &format!("`line` has no inlet {}", inlet))),
+        }
+    }
+
+    /// Cycle 137 (w1-pdline): `line_float(f)` (`0x1fa0`) on a pd-mode control `line`.
+    fn pd_line_float(
+        &mut self,
+        node: usize,
+        c: u32,
+        f: QV,
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        // x_gotinlet && x_in1 > 0 (x_gotinlet is 0.0 / 1.0)
+        let got = self.let_(out, QE::Load(c + PL_GOT))?;
+        let in1 = self.let_(out, QE::Load(c + PL_IN1))?;
+        let pos = self.let_(out, QE::Bin(BinOp::Gt, in1, QV::K(0.0)))?;
+        let ramp = self.let_(out, QE::Bin(BinOp::Mul, got, pos))?;
+        // A ramp: the state, the output (targetval if already over, else the value at now = setval), the slope's
+        // 1 / (targettime - now), then clock_delay(min(grain, x_in1)), then x_gotinlet = 0.
+        let mut a = Vec::new();
+        self.push(
+            &mut a,
+            QStmt::PdLineRamp {
+                cell: c,
+                f: f.clone(),
+            },
+        )?;
+        let done = self.let_(&mut a, QE::PdLineDone(c))?;
+        let mut a1 = Vec::new();
+        let t = self.let_(&mut a1, QE::Load(c + PL_TARGET))?;
+        self.emit(node, 0, &[QAtom::F(t)], &mut a1, depth)?;
+        let mut a2 = Vec::new();
+        let v = self.let_(&mut a2, QE::PdLineVal(c))?;
+        self.emit(node, 0, &[QAtom::F(v)], &mut a2, depth)?;
+        self.push(&mut a, QStmt::If(QCond::NonZero(done), a1, a2))?;
+        self.push(&mut a, QStmt::PdLineInv(c))?;
+        let i1 = self.let_(&mut a, QE::Load(c + PL_IN1))?;
+        self.pd_line_arm(node, c, i1, &mut a, depth)?;
+        self.push(&mut a, QStmt::Store(c + PL_GOT, QV::K(0.0)))?;
+        // A jump: clock_unset, setval = targetval = f, the output, x_gotinlet = 0.
+        let mut b = Vec::new();
+        self.emit(node, 1, &[QAtom::Sym("clear".into())], &mut b, depth)?;
+        self.push(&mut b, QStmt::Store(c + PL_SET, f.clone()))?;
+        self.push(&mut b, QStmt::Store(c + PL_TARGET, f.clone()))?;
+        self.emit(node, 0, &[QAtom::F(f)], &mut b, depth)?;
+        self.push(&mut b, QStmt::Store(c + PL_GOT, QV::K(0.0)))?;
+        self.push(out, QStmt::If(QCond::NonZero(ramp), a, b))
+    }
+
+    /// Cycle 137 (w1-pdline): `if (x_grain <= 0) x_grain = 20; clock_delay(x_grain < ms ? x_grain : ms)` (`minsd`,
+    /// [`BinOp::PdMin`]): the ms into the clock's inlet 1, then `clear` and a bang into its inlet 0 (one pending tick).
+    fn pd_line_arm(
+        &mut self,
+        node: usize,
+        c: u32,
+        ms: QV,
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let g = self.let_(out, QE::Load(c + PL_GRAIN))?;
+        let le = self.let_(out, QE::Bin(BinOp::Lte, g, QV::K(0.0)))?;
+        let mut fix = Vec::new();
+        self.push(&mut fix, QStmt::Store(c + PL_GRAIN, QV::K(20.0)))?;
+        self.push(out, QStmt::If(QCond::NonZero(le), fix, Vec::new()))?;
+        let g = self.let_(out, QE::Load(c + PL_GRAIN))?;
+        let d = self.let_(out, QE::Bin(BinOp::PdMin, ms, g))?;
+        self.emit(node, 2, &[QAtom::F(d)], out, depth)?;
+        self.emit(node, 1, &[QAtom::Sym("clear".into())], out, depth)?;
+        self.emit(node, 1, &[QAtom::Bang], out, depth)
     }
 
     /// `cDelay_onMessage` (HvControlDelay.c:25-83).

@@ -141,6 +141,10 @@ pub(super) const PD_RMSTODB: &str = "@pd rmstodb";
 /// Cycle 117 (w2-pdmetro, D2): a `timer` under `-fcompat=libpd` / `pdlang` on the run-time queue, Pd's object as one
 /// primitive (`x_time.c:350-405`, [`super::pd_timer_value`]): inlet 0 `timer_bang`, inlet 1 `timer_bang2`.
 pub(super) const PD_TIMER: &str = "@hv __pd_timer";
+/// Cycle 137 (w1-pdline, D2): a control `line` under `-fcompat=libpd` / `pdlang` on the run-time queue, Pd's object as
+/// one primitive (`x_time.c`, [`super::pd_line_text`]): inlet 0 `line_float` / `stop` / `set`, inlet 1 `line_ft1`,
+/// inlet 2 the grain, inlet 3 `line_tick` (its `__delay` clock).
+pub(super) const PD_LINE: &str = "@hv __pd_line";
 /// Cycle 50 (B19 step 13): hvcc's `__tabread` / `__tabwrite` (HvControlTabread.c /
 /// HvControlTabwrite.c) from libs/pd/tabread.pd / tabwrite.pd, and the length source
 /// standing for tabread.pd's `symbol $1` -> `table $1 length` -> `system` chain (it always

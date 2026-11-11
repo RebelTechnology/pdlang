@@ -271,6 +271,9 @@ pub(super) fn range_walk(
                     // Cycle 116 (w1-pdrandom): Pd's draw is an integer in [0, range - 1], range < 2^31.
                     QE::PdRand(_) => Iv::range(0.0, 2_147_483_647.0),
                     QE::Un(..) | QE::TabRead(..) | QE::PdTimer(_) => Iv::TOP,
+                    // Cycle 137 (w1-pdline): a pd-mode control `line`'s value and re-arm ms; its done flag.
+                    QE::PdLineVal(_) | QE::PdLineGo(_) => Iv::TOP,
+                    QE::PdLineDone(_) => Iv::range(0.0, 1.0),
                 };
                 loc.insert(*l, v);
             }
