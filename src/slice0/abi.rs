@@ -33,6 +33,22 @@ pub(super) struct SampleGraph<'a> {
 /// B111 step 1 (K7): the block loop's length, Pd's tick (fixed; no build setting yet).
 const PD_BLOCK: u64 = 64;
 
+/// B111 step 1 (K7): whether `emit_block_loop` takes the block loop, i.e. the control plan is libpd mode's and
+/// every delivery it has is on Pd's tick. This file does not see the `CompatMode`, so it reads libpd mode off the
+/// plan's run-time shape: a pd-mode run-time queue (`q.pd`) without pdlang mode's sample clock (`q.sc`, the
+/// `sample-clock` deviation), or a pd-mode tick table for the static schedule (`cl.pd`, built only without
+/// `sample-clock`). hvcc mode has neither; pdlang mode always has `q.sc` on its queue and never `cl.pd`.
+/// Kept on the per-sample loop: a plan with a static dispatch but no `cl.pd`, a queue that is not libpd's, and a
+/// timed plan (`cl.timed`: the pd modes' timed path delivers at hvcc's own sample, mid-tick, so a tick-start
+/// delivery would move it; cycle 134's prototype delivered it early, by up to 63 samples).
+fn libpd_block_loop(cl: &CtlRt<'_>) -> bool {
+    let q_libpd = cl.queue.as_ref().map(|q| q.pd.is_some() && q.sc.is_none());
+    let q_ok = q_libpd.unwrap_or(true);
+    let s_ok = cl.ndisp == 0 || cl.pd.is_some();
+    let libpd_seen = cl.pd.is_some() || q_libpd == Some(true);
+    q_ok && s_ok && libpd_seen && cl.timed.is_none()
+}
+
 /// Emit `for (i = 0; i < bs; ++i) { L, R, s~ var writes }` into `func`, writing
 /// `out[block_base + i]` (L) and `out[block_base + bs + i]` (R). Shared by the
 /// render ABI (inside its block loop) and the ctx ABI's `pdlang_process`
@@ -82,15 +98,7 @@ pub(super) fn emit_block_loop<'ctx>(
     // plan, an outer loop over Pd's 64-sample ticks (absolute time 0, 64, 128, ...) delivers control only at a tick
     // start, and an inner loop of up to 64 samples runs the per-sample body with no delivery branch and the
     // message-written cells loaded once per tick. hvcc and pdlang mode keep the per-sample loop (unchanged IR).
-    let blk_pd = ctl
-        .map(|cl| cl.pd.is_some() || cl.queue.as_ref().map(|q| q.pd.is_some()).unwrap_or(false))
-        .unwrap_or(false);
-    let blk_b: Option<u64> = ctl.and_then(|cl| {
-        if cl.queue.as_ref().map(|q| q.sc.is_some()).unwrap_or(false) {
-            return None;
-        }
-        Some(PD_BLOCK)
-    });
+    let blk_b: Option<u64> = ctl.filter(|cl| libpd_block_loop(cl)).map(|_| PD_BLOCK);
     let jend_slot = blk_b.map(|_| {
         if in_entry {
             builder.build_alloca(i64t, "blk.jend").unwrap()
@@ -149,42 +157,9 @@ pub(super) fn emit_block_loop<'ctx>(
             .build_load(i32t, cl.now, "blk.now")
             .unwrap()
             .into_int_value();
-        // The host call's first sample: the deferred events and a held threshold~ bang (unchanged, ungated).
-        if let Some(t) = &cl.timed {
-            let thr_flush =
-                t.sc.as_ref()
-                    .and_then(|s| s.thr.as_ref())
-                    .filter(|th| th.outs.iter().any(|o| !o.is_empty()));
-            if let Some(d) = &t.def {
-                let first = builder
-                    .build_int_compare(IntPredicate::EQ, i_cur, i64t.const_zero(), "tdv.i0")
-                    .unwrap();
-                if let Some(th) = thr_flush {
-                    let prev = builder
-                        .build_load(i32t, d.prev, "thrf.prev")
-                        .unwrap()
-                        .into_int_value();
-                    let pts = builder
-                        .build_load(i32t, th.pts, "thrf.pts0")
-                        .unwrap()
-                        .into_int_value();
-                    let tie = builder
-                        .build_int_compare(IntPredicate::EQ, pts, prev, "thrf.tie")
-                        .unwrap();
-                    let c = builder.build_and(first, tie, "thrf.c0").unwrap();
-                    emit_thr_flush(ctx, module, builder, func, t, th, c);
-                }
-                emit_deferred_delivery(ctx, module, builder, func, t, d, now_h, first);
-            }
-            if let Some(th) = thr_flush {
-                let first = builder
-                    .build_int_compare(IntPredicate::EQ, i_cur, i64t.const_zero(), "thrf.i0")
-                    .unwrap();
-                emit_thr_flush(ctx, module, builder, func, t, th, first);
-            }
-        }
-        // At an absolute block start only: every message due before the block's end (Pd's tick rule: early).
-        let bm1 = i32t.const_int(b - 1, false);
+        // At an absolute tick start only, every delivery, as the per-sample loop's gate does: the libpd-mode queue
+        // and static schedule gate on `now & 63 == 0` and pop by Pd time (`s < A`), so they take `now_h` itself.
+        // (No timed plan reaches here: `libpd_block_loop`.)
         let low = builder
             .build_int_unsigned_rem(now_h, i32t.const_int(b, false), "blk.low")
             .unwrap();
@@ -195,12 +170,7 @@ pub(super) fn emit_block_loop<'ctx>(
         let bjoin = ctx.append_basic_block(func, "blk.join");
         builder.build_conditional_branch(at, bdlv, bjoin).unwrap();
         builder.position_at_end(bdlv);
-        let now_end = builder.build_int_add(now_h, bm1, "blk.nowend").unwrap();
-        // The pd modes' queue and static schedule gate on `now & 63 == 0` and pop by Pd time (`s < A`): `now_h`.
-        let now_d = if blk_pd { now_h } else { now_end };
-        if let Some(t) = &cl.timed {
-            emit_timed_delivery(ctx, module, builder, func, t, now_end);
-        }
+        let now_d = now_h;
         if let Some(q) = &cl.queue {
             emit_queue_delivery(ctx, builder, func, q, now_d);
             for (slot, w) in q.phase_words.iter() {
