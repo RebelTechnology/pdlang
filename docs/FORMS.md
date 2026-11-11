@@ -459,11 +459,11 @@ Objects Pd creates: 317 rows (32 aliases, 53 subcommand forms, 11 `extra/` objec
 | `czero_rev~` |  | signal | ssss | ss | yes | 12 | no | lowered | lowered | lowered |
 | `slop~` |  | signal | ssssss | s | no |  |  | refused | refused | refused |
 | `send~` |  | signal | s | - | yes |  |  | refused | refused | refused |
-| `s~` | send~ | signal | s | - | yes |  |  | refused | refused | refused |
+| `s~` | send~ | signal | s | - | yes | 13 | no | refused | refused | refused |
 | `receive~` |  | signal | c | s | yes |  |  | refused | refused | refused |
-| `r~` | receive~ | signal | c | s | yes |  |  | refused | refused | refused |
-| `catch~` |  | signal | c | s | yes |  |  | refused | refused | refused |
-| `throw~` |  | signal | s | - | yes |  |  | refused | refused | refused |
+| `r~` | receive~ | signal | c | s | yes | 13 | no | refused | refused | refused |
+| `catch~` |  | signal | c | s | yes | 13 | no | refused | refused | refused |
+| `throw~` |  | signal | s | - | yes | 13 | no | refused | refused | refused |
 | `dbtorms~` |  | signal | s | s | yes | 11 | no | lowered | lowered | lowered |
 | `rmstodb~` |  | signal | s | s | yes | 11 | no | lowered | lowered | lowered |
 | `dbtopow~` |  | signal | s | s | yes | 11 | no | lowered | lowered | lowered |
