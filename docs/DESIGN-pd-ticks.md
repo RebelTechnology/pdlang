@@ -233,7 +233,7 @@ Evidence: `harness/evidence/pdqticks-cycle106/RESULTS.md`. Section 6 step 2 is D
 Limits (C6): the compile-time pending bounds (`QDelay::bound`, the 8 slots, the node capacity) are hvcc's, proven on
 hvcc's timing; libpd mode delivers at most 63 samples later, and no proof covers its pending counts (the IR skips a
 `Sched` that finds no free slot; the reference machine panics). Control `line` and the queue's `line~` keep hvcc's ramp
-arithmetic (rule L, step 3). A plan with a timed part still keeps hvcc timing (parked).
+arithmetic (rule L, step 3; control `line` is Pd's since cycle 137, below). A plan with a timed part still keeps hvcc timing (parked).
 
 ## Step 3 as built (cycle 107, w1-linel)
 
@@ -271,7 +271,7 @@ Limits (C6): a NaN ms is a jump here (Pd ramps with `(int) NaN` ticks, undefined
 2^31 saturates (`fptosi.sat`) where x86 Pd gets INT_MIN. A `line~` in a libpd-mode plan with a timed part keeps hvcc's
 ramp, like the rest of that plan. A message delivered between tick starts (host messages, path 4; not measured in Pd)
 acts at once on the cells: a jump or stop shows from the next sample, a ramp waits for the next tick start. Control `line`
-(the message object) is unchanged. A float into `line~`'s right inlet alone is handled as hvcc's queue handles it
+(the message object) is unchanged here (cycle 137 made it Pd's: "Control `line` as built" below). A float into `line~`'s right inlet alone is handled as hvcc's queue handles it
 (`qsim.rs`: `sLine_onMessage` ignores the inlet), not as Pd's `x_inletvalue`; whether a corpus row sends one was not
 checked.
 
@@ -596,3 +596,27 @@ History: cycle 124 delivered every message at its own sample; cycle 129 replaced
   `src/slice0/pdsample_cycle124_tests.rs` (rewritten in cycle 129). Cycle 135's clock:
   `harness/evidence/sclk441-cycle135/RESULTS.md`, unit tests `src/control/sclk441_cycle135_tests.rs` (`metro` / `del`
   / two-metro ties against Pd's double clock and libpd mode at 22.05-96 kHz, reference machine and JIT).
+
+## Control `line` as built (cycle 137, w1-pdline, D2)
+
+Evidence: `harness/evidence/pdline-cycle137/RESULTS.md`. In libpd and pdlang mode a control `line` is Pd 0.56-5's
+object (`x_time.c`, read from libpd.a's `x_time.o`: `harness/evidence/fm3sr-cycle136/line_tick.dis`), on the queue
+only (the static path refuses `line`, as before): one `__pd_line` primitive holding Pd's state in 11 cells
+(`docs/STATE-ABI.md` "Control `line`") and a `__delay` as its clock (`src/control/pdctlline.rs`). Every value is
+computed once in double from the segment start, `(float)((double)(float)(t - s) * x_1overtimediff * (now - prevtime)
++ (double)s)`, at the node's own pd time; the tick's re-arm is `min(grain, msectogo)` (`minsd`), a grain `<= 0`
+becoming 20. hvcc mode keeps hvcc's line.pd (C3; `irdiff_mode.sh hvcc --sel line` identical).
+
+- Times: libpd mode's are Pd's f64 time; pdlang mode's the sample clock's i64 (`SClock`), with the ratio taken in
+  double from the i64 differences, so with no host offsets pdlang mode equals libpd mode (K4; unit tests at 48, 44.1
+  and 22.05 kHz).
+- The one difference from Pd: the `__delay` word holds an f32 ms, so a segment's LAST re-arm (`msectogo < grain`, a
+  double) is rounded UP to the next f32. That tick then runs at or just after Pd's (within half an f32 ulp of a ms
+  below the grain, 0.013 Pd units for a 20 ms grain) and outputs `targetval` as Pd's does; it falls into a later
+  64-sample tick than Pd's only when the target time lies that close below a tick end. Not seen in any probe or row.
+- Messages: a float is `line_float`; `stop`; `set f` (`A_FLOAT`: without a float, no call); a list of two or more
+  atoms is `obj_list` (atom 1 the ramp time, atom 2 the grain, then atom 0); inlet 1 `line_ft1`, inlet 2 the grain
+  (a plain float inlet). A bang, a symbol or another selector does nothing, as in Pd (which prints an error).
+- Limits (C6): a re-entrant feedback (the line's output reaching its own inlet in the same dispatch) is refused by
+  the queue's static expansion, as on master with hvcc's line.pd (probe `p137_feedback`). `line_stop`'s pre-0.48
+  compatibility branch is not built (pdlang has no compatibility level).

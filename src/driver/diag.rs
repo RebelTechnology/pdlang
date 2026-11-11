@@ -263,7 +263,7 @@ pub fn from_lowering(msg: &str, w: &Where) -> Diagnostic {
     let mut d = Diagnostic::error(w.file, "lowering", first);
     let nodes = node_numbers(first);
 
-    // `node 2 inlet 0 is driven by `expr~`, expected a/b/c ...`: a class the walk cannot lower.
+    // `node 2 inlet 0 is driven by `fexpr~`, expected a/b/c ...`: a class the walk cannot lower.
     if let Some(cls) = captures(first, "is driven by `", "`") {
         d.code = "unsupported-class";
         d.message = format!(
@@ -452,7 +452,7 @@ mod tests {
     #[test]
     fn unsupported_class_message_is_rewritten_with_its_position() {
         let t = tree(
-            "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 expr~ \\$v1*2;\n#X obj 30 110 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+            "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 fexpr~ \\$x1*2;\n#X obj 30 110 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
         );
         let w = Where {
             file: "p.pd",
@@ -460,17 +460,17 @@ mod tests {
             flat: true,
         };
         let x = from_lowering(
-            "node 2 inlet 0 is driven by `expr~`, expected osc~/phasor~/sig~ (osc~/phasor~/s~/r~",
+            "node 2 inlet 0 is driven by `fexpr~`, expected osc~/phasor~/sig~ (osc~/phasor~/s~/r~",
             &w,
         );
         assert_eq!(x.code, "unsupported-class");
         assert_eq!(
             x.message,
-            "unsupported object class 'expr~': pdlang does not lower it yet"
+            "unsupported object class 'fexpr~': pdlang does not lower it yet"
         );
         assert_eq!(x.pos, Some((3, 14)));
         let text = render_text(&x).join("\n");
-        assert!(text.contains("p.pd:3:14: error: unsupported object class 'expr~'"));
+        assert!(text.contains("p.pd:3:14: error: unsupported object class 'fexpr~'"));
         assert!(text.contains("object 1 at canvas position (30, 70)"));
         assert!(!text.contains("expected"));
     }

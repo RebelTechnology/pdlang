@@ -774,6 +774,13 @@ impl FmaPlan {
                     .map(|s| s.map(|s| self.apply(s)).transpose())
                     .collect::<Result<Vec<_>, String>>()?,
             ),
+            Signal::Expr(key, e, ins) => Signal::Expr(
+                key,
+                e,
+                ins.into_iter()
+                    .map(|s| self.apply(s))
+                    .collect::<Result<Vec<_>, String>>()?,
+            ),
             leaf @ (Signal::Osc(..)
             | Signal::Sig(..)
             | Signal::Phasor(..)

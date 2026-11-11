@@ -67,8 +67,9 @@ fn b50_hvcc_known_but_not_lowered_names_hvcc_class() {
         ("#X obj 100 100 tabread tt;", "libs/pd/tabread"),
         // Cycle 53: `snapshot~` is lowered now (timed path); `bang~` is still hvcc-known only.
         ("#X obj 100 100 bang~;", "libs/pd/bang~"),
-        // Cycle 136 (w1-ctlexpr): control `expr` is lowered now; `expr~` is still hvcc-known only.
-        ("#X obj 100 100 expr~ $v1+1;", "PdParser.__PD_CLASSES"),
+        // Cycle 136 (w1-ctlexpr): control `expr` is lowered now. Cycle 137 (w2-sigexpr): hvcc-mode `expr~` too;
+        // `adc~` outside the ctx ABI is still hvcc-known only.
+        ("#X obj 100 100 adc~;", "PdParser.__PD_CLASSES"),
         // Cycle 57: `cyclone/sinh~` is lowered now; `cyclone/bitsafe~` is still hvcc-known only.
         ("#X obj 100 100 cyclone/bitsafe~;", "libs/cyclone/bitsafe~"),
         ("#X obj 100 100 lorenz~;", "libs/heavy/lorenz~"),

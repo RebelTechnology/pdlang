@@ -47,6 +47,7 @@ use filters::*;
 mod eval;
 use eval::*;
 mod build;
+pub mod sigexpr;
 pub use build::*;
 mod rt;
 use rt::*;

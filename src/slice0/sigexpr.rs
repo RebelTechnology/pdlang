@@ -1,0 +1,588 @@
+//! Cycle 137 (w2-sigexpr, D4 step 2): `expr~` in hvcc mode, lowered with hvcc's semantics through pdlang's own
+//! expr parser (`crate::expr`, [`Profile::HvccSignal`]) and IR emitter (D26: never hvcc's expr compiler).
+//!
+//! hvcc (the oracle in hvcc mode):
+//! * pd2hv `PdParser` splits the box at `\;` into one `__expr~` object per expression, NOT reversed (only control
+//!   `expr` reverses), so outlet j carries expression j; every split object has the box's inlet count (the largest
+//!   `$fN` / `$iN` / `$sN` / `$vN`, at least 1), and a connection into the box goes to every split object.
+//! * `SignalExpr.py` / `ExprCWriter.to_c_simd`: every variable `$vN` / `$fN` is input buffer `bIns[N-1]` (a signal
+//!   buffer: `HIrExpr.inlet_requires_signal` is true for every inlet); `$iN` fails hvcc's build (`_bind_var_node`'s
+//!   `\$(v|f)(\d+)` assertion) and `drem` has no `ExprOpMap` entry (a KeyError): both refused here.
+//! * Each operator / function is one `__hv_<op>_f` call of `HvMath.h`, compiled `HV_SIMD_NONE` by the harness: per
+//!   sample, in binary32, the libm float function where HvUtils.h names one (`hv_sin_f` = `sinf`, ...). A literal is
+//!   `__hv_var_k_f` / `__hv_var_k_i` = the C literal converted to float; unary minus is `0.0f - x`.
+//!
+//! The libm functions are `nobuiltin` calls to the target's libm (D-OP1, `libm_call_f32`), the exact ones LLVM
+//! intrinsics (`fabs`, `sqrt`, `floor`, `ceil`, `rint`, `round`, `trunc`, `copysign`, `minnum` / `maxnum` = `fminf` /
+//! `fmaxf`); no fast-math flag (C4). C's float -> int conversion `(int) x` of an operand outside the int range (UB in
+//! C) is given the x86 `cvttss2si` value INT_MIN (what hvcc's native build computes), never LLVM poison.
+//!
+//! libpd / pdlang mode: refused with [`EXPR_SIG_PD_REFUSAL`] (Pd's `x_vexp` semantics are D4 step 4).
+
+use super::*;
+use crate::expr::{self, BinOp, Ex, ExprBox, Lit, Profile, UnOp as XUn, VarKind};
+use inkwell::FloatPredicate as P;
+
+#[cfg(test)]
+#[path = "sigexpr_cycle137_tests.rs"]
+mod sigexpr_cycle137_tests;
+
+/// The refusal of an `expr~` in libpd / pdlang mode.
+pub const EXPR_SIG_PD_REFUSAL: &str =
+    "`expr~` is lowered only in hvcc mode (-fcompat=hvcc) so far: vanilla Pd's \
+     expr~ semantics (x_vexp) in libpd / pdlang mode are not built yet";
+
+/// The refusal of a message connection into an `expr~` inlet (hvcc mode).
+pub const EXPR_SIG_MESSAGE_REFUSAL: &str = "hvcc's expr~ has no message inlet (every `$v` / `$f` inlet is a signal \
+     buffer; hvcc's C generator fails: SignalExpr has no get_C_onMessage); feed the value through `sig~`";
+
+/// The memo key of `expr~` node `node`'s outlet `outlet` >= 1 (outlet 0 keeps the node's own index). A region
+/// (`usize::MAX / 16384` downward) below every other synthetic key range, distinct per (node, outlet < 128).
+pub(super) fn sigexpr_out_key(node: usize, outlet: usize) -> usize {
+    usize::MAX / 16384 - 128 * node - outlet
+}
+
+/// The box's argument atoms (the raw file text when the front end kept it).
+fn atoms(n: &pdparse::Node) -> Vec<String> {
+    if !n.body.is_empty() {
+        return n.body.clone();
+    }
+    n.args
+        .iter()
+        .map(|a| match a {
+            pdparse::Arg::Num(x) => format!("{}", x),
+            pdparse::Arg::Sym(s) => s.clone(),
+        })
+        .collect()
+}
+
+/// Parse an `expr~` box with hvcc's expr~ grammar and check what hvcc's expr~ build accepts. `Err` = the message
+/// (an `[expr-at A:O]` marker where the parser has a position).
+pub fn sig_expr_box(n: &pdparse::Node) -> Result<ExprBox, String> {
+    let at = |e: &expr::ExprError| format!("`expr~` (node {}): {}", n.index, e.render());
+    let b = expr::parse_box(&atoms(n), Profile::HvccSignal).map_err(|e| at(&e))?;
+    fn gate(e: &Ex) -> Result<(), expr::ExprError> {
+        match e {
+            Ex::Var {
+                kind: VarKind::I,
+                loc,
+                ..
+            } => Err(expr::ExprError::at(
+                *loc,
+                "`$i` variables are not supported in an `expr~` (hvcc's expr~ binds only `$v` / `$f`; its \
+                 build fails)",
+            )),
+            Ex::Var { .. } | Ex::Num { .. } => Ok(()),
+            Ex::Un { e, .. } => gate(e),
+            Ex::Bin { l, r, .. } => {
+                gate(l)?;
+                gate(r)
+            }
+            Ex::Call { f, args, loc } => {
+                if *f == "drem" {
+                    return Err(expr::ExprError::at(
+                        *loc,
+                        "`drem` is not supported in an `expr~` (hvcc's expr~ has no drem; its build fails)",
+                    ));
+                }
+                args.iter().try_for_each(gate)
+            }
+        }
+    }
+    for e in &b.exprs {
+        gate(e).map_err(|e| at(&e))?;
+    }
+    if b.exprs.len() >= 128 {
+        return Err(format!(
+            "`expr~` (node {}) has {} expressions: pdlang lowers at most 127",
+            n.index,
+            b.exprs.len()
+        ));
+    }
+    Ok(b)
+}
+
+/// Whether node `src`'s outlets carry messages (a message box or atom, a control object, or a `~` object whose
+/// outlet is a control outlet), not a signal.
+fn is_message_source(patch: &Patch, src: usize) -> bool {
+    match patch.node(src) {
+        Some(s) => {
+            s.kind != pdparse::NodeKind::Object
+                || !(s.name.ends_with('~') || pdparse::is_sig_let(&s.name))
+                || matches!(s.name.as_str(), "snapshot~" | "threshold~" | "env~")
+        }
+        None => false,
+    }
+}
+
+/// The checks of every `expr~` box, before any lowering (so they name their cause whatever path takes the patch):
+/// refused in libpd / pdlang mode; in hvcc mode the box parses and hvcc's expr~ build accepts it, every connection
+/// uses one of its inlets / outlets, and no message reaches an inlet.
+pub fn check_sig_expr_boxes(patch: &Patch) -> Result<(), String> {
+    for n in patch
+        .nodes
+        .iter()
+        .filter(|n| n.kind == pdparse::NodeKind::Object && n.name == "expr~")
+    {
+        if patch.compat.follows_pd() {
+            return Err(format!(
+                "`expr~` (node {}): {}",
+                n.index, EXPR_SIG_PD_REFUSAL
+            ));
+        }
+        let b = sig_expr_box(n)?;
+        for e in &patch.edges {
+            if e.dst_node == n.index && e.dst_inlet >= b.inlets {
+                return Err(format!(
+                    "`expr~` (node {}) inlet {} is connected (from node {}): the box has {} inlet(s) (its largest \
+                     variable index)",
+                    n.index, e.dst_inlet, e.src_node, b.inlets
+                ));
+            }
+            if e.src_node == n.index && e.src_outlet >= b.exprs.len() {
+                return Err(format!(
+                    "`expr~` (node {}) outlet {} is connected (to node {}): the box has {} expression(s), one outlet \
+                     each",
+                    n.index,
+                    e.src_outlet,
+                    e.dst_node,
+                    b.exprs.len()
+                ));
+            }
+            if e.dst_node == n.index && is_message_source(patch, e.src_node) {
+                return Err(format!(
+                    "`expr~` (node {}): a message connection into inlet {} (from node {}): {}",
+                    n.index, e.dst_inlet, e.src_node, EXPR_SIG_MESSAGE_REFUSAL
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Resolve the value on `expr~` node `src`'s outlet `outlet`: expression `outlet` of the box, over the box's inlets
+/// (each a signal fan-in, the zero buffer when nothing is connected).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn resolve_sig_expr(
+    patch: &Patch,
+    src: &pdparse::Node,
+    outlet: usize,
+    oscs_order: &mut Vec<(usize, f64)>,
+    lops_order: &mut Vec<(usize, f32, FilterKind)>,
+    noises_order: &mut Vec<usize>,
+    srp: &SendRecvPlan,
+) -> Result<Signal, String> {
+    if patch.compat.follows_pd() {
+        return Err(format!(
+            "`expr~` (node {}): {}",
+            src.index, EXPR_SIG_PD_REFUSAL
+        ));
+    }
+    let b = sig_expr_box(src)?;
+    if outlet >= b.exprs.len() {
+        return Err(format!(
+            "`expr~` (node {}) outlet {} is connected: the box has {} expression(s), one outlet each",
+            src.index,
+            outlet,
+            b.exprs.len()
+        ));
+    }
+    if let Some(e) = patch
+        .edges
+        .iter()
+        .find(|e| e.dst_node == src.index && e.dst_inlet >= b.inlets)
+    {
+        return Err(format!(
+            "`expr~` (node {}) inlet {} is connected (from node {}): the box has {} inlet(s)",
+            src.index, e.dst_inlet, e.src_node, b.inlets
+        ));
+    }
+    let mut ins = Vec::with_capacity(b.inlets);
+    for i in 0..b.inlets {
+        let connected = patch
+            .edges
+            .iter()
+            .any(|e| e.dst_node == src.index && e.dst_inlet == i);
+        ins.push(if connected {
+            resolve_signal(
+                patch,
+                src.index,
+                i,
+                oscs_order,
+                lops_order,
+                noises_order,
+                srp,
+            )?
+        } else {
+            // hvcc wires the zero buffer into an unconnected signal inlet.
+            Signal::Sig(zero_inlet_key(src.index), 0.0)
+        });
+    }
+    let key = if outlet == 0 {
+        src.index
+    } else {
+        sigexpr_out_key(src.index, outlet)
+    };
+    Ok(Signal::Expr(key, Box::new(b.exprs[outlet].clone()), ins))
+}
+
+/// C's `(int) x` as hvcc's native x86 build computes it: truncation toward zero, INT_MIN outside the int range and
+/// for NaN (`cvttss2si`); defined for every input (never LLVM poison).
+fn c_int<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    x: FloatValue<'ctx>,
+) -> IntValue<'ctx> {
+    // -2^31 <= x < 2^31 (ordered: false for NaN).
+    let lo = builder
+        .build_float_compare(P::OGE, x, f32t.const_float(-2147483648.0), "xi_lo")
+        .unwrap();
+    let hi = builder
+        .build_float_compare(P::OLT, x, f32t.const_float(2147483648.0), "xi_hi")
+        .unwrap();
+    let ok = builder.build_and(lo, hi, "xi_ok").unwrap();
+    let safe = builder
+        .build_select(ok, x, f32t.const_float(0.0), "xi_safe")
+        .unwrap()
+        .into_float_value();
+    let v = builder.build_float_to_signed_int(safe, i32t, "xi").unwrap();
+    builder
+        .build_select(ok, v, i32t.const_int(0x8000_0000, false), "xi_c")
+        .unwrap()
+        .into_int_value()
+}
+
+fn sel01<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    c: IntValue<'ctx>,
+) -> FloatValue<'ctx> {
+    builder
+        .build_select(c, f32t.const_float(1.0), f32t.const_float(0.0), "x01")
+        .unwrap()
+        .into_float_value()
+}
+
+fn cmp<'ctx>(
+    builder: &Builder<'ctx>,
+    p: P,
+    a: FloatValue<'ctx>,
+    b: FloatValue<'ctx>,
+) -> IntValue<'ctx> {
+    builder.build_float_compare(p, a, b, "xcmp").unwrap()
+}
+
+/// `x != 0.0f` as C tests a float for truth (NaN is true).
+fn truth<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    x: FloatValue<'ctx>,
+) -> IntValue<'ctx> {
+    cmp(builder, P::UNE, x, f32t.const_float(0.0))
+}
+
+/// hvcc's `__hv_fact_f` (HvMath.h, HV_SIMD_NONE) for n = 2..34: `f = 1.0f; for (i = n; i > 1; --i) f *= i;`, each
+/// product rounded to binary32 in that order. Index n of the table (0 and 1 unused).
+fn fact_table() -> [f32; 35] {
+    let mut t = [1.0f32; 35];
+    for (n, slot) in t.iter_mut().enumerate().skip(2) {
+        let mut f = 1.0f32;
+        let mut i = n as i32;
+        while i > 1 {
+            f *= i as f32;
+            i -= 1;
+        }
+        *slot = f;
+    }
+    t
+}
+
+fn fact<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    x: FloatValue<'ctx>,
+) -> FloatValue<'ctx> {
+    let name = "pdlang_expr_fact_table";
+    let arr_t = f32t.array_type(35);
+    let g = module.get_global(name).unwrap_or_else(|| {
+        let g = module.add_global(arr_t, None, name);
+        let vals: Vec<FloatValue> = fact_table()
+            .iter()
+            .map(|v| f32t.const_float(*v as f64))
+            .collect();
+        g.set_initializer(&f32t.const_array(&vals));
+        g.set_constant(true);
+        g.set_linkage(Linkage::Private);
+        g
+    });
+    let n = c_int(builder, f32t, i32t, x);
+    let le1 = builder
+        .build_int_compare(IntPredicate::SLE, n, i32t.const_int(1, false), "fact_le1")
+        .unwrap();
+    let gt34 = builder
+        .build_int_compare(IntPredicate::SGT, n, i32t.const_int(34, false), "fact_gt34")
+        .unwrap();
+    let out = builder.build_or(le1, gt34, "fact_out").unwrap();
+    let idx = builder
+        .build_select(out, i32t.const_int(0, false), n, "fact_idx")
+        .unwrap()
+        .into_int_value();
+    let p = unsafe {
+        builder
+            .build_in_bounds_gep(
+                arr_t,
+                g.as_pointer_value(),
+                &[i32t.const_int(0, false), idx],
+                "fact_p",
+            )
+            .unwrap()
+    };
+    let v = builder
+        .build_load(f32t, p, "fact_v")
+        .unwrap()
+        .into_float_value();
+    let edge = builder
+        .build_select(
+            gt34,
+            f32t.const_float(f64::INFINITY),
+            f32t.const_float(1.0),
+            "fact_edge",
+        )
+        .unwrap()
+        .into_float_value();
+    builder
+        .build_select(out, edge, v, "fact")
+        .unwrap()
+        .into_float_value()
+}
+
+/// `ldexpf(x, (int) e)` (C's implicit float -> int conversion of the exponent).
+fn ldexp<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    x: FloatValue<'ctx>,
+    e: FloatValue<'ctx>,
+) -> FloatValue<'ctx> {
+    let func = module.get_function("ldexpf").unwrap_or_else(|| {
+        let ty = f32t.fn_type(&[f32t.into(), i32t.into()], false);
+        module.add_function("ldexpf", ty, Some(Linkage::External))
+    });
+    let ei = c_int(builder, f32t, i32t, e);
+    let call = builder
+        .build_call(func, &[x.into(), ei.into()], "ldexpf")
+        .unwrap();
+    let nb = module.get_context().create_enum_attribute(
+        inkwell::attributes::Attribute::get_named_enum_kind_id("nobuiltin"),
+        0,
+    );
+    call.add_attribute(inkwell::attributes::AttributeLoc::Function, nb);
+    call.try_as_basic_value()
+        .basic()
+        .unwrap()
+        .into_float_value()
+}
+
+fn int_op<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    v: IntValue<'ctx>,
+) -> FloatValue<'ctx> {
+    builder.build_signed_int_to_float(v, f32t, "xi_f").unwrap()
+}
+
+/// Lower one expression for this sample; `ins[k]` = the value of inlet k (`$v(k+1)` / `$f(k+1)`).
+pub(super) fn eval_sig_expr<'ctx>(
+    e: &Ex,
+    ins: &[FloatValue<'ctx>],
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+) -> FloatValue<'ctx> {
+    let ev = |x: &Ex| eval_sig_expr(x, ins, module, builder, f32t, i32t);
+    let libm = |name: &str, a: &[FloatValue<'ctx>]| libm_call_f32(module, builder, f32t, name, a);
+    let intr1 = |name: &str, a: FloatValue<'ctx>| unary_f32(module, builder, f32t, name, a);
+    let intr2 = |name: &str, a: FloatValue<'ctx>, b: FloatValue<'ctx>| {
+        build_fp_binop_intrinsic(module, builder, f32t, name, a, b, "xexpr2")
+    };
+    let ci = |x: FloatValue<'ctx>| c_int(builder, f32t, i32t, x);
+    match e {
+        // `__hv_var_k_f` / `__hv_var_k_i`: the C literal (an int or a double) converted to float.
+        Ex::Num { lit, .. } => match lit {
+            Lit::Int(i) => f32t.const_float(*i as f32 as f64),
+            Lit::Dbl(d) => f32t.const_float(*d as f32 as f64),
+        },
+        Ex::Var { n, .. } => ins[*n as usize - 1],
+        Ex::Un { op, e, .. } => {
+            let x = ev(e);
+            match op {
+                // `0.0f - x` (ExprCWriter inserts a zero constant): -(+0) is +0 here.
+                XUn::Neg => builder
+                    .build_float_sub(f32t.const_float(0.0), x, "xneg")
+                    .unwrap(),
+                // `(float) ~((int) x)`.
+                XUn::BNot => {
+                    let v = builder.build_not(ci(x), "xbnot").unwrap();
+                    int_op(builder, f32t, v)
+                }
+                // `!x` (C: x == 0).
+                XUn::LNot => sel01(
+                    builder,
+                    f32t,
+                    cmp(builder, P::OEQ, x, f32t.const_float(0.0)),
+                ),
+                // Not in hvcc's expr~ grammar (the parser refuses it in this profile).
+                XUn::Plus => x,
+            }
+        }
+        Ex::Bin { op, l, r, .. } => {
+            let a = ev(l);
+            let b = ev(r);
+            use BinOp::*;
+            match op {
+                Add => builder.build_float_add(a, b, "xadd").unwrap(),
+                Sub => builder.build_float_sub(a, b, "xsub").unwrap(),
+                Mul => builder.build_float_mul(a, b, "xmul").unwrap(),
+                // `(b != 0.0f) ? (a / b) : 0.0f`.
+                Div => {
+                    let q = builder.build_float_div(a, b, "xdiv").unwrap();
+                    builder
+                        .build_select(truth(builder, f32t, b), q, f32t.const_float(0.0), "xdivg")
+                        .unwrap()
+                        .into_float_value()
+                }
+                // `m = fmodf(a, b); m < 0 ? rintf(m) : m >= 0 ? floorf(m) : <unset>` -- a NaN `m` leaves hvcc's buffer
+                // as it was (not modelled: pdlang gives the NaN).
+                Mod => {
+                    let m = libm("fmodf", &[a, b]);
+                    let neg = cmp(builder, P::OLT, m, f32t.const_float(0.0));
+                    let ge = cmp(builder, P::OGE, m, f32t.const_float(0.0));
+                    let rn = intr1("llvm.rint.f32", m);
+                    let fl = intr1("llvm.floor.f32", m);
+                    let pos = builder
+                        .build_select(ge, fl, m, "xmod_pos")
+                        .unwrap()
+                        .into_float_value();
+                    builder
+                        .build_select(neg, rn, pos, "xmod")
+                        .unwrap()
+                        .into_float_value()
+                }
+                Lt => sel01(builder, f32t, cmp(builder, P::OLT, a, b)),
+                Le => sel01(builder, f32t, cmp(builder, P::OLE, a, b)),
+                Gt => sel01(builder, f32t, cmp(builder, P::OGT, a, b)),
+                Ge => sel01(builder, f32t, cmp(builder, P::OGE, a, b)),
+                Eq => sel01(builder, f32t, cmp(builder, P::OEQ, a, b)),
+                Ne => sel01(builder, f32t, cmp(builder, P::UNE, a, b)),
+                // `(float) ((int) a OP (int) b)`; a shift count is taken mod 32 (x86's `shl` / `sar`; C UB outside
+                // 0..31), `>>` of a negative int is arithmetic (gcc).
+                Shl | Shr | BAnd | BOr | BXor => {
+                    let (x, y) = (ci(a), ci(b));
+                    let v = match op {
+                        Shl | Shr => {
+                            let c = builder
+                                .build_and(y, i32t.const_int(31, false), "xsh_c")
+                                .unwrap();
+                            if *op == Shl {
+                                builder.build_left_shift(x, c, "xshl").unwrap()
+                            } else {
+                                builder.build_right_shift(x, c, true, "xshr").unwrap()
+                            }
+                        }
+                        BAnd => builder.build_and(x, y, "xband").unwrap(),
+                        BOr => builder.build_or(x, y, "xbor").unwrap(),
+                        _ => builder.build_xor(x, y, "xbxor").unwrap(),
+                    };
+                    int_op(builder, f32t, v)
+                }
+                // `a && b` / `a || b` on floats: 1 or 0 (both operands are always evaluated, no side effects).
+                LAnd => {
+                    let c = builder
+                        .build_and(truth(builder, f32t, a), truth(builder, f32t, b), "xland")
+                        .unwrap();
+                    sel01(builder, f32t, c)
+                }
+                LOr => {
+                    let c = builder
+                        .build_or(truth(builder, f32t, a), truth(builder, f32t, b), "xlor")
+                        .unwrap();
+                    sel01(builder, f32t, c)
+                }
+            }
+        }
+        Ex::Call { f, args, .. } => {
+            let v: Vec<FloatValue<'ctx>> = args.iter().map(ev).collect();
+            let x = v[0];
+            match *f {
+                "abs" => intr1("llvm.fabs.f32", x),
+                "sqrt" => intr1("llvm.sqrt.f32", x),
+                "floor" => intr1("llvm.floor.f32", x),
+                "ceil" => intr1("llvm.ceil.f32", x),
+                "rint" | "nearbyint" => intr1("llvm.rint.f32", x),
+                "round" => intr1("llvm.round.f32", x),
+                "copysign" => intr2("llvm.copysign.f32", x, v[1]),
+                "min" => intr2("llvm.minnum.f32", x, v[1]),
+                "max" => intr2("llvm.maxnum.f32", x, v[1]),
+                // `if(c, a, b)` = `c ? a : b` (HvUtils.h `hv_if_f`).
+                "if" => builder
+                    .build_select(truth(builder, f32t, x), v[1], v[2], "xif")
+                    .unwrap()
+                    .into_float_value(),
+                // `float` = `(float) x`.
+                "float" => x,
+                // `int` / `trunc` = `__hv_cast_fi_expr`: x < 0 ? rintf(x) : x > 0 ? floorf(x) : 0.0f.
+                "int" | "trunc" => {
+                    let neg = cmp(builder, P::OLT, x, f32t.const_float(0.0));
+                    let pos = cmp(builder, P::OGT, x, f32t.const_float(0.0));
+                    let rn = intr1("llvm.rint.f32", x);
+                    let fl = intr1("llvm.floor.f32", x);
+                    let p = builder
+                        .build_select(pos, fl, f32t.const_float(0.0), "xint_p")
+                        .unwrap()
+                        .into_float_value();
+                    builder
+                        .build_select(neg, rn, p, "xint")
+                        .unwrap()
+                        .into_float_value()
+                }
+                // `modf` = `fmodf(x, 1.0f)`; `imodf` = modff's integer part = truncf.
+                "modf" => libm("fmodf", &[x, f32t.const_float(1.0)]),
+                "imodf" => intr1("llvm.trunc.f32", x),
+                "fmod" => libm("fmodf", &[x, v[1]]),
+                "remainder" => libm("remainderf", &[x, v[1]]),
+                "isnan" => sel01(builder, f32t, cmp(builder, P::UNO, x, x)),
+                "isinf" => {
+                    let a = intr1("llvm.fabs.f32", x);
+                    sel01(
+                        builder,
+                        f32t,
+                        cmp(builder, P::OEQ, a, f32t.const_float(f64::INFINITY)),
+                    )
+                }
+                "finite" => {
+                    let a = intr1("llvm.fabs.f32", x);
+                    sel01(
+                        builder,
+                        f32t,
+                        cmp(builder, P::OLT, a, f32t.const_float(f64::INFINITY)),
+                    )
+                }
+                "fact" => fact(module, builder, f32t, i32t, x),
+                "ldexp" => ldexp(module, builder, f32t, i32t, x, v[1]),
+                "ln" | "log" => libm("logf", &[x]),
+                "pow" => libm("powf", &[x, v[1]]),
+                "atan2" => libm("atan2f", &[x, v[1]]),
+                other => {
+                    // The one-argument libm float functions: hv_<f>_f = <f>f.
+                    let name = format!("{}f", other);
+                    libm(&name, &[x])
+                }
+            }
+        }
+    }
+}

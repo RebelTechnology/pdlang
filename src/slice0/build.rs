@@ -268,6 +268,8 @@ fn build_graph_module<'ctx>(
     crate::control::check_cyclone_bitwise_lets(&hvi)?;
     // Cycle 99 (w1-pow, quotes99 PW15): the same for a `pow~` (two inlets, one outlet; hvcc's C for pw33).
     crate::control::check_pow_lets(&hvi)?;
+    // Cycle 137 (w2-sigexpr, D4 step 2): every `expr~` box (pd-mode refusal, parse, lets, no message inlet).
+    sigexpr::check_sig_expr_boxes(&hvi)?;
     let cyc = crate::control::drop_cyclone_bitwise_messages(&hvi);
     // Cycle 82 (B78 BF-24): a message into a plain [inlet~] of rpole~ rzero~ rzero_rev~ cpole~ czero~ czero_rev~ (or
     // bp~'s inlet 0) goes nowhere in hvcc: dropped, with one warning per object on stderr.

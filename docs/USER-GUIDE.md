@@ -335,15 +335,15 @@ examples/host-c/typo.pd:2:14: note: did you mean 'osc~'?
 examples/host-c/typo.pd:2:14: note: object 0 at canvas position (30, 30)
 ```
 
-An object that exists in Pure Data and that pdlang does not compile (here the `expr~` family):
+An object that exists in Pure Data and that pdlang does not compile (here `fexpr~`):
 
 ```sh gate-fail
 pdlang -c examples/host-c/expr.pd -o "$OUT/expr.o"
 ```
 
 ```text gate-expect
-examples/host-c/expr.pd:3:14: error: unsupported object class 'expr~': pdlang does not lower it yet
-#X obj 30 70 expr~ $v1 * 0.5;
+examples/host-c/expr.pd:3:14: error: unsupported object class 'fexpr~': pdlang does not lower it yet
+#X obj 30 70 fexpr~ $x1 * 0.5;
              ^
 examples/host-c/expr.pd:3:14: note: object 1 at canvas position (30, 70)
 examples/host-c/expr.pd:3:14: note: see docs/OBJECTS.md for the objects pdlang compiles

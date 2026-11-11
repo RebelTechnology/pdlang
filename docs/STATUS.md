@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 judge's rulings and `harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 136
+Last updated: cycle 137
 
 ## Legend
 
@@ -69,7 +69,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `bitsafe~` | cyclone NaN / inf guard | none | — | — |
 | `env~` | envelope follower | full | trace | trace |
 | `tabread~` `tabread4~` `tabwrite~` `tabplay~` `tabosc4~` | table I/O | none | — | — |
-| `expr~` `fexpr~` | signal expression (Phase 5) | none | — | — |
+| `expr~` | signal expression | subset | trace | trace |
+| `fexpr~` | signal expression with history | none | — | — |
 | `lorenz~` | Lorenz attractor (OWL fork) | none | — | — |
 
 ## Control objects
@@ -263,12 +264,13 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A signal fan-in sums in Pd's DSP order (newest source first): sub-patches, abstractions, into `snapshot~` `threshold~` `env~` | PASS |
 | Control binops / unops as Pd's x_arithmetic.c: `pow` `atan2` `div` `mod` `max` `min` `&&` `\|\|` `log` `exp`; a list sets f2 | PASS |
 | A float into an `rpole~` `rzero~` `cpole~` `czero~` (`_rev`) inlet sets its scalar; a `biquad~` list as `sigbiquad_list`, Pd's kernel | PASS |
+| Control `line` as Pd's: each value once in double from the segment start, re-armed at `min(grain, ms left)`, grain <= 0 is 20; `stop`, `set`, lists | PASS |
 
 ## Rollup
 
 | Metric | Count |
 |---|---|
-| Signal objects lowered (`subset` or `static`) | 77 of 86 listed |
+| Signal objects lowered (`subset` or `static`) | 78 of 86 listed |
 | Signal objects `inf` on native and wasm | 58 |
 | Signal objects with a `FAIL` cell | 0 |
 | Control objects lowered (`static` or `subset`) | 92 |
@@ -277,6 +279,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | hvcc verbatim `tests/test_midi_out.py` non-skipped vectors passing native + wasm (trace) | 13 of 13 |
 | hvcc verbatim `tests/test_signal_cyclone.py` non-skipped vectors passing native + wasm (trace) | 12 of 13 |
 | hvcc verbatim `tests/test_control_expr.py` vectors passing native + wasm (trace) | 40 of 47 |
+| hvcc verbatim `tests/test_signal_expr.py` vectors passing native + wasm (trace) | 43 of 50 (48 run) |
 | hvcc verbatim `tests/pd/signal/*.pd` passing native + wasm | 12 |
 | hvcc verbatim `tests/pd/speed/*.pd` passing native + wasm (audio) | 9 of 10 |
 | OwlProgram patches passing native + wasm (audio + trace) | 3 |

@@ -420,6 +420,7 @@ full () {
   ctlvec_pdlang_run "$BIN"
   cyclone_run "$BIN"
   ctlexpr_run "$BIN"
+  sigexpr_run "$BIN"
   midivec_run "$BIN"
   paramvec_run "$BIN"
   fm_gate_run "$BIN"
@@ -1192,6 +1193,43 @@ ctlexpr () {
   say "ctlexpr tier: PASS"
 }
 
+# sigexpr (cycle 137, w2-sigexpr, D4 step 2): hvcc's tests/test_signal_expr.py vectors, GATED, a leg of `full` (after
+# ctlexpr). harness/control_vectors.py --suite signal_expr runs the 43 supported vectors (SIGNAL_EXPR_SUPPORTED; the 7
+# left out, SIGNAL_EXPR_LEFT_OUT, are named in harness/evidence/sigexpr-cycle137/RESULTS.md) through pdlang's own expr
+# parser and its per-sample lowering of hvcc's expr~ (src/slice0/sigexpr.rs), with the same 7-column + ARM contract as
+# ctlexpr, plus w2-sigexpr's p137 probes and the negative p137_neg_reversed (control expr's reversed outlet order,
+# which expr~ must not give). 48 rows.
+SIGEXPR_LISTS=("$HARNESS/evidence/sigexpr-cycle137/sigvec-probes.txt")
+sigexpr_run () {
+  local bin="$1" t0 rc f probes=()
+  shift
+  t0=$(date +%s)
+  cd "$ROOT" || fail "no repo root"   # the probe lists hold repo-relative paths
+  for f in "${SIGEXPR_LISTS[@]}"; do
+    [ -f "$f" ] || fail "sigexpr: probe list $f missing"
+    # shellcheck disable=SC2207
+    probes+=($(cat "$f"))
+  done
+  say "sigexpr: harness/control_vectors.py --suite signal_expr --pdlang (43 hvcc test_signal_expr vectors + 4 probes + 1 negative)"
+  python3 "$HARNESS/control_vectors.py" --pdlang "$bin" --jobs 4 --scratch "$KIROCREW_SCRATCH/pdlang_ctlvec_sigexpr" "${probes[@]}" "$@"
+  rc=$?
+  echo "sigexpr wall time: $(( $(date +%s) - t0 )) s"
+  [ $rc -eq 0 ] || fail "sigexpr: a pdlang trace differs from the golden / hvcc NONE, or the negative row was not rejected (rc=$rc)"
+  echo "sigexpr: PASS (every row line-exact native + wasm; ARM links; the negative row rejected)"
+}
+
+sigexpr () {
+  versions
+  cd "$SRC" || fail "cannot cd to $SRC"
+  say "cargo build"
+  cargo build || fail "cargo build failed"
+  BIN="$CARGO_TARGET_DIR/debug/pdlang"
+  [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
+  cd "$ROOT" || fail "no repo root"
+  sigexpr_run "$BIN" "$@"
+  say "sigexpr tier: PASS"
+}
+
 # paramvec (cycle 58 judge, B60 step 3): host parameters, GATED, the LAST leg of `full` (after midivec).
 # harness/param_vectors.py: `@hv_param` / `@hv_event` / `@raw` / `@owl` receives driven through
 # pdlang_send_message and sends through pdlang_host_send, vs mainline hvcc (native gcc + emcc) driven by the same
@@ -1529,6 +1567,7 @@ case "${1:-}" in
   midivec) shift; midivec "$@" ;;
   cyclone) shift; cyclone "$@" ;;
   ctlexpr) shift; ctlexpr "$@" ;;
+  sigexpr) shift; sigexpr "$@" ;;
   paramvec) shift; paramvec "$@" ;;
-  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|variants [variants.py args] SPEC.py...|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|forms-gate|example|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|cyclone [control_vectors.py args]|ctlexpr [control_vectors.py args]|midivec [midi_vectors.py args]|paramvec [param_vectors.py args]}" >&2; exit 2 ;;
+  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|variants [variants.py args] SPEC.py...|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|forms-gate|example|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|cyclone [control_vectors.py args]|ctlexpr [control_vectors.py args]|sigexpr [control_vectors.py args]|midivec [midi_vectors.py args]|paramvec [param_vectors.py args]}" >&2; exit 2 ;;
 esac

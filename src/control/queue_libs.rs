@@ -305,9 +305,17 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
         let pd_metro = (x.name == "metro" && p.compat.follows_pd())
             .then(|| pd_metro_creation_ms(&x))
             .flatten();
+        // Cycle 137 (w1-pdline, D2): a pd-mode `line` is Pd's (`pdctlline.rs`); a symbol argument keeps hvcc's text.
+        let pd_line = (x.name == "line" && p.compat.follows_pd())
+            .then(|| pd_line_creation(&x))
+            .flatten();
         let t = match (queue_lib(&x.name), midi_lib(&x.name)) {
             (Some(_), _) if pd_metro.is_some() => {
                 lib_template(&pd_metro_text(pd_metro.unwrap_or(1.0)), &x)?
+            }
+            (Some(_), _) if pd_line.is_some() => {
+                let (f, g) = pd_line.unwrap_or((0.0, 0.0));
+                lib_template(&pd_line_text(f, g), &x)?
             }
             // Cycle 117 (w2-pdmetro, D2): a pd-mode `timer` is Pd's (`pdmetro.rs`, one primitive).
             (Some(_), _) if x.name == "timer" && p.compat.follows_pd() => {

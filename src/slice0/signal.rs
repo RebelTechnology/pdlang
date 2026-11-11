@@ -461,6 +461,10 @@ pub(super) enum Signal {
     /// cells pre-seeded under `vcf_coef_key` after the sample's due messages), 3 = 6.28319 / sr
     /// (`FilterInstance::k`). Memo key `vcf_coef_key(slot, j)`.
     VcfCoef(usize, usize),
+    /// Cycle 137 (w2-sigexpr, D4 step 2): one outlet of an hvcc-mode `expr~` -- `(memo key, the outlet's
+    /// expression, the box's inlet signals in inlet order)`. Outlet 0 keeps the node index, outlet j >= 1
+    /// `sigexpr_out_key`. Lowered per sample by `sigexpr::eval_sig_expr` (hvcc's HV_SIMD_NONE `__hv_*_f`).
+    Expr(usize, Box<crate::expr::Ex>, Vec<Signal>),
 }
 
 /// Cycle 61 (B66): memo key of `adc~` node `node`'s outlet `outlet`. A region
@@ -796,6 +800,7 @@ impl Signal {
                 std::iter::once(&**x).chain(a.as_deref()).collect()
             }
             Signal::CFilt(_, _, _, _, _, ins) => ins.iter().flatten().collect(),
+            Signal::Expr(_, _, ins) => ins.iter().collect(),
             Signal::Osc(..)
             | Signal::Sig(..)
             | Signal::Phasor(..)
@@ -853,6 +858,7 @@ impl Signal {
             Signal::Samphold(ni, _, _, _) => *ni,
             Signal::Adc(key, _) => *key,
             Signal::VcfCoef(slot, j) => vcf_coef_key(*slot, *j),
+            Signal::Expr(key, _, _) => *key,
         }
     }
 }

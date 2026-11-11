@@ -451,6 +451,17 @@ impl T4Walk<'_> {
                         st.env.insert(cell + i, T4Cell::Stored(T4V::Top));
                     }
                 }
+                // Cycle 137 (w1-pdline): a pd-mode control `line`'s non-Store writes.
+                QStmt::PdLineRamp { cell: c, .. } | QStmt::PdLineInv(c) | QStmt::PdLineStop(c) => {
+                    for cell in *c..c + PD_LINE_CELLS {
+                        if self.tracked.contains(&cell) {
+                            self.err =
+                                Some(format!("T4: counter c{} written by a non-Store", cell));
+                            return None;
+                        }
+                        st.env.insert(cell, T4Cell::Stored(T4V::Top));
+                    }
+                }
                 _ => {}
             }
         }

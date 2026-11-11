@@ -1017,6 +1017,30 @@ Evidence: `harness/evidence/pdfiltcoef-cycle134/RESULTS.md`. hvcc mode is unchan
 - **The filter state is unchanged:** a pd-mode biquad~ keeps the four f32 slots of cell group 2 (`biquadI_xm1` = Pd's
   `x_last`, `_xm2` = `x_prev`; `_ym1` / `_ym2` are unused), so `pdlang_ctx_size` changes only by the queue words above.
 
+## Control `line` in libpd / pdlang mode (cycle 137, w1-pdline, D2)
+
+Evidence: `harness/evidence/pdline-cycle137/RESULTS.md`; design `docs/DESIGN-pd-ticks.md` "Control `line` as built".
+hvcc mode is unchanged (hvcc's line.pd, its cells and IR; `irdiff_mode.sh hvcc --sel line` identical). In a pd-mode
+queue plan a control `line` is one `__pd_line` primitive plus a `__delay` (one delay word and its slots, as any
+`__delay`) instead of line.pd's objects, and holds Pd's `t_line` in 11 consecutive 4r cells from its first cell
+(`control::PL_TARGET` ..):
+
+| cell | type | content |
+|---|---|---|
+| 0 | f32 | `x_targetval` (init: the first argument) |
+| 1 | f32 | `x_setval` (init: the first argument) |
+| 2, 3 | f64 / i64 | `x_prevtime` (init 0): libpd mode Pd's f64 time, pdlang mode the sample clock's i64 (low word first, `align 4`) |
+| 4, 5 | f64 / i64 | `x_targettime` (init 0), as cells 2, 3 |
+| 6, 7 | f64 | `x_1overtimediff` (init 1.0), per time unit of the mode's clock |
+| 8 | f32 | `x_in1`, the ramp time in ms (Pd's double is a converted float, so f32 is exact) |
+| 9 | f32 | `x_grain` (init: the second argument, as given) |
+| 10 | f32 | `x_gotinlet` (0.0 / 1.0) |
+
+Only queue statements write them (`PdLineRamp`, `PdLineInv`, `PdLineStop` and `Store`s); the analyses treat all 11
+as written by a non-`Store`. The ctx size of a pd-mode patch with a control `line` changes with this (line.pd's
+cells and delays are gone); the `examples/host-c` patches have none (`docs/USER-GUIDE.md` sizes unchanged). The
+value and time arithmetic is f64 in both pd modes (thumbv7em: soft-double calls per `line` message and tick).
+
 ## libpd mode (`-fcompat=libpd`): `line~`'s block ramp (cycle 107, B105 step 3 part 3)
 
 Design: `docs/DESIGN-pd-ticks.md` rule L and "Step 3 as built"; Pd 0.56-5 `d_ctl.c:92-124, 164-193`. A `line~` on the
