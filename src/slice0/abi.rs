@@ -30,13 +30,32 @@ pub(super) struct SampleGraph<'a> {
     pub(super) pd_sigctl_order: &'a [(bool, usize)],
 }
 
+/// B111 step 1 (K7): the block loop's length, Pd's tick (fixed; no build setting yet).
+const PD_BLOCK: u64 = 64;
+
+/// B111 step 1 (K7): whether `emit_block_loop` takes the block loop, i.e. the control plan is libpd mode's and
+/// every delivery it has is on Pd's tick. This file does not see the `CompatMode`, so it reads libpd mode off the
+/// plan's run-time shape: a pd-mode run-time queue (`q.pd`) without pdlang mode's sample clock (`q.sc`, the
+/// `sample-clock` deviation), or a pd-mode tick table for the static schedule (`cl.pd`, built only without
+/// `sample-clock`). hvcc mode has neither; pdlang mode always has `q.sc` on its queue and never `cl.pd`.
+/// Kept on the per-sample loop: a plan with a static dispatch but no `cl.pd`, a queue that is not libpd's, and a
+/// timed plan (`cl.timed`: the pd modes' timed path delivers at hvcc's own sample, mid-tick, so a tick-start
+/// delivery would move it; cycle 134's prototype delivered it early, by up to 63 samples).
+fn libpd_block_loop(cl: &CtlRt<'_>) -> bool {
+    let q_libpd = cl.queue.as_ref().map(|q| q.pd.is_some() && q.sc.is_none());
+    let q_ok = q_libpd.unwrap_or(true);
+    let s_ok = cl.ndisp == 0 || cl.pd.is_some();
+    let libpd_seen = cl.pd.is_some() || q_libpd == Some(true);
+    q_ok && s_ok && libpd_seen && cl.timed.is_none()
+}
+
 /// Emit `for (i = 0; i < bs; ++i) { L, R, s~ var writes }` into `func`, writing
 /// `out[block_base + i]` (L) and `out[block_base + bs + i]` (R). Shared by the
 /// render ABI (inside its block loop) and the ctx ABI's `pdlang_process`
 /// (block_base = 0) so the per-sample lowering is ONE piece of code. The
 /// instruction/block sequence is exactly the pre-cycle-24 inline code (render IR
 /// byte-identical). Leaves the builder positioned at the (empty) `i.end` block.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::needless_range_loop)]
 pub(super) fn emit_block_loop<'ctx>(
     ctx: &'ctx Context,
     module: &Module<'ctx>,
@@ -75,6 +94,18 @@ pub(super) fn emit_block_loop<'ctx>(
         entry_alloca(builder, i64t, "i")
     };
     builder.build_store(i_slot, i64t.const_zero()).unwrap();
+    // B111 step 1 (cycle 140, operator decision K7): block-rate control in libpd mode only. With a libpd-mode control
+    // plan, an outer loop over Pd's 64-sample ticks (absolute time 0, 64, 128, ...) delivers control only at a tick
+    // start, and an inner loop of up to 64 samples runs the per-sample body with no delivery branch and the
+    // message-written cells loaded once per tick. hvcc and pdlang mode keep the per-sample loop (unchanged IR).
+    let blk_b: Option<u64> = ctl.filter(|cl| libpd_block_loop(cl)).map(|_| PD_BLOCK);
+    let jend_slot = blk_b.map(|_| {
+        if in_entry {
+            builder.build_alloca(i64t, "blk.jend").unwrap()
+        } else {
+            entry_alloca(builder, i64t, "blk.jend")
+        }
+    });
     // Cycle 64 (B70): an env~ message's stamp is the process() call's START + 1 ([Q1]:
     // hv_getCurrentSample = blockStartTimestamp), read once before the frame loop.
     let env_ts: Option<IntValue<'ctx>> = match ctl {
@@ -107,9 +138,155 @@ pub(super) fn emit_block_loop<'ctx>(
     let i_lt = builder
         .build_int_compare(IntPredicate::ULT, i_cur, bs64, "i.lt")
         .unwrap();
-    builder.build_conditional_branch(i_lt, ibody, iend).unwrap();
+    // B111 prototype: the values the per-sample body reads from message-written cells, loaded once per block in
+    // the block header (empty without a block loop).
+    let mut h_qsig: Vec<FloatValue<'ctx>> = Vec::new();
+    let mut h_qinc: Vec<(IntValue<'ctx>, Option<IntValue<'ctx>>)> = Vec::new();
+    let mut h_qph: Vec<IntValue<'ctx>> = Vec::new();
+    let mut h_qbp: Vec<[FloatValue<'ctx>; 3]> = Vec::new();
+    let mut h_qlop: Vec<[FloatValue<'ctx>; 2]> = Vec::new();
+    let mut h_qvcf: Vec<[FloatValue<'ctx>; 3]> = Vec::new();
+    let mut h_kph: Vec<IntValue<'ctx>> = Vec::new();
+    let mut h_kosc: Vec<IntValue<'ctx>> = Vec::new();
+    let mut h_ksig: Vec<FloatValue<'ctx>> = Vec::new();
+    if let (Some(b), Some(cl), Some(js)) = (blk_b, ctl, jend_slot) {
+        let bhdr = ctx.append_basic_block(func, "blk.hdr");
+        builder.build_conditional_branch(i_lt, bhdr, iend).unwrap();
+        builder.position_at_end(bhdr);
+        let now_h = builder
+            .build_load(i32t, cl.now, "blk.now")
+            .unwrap()
+            .into_int_value();
+        // At an absolute tick start only, every delivery, as the per-sample loop's gate does: the libpd-mode queue
+        // and static schedule gate on `now & 63 == 0` and pop by Pd time (`s < A`), so they take `now_h` itself.
+        // (No timed plan reaches here: `libpd_block_loop`.)
+        let low = builder
+            .build_int_unsigned_rem(now_h, i32t.const_int(b, false), "blk.low")
+            .unwrap();
+        let at = builder
+            .build_int_compare(IntPredicate::EQ, low, i32t.const_zero(), "blk.at")
+            .unwrap();
+        let bdlv = ctx.append_basic_block(func, "blk.dlv");
+        let bjoin = ctx.append_basic_block(func, "blk.join");
+        builder.build_conditional_branch(at, bdlv, bjoin).unwrap();
+        builder.position_at_end(bdlv);
+        let now_d = now_h;
+        if let Some(q) = &cl.queue {
+            emit_queue_delivery(ctx, builder, func, q, now_d);
+            for (slot, w) in q.phase_words.iter() {
+                let fp = qwc(builder, q.base, *w + 1, "qphs.fp");
+                let flag = builder
+                    .build_load(f32t, fp, "qphs.f")
+                    .unwrap()
+                    .into_float_value();
+                let set = builder
+                    .build_float_compare(
+                        inkwell::FloatPredicate::UNE,
+                        flag,
+                        f32t.const_zero(),
+                        "qphs.set",
+                    )
+                    .unwrap();
+                let bits = builder
+                    .build_load(i32t, qwc(builder, q.base, *w, "qphs.bp"), "qphs.b")
+                    .unwrap()
+                    .into_int_value();
+                let pp = oscs[*slot].phase_ptr;
+                let old = builder
+                    .build_load(i32t, pp, "qphs.old")
+                    .unwrap()
+                    .into_int_value();
+                let ph = builder
+                    .build_select(set, bits, old, "qphs.ph")
+                    .unwrap()
+                    .into_int_value();
+                builder.build_store(pp, ph).unwrap();
+                builder.build_store(fp, f32t.const_zero()).unwrap();
+            }
+        }
+        if cl.ndisp > 0 {
+            emit_static_dispatch(ctx, builder, func, cl, oscs, now_d);
+        }
+        builder.build_unconditional_branch(bjoin).unwrap();
+        builder.position_at_end(bjoin);
+        let ldf = |p: PointerValue<'ctx>, nm: &str| {
+            builder.build_load(f32t, p, nm).unwrap().into_float_value()
+        };
+        let ldi = |p: PointerValue<'ctx>, nm: &str| {
+            builder.build_load(i32t, p, nm).unwrap().into_int_value()
+        };
+        if let Some(q) = &cl.queue {
+            for (_, w) in q.sig_words.iter() {
+                h_qsig.push(ldf(qwc(builder, q.base, *w, "qsig.p"), "qsig.v"));
+            }
+            for (_, slot, w, lw) in q.inc_words.iter() {
+                let inc = ldi(qwc(builder, q.base, *w, "qosc.p"), "qosc_inc.v");
+                let lo = match (lw, oscs[*slot].pd) {
+                    (Some(lw), true) => {
+                        Some(ldi(qwc(builder, q.base, *lw, "qosclo.p"), "qosc_lo.v"))
+                    }
+                    _ => None,
+                };
+                h_qinc.push((inc, lo));
+            }
+            for (_, _, w) in q.phasor_words.iter() {
+                h_qph.push(ldi(qwc(builder, q.base, *w, "qph.p"), "qph_inc.v"));
+            }
+            for (_, w) in q.bp_words.iter() {
+                h_qbp.push(std::array::from_fn(|j| {
+                    ldf(qwc(builder, q.base, *w + j, "qbp.p"), "qbp.v")
+                }));
+            }
+            for (_, w) in q.lop_words.iter() {
+                h_qlop.push(std::array::from_fn(|j| {
+                    ldf(qwc(builder, q.base, *w + j, "qlop.p"), "qlop.v")
+                }));
+            }
+            for (_, w) in q.vcf_words.iter() {
+                h_qvcf.push(std::array::from_fn(|j| {
+                    ldf(qwc(builder, q.base, *w + j, "qvcf.p"), "qvcf.v")
+                }));
+            }
+        }
+        for (_, _, incp) in cl.kph.iter() {
+            h_kph.push(ldi(*incp, "kph_inc.v"));
+        }
+        for (_, _, incp) in cl.kosc.iter() {
+            h_kosc.push(ldi(*incp, "kosc_inc.v"));
+        }
+        for (_, vp) in cl.sigs.iter() {
+            h_ksig.push(ldf(*vp, "ksig.v"));
+        }
+        // The inner loop's end: the block's end or the host call's, whichever comes first.
+        let rem = builder
+            .build_int_sub(i32t.const_int(b, false), low, "blk.rem")
+            .unwrap();
+        let rem64 = builder.build_int_z_extend(rem, i64t, "blk.rem64").unwrap();
+        let jb = builder.build_int_add(i_cur, rem64, "blk.jb").unwrap();
+        let jlt = builder
+            .build_int_compare(IntPredicate::ULT, jb, bs64, "blk.jlt")
+            .unwrap();
+        let jend = builder
+            .build_select(jlt, jb, bs64, "blk.jend.v")
+            .unwrap()
+            .into_int_value();
+        builder.build_store(js, jend).unwrap();
+        builder.build_unconditional_branch(ibody).unwrap();
+    } else {
+        builder.build_conditional_branch(i_lt, ibody, iend).unwrap();
+    }
+    let blk_on = blk_b.is_some();
 
     builder.position_at_end(ibody);
+    // B111 prototype: the inner loop's own counter (ibody is reached from the header and from i.inc).
+    let i_cur = if blk_on {
+        builder
+            .build_load(i64t, i_slot, "i.in")
+            .unwrap()
+            .into_int_value()
+    } else {
+        i_cur
+    };
     // One fresh value-cache per sample: every node is lowered at most once this
     // sample and its value shared by all consumers (an osc~ advances its phase
     // once; a *~ feeding both dac~ inlets multiplies once). L then R, matching
@@ -160,7 +337,7 @@ pub(super) fn emit_block_loop<'ctx>(
             .unwrap()
             .into_int_value();
         now_cur = Some(now_v);
-        if let Some(t) = &cl.timed {
+        if let (false, Some(t)) = (blk_on, &cl.timed) {
             // Cycle 84 (B93): a threshold~ whose bangs reach a print can hold a bang from the previous call.
             let thr_flush =
                 t.sc.as_ref()
@@ -200,11 +377,13 @@ pub(super) fn emit_block_loop<'ctx>(
             emit_timed_delivery(ctx, module, builder, func, t, now_v);
         }
         if let Some(q) = &cl.queue {
-            emit_queue_delivery(ctx, builder, func, q, now_v);
+            if !blk_on {
+                emit_queue_delivery(ctx, builder, func, q, now_v);
+            }
             // Cycle 68 (w1-fm4, Rule E, quotes fm4-cycle68 [O4] [O5] [Q1]): a phase the queue set during this
             // sample's due messages lands in the oscillator's phase BEFORE the sample's phasor runs ([O6]: the output
             // is the current phase); the pending flag is cleared. (Before the k-rate osc~ kernels below.)
-            for (slot, w) in q.phase_words.iter() {
+            for (slot, w) in q.phase_words.iter().filter(|_| !blk_on) {
                 let fp = qwc(builder, q.base, *w + 1, "qphs.fp");
                 let flag = builder
                     .build_load(f32t, fp, "qphs.f")
@@ -237,25 +416,36 @@ pub(super) fn emit_block_loop<'ctx>(
             // Cycle 59 (B67): the queue-driven signal cells, read AFTER this sample's due messages
             // (Heavy_NAME.cpp's per-sample loop, quotes paramsig-cycle59 [Q2]): a sig~ is
             // `__hv_varread_f` ([S2]), an osc~ the osc~ kernel with the cell's increment.
-            for (node, w) in q.sig_words.iter() {
-                let y = builder
-                    .build_load(f32t, qwc(builder, q.base, *w, "qsig.p"), "qsig.v")
-                    .unwrap()
-                    .into_float_value();
+            for (k, (node, w)) in q.sig_words.iter().enumerate() {
+                let y = if blk_on {
+                    h_qsig[k]
+                } else {
+                    builder
+                        .build_load(f32t, qwc(builder, q.base, *w, "qsig.p"), "qsig.v")
+                        .unwrap()
+                        .into_float_value()
+                };
                 cache.insert(*node, y);
             }
-            for (node, slot, w, lw) in q.inc_words.iter() {
-                let inc = builder
-                    .build_load(i32t, qwc(builder, q.base, *w, "qosc.p"), "qosc_inc.v")
-                    .unwrap()
-                    .into_int_value();
+            for (k, (node, slot, w, lw)) in q.inc_words.iter().enumerate() {
+                let inc = if blk_on {
+                    h_qinc[k].0
+                } else {
+                    builder
+                        .build_load(i32t, qwc(builder, q.base, *w, "qosc.p"), "qosc_inc.v")
+                        .unwrap()
+                        .into_int_value()
+                };
                 // Cycle 126 (w1-pdoscmsg): libpd mode's queue cell pair is Pd's whole step.
                 // Cycle 135 (K6): every queue-driven osc~ has a frequency edge, so it is exact.
                 if let (Some(lw), true) = (lw, oscs[*slot].pd) {
-                    let lo = builder
-                        .build_load(i32t, qwc(builder, q.base, *lw, "qosclo.p"), "qosc_lo.v")
-                        .unwrap()
-                        .into_int_value();
+                    let lo = match (blk_on, h_qinc.get(k).and_then(|h| h.1)) {
+                        (true, Some(lo)) => lo,
+                        _ => builder
+                            .build_load(i32t, qwc(builder, q.base, *lw, "qosclo.p"), "qosc_lo.v")
+                            .unwrap()
+                            .into_int_value(),
+                    };
                     // Cycle 135 (K6): a message-driven osc~ is always exact (pdlang mode too).
                     let y = pd_osc_step(
                         module,
@@ -284,11 +474,15 @@ pub(super) fn emit_block_loop<'ctx>(
             }
             // Cycle 67 (w1-fm3, quotes fm3-cycle67 [P5]): a queue-driven phasor~ = __hv_phasor_k_f with the
             // cell's increment (read after this sample's due messages, [Q1]); no cosine stage.
-            for (node, slot, w) in q.phasor_words.iter() {
-                let inc = builder
-                    .build_load(i32t, qwc(builder, q.base, *w, "qph.p"), "qph_inc.v")
-                    .unwrap()
-                    .into_int_value();
+            for (k, (node, slot, w)) in q.phasor_words.iter().enumerate() {
+                let inc = if blk_on {
+                    h_qph[k]
+                } else {
+                    builder
+                        .build_load(i32t, qwc(builder, q.base, *w, "qph.p"), "qph_inc.v")
+                        .unwrap()
+                        .into_int_value()
+                };
                 let y = phasor_sample_mode(
                     builder,
                     f32t,
@@ -346,124 +540,52 @@ pub(super) fn emit_block_loop<'ctx>(
             }
             // Cycle 63 (B70): a queue-driven bp~'s coefficients, read after this sample's due messages
             // ([Q1], [B5]: __hv_biquad_k_f reads them from the struct every sample).
-            for (node, w) in q.bp_words.iter() {
+            for (k, (node, w)) in q.bp_words.iter().enumerate() {
                 for j in 0..3 {
-                    let v = builder
-                        .build_load(f32t, qwc(builder, q.base, *w + j, "qbp.p"), "qbp.v")
-                        .unwrap()
-                        .into_float_value();
+                    let v = if blk_on {
+                        h_qbp[k][j]
+                    } else {
+                        builder
+                            .build_load(f32t, qwc(builder, q.base, *w + j, "qbp.p"), "qbp.v")
+                            .unwrap()
+                            .into_float_value()
+                    };
                     cache.insert(bp_coef_key(*node, j), v);
                 }
             }
             // Cycle 68 (w1-fm4, Rule D, [V1] [R2] [Q1]): a queue-driven lop~ / hip~'s gain and rpole coefficient,
             // read after this sample's due messages (the __var~f values hvcc's signal reads every sample).
-            for (slot, w) in q.lop_words.iter() {
+            for (k, (slot, w)) in q.lop_words.iter().enumerate() {
                 for j in 0..2 {
-                    let v = builder
-                        .build_load(f32t, qwc(builder, q.base, *w + j, "qlop.p"), "qlop.v")
-                        .unwrap()
-                        .into_float_value();
+                    let v = if blk_on {
+                        h_qlop[k][j]
+                    } else {
+                        builder
+                            .build_load(f32t, qwc(builder, q.base, *w + j, "qlop.p"), "qlop.v")
+                            .unwrap()
+                            .into_float_value()
+                    };
                     cache.insert(lop_coef_key(*slot, j), v);
                 }
             }
             // Cycle 69 (w1-fm5): a queue-driven vcf~'s three k-rate values (the __var~f values its *~ / min~ read
             // every sample, quotes fm5-cycle69 [V11]), after this sample's due messages ([Q1]).
-            for (slot, w) in q.vcf_words.iter() {
+            for (k, (slot, w)) in q.vcf_words.iter().enumerate() {
                 for j in 0..3 {
-                    let v = builder
-                        .build_load(f32t, qwc(builder, q.base, *w + j, "qvcf.p"), "qvcf.v")
-                        .unwrap()
-                        .into_float_value();
+                    let v = if blk_on {
+                        h_qvcf[k][j]
+                    } else {
+                        builder
+                            .build_load(f32t, qwc(builder, q.base, *w + j, "qvcf.p"), "qvcf.v")
+                            .unwrap()
+                            .into_float_value()
+                    };
                     cache.insert(vcf_coef_key(*slot, j), v);
                 }
             }
         }
-        if cl.ndisp > 0 {
-            let bcheck = ctx.append_basic_block(func, "ev.check");
-            let bts = ctx.append_basic_block(func, "ev.ts");
-            let bgo = ctx.append_basic_block(func, "ev.go");
-            let bdone = ctx.append_basic_block(func, "ev.done");
-            let nd = i32t.const_int(cl.ndisp as u64, false);
-            // Cycle 105 (B105 step 3 part 1, -fcompat=libpd; docs/DESIGN-pd-ticks.md section 3 item 1): Pd's
-            // sched_tick (m_sched.c:365-390). At a tick start (`now & 63 == 0`) A += TPT, then every pending
-            // dispatch with Pd time s < A runs, in table order; at every other sample nothing is delivered.
-            let pd_a = if let Some(pdr) = cl.pd {
-                let btick = ctx.append_basic_block(func, "pd.tick");
-                let lo = builder
-                    .build_and(now_v, i32t.const_int(63, false), "pd.lo")
-                    .unwrap();
-                let at = builder
-                    .build_int_compare(IntPredicate::EQ, lo, i32t.const_zero(), "pd.at")
-                    .unwrap();
-                builder.build_conditional_branch(at, btick, bdone).unwrap();
-                builder.position_at_end(btick);
-                let a = load_f64(builder, pdr.a, "pd.a");
-                let tpt = load_f64(builder, pdr.tpt, "pd.tpt");
-                let a1 = builder.build_float_add(a, tpt, "pd.a1").unwrap();
-                store_f64(builder, pdr.a, a1);
-                Some(a1)
-            } else {
-                None
-            };
-            builder.build_unconditional_branch(bcheck).unwrap();
-            builder.position_at_end(bcheck);
-            let e = builder
-                .build_load(i32t, cl.ev, "ev.cur")
-                .unwrap()
-                .into_int_value();
-            let lt = builder
-                .build_int_compare(IntPredicate::ULT, e, nd, "ev.lt")
-                .unwrap();
-            builder.build_conditional_branch(lt, bts, bdone).unwrap();
-            builder.position_at_end(bts);
-            let due = if let Some(a1) = pd_a {
-                let f64t = ctx.f64_type();
-                // SAFETY: 0 <= e < ndisp (checked in ev.check), inside the constant table.
-                let sp =
-                    unsafe { builder.build_in_bounds_gep(f64t, cl.sts, &[e], "pd.sp") }.unwrap();
-                let sv = builder
-                    .build_load(f64t, sp, "pd.s")
-                    .unwrap()
-                    .into_float_value();
-                builder
-                    .build_float_compare(inkwell::FloatPredicate::OLT, sv, a1, "pd.due")
-                    .unwrap()
-            } else {
-                let tsp = ctl_elem(builder, cl.sts, e, "ev.tsp");
-                let tsv = builder
-                    .build_load(i32t, tsp, "ev.tsv")
-                    .unwrap()
-                    .into_int_value();
-                builder
-                    .build_int_compare(IntPredicate::ULE, tsv, now_v, "ev.due")
-                    .unwrap()
-            };
-            builder.build_conditional_branch(due, bgo, bdone).unwrap();
-            builder.position_at_end(bgo);
-            let op = ctl_elem(builder, cl.ord, e, "ev.op");
-            let d = builder
-                .build_load(i32t, op, "ev.d")
-                .unwrap()
-                .into_int_value();
-            let e1 = builder
-                .build_int_add(e, i32t.const_int(1, false), "ev.next")
-                .unwrap();
-            builder.build_store(cl.ev, e1).unwrap();
-            let cases: Vec<_> = (0..cl.ndisp)
-                .map(|k| {
-                    (
-                        i32t.const_int(k as u64, false),
-                        ctx.append_basic_block(func, &format!("ev.d{}", k)),
-                    )
-                })
-                .collect();
-            builder.build_switch(d, bcheck, &cases).unwrap();
-            for (k, (_, bb)) in cases.iter().enumerate() {
-                builder.position_at_end(*bb);
-                emit_rt_ops(builder, f32t, i32t, &cl.disp_ops[k], cl, oscs);
-                builder.build_unconditional_branch(bcheck).unwrap();
-            }
-            builder.position_at_end(bdone);
+        if cl.ndisp > 0 && !blk_on {
+            emit_static_dispatch(ctx, builder, func, cl, oscs, now_v);
         }
         for (li, (node, [np, xp, mp, tp])) in cl.lines.iter().enumerate() {
             // Cycle 107 (B105 step 3 part 3, rule L): a pd-mode line~ is Pd's block ramp.
@@ -513,12 +635,16 @@ pub(super) fn emit_block_loop<'ctx>(
             builder.build_store(*xp, x1).unwrap();
             cache.insert(*node, y);
         }
-        for (node, slot, incp) in cl.kph.iter() {
+        for (k, (node, slot, incp)) in cl.kph.iter().enumerate() {
             // __hv_phasor_k_f with the increment read from its cell.
-            let inc = builder
-                .build_load(i32t, *incp, "kph_inc.v")
-                .unwrap()
-                .into_int_value();
+            let inc = if blk_on {
+                h_kph[k]
+            } else {
+                builder
+                    .build_load(i32t, *incp, "kph_inc.v")
+                    .unwrap()
+                    .into_int_value()
+            };
             let y = phasor_sample_mode(
                 builder,
                 f32t,
@@ -529,13 +655,17 @@ pub(super) fn emit_block_loop<'ctx>(
             );
             cache.insert(*node, y);
         }
-        for (node, slot, incp) in cl.kosc.iter() {
+        for (k, (node, slot, incp)) in cl.kosc.iter().enumerate() {
             // Cycle 36: a message-driven osc~ = the osc~ kernel (phasor + cosine
             // polynomial, unchanged) with the increment read from its cell.
-            let inc = builder
-                .build_load(i32t, *incp, "kosc_inc.v")
-                .unwrap()
-                .into_int_value();
+            let inc = if blk_on {
+                h_kosc[k]
+            } else {
+                builder
+                    .build_load(i32t, *incp, "kosc_inc.v")
+                    .unwrap()
+                    .into_int_value()
+            };
             // Cycle 135 (K6): a frequency-driven osc~ is always exact (pdlang mode too); an osc~ here
             // with only phase messages (an empty left inlet) can be a 1-word slot: its cell keeps the
             // init step, and a phase message writes word 0 only, as in libpd mode.
@@ -552,12 +682,16 @@ pub(super) fn emit_block_loop<'ctx>(
             );
             cache.insert(*node, y);
         }
-        for (node, vp) in cl.sigs.iter() {
+        for (k, (node, vp)) in cl.sigs.iter().enumerate() {
             // Cycle 36: `__hv_varread_f` of a message-driven sig~'s value.
-            let y = builder
-                .build_load(f32t, *vp, "ksig.v")
-                .unwrap()
-                .into_float_value();
+            let y = if blk_on {
+                h_ksig[k]
+            } else {
+                builder
+                    .build_load(f32t, *vp, "ksig.v")
+                    .unwrap()
+                    .into_float_value()
+            };
             cache.insert(*node, y);
         }
         let now1 = builder
@@ -1191,9 +1325,121 @@ pub(super) fn emit_block_loop<'ctx>(
         .build_int_add(i_cur, i64t.const_int(1, false), "i.next")
         .unwrap();
     builder.build_store(i_slot, i_next).unwrap();
-    builder.build_unconditional_branch(icheck).unwrap();
+    if let Some(js) = jend_slot {
+        // B111 prototype: the inner loop runs to the block's end, then back to the header.
+        let jend = builder
+            .build_load(i64t, js, "blk.jend.l")
+            .unwrap()
+            .into_int_value();
+        let more = builder
+            .build_int_compare(IntPredicate::ULT, i_next, jend, "blk.more")
+            .unwrap();
+        builder
+            .build_conditional_branch(more, ibody, icheck)
+            .unwrap();
+    } else {
+        builder.build_unconditional_branch(icheck).unwrap();
+    }
 
     builder.position_at_end(iend);
+}
+
+/// The static schedule's dispatches due at `now_v` (moved out of `emit_block_loop` unchanged for the B111
+/// prototype, which also calls it from its block header).
+fn emit_static_dispatch<'ctx>(
+    ctx: &'ctx Context,
+    builder: &Builder<'ctx>,
+    func: FunctionValue<'ctx>,
+    cl: &CtlRt<'ctx>,
+    oscs: &[OscInstance<'ctx>],
+    now_v: IntValue<'ctx>,
+) {
+    let f32t = ctx.f32_type();
+    let i32t = ctx.i32_type();
+    let bcheck = ctx.append_basic_block(func, "ev.check");
+    let bts = ctx.append_basic_block(func, "ev.ts");
+    let bgo = ctx.append_basic_block(func, "ev.go");
+    let bdone = ctx.append_basic_block(func, "ev.done");
+    let nd = i32t.const_int(cl.ndisp as u64, false);
+    // Cycle 105 (B105 step 3 part 1, -fcompat=libpd; docs/DESIGN-pd-ticks.md section 3 item 1): Pd's
+    // sched_tick (m_sched.c:365-390). At a tick start (`now & 63 == 0`) A += TPT, then every pending
+    // dispatch with Pd time s < A runs, in table order; at every other sample nothing is delivered.
+    let pd_a = if let Some(pdr) = cl.pd {
+        let btick = ctx.append_basic_block(func, "pd.tick");
+        let lo = builder
+            .build_and(now_v, i32t.const_int(63, false), "pd.lo")
+            .unwrap();
+        let at = builder
+            .build_int_compare(IntPredicate::EQ, lo, i32t.const_zero(), "pd.at")
+            .unwrap();
+        builder.build_conditional_branch(at, btick, bdone).unwrap();
+        builder.position_at_end(btick);
+        let a = load_f64(builder, pdr.a, "pd.a");
+        let tpt = load_f64(builder, pdr.tpt, "pd.tpt");
+        let a1 = builder.build_float_add(a, tpt, "pd.a1").unwrap();
+        store_f64(builder, pdr.a, a1);
+        Some(a1)
+    } else {
+        None
+    };
+    builder.build_unconditional_branch(bcheck).unwrap();
+    builder.position_at_end(bcheck);
+    let e = builder
+        .build_load(i32t, cl.ev, "ev.cur")
+        .unwrap()
+        .into_int_value();
+    let lt = builder
+        .build_int_compare(IntPredicate::ULT, e, nd, "ev.lt")
+        .unwrap();
+    builder.build_conditional_branch(lt, bts, bdone).unwrap();
+    builder.position_at_end(bts);
+    let due = if let Some(a1) = pd_a {
+        let f64t = ctx.f64_type();
+        // SAFETY: 0 <= e < ndisp (checked in ev.check), inside the constant table.
+        let sp = unsafe { builder.build_in_bounds_gep(f64t, cl.sts, &[e], "pd.sp") }.unwrap();
+        let sv = builder
+            .build_load(f64t, sp, "pd.s")
+            .unwrap()
+            .into_float_value();
+        builder
+            .build_float_compare(inkwell::FloatPredicate::OLT, sv, a1, "pd.due")
+            .unwrap()
+    } else {
+        let tsp = ctl_elem(builder, cl.sts, e, "ev.tsp");
+        let tsv = builder
+            .build_load(i32t, tsp, "ev.tsv")
+            .unwrap()
+            .into_int_value();
+        builder
+            .build_int_compare(IntPredicate::ULE, tsv, now_v, "ev.due")
+            .unwrap()
+    };
+    builder.build_conditional_branch(due, bgo, bdone).unwrap();
+    builder.position_at_end(bgo);
+    let op = ctl_elem(builder, cl.ord, e, "ev.op");
+    let d = builder
+        .build_load(i32t, op, "ev.d")
+        .unwrap()
+        .into_int_value();
+    let e1 = builder
+        .build_int_add(e, i32t.const_int(1, false), "ev.next")
+        .unwrap();
+    builder.build_store(cl.ev, e1).unwrap();
+    let cases: Vec<_> = (0..cl.ndisp)
+        .map(|k| {
+            (
+                i32t.const_int(k as u64, false),
+                ctx.append_basic_block(func, &format!("ev.d{}", k)),
+            )
+        })
+        .collect();
+    builder.build_switch(d, bcheck, &cases).unwrap();
+    for (k, (_, bb)) in cases.iter().enumerate() {
+        builder.position_at_end(*bb);
+        emit_rt_ops(builder, f32t, i32t, &cl.disp_ops[k], cl, oscs);
+        builder.build_unconditional_branch(bcheck).unwrap();
+    }
+    builder.position_at_end(bdone);
 }
 
 /// Cycle 84 (B93, quotes dac-cycle84 M19 M23 M25): when `cond`, print the `threshold~` bang held from the previous

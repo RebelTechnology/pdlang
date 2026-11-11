@@ -466,3 +466,55 @@ fn pd_list_store_send_same_tick() {
     let p = pdparse::parse_patch_hvcc(pd).unwrap();
     assert!(build_ctx_module_from_graph_seeded(&ctx, "t", &p, None).is_err());
 }
+
+/// Cycle 140 (B111 step 1, K7): the block loop (IR block `blk.hdr`, `abi::libpd_block_loop`) is built in libpd mode
+/// only, for both ABIs: on a run-time queue plan (`metro` -> `snapshot~`) and on a static tick schedule (`del` ->
+/// `osc~`). hvcc and pdlang mode keep the per-sample loop. Cycle 134's prototype (ported in a237ffc5) also took it
+/// in hvcc mode, where it delivered every message up to 63 samples early: the cause of the two snapshot~ test
+/// failures (their hvcc-mode assertions: the bang read the block start's sample, 449, not its own, 481).
+#[test]
+fn block_loop_libpd_mode_only() {
+    use super::pdosc_cycle105_tests::ir;
+    let queue = format!(
+        "{}#X obj 0 0 loadbang;\n#X obj 0 0 metro 10;\n#X obj 0 0 snapshot~;\n#X obj 0 0 print S;\n\
+         #X connect 4 0 5 0;\n#X connect 5 0 6 0;\n#X connect 1 0 6 0;\n#X connect 6 0 7 0;\n",
+        SNAP_COUNTER
+    );
+    let stat = "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 del 10;\n#X msg 0 0 440;\n\
+                #X obj 0 0 osc~ 220;\n#X obj 0 0 dac~;\n#X obj 0 0 r pin;\n\
+                #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 5 0 3 0;\n\
+                #X connect 3 0 4 0;\n";
+    // The binding drops the module's temporaries before `ctx` (a tail expression would outlive it).
+    #[allow(clippy::let_and_return)]
+    let ctx_ir = |pd: &str, mode: pdparse::CompatMode| {
+        let ctx = Context::create();
+        let mut p = pdparse::parse_patch(pd).unwrap();
+        p.compat = mode;
+        let m = build_ctx_module_from_graph_seeded(&ctx, "t", &p, None).expect("lowers");
+        let s = m.print_to_string().to_string();
+        s
+    };
+    for pd in [queue.as_str(), stat] {
+        for mode in [
+            pdparse::CompatMode::Hvcc,
+            pdparse::CompatMode::Libpd,
+            pdparse::CompatMode::Pdlang,
+        ] {
+            let want = mode == pdparse::CompatMode::Libpd;
+            assert_eq!(
+                ctx_ir(pd, mode).contains("blk.hdr"),
+                want,
+                "ctx {:?}\n{}",
+                mode,
+                pd
+            );
+            assert_eq!(
+                ir(pd, mode).contains("blk.hdr"),
+                want,
+                "render {:?}\n{}",
+                mode,
+                pd
+            );
+        }
+    }
+}

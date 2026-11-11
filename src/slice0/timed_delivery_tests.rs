@@ -445,3 +445,98 @@ fn pd_snapshot_timed_two_in_one_tick() {
         }
     }
 }
+
+/// Cycle 140 (B111 step 1, K7): the ctx module's IR for `pd` in `mode` (unoptimised, block names kept).
+// The binding drops the module's temporaries before `ctx` (a tail expression would outlive it).
+#[allow(clippy::let_and_return)]
+fn ctx_ir(pd: &str, mode: pdparse::CompatMode) -> String {
+    let ctx = Context::create();
+    let mut patch = pdparse::parse_patch(pd).unwrap();
+    patch.compat = mode;
+    let m = build_ctx_module_from_graph_seeded(&ctx, "t", &patch, None).expect("lowers");
+    let s = m.print_to_string().to_string();
+    s
+}
+
+/// Cycle 140: the right channel of the ctx module for `pd` in `mode`, `total` samples in `parts` chunks.
+fn render_right(pd: &str, mode: pdparse::CompatMode, total: usize, parts: &[usize]) -> Vec<f32> {
+    use inkwell::targets::{InitializationConfig, Target};
+    use inkwell::OptimizationLevel;
+    Target::initialize_native(&InitializationConfig::default()).expect("native target");
+    let ctx = Context::create();
+    let mut patch = pdparse::parse_patch(pd).unwrap();
+    patch.compat = mode;
+    let m = build_ctx_module_from_graph_seeded(&ctx, "t", &patch, None).expect("lowers");
+    m.verify().expect("verifies");
+    let ee = m
+        .create_jit_execution_engine(OptimizationLevel::None)
+        .expect("jit");
+    if let Some(f) = m.get_function("pdlang_host_print") {
+        ee.add_global_mapping(&f, hook as *const () as usize);
+    }
+    type SizeFn = unsafe extern "C" fn() -> i32;
+    type InitFn = unsafe extern "C" fn(*mut u8, f64);
+    type ProcFn = unsafe extern "C" fn(*mut u8, *mut f32, i32);
+    let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
+    let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
+    let proc_ = unsafe { ee.get_function::<ProcFn>("pdlang_process") }.unwrap();
+    let sz = unsafe { size.call() } as usize;
+    let mut ctxbuf = vec![0xA5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5u128; sz / 16];
+    let cp = ctxbuf.as_mut_ptr() as *mut u8;
+    let mut out = vec![0f32; 2 * parts.iter().max().unwrap()];
+    unsafe { init.call(cp, 48000.0) };
+    let (mut pos, mut k) = (0usize, 0usize);
+    let mut right = Vec::with_capacity(total);
+    while pos < total {
+        let c = parts[k % parts.len()].min(total - pos);
+        k += 1;
+        unsafe { proc_.call(cp, out.as_mut_ptr(), c as i32) };
+        right.extend_from_slice(&out[c..2 * c]);
+        pos += c;
+    }
+    right
+}
+
+/// Cycle 140 (B111 step 1, K7): a timed plan keeps the per-sample loop in every mode, so a libpd-mode `del 10`
+/// into `sig~` still lands at the timed path's own sample (480, mid-tick), for every host partition. Cycle 134's
+/// prototype (ported in a237ffc5) took the block loop here and delivered the message at the tick start (448),
+/// up to 63 samples early.
+#[test]
+fn pd_timed_plan_keeps_per_sample_delivery() {
+    let pd = format!(
+        "{}#X obj 0 0 loadbang;\n#X obj 0 0 del 10;\n#X obj 0 0 t b b;\n#X obj 0 0 snapshot~;\n\
+         #X obj 0 0 print S;\n#X msg 0 0 1;\n#X obj 0 0 sig~;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n\
+         #X connect 6 1 7 0;\n#X connect 1 0 7 0;\n#X connect 7 0 8 0;\n#X connect 6 0 9 0;\n\
+         #X connect 9 0 10 0;\n#X connect 10 0 3 1;\n",
+        SNAP_COUNTER
+    );
+    let pd = pd.as_str();
+    for mode in [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang] {
+        assert!(timed_plan(pd, mode), "the timed path");
+        assert!(
+            !ctx_ir(pd, mode).contains("blk.hdr"),
+            "{:?}: a timed plan keeps the per-sample loop",
+            mode
+        );
+        let want = render_right(pd, mode, 1024, &[1]);
+        let first = want
+            .iter()
+            .position(|v| *v == 1.0)
+            .expect("the sig~ set lands");
+        assert!(
+            first > 448 && first < 512,
+            "{:?}: mid-tick, not at the tick start 448 (got {})",
+            mode,
+            first
+        );
+        for parts in [&[64usize][..], &[37], &[1, 7, 64, 480, 13]] {
+            assert_eq!(
+                render_right(pd, mode, 1024, parts),
+                want,
+                "{:?} {:?}",
+                mode,
+                parts
+            );
+        }
+    }
+}
