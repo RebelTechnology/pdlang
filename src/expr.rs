@@ -1,0 +1,912 @@
+//! D4 step 1 (cycle 136, w1-ctlexpr): the `expr` / `expr~` box grammar of `docs/DESIGN-parser.md`
+//! section 3, parsed by hand-written precedence climbing (section 3.3) with the two precedence
+//! profiles of section 3.2 as DATA ([`level`]):
+//!
+//! * [`Profile::HvccSignal`] -- hvcc's `expr~` PEG (`hvcc/generators/ir2c/expr/expr_arpeggio_grammar.py`):
+//!   `< >` is its own level, tighter than `<= >=`; numbers are `D+` or `D+.D+` only.
+//! * [`Profile::Control`] -- control `expr` (hvcc compiles the box text as ONE C expression,
+//!   `ControlExpr.py`) and Pd's `x_vexp`: C's single comparison level and C's literals.
+//!
+//! The lexer runs over the box's atoms joined by single spaces (atom boundaries do not delimit expr
+//! tokens: `$f1*2` is one Pd atom). Every token keeps its [`Loc`] (atom index, byte offset in the
+//! RAW atom text, escapes included), which the driver maps back to file:line:col through the
+//! atom table. Constructs hvcc lacks (`$s`, `$x` / `$y` history, tables, `=` stores, strings) are
+//! parse-level diagnostics naming the construct, not grammar holes.
+//!
+//! [`cfold`] evaluates a parsed control expression with hvcc's C semantics (C's typing).
+
+pub mod cfold;
+#[cfg(test)]
+mod tests;
+
+/// Which precedence ladder and literal syntax the box is parsed with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Profile {
+    /// hvcc's `expr~` PEG [H22].
+    HvccSignal,
+    /// Control `expr` (C's grammar over hvcc's names [H24]); also Pd's ladder [P3].
+    Control,
+}
+
+/// Where a token starts: the box atom (0 = the first argument after the class) and the byte offset
+/// in that atom's raw text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Loc {
+    pub atom: usize,
+    pub off: usize,
+}
+
+/// A parse (or fold) diagnostic and where it is.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExprError {
+    pub loc: Option<Loc>,
+    pub msg: String,
+}
+
+impl ExprError {
+    pub fn at(loc: Loc, msg: impl Into<String>) -> ExprError {
+        ExprError {
+            loc: Some(loc),
+            msg: msg.into(),
+        }
+    }
+    pub fn nowhere(msg: impl Into<String>) -> ExprError {
+        ExprError {
+            loc: None,
+            msg: msg.into(),
+        }
+    }
+    /// The message with its position as a marker the driver reads (`[expr-at A:O]`).
+    pub fn render(&self) -> String {
+        match self.loc {
+            Some(l) => format!("{} {}{}:{}]", self.msg, EXPR_AT, l.atom, l.off),
+            None => self.msg.clone(),
+        }
+    }
+}
+
+/// The marker [`ExprError::render`] appends: `[expr-at <atom>:<offset>]`.
+pub const EXPR_AT: &str = "[expr-at ";
+
+/// Strip a trailing [`EXPR_AT`] marker: (message without it, the location).
+pub fn split_expr_at(msg: &str) -> (String, Option<Loc>) {
+    if let Some(i) = msg.rfind(EXPR_AT) {
+        let tail = &msg[i + EXPR_AT.len()..];
+        if let Some(end) = tail.find(']') {
+            if let Some((a, o)) = tail[..end].split_once(':') {
+                if let (Ok(atom), Ok(off)) = (a.parse(), o.parse()) {
+                    let mut m = msg[..i].trim_end().to_string();
+                    m.push_str(&tail[end + 1..]);
+                    return (m, Some(Loc { atom, off }));
+                }
+            }
+        }
+    }
+    (msg.to_string(), None)
+}
+
+/// A variable's kind letter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VarKind {
+    /// `$fN`: inlet N as a float.
+    F,
+    /// `$iN`: inlet N as an int.
+    I,
+    /// `$sN`: a symbol / table name (not in hvcc).
+    S,
+    /// `$vN`: a signal inlet (`expr~` / `fexpr~`).
+    V,
+    /// `$xN`: `fexpr~`'s input history (not in hvcc).
+    X,
+    /// `$yN`: `fexpr~`'s output history (not in hvcc).
+    Y,
+}
+
+impl VarKind {
+    pub fn letter(self) -> char {
+        match self {
+            VarKind::F => 'f',
+            VarKind::I => 'i',
+            VarKind::S => 's',
+            VarKind::V => 'v',
+            VarKind::X => 'x',
+            VarKind::Y => 'y',
+        }
+    }
+}
+
+/// A binary operator.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BinOp {
+    LOr,
+    LAnd,
+    BOr,
+    BXor,
+    BAnd,
+    Eq,
+    Ne,
+    Lt,
+    Gt,
+    Le,
+    Ge,
+    Shl,
+    Shr,
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Mod,
+}
+
+impl BinOp {
+    pub fn text(self) -> &'static str {
+        use BinOp::*;
+        match self {
+            LOr => "||",
+            LAnd => "&&",
+            BOr => "|",
+            BXor => "^",
+            BAnd => "&",
+            Eq => "==",
+            Ne => "!=",
+            Lt => "<",
+            Gt => ">",
+            Le => "<=",
+            Ge => ">=",
+            Shl => "<<",
+            Shr => ">>",
+            Add => "+",
+            Sub => "-",
+            Mul => "*",
+            Div => "/",
+            Mod => "%",
+        }
+    }
+    fn of(s: &str) -> Option<BinOp> {
+        use BinOp::*;
+        Some(match s {
+            "||" => LOr,
+            "&&" => LAnd,
+            "|" => BOr,
+            "^" => BXor,
+            "&" => BAnd,
+            "==" => Eq,
+            "!=" => Ne,
+            "<" => Lt,
+            ">" => Gt,
+            "<=" => Le,
+            ">=" => Ge,
+            "<<" => Shl,
+            ">>" => Shr,
+            "+" => Add,
+            "-" => Sub,
+            "*" => Mul,
+            "/" => Div,
+            "%" => Mod,
+            _ => return None,
+        })
+    }
+}
+
+/// The precedence level of `op` in `profile` (1 = loosest), DESIGN-parser.md section 3.2's table.
+pub fn level(profile: Profile, op: BinOp) -> u8 {
+    use BinOp::*;
+    match (profile, op) {
+        (_, LOr) => 1,
+        (_, LAnd) => 2,
+        (_, BOr) => 3,
+        (_, BXor) => 4,
+        (_, BAnd) => 5,
+        (_, Eq | Ne) => 6,
+        (Profile::HvccSignal, Le | Ge) => 7,
+        (Profile::HvccSignal, Lt | Gt) => 8,
+        (Profile::HvccSignal, Shl | Shr) => 9,
+        (Profile::HvccSignal, Add | Sub) => 10,
+        (Profile::HvccSignal, Mul | Div | Mod) => 11,
+        (Profile::Control, Lt | Gt | Le | Ge) => 7,
+        (Profile::Control, Shl | Shr) => 8,
+        (Profile::Control, Add | Sub) => 9,
+        (Profile::Control, Mul | Div | Mod) => 10,
+    }
+}
+
+/// A unary operator (`+` only in the control / C profile).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnOp {
+    Neg,
+    BNot,
+    LNot,
+    Plus,
+}
+
+/// A literal, typed as C types it: an integer literal is `int`, one with a dot or an exponent is
+/// `double` (the expr~ profile has no exponent).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Lit {
+    Int(i32),
+    Dbl(f64),
+}
+
+/// One expression node.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Ex {
+    Num {
+        lit: Lit,
+        loc: Loc,
+    },
+    Var {
+        kind: VarKind,
+        n: u32,
+        loc: Loc,
+    },
+    Un {
+        op: UnOp,
+        e: Box<Ex>,
+        loc: Loc,
+    },
+    Bin {
+        op: BinOp,
+        l: Box<Ex>,
+        r: Box<Ex>,
+        loc: Loc,
+    },
+    Call {
+        f: &'static str,
+        args: Vec<Ex>,
+        loc: Loc,
+    },
+}
+
+impl Ex {
+    pub fn loc(&self) -> Loc {
+        match self {
+            Ex::Num { loc, .. }
+            | Ex::Var { loc, .. }
+            | Ex::Un { loc, .. }
+            | Ex::Bin { loc, .. }
+            | Ex::Call { loc, .. } => *loc,
+        }
+    }
+
+    /// Fully parenthesised text (the tests' associativity probe).
+    pub fn sexp(&self) -> String {
+        match self {
+            Ex::Num { lit: Lit::Int(i), .. } => i.to_string(),
+            Ex::Num { lit: Lit::Dbl(d), .. } => format!("{:?}", d),
+            Ex::Var { kind, n, .. } => format!("${}{}", kind.letter(), n),
+            Ex::Un { op, e, .. } => {
+                let o = match op {
+                    UnOp::Neg => "-",
+                    UnOp::BNot => "~",
+                    UnOp::LNot => "!",
+                    UnOp::Plus => "+",
+                };
+                format!("({}{})", o, e.sexp())
+            }
+            Ex::Bin { op, l, r, .. } => format!("({} {} {})", l.sexp(), op.text(), r.sexp()),
+            Ex::Call { f, args, .. } => format!(
+                "{}({})",
+                f,
+                args.iter().map(Ex::sexp).collect::<Vec<_>>().join(", ")
+            ),
+        }
+    }
+
+    /// Visit every variable (kind, index).
+    pub fn vars(&self, out: &mut Vec<(VarKind, u32, Loc)>) {
+        match self {
+            Ex::Var { kind, n, loc } => out.push((*kind, *n, *loc)),
+            Ex::Num { .. } => {}
+            Ex::Un { e, .. } => e.vars(out),
+            Ex::Bin { l, r, .. } => {
+                l.vars(out);
+                r.vars(out);
+            }
+            Ex::Call { args, .. } => args.iter().for_each(|a| a.vars(out)),
+        }
+    }
+}
+
+/// The 47 function names of hvcc's expr grammar (`f_name`, `size` / `sum` commented out there) and
+/// their arity.
+pub const FUNCS: &[(&str, usize)] = &[
+    ("abs", 1),
+    ("acos", 1),
+    ("acosh", 1),
+    ("asin", 1),
+    ("asinh", 1),
+    ("atan", 1),
+    ("atan2", 2),
+    ("atanh", 1),
+    ("cbrt", 1),
+    ("ceil", 1),
+    ("copysign", 2),
+    ("cos", 1),
+    ("cosh", 1),
+    ("drem", 2),
+    ("erf", 1),
+    ("erfc", 1),
+    ("exp", 1),
+    ("expm1", 1),
+    ("fact", 1),
+    ("finite", 1),
+    ("float", 1),
+    ("floor", 1),
+    ("fmod", 2),
+    ("if", 3),
+    ("imodf", 1),
+    ("int", 1),
+    ("isinf", 1),
+    ("isnan", 1),
+    ("ldexp", 2),
+    ("ln", 1),
+    ("log", 1),
+    ("log10", 1),
+    ("log1p", 1),
+    ("max", 2),
+    ("min", 2),
+    ("modf", 1),
+    ("pow", 2),
+    ("remainder", 2),
+    ("rint", 1),
+    ("round", 1),
+    ("nearbyint", 1),
+    ("sin", 1),
+    ("sinh", 1),
+    ("sqrt", 1),
+    ("tan", 1),
+    ("tanh", 1),
+    ("trunc", 1),
+];
+
+/// A parsed box: one expression per `\;`-separated part (one outlet each), and the inlet count
+/// (the largest variable index, at least 1: hvcc's PdParser `max_inlet`, Pd's expr inlets).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExprBox {
+    pub exprs: Vec<Ex>,
+    pub inlets: usize,
+}
+
+/// hvcc's `MAX_EXPR_ARGS` (HvControlExpr.h; PdParser: "Heavy expr supports up to 100 variables").
+pub const MAX_EXPR_ARGS: usize = 100;
+
+#[derive(Clone, Debug, PartialEq)]
+enum Tok {
+    Num(String),
+    Var(VarKind, u32),
+    Ident(String),
+    Op(&'static str),
+    LParen,
+    RParen,
+    Comma,
+    Semi,
+    LBrack,
+    RBrack,
+    Assign,
+    Str,
+    End,
+}
+
+fn tok_text(t: &Tok) -> String {
+    match t {
+        Tok::Num(s) | Tok::Ident(s) => format!("`{}`", s),
+        Tok::Var(k, n) => format!("`${}{}`", k.letter(), n),
+        Tok::Op(o) => format!("`{}`", o),
+        Tok::LParen => "`(`".into(),
+        Tok::RParen => "`)`".into(),
+        Tok::Comma => "`\\,`".into(),
+        Tok::Semi => "`\\;`".into(),
+        Tok::LBrack => "`[`".into(),
+        Tok::RBrack => "`]`".into(),
+        Tok::Assign => "`=`".into(),
+        Tok::Str => "a string".into(),
+        Tok::End => "the end of the box".into(),
+    }
+}
+
+const OPS2: &[&str] = &["||", "&&", "==", "!=", "<=", ">=", "<<", ">>"];
+const OPS1: &[&str] = &["|", "^", "&", "<", ">", "+", "-", "*", "/", "%", "~", "!"];
+
+/// The joined box text: per char its location (a separator space belongs to the end of the atom
+/// before it).
+fn join(atoms: &[String]) -> Vec<(char, Loc)> {
+    let mut out = Vec::new();
+    for (a, s) in atoms.iter().enumerate() {
+        if a > 0 {
+            out.push((
+                ' ',
+                Loc {
+                    atom: a - 1,
+                    off: atoms[a - 1].len(),
+                },
+            ));
+        }
+        for (off, c) in s.char_indices() {
+            out.push((c, Loc { atom: a, off }));
+        }
+    }
+    out
+}
+
+fn lex(atoms: &[String], profile: Profile) -> Result<Vec<(Tok, Loc)>, ExprError> {
+    let cs = join(atoms);
+    let end = cs
+        .last()
+        .map(|(c, l)| Loc {
+            atom: l.atom,
+            off: l.off + c.len_utf8(),
+        })
+        .unwrap_or(Loc { atom: 0, off: 0 });
+    let mut out = Vec::new();
+    let mut i = 0;
+    let at = |i: usize| cs.get(i).map(|x| x.0);
+    while i < cs.len() {
+        let (c, loc) = cs[i];
+        if c.is_whitespace() {
+            i += 1;
+            continue;
+        }
+        // A backslash escapes the next char (`\,` `\;` `\$` in the file's text).
+        let (c, adv) = if c == '\\' {
+            match at(i + 1) {
+                Some(n) => (n, 2),
+                None => return Err(ExprError::at(loc, "a lone `\\` at the end of the box")),
+            }
+        } else {
+            (c, 1)
+        };
+        if adv == 2 && !matches!(c, ',' | ';' | '$') {
+            return Err(ExprError::at(
+                loc,
+                format!("the escape `\\{}` has no meaning in an expression", c),
+            ));
+        }
+        let j = i + adv;
+        match c {
+            ',' => {
+                out.push((Tok::Comma, loc));
+                i = j;
+            }
+            ';' => {
+                out.push((Tok::Semi, loc));
+                i = j;
+            }
+            '(' => {
+                out.push((Tok::LParen, loc));
+                i = j;
+            }
+            ')' => {
+                out.push((Tok::RParen, loc));
+                i = j;
+            }
+            '[' => {
+                out.push((Tok::LBrack, loc));
+                i = j;
+            }
+            ']' => {
+                out.push((Tok::RBrack, loc));
+                i = j;
+            }
+            '"' => {
+                out.push((Tok::Str, loc));
+                i = j;
+            }
+            '$' => {
+                let k = match at(j) {
+                    Some('f') => VarKind::F,
+                    Some('i') => VarKind::I,
+                    Some('s') => VarKind::S,
+                    Some('v') => VarKind::V,
+                    Some('x') => VarKind::X,
+                    Some('y') => VarKind::Y,
+                    _ => {
+                        return Err(ExprError::at(
+                            loc,
+                            "`$` must start a variable `$f`, `$i`, `$s`, `$v`, `$x` or `$y` and \
+                             its inlet number",
+                        ))
+                    }
+                };
+                let mut e = j + 1;
+                while at(e).is_some_and(|d| d.is_ascii_digit()) {
+                    e += 1;
+                }
+                let digits: String = cs[j + 1..e].iter().map(|x| x.0).collect();
+                let n: u32 = match digits.parse() {
+                    Ok(n) if n >= 1 => n,
+                    _ => {
+                        return Err(ExprError::at(
+                            loc,
+                            format!(
+                                "the variable `${}` needs an inlet number 1 or more",
+                                k.letter()
+                            ),
+                        ))
+                    }
+                };
+                out.push((Tok::Var(k, n), loc));
+                i = e;
+            }
+            d if d.is_ascii_digit() || (d == '.' && at(j).is_some_and(|x| x.is_ascii_digit())) => {
+                // C's pp-number: digits, letters, `_`, `.`, and a sign after an exponent letter.
+                let mut e = i;
+                while let Some(x) = at(e) {
+                    let prev = if e > i { at(e - 1) } else { None };
+                    if x.is_ascii_alphanumeric() || x == '_' || x == '.' {
+                        e += 1;
+                    } else if (x == '+' || x == '-')
+                        && matches!(prev, Some('e' | 'E'))
+                        && !cs[i..e].iter().any(|y| y.0 == 'x' || y.0 == 'X')
+                    {
+                        e += 1;
+                    } else {
+                        break;
+                    }
+                }
+                let text: String = cs[i..e].iter().map(|x| x.0).collect();
+                if profile == Profile::HvccSignal {
+                    // hvcc's PEG: `\d+\.\d+` | `\d+`, then the next token starts.
+                    let b: Vec<char> = text.chars().collect();
+                    let mut k = 0;
+                    while k < b.len() && b[k].is_ascii_digit() {
+                        k += 1;
+                    }
+                    if k > 0
+                        && k < b.len()
+                        && b[k] == '.'
+                        && b.get(k + 1).is_some_and(|x| x.is_ascii_digit())
+                    {
+                        k += 1;
+                        while k < b.len() && b[k].is_ascii_digit() {
+                            k += 1;
+                        }
+                    }
+                    if k == 0 || k < b.len() {
+                        return Err(ExprError::at(
+                            loc,
+                            format!(
+                                "the number `{}`: hvcc's expr~ grammar takes `D+` or `D+.D+` only \
+                                 (no exponent, leading or trailing dot, hex)",
+                                text
+                            ),
+                        ));
+                    }
+                }
+                out.push((Tok::Num(text), loc));
+                i = e;
+            }
+            a if a.is_ascii_alphabetic() || a == '_' => {
+                let mut e = i;
+                while at(e).is_some_and(|x| x.is_ascii_alphanumeric() || x == '_') {
+                    e += 1;
+                }
+                out.push((Tok::Ident(cs[i..e].iter().map(|x| x.0).collect()), loc));
+                i = e;
+            }
+            _ => {
+                let two: String = [Some(c), at(j)].iter().flatten().collect();
+                if let Some(o) = OPS2.iter().find(|o| **o == two) {
+                    out.push((Tok::Op(o), loc));
+                    i = j + 1;
+                } else if c == '=' {
+                    out.push((Tok::Assign, loc));
+                    i = j;
+                } else if let Some(o) = OPS1.iter().find(|o| o.starts_with(c)) {
+                    out.push((Tok::Op(o), loc));
+                    i = j;
+                } else if c == '?' || c == ':' {
+                    return Err(ExprError::at(
+                        loc,
+                        "the C conditional `?:` is not supported: use `if(c, a, b)`",
+                    ));
+                } else {
+                    return Err(ExprError::at(
+                        loc,
+                        format!("the character `{}` is not part of the expr grammar", c),
+                    ));
+                }
+            }
+        }
+    }
+    out.push((Tok::End, end));
+    Ok(out)
+}
+
+/// A C integer / floating literal (control profile) or hvcc's `D+` / `D+.D+` (expr~ profile).
+fn literal(text: &str, loc: Loc, profile: Profile) -> Result<Lit, ExprError> {
+    let bad = |why: &str| ExprError::at(loc, format!("the number `{}`: {}", text, why));
+    let is_float = profile == Profile::HvccSignal && text.contains('.')
+        || profile == Profile::Control
+            && !text.starts_with("0x")
+            && !text.starts_with("0X")
+            && text.contains(['.', 'e', 'E']);
+    if is_float {
+        if text.ends_with(['f', 'F', 'l', 'L']) {
+            return Err(bad("a C literal suffix is not supported"));
+        }
+        return text
+            .parse::<f64>()
+            .map(Lit::Dbl)
+            .map_err(|_| bad("not a C floating literal"));
+    }
+    let (digits, radix) = if let Some(h) = text.strip_prefix("0x").or(text.strip_prefix("0X")) {
+        (h, 16)
+    } else if profile == Profile::Control && text.len() > 1 && text.starts_with('0') {
+        (&text[1..], 8)
+    } else {
+        (text, 10)
+    };
+    if digits.is_empty() || !digits.chars().all(|c| c.is_digit(radix)) {
+        if digits.ends_with(['u', 'U', 'l', 'L']) {
+            return Err(bad("a C literal suffix is not supported"));
+        }
+        return Err(bad("not a C integer literal"));
+    }
+    match i64::from_str_radix(digits, radix) {
+        Ok(v) if v <= i32::MAX as i64 => Ok(Lit::Int(v as i32)),
+        _ => Err(bad(
+            "larger than INT_MAX: C gives it a wider type whose size is target-defined",
+        )),
+    }
+}
+
+struct P<'t> {
+    toks: &'t [(Tok, Loc)],
+    i: usize,
+    profile: Profile,
+}
+
+impl<'t> P<'t> {
+    fn peek(&self) -> &(Tok, Loc) {
+        &self.toks[self.i]
+    }
+    fn bump(&mut self) -> (Tok, Loc) {
+        let t = self.toks[self.i].clone();
+        if self.i + 1 < self.toks.len() {
+            self.i += 1;
+        }
+        t
+    }
+
+    fn expr(&mut self) -> Result<Ex, ExprError> {
+        self.binary(1)
+    }
+
+    fn binary(&mut self, min: u8) -> Result<Ex, ExprError> {
+        let mut lhs = self.unary()?;
+        loop {
+            let (t, loc) = self.peek().clone();
+            let op = match &t {
+                Tok::Op(o) => match BinOp::of(o) {
+                    Some(op) => op,
+                    None => break,
+                },
+                Tok::Assign => {
+                    return Err(ExprError::at(
+                        loc,
+                        "the store `=` is not supported (hvcc has no `=`)",
+                    ))
+                }
+                _ => break,
+            };
+            let lv = level(self.profile, op);
+            if lv < min {
+                break;
+            }
+            self.bump();
+            let rhs = self.binary(lv + 1)?;
+            lhs = Ex::Bin {
+                op,
+                l: Box::new(lhs),
+                r: Box::new(rhs),
+                loc,
+            };
+        }
+        Ok(lhs)
+    }
+
+    fn unary(&mut self) -> Result<Ex, ExprError> {
+        let (t, loc) = self.peek().clone();
+        let op = match t {
+            Tok::Op("-") => Some(UnOp::Neg),
+            Tok::Op("~") => Some(UnOp::BNot),
+            Tok::Op("!") => Some(UnOp::LNot),
+            Tok::Op("+") if self.profile == Profile::Control => Some(UnOp::Plus),
+            _ => None,
+        };
+        if let Some(op) = op {
+            self.bump();
+            let e = self.unary()?;
+            return Ok(Ex::Un {
+                op,
+                e: Box::new(e),
+                loc,
+            });
+        }
+        self.primary()
+    }
+
+    fn expect_close(&mut self, open: Loc, what: &str) -> Result<(), ExprError> {
+        let (t, loc) = self.bump();
+        if t != Tok::RParen {
+            return Err(ExprError::at(
+                loc,
+                format!(
+                    "expected `)` to close {} opened at atom {} offset {}, found {}",
+                    what,
+                    open.atom + 1,
+                    open.off,
+                    tok_text(&t)
+                ),
+            ));
+        }
+        Ok(())
+    }
+
+    fn primary(&mut self) -> Result<Ex, ExprError> {
+        let (t, loc) = self.bump();
+        let e = match t {
+            Tok::Num(s) => Ex::Num {
+                lit: literal(&s, loc, self.profile)?,
+                loc,
+            },
+            Tok::Var(kind, n) => {
+                let gate = match kind {
+                    VarKind::S => Some("`$s` (symbol / table) variables are not supported by hvcc"),
+                    VarKind::X | VarKind::Y => {
+                        Some("`$x` / `$y` (fexpr~ history) variables are not supported by hvcc")
+                    }
+                    VarKind::V if self.profile == Profile::Control => Some(
+                        "`$v` (signal) variables are not supported in a control `expr` (hvcc's \
+                         ControlExpr binds only `$f` / `$i`; its C build fails)",
+                    ),
+                    _ => None,
+                };
+                if let Some(g) = gate {
+                    return Err(ExprError::at(loc, g));
+                }
+                if self.peek().0 == Tok::LBrack {
+                    return Err(ExprError::at(
+                        self.peek().1,
+                        "indexing a variable (`$x[...]` history / `$s[...]` tables) is not \
+                         supported by hvcc",
+                    ));
+                }
+                Ex::Var { kind, n, loc }
+            }
+            Tok::LParen => {
+                let e = self.expr()?;
+                self.expect_close(loc, "the group")?;
+                e
+            }
+            Tok::Ident(name) => {
+                let next = self.peek().0.clone();
+                if next == Tok::LBrack {
+                    return Err(ExprError::at(
+                        loc,
+                        format!("the table read `{}[...]` is not supported by hvcc", name),
+                    ));
+                }
+                if next != Tok::LParen {
+                    return Err(ExprError::at(
+                        loc,
+                        format!(
+                            "`{}` is not a number, a variable or a function call (a bare symbol \
+                             is not supported by hvcc)",
+                            name
+                        ),
+                    ));
+                }
+                let (f, arity) = match FUNCS.iter().find(|(n, _)| *n == name) {
+                    Some(x) => *x,
+                    None => {
+                        return Err(ExprError::at(
+                            loc,
+                            format!("unknown expr function `{}`", name),
+                        ))
+                    }
+                };
+                self.bump();
+                let mut args = Vec::new();
+                if self.peek().0 != Tok::RParen {
+                    args.push(self.expr()?);
+                    while self.peek().0 == Tok::Comma {
+                        self.bump();
+                        args.push(self.expr()?);
+                    }
+                }
+                self.expect_close(loc, &format!("the call to `{}`", f))?;
+                if args.len() != arity {
+                    return Err(ExprError::at(
+                        loc,
+                        format!(
+                            "`{}` takes {} argument{}, {} given",
+                            f,
+                            arity,
+                            if arity == 1 { "" } else { "s" },
+                            args.len()
+                        ),
+                    ));
+                }
+                Ex::Call { f, args, loc }
+            }
+            Tok::Str => {
+                return Err(ExprError::at(
+                    loc,
+                    "strings are not supported by hvcc",
+                ))
+            }
+            Tok::Assign => {
+                return Err(ExprError::at(
+                    loc,
+                    "the store `=` is not supported (hvcc has no `=`)",
+                ))
+            }
+            other => {
+                return Err(ExprError::at(
+                    loc,
+                    format!("expected an operand, found {}", tok_text(&other)),
+                ))
+            }
+        };
+        Ok(e)
+    }
+}
+
+/// Parse one box (its argument atoms, raw file text: `\,` `\;` `\$` escaped or not).
+pub fn parse_box(atoms: &[String], profile: Profile) -> Result<ExprBox, ExprError> {
+    let toks = lex(atoms, profile)?;
+    if toks.len() == 1 {
+        return Err(ExprError::nowhere("an empty expression (hvcc: \"Empty expression\")"));
+    }
+    let mut p = P {
+        toks: &toks,
+        i: 0,
+        profile,
+    };
+    let mut exprs = Vec::new();
+    loop {
+        let (t, loc) = p.peek().clone();
+        if matches!(t, Tok::Semi | Tok::End) {
+            return Err(ExprError::at(
+                loc,
+                "an empty expression between `\\;` separators",
+            ));
+        }
+        exprs.push(p.expr()?);
+        let (t, loc) = p.bump();
+        match t {
+            Tok::End => break,
+            Tok::Semi => continue,
+            Tok::RParen => return Err(ExprError::at(loc, "a `)` with no `(` to close")),
+            Tok::Comma => {
+                return Err(ExprError::at(
+                    loc,
+                    "a `\\,` outside a function call (C's comma operator is not supported)",
+                ))
+            }
+            other => {
+                return Err(ExprError::at(
+                    loc,
+                    format!("expected an operator, found {}", tok_text(&other)),
+                ))
+            }
+        }
+    }
+    let mut vars = Vec::new();
+    exprs.iter().for_each(|e| e.vars(&mut vars));
+    let mut inlets = 1usize;
+    for (_, n, loc) in &vars {
+        if *n as usize > MAX_EXPR_ARGS {
+            return Err(ExprError::at(
+                *loc,
+                format!(
+                    "inlet {} is more than hvcc's {} expr variables",
+                    n, MAX_EXPR_ARGS
+                ),
+            ));
+        }
+        inlets = inlets.max(*n as usize);
+    }
+    Ok(ExprBox { exprs, inlets })
+}
