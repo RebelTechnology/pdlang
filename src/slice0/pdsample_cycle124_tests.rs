@@ -9,7 +9,9 @@
 //! machine (`QueuePlan::run_host_cell`, the `sig~` cell after each sample's deliveries) or Pd's `line~` model, and
 //! against the sample the rule names. The static schedule (a plan with no queue) is checked against its rule directly.
 use super::*;
-use crate::control::{sclock_per, sclock_print_eps, sclock_rule, sclock_units, PdLine};
+use crate::control::{
+    sclock_print_eps, sclock_rule, sclock_tick, sclock_timer_ms, sclock_units, sclock_us, PdLine,
+};
 use crate::pdparse::CompatMode;
 
 type Ev = crate::control::HostEvent;
@@ -124,14 +126,15 @@ fn changes(v: &[f32]) -> Vec<(usize, f32)> {
         .collect()
 }
 
-/// The start of the tick that holds clock time `s` (units): `(s >> (k + 6)) << 6`.
-fn tick(s: i64) -> usize {
-    ((s >> (sclock_rule().frac_bits + 6)) << 6) as usize
+/// The start of the tick that holds clock time `s` (units) at `sr`: `(s >> (k + 6)) << 6`; cycle 135: on Pd's own
+/// binary32 tick (`SClockTick::holding`).
+fn tick(s: i64, sr: f64) -> usize {
+    (sclock_tick(sr, sclock_rule()).holding(s) * 64) as usize
 }
 
-/// The clock units of a delay of `ms` at `sr`.
-fn units(ms: f32, sr: f64) -> i64 {
-    sclock_units(ms.max(0.0) * sclock_per(sr), sclock_rule())
+/// The clock units of a delay of `ms` (cycle 135: exact, no `sr`).
+fn units(ms: f32, _sr: f64) -> i64 {
+    sclock_units(ms.max(0.0), sclock_rule())
 }
 
 const HOST: &str =
@@ -195,7 +198,7 @@ const DEL: &str = "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 d
 #[test]
 fn delay_at_its_tick_start() {
     for sr in [48000.0, 44100.0] {
-        assert_eq!(tick(units(0.5, sr)), 0);
+        assert_eq!(tick(units(0.5, sr), sr), 0);
         let got = check_both(DEL, sr, &[Err(512)], 3);
         assert_eq!(changes(&got), vec![(0, 1.0)], "sr {}", sr);
     }
@@ -212,12 +215,13 @@ const METRO: &str = "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X obj 0 0
 fn metro_at_its_tick_start_no_drift() {
     for sr in [48000.0, 44100.0] {
         let u = units(1.37, sr);
+        let us = sclock_us(sr, sclock_rule());
         let periods = 1100i64;
-        let n = ((periods * u) >> sclock_rule().frac_bits) as usize + 64;
+        let n = ((periods * u) / us) as usize + 64;
         let got = check_both(METRO, sr, &[Err(n as u32)], 4);
         let mut want: Vec<(usize, f32)> = Vec::new();
         for (i, v) in (1..)
-            .map(|j: i64| (tick(j * u), j as f32))
+            .map(|j: i64| (tick(j * u, sr), j as f32))
             .take_while(|(i, _)| *i < n)
         {
             // two bangs in one tick (44.1 kHz: 60.417 < 64) show the last one only
@@ -236,7 +240,7 @@ fn metro_at_its_tick_start_no_drift() {
             );
         }
         assert_eq!(ch.len(), want.len(), "sr {}", sr);
-        let one = (1i64 << sclock_rule().frac_bits) as f64;
+        let one = us as f64;
         for j in 1..=periods {
             let pd = j as f64 * (1.37f32 as f64) * sr / 1000.0;
             let sc = (j * u) as f64 / one;
@@ -260,7 +264,7 @@ const PIPE: &str = "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X msg 0 0 
 #[test]
 fn pipe_at_its_tick_start() {
     for (sr, at) in [(48000.0, 64usize), (44100.0, 0)] {
-        assert_eq!(tick(units(1.37, sr)), at);
+        assert_eq!(tick(units(1.37, sr), sr), at);
         let got = check_both(PIPE, sr, &[Err(512)], 3);
         assert_eq!(changes(&got), vec![(at, 3.0)], "sr {}", sr);
     }
@@ -288,12 +292,12 @@ const TIMER: &str = "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X obj 0 0
 
 /// `timer` reads the object's own time: loadbang resets it, `del 1.37` stops it. The del runs at the tick start that
 /// holds it (64 at 48 kHz, 0 at 44.1), but the reading is the clock time elapsed, `units(1.37) / (per 2^24)` in f32
-/// (1.37 within f32 rounding), not the tick start's 1.333 ms / 0 ms.
+/// (1.37 within f32 rounding), not the tick start's 1.333 ms / 0 ms. Cycle 135: `units(1.37) / (14112 << 16)`.
 #[test]
 fn timer_reads_its_own_time() {
     for (sr, at) in [(48000.0, 64usize), (44100.0, 0)] {
         let got = check(TIMER, CompatMode::Pdlang, sr, &[Err(512)], 4);
-        let want = units(1.37, sr) as f32 / (sclock_per(sr) * (1u64 << 24) as f32);
+        let want = sclock_timer_ms(units(1.37, sr), sclock_rule());
         assert_eq!(changes(&got), vec![(at, want)], "sr {}", sr);
         assert!((want - 1.37).abs() < 1e-5, "sr {}: {}", sr, want);
     }
@@ -385,7 +389,7 @@ fn static_schedule_at_its_tick_start() {
         (48000.0, vec![(0usize, 1.0f32), (64, 2.0)]),
         (44100.0, vec![(0, 2.0)]),
     ] {
-        assert_eq!(tick(units(0.5, sr)), 0);
+        assert_eq!(tick(units(0.5, sr), sr), 0);
         for part in [256usize, 64, 37, 1] {
             for mode in [CompatMode::Pdlang, CompatMode::Libpd] {
                 let (got, _) = jit(STATIC, mode, sr, &[Err(512)], part);
@@ -574,6 +578,7 @@ fn host_output_reports_its_own_time() {
 
 #[test]
 fn print_eps_is_rule_p() {
-    // the slack a host message's due test uses (1/128 sample)
-    assert_eq!(sclock_print_eps(sclock_rule()), 1 << 17);
+    // the slack a host message's due test uses (1/128 sample); cycle 135: of `us` units (48 kHz: 294 << 16)
+    assert_eq!(sclock_us(48000.0, sclock_rule()), 294 << 16);
+    assert_eq!(sclock_print_eps(294 << 16), (294 << 16) >> 7);
 }

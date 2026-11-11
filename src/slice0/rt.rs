@@ -2028,7 +2028,8 @@ pub(super) fn build_ctl_rt<'ctx>(
     // Cycle 105: in pd mode the order and the times are the compile-time table above (none of this).
     // Cycle 124 (B115 part 2b-ii, `sample-clock`, [`crate::control::PdTicks::sclock`]): pdlang mode takes this path
     // with the sample clock's i64 times (`s(parent) + units(max(ms, 0) * per)`, `per = (float)sr / 1000`, the queue's
-    // arithmetic), the same `(s, parent rank, dfs)` sort, and stores in `sts` the start of the tick that holds each
+    // arithmetic; cycle 135: `s(parent) + units(max(ms, 0))`, exact compile-time constants), the same `(s, parent
+    // rank, dfs)` sort, and stores in `sts` the start of the tick that holds each
     // rank's time (cycle 129, B122, K4: Pd's tick rule; cycle 124 stored its own sample), delivered by the hvcc-mode
     // compare `sts <= now`.
     let nsort = if pd_rt.is_some() { 0 } else { nd };
@@ -2042,26 +2043,68 @@ pub(super) fn build_ctl_rt<'ctx>(
     } else {
         zi
     };
-    let per = sc.filter(|_| nsort > 0).map(|_| {
+    let per = sc.filter(|_| nsort > 0).map(|c| {
+        // Cycle 135: Pd's tick in clock units (`control::sclock_tick`: `t = (double)((float)64 / (float)sr) *
+        // 14112000 * 2^k`, its i64 part and 32 fraction bits, f64 at init only), for the tick below; the delays are
+        // exact compile-time constants (`control::sclock_units` of each ms).
+        let i64t = llctx.i64_type();
+        let f64t = llctx.f64_type();
         let srf = builder.build_float_trunc(sr, f32t, "ctl_sc_srf").unwrap();
-        builder
-            .build_float_div(srf, f32t.const_float(1000.0), "ctl_sc_per")
+        let q64 = builder
+            .build_float_div(f32t.const_float(64.0), srf, "ctl_sc_q")
+            .unwrap();
+        let qd = builder.build_float_ext(q64, f64t, "ctl_sc_qd").unwrap();
+        let tv = builder
+            .build_float_mul(
+                qd,
+                f64t.const_float(crate::control::PD_UNITS_PER_MS * 1000.0),
+                "ctl_sc_tpt",
+            )
+            .unwrap();
+        let t = builder
+            .build_float_mul(
+                tv,
+                f64t.const_float((1u64 << c.frac_bits) as f64),
+                "ctl_sc_tu",
+            )
+            .unwrap();
+        let ti = builder
+            .build_float_to_signed_int(t, i64t, "ctl_sc_ti")
+            .unwrap();
+        let tif = builder
+            .build_signed_int_to_float(ti, f64t, "ctl_sc_tif")
+            .unwrap();
+        let fr = builder.build_float_sub(t, tif, "ctl_sc_fr").unwrap();
+        let fr = builder
+            .build_float_mul(fr, f64t.const_float(4294967296.0), "ctl_sc_fr32")
+            .unwrap();
+        let sat = module
+            .get_function("llvm.fptoui.sat.i32.f64")
+            .unwrap_or_else(|| {
+                module.add_function(
+                    "llvm.fptoui.sat.i32.f64",
+                    i32t.fn_type(&[f64t.into()], false),
+                    None,
+                )
+            });
+        let fu = builder
+            .build_call(sat, &[fr.into()], "ctl_sc_fu")
             .unwrap()
+            .try_as_basic_value()
+            .basic()
+            .expect("i32")
+            .into_int_value();
+        let tf = builder.build_int_z_extend(fu, i64t, "ctl_sc_tf").unwrap();
+        (ti, tf)
     });
     let mut ts: Vec<IntValue> = Vec::new();
     for (i, d) in cp.dispatches.iter().enumerate().take(nsort) {
         let p = d.parent.map(|p| ts[p]).unwrap_or(zt);
         let o = match (sc, per) {
-            (Some(c), Some(per)) => {
-                let x = builder
-                    .build_float_mul(
-                        f32t.const_float(crate::control::pd_ms(d.ms) as f64),
-                        per,
-                        &format!("ctld{}_x", i),
-                    )
-                    .unwrap();
-                qt_units(module, builder, x, c, &format!("ctld{}_u", i))
-            }
+            (Some(c), Some(_)) => llctx.i64_type().const_int(
+                crate::control::sclock_units(crate::control::pd_ms(d.ms), c) as u64,
+                false,
+            ),
             _ => ms2samples_ir(builder, sr, d.ms, &format!("ctld{}", i)),
         };
         ts.push(
@@ -2121,16 +2164,31 @@ pub(super) fn build_ctl_rt<'ctx>(
         let b_smp = match sc {
             // Cycle 124: the rank's sample `(s + eps) >> k`. Cycle 129 (B122, K4): the start of the tick that holds
             // its time, `(s >> (k + 6)) << 6` (Pd's tick rule on the sample clock: due when `s < A`, A the tick end).
-            Some(c) => {
+            // Cycle 135: the tick `n` that holds `s` on Pd's own tick (`control::SClockTick::holding`): `n = s / (ti +
+            // 1)`, plus one when `end(n + 1) = (n + 1) * ti + (((n + 1) * tf) >> 32) <= s`; the sample `n * 64` (i64
+            // divisions per rank, at init).
+            Some(_) => {
                 let i64t = llctx.i64_type();
-                let sh = builder
-                    .build_right_shift(
-                        b_ts,
-                        i64t.const_int(c.frac_bits as u64 + 6, false),
-                        false,
-                        &nm("tick"),
-                    )
+                let (ti, tf) = per.expect("Pd's tick with a sorted dispatch");
+                let one = i64t.const_int(1, false);
+                let ti1 = builder.build_int_add(ti, one, &nm("ti1")).unwrap();
+                let n0 = builder
+                    .build_int_unsigned_div(b_ts, ti1, &nm("n0"))
                     .unwrap();
+                let n1 = builder.build_int_add(n0, one, &nm("n1")).unwrap();
+                let e1 = builder.build_int_mul(n1, ti, &nm("e1")).unwrap();
+                let f1 = builder.build_int_mul(n1, tf, &nm("f1")).unwrap();
+                let f1 = builder
+                    .build_right_shift(f1, i64t.const_int(32, false), false, &nm("f1s"))
+                    .unwrap();
+                let e1 = builder.build_int_add(e1, f1, &nm("e1f")).unwrap();
+                let le = builder
+                    .build_int_compare(IntPredicate::ULE, e1, b_ts, &nm("le"))
+                    .unwrap();
+                let sh = builder
+                    .build_select(le, n1, n0, &nm("tick"))
+                    .unwrap()
+                    .into_int_value();
                 let sh = builder
                     .build_left_shift(sh, i64t.const_int(6, false), &nm("smp"))
                     .unwrap();

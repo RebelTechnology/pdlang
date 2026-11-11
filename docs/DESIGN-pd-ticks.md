@@ -557,22 +557,34 @@ flag (Pd keeps e.g. a slider's `x_fval` = min; pdlang's body starts at 0).
 
 Everything above is libpd mode's rule and stays so (IR identical to before). pdlang mode (the `sample-clock`
 deviation, docs/DESIGN-compat.md) keeps Pd's order (rules X and O: a node's time is its parent's time plus the delay,
-never truncated; FIFO on equal times, the loadbang first) on an integer sample clock (2^-24-sample units, cycle 123),
-and makes only host messages sample-accurate (operator decision K4).
+never truncated; FIFO on equal times, the loadbang first) on an integer sample clock (2^-24-sample units, cycle 123;
+since cycle 135 2^-16 of Pd's own time unit, below), and makes only host messages sample-accurate (operator decision K4).
 History: cycle 124 delivered every message at its own sample; cycle 129 replaced that with this rule.
 
+- The clock (cycle 135, w2-sclk441, `control::SClock`): an i64 count of 2^-16 Pd time units (`m_sched.c`: 14112 per
+  ms), so a delay of an f32 `ms` is exact, `ms * (14112 << 16)` (`control::sclock_units`, f32 and integer only: the
+  integer ms, then the fraction times 2^21, then the rest times 441), and a sample is `us = (14112000 << 16) / sr`
+  units (`control::sclock_us`, exact at 22.05, 44.1, 48, 88.2 and 96 kHz). Pd's tick is libpd mode's binary32 `TPT =
+  (double)((float)64 / (float)sr) * 14112000` times 2^16, held as an i64 and 32 more fraction bits
+  (`control::SClockTick`, computed at init), so the tick ends are Pd's to 2^-32 units over any run. Two Pd times that
+  are equal stay equal: cycles 123-134 counted 2^-24 samples from the f32 `ms * ((float)sr / 1000)`, inexact at
+  44.1 kHz, which broke FascinationMachineII's `del 0.75` / `metro 1` tie at 8 ms
+  (`harness/evidence/sclk441-cycle135/RESULTS.md`).
 - Host messages: `pdlang_send_message` sets a message at the next sample's clock time plus its delay,
-  `now + units(max((float)delay_ms, 0) * per)` (`control::sclock_now`), delivered at its own sample `(s + 2^17) >> 24`:
+  `now + units(max((float)delay_ms, 0) * per)` (`control::sclock_now`; cycle 135: `A - (-now & 63) * us +
+  units(max((float)delay_ms, 0))`), delivered at its own sample `(s + 2^17) >> 24` (cycle 135: `(s + (us >> 7)) / us`):
   a host `delay_ms` of k samples lands at offset k of the next buffer (docs/STATE-ABI.md "Host message input").
 - Everything the patch schedules (`del`, `metro`, `pipe`, `line`, feedback through them) is on Pd's tick rule: `A +=
-  64 << 24` at tick starts only, the queue is checked at every sample, and `pdlang_q_run` pops the head while `s < A`,
-  except that a node of a host target waits until `s + 2^17 < E` (`E` the end of the current sample,
-  `control::sclock_sample_end`). So a `del` / `metro` / `pipe` / `line` node runs at the start of the tick holding its
-  time; a node a host message's body schedules into a tick already begun runs at once; a patch node whose time is
-  after a host message still waiting in the same tick waits for it (time order is never broken).
-- Each scheduling object keeps its own 2^-24-sample time (`cur`), so periods do not drift and `timer` reads
-  `(cur - start)`.
-- Static schedule (`rt.rs`): each rank's dispatch time is the tick start `(s >> 30) << 6` of its sample-clock time.
+  64 << 24` (cycle 135: `A += TPT` with the fraction's carry) at tick starts only, the queue is checked at every
+  sample, and `pdlang_q_run` pops the head while `s < A`,
+  except that a node of a host target waits until `s + eps < E` (`E` the end of the current sample,
+  `control::sclock_sample_end`, `eps` 1/128 sample). So a `del` / `metro` / `pipe` / `line` node runs at the start of
+  the tick holding its time; a node a host message's body schedules into a tick already begun runs at once; a patch
+  node whose time is after a host message still waiting in the same tick waits for it (time order is never broken).
+- Each scheduling object keeps its own clock time (`cur`), so periods do not drift and `timer` reads
+  `(cur - start)` (cycle 135: `(float)(cur - start) / (float)(14112 << 16)`).
+- Static schedule (`rt.rs`): each rank's dispatch time is the tick start `(s >> 30) << 6` of its sample-clock time
+  (cycle 135: `64 * n`, `n` the tick holding `s` on Pd's tick, `control::SClockTick::holding`, at init).
 - `line~`: a message delivered mid-tick (only a host message or its body's) starts its ramp there
   (`control::PdLine::msg_mid`), so rule L's unchanged kernel meets the running value at each tick start and reaches
   the target at the end of its last tick; a mid-tick `stop` holds the current output (`stop_mid`).
@@ -581,4 +593,6 @@ History: cycle 124 delivered every message at its own sample; cycle 129 replaced
   start (rule S), and `snapshot~` returns the last sample of the last whole tick. A patch-scheduled `lop~` / `hip~`
   cutoff takes effect from its tick, as in libpd mode.
 - Measured: `harness/evidence/pdhost-cycle129/RESULTS.md` ("The rule as built"); unit tests
-  `src/slice0/pdsample_cycle124_tests.rs` (rewritten in cycle 129).
+  `src/slice0/pdsample_cycle124_tests.rs` (rewritten in cycle 129). Cycle 135's clock:
+  `harness/evidence/sclk441-cycle135/RESULTS.md`, unit tests `src/control/sclk441_cycle135_tests.rs` (`metro` / `del`
+  / two-metro ties against Pd's double clock and libpd mode at 22.05-96 kHz, reference machine and JIT).

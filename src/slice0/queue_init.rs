@@ -57,6 +57,12 @@ pub(super) const QP_MIN: usize = 0;
 pub(super) const QP_CUR: usize = 2;
 pub(super) const QP_A: usize = 4;
 pub(super) const QP_TPT: usize = 6;
+/// Cycle 135 (pdlang mode's sample clock only; the pd words grow from 8 to 12): `us` (u32, the clock units per
+/// sample), Pd's tick's 32 fraction bits below the unit (u32, `control::SClockTick::frac`; its integer part is the
+/// `TPT` slot's i64) and the tick end `A`'s own 32 fraction bits (u32), then a pad word.
+pub(super) const QP_US: usize = 8;
+pub(super) const QP_TFRAC: usize = 9;
+pub(super) const QP_AFRAC: usize = 10;
 
 /// Cycle 64 (B70): the word offsets (n, hanning, buffer) of env~ `k` in the queue block.
 fn env_words(q: &crate::control::QueuePlan, lay: &QLayout, k: usize) -> (usize, usize, usize) {
@@ -123,7 +129,14 @@ impl QLayout {
         let env = words;
         let words = env + q.envs.iter().map(|e| env_size(q, e)).sum::<usize>();
         let pd = words;
-        let words = if q.pd { pd + 8 } else { words };
+        // Cycle 135: pdlang mode's sample clock takes 4 more pd words (QP_US, QP_TFRAC, QP_AFRAC, a pad).
+        let words = if q.pd && q.sclock {
+            pd + 12
+        } else if q.pd {
+            pd + 8
+        } else {
+            words
+        };
         let fr = words;
         // Cycle 122: pd mode keeps the block's size: the free head takes word 0 (`q_min`, unused there: `pmin`
         // replaces it) and the hint the scratch word (no branchless cancel left to sink).
@@ -156,7 +169,8 @@ impl QLayout {
 
 /// Cycle 123 (B115 part 2b-i, pdlang mode's sample clock, [`crate::control::SClock`]): with [`QLayout::sc`] the four
 /// pd times (`pmin`, `cur`, `A`; each node's `s`) are i64 counts of clock units in the same two words (`align 4`), and
-/// the `TPT` slot's first word holds `per = (float)sr / 1000` (f32) instead of Pd's tick length. Without it they are
+/// the `TPT` slot's first word holds `per = (float)sr / 1000` (f32) instead of Pd's tick length (cycle 135: the i64
+/// integer part of Pd's tick in clock units, with [`QP_US`], [`QP_TFRAC`], [`QP_AFRAC`] after it). Without it they are
 /// Pd's f64 times, as before. `qt_*` build either form.
 pub(super) fn qt_ty<'ctx>(
     llctx: inkwell::context::ContextRef<'ctx>,
@@ -268,21 +282,29 @@ pub(super) fn qt_zero<'ctx>(
     }
 }
 
-/// Cycle 123 (sample clock): `per` (f32 samples per ms) from the `TPT` slot.
-pub(super) fn qt_per<'ctx>(
+/// Cycle 135 (sample clock): `us`, the clock units per sample (`control::sclock_us`, u32 in pd word [`QP_US`]), as
+/// i64.
+pub(super) fn qt_us<'ctx>(
     b: &Builder<'ctx>,
     base: PointerValue<'ctx>,
     lay: &QLayout,
-) -> FloatValue<'ctx> {
-    let f32t = base.get_type().get_context().f32_type();
-    b.build_load(f32t, qwc(b, base, lay.pd + QP_TPT, "qper.p"), "qper")
+) -> IntValue<'ctx> {
+    let llctx = base.get_type().get_context();
+    let u = b
+        .build_load(
+            llctx.i32_type(),
+            qwc(b, base, lay.pd + QP_US, "qus.p"),
+            "qus",
+        )
         .unwrap()
-        .into_float_value()
+        .into_int_value();
+    b.build_int_z_extend(u, llctx.i64_type(), "qus64").unwrap()
 }
 
-/// Cycle 123 (sample clock): the clock units of the non-negative f32 sample count `x` (NaN -> 0), as
-/// [`crate::control::sclock_units`]: `w = fptoui.sat.i32(x)`, `f = fptoui.sat.i32((x - (float)w) * 2^k + r)`,
-/// `(zext w << k) + zext f`. Only f32 and integer instructions (no soft-double, no 64-bit float conversion).
+/// Cycle 123 (sample clock): the clock units of a delay. Cycle 135: of the non-negative f32 ms `x` (NaN -> 0), as
+/// [`crate::control::sclock_units`]: `w = fptoui.sat.i32(x)`, `y = (x - (float)w) * 2^(k + 5)`, `w2 =
+/// fptoui.sat.i32(y)`, `f = fptoui.sat.i32((y - (float)w2) * 441 + 0.5)`, `zext w * (14112 << k) + zext w2 * 441 +
+/// zext f`. Only f32 and integer instructions (no soft-double, no 64-bit float conversion).
 pub(super) fn qt_units<'ctx>(
     module: &Module<'ctx>,
     b: &Builder<'ctx>,
@@ -309,42 +331,40 @@ pub(super) fn qt_units<'ctx>(
             .expect("i32")
             .into_int_value()
     };
-    let w = cvt(x, &format!("{}.w", nm));
-    let w64 = b
-        .build_int_z_extend(w, i64t, &format!("{}.w64", nm))
-        .unwrap();
-    let ws = b
-        .build_left_shift(
-            w64,
-            i64t.const_int(c.frac_bits as u64, false),
-            &format!("{}.ws", nm),
-        )
-        .unwrap();
-    if c.frac_bits == 0 && !c.round {
-        return ws;
-    }
-    let wf = b
-        .build_unsigned_int_to_float(w, f32t, &format!("{}.wf", nm))
-        .unwrap();
-    let rem = b.build_float_sub(x, wf, &format!("{}.rem", nm)).unwrap();
-    let sc = b
+    let n = |s: &str| format!("{}.{}", nm, s);
+    let w = cvt(x, &n("w"));
+    let wf = b.build_unsigned_int_to_float(w, f32t, &n("wf")).unwrap();
+    let rem = b.build_float_sub(x, wf, &n("rem")).unwrap();
+    let y = b
         .build_float_mul(
             rem,
-            f32t.const_float((1u64 << c.frac_bits) as f64),
-            &format!("{}.sc", nm),
+            f32t.const_float((1u64 << (c.frac_bits + 5)) as f64),
+            &n("y"),
         )
         .unwrap();
-    let r = if c.round {
-        b.build_float_add(sc, f32t.const_float(0.5), &format!("{}.r", nm))
-            .unwrap()
-    } else {
-        sc
-    };
-    let f = cvt(r, &format!("{}.f", nm));
-    let f64v = b
-        .build_int_z_extend(f, i64t, &format!("{}.f64", nm))
+    let w2 = cvt(y, &n("w2"));
+    let w2f = b.build_unsigned_int_to_float(w2, f32t, &n("w2f")).unwrap();
+    let r2 = b.build_float_sub(y, w2f, &n("r2")).unwrap();
+    let r441 = b
+        .build_float_mul(r2, f32t.const_float(441.0), &n("r441"))
         .unwrap();
-    b.build_int_add(ws, f64v, nm).unwrap()
+    let rr = b
+        .build_float_add(r441, f32t.const_float(0.5), &n("rr"))
+        .unwrap();
+    let f = cvt(rr, &n("f"));
+    let z = |v: IntValue<'ctx>, s: &str| b.build_int_z_extend(v, i64t, &n(s)).unwrap();
+    let wm = b
+        .build_int_mul(
+            z(w, "w64"),
+            i64t.const_int(crate::control::sclock_ms_unit(c) as u64, false),
+            &n("wm"),
+        )
+        .unwrap();
+    let w2m = b
+        .build_int_mul(z(w2, "w264"), i64t.const_int(441, false), &n("w2m"))
+        .unwrap();
+    let s = b.build_int_add(wm, w2m, &n("s")).unwrap();
+    b.build_int_add(s, z(f, "f64"), nm).unwrap()
 }
 
 /// The queue at run time: the block, the head-dispatch function, the print ctx.
@@ -636,27 +656,51 @@ pub(super) fn build_queue_init<'ctx>(
     for w in 0..lay.n * lay.p {
         st_i(lay.pay + w, i32t.const_zero(), "q.pay");
     }
-    // Cycle 123 (sample clock): a delay word holds its f32 samples `max(ms, 0) * per`, `per = (float)sr / 1000`.
-    let per = lay.sc.map(|_| {
-        let srf = builder.build_float_trunc(sr, f32t, "q.persr").unwrap();
-        builder
-            .build_float_div(srf, f32t.const_float(1000.0), "q.per")
+    // Cycle 123 (sample clock): a delay word holds its f32 samples `max(ms, 0) * per`. Cycle 135: its ms, as in libpd
+    // mode; the TPT slot's word 0 holds `us`, the clock units per sample (`control::sclock_us`: `(14112000 << k) /
+    // fptoui.sat(sr)`, clamped to 1..=u32::MAX), computed here once.
+    let us = lay.sc.map(|c| {
+        let i64t = llctx.i64_type();
+        let f64t = llctx.f64_type();
+        let sat = module
+            .get_function("llvm.fptoui.sat.i32.f64")
+            .unwrap_or_else(|| {
+                module.add_function(
+                    "llvm.fptoui.sat.i32.f64",
+                    i32t.fn_type(&[f64t.into()], false),
+                    None,
+                )
+            });
+        let s = builder
+            .build_call(sat, &[sr.into()], "q.ussr")
             .unwrap()
+            .try_as_basic_value()
+            .basic()
+            .expect("i32")
+            .into_int_value();
+        let s = builder.build_int_z_extend(s, i64t, "q.ussr64").unwrap();
+        let one = i64t.const_int(1, false);
+        let lt1 = builder
+            .build_int_compare(IntPredicate::ULT, s, one, "q.uslt1")
+            .unwrap();
+        let s = builder
+            .build_select(lt1, one, s, "q.ussr1")
+            .unwrap()
+            .into_int_value();
+        let n = i64t.const_int(crate::control::PD_UNITS_PER_SEC << c.frac_bits, false);
+        let q = builder.build_int_unsigned_div(n, s, "q.usq").unwrap();
+        let mx = i64t.const_int(u32::MAX as u64, false);
+        let big = builder
+            .build_int_compare(IntPredicate::UGT, q, mx, "q.usbig")
+            .unwrap();
+        let q = builder
+            .build_select(big, mx, q, "q.usc")
+            .unwrap()
+            .into_int_value();
+        builder.build_int_truncate(q, i32t, "q.us").unwrap()
     });
-    let pd_x = |ms: f32, nm: &str| -> IntValue<'ctx> {
-        let m = crate::control::pd_ms(ms);
-        match per {
-            Some(per) => {
-                let x = builder
-                    .build_float_mul(f32t.const_float(m as f64), per, nm)
-                    .unwrap();
-                builder
-                    .build_bit_cast(x, i32t, nm)
-                    .unwrap()
-                    .into_int_value()
-            }
-            None => i32t.const_int(m.to_bits() as u64, false),
-        }
+    let pd_x = |ms: f32, _nm: &str| -> IntValue<'ctx> {
+        i32t.const_int(crate::control::pd_ms(ms).to_bits() as u64, false)
     };
     for (d, dl) in q.delays.iter().enumerate() {
         // Cycle 106: pd mode keeps the delay's ms (f32 bits; Pd's time is computed per message, rule X).
@@ -731,15 +775,15 @@ pub(super) fn build_queue_init<'ctx>(
                 qt_zero(llctx, &lay),
             );
         }
-        if let Some(per) = per {
-            // Cycle 123 (sample clock): the TPT slot holds `per` (word 0) and 0 (word 1).
-            builder
-                .build_store(qwc(builder, base, lay.pd + QP_TPT, "q.pperp"), per)
-                .unwrap();
-            st_i(lay.pd + QP_TPT + 1, i32t.const_zero(), "q.pper1");
+        if let Some(us) = us {
+            // Cycle 123 (sample clock): the TPT slot holds `per` (word 0) and 0 (word 1). Cycle 135: `us` in QP_US; the
+            // TPT slot and QP_TFRAC are set below.
+            st_i(lay.pd + QP_US, us, "q.pusp");
+            st_i(lay.pd + QP_AFRAC, i32t.const_zero(), "q.pafr");
+            st_i(lay.pd + QP_AFRAC + 1, i32t.const_zero(), "q.ppad");
         }
     }
-    if q.pd && per.is_none() {
+    if q.pd {
         let f64t = llctx.f64_type();
         let q64 = builder
             .build_float_div(f32t.const_float(64.0), srf, "q.ptick")
@@ -752,7 +796,46 @@ pub(super) fn build_queue_init<'ctx>(
                 "q.ptpt",
             )
             .unwrap();
-        store_f64(builder, qwc(builder, base, lay.pd + QP_TPT, "q.ptptp"), tv);
+        if let Some(c) = lay.sc {
+            // Cycle 135 (`control::sclock_tick`): Pd's tick in clock units, `t = TPT * 2^k`: the TPT slot holds
+            // `(i64) t`, QP_TFRAC `(u32)((t - (double)(i64) t) * 2^32)` (f64 at init only).
+            let i64t = llctx.i64_type();
+            let t = builder
+                .build_float_mul(tv, f64t.const_float((1u64 << c.frac_bits) as f64), "q.ptu")
+                .unwrap();
+            let ti = builder.build_float_to_signed_int(t, i64t, "q.pti").unwrap();
+            let tif = builder
+                .build_signed_int_to_float(ti, f64t, "q.ptif")
+                .unwrap();
+            let fr = builder.build_float_sub(t, tif, "q.ptfr").unwrap();
+            let fr = builder
+                .build_float_mul(fr, f64t.const_float(4294967296.0), "q.ptfr32")
+                .unwrap();
+            let sat = module
+                .get_function("llvm.fptoui.sat.i32.f64")
+                .unwrap_or_else(|| {
+                    module.add_function(
+                        "llvm.fptoui.sat.i32.f64",
+                        i32t.fn_type(&[f64t.into()], false),
+                        None,
+                    )
+                });
+            let fu = builder
+                .build_call(sat, &[fr.into()], "q.ptfu")
+                .unwrap()
+                .try_as_basic_value()
+                .basic()
+                .expect("i32")
+                .into_int_value();
+            qt_store(
+                builder,
+                qwc(builder, base, lay.pd + QP_TPT, "q.ptptp"),
+                ti.into(),
+            );
+            st_i(lay.pd + QP_TFRAC, fu, "q.ptfrp");
+        } else {
+            store_f64(builder, qwc(builder, base, lay.pd + QP_TPT, "q.ptptp"), tv);
+        }
     }
     // The functions (built with the builder moved, then put back).
     let saved = builder.get_insert_block().expect("init block");
@@ -2550,6 +2633,7 @@ fn build_queue_send<'ctx>(
     let k = if let Some(c) = lay.sc {
         // Cycle 123 (sample clock): `A + units(max((float)delay_ms, 0) * per)`, no f64 compare or add. Cycle 129
         // (B122, K4): from the next sample's start `A - ((-now & 63) << k)` (`control::sclock_now`), not the tick end.
+        // Cycle 135: `A - (-now & 63) * us + units(max((float)delay_ms, 0))`, the exact ms.
         let a = q_pd_now(builder, base, lay).into_int_value();
         let neg = builder.build_int_neg(now, "hnn").unwrap();
         let lo = builder
@@ -2557,7 +2641,7 @@ fn build_queue_send<'ctx>(
             .unwrap();
         let lo = builder.build_int_z_extend(lo, i64t, "hnlo64").unwrap();
         let back = builder
-            .build_left_shift(lo, i64t.const_int(c.frac_bits as u64, false), "hnb")
+            .build_int_mul(lo, qt_us(builder, base, lay), "hnb")
             .unwrap();
         let a: BasicValueEnum = builder.build_int_sub(a, back, "hnow").unwrap().into();
         let mf = builder.build_float_trunc(ms, f32t, "hmsf").unwrap();
@@ -2570,10 +2654,7 @@ fn build_queue_send<'ctx>(
             f32t.const_float(0.0),
             "hmsm",
         );
-        let x = builder
-            .build_float_mul(m, qt_per(builder, base, lay), "hx")
-            .unwrap();
-        let u = qt_units(module, builder, x, c, "hu");
+        let u = qt_units(module, builder, m, c, "hu");
         let s = qt_add(builder, a, u.into(), "hps");
         pd_q_ins(module, builder, base, s)
     } else if q.pd {
@@ -2702,7 +2783,7 @@ fn emit_queue_delivery_pd<'ctx>(
     }
     builder.position_at_end(btick);
     let ap = qwc(builder, q.base, pdw + QP_A, "q.pap");
-    let due = if let Some(c) = q.sc {
+    let due = if q.sc.is_some() {
         // Cycle 123 (sample clock): `A += 64 << k` (i64), then `pmin < A` (signed). (Cycle 124 stepped `A` by one
         // sample with rule P's slack; cycle 129 went back to the tick, below.)
         let i64t = ctx.i64_type();
@@ -2723,13 +2804,35 @@ fn emit_queue_delivery_pd<'ctx>(
         let tick = builder
             .build_int_compare(IntPredicate::EQ, low, i32t.const_zero(), "q.tick")
             .unwrap();
-        let a64 = builder
-            .build_int_add(a, i64t.const_int(64u64 << c.frac_bits, false), "q.pa64")
+        // Cycle 135: `A += T` with the carry of A's 32 fraction bits (`control::SClockTick::advance`): T the TPT slot's
+        // i64 and QP_TFRAC, A's fraction in QP_AFRAC (stored only at a tick start).
+        let ti = ld(qwc(builder, q.base, pdw + QP_TPT, "q.ptptp"), "q.ptpt");
+        let ld32 = |w: usize, nm: &str| {
+            builder
+                .build_load(i32t, qwc(builder, q.base, pdw + w, nm), nm)
+                .unwrap()
+                .into_int_value()
+        };
+        let tf = ld32(QP_TFRAC, "q.ptfr");
+        let af = ld32(QP_AFRAC, "q.pafr");
+        let af2 = builder.build_int_add(af, tf, "q.pafr2").unwrap();
+        let carry = builder
+            .build_int_compare(IntPredicate::ULT, af2, af, "q.pcy")
             .unwrap();
+        let carry = builder.build_int_z_extend(carry, i64t, "q.pcy64").unwrap();
+        let a64 = builder.build_int_add(a, ti, "q.pa64").unwrap();
+        let a64 = builder.build_int_add(a64, carry, "q.pa64c").unwrap();
         let a1 = builder
             .build_select(tick, a64, a, "q.pa1")
             .unwrap()
             .into_int_value();
+        let af1 = builder
+            .build_select(tick, af2, af, "q.pafr1")
+            .unwrap()
+            .into_int_value();
+        builder
+            .build_store(qwc(builder, q.base, pdw + QP_AFRAC, "q.pafrp"), af1)
+            .unwrap();
         builder
             .build_store(ap, a1)
             .unwrap()
