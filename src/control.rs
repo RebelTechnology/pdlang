@@ -107,6 +107,9 @@ pub use pdrandom::*;
 /// Cycle 117 (w2-pdmetro, D2): Pd's `metro` and `timer` for `-fcompat=libpd` / `pdlang`.
 mod pdmetro;
 pub use pdmetro::*;
+/// Cycle 137 (w1-pdline, D2): Pd's control `line` for `-fcompat=libpd` / `pdlang`.
+mod pdctlline;
+pub use pdctlline::*;
 /// Cycle 85 (w1-init): B95 / B58, the symbolatom text, `until <arg>`.
 #[cfg(test)]
 mod hvinit_cycle85_tests;
@@ -114,6 +117,8 @@ mod hvinit_cycle85_tests;
 mod pdbinop_cycle131_tests;
 #[cfg(test)]
 mod pdbinop_cycle133_tests;
+#[cfg(test)]
+mod pdline_cycle137_tests;
 #[cfg(test)]
 mod pdmetro_cycle117_tests;
 #[cfg(test)]

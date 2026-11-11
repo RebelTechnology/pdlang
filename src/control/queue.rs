@@ -56,6 +56,16 @@ pub enum QE {
     /// `(float)((cur - start) / 14112)`, `cur` the dispatched node's Pd time and `start` the f64 held in cells `c`,
     /// `c + 1` (low, high word of its bits; [`QStmt::PdTimerSet`]).
     PdTimer(u32),
+    /// Cycle 137 (w1-pdline, D2): a pd-mode control `line`'s value at the dispatched node's Pd time `cur` (cells from
+    /// `c`, [`super::PL_TARGET`] ..): `(float)((double)(float)(t - s) * inv * (cur - prev) + (double)s)`
+    /// ([`super::pd_line_value`]; `line_tick`, `line_float`).
+    PdLineVal(u32),
+    /// Cycle 137: 1.0 when `line_tick`'s segment is over, `clock_gettimesince(targettime) > -1e-9`
+    /// ([`super::pd_line_done`]), else 0.0.
+    PdLineDone(u32),
+    /// Cycle 137: `line_tick`'s `msectogo` (`(targettime - cur)` in ms) as the f32 at or above it
+    /// ([`super::pd_line_go`]); read only when not done.
+    PdLineGo(u32),
 }
 
 /// A run-time branch condition.
@@ -140,6 +150,20 @@ pub enum QStmt {
     /// Cycle 117 (w2-pdmetro, D2): Pd's `timer_bang` (`x_time.c:362-366`) in a pd-mode plan: the dispatched node's Pd
     /// time `cur` (f64) into cells `c` (low word of its bits) and `c + 1` (high word).
     PdTimerSet(u32),
+    /// Cycle 137 (w1-pdline, D2): the state part of a pd-mode control `line`'s ramp (`line_float`, `0x1fda-0x2006`;
+    /// cells from `cell`): `setval` = `targetval` if `cur > targettime`, else the value at `cur`
+    /// ([`super::pd_line_value`]); `prevtime = cur`; `targettime = cur + in1` (libpd mode `cur + 14112 * (double)
+    /// in1`, `clock_getsystimeafter`; pdlang mode `cur + sclock_units(in1)`); `targetval = f`.
+    PdLineRamp {
+        cell: u32,
+        f: QV,
+    },
+    /// Cycle 137: `x_1overtimediff = 1.0 / (targettime - cur)` (`line_float` `0x20d1-0x20fb`, f64, in the clock's
+    /// units).
+    PdLineInv(u32),
+    /// Cycle 137: `line_stop`'s state (compatibility >= 48, `0x190-0x1f9`): `setval` = `targetval` if `cur >=
+    /// targettime`, else the value at `cur`; then `targetval = setval` (the clock is unset by a `Clear`).
+    PdLineStop(u32),
     /// Cycle 74 (w1-fm10, B77 (b)): run shared dispatch body [`QueuePlan::procs`]`[proc]` to completion here, its
     /// parameter `i` = `args[i]` (docs/DESIGN-control-runtime.md section 39). Only in [`QTarget::sbody`] and in
     /// the procs; never in a flat [`QTarget::body`].
@@ -885,6 +909,40 @@ pub fn pd_ms(ms: f32) -> f32 {
 }
 
 impl<'a> QMachine<'a> {
+    /// Cycle 137 (w1-pdline): the 64-bit word in cells `c`, `c + 1` (low word first).
+    fn pl_word(&self, c: usize) -> u64 {
+        self.cells[c].to_bits() as u64 | ((self.cells[c + 1].to_bits() as u64) << 32)
+    }
+
+    fn pl_set_word(&mut self, c: usize, w: u64) {
+        self.cells[c] = f32::from_bits(w as u32);
+        self.cells[c + 1] = f32::from_bits((w >> 32) as u32);
+    }
+
+    /// Cycle 137: a pd-mode control `line`'s value at `cur` ([`QE::PdLineVal`]).
+    fn pl_value(&self, c: usize) -> f32 {
+        let p = self.pl_word(c + PL_PREV as usize);
+        let d = match self.sc {
+            Some(_) => (self.pcur as i64 - p as i64) as f64,
+            None => self.pcur - f64::from_bits(p),
+        };
+        pd_line_value(
+            self.cells[c + PL_SET as usize],
+            self.cells[c + PL_TARGET as usize],
+            f64::from_bits(self.pl_word(c + PL_INV as usize)),
+            d,
+        )
+    }
+
+    /// Cycle 137: `clock_gettimesince(targettime)`, `(cur - targettime)` in ms (pdlang mode: the i64 difference over
+    /// the clock's ms, in double).
+    fn pl_since(&self, c: usize) -> f64 {
+        let w = self.pl_word(c + PL_TTIME as usize);
+        match self.sc {
+            Some(k) => (self.pcur as i64 - w as i64) as f64 / sclock_ms_unit(k) as f64,
+            None => (self.pcur - f64::from_bits(w)) / super::PD_UNITS_PER_MS,
+        }
+    }
     pub(super) fn new(p: &'a QueuePlan, sr: f64) -> Self {
         let n = p.capacity as usize;
         let mut m = QMachine {
@@ -1197,6 +1255,15 @@ impl<'a> QMachine<'a> {
                         QE::TabRead(t, a) => {
                             self.p.tables[*t as usize][Self::val(loc, a) as u32 as usize]
                         }
+                        QE::PdLineVal(c) => self.pl_value(*c as usize),
+                        QE::PdLineDone(c) => {
+                            if pd_line_done(self.pl_since(*c as usize)) {
+                                1.0
+                            } else {
+                                0.0
+                            }
+                        }
+                        QE::PdLineGo(c) => pd_line_go(self.pl_since(*c as usize)),
                         QE::PdTimer(c) => {
                             let lo = self.cells[*c as usize].to_bits() as u64;
                             let hi = self.cells[*c as usize + 1].to_bits() as u64;
@@ -1218,6 +1285,58 @@ impl<'a> QMachine<'a> {
                 }
                 QStmt::Store(c, v) => self.cells[*c as usize] = Self::val(loc, v),
                 QStmt::SetBits { cell, bits } => self.cells[*cell as usize] = f32::from_bits(*bits),
+                QStmt::PdLineRamp { cell, f } => {
+                    let c = *cell as usize;
+                    let f = Self::val(loc, f);
+                    let past = match self.sc {
+                        Some(_) => self.pcur as i64 > self.pl_word(c + PL_TTIME as usize) as i64,
+                        None => self.pcur > f64::from_bits(self.pl_word(c + PL_TTIME as usize)),
+                    };
+                    let s = if past {
+                        self.cells[c + PL_TARGET as usize]
+                    } else {
+                        self.pl_value(c)
+                    };
+                    self.cells[c + PL_SET as usize] = s;
+                    let in1 = self.cells[c + PL_IN1 as usize];
+                    let (now, tt) = match self.sc {
+                        Some(k) => {
+                            let now = self.pcur as i64;
+                            (now as u64, (now + sclock_units(in1, k)) as u64)
+                        }
+                        None => (
+                            self.pcur.to_bits(),
+                            (self.pcur + super::PD_UNITS_PER_MS * in1 as f64).to_bits(),
+                        ),
+                    };
+                    self.pl_set_word(c + PL_PREV as usize, now);
+                    self.pl_set_word(c + PL_TTIME as usize, tt);
+                    self.cells[c + PL_TARGET as usize] = f;
+                }
+                QStmt::PdLineInv(c) => {
+                    let c = *c as usize;
+                    let w = self.pl_word(c + PL_TTIME as usize);
+                    let d = match self.sc {
+                        Some(_) => (w as i64 - self.pcur as i64) as f64,
+                        None => f64::from_bits(w) - self.pcur,
+                    };
+                    self.pl_set_word(c + PL_INV as usize, (1.0 / d).to_bits());
+                }
+                QStmt::PdLineStop(c) => {
+                    let c = *c as usize;
+                    let w = self.pl_word(c + PL_TTIME as usize);
+                    let over = match self.sc {
+                        Some(_) => self.pcur as i64 >= w as i64,
+                        None => self.pcur >= f64::from_bits(w),
+                    };
+                    let s = if over {
+                        self.cells[c + PL_TARGET as usize]
+                    } else {
+                        self.pl_value(c)
+                    };
+                    self.cells[c + PL_SET as usize] = s;
+                    self.cells[c + PL_TARGET as usize] = s;
+                }
                 QStmt::PdTimerSet(c) => {
                     // Cycle 123 (sample clock): the i64 `cur` itself.
                     let b = match self.sc {

@@ -497,6 +497,100 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         pd_print_ts_ir(self.module, b, cur, tpt, "prts")
     }
 
+    /// Cycle 137 (w1-pdline, D2): the dispatched node's pd time `cur` and a pd-mode control `line`'s time cell `w`
+    /// (cells index), as `(cur, t)` (f64, or the sample clock's i64).
+    fn pl_times(
+        &self,
+        w: usize,
+        nm: &str,
+    ) -> (
+        inkwell::values::BasicValueEnum<'ctx>,
+        inkwell::values::BasicValueEnum<'ctx>,
+    ) {
+        let b = self.builder;
+        let cur = qt_load(
+            b,
+            qwc(b, self.base, self.lay.pd + QP_CUR, "pl.curp"),
+            &self.lay,
+            "pl.cur",
+        );
+        let t = qt_load(b, qwc(b, self.base, self.lay.cells + w, nm), &self.lay, nm);
+        (cur, t)
+    }
+
+    /// Cycle 137: `x - y` of two pd times as an f64 (the sample clock's i64 difference converted).
+    fn pl_diff(
+        &self,
+        x: inkwell::values::BasicValueEnum<'ctx>,
+        y: inkwell::values::BasicValueEnum<'ctx>,
+    ) -> FloatValue<'ctx> {
+        use inkwell::values::BasicValueEnum;
+        let b = self.builder;
+        let f64t = self.module.get_context().f64_type();
+        match (x, y) {
+            (BasicValueEnum::IntValue(x), BasicValueEnum::IntValue(y)) => {
+                let d = b.build_int_sub(x, y, "pl.di").unwrap();
+                b.build_signed_int_to_float(d, f64t, "pl.d").unwrap()
+            }
+            (x, y) => b
+                .build_float_sub(x.into_float_value(), y.into_float_value(), "pl.d")
+                .unwrap(),
+        }
+    }
+
+    /// Cycle 137: a pd-mode control `line`'s value at `cur` (cells from `c`), `control::pd_line_value`:
+    /// `(float)((double)(float)(t - s) * inv * (cur - prev) + (double)s)`.
+    fn pl_value(&self, c: usize) -> FloatValue<'ctx> {
+        let b = self.builder;
+        let llctx = self.module.get_context();
+        let (f32t, f64t) = (llctx.f32_type(), llctx.f64_type());
+        let (cur, prev) = self.pl_times(c + crate::control::PL_PREV as usize, "pl.prev");
+        let d = self.pl_diff(cur, prev);
+        let ld = |k: u32, nm: &str| {
+            b.build_load(
+                f32t,
+                qwc(b, self.base, self.lay.cells + c + k as usize, nm),
+                nm,
+            )
+            .unwrap()
+            .into_float_value()
+        };
+        let s = ld(crate::control::PL_SET, "pl.s");
+        let t = ld(crate::control::PL_TARGET, "pl.t");
+        let inv = load_f64(
+            b,
+            qwc(
+                b,
+                self.base,
+                self.lay.cells + c + crate::control::PL_INV as usize,
+                "pl.invp",
+            ),
+            "pl.inv",
+        );
+        let ts = b.build_float_sub(t, s, "pl.ts").unwrap();
+        let tsd = b.build_float_ext(ts, f64t, "pl.tsd").unwrap();
+        let m1 = b.build_float_mul(tsd, inv, "pl.m1").unwrap();
+        let m2 = b.build_float_mul(m1, d, "pl.m2").unwrap();
+        let sd = b.build_float_ext(s, f64t, "pl.sd").unwrap();
+        let a = b.build_float_add(m2, sd, "pl.a").unwrap();
+        b.build_float_trunc(a, f32t, "pl.v").unwrap()
+    }
+
+    /// Cycle 137: `clock_gettimesince(targettime)` in ms, `(cur - targettime) / 14112` (the sample clock: the i64
+    /// difference over `14112 << k`, in double).
+    fn pl_since(&self, c: usize) -> FloatValue<'ctx> {
+        let b = self.builder;
+        let f64t = self.module.get_context().f64_type();
+        let (cur, tt) = self.pl_times(c + crate::control::PL_TTIME as usize, "pl.tt");
+        let d = self.pl_diff(cur, tt);
+        let unit = match self.lay.sc {
+            Some(k) => crate::control::sclock_ms_unit(k) as f64,
+            None => crate::control::PD_UNITS_PER_MS,
+        };
+        b.build_float_div(d, f64t.const_float(unit), "pl.since")
+            .unwrap()
+    }
+
     fn ldi(&self, w: usize, nm: &str) -> IntValue<'ctx> {
         let i32t = self.module.get_context().i32_type();
         self.builder
@@ -611,6 +705,50 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                         // range, which `n < 1` maps to 1); the product is in double, as Pd's.
                         // Cycle 117 (w2-pdmetro, D2): Pd's timer_bang2 (x_time.c:368-372, control::pd_timer_value):
                         // (float)((cur - start) / 14112), start the f64 in cells c, c + 1 (pd-mode plans only).
+                        // Cycle 137 (w1-pdline, D2): a pd-mode control `line` (control::pd_line_value /
+                        // pd_line_done / pd_line_go).
+                        QE::PdLineVal(c) => self.pl_value(*c as usize),
+                        QE::PdLineDone(c) => {
+                            let since = self.pl_since(*c as usize);
+                            let done = b
+                                .build_float_compare(
+                                    FP::OGT,
+                                    since,
+                                    f64t.const_float(crate::control::PD_LINE_DONE_SINCE),
+                                    "pl.done",
+                                )
+                                .unwrap();
+                            b.build_select(
+                                done,
+                                f32t.const_float(1.0),
+                                f32t.const_float(0.0),
+                                "pl.donef",
+                            )
+                            .unwrap()
+                            .into_float_value()
+                        }
+                        QE::PdLineGo(c) => {
+                            // msectogo = -since, rounded to the f32 at or above it (positive here).
+                            let since = self.pl_since(*c as usize);
+                            let x = b.build_float_neg(since, "pl.go").unwrap();
+                            let f = b.build_float_trunc(x, f32t, "pl.gof").unwrap();
+                            let fe = b.build_float_ext(f, f64t, "pl.goe").unwrap();
+                            let lt = b.build_float_compare(FP::OLT, fe, x, "pl.golt").unwrap();
+                            let fb = b
+                                .build_bit_cast(f, i32t, "pl.gob")
+                                .unwrap()
+                                .into_int_value();
+                            let up = b
+                                .build_int_add(fb, i32t.const_int(1, false), "pl.goub")
+                                .unwrap();
+                            let upf = b
+                                .build_bit_cast(up, f32t, "pl.gou")
+                                .unwrap()
+                                .into_float_value();
+                            b.build_select(lt, upf, f, "pl.gov")
+                                .unwrap()
+                                .into_float_value()
+                        }
                         QE::PdTimer(c) if self.lay.sc.is_some() => {
                             // Cycle 123 (sample clock): `(float)(cur - start) / (per * 2^k)`, start the i64 in
                             // cells c, c + 1. Cycle 135: `(float)(cur - start) / (float)(14112 << k)`
@@ -1344,6 +1482,84 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                         i32t.const_int(*bits as u64, false),
                     )
                     .unwrap();
+                }
+                // Cycle 137 (w1-pdline, D2): a pd-mode control `line`'s state statements (control::QStmt docs).
+                QStmt::PdLineRamp { cell, f } => {
+                    use crate::control::{PL_IN1, PL_PREV, PL_SET, PL_TARGET, PL_TTIME};
+                    let c = *cell as usize;
+                    let f = self.v(f, loc);
+                    let w =
+                        |k: u32, nm: &str| qwc(b, self.base, self.lay.cells + c + k as usize, nm);
+                    let (cur, tt) = self.pl_times(c + PL_TTIME as usize, "plr.tt");
+                    let past = qt_cmp(b, true, tt, cur, "plr.past");
+                    let t = b
+                        .build_load(f32t, w(PL_TARGET, "plr.tp"), "plr.t")
+                        .unwrap()
+                        .into_float_value();
+                    let val = self.pl_value(c);
+                    let s = b
+                        .build_select(past, t, val, "plr.s")
+                        .unwrap()
+                        .into_float_value();
+                    b.build_store(w(PL_SET, "plr.sp"), s).unwrap();
+                    let in1 = b
+                        .build_load(f32t, w(PL_IN1, "plr.i1p"), "plr.i1")
+                        .unwrap()
+                        .into_float_value();
+                    let dl: inkwell::values::BasicValueEnum = match self.lay.sc {
+                        Some(k) => qt_units(self.module, b, in1, k, "plr.u").into(),
+                        None => {
+                            let e = b.build_float_ext(in1, f64t, "plr.i1d").unwrap();
+                            b.build_float_mul(
+                                f64t.const_float(crate::control::PD_UNITS_PER_MS),
+                                e,
+                                "plr.dl",
+                            )
+                            .unwrap()
+                            .into()
+                        }
+                    };
+                    let nt = qt_add(b, cur, dl, "plr.nt");
+                    qt_store(b, w(PL_PREV, "plr.pp"), cur);
+                    qt_store(b, w(PL_TTIME, "plr.ttp"), nt);
+                    b.build_store(w(PL_TARGET, "plr.tp2"), f).unwrap();
+                }
+                QStmt::PdLineInv(cell) => {
+                    let c = *cell as usize;
+                    let (cur, tt) = self.pl_times(c + crate::control::PL_TTIME as usize, "pli.tt");
+                    let d = self.pl_diff(tt, cur);
+                    let inv = b
+                        .build_float_div(f64t.const_float(1.0), d, "pli.inv")
+                        .unwrap();
+                    store_f64(
+                        b,
+                        qwc(
+                            b,
+                            self.base,
+                            self.lay.cells + c + crate::control::PL_INV as usize,
+                            "pli.p",
+                        ),
+                        inv,
+                    );
+                }
+                QStmt::PdLineStop(cell) => {
+                    use crate::control::{PL_SET, PL_TARGET, PL_TTIME};
+                    let c = *cell as usize;
+                    let w =
+                        |k: u32, nm: &str| qwc(b, self.base, self.lay.cells + c + k as usize, nm);
+                    let (cur, tt) = self.pl_times(c + PL_TTIME as usize, "pls.tt");
+                    let over = qt_cmp(b, false, tt, cur, "pls.over");
+                    let t = b
+                        .build_load(f32t, w(PL_TARGET, "pls.tp"), "pls.t")
+                        .unwrap()
+                        .into_float_value();
+                    let val = self.pl_value(c);
+                    let s = b
+                        .build_select(over, t, val, "pls.s")
+                        .unwrap()
+                        .into_float_value();
+                    b.build_store(w(PL_SET, "pls.sp"), s).unwrap();
+                    b.build_store(w(PL_TARGET, "pls.tp2"), s).unwrap();
                 }
                 // Cycle 117 (w2-pdmetro, D2): Pd's timer_bang (x_time.c:362-366): cells c, c + 1 = cur (f64).
                 // Cycle 123 (sample clock): the i64 `cur` in the same two cells.
