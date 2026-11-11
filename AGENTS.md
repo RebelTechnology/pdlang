@@ -95,6 +95,8 @@ Builds and container runs:
 - `irdiff_mode.sh` compares release builds (~12 min; debug ~2 h) and its evidence keeps the whole log. A change with no `src/**`
   change skips the hvcc irdiff and names the gate leg that runs its changed harness code.
 - `ci/container.sh run cargo fmt` is always allowed.
+- A patch to a file another worker owns is made in a detached worktree under your own scratch (`git worktree add --detach <dir> HEAD`,
+  `git worktree remove` afterwards), never by editing your worktree while a gate runs there.
 
 References and parity:
 - A Pd kernel's reference is the `-ffast-math` `/opt/libpd/lib/libpd.a` in the image:

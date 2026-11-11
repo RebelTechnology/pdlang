@@ -406,6 +406,11 @@ pub const FUNCS: &[(&str, usize)] = &[
 pub struct ExprBox {
     pub exprs: Vec<Ex>,
     pub inlets: usize,
+    /// Cycle 144 ([`Profile::PdFexpr`] only, else false): Pd's lexer leaves inlet 1 typed ET_YO, i.e. the box's
+    /// last bare `$x` / bare `$y` / `$x1` is a bare `$y` (x_vexp.c:1981-2007, 2074-2084). `expr_perform` then never
+    /// saves inlet 1's block (x_vexp_if.c:540-542 copy only ET_XI inlets), so a `$x1[-k]` reaching before the
+    /// block start reads the calloc'ed buffer: 0 (x_vexp_if.c:428-433, x_vexp.c:1811-1824).
+    pub inlet1_y: bool,
 }
 
 /// hvcc's `MAX_EXPR_ARGS` (HvControlExpr.h; PdParser: "Heavy expr supports up to 100 variables").
@@ -469,7 +474,8 @@ fn join(atoms: &[String]) -> Vec<(char, Loc)> {
     out
 }
 
-fn lex(atoms: &[String], profile: Profile) -> Result<Vec<(Tok, Loc)>, ExprError> {
+/// The tokens, and (cycle 144, [`Profile::PdFexpr`]) the type Pd's lexer leaves on inlet 1 ([`ExprBox::inlet1_y`]).
+fn lex(atoms: &[String], profile: Profile) -> Result<(Vec<(Tok, Loc)>, bool), ExprError> {
     let cs = join(atoms);
     let end = cs
         .last()
@@ -670,7 +676,7 @@ fn lex(atoms: &[String], profile: Profile) -> Result<Vec<(Tok, Loc)>, ExprError>
         }
     }
     out.push((Tok::End, end));
-    Ok(out)
+    Ok((out, inlet1 == Some(VarKind::Y)))
 }
 
 /// A C integer / floating literal (control profile) or hvcc's `D+` / `D+.D+` (expr~ profile).
@@ -933,7 +939,7 @@ impl<'t> P<'t> {
 
 /// Parse one box (its argument atoms, raw file text: `\,` `\;` `\$` escaped or not).
 pub fn parse_box(atoms: &[String], profile: Profile) -> Result<ExprBox, ExprError> {
-    let toks = lex(atoms, profile)?;
+    let (toks, inlet1_y) = lex(atoms, profile)?;
     if toks.len() == 1 {
         return Err(ExprError::nowhere(
             "an empty expression (hvcc: \"Empty expression\")",
@@ -988,5 +994,9 @@ pub fn parse_box(atoms: &[String], profile: Profile) -> Result<ExprBox, ExprErro
         }
         inlets = inlets.max(*n as usize);
     }
-    Ok(ExprBox { exprs, inlets })
+    Ok(ExprBox {
+        exprs,
+        inlets,
+        inlet1_y,
+    })
 }

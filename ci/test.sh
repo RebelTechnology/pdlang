@@ -14,7 +14,9 @@ set -u
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$KIROCREW_SCRATCH/pdlang_cargo_target}"
 here="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$KIROCREW_SCRATCH/logs"
-log="$KIROCREW_SCRATCH/logs/test-$(date -u +%Y%m%dT%H%M%S).log"
+# Cycle 144: the worktree's name and this shell's PID make the name unique per run (two runs started in
+# the same second in one scratch overwrote each other's log in cycle 143).
+log="$KIROCREW_SCRATCH/logs/test-$(date -u +%Y%m%dT%H%M%S)-$(basename "$(cd "$here/.." && pwd)")-$$.log"
 bash "$here/container.sh" run bash -c 'cargo test "$@"' cargo-test "$@" > "$log" 2>&1
 rc=$?
 python3 "$here/logsum.py" "$log" --max 40

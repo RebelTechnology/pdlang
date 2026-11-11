@@ -65,6 +65,10 @@
 #                     # patch (FM_GATE_PATCHES: I, II (cycle 79), III, IV, V) is `PARITY MATCH` vs hvcc (native + wasm)
 #   ci/run.sh forms-gate
 #                     # cycle 71 judge: cargo build + the `full` leg harness/forms/gate.py (every passing B-OP6 form row)
+#   ci/run.sh vanilla-inv
+#                     # cycle 144 (D5 step 1): cargo build + the `full` leg harness/forms/vanilla.py --check: every box
+#                     # vanilla Pd 0.56-5 (libpd) creates, re-created in libpd and compiled by pdlang in each mode, keeps
+#                     # its row of harness/forms/vanilla-0.56-5.tsv (and docs/FORMS.md's section is not stale)
 #   ci/run.sh sweep [sweep.py args]
 #                     # cargo build, then harness/sweep.py --corpus: every corpus patch
 #                     # (anchors + verbatim hvcc tests + probes) x native/wasm/ARM x
@@ -429,7 +433,8 @@ full () {
   fm_gate_run "$BIN"
   plib_gate_run "$BIN"
   forms_gate_run "$BIN"
-  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB, and the driven OWL library patches (plibpd) keep every passing row, line-exact trace and compiling row of harness/baselines/plibpd-<mode>.json, and FascinationMachine I-V vs libpd (fmpd) keep harness/baselines/fmpd-<mode>.json (rows >= 90 dB stay >= 90 dB, listed rows >= 80 dB); pdlang print traces line-exact; cyclone signal traces line-exact; control expr traces line-exact; expr~ traces vs libpd keep harness/baselines/sigexpr-pd-<mode>.txt; fexpr~ traces vs libpd keep harness/baselines/fexpr-pd-<mode>.txt; MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc; FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc; passing form rows match)"
+  vanilla_inv_run "$BIN"
+  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB, and the driven OWL library patches (plibpd) keep every passing row, line-exact trace and compiling row of harness/baselines/plibpd-<mode>.json, and FascinationMachine I-V vs libpd (fmpd) keep harness/baselines/fmpd-<mode>.json (rows >= 90 dB stay >= 90 dB, listed rows >= 80 dB); pdlang print traces line-exact; cyclone signal traces line-exact; control expr traces line-exact; expr~ traces vs libpd keep harness/baselines/sigexpr-pd-<mode>.txt; fexpr~ traces vs libpd keep harness/baselines/fexpr-pd-<mode>.txt; MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc; FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc; passing form rows match; every box vanilla Pd 0.56-5 creates keeps its per-mode pdlang result in harness/forms/vanilla-0.56-5.tsv)"
 }
 
 # bench tier: MEASUREMENT (cycle 5). Not a pass/fail gate.
@@ -1358,13 +1363,21 @@ sigexpr_pd () {
 }
 
 # fexpr-pd (cycle 142, w1-pdfexpr, D4 step 5): `fexpr~` in libpd / pdlang mode vs vanilla Pd, GATED, a leg of `full`
-# (after sigexpr-pd). hvcc has no fexpr~, so the rows are the p142 probes alone (harness/evidence/pdfexpr-cycle142/
-# probes, each in a folder of its own; no receiver, so plibpd runs no hvcc probe) through harness/plibpd.py's
+# (after sigexpr-pd). hvcc has no fexpr~, so the rows are the p142 probes (harness/evidence/pdfexpr-cycle142/
+# probes, each in a folder of its own; no receiver, so plibpd runs no hvcc probe) and, since cycle 144, the accepted
+# p143 / p144 probes ($FEXPR_PD_MORE) through harness/plibpd.py's
 # print-trace and audio compare; FAILS when a row listed line-exact in harness/baselines/fexpr-pd-<mode>.txt differs,
-# a row errors, or a row is unlisted / missing.
+# a row errors, or a row is unlisted / missing, or (cycle 144) a row's audio is not inf dB vs libpd.
 FEXPR_PD_PROBES="$HARNESS/evidence/pdfexpr-cycle142/probes"
+# Cycle 144 (w2-fexprhist): the cycle-143 probes Pd accepts (harness/evidence/fexprtype-cycle143/RESULTS.md) and the
+# cycle-144 inlet-1-typed-by-`$y` probes (harness/evidence/fexprhist-cycle144/RESULTS.md) join the leg.
+FEXPR_PD_MORE="fexprtype-cycle143/probes/p143b_xbare_y1 fexprtype-cycle143/probes/p143c_yalone
+  fexprtype-cycle143/probes/p143d_x1_ybare fexprtype-cycle143/probes/p143f_two_ok fexprtype-cycle143/probes/p143g_y_xbare_x1
+  fexprtype-cycle143/probes/p143h_y_x2 fexprtype-cycle143/probes/p143j_x1hist_ybare fexprtype-cycle143/probes/p143k_y1_x1
+  fexprhist-cycle144/probes/p144a_xbare_ybare fexprhist-cycle144/probes/p144b_x1deep_ybare
+  fexprhist-cycle144/probes/p144c_two_x1hist"
 fexpr_pd_run () {  # $1 = pdlang binary
-  local bin="$1" t0 rc mode w rows f n nx nv
+  local bin="$1" t0 rc mode w rows f n nx nv na
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
   for mode in libpd pdlang; do
@@ -1375,15 +1388,24 @@ fexpr_pd_run () {  # $1 = pdlang binary
     n=0
     for f in "$FEXPR_PD_PROBES"/*/*.pd; do echo "$f" >> "$rows"; n=$((n + 1)); done
     [ "$n" -ge 7 ] || fail "fexpr-pd: $n p142 probes in $FEXPR_PD_PROBES, want at least 7"
-    say "fexpr-pd ($mode): harness/plibpd.py --trace-list harness/baselines/fexpr-pd-$mode.txt ($n p142 probes)"
+    for f in $FEXPR_PD_MORE; do
+      [ -f "$HARNESS/evidence/$f/${f##*/}.pd" ] || fail "fexpr-pd: no probe $HARNESS/evidence/$f/${f##*/}.pd"
+      echo "$HARNESS/evidence/$f/${f##*/}.pd" >> "$rows"; n=$((n + 1))
+    done
+    say "fexpr-pd ($mode): harness/plibpd.py --trace-list harness/baselines/fexpr-pd-$mode.txt ($n p142-p144 probes)"
     python3 "$HARNESS/plibpd.py" --mode "$mode" --bin "$bin" --rows "$rows" --work "$w/work" --jobs 8 \
       --trace-list "$HARNESS/baselines/fexpr-pd-$mode.txt" > "$w/plibpd.log" 2>&1
     rc=$?
-    grep -E "^p142|^plibpd (\(|trace list)" "$w/plibpd.log"
-    nx=$(grep -cE "^p142[^ ]* +.* same " "$w/plibpd.log")
-    nv=$(grep -cE "^p142[^ ]* +.*( same |value=[^ ]*>=90)" "$w/plibpd.log")
-    echo "fexpr-pd ($mode): p142 probes line-exact vs libpd: $nx of $n"
-    echo "fexpr-pd ($mode): p142 probes >= 90 dB by value vs libpd: $nv of $n"
+    grep -E "^p14[234]|^plibpd (\(|trace list)" "$w/plibpd.log"
+    nx=$(grep -cE "^p14[234][^ ]* +.* same " "$w/plibpd.log")
+    nv=$(grep -cE "^p14[234][^ ]* +.*( same |value=[^ ]*>=90)" "$w/plibpd.log")
+    echo "fexpr-pd ($mode): p142-p144 probes line-exact vs libpd: $nx of $n"
+    echo "fexpr-pd ($mode): p142-p144 probes >= 90 dB by value vs libpd: $nv of $n"
+    # Cycle 144: every row's audio inf dB vs libpd (a trace of 34 snapshots can miss a block-start difference).
+    na=$(grep -cE "^p14[234][^ ]* +inf audible " "$w/plibpd.log")
+    echo "fexpr-pd ($mode): p142-p144 probes inf dB (audio) vs libpd: $na of $n"
+    [ "$na" -eq "$n" ] || { grep -E "^p14[234]" "$w/plibpd.log" | grep -vE "^p14[234][^ ]* +inf audible "; \
+      fail "fexpr-pd ($mode): $((n - na)) row(s) not inf dB (audio) vs libpd ($w/plibpd.log)"; }
     [ $rc -eq 0 ] || { grep -E "^plibpd trace list .*(UNLISTED|ERROR|REFUSED|TRACE|VALUE|MISSING)" "$w/plibpd.log"; \
       fail "fexpr-pd ($mode): a listed line-exact trace differs, a listed value row is below 90 dB by value, a row errors or is unlisted (rc=$rc, $w/plibpd.log)"; }
   done
@@ -1670,6 +1692,35 @@ forms_gate () {
   say "forms-gate tier: PASS"
 }
 
+# vanilla-inv (cycle 144, w1-vaninv, GOALS D5 step 1), GATED, a leg of `full` (after the forms gate):
+# harness/forms/vanilla.py --check lists pd_objectmaker's creators in the image's libpd (Pd 0.56-5) again, creates every
+# box of harness/forms/vanilla-0.56-5.tsv in libpd (one process each), compiles its probe with pdlang in hvcc, libpd and
+# pdlang mode, and FAILS when the row set, a Pd cell (created, class, inlets / outlets) or a per-mode result differs
+# from the tsv, or docs/FORMS.md's "Vanilla Pd 0.56-5 objects" section is stale. Re-measure with
+# harness/evidence/vanilla-cycle144/build.sh after a change that moves a row.
+vanilla_inv_run () {  # $1 = pdlang binary
+  local bin="$1" t0 rc
+  t0=$(date +%s)
+  cd "$ROOT" || fail "no repo root"
+  say "vanilla-inv: harness/forms/vanilla.py --check (vanilla Pd 0.56-5's boxes, pdlang per mode, vs harness/forms/vanilla-0.56-5.tsv)"
+  python3 "$HARNESS/forms/vanilla.py" --check --pdlang "$bin" --scratch "$KIROCREW_SCRATCH/pdlang_vanilla_inv"
+  rc=$?
+  echo "vanilla-inv wall time: $(( $(date +%s) - t0 )) s"
+  [ $rc -eq 0 ] || fail "vanilla-inv: a box's Pd result or pdlang result per mode differs from harness/forms/vanilla-0.56-5.tsv, or docs/FORMS.md is stale (rc=$rc)"
+  echo "vanilla-inv: PASS"
+}
+
+vanilla_inv () {
+  versions
+  cd "$SRC" || fail "cannot cd to $SRC"
+  say "cargo build"
+  cargo build || fail "cargo build failed"
+  BIN="$CARGO_TARGET_DIR/debug/pdlang"
+  [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
+  vanilla_inv_run "$BIN"
+  say "vanilla-inv tier: PASS"
+}
+
 fm_gate () {
   versions
   cd "$SRC" || fail "cannot cd to $SRC"
@@ -1718,6 +1769,7 @@ case "${1:-}" in
   quick) quick ;;
   fm-gate) fm_gate ;;
   forms-gate) forms_gate ;;
+  vanilla-inv) vanilla_inv ;;
   example) example ;;
   full)  full ;;
   bench) bench ;;
@@ -1745,5 +1797,5 @@ case "${1:-}" in
   sigexpr-pd) shift; sigexpr_pd "$@" ;;
   fexpr-pd) shift; fexpr_pd "$@" ;;
   paramvec) shift; paramvec "$@" ;;
-  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|variants [variants.py args] SPEC.py...|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|forms-gate|example|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|cyclone [control_vectors.py args]|ctlexpr [control_vectors.py args]|sigexpr [control_vectors.py args]|ctlexpr-pd|sigexpr-pd|fexpr-pd|midivec [midi_vectors.py args]|paramvec [param_vectors.py args]}" >&2; exit 2 ;;
+  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|variants [variants.py args] SPEC.py...|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|forms-gate|vanilla-inv|example|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|cyclone [control_vectors.py args]|ctlexpr [control_vectors.py args]|sigexpr [control_vectors.py args]|ctlexpr-pd|sigexpr-pd|fexpr-pd|midivec [midi_vectors.py args]|paramvec [param_vectors.py args]}" >&2; exit 2 ;;
 esac

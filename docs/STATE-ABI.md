@@ -1059,13 +1059,14 @@ value and time arithmetic is f64 in both pd modes (thumbv7em: soft-double calls 
 
 Evidence: `harness/evidence/pdfexpr-cycle142/RESULTS.md`; design `docs/DESIGN-parser.md` §3.9. hvcc mode is unchanged
 (it refuses `fexpr~`). Each pd-mode `fexpr~` box is one filter slot (`FilterKind::PdFexpr`, cell group 2, in slot
-order with the other filters; `pdfexprI_st`) of `1 + depth * (X + Y)` words, all zeroed by `pdlang_init` (Pd's
+order with the other filters; `pdfexprI_st`) of `1 + depth * (X + Y)` words (one more since cycle 144, below), all zeroed by `pdlang_init` (Pd's
 `expr_dsp` callocs its previous-block buffers):
 
 | word | type | content |
 |---|---|---|
 | 0 | i32 | the ring position, 0 .. depth-1: where this sample's values go |
 | 1 + r * depth + j | f32 | ring r's word j: the `$x` inlets read with an index below 0 first (inlet order), then the expressions read as `$y` (box order) |
+| 1 + depth * (X + Y) | i32 | cycle 144, only when inlet 1 ends typed by a bare `$y` (Pd's ET_YO) and the box reads `$x1` back: the sample's position in Pd's 64-sample block, 0 .. 63; a `$x1[-m]` read at a position below m is 0 (Pd never saves inlet 1's block then; `harness/evidence/fexprhist-cycle144/RESULTS.md`) |
 
 `depth` is the largest number of samples the box reads back (1 .. 64; a box that reads only `$xN` itself has depth 0
 and one word). Each sample loads the words it reads, computes every expression, stores this sample's inputs and
