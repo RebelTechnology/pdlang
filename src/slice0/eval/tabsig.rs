@@ -170,7 +170,10 @@ pub(in crate::slice0) fn pd_table(
 }
 
 fn refuse_w(src: &pdparse::Node, why: &str) -> String {
-    format!("`{}` (node {}): {}: {}", src.name, src.index, TABW_REFUSAL, why)
+    format!(
+        "`{}` (node {}): {}: {}",
+        src.name, src.index, TABW_REFUSAL, why
+    )
 }
 
 /// The one table name of a `tabwrite~` / reader's arguments, if it names exactly one.
@@ -198,7 +201,10 @@ pub(in crate::slice0) fn tabw_table(
     };
     let (data, w) = table_of(patch, writer, &name)?;
     if w != Some(writer.index) {
-        return Err(refuse_w(writer, "its table is not the one it writes (internal)"));
+        return Err(refuse_w(
+            writer,
+            "its table is not the one it writes (internal)",
+        ));
     }
     Ok(data)
 }
@@ -206,11 +212,7 @@ pub(in crate::slice0) fn tabw_table(
 /// Cycle 147 (w2-tabwrite): the message-driven `tabwrite~` that writes the table `name`, checked (one writer, top
 /// level, one inlet, its readers before it in Pd's DSP order), or `None` when no message-driven writer names it (a
 /// writer that takes no message never records: the table stays as loaded).
-fn tabw_writer(
-    patch: &Patch,
-    src: &pdparse::Node,
-    name: &str,
-) -> Result<Option<usize>, String> {
+fn tabw_writer(patch: &Patch, src: &pdparse::Node, name: &str) -> Result<Option<usize>, String> {
     let tw: Vec<&pdparse::Node> = patch
         .nodes
         .iter()
@@ -344,7 +346,9 @@ fn table_of(
         .find(|n| {
             n.kind == NodeKind::Object
                 && n.name == "tabwrite~"
-                && n.args.iter().any(|a| matches!(a, Arg::Sym(s) if *s == name))
+                && n.args
+                    .iter()
+                    .any(|a| matches!(a, Arg::Sym(s) if *s == name))
         })
         .map(|n| n.index);
     let writes = writer_of(patch, &name, skip);
@@ -859,8 +863,9 @@ pub(in crate::slice0) fn tabw_sample<'ctx>(
     let ph1 = match cmd {
         None => ph0,
         Some(cp) => {
-            let fp = unsafe { builder.build_in_bounds_gep(f32t, cp, &[i32t.const_int(1, false)], "") }
-                .unwrap();
+            let fp =
+                unsafe { builder.build_in_bounds_gep(f32t, cp, &[i32t.const_int(1, false)], "") }
+                    .unwrap();
             let flag = builder
                 .build_load(f32t, fp, &format!("{}_flag", nm))
                 .unwrap()
@@ -893,7 +898,12 @@ pub(in crate::slice0) fn tabw_sample<'ctx>(
                 .unwrap()
                 .into_float_value();
             let a = builder
-                .build_select(sp, f32t.const_float(TABW_STOPPED as f64), ph0, &format!("{}_spv", nm))
+                .build_select(
+                    sp,
+                    f32t.const_float(TABW_STOPPED as f64),
+                    ph0,
+                    &format!("{}_spv", nm),
+                )
                 .unwrap()
                 .into_float_value();
             let ph1 = builder
@@ -939,7 +949,11 @@ pub(in crate::slice0) fn tabw_sample<'ctx>(
         .into_int_value();
     let off = |w: usize, s: &str| {
         let j = builder
-            .build_int_add(k, i32t.const_int(w as u64, false), &format!("{}_{}j", nm, s))
+            .build_int_add(
+                k,
+                i32t.const_int(w as u64, false),
+                &format!("{}_{}j", nm, s),
+            )
             .unwrap();
         tabw_word(builder, i32t, base, j, &format!("{}_{}p", nm, s))
     };
@@ -967,10 +981,18 @@ pub(in crate::slice0) fn tabw_sample<'ctx>(
     j.add_incoming(&[(&i32t.const_zero(), cur)]);
     let jv = j.as_basic_value().into_int_value();
     let ji = builder
-        .build_int_add(jv, i32t.const_int(TABW_IDX as u64, false), &format!("{}_cji", nm))
+        .build_int_add(
+            jv,
+            i32t.const_int(TABW_IDX as u64, false),
+            &format!("{}_cji", nm),
+        )
         .unwrap();
     let si = builder
-        .build_load(i32t, tabw_word(builder, i32t, base, ji, &format!("{}_csip", nm)), &format!("{}_csi", nm))
+        .build_load(
+            i32t,
+            tabw_word(builder, i32t, base, ji, &format!("{}_csip", nm)),
+            &format!("{}_csi", nm),
+        )
         .unwrap()
         .into_int_value();
     let has = builder
@@ -979,17 +1001,32 @@ pub(in crate::slice0) fn tabw_sample<'ctx>(
     builder.build_conditional_branch(has, bst, binc).unwrap();
     builder.position_at_end(bst);
     let jvv = builder
-        .build_int_add(jv, i32t.const_int(TABW_VAL as u64, false), &format!("{}_cjv", nm))
+        .build_int_add(
+            jv,
+            i32t.const_int(TABW_VAL as u64, false),
+            &format!("{}_cjv", nm),
+        )
         .unwrap();
     let sv = builder
-        .build_load(f32t, tabw_word(builder, i32t, base, jvv, &format!("{}_csvp", nm)), &format!("{}_csv", nm))
+        .build_load(
+            f32t,
+            tabw_word(builder, i32t, base, jvv, &format!("{}_csvp", nm)),
+            &format!("{}_csv", nm),
+        )
         .unwrap()
         .into_float_value();
     let bi = builder
-        .build_int_add(si, i32t.const_int(TABW_BUF as u64, false), &format!("{}_cbi", nm))
+        .build_int_add(
+            si,
+            i32t.const_int(TABW_BUF as u64, false),
+            &format!("{}_cbi", nm),
+        )
         .unwrap();
     builder
-        .build_store(tabw_word(builder, i32t, base, bi, &format!("{}_cbp", nm)), sv)
+        .build_store(
+            tabw_word(builder, i32t, base, bi, &format!("{}_cbp", nm)),
+            sv,
+        )
         .unwrap();
     builder.build_unconditional_branch(binc).unwrap();
     builder.position_at_end(binc);
@@ -998,7 +1035,12 @@ pub(in crate::slice0) fn tabw_sample<'ctx>(
         .unwrap();
     j.add_incoming(&[(&jn, binc)]);
     let more = builder
-        .build_int_compare(I::ULT, jn, i32t.const_int(64, false), &format!("{}_cmore", nm))
+        .build_int_compare(
+            I::ULT,
+            jn,
+            i32t.const_int(64, false),
+            &format!("{}_cmore", nm),
+        )
         .unwrap();
     builder.build_conditional_branch(more, bcm, bend).unwrap();
     builder.position_at_end(bend);

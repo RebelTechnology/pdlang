@@ -1838,7 +1838,9 @@ fn build_graph_module_inner<'ctx>(
                             g.set_alignment(16);
                             g.as_pointer_value()
                         }
-                        Some(c) => st.alloc_words(&builder, c, i32t.into(), &format!("pdtabw{}_st", i), w),
+                        Some(c) => {
+                            st.alloc_words(&builder, c, i32t.into(), &format!("pdtabw{}_st", i), w)
+                        }
                     };
                     builder
                         .build_memset(

@@ -1621,3 +1621,5 @@ pub(super) use tabsig::TabW;
 
 #[cfg(test)]
 mod tabsig_cycle146_tests;
+#[cfg(test)]
+mod tabwrite_cycle147_tests;
