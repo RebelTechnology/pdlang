@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 judge's rulings and `harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 135
+Last updated: cycle 136
 
 ## Legend
 
@@ -122,7 +122,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `midiin` `midirealtimein` | raw MIDI input | subset | trace | trace |
 | `noteout` `ctlout` `bendout` `pgmout` `touchout` `polytouchout` | MIDI output | subset | trace | trace |
 | `midiout` | raw MIDI output | subset | trace | trace |
-| `expr` `if` | expression (Phase 5) | none | — | — |
+| `expr` `if` | expression (Phase 5) | static | trace | trace |
 
 ## hvcc behaviours
 
@@ -271,11 +271,12 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Signal objects lowered (`subset` or `static`) | 77 of 86 listed |
 | Signal objects `inf` on native and wasm | 58 |
 | Signal objects with a `FAIL` cell | 0 |
-| Control objects lowered (`static` or `subset`) | 91 |
+| Control objects lowered (`static` or `subset`) | 92 |
 | hvcc verbatim `tests/test_control.py` vectors passing native + wasm (trace) | 99 of 108 |
 | hvcc verbatim `tests/test_midi.py` vectors passing native + wasm (trace) | 13 of 14 |
 | hvcc verbatim `tests/test_midi_out.py` non-skipped vectors passing native + wasm (trace) | 13 of 13 |
 | hvcc verbatim `tests/test_signal_cyclone.py` non-skipped vectors passing native + wasm (trace) | 12 of 13 |
+| hvcc verbatim `tests/test_control_expr.py` vectors passing native + wasm (trace) | 40 of 47 |
 | hvcc verbatim `tests/pd/signal/*.pd` passing native + wasm | 12 |
 | hvcc verbatim `tests/pd/speed/*.pd` passing native + wasm (audio) | 9 of 10 |
 | OwlProgram patches passing native + wasm (audio + trace) | 3 |

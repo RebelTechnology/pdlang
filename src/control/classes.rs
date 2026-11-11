@@ -339,6 +339,8 @@ pub(super) const LOWERED_CONTROL: &[&str] = &[
     "min",
     "pow",
     "atan2",
+    // Cycle 136 (w1-ctlexpr, D4 step 1): control `expr` (ctlexpr.rs).
+    "expr",
     "abs",
     "sin",
     "cos",
@@ -645,6 +647,12 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
             continue;
         }
         if env_ok && n.kind == NodeKind::Object && n.name == "env~" {
+            continue;
+        }
+        // Cycle 136 (w1-ctlexpr): a control `expr` is lowered when its box parses and type-checks (hvcc's C build
+        // fails otherwise), connected or not.
+        if is_expr_obj(n) {
+            expr_box(n)?;
             continue;
         }
         let why: String = match n.kind {

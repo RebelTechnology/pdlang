@@ -96,6 +96,9 @@ impl ControlPlan {
         // Cycle 47: shapes hvcc itself rejects at generation (its expect-error
         // vectors) are refused first, naming hvcc's cause.
         check_hvcc_rejects(patch)?;
+        // Cycle 136 (w1-ctlexpr): every control `expr` box parses, type-checks and is connected
+        // within its inlets / outlets (its diagnostics come first, whatever path takes the patch).
+        check_expr_boxes(patch)?;
         // Cycle 62 (B72 = B-OP3 S5): the signal sub-patch shapes S5 does not lower, each with its cause.
         check_sig_subpatch(patch)?;
         // Cycle 53: a sub-patch `inlet~` the front end kept (pdparse::splice_child): a message into
@@ -1079,6 +1082,7 @@ impl ControlPlan {
                 .as_ref()
                 .map(|s| s.snaps.iter().enumerate().map(|(k, n)| (*n, k)).collect())
                 .unwrap_or_default(),
+            expr_args: HashMap::new(),
         };
         let mut root_ops = Vec::new();
         for lb in &loadbangs {

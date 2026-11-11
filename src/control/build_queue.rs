@@ -396,6 +396,11 @@ fn share_plan(s0: &QSim, s1: &QSim, o0: PassSide, o1: PassSide) -> Result<Shared
 /// Cycle 46: build the run-time queue plan of a control-only timed patch that the
 /// cycle-45 static timed path refused with TIMED_QUEUE_REFUSAL.
 pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
+    // Cycle 136 (w1-ctlexpr, D4 step 1): `expr` is folded on the static schedule only (D4 step 3
+    // lowers it on the queue).
+    if let Some(n) = patch.nodes.iter().find(|n| is_expr_obj(n)) {
+        return Err(cerr(n, EXPR_QUEUE_REFUSAL));
+    }
     // Cycle 94 (B102): the receives that HAVE an in-patch sender are host receivers too. If that makes the build fail (more
     // dispatch targets or statements than the queue bounds allow, a refusal in the larger dispatch program), the plan is built
     // as it was before cycle 94 -- no patch that built then is refused now -- and the receives left out are recorded

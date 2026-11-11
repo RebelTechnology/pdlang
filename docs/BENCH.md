@@ -1234,3 +1234,72 @@ so the 1-word bound in these objects is 93.75 Hz.
 - FascinationMachine I-V cost 1.08-1.18x master's pdlang mode, within 0.99-1.04x of libpd mode (II and V slower than libpd
   mode beyond spread); their `osc~` are message- or signal-driven, or below the bound. Their bench oracle is inf in pdlang
   mode (IV 146.53, libpd mode's number); FM V's 2.77 dB (bench_fm's own render) is gone.
+
+## `vcf~`'s table index without double maths (cycle 136, B123)
+
+libpd and pdlang mode copy Pd's `vcf~` tabfudge (`dphase = (double)cfindx + UNITBIT32`, d_osc.h:164-169). On
+Cortex-M4 every double operation is a libgcc call, so each signal-driven `vcf~` paid `f2d`, 2 `dadd` and `d2f` per
+sample. The kernel now computes the same (index, fraction) without double: a float arm for cfindx = 0 or
+2^-9 <= cfindx < 2^19 (`fptoui`, `uitofp`, `fsub`; the double sum is exact there), and 64-bit integer maths for every
+other cfindx (`pd_vcf_tabfudge_int`, the double sum's rounding reproduced). Both are bit for bit: an exhaustive check of
+all 2^31 non-negative non-NaN patterns gives 0 mismatches. Output is unchanged in every mode (no pdref, plibpd or fmpd
+row moves). Evidence, commands and logs: `harness/evidence/pdvcfint-cycle136/RESULTS.md`.
+
+### Commands
+
+    ci/container.sh run sh harness/evidence/pdvcfint-cycle136/codegen.sh <master pdlang> <branch pdlang>
+    ci/container.sh run sh harness/evidence/pdvcfint-cycle136/mca.sh
+    bash ci/gate.sh bench          (master and branch, report only)
+    python3 harness/evidence/pdvcfint-cycle136/bench_cmp.py <master bench dir> <branch bench dir>
+
+### Double ops in the shipped thumbv7em `-O2` code (`pdlang_process*`, static count, master -> branch)
+
+IR = IR instructions computing in double; calls = `bl __aeabi_*` in the assembly. The count covers `pdlang_process*`:
+the per-sample loop and the message-queue code in it. Jet_Engine's 10 remaining `vcf~` ops were checked by hand: they
+are in the sample loop.
+
+| patch | mode | IR, all | IR, `vcf~` | calls |
+|---|---|---|---|---|
+| one `vcf~` (adc~ -> `vcf~ 4`) | libpd | 6 -> 0 | 6 -> 0 | 4 -> 0 |
+| one `vcf~` (adc~ -> `vcf~ 4`) | pdlang | 6 -> 0 | 6 -> 0 | 4 -> 0 |
+| Jet_Engine (2 `vcf~`) | libpd | 26 -> 14 | 22 -> 10 | 21 -> 13 |
+| Jet_Engine (2 `vcf~`) | pdlang | 22 -> 10 | 22 -> 10 | 18 -> 10 |
+| Fascination_III (2 `vcf~`, 2 `vd~`) | libpd | 74 -> 62 | 22 -> 10 | 56 -> 47 |
+| Fascination_III (2 `vcf~`, 2 `vd~`) | pdlang | 60 -> 48 | 22 -> 10 | 52 -> 44 |
+
+The `vcf~` ops left (5 per `vcf~`: `f2d`, `dadd`, `ddiv`, `dsub`, `d2f`) are `ampcorrect = 2 - 2 / ((double)q + 2)`
+(d_osc.h:145). They are folded away for a creation `q`, but both patches set q with a message, so they run every sample.
+They were left: no exact float or integer form was found, and caching them needs new state words. The rest of
+Fascination_III's double ops are `vd~` (11 each, B125) and the `mtof~` family (`exp` in double).
+
+### Cortex-M4, `llvm-mca -mcpu=cortex-m4` on the one-`vcf~` probe's per-sample loop (LLVM 23.1.4, 100 iterations)
+
+| build | path | instructions | cycles / sample |
+|---|---|---|---|
+| master | the loop | 100 (4 of them `bl __aeabi_*`) | 96 without the calls, plus `f2d` + 2 `dadd` + `d2f` |
+| branch | fast arm (0 or 2^-9 <= cfindx < 2^19) | 92 | 92 |
+| branch | integer arm (the other cfindx) | 231 | 231 |
+
+llvm-mca cannot see into the libgcc calls: with them left in, it reports 491 cycles for master's loop, which is its
+model of `bl`, not a measurement. The libgcc bodies (thumb/v7e-m+fp/hard, static size up to the next symbol) are
+`__aeabi_f2d` 22, `__adddf3` 203 and `__aeabi_d2f` 47 instructions. Dropped branches (mca.py drops them) are not in
+the numbers: 1 on master's path, 3 on the fast arm. A centre of about sr / 2^20 to 1600 sr takes the fast arm.
+
+### x86-64 native, `bash ci/gate.sh bench` rows with a `vcf~` (ns/sample, min of 11 rounds, report only)
+
+| row | libpd mode master | libpd mode branch | pdlang mode master | pdlang mode branch | `.text` libpd / pdlang mode, master -> branch |
+|---|---|---|---|---|---|
+| FMI | 56.32 ±2.0% | 57.01 ±0.5% | 56.99 ±0.8% | 56.98 ±1.6% | 29818 -> 29818 / 33226 -> 33226 |
+| FMII | 72.62 ±0.6% | 72.66 ±3.1% | 74.74 ±1.2% | 74.67 ±0.8% | 31314 -> 31314 / 33434 -> 33434 |
+| FMIII | 63.53 ±0.4% | 66.29 ±1.0% | 64.13 ±0.3% | 66.16 ±0.4% | 27962 -> 28538 / 30134 -> 30366 |
+| FMIV | 58.06 ±2.4% | 58.23 ±3.2% | 58.72 ±1.5% | 58.59 ±5.4% | 28698 -> 28698 / 30918 -> 30918 |
+| FMV | 115.59 ±1.6% | 119.58 ±0.7% | 116.85 ±0.5% | 120.05 ±0.6% | 21946 -> 23082 / 37122 -> 38250 |
+
+### Readings (measurements only)
+
+- On thumbv7em, the per-sample tabfudge no longer calls libgcc: 4 calls fewer per signal-driven `vcf~` per sample, and the
+  loop's own instructions go from 96 to 92 cycles on the fast arm.
+- On x86-64, where double is in hardware, FMIII and FMV (whose `vcf~` centres are signals) are 3-4% slower than master,
+  beyond spread. Their `.text` grows by the integer arm. FMI, FMII and FMIV have unchanged `.text` (why was not
+  investigated). Other workers' load on the shared box during the bench is unknown.
+- Not measured: cycles on the pedal. The note in RESULTS.md gives the steps.

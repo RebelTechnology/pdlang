@@ -19,6 +19,8 @@ use inkwell::OptimizationLevel;
 use std::path::Path;
 
 pub mod control;
+/// Cycle 136 (w1-ctlexpr, D4 step 1): the `expr` / `expr~` parser and hvcc's control-expr C fold.
+pub mod expr;
 pub mod midend;
 pub mod pdlex;
 pub mod pdparse;
