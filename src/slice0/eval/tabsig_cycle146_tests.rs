@@ -333,9 +333,10 @@ fn hvcc_mode_keeps_its_refusal() {
         &const_patch("1", "0", &array_decl("7", TAB_A)),
         pdparse::CompatMode::Hvcc,
     );
-    let e = build_ctx_module_from_graph_seeded(&ctx, "t", &p, None)
-        .err()
-        .expect("refused");
+    let e = match build_ctx_module_from_graph_seeded(&ctx, "t", &p, None) {
+        Ok(_) => panic!("hvcc mode lowered a tabread~"),
+        Err(e) => e,
+    };
     assert!(e.contains("tabread"), "{e}");
     assert!(!e.contains(TABSIG_REFUSAL), "{e}");
 }
