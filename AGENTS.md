@@ -78,3 +78,42 @@ bash; the hvcc, FascinationMachine and library checkouts default to the maintain
 | Pin a pd-mode cause with a Pd-equivalent variant: base vs edited copy (spec format: `python3 harness/variants.py --help`), SNR only when Pd's render + trace are unchanged | `bash ci/gate.sh variants harness/variant-specs/<spec>.py...` (`sh harness/variant-specs/run.sh TAG [SPEC...]` keeps the result lines in `harness/variant-specs/logs/`) | seconds warm (cycle 131: 2 library specs x 2 modes 8 s, cargo warm; 20 s with a first cargo build in a fresh target) |
 | Where an object is handled | `bash ci/where.sh <object>` | seconds |
 | A shell in the build container | `ci/container.sh shell` | — |
+
+## 6. Working rules
+
+Builds and container runs:
+- Every cargo build and gate run of a worktree sets its own `CARGO_TARGET_DIR` (e.g. `$KIROCREW_SCRATCH/t_<worktree-name>`),
+  never a shared one: test binaries keep the `CARGO_MANIFEST_DIR` of the worktree that built them.
+- A probe runner on the debug `pdlang` needs `ci/container.sh run cargo build` (or `bash ci/gate.sh pdref-gate`) first: `quick` does not build it.
+- A master build sets its target dir from a separate variable (zsh expands `A=x B=$A cmd` with the new `A`):
+  `T=$KIROCREW_SCRATCH/master_target` on its own line, then `CARGO_TARGET_DIR=$T ci/container.sh run cargo build --release`
+  from the master worktree.
+- A container mounts its worktree and its `KIROCREW_SCRATCH` (plus the read-only hvcc / library checkouts): every input, json,
+  work and `CARGO_TARGET_DIR` path of a run lies in the first two. A run that reads binaries from several builds uses one
+  `KIROCREW_SCRATCH` with a sub-dir per build.
+- Image-only scripts (e.g. `harness/irdiff_mode.sh`) run as `ci/container.sh run ...`; inside the image `PDLANG_CONTAINER=1`.
+- `irdiff_mode.sh` compares release builds (~12 min; debug ~2 h) and its evidence keeps the whole log. A change with no `src/**`
+  change skips the hvcc irdiff and names the gate leg that runs its changed harness code.
+- `ci/container.sh run cargo fmt` is always allowed.
+
+References and parity:
+- A Pd kernel's reference is the `-ffast-math` `/opt/libpd/lib/libpd.a` in the image:
+  `ci/container.sh run sh -c 'ar x /opt/libpd/lib/libpd.a <obj>.o && objdump -d <obj>.o'`.
+- ACID_Groovebox in hvcc mode needs `--random-seed=1,2,3 --noise-seed=1,2`; a bench checksum is not a whole-patch output proof.
+- A pd-mode kernel change checks `bash ci/gate.sh plibpd-gate` (`harness/plibpd.py --baseline`, both pd modes), and stops
+  blocked with a fallen row pinned (fallen: a gated row, or a row that was >= 90 dB, now below it). Never retake a baseline to hide a fall.
+- A change that adds pd-mode queue cells runs `bash ci/gate.sh fmpd-gate` right after its first queue change.
+- hvcc's test patches are in the hvcc checkout's `tests/pd` (`HVCC_TESTS` in `harness/bench_pd.py`); never search the whole filesystem (`find /`).
+
+Tests, probes and evidence:
+- "A test fails on the old code" is checked in a detached worktree of the parent commit (`git worktree add --detach <dir> <parent>`,
+  `git worktree remove` afterwards), never by editing and reverting in place.
+- Unit-test modules are declared in `src/slice0.rs` / `src/control.rs` (shared files): a change that does not own them declares
+  its test module from a file it owns (e.g. `src/slice0/delay.rs` declares the tests in `src/slice0/delay/`).
+- An evidence runner that writes into its own evidence dir is not re-run by a later change: call the underlying runner with
+  output in your own dirs.
+- Name a probe file with a prefix (`p<topic>_....pd`), never after an object: a probe dir is an abstraction search path, so `pow.pd`
+  shadows `pow` for every other probe.
+- A static-path probe needs an idle `[r pin]` and a `[*~ 0]` carrier (template: `harness/evidence/pdmtof-cycle127/gen_probes.py`).
+  A loadbang-only `line -> sig~` probe is refused by the static route although the queue builds it: an idle `[r pin]` sends it to the queue.
+- A `docs/STATUS.md` row fits 160 characters.

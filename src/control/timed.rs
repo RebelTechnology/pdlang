@@ -128,6 +128,12 @@ fn is_timed_obj(n: &Node) -> bool {
 /// the timed path, whose events can be deferred to the next process() call).
 pub(super) fn timed_eligible(patch: &Patch) -> bool {
     let sigctl = has_sigctl(patch);
+    // Cycle 138 (w1-qexpr, D4 step 3): the timed model does not lower a control `expr` (QSim::expr_q on the run-time
+    // queue does); a signal-coupled patch with a connected one is left to the coupled queue entry (c63_queue_entry),
+    // which keeps the queue's message-driven `sig~` cells. A decoupled one still takes the timed path's queue fallback.
+    if sigctl && patch.nodes.iter().any(expr_connected_in(patch)) {
+        return false;
+    }
     if !sigctl
         && !patch
             .nodes

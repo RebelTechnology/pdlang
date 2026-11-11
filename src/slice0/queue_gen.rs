@@ -708,6 +708,12 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                         // Cycle 137 (w1-pdline, D2): a pd-mode control `line` (control::pd_line_value /
                         // pd_line_done / pd_line_go).
                         QE::PdLineVal(c) => self.pl_value(*c as usize),
+                        // Cycle 138 (w1-qexpr, D4 step 3): a control `expr` with hvcc's C typing.
+                        QE::Expr(e, xs) => {
+                            let a: Vec<FloatValue<'ctx>> =
+                                xs.iter().map(|x| self.v(x, loc)).collect();
+                            super::sigexpr::emit_ctl_expr(e, &a, self.module, b)
+                        }
                         QE::PdLineDone(c) => {
                             let since = self.pl_since(*c as usize);
                             let done = b

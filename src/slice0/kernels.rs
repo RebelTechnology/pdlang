@@ -398,8 +398,11 @@ fn pd_tab_lerp<'ctx>(
 }
 
 /// Cycle 120 (w1-pdvcf): the words of a pd-mode `vcf~` slot (`FilterKind::PdVcf`): 0 = re, 1 = im (f32,
-/// Pd's `c_re` / `c_im`), 2 = the sample count in Pd's 64-sample block (i32, 0..63).
-pub(super) const PD_VCF_WORDS: usize = 3;
+/// Pd's `c_re` / `c_im`), 2 = the sample count in Pd's 64-sample block (i32, 0..63). Cycle 138 (w3-vcfamp,
+/// B123): 3 = the bits of the q the cache below was computed from (i32), 4 = that q's qinv (f32), 5 = its
+/// ampcorrect (f32) ([`pd_vcf_qcoefs`]). build.rs starts them at (+0's bits, 0, 1.0f): exactly what q = +0 gives,
+/// so the cache is always consistent and any other first q recomputes on the first sample.
+pub(super) const PD_VCF_WORDS: usize = 6;
 
 /// Cycle 120: Pd's DSP block (libpd's tick) in samples; the vcf~ state flush runs after its last sample.
 const PD_VCF_BLOCK: u64 = 64;
@@ -721,6 +724,111 @@ pub(super) fn pd_vcf_tabfudge_split<'ctx>(
     )
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Cycle 138 tests: emit `vcf~`'s qinv / ampcorrect on every sample (master's kernel) instead of cached.
+    pub(super) static PD_VCF_Q_PER_SAMPLE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Cycle 120: Pd's k-rate `vcf~` coefficients from q (d_osc.h:144-145): qinv = q > 0 ? 1 / q : 0 and
+/// ampcorrect = (float)(2. - 2. / ((double)q + 2.)). Returns (qinv, ampcorrect).
+pub(super) fn pd_vcf_qcoefs_direct<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    q: FloatValue<'ctx>,
+) -> (FloatValue<'ctx>, FloatValue<'ctx>) {
+    let f64t = f32t.get_context().f64_type();
+    let zero = f32t.const_float(0.0);
+    let qpos = builder
+        .build_float_compare(inkwell::FloatPredicate::OGT, q, zero, "pdvcf_qpos")
+        .unwrap();
+    let qdiv = builder
+        .build_float_div(f32t.const_float(1.0), q, "pdvcf_qdiv")
+        .unwrap();
+    let qinv = builder
+        .build_select(qpos, qdiv, zero, "pdvcf_qinv")
+        .unwrap()
+        .into_float_value();
+    let qd = builder.build_float_ext(q, f64t, "pdvcf_qd").unwrap();
+    let q2 = builder
+        .build_float_add(qd, f64t.const_float(2.0), "pdvcf_q2")
+        .unwrap();
+    let dv = builder
+        .build_float_div(f64t.const_float(2.0), q2, "pdvcf_dv")
+        .unwrap();
+    let ampd = builder
+        .build_float_sub(f64t.const_float(2.0), dv, "pdvcf_ampd")
+        .unwrap();
+    let amp = builder.build_float_trunc(ampd, f32t, "pdvcf_amp").unwrap();
+    (qinv, amp)
+}
+
+/// Cycle 138 (w3-vcfamp, B123): `vcf~`'s (qinv, ampcorrect) for this sample. A constant (creation) q is folded
+/// ([`pd_vcf_qcoefs_direct`]). Otherwise q's bits are compared with the slot's word 3 ([`PD_VCF_WORDS`]): equal
+/// bits take words 4 / 5 (computed from the same bits, so the same values, NaN q included); different bits branch
+/// to a block that computes them with [`pd_vcf_qcoefs_direct`] and stores q's bits and both values. The double
+/// maths runs only in that block, i.e. when q changes (in Pd, between blocks), not per sample.
+pub(super) fn pd_vcf_qcoefs<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    q: FloatValue<'ctx>,
+    base: PointerValue<'ctx>,
+) -> (FloatValue<'ctx>, FloatValue<'ctx>) {
+    #[cfg(test)]
+    if PD_VCF_Q_PER_SAMPLE.with(|c| c.get()) {
+        return pd_vcf_qcoefs_direct(builder, f32t, q);
+    }
+    if q.is_const() {
+        return pd_vcf_qcoefs_direct(builder, f32t, q);
+    }
+    let c = module.get_context();
+    let pqb = pd_osc_word(builder, i32t, base, 3, "pdvcf_qbp");
+    let pqi = pd_osc_word(builder, i32t, base, 4, "pdvcf_qip");
+    let pam = pd_osc_word(builder, i32t, base, 5, "pdvcf_amp_p");
+    let qb = builder
+        .build_bit_cast(q, i32t, "pdvcf_qb")
+        .unwrap()
+        .into_int_value();
+    let cqb = builder
+        .build_load(i32t, pqb, "pdvcf_cqb")
+        .unwrap()
+        .into_int_value();
+    let cqi = builder
+        .build_load(f32t, pqi, "pdvcf_cqi")
+        .unwrap()
+        .into_float_value();
+    let cam = builder
+        .build_load(f32t, pam, "pdvcf_cam")
+        .unwrap()
+        .into_float_value();
+    let same = builder
+        .build_int_compare(inkwell::IntPredicate::EQ, qb, cqb, "pdvcf_qsame")
+        .unwrap();
+    let cur = builder
+        .get_insert_block()
+        .expect("vcf~ is emitted in a block");
+    let bnew = c.insert_basic_block_after(cur, "pdvcf.q_new");
+    let bjoin = c.insert_basic_block_after(bnew, "pdvcf.q_join");
+    builder.build_conditional_branch(same, bjoin, bnew).unwrap();
+    builder.position_at_end(bnew);
+    let (nqi, nam) = pd_vcf_qcoefs_direct(builder, f32t, q);
+    builder.build_store(pqb, qb).unwrap();
+    builder.build_store(pqi, nqi).unwrap();
+    builder.build_store(pam, nam).unwrap();
+    builder.build_unconditional_branch(bjoin).unwrap();
+    builder.position_at_end(bjoin);
+    let pqinv = builder.build_phi(f32t, "pdvcf_qinv").unwrap();
+    pqinv.add_incoming(&[(&cqi, cur), (&nqi, bnew)]);
+    let pamp = builder.build_phi(f32t, "pdvcf_amp").unwrap();
+    pamp.add_incoming(&[(&cam, cur), (&nam, bnew)]);
+    (
+        pqinv.as_basic_value().into_float_value(),
+        pamp.as_basic_value().into_float_value(),
+    )
+}
+
 /// Cycle 120 (w1-pdvcf, D2): one sample of Pd 0.56-5's `vcf~` (`sigvcf_perform`, d_osc.h:131-192, with
 /// COSTABLESIZE 2048 and `cos_newtable`), op for op in f32 (no fma, no fast-math in pdlang), in the order the
 /// reference libpd.a's code computes it (libpd's Makefile builds Pd with gcc -O3 -ffast-math; its
@@ -734,7 +842,8 @@ pub(super) fn pd_vcf_tabfudge_split<'ctx>(
 ///   (tabindex - 512) & 2047 (a quarter turn back: the sine)                                    (164-177)
 ///   re = (in1 * ampcorrect) * oneminusr + coefr * re2 - coefi * im;  im = coefi * re2 + coefr * im (179-183)
 /// and for q <= 0 (or NaN; qinv = 0 so r = 0) the reference's separate loop: re = in1 * ampcorrect, im = +0.
-/// `q` is Pd's `c_q` (read each sample: it changes only between blocks), `isr` its `c_isr`. `base` is the slot
+/// `q` is Pd's `c_q` (read each sample: it changes only between blocks; qinv / ampcorrect come from
+/// [`pd_vcf_qcoefs`], recomputed only when q's bits change, cycle 138), `isr` its `c_isr`. `base` is the slot
 /// ([`PD_VCF_WORDS`]); after the 64th sample of each block the stored re / im are flushed to 0 when
 /// PD_BIGORSMALL (d_osc.h:185-188); the outputs are the unflushed values. Returns (out1, out2).
 #[allow(clippy::too_many_arguments)]
@@ -749,8 +858,6 @@ pub(super) fn pd_vcf_step<'ctx>(
     isr: FloatValue<'ctx>,
     base: PointerValue<'ctx>,
 ) -> (FloatValue<'ctx>, FloatValue<'ctx>) {
-    let c = module.get_context();
-    let f64t = c.f64_type();
     let zero = f32t.const_float(0.0);
     let one = f32t.const_float(1.0);
     let fcmp = |p, a, b, n: &str| builder.build_float_compare(p, a, b, n).unwrap();
@@ -762,21 +869,9 @@ pub(super) fn pd_vcf_step<'ctx>(
     };
     let mul = |a, b, n: &str| builder.build_float_mul(a, b, n).unwrap();
     use inkwell::FloatPredicate::OGT;
-    // k-rate (per block in Pd; constant-folded for a creation q)
+    // k-rate (per block in Pd): constant-folded for a creation q, else cached on q's bits (cycle 138)
     let qpos = fcmp(OGT, q, zero, "pdvcf_qpos");
-    let qdiv = builder.build_float_div(one, q, "pdvcf_qdiv").unwrap();
-    let qinv = sel(qpos, qdiv, zero, "pdvcf_qinv");
-    let qd = builder.build_float_ext(q, f64t, "pdvcf_qd").unwrap();
-    let q2 = builder
-        .build_float_add(qd, f64t.const_float(2.0), "pdvcf_q2")
-        .unwrap();
-    let dv = builder
-        .build_float_div(f64t.const_float(2.0), q2, "pdvcf_dv")
-        .unwrap();
-    let ampd = builder
-        .build_float_sub(f64t.const_float(2.0), dv, "pdvcf_ampd")
-        .unwrap();
-    let amp = builder.build_float_trunc(ampd, f32t, "pdvcf_amp").unwrap();
+    let (qinv, amp) = pd_vcf_qcoefs(module, builder, f32t, i32t, q, base);
     // centre and pole radius
     let cf0 = mul(in2, isr, "pdvcf_cf0");
     // the reference's `maxss`: cf0 > 0 ? cf0 : 0 (a NaN or -0 centre gives +0)
@@ -1848,3 +1943,7 @@ pub(super) fn entry_alloca<'ctx, T: inkwell::types::BasicType<'ctx>>(
 #[cfg(test)]
 #[path = "pdvcfint_cycle136_tests.rs"]
 mod pdvcfint_cycle136_tests;
+
+#[cfg(test)]
+#[path = "pdvcfamp_cycle138_tests.rs"]
+mod pdvcfamp_cycle138_tests;

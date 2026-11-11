@@ -1303,3 +1303,62 @@ the numbers: 1 on master's path, 3 on the fast arm. A centre of about sr / 2^20 
   beyond spread. Their `.text` grows by the integer arm. FMI, FMII and FMIV have unchanged `.text` (why was not
   investigated). Other workers' load on the shared box during the bench is unknown.
 - Not measured: cycles on the pedal. The note in RESULTS.md gives the steps.
+
+## `vcf~`'s qinv / ampcorrect only when q changes (cycle 138, B123)
+
+Pd computes `vcf~`'s `qinv` and `ampcorrect = (float)(2. - 2. / ((double)q + 2.))` once per block (d_osc.h:144-145).
+libpd and pdlang mode computed them every sample. For a message-driven q that is 5 double ops (`f2d`, `dadd`, `ddiv`,
+`dsub`, `d2f`) per `vcf~` per sample, all libgcc calls on Cortex-M4. The slot now caches q's bits with both values
+(3 more words), and they are recomputed only on a sample whose q bits differ. Output is bit for bit unchanged: no
+pdref, plibpd or fmpd row moves, and hvcc mode's IR is identical. Evidence, commands and logs:
+`harness/evidence/pdvcfamp-cycle138/RESULTS.md`.
+
+### Commands
+
+    ci/container.sh run sh harness/evidence/pdvcfint-cycle136/codegen.sh <master pdlang> <branch pdlang>
+    ci/container.sh run sh harness/evidence/pdvcfamp-cycle138/dcount.sh
+    ci/container.sh run sh harness/evidence/pdvcfamp-cycle138/codegen_v2.sh <master pdlang> <branch pdlang>
+    ci/container.sh run sh harness/evidence/pdvcfamp-cycle138/mca.sh
+    sh harness/evidence/pdvcfamp-cycle138/bench.sh <master worktree>     (bash ci/gate.sh bench on both, report only)
+
+### `vcf~` double ops in the shipped thumbv7em `-O2` IR, per sample / on a q change, master -> branch
+
+| patch | libpd mode | pdlang mode |
+|---|---|---|
+| Jet_Engine (2 `vcf~`) | 10 / 0 -> 0 / 10 | 10 / 0 -> 0 / 10 |
+| Fascination_III (2 `vcf~`) | 10 / 0 -> 0 / 10 | 10 / 0 -> 0 / 10 |
+| one `vcf~`, q from `r q` | 5 / 0 -> 0 / 5 | 5 / 0 -> 0 / 5 |
+
+In the assembly every `f2d dadd ddiv dsub d2f` group sits behind the compare of q's bits (LLVM does not speculate it).
+
+### Cortex-M4, `llvm-mca -mcpu=cortex-m4` on the per-sample path (LLVM 23.1.4, 100 iterations)
+
+The path is the one taken with no control event due, through the tabfudge fast arm. llvm-mca cannot see into `bl`,
+so master's number is its loop without the calls, with the calls on top.
+
+| path | master | branch, q unchanged | branch, the sample q changed |
+|---|---|---|---|
+| one `vcf~` (q from `r q`), libpd mode | 146 + 5 calls | 119 | 150 + 5 calls |
+| one `vcf~` (q from `r q`), pdlang mode | 164 + 5 calls | 138 | 170 + 5 calls |
+| Jet_Engine, pdlang mode | 777 + 10 calls + 2 `fminf` | 718 + 2 `fminf` | 785 + 10 calls + 2 `fminf` |
+
+Dropped (taken) branches are not counted: 4 -> 6 on the probe, 6 -> 10 on Jet_Engine.
+
+### x86-64 native, `bash ci/gate.sh bench` rows with a `vcf~` (ns/sample, min of 11 rounds, report only)
+
+| row | libpd mode master | libpd mode branch | pdlang mode master | pdlang mode branch | `.text` libpd / pdlang mode, master -> branch |
+|---|---|---|---|---|---|
+| FMI | 57.04 ±0.5% | 57.17 ±0.3% | 56.95 ±0.5% | 57.04 ±1.0% | 29818 -> 29818 / 33226 -> 33226 |
+| FMII | 72.75 ±0.7% | 72.64 ±2.6% | 74.73 ±0.6% | 74.60 ±0.8% | 31314 -> 31314 / 33434 -> 33434 |
+| FMIII | 64.88 ±1.3% | 64.44 ±0.8% | 64.95 ±0.6% | 65.29 ±2.1% | 34698 -> 34794 / 36994 -> 37082 |
+| FMIV | 57.54 ±1.4% | 57.59 ±0.8% | 58.44 ±4.3% | 58.52 ±0.8% | 31442 -> 31442 / 33674 -> 33674 |
+| FMV | 119.45 ±3.3% | 119.18 ±2.8% | 120.03 ±3.0% | 119.47 ±0.2% | 23082 -> 23266 / 38250 -> 38434 |
+
+### Readings (measurements only)
+
+- On thumbv7em no `vcf~` double op is left per sample for a message-driven q. With q unchanged, the probe's path
+  drops from 146 cycles plus 5 libgcc calls to 119 (libpd mode), and Jet_Engine's from 777 plus 10 calls to 718.
+- On a sample where q changes, the cost is master's plus a few cycles (the compare and the stores).
+- On x86-64 every row is unchanged within spread. `.text` grows by the recompute block in FMIII and FMV.
+- Not measured: cycles on the pedal (RESULTS.md section 7 gives the steps). The other workers' load on the shared
+  host during the bench is unknown.

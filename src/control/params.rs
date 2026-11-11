@@ -1256,6 +1256,13 @@ pub(super) fn c63_queue_entry(patch: &Patch) -> bool {
             // (the var PdLibSignalGraph puts in front of it; TralfamadorianDelay): hvcc runs the same `sVarf_onMessage`
             // whatever sends the message.
             || patch.nodes.iter().any(|n| q_lop_input_var(patch, n)))
+        // Cycle 138 (w1-qexpr, D4 step 3): a control `expr` (the static schedule folds one only at the loadbang
+        // instant, and `timed_eligible` leaves a coupled patch with a connected one to this entry), with the
+        // couplings the host-parameter path lowers (a `snapshot~` armed by a control edge included, as c97).
+        || (!midi_decoupled(patch)
+            && mixed_binop_inlet(patch).is_none()
+            && param_coupling_ok_c67(patch)
+            && patch.nodes.iter().any(expr_connected_in(patch)))
         // Cycle 97 (w2-hpsig, quotes hpsig-cycle97 HP16 HP17): a `sig~` var set by a queue-lowered `snapshot~`
         // (_LICH_2LFO_GATER). The snapshot~ is armed by a control edge (a `metro`, ...), which the plain coupling check
         // does not admit; the host-parameter path's own check ([`param_coupling_ok_c67`]) does.
@@ -1676,7 +1683,8 @@ const QUEUE_NEW: [&str; 27] = [
     PD_PIPE_FLUSH_REFUSAL,
     // Cycle 125 (w2-pipebound): pd mode's pending-bound refusal (never produced in hvcc mode).
     QUEUE_PD_SLOTS_REFUSAL,
-    // Cycle 136 (w1-ctlexpr): an `expr` in a patch only the queue lowers (D4 step 3 lowers it there).
+    // Cycle 136 (w1-ctlexpr): an `expr` in a patch only the queue lowers. Cycle 138 (w1-qexpr): the queue lowers it;
+    // this is the queue's refusal of one with a constant undefined operand.
     EXPR_QUEUE_REFUSAL,
 ];
 
