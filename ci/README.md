@@ -61,6 +61,12 @@ ci/run.sh fexpr-pd
                     # cycle 142: GATED (a leg of full, after sigexpr-pd): `fexpr~` in libpd / pdlang mode vs libpd: the
                     #   p142 probes (harness/evidence/pdfexpr-cycle142/probes; hvcc has no fexpr~), plibpd --trace-list
                     #   harness/baselines/fexpr-pd-<mode>.txt (print trace and audio dB per row)
+                    # cycle 143 (D116): a trace-list row is `<row> exact` (stays line-exact), `<row> differs|refused
+                    #   <cause>` (not gated beyond error / refusal) or `<row> value <cause>`: not line-exact, but the
+                    #   by-value compare (harness/plibpd.py value_compare: Pd's console posts reported, not compared;
+                    #   same lines, labels and non-numeric atoms; each number 20*log10(|ref|/|pdlang-ref|), NaN == NaN,
+                    #   a zero / non-finite ref must be equal) must stay >= 90 dB; it fails below 90, refused or in error.
+                    #   The three *expr-pd legs print a line-exact and a '>= 90 dB by value' count per mode.
 ```
 
 Compat modes (cycle 112, D1; rule D112): pdlang's default is `-fcompat=pdlang`. Every leg that compares pdlang
