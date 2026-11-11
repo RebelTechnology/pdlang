@@ -1243,9 +1243,11 @@ sigexpr () {
 # (harness/evidence/pdctlexpr-cycle139/probes) through harness/plibpd.py's print-trace compare (libpd 0.56-5 vs
 # render-emit-ctx -fcompat=<mode>), each patch in a folder of its own; FAILS when a row listed line-exact in
 # harness/baselines/ctlexpr-pd-<mode>.txt differs, a row errors, or a row is unlisted / missing (plibpd --trace-list).
+# Cycle 143 (w2-exprpddb, D116): a row listed `value` must be >= 90 dB by plibpd's by-value trace compare (Pd's console
+# posts reported, not compared); this leg, sigexpr-pd and fexpr-pd print a line-exact and a '>= 90 dB by value' count.
 CTLEXPR_PD_PROBES="$HARNESS/evidence/pdctlexpr-cycle139/probes"
 ctlexpr_pd_run () {  # $1 = pdlang binary
-  local bin="$1" t0 rc mode w rows f s n nx
+  local bin="$1" t0 rc mode w rows f s n nx nv
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
   local src="${HVCC_CONTROL%/control}/control_expr"
@@ -1270,12 +1272,14 @@ ctlexpr_pd_run () {  # $1 = pdlang binary
     rc=$?
     grep -E "^plibpd (\(|trace list)" "$w/plibpd.log"
     nx=$(grep -cE "^test-[^ ]+ +.* same " "$w/plibpd.log")
+    nv=$(grep -cE "^test-[^ ]+ +.*( same |value=[^ ]*>=90)" "$w/plibpd.log")
     echo "ctlexpr-pd ($mode): hvcc control_expr vectors line-exact vs libpd: $nx of 48 (47 run)"
-    [ $rc -eq 0 ] || { grep -E "^plibpd trace list .*(UNLISTED|ERROR|REFUSED|TRACE|MISSING)" "$w/plibpd.log"; \
-      fail "ctlexpr-pd ($mode): a listed line-exact trace differs, a row errors or is unlisted (rc=$rc, $w/plibpd.log)"; }
+    echo "ctlexpr-pd ($mode): hvcc control_expr vectors >= 90 dB by value vs libpd: $nv of 48 (47 run)"
+    [ $rc -eq 0 ] || { grep -E "^plibpd trace list .*(UNLISTED|ERROR|REFUSED|TRACE|VALUE|MISSING)" "$w/plibpd.log"; \
+      fail "ctlexpr-pd ($mode): a listed line-exact trace differs, a listed value row is below 90 dB by value, a row errors or is unlisted (rc=$rc, $w/plibpd.log)"; }
   done
   echo "ctlexpr-pd wall time: $(( $(date +%s) - t0 )) s"
-  echo "ctlexpr-pd: PASS (every listed line-exact row line-exact vs libpd in libpd and pdlang mode, no row in error)"
+  echo "ctlexpr-pd: PASS (every listed line-exact row line-exact and every listed value row >= 90 dB by value vs libpd in libpd and pdlang mode, no row in error)"
 }
 
 ctlexpr_pd () {
@@ -1300,7 +1304,7 @@ ctlexpr_pd () {
 # count below is of those 48 patches (test-add.pd, which no method reads, is a row but not counted).
 SIGEXPR_PD_PROBES="$HARNESS/evidence/pdsigexpr-cycle141/probes"
 sigexpr_pd_run () {  # $1 = pdlang binary
-  local bin="$1" t0 rc mode w rows f s n nx
+  local bin="$1" t0 rc mode w rows f s n nx nv
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
   local src="${HVCC_CONTROL%/control}/signal_expr"
@@ -1329,12 +1333,14 @@ sigexpr_pd_run () {  # $1 = pdlang binary
     rc=$?
     grep -E "^plibpd (\(|trace list)" "$w/plibpd.log"
     nx=$(grep -E "^test-[^ ]+ +.* same " "$w/plibpd.log" | grep -cvE "^test-add +")
+    nv=$(grep -E "^test-[^ ]+ +.*( same |value=[^ ]*>=90)" "$w/plibpd.log" | grep -cvE "^test-add +")
     echo "sigexpr-pd ($mode): hvcc signal_expr vectors line-exact vs libpd: $nx of 50 (48 run)"
-    [ $rc -eq 0 ] || { grep -E "^plibpd trace list .*(UNLISTED|ERROR|REFUSED|TRACE|MISSING)" "$w/plibpd.log"; \
-      fail "sigexpr-pd ($mode): a listed line-exact trace differs, a row errors or is unlisted (rc=$rc, $w/plibpd.log)"; }
+    echo "sigexpr-pd ($mode): hvcc signal_expr vectors >= 90 dB by value vs libpd: $nv of 50 (48 run)"
+    [ $rc -eq 0 ] || { grep -E "^plibpd trace list .*(UNLISTED|ERROR|REFUSED|TRACE|VALUE|MISSING)" "$w/plibpd.log"; \
+      fail "sigexpr-pd ($mode): a listed line-exact trace differs, a listed value row is below 90 dB by value, a row errors or is unlisted (rc=$rc, $w/plibpd.log)"; }
   done
   echo "sigexpr-pd wall time: $(( $(date +%s) - t0 )) s"
-  echo "sigexpr-pd: PASS (every listed line-exact row line-exact vs libpd in libpd and pdlang mode, no row in error)"
+  echo "sigexpr-pd: PASS (every listed line-exact row line-exact and every listed value row >= 90 dB by value vs libpd in libpd and pdlang mode, no row in error)"
 }
 
 sigexpr_pd () {
@@ -1356,7 +1362,7 @@ sigexpr_pd () {
 # a row errors, or a row is unlisted / missing.
 FEXPR_PD_PROBES="$HARNESS/evidence/pdfexpr-cycle142/probes"
 fexpr_pd_run () {  # $1 = pdlang binary
-  local bin="$1" t0 rc mode w rows f n
+  local bin="$1" t0 rc mode w rows f n nx nv
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
   for mode in libpd pdlang; do
@@ -1372,11 +1378,15 @@ fexpr_pd_run () {  # $1 = pdlang binary
       --trace-list "$HARNESS/baselines/fexpr-pd-$mode.txt" > "$w/plibpd.log" 2>&1
     rc=$?
     grep -E "^p142|^plibpd (\(|trace list)" "$w/plibpd.log"
-    [ $rc -eq 0 ] || { grep -E "^plibpd trace list .*(UNLISTED|ERROR|REFUSED|TRACE|MISSING)" "$w/plibpd.log"; \
-      fail "fexpr-pd ($mode): a listed line-exact trace differs, a row errors or is unlisted (rc=$rc, $w/plibpd.log)"; }
+    nx=$(grep -cE "^p142[^ ]* +.* same " "$w/plibpd.log")
+    nv=$(grep -cE "^p142[^ ]* +.*( same |value=[^ ]*>=90)" "$w/plibpd.log")
+    echo "fexpr-pd ($mode): p142 probes line-exact vs libpd: $nx of $n"
+    echo "fexpr-pd ($mode): p142 probes >= 90 dB by value vs libpd: $nv of $n"
+    [ $rc -eq 0 ] || { grep -E "^plibpd trace list .*(UNLISTED|ERROR|REFUSED|TRACE|VALUE|MISSING)" "$w/plibpd.log"; \
+      fail "fexpr-pd ($mode): a listed line-exact trace differs, a listed value row is below 90 dB by value, a row errors or is unlisted (rc=$rc, $w/plibpd.log)"; }
   done
   echo "fexpr-pd wall time: $(( $(date +%s) - t0 )) s"
-  echo "fexpr-pd: PASS (every listed line-exact row line-exact vs libpd in libpd and pdlang mode, no row in error)"
+  echo "fexpr-pd: PASS (every listed line-exact row line-exact and every listed value row >= 90 dB by value vs libpd in libpd and pdlang mode, no row in error)"
 }
 
 fexpr_pd () {
