@@ -159,10 +159,10 @@ fn every_operator_level_of_the_hvcc_signal_profile() {
     check("$v3 == $v1 >= $v2", &i, b(C == b(A >= B)));
     check("$v3 != $v1 <= $v2", &i, b(C != b(A <= B)));
     // 6 over 5 (&), 5 over 4 (^), 4 over 3 (|).
-    check("$v3 & 1 == 1", &i, (3 & 1) as f32);
-    check("$v3 ^ 1 & 2", &i, (3 ^ (1 & 2)) as f32);
-    check("$v3 | 4 ^ 6", &i, (3 | (4 ^ 6)) as f32);
-    // 3 over 2 (&&), 2 over 1 (||).
+    check("$v3 & 6 == 6", &i, 1.0); // 3 & (6 == 6); (3 & 6) == 6 would be 0
+    check("$v3 ^ 1 & 2", &i, 3.0); // 3 ^ (1 & 2); (3 ^ 1) & 2 would be 2
+    check("$v3 | 4 ^ 6", &i, 3.0); // 3 | (4 ^ 6) = 3 | 2; (3 | 4) ^ 6 would be 1
+                                   // 3 over 2 (&&), 2 over 1 (||).
     check("$v3 && 0 | 0", &i, 0.0);
     check("$v2 || 0 && 0", &i, 1.0);
     check("0 || $v3 && $v2", &i, 1.0);
