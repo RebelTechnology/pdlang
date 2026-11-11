@@ -250,21 +250,7 @@ pub(super) fn emit_block_loop<'ctx>(
                     .unwrap()
                     .into_int_value();
                 // Cycle 126 (w1-pdoscmsg): libpd mode's queue cell pair is Pd's whole step.
-                // Cycle 135 (K6): a 1-word slot here has only phase edges (its cell keeps the init inc).
-                if pd_osc_1word_node(module, *node) {
-                    let y = osc_sample(
-                        module,
-                        builder,
-                        fma_fn,
-                        f32t,
-                        i32t,
-                        oscs[*slot].phase_ptr,
-                        inc,
-                        true,
-                    );
-                    cache.insert(*node, y);
-                    continue;
-                }
+                // Cycle 135 (K6): every queue-driven osc~ has a frequency edge, so it is exact.
                 if let (Some(lw), true) = (lw, oscs[*slot].pd) {
                     let lo = builder
                         .build_load(i32t, qwc(builder, q.base, *lw, "qosclo.p"), "qosc_lo.v")
@@ -550,7 +536,10 @@ pub(super) fn emit_block_loop<'ctx>(
                 .build_load(i32t, *incp, "kosc_inc.v")
                 .unwrap()
                 .into_int_value();
-            // Cycle 135 (K6): a message-driven osc~ is always exact (pdlang mode too).
+            // Cycle 135 (K6): a frequency-driven osc~ is always exact (pdlang mode too); an osc~ here
+            // with only phase messages (an empty left inlet) can be a 1-word slot: its cell keeps the
+            // init step, and a phase message writes word 0 only, as in libpd mode.
+            let ow = pd_osc_1word_node(module, *node);
             let y = osc_sample(
                 module,
                 builder,
@@ -559,7 +548,7 @@ pub(super) fn emit_block_loop<'ctx>(
                 i32t,
                 oscs[*slot].phase_ptr,
                 inc,
-                false,
+                ow,
             );
             cache.insert(*node, y);
         }

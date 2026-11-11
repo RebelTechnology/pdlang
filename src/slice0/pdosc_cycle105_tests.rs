@@ -770,6 +770,27 @@ fn osc1word_ir_is_per_slot() {
     assert!(!ir(&ph, CompatMode::Pdlang).contains(kernels::PD_OSC1_MD));
 }
 
+/// Cycle 135 (K6 (ii)): phase messages into a 1-word osc~'s right inlet (static schedule: loadbang and a
+/// `delay`) keep it libpd mode's bit for bit; the slot stays 1-word.
+#[test]
+fn osc1word_phase_message_is_libpd() {
+    let text = "#N canvas 0 0 400 300 10;\n#X obj 100 10 loadbang;\n#X msg 100 30 0.25;\n\
+                #X obj 200 30 delay 100;\n#X msg 200 50 0.6;\n#X obj 10 100 osc~ 440;\n\
+                #X obj 10 250 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n\
+                #X connect 1 0 4 1;\n#X connect 2 0 3 0;\n#X connect 3 0 4 1;\n\
+                #X connect 4 0 5 0;\n";
+    let pl = ir(text, CompatMode::Pdlang);
+    assert!(
+        pl.contains(kernels::PD_OSC1_MD) && pl.contains("pdosc1_next"),
+        "{}",
+        pl
+    );
+    let n = 64 * 750;
+    let a = left(&jit(text, CompatMode::Pdlang, 48000.0, n / 64));
+    let b = left(&jit(text, CompatMode::Libpd, 48000.0, n / 64));
+    assert_bits(&a, &b, "osc~ 440 with phase messages");
+}
+
 /// Cycle 135 (K6): the compile-time condition. Pd's step at max_sr has no bits below 2^-32 cycles
 /// exactly when |f32 step| >= 2^34 (|f| >= max_sr/512).
 #[test]
