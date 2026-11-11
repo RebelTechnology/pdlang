@@ -2464,3 +2464,8 @@ pub(super) fn build_ctl_rt<'ctx>(
     emit_rt_ops(builder, f32t, i32t, &root_ops, &rt, oscs);
     rt
 }
+
+// Cycle 146 (w1-timedtick): the timed plan's tick-start delivery in the pd modes.
+#[cfg(test)]
+#[path = "pdtimed_cycle146_tests.rs"]
+mod pdtimed_cycle146_tests;
