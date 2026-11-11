@@ -30,6 +30,10 @@ pub enum Profile {
     /// Cycle 141: vanilla Pd's `expr~` (libpd / pdlang mode): x_vexp's one grammar, so [`Profile::Control`]'s ladder
     /// and literals, with `$v` signal variables.
     PdSignal,
+    /// Cycle 142 (w1-pdfexpr, D4 step 5): vanilla Pd's `fexpr~` (libpd / pdlang mode): [`Profile::PdSignal`]'s
+    /// grammar with `$xN` / `$yN` (and `$x` / `$y` for `$x1` / `$y1`, x_vexp.c:1975-2005) and their index
+    /// `$xN[e]` / `$yN[e]` ([`Ex::Var`]'s `idx`) in place of `$v` (Pd: "$v? works only for expr~").
+    PdFexpr,
 }
 
 impl Profile {
@@ -78,6 +82,11 @@ impl ExprError {
 
 /// The marker [`ExprError::render`] appends: `[expr-at <atom>:<offset>]`.
 pub const EXPR_AT: &str = "[expr-at ";
+
+/// Cycle 142: a `$v` in an `fexpr~` (Pd's syntax error, x_vexp.c:1970-1977).
+pub const FEXPR_NO_V: &str =
+    "`$v` (signal) variables work only in an `expr~` (vanilla Pd: \"$v? works only for \
+     expr~\", a syntax error); an `fexpr~` reads its signal inlets as `$x`";
 
 /// Strip a trailing [`EXPR_AT`] marker: (message without it, the location).
 pub fn split_expr_at(msg: &str) -> (String, Option<Loc>) {
@@ -214,10 +223,10 @@ pub fn level(profile: Profile, op: BinOp) -> u8 {
         (Profile::HvccSignal, Shl | Shr) => 9,
         (Profile::HvccSignal, Add | Sub) => 10,
         (Profile::HvccSignal, Mul | Div | Mod) => 11,
-        (Profile::Control | Profile::PdSignal, Lt | Gt | Le | Ge) => 7,
-        (Profile::Control | Profile::PdSignal, Shl | Shr) => 8,
-        (Profile::Control | Profile::PdSignal, Add | Sub) => 9,
-        (Profile::Control | Profile::PdSignal, Mul | Div | Mod) => 10,
+        (Profile::Control | Profile::PdSignal | Profile::PdFexpr, Lt | Gt | Le | Ge) => 7,
+        (Profile::Control | Profile::PdSignal | Profile::PdFexpr, Shl | Shr) => 8,
+        (Profile::Control | Profile::PdSignal | Profile::PdFexpr, Add | Sub) => 9,
+        (Profile::Control | Profile::PdSignal | Profile::PdFexpr, Mul | Div | Mod) => 10,
     }
 }
 
@@ -248,6 +257,9 @@ pub enum Ex {
     Var {
         kind: VarKind,
         n: u32,
+        /// Cycle 142: the index expression of `$xN[e]` / `$yN[e]` ([`Profile::PdFexpr`] only), `None` for a bare
+        /// variable (Pd: `$xN` is `$xN[0]`, `$yN` is `$yN[-1]`).
+        idx: Option<Box<Ex>>,
         loc: Loc,
     },
     Un {
@@ -288,7 +300,10 @@ impl Ex {
             Ex::Num {
                 lit: Lit::Dbl(d), ..
             } => format!("{:?}", d),
-            Ex::Var { kind, n, .. } => format!("${}{}", kind.letter(), n),
+            Ex::Var { kind, n, idx, .. } => match idx {
+                Some(i) => format!("${}{}[{}]", kind.letter(), n, i.sexp()),
+                None => format!("${}{}", kind.letter(), n),
+            },
             Ex::Un { op, e, .. } => {
                 let o = match op {
                     UnOp::Neg => "-",
@@ -310,7 +325,12 @@ impl Ex {
     /// Visit every variable (kind, index).
     pub fn vars(&self, out: &mut Vec<(VarKind, u32, Loc)>) {
         match self {
-            Ex::Var { kind, n, loc } => out.push((*kind, *n, *loc)),
+            Ex::Var { kind, n, idx, loc } => {
+                out.push((*kind, *n, *loc));
+                if let Some(i) = idx {
+                    i.vars(out);
+                }
+            }
             Ex::Num { .. } => {}
             Ex::Un { e, .. } => e.vars(out),
             Ex::Bin { l, r, .. } => {
@@ -528,6 +548,13 @@ fn lex(atoms: &[String], profile: Profile) -> Result<Vec<(Tok, Loc)>, ExprError>
                 let digits: String = cs[j + 1..e].iter().map(|x| x.0).collect();
                 let n: u32 = match digits.parse() {
                     Ok(n) if n >= 1 => n,
+                    // Cycle 142: Pd's `$x` / `$y` with no number is `$x1` / `$y1` (x_vexp.c:1979-2003).
+                    _ if digits.is_empty()
+                        && profile == Profile::PdFexpr
+                        && matches!(k, VarKind::X | VarKind::Y) =>
+                    {
+                        1
+                    }
                     _ => {
                         return Err(ExprError::at(
                             loc,
@@ -763,8 +790,10 @@ impl<'t> P<'t> {
                 loc,
             },
             Tok::Var(kind, n) => {
+                let fx = self.profile == Profile::PdFexpr;
                 let gate = match kind {
                     VarKind::S => Some("`$s` (symbol / table) variables are not supported by hvcc"),
+                    VarKind::X | VarKind::Y if fx => None,
                     VarKind::X | VarKind::Y => {
                         Some("`$x` / `$y` (fexpr~ history) variables are not supported by hvcc")
                     }
@@ -772,19 +801,39 @@ impl<'t> P<'t> {
                         "`$v` (signal) variables are not supported in a control `expr` (hvcc's \
                          ControlExpr binds only `$f` / `$i`; its C build fails)",
                     ),
+                    VarKind::V if fx => Some(FEXPR_NO_V),
                     _ => None,
                 };
                 if let Some(g) = gate {
                     return Err(ExprError::at(loc, g));
                 }
+                let mut idx = None;
                 if self.peek().0 == Tok::LBrack {
-                    return Err(ExprError::at(
-                        self.peek().1,
-                        "indexing a variable (`$x[...]` history / `$s[...]` tables) is not \
-                         supported by hvcc",
-                    ));
+                    if !(fx && matches!(kind, VarKind::X | VarKind::Y)) {
+                        return Err(ExprError::at(
+                            self.peek().1,
+                            "indexing a variable (`$x[...]` history / `$s[...]` tables) is not \
+                             supported by hvcc",
+                        ));
+                    }
+                    // Cycle 142: `$xN[e]` / `$yN[e]`, the index any expression (Pd's eval_sigidx evaluates it).
+                    let (_, open) = self.bump();
+                    let e = self.expr()?;
+                    let (t, l2) = self.bump();
+                    if t != Tok::RBrack {
+                        return Err(ExprError::at(
+                            l2,
+                            format!(
+                                "expected `]` to close the index opened at atom {} offset {}, found {}",
+                                open.atom + 1,
+                                open.off,
+                                tok_text(&t)
+                            ),
+                        ));
+                    }
+                    idx = Some(Box::new(e));
                 }
-                Ex::Var { kind, n, loc }
+                Ex::Var { kind, n, idx, loc }
             }
             Tok::LParen => {
                 let e = self.expr()?;

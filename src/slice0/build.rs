@@ -1734,6 +1734,34 @@ fn build_graph_module_inner<'ctx>(
                         vc: None,
                     }
                 }
+                FilterKind::PdFexpr => {
+                    // Cycle 142 (w1-pdfexpr): Pd's fexpr~ (`expr_dsp` callocs the previous-block buffers): the ring
+                    // position and the rings, zeroed.
+                    let node = patch
+                        .node(lops_order[i].0)
+                        .expect("fexpr~ slot node exists (interned by resolve_pd_fexpr)");
+                    let fb = sigexpr::pd_fexpr_box(node).expect("fexpr~ box checked by resolve");
+                    let w = fb.words();
+                    let base = st.alloc_array(&builder, i32t, &format!("pdfexpr{}_st", i), w);
+                    builder
+                        .build_memset(
+                            base,
+                            4,
+                            module.get_context().i8_type().const_zero(),
+                            i32t.const_int(w as u64 * CTX_SLOT_BYTES, false),
+                        )
+                        .unwrap();
+                    FilterInstance {
+                        kind: FilterKind::PdFexpr,
+                        ym_ptr: base,
+                        k: None,
+                        b: zero,
+                        x1_ptr: None,
+                        g: None,
+                        bq: None,
+                        vc: None,
+                    }
+                }
             })
             .collect()
     };
