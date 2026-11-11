@@ -7,14 +7,18 @@ use crate::slice0::pdvcf_cycle120_tests as c120;
 
 const PARTS: [usize; 2] = [64, 37];
 
-/// `vcf~ <q>` on cycle 120's inputs (node 5 is vcf~, 6 dac~), then `extra` objects from 7.
+/// in1 = phasor~ 300 * 0.2 (node 1), in2 = phasor~ 5 * 4000 + 100 (node 4): a positive centre (100 to 4100 Hz), so
+/// qinv reaches the output (cycle 120's centre is negative over these renders: cf = 0 hides qinv).
+const HEAD: &str = "#N canvas 0 0 100 100 10;\n#X obj 0 0 phasor~ 300;\n#X obj 0 0 *~ 0.2;\n\
+                    #X obj 0 0 phasor~ 5;\n#X obj 0 0 *~ 4000;\n#X obj 0 0 +~ 100;\n\
+                    #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n";
+
+/// `vcf~ <q>` on [`HEAD`]'s inputs (node 5 is vcf~, 6 dac~), then `extra` objects from 7.
 fn vcf_patch(q: &str, extra: &str) -> String {
     format!(
         "{}#X obj 0 0 vcf~ {};\n#X obj 0 0 dac~;\n{}#X connect 1 0 5 0;\n#X connect 4 0 5 1;\n\
          #X connect 5 0 6 0;\n#X connect 5 1 6 1;\n",
-        c120::HEAD,
-        q,
-        extra
+        HEAD, q, extra
     )
 }
 
@@ -120,7 +124,7 @@ fn pd_vcf_q_nonpositive() {
                  #X connect 7 0 9 0;\n#X connect 9 0 10 0;\n#X connect 10 0 5 2;\n#X connect 7 0 11 0;\n\
                  #X connect 11 0 12 0;\n#X connect 12 0 5 2;\n";
     // the vcf~ inputs alone (in1 = node 1 to the left channel)
-    let inp = format!("{}#X obj 0 0 dac~;\n#X connect 1 0 5 0;\n", c120::HEAD);
+    let inp = format!("{}#X obj 0 0 dac~;\n#X connect 1 0 5 0;\n", HEAD);
     for mode in c120::MODES {
         let (x, _) = c120::run(&inp, mode, 48000.0, 64);
         for part in PARTS {
