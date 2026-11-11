@@ -132,15 +132,16 @@ fn cold_inlets_store_and_a_bang_or_list_into_inlet_0_outputs() {
 }
 
 #[test]
-fn a_nan_result_is_refused_unless_no_receiver_can_observe_its_sign() {
+fn a_nan_result_is_output_and_copysign_from_a_nan_stays_refused() {
+    // Cycle 143 (w1-exprnan, C1's NaN rule: a NaN equals any NaN): a NaN result reaches any receiver (cycle 136-142
+    // refused one a receiver could observe). Its print is NaN whatever its sign.
     let lb = "#X obj 30 20 loadbang;\n#X msg 30 50 -1;\n#X obj 30 90 expr sqrt($f1);\n";
     let to_print = format!(
         "{}#X obj 30 130 print;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
         lb
     );
-    let e = refusal(&pt(&to_print, CompatMode::Hvcc));
-    assert!(e.contains("expr: the result on outlet 0 is NaN"), "{}", e);
-    // Into an `f` and on into another expr (isnan), and into a comparison binop: no observer.
+    assert_eq!(prints(&pt(&to_print, CompatMode::Hvcc)), vec!["print: NaN"]);
+    // Into an `f` and on into another expr (isnan), and into a comparison binop: as before.
     let chain = format!(
         "{}#X obj 30 120 f;\n#X obj 30 150 expr isnan($f1);\n#X obj 130 150 != 0;\n#X obj 30 190 print;\n\
          #X obj 130 190 print c;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
@@ -149,13 +150,29 @@ fn a_nan_result_is_refused_unless_no_receiver_can_observe_its_sign() {
     );
     let got = prints(&pt(&chain, CompatMode::Hvcc));
     assert_eq!(got, vec!["print: 1", "c: 1"]);
-    // An `f` whose output reaches a print observes it.
+    // An `f` whose output reaches a print.
     let via_f = format!(
         "{}#X obj 30 120 f;\n#X obj 30 190 print;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
          #X connect 2 0 3 0;\n#X connect 3 0 4 0;\n",
         lb
     );
-    assert!(refusal(&pt(&via_f, CompatMode::Hvcc)).contains("is NaN"));
+    assert_eq!(prints(&pt(&via_f, CompatMode::Hvcc)), vec!["print: NaN"]);
+    // Two NaN outlets of one box (hvcc's split order: outlet 0 carries the last expression).
+    let two = "#X obj 30 20 loadbang;\n#X obj 30 90 expr log(-1) \\; 2;\n#X obj 30 130 print a;\n\
+               #X obj 130 130 print b;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 1 3 0;\n";
+    assert_eq!(prints(&pt(two, CompatMode::Hvcc)), vec!["a: 2", "b: NaN"]);
+    // `copysign` whose sign source is a NaN is not a NaN: still refused, with the fold's text.
+    let cs = "#X obj 30 20 loadbang;\n#X msg 30 50 -1;\n#X obj 30 90 expr copysign(1 \\, sqrt($f1));\n\
+              #X obj 30 130 print;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
+    let e = refusal(&pt(cs, CompatMode::Hvcc));
+    assert!(
+        e.contains("`copysign` takes its sign from a NaN, whose sign is target-defined"),
+        "{}",
+        e
+    );
+    // A NaN as copysign's magnitude is a NaN result: output.
+    let cs_mag = cs.replace("copysign(1 \\, sqrt($f1))", "copysign(sqrt($f1) \\, 1)");
+    assert_eq!(prints(&pt(&cs_mag, CompatMode::Hvcc)), vec!["print: NaN"]);
 }
 
 #[test]
