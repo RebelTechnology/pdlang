@@ -801,6 +801,7 @@ impl FmaPlan {
             | Signal::VarRead(..)
             | Signal::DelRead(..)
             | Signal::Adc(..)
+            | Signal::TabPlay(..)
             | Signal::VcfCoef(..)
             | Signal::Ctl(..)) => leaf,
         })

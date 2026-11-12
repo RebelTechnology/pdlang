@@ -65,9 +65,11 @@ pub(in crate::slice0) const TABW_REFUSAL: &str =
     "pdlang lowers `tabwrite~` in libpd and pdlang mode only as the one writer of a table its readers read before it \
      in Pd's DSP order";
 
-/// The diagnostic prefix of every pd-mode signal-table refusal.
+/// The diagnostic prefix of every pd-mode signal-table reader refusal. Cycle 149 (w1-tabplay): it names every pd-mode
+/// table reader, and a table written by one message-driven `tabwrite~` after its readers (cycle 147) is read too.
 pub(in crate::slice0) const TABSIG_REFUSAL: &str =
-    "pdlang lowers `tabread~` / `tabread4~` in libpd and pdlang mode only over a read-only table";
+    "pdlang lowers `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~` in libpd and pdlang mode only over a patch \
+     table that is read-only or written by one message-driven `tabwrite~` after its readers";
 
 /// The classes that write a table at run time (or at load, `soundfiler`) or that set a table name at run time.
 const TABLE_WRITERS: &[&str] = &["tabwrite", "tabwrite~", "tabsend~", "soundfiler", "array"];
@@ -284,7 +286,10 @@ fn tabw_writer(patch: &Patch, src: &pdparse::Node, name: &str) -> Result<Option<
         .iter()
         .filter(|n| {
             n.kind == NodeKind::Object
-                && matches!(n.name.as_str(), "tabread~" | "tabread4~" | "tabosc4~")
+                && matches!(
+                    n.name.as_str(),
+                    "tabread~" | "tabread4~" | "tabosc4~" | "tabplay~"
+                )
                 && n.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == name))
         })
         .map(|n| n.index)
@@ -1531,5 +1536,351 @@ pub(in crate::slice0) fn tabosc_ref_tick(
     let y = (fnp as f64 - 1.0) * UNITBIT32 + dphase;
     let yb = (y.to_bits() & 0xffff_ffff) | (uf.to_bits() & 0xffff_ffff_0000_0000);
     *xph = (f64::from_bits(yb) - uf) * ((1.0 / fnp as f64) as f32 as f64);
+    out
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Cycle 149 (w1-tabplay, GOALS D5 step 2b): vanilla Pd 0.56-5's `tabplay~` in libpd and pdlang mode (both exact).
+//
+// Source: `src/d_array.c` at pure-data f009fd8d, as the image's libpd.a compiles it (d_array.o;
+// harness/evidence/tabplay-cycle149/perform.dis, RESULTS.md section 1):
+//
+// * `tabplay_tilde_new`: every channel's `d_phase = 0x7fffffff` (not playing), `x_limit = 0`.
+// * `tabplay_tilde_list` (a `bang` is the empty list, a float a one-atom list): `start = (long)atom_getfloatarg(0)`,
+//   `length = (long)atom_getfloatarg(1)` (`cvttss2si` to 64 bits: NaN and |f| >= 2^63 give INT64_MIN), `start < 0 ->
+//   0`; `x_limit = length > 0 ? (int)(start + length) : 0x7fffffff`; `d_phase = (int)start`.
+// * `tabplay_tilde_stop`: `d_phase = 0x7fffffff` (`x_limit` kept).
+// * `tabplay_tilde_perform`, per 64-sample tick: no array or `npoints <= phase`: 64 zeros, phase kept. Else
+//   `endphase = min(npoints, x_limit)`, `nxfer = min(endphase - phase, 64)`, `out[k] = buf[phase + k]` for `k <
+//   nxfer` (the word's float, unchanged); then `phase + nxfer < endphase`: `phase += nxfer`; else `phase =
+//   0x7fffffff`, the done clock (`clock_delay(x_clock, 0)`, the right outlet's bang) when no channel plays, and the
+//   rest of the tick zeros.
+//
+// Per sample this is: play `buf[phase]` and step while `phase < min(npoints, x_limit)`, else 0 (the phase Pd sets to
+// 0x7fffffff at the end is never read before the next message overwrites it). A message runs between ticks (K4), so
+// the queue's pending command is applied before the sample's signal ([`tabplay_apply`]).
+
+/// Cycle 149: the words of a `FilterKind::PdTabPlay` slot: 0 Pd's `d_phase` (i32, 0x7fffffff: not playing), 1 Pd's
+/// `x_limit` (i32).
+pub(in crate::slice0) const TABPLAY_PH: usize = 0;
+pub(in crate::slice0) const TABPLAY_LIM: usize = 1;
+pub(in crate::slice0) const TABPLAY_WORDS: usize = 2;
+
+/// Cycle 149: the phase of a `tabplay~` that is not playing (Pd's 0x7fffffff).
+pub(in crate::slice0) const TABPLAY_STOPPED: i32 = 0x7fff_ffff;
+
+/// Cycle 149 (w1-tabplay): the table a pd-mode `tabplay~` plays, as Pd loads it, and its message-driven `tabwrite~` if
+/// one writes it (readers first, cycle 147); or the refusal naming why it is not lowered.
+pub(in crate::slice0) fn pd_tabplay(
+    patch: &Patch,
+    src: &pdparse::Node,
+) -> Result<(Rc<[f32]>, Option<usize>), String> {
+    let name = match src.args.as_slice() {
+        [Arg::Sym(s)] if !s.is_empty() && !s.contains(' ') => s.clone(),
+        [] => {
+            return Err(refuse(
+                src,
+                "it names no table (Pd outputs zeros and reports no such array)",
+            ))
+        }
+        [_] => {
+            return Err(refuse(
+                src,
+                "its argument is not a table name (a number is not lowered)",
+            ))
+        }
+        _ => {
+            return Err(refuse(
+                src,
+                "it names more than one table (a multichannel tabplay~ is not lowered)",
+            ))
+        }
+    };
+    let ctl = |i: usize| {
+        patch
+            .node(i)
+            .map(crate::control::tabw_ctl_src)
+            .unwrap_or(true)
+    };
+    for e in patch.edges.iter().filter(|e| e.dst_node == src.index) {
+        if e.dst_inlet > 0 {
+            return Err(refuse(
+                src,
+                &format!(
+                    "a connection from node {} reaches its inlet {}, out of its range (Pd's tabplay~ has one inlet)",
+                    e.src_node, e.dst_inlet
+                ),
+            ));
+        }
+        if !ctl(e.src_node) {
+            return Err(refuse(
+                src,
+                &format!(
+                    "a signal from node {} reaches its inlet (Pd's tabplay~ has no signal inlet: \"can't connect \
+                     signal outlet to control inlet\")",
+                    e.src_node
+                ),
+            ));
+        }
+        let set = patch
+            .node(e.src_node)
+            .map(|s| s.name == "msg" && s.body.first().map(|t| t == "set").unwrap_or(false))
+            .unwrap_or(false);
+        if set {
+            return Err(refuse(
+                src,
+                &format!(
+                    "a `set` message (node {}): {}",
+                    e.src_node,
+                    crate::control::PD_TABPLAY_SET_REFUSAL
+                ),
+            ));
+        }
+    }
+    if let Some(e) = patch
+        .edges
+        .iter()
+        .find(|e| e.src_node == src.index && e.src_outlet > 0)
+    {
+        let why = if e.src_outlet == 1 {
+            format!(
+                "its right outlet is connected (to node {}): {}",
+                e.dst_node,
+                crate::control::PD_TABPLAY_DONE_REFUSAL
+            )
+        } else {
+            format!(
+                "a connection from its outlet {} is out of its range (Pd's tabplay~ has two outlets)",
+                e.src_outlet
+            )
+        };
+        return Err(refuse(src, &why));
+    }
+    if src.index >= pdparse::SUB_BASE {
+        return Err(refuse(
+            src,
+            "it is inside a sub-patch or abstraction (a tabplay~ inside a signal sub-patch is not lowered)",
+        ));
+    }
+    table_of(patch, src, &name)
+}
+
+/// x86's 64-bit `cvttss2si` of the f32 `x`: the truncated value inside the long range, INT64_MIN for NaN and outside.
+fn cvtt_i64<'ctx>(
+    builder: &Builder<'ctx>,
+    i64t: inkwell::types::IntType<'ctx>,
+    x: FloatValue<'ctx>,
+    nm: &str,
+) -> IntValue<'ctx> {
+    use inkwell::FloatPredicate as F;
+    let ft = x.get_type();
+    let ge = builder
+        .build_float_compare(
+            F::OGE,
+            x,
+            ft.const_float(-9223372036854775808.0),
+            &format!("{}_ge", nm),
+        )
+        .unwrap();
+    let lt = builder
+        .build_float_compare(
+            F::OLT,
+            x,
+            ft.const_float(9223372036854775808.0),
+            &format!("{}_lt", nm),
+        )
+        .unwrap();
+    let ok = builder.build_and(ge, lt, &format!("{}_ok", nm)).unwrap();
+    let i = builder
+        .build_float_to_signed_int(x, i64t, &format!("{}_i", nm))
+        .unwrap();
+    builder
+        .build_select(
+            ok,
+            i,
+            i64t.const_int(1u64 << 63, false),
+            &format!("{}_cvt", nm),
+        )
+        .unwrap()
+        .into_int_value()
+}
+
+/// Cycle 149 (w1-tabplay): apply a queue-driven `tabplay~`'s pending command to its slot at `base` (before the
+/// sample's signal). `cmd` is its three queue cells: the list's onset, its length and the command (0 none, 1 the list
+/// method, 2 `stop`; the last message of the sample wins, as each method overwrites the phase). The command is
+/// cleared. An onset of 2^31 or more (Pd's `(int)start` is out of the table's range: Pd reads outside the array) is
+/// not modelled: the player stays silent.
+pub(in crate::slice0) fn tabplay_apply<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    base: PointerValue<'ctx>,
+    cmd: PointerValue<'ctx>,
+    nm: &str,
+) {
+    use inkwell::FloatPredicate as F;
+    use inkwell::IntPredicate as I;
+    let llctx = module.get_context();
+    let f32t = llctx.f32_type();
+    let i32t = llctx.i32_type();
+    let i64t = llctx.i64_type();
+    let cell = |k: u64, s: &str| {
+        unsafe { builder.build_in_bounds_gep(f32t, cmd, &[i32t.const_int(k, false)], s) }.unwrap()
+    };
+    let ldf = |p: PointerValue<'ctx>, s: &str| {
+        builder
+            .build_load(f32t, p, &format!("{}_{}", nm, s))
+            .unwrap()
+            .into_float_value()
+    };
+    let fp = cell(2, &format!("{}_fp", nm));
+    let flag = ldf(fp, "flag");
+    let on = ldf(cell(0, &format!("{}_onp", nm)), "on");
+    let len = ldf(cell(1, &format!("{}_lenp", nm)), "len");
+    let play = builder
+        .build_float_compare(F::OEQ, flag, f32t.const_float(1.0), &format!("{}_play", nm))
+        .unwrap();
+    let stop = builder
+        .build_float_compare(F::OEQ, flag, f32t.const_float(2.0), &format!("{}_stop", nm))
+        .unwrap();
+    let s0 = cvtt_i64(builder, i64t, on, &format!("{}_s", nm));
+    let sneg = builder
+        .build_int_compare(I::SLT, s0, i64t.const_zero(), &format!("{}_sneg", nm))
+        .unwrap();
+    let start = builder
+        .build_select(sneg, i64t.const_zero(), s0, &format!("{}_start", nm))
+        .unwrap()
+        .into_int_value();
+    let l0 = cvtt_i64(builder, i64t, len, &format!("{}_l", nm));
+    let lpos = builder
+        .build_int_compare(I::SGT, l0, i64t.const_zero(), &format!("{}_lpos", nm))
+        .unwrap();
+    let sum = builder
+        .build_int_add(start, l0, &format!("{}_sum", nm))
+        .unwrap();
+    let sum32 = builder
+        .build_int_truncate(sum, i32t, &format!("{}_sum32", nm))
+        .unwrap();
+    let stopped = i32t.const_int(TABPLAY_STOPPED as u64, false);
+    let lim_new = builder
+        .build_select(lpos, sum32, stopped, &format!("{}_limn", nm))
+        .unwrap()
+        .into_int_value();
+    let big = builder
+        .build_int_compare(
+            I::SGE,
+            start,
+            i64t.const_int(1u64 << 31, false),
+            &format!("{}_big", nm),
+        )
+        .unwrap();
+    let st32 = builder
+        .build_int_truncate(start, i32t, &format!("{}_st32", nm))
+        .unwrap();
+    let ph_new = builder
+        .build_select(big, stopped, st32, &format!("{}_phn", nm))
+        .unwrap()
+        .into_int_value();
+    let word = |w: usize, s: &str| {
+        tabw_word(
+            builder,
+            i32t,
+            base,
+            i32t.const_int(w as u64, false),
+            &format!("{}_{}", nm, s),
+        )
+    };
+    let php = word(TABPLAY_PH, "php");
+    let limp = word(TABPLAY_LIM, "limp");
+    let ph0 = builder
+        .build_load(i32t, php, &format!("{}_ph0", nm))
+        .unwrap()
+        .into_int_value();
+    let lim0 = builder
+        .build_load(i32t, limp, &format!("{}_lim0", nm))
+        .unwrap()
+        .into_int_value();
+    let ph_s = builder
+        .build_select(stop, stopped, ph0, &format!("{}_phs", nm))
+        .unwrap()
+        .into_int_value();
+    let ph1 = builder
+        .build_select(play, ph_new, ph_s, &format!("{}_ph1", nm))
+        .unwrap()
+        .into_int_value();
+    let lim1 = builder
+        .build_select(play, lim_new, lim0, &format!("{}_lim1", nm))
+        .unwrap()
+        .into_int_value();
+    builder.build_store(php, ph1).unwrap();
+    builder.build_store(limp, lim1).unwrap();
+    builder.build_store(fp, f32t.const_zero()).unwrap();
+}
+
+/// Cycle 149 (w1-tabplay): one sample of a pd-mode `tabplay~` over `t` with its state slot at `base`; `buf`: the
+/// table's run-time points (a written table's slot from [`TABW_BUF`]), `None` reads the constant global.
+pub(in crate::slice0) fn tabplay_sample<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    t: &TabSig,
+    base: PointerValue<'ctx>,
+    buf: Option<PointerValue<'ctx>>,
+) -> FloatValue<'ctx> {
+    use inkwell::IntPredicate as I;
+    let llctx = module.get_context();
+    let f32t = llctx.f32_type();
+    let i32t = llctx.i32_type();
+    let n = i32t.const_int(t.data.len() as u64, false);
+    let php = tabw_word(
+        builder,
+        i32t,
+        base,
+        i32t.const_int(TABPLAY_PH as u64, false),
+        "tp_php",
+    );
+    let limp = tabw_word(
+        builder,
+        i32t,
+        base,
+        i32t.const_int(TABPLAY_LIM as u64, false),
+        "tp_limp",
+    );
+    let ph = builder
+        .build_load(i32t, php, "tp_ph")
+        .unwrap()
+        .into_int_value();
+    let lim = builder
+        .build_load(i32t, limp, "tp_lim")
+        .unwrap()
+        .into_int_value();
+    let lt = builder
+        .build_int_compare(I::SLT, lim, n, "tp_limlt")
+        .unwrap();
+    let end = builder
+        .build_select(lt, lim, n, "tp_end")
+        .unwrap()
+        .into_int_value();
+    let nonneg = builder
+        .build_int_compare(I::SGE, ph, i32t.const_zero(), "tp_nn")
+        .unwrap();
+    let before = builder.build_int_compare(I::SLT, ph, end, "tp_lt").unwrap();
+    let on = builder.build_and(nonneg, before, "tp_on").unwrap();
+    let idx = builder
+        .build_select(on, ph, i32t.const_zero(), "tp_idx")
+        .unwrap()
+        .into_int_value();
+    let g = buf.unwrap_or_else(|| table_global(module, f32t, t));
+    let v = load_at(builder, f32t, g, idx, "tp_v");
+    let out = builder
+        .build_select(on, v, f32t.const_zero(), "tp_out")
+        .unwrap()
+        .into_float_value();
+    let ph1 = builder
+        .build_int_add(ph, i32t.const_int(1, false), "tp_ph1")
+        .unwrap();
+    let ph2 = builder
+        .build_select(on, ph1, ph, "tp_ph2")
+        .unwrap()
+        .into_int_value();
+    builder.build_store(php, ph2).unwrap();
     out
 }

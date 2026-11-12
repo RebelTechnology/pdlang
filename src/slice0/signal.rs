@@ -129,6 +129,10 @@ pub(super) enum FilterKind {
     /// `eval::tabsig::TABOSC_WORDS` words (Pd's `x_phase`, the running `dphase`, the place in Pd's tick, `x_conv`),
     /// zeroed at init, then `x_conv = 1.0f / sr`.
     PdTabOsc,
+    /// Cycle 149 (w1-tabplay, D5 step 2b): a libpd / pdlang-mode `tabplay~` (`Signal::TabPlay`): one slot of
+    /// `eval::tabsig::TABPLAY_WORDS` words (Pd's `d_phase` and `x_limit`, i32), the phase 0x7fffffff (not playing)
+    /// and the limit 0 at init, as `tabplay_tilde_new`.
+    PdTabPlay,
 }
 
 /// Cycle 122 (w2-pdlop): the words of a pd-mode `lop~` / `hip~` slot: 0 = `last` (f32), 1 = the sample count in
@@ -504,6 +508,10 @@ pub(super) enum Signal {
     /// (`FilterKind::PdTabOsc`), its table, frequency signal)`. Lowered per sample by `eval::tabsig::tabosc_sample`
     /// (vanilla Pd's d_osc.c as libpd.a computes it).
     TabOsc(usize, usize, Box<super::eval::TabSig>, Box<Signal>),
+    /// Cycle 149 (w1-tabplay, D5 step 2b): a libpd / pdlang-mode `tabplay~` -- `(node index, its state slot
+    /// (`FilterKind::PdTabPlay`), its table)`. A leaf: its messages arrive through the queue's cells; lowered per
+    /// sample by `eval::tabsig::tabplay_sample` (vanilla Pd's d_array.c as libpd.a computes it).
+    TabPlay(usize, usize, Box<super::eval::TabSig>),
 }
 
 /// Cycle 141 (w1-pdsigexpr): whose `expr~` semantics a [`Signal::Expr`] carries.
@@ -861,6 +869,7 @@ impl Signal {
             | Signal::DelRead(..)
             | Signal::Ctl(..)
             | Signal::Adc(..)
+            | Signal::TabPlay(..)
             | Signal::VcfCoef(..) => Vec::new(),
         }
     }
@@ -914,6 +923,7 @@ impl Signal {
             Signal::Fexpr(key, _, _, _, _, _) => *key,
             Signal::TabRead(ni, _, _, _) => *ni,
             Signal::TabOsc(ni, _, _, _) => *ni,
+            Signal::TabPlay(ni, _, _) => *ni,
         }
     }
 }

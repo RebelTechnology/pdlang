@@ -75,6 +75,8 @@ pub(super) struct QSim<'a> {
     pub(super) biquad_cell: HashMap<usize, u32>,
     /// Cycle 147 (w2-tabwrite): a queue-driven pd-mode `tabwrite~` -> its first cell (onset, pending command).
     pub(super) tabw_cell: HashMap<usize, u32>,
+    /// Cycle 149 (w1-tabplay): a queue-driven pd-mode `tabplay~` -> its first cell (onset, length, pending command).
+    pub(super) tabp_cell: HashMap<usize, u32>,
     /// Cycle 73 (w1-fm9): every control table of the patch ([`table_defs`]) by name, and the ones a run-time
     /// `__tabread` reads (name -> index into `tables`, the plan's read-only [`QueuePlan::tables`]).
     pub(super) tab_defs: HashMap<String, Vec<f32>>,
@@ -1177,6 +1179,38 @@ impl<'a> QSim<'a> {
             }
             self.push(out, QStmt::Store(c + 1, b))?;
             return self.push(out, QStmt::Store(c, gain));
+        }
+        // Cycle 149 (w1-tabplay, libpd / pdlang mode): a message into a queue-driven `tabplay~` (d_array.c): the list
+        // method `tabplay_tilde_list` (a `bang` is the empty list, a float a one-atom list; atom k a missing or symbol
+        // atom: 0) stores its onset and length and the pending command 1; `stop` stores 2 (the last one of a sample
+        // wins, as each method overwrites `d_phase`); the signal side does Pd's int conversions. `set` and every
+        // other selector are refused.
+        if let Some(c) = self.tabp_cell.get(&node).cloned() {
+            if inlet != 0 {
+                return Err(cerr(
+                    n,
+                    &format!("tabplay~ inlet {} is not driven by the queue", inlet),
+                ));
+            }
+            let atoms: &[QAtom] = match &msg[0] {
+                QAtom::Bang => &[],
+                QAtom::F(_) => msg,
+                QAtom::Sym(s) if s == "bang" => &[],
+                QAtom::Sym(s) if s == "list" => &msg[1..],
+                QAtom::Sym(s) if s == "float" => &msg[1..msg.len().min(2)],
+                QAtom::Sym(s) if s == "stop" => {
+                    return self.push(out, QStmt::Store(c + 2, QV::K(2.0)));
+                }
+                QAtom::Sym(s) if s == "set" => return Err(cerr(n, PD_TABPLAY_SET_REFUSAL)),
+                QAtom::Sym(_) => return Err(cerr(n, PD_TABPLAY_MSG_REFUSAL)),
+            };
+            let arg = |k: usize| match atoms.get(k) {
+                Some(QAtom::F(x)) => x.clone(),
+                _ => QV::K(0.0),
+            };
+            self.push(out, QStmt::Store(c, arg(0)))?;
+            self.push(out, QStmt::Store(c + 1, arg(1)))?;
+            return self.push(out, QStmt::Store(c + 2, QV::K(1.0)));
         }
         // Cycle 147 (w2-tabwrite, libpd / pdlang mode): a message into a queue-driven `tabwrite~` (d_array.c):
         // `bang` is `tabwrite_tilde_start(x, 0)`, `start [f]` stores the onset (A_DEFFLOAT: none is 0), `stop` sets
