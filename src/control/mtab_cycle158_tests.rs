@@ -276,7 +276,8 @@ fn each_unbuilt_shape_is_refused_by_name() {
         ),
         (
             written("#X obj 0 0 table tt 4;\n", ""),
-            "over table `tt`: 2 tables have that name",
+            // The existing table-namespace check comes first (as in hvcc mode).
+            "control table `tt`: a second table of the same name",
         ),
         (
             written("#X obj 0 0 tabwrite;\n", "#X connect 3 0 8 0;\n"),
