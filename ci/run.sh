@@ -1933,7 +1933,9 @@ forms_gate () {
 # harness/forms/vanilla.py --check lists pd_objectmaker's creators in the image's libpd (Pd 0.56-5) again, creates every
 # box of harness/forms/vanilla-0.56-5.tsv in libpd (one process each), compiles its probe with pdlang in hvcc, libpd and
 # pdlang mode, and FAILS when the row set, a Pd cell (created, class, inlets / outlets) or a per-mode result differs
-# from the tsv, or docs/FORMS.md's "Vanilla Pd 0.56-5 objects" section is stale. Re-measure with
+# from the tsv, or docs/FORMS.md's "Vanilla Pd 0.56-5 objects" section is stale. Its scope check (docs/VANILLA-SCOPE.md's
+# excluded list, cycles 154 and 156) FAILS when an excluded row is lowered or `unknown` in any mode instead of refused
+# with a diagnostic, or the page's list / counts disagree with the tsv. Re-measure with
 # harness/evidence/vanilla-cycle144/build.sh after a change that moves a row.
 vanilla_inv_run () {  # $1 = pdlang binary
   local bin="$1" t0 rc
@@ -1943,7 +1945,7 @@ vanilla_inv_run () {  # $1 = pdlang binary
   python3 "$HARNESS/forms/vanilla.py" --check --pdlang "$bin" --scratch "$KIROCREW_SCRATCH/pdlang_vanilla_inv"
   rc=$?
   echo "vanilla-inv wall time: $(( $(date +%s) - t0 )) s"
-  [ $rc -eq 0 ] || fail "vanilla-inv: a box's Pd result or pdlang result per mode differs from harness/forms/vanilla-0.56-5.tsv, or docs/FORMS.md is stale (rc=$rc)"
+  [ $rc -eq 0 ] || fail "vanilla-inv: a box's Pd result or pdlang result per mode differs from harness/forms/vanilla-0.56-5.tsv, docs/FORMS.md is stale, or the scope check failed (an excluded row lowered or unknown instead of refused, or docs/VANILLA-SCOPE.md's list / counts off) (rc=$rc)"
   echo "vanilla-inv: PASS"
 }
 
