@@ -745,6 +745,45 @@ impl<'a> QSim<'a> {
             _ => None,
         };
         let num = |i: usize| n.args.get(i).and_then(|a| a.as_num()).unwrap_or(0.0);
+        // Cycle 154 (w1-value, D5): libpd / pdlang mode `value <name>` / `v <name>` (x_connective.c `value_bang`,
+        // `value_float`, `pd_defaultlist`) and the name's generated `vcommon` receiver (`vcommon_float`): one cell per
+        // NAME, 0 at creation, held by the name's first-created box.
+        if self.p.compat.follows_pd() && (is_pd_value_box(n) || nm == PD_VCOMMON) {
+            if let Some(why) = pd_value_shape_refusal(self.p, n) {
+                return Err(cerr(n, why));
+            }
+            let name = match n.args.first() {
+                Some(Arg::Sym(s)) => s.clone(),
+                _ => return Err(cerr(n, PD_VALUE_ARGS_REFUSAL)),
+            };
+            let c = self.cell(pd_value_cell_node(self.p, &name, node), 0.0);
+            if nm == PD_VCOMMON {
+                return match msg {
+                    [QAtom::F(v)] => self.push(out, QStmt::Store(c, v.clone())),
+                    _ => Err(cerr(n, PD_VCOMMON_MSG_REFUSAL)),
+                };
+            }
+            if inlet != 0 {
+                return Err(cerr(n, PD_VALUE_INLET_REFUSAL));
+            }
+            if matches!(msg.first(), Some(QAtom::Sym(s)) if s == "send") {
+                return Err(cerr(n, PD_VALUE_SEND_REFUSAL));
+            }
+            // Pd's selectors: a list goes through `pd_defaultlist` (no atom = bang, one float = float).
+            let body: &[QAtom] = match msg {
+                [QAtom::Sym(s), rest @ ..] if s == "list" => rest,
+                _ => msg,
+            };
+            return match body {
+                [] | [QAtom::Bang] => {
+                    let v = self.let_(out, QE::Load(c))?;
+                    self.emit(node, 0, &[QAtom::F(v)], out, depth)
+                }
+                [QAtom::F(v)] => self.push(out, QStmt::Store(c, v.clone())),
+                [QAtom::F(_), _, ..] => Err(cerr(n, PD_VALUE_LIST_REFUSAL)),
+                _ => Err(cerr(n, PD_VALUE_SYMBOL_REFUSAL)),
+            };
+        }
         if nm == HV_VAR || float_obj_value(n).is_some() {
             if inlet > 1 {
                 return Err(cerr(n, &format!("`__var` has no inlet {}", inlet)));

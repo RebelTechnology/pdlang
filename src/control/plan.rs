@@ -152,6 +152,24 @@ impl ControlPlan {
         {
             return tabw_queue_plan(patch);
         }
+        // Cycle 154 (w1-value, D5): a libpd / pdlang-mode patch with a `value` / `v` box (or its generated `vcommon`)
+        // goes to the run-time queue on every control route too (its shared per-name cell lives there); a box's shape
+        // refusal (no name, its arguments, inlet 1) comes first, naming `value`.
+        if patch.compat.follows_pd()
+            && patch
+                .nodes
+                .iter()
+                .any(|n| is_pd_value_box(n) || (n.kind == NodeKind::Object && n.name == PD_VCOMMON))
+        {
+            if let Some((n, why)) = patch
+                .nodes
+                .iter()
+                .find_map(|n| pd_value_shape_refusal(patch, n).map(|w| (n, w)))
+            {
+                return Err(cerr(n, why));
+            }
+            return tabw_queue_plan(patch);
+        }
         // Cycle 54 (B60 step 1): a patch with a MIDI input object is lowered on the run-time queue
         // path (its receives are host receivers), when its control part is decoupled from the
         // signal graph; every other patch keeps its path (no such object in any earlier row).
@@ -1715,6 +1733,11 @@ pub const PD_TABO_COUPLING_REFUSAL: &str =
     "a patch with a message-driven `tabosc4~` phase inlet is lowered on the run-time queue, which does not lower \
      this message into a signal object";
 
+/// Cycle 154 (w1-value): [`PD_TABW_COUPLING_REFUSAL`] for a patch with a `value` / `v` box.
+pub const PD_VALUE_COUPLING_REFUSAL: &str =
+    "a patch with a `value` is lowered on the run-time queue in libpd / pdlang mode, which does not lower this \
+     message into a signal object";
+
 /// Cycle 147 (w2-tabwrite, D5 step 2b): the plan of a libpd / pdlang-mode patch with a message-driven `tabwrite~`:
 /// the run-time queue (its host parameters checked first, as the host-parameter entry does), when every message into
 /// a signal object reaches a queue signal target or a `tabwrite~`'s inlet 0.
@@ -1739,8 +1762,10 @@ fn tabw_queue_plan(patch: &Patch) -> Result<Option<ControlPlan>, String> {
                 PD_TABW_COUPLING_REFUSAL
             } else if patch.nodes.iter().any(|n| q_tabplay_target(patch, n)) {
                 PD_TABP_COUPLING_REFUSAL
-            } else {
+            } else if patch.nodes.iter().any(|n| q_tabosc_target(patch, n)) {
                 PD_TABO_COUPLING_REFUSAL
+            } else {
+                PD_VALUE_COUPLING_REFUSAL
             };
             return Err(cerr(
                 d,

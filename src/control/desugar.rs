@@ -1186,7 +1186,160 @@ pub fn desugar_gui(patch: &Patch) -> Patch {
     if p.compat == crate::pdparse::CompatMode::Hvcc {
         return p;
     }
-    lower_iemgui_init(patch, &lower_pd_sends(&p))
+    lower_pd_values(&lower_iemgui_init(patch, &lower_pd_sends(&p)))
+}
+
+// ---------------------------------------------------------------------------------------------
+// Cycle 154 (w1-value, D5 / B-OP10 step 1): vanilla Pd's `value` / `v` in libpd / pdlang mode
+// (pure-data f009fd8d src/x_connective.c:1572-1708; docs/DESIGN-control-runtime.md section "value").
+// ---------------------------------------------------------------------------------------------
+
+/// Cycle 154: the hidden node that stands for Pd's `vcommon` of one name (its one arg): the float every `value <name>`
+/// box shares, `pd_bind`-ed to the name, so a float sent to the name sets it (`vcommon_float`). [`lower_pd_values`]
+/// adds it behind a generated `[r <name>]`; the run-time queue (qsim.rs) stores a float into the name's cell.
+pub const PD_VCOMMON: &str = "@pd vcommon";
+
+/// Cycle 154: is `n` a `value` / `v` box?
+pub fn is_pd_value_box(n: &Node) -> bool {
+    n.kind == NodeKind::Object && matches!(n.name.as_str(), "value" | "v")
+}
+
+/// Cycle 154: the name of a `value <name>` box pdlang lowers (one plain symbol argument that is not a number), else
+/// `None` (the run-time queue refuses the box, [`pd_value_shape_refusal`]).
+pub fn pd_value_name(n: &Node) -> Option<String> {
+    if !is_pd_value_box(n) {
+        return None;
+    }
+    match n.args.as_slice() {
+        [Arg::Sym(s)] if plain_symbol(s) && s.parse::<f64>().is_err() => Some(s.clone()),
+        _ => None,
+    }
+}
+
+/// Cycle 154: a `value` / `v` box with no name: Pd gives it a right inlet (`symbol2`) that renames it at run time and
+/// it shares the empty-name variable until then.
+pub const PD_VALUE_RENAME_REFUSAL: &str =
+    "a `value` with no name (Pd's right inlet renames it at run time, `value_symbol2`) is not lowered in libpd / \
+     pdlang mode";
+/// Cycle 154: a `value` / `v` box whose arguments are not one plain symbol name.
+pub const PD_VALUE_ARGS_REFUSAL: &str =
+    "a `value` whose arguments are not one plain symbol name (a number, a `$`, a quote or a second argument) is not \
+     lowered in libpd / pdlang mode";
+/// Cycle 154: a connection into a named `value`'s right inlet (Pd gives a named box one inlet).
+pub const PD_VALUE_INLET_REFUSAL: &str =
+    "a connection into a named `value`'s inlet 1 (Pd gives a named `value` one inlet; only a box with no name has the \
+     renaming right inlet) is not lowered in libpd / pdlang mode";
+/// Cycle 154: a `send <recv>` message into a `value` (Pd's `value_send`).
+pub const PD_VALUE_SEND_REFUSAL: &str =
+    "a `send` message into `value` (Pd's `value_send`, the value to a receive name) is not lowered in libpd / pdlang \
+     mode";
+/// Cycle 154: a symbol, or a message with another selector, into a `value`.
+pub const PD_VALUE_SYMBOL_REFUSAL: &str =
+    "a symbol or a message with a selector other than bang / float / list into `value` (Pd has no method for it) is \
+     not lowered in libpd / pdlang mode";
+/// Cycle 154: a list of more than one atom into a `value`.
+pub const PD_VALUE_LIST_REFUSAL: &str =
+    "a list of more than one atom into `value` (Pd's default list method) is not lowered in libpd / pdlang mode";
+/// Cycle 154: a message other than a float sent to a `value`'s name (Pd's `vcommon` has a float method only).
+pub const PD_VCOMMON_MSG_REFUSAL: &str =
+    "a message other than a float sent to the name of a `value` (Pd's shared `vcommon` has a float method only) is \
+     not lowered in libpd / pdlang mode";
+
+/// Cycle 154: why a `value` / `v` box is not lowered by its shape alone (no name, its arguments, a connection into
+/// inlet 1), or `None`. The run-time queue and the pd-mode route check it for every box.
+pub fn pd_value_shape_refusal(patch: &Patch, n: &Node) -> Option<&'static str> {
+    if !is_pd_value_box(n) {
+        return None;
+    }
+    if n.args.is_empty() {
+        return Some(PD_VALUE_RENAME_REFUSAL);
+    }
+    pd_value_name(n)?;
+    if patch
+        .edges
+        .iter()
+        .any(|e| e.dst_node == n.index && e.dst_inlet != 0)
+    {
+        return Some(PD_VALUE_INLET_REFUSAL);
+    }
+    None
+}
+
+/// Cycle 154: the node whose queue cell holds the float of `value` name `name`: the name's first-created box (Pd's
+/// `value_get` creates the `vcommon` there), or `fallback` when no box has the name.
+pub fn pd_value_cell_node(patch: &Patch, name: &str, fallback: usize) -> usize {
+    patch
+        .nodes
+        .iter()
+        .filter(|n| pd_value_name(n).as_deref() == Some(name))
+        .min_by_key(|n| pd_bind_serial(patch, n.index))
+        .map(|n| n.index)
+        .unwrap_or(fallback)
+}
+
+/// Cycle 154 (w1-value): Pd's `vcommon` binding of each `value` name, for libpd / pdlang mode (desugar_gui's last step).
+/// Every `value <name>` box shares ONE float per name (qsim.rs keys the cell on the name), so no rewrite is needed for
+/// that; but the `vcommon` is `pd_bind`-ed to the name when the FIRST box of that name is created (`value_get`,
+/// x_connective.c), so a float that an in-patch `[s <name>]` (or a `;` part, which `lower_pd_sends` made one) sends to
+/// the name sets the value, among the name's receivers in Pd's bind order. For every name that has such a sender, a
+/// generated `[r <name>]` (bound where that first box is created: desugar_gui's body tag, `pd_bind_serial`) feeds a
+/// [`PD_VCOMMON`] node of the name. A name with no in-patch sender gets none (no host receiver is added). A patch
+/// without a named `value` box is returned unchanged.
+pub fn lower_pd_values(patch: &Patch) -> Patch {
+    let mut first: Vec<(String, usize)> = Vec::new();
+    for n in &patch.nodes {
+        if let Some(name) = pd_value_name(n) {
+            if !first.iter().any(|(m, _)| *m == name) {
+                let b = pd_value_cell_node(patch, &name, n.index);
+                first.push((name, b));
+            }
+        }
+    }
+    let sent: HashSet<String> = patch
+        .nodes
+        .iter()
+        .filter(|n| is_send_obj(n))
+        .filter_map(|n| match n.args.first() {
+            Some(Arg::Sym(s)) => Some(s.clone()),
+            _ => None,
+        })
+        .collect();
+    first.retain(|(name, _)| sent.contains(name));
+    if first.is_empty() {
+        return patch.clone();
+    }
+    let mut p = patch.clone();
+    let mut next = patch.nodes.iter().map(|n| n.index).max().unwrap_or(0) + 1;
+    for (name, box_i) in first {
+        let r = next;
+        let c = next + 1;
+        next += 2;
+        p.nodes.push(Node {
+            index: r,
+            kind: NodeKind::Object,
+            name: "r".to_string(),
+            args: vec![Arg::Sym(name.clone())],
+            body: vec![
+                GUI_GEN_TAG.to_string(),
+                "value".to_string(),
+                box_i.to_string(),
+            ],
+        });
+        p.nodes.push(Node {
+            index: c,
+            kind: NodeKind::Object,
+            name: PD_VCOMMON.to_string(),
+            args: vec![Arg::Sym(name)],
+            body: Vec::new(),
+        });
+        p.edges.push(Edge {
+            src_node: r,
+            src_outlet: 0,
+            dst_node: c,
+            dst_inlet: 0,
+        });
+    }
+    p
 }
 
 /// Cycle 120 (w2-iemguiinit, D2): the classes whose init flag [`lower_iemgui_init`] models.
