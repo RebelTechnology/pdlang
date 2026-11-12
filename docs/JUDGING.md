@@ -84,3 +84,34 @@ row whose status you could not reproduce is a finding, not an accepted status.
 - Parity claims are SNR-cluster results against the oracles of the same target,
   never bitwise comparisons (C1).
 - The ruling cites the gate logs, probe results and evidence by path.
+
+## 8. LLVM tool checks (optional, by change)
+
+One-off checks the LLVM tool review adopted (`docs/RESEARCH-llvm-tools.md`); none is a gate leg yet. Run them when
+the change is of the kind named, on pdlang's output for the change's own patches and probes. Each names the script
+that ran it on real builds, in `harness/evidence/llvm-tools/` (`README.md`: order and inputs); run in the image
+(`ci/container.sh run ...`). `$PIPE` is `PIPELINE_O2` from `src/midend.rs`.
+
+- **IR verifier and lint** (any lowering or kernel change; `s3_verify.sh`):
+  `opt -passes=verify,lint -disable-output p.ll` on each emitted `-O0` / `-O2` module. Must exit 0 with no lint
+  line (54/54 modules were clean in cycle 153; the check reports a null store and a division by zero).
+- **llvm-diff** (when `harness/irdiff_mode.sh` reports a DIFF; `s3_diff.sh`): `llvm-diff master.ll branch.ll`
+  says whether the difference is only renaming (rc=0) and where the first structural change is. Triage only: the
+  byte compare stays the C3 check.
+- **ASan and MSan on a native patch build** (a change to the state layout, `pdlang_init`, the run-time queue's cells
+  or any indexed memory access; `s4_san.sh`): add the attribute to every defined function and build with the
+  sanitizer, then run `prof_host.c` with it:
+  `sed '/^define/ s/ {$/ sanitize_address {/' p.O2.ll > a.ll`,
+  `clang -O1 -fsanitize=address -Wno-override-module -c a.ll -o a.o`,
+  `clang -O1 -g -fsanitize=address harness/evidence/llvm-tools/prof_host.c a.o -lm -o h`, `./h 2000` (and the same
+  with `sanitize_memory` / `-fsanitize=memory`). Must exit 0 with no report; `./h 10 64 48000 64` (state 64 bytes
+  short) must report a heap-buffer-overflow, which shows the build is instrumented. x86-64 host only.
+- **Compiler coverage** (a change that adds compiler code its probes should reach; `s4_cov.sh`):
+  `RUSTFLAGS="-C instrument-coverage" CARGO_TARGET_DIR=$KIROCREW_SCRATCH/t_cov cargo build --release` in the
+  image, run that pdlang on the change's probes with `LLVM_PROFILE_FILE=$KIROCREW_SCRATCH/cov/%p.profraw`, then
+  `llvm-profdata merge -sparse -o c.profdata $KIROCREW_SCRATCH/cov/*.profraw` and
+  `llvm-cov show <that pdlang> -instr-profile=c.profdata src/<changed file>.rs`: lines with count 0 are code no
+  probe ran. A finding to report, not a failure by itself.
+- **The mid-end's pipeline text** (a change to `src/midend.rs` or an LLVM pin): regenerate and compare with
+  `harness/evidence/midend-cycle113/gen_pipelines.sh` (`opt -print-pipeline-passes`; `s2_pipeline.sh` compares
+  `default<O2>` with pdlang's O2).
