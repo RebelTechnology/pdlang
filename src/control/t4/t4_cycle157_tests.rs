@@ -1260,6 +1260,19 @@ fn t4_p78a_pd_modes() {
             q2
         };
         assert_eq!(t4(&with_r(127.0), &r, Some(sclock)), Ok((64, sclock)));
+        // without the gate (`sel 3` always sends): c_x N = 10, within the pd cap
+        let mut ng = q.clone();
+        rewrite_all(&mut ng, &|s| match s {
+            QStmt::If(QCond::BitsEq(_, h), a, b) if *h == 3.0f32.to_bits() => {
+                Some(vec![QStmt::If(
+                    QCond::NonZero(QV::K(1.0)),
+                    a.clone(),
+                    b.clone(),
+                )])
+            }
+            _ => None,
+        });
+        assert_eq!(t4(&ng, &r, Some(sclock)), Ok((10, sclock)));
         // R = 128 -> N = 256 -> 64 still; R = 129 -> N = 258 -> 65 > 64, refused
         assert_eq!(t4(&with_r(128.0), &r, Some(sclock)), Ok((64, sclock)));
         let e = t4(&with_r(129.0), &r, Some(sclock)).unwrap_err();
