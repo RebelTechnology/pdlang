@@ -190,6 +190,9 @@ pub struct Patch {
     /// DSP-order model drops exactly these nodes (they are no Pd object), never a user's own `sig~ 0`. Every
     /// later rewrite clones the patch, so the list reaches the DSP-order walks.
     pub tabosc_scalar_sigs: Vec<usize>,
+    /// Cycle 155 (w1-switch, D5): per switched canvas id (the root is 0), the index of the hidden `sig~` that
+    /// `slice0::switch::lower_switches` made of its `switch~` (libpd / pdlang mode); empty for every other patch.
+    pub switched: std::collections::BTreeMap<usize, usize>,
 }
 
 /// Cycle 104 (B105, PLAN D110): which reference a pd-vs-hvcc behaviour difference follows.

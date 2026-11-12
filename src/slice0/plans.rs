@@ -794,6 +794,26 @@ impl FmaPlan {
             ),
             Signal::TabRead(ni, t, x, o) => Signal::TabRead(ni, t, bx(x)?, o.map(bx).transpose()?),
             Signal::TabOsc(ni, s, t, f) => Signal::TabOsc(ni, s, t, bx(f)?),
+            Signal::Gate(key, g) => {
+                let g = *g;
+                Signal::Gate(
+                    key,
+                    Box::new(GateSpec {
+                        canvas: g.canvas,
+                        flag: self.apply(g.flag)?,
+                        exits: g
+                            .exits
+                            .into_iter()
+                            .map(|(k, s)| Ok((k, self.apply(s)?)))
+                            .collect::<Result<_, String>>()?,
+                        inputs: g
+                            .inputs
+                            .into_iter()
+                            .map(|s| self.apply(s))
+                            .collect::<Result<_, String>>()?,
+                    }),
+                )
+            }
             leaf @ (Signal::Osc(..)
             | Signal::Sig(..)
             | Signal::Phasor(..)
