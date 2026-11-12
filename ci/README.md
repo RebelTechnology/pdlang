@@ -89,7 +89,10 @@ ci/run.sh tabsig-pd
                     #   phases outside [0, 1), two in one tick, a tabplay~ done outlet, a written table, a list); cycle
                     #   152: also the p152 probes (harness/evidence/taboscwritten-cycle152/probes, at least 6, each trace
                     #   line-exact too: a float `tabosc4~` frequency over a readers-first `tabwrite~`-written table from
-                    #   loadbang, a metro, a host receive, a `line`, with the phase inlet, beside a `tabread4~`)
+                    #   loadbang, a metro, a host receive, a `line`, with the phase inlet, beside a `tabread4~`); cycle
+                    #   153: also the p153 probes (harness/evidence/taboscmark-cycle153/probes, at least 4, each trace
+                    #   line-exact too: a user's own `sig~ 0` created last into a `tabosc4~` over a written and a
+                    #   read-only table, beside an inserted one, in cycle 150's tabplay~ / threshold~ clock order)
                     #   The three *expr-pd legs print a line-exact and a '>= 90 dB by value' count per mode.
 ```
 
