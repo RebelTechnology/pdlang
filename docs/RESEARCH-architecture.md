@@ -555,6 +555,8 @@ image has no nightly, so it ran with `RUSTC_BOOTSTRAP=1`. It reports "All deps s
 
 ## Part 2: what `docs/ARCHITECTURE.md` must hold
 
+Done in `docs/ARCHITECTURE.md` (cycle 155), re-measured on 044c6bf6 (`harness/evidence/architecture/part2/`).
+
 - **The current architecture, measured:**
   - module map and layering, and dependency cycles;
   - file sizes (measure.txt on e9e1e6d4: 26 files over 45 KiB, `src/slice0/tests.rs` 288 KiB, `src/pdtree.rs`
