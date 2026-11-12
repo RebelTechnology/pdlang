@@ -62,7 +62,10 @@ fn resolve_fanin(
     if patch.compat.follows_pd()
         && patch
             .node(dst_node)
-            .map(|n| n.kind == pdparse::NodeKind::Object && n.name == "biquad~")
+            .map(|n| {
+                n.kind == pdparse::NodeKind::Object
+                    && (n.name == "biquad~" || n.name == "tabwrite~")
+            })
             .unwrap_or(false)
     {
         order.retain(|&i| {
@@ -695,7 +698,20 @@ pub(super) fn resolve_edge(
         // Cycle 146 (w2-tabsig, D5 step 2b): libpd / pdlang mode reads a read-only table as vanilla Pd does
         // (eval/tabsig.rs); hvcc mode keeps the walk's unknown-class refusal below.
         "tabread~" | "tabread4~" if patch.compat.follows_pd() => {
-            let data = tabsig::pd_table(patch, src)?;
+            let (data, writer) = tabsig::pd_table_w(patch, src)?;
+            // Cycle 147 (w2-tabwrite): a table a message-driven tabwrite~ writes is read from its run-time slot.
+            let slot = writer.map(|w| {
+                match lops_order
+                    .iter()
+                    .position(|(ni, _, k)| *ni == w && *k == FilterKind::PdTab)
+                {
+                    Some(i) => i,
+                    None => {
+                        lops_order.push((w, 0.0, FilterKind::PdTab));
+                        lops_order.len() - 1
+                    }
+                }
+            });
             let interp = src.name == "tabread4~";
             let zero = || Signal::Sig(zero_inlet_key(src.index), 0.0);
             let inlet = |k: usize,
@@ -723,6 +739,7 @@ pub(super) fn resolve_edge(
                         _ => String::new(),
                     },
                     data,
+                    slot,
                 }),
                 Box::new(x),
                 onset,

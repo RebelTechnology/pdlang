@@ -119,6 +119,12 @@ impl ControlPlan {
         if uses_control_tables(patch) {
             table_defs(patch)?;
         }
+        // Cycle 147 (w2-tabwrite, D5 step 2b): a libpd / pdlang-mode patch whose `tabwrite~` takes messages goes to the
+        // run-time queue on every control route (a loadbang chain is folded at load there, a `metro` / host receive
+        // runs at run time): the static schedule has no `tabwrite~` target.
+        if patch.compat.follows_pd() && patch.nodes.iter().any(|n| q_tabw_target(patch, n)) {
+            return tabw_queue_plan(patch);
+        }
         // Cycle 54 (B60 step 1): a patch with a MIDI input object is lowered on the run-time queue
         // path (its receives are host receivers), when its control part is decoupled from the
         // signal graph; every other patch keeps its path (no such object in any earlier row).
@@ -535,7 +541,7 @@ impl ControlPlan {
             // slice0 lowers (or refuses with its cause, slice0/eval/tabsig.rs); hvcc mode keeps its text.
             if patch.compat.follows_pd()
                 && n.kind == NodeKind::Object
-                && matches!(n.name.as_str(), "tabread~" | "tabread4~")
+                && matches!(n.name.as_str(), "tabread~" | "tabread4~" | "tabwrite~")
             {
                 continue;
             }
@@ -1646,4 +1652,41 @@ fn msg_sends_tempo(n: &Node) -> bool {
         }
     }
     false
+}
+
+/// Cycle 147 (w2-tabwrite): why a pd-mode `tabwrite~` patch's message into a signal object is not lowered (the queue
+/// path it takes lowers the run-time queue's signal targets and `tabwrite~` commands only).
+pub const PD_TABW_COUPLING_REFUSAL: &str =
+    "a patch with a message-driven `tabwrite~` is lowered on the run-time queue, which does not lower this message \
+     into a signal object";
+
+/// Cycle 147 (w2-tabwrite, D5 step 2b): the plan of a libpd / pdlang-mode patch with a message-driven `tabwrite~`:
+/// the run-time queue (its host parameters checked first, as the host-parameter entry does), when every message into
+/// a signal object reaches a queue signal target or a `tabwrite~`'s inlet 0.
+fn tabw_queue_plan(patch: &Patch) -> Result<Option<ControlPlan>, String> {
+    if has_host_param(patch) {
+        host_params(patch)?;
+    }
+    for e in &patch.edges {
+        let (Some(s), Some(d)) = (patch.node(e.src_node), patch.node(e.dst_node)) else {
+            continue;
+        };
+        if !tabw_ctl_src(s) || !is_signal_obj(d) {
+            continue;
+        }
+        let ok = (q_tabw_target(patch, d) && e.dst_inlet == 0)
+            || q_sig_target(patch, d)
+            || q_snap_node(patch, d);
+        if !ok {
+            return Err(cerr(
+                d,
+                &format!(
+                    "{} (from node {} into inlet {})",
+                    PD_TABW_COUPLING_REFUSAL, s.index, e.dst_inlet
+                ),
+            ));
+        }
+    }
+    check_lowered_classes_opts(patch, true)?;
+    build_queue(patch).map(|q| Some(queue_plan_with_signal_cells(patch, q)))
 }

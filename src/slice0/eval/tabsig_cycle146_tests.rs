@@ -272,8 +272,7 @@ fn tables_are_sized_as_pd_sizes_them() {
 fn writable_or_unsized_tables_are_refused() {
     let decl = array_decl("7", TAB_A);
     let e = |extra: &str| reader_table(&reader_with(&decl, extra)).unwrap_err();
-    let cases: [(&str, &str); 9] = [
-        ("#X obj 0 0 tabwrite~ t;\n", "`tabwrite~` writes it"),
+    let cases: [(&str, &str); 8] = [
         ("#X obj 0 0 tabwrite t;\n", "`tabwrite` writes it"),
         ("#X obj 0 0 soundfiler;\n", "`soundfiler` may load it"),
         ("#X obj 0 0 array set t;\n", "`array` writes it"),
@@ -296,6 +295,17 @@ fn writable_or_unsized_tables_are_refused() {
             "{extra}: {got}"
         );
     }
+    // Cycle 147 (w2-tabwrite): a `tabwrite~` that takes no message never records (Pd: MAX_PHASE), so its table reads
+    // as loaded; a message-driven one that Pd runs before the reader is refused with that cause.
+    assert_eq!(
+        reader_table(&reader_with(&decl, "#X obj 0 0 tabwrite~ t;\n")).unwrap(),
+        TAB.to_vec()
+    );
+    let wf = e("#X obj 0 0 loadbang;\n#X obj 0 0 tabwrite~ t;\n#X connect 4 0 5 0;\n");
+    assert!(
+        wf.contains(TABW_REFUSAL) && wf.contains("Pd runs the writer before its reader (node 1)"),
+        "{wf}"
+    );
     // A message into the reader (`set`).
     let set = format!(
         "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ 1;\n#X obj 0 0 tabread~ t;\n#X obj 0 0 dac~;\n#X msg 0 0 set u;\n\

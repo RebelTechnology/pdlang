@@ -33,7 +33,37 @@ pub(in crate::slice0) struct TabSig {
     pub(in crate::slice0) name: String,
     /// The table's points, as Pd holds them after loading the patch.
     pub(in crate::slice0) data: Rc<[f32]>,
+    /// Cycle 147 (w2-tabwrite): the filter slot (`FilterKind::PdTab`) of the table's run-time copy when a
+    /// `tabwrite~` writes it (the reader then reads [`TABW_BUF`] onwards of that slot), `None` for a read-only table.
+    pub(in crate::slice0) slot: Option<usize>,
 }
+
+/// Cycle 147 (w2-tabwrite, D5 step 2b): a libpd / pdlang-mode `tabwrite~` that takes messages, resolved: its node, its
+/// table's filter slot (`FilterKind::PdTab`), the table as Pd loads it and the signal it records.
+#[derive(Clone)]
+pub(in crate::slice0) struct TabW {
+    pub(in crate::slice0) node: usize,
+    pub(in crate::slice0) slot: usize,
+    pub(in crate::slice0) data: Rc<[f32]>,
+    pub(in crate::slice0) input: Signal,
+}
+
+/// Cycle 147: the words of a `FilterKind::PdTab` slot: 0 the writer's phase (f32, Pd's `d_phase`; any value >= the
+/// table's size is MAX_PHASE, not recording), 1 the sample's index in Pd's 64-sample tick (i32), then the tick's
+/// staged writes, 64 indices (i32, -1: none) and 64 values (f32), then the table's points.
+pub(in crate::slice0) const TABW_PH: usize = 0;
+pub(in crate::slice0) const TABW_TICK: usize = 1;
+pub(in crate::slice0) const TABW_IDX: usize = 2;
+pub(in crate::slice0) const TABW_VAL: usize = TABW_IDX + 64;
+pub(in crate::slice0) const TABW_BUF: usize = TABW_VAL + 64;
+
+/// Cycle 147: the phase a stopped (or never started) writer holds (Pd's MAX_PHASE, here 2^31: above every size).
+pub(in crate::slice0) const TABW_STOPPED: f32 = 2147483648.0;
+
+/// Cycle 147 (w2-tabwrite): the diagnostic prefix of every pd-mode `tabwrite~` refusal.
+pub(in crate::slice0) const TABW_REFUSAL: &str =
+    "pdlang lowers `tabwrite~` in libpd and pdlang mode only as the one writer of a table its readers read before it \
+     in Pd's DSP order";
 
 /// The diagnostic prefix of every pd-mode signal-table refusal.
 pub(in crate::slice0) const TABSIG_REFUSAL: &str =
@@ -67,12 +97,12 @@ fn pd_int(f: f32) -> Option<i64> {
     Some(f.trunc() as i64)
 }
 
-/// Resolve the table `reader` (a pd-mode `tabread~` / `tabread4~`) reads, as Pd sizes and fills it, or refuse with the
-/// reason the table is not read-only or not sized exactly as Pd does.
-pub(in crate::slice0) fn pd_table(
+/// Resolve the table `reader` (a pd-mode `tabread~` / `tabread4~`) reads, as Pd sizes and fills it, and its
+/// message-driven `tabwrite~` (cycle 147) if one writes it, or refuse with the reason the table is not lowered.
+pub(in crate::slice0) fn pd_table_w(
     patch: &Patch,
     reader: &pdparse::Node,
-) -> Result<Rc<[f32]>, String> {
+) -> Result<(Rc<[f32]>, Option<usize>), String> {
     let name = match reader.args.as_slice() {
         [Arg::Sym(s)] if !s.is_empty() && !s.contains(' ') => s.clone(),
         [] => {
@@ -127,7 +157,201 @@ pub(in crate::slice0) fn pd_table(
             ),
         ));
     }
-    let writes = writer_of(patch, &name);
+    table_of(patch, reader, &name)
+}
+
+/// Cycle 147 (w2-tabwrite): [`pd_table_w`]'s table contents only (a read-only table's, or a written one's at load).
+#[cfg(test)]
+pub(in crate::slice0) fn pd_table(
+    patch: &Patch,
+    reader: &pdparse::Node,
+) -> Result<Rc<[f32]>, String> {
+    pd_table_w(patch, reader).map(|(d, _)| d)
+}
+
+fn refuse_w(src: &pdparse::Node, why: &str) -> String {
+    format!(
+        "`{}` (node {}): {}: {}",
+        src.name, src.index, TABW_REFUSAL, why
+    )
+}
+
+/// The one table name of a `tabwrite~` / reader's arguments, if it names exactly one.
+fn table_name(n: &pdparse::Node) -> Option<&str> {
+    match n.args.as_slice() {
+        [Arg::Sym(s)] if !s.is_empty() && !s.contains(' ') => Some(s.as_str()),
+        _ => None,
+    }
+}
+
+/// Cycle 147 (w2-tabwrite, D5 step 2b): the table a pd-mode message-driven `tabwrite~` writes, as Pd loads it, or
+/// the refusal naming why the writer is not lowered.
+pub(in crate::slice0) fn tabw_table(
+    patch: &Patch,
+    writer: &pdparse::Node,
+) -> Result<Rc<[f32]>, String> {
+    let name = match table_name(writer) {
+        Some(s) => s.to_string(),
+        None => {
+            return Err(refuse_w(
+                writer,
+                "it must name exactly one table (no table, a number or a multichannel writer is not lowered)",
+            ))
+        }
+    };
+    let (data, w) = table_of(patch, writer, &name)?;
+    if w != Some(writer.index) {
+        return Err(refuse_w(
+            writer,
+            "its table is not the one it writes (internal)",
+        ));
+    }
+    Ok(data)
+}
+
+/// Cycle 147 (w2-tabwrite): the message-driven `tabwrite~` that writes the table `name`, checked (one writer, top
+/// level, one inlet, its readers before it in Pd's DSP order), or `None` when no message-driven writer names it (a
+/// writer that takes no message never records: the table stays as loaded).
+fn tabw_writer(patch: &Patch, src: &pdparse::Node, name: &str) -> Result<Option<usize>, String> {
+    let tw: Vec<&pdparse::Node> = patch
+        .nodes
+        .iter()
+        .filter(|n| {
+            n.kind == NodeKind::Object
+                && n.name == "tabwrite~"
+                && n.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == name))
+        })
+        .collect();
+    if tw.len() > 1 {
+        return Err(refuse_w(
+            src,
+            &format!(
+                "table `{}` has {} writers (nodes {} and {}; two writers of one table are not lowered)",
+                name,
+                tw.len(),
+                tw[0].index,
+                tw[1].index
+            ),
+        ));
+    }
+    let Some(w) = tw.first().copied() else {
+        return Ok(None);
+    };
+    if !crate::control::q_tabw_target(patch, w) {
+        return Ok(None);
+    }
+    if table_name(w) != Some(name) {
+        return Err(refuse_w(
+            w,
+            "it names more than one table (a multichannel writer is not lowered)",
+        ));
+    }
+    if w.index >= pdparse::SUB_BASE {
+        return Err(refuse_w(
+            w,
+            "it is inside a sub-patch or abstraction (a writer inside a signal sub-patch is not lowered)",
+        ));
+    }
+    if let Some(e) = patch
+        .edges
+        .iter()
+        .find(|e| (e.dst_node == w.index && e.dst_inlet > 0) || e.src_node == w.index)
+    {
+        return Err(refuse_w(
+            w,
+            &format!(
+                "a connection from node {} outlet {} to node {} inlet {} is out of its range (Pd's tabwrite~ has \
+                 one inlet and no outlet)",
+                e.src_node, e.src_outlet, e.dst_node, e.dst_inlet
+            ),
+        ));
+    }
+    if let Some(r) = patch.nodes.iter().find(|n| {
+        n.kind == NodeKind::Object
+            && n.name == "tabread"
+            && n.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == name))
+    }) {
+        return Err(refuse_w(
+            w,
+            &format!(
+                "table `{}` is also read by a control `tabread` (node {}), which pdlang reads at compile time",
+                name, r.index
+            ),
+        ));
+    }
+    let readers: Vec<usize> = patch
+        .nodes
+        .iter()
+        .filter(|n| {
+            n.kind == NodeKind::Object
+                && matches!(n.name.as_str(), "tabread~" | "tabread4~")
+                && n.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == name))
+        })
+        .map(|n| n.index)
+        .collect();
+    if !readers.is_empty() {
+        let Some(ord) = crate::slice0::delay::pd_dsp_order_tab(patch) else {
+            return Err(refuse_w(
+                w,
+                &format!(
+                    "table `{}`: Pd's DSP order of this patch is not modelled, so whether its readers run before \
+                     the writer is not known",
+                    name
+                ),
+            ));
+        };
+        let pos = |n: usize| ord.iter().position(|x| *x == n);
+        let wp = pos(w.index);
+        for r in &readers {
+            match (pos(*r), wp) {
+                (Some(rp), Some(wp)) if rp < wp => {}
+                (Some(_), Some(_)) => {
+                    return Err(refuse_w(
+                        w,
+                        &format!(
+                            "table `{}`: Pd runs the writer before its reader (node {}) in the DSP chain, so the \
+                             reader sees the whole tick's writes, which pdlang's per-sample body cannot produce (it \
+                             needs the writer's chain evaluated block-major, backlog B112 (a))",
+                            name, r
+                        ),
+                    ))
+                }
+                _ => {
+                    return Err(refuse_w(
+                        w,
+                        &format!(
+                            "table `{}`: the writer or its reader (node {}) is not in Pd's modelled DSP order",
+                            name, r
+                        ),
+                    ))
+                }
+            }
+        }
+    }
+    Ok(Some(w.index))
+}
+
+/// The table `name` that `src` (a pd-mode reader or writer) uses, as Pd sizes and fills it at load, and its
+/// message-driven writer if any; or the refusal naming why it is not lowered.
+fn table_of(
+    patch: &Patch,
+    reader: &pdparse::Node,
+    name: &str,
+) -> Result<(Rc<[f32]>, Option<usize>), String> {
+    let name = name.to_string();
+    let writer = tabw_writer(patch, reader, &name)?;
+    let skip = patch
+        .nodes
+        .iter()
+        .find(|n| {
+            n.kind == NodeKind::Object
+                && n.name == "tabwrite~"
+                && n.args
+                    .iter()
+                    .any(|a| matches!(a, Arg::Sym(s) if *s == name))
+        })
+        .map(|n| n.index);
+    let writes = writer_of(patch, &name, skip);
     if let Some((n, why)) = writes {
         return Err(refuse(
             reader,
@@ -278,16 +502,20 @@ pub(in crate::slice0) fn pd_table(
             ));
         }
     }
-    Ok(data.into())
+    Ok((data.into(), writer))
 }
 
-/// The first object of `patch` that may write the table `name` at run time (or at load), with the reason.
-fn writer_of(patch: &Patch, name: &str) -> Option<(usize, String)> {
+/// The first object of `patch` that may write the table `name` at run time (or at load), with the reason; `skip` is
+/// the `tabwrite~` that names it (cycle 147: checked by [`tabw_writer`] instead).
+fn writer_of(patch: &Patch, name: &str, skip: Option<usize>) -> Option<(usize, String)> {
     let names_it = |n: &pdparse::Node| n.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == name));
     let has_set_msg = patch.nodes.iter().any(|n| {
         n.kind == NodeKind::Placeholder && n.name == "msg" && n.body.iter().any(|t| t == "set")
     });
     for n in &patch.nodes {
+        if Some(n.index) == skip {
+            continue;
+        }
         match n.kind {
             NodeKind::Object if TABLE_WRITERS.contains(&n.name.as_str()) => {
                 if names_it(n) {
@@ -354,7 +582,7 @@ fn writer_of(patch: &Patch, name: &str) -> Option<(usize, String)> {
 }
 
 /// The private constant global holding `t`'s points (one per table, shared by its readers).
-fn table_global<'ctx>(
+pub(in crate::slice0) fn table_global<'ctx>(
     module: &Module<'ctx>,
     f32t: inkwell::types::FloatType<'ctx>,
     t: &TabSig,
@@ -430,7 +658,9 @@ fn load_at<'ctx>(
     builder.build_load(f32t, p, nm).unwrap().into_float_value()
 }
 
-/// One sample of `tabread~` (`onset` None) or `tabread4~` over `t` at index `x` (+ `onset`).
+/// One sample of `tabread~` (`onset` None) or `tabread4~` over `t` at index `x` (+ `onset`). `buf`: the table's
+/// run-time points (cycle 147, a written table's slot from [`TABW_BUF`]); `None` reads the constant global.
+#[allow(clippy::too_many_arguments)]
 pub(in crate::slice0) fn tabsig_sample<'ctx>(
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
@@ -439,11 +669,12 @@ pub(in crate::slice0) fn tabsig_sample<'ctx>(
     t: &TabSig,
     x: FloatValue<'ctx>,
     onset: Option<FloatValue<'ctx>>,
+    buf: Option<PointerValue<'ctx>>,
 ) -> FloatValue<'ctx> {
     use inkwell::IntPredicate as I;
     let n = t.data.len() as u64;
     if !t.interp {
-        let g = table_global(module, f32t, t);
+        let g = buf.unwrap_or_else(|| table_global(module, f32t, t));
         let max = i32t.const_int(n - 1, false);
         // `int index = *in` (cvttss2si; f32 has no value in (-2^31 - 1, -2^31)).
         let i = cvtt_i32(builder, i32t, x, -2147483649.0, "tr");
@@ -465,7 +696,7 @@ pub(in crate::slice0) fn tabsig_sample<'ctx>(
     if n < 4 {
         return f32t.const_zero();
     }
-    let g = table_global(module, f32t, t);
+    let g = buf.unwrap_or_else(|| table_global(module, f32t, t));
     let f64t = module.get_context().f64_type();
     let xd = builder.build_float_ext(x, f64t, "tr4_xd").unwrap();
     let od = match onset {
@@ -577,4 +808,261 @@ pub(in crate::slice0) fn tabsig_ref(data: &[f32], interp: bool, x: f32, onset: f
     let k = (1.0 - frac) * f32::from_bits(0x3e2a_aaab);
     let t = (cmb * 3.0 + (a - d)) * frac - (a + a) + (b * 3.0 - d);
     (t * k + cmb) * frac + b
+}
+
+/// A pointer to word `w` of a `FilterKind::PdTab` slot (`base`, 4-byte words).
+pub(in crate::slice0) fn tabw_word<'ctx>(
+    builder: &Builder<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    base: PointerValue<'ctx>,
+    w: IntValue<'ctx>,
+    nm: &str,
+) -> PointerValue<'ctx> {
+    // SAFETY: every index formed below lies inside the slot's TABW_BUF + n words.
+    unsafe { builder.build_in_bounds_gep(i32t, base, &[w], nm) }.unwrap()
+}
+
+/// Cycle 147 (w2-tabwrite, D5 step 2b): one sample of a pd-mode `tabwrite~` (d_array.c `tabwrite_tilde_perform` and
+/// its `bang` / `start` / `stop` methods) over a table of `n` points in the slot at `base`, recording `x`; `cmd` is
+/// its queue cell pair (onset, pending command). Pd applies a message at a tick start, then the perform writes
+/// `in[k]` (`PD_BIGORSMALL` -> 0) at `phase + k` for each sample `k` while `phase + k < n`, and `phase` becomes
+/// MAX_PHASE once it reaches `n`. Pd's readers of the table run before the writer in the tick (checked by
+/// [`tabw_writer`]), so they see the tick's writes only from the next tick on: each sample's write is staged at its
+/// place in the tick (TABW_IDX / TABW_VAL) and the tick's 64 staged writes are committed after its last sample.
+#[allow(clippy::too_many_arguments)]
+pub(in crate::slice0) fn tabw_sample<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    func: FunctionValue<'ctx>,
+    base: PointerValue<'ctx>,
+    n: u64,
+    x: FloatValue<'ctx>,
+    cmd: Option<PointerValue<'ctx>>,
+    nm: &str,
+) {
+    use inkwell::FloatPredicate as F;
+    use inkwell::IntPredicate as I;
+    let llctx = module.get_context();
+    let f32t = llctx.f32_type();
+    let i32t = llctx.i32_type();
+    let word = |w: usize, s: &str| {
+        tabw_word(
+            builder,
+            i32t,
+            base,
+            i32t.const_int(w as u64, false),
+            &format!("{}_{}", nm, s),
+        )
+    };
+    let php = word(TABW_PH, "php");
+    let ph0 = builder
+        .build_load(f32t, php, &format!("{}_ph0", nm))
+        .unwrap()
+        .into_float_value();
+    // The tick's last message (each method overwrites d_phase): 1 = start (phase = f > 0 ? (int)f : 0), 2 = stop.
+    let ph1 = match cmd {
+        None => ph0,
+        Some(cp) => {
+            let fp =
+                unsafe { builder.build_in_bounds_gep(f32t, cp, &[i32t.const_int(1, false)], "") }
+                    .unwrap();
+            let flag = builder
+                .build_load(f32t, fp, &format!("{}_flag", nm))
+                .unwrap()
+                .into_float_value();
+            let on = builder
+                .build_load(f32t, cp, &format!("{}_on", nm))
+                .unwrap()
+                .into_float_value();
+            let st = builder
+                .build_float_compare(F::OEQ, flag, f32t.const_float(1.0), &format!("{}_st", nm))
+                .unwrap();
+            let sp = builder
+                .build_float_compare(F::OEQ, flag, f32t.const_float(2.0), &format!("{}_sp", nm))
+                .unwrap();
+            let pos = builder
+                .build_float_compare(F::OGT, on, f32t.const_zero(), &format!("{}_pos", nm))
+                .unwrap();
+            let trunc = inkwell::intrinsics::Intrinsic::find("llvm.trunc")
+                .and_then(|i| i.get_declaration(module, &[f32t.into()]))
+                .expect("llvm.trunc.f32");
+            let tr = builder
+                .build_call(trunc, &[on.into()], &format!("{}_tr", nm))
+                .unwrap()
+                .try_as_basic_value()
+                .basic()
+                .expect("a value")
+                .into_float_value();
+            let sph = builder
+                .build_select(pos, tr, f32t.const_zero(), &format!("{}_sph", nm))
+                .unwrap()
+                .into_float_value();
+            let a = builder
+                .build_select(
+                    sp,
+                    f32t.const_float(TABW_STOPPED as f64),
+                    ph0,
+                    &format!("{}_spv", nm),
+                )
+                .unwrap()
+                .into_float_value();
+            let ph1 = builder
+                .build_select(st, sph, a, &format!("{}_ph1", nm))
+                .unwrap()
+                .into_float_value();
+            builder.build_store(fp, f32t.const_zero()).unwrap();
+            ph1
+        }
+    };
+    let nf = f32t.const_float(n as f64);
+    let rec = builder
+        .build_float_compare(F::OLT, ph1, nf, &format!("{}_rec", nm))
+        .unwrap();
+    let safe = builder
+        .build_select(rec, ph1, f32t.const_zero(), &format!("{}_safe", nm))
+        .unwrap()
+        .into_float_value();
+    let ii = builder
+        .build_float_to_signed_int(safe, i32t, &format!("{}_ii", nm))
+        .unwrap();
+    let idx = builder
+        .build_select(rec, ii, i32t.const_all_ones(), &format!("{}_idx", nm))
+        .unwrap()
+        .into_int_value();
+    let big = super::pd_cfilt_bigorsmall(builder, i32t, x, nm);
+    let v = builder
+        .build_select(big, f32t.const_zero(), x, &format!("{}_v", nm))
+        .unwrap()
+        .into_float_value();
+    let ph2f = builder
+        .build_float_add(ph1, f32t.const_float(1.0), &format!("{}_ph2f", nm))
+        .unwrap();
+    let ph2 = builder
+        .build_select(rec, ph2f, ph1, &format!("{}_ph2", nm))
+        .unwrap()
+        .into_float_value();
+    builder.build_store(php, ph2).unwrap();
+    let tkp = word(TABW_TICK, "tkp");
+    let k = builder
+        .build_load(i32t, tkp, &format!("{}_k", nm))
+        .unwrap()
+        .into_int_value();
+    let off = |w: usize, s: &str| {
+        let j = builder
+            .build_int_add(
+                k,
+                i32t.const_int(w as u64, false),
+                &format!("{}_{}j", nm, s),
+            )
+            .unwrap();
+        tabw_word(builder, i32t, base, j, &format!("{}_{}p", nm, s))
+    };
+    builder.build_store(off(TABW_IDX, "si"), idx).unwrap();
+    builder.build_store(off(TABW_VAL, "sv"), v).unwrap();
+    let k1 = builder
+        .build_int_add(k, i32t.const_int(1, false), &format!("{}_k1", nm))
+        .unwrap();
+    let k2 = builder
+        .build_and(k1, i32t.const_int(63, false), &format!("{}_k2", nm))
+        .unwrap();
+    builder.build_store(tkp, k2).unwrap();
+    // The tick's last sample: commit its staged writes (index -1: none).
+    let last = builder
+        .build_int_compare(I::EQ, k, i32t.const_int(63, false), &format!("{}_last", nm))
+        .unwrap();
+    let cur = builder.get_insert_block().expect("a block");
+    let bcm = llctx.append_basic_block(func, &format!("{}.commit", nm));
+    let bst = llctx.append_basic_block(func, &format!("{}.cst", nm));
+    let binc = llctx.append_basic_block(func, &format!("{}.cinc", nm));
+    let bend = llctx.append_basic_block(func, &format!("{}.cend", nm));
+    builder.build_conditional_branch(last, bcm, bend).unwrap();
+    builder.position_at_end(bcm);
+    let j = builder.build_phi(i32t, &format!("{}_cj", nm)).unwrap();
+    j.add_incoming(&[(&i32t.const_zero(), cur)]);
+    let jv = j.as_basic_value().into_int_value();
+    let ji = builder
+        .build_int_add(
+            jv,
+            i32t.const_int(TABW_IDX as u64, false),
+            &format!("{}_cji", nm),
+        )
+        .unwrap();
+    let si = builder
+        .build_load(
+            i32t,
+            tabw_word(builder, i32t, base, ji, &format!("{}_csip", nm)),
+            &format!("{}_csi", nm),
+        )
+        .unwrap()
+        .into_int_value();
+    let has = builder
+        .build_int_compare(I::SGE, si, i32t.const_zero(), &format!("{}_chas", nm))
+        .unwrap();
+    builder.build_conditional_branch(has, bst, binc).unwrap();
+    builder.position_at_end(bst);
+    let jvv = builder
+        .build_int_add(
+            jv,
+            i32t.const_int(TABW_VAL as u64, false),
+            &format!("{}_cjv", nm),
+        )
+        .unwrap();
+    let sv = builder
+        .build_load(
+            f32t,
+            tabw_word(builder, i32t, base, jvv, &format!("{}_csvp", nm)),
+            &format!("{}_csv", nm),
+        )
+        .unwrap()
+        .into_float_value();
+    let bi = builder
+        .build_int_add(
+            si,
+            i32t.const_int(TABW_BUF as u64, false),
+            &format!("{}_cbi", nm),
+        )
+        .unwrap();
+    builder
+        .build_store(
+            tabw_word(builder, i32t, base, bi, &format!("{}_cbp", nm)),
+            sv,
+        )
+        .unwrap();
+    builder.build_unconditional_branch(binc).unwrap();
+    builder.position_at_end(binc);
+    let jn = builder
+        .build_int_add(jv, i32t.const_int(1, false), &format!("{}_cjn", nm))
+        .unwrap();
+    j.add_incoming(&[(&jn, binc)]);
+    let more = builder
+        .build_int_compare(
+            I::ULT,
+            jn,
+            i32t.const_int(64, false),
+            &format!("{}_cmore", nm),
+        )
+        .unwrap();
+    builder.build_conditional_branch(more, bcm, bend).unwrap();
+    builder.position_at_end(bend);
+}
+
+/// Cycle 147 (w2-tabwrite): the scalar model of d_array.c's `tabwrite~` as Pd runs it, for the unit tests: a table
+/// `t` (written in place), the phase `ph` (Pd's `d_phase`, `None` = MAX_PHASE), one tick's 64 input samples.
+#[cfg(test)]
+pub(in crate::slice0) fn tabw_ref_tick(t: &mut [f32], ph: &mut Option<i64>, input: &[f32; 64]) {
+    let n = t.len() as i64;
+    if let Some(p) = *ph {
+        if p < n {
+            let nx = (n - p).min(64);
+            for k in 0..nx {
+                let f = input[k as usize];
+                let u = f.to_bits();
+                let bos = (u & 0x2000_0000) == ((u >> 1) & 0x2000_0000);
+                t[(p + k) as usize] = if bos { 0.0 } else { f };
+            }
+            *ph = if p + nx >= n { None } else { Some(p + nx) };
+        } else {
+            *ph = None;
+        }
+    }
 }
