@@ -81,6 +81,12 @@ pub(super) struct QSim<'a> {
     pub(super) tabp_cell: HashMap<usize, u32>,
     /// Cycle 151 (w1-taboscphase): a queue-driven pd-mode `tabosc4~` -> its first cell (phase, pending flag).
     pub(super) tabo_cell: HashMap<usize, u32>,
+    /// Cycle 157 (w1-arrayread): a pd-mode `array` range operation -> its first cell (`x_onset`, `x_n`, then the
+    /// clamped onset and count the dispatch computes, [`QSim::pd_array_q`]).
+    pub(super) arr_cell: HashMap<usize, u32>,
+    /// Cycle 157: each pd-mode `array` box resolved on the patch before the queue expansion (`pd_array_spec`), with
+    /// whether a float may reach its onset (inlet 0) and its count (inlet 1).
+    pub(super) arr_spec: HashMap<usize, (PdArraySpec, bool, bool)>,
     /// Cycle 73 (w1-fm9): every control table of the patch ([`table_defs`]) by name, and the ones a run-time
     /// `__tabread` reads (name -> index into `tables`, the plan's read-only [`QueuePlan::tables`]).
     pub(super) tab_defs: HashMap<String, Vec<f32>>,
@@ -745,6 +751,10 @@ impl<'a> QSim<'a> {
             _ => None,
         };
         let num = |i: usize| n.args.get(i).and_then(|a| a.as_num()).unwrap_or(0.0);
+        // Cycle 157 (w1-arrayread, D5): libpd / pdlang mode's reading `array` subcommands (x_array.c).
+        if self.p.compat.follows_pd() && is_pd_array_box(n) {
+            return self.pd_array_q(node, n, inlet, msg, out, depth);
+        }
         // Cycle 154 (w1-value, D5): libpd / pdlang mode `value <name>` / `v <name>` (x_connective.c `value_bang`,
         // `value_float`, `pd_defaultlist`) and the name's generated `vcommon` receiver (`vcommon_float`): one cell per
         // NAME, 0 at creation, held by the name's first-created box.
@@ -2298,5 +2308,230 @@ pub(super) fn pd_trigger_qf(msg: &[QAtom]) -> Option<QV> {
             "list" | "float" => Some(first_f(&msg[1..])),
             _ => None,
         },
+    }
+}
+
+/// Cycle 157 (w1-arrayread): a message into a built `array` box that is neither a bang nor a float (inlet 0), nor a
+/// float (a range operation's count inlet 1): a symbol, another selector, or a list Pd spreads over the inlets.
+pub const PD_ARRAY_MSG_REFUSAL: &str =
+    "a message other than a bang or a float into inlet 0, or a float into the count inlet 1 (a symbol, another \
+     selector, or a list of several atoms that Pd spreads over the inlets)";
+
+impl<'a> QSim<'a> {
+    /// Cycle 157: register a constant table of the plan under `key` (a name no patch table can have) and its index.
+    fn pd_array_table(&mut self, key: String, data: Vec<f32>) -> u32 {
+        if let Some(i) = self.tab_idx.get(&key) {
+            return *i;
+        }
+        let i = self.tables.len() as u32;
+        self.tables.push(data);
+        self.tab_idx.insert(key, i);
+        i
+    }
+
+    /// Cycle 157: the clamped index of raw cell `raw` into scratch cell `t`, then its value: the onset (`count =
+    /// false`: `(int) x_onset` clamped to 0 .. len, 0 for NaN and every value outside the int range) or the count's
+    /// class (`count = true`: `len` for `x_n < 0`, else `(int) x_n` cut at `len`, 0 for NaN and outside the int range).
+    fn pd_array_index(
+        &mut self,
+        out: &mut Vec<QStmt>,
+        raw: u32,
+        t: u32,
+        len: usize,
+        count: bool,
+    ) -> Result<QV, String> {
+        let r = self.let_(out, QE::Load(raw))?;
+        self.push(out, QStmt::Store(t, QV::K(0.0)))?;
+        let mut inr = Vec::new();
+        let lt = self.let_(&mut inr, QE::Bin(BinOp::Lt, r.clone(), QV::K(2147483648.0)))?;
+        let mut cut = Vec::new();
+        let fl = self.let_(&mut cut, QE::Floor(r.clone()))?;
+        let m = self.let_(&mut cut, QE::Bin(BinOp::Min, fl, QV::K(len as f32)))?;
+        self.push(&mut cut, QStmt::Store(t, m))?;
+        self.push(&mut inr, QStmt::If(QCond::NonZero(lt), cut, Vec::new()))?;
+        if count {
+            let neg = self.let_(out, QE::Bin(BinOp::Lt, r, QV::K(0.0)))?;
+            let all = vec![QStmt::Store(t, QV::K(len as f32))];
+            self.nstmt += 1;
+            self.push(out, QStmt::If(QCond::NonZero(neg), all, inr))?;
+        } else {
+            let ge = self.let_(out, QE::Bin(BinOp::Gte, r, QV::K(0.0)))?;
+            self.push(out, QStmt::If(QCond::NonZero(ge), inr, Vec::new()))?;
+        }
+        self.let_(out, QE::Load(t))
+    }
+
+    /// Cycle 157 (w1-arrayread, D5 / B-OP10 step 3): a message into a libpd / pdlang-mode `array` box (Pd 0.56-5
+    /// x_array.c), its shape checked first (`pd_array_spec`). `array define`: a bang (its outlet is unconnected) does
+    /// nothing; any other message is refused. `array size`: a bang outputs the table's length; a float (a resize) is
+    /// refused. A range operation (`sum`, `get`, `max`, `min`): a bang runs it, a float into inlet 0 sets `x_onset`
+    /// first, a float into inlet 1 sets `x_n`; then `array_rangeop_getrange`'s onset and count select the result.
+    /// The table is read-only, so each result is a constant: folded when the onset and count are compile-time ones,
+    /// else read from a constant table of the plan indexed by the clamped onset and / or count class (computed into
+    /// the box's scratch cells). `array max` / `min` output the index (outlet 1) before the value (outlet 0).
+    pub(super) fn pd_array_q(
+        &mut self,
+        node: usize,
+        n: &'a Node,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let (spec, odyn, cdyn) = match self.arr_spec.get(&node) {
+            Some(s) => s.clone(),
+            None => {
+                let s = pd_array_spec(self.p, n).map_err(|w| cerr(n, &w))?;
+                (
+                    s,
+                    pd_array_onset_dyn(self.p, n),
+                    pd_array_count_dyn(self.p, n),
+                )
+            }
+        };
+        // Pd's selectors: `bang`; a float (`float` selector or a bare float); `list` through `pd_defaultlist` (no atom
+        // = bang, one float = float); anything else (a symbol, another selector, a longer list) is refused.
+        let body: Option<Option<QV>> = match msg {
+            [QAtom::Bang] => Some(None),
+            [QAtom::Sym(s)] if s == "bang" || s == "list" => Some(None),
+            [QAtom::F(v)] => Some(Some(v.clone())),
+            [QAtom::Sym(s), QAtom::F(v)] if s == "float" || s == "list" => Some(Some(v.clone())),
+            _ => None,
+        };
+        let refuse = |why: &str| Err(cerr(n, &pd_array_refusal(n, why)));
+        let len = spec.data.len();
+        match spec.op {
+            PdArrayOp::Define => {
+                return match (inlet, body) {
+                    (0, Some(None)) => Ok(()),
+                    _ => Err(cerr(n, PD_ARRAY_DEFINE_MSG_REFUSAL)),
+                }
+            }
+            PdArrayOp::Size => {
+                return match (inlet, body) {
+                    (0, Some(None)) => {
+                        self.emit(node, 0, &[QAtom::F(QV::K(len as f32))], out, depth)
+                    }
+                    (0, Some(Some(_))) => Err(cerr(n, PD_ARRAY_RESIZE_REFUSAL)),
+                    _ => refuse(PD_ARRAY_MSG_REFUSAL),
+                }
+            }
+            _ => {}
+        }
+        let c = if odyn || cdyn {
+            match self.arr_cell.get(&node) {
+                Some(c) => *c,
+                None => {
+                    let c = self.cells.len() as u32;
+                    self.cells
+                        .extend_from_slice(&[spec.onset, spec.count, 0.0, 0.0]);
+                    self.arr_cell.insert(node, c);
+                    c
+                }
+            }
+        } else {
+            u32::MAX
+        };
+        match (inlet, body) {
+            (0, Some(None)) => {}
+            (0, Some(Some(v))) if odyn => self.push(out, QStmt::Store(c, v))?,
+            (1, Some(Some(v))) if cdyn => return self.push(out, QStmt::Store(c + 1, v)),
+            (0, Some(Some(_))) | (1, Some(Some(_))) => {
+                return Err(cerr(
+                    n,
+                    "an `array` onset / count message the static check did not see (internal)",
+                ))
+            }
+            _ => return refuse(PD_ARRAY_MSG_REFUSAL),
+        }
+        // The result of the range (o, k) as the floats Pd outputs, one per outlet in Pd's output order.
+        let op = spec.op;
+        let d = &spec.data;
+        let result = |o: usize, k: usize| -> Vec<(usize, f32)> {
+            match op {
+                PdArrayOp::Sum => vec![(0, pd_array_sum(d, o, k))],
+                PdArrayOp::Max | PdArrayOp::Min => {
+                    let (v, i) = pd_array_extreme(d, o, k, op == PdArrayOp::Max);
+                    vec![(1, i), (0, v)]
+                }
+                _ => Vec::new(),
+            }
+        };
+        if !odyn && !cdyn {
+            let (o, k) = pd_array_range(len, spec.onset, spec.count);
+            if op == PdArrayOp::Get {
+                let atoms: Vec<QAtom> = d[o..o + k].iter().map(|v| QAtom::F(QV::K(*v))).collect();
+                return self.emit(node, 0, &atoms, out, depth);
+            }
+            for (outlet, v) in result(o, k) {
+                self.emit(node, outlet, &[QAtom::F(QV::K(v))], out, depth)?;
+            }
+            return Ok(());
+        }
+        if op == PdArrayOp::Get {
+            return Err(cerr(n, "a run-time `array get` range (internal)"));
+        }
+        // The constant tables: entry e of the onset class o and count class kc (effective count min(kc, len - o)).
+        let (o0, _) = pd_array_range(len, spec.onset, 0.0);
+        let mut entries: Vec<(usize, usize)> = Vec::new();
+        match (odyn, cdyn) {
+            (true, false) => {
+                for o in 0..=len {
+                    entries.push(pd_array_range(len, o as f32, spec.count));
+                }
+            }
+            (false, true) => {
+                for kc in 0..=len {
+                    entries.push((o0, kc.min(len - o0)));
+                }
+            }
+            _ => {
+                for o in 0..=len {
+                    for kc in 0..=len {
+                        entries.push((o, kc.min(len - o)));
+                    }
+                }
+            }
+        }
+        let cols: Vec<Vec<(usize, f32)>> = entries.iter().map(|(o, k)| result(*o, *k)).collect();
+        let idx = match (odyn, cdyn) {
+            (true, false) => self.pd_array_index(out, c, c + 2, len, false)?,
+            (false, true) => self.pd_array_index(out, c + 1, c + 3, len, true)?,
+            _ => {
+                let o = self.pd_array_index(out, c, c + 2, len, false)?;
+                let kc = self.pd_array_index(out, c + 1, c + 3, len, true)?;
+                let row = self.let_(out, QE::Bin(BinOp::Mul, o, QV::K((len + 1) as f32)))?;
+                self.let_(out, QE::Bin(BinOp::Add, row, kc))?
+            }
+        };
+        let size = entries.len() as u32;
+        for j in 0..cols.first().map(|c| c.len()).unwrap_or(0) {
+            let outlet = cols[0][j].0;
+            let data: Vec<f32> = cols.iter().map(|c| c[j].1).collect();
+            let key = format!(
+                "@array {} {} {}{}",
+                node,
+                op.name(),
+                outlet,
+                if odyn {
+                    if cdyn {
+                        " ok"
+                    } else {
+                        " o"
+                    }
+                } else {
+                    " k"
+                }
+            );
+            let ti = self.pd_array_table(key, data);
+            let mut a = Vec::new();
+            let v = self.let_(&mut a, QE::TabRead(ti, idx.clone()))?;
+            self.emit(node, outlet, &[QAtom::F(v)], &mut a, depth)?;
+            self.push(
+                out,
+                QStmt::If(QCond::TabIn(idx.clone(), size), a, Vec::new()),
+            )?;
+        }
+        Ok(())
     }
 }

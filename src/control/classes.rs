@@ -696,6 +696,12 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
         {
             continue;
         }
+        // Cycle 157 (w1-arrayread, D5): libpd / pdlang mode lower the reading `array` subcommands on the run-time
+        // queue, which refuses each shape it does not build by name (`pd_array_spec`); hvcc mode keeps the class
+        // refused.
+        if is_pd_array_box(n) && patch.compat.follows_pd() {
+            continue;
+        }
         let why: String = match n.kind {
             // `text` = pd2hv's comment; `restore` = a sub-canvas box (`pd NAME` /
             // `graph`) whose contents are nodes of their own, checked one by one.

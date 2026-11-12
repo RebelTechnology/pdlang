@@ -723,6 +723,22 @@ fn build_queue_with(
     }
     let rand_init = random_seed_map(patch)?;
     let tab_defs = queue_table_defs(patch)?;
+    // Cycle 157 (w1-arrayread): each libpd / pdlang-mode `array` box resolved on the patch as written (the expansion
+    // below rewrites the objects that feed it), with whether a float may reach its onset and its count.
+    let mut arr_spec: HashMap<usize, (PdArraySpec, bool, bool)> = HashMap::new();
+    if patch.compat.follows_pd() {
+        for n in patch.nodes.iter().filter(|n| is_pd_array_box(n)) {
+            let s = pd_array_spec(patch, n).map_err(|w| cerr(n, &w))?;
+            arr_spec.insert(
+                n.index,
+                (
+                    s,
+                    pd_array_onset_dyn(patch, n),
+                    pd_array_count_dyn(patch, n),
+                ),
+            );
+        }
+    }
     // Cycle 74 (w1-fm10, B77 (b)): two passes of the SAME generation. Pass 0 = the flat program (as before, bounded
     // by MAX_QUEUE_FLAT_STMTS): every analysis below reads it, every refusal is its own. Pass 1 = MEMO mode: each
     // (node, inlet, message) send generated once as a proc; `share_plan` then outlines the procs reached from two
@@ -780,6 +796,8 @@ fn build_queue_with(
             tabw_cell: HashMap::new(),
             tabp_cell: HashMap::new(),
             tabo_cell: HashMap::new(),
+            arr_cell: HashMap::new(),
+            arr_spec: arr_spec.clone(),
             tab_defs: tab_defs.clone(),
             tab_idx: HashMap::new(),
             tables: Vec::new(),
