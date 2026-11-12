@@ -397,8 +397,8 @@ All runs are on project master e9e1e6d4's tree (`src/` tree 274db598; each outpu
 the tools is in `pdlang-ci:c31` (`command -v`, cycle 154; the image has rustc / cargo 1.99.1, clippy, rustfmt, no
 rustup, and LLVM 23.1.4's `llvm-cov` / `llvm-profdata` / `llvm-diff`). Each was installed pinned into
 `$KIROCREW_SCRATCH/tools` inside the image, which has network (`harness/evidence/architecture/s3_install.sh`; the
-versions are the latest on crates.io on 2026-11-12). Each run is a script `harness/evidence/architecture/s3_<tool>.sh`
-with its output beside it (`s3_<tool>.txt`); `README.md` there lists them. Re-running a script on the same tree gives
+versions are the latest on crates.io on 2026-11-12). Each run is a script under `harness/evidence/architecture/` (named `s3_` and the tool, e.g. `s3_rca.sh`)
+with its output beside it (`s3_rca.txt`); `README.md` there lists them. Re-running a script on the same tree gives
 the same output (checked with `diff` for tokei, rust-code-analysis, cargo-modules and the unused-dependency check).
 
 #### 3.1 cargo-modules 0.28.0: module tree, dependency graph, cycles
