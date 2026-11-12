@@ -900,6 +900,33 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                             .unwrap();
                             b.build_load(f32t, p, "tab.v").unwrap().into_float_value()
                         }
+                        // Cycle 158 (w1-mtab): Pd's control-table index, `int n = f` (cvttss2si) clamped to 0 .. len - 1.
+                        QE::PdIdx(len, x) => {
+                            let x = self.v(x, loc);
+                            let n = self.x86_cvtt(x);
+                            let top = i32t.const_int((*len).max(1) as u64 - 1, false);
+                            let neg = b
+                                .build_int_compare(IntPredicate::SLT, n, i32t.const_zero(), "pti.neg")
+                                .unwrap();
+                            let over = b
+                                .build_int_compare(IntPredicate::SGT, n, top, "pti.over")
+                                .unwrap();
+                            let n = b
+                                .build_select(over, top, n, "pti.hi")
+                                .unwrap()
+                                .into_int_value();
+                            let n = b
+                                .build_select(neg, i32t.const_zero(), n, "pti.lo")
+                                .unwrap()
+                                .into_int_value();
+                            b.build_signed_int_to_float(n, f32t, "pti.f").unwrap()
+                        }
+                        // Cycle 158: a run-time-written table's point, cells base .. base + len (idx a PdIdx value;
+                        // clamped again here so every input stays inside the block).
+                        QE::CellAt(base, len, x) => {
+                            let p = self.mtab_ptr(*base, *len, x, loc);
+                            b.build_load(f32t, p, "mtab.v").unwrap().into_float_value()
+                        }
                     };
                     loc.insert(*i, v);
                 }
@@ -907,6 +934,11 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     let v = self.v(v, loc);
                     b.build_store(qwc(b, self.base, self.lay.cells + *c as usize, "cellp"), v)
                         .unwrap();
+                }
+                QStmt::StoreAt { base, len, idx, v } => {
+                    let v = self.v(v, loc);
+                    let p = self.mtab_ptr(*base, *len, idx, loc);
+                    b.build_store(p, v).unwrap();
                 }
                 QStmt::If(c, x, y) => {
                     let cond = match c {
@@ -2185,6 +2217,37 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             }
             _ => unreachable!("pd_bin: not a Pd binop"),
         }
+    }
+
+    /// Cycle 158 (w1-mtab): the word of point `idx` (a [`crate::control::QE::PdIdx`] value) of the run-time-written
+    /// table in cells `base .. base + len`: `fptosi.sat`, then an unsigned clamp to `len - 1` (defined for every f32).
+    fn mtab_ptr(
+        &self,
+        base: u32,
+        len: u32,
+        idx: &crate::control::QV,
+        loc: &std::collections::HashMap<u32, FloatValue<'ctx>>,
+    ) -> inkwell::values::PointerValue<'ctx> {
+        let b = self.builder;
+        let i32t = self.module.get_context().i32_type();
+        let x = self.v(idx, loc);
+        let n = self.fptosi_sat(x);
+        let top = i32t.const_int(len.max(1) as u64 - 1, false);
+        let inr = b
+            .build_int_compare(IntPredicate::ULT, n, top, "mtab.in")
+            .unwrap();
+        let n = b
+            .build_select(inr, n, top, "mtab.i")
+            .unwrap()
+            .into_int_value();
+        let w = b
+            .build_int_add(
+                n,
+                i32t.const_int((self.lay.cells + base as usize) as u64, false),
+                "mtab.w",
+            )
+            .unwrap();
+        qw(b, self.base, w, "mtab.p")
     }
 
     /// Cycle 133 (w1-pdbinop): x86's `cvttss2si` (`control::x86_cvtt`): `fptosi.sat` inside the int range, INT_MIN

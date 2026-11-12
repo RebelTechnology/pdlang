@@ -276,6 +276,9 @@ pub(super) fn range_walk(
                     QE::PdLineDone(_) => Iv::range(0.0, 1.0),
                     // Cycle 138 (w1-qexpr): a control `expr`'s value (any float, NaN included).
                     QE::Expr(..) | QE::PdExpr(..) => Iv::TOP,
+                    // Cycle 158 (w1-mtab): Pd's clamped table index; a run-time-written table's point (any float).
+                    QE::PdIdx(n, _) => Iv::range(0.0, ((*n).max(1) - 1) as f64),
+                    QE::CellAt(..) => Iv::TOP,
                 };
                 loc.insert(*l, v);
             }

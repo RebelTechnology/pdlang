@@ -92,6 +92,13 @@ pub(super) struct QSim<'a> {
     pub(super) tab_defs: HashMap<String, Vec<f32>>,
     pub(super) tab_idx: HashMap<String, u32>,
     pub(super) tables: Vec<Vec<f32>>,
+    /// Cycle 158 (w1-mtab, D5 / B88): each run-time-written table's Pd load-time contents (`pd_mtab_init`), the cells
+    /// it is given when first reached (name -> first cell, points), the plan's [`QueuePlan::mtabs`] in that order, and
+    /// each `tabwrite`'s index cell (`x_ft1`, 0 at creation).
+    pub(super) mtab_init: HashMap<String, Vec<f32>>,
+    pub(super) mtab_of: HashMap<String, (u32, u32)>,
+    pub(super) mtabs: Vec<(String, u32, u32)>,
+    pub(super) mtab_ix: HashMap<usize, u32>,
     /// Cycle 74 (w1-fm10, B77 (b)): the statement bound of this pass (MAX_QUEUE_FLAT_STMTS for both passes; the
     /// shared program's own bound is checked by [`share_plan`]).
     pub(super) stmt_max: usize,
@@ -754,6 +761,13 @@ impl<'a> QSim<'a> {
         // Cycle 157 (w1-arrayread, D5): libpd / pdlang mode's reading `array` subcommands (x_array.c).
         if self.p.compat.follows_pd() && is_pd_array_box(n) {
             return self.pd_array_q(node, n, inlet, msg, out, depth);
+        }
+        // Cycle 158 (w1-mtab, D5 / B88): libpd / pdlang mode's control `tabwrite` and `tabread` (d_array.c).
+        if self.p.compat.follows_pd()
+            && n.kind == NodeKind::Object
+            && (n.name == "tabwrite" || n.name == "tabread")
+        {
+            return self.pd_tab_q(node, n, inlet, msg, out, depth);
         }
         // Cycle 154 (w1-value, D5): libpd / pdlang mode `value <name>` / `v <name>` (x_connective.c `value_bang`,
         // `value_float`, `pd_defaultlist`) and the name's generated `vcommon` receiver (`vcommon_float`): one cell per
@@ -2416,6 +2430,7 @@ impl<'a> QSim<'a> {
                     _ => refuse(PD_ARRAY_MSG_REFUSAL),
                 }
             }
+            PdArrayOp::Set => return self.pd_array_set_q(node, n, inlet, msg, &spec, odyn, out),
             _ => {}
         }
         let c = if odyn || cdyn {
@@ -2531,6 +2546,279 @@ impl<'a> QSim<'a> {
                 out,
                 QStmt::If(QCond::TabIn(idx.clone(), size), a, Vec::new()),
             )?;
+        }
+        Ok(())
+    }
+}
+
+/// Cycle 158 (w1-mtab, B88): a `set` into a libpd / pdlang-mode control `tabwrite` / `tabread` naming another table
+/// (`tabwrite_set` / `tabread_set`, d_array.c:823-826, :946-949: the box is re-targeted at run time).
+pub const PD_TAB_SET_REFUSAL: &str = "a `set` naming another table (it re-targets the box at run time) is not \
+     lowered in libpd / pdlang mode";
+
+/// Cycle 158: a message into a pd-mode `tabwrite` other than a float, a list of two floats (value, index) into inlet
+/// 0, or a float into its index inlet 1.
+pub const PD_TABWRITE_MSG_REFUSAL: &str = "takes a float or a list of two floats (value, index) into inlet 0 and a \
+     float into inlet 1 in libpd / pdlang mode (Pd posts an error for any other message, which is not lowered)";
+
+/// Cycle 158: a message into a pd-mode `array set` other than a bang, a float or a list into inlet 0, or a float into
+/// its onset inlet 1.
+pub const PD_ARRAY_SET_MSG_REFUSAL: &str = "a message other than a bang, a float or a list into inlet 0, or a float \
+     into the onset inlet 1";
+
+/// Cycle 158: the floats of a list-like message as Pd's `obj_list` / `array_set_list` sees them: `None` for a
+/// selector that is not `bang`, `float` or `list` (a bare symbol, another method). A symbol element reads as 0
+/// (`atom_getfloatarg`).
+fn pd_list_floats(msg: &[QAtom]) -> Option<Vec<QV>> {
+    let atoms = match msg {
+        [QAtom::Bang] => return Some(Vec::new()),
+        [QAtom::Sym(s)] if s == "bang" || s == "list" => return Some(Vec::new()),
+        [QAtom::Sym(s), rest @ ..] if s == "list" || (s == "float" && rest.len() == 1) => rest,
+        [QAtom::F(_), ..] => msg,
+        _ => return None,
+    };
+    Some(
+        atoms
+            .iter()
+            .map(|a| match a {
+                QAtom::F(v) => v.clone(),
+                _ => QV::K(0.0),
+            })
+            .collect(),
+    )
+}
+
+impl<'a> QSim<'a> {
+    /// Cycle 158 (w1-mtab, B88): the cells of run-time-written table `name` (first cell, points), given its Pd
+    /// load-time contents (`pd_mtab_init`) the first time it is reached.
+    fn mtab(&mut self, n: &Node, name: &str) -> Result<(u32, u32), String> {
+        if let Some(t) = self.mtab_of.get(name) {
+            return Ok(*t);
+        }
+        let data = match self.mtab_init.get(name) {
+            Some(d) => d.clone(),
+            None => return Err(cerr(n, "a run-time-written table that was not resolved (internal)")),
+        };
+        let base = self.cells.len() as u32;
+        let len = data.len() as u32;
+        self.cells.extend_from_slice(&data);
+        self.mtab_of.insert(name.to_string(), (base, len));
+        self.mtabs.push((name.to_string(), base, len));
+        Ok((base, len))
+    }
+
+    /// Cycle 158 (w1-mtab, D5 / B88): a message into a libpd / pdlang-mode control `tabwrite NAME` or `tabread NAME`
+    /// (pure-data f009fd8d src/d_array.c). `tabwrite`: inlet 1 stores the float `x_ft1` (a cell, 0 at creation,
+    /// `tabwrite_new`); a float into inlet 0 writes it at point `(int) x_ft1` clamped to `0 .. n - 1`
+    /// (`tabwrite_float`, :924-944); a list of two floats sets `x_ft1` from element 1 first (`obj_list`, right to
+    /// left). `tabread`: a float outputs point `(int) f` clamped to `0 .. n - 1` (`tabread_float`, :804-821) -- of the
+    /// table's cells when it is written at run time, else of its read-only constant table (hvcc's contents,
+    /// [`QueuePlan::tables`]); `npoints == 0` outputs 0. A `set` of the box's own table is a no-op; of another table
+    /// it is refused ([`PD_TAB_SET_REFUSAL`]). Any other message into `tabread` makes Pd post "no method" and output
+    /// nothing: nothing is lowered for it (as hvcc's tabread.pd drops it).
+    pub(super) fn pd_tab_q(
+        &mut self,
+        node: usize,
+        n: &'a Node,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let t = match n.args.first() {
+            Some(Arg::Sym(s)) => s.clone(),
+            _ => {
+                return Err(cerr(
+                    n,
+                    &pd_reader_refusal(n, "with no table name (Pd's box then finds no table)"),
+                ))
+            }
+        };
+        if let [QAtom::Sym(s), rest @ ..] = msg {
+            if s == "set" {
+                return match rest {
+                    [QAtom::Sym(x)] if *x == t => Ok(()),
+                    _ => Err(cerr(n, &pd_reader_refusal(n, PD_TAB_SET_REFUSAL))),
+                };
+            }
+        }
+        if n.name == "tabwrite" {
+            let (base, len) = self.mtab(n, &t)?;
+            let ix = match self.mtab_ix.get(&node) {
+                Some(c) => *c,
+                None => {
+                    let c = self.cells.len() as u32;
+                    self.cells.push(0.0);
+                    self.mtab_ix.insert(node, c);
+                    c
+                }
+            };
+            let fl = pd_list_floats(msg);
+            let refuse = || Err(cerr(n, &format!("`tabwrite` {}", PD_TABWRITE_MSG_REFUSAL)));
+            return match (inlet, fl.as_deref()) {
+                (1, Some([v])) => self.push(out, QStmt::Store(ix, v.clone())),
+                (0, Some([v])) => self.pd_tabwrite_at(out, base, len, ix, v.clone()),
+                (0, Some([v, i])) => {
+                    self.push(out, QStmt::Store(ix, i.clone()))?;
+                    self.pd_tabwrite_at(out, base, len, ix, v.clone())
+                }
+                _ => refuse(),
+            };
+        }
+        // tabread: inlet 0 only (Pd's box has one inlet); a float, or a list's first float (`obj_list`).
+        let f = match pd_list_floats(msg).as_deref() {
+            Some([f, ..]) if inlet == 0 => f.clone(),
+            _ => return Ok(()),
+        };
+        if self.mtab_init.contains_key(&t) {
+            let (base, len) = self.mtab(n, &t)?;
+            let i = self.let_(out, QE::PdIdx(len, f))?;
+            let v = self.let_(out, QE::CellAt(base, len, i))?;
+            return self.emit(node, 0, &[QAtom::F(v)], out, depth);
+        }
+        let data = match self.tab_defs.get(&t) {
+            Some(d) => d.clone(),
+            None => {
+                return Err(cerr(
+                    n,
+                    &pd_reader_refusal(
+                        n,
+                        &format!(
+                            "over table `{}`: no table of that name in the patch (Pd: \"no such array\")",
+                            t
+                        ),
+                    ),
+                ))
+            }
+        };
+        let len = data.len() as u32;
+        if len == 0 {
+            return self.emit(node, 0, &[QAtom::F(QV::K(0.0))], out, depth);
+        }
+        if let QV::K(x) = f {
+            let v = data[pd_tab_index(len, x) as usize];
+            return self.emit(node, 0, &[QAtom::F(QV::K(v))], out, depth);
+        }
+        let ti = match self.tab_idx.get(&t) {
+            Some(i) => *i,
+            None => {
+                let i = self.tables.len() as u32;
+                self.tables.push(data);
+                self.tab_idx.insert(t.clone(), i);
+                i
+            }
+        };
+        let i = self.let_(out, QE::PdIdx(len, f))?;
+        let mut a = Vec::new();
+        let v = self.let_(&mut a, QE::TabRead(ti, i.clone()))?;
+        self.emit(node, 0, &[QAtom::F(v)], &mut a, depth)?;
+        self.push(out, QStmt::If(QCond::TabIn(i, len), a, Vec::new()))
+    }
+
+    /// Cycle 158: `tabwrite_float`'s store of `v` at the clamped `(int) x_ft1` (cell `ix`).
+    fn pd_tabwrite_at(
+        &mut self,
+        out: &mut Vec<QStmt>,
+        base: u32,
+        len: u32,
+        ix: u32,
+        v: QV,
+    ) -> Result<(), String> {
+        let r = self.let_(out, QE::Load(ix))?;
+        let i = self.let_(out, QE::PdIdx(len, r))?;
+        self.push(
+            out,
+            QStmt::StoreAt {
+                base,
+                len,
+                idx: i,
+                v,
+            },
+        )
+    }
+
+    /// Cycle 158 (w1-mtab, D5 / B88): a message into a libpd / pdlang-mode `array set NAME [ONSET [N]]`
+    /// (`array_set_list`, x_array.c:670-683, with `array_rangeop_getrange`, :553-593). Inlet 1 stores the float
+    /// `x_onset` (a cell, the creation onset; only when something is connected there). A bang, a float or a list into
+    /// inlet 0 writes its atoms (a symbol atom as 0, `atom_getfloatarg`) from the onset `(int) x_onset` clamped to `0
+    /// .. n`, cut at the table's end and, with a creation `N >= 0`, at `(int) N` items.
+    #[allow(clippy::too_many_arguments)]
+    fn pd_array_set_q(
+        &mut self,
+        node: usize,
+        n: &'a Node,
+        inlet: usize,
+        msg: &[QAtom],
+        spec: &PdArraySpec,
+        odyn: bool,
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
+        let (base, len) = self.mtab(n, &spec.table)?;
+        let c = if odyn {
+            match self.arr_cell.get(&node) {
+                Some(c) => *c,
+                None => {
+                    let c = self.cells.len() as u32;
+                    self.cells.extend_from_slice(&[spec.onset, 0.0]);
+                    self.arr_cell.insert(node, c);
+                    c
+                }
+            }
+        } else {
+            u32::MAX
+        };
+        let fl = pd_list_floats(msg);
+        let refuse = || Err(cerr(n, &pd_array_refusal(n, PD_ARRAY_SET_MSG_REFUSAL)));
+        let atoms = match (inlet, fl) {
+            (1, Some(v)) if v.len() == 1 && odyn => {
+                return self.push(out, QStmt::Store(c, v[0].clone()));
+            }
+            (0, Some(v)) => v,
+            _ => return refuse(),
+        };
+        // `x_n < 0`: no item cap; else `(int) x_n` items at most (NaN / out of the int range: INT_MIN, no item).
+        let kmax = if spec.count < 0.0 {
+            usize::MAX
+        } else {
+            pd_cvtt_i32(spec.count).max(0) as usize
+        };
+        let m = atoms.len().min(kmax);
+        if !odyn {
+            let (o, _) = pd_array_range(len as usize, spec.onset, -1.0);
+            for (i, v) in atoms.iter().take(m).enumerate() {
+                if o + i < len as usize {
+                    self.push(
+                        out,
+                        QStmt::StoreAt {
+                            base,
+                            len,
+                            idx: QV::K((o + i) as f32),
+                            v: v.clone(),
+                        },
+                    )?;
+                }
+            }
+            return Ok(());
+        }
+        if m == 0 {
+            return Ok(());
+        }
+        let o = self.pd_array_index(out, c, c + 1, len as usize, false)?;
+        for (i, v) in atoms.iter().take(m).enumerate() {
+            let idx = if i == 0 {
+                o.clone()
+            } else {
+                self.let_(out, QE::Bin(BinOp::Add, o.clone(), QV::K(i as f32)))?
+            };
+            let lt = self.let_(out, QE::Bin(BinOp::Lt, idx.clone(), QV::K(len as f32)))?;
+            let w = vec![QStmt::StoreAt {
+                base,
+                len,
+                idx,
+                v: v.clone(),
+            }];
+            self.nstmt += 1;
+            self.push(out, QStmt::If(QCond::NonZero(lt), w, Vec::new()))?;
         }
         Ok(())
     }
