@@ -63,7 +63,7 @@ fn array(n: usize, vals: &[f32]) -> String {
 
 fn vals(n: usize) -> Vec<f32> {
     (0..n)
-        .map(|i| ((i as f32 * 0.37).sin() * 0.8 + (i as f32 * 1.3).cos() * 0.15) as f32)
+        .map(|i| (i as f32 * 0.37).sin() * 0.8 + (i as f32 * 1.3).cos() * 0.15)
         .collect()
 }
 
