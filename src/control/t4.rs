@@ -2,6 +2,9 @@
 
 use super::*;
 
+#[cfg(test)]
+mod t4_cycle157_tests;
+
 // ---- cycle 78 (w1-fm14, B77 (a)): T4 -- a per-burst COUNTING bound (a reset counter bounds the feeder's dispatches
 // between resets, a metro spaces the resets, a modulo counter gates the sends), proven for sr >= TIMED_SR_FLOOR_HZ ------
 //
