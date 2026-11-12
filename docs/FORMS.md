@@ -652,9 +652,9 @@ First refusal per object, pdlang mode (the tsv has every mode):
 - `expr~`: `expr~` (object 4): an empty expression
 - `fexpr~`: `fexpr~` (object 4): an empty expression
 - `log~`: unsupported object class 'log~': pdlang does not lower it yet
-- `tabplay~`: unsupported object class 'tabplay~': pdlang does not lower it yet
-- `tabread~`: `tabread~` (object 4): pdlang lowers `tabread~` / `tabread4~` in libpd and pdlang mode only over a read-only table: it names no table (Pd outputs zeros and reports no such
-- `tabread4~`: `tabread4~` (object 4): pdlang lowers `tabread~` / `tabread4~` in libpd and pdlang mode only over a read-only table: it names no table (Pd outputs zeros and reports no such
+- `tabplay~`: `tabplay~` (object 4): outlet 1 into object 5: `tabplay~`'s right outlet (the bang Pd sends when a play ends, from a clock after the tick) is not supported in libpd / pdlang
+- `tabread~`: `tabread~` (object 4): pdlang lowers `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~` in libpd and pdlang mode only over a patch table that is read-only or written by one
+- `tabread4~`: `tabread4~` (object 4): pdlang lowers `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~` in libpd and pdlang mode only over a patch table that is read-only or written by one
 - `tabsend~`: `tabsend~` (object 4): class `tabsend~` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't
 - `tabreceive~`: unsupported object class 'tabreceive~': pdlang does not lower it yet
 - `tabread`: `tabread` (object 4): class `tabread` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc knows the class (libs/pd/tabread.pd), pdlang
@@ -687,7 +687,7 @@ First refusal per object, pdlang mode (the tsv has every mode):
 - `phasor~`: `r` (object 0): runtime / host input is outside the static loadbang schedule; the run-time control queue refuses it: a control edge into a signal object the queue does not
 - `osc~`: osc~ (object 4) inlet 1 is connected (from object 0): only a constant osc~ <f> or loadbang-schedule messages into its frequency / phase inlets are supported (a signal-rate
 - `noise~`: noise~ (object 4) inlet 0 is connected (from object 0); the "set state" control inlet is out of the signal-graph scope
-- `tabosc4~`: `tabosc4~` (object 4): pdlang lowers `tabread~` / `tabread4~` in libpd and pdlang mode only over a read-only table: it names no table (Pd outputs zeros and reports no such
+- `tabosc4~`: `tabosc4~` (object 4): pdlang lowers `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~` in libpd and pdlang mode only over a patch table that is read-only or written by one
 - `soundfiler`: `soundfiler` (object 4): class `soundfiler` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT:
 - `readsf~`: unsupported object class 'readsf~': pdlang does not lower it yet
 - `writesf~`: `writesf~` (object 4): class `writesf~` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't
@@ -792,7 +792,7 @@ First args-probe refusal per object, libpd mode (the tsv has every mode):
 - `pdcontrol` (`pdcontrol`): refused: `pdcontrol` (object 4): is not a supported control target
 - `scalar` (`scalar`): refused: `scalar` (object 4): is not a supported control target
 - `log~` (`log~ 2`): refused: unsupported object class 'log~': pdlang does not lower it yet
-- `tabplay~` (`tabplay~ p145t`): refused: signal edge from `tabplay~` (node 4) into the control object `print` (node 6) inlet 0: control that reads a signal is outside the static loadbang schedule
+- `tabplay~` (`tabplay~ p145t`): refused: `tabplay~` (object 4): outlet 1 into object 6: `tabplay~`'s right outlet (the bang Pd sends when a play ends, from a clock after the tick) is not supported in libpd / pdlang
 - `tabsend~` (`tabsend~ p145t`): refused: `tabsend~` (object 4): class `tabsend~` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't
 - `tabreceive~` (`tabreceive~ p145t`): refused: unsupported object class 'tabreceive~': pdlang does not lower it yet
 - `tabread4` (`tabread4 p145t`): refused: `tabread4` (object 4): is not a supported control target

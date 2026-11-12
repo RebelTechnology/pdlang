@@ -377,9 +377,10 @@ file order, then `table` objects in node order); every earlier patch keeps its l
   record order, as pd2hv does.
 * **Run time.** Nothing reads or writes these words after `pdlang_init` yet: every `tabread` / `tabwrite` reachable
   from the static or timed schedule is FOLDED at compile time on a copy of the same contents (its reads become
-  print atoms), and a table reached from the run-time queue (`metro`) or by a signal object (`tabwrite~`,
-  `tabplay~`, and `tabread~` / `tabread4~` / `tabosc4~` in hvcc mode) is refused. In libpd / pdlang mode a read-only table (nothing
-  in the patch writes, loads or sends to it) is read by `tabread~` / `tabread4~` / `tabosc4~` from a private constant copy of the
+  print atoms), and a table reached from the run-time queue (`metro`) or by a signal object (`tabwrite~`, and
+  `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~` in hvcc mode) is refused. In libpd / pdlang mode a read-only table
+  (nothing in the patch writes, loads or sends to it) is read by `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~` from a
+  private constant copy of the
   table as vanilla Pd sizes it (`slice0/eval/tabsig.rs`), not from these words. So the ctx copy is hvcc's state at
   `hv_<name>_new` (before the loadbang), not after the compile-time writes. There is no host API (`hv_table_get` /
   `@hv_table` accessors) this cycle.
@@ -408,6 +409,19 @@ file order, then `table` objects in node order); every earlier patch keeps its l
   read from its private constant copy, a table a message-driven `tabwrite~` writes (readers first) from words 130- of
   the writer's `PdTab` slot. f64 words are accessed with `align 4`. Render ABI: the same words in an entry-block
   alloca. No queue cells: the phase inlet and `set` are refused.
+* **Cycle 149 (w1-tabplay, additive): `tabplay~` in libpd / pdlang mode.** Each `tabplay~` a signal tree reaches gets
+  one filter slot (`FilterKind::PdTabPlay`, keyed by its node, allocated with the other filter slots) of 2 4-byte words
+  (`slice0/eval/tabsig.rs` `TABPLAY_*`): word 0 Pd's `d_phase` (i32, init 0x7fffffff: not playing, as
+  `tabplay_tilde_new`), word 1 Pd's `x_limit` (i32, init 0). Each sample it outputs `table[phase]` and advances `phase`
+  while `phase < min(n, limit)`, else 0. It reads a read-only table from its private constant copy, a table a
+  message-driven `tabwrite~` writes (readers first) from words 130- of the writer's `PdTab` slot. Render ABI: the same
+  words in an entry-block alloca.
+  Run-time queue (4r): three cells per message-driven player (`QueuePlan::tabp_cells`): the list's onset and length
+  (f32, a `bang` 0 0, a float `f 0`) and a pending command (0 none, 1 the list method, 2 `stop`), all 0 at init; the
+  last message of a sample wins. Before the sample's signal the signal side applies it as `tabplay_tilde_list` does
+  (64-bit truncation, `start < 0 -> 0`, `limit = length > 0 ? (int)(start + length) : 0x7fffffff`, `phase = start`;
+  an onset of 2^31 or more, where Pd reads outside the array, leaves it silent) or `_stop` (`phase = 0x7fffffff`) and
+  clears the command. A player that takes no message never plays (no cells).
 * **Unused tables.** A patch whose `table` objects nothing reads or writes (hvcc's test-table: one `table hello
   256`) gets no slot: nothing could observe it, and every such earlier patch keeps its bytes.
 * **Delay tables.** A `table del-NAME` the delay-line plan owns (a bare vd~ table, cycle 33) keeps its delay-line
