@@ -83,7 +83,10 @@ ci/run.sh tabsig-pd
                     #   list and float onsets, stop and restart, past the end, a default `table`, a host-driven looper,
                     #   two players); cycle 150: also the p150 probes (harness/evidence/tabplaydone-cycle150/probes, at
                     #   least 6, each trace line-exact too: `tabplay~`'s done outlet into a print, a counter, a delay,
-                    #   its own inlet; no bang after stop or past the end; a written table; the j148 delread~ orders)
+                    #   its own inlet; no bang after stop or past the end; a written table; the j148 delread~ orders);
+                    #   cycle 151: also the p151 probes (harness/evidence/taboscphase-cycle151/probes, at least 6, each
+                    #   trace line-exact too: `tabosc4~`'s phase inlet from loadbang, a metro hard sync, a host receive,
+                    #   phases outside [0, 1), two in one tick, a tabplay~ done outlet, a written table, a list)
                     #   The three *expr-pd legs print a line-exact and a '>= 90 dB by value' count per mode.
 ```
 

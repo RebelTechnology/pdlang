@@ -406,7 +406,9 @@ What you cannot do yet, or that differs from what you may expect:
   but one `tabwrite~`. `tabwrite~` is lowered in libpd / pdlang mode only, as the one writer of its table, driven by `bang`,
   `start` and `stop`, when Pd runs every reader of the table before it (a writer Pd runs first is refused).
   `tabosc4~` is lowered in libpd / pdlang mode only, over such a table of 2^k + 3 points (any other size outputs zeros,
-  as in Pd), its frequency a signal or a float; its phase inlet and `set` are not supported yet.
+  as in Pd), its frequency a signal or a float; a float into its phase inlet sets the phase at the next 64-sample tick
+  start, as in Pd (in pdlang mode a host message that arrives mid-tick waits for that tick start too); `set` is not
+  supported yet.
   `tabplay~` is lowered in libpd / pdlang mode only, over such a table, driven by `bang`, a float, a list `onset length`
   and `stop`; its right (done) outlet bangs at the next tick start after a play ends, as in Pd; `set` is not
   supported yet.
