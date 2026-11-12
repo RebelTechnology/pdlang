@@ -307,7 +307,12 @@ fn a_written_table_in_a_signal_subpatch_is_refused() {
                 #X obj 0 0 dac~;\n#X connect 2 0 1 0;\n#X connect 1 0 3 0;\n";
     for m in PD_MODES {
         let e = refusal(&pt(body, m));
-        assert!(e.contains("`tabwrite`") && e.contains("inside a signal sub-patch"), "{:?}: {}", m, e);
+        assert!(
+            e.contains("`tabwrite`") && e.contains("inside a signal sub-patch"),
+            "{:?}: {}",
+            m,
+            e
+        );
     }
 }
 
@@ -344,7 +349,11 @@ fn hvcc_mode_is_unchanged() {
                 #X connect 5 0 6 0;\n#X connect 6 0 7 0;\n";
     let p = pt(body, CompatMode::Hvcc);
     let plan = build(&p).expect("lowers").expect("engaged");
-    assert!(plan.queue.as_ref().map(|q| q.mtabs.is_empty()).unwrap_or(true));
+    assert!(plan
+        .queue
+        .as_ref()
+        .map(|q| q.mtabs.is_empty())
+        .unwrap_or(true));
     let e = refusal(&pt(
         "#X obj 0 0 array define tt 4;\n#X obj 0 0 loadbang;\n#X msg 0 0 1 2;\n#X obj 0 0 array set tt;\n\
          #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
