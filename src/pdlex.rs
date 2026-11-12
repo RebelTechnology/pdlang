@@ -1263,4 +1263,142 @@ mod tests {
         assert_eq!(panics, 0, "lexer panicked");
         assert_eq!(py_mismatch, 0, "rust lexer != python port");
     }
+
+    // ---- cycle 156 (w3-tests, M8 O6): Diag's warning form, and the differential helpers on small patches ----
+
+    #[test]
+    fn diag_warning_renders_and_display_is_input() {
+        let l = lex(b"#X obj 1 2 f $1;");
+        assert_eq!(l.diags.len(), 1);
+        let d = &l.diags[0];
+        let want_tail =
+            "1:14: warning: unescaped `$1` in a patch file: Pd expands it when the FILE is loaded \
+                         (Pd saves argument references as `\\$N`)";
+        assert_eq!(d.render("p.pd"), format!("p.pd:{}", want_tail));
+        // Display is the render with the file name `<input>`
+        assert_eq!(d.to_string(), format!("<input>:{}", want_tail));
+    }
+
+    /// `predict` (pdparse's flat rule read from pdlex records) agrees with `pdparse::parse_patch` node for node,
+    /// edge for edge and on the ignored-record count, as `corpus_driver` checks over the whole corpus.
+    #[test]
+    fn flat_prediction_matches_pdparse() {
+        let src: &[u8] = b"#N canvas 0 0 450 300 12;\n\
+            #X obj 10 10 osc~ 440 0.5 -3 1e2 +1 abc;\n\
+            #X obj 10 40 *~ 0.1;\n\
+            #X obj 10 70 dac~ 1 2;\n\
+            #X obj 90 10 loadbang;\n\
+            #X obj 90 40 print hello world;\n\
+            #X msg 90 70 set \\$1 \\, bang;\n\
+            #X text 90 130 a comment;\n\
+            #X array tab 4 float 2;\n\
+            #A 0 1 2 3 4;\n\
+            #X coords 0 1 4 -1 200 140 1;\n\
+            #X connect 0 0 1 0;\n\
+            #X connect 1 0 2 0;\n\
+            #X connect 1 0 2 1;\n\
+            #X connect 3 0 5 0;\n";
+        let (recs, diags) = lex_records(src);
+        assert!(diags.is_empty(), "{:?}", diags);
+        let text = String::from_utf8_lossy(src).into_owned();
+        let p = pdparse::parse_patch(&text).expect("pdparse accepts the patch");
+        assert!(p.nesting.is_empty());
+        let pr = predict(&recs, src, false);
+        assert_eq!(pr.canvases, 1);
+        assert!(pr.extra_ordinals.is_empty());
+        assert_eq!(pr.nodes.len(), p.nodes.len());
+        for (i, (a, b)) in pr.nodes.iter().zip(&p.nodes).enumerate() {
+            assert_eq!(b.index, i);
+            assert!(
+                node_eq(a, b),
+                "node {}: pdlex {:?} vs pdparse {:?}",
+                i,
+                a,
+                b
+            );
+            assert_eq!(
+                node_key(a.kind, &a.name, &a.args, &a.body),
+                node_key(b.kind, &b.name, &b.args, &b.body)
+            );
+        }
+        assert_eq!(pr.edges, p.edges);
+        assert_eq!(pr.edges.len(), 4);
+        assert_eq!(pr.ignored, p.ignored_records);
+        // the obj args: Rust's f64 rule (pdparse's), so `+1` is a number there although Pd reads a symbol
+        let osc = &pr.nodes[0];
+        assert_eq!(osc.name, "osc~");
+        assert_eq!(osc.args.len(), 6);
+        assert!(arg_eq(&osc.args[4], &pdparse::Arg::Num(1.0)));
+        assert!(arg_eq(&osc.args[5], &pdparse::Arg::Sym("abc".into())));
+        assert!(!arg_eq(&osc.args[5], &pdparse::Arg::Num(1.0)));
+        assert!(arg_eq(
+            &pdparse::Arg::Num(f64::NAN),
+            &pdparse::Arg::Num(f64::NAN)
+        ));
+        // `dac~`, `print` and `loadbang`-style objects keep their raw tokens as the body
+        assert_eq!(pr.nodes[2].body, vec!["1", "2"]);
+        assert_eq!(pr.nodes[4].body, vec!["hello", "world"]);
+        // a message box keeps its raw text from the 5th atom
+        assert_eq!(pr.nodes[5].kind, pdparse::NodeKind::Placeholder);
+        assert_eq!(pr.nodes[5].body, vec!["set", "\\$1", "\\,", "bang"]);
+    }
+
+    /// `#X declare` / `#X f` count as nodes under pdparse's rule but not in hvcc's pd2hv: `predict` lists them.
+    #[test]
+    fn declare_and_width_records_are_extra_ordinals() {
+        let src: &[u8] =
+            b"#N canvas 0 0 450 300 12;\n#X declare -path lib;\n#X obj 1 2 t b b;\n#X f 22;\n";
+        let (recs, _) = lex_records(src);
+        let pr = predict(&recs, src, false);
+        assert_eq!(
+            pr.extra_ordinals,
+            vec![(0, "declare".to_string()), (2, "f".to_string())]
+        );
+        assert_eq!(pr.nodes.len(), 3);
+    }
+
+    /// A control sub-patch: pdparse flattens it, so the comparison is of node multisets with the child canvas's
+    /// inlet / outlet objects left out (as `corpus_driver` does); a `restore` belongs to the parent canvas.
+    #[test]
+    fn nested_prediction_matches_pdparse_as_a_multiset() {
+        let src: &[u8] = b"#N canvas 0 0 450 300 12;\n\
+            #X obj 10 10 metro 100;\n\
+            #N canvas 0 0 200 200 sub 0;\n\
+            #X obj 10 10 inlet;\n\
+            #X obj 10 40 + 1;\n\
+            #X obj 10 70 outlet;\n\
+            #X connect 0 0 1 0;\n\
+            #X connect 1 0 2 0;\n\
+            #X restore 10 40 pd sub;\n\
+            #X obj 10 70 print;\n\
+            #X connect 0 0 1 0;\n\
+            #X connect 1 0 2 0;\n";
+        let (recs, diags) = lex_records(src);
+        assert!(diags.is_empty(), "{:?}", diags);
+        let text = String::from_utf8_lossy(src).into_owned();
+        let p = pdparse::parse_patch(&text).expect("pdparse accepts the patch");
+        let nested = !p.nesting.is_empty();
+        let pr = predict(&recs, src, nested);
+        assert_eq!(pr.canvases, 2);
+        assert_eq!(pr.depth, vec![1, 2, 2, 2, 1, 1]);
+        let mut want: BTreeMap<String, i64> = BTreeMap::new();
+        for (n, d) in pr.nodes.iter().zip(&pr.depth) {
+            if *d > 1
+                && n.kind == pdparse::NodeKind::Object
+                && (n.name == "inlet" || n.name == "outlet")
+            {
+                continue;
+            }
+            *want
+                .entry(node_key(n.kind, &n.name, &n.args, &n.body))
+                .or_default() += 1;
+        }
+        for n in &p.nodes {
+            *want
+                .entry(node_key(n.kind, &n.name, &n.args, &n.body))
+                .or_default() -= 1;
+        }
+        let bad: Vec<_> = want.iter().filter(|(_, v)| **v != 0).collect();
+        assert!(bad.is_empty(), "pdlex vs pdparse multiset: {:?}", bad);
+    }
 }
