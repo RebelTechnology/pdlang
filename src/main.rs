@@ -34,15 +34,11 @@
 mod driver;
 
 use inkwell::context::Context;
-use pdlang::slice0::{
-    build_ctx_module_from_graph_opts, build_module_from_graph_opts, DEFAULT_MAX_SR,
-    DEFAULT_MAX_SR_ARM,
-};
-use pdlang::{
-    emit_arm_object_opt, emit_native_object_opt, emit_object_for_triple_opt, init_all_targets,
-    midend,
-};
+use pdlang::compile::{self, Abi, Failure, Target};
+use pdlang::slice0::{DEFAULT_MAX_SR, DEFAULT_MAX_SR_ARM};
+use pdlang::{init_all_targets, midend};
 use pdlang::{pdparse, pdtree};
+use std::convert::Infallible;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -82,14 +78,6 @@ fn run(args: &[String]) -> u8 {
         Some("dev") => dev(args),
         _ => driver::run(args.get(1..).unwrap_or(&[])),
     }
-}
-
-/// Which target `render_emit_mul` emits for.
-enum Target {
-    Native,
-    Wasm,
-    /// thumbv7em-none-eabihf (cortex-m4, +vfp4d16sp, hard-float CC).
-    Arm,
 }
 
 /// `pdlang render-emit-{mul,ctx}[-wasm|-arm] <file.pd> <out.o> [out.ll] [options]`
@@ -304,55 +292,50 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
         }
     };
     // Cycle 48 (B-OP3 S6 part 1): user abstractions inlined, `$0` / `$N` resolved as hvcc does;
-    // a patch without either takes exactly `pdtree::parse_patch_file`'s path. Cycle 145 (B105 'Load order'):
-    // the class lookup of the mode (pd modes: Pd's built-in first; hvcc mode: hvcc's abstraction first).
-    let mut patch = match pdtree::load_patch_file_mode(&pd, &text, compat).map(|(p, _)| p) {
-        Ok(p) => p,
-        Err(pdtree::LoadError::Parse(e)) => {
+    // a patch without either takes exactly `pdtree::parse_patch_file`'s path. Cycle 156 (M8 O4):
+    // load -> build -> verify is `pdlang::compile::build`, shared with the driver.
+    let req = compile::Request {
+        path: &pd,
+        text: &text,
+        compat,
+        random_seeds,
+        noise_seeds: noise_seeds.as_deref(),
+        max_sr,
+        abi: if ctx_abi { Abi::Ctx } else { Abi::Render },
+    };
+    let ctx = Context::create();
+    // Between the load and the build: the parse dump.
+    let dump = |patch: &pdparse::Patch, _: &pdtree::LoadInfo| -> Result<(), Infallible> {
+        println!("== parsed {} ==", pd);
+        print!("{}", pdparse::dump(patch));
+        init_all_targets();
+        Ok(())
+    };
+    let module = match compile::build(&ctx, &req, dump) {
+        Ok((m, _)) => m,
+        Err(Failure::Load(pdtree::LoadError::Parse(e))) => {
             eprintln!("PARSE FAILED: {}", e);
             return 14;
         }
-        Err(pdtree::LoadError::Refused(ds)) => {
+        Err(Failure::Load(pdtree::LoadError::Refused(ds))) => {
             for d in &ds {
                 eprintln!("{}", d);
             }
             return 15;
         }
-    };
-    patch.random_seeds = random_seeds;
-    patch.compat = compat;
-    println!("== parsed {} ==", pd);
-    print!("{}", pdparse::dump(&patch));
-
-    init_all_targets();
-    let ctx = Context::create();
-    let build = if ctx_abi {
-        build_ctx_module_from_graph_opts
-    } else {
-        build_module_from_graph_opts
-    };
-    let module = match build(&ctx, "pdlang_graph", &patch, noise_seeds.as_deref(), max_sr) {
-        Ok(m) => m,
-        Err(e) => {
+        Err(Failure::Check(never)) => match never {},
+        Err(Failure::Lower(e, _)) => {
             eprintln!("GRAPH LOWERING FAILED: {}", e);
             return 15;
         }
+        Err(Failure::Verify(e)) => {
+            eprintln!("MODULE VERIFY FAILED:\n{}", e);
+            return 10;
+        }
     };
-
-    if let Err(e) = module.verify() {
-        eprintln!("MODULE VERIFY FAILED:\n{}", e.to_string());
-        return 10;
-    }
     println!("== graph-walk module verified OK ==");
 
-    let emit = match target {
-        Target::Native => emit_native_object_opt(&module, &obj, opt),
-        Target::Wasm => {
-            emit_object_for_triple_opt(&module, &obj, "wasm32-unknown-unknown", "generic", "", opt)
-        }
-        Target::Arm => emit_arm_object_opt(&module, &obj, opt),
-    };
-    match emit {
+    match compile::emit_object(&module, target, &obj, opt) {
         Ok(triple) => println!(
             "== emitted {} object: {} (triple {}) ==",
             match target {

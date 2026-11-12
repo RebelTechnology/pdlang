@@ -6,7 +6,8 @@
 //!
 //! The harness keeps its own commands (`render-emit-*`, `dev ...`, `main.rs`): they print the
 //! parse dump and the IR, return rc 13 / 14 / 15 and are byte-stable on purpose. This module sits
-//! beside them and shares only the front end and the lowering.
+//! beside them and shares the load -> build -> verify sequence and the object emit with them
+//! (`pdlang::compile`, cycle 156).
 
 pub mod diag;
 mod header;
@@ -22,12 +23,10 @@ use inkwell::targets::{
 };
 use inkwell::OptimizationLevel;
 use opts::{Action, Options, Parsed, Target};
+use pdlang::compile::{self, Failure};
 use pdlang::pdtree::{self, LoadError, LoadInfo, PdFile};
-use pdlang::slice0::{build_ctx_module_from_graph_opts, DEFAULT_MAX_SR, DEFAULT_MAX_SR_ARM};
-use pdlang::{
-    emit_arm_object_opt, emit_native_object_opt, emit_object_for_triple_opt, init_all_targets,
-    midend,
-};
+use pdlang::slice0::{DEFAULT_MAX_SR, DEFAULT_MAX_SR_ARM};
+use pdlang::{init_all_targets, midend};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -250,18 +249,21 @@ fn depfile_text(target: &str, input: &str, deps: &[String]) -> String {
     line
 }
 
-type Loaded = (PdFile, pdlang::pdparse::Patch, LoadInfo);
+/// A failed load (`compile::build`'s `Failure::Load`) as positioned diagnostics; `tree` gives the
+/// positions.
+fn load_failure(o: &Options, tree: &PdFile, e: LoadError) -> Vec<Diagnostic> {
+    match e {
+        LoadError::Parse(e) => vec![parse_failure(&o.input, tree, e.record, &e.reason)],
+        LoadError::Refused(ds) => ds.iter().map(|s| refusal(&o.input, tree, s)).collect(),
+    }
+}
 
-/// Load the patch: the tree (for positions), the loader's patch and what it read.
-fn load(o: &Options, text: &str) -> Result<Loaded, Vec<Diagnostic>> {
-    let tree = PdFile::parse(&o.input, text);
-    // Cycle 145 (B105 'Load order'): the class lookup of the mode (pd modes: Pd's built-in first).
-    match pdtree::load_patch_file_mode(&o.input, text, o.compat) {
-        Ok((patch, info)) => Ok((tree, patch, info)),
-        Err(LoadError::Parse(e)) => Err(vec![parse_failure(&o.input, &tree, e.record, &e.reason)]),
-        Err(LoadError::Refused(ds)) => {
-            Err(ds.iter().map(|s| refusal(&o.input, &tree, s)).collect())
-        }
+/// The library's target for the driver's `--target`.
+fn compile_target(t: Target) -> compile::Target {
+    match t {
+        Target::Native => compile::Target::Native,
+        Target::Wasm => compile::Target::Wasm,
+        Target::Arm => compile::Target::Arm,
     }
 }
 
@@ -422,37 +424,44 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
         }
     };
 
-    let (tree, mut patch, info) = match load(o, &text) {
-        Ok(x) => x,
-        Err(ds) => {
-            report(&ds, o.diag_json, err);
-            return EXIT_ERROR;
-        }
-    };
-    let user = user_classes(&info);
-    let mut refused = class_diagnostics(&o.input, &tree, &user);
-    refused.extend(signal_diagnostics(&o.input, &tree, &user));
-    if !refused.is_empty() {
-        report(&refused, o.diag_json, err);
-        return EXIT_ERROR;
-    }
-    patch.random_seeds = o.random_seeds.clone();
-    patch.compat = o.compat;
-
+    // The tree gives the diagnostics their positions.
+    let tree = PdFile::parse(&o.input, &text);
     let max_sr = o.max_sample_rate.unwrap_or(match o.target {
         Target::Arm => DEFAULT_MAX_SR_ARM,
         _ => DEFAULT_MAX_SR,
     });
-    let ctx = Context::create();
-    let module = match build_ctx_module_from_graph_opts(
-        &ctx,
-        "pdlang_graph",
-        &patch,
-        o.noise_seeds.as_deref(),
+    let req = compile::Request {
+        path: &o.input,
+        text: &text,
+        compat: o.compat,
+        random_seeds: o.random_seeds.clone(),
+        noise_seeds: o.noise_seeds.as_deref(),
         max_sr,
-    ) {
-        Ok(m) => m,
-        Err(e) => {
+        abi: compile::Abi::Ctx,
+    };
+    let ctx = Context::create();
+    // Between the load and the build: unknown classes and signals into control inlets.
+    let check = |_: &pdlang::pdparse::Patch, info: &LoadInfo| {
+        let user = user_classes(info);
+        let mut refused = class_diagnostics(&o.input, &tree, &user);
+        refused.extend(signal_diagnostics(&o.input, &tree, &user));
+        if refused.is_empty() {
+            Ok(())
+        } else {
+            Err(refused)
+        }
+    };
+    let (module, info) = match compile::build(&ctx, &req, check) {
+        Ok(x) => x,
+        Err(Failure::Load(e)) => {
+            report(&load_failure(o, &tree, e), o.diag_json, err);
+            return EXIT_ERROR;
+        }
+        Err(Failure::Check(ds)) => {
+            report(&ds, o.diag_json, err);
+            return EXIT_ERROR;
+        }
+        Err(Failure::Lower(e, info)) => {
             let w = Where {
                 file: &o.input,
                 tree: &tree,
@@ -461,19 +470,19 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
             report(&[diag::from_lowering(&e, &w)], o.diag_json, err);
             return EXIT_ERROR;
         }
-    };
-    if let Err(e) = module.verify() {
-        let mut d = Diagnostic::error(
-            &o.input,
-            "internal",
-            "internal compiler error: the generated code failed verification",
-        );
-        for l in e.to_string().lines().take(8) {
-            d = d.note(l.trim());
+        Err(Failure::Verify(e)) => {
+            let mut d = Diagnostic::error(
+                &o.input,
+                "internal",
+                "internal compiler error: the generated code failed verification",
+            );
+            for l in e.lines().take(8) {
+                d = d.note(l.trim());
+            }
+            report(&[d], o.diag_json, err);
+            return EXIT_ERROR;
         }
-        report(&[d], o.diag_json, err);
-        return EXIT_ERROR;
-    }
+    };
 
     let dest = paths(o);
     let mut staged: Vec<Staged> = Vec::new();
@@ -575,20 +584,11 @@ fn emit_all(
             let tmp = s.tmp.clone();
             staged.push(s);
             match (o.action, o.emit_llvm) {
-                (Action::Object, false) => match o.target {
-                    Target::Native => emit_native_object_opt(module, &tmp, opt),
-                    Target::Wasm => emit_object_for_triple_opt(
-                        module,
-                        &tmp,
-                        "wasm32-unknown-unknown",
-                        "generic",
-                        "",
-                        opt,
-                    ),
-                    Target::Arm => emit_arm_object_opt(module, &tmp, opt),
+                (Action::Object, false) => {
+                    compile::emit_object(module, compile_target(o.target), &tmp, opt)
+                        .map(|_| ())
+                        .map_err(|e| format!("could not generate code: {}", e))?
                 }
-                .map(|_| ())
-                .map_err(|e| format!("could not generate code: {}", e))?,
                 (Action::Object, true) => {
                     prepare_ir(module, o.target, opt)?;
                     if !module.write_bitcode_to_path(&tmp) {

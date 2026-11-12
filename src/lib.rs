@@ -18,6 +18,8 @@ use inkwell::targets::{
 use inkwell::OptimizationLevel;
 use std::path::Path;
 
+/// Cycle 156 (M8 O4): the load -> build -> verify sequence and object emit both CLI halves call.
+pub mod compile;
 pub mod control;
 /// Cycle 136 (w1-ctlexpr, D4 step 1): the `expr` / `expr~` parser and hvcc's control-expr C fold.
 pub mod expr;
