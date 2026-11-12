@@ -369,3 +369,6 @@ pub(super) fn range_walk(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;
