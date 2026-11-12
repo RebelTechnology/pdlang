@@ -97,6 +97,8 @@ Builds and container runs:
   change skips the hvcc irdiff and names the gate leg that runs its changed harness code.
 - An irdiff reads COPIES of the master and branch release binaries in your scratch (`cp .../release/pdlang
   $KIROCREW_SCRATCH/pdlang_<name>` first): a later release rebuild changes the default-path binary mid-run (cycle 147 w2 lost ~15 min).
+- To cap cargo's parallel jobs in your container runs on a shared host, write `$KIROCREW_SCRATCH/cargo_home/config.toml`
+  holding `[build]` / `jobs = 2` (`ci/container.sh` sets `CARGO_HOME` there); it is scratch, never committed.
 - `ci/container.sh run cargo fmt` is always allowed.
 - A patch to a file another worker owns is made in a detached worktree under your own scratch (`git worktree add --detach <dir> HEAD`,
   `git worktree remove` afterwards), never by editing your worktree while a gate runs there.
@@ -122,6 +124,8 @@ Tests, probes and evidence:
   shadows `pow` for every other probe.
 - A static-path probe needs an idle `[r pin]` and a `[*~ 0]` carrier (template: `harness/evidence/pdmtof-cycle127/gen_probes.py`).
   A loadbang-only `line -> sig~` probe is refused by the static route although the queue builds it: an idle `[r pin]` sends it to the queue.
+- A probe that must be line-exact vs libpd (`harness/plibpd.py`'s trace) must not make Pd post an error: Pd's console
+  posts enter the trace like a [print] line, and only the by-value compare drops them.
 - A `docs/STATUS.md` row fits 160 characters.
 - A unit test's expected value for a libm call the JIT makes is the image's glibc value, pinned as bits: Rust's own
   `f32` / `f64` maths (e.g. `cbrt`) is not glibc's and can differ by an ulp (`src/slice0/fexpr_pd_cycle142_tests.rs`,
