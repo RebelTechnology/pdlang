@@ -94,6 +94,13 @@ ci/run.sh tabsig-pd
                     #   line-exact too: a user's own `sig~ 0` created last into a `tabosc4~` over a written and a
                     #   read-only table, beside an inserted one, in cycle 150's tabplay~ / threshold~ clock order)
                     #   The three *expr-pd legs print a line-exact and a '>= 90 dB by value' count per mode.
+ci/run.sh vanobj-pd
+                    # cycle 154: GATED (a leg of full, after tabsig-pd): vanilla Pd's `value` / `v` in libpd / pdlang
+                    #   mode, the p154 probes (harness/evidence/value-cycle154/probes, at least 8, main file
+                    #   <row>/<row>.pd; VANOBJ_PD_PROBES overrides the dir) audible, inf dB vs libpd and line-exact in
+                    #   their print trace in both pd modes: loadbang / metro / host-receive chains, one name across
+                    #   sub-patches and abstractions, `$0-` names, `v`, a bang before any set, `[s]` and `;` sets in
+                    #   Pd's bind order, lists; hvcc mode keeps its refusal (no row)
 ```
 
 Compat modes (cycle 112, D1; rule D112): pdlang's default is `-fcompat=pdlang`. Every leg that compares pdlang
