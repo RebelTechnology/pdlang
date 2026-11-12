@@ -125,6 +125,10 @@ pub(super) enum FilterKind {
     /// writer's phase, its place in Pd's tick, the tick's staged writes, then the table's `n` points). Its readers
     /// read it (`Signal::TabRead`), the writer records into it (`eval::tabsig::tabw_sample`).
     PdTab,
+    /// Cycle 148 (w1-tabosc, D5 step 2b): a libpd / pdlang-mode `tabosc4~` (`Signal::TabOsc`): one slot of
+    /// `eval::tabsig::TABOSC_WORDS` words (Pd's `x_phase`, the running `dphase`, the place in Pd's tick, `x_conv`),
+    /// zeroed at init, then `x_conv = 1.0f / sr`.
+    PdTabOsc,
 }
 
 /// Cycle 122 (w2-pdlop): the words of a pd-mode `lop~` / `hip~` slot: 0 = `last` (f32), 1 = the sample count in
@@ -496,6 +500,10 @@ pub(super) enum Signal {
         Box<Signal>,
         Option<Box<Signal>>,
     ),
+    /// Cycle 148 (w1-tabosc, D5 step 2b): a libpd / pdlang-mode `tabosc4~` -- `(node index, its state slot
+    /// (`FilterKind::PdTabOsc`), its table, frequency signal)`. Lowered per sample by `eval::tabsig::tabosc_sample`
+    /// (vanilla Pd's d_osc.c as libpd.a computes it).
+    TabOsc(usize, usize, Box<super::eval::TabSig>, Box<Signal>),
 }
 
 /// Cycle 141 (w1-pdsigexpr): whose `expr~` semantics a [`Signal::Expr`] carries.
@@ -560,6 +568,7 @@ pub fn queue_diag(patch: &Patch) -> Result<String, String> {
     let cyc = crate::control::expand_clip_controls(&cyc);
     let cyc = crate::control::expand_lop_controls(&cyc);
     let cyc = crate::control::insert_binop_vars(&cyc);
+    let cyc = super::eval::tabsig::tabosc_scalar_inlets(&cyc);
     let p = crate::control::desugar_gui(&cyc);
     crate::control::check_lowered_classes_env(&p, true, true)?;
     let q = crate::control::build_queue(&p)?;
@@ -591,6 +600,7 @@ pub fn queue_census(patch: &Patch) -> Vec<String> {
     let cyc = crate::control::expand_clip_controls(&cyc);
     let cyc = crate::control::expand_lop_controls(&cyc);
     let cyc = crate::control::insert_binop_vars(&cyc);
+    let cyc = super::eval::tabsig::tabosc_scalar_inlets(&cyc);
     let p = crate::control::desugar_gui(&cyc);
     crate::control::queue_census(&p)
 }
@@ -835,7 +845,8 @@ impl Signal {
             | Signal::Biquad(_, _, s)
             | Signal::VdRead(_, _, s)
             | Signal::PhasorSig(_, _, s)
-            | Signal::OscSig(_, _, s) => vec![&**s],
+            | Signal::OscSig(_, _, s)
+            | Signal::TabOsc(_, _, _, s) => vec![&**s],
             Signal::RPoleSig(_, _, x, a) | Signal::RZeroSig(_, _, x, a, _) => {
                 std::iter::once(&**x).chain(a.as_deref()).collect()
             }
@@ -902,6 +913,7 @@ impl Signal {
             Signal::Expr(key, _, _, _) => *key,
             Signal::Fexpr(key, _, _, _, _, _) => *key,
             Signal::TabRead(ni, _, _, _) => *ni,
+            Signal::TabOsc(ni, _, _, _) => *ni,
         }
     }
 }

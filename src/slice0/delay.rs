@@ -532,9 +532,10 @@ fn pd_canvas_sort(
 /// Cycle 147 (w2-tabwrite): a class whose outlets [`pd_dsp_order`] knows as signal-only: pdlang's signal-only classes,
 /// and with `tab` (the `tabwrite~` order check, [`pd_dsp_order_tab`]) also `adc~` and the pd-mode table readers
 /// `tabread~` / `tabread4~` (one signal outlet each). Every other caller keeps its order (no other row moves).
+/// Cycle 148 (w1-tabosc): and `tabosc4~` (one signal outlet).
 fn pd_order_src(s: &str, tab: bool) -> bool {
     crate::control::is_signal_only_outlet_class(s)
-        || (tab && matches!(s, "adc~" | "tabread~" | "tabread4~"))
+        || (tab && matches!(s, "adc~" | "tabread~" | "tabread4~" | "tabosc4~"))
 }
 
 /// Cycle 147 (w2-tabwrite): [`pd_dsp_order`] that also knows `adc~` / `tabread~` / `tabread4~` outlets (measured on the

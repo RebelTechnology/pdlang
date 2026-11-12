@@ -284,7 +284,7 @@ fn tabw_writer(patch: &Patch, src: &pdparse::Node, name: &str) -> Result<Option<
         .iter()
         .filter(|n| {
             n.kind == NodeKind::Object
-                && matches!(n.name.as_str(), "tabread~" | "tabread4~")
+                && matches!(n.name.as_str(), "tabread~" | "tabread4~" | "tabosc4~")
                 && n.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == name))
         })
         .map(|n| n.index)
@@ -1065,4 +1065,471 @@ pub(in crate::slice0) fn tabw_ref_tick(t: &mut [f32], ph: &mut Option<i64>, inpu
             *ph = None;
         }
     }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Cycle 148 (w1-tabosc, GOALS D5 step 2b): vanilla Pd 0.56-5's `tabosc4~` in libpd and pdlang mode (both exact).
+//
+// Source: `src/d_osc.c` at pure-data f009fd8d, as the image's `-ffast-math` libpd.a compiles it (d_osc.o;
+// harness/evidence/tabosc-cycle148/perform.dis, constants in rodata.txt, RESULTS.md section 1):
+//
+// * `tabosc4_tilde_dsp`: `x_conv = 1.0f / sr` (divss), then `tabosc4_tilde_set`: a table of `p` points is used only
+//   when `p - 3 == 1 << ilog2(p - 3)` (`ilog2(n <= 0)` is 0, so 4, 5, 7, 11, 19, ... 2^k + 3 points); then
+//   `x_fnpoints = p - 3`, `x_finvnpoints = (float)(1.0 / (p - 3))`. Any other table: `x_vec = 0`, the perform writes
+//   zeros and leaves the phase alone.
+// * `tabosc4_tilde_perform`, per 64-sample tick: `dphase = fnpoints * x_phase + UNITBIT32` (double), `conv =
+//   fnpoints * x_conv` (f32), `mask = (int)(fnpoints - 1)`; per sample: the index is the high word of `dphase` & mask,
+//   `frac = (float)(bits(low word of dphase | 0x41380000 << 32) - UNITBIT32)`, then `dphase += (double)(in * conv)`;
+//   `a b c d = tab[index .. index + 3]` and, in gcc's order (0x614-0x68f):
+//   `cmb = c - b; t = ((a - d) + cmb * 3) * frac - (a + a) + (b * 3 - d)` in f32, then in double
+//   `out = (float)(((double)t * ((1.0 - (double)frac) * (double)0.1666667f) + (double)cmb) * (double)frac +
+//   (double)b)`. After the tick: `y = (fnpoints - 1.0) * UNITBIT32 + dphase` (fast-math's reassociation of
+//   `dphase + (UNITBIT32 * fnpoints - UNITBIT32)`), its high word replaced by that of `UNITBIT32 * fnpoints`, and
+//   `x_phase = (y - UNITBIT32 * fnpoints) * (double)finvnpoints`.
+// * `x_phase` starts at 0 (`pd_new` zeroes the object); the float inlet (`ft1`) sets it, `set` re-targets the table
+//   (both refused here: they need run-time queue cells, a later task).
+//
+// pdlang keeps Pd's state in one slot (`FilterKind::PdTabOsc`, [`TABOSC_WORDS`] words, zeroed at init, then
+// `x_conv`): the tick start recomputes `dphase` from `x_phase` and the tick end renormalises `x_phase`, so every
+// sample follows Pd's arithmetic bit for bit.
+
+/// Cycle 148: the words of a `FilterKind::PdTabOsc` slot: 0-1 Pd's `x_phase` (f64), 2-3 the running `dphase` (f64),
+/// 4 the sample's index in Pd's 64-sample tick (i32), 5 `x_conv` (f32, `1.0f / sr`, set at init).
+pub(in crate::slice0) const TABOSC_XPH: usize = 0;
+pub(in crate::slice0) const TABOSC_DPH: usize = 2;
+pub(in crate::slice0) const TABOSC_TICK: usize = 4;
+pub(in crate::slice0) const TABOSC_CONV: usize = 5;
+pub(in crate::slice0) const TABOSC_WORDS: usize = 6;
+
+/// Pd's UNITBIT32 (d_osc.c: 1572864., 0x4138000000000000, .LC0).
+const UNITBIT32: f64 = 1572864.0;
+
+/// Pd's `x_fnpoints` of a table of `p` points when `tabosc4_tilde_set` accepts it (`p - 3` a power of two), else
+/// `None` (Pd: "number of points (p) not a power of 2 plus three"; the perform writes zeros).
+pub(in crate::slice0) fn tabosc_npoints(p: usize) -> Option<u32> {
+    let n = p as i64 - 3;
+    let ilog2 = |n: i64| -> u32 {
+        if n <= 0 {
+            return 0;
+        }
+        63 - (n as u64).leading_zeros()
+    };
+    (n == 1i64 << ilog2(n)).then_some(n as u32)
+}
+
+/// Cycle 148 (w1-tabosc): the frequency inlet's Pd scalar (`CLASS_MAINSIGNALIN`, `x_f` = 0). A pd-mode `tabosc4~`
+/// whose inlet 0 takes control edges only gets a message-driven `sig~ 0` in front of it (the static plan and the
+/// run-time queue drive it as any `sig~`), its control edges re-pointed into the `sig~` in edge order. A `set`
+/// message box keeps its edge (refused by [`pd_tabosc`]), as does an inlet that also has a signal connection. Every
+/// other patch, and hvcc mode, is returned unchanged.
+pub(in crate::slice0) fn tabosc_scalar_inlets(patch: &Patch) -> Patch {
+    use crate::pdparse::{Edge, Node};
+    if !patch.compat.follows_pd() {
+        return patch.clone();
+    }
+    let ctl = |i: usize| {
+        patch
+            .node(i)
+            .map(crate::control::tabw_ctl_src)
+            .unwrap_or(false)
+    };
+    let set_msg = |i: usize| {
+        patch
+            .node(i)
+            .map(|s| {
+                s.kind == NodeKind::Placeholder
+                    && s.name == "msg"
+                    && s.body.first().map(|t| t == "set").unwrap_or(false)
+            })
+            .unwrap_or(false)
+    };
+    let written = |n: &pdparse::Node| {
+        let name = table_name(n);
+        patch.nodes.iter().any(|w| {
+            w.kind == NodeKind::Object
+                && w.name == "tabwrite~"
+                && w.args
+                    .iter()
+                    .any(|a| matches!(a, Arg::Sym(s) if Some(s.as_str()) == name))
+        })
+    };
+    let todo: Vec<usize> = patch
+        .nodes
+        .iter()
+        .filter(|n| n.kind == NodeKind::Object && n.name == "tabosc4~" && !written(n))
+        .filter(|n| {
+            let ins: Vec<&Edge> = patch
+                .edges
+                .iter()
+                .filter(|e| e.dst_node == n.index && e.dst_inlet == 0)
+                .collect();
+            !ins.is_empty() && ins.iter().all(|e| ctl(e.src_node) && !set_msg(e.src_node))
+        })
+        .map(|n| n.index)
+        .collect();
+    if todo.is_empty() {
+        return patch.clone();
+    }
+    let mut p = patch.clone();
+    let first = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    for (next, osc) in (first..).zip(todo) {
+        p.nodes.push(Node {
+            index: next,
+            kind: NodeKind::Object,
+            name: "sig~".to_string(),
+            args: vec![Arg::Num(0.0)],
+            body: Vec::new(),
+        });
+        let moved: Vec<Edge> = p
+            .edges
+            .iter()
+            .filter(|e| e.dst_node == osc && e.dst_inlet == 0)
+            .cloned()
+            .collect();
+        p.edges.retain(|e| !(e.dst_node == osc && e.dst_inlet == 0));
+        p.edges.push(Edge {
+            src_node: next,
+            src_outlet: 0,
+            dst_node: osc,
+            dst_inlet: 0,
+        });
+        for e in moved {
+            p.edges.push(Edge {
+                src_node: e.src_node,
+                src_outlet: e.src_outlet,
+                dst_node: next,
+                dst_inlet: 0,
+            });
+        }
+        if let Some(m) = patch.nesting.get(&osc).cloned() {
+            p.nesting.insert(next, m);
+        }
+    }
+    p
+}
+
+/// Cycle 148 (w1-tabosc): the table a pd-mode `tabosc4~` reads, as Pd loads it, and its message-driven `tabwrite~`
+/// if one writes it (readers first, cycle 147); or the refusal naming why it is not lowered.
+pub(in crate::slice0) fn pd_tabosc(
+    patch: &Patch,
+    src: &pdparse::Node,
+) -> Result<(Rc<[f32]>, Option<usize>), String> {
+    let name = match src.args.as_slice() {
+        [Arg::Sym(s)] if !s.is_empty() && !s.contains(' ') => s.clone(),
+        [] => {
+            return Err(refuse(
+                src,
+                "it names no table (Pd outputs zeros and reports no such array)",
+            ))
+        }
+        [_] => {
+            return Err(refuse(
+                src,
+                "its argument is not a table name (a number is not lowered)",
+            ))
+        }
+        _ => {
+            return Err(refuse(
+                src,
+                "it names more than one table (a multichannel tabosc4~ is not lowered)",
+            ))
+        }
+    };
+    let ctl = |i: usize| {
+        patch
+            .node(i)
+            .map(crate::control::tabw_ctl_src)
+            .unwrap_or(true)
+    };
+    for e in patch.edges.iter().filter(|e| e.dst_node == src.index) {
+        if e.dst_inlet == 1 {
+            return Err(refuse(
+                src,
+                &format!(
+                    "a connection from node {} reaches its phase inlet (Pd's tabosc4_tilde_ft1, which sets the phase \
+                     at the next tick) and is not lowered",
+                    e.src_node
+                ),
+            ));
+        }
+        if e.dst_inlet > 1 {
+            continue;
+        }
+        if ctl(e.src_node) {
+            let set = patch
+                .node(e.src_node)
+                .map(|s| s.name == "msg" && s.body.first().map(|t| t == "set").unwrap_or(false))
+                .unwrap_or(false);
+            let why = if set {
+                format!(
+                    "a `set` message (node {}) re-targets it at run time (Pd's tabosc4_tilde_set), which is not lowered",
+                    e.src_node
+                )
+            } else if patch
+                .edges
+                .iter()
+                .any(|f| f.dst_node == src.index && f.dst_inlet == 0 && !ctl(f.src_node))
+            {
+                format!(
+                    "a message from node {} reaches its frequency inlet beside a signal connection, which is not \
+                     lowered",
+                    e.src_node
+                )
+            } else {
+                format!(
+                    "a message from node {} sets its frequency over a table a `tabwrite~` writes (Pd's DSP order of \
+                     a tabosc4~ with no signal input beside a writer is not modelled)",
+                    e.src_node
+                )
+            };
+            return Err(refuse(src, &why));
+        }
+    }
+    if let Some(e) = patch.edges.iter().find(|e| {
+        (e.dst_node == src.index && e.dst_inlet > 1)
+            || (e.src_node == src.index && e.src_outlet > 0)
+    }) {
+        return Err(refuse(
+            src,
+            &format!(
+                "a connection from node {} outlet {} to node {} inlet {} is out of its range (Pd's tabosc4~ has two \
+                 inlets and one outlet)",
+                e.src_node, e.src_outlet, e.dst_node, e.dst_inlet
+            ),
+        ));
+    }
+    if src.index >= pdparse::SUB_BASE {
+        return Err(refuse(
+            src,
+            "it is inside a sub-patch or abstraction (a tabosc4~ inside a signal sub-patch is not lowered)",
+        ));
+    }
+    table_of(patch, src, &name)
+}
+
+/// The bits of an f64 (Pd's `union tabfudge`).
+fn f64_bits<'ctx>(
+    builder: &Builder<'ctx>,
+    i64t: inkwell::types::IntType<'ctx>,
+    x: FloatValue<'ctx>,
+    nm: &str,
+) -> IntValue<'ctx> {
+    builder
+        .build_bit_cast(x, i64t, nm)
+        .unwrap()
+        .into_int_value()
+}
+
+fn bits_f64<'ctx>(
+    builder: &Builder<'ctx>,
+    f64t: inkwell::types::FloatType<'ctx>,
+    x: IntValue<'ctx>,
+    nm: &str,
+) -> FloatValue<'ctx> {
+    builder
+        .build_bit_cast(x, f64t, nm)
+        .unwrap()
+        .into_float_value()
+}
+
+/// Cycle 148 (w1-tabosc): one sample of a pd-mode `tabosc4~` over `t` (its slot at `st`, [`TABOSC_WORDS`] words),
+/// frequency `freq`; `buf`: a written table's run-time points (cycle 147, the writer's slot from [`TABW_BUF`]), `None`
+/// reads the constant global. A table Pd does not accept ([`tabosc_npoints`]) outputs zeros.
+#[allow(clippy::too_many_arguments)]
+pub(in crate::slice0) fn tabosc_sample<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    t: &TabSig,
+    st: PointerValue<'ctx>,
+    freq: FloatValue<'ctx>,
+    buf: Option<PointerValue<'ctx>>,
+) -> FloatValue<'ctx> {
+    use crate::slice0::rt::{load_f64, store_f64};
+    use inkwell::IntPredicate as I;
+    let Some(np) = tabosc_npoints(t.data.len()) else {
+        return f32t.const_zero();
+    };
+    let llctx = module.get_context();
+    let f64t = llctx.f64_type();
+    let i64t = llctx.i64_type();
+    let g = buf.unwrap_or_else(|| table_global(module, f32t, t));
+    let word =
+        |w: usize, nm: &str| tabw_word(builder, i32t, st, i32t.const_int(w as u64, false), nm);
+    let fnp = np as f64;
+    let xphp = word(TABOSC_XPH, "to_xphp");
+    let dphp = word(TABOSC_DPH, "to_dphp");
+    let tickp = word(TABOSC_TICK, "to_tickp");
+    let convp = word(TABOSC_CONV, "to_convp");
+    let tick = builder
+        .build_load(i32t, tickp, "to_tick")
+        .unwrap()
+        .into_int_value();
+    let xph = load_f64(builder, xphp, "to_xph");
+    let dph_run = load_f64(builder, dphp, "to_dphr");
+    // The tick start: `dphase = fnpoints * x_phase + UNITBIT32` (mulsd, addsd).
+    let d0 = builder
+        .build_float_mul(xph, f64t.const_float(fnp), "to_d0m")
+        .unwrap();
+    let d0 = builder
+        .build_float_add(d0, f64t.const_float(UNITBIT32), "to_d0")
+        .unwrap();
+    let start = builder
+        .build_int_compare(I::EQ, tick, i32t.const_zero(), "to_start")
+        .unwrap();
+    let dph = builder
+        .build_select(start, d0, dph_run, "to_dph")
+        .unwrap()
+        .into_float_value();
+    // The index and the fraction from the bits of `dphase`.
+    let bits = f64_bits(builder, i64t, dph, "to_bits");
+    let hi = builder
+        .build_right_shift(bits, i64t.const_int(32, false), false, "to_hi64")
+        .unwrap();
+    let hi = builder.build_int_truncate(hi, i32t, "to_hi").unwrap();
+    let idx = builder
+        .build_and(hi, i32t.const_int(np as u64 - 1, false), "to_idx")
+        .unwrap();
+    let lo = builder
+        .build_and(bits, i64t.const_int(0xffff_ffff, false), "to_lo")
+        .unwrap();
+    let fb = builder
+        .build_or(lo, i64t.const_int(0x4138_0000_0000_0000, false), "to_fb")
+        .unwrap();
+    let fd = builder
+        .build_float_sub(
+            bits_f64(builder, f64t, fb, "to_fd0"),
+            f64t.const_float(UNITBIT32),
+            "to_fd",
+        )
+        .unwrap();
+    let frac = builder.build_float_trunc(fd, f32t, "to_frac").unwrap();
+    // `dphase += *in * conv` (conv = fnpoints * x_conv, both f32).
+    let xconv = builder
+        .build_load(f32t, convp, "to_xconv")
+        .unwrap()
+        .into_float_value();
+    let conv = builder
+        .build_float_mul(f32t.const_float(fnp), xconv, "to_conv")
+        .unwrap();
+    let inc = builder.build_float_mul(freq, conv, "to_inc").unwrap();
+    let inc = builder.build_float_ext(inc, f64t, "to_incd").unwrap();
+    let dph1 = builder.build_float_add(dph, inc, "to_dph1").unwrap();
+    // The 4-point interpolation over tab[idx .. idx + 3].
+    let at = |k: u64, nm: &str| {
+        let j = builder
+            .build_int_add(idx, i32t.const_int(k, false), &format!("{}_j", nm))
+            .unwrap();
+        load_at(builder, f32t, g, j, nm)
+    };
+    let a = at(0, "to_a");
+    let b = at(1, "to_b");
+    let c = at(2, "to_c");
+    let d = at(3, "to_d");
+    let three = f32t.const_float(3.0);
+    let fsub = |l, r, nm| builder.build_float_sub(l, r, nm).unwrap();
+    let fadd = |l, r, nm| builder.build_float_add(l, r, nm).unwrap();
+    let fmul = |l, r, nm| builder.build_float_mul(l, r, nm).unwrap();
+    let ext = |v, nm| builder.build_float_ext(v, f64t, nm).unwrap();
+    let cmb = fsub(c, b, "to_cmb");
+    let t0 = fadd(fsub(a, d, "to_amd"), fmul(cmb, three, "to_cmb3"), "to_t0");
+    let t1 = fmul(t0, frac, "to_t1");
+    let t2 = fsub(t1, fadd(a, a, "to_2a"), "to_t2");
+    let t3 = fadd(t2, fsub(fmul(b, three, "to_3b"), d, "to_3bmd"), "to_t3");
+    let fracd = ext(frac, "to_fracd");
+    let k = fmul(
+        fsub(f64t.const_float(1.0), fracd, "to_1mf"),
+        f64t.const_float(f64::from_bits(0x3fc5_5555_a000_0000)),
+        "to_k",
+    );
+    let o = fadd(
+        fmul(ext(t3, "to_t3d"), k, "to_t3k"),
+        ext(cmb, "to_cmbd"),
+        "to_o1",
+    );
+    let o = fadd(fmul(o, fracd, "to_o2"), ext(b, "to_bd"), "to_o3");
+    let out = builder.build_float_trunc(o, f32t, "to_out").unwrap();
+    // The tick end: renormalise `x_phase` (Pd's tabfudge), then the next sample starts a new tick.
+    let tick1 = builder
+        .build_int_add(tick, i32t.const_int(1, false), "to_tick1")
+        .unwrap();
+    let end = builder
+        .build_int_compare(I::EQ, tick1, i32t.const_int(64, false), "to_end")
+        .unwrap();
+    let uf = UNITBIT32 * fnp;
+    let y = fadd(f64t.const_float((fnp - 1.0) * UNITBIT32), dph1, "to_y");
+    let yb = builder
+        .build_and(
+            f64_bits(builder, i64t, y, "to_yb0"),
+            i64t.const_int(0xffff_ffff, false),
+            "to_ylo",
+        )
+        .unwrap();
+    let yb = builder
+        .build_or(
+            yb,
+            i64t.const_int(uf.to_bits() & 0xffff_ffff_0000_0000, false),
+            "to_yb",
+        )
+        .unwrap();
+    let xn = fsub(
+        bits_f64(builder, f64t, yb, "to_yd"),
+        f64t.const_float(uf),
+        "to_xn0",
+    );
+    let xn = fmul(
+        xn,
+        ext(f32t.const_float((1.0 / fnp) as f32 as f64), "to_finv"),
+        "to_xn",
+    );
+    let xph1 = builder
+        .build_select(end, xn, xph, "to_xph1")
+        .unwrap()
+        .into_float_value();
+    store_f64(builder, xphp, xph1);
+    store_f64(builder, dphp, dph1);
+    let tick2 = builder
+        .build_select(end, i32t.const_zero(), tick1, "to_tick2")
+        .unwrap()
+        .into_int_value();
+    builder.build_store(tickp, tick2).unwrap();
+    out
+}
+
+/// Cycle 148 (w1-tabosc): the scalar model of d_osc.c's `tabosc4_tilde_perform` as libpd.a computes it, for the unit
+/// tests: one tick of 64 frequency samples over table `data`, `x_conv` = `1.0f / sr`, the phase `xph` (Pd's
+/// `x_phase`, updated).
+#[cfg(test)]
+pub(in crate::slice0) fn tabosc_ref_tick(
+    data: &[f32],
+    xconv: f32,
+    xph: &mut f64,
+    input: &[f32; 64],
+) -> [f32; 64] {
+    let mut out = [0.0f32; 64];
+    let Some(np) = tabosc_npoints(data.len()) else {
+        return out;
+    };
+    let fnp = np as f32;
+    let mask = (fnp - 1.0) as i32;
+    let conv = fnp * xconv;
+    let mut dphase = fnp as f64 * *xph + UNITBIT32;
+    for (k, o) in out.iter_mut().enumerate() {
+        let bits = dphase.to_bits();
+        let idx = ((bits >> 32) as i32 & mask) as usize;
+        let frac =
+            (f64::from_bits((bits & 0xffff_ffff) | 0x4138_0000_0000_0000) - UNITBIT32) as f32;
+        dphase += (input[k] * conv) as f64;
+        let (a, b, c, d) = (data[idx], data[idx + 1], data[idx + 2], data[idx + 3]);
+        let cmb = c - b;
+        let t = ((a - d) + cmb * 3.0) * frac - (a + a) + (b * 3.0 - d);
+        let kk = (1.0 - frac as f64) * f64::from_bits(0x3fc5_5555_a000_0000);
+        *o = (((t as f64) * kk + cmb as f64) * frac as f64 + b as f64) as f32;
+    }
+    let uf = UNITBIT32 * fnp as f64;
+    let y = (fnp as f64 - 1.0) * UNITBIT32 + dphase;
+    let yb = (y.to_bits() & 0xffff_ffff) | (uf.to_bits() & 0xffff_ffff_0000_0000);
+    *xph = (f64::from_bits(yb) - uf) * ((1.0 / fnp as f64) as f32 as f64);
+    out
 }

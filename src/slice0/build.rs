@@ -291,6 +291,8 @@ fn build_graph_module<'ctx>(
     let cyc = crate::control::expand_lop_controls(&cyc);
     // Cycle 59 (B67, B65 e): a control-only inlet of a VANILLA signal binop gets pd2hv's `var` too.
     let cyc = crate::control::insert_binop_vars(&cyc);
+    // Cycle 148 (w1-tabosc): a pd-mode `tabosc4~`'s message-only frequency inlet gets its Pd scalar as a `sig~ 0`.
+    let cyc = super::eval::tabsig::tabosc_scalar_inlets(&cyc);
     let desugared = crate::control::desugar_gui(&cyc);
     let patch = &desugared;
     let m = build_graph_module_inner(ctx, name, patch, noise_seeds, abi, max_sr)?;
@@ -1810,6 +1812,52 @@ fn build_graph_module_inner<'ctx>(
                         .unwrap();
                     FilterInstance {
                         kind: FilterKind::PdFexpr,
+                        ym_ptr: base,
+                        k: None,
+                        b: zero,
+                        x1_ptr: None,
+                        g: None,
+                        bq: None,
+                        vc: None,
+                    }
+                }
+                FilterKind::PdTabOsc => {
+                    // Cycle 148 (w1-tabosc): Pd's tabosc4~ (eval/tabsig.rs TABOSC_*): `x_phase` 0 (pd_new zeroes the
+                    // object), tick index 0, then `x_conv = 1.0f / sr` (tabosc4_tilde_dsp's divss).
+                    let base = st.alloc_array(
+                        &builder,
+                        i32t,
+                        &format!("pdtabosc{}_st", i),
+                        tabsig::TABOSC_WORDS,
+                    );
+                    builder
+                        .build_memset(
+                            base,
+                            4,
+                            module.get_context().i8_type().const_zero(),
+                            i32t.const_int(tabsig::TABOSC_WORDS as u64 * CTX_SLOT_BYTES, false),
+                        )
+                        .unwrap();
+                    let sr_f = builder
+                        .build_float_trunc(sr, f32t, &format!("pdtabosc{}_srf", i))
+                        .unwrap();
+                    let conv = builder
+                        .build_float_div(
+                            f32t.const_float(1.0),
+                            sr_f,
+                            &format!("pdtabosc{}_conv", i),
+                        )
+                        .unwrap();
+                    let cp = tabsig::tabw_word(
+                        &builder,
+                        i32t,
+                        base,
+                        i32t.const_int(tabsig::TABOSC_CONV as u64, false),
+                        &format!("pdtabosc{}_convp", i),
+                    );
+                    builder.build_store(cp, conv).unwrap();
+                    FilterInstance {
+                        kind: FilterKind::PdTabOsc,
                         ym_ptr: base,
                         k: None,
                         b: zero,

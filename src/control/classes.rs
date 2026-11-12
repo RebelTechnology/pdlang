@@ -678,8 +678,12 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
         // table; slice0 checks the table where the walk reaches the reader (eval/tabsig.rs `pd_table`). An unreached
         // reader computes nothing Pd outputs. hvcc mode keeps the class refused.
         // Cycle 147 (w2-tabwrite): `tabwrite~` too; slice0 checks the writer and its table (eval/tabsig.rs).
+        // Cycle 148 (w1-tabosc): `tabosc4~` too (eval/tabsig.rs `pd_tabosc`).
         if n.kind == NodeKind::Object
-            && matches!(n.name.as_str(), "tabread~" | "tabread4~" | "tabwrite~")
+            && matches!(
+                n.name.as_str(),
+                "tabread~" | "tabread4~" | "tabwrite~" | "tabosc4~"
+            )
             && patch.compat.follows_pd()
         {
             continue;

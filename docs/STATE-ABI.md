@@ -377,9 +377,9 @@ file order, then `table` objects in node order); every earlier patch keeps its l
   record order, as pd2hv does.
 * **Run time.** Nothing reads or writes these words after `pdlang_init` yet: every `tabread` / `tabwrite` reachable
   from the static or timed schedule is FOLDED at compile time on a copy of the same contents (its reads become
-  print atoms), and a table reached from the run-time queue (`metro`) or by a signal object (`tabwrite~`, `tabosc4~`,
-  `tabplay~`, and `tabread~` / `tabread4~` in hvcc mode) is refused. In libpd / pdlang mode a read-only table (nothing
-  in the patch writes, loads or sends to it) is read by `tabread~` / `tabread4~` from a private constant copy of the
+  print atoms), and a table reached from the run-time queue (`metro`) or by a signal object (`tabwrite~`,
+  `tabplay~`, and `tabread~` / `tabread4~` / `tabosc4~` in hvcc mode) is refused. In libpd / pdlang mode a read-only table (nothing
+  in the patch writes, loads or sends to it) is read by `tabread~` / `tabread4~` / `tabosc4~` from a private constant copy of the
   table as vanilla Pd sizes it (`slice0/eval/tabsig.rs`), not from these words. So the ctx copy is hvcc's state at
   `hv_<name>_new` (before the loadbang), not after the compile-time writes. There is no host API (`hv_table_get` /
   `@hv_table` accessors) this cycle.
@@ -399,6 +399,15 @@ file order, then `table` objects in node order); every earlier patch keeps its l
   1 `start` / `bang`, 2 `stop`), both 0 at init; a tick's last message wins, and the signal side sets
   `phase = onset > 0 ? trunc(onset) : 0` (start) or MAX_PHASE (stop) and clears the command. A writer that takes no
   message never records: its table stays read-only (the constant copy, no slot).
+* **Cycle 148 (w1-tabosc, additive): `tabosc4~` in libpd / pdlang mode.** Each `tabosc4~` gets one filter slot
+  (`FilterKind::PdTabOsc`, keyed by its node, allocated with the other filter slots) of 6 4-byte words
+  (`slice0/eval/tabsig.rs` `TABOSC_*`): words 0-1 Pd's `x_phase` (f64, init 0: `pd_new` zeroes the object), words 2-3
+  the running `dphase` of the tick (f64, recomputed from `x_phase` at each tick start, init 0), word 4 the sample's
+  index in Pd's 64-sample tick (i32, init 0), word 5 `x_conv` (f32, `1.0f / sr`, set by `pdlang_init` as
+  `tabosc4_tilde_dsp` does). After a tick's last sample `x_phase` is renormalised as d_osc.c does. A read-only table is
+  read from its private constant copy, a table a message-driven `tabwrite~` writes (readers first) from words 130- of
+  the writer's `PdTab` slot. f64 words are accessed with `align 4`. Render ABI: the same words in an entry-block
+  alloca. No queue cells: the phase inlet and `set` are refused.
 * **Unused tables.** A patch whose `table` objects nothing reads or writes (hvcc's test-table: one `table hello
   256`) gets no slot: nothing could observe it, and every such earlier patch keeps its bytes.
 * **Delay tables.** A `table del-NAME` the delay-line plan owns (a bare vd~ table, cycle 33) keeps its delay-line

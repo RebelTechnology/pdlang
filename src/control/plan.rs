@@ -539,9 +539,13 @@ impl ControlPlan {
             }
             // Cycle 146 (w2-tabsig, D5 step 2b): in libpd / pdlang mode a `tabread~` / `tabread4~` is a signal object
             // slice0 lowers (or refuses with its cause, slice0/eval/tabsig.rs); hvcc mode keeps its text.
+            // Cycle 148 (w1-tabosc): `tabosc4~` too.
             if patch.compat.follows_pd()
                 && n.kind == NodeKind::Object
-                && matches!(n.name.as_str(), "tabread~" | "tabread4~" | "tabwrite~")
+                && matches!(
+                    n.name.as_str(),
+                    "tabread~" | "tabread4~" | "tabwrite~" | "tabosc4~"
+                )
             {
                 continue;
             }
@@ -682,6 +686,11 @@ impl ControlPlan {
                     "control: message edge from `{}` (node {}) into `vcf~` (node {}) inlet 2: {}",
                     s.name, s.index, d.index, VCF_Q_STATIC_REFUSAL
                 ));
+            } else if d.name == "tabosc4~" && patch.compat.follows_pd() {
+                // Cycle 148 (w1-tabosc): in libpd / pdlang mode slice0 names why a message into `tabosc4~` (its
+                // phase inlet, a `set`) is not lowered (eval/tabsig.rs `pd_tabosc`); a float frequency arrives here
+                // through its inserted `sig~` (`tabosc_scalar_inlets`).
+                continue;
             } else if is_signal_obj(d) && d.name != "line~" && d.name != "phasor~" {
                 // Cycle 90 (quotes90 CY09): a message into a signal binop inlet that ALSO has a signal connection is the
                 // shape hvcc rejects ("A binary operator cannot have both a signal and control connection to the same

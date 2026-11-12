@@ -322,6 +322,9 @@ pub(super) fn eval_node<'ctx>(
                 }
                 FilterKind::PdFexpr => unreachable!("fexpr~ slots are lowered by Signal::Fexpr"),
                 FilterKind::PdTab => unreachable!("table slots are read by Signal::TabRead"),
+                FilterKind::PdTabOsc => {
+                    unreachable!("tabosc4~ slots are lowered by Signal::TabOsc")
+                }
                 FilterKind::PdLop | FilterKind::PdHip => {
                     unreachable!("pd lop~ is lowered above; pd hip~ by Signal::HipGain")
                 }
@@ -931,6 +934,22 @@ pub(super) fn eval_node<'ctx>(
                 )
             });
             tabsig::tabsig_sample(module, builder, f32t, i32t, t, xv, ov, buf)
+        }
+        Signal::TabOsc(_, slot, t, freq) => {
+            // Cycle 148 (w1-tabosc, D5 step 2b): Pd's tabosc4~ (eval/tabsig.rs `tabosc_sample`).
+            let fv = eval_node(
+                freq, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+            );
+            let buf = t.slot.map(|s| {
+                tabsig::tabw_word(
+                    builder,
+                    i32t,
+                    lops[s].ym_ptr,
+                    i32t.const_int(tabsig::TABW_BUF as u64, false),
+                    "to_buf",
+                )
+            });
+            tabsig::tabosc_sample(module, builder, f32t, i32t, t, lops[*slot].ym_ptr, fv, buf)
         }
         Signal::Atan2(_, left, right) => {
             // Cycle 57: hvcc __hv_atan2_f NONE = atan2f(bIn0, bIn1), the target libm's.
@@ -1619,6 +1638,8 @@ pub(super) mod tabsig;
 pub(super) use tabsig::TabSig;
 pub(super) use tabsig::TabW;
 
+#[cfg(test)]
+mod tabosc_cycle148_tests;
 #[cfg(test)]
 mod tabsig_cycle146_tests;
 #[cfg(test)]
