@@ -1935,6 +1935,21 @@ pub(super) fn resolve_edge(
         // buffer, and every message through a let, is refused before lowering
         // (`control::check_sig_subpatch`).
         n if (n == pdparse::SIG_LET_IN || n == pdparse::SIG_LET_OUT) && edge.src_outlet == 0 => {
+            // Cycle 155 (w1-switch, D5): an `outlet~` of a `switch~` canvas is that canvas's gate (slice0::switch).
+            if n == pdparse::SIG_LET_OUT {
+                if let Some(flag) = patch.switched.get(&(src.index / pdparse::SUB_BASE)) {
+                    let spec = super::switch::gate_spec(
+                        patch,
+                        src.index / pdparse::SUB_BASE,
+                        *flag,
+                        oscs_order,
+                        lops_order,
+                        noises_order,
+                        srp,
+                    )?;
+                    return Ok(Signal::Gate(src.index, Box::new(spec)));
+                }
+            }
             resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)
         }
         other => Err(format!(

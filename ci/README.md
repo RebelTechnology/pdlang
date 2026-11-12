@@ -101,6 +101,10 @@ ci/run.sh vanobj-pd
                     #   their print trace in both pd modes: loadbang / metro / host-receive chains, one name across
                     #   sub-patches and abstractions, `$0-` names, `v`, a bang before any set, `[s]` and `;` sets in
                     #   Pd's bind order, lists; hvcc mode keeps its refusal (no row)
+                    # cycle 155 (w1-switch): also the p155 `switch~` probes (harness/evidence/switch-cycle155/probes;
+                    #   VANOBJ_PD_PROBES is now a space-separated list of dirs, at least 8 rows per prefix p154 / p155):
+                    #   off at load, on from loadbang, on / off from a metro, a host `[r]` and a sub-patch `inlet`, a
+                    #   bang while off, two abstraction instances, two outlet~s, the root canvas; a count line per prefix
 ```
 
 Compat modes (cycle 112, D1; rule D112): pdlang's default is `-fcompat=pdlang`. Every leg that compares pdlang

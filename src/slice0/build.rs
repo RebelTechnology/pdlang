@@ -262,6 +262,8 @@ fn build_graph_module<'ctx>(
     // without one is unchanged.
     // Cycle 86 (B78): `else/knob` is the same libs/else abstraction as `knob` (renamed first).
     let ek = crate::control::else_knob_as_knob(patch);
+    // Cycle 155 (w1-switch, D5): libpd / pdlang mode check every `switch~` and make it a hidden `sig~` (slice0::switch).
+    let ek = super::switch::lower_switches(&ek)?;
     let hvi = crate::control::lower_hv_init(&ek)?;
     // Cycle 92 (B84 (f), quotes92 BN17-BN22): hvcc's hv2ir rejects a connection into / out of a let a cyclone bitwise
     // abstraction does not have; checked before the message-edge drop below.
@@ -533,6 +535,16 @@ fn build_graph_module_inner<'ctx>(
         }
         (sig_l, sig_r)
     };
+    // Cycle 155 (w1-switch, D5): a root-canvas `switch~` gates both output channels (slice0::switch).
+    let (sig_l, sig_r) = super::switch::gate_root(
+        patch,
+        sig_l,
+        sig_r,
+        &mut oscs_order,
+        &mut lops_order,
+        &mut noises_order,
+        &srp,
+    )?;
     // The input of every interned one-sample var's s~ (resolved AFTER the dac~
     // trees, so prior patches' slot order is unchanged; resolving a var input
     // may intern further vars, hence the index loop).

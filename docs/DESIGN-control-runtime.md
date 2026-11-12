@@ -2379,3 +2379,66 @@ How pdlang lowers it (hvcc mode keeps its refusal: hvcc has no `value`):
 
 Evidence: `harness/evidence/value-cycle154/RESULTS.md` (the p154 probes vs libpd, the `vanobj-pd` leg of `full`, its
 mutant, the unit tests `src/control/value_cycle154_tests.rs`).
+
+## 48. Vanilla Pd's `switch~` without reblocking in libpd / pdlang mode (cycle 155, D5 / B-OP10 step 2)
+
+Pd 0.56-5's rule (pure-data f009fd8d, the archive of `docs/TOOLCHAIN.md`, sha256 checked):
+
+- `switch~` is `block~`'s class made by `switch_new` with `x_switched = 1`, `x_switchon = 0` (`src/d_ugen.c:254-261`):
+  its canvas starts switched OFF. `block_float` (`:263-274`) sets `x_switchon = (f != 0)`; a list reaches it through
+  `obj_list` (its first atom), as a float into a `sig~` does.
+- `ugen_done_graph` (`:1063`, `:1100-1174`): a second `block~` / `switch~` in one canvas is Pd's "conflicting block~ and/or
+  switch~ objects in same window" (`:1106-1108`); a canvas reblocks when its block size, overlap or resampling differs
+  from its parent's (`:1155-1158`), and a TOPLEVEL always counts as reblocked (`! parent_context`), with period and
+  frequency 1. A switched or reblocked canvas gets `block_prolog` before its objects and `block_epilog` after them
+  (`:1276-1278`, `:1333-1334`).
+- `block_prolog` (`:301-321`): while off, it jumps past the canvas's code (`w + x_blocklength`), so none of its objects
+  (nor any sub-canvas inside it) runs and their state does not advance. Not reblocked, `block_epilog` (`:323-338`) jumps
+  over the outlet epilog while on; the epilog of a switched, not reblocked `outlet~` is `dsp_add_zero` on the parent's
+  signal (`src/g_io.c:667-676`), so it runs only while off: the canvas's `outlet~`s give zeros. While on, `outlet~`
+  copies the canvas's signal out (`voutlet_dsp`, `x_justcopyout`, `g_io.c:527`, `:587-589`); an `inlet~` borrows the
+  parent's signal (`vinlet_dsp`, `:177-181`). On the root canvas the skipped code includes `dac~`, so nothing is added
+  to Pd's output.
+- `block_bang` (`:276-296`): a bang while off, with DSP running, runs the canvas's code ONCE, at once, from the
+  ugen after the prolog (`x_chainonset`, `:1278-1279`; `dsp_add` leaves the next routine's slot at `size - 1`, `:365-386`)
+  until `block_epilog` returns 0 (`x_return`); a bang while on, or with no DSP chain, only posts an error. During a
+  patch's load the chain is freed (`glob_evalfile` suspends DSP around `pd_doloadbang`, `g_canvas.c:2277-2289`;
+  `canvas_suspend_dsp` -> `ugen_stop`, `d_ugen.c:691-696`), so a loadbang's bang does nothing. A bang's outputs are
+  zeroed again at the next tick (the epilog); libpd clears its output buffer before each `sched_tick`
+  (`z_libpd.c:181-195`), so a root-canvas `dac~` sum made by a host bang is lost and one made in a clock callback
+  (`sched_tick`, `m_sched.c:365-389`) is heard.
+- `set` (`block_set`, `d_ugen.c:169-221`) reblocks.
+
+How pdlang lowers it (`src/slice0/switch.rs`; hvcc mode keeps its B50 refusal: hvcc has no `switch~`):
+
+1. **Checks, then a hidden `sig~`** (`lower_switches`, the first step of `slice0::build_graph_module`). Each `switch~`
+   is checked (refusals below) and becomes a `sig~` with no argument, its incoming control edges kept: its cell is 0
+   (off) at load and every control route that sets a `sig~` (the static loadbang schedule, the run-time queue, a host
+   receive) sets it with Pd's timing for a `sig~` (`block_float` and `sig~` both act at the next DSP tick): the start
+   of the tick holding the message in libpd mode; in pdlang mode a host message at its own sample (`sample-clock`,
+   `docs/DESIGN-compat.md`). `Patch::switched` maps the canvas id to the node.
+2. **The gate** (`Signal::Gate`, `slice0::switch::gate_spec` / `gate_root`): the resolver makes each signal `outlet~`
+   of a switched canvas (and, on the root canvas, `dac~`'s two channels) a gate over the canvas's exits: every
+   `outlet~`'s signal, the hidden `sig~`, the parent's signals into its `inlet~`s. `eval_node` lowers the flag and the
+   inputs, then all exits in one branch taken while the flag is non-zero, each a phi with 0.0 (a node two `outlet~`s
+   share advances once); the canvas's own nodes leave the memo. A switched-off canvas therefore outputs zeros and its
+   kernels' state stays where it was. The flag is a load of the `sig~` cell each sample, which LLVM can keep out of
+   the run.
+3. **A bang** is ignored by the hidden `sig~` (a float only). That equals Pd only where the bang cannot be seen, so a
+   source that may send one is accepted only (`bang_safe`) when the canvas holds no state (`osc~` `phasor~` `noise~`)
+   and is not the root, or on a stateless root canvas when only the host sends it (an `[r]` whose name no other box
+   mentions). A float-only source is accepted everywhere: a message box of one number, `f` / `int` / `tgl` / a control
+   binop's outlet 0, a `trigger` `f` outlet, and `loadbang` (its bang comes during load).
+4. **Refused**, control layer first, each text naming `switch~`: reblocking arguments (a block size other than 0 / 64,
+   an overlap other than 0 / 1, resampling, an offset, a symbol; `SWITCH_ARGS_REFUSAL`, backlog B112 (c)); a `set`
+   message box into it (`SWITCH_SET_REFUSAL`); two `block~` / `switch~` in one canvas (`SWITCH_TWO_REFUSAL`); a
+   `switch~` canvas inside another (`SWITCH_NESTED_REFUSAL`); any signal class inside a switched canvas (or its
+   sub-canvases) other than `osc~` `phasor~` `noise~` `sig~` `*~` `+~` `-~` `/~` `max~` `min~`, the signal lets and, on
+   the root canvas, `dac~` (`SWITCH_CLASS_REFUSAL`: e.g. `s~` / `throw~` / `delwrite~` / `tabwrite~` read from
+   outside, `snapshot~` / `env~` / `threshold~`, `print~`, filters and `line~`, whose kernels run outside the gate); a
+   control message into an `osc~` / `phasor~` / `noise~` there (`SWITCH_MSG_REFUSAL`: its kernel runs before the gate);
+   a source that may bang a stateful canvas's `switch~` (`SWITCH_BANG_REFUSAL`). Control objects inside a switched
+   canvas run as in Pd (switching affects DSP only).
+
+Evidence: `harness/evidence/switch-cycle155/RESULTS.md` (the p155 probes vs libpd, the `vanobj-pd` leg of `full`, the
+always-on mutant, the unit tests `src/slice0/switch_cycle155_tests.rs`).

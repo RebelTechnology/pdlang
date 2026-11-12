@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 judge's rulings and `harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 154
+Last updated: cycle 155
 
 ## Legend
 
@@ -74,6 +74,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `tabwrite~` | table write (message-driven, readers first in Pd's DSP order) | subset | pd only | pd only |
 | `tabosc4~` | wavetable oscillator (a table of 2^k + 3 points) | subset | pd only | pd only |
 | `tabplay~` | table playback (message-driven, readers first in Pd's DSP order) | subset | pd only | pd only |
+| `switch~` | canvas DSP on / off (no reblocking) | subset | pd only | pd only |
 | `expr~` | signal expression | subset | trace | trace |
 | `fexpr~` | signal expression with history | subset | pd only | pd only |
 | `lorenz~` | Lorenz attractor (OWL fork) | none | — | — |
@@ -305,12 +306,14 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A timed-plan patch (`snapshot~` / `threshold~`): each `del` / `metro` / `pipe` event at the start of the tick holding its time | PASS |
 | `value` `v` as Pd's x_connective.c: one float per name (sub-patches, abstractions, `$0`), 0 first; `s` / `;` set it in bind order | PASS |
 | `value` `v` in libpd / pdlang mode: no name (rename inlet), `send`, a symbol, a name that is not one plain symbol | refused |
+| `switch~` as Pd's d_ugen.c: off at load, a float at a tick start, off = zero `outlet~`s and no state advance; sub-patch, abstraction, root | PASS |
+| `switch~` in libpd / pdlang mode: reblocking, `set`, two per canvas, nested, an unmodelled class or message inside, a bang into state | refused |
 
 ## Rollup
 
 | Metric | Count |
 |---|---|
-| Signal objects whose Parser cell is not `none` | 84 of 86 listed |
+| Signal objects whose Parser cell is not `none` | 85 of 87 listed |
 | Signal objects `inf` on native and wasm | 58 |
 | Signal objects with a `FAIL` cell | 0 |
 | Control objects whose Parser cell is not `none` | 104 of 106 listed |
