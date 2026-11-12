@@ -2342,3 +2342,40 @@ unchanged (C3): `pd = None` takes every hvcc path as before, and every hvcc pool
 6. **Limits.** The rules that prove <= 8 only (Rule R, the cycle-48 timing bound, Rule T) are unchanged and give at
    most 8 in pd mode too. The pipe's pool is unrolled in every `Clear` / `Sched` / `Flush` site, so code grows with the
    pool (64 at most). The bound needs the declared host ranges (Rule I's host contract, section 44).
+
+## 47. Vanilla Pd's `value` / `v` in libpd / pdlang mode (cycle 154, D5 / B-OP10 step 1)
+
+Pd 0.56-5's rule (pure-data f009fd8d `src/x_connective.c:1572-1708`): every `value <name>` box points at ONE float per
+name, the `vcommon` that `value_get` creates at 0 for the name's first box and `pd_bind`s to the name. A float sets it
+(`value_float`, no output), a bang outputs it (`value_bang`); a list goes through `pd_defaultlist` (no atom = bang, one
+float = float) and a longer one through `obj_list`, which gives atoms 2.. to the box's extra inlets (a named box has
+none) and its first atom to the float method. A float sent to the name (`[s]`, a `;` part, a host message) reaches the
+`vcommon`'s float method among the name's receivers, newest binding first; any other message to the name is Pd's "no
+method" post and changes nothing.
+
+How pdlang lowers it (hvcc mode keeps its refusal: hvcc has no `value`):
+
+1. **Route.** A libpd / pdlang-mode patch with a `value` / `v` box goes to the run-time queue on every control route
+   (`ControlPlan::build_on_stack`, beside the message-driven table objects; `tabw_queue_plan`), after each box's shape
+   check (`pd_value_shape_refusal`). A message into a signal object that the queue does not lower is refused with
+   `PD_VALUE_COUPLING_REFUSAL`.
+2. **One cell per name.** The queue (`QSim::send_inner`, qsim.rs) keys the cell on the NAME: it is the cell of the
+   name's first-created box (`pd_value_cell_node`, lowest `pd_bind_serial`), 0 at creation. `$0-` names are already
+   per instance (pdtree substitutes `$0`), so two abstraction instances get two cells and two boxes of one plain name
+   in any sub-patch or abstraction share one. A bang is a `Load` and an outlet-0 float; a float (or a list's first
+   float) is a `Store` with no output.
+3. **The name's binding** (`lower_pd_values`, desugar.rs, the last step of `desugar_gui` in the pd modes). For every
+   name that an in-patch `[s <name>]` / `[send <name>]` sends to (a `;` part is one after `lower_pd_sends`), a generated
+   `[r <name>]` feeds a `@pd vcommon <name>` node; the receive carries desugar_gui's body tag naming the first box, so
+   `pd_bind_serial` binds it where Pd creates the `vcommon` and the bus calls it in Pd's newest-first order among the
+   name's other receivers (probe p154g: a receive created after the first box reads the old value, one created before
+   reads the new one). The `vcommon` stores a float or a one-float list and does nothing for any other message. A
+   name with no in-patch sender gets no receive, so no host receiver is added for it (a host can still set the value
+   through any user `[r <name>]` -> `value <name>` chain).
+4. **Refused** (each text names `value`): a box with no name (Pd's renaming right inlet, `value_symbol2`;
+   `PD_VALUE_RENAME_REFUSAL`), arguments that are not one plain symbol name (`PD_VALUE_ARGS_REFUSAL`), a connection into
+   a named box's inlet 1 (`PD_VALUE_INLET_REFUSAL`), a `send` message (`PD_VALUE_SEND_REFUSAL`) and a symbol or any
+   other selector, `symbol2` included (`PD_VALUE_SYMBOL_REFUSAL`).
+
+Evidence: `harness/evidence/value-cycle154/RESULTS.md` (the p154 probes vs libpd, the `vanobj-pd` leg of `full`, its
+mutant, the unit tests `src/control/value_cycle154_tests.rs`).
