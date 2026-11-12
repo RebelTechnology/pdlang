@@ -585,9 +585,16 @@ fn pd_dsp_order_with(patch: &Patch, tab: bool) -> Option<Vec<usize>> {
     }
     let name_of = |i: usize| patch.node(i).map(|n| n.name.as_str()).unwrap_or("");
     let is_dsp = |i: usize| name_of(i).ends_with('~');
+    // Cycle 152 (w1-taboscwritten): the `sig~ 0` pdlang puts in front of a message-driven `tabosc4~` frequency inlet
+    // is no Pd object (as in the delay order above): its edge is dropped and it is no object, so the `tabosc4~` is a
+    // source of the sort at its own place, as Pd's `CLASS_MAINSIGNALIN` scalar inlet makes it.
+    let scalar = super::eval::tabsig::tabosc_scalar_sigs(patch);
     // signal edges, in file order
     let mut sig_edges = Vec::new();
     for e in &patch.edges {
+        if scalar.contains(&e.src_node) || scalar.contains(&e.dst_node) {
+            continue;
+        }
         let s = name_of(e.src_node);
         if !s.ends_with('~') || ctl_outlet(s, e.src_outlet) {
             continue;
@@ -609,7 +616,11 @@ fn pd_dsp_order_with(patch: &Patch, tab: bool) -> Option<Vec<usize>> {
     let mut objs: Vec<usize> = patch
         .nodes
         .iter()
-        .filter(|n| n.kind == pdparse::NodeKind::Object && n.name.ends_with('~'))
+        .filter(|n| {
+            n.kind == pdparse::NodeKind::Object
+                && n.name.ends_with('~')
+                && !scalar.contains(&n.index)
+        })
         .map(|n| n.index)
         .collect();
     objs.sort_unstable();
@@ -638,6 +649,8 @@ fn pd_dsp_order_nested(patch: &Patch, tab: bool) -> Option<Vec<usize>> {
     let is_dsp = |i: usize| name_of(i).ends_with('~') || is_let(i);
     let canvas = |i: usize| i / pdparse::SUB_BASE;
     let known = |k: usize| k == 0 || patch.canvases.contains_key(&k);
+    // Cycle 152 (w1-taboscwritten): the inserted `sig~ 0` of a message-driven `tabosc4~` is no Pd object (flat sort).
+    let scalar = super::eval::tabsig::tabosc_scalar_sigs(patch);
     // child canvas id per box node, and the boxes of each canvas
     let mut box_of: HashMap<usize, usize> = HashMap::new();
     for (&k, &(p, ord)) in &patch.canvases {
@@ -662,6 +675,7 @@ fn pd_dsp_order_nested(patch: &Patch, tab: bool) -> Option<Vec<usize>> {
         .nodes
         .iter()
         .filter(|n| n.kind == pdparse::NodeKind::Object && is_dsp(n.index))
+        .filter(|n| !scalar.contains(&n.index))
         .map(|n| n.index)
         .collect();
     if dsp_objs.iter().any(|&i| !known(canvas(i))) {
@@ -670,6 +684,9 @@ fn pd_dsp_order_nested(patch: &Patch, tab: bool) -> Option<Vec<usize>> {
     // signal edges, in file order
     let mut sig_edges: Vec<&pdparse::Edge> = Vec::new();
     for e in &patch.edges {
+        if scalar.contains(&e.src_node) || scalar.contains(&e.dst_node) {
+            continue;
+        }
         let s = name_of(e.src_node);
         let let_src = is_let(e.src_node);
         if !let_src && (!s.ends_with('~') || ctl_outlet(s, e.src_outlet)) {
