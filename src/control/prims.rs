@@ -1110,8 +1110,8 @@ fn pd_array_data(
                 continue;
             }
             return Err(tref(format!(
-                "`{}` (node {}) writes it at run time (a run-time `array {}` over a written table is not built yet, \
-                 B88)",
+                "`{}` (node {}) may write it (a run-time `array {}` over a table written at run time is not built \
+                 yet, B88)",
                 pd_writer_label(m),
                 m.index,
                 pd_array_sub_name(reader)
