@@ -615,12 +615,15 @@ fn drop_plain_inlet_messages_hvcc(patch: &Patch) -> (Patch, Vec<String>) {
 /// An inlet with NO connection is left alone (pdlang still refuses it), as is every vanilla
 /// binop (`*~` ...: not this task's scope). A patch without such an inlet is returned unchanged.
 pub fn insert_cyclone_cmp_vars(patch: &Patch) -> Patch {
-    // A `snapshot~` / `threshold~` / `env~` outlet is a CONTROL outlet (`-->` in pd2hv).
-    let sig_src = |i: usize| {
+    // A `snapshot~` / `threshold~` / `env~` outlet is a CONTROL outlet (`-->` in pd2hv). Cycle 150 (w1-tabplaydone):
+    // so is a pd-mode `tabplay~`'s right (done) outlet.
+    let sig_src = |e: &Edge| {
         patch
-            .node(i)
+            .node(e.src_node)
             .map(|n| {
-                is_signal_obj(n) && !matches!(n.name.as_str(), "snapshot~" | "threshold~" | "env~")
+                is_signal_obj(n)
+                    && !matches!(n.name.as_str(), "snapshot~" | "threshold~" | "env~")
+                    && !(patch.compat.follows_pd() && super::pd_ctl_outlet(n, e.src_outlet))
             })
             .unwrap_or(false)
     };
@@ -638,7 +641,7 @@ pub fn insert_cyclone_cmp_vars(patch: &Patch) -> Patch {
                 .iter()
                 .filter(|e| e.dst_node == n.index && e.dst_inlet == inlet)
                 .collect();
-            if !ins.is_empty() && ins.iter().all(|e| !sig_src(e.src_node)) {
+            if !ins.is_empty() && ins.iter().all(|e| !sig_src(e)) {
                 todo.push((n.index, inlet));
             }
         }

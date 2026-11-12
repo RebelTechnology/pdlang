@@ -65,6 +65,8 @@ pub(super) struct QSim<'a> {
     pub(super) thr_cell: HashMap<usize, u32>,
     /// Cycle 115: the pd-mode threshold~ plan entries built with this sim (pass 0's are the plan's).
     pub(super) thr_plan: Vec<super::queue::QThr>,
+    /// Cycle 150 (w1-tabplaydone): the done-connected pd-mode tabplay~ plan entries built with this sim.
+    pub(super) tabpd_plan: Vec<super::queue::QTabDone>,
     /// Cycle 68 (w1-fm4, Rule D): queue-driven `lop~` / `hip~` -> its first cell (gain, b, fc).
     pub(super) lop_cell: HashMap<usize, u32>,
     /// Cycle 68 (w1-fm4, Rule E): an `osc~` whose phase the queue sets -> its first cell (bits, flag).

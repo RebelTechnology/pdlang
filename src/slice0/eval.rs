@@ -1660,6 +1660,8 @@ mod tabosc_cycle148_tests;
 #[cfg(test)]
 mod tabplay_cycle149_tests;
 #[cfg(test)]
+mod tabplaydone_cycle150_tests;
+#[cfg(test)]
 mod tabsig_cycle146_tests;
 #[cfg(test)]
 mod tabwrite_cycle147_tests;

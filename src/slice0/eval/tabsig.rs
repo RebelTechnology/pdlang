@@ -1122,6 +1122,58 @@ pub(in crate::slice0) fn tabosc_npoints(p: usize) -> Option<u32> {
     (n == 1i64 << ilog2(n)).then_some(n as u32)
 }
 
+/// Cycle 150 (w1-tabplaydone): the `sig~` nodes [`tabosc_scalar_inlets`] inserted: a `sig~ 0` whose one outgoing
+/// edge goes into a pd-mode `tabosc4~`'s inlet 0, fed by control edges only, and whose index is above every other
+/// node's (the insertion appends them). A user's own `sig~ 0` in that place that is also the newest node of the whole
+/// patch is taken as inserted too (not measured).
+pub(in crate::slice0) fn tabosc_scalar_sigs(patch: &Patch) -> Vec<usize> {
+    if !patch.compat.follows_pd() {
+        return Vec::new();
+    }
+    let cand: Vec<usize> = patch
+        .nodes
+        .iter()
+        .filter(|n| {
+            n.kind == NodeKind::Object
+                && n.name == "sig~"
+                && matches!(n.args.as_slice(), [Arg::Num(v)] if *v == 0.0)
+        })
+        .filter(|n| {
+            let outs: Vec<&pdparse::Edge> = patch
+                .edges
+                .iter()
+                .filter(|e| e.src_node == n.index)
+                .collect();
+            outs.len() == 1
+                && outs[0].dst_inlet == 0
+                && patch
+                    .node(outs[0].dst_node)
+                    .map(|d| d.name == "tabosc4~")
+                    .unwrap_or(false)
+                && patch
+                    .edges
+                    .iter()
+                    .filter(|e| e.dst_node == n.index)
+                    .all(|e| {
+                        patch
+                            .node(e.src_node)
+                            .map(crate::control::tabw_ctl_src)
+                            .unwrap_or(false)
+                    })
+        })
+        .map(|n| n.index)
+        .collect();
+    let top = patch
+        .nodes
+        .iter()
+        .filter(|n| !cand.contains(&n.index))
+        .map(|n| n.index)
+        .max();
+    cand.into_iter()
+        .filter(|i| top.map(|t| *i > t).unwrap_or(true))
+        .collect()
+}
+
 /// Cycle 148 (w1-tabosc): the frequency inlet's Pd scalar (`CLASS_MAINSIGNALIN`, `x_f` = 0). A pd-mode `tabosc4~`
 /// whose inlet 0 takes control edges only gets a message-driven `sig~ 0` in front of it (the static plan and the
 /// run-time queue drive it as any `sig~`), its control edges re-pointed into the `sig~` in edge order. A `set`
@@ -1612,7 +1664,8 @@ pub(in crate::slice0) fn pd_tabplay(
                 ),
             ));
         }
-        if !ctl(e.src_node) {
+        // Cycle 150 (w1-tabplaydone): a done outlet (its own or another tabplay~'s) is a control connection.
+        if !ctl(e.src_node) && !crate::control::pd_ctl_edge(patch, e) {
             return Err(refuse(
                 src,
                 &format!(
@@ -1637,24 +1690,20 @@ pub(in crate::slice0) fn pd_tabplay(
             ));
         }
     }
+    // Cycle 150 (w1-tabplaydone): the right (done) outlet is lowered (control/build_queue.rs `q_tabplay_done`); an
+    // outlet past it is out of range.
     if let Some(e) = patch
         .edges
         .iter()
-        .find(|e| e.src_node == src.index && e.src_outlet > 0)
+        .find(|e| e.src_node == src.index && e.src_outlet > 1)
     {
-        let why = if e.src_outlet == 1 {
-            format!(
-                "its right outlet is connected (to node {}): {}",
-                e.dst_node,
-                crate::control::PD_TABPLAY_DONE_REFUSAL
-            )
-        } else {
-            format!(
+        return Err(refuse(
+            src,
+            &format!(
                 "a connection from its outlet {} is out of its range (Pd's tabplay~ has two outlets)",
                 e.src_outlet
-            )
-        };
-        return Err(refuse(src, &why));
+            ),
+        ));
     }
     if src.index >= pdparse::SUB_BASE {
         return Err(refuse(
@@ -1814,6 +1863,120 @@ pub(in crate::slice0) fn tabplay_apply<'ctx>(
     builder.build_store(php, ph1).unwrap();
     builder.build_store(limp, lim1).unwrap();
     builder.build_store(fp, f32t.const_zero()).unwrap();
+}
+
+/// Cycle 150 (w1-tabplaydone): a pd-mode `tabplay~`'s phase word (Pd's `d_phase`) in its slot at `base`, now.
+pub(in crate::slice0) fn tabplay_phase<'ctx>(
+    builder: &Builder<'ctx>,
+    base: PointerValue<'ctx>,
+    nm: &str,
+) -> IntValue<'ctx> {
+    let i32t = base.get_type().get_context().i32_type();
+    let php = tabw_word(
+        builder,
+        i32t,
+        base,
+        i32t.const_int(TABPLAY_PH as u64, false),
+        &format!("{}_p", nm),
+    );
+    builder.build_load(i32t, php, nm).unwrap().into_int_value()
+}
+
+/// Cycle 150 (w1-tabplaydone): 1.0 when this sample's [`tabplay_sample`] step reached the play's end, else 0.0: the
+/// phase moved (from `ph0`, read before the step) and is now at `min(npoints, x_limit)`. That is Pd's
+/// `phase + nxfer >= endphase` in the tick (d_array.c `tabplay_tilde_perform`, 0x149a), where it sets the done clock.
+/// A player that is not playing never moves, so it never fires: after `stop`, for an onset at or past the end, or one
+/// no message started.
+pub(in crate::slice0) fn tabplay_reached<'ctx>(
+    builder: &Builder<'ctx>,
+    base: PointerValue<'ctx>,
+    ph0: IntValue<'ctx>,
+    npoints: usize,
+    nm: &str,
+) -> FloatValue<'ctx> {
+    use inkwell::IntPredicate as I;
+    let llctx = base.get_type().get_context();
+    let i32t = llctx.i32_type();
+    let f32t = llctx.f32_type();
+    let ph1 = tabplay_phase(builder, base, &format!("{}_ph1", nm));
+    let limp = tabw_word(
+        builder,
+        i32t,
+        base,
+        i32t.const_int(TABPLAY_LIM as u64, false),
+        &format!("{}_limp", nm),
+    );
+    let lim = builder
+        .build_load(i32t, limp, &format!("{}_lim", nm))
+        .unwrap()
+        .into_int_value();
+    let n = i32t.const_int(npoints as u64, false);
+    let lt = builder
+        .build_int_compare(I::SLT, lim, n, &format!("{}_limlt", nm))
+        .unwrap();
+    let end = builder
+        .build_select(lt, lim, n, &format!("{}_end", nm))
+        .unwrap()
+        .into_int_value();
+    let moved = builder
+        .build_int_compare(I::NE, ph1, ph0, &format!("{}_moved", nm))
+        .unwrap();
+    let at_end = builder
+        .build_int_compare(I::SGE, ph1, end, &format!("{}_atend", nm))
+        .unwrap();
+    let hit = builder
+        .build_and(moved, at_end, &format!("{}_hit", nm))
+        .unwrap();
+    builder
+        .build_select(
+            hit,
+            f32t.const_float(1.0),
+            f32t.const_zero(),
+            &format!("{}_x", nm),
+        )
+        .unwrap()
+        .into_float_value()
+}
+
+/// Cycle 150 (w1-tabplaydone): the [`Signal::TabPlay`] of the pd-mode `tabplay~` `n` with its state slot (and its
+/// written table's slot) found or added in `lops_order` as the resolver does (slice0/resolve.rs), and its table's
+/// point count: a done-connected player is evaluated each sample even when its signal outlet reaches nothing.
+pub(in crate::slice0) fn tabplay_signal(
+    patch: &Patch,
+    n: &pdparse::Node,
+    lops_order: &mut Vec<(usize, f32, FilterKind)>,
+) -> Result<(Signal, usize, usize), String> {
+    let (data, writer) = pd_tabplay(patch, n)?;
+    let mut slot_of = |ni: usize, k: FilterKind| match lops_order
+        .iter()
+        .position(|(m, _, kk)| *m == ni && *kk == k)
+    {
+        Some(i) => i,
+        None => {
+            lops_order.push((ni, 0.0, k));
+            lops_order.len() - 1
+        }
+    };
+    let tslot = writer.map(|w| slot_of(w, FilterKind::PdTab));
+    let slot = slot_of(n.index, FilterKind::PdTabPlay);
+    let npts = data.len();
+    Ok((
+        Signal::TabPlay(
+            n.index,
+            slot,
+            Box::new(TabSig {
+                interp: false,
+                name: match n.args.first() {
+                    Some(Arg::Sym(s)) => s.clone(),
+                    _ => String::new(),
+                },
+                data,
+                slot: tslot,
+            }),
+        ),
+        slot,
+        npts,
+    ))
 }
 
 /// Cycle 149 (w1-tabplay): one sample of a pd-mode `tabplay~` over `t` with its state slot at `base`; `buf`: the

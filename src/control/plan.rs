@@ -120,10 +120,11 @@ impl ControlPlan {
             table_defs(patch)?;
         }
         // Cycle 149 (w1-tabplay): a pd-mode `tabplay~`'s connected right outlet (Pd's done bang) is refused by name
-        // before any route reads its edge as a signal edge.
+        // before any route reads its edge as a signal edge. Cycle 150 (w1-tabplaydone): the right outlet is lowered
+        // (a control outlet, `pd_ctl_outlet`); a connection from an outlet past it is refused.
         if patch.compat.follows_pd() {
             if let Some(e) = patch.edges.iter().find(|e| {
-                e.src_outlet > 0
+                e.src_outlet > 1
                     && patch
                         .node(e.src_node)
                         .map(|s| s.kind == NodeKind::Object && s.name == "tabplay~")
@@ -133,8 +134,8 @@ impl ControlPlan {
                 return Err(cerr(
                     s,
                     &format!(
-                        "outlet {} into node {}: {}",
-                        e.src_outlet, e.dst_node, PD_TABPLAY_DONE_REFUSAL
+                        "outlet {} into node {}: out of its range (Pd's tabplay~ has two outlets)",
+                        e.src_outlet, e.dst_node
                     ),
                 ));
             }
@@ -614,6 +615,12 @@ impl ControlPlan {
         for e in &patch.edges {
             let s = node(e.src_node)?;
             let d = node(e.dst_node)?;
+            // Cycle 150 (w1-tabplaydone): a pd-mode `tabplay~` no message drives (none reaches this static schedule's
+            // patches otherwise: `tabw_queue_plan`) never plays, so its done outlet never sends (Pd: no clock is set
+            // while `npoints <= phase`): its connections are dropped.
+            if patch.compat.follows_pd() && pd_ctl_outlet(s, e.src_outlet) {
+                continue;
+            }
             if !is_signal_obj(s)
                 && e.src_node == e.dst_node
                 && !(s.name == "del" || s.name == "delay")
@@ -1711,7 +1718,7 @@ fn tabw_queue_plan(patch: &Patch) -> Result<Option<ControlPlan>, String> {
         let (Some(s), Some(d)) = (patch.node(e.src_node), patch.node(e.dst_node)) else {
             continue;
         };
-        if !tabw_ctl_src(s) || !is_signal_obj(d) {
+        if !pd_ctl_edge(patch, e) || !is_signal_obj(d) {
             continue;
         }
         let ok = (q_tabw_target(patch, d) && e.dst_inlet == 0)

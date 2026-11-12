@@ -27,7 +27,12 @@ pub(super) struct SampleGraph<'a> {
     pub(super) sig_qthr: &'a [Option<Signal>],
     /// Cycle 115: in pd mode, the per-sample order of the `env~` (false, index into envs) and `threshold~` (true,
     /// index into thrs) kernels: Pd's DSP order where modelled, else the env~s then the threshold~s.
-    pub(super) pd_sigctl_order: &'a [(bool, usize)],
+    /// Cycle 150 (w1-tabplaydone): and the done-connected `tabplay~`s' kernels ([`SigCtl::TabDone`]).
+    pub(super) pd_sigctl_order: &'a [SigCtl],
+    /// Cycle 150 (w1-tabplaydone, pd modes): per done-connected queue-driven `tabplay~` (`QueuePlan::tabp_dones`
+    /// order): its signal (evaluated each sample, memoised, so a player whose signal outlet reaches nothing still
+    /// steps), its state slot and its table's point count.
+    pub(super) sig_tabpd: &'a [(Signal, usize, usize)],
     /// Cycle 147 (w2-tabwrite, pd modes): the message-driven `tabwrite~`s (their table slot and recorded signal),
     /// emitted after everything else of the sample (their readers run first in Pd's tick); empty otherwise.
     pub(super) tab_ws: &'a [super::eval::TabW],
@@ -38,6 +43,16 @@ pub(super) struct SampleGraph<'a> {
 
 /// B111 step 1 (K7): the block loop's length, Pd's tick (fixed; no build setting yet).
 const PD_BLOCK: u64 = 64;
+
+/// Cycle 150 (w1-tabplaydone): one pd-mode signal -> control clock kernel in the per-sample order
+/// ([`SampleGraph::pd_sigctl_order`]): an `env~` (index into `QueuePlan::envs`), a `threshold~` (into `thrs`) or a
+/// done-connected `tabplay~` (into `tabp_dones`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum SigCtl {
+    Env(usize),
+    Thr(usize),
+    TabDone(usize),
+}
 
 /// B111 (K7): which block loop `emit_block_loop` builds, by the patch's mode ([`CtlRt::mode`], cycle 141).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -340,6 +355,8 @@ pub(super) fn emit_block_loop<'ctx>(
     // once; a *~ feeding both dac~ inlets multiplies once). L then R, matching
     // the hand-built osc~/dac~ emission order for byte-identity on test-osc.pd.
     let mut cache: std::collections::HashMap<usize, FloatValue> = std::collections::HashMap::new();
+    // Cycle 150 (w1-tabplaydone): per `g.sig_tabpd` entry, the player's phase before this sample's step.
+    let mut tabpd_ph0: Vec<IntValue> = Vec::new();
     // Cycle 61 (B66): every reached `adc~` outlet reads `in[c * n + i]` (hvcc's processInline
     // layout, quotes adc-cycle61 [C3]) at the START of the sample, before any output store
     // ([C2]: the loads precede the signal functions), so an in-place host (in == out) is safe.
@@ -474,6 +491,14 @@ pub(super) fn emit_block_loop<'ctx>(
                         &format!("tabp{}", i),
                     );
                 }
+            }
+            // Cycle 150 (w1-tabplaydone): each done-connected tabplay~'s phase before this sample's step.
+            for (k, (_, slot, _)) in g.sig_tabpd.iter().enumerate() {
+                tabpd_ph0.push(super::eval::tabsig::tabplay_phase(
+                    builder,
+                    lops[*slot].ym_ptr,
+                    &format!("tpd{}_ph0", k),
+                ));
             }
             // Cycle 59 (B67): the queue-driven signal cells, read AFTER this sample's due messages
             // (Heavy_NAME.cpp's per-sample loop, quotes paramsig-cycle59 [Q2]): a sig~ is
@@ -1285,22 +1310,44 @@ pub(super) fn emit_block_loop<'ctx>(
     // at Pd's time A (it runs at the next tick start), so the calls' order is the clocks' order, as in Pd.
     if let (Some(cl), Some(now)) = (ctl, now_cur) {
         if let Some(q) = cl.queue.as_ref().filter(|q| q.pd.is_some()) {
-            if !q.thr_fns.is_empty() || !q.env_fns.is_empty() {
+            if !q.thr_fns.is_empty() || !q.env_fns.is_empty() || !q.tabpd_fns.is_empty() {
                 let ts = builder
                     .build_int_add(now, i32t.const_int(1, false), "qsc.ts")
                     .unwrap();
-                for &(thr, k) in g.pd_sigctl_order {
-                    let (f, sig) = if thr {
-                        (q.thr_fns[k], &g.sig_qthr[k])
-                    } else {
-                        (q.env_fns[k].1, &g.sig_env[k])
-                    };
-                    let x = match sig {
-                        Some(sg) => eval_node(
-                            sg, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds,
-                            &mut cache,
-                        ),
-                        None => f32t.const_float(0.0),
+                for &sc in g.pd_sigctl_order {
+                    let (f, x) = match sc {
+                        SigCtl::Thr(k) | SigCtl::Env(k) => {
+                            let (f, sig) = if let SigCtl::Thr(_) = sc {
+                                (q.thr_fns[k], &g.sig_qthr[k])
+                            } else {
+                                (q.env_fns[k].1, &g.sig_env[k])
+                            };
+                            let x = match sig {
+                                Some(sg) => eval_node(
+                                    sg, module, builder, fma_fn, f32t, i32t, oscs, lops, noises,
+                                    vds, &mut cache,
+                                ),
+                                None => f32t.const_float(0.0),
+                            };
+                            (f, x)
+                        }
+                        // Cycle 150 (w1-tabplaydone): the player steps (memoised: once per sample); its kernel
+                        // gets 1 when this sample's step reached the play's end.
+                        SigCtl::TabDone(k) => {
+                            let (sg, slot, npts) = &g.sig_tabpd[k];
+                            eval_node(
+                                sg, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds,
+                                &mut cache,
+                            );
+                            let x = super::eval::tabsig::tabplay_reached(
+                                builder,
+                                lops[*slot].ym_ptr,
+                                tabpd_ph0[k],
+                                *npts,
+                                &format!("tpd{}", k),
+                            );
+                            (q.tabpd_fns[k].1, x)
+                        }
                     };
                     builder
                         .build_call(f, &[q.base.into(), x.into(), ts.into()], "")
@@ -1874,6 +1921,7 @@ pub(super) fn emit_ctx_process<'ctx>(
             env_fns: q.env_fns.clone(),
             snap_fns: q.snap_fns.clone(),
             thr_fns: q.thr_fns.clone(),
+            tabpd_fns: q.tabpd_fns.clone(),
             pd: q.pd,
             sc: q.sc,
         }),

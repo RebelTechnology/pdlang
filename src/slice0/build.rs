@@ -800,7 +800,8 @@ fn build_graph_module_inner<'ctx>(
         .map(|q| q.thrs.iter().map(|t| t.node).collect())
         .unwrap_or_default();
     // Cycle 115: the pd-mode per-sample order of the env~ / threshold~ kernels (Pd's DSP order where modelled).
-    let pd_sigctl_order: Vec<(bool, usize)> = {
+    let pd_sigctl_order: Vec<super::abi::SigCtl> = {
+        use super::abi::SigCtl;
         let envn: Vec<usize> = srp
             .ctl
             .as_ref()
@@ -808,19 +809,54 @@ fn build_graph_module_inner<'ctx>(
             .filter(|q| q.pd)
             .map(|q| q.envs.iter().map(|e| e.node).collect())
             .unwrap_or_default();
-        let mut v: Vec<(bool, usize, usize)> = envn
+        // Cycle 150 (w1-tabplaydone): the done-connected tabplay~s' clocks too, in Pd's DSP order with the table
+        // readers known as sources (`pd_dsp_order_tab`); unmodelled with 2+ clocks: refused.
+        let tpdn: Vec<usize> = srp
+            .ctl
+            .as_ref()
+            .and_then(|c| c.queue.as_ref())
+            .map(|q| q.tabp_dones.iter().map(|t| t.node).collect())
+            .unwrap_or_default();
+        let mut v: Vec<(SigCtl, usize)> = envn
             .iter()
             .enumerate()
-            .map(|(k, n)| (false, k, *n))
-            .chain(qthr_nodes.iter().enumerate().map(|(k, n)| (true, k, *n)))
+            .map(|(k, n)| (SigCtl::Env(k), *n))
+            .chain(
+                qthr_nodes
+                    .iter()
+                    .enumerate()
+                    .map(|(k, n)| (SigCtl::Thr(k), *n)),
+            )
+            .chain(
+                tpdn.iter()
+                    .enumerate()
+                    .map(|(k, n)| (SigCtl::TabDone(k), *n)),
+            )
             .collect();
         if !v.is_empty() {
-            if let Some(ord) = super::delay::pd_dsp_order(patch) {
-                let pos = |n: usize| ord.iter().position(|x| *x == n).unwrap_or(usize::MAX);
-                v.sort_by_key(|x| pos(x.2));
+            let ord = if tpdn.is_empty() {
+                super::delay::pd_dsp_order(patch)
+            } else {
+                super::delay::pd_dsp_order_tab(patch)
+            };
+            match ord {
+                Some(ord) => {
+                    let pos = |n: usize| ord.iter().position(|x| *x == n).unwrap_or(usize::MAX);
+                    v.sort_by_key(|x| pos(x.1));
+                }
+                None if !tpdn.is_empty() && v.len() > 1 => {
+                    return Err(format!(
+                        "tabplay~ (node {}): under -fcompat=libpd or pdlang its done outlet's clock is ordered by Pd's \
+                         DSP sort order among the patch's {} signal -> control clocks (env~ / threshold~ / tabplay~), \
+                         which pdlang does not model for this patch",
+                        tpdn[0],
+                        v.len()
+                    ));
+                }
+                None => {}
             }
         }
-        v.into_iter().map(|(t, k, _)| (t, k)).collect()
+        v.into_iter().map(|(t, _)| t).collect()
     };
     let mut sig_qthr: Vec<Option<Signal>> = Vec::new();
     for tn in qthr_nodes {
@@ -880,6 +916,21 @@ fn build_graph_module_inner<'ctx>(
                 input,
             });
         }
+    }
+    // Cycle 150 (w1-tabplaydone): each done-connected queue-driven tabplay~'s signal, slot and point count
+    // (`QueuePlan::tabp_dones` order), its slot added after every earlier tree when its signal reaches nothing.
+    let mut sig_tabpd: Vec<(Signal, usize, usize)> = Vec::new();
+    let tpd_nodes: Vec<usize> = srp
+        .ctl
+        .as_ref()
+        .and_then(|c| c.queue.as_ref())
+        .map(|q| q.tabp_dones.iter().map(|t| t.node).collect())
+        .unwrap_or_default();
+    for ni in tpd_nodes {
+        let n = patch
+            .node(ni)
+            .ok_or_else(|| format!("tabplay~ node {} not found", ni))?;
+        sig_tabpd.push(tabsig::tabplay_signal(patch, n, &mut lops_order)?);
     }
 
     // hvcc's fma_replacement (cycle 26, R16): rewrite the resolved trees AFTER
@@ -2504,6 +2555,7 @@ fn build_graph_module_inner<'ctx>(
                     qsnap_order: &qsnap_order,
                     sig_qthr: &sig_qthr,
                     pd_sigctl_order: &pd_sigctl_order,
+                    sig_tabpd: &sig_tabpd,
                     tab_ws: &tab_ws,
                     tab_ps: &tab_ps,
                 },
@@ -2569,6 +2621,7 @@ fn build_graph_module_inner<'ctx>(
             qsnap_order: &qsnap_order,
             sig_qthr: &sig_qthr,
             pd_sigctl_order: &pd_sigctl_order,
+            sig_tabpd: &sig_tabpd,
             tab_ws: &tab_ws,
             tab_ps: &tab_ps,
         },

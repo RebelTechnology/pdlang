@@ -409,6 +409,9 @@ pub(super) struct QueueRt<'ctx> {
     pub(super) snap_fns: Vec<(usize, FunctionValue<'ctx>)>,
     /// Cycle 115 (w1-envthr, D2): per pd-mode queue-lowered threshold~ (plan order), its `pdlang_qthr<k>` kernel.
     pub(super) thr_fns: Vec<FunctionValue<'ctx>>,
+    /// Cycle 150 (w1-tabplaydone): per done-connected pd-mode queue-driven tabplay~ (`QueuePlan::tabp_dones` order):
+    /// (node, its `pdlang_qtpdone<k>` kernel).
+    pub(super) tabpd_fns: Vec<(usize, FunctionValue<'ctx>)>,
     /// Cycle 106 (pd mode): [`QLayout::pd`], the first pd word; `None` in hvcc mode.
     pub(super) pd: Option<usize>,
     /// Cycle 123: [`QLayout::sc`], pdlang mode's sample clock (`None` in hvcc and libpd mode).
@@ -873,6 +876,14 @@ pub(super) fn build_queue_init<'ctx>(
     let thr_fns: Vec<FunctionValue<'ctx>> = (0..q.thrs.len())
         .map(|k| build_pd_thr_kernel(module, builder, q, &lay, k))
         .collect();
+    let tabpd_fns: Vec<(usize, FunctionValue<'ctx>)> = (0..q.tabp_dones.len())
+        .map(|k| {
+            (
+                q.tabp_dones[k].node,
+                build_pd_tabpdone_kernel(module, builder, q, &lay, k),
+            )
+        })
+        .collect();
     builder.position_at_end(saved);
     for f in &env_inits {
         builder.build_call(*f, &[base.into()], "").unwrap();
@@ -910,6 +921,7 @@ pub(super) fn build_queue_init<'ctx>(
             .collect(),
         snap_fns,
         thr_fns,
+        tabpd_fns,
         pd: q.pd.then_some(lay.pd),
         sc: lay.sc,
     }
@@ -2207,6 +2219,92 @@ fn build_pd_thr_kernel<'ctx>(
     builder
         .build_store(cell(THR_FIRED, "firedp0"), f32t.const_float(0.0))
         .unwrap();
+    pd_queue_now(module, builder, f, base, lay, t.target, &[]);
+    builder.build_unconditional_branch(done).unwrap();
+    builder.position_at_end(done);
+    builder.build_return(None).unwrap();
+    f
+}
+
+/// Cycle 150 (w1-tabplaydone): `pdlang_qtpdone<k>(base, x, ts)` for a done-connected pd-mode `tabplay~`, called once
+/// per sample after its signal (`ts` = the sample + 1) with `x` != 0 when this sample's step reached the play's end
+/// (`phase + nxfer >= endphase` in Pd's `tabplay_tilde_perform`, d_array.c). That marks the fired cell; at the tick's
+/// last sample a marked cell is cleared and the clock (`clock_delay(x_clock, 0)` during `dsp_tick`) is queued at Pd's
+/// time `A`, so `tabplay_tilde_tick`'s bang leaves the right outlet at the next tick start, one per tick at most, in
+/// the per-sample call order among the tick's env~ / threshold~ clocks (Pd's DSP order).
+fn build_pd_tabpdone_kernel<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    q: &crate::control::QueuePlan,
+    lay: &QLayout,
+    k: usize,
+) -> FunctionValue<'ctx> {
+    let llctx = module.get_context();
+    let i32t = llctx.i32_type();
+    let f32t = llctx.f32_type();
+    let ptrt = llctx.ptr_type(AddressSpace::default());
+    let t = &q.tabp_dones[k];
+    let f = module.add_function(
+        &format!("pdlang_qtpdone{}", k),
+        llctx
+            .void_type()
+            .fn_type(&[ptrt.into(), f32t.into(), i32t.into()], false),
+        Some(Linkage::Internal),
+    );
+    let base = f.get_nth_param(0).unwrap().into_pointer_value();
+    let x = f.get_nth_param(1).unwrap().into_float_value();
+    let ts = f.get_nth_param(2).unwrap().into_int_value();
+    let entry = llctx.append_basic_block(f, "entry");
+    let mark = llctx.append_basic_block(f, "mark");
+    let tail = llctx.append_basic_block(f, "tail");
+    let tail_q = llctx.append_basic_block(f, "tail.q");
+    let tail_go = llctx.append_basic_block(f, "tail.go");
+    let done = llctx.append_basic_block(f, "done");
+    builder.position_at_end(entry);
+    let cp = qwc(builder, base, lay.cells + t.cell as usize, "tpd.cp");
+    let hit = builder
+        .build_float_compare(
+            inkwell::FloatPredicate::ONE,
+            x,
+            f32t.const_float(0.0),
+            "tpd.hit",
+        )
+        .unwrap();
+    builder.build_conditional_branch(hit, mark, tail).unwrap();
+    builder.position_at_end(mark);
+    builder.build_store(cp, f32t.const_float(1.0)).unwrap();
+    builder.build_unconditional_branch(tail).unwrap();
+    builder.position_at_end(tail);
+    let sm1 = builder
+        .build_int_sub(ts, i32t.const_int(1, false), "tpd.sm1")
+        .unwrap();
+    let lo6 = builder
+        .build_and(sm1, i32t.const_int(63, false), "tpd.lo6")
+        .unwrap();
+    let is_last = builder
+        .build_int_compare(IntPredicate::EQ, lo6, i32t.const_int(63, false), "tpd.last")
+        .unwrap();
+    builder
+        .build_conditional_branch(is_last, tail_q, done)
+        .unwrap();
+    builder.position_at_end(tail_q);
+    let fired = builder
+        .build_load(f32t, cp, "tpd.fired")
+        .unwrap()
+        .into_float_value();
+    let isf = builder
+        .build_float_compare(
+            inkwell::FloatPredicate::ONE,
+            fired,
+            f32t.const_float(0.0),
+            "tpd.isf",
+        )
+        .unwrap();
+    builder
+        .build_conditional_branch(isf, tail_go, done)
+        .unwrap();
+    builder.position_at_end(tail_go);
+    builder.build_store(cp, f32t.const_float(0.0)).unwrap();
     pd_queue_now(module, builder, f, base, lay, t.target, &[]);
     builder.build_unconditional_branch(done).unwrap();
     builder.position_at_end(done);

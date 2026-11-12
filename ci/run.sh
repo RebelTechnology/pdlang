@@ -1498,12 +1498,17 @@ fexpr_pd () {
 # Cycle 149 (w1-tabplay): so must every p149 probe (harness/evidence/tabplay-cycle149/probes, at least 6;
 # TABPLAY_PD_PROBES overrides the dir): `tabplay~` driven by bang / float / list / stop (loadbang, metro, host receive
 # -> sel) over read-only and tabwrite~-written tables.
+# Cycle 150 (w1-tabplaydone): so must every p150 probe (harness/evidence/tabplaydone-cycle150/probes, at least 6;
+# TABPLAYDONE_PD_PROBES overrides the dir): `tabplay~`'s right (done) outlet into a print, a counter, a delay and its
+# own inlet (a loop), `stop` and an onset past the end (no bang), and judge 148's delread~-order probes with table
+# readers as delwrite~ sources; each p150 row's print trace must also be line-exact vs libpd.
 TABSIG_PD_PROBES="${TABSIG_PD_PROBES:-$HARNESS/evidence/tabsig-cycle146/probes}"
 TABWRITE_PD_PROBES="${TABWRITE_PD_PROBES:-$HARNESS/evidence/tabwrite-cycle147/probes}"
 TABOSC_PD_PROBES="${TABOSC_PD_PROBES:-$HARNESS/evidence/tabosc-cycle148/probes}"
 TABPLAY_PD_PROBES="${TABPLAY_PD_PROBES:-$HARNESS/evidence/tabplay-cycle149/probes}"
+TABPLAYDONE_PD_PROBES="${TABPLAYDONE_PD_PROBES:-$HARNESS/evidence/tabplaydone-cycle150/probes}"
 tabsig_pd_run () {  # $1 = pdlang binary
-  local bin="$1" t0 rc mode w rows f n n6 n7 n8 n9 na
+  local bin="$1" t0 rc mode w rows f n n6 n7 n8 n9 n10 na nt
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
   for mode in libpd pdlang; do
@@ -1523,20 +1528,26 @@ tabsig_pd_run () {  # $1 = pdlang binary
     n9=0
     for f in "$TABPLAY_PD_PROBES"/*/*.pd; do [ -f "$f" ] && { echo "$f" >> "$rows"; n9=$((n9 + 1)); }; done
     [ "$n9" -ge 6 ] || fail "tabsig-pd: $n9 probes in $TABPLAY_PD_PROBES, want at least 6"
-    n=$((n6 + n7 + n8 + n9))
-    say "tabsig-pd ($mode): harness/plibpd.py ($n6 p146 + $n7 p147 + $n8 p148 + $n9 p149 probes, each inf dB vs libpd)"
+    n10=0
+    for f in "$TABPLAYDONE_PD_PROBES"/*/*.pd; do [ -f "$f" ] && { echo "$f" >> "$rows"; n10=$((n10 + 1)); }; done
+    [ "$n10" -ge 6 ] || fail "tabsig-pd: $n10 probes in $TABPLAYDONE_PD_PROBES, want at least 6"
+    n=$((n6 + n7 + n8 + n9 + n10))
+    say "tabsig-pd ($mode): harness/plibpd.py ($n6 p146 + $n7 p147 + $n8 p148 + $n9 p149 + $n10 p150 probes, each inf dB vs libpd)"
     python3 "$HARNESS/plibpd.py" --mode "$mode" --bin "$bin" --rows "$rows" --work "$w/work" --jobs 8 \
       > "$w/plibpd.log" 2>&1
     rc=$?
-    grep -E "^p14[6789]|^plibpd \(" "$w/plibpd.log"
-    na=$(grep -cE "^p14[6789][^ ]* +inf audible " "$w/plibpd.log")
-    echo "tabsig-pd ($mode): p146 / p147 / p148 / p149 probes audible and inf dB vs libpd: $na of $n"
+    grep -E "^p14[6789]|^p150|^plibpd \(" "$w/plibpd.log"
+    na=$(grep -cE "^(p14[6789]|p150)[^ ]* +inf audible " "$w/plibpd.log")
+    nt=$(grep -cE "^p150[^ ]* +inf audible +([0-9]+)/[0-9]+ same " "$w/plibpd.log")
+    echo "tabsig-pd ($mode): p146 / p147 / p148 / p149 / p150 probes audible and inf dB vs libpd: $na of $n"
+    echo "tabsig-pd ($mode): p150 probes with a line-exact trace vs libpd: $nt of $n10"
     [ $rc -eq 0 ] || fail "tabsig-pd ($mode): plibpd.py failed (rc=$rc, $w/plibpd.log)"
-    [ "$na" -eq "$n" ] || { grep -E "^p14[6789]" "$w/plibpd.log" | grep -vE "^p14[6789][^ ]* +inf audible "; \
+    [ "$na" -eq "$n" ] || { grep -E "^(p14[6789]|p150)" "$w/plibpd.log" | grep -vE "^(p14[6789]|p150)[^ ]* +inf audible "; \
       fail "tabsig-pd ($mode): $((n - na)) probe(s) not audible at inf dB vs libpd ($w/plibpd.log)"; }
+    [ "$nt" -eq "$n10" ] || fail "tabsig-pd ($mode): $((n10 - nt)) p150 probe(s) without a line-exact trace ($w/plibpd.log)"
   done
   echo "tabsig-pd wall time: $(( $(date +%s) - t0 )) s"
-  echo "tabsig-pd: PASS (every p146 tabread~ / tabread4~, p147 tabwrite~, p148 tabosc4~ and p149 tabplay~ probe audible and inf dB vs libpd in libpd and pdlang mode)"
+  echo "tabsig-pd: PASS (every p146 tabread~ / tabread4~, p147 tabwrite~, p148 tabosc4~, p149 tabplay~ and p150 tabplay~ done-outlet / delread~-order probe audible and inf dB vs libpd in libpd and pdlang mode, p150 traces line-exact)"
 }
 
 tabsig_pd () {

@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 judge's rulings and `harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 149
+Last updated: cycle 150
 
 ## Legend
 
@@ -295,7 +295,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `tabosc4~` as Pd's d_osc.c: the UNITBIT32 phase, its tick-end wrap, libpd.a's 4-point order, 2^k + 3 point tables, a float or signal | PASS |
 | `tabosc4~` in libpd / pdlang mode: the phase inlet, `set`, a float over a written table, writer first, a sub-patch, many names | refused |
 | `tabplay~` as Pd's d_array.c: `bang` / float / list `onset length` / `stop`, x86 truncation, the limit, a written table read first | PASS |
-| `tabplay~` in libpd / pdlang mode: its right (done) outlet connected, `set`, a signal in, writer first, a sub-patch, many names | refused |
+| `tabplay~` right (done) outlet in libpd / pdlang mode: a bang at the next tick start after a play ends, none after `stop` | PASS |
+| `tabplay~` in libpd / pdlang mode: `set`, a signal in, writer first, a sub-patch, many names, an outlet past the right one | refused |
+| pd-mode `delread~` minimum delay with `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~` feeding its `delwrite~` | PASS |
 | A timed-plan patch (`snapshot~` / `threshold~`): each `del` / `metro` / `pipe` event at the start of the tick holding its time | PASS |
 
 ## Rollup
