@@ -48,7 +48,7 @@ Everything is measured by the SNR-cluster oracle, never assumed.
   wrapper), `run.sh` (every tier), `test.sh`, `probe.sh`, `where.sh`. Tiers: `ci/README.md`.
 - `src/` — the compiler (one crate; `Cargo.toml`, `rust-toolchain.toml` at the root). Start with `docs/DESIGN-modules.md`:
   `pdlex` / `pdtree` / `pdparse` (front end), `slice0/` (IR lowering, kernels), `control/` (control schedule and run-time queue),
-  `driver/` (the CLI).
+  `compile.rs` (load -> build -> verify and the object emit, shared by `main.rs`'s `render-emit-*` and the driver), `driver/` (the CLI).
 - `harness/` — parity harness against hvcc and libpd (`harness.py`, `sweep.py`, `pdref.py`, `pdcheck.py`, `bench_pd.py`), corpora
   (`corpus*.txt`), models, C shims; `harness/evidence/` holds committed proof.
 - `docs/` — `STATUS.md` (scoreboard), `CLI.md`, `USER-GUIDE.md`, `STATE-ABI.md`, `ARCHITECTURE.md` (the measured architecture,
@@ -67,7 +67,7 @@ bash; the hvcc, FascinationMachine and library checkouts default to the maintain
 | The quick gate (run before you report done); it does NOT build the debug `pdlang` a probe or pdref run needs | `bash ci/gate.sh quick` | ~1 min (48 s measured, cold scratch) |
 | The debug / release `pdlang` (into `$KIROCREW_SCRATCH/pdlang_cargo_target/{debug,release}/pdlang`, the gates' target dir, unless you set `CARGO_TARGET_DIR`; cycle 133) | `ci/container.sh run cargo build [--release]` | seconds warm; ~15 s for a release build into an empty target dir (cycle 133) |
 | The full gate (the judge runs it; you only if your DoD asks) | `bash ci/gate.sh full` | ~11 min warm, more cold |
-| Unit tests, failures only | `bash ci/test.sh [filter]` | under a minute warm |
+| Unit tests, failures only; a filter that matches no test prints `error: no test matched` and exits 4 (cycle 157) | `bash ci/test.sh [filter]` | under a minute warm |
 | pdlang vs hvcc on a few patches, native + wasm | `bash ci/probe.sh <rows-file \| patch.pd>...` | seconds to minutes |
 | pdlang vs vanilla Pd (libpd), gated per mode since D1 (`full`'s pdref leg vs `harness/baselines/pdref-pd.json`); alone, with per-mode JSON under `$KIROCREW_SCRATCH/pdlang_pdref_gate/` | `bash ci/gate.sh pdref-gate` | ~3 min with a cargo build, 10-12 s per mode warm (cycle 132 w2) |
 | One row's every channel, for still-low and listed rows (the summary bands by the worst channel) | `python3 harness/pdref_baseline.py --baseline <B.json> --current <C.json> --mode <mode> --list-still-low` | seconds |
