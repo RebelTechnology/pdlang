@@ -209,7 +209,7 @@ Only in a control patch the TIMED path lowers (a `del` / `pipe` / `timer` dispat
 |---|---|---|---|
 | 4m | `tev_next` | i32 | next undelivered event |
 | 4n | `tev_n` | i32 | events in the leaf `pdlang_init` chose for the run-time sr |
-| 4o | `tev_ts` | i32 x cap | per event: its message timestamp (u32 samples) |
+| 4o | `tev_ts` | i32 x cap | per event: its delivery sample (u32 samples; hvcc mode: its message timestamp; libpd / pdlang mode, cycle 146: the first sample of the 64-sample tick that holds its Pd time) |
 | 4p | `tev_tpl` | i32 x cap | per event: its print template (label + atoms in rodata) |
 | 4q | `tev_f` | f32 x cap*nf | per event: its `timer` values (only if some template has one; nf = the most per template) |
 
@@ -221,6 +221,16 @@ Only in a control patch the TIMED path lowers (a `del` / `pipe` / `timer` dispat
 `pdlang_atom` array first. Delivery is per sample in ctx, so any host partition gives the same calls, and an event whose
 `ts` is never reached is never printed (unit test `process_time_delivery_and_horizon`). The render ABI holds the same
 cells as `entry` allocas and passes a NULL ctx. Example: test-pipe.pd = now, ev + 2 + 3 + 3 = 10 slots = **48** bytes.
+
+**Cycle 146 (w1-timedtick, K4): the pd modes' delivery sample.** Under `-fcompat=libpd` / `pdlang` (`TEvent::pd` set)
+`pdlang_init` stores in 4o, instead of hvcc's sample, the first sample `64 k` of the tick `k` that holds the event's Pd
+time `s` (Pd's tick rule: everything a patch schedules runs at the start of its tick, `m_sched.c` `sched_tick`). libpd
+mode: the tick with `A_k <= s < A_(k+1)`, Pd's f64 tick ends (`A_(k+1) = A_k + TPT`, TPT the binary32 tick of
+`control::pd_tpt`), counted at init by the internal function `pdlang_tev_pd_tick` (`control::pd_effect`). pdlang mode
+(`sample-clock`): the tick holding `s * 2^16` units on the sample clock's tick (`control::SClockTick::holding`, as the
+static schedule's ranks). The delivery test `ts <= now`, the event order, the decision tree, the `timer` values and
+the print stamps (`tev_pts`, rule P) are unchanged, and so is the layout (no cell added). hvcc mode is unchanged (same
+IR). The deferred events (4qa-4qe) keep their delivery rule.
 
 **Cycle 52 (additive): the deferred (`list store` `send`) events** (`control::TimedPlan::deferred`, DESIGN-control-runtime
 section 20). Only in a timed plan whose simulation made a `list store` `send` reach a `receive` -> `print`, these cells
@@ -486,7 +496,7 @@ void pdlang_host_print(void *ctx, const char *label, uint32_t ts_samples,
   generation). Numeric overflow (`1e39` -> +inf) is a number and stays accepted (`s3_b34_overflow_ok`).
 - **Cycle 45:** a `print` reached from a `del` / `pipe` / `timer` dispatch is lowered by the timed
   path (cells 4m-4q above): called from `pdlang_process` with the message's own `ts_samples`, not from
-  `pdlang_init`. `herr39_e01` / `herr39_e05` are retired (their traces MATCH hvcc).
+  `pdlang_init` (cycle 146: in the pd modes at the start of the tick holding its Pd time, reporting rule P's stamp). `herr39_e01` / `herr39_e05` are retired (their traces MATCH hvcc).
 - **Cycle 52:** a `print` behind a `receive` that a `list store` `send` reaches is called at the first sample of the
   NEXT block with the start of the block the send was made in as its `ts` (cells 4qa-4qe): the only print whose
   calls depend on the host's block size (hvcc's do too).
