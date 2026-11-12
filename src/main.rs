@@ -189,7 +189,7 @@ fn dev(args: &[String]) -> u8 {
             patch.compat = compat;
             // Cycle 67 (measurement only): `--all` lists EVERY refusal of the queue path (census).
             if rest.iter().skip(4).any(|a| a == "--all") {
-                for l in pdlang::slice0::queue_census(&patch) {
+                for l in pdlang::slice0::queue_refusal_census(&patch) {
                     println!("{}", l);
                 }
                 return 0;

@@ -6862,7 +6862,7 @@ fn osc_signal_freq_ir_shape() {
         &["sig~ 1000", "osc~", "dac~"],
         &[(0, 0, 1, 0), (1, 0, 2, 0)],
     );
-    // Cycle 112 (D1, rule D112): hvcc's IR shape, so hvcc mode explicitly (build_module_from_text uses the default).
+    // Cycle 112 (D1, rule D112): hvcc's IR shape, so hvcc mode explicitly.
     let m = build_module_from_graph(&ctx, "m", &pdparse::parse_patch_hvcc(&pd).unwrap()).unwrap();
     let ll = m.print_to_string().to_string();
     assert!(

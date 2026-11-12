@@ -239,6 +239,76 @@ fn dac_adds(patch: &Patch, dacs: &[&pdparse::Node]) -> Result<[Vec<(usize, usize
     Ok(adds)
 }
 
+/// Cycle 158 (w2-passes, M8 part 3 step 3, O5): the front-end rewrite chain, written once. Every path that
+/// lowers a parsed patch (`build_graph_module`) or reports on its run-time queue (`queue_diag`,
+/// `queue_refusal_census`) takes the patch through this list, in this order. `checks` runs between
+/// `lower_hv_init` and the first message-edge drop (the graph walk passes [`graph_checks`]; the queue reports
+/// pass none); `warn` gets each stderr warning text at the point it is found (the graph walk prints it, the
+/// queue reports drop it). An `Err` is the first refusal of `lower_switches`, `lower_hv_init` or `checks`.
+pub(super) fn front_end_passes(
+    patch: &Patch,
+    checks: &dyn Fn(&Patch) -> Result<(), String>,
+    warn: &mut dyn FnMut(&str),
+) -> Result<Patch, String> {
+    // Cycle 51 (B19 step 14): hvcc's GUI value objects as pd2hv builds them (a GUI whose
+    // reading is not proven is left as it was, so its refusal is unchanged).
+    // Cycle 56: a message into a cyclone bitwise abstraction goes nowhere in hvcc (dropped, with
+    // the message chain that only fed it); every other patch is unchanged.
+    // Cycle 85 (B95): a user `[r __hv_init]` is an init receiver: rewritten into a marked loadbang node
+    // (control::lower_hv_init) before every other rewrite, so every path fires it with the init bang. A patch
+    // without one is unchanged.
+    // Cycle 86 (B78): `else/knob` is the same libs/else abstraction as `knob` (renamed first).
+    let ek = crate::control::else_knob_as_knob(patch);
+    // Cycle 155 (w1-switch, D5): libpd / pdlang mode check every `switch~` and make it a hidden `sig~` (slice0::switch).
+    let ek = super::switch::lower_switches(&ek)?;
+    let hvi = crate::control::lower_hv_init(&ek)?;
+    checks(&hvi)?;
+    let cyc = crate::control::drop_cyclone_bitwise_messages(&hvi);
+    // Cycle 82 (B78 BF-24): a message into a plain [inlet~] of rpole~ rzero~ rzero_rev~ cpole~ czero~ czero_rev~ (or
+    // bp~'s inlet 0) goes nowhere in hvcc: dropped, with one warning per object on stderr.
+    let (cyc, plain_warns) = crate::control::drop_plain_inlet_messages(&cyc);
+    for w in &plain_warns {
+        warn(w);
+    }
+    // Cycle 83 (B78 BF-5): pd2hv's warning for a non-number first argument of `-~` `/~` `max~` `min~` (k = 0,
+    // set by insert_binop_vars below).
+    // Cycle 99: + `pow~` (the same PdBinopObject, quotes99 PW02).
+    for w in crate::control::binop_arg_warnings(&cyc) {
+        warn(&w);
+    }
+    // Cycle 57 (B65 a): a control-only inlet of a cyclone comparison gets pd2hv's `var` (sig~).
+    let cyc = crate::control::insert_cyclone_cmp_vars(&cyc);
+    // Cycle 95 (B70): a `clip~` with control edges into its threshold inlets is libs/pd/clip~.pd's `min~` -> `max~` pair.
+    let cyc = crate::control::expand_clip_controls(&cyc);
+    // Cycle 97 (w2-hpsig): a `lop~` whose inlet 0 takes control edges only gets PdLibSignalGraph's `var 0` in front of it.
+    let cyc = crate::control::expand_lop_controls(&cyc);
+    // Cycle 59 (B67, B65 e): a control-only inlet of a VANILLA signal binop gets pd2hv's `var` too.
+    let cyc = crate::control::insert_binop_vars(&cyc);
+    // Cycle 148 (w1-tabosc): a pd-mode `tabosc4~`'s message-only frequency inlet gets its Pd scalar as a `sig~ 0`.
+    let cyc = super::eval::tabsig::tabosc_scalar_inlets(&cyc);
+    Ok(crate::control::desugar_gui(&cyc))
+}
+
+/// The graph walk's checks in [`front_end_passes`] (after `lower_hv_init`, before the message-edge drops).
+pub(super) fn graph_checks(hvi: &Patch) -> Result<(), String> {
+    // Cycle 92 (B84 (f), quotes92 BN17-BN22): hvcc's hv2ir rejects a connection into / out of a let a cyclone bitwise
+    // abstraction does not have; checked before the message-edge drop.
+    crate::control::check_cyclone_bitwise_lets(hvi)?;
+    // Cycle 99 (w1-pow, quotes99 PW15): the same for a `pow~` (two inlets, one outlet; hvcc's C for pw33).
+    crate::control::check_pow_lets(hvi)?;
+    // Cycle 137 (w2-sigexpr, D4 step 2): every `expr~` box (pd-mode refusal, parse, lets, no message inlet).
+    sigexpr::check_sig_expr_boxes(hvi)
+}
+
+/// No checks: the queue reports' `checks` for [`front_end_passes`].
+pub(super) fn no_checks(_: &Patch) -> Result<(), String> {
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "passes_cycle158_tests.rs"]
+mod passes_cycle158_tests;
+
 /// The one graph-walk lowering behind both ABIs (`abi` picks where state lives
 /// and which entry points are emitted; the per-sample lowering is shared).
 /// Cycle 48 (B50): the lowering below, then — only for a patch it ACCEPTED, so no
@@ -253,49 +323,9 @@ fn build_graph_module<'ctx>(
     abi: StateAbi,
     max_sr: u32,
 ) -> Result<Module<'ctx>, String> {
-    // Cycle 51 (B19 step 14): hvcc's GUI value objects as pd2hv builds them (a GUI whose
-    // reading is not proven is left as it was, so its refusal is unchanged).
-    // Cycle 56: a message into a cyclone bitwise abstraction goes nowhere in hvcc (dropped, with
-    // the message chain that only fed it); every other patch is unchanged.
-    // Cycle 85 (B95): a user `[r __hv_init]` is an init receiver: rewritten into a marked loadbang node
-    // (control::lower_hv_init) before every other rewrite, so every path fires it with the init bang. A patch
-    // without one is unchanged.
-    // Cycle 86 (B78): `else/knob` is the same libs/else abstraction as `knob` (renamed first).
-    let ek = crate::control::else_knob_as_knob(patch);
-    // Cycle 155 (w1-switch, D5): libpd / pdlang mode check every `switch~` and make it a hidden `sig~` (slice0::switch).
-    let ek = super::switch::lower_switches(&ek)?;
-    let hvi = crate::control::lower_hv_init(&ek)?;
-    // Cycle 92 (B84 (f), quotes92 BN17-BN22): hvcc's hv2ir rejects a connection into / out of a let a cyclone bitwise
-    // abstraction does not have; checked before the message-edge drop below.
-    crate::control::check_cyclone_bitwise_lets(&hvi)?;
-    // Cycle 99 (w1-pow, quotes99 PW15): the same for a `pow~` (two inlets, one outlet; hvcc's C for pw33).
-    crate::control::check_pow_lets(&hvi)?;
-    // Cycle 137 (w2-sigexpr, D4 step 2): every `expr~` box (pd-mode refusal, parse, lets, no message inlet).
-    sigexpr::check_sig_expr_boxes(&hvi)?;
-    let cyc = crate::control::drop_cyclone_bitwise_messages(&hvi);
-    // Cycle 82 (B78 BF-24): a message into a plain [inlet~] of rpole~ rzero~ rzero_rev~ cpole~ czero~ czero_rev~ (or
-    // bp~'s inlet 0) goes nowhere in hvcc: dropped, with one warning per object on stderr.
-    let (cyc, plain_warns) = crate::control::drop_plain_inlet_messages(&cyc);
-    for w in &plain_warns {
-        eprintln!("{}", w);
-    }
-    // Cycle 83 (B78 BF-5): pd2hv's warning for a non-number first argument of `-~` `/~` `max~` `min~` (k = 0,
-    // set by insert_binop_vars below).
-    // Cycle 99: + `pow~` (the same PdBinopObject, quotes99 PW02).
-    for w in crate::control::binop_arg_warnings(&cyc) {
-        eprintln!("{}", w);
-    }
-    // Cycle 57 (B65 a): a control-only inlet of a cyclone comparison gets pd2hv's `var` (sig~).
-    let cyc = crate::control::insert_cyclone_cmp_vars(&cyc);
-    // Cycle 95 (B70): a `clip~` with control edges into its threshold inlets is libs/pd/clip~.pd's `min~` -> `max~` pair.
-    let cyc = crate::control::expand_clip_controls(&cyc);
-    // Cycle 97 (w2-hpsig): a `lop~` whose inlet 0 takes control edges only gets PdLibSignalGraph's `var 0` in front of it.
-    let cyc = crate::control::expand_lop_controls(&cyc);
-    // Cycle 59 (B67, B65 e): a control-only inlet of a VANILLA signal binop gets pd2hv's `var` too.
-    let cyc = crate::control::insert_binop_vars(&cyc);
-    // Cycle 148 (w1-tabosc): a pd-mode `tabosc4~`'s message-only frequency inlet gets its Pd scalar as a `sig~ 0`.
-    let cyc = super::eval::tabsig::tabosc_scalar_inlets(&cyc);
-    let desugared = crate::control::desugar_gui(&cyc);
+    // Cycle 158 (w2-passes, O5): the front-end rewrites (`front_end_passes`) with the graph walk's three
+    // let / box checks and its two stderr warnings at the points they always had.
+    let desugared = front_end_passes(patch, &graph_checks, &mut |w| eprintln!("{}", w))?;
     let patch = &desugared;
     let m = build_graph_module_inner(ctx, name, patch, noise_seeds, abi, max_sr)?;
     crate::control::check_lowered_classes_env(
