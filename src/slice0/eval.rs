@@ -1658,6 +1658,8 @@ pub(super) use tabsig::TabW;
 #[cfg(test)]
 mod tabosc_cycle148_tests;
 #[cfg(test)]
+mod taboscmark_cycle153_tests;
+#[cfg(test)]
 mod taboscphase_cycle151_tests;
 #[cfg(test)]
 mod taboscwritten_cycle152_tests;
