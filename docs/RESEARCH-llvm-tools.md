@@ -1,6 +1,52 @@
 # LLVM tools: research (backlog B-OP9)
 
-Status: brief only. The review is not done yet; it replaces the "To review" lists below with findings.
+Status: sections 2 (optimisation) and 3 (static analysis) are done (cycle 153, findings below); sections 1 (profiling)
+and 4 (runtime analysis) are still to review (their "To review" lists are kept as the brief wrote them).
+
+## Verdicts, sections 2-3 (cycle 153)
+
+Every command was run in the pinned image (`pdlang-ci:c31`, LLVM 23.1.4) on real pdlang builds: hvcc's
+`speed/test-14-obj-osc` (osc14), FascinationMachineI (fm1) and the OWL library's `4_saw` `owl_hypersaw` (hypersaw,
+in `harness/plib/gate-patches.txt`), each in hvcc and pdlang mode for x86-64, thumbv7em and wasm32
+(`harness/evidence/llvm-tools/emit.sh`, 72 emits, all rc=0). Evidence and how to re-run it:
+`harness/evidence/llvm-tools/README.md`. "In image" means in `/opt/llvm/bin` (`tools.txt`).
+
+| Tool | In image | Verdict | Where |
+|---|---|---|---|
+| `opt -print-pipeline-passes` | yes | adopt (in use) | the mid-end regeneration recipe (`harness/evidence/midend-cycle113/gen_pipelines.sh`) |
+| optimisation remarks (`opt -pass-remarks*`, `-pass-remarks-output`) | yes | adopt | one-off recipe (`s2_remarks.sh`); a pdlang remarks flag later |
+| llvm-remarkutil | yes | adopt | with the remarks recipe; `size-diff` for stack / instruction growth |
+| opt-viewer | scripts yes, Python deps no | later | needs PyYAML + Pygments in the image (B8) |
+| `-opt-bisect-limit`, `-print-changed`, `-print-after-all` | yes | adopt | one-off recipe (`s2_bisect.sh`) |
+| llvm-reduce | yes | adopt | one-off recipe (`s2_reduce.sh`, 10 s on fm1) |
+| bugpoint | no | no | not in the tarball; llvm-reduce replaces it |
+| llvm-extract, llvm-link | yes | adopt | one-off recipe: one function to llc / llvm-mca (`s2_extract.sh`) |
+| LTO (clang `-flto` + lld) | yes | no (for now) | no gain measured; OwlProgram's gcc link cannot read bitcode |
+| llvm-bolt | yes | no | host only, no gain measured; OWL is the target |
+| Alive2 | no | no | not tried: not in the image; pdlang has no hand-written IR transform to check |
+| `opt -passes=verify,lint` | yes | adopt | a gate leg (proposed): 54/54 modules clean, seconds |
+| llvm-diff | yes | adopt | triage beside `harness/irdiff_mode.sh`, not in its place |
+| FileCheck / lit | no | no | not tried: not in the tarball; Rust unit tests already check IR text |
+| llvm-size | yes | adopt (in use) | G4 `.text`; `docs/OWL-PROFILING.md` |
+| llvm-nm `--size-sort` | yes | adopt | one-off recipe (`s3_size.sh`) |
+| llvm-objdump | yes | adopt (in use) | `docs/OWL-PROFILING.md`, `AGENTS.md` (libpd kernels) |
+| llvm-readobj / llvm-readelf | yes | adopt | one-off recipe: sections, `--stack-sizes` |
+| llvm-dwarfdump | yes | no (for now) | pdlang emits no debug information (`-g` has no effect) |
+| stack sizes (`llc -stack-size-section`, prologepilog remarks) | yes | adopt | a bench-style report per OWL patch (proposed) |
+| clang-tidy | yes | no gate | one-off run: no real defect in the C shims |
+| scan-build (clang static analyzer) | yes | no gate | one-off run: 24 reports, none a real defect |
+
+One finding cuts across both sections: **pdlang's `-S -emit-llvm` and `-c -emit-llvm` output is the IR after the
+code generator's IR passes have run once**, not the mid-end's output. `prepare_ir` (`src/driver/mod.rs`) runs the
+mid-end and then `write_to_memory_buffer(.., Object)` before printing, so the printed module carries the changes
+CodeGenPrepare and loop strength reduction make in place (`sunkaddr`, `splitgep`, `scevgep`, `lsr.iv` values: 1312
+`splitgep` in fm1 pdlang thumbv7em even at `-O0`; `s2_pipeline.txt`). clang prints the module before code generation.
+Consequences, all measured: `opt -passes=<pdlang's O2>` on pdlang's `-O0` IR does not give pdlang's `-O2` IR (5 of 5
+modules differ, 931 to 14612 diff lines); `llc` on pdlang's `-O2` bitcode gives a `.text` up to 96 bytes off pdlang's
+own object (fm1 pdlang thumbv7em 44007 vs 43911); so every opt / llc recipe below works on IR that has been through
+the code generator's IR passes once, and its numbers are close to, not equal to, pdlang's. A backlog item is proposed
+(print the module before code generation, as clang does, keeping the `target-cpu` / `target-features` attributes the
+code generator now adds).
 
 pdlang emits LLVM IR through inkwell and links against LLVM 23.1.4 (`docs/TOOLCHAIN.md`). LLVM ships many tools for
 profiling, optimisation, and static and runtime analysis, and pdlang uses only a few of them today (llvm-mca,
@@ -30,25 +76,237 @@ For every tool, record:
   patch code is possible or useful;
 - on OWL: the Cortex-M4 DWT cycle counter (100% = 3500 cycles per sample), and how to bracket one object's code.
 
-### 2. Optimisation
+### 2. Optimisation (reviewed, cycle 153)
 
-- opt pass pipelines and `-print-pipeline-passes`, against what pdlang's mid-end runs now;
-- optimisation remarks: `-pass-remarks*`, `-fsave-optimization-record`, opt-viewer, llvm-remarkutil (why a loop was
-  not vectorised, why a call was not inlined);
-- `-opt-bisect-limit` and `-print-after-all` / `-print-changed`, as used in cycle 113, written up as a recipe;
-- llvm-reduce and bugpoint: shrinking IR that shows a miscompile or slowdown;
-- llvm-extract and llvm-link: isolating one function from an emitted module;
-- LTO across the patch and the OwlProgram wrapper, and llvm-bolt (host only);
-- Alive2 (outside LLVM) for checking that a hand-written IR transform is sound.
+Each entry: what it does; targets; in the image; what was tried, on what, with the result; verdict. Scripts and kept
+outputs are in `harness/evidence/llvm-tools/` (named per entry). pdlang has no flag that passes options to its
+in-process pipeline, so every opt-based entry re-runs pdlang's own `-O2` pipeline text (`PIPELINE_O2` in
+`src/midend.rs`) with `opt` on pdlang's `-O0` IR, with pdlang's target and CPU (`-mtriple`, `-mcpu`).
 
-### 3. Static analysis
+**opt pipelines, `-print-pipeline-passes`** (`s2_pipeline.sh`, `s2_pipeline.txt`, `default.O2.x86_64-unknown-linux-gnu.txt`).
+- Does: prints the pass pipeline text a `-passes=default<On>` expands to; `opt -passes=<text>` runs any pipeline.
+- Targets: all three; the `default<O2>` text is the same for x86-64, thumbv7em and wasm32 (`cmp`, measured).
+- Image: yes.
+- Tried: `default<O2>` vs pdlang's O2, split into passes and counted: the only differences are the ones
+  `src/midend.rs` documents (no `slp-vectorizer`; every `simplifycfg` has `keep-loops` and `no-speculate-blocks`; 9
+  `simplifycfg` instances). Then opt with pdlang's O2 text on pdlang's `-O0` IR, against pdlang's `-O2` IR: all 5
+  modules differ (osc14 pdlang host / thumbv7em / wasm32, fm1 pdlang thumbv7em, hypersaw hvcc host: 931 to 14612 diff
+  lines), because pdlang's printed IR has been through the code generator's IR passes (the finding above).
+- Verdict: adopt, as now: the regeneration recipe for `src/midend.rs` (`harness/evidence/midend-cycle113/gen_pipelines.sh`).
+  No new use.
 
-- the IR verifier and the lint pass (`opt -passes=verify,lint`) on every emitted module;
-- llvm-diff, and FileCheck / lit-style tests on emitted IR, against pdlang's own `irdiff`;
-- size and layout: llvm-size, llvm-nm `--size-sort`, llvm-objdump, llvm-readobj, llvm-dwarfdump, and stack-size
-  sections (`-stack-size-section`) for the Cortex-M4 stack budget;
-- clang-tidy and the clang static analyzer (scan-build) on the C parts: the host harness, the generated headers and
-  the OwlProgram wrapper.
+**Optimisation remarks: `-pass-remarks`, `-pass-remarks-missed`, `-pass-remarks-analysis`, `-pass-remarks-output`**
+(`s2_remarks.sh`, `s2_remarks.txt`). `-fsave-optimization-record` is clang's driver spelling of
+`-pass-remarks-output`; pdlang has neither.
+- Does: each pass reports what it did (Passed), did not do (Missed) and why (Analysis), to stderr or a YAML file.
+- Targets: all three; on thumbv7em the loop vectoriser gives no remarks at all (fm1, hypersaw: Cortex-M4 has no
+  vector registers, so it stops before it analyses a loop).
+- Image: yes.
+- Tried: opt with pdlang's O2 on 4 modules, `-pass-remarks-missed='loop-vectorize|inline'
+  -pass-remarks-analysis=loop-vectorize -pass-remarks-output=<file>`. fm1 pdlang mode x86-64: 12122 records;
+  `pdlang_process` has 47 loop-vectorize remarks, 38 of them `CantVectorizeLibcall` ("call instruction cannot be
+  vectorized"), the rest single cases (no induction variable, unknown trip count, early exit, a value used outside
+  the loop); `pdlang_init`'s clear loop is vectorised (width 16, interleave 4). Inlining: `pdlang_q_unlink` is not
+  inlined into `pdlang_process`, `pdlang_q_run` and the `pdlang_q_p*` functions: "noinline function attribute".
+  Every remark reads `<unknown>:0:0`: pdlang emits no debug locations, so a remark names the function and the
+  reason but not the loop or the call (llvm-reduce below finds the call).
+- Verdict: adopt as a one-off recipe (`s2_remarks.sh`) for "why was this not vectorised / inlined" questions, the
+  use `docs/OWL-PROFILING.md`'s profiling rule names. Later: a pdlang flag for remarks (clang's `-Rpass=` /
+  `-fsave-optimization-record`) on the real pipeline, and debug locations (`-g`) so a remark points at a patch object.
+
+**llvm-remarkutil** (`s2_remarks.txt`, `s3_size.txt`).
+- Does: counts, filters, converts and diffs remark files; `size-diff` compares per-function instruction counts and
+  stack sizes between two builds' code-generation remarks.
+- Targets: any (it reads remark files).
+- Image: yes.
+- Tried: `llvm-remarkutil count --group-by=function --pass-name=loop-vectorize` (fm1 pdlang x86-64:
+  `pdlang_process` 47, `pdlang_q_unlink` 5, `pdlang_q_ins` 5, `pdlang_init` 1); `size-diff` fm1 hvcc -> pdlang mode
+  on thumbv7em (section 3, stack sizes): +3275 instructions (+45%), +1240 stack bytes summed over functions.
+- Verdict: adopt, with the remarks recipe; `size-diff` is the cheapest per-function hvcc-vs-pdlang-mode size view.
+
+**opt-viewer** (`s2_remarks.txt`).
+- Does: renders remark YAML as HTML pages over the source.
+- Targets: any.
+- Image: the scripts are there (`/opt/llvm/share/opt-viewer/`), but `opt-viewer.py` fails: `No module named
+  'pygments'` (PyYAML is missing too).
+- Tried: `python3 /opt/llvm/share/opt-viewer/opt-viewer.py --help`: rc=1.
+- Verdict: later. It needs PyYAML and Pygments pinned in the image (B8), and it is of little use until pdlang emits
+  debug locations (with none, every remark is at `<unknown>:0:0` and there is no source to show).
+
+**`-opt-bisect-limit`, `-print-changed`, `-print-after-all`** (`s2_bisect.sh`, `s2_bisect.txt`).
+- Does: `-opt-bisect-limit=N` runs only the first N bisectable passes (`-1` lists them); `-print-changed` prints the
+  IR only after passes that changed it (`diff-quiet`: as a diff); `-print-after-all` prints after every pass;
+  `-filter-print-funcs=F` limits the printing to function F.
+- Targets: all three.
+- Image: yes.
+- Tried, on osc14 hvcc thumbv7em `-O0` IR with pdlang's O2: 273 bisectable pass runs (`-opt-bisect-limit=-1`);
+  `pdlang_process` is 1073 lines at limit 0 and 966 from limit 50 on; `-print-changed=quiet
+  -filter-print-funcs=pdlang_process` names the passes that changed it (SimplifyCFG 4 times, LoopSimplify 3,
+  LICM / InstCombine / EarlyCSE 2 each, ...); `-print-changed=diff-quiet` for `sroa,instcombine` gives a 630-line diff
+  (the render loop's alloca promoted). `-print-after-all` prints 134862 lines for a 1459-line module, still 120403
+  with `-filter-print-funcs` (module passes print the whole module).
+- Recipe (the cycle-113 one, `harness/evidence/midend-cycle113/bisect.sh`, plus the step that names the pass):
+  1. `opt -mtriple=<t> -mcpu=<cpu> -passes="$PIPE" -opt-bisect-limit=-1 -disable-output in.O0.ll 2> list.txt` (the
+     pass numbers);
+  2. bisect N with the cycle-113 timing loop (`bisect.sh <in.O0.ll> <out> "$PIPE" <N>`, ns/sample), or with any
+     check of the output;
+  3. at the first bad N, `sed -n "${N}p" list.txt` names the pass, and `opt ... -opt-bisect-limit=<N-1>` / `<N>` with
+     `-print-changed=diff-quiet -filter-print-funcs=<function>` shows what it changed.
+  `-print-after-all` only with `-filter-print-funcs` and on a small module.
+- Verdict: adopt as that one-off recipe (performance and miscompile hunts). The opt input is pdlang's `-O0` IR,
+  which has been through the code generator's IR passes once (the finding above).
+
+**llvm-reduce** (`s2_reduce.sh`, `interesting_libcall.sh`, `s2_reduce.txt`, `s2_reduce.reduced.ll`).
+- Does: shrinks an IR module while a user script (the interestingness test, exit 0 = keep) stays true.
+- Targets: all three (it runs whatever the test runs).
+- Image: yes.
+- Tried: fm1 pdlang mode x86-64 `-O0` IR (15437 lines, 131 functions), test "pdlang's O2 pipeline still gives a
+  'call instruction cannot be vectorized' remark": `llvm-reduce --test=/bin/sh --test-arg=<test.sh>
+  --output=reduced.ll in.ll`, rc=0 in 10 s, to 13 lines: a loop in `pdlang_q_run` that calls the noinline
+  `pdlang_q_unlink`. So at least one of the 38 remarks is the run-time queue's scan loop, not a DSP loop; whether
+  all 38 are queue loops is unknown (llvm-reduce keeps one witness).
+- Verdict: adopt as a one-off recipe: the test script is a file run with `sh`, so it fits the loop's rules.
+
+**bugpoint** (`tools.txt`).
+- Does: the older LLVM test-case reducer (crashes, miscompiles via a reference run).
+- Image: no (not in the 23.1.4 release tarball).
+- Tried: not tried: not in the image.
+- Verdict: no. llvm-reduce does the same job and is in the image.
+
+**llvm-extract, llvm-link** (`s2_extract.sh`, `s2_extract.txt`).
+- Does: llvm-extract copies chosen functions (with `--recursive`, their callees; with `--delete`, everything else)
+  into a new module; llvm-link merges modules.
+- Targets: all three.
+- Image: yes.
+- Tried, on fm1 pdlang thumbv7em `-O2` bitcode: `llvm-extract --func=pdlang_process` (21 declarations left), then
+  `llc` for Cortex-M4: 17952 bytes of `.text` (17848 in pdlang's own object, `llvm-nm`); `pdlang_q_unlink` alone: 162
+  bytes; `pdlang_q_run` cannot be extracted at `-O2` (inlined into `pdlang_process`); `--recursive`: 23 functions.
+  `--delete --func=pdlang_process` plus `llvm-link` of the two parts verifies. `llvm-link` of two patches
+  (osc14 + hypersaw) fails: "Linking globals named 'pdlang_init': symbol multiply defined!", as the fixed ABI
+  names (`docs/STATE-ABI.md`) make any two patches collide in one link.
+- Verdict: adopt as a one-off recipe: one function to `llc` / `llvm-mca` / `llvm-objdump` without the rest of the
+  patch. The two-patch collision is a property of the ABI, not of the tool (one patch per link, as on OWL).
+
+**LTO across the patch and its host** (`s2_lto_bolt.sh`, `s2_lto_bolt.txt`).
+- Does: links LLVM bitcode, so the optimiser sees the host and the patch together (inlining across them).
+- Targets: x86-64 tried; thumbv7em tried as `ld.lld -r` (a relocatable object); wasm32 not tried.
+- Image: yes (clang `-flto`, ld.lld, llvm-lto / llvm-lto2).
+- Tried, on `examples/host-c/main.c` + `tone.pd` (the user guide's host): x86-64, `clang -O2 -flto -c main.c` +
+  `pdlang -c -emit-llvm tone.pd` linked with lld: output bit-identical to the plain link, `pdlang_process` inlined into
+  `main`, `.text` 19241 -> 19005 bytes, 40000 blocks in 19 vs 18 ms (best of 3: noise). thumbv7em: `ld.lld -r` of the
+  same pair: `.text` 16185 plain -> 16903 with LTO (+718 bytes, +4.4%).
+- Verdict: no, for now. No speed gain measured on the host; larger on Arm; and OwlProgram links with
+  `arm-none-eabi-gcc`, whose LTO reads GCC's own IR, not LLVM bitcode, so the OWL build cannot use it without moving
+  its link to clang / lld. Not measured: a larger patch, and the pedal.
+
+**llvm-bolt** (`s2_lto_bolt.sh`, `s2_lto_bolt.txt`).
+- Does: rewrites a linked ELF binary's code layout from a profile (perf samples, or its own instrumentation).
+- Targets: x86-64 (and AArch64) ELF only: not thumbv7em, not wasm32.
+- Image: yes (`llvm-bolt`, `perf2bolt`); perf is not (B8), so only instrumentation mode.
+- Tried: host-c linked with `-Wl,--emit-relocs`; `llvm-bolt -instrument`, one instrumented run (14 of 17 functions
+  profiled), `llvm-bolt -data=prof.fdata -reorder-blocks=ext-tsp -reorder-functions=cdsort -split-functions`:
+  output bit-identical, 19 vs 19 ms.
+- Verdict: no. OWL is the target that matters and BOLT cannot run there; on the host it gained nothing measurable.
+
+**Alive2** (`tools.txt`).
+- Does: checks that one IR function refines another (an optimisation is sound), with an SMT solver.
+- Targets: target-independent IR.
+- Image: no (outside LLVM; `alive-tv` absent).
+- Tried: not tried: not in the image.
+- Verdict: no. pdlang runs only LLVM's own passes (`src/midend.rs`) and has no hand-written IR-to-IR transform for
+  Alive2 to check; its kernels are lowerings checked against libpd and hvcc by the SNR oracle. Reopen if pdlang ever
+  adds its own IR pass.
+
+### 3. Static analysis (reviewed, cycle 153)
+
+**IR verifier and lint, `opt -passes=verify,lint`** (`s3_verify.sh`, `s3_verify.txt`, `lint_mutant.ll`).
+- Does: `verify` checks IR well-formedness; `lint` reports IR that is valid but likely undefined (null dereference,
+  division by zero, misaligned or out-of-bounds access it can prove).
+- Targets: all three.
+- Image: yes.
+- Tried: every module `emit.sh` wrote, 54 (3 patches x 2 modes x 3 targets x `-O0` / `-O2` `.ll` and `-O2` `.bc`):
+  all rc=0, 0 lint lines. The check does report: on `lint_mutant.ll` (hand-written, 3 faults) lint names the null
+  store and the division by zero; it does not flag the over-aligned load from an unknown pointer. The driver itself
+  does not call the verifier (`verify()` appears only in unit tests).
+- Verdict: adopt, as a gate leg (proposed backlog item): seconds for a corpus, no false positive on today's output.
+  It runs on the post-code-generator IR pdlang prints (the finding above), which is still IR the code generator accepts.
+
+**llvm-diff, against `harness/irdiff_mode.sh`** (`s3_diff.sh`, `s3_diff.txt`).
+- Does: compares two modules function by function, structurally; value names do not count.
+- Targets: all three.
+- Image: yes.
+- Tried: (1) the same emit twice: byte-identical and llvm-diff rc=0 (pdlang's output is deterministic); (2) fm1
+  pdlang thumbv7em with every value renamed (`opt -passes=instnamer`): 9693 text diff lines, which irdiff_mode.sh's
+  byte compare counts as DIFF, llvm-diff rc=0; (3) hypersaw hvcc vs pdlang mode: llvm-diff names the 6 functions that
+  differ and 14 functions on one side only; (4) one `fmul` turned into `fadd`: rc=1, the report starts at the
+  block that holds it.
+- Verdict: adopt for triage only: when irdiff_mode.sh reports a DIFF, llvm-diff says whether it is only renaming and
+  where the first structural change is. Not in irdiff's place: C3 asks for unchanged hvcc-mode output, and the byte
+  compare is the stricter check of that.
+
+**FileCheck, lit** (`tools.txt`, `s3_diff.txt`).
+- Does: FileCheck matches `CHECK:` patterns against a tool's output; lit runs such tests.
+- Image: no (not in the release tarball; no Python `filecheck` either).
+- Tried: not tried: not in the image.
+- Verdict: no. pdlang's IR tests are Rust unit tests that build a module and check its text or structure (e.g.
+  `src/midend.rs` tests); adding FileCheck would mean building it from LLVM source or pinning a Python port, for
+  no check that the unit tests cannot make.
+
+**llvm-size, llvm-nm `--size-sort`, llvm-objdump, llvm-readobj / llvm-readelf** (`s3_size.sh`, `s3_size.txt`).
+- Does: section sizes; symbols sorted by size; disassembly; ELF headers, sections, stack-size sections.
+- Targets: all three objects (wasm32 objects too, for llvm-size / llvm-objdump; not tried here); measured on thumbv7em.
+- Image: yes.
+- Tried, pdlang's thumbv7em `-O2` objects: llvm-size `.text` hvcc / pdlang mode: osc14 3906 / 21402, fm1 24647 /
+  43911, hypersaw 5200 / 7560. `llvm-nm --size-sort --radix=d` fm1 pdlang: `pdlang_process` 17848, the 8196-byte
+  `pd_costab` table, `pdlang_init` 5756, then the `pdlang_q_p*` functions (up to 1820). `llvm-readobj --sections`:
+  `.text` 35430, `.rodata` 8196, `.ARM.exidx` 224. `llvm-objdump -d --disassemble-symbols=pdlang_process`: osc14
+  hvcc, the function's first instructions.
+- Verdict: adopt: llvm-size and llvm-objdump are in use (G4 `.text`, `docs/OWL-PROFILING.md`); llvm-nm `--size-sort`
+  and llvm-readobj join them as one-off recipes ("which function grew").
+
+**llvm-dwarfdump** (`s3_size.txt`).
+- Does: prints DWARF debug information.
+- Targets: all three.
+- Image: yes.
+- Tried: `llvm-dwarfdump --debug-info` on fm1 pdlang thumbv7em: 0 `DW_TAG` entries (`-g` has no effect, `docs/CLI.md`).
+- Verdict: no, for now: nothing to read until pdlang emits debug information.
+
+**Stack sizes: `llc -stack-size-section`, prologepilog remarks** (`s3_size.sh`, `s3_size.txt`).
+- Does: `-stack-size-section` writes each function's frame size into a `.stack_sizes` section (read with
+  `llvm-readelf --stack-sizes`); `-pass-remarks-analysis=prologepilog` gives the same numbers as remarks.
+- Targets: ELF targets (thumbv7em, x86-64); tried on thumbv7em.
+- Image: yes.
+- Why llc: pdlang emits in-process through inkwell's `TargetMachine`, which has no stack-size-section option, so
+  the recipe runs `llc -mtriple=thumbv7em-none-eabihf -mcpu=cortex-m4 -mattr=+vfp4d16sp -relocation-model=static
+  -O2 -filetype=obj -stack-size-section` on pdlang's `-O2` bitcode. Its `.text` matches pdlang's own object exactly
+  for 4 of 6 modules and is within 96 bytes for the other 2 (fm1 hvcc -8, fm1 pdlang +96, hypersaw pdlang +16): the
+  bitcode has been through the code generator's IR passes once already.
+- Tried: frame bytes of `pdlang_process` (hvcc / pdlang mode): osc14 84 / 56, fm1 544 / 1496, hypersaw 80 / 136;
+  the largest other frames are `pdlang_init` (128 in fm1) and the queue functions (<= 88). `llvm-remarkutil
+  size-diff` fm1 hvcc -> pdlang: `pdlang_process` +2295 instructions, +952 stack bytes. These are frame sizes, not
+  the deepest call chain (pdlang_process calls only the queue functions; no call-graph sum was run). OWL's stack
+  budget for a patch is unknown here.
+- Verdict: adopt as a per-patch report (proposed backlog item: the frame size of every OWL library patch's
+  `pdlang_process` in both pd modes next to `.text`, e.g. in `docs/OWL-PROFILING.md` or the bench), not a gate until
+  the OWL stack budget is known.
+
+**clang-tidy, scan-build (clang static analyzer)** (`s3_tidy.sh`, `s3_tidy.txt`).
+- Does: clang-tidy runs lint checks (`bugprone-*`, the analyzer's `clang-analyzer-*`); scan-build runs the path-
+  sensitive static analyzer over a build.
+- Targets: the C sources, compiled for the host.
+- Image: yes (`clang-tidy`, `scan-build`, `scan-view`).
+- Tried: 10 of the 16 `harness/*.c` plus `examples/host-c/main.c`; the other 6 harness files include an
+  hvcc-generated `Heavy_heavy.h` or the per-run `param_meta.h` and were not analysed. A first clang-tidy run (its counts are in `s3_tidy.sh`'s header; its output was not kept) was noise
+  (94 unchecked-`printf`-return, 42 `atoi`/`atof`, 30 reserved-identifier warnings and "insecure fprintf" advice); with
+  those checks off, clang-tidy gives 62 warnings: 23 `bugprone-*` (12 of them in libpd's `m_pd.h`; the rest style:
+  `strcmp` without `== 0`, assignment in a condition, `int` size products far below overflow, one `p = realloc(p, ..)`)
+  and 39 `clang-analyzer-*` (the same leaks as scan-build, plus "tainted" allocation sizes read from argv / stdin).
+  scan-build gives 24 reports. Triage: 23 are leaks or unclosed files on the exit paths of short-lived harness
+  processes (the OS frees them); 1, `pdlang_param_shim.c:195` "null pointer dereference" of `staged`, is a false
+  positive (`staged` is NULL only when `nin == 0`, and then `ch >= nin` skips the access). No real defect found.
+- Verdict: no gate. The C shims are test scaffolding that runs for seconds; a one-off run like this one (`s3_tidy.sh`)
+  is enough when a shim changes a lot. The generated headers and the OwlProgram wrapper were not analysed (not in
+  this tree).
 
 ### 4. Runtime analysis
 
