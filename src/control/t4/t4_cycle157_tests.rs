@@ -1213,7 +1213,7 @@ fn t4_p78a_window_refusals() {
     );
     // the period's range: T in [-2, -2] gives 200 - 200 = 0 ms (lo_B <= 0); the creation value 200 stays in the
     // interval, so a host range alone cannot make lo_B small: set P's init cell too
-    let rr: HashMap<u32, (f32, f32)> = r.iter().map(|(h, _)| (*h, (-2.0, -2.0))).collect();
+    let rr: HashMap<u32, (f32, f32)> = r.keys().map(|h| (*h, (-2.0, -2.0))).collect();
     let pcell = q
         .cells
         .iter()
@@ -1224,7 +1224,7 @@ fn t4_p78a_window_refusals() {
     let e = t4(&g, &rr, None).unwrap_err();
     assert!(e.starts_with(&format!("T4: d{}'s period Iv", p)), "{}", e);
     // B = 0.2 ms: lo_B r (1 - 1e-5) - 1 = 0.6 < 1, no spacing at the floor
-    let rr: HashMap<u32, (f32, f32)> = r.iter().map(|(h, _)| (*h, (-1.998, -1.998))).collect();
+    let rr: HashMap<u32, (f32, f32)> = r.keys().map(|h| (*h, (-1.998, -1.998))).collect();
     g.cells[pcell] = 0.2;
     let e = t4(&g, &rr, None).unwrap_err();
     assert!(
@@ -1473,7 +1473,7 @@ fn t4_p78a_period_interval_each_condition() {
         ))
     );
     // T in [0, +inf]: the first host body's B in [200, +inf], lo finite and positive, hi not finite
-    let rr: HashMap<u32, (f32, f32)> = r.iter().map(|(h, _)| (*h, (0.0, f32::INFINITY))).collect();
+    let rr: HashMap<u32, (f32, f32)> = r.keys().map(|h| (*h, (0.0, f32::INFINITY))).collect();
     assert_eq!(
         t4(&q, &rr, None),
         Err(format!(
