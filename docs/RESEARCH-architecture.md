@@ -17,6 +17,12 @@ It comes in with or after B111's block processing.
 For each compiler, say how it is structured, and which ideas fit pdlang's size and which do not.
 
 - **clang / LLVM:**
+  - start from Chris Lattner's chapter on LLVM in *The Architecture of Open Source Applications*, vol. 1
+    ([aosabook.org/en/v1/llvm.html](https://aosabook.org/en/v1/llvm.html)): the three-phase design (front end,
+    optimiser, back end) joined by one IR, the IR as a complete textual and in-memory form that tests can be written
+    in, LLVM as a set of libraries rather than one tool, passes as independent units, and the retargetable code
+    generator built from target descriptions. Say which of these pdlang already follows (it emits LLVM IR) and where
+    its own stages (parse, graph, control plan, lowering) lack such a single, testable interface between them;
   - layered libraries (Basic, Lex, Parse, AST, Sema, CodeGen, Frontend, Driver), each depending only on the layers
     below;
   - one diagnostics engine, with IDs and source locations;
@@ -62,9 +68,11 @@ Try each tool on pdlang inside the build image, and record what it reports and w
   - `cargo-mutants`: test strength before a move;
   - `cargo-machete` / `cargo-udeps`: unused dependencies.
 - **pdlang's own `irdiff`** is the behaviour check for every step.
-- **Spec Studio** (internal; [user guide](https://example.invalid/)) generates
-  architecture docs, code graphs and auditor findings, but only for non-private an internal code host packages. pdlang's
-  repos are local only, so it needs the operator's decision to publish one. Whether it supports Rust is not verified.
+- **Local tools only.** The operator ruled out Spec Studio on 2026-11-12 (it only analyses published
+  an internal code host packages, and pdlang's repos are local).
+- **LLVM's own tools** (profiling, optimisation, static and runtime analysis) are reviewed separately in
+  `docs/RESEARCH-llvm-tools.md`; take from it the ones that help check a refactor step, such as FileCheck-style IR
+  tests and `llvm-diff`.
 - **Installing tools:** new tools in the image are pinned, and go in with B8's image change, together with
   `linux-perf` and followed by a D105 verify run.
 
