@@ -110,3 +110,76 @@ pub fn emit_object(module: &Module, target: Target, out: &Path, opt: u8) -> Resu
         Target::Arm => emit_arm_object_opt(module, out, opt),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const OSC: &str = "#N canvas 0 0 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 80 dac~;\n\
+                       #X connect 0 0 1 0;\n";
+
+    fn req<'a>(text: &'a str, abi: Abi) -> Request<'a> {
+        Request {
+            path: "pcomp_test.pd",
+            text,
+            compat: CompatMode::Hvcc,
+            random_seeds: Some(vec![7]),
+            noise_seeds: None,
+            max_sr: 48000,
+            abi,
+        }
+    }
+
+    /// Both ABIs build and verify; the check sees the patch with the request's seeds and mode.
+    #[test]
+    fn builds_both_abis_and_check_sees_settings() {
+        let ctx = Context::create();
+        for (abi, entry) in [(Abi::Render, "pdlang_render"), (Abi::Ctx, "pdlang_process")] {
+            let mut seen = None;
+            let (m, _) = build(&ctx, &req(OSC, abi), |p, _| -> Result<(), ()> {
+                seen = Some((p.random_seeds.clone(), p.compat));
+                Ok(())
+            })
+            .ok()
+            .expect("test patch builds");
+            assert!(
+                m.get_function(entry).is_some(),
+                "{:?} module lacks {}",
+                abi,
+                entry
+            );
+            assert_eq!(seen, Some((Some(vec![7]), CompatMode::Hvcc)));
+        }
+    }
+
+    /// A parse failure stops at the load (the check never runs); a check failure stops before the
+    /// lowering; a lowering failure carries what the loader read.
+    #[test]
+    fn failures_name_their_stage() {
+        let ctx = Context::create();
+        let bad = "#N canvas 0 0 450 300 12;\n#X connect 0 zero 1 0;\n";
+        let mut ran = false;
+        let r = build(&ctx, &req(bad, Abi::Ctx), |_, _| -> Result<(), ()> {
+            ran = true;
+            Ok(())
+        });
+        assert!(matches!(r, Err(Failure::Load(LoadError::Parse(_)))));
+        assert!(!ran, "the check runs only after a load");
+
+        let r = build(&ctx, &req(OSC, Abi::Ctx), |_, _| Err("no"));
+        assert!(matches!(r, Err(Failure::Check("no"))));
+
+        let unknown = "#N canvas 0 0 450 300 12;\n#X obj 30 30 osc~ 440;\n\
+                       #X obj 30 55 pcomp_no_such_class 3;\n#X obj 30 80 dac~;\n#X connect 0 0 2 0;\n";
+        let r = build(&ctx, &req(unknown, Abi::Render), |_, _| -> Result<(), ()> {
+            Ok(())
+        });
+        match r {
+            Err(Failure::Lower(e, info)) => {
+                assert!(e.contains("pcomp_no_such_class"), "{}", e);
+                assert_eq!(info.instances, 0);
+            }
+            _ => panic!("expected a lowering failure"),
+        }
+    }
+}
