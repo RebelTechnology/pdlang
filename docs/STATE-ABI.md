@@ -408,7 +408,17 @@ file order, then `table` objects in node order); every earlier patch keeps its l
   `tabosc4_tilde_dsp` does). After a tick's last sample `x_phase` is renormalised as d_osc.c does. A read-only table is
   read from its private constant copy, a table a message-driven `tabwrite~` writes (readers first) from words 130- of
   the writer's `PdTab` slot. f64 words are accessed with `align 4`. Render ABI: the same words in an entry-block
-  alloca. No queue cells: the phase inlet and `set` are refused.
+  alloca. Cycle 151: the phase inlet takes queue cells (below); `set` is refused.
+* **Cycle 151 (w1-taboscphase, additive): `tabosc4~`'s phase inlet in libpd / pdlang mode.** A `tabosc4~` with a
+  control edge into inlet 1 (Pd's float inlet `ft1`) takes the run-time queue route (4r) and gets two queue cells
+  (`QueuePlan::tabo_cells`, allocated after the `tabwrite~` and `tabplay~` cells and before the `sig~` cells): the
+  phase (f32, Pd's t_float) and a pending flag (0 none, 1 set), both 0 at init. A float (or a list whose first atom is
+  a float) stores both; a bang changes nothing (Pd's `inlet_wrong`). Before each sample's signal, when the sample is a
+  tick start (slot word 4 is 0) and the flag is set, the signal side writes the phase (f32 -> f64) into words 0-1, Pd's
+  `x_phase` (`tabosc4_tilde_ft1`), over the previous tick's renormalised value, and clears the flag; on any other
+  sample the flag waits. So the last phase before a tick start wins, as in Pd, where messages run between ticks and the
+  perform reads `x_phase` only at the tick start. In pdlang mode a host message delivered mid-tick at its own sample
+  (K4) therefore takes effect at the next tick start. The filter slot is unchanged (6 words).
 * **Cycle 149 (w1-tabplay, additive): `tabplay~` in libpd / pdlang mode.** Each `tabplay~` a signal tree reaches gets
   one filter slot (`FilterKind::PdTabPlay`, keyed by its node, allocated with the other filter slots) of 2 4-byte words
   (`slice0/eval/tabsig.rs` `TABPLAY_*`): word 0 Pd's `d_phase` (i32, init 0x7fffffff: not playing, as

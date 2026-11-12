@@ -720,9 +720,10 @@ impl ControlPlan {
                     s.name, s.index, d.index, VCF_Q_STATIC_REFUSAL
                 ));
             } else if d.name == "tabosc4~" && patch.compat.follows_pd() {
-                // Cycle 148 (w1-tabosc): in libpd / pdlang mode slice0 names why a message into `tabosc4~` (its
-                // phase inlet, a `set`) is not lowered (eval/tabsig.rs `pd_tabosc`); a float frequency arrives here
-                // through its inserted `sig~` (`tabosc_scalar_inlets`).
+                // Cycle 148 (w1-tabosc): in libpd / pdlang mode slice0 names why a message into `tabosc4~` (a `set`)
+                // is not lowered (eval/tabsig.rs `pd_tabosc`); a float frequency arrives here through its inserted
+                // `sig~` (`tabosc_scalar_inlets`). Cycle 151 (w1-taboscphase): a message into its phase inlet makes
+                // the patch take the run-time queue (`tabw_queue_plan`), so none reaches this schedule.
                 continue;
             } else if is_signal_obj(d) && d.name != "line~" && d.name != "phasor~" {
                 // Cycle 90 (quotes90 CY09): a message into a signal binop inlet that ALSO has a signal connection is the
