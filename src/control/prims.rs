@@ -1041,7 +1041,11 @@ fn pd_array_args(n: &Node) -> Result<(PdArrayOp, String, f32, f32), String> {
         _ => {
             return Err(pd_array_refusal(
                 n,
-                "with no table name (Pd names an `array define` `table<k>`; a reader then finds no table)",
+                if op == PdArrayOp::Define {
+                    "with no table name (Pd names it `table<k>`, which no reader can name)"
+                } else {
+                    "with no table name (Pd's box then finds no table)"
+                },
             ))
         }
     };

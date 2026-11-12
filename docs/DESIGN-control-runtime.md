@@ -2442,3 +2442,65 @@ How pdlang lowers it (`src/slice0/switch.rs`; hvcc mode keeps its B50 refusal: h
 
 Evidence: `harness/evidence/switch-cycle155/RESULTS.md` (the p155 probes vs libpd, the `vanobj-pd` leg of `full`, the
 always-on mutant, the unit tests `src/slice0/switch_cycle155_tests.rs`).
+
+## 49. Vanilla Pd's reading `array` subcommands in libpd / pdlang mode (cycle 157, D5 / B-OP10 step 3)
+
+Pd 0.56-5's rule (pure-data f009fd8d `src/x_array.c`, the archive of `docs/TOOLCHAIN.md`, sha256 checked):
+
+- `arrayobj_new` (`:842-874`) makes `array define` (also `array d`, or `array` with no symbol first), `array size`,
+  `sum`, `get`, `set`, `quantile`, `random`, `max` or `min`; another subcommand is Pd's "array <x>: unknown function"
+  (no object).
+- `array define [-k] [-yrange lo hi] [-pix x y] NAME [SIZE]` (`:101-167`) declares a table of `(int) SIZE` points (100
+  when absent or below 1, `table_donew`), zeros; `-k` keeps the contents Pd saves after the box. A bang outputs a
+  pointer to it (`array_define_bang`); any other message is forwarded to the table (`array_define_anything`).
+- The readers find the table by name (`array_client_getbuf`: a `garray` bound to the name: an `#X array`, a `table`
+  or an `array define`). `array size NAME` (`:372-455`): a bang outputs the length; a float resizes the table. Its
+  inlet 1 (a symbol inlet) re-targets the box.
+- The range operations (`array_rangeop_new`, `:477-551`): creation args NAME, then the onset `x_onset` (0) and the count
+  `x_n` (-1); inlet 0 a bang (or a float, which sets `x_onset` first), inlet 1 a float into `x_n`, inlet 2 the name.
+  `array_rangeop_getrange` (`:553-593`): `onset = (int) x_onset` clamped to 0 .. n; `x_n < 0` -> the rest, else
+  `(int) x_n` cut at the end. `array sum` (`:607-617`) adds the points in double and outputs a float; `array get`
+  (`:638-650`) outputs them as a list; `array max` / `array min` (`:778-840`) start from -1e30 / 1e30 and index -1,
+  keep the strictly greater (smaller) point and output the index (right outlet) before the value (left).
+- libpd's `-O3 -ffast-math` x_array.o (`harness/evidence/array-cycle157/sum.dis`): `(int)` is `cvttss2si` (NaN and
+  every value outside the int range give INT_MIN, so such an onset is 0 and such a count runs no point); the sum of
+  more than 6 points is vectorised: two double lanes over groups of 4 (points 0 + 2 and 1 + 3 of a group), lane 1 +
+  lane 0, then the remaining points in order (up to 6 points: in order from 0.0). max / min are scalar (`maxss` /
+  `minss` with the index moved on a strict compare).
+
+How pdlang lowers it (hvcc mode keeps its refusal: hvcc has no `array`):
+
+1. **Route.** A libpd / pdlang-mode patch with an `array` box goes to the run-time queue on every control route
+   (`ControlPlan::build_on_stack`, beside `value`), after each box's shape check (`pd_array_shape_refusal`,
+   `pd_array_spec` in `src/control/prims.rs`); `build_queue` resolves every box on the patch before the queue
+   expansion (`QSim::arr_spec`). A message into a signal object that the queue does not lower is refused with
+   `PD_ARRAY_COUPLING_REFUSAL`.
+2. **The table** is read as Pd holds it after the load (`pd_array_data`): exactly one `#X array` (Pd's size: `(int)
+   SIZE`, 100 when <= 0; its `#A` values from point 0, the rest 0), `table NAME [SIZE]` or `array define NAME [SIZE]`
+   of the patch, that nothing writes or addresses: a `tabwrite` / `tabwrite~` / `tabsend~` / `soundfiler` naming it, a
+   message box naming it or a `send` to it refuses the box (a written table is the mutable queue table of B88, a later
+   step). The table is therefore a compile-time constant.
+3. **Each result is a constant** (`QSim::pd_array_q`, qsim.rs). `array define`: a bang (its outlet is unconnected)
+   does nothing. `array size`: a bang emits the length. A range operation with no run-time onset or count folds its
+   result (`pd_array_range`, `pd_array_sum`, `pd_array_extreme`; `array get` emits the list). A float that may reach
+   the onset (any source of inlet 0 other than a bang-only one: `loadbang`, `metro`, `bng`, `del`, a `trigger` `b`
+   outlet, a `select` match, a `[bang(` box) or a message into the count inlet gives the box four queue cells
+   (`x_onset`, `x_n`, two scratch cells): the dispatch stores the float, computes the clamped onset (0 .. len) and / or
+   the count's class (len for `x_n < 0`, else `min((int) x_n, len)`, 0 for NaN and outside the int range) with
+   `Floor` / `Min` / compares under `If`s, and reads the result from a constant table of the plan (`QueuePlan::tables`,
+   lowered as a private constant global, not state): `len + 1` entries indexed by the onset or the count class, or
+   `(len + 1)^2` for both (refused above 255 points). `max` / `min` read two tables (index, value) and emit outlet 1
+   first.
+4. **Refused**, control layer first, each text naming `array <subcommand>`: `array set` (`PD_ARRAY_SET_REFUSAL`),
+   `quantile`, `random`, an unknown subcommand, a float into `array size` (a resize), `array define -k`, a connection
+   from `array define`'s outlet (a pointer) or a message other than a bang into it, a connection into a reader's
+   table-name inlet (a run-time re-target), `-s` / `-f` struct fields, no table name, an extra argument (Pd's console
+   warning), a missing or doubly named table, a written table, `array get` with a run-time onset or count (its list
+   length would vary) or over an empty range, a message other than a bang / float into inlet 0 or a float into inlet 1
+   (`PD_ARRAY_MSG_REFUSAL`), a box inside a signal sub-patch.
+5. **Limits.** Pd adds the count and the onset in `int`; a count within `len` of 2^31 wraps there and reads past the
+   table (undefined); pdlang reads to the end instead. A sum of points whose signed zeros differ only in sign follows
+   the vector order modelled above; `maxss` / `minss` of +0 and -0 return the point as libpd does.
+
+Evidence: `harness/evidence/array-cycle157/RESULTS.md` (the p157 probes vs libpd, the `vanobj-pd` leg of `full`, its
+mutant, the unit tests `src/control/array_cycle157_tests.rs`).
