@@ -32,7 +32,7 @@ pub mod slice0;
 pub mod vanilla_classes;
 pub use slice0::{
     build_ctx_module_from_graph_seeded, build_module_from_graph, build_module_from_graph_seeded,
-    build_module_from_text, hv_noise_init_state,
+    hv_noise_init_state,
 };
 
 /// Initialize every target backend LLVM was built with.

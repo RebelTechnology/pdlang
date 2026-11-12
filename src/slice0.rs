@@ -54,7 +54,7 @@ use rt::*;
 mod abi;
 use abi::*;
 mod kernels;
-pub use kernels::*;
+use kernels::*;
 mod queue_init;
 use queue_init::*;
 mod queue_gen;
