@@ -7,7 +7,9 @@
 #   ci/test.sh qin_cycle100             # tests whose name contains the filter
 #   ci/test.sh --lib control::queue     # the library's tests under a path
 #   ci/test.sh -- --ignored pdtree      # args after -- go to the test binary
-# Exit code = cargo's. Much faster than `ci/gate.sh quick` (no fmt, clippy or
+# Exit code = cargo's, except that a filter matching no test (no `test result:`
+# line with a non-zero `passed` count) prints `error: no test matched ...` and
+# exits 4 (cycle 157) when cargo itself exited 0. Much faster than `ci/gate.sh quick` (no fmt, clippy or
 # harness self-tests); run `ci/gate.sh quick` before you report done.
 set -u
 : "${KIROCREW_SCRATCH:?set KIROCREW_SCRATCH (this session scratch dir)}"
@@ -21,7 +23,9 @@ bash "$here/container.sh" run bash -c 'cargo test "$@"' cargo-test "$@" > "$log"
 rc=$?
 python3 "$here/logsum.py" "$log" --max 40
 if [ $rc -eq 0 ] && [ $# -gt 0 ] && ! grep -qE "test result: .* [1-9][0-9]* passed" "$log"; then
-  echo "note: no test matched '$*' (0 run): check the filter"
+  # Cycle 157: a 0-test run is not a pass (cycle 156 read the old note as one).
+  echo "error: no test matched '$*' (0 run): check the filter"
+  rc=4
 fi
 echo "EXIT=$rc  full log: $log"
 exit $rc
