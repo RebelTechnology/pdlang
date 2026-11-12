@@ -31,6 +31,9 @@ pub(super) struct SampleGraph<'a> {
     /// Cycle 147 (w2-tabwrite, pd modes): the message-driven `tabwrite~`s (their table slot and recorded signal),
     /// emitted after everything else of the sample (their readers run first in Pd's tick); empty otherwise.
     pub(super) tab_ws: &'a [super::eval::TabW],
+    /// Cycle 149 (w1-tabplay, pd modes): the resolved `tabplay~`s as (node, state slot): each sample applies its queue
+    /// command before the signal (eval/tabsig.rs `tabplay_apply`); empty otherwise.
+    pub(super) tab_ps: &'a [(usize, usize)],
 }
 
 /// B111 step 1 (K7): the block loop's length, Pd's tick (fixed; no build setting yet).
@@ -457,6 +460,20 @@ pub(super) fn emit_block_loop<'ctx>(
                     .into_int_value();
                 builder.build_store(pp, ph).unwrap();
                 builder.build_store(fp, f32t.const_zero()).unwrap();
+            }
+            // Cycle 149 (w1-tabplay, pd modes): a command the queue left for a `tabplay~` during this sample's due
+            // messages sets its phase and limit before the sample's signal (Pd runs a message before the tick's DSP).
+            for (i, (node, slot)) in g.tab_ps.iter().enumerate() {
+                if let Some((_, w)) = q.tabp_words.iter().find(|(n, _)| n == node) {
+                    let cp = qwc(builder, q.base, *w, &format!("tabp{}_cmd", i));
+                    super::eval::tabsig::tabplay_apply(
+                        module,
+                        builder,
+                        lops[*slot].ym_ptr,
+                        cp,
+                        &format!("tabp{}", i),
+                    );
+                }
             }
             // Cycle 59 (B67): the queue-driven signal cells, read AFTER this sample's due messages
             // (Heavy_NAME.cpp's per-sample loop, quotes paramsig-cycle59 [Q2]): a sig~ is
@@ -1853,6 +1870,7 @@ pub(super) fn emit_ctx_process<'ctx>(
             vcf_words: q.vcf_words.clone(),
             phase_words: q.phase_words.clone(),
             tabw_words: q.tabw_words.clone(),
+            tabp_words: q.tabp_words.clone(),
             env_fns: q.env_fns.clone(),
             snap_fns: q.snap_fns.clone(),
             thr_fns: q.thr_fns.clone(),

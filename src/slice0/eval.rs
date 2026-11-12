@@ -325,6 +325,9 @@ pub(super) fn eval_node<'ctx>(
                 FilterKind::PdTabOsc => {
                     unreachable!("tabosc4~ slots are lowered by Signal::TabOsc")
                 }
+                FilterKind::PdTabPlay => {
+                    unreachable!("tabplay~ slots are lowered by Signal::TabPlay")
+                }
                 FilterKind::PdLop | FilterKind::PdHip => {
                     unreachable!("pd lop~ is lowered above; pd hip~ by Signal::HipGain")
                 }
@@ -950,6 +953,20 @@ pub(super) fn eval_node<'ctx>(
                 )
             });
             tabsig::tabosc_sample(module, builder, f32t, i32t, t, lops[*slot].ym_ptr, fv, buf)
+        }
+        Signal::TabPlay(_, slot, t) => {
+            // Cycle 149 (w1-tabplay, D5 step 2b): Pd's tabplay~ (eval/tabsig.rs `tabplay_sample`); its queue command
+            // was applied at the sample's start (abi.rs `emit_block_loop`).
+            let buf = t.slot.map(|s| {
+                tabsig::tabw_word(
+                    builder,
+                    i32t,
+                    lops[s].ym_ptr,
+                    i32t.const_int(tabsig::TABW_BUF as u64, false),
+                    "tp_buf",
+                )
+            });
+            tabsig::tabplay_sample(module, builder, t, lops[*slot].ym_ptr, buf)
         }
         Signal::Atan2(_, left, right) => {
             // Cycle 57: hvcc __hv_atan2_f NONE = atan2f(bIn0, bIn1), the target libm's.
@@ -1640,6 +1657,8 @@ pub(super) use tabsig::TabW;
 
 #[cfg(test)]
 mod tabosc_cycle148_tests;
+#[cfg(test)]
+mod tabplay_cycle149_tests;
 #[cfg(test)]
 mod tabsig_cycle146_tests;
 #[cfg(test)]

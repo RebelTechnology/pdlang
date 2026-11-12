@@ -780,6 +780,35 @@ pub(super) fn resolve_edge(
                 Box::new(freq),
             ))
         }
+        // Cycle 149 (w1-tabplay, D5 step 2b): libpd / pdlang mode's `tabplay~` as vanilla Pd computes it
+        // (eval/tabsig.rs), over a read-only table or one a message-driven tabwrite~ writes (readers first).
+        "tabplay~" if patch.compat.follows_pd() => {
+            let (data, writer) = tabsig::pd_tabplay(patch, src)?;
+            let slot_of = |lops_order: &mut Vec<(usize, f32, FilterKind)>, ni: usize, k: FilterKind| {
+                match lops_order.iter().position(|(n, _, kk)| *n == ni && *kk == k) {
+                    Some(i) => i,
+                    None => {
+                        lops_order.push((ni, 0.0, k));
+                        lops_order.len() - 1
+                    }
+                }
+            };
+            let tslot = writer.map(|w| slot_of(lops_order, w, FilterKind::PdTab));
+            let slot = slot_of(lops_order, src.index, FilterKind::PdTabPlay);
+            Ok(Signal::TabPlay(
+                src.index,
+                slot,
+                Box::new(tabsig::TabSig {
+                    interp: false,
+                    name: match src.args.first() {
+                        Some(pdparse::Arg::Sym(s)) => s.clone(),
+                        _ => String::new(),
+                    },
+                    data,
+                    slot: tslot,
+                }),
+            ))
+        }
         "pow~" => {
             // Cycle 99 (w1-pow, quotes99 PW01-PW18): the same PdBinopObject as the other vanilla binops, so the same operand
             // shape (left inlet 0 the base, a signal; right a scalar `pow~ <k>` argument or a signal on inlet 1 -- the argument
