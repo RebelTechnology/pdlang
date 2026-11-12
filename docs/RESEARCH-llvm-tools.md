@@ -1,15 +1,44 @@
 # LLVM tools: research (backlog B-OP9)
 
-Status: sections 2 (optimisation) and 3 (static analysis) are done (cycle 153, findings below); sections 1 (profiling)
-and 4 (runtime analysis) are still to review (their "To review" lists are kept as the brief wrote them).
+Status: the review is done (cycle 154). Sections 2 (optimisation) and 3 (static analysis) were reviewed in cycle
+153, sections 1 (profiling) and 4 (runtime analysis) in cycle 154. Adopted tools have their commands in
+`docs/OWL-PROFILING.md` section 7 (profiling) and `docs/JUDGING.md` section 8 (checks).
 
-## Verdicts, sections 2-3 (cycle 153)
+## Verdicts
 
-Every command was run in the pinned image (`pdlang-ci:c31`, LLVM 23.1.4) on real pdlang builds: hvcc's
-`speed/test-14-obj-osc` (osc14), FascinationMachineI (fm1) and the OWL library's `4_saw` `owl_hypersaw` (hypersaw,
-in `harness/plib/gate-patches.txt`), each in hvcc and pdlang mode for x86-64, thumbv7em and wasm32
-(`harness/evidence/llvm-tools/emit.sh`, 72 emits, all rc=0). Evidence and how to re-run it:
-`harness/evidence/llvm-tools/README.md`. "In image" means in `/opt/llvm/bin` (`tools.txt`).
+Every command was run on real pdlang builds: hvcc's `speed/test-14-obj-osc` (osc14), FascinationMachineI (fm1) and
+the OWL library's `4_saw` `owl_hypersaw` (hypersaw, in `harness/plib/gate-patches.txt`), each in hvcc and pdlang mode
+for x86-64, thumbv7em and wasm32 (`harness/evidence/llvm-tools/emit.sh`, 72 emits, all rc=0), plus the OWL library's
+ACID_Groovebox for the pedal comparison. Everything ran in the pinned image (`pdlang-ci:c31`, LLVM 23.1.4) except
+`perf`, which ran on the dev host (x86-64, glibc 2.26). Section 1 and 4 runs link the patch object into a native host
+program (`prof_host.c`: `pdlang_init` + `pdlang_process`, the way OwlProgram links pdlang's object into its
+wrapper). Evidence and how to re-run it: `harness/evidence/llvm-tools/README.md`. "In image" means in
+`/opt/llvm/bin` (`tools.txt`).
+
+Sections 1 and 4 (cycle 154):
+
+| Tool | In image | Verdict | Where |
+|---|---|---|---|
+| llvm-mca `-mcpu=cortex-m4` | yes | adopt (in use) | ranks changes; ACID_Groovebox 1.5x / 1.9x under the pedal; `docs/OWL-PROFILING.md` §7 |
+| llvm-exegesis | yes, but cannot measure | no | the tarball is built without libpfm; it cannot run on a Cortex-M4 anyway |
+| `perf` (stat, record, annotate) | no (host has it) | adopt | one-off recipe on the host, static host builds (`s1_perf.sh`); image package later (B8) |
+| llvm-symbolizer | yes | no (for now) | names only the function (no debug info); perf already does that |
+| llvm-xray | yes | no | host only (clang refuses it for thumbv7em); one function per patch, so no detail |
+| `-time-passes`, `-time-trace`, pass instrumentation | yes (opt / llc) | adopt | one-off recipe (`s1_timepasses.sh`); a pdlang `-ftime-report` flag later |
+| IR profile (`pgo-instr-gen`) + llvm-profdata | yes | adopt (counts) | block counts of a patch, one-off (`s1_pgo.sh`) |
+| PGO of emitted patch code | yes | later | -10/-11% ns/frame on the host, but OWL has no way to collect a profile |
+| Cortex-M4 DWT cycle counter | on OWL | later, needs D16 | recipe only (`docs/OWL-PROFILING.md` §7) |
+| ASan on patch IR + host | yes | adopt | a check (`docs/JUDGING.md` §8): 6/6 clean, the short-state control caught |
+| MSan on patch IR + host | yes | adopt | with ASan: 6/6 clean on an uninitialised state |
+| TSan | yes | no | the state ABI is one state per thread; nothing to race |
+| UBSan (C host, shims) | yes | no gate | C only; the host-c example is clean; 10 of 16 shims build with it |
+| Rust sanitizers on the compiler | nightly only | no | `-Z` options are refused by the pinned stable 1.99.1 |
+| llvm-cov on the compiler (`-C instrument-coverage`) | yes (stable rustc) | adopt | one-off check (`docs/JUDGING.md` §8): 32.6% of lines run by 18 compiles |
+| llvm-cov on emitted patches | yes | no | pdlang emits no coverage mapping; the IR block counts above stand in |
+| cargo-fuzz / libFuzzer on the parser | no (cargo-fuzz), runtime yes | no (for now) | needs nightly; a black-box CLI fuzz ran instead (`s4_fuzz.sh`) |
+| differential fuzzing against libpd | - | later | design below, not built |
+
+Sections 2 and 3 (cycle 153):
 
 | Tool | In image | Verdict | Where |
 |---|---|---|---|
@@ -64,17 +93,132 @@ For every tool, record:
   applies to it;
 - a verdict: adopt (and where: a gate, a bench script, a one-off), later, or no, with the reason.
 
-### 1. Profiling
+### 1. Profiling (reviewed, cycle 154)
 
-- llvm-mca, as used now: its accuracy against the pedal (`docs/OWL-PROFILING.md` shows 2-3x undercounts), and
-  `-mcpu=cortex-m4` scheduling model limits;
-- llvm-exegesis: measured instruction latencies on the host, to check llvm-mca's model;
-- `perf` with LLVM symbolisation (llvm-symbolizer), on native patch builds;
-- llvm-xray: function-entry / exit tracing;
-- `-ftime-trace`, `-time-passes` and pass instrumentation: where compile time goes in pdlang's mid-end;
-- profile data: `-fprofile-instr-generate`, llvm-profdata, and whether profile-guided optimisation of the emitted
-  patch code is possible or useful;
-- on OWL: the Cortex-M4 DWT cycle counter (100% = 3500 cycles per sample), and how to bracket one object's code.
+Each entry as in section 2. The native hosts are `prof_host.c` linked with pdlang's own `-O2` x86-64 objects from
+`emit.sh` (`s1_hostbuild.sh`; dynamic and `-static`). Host figures (fm1, best of 3, 20000 blocks of 64 frames):
+hvcc mode 23.2 ns/frame, pdlang mode 53.7; osc14 66.5 / 280.2; hypersaw 3.3 / 3.4 (`s1_hostbuild.txt`; hypersaw
+gets no parameters here, and its last block's checksum is the same constant in both modes).
+
+**llvm-mca, as used now** (`s1_mca.sh`, `s1_mca_m4.s`, `s1_mca.txt`).
+- Does: a static pipeline simulation of a straight block of instructions with the target's scheduling model.
+- Targets: x86-64 and thumbv7em (cortex-m4); wasm32 has no scheduling model.
+- Image: yes.
+- Tried: the cycle 134/141 method (llc `-O2` on pdlang's shipped `-O2` IR, `harness/evidence/blockeval-cycle134/loops.py`
+  dumps the per-sample loop as one block, `llvm-mca -iterations=100`):
+  - ACID_Groovebox, thumbv7em, on today's master: hvcc mode 928 cycles per sample plus 6 calls, pdlang mode 751, no
+    calls: the same figures as cycles 134 and 141. Against the pedal's run 2 (`docs/OWL-PROFILING.md` §3, 1% = 35
+    cycles): hvcc mode 39% = 1,365 cycles, **1.47x** the estimate; pdlang mode 41% = 1,435, **1.91x**. Run 2 was at
+    about cycle 142, so pdlang mode's later changes are in the estimate and not in the pedal figure.
+  - fm1 on the x86-64 host (`-mcpu=znver4`) against `perf stat` on the same object (below): hvcc mode 131 cycles per
+    sample estimated vs **85.6 measured** (the estimate is 1.53x over: it counts all 10 blocks of the loop on every
+    sample); pdlang mode 173 vs **198 measured** (0.87x: the per-sample loop sits inside the block loop, whose header
+    and queue work it leaves out). So the method is neither a lower nor an upper bound on its own; it is a rank.
+  - The cortex-m4 model (`-instruction-info` on `s1_mca_m4.s`): one resource (`M4Unit`), every instruction issues in
+    one cycle; latencies `vadd.f32` / `vmul.f32` 1, `vfma.f32` 3, `vdiv.f32` / `vsqrt.f32` 14, `ldr` / `vldr` 2,
+    `str` / `vstr` 1, and `bl` and `bne` **1**. So the model charges a call one cycle and its body nothing (the
+    soft-float calls cost 94-160 cycles each on the pedal, `docs/OWL-PROFILING.md` §4), a taken branch one cycle (the
+    M4 refills its pipeline, 1 to 3 cycles more), and memory no wait states (flash, SDRAM delay lines).
+- Verdict: adopt, as now, for ranking changes and counting what the loop holds; never as a cycle count. The pedal
+  gap (1.5-2.9x so far) is calls, branches and memory; which of them dominates is still unmeasured, and the DWT
+  recipe below is how to measure it. Recorded command: `docs/OWL-PROFILING.md` §7.
+
+**llvm-exegesis** (`s1_exegesis.sh`, `s1_exe_x86.s`, `s1_exegesis.txt`).
+- Does: measures instruction latency / throughput on the machine it runs on, with hardware counters, to check a
+  scheduling model.
+- Targets: only the CPU it runs on: the x86-64 host here; never the Cortex-M4 (it runs no Linux).
+- Image: yes, but every measuring mode fails: "benchmarking unavailable, LLVM was built without libpfm". The binary
+  does not run on the dev host either (it needs glibc 2.32+ and GLIBCXX 3.4.26+; the host has glibc 2.26).
+- Tried: `llvm-exegesis -mode=latency -opcode-name=VMULSSrr` (and VADDSS, VDIVSS, VSQRTSS): rc=1, the libpfm error;
+  `--use-dummy-perf-counters` runs the snippet machinery with no counts. llvm-mca's znver4 model for the same four:
+  latency 3, 3, 11, 15.
+- Verdict: no. It cannot measure in the image, and the model that matters (cortex-m4) can only be checked on the
+  pedal (the DWT counter below). A libpfm build of LLVM would only check the x86-64 model, which no decision rests on.
+
+**`perf` on native patch builds, with llvm-symbolizer** (`s1_perf.sh`, `s1_symbolize.sh`, `s1_perf.txt`, `s1_symbolize.txt`).
+- Does: `perf stat` counts hardware events; `perf record` / `report` / `annotate` sample where the time goes, per
+  function and per instruction; llvm-symbolizer turns an address into function, file and line.
+- Targets: the x86-64 host (and an arm64 host); not thumbv7em (no Linux on OWL), not wasm32.
+- Image: llvm-symbolizer yes; `perf` no (B8). It is on the dev host (`/usr/bin/perf` 5.10, `perf_event_paranoid` 2:
+  user-space events of your own processes, the `:u` events).
+- Tried, on the host: the image-built dynamic host does not start there (`GLIBC_2.34` not found); the `-static` link
+  runs. `perf stat -e cycles:u,instructions:u,...` on fm1, 3 x 20000 blocks of 64 frames: hvcc mode 328.8 M cycles,
+  1189.6 M instructions (85.6 cycles and 310 instructions per frame), pdlang mode 760.7 M / 2953.7 M (198 and 769):
+  pdlang mode runs 2.5x the instructions at about the same IPC (3.6 / 3.9). `perf record` + `report --sort sym`:
+  `pdlang_process` 99.0% of the samples in both modes (the objects are inlined into it), the queue functions under
+  0.4%. `perf annotate -s pdlang_process`: the hottest instructions of 3331 (`vmulss` 7.4%, `vsubss` 7.3%, an
+  integer `lea -0x4b000000` 4.6%: the UNITBIT32 table index). llvm-symbolizer: the image's binary does not run on the
+  host (glibc / libstdc++ too old); in the image it resolves perf's hottest address to `pdlang_process` and `??:0:0`
+  (no debug information), while the C host built with `-g` resolves to `prof_host.c:<line>`.
+- Verdict: adopt `perf` as a one-off recipe on the host (`docs/OWL-PROFILING.md` §7): cycles and instructions per
+  frame are a steadier host number than wall time, and `annotate` points at the instructions. `linux-perf` in the
+  image is B8's item; until then, link `-static` in the image and run perf on the host. llvm-symbolizer: no, for
+  now: perf already names the function, and a line needs pdlang to emit debug locations (section 2's `-g` item).
+
+**llvm-xray** (`s1_xray.sh`, `s1_xray.txt`).
+- Does: compiles NOP sleds at function entry and exit that a runtime patches into tracing calls; `llvm-xray account`
+  / `graph` summarise the trace.
+- Targets: x86-64 (and Linux Arm / AArch64 hosts); clang refuses `-fxray-instrument` for thumbv7em ("unsupported
+  option ... for target 'thumbv7em-unknown-none-eabihf'"); not wasm32.
+- Image: yes (`llvm-xray`, compiler-rt's XRay runtime).
+- Tried: the `"function-instrument"="xray-always"` attribute added to all 26 functions of fm1 pdlang mode's `-O2` IR,
+  `clang -fxray-instrument` (48 sleds), linked into prof_host: unpatched 52.7 ns/frame (the sleds cost nothing
+  measurable); patched in `xray-basic` mode 224 ns/frame, a 396 KB trace for 2000 blocks; `llvm-xray account`:
+  `pdlang_process` 6000 calls at a median of 11 µs, then `pdlang_init` and a few queue functions.
+- Verdict: no. A patch is one function with every object inlined, so a function trace says only "pdlang_process
+  took 11 µs", which `perf` and the bench say already; and it cannot run on OWL.
+
+**`-time-passes`, `-time-trace`, pass instrumentation: where compile time goes** (`s1_timepasses.sh`, `s1_timepasses.txt`).
+- Does: per-pass wall time (`-time-passes`), a Chrome trace of passes (`-time-trace`), the numbered pass list
+  (`-print-pass-numbers`, the instrumentation `-opt-bisect-limit` uses).
+- Targets: all three (compile-time tools).
+- Image: yes, in opt and llc. pdlang has no `-ftime-report` / `-ftime-trace` flag and passes no LLVM options, so the
+  mid-end is timed with opt running `PIPELINE_O2` on pdlang's `-O0` IR, and the code generator with llc on its `-O2`
+  bitcode (both on IR that has been through the code generator's IR passes once, section 2).
+- Tried, fm1 thumbv7em: pdlang's wall time (best of 3) for `-c -O2` is 561 ms in hvcc mode and 655 ms in pdlang mode.
+  opt's mid-end: 0.21 s (DSE 21%, InstCombine 19%, GVN 11%, the inliner 8%, EarlyCSE 5%); llc: 0.34 s (machine
+  scheduler 26%, post-RA scheduler 22%, instruction selection 21%, greedy register allocation 11%). That leaves about
+  0.1 s for the front end, lowering and process start (by difference, not measured). `-O0` output is slower to make
+  than `-O2` (725 vs 661 ms in pdlang mode): even `-S -emit-llvm -O0` runs the code generator once (`prepare_ir`),
+  on the larger unoptimised module. `opt -time-trace` writes a 41 KB trace with 20 pass names; `-print-pass-numbers`
+  lists 7933 pass runs.
+- Verdict: adopt as a one-off recipe (`docs/OWL-PROFILING.md` §7) for compile-time questions. Compile time is no goal
+  today (under a second for the largest library patch here); a clang-style `-ftime-report` / `-ftime-trace` in pdlang
+  (timing its own front end and lowering too) is a later item.
+
+**Profile data: IR instrumentation, llvm-profdata, and PGO of the emitted patch code** (`s1_pgo.sh`, `s1_pgo.txt`).
+- Does: `-fprofile-instr-generate` is clang's front-end flag; its IR-level counterpart is the `pgo-instr-gen` +
+  `instrprof` passes, which add block counters. llvm-profdata merges and shows the counts; `pgo-instr-use` feeds them
+  back to the optimiser (block layout, inlining, branch weights).
+- Targets: collecting needs the profile runtime (file output): the x86-64 host, not OWL; the use step works for any
+  target whose IR matches the profile.
+- Image: yes (compiler-rt's profile runtime, llvm-profdata).
+- Tried: fm1, both modes, x86-64: `opt -passes='pgo-instr-gen,instrprof,<PIPELINE_O2>'` on pdlang's `-O0` IR, llc,
+  linked with prof_host and `clang -fprofile-instr-generate`; one run, `llvm-profdata merge` / `show`: 134 functions
+  of the `-O0` IR (pdlang mode), `pdlang_process`'s entry counted 3,840,000 times (= the frames rendered). Then the same opt route with
+  and without `pgo-instr-use`: pdlang mode 54.3 -> **48.1 ns/frame (-11%)**, `.text` 48782 -> 50998 B (+4.5%);
+  hvcc mode 23.4 -> **21.1 (-10%)**, 33754 -> 34366 B (+1.8%); the last block's checksum is unchanged (a weak check,
+  one block). The x86-64 profile on fm1's thumbv7em IR: 32 "function control flow change detected (hash mismatch)"
+  warnings, so a profile is per target, and pdlang's thumbv7em IR has no host on which to collect one.
+- Verdict: the counts, adopt as a one-off recipe ("which branches of this patch run, how often": 21 of the 120
+  counters of fm1's `pdlang_process` are zero, section 4); PGO itself, later: a 10% gain measured on the host only,
+  and OWL is the target that matters. Reopen if a thumbv7em profile can be collected (an emulator, or a counter dump
+  from the pedal), measured on the pedal.
+
+**On OWL: the Cortex-M4 DWT cycle counter** (no evidence: needs the pedal, D16).
+- Does: `DWT->CYCCNT` is a free-running 32-bit count of core cycles (168 MHz, so it wraps after 25 s).
+- Targets: OWL only.
+- Image: not a tool; the recipe is C in the OwlProgram wrapper.
+- Recipe (not run): enable it once (`CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk; DWT->CYCCNT = 0; DWT->CTRL |=
+  DWT_CTRL_CYCCNTENA_Msk;`), read `DWT->CYCCNT` before and after the wrapper's `pdlang_process(ctx, out, n)` call and
+  keep the minimum and mean of `(after - before) / n` over a few seconds: cycles per sample, the same unit as the CPU
+  % (1% = 35 cycles). One object's share: pdlang inlines every object into `pdlang_process`, so an object cannot be
+  bracketed in the code; bracket it by difference instead: build the patch with the object, with it removed (or a
+  `[*~ 0]` in its place), and with it duplicated N times, and read the counter for each (the per-object cost is the
+  slope). The same counter bracketing a run of the llvm-mca loop's own instructions (one `pdlang_process` of a
+  probe patch) sizes the llvm-mca gap above. Whether OwlProgram's CPU % already reads `DWT->CYCCNT` is not checked
+  here (it is a cycle count, `docs/OWL-PROFILING.md` §1).
+- Verdict: later, needs D16 (an operator pedal run). Recorded in `docs/OWL-PROFILING.md` §7.
 
 ### 2. Optimisation (reviewed, cycle 153)
 
@@ -308,12 +452,82 @@ in-process pipeline, so every opt-based entry re-runs pdlang's own `-O2` pipelin
   is enough when a shim changes a lot. The generated headers and the OwlProgram wrapper were not analysed (not in
   this tree).
 
-### 4. Runtime analysis
+### 4. Runtime analysis (reviewed, cycle 154)
 
-- sanitizers (ASan, UBSan, MSan, TSan) on native patch builds and the C harness, and on the Rust compiler where
-  stable Rust allows;
-- source-based coverage (llvm-cov, llvm-profdata) on the compiler and on emitted patches;
-- fuzzing: libFuzzer / cargo-fuzz on the parser, and differential fuzzing of patches against libpd.
+**Sanitizers: ASan, MSan, TSan on native patch builds; UBSan on the C host and shims** (`s4_san.sh`, `s4_san.txt`).
+- Does: ASan finds out-of-bounds and use-after-free accesses; MSan finds reads of uninitialised memory; TSan finds
+  data races; UBSan finds C undefined behaviour (overflow, bad shifts, misaligned pointers).
+- Targets: the x86-64 host (compiler-rt runtimes); not thumbv7em or wasm32.
+- Image: yes, all four runtimes.
+- How on pdlang's code: the sanitizer passes instrument only functions that carry `sanitize_address` /
+  `sanitize_memory` / `sanitize_thread`, which clang's front end adds; pdlang does not, so the recipe adds the
+  attribute to every defined function of pdlang's `-O2` IR (a `sed` into a new file) and compiles that with
+  `clang -O1 -fsanitize=<s>`, then links prof_host built with the same sanitizer. UBSan's checks come from C
+  semantics in clang's front end: they cannot be added to IR, so UBSan covers C code only.
+- Tried:
+  - ASan, 3 patches x 2 modes, 2000 blocks each: 6/6 clean (the patch objects call 6-10 `__asan_*` functions, so they
+    are instrumented). Positive control: prof_host's state allocated 64 bytes short: `heap-buffer-overflow` reported
+    in `pdlang_init`, rc=1. Cost 1.2-4x host time (fm1 pdlang mode 53.7 -> 88.7 ns/frame).
+  - MSan, the same 6, with the state from `malloc` (uninitialised, as a host may give it): 6/6 clean, so no read of
+    state that `pdlang_init` did not set reached a branch or the output. Cost up to 7.5x (osc14 pdlang mode).
+  - TSan, fm1 pdlang mode: clean, as it must be: prof_host is single-threaded and the state ABI is one state per
+    thread (`docs/STATE-ABI.md`).
+  - UBSan + ASan on the user guide's host (`examples/host-c/main.c` + `tone.pd`, `-fno-sanitize-recover`): clean.
+    The harness's C shims under `-fsanitize=address,undefined`: 10 of 16 compile; 5 need an hvcc-generated
+    `Heavy_heavy.h` and `bench_pd_driver.c` a `-DBENCH_ENGINE`. Running the shims sanitized needs the harness to pass
+    the flags: not tried.
+  - The Rust compiler: `rustc -Zsanitizer=address` on the pinned 1.99.1: "the option `Z` is only accepted on the
+    nightly compiler".
+- Verdict: ASan + MSan on patch IR, adopt as a check (`docs/JUDGING.md` §8) for changes that move the state layout,
+  `pdlang_init` or the run-time queue's cells: seconds per patch, and the control shows it reports. A gate leg over
+  the OWL library is proposed (backlog suggestion), not added. TSan: no (nothing to race). UBSan: no gate (the shims
+  are test scaffolding, as section 3's clang-tidy verdict; a sanitized shim build is a harness change). Rust
+  sanitizers: no, while the toolchain is stable (the compiler's `unsafe` blocks are few: JIT calls in tests and
+  `src/slice0/rt.rs`, not counted here), and the fuzz trial below found no panic or crash.
+
+**Source-based coverage: llvm-cov and llvm-profdata, on the compiler and on emitted patches** (`s4_cov.sh`, `s4_cov.txt`).
+- Does: counters at every source region (Rust's `-C instrument-coverage`, clang's `-fcoverage-mapping`) plus a
+  mapping from counter to source; llvm-cov reports per file / function / line.
+- Targets: the compiler, on the host. Emitted patches: see below.
+- Image: yes; `-C instrument-coverage` is a stable rustc option, and rustc's LLVM (23.1.1) writes profiles the
+  image's llvm-profdata / llvm-cov 23.1.4 read.
+- Tried: a release pdlang with `RUSTFLAGS="-C instrument-coverage"` in its own target dir (20 s cold), run on the 3
+  patches x 2 modes x 3 targets (`-c -O2`, 18 compiles, 6 s), `llvm-profdata merge`, `llvm-cov report`: **32.6% of
+  43574 lines, 36.3% of 3376 functions** (branch counts 0: none emitted). Per file, e.g.
+  `slice0/queue_init.rs` 57.8%, `slice0/rt.rs` 23.4%, `slice0/sigexpr.rs` 1.1%;
+  `llvm-cov show` lists the never-run lines (`src/midend.rs`: the `-O0`, `-O1` and `-O3` arms). The unit tests were
+  not run under coverage (not tried; the gate's `cargo test` would need the flag in its own target dir).
+  Emitted patches: `llvm-cov report` on s1_pgo.sh's IR-instrumented fm1: "no coverage data found": pdlang emits no
+  coverage mapping (it has no source locations, as section 2's remarks show). The IR block counts stand in:
+  `llvm-profdata show --counts --function=pdlang_process`: 120 counters, 21 of them zero over 3 x 20000 blocks.
+- Verdict: compiler coverage, adopt as a one-off check (`docs/JUDGING.md` §8): "does the change's own probe set run
+  the code it adds" is answerable in a minute, per file and line. A report-only coverage leg over the unit tests and
+  the corpus is a backlog suggestion. llvm-cov on emitted patches: no (no mapping); the IR counts recipe
+  (`s1_pgo.sh`) answers "which branches of a patch ran".
+
+**Fuzzing: libFuzzer / cargo-fuzz on the parser; differential fuzzing against libpd** (`s4_fuzz.sh`, `s4_fuzz.py`, `s4_fuzz.txt`).
+- Does: libFuzzer mutates inputs to grow code coverage and stops at a crash; cargo-fuzz wraps it for a Rust crate
+  (a `fuzz/` target, libfuzzer-sys).
+- Targets: the compiler on the host.
+- Image: libFuzzer's runtime is in the tarball (`libclang_rt.fuzzer.a`, for C / C++); `cargo fuzz` is not installed,
+  and cargo-fuzz builds its targets with nightly-only `-Z` sanitizer flags, which the pinned stable 1.99.1
+  (`rust-toolchain.toml`) refuses (tried below); the image has no nightly.
+- Tried: cargo-fuzz: "no such command: `fuzz`"; `-Z` refused on stable. Instead a time-boxed black-box mutation fuzz
+  of the release CLI (`s4_fuzz.py`, fixed random seed 154): 21 hvcc test patches (control, signal, midi) as seeds,
+  1-3 mutations each (delete / duplicate / swap lines, a cut file, edge numbers such as `nan`, `1e38`, `-2147483649`,
+  `$0`, a dropped or random-byte token), `pdlang -c -O0` in pdlang mode, 300 s: **20816 cases, 5285 compiled, 15531
+  refused with a diagnostic, 0 panics, 0 signals, 0 hangs** (10 s limit).
+- Verdict: cargo-fuzz: no, for now: it needs a nightly toolchain, which the pinned build does not have (G5: one
+  pinned toolchain); the black-box fuzz found nothing in 20816 cases, so there is no
+  evidence yet that coverage-guided fuzzing would pay. Reopen if a panic is found in the field, or if a nightly is
+  pinned for another reason. The black-box script stays as a one-off (it is seconds to re-run with a new seed set).
+- Differential fuzzing against libpd (design, not built): generate small random patches from a grammar of in-scope
+  vanilla objects (`docs/VANILLA-SCOPE.md`) with random arguments and connections, keep those vanilla Pd 0.56-5
+  loads, render each with libpd (`harness/pdref.py`'s path) and with pdlang in libpd and pdlang mode, and score them
+  with the existing SNR oracle (>= 90 dB, or the K2 / K5 bars and the `docs/DESIGN-compat.md` rows in pdlang mode). A
+  finding is a patch libpd renders that pdlang refuses (a D5 / G6 gap, reported, not failed) or renders below the bar
+  (a parity bug, reduced with `llvm-reduce`-style deletion of boxes while the score stays low). It needs no new tool,
+  only a generator; it is the natural next step once D5's in-scope set is mostly lowered. Later.
 
 ## Output
 

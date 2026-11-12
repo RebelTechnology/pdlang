@@ -235,3 +235,62 @@ rows.
    process call.
 6. **Not yet built or measured on the pedal:** `-ffast-math` (B119, simulated only), and the `fma` split's real cost
    (D-OP5, estimated only).
+
+## 7. Recorded LLVM tool commands (B-OP9)
+
+The profiling tools the LLVM tool review adopted (`docs/RESEARCH-llvm-tools.md`), each with the script that ran it
+on real builds. Every script is in `harness/evidence/llvm-tools/` (`README.md` there: order and inputs); run from the
+worktree root with `KIROCREW_SCRATCH` set, in the image (`ci/container.sh run sh <script>`) unless marked host. In
+the lines below `<pdlang>` is a release pdlang, `M4` is `-mtriple=thumbv7em-none-eabihf -mcpu=cortex-m4` and
+`$PIPE` is `PIPELINE_O2` from `src/midend.rs`. The checks (verify / lint, llvm-diff, sanitizers, coverage) are in
+`docs/JUDGING.md` section 8.
+
+**On OWL (needs the pedal, D16): the DWT cycle counter.** In the OwlProgram wrapper, once:
+`CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk; DWT->CYCCNT = 0; DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;`; around the
+wrapper's `pdlang_process(ctx, out, n)`: `t0 = DWT->CYCCNT; ...; c = DWT->CYCCNT - t0;` and keep the minimum and mean of
+`c / n` (cycles per sample; 3,500 = 100%). One object's cost, by difference (everything is inlined into
+`pdlang_process`): the patch with the object, without it (or `[*~ 0]` in its place) and with it repeated N times; the
+slope is the object. Not run yet: this is how to size the llvm-mca gap of section 4 (open question 5).
+
+**Static estimates, thumbv7em.**
+- llvm-mca on the per-sample loop (`s1_mca.sh`; the method of sections 4-5):
+  `<pdlang> -S -emit-llvm --target=thumbv7em-none-eabihf -fcompat=<mode> p.pd -o p.ll`,
+  `llc -O2 M4 p.ll -o p.s`, `python3 harness/evidence/blockeval-cycle134/loops.py p.s pdlang_process --dump loop.s`,
+  `llvm-mca M4 -iterations=100 loop.s` (Total Cycles / 100 = cycles per sample, plus the `bl` calls it cannot see).
+  A rank, not a cycle count: ACID_Groovebox reads 1.47x (hvcc mode) and 1.91x (pdlang mode) the estimate on the pedal.
+- Size per function (`s3_size.sh`): `llvm-size p.o`; `llvm-nm --size-sort --radix=d p.o`; `llvm-readobj --sections p.o`;
+  `llvm-objdump -d --disassemble-symbols=pdlang_process p.o`.
+- Stack frame per function (`s3_size.sh`): `<pdlang> -c -emit-llvm --target=thumbv7em-none-eabihf -O2 p.pd -o p.bc`,
+  `llc M4 -mattr=+vfp4d16sp -relocation-model=static -O2 -filetype=obj -stack-size-section p.bc -o p.o`,
+  `llvm-readelf --stack-sizes p.o` (its `.text` is within 96 bytes of pdlang's own object).
+- One function alone (`s2_extract.sh`): `llvm-extract --func=pdlang_q_unlink p.bc -o f.bc`, then llc / llvm-mca on it.
+
+**Why the optimiser did (not) do something.**
+- Remarks (`s2_remarks.sh`): `opt -mtriple=<t> -mcpu=<cpu> -passes="$PIPE" -disable-output
+  -pass-remarks-missed='loop-vectorize|inline' -pass-remarks-analysis=loop-vectorize -pass-remarks-output=r.yaml p.O0.ll`;
+  `llvm-remarkutil count --group-by=function --pass-name=loop-vectorize r.yaml`; per-function size and stack growth
+  between two builds: `llvm-remarkutil size-diff a.yaml b.yaml` on the remarks of `llc M4 -filetype=null
+  -pass-remarks-analysis='prologepilog|asm-printer' -pass-remarks-output=a.yaml p.bc` (`s3_size.sh`).
+- Which pass (`s2_bisect.sh`, with `harness/evidence/midend-cycle113/bisect.sh`): `opt ... -passes="$PIPE"
+  -opt-bisect-limit=-1 -disable-output p.O0.ll 2> list.txt`; bisect N; `opt ... -opt-bisect-limit=<N>
+  -print-changed=diff-quiet -filter-print-funcs=pdlang_process`.
+- The smallest IR that still shows it (`s2_reduce.sh`): `llvm-reduce --test=/bin/sh --test-arg=<test.sh> --output=r.ll p.O0.ll`.
+- Opt input is pdlang's `-O0` IR, which has been through the code generator's IR passes once, so opt's numbers are
+  close to, not equal to, pdlang's own.
+
+**Native host builds (x86-64).**
+- The host: `clang -O2 -static harness/evidence/llvm-tools/prof_host.c p.o -lm -o host` in the image, with `p.o`
+  from `<pdlang> -c -O2 -fcompat=<mode> p.pd` (`s1_hostbuild.sh`); `host <blocks>` prints ns/frame. `-static`
+  because the dev host's glibc (2.26) is older than the image's.
+- perf (host, `s1_perf.sh`): `perf stat -e cycles:u,instructions:u host 20000` (cycles and instructions per frame =
+  count / (3 x blocks x 64)); `perf record -e cycles:u -F 4999 -o d host 40000`, `perf report -i d --stdio --sort sym`,
+  `perf annotate -i d --stdio -s pdlang_process`. fm1: hvcc mode 85.6 cycles / 310 instructions per frame, pdlang
+  mode 198 / 769.
+- Block counts of a patch (`s1_pgo.sh`): `opt -mcpu=<cpu> -relocation-model=pic -passes="pgo-instr-gen,instrprof,$PIPE"
+  p.O0.ll -o i.bc`, `llc -relocation-model=pic -filetype=obj i.bc -o i.o`, `clang -O2 -fprofile-instr-generate
+  prof_host.c i.o -lm -o hi`, `LLVM_PROFILE_FILE=p.profraw ./hi 20000`, `llvm-profdata merge -o p.profdata
+  p.profraw`, `llvm-profdata show --counts --function=pdlang_process p.profdata`.
+
+**Compile time.** `s1_timepasses.sh`: `opt M4 -passes="$PIPE" -disable-output -time-passes p.O0.ll` (the mid-end, by
+pass), `-time-trace -time-trace-file=t.json` (Chrome trace), `llc M4 -O2 -filetype=obj -time-passes p.bc` (the code
+generator). fm1 pdlang mode, thumbv7em: 655 ms in all, mid-end 0.21 s, code generation 0.34 s.
