@@ -411,7 +411,7 @@ fn is_non_node_x_record(selector: &str) -> bool {
 /// `split_line:129` to every record before tokenising): Pd's box-width suffix
 /// (`#X obj 15 10 loadbang, f 13`, `#X msg 15 33 hello, f 9`) is dropped.
 /// Cycle 39 (test-width.pd). A record without the suffix is returned unchanged.
-fn strip_width(seg: &str) -> &str {
+pub(crate) fn strip_width(seg: &str) -> &str {
     if let Some(pos) = seg.rfind(", f ") {
         let tail = &seg[pos + 4..];
         if !tail.is_empty() && tail.bytes().all(|b| b.is_ascii_digit()) {
@@ -426,7 +426,7 @@ fn strip_width(seg: &str) -> &str {
 /// not `\;`, so a message box `hi hello \; param 1;` is ONE record whose body
 /// carries the `\;` token (`PdMessageObject` splits it into local / remote parts).
 /// A text without `\;` splits exactly as `text.split(';')` did before.
-fn split_records(text: &str) -> Vec<&str> {
+pub(crate) fn split_records(text: &str) -> Vec<&str> {
     let mut out = Vec::new();
     let b = text.as_bytes();
     let mut start = 0;
