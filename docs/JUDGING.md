@@ -107,8 +107,9 @@ that ran it on real builds, in `harness/evidence/llvm-tools/` (`README.md`: orde
   with `sanitize_memory` / `-fsanitize=memory`). Must exit 0 with no report; `./h 10 64 48000 64` (state 64 bytes
   short) must report a heap-buffer-overflow, which shows the build is instrumented. x86-64 host only.
 - **Compiler coverage** (a change that adds compiler code its probes should reach; `s4_cov.sh`):
-  `RUSTFLAGS="-C instrument-coverage" CARGO_TARGET_DIR=$KIROCREW_SCRATCH/t_cov cargo build --release` in the
-  image, run that pdlang on the change's probes with `LLVM_PROFILE_FILE=$KIROCREW_SCRATCH/cov/%p.profraw`, then
+  `LLVM_PROFILE_FILE=$KIROCREW_SCRATCH/cov-build-%p.profraw RUSTFLAGS="-C instrument-coverage"
+  CARGO_TARGET_DIR=$KIROCREW_SCRATCH/t_cov cargo build --release` in the image (without `LLVM_PROFILE_FILE` the
+  instrumented build scripts leave `default_*.profraw` files in the tree root), run that pdlang on the change's probes with `LLVM_PROFILE_FILE=$KIROCREW_SCRATCH/cov/%p.profraw`, then
   `llvm-profdata merge -sparse -o c.profdata $KIROCREW_SCRATCH/cov/*.profraw` and
   `llvm-cov show <that pdlang> -instr-profile=c.profdata src/<changed file>.rs`: lines with count 0 are code no
   probe ran. A finding to report, not a failure by itself.
