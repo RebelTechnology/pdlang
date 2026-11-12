@@ -94,6 +94,8 @@ Builds and container runs:
 - Image-only scripts (e.g. `harness/irdiff_mode.sh`) run as `ci/container.sh run ...`; inside the image `PDLANG_CONTAINER=1`.
 - `irdiff_mode.sh` compares release builds (~12 min; debug ~2 h) and its evidence keeps the whole log. A change with no `src/**`
   change skips the hvcc irdiff and names the gate leg that runs its changed harness code.
+- An irdiff reads COPIES of the master and branch release binaries in your scratch (`cp .../release/pdlang
+  $KIROCREW_SCRATCH/pdlang_<name>` first): a later release rebuild changes the default-path binary mid-run (cycle 147 w2 lost ~15 min).
 - `ci/container.sh run cargo fmt` is always allowed.
 - A patch to a file another worker owns is made in a detached worktree under your own scratch (`git worktree add --detach <dir> HEAD`,
   `git worktree remove` afterwards), never by editing your worktree while a gate runs there.

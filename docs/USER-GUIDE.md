@@ -405,7 +405,9 @@ What you cannot do yet, or that differs from what you may expect:
   `tabread~` and `tabread4~` are lowered in libpd / pdlang mode only, over a table nothing in the patch writes or sends to
   but one `tabwrite~`. `tabwrite~` is lowered in libpd / pdlang mode only, as the one writer of its table, driven by `bang`,
   `start` and `stop`, when Pd runs every reader of the table before it (a writer Pd runs first is refused).
-  Not supported: `tabplay~`, `tabosc4~`, `tabhead`, `bang~`, `bitsafe~`, `lorenz~`. For many other objects only the
+  `tabosc4~` is lowered in libpd / pdlang mode only, over such a table of 2^k + 3 points (any other size outputs zeros,
+  as in Pd), its frequency a signal or a float; its phase inlet and `set` are not supported yet.
+  Not supported: `tabplay~`, `tabhead`, `bang~`, `bitsafe~`, `lorenz~`. For many other objects only the
   tested forms compile ([OBJECTS.md](OBJECTS.md)). Patches built on features outside what hvcc supports are out of scope.
 * **Libraries.** Of the 69 patches of the OWL patch library that hvcc compiles, 45 match hvcc's output under pdlang's tests
   today ([STATUS.md](STATUS.md)); the others stop at an error that names the cause.
