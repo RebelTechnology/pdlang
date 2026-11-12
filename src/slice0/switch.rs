@@ -83,7 +83,7 @@ fn is_switch(n: &pdparse::Node) -> bool {
     n.kind == NodeKind::Object && n.name == "switch~"
 }
 
-/// Pd's `switch~` arguments (`block_set`, `d_ugen.c:169-230`) that do not reblock under a 64-sample parent: block
+/// Pd's `switch~` arguments (`block_set`, `d_ugen.c:169-221`) that do not reblock under a 64-sample parent: block
 /// size 0 (the parent's) or 64, overlap 0 or 1 (`overlap < 1` -> 1), up-sampling 0 or 1 (`<= 0` -> 1), offset 0.
 fn args_ok(n: &pdparse::Node) -> bool {
     let ok = |i: usize, allowed: &[f64]| match n.args.get(i) {
