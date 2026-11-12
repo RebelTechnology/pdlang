@@ -86,7 +86,8 @@ def self_test():
              "FELL   m1_osc@48000: >=90 (inf dB) -> 60-90 (70.00 dB)",
              "MISSING m2_gone: <60 (10.00 dB) in the baseline, no row in the current report",
              "IMPROVED m3: <60 (1.00 dB) -> inf (inf dB)",
-             "pdref-baseline mode=libpd: held=193 improved=1 fell=1 listed=0 still-low=54 new=0 missing=1",
+             "pdref-baseline mode=libpd: held=193 improved=1 fell=1 listed=0 still-low=54 new=0 missing=1"
+             " baseline=pdref-pd.json",
              "RESULT: FAIL (1 row(s) ...)", "pdref gate wall time (libpd): 41 s",
              "x.pd crash pdlang mul: exit 101: boom"]
     plibpd = ["Jet_Engine                            67.08 audible  0/0 same           ch=67.08/70.00",
@@ -106,7 +107,9 @@ def self_test():
          ["no verdict lines found", "verbatim_test-osc"]),
         ("the gated pdref leg: its counts, failing rows and time, per mode",
          summarise(gated),
-         ["FELL   m1_osc@48000:", "MISSING m2_gone:", "pdref-baseline mode=libpd: held=193",
+         ["FELL   m1_osc@48000:", "MISSING m2_gone:",
+          "pdref-baseline mode=libpd: held=193 improved=1 fell=1 listed=0 still-low=54 new=0 missing=1"
+          " baseline=pdref-pd.json",
           "RESULT: FAIL", "pdref gate wall time (libpd): 41 s", "x.pd crash pdlang mul: exit 101: boom"],
          ["IMPROVED m3"]),
         ("the driven OWL library leg (plibpd, cycle 122): tallies, failing rows, count and time; improvements not",
