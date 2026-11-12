@@ -76,7 +76,9 @@ ci/run.sh tabsig-pd
                     # cycle 146: GATED (a leg of full, after fexpr-pd): `tabread~` / `tabread4~` over a read-only table,
                     #   the p146 probes (harness/evidence/tabsig-cycle146/probes) audible and inf dB vs libpd in both pd
                     #   modes; cycle 147: also the p147 `tabwrite~` probes (harness/evidence/tabwrite-cycle147/probes:
-                    #   loadbang, metro, host receive -> sel, onset, past the end, stop, `#A` array, no reader)
+                    #   loadbang, metro, host receive -> sel, onset, past the end, stop, `#A` array, no reader); cycle 148:
+                    #   also the p148 `tabosc4~` probes (harness/evidence/tabosc-cycle148/probes, at least 6: float and
+                    #   swept frequency, a non-2^k+3 `table`, a tabwrite~-written table, two readers, small sizes)
                     #   The three *expr-pd legs print a line-exact and a '>= 90 dB by value' count per mode.
 ```
 

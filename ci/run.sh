@@ -435,7 +435,7 @@ full () {
   plib_gate_run "$BIN"
   forms_gate_run "$BIN"
   vanilla_inv_run "$BIN"
-  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB, and the driven OWL library patches (plibpd) keep every passing row, line-exact trace and compiling row of harness/baselines/plibpd-<mode>.json, and FascinationMachine I-V vs libpd (fmpd) keep harness/baselines/fmpd-<mode>.json (rows >= 90 dB stay >= 90 dB, listed rows >= 80 dB); pdlang print traces line-exact; cyclone signal traces line-exact; control expr traces line-exact; expr~ traces vs libpd keep harness/baselines/sigexpr-pd-<mode>.txt; control expr (ctlexpr-pd) and tapped expr~ (sigexpr-pd) audio vs libpd keep harness/baselines/<leg>-audio-<mode>.txt; fexpr~ traces vs libpd keep harness/baselines/fexpr-pd-<mode>.txt and fexpr~ audio is inf dB vs libpd; tabread~ / tabread4~ probes and tabwrite~ probes (tabsig-pd) audible and inf dB vs libpd in both pd modes; MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc; FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc; passing form rows match; every box vanilla Pd 0.56-5 creates keeps its per-mode pdlang result in harness/forms/vanilla-0.56-5.tsv)"
+  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB, and the driven OWL library patches (plibpd) keep every passing row, line-exact trace and compiling row of harness/baselines/plibpd-<mode>.json, and FascinationMachine I-V vs libpd (fmpd) keep harness/baselines/fmpd-<mode>.json (rows >= 90 dB stay >= 90 dB, listed rows >= 80 dB); pdlang print traces line-exact; cyclone signal traces line-exact; control expr traces line-exact; expr~ traces vs libpd keep harness/baselines/sigexpr-pd-<mode>.txt; control expr (ctlexpr-pd) and tapped expr~ (sigexpr-pd) audio vs libpd keep harness/baselines/<leg>-audio-<mode>.txt; fexpr~ traces vs libpd keep harness/baselines/fexpr-pd-<mode>.txt and fexpr~ audio is inf dB vs libpd; tabread~ / tabread4~ probes, tabwrite~ probes and tabosc4~ probes (tabsig-pd) audible and inf dB vs libpd in both pd modes; MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc; FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc; passing form rows match; every box vanilla Pd 0.56-5 creates keeps its per-mode pdlang result in harness/forms/vanilla-0.56-5.tsv)"
 }
 
 # bench tier: MEASUREMENT (cycle 5). Not a pass/fail gate.
@@ -1493,10 +1493,13 @@ fexpr_pd () {
 # Cycle 147 (w2-tabwrite): so must every p147 probe (harness/evidence/tabwrite-cycle147/probes; TABWRITE_PD_PROBES
 # overrides the dir): a message-driven `tabwrite~` (loadbang, metro, host receive -> sel, onset, past the end, stop,
 # an `#A` array, no reader) and its `tabread~` / `tabread4~` readers.
+# Cycle 148 (w1-tabosc): so must every p148 probe (harness/evidence/tabosc-cycle148/probes, at least 6; TABOSC_PD_PROBES
+# overrides the dir): `tabosc4~` at a float or swept frequency over read-only and tabwrite~-written tables.
 TABSIG_PD_PROBES="${TABSIG_PD_PROBES:-$HARNESS/evidence/tabsig-cycle146/probes}"
 TABWRITE_PD_PROBES="${TABWRITE_PD_PROBES:-$HARNESS/evidence/tabwrite-cycle147/probes}"
+TABOSC_PD_PROBES="${TABOSC_PD_PROBES:-$HARNESS/evidence/tabosc-cycle148/probes}"
 tabsig_pd_run () {  # $1 = pdlang binary
-  local bin="$1" t0 rc mode w rows f n n6 n7 na
+  local bin="$1" t0 rc mode w rows f n n6 n7 n8 na
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
   for mode in libpd pdlang; do
@@ -1510,20 +1513,23 @@ tabsig_pd_run () {  # $1 = pdlang binary
     n7=0
     for f in "$TABWRITE_PD_PROBES"/*/*.pd; do [ -f "$f" ] && { echo "$f" >> "$rows"; n7=$((n7 + 1)); }; done
     [ "$n7" -ge 8 ] || fail "tabsig-pd: $n7 probes in $TABWRITE_PD_PROBES, want at least 8"
-    n=$((n6 + n7))
-    say "tabsig-pd ($mode): harness/plibpd.py ($n6 p146 + $n7 p147 probes, each inf dB vs libpd)"
+    n8=0
+    for f in "$TABOSC_PD_PROBES"/*/*.pd; do [ -f "$f" ] && { echo "$f" >> "$rows"; n8=$((n8 + 1)); }; done
+    [ "$n8" -ge 6 ] || fail "tabsig-pd: $n8 probes in $TABOSC_PD_PROBES, want at least 6"
+    n=$((n6 + n7 + n8))
+    say "tabsig-pd ($mode): harness/plibpd.py ($n6 p146 + $n7 p147 + $n8 p148 probes, each inf dB vs libpd)"
     python3 "$HARNESS/plibpd.py" --mode "$mode" --bin "$bin" --rows "$rows" --work "$w/work" --jobs 8 \
       > "$w/plibpd.log" 2>&1
     rc=$?
-    grep -E "^p14[67]|^plibpd \(" "$w/plibpd.log"
-    na=$(grep -cE "^p14[67][^ ]* +inf audible " "$w/plibpd.log")
-    echo "tabsig-pd ($mode): p146 / p147 probes audible and inf dB vs libpd: $na of $n"
+    grep -E "^p14[678]|^plibpd \(" "$w/plibpd.log"
+    na=$(grep -cE "^p14[678][^ ]* +inf audible " "$w/plibpd.log")
+    echo "tabsig-pd ($mode): p146 / p147 / p148 probes audible and inf dB vs libpd: $na of $n"
     [ $rc -eq 0 ] || fail "tabsig-pd ($mode): plibpd.py failed (rc=$rc, $w/plibpd.log)"
-    [ "$na" -eq "$n" ] || { grep -E "^p14[67]" "$w/plibpd.log" | grep -vE "^p14[67][^ ]* +inf audible "; \
+    [ "$na" -eq "$n" ] || { grep -E "^p14[678]" "$w/plibpd.log" | grep -vE "^p14[678][^ ]* +inf audible "; \
       fail "tabsig-pd ($mode): $((n - na)) probe(s) not audible at inf dB vs libpd ($w/plibpd.log)"; }
   done
   echo "tabsig-pd wall time: $(( $(date +%s) - t0 )) s"
-  echo "tabsig-pd: PASS (every p146 tabread~ / tabread4~ and p147 tabwrite~ probe audible and inf dB vs libpd in libpd and pdlang mode)"
+  echo "tabsig-pd: PASS (every p146 tabread~ / tabread4~, p147 tabwrite~ and p148 tabosc4~ probe audible and inf dB vs libpd in libpd and pdlang mode)"
 }
 
 tabsig_pd () {
