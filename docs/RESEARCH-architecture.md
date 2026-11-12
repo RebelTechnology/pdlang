@@ -1,8 +1,11 @@
 # Architecture refactor: research (milestone M8, part 1)
 
-Status: sections 1 (precedents) and 2 (Rust practice) are done (cycle 153); section 3 (tools) is still to research.
-Each finished section below keeps its brief as one line and then gives the findings. Every number in section 2 comes
-from `harness/evidence/architecture/` (`README.md` there lists the commands), measured on project master 6f845b86.
+Status: part 1 done (cycle 154). Sections 1 (precedents) and 2 (Rust practice) were done in cycle 153, section 3
+(tools) in cycle 154. Each section below keeps its brief as one line and then gives the findings. Every number in
+section 2 comes from `harness/evidence/architecture/` (`README.md` there lists the commands), measured on project
+master 6f845b86 (`measure_6f845b86.txt`; sections 1 and 2 cite it as "measure.txt", its name then); section 3 and
+part 2's brief use today's re-run on e9e1e6d4
+(`measure.txt`, which moved by a few files and lines: 183 files, 111,276 lines).
 
 The refactor is for separation of concerns, modularity and maintainability, on sound architecture, with output
 unchanged. It has three parts:
@@ -198,7 +201,8 @@ fetched); salsa overview ([salsa-rs.github.io/salsa/overview.html](https://salsa
 
 Brief: workspace vs one crate, visibility, typed errors, newtype IDs, mode handling, test layout, clippy and rustfmt;
 each point measured on today's tree. All counts: `python3 harness/evidence/architecture/measure.py`, output
-`harness/evidence/architecture/measure.txt` (section numbers below are that file's); build times:
+`harness/evidence/architecture/measure_6f845b86.txt` (cycle 153's run; `measure.txt` is cycle 154's re-run on
+e9e1e6d4, same sections), build times:
 `sh harness/evidence/architecture/build_times.sh`, output `build_times.txt`. Counts are regexes over the source with
 comments stripped; an estimate is labelled as one.
 
@@ -358,39 +362,208 @@ One line each, not ranked; part 2 scores them.
   only after the module boundaries hold (1.4 rust-analyzer invariants, 2.1 measured `inkwell` sites).
 - Test files named by feature, not cycle (2.6: 97 cycle-named files).
 - A `[lints]` table and a `rustfmt.toml` with `style_edition` (2.7).
+- Added in cycle 154, from section 3's tools and judge 153's findings (each checked with grep on e9e1e6d4):
+  - Write the front-end rewrite chain once: it is spelled out 3 times, in `src/slice0/build.rs` (the lowering entry)
+    and in `src/slice0/signal.rs` `queue_diag` and `queue_census` (all seven rewrites, `drop_cyclone_bitwise_messages`
+    to `desugar_gui`, at each site; measure.txt section 8). B88's marker node indices ride on the chain's output
+    (PLAN R34), so all three must stay identical; this is the first candidate above made concrete.
+  - One "compile this patch with these settings" library function for the driver sequence, which is written twice:
+    `src/main.rs` (`pdtree::load_patch_file_mode` at lines 187 and 309, `build_ctx_module_from_graph_opts` /
+    `build_module_from_graph_opts` at 330-332, `emit_*_object_opt` at 349-353) and `src/driver/mod.rs` (lines 259,
+    447, 579-588); the `-cc1` analogue of 1.1.
+  - Remove dead `slice0::build_module_from_text` (`src/slice0/kernels.rs` line 106, re-exported by `src/lib.rs` line
+    33): no caller in `src/`, `harness/`, `ci/`, `examples/` or `devx/`, only a comment in `src/slice0/tests.rs`;
+    `rustc`'s dead-code lint cannot see it because the library exports it.
+  - Explicit imports in `control/` and `slice0/` in place of the glob facade (40 non-test files `use super::*;`,
+    `src/control.rs` 22 and `src/slice0.rs` 4 `pub use x::*;`; 3.1): it makes each file's real dependencies visible,
+    to readers and to cargo-modules, and is the first step of the `pub(crate)` candidate above.
+  - Split the largest functions, in this order of complexity (3.2, 3.3): `build_queue_with`, `emit_block_loop` (with
+    B111), `resolve_edge`, `QSim::send_inner`, `build_graph_module_inner` (2,351 lines), `ControlPlan::build_mode_core`,
+    `DelayPlan::build_in`.
+  - Tests before moving the low-coverage files (3.5): `src/pdlex.rs` 57.8 % of lines, `src/control/t4.rs` 69.3 %,
+    `src/slice0/signal.rs` 73.9 %, `src/pdtree.rs` 76.6 %, `src/control/bounds.rs` 80.2 %; and unit tests for
+    `src/control/range.rs`'s interval arithmetic, where 42 of 89 viable mutants survive the tests (3.6).
 - Not candidates: a query system / salsa (1.4), a second IR with several backends (1.2, 1.3), clang-sized library
   splits (1.1).
 
-### 3. Tools to evaluate and improve the structure
+### 3. Tools to evaluate and improve the structure (done, cycle 154)
 
-Try each tool on pdlang inside the build image, and record what it reports and whether it is worth keeping.
+Brief: try each structure tool on pdlang in the build image (cargo-modules, rust-code-analysis-cli, clippy's
+`cognitive_complexity` / `too_many_lines`, tokei; cargo-llvm-cov, cargo-mutants, cargo-machete / cargo-udeps), describe
+pdlang's own irdiff as the behaviour check, take the refactor-relevant LLVM tools from `docs/RESEARCH-llvm-tools.md`,
+local tools only (no Spec Studio, operator 2026-11-12), and record what each reports and whether to keep it. New
+image tools go in pinned with B8's image change (with `linux-perf`, then a D105 verify run).
 
-- **Measurement tools:**
-  - `cargo-modules`: the module tree, the dependency graph and cycles;
-  - `rust-code-analysis-cli`: cyclomatic and cognitive complexity, size per function;
-  - clippy, with `cognitive_complexity` and `too_many_lines`;
-  - `tokei`: size per module.
-- **Tools to check a move is safe:**
-  - `cargo-llvm-cov`: coverage of the code a step moves;
-  - `cargo-mutants`: test strength before a move;
-  - `cargo-machete` / `cargo-udeps`: unused dependencies.
-- **pdlang's own `irdiff`** is the behaviour check for every step.
-- **Local tools only.** The operator ruled out Spec Studio on 2026-11-12 (it only analyses published
-  an internal code host packages, and pdlang's repos are local).
-- **LLVM's own tools** (profiling, optimisation, static and runtime analysis) are reviewed separately in
-  `docs/RESEARCH-llvm-tools.md`; take from it the ones that help check a refactor step, such as FileCheck-style IR
-  tests and `llvm-diff`.
-- **Installing tools:** new tools in the image are pinned, and go in with B8's image change, together with
-  `linux-perf` and followed by a D105 verify run.
+All runs are on project master e9e1e6d4's tree (`src/` tree 274db598; each output's first line names it). None of
+the tools is in `pdlang-ci:c31` (`command -v`, cycle 154; the image has rustc / cargo 1.99.1, clippy, rustfmt, no
+rustup, and LLVM 23.1.4's `llvm-cov` / `llvm-profdata` / `llvm-diff`). Each was installed pinned into
+`$KIROCREW_SCRATCH/tools` inside the image, which has network (`harness/evidence/architecture/s3_install.sh`; the
+versions are the latest on crates.io on 2026-11-12). Each run is a script under `harness/evidence/architecture/` (named `s3_` and the tool, e.g. `s3_rca.sh`)
+with its output beside it (`s3_rca.txt`); `README.md` there lists them. Re-running a script on the same tree gives the same output (checked with `diff`: identical for tokei,
+rust-code-analysis, cargo-modules, clippy and the unused-dependency check; cargo-llvm-cov
+the same numbers, only the timing lines differ; cargo-mutants the same counts and missed list).
+
+#### 3.1 cargo-modules 0.28.0: module tree, dependency graph, cycles
+
+`s3_modules.sh`, `s3_modules.txt`; summary by `s3_modules_graph.py`.
+- **Tree:** the library has 56 modules without `--cfg-test`, 193 with it (the difference is the 137 test modules).
+  `src/control.rs` declares all 26 children private (`mod x;`) and re-exports 22 of them whole (`pub use x::*;`);
+  `src/slice0.rs` re-exports 4 the same way.
+- **Graph, top-level modules** (item "uses" edges, non-test code): `control -> pdparse` 394, `slice0 -> pdparse` 138,
+  `slice0 -> control` 84, `slice0 -> expr` 33, `pdtree -> pdlex` 22, `pdtree -> pdparse` 16, `control -> expr` 6.
+  **No cycle between top-level modules**; nothing points back at `slice0`, and `control` uses nothing of `slice0`
+  outside tests. The front end (`pdlex`, `pdtree`, `pdparse`, `expr`) uses only itself. This is the layering 2.1
+  measured by `inkwell` imports, now confirmed by the graph.
+- **Cycles inside a family:** two strongly connected components, `control` (26 modules) and `slice0` (17); with the
+  re-exporting parents removed still 23 and 15, and 358 module pairs use each other directly. The cause is the glob
+  imports: 40 non-test files start with `use super::*;`, and cargo-modules draws a glob import as a "uses" edge to every
+  item it brings in, so every child "uses" every sibling. The tool cannot tell which of these edges are real, and
+  neither can a reader: inside `control/` and `slice0/` every file can see every other file's items.
+- **`--acyclic`** stops at the first item-level cycle it meets, `CompatMode` <-> `CompatMode::follows_pd` (a type and
+  its own method): of no use as a module check on this crate.
+- **`orphans --cfg-test`:** 15 files reported, all false positives: 14 are test modules declared with
+  `#[path = "..."]` (the AGENTS.md rule for declaring a test module from an owned file), and `src/driver/mod.rs`
+  belongs to the binary, not the library.
+- **Verdict: keep, for part 2 and part 3.** For part 2 it draws the top-level layering and proves it acyclic. For part 3
+  it is the check of a dependency invariant (1.4, 2.1: "the front end and the control planner know nothing of
+  `slice0` / LLVM"): `s3_modules_graph.py`'s top-level table must keep no edge from a lower layer to a higher one. Inside
+  `control/` and `slice0/` it says nothing until the glob imports are explicit; that change is itself a part-2
+  candidate (below). Skip `--acyclic` and `orphans`.
+
+#### 3.2 rust-code-analysis-cli 0.0.25: complexity and size per function
+
+`s3_rca.sh`, `s3_rca.txt` (the tool's per-file JSON cut to tables by `s3_rca_summary.py`; the JSON is not kept).
+- 3,867 functions in non-test files (2,693 in test files). In non-test files 111 have cognitive complexity > 25,
+  127 cyclomatic > 25, 118 more than 100 source lines. Inline `#[cfg(test)]` functions in non-test files are counted
+  with their file (the tool does not mark them: `pdtree_corpus` and `corpus_driver` are two), and a function's numbers
+  include its closures.
+- **Top by cognitive complexity** (cog / cyc / lines): `src/control/build_queue.rs` `build_queue_with` 443 / 310 /
+  1122; `src/slice0/abi.rs` `emit_block_loop` 394 / 191 / 1384 (16 parameters); `src/slice0/resolve.rs` `resolve_edge`
+  384 / 489 / 1707; `src/control/qsim.rs` `QSim::send_inner` 375 / 409 / 1001; `src/slice0/build.rs`
+  `build_graph_module_inner` 373 / 412 / 2351; `src/control/plan.rs` `ControlPlan::build_mode_core` 256 / 285 / 827;
+  `src/slice0/delay.rs` `DelayPlan::build_in` 195 / 165 / 518. Then a step down to 138 (`src/control/t4.rs`
+  `timing_bound_count_why`) and about 100 (`QMachine::walk`, `Sim::send_inner`, `Sim::prim`, `QGen::stmts`,
+  `build_ctl_rt`).
+- **Per module** (functions, cognitive > 25, lines > 100): `control` 1,591 / 58 / 41, `slice0` 1,421 / 31 / 54,
+  `pdtree` 323 / 8 / 7, others at most 4. Files with most functions over 25: `src/control/desugar.rs` 11 (worst 69),
+  `src/control/bounds.rs` 8, `src/pdtree.rs` 8, `src/control/sim.rs` 6, `src/slice0/rt.rs` 5.
+- **Verdict: keep, for part 2 (the hot-spot table) and part 3** (a split function's before / after numbers). It reads
+  source only, takes seconds, and its JSON has per-function spans, so a step can show that it split
+  `build_graph_module_inner` and not just moved it. Not a gate: 111 functions are over clippy's threshold today.
+
+#### 3.3 clippy 0.1.99: `cognitive_complexity`, `too_many_lines`
+
+`s3_clippy.sh`, `s3_clippy.txt` (`s3_clippy_summary.py`). Both lints passed on the command line, every other clippy
+lint allowed (`-A clippy::all -W clippy::cognitive_complexity -W clippy::too_many_lines`), no `Cargo.toml` or
+`clippy.toml` change; a fresh target dir.
+- Non-test code (`--lib --bins`): 21 functions over cognitive complexity 25, 96 over 100 lines. With tests
+  (`--all-targets`): 25 and 104.
+- The same functions top the list as in 3.2, with smaller cognitive values (clippy's own scoring, which does not add
+  nesting the way rust-code-analysis does): `emit_block_loop` 126, `build_queue_with` 122, `build_graph_module_inner`
+  111, `resolve_edge` 95, `QSim::send_inner` 71, `ControlPlan::build_mode_core` 69. Longest: `build_graph_module_inner`
+  2,013 lines, `resolve_edge` 1,259, `emit_block_loop` 1,212, `QGen::stmts` 1,166, `build_queue_with` 990,
+  `eval_node` 982.
+- **Verdict: keep for part 3, report-only**: it is already in the image and runs in the same build as the quick gate's
+  clippy. As a gate (a `[lints]` table, 2.7) only once part 3 has brought the counts down, with today's 21 / 96 as the
+  starting point; `cognitive_complexity` is a nursery lint, so its scores may change with a toolchain update.
+
+#### 3.4 tokei 15.0.0: size per module
+
+`s3_tokei.sh`, `s3_tokei.txt`.
+- `src/`: 183 Rust files, 101,915 lines of which 93,250 code, 4,844 comments, 3,821 blank, plus 8,918 lines of
+  doc comments (tokei counts `///` and `//!` as embedded Markdown). Per module (code lines): `slice0` 44,973, `control`
+  34,116, `pdtree` (`src/pdtree.rs` + `src/pdtree/`) 4,697, `driver` 2,558, `expr` 1,630, `pdparse` 1,211, `pdlex` 1,098.
+  Largest by code: `src/slice0/tests.rs` 6,442, `src/pdtree.rs` 4,447, `src/slice0/queue_init.rs` 2,756,
+  `src/slice0/build.rs` 2,222, `src/slice0/queue_gen.rs` 2,216.
+- **Verdict: one-off.** `measure.py` (section 2) already gives files, lines and bytes per module and lists files over
+  45 KiB; tokei adds only the code / comment split. Not worth an image change.
+
+#### 3.5 cargo-llvm-cov 0.9.1: coverage of the code a step moves
+
+`s3_llvmcov.sh`, `s3_llvmcov.txt` (`s3_llvmcov_summary.py`). `cargo llvm-cov --lib` with the image's LLVM 23.1.4
+`llvm-cov` / `llvm-profdata` (`LLVM_COV`, `LLVM_PROFDATA`; rustc 1.99.1 is built on LLVM 23.1, and the stable
+toolchain's profiler runtime works); test files left out of the report.
+- Cost: 40 s for the instrumented build and the 1,141 lib tests (5 ignored). Binary tests (`src/main.rs`,
+  `src/driver/`) are not in this run.
+- Non-test library code: lines 89.9 % (40,987 / 45,579), regions 89.7 %, functions 91.6 %. Per module: `control`
+  91.0 %, `slice0` 92.3 %, `pdparse` 95.3 %, `expr` 88.5 %, `pdtree` 76.6 %, `pdlex` 57.8 % (lines).
+- The candidate module, `src/control/`: by uncovered lines `qsim.rs` 256 (84.3 %), `t4.rs` 199 (69.3 %), `bounds.rs`
+  160 (80.2 %), `sim.rs` 130 (89.6 %); the rest is above 87 %. `src/slice0/signal.rs`, which holds two of the three
+  copies of the rewrite chain, is at 73.9 % (regions 65.3 %).
+- **Verdict: keep, for part 3**: before a step moves a file, its line coverage says how much of it the unit tests run
+  at all; under ~80 % (`t4.rs`, `bounds.rs`, `signal.rs`, `pdlex.rs`, `pdtree.rs`) the step leans on the full gate and
+  irdiff more than on `cargo test`. Cheap (under a minute). It needs no image change beyond the binary, since the LLVM
+  tools are already there.
+
+#### 3.6 cargo-mutants 27.1.0: test strength before a move
+
+`s3_mutants.sh`, `s3_mutants.txt`, on `src/control/range.rs` (371 lines: Rule I's interval analysis `Iv`, which bounds
+the run-time queue under the declared parameter ranges). cargo-mutants builds each mutant in its own temporary copy
+of the tree under `$KIROCREW_SCRATCH` (`--jobs 3`) and runs `cargo test` on it.
+- 94 mutants in 13 min (769 s): **47 caught, 42 missed**, 5 unviable (do not compile), 0 timeouts; a second run gave
+  the same counts and the same missed list. Mutation score 47 / 89 viable = 53 %, against 91.0 % line coverage of the
+  same file (3.5): the tests run most lines without checking what they compute.
+- The missed mutants sit in three places: `Iv::bin` (34: the comparison arm, the empty-interval guards, the NaN
+  flags of `+` / `-` (infinity minus infinity) and of `/`, the `Sub` and `Max | Min` arms can each be deleted or
+  inverted with every test still passing), `range_wild_cells` (2: returning an empty set passes), `range_walk` (3: the `Sched` arm and a `t0` guard),
+  plus `Iv::k`'s NaN field, `Iv::empty` and an `||` in `Iv::join`. A wrong interval here can under-size a queue bound,
+  and today only the full gate's corpora would show it.
+- **Verdict: one-off, before a step on a small file whose tests are doubted.** It measures what coverage cannot (the
+  range.rs gap above), but at about 25 s of build and test per mutant (3 at a time) it is too slow for a large file
+  (`src/slice0/build.rs` would be thousands of mutants) or for every step; `--shard k/n` cuts a run to a fixed
+  fraction.
+
+#### 3.7 cargo-machete 0.9.2 / cargo-udeps 0.1.61: unused dependencies
+
+`s3_unused_deps.sh`, `s3_unused_deps.txt`. pdlang has one dependency (`inkwell`, pinned) and 19 packages in
+`Cargo.lock`. machete (source scan): none unused. udeps needed two workarounds: its build needs OpenSSL and the image
+has no `libssl-dev`, so it was built with `--features vendored-openssl`; it needs nightly-only cargo flags and the
+image has no nightly, so it ran with `RUSTC_BOOTSTRAP=1`. It reports "All deps seem to have been used".
+- **Verdict: no.** With one dependency there is nothing to find; revisit only if a crate split (2.1) adds manifests.
+
+#### 3.8 pdlang's irdiff and LLVM's tools: the behaviour check
+
+- **`harness/irdiff_mode.sh`** (described, not run): for one compatibility mode, it emits every selected row (the
+  corpora, form probes, committed evidence probes, FascinationMachine I-V; `--all` for every row) with a master and a
+  branch `pdlang`, in six kinds (driver `-S -emit-llvm`, `render-emit-mul` with and without noise seeds,
+  `render-emit-ctx` with and without seeds, driver thumbv7em), and calls a comparison equal only when the IR text, the
+  exit code and stderr are all the same. It prints one `DIFF` line per differing comparison, a summary line and, per
+  differing row, a tag saying whether the row's own file or an abstraction holds a selected object. Part 3's rule
+  ("release irdiff identical on every default row in all three modes") is this script run three times; with release
+  builds a default run takes ~12 min per mode (`AGENTS.md` section 5).
+- **llvm-diff** (`docs/RESEARCH-llvm-tools.md` 3, cycle 153: adopt for triage): when irdiff reports a DIFF, llvm-diff
+  says whether it is only value renaming and where the first structural change is. irdiff's byte compare stays the
+  gate, because C3 asks for unchanged output.
+- **FileCheck / lit** (same file: no): not in the image, and pdlang's Rust unit tests already check IR text. For part
+  3, stage-level tests come from a printed form of pdlang's own stages (1.1, 1.4), not from FileCheck.
+- **Verdict: keep irdiff as the behaviour gate of every step, llvm-diff to read its DIFFs.**
+
+#### 3.9 Verdicts
+
+| Tool | Version | Reported on pdlang (e9e1e6d4) | Verdict |
+|---|---|---|---|
+| cargo-modules | 0.28.0 | 56 modules; top-level graph acyclic (`control -> pdparse` 394 ... `slice0 -> control` 84); `control` / `slice0` one cycle each, made by 40 `use super::*` | keep: part 2 layering, part 3 invariant check |
+| rust-code-analysis-cli | 0.0.25 | 111 non-test functions over cognitive 25; top `build_queue_with` 443, `emit_block_loop` 394, `resolve_edge` 384 | keep: part 2 hot spots, part 3 before / after |
+| clippy lints | 0.1.99 (image) | 21 over cognitive 25, 96 over 100 lines (non-test) | keep, report-only; a gate after part 3 |
+| tokei | 15.0.0 | 93,250 code lines; `slice0` 44,973, `control` 34,116 | one-off (`measure.py` covers it) |
+| cargo-llvm-cov | 0.9.1 | lib lines 89.9 %; `src/control/` 91.0 %; `pdlex` 57.8 %, `t4.rs` 69.3 % | keep: part 3, before a move |
+| cargo-mutants | 27.1.0 | `src/control/range.rs`: 47 caught, 42 missed, 5 unviable (53 % of viable; 91 % line coverage) | one-off, small files only |
+| cargo-machete / cargo-udeps | 0.9.2 / 0.1.61 | no unused dependency (1 dependency) | no |
+| irdiff_mode.sh | (pdlang) | the behaviour check (described) | keep: the gate of every step |
+| llvm-diff | LLVM 23.1.4 (image) | cycle 153 | keep: DIFF triage |
+| FileCheck / lit | - | not in the image | no |
 
 ## Part 2: what `docs/ARCHITECTURE.md` must hold
 
 - **The current architecture, measured:**
   - module map and layering, and dependency cycles;
-  - file sizes (25 files over 45 KB, `src/pdtree.rs` 224 KB, `src/slice0/tests.rs` 295 KB, about 104k lines in one
-    crate);
-  - complexity hot spots and mode branching per file;
-  - duplicated logic (for example `kernels.rs` `pd_acoustic_f32` / `queue_gen.rs` `pd_acoustic`);
+  - file sizes (measure.txt on e9e1e6d4: 26 files over 45 KiB, `src/slice0/tests.rs` 288 KiB, `src/pdtree.rs`
+    221 KiB, 111,276 lines in 183 files of one crate, 38 % of them in test files);
+  - complexity hot spots and mode branching per file (section 3.2 / 3.3 tables; 127 mode checks in 24 files);
+  - duplicated logic (for example `kernels.rs` `pd_acoustic_f32` / `queue_gen.rs` `pd_acoustic`, the rewrite chain
+    written 3 times, the driver sequence twice);
+  - errors and tests: 234 `Result<_, String>` signatures (196 outside tests), 124 test files of which 98 are
+    cycle-named;
   - legacy names (`slice0`).
   - `harness/` and `ci/` are evaluated after `src/`.
 - **The target architecture.**
