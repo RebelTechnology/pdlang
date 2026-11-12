@@ -689,6 +689,13 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
         {
             continue;
         }
+        // Cycle 154 (w1-value, D5): libpd / pdlang mode lower `value` / `v` (and the generated `vcommon` receiver) on
+        // the run-time queue, which refuses each shape it does not build by name; hvcc mode keeps the class refused.
+        if (is_pd_value_box(n) || (n.kind == NodeKind::Object && n.name == PD_VCOMMON))
+            && patch.compat.follows_pd()
+        {
+            continue;
+        }
         let why: String = match n.kind {
             // `text` = pd2hv's comment; `restore` = a sub-canvas box (`pd NAME` /
             // `graph`) whose contents are nodes of their own, checked one by one.

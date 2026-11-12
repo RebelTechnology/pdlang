@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 judge's rulings and `harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 152
+Last updated: cycle 154
 
 ## Legend
 
@@ -99,6 +99,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `sqrt` `abs` `exp` `log` `sin` `cos` `tan` `atan` `wrap` | unary math | subset | trace | trace |
 | `float`/`f` `int`/`i` | storage | static | trace | trace |
 | `symbol` | symbol storage | subset | trace | trace |
+| `value`/`v` | shared named float | subset | pd only | pd only |
 | `bang`/`b` | bang | full | trace | trace |
 | `timer` | elapsed time | subset | trace | trace |
 | `metro` | periodic bang | subset | trace | trace |
@@ -302,6 +303,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `tabplay~` in libpd / pdlang mode: `set`, a signal in, writer first, a sub-patch, many names, an outlet past the right one | refused |
 | pd-mode `delread~` minimum delay with `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~` feeding its `delwrite~` | PASS |
 | A timed-plan patch (`snapshot~` / `threshold~`): each `del` / `metro` / `pipe` event at the start of the tick holding its time | PASS |
+| `value` `v` as Pd's x_connective.c: one float per name (sub-patches, abstractions, `$0`), 0 first; `s` / `;` set it in bind order | PASS |
+| `value` `v` in libpd / pdlang mode: no name (rename inlet), `send`, a symbol, a name that is not one plain symbol | refused |
 
 ## Rollup
 
@@ -310,7 +313,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Signal objects whose Parser cell is not `none` | 84 of 86 listed |
 | Signal objects `inf` on native and wasm | 58 |
 | Signal objects with a `FAIL` cell | 0 |
-| Control objects whose Parser cell is not `none` | 102 of 104 listed |
+| Control objects whose Parser cell is not `none` | 104 of 106 listed |
 | hvcc verbatim `tests/test_control.py` vectors passing native + wasm (trace) | 99 of 108 |
 | hvcc verbatim `tests/test_midi.py` vectors passing native + wasm (trace) | 13 of 14 |
 | hvcc verbatim `tests/test_midi_out.py` non-skipped vectors passing native + wasm (trace) | 13 of 13 |

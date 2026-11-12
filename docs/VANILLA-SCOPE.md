@@ -28,7 +28,7 @@ can widen the ABI and the scope).
 | Category | Why | Rows |
 |---|---|---|
 | Editor and GUI process | need the Pd editor, the keyboard or a dialog | `key` `keyup` `keyname` `openpanel` `savepanel` `pdcontrol` `namecanvas` `savestate` |
-| Files | need the file system | `file` and its 20 subcommand rows, `textfile`, `qlist`, `soundfiler`, `readsf~`, `writesf~` |
+| Files | need the file system | `file`, its 20 subcommand rows `file define` `file handle` `file which` `file patchpath` `file glob` `file stat` `file size` `file isfile` `file isdirectory` `file mkdir` `file delete` `file copy` `file move` `file cwd` `file split` `file join` `file splitext` `file splitname` `file isabsolute` `file normalize`, and `textfile` `qlist` `soundfiler` `readsf~` `writesf~` |
 | Drawing (data structures) | need the canvas and its scalars | `struct` `template` `drawpolygon` `drawcurve` `filledpolygon` `filledcurve` `plot` `drawtext` `drawsymbol` `drawnumber` `pointer` `vpointer` `get` `set` `element` `getsize` `setsize` `append` `scalar` `scalar define` `scalar d` |
 | Network, processes, host clocks | need sockets, a child process or wall-clock time | `netsend` `netreceive` `cputime` `realtime` |
 | libpd internal | libpd's own receive hook, not a Pd object | `libpd_receive` |
@@ -41,8 +41,9 @@ file messages (`read` / `write`) are refused.
 ## In scope (241 rows)
 
 Every other row: 189 objects, their 25 aliases (two of them, `array d` and `text d`, are subcommand forms) and 27
-other subcommand rows (`list`, `array` and `text` forms). On
-project master 8f9b2175 (cycle 152), libpd and pdlang mode lower 174 of the 241. The other 67:
+other subcommand rows (`list`, `array` and `text` forms). How many of them each mode lowers today is the `vanilla-inv`
+leg's line `vanilla-inv in-scope <mode>: rows 241, lowered N, not lowered M` (below). On project master 8f9b2175
+(cycle 152), libpd and pdlang mode lowered 174 of the 241; the 67 they did not lower then:
 
 - GUI aliases pdlang does not know by that name: `page` `my_canvas` `my_numbox` `rdb` `radiobut` `radiobutton` `hdl`
   `vdl` `hslider` `vslider` `toggle`; and `vu`.
@@ -82,3 +83,13 @@ These are scope work too: an in-scope object counts as done only where the patch
 
 The `vanilla-inv` gate measures every tsv row; its in-scope count is the 241 rows above (the excluded list is on this
 page and must stay in step with the tsv). D5's acceptance check (GOALS) counts in-scope rows only.
+
+`harness/forms/vanilla.py --check` (the `vanilla-inv` leg of `full`) reads the excluded set from this page: every
+backticked name in the Rows column of the "Excluded" table above. It prints, per mode,
+`vanilla-inv in-scope <mode>: rows 241, lowered N, not lowered M` (lowered = the box probe or the args probe of the
+tsv says `lowered`), the not-lowered in-scope names, and `vanilla-inv excluded <mode>: rows 76, ...` with the excluded
+rows' results (an excluded row that is `unknown` rather than `refused` is counted, not failed). It fails (a
+`vanilla-inv DIFF scope:` line) when an excluded name is not a created tsv row or is listed twice, when the counts in
+this page's "Excluded (76 rows)" and "In scope (241 rows)" headings differ from the computed ones, or when an excluded
+row is lowered in any mode (the "built stays in" rule). `python3 harness/forms/vanilla.py --scope` runs that part
+alone, from the tsv, with no binary.

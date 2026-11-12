@@ -247,10 +247,10 @@ Objects Pd creates: 317 rows (32 aliases, 53 subcommand forms, 11 `extra/` objec
 | fed inlets | libpd | 137 | 152 | 28 | 0 |
 | fed inlets | pdlang | 137 | 152 | 28 | 0 |
 | args | hvcc | 160 | 129 | 28 | 0 |
-| args | libpd | 168 | 121 | 28 | 0 |
-| args | pdlang | 168 | 121 | 28 | 0 |
+| args | libpd | 170 | 119 | 28 | 0 |
+| args | pdlang | 170 | 119 | 28 | 0 |
 
-Class gaps (libpd mode lowers neither probe): 143 of 317 created rows.
+Class gaps (libpd mode lowers neither probe): 141 of 317 created rows.
 
 | object | alias of | kind | in | out | hvcc | FORMS batch | Parser `full`? | hvcc mode | libpd mode | pdlang mode | args box | args hvcc | args libpd | args pdlang | class gap |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -330,8 +330,8 @@ Class gaps (libpd mode lowers neither probe): 143 of 317 created rows.
 | `swap` |  | control | cc | cc | yes | 3 | no | lowered | lowered | lowered | `swap 1` | lowered | lowered | lowered | no |
 | `fswap` | swap | control | cc | cc | no | 3 | no | unknown | unknown | unknown | `fswap 1` | unknown | unknown | unknown | yes |
 | `change` |  | control | c | c | yes | 3 | no | lowered | lowered | lowered | `change 0` | lowered | lowered | lowered | no |
-| `value` |  | control | cc | c | no |  |  | refused | refused | refused | `value p145v` | refused | refused | refused | yes |
-| `v` | value | control | cc | c | no |  |  | refused | refused | refused | `v p145v` | refused | refused | refused | yes |
+| `value` |  | control | cc | c | no |  |  | refused | refused | refused | `value p145v` | refused | lowered | lowered | no |
+| `v` | value | control | cc | c | no |  |  | refused | refused | refused | `v p145v` | refused | lowered | lowered | no |
 | `delay` |  | control | cc | c | yes | 1 | no | lowered | lowered | lowered | `delay 100` | lowered | lowered | lowered | no |
 | `del` | delay | control | cc | c | yes | 1 | no | lowered | lowered | lowered | `del 100` | lowered | lowered | lowered | no |
 | `metro` |  | control | cc | c | yes | 1 | no | lowered | lowered | lowered | `metro 100` | lowered | lowered | lowered | no |
@@ -590,7 +590,7 @@ Error in libpd mode (0): none.
 
 Error in pdlang mode (0): none.
 
-Class gaps (143): `page`, `savestate`, `my_canvas`, `my_numbox`, `rdb`, `radiobut`, `radiobutton`, `hdl`, `vdl`, `hslider`, `vslider`, `toggle`, `vu`, `struct`, `template`, `drawpolygon`, `drawcurve`, `filledpolygon`, `filledcurve`, `plot`, `drawtext`, `drawsymbol`, `drawnumber`, `pointer`, `vpointer`, `get`, `set`, `element`, `getsize`, `setsize`, `append`, `clone`, `trace`, `makefilename`, `fswap`, `value`, `v`, `array`, `sysexin`, `poly`, `bag`, `namecanvas`, `cputime`, `realtime`, `oscparse`, `oscformat`, `fudiparse`, `fudiformat`, `netsend`, `netreceive`, `file`, `text`, `qlist`, `textfile`, `openpanel`, `savepanel`, `key`, `keyup`, `keyname`, `pdcontrol`, `scalar`, `log~`, `tabsend~`, `tabreceive~`, `tabread4`, `vline~`, `vsnapshot~`, `fft~`, `ifft~`, `rfft~`, `rifft~`, `framp~`, `lop~`, `slop~`, `rsqrt~`, `q8_rsqrt~`, `print~`, `bang~`, `snake_in~`, `snake_out~`, `snake~`, `soundfiler`, `readsf~`, `writesf~`, `switch~`, `samplerate~`, `libpd_receive`, `bob~`, `bonk~`, `choice`, `fiddle~`, `fiddle`, `loop~`, `lrshift~`, `pd~`, `pique`, `sigmund~`, `stdout`, `array define`, `array d`, `array size`, `array sum`, `array get`, `array set`, `array quantile`, `array random`, `array max`, `array min`, `file define`, `file handle`, `file which`, `file patchpath`, `file glob`, `file stat`, `file size`, `file isfile`, `file isdirectory`, `file mkdir`, `file delete`, `file copy`, `file move`, `file cwd`, `file split`, `file join`, `file splitext`, `file splitname`, `file isabsolute`, `file normalize`, `scalar define`, `scalar d`, `snake~ in`, `snake~ out`, `text define`, `text d`, `text get`, `text set`, `text insert`, `text delete`, `text size`, `text tolist`, `text fromlist`, `text search`, `text sequence`.
+Class gaps (141): `page`, `savestate`, `my_canvas`, `my_numbox`, `rdb`, `radiobut`, `radiobutton`, `hdl`, `vdl`, `hslider`, `vslider`, `toggle`, `vu`, `struct`, `template`, `drawpolygon`, `drawcurve`, `filledpolygon`, `filledcurve`, `plot`, `drawtext`, `drawsymbol`, `drawnumber`, `pointer`, `vpointer`, `get`, `set`, `element`, `getsize`, `setsize`, `append`, `clone`, `trace`, `makefilename`, `fswap`, `array`, `sysexin`, `poly`, `bag`, `namecanvas`, `cputime`, `realtime`, `oscparse`, `oscformat`, `fudiparse`, `fudiformat`, `netsend`, `netreceive`, `file`, `text`, `qlist`, `textfile`, `openpanel`, `savepanel`, `key`, `keyup`, `keyname`, `pdcontrol`, `scalar`, `log~`, `tabsend~`, `tabreceive~`, `tabread4`, `vline~`, `vsnapshot~`, `fft~`, `ifft~`, `rfft~`, `rifft~`, `framp~`, `lop~`, `slop~`, `rsqrt~`, `q8_rsqrt~`, `print~`, `bang~`, `snake_in~`, `snake_out~`, `snake~`, `soundfiler`, `readsf~`, `writesf~`, `switch~`, `samplerate~`, `libpd_receive`, `bob~`, `bonk~`, `choice`, `fiddle~`, `fiddle`, `loop~`, `lrshift~`, `pd~`, `pique`, `sigmund~`, `stdout`, `array define`, `array d`, `array size`, `array sum`, `array get`, `array set`, `array quantile`, `array random`, `array max`, `array min`, `file define`, `file handle`, `file which`, `file patchpath`, `file glob`, `file stat`, `file size`, `file isfile`, `file isdirectory`, `file mkdir`, `file delete`, `file copy`, `file move`, `file cwd`, `file split`, `file join`, `file splitext`, `file splitname`, `file isabsolute`, `file normalize`, `scalar define`, `scalar d`, `snake~ in`, `snake~ out`, `text define`, `text d`, `text get`, `text set`, `text insert`, `text delete`, `text size`, `text tolist`, `text fromlist`, `text search`, `text sequence`.
 
 First refusal per object, pdlang mode (the tsv has every mode):
 
@@ -623,8 +623,8 @@ First refusal per object, pdlang mode (the tsv has every mode):
 - `append`: `append` (object 4): class `append` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't
 - `clone`: `clone` (object 4): class `clone` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
 - `makefilename`: `makefilename` (object 4): class `makefilename` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too
-- `value`: `value` (object 4): class `value` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
-- `v`: `v` (object 4): class `v` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to
+- `value`: `value` (object 4): a `value` with no name (Pd's right inlet renames it at run time, `value_symbol2`) is not lowered in libpd / pdlang mode
+- `v`: `v` (object 4): a `value` with no name (Pd's right inlet renames it at run time, `value_symbol2`) is not lowered in libpd / pdlang mode
 - `array`: `array` (object 4): class `array` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
 - `table`: `table` (object 4): class `table` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently) except as an unconnected box with a name
 - `sysexin`: `sysexin` (object 4): class `sysexin` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't
@@ -767,8 +767,6 @@ First args-probe refusal per object, libpd mode (the tsv has every mode):
 - `append` (`append`): refused: `append` (object 4): is not a supported control target
 - `clone` (`clone`): refused: `clone` (object 4): class `clone` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
 - `makefilename` (`makefilename p145%d`): refused: `makefilename` (object 4): value computation is not modelled by the static loadbang schedule
-- `value` (`value p145v`): refused: `value` (object 4): value computation is not modelled by the static loadbang schedule
-- `v` (`v p145v`): refused: `v` (object 4): value computation is not modelled by the static loadbang schedule
 - `array` (`array`): refused: `array` (object 4): tables are outside the static loadbang schedule
 - `sysexin` (`sysexin`): refused: `sysexin` (object 4): is not a supported control source (loadbang, msg, t, del, bng)
 - `poly` (`poly 4`): refused: `poly` (object 4): is not a supported control target
