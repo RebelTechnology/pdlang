@@ -779,6 +779,7 @@ fn build_queue_with(
             biquad_cell: HashMap::new(),
             tabw_cell: HashMap::new(),
             tabp_cell: HashMap::new(),
+            tabo_cell: HashMap::new(),
             tab_defs: tab_defs.clone(),
             tab_idx: HashMap::new(),
             tables: Vec::new(),
@@ -813,6 +814,15 @@ fn build_queue_with(
                 let c = sim.cells.len() as u32;
                 sim.cells.extend([0.0f32, 0.0, 0.0]);
                 sim.tabp_cell.insert(n.index, c);
+            }
+        }
+        // Cycle 151 (w1-taboscphase): each queue-driven pd-mode `tabosc4~`'s two cells (the phase Pd's ft1 sets, a
+        // pending flag), 0: none pending, so the oscillator keeps Pd's initial `x_phase = 0`.
+        for n in &p.nodes {
+            if q_tabosc_target(&p, n) {
+                let c = sim.cells.len() as u32;
+                sim.cells.extend([0.0f32, 0.0]);
+                sim.tabo_cell.insert(n.index, c);
             }
         }
         for n in &p.nodes {
@@ -1505,6 +1515,8 @@ fn build_queue_with(
     tabw_cells.sort_unstable();
     let mut tabp_cells: Vec<(usize, u32)> = sim.tabp_cell.iter().map(|(n, c)| (*n, *c)).collect();
     tabp_cells.sort_unstable();
+    let mut tabo_cells: Vec<(usize, u32)> = sim.tabo_cell.iter().map(|(n, c)| (*n, *c)).collect();
+    tabo_cells.sort_unstable();
     let phasor_nodes: Vec<usize> = osc_cells
         .iter()
         .map(|(n, _)| *n)
@@ -1535,6 +1547,7 @@ fn build_queue_with(
         biquad_cells,
         tabw_cells,
         tabp_cells,
+        tabo_cells,
         tabp_dones: sim.tabpd_plan,
         tables: sim.tables,
         procs: shared.procs,
@@ -1637,6 +1650,25 @@ pub fn q_tabplay_target(p: &Patch, n: &Node) -> bool {
             .iter()
             .any(|e| e.dst_node == n.index && e.dst_inlet == 0 && pd_ctl_edge(p, e))
 }
+
+/// Cycle 151 (w1-taboscphase, D5 step 2b): a libpd / pdlang-mode `tabosc4~` with at least one control edge into its
+/// phase inlet (inlet 1, Pd's float inlet `ft1`): the queue stores a float's phase and a pending flag in its two cells
+/// (`QueuePlan::tabo_cells`) and the signal side sets Pd's `x_phase` at the next 64-sample tick start
+/// (slice0/eval/tabsig.rs `tabosc_apply`). hvcc mode: never (`tabosc4~` keeps its refusal there).
+pub fn q_tabosc_target(p: &Patch, n: &Node) -> bool {
+    p.compat.follows_pd()
+        && n.kind == NodeKind::Object
+        && n.name == "tabosc4~"
+        && p.edges
+            .iter()
+            .any(|e| e.dst_node == n.index && e.dst_inlet == 1 && pd_ctl_edge(p, e))
+}
+
+/// Cycle 151 (w1-taboscphase): a message whose first atom is a symbol into a pd-mode `tabosc4~`'s phase inlet (Pd's
+/// float inlet: "inlet: expected 'float'" / bad arguments for ft1).
+pub const PD_TABO_MSG_REFUSAL: &str =
+    "`tabosc4~`'s phase inlet takes a float in libpd / pdlang mode (Pd's tabosc4_tilde_ft1; a symbol message is not \
+     supported)";
 
 /// Cycle 149 (w1-tabplay): a `set` message into a pd-mode `tabplay~` (Pd's tabplay_tilde_set, a table named at run
 /// time) is not lowered.

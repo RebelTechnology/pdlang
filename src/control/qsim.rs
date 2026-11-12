@@ -79,6 +79,8 @@ pub(super) struct QSim<'a> {
     pub(super) tabw_cell: HashMap<usize, u32>,
     /// Cycle 149 (w1-tabplay): a queue-driven pd-mode `tabplay~` -> its first cell (onset, length, pending command).
     pub(super) tabp_cell: HashMap<usize, u32>,
+    /// Cycle 151 (w1-taboscphase): a queue-driven pd-mode `tabosc4~` -> its first cell (phase, pending flag).
+    pub(super) tabo_cell: HashMap<usize, u32>,
     /// Cycle 73 (w1-fm9): every control table of the patch ([`table_defs`]) by name, and the ones a run-time
     /// `__tabread` reads (name -> index into `tables`, the plan's read-only [`QueuePlan::tables`]).
     pub(super) tab_defs: HashMap<String, Vec<f32>>,
@@ -1213,6 +1215,30 @@ impl<'a> QSim<'a> {
             self.push(out, QStmt::Store(c, arg(0)))?;
             self.push(out, QStmt::Store(c + 1, arg(1)))?;
             return self.push(out, QStmt::Store(c + 2, QV::K(1.0)));
+        }
+        // Cycle 151 (w1-taboscphase, libpd / pdlang mode): a float into a queue-driven `tabosc4~`'s phase inlet (Pd's
+        // `inlet_new(.., &s_float, gensym("ft1"))`, d_osc.c `tabosc4_tilde_ft1`: `x_phase = f`) stores the phase and
+        // the pending flag; the signal side applies it at the next tick start (the last one before it wins). A list
+        // (or a `float` / `list` message) whose first atom is a float is that float (m_obj.c `inlet_list` passes it
+        // to ft1, which takes one A_FLOAT; the p151 probe `plist` measures a two-float list against libpd). A bang
+        // changes nothing (m_obj.c `inlet_bang` -> `inlet_wrong`: Pd prints "inlet: expected 'float' but got 'bang'"
+        // and leaves `x_phase`; a host receive may send one). A message whose first atom is a symbol is refused.
+        if let Some(c) = self.tabo_cell.get(&node).cloned() {
+            if inlet != 1 {
+                return Err(cerr(
+                    n,
+                    &format!("tabosc4~ inlet {} is not driven by the queue", inlet),
+                ));
+            }
+            let f = match msg {
+                [QAtom::Bang] => return Ok(()),
+                [QAtom::Sym(s)] if s == "bang" => return Ok(()),
+                [QAtom::F(v), ..] => v.clone(),
+                [QAtom::Sym(s), QAtom::F(v), ..] if s == "float" || s == "list" => v.clone(),
+                _ => return Err(cerr(n, PD_TABO_MSG_REFUSAL)),
+            };
+            self.push(out, QStmt::Store(c, f))?;
+            return self.push(out, QStmt::Store(c + 1, QV::K(1.0)));
         }
         // Cycle 147 (w2-tabwrite, libpd / pdlang mode): a message into a queue-driven `tabwrite~` (d_array.c):
         // `bang` is `tabwrite_tilde_start(x, 0)`, `start [f]` stores the onset (A_DEFFLOAT: none is 0), `stop` sets
