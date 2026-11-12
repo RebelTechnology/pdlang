@@ -28,6 +28,9 @@ pub(super) struct SampleGraph<'a> {
     /// Cycle 115: in pd mode, the per-sample order of the `env~` (false, index into envs) and `threshold~` (true,
     /// index into thrs) kernels: Pd's DSP order where modelled, else the env~s then the threshold~s.
     pub(super) pd_sigctl_order: &'a [(bool, usize)],
+    /// Cycle 147 (w2-tabwrite, pd modes): the message-driven `tabwrite~`s (their table slot and recorded signal),
+    /// emitted after everything else of the sample (their readers run first in Pd's tick); empty otherwise.
+    pub(super) tab_ws: &'a [super::eval::TabW],
 }
 
 /// B111 step 1 (K7): the block loop's length, Pd's tick (fixed; no build setting yet).
@@ -48,8 +51,9 @@ enum BlkKind {
 /// of a mode can take it.
 /// - hvcc mode: never (it waits for B113).
 /// - libpd mode (cycle 140, unchanged): a pd queue (`q.pd`) and / or a static dispatch with its tick table (`cl.pd`),
-///   and no timed plan (`cl.timed`: the pd modes' timed path delivers at hvcc's own sample, mid-tick, so a tick-start
-///   delivery would move it; cycle 134's prototype delivered it early, by up to 63 samples).
+///   and no timed plan (`cl.timed`; cycle 146: the pd modes' timed path delivers at the start of the tick holding each
+///   event's Pd time, but it is still excluded here: the block loop's header has no timed delivery (the per-sample one
+///   is skipped when `blk_on`), `harness/evidence/timedtick-cycle146/RESULTS.md`).
 /// - pdlang mode: a sample-clock queue (`q.pd` and `q.sc`) and / or a static dispatch on the sample clock (no `cl.pd`;
 ///   each rank at the start of the tick that holds its time, `rt.rs` "Cycle 129"), and no timed plan, as libpd mode.
 fn block_loop_kind(cl: &CtlRt<'_>) -> Option<BlkKind> {
@@ -1349,6 +1353,28 @@ pub(super) fn emit_block_loop<'ctx>(
             .into_float_value();
         builder.build_store(pm, nv).unwrap();
     }
+    // Cycle 147 (w2-tabwrite, pd modes): each message-driven tabwrite~ last (eval/tabsig.rs `tabw_sample`).
+    for (i, tw) in g.tab_ws.iter().enumerate() {
+        let x = eval_node(
+            &tw.input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, &mut cache,
+        );
+        let cmd = ctl.and_then(|cl| cl.queue.as_ref()).and_then(|q| {
+            q.tabw_words
+                .iter()
+                .find(|(n, _)| *n == tw.node)
+                .map(|(_, w)| qwc(builder, q.base, *w, &format!("tabw{}_cmd", i)))
+        });
+        super::eval::tabsig::tabw_sample(
+            module,
+            builder,
+            func,
+            lops[tw.slot].ym_ptr,
+            tw.data.len() as u64,
+            x,
+            cmd,
+            &format!("tabw{}", i),
+        );
+    }
     // Cycle 117 (w1-pdvd): the next sample's tick index.
     if let (Some(p), Some(t)) = (dl.pd_tick, pd_tick_v) {
         let t1 = builder
@@ -1826,6 +1852,7 @@ pub(super) fn emit_ctx_process<'ctx>(
             lop_words: q.lop_words.clone(),
             vcf_words: q.vcf_words.clone(),
             phase_words: q.phase_words.clone(),
+            tabw_words: q.tabw_words.clone(),
             env_fns: q.env_fns.clone(),
             snap_fns: q.snap_fns.clone(),
             thr_fns: q.thr_fns.clone(),

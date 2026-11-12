@@ -26,7 +26,7 @@ hvcc (the Heavy compiler) is the reference pdlang is measured against: for every
 | `libm <N> dB` | As `<N> dB`, but pdlang computes the maths with the target's standard library where hvcc uses its own approximation. |
 | `trace` | The patch prints and sends to the host exactly what hvcc's build does (the text, the values and the order). |
 | `via audio` | Checked only through the audio the object drives. |
-| `pd only` | hvcc has no such object, so there is nothing to match: it compiles in libpd / pdlang mode (the default) and is checked against vanilla Pure Data there; in hvcc mode it is refused. |
+| `pd only` | Checked against vanilla Pure Data in libpd / pdlang mode (the default), where it compiles; in hvcc mode it is refused, because hvcc has no such object or pdlang does not lower hvcc's form of it yet (`tabread~` `tabread4~` `tabwrite~`). |
 | `—` | Not supported. |
 
 An object is fully compliant when it compiles in `full` and matches on both targets. The ARM (Cortex-M) target is compiled and linked for every patch that is tested, but not run on a device: ARM output is not compared with hvcc (see the *Known limits* of [USER-GUIDE.md](USER-GUIDE.md)).
@@ -36,7 +36,6 @@ An object is fully compliant when it compiles in `full` and matches on both targ
 These objects are known and not supported yet.
 
 * `bitsafe~`: cyclone NaN / inf guard
-* `tabwrite~`: table I/O
 * `tabplay~`: table I/O
 * `tabosc4~`: table I/O
 * `lorenz~`: Lorenz attractor (OWL fork)
@@ -87,10 +86,11 @@ Audio-rate objects (names ending in `~`). Names in one row are variants of one o
 | `asinh~` `acosh~` `atanh~` `poltocar~` `cartopol~` | cyclone math (other) | `subset` | prints and sends exactly what hvcc does (native and wasm) |
 | `bitsafe~` | cyclone NaN / inf guard | `none` | not supported |
 | `env~` | envelope follower | `full` | prints and sends exactly what hvcc does (native and wasm) |
-| `tabread~` `tabread4~` | table read | `subset` | hvcc has no such object: checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (native and wasm) |
-| `tabwrite~` `tabplay~` `tabosc4~` | table I/O | `none` | not supported |
+| `tabread~` `tabread4~` | table read | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet) (native and wasm) |
+| `tabwrite~` | table write (message-driven, readers first in Pd's DSP order) | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet) (native and wasm) |
+| `tabplay~` `tabosc4~` | table I/O | `none` | not supported |
 | `expr~` | signal expression | `subset` | prints and sends exactly what hvcc does (native and wasm) |
-| `fexpr~` | signal expression with history | `subset` | hvcc has no such object: checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (native and wasm) |
+| `fexpr~` | signal expression with history | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet) (native and wasm) |
 | `lorenz~` | Lorenz attractor (OWL fork) | `none` | not supported |
 
 ## Control objects
@@ -154,9 +154,9 @@ Object names counted in the tables above (a row with several names counts each n
 | | Signal | Control | Together |
 |---|---|---|---|
 | `full` | 24 | 25 | 49 |
-| `subset` | 57 | 63 | 120 |
+| `subset` | 58 | 63 | 121 |
 | `static` | 0 | 18 | 18 |
-| `none` | 5 | 2 | 7 |
+| `none` | 4 | 2 | 6 |
 | all | 86 | 108 | 194 |
 
 The project's wider test counts (hvcc's own test patches, the OWL patch library, FascinationMachine) are in the *Rollup* of `docs/STATUS.md`.

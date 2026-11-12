@@ -497,10 +497,9 @@ fn render_right(pd: &str, mode: pdparse::CompatMode, total: usize, parts: &[usiz
     right
 }
 
-/// Cycle 140 (B111 step 1, K7): a timed plan keeps the per-sample loop in every mode, so a libpd-mode `del 10`
-/// into `sig~` still lands at the timed path's own sample (480, mid-tick), for every host partition. Cycle 134's
-/// prototype (ported in a237ffc5) took the block loop here and delivered the message at the tick start (448),
-/// up to 63 samples early.
+/// Cycle 140 (B111 step 1, K7): a timed plan keeps the per-sample loop in every mode. Cycle 146 (w1-timedtick, K4):
+/// a libpd / pdlang-mode `del 10` into `sig~` lands at the start of the tick that holds its time (448; until cycle 146
+/// at hvcc's own sample, 480, mid-tick), for every host partition.
 #[test]
 fn pd_timed_plan_keeps_per_sample_delivery() {
     let pd = format!(
@@ -523,12 +522,7 @@ fn pd_timed_plan_keeps_per_sample_delivery() {
             .iter()
             .position(|v| *v == 1.0)
             .expect("the sig~ set lands");
-        assert!(
-            first > 448 && first < 512,
-            "{:?}: mid-tick, not at the tick start 448 (got {})",
-            mode,
-            first
-        );
+        assert_eq!(first, 448, "{:?}: at the tick start 448", mode);
         for parts in [&[64usize][..], &[37], &[1, 7, 64, 480, 13]] {
             assert_eq!(
                 render_right(pd, mode, 1024, parts),

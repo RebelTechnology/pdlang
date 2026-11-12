@@ -289,7 +289,12 @@ fn pdprint_cycle109_threshold_tick_end() {
     .unwrap();
     let (h, _) = run(&pd, CompatMode::Hvcc, 48000.0, 30 * 1024, &[1024]);
     let (p, _) = run(&pd, CompatMode::Libpd, 48000.0, 30 * 1024, &[1024]);
-    assert_eq!(h.len(), p.len());
+    // Cycle 146 (w1-timedtick, K4): the timed plan delivers at the tick start in pd mode, so the `del 500` -> 1 and
+    // its `del 1` -> 0 into `sig~` (samples 24000 and 24048, one tick) run at the same tick start and the signal never
+    // crosses: only hvcc's first print (the 100 ms one) is Pd's (vanilla Pd prints `rest: bang` at 101.333 ms here,
+    // harness/evidence/timedtick-cycle146/logs/thr.txt: line-exact).
+    assert_eq!(h.len(), 3);
+    assert_eq!(p.len(), 1);
     assert!(!h.is_empty());
     for (a, b) in h.iter().zip(&p) {
         assert_eq!((&a.1, &a.2), (&b.1, &b.2));

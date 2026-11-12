@@ -233,7 +233,8 @@ Evidence: `harness/evidence/pdqticks-cycle106/RESULTS.md`. Section 6 step 2 is D
 Limits (C6): the compile-time pending bounds (`QDelay::bound`, the 8 slots, the node capacity) are hvcc's, proven on
 hvcc's timing; libpd mode delivers at most 63 samples later, and no proof covers its pending counts (the IR skips a
 `Sched` that finds no free slot; the reference machine panics). Control `line` and the queue's `line~` keep hvcc's ramp
-arithmetic (rule L, step 3; control `line` is Pd's since cycle 137, below). A plan with a timed part still keeps hvcc timing (parked).
+arithmetic (rule L, step 3; control `line` is Pd's since cycle 137, below). A plan with a timed part kept hvcc timing
+until cycle 146 (below, "The timed plan on the tick").
 
 ## Step 3 as built (cycle 107, w1-linel)
 
@@ -308,7 +309,8 @@ What changed (libpd mode only; hvcc mode is the same IR as master):
   `Let` / `Load` / `Store` / `Sched` are the existing statements. makenote.pd's inner `pipe` (another origin) keeps
   hvcc's `__delay`.
 - **Timed path** (`control/timed.rs` `pd_pipe_send`): the same rule on the compile-time queue (the stored float is a
-  compile-time value), and `flush` sends the newest first. The timed path keeps hvcc's timing in libpd mode (PLAN D110).
+  compile-time value), and `flush` sends the newest first. The timed path kept hvcc's timing in libpd mode (PLAN D110)
+until cycle 146 ("The timed plan on the tick").
 - **The static schedule** never lowers `pipe` (section "Step 1 as built", corrections), so nothing changes there.
 - **Refused in libpd mode**, with a clang-style error naming the `pipe`: any other message into the left inlet (a symbol,
   `list ...` with a symbol, `stop`, ...; `PD_PIPE_MSG_REFUSAL`) and, on the queue, a `flush` of a pipe that may hold
@@ -343,7 +345,8 @@ What changed (libpd mode only; hvcc mode emits master's IR):
   (`pd_time` from its parent's, in delivery order), and `TEvent::pd` keeps it under `-fcompat=libpd` (`None` in hvcc
   mode). Init stores each event's reported sample in the libpd-mode table `tev_pts` (`tdv_pts` for the deferred `list
   store` sends, stamped with the send's own time, since Pd's send is synchronous, `x_list.c:373-397`); the delivery
-  test keeps hvcc's `ts` (the timed path keeps hvcc timing, PLAN D110). A `snapshot~` output's print takes the bang's
+  test kept hvcc's `ts` (PLAN D110) until cycle 146, which delivers at the tick start ("The timed plan on the tick"). A
+  `snapshot~` output's print takes the bang's
   time (Pd answers the bang at once, `d_ctl.c:480-483`). `TimedPlan::trace_at` reports the same.
 - **`threshold~`** (`slice0/abi.rs`, `ThrPlan::pd` from `patch.compat`): a bang's print reports `(n & ~63) + 64`, the
   end of the crossing's tick, also when held for the next host call.
@@ -390,7 +393,7 @@ prints Pd's values at Pd's times. hvcc-mode IR = master on 459 rows / 1861 compa
 committed probes with a snapshot~: 10 closer to Pd, none further.
 
 Limits (C6): on the timed path, where hvcc's truncated sample and Pd's exact time fall in different ticks the read
-would be one tick off (nothing measured shows it). The timed path's `set` was not rendered or unit-tested. `vsnapshot~`
+would be one tick off (cycle 146: fixed, the timed path delivers at the tick holding Pd's time). The timed path's `set` was not rendered or unit-tested. `vsnapshot~`
 is unchanged.
 
 ## `;` and `list store` sends as built (cycle 114, w2-sends, D2)
@@ -620,3 +623,30 @@ becoming 20. hvcc mode keeps hvcc's line.pd (C3; `irdiff_mode.sh hvcc --sel line
 - Limits (C6): a re-entrant feedback (the line's output reaching its own inlet in the same dispatch) is refused by
   the queue's static expansion, as on master with hvcc's line.pd (probe `p137_feedback`). `line_stop`'s pre-0.48
   compatibility branch is not built (pdlang has no compatibility level).
+
+## The timed plan on the tick (cycle 146, w1-timedtick, D2 / G6, K4)
+
+Evidence: `harness/evidence/timedtick-cycle146/RESULTS.md`. A patch whose control the timed plan lowers (path 2; e.g.
+any `snapshot~` / `threshold~`, `control/timed.rs` `has_sigctl`) delivered each event at hvcc's own sample in both pd
+modes, mid-tick: `loadbang -> del 6 -> [1( -> sig~` with an idle `snapshot~` on the `sig~` changed at sample 288, where
+Pd changes it at 256 (31.75 dB, `harness/evidence/exprleg-cycle145/RESULTS.md` section 4). What changed:
+
+- `slice0/rt.rs` `build_timed_init`: in libpd and pdlang mode each event's delivery sample (`tev_ts`,
+  docs/STATE-ABI.md 4o) is the first sample of the tick holding its Pd time `s` (`TEvent::pd`, rule X: each event's
+  own logical time, unchanged). libpd mode: Pd's f64 tick ends, `A_k <= s < A_(k+1)` with `A` accumulated by TPT
+  (`control::pd_effect`, at init by `pdlang_tev_pd_tick`). pdlang mode: the tick holding `s` on the sample clock with
+  Pd's binary32 tick (`control::SClockTick::holding`, the static schedule's rank arithmetic, now shared as
+  `pd_sclock_tick_ir` / `pd_tick_start_ir`). The delivery test (`ts <= now` per sample), the event order, the decision
+  tree, `timer` values and rule P's stamps are unchanged; `snapshot~` keeps its cell (the last sample of the last
+  whole tick), so a bang at a tick start reads the tick before it, as Pd. hvcc mode: unchanged (same IR).
+- Unchanged: the deferred `list store` sends (4qa-4qe) keep their delivery rule; `threshold~`'s bangs keep rule S.
+- `block_loop_kind` still excludes timed plans (`slice0/abi.rs`). Whether they could take the block loop now:
+  `harness/evidence/timedtick-cycle146/RESULTS.md`.
+- Unit tests: `src/slice0/pdtimed_cycle146_tests.rs` (`del 2 / 4 / 6` into `sig~` with a `snapshot~`, 48 and
+  44.1 kHz, host buffers 64 / 37 / 1 / 512: the pd modes at 64 / 192 / 256 and 64 / 128 / 256, hvcc at its own sample).
+
+Limits (C6): the pdlang-mode time is `round(s * 2^16)` of the f64 `s`, exact for every sum of delays whose ms has at
+most 21 fraction bits (`control::sclock_units`); a finer ms could put an event one unit (2^-16 Pd units) from the
+static schedule's own sum, a tick off only when that unit straddles a tick end (nothing measured reaches it). The
+delivery stays in table order (hvcc's): where a leaf orders an event of a later tick before one of an earlier tick, the
+second waits for the first (no row shows such a leaf). libpd mode's init counts ticks from 0 per event (O(s / TPT)).

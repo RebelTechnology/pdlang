@@ -209,7 +209,7 @@ Only in a control patch the TIMED path lowers (a `del` / `pipe` / `timer` dispat
 |---|---|---|---|
 | 4m | `tev_next` | i32 | next undelivered event |
 | 4n | `tev_n` | i32 | events in the leaf `pdlang_init` chose for the run-time sr |
-| 4o | `tev_ts` | i32 x cap | per event: its message timestamp (u32 samples) |
+| 4o | `tev_ts` | i32 x cap | per event: its delivery sample (u32 samples; hvcc mode: its message timestamp; libpd / pdlang mode, cycle 146: the first sample of the 64-sample tick that holds its Pd time) |
 | 4p | `tev_tpl` | i32 x cap | per event: its print template (label + atoms in rodata) |
 | 4q | `tev_f` | f32 x cap*nf | per event: its `timer` values (only if some template has one; nf = the most per template) |
 
@@ -221,6 +221,16 @@ Only in a control patch the TIMED path lowers (a `del` / `pipe` / `timer` dispat
 `pdlang_atom` array first. Delivery is per sample in ctx, so any host partition gives the same calls, and an event whose
 `ts` is never reached is never printed (unit test `process_time_delivery_and_horizon`). The render ABI holds the same
 cells as `entry` allocas and passes a NULL ctx. Example: test-pipe.pd = now, ev + 2 + 3 + 3 = 10 slots = **48** bytes.
+
+**Cycle 146 (w1-timedtick, K4): the pd modes' delivery sample.** Under `-fcompat=libpd` / `pdlang` (`TEvent::pd` set)
+`pdlang_init` stores in 4o, instead of hvcc's sample, the first sample `64 k` of the tick `k` that holds the event's Pd
+time `s` (Pd's tick rule: everything a patch schedules runs at the start of its tick, `m_sched.c` `sched_tick`). libpd
+mode: the tick with `A_k <= s < A_(k+1)`, Pd's f64 tick ends (`A_(k+1) = A_k + TPT`, TPT the binary32 tick of
+`control::pd_tpt`), counted at init by the internal function `pdlang_tev_pd_tick` (`control::pd_effect`). pdlang mode
+(`sample-clock`): the tick holding `s * 2^16` units on the sample clock's tick (`control::SClockTick::holding`, as the
+static schedule's ranks). The delivery test `ts <= now`, the event order, the decision tree, the `timer` values and
+the print stamps (`tev_pts`, rule P) are unchanged, and so is the layout (no cell added). hvcc mode is unchanged (same
+IR). The deferred events (4qa-4qe) keep their delivery rule.
 
 **Cycle 52 (additive): the deferred (`list store` `send`) events** (`control::TimedPlan::deferred`, DESIGN-control-runtime
 section 20). Only in a timed plan whose simulation made a `list store` `send` reach a `receive` -> `print`, these cells
@@ -367,9 +377,28 @@ file order, then `table` objects in node order); every earlier patch keeps its l
   record order, as pd2hv does.
 * **Run time.** Nothing reads or writes these words after `pdlang_init` yet: every `tabread` / `tabwrite` reachable
   from the static or timed schedule is FOLDED at compile time on a copy of the same contents (its reads become
-  print atoms), and a table reached from the run-time queue (`metro`) or by a signal object (`tabread~`, `tabwrite~`,
-  `tabosc4~`, `tabplay~`) is refused. So the ctx copy is hvcc's state at `hv_<name>_new` (before the loadbang), not
-  after the compile-time writes. There is no host API (`hv_table_get` / `@hv_table` accessors) this cycle.
+  print atoms), and a table reached from the run-time queue (`metro`) or by a signal object (`tabwrite~`, `tabosc4~`,
+  `tabplay~`, and `tabread~` / `tabread4~` in hvcc mode) is refused. In libpd / pdlang mode a read-only table (nothing
+  in the patch writes, loads or sends to it) is read by `tabread~` / `tabread4~` from a private constant copy of the
+  table as vanilla Pd sizes it (`slice0/eval/tabsig.rs`), not from these words. So the ctx copy is hvcc's state at
+  `hv_<name>_new` (before the loadbang), not after the compile-time writes. There is no host API (`hv_table_get` /
+  `@hv_table` accessors) this cycle.
+* **Cycle 147 (w2-tabwrite, additive): a written table in libpd / pdlang mode.** A table a message-driven `tabwrite~`
+  writes (one writer, every `tabread~` / `tabread4~` of it run before the writer in Pd's DSP order,
+  `slice0/eval/tabsig.rs` `tabw_writer`) gets a run-time copy of its own, in a filter slot (`FilterKind::PdTab`, keyed
+  by the writer, allocated with the other filter slots, so it sits where they do, not after 4s): `130 + n` 4-byte words
+  for a table of `n` points as vanilla Pd sizes it. Word 0: the writer's phase (f32, Pd's `d_phase`; >= `n` is
+  MAX_PHASE, not recording; init 2^31); word 1: the sample's index in Pd's 64-sample tick (i32, init 0); words 2-65:
+  the tick's staged write indices (i32, -1 none, init -1); words 66-129: their values (f32, `PD_BIGORSMALL` -> 0);
+  words 130-: the table's points (init: the `#A` values or zeros, from a private constant). Each sample the writer
+  takes its queue command (below), stages `x` at `phase` while `phase < n` and advances `phase`; after a tick's last
+  sample the 64 staged writes are committed, so a reader sees a tick's writes from the next tick on, as in Pd (whose
+  readers run first). The readers read words 130- of the slot instead of the constant copy. Render ABI: the same
+  layout in an internal global, re-initialised at every call.
+  Run-time queue (4r): two cells per writer (`QueuePlan::tabw_cells`), the `start` onset and a pending command (0 none,
+  1 `start` / `bang`, 2 `stop`), both 0 at init; a tick's last message wins, and the signal side sets
+  `phase = onset > 0 ? trunc(onset) : 0` (start) or MAX_PHASE (stop) and clears the command. A writer that takes no
+  message never records: its table stays read-only (the constant copy, no slot).
 * **Unused tables.** A patch whose `table` objects nothing reads or writes (hvcc's test-table: one `table hello
   256`) gets no slot: nothing could observe it, and every such earlier patch keeps its bytes.
 * **Delay tables.** A `table del-NAME` the delay-line plan owns (a bare vd~ table, cycle 33) keeps its delay-line
@@ -486,7 +515,7 @@ void pdlang_host_print(void *ctx, const char *label, uint32_t ts_samples,
   generation). Numeric overflow (`1e39` -> +inf) is a number and stays accepted (`s3_b34_overflow_ok`).
 - **Cycle 45:** a `print` reached from a `del` / `pipe` / `timer` dispatch is lowered by the timed
   path (cells 4m-4q above): called from `pdlang_process` with the message's own `ts_samples`, not from
-  `pdlang_init`. `herr39_e01` / `herr39_e05` are retired (their traces MATCH hvcc).
+  `pdlang_init` (cycle 146: in the pd modes at the start of the tick holding its Pd time, reporting rule P's stamp). `herr39_e01` / `herr39_e05` are retired (their traces MATCH hvcc).
 - **Cycle 52:** a `print` behind a `receive` that a `list store` `send` reaches is called at the first sample of the
   NEXT block with the start of the block the send was made in as its `ts` (cells 4qa-4qe): the only print whose
   calls depend on the host's block size (hvcc's do too).

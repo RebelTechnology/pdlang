@@ -23,7 +23,7 @@ Native / Wasm (G1), against hvcc built natively (gcc) and with emcc (D54):
 - `FAIL trace` — a lowered form compiles but its control output differs from hvcc's golden.
 - `via audio` — checked only through the signal output it drives.
 - `pd only` — lowered only in libpd / pdlang mode and checked against vanilla Pd there; refused in hvcc mode (hvcc has no
-  such object, or, for `tabread~` `tabread4~`, pdlang does not lower hvcc's form yet).
+  such object, or, for `tabread~` `tabread4~` `tabwrite~`, pdlang does not lower hvcc's form yet).
 - `—` — not lowered.
 
 ARM (thumbv7em) is emitted and linked only (D16); every gated sweep row checks the link.
@@ -71,7 +71,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `bitsafe~` | cyclone NaN / inf guard | none | — | — |
 | `env~` | envelope follower | full | trace | trace |
 | `tabread~` `tabread4~` | table read | subset | pd only | pd only |
-| `tabwrite~` `tabplay~` `tabosc4~` | table I/O | none | — | — |
+| `tabwrite~` | table write (message-driven, readers first in Pd's DSP order) | subset | pd only | pd only |
+| `tabplay~` `tabosc4~` | table I/O | none | — | — |
 | `expr~` | signal expression | subset | trace | trace |
 | `fexpr~` | signal expression with history | subset | pd only | pd only |
 | `lorenz~` | Lorenz attractor (OWL fork) | none | — | — |
@@ -288,6 +289,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A box name vanilla Pd creates is its built-in class even beside a same-named `.pd` (libpd / pdlang; hvcc mode: the file) | PASS |
 | `tabread~` `tabread4~` as Pd's d_array.c over a read-only table: x86 truncation, both clamps, libpd.a's 4-point order, Pd's sizes | PASS |
 | `tabread~` `tabread4~` in libpd / pdlang mode: a written, loaded or sent-to table, `set`, a message into an inlet, many names | refused |
+| `tabwrite~` as Pd's d_array.c: `bang` / `start` / `stop`, staged per tick, read back by `tabread~` / `tabread4~` run before it | PASS |
+| `tabwrite~` in libpd / pdlang mode: writer before a reader, `set`, two writers, a control `tabread`, a float in, in a sub-patch | refused |
 
 ## Rollup
 

@@ -776,6 +776,7 @@ fn build_queue_with(
             phase_cell: HashMap::new(),
             vcf_cell: HashMap::new(),
             biquad_cell: HashMap::new(),
+            tabw_cell: HashMap::new(),
             tab_defs: tab_defs.clone(),
             tab_idx: HashMap::new(),
             tables: Vec::new(),
@@ -794,6 +795,15 @@ fn build_queue_with(
         let mut sig_cells = Vec::new();
         let mut osc_cells = Vec::new();
         let pd_osc_lo = pd_osc_lo_mode(patch);
+        // Cycle 147 (w2-tabwrite): each queue-driven pd-mode `tabwrite~`'s two cells (onset, pending command), 0: no
+        // command, so the writer starts as Pd's does, not recording (`d_phase = MAX_PHASE`).
+        for n in &p.nodes {
+            if q_tabw_target(&p, n) {
+                let c = sim.cells.len() as u32;
+                sim.cells.extend([0.0f32, 0.0]);
+                sim.tabw_cell.insert(n.index, c);
+            }
+        }
         for n in &p.nodes {
             if !q_sig_target(&p, n) {
                 continue;
@@ -1442,6 +1452,8 @@ fn build_queue_with(
     let mut biquad_cells: Vec<(usize, u32)> =
         sim.biquad_cell.iter().map(|(n, c)| (*n, *c)).collect();
     biquad_cells.sort_unstable();
+    let mut tabw_cells: Vec<(usize, u32)> = sim.tabw_cell.iter().map(|(n, c)| (*n, *c)).collect();
+    tabw_cells.sort_unstable();
     let phasor_nodes: Vec<usize> = osc_cells
         .iter()
         .map(|(n, _)| *n)
@@ -1470,6 +1482,7 @@ fn build_queue_with(
         phase_cells,
         vcf_cells,
         biquad_cells,
+        tabw_cells,
         tables: sim.tables,
         procs: shared.procs,
         sr_floor,
@@ -1513,3 +1526,41 @@ pub(super) fn queue_tabread(p: &Patch, n: &Node, defs: &[TableDef]) -> bool {
             .iter()
             .any(|m| m.kind == NodeKind::Object && m.name == "tabwrite")
 }
+
+/// Cycle 147 (w2-tabwrite, D5 step 2b): is the edge source `s` a control outlet (a message, not a signal)?
+pub fn tabw_ctl_src(s: &Node) -> bool {
+    !is_signal_obj(s)
+        || matches!(
+            s.name.as_str(),
+            "snapshot~" | "env~" | "threshold~" | "bang~" | "sig2float~"
+        )
+}
+
+/// Cycle 147 (w2-tabwrite, D5 step 2b): a libpd / pdlang-mode `tabwrite~` with at least one control edge into its
+/// inlet 0 (`bang` / `start` / `stop`): the queue stores each command in its two cells (`QueuePlan::tabw_cells`) and
+/// the signal side applies it to the writer's phase. hvcc mode: never (`tabwrite~` keeps its refusal there).
+pub fn q_tabw_target(p: &Patch, n: &Node) -> bool {
+    p.compat.follows_pd()
+        && n.kind == NodeKind::Object
+        && n.name == "tabwrite~"
+        && p.edges.iter().any(|e| {
+            e.dst_node == n.index
+                && e.dst_inlet == 0
+                && p.node(e.src_node).map(tabw_ctl_src).unwrap_or(false)
+        })
+}
+
+/// Cycle 147 (w2-tabwrite): a `set` message into a pd-mode `tabwrite~` (Pd's `tabwrite_tilde_set`: a table named at
+/// run time) is not lowered.
+pub const PD_TABW_SET_REFUSAL: &str =
+    "a `set` message into `tabwrite~` (Pd's tabwrite_tilde_set, a table named at run time) is not supported in \
+     libpd / pdlang mode";
+
+/// Cycle 147 (w2-tabwrite): a float into a pd-mode `tabwrite~`'s signal inlet (Pd's scalar input, `x_f`, which the
+/// writer records while no signal is connected) is not lowered.
+pub const PD_TABW_FLOAT_REFUSAL: &str =
+    "a float into `tabwrite~`'s signal inlet (Pd's scalar input) is not supported in libpd / pdlang mode";
+
+/// Cycle 147 (w2-tabwrite): any other message into a pd-mode `tabwrite~` (Pd answers "no method").
+pub const PD_TABW_MSG_REFUSAL: &str =
+    "`tabwrite~` takes `bang`, `start [ONSET]` and `stop` in libpd / pdlang mode (other messages are not supported)";
