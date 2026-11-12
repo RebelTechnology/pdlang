@@ -1045,11 +1045,14 @@ pub const VANILLA_PD_CLASSES: &[&str] = &[
     "sigmund~", "bonk~", "fiddle~", "choice", "loop~", "lrshift~", "pique", "pd~",
 ];
 
-/// `true` when `class` is in hvcc's surface or in vanilla Pd (see [`VANILLA_PD_CLASSES`]).
+/// `true` when `class` is in hvcc's surface or in vanilla Pd (see [`VANILLA_PD_CLASSES`]), or is
+/// a name vanilla Pd 0.56-5 creates ([`crate::vanilla_classes::is_vanilla_class`]): such a box is
+/// refused by the lowering, never reported as an unknown class.
 pub fn is_known_class(class: &str) -> bool {
     HVCC_PD_CLASSES.contains(&class)
         || HVCC_LIB_COST.iter().any(|(n, ..)| *n == class)
         || VANILLA_PD_CLASSES.contains(&class)
+        || crate::vanilla_classes::is_vanilla_class(class)
 }
 
 /// Levenshtein distance of two class names (bytes: the names are ASCII in practice).
@@ -4865,6 +4868,42 @@ mod cli97_tests {
             "pd",
         ] {
             assert!(is_known_class(c), "{} should be known", c);
+        }
+        // The 28 tsv rows (harness/forms/vanilla-0.56-5.tsv) vanilla Pd 0.56-5 creates that were
+        // `unknown object class` before cycle 156: 12 excluded, 16 in scope. A row's class is its
+        // first word (`snake~ in` is class `snake~`).
+        for row in [
+            "savestate",
+            "template",
+            "drawtext",
+            "vpointer",
+            "libpd_receive",
+            "snake~",
+            "snake~ in",
+            "snake~ out",
+            "snake_in~",
+            "snake_out~",
+            "bob~",
+            "fiddle",
+            "page",
+            "my_canvas",
+            "my_numbox",
+            "rdb",
+            "radiobut",
+            "radiobutton",
+            "hdl",
+            "vdl",
+            "hslider",
+            "vslider",
+            "toggle",
+            "trace",
+            "fswap",
+            "fudiparse",
+            "fudiformat",
+            "vsnapshot~",
+        ] {
+            let c = row.split(' ').next().unwrap();
+            assert!(is_known_class(c), "{} (row {:?}) should be known", c, row);
         }
         for c in ["oscc~", "frobnicate", "sin~", "OSC~", "", "osc ~"] {
             assert!(!is_known_class(c), "{} should be unknown", c);

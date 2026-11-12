@@ -35,7 +35,8 @@ can widen the ABI and the scope).
 | Multichannel signals | the ABI has fixed mono signal connections | `snake~` `snake~ in` `snake~ out` `snake_in~` `snake_out~` |
 | `extra/` externals | bundled with Pd, not core | `bob~` `bonk~` `choice` `fiddle~` `fiddle` `loop~` `lrshift~` `pd~` `pique` `sigmund~` `stdout` |
 
-None of these is lowered today. `text` and `array` stay in scope: their in-memory forms are patch state; only their
+None of these is lowered today, and every one is refused in every mode (since cycle 156 none is an unknown class).
+`text` and `array` stay in scope: their in-memory forms are patch state; only their
 file messages (`read` / `write`) are refused.
 
 ## In scope (241 rows)
@@ -88,8 +89,10 @@ page and must stay in step with the tsv). D5's acceptance check (GOALS) counts i
 backticked name in the Rows column of the "Excluded" table above. It prints, per mode,
 `vanilla-inv in-scope <mode>: rows 241, lowered N, not lowered M` (lowered = the box probe or the args probe of the
 tsv says `lowered`), the not-lowered in-scope names, and `vanilla-inv excluded <mode>: rows 76, ...` with the excluded
-rows' results (an excluded row that is `unknown` rather than `refused` is counted, not failed). It fails (a
+rows' results. It fails (a
 `vanilla-inv DIFF scope:` line) when an excluded name is not a created tsv row or is listed twice, when the counts in
-this page's "Excluded (76 rows)" and "In scope (241 rows)" headings differ from the computed ones, or when an excluded
-row is lowered in any mode (the "built stays in" rule). `python3 harness/forms/vanilla.py --scope` runs that part
+this page's "Excluded (76 rows)" and "In scope (241 rows)" headings differ from the computed ones, when an excluded
+row is lowered in any mode (the "built stays in" rule), or when an excluded row is `unknown` (pdlang's `unknown object
+class` error) rather than `refused` in any mode, box or args probe (cycle 156: every name vanilla Pd creates is a known
+class, so an excluded row is refused with a diagnostic). `python3 harness/forms/vanilla.py --scope` runs that part
 alone, from the tsv, with no binary.
