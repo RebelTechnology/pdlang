@@ -133,12 +133,15 @@ fn bits(v: &[f32]) -> Vec<u32> {
     v.iter().map(|x| x.to_bits()).collect()
 }
 
+/// A loadbang message box's text and the messages it sends (`None`: `stop`).
+type Case = (&'static str, Vec<Option<(f32, f32)>>);
+
 /// The JIT equals the model bit for bit for `bang`, floats (fractional, negative, past the end, >= 2^63) and lists
 /// (a fractional onset and length, a length <= 0, past the table's end), and messages sent one after the other
 /// (the last wins; `stop` after a play); the rounded-onset and limit + 1 variants must differ somewhere.
 #[test]
 fn tabplay_jit_equals_pd_model() {
-    let cases: Vec<(&str, Vec<Option<(f32, f32)>>)> = vec![
+    let cases: Vec<Case> = vec![
         ("bang", vec![Some((0.0, 0.0))]),
         ("37.9", vec![Some((37.9, 0.0))]),
         ("-5.5", vec![Some((-5.5, 0.0))]),
