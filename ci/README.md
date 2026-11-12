@@ -81,7 +81,9 @@ ci/run.sh tabsig-pd
                     #   swept frequency, a non-2^k+3 `table`, a tabwrite~-written table, two readers, small sizes); cycle
                     #   149: also the p149 `tabplay~` probes (harness/evidence/tabplay-cycle149/probes, at least 6: bang,
                     #   list and float onsets, stop and restart, past the end, a default `table`, a host-driven looper,
-                    #   two players)
+                    #   two players); cycle 150: also the p150 probes (harness/evidence/tabplaydone-cycle150/probes, at
+                    #   least 6, each trace line-exact too: `tabplay~`'s done outlet into a print, a counter, a delay,
+                    #   its own inlet; no bang after stop or past the end; a written table; the j148 delread~ orders)
                     #   The three *expr-pd legs print a line-exact and a '>= 90 dB by value' count per mode.
 ```
 
