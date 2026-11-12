@@ -40,6 +40,9 @@ mod fexpr_pd_cycle142_tests;
 #[cfg(test)]
 #[path = "fexpr_pd_cycle144_tests.rs"]
 mod fexpr_pd_cycle144_tests;
+
+#[cfg(test)]
+mod sigexpr_cycle157_tests;
 /// The refusal of a message connection into an `expr~` inlet (hvcc mode).
 pub const EXPR_SIG_MESSAGE_REFUSAL: &str = "hvcc's expr~ has no message inlet (every `$v` / `$f` inlet is a signal \
      buffer; hvcc's C generator fails: SignalExpr has no get_C_onMessage); feed the value through `sig~`";
