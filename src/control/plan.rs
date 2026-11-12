@@ -144,11 +144,11 @@ impl ControlPlan {
         // run-time queue on every control route (a loadbang chain is folded at load there, a `metro` / host receive
         // runs at run time): the static schedule has no `tabwrite~` target.
         // Cycle 149 (w1-tabplay): a message-driven `tabplay~` too.
+        // Cycle 151 (w1-taboscphase): and a `tabosc4~` whose phase inlet takes messages.
         if patch.compat.follows_pd()
-            && patch
-                .nodes
-                .iter()
-                .any(|n| q_tabw_target(patch, n) || q_tabplay_target(patch, n))
+            && patch.nodes.iter().any(|n| {
+                q_tabw_target(patch, n) || q_tabplay_target(patch, n) || q_tabosc_target(patch, n)
+            })
         {
             return tabw_queue_plan(patch);
         }
@@ -720,9 +720,10 @@ impl ControlPlan {
                     s.name, s.index, d.index, VCF_Q_STATIC_REFUSAL
                 ));
             } else if d.name == "tabosc4~" && patch.compat.follows_pd() {
-                // Cycle 148 (w1-tabosc): in libpd / pdlang mode slice0 names why a message into `tabosc4~` (its
-                // phase inlet, a `set`) is not lowered (eval/tabsig.rs `pd_tabosc`); a float frequency arrives here
-                // through its inserted `sig~` (`tabosc_scalar_inlets`).
+                // Cycle 148 (w1-tabosc): in libpd / pdlang mode slice0 names why a message into `tabosc4~` (a `set`)
+                // is not lowered (eval/tabsig.rs `pd_tabosc`); a float frequency arrives here through its inserted
+                // `sig~` (`tabosc_scalar_inlets`). Cycle 151 (w1-taboscphase): a message into its phase inlet makes
+                // the patch take the run-time queue (`tabw_queue_plan`), so none reaches this schedule.
                 continue;
             } else if is_signal_obj(d) && d.name != "line~" && d.name != "phasor~" {
                 // Cycle 90 (quotes90 CY09): a message into a signal binop inlet that ALSO has a signal connection is the
@@ -1707,6 +1708,12 @@ pub const PD_TABP_COUPLING_REFUSAL: &str =
     "a patch with a message-driven `tabplay~` is lowered on the run-time queue, which does not lower this message \
      into a signal object";
 
+/// Cycle 151 (w1-taboscphase): [`PD_TABW_COUPLING_REFUSAL`] for a patch whose message-driven table object is a
+/// `tabosc4~`'s phase inlet.
+pub const PD_TABO_COUPLING_REFUSAL: &str =
+    "a patch with a message-driven `tabosc4~` phase inlet is lowered on the run-time queue, which does not lower \
+     this message into a signal object";
+
 /// Cycle 147 (w2-tabwrite, D5 step 2b): the plan of a libpd / pdlang-mode patch with a message-driven `tabwrite~`:
 /// the run-time queue (its host parameters checked first, as the host-parameter entry does), when every message into
 /// a signal object reaches a queue signal target or a `tabwrite~`'s inlet 0.
@@ -1723,13 +1730,16 @@ fn tabw_queue_plan(patch: &Patch) -> Result<Option<ControlPlan>, String> {
         }
         let ok = (q_tabw_target(patch, d) && e.dst_inlet == 0)
             || (q_tabplay_target(patch, d) && e.dst_inlet == 0)
+            || (q_tabosc_target(patch, d) && e.dst_inlet == 1)
             || q_sig_target(patch, d)
             || q_snap_node(patch, d);
         if !ok {
             let why = if patch.nodes.iter().any(|n| q_tabw_target(patch, n)) {
                 PD_TABW_COUPLING_REFUSAL
-            } else {
+            } else if patch.nodes.iter().any(|n| q_tabplay_target(patch, n)) {
                 PD_TABP_COUPLING_REFUSAL
+            } else {
+                PD_TABO_COUPLING_REFUSAL
             };
             return Err(cerr(
                 d,

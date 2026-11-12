@@ -37,7 +37,8 @@ pub(super) struct SampleGraph<'a> {
     /// emitted after everything else of the sample (their readers run first in Pd's tick); empty otherwise.
     pub(super) tab_ws: &'a [super::eval::TabW],
     /// Cycle 149 (w1-tabplay, pd modes): the resolved `tabplay~`s as (node, state slot): each sample applies its queue
-    /// command before the signal (eval/tabsig.rs `tabplay_apply`); empty otherwise.
+    /// command before the signal (eval/tabsig.rs `tabplay_apply`); empty otherwise. Cycle 151 (w1-taboscphase): and
+    /// the resolved `tabosc4~`s, whose queue phase is applied at a tick start (`tabosc_apply`).
     pub(super) tab_ps: &'a [(usize, usize)],
 }
 
@@ -489,6 +490,18 @@ pub(super) fn emit_block_loop<'ctx>(
                         lops[*slot].ym_ptr,
                         cp,
                         &format!("tabp{}", i),
+                    );
+                }
+                // Cycle 151 (w1-taboscphase): a phase the queue left for a `tabosc4~` becomes its `x_phase` at the
+                // next tick start (eval/tabsig.rs `tabosc_apply`).
+                if let Some((_, w)) = q.tabo_words.iter().find(|(n, _)| n == node) {
+                    let cp = qwc(builder, q.base, *w, &format!("tabo{}_ph", i));
+                    super::eval::tabsig::tabosc_apply(
+                        module,
+                        builder,
+                        lops[*slot].ym_ptr,
+                        cp,
+                        &format!("tabo{}", i),
                     );
                 }
             }
@@ -1918,6 +1931,7 @@ pub(super) fn emit_ctx_process<'ctx>(
             phase_words: q.phase_words.clone(),
             tabw_words: q.tabw_words.clone(),
             tabp_words: q.tabp_words.clone(),
+            tabo_words: q.tabo_words.clone(),
             env_fns: q.env_fns.clone(),
             snap_fns: q.snap_fns.clone(),
             thr_fns: q.thr_fns.clone(),

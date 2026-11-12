@@ -375,6 +375,16 @@ fn build_graph_module_inner<'ctx>(
     // Signal s~/r~ plan (cycle 23, D47): hvcc's var write/read order, computed
     // once from the whole patch (a patch with no s~/r~ gets an empty plan).
     // Control first (cycle 35): its section-5 hard errors name the control cause.
+    // Cycle 151 (w1-taboscphase): a pd-mode `tabosc4~` whose phase inlet takes messages goes to the run-time queue;
+    // its own refusals (eval/tabsig.rs `pd_tabosc`: `set`, a written table's float frequency, several names, a
+    // sub-patch, a signal into inlet 1, ...) are named before the queue's.
+    for n in patch
+        .nodes
+        .iter()
+        .filter(|n| crate::control::q_tabosc_target(patch, n))
+    {
+        super::eval::tabsig::pd_tabosc(patch, n)?;
+    }
     let ctl_plan = ControlPlan::build(patch)?;
     // Cycle 52 (D102): one warning per receive name with no in-patch sender, on stderr (the
     // emitted module is unaffected).
@@ -972,11 +982,12 @@ fn build_graph_module_inner<'ctx>(
         })
         .collect::<Result<Vec<TabW>, String>>()?;
     // Cycle 149 (w1-tabplay): each resolved pd-mode `tabplay~`'s (node, state slot), its queue command applied at the
-    // start of each sample (abi.rs `emit_block_loop`).
+    // start of each sample (abi.rs `emit_block_loop`). Cycle 151 (w1-taboscphase): each resolved pd-mode
+    // `tabosc4~`'s too (its queue phase, applied at a tick start).
     let tab_ps: Vec<(usize, usize)> = lops_order
         .iter()
         .enumerate()
-        .filter(|(_, (_, _, k))| *k == FilterKind::PdTabPlay)
+        .filter(|(_, (_, _, k))| *k == FilterKind::PdTabPlay || *k == FilterKind::PdTabOsc)
         .map(|(i, (n, _, _))| (*n, i))
         .collect();
     let del_inputs = del_inputs

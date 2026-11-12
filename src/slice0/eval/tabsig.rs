@@ -1092,7 +1092,12 @@ pub(in crate::slice0) fn tabw_ref_tick(t: &mut [f32], ph: &mut Option<i64>, inpu
 //   `dphase + (UNITBIT32 * fnpoints - UNITBIT32)`), its high word replaced by that of `UNITBIT32 * fnpoints`, and
 //   `x_phase = (y - UNITBIT32 * fnpoints) * (double)finvnpoints`.
 // * `x_phase` starts at 0 (`pd_new` zeroes the object); the float inlet (`ft1`) sets it, `set` re-targets the table
-//   (both refused here: they need run-time queue cells, a later task).
+//   (`set` is refused here: it needs a table named at run time).
+// * Cycle 151 (w1-taboscphase): `tabosc4_tilde_ft1(x, f)` is `x->x_phase = f` (cvtss2sd, movsd to 0x50:
+//   harness/evidence/taboscphase-cycle151/ft1.dis). The perform reads `x_phase` only at a tick start and rewrites it
+//   at the tick end, and Pd runs messages between ticks, so a phase set during the gap before tick k is the one tick
+//   k starts from (the last one wins) and overrides the tick end's renormalised value. The queue keeps it in two
+//   cells ([`tabosc_apply`] applies them at the tick start).
 //
 // pdlang keeps Pd's state in one slot (`FilterKind::PdTabOsc`, [`TABOSC_WORDS`] words, zeroed at init, then
 // `x_conv`): the tick start recomputes `dphase` from `x_phase` and the tick end renormalises `x_phase`, so every
@@ -1300,11 +1305,17 @@ pub(in crate::slice0) fn pd_tabosc(
     };
     for e in patch.edges.iter().filter(|e| e.dst_node == src.index) {
         if e.dst_inlet == 1 {
+            // Cycle 151 (w1-taboscphase): a control connection (a message source or a tabplay~'s done outlet) drives
+            // the phase inlet through the run-time queue (control/build_queue.rs `q_tabosc_target`); Pd's inlet 1 is
+            // a float inlet, so a signal into it is refused as Pd refuses the connection.
+            if crate::control::pd_ctl_edge(patch, e) {
+                continue;
+            }
             return Err(refuse(
                 src,
                 &format!(
-                    "a connection from node {} reaches its phase inlet (Pd's tabosc4_tilde_ft1, which sets the phase \
-                     at the next tick) and is not lowered",
+                    "a signal from node {} reaches its phase inlet (Pd's tabosc4~ inlet 1 is a float inlet, \
+                     tabosc4_tilde_ft1: \"can't connect signal outlet to control inlet\")",
                     e.src_node
                 ),
             ));
@@ -1552,6 +1563,77 @@ pub(in crate::slice0) fn tabosc_sample<'ctx>(
         .into_int_value();
     builder.build_store(tickp, tick2).unwrap();
     out
+}
+
+/// Cycle 151 (w1-taboscphase): apply a queue-driven `tabosc4~`'s pending phase to its slot at `base` (before the
+/// sample's signal). `cells`: its two queue cells (the phase, an f32 as Pd's t_float, and the pending flag). At a tick
+/// start (the slot's tick index is 0) a pending phase becomes Pd's `x_phase` (f32 -> f64, `tabosc4_tilde_ft1`) and the
+/// flag is cleared; on any other sample the flag waits (Pd's perform reads `x_phase` only at the tick start).
+pub(in crate::slice0) fn tabosc_apply<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    base: PointerValue<'ctx>,
+    cells: PointerValue<'ctx>,
+    nm: &str,
+) {
+    use crate::slice0::rt::{load_f64, store_f64};
+    use inkwell::FloatPredicate as F;
+    use inkwell::IntPredicate as I;
+    let llctx = module.get_context();
+    let f32t = llctx.f32_type();
+    let f64t = llctx.f64_type();
+    let i32t = llctx.i32_type();
+    let cell = |k: u64, s: &str| {
+        unsafe { builder.build_in_bounds_gep(f32t, cells, &[i32t.const_int(k, false)], s) }.unwrap()
+    };
+    let php = cell(0, &format!("{}_php", nm));
+    let fp = cell(1, &format!("{}_fp", nm));
+    let flag = builder
+        .build_load(f32t, fp, &format!("{}_flag", nm))
+        .unwrap()
+        .into_float_value();
+    let ph = builder
+        .build_load(f32t, php, &format!("{}_ph", nm))
+        .unwrap()
+        .into_float_value();
+    let word = |w: usize, s: &str| {
+        tabw_word(
+            builder,
+            i32t,
+            base,
+            i32t.const_int(w as u64, false),
+            &format!("{}_{}", nm, s),
+        )
+    };
+    let tickp = word(TABOSC_TICK, "tickp");
+    let xphp = word(TABOSC_XPH, "xphp");
+    let tick = builder
+        .build_load(i32t, tickp, &format!("{}_tick", nm))
+        .unwrap()
+        .into_int_value();
+    let start = builder
+        .build_int_compare(I::EQ, tick, i32t.const_zero(), &format!("{}_start", nm))
+        .unwrap();
+    let pend = builder
+        .build_float_compare(F::ONE, flag, f32t.const_zero(), &format!("{}_pend", nm))
+        .unwrap();
+    let set = builder
+        .build_and(start, pend, &format!("{}_set", nm))
+        .unwrap();
+    let xph0 = load_f64(builder, xphp, &format!("{}_xph0", nm));
+    let phd = builder
+        .build_float_ext(ph, f64t, &format!("{}_phd", nm))
+        .unwrap();
+    let xph1 = builder
+        .build_select(set, phd, xph0, &format!("{}_xph1", nm))
+        .unwrap()
+        .into_float_value();
+    store_f64(builder, xphp, xph1);
+    let flag1 = builder
+        .build_select(set, f32t.const_zero(), flag, &format!("{}_flag1", nm))
+        .unwrap()
+        .into_float_value();
+    builder.build_store(fp, flag1).unwrap();
 }
 
 /// Cycle 148 (w1-tabosc): the scalar model of d_osc.c's `tabosc4_tilde_perform` as libpd.a computes it, for the unit

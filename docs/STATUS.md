@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 judge's rulings and `harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 150
+Last updated: cycle 151
 
 ## Legend
 
@@ -293,7 +293,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `tabwrite~` as Pd's d_array.c: `bang` / `start` / `stop`, staged per tick, read back by `tabread~` / `tabread4~` run before it | PASS |
 | `tabwrite~` in libpd / pdlang mode: writer before a reader, `set`, two writers, a control `tabread`, a float in, in a sub-patch | refused |
 | `tabosc4~` as Pd's d_osc.c: the UNITBIT32 phase, its tick-end wrap, libpd.a's 4-point order, 2^k + 3 point tables, a float or signal | PASS |
-| `tabosc4~` in libpd / pdlang mode: the phase inlet, `set`, a float over a written table, writer first, a sub-patch, many names | refused |
+| `tabosc4~` phase inlet as Pd's tabosc4_tilde_ft1: a float sets the phase at the next tick start, the last one wins, any value | PASS |
+| `tabosc4~` in libpd / pdlang mode: `set`, a float over a written table, writer first, a sub-patch, many names, a signal phase | refused |
 | `tabplay~` as Pd's d_array.c: `bang` / float / list `onset length` / `stop`, x86 truncation, the limit, a written table read first | PASS |
 | `tabplay~` right (done) outlet in libpd / pdlang mode: a bang at the next tick start after a play ends, none after `stop` | PASS |
 | `tabplay~` in libpd / pdlang mode: `set`, a signal in, writer first, a sub-patch, many names, an outlet past the right one | refused |
