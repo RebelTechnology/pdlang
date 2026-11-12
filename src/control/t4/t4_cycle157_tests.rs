@@ -1304,3 +1304,223 @@ fn t4_p78a_pd_modes() {
         );
     }
 }
+
+// ---- tests added for the branch run's missed mutants (harness/evidence/tests-cycle157/RESULTS.md) -----------------
+
+/// `Bool == k` for k != 0 is not the literal's negation: a 0 / 1 of unknown truth (only `== 0` negates).
+#[test]
+fn t4_eq_nonzero_is_not_a_negation() {
+    let iv = HashMap::new();
+    let np = HashMap::new();
+    let mut w = walk_of(&[], &iv, &np);
+    let lit = T4Lit::Le(10, 5.0);
+    with_locals(&mut w, &[(3, T4V::Bool(Some(lit), true))]);
+    let st = T4St::new();
+    for e in [
+        bin(BinOp::Eq, QV::L(3), QV::K(1.0)),
+        bin(BinOp::Eq, QV::K(1.0), QV::L(3)),
+        bin(BinOp::Eq, QV::L(3), QV::K(2.0)),
+    ] {
+        assert_eq!(w.on_let_v(&e, &st), T4V::Bool(None, true), "{:?}", e);
+    }
+}
+
+/// The walk stops at the first error: a later statement on a surviving path neither runs nor replaces the error.
+#[test]
+fn t4_walk_stops_at_first_error() {
+    let iv = HashMap::new();
+    let np = HashMap::new();
+    let l = QV::L;
+    // path A stores the counter in the If, so its second store is refused; path B goes on to the flush
+    let body = vec![
+        QStmt::Let(1, QE::Load(10)),
+        QStmt::Let(2, bin(BinOp::Add, l(1), QV::K(1.0))),
+        QStmt::If(QCond::NonZero(l(99)), vec![QStmt::Store(10, l(2))], vec![]),
+        QStmt::Store(10, l(2)),
+        QStmt::Flush(3),
+        sched(2),
+    ];
+    let mut w = walk_of(&[10], &iv, &np);
+    let sts = w.walk(&body, vec![T4St::new()]);
+    assert_eq!(
+        w.err.as_deref(),
+        Some("T4: c10 is stored other than by one increment per dispatch")
+    );
+    assert_eq!(sts.len(), 1);
+    assert!(w.xw.is_empty());
+}
+
+/// T4.2: an If whose arms both store c, one of them on only some of its paths, stores c on some paths only (`must`
+/// false), so a Sched(M) after it is refused.
+#[test]
+fn t4_reset_walk_must_needs_both_arms() {
+    let c = || QCond::NonZero(QV::L(0));
+    let arms = QStmt::If(
+        c(),
+        vec![QStmt::Store(10, QV::K(2.0))],
+        vec![QStmt::If(c(), vec![QStmt::Store(10, QV::K(5.0))], vec![])],
+    );
+    assert_eq!(
+        t4_reset_walk(std::slice::from_ref(&arms), 10, 1, None),
+        Ok(Some((2.0, 5.0, false)))
+    );
+    assert!(t4_reset_walk(&[arms, sched(1)], 10, 1, None).is_err());
+}
+
+/// T4.5's gate needs EVERY Sched(X) witnessed by one (G, m, v): an extra unwitnessed Sched(X) in M's body drops the
+/// gate, so the bound is c_x N = 2 * 10 = 20 > 8 (refused).
+#[test]
+fn t4_p78a_gate_needs_every_send_witnessed() {
+    let (mut q, r) = p78a(CompatMode::Hvcc);
+    let id = p78_ids(&q);
+    let mb = body_of(&q, id.m);
+    q.targets[mb].body.push(QStmt::Sched {
+        delay: id.x,
+        target: 0,
+        pay: vec![],
+    });
+    let e = err_of(&q, &r);
+    assert!(
+        e.starts_with("T4: bound 20 > 8 (resets per window 1, dispatches per reset 5, gate None, sends per dispatch 2"),
+        "{}",
+        e
+    );
+}
+
+/// T4.2's counter init bound is inclusive: |init| = 2^20 is accepted.
+#[test]
+fn t4_p78a_counter_init_edge() {
+    let (q, r) = p78a(CompatMode::Hvcc);
+    let id = p78_ids(&q);
+    for v in [1048576.0f32, -1048576.0] {
+        let mut a = q.clone();
+        a.cells[id.c as usize] = v;
+        assert_eq!(t4(&a, &r, None), Ok((3, true)), "init {}", v);
+    }
+}
+
+/// T4.2's reset bodies: target 0 and the bodies of ONE delay P, never X's or M's; a second body of the same P is fine.
+#[test]
+fn t4_p78a_reset_bodies() {
+    let (q, r) = p78a(CompatMode::Hvcc);
+    let id = p78_ids(&q);
+    let (c, m) = (id.c, id.m);
+    let xb = body_of(&q, id.x);
+    let pb = body_of(&q, id.p);
+    let want = format!(
+        "T4: t{} resets c{} / schedules M outside target 0 and one metro",
+        xb, c
+    );
+    // X's body resets C (P's resets kept: X is a second reset delay)
+    let mut a = q.clone();
+    a.targets[xb].body.push(QStmt::Store(c, QV::K(0.0)));
+    assert_eq!(err_of(&a, &r), want);
+    // X's body is the only reset delay (P no longer resets C or schedules M): still refused, X is never P
+    let mut b = a.clone();
+    b.targets[pb].body = rewrite(&b.targets[pb].body, &|s| match s {
+        QStmt::Store(k, _) if *k == c => Some(vec![]),
+        QStmt::Sched { delay, .. } if *delay == m => Some(vec![]),
+        _ => None,
+    });
+    assert_eq!(err_of(&b, &r), want);
+    // a second body of P that resets the same way: one metro, accepted with the same bound
+    let mut d = q.clone();
+    let dup = d.targets[pb].clone();
+    d.targets.push(dup);
+    assert_eq!(t4(&d, &r, None), Ok((3, true)));
+}
+
+/// T4.4: each of P's period interval conditions alone refuses (NaN; an unbounded hi with a finite positive lo).
+#[test]
+fn t4_p78a_period_interval_each_condition() {
+    let (q, r) = p78a(CompatMode::Hvcc);
+    let id = p78_ids(&q);
+    let pcell = q
+        .cells
+        .iter()
+        .position(|v| *v == 200.0)
+        .expect("P's period cell");
+    let pre = format!("T4: d{}'s period Iv", id.p);
+    // a NaN period cell init: the interval holds NaN (its lo and hi stay finite from the host writes)
+    let mut a = q.clone();
+    a.cells[pcell] = f32::NAN;
+    let e = t4(&a, &r, None).unwrap_err();
+    assert!(e.starts_with(&pre) && e.contains("nan: true"), "{}", e);
+    // T in [0, +inf]: B in [200, +inf], lo finite and positive, hi not finite
+    let rr: HashMap<u32, (f32, f32)> = r.iter().map(|(h, _)| (*h, (0.0, f32::INFINITY))).collect();
+    let e = t4(&q, &rr, None).unwrap_err();
+    assert!(e.starts_with(&pre) && e.contains("hi: inf"), "{}", e);
+}
+
+/// T4.4: target 0 must write P's period at TOP level (not inside an If), and the write that counts is P's own (a
+/// SetSamples of another delay with the same value is not).
+#[test]
+fn t4_p78a_target0_period_write() {
+    let (q, r) = p78a(CompatMode::Hvcc);
+    let id = p78_ids(&q);
+    let (p, m) = (id.p, id.m);
+    let want = format!("T4: target 0 schedules d{} before writing its period", p);
+    // inside an If
+    let mut a = q.clone();
+    a.targets[0].body = rewrite(&q.targets[0].body, &|s| match s {
+        QStmt::SetSamples { delay, v } if *delay == p => Some(vec![QStmt::If(
+            QCond::NonZero(v.clone()),
+            vec![s.clone()],
+            vec![],
+        )]),
+        _ => None,
+    });
+    assert_eq!(err_of(&a, &r), want);
+    // P's write moved after its Sched, an M write with the same value in its place
+    let mut b = q.clone();
+    let mut body = Vec::new();
+    let mut moved = None;
+    for s in &q.targets[0].body {
+        match s {
+            QStmt::SetSamples { delay, v } if *delay == p => {
+                body.push(QStmt::SetSamples {
+                    delay: m,
+                    v: v.clone(),
+                });
+                moved = Some(s.clone());
+            }
+            QStmt::Sched { delay, .. } if *delay == p => {
+                body.push(s.clone());
+                body.push(moved.take().expect("P written before its Sched"));
+            }
+            _ => body.push(s.clone()),
+        }
+    }
+    b.targets[0].body = body;
+    assert_eq!(err_of(&b, &r), want);
+}
+
+/// T4.4's margins (harness/evidence/tests-cycle157/margin_search.py): P's period 0.25 ms gives den = 2 (1 - 1e-5) - 1
+/// < 1 (refused); lo_b = f32(0.3), hi_x = f32 0.5249910354614258: rho = hi_x 8 (1 + 1e-9) / (lo_b 8 (1 - 1e-5) - 1)
+/// is just above 3 (n_e = 4 -> N = 25 -> ceil(25 / 4) = 7), the numerator's margin decides it.
+#[test]
+fn t4_p78a_window_margins() {
+    let (q, r) = p78a(CompatMode::Hvcc);
+    let id = p78_ids(&q);
+    let pcell = q
+        .cells
+        .iter()
+        .position(|v| *v == 200.0)
+        .expect("P's period cell");
+    let mut a = q.clone();
+    a.cells[pcell] = 0.25;
+    let e = t4(&a, &r, None).unwrap_err();
+    assert_eq!(
+        e,
+        format!(
+            "T4: d{}'s period 0.25 ms gives no spacing at the floor",
+            id.p
+        )
+    );
+    let hi = 0.5249910354614258f64 as f32;
+    assert_eq!(hi as f64, 0.5249910354614258);
+    let mut b = q.clone();
+    b.cells[pcell] = 0.3;
+    b.delays[id.x as usize].init_ms = hi;
+    assert_eq!(t4(&b, &r, None), Ok((7, true)));
+}
