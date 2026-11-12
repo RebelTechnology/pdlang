@@ -179,6 +179,16 @@ impl ControlPlan {
             }
             return tabw_queue_plan(patch);
         }
+        // Cycle 158 (w1-mtab, D5 / B88): so does a libpd / pdlang-mode patch with a control `tabwrite` or `tabread`
+        // (`QSim::pd_tab_q`: a table written at run time lives in queue cells; Pd's index clamp): the static schedule
+        // has no table targets ("tables are outside the static loadbang schedule").
+        if patch.compat.follows_pd()
+            && patch.nodes.iter().any(|n| {
+                n.kind == NodeKind::Object && (n.name == "tabwrite" || n.name == "tabread")
+            })
+        {
+            return tabw_queue_plan(patch);
+        }
         // Cycle 54 (B60 step 1): a patch with a MIDI input object is lowered on the run-time queue
         // path (its receives are host receivers), when its control part is decoupled from the
         // signal graph; every other patch keeps its path (no such object in any earlier row).

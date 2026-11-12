@@ -906,7 +906,12 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                             let n = self.x86_cvtt(x);
                             let top = i32t.const_int((*len).max(1) as u64 - 1, false);
                             let neg = b
-                                .build_int_compare(IntPredicate::SLT, n, i32t.const_zero(), "pti.neg")
+                                .build_int_compare(
+                                    IntPredicate::SLT,
+                                    n,
+                                    i32t.const_zero(),
+                                    "pti.neg",
+                                )
                                 .unwrap();
                             let over = b
                                 .build_int_compare(IntPredicate::SGT, n, top, "pti.over")

@@ -2553,7 +2553,8 @@ impl<'a> QSim<'a> {
 
 /// Cycle 158 (w1-mtab, B88): a `set` into a libpd / pdlang-mode control `tabwrite` / `tabread` naming another table
 /// (`tabwrite_set` / `tabread_set`, d_array.c:823-826, :946-949: the box is re-targeted at run time).
-pub const PD_TAB_SET_REFUSAL: &str = "a `set` naming another table (it re-targets the box at run time) is not \
+pub const PD_TAB_SET_REFUSAL: &str =
+    "a `set` naming another table (it re-targets the box at run time) is not \
      lowered in libpd / pdlang mode";
 
 /// Cycle 158: a message into a pd-mode `tabwrite` other than a float, a list of two floats (value, index) into inlet
@@ -2563,7 +2564,8 @@ pub const PD_TABWRITE_MSG_REFUSAL: &str = "takes a float or a list of two floats
 
 /// Cycle 158: a message into a pd-mode `array set` other than a bang, a float or a list into inlet 0, or a float into
 /// its onset inlet 1.
-pub const PD_ARRAY_SET_MSG_REFUSAL: &str = "a message other than a bang, a float or a list into inlet 0, or a float \
+pub const PD_ARRAY_SET_MSG_REFUSAL: &str =
+    "a message other than a bang, a float or a list into inlet 0, or a float \
      into the onset inlet 1";
 
 /// Cycle 158: the floats of a list-like message as Pd's `obj_list` / `array_set_list` sees them: `None` for a
@@ -2597,7 +2599,12 @@ impl<'a> QSim<'a> {
         }
         let data = match self.mtab_init.get(name) {
             Some(d) => d.clone(),
-            None => return Err(cerr(n, "a run-time-written table that was not resolved (internal)")),
+            None => {
+                return Err(cerr(
+                    n,
+                    "a run-time-written table that was not resolved (internal)",
+                ))
+            }
         };
         let base = self.cells.len() as u32;
         let len = data.len() as u32;
@@ -2676,21 +2683,7 @@ impl<'a> QSim<'a> {
             let v = self.let_(out, QE::CellAt(base, len, i))?;
             return self.emit(node, 0, &[QAtom::F(v)], out, depth);
         }
-        let data = match self.tab_defs.get(&t) {
-            Some(d) => d.clone(),
-            None => {
-                return Err(cerr(
-                    n,
-                    &pd_reader_refusal(
-                        n,
-                        &format!(
-                            "over table `{}`: no table of that name in the patch (Pd: \"no such array\")",
-                            t
-                        ),
-                    ),
-                ))
-            }
-        };
+        let data = pd_table_contents(self.p, n, &t).map_err(|w| cerr(n, &w))?;
         let len = data.len() as u32;
         if len == 0 {
             return self.emit(node, 0, &[QAtom::F(QV::K(0.0))], out, depth);

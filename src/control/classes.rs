@@ -702,6 +702,14 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
         if is_pd_array_box(n) && patch.compat.follows_pd() {
             continue;
         }
+        // Cycle 158 (w1-mtab, D5 / B88): and a control `tabwrite` / `tabread` (`QSim::pd_tab_q`, `pd_mtab_init`, which
+        // refuse a box naming no table of the patch, an `array define` table included).
+        if n.kind == NodeKind::Object
+            && (n.name == "tabwrite" || n.name == "tabread")
+            && patch.compat.follows_pd()
+        {
+            continue;
+        }
         let why: String = match n.kind {
             // `text` = pd2hv's comment; `restore` = a sub-canvas box (`pd NAME` /
             // `graph`) whose contents are nodes of their own, checked one by one.

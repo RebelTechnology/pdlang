@@ -138,6 +138,10 @@ impl T4Walk<'_> {
             QE::Bin(_, a, b) => dep(a) || dep(b),
             QE::Floor(a) | QE::Ceil(a) | QE::Un(_, a) | QE::TabRead(_, a) => dep(a),
             QE::Expr(_, xs) | QE::PdExpr(_, xs) => xs.iter().any(dep),
+            // Cycle 158 (w1-mtab): Pd's clamped index; a run-time-written table's point, which a `StoreAt` earlier on
+            // the path may have changed.
+            QE::PdIdx(_, a) => dep(a),
+            QE::CellAt(..) => true,
             _ => false,
         };
         (self.on_let_v(e, st), d)

@@ -1104,11 +1104,9 @@ fn pd_array_data(
     writable: bool,
 ) -> Result<Vec<f32>, String> {
     let tref = |why: String| pd_reader_refusal(reader, &format!("over table `{}`: {}", name, why));
-    let mut ctl_written = false;
     for m in &patch.nodes {
         if pd_ctl_writer_table(m) == Some(name) {
             if writable {
-                ctl_written = true;
                 continue;
             }
             return Err(tref(format!(
@@ -1228,33 +1226,15 @@ fn pd_array_data(
             )))
         }
     };
-    // A control `tabread` of the table reads hvcc's contents (`table_defs`); both cannot be right where Pd's differ.
-    // Cycle 158: a run-time-written table's `tabread` reads its cells (Pd's contents).
-    if !ctl_written
-        && patch
-        .nodes
-        .iter()
-        .any(|m| m.kind == NodeKind::Object && m.name == "tabread" && names_table(m, name))
-    {
-        let same = table_defs(patch)
-            .ok()
-            .and_then(|d| d.into_iter().find(|d| d.name == name))
-            .map(|d| {
-                d.init.len() == data.len()
-                    && d.init
-                        .iter()
-                        .zip(data.iter())
-                        .all(|(a, b)| a.to_bits() == b.to_bits())
-            })
-            .unwrap_or(false);
-        if !same {
-            return Err(tref(
-                "a control `tabread` also reads it with hvcc's table contents, and Pd's differ"
-                    .to_string(),
-            ));
-        }
-    }
+    // Cycle 158 (w1-mtab, B88): libpd / pdlang mode's control `tabread` reads Pd's contents too (`QSim::pd_tab_q`);
+    // the cycle-157 check against hvcc's contents (`table_defs`) is gone.
     Ok(data)
+}
+
+/// Cycle 158 (w1-mtab, B88): the load-time contents (Pd's) of table `name` that libpd / pdlang mode's control `tabread`
+/// box `reader` reads when nothing writes it at run time, or the refusal naming the reader (as [`pd_array_data`]).
+pub fn pd_table_contents(patch: &Patch, reader: &Node, name: &str) -> Result<Vec<f32>, String> {
+    pd_array_data(patch, reader, name, false)
 }
 
 /// Cycle 157: may the source of edge `e` send only bangs (so the `array` box it feeds never sets its onset)?
@@ -1368,10 +1348,7 @@ pub fn pd_array_spec(patch: &Patch, n: &Node) -> Result<PdArraySpec, String> {
             "inside a signal sub-patch (its queue lowering is not built there)",
         ));
     }
-    let writable = matches!(
-        op,
-        PdArrayOp::Define | PdArrayOp::Size | PdArrayOp::Set
-    );
+    let writable = matches!(op, PdArrayOp::Define | PdArrayOp::Size | PdArrayOp::Set);
     let data = pd_array_data(patch, n, &table, writable)?;
     if op == PdArrayOp::Set && data.len() > PD_MTAB_MAX_LEN {
         return Err(pd_array_refusal(n, &pd_mtab_cap_why(&table, data.len())));
