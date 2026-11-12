@@ -188,9 +188,11 @@ The parser records which step resolved each class so a diagnostic can say "`foo`
 
 **As built (cycle 47 S3):** the binary's only parse is `pdtree::parse_patch_file(path, text)` = `PdFile::parse` +
 `to_patch(PRODUCTION)`; a rejected file returns pdparse's `ParseError` (same record number and text), printed by `main.rs`
-as before (`PARSE FAILED: …`, rc 14). There are no `pdlang dev` subcommands; `slice0::build_module_from_text` and the
+as before (`PARSE FAILED: …`, rc 14). There are no `pdlang dev` subcommands; the
 control / slice0 / lib unit tests still call `pdparse::parse_patch` (test-only paths, not the binary; `slice0.rs` /
-`control.rs` are not w1's files). `pdparse.rs` is untouched and stays the `Patch` data model.
+`control.rs` are not w1's files; cycle 157 removed the dead `slice0::build_module_from_text`, M8 O2). `pdparse.rs` is
+untouched and stays the `Patch` data model; since cycle 157 (M8 O3) `pdtree`'s `legacy` lowering calls its
+`strip_width` / `split_records` (`pub(crate)`) in place of its own byte-identical copies.
 
 Every consumer (`main.rs:138`, `slice0`, `control`) reads `pdparse::Patch { nodes, edges, ignored_records, nonfinite_args,
 nesting }`. The new front end produces the tree, then an adapter `PdFile::to_patch(Compat)` builds that same `Patch`:

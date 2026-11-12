@@ -24,7 +24,7 @@ CLI module `src/driver/` (cargo-modules reports `src/driver/mod.rs` as a library
 | Layer | Modules | Files / lines (all .rs, tests incl.) | Uses (item edges, non-test) |
 |---|---|---|---|
 | front end | `pdlex`, `pdtree`, `pdparse`, `expr` | 1 / 1,266; 2 / 5,269; 1 / 1,732; 5 / 2,893 | `pdtree -> pdlex` 22, `pdtree -> pdparse` 16 |
-| control | `control` (`src/control.rs` + 84 files) | 85 / 42,077 | `-> pdparse` 400, `-> expr` 6 |
+| control | `control` (`src/control.rs` + 84 files) | 85 / 42,077 | `-> pdparse` 400, `-> expr` 6; `-> slice0` 10 by full path (cycle 157, below) |
 | lowering / codegen | `slice0` (`src/slice0.rs` + 80 files) | 81 / 54,075 | `-> pdparse` 138, `-> control` 84, `-> expr` 33 |
 | mid-end, targets | `midend`, `lib` | 1 / 206; 1 / 396 | (LLVM only) |
 | drivers | `src/main.rs`, `src/driver/` | 1 / 674; 5 / 2,890 | the whole library |
@@ -32,13 +32,20 @@ CLI module `src/driver/` (cargo-modules reports `src/driver/mod.rs` as a library
 
 Files / lines: `P2/measure.txt` section 1. Edges: `P2/s3_modules.txt` "item 'uses' edges between top-level modules".
 
-- **The top-level graph is acyclic**: 0 cycles between top-level modules; nothing uses `slice0`, and `control` uses
-  nothing of `slice0` outside tests (`P2/s3_modules.txt`). The front end uses only itself.
+- **The top-level graph is acyclic**: 0 cycles between top-level modules
+  (`P2/s3_modules.txt`). The front end uses only itself. `control` is not clean of `slice0`, although
+  `P2/s3_modules.txt` counted no such edge: cycle 157's `harness/check_layers.py` found 10 non-test uses by full
+  path, `crate::slice0::sigexpr::{pd_sig_expr_box, sig_expr_box, pd_fexpr_box}` and
+  `crate::slice0::is_cyclone_signal_class` in `src/control/classes.rs`, `crate::slice0::is_cyclone_bitwise` /
+  `is_cyclone_comparison` in `src/control/desugar.rs` and `src/control/params.rs` (the guard's `KNOWN` list,
+  `harness/evidence/layers-cycle157/check_layers.txt`). Moving those predicates below `control` is open.
 - **`inkwell` stays below the line**: in non-test code only `src/lib.rs`, `src/main.rs`, `src/midend.rs`,
   `src/driver/mod.rs`, `src/driver/header.rs` and `src/slice0/` name it (since cycle 156 also `src/compile.rs`,
   step 2); `src/control/` has it in 4 test files only
   (`P2/measure.txt` section 2). This is the R1.4 / R2.1 invariant "the front end and the control planner know
-  nothing of LLVM", kept today by convention, checked by nothing.
+  nothing of LLVM", checked since cycle 157 by `harness/check_layers.py` (front end: no `slice0`, `inkwell` or
+  `crate::control`; non-test `control/`: no `slice0` beyond the 10 known uses, no `inkwell`), a quick-gate leg once
+  `harness/evidence/layers-cycle157/ci-run-quick.patch` is applied.
 - **Inside `control/` and `slice0/` there is no layering to see.** cargo-modules finds one strongly connected
   component per family (26 and 17 modules; 23 and 15 without the re-exporting roots) and 358 two-way module pairs
   (`P2/s3_modules.txt`). The cause is the glob facade, not real cycles: 24 non-test files in `src/control/` and 16 in
@@ -46,7 +53,8 @@ Files / lines: `P2/measure.txt` section 1. Edges: `P2/s3_modules.txt` "item 'use
   children whole with `pub use x::*;` (`P2/dup_sites.txt`, last two sections). Every file sees every sibling's items.
 - **Visibility**: 668 `pub` items, 8 `pub(crate)`, 547 `pub(super)`, 41 `pub(in ..)` in non-test code;
   `control` alone has 417 `pub` (`P2/measure.txt` section 3). Because `src/lib.rs` exports every module, all 668 are
-  public API, and rustc's dead-code lint cannot see an unused one (the dead `build_module_from_text`, 1.4).
+  public API, and rustc's dead-code lint cannot see an unused one (the dead `build_module_from_text`, 1.4, removed
+  in cycle 157).
 
 ### 1.2 File sizes
 
@@ -148,6 +156,7 @@ Each instance with its sites on 044c6bf6 (`P2/dup_sites.txt`, section named in b
 - **D4, record splitting written twice** [D4]: `strip_width` / `split_records` in `src/pdparse.rs:411`, `:426` (used by
   `parse_patch`, `src/pdparse.rs:826`, `:835`, `:840`, `:1041-1042`) and byte-identical copies in `src/pdtree.rs:1718`, `:1729` (`mod legacy`,
   "moved from `pdparse.rs` unchanged"). `src/pdlex.rs:383`, `:402` have the same names on tokens (a different job).
+  One copy since cycle 157 (O3): `mod legacy` imports `crate::pdparse::{split_records, strip_width}`.
 - **D5, one name for two functions** [D5]: `pub fn queue_census` at `src/slice0/signal.rs:599` (the chain + the census)
   and at `src/control/params.rs:1179` (the census); both are reachable as `pdlang::slice0::` / `pdlang::control::`.
 - **Model twins, by design** [D6-D9]: the compile-time reference and the IR emitter of the same run-time behaviour,
@@ -266,9 +275,9 @@ Ordered by verdict and then rank; "do" items in the order a planner can schedule
 
 | # | Opportunity (R source) | Value | Risk | Cost | Check | Files | Verdict |
 |---|---|---|---|---|---|---|---|
-| O1 | Layering guard: a script checking 1.1's invariant (no `slice0` / `inkwell` / `crate::control` use from the front end; no `slice0` / `inkwell` from non-test `control/`), as a quick-gate leg; plus `rustfmt.toml` with `style_edition` (R1.4, R2.1, R2.7, R3.1) | medium: every later move keeps the layering by gate, not by review | none: no `src/` change; `rustfmt.toml` must leave `cargo fmt --check` clean | 0.3 | its own unit test (a planted bad import fails it); quick gate; `cargo fmt --check` | new `harness/check_layers.py` + test, `ci/run.sh` (quick leg), new `rustfmt.toml` | **do** (step 1) |
-| O2 | Remove dead `build_module_from_text` (`src/slice0/kernels.rs:106`, re-export `src/lib.rs:33`) (R "Candidates") | low: one fewer public entry | none (no caller in `src/`, `harness/`, `ci/`, `examples/`, `devx/`, [dead]) | 0.1 | part-3 check | `src/slice0/kernels.rs` (D5 0/10), `src/lib.rs` (1/10) | **do** (step 1) |
-| O3 | One copy of `strip_width` / `split_records` (D4) | low | none: byte-identical copies | 0.1 | part-3 check | `src/pdparse.rs` (1/10), `src/pdtree.rs` (1/10) | **do** (step 1) |
+| O1 | Layering guard: a script checking 1.1's invariant (no `slice0` / `inkwell` / `crate::control` use from the front end; no `slice0` / `inkwell` from non-test `control/`), as a quick-gate leg; plus `rustfmt.toml` with `style_edition` (R1.4, R2.1, R2.7, R3.1) | medium: every later move keeps the layering by gate, not by review | none: no `src/` change; `rustfmt.toml` must leave `cargo fmt --check` clean | 0.3 | its own unit test (a planted bad import fails it); quick gate; `cargo fmt --check` | new `harness/check_layers.py` + test, `ci/run.sh` (quick leg), new `rustfmt.toml` | **done** (step 1, cycle 157: the guard allows the 10 `control -> slice0` uses master had, 1.1; the quick leg ships as `harness/evidence/layers-cycle157/ci-run-quick.patch`) |
+| O2 | Remove dead `build_module_from_text` (`src/slice0/kernels.rs:106`, re-export `src/lib.rs:33`) (R "Candidates") | low: one fewer public entry | none (no caller in `src/`, `harness/`, `ci/`, `examples/`, `devx/`, [dead]) | 0.1 | part-3 check | `src/slice0/kernels.rs` (D5 0/10), `src/lib.rs` (1/10) | **done** (step 1, cycle 157; also `src/slice0.rs`'s `pub use kernels::*` -> `use kernels::*`) |
+| O3 | One copy of `strip_width` / `split_records` (D4) | low | none: byte-identical copies | 0.1 | part-3 check | `src/pdparse.rs` (1/10), `src/pdtree.rs` (1/10) | **done** (step 1, cycle 157: `legacy` uses `pdparse`'s `pub(crate)` pair) |
 | O4 | One "compile this patch with these settings" library function, called by `src/main.rs` and `src/driver/mod.rs` (D2; R1.1 `-cc1`) | medium: one sequence to change for B111's settings and for O8 / O11; ends the two halves drifting (only the driver runs `midend::run` itself) | low: the output of `render-emit-*` (its `== ... ==` lines, exit codes) and the driver's diagnostics must stay byte-identical; irdiff covers both kinds | 1 | part-3 check; `bash ci/test.sh driver`; `bash ci/gate.sh example` | `src/main.rs` (1/10), `src/driver/mod.rs` (1/10), `src/lib.rs` or a new `src/compile.rs` | **done** (step 2, cycle 156: `src/compile.rs`; load -> build -> verify and the object emit shared, 1.5 D2) |
 | O5 | Run the front-end pass list once: one function returning the rewritten `Patch` and its warnings, called by `build_graph_module`, `queue_diag`, `queue_census`; the `lower_hv_init` re-run in `ControlPlan::build` reviewed (D1, D1c; R1.1 seam 1) | high: each new D5 rewrite is added once instead of three times; B88 / R34's "identical chains" hold by construction | low if the order is kept; the three checks and two warning loops of `build_graph_module` stay where they are | 1 | part-3 check; plus `pdlang dev queue-diag` and `--all` on every corpus row identical before / after (not covered by irdiff) | `src/slice0/build.rs` (D5 6/10), `src/slice0/signal.rs` (4/10) | **do** (step 3): in a cycle whose D5 worker does not own these two files, or as that worker's first commit |
 | O6 | Tests for the low-coverage files before part 3 moves them: `src/control/range.rs` (42 missed mutants), `src/pdlex.rs` 57.8 %, `src/slice0/sigexpr.rs` 73.1 %, `src/slice0/signal.rs` 73.9 %, `src/control/t4.rs` 69.3 % (R3.5, R3.6) | medium: makes `cargo test` meaningful for the moves of O5, O7, O9 | none (tests only); a new test module is declared from the file it tests (`AGENTS.md` section 6), never from the shared roots | 1 per two files | the new tests fail on a planted bug (cargo-mutants on range.rs: missed count down); `cargo test` count rises by the new tests only | `src/control/range.rs` (0/10), `src/pdlex.rs` (0/10) first; `sigexpr.rs` (0/10), `signal.rs` (4/10), `t4.rs` (0/10) later | **do** (beside step 1-3: disjoint files) |
@@ -304,7 +313,15 @@ one cycle. None touches B111's `src/slice0/abi.rs` / `src/slice0/queue_init.rs`.
    `rustfmt.toml` (`style_edition = "2021"`, `cargo fmt --check` unchanged); remove `build_module_from_text`; one copy
    of `strip_width` / `split_records`. Files: `harness/check_layers.py`, `harness/test_check_layers.py`, `ci/run.sh`,
    `rustfmt.toml`, `src/lib.rs`, `src/slice0/kernels.rs`, `src/pdparse.rs`, `src/pdtree.rs`. Check: part-3 check
-   (release irdiff in three modes because `src/` changes), the guard's planted-import test.
+   (release irdiff in three modes because `src/` changes), the guard's planted-import test. **Done in cycle 157**:
+   `harness/check_layers.py` checks the 1.1 rules on non-test code (test files, `#[cfg(test)]` items, comments and
+   literals exempt) and allows, one by one, the 10 `control -> slice0` uses master already had (1.1); its test
+   plants each forbidden use in a scratch tree. `rustfmt.toml` holds `style_edition = "2021"` (`cargo fmt --check`
+   clean, no source change). `build_module_from_text` is gone (with it `src/slice0.rs`'s `pub use kernels::*` became
+   `use kernels::*`: `kernels.rs` has no `pub` item left); `src/pdtree.rs`'s `legacy` calls `pdparse`'s
+   `strip_width` / `split_records` (`pub(crate)`). The quick-gate leg ships as
+   `harness/evidence/layers-cycle157/ci-run-quick.patch` (`ci/run.sh` was another worker's that cycle). Evidence:
+   `harness/evidence/layers-cycle157/RESULTS.md`.
 2. **Step 2, one compile function** (O4; one session): `src/main.rs`'s `render_emit_mul` and the driver call one
    library function for load -> build -> verify -> emit; each keeps its own messages and exit codes. Files:
    `src/main.rs`, `src/driver/mod.rs`, `src/lib.rs` (or a new `src/compile.rs` declared there). Check: part-3 check,
