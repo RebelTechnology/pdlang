@@ -295,6 +295,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `tabosc4~` as Pd's d_osc.c: the UNITBIT32 phase, its tick-end wrap, libpd.a's 4-point order, 2^k + 3 point tables, a float or signal | PASS |
 | `tabosc4~` phase inlet as Pd's tabosc4_tilde_ft1: a float sets the phase at the next tick start, the last one wins, any value | PASS |
 | `tabosc4~` float frequency over a `tabwrite~`-written table, readers first: the float is its scalar, a source in Pd's DSP order | PASS |
+| `tabosc4~` fed by a user's own `sig~ 0` (created last too): that `sig~` is a Pd object in Pd's DSP order, pdlang's inserted one is not | PASS |
 | `tabosc4~` in libpd / pdlang mode: `set`, writer first (float or signal), a sub-patch, many names, a signal phase | refused |
 | `tabplay~` as Pd's d_array.c: `bang` / float / list `onset length` / `stop`, x86 truncation, the limit, a written table read first | PASS |
 | `tabplay~` right (done) outlet in libpd / pdlang mode: a bang at the next tick start after a play ends, none after `stop` | PASS |
