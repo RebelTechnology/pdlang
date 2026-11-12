@@ -1233,17 +1233,10 @@ pub const PD_VALUE_INLET_REFUSAL: &str =
 pub const PD_VALUE_SEND_REFUSAL: &str =
     "a `send` message into `value` (Pd's `value_send`, the value to a receive name) is not lowered in libpd / pdlang \
      mode";
-/// Cycle 154: a symbol, or a message with another selector, into a `value`.
+/// Cycle 154: a symbol, or a message with another selector (e.g. `symbol2`, the rename method), into a `value`.
 pub const PD_VALUE_SYMBOL_REFUSAL: &str =
-    "a symbol or a message with a selector other than bang / float / list into `value` (Pd has no method for it) is \
-     not lowered in libpd / pdlang mode";
-/// Cycle 154: a list of more than one atom into a `value`.
-pub const PD_VALUE_LIST_REFUSAL: &str =
-    "a list of more than one atom into `value` (Pd's default list method) is not lowered in libpd / pdlang mode";
-/// Cycle 154: a message other than a float sent to a `value`'s name (Pd's `vcommon` has a float method only).
-pub const PD_VCOMMON_MSG_REFUSAL: &str =
-    "a message other than a float sent to the name of a `value` (Pd's shared `vcommon` has a float method only) is \
-     not lowered in libpd / pdlang mode";
+    "a symbol or a message with a selector other than bang / float / list into `value` (Pd has no method for it, or \
+     `symbol2` renames the box at run time) is not lowered in libpd / pdlang mode";
 
 /// Cycle 154: why a `value` / `v` box is not lowered by its shape alone (no name, its arguments, a connection into
 /// inlet 1), or `None`. The run-time queue and the pd-mode route check it for every box.
@@ -1254,7 +1247,9 @@ pub fn pd_value_shape_refusal(patch: &Patch, n: &Node) -> Option<&'static str> {
     if n.args.is_empty() {
         return Some(PD_VALUE_RENAME_REFUSAL);
     }
-    pd_value_name(n)?;
+    if pd_value_name(n).is_none() {
+        return Some(PD_VALUE_ARGS_REFUSAL);
+    }
     if patch
         .edges
         .iter()

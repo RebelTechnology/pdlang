@@ -384,6 +384,10 @@ mod tests;
 #[cfg(test)]
 mod pdsends_cycle114_tests;
 
+/// Cycle 154 (w1-value, D5): vanilla Pd's `value` / `v` in libpd / pdlang mode (`lower_pd_values`, the queue's cell).
+#[cfg(test)]
+mod value_cycle154_tests;
+
 /// Cycle 120 (w2-iemguiinit, D2): an iemgui's init output at load in libpd / pdlang mode (`lower_iemgui_init`).
 #[cfg(test)]
 mod iemguiinit_cycle120_tests;

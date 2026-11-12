@@ -758,9 +758,14 @@ impl<'a> QSim<'a> {
             };
             let c = self.cell(pd_value_cell_node(self.p, &name, node), 0.0);
             if nm == PD_VCOMMON {
+                // `vcommon_class` (CLASS_PD) has a float method only: a float or a one-float list sets the value; any
+                // other message is Pd's "no method" error post and changes nothing (the post is not modelled).
                 return match msg {
                     [QAtom::F(v)] => self.push(out, QStmt::Store(c, v.clone())),
-                    _ => Err(cerr(n, PD_VCOMMON_MSG_REFUSAL)),
+                    [QAtom::Sym(l), QAtom::F(v)] if l == "list" => {
+                        self.push(out, QStmt::Store(c, v.clone()))
+                    }
+                    _ => Ok(()),
                 };
             }
             if inlet != 0 {
@@ -769,7 +774,9 @@ impl<'a> QSim<'a> {
             if matches!(msg.first(), Some(QAtom::Sym(s)) if s == "send") {
                 return Err(cerr(n, PD_VALUE_SEND_REFUSAL));
             }
-            // Pd's selectors: a list goes through `pd_defaultlist` (no atom = bang, one float = float).
+            // Pd's selectors: a list goes through `pd_defaultlist` (no atom = bang, one float = float); a longer list
+            // goes to `obj_list`, which hands atoms 2.. to the box's extra inlets (a named box has none) and its first
+            // atom to the float method.
             let body: &[QAtom] = match msg {
                 [QAtom::Sym(s), rest @ ..] if s == "list" => rest,
                 _ => msg,
@@ -779,8 +786,7 @@ impl<'a> QSim<'a> {
                     let v = self.let_(out, QE::Load(c))?;
                     self.emit(node, 0, &[QAtom::F(v)], out, depth)
                 }
-                [QAtom::F(v)] => self.push(out, QStmt::Store(c, v.clone())),
-                [QAtom::F(_), _, ..] => Err(cerr(n, PD_VALUE_LIST_REFUSAL)),
+                [QAtom::F(v), ..] => self.push(out, QStmt::Store(c, v.clone())),
                 _ => Err(cerr(n, PD_VALUE_SYMBOL_REFUSAL)),
             };
         }
