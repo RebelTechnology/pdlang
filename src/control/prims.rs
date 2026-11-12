@@ -1233,6 +1233,8 @@ fn pd_bang_only_src(patch: &Patch, e: &Edge) -> bool {
     match s.kind {
         NodeKind::Object => match s.name.as_str() {
             "loadbang" | "metro" | "bng" | "del" | "delay" => true,
+            // A matching outlet of `select` sends a bang; the last one (the rejection outlet) passes its input.
+            "sel" | "select" => e.src_outlet < s.args.len(),
             "t" | "trigger" => matches!(
                 s.args.get(e.src_outlet),
                 Some(Arg::Sym(a)) if a == "b" || a == "bang"

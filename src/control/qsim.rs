@@ -84,6 +84,9 @@ pub(super) struct QSim<'a> {
     /// Cycle 157 (w1-arrayread): a pd-mode `array` range operation -> its first cell (`x_onset`, `x_n`, then the
     /// clamped onset and count the dispatch computes, [`QSim::pd_array_q`]).
     pub(super) arr_cell: HashMap<usize, u32>,
+    /// Cycle 157: each pd-mode `array` box resolved on the patch before the queue expansion (`pd_array_spec`), with
+    /// whether a float may reach its onset (inlet 0) and its count (inlet 1).
+    pub(super) arr_spec: HashMap<usize, (PdArraySpec, bool, bool)>,
     /// Cycle 73 (w1-fm9): every control table of the patch ([`table_defs`]) by name, and the ones a run-time
     /// `__tabread` reads (name -> index into `tables`, the plan's read-only [`QueuePlan::tables`]).
     pub(super) tab_defs: HashMap<String, Vec<f32>>,
@@ -2375,7 +2378,17 @@ impl<'a> QSim<'a> {
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), String> {
-        let spec = pd_array_spec(self.p, n).map_err(|w| cerr(n, &w))?;
+        let (spec, odyn, cdyn) = match self.arr_spec.get(&node) {
+            Some(s) => s.clone(),
+            None => {
+                let s = pd_array_spec(self.p, n).map_err(|w| cerr(n, &w))?;
+                (
+                    s,
+                    pd_array_onset_dyn(self.p, n),
+                    pd_array_count_dyn(self.p, n),
+                )
+            }
+        };
         // Pd's selectors: `bang`; a float (`float` selector or a bare float); `list` through `pd_defaultlist` (no atom
         // = bang, one float = float); anything else (a symbol, another selector, a longer list) is refused.
         let body: Option<Option<QV>> = match msg {
@@ -2405,8 +2418,6 @@ impl<'a> QSim<'a> {
             }
             _ => {}
         }
-        let odyn = pd_array_onset_dyn(self.p, n);
-        let cdyn = pd_array_count_dyn(self.p, n);
         let c = if odyn || cdyn {
             match self.arr_cell.get(&node) {
                 Some(c) => *c,
