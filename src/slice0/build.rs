@@ -920,6 +920,14 @@ fn build_graph_module_inner<'ctx>(
             Ok(t)
         })
         .collect::<Result<Vec<TabW>, String>>()?;
+    // Cycle 149 (w1-tabplay): each resolved pd-mode `tabplay~`'s (node, state slot), its queue command applied at the
+    // start of each sample (abi.rs `emit_block_loop`).
+    let tab_ps: Vec<(usize, usize)> = lops_order
+        .iter()
+        .enumerate()
+        .filter(|(_, (_, _, k))| *k == FilterKind::PdTabPlay)
+        .map(|(i, (n, _, _))| (*n, i))
+        .collect();
     let del_inputs = del_inputs
         .into_iter()
         .map(|s| s.map(|s| fma_plan.apply(s)).transpose())
@@ -1867,6 +1875,41 @@ fn build_graph_module_inner<'ctx>(
                         vc: None,
                     }
                 }
+                FilterKind::PdTabPlay => {
+                    // Cycle 149 (w1-tabplay): Pd's tabplay~ (eval/tabsig.rs TABPLAY_*): `tabplay_tilde_new` sets the
+                    // phase 0x7fffffff (not playing) and the limit 0.
+                    let base = st.alloc_array(
+                        &builder,
+                        i32t,
+                        &format!("pdtabplay{}_st", i),
+                        tabsig::TABPLAY_WORDS,
+                    );
+                    let wp = |k: usize, nm: &str| {
+                        tabsig::tabw_word(&builder, i32t, base, i32t.const_int(k as u64, false), nm)
+                    };
+                    builder
+                        .build_store(
+                            wp(tabsig::TABPLAY_PH, &format!("pdtabplay{}_ph0", i)),
+                            i32t.const_int(tabsig::TABPLAY_STOPPED as u64, false),
+                        )
+                        .unwrap();
+                    builder
+                        .build_store(
+                            wp(tabsig::TABPLAY_LIM, &format!("pdtabplay{}_lim0", i)),
+                            i32t.const_zero(),
+                        )
+                        .unwrap();
+                    FilterInstance {
+                        kind: FilterKind::PdTabPlay,
+                        ym_ptr: base,
+                        k: None,
+                        b: zero,
+                        x1_ptr: None,
+                        g: None,
+                        bq: None,
+                        vc: None,
+                    }
+                }
                 FilterKind::PdTab => {
                     // Cycle 147 (w2-tabwrite): the written table's slot (eval/tabsig.rs TABW_*): zeroed (no staged
                     // write is pending at tick 0, index 0), then the phase Pd's tabwrite~ starts with (MAX_PHASE:
@@ -2462,6 +2505,7 @@ fn build_graph_module_inner<'ctx>(
                     sig_qthr: &sig_qthr,
                     pd_sigctl_order: &pd_sigctl_order,
                     tab_ws: &tab_ws,
+                    tab_ps: &tab_ps,
                 },
             );
             return Ok(module);
@@ -2526,6 +2570,7 @@ fn build_graph_module_inner<'ctx>(
             sig_qthr: &sig_qthr,
             pd_sigctl_order: &pd_sigctl_order,
             tab_ws: &tab_ws,
+            tab_ps: &tab_ps,
         },
         out,
         block_base,

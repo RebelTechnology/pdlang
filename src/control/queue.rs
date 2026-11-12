@@ -369,6 +369,12 @@ pub struct QueuePlan {
     /// (`tabwrite_tilde_start` / `_stop`, d_array.c) and clears it (slice0/eval/tabsig.rs). Empty on every earlier
     /// plan and in hvcc mode.
     pub tabw_cells: Vec<(usize, u32)>,
+    /// Cycle 149 (w1-tabplay, libpd / pdlang mode): the queue-driven `tabplay~`s, as (node, first of its three cells:
+    /// the list's onset and length, then a pending command, 0 none, 1 the list method (`bang` = the empty list, a
+    /// float a one-atom list), 2 `stop`), all 0 at init. Each sample, after its due messages and before its signal,
+    /// the signal side applies a pending command to the player's phase and limit (`tabplay_tilde_list` / `_stop`,
+    /// d_array.c) and clears it (slice0/eval/tabsig.rs `tabplay_apply`). Empty on every earlier plan and in hvcc mode.
+    pub tabp_cells: Vec<(usize, u32)>,
     /// Cycle 73 (w1-fm9, B-OP5 step 9): the control tables a run-time `__tabread` reads, as their exact binary32
     /// contents (hTable_initWithData / hTable_init, quotes fm9-cycle73 [C1] [C2]). READ-ONLY: a queue plan holds a
     /// table only when no dispatch writes or re-targets it (a `tabwrite`, a `set`, keep their refusals), so the

@@ -119,10 +119,36 @@ impl ControlPlan {
         if uses_control_tables(patch) {
             table_defs(patch)?;
         }
+        // Cycle 149 (w1-tabplay): a pd-mode `tabplay~`'s connected right outlet (Pd's done bang) is refused by name
+        // before any route reads its edge as a signal edge.
+        if patch.compat.follows_pd() {
+            if let Some(e) = patch.edges.iter().find(|e| {
+                e.src_outlet > 0
+                    && patch
+                        .node(e.src_node)
+                        .map(|s| s.kind == NodeKind::Object && s.name == "tabplay~")
+                        .unwrap_or(false)
+            }) {
+                let s = patch.node(e.src_node).expect("the edge's source");
+                return Err(cerr(
+                    s,
+                    &format!(
+                        "outlet {} into node {}: {}",
+                        e.src_outlet, e.dst_node, PD_TABPLAY_DONE_REFUSAL
+                    ),
+                ));
+            }
+        }
         // Cycle 147 (w2-tabwrite, D5 step 2b): a libpd / pdlang-mode patch whose `tabwrite~` takes messages goes to the
         // run-time queue on every control route (a loadbang chain is folded at load there, a `metro` / host receive
         // runs at run time): the static schedule has no `tabwrite~` target.
-        if patch.compat.follows_pd() && patch.nodes.iter().any(|n| q_tabw_target(patch, n)) {
+        // Cycle 149 (w1-tabplay): a message-driven `tabplay~` too.
+        if patch.compat.follows_pd()
+            && patch
+                .nodes
+                .iter()
+                .any(|n| q_tabw_target(patch, n) || q_tabplay_target(patch, n))
+        {
             return tabw_queue_plan(patch);
         }
         // Cycle 54 (B60 step 1): a patch with a MIDI input object is lowered on the run-time queue
@@ -539,12 +565,12 @@ impl ControlPlan {
             }
             // Cycle 146 (w2-tabsig, D5 step 2b): in libpd / pdlang mode a `tabread~` / `tabread4~` is a signal object
             // slice0 lowers (or refuses with its cause, slice0/eval/tabsig.rs); hvcc mode keeps its text.
-            // Cycle 148 (w1-tabosc): `tabosc4~` too.
+            // Cycle 148 (w1-tabosc): `tabosc4~` too. Cycle 149 (w1-tabplay): `tabplay~` too.
             if patch.compat.follows_pd()
                 && n.kind == NodeKind::Object
                 && matches!(
                     n.name.as_str(),
-                    "tabread~" | "tabread4~" | "tabwrite~" | "tabosc4~"
+                    "tabread~" | "tabread4~" | "tabwrite~" | "tabosc4~" | "tabplay~"
                 )
             {
                 continue;
@@ -1669,6 +1695,11 @@ pub const PD_TABW_COUPLING_REFUSAL: &str =
     "a patch with a message-driven `tabwrite~` is lowered on the run-time queue, which does not lower this message \
      into a signal object";
 
+/// Cycle 149 (w1-tabplay): [`PD_TABW_COUPLING_REFUSAL`] for a patch whose message-driven table object is a `tabplay~`.
+pub const PD_TABP_COUPLING_REFUSAL: &str =
+    "a patch with a message-driven `tabplay~` is lowered on the run-time queue, which does not lower this message \
+     into a signal object";
+
 /// Cycle 147 (w2-tabwrite, D5 step 2b): the plan of a libpd / pdlang-mode patch with a message-driven `tabwrite~`:
 /// the run-time queue (its host parameters checked first, as the host-parameter entry does), when every message into
 /// a signal object reaches a queue signal target or a `tabwrite~`'s inlet 0.
@@ -1684,15 +1715,18 @@ fn tabw_queue_plan(patch: &Patch) -> Result<Option<ControlPlan>, String> {
             continue;
         }
         let ok = (q_tabw_target(patch, d) && e.dst_inlet == 0)
+            || (q_tabplay_target(patch, d) && e.dst_inlet == 0)
             || q_sig_target(patch, d)
             || q_snap_node(patch, d);
         if !ok {
+            let why = if patch.nodes.iter().any(|n| q_tabw_target(patch, n)) {
+                PD_TABW_COUPLING_REFUSAL
+            } else {
+                PD_TABP_COUPLING_REFUSAL
+            };
             return Err(cerr(
                 d,
-                &format!(
-                    "{} (from node {} into inlet {})",
-                    PD_TABW_COUPLING_REFUSAL, s.index, e.dst_inlet
-                ),
+                &format!("{} (from node {} into inlet {})", why, s.index, e.dst_inlet),
             ));
         }
     }

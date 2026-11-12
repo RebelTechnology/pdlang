@@ -777,6 +777,7 @@ fn build_queue_with(
             vcf_cell: HashMap::new(),
             biquad_cell: HashMap::new(),
             tabw_cell: HashMap::new(),
+            tabp_cell: HashMap::new(),
             tab_defs: tab_defs.clone(),
             tab_idx: HashMap::new(),
             tables: Vec::new(),
@@ -802,6 +803,15 @@ fn build_queue_with(
                 let c = sim.cells.len() as u32;
                 sim.cells.extend([0.0f32, 0.0]);
                 sim.tabw_cell.insert(n.index, c);
+            }
+        }
+        // Cycle 149 (w1-tabplay): each queue-driven pd-mode `tabplay~`'s three cells (onset, length, pending
+        // command), 0: no command, so the player starts as Pd's does, not playing (`d_phase = 0x7fffffff`).
+        for n in &p.nodes {
+            if q_tabplay_target(&p, n) {
+                let c = sim.cells.len() as u32;
+                sim.cells.extend([0.0f32, 0.0, 0.0]);
+                sim.tabp_cell.insert(n.index, c);
             }
         }
         for n in &p.nodes {
@@ -1454,6 +1464,8 @@ fn build_queue_with(
     biquad_cells.sort_unstable();
     let mut tabw_cells: Vec<(usize, u32)> = sim.tabw_cell.iter().map(|(n, c)| (*n, *c)).collect();
     tabw_cells.sort_unstable();
+    let mut tabp_cells: Vec<(usize, u32)> = sim.tabp_cell.iter().map(|(n, c)| (*n, *c)).collect();
+    tabp_cells.sort_unstable();
     let phasor_nodes: Vec<usize> = osc_cells
         .iter()
         .map(|(n, _)| *n)
@@ -1483,6 +1495,7 @@ fn build_queue_with(
         vcf_cells,
         biquad_cells,
         tabw_cells,
+        tabp_cells,
         tables: sim.tables,
         procs: shared.procs,
         sr_floor,
@@ -1549,6 +1562,38 @@ pub fn q_tabw_target(p: &Patch, n: &Node) -> bool {
                 && p.node(e.src_node).map(tabw_ctl_src).unwrap_or(false)
         })
 }
+
+/// Cycle 149 (w1-tabplay, D5 step 2b): a libpd / pdlang-mode `tabplay~` with at least one control edge into its inlet
+/// (`bang` / a float / a list `onset length` / `stop`): the queue stores each command in its three cells
+/// (`QueuePlan::tabp_cells`) and the signal side applies it to the player's phase and limit. hvcc mode: never
+/// (`tabplay~` keeps its refusal there).
+pub fn q_tabplay_target(p: &Patch, n: &Node) -> bool {
+    p.compat.follows_pd()
+        && n.kind == NodeKind::Object
+        && n.name == "tabplay~"
+        && p.edges.iter().any(|e| {
+            e.dst_node == n.index
+                && e.dst_inlet == 0
+                && p.node(e.src_node).map(tabw_ctl_src).unwrap_or(false)
+        })
+}
+
+/// Cycle 149 (w1-tabplay): a `set` message into a pd-mode `tabplay~` (Pd's tabplay_tilde_set, a table named at run
+/// time) is not lowered.
+pub const PD_TABPLAY_SET_REFUSAL: &str =
+    "a `set` message into `tabplay~` (Pd's tabplay_tilde_set, a table named at run time) is not supported in \
+     libpd / pdlang mode";
+
+/// Cycle 149 (w1-tabplay): `tabplay~`'s right outlet (Pd's done bang, `clock_delay(x_clock, 0)` after the tick that
+/// ends the play) connected to anything is not lowered.
+pub const PD_TABPLAY_DONE_REFUSAL: &str =
+    "`tabplay~`'s right outlet (the bang Pd sends when a play ends, from a clock after the tick) is not supported in \
+     libpd / pdlang mode";
+
+/// Cycle 149 (w1-tabplay): any other message into a pd-mode `tabplay~` (Pd answers "no method").
+pub const PD_TABPLAY_MSG_REFUSAL: &str =
+    "`tabplay~` takes `bang`, a float, a list `ONSET LENGTH` and `stop` in libpd / pdlang mode (other messages are \
+     not supported)";
 
 /// Cycle 147 (w2-tabwrite): a `set` message into a pd-mode `tabwrite~` (Pd's `tabwrite_tilde_set`: a table named at
 /// run time) is not lowered.

@@ -399,6 +399,9 @@ pub(super) struct QueueRt<'ctx> {
     pub(super) phase_words: Vec<(usize, usize)>,
     /// Cycle 147 (w2-tabwrite): per queue-driven pd-mode tabwrite~: (node, word of its onset cell; then the command).
     pub(super) tabw_words: Vec<(usize, usize)>,
+    /// Cycle 149 (w1-tabplay): per queue-driven pd-mode tabplay~: (node, word of its onset cell; then the length and
+    /// the command).
+    pub(super) tabp_words: Vec<(usize, usize)>,
     /// Cycle 64 (B70): per env~ (plan order = hvcc's signal order): (node, its `pdlang_env<k>` kernel).
     pub(super) env_fns: Vec<(usize, FunctionValue<'ctx>)>,
     /// Cycle 67 (w1-fm3, Rule C): per queue-lowered snapshot~ (plan order = hvcc's signal order): (node, its
@@ -891,6 +894,11 @@ pub(super) fn build_queue_init<'ctx>(
         phase_words: Vec::new(),
         tabw_words: q
             .tabw_cells
+            .iter()
+            .map(|(n, c)| (*n, lay.cells + *c as usize))
+            .collect(),
+        tabp_words: q
+            .tabp_cells
             .iter()
             .map(|(n, c)| (*n, lay.cells + *c as usize))
             .collect(),
