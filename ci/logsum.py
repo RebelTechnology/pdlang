@@ -11,7 +11,8 @@ and FELL / TRACE / NEWERR / MISSING rows, every failing cargo test name, the `fa
 details (panic location and message), compiler / clippy `error` blocks (first
 lines), sweep rows whose verdict is not ok/pass, and the `CI FAIL:` line. The raw
 log is never echoed, so a gate run costs a screen of context, not thousands of
-lines. Exit 0 always (the gate's own exit code is what counts).
+lines; a log with no verdict line shows only its last 15 non-empty lines (cycle 157).
+Exit 0 always (the gate's own exit code is what counts).
 """
 import gzip
 import re
@@ -69,7 +70,14 @@ def summarise(lines, cap=60):
             uniq.append(x)
     if len(uniq) > cap:
         uniq = uniq[:cap // 2] + [f"... {len(uniq) - cap} lines cut (grep the log) ..."] + uniq[-cap // 2:]
-    return uniq or ["(no verdict lines found: the run probably stopped early; tail the log)"]
+    if not uniq:  # cycle 157: show why the run stopped (e.g. docker's last words), cut like every other line
+        tail = [x[:200] for x in lines if x.strip()][-TAIL:]
+        return ["(no verdict lines found: the run probably stopped early; tail the log)",
+                f"--- the log's last {len(tail)} non-empty line(s) ---"] + tail
+    return uniq
+
+
+TAIL = 15  # non-empty lines shown from a log with no verdict line
 
 
 def self_test():
@@ -124,7 +132,13 @@ def self_test():
           "RESULT newtier (pdlang): 3 rows held"],
          ["RESULTS.md written", "RESULT inner", "noise", "no verdict lines found"]),
         ("an empty or cut-off log still says so", summarise(["=== cargo build ===", "Compiling x"]),
-         ["(no verdict lines found"], []),
+         ["(no verdict lines found", "=== cargo build ===", "Compiling x"], []),
+        ("a log with no verdict line shows its last 15 non-empty lines, each cut to 200 (cycle 157)",
+         summarise([f"line {n:02d}" for n in range(1, 31)] + ["", "   ",
+                   "docker: Error response from daemon: " + "x" * 300]),
+         ["(no verdict lines found", "the log's last 15 non-empty line(s)", "line 17", "line 30",
+          "docker: Error response from daemon: " + "x" * 164],
+         ["line 16", "x" * 165]),
     ]
     bad = 0
     for name, out, want, unwanted in checks:

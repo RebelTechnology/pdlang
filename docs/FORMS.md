@@ -247,10 +247,10 @@ Objects Pd creates: 317 rows (32 aliases, 53 subcommand forms, 11 `extra/` objec
 | fed inlets | libpd | 138 | 179 | 0 | 0 |
 | fed inlets | pdlang | 138 | 179 | 0 | 0 |
 | args | hvcc | 160 | 157 | 0 | 0 |
-| args | libpd | 171 | 146 | 0 | 0 |
-| args | pdlang | 171 | 146 | 0 | 0 |
+| args | libpd | 176 | 141 | 0 | 0 |
+| args | pdlang | 176 | 141 | 0 | 0 |
 
-Class gaps (libpd mode lowers neither probe): 140 of 317 created rows.
+Class gaps (libpd mode lowers neither probe): 135 of 317 created rows.
 
 | object | alias of | kind | in | out | hvcc | FORMS batch | Parser `full`? | hvcc mode | libpd mode | pdlang mode | args box | args hvcc | args libpd | args pdlang | class gap |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -520,14 +520,14 @@ Class gaps (libpd mode lowers neither probe): 140 of 317 created rows.
 | `list` |  | control | cc | c | yes |  |  | lowered | lowered | lowered | `list` | lowered | lowered | lowered | no |
 | `array define` |  | control | c | c | no |  |  | refused | refused | refused | `array define p145a 64` | refused | refused | refused | yes |
 | `array d` | array define | control | c | c | no |  |  | refused | refused | refused | `array d p145a 64` | refused | refused | refused | yes |
-| `array size` |  | control | cc | c | no |  |  | refused | refused | refused | `array size p145t` | refused | refused | refused | yes |
-| `array sum` |  | control | ccc | c | no |  |  | refused | refused | refused | `array sum p145t` | refused | refused | refused | yes |
-| `array get` |  | control | ccc | c | no |  |  | refused | refused | refused | `array get p145t` | refused | refused | refused | yes |
+| `array size` |  | control | cc | c | no |  |  | refused | refused | refused | `array size p145t` | refused | lowered | lowered | no |
+| `array sum` |  | control | ccc | c | no |  |  | refused | refused | refused | `array sum p145t` | refused | lowered | lowered | no |
+| `array get` |  | control | ccc | c | no |  |  | refused | refused | refused | `array get p145t` | refused | lowered | lowered | no |
 | `array set` |  | control | ccc | - | no |  |  | refused | refused | refused | `array set p145t` | refused | refused | refused | yes |
 | `array quantile` |  | control | cccc | c | no |  |  | refused | refused | refused | `array quantile p145t` | refused | refused | refused | yes |
 | `array random` |  | control | ccc | c | no |  |  | refused | refused | refused | `array random p145t` | refused | refused | refused | yes |
-| `array max` |  | control | ccc | cc | no |  |  | refused | refused | refused | `array max p145t` | refused | refused | refused | yes |
-| `array min` |  | control | ccc | cc | no |  |  | refused | refused | refused | `array min p145t` | refused | refused | refused | yes |
+| `array max` |  | control | ccc | cc | no |  |  | refused | refused | refused | `array max p145t` | refused | lowered | lowered | no |
+| `array min` |  | control | ccc | cc | no |  |  | refused | refused | refused | `array min p145t` | refused | lowered | lowered | no |
 | `file define` |  | control | - | - | no |  |  | refused | refused | refused | `file define` | refused | refused | refused | yes |
 | `file handle` |  | control | cc | cc | no |  |  | refused | refused | refused | `file handle` | refused | refused | refused | yes |
 | `file which` |  | control | c | cc | no |  |  | refused | refused | refused | `file which` | refused | refused | refused | yes |
@@ -590,7 +590,7 @@ Error in libpd mode (0): none.
 
 Error in pdlang mode (0): none.
 
-Class gaps (140): `page`, `savestate`, `my_canvas`, `my_numbox`, `rdb`, `radiobut`, `radiobutton`, `hdl`, `vdl`, `hslider`, `vslider`, `toggle`, `vu`, `struct`, `template`, `drawpolygon`, `drawcurve`, `filledpolygon`, `filledcurve`, `plot`, `drawtext`, `drawsymbol`, `drawnumber`, `pointer`, `vpointer`, `get`, `set`, `element`, `getsize`, `setsize`, `append`, `clone`, `trace`, `makefilename`, `fswap`, `array`, `sysexin`, `poly`, `bag`, `namecanvas`, `cputime`, `realtime`, `oscparse`, `oscformat`, `fudiparse`, `fudiformat`, `netsend`, `netreceive`, `file`, `text`, `qlist`, `textfile`, `openpanel`, `savepanel`, `key`, `keyup`, `keyname`, `pdcontrol`, `scalar`, `log~`, `tabsend~`, `tabreceive~`, `tabread4`, `vline~`, `vsnapshot~`, `fft~`, `ifft~`, `rfft~`, `rifft~`, `framp~`, `lop~`, `slop~`, `rsqrt~`, `q8_rsqrt~`, `print~`, `bang~`, `snake_in~`, `snake_out~`, `snake~`, `soundfiler`, `readsf~`, `writesf~`, `samplerate~`, `libpd_receive`, `bob~`, `bonk~`, `choice`, `fiddle~`, `fiddle`, `loop~`, `lrshift~`, `pd~`, `pique`, `sigmund~`, `stdout`, `array define`, `array d`, `array size`, `array sum`, `array get`, `array set`, `array quantile`, `array random`, `array max`, `array min`, `file define`, `file handle`, `file which`, `file patchpath`, `file glob`, `file stat`, `file size`, `file isfile`, `file isdirectory`, `file mkdir`, `file delete`, `file copy`, `file move`, `file cwd`, `file split`, `file join`, `file splitext`, `file splitname`, `file isabsolute`, `file normalize`, `scalar define`, `scalar d`, `snake~ in`, `snake~ out`, `text define`, `text d`, `text get`, `text set`, `text insert`, `text delete`, `text size`, `text tolist`, `text fromlist`, `text search`, `text sequence`.
+Class gaps (135): `page`, `savestate`, `my_canvas`, `my_numbox`, `rdb`, `radiobut`, `radiobutton`, `hdl`, `vdl`, `hslider`, `vslider`, `toggle`, `vu`, `struct`, `template`, `drawpolygon`, `drawcurve`, `filledpolygon`, `filledcurve`, `plot`, `drawtext`, `drawsymbol`, `drawnumber`, `pointer`, `vpointer`, `get`, `set`, `element`, `getsize`, `setsize`, `append`, `clone`, `trace`, `makefilename`, `fswap`, `array`, `sysexin`, `poly`, `bag`, `namecanvas`, `cputime`, `realtime`, `oscparse`, `oscformat`, `fudiparse`, `fudiformat`, `netsend`, `netreceive`, `file`, `text`, `qlist`, `textfile`, `openpanel`, `savepanel`, `key`, `keyup`, `keyname`, `pdcontrol`, `scalar`, `log~`, `tabsend~`, `tabreceive~`, `tabread4`, `vline~`, `vsnapshot~`, `fft~`, `ifft~`, `rfft~`, `rifft~`, `framp~`, `lop~`, `slop~`, `rsqrt~`, `q8_rsqrt~`, `print~`, `bang~`, `snake_in~`, `snake_out~`, `snake~`, `soundfiler`, `readsf~`, `writesf~`, `samplerate~`, `libpd_receive`, `bob~`, `bonk~`, `choice`, `fiddle~`, `fiddle`, `loop~`, `lrshift~`, `pd~`, `pique`, `sigmund~`, `stdout`, `array define`, `array d`, `array set`, `array quantile`, `array random`, `file define`, `file handle`, `file which`, `file patchpath`, `file glob`, `file stat`, `file size`, `file isfile`, `file isdirectory`, `file mkdir`, `file delete`, `file copy`, `file move`, `file cwd`, `file split`, `file join`, `file splitext`, `file splitname`, `file isabsolute`, `file normalize`, `scalar define`, `scalar d`, `snake~ in`, `snake~ out`, `text define`, `text d`, `text get`, `text set`, `text insert`, `text delete`, `text size`, `text tolist`, `text fromlist`, `text search`, `text sequence`.
 
 First refusal per object, pdlang mode (the tsv has every mode):
 
@@ -642,7 +642,7 @@ First refusal per object, pdlang mode (the tsv has every mode):
 - `fswap`: `fswap` (object 4): class `fswap` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
 - `value`: `value` (object 4): a `value` with no name (Pd's right inlet renames it at run time, `value_symbol2`) is not lowered in libpd / pdlang mode
 - `v`: `v` (object 4): a `value` with no name (Pd's right inlet renames it at run time, `value_symbol2`) is not lowered in libpd / pdlang mode
-- `array`: `array` (object 4): class `array` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
+- `array`: `array` (object 4): `array define` with no table name (Pd names it `table<k>`, which no reader can name) is not lowered in libpd / pdlang mode
 - `table`: `table` (object 4): class `table` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently) except as an unconnected box with a name
 - `sysexin`: `sysexin` (object 4): class `sysexin` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't
 - `poly`: `poly` (object 4): class `poly` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc knows the class (libs/pd/poly.pd), pdlang does not
@@ -728,16 +728,16 @@ First refusal per object, pdlang mode (the tsv has every mode):
 - `pique`: `pique` (object 4): class `pique` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
 - `sigmund~`: `sigmund~` (object 4): class `sigmund~` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't
 - `stdout`: `stdout` (object 4): class `stdout` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't
-- `array define`: `array` (object 4): class `array` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
-- `array d`: `array` (object 4): class `array` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
-- `array size`: `array` (object 4): class `array` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
-- `array sum`: `array` (object 4): class `array` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
-- `array get`: `array` (object 4): class `array` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
-- `array set`: `array` (object 4): class `array` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
-- `array quantile`: `array` (object 4): class `array` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
-- `array random`: `array` (object 4): class `array` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
-- `array max`: `array` (object 4): class `array` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
-- `array min`: `array` (object 4): class `array` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
+- `array define`: `array` (object 4): `array define` with no table name (Pd names it `table<k>`, which no reader can name) is not lowered in libpd / pdlang mode
+- `array d`: `array` (object 4): `array define` with no table name (Pd names it `table<k>`, which no reader can name) is not lowered in libpd / pdlang mode
+- `array size`: `array` (object 4): `array size` with no table name (Pd's box then finds no table) is not lowered in libpd / pdlang mode
+- `array sum`: `array` (object 4): `array sum` with no table name (Pd's box then finds no table) is not lowered in libpd / pdlang mode
+- `array get`: `array` (object 4): `array get` with no table name (Pd's box then finds no table) is not lowered in libpd / pdlang mode
+- `array set`: `array` (object 4): `array set` (it writes its table at run time; a run-time table on the queue, B88, is a later step) is not lowered in libpd / pdlang mode
+- `array quantile`: `array` (object 4): `array quantile` (its weighted search is not built yet) is not lowered in libpd / pdlang mode
+- `array random`: `array` (object 4): `array random` (its seeded draw from the table is not built yet) is not lowered in libpd / pdlang mode
+- `array max`: `array` (object 4): `array max` with no table name (Pd's box then finds no table) is not lowered in libpd / pdlang mode
+- `array min`: `array` (object 4): `array min` with no table name (Pd's box then finds no table) is not lowered in libpd / pdlang mode
 - `file define`: `file` (object 4): class `file` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
 - `file handle`: `file` (object 4): class `file` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
 - `file which`: `file` (object 4): class `file` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
@@ -811,7 +811,7 @@ First args-probe refusal per object, libpd mode (the tsv has every mode):
 - `trace` (`trace`): refused: `trace` (object 4): is not a supported control target
 - `makefilename` (`makefilename p145%d`): refused: `makefilename` (object 4): value computation is not modelled by the static loadbang schedule
 - `fswap` (`fswap 1`): refused: `fswap` (object 4): is not a supported control target
-- `array` (`array`): refused: `array` (object 4): tables are outside the static loadbang schedule
+- `array` (`array`): refused: `array` (object 4): `array define` with no table name (Pd names it `table<k>`, which no reader can name) is not lowered in libpd / pdlang mode
 - `sysexin` (`sysexin`): refused: `sysexin` (object 4): is not a supported control source (loadbang, msg, t, del, bng)
 - `poly` (`poly 4`): refused: `poly` (object 4): is not a supported control target
 - `bag` (`bag`): refused: `bag` (object 4): is not a supported control target
@@ -871,16 +871,11 @@ First args-probe refusal per object, libpd mode (the tsv has every mode):
 - `pique` (`pique`): refused: `pique` (object 4): is not a supported control target
 - `sigmund~` (`sigmund~`): refused: signal edge from `sigmund~` (node 4) into the control object `print` (node 5) inlet 0: control that reads a signal is outside the static loadbang schedule
 - `stdout` (`stdout`): refused: `stdout` (object 4): is not a supported control target
-- `array define` (`array define p145a 64`): refused: `array` (object 4): tables are outside the static loadbang schedule
-- `array d` (`array d p145a 64`): refused: `array` (object 4): tables are outside the static loadbang schedule
-- `array size` (`array size p145t`): refused: `array` (object 4): tables are outside the static loadbang schedule
-- `array sum` (`array sum p145t`): refused: `array` (object 4): tables are outside the static loadbang schedule
-- `array get` (`array get p145t`): refused: `array` (object 4): tables are outside the static loadbang schedule
-- `array set` (`array set p145t`): refused: `array` (object 4): tables are outside the static loadbang schedule
-- `array quantile` (`array quantile p145t`): refused: `array` (object 4): tables are outside the static loadbang schedule
-- `array random` (`array random p145t`): refused: `array` (object 4): tables are outside the static loadbang schedule
-- `array max` (`array max p145t`): refused: `array` (object 4): tables are outside the static loadbang schedule
-- `array min` (`array min p145t`): refused: `array` (object 4): tables are outside the static loadbang schedule
+- `array define` (`array define p145a 64`): refused: `array` (object 4): a connection from `array define`'s outlet (a bang outputs a pointer to its table) is not lowered in libpd / pdlang mode
+- `array d` (`array d p145a 64`): refused: `array` (object 4): a connection from `array define`'s outlet (a bang outputs a pointer to its table) is not lowered in libpd / pdlang mode
+- `array set` (`array set p145t`): refused: `array` (object 4): `array set` (it writes its table at run time; a run-time table on the queue, B88, is a later step) is not lowered in libpd / pdlang mode
+- `array quantile` (`array quantile p145t`): refused: `array` (object 4): `array quantile` (its weighted search is not built yet) is not lowered in libpd / pdlang mode
+- `array random` (`array random p145t`): refused: `array` (object 4): `array random` (its seeded draw from the table is not built yet) is not lowered in libpd / pdlang mode
 - `file define` (`file define`): refused: `file` (object 4): class `file` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
 - `file handle` (`file handle`): refused: `file` (object 4): is not a supported control target
 - `file which` (`file which`): refused: `file` (object 4): is not a supported control target

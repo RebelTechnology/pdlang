@@ -388,6 +388,10 @@ mod pdsends_cycle114_tests;
 #[cfg(test)]
 mod value_cycle154_tests;
 
+/// Cycle 157 (w1-arrayread, D5): vanilla Pd's reading `array` subcommands in libpd / pdlang mode (`QSim::pd_array_q`).
+#[cfg(test)]
+mod array_cycle157_tests;
+
 /// Cycle 120 (w2-iemguiinit, D2): an iemgui's init output at load in libpd / pdlang mode (`lower_iemgui_init`).
 #[cfg(test)]
 mod iemguiinit_cycle120_tests;

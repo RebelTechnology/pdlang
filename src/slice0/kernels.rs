@@ -98,18 +98,6 @@ pub(super) fn build_param_info<'ctx>(
     store("invalid parameter index", 0, 0, [0.0; 3], "", "", "x");
 }
 
-/// Build the `pdlang_render` module for a patch given as TEXT, by parsing it and
-/// driving the single graph-walking pass (`build_module_from_graph`). Panics on a
-/// parse/resolve error — callers pass a known-good in-scope patch (the gate / CLI
-/// validate real input before this). This is the one entry the `*~` CLI
-/// subcommands use.
-pub fn build_module_from_text<'ctx>(ctx: &'ctx Context, name: &str, text: &str) -> Module<'ctx> {
-    let patch =
-        pdparse::parse_patch(text).unwrap_or_else(|e| panic!("patch failed to parse: {}", e));
-    build_module_from_graph(ctx, name, &patch)
-        .unwrap_or_else(|e| panic!("graph lowering failed: {}", e))
-}
-
 /// A numeric creation arg / message float as hvcc's C sees it (B27,
 /// docs/DESIGN-args.md): hvcc prints `f"{float(text)}f"` (Python's shortest
 /// repr) and the C compiler rounds that DECIMAL once to binary32. Every site that

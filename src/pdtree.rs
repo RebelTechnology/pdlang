@@ -1716,32 +1716,8 @@ impl Expander {
 /// record view, ordinal rule and flattening (moved from `pdparse.rs` unchanged).
 mod legacy {
     use super::*;
-
-    /// pdparse's `strip_width` (hvcc `RE_WIDTH = r", f \d+$"` on the record text).
-    fn strip_width(seg: &str) -> &str {
-        if let Some(pos) = seg.rfind(", f ") {
-            let tail = &seg[pos + 4..];
-            if !tail.is_empty() && tail.bytes().all(|b| b.is_ascii_digit()) {
-                return &seg[..pos];
-            }
-        }
-        seg
-    }
-
-    /// pdparse's `split_records` (a `;` preceded by a backslash byte does not end a record).
-    fn split_records(text: &str) -> Vec<&str> {
-        let mut out = Vec::new();
-        let b = text.as_bytes();
-        let mut start = 0;
-        for (i, &c) in b.iter().enumerate() {
-            if c == b';' && !(i > 0 && b[i - 1] == b'\\') {
-                out.push(&text[start..i]);
-                start = i + 1;
-            }
-        }
-        out.push(&text[start..]);
-        out
-    }
+    // pdparse's record splitter and width-suffix strip (hvcc `RE_WIDTH = r", f \d+$"`): one copy (M8 O3).
+    use crate::pdparse::{split_records, strip_width};
 
     /// Records that take NO node ordinal. pdparse: `#X coords` / `#X array`; hvcc (D1 fixed,
     /// `hvcc_quotes.txt` [Q9]): also `#X declare` and `#X f`.
