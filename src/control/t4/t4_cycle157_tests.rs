@@ -1430,26 +1430,57 @@ fn t4_p78a_reset_bodies() {
     assert_eq!(t4(&d, &r, None), Ok((3, true)));
 }
 
-/// T4.4: each of P's period interval conditions alone refuses (NaN; an unbounded hi with a finite positive lo).
+/// T4.4: each of P's period interval conditions alone refuses (NaN with finite bounds; an unbounded hi with a finite
+/// positive lo). The first write that fails is named exactly: a later write (a two-atom host body's, whose 0 * inf
+/// is NaN) must not be the one reported.
 #[test]
 fn t4_p78a_period_interval_each_condition() {
     let (q, r) = p78a(CompatMode::Hvcc);
     let id = p78_ids(&q);
-    let pcell = q
-        .cells
+    let p = id.p;
+    // a host body writes P in metro.pd's form from a NEW cell c whose init is NaN and which that body stores with
+    // 100 T + 200: a non-target-0 load reads c's global interval, [200, 300] and NaN
+    let host = q
+        .targets
         .iter()
-        .position(|v| *v == 200.0)
-        .expect("P's period cell");
-    let pre = format!("T4: d{}'s period Iv", id.p);
-    // a NaN period cell init: the interval holds NaN (its lo and hi stay finite from the host writes)
+        .position(|t| t.host.is_some())
+        .expect("host");
     let mut a = q.clone();
-    a.cells[pcell] = f32::NAN;
-    let e = t4(&a, &r, None).unwrap_err();
-    assert!(e.starts_with(&pre) && e.contains("nan: true"), "{}", e);
-    // T in [0, +inf]: B in [200, +inf], lo finite and positive, hi not finite
+    let c = a.cells.len() as u32;
+    a.cells.push(f32::NAN);
+    let base = a.targets[host]
+        .body
+        .iter()
+        .find_map(|s| match s {
+            QStmt::Store(1, v) => Some(v.clone()),
+            _ => None,
+        })
+        .expect("the host body stores P's period cell");
+    let l = QV::L;
+    a.targets[host].body.extend([
+        QStmt::Store(c, base),
+        QStmt::Let(50, QE::Load(c)),
+        QStmt::Let(51, QE::Load(0)),
+        QStmt::Let(52, bin(BinOp::Mul, l(50), l(51))),
+        QStmt::Let(53, bin(BinOp::Max, l(52), QV::K(1.0))),
+        QStmt::SetSamples { delay: p, v: l(53) },
+    ]);
+    assert_eq!(
+        t4(&a, &r, None),
+        Err(format!(
+            "T4: d{}'s period Iv {{ lo: 200.0, hi: 300.0, nan: true }} ms",
+            p
+        ))
+    );
+    // T in [0, +inf]: the first host body's B in [200, +inf], lo finite and positive, hi not finite
     let rr: HashMap<u32, (f32, f32)> = r.iter().map(|(h, _)| (*h, (0.0, f32::INFINITY))).collect();
-    let e = t4(&q, &rr, None).unwrap_err();
-    assert!(e.starts_with(&pre) && e.contains("hi: inf"), "{}", e);
+    assert_eq!(
+        t4(&q, &rr, None),
+        Err(format!(
+            "T4: d{}'s period Iv {{ lo: 200.0, hi: inf, nan: false }} ms",
+            p
+        ))
+    );
 }
 
 /// T4.4: target 0 must write P's period at TOP level (not inside an If), and the write that counts is P's own (a
