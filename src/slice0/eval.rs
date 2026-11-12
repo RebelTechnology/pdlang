@@ -968,6 +968,56 @@ pub(super) fn eval_node<'ctx>(
             });
             tabsig::tabplay_sample(module, builder, t, lops[*slot].ym_ptr, buf)
         }
+        Signal::Gate(_, g) => {
+            // Cycle 155 (w1-switch, D5): Pd's `block_prolog` skips a switched-off canvas (d_ugen.c:306-307) and its
+            // outlet~s give zeros (g_io.c:671-676). The flag and the canvas's inputs first (they dominate the branch),
+            // then every exit of the canvas in ONE branch (a node shared by two outlet~s advances once), each a phi with
+            // 0.0. The canvas's own nodes leave the memo (their values do not dominate the merge); its exits stay.
+            let fl = eval_node(
+                &g.flag, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+            );
+            for s in &g.inputs {
+                eval_node(
+                    s, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                );
+            }
+            let on = builder
+                .build_float_compare(inkwell::FloatPredicate::UNE, fl, f32t.const_zero(), "sw.on")
+                .unwrap();
+            let ctx = f32t.get_context();
+            let func = builder
+                .get_insert_block()
+                .and_then(|b| b.get_parent())
+                .expect("a gate is lowered inside a function");
+            let from = builder.get_insert_block().expect("insert block");
+            let b_on = ctx.append_basic_block(func, "sw.run");
+            let b_end = ctx.append_basic_block(func, "sw.end");
+            builder.build_conditional_branch(on, b_on, b_end).unwrap();
+            builder.position_at_end(b_on);
+            let before: std::collections::HashSet<usize> = cache.keys().copied().collect();
+            let vals: Vec<(usize, FloatValue<'ctx>)> = g
+                .exits
+                .iter()
+                .map(|(k, s)| {
+                    let v = eval_node(
+                        s, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                    );
+                    (*k, v)
+                })
+                .collect();
+            let on_end = builder.get_insert_block().expect("insert block");
+            builder.build_unconditional_branch(b_end).unwrap();
+            builder.position_at_end(b_end);
+            cache.retain(|k, _| before.contains(k));
+            for (k, v) in vals {
+                let phi = builder.build_phi(f32t, "sw.out").unwrap();
+                phi.add_incoming(&[(&v, on_end), (&f32t.const_zero(), from)]);
+                cache.insert(k, phi.as_basic_value().into_float_value());
+            }
+            *cache
+                .get(&sig.node_index())
+                .expect("the gate's own exit is one of its exits")
+        }
         Signal::Atan2(_, left, right) => {
             // Cycle 57: hvcc __hv_atan2_f NONE = atan2f(bIn0, bIn1), the target libm's.
             let l = eval_node(

@@ -512,6 +512,23 @@ pub(super) enum Signal {
     /// (`FilterKind::PdTabPlay`), its table)`. A leaf: its messages arrive through the queue's cells; lowered per
     /// sample by `eval::tabsig::tabplay_sample` (vanilla Pd's d_array.c as libpd.a computes it).
     TabPlay(usize, usize, Box<super::eval::TabSig>),
+    /// Cycle 155 (w1-switch, D5): one output of a `switch~` canvas -- `(memo key: the `outlet~` let's node index, or
+    /// `switch::root_gate_key(channel)` on the root canvas, the canvas's whole gate)`. Lowered by `eval_node`: every
+    /// exit of the gate in one branch taken while its flag is non-zero, 0.0 otherwise (`slice0::switch`).
+    Gate(usize, Box<GateSpec>),
+}
+
+/// Cycle 155 (w1-switch): a switched canvas's gate (`slice0::switch::gate_spec`).
+#[derive(Clone)]
+pub(super) struct GateSpec {
+    /// The canvas id (root 0).
+    pub canvas: usize,
+    /// The hidden `sig~` that was the canvas's `switch~`: on while non-zero.
+    pub flag: Signal,
+    /// Every output of the canvas: (its gate memo key, the signal computed inside the canvas).
+    pub exits: Vec<(usize, Signal)>,
+    /// The parent's signals into the canvas's `inlet~`s, evaluated before the branch.
+    pub inputs: Vec<Signal>,
 }
 
 /// Cycle 141 (w1-pdsigexpr): whose `expr~` semantics a [`Signal::Expr`] carries.
@@ -861,6 +878,10 @@ impl Signal {
             Signal::CFilt(_, _, _, _, _, ins) => ins.iter().flatten().collect(),
             Signal::TabRead(_, _, x, o) => std::iter::once(&**x).chain(o.as_deref()).collect(),
             Signal::Expr(_, _, ins, _) | Signal::Fexpr(_, _, _, _, _, ins) => ins.iter().collect(),
+            Signal::Gate(_, g) => std::iter::once(&g.flag)
+                .chain(g.inputs.iter())
+                .chain(g.exits.iter().map(|(_, s)| s))
+                .collect(),
             Signal::Osc(..)
             | Signal::Sig(..)
             | Signal::Phasor(..)
@@ -924,6 +945,7 @@ impl Signal {
             Signal::TabRead(ni, _, _, _) => *ni,
             Signal::TabOsc(ni, _, _, _) => *ni,
             Signal::TabPlay(ni, _, _) => *ni,
+            Signal::Gate(key, _) => *key,
         }
     }
 }

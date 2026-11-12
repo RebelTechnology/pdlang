@@ -429,7 +429,7 @@ full () {
   sigexpr_pd_run "$BIN"
   fexpr_pd_run "$BIN"
   tabsig_pd_run "$BIN"  # cycle 146 (w2-tabsig, D5 step 2b): tabread~ / tabread4~ vs libpd, inf dB
-  vanobj_pd_run "$BIN"  # cycle 154 (w1-value, D5 / B-OP10 step 1): value / v vs libpd, inf dB, traces line-exact
+  vanobj_pd_run "$BIN"  # cycle 154 (w1-value, D5 / B-OP10 step 1): value / v vs libpd, inf dB, traces line-exact; cycle 155: + switch~ (p155)
   midivec_run "$BIN"
   paramvec_run "$BIN"
   fm_gate_run "$BIN"
@@ -1594,16 +1594,20 @@ tabsig_pd () {
   say "tabsig-pd tier: PASS"
 }
 
-# vanobj-pd (cycle 154, w1-value, D5 / B-OP10 step 1): GATED, a leg of `full` after tabsig-pd. Vanilla Pd's `value` / `v`
-# in libpd / pdlang mode vs libpd: every p154 probe (harness/evidence/value-cycle154/probes, one folder per row, its main
-# file <row>/<row>.pd; a folder may hold the row's abstractions; VANOBJ_PD_PROBES overrides the dir, at least 8) through
-# harness/plibpd.py must be audible, inf dB vs libpd and line-exact in its print trace in both pd modes: loadbang, metro
-# and host-receive chains into `value`, two boxes of one name across sub-patches and abstractions, `$0-` names per
-# instance, `v`, a bang before any set (0), a float from `[s]` and a `;` part in Pd's bind order, lists. hvcc mode keeps
-# its refusal and has no row here.
-VANOBJ_PD_PROBES="${VANOBJ_PD_PROBES:-$HARNESS/evidence/value-cycle154/probes}"
+# vanobj-pd (cycle 154, w1-value, D5 / B-OP10 step 1): GATED, a leg of `full` after tabsig-pd. Vanilla Pd objects in
+# libpd / pdlang mode vs libpd: every probe of each probe dir (one folder per row, its main file <row>/<row>.pd; a
+# folder may hold the row's abstractions; VANOBJ_PD_PROBES, a space-separated list of dirs, overrides them) through
+# harness/plibpd.py must be audible, inf dB vs libpd and line-exact in its print trace in both pd modes, with at least
+# 8 rows per prefix. p154 (harness/evidence/value-cycle154/probes) = `value` / `v`: loadbang, metro and host-receive
+# chains into `value`, two boxes of one name across sub-patches and abstractions, `$0-` names per instance, `v`, a bang
+# before any set (0), a float from `[s]` and a `;` part in Pd's bind order, lists. p155 (cycle 155, w1-switch, B-OP10
+# step 2; harness/evidence/switch-cycle155/probes) = `switch~` without reblocking: off at load, on from a loadbang,
+# on / off from a metro, a host `[r]` and a sub-patch control `inlet`, a bang while off, two instances of one
+# abstraction switched differently, two outlet~s of one canvas and the root canvas. hvcc mode keeps its refusals and
+# has no row here.
+VANOBJ_PD_PROBES="${VANOBJ_PD_PROBES:-$HARNESS/evidence/value-cycle154/probes $HARNESS/evidence/switch-cycle155/probes}"
 vanobj_pd_run () {  # $1 = pdlang binary
-  local bin="$1" t0 rc mode w rows f r n na nt
+  local bin="$1" t0 rc mode w rows d f r n na nt p pn pa pt
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
   for mode in libpd pdlang; do
@@ -1612,27 +1616,38 @@ vanobj_pd_run () {  # $1 = pdlang binary
     rows="$w/rows.txt"
     : > "$rows"
     n=0
-    for f in "$VANOBJ_PD_PROBES"/*/; do
-      r=$(basename "$f")
-      [ -f "$f$r.pd" ] && { echo "$f$r.pd" >> "$rows"; n=$((n + 1)); }
+    for d in $VANOBJ_PD_PROBES; do
+      for f in "$d"/*/; do
+        r=$(basename "$f")
+        [ -f "$f$r.pd" ] && { echo "$f$r.pd" >> "$rows"; n=$((n + 1)); }
+      done
     done
-    [ "$n" -ge 8 ] || fail "vanobj-pd: $n probes in $VANOBJ_PD_PROBES, want at least 8"
-    say "vanobj-pd ($mode): harness/plibpd.py ($n p154 probes, each inf dB vs libpd with a line-exact trace)"
+    for p in p154 p155; do
+      pn=$(grep -c "/$p[^/]*\.pd\$" "$rows")
+      [ "$pn" -ge 8 ] || fail "vanobj-pd: $pn $p probes in $VANOBJ_PD_PROBES, want at least 8"
+    done
+    say "vanobj-pd ($mode): harness/plibpd.py ($n p154 / p155 probes, each inf dB vs libpd with a line-exact trace)"
     python3 "$HARNESS/plibpd.py" --mode "$mode" --bin "$bin" --rows "$rows" --work "$w/work" --jobs 8 \
       > "$w/plibpd.log" 2>&1
     rc=$?
-    grep -E "^p154|^plibpd \(" "$w/plibpd.log"
-    na=$(grep -cE "^p154[^ ]* +inf audible " "$w/plibpd.log")
-    nt=$(grep -cE "^p154[^ ]* +inf audible +([0-9]+)/\1 same " "$w/plibpd.log")
-    echo "vanobj-pd ($mode): p154 probes audible and inf dB vs libpd: $na of $n"
-    echo "vanobj-pd ($mode): p154 probes with a line-exact trace vs libpd: $nt of $n"
+    grep -E "^p15[45]|^plibpd \(" "$w/plibpd.log"
+    na=$(grep -cE "^p15[45][^ ]* +inf audible " "$w/plibpd.log")
+    nt=$(grep -cE "^p15[45][^ ]* +inf audible +([0-9]+)/\1 same " "$w/plibpd.log")
+    for p in p154 p155; do
+      pn=$(grep -c "/$p[^/]*\.pd\$" "$rows")
+      pa=$(grep -cE "^$p[^ ]* +inf audible " "$w/plibpd.log")
+      pt=$(grep -cE "^$p[^ ]* +inf audible +([0-9]+)/\1 same " "$w/plibpd.log")
+      echo "vanobj-pd ($mode): $p probes audible and inf dB vs libpd: $pa of $pn; with a line-exact trace: $pt of $pn"
+    done
+    echo "vanobj-pd ($mode): probes audible and inf dB vs libpd: $na of $n"
+    echo "vanobj-pd ($mode): probes with a line-exact trace vs libpd: $nt of $n"
     [ $rc -eq 0 ] || fail "vanobj-pd ($mode): plibpd.py failed (rc=$rc, $w/plibpd.log)"
-    [ "$na" -eq "$n" ] || { grep -E "^p154" "$w/plibpd.log" | grep -vE "^p154[^ ]* +inf audible "; \
+    [ "$na" -eq "$n" ] || { grep -E "^p15[45]" "$w/plibpd.log" | grep -vE "^p15[45][^ ]* +inf audible "; \
       fail "vanobj-pd ($mode): $((n - na)) probe(s) not audible at inf dB vs libpd ($w/plibpd.log)"; }
     [ "$nt" -eq "$n" ] || fail "vanobj-pd ($mode): $((n - nt)) probe(s) without a line-exact trace ($w/plibpd.log)"
   done
   echo "vanobj-pd wall time: $(( $(date +%s) - t0 )) s"
-  echo "vanobj-pd: PASS (every p154 value / v probe audible, inf dB vs libpd and line-exact in its print trace in libpd and pdlang mode)"
+  echo "vanobj-pd: PASS (every p154 value / v and p155 switch~ probe audible, inf dB vs libpd and line-exact in its print trace in libpd and pdlang mode, at least 8 of each)"
 }
 
 vanobj_pd () {
