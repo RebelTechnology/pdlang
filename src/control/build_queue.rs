@@ -772,6 +772,7 @@ fn build_queue_with(
             snap_cell: HashMap::new(),
             thr_cell: HashMap::new(),
             thr_plan: Vec::new(),
+            tabpd_plan: Vec::new(),
             lop_cell: HashMap::new(),
             phase_cell: HashMap::new(),
             vcf_cell: HashMap::new(),
@@ -980,6 +981,18 @@ fn build_queue_with(
             debug_assert_eq!(sim.cells.len() as u32 - c, crate::control::THR_CELLS);
             sim.thr_cell.insert(n.index, c);
         }
+        // Cycle 150 (w1-tabplaydone): each queue-driven pd-mode `tabplay~` with a connected done outlet gets one fired
+        // cell (0: no clock set), appended after every earlier cell.
+        let tabpd_nodes: Vec<(usize, u32)> = p
+            .nodes
+            .iter()
+            .filter(|n| q_tabplay_done(&p, n))
+            .map(|n| {
+                let c = sim.cells.len() as u32;
+                sim.cells.push(0.0);
+                (n.index, c)
+            })
+            .collect();
         let mut body = Vec::new();
         // Cycle 122 (w3-tablelist): a list of constants sent to a table's name here is folded into the table.
         sim.init_gen = true;
@@ -1140,6 +1153,31 @@ fn build_queue_with(
             });
         }
         sim.thr_plan = thrs;
+        // Cycle 150 (w1-tabplaydone): one target per done-connected pd-mode `tabplay~`, its clock's
+        // `tabplay_tilde_tick` (d_array.c): a bang out of outlet 1.
+        let mut tabpd: Vec<crate::control::QTabDone> = Vec::new();
+        for &(node, cell) in &tabpd_nodes {
+            if sim.targets.len() >= MAX_QUEUE_TARGETS {
+                return Err(format!("control: {}", QUEUE_SIZE_REFUSAL));
+            }
+            sim.nloc = 0;
+            let mut body = Vec::new();
+            sim.emit(node, 1, &[QAtom::Bang], &mut body, 0)?;
+            let t = sim.targets.len() as u32;
+            sim.targets.push(QTarget {
+                shape: vec![QShape::B],
+                npay: 0,
+                nlocals: sim.nloc,
+                body,
+                ..QTarget::default()
+            });
+            tabpd.push(crate::control::QTabDone {
+                node,
+                cell,
+                target: t,
+            });
+        }
+        sim.tabpd_plan = tabpd;
         while let Some(t) = sim.todo.pop() {
             sim.nloc = 0;
             let tg = sim.targets[t as usize].clone();
@@ -1445,7 +1483,8 @@ fn build_queue_with(
         + host_nodes
         + envs.len() as u32
         + snaps.len() as u32
-        + sim.thr_plan.len() as u32;
+        + sim.thr_plan.len() as u32
+        + sim.tabpd_plan.len() as u32;
     let max_pay = targets.iter().map(|t| t.npay).max().unwrap_or(0);
     let mut line_cells: Vec<(usize, u32)> = sim.line_cell.iter().map(|(n, c)| (*n, *c)).collect();
     line_cells.sort_unstable();
@@ -1496,6 +1535,7 @@ fn build_queue_with(
         biquad_cells,
         tabw_cells,
         tabp_cells,
+        tabp_dones: sim.tabpd_plan,
         tables: sim.tables,
         procs: shared.procs,
         sr_floor,
@@ -1556,38 +1596,52 @@ pub fn q_tabw_target(p: &Patch, n: &Node) -> bool {
     p.compat.follows_pd()
         && n.kind == NodeKind::Object
         && n.name == "tabwrite~"
-        && p.edges.iter().any(|e| {
-            e.dst_node == n.index
-                && e.dst_inlet == 0
-                && p.node(e.src_node).map(tabw_ctl_src).unwrap_or(false)
-        })
+        && p.edges
+            .iter()
+            .any(|e| e.dst_node == n.index && e.dst_inlet == 0 && pd_ctl_edge(p, e))
+}
+
+/// Cycle 150 (w1-tabplaydone): is the edge `e` a control connection (a message)? Its source is a control outlet
+/// ([`tabw_ctl_src`]) or, in libpd / pdlang mode, a `tabplay~`'s right (done) outlet (Pd's `outlet_new(&s_bang)`).
+pub fn pd_ctl_edge(p: &Patch, e: &Edge) -> bool {
+    p.node(e.src_node)
+        .map(|s| tabw_ctl_src(s) || (p.compat.follows_pd() && pd_ctl_outlet(s, e.src_outlet)))
+        .unwrap_or(false)
+}
+
+/// Cycle 150 (w1-tabplaydone): outlet `o` of the `~` object `s` that carries messages in libpd / pdlang mode although
+/// the class has a signal outlet: `tabplay~`'s right (done) outlet. (Every outlet of `snapshot~` / `env~` /
+/// `threshold~` is a control outlet: [`tabw_ctl_src`].)
+pub fn pd_ctl_outlet(s: &Node, o: usize) -> bool {
+    s.kind == NodeKind::Object && s.name == "tabplay~" && o == 1
+}
+
+/// Cycle 150 (w1-tabplaydone): a libpd / pdlang-mode `tabplay~` that the queue drives ([`q_tabplay_target`]) and whose
+/// right (done) outlet is connected: the queue runs its done clock ([`crate::control::QTabDone`]).
+pub fn q_tabplay_done(p: &Patch, n: &Node) -> bool {
+    q_tabplay_target(p, n)
+        && p.edges
+            .iter()
+            .any(|e| e.src_node == n.index && e.src_outlet == 1)
 }
 
 /// Cycle 149 (w1-tabplay, D5 step 2b): a libpd / pdlang-mode `tabplay~` with at least one control edge into its inlet
 /// (`bang` / a float / a list `onset length` / `stop`): the queue stores each command in its three cells
 /// (`QueuePlan::tabp_cells`) and the signal side applies it to the player's phase and limit. hvcc mode: never
-/// (`tabplay~` keeps its refusal there).
+/// (`tabplay~` keeps its refusal there). Cycle 150: its own done outlet is a control edge too (a loop).
 pub fn q_tabplay_target(p: &Patch, n: &Node) -> bool {
     p.compat.follows_pd()
         && n.kind == NodeKind::Object
         && n.name == "tabplay~"
-        && p.edges.iter().any(|e| {
-            e.dst_node == n.index
-                && e.dst_inlet == 0
-                && p.node(e.src_node).map(tabw_ctl_src).unwrap_or(false)
-        })
+        && p.edges
+            .iter()
+            .any(|e| e.dst_node == n.index && e.dst_inlet == 0 && pd_ctl_edge(p, e))
 }
 
 /// Cycle 149 (w1-tabplay): a `set` message into a pd-mode `tabplay~` (Pd's tabplay_tilde_set, a table named at run
 /// time) is not lowered.
 pub const PD_TABPLAY_SET_REFUSAL: &str =
     "a `set` message into `tabplay~` (Pd's tabplay_tilde_set, a table named at run time) is not supported in \
-     libpd / pdlang mode";
-
-/// Cycle 149 (w1-tabplay): `tabplay~`'s right outlet (Pd's done bang, `clock_delay(x_clock, 0)` after the tick that
-/// ends the play) connected to anything is not lowered.
-pub const PD_TABPLAY_DONE_REFUSAL: &str =
-    "`tabplay~`'s right outlet (the bang Pd sends when a play ends, from a clock after the tick) is not supported in \
      libpd / pdlang mode";
 
 /// Cycle 149 (w1-tabplay): any other message into a pd-mode `tabplay~` (Pd answers "no method").

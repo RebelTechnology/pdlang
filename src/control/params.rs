@@ -1025,6 +1025,7 @@ pub(super) fn q_bp_target(p: &Patch, n: &Node) -> bool {
 }
 
 /// Cycle 115 (w1-envthr, D2): an `env~` / `threshold~` box, whose outlets carry messages (libpd / pdlang mode queue).
+/// Cycle 150 (w1-tabplaydone): `tabplay~`'s right outlet carries messages too (an edge check: `pd_ctl_outlet`).
 pub(super) fn pd_sigctl_src(s: &Node) -> bool {
     s.kind == NodeKind::Object && matches!(s.name.as_str(), "env~" | "threshold~")
 }
@@ -1046,7 +1047,10 @@ pub(super) fn q_sig_target_c62(p: &Patch, n: &Node) -> bool {
     let is_sig = |e: &Edge| {
         p.node(e.src_node)
             .map(|s| {
-                is_signal_obj(s) && !(snap_ctl && q_snap_node(p, s)) && !(pd && pd_sigctl_src(s))
+                is_signal_obj(s)
+                    && !(snap_ctl && q_snap_node(p, s))
+                    && !(pd && pd_sigctl_src(s))
+                    && !(pd && super::pd_ctl_outlet(s, e.src_outlet))
             })
             .unwrap_or(false)
     };

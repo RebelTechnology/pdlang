@@ -422,6 +422,14 @@ file order, then `table` objects in node order); every earlier patch keeps its l
   (64-bit truncation, `start < 0 -> 0`, `limit = length > 0 ? (int)(start + length) : 0x7fffffff`, `phase = start`;
   an onset of 2^31 or more, where Pd reads outside the array, leaves it silent) or `_stop` (`phase = 0x7fffffff`) and
   clears the command. A player that takes no message never plays (no cells).
+* **Cycle 150 (w1-tabplaydone, additive): `tabplay~`'s right (done) outlet in libpd / pdlang mode.** A message-driven
+  player whose right outlet is connected (`QueuePlan::tabp_dones`) gets one more queue cell, the fired mark (f32, 0 at
+  init), appended after every earlier cell (after the `threshold~` cells), and one queue target, the bang out of
+  outlet 1 (`tabplay_tilde_tick`). Each sample its kernel `pdlang_qtpdone<k>` (after the sample's signal, in Pd's DSP
+  order among the `env~` / `threshold~` clocks) sets the mark when that sample's step reached `min(n, limit)`; at the
+  tick's last sample a set mark is cleared and the target queued at Pd's time `A`, so the bang leaves at the next tick
+  start (one per tick at most). Its filter slot is unchanged (2 words); a player whose signal reaches nothing still
+  gets its slot and steps each sample. A player that takes no message gets no cell and no target (it never plays).
 * **Unused tables.** A patch whose `table` objects nothing reads or writes (hvcc's test-table: one `table hello
   256`) gets no slot: nothing could observe it, and every such earlier patch keeps its bytes.
 * **Delay tables.** A `table del-NAME` the delay-line plan owns (a bare vd~ table, cycle 33) keeps its delay-line
