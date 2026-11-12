@@ -876,7 +876,7 @@ pub fn pd_array_refusal(n: &Node, why: &str) -> String {
 /// Cycle 157: Pd's `(int) f` of a t_float as libpd's x86-64 build computes it (`cvttss2si`): the truncation inside the
 /// int range, INT_MIN for NaN and every value outside it.
 pub fn pd_cvtt_i32(f: f32) -> i32 {
-    if f >= -2147483648.0 && f < 2147483648.0 {
+    if (-2147483648.0..2147483648.0).contains(&f) {
         f as i32
     } else {
         i32::MIN
@@ -1141,7 +1141,7 @@ fn pd_array_data(patch: &Patch, reader: &Node, name: &str) -> Result<Vec<f32>, S
             ))
         })?;
         let k = if size <= 0 { 100 } else { size as u64 };
-        cap(k).map_err(&tref)?;
+        cap(k).map_err(tref)?;
         let mut v = Vec::with_capacity(k as usize);
         for t in a.values.iter().take(k as usize) {
             v.push(
@@ -1179,7 +1179,7 @@ fn pd_array_data(patch: &Patch, reader: &Node, name: &str) -> Result<Vec<f32>, S
             continue;
         };
         let k = if size < 1 { 100 } else { size as u64 };
-        cap(k).map_err(&tref)?;
+        cap(k).map_err(tref)?;
         found.push(vec![0.0; k as usize]);
     }
     let data = match found.len() {
