@@ -170,6 +170,15 @@ impl ControlPlan {
             }
             return tabw_queue_plan(patch);
         }
+        // Cycle 157 (w1-arrayread, D5): a libpd / pdlang-mode patch with an `array` box goes to the run-time queue on
+        // every control route too (its range operations keep `x_onset` / `x_n` there); each box's shape refusal (its
+        // subcommand, arguments, table and connections) comes first, naming `array <subcommand>`.
+        if patch.compat.follows_pd() && patch.nodes.iter().any(is_pd_array_box) {
+            if let Some((n, why)) = pd_array_shape_refusal(patch) {
+                return Err(cerr(n, &why));
+            }
+            return tabw_queue_plan(patch);
+        }
         // Cycle 54 (B60 step 1): a patch with a MIDI input object is lowered on the run-time queue
         // path (its receives are host receivers), when its control part is decoupled from the
         // signal graph; every other patch keeps its path (no such object in any earlier row).
@@ -1738,6 +1747,11 @@ pub const PD_VALUE_COUPLING_REFUSAL: &str =
     "a patch with a `value` is lowered on the run-time queue in libpd / pdlang mode, which does not lower this \
      message into a signal object";
 
+/// Cycle 157 (w1-arrayread): [`PD_TABW_COUPLING_REFUSAL`] for a patch with an `array` box.
+pub const PD_ARRAY_COUPLING_REFUSAL: &str =
+    "a patch with an `array` box is lowered on the run-time queue in libpd / pdlang mode, which does not lower this \
+     message into a signal object";
+
 /// Cycle 147 (w2-tabwrite, D5 step 2b): the plan of a libpd / pdlang-mode patch with a message-driven `tabwrite~`:
 /// the run-time queue (its host parameters checked first, as the host-parameter entry does), when every message into
 /// a signal object reaches a queue signal target or a `tabwrite~`'s inlet 0.
@@ -1764,6 +1778,8 @@ fn tabw_queue_plan(patch: &Patch) -> Result<Option<ControlPlan>, String> {
                 PD_TABP_COUPLING_REFUSAL
             } else if patch.nodes.iter().any(|n| q_tabosc_target(patch, n)) {
                 PD_TABO_COUPLING_REFUSAL
+            } else if patch.nodes.iter().any(is_pd_array_box) {
+                PD_ARRAY_COUPLING_REFUSAL
             } else {
                 PD_VALUE_COUPLING_REFUSAL
             };

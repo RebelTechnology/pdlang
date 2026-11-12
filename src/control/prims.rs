@@ -767,3 +767,597 @@ pub(super) fn case_hash(n: &Node, a: &Arg) -> Result<u32, String> {
         )),
     }
 }
+
+// ---- cycle 157 (w1-arrayread, D5 / B-OP10 step 3): vanilla Pd's reading `array` subcommands ----
+//
+// Pd 0.56-5's `array` (pure-data f009fd8d src/x_array.c, the archive of docs/TOOLCHAIN.md): `arrayobj_new` makes
+// `array define` (also `array d`, or `array` with no symbol first), `array size`, `array sum`, `array get`, `array set`,
+// `array quantile`, `array random`, `array max` or `array min`. In libpd / pdlang mode pdlang lowers the ones that READ
+// a table nothing writes (`array define` as a declaration, `size`, `sum`, `get`, `max`, `min`) on the run-time queue
+// (qsim.rs `QSim::pd_array_q`); docs/DESIGN-control-runtime.md section 49. hvcc mode keeps the class refused.
+
+/// Cycle 157: an `array` subcommand pdlang lowers in libpd / pdlang mode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PdArrayOp {
+    Define,
+    Size,
+    Sum,
+    Get,
+    Max,
+    Min,
+}
+
+impl PdArrayOp {
+    /// The subcommand as Pd spells it.
+    pub fn name(self) -> &'static str {
+        match self {
+            PdArrayOp::Define => "define",
+            PdArrayOp::Size => "size",
+            PdArrayOp::Sum => "sum",
+            PdArrayOp::Get => "get",
+            PdArrayOp::Max => "max",
+            PdArrayOp::Min => "min",
+        }
+    }
+
+    /// The range operations (`array_rangeop_new`: inlet 0 bang / float = onset, inlet 1 the count, inlet 2 the name).
+    pub fn is_range(self) -> bool {
+        matches!(
+            self,
+            PdArrayOp::Sum | PdArrayOp::Get | PdArrayOp::Max | PdArrayOp::Min
+        )
+    }
+}
+
+/// Cycle 157: a built `array` box, resolved: its subcommand, its table's name, the creation onset and count (a range
+/// operation's `x_onset` / `x_n`, 0 and -1 when absent) and the table's points as Pd holds them after the load.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PdArraySpec {
+    pub op: PdArrayOp,
+    pub table: String,
+    pub onset: f32,
+    pub count: f32,
+    pub data: Vec<f32>,
+}
+
+/// Cycle 157: is `n` an `array` box?
+pub fn is_pd_array_box(n: &Node) -> bool {
+    n.kind == NodeKind::Object && n.name == "array"
+}
+
+/// Cycle 157: the common tail of every `array` refusal.
+pub const PD_ARRAY_NOT_LOWERED: &str = "is not lowered in libpd / pdlang mode";
+
+/// Cycle 157: `array set` writes a table at run time.
+pub const PD_ARRAY_SET_REFUSAL: &str =
+    "`array set` (it writes its table at run time; a run-time table on the queue, B88, is a later step) is not lowered \
+     in libpd / pdlang mode";
+/// Cycle 157: `array quantile`.
+pub const PD_ARRAY_QUANTILE_REFUSAL: &str =
+    "`array quantile` (its weighted search is not built yet) is not lowered in libpd / pdlang mode";
+/// Cycle 157: `array random`.
+pub const PD_ARRAY_RANDOM_REFUSAL: &str =
+    "`array random` (its seeded draw from the table is not built yet) is not lowered in libpd / pdlang mode";
+/// Cycle 157: a float into `array size` resizes its table.
+pub const PD_ARRAY_RESIZE_REFUSAL: &str =
+    "a float into `array size` (it resizes its table, `garray_resize_long`) is not lowered in libpd / pdlang mode";
+/// Cycle 157: `array define -k` keeps contents Pd saved after the box, which pdlang does not read.
+pub const PD_ARRAY_KEEP_REFUSAL: &str =
+    "`array define -k` (the contents Pd saves after the box are not read by pdlang) is not lowered in libpd / pdlang \
+     mode";
+/// Cycle 157: a connection from `array define`'s outlet (a bang outputs a pointer to its table).
+pub const PD_ARRAY_POINTER_REFUSAL: &str =
+    "a connection from `array define`'s outlet (a bang outputs a pointer to its table) is not lowered in libpd / \
+     pdlang mode";
+/// Cycle 157: a message into `array define` other than a bang (Pd forwards it to the table, which it may write).
+pub const PD_ARRAY_DEFINE_MSG_REFUSAL: &str =
+    "a message into `array define` other than a bang (Pd forwards it to its table, which it may write or resize) is \
+     not lowered in libpd / pdlang mode";
+
+/// Cycle 157: the subcommand text of `n` for diagnostics (`define` for a box with no symbol first).
+pub fn pd_array_sub_name(n: &Node) -> String {
+    match n.args.first() {
+        Some(Arg::Sym(s)) if s == "d" || s == "define" => "define".to_string(),
+        Some(Arg::Sym(s)) => s.clone(),
+        _ => "define".to_string(),
+    }
+}
+
+/// Cycle 157: a refusal naming `array <sub>`.
+pub fn pd_array_refusal(n: &Node, why: &str) -> String {
+    format!(
+        "`array {}` {} {}",
+        pd_array_sub_name(n),
+        why,
+        PD_ARRAY_NOT_LOWERED
+    )
+}
+
+/// Cycle 157: Pd's `(int) f` of a t_float as libpd's x86-64 build computes it (`cvttss2si`): the truncation inside the
+/// int range, INT_MIN for NaN and every value outside it.
+pub fn pd_cvtt_i32(f: f32) -> i32 {
+    if f >= -2147483648.0 && f < 2147483648.0 {
+        f as i32
+    } else {
+        i32::MIN
+    }
+}
+
+/// Cycle 157: `array_rangeop_getrange` (x_array.c:553-593) for a table of `len` points: the onset (`(int) x_onset`,
+/// clamped to 0 .. len) and the item count (`x_n < 0`: the rest; else `(int) x_n`, cut at the end; a negative count
+/// runs no item). Pd adds `nitem + arrayonset` in `int`; pdlang adds without overflow (a count within `len` of 2^31
+/// would wrap there and read past the table, undefined in Pd), so such a count reads to the end.
+pub fn pd_array_range(len: usize, onset: f32, count: f32) -> (usize, usize) {
+    let n = len as i64;
+    let o = (pd_cvtt_i32(onset) as i64).clamp(0, n);
+    let k = if count < 0.0 {
+        n - o
+    } else {
+        let k = pd_cvtt_i32(count) as i64;
+        if k + o > n {
+            n - o
+        } else {
+            k
+        }
+    };
+    (o as usize, k.max(0) as usize)
+}
+
+/// Cycle 157: `array_sum_bang` as libpd's `-ffast-math -O3` x_array.o computes it
+/// (`harness/evidence/array-cycle157/sum.dis`): a double sum of the `k` points from `o`, output as a float. Up to 6
+/// points: in order from 0.0. More: gcc's vector loop keeps two double lanes over groups of 4 points (lane 0 adds
+/// points 0 + 2 of each group, lane 1 points 1 + 3; the first group's sum is added to 0.0, except when the group count
+/// is 3 mod 4, where it is taken as it is), then lane 1 + lane 0, then the remaining 0-3 points in order.
+pub fn pd_array_sum(d: &[f32], o: usize, k: usize) -> f32 {
+    let x = &d[o..o + k];
+    if k <= 6 {
+        let mut s = 0.0f64;
+        for v in x {
+            s += *v as f64;
+        }
+        return s as f32;
+    }
+    let g = k / 4;
+    let init = if g % 4 == 3 { -0.0f64 } else { 0.0f64 };
+    let (mut a0, mut a1) = (init, init);
+    for j in 0..g {
+        a0 += x[4 * j] as f64 + x[4 * j + 2] as f64;
+        a1 += x[4 * j + 1] as f64 + x[4 * j + 3] as f64;
+    }
+    let mut s = a1 + a0;
+    for v in &x[4 * g..] {
+        s += *v as f64;
+    }
+    s as f32
+}
+
+/// Cycle 157: `array_max_bang` / `array_min_bang` (x_array.c:778-840) as libpd's x_array.o computes them: from
+/// -1e30 (max) / 1e30 (min) and index -1, in order; the index moves on a strictly greater (smaller) point, the value
+/// is `maxss` / `minss` of it. Returns (value, index) as the floats Pd outputs.
+pub fn pd_array_extreme(d: &[f32], o: usize, k: usize, max: bool) -> (f32, f32) {
+    let mut best: f32 = if max { -1e30 } else { 1e30 };
+    let mut besti: i64 = -1;
+    for (i, v) in d[o..o + k].iter().enumerate() {
+        let v = *v;
+        if max {
+            if v > best {
+                besti = (i + o) as i64;
+            }
+            best = if best > v { best } else { v };
+        } else {
+            if v < best {
+                besti = (i + o) as i64;
+            }
+            best = if best < v { best } else { v };
+        }
+    }
+    (best, besti as f32)
+}
+
+/// Cycle 157: is `n` an `array` box of subcommand `op` that names `table`?
+fn names_table(n: &Node, table: &str) -> bool {
+    n.args
+        .iter()
+        .any(|a| matches!(a, Arg::Sym(s) if s == table))
+}
+
+/// Cycle 157: Pd's `atom_getfloat` of a binbuf atom (`strtod`, then a t_float); `None` when not finite.
+fn pd_text_f32(text: &str) -> Option<f32> {
+    let v: f64 = text.parse().ok()?;
+    let f = v as f32;
+    f.is_finite().then_some(f)
+}
+
+/// Cycle 157: the subcommand of `array` box `n` and its arguments after it, or the refusal.
+fn pd_array_sub(n: &Node) -> Result<(PdArrayOp, &[Arg]), String> {
+    let (op, rest) = match n.args.first() {
+        Some(Arg::Sym(s)) => {
+            let op = match s.as_str() {
+                "d" | "define" => PdArrayOp::Define,
+                "size" => PdArrayOp::Size,
+                "sum" => PdArrayOp::Sum,
+                "get" => PdArrayOp::Get,
+                "max" => PdArrayOp::Max,
+                "min" => PdArrayOp::Min,
+                "set" => return Err(PD_ARRAY_SET_REFUSAL.to_string()),
+                "quantile" => return Err(PD_ARRAY_QUANTILE_REFUSAL.to_string()),
+                "random" => return Err(PD_ARRAY_RANDOM_REFUSAL.to_string()),
+                other => {
+                    return Err(format!(
+                        "`array {}` (Pd: \"array {}: unknown function\", no object) {}",
+                        other, other, PD_ARRAY_NOT_LOWERED
+                    ))
+                }
+            };
+            (op, &n.args[1..])
+        }
+        _ => (PdArrayOp::Define, &n.args[..]),
+    };
+    Ok((op, rest))
+}
+
+/// Cycle 157: the table name, creation onset and count of `array` box `n` as Pd's constructors read its arguments
+/// (`array_define_new`, `array_size_new`, `array_rangeop_new`), or the refusal of a shape pdlang does not build: a
+/// `-s` / `-f` struct field, `-k`, no name, a `$` / quoted name, or an argument Pd ignores with a warning (its console
+/// post would enter the trace).
+fn pd_array_args(n: &Node) -> Result<(PdArrayOp, String, f32, f32), String> {
+    let (op, mut a) = pd_array_sub(n)?;
+    let mut size = 100f32;
+    if op == PdArrayOp::Define {
+        while let Some(Arg::Sym(s)) = a.first() {
+            if !s.starts_with('-') {
+                break;
+            }
+            match s.as_str() {
+                "-k" => return Err(PD_ARRAY_KEEP_REFUSAL.to_string()),
+                "-yrange" | "-pix"
+                    if matches!(a.get(1), Some(Arg::Num(_)))
+                        && matches!(a.get(2), Some(Arg::Num(_))) =>
+                {
+                    a = &a[3..];
+                }
+                _ => {
+                    return Err(pd_array_refusal(
+                        n,
+                        &format!("with the flag `{}` (Pd: \"unknown flag\")", s),
+                    ))
+                }
+            }
+        }
+    } else if matches!(a.first(), Some(Arg::Sym(s)) if s.starts_with('-')) {
+        return Err(pd_array_refusal(
+            n,
+            "with a flag (`-s` / `-f`: a struct's array field)",
+        ));
+    }
+    let name = match a.first() {
+        Some(Arg::Sym(s)) if plain_symbol(s) => s.clone(),
+        Some(Arg::Sym(_)) => {
+            return Err(pd_array_refusal(
+                n,
+                "whose table name holds a `$`, a quote or a backslash",
+            ))
+        }
+        _ => {
+            return Err(pd_array_refusal(
+                n,
+                "with no table name (Pd names an `array define` `table<k>`; a reader then finds no table)",
+            ))
+        }
+    };
+    a = &a[1..];
+    let mut nums = [0f32, -1f32];
+    let max_nums = match op {
+        PdArrayOp::Define => 1,
+        PdArrayOp::Size => 0,
+        _ => 2,
+    };
+    let mut k = 0;
+    while k < max_nums {
+        match a.first() {
+            Some(Arg::Num(v)) => {
+                if op == PdArrayOp::Define {
+                    size = *v as f32;
+                } else {
+                    nums[k] = *v as f32;
+                }
+                a = &a[1..];
+                k += 1;
+            }
+            _ => break,
+        }
+    }
+    if !a.is_empty() {
+        return Err(pd_array_refusal(
+            n,
+            "with an extra argument (Pd ignores it and posts a warning)",
+        ));
+    }
+    let count = if op == PdArrayOp::Define {
+        size
+    } else {
+        nums[1]
+    };
+    Ok((op, name, nums[0], count))
+}
+
+/// Cycle 157: the table `name` as Pd holds it after loading the patch, read by `array` box `reader`, or the refusal:
+/// exactly one `#X array` (Pd's size: `(int)SIZE`, 100 when <= 0; its `#A` values from point 0, the rest 0), `table
+/// NAME [SIZE]` (`(int)SIZE` zeros, 100 when < 1 or absent) or `array define NAME [SIZE]` (the same rule) of the
+/// patch, that nothing writes or addresses (a `tabwrite` / `tabwrite~` / `tabsend~` / `soundfiler` naming it, a
+/// message box naming it, a `send` to it: a written table, B88, is a later step).
+fn pd_array_data(patch: &Patch, reader: &Node, name: &str) -> Result<Vec<f32>, String> {
+    let tref = |why: String| pd_array_refusal(reader, &format!("over table `{}`: {}", name, why));
+    for m in &patch.nodes {
+        let writes = match m.kind {
+            NodeKind::Object => {
+                (matches!(
+                    m.name.as_str(),
+                    "tabwrite" | "tabwrite~" | "tabsend~" | "soundfiler"
+                ) && names_table(m, name))
+                    || (matches!(m.name.as_str(), "s" | "send")
+                        && matches!(m.args.first(), Some(Arg::Sym(s)) if s == name))
+            }
+            NodeKind::Placeholder => {
+                m.name == "msg"
+                    && m.body.iter().any(|t| {
+                        t == name
+                            || t.trim_start_matches(';') == name
+                            || t.trim_end_matches(',') == name
+                    })
+            }
+        };
+        if writes {
+            return Err(tref(format!(
+                "`{}` (node {}) may write it (a table written at run time is not built yet, B88)",
+                m.name, m.index
+            )));
+        }
+    }
+    let mut found: Vec<Vec<f32>> = Vec::new();
+    let cap = |k: u64| -> Result<(), String> {
+        if k > MAX_TABLE_LEN {
+            Err(format!(
+                "{} points is more than the {} pdlang lowers",
+                k, MAX_TABLE_LEN
+            ))
+        } else {
+            Ok(())
+        }
+    };
+    for a in &patch.arrays {
+        if a.name != name {
+            if a.name.split(' ').next() == Some(name) {
+                return Err(tref(
+                    "an `#X array` name with a space is not lowered".to_string(),
+                ));
+            }
+            continue;
+        }
+        let size = pd_text_f32(&a.size).map(pd_cvtt_i32).ok_or_else(|| {
+            tref(format!(
+                "the `#X array` size `{}` is not a number Pd sizes",
+                a.size
+            ))
+        })?;
+        let k = if size <= 0 { 100 } else { size as u64 };
+        cap(k).map_err(&tref)?;
+        let mut v = Vec::with_capacity(k as usize);
+        for t in a.values.iter().take(k as usize) {
+            v.push(
+                pd_text_f32(t).ok_or_else(|| {
+                    tref(format!("the `#A` value `{}` is not a finite number", t))
+                })?,
+            );
+        }
+        v.resize(k as usize, 0.0);
+        found.push(v);
+    }
+    for t in &patch.nodes {
+        if t.kind != NodeKind::Object {
+            continue;
+        }
+        let size = if t.name == "table" {
+            if !matches!(t.args.first(), Some(Arg::Sym(s)) if s == name) {
+                continue;
+            }
+            match t.args.get(1..) {
+                Some([]) | None => 0,
+                Some([Arg::Num(f)]) => pd_cvtt_i32(*f as f32),
+                Some(_) => {
+                    return Err(tref(
+                        "`table` takes NAME [SIZE] (other arguments are not lowered)".to_string(),
+                    ))
+                }
+            }
+        } else if is_pd_array_box(t) {
+            match pd_array_args(t) {
+                Ok((PdArrayOp::Define, tn, _, sz)) if tn == name => pd_cvtt_i32(sz),
+                _ => continue,
+            }
+        } else {
+            continue;
+        };
+        let k = if size < 1 { 100 } else { size as u64 };
+        cap(k).map_err(&tref)?;
+        found.push(vec![0.0; k as usize]);
+    }
+    let data = match found.len() {
+        1 => found.pop().unwrap_or_default(),
+        0 => {
+            return Err(tref(
+                "no `#X array`, `table` or `array define` of that name in the patch (Pd: \"couldn't find named \
+                 array\")"
+                    .to_string(),
+            ))
+        }
+        k => {
+            return Err(tref(format!(
+                "{} tables have that name (Pd warns \"multiply defined\"; which one it finds is not modelled)",
+                k
+            )))
+        }
+    };
+    // A control `tabread` of the table reads hvcc's contents (`table_defs`); both cannot be right where Pd's differ.
+    if patch
+        .nodes
+        .iter()
+        .any(|m| m.kind == NodeKind::Object && m.name == "tabread" && names_table(m, name))
+    {
+        let same = table_defs(patch)
+            .ok()
+            .and_then(|d| d.into_iter().find(|d| d.name == name))
+            .map(|d| {
+                d.init.len() == data.len()
+                    && d.init
+                        .iter()
+                        .zip(data.iter())
+                        .all(|(a, b)| a.to_bits() == b.to_bits())
+            })
+            .unwrap_or(false);
+        if !same {
+            return Err(tref(
+                "a control `tabread` also reads it with hvcc's table contents, and Pd's differ"
+                    .to_string(),
+            ));
+        }
+    }
+    Ok(data)
+}
+
+/// Cycle 157: may the source of edge `e` send only bangs (so the `array` box it feeds never sets its onset)?
+fn pd_bang_only_src(patch: &Patch, e: &Edge) -> bool {
+    let Some(s) = patch.node(e.src_node) else {
+        return false;
+    };
+    match s.kind {
+        NodeKind::Object => match s.name.as_str() {
+            "loadbang" | "metro" | "bng" | "del" | "delay" => true,
+            "t" | "trigger" => matches!(
+                s.args.get(e.src_outlet),
+                Some(Arg::Sym(a)) if a == "b" || a == "bang"
+            ),
+            _ => false,
+        },
+        NodeKind::Placeholder => s.name == "msg" && s.body.len() == 1 && s.body[0] == "bang",
+    }
+}
+
+/// Cycle 157: may a float reach the onset (inlet 0) of range operation `n`? Then the queue keeps `x_onset` in a cell.
+pub fn pd_array_onset_dyn(patch: &Patch, n: &Node) -> bool {
+    patch
+        .edges
+        .iter()
+        .any(|e| e.dst_node == n.index && e.dst_inlet == 0 && !pd_bang_only_src(patch, e))
+}
+
+/// Cycle 157: does a message reach the count (inlet 1) of range operation `n`?
+pub fn pd_array_count_dyn(patch: &Patch, n: &Node) -> bool {
+    patch
+        .edges
+        .iter()
+        .any(|e| e.dst_node == n.index && e.dst_inlet == 1)
+}
+
+/// Cycle 157: the most points of a table whose range operation takes a run-time count (its results are a
+/// (len + 1)^2 constant table).
+pub const PD_ARRAY_RANGE_MAX_LEN: usize = 255;
+
+/// Cycle 157 (w1-arrayread): `array` box `n` resolved for libpd / pdlang mode, or the refusal naming its subcommand:
+/// its arguments, its table (`pd_array_data`), its connections (into the name inlet, a run-time re-target; from
+/// `array define`'s pointer outlet; out of range), `array get` with a run-time onset or count (its list length would
+/// vary), a run-time count over a table of more than [`PD_ARRAY_RANGE_MAX_LEN`] points, a box inside a signal
+/// sub-patch.
+pub fn pd_array_spec(patch: &Patch, n: &Node) -> Result<PdArraySpec, String> {
+    let (op, table, onset, count) = pd_array_args(n)?;
+    let (n_in, n_out) = match op {
+        PdArrayOp::Define => (1, 1),
+        PdArrayOp::Size => (2, 1),
+        PdArrayOp::Max | PdArrayOp::Min => (3, 2),
+        _ => (3, 1),
+    };
+    let name_inlet = n_in - 1;
+    for e in &patch.edges {
+        if e.dst_node == n.index && op != PdArrayOp::Define && e.dst_inlet == name_inlet {
+            return Err(pd_array_refusal(
+                n,
+                &format!(
+                    "with a connection into its table-name inlet {} (a symbol or pointer re-targets it at run time)",
+                    name_inlet
+                ),
+            ));
+        }
+        if (e.dst_node == n.index && e.dst_inlet >= n_in)
+            || (e.src_node == n.index && e.src_outlet >= n_out)
+        {
+            return Err(pd_array_refusal(
+                n,
+                &format!(
+                    "with a connection from node {} outlet {} to node {} inlet {}, out of its range ({} inlet(s), {} \
+                     outlet(s))",
+                    e.src_node, e.src_outlet, e.dst_node, e.dst_inlet, n_in, n_out
+                ),
+            ));
+        }
+        if op == PdArrayOp::Define && e.src_node == n.index {
+            return Err(PD_ARRAY_POINTER_REFUSAL.to_string());
+        }
+    }
+    if patch
+        .nodes
+        .iter()
+        .any(|m| crate::pdparse::is_sig_let(&m.name))
+        && patch
+            .nesting
+            .get(&n.index)
+            .map(|d| d.0 > 1)
+            .unwrap_or(false)
+    {
+        return Err(pd_array_refusal(
+            n,
+            "inside a signal sub-patch (its queue lowering is not built there)",
+        ));
+    }
+    let data = pd_array_data(patch, n, &table)?;
+    if op == PdArrayOp::Get && (pd_array_onset_dyn(patch, n) || pd_array_count_dyn(patch, n)) {
+        return Err(pd_array_refusal(
+            n,
+            "with a run-time onset or count (a float into inlet 0 or 1: the length of its list then varies)",
+        ));
+    }
+    if op == PdArrayOp::Get {
+        let (_, k) = pd_array_range(data.len(), onset, count);
+        if k == 0 {
+            return Err(pd_array_refusal(
+                n,
+                "over an empty range (Pd outputs an empty list)",
+            ));
+        }
+    }
+    if op.is_range() && pd_array_count_dyn(patch, n) && data.len() > PD_ARRAY_RANGE_MAX_LEN {
+        return Err(pd_array_refusal(
+            n,
+            &format!(
+                "with a run-time count over a table of {} points (more than the {} pdlang lowers with one)",
+                data.len(),
+                PD_ARRAY_RANGE_MAX_LEN
+            ),
+        ));
+    }
+    Ok(PdArraySpec {
+        op,
+        table,
+        onset,
+        count,
+        data,
+    })
+}
+
+/// Cycle 157: the first `array` box of `patch` pdlang does not lower in libpd / pdlang mode, with its refusal.
+pub fn pd_array_shape_refusal(patch: &Patch) -> Option<(&Node, String)> {
+    patch
+        .nodes
+        .iter()
+        .filter(|n| is_pd_array_box(n))
+        .find_map(|n| pd_array_spec(patch, n).err().map(|w| (n, w)))
+}

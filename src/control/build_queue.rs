@@ -780,6 +780,7 @@ fn build_queue_with(
             tabw_cell: HashMap::new(),
             tabp_cell: HashMap::new(),
             tabo_cell: HashMap::new(),
+            arr_cell: HashMap::new(),
             tab_defs: tab_defs.clone(),
             tab_idx: HashMap::new(),
             tables: Vec::new(),
