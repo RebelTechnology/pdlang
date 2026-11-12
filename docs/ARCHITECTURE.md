@@ -35,7 +35,8 @@ Files / lines: `P2/measure.txt` section 1. Edges: `P2/s3_modules.txt` "item 'use
 - **The top-level graph is acyclic**: 0 cycles between top-level modules; nothing uses `slice0`, and `control` uses
   nothing of `slice0` outside tests (`P2/s3_modules.txt`). The front end uses only itself.
 - **`inkwell` stays below the line**: in non-test code only `src/lib.rs`, `src/main.rs`, `src/midend.rs`,
-  `src/driver/mod.rs`, `src/driver/header.rs` and `src/slice0/` name it; `src/control/` has it in 4 test files only
+  `src/driver/mod.rs`, `src/driver/header.rs` and `src/slice0/` name it (since cycle 156 also `src/compile.rs`,
+  step 2); `src/control/` has it in 4 test files only
   (`P2/measure.txt` section 2). This is the R1.4 / R2.1 invariant "the front end and the control planner know
   nothing of LLVM", kept today by convention, checked by nothing.
 - **Inside `control/` and `slice0/` there is no layering to see.** cargo-modules finds one strongly connected
@@ -125,6 +126,18 @@ Each instance with its sites on 044c6bf6 (`P2/dup_sites.txt`, section named in b
   `emit_object_for_triple_opt` / `emit_arm_object_opt` (`src/main.rs:349-353`; `src/driver/mod.rs:579-588`). Each half
   maps failures its own way (exit codes 10-15 and `== ... ==` lines in `src/main.rs`; `Diagnostic`s in the driver), and
   only the driver runs `midend::run` itself (`src/driver/mod.rs:220`).
+  **Closed by step 2 (O4, cycle 156)**: load -> build -> verify is one function, `pdlang::compile::build`
+  (`src/compile.rs:76`), and the object emit one, `compile::emit_object` (`src/compile.rs:104`); `render_emit_mul`
+  (`src/main.rs:314`, `:338`) and the driver's `compile` (`src/driver/mod.rs:454`, `:588`) call both. `build` prints
+  nothing: it returns a `compile::Failure` naming the stage (load, the caller's check, lowering, verify), and each
+  caller maps it to its own messages and exit codes as before. The caller's check runs between the load and the
+  build (`render-emit-*` prints the parse dump there, the driver refuses unknown classes and signal-into-control
+  connections there). The emit stays a second call because both callers do their own work after the verify (the
+  `== graph-walk module verified OK ==` line; the driver's destination checks and header). The driver's assembly,
+  bitcode and textual-IR outputs keep its own target set-up and `midend::run` call (`stamp`, `src/driver/mod.rs:189`,
+  `:219`): it stamps the module's triple and data layout at every level, where the native object path does so only
+  above -O0, so merging the two would change the `-O0` `.ll` of `render-emit-mul`. `pdlang dev param-info` still
+  calls `pdtree::load_patch_file_mode` itself (`src/main.rs:175`): it only loads.
 - **D3, Pd's `x_acoustics` written three times** [D3]: compile time `control::pd_acoustic` (`src/control/ops.rs:695`),
   signal IR `pd_acoustic_f32` (`src/slice0/kernels.rs:1812`), queue IR `QGen::pd_acoustic`
   (`src/slice0/queue_gen.rs:2329`). The two IR forms build the same instructions but name the values differently
@@ -256,7 +269,7 @@ Ordered by verdict and then rank; "do" items in the order a planner can schedule
 | O1 | Layering guard: a script checking 1.1's invariant (no `slice0` / `inkwell` / `crate::control` use from the front end; no `slice0` / `inkwell` from non-test `control/`), as a quick-gate leg; plus `rustfmt.toml` with `style_edition` (R1.4, R2.1, R2.7, R3.1) | medium: every later move keeps the layering by gate, not by review | none: no `src/` change; `rustfmt.toml` must leave `cargo fmt --check` clean | 0.3 | its own unit test (a planted bad import fails it); quick gate; `cargo fmt --check` | new `harness/check_layers.py` + test, `ci/run.sh` (quick leg), new `rustfmt.toml` | **do** (step 1) |
 | O2 | Remove dead `build_module_from_text` (`src/slice0/kernels.rs:106`, re-export `src/lib.rs:33`) (R "Candidates") | low: one fewer public entry | none (no caller in `src/`, `harness/`, `ci/`, `examples/`, `devx/`, [dead]) | 0.1 | part-3 check | `src/slice0/kernels.rs` (D5 0/10), `src/lib.rs` (1/10) | **do** (step 1) |
 | O3 | One copy of `strip_width` / `split_records` (D4) | low | none: byte-identical copies | 0.1 | part-3 check | `src/pdparse.rs` (1/10), `src/pdtree.rs` (1/10) | **do** (step 1) |
-| O4 | One "compile this patch with these settings" library function, called by `src/main.rs` and `src/driver/mod.rs` (D2; R1.1 `-cc1`) | medium: one sequence to change for B111's settings and for O8 / O11; ends the two halves drifting (only the driver runs `midend::run` itself) | low: the output of `render-emit-*` (its `== ... ==` lines, exit codes) and the driver's diagnostics must stay byte-identical; irdiff covers both kinds | 1 | part-3 check; `bash ci/test.sh driver`; `bash ci/gate.sh example` | `src/main.rs` (1/10), `src/driver/mod.rs` (1/10), `src/lib.rs` or a new `src/compile.rs` | **do** (step 2) |
+| O4 | One "compile this patch with these settings" library function, called by `src/main.rs` and `src/driver/mod.rs` (D2; R1.1 `-cc1`) | medium: one sequence to change for B111's settings and for O8 / O11; ends the two halves drifting (only the driver runs `midend::run` itself) | low: the output of `render-emit-*` (its `== ... ==` lines, exit codes) and the driver's diagnostics must stay byte-identical; irdiff covers both kinds | 1 | part-3 check; `bash ci/test.sh driver`; `bash ci/gate.sh example` | `src/main.rs` (1/10), `src/driver/mod.rs` (1/10), `src/lib.rs` or a new `src/compile.rs` | **done** (step 2, cycle 156: `src/compile.rs`; load -> build -> verify and the object emit shared, 1.5 D2) |
 | O5 | Run the front-end pass list once: one function returning the rewritten `Patch` and its warnings, called by `build_graph_module`, `queue_diag`, `queue_census`; the `lower_hv_init` re-run in `ControlPlan::build` reviewed (D1, D1c; R1.1 seam 1) | high: each new D5 rewrite is added once instead of three times; B88 / R34's "identical chains" hold by construction | low if the order is kept; the three checks and two warning loops of `build_graph_module` stay where they are | 1 | part-3 check; plus `pdlang dev queue-diag` and `--all` on every corpus row identical before / after (not covered by irdiff) | `src/slice0/build.rs` (D5 6/10), `src/slice0/signal.rs` (4/10) | **do** (step 3): in a cycle whose D5 worker does not own these two files, or as that worker's first commit |
 | O6 | Tests for the low-coverage files before part 3 moves them: `src/control/range.rs` (42 missed mutants), `src/pdlex.rs` 57.8 %, `src/slice0/sigexpr.rs` 73.1 %, `src/slice0/signal.rs` 73.9 %, `src/control/t4.rs` 69.3 % (R3.5, R3.6) | medium: makes `cargo test` meaningful for the moves of O5, O7, O9 | none (tests only); a new test module is declared from the file it tests (`AGENTS.md` section 6), never from the shared roots | 1 per two files | the new tests fail on a planted bug (cargo-mutants on range.rs: missed count down); `cargo test` count rises by the new tests only | `src/control/range.rs` (0/10), `src/pdlex.rs` (0/10) first; `sigexpr.rs` (0/10), `signal.rs` (4/10), `t4.rs` (0/10) later | **do** (beside step 1-3: disjoint files) |
 | O7 | Split the hot functions, one per step, into per-family functions in the same file (1.3; R3.2, R3.3): `QSim::send_inner` first (grew in cycle 154), then `resolve_edge`, `build_queue_with`, `build_graph_module_inner`, `ControlPlan::build_mode_core`, `DelayPlan::build_in` | high: D5 adds its arms here; a family function is where the next object goes, and rca's before / after shows the split | low-medium: a match split must keep arm order and fall-through; each is in a D5 file | 1 per function | part-3 check; rca cog / lines before and after (`../s3_rca.sh`); line coverage of the file first (O6) | `src/control/qsim.rs` (D5 5/10), `src/slice0/resolve.rs` (4/10), `src/control/build_queue.rs` (4/10), `src/slice0/build.rs` (6/10), `src/control/plan.rs` (8/10), `src/slice0/delay.rs` (5/10) | **do** (after O5; each when no D5 worker owns the file that cycle) |
@@ -295,7 +308,10 @@ one cycle. None touches B111's `src/slice0/abi.rs` / `src/slice0/queue_init.rs`.
 2. **Step 2, one compile function** (O4; one session): `src/main.rs`'s `render_emit_mul` and the driver call one
    library function for load -> build -> verify -> emit; each keeps its own messages and exit codes. Files:
    `src/main.rs`, `src/driver/mod.rs`, `src/lib.rs` (or a new `src/compile.rs` declared there). Check: part-3 check,
-   `bash ci/test.sh driver`, `bash ci/gate.sh example`.
+   `bash ci/test.sh driver`, `bash ci/gate.sh example`. **Done in cycle 156**: `src/compile.rs` (`compile::build`
+   for load -> build -> verify with a caller check between load and build, `compile::emit_object` for the object);
+   the driver's assembly / bitcode / `.ll` outputs keep their own `stamp` (1.5 D2 says why). Evidence:
+   `harness/evidence/compile-cycle156/RESULTS.md`.
 3. **Step 3, the pass list once** (O5; one session): one function in `src/slice0/build.rs` returning the rewritten
    `Patch` and its warnings; `build_graph_module` prints the warnings as today, `queue_diag` / `queue_census` call
    it. Files: `src/slice0/build.rs`, `src/slice0/signal.rs`. Check: part-3 check plus `pdlang dev queue-diag` and
