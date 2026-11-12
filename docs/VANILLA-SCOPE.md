@@ -1,0 +1,84 @@
+# Vanilla scope: the essential, compiled-in vanilla objects
+
+Which vanilla Pd 0.56-5 objects pdlang aims to compile (GOALS D5, set by the operator on 2026-11-12). The object list
+is `harness/forms/vanilla-0.56-5.tsv`: every name vanilla Pd's object maker creates, 317 rows (aliases and subcommand
+forms such as `array get` are rows of their own). This page splits those rows into **in scope** and **excluded**.
+
+## The rule
+
+An object is **in scope** when it is built into vanilla Pd's core (`src/`, not `extra/`) and fits pdlang's ABI as it
+is today: audio in and out through the render / process call, host parameters and receives, MIDI in and out,
+`print`, and state the patch holds itself (tables, arrays, text buffers, values).
+
+An object is **excluded** when it needs something that ABI does not have: the Pd editor or GUI process, the file
+system, drawing (data structures), the network or other processes, the host's clocks, multichannel signals, or a
+libpd-internal hook; or when it is an `extra/` external bundled with Pd rather than a core object.
+
+Two overrides:
+
+- **Built stays in.** An object pdlang already lowers in any mode (any probe of the tsv says `lowered`) is in scope,
+  whatever its category. Nothing that has been built is excluded.
+- **Aliases follow their target.** `f` is in scope because `float` is; `hslider` because `hsl` is.
+
+Excluded objects are refused with a diagnostic, never miscompiled (C5: no door is closed; a later operator decision
+can widen the ABI and the scope).
+
+## Excluded (76 rows)
+
+| Category | Why | Rows |
+|---|---|---|
+| Editor and GUI process | need the Pd editor, the keyboard or a dialog | `key` `keyup` `keyname` `openpanel` `savepanel` `pdcontrol` `namecanvas` `savestate` |
+| Files | need the file system | `file` and its 20 subcommand rows, `textfile`, `qlist`, `soundfiler`, `readsf~`, `writesf~` |
+| Drawing (data structures) | need the canvas and its scalars | `struct` `template` `drawpolygon` `drawcurve` `filledpolygon` `filledcurve` `plot` `drawtext` `drawsymbol` `drawnumber` `pointer` `vpointer` `get` `set` `element` `getsize` `setsize` `append` `scalar` `scalar define` `scalar d` |
+| Network, processes, host clocks | need sockets, a child process or wall-clock time | `netsend` `netreceive` `cputime` `realtime` |
+| libpd internal | libpd's own receive hook, not a Pd object | `libpd_receive` |
+| Multichannel signals | the ABI has fixed mono signal connections | `snake~` `snake~ in` `snake~ out` `snake_in~` `snake_out~` |
+| `extra/` externals | bundled with Pd, not core | `bob~` `bonk~` `choice` `fiddle~` `fiddle` `loop~` `lrshift~` `pd~` `pique` `sigmund~` `stdout` |
+
+None of these is lowered today. `text` and `array` stay in scope: their in-memory forms are patch state; only their
+file messages (`read` / `write`) are refused.
+
+## In scope (241 rows)
+
+Every other row: 189 objects, their 25 aliases (two of them, `array d` and `text d`, are subcommand forms) and 27
+other subcommand rows (`list`, `array` and `text` forms). On
+project master 8f9b2175 (cycle 152), libpd and pdlang mode lower 174 of the 241. The other 67:
+
+- GUI aliases pdlang does not know by that name: `page` `my_canvas` `my_numbox` `rdb` `radiobut` `radiobutton` `hdl`
+  `vdl` `hslider` `vslider` `toggle`; and `vu`.
+- Control: `value` `v` `makefilename` `trace` `fswap` `bag` `poly` `clone` `sysexin` `oscparse` `oscformat`
+  `fudiparse` `fudiformat`; `array` and its 10 subcommand rows; `text` and its 11 subcommand rows; `tabread4`.
+- Signal: `switch~` `samplerate~` `bang~` `vline~` `vsnapshot~` `tabsend~` `tabreceive~` `fft~` `ifft~` `rfft~`
+  `rifft~` `framp~` `lop~` (a signal cutoff) `slop~` `log~` `rsqrt~` `q8_rsqrt~` `print~`.
+
+## Priority (recorded use)
+
+Measured use (2026-11-12) in the ELSE library's 275 abstractions (`harness/evidence/libinv-2026-11-12/`) and, earlier,
+the OWL library and hvcc's tests (`harness/evidence/vanilla-cycle145/RESULTS.md`). In scope and not lowered, by boxes
+in ELSE's abstractions:
+
+1. `value` / `v`: 642 boxes in at least 84 abstractions.
+2. `switch~`: 72 boxes, 19 abstractions.
+3. The `array` subcommands (`size` `define` `set` `get` `max` `sum`): ~140 boxes.
+4. The `text` subcommands (`get` `define` `size` `set` `search` `delete` `fromlist` `tolist` `insert` `sequence`):
+   ~130 boxes.
+5. `makefilename`: 43 boxes, 14 abstractions.
+
+Then `clone` (18), `slop~` (18), `vu` (15), `tabsend~` / `tabreceive~` (18), `rfft~` / `rifft~` (13), `samplerate~`
+(8), `vline~`, `bang~`, `bag`.
+
+Beside objects, the same probe hit four limits of pdlang's control layer, each the first error of many abstractions
+(an abstraction used as a box, fed by `[loadbang]` or `[sig~ 1]`):
+
+- "value computation is not modelled by the static loadbang schedule" (49 abstractions): control computation that
+  only the run-time queue could do;
+- "a message through a signal sub-patch's `inlet~` / `outlet~`" (47);
+- control `expr` forms not built for vanilla Pd's semantics (56): symbol and table forms;
+- "not a supported control target / source" (35).
+
+These are scope work too: an in-scope object counts as done only where the patches that use it compile.
+
+## How the scope is checked
+
+The `vanilla-inv` gate measures every tsv row; its in-scope count is the 241 rows above (the excluded list is on this
+page and must stay in step with the tsv). D5's acceptance check (GOALS) counts in-scope rows only.
