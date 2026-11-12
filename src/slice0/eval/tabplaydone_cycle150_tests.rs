@@ -330,8 +330,7 @@ fn tabplay_done_refusals() {
     for mode in MODES {
         let ctx = Context::create();
         let e = build_ctx_module_from_graph_seeded(&ctx, "t", &pp(&text, mode), None)
-            .err()
-            .expect("refused");
+            .expect_err("refused");
         assert!(
             e.contains("out of its range (Pd's tabplay~ has two outlets)"),
             "{:?}: {}",
@@ -346,8 +345,7 @@ fn tabplay_done_refusals() {
         &pp(&patch(Shape::NoInput, "bang"), pdparse::CompatMode::Hvcc),
         None,
     )
-    .err()
-    .expect("hvcc refuses");
+    .expect_err("hvcc refuses");
     // hvcc mode reads the done edge as a signal edge, as before (the vanilla inventory's hvcc column).
     assert!(
         e.contains("signal edge from `tabplay~` (node 1) into the control object `print` (node 3)"),
