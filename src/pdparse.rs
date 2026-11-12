@@ -185,6 +185,11 @@ pub struct Patch {
     /// the lowering as one value. `Pdlang` is the default since cycle 112 (D1); `Hvcc` is the output
     /// every cycle before 104 produced.
     pub compat: CompatMode,
+    /// Cycle 153 (w1-taboscmark, B88): the indices of the `sig~ 0` nodes `slice0::eval::tabsig::tabosc_scalar_inlets`
+    /// inserted in front of a pd-mode `tabosc4~` (Pd's scalar frequency inlet); empty for every other patch. Pd's
+    /// DSP-order model drops exactly these nodes (they are no Pd object), never a user's own `sig~ 0`. Every
+    /// later rewrite clones the patch, so the list reaches the DSP-order walks.
+    pub tabosc_scalar_sigs: Vec<usize>,
 }
 
 /// Cycle 104 (B105, PLAN D110): which reference a pd-vs-hvcc behaviour difference follows.

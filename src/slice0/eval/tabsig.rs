@@ -1127,55 +1127,19 @@ pub(in crate::slice0) fn tabosc_npoints(p: usize) -> Option<u32> {
     (n == 1i64 << ilog2(n)).then_some(n as u32)
 }
 
-/// Cycle 150 (w1-tabplaydone): the `sig~` nodes [`tabosc_scalar_inlets`] inserted: a `sig~ 0` whose one outgoing
-/// edge goes into a pd-mode `tabosc4~`'s inlet 0, fed by control edges only, and whose index is above every other
-/// node's (the insertion appends them). A user's own `sig~ 0` in that place that is also the newest node of the whole
-/// patch is taken as inserted too (not measured).
+/// Cycle 150 (w1-tabplaydone): the `sig~` nodes [`tabosc_scalar_inlets`] inserted. Cycle 153 (w1-taboscmark, B88):
+/// read from the explicit marker `Patch::tabosc_scalar_sigs` the insertion records (cycle 150 matched them by shape
+/// and by being the newest nodes, which took a user's own `sig~ 0` created last for an inserted one); a listed index
+/// whose node a later rewrite removed is skipped. Empty in hvcc mode.
 pub(in crate::slice0) fn tabosc_scalar_sigs(patch: &Patch) -> Vec<usize> {
     if !patch.compat.follows_pd() {
         return Vec::new();
     }
-    let cand: Vec<usize> = patch
-        .nodes
+    patch
+        .tabosc_scalar_sigs
         .iter()
-        .filter(|n| {
-            n.kind == NodeKind::Object
-                && n.name == "sig~"
-                && matches!(n.args.as_slice(), [Arg::Num(v)] if *v == 0.0)
-        })
-        .filter(|n| {
-            let outs: Vec<&pdparse::Edge> = patch
-                .edges
-                .iter()
-                .filter(|e| e.src_node == n.index)
-                .collect();
-            outs.len() == 1
-                && outs[0].dst_inlet == 0
-                && patch
-                    .node(outs[0].dst_node)
-                    .map(|d| d.name == "tabosc4~")
-                    .unwrap_or(false)
-                && patch
-                    .edges
-                    .iter()
-                    .filter(|e| e.dst_node == n.index)
-                    .all(|e| {
-                        patch
-                            .node(e.src_node)
-                            .map(crate::control::tabw_ctl_src)
-                            .unwrap_or(false)
-                    })
-        })
-        .map(|n| n.index)
-        .collect();
-    let top = patch
-        .nodes
-        .iter()
-        .filter(|n| !cand.contains(&n.index))
-        .map(|n| n.index)
-        .max();
-    cand.into_iter()
-        .filter(|i| top.map(|t| *i > t).unwrap_or(true))
+        .copied()
+        .filter(|i| patch.node(*i).is_some())
         .collect()
 }
 
@@ -1235,6 +1199,8 @@ pub(in crate::slice0) fn tabosc_scalar_inlets(patch: &Patch) -> Patch {
             args: vec![Arg::Num(0.0)],
             body: Vec::new(),
         });
+        // Cycle 153 (w1-taboscmark): the marker Pd's DSP-order model reads (`tabosc_scalar_sigs`).
+        p.tabosc_scalar_sigs.push(next);
         let moved: Vec<Edge> = p
             .edges
             .iter()
