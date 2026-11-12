@@ -237,7 +237,8 @@ fn queue_has_the_phase_cells() {
 }
 
 /// What stays refused, each with its own reason: a signal into inlet 1, a symbol message into it (Pd: bad arguments),
-/// `set`, a float frequency over a written table, several names, a sub-patch; hvcc mode keeps its text.
+/// `set`, a float frequency over a table written first (B112 (a), cycle 152), several names, a sub-patch; hvcc mode
+/// keeps its text.
 #[test]
 fn phase_refusals_and_hvcc() {
     let arr = array(35);
@@ -274,7 +275,9 @@ fn phase_refusals_and_hvcc() {
                  #X connect 0 0 4 0;\n#X connect 4 0 6 0;\n#X connect 5 0 6 0;\n#X connect 0 0 8 0;\n\
                  #X connect 8 0 2 1;\n"
             ),
-            "a table a `tabwrite~` writes",
+            // Cycle 152 (w1-taboscwritten): a float frequency over a written table lowers readers first now; this
+            // patch is writer first in Pd's order (it was refused as "a table a `tabwrite~` writes").
+            "Pd runs the writer before its reader (node 2) in the DSP chain",
         ),
         (
             format!(
@@ -298,7 +301,13 @@ fn phase_refusals_and_hvcc() {
         for (text, why) in &cases {
             let e = build(text, mode).expect_err("refused");
             assert!(e.contains(why), "{mode:?} {why}: {e}");
-            assert!(e.contains("`tabosc4~`"), "{mode:?} {why}: {e}");
+            // Cycle 152: the writer-first refusal names the `tabwrite~` (its reader by node number).
+            let who = if why.starts_with("Pd runs the writer") {
+                "`tabwrite~`"
+            } else {
+                "`tabosc4~`"
+            };
+            assert!(e.contains(who), "{mode:?} {why}: {e}");
         }
     }
     // hvcc mode: a phase-driven tabosc4~ is still refused (hvcc has no tabosc4~).

@@ -234,7 +234,7 @@ fn tabosc_refusals_and_hvcc() {
                  #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 0 0 4 0;\n\
                  #X connect 4 0 6 0;\n#X connect 5 0 6 0;\n"
             ),
-            "a table a `tabwrite~` writes",
+            "Pd runs the writer before its reader",
         ),
         (
             format!(
@@ -263,11 +263,12 @@ fn tabosc_refusals_and_hvcc() {
                 );
                 continue;
             }
-            if *why == "a table a `tabwrite~` writes" {
-                // A message-driven tabwrite~'s queue plan refuses a message into tabosc4~ first (cycle 147's text).
+            if *why == "Pd runs the writer before its reader" {
+                // Cycle 152 (w1-taboscwritten): a float frequency over a written table now lowers readers first; this
+                // patch is writer first in Pd's order (the tabosc4~ created before the writer's source), so the
+                // writer names it (cycle 147's B112 (a) text; it was refused as "a table a `tabwrite~` writes").
                 assert!(
-                    e.contains("which does not lower this message into a signal object")
-                        || e.contains(why),
+                    e.contains(why) && e.contains("backlog B112 (a)"),
                     "{mode:?}: {e}"
                 );
                 continue;

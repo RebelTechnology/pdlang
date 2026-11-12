@@ -376,8 +376,9 @@ fn build_graph_module_inner<'ctx>(
     // once from the whole patch (a patch with no s~/r~ gets an empty plan).
     // Control first (cycle 35): its section-5 hard errors name the control cause.
     // Cycle 151 (w1-taboscphase): a pd-mode `tabosc4~` whose phase inlet takes messages goes to the run-time queue;
-    // its own refusals (eval/tabsig.rs `pd_tabosc`: `set`, a written table's float frequency, several names, a
-    // sub-patch, a signal into inlet 1, ...) are named before the queue's.
+    // its own refusals (eval/tabsig.rs `pd_tabosc`: `set`, several names, a sub-patch, a signal into inlet 1, ...;
+    // cycle 152: a float frequency over a written table lowers, writer first refused by the writer) are named
+    // before the queue's.
     for n in patch
         .nodes
         .iter()

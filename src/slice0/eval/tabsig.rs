@@ -1182,8 +1182,8 @@ pub(in crate::slice0) fn tabosc_scalar_sigs(patch: &Patch) -> Vec<usize> {
 /// Cycle 148 (w1-tabosc): the frequency inlet's Pd scalar (`CLASS_MAINSIGNALIN`, `x_f` = 0). A pd-mode `tabosc4~`
 /// whose inlet 0 takes control edges only gets a message-driven `sig~ 0` in front of it (the static plan and the
 /// run-time queue drive it as any `sig~`), its control edges re-pointed into the `sig~` in edge order. A `set`
-/// message box keeps its edge (refused by [`pd_tabosc`]), as does an inlet that also has a signal connection. Every
-/// other patch, and hvcc mode, is returned unchanged.
+/// message box keeps its edge (refused by [`pd_tabosc`]), as does an inlet that also has a signal connection. Cycle
+/// 152: over a table a `tabwrite~` writes too. Every other patch, and hvcc mode, is returned unchanged.
 pub(in crate::slice0) fn tabosc_scalar_inlets(patch: &Patch) -> Patch {
     use crate::pdparse::{Edge, Node};
     if !patch.compat.follows_pd() {
@@ -1205,20 +1205,13 @@ pub(in crate::slice0) fn tabosc_scalar_inlets(patch: &Patch) -> Patch {
             })
             .unwrap_or(false)
     };
-    let written = |n: &pdparse::Node| {
-        let name = table_name(n);
-        patch.nodes.iter().any(|w| {
-            w.kind == NodeKind::Object
-                && w.name == "tabwrite~"
-                && w.args
-                    .iter()
-                    .any(|a| matches!(a, Arg::Sym(s) if Some(s.as_str()) == name))
-        })
-    };
+    // Cycle 152 (w1-taboscwritten): a `tabosc4~` over a table a `tabwrite~` writes gets its `sig~` too (cycle 148
+    // skipped it): Pd's DSP order drops the inserted node (slice0/delay.rs, `tabosc_scalar_sigs`), so the writer's
+    // readers-first check (`tabw_writer`) places the `tabosc4~` as Pd does, a source at its own place.
     let todo: Vec<usize> = patch
         .nodes
         .iter()
-        .filter(|n| n.kind == NodeKind::Object && n.name == "tabosc4~" && !written(n))
+        .filter(|n| n.kind == NodeKind::Object && n.name == "tabosc4~")
         .filter(|n| {
             let ins: Vec<&Edge> = patch
                 .edges
@@ -1324,14 +1317,33 @@ pub(in crate::slice0) fn pd_tabosc(
             continue;
         }
         if ctl(e.src_node) {
-            let set = patch
-                .node(e.src_node)
-                .map(|s| s.name == "msg" && s.body.first().map(|t| t == "set").unwrap_or(false))
-                .unwrap_or(false);
-            let why = if set {
+            let is_set = |i: usize| {
+                patch
+                    .node(i)
+                    .map(|s| s.name == "msg" && s.body.first().map(|t| t == "set").unwrap_or(false))
+                    .unwrap_or(false)
+            };
+            // Cycle 152 (w1-taboscwritten): a float alone reaches inlet 0 through the inserted `sig~` now on a written
+            // table too (`tabosc_scalar_inlets`), so a message edge left here sits beside a `set` or a signal.
+            let set = if is_set(e.src_node) {
+                Some(e.src_node)
+            } else if patch
+                .edges
+                .iter()
+                .any(|f| f.dst_node == src.index && f.dst_inlet == 0 && !ctl(f.src_node))
+            {
+                None
+            } else {
+                patch
+                    .edges
+                    .iter()
+                    .find(|f| f.dst_node == src.index && f.dst_inlet == 0 && is_set(f.src_node))
+                    .map(|f| f.src_node)
+            };
+            let why = if let Some(m) = set {
                 format!(
                     "a `set` message (node {}) re-targets it at run time (Pd's tabosc4_tilde_set), which is not lowered",
-                    e.src_node
+                    m
                 )
             } else if patch
                 .edges
@@ -1345,8 +1357,7 @@ pub(in crate::slice0) fn pd_tabosc(
                 )
             } else {
                 format!(
-                    "a message from node {} sets its frequency over a table a `tabwrite~` writes (Pd's DSP order of \
-                     a tabosc4~ with no signal input beside a writer is not modelled)",
+                    "a message from node {} reaches its frequency inlet without its Pd scalar (internal)",
                     e.src_node
                 )
             };
