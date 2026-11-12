@@ -105,6 +105,10 @@ ci/run.sh vanobj-pd
                     #   VANOBJ_PD_PROBES is now a space-separated list of dirs, at least 8 rows per prefix p154 / p155):
                     #   off at load, on from loadbang, on / off from a metro, a host `[r]` and a sub-patch `inlet`, a
                     #   bang while off, two abstraction instances, two outlet~s, the root canvas; a count line per prefix
+                    # cycle 157 (w1-arrayread): also the p157 `array` probes (harness/evidence/array-cycle157/probes,
+                    #   at least 8 rows per prefix p154 / p155 / p157): `array define` / `size` / `sum` / `get` / `max` /
+                    #   `min` over an `#X array`, a `table` and an `array define`, from loadbang / metro / host `[r]`,
+                    #   onset and count in and out of range, a control sub-patch
 ```
 
 Compat modes (cycle 112, D1; rule D112): pdlang's default is `-fcompat=pdlang`. Every leg that compares pdlang
