@@ -381,7 +381,8 @@ One line each, not ranked; part 2 scores them.
     B111), `resolve_edge`, `QSim::send_inner`, `build_graph_module_inner` (2,351 lines), `ControlPlan::build_mode_core`,
     `DelayPlan::build_in`.
   - Tests before moving the low-coverage files (3.5): `src/pdlex.rs` 57.8 % of lines, `src/control/t4.rs` 69.3 %,
-    `src/slice0/signal.rs` 73.9 %, `src/pdtree.rs` 76.6 %, `src/control/bounds.rs` 80.2 %.
+    `src/slice0/signal.rs` 73.9 %, `src/pdtree.rs` 76.6 %, `src/control/bounds.rs` 80.2 %; and unit tests for
+    `src/control/range.rs`'s interval arithmetic, where 42 of 89 viable mutants survive the tests (3.6).
 - Not candidates: a query system / salsa (1.4), a second IR with several backends (1.2, 1.3), clang-sized library
   splits (1.1).
 
@@ -398,8 +399,9 @@ the tools is in `pdlang-ci:c31` (`command -v`, cycle 154; the image has rustc / 
 rustup, and LLVM 23.1.4's `llvm-cov` / `llvm-profdata` / `llvm-diff`). Each was installed pinned into
 `$KIROCREW_SCRATCH/tools` inside the image, which has network (`harness/evidence/architecture/s3_install.sh`; the
 versions are the latest on crates.io on 2026-11-12). Each run is a script under `harness/evidence/architecture/` (named `s3_` and the tool, e.g. `s3_rca.sh`)
-with its output beside it (`s3_rca.txt`); `README.md` there lists them. Re-running a script on the same tree gives
-the same output (checked with `diff` for tokei, rust-code-analysis, cargo-modules and the unused-dependency check).
+with its output beside it (`s3_rca.txt`); `README.md` there lists them. Re-running a script on the same tree gives the same output (checked with `diff`: identical for tokei,
+rust-code-analysis, cargo-modules, clippy and the unused-dependency check; cargo-llvm-cov
+the same numbers, only the timing lines differ; cargo-mutants the same counts and missed list).
 
 #### 3.1 cargo-modules 0.28.0: module tree, dependency graph, cycles
 
@@ -495,12 +497,21 @@ toolchain's profiler runtime works); test files left out of the report.
 
 #### 3.6 cargo-mutants 27.1.0: test strength before a move
 
-`s3_mutants.sh`, `s3_mutants.txt`, on `src/control/range.rs` (371 lines). cargo-mutants builds each mutant in its own
-temporary copy of the tree under `$KIROCREW_SCRATCH` and runs `cargo test` on it.
-- MUTANTS_RESULT
-- **Verdict: one-off, before a step on a small file whose coverage is low or whose tests are doubted.** At about 20 s
-  of build and test per mutant it is too slow for a large file (`src/slice0/build.rs` would be thousands of
-  mutants) or for every step.
+`s3_mutants.sh`, `s3_mutants.txt`, on `src/control/range.rs` (371 lines: Rule I's interval analysis `Iv`, which bounds
+the run-time queue under the declared parameter ranges). cargo-mutants builds each mutant in its own temporary copy
+of the tree under `$KIROCREW_SCRATCH` (`--jobs 3`) and runs `cargo test` on it.
+- 94 mutants in 13 min (769 s): **47 caught, 42 missed**, 5 unviable (do not compile), 0 timeouts; a second run gave
+  the same counts and the same missed list. Mutation score 47 / 89 viable = 53 %, against 91.0 % line coverage of the
+  same file (3.5): the tests run most lines without checking what they compute.
+- The missed mutants sit in three places: `Iv::bin` (34: the comparison arm, the empty-interval guards, the NaN
+  flags of `+` / `-` (infinity minus infinity) and of `/`, the `Sub` and `Max | Min` arms can each be deleted or
+  inverted with every test still passing), `range_wild_cells` (2: returning an empty set passes), `range_walk` (3: the `Sched` arm and a `t0` guard),
+  plus `Iv::k`'s NaN field, `Iv::empty` and an `||` in `Iv::join`. A wrong interval here can under-size a queue bound,
+  and today only the full gate's corpora would show it.
+- **Verdict: one-off, before a step on a small file whose tests are doubted.** It measures what coverage cannot (the
+  range.rs gap above), but at about 25 s of build and test per mutant (3 at a time) it is too slow for a large file
+  (`src/slice0/build.rs` would be thousands of mutants) or for every step; `--shard k/n` cuts a run to a fixed
+  fraction.
 
 #### 3.7 cargo-machete 0.9.2 / cargo-udeps 0.1.61: unused dependencies
 
@@ -536,7 +547,7 @@ image has no nightly, so it ran with `RUSTC_BOOTSTRAP=1`. It reports "All deps s
 | clippy lints | 0.1.99 (image) | 21 over cognitive 25, 96 over 100 lines (non-test) | keep, report-only; a gate after part 3 |
 | tokei | 15.0.0 | 93,250 code lines; `slice0` 44,973, `control` 34,116 | one-off (`measure.py` covers it) |
 | cargo-llvm-cov | 0.9.1 | lib lines 89.9 %; `src/control/` 91.0 %; `pdlex` 57.8 %, `t4.rs` 69.3 % | keep: part 3, before a move |
-| cargo-mutants | 27.1.0 | MUTANTS_ROW | one-off, small files only |
+| cargo-mutants | 27.1.0 | `src/control/range.rs`: 47 caught, 42 missed, 5 unviable (53 % of viable; 91 % line coverage) | one-off, small files only |
 | cargo-machete / cargo-udeps | 0.9.2 / 0.1.61 | no unused dependency (1 dependency) | no |
 | irdiff_mode.sh | (pdlang) | the behaviour check (described) | keep: the gate of every step |
 | llvm-diff | LLVM 23.1.4 (image) | cycle 153 | keep: DIFF triage |
