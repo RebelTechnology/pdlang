@@ -271,10 +271,11 @@ fn tabplay_refusals_are_named() {
         (
             format!(
                 "{head}#X obj 0 0 loadbang;\n#X obj 0 0 tabplay~ a;\n#X obj 0 0 dac~;\n#X obj 0 0 print d;\n{}\
-                 #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 1 3 0;\n",
+                 #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 2 3 0;\n",
                 arr("a")
             ),
-            crate::control::PD_TABPLAY_DONE_REFUSAL,
+            // Cycle 150 (w1-tabplaydone): the right outlet is lowered; an outlet past it stays refused.
+            "out of its range (Pd's tabplay~ has two outlets)",
         ),
         (
             format!(

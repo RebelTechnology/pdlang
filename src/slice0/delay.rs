@@ -325,10 +325,17 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Re
     // The canvas's DSP connections: (from, outlet group, to). A group is an outlet of a plain object (its number)
     // or of a child box (the box's `outlet~` node, whose rank pdlang does not know).
     let mut edges: Vec<(usize, (usize, usize), usize)> = Vec::new();
+    // Cycle 150 (w1-tabplaydone): the `sig~ 0` pdlang puts in front of a message-driven `tabosc4~` frequency inlet
+    // (eval/tabsig.rs `tabosc_scalar_inlets`) is no Pd object: Pd's `tabosc4~` holds the float as its scalar, so it
+    // is a source of the sort at its own place. Its edge is dropped and it is no object here.
+    let scalar = super::eval::tabsig::tabosc_scalar_sigs(patch);
     for e in &patch.edges {
+        if scalar.contains(&e.src_node) || scalar.contains(&e.dst_node) {
+            continue;
+        }
         let s = name_of(e.src_node);
         let let_src = pdparse::is_sig_let(s);
-        if !let_src && (!s.ends_with('~') || matches!(s, "snapshot~" | "threshold~" | "env~")) {
+        if !let_src && (!s.ends_with('~') || ctl_outlet(s, e.src_outlet)) {
             continue; // a control outlet: not a DSP connection
         }
         if name_of(e.dst_node) == "delread~" {
@@ -340,7 +347,7 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Re
         };
         // Cycle 123 (w3-adcorder, R1): `adc~` is a DSP object with no signal inlet (d_dac.c `adc_new`), so it
         // is a source of its canvas's sort in creation order like any `~` object; every outlet is a signal.
-        if !let_src && s != "adc~" && !crate::control::is_signal_only_outlet_class(s) {
+        if !let_src && s != "adc~" && !pd_order_src(s, true) {
             return Err(format!(
                 "{} (node {}): under -fcompat=libpd or pdlang its minimum delay follows Pd's DSP sort order; the \
                  connection from {} (node {}) into node {} is not modelled (B105 step 4, cycle 105)",
@@ -362,6 +369,7 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Re
             canvas(n.index) == c
                 && n.kind == pdparse::NodeKind::Object
                 && (n.name.ends_with('~') || pdparse::is_sig_let(&n.name))
+                && !scalar.contains(&n.index)
         })
         .map(|n| n.index)
         .chain(
@@ -543,6 +551,13 @@ fn pd_order_src(s: &str, tab: bool) -> bool {
             ))
 }
 
+/// Cycle 150 (w1-tabplaydone): outlet `o` of the `~` class `s` is a control outlet (a message, no DSP connection):
+/// every outlet of `snapshot~` / `threshold~` / `env~`, and `tabplay~`'s right (done) outlet (Pd's
+/// `outlet_new(&s_bang)`).
+fn ctl_outlet(s: &str, o: usize) -> bool {
+    matches!(s, "snapshot~" | "threshold~" | "env~") || (s == "tabplay~" && o == 1)
+}
+
 /// Cycle 147 (w2-tabwrite): [`pd_dsp_order`] that also knows `adc~` / `tabread~` / `tabread4~` outlets (measured on the
 /// p147 probes and four OWL loopers vs libpd: harness/evidence/tabwrite-cycle147/RESULTS.md).
 pub(super) fn pd_dsp_order_tab(patch: &Patch) -> Option<Vec<usize>> {
@@ -574,7 +589,7 @@ fn pd_dsp_order_with(patch: &Patch, tab: bool) -> Option<Vec<usize>> {
     let mut sig_edges = Vec::new();
     for e in &patch.edges {
         let s = name_of(e.src_node);
-        if !s.ends_with('~') || matches!(s, "snapshot~" | "threshold~" | "env~") {
+        if !s.ends_with('~') || ctl_outlet(s, e.src_outlet) {
             continue;
         }
         if !pd_order_src(s, tab) || !is_dsp(e.dst_node) {
@@ -657,7 +672,7 @@ fn pd_dsp_order_nested(patch: &Patch, tab: bool) -> Option<Vec<usize>> {
     for e in &patch.edges {
         let s = name_of(e.src_node);
         let let_src = is_let(e.src_node);
-        if !let_src && (!s.ends_with('~') || matches!(s, "snapshot~" | "threshold~" | "env~")) {
+        if !let_src && (!s.ends_with('~') || ctl_outlet(s, e.src_outlet)) {
             continue;
         }
         if (!let_src && !pd_order_src(s, tab)) || !is_dsp(e.dst_node) {

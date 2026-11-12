@@ -252,6 +252,18 @@ pub struct QThr {
     pub target: u32,
 }
 
+/// Cycle 150 (w1-tabplaydone, libpd / pdlang mode): a queue-driven `tabplay~` whose right outlet is connected. Pd's
+/// `tabplay_tilde_perform` (d_array.c) calls `clock_delay(x_clock, 0)` in the tick its play reaches its end, and the
+/// clock's `tabplay_tilde_tick` bangs the right outlet at the next tick start. `cell`: one f32 queue cell, set by the
+/// signal side in that tick and cleared when the clock is queued at the tick's last sample (slice0/queue_init.rs
+/// `build_pd_tabpdone_kernel`); `target`: the bang out of outlet 1.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct QTabDone {
+    pub node: usize,
+    pub cell: u32,
+    pub target: u32,
+}
+
 /// Cycle 115: the `threshold~` cells, offsets from [`QThr::cell`]: `x_state` (0 / 1), `x_hithresh`, `x_lothresh`,
 /// `x_hideadtime`, `x_lodeadtime`, `x_deadwait` (ms), and whether this tick still looks for a crossing.
 pub const THR_STATE: u32 = 0;
@@ -375,6 +387,10 @@ pub struct QueuePlan {
     /// the signal side applies a pending command to the player's phase and limit (`tabplay_tilde_list` / `_stop`,
     /// d_array.c) and clears it (slice0/eval/tabsig.rs `tabplay_apply`). Empty on every earlier plan and in hvcc mode.
     pub tabp_cells: Vec<(usize, u32)>,
+    /// Cycle 150 (w1-tabplaydone, libpd / pdlang mode): the queue-driven `tabplay~`s whose right (done) outlet is
+    /// connected, in node order: each one's fired cell and the target its clock runs (`tabplay_tilde_tick`: a bang out
+    /// of outlet 1). Empty on every earlier plan and in hvcc mode.
+    pub tabp_dones: Vec<QTabDone>,
     /// Cycle 73 (w1-fm9, B-OP5 step 9): the control tables a run-time `__tabread` reads, as their exact binary32
     /// contents (hTable_initWithData / hTable_init, quotes fm9-cycle73 [C1] [C2]). READ-ONLY: a queue plan holds a
     /// table only when no dispatch writes or re-targets it (a `tabwrite`, a `set`, keep their refusals), so the
