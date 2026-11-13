@@ -46,23 +46,24 @@ K = methods hvcc does not skip).
 | supported.md section | rows | hvcc generates C | hvcc mode lowers (of those) | hvcc mode refuses (of those) |
 |---|---|---|---|---|
 | Message Objects | 108 | 108 | 106 | 2 |
-| Signal Objects | 67 | 67 | 57 | 10 |
+| Signal Objects | 67 | 67 | 59 | 8 |
 | Cyclone | 26 | 26 | 25 | 1 |
 | Other externals | 3 | 2 | 1 | 1 |
 | Supported Abstractions | 10 | 3 | 3 | 0 |
-| **total** | **214** | **206** | **192** | **14** |
+| **total** | **214** | **206** | **194** | **12** |
 
-Of the 192 lowered rows, 189 lower plainly, `log` only on the run-time queue route and `noise~` / `random` only with
-hvcc's seeds. The 8 rows hvcc itself does not compile: `pdnam~` (it needs a `.nam` model file; hvcc's checkout has
+Of the 194 lowered rows, 191 lower plainly, `log` only on the run-time queue route and `noise~` / `random` only with
+hvcc's seeds. Cycle 164 (w1-hvtabread, D7 step 3) lowered `tabread~` and `tabread4~` (hvcc's own libs/pd graphs,
+`slice0/resolve.rs` `resolve_hv_tabread`; gated vs hvcc in `tabsig-hv`). The 8 rows hvcc itself does not compile: `pdnam~` (it needs a `.nam` model file; hvcc's checkout has
 none: `FileNotFoundError`) and the seven ELSE abstractions `else/above`, `else/add`, `else/avg`, `else/car2pol`,
 `else/sysrt.in`, `else/sysrt.out`, `else/trig2bang` (neither hvcc nor Pd ships them: hvcc "Don't know how to parse
 object", pdlang `unknown`). They need the user's abstraction or model; pdlang refuses `pdnam~` as an unsupported class.
 
-## 3. Where pdlang refuses what hvcc compiles (14 rows), by cause
+## 3. Where pdlang refuses what hvcc compiles (12 rows), by cause
 
 | cause | rows | pdlang's first error (abridged) | backlog item |
 |---|---|---|---|
-| signal-rate table objects | `tabread~`, `tabread4~`, `tabwrite~`, `tabosc4~` | "signal-rate table objects are not lowered by pdlang: hvcc's `tabwrite~` writes its table from the signal loop at run time" | B88 (tables), B-OP7 (the OWL `tabwrite~` loopers); D7's first step |
+| signal-rate table objects | `tabwrite~`, `tabosc4~` | "signal-rate table objects are not lowered by pdlang: hvcc's `tabwrite~` writes its table from the signal loop at run time" | B88 (tables), B-OP7 (the OWL `tabwrite~` loopers); D7's next step |
 | | `tabplay~` | "signal edge from `tabplay~` into the control object `print`: control that reads a signal is outside the static loadbang schedule" (its done-bang outlet) | B88, B97 |
 | control that reads a signal | `bang~` | "control that reads a signal is outside the static loadbang schedule" | B97 |
 | | `samplerate~` | "value computation is not modelled by the static loadbang schedule" | B97 (proposed; B-OP10 lists `samplerate~` for the pd modes only) |
@@ -97,7 +98,9 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
 
 ## 5. Proposed order of D7's next steps
 
-1. **The table objects in hvcc mode**: `tabread~`, `tabread4~`, `tabwrite~` first (one shared cause), then
+1. **The table objects in hvcc mode**: `tabread~` and `tabread4~` are done (cycle 164, D7 step 3 first part: over a
+   table nothing writes; a table a control `tabwrite` writes, a `set` or a float into a reader and an `@hv_table` are
+   still refused, each with its cause). Next `tabwrite~` (then the readers over a `tabwrite~`-written table), then
    `tabosc4~` and `tabplay~` (its done-bang outlet also needs B97's signal-to-control edge). The pd modes already
    lower all five over constant and run-time tables (cycles 146, 160, 161, gated in `tabsig-pd` / `vanobj-pd`); hvcc
    mode needs hvcc's own semantics (C3: matched against hvcc), and unblocks B-OP7's `tabwrite~` loopers.

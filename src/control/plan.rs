@@ -606,6 +606,28 @@ impl ControlPlan {
             {
                 continue;
             }
+            // Cycle 164 (w1-hvtabread, D7 step 3): hvcc mode lowers `tabread~` / `tabread4~` in slice0 (or refuses them
+            // with their cause, slice0/eval/tabsig.rs `hv_table`); `tabwrite~` / `tabosc4~` keep this text.
+            if n.kind == NodeKind::Object && matches!(n.name.as_str(), "tabread~" | "tabread4~") {
+                // A table the control layer writes at run time is refused here, naming the reader (hvcc's reader
+                // takes the table's size once, at load; reading the written ctx table is a later step).
+                if let Some(Arg::Sym(t)) = n.args.first() {
+                    if let Some(w) = patch.nodes.iter().find(|w| {
+                        w.kind == NodeKind::Object
+                            && matches!(w.name.as_str(), "tabwrite" | "array" | "soundfiler")
+                            && w.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == t))
+                    }) {
+                        return Err(cerr(
+                            n,
+                            &format!(
+                                "{}: table `{}`: a control `{}` writes it (node {})",
+                                HV_TABREAD_REFUSAL, t, w.name, w.index
+                            ),
+                        ));
+                    }
+                }
+                continue;
+            }
             if let Some(why) = refused_reason_m(n, timed) {
                 return Err(cerr(n, why));
             }

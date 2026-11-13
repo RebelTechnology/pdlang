@@ -33,6 +33,12 @@ pub(super) const SIGNAL_TABLE_REFUSAL: &str = "signal-rate table objects are not
      table's remaining length stops it) and `tabread~` / `tabread4~` / `tabosc4~` read it there, while pdlang's tables are \
      init-time contents that only the control layer reads";
 
+/// Cycle 164 (w1-hvtabread, D7 step 3): the diagnostic prefix of every hvcc-mode `tabread~` / `tabread4~` refusal (the
+/// control layer's, `plan.rs`, and slice0's, `slice0/eval/tabsig.rs` `hv_table`).
+pub const HV_TABREAD_REFUSAL: &str =
+    "pdlang lowers `tabread~` / `tabread4~` in hvcc mode only over a patch table \
+     nothing writes, with no message into the reader";
+
 /// A short reason for a control class outside the static schedule (section 5).
 pub(super) fn refused_reason(n: &Node) -> Option<&'static str> {
     let nm = n.name.as_str();
@@ -61,7 +67,9 @@ pub(super) fn refused_reason(n: &Node) -> Option<&'static str> {
         "outlet" | "noteout" | "ctlout" => "control output is outside the static loadbang schedule",
         // Cycle 101 (w2-tabw, B-OP7, quotes `harness/evidence/tabw-cycle101/hvcc_quotes101b.txt` TW01-TW14): the
         // signal-rate table objects get a true text (the shared one was misleading for them, B88 (d)).
-        "tabwrite~" | "tabread~" | "tabread4~" | "tabosc4~" => SIGNAL_TABLE_REFUSAL,
+        // Cycle 164 (w1-hvtabread, D7 step 3): `tabread~` / `tabread4~` left this arm (lowered by slice0 in every mode,
+        // or refused there with their cause); the text is unchanged for the other classes.
+        "tabwrite~" | "tabosc4~" => SIGNAL_TABLE_REFUSAL,
         "table" | "tabread" | "tabwrite" | "array" => {
             "tables are outside the static loadbang schedule"
         }
