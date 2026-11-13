@@ -124,6 +124,9 @@ pub(super) fn emit_block_loop<'ctx>(
     let f32t = ctx.f32_type();
     let i32t = ctx.i32_type();
     let i64t = ctx.i64_type();
+    // Cycle 160 (w1-mtabsig, B88): the queue, for a pd-mode `tabread~` / `tabread4~` over a table a control object
+    // writes at run time (it reads the table's queue cells, `QueueRt::mtab_words`).
+    let qrt: Option<&QueueRt<'ctx>> = ctl.and_then(|cl| cl.queue.as_ref());
     let icheck = ctx.append_basic_block(func, "i.check");
     let ibody = ctx.append_basic_block(func, "i.body");
     let iinc = ctx.append_basic_block(func, "i.inc");
@@ -925,7 +928,7 @@ pub(super) fn emit_block_loop<'ctx>(
                 None => return,
             };
             let x = eval_node(
-                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
             let (wp, buf, size) = dl.tables[ti];
             let w = builder
@@ -1012,7 +1015,7 @@ pub(super) fn emit_block_loop<'ctx>(
                             } else if let Some(s) = roots.iter().find_map(|r| r.find(*node)) {
                                 eval_node(
                                     s, module, builder, fma_fn, f32t, i32t, oscs, lops, noises,
-                                    vds, &mut cache,
+                                    vds, qrt, &mut cache,
                                 );
                             }
                         }
@@ -1037,7 +1040,7 @@ pub(super) fn emit_block_loop<'ctx>(
     let sample_l = match g.sig_l {
         Some(sl) => {
             let s = eval_node(
-                sl, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, &mut cache,
+                sl, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, &mut cache,
             );
             dac_accumulate(builder, f32t, s, "dac_l")
         }
@@ -1050,7 +1053,8 @@ pub(super) fn emit_block_loop<'ctx>(
     let sample_r = match g.sig_r {
         Some(sr_sig) => {
             let s = eval_node(
-                sr_sig, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, &mut cache,
+                sr_sig, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt,
+                &mut cache,
             );
             dac_accumulate(builder, f32t, s, "dac_r")
         }
@@ -1072,7 +1076,8 @@ pub(super) fn emit_block_loop<'ctx>(
                  cache: &mut std::collections::HashMap<usize, FloatValue<'ctx>>| {
                     match sig {
                         Some(sg) => eval_node(
-                            sg, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                            sg, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt,
+                            cache,
                         ),
                         None => f32t.const_float(0.0), // no signal connection: hvcc's zero buffer
                     }
@@ -1282,7 +1287,7 @@ pub(super) fn emit_block_loop<'ctx>(
             for (k, (_, f)) in q.env_fns.iter().enumerate() {
                 let x = match &g.sig_env[k] {
                     Some(sg) => eval_node(
-                        sg, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds,
+                        sg, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt,
                         &mut cache,
                     ),
                     None => f32t.const_float(0.0),
@@ -1306,7 +1311,7 @@ pub(super) fn emit_block_loop<'ctx>(
                     let f = &q.snap_fns[k].1;
                     let x = match &g.sig_qsnap[k] {
                         Some(sg) => eval_node(
-                            sg, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds,
+                            sg, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt,
                             &mut cache,
                         ),
                         None => f32t.const_float(0.0),
@@ -1338,7 +1343,7 @@ pub(super) fn emit_block_loop<'ctx>(
                             let x = match sig {
                                 Some(sg) => eval_node(
                                     sg, module, builder, fma_fn, f32t, i32t, oscs, lops, noises,
-                                    vds, &mut cache,
+                                    vds, qrt, &mut cache,
                                 ),
                                 None => f32t.const_float(0.0),
                             };
@@ -1350,7 +1355,7 @@ pub(super) fn emit_block_loop<'ctx>(
                             let (sg, slot, npts) = &g.sig_tabpd[k];
                             eval_node(
                                 sg, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds,
-                                &mut cache,
+                                qrt, &mut cache,
                             );
                             let x = super::eval::tabsig::tabplay_reached(
                                 builder,
@@ -1373,7 +1378,7 @@ pub(super) fn emit_block_loop<'ctx>(
     // store it for the NEXT sample's read (hvcc's `__hv_varwrite_f`).
     for (i, input) in g.var_inputs.iter().enumerate() {
         let v = eval_node(
-            input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, &mut cache,
+            input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, &mut cache,
         );
         builder.build_store(var_ptrs[i], v).unwrap();
     }
@@ -1382,7 +1387,8 @@ pub(super) fn emit_block_loop<'ctx>(
     if let (Some(p), Some(t)) = (dl.blk_tick, blk_t) {
         for (i, input) in g.blk_inputs.iter().enumerate() {
             let v = eval_node(
-                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, &mut cache,
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt,
+                &mut cache,
             );
             // Pd's `sigsend_perform` (and `sigcatch_perform` on the one-throw buffer) store `PD_BIGORSMALL(f) ? 0 : f`.
             let big = pd_cfilt_bigorsmall(builder, i32t, v, &format!("srblk{}", i));
@@ -1433,7 +1439,8 @@ pub(super) fn emit_block_loop<'ctx>(
     // Cycle 147 (w2-tabwrite, pd modes): each message-driven tabwrite~ last (eval/tabsig.rs `tabw_sample`).
     for (i, tw) in g.tab_ws.iter().enumerate() {
         let x = eval_node(
-            &tw.input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, &mut cache,
+            &tw.input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt,
+            &mut cache,
         );
         let cmd = ctl.and_then(|cl| cl.queue.as_ref()).and_then(|q| {
             q.tabw_words
@@ -1932,6 +1939,7 @@ pub(super) fn emit_ctx_process<'ctx>(
             tabw_words: q.tabw_words.clone(),
             tabp_words: q.tabp_words.clone(),
             tabo_words: q.tabo_words.clone(),
+            mtab_words: q.mtab_words.clone(),
             env_fns: q.env_fns.clone(),
             snap_fns: q.snap_fns.clone(),
             thr_fns: q.thr_fns.clone(),

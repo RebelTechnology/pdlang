@@ -101,9 +101,12 @@ fn pd_int(f: f32) -> Option<i64> {
 
 /// Resolve the table `reader` (a pd-mode `tabread~` / `tabread4~`) reads, as Pd sizes and fills it, and its
 /// message-driven `tabwrite~` (cycle 147) if one writes it, or refuse with the reason the table is not lowered.
+/// Cycle 160 (w1-mtabsig, B88): `mtabs` is the queue plan's run-time-written tables (`QueuePlan::mtabs`, empty
+/// without a queue): a table a control `tabwrite` / `array set` writes is read from its queue cells.
 pub(in crate::slice0) fn pd_table_w(
     patch: &Patch,
     reader: &pdparse::Node,
+    mtabs: &[(String, u32, u32)],
 ) -> Result<(Rc<[f32]>, Option<usize>), String> {
     let name = match reader.args.as_slice() {
         [Arg::Sym(s)] if !s.is_empty() && !s.contains(' ') => s.clone(),
@@ -159,7 +162,39 @@ pub(in crate::slice0) fn pd_table_w(
             ),
         ));
     }
+    if let Some((_, _, len)) = mtabs.iter().find(|(t, _, _)| *t == name) {
+        return mtab_table(patch, reader, &name, *len as usize);
+    }
     table_of(patch, reader, &name)
+}
+
+/// Cycle 160 (w1-mtabsig, D5 / B88): the table `name` that a control `tabwrite` / `array set` writes at run time
+/// (`len` points in the queue cells), as Pd loads it (`crate::control::pd_mtab_init`, which refused every other
+/// writer or addresser of a written table first); a writer [`writer_of`] still finds that is not one of those control
+/// boxes (none should reach here) keeps its refusal.
+fn mtab_table(
+    patch: &Patch,
+    reader: &pdparse::Node,
+    name: &str,
+    len: usize,
+) -> Result<(Rc<[f32]>, Option<usize>), String> {
+    if let Some((n, why)) = writer_of(patch, name, None, true) {
+        return Err(refuse(
+            reader,
+            &format!("table `{}`: {} (node {})", name, why, n),
+        ));
+    }
+    let init = crate::control::pd_mtab_init(patch)?;
+    match init.get(name) {
+        Some(d) if d.len() == len => Ok((Rc::from(d.clone().into_boxed_slice()), None)),
+        _ => Err(refuse(
+            reader,
+            &format!(
+                "table `{}`: its run-time cells and its load-time contents disagree (internal)",
+                name
+            ),
+        )),
+    }
 }
 
 /// Cycle 147 (w2-tabwrite): [`pd_table_w`]'s table contents only (a read-only table's, or a written one's at load).
@@ -168,7 +203,7 @@ pub(in crate::slice0) fn pd_table(
     patch: &Patch,
     reader: &pdparse::Node,
 ) -> Result<Rc<[f32]>, String> {
-    pd_table_w(patch, reader).map(|(d, _)| d)
+    pd_table_w(patch, reader, &[]).map(|(d, _)| d)
 }
 
 fn refuse_w(src: &pdparse::Node, why: &str) -> String {
@@ -356,7 +391,7 @@ fn table_of(
                     .any(|a| matches!(a, Arg::Sym(s) if *s == name))
         })
         .map(|n| n.index);
-    let writes = writer_of(patch, &name, skip);
+    let writes = writer_of(patch, &name, skip, false);
     if let Some((n, why)) = writes {
         return Err(refuse(
             reader,
@@ -511,14 +546,22 @@ fn table_of(
 }
 
 /// The first object of `patch` that may write the table `name` at run time (or at load), with the reason; `skip` is
-/// the `tabwrite~` that names it (cycle 147: checked by [`tabw_writer`] instead).
-fn writer_of(patch: &Patch, name: &str, skip: Option<usize>) -> Option<(usize, String)> {
+/// the `tabwrite~` that names it (cycle 147: checked by [`tabw_writer`] instead). Cycle 160 (w1-mtabsig): `ctl`, the
+/// table is a run-time-written queue table, whose control `tabwrite` / `array` boxes naming it are the queue's.
+fn writer_of(patch: &Patch, name: &str, skip: Option<usize>, ctl: bool) -> Option<(usize, String)> {
     let names_it = |n: &pdparse::Node| n.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == name));
     let has_set_msg = patch.nodes.iter().any(|n| {
         n.kind == NodeKind::Placeholder && n.name == "msg" && n.body.iter().any(|t| t == "set")
     });
     for n in &patch.nodes {
         if Some(n.index) == skip {
+            continue;
+        }
+        if ctl
+            && n.kind == NodeKind::Object
+            && matches!(n.name.as_str(), "tabwrite" | "array")
+            && names_it(n)
+        {
             continue;
         }
         match n.kind {
@@ -840,6 +883,22 @@ pub(in crate::slice0) fn tabw_word<'ctx>(
 ) -> PointerValue<'ctx> {
     // SAFETY: every index formed below lies inside the slot's TABW_BUF + n words.
     unsafe { builder.build_in_bounds_gep(i32t, base, &[w], nm) }.unwrap()
+}
+
+/// Cycle 160 (w1-mtabsig, D5 / B88): the first point's word of the table `t` when a control `tabwrite` / `array set`
+/// writes it at run time (the run of queue cells from `QueueRt::mtab_words`, cycle 158's `QueuePlan::mtabs`), `None`
+/// for a read-only table (the reader then indexes the constant global). Its length is `t.data`'s (resolve checks).
+pub(in crate::slice0) fn mtab_buf<'ctx>(
+    builder: &Builder<'ctx>,
+    qrt: Option<&QueueRt<'ctx>>,
+    t: &TabSig,
+) -> Option<PointerValue<'ctx>> {
+    let q = qrt?;
+    let (_, w, n) = q.mtab_words.iter().find(|(name, _, _)| *name == t.name)?;
+    debug_assert_eq!(*n, t.data.len(), "mtab length");
+    Some(super::super::queue_init::qwc(
+        builder, q.base, *w, "mtab_buf",
+    ))
 }
 
 /// Cycle 147 (w2-tabwrite, D5 step 2b): one sample of a pd-mode `tabwrite~` (d_array.c `tabwrite_tilde_perform` and
